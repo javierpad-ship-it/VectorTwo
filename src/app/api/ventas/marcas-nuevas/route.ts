@@ -17,8 +17,10 @@ import type { MarcasNuevasRespuesta } from "@/lib/ventas/tipos-api";
  * Alta de marcas desconocidas (`requirePlanner`). Se llama una vez por
  * archivo, SOLO después de que el usuario confirme el reporte previo y antes
  * de abrir ninguna carga. Crea cada marca que no exista con
- * `tratamiento_especial = false`, la agrupación elegida y un código único;
- * VARIOS, OTROS y SIN MARCA van siempre a MID VALUE. `upsert … onConflict:
+ * `tratamiento_especial = false`, un código único y su agrupación: la propia
+ * de `por_marca` si la trae, si no la general `agrupacion_marca_id` (si no hay
+ * ninguna de las dos, 422 y no se crea nada); VARIOS, OTROS y SIN MARCA van
+ * siempre a MID VALUE (`planificarAltaMarcas`). `upsert … onConflict:
  * "nombre", ignoreDuplicates` en tandas de 500: seguro ante una carrera con
  * otro usuario e idempotente. Devuelve los ids leyendo `marcas` completa (sin
  * ningún `.in` de nombres).
@@ -41,7 +43,13 @@ export async function POST(request: NextRequest) {
     const { estado, error: errEstado } = await cargarEstadoMarcas(db);
     if (errEstado) return traducirErrorDb(errEstado, "marcas nuevas: leer estado");
 
-    const plan = planificarAltaMarcas(datos.nombres, estado.marcas, estado.agrupaciones, datos.agrupacion_marca_id);
+    const plan = planificarAltaMarcas(
+      datos.nombres,
+      estado.marcas,
+      estado.agrupaciones,
+      datos.agrupacion_marca_id,
+      datos.por_marca
+    );
     if (plan.error) return error(plan.error.mensaje, plan.error.status);
 
     codigoRepetido = null;

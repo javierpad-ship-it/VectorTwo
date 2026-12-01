@@ -209,8 +209,18 @@ export type PrevisualizarRespuesta = {
 
 // ─── POST /api/ventas/marcas-nuevas ───
 
-/** Se llama solo tras confirmar el reporte previo y antes de abrir ninguna carga. */
-export type MarcasNuevasPeticion = { nombres: string[]; agrupacion_marca_id: string };
+/**
+ * Se llama solo tras confirmar el reporte previo y antes de abrir ninguna carga.
+ * `agrupacion_marca_id` es la agrupación general (opcional); `por_marca` fija la
+ * de una marca concreta (nombre comparado con `normalizarNombre`) y gana a la
+ * general. Toda marca no comodín a crear necesita una de las dos (si no, 422).
+ * VARIOS, OTROS y SIN MARCA van siempre a MID VALUE, digan lo que digan.
+ */
+export type MarcasNuevasPeticion = {
+  nombres: string[];
+  agrupacion_marca_id?: string;
+  por_marca?: { nombre: string; agrupacion_marca_id: string }[];
+};
 
 export type MarcasNuevasRespuesta = {
   creadas: number;

@@ -440,7 +440,7 @@ export type PlanAltaMarcas =
       /** Comodines entre las que se crean (van a MID VALUE). */
       comodines: string[];
     }
-  | { error: { status: 404 | 409; mensaje: string } };
+  | { error: { status: 404 | 409 | 422; mensaje: string } };
 
 export const MENSAJE_MID_VALUE =
   "Crea o reactiva MID VALUE: VARIOS, OTROS y SIN MARCA van ahí.";
@@ -458,23 +458,74 @@ export function agrupacionPorDefecto(agrupaciones: readonly AgrupacionMarcaEstad
   return a && a.activo ? a : null;
 }
 
+/** Agrupación propia de una marca en la petición de alta (`por_marca`). */
+export type AgrupacionPorMarca = { nombre: string; agrupacion_marca_id: string };
+
+export const mensajeEligeAgrupacion = (marca: string) => `Elige la agrupación de la marca ${marca}.`;
+
+/** Agrupación propia de una marca validada: 404 si no existe, 409 si está inactiva (el mensaje nombra la marca). */
+function validarAgrupacionDeMarca(
+  marca: string,
+  agrupacion: AgrupacionMarcaEstado | undefined
+): { agrupacion: AgrupacionMarcaEstado; error: null } | { agrupacion: null; error: { status: 404 | 409; mensaje: string } } {
+  if (!agrupacion) {
+    return {
+      agrupacion: null,
+      error: { status: 404, mensaje: `No se encontró la agrupación elegida para la marca ${marca}. Recarga la página y vuelve a elegirla.` },
+    };
+  }
+  if (!agrupacion.activo) {
+    return {
+      agrupacion: null,
+      error: {
+        status: 409,
+        mensaje: `La agrupación ${agrupacion.nombre} elegida para la marca ${marca} está inactiva: reactívala o elige otra.`,
+      },
+    };
+  }
+  return { agrupacion, error: null };
+}
+
 /**
- * Regla 30. Marcas desconocidas → `tratamiento_especial = false`, la
- * agrupación elegida y el código `codigoUnico(aCodigo(nombre), usados,
- * "MARCA")` de M2 (`MARCA'S` y `MARCA-S` dan `MARCA_S` y `MARCA_S_2`).
- * `VARIOS`, `OTROS` y `SIN MARCA` van siempre a MID VALUE, con independencia
- * de la elegida; si MID VALUE no existe o está inactiva y entra un comodín, es
- * un error de la petición y no se crea nada.
+ * Regla 30. Marcas desconocidas → `tratamiento_especial = false`, su
+ * agrupación y el código `codigoUnico(aCodigo(nombre), usados, "MARCA")` de
+ * M2 (`MARCA'S` y `MARCA-S` dan `MARCA_S` y `MARCA_S_2`).
+ *
+ * Agrupación de cada marca no comodín a crear: la suya en `porMarca` (nombre
+ * comparado con `normalizarNombre`) si la hay; si no, la general
+ * (`agrupacionElegidaId`). Sin ninguna de las dos → 422.
+ * - La general, si viene, se valida siempre (404 si no existe, 409 si
+ *   `motivoRechazoAgrupacionDestino` la rechaza), aunque no se use.
+ * - Cada agrupación de `porMarca` que se vaya a usar se valida igual (404 /
+ *   409, nombrando la marca). Las entradas de marcas no pedidas, ya existentes
+ *   o comodines se ignoran.
+ * - `VARIOS`, `OTROS` y `SIN MARCA` van siempre a MID VALUE, con independencia
+ *   de la general y de `porMarca`; si MID VALUE no existe o está inactiva y
+ *   entra un comodín, es un error de la petición (409).
+ *
+ * Todo o nada: ante cualquier error no se planifica ninguna marca.
  */
 export function planificarAltaMarcas(
   nombres: readonly string[],
   marcas: readonly Pick<MarcaEstado, "nombre" | "codigo">[],
   agrupaciones: readonly AgrupacionMarcaEstado[],
-  agrupacionElegidaId: string
+  agrupacionElegidaId: string | null | undefined,
+  porMarca?: readonly AgrupacionPorMarca[]
 ): PlanAltaMarcas {
-  const elegida = agrupaciones.find((a) => a.id === agrupacionElegidaId);
-  const rechazo = motivoRechazoAgrupacionDestino(elegida);
-  if (rechazo) return { error: { status: elegida ? 409 : 404, mensaje: rechazo } };
+  let elegida: AgrupacionMarcaEstado | null = null;
+  if (agrupacionElegidaId) {
+    const general = agrupaciones.find((a) => a.id === agrupacionElegidaId);
+    const rechazo = motivoRechazoAgrupacionDestino(general);
+    if (rechazo) return { error: { status: general ? 409 : 404, mensaje: rechazo } };
+    elegida = general ?? null;
+  }
+
+  const propias = new Map<string, string>();
+  for (const p of porMarca ?? []) {
+    const n = normalizarNombre(p.nombre);
+    if (n !== "" && !propias.has(n)) propias.set(n, p.agrupacion_marca_id);
+  }
+  const agrupacionPorId = new Map(agrupaciones.map((a) => [a.id, a]));
 
   const existentes = new Set(marcas.map((m) => normalizarNombre(m.nombre)));
   const usados = new Set(marcas.map((m) => m.codigo.toUpperCase()));
@@ -494,10 +545,22 @@ export function planificarAltaMarcas(
       continue;
     }
     const comodin = esComodin(nombre);
-    if (comodin && (!midValue || !midValue.activo)) {
-      return { error: { status: 409, mensaje: MENSAJE_MID_VALUE } };
+    let destino: AgrupacionMarcaEstado;
+    if (comodin) {
+      if (!midValue || !midValue.activo) return { error: { status: 409, mensaje: MENSAJE_MID_VALUE } };
+      destino = midValue;
+    } else {
+      const propiaId = propias.get(nombre);
+      if (propiaId !== undefined) {
+        const propia = validarAgrupacionDeMarca(nombre, agrupacionPorId.get(propiaId));
+        if (propia.error) return { error: propia.error };
+        destino = propia.agrupacion;
+      } else if (elegida) {
+        destino = elegida;
+      } else {
+        return { error: { status: 422, mensaje: mensajeEligeAgrupacion(nombre) } };
+      }
     }
-    const destino = comodin ? (midValue as AgrupacionMarcaEstado) : (elegida as AgrupacionMarcaEstado);
     const codigo = codigoUnico(aCodigo(nombre), usados, "MARCA");
     usados.add(codigo);
     crear.push({ nombre, codigo, agrupacion_marca_id: destino.id, tratamiento_especial: false });
@@ -540,24 +603,34 @@ export function planificarMarcasNuevas(candidatas: readonly CandidataMarcaNueva[
     .sort((a, b) => b.venta_soles - a.venta_soles || a.nombre.localeCompare(b.nombre, "es"));
 }
 
-/** Columnas y filas de la descarga `MARCA, AGRUPACION` para el importador de M2 (la agrupación por defecto ya puesta; los comodines van a MID VALUE). */
+/**
+ * Columnas y filas de la descarga `MARCA, AGRUPACION` para el importador de
+ * M2. AGRUPACION: los comodines siempre `AGRUPACION_COMODINES` (MID VALUE);
+ * si no, el NOMBRE de la agrupación de `agrupacionPorMarca` (clave: el nombre
+ * de la marca tal como viene en el informe) o, si no está, `agrupacionPorDefecto`.
+ */
 export function filasMarcasNuevas(
   marcas: readonly Pick<MarcaNuevaInforme, "nombre" | "comodin">[],
-  agrupacionPorDefecto: string
+  agrupacionPorDefecto: string,
+  agrupacionPorMarca?: ReadonlyMap<string, string>
 ): { campos: string[]; datos: string[][] } {
   return {
     campos: ["MARCA", "AGRUPACION"],
-    datos: marcas.map((m) => [m.nombre, m.comodin ? AGRUPACION_COMODINES : agrupacionPorDefecto]),
+    datos: marcas.map((m) => [
+      m.nombre,
+      m.comodin ? AGRUPACION_COMODINES : (agrupacionPorMarca?.get(m.nombre) ?? agrupacionPorDefecto),
+    ]),
   };
 }
 
 const celdaCsv = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
-/** Mismo contenido como texto CSV (sin BOM: `descargarCsv` lo agrega). */
+/** Mismo contenido como texto CSV (sin BOM: `descargarCsv` lo agrega); mismos parámetros que `filasMarcasNuevas`. */
 export function csvMarcasNuevas(
   marcas: readonly Pick<MarcaNuevaInforme, "nombre" | "comodin">[],
-  agrupacionPorDefecto: string
+  agrupacionPorDefecto: string,
+  agrupacionPorMarca?: ReadonlyMap<string, string>
 ): string {
-  const { campos, datos } = filasMarcasNuevas(marcas, agrupacionPorDefecto);
+  const { campos, datos } = filasMarcasNuevas(marcas, agrupacionPorDefecto, agrupacionPorMarca);
   return [campos, ...datos].map((f) => f.map(celdaCsv).join(",")).join("\r\n");
 }

@@ -203,6 +203,8 @@ export function ReportePrevio({ c, informe, prev }: Props) {
             agrupaciones={prev.respuesta.agrupaciones_marca}
             agrupacionId={c.agrupacionMarcaId}
             onAgrupacion={c.setAgrupacionMarcaId}
+            agrupacionPorMarca={c.agrupacionPorMarca}
+            onAgrupacionPorMarca={c.setAgrupacionPorMarca}
           />
         </div>
 

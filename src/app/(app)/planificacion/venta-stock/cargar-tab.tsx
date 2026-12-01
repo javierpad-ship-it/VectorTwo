@@ -12,6 +12,7 @@ import { reasignadasDe } from "./origenes-mapeo";
 import { LecturaCard } from "./lectura-card";
 import { PasoArchivoVenta } from "./paso-archivo-venta";
 import { ETIQUETA_SALTO, planificarCarga, type PlanCarga } from "./plan";
+import { marcasSinAgrupacion } from "./marcas-nuevas-vista";
 import { ReportePrevio } from "./reporte-previo";
 import { useCargaVentas } from "./use-carga-ventas";
 
@@ -27,15 +28,14 @@ export function CargarTab({ onPublicado }: { onPublicado: () => void }) {
   const hayBloqueados = informe?.meses.some((m) => m.bloqueado) ?? false;
   const hayIdenticos = informe?.meses.some((m) => m.estado === "identico") ?? false;
 
-  const nuevasSinAgrupacion =
-    prevVigente !== null && informe !== null && informe.marcas_nuevas.some((m) => !m.comodin) && c.agrupacionMarcaId === "";
+  const nuevasSinAgrupacion = prevVigente !== null && informe !== null ? marcasSinAgrupacion(informe.marcas_nuevas, c.agrupacionMarcaId, c.agrupacionPorMarca) : [];
   const sinIdentidad = plan?.cargar.filter((m) => !m.identidad_ok) ?? [];
 
   const razones: string[] = [];
   if (informe?.bloqueado_global) razones.push("El archivo tiene un diagnóstico que bloquea la carga (arriba, en rojo).");
   if (plan && plan.cargar.length === 0) razones.push("No hay ningún mes para cargar con las opciones elegidas.");
   if (sinIdentidad.length > 0) razones.push(`La identidad archivo = cargado + excluido no cierra en ${sinIdentidad.map((m) => nombrePeriodo(m.periodo)).join(", ")}.`);
-  if (nuevasSinAgrupacion) razones.push("Elige la agrupación de las marcas nuevas.");
+  if (nuevasSinAgrupacion.length > 0) razones.push(`Elige la agrupación de ${plural(nuevasSinAgrupacion.length, "marca nueva", "marcas nuevas")} (en su fila o la de por defecto).`);
   if (c.recalculando) razones.push("Se está recalculando el reporte.");
   const puedeCargar = prevVigente !== null && plan !== null && razones.length === 0 && !c.cargando && !c.leyendo && !c.recalculando;
 

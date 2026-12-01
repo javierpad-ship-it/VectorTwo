@@ -53,12 +53,41 @@ export const previsualizarSchema = z.object({
 
 // ─── POST /api/ventas/marcas-nuevas ───
 
+/**
+ * `agrupacion_marca_id` es la agrupación general (opcional); `por_marca` fija
+ * la agrupación de una marca concreta y gana a la general. Una misma marca
+ * (por nombre normalizado) no puede aparecer dos veces en `por_marca`.
+ */
 export const marcasNuevasSchema = z.object({
   nombres: z
     .array(z.string().min(1, "Hay una marca sin nombre.").max(120, "Una marca supera los 120 caracteres."))
     .min(1, "No hay marcas que crear.")
     .max(5_000, "Demasiadas marcas a la vez."),
-  agrupacion_marca_id: uuid,
+  agrupacion_marca_id: uuid.optional(),
+  por_marca: z
+    .array(
+      z.object({
+        nombre: z.string("El nombre de la marca debe ser texto.").min(1, "Hay una marca sin nombre.").max(120, "Una marca supera los 120 caracteres."),
+        agrupacion_marca_id: uuid,
+      })
+    )
+    .max(5_000, "Demasiadas marcas a la vez.")
+    .superRefine((lista, ctx) => {
+      const vistos = new Set<string>();
+      for (let i = 0; i < lista.length; i++) {
+        const nombre = normalizarNombre(lista[i].nombre);
+        if (vistos.has(nombre)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [i, "nombre"],
+            message: `La marca ${nombre} tiene más de una agrupación elegida.`,
+          });
+          return;
+        }
+        vistos.add(nombre);
+      }
+    })
+    .optional(),
 });
 
 // ─── POST /api/ventas/cargas ───

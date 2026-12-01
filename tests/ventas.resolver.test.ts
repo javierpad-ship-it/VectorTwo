@@ -161,6 +161,71 @@ describe("planificarAltaMarcas (regla 30, servidor)", () => {
     expect(planificarAltaMarcas(["X"], MARCAS, inactiva, "ag-ul").error?.status).toBe(409);
   });
 
+  it("una marca con agrupación propia la usa en vez de la general (nombre normalizado)", () => {
+    const plan = planificarAltaMarcas(["gamma", "DELTA"], MARCAS, AGRUPACIONES, "ag-ul", [{ nombre: "  Gamma ", agrupacion_marca_id: "ag-pre" }]);
+    if (plan.error) throw new Error(plan.error.mensaje);
+    expect(Object.fromEntries(plan.crear.map((m) => [m.nombre, m.agrupacion_marca_id]))).toEqual({ GAMMA: "ag-pre", DELTA: "ag-ul" });
+  });
+
+  it("sin general y todas con agrupación propia, cada una va a la suya", () => {
+    const plan = planificarAltaMarcas(["GAMMA", "DELTA"], MARCAS, AGRUPACIONES, undefined, [
+      { nombre: "GAMMA", agrupacion_marca_id: "ag-pre" },
+      { nombre: "DELTA", agrupacion_marca_id: "ag-ul" },
+    ]);
+    if (plan.error) throw new Error(plan.error.mensaje);
+    expect(Object.fromEntries(plan.crear.map((m) => [m.nombre, m.agrupacion_marca_id]))).toEqual({ GAMMA: "ag-pre", DELTA: "ag-ul" });
+    expect(planificarAltaMarcas(["GAMMA"], MARCAS, AGRUPACIONES, null, [{ nombre: "GAMMA", agrupacion_marca_id: "ag-pre" }]).error).toBeNull();
+  });
+
+  it("sin general y una marca sin agrupación propia es 422 y no se crea nada", () => {
+    const plan = planificarAltaMarcas(["GAMMA", "DELTA"], MARCAS, AGRUPACIONES, undefined, [{ nombre: "GAMMA", agrupacion_marca_id: "ag-pre" }]);
+    expect(plan.error).toEqual({ status: 422, mensaje: "Elige la agrupación de la marca DELTA." });
+    expect(planificarAltaMarcas(["GAMMA"], MARCAS, AGRUPACIONES, undefined).error?.status).toBe(422);
+    // sin general, pero lo pedido ya existe o es comodín: no hace falta agrupación
+    expect(planificarAltaMarcas(["ALFA", "OTROS"], MARCAS, AGRUPACIONES, undefined).error).toBeNull();
+  });
+
+  it("agrupación propia inexistente (404) o inactiva (409), nombrando la marca", () => {
+    const noExiste = planificarAltaMarcas(["GAMMA"], MARCAS, AGRUPACIONES, "ag-ul", [{ nombre: "GAMMA", agrupacion_marca_id: "no-existe" }]);
+    expect(noExiste.error?.status).toBe(404);
+    expect(noExiste.error?.mensaje).toContain("GAMMA");
+    const inactiva = AGRUPACIONES.map((a) => (a.id === "ag-pre" ? { ...a, activo: false } : a));
+    const plan = planificarAltaMarcas(["DELTA", "GAMMA"], MARCAS, inactiva, "ag-ul", [{ nombre: "GAMMA", agrupacion_marca_id: "ag-pre" }]);
+    expect(plan.error?.status).toBe(409);
+    expect(plan.error?.mensaje).toContain("GAMMA");
+    expect(plan.error?.mensaje).toContain("PREMIUM");
+  });
+
+  it("la general se valida aunque todas las marcas tengan agrupación propia", () => {
+    const propia = [{ nombre: "GAMMA", agrupacion_marca_id: "ag-pre" }];
+    expect(planificarAltaMarcas(["GAMMA"], MARCAS, AGRUPACIONES, "no-existe", propia).error?.status).toBe(404);
+    const inactiva = AGRUPACIONES.map((a) => (a.id === "ag-ul" ? { ...a, activo: false } : a));
+    expect(planificarAltaMarcas(["GAMMA"], MARCAS, inactiva, "ag-ul", propia).error?.status).toBe(409);
+  });
+
+  it("se ignoran sin error las entradas de marcas no pedidas, ya existentes o comodines", () => {
+    const plan = planificarAltaMarcas(["GAMMA", "ALFA", "OTROS"], MARCAS, AGRUPACIONES, "ag-ul", [
+      { nombre: "NO PEDIDA", agrupacion_marca_id: "no-existe" },
+      { nombre: "ALFA", agrupacion_marca_id: "no-existe" },
+      { nombre: "OTROS", agrupacion_marca_id: "ag-pre" },
+    ]);
+    if (plan.error) throw new Error(plan.error.mensaje);
+    expect(Object.fromEntries(plan.crear.map((m) => [m.nombre, m.agrupacion_marca_id]))).toEqual({ GAMMA: "ag-ul", OTROS: "ag-mid" });
+    expect(plan.existentes).toBe(1);
+  });
+
+  it("un comodín con agrupación propia va igual a MID VALUE (y sin MID VALUE activa es 409)", () => {
+    const plan = planificarAltaMarcas(["SIN MARCA"], MARCAS, AGRUPACIONES, undefined, [{ nombre: "SIN MARCA", agrupacion_marca_id: "ag-pre" }]);
+    if (plan.error) throw new Error(plan.error.mensaje);
+    expect(plan.crear[0].agrupacion_marca_id).toBe("ag-mid");
+    expect(plan.comodines).toEqual(["SIN MARCA"]);
+    const sin = AGRUPACIONES.filter((a) => a.id !== "ag-mid");
+    expect(planificarAltaMarcas(["OTROS"], MARCAS, sin, undefined, [{ nombre: "OTROS", agrupacion_marca_id: "ag-pre" }]).error).toEqual({
+      status: 409,
+      mensaje: "Crea o reactiva MID VALUE: VARIOS, OTROS y SIN MARCA van ahí.",
+    });
+  });
+
   it("la agrupación por defecto es MID VALUE si está activa", () => {
     expect(agrupacionPorDefecto(AGRUPACIONES)?.id).toBe("ag-mid");
     expect(agrupacionPorDefecto(AGRUPACIONES.map((a) => ({ ...a, activo: a.id !== "ag-mid" })))).toBeNull();
@@ -192,5 +257,25 @@ describe("planificarMarcasNuevas y csvMarcasNuevas (regla 30, cliente)", () => {
     ]);
     expect(csvMarcasNuevas(plan, "VALOR").split("\r\n")).toEqual(["MARCA,AGRUPACION", "GRANDE,VALOR", "VARIOS,MID VALUE", "PEQUEÑA,VALOR"]);
     expect(csvMarcasNuevas([{ nombre: 'A "B", C', comodin: false }], "VALOR")).toContain('"A ""B"", C",VALOR');
+  });
+
+  it("con el mapa por marca, cada marca lleva su agrupación; los comodines siguen en MID VALUE", () => {
+    const plan = planificarMarcasNuevas(candidatas);
+    const porMarca = new Map([
+      ["PEQUEÑA", "PREMIUM"],
+      ["VARIOS", "PREMIUM"],
+    ]);
+    expect(filasMarcasNuevas(plan, "VALOR", porMarca).datos).toEqual([
+      ["GRANDE", "VALOR"],
+      ["VARIOS", "MID VALUE"],
+      ["PEQUEÑA", "PREMIUM"],
+    ]);
+    expect(csvMarcasNuevas(plan, "VALOR", porMarca).split("\r\n")).toEqual([
+      "MARCA,AGRUPACION",
+      "GRANDE,VALOR",
+      "VARIOS,MID VALUE",
+      "PEQUEÑA,PREMIUM",
+    ]);
+    expect(csvMarcasNuevas([{ nombre: "X", comodin: false }], "VALOR", new Map([["X", "A, B"]]))).toContain('X,"A, B"');
   });
 });

@@ -27,6 +27,7 @@ import {
 } from "@/lib/ventas/leer-por-bloques";
 import { FILAS_EXCEL_MAX, type CampoVenta, type Consolidado, type MedidaVenta } from "@/lib/ventas/tipos";
 import type { PrevisualizarRespuesta } from "@/lib/ventas/tipos-api";
+import { conservarAgrupacionesPorMarca, marcasSinAgrupacion, peticionMarcasNuevas, SIN_AGRUPACIONES_POR_MARCA, textoFaltanAgrupacion, type AgrupacionesPorMarca } from "./marcas-nuevas-vista";
 import { ETIQUETA_SALTO, informeConQlik, planificarCarga, tandasDeUnMes, totalesQlikPorMes, type OpcionesPlan, type TextosQlik } from "./plan";
 
 export type EstadoMesAvance = "pendiente" | "cargando" | "publicado" | "saltado" | "error" | "cancelado";
@@ -100,6 +101,12 @@ export function useCargaVentas({ onPublicado }: { onPublicado: () => void }) {
   const [textosQlik, setTextosQlik] = useState<TextosQlik>({});
   const [opciones, setOpciones] = useState<OpcionesPlan>({ saltarIdenticos: true, forzarBloqueados: false });
   const [agrupacionMarcaId, setAgrupacionMarcaId] = useState<string>("");
+  /**
+   * Agrupación propia de cada marca nueva (nombre del informe → id); la que no tenga toma
+   * `agrupacionMarcaId`. Sobrevive a recalcular el reporte y a releer: se podan solo las marcas
+   * que dejan de ser nuevas y las agrupaciones que ya no están disponibles.
+   */
+  const [agrupacionPorMarca, setAgrupacionPorMarca] = useState<AgrupacionesPorMarca>(SIN_AGRUPACIONES_POR_MARCA);
   const [avance, setAvance] = useState<Avance | null>(null);
   /** Hay acumulador en memoria (espejo de `acumRef` para poder leerlo al pintar). */
   const [acumVivo, setAcumVivo] = useState(false);
@@ -296,6 +303,7 @@ export function useCargaVentas({ onPublicado }: { onPublicado: () => void }) {
         origenes: construirIndiceOrigenes(acum, respuesta),
       });
       setAgrupacionMarcaId(respuesta.agrupacion_defecto_id ?? "");
+      setAgrupacionPorMarca((m) => conservarAgrupacionesPorMarca(m, resultado.informe.marcas_nuevas, respuesta.agrupaciones_marca));
     } catch (e) {
       setError(mensajeError(e));
     } finally {
@@ -324,6 +332,7 @@ export function useCargaVentas({ onPublicado }: { onPublicado: () => void }) {
       const { respuesta, resultado } = await recalcularInforme(acum, apiVentas.previsualizar, { posiblementeTruncado: p.posiblementeTruncado });
       const origenes = construirIndiceOrigenes(acum, respuesta);
       setPrev((actual) => (actual && actual.firma === p.firma ? { ...actual, resultado, respuesta, origenes, leidoEn: Date.now() } : actual));
+      setAgrupacionPorMarca((m) => conservarAgrupacionesPorMarca(m, resultado.informe.marcas_nuevas, respuesta.agrupaciones_marca));
       return resultado;
     } finally {
       setRecalculando(false);
@@ -477,8 +486,10 @@ export function useCargaVentas({ onPublicado }: { onPublicado: () => void }) {
       let consolidado = p.resultado.consolidado;
       const nuevas = nombresMarcasNuevas(p.resultado);
       if (nuevas.length > 0 && marcasSinId(consolidado).length > 0) {
-        if (!agrupacionMarcaId) throw new Error("Elige la agrupación en la que se crearán las marcas nuevas.");
-        const r = await apiVentas.marcasNuevas({ nombres: nuevas, agrupacion_marca_id: agrupacionMarcaId });
+        const marcas = p.resultado.informe.marcas_nuevas;
+        const sinAgrupacion = textoFaltanAgrupacion(marcasSinAgrupacion(marcas, agrupacionMarcaId, agrupacionPorMarca));
+        if (sinAgrupacion) throw new Error(sinAgrupacion);
+        const r = await apiVentas.marcasNuevas(peticionMarcasNuevas(marcas, agrupacionMarcaId, agrupacionPorMarca));
         consolidado = sustituirMarcasNuevas(consolidado, r.ids);
         const faltan = marcasSinId(consolidado);
         if (faltan.length > 0) throw new Error(`No se pudieron crear ${faltan.length} marcas nuevas (por ejemplo ${faltan[0]}). Nada se cargó.`);
@@ -532,6 +543,8 @@ export function useCargaVentas({ onPublicado }: { onPublicado: () => void }) {
     setOpciones,
     agrupacionMarcaId,
     setAgrupacionMarcaId,
+    agrupacionPorMarca,
+    setAgrupacionPorMarca,
     avance,
     cargando,
     puedeRecalcular,

@@ -112,4 +112,34 @@ describe("medidasSchema, publicarSchema y marcasNuevasSchema", () => {
     expect(marcasNuevasSchema.safeParse({ nombres: ["ALFA"], agrupacion_marca_id: "x" }).success).toBe(false);
     expect(marcasNuevasSchema.safeParse({ nombres: [""], agrupacion_marca_id: U1 }).success).toBe(false);
   });
+
+  it("marcas nuevas: la general es opcional y por_marca admite una agrupación por marca", () => {
+    expect(marcasNuevasSchema.safeParse({ nombres: ["ALFA"] }).success).toBe(true);
+    const r = marcasNuevasSchema.safeParse({
+      nombres: ["ALFA", "BETA"],
+      agrupacion_marca_id: U1,
+      por_marca: [
+        { nombre: "ALFA", agrupacion_marca_id: U2 },
+        { nombre: "BETA", agrupacion_marca_id: U3 },
+      ],
+    });
+    expect(r.success).toBe(true);
+    expect(marcasNuevasSchema.safeParse({ nombres: ["ALFA"], por_marca: [{ nombre: "ALFA", agrupacion_marca_id: "x" }] }).success).toBe(false);
+    expect(marcasNuevasSchema.safeParse({ nombres: ["ALFA"], por_marca: [{ nombre: "", agrupacion_marca_id: U1 }] }).success).toBe(false);
+    expect(marcasNuevasSchema.safeParse({ nombres: ["ALFA"], por_marca: [{ nombre: "x".repeat(121), agrupacion_marca_id: U1 }] }).success).toBe(false);
+    const muchas = Array.from({ length: 5_001 }, (_, i) => ({ nombre: `M${i}`, agrupacion_marca_id: U1 }));
+    expect(marcasNuevasSchema.safeParse({ nombres: ["ALFA"], por_marca: muchas }).success).toBe(false);
+  });
+
+  it("marcas nuevas: rechaza una marca repetida en por_marca (tras normalizar)", () => {
+    const r = marcasNuevasSchema.safeParse({
+      nombres: ["ALFA"],
+      por_marca: [
+        { nombre: "Alfa", agrupacion_marca_id: U1 },
+        { nombre: " ALFA ", agrupacion_marca_id: U2 },
+      ],
+    });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0].message).toBe("La marca ALFA tiene más de una agrupación elegida.");
+  });
 });

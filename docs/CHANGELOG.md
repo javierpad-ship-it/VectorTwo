@@ -2,6 +2,23 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.19.3 · M5 — 2026-12-01
+
+Ajuste de M5 (ficha `docs/modulos/05-venta-stock.md`, punto 11 y «Marcas nuevas»), sin migración. Decisión 172 de `DECISIONES.md`. Lo pidió Javier mientras cargaba octubre y noviembre de 2026: «aquí necesito elegir un agrupador por marca, no para todas las marcas».
+
+**Qué cambia para quien usa la pantalla.** En Carga de venta y stock, el bloque «Marcas nuevas» del reporte previo tiene ahora un selector de agrupación **en cada fila**.
+- El selector de arriba pasa a llamarse «Agrupación por defecto de las marcas nuevas»: es la que toma toda marca a la que no se le elija una propia. Cada fila ofrece «Por defecto (…)» y todas las agrupaciones.
+- VARIOS, OTROS y SIN MARCA siguen yendo siempre a MID VALUE y no se eligen («MID VALUE (fijo)»).
+- Se puede cargar cuando toda marca que no es comodín tiene agrupación, propia o por defecto; ya no hace falta elegir la de por defecto si todas tienen la suya. Si falta alguna, el aviso y la razón bajo «Cargar» dicen cuáles.
+- El aviso azul cuenta cuántas marcas quedan en cada agrupación, y la descarga «Descargar marcas nuevas (MARCA, AGRUPACION)» lleva la agrupación de cada fila. Sin agrupación propia ni por defecto, la columna sale vacía (antes decía MID VALUE aunque no se hubiera elegido).
+- Lo elegido por fila se conserva al asignar un mapeo y recalcular, y al volver a leer el archivo mientras la marca siga siendo nueva.
+
+**API.** `POST /api/ventas/marcas-nuevas` acepta `{ nombres, agrupacion_marca_id?, por_marca?: { nombre, agrupacion_marca_id }[] }`: la general pasa a ser opcional y `por_marca` gana a la general. Sigue siendo todo o nada. Errores nuevos: `422` si a una marca le falta agrupación, `404` o `409` (nombrando la marca) si su agrupación propia no existe o está inactiva; una marca repetida en `por_marca` se rechaza al validar. Una petición con el cuerpo de antes se comporta igual que antes.
+
+**Pruebas.** 8 189 pruebas en 370 archivos (2 omitidas, ya existentes): 24 nuevas, de las reglas del alta, el esquema y la vista de la pantalla; `lint`, `typecheck` y `build` en verde. No se recorrió en el navegador: queda para el hito.
+
+**Además (sin versión propia).** La migración `0042_devolver_cola_larga.sql` de la futura `0.20.0 · M7 i` quedó aplicada en Vector2 el 2026-12-01; es inocua para el código desplegado.
+
 ## 0.19.2 · M7 h — 2026-11-23
 
 Arreglos de pantalla de Proyección (ficha `docs/modulos/07-proyeccion-anual.md`), sin migración y sin cambios en el servidor. Salen del recorrido de la aplicación con datos reales, fijando cifras a mano fila por fila. De paso, Next.js sube de la 16.4.1 a la 16.4.6 (parche de seguridad; `npm audit` queda en cero).
