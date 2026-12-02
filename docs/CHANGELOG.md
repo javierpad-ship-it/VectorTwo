@@ -2,6 +2,34 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.20.0 · M7 i — 2026-12-02
+
+Entrega previa de la ficha 07h (`docs/modulos/07h-plan-por-tienda.md`, §8.1 a–g), con la migración `0042_devolver_cola_larga.sql` (aplicada en Vector2 el 2026-12-01). Decisiones 164, 165, 166 y 173 de `DECISIONES.md`. Es la corrección de cola larga que Javier esperaba para validar M7: las filas sin stock dejaban de vender en el histórico, la corrección por quiebres metía la demanda anual entera en los meses que faltan del año y la columna Vector2 salía inflada. Va antes de la mesa del plan por tienda (`0.21.0 · M7 j`) porque la mesa compara contra estas cifras.
+
+**Qué cambia para quien usa la pantalla.**
+- **Método de cálculo 6.** Una fila de cola larga corregida por quiebres de stock ya no propone su demanda anual corregida: propone lo vendido más esa demanda **solo en los meses que faltan del año**, y nunca menos que el avance (`max(avance, vendido + demanda corregida × peso del resto del año)`). No hay techo: Javier descartó el de 3 veces el avance. El año siguiente sigue saliendo del vigente del año en curso, así que baja con él.
+- **Mínimo de disponibilidad.** Parámetro nuevo «Disponibilidad mínima» (25 % por defecto) en Nueva proyección y en Parámetros. Por debajo, la medición se considera demasiado pobre para corregir: la fila propone el avance, lleva el aviso «Disponibilidad bajo el mínimo» con la demanda que habría corregido, **no bloquea el cierre** y se aprueba en bloque como cualquier otra si bloquea por el umbral de cola larga.
+- **Las proyecciones en trabajo quedan desactualizadas** hasta recalcular, con el texto «método nuevo (6)…». Recalcular conserva todas las decisiones. La cerrada no se toca; su pestaña Crecimientos y M14 ya no dicen «sin base corregida del Niño» por ser de método 5 (ahora dicen que su cola larga se corregía el año entero).
+- **Devolver a la propuesta la cola larga heredada** (pestaña Aprobación). En una copia, las filas de cola larga que se aceptaron «tal cual» en la cerrada llegan como decisiones y sobreviven a cualquier recálculo; ninguna acción de 07g las alcanzaba. Cuando hay alguna, un aviso dice cuántas de cada año y ofrece el botón. La vista previa muestra los dos años y, aparte, la tabla «Fijadas a mano: no se tocan» (las cifras escritas por una persona, con quién y cuándo). Confirmar deja esas filas sin decidir con la propuesta de hoy: las corregidas vuelven a pedir decisión en Por línea y las de bajo el mínimo se cierran solas. Queda un lote por año en el historial, con **«Deshacer»**, que devuelve a cada registro aún sin decidir la decisión que tenía (cifra, origen, autor, fecha y lote de 07g).
+- **Aprobación en bloque (07g):** las filas corregidas por cola larga ya no entran en «Aprobar» ni en «Reaprobar» («decídela en Por línea»), en ninguno de los dos años.
+- **Factor del Niño lejos del calculado.** Si el factor aplicado se aparta más de 15 % del calculado, un aviso lo dice en Factores del Niño, en el formulario de confirmar y en la cabecera de Proyección. No bloquea.
+- **La «Propuesta con IA» desaparece de la pantalla** (Javier la descartó el 2026-11-26): sin pestaña «Propuesta IA», sin «Ver IA» en Por línea y sin la fuente «IA» en Aprobación. No se borró código, rutas ni tablas; en la base no hay ninguna propuesta de IA. Siguen visibles las insignias de decisiones ya tomadas con IA, Administración → Motor de IA, la categoría «IA» de «Cómo se decidió» en M14 y los textos del puente de dirección.
+- **Arreglo de 07g:** «Revertir confirmación» respondía 400 si una de sus tandas ya estaba revertida o no había aplicado nada; ahora revierte las que quedan.
+
+**API.** Nueva `POST /api/proyeccion/proyecciones/[id]/aprobacion/devolver-cola-larga` (`requirePlanner`; `{ lote_id, confirmacion_id, anio, simular, huella_simulacion?, items? }`, respuesta como los lotes de 07g, `409 proyeccion_desactualizada` si no se recalculó con el método 6). «Deshacer» va por la ruta de revertir de siempre (por lote o por confirmación), que despacha según el tipo del lote. Error nuevo `409 confirmacion_ajena`: un `confirmacion_id` no se comparte entre devolver y aprobar o reaprobar. Rechazo por fila nuevo en 07g: `cola_larga_revision`.
+
+**Base de datos.** `0042`: `proyeccion_lote_filas.anterior` (foto de la decisión antes de escribir), `proyeccion_lotes.deshace_lote_id` con su `check` y la función `devolver_cola_larga`, hermana de la de 07g (que no cambia). Aditiva, sin `DROP`.
+
+**Seguridad y QA.** Seguridad sin hallazgos críticos ni altos; se corrigió `confirmacion_ajena`. QA apto con reservas; se corrigieron el arreglo de 07g de arriba, un rótulo de «Tu decisión» y el texto de las filas que ya coinciden con la propuesta.
+
+**Pruebas.** 8 277 pruebas en 375 archivos (8 275 pasan y 2 omitidas, ya existentes), con cinco archivos nuevos (`tests/proyeccion.version-metodo.test.ts`, `tests/proyeccion.metodo6-pantalla.test.ts`, `tests/aprobacion.devolver.test.ts`, `tests/aprobacion.pantalla-devolver.test.ts` y `tests/aprobacion.cola-larga-revision.test.ts`) y los invariantes RP1 a RP10 de la ficha; `lint`, `typecheck` y `build` en verde. El caso G de la ficha quedó corregido con las cifras de las pruebas (el avance de ese caso es 86, no 80).
+
+**Pendientes anotados.**
+- **No verificado:** el recorrido en el navegador (escritorio y móvil) y el tiempo de la vista previa de devolver con el volumen real. Quedan para el hito con Javier (sección U del checklist).
+- «Deshacer» restaura las nueve columnas de la decisión, pero rehace el reparto mensual con la curva de hoy.
+- Si un fallo a mitad obliga a reabrir la vista previa, la devolución queda partida en dos confirmaciones; cada lote se deshace por separado y no se pierde nada.
+- Para la migración de la `0.21.0` (defensa en profundidad, no explotables hoy): la función SQL no comprueba que la clave de la fila corresponda a su id, y «Deshacer» fallaría con un 500 genérico si se hubiera borrado el perfil del autor original de la decisión.
+
 ## 0.19.3 · M5 — 2026-12-01
 
 Ajuste de M5 (ficha `docs/modulos/05-venta-stock.md`, punto 11 y «Marcas nuevas»), sin migración. Decisión 172 de `DECISIONES.md`. Lo pidió Javier mientras cargaba octubre y noviembre de 2026: «aquí necesito elegir un agrupador por marca, no para todas las marcas».

@@ -5,13 +5,17 @@ import {
   FORMULA_FACTOR_RELATIVO,
   MIN_MESES_FACTOR,
   UMBRAL_CORRECCION_NINO,
+  UMBRAL_FACTOR_LEJOS,
+  avisosFactor,
   correccionMaterial,
+  desvioAplicadoPct,
   estadoFactorY,
   factorRelativoPeriodo,
   type FactorParaEstado,
   type HoyFactor,
 } from "@/lib/proyeccion/factor-nino";
 import * as tiposApi from "@/lib/proyeccion/tipos-api";
+import { aFactorApi } from "@/lib/proyeccion/servicio-base";
 
 /** 06e (sintético): R15 `correccionMaterial`, R23 factor relativo del periodo (ejemplo G) y R24 `estadoFactorY` (ejemplo H). */
 
@@ -276,5 +280,44 @@ describe("R24 · estadoFactorY", () => {
     const f = factor({ ratio_calculado: null, ratio_aplicado: 1.5, meses_comparados: 1, aplicado_huella: "h-set" });
     expect(estadoFactorY(f, { ...HOY, meses_periodo_publicados: 1 })).toEqual({ estado: "ok", motivos_desfase: [] });
     expect(estadoFactorY({ ...f, ratio_aplicado: null }, { ...HOY, meses_periodo_publicados: 1 }).estado).toBe("faltante");
+  });
+});
+
+// ─── 0.20.0 · M7 i (ficha 07h §8.1 e, RP10): factor aplicado lejos del calculado (cifras inventadas) ───
+
+describe("RP10 · factor_aplicado_lejos", () => {
+  it("UMBRAL_FACTOR_LEJOS es 15 % y se reexporta desde factor-nino", () => {
+    expect(UMBRAL_FACTOR_LEJOS).toBe(0.15);
+    expect(tiposApi.UMBRAL_FACTOR_LEJOS).toBe(UMBRAL_FACTOR_LEJOS);
+  });
+
+  it("aparece con calculado y aplicado a más de 15 % (en los dos sentidos); el 15 % exacto y sin una de las dos cifras, no", () => {
+    expect(avisosFactor(1.24, 1.0)).toEqual(["factor_aplicado_lejos"]); // −19,4 %
+    expect(avisosFactor(0.8, 1.0)).toEqual(["factor_aplicado_lejos"]); // +25 %
+    expect(avisosFactor(1.0, 1.15)).toEqual([]); // 15 % exacto: no es «más de»
+    expect(avisosFactor(1.0, 0.85)).toEqual([]);
+    expect(avisosFactor(1.0, 1.1501)).toEqual(["factor_aplicado_lejos"]);
+    expect(avisosFactor(1.1, 1.05)).toEqual([]);
+    expect(avisosFactor(null, 1.3)).toEqual([]);
+    expect(avisosFactor(1.3, null)).toEqual([]);
+    expect(desvioAplicadoPct(1.25, 1.0)).toBeCloseTo(-20, 9);
+    expect(desvioAplicadoPct(null, 1)).toBeNull();
+  });
+
+  it("aFactorApi lo lleva con el calculado y el aplicado lado a lado (lo que leen la pestaña Factores, la cabecera y la respuesta del PUT)", () => {
+    const fila = { anio: 2026, temporada: "verano", ratio_calculado: 1.24, ratio_aplicado: 1.0, parcial: true, tiendas_comunes: 30, meses_comparados: 2, calculado_at: "2026-11-02T10:00:00.000Z", nota: null };
+    const api = aFactorApi(fila, 2027, { estado: "ok", motivos_desfase: [] });
+    expect(api).toMatchObject({ ratio_calculado: 1.24, ratio_aplicado: 1, ratio_efectivo: 1, avisos: ["factor_aplicado_lejos"] });
+    expect(api.desvio_aplicado_pct).toBeCloseTo((1 / 1.24 - 1) * 100, 9);
+    expect(aFactorApi({ ...fila, ratio_aplicado: 1.2 }, 2027).avisos).toEqual([]);
+    expect(aFactorApi({ ...fila, ratio_aplicado: null }, 2027)).toMatchObject({ avisos: [], desvio_aplicado_pct: null });
+  });
+
+  it("no bloquea: el estado del factor (lo único que mira el cierre y los lotes) no cambia por el aviso", () => {
+    const hoy: HoyFactor = { huella_cargas: "c", huella_composicion: "h", meses_periodo_publicados: 2 };
+    const base: FactorParaEstado = { calculado_at: "2026-11-02T10:00:00.000Z", formula: FORMULA_FACTOR_RELATIVO, huella_cargas: "c", huella_composicion: "h", parcial: true, meses_comparados: 2, ratio_calculado: 1.24, ratio_aplicado: 1.0, aplicado_huella: "c" };
+    expect(avisosFactor(base.ratio_calculado, base.ratio_aplicado)).toEqual(["factor_aplicado_lejos"]);
+    expect(estadoFactorY(base, hoy).estado).toBe("ok");
+    expect(estadoFactorY({ ...base, ratio_aplicado: 1.22 }, hoy).estado).toBe("ok");
   });
 });

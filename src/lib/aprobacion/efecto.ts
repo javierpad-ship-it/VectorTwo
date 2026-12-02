@@ -173,7 +173,8 @@ export function cambiosDePlan(filas: readonly FilaPlanificada[], propuestas: Rea
   const m = new Map<string, CambioFila>();
   for (const p of filas) {
     if (p.resultado !== "aplicada") continue;
-    if (p.fuente === "revertir") m.set(p.fila_id, { vigente_despues: propuestas.get(p.fila_id) ?? null, libre_despues: true });
+    // `revertir` de 07g y `devolver` (07h §8.1 b) vuelven a la propuesta; un «Deshacer» de la cola larga (`revertir` con `valor`) restaura una cifra.
+    if ((p.fuente === "revertir" || p.fuente === "devolver") && p.valor === null) m.set(p.fila_id, { vigente_despues: propuestas.get(p.fila_id) ?? null, libre_despues: true });
     else m.set(p.fila_id, { vigente_despues: p.valor, libre_despues: false });
   }
   return m;
@@ -189,7 +190,7 @@ export function totalesDeLote(filas: readonly FilaPlanificada[]): TotalesLoteApi
       continue;
     }
     t.aplicadas += 1;
-    if (p.fuente === "revertir") continue;
+    if (p.fuente === "revertir" || p.fuente === "devolver") continue;
     t.unidades += p.valor ?? 0;
     t.por_fuente[p.fuente].filas += 1;
     t.por_fuente[p.fuente].unidades += p.valor ?? 0;

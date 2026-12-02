@@ -1,3 +1,4 @@
+import { VERSION_METODO } from "@/lib/proyeccion/tipos-api";
 import type { Catalogo } from "@/lib/proyeccion/persistencia";
 import { sembrar, sembrarIa, type Fila } from "./ia.fake-db";
 
@@ -87,7 +88,7 @@ export function sembrarGM(filas: FilaSemilla[] = FILAS_A, opciones: { pct?: numb
         factores_usados: [],
         bloques: { [ANIO]: { mismas: [{ tienda_id: "t-1", codigo: "T1", nombre: "Tienda uno", fecha_apertura: "2020-01-01", fecha_cierre: null, motivo: "misma", clave: "11111" }], nuevas: [], cierres: [], fuera: [] } },
       },
-      resumen: { version_metodo: 5, temporadas_filas: [], curvas_usadas: [], filas: filas.length },
+      resumen: { version_metodo: VERSION_METODO, temporadas_filas: [], curvas_usadas: [], filas: filas.length },
       huella_flujo: null,
     },
   ]);

@@ -102,3 +102,56 @@ export function huellaCuerpoReversion(a: { lote_id: string; confirmacion_id: str
     })
   );
 }
+
+// ─── Devolver a la propuesta la cola larga heredada (ficha 07h §8.1 b, `0.20.0`) ───
+
+/**
+ * Huella del resultado simulado de un lote `devolver_cola_larga` o `revertir_cola_larga`: sha-256 canónico de las filas (por `gm_clave`, `fila_id`, `anio`) con su
+ * resultado, la cifra que se quita o se restaura y la propuesta con que queda. NO entra el efecto por GM: la simulación de `Y+1` se hace sobre `Y` ya devuelto en
+ * memoria y, al aplicarla después de `Y`, debe dar la misma huella (con el efecto «antes» cambiaría).
+ */
+export function huellaSimulacionColaLarga(filas: readonly { fila_id: string; anio: number; gm_clave: string; resultado: string; codigo: string | null; valor: number | null; decidido_esperado: number | null; propuesto_despues: number | null }[]): string {
+  const orden = [...filas]
+    .sort((x, y) => porTexto(x.gm_clave, y.gm_clave) || porTexto(x.fila_id, y.fila_id) || x.anio - y.anio)
+    .map(
+      (f): ValorCanonico => ({
+        fila_id: f.fila_id,
+        anio: f.anio,
+        gm_clave: f.gm_clave,
+        resultado: f.resultado,
+        codigo: f.codigo,
+        valor: num(f.valor),
+        decidido_esperado: num(f.decidido_esperado),
+        propuesto_despues: num(f.propuesto_despues),
+      })
+    );
+  return sha256(canonico({ tipo: "cola_larga", filas: orden }));
+}
+
+/** `huella_cuerpo` de un lote `devolver_cola_larga`: el cuerpo canónico (ítems por `fila_id`). */
+export function huellaCuerpoDevolver(c: { lote_id: string; confirmacion_id: string; anio: number; huella_simulacion?: string; items: readonly { fila_id: string; decidido_esperado: number }[] }): string {
+  return sha256(
+    canonico({
+      lote_id: c.lote_id,
+      confirmacion_id: c.confirmacion_id,
+      tipo: "devolver_cola_larga",
+      anio: c.anio,
+      huella_simulacion: c.huella_simulacion ?? null,
+      items: [...c.items].sort((a, b) => porTexto(a.fila_id, b.fila_id)).map((i): ValorCanonico => ({ fila_id: i.fila_id, decidido_esperado: i.decidido_esperado })),
+    })
+  );
+}
+
+/** `huella_cuerpo` de un `revertir_cola_larga`: el lote que deshace, las filas marcadas (o todas) y la nota. */
+export function huellaCuerpoDeshacer(a: { lote_id: string; confirmacion_id: string; deshace_lote_id: string; filas?: readonly string[]; nota?: string }): string {
+  return sha256(
+    canonico({
+      lote_id: a.lote_id,
+      confirmacion_id: a.confirmacion_id,
+      tipo: "revertir_cola_larga",
+      deshace_lote_id: a.deshace_lote_id,
+      filas: a.filas === undefined ? null : [...a.filas].sort(porTexto),
+      nota: a.nota ?? null,
+    })
+  );
+}

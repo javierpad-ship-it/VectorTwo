@@ -1,3 +1,4 @@
+import { VERSION_METODO } from "@/lib/proyeccion/tipos-api";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -247,7 +248,7 @@ describe("R14 y R15 · una sola huella para la foto y el registro; siempre la pr
 
     // La foto es la de la proyección entera: puente total 84 714, totales por año y bloque, por GM y conteo de alertas.
     const r = a.c.data.resumen;
-    expect(r).toMatchObject({ huella: h, huella_version: 1, hasta_periodo: "2026-09", version_metodo: 5 });
+    expect(r).toMatchObject({ huella: h, huella_version: 1, hasta_periodo: "2026-09", version_metodo: VERSION_METODO });
     expect(r.totales).toEqual([
       { anio: 2026, total: 78501, por_bloque: { mismas: 74401, nuevas_anterior: 4100, aperturas: 0, cierres: 0 } },
       { anio: 2027, total: 84714, por_bloque: { mismas: 82306, nuevas_anterior: 0, aperturas: 1408, cierres: 1000 } },

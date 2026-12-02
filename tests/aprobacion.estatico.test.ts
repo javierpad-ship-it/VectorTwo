@@ -34,6 +34,18 @@ describe("R21 · quién nombra la función y las tablas de los lotes", () => {
     expect(sinComentarios(fuente(CONSULTAS))).toContain('db.rpc("aplicar_lote_proyeccion"');
   });
 
+  it("07h §8.1 b: solo consultas.ts nombra `devolver_cola_larga` como función (rpc), y `aplicar_lote_proyeccion` no cambia de contrato", () => {
+    const rpc = /rpc\(\s*["'`]devolver_cola_larga["'`]/;
+    const usan = src.filter((f) => rpc.test(sinComentarios(f.texto)) && f.ruta !== CONSULTAS).map((f) => f.ruta);
+    expect(usan).toEqual([]);
+    expect(sinComentarios(fuente(CONSULTAS))).toContain('db.rpc("devolver_cola_larga"');
+    // El servicio de la cola larga no llama a la función de 07g ni lee las tablas por su cuenta.
+    const t = sinComentarios(fuente(`${LIB}servicio-cola-larga.ts`));
+    expect(t).not.toMatch(/aplicarLoteDb|\.rpc\(|\.from\(/);
+    expect(t).toContain("bloqueoDeReversion(");
+    expect(t).toContain("esMetodoVigente(");
+  });
+
   it("solo consultas.ts ESCRIBE `proyeccion_lotes` y `proyeccion_lote_filas`; `proyeccion/consultas.ts` puede leerlas (solo select) para `decision_lote`", () => {
     for (const tabla of ["proyeccion_lotes", "proyeccion_lote_filas"]) {
       const re = new RegExp(`from\\(\\s*["'\`]${tabla}["'\`]\\s*\\)`);
@@ -74,6 +86,8 @@ describe("rutas de …/aprobacion", () => {
       [`${B}lotes/[loteId]/route.ts`]: ["GET"],
       [`${B}lotes/[loteId]/revertir/route.ts`]: ["POST"],
       [`${B}confirmaciones/[confirmacionId]/revertir/route.ts`]: ["POST"],
+      // Ficha 07h §8.1 b (`0.20.0`): devolver a la propuesta la cola larga heredada.
+      [`${B}devolver-cola-larga/route.ts`]: ["POST"],
     };
     expect(RUTAS.map((r) => r.ruta).sort()).toEqual(Object.keys(esperado).sort());
     for (const r of RUTAS) expect(metodos(r.texto), r.ruta).toEqual(esperado[r.ruta]);
@@ -161,7 +175,7 @@ describe("pureza y estilo", () => {
   });
 
   it("los timestamps viajan como texto: la aprobación no pasa `updated_at` ni `calculado_at` por `Date`", () => {
-    for (const nombre of ["servicio.ts", "consultas.ts"]) {
+    for (const nombre of ["servicio.ts", "consultas.ts", "servicio-cola-larga.ts", "cola-larga.ts"]) {
       const t = sinComentarios(fuente(`${LIB}${nombre}`));
       expect(t, nombre).not.toMatch(/new Date\([^)]*(updated_at|calculado_at)|Date\.parse\([^)]*(updated_at|calculado_at)/);
     }

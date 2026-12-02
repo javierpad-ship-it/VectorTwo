@@ -8,6 +8,7 @@ import { HistorialLotes } from "../src/app/(app)/planificacion/proyeccion/histor
 import type { EstadoConfirmacion, SimulacionLote } from "../src/app/(app)/planificacion/proyeccion/use-aprobacion";
 import { GM_HU, GM_NI, Y, Y1, datos, efecto, fila, fila2026, filaConfianzaBaja, filaLote, filaSinCifraIa, filaSinIa, gm, lote, resultado, resultadoFila, uuid } from "./aprobacion.pantalla.fixture";
 import type { ProyeccionApi } from "../src/lib/proyeccion/tipos-api";
+import { PROPUESTA_IA_VISIBLE } from "../src/app/(app)/planificacion/proyeccion/vista";
 
 /** Humo de render con datos sintéticos (07g §4): nada lanza, salen los textos de la ficha, la fuente va siempre y las cifras de la IA se pintan como texto. */
 
@@ -30,12 +31,14 @@ function cabecera(o: Partial<Parameters<typeof CabeceraAprobacion>[0]> = {}) {
     onIrAFactores: nada,
     onIrACrecimientos: nada,
     onIrATiendas: nada,
+    // 0.20.0: la «Propuesta con IA» está oculta por defecto (`PROPUESTA_IA_VISIBLE`); estas pruebas de 07g miran la forma con IA.
+    iaVisible: true,
     ...o,
   });
 }
 
 function lista(d = datos(), o: Partial<Parameters<typeof ListaAprobacion>[0]> = {}) {
-  return createElement(ListaAprobacion, { datos: d, filtro: SIN_FILTRO, parametros: P(), editable: true, onRevisar: nada, ...o });
+  return createElement(ListaAprobacion, { datos: d, filtro: SIN_FILTRO, parametros: P(), editable: true, onRevisar: nada, iaVisible: true, ...o });
 }
 
 describe("cabecera (§4.2)", () => {
@@ -314,7 +317,7 @@ describe("historial", () => {
 
   it("muestra fecha, quién, tipo, año, conteos, fuente, revisión, nota, estado y acciones", () => {
     const t = html(el([lote(1, { revision_confirmada: true, nota: "cierre de octubre" }), lote(2, { estado: "revertido_en_parte", filas_revertidas: 1 }), lote(3, { estado: "revertido" }), lote(4, { tipo: "revertir", estado: null, revierte_lote_id: uuid("11") })]));
-    for (const c of ["Fecha", "Quién", "Tipo", "Pedidas", "Aplicadas", "Rechazadas", "IA y método", "Revisión", "Nota", "Estado"]) expect(t).toContain(c);
+    for (const c of ["Fecha", "Quién", "Tipo", "Pedidas", "Aplicadas", "Rechazadas", PROPUESTA_IA_VISIBLE ? "IA y método" : "Fuente", "Revisión", "Nota", "Estado"]) expect(t).toContain(c);
     expect(t).toContain("Ana Planner");
     expect(t).toContain("Confirmada");
     expect(t).toContain("cierre de octubre");

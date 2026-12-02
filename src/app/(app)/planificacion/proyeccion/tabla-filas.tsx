@@ -33,7 +33,7 @@ import {
 const TH = "px-3 py-2 font-medium";
 
 /** Los avisos que se ven en la tabla (el resto, en el detalle de la fila). */
-const AVISOS_EN_TABLA: ReadonlySet<AvisoFila> = new Set<AvisoFila>(["curva_cambio", "propuesta_cambio", "sin_curva", "avance_bajo", "plan_anterior", "cola_larga", "revision_cola_larga", "cola_larga_con_quiebres"]);
+const AVISOS_EN_TABLA: ReadonlySet<AvisoFila> = new Set<AvisoFila>(["curva_cambio", "propuesta_cambio", "sin_curva", "avance_bajo", "plan_anterior", "cola_larga", "revision_cola_larga", "cola_larga_con_quiebres", "disponibilidad_bajo_minimo"]);
 
 /** Los doce meses de un registro: real en gris y redonda, proyectado en cursiva (solo para ver). */
 export function MesesDeRegistro({ registro, titulo }: { registro: AnioFilaApi | undefined; titulo: string }) {

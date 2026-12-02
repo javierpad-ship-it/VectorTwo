@@ -104,6 +104,9 @@ export function bloqueoDeReversion(a: { estado: EstadoProyeccion; calculandoDesd
 /** D12 (LP005): se revierte un lote `aprobar` o `reaprobar` de ESTA proyección; una reversión no se revierte. */
 export function motivoRechazoRevertir(a: { tipo: TipoLote; proyeccionIdDelLote: string | null; proyeccionId: string }): RechazoRegla | null {
   if (a.tipo === "revertir") return { status: 409, codigo: "no_revertible", mensaje: "Una reversión no se puede revertir: si hace falta, vuelve a aprobar las filas." };
+  // 07h §8.1 b: «Deshacer» de la cola larga devuelta no se deshace a su vez; un lote devuelto lo deshace su propia ruta (`revertir_cola_larga`).
+  if (a.tipo === "revertir_cola_larga") return { status: 409, codigo: "no_revertible", mensaje: "Un «Deshacer» no se puede deshacer: si hace falta, vuelve a devolver la cola larga a la propuesta." };
+  if (a.tipo === "devolver_cola_larga") return { status: 409, codigo: "no_revertible", mensaje: "Ese lote devolvió cola larga a la propuesta: se deshace con «Deshacer»." };
   if (a.proyeccionIdDelLote !== a.proyeccionId) return { status: 409, codigo: "no_revertible", mensaje: "Ese lote no es de esta proyección." };
   return null;
 }

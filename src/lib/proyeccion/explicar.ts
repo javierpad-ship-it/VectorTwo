@@ -154,13 +154,23 @@ export type EntradaExplicar = {
   anioMaduroSoles?: number | null;
   /** `E = 12 V F`: los soles del año de apertura (`apertura`, `0.10.8`). */
   ventaAnioApertura?: number | null;
-  /**
-   * Fila de cola larga PARA REVISIÓN (`avance`, `0.10.1`): la propuesta es la demanda corregida por disponibilidad y la cifra de
-   * avance normal (`referenciaAlternativa`) va al lado.
-   */
-  /** Año siguiente (`crecimiento`) de una fila para revisión sin decidir en `Y`: la base de `Y` es la venta corregida `A_f`. */
+  /** Año siguiente (`crecimiento`) de una fila para revisión sin decidir en `Y`: la cifra de `Y` (vigente) lleva la corrección de cola larga del resto del año. */
   baseColaLarga?: number | null;
-  colaLarga?: { demandaCorregida: number; disponibilidad: number; tiendaMesesConStock: number; tiendaMeses: number; umbral: number } | null;
+  /**
+   * Fila de cola larga medida (`0.10.1`; método 6, `0.20.0 · M7 i`). `revision`: la corrección va SOLO al resto del año (`vendido + round(A_f · S_resto)`, con piso
+   * del avance, que va al lado en `referenciaAlternativa`). `bajo_minimo`: no se corrige (la propuesta es la del método normal) y se informa `A_f`.
+   * Sin `veredicto` (llamadas anteriores) se trata como `revision`.
+   */
+  colaLarga?: {
+    veredicto?: "revision" | "bajo_minimo";
+    demandaCorregida: number;
+    disponibilidad: number;
+    tiendaMesesConStock: number;
+    tiendaMeses: number;
+    umbral: number;
+    /** `disponibilidad_minima` (solo para el texto de `bajo_minimo`). */
+    minima?: number;
+  } | null;
 };
 
 function textoResto(restoMeses: readonly number[] | null | undefined, k: number): string {
@@ -189,21 +199,39 @@ function textoTotalMaduro(e: EntradaExplicar, curva: string): string {
   return `total maduro A = V' ÷ Σ c·r = ${u(v)} ÷ ${pct(v / A)} = ${u(A)} (V' vendido normalizado por el Niño; c·r curva × rampa; curvas: ${curva}) → `;
 }
 
-/** Regla 27. La frase de un registro según su método. */
+/**
+ * Regla 27. La frase de un registro según su método. Método 6: una fila de cola larga `bajo_minimo` lleva al final la frase de por qué no se corrigió.
+ */
 export function explicar(e: EntradaExplicar): string {
+  const base = explicarMetodo(e);
+  const c = e.colaLarga;
+  if (!c || c.veredicto !== "bajo_minimo") return base;
+  const minima = c.minima === undefined ? "" : ` de ${pct(c.minima)}`;
+  return `${base} Disponibilidad ${pct(c.disponibilidad)}, bajo el mínimo${minima}: no se corrige por quiebres; la demanda corregida sería ${u(c.demandaCorregida)} u.`;
+}
+
+function explicarMetodo(e: EntradaExplicar): string {
   const curva = e.curvaTexto ?? "sin curva vigente";
   switch (e.metodo) {
     case "avance": {
-      if (e.colaLarga) {
+      if (e.colaLarga && e.colaLarga.veredicto !== "bajo_minimo") {
         const c = e.colaLarga;
-        const alt = e.referenciaAlternativa === null || e.referenciaAlternativa === undefined ? "—" : u(e.referenciaAlternativa);
+        const altN = e.referenciaAlternativa === null || e.referenciaAlternativa === undefined ? null : e.referenciaAlternativa;
+        const alt = altN === null ? "—" : u(altN);
         const poco = e.planAnterior
-          ? ` Con poco avance de la curva (${pct(e.avance ?? 0)}) la proyección cerrada «${e.planAnterior.nombre}» tenía ${u(e.planAnterior.total)}, pero la propuesta es la venta corregida.`
+          ? ` Con poco avance de la curva (${pct(e.avance ?? 0)}) la proyección cerrada «${e.planAnterior.nombre}» tenía ${u(e.planAnterior.total)}, pero la propuesta sale de la venta corregida.`
           : "";
+        // Método 6: la corrección solo va a los meses que faltan; si por avance sale más, se propone el avance (piso).
+        const corrige = e.propuesto !== null && (altN === null || e.propuesto > altN);
+        const aplicada =
+          e.k >= 12
+            ? "no quedan meses por proyectar: la propuesta es lo vendido"
+            : corrige
+              ? `se aplica solo a los meses que faltan: lo vendido ${rangoMeses(1, e.k)} (${u(e.vendido)}) más ${u((e.propuesto as number) - e.vendido)} en ${rangoMeses(e.k + 1, 12)} = ${u(e.propuesto as number)}`
+              : "aplicada solo a los meses que faltan daría menos que el avance, así que se propone el avance";
         const partes = [
           `${e.anio} → cola larga con quiebres de stock: disponibilidad ${pct(c.disponibilidad)} (${formatearNumero(c.tiendaMesesConStock)} de ${formatearNumero(c.tiendaMeses)} tienda-meses con stock al cierre del mes). ` +
-            `La propuesta es la venta corregida por disponibilidad y estacionalidad: ${u(c.demandaCorregida)} u (≥ ${u(c.umbral)}: para revisión)` +
-            `${e.propuesto !== null && Math.round(e.propuesto) !== Math.round(c.demandaCorregida) ? `, con lo vendido ${rangoMeses(1, e.k)} (${u(e.vendido)}) como mínimo` : ""}` +
+            `La venta corregida por disponibilidad y estacionalidad es ${u(c.demandaCorregida)} u al año (≥ ${u(c.umbral)}: para revisión) y ${aplicada}` +
             `; por avance normal (vendido ${rangoMeses(1, e.k)} ${u(e.vendido)} ÷ avance ${pct(e.avance ?? 0)}, ${curva}) saldrían ${alt}${textoResto(e.restoMeses, e.k)}.${poco}`,
         ];
         const nino = textoNinoCierre(e.phi, e.k);
@@ -236,7 +264,7 @@ export function explicar(e: EntradaExplicar): string {
           : "";
       const corregida =
         e.baseColaLarga !== null && e.baseColaLarga !== undefined
-          ? ` La cifra de ${e.anioEnCurso} de esta fila es la venta corregida por quiebres de stock (${u(e.baseColaLarga)}), no el avance normal.`
+          ? ` La cifra de ${e.anioEnCurso} de esta fila lleva la corrección por quiebres de stock en los meses que faltaban (${u(e.baseColaLarga)}), no el avance normal.`
           : "";
       // Una fila con meses del Niño en `Y`: `B'` es lo que habrían vendido sus mismas tiendas en un año normal.
       const B = e.baseTotal ?? null;

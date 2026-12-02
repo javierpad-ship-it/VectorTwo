@@ -234,8 +234,8 @@ describe("regla 10: apertura y cierre en el mismo año de Y+1", () => {
 });
 
 describe("regla 9 y 14 de 07d: versión del método", () => {
-  it("06e (D12): VERSION_METODO = 5 y entra en el resumen; M8 exige una cerrada con version_metodo ≥ VERSION_METODO_MIN_M8 = 5 (constante fija; una de método 4 sigue sirviendo con aviso)", () => {
-    expect(VERSION_METODO).toBe(5);
+  it("07h (0.20.0): VERSION_METODO = 6 y entra en el resumen; M8 exige una cerrada con version_metodo ≥ VERSION_METODO_MIN_M8 = 5 (constante fija; una de método 4 sigue sirviendo con aviso)", () => {
+    expect(VERSION_METODO).toBe(6);
     expect(VERSION_METODO_MIN_M8).toBe(5);
     expect(calc().resumen.version_metodo).toBe(VERSION_METODO);
   });

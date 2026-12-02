@@ -41,6 +41,7 @@ import {
 import {
   claveBaseDe,
   claveFila,
+  DISPONIBILIDAD_MINIMA,
   SIN_PREVIAS,
   UMBRAL_APERTURA_TARDIA,
   VENTA_ESPERADA_RANGO,
@@ -165,6 +166,7 @@ export function calcularProyeccion(e: EntradaCalculo): SalidaCalculo {
   const previas = e.previas ?? SIN_PREVIAS;
   const umbralCola = e.parametros.umbral_cola_larga;
   const umbralDisponibilidad = e.parametros.umbral_disponibilidad;
+  const disponibilidadMinima = e.parametros.disponibilidad_minima ?? DISPONIBILIDAD_MINIMA;
   const gDefecto = e.parametros.crecimiento_pct_defecto;
   const matriz = e.crecimientos ?? MATRIZ_SIN_CELDAS;
 
@@ -776,7 +778,8 @@ export function calcularProyeccion(e: EntradaCalculo): SalidaCalculo {
     const planAnt = e.planAnterior?.totales.get(clave) ?? null;
     const ventaPrev = aSerie(Y - 1).u.reduce((x, y) => x + y, 0) > 0;
     const cierreAvance = proponerCierre({ serie: sY.u, k, curva: u.curva, factoresMes: phiY, umbralAvance: e.parametros.umbral_avance, planAnterior: planAnt, ventaAnioAnterior: ventaPrev });
-    // Cola larga con disponibilidad (0.10.1): bajo el umbral se mide la disponibilidad; en una fila para revisión la propuesta es `A_f`.
+    // Cola larga con disponibilidad (0.10.1): bajo el umbral se mide la disponibilidad. Método 6 (07h §8.1 a): en una fila para revisión la corrección va solo al
+    // resto del año (`max(porAvance, vendido + round(A_f · S_resto))`); bajo `disponibilidad_minima` no se corrige (`bajo_minimo`).
     let colaLarga: ColaLargaApi | null = null;
     let cierre = cierreAvance;
     if (cierreAvance.propuesto !== null && cierreAvance.propuesto < umbralCola) {
@@ -786,7 +789,7 @@ export function calcularProyeccion(e: EntradaCalculo): SalidaCalculo {
         curva: u.curva,
         factoresMes: (z) => phiDe(u, z),
         nTiendas: mismasEnCurso.size,
-        umbrales: { cola_larga: umbralCola, disponibilidad: umbralDisponibilidad },
+        umbrales: { cola_larga: umbralCola, disponibilidad: umbralDisponibilidad, minima: disponibilidadMinima },
       });
       colaLarga = aColaLargaApi(medida);
       cierre = proponerPorDemandaCorregida({ cierre: cierreAvance, resultado: medida, serie: sY.u, k, curva: u.curva, factoresMes: phiY });
@@ -875,13 +878,15 @@ export function calcularProyeccion(e: EntradaCalculo): SalidaCalculo {
       planAnterior: planAnt !== null && planNombre && cierreAvance.metodo === "plan_anterior" ? { nombre: planNombre, total: planAnt } : null,
       referenciaAlternativa: cierre.referencia_alternativa,
       colaLarga:
-        colaLarga?.veredicto === "revision" && colaLarga.demanda_corregida !== null && colaLarga.disponibilidad !== null
+        (colaLarga?.veredicto === "revision" || colaLarga?.veredicto === "bajo_minimo") && colaLarga.demanda_corregida !== null && colaLarga.disponibilidad !== null
           ? {
+              veredicto: colaLarga.veredicto,
               demandaCorregida: colaLarga.demanda_corregida,
               disponibilidad: colaLarga.disponibilidad,
               tiendaMesesConStock: colaLarga.tienda_meses_con_stock,
               tiendaMeses: colaLarga.tienda_meses,
               umbral: umbralCola,
+              minima: disponibilidadMinima,
             }
           : null,
     });

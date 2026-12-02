@@ -8,7 +8,7 @@ import { ContenidoVentaPorTienda, SelectorPorTienda, TablaVentaPorTienda, VentaP
 import type { ProyeccionApi } from "../src/lib/proyeccion/tipos-api";
 import { proyeccion } from "./proyeccion.pantalla.fixture";
 import { resumenCrecimientos } from "./proyeccion.crecimientos-pantalla.fixture";
-import { VERSION_METODO } from "../src/lib/proyeccion/tipos-api";
+import { VERSION_METODO_MIN_NINO } from "../src/lib/proyeccion/tipos-api";
 import {
   conjuntosOnce,
   ventaConMesFaltante,
@@ -321,7 +321,7 @@ describe("«Ver por tienda» en la tabla de Crecimientos", () => {
 });
 
 describe("corrección 2026-11-05 · la venta por tienda no depende de las filas por GM", () => {
-  const vieja = () => resumenCrecimientos({ version_metodo: VERSION_METODO - 1, total: null, sin_aprobar: null, cambiados: [], filas: [] });
+  const vieja = () => resumenCrecimientos({ version_metodo: VERSION_METODO_MIN_NINO - 1, total: null, sin_aprobar: null, cambiados: [], filas: [] });
   const base = { datos: vieja(), proyeccion: proyeccion(), bloqueada: false, onRecalcular: noop, onRecargar: noop, onObjetivoGuardado: () => Promise.resolve(), onPorTienda: noop };
   const resumenVieja = (extra: Partial<Parameters<typeof ResumenCrecimientos>[0]> = {}) => html(createElement(ResumenCrecimientos, { ...base, ...extra }));
   const lista = (datos: unknown = conjuntosOnce()): Lectura => ({ datos, cargando: false, error: null, codigo: null });

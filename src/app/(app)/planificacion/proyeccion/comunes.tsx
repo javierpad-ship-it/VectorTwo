@@ -61,7 +61,7 @@ export function Avisos({ avisos, detalle = false, textos }: { avisos: readonly A
   return (
     <span className="inline-flex flex-wrap gap-1">
       {avisos.map((a) => (
-        <span key={a} title={textoAviso(a)}>
+        <span key={a} title={textos?.[a] ?? textoAviso(a)}>
           <Badge tono={tonoAviso(a) === "alerta" ? "alerta" : "neutro"}>{a.replace(/_/g, " ")}</Badge>
         </span>
       ))}

@@ -1,4 +1,4 @@
-import { VERSION_METODO } from "@/lib/proyeccion/tipos-api";
+import { VERSION_METODO, VERSION_METODO_MIN_NINO } from "@/lib/proyeccion/tipos-api";
 import {
   FILAS_MAYORES,
   GM_CLAVE_TOTAL,
@@ -385,15 +385,26 @@ export function alertaConcentracion(mayores: TableroProyeccionSql["mayores"], fi
   ];
 }
 
+/**
+ * Texto por versión (0.20.0 · M7 i, ficha 07h §8.1 d): anterior al 5 (o sin versión), «sin base corregida del Niño» como siempre; el 5 EXACTO, la corrección de cola
+ * larga que cambió el método 6 (como `crecimientos-vista.ts`); cualquier otra anterior al vigente, un texto neutro.
+ */
 export function alertaMetodoAnterior(versionMetodo: number | null): AlertaApi[] {
   if (versionMetodo !== null && versionMetodo >= VERSION_METODO) return [];
+  const sinNino = versionMetodo === null || versionMetodo < VERSION_METODO_MIN_NINO;
   return [
     alerta(
       "metodo_anterior",
       "importante",
       "proyeccion",
       "Calculada con un método anterior",
-      versionMetodo === null ? "Calculada con un método anterior: sin base corregida del Niño. Recalcúlala para verla con el método vigente." : `Calculada con el método ${versionMetodo}: sin base corregida del Niño.`,
+      versionMetodo === null
+        ? "Calculada con un método anterior: sin base corregida del Niño. Recalcúlala para verla con el método vigente."
+        : sinNino
+          ? `Calculada con el método ${versionMetodo}: sin base corregida del Niño.`
+          : versionMetodo === 5
+            ? "Calculada con el método 5: la corrección de cola larga no tenía mínimo y corregía el año entero."
+            : `Calculada con el método ${versionMetodo}, anterior al vigente (${VERSION_METODO}).`,
       { version_metodo: versionMetodo ?? "", version_vigente: VERSION_METODO },
       ENLACE_PROYECCION
     ),

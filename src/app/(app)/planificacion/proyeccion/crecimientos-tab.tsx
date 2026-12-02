@@ -13,6 +13,7 @@ import type { ProyeccionApi, ResumenCrecimientosProyeccionApi } from "@/lib/proy
 import { AlertaError, BotonEnlace, Cargando, NUM } from "./comunes";
 import {
   esMetodoAnterior,
+  esMetodoCincoAnterior,
   filasDeResumen,
   lineasPuente,
   textoAlertaCambiados,
@@ -174,6 +175,9 @@ export function ResumenCrecimientos({
   return (
     <div className="space-y-4">
       <p className="text-sm text-tinta-suave">{textoCabeceraCrecimientos(y, s)}</p>
+
+      {/* 07h §8.1 d: una de método 5 muestra sus crecimientos (tiene base sin Niño); solo avisa qué cambió en el método vigente. */}
+      {esMetodoCincoAnterior(datos.version_metodo) && <Alert tono="info">{textoMetodoAnterior(enTrabajo, datos.version_metodo)}</Alert>}
 
       {cambiados && (
         <Alert tono="alerta">

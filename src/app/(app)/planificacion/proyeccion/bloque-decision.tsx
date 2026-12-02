@@ -5,13 +5,13 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
 import { formatearNumero } from "@/lib/formato";
-import type { AnioFilaApi } from "@/lib/proyeccion/tipos-api";
+import { DISPONIBILIDAD_MINIMA, type AnioFilaApi } from "@/lib/proyeccion/tipos-api";
 import type { DecisionFila } from "./celda-decision";
 import { BadgeDecisionLote, decisionLoteDe, textoDecisionLote, textoPropuestaCambio } from "./celda-decision";
 import { BadgeDecisionIa, BotonAceptarIa, textoDecisionIa, type AceptarIa } from "./columnas-ia";
 import { Avisos, NUM } from "./comunes";
 import { ayudaCrecimientoFila, equivalenteDeCrecimiento, textoEquivalente, textosDetalleCrecimiento } from "./crecimientos-vista";
-import { ETIQUETA_METODO, formatearAvance, leerEntero, leerPorcentaje, minimoDecision, motivoCifraInvalida, nombreMes, textoFactoresMes, unidades } from "./vista";
+import { ETIQUETA_METODO, ROTULO_REFERENCIA_BAJO_MINIMO, estaBajoMinimo, textoAvisoBajoMinimo, textosAvisoColaLarga, formatearAvance, leerEntero, leerPorcentaje, minimoDecision, motivoCifraInvalida, nombreMes, textoFactoresMes, unidades } from "./vista";
 
 /** Reparto guardado y reparto con la curva vigente, uno junto al otro (I8). */
 function ComparacionRepartos({ registro }: { registro: AnioFilaApi }) {
@@ -71,6 +71,7 @@ export function BloqueDecision({
   onAplicarCurva,
   aceptarIa,
   enlaceLote,
+  disponibilidadMinima = DISPONIBILIDAD_MINIMA,
 }: {
   registro: AnioFilaApi | undefined;
   anio: number;
@@ -84,6 +85,8 @@ export function BloqueDecision({
   aceptarIa?: AceptarIa;
   /** 07g: enlace a la pestaña Aprobación (donde está el historial del lote); solo se pinta si la cifra la decidió un lote. */
   enlaceLote?: string;
+  /** 07h §8.1 a: la `disponibilidad_minima` de la proyección, para el texto del aviso `disponibilidad_bajo_minimo`. */
+  disponibilidadMinima?: number;
 }) {
   const [texto, setTexto] = useState(registro?.decidido === null || registro?.decidido === undefined ? "" : String(registro.decidido));
   const [nota, setNota] = useState(registro?.nota ?? "");
@@ -99,6 +102,7 @@ export function BloqueDecision({
   const lote = decidida ? decisionLoteDe(registro) : null;
   const normal = textoFactoresMes(factoresMes);
   const paraRevision = registro.avisos.includes("revision_cola_larga");
+  const bajoMinimo = estaBajoMinimo(registro);
   const detalleCrecimiento = textosDetalleCrecimiento(registro, anio, anioEnCurso);
   // Mientras se escribe el %, lo que daría sobre la base corregida y su equivalente sobre lo vendido (la aritmética del método 5: round(B' × (1 + g))).
   const gEscrito = crec.trim() === "" ? null : leerPorcentaje(crec);
@@ -173,7 +177,7 @@ export function BloqueDecision({
         </div>
         {registro.referencia_alternativa !== null && (
           <div>
-            <dt className="text-xs text-tinta-suave">{paraRevision && esActual ? "Con el avance normal saldrían" : registro.metodo === "plan_anterior" ? "Por avance saldrían" : "Cifra alternativa"}</dt>
+            <dt className="text-xs text-tinta-suave">{bajoMinimo && !paraRevision && registro.metodo !== "plan_anterior" ? ROTULO_REFERENCIA_BAJO_MINIMO : paraRevision && esActual ? "Con el avance normal saldrían" : registro.metodo === "plan_anterior" ? "Por avance saldrían" : "Cifra alternativa"}</dt>
             <dd className={NUM}>{unidades(registro.referencia_alternativa)}</dd>
           </div>
         )}
@@ -181,12 +185,12 @@ export function BloqueDecision({
 
       {paraRevision && esActual && (
         <p className="rounded-md border border-alerta/30 bg-alerta-suave px-3 py-2 text-sm text-alerta">
-          Para revisión: la propuesta es la demanda corregida por disponibilidad ({unidades(registro.propuesto)}); el avance normal ({unidades(registro.referencia_alternativa)}) queda como referencia. Hay que decidir esta fila para poder cerrar.
+          Para revisión: la propuesta corrige solo los meses que faltan con la demanda corregida por disponibilidad ({unidades(registro.propuesto)}); el avance normal ({unidades(registro.referencia_alternativa)}) queda como referencia y es el piso. Hay que decidir esta fila para poder cerrar.
         </p>
       )}
       {paraRevision && !esActual && (
         <p className="rounded-md border border-alerta/30 bg-alerta-suave px-3 py-2 text-sm text-alerta">
-          Para revisión: la propuesta es la base de {anioEnCurso} de las mismas tiendas, corregida del Niño, × (1 + crecimiento), y esa base sale de la demanda corregida de {anioEnCurso}. Decide primero {anioEnCurso}; esta fila también hay que decidirla para poder cerrar.
+          Para revisión: la propuesta es la base de {anioEnCurso} de las mismas tiendas, corregida del Niño, × (1 + crecimiento), y esa base lleva la corrección de cola larga de {anioEnCurso}. Decide primero {anioEnCurso}; esta fila también hay que decidirla para poder cerrar.
         </p>
       )}
       {registro.explicacion && <p className="rounded-md bg-fondo px-3 py-2 text-sm leading-relaxed text-tinta">{registro.explicacion}</p>}
@@ -225,7 +229,12 @@ export function BloqueDecision({
           )}
         </p>
       )}
-      <Avisos avisos={registro.avisos} />
+      {bajoMinimo && esActual && !paraRevision && (
+        <p className="rounded-md border border-borde bg-fondo px-3 py-2 text-sm text-tinta">
+          {textoAvisoBajoMinimo(registro.cola_larga, disponibilidadMinima)}. La propuesta es la del avance normal ({unidades(registro.propuesto)}); no bloquea el cierre por sí sola.
+        </p>
+      )}
+      <Avisos avisos={registro.avisos} textos={textosAvisoColaLarga(registro.cola_larga, disponibilidadMinima)} />
 
       {hayCurvaNueva && (
         <div className="space-y-2">

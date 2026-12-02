@@ -16,6 +16,12 @@ export const MAX_TOTAL = 100_000_000;
  * stock al cierre del mes ÷ tienda-meses totales; ficha 07, «Cambios 0.10.1», punto 2).
  */
 export const UMBRAL_DISPONIBILIDAD = 0.75;
+/**
+ * `0.20.0 · M7 i` (método 6, ficha 07h §8.1 a; Javier, 2026-11-24): por debajo de esta disponibilidad la corrección de cola larga NO se aplica
+ * (veredicto `bajo_minimo`, aviso `disponibilidad_bajo_minimo`): la propuesta es la del avance. Editable por proyección (`disponibilidad_minima`),
+ * de 0 a `umbral_disponibilidad`. Es solo de la corrección de cola larga: el Flujo (M8) no cambia.
+ */
+export const DISPONIBILIDAD_MINIMA = 0.25;
 /** `0.10.1`: con `F < UMBRAL_APERTURA_TARDIA` la tienda vende menos del 25 % de un año maduro en su año de apertura (aviso `apertura_tardia`, informativo). */
 export const UMBRAL_APERTURA_TARDIA = 0.25;
 /** `0.10.8` (07d): aviso informativo `venta_esperada_fuera_de_rango` si `12·V` cae fuera de estos múltiplos de la venta anual media de una tienda de la red. */
@@ -48,9 +54,17 @@ export const RATIO_MAX = 3;
  * tienda nueva es la venta MENSUAL promedio en régimen (año maduro `S = 12 × V`, estacionalizado en los meses abiertos). `5` (`0.14.0`,
  * ficha 06e): el % aprobado es «sobre `Y` corregido del Niño» (`P = round(B' × (1 + g))` con `B'` = `B` dividida por el factor RELATIVO de su
  * temporada, por fila); una versión aprobada antes de `0.14.0` (`sobre_base = 'bruta'`) se sigue aplicando como en el 4. Sin Niño en `Y` no cambia
- * ninguna cifra. Una proyección en trabajo de método 4 queda desactualizada («método nuevo») y no se cierra ni forzando.
+ * ninguna cifra. Una proyección en trabajo de método 4 queda desactualizada («método nuevo») y no se cierra ni forzando. `6` (`0.20.0 · M7 i`,
+ * ficha 07h §8.1 a): la corrección de cola larga solo va al resto del año (`max(porAvance, vendido + round(A_f · Σ_{m>k} c_m φ_m))`, sin techo) y bajo
+ * `disponibilidad_minima` no corrige (`bajo_minimo`). Lo que dependía de «≥ 5 = base sin Niño» usa `VERSION_METODO_MIN_NINO`, no esta constante.
  */
-export const VERSION_METODO = 5;
+export const VERSION_METODO = 6;
+/**
+ * `0.20.0 · M7 i` (ficha 07h §8.1 d, H2): versión mínima con base corregida del Niño y crecimientos sobre ella. Constante FIJA: una cerrada de método 5
+ * sigue mostrando sus crecimientos y su total aunque `VERSION_METODO` suba. Lo que de verdad exige el método vigente (cierre, desactualizada, IA, 07g)
+ * sigue comparando con `VERSION_METODO`.
+ */
+export const VERSION_METODO_MIN_NINO = 5;
 /**
  * `0.10.8` (07d §7): versión mínima del método con que debe estar calculada una proyección cerrada para que M8 la use sin avisar
  * (`cerrada_metodo_anterior`). Constante FIJA (no `VERSION_METODO`): una subida futura del método no invalida en M8 cerradas válidas.
@@ -64,6 +78,11 @@ export const VERSION_METODO_MIN_M8 = 5;
 export const UMBRAL_CORRECCION_NINO = 0.005;
 /** `0.14.0` (06e D4): meses del periodo con dato que hacen falta para que el sistema calcule un factor del Niño (con menos, lo escribe el planner). */
 export const MIN_MESES_FACTOR = 2;
+/**
+ * `0.20.0 · M7 i` (ficha 07h §8.1 e, H13): con calculado y aplicado, `|aplicado ÷ calculado − 1| > UMBRAL_FACTOR_LEJOS` da el aviso `factor_aplicado_lejos`
+ * (informativo: no bloquea ni cambia el método).
+ */
+export const UMBRAL_FACTOR_LEJOS = 0.15;
 /** `0.14.0` (06e §2.1): sobre qué base se interpreta un %: `bruta` = `Y+1 ÷ Y real − 1` (versiones de antes de `0.14.0`), `corregida` = sobre `Y` corregido del Niño. */
 export const SOBRE_BASE = ["bruta", "corregida"] as const;
 export type SobreBase = (typeof SOBRE_BASE)[number];
@@ -141,6 +160,11 @@ export type AvisoFila =
   | "revision_cola_larga"
   /** Sin stock cargado en `W12` para la fila: no se pudo medir la disponibilidad (cola larga normal). */
   | "sin_stock_historico"
+  /**
+   * `0.20.0 · M7 i` (método 6): disponibilidad bajo `disponibilidad_minima`: no se corrige por quiebres (la propuesta es la del avance y la demanda corregida
+   * `A_f` va en `referencia_alternativa`). Atención: no bloquea el cierre salvo por umbral y se aprueba en bloque como cualquier fila. La fila de `Y+1` lo hereda.
+   */
+  | "disponibilidad_bajo_minimo"
   /** Tienda cuya venta esperada cubre menos del 25 % de un año maduro (abre tarde o rampa muy baja): informativo. */
   | "apertura_tardia"
   /** Una cifra del método (unidades maduras, propuesta de una tienda nueva) no es finita o pasa de `MAX_TOTAL`: no se propone (queda sin cifra). */
@@ -209,6 +233,12 @@ export type ParametrosProyeccion = {
   umbral_cola_larga: number;
   /** `0.10.1`: por debajo de esta disponibilidad (0 a 1) una fila de cola larga tuvo un quiebre relevante. Por defecto `UMBRAL_DISPONIBILIDAD`. */
   umbral_disponibilidad: number;
+  /**
+   * `0.20.0 · M7 i` (método 6): por debajo de esta disponibilidad (0 a `umbral_disponibilidad`) la corrección de cola larga no se aplica (`bajo_minimo`).
+   * Por defecto `DISPONIBILIDAD_MINIMA`. `parametrosDe` SIEMPRE la rellena (las proyecciones anteriores no la traen); es opcional en el tipo solo para no
+   * obligar a los literales anteriores a `0.20.0`.
+   */
+  disponibilidad_minima?: number;
   rampa_maduracion: number[];
   factores_usados: {
     anio: number;
@@ -550,7 +580,8 @@ export type ResumenCrecimientosProyeccionApi = {
 
 // ─── Filas y años ───
 
-export type VeredictoColaLarga = "cierra" | "cierra_con_quiebres" | "revision" | "sin_dato";
+/** `bajo_minimo` (`0.20.0 · M7 i`, método 6): disponibilidad bajo `disponibilidad_minima`, no se corrige (propone el avance). */
+export type VeredictoColaLarga = "cierra" | "cierra_con_quiebres" | "revision" | "bajo_minimo" | "sin_dato";
 
 /**
  * Validación de disponibilidad de una fila de cola larga (`0.10.1`). `disponibilidad` y `demanda_corregida` son `null` cuando no se
@@ -559,8 +590,8 @@ export type VeredictoColaLarga = "cierra" | "cierra_con_quiebres" | "revision" |
  */
 export type ColaLargaApi = {
   /**
-   * `A_f`: venta anual corregida por disponibilidad y estacionalidad (unidades, un decimal). Con veredicto `revision` es la propuesta del
-   * registro de `Y` (`propuesto`); con otro veredicto, solo informativa.
+   * `A_f`: venta anual corregida por disponibilidad y estacionalidad (unidades, un decimal). Con veredicto `revision` el método 6 la aplica SOLO
+   * al resto del año (`vendido + round(A_f · Σ_{m>k} c_m φ_m)`, con piso del avance); con otro veredicto, solo informativa.
    */
   demanda_corregida: number | null;
   /** `dispon_f` de 0 a 1. */
@@ -864,6 +895,11 @@ export type DiagnosticoFactorApi = {
 };
 
 export type EstadoFactorY = "ok" | "faltante" | "desfasado" | "sin_confirmar";
+/**
+ * `0.20.0 · M7 i` (ficha 07h §8.1 e, H13): avisos informativos de un factor del Niño (no bloquean). `factor_aplicado_lejos`: hay calculado y aplicado y
+ * `|aplicado ÷ calculado − 1| > UMBRAL_FACTOR_LEJOS` (15 %).
+ */
+export type AvisoFactor = "factor_aplicado_lejos";
 export type MotivoDesfaseFactor = "formula" | "cargas" | "meses" | "composicion";
 
 export type FactorApi = {
@@ -898,6 +934,10 @@ export type FactorApi = {
   aplicado_at?: string | null;
   nota: string | null;
   objetivo: boolean;
+  /** `0.20.0 · M7 i` (07h §8.1 e): avisos informativos del factor (hoy solo `factor_aplicado_lejos`); vacío si no hay ninguno. No bloquean. */
+  avisos?: AvisoFactor[];
+  /** `0.20.0 · M7 i`: `aplicado ÷ calculado − 1` en % (con los dos); `null` si falta alguno. Lo que muestra el aviso junto a las dos cifras. */
+  desvio_aplicado_pct?: number | null;
 };
 
 // ─── Proyección y prerrequisitos ───

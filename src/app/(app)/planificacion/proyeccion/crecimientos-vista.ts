@@ -10,6 +10,7 @@ import { formatearDecimal, formatearNumero, plural } from "@/lib/formato";
 import {
   UMBRAL_CORRECCION_NINO,
   VERSION_METODO,
+  VERSION_METODO_MIN_NINO,
   type AnioFilaApi,
   type CrecimientoEfectivoApi,
   type FilaApi,
@@ -35,21 +36,35 @@ export function listaEnPalabras(xs: readonly string[]): string {
  * La proyección es de un método anterior al vigente (`VERSION_METODO`, 5 desde 0.14.0): su resumen no trae la base corregida del Niño y solo
  * se pide recalcular. (Hasta 0.13.x el corte era 4: una de método 4 ya tenía base y foto, pero brutas.)
  */
-export const esMetodoAnterior = (r: Pick<ResumenCrecimientosProyeccionApi, "version_metodo">): boolean => r.version_metodo === null || r.version_metodo < VERSION_METODO;
+export const esMetodoAnterior = (r: Pick<ResumenCrecimientosProyeccionApi, "version_metodo">): boolean => r.version_metodo === null || r.version_metodo < VERSION_METODO_MIN_NINO;
 
-/** El aviso de método anterior: en trabajo manda recalcular; cerrada o archivada no se recalcula. */
-export function textoMetodoAnterior(enTrabajo: boolean): string {
+/** Ficha 07h §8.1 d: qué tenía el método 5 frente al vigente (6). */
+const DIFERENCIA_METODO_5 = "Se calculó con el método 5: la corrección de cola larga no tenía mínimo y corregía el año entero.";
+
+/**
+ * El aviso de método anterior: en trabajo manda recalcular; cerrada o archivada no se recalcula. Por versión (ficha 07h §8.1 d): anterior a 5 (o sin
+ * versión), como siempre (sin base corregida del Niño); 5, la diferencia de la cola larga (sus crecimientos sí se ven).
+ */
+export function textoMetodoAnterior(enTrabajo: boolean, version?: number | null): string {
+  if (version === VERSION_METODO_MIN_NINO && version < VERSION_METODO) {
+    return enTrabajo ? `${DIFERENCIA_METODO_5} Recalcula una proyección en trabajo para aplicar el método nuevo.` : `${DIFERENCIA_METODO_5} Sigue sirviendo a M8 tal cual.`;
+  }
   return enTrabajo
     ? "Esta proyección se calculó con un método anterior (antes de 0.14.0): recalcúlala para ver sus crecimientos sobre la base corregida del Niño."
     : "Esta proyección se calculó con un método anterior (antes de 0.14.0) y es de solo lectura: no muestra sus crecimientos. Los meses del año siguiente de las líneas con Niño no están corregidos.";
 }
 
+/** ¿La proyección es de método 5 con un vigente posterior? (se ven sus crecimientos, con el aviso de la cola larga). */
+export const esMetodoCincoAnterior = (version: number | null | undefined): boolean => version === VERSION_METODO_MIN_NINO && VERSION_METODO_MIN_NINO < VERSION_METODO;
+
 /**
  * El aviso de la cabecera de una proyección CERRADA calculada con un método anterior (decisión 4 de Javier, 06e §5.6): sigue sirviendo a M8
- * mientras no se cierre una de `0.14.0`. No bloquea nada; solo dice qué falta. `null` si la versión es la vigente (o no se sabe).
+ * mientras no se cierre una con el método vigente. No bloquea nada; solo dice qué falta. `null` si la versión es la vigente (o no se sabe). Por versión
+ * (07h §8.1 d): 4 y anteriores, sin Niño corregido; 5, la diferencia de la cola larga («sigue sirviendo a M8 tal cual»).
  */
 export function textoCerradaMetodoAnterior(version: number | null | undefined): string | null {
   if (version === null || version === undefined || version >= VERSION_METODO) return null;
+  if (version === VERSION_METODO_MIN_NINO) return textoMetodoAnterior(false, version);
   if (version === 4) {
     return "Se calculó con el método 4 (antes de 0.14.0): los meses del año siguiente de las líneas con Niño no están corregidos. Sirve para trabajar y M8 la sigue usando con un aviso; cuando cierres una proyección con 0.14.0, la reemplazará.";
   }

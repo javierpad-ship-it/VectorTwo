@@ -31,6 +31,8 @@ import {
   textoPruebaAnterior,
   formatearPct,
   unidades,
+  disponibilidadMinimaDe,
+  textosAvisoColaLarga,
 } from "./vista";
 
 /**
@@ -139,7 +141,7 @@ export function DetalleFila({
         {!d && (fila.cargando ? <Cargando /> : null)}
         {d && (
           <>
-            <Avisos avisos={d.avisos} detalle />
+            <Avisos avisos={d.avisos} detalle textos={textosAvisoColaLarga(colaLarga, disponibilidadMinimaDe(proyeccion))} />
 
             <div className="grid gap-5 lg:grid-cols-[2fr_1fr]">
               <div>
@@ -230,7 +232,7 @@ export function DetalleFila({
               <p className="mt-1 text-xs text-tinta-suave">● = quiebre de stock (cobertura menor que 0.25 con venta): señal, no cambia las cifras. Fondo rojizo = mes del Niño.</p>
             </div>
 
-            {colaLarga && <ColaLargaDetalle cola={colaLarga} />}
+            {colaLarga && <ColaLargaDetalle cola={colaLarga} minima={disponibilidadMinimaDe(proyeccion)} />}
 
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="space-y-3">
@@ -245,6 +247,7 @@ export function DetalleFila({
                   onDecidir={(c) => decidir(y, c)}
                   onAplicarCurva={aplicarCurva}
                   enlaceLote={rutaAprobacion(proyeccion.id, { anio: y })}
+                  disponibilidadMinima={disponibilidadMinimaDe(proyeccion)}
                 />
                 <MesesDeRegistro registro={d.anios.find((a) => a.anio === y)} titulo={`${y} · real en gris, proyectado en cursiva`} />
               </div>
@@ -262,6 +265,7 @@ export function DetalleFila({
                   onAplicarCurva={aplicarCurva}
                   aceptarIa={ia ? aceptarIaDe(ia, () => aceptarIa(ia)) : undefined}
                   enlaceLote={rutaAprobacion(proyeccion.id, { anio: y + 1 })}
+                  disponibilidadMinima={disponibilidadMinimaDe(proyeccion)}
                 />
                 {factorCorrige && (
                   <p className="text-xs text-tinta-suave">

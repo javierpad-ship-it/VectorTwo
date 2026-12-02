@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api-client";
-import type { AprobacionApi, FiltroLote, LoteApi, FilaLoteApi, ModoAprobacion, ResultadoLoteApi } from "@/lib/aprobacion/tipos-api";
+import type { AprobacionApi, FiltroLote, LoteApi, FilaLoteApi, ModoAprobacion, ResultadoDevolverApi, ResultadoLoteApi } from "@/lib/aprobacion/tipos-api";
+import { aplicarDevolucion, simularDevolucion, type SimulacionDevolver } from "./devolver-cola-larga-vista";
 import { aErrorAccion, esperarMs } from "./use-propuesta-ia";
 import { rutaProyeccion, useLectura, type ErrorAccion } from "./use-proyeccion";
 import {
@@ -255,9 +256,10 @@ export function useConfirmacionLote(a: ArgsConfirmacion) {
 
 // ─── Revertir (lote o confirmación) ───
 
+/** `deshacer`: es el «Deshacer» de una devolución de cola larga (07h §8.1 b): mismas rutas, otros textos (restaura la decisión que había). */
 export type DestinoReversion =
-  | { tipo: "lote"; loteId: string; /** `fila_id` marcados; sin ellos se revierte el lote entero. */ filas?: string[]; etiqueta: string }
-  | { tipo: "confirmacion"; confirmacionId: string; /** Lotes (tandas) de la confirmación que se revierten: uno por cada uno va un `lote_id` de reversión. */ nLotes: number; etiqueta: string };
+  | { tipo: "lote"; loteId: string; /** `fila_id` marcados; sin ellos se revierte el lote entero. */ filas?: string[]; etiqueta: string; deshacer?: boolean }
+  | { tipo: "confirmacion"; confirmacionId: string; /** Lotes (tandas) de la confirmación que se revierten: uno por cada uno va un `lote_id` de reversión. */ nLotes: number; etiqueta: string; deshacer?: boolean };
 
 export type SimulacionReversion = { resultados: ResultadoLoteApi[]; combinado: ResultadoCombinado };
 
@@ -374,4 +376,84 @@ export function useReversion(proyeccionId: string, destino: DestinoReversion) {
   );
 
   return { estado, resimular, aplicar };
+}
+
+// ─── Devolver a la propuesta la cola larga heredada (07h §8.1 b) ───
+
+export type EstadoDevolucion = {
+  fase: FaseConfirmacion;
+  sim: SimulacionDevolver | null;
+  errorSim: ErrorAccion | null;
+  errorAplicar: ErrorAccion | null;
+  /** Resultado de cada tanda aplicada, por índice global (primero las de `Y`, después las de `Y+1`). */
+  hechas: Record<number, ResultadoDevolverApi>;
+  tandaActual: number | null;
+};
+
+export const DEVOLUCION_INICIAL: EstadoDevolucion = { fase: "simulando", sim: null, errorSim: null, errorAplicar: null, hechas: {}, tandaActual: null };
+
+/**
+ * La vista previa y la confirmación de «Devolver»: al abrir simula sola los dos años y cada tanda (`simularDevolucion`); `aplicar` envía las tandas en orden y
+ * `reintentar` retoma la que falló. El `confirmacion_id` es de ESTA apertura (se genera al montar; el modal se monta con `key` nueva cada vez), así que nunca
+ * reutiliza el de un lote de Aprobar (`409 confirmacion_ajena`).
+ */
+export function useDevolucion(proyeccionId: string, anioEnCurso: number) {
+  const [confirmacionId] = useState(nuevoUuid);
+  const [estado, setEstado] = useState<EstadoDevolucion>(DEVOLUCION_INICIAL);
+  const montado = useRef(true);
+  const secuencia = useRef(0);
+
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+    };
+  }, []);
+
+  const correr = useCallback(async () => {
+    const numero = ++secuencia.current;
+    const r = await simularDevolucion({ proyeccionId, anioEnCurso, confirmacionId, post: postApi, nuevoId: nuevoUuid });
+    if (!montado.current || numero !== secuencia.current) return;
+    setEstado((e) => (r.ok ? { ...e, fase: "listo", sim: r.sim, errorSim: null, errorAplicar: null } : { ...e, fase: "listo", sim: null, errorSim: r.error }));
+  }, [proyeccionId, anioEnCurso, confirmacionId]);
+
+  useEffect(() => {
+    void correr();
+  }, [correr]);
+
+  const resimular = useCallback(() => {
+    setEstado(DEVOLUCION_INICIAL);
+    void correr();
+  }, [correr]);
+
+  const enviar = useCallback(
+    async (sim: SimulacionDevolver, previas: Record<number, ResultadoDevolverApi>) => {
+      setEstado((e) => ({ ...e, fase: "aplicando", errorAplicar: null }));
+      const hechas: Record<number, ResultadoDevolverApi> = { ...previas };
+      const r = await aplicarDevolucion({
+        proyeccionId,
+        confirmacionId,
+        sim,
+        hechas,
+        post: postApi,
+        esperar: esperarMs,
+        alEmpezar: (i) => {
+          if (montado.current) setEstado((e) => ({ ...e, tandaActual: i }));
+        },
+        alTanda: (i, res) => {
+          hechas[i] = res;
+          if (montado.current) setEstado((e) => ({ ...e, hechas: { ...hechas } }));
+        },
+      });
+      if (!montado.current) return;
+      setEstado((e) => (r.ok ? { ...e, fase: "terminada", tandaActual: null, hechas: { ...hechas } } : { ...e, fase: "listo", tandaActual: r.tanda, errorAplicar: r.error, hechas: { ...hechas } }));
+    },
+    [proyeccionId, confirmacionId]
+  );
+
+  const aplicar = useCallback(() => {
+    if (estado.sim) void enviar(estado.sim, estado.hechas);
+  }, [enviar, estado.sim, estado.hechas]);
+
+  return { estado, confirmacionId, resimular, aplicar, reintentar: aplicar };
 }

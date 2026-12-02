@@ -60,7 +60,7 @@ import {
   textoReaprobarUno,
   textoVentaEsperadaTienda,
 } from "../src/app/(app)/planificacion/proyeccion/vista";
-import { VERSION_METODO } from "../src/lib/proyeccion/tipos-api";
+import { VERSION_METODO, VERSION_METODO_MIN_NINO } from "../src/lib/proyeccion/tipos-api";
 import { filasDenim, proyeccion, tiendaProyeccion } from "./proyeccion.pantalla.fixture";
 import { agregado, agregadoHombreFormal, resumenAlDia, resumenConReaprobar, resumenCrecimientos } from "./proyeccion.crecimientos-pantalla.fixture";
 
@@ -221,7 +221,7 @@ describe("avisos, foto y cabecera", () => {
   });
 
   it("proyección de método anterior al vigente: solo dice que se recalcule (en trabajo) o que es de solo lectura", () => {
-    expect(esMetodoAnterior({ version_metodo: VERSION_METODO - 1 })).toBe(true);
+    expect(esMetodoAnterior({ version_metodo: VERSION_METODO_MIN_NINO - 1 })).toBe(true);
     expect(esMetodoAnterior({ version_metodo: 3 })).toBe(true);
     expect(esMetodoAnterior({ version_metodo: null })).toBe(true);
     expect(esMetodoAnterior({ version_metodo: VERSION_METODO })).toBe(false);
@@ -232,14 +232,17 @@ describe("avisos, foto y cabecera", () => {
 
   it("una cerrada de método anterior avisa que M8 la sigue usando hasta el nuevo cierre; la vigente no avisa", () => {
     // La cerrada de método 4 que Javier cierra antes de 0.14.0 es «anterior» cuando el método vigente es el 5; con la constante en 4 (antes de subirla) nada avisa.
-    const anterior = textoCerradaMetodoAnterior(VERSION_METODO - 1) ?? "";
+    // 0.20.0 (07h §8.1 d): textos por versión. Método 4: sin Niño corregido; método 5: la cola larga sin mínimo (sigue sirviendo a M8 tal cual).
+    const anterior = textoCerradaMetodoAnterior(4) ?? "";
     expect(anterior).toContain("no están corregidos");
-    expect(anterior).toContain("M8");
-    expect(anterior).toContain(VERSION_METODO - 1 === 4 ? "método 4 (antes de 0.14.0)" : `método ${VERSION_METODO - 1}`);
-    if (VERSION_METODO - 1 === 4) {
-      expect(anterior).toContain("M8 la sigue usando con un aviso");
-      expect(anterior).toContain("la reemplazará");
-    }
+    expect(anterior).toContain("método 4 (antes de 0.14.0)");
+    expect(anterior).toContain("M8 la sigue usando con un aviso");
+    expect(anterior).toContain("la reemplazará");
+    const cinco = textoCerradaMetodoAnterior(VERSION_METODO_MIN_NINO) ?? "";
+    expect(cinco).toBe("Se calculó con el método 5: la corrección de cola larga no tenía mínimo y corregía el año entero. Sigue sirviendo a M8 tal cual.");
+    expect(cinco).not.toContain("antes de 0.14.0");
+    expect(textoMetodoAnterior(true, 5)).toBe("Se calculó con el método 5: la corrección de cola larga no tenía mínimo y corregía el año entero. Recalcula una proyección en trabajo para aplicar el método nuevo.");
+    expect(textoMetodoAnterior(true, 4)).toContain("antes de 0.14.0");
     expect(textoCerradaMetodoAnterior(2)).toContain("método 2");
     expect(textoCerradaMetodoAnterior(VERSION_METODO)).toBeNull();
     expect(textoCerradaMetodoAnterior(null)).toBeNull();

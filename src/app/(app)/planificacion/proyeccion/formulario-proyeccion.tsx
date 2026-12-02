@@ -7,13 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import type { BloquesApi, ProyeccionApi, RespuestaProyeccionApi } from "@/lib/proyeccion/tipos-api";
-import { RAMPA_MADURACION, UMBRAL_COLA_LARGA, UMBRAL_DISPONIBILIDAD } from "@/lib/proyeccion/tipos-api";
+import { DISPONIBILIDAD_MINIMA, RAMPA_MADURACION, UMBRAL_COLA_LARGA, UMBRAL_DISPONIBILIDAD } from "@/lib/proyeccion/tipos-api";
 import { AlertaError, BotonCancelarOCerrar, BotonEnlace, TextoOperacionEnCurso } from "./comunes";
 import { ComposicionBloques } from "./composicion-bloques";
 import { ayudaRestoProvisional, restoAprobadoReciente, restoDeFoto, textoRestoDeFoto } from "./crecimientos-vista";
 import { textoFalloTrasCerrar } from "./operacion-larga-vista";
 import { useAccion, useOperacionLarga } from "./use-proyeccion";
-import { leerEntero, leerPorcentaje, leerRampa, leerUmbralDisponibilidad, RUTA_APROBAR_CRECIMIENTOS, mesAaaaMm, mesesElegibles, nombrePorDefecto, textoPerfilApertura, textoTendencia, textoRampa } from "./vista";
+import { leerDisponibilidadMinima, leerEntero, leerPorcentaje, leerRampa, leerUmbralDisponibilidad, RUTA_APROBAR_CRECIMIENTOS, mesAaaaMm, mesesElegibles, nombrePorDefecto, textoPerfilApertura, textoTendencia, textoRampa } from "./vista";
 
 const ID_FORM = "form-proyeccion";
 
@@ -42,7 +42,7 @@ const casillasDeRampa = (rampa: readonly number[]): string[] => Array.from({ len
  * Nueva proyección (ficha 07, paso 1) o edición de sus parámetros. Nombre, «datos hasta» (arranca en el último mes
  * cerrado y solo se puede retroceder dentro del año en curso), Resto provisional del año siguiente, rampa de
  * maduración (sin rampa por defecto: `1 · 1 · 1`; con el perfil observado de las aperturas históricas como referencia),
- * umbral de cola larga y, al crear, «copiar decisiones de» otra proyección del mismo año. Debajo, la composición de los
+ * umbral de cola larga, umbral y mínimo de disponibilidad y, al crear, «copiar decisiones de» otra proyección del mismo año. Debajo, la composición de los
  * bloques de tiendas que el sistema deduce de Tiendas. Al crear se calcula: puede tardar.
  */
 export function FormularioProyeccion({
@@ -85,6 +85,8 @@ export function FormularioProyeccion({
   const [rampa, setRampa] = useState<string[]>(casillasDeRampa(editando ? proyeccion.parametros.rampa_maduracion : RAMPA_MADURACION));
   const [cola, setCola] = useState(String(editando ? proyeccion.parametros.umbral_cola_larga : UMBRAL_COLA_LARGA));
   const [disponibilidad, setDisponibilidad] = useState(String(editando ? (proyeccion.parametros.umbral_disponibilidad ?? UMBRAL_DISPONIBILIDAD) : UMBRAL_DISPONIBILIDAD));
+  // 0.20.0 · M7 i (método 6): bajo esta disponibilidad la cola larga no se corrige (de 0 al umbral de disponibilidad; 0.25 por defecto).
+  const [minima, setMinima] = useState(String(editando ? (proyeccion.parametros.disponibilidad_minima ?? DISPONIBILIDAD_MINIMA) : DISPONIBILIDAD_MINIMA));
   const [copiarDe, setCopiarDe] = useState(copiarDeInicial ?? "");
   const [motivo, setMotivo] = useState<string | null>(null);
   const accion = useAccion();
@@ -108,8 +110,10 @@ export function FormularioProyeccion({
     if (!c.ok) return setMotivo(c.motivo);
     const u = leerUmbralDisponibilidad(disponibilidad);
     if (!u.ok) return setMotivo(u.motivo);
+    const m = leerDisponibilidadMinima(minima, u.valor);
+    if (!m.ok) return setMotivo(m.motivo);
     setMotivo(null);
-    const parametros = { crecimiento_pct_defecto: g.valor, rampa_maduracion: r.valor, umbral_cola_larga: c.valor, umbral_disponibilidad: u.valor };
+    const parametros = { crecimiento_pct_defecto: g.valor, rampa_maduracion: r.valor, umbral_cola_larga: c.valor, umbral_disponibilidad: u.valor, disponibilidad_minima: m.valor };
     let cuerpoEdicion: Record<string, unknown> | null = null;
     if (editando) {
       // Al editar solo se manda lo que cambió: un parámetro igual no debe dejar la proyección «pendiente de recalcular».
@@ -118,6 +122,7 @@ export function FormularioProyeccion({
       // El Resto provisional no se manda: solo se fija al crear (el PATCH respondería `usar_crecimientos`); el aprobado se aprueba en Curvas.
       if (parametros.umbral_cola_larga !== p0.umbral_cola_larga) cambiados.umbral_cola_larga = parametros.umbral_cola_larga;
       if (parametros.umbral_disponibilidad !== (p0.umbral_disponibilidad ?? UMBRAL_DISPONIBILIDAD)) cambiados.umbral_disponibilidad = parametros.umbral_disponibilidad;
+      if (parametros.disponibilidad_minima !== (p0.disponibilidad_minima ?? DISPONIBILIDAD_MINIMA)) cambiados.disponibilidad_minima = parametros.disponibilidad_minima;
       if (textoRampa(parametros.rampa_maduracion) !== textoRampa(p0.rampa_maduracion)) cambiados.rampa_maduracion = parametros.rampa_maduracion;
       cuerpoEdicion = {
         ...(nombre.trim() !== proyeccion.nombre ? { nombre: nombre.trim() } : {}),
@@ -223,12 +228,20 @@ export function FormularioProyeccion({
           </Field>
         </div>
 
+        <div className="grid gap-4 sm:grid-cols-2">
         <Field
           label="Umbral de disponibilidad (0 a 1)"
           hint={`Una fila de cola larga con disponibilidad menor que este umbral tuvo un quiebre relevante y se corrige por demanda (queda «para revisión» si supera el umbral de cola larga). Por defecto ${UMBRAL_DISPONIBILIDAD}. La disponibilidad es un proxy mensual: tienda-meses con stock al cierre del mes ÷ tienda-meses totales. Una tienda sin stock puede ser un quiebre o una línea que no se surte en esa tienda; por eso el umbral es editable.`}
         >
           <Input inputMode="decimal" value={disponibilidad} disabled={accion.ocupado} onChange={(e) => { setDisponibilidad(e.target.value); setMotivo(null); }} className="max-w-40 font-mono" />
         </Field>
+        <Field
+          label="Disponibilidad mínima (0 al umbral)"
+          hint={`Por debajo de esta disponibilidad la medición no es fiable y la cola larga NO se corrige por quiebres: se propone el avance normal y la demanda corregida queda solo como referencia (aviso «bajo el mínimo»). Por defecto ${DISPONIBILIDAD_MINIMA} (25 %); entre 0 y el umbral de disponibilidad. Solo afecta a la corrección de cola larga.`}
+        >
+          <Input inputMode="decimal" value={minima} disabled={accion.ocupado} aria-label="Disponibilidad mínima" onChange={(e) => { setMinima(e.target.value); setMotivo(null); }} className="max-w-40 font-mono" />
+        </Field>
+        </div>
 
         <div className="space-y-2">
           <p className="text-sm font-medium">

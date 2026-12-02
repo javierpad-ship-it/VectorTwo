@@ -60,6 +60,14 @@ export const parametrosSchema = z.strictObject({
     .number("El umbral de disponibilidad debe ser un número.")
     .min(0, "El umbral de disponibilidad debe estar entre 0 y 1.")
     .max(1, "El umbral de disponibilidad debe estar entre 0 y 1."),
+  /**
+   * `0.20.0 · M7 i` (método 6): bajo esta disponibilidad la cola larga no se corrige (`bajo_minimo`). De 0 al umbral de disponibilidad: el tope fijo es 1 y el
+   * cruce con el umbral se comprueba con los dos valores ya unidos (`motivoParametrosDisponibilidad`), porque un `PATCH` puede traer solo uno.
+   */
+  disponibilidad_minima: z
+    .number("La disponibilidad mínima debe ser un número.")
+    .min(0, "La disponibilidad mínima debe estar entre 0 y el umbral de disponibilidad.")
+    .max(1, "La disponibilidad mínima debe estar entre 0 y el umbral de disponibilidad."),
   rampa_maduracion: rampa,
   /**
    * `0.12.1` (06d §3.2): meta informativa de crecimiento bruto de mismas tiendas (`-95..500`) o `null` para quitarla. No se aplica a ninguna fila:

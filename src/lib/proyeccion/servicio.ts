@@ -94,6 +94,7 @@ import {
   factorDePeriodo,
   motivoRechazoArchivarCerrada,
   motivoRechazoCerrar,
+  motivoParametrosDisponibilidad,
   motivoRechazoEdicion,
   motivoRechazoHasta,
   motivoRechazoTopeEnTrabajo,
@@ -130,6 +131,8 @@ import {
   TANDA_GML,
   MAX_EDICIONES_PARAMETROS,
   VERSION_METODO,
+  VERSION_METODO_MIN_NINO,
+  DISPONIBILIDAD_MINIMA,
   claveFila,
   type AvisoFila,
   type BloquesApi,
@@ -519,6 +522,8 @@ export async function crearProyeccion(cuerpo: CrearProyeccionCuerpo, actor: Acto
 
   const base = parametrosDe({});
   const parametros: ParametrosProyeccion = { ...base, ...(cuerpo.parametros ?? {}) };
+  const rangoDisponibilidad = motivoParametrosDisponibilidad(parametros);
+  if (rangoDisponibilidad) return fallaMensaje(rangoDisponibilidad, 400, "disponibilidad_minima_fuera_de_rango");
   // 0.12.1 (06d): con `copiar_de` manda el cuerpo para el Resto provisional (`crecimiento_pct_defecto`, como todo `parametros`) y la copia trae del
   // origen el objetivo global; ya no copia celdas (el primer cálculo escribe la foto desde el global).
   if (origen) {
@@ -549,7 +554,7 @@ export async function crearProyeccion(cuerpo: CrearProyeccionCuerpo, actor: Acto
 // ─── Editar / eliminar ───
 
 /** Parámetros editables por `PATCH` (los demás los fija el cálculo). */
-const CAMPOS_EDITABLES = ["crecimiento_pct_defecto", "umbral_avance", "umbral_cobertura", "umbral_cola_larga", "umbral_disponibilidad", "rampa_maduracion"] as const;
+const CAMPOS_EDITABLES = ["crecimiento_pct_defecto", "umbral_avance", "umbral_cobertura", "umbral_cola_larga", "umbral_disponibilidad", "disponibilidad_minima", "rampa_maduracion"] as const;
 
 export async function editarProyeccion(id: string, cuerpo: EditarProyeccionCuerpo, actor: Actor): Promise<Salida<ProyeccionApi>> {
   const d = db();
@@ -592,6 +597,8 @@ export async function editarProyeccion(id: string, cuerpo: EditarProyeccionCuerp
   }
   if (cuerpo.parametros) {
     const nuevos = { ...parametros, ...cuerpo.parametros };
+    const rangoDisponibilidad = motivoParametrosDisponibilidad(nuevos);
+    if (rangoDisponibilidad) return fallaMensaje(rangoDisponibilidad, 400, "disponibilidad_minima_fuera_de_rango");
     // M2 (06d): el objetivo global es solo una meta informativa: moverlo no pide recalcular (como `bloques` y `factores_usados`).
     // Se comparan con las claves ordenadas: añadir `crecimiento_objetivo_pct` (que `parametros` puede no traer) no debe cambiar el texto por el orden.
     const sinObjetivo = { bloques: null, factores_usados: null, recalculo_pendiente: null, crecimiento_objetivo_pct: null };
@@ -611,8 +618,9 @@ export async function editarProyeccion(id: string, cuerpo: EditarProyeccionCuerp
     // Auditoría: quién cambió qué (los valores de antes y de después de cada parámetro que se movió).
     const cambios: EdicionParametros["cambios"] = [];
     for (const campo of CAMPOS_EDITABLES) {
-      const de = parametros[campo];
-      const a = nuevos[campo];
+      // `disponibilidad_minima` es opcional en el tipo, pero `parametrosDe` siempre la rellena: el respaldo solo satisface al compilador.
+      const de = parametros[campo] ?? DISPONIBILIDAD_MINIMA;
+      const a = nuevos[campo] ?? DISPONIBILIDAD_MINIMA;
       if (JSON.stringify(de) !== JSON.stringify(a)) cambios.push({ campo, de, a });
     }
     if (cambios.length > 0) {
@@ -623,6 +631,7 @@ export async function editarProyeccion(id: string, cuerpo: EditarProyeccionCuerp
     parametros.umbral_cobertura = nuevos.umbral_cobertura;
     parametros.umbral_cola_larga = nuevos.umbral_cola_larga;
     parametros.umbral_disponibilidad = nuevos.umbral_disponibilidad;
+    parametros.disponibilidad_minima = nuevos.disponibilidad_minima;
     parametros.rampa_maduracion = nuevos.rampa_maduracion;
     if (cuerpo.parametros.crecimiento_objetivo_pct !== undefined) parametros.crecimiento_objetivo_pct = cuerpo.parametros.crecimiento_objetivo_pct;
   }
@@ -869,6 +878,7 @@ async function calcularYGuardar(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo,
       umbral_cobertura: parametros.umbral_cobertura,
       umbral_cola_larga: parametros.umbral_cola_larga,
       umbral_disponibilidad: parametros.umbral_disponibilidad,
+      disponibilidad_minima: parametros.disponibilidad_minima,
       rampa_maduracion: parametros.rampa_maduracion,
     },
     tiendas: ctx.tiendas,
@@ -1161,6 +1171,16 @@ export async function descuadresDeMeses(d: Db, proyeccionId: string, filasBase: 
 export function esMetodoVigente(resumen: unknown): boolean {
   const v = resumen !== null && typeof resumen === "object" ? (resumen as Partial<ResumenProyeccion>).version_metodo : undefined;
   return typeof v === "number" && v >= VERSION_METODO;
+}
+
+/**
+ * `0.20.0 · M7 i` (ficha 07h §8.1 d, H2): `true` si el `resumen` guardado trae la base corregida del Niño y los crecimientos sobre ella
+ * (`version_metodo ≥ VERSION_METODO_MIN_NINO`, 5). Lo usa lo que dependía de «tiene base sin Niño» (el Total y los cambiados de la pestaña de
+ * crecimientos): una cerrada de método 5 los sigue mostrando aunque el vigente sea el 6. `esMetodoVigente` queda para lo que exige el método vigente.
+ */
+export function tieneBaseSinNino(resumen: unknown): boolean {
+  const v = resumen !== null && typeof resumen === "object" ? (resumen as Partial<ResumenProyeccion>).version_metodo : undefined;
+  return typeof v === "number" && v >= VERSION_METODO_MIN_NINO;
 }
 
 /** Códigos de rechazo del cierre que vienen del Niño (`bloqueosNinoDeCierre`). */

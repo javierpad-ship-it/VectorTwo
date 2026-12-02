@@ -19,6 +19,7 @@ vi.mock("@/lib/tiendas/estado", async (original) => {
 import { GET as opciones } from "@/app/api/direccion/opciones/route";
 import { GET as tablero } from "@/app/api/direccion/tablero/route";
 import { vaciarCachesDireccion } from "@/lib/direccion/servicio";
+import { VERSION_METODO } from "@/lib/proyeccion/tipos-api";
 import type { OpcionesTableroApi, TableroApi } from "@/lib/direccion/tipos-api";
 import type { FilaCrecimiento } from "@/lib/proyeccion/crecimientos";
 import { armarVentaPorTienda, vigentesDeTiendasNuevas, type SerieVentaTienda } from "@/lib/proyeccion/venta-por-tienda";
@@ -120,7 +121,7 @@ describe("R1 · lo proyectado es lo guardado por M7", () => {
     expect(t.kpis.siguiente).toBe(84714);
     expect(t.kpis.exactitud).toBe("exacto");
     expect(t.filtros).toEqual({ texto: "", exactitud: "exacto", conjunto_tiendas: null });
-    expect(t.proyeccion).toMatchObject({ id: P_MOSTRADA, estado: "cerrada", k: K, hasta_periodo: "2026-09", cerrada_por_nombre: "Planner P.", usa_compras: true, version_metodo: 5 });
+    expect(t.proyeccion).toMatchObject({ id: P_MOSTRADA, estado: "cerrada", k: K, hasta_periodo: "2026-09", cerrada_por_nombre: "Planner P.", usa_compras: true, version_metodo: VERSION_METODO });
   });
 
   it("un registro sin `meses` suma al total y no al gráfico: sale la alerta `sin_curva` con la diferencia exacta", async () => {

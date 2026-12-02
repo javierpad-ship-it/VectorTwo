@@ -2,11 +2,12 @@ import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json, Tables } from "@/lib/supabase/database.types";
 import { leerTodo } from "@/lib/arbol/consultas";
-import type { GrupoLote } from "./plan";
+import type { GrupoLote, RegistroAEscribir } from "./plan";
 import type { EfectoGMApi, FiltroLote, ResumenLoteApi, TipoLote } from "./tipos-api";
 
 /**
- * Acceso a datos de la aprobación en bloque (ficha 07g, §3). ÚNICO archivo de `src/` que nombra la función `aplicar_lote_proyeccion` y las tablas
+ * Acceso a datos de la aprobación en bloque (ficha 07g, §3). ÚNICO archivo de `src/` que nombra las funciones `aplicar_lote_proyeccion` y
+ * `devolver_cola_larga` (ficha 07h §8.1 b, migración 0042) y las tablas
  * `proyeccion_lotes` y `proyeccion_lote_filas`. Las tablas de M7 (`proyeccion_filas`, `proyeccion_fila_anios`…) se leen por las funciones exportadas de
  * `src/lib/proyeccion/consultas.ts`. Solo servidor, con el cliente `supabaseAdmin()` que pasa quien llama.
  *
@@ -104,4 +105,64 @@ export function leerFilasDeLoteDb(db: Db, loteId: string): Promise<Resultado<Lot
   return leerTodo<LoteFilaDb>((d, h) =>
     db.from("proyeccion_lote_filas").select("*").eq("lote_id", loteId).order("gm_clave").order("fila_clave").order("anio").order("id").range(d, h)
   );
+}
+
+/** Los lotes `revertir_cola_larga` que deshacen un `devolver_cola_larga` (`deshace_lote_id`, ficha 07h §8.1 b). */
+export function leerDeshacesDeLoteDb(db: Db, loteId: string): Promise<Resultado<LoteDb[]>> {
+  return leerTodo<LoteDb>((d, h) => db.from("proyeccion_lotes").select("*").eq("deshace_lote_id", loteId).order("created_at").order("id").range(d, h));
+}
+
+/** Las líneas de varios lotes (los `revertir_cola_larga` de un lote devuelto: qué registros ya se restauraron), paginadas. */
+export function leerFilasDeLotesDb(db: Db, loteIds: readonly string[]): Promise<Resultado<LoteFilaDb[]>> {
+  if (loteIds.length === 0) return Promise.resolve({ data: [], error: null });
+  return leerTodo<LoteFilaDb>((d, h) =>
+    db.from("proyeccion_lote_filas").select("*").in("lote_id", [...loteIds]).order("lote_id").order("fila_clave").order("anio").order("id").range(d, h)
+  );
+}
+
+// ─── `devolver_cola_larga(p)` (ficha 07h §8.1 b, migración 0042) ───
+
+/** La cabecera de un lote `devolver_cola_larga` o `revertir_cola_larga`. */
+export type CabeceraColaLargaPayload = {
+  id: string;
+  confirmacion_id: string;
+  proyeccion_id: string;
+  tipo: "devolver_cola_larga" | "revertir_cola_larga";
+  /** Solo (y siempre) en `revertir_cola_larga`. */
+  deshace_lote_id?: string;
+  anio: number;
+  huella_cuerpo: string;
+  calculado_at_esperado: string;
+  filtro: FiltroLote;
+  efecto_gm_previsto: EfectoGMApi[];
+  revision_confirmada: boolean;
+  propuestas_gm: string[];
+  nota?: string;
+  perfil_id: string;
+  usuario_nombre: string | null;
+};
+
+/** Una fila del payload: sin grupos ni `registros_lectura`; las que TypeScript ya rechazó van con `rechazo` y sin `registros`. */
+export type FilaColaLargaPayload = {
+  fila_id: string;
+  fila_clave: string;
+  gm_clave: string;
+  anio: number;
+  decidido_esperado?: number;
+  valor_actual?: number;
+  decidido_anterior?: number;
+  rechazo?: string;
+  registros?: RegistroAEscribir[];
+};
+
+export type PayloadColaLarga = { lote: CabeceraColaLargaPayload; filas: FilaColaLargaPayload[] };
+
+/**
+ * `devolver_cola_larga(p)`: UNA llamada, UNA transacción. Sus errores (SQLSTATE `DC001` a `DC009`, `40P01`, `55P03`, `57014`) llegan en `error.code` y los traduce
+ * `servicio-cola-larga.ts`. Devuelve la misma forma que `aplicar_lote_proyeccion` (`respuesta_lote_proyeccion`).
+ */
+export async function devolverColaLargaDb(db: Db, payload: PayloadColaLarga): Promise<Resultado<RespuestaLoteDb | null>> {
+  const { data, error } = await db.rpc("devolver_cola_larga", { p: payload as unknown as Json });
+  if (error) return { data: null, error };
+  return { data: (data as unknown as RespuestaLoteDb | null) ?? null, error: null };
 }

@@ -1,6 +1,6 @@
 import type { ResultadoCierre } from "./cierre";
 import { repartirResto } from "./reparto";
-import { MAX_TOTAL, type AvisoFila, type ColaLargaApi, type VeredictoColaLarga } from "./tipos-api";
+import { DISPONIBILIDAD_MINIMA, MAX_TOTAL, type AvisoFila, type ColaLargaApi, type VeredictoColaLarga } from "./tipos-api";
 
 /**
  * Cola larga con validación de disponibilidad (ficha 07, «Cambios 0.10.1», punto 2; reglas 46 y 47). Puro.
@@ -18,6 +18,11 @@ import { MAX_TOTAL, type AvisoFila, type ColaLargaApi, type VeredictoColaLarga }
  * demanda corregida `A_f` y el avance normal (`V ÷ C_k`, también cuando había poco avance) va como REFERENCIA
  * (`referencia_alternativa`). El planner sigue decidiendo: la fila bloquea el cierre hasta que acepta, escribe `A_f` u otra cifra.
  * En los demás veredictos la propuesta no cambia (la de avance).
+ *
+ * MÉTODO 6 (`0.20.0 · M7 i`, ficha 07h §8.1 a, decisión de Javier del 2026-11-24): la corrección va SOLO al resto del año y SIN techo,
+ *   propuesto_Y = max(porAvance, vendido + round(A_f · Σ_{m>k} c_m φ_m)),
+ * y bajo `disponibilidad_minima` (25 % por defecto) no se corrige: veredicto `bajo_minimo`, propone el avance, aviso
+ * `disponibilidad_bajo_minimo`, sin `revision_cola_larga` (no bloquea el cierre salvo por umbral).
  */
 
 /** Una fila de `disponibilidad` de `venta_proyeccion`: una fila (GML-AM) en un mes. */
@@ -44,6 +49,11 @@ export type UmbralesColaLarga = {
   cola_larga: number;
   /** `umbral_disponibilidad` (0,75 por defecto, editable). */
   disponibilidad: number;
+  /**
+   * `disponibilidad_minima` (método 6, 0,25 por defecto, editable): por debajo NO se corrige (veredicto `bajo_minimo`). Sin la clave, el
+   * valor por defecto (`DISPONIBILIDAD_MINIMA`). Nunca por encima de `disponibilidad` (si lo estuviera, manda `disponibilidad`).
+   */
+  minima?: number;
 };
 
 export type EntradaDisponibilidad = {
@@ -81,8 +91,9 @@ const aMes = (periodo: string) => periodo.slice(0, 7);
  * Regla 46. `disponibilidadFila` mide la disponibilidad de una fila base sobre `W12` y `M(Y)` y da el veredicto (regla 47):
  *   - sin una sola tienda-mes con stock (o sin tiendas) → `sin_dato` (cola larga normal, aviso `sin_stock_historico`);
  *   - `dispon ≥ umbral_disponibilidad` → `cierra` (cola larga normal);
- *   - `dispon <` umbral y `A_f <` umbral de cola larga → `cierra_con_quiebres` (se cierra sola, informativo);
- *   - `dispon <` umbral y `A_f ≥` umbral de cola larga → `revision` (bloquea el cierre hasta decidirla);
+ *   - `dispon < disponibilidad_minima` (método 6) → `bajo_minimo` (no se corrige: propone el avance, no bloquea salvo por umbral);
+ *   - `mín ≤ dispon <` umbral y `A_f <` umbral de cola larga → `cierra_con_quiebres` (se cierra sola, informativo);
+ *   - `mín ≤ dispon <` umbral y `A_f ≥` umbral de cola larga → `revision` (bloquea el cierre hasta decidirla);
  *   - sin curva no hay `A_f`: `cierra` con la disponibilidad medida.
  */
 export function disponibilidadFila(e: EntradaDisponibilidad): ResultadoDisponibilidad {
@@ -134,8 +145,10 @@ export function disponibilidadFila(e: EntradaDisponibilidad): ResultadoDisponibi
     return { ...base, dispon: null, ritmo: null, demanda_corregida: null, veredicto: "sin_dato" };
   }
   const demanda = cruda;
+  const minima = Math.min(e.umbrales.minima ?? DISPONIBILIDAD_MINIMA, e.umbrales.disponibilidad);
   let veredicto: VeredictoColaLarga;
   if (dispon >= e.umbrales.disponibilidad || demanda === null) veredicto = "cierra";
+  else if (dispon < minima) veredicto = "bajo_minimo";
   else veredicto = demanda >= e.umbrales.cola_larga ? "revision" : "cierra_con_quiebres";
   return { ...base, dispon, ritmo, demanda_corregida: demanda, veredicto };
 }
@@ -156,10 +169,25 @@ export function aColaLargaApi(r: ResultadoDisponibilidad): ColaLargaApi {
   };
 }
 
+/** `S_resto = Σ_{m=k+1}^{12} c_m · φ_m`: el peso del resto del año en curso, con su Niño (0 con diciembre publicado). */
+export function pesoRestoAnio(curva: readonly number[], k: number, factoresMes: readonly number[]): number {
+  let s = 0;
+  for (let i = Math.max(0, k); i < 12 && i < curva.length; i++) s += (curva[i] ?? 0) * (factoresMes[i] ?? 1);
+  return s;
+}
+
+/** La cifra por avance de un cierre (`V' ÷ C_k`): con poco avance el método propuso el plan anterior y el avance viaja en `referencia_alternativa`. */
+export const porAvanceDe = (cierre: Pick<ResultadoCierre, "metodo" | "referencia_alternativa" | "propuesto">): number | null =>
+  cierre.metodo === "plan_anterior" && cierre.referencia_alternativa !== null ? cierre.referencia_alternativa : cierre.propuesto;
+
 /**
- * Decisión de Javier: la propuesta de una fila `revision` es `A_f` (nunca menos de lo vendido) y la propuesta que habría dado el
- * método normal pasa a `referencia_alternativa`. Con otro veredicto, o sin `A_f`, devuelve el cierre tal cual. El reparto mensual se
- * rehace con la nueva cifra (real hasta `k`, resto con la curva).
+ * Método 6 (ficha 07h §8.1 a; RP1 y RP3). En una fila `revision` la corrección va SOLO al resto del año y sin techo:
+ *   corregido   = vendido + round(A_f · S_resto)
+ *   propuesto_Y = max(porAvance, corregido)          (≥ vendido, porque porAvance ≥ vendido)
+ * con la cifra por avance en `referencia_alternativa`; el reparto mensual es el real hasta `k` y el resto con la curva (`repartirResto`), así que los meses
+ * `k+1..12` suman `propuesto_Y − vendido`. En `bajo_minimo` la propuesta es la del método normal y `referencia_alternativa` guarda `round(A_f)` («lo que habría
+ * propuesto la corrección»), salvo con poco avance (`plan_anterior`), donde sigue guardando la cifra por avance. Con otro veredicto, o sin `A_f`, devuelve el
+ * cierre tal cual.
  */
 export function proponerPorDemandaCorregida(args: {
   cierre: ResultadoCierre;
@@ -170,13 +198,18 @@ export function proponerPorDemandaCorregida(args: {
   factoresMes: readonly number[];
 }): ResultadoCierre {
   const { cierre, resultado } = args;
-  if (resultado.veredicto !== "revision" || resultado.demanda_corregida === null || cierre.propuesto === null || args.curva === null) return cierre;
-  const propuesto = Math.max(cierre.vendido, Math.round(resultado.demanda_corregida));
-  // La referencia es SIEMPRE la cifra por avance (`V ÷ C_k`). Con poco avance el método normal había propuesto el plan anterior y
-  // `referencia_alternativa` ya traía el avance; sin poco avance, el avance es la propia propuesta del cierre.
-  const porAvance = cierre.metodo === "plan_anterior" && cierre.referencia_alternativa !== null ? cierre.referencia_alternativa : cierre.propuesto;
-  const real = Array.from({ length: 12 }, (_, i) => (i < args.k ? Math.max(0, args.serie[i] ?? 0) : 0));
-  const { meses, origen_meses } = repartirResto(propuesto, real, args.k, args.curva, args.factoresMes);
+  if (resultado.demanda_corregida === null || cierre.propuesto === null || args.curva === null) return cierre;
+  if (resultado.veredicto === "bajo_minimo") {
+    if (cierre.metodo === "plan_anterior") return cierre;
+    return { ...cierre, referencia_alternativa: Math.round(resultado.demanda_corregida) };
+  }
+  if (resultado.veredicto !== "revision") return cierre;
+  const k = Math.max(0, Math.min(12, args.k));
+  const porAvance = porAvanceDe(cierre) ?? cierre.vendido;
+  const corregido = cierre.vendido + Math.round(resultado.demanda_corregida * pesoRestoAnio(args.curva, k, args.factoresMes));
+  const propuesto = Math.min(MAX_TOTAL, Math.max(cierre.vendido, porAvance, corregido));
+  const real = Array.from({ length: 12 }, (_, i) => (i < k ? Math.max(0, args.serie[i] ?? 0) : 0));
+  const { meses, origen_meses } = repartirResto(propuesto, real, k, args.curva, args.factoresMes);
   return {
     ...cierre,
     propuesto,
@@ -184,7 +217,7 @@ export function proponerPorDemandaCorregida(args: {
     referencia_alternativa: porAvance,
     meses,
     origen_meses,
-    // Se conservan `plan_anterior` y `avance_bajo` (informativos): dicen que el avance es poco fiable; la explicación aclara que la propuesta es `A_f`.
+    // Se conservan `plan_anterior` y `avance_bajo` (informativos): dicen que el avance es poco fiable; la explicación aclara que la propuesta es la corregida.
     avisos: cierre.avisos,
   };
 }
@@ -192,17 +225,20 @@ export function proponerPorDemandaCorregida(args: {
 /**
  * Regla 47. Los avisos de cola larga de un registro según su propuesta y el veredicto de la fila:
  *   - `propuesto` nulo → ninguno;
- *   - `revision` → `revision_cola_larga` siempre (la propuesta es `A_f ≥ umbral`; bloquea el cierre hasta decidirla; la fila de `Y+1`
- *     hereda la marca porque su base sale de la cifra de `Y`);
+ *   - `revision` → `revision_cola_larga` siempre (bloquea el cierre hasta decidirla; la fila de `Y+1` hereda la marca porque su base sale de la
+ *     cifra de `Y`);
+ *   - `bajo_minimo` (método 6) → `disponibilidad_bajo_minimo` siempre (atención, no bloquea), más `cola_larga` si la propuesta queda bajo el umbral;
+ *     la fila de `Y+1` hereda el aviso;
  *   - `propuesto ≥ umbral` → ninguno (la fila se decide, no es cola larga);
  *   - sin veredicto (no se midió) o `cierra` → `cola_larga`;
  *   - `cierra_con_quiebres` → `cola_larga` + `cola_larga_con_quiebres`;
  *   - `sin_dato` → `cola_larga` + `sin_stock_historico`.
- * La fila de `Y+1` hereda el veredicto de `Y`; si su propuesta no queda bajo el umbral, no hay aviso (salvo `revision`).
+ * La fila de `Y+1` hereda el veredicto de `Y`; si su propuesta no queda bajo el umbral, no hay aviso (salvo `revision` y `bajo_minimo`).
  */
 export function avisosColaLarga(veredicto: VeredictoColaLarga | null | undefined, propuesto: number | null, umbral: number): AvisoFila[] {
   if (propuesto === null) return [];
   if (veredicto === "revision") return ["revision_cola_larga"];
+  if (veredicto === "bajo_minimo") return propuesto >= umbral ? ["disponibilidad_bajo_minimo"] : ["cola_larga", "disponibilidad_bajo_minimo"];
   if (propuesto >= umbral) return [];
   switch (veredicto) {
     case "cierra_con_quiebres":
@@ -213,6 +249,9 @@ export function avisosColaLarga(veredicto: VeredictoColaLarga | null | undefined
       return ["cola_larga"];
   }
 }
+
+/** Avisos que marcan un registro como cola larga corregida o medida bajo el mínimo (las candidatas de «Devolver a la propuesta», ficha 07h §8.1 b). */
+export const AVISOS_COLA_LARGA_DEVOLVIBLE = ["revision_cola_larga", "disponibilidad_bajo_minimo"] as const satisfies readonly AvisoFila[];
 
 /** ¿El registro está para revisión por cola larga y sin decidir? (Con la propuesta `A_f ≥ umbral` ya bloquea; esto además lo etiqueta.) */
 export const pendienteDeRevision = (r: { avisos: readonly string[]; decidido: number | null }): boolean =>

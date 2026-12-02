@@ -144,7 +144,7 @@ export type EntradaCalculo = {
   hoy: string;
   parametros: Pick<
     ParametrosProyeccion,
-    "crecimiento_pct_defecto" | "umbral_avance" | "umbral_cobertura" | "umbral_cola_larga" | "umbral_disponibilidad" | "rampa_maduracion"
+    "crecimiento_pct_defecto" | "umbral_avance" | "umbral_cobertura" | "umbral_cola_larga" | "umbral_disponibilidad" | "disponibilidad_minima" | "rampa_maduracion"
   >;
   tiendas: TiendaProy[];
   nodos: NodoProy[];

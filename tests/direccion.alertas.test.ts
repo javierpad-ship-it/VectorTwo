@@ -350,10 +350,28 @@ describe("cada alerta (puro)", () => {
     expect(alertaConcentracion(mayores([49, 10, 10]), 60, 1000, 2027)).toEqual([]);
   });
 
+  it("`metodo_anterior` por versión (QA 0.20.0): el texto de cola larga es SOLO del método 5; otra versión anterior al vigente lleva un texto neutro", async () => {
+    // Con el vigente en 6 no hay ninguna versión entre 5 y el vigente: se prueba con el vigente simulado en 8.
+    vi.resetModules();
+    vi.doMock("@/lib/proyeccion/tipos-api", async (original) => ({ ...(await original<typeof import("@/lib/proyeccion/tipos-api")>()), VERSION_METODO: 8 }));
+    const { alertaMetodoAnterior: conVigente8 } = await import("@/lib/direccion/alertas");
+    expect(conVigente8(5)[0].detalle).toBe("Calculada con el método 5: la corrección de cola larga no tenía mínimo y corregía el año entero.");
+    expect(conVigente8(6)[0].detalle).toBe("Calculada con el método 6, anterior al vigente (8).");
+    expect(conVigente8(7)[0].detalle).toBe("Calculada con el método 7, anterior al vigente (8).");
+    expect(conVigente8(4)[0].detalle).toBe("Calculada con el método 4: sin base corregida del Niño.");
+    expect(conVigente8(8)).toEqual([]);
+    vi.doUnmock("@/lib/proyeccion/tipos-api");
+    vi.resetModules();
+  });
+
   it("`base_corregida_nino`, `metodo_anterior`, `sin_curva`, `propuesta_cambio`, `curva_cambio`, `datos_mas_nuevos` y `meses_faltantes`", () => {
     expect(alertasBaseCorregida([crecimiento({ con_nino: false })], Y)).toEqual([]);
     expect(alertasBaseCorregida([crecimiento({ con_nino: true, base_real: 1000, base_corregida: 1016.4 })], Y)[0].detalle).toBe("HOMBRE · URBANO: base 2027 corregida del Niño +1.6 % (1,000 → 1,016).");
-    expect(alertaMetodoAnterior(5)).toEqual([]);
+    expect(alertaMetodoAnterior(6)).toEqual([]);
+    // 0.20.0 · M7 i (07h §8.1 d): el método 5 ya tiene base corregida del Niño; lo que le falta es la corrección de cola larga del 6.
+    expect(alertaMetodoAnterior(5)[0]).toMatchObject({ nivel: "importante", detalle: "Calculada con el método 5: la corrección de cola larga no tenía mínimo y corregía el año entero." });
+    expect(alertaMetodoAnterior(5)[0].detalle).not.toContain("sin base corregida del Niño");
+    expect(alertaMetodoAnterior(4)[0].detalle).toBe("Calculada con el método 4: sin base corregida del Niño.");
     expect(alertaMetodoAnterior(null)[0].detalle).toContain("método anterior");
     expect(alertaSinCurva(0, 2027)).toEqual([]);
     expect(alertaSinCurva(1240, 2027)[0].detalle).toBe("1,240 u de 2027 sin reparto mensual: suman al total, no al gráfico.");

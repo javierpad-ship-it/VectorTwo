@@ -78,6 +78,7 @@ export function filaPlan(id: string, clave: string, gm: string, reg: RegistroPla
     es_base: true,
     registro: reg,
     motivo_cierre: reg ? motivoCierreDe(reg, anio) : null,
+    revision_cola_larga: false,
     ia: null,
     lectura: [],
     ...o,

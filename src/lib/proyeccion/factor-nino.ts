@@ -4,6 +4,8 @@ import {
   FORMULA_FACTOR_RELATIVO,
   MIN_MESES_FACTOR,
   UMBRAL_CORRECCION_NINO,
+  UMBRAL_FACTOR_LEJOS,
+  type AvisoFactor,
   type DiagnosticoFactorApi,
   type EstadoFactorY,
   type MotivoDesfaseFactor,
@@ -15,8 +17,27 @@ import {
  * (sincronizar, cerrar), la pantalla de GM y las pruebas. Las constantes y los tipos viven en `tipos-api.ts` y se reexportan aquí.
  */
 
-export { FORMULA_FACTOR_RELATIVO, MIN_MESES_FACTOR, UMBRAL_CORRECCION_NINO };
-export type { DiagnosticoFactorApi, EstadoFactorY, MotivoDesfaseFactor };
+export { FORMULA_FACTOR_RELATIVO, MIN_MESES_FACTOR, UMBRAL_CORRECCION_NINO, UMBRAL_FACTOR_LEJOS };
+export type { AvisoFactor, DiagnosticoFactorApi, EstadoFactorY, MotivoDesfaseFactor };
+
+/** Un 15 % exacto (p. ej. 1,15 ÷ 1,00) no es «más de 15 %»: holgura para el redondeo binario. */
+const HOLGURA_LEJOS = 1e-9;
+
+/** `aplicado ÷ calculado − 1` en %; `null` si falta alguno o el calculado no es positivo. */
+export function desvioAplicadoPct(calculado: number | null, aplicado: number | null): number | null {
+  if (calculado === null || aplicado === null || !Number.isFinite(calculado) || !Number.isFinite(aplicado) || !(calculado > 0)) return null;
+  return (aplicado / calculado - 1) * 100;
+}
+
+/**
+ * `0.20.0 · M7 i` (ficha 07h §8.1 e, RP10). `factor_aplicado_lejos` si hay calculado y aplicado y el aplicado se aparta del calculado más de
+ * `UMBRAL_FACTOR_LEJOS` (15 %): `|aplicado ÷ calculado − 1| > 0,15`. Informativo: no bloquea el cierre ni los lotes y no cambia el método (el
+ * flujo `desfasado` → `sin_confirmar` ya obliga a volver a mirarlo tras publicar un mes).
+ */
+export function avisosFactor(calculado: number | null, aplicado: number | null): AvisoFactor[] {
+  const d = desvioAplicadoPct(calculado, aplicado);
+  return d !== null && Math.abs(d) > UMBRAL_FACTOR_LEJOS * 100 * (1 + HOLGURA_LEJOS) ? ["factor_aplicado_lejos"] : [];
+}
 
 /** Holgura relativa para que un 0,50 % exacto no se pierda por el redondeo binario (`1005 ÷ 1000 − 1` da 0,004999…). */
 const HOLGURA = 1e-9;

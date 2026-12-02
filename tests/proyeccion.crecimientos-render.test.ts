@@ -9,7 +9,7 @@ import { CrecimientosTab, ResumenCrecimientos, TablaResumenCrecimientos } from "
 import { FormularioProyeccion } from "../src/app/(app)/planificacion/proyeccion/formulario-proyeccion";
 import { PieMatriz, TablaMatriz } from "../src/app/(app)/planificacion/proyeccion/matriz-tab";
 import { PESTANAS } from "../src/app/(app)/planificacion/proyeccion/vista";
-import { VERSION_METODO, type ProyeccionApi } from "../src/lib/proyeccion/tipos-api";
+import { VERSION_METODO, VERSION_METODO_MIN_NINO, type ProyeccionApi } from "../src/lib/proyeccion/tipos-api";
 import { bloques, proyeccion, respuestaMatriz, respuestaProyeccion } from "./proyeccion.pantalla.fixture";
 import { resumenAlDia, resumenConReaprobar, resumenCrecimientos } from "./proyeccion.crecimientos-pantalla.fixture";
 
@@ -173,7 +173,7 @@ describe("el resumen de la pestaña", () => {
   });
 
   it("proyección de método anterior: solo el aviso «recalcúlala» (con Recalcular en trabajo); cerrada, solo lectura", () => {
-    const vieja = resumenCrecimientos({ version_metodo: VERSION_METODO - 1, total: null, sin_aprobar: null, cambiados: [] });
+    const vieja = resumenCrecimientos({ version_metodo: VERSION_METODO_MIN_NINO - 1, total: null, sin_aprobar: null, cambiados: [] });
     const s = resumen(vieja, proyeccion());
     expect(s).toContain("Esta proyección se calculó con un método anterior (antes de 0.14.0): recalcúlala para ver sus crecimientos sobre la base corregida del Niño.");
     expect(s).toContain(">Recalcular</button>");
@@ -292,10 +292,13 @@ describe("Cabecera y modal de cierre: crecimientos sin aprobar (06d §4.3)", () 
       const p = proyeccion({ estado });
       return cabecera({ ...p, resumen: { ...p.resumen!, version_metodo: version } });
     };
-    expect(vieja(VERSION_METODO - 1)).toContain("M8");
-    expect(vieja(VERSION_METODO - 1)).toContain("no están corregidos");
+    // 0.20.0 (07h §8.1 d): la de método 5 dice lo de la cola larga; la de método 4, que el Niño no está corregido.
+    expect(vieja(VERSION_METODO_MIN_NINO)).toContain("Sigue sirviendo a M8 tal cual");
+    expect(vieja(VERSION_METODO_MIN_NINO)).toContain("la corrección de cola larga no tenía mínimo");
+    expect(vieja(VERSION_METODO_MIN_NINO - 1)).toContain("no están corregidos");
     expect(vieja(VERSION_METODO)).not.toContain("no están corregidos");
-    expect(vieja(VERSION_METODO - 1, "en_trabajo")).not.toContain("M8 la");
+    expect(vieja(VERSION_METODO)).not.toContain("método 5");
+    expect(vieja(VERSION_METODO - 1, "en_trabajo")).not.toContain("M8");
   });
 
   it("también con el motivo en la lista de desactualizada: no se puede forzar", () => {

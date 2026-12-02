@@ -138,8 +138,9 @@ describe("M7: pureza de la lógica", () => {
     expect(fuente(`${LIB}tipos-api.ts`)).toMatch(/export const VERSION_METODO\s*=\s*\d+/);
     expect(fuente(`${LIB}calculo.ts`)).toMatch(/version_metodo:\s*VERSION_METODO/);
     // 06e: el método 5 y el mínimo de M8 suben juntos (la cerrada de método 4 sigue sirviendo a M8 con aviso).
-    expect(fuente(`${LIB}tipos-api.ts`)).toMatch(/export const VERSION_METODO = 5;/);
+    expect(fuente(`${LIB}tipos-api.ts`)).toMatch(/export const VERSION_METODO = 6;/);
     expect(fuente(`${LIB}tipos-api.ts`)).toMatch(/export const VERSION_METODO_MIN_M8 = 5;/);
+    expect(fuente(`${LIB}tipos-api.ts`)).toMatch(/export const VERSION_METODO_MIN_NINO = 5;/);
   });
 });
 
@@ -383,8 +384,8 @@ describe("07e R24: M7 no depende de la IA (ni en el código ni en las lecturas d
     expect(servicio).toMatch(/payloadAnioDecision\(filaId, r, undefined, traza\)/);
   });
 
-  it("VERSION_METODO sigue en 5 y la cerrada no menciona la IA (contrato de M8 intacto)", () => {
-    expect(fuente(`${LIB}tipos-api.ts`)).toMatch(/export const VERSION_METODO = 5;/);
+  it("VERSION_METODO está en 6 (07h, 0.20.0) y la cerrada no menciona la IA (contrato de M8 intacto)", () => {
+    expect(fuente(`${LIB}tipos-api.ts`)).toMatch(/export const VERSION_METODO = 6;/);
     for (const ruta of [`${LIB}cierre.ts`, `${LIB}mensual.ts`, "src/app/api/proyeccion/cerrada/route.ts"]) expect(sin(ruta), ruta).not.toMatch(/decision_ia|meta_siguiente/);
   });
 });

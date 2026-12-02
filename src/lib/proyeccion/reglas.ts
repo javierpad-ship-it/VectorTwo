@@ -122,6 +122,17 @@ export function motivoRechazoArchivarCerrada(args: { estado: EstadoProyeccion; a
   };
 }
 
+/**
+ * `0.20.0 · M7 i` (método 6, ficha 07h §8.1 a): `disponibilidad_minima` va de 0 a `umbral_disponibilidad`. Se comprueba con los dos valores ya unidos (los
+ * guardados más los del cuerpo), porque crear o editar puede traer solo uno. `null` = válido.
+ */
+export function motivoParametrosDisponibilidad(p: { umbral_disponibilidad: number; disponibilidad_minima?: number }): string | null {
+  const minima = p.disponibilidad_minima;
+  if (minima === undefined || minima <= p.umbral_disponibilidad) return null;
+  const pc = (x: number) => `${Math.round(x * 1000) / 10} %`.replace(".", ",");
+  return `La disponibilidad mínima (${pc(minima)}) no puede superar el umbral de disponibilidad (${pc(p.umbral_disponibilidad)}): baja la mínima o sube el umbral.`;
+}
+
 /** `avisos` del registro (`revision_cola_larga` bloquea el cierre aunque la propuesta quede bajo el umbral, p. ej. en `Y+1` con crecimiento negativo). */
 export type FilaParaCerrar = { clave: string; propuesto: number | null; decidido: number | null; avisos?: readonly string[] };
 

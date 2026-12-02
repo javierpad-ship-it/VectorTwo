@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import type { ProyeccionApi } from "@/lib/proyeccion/tipos-api";
+import type { FactorApi, ProyeccionApi } from "@/lib/proyeccion/tipos-api";
 import { AvisoDireccion } from "@/components/direccion/aviso-direccion";
 import { BadgeEstadoProyeccion } from "./comunes";
 import { textoCerradaMetodoAnterior } from "./crecimientos-vista";
+import { avisosFactorCabecera } from "./factores-vista";
 import { crecimientosSinAprobarDe, enlaceCrecimientoGeneroMundo, formatearMomento, motivosCierreBloqueado, resumenCabecera, textoNoSePuedeCerrarPorCrecimientos, textoMotivoDesactualizada } from "./vista";
 
 /**
@@ -27,6 +28,7 @@ export function CabeceraProyeccion({
   onArchivar,
   onEliminar,
   onCopiar,
+  factores = [],
 }: {
   proyeccion: ProyeccionApi;
   calculandoLocal: boolean;
@@ -37,6 +39,8 @@ export function CabeceraProyeccion({
   onArchivar: () => void;
   onEliminar: () => void;
   onCopiar: () => void;
+  /** Los factores del Niño (de `GET /api/proyeccion`): avisa `factor_aplicado_lejos` de los del año en curso (07h §8.1 e). */
+  factores?: readonly FactorApi[];
 }) {
   const enTrabajo = proyeccion.estado === "en_trabajo";
   const calculando = proyeccion.calculando || calculandoLocal;
@@ -47,6 +51,7 @@ export function CabeceraProyeccion({
   // 06e: el Niño de `Y` sin resolver tampoco deja cerrar (ni forzando).
   const motivosNino = motivosCierreBloqueado(proyeccion);
   const tituloCerrar = motivoSinAprobar ?? (motivosNino.length > 0 ? `No se puede cerrar: ${motivosNino[0].mensaje}` : undefined);
+  const factoresLejos = enTrabajo ? avisosFactorCabecera(factores, proyeccion.anio_en_curso) : [];
   const avisoMetodo = proyeccion.estado === "cerrada" ? textoCerradaMetodoAnterior(proyeccion.resumen?.version_metodo) : null;
   return (
     <div className="space-y-3 rounded-xl border border-borde bg-superficie px-5 py-4 shadow-sm">
@@ -126,6 +131,14 @@ export function CabeceraProyeccion({
       <AvisoDireccion key={`${proyeccion.id}:${proyeccion.estado}`} proyeccionId={proyeccion.id} contexto="proyeccion" />
 
       {avisoMetodo && <Alert tono="info">{avisoMetodo}</Alert>}
+
+      {factoresLejos.length > 0 && (
+        <ul className="space-y-1 text-xs text-alerta" aria-label="Factores del Niño lejos del calculado">
+          {factoresLejos.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+      )}
 
       {calculando && (
         <Alert tono="info">

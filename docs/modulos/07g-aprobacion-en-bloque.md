@@ -609,3 +609,15 @@ Todo lo de esta ficha se construyó. Estas son las diferencias respecto a lo esp
 | M2 | Un lote cuyas filas TypeScript ya rechazó todas llamaba igualmente a la función y guardaba una cabecera vacía; el filtro del lote no tenía tope. | `409 sin_filas_aplicables` (82-c) y filtro acotado. |
 | M3 | `service_role` tenía `grant all` sobre las tablas inmutables. | Solo `select` e `insert` (82-b). |
 | M4 | El filtro aceptaba saltos de línea y caracteres de control o de dirección de texto, que se guardan tal cual. | Mismas restricciones que la nota. |
+
+## 12. Cambios `0.20.0 · M7 i` (2026-12-02)
+
+Ficha [07h](07h-plan-por-tienda.md) §8.1 b y c, migración `0042`, decisiones 164 a 166 y 173. Lo que cambia en esta pestaña:
+
+- **Exclusión `cola_larga_revision`.** Ningún registro con `revision_cola_larga` (cola larga que el método 6 sigue corrigiendo) entra en «Aprobar» ni en «Reaprobar», en ninguno de los dos años; se mira en los avisos del registro del año del lote (`FilaPlan.revision_cola_larga`). Las filas `bajo_minimo` sí entran si bloquean por `umbral`. Matiza D1.
+- **«Devolver a la propuesta la cola larga heredada».** Acción nueva sobre una proyección en trabajo recalculada con el método 6: deja sin decidir los registros de cola larga aceptados «tal cual» (con o sin lote), con un lote `devolver_cola_larga` por año y tanda, primero el año en curso, escrito por la función hermana `devolver_cola_larga` (la `aplicar_lote_proyeccion` de la `0031` no cambia). La vista previa lista aparte lo fijado a mano, que no se toca. El `resumen` tiene la forma de siempre más `por_fuente.devolver`; las líneas llevan `fuente = 'devolver'` y la foto `anterior`.
+- **«Deshacer».** El historial ofrece «Deshacer» en los lotes devueltos, por lote o por confirmación, por las mismas rutas de revertir: despachan según el tipo y crean un `revertir_cola_larga` con `deshace_lote_id` (no `revierte_lote_id`, que sigue atado a `revertir`), que restaura la decisión anterior con `restaurarDecision`.
+- **`409 confirmacion_ajena`**: un `confirmacion_id` no se comparte entre devolver y aprobar o reaprobar.
+- **Arreglo:** «Revertir confirmación» respondía 400 si una de sus tandas ya estaba revertida o no había aplicado nada; ahora se salta esas tandas y revierte las demás (`409 sin_filas_aplicables` si no queda ninguna).
+- **Sin la fuente «IA».** Con la propuesta con IA oculta (decisión 173), la pestaña no muestra filtros, columnas ni cabecera de la IA; una fila que el servidor sugiera con IA no se marca y se decide en Por línea. El servidor no cambió.
+

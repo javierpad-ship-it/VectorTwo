@@ -28,6 +28,7 @@ import {
   type TipoLote,
   type TotalesLoteApi,
 } from "@/lib/aprobacion/tipos-api";
+import { esLoteDeReversion } from "@/lib/aprobacion/tipos-api";
 import { trocear } from "@/lib/aprobacion/trocear";
 import { formatearNumero, plural } from "@/lib/formato";
 import type { EstadoPropuestaGM } from "@/lib/ia/tipos-api";
@@ -231,7 +232,8 @@ export function textoSeAprueba(f: Pick<FilaAprobacionApi, "badge" | "fuente_suge
   return `${ETIQUETA_FUENTE[f.badge]} ${unidades(valor)}`;
 }
 
-export const ETIQUETA_FUENTE_FILA_LOTE: Record<FuenteFilaLote, string> = { ia: "IA", metodo: "Método", revertir: "Reversión" };
+// `devolver` (0.20.0 · M7 i, ficha 07h §8.1 b): cola larga devuelta a la propuesta (y restaurada al deshacer).
+export const ETIQUETA_FUENTE_FILA_LOTE: Record<FuenteFilaLote, string> = { ia: "IA", metodo: "Método", revertir: "Reversión", devolver: "Devuelta a la propuesta" };
 
 // ─── Selección ───
 
@@ -240,7 +242,12 @@ export const TEXTO_EXCLUSION: Record<CodigoExclusion, string> = {
   sin_cifra_ia: "Fila libre sin cifra de la IA: decídela en Por línea o regenera el GM.",
   ia_desactualizada: "La propuesta de IA de este GM está desactualizada: regenera el GM.",
   ia_no_aceptable: "La IA no es aceptable para esta fila ahora.",
+  // 0.20.0 · M7 i (ficha 07h §8.1 c): la cola larga corregida no entra en ningún lote.
+  cola_larga_revision: "Cola larga corregida por quiebres de stock: no se aprueba en bloque, decídela en Por línea.",
 };
+
+/** Con la «Propuesta con IA» oculta (`PROPUESTA_IA_VISIBLE`): una fila que el servidor sugiere aprobar con la IA no se marca en bloque. */
+export const MOTIVO_IA_OCULTA = "Su GM tiene una propuesta de IA y la IA ya no se usa: decídela en Por línea.";
 
 /** Lo que se escribiría como decidido: la cifra de la IA o la del método según la fuente sugerida; `null` si no hay. */
 export function valorSugerido(f: Pick<FilaAprobacionApi, "fuente_sugerida" | "ia" | "metodo">): number | null {
@@ -249,9 +256,13 @@ export function valorSugerido(f: Pick<FilaAprobacionApi, "fuente_sugerida" | "ia
   return null;
 }
 
-/** Por qué la casilla de una fila está deshabilitada; `null` = se puede marcar. */
-export function motivoNoSeleccionable(f: FilaAprobacionApi, modo: ModoAprobacion): string | null {
+/**
+ * Por qué la casilla de una fila está deshabilitada; `null` = se puede marcar. `iaVisible = false` (la «Propuesta con IA» oculta; las pantallas pasan
+ * `PROPUESTA_IA_VISIBLE`): las filas con fuente «IA» tampoco se marcan (en Aprobación queda solo el método).
+ */
+export function motivoNoSeleccionable(f: FilaAprobacionApi, modo: ModoAprobacion, iaVisible = true): string | null {
   if (f.excluida !== null) return f.motivo_exclusion ?? TEXTO_EXCLUSION[f.excluida] ?? "Excluida del bloque.";
+  if (!iaVisible && f.fuente_sugerida === "ia") return MOTIVO_IA_OCULTA;
   if (f.fuente_sugerida === null) return f.motivo_exclusion ?? "Sin fuente para aprobar: se decide en Por línea.";
   if (f.fuente_sugerida === "ia" && (f.ia === null || f.ia.valor === null || f.ia.propuesta_fila_id === "")) return "La IA no dio cifra para esta fila: se decide en Por línea.";
   if (modo === "reaprobar" && f.decidido === null) return "No fue aprobada en bloque: no se reaprueba.";
@@ -261,8 +272,8 @@ export function motivoNoSeleccionable(f: FilaAprobacionApi, modo: ModoAprobacion
 /** Una fila lista para el cuerpo del lote; `null` si no se puede aprobar. */
 export type ItemSeleccion = { fila_id: string; gm_clave: string; item: ItemLote };
 
-export function itemDeFila(f: FilaAprobacionApi, modo: ModoAprobacion): ItemSeleccion | null {
-  if (motivoNoSeleccionable(f, modo) !== null) return null;
+export function itemDeFila(f: FilaAprobacionApi, modo: ModoAprobacion, iaVisible = true): ItemSeleccion | null {
+  if (motivoNoSeleccionable(f, modo, iaVisible) !== null) return null;
   const valor = valorSugerido(f);
   if (valor === null || f.fuente_sugerida === null) return null;
   const item: ItemLote = { fila_id: f.fila_id, fuente: f.fuente_sugerida, valor_esperado: valor };
@@ -374,8 +385,8 @@ export function textoIaCabecera(ia: AprobacionApi["ia"], gmsTotal: number, anioS
   return { texto: `IA encendida · propuesta vigente en ${formatearNumero(ia.gms_con_propuesta)} de ${formatearNumero(gmsTotal)} GM`, tono: "info" };
 }
 
-export function etiquetaAnio(anio: number, anioEnCurso: number): string {
-  return anio === anioEnCurso ? `${anio} · Método` : `${anio} · IA`;
+export function etiquetaAnio(anio: number, anioEnCurso: number, iaVisible = true): string {
+  return anio === anioEnCurso || !iaVisible ? `${anio} · Método` : `${anio} · IA`;
 }
 
 export const TEXTO_ORDEN_ANIOS = "Aprueba el año en curso primero: cada decisión de ese año mueve la base y la meta del año siguiente.";
@@ -534,6 +545,10 @@ export const TEXTO_RECHAZO: Record<CodigoRechazoFila, string> = {
   cambio_concurrente: "Otra persona cambió algo del GM mientras se aprobaba.",
   cambiada_despues: "Alguien la cambió después del lote: no se toca.",
   menor_que_vendido: "La cifra queda por debajo de lo ya vendido.",
+  // 0.20.0 · M7 i (ficha 07h §8.1 b y c).
+  cola_larga_revision: "Cola larga corregida por quiebres de stock: no se aprueba en bloque, decídela en Por línea.",
+  no_devolvible: "Ya no es cola larga aceptada tal cual (alguien la fijó a mano, con la IA o con otra cifra): no se toca.",
+  ya_revertida: "Otro «Deshacer» de este lote ya le devolvió su decisión.",
 };
 
 export const textoRechazo = (c: CodigoRechazoFila | null | string): string => (c !== null && c in TEXTO_RECHAZO ? TEXTO_RECHAZO[c as CodigoRechazoFila] : c === null ? "—" : c.replace(/_/g, " "));
@@ -547,8 +562,14 @@ export function rechazosPorCodigo(filas: readonly ResultadoFilaLoteApi[]): { cod
 
 /** «212 aprobadas · 2 no aprobadas». */
 export function textoResultadoAprobar(t: Pick<TotalesLoteApi, "aplicadas" | "rechazadas">, tipo: TipoLote = "aprobar"): string {
-  const verbo = tipo === "revertir" ? "revertidas" : tipo === "reaprobar" ? "reaprobadas" : "aprobadas";
-  const noVerbo = tipo === "revertir" ? "no revertidas" : tipo === "reaprobar" ? "no reaprobadas" : "no aprobadas";
+  const VERBOS: Record<TipoLote, [string, string]> = {
+    aprobar: ["aprobadas", "no aprobadas"],
+    reaprobar: ["reaprobadas", "no reaprobadas"],
+    revertir: ["revertidas", "no revertidas"],
+    devolver_cola_larga: ["devueltas a la propuesta", "no devueltas"],
+    revertir_cola_larga: ["con su decisión restaurada", "no restauradas"],
+  };
+  const [verbo, noVerbo] = VERBOS[tipo];
   return `${formatearNumero(t.aplicadas)} ${verbo}${t.rechazadas > 0 ? ` · ${formatearNumero(t.rechazadas)} ${noVerbo}` : ""}`;
 }
 
@@ -604,6 +625,9 @@ const REGLAS_ERROR: Record<string, Regla> = {
   proyeccion_cerrada: { mensaje: "La proyección está cerrada: ya no admite aprobaciones.", accion: "recargar" },
   archivada: { mensaje: "La proyección está archivada: es solo lectura.", accion: "recargar" },
   proyeccion_archivada: { mensaje: "La proyección está archivada: es solo lectura.", accion: "recargar" },
+  confirmacion_ajena: { mensaje: "Ese identificador de confirmación ya se usó en otra operación. No se escribió nada: cierra y vuelve a abrir la vista previa.", accion: "recargar" },
+  fila_no_devuelta: { mensaje: "Uno de los registros no estaba entre los devueltos por ese lote. Actualiza el historial y vuelve a intentarlo.", accion: "recargar" },
+  anio_no_admitido: { mensaje: "Ese año no es el año en curso ni el siguiente de la proyección. Actualiza la pantalla.", accion: "recargar" },
   simulacion_distinta: { mensaje: "El resultado cambió desde que lo simulaste (otra persona decidió filas o cambió la propuesta). No se escribió nada de esta tanda. Simula de nuevo y revisa.", accion: "simular_de_nuevo" },
   revision_requerida: { mensaje: "Marca «Revisé el resumen por GM» para poder aprobar este lote.", accion: "marcar_revision" },
 };
@@ -625,20 +649,27 @@ export function traducirErrorAprobacion(e: ErrorAccion | string): ErrorTraducido
 }
 
 /** Los errores que reintentar tal cual no arregla: hay que releer y simular de nuevo. */
-export const CODIGOS_RELEER = ["simulacion_distinta", "datos_cambiaron", "proyeccion_desactualizada", "version_metodo", "crecimientos_sin_aprobar", "lote_ajeno", "sin_filas_aplicables", "calculo_en_curso", "cerrada", "ya_cerrada", "proyeccion_cerrada", "archivada", "proyeccion_archivada", "no_revertible"];
+export const CODIGOS_RELEER = ["confirmacion_ajena", "fila_no_devuelta", "anio_no_admitido", "simulacion_distinta", "datos_cambiaron", "proyeccion_desactualizada", "version_metodo", "crecimientos_sin_aprobar", "lote_ajeno", "sin_filas_aplicables", "calculo_en_curso", "cerrada", "ya_cerrada", "proyeccion_cerrada", "archivada", "proyeccion_archivada", "no_revertible"];
 
 // ─── Historial ───
 
-export const ETIQUETA_TIPO_LOTE: Record<TipoLote, string> = { aprobar: "Aprobación", reaprobar: "Reaprobación", revertir: "Reversión" };
+// Los dos últimos (0.20.0 · M7 i, ficha 07h §8.1 b): devolver la cola larga heredada y su «Deshacer».
+export const ETIQUETA_TIPO_LOTE: Record<TipoLote, string> = {
+  aprobar: "Aprobación",
+  reaprobar: "Reaprobación",
+  revertir: "Reversión",
+  devolver_cola_larga: "Cola larga devuelta a la propuesta",
+  revertir_cola_larga: "Deshecha la devolución de cola larga",
+};
 export const ETIQUETA_ESTADO_LOTE: Record<EstadoLote, string> = { vigente: "vigente", revertido_en_parte: "revertido en parte", revertido: "revertido" };
 export const TONO_ESTADO_LOTE: Record<EstadoLote, "exito" | "alerta" | "neutro"> = { vigente: "exito", revertido_en_parte: "alerta", revertido: "neutro" };
 
 /** `Método 16 (2 090 u) · IA 198 (46 120 u)` de lo que el lote escribió de verdad; vacío si no hay. */
 export function textoPorFuente(r: ResumenLoteApi): string {
   const partes: string[] = [];
-  for (const k of ["ia", "metodo", "revertir"] as const) {
+  for (const k of ["ia", "metodo", "revertir", "devolver"] as const) {
     const f = r.por_fuente?.[k];
-    if (f && f.filas > 0) partes.push(`${ETIQUETA_FUENTE_FILA_LOTE[k]} ${formatearNumero(f.filas)}${k === "revertir" ? "" : ` (${formatearNumero(f.unidades)} u)`}`);
+    if (f && f.filas > 0) partes.push(`${ETIQUETA_FUENTE_FILA_LOTE[k]} ${formatearNumero(f.filas)}${k === "revertir" || k === "devolver" ? "" : ` (${formatearNumero(f.unidades)} u)`}`);
   }
   return partes.join(" · ");
 }
@@ -661,16 +692,49 @@ export function tandasDeConfirmacion(lotes: readonly LoteApi[], confirmacionId: 
   return lotes.filter((l) => l.confirmacion_id === confirmacionId);
 }
 
-/** Lotes de una confirmación que se podrían revertir: aprobaciones o reaprobaciones que no están revertidas del todo. */
+/**
+ * Las tandas de una confirmación de Aprobar/Reaprobar por las que «Revertir confirmación» manda un `lote_id`: TODAS las que aplicaron algo, estén revertidas o
+ * no (el servidor, `revertirConfirmacion`, exige un id por cada tanda con `aplicadas > 0` y salta solo las que ya no tienen nada que revertir).
+ */
 export function lotesRevertibles(lotes: readonly LoteApi[], confirmacionId: string): LoteApi[] {
-  return tandasDeConfirmacion(lotes, confirmacionId).filter((l) => l.tipo !== "revertir" && l.estado !== "revertido");
+  return tandasDeConfirmacion(lotes, confirmacionId).filter((l) => !esLoteDeReversion(l.tipo) && l.tipo !== "devolver_cola_larga" && l.resumen.aplicadas > 0);
+}
+
+/** De esas tandas, las que aún tienen algo por revertir (lo que dice el botón a la persona). */
+export const tandasPorRevertir = (tandas: readonly LoteApi[]): LoteApi[] => tandas.filter((t) => t.estado !== "revertido");
+
+/** «la confirmación completa (3 tandas)» o, si alguna ya está revertida, «la confirmación completa (2 de 3 tandas por revertir)». */
+export function etiquetaRevertirConfirmacion(tandas: readonly LoteApi[]): string {
+  const quedan = tandasPorRevertir(tandas).length;
+  return quedan === tandas.length ? `la confirmación completa (${tandas.length} tandas)` : `la confirmación completa (${quedan} de ${tandas.length} tandas por revertir)`;
 }
 
 export function puedeRevertirLote(l: Pick<LoteApi, "tipo" | "estado" | "resumen">, editable: boolean): boolean {
-  return editable && l.tipo !== "revertir" && l.estado !== "revertido" && l.resumen.aplicadas > 0;
+  return editable && !esLoteDeReversion(l.tipo) && l.estado !== "revertido" && l.resumen.aplicadas > 0;
+}
+
+/** ¿Es un lote de «Devolver a la propuesta la cola larga heredada»? (se deshace con «Deshacer», no se «revierte»). */
+export const esLoteDevolver = (l: Pick<LoteApi, "tipo">): boolean => l.tipo === "devolver_cola_larga";
+
+/**
+ * Los lotes `devolver_cola_larga` de una confirmación que el servidor deshace al «Deshacer la confirmación»: TODOS los que aplicaron algo (aunque ya
+ * estén deshechos; esos se omiten solos), así que la pantalla manda un `lote_id` por cada uno.
+ */
+export function lotesDevolverDeConfirmacion(lotes: readonly LoteApi[], confirmacionId: string): LoteApi[] {
+  return tandasDeConfirmacion(lotes, confirmacionId).filter((l) => l.tipo === "devolver_cola_larga" && l.resumen.aplicadas > 0);
+}
+
+/** «Cola larga devuelta a la propuesta · 120 registros · Ana Pérez · 02/12/2026 10:30» (ficha 07h §8.1 b). */
+export function textoLoteDevolver(l: Pick<LoteApi, "resumen" | "usuario_nombre" | "created_at">, momento: (iso: string) => string): string {
+  return `${ETIQUETA_TIPO_LOTE.devolver_cola_larga} · ${plural(l.resumen.aplicadas, "registro", "registros")} · ${textoUsuarioLote(l)} · ${momento(l.created_at)}`;
 }
 
 export const textoUsuarioLote = (l: Pick<LoteApi, "usuario_nombre">): string => l.usuario_nombre ?? "—";
+
+/** El texto de la simulación de un «Deshacer» de la cola larga devuelta. */
+export function textoSimulacionDeshacer(t: Pick<TotalesLoteApi, "aplicadas" | "rechazadas">): string {
+  return `${plural(t.aplicadas, "registro recupera", "registros recuperan")} la decisión que tenía antes de devolverlo${t.rechazadas > 0 ? ` · ${plural(t.rechazadas, "no se toca", "no se tocan")} (decididos después, ya restaurados o inactivos)` : ""}`;
+}
 
 /** El texto de la simulación de una reversión. */
 export function textoSimulacionReversion(t: Pick<TotalesLoteApi, "aplicadas" | "rechazadas">): string {

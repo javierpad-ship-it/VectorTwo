@@ -18,15 +18,15 @@ import {
   type GrupoGm,
 } from "./aprobacion-vista";
 import { ESTADO_GM, avisoEsAlerta, signado, textoAvisoIa } from "./propuesta-ia-vista";
-import { formatearPct, textoAviso, unidades } from "./vista";
+import { formatearPct, PROPUESTA_IA_VISIBLE, textoAviso, unidades } from "./vista";
 
 const TH = "px-3 py-2 font-medium";
 /** Los avisos del método que importan al aprobar en bloque; el resto se ve en el detalle de Por línea. */
 const AVISOS_FILA_VISIBLES: readonly AvisoFila[] = ["propuesta_cambio", "curva_cambio", "sin_curva"];
 
-function Avisos({ f }: { f: FilaAprobacionApi }) {
+function Avisos({ f, iaVisible }: { f: FilaAprobacionApi; iaVisible: boolean }) {
   const delMetodo = f.metodo.avisos.filter((a) => AVISOS_FILA_VISIBLES.includes(a));
-  const delIa: AvisoIa[] = f.ia?.avisos ?? [];
+  const delIa: AvisoIa[] = iaVisible ? (f.ia?.avisos ?? []) : [];
   if (delMetodo.length === 0 && delIa.length === 0) return <span className="text-tinta-suave">—</span>;
   return (
     <span className="inline-flex flex-wrap gap-1">
@@ -82,6 +82,8 @@ export type TablaAprobacionProps = {
   onAlternarFila: (fila: FilaAprobacionApi, marcada: boolean) => void;
   onAlternarGrupo: (grupo: GrupoGm, marcada: boolean) => void;
   onAlternarAbierto: (clave: string) => void;
+  /** «Propuesta con IA» visible (`PROPUESTA_IA_VISIBLE`); con `false` no hay columnas, avisos ni insignias de la IA. */
+  iaVisible?: boolean;
 };
 
 /**
@@ -89,7 +91,8 @@ export type TablaAprobacionProps = {
  * (D4, D5) SE VEN con la casilla deshabilitada y el motivo escrito (no solo al pasar el cursor). Con el año siguiente se añaden las columnas de la IA.
  */
 export function TablaAprobacion(p: TablaAprobacionProps) {
-  const conIa = p.anio === p.anioEnCurso + 1;
+  const iaVisible = p.iaVisible ?? PROPUESTA_IA_VISIBLE;
+  const conIa = p.anio === p.anioEnCurso + 1 && iaVisible;
   const reaprobar = p.modo === "reaprobar";
   const columnas = 6 + (conIa ? 6 : 0) + (reaprobar ? 1 : 0) + 1;
 
@@ -123,7 +126,7 @@ export function TablaAprobacion(p: TablaAprobacionProps) {
         </thead>
         <tbody>
           {p.grupos.map((g) => {
-            const seleccionables = g.filas.filter((f) => motivoNoSeleccionable(f, p.modo) === null);
+            const seleccionables = g.filas.filter((f) => motivoNoSeleccionable(f, p.modo, iaVisible) === null);
             const marcadas = seleccionables.filter((f) => p.seleccion.has(f.fila_id)).length;
             const abierto = p.abierto(g.gm_clave);
             const fuera = desvioFueraDeRango(g.gm?.desvio_pct);
@@ -152,7 +155,7 @@ export function TablaAprobacion(p: TablaAprobacionProps) {
                         {g.nombre}
                       </button>
                       <span className="text-xs text-tinta-suave">{plural(g.filas.length, "fila", "filas")}</span>
-                      {estado !== null && (
+                      {estado !== null && iaVisible && (
                         <Badge tono={ESTADO_GM[estado]?.tono === "exito" ? "exito" : ESTADO_GM[estado]?.tono === "alerta" ? "alerta" : "neutro"}>IA {ESTADO_GM[estado]?.texto ?? estado}</Badge>
                       )}
                       {g.gm?.fuente_meta === "resto_provisional" && <Badge tono="alerta">meta provisional</Badge>}
@@ -167,7 +170,7 @@ export function TablaAprobacion(p: TablaAprobacionProps) {
                 </tr>
                 {abierto &&
                   g.lineas.map((l) => {
-                    const aprobables = l.filas.filter((f) => motivoNoSeleccionable(f, p.modo) === null);
+                    const aprobables = l.filas.filter((f) => motivoNoSeleccionable(f, p.modo, iaVisible) === null);
                     const suma = aprobables.reduce((s, f) => s + (valorSugerido(f) ?? 0), 0);
                     return (
                       <Fragment key={l.linea}>
@@ -177,7 +180,7 @@ export function TablaAprobacion(p: TablaAprobacionProps) {
                           </th>
                         </tr>
                         {l.filas.map((f) => {
-                          const motivo = motivoNoSeleccionable(f, p.modo);
+                          const motivo = motivoNoSeleccionable(f, p.modo, iaVisible);
                           const marcada = p.seleccion.has(f.fila_id);
                           return (
                             <tr key={f.fila_id} className={`border-t border-borde ${marcada ? "bg-marca-suave/40" : ""} ${motivo !== null ? "text-tinta-suave" : ""}`}>
@@ -192,7 +195,7 @@ export function TablaAprobacion(p: TablaAprobacionProps) {
                               <td className="px-3 py-2">
                                 <span className="block min-w-40 max-w-72 break-words text-tinta">{nombreLinea(f)}</span>
                                 <span className="mt-0.5 inline-flex flex-wrap gap-1">
-                                  {f.motivo_cierre === "revision_cola_larga" && <Badge tono="alerta">para revisión</Badge>}
+                                  {(f.motivo_cierre === "revision_cola_larga" || f.excluida === "cola_larga_revision") && <Badge tono="alerta">para revisión</Badge>}
                                   {f.avisos_fuertes && <Badge tono="alerta">aviso fuerte</Badge>}
                                 </span>
                               </td>
@@ -215,7 +218,7 @@ export function TablaAprobacion(p: TablaAprobacionProps) {
                                 </>
                               )}
                               <td className="px-3 py-2">
-                                <Avisos f={f} />
+                                <Avisos f={f} iaVisible={iaVisible} />
                               </td>
                               {reaprobar && (
                                 <td className={`px-3 py-2 ${NUM}`}>

@@ -21,6 +21,7 @@ import {
   textoDesfase,
   textoDiferencia,
   textoEfectivo,
+  textoFactorLejos,
   textoIntroFactores,
   textoMesesPeriodo,
   textoResumenDiagnostico,
@@ -103,6 +104,9 @@ function TarjetaFactor({ f, soloLectura, ocupado, onGuardar }: { f: FactorVista;
   const meses = textoMesesPeriodo(f);
   const diferencia = textoDiferencia(f);
   const insignias = insigniasFactor(f);
+  // 07h §8.1 e: con el valor que se está escribiendo (o el guardado si no se escribió nada), el aviso con calculado y aplicado lado a lado. No bloquea.
+  const aplicadoVisto = lectura.ok ? (lectura.valor ?? f.ratio_aplicado) : f.ratio_aplicado;
+  const lejos = textoFactorLejos(f.ratio_calculado, aplicadoVisto);
   const nombre = `${TEMPORADA[f.temporada]} ${f.anio}`;
 
   async function guardar() {
@@ -184,7 +188,17 @@ function TarjetaFactor({ f, soloLectura, ocupado, onGuardar }: { f: FactorVista;
         )}
       </div>
       {motivo && <p className="text-xs text-alerta">{motivo}</p>}
-      {diferencia && <p className="text-sm text-tinta-suave">{diferencia}</p>}
+      {lejos ? (
+        <Alert tono="alerta">
+          <span className="block">{lejos}</span>
+          <span className="mt-1 flex flex-wrap gap-x-4 font-mono tabular-nums">
+            <span>Calculado {factor2(f.ratio_calculado)}</span>
+            <span>Aplicado {factor2(aplicadoVisto)}</span>
+          </span>
+        </Alert>
+      ) : (
+        diferencia && <p className="text-sm text-tinta-suave">{diferencia}</p>
+      )}
 
       <DiagnosticoFactor f={f} />
     </article>

@@ -8,10 +8,12 @@ import { colorAnio, escalaBonita, MESES_CORTOS } from "@/lib/reportes/histograma
 import type { SerieGrafico } from "@/lib/curvas/grafico";
 import {
   CODIGOS_CIERRE_BLOQUEADO_NINO,
+  DISPONIBILIDAD_MINIMA,
   RAMPA_MAX,
   RATIO_MAX,
   RATIO_MIN,
   SOLO_MATRIZ,
+  VERSION_METODO,
   type AnioFilaApi,
   type AvisoFila,
   type BloquesAnioApi,
@@ -57,6 +59,24 @@ export const PESTANAS: readonly { id: Pestana; etiqueta: string }[] = [
   { id: "matriz", etiqueta: "Matriz" },
   { id: "mensual", etiqueta: "Mensual" },
 ];
+
+/**
+ * Decisión de Javier (2026-11-26): la «Propuesta con IA» (07e) se descarta y sale de la vista SIN borrar código, rutas ni tablas. Esta es la ÚNICA
+ * constante que lo controla: con `false` se ocultan la pestaña «Propuesta IA» (y con ella todo lo que genera una propuesta), las columnas y el
+ * interruptor «Ver IA» de Por línea y, en Aprobación, los filtros, columnas y cabecera de la fuente «IA» (las filas que el servidor sugiere con IA no se
+ * marcan: se deciden en Por línea). Con `true` todo vuelve a verse como antes. Las rutas de `/api` no cambian.
+ */
+export const PROPUESTA_IA_VISIBLE: boolean = false;
+
+/** Las pestañas que se muestran: sin «Propuesta IA» mientras `PROPUESTA_IA_VISIBLE` sea `false`. `PESTANAS` sigue entera (las pruebas de 07e la miran). */
+export function pestanasVisibles(iaVisible: boolean = PROPUESTA_IA_VISIBLE): readonly { id: Pestana; etiqueta: string }[] {
+  return iaVisible ? PESTANAS : PESTANAS.filter((p) => p.id !== "ia");
+}
+
+/** La pestaña que se abre: la de la URL si se ve; si no (o si es «Propuesta IA» oculta), «Por línea». */
+export function pestanaVisibleDe(valor: unknown, iaVisible: boolean = PROPUESTA_IA_VISIBLE): Pestana {
+  return esPestana(valor) && pestanasVisibles(iaVisible).some((p) => p.id === valor) ? valor : "linea";
+}
 
 export function esPestana(valor: unknown): valor is Pestana {
   return typeof valor === "string" && PESTANAS.some((p) => p.id === valor);
@@ -218,9 +238,18 @@ export const TEXTO_AVISO: Record<AvisoFila, { texto: string; tono: TonoAviso }> 
   referente_sin_historia: { texto: "El referente no tiene doce meses cerrados: se usó el promedio de las mismas tiendas.", tono: "alerta" },
   fijadas_exceden: { texto: "Las filas fijadas a mano suman más que el total de la tienda: el resto quedó en 0.", tono: "alerta" },
   cierre_no_proyectado: { texto: "Tienda que cierra: por ahora solo se muestra su venta real; la proyección de sus meses restantes llega en una versión próxima.", tono: "info" },
-  revision_cola_larga: { texto: "Cola larga con quiebres de stock: la venta pudo quedar muy por debajo de la demanda. La propuesta es la demanda corregida por disponibilidad (el avance normal va al lado) y hay que decidirla para poder cerrar.", tono: "alerta" },
+  revision_cola_larga: {
+    texto:
+      "Cola larga con quiebres de stock: la venta pudo quedar muy por debajo de la demanda. La propuesta corrige solo los meses que faltan del año con la demanda corregida por disponibilidad (nunca menos que el avance normal, que va al lado) y hay que decidirla para poder cerrar.",
+    tono: "alerta",
+  },
   cola_larga_con_quiebres: { texto: "Cola larga con quiebres de stock, pero la demanda corregida no supera el umbral: se cierra con la propuesta.", tono: "info" },
   sin_stock_historico: { texto: "No hay stock cargado de esta fila en los últimos doce meses: no se pudo medir la disponibilidad y se trata como cola larga normal.", tono: "info" },
+  // 0.20.0 · M7 i (método 6, ficha 07h §8.1 a). Con las cifras de la fila, `textoAvisoBajoMinimo`; este es el texto sin cifras (la insignia y el respaldo).
+  disponibilidad_bajo_minimo: {
+    texto: "Disponibilidad bajo el mínimo: no se corrige por quiebres; la propuesta es la del avance normal y la demanda corregida queda solo como referencia. No bloquea el cierre por sí sola.",
+    tono: "alerta",
+  },
   apertura_tardia: { texto: "Abre tarde (o tiene una rampa muy baja): en su primer año vende menos de un cuarto de un año maduro. La cifra es baja porque la tienda vende pocos meses; revisa la fecha de apertura si no es lo esperado.", tono: "info" },
   cifra_excesiva: { texto: "Una cifra del método salió fuera de rango (por ejemplo, una venta mensual esperada desproporcionada): no se propone nada; escribe el total o revisa la venta mensual promedio esperada y la fecha de apertura en Tiendas.", tono: "alerta" },
   apertura_y_cierre: { texto: "Abre y cierra en el año siguiente: no se proyecta y un total que escribas no llega a la Matriz ni a Flujo. Si es real, avísalo para especificarlo.", tono: "alerta" },
@@ -235,6 +264,23 @@ export function textoAviso(a: AvisoFila): string {
 
 export function tonoAviso(a: AvisoFila): TonoAviso {
   return TEXTO_AVISO[a]?.tono ?? "info";
+}
+
+/** La disponibilidad mínima de una proyección (las anteriores a `0.20.0` no la traen: 25 %). */
+export const disponibilidadMinimaDe = (p: Pick<ProyeccionApi, "parametros"> | null | undefined): number => p?.parametros.disponibilidad_minima ?? DISPONIBILIDAD_MINIMA;
+
+/**
+ * Ficha 07h §8.1 a: «Disponibilidad 18.0 %, bajo el mínimo de 25.0 %: no se corrige por quiebres; la demanda corregida sería 240». Sin disponibilidad o sin
+ * demanda medidas cae al texto general del aviso.
+ */
+export function textoAvisoBajoMinimo(c: Pick<ColaLargaApi, "disponibilidad" | "demanda_corregida"> | null | undefined, minima: number): string {
+  if (!c || c.disponibilidad === null || c.demanda_corregida === null) return TEXTO_AVISO.disponibilidad_bajo_minimo.texto;
+  return `Disponibilidad ${formatearAvance(c.disponibilidad)}, bajo el mínimo de ${formatearAvance(minima)}: no se corrige por quiebres; la demanda corregida sería ${unidades(c.demanda_corregida)}`;
+}
+
+/** Los textos con cifras de los avisos de cola larga de una fila (para `Avisos textos=`): hoy solo `disponibilidad_bajo_minimo`. */
+export function textosAvisoColaLarga(c: ColaLargaApi | null | undefined, minima: number): Partial<Record<AvisoFila, string>> {
+  return { disponibilidad_bajo_minimo: textoAvisoBajoMinimo(c, minima) };
 }
 
 /** Avisos únicos de una fila y sus registros, los de alerta primero. */
@@ -705,7 +751,8 @@ const unirConY = (xs: readonly string[]): string => (xs.length <= 1 ? xs.join(""
  * `factores_cambiados` distingue el factor de `Y` (corrige la base del año siguiente y no se puede forzar) de los de otros años.
  */
 export function textoMotivoDesactualizada(m: { codigo: string; mensaje: string; detalle?: string[] }, anioEnCurso?: number): string {
-  if (m.codigo === "version_metodo") return "El método de cálculo cambió (método nuevo: la base del año siguiente se corrige del Niño): recalcula para aplicarlo. Tus decisiones se conservan.";
+  if (m.codigo === "version_metodo")
+    return `El método de cálculo cambió (método nuevo (${VERSION_METODO}): la corrección de cola larga tiene mínimo de disponibilidad y solo corrige el resto del año): recalcula para aplicarlo. Tus decisiones se conservan.`;
   if (m.codigo === "crecimientos_cambiados") return TEXTO_CRECIMIENTOS_CAMBIADOS;
   if (m.codigo === "crecimientos_sin_aprobar") return m.mensaje;
   if (m.codigo === "config_cambiada") return TEXTO_CONFIG_CAMBIADA;
@@ -816,6 +863,8 @@ export const ETIQUETA_VEREDICTO: Record<VeredictoColaLarga, string> = {
   cierra: "Sin quiebre relevante: se cierra con la propuesta",
   cierra_con_quiebres: "Con quiebres, pero la demanda corregida no supera el umbral: se cierra con la propuesta",
   revision: "Para revisión: hay que decidirla para cerrar",
+  // 0.20.0 · M7 i (método 6): no bloquea el cierre salvo por el umbral de cola larga.
+  bajo_minimo: "Disponibilidad bajo el mínimo: no se corrige por quiebres, se propone el avance",
   sin_dato: "Sin stock cargado: no se pudo medir la disponibilidad",
 };
 
@@ -826,11 +875,18 @@ export const ADVERTENCIA_SURTIDO_PARCIAL =
 /** Texto corto de la validación de una fila para la tabla; `null` si no hay nada que decir (cierra sin quiebres o sin dato). */
 export function resumenColaLarga(c: ColaLargaApi | null | undefined): string | null {
   if (!c || c.veredicto === "cierra" || c.veredicto === "sin_dato") return null;
-  const partes = [c.veredicto === "revision" ? "Para revisión" : "Cola larga con quiebres"];
+  const partes = [c.veredicto === "revision" ? "Para revisión" : c.veredicto === "bajo_minimo" ? "Bajo el mínimo de disponibilidad" : "Cola larga con quiebres"];
   if (c.disponibilidad !== null) partes.push(`disponibilidad ${formatearAvance(c.disponibilidad)}`);
-  if (c.demanda_corregida !== null) partes.push(`corregida ${unidades(c.demanda_corregida)}`);
+  // Bajo el mínimo la corrección no se aplica: la cifra es solo lo que habría propuesto.
+  if (c.demanda_corregida !== null) partes.push(c.veredicto === "bajo_minimo" ? `la corrección habría dado ${unidades(c.demanda_corregida)}` : `corregida ${unidades(c.demanda_corregida)}`);
   return partes.join(" · ");
 }
+
+/** Rótulo de `referencia_alternativa` en «Tu decisión» (ficha 07h §8.1 a): en `bajo_minimo` es `round(A_f)`, lo que habría propuesto la corrección. */
+export const ROTULO_REFERENCIA_BAJO_MINIMO = "Lo que habría propuesto la corrección";
+
+/** ¿El registro está bajo el mínimo de disponibilidad? (aviso del registro o veredicto de su validación). */
+export const estaBajoMinimo = (r: Pick<AnioFilaApi, "avisos" | "cola_larga">): boolean => r.avisos.includes("disponibilidad_bajo_minimo") || r.cola_larga?.veredicto === "bajo_minimo";
 
 /** Las cifras de la validación de disponibilidad, rotuladas, para el detalle. */
 export function datosColaLarga(c: ColaLargaApi): { rotulo: string; valor: string }[] {
@@ -846,6 +902,23 @@ export function datosColaLarga(c: ColaLargaApi): { rotulo: string; valor: string
 /** ¿La fila está para revisión? (aviso del registro o de la fila). */
 export function esParaRevision(f: Pick<FilaApi, "avisos" | "anios">): boolean {
   return f.avisos.includes("revision_cola_larga") || f.anios.some((a) => a.avisos.includes("revision_cola_larga"));
+}
+
+/**
+ * Disponibilidad mínima (`0.20.0 · M7 i`): número de 0 al umbral de disponibilidad (coma o punto decimal). El servidor lo vuelve a comprobar
+ * (`400 disponibilidad_minima_fuera_de_rango`) con los dos valores ya unidos.
+ */
+export function leerDisponibilidadMinima(texto: string, umbral: number | null): LecturaNumero {
+  const t = texto.trim().replace(",", ".");
+  if (t === "") return { ok: false, motivo: "Escribe la disponibilidad mínima (entre 0 y el umbral de disponibilidad)." };
+  if (esNumeroNegativo(t)) return { ok: false, motivo: "La disponibilidad mínima no puede ser negativa: debe estar entre 0 y el umbral de disponibilidad." };
+  if (!/^\d+(\.\d+)?$/.test(t)) return { ok: false, motivo: "La disponibilidad mínima debe ser un número." };
+  const n = Number(t);
+  if (n > 1) return { ok: false, motivo: "La disponibilidad mínima debe estar entre 0 y 1." };
+  if (umbral !== null && n > umbral) {
+    return { ok: false, motivo: `La disponibilidad mínima (${formatearAvance(n)}) no puede superar el umbral de disponibilidad (${formatearAvance(umbral)}): baja la mínima o sube el umbral.` };
+  }
+  return { ok: true, valor: n };
 }
 
 /** Umbral de disponibilidad: número de 0 a 1 (coma o punto decimal). */

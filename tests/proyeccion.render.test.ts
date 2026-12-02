@@ -868,7 +868,8 @@ describe("cola larga con disponibilidad y filas para revisión (0.10.1)", () => 
   it("«Tu decisión» de una fila para revisión: la propuesta es la demanda corregida y el avance normal va al lado", () => {
     const f = filaRevision();
     const s = html(createElement(BloqueDecision, { ...base, anio: 2026, registro: f.anios[0] }));
-    expect(s).toContain("Para revisión: la propuesta es la demanda corregida por disponibilidad (180)");
+    // 0.20.0 (método 6): la corrección solo va a los meses que faltan, con piso del avance.
+    expect(s).toContain("Para revisión: la propuesta corrige solo los meses que faltan con la demanda corregida por disponibilidad (180)");
     expect(s).toContain("el avance normal (60) queda como referencia");
     expect(s).toContain("Con el avance normal saldrían");
     expect(s).toContain("Hay que decidir esta fila para poder cerrar");

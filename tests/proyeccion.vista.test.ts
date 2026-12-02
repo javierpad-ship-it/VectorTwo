@@ -277,7 +277,7 @@ describe("avisos", () => {
       "sin_curva", "curva_incompleta", "curva_cambio", "propuesta_cambio", "avance_bajo", "plan_anterior", "sin_venta_anio", "sin_base", "sin_factor", "objetivo_atipico", "temporadas_mezcladas", "mes_negativo", "quiebre",
       "cola_larga", "nivel_cambiado", "bloque_cambiado", "sin_venta_esperada", "sin_referente", "referente_sin_historia", "fijadas_exceden", "cierre_no_proyectado", "apertura_dudosa", "cierre_dudoso",
       "revision_cola_larga", "cola_larga_con_quiebres", "sin_stock_historico", "apertura_tardia", "cifra_excesiva",
-      "apertura_y_cierre", "venta_esperada_fuera_de_rango",
+      "apertura_y_cierre", "venta_esperada_fuera_de_rango", "disponibilidad_bajo_minimo",
     ];
     for (const a of todos) {
       expect(TEXTO_AVISO[a].texto.length).toBeGreaterThan(10);
@@ -622,7 +622,7 @@ describe("cola larga con disponibilidad y filas para revisión (0.10.1)", () => 
     expect(d["Meses sin stock en ninguna tienda"]).toBe("1");
     expect(d["Venta corregida (A_f)"]).toBe("180.5");
     expect(datosColaLarga(colaLarga({ ritmo: null, demanda_corregida: null, disponibilidad: null }))[0].valor).toBe("—");
-    expect(Object.keys(ETIQUETA_VEREDICTO)).toEqual(["cierra", "cierra_con_quiebres", "revision", "sin_dato"]);
+    expect(Object.keys(ETIQUETA_VEREDICTO)).toEqual(["cierra", "cierra_con_quiebres", "revision", "bajo_minimo", "sin_dato"]);
   });
 
   it("una fila está para revisión si algún registro lo avisa", () => {

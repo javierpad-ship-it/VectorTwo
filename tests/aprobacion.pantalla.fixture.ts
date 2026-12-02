@@ -137,6 +137,7 @@ export function datos(o: Partial<AprobacionApi> = {}): AprobacionApi {
     gms: [gm(), gm({ gm_clave: GM_NI, genero: "NIÑA", mundo: "CASUAL", meta: null, fuente_meta: null, base_total: null, vigente_total: 841, crecimiento_implicito_pct: null, desvio_u: null, desvio_pct: null, libres: 1, pendientes: 1, estado_ia: null, propuesta_gm_id: null })],
     pendientes_cierre: { filas_y: 679, filas_y1: 686, para_revision: 290, tiendas: 3 },
     reaprobables: { y: 0, y1: 0 },
+    cola_larga_heredada: { y: 0, y1: 0 },
     umbral_cola_larga: 100,
     ...o,
   };
@@ -195,6 +196,7 @@ export function lote(n: number, o: Partial<LoteApi> = {}): LoteApi {
     proyeccion_id: PROYECCION_ID,
     tipo: "aprobar",
     revierte_lote_id: null,
+    deshace_lote_id: null,
     anio: Y1,
     created_at: "2026-11-03T15:00:00.000Z",
     usuario_nombre: "Ana Planner",

@@ -24,13 +24,19 @@ export const MAX_LOTES_CONFIRMACION = 100;
 /** §4.4: las filas con más unidades y con mayor |brecha| que se muestran en la confirmación. */
 export const MAX_MAYORES = 10;
 
-export const TIPOS_LOTE = ["aprobar", "reaprobar", "revertir"] as const;
+/**
+ * `devolver_cola_larga` y `revertir_cola_larga` (ficha 07h §8.1 b, `0.20.0`): devolver a la propuesta la cola larga decidida «tal cual» y deshacerlo. Los escribe la
+ * función hermana `devolver_cola_larga` (migración 0042); `revertir_cola_larga` lleva `deshace_lote_id`, no `revierte_lote_id`.
+ */
+export const TIPOS_LOTE = ["aprobar", "reaprobar", "revertir", "devolver_cola_larga", "revertir_cola_larga"] as const;
 export type TipoLote = (typeof TIPOS_LOTE)[number];
-/** Tipos que se piden en el cuerpo de `POST …/lotes`; `revertir` tiene sus propias rutas. */
-export type TipoLoteAprobar = Exclude<TipoLote, "revertir">;
+/** Tipos que se piden en el cuerpo de `POST …/lotes`; los demás tienen sus propias rutas. */
+export type TipoLoteAprobar = Extract<TipoLote, "aprobar" | "reaprobar">;
+/** Lotes que deshacen otro (no se revierten ni se deshacen a su vez). */
+export const esLoteDeReversion = (t: TipoLote): boolean => t === "revertir" || t === "revertir_cola_larga";
 export type FuenteAprobacion = "ia" | "metodo";
-/** Fuente que queda en la traza de una fila del lote (`proyeccion_lote_filas.fuente`). */
-export type FuenteFilaLote = FuenteAprobacion | "revertir";
+/** Fuente que queda en la traza de una fila del lote (`proyeccion_lote_filas.fuente`). `devolver`: cola larga devuelta a la propuesta (07h §8.1 b). */
+export type FuenteFilaLote = FuenteAprobacion | "revertir" | "devolver";
 export type ModoAprobacion = "aprobar" | "reaprobar";
 
 // ─── Filtro (contexto de pantalla que se guarda con el lote) ───
@@ -53,7 +59,8 @@ export type FiltroLote = {
 
 // ─── Filas elegibles (GET …/aprobacion) ───
 
-export type CodigoExclusion = "confianza_baja" | "sin_cifra_ia" | "ia_desactualizada" | "ia_no_aceptable";
+/** `cola_larga_revision` (ficha 07h §8.1 c, `0.20.0`): cola larga corregida por quiebres; se decide en Por línea. */
+export type CodigoExclusion = "confianza_baja" | "sin_cifra_ia" | "ia_desactualizada" | "ia_no_aceptable" | "cola_larga_revision";
 
 export type FilaAprobacionApi = {
   fila_id: string;
@@ -131,6 +138,11 @@ export type AprobacionApi = {
   /** Aviso de la cabecera (D13). */
   reaprobables: { y: number; y1: number };
   umbral_cola_larga: number;
+  /**
+   * Ficha 07h §8.1 b (`0.20.0`): registros de cola larga decididos «tal cual» que hoy se pueden devolver a la propuesta, por año (con la propuesta guardada; la de
+   * `Y+1` puede moverse al devolver `Y`). Con alguno, la pestaña muestra «Devolver a la propuesta la cola larga heredada».
+   */
+  cola_larga_heredada: { y: number; y1: number };
 };
 
 // ─── Resultado de un lote ───
@@ -155,7 +167,13 @@ export type CodigoRechazoFila =
   | "grupo_rechazado"
   | "cambio_concurrente"
   | "cambiada_despues"
-  | "menor_que_vendido";
+  | "menor_que_vendido"
+  /** Ficha 07h §8.1 c: el registro lleva `revision_cola_larga` («decídela en Por línea»). */
+  | "cola_larga_revision"
+  /** Ficha 07h §8.1 b: el registro no es cola larga decidida «tal cual» (manual, con IA, editada, sin aviso de cola larga o sin decidir). */
+  | "no_devolvible"
+  /** Ficha 07h §8.1 b: otro «Deshacer» del mismo lote ya restauró este registro. */
+  | "ya_revertida";
 
 export type ResultadoFilaLoteApi = {
   fila_id: string;
@@ -202,6 +220,8 @@ export type LoteApi = {
   proyeccion_id: string | null;
   tipo: TipoLote;
   revierte_lote_id: string | null;
+  /** Ficha 07h §8.1 b: en un `revertir_cola_larga`, el `devolver_cola_larga` que deshace; `null` en el resto. */
+  deshace_lote_id: string | null;
   anio: number;
   created_at: string;
   usuario_nombre: string | null;
@@ -212,9 +232,9 @@ export type LoteApi = {
   resumen: ResumenLoteApi;
   efecto_gm_previsto: EfectoGMApi[];
   propuestas_gm: string[];
-  /** Derivados al leer: filas aplicadas de este lote que otro lote de reversión ya devolvió a la propuesta. `0` en un lote `revertir`. */
+  /** Derivados al leer: filas aplicadas de este lote que otro lote de reversión (o de «Deshacer») ya devolvió. `0` en un lote `revertir` o `revertir_cola_larga`. */
   filas_revertidas: number;
-  /** Derivado: `null` en un lote `revertir`. */
+  /** Derivado: `null` en un lote `revertir` o `revertir_cola_larga`. */
   estado: EstadoLote | null;
 };
 
@@ -264,8 +284,59 @@ export type ResultadoLoteApi = {
 /** `AnioFilaApi.decision_lote` (la lectura de M7 lo define con esta misma forma; `src/lib/proyeccion/` no importa este archivo). */
 export type DecisionLoteApi = {
   lote_id: string;
-  tipo: TipoLote;
+  /** Solo un lote de 07g deja `decision_lote_id` (aprobar o reaprobar; «Deshacer» de 07h restaura ese mismo). */
+  tipo: Extract<TipoLote, "aprobar" | "reaprobar" | "revertir">;
   created_at: string;
   usuario_nombre: string | null;
   fuente: FuenteAprobacion | null;
 };
+
+// ─── Devolver a la propuesta la cola larga heredada (ficha 07h §8.1 b, `0.20.0`) ───
+
+/** Aviso de cola larga del registro que lo hace candidato (los del recálculo con el método 6). */
+export type AvisoColaLargaDevolvible = "revision_cola_larga" | "disponibilidad_bajo_minimo";
+
+/** Identidad de un registro en las listas de la vista previa. */
+type RegistroColaLargaBase = {
+  fila_id: string;
+  anio: number;
+  gm_clave: string;
+  genero: string;
+  mundo: string;
+  linea: string;
+  agrupacion_marca: string;
+  equivalencia: string | null;
+  /** Lo decidido hoy. */
+  decidido: number;
+  /** La propuesta de hoy (en `Y+1`, la que queda tras devolver `Y` en la misma confirmación). */
+  propuesto: number | null;
+  aviso: AvisoColaLargaDevolvible;
+};
+
+/** Un registro que se devuelve a la propuesta. `con_lote`: lo aprobó en bloque un lote de 07g de esta proyección (sin lote: aceptado tal cual o heredado de la cerrada). */
+export type CandidataColaLargaApi = RegistroColaLargaBase & { con_lote: boolean };
+
+/**
+ * «Fijadas a mano: no se tocan» (§8.1 b): cola larga decidida que NO se devuelve. `motivo`: `manual` (cifra escrita por el planner), `ia` (con traza de IA),
+ * `escalada` (reparto de un total de tienda) o `editada` (`origen = propuesta` con `decidido ≠ propuesta_al_decidir`).
+ */
+export type NoSeTocaColaLargaApi = RegistroColaLargaBase & {
+  motivo: "manual" | "ia" | "escalada" | "editada";
+  decidido_por_nombre: string | null;
+  decidido_at: string | null;
+};
+
+/** Lo que trae la simulación de «Devolver»: las candidatas (con `gm_clave` para trocear, `trocear.ts`), las que no se tocan y cuántas ya coinciden con la propuesta. */
+export type ColaLargaDevolverApi = {
+  anio: number;
+  candidatas: CandidataColaLargaApi[];
+  no_se_tocan: NoSeTocaColaLargaApi[];
+  /** Decididas tal cual cuya cifra ya es la propuesta de hoy: no hay nada que devolver (`sin_cambio`). */
+  sin_cambio: number;
+};
+
+/**
+ * Respuesta de `POST …/aprobacion/devolver-cola-larga`: la de un lote de 07g (`efecto_gm` vacío: devolver no se compara con la meta) más `cola_larga`, que
+ * solo viene al simular (`null` al aplicar).
+ */
+export type ResultadoDevolverApi = ResultadoLoteApi & { cola_larga: ColaLargaDevolverApi | null };

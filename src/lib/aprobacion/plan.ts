@@ -62,6 +62,12 @@ export type FilaPlan = {
   registro: RegistroPlan | null;
   /** `filaBloqueaCierre(registro, umbral)`: por qué bloquea el cierre, o `null` si no. */
   motivo_cierre: "umbral" | "revision_cola_larga" | null;
+  /**
+   * Ficha 07h §8.1 c (H12): el registro del año del lote lleva el aviso `revision_cola_larga` (cola larga corregida por quiebres, «en revisión de verdad»).
+   * Se lee de los `avisos`, no de `motivo_cierre` (nulo en una fila decidida): estas filas no entran en «Aprobar» ni en «Reaprobar» (`cola_larga_revision`).
+   * Las `bajo_minimo` no lo llevan y se aprueban en bloque como cualquier fila.
+   */
+  revision_cola_larga: boolean;
   /** Cifra de IA de hoy; `null` si la fila no está en la propuesta vigente de su GM (o el GM no tiene IA). */
   ia: IaFilaPlan | null;
   /** Lotes de `Y`: los registros de tienda que B2 leyó para esta fila (van a `registros_lectura` de su grupo). */
@@ -123,6 +129,7 @@ export const MOTIVOS_EXCLUSION: Readonly<Record<CodigoExclusion, string>> = {
   sin_cifra_ia: "La IA no dio cifra para esta fila: decídela en Por línea o regenera el género y mundo.",
   ia_desactualizada: "La propuesta de IA de este género y mundo está desactualizada: regenera el género y mundo.",
   ia_no_aceptable: "La IA no permite aprobar esta fila en bloque: decídela en Por línea.",
+  cola_larga_revision: "Cola larga corregida por quiebres de stock: no se aprueba en bloque, decídela en Por línea.",
 };
 
 export type FuentePermitida = {
@@ -139,6 +146,7 @@ const excluida = (excl: CodigoExclusion, codigo: CodigoRechazoFila): FuentePermi
 
 /**
  * D3, D4 y D5. La fuente con que se puede aprobar UNA fila (la que sugiere el `GET` y la única que el `POST` acepta):
+ * - cola larga en revisión (`revision_cola_larga` en los avisos del registro, ficha 07h §8.1 c): sin fuente (`cola_larga_revision`), en cualquier año.
  * - 2026 (`Y`): siempre «Método»; la IA no propone el año en curso y la regla de confianza no aplica.
  * - 2027 (`Y+1`), GM sin IA: «Método · GM sin IA».
  * - 2027, GM desactualizado: sin fuente (`ia_desactualizada`).
@@ -146,6 +154,8 @@ const excluida = (excl: CodigoExclusion, codigo: CodigoRechazoFila): FuentePermi
  *   (la IA no la reparte); una libre usa «IA», y sin cifra de IA queda fuera (`sin_cifra_ia`).
  */
 export function fuentePermitida(f: FilaPlan, gm: GMPlan | undefined, anio: number, anioEnCurso: number): FuentePermitida {
+  // Ficha 07h §8.1 c: la cola larga en revisión queda fuera de todo lote, en los dos años y con cualquier fuente.
+  if (f.revision_cola_larga) return excluida("cola_larga_revision", "cola_larga_revision");
   if (anio !== anioEnCurso + 1) return permitida("metodo", "metodo");
   if (!gm || gm.modo === "sin_ia") return permitida("metodo", "metodo_gm_sin_ia");
   if (gm.modo === "desactualizada") return excluida("ia_desactualizada", "ia_desactualizada");
@@ -260,6 +270,8 @@ function planificarItem(item: ItemLote, e: EntradaPlan): FilaPlanificada {
     if (reg.decision_lote_id === null || reg.decidido === null) return rechazo("no_reaprobable", reg.decidido);
     if (item.decidido_esperado !== reg.decidido) return rechazo("cambiada_despues", reg.decidido);
   }
+  // Ficha 07h §8.1 c (RP8): ninguna fila con `revision_cola_larga` entra en «Aprobar» ni en «Reaprobar», sea cual sea la fuente pedida.
+  if (f.revision_cola_larga) return rechazo("cola_larga_revision", reg.decidido);
 
   const gm = e.gms.get(f.gm_clave);
   const perm = fuentePermitida(f, gm, e.anio, e.anioEnCurso);
@@ -469,8 +481,9 @@ export function armarGrupos(a: {
       continue;
     }
     const f = a.filas.get(p.fila_id);
+    // `devolver` no pasa por aquí (lo escribe `devolver_cola_larga`, sin grupos): si llegara, viaja como una reversión.
     grupos.push({
-      tipo: p.fuente,
+      tipo: p.fuente === "devolver" ? "revertir" : p.fuente,
       gm_clave: p.gm_clave,
       registros_lectura: lectura(p.resultado === "aplicada" ? (f?.lectura ?? []) : []),
       filas: [filaDeGrupo(p, a.registros.get(`${p.fila_id}#${p.anio}`))],

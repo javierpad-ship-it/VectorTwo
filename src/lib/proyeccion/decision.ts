@@ -316,7 +316,8 @@ export function recalcularBaseSiguiente(
     crecimientoOrigen: { origen: efectivo.origen, celda: efectivo.celda, version: efectivo.version ?? null, provisional: efectivo.provisional ?? false },
     crecimiento: g,
     aportes: detalleAportes,
-    baseColaLarga: base.historico?.cola_larga?.veredicto === "revision" && regY.decidido === null ? (base.historico.cola_larga.demanda_corregida ?? null) : null,
+    // Método 6: la cifra de `Y` de una fila para revisión sin decidir es su propuesta corregida solo en el resto del año (ya no `A_f` entera).
+    baseColaLarga: base.historico?.cola_larga?.veredicto === "revision" && regY.decidido === null ? regY.propuesto : null,
   });
 
   const registro = armarRegistro(
@@ -411,6 +412,50 @@ export function aplicarDecision(
     resultado = recalcularBaseSiguiente(resultado, tiendasDeLaFila, ctx);
   }
   return resultado;
+}
+
+/** La foto de una decisión que se restaura (lo que guarda `proyeccion_lote_filas.anterior`, sin las columnas que el modelo no conoce: autor por id, lote e IA). */
+export type DecisionRestaurada = {
+  decidido: number | null;
+  origen: OrigenDecision | null;
+  nota: string | null;
+  propuesta_al_decidir: number | null;
+  decidido_por_nombre: string | null;
+  decidido_at: string | null;
+};
+
+/**
+ * Ficha 07h §8.1 b (y §5.6, H6). Vuelve a dejar en un registro de una fila base la decisión que tenía (`anterior`), TAL CUAL: a diferencia de
+ * `aplicarDecision`, con `origen = propuesta` NO copia la propuesta de hoy, sino que conserva el `decidido` y la `propuesta_al_decidir` de la foto (por eso
+ * reaparece `propuesta_cambio` si la propuesta se movió). Es `armarRegistro` con `previa = anterior`: el reparto sale con la curva vigente (la foto no guarda
+ * meses) y el `crecimiento_pct` del registro no cambia. En `Y` rehace la propuesta de `Y+1` de la fila (B2), como cualquier decisión. Con `anterior.decidido`
+ * nulo equivale a limpiar la decisión. Puro.
+ */
+export function restaurarDecision(
+  fila: FilaModelo,
+  tiendasDeLaFila: readonly FilaModelo[],
+  anio: number,
+  anterior: DecisionRestaurada,
+  ctx: ContextoModelo
+): FilaModelo {
+  const registro = registroDe(fila, anio);
+  if (!registro || fila.tienda_id !== null) return fila;
+  const decidido = anterior.decidido === null ? null : Math.max(0, Math.round(anterior.decidido));
+  const previa: DecisionPrevia = {
+    decidido,
+    origen: decidido === null ? null : (anterior.origen ?? "manual"),
+    nota: decidido === null ? null : anterior.nota,
+    propuesta_al_decidir: decidido === null ? null : anterior.propuesta_al_decidir,
+    crecimiento_pct: registro.crecimiento_pct,
+    decidido_por_nombre: decidido === null ? null : anterior.decidido_por_nombre,
+    decidido_at: decidido === null ? null : anterior.decidido_at,
+    meses: null,
+    curva_origen_usada: fila.curva_origen,
+  };
+  const sinAvisosDeDecision = registro.avisos.filter((a) => a !== "curva_cambio" && a !== "propuesta_cambio");
+  const nuevo = armarRegistro({ ...registro, avisos: sinAvisosDeDecision }, previa, contextoDeReparto(fila, anio, ctx));
+  const resultado = sustituirRegistro(fila, nuevo);
+  return anio === ctx.anio ? recalcularBaseSiguiente(resultado, tiendasDeLaFila, ctx) : resultado;
 }
 
 /**

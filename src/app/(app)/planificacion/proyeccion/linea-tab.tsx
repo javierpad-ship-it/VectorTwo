@@ -49,6 +49,7 @@ import {
   lineaElegida,
   mesAaaaMm,
   nombresDeTiendas,
+  PROPUESTA_IA_VISIBLE,
   resumenTiendasLinea,
   seccionesApertura,
   textoPruebaAnterior,
@@ -113,7 +114,8 @@ export function LineaTab({
   const lineas = useLectura<RespuestaLineasApi>(url, false, PLAZO_LECTURA_LINEA_MS);
   const datos = lineas.datos;
   // Lectura aparte de la IA (D15): sin propuesta vigente o con la IA apagada no trae filas y Por línea queda como siempre; si falla, un aviso que no bloquea.
-  const urlIa = elegida ? `${ruta}/ia/filas?${new URLSearchParams({ genero_id: elegida.genero_id, mundo_id: elegida.mundo_id, linea_id: elegida.linea_id }).toString()}` : null;
+  // «Propuesta con IA» oculta (`PROPUESTA_IA_VISIBLE`): no se leen sus columnas, así que no hay interruptor «Ver IA» ni columnas de la IA.
+  const urlIa = elegida && PROPUESTA_IA_VISIBLE ? `${ruta}/ia/filas?${new URLSearchParams({ genero_id: elegida.genero_id, mundo_id: elegida.mundo_id, linea_id: elegida.linea_id }).toString()}` : null;
   const iaFilas = useIaFilas(urlIa);
   const hayIa = iaFilas.hay || iaFilas.error !== null;
   const verIa = verIaPedido && hayIa;

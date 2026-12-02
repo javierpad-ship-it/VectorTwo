@@ -4,7 +4,7 @@ import { faltantesDeCierre, gmExigidos, sobreBaseDe, type GmConNino, type Vigent
 import { cargarCatalogo } from "./contexto";
 import { leerCrecimientos, leerFilasConAnios, leerGenerosMundos, leerTiendasProyeccion, type CrecimientoDb, type ProyeccionDb } from "./consultas";
 import { agregarFilas, calcularPromedio, claveGM, generosDeMatriz, type FilaCrecimiento } from "./crecimientos";
-import { esMetodoVigente } from "./servicio";
+import { tieneBaseSinNino } from "./servicio";
 import { falla, fallaDb, fotoDe, listo, parametrosDe, proyeccionOr404, type Db, type Salida } from "./servicio-base";
 import type { Catalogo } from "./persistencia";
 import type {
@@ -216,7 +216,8 @@ function resumenDe(dt: Datos): ResumenCrecimientosProyeccionApi {
     cierres: totales?.cierres ?? 0,
     cierres_sin_decidir: dt.cierresSinDecidir,
   };
-  const metodoViejo = !esMetodoVigente(p.resumen);
+  // 0.20.0 · M7 i (07h §8.1 d): «sin base corregida del Niño» es anterior al método 5, no al vigente: una cerrada de método 5 sigue mostrando su Total.
+  const metodoViejo = !tieneBaseSinNino(p.resumen);
   // 0.14.0: el Total es «sobre 2026 corregido» (el % que se aprueba se aplica sobre `Σ B'`); `pct_resultante_real` de cada fila lo da sobre `Σ B`.
   const total = metodoViejo
     ? null

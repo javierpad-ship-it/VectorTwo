@@ -48,7 +48,7 @@ const AVISOS_CONOCIDOS: readonly AvisoFila[] = [
   "objetivo_atipico", "temporadas_mezcladas", "mes_negativo", "quiebre", "cola_larga", "nivel_cambiado", "bloque_cambiado", "sin_venta_esperada",
   "sin_referente", "referente_sin_historia", "fijadas_exceden", "cierre_no_proyectado", "apertura_dudosa", "cierre_dudoso",
   "cola_larga_con_quiebres", "revision_cola_larga", "sin_stock_historico", "apertura_tardia", "cifra_excesiva",
-  "apertura_y_cierre", "venta_esperada_fuera_de_rango",
+  "apertura_y_cierre", "venta_esperada_fuera_de_rango", "disponibilidad_bajo_minimo",
 ];
 
 const METODOS: readonly Metodo[] = ["avance", "plan_anterior", "crecimiento", "apertura", "avance_propio", "maduro_propio", "cierre", "sin_propuesta"];

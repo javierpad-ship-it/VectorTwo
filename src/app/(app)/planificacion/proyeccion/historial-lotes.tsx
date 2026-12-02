@@ -10,7 +10,7 @@ import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Field, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { formatearNumero, plural } from "@/lib/formato";
-import { MAX_NOTA_LOTE, type FilaLoteApi, type LoteApi } from "@/lib/aprobacion/tipos-api";
+import { esLoteDeReversion, MAX_NOTA_LOTE, type FilaLoteApi, type LoteApi } from "@/lib/aprobacion/tipos-api";
 import { Cargando, NUM } from "./comunes";
 import { ErrorConAcciones, ResumenResultado, type Nombres } from "./confirmar-lote-modal";
 import {
@@ -18,18 +18,23 @@ import {
   ETIQUETA_FUENTE_FILA_LOTE,
   ETIQUETA_TIPO_LOTE,
   TONO_ESTADO_LOTE,
+  esLoteDevolver,
+  lotesDevolverDeConfirmacion,
+  etiquetaRevertirConfirmacion,
   lotesRevertibles,
+  tandasPorRevertir,
   puedeRevertirLote,
   tandasDeConfirmacion,
   textoPorFuente,
   textoRechazadasLote,
   textoRechazo,
+  textoLoteDevolver,
   textoResultadoAprobar,
   textoUsuarioLote,
   totalRechazadasLote,
 } from "./aprobacion-vista";
 import { useDetalleLote, useReversion, type DestinoReversion } from "./use-aprobacion";
-import { formatearMomento, unidades } from "./vista";
+import { formatearMomento, PROPUESTA_IA_VISIBLE, unidades } from "./vista";
 
 export function BadgeEstadoLote({ estado }: { estado: LoteApi["estado"] }) {
   if (estado === null) return <span className="text-tinta-suave">—</span>;
@@ -41,9 +46,37 @@ function etiquetaTipo(l: LoteApi, lotes: readonly LoteApi[]): string {
   const tandas = tandasDeConfirmacion(lotes, l.confirmacion_id)
     .slice()
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
-  const base = ETIQUETA_TIPO_LOTE[l.tipo];
+  const base = esLoteDevolver(l) ? `${ETIQUETA_TIPO_LOTE[l.tipo]} · ${plural(l.resumen.aplicadas, "registro", "registros")}` : ETIQUETA_TIPO_LOTE[l.tipo];
   if (tandas.length <= 1) return base;
   return `${base} · tanda ${tandas.findIndex((t) => t.id === l.id) + 1} de ${tandas.length}`;
+}
+
+/** «Ver» y «Deshacer» de un lote de cola larga devuelta (ficha 07h §8.1 b); «Deshacer la confirmación» si tiene varias tandas (los dos años). */
+function AccionesDevolver({ l, lista, editable, onVer, onDeshacer }: { l: LoteApi; lista: readonly LoteApi[]; editable: boolean; onVer: () => void; onDeshacer: (d: DestinoReversion) => void }) {
+  const tandas = lotesDevolverDeConfirmacion(lista, l.confirmacion_id);
+  const quedaAlgo = tandas.some((t) => t.estado !== "revertido");
+  return (
+    <span className="flex flex-wrap gap-1.5">
+      <Button variante="secundario" tamano="sm" onClick={onVer}>
+        Ver
+      </Button>
+      {puedeRevertirLote(l, editable) && (
+        <Button variante="peligro" tamano="sm" className="whitespace-nowrap" onClick={() => onDeshacer({ tipo: "lote", loteId: l.id, etiqueta: textoLoteDevolver(l, formatearMomento), deshacer: true })}>
+          Deshacer
+        </Button>
+      )}
+      {editable && tandas.length > 1 && quedaAlgo && (
+        <Button
+          variante="peligro"
+          tamano="sm"
+          className="whitespace-nowrap"
+          onClick={() => onDeshacer({ tipo: "confirmacion", confirmacionId: l.confirmacion_id, nLotes: tandas.length, etiqueta: `la devolución completa (${tandas.length} lotes)`, deshacer: true })}
+        >
+          Deshacer la devolución completa
+        </Button>
+      )}
+    </span>
+  );
 }
 
 // ─── Historial (§4.5) ───
@@ -90,8 +123,8 @@ export function HistorialLotes({
         return n === 0 ? <span className="text-tinta-suave">0</span> : <span title={textoRechazadasLote(l.resumen)}>{formatearNumero(n)}</span>;
       },
     },
-    { clave: "fuente", titulo: "IA y método", render: (l) => <span className="text-xs">{textoPorFuente(l.resumen) || "—"}</span> },
-    { clave: "revision", titulo: "Revisión", render: (l) => (l.tipo === "revertir" ? "—" : l.revision_confirmada ? "Confirmada" : "No exigida") },
+    { clave: "fuente", titulo: PROPUESTA_IA_VISIBLE ? "IA y método" : "Fuente", render: (l) => <span className="text-xs">{textoPorFuente(l.resumen) || "—"}</span> },
+    { clave: "revision", titulo: "Revisión", render: (l) => (esLoteDeReversion(l.tipo) || esLoteDevolver(l) ? "—" : l.revision_confirmada ? "Confirmada" : "No exigida") },
     { clave: "nota", titulo: "Nota", render: (l) => (l.nota ? <span className="block max-w-56 break-words text-xs">{l.nota}</span> : <span className="text-tinta-suave">—</span>) },
     {
       clave: "estado",
@@ -107,6 +140,7 @@ export function HistorialLotes({
       clave: "acciones",
       titulo: "Acciones",
       render: (l) => {
+        if (esLoteDevolver(l)) return <AccionesDevolver l={l} lista={lista} editable={editable} onVer={() => setVerId(l.id)} onDeshacer={setRevertir} />;
         const tandas = lotesRevertibles(lista, l.confirmacion_id);
         return (
           <span className="flex flex-wrap gap-1.5">
@@ -118,12 +152,12 @@ export function HistorialLotes({
                 Revertir lote
               </Button>
             )}
-            {editable && l.tipo !== "revertir" && tandas.length > 1 && tandas.some((t) => t.id === l.id) && (
+            {editable && !esLoteDeReversion(l.tipo) && tandas.length > 1 && tandas.some((t) => t.id === l.id) && tandasPorRevertir(tandas).length > 0 && (
               <Button
                 variante="peligro"
                 tamano="sm"
                 className="whitespace-nowrap"
-                onClick={() => setRevertir({ tipo: "confirmacion", confirmacionId: l.confirmacion_id, nLotes: tandas.length, etiqueta: `la confirmación completa (${tandas.length} tandas)` })}
+                onClick={() => setRevertir({ tipo: "confirmacion", confirmacionId: l.confirmacion_id, nLotes: tandas.length, etiqueta: etiquetaRevertirConfirmacion(tandas) })}
               >
                 Revertir confirmación
               </Button>
@@ -135,7 +169,10 @@ export function HistorialLotes({
   ];
 
   return (
-    <Card titulo="Historial de aprobaciones" descripcion="Cada lote queda registrado y no se puede borrar. Revertir devuelve a la propuesta solo lo que nadie cambió después.">
+    <Card
+      titulo="Historial de aprobaciones"
+      descripcion="Cada lote queda registrado y no se puede borrar. Revertir devuelve a la propuesta solo lo que nadie cambió después; «Deshacer» de una cola larga devuelta le devuelve su decisión a lo que nadie decidió después."
+    >
       {error && (
         <div className="mb-3">
           <Alert tono="alerta">
@@ -206,6 +243,8 @@ function DetalleLoteModal({
   const detalle = lectura.datos;
   const [marcadas, setMarcadas] = useState<ReadonlySet<string>>(new Set());
   const puede = detalle !== null && puedeRevertirLote(detalle, editable);
+  const deshacer = detalle !== null ? esLoteDevolver(detalle) : lote !== null && esLoteDevolver(lote);
+  const verbo = deshacer ? "Deshacer" : "Revertir";
   const revertibles = useMemo(() => (detalle ? detalle.filas.filter((f) => f.resultado === "aplicada" && f.fila_id !== null) : []), [detalle]);
   const marcadasValidas = revertibles.filter((f) => f.fila_id !== null && marcadas.has(f.fila_id));
 
@@ -228,7 +267,7 @@ function DetalleLoteModal({
             titulo: "",
             render: (f: FilaLoteApi) =>
               f.resultado === "aplicada" && f.fila_id !== null ? (
-                <Checkbox checked={marcadas.has(f.fila_id)} onChange={(v) => alternar(f, v)} label={`Marcar ${f.fila_clave} para revertir`} />
+                <Checkbox checked={marcadas.has(f.fila_id)} onChange={(v) => alternar(f, v)} label={`Marcar ${f.fila_clave} para ${verbo.toLowerCase()}`} />
               ) : null,
           },
         ]
@@ -249,7 +288,7 @@ function DetalleLoteModal({
 
   return (
     <Modal
-      titulo={lote ? `${ETIQUETA_TIPO_LOTE[lote.tipo]} del ${formatearMomento(lote.created_at)}` : "Lote"}
+      titulo={lote ? (esLoteDevolver(lote) ? textoLoteDevolver(lote, formatearMomento) : `${ETIQUETA_TIPO_LOTE[lote.tipo]} del ${formatearMomento(lote.created_at)}`) : "Lote"}
       descripcion={lote ? `${textoUsuarioLote(lote)} · ${lote.anio} · ${textoResultadoAprobar({ aplicadas: lote.resumen.aplicadas, rechazadas: totalRechazadasLote(lote.resumen) }, lote.tipo)}` : undefined}
       onCerrar={onCerrar}
       ancho="max-w-6xl"
@@ -265,15 +304,16 @@ function DetalleLoteModal({
                   loteId,
                   filas: marcadasValidas.map((f) => f.fila_id as string),
                   etiqueta: `${plural(marcadasValidas.length, "fila marcada", "filas marcadas")} del lote`,
+                  deshacer,
                 })
               }
             >
-              Revertir las marcadas ({marcadasValidas.length})
+              {verbo} las marcadas ({marcadasValidas.length})
             </Button>
           )}
           {puede && (
-            <Button variante="peligro" onClick={() => onRevertir({ tipo: "lote", loteId, etiqueta: "el lote entero" })}>
-              Revertir el lote entero
+            <Button variante="peligro" onClick={() => onRevertir({ tipo: "lote", loteId, etiqueta: "el lote entero", deshacer })}>
+              {verbo} el lote entero
             </Button>
           )}
           <Button variante="secundario" onClick={onCerrar}>
@@ -317,10 +357,15 @@ export function RevertirModal({
   const hecho = estado.fase === "terminada";
   const sim = estado.sim?.combinado ?? null;
   const final = estado.final;
+  const deshacer = fijo.deshacer === true;
+  const verbo = deshacer ? "Deshacer" : "Revertir";
 
   function confirmar() {
     if (!sim) return;
-    if (!confirm(`¿Revertir ${fijo.etiqueta}? ${plural(sim.totales.aplicadas, "fila vuelve", "filas vuelven")} a la propuesta; lo que otra persona cambió después no se toca.`)) return;
+    const pregunta = deshacer
+      ? `¿Deshacer ${fijo.etiqueta}? ${plural(sim.totales.aplicadas, "registro recupera", "registros recuperan")} la decisión que tenía; lo que alguien decidió después no se toca.`
+      : `¿Revertir ${fijo.etiqueta}? ${plural(sim.totales.aplicadas, "fila vuelve", "filas vuelven")} a la propuesta; lo que otra persona cambió después no se toca.`;
+    if (!confirm(pregunta)) return;
     void aplicar(nota);
   }
 
@@ -329,7 +374,7 @@ export function RevertirModal({
   if (hecho && final) {
     cuerpo = (
       <div className="space-y-4">
-        <Alert tono={final.totales.aplicadas > 0 ? "exito" : "info"}>{textoResultadoAprobar(final.totales, "revertir")}</Alert>
+        <Alert tono={final.totales.aplicadas > 0 ? "exito" : "info"}>{textoResultadoAprobar(final.totales, deshacer ? "revertir_cola_larga" : "revertir")}</Alert>
         {final.crecimientos_a_reaprobar.length > 0 && (
           <Alert tono="alerta">
             {final.crecimientos_a_reaprobar.length === 1 ? "1 GM queda" : `${final.crecimientos_a_reaprobar.length} GM quedan`} con crecimientos que reaprobar.{" "}
@@ -338,14 +383,14 @@ export function RevertirModal({
             </button>
           </Alert>
         )}
-        <ResumenResultado r={final} nombres={nombres} reversion />
+        <ResumenResultado r={final} nombres={nombres} reversion deshacer={deshacer} />
       </div>
     );
     pie = <Button onClick={() => void onCerrar(true)}>Listo</Button>;
   } else if (estado.fase === "simulando") {
     cuerpo = (
       <p className="py-8 text-center text-sm text-tinta-suave" role="status">
-        Simulando la reversión, sin escribir nada…
+        {deshacer ? "Simulando el «Deshacer», sin escribir nada…" : "Simulando la reversión, sin escribir nada…"}
       </p>
     );
     pie = (
@@ -356,7 +401,7 @@ export function RevertirModal({
   } else if (estado.fase === "aplicando") {
     cuerpo = (
       <p className="py-8 text-center text-sm font-medium text-tinta" role="status">
-        Revirtiendo…
+        {deshacer ? "Deshaciendo…" : "Revirtiendo…"}
       </p>
     );
     pie = <Button disabled>Escribiendo…</Button>;
@@ -371,7 +416,7 @@ export function RevertirModal({
         }}
       />
     ) : (
-      <Alert>No se pudo simular la reversión.</Alert>
+      <Alert>{deshacer ? "No se pudo simular el «Deshacer»." : "No se pudo simular la reversión."}</Alert>
     );
     pie = (
       <Button variante="secundario" onClick={() => void onCerrar(false)}>
@@ -396,8 +441,8 @@ export function RevertirModal({
             Esta reversión dejará {sim.crecimientos_a_reaprobar.length === 1 ? "1 GM" : `${sim.crecimientos_a_reaprobar.length} GM`} con crecimientos que reaprobar: hasta reaprobarlos no se podrá aprobar el año siguiente ni cerrar.
           </Alert>
         )}
-        <ResumenResultado r={sim} nombres={nombres} reversion />
-        <Field label="Nota (opcional)" hint="Queda en el historial de la reversión.">
+        <ResumenResultado r={sim} nombres={nombres} reversion deshacer={deshacer} />
+        <Field label="Nota (opcional)" hint="Queda en el historial.">
           <Input value={nota} maxLength={MAX_NOTA_LOTE} onChange={(e) => setNota(e.target.value)} />
         </Field>
       </div>
@@ -408,14 +453,20 @@ export function RevertirModal({
           Cancelar
         </Button>
         <Button variante="peligro" onClick={confirmar} disabled={sim.totales.aplicadas === 0}>
-          Revertir {plural(sim.totales.aplicadas, "fila", "filas")}
+          {verbo} {plural(sim.totales.aplicadas, deshacer ? "registro" : "fila", deshacer ? "registros" : "filas")}
         </Button>
       </>
     );
   }
 
   return (
-    <Modal titulo={`Revertir ${fijo.etiqueta}`} descripcion="Vuelven a la propuesta solo las filas que nadie cambió después del lote. Una reversión no se puede revertir." onCerrar={() => void onCerrar(hecho)} cerrable={estado.fase !== "aplicando"} ancho="max-w-5xl" pie={pie}>
+    <Modal
+      titulo={`${verbo} ${fijo.etiqueta}`}
+      descripcion={
+        deshacer
+          ? "Cada registro devuelto que sigue sin decidir recupera la decisión que tenía antes (cifra, autor, fecha y lote). Lo decidido después no se toca. Un «Deshacer» no se deshace."
+          : "Vuelven a la propuesta solo las filas que nadie cambió después del lote. Una reversión no se puede revertir."
+      } onCerrar={() => void onCerrar(hecho)} cerrable={estado.fase !== "aplicando"} ancho="max-w-5xl" pie={pie}>
       {cuerpo}
     </Modal>
   );

@@ -7,7 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { formatearNumero, plural } from "@/lib/formato";
-import { MAX_NOTA_LOTE, type EfectoGMApi, type FilaAprobacionApi, type FiltroLote, type GMAprobacionApi, type ModoAprobacion, type ResultadoFilaLoteApi } from "@/lib/aprobacion/tipos-api";
+import { MAX_NOTA_LOTE, type CodigoRechazoFila, type EfectoGMApi, type FilaAprobacionApi, type FiltroLote, type GMAprobacionApi, type ModoAprobacion, type ResultadoFilaLoteApi } from "@/lib/aprobacion/tipos-api";
 import { NUM } from "./comunes";
 import {
   avisosDeConfirmacion,
@@ -21,6 +21,7 @@ import {
   textoDesvio,
   textoRechazo,
   textoResultadoAprobar,
+  textoSimulacionDeshacer,
   textoSimulacionReversion,
   textoTanda,
   traducirErrorAprobacion,
@@ -112,7 +113,18 @@ function ListaFilas({ titulo, filas, nombres, columna }: { titulo: string; filas
 }
 
 /** Las filas que no se aprobarían (o no se revirtieron), con su motivo. */
-export function ListaRechazos({ filas, nombres, titulo }: { filas: readonly ResultadoFilaLoteApi[]; nombres: Nombres; titulo: string }) {
+export function ListaRechazos({
+  filas,
+  nombres,
+  titulo,
+  texto = textoRechazo,
+}: {
+  filas: readonly ResultadoFilaLoteApi[];
+  nombres: Nombres;
+  titulo: string;
+  /** El texto de cada motivo; por defecto el de 07g (devolver la cola larga trae el suyo). */
+  texto?: (codigo: CodigoRechazoFila | null) => string;
+}) {
   const rechazadas = filas.filter((f) => f.resultado === "rechazada");
   if (rechazadas.length === 0) return null;
   const grupos = rechazosPorCodigo(rechazadas);
@@ -120,14 +132,14 @@ export function ListaRechazos({ filas, nombres, titulo }: { filas: readonly Resu
     <details className="rounded-lg border border-borde" open={rechazadas.length <= 5}>
       <summary className="cursor-pointer px-3 py-2 text-sm font-medium text-tinta">
         {titulo}: {plural(rechazadas.length, "fila", "filas")}
-        <span className="ml-2 font-normal text-tinta-suave">{grupos.map((g) => `${g.filas} · ${textoRechazo(g.codigo)}`).join(" · ")}</span>
+        <span className="ml-2 font-normal text-tinta-suave">{grupos.map((g) => `${g.filas} · ${texto(g.codigo)}`).join(" · ")}</span>
       </summary>
       <ul className="max-h-60 divide-y divide-borde overflow-y-auto border-t border-borde text-sm">
         {rechazadas.map((f) => (
           <li key={`${f.fila_id}-${f.anio}`} className="px-3 py-1.5">
             <span className="block break-words text-tinta">{nombres.fila.get(f.fila_id) ?? `${nombres.gm.get(f.gm_clave) ?? f.gm_clave} · fila ${f.fila_id.slice(0, 8)}`}</span>
             <span className="block text-xs text-tinta-suave">
-              {textoRechazo(f.codigo)}
+              {texto(f.codigo)}
               {f.valor_actual !== null && ` Hoy: ${unidades(f.valor_actual)}.`}
             </span>
           </li>
@@ -141,12 +153,12 @@ export function ListaRechazos({ filas, nombres, titulo }: { filas: readonly Resu
  * El resumen de un resultado (simulado o aplicado): totales, efecto por GM, las 10 filas con más unidades y las 10 con mayor |brecha|, y las que no entran.
  * Con `reversion` no hay «mayores» (vuelven a la propuesta) y los textos hablan de revertir.
  */
-export function ResumenResultado({ r, nombres, reversion = false }: { r: ResultadoCombinado; nombres: Nombres; reversion?: boolean }) {
+export function ResumenResultado({ r, nombres, reversion = false, deshacer = false }: { r: ResultadoCombinado; nombres: Nombres; reversion?: boolean; /** «Deshacer» de la cola larga devuelta (07h §8.1 b). */ deshacer?: boolean }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-tinta" aria-live="polite">
         {reversion ? (
-          textoSimulacionReversion(r.totales)
+          deshacer ? textoSimulacionDeshacer(r.totales) : textoSimulacionReversion(r.totales)
         ) : (
           <>
             <span className="font-medium">{plural(r.totales.aplicadas, "fila se aprueba", "filas se aprueban")}</span> · {formatearNumero(r.totales.unidades)} u
@@ -432,7 +444,8 @@ export function ConfirmarLoteModal({
   onRecalcular: () => void;
 }) {
   // Las filas que se mandan se fijan al abrir: lo que se simula es lo que se aprueba, aunque la lista se relea por detrás.
-  const [items] = useState<ItemSeleccion[]>(() => seleccion.map((f) => itemDeFila(f, modo)).filter((i): i is ItemSeleccion => i !== null));
+  // La selección ya viene filtrada por la lista (con o sin la IA visible): aquí solo se arman los ítems.
+  const [items] = useState<ItemSeleccion[]>(() => seleccion.map((f) => itemDeFila(f, modo, true)).filter((i): i is ItemSeleccion => i !== null));
   const filasSeleccion = useMemo(() => {
     const ids = new Set(items.map((i) => i.fila_id));
     return seleccion.filter((f) => ids.has(f.fila_id));

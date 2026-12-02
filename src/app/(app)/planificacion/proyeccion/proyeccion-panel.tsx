@@ -32,7 +32,7 @@ import type { DestinoLinea } from "./gm-ia-detalle";
 import { TiendasTab } from "./tiendas-tab";
 import { rutaProyeccion, useAccion, useLectura, useSondeo } from "./use-proyeccion";
 import { clavePorTiendaValida } from "./venta-por-tienda-vista";
-import { aplicarCambiosUrl, CLAVES_FILTRO, esPestana, leerFiltro, PESTANAS, puedeEditar, type FiltroVista, type Pestana } from "./vista";
+import { aplicarCambiosUrl, CLAVES_FILTRO, leerFiltro, pestanaVisibleDe, pestanasVisibles, PROPUESTA_IA_VISIBLE, puedeEditar, type FiltroVista, type Pestana } from "./vista";
 
 const SIN_INDICE: IndiceLineaApi[] = [];
 const ID = /^[0-9A-Za-z-]{1,64}$/;
@@ -59,7 +59,8 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
   const pathname = usePathname();
   const idUrl = idONulo(params.get("proyeccion"));
   const pestanaUrl = params.get("pestana");
-  const pestana: Pestana = esPestana(pestanaUrl) ? pestanaUrl : "linea";
+  // «Propuesta IA» oculta (`PROPUESTA_IA_VISIBLE`): un enlace viejo con `pestana=ia` abre «Por línea».
+  const pestana: Pestana = pestanaVisibleDe(pestanaUrl);
   const filtro = useMemo(() => leerFiltro(params), [params]);
   // 07g: lo propio de la pestaña «Aprobación» (año, modo, GM y filtros); género, mundo, línea y marca son los filtros compartidos de arriba.
   const parametrosAprobacion = useMemo(() => leerParametrosAprobacion(params), [params]);
@@ -287,11 +288,12 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
           onArchivar={() => void archivar()}
           onEliminar={() => void eliminar()}
           onCopiar={() => setDialogo({ tipo: "nueva", copiarDe: proyeccion.id })}
+          factores={estado.datos?.factores}
         />
       )}
 
       <Tabs<Pestana>
-        items={PESTANAS.map((p) => ({ id: p.id, label: p.etiqueta, disabled: p.id !== "factores" && sinProyeccion }))}
+        items={pestanasVisibles().map((p) => ({ id: p.id, label: p.etiqueta, disabled: p.id !== "factores" && sinProyeccion }))}
         activa={pestanaVisible}
         onCambiar={cambiarPestana}
       />
@@ -308,7 +310,7 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
         <CrecimientosTab proyeccion={proyeccion} bloqueada={!editable} porTienda={porTienda} onPorTienda={(clave) => cambiarUrl({ por_tienda: clave })} onCambio={recargarTodo} onRecalcular={recalcular} />
       )}
 
-      {proyeccion && pestana === "ia" && (
+      {proyeccion && pestana === "ia" && PROPUESTA_IA_VISIBLE && (
         <PropuestaIaTab
           proyeccion={proyeccion}
           indice={indice}

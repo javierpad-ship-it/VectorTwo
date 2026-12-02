@@ -5,7 +5,7 @@
 // El diagnóstico nunca escribe `ratio_aplicado`: no hay botón «usar este valor» (decisión 2 de Javier).
 
 import { formatearDecimal } from "@/lib/formato";
-import { MIN_MESES_FACTOR, type DiagnosticoFactorApi, type FactorApi, type MotivoDesfaseFactor } from "@/lib/proyeccion/tipos-api";
+import { MIN_MESES_FACTOR, UMBRAL_FACTOR_LEJOS, type DiagnosticoFactorApi, type FactorApi, type MotivoDesfaseFactor } from "@/lib/proyeccion/tipos-api";
 import { leerFactor, nombreMes } from "./vista";
 
 /**
@@ -120,6 +120,7 @@ export function insigniasFactor(f: FactorVista): InsigniaFactor[] {
     const dia = formatearDiaMes(f.aplicado_at);
     out.push({ clave: "confirmado", texto: dia ? `confirmado el ${dia}` : "confirmado", tono: "exito", titulo: "Escribiste el valor con los datos de hoy" });
   }
+  if (avisoFactorGuardado(f) !== null) out.push({ clave: "lejos", texto: "aplicado lejos del calculado", tono: "alerta", titulo: avisoFactorGuardado(f) ?? undefined });
   if (f.ratio_efectivo === null) out.push({ clave: "sin_factor", texto: "Sin factor", tono: "alerta", titulo: "Sin factor, la base del año siguiente de esa temporada no se corrige y no se puede cerrar" });
   return out;
 }
@@ -203,4 +204,49 @@ export function textoResumenDiagnostico(f: Pick<FactorApi, "temporada" | "ratio_
     out.push(`${n === 1 ? "1 solo mes" : `${n} meses`} del periodo${n === 1 && f.temporada === "verano" ? ", y es el de inicio de temporada" : ""}: dato frágil. El sistema no propone factor: escríbelo tú.`);
   }
   return out;
+}
+
+// ─── Aplicado lejos del calculado (`0.20.0 · M7 i`, ficha 07h §8.1 e) ───
+
+/** Un 15 % exacto no es «más de 15 %»: holgura para el redondeo binario (la misma regla que el servidor, `avisosFactor`). */
+const HOLGURA_LEJOS = 1e-9;
+
+/** `aplicado ÷ calculado − 1` en %; `null` si falta alguno o el calculado no es positivo. */
+export function desvioAplicado(calculado: number | null | undefined, aplicado: number | null | undefined): number | null {
+  if (calculado === null || calculado === undefined || aplicado === null || aplicado === undefined || !Number.isFinite(calculado) || !Number.isFinite(aplicado) || !(calculado > 0)) return null;
+  return (aplicado / calculado - 1) * 100;
+}
+
+/** ¿El aplicado se aparta del calculado más de `UMBRAL_FACTOR_LEJOS` (15 %)? */
+export const estaLejos = (desvioPct: number | null): boolean => desvioPct !== null && Math.abs(desvioPct) > UMBRAL_FACTOR_LEJOS * 100 * (1 + HOLGURA_LEJOS);
+
+const pct1 = (n: number): string => `${n > 0 ? "+" : n < 0 ? "−" : ""}${formatearDecimal(Math.abs(n), 1)} %`;
+
+/**
+ * El aviso `factor_aplicado_lejos` con las dos cifras lado a lado: «Aplicado 1.30 frente al calculado 1.00 (+30.0 %): se aparta más de 15 % del
+ * calculado. Revísalo antes de confirmar; no bloquea.» `null` si no se aparta (o falta alguno). Informativo.
+ */
+export function textoFactorLejos(calculado: number | null | undefined, aplicado: number | null | undefined): string | null {
+  const d = desvioAplicado(calculado, aplicado);
+  if (!estaLejos(d) || d === null) return null;
+  return `Aplicado ${factor2(aplicado)} frente al calculado ${factor2(calculado)} (${pct1(d)}): se aparta más de ${formatearDecimal(UMBRAL_FACTOR_LEJOS * 100, 0)} % del calculado. Revísalo antes de confirmar; no bloquea.`;
+}
+
+/** El aviso de un factor ya guardado, con lo que manda el servidor (`avisos`, `desvio_aplicado_pct`); si no lo manda, se calcula igual. */
+export function avisoFactorGuardado(f: Pick<FactorApi, "ratio_calculado" | "ratio_aplicado" | "avisos">): string | null {
+  if (f.avisos !== undefined && !f.avisos.includes("factor_aplicado_lejos")) return null;
+  return textoFactorLejos(f.ratio_calculado, f.ratio_aplicado);
+}
+
+/**
+ * Para la cabecera de Proyección: los factores del año en curso con el aplicado lejos del calculado, en una línea cada uno («Verano 2026: aplicado 1.30
+ * frente al calculado 1.00 (+30.0 %).»). Vacío si ninguno.
+ */
+export function avisosFactorCabecera(factores: readonly Pick<FactorApi, "anio" | "temporada" | "ratio_calculado" | "ratio_aplicado" | "avisos">[], anioEnCurso: number): string[] {
+  return factores
+    .filter((f) => f.anio === anioEnCurso && avisoFactorGuardado(f) !== null)
+    .map((f) => {
+      const d = desvioAplicado(f.ratio_calculado, f.ratio_aplicado) as number;
+      return `Factor del Niño de ${ETIQUETA_TEMPORADA_FACTOR[f.temporada].toLowerCase()} ${f.anio}: aplicado ${factor2(f.ratio_aplicado)} frente al calculado ${factor2(f.ratio_calculado)} (${pct1(d)}), más de ${formatearDecimal(UMBRAL_FACTOR_LEJOS * 100, 0)} % de diferencia. No bloquea: revísalo en Factores del Niño.`;
+    });
 }

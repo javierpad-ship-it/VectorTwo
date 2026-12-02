@@ -9,12 +9,14 @@ import { leerCrecimientos, leerGenerosMundos, leerProyeccionDb, type Crecimiento
 import type { InfoTienda, ContextoModelo } from "./decision";
 import { aAnioApi, aFilaApi, aFilaModelo, aTiendaModelo, type Catalogo, type CrecimientoDeApi, type FilaConAnios, type TiendaPyDb } from "./persistencia";
 import { CALCULO_CADUCA_MS, calculoEnCurso, type RechazoRegla } from "./reglas";
+import { avisosFactor, desvioAplicadoPct } from "./factor-nino";
 import {
   RAMPA_MADURACION,
   UMBRAL_AVANCE,
   UMBRAL_COBERTURA,
   UMBRAL_COLA_LARGA,
   UMBRAL_DISPONIBILIDAD,
+  DISPONIBILIDAD_MINIMA,
   claveBaseDe,
   type BloquesApi,
   type CodigoCierreBloqueadoNino,
@@ -63,6 +65,7 @@ export const PARAMETROS_DEFECTO: ParametrosProyeccion = {
   umbral_cobertura: UMBRAL_COBERTURA,
   umbral_cola_larga: UMBRAL_COLA_LARGA,
   umbral_disponibilidad: UMBRAL_DISPONIBILIDAD,
+  disponibilidad_minima: DISPONIBILIDAD_MINIMA,
   rampa_maduracion: [...RAMPA_MADURACION],
   factores_usados: [],
   bloques: {},
@@ -77,6 +80,8 @@ export function parametrosDe(json: unknown): ParametrosProyeccion {
     umbral_cobertura: typeof o.umbral_cobertura === "number" ? o.umbral_cobertura : PARAMETROS_DEFECTO.umbral_cobertura,
     umbral_cola_larga: typeof o.umbral_cola_larga === "number" ? o.umbral_cola_larga : PARAMETROS_DEFECTO.umbral_cola_larga,
     umbral_disponibilidad: typeof o.umbral_disponibilidad === "number" ? o.umbral_disponibilidad : PARAMETROS_DEFECTO.umbral_disponibilidad,
+    // 0.20.0 · M7 i (método 6): las proyecciones anteriores no la traen; toman el valor por defecto (25 %).
+    disponibilidad_minima: typeof o.disponibilidad_minima === "number" ? o.disponibilidad_minima : DISPONIBILIDAD_MINIMA,
     rampa_maduracion: Array.isArray(o.rampa_maduracion) && o.rampa_maduracion.length > 0 ? o.rampa_maduracion.map(Number) : [...RAMPA_MADURACION],
     factores_usados: Array.isArray(o.factores_usados) ? o.factores_usados : [],
     bloques: o.bloques && typeof o.bloques === "object" ? (o.bloques as BloquesApi) : {},
@@ -219,6 +224,9 @@ export function aFactorApi(f: FilaFactor, anioObjetivo: number, estado?: { estad
     aplicado_at: aplicadoAtDe(f),
     nota: f.nota,
     objetivo: f.anio >= anioObjetivo,
+    // 0.20.0 · M7 i (07h §8.1 e): aviso informativo con el calculado y el aplicado lado a lado.
+    avisos: avisosFactor(calculado, aplicado),
+    desvio_aplicado_pct: desvioAplicadoPct(calculado, aplicado),
   };
 }
 

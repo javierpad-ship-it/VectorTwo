@@ -27,7 +27,7 @@ import {
   type SenalIa,
   type ServicioIaApi,
 } from "@/lib/ia/tipos-api";
-import type { IndiceLineaApi } from "@/lib/proyeccion/tipos-api";
+import { VERSION_METODO, type IndiceLineaApi } from "@/lib/proyeccion/tipos-api";
 import { formatearMomento, formatearPct, unidades } from "./vista";
 
 // ─── Contratos de §3.1 que `tipos-api.ts` no declara (los define la ficha en prosa) ───
@@ -157,7 +157,7 @@ export const NOTA_CERRAR_A_MANO =
 // ─── Prerrequisitos ───
 
 const TEXTO_PRERREQUISITO: Record<MotivoIa, string> = {
-  version_metodo: "La proyección es de un método anterior al 5: recalcúlala antes de generar.",
+  version_metodo: `La proyección es de un método anterior al vigente (${VERSION_METODO}): recalcúlala antes de generar.`,
   proyeccion_desactualizada: "La proyección está desactualizada (cargas, curvas o crecimientos nuevos): recalcúlala antes de generar.",
   cerrada: "La proyección está cerrada: es solo lectura y no admite una propuesta nueva.",
   archivada: "La proyección está archivada: es solo lectura y no admite una propuesta nueva.",

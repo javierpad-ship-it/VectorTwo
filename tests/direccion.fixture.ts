@@ -1,3 +1,4 @@
+import { VERSION_METODO } from "@/lib/proyeccion/tipos-api";
 import { bloquesDeAnio, clavesPertenencia } from "@/lib/proyeccion/bloques";
 import type { TiendaMaestro } from "@/lib/curvas/tipos";
 import type { MaestrosDireccion, NinoDeHoy } from "@/lib/direccion/contexto";
@@ -343,7 +344,7 @@ export function sembrarProyeccion(o: OpcionesProyeccion): void {
       estado: o.estado,
       hasta_periodo: hasta,
       parametros: { crecimiento_pct_defecto: 20, umbral_cola_larga: 100, bloques: bloquesCaso(), crecimiento_objetivo_pct: 6, crecimiento_resto_usado: { pct: 4, sobre_base: "corregida", crecimiento_id: null, version: null, por_nombre: null, at: null }, ...(o.parametros ?? {}) },
-      resumen: o.resumen === undefined ? { version_metodo: 5, desvio_prueba_anterior_pct: -3.2, gm_con_nino: [`${G_HOMBRE}|${M_URBANO}`], temporadas_filas: ["invierno"] } : o.resumen,
+      resumen: o.resumen === undefined ? { version_metodo: VERSION_METODO, desvio_prueba_anterior_pct: -3.2, gm_con_nino: [`${G_HOMBRE}|${M_URBANO}`], temporadas_filas: ["invierno"] } : o.resumen,
       calculado_at: "2026-11-04T15:00:00.000Z",
       cerrada_at: o.estado === "en_trabajo" ? null : EL_07_NOV,
       cerrada_por_nombre: o.estado === "en_trabajo" ? null : PLANNER,

@@ -16,6 +16,8 @@ export const maxDuration = 60;
  * `404` lote no encontrado; `409`: `no_revertible`, `cerrada`, `archivada`, `calculo_en_curso`, `datos_cambiaron`, `simulacion_distinta` (solo si trae huella),
  * `lote_ajeno`, `conflicto_reintentar`, `sin_filas_aplicables` (ninguna fila se puede revertir: nadie las toca ya y no se guarda un lote vacío). Un reintento con el
  * mismo `lote_id` devuelve lo guardado antes de mirar si la proyección se cerró o se está calculando.
+ * Ficha 07h §8.1 b: si el lote es `devolver_cola_larga`, despacha a su «Deshacer» (`revertir_cola_larga`, con `deshace_lote_id`), que restaura la decisión que
+ * tenía cada registro que sigue sin decidir (`cambiada_despues` lo decidido después, `ya_revertida` lo ya restaurado).
  */
 export async function POST(request: NextRequest, { params }: Params) {
   const { perfil, response } = await requirePlanner();

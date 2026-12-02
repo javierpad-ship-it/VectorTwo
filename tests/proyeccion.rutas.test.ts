@@ -568,7 +568,7 @@ describe("umbral de disponibilidad (0.10.1)", () => {
     expect(porDefecto.cuerpo.data.parametros).toMatchObject({ umbral_disponibilidad: 0.75, umbral_cola_larga: 100 });
     const filaValor = () => filasDe("proyeccion_filas").find((f) => f.clave === `|${N.denim}||${AM.val}`) as Fila;
     const propuesto = () => (filasDe("proyeccion_fila_anios").find((a) => a.fila_id === filaValor().id && a.anio === 2026) as Fila).propuesto;
-    expect(propuesto()).toBe(144);
+    expect(propuesto()).toBe(108); // método 6: 72 + round(144 × 3/12)
 
     // PATCH: el parámetro se guarda y marca recalculo_pendiente; al recalcular manda en el veredicto (0,667 ≥ 0,5: sin quiebre relevante).
     const p = await editar(enviar("PATCH", "/x", { parametros: { umbral_disponibilidad: 0.5 } }), ctx(porDefecto.id as string));
@@ -584,6 +584,38 @@ describe("umbral de disponibilidad (0.10.1)", () => {
     expect((await crear(enviar("POST", "/proyecciones", { nombre: "Otra", parametros: { umbral_disponibilidad: "alto" } }))).status).toBe(400);
     expect((await crear(enviar("POST", "/proyecciones", { nombre: "Otra", parametros: { umbral_disponibilidad: 0.4 } }))).status).toBe(201);
     expect(proyecciones().find((x) => x.nombre === "Otra")?.parametros).toMatchObject({ umbral_disponibilidad: 0.4 });
+  });
+
+  it("disponibilidad_minima (0.20.0 · M7 i): nace en 0,25, se edita al crear y por PATCH (pide recalcular y queda en el historial), no supera el umbral y manda en el veredicto", async () => {
+    contexto.hechos = [...contexto.hechos, ...lineaDenimValor(8)];
+    const porDefecto = await nueva("Mínima");
+    expect(porDefecto.cuerpo.data.parametros).toMatchObject({ disponibilidad_minima: 0.25, umbral_disponibilidad: 0.75 });
+    const filaValor = () => filasDe("proyeccion_filas").find((f) => f.clave === `|${N.denim}||${AM.val}`) as Fila;
+    const registro = () => filasDe("proyeccion_fila_anios").find((a) => a.fila_id === filaValor().id && a.anio === 2026) as Fila;
+    expect(registro().propuesto).toBe(108);
+
+    // 0,7 > 0,667: la fila queda bajo el mínimo y propone el avance.
+    const p = await editar(enviar("PATCH", "/x", { parametros: { disponibilidad_minima: 0.7 } }), ctx(porDefecto.id as string));
+    expect(p.status).toBe(200);
+    const editada = (await leer<ProyeccionApi>(p)).data;
+    expect(editada.parametros.disponibilidad_minima).toBe(0.7);
+    expect(editada.desactualizada.map((m) => m.codigo)).toContain("recalculo_pendiente");
+    expect(editada.parametros.ediciones?.at(-1)?.cambios).toEqual([{ campo: "disponibilidad_minima", de: 0.25, a: 0.7 }]);
+    expect((await calcular(enviar("POST", "/x"), ctx(porDefecto.id as string))).status).toBe(201);
+    expect(registro().propuesto).toBe(96);
+    expect(registro().avisos).toContain("disponibilidad_bajo_minimo");
+    expect(registro().avisos).not.toContain("revision_cola_larga");
+
+    // Rango: de 0 al umbral de disponibilidad (con los dos valores unidos).
+    const fuera = await editar(enviar("PATCH", "/x", { parametros: { disponibilidad_minima: 0.8 } }), ctx(porDefecto.id as string));
+    expect(fuera.status).toBe(400);
+    expect((await leer(fuera)).error).toContain("no puede superar el umbral de disponibilidad");
+    expect((await editar(enviar("PATCH", "/x", { parametros: { umbral_disponibilidad: 0.6 } }), ctx(porDefecto.id as string))).status).toBe(400);
+    expect((await editar(enviar("PATCH", "/x", { parametros: { disponibilidad_minima: -0.1 } }), ctx(porDefecto.id as string))).status).toBe(400);
+    expect((await crear(enviar("POST", "/proyecciones", { nombre: "Otra mínima", parametros: { disponibilidad_minima: "baja" } }))).status).toBe(400);
+    expect((await crear(enviar("POST", "/proyecciones", { nombre: "Otra mínima", parametros: { umbral_disponibilidad: 0.2 } }))).status).toBe(400);
+    expect((await crear(enviar("POST", "/proyecciones", { nombre: "Otra mínima", parametros: { disponibilidad_minima: 0.1 } }))).status).toBe(201);
+    expect(proyecciones().find((x) => x.nombre === "Otra mínima")?.parametros).toMatchObject({ disponibilidad_minima: 0.1 });
   });
 
   it("una proyección calculada con version_metodo 2 aparece desactualizada (version_metodo); recalcular la deja al día y conserva las decisiones", async () => {
@@ -682,7 +714,7 @@ describe("cerrar, archivar y el contrato de M8 (casos 14 y 17)", () => {
     const filaValor = filasDe("proyeccion_filas").find((f) => f.clave === `|${N.denim}||${AM.val}`) as Fila;
     expect(filaValor).toBeDefined();
     const antes = filasDe("proyeccion_fila_anios").find((a) => a.fila_id === filaValor.id && a.anio === 2026) as Fila;
-    expect(antes).toMatchObject({ propuesto: 144, referencia_alternativa: 96, metodo: "avance" });
+    expect(antes).toMatchObject({ propuesto: 108, referencia_alternativa: 96, metodo: "avance" });
     expect(antes.avisos).toContain("revision_cola_larga");
     expect((filaValor.historico as { cola_larga: { veredicto: string } }).cola_larga.veredicto).toBe("revision");
 
@@ -696,7 +728,7 @@ describe("cerrar, archivar y el contrato de M8 (casos 14 y 17)", () => {
     expect(c.total_filas_para_revision).toBe(2);
     const lista = c.filas_sin_decidir as { clave: string; anio: number; propuesto: number; motivo: string; demanda_corregida: number | null; disponibilidad: number | null; nombre: string }[];
     const y = lista.find((x) => x.clave === filaValor.clave && x.anio === 2026);
-    expect(y).toMatchObject({ propuesto: 144, motivo: "revision_cola_larga", demanda_corregida: 144 });
+    expect(y).toMatchObject({ propuesto: 108, motivo: "revision_cola_larga", demanda_corregida: 144 });
     expect(y?.disponibilidad).toBeCloseTo(24 / 36, 3);
     expect(y?.nombre).toContain("DENIM");
 

@@ -150,3 +150,35 @@ export const revertirConfirmacionSchema = z
     if (new Set(c.lote_ids).size !== c.lote_ids.length) ctx.addIssue({ code: "custom", path: ["lote_ids"], message: "Un lote de reversión no puede repetirse." });
   });
 export type RevertirConfirmacionCuerpo = z.infer<typeof revertirConfirmacionSchema>;
+
+// ─── POST …/aprobacion/devolver-cola-larga (ficha 07h §8.1 b, `0.20.0`) ───
+
+const itemDevolver = z.strictObject({
+  fila_id: uuid,
+  /** La cifra decidida «tal cual» que vio la persona en la vista previa. */
+  decidido_esperado: entero("La cifra decidida que viste"),
+});
+
+/**
+ * Un lote por año y por tanda (≤ `MAX_FILAS_LOTE` registros, `trocear.ts`), con el mismo `confirmacion_id` para los dos años. Al simular, `items` es opcional
+ * (sin ellos se simulan todas las candidatas del año y la respuesta trae la lista para trocear); al aplicar son obligatorios, con la huella de la simulación.
+ */
+export const devolverColaLargaSchema = z
+  .strictObject({
+    lote_id: uuid,
+    confirmacion_id: uuid,
+    anio: z.int("El año debe ser un número entero.").min(2024, "El año no es válido.").max(2101, "El año no es válido."),
+    simular: z.boolean("«Simular» debe ser verdadero o falso.").default(false),
+    huella_simulacion: huella.optional(),
+    items: z
+      .array(itemDevolver, "Los registros a devolver deben ser una lista.")
+      .min(1, "Elige al menos un registro.")
+      .max(MAX_FILAS_LOTE, `Un lote admite como máximo ${MAX_FILAS_LOTE} registros: el navegador los envía por tandas.`)
+      .optional(),
+  })
+  .superRefine((c, ctx) => {
+    if (c.items && new Set(c.items.map((i) => i.fila_id)).size !== c.items.length) ctx.addIssue({ code: "custom", path: ["items"], message: "Un registro no puede repetirse en el mismo lote." });
+    if (!c.simular && c.items === undefined) ctx.addIssue({ code: "custom", path: ["items"], message: "Elige los registros que quieres devolver (los de la vista previa)." });
+    if (!c.simular && c.huella_simulacion === undefined) ctx.addIssue({ code: "custom", path: ["huella_simulacion"], message: "Simula la devolución y revisa la vista previa antes de confirmarla." });
+  });
+export type DevolverColaLargaCuerpo = z.infer<typeof devolverColaLargaSchema>;

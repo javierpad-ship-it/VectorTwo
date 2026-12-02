@@ -52,6 +52,7 @@ import {
   leerFilasDeLoteDb,
   leerLoteDb,
   leerLotesDeConfirmacionDb,
+  leerDeshacesDeLoteDb,
   leerLotesDeProyeccionDb,
   leerReversionesDeLoteDb,
   type CabeceraLotePayload,
@@ -76,6 +77,7 @@ import {
   type GrupoMemoria,
 } from "./efecto";
 import type { LoteCuerpo, RevertirCuerpo, RevertirConfirmacionCuerpo } from "./esquemas";
+import { contarColaLargaHeredada, deshacerColaLarga, deshacerConfirmacionColaLarga } from "./servicio-cola-larga";
 import { huellaCuerpoLote, huellaCuerpoReversion, huellaSimulacion } from "./huella";
 import {
   armarGrupos,
@@ -97,6 +99,7 @@ import {
 import { bloqueoDeReversion, bloqueosDeLote, motivoRechazoAnioYFuentes, motivoRechazoRevertir, revisionRequerida } from "./reglas";
 import {
   TIPOS_LOTE,
+  esLoteDeReversion,
   type AprobacionApi,
   type BloqueoLoteApi,
   type CodigoRechazoFila,
@@ -122,20 +125,28 @@ import {
  * `aplicar_lote_proyeccion` (en `consultas.ts`) y se traducen sus errores. Los bloqueos de D14 NO dependen de `src/lib/ia/`.
  */
 
-const db = (): Db => supabaseAdmin();
+// Lo marcado «uso interno» se exporta solo para `servicio-cola-larga.ts` (ficha 07h §8.1 b), que comparte la lectura, la escritura y el historial de 07g.
 
-const num = (v: number | string | null | undefined): number | null => (v === null || v === undefined ? null : Number(v));
+/** Uso interno. */
+export const db = (): Db => supabaseAdmin();
+
+/** Uso interno. */
+export const num = (v: number | string | null | undefined): number | null => (v === null || v === undefined ? null : Number(v));
 const porTexto = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-const estadoDe = (p: ProyeccionDb) => (p.estado === "cerrada" ? "cerrada" : p.estado === "archivada" ? "archivada" : ("en_trabajo" as const));
-const regDe = (f: FilaConAnios, anio: number): AnioDb | undefined => f.proyeccion_fila_anios.find((a) => a.anio === anio);
+/** Uso interno. */
+export const estadoDe = (p: ProyeccionDb) => (p.estado === "cerrada" ? "cerrada" : p.estado === "archivada" ? "archivada" : ("en_trabajo" as const));
+/** Uso interno. */
+export const regDe = (f: FilaConAnios, anio: number): AnioDb | undefined => f.proyeccion_fila_anios.find((a) => a.anio === anio);
 
 export const MENSAJE_LOTE_NO_ENCONTRADO = "Lote no encontrado.";
+/** Seguridad B2 (0.20.0): `409 confirmacion_ajena`, un `confirmacion_id` que ya usó otra clase de operación (07g frente a «Devolver la cola larga»). */
+export const MENSAJE_CONFIRMACION_AJENA = "Ese identificador de confirmación ya se usó en otra operación: vuelve a abrir la vista previa.";
 const MENSAJE_SIN_FILAS_APROBAR = "Ninguna de las filas elegidas se puede aprobar ahora: vuelve a cargar la pantalla para ver cómo están.";
 const MENSAJE_SIN_FILAS_REVERTIR = "Ninguna de las filas elegidas se puede revertir ahora: alguien las cambió después del lote.";
 const MENSAJE_SIN_CALCULAR = "La proyección todavía no se calculó: calcúlala antes de aprobar en bloque.";
 
 /** `409 { error, codigo, ...extra }` con el detalle que la pantalla necesita para explicarse (sin caché). */
-function fallaConCodigo(mensaje: string, status: number, codigo: string, extra: Record<string, unknown> = {}): Salida<never> {
+export function fallaConCodigo(mensaje: string, status: number, codigo: string, extra: Record<string, unknown> = {}): Salida<never> {
   return falla(NextResponse.json({ error: mensaje, codigo, ...extra }, { status, headers: { "Cache-Control": "no-store" } }));
 }
 
@@ -170,7 +181,8 @@ function traducirErrorLote(e: PostgrestError): Salida<never> {
 
 // ─── Lectura de la proyección y de sus filas ───
 
-type Escenario = {
+/** Uso interno. */
+export type Escenario = {
   d: Db;
   pi: ProyeccionIa;
   p: ProyeccionDb;
@@ -188,7 +200,7 @@ function completarClave(f: FilaConAnios): FilaConAnios {
   return { ...f, equivalencia_id: equivalencia === "" ? null : equivalencia, agrupacion_marca_id: marca };
 }
 
-async function cargarEscenario(d: Db, id: string): Promise<Salida<Escenario>> {
+export async function cargarEscenario(d: Db, id: string): Promise<Salida<Escenario>> {
   const pi = await cargarProyeccionIa(d, id);
   if (pi.respuesta) return falla(pi.respuesta);
   const filas = await leerFilasConAnios(d, id, { columnas: "ligeras", tiendaId: null });
@@ -200,7 +212,7 @@ async function cargarEscenario(d: Db, id: string): Promise<Salida<Escenario>> {
 }
 
 /** El GM (`genero_id.mundo_id`) de una fila; `""` si su nodo ya no está en el árbol. */
-function gmDeFila(pi: ProyeccionIa, f: Pick<FilaConAnios, "gml_id">): string {
+export function gmDeFila(pi: ProyeccionIa, f: Pick<FilaConAnios, "gml_id">): string {
   const n = pi.catalogo.nodos.get(f.gml_id);
   return n ? gmClaveDe(n.genero_id, n.mundo_id) : "";
 }
@@ -235,6 +247,8 @@ async function leerVigentesY1(d: Db, Y: number): Promise<Salida<VigenteCrecimien
 async function confirmacionEmpezada(d: Db, p: ProyeccionDb, confirmacionId: string): Promise<Salida<boolean>> {
   const lotes = await leerLotesDeConfirmacionDb(d, p.id, confirmacionId);
   if (lotes.error) return fallaDb(lotes.error, "aprobación: leer los lotes de la confirmación");
+  // Seguridad B2 (0.20.0): un `confirmacion_id` ya usado por «Devolver la cola larga» (o su «Deshacer») no se reutiliza en 07g (misma lectura, sin coste extra).
+  if (lotes.data.some((l) => l.tipo === "devolver_cola_larga" || l.tipo === "revertir_cola_larga")) return fallaConCodigo(MENSAJE_CONFIRMACION_AJENA, 409, "confirmacion_ajena");
   return listo(lotes.data.some((l) => (l.tipo === "aprobar" || l.tipo === "reaprobar") && aResumen(l).aplicadas > 0 && p.calculado_at !== null && l.calculado_at_proyeccion === p.calculado_at));
 }
 
@@ -332,6 +346,7 @@ function filaPlanDe(f: FilaConAnios, h: HechosGM, tiendasDelGrupo: readonly Fila
     es_base: f.tienda_id === null,
     registro: registroPlanDe(a),
     motivo_cierre: motivoCierreDe(a, h.umbral),
+    revision_cola_larga: a ? comoAvisos(a.avisos).includes("revision_cola_larga") : false,
     ia: h.anio === h.Y + 1 ? iaPlanDe(h, gm, f.id) : null,
     lectura: h.anio === h.Y ? lecturaTiendas(f, tiendasDelGrupo, h.Y) : [],
   };
@@ -365,7 +380,7 @@ function sinDecidirConPropuesta(f: FilaConAnios | undefined, anio: number): bool
 
 // ─── Pendientes para cerrar ───
 
-function contarPendientes(a: {
+export function contarPendientes(a: {
   base: readonly FilaConAnios[];
   tiendas: readonly TiendaPyDb[];
   Y: number;
@@ -593,13 +608,15 @@ export async function leerAprobacion(id: string, q: { anio: number; modo: ModoAp
     pendientes_cierre: contarPendientes({ base, tiendas, Y, umbral, anio: q.anio }),
     reaprobables,
     umbral_cola_larga: umbral,
+    cola_larga_heredada: contarColaLargaHeredada(base, Y),
   });
 }
 
 // ─── Lo que comparten aprobar, reaprobar y revertir: leer lo necesario, aplicar en memoria, armar lo que escribe la función ───
 
 /** Lo que hace falta para decidir en memoria (§3.3 puntos 4 a 6), leído por columnas: nunca el `historico` entero (H2). */
-type Completas = {
+/** Uso interno. */
+export type Completas = {
   /** `fila_id → fila base` de los ítems del lote (con `salientes` y `cola_larga` del `historico` solo si el lote es de `Y`, que es lo que B2 lee). */
   filas: Map<string, FilaConAnios>;
   /** Filas de tienda de los nodos del lote (solo lotes de `Y`; columnas ligeras y solo el registro de `Y`). */
@@ -623,7 +640,7 @@ function conHistoricoParcial(f: FilaConAnios): FilaConAnios {
  * - en `Y`, las filas de tienda de esos nodos, solo con su registro de `Y` y columnas ligeras (lo único que lee B2);
  * - en `Y`, solo `historico->anios` de las filas base de cada GM (el total de `Y−1` del efecto).
  */
-async function leerCompletas(e: Escenario, a: { anio: number; filaIds: readonly string[]; gmlIds: readonly string[]; gmlIdsGM: readonly string[] }): Promise<Salida<Completas>> {
+export async function leerCompletas(e: Escenario, a: { anio: number; filaIds: readonly string[]; gmlIds: readonly string[]; gmlIdsGM: readonly string[] }): Promise<Salida<Completas>> {
   const { d, p, pi, Y } = e;
   const anioY = a.anio === Y;
   const baseR = await leerFilasConAnios(d, p.id, { columnas: anioY ? "decision_historico" : "decision", ids: a.filaIds, tiendaId: null, soloActivas: true });
@@ -664,7 +681,7 @@ const COLUMNAS_FUERA_DEL_SET = ["fila_id", "anio", "activo"];
 const COLUMNAS_DE_DECISION = ["crecimiento_pct", "decidido", "origen", "propuesta_al_decidir", "nota", "decidido_at", "decidido_por_id", "decidido_por_nombre", "decision_ia_fila_id", "decision_lote_id"];
 
 /** `set` de la función SQL (§2.5): el registro objetivo lleva toda la lista; el `Y+1` que B2 reescribe, sin ninguna columna de decisión (§3.6). */
-function setDe(payload: Record<string, unknown>, objetivo: boolean): Record<string, unknown> {
+export function setDe(payload: Record<string, unknown>, objetivo: boolean): Record<string, unknown> {
   const fuera = new Set<string>(objetivo ? COLUMNAS_FUERA_DEL_SET : [...COLUMNAS_FUERA_DEL_SET, ...COLUMNAS_DE_DECISION]);
   return Object.fromEntries(Object.entries(payload).filter(([k, v]) => !fuera.has(k) && v !== undefined));
 }
@@ -824,8 +841,10 @@ function ctxNinoDe(pi: ProyeccionIa): { nodos: { gml_id: string; genero_id: stri
 
 // ─── La respuesta de un lote ───
 
+const FUENTES_FILA_LOTE: readonly FuenteFilaLote[] = ["ia", "metodo", "revertir", "devolver"];
+
 /** Una fila de la respuesta de la función (lo que de verdad quedó guardado) como fila del plan, para reutilizar los totales y las 10 mayores. */
-function planDeRespuesta(r: FilaRespuestaLote, plan: FilaPlanificada | undefined): FilaPlanificada {
+export function planDeRespuesta(r: FilaRespuestaLote, plan: FilaPlanificada | undefined): FilaPlanificada {
   const base: FilaPlanificada = plan ?? {
     fila_id: r.fila_id ?? "",
     anio: r.anio,
@@ -846,7 +865,7 @@ function planDeRespuesta(r: FilaRespuestaLote, plan: FilaPlanificada | undefined
     updated_at: null,
     brecha_u: null,
   };
-  const fuente = (["ia", "metodo", "revertir"] as const).includes(r.fuente as FuenteFilaLote) ? (r.fuente as FuenteFilaLote) : base.fuente;
+  const fuente = FUENTES_FILA_LOTE.includes(r.fuente as FuenteFilaLote) ? (r.fuente as FuenteFilaLote) : base.fuente;
   return {
     ...base,
     fila_id: r.fila_id ?? base.fila_id,
@@ -859,22 +878,23 @@ function planDeRespuesta(r: FilaRespuestaLote, plan: FilaPlanificada | undefined
   };
 }
 
-const aResumen = (l: LoteDb): ResumenLoteApi => {
+export const aResumen = (l: LoteDb): ResumenLoteApi => {
   const r = (l.resumen ?? {}) as unknown as Partial<ResumenLoteApi>;
   return { pedidas: r.pedidas ?? 0, aplicadas: r.aplicadas ?? 0, rechazadas: r.rechazadas ?? {}, por_fuente: r.por_fuente ?? {} };
 };
 
 /** `LoteApi` con los conteos derivados: cuántas filas aplicadas ya devolvió a la propuesta otro lote de reversión y el estado que sale de ahí. */
-function aLoteApi(l: LoteDb, revertidas: number): LoteApi {
+export function aLoteApi(l: LoteDb, revertidas: number): LoteApi {
   const tipo: TipoLote = (TIPOS_LOTE as readonly string[]).includes(l.tipo) ? (l.tipo as TipoLote) : "aprobar";
   const resumen = aResumen(l);
-  const esReversion = tipo === "revertir";
+  const esReversion = esLoteDeReversion(tipo);
   return {
     id: l.id,
     confirmacion_id: l.confirmacion_id,
     proyeccion_id: l.proyeccion_id,
     tipo,
     revierte_lote_id: l.revierte_lote_id,
+    deshace_lote_id: l.deshace_lote_id ?? null,
     anio: l.anio,
     created_at: l.created_at,
     usuario_nombre: l.usuario_nombre,
@@ -896,7 +916,7 @@ const aFilaLoteApi = (f: LoteFilaDb): FilaLoteApi => ({
   fila_clave: f.fila_clave,
   gm_clave: f.gm_clave,
   anio: f.anio,
-  fuente: (["ia", "metodo", "revertir"] as const).includes(f.fuente as FuenteFilaLote) ? (f.fuente as FuenteFilaLote) : "metodo",
+  fuente: FUENTES_FILA_LOTE.includes(f.fuente as FuenteFilaLote) ? (f.fuente as FuenteFilaLote) : "metodo",
   resultado: f.resultado as FilaLoteApi["resultado"],
   valor: f.valor,
   valor_esperado: f.valor_esperado,
@@ -915,7 +935,7 @@ const planDeLoteFilas = (filas: readonly LoteFilaDb[]): FilaPlanificada[] =>
   );
 
 /** El resultado de un lote ya guardado (reintento con el mismo `lote_id` y el mismo cuerpo: `repetido`). */
-async function respuestaGuardada(e: Escenario, lote: LoteDb, huella: string): Promise<Salida<ResultadoLoteApi>> {
+export async function respuestaGuardada(e: Escenario, lote: LoteDb, huella: string): Promise<Salida<ResultadoLoteApi>> {
   const filas = await leerFilasDeLoteDb(e.d, lote.id);
   if (filas.error) return fallaDb(filas.error, "aprobación: leer las filas del lote");
   const efecto = Array.isArray(lote.efecto_gm_previsto) ? (lote.efecto_gm_previsto as unknown as EfectoGMApi[]) : [];
@@ -964,7 +984,7 @@ async function escribirLote(a: { e: Escenario; payload: PayloadLote; ev: Evaluac
 // ─── POST …/lotes (aprobar y reaprobar, con simular) ───
 
 /** Los GML de las filas pedidas (la identidad de una fila viene de la lectura de todas las base) y los de sus GM completos. */
-function nodosDeFilas(e: Escenario, ids: readonly string[]): { gmlIds: string[]; gmlIdsGM: string[]; gms: string[] } {
+export function nodosDeFilas(e: Escenario, ids: readonly string[]): { gmlIds: string[]; gmlIdsGM: string[]; gms: string[] } {
   const gml = new Set<string>();
   const gms = new Set<string>();
   for (const id of ids) {
@@ -1189,6 +1209,10 @@ export async function revertirLote(id: string, loteId: string, cuerpo: RevertirC
   if (!lote.data || lote.data.proyeccion_id !== id) return fallaMensaje(MENSAJE_LOTE_NO_ENCONTRADO, 404);
   const esc = await cargarEscenario(d, id);
   if (esc.respuesta) return falla(esc.respuesta);
+  // 07h §8.1 b: el «Deshacer» de un lote de cola larga devuelta lo escribe la función hermana (`revertir_cola_larga`).
+  if (lote.data.tipo === "devolver_cola_larga") {
+    return deshacerColaLarga(esc.data, lote.data, { lote_id: cuerpo.lote_id, filas: cuerpo.filas, nota: cuerpo.nota, simular: cuerpo.simular, huella_simulacion: cuerpo.huella_simulacion }, actor);
+  }
   return revertirUnLote(esc.data, lote.data, { lote_id: cuerpo.lote_id, filas: cuerpo.filas, nota: cuerpo.nota, simular: cuerpo.simular, huella_simulacion: cuerpo.huella_simulacion }, actor);
 }
 
@@ -1204,6 +1228,9 @@ export async function revertirConfirmacion(id: string, confirmacionId: string, c
   const lotes = await leerLotesDeConfirmacionDb(d, id, confirmacionId);
   if (lotes.error) return fallaDb(lotes.error, "aprobación: leer los lotes de la confirmación");
   const delTipo = lotes.data.filter((l) => l.tipo === "aprobar" || l.tipo === "reaprobar");
+  // 07h §8.1 b: una confirmación de «Devolver la cola larga» (un lote por año y tanda) se deshace entera con la función hermana.
+  const devueltos = lotes.data.filter((l) => l.tipo === "devolver_cola_larga");
+  if (delTipo.length === 0 && devueltos.length > 0) return deshacerConfirmacionColaLarga(id, esc.data, devueltos, cuerpo, actor);
   if (delTipo.length === 0) return fallaMensaje("Confirmación no encontrada.", 404);
   // Una tanda sin ninguna fila aplicada no tiene nada que revertir: se ignora sin error (el navegador manda un id por cada tanda con filas aplicadas).
   const aRevertir = delTipo.filter((l) => aResumen(l).aplicadas > 0);
@@ -1230,8 +1257,10 @@ export async function revertirConfirmacion(id: string, confirmacionId: string, c
 function revertidasPorLote(lotes: readonly LoteDb[]): Map<string, number> {
   const m = new Map<string, number>();
   for (const l of lotes) {
-    if (l.tipo !== "revertir" || !l.revierte_lote_id) continue;
-    m.set(l.revierte_lote_id, (m.get(l.revierte_lote_id) ?? 0) + aResumen(l).aplicadas);
+    // 07h §8.1 b: un «Deshacer» de la cola larga devuelta apunta a su lote por `deshace_lote_id`.
+    const objetivo = l.tipo === "revertir" ? l.revierte_lote_id : l.tipo === "revertir_cola_larga" ? (l.deshace_lote_id ?? null) : null;
+    if (!objetivo) continue;
+    m.set(objetivo, (m.get(objetivo) ?? 0) + aResumen(l).aplicadas);
   }
   return m;
 }
@@ -1253,7 +1282,10 @@ export async function leerLote(id: string, loteId: string): Promise<Salida<LoteA
   const lote = await leerLoteDb(d, loteId);
   if (lote.error) return fallaDb(lote.error, "aprobación: leer el lote");
   if (!lote.data || lote.data.proyeccion_id !== id) return fallaMensaje(MENSAJE_LOTE_NO_ENCONTRADO, 404);
-  const [filas, reversiones] = await Promise.all([leerFilasDeLoteDb(d, loteId), leerReversionesDeLoteDb(d, loteId)]);
+  const [filas, reversiones] = await Promise.all([
+    leerFilasDeLoteDb(d, loteId),
+    lote.data.tipo === "devolver_cola_larga" ? leerDeshacesDeLoteDb(d, loteId) : leerReversionesDeLoteDb(d, loteId),
+  ]);
   if (filas.error) return fallaDb(filas.error, "aprobación: leer las filas del lote");
   if (reversiones.error) return fallaDb(reversiones.error, "aprobación: leer las reversiones del lote");
   const revertidas = reversiones.data.filter((l) => l.proyeccion_id === id).reduce((s, l) => s + aResumen(l).aplicadas, 0);
@@ -1261,7 +1293,7 @@ export async function leerLote(id: string, loteId: string): Promise<Salida<LoteA
 }
 
 /** `404` si la proyección no existe (el historial es de una proyección). */
-async function leerProyeccionExistente(d: Db, id: string): Promise<Salida<null>> {
+export async function leerProyeccionExistente(d: Db, id: string): Promise<Salida<null>> {
   const r = await proyeccionOr404(d, id);
   if (r.respuesta) return falla(r.respuesta);
   return listo(null);

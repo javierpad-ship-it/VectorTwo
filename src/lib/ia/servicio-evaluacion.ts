@@ -373,6 +373,7 @@ export async function prepararPliegue(evaluacionId: string, pliegue: PliegueIa):
       umbral_cobertura: PARAMETROS_DEFECTO.umbral_cobertura,
       umbral_cola_larga: PARAMETROS_DEFECTO.umbral_cola_larga,
       umbral_disponibilidad: PARAMETROS_DEFECTO.umbral_disponibilidad,
+      disponibilidad_minima: PARAMETROS_DEFECTO.disponibilidad_minima,
       rampa_maduracion: PARAMETROS_DEFECTO.rampa_maduracion,
     },
     tiendas: ctx.tiendas,

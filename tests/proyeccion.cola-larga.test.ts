@@ -6,10 +6,15 @@ import { armarMatriz, estadoLinea } from "@/lib/proyeccion/matriz";
 import { proponerFilaTienda, unidadesMadurasEntero } from "@/lib/proyeccion/tiendas-nuevas";
 import { MAX_TOTAL } from "@/lib/proyeccion/tipos-api";
 import { proponerCierre } from "@/lib/proyeccion/cierre";
-import { proponerPorDemandaCorregida } from "@/lib/proyeccion/cola-larga";
+import { pesoRestoAnio, porAvanceDe, proponerPorDemandaCorregida } from "@/lib/proyeccion/cola-larga";
+import { readFileSync } from "node:fs";
+import { DISPONIBILIDAD_MINIMA } from "@/lib/proyeccion/tipos-api";
+import { filaBloqueaCierre, motivoParametrosDisponibilidad } from "@/lib/proyeccion/reglas";
+import type { ResultadoCierre } from "@/lib/proyeccion/cierre";
 import { conteosResumen } from "@/lib/proyeccion/resumen";
 import { aplicarDecision, calcularProyeccion, recalcularBaseSiguiente, registroDe, type ContextoModelo } from "@/lib/proyeccion/modelo";
 import { motivoRechazoCerrar } from "@/lib/proyeccion/reglas";
+import { PARAMETROS_DEFECTO, parametrosDe } from "@/lib/proyeccion/servicio-base";
 import { aAniosApi } from "@/lib/proyeccion/persistencia";
 import type { DecisionPrevia, FilaModelo, PreviasCalculo, SalidaCalculo } from "@/lib/proyeccion/tipos";
 import { AM, N, Y, aPlanas, clave, entrada, hechosBase, lineaDenimValor, tiendas, type Hecho } from "./proyeccion.fixture";
@@ -171,18 +176,19 @@ describe("cola larga en el cálculo", () => {
     expect(fila(s, clave("denim", AM.pre)).historico?.cola_larga).toMatchObject({ veredicto: "cierra", disponibilidad: 1 });
   });
 
-  it("quiebres relevantes y A_f ≥ 100 → revision: la PROPUESTA es A_f y el avance normal va como referencia", () => {
+  it("quiebres relevantes y A_f ≥ 100 → revision: método 6, la corrección va solo al resto del año y el avance normal va como referencia", () => {
     // T1 vende 8 al mes (V = 72, avance → 96); con stock solo en T1 y T6 de las tres tiendas: dispon 0,667, A = 96 ÷ 0,667 = 144.
+    // Método 6: 72 + round(144 × 3/12) = 108 ≥ 96 (con el método 5 era 144).
     const s = calcular(lineaDenimValor(8));
     const r = reg(s, CV, Y);
-    expect(r).toMatchObject({ vendido: 72, propuesto: 144, metodo: "avance", referencia_alternativa: 96, vigente: 144 });
+    expect(r).toMatchObject({ vendido: 72, propuesto: 108, metodo: "avance", referencia_alternativa: 96, vigente: 108 });
     expect(r.avisos).toContain("revision_cola_larga");
     expect(r.avisos).not.toContain("cola_larga");
     expect(r.avisos).not.toContain("cola_larga_con_quiebres");
-    // Real hasta setiembre y el resto de la nueva cifra con la curva (72 más 3 × 24).
+    // Real hasta setiembre y el resto de la nueva cifra con la curva (72 más 3 × 12).
     expect(r.meses?.slice(0, 9).reduce((a, b) => a + b, 0)).toBe(72);
-    expect(r.meses?.slice(9)).toEqual([24, 24, 24]);
-    expect(r.meses?.reduce((a, b) => a + b, 0)).toBe(144);
+    expect(r.meses?.slice(9)).toEqual([12, 12, 12]);
+    expect(r.meses?.reduce((a, b) => a + b, 0)).toBe(108);
     // El detalle viaja en historico.cola_larga y en el registro de Y de la API (no en Y+1).
     const cl = fila(s, CV).historico?.cola_larga;
     expect(cl).toMatchObject({ veredicto: "revision", demanda_corregida: 144, tienda_meses_con_stock: 24, tienda_meses: 36 });
@@ -201,16 +207,16 @@ describe("cola larga en el cálculo", () => {
   it("la fila de Y+1 hereda el veredicto de Y (su base sale de Y) y queda para revisión aunque su propuesta baje del umbral", () => {
     const s = calcular(lineaDenimValor(8));
     const sig = reg(s, CV, Y + 1);
-    expect(sig.propuesto).toBe(151); // 144 × 1,05
+    expect(sig.propuesto).toBe(113); // 108 × 1,05 (método 6)
     expect(sig.avisos).toContain("revision_cola_larga");
-    // Con crecimiento −40 % la de Y+1 queda en 86 (< 100) y sigue pidiendo revisión.
+    // Con crecimiento −40 % la de Y+1 queda en 65 (< 100) y sigue pidiendo revisión.
     const previas: PreviasCalculo = {
       filas: new Map([[`${CV}#${Y + 1}`, decision({ crecimiento_pct: -40 })]]),
       tiendas: new Map(),
     };
     const base = entrada({ hechos: [...hechosBase(), ...lineaDenimValor(8)], previas });
     const baja = calcularProyeccion(base);
-    expect(reg(baja, CV, Y + 1).propuesto).toBe(86);
+    expect(reg(baja, CV, Y + 1).propuesto).toBe(65);
     expect(reg(baja, CV, Y + 1).avisos).toEqual(expect.arrayContaining(["revision_cola_larga"]));
   });
 
@@ -257,13 +263,19 @@ describe("cola larga en el cálculo", () => {
     const decidida = calcular(lineaDenimValor(8), {}).filas.length;
     expect(decidida).toBeGreaterThan(0);
     const previas: PreviasCalculo = {
-      filas: new Map([[`${CV}#${Y}`, decision({ decidido: 144, origen: "propuesta", propuesta_al_decidir: 144 })]]),
+      filas: new Map([[`${CV}#${Y}`, decision({ decidido: 108, origen: "propuesta", propuesta_al_decidir: 108 })]]),
       tiendas: new Map(),
     };
     const base = entrada({ hechos: [...hechosBase(), ...lineaDenimValor(8)], previas });
     const s2 = calcularProyeccion(base);
-    expect(reg(s2, CV, Y)).toMatchObject({ decidido: 144, vigente: 144 });
+    expect(reg(s2, CV, Y)).toMatchObject({ decidido: 108, vigente: 108 });
     expect(reg(s2, CV, Y).avisos).not.toContain("propuesta_cambio");
+    // Una decisión «tal cual» del método 5 (144) sobrevive al recálculo con el método 6 y queda con propuesta_cambio (la que devuelve 07h §8.1 b).
+    const heredada = calcularProyeccion(
+      entrada({ hechos: [...hechosBase(), ...lineaDenimValor(8)], previas: { filas: new Map([[`${CV}#${Y}`, decision({ decidido: 144, origen: "propuesta", propuesta_al_decidir: 144 })]]), tiendas: new Map() } })
+    );
+    expect(reg(heredada, CV, Y)).toMatchObject({ decidido: 144, propuesto: 108, vigente: 144, origen: "propuesta", propuesta_al_decidir: 144 });
+    expect(reg(heredada, CV, Y).avisos).toContain("propuesta_cambio");
     expect(s2.resumen.filas_para_revision).toBe(1); // la de Y+1 sigue sin decidir
     expect(pendienteDeRevision(reg(s2, CV, Y))).toBe(false);
     expect(pendienteDeRevision(reg(s2, CV, Y + 1))).toBe(true);
@@ -296,15 +308,15 @@ describe("cerrar con filas para revisión (caso 17, regla 37)", () => {
     }));
 
   it("con todo decidido salvo la fila de revisión → 409 filas_sin_decidir que la lista como revision_cola_larga", () => {
-    // Todo lo ≥ umbral queda decidido salvo DENIM × VALOR (144 y 151: la propuesta de una fila de revisión ya es ≥ umbral).
+    // Todo lo ≥ umbral queda decidido salvo DENIM × VALOR (108 y 113: la propuesta de una fila de revisión ya es ≥ umbral).
     const sinRevision = motivoRechazoCerrar({ ...comunes, filasBase: filasBase((c, _a, p) => c !== CV && (p ?? 0) >= 100) });
     expect(sinRevision.ok).toBe(false);
     if (!sinRevision.ok) {
       expect(sinRevision.rechazo.codigo).toBe("filas_sin_decidir");
       const enRevision = sinRevision.filas_sin_decidir?.filter((x) => x.clave === CV) ?? [];
       expect(enRevision.map((x) => [x.anio, x.propuesto, x.motivo])).toEqual([
-        [Y + 1, 151, "revision_cola_larga"],
-        [Y, 144, "revision_cola_larga"],
+        [Y + 1, 113, "revision_cola_larga"],
+        [Y, 108, "revision_cola_larga"],
       ].sort((a, b) => (b[1] as number) - (a[1] as number)));
       expect(sinRevision.total_filas_para_revision).toBe(2);
       expect(sinRevision.rechazo.mensaje).toContain("cola larga con quiebres de stock");
@@ -369,18 +381,18 @@ describe("matriz: para revisión", () => {
 describe("la explicación de una fila para revisión", () => {
   const s = calcular(lineaDenimValor(8));
 
-  it("Y+1 no habla de la demanda corregida como propuesta: dice que la base de Y es la venta corregida por quiebres y que crece con (1 + g)", () => {
+  it("Y+1 no habla de la demanda corregida como propuesta: dice que la cifra de Y lleva la corrección por quiebres y que crece con (1 + g)", () => {
     const sig = reg(s, CV, Y + 1);
     expect(sig.explicacion).not.toContain("La propuesta es la venta corregida");
     expect(sig.explicacion).not.toContain("saldrían");
     expect(sig.explicacion).toContain("× (1 + 5.0 % del Resto provisional, sobre 2026 corregido)");
-    expect(sig.explicacion).toContain("La cifra de 2026 de esta fila es la venta corregida por quiebres de stock (144), no el avance normal");
+    expect(sig.explicacion).toContain("La cifra de 2026 de esta fila lleva la corrección por quiebres de stock en los meses que faltaban (108), no el avance normal");
   });
 
   it("si Javier decide Y, la base de Y+1 ya no es la venta corregida y la frase deja de decirlo", () => {
     const previas: PreviasCalculo = { filas: new Map([[`${CV}#${Y}`, decision({ decidido: 100, origen: "manual", propuesta_al_decidir: 144 })]]), tiendas: new Map() };
     const d = calcularProyeccion(entrada({ hechos: [...hechosBase(), ...lineaDenimValor(8)], previas }));
-    expect(reg(d, CV, Y + 1).explicacion).not.toContain("venta corregida por quiebres");
+    expect(reg(d, CV, Y + 1).explicacion).not.toContain("corrección por quiebres");
   });
 
   it("con poco avance la referencia es la cifra por avance (V ÷ C_k), no el plan anterior; conserva plan_anterior y avance_bajo y la frase lo aclara", () => {
@@ -390,7 +402,8 @@ describe("la explicación de una fila para revisión", () => {
     const porAvance = cierre.referencia_alternativa; // 20 ÷ (2/12) = 120
     expect(porAvance).toBe(120);
     const r = proponerPorDemandaCorregida({ cierre, resultado: { veredicto: "revision", demanda_corregida: 144 }, serie, k: 2, curva: PLANA, factoresMes: UNOS });
-    expect(r).toMatchObject({ propuesto: 144, metodo: "avance", referencia_alternativa: 120 });
+    // Método 6: 20 + round(144 × 10/12) = 140 ≥ 120 (el avance, no el plan anterior, es el piso).
+    expect(r).toMatchObject({ propuesto: 140, metodo: "avance", referencia_alternativa: 120 });
     expect(r.avisos).toContain("plan_anterior");
     // Sin poco avance (sin plan): la referencia es la propia cifra por avance del cierre.
     const normal = proponerCierre({ serie: [10, 10, 10, 10, 10, 10, 10, 10, 10, 0, 0, 0], k: 9, curva: PLANA, factoresMes: UNOS, umbralAvance: 0.3, planAnterior: null });
@@ -469,14 +482,14 @@ describe("decisiones sobre una fila de revisión", () => {
     tiendas: new Map(),
   };
 
-  it("aceptar la propuesta (A_f) o escribir otra cifra conserva el veredicto; la de Y+1 sigue heredándolo", () => {
+  it("aceptar la propuesta (la corregida en el resto del año) o escribir otra cifra conserva el veredicto; la de Y+1 sigue heredándolo", () => {
     const f = fila(s, CV);
     const acepta = aplicarDecision(f, [], Y, { decidido: 0, origen: "propuesta" }, ctx);
-    expect(registroDe(acepta, Y)).toMatchObject({ decidido: 144, origen: "propuesta" });
+    expect(registroDe(acepta, Y)).toMatchObject({ decidido: 108, origen: "propuesta" });
     expect(registroDe(acepta, Y)?.avisos).toContain("revision_cola_larga");
     expect(registroDe(acepta, Y + 1)?.avisos).toContain("revision_cola_larga");
     const otra = aplicarDecision(f, [], Y, { decidido: 90, origen: "manual", nota: "Esa línea no se repone" }, ctx);
-    expect(registroDe(otra, Y)).toMatchObject({ decidido: 90, propuesto: 144 });
+    expect(registroDe(otra, Y)).toMatchObject({ decidido: 90, propuesto: 108 });
     // No se pierde el detalle de disponibilidad guardado en el histórico.
     expect(otra.historico?.cola_larga?.veredicto).toBe("revision");
     // Y+1 se rehace sobre la cifra decidida de Y (90 × 1,05 = 94,5 → 95, bajo el umbral) y hereda el veredicto.
@@ -513,5 +526,195 @@ describe("version_metodo: la proyección calculada con un método anterior queda
     expect(codigos(2)).toEqual(["version_metodo"]);
     expect(codigos(salida.resumen.version_metodo)).toEqual([]);
     expect(codigos(undefined)).toEqual([]);
+  });
+});
+
+// ─── Método 6 (`0.20.0 · M7 i`, ficha 07h §8.1 a y g): RP1 a RP4 y el caso G (todas las cifras inventadas) ───
+
+/** Curva del caso G: `Σ_{m>9} c_m = 0,30` (0,7 repartido en enero–setiembre y 0,1 en cada mes de octubre a diciembre). */
+const CURVA_G = [...Array.from({ length: 9 }, () => 0.7 / 9), 0.1, 0.1, 0.1];
+const SERIE_G = [10, 10, 10, 10, 5, 5, 5, 5, 0, 0, 0, 0]; // vendido 60 hasta setiembre
+/**
+ * El cierre por avance del caso G con `proponerCierre` real (QA de 0.20.0: la ficha decía 80, pero con `k = 9`, `φ = 1`, vendido 60 y resto 0,30 el avance da
+ * 60 + round(60 ÷ 0,7 × 0,3) = 60 + 26 = **86**). El reparto lo rehace la corrección.
+ */
+const cierreG = (o: Partial<ResultadoCierre> = {}, k = 9): ResultadoCierre => ({
+  ...proponerCierre({ serie: SERIE_G, k, curva: CURVA_G, factoresMes: UNOS, umbralAvance: 0.3, planAnterior: null }),
+  ...o,
+});
+/**
+ * La disponibilidad del caso G medida con `disponibilidadFila` real: 10 tiendas, los 12 meses de la ventana, `tcs` tiendas con stock cada mes y `Σu` unidades
+ * repartidas parejo; con curva plana `A_f = Σu ÷ (tcs ÷ 10)`. 4 tiendas → dispon 0,40; 1 tienda → 0,10.
+ */
+const medirG = (tcs: number, af: number, colaLarga = 100) =>
+  disponibilidadFila({
+    disponibilidad: dato(VENTANA, tcs, (af * (tcs / 10)) / 12),
+    ventana: VENTANA,
+    curva: PLANA,
+    factoresMes: () => UNOS,
+    nTiendas: 10,
+    umbrales: { cola_larga: colaLarga, disponibilidad: 0.75 },
+  });
+/** La propuesta del caso G: el veredicto y `A_f` salen de la medición real. */
+const casoG = (tcs: number, af: number, colaLarga = 100) => {
+  const medido = medirG(tcs, af, colaLarga);
+  return { medido, r: proponerPorDemandaCorregida({ cierre: cierreG(), resultado: medido, serie: SERIE_G, k: 9, curva: CURVA_G, factoresMes: UNOS }) };
+};
+const corregirG = (veredicto: "revision" | "bajo_minimo" | "cierra", af: number, cierre = cierreG(), k = 9) =>
+  proponerPorDemandaCorregida({ cierre, resultado: { veredicto, demanda_corregida: af }, serie: SERIE_G, k, curva: CURVA_G, factoresMes: UNOS });
+
+describe("método 6 · RP1 · solo el resto del año", () => {
+  it("S_resto = Σ_{m>k} c_m φ_m (con su Niño); con diciembre publicado es 0", () => {
+    expect(pesoRestoAnio(CURVA_G, 9, UNOS)).toBeCloseTo(0.3, 12);
+    expect(pesoRestoAnio(CURVA_G, 9, [...Array.from({ length: 9 }, () => 1), 1.5, 1, 1])).toBeCloseTo(0.35, 12);
+    expect(pesoRestoAnio(CURVA_G, 12, UNOS)).toBe(0);
+  });
+
+  it("caso G: el cierre real da vendido 60 y porAvance 86 (k = 9, φ = 1, resto 0,30)", () => {
+    const c = cierreG();
+    expect(c).toMatchObject({ vendido: 60, propuesto: 86, metodo: "avance" });
+    expect(c.avance).toBeCloseTo(0.7, 12);
+    expect(porAvanceDe(c)).toBe(86);
+  });
+
+  it("caso G: A_f 400, disponibilidad 0,40 (revision medida) → 60 + round(400 × 0,30) = 180 (con el método 5 daba 400); meses 1..k = real y k+1..12 suman 120", () => {
+    const { medido, r } = casoG(4, 400);
+    expect(medido.veredicto).toBe("revision");
+    expect(medido.dispon).toBeCloseTo(0.4, 12);
+    expect(medido.demanda_corregida).toBeCloseTo(400, 9);
+    expect(r).toMatchObject({ propuesto: 180, metodo: "avance", referencia_alternativa: 86 });
+    expect(r.meses?.slice(0, 9)).toEqual(SERIE_G.slice(0, 9));
+    expect(r.meses?.slice(9).reduce((a, b) => a + b, 0)).toBe(120);
+    expect(r.meses?.reduce((a, b) => a + b, 0)).toBe(180);
+    expect(r.origen_meses?.slice(0, 9).every((o) => o === "real")).toBe(true);
+    expect(r.origen_meses?.slice(9).every((o) => o === "proyectado")).toBe(true);
+  });
+
+  it("con k = 12 (diciembre publicado) la propuesta de una fila en revisión es lo vendido, como el avance", () => {
+    const serie = [10, 10, 10, 10, 5, 5, 5, 5, 0, 0, 0, 0];
+    const cierre = cierreG({}, 12);
+    expect(cierre.propuesto).toBe(60);
+    const r = proponerPorDemandaCorregida({ cierre, resultado: { veredicto: "revision", demanda_corregida: 400 }, serie, k: 12, curva: CURVA_G, factoresMes: UNOS });
+    expect(r.propuesto).toBe(60);
+    expect(r.meses).toEqual(serie);
+  });
+
+  it("en el cálculo completo: la fila para revisión propone 72 + round(144 × 3/12) = 108 y reparte solo octubre–diciembre", () => {
+    const s = calcular(lineaDenimValor(8));
+    const r = reg(s, CV, Y);
+    expect(r.propuesto).toBe(Math.max(96, 72 + Math.round(144 * 0.25)));
+    expect(r.meses?.slice(9).reduce((a, b) => a + b, 0)).toBe((r.propuesto as number) - r.vendido);
+    expect(r.explicacion).toContain("se aplica solo a los meses que faltan");
+  });
+});
+
+describe("método 6 · RP2 · bajo el mínimo no corrige", () => {
+  const meses = VENTANA.slice(0, 9);
+  it("dispon < disponibilidad_minima → bajo_minimo (con A_f sobre el umbral); en el mínimo exacto, la corrección normal", () => {
+    // 6 de 9 tiendas en 9 meses: dispon 0,5, A = 144.
+    expect(medir(dato(meses, 6, 8), { umbrales: { ...UMBRALES, minima: 0.6 } as typeof UMBRALES }).veredicto).toBe("bajo_minimo");
+    expect(medir(dato(meses, 6, 8), { umbrales: { ...UMBRALES, minima: 0.5 } as typeof UMBRALES }).veredicto).toBe("revision");
+    // Por defecto la mínima es 25 %: 0,5 sigue en revisión; 1 tienda de 9 en 9 meses (dispon 0,083) queda bajo el mínimo.
+    expect(DISPONIBILIDAD_MINIMA).toBe(0.25);
+    expect(medir(dato(meses, 6, 8)).veredicto).toBe("revision");
+    expect(medir(dato(meses, 1, 2)).veredicto).toBe("bajo_minimo");
+    // Una mínima mayor que el umbral no puede dejar «revision» por encima del umbral: manda el umbral.
+    expect(medir(dato(VENTANA, 8.1, 4), { umbrales: { ...UMBRALES, minima: 0.95 } as typeof UMBRALES }).veredicto).toBe("cierra");
+  });
+
+  it("caso G: disponibilidad 0,10 (bajo_minimo medido) → propone el avance (86) y guarda round(A_f) como referencia; con poco avance conserva la referencia por avance", () => {
+    const { medido, r } = casoG(1, 400);
+    expect(medido.veredicto).toBe("bajo_minimo");
+    expect(medido.dispon).toBeCloseTo(0.1, 12);
+    expect(r).toMatchObject({ propuesto: 86, metodo: "avance", referencia_alternativa: 400 });
+    expect(avisosColaLarga(medido.veredicto, r.propuesto, 100)).toEqual(["cola_larga", "disponibilidad_bajo_minimo"]);
+    const plan = cierreG({ metodo: "plan_anterior", propuesto: 90, referencia_alternativa: 86, avisos: ["plan_anterior"] });
+    expect(corregirG("bajo_minimo", 400, plan)).toBe(plan);
+  });
+
+  it("avisos: disponibilidad_bajo_minimo siempre (más cola_larga bajo el umbral), nunca revision_cola_larga; no bloquea el cierre salvo por umbral", () => {
+    expect(avisosColaLarga("bajo_minimo", 80, 100)).toEqual(["cola_larga", "disponibilidad_bajo_minimo"]);
+    expect(avisosColaLarga("bajo_minimo", 130, 100)).toEqual(["disponibilidad_bajo_minimo"]);
+    expect(avisosColaLarga("bajo_minimo", null, 100)).toEqual([]);
+    expect(filaBloqueaCierre({ propuesto: 80, decidido: null, avisos: avisosColaLarga("bajo_minimo", 80, 100) }, 100)).toBeNull();
+    expect(filaBloqueaCierre({ propuesto: 130, decidido: null, avisos: avisosColaLarga("bajo_minimo", 130, 100) }, 100)).toBe("umbral");
+  });
+
+  it("en el cálculo: con disponibilidad_minima 0,7 la fila de dispon 0,667 queda bajo el mínimo, propone el avance (96), Y+1 hereda el aviso y no hay filas para revisión", () => {
+    const s = calcular(lineaDenimValor(8), { disponibilidad_minima: 0.7 });
+    const r = reg(s, CV, Y);
+    expect(r).toMatchObject({ propuesto: 96, metodo: "avance", referencia_alternativa: 144 });
+    expect(r.avisos).toEqual(expect.arrayContaining(["cola_larga", "disponibilidad_bajo_minimo"]));
+    expect(r.avisos).not.toContain("revision_cola_larga");
+    expect(fila(s, CV).historico?.cola_larga).toMatchObject({ veredicto: "bajo_minimo", demanda_corregida: 144 });
+    const sig = reg(s, CV, Y + 1);
+    expect(sig.propuesto).toBe(101); // 96 × 1,05 = 100,8
+    expect(sig.avisos).toContain("disponibilidad_bajo_minimo");
+    expect(sig.avisos).not.toContain("revision_cola_larga");
+    expect(s.resumen.filas_para_revision).toBe(0);
+    expect(r.explicacion).toContain("bajo el mínimo de 70.0 %");
+    expect(r.explicacion).toContain("la demanda corregida sería 144 u");
+    // Y+1 bloquea solo por umbral (101 ≥ 100) y se aprueba como cualquier fila.
+    expect(filaBloqueaCierre(sig, 100)).toBe("umbral");
+    expect(filaBloqueaCierre(r, 100)).toBeNull();
+  });
+
+  it("parámetro disponibilidad_minima: 25 % por defecto (también en las proyecciones anteriores), de 0 al umbral de disponibilidad", () => {
+    expect(PARAMETROS_DEFECTO.disponibilidad_minima).toBe(0.25);
+    expect(parametrosDe({ umbral_disponibilidad: 0.75 }).disponibilidad_minima).toBe(0.25);
+    expect(parametrosDe({ disponibilidad_minima: 0.1 }).disponibilidad_minima).toBe(0.1);
+    expect(motivoParametrosDisponibilidad({ umbral_disponibilidad: 0.75, disponibilidad_minima: 0.25 })).toBeNull();
+    expect(motivoParametrosDisponibilidad({ umbral_disponibilidad: 0.75, disponibilidad_minima: 0.75 })).toBeNull();
+    expect(motivoParametrosDisponibilidad({ umbral_disponibilidad: 0.2, disponibilidad_minima: 0.25 })).toContain("no puede superar el umbral de disponibilidad");
+  });
+});
+
+describe("método 6 · RP3 · sin techo, con piso del avance", () => {
+  it("caso G: A_f 1 000 → 60 + 300 = 360 sin recorte (con el método 5 daba 1 000); con umbral de cola larga 50, A_f 50 → 75 < 86 → 86 (el piso del avance)", () => {
+    const mil = casoG(4, 1000);
+    expect(mil.medido.veredicto).toBe("revision");
+    expect(mil.r.propuesto).toBe(360);
+    const cincuenta = casoG(4, 50, 50);
+    expect(cincuenta.medido.veredicto).toBe("revision");
+    expect(cincuenta.r.propuesto).toBe(86);
+    // Con el umbral de 100, A_f 50 no llega a revisión: cierra con quiebres y propone el avance.
+    expect(medirG(4, 50).veredicto).toBe("cierra_con_quiebres");
+  });
+
+  it("ninguna propuesta de revision baja de porAvance (barrido de A_f, k y curvas)", () => {
+    for (const af of [0, 1, 10, 50, 100, 250, 400, 1000, 10_000]) {
+      for (const k of [1, 3, 6, 9, 11, 12]) {
+        const cierre = cierreG({}, k);
+        const r = corregirG("revision", af, cierre, k);
+        expect(r.propuesto as number).toBeGreaterThanOrEqual(porAvanceDe(cierre) as number);
+        expect(r.propuesto as number).toBeGreaterThanOrEqual(cierre.vendido);
+      }
+    }
+  });
+
+  it("no existe techo: ni parámetro multiplo_max_cola_larga en parametrosDe ni aviso de techo (estático sobre cola-larga.ts y tipos-api.ts)", () => {
+    expect(Object.keys(parametrosDe({})).some((k) => k.includes("multiplo"))).toBe(false);
+    for (const archivo of ["src/lib/proyeccion/cola-larga.ts", "src/lib/proyeccion/tipos-api.ts"]) {
+      const texto = readFileSync(archivo, "utf8");
+      expect(texto).not.toMatch(/multiplo_max/);
+      expect(texto).not.toMatch(/techo_cola_larga|cola_larga_techo|tope_cola_larga/);
+    }
+  });
+});
+
+describe("método 6 · RP4 · Y+1 por B2 sobre el vigente de Y", () => {
+  it("la propuesta de Y+1 es la de B2 sobre el vigente de Y (misma función): bajar Y baja Y+1", () => {
+    const s = calcular(lineaDenimValor(8));
+    const f = fila(s, CV);
+    expect(reg(s, CV, Y + 1).propuesto).toBe(Math.round(108 * 1.05));
+    const ctx: ContextoModelo = { anio: Y, k: 9, crecimiento_pct_defecto: 5, umbral_cola_larga: 100, rampa_maduracion: [1, 1, 1], nombresCurva: new Map(), mismasSiguiente: new Set(["T1", "T6", "T2"]), tiendas: new Map() };
+    // Recalcular B2 sobre lo guardado da lo mismo que el cálculo.
+    expect(registroDe(recalcularBaseSiguiente(f, [], ctx), Y + 1)?.propuesto).toBe(reg(s, CV, Y + 1).propuesto);
+    // Una decisión de Y más alta (la heredada del método 5) sube Y+1; volver a la propuesta la baja.
+    const alta = aplicarDecision(f, [], Y, { decidido: 144, origen: "manual" }, ctx);
+    expect(registroDe(alta, Y + 1)?.propuesto).toBe(151);
+    const devuelta = aplicarDecision(alta, [], Y, { decidido: null, origen: "propuesta" }, ctx);
+    expect(registroDe(devuelta, Y + 1)?.propuesto).toBe(113);
+    expect(registroDe(devuelta, Y + 1)?.avisos).toContain("revision_cola_larga");
   });
 });
