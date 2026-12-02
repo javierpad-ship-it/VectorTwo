@@ -112,6 +112,7 @@ async function cargar(d: Db, e: EntradaContextoStock, cargaId: string): Promise<
   const unidadDe = (id: string) => config.unidadDe.get(id) ?? id;
   const resolver: ResolverMarcas = { unidadDeMarca: unidadDe, agrupacionDeMarca: (id) => config.marcas.get(unidadDe(id))?.agrupacion_marca_id ?? null };
   const nombreMarca = new Map(c.gml.estado.marcas.map((m) => [m.id, m.nombre]));
+  const marcaDe = (id: string | null): string | null => (id ? (nombreMarca.get(id) ?? null) : null);
 
   // Stock de `k'` por GML × agrupación (CD + tiendas activas, sin negativos).
   const mes = stockPorFila(stockJson.data, config);
@@ -147,7 +148,7 @@ async function cargar(d: Db, e: EntradaContextoStock, cargaId: string): Promise<
         compra_numero: cand.compra_numero,
         numero_oc: ocs.data.get(cand.compra_id) ?? null,
         embarque: codigos.length ? codigos.join(", ") : null,
-        marca: cand.marca_id ? (nombreMarca.get(cand.marca_id) ?? null) : null,
+        marca: marcaDe(cand.marca_parte_id) ?? marcaDe(cand.marca_id),
         gml: e.nombreGml(f.gml_id),
         estado: estadoLogistico({
           estadoCompra: cand.estado,
@@ -199,6 +200,18 @@ const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "
 const nombreMes = (m: string): string => `${MESES[Number(m.slice(5, 7)) - 1] ?? m.slice(5, 7)} de ${m.slice(0, 4)}`;
 const u = (n: number): string => `${n.toLocaleString("es-PE")} u`;
 
+/**
+ * Nota de los meses puente cuya venta no se descuenta (§5.6), o `null` si no hay. Sin proyección en trabajo, porque no hay de dónde leerla; con
+ * proyección, porque ningún registro suyo trae esos meses (no son de `Y` ni de `Y+1`).
+ */
+export function notaPuente(meses: readonly string[], hayProyeccion: boolean, anio: number): string | null {
+  if (meses.length === 0) return null;
+  const lista = meses.map(nombreMes).join(", ");
+  return hayProyeccion
+    ? `La venta proyectada de ${lista} aún no se descuenta: la proyección de ${anio} no trae esos meses.`
+    : `No se descuenta la venta proyectada de ${lista}: no hay proyección en trabajo del año que la traiga.`;
+}
+
 /** El rótulo de la columna (§5.6): el mes en curso suma lo recibido pero no descuenta su venta. */
 export const rotuloStock = (hoy: string): string => `Stock hoy (est.): incluye lo recibido en ${nombreMes(hoy.slice(0, 7))}; no descuenta la venta de ${nombreMes(hoy.slice(0, 7))}.`;
 
@@ -215,6 +228,8 @@ export function stockDeLamina(a: {
   ventaPuente: readonly HechoAgrupacion[];
   /** Meses puente cuya venta no se pudo descontar. */
   puenteSinVenta: readonly string[];
+  /** Hay proyección en trabajo del año (cambia el motivo de la nota de `puenteSinVenta`). */
+  hayProyeccion: boolean;
   esInfantil: boolean;
 }): { cabecera: StockLaminaApi; porAgrupacion: Map<string, StockAgrupacion> } | null {
   const c = a.contexto;
@@ -237,8 +252,12 @@ export function stockDeLamina(a: {
     avisoInfantil: infantil,
   });
   const notas: string[] = [];
-  if (a.puenteSinVenta.length) notas.push(`No se descuenta la venta proyectada de ${a.puenteSinVenta.map(nombreMes).join(", ")}: no hay proyección en trabajo del año que la traiga.`);
-  if (c.sinReparto.lineas > 0) notas.push(`Hay ${c.sinReparto.lineas} lote(s) sin reparto guardado (${u(c.sinReparto.unidades)} pendientes en todas las compras): no se reparten por línea y no están en estas llegadas.`);
+  const nota = notaPuente(a.puenteSinVenta, a.hayProyeccion, a.anio);
+  if (nota) notas.push(nota);
+  if (c.sinReparto.lineas > 0) {
+    const lotes = c.sinReparto.lineas === 1 ? "1 lote" : `${c.sinReparto.lineas} lotes`;
+    notas.push(`${u(c.sinReparto.unidades)} de ${lotes} sin reparto guardado (en todas las compras): no se reparten por agrupación y no están en estas llegadas.`);
+  }
   if (c.sinClave.lineas > 0 || c.sinClave.stock > 0) notas.push(`Unidades sin agrupación de marca resoluble (no se reparten): ${u(c.sinClave.unidades)} por llegar y ${u(c.sinClave.stock)} de stock, en toda la cadena.`);
   if (r.fuera_de_tabla.stock_hoy > 0 || r.fuera_de_tabla.llegadas > 0) notas.push(`De agrupaciones inactivas (fuera de la tabla): ${u(r.fuera_de_tabla.stock_hoy)} de stock y ${u(r.fuera_de_tabla.llegadas)} por llegar.`);
   if (infantil) notas.push("Las compras infantiles aún no tienen subgénero en Vector2: no aparecen llegadas.");

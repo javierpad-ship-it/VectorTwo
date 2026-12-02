@@ -129,6 +129,7 @@ const cand = (p: Partial<EntregaCandidata> & Pick<EntregaCandidata, "periodo" | 
   proveedor_nombre: "Proveedor Norte",
   estado: "confirmada",
   marca_id: null,
+  marca_parte_id: null,
   agrupacion_marca_id: null,
   tallas: "ambas",
   ...p,

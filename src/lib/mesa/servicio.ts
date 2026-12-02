@@ -8,7 +8,7 @@ import type { TiendaMaestro } from "@/lib/curvas/tipos";
 import { CacheDireccion } from "@/lib/direccion/cache";
 import { leerMaestros, type MaestrosDireccion } from "@/lib/direccion/contexto";
 import { PLAZO_COLA_VENTA_MS, respuestaColaLlena, semaforoVenta } from "@/lib/direccion/semaforo";
-import { listarProyeccionesDb, type ProyeccionDb } from "@/lib/proyeccion/consultas";
+import { leerMesesDeAnio, listarProyeccionesDb, type ProyeccionDb } from "@/lib/proyeccion/consultas";
 import { falla, fallaDb, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { leerVentaSeguimiento } from "@/lib/seguimiento/consultas";
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -81,7 +81,7 @@ import {
   type VentaCubetas,
 } from "./motor";
 import { leerContextoStock, stockDeLamina, vaciarCacheStockMesa, type ContextoStock } from "./servicio-stock";
-import { mesesPuente, rangoPuente, type HechoAgrupacion } from "./stock";
+import { mesesPuente, puenteSinVentaDe, rangoPuente, ventaDeMeses, type HechoAgrupacion } from "./stock";
 import { aperturasDeLamina, aperturasPorGml, clasificarTiendasMesa, vector2Lamina, vigenteTiendaSiguiente, type TiendasMesa } from "./tiendas";
 import type {
   AgrupacionLaminaApi,
@@ -503,7 +503,8 @@ export async function leerOpciones(q: { anio?: number }, actor: ActorMesa): Prom
   if (r.respuesta) return r;
   const ctx = r.data;
   const d = db();
-  const [anios, laminas, vinculos] = await Promise.all([leerAniosConCorridas(d), leerLaminas(d), leerVinculos(d)]);
+  // El contexto de stock (cacheado 60 s y compartido con las láminas) solo para el aviso infantil global (§3.1); si falla, sin aviso.
+  const [anios, laminas, vinculos, stock] = await Promise.all([leerAniosConCorridas(d), leerLaminas(d), leerVinculos(d), contextoStockDe(ctx)]);
   if (anios.error) return fallaBase(anios.error, "leer los años");
   if (laminas.error) return fallaBase(laminas.error, "leer las láminas");
   if (vinculos.error) return fallaBase(vinculos.error, "leer los GML de las láminas");
@@ -514,6 +515,7 @@ export async function leerOpciones(q: { anio?: number }, actor: ActorMesa): Prom
   if (!hayMotor) avisos.push(aviso("sin_corrida_motor", t));
   else if (mesNuevo) avisos.push(aviso("mes_nuevo", t, mesCorto(ctx.kPrimaHoy)));
   if (ctx.vigente && !ctx.soloLectura && ctx.vigente.huella_cargas !== huellaCargas(cargasDelRango(ctx, ctx.anio, ctx.kPrimaHoy))) avisos.push(aviso("cargas_cambiaron", t, mesCorto(ctx.kPrimaHoy)));
+  if ((stock.data?.pendientesInfantilSinSubgenero ?? 0) > 0) avisos.push(aviso("compras_infantil_sin_subgenero", t));
 
   // GML con venta en Y−1 o Y sin lámina activa (con los valores de la corrida de referencia: sin lectura de venta extra).
   const gmlSinLamina: OpcionesMesaApi["gml_sin_lamina"] = [];
@@ -800,12 +802,25 @@ export type PrecargaMesa = {
   grupos: (GrupoGmleDb & { equivalencias: number })[];
   /** `mesa_vector2` de todos los GML con el puente (o `null` sin proyección). */
   v2: Vector2Leido | null;
+  /** Venta de los meses puente de `Y+1` de todos los GML (`leerMesesDeAnio` + `ventaDeMeses`; vacía si no hay). */
+  ventaPuenteSiguiente: HechoAgrupacion[];
   venta: VentaPorGml;
   agrupaciones: { id: string; nombre: string }[];
   stock: ContextoStock | null;
 };
 
-/** Meses puente (§5.6) y el rango que se le pide a `mesa_vector2` (solo los del año mirado). */
+/**
+ * Venta de los meses puente de `Y+1` (§5.6) con las filas de `Y+1` de la proyección mirada (`mesa_vector2` solo suma `Y`). Vacía si no hay meses
+ * de `Y+1` en el puente (no lee nada).
+ */
+export async function ventaPuenteSiguiente(d: Db, proyeccionId: string, anio: number, meses: readonly string[], gmlIds: readonly string[] | null): Promise<Salida<HechoAgrupacion[]>> {
+  if (meses.length === 0 || (gmlIds !== null && gmlIds.length === 0)) return listo([]);
+  const r = await leerMesesDeAnio(d, proyeccionId, anio + 1, gmlIds);
+  if (r.error) return fallaBase(r.error, "leer la venta proyectada de los meses puente");
+  return listo(ventaDeMeses(r.data, meses));
+}
+
+/** Meses puente (§5.6) y el rango que se le pide a `mesa_vector2` (los de `Y`; los de `Y+1` van por `ventaPuenteSiguiente`). */
 export function puenteDe(ctx: Pick<Ctx, "kPrimaHoy" | "hoy" | "anio">): ReturnType<typeof rangoPuente> {
   return rangoPuente(mesesPuente(ctx.kPrimaHoy, ctx.hoy), ctx.anio);
 }
@@ -872,6 +887,12 @@ export async function cargarLamina(ctx: Ctx, id: string, o: { proyeccion?: strin
     const enLamina = new Set(gmlIds);
     filasV2 = pre ? v2.filas.filter((f) => enLamina.has(f.gml_id)) : v2.filas;
     ventaPuente = v2.puente.filter((x) => enLamina.has(x.gml_id)).map((x) => ({ gml_id: x.gml_id, agrupacion_marca_id: x.agrupacion_marca_id, unidades: x.u }));
+    if (pre) ventaPuente.push(...pre.ventaPuenteSiguiente.filter((x) => enLamina.has(x.gml_id)));
+    else {
+      const vs = await ventaPuenteSiguiente(d, proy.data.id, ctx.anio, pu.siguiente, gmlIds);
+      if (vs.respuesta) return vs;
+      ventaPuente.push(...vs.data);
+    }
   }
   const activas = laminas.data.filter((l) => l.activo);
   return listo({
@@ -892,7 +913,7 @@ export async function cargarLamina(ctx: Ctx, id: string, o: { proyeccion?: strin
     proyeccion: proy.data,
     filasV2,
     ventaPuente,
-    puenteSinVenta: proy.data ? pu.fuera : [...pu.dentro, ...pu.fuera],
+    puenteSinVenta: puenteSinVentaDe(pu, proy.data !== null),
     luis: luisDe(lamina, plan.data, activas),
     grupos: grupos.data,
   });
@@ -1033,8 +1054,10 @@ export async function detalleDe(c: LaminaCargada, comparar: boolean, pre?: Preca
     unidadesSiguiente: unidades,
     ventaPuente: c.ventaPuente,
     puenteSinVenta: c.puenteSinVenta,
+    hayProyeccion: c.proyeccion !== null,
     esInfantil: genero?.grupo === "infantil",
   });
+  if (st?.cabecera.aviso_infantil) avisosExtra.push(aviso("compras_infantil_sin_subgenero", ctx.texto));
   const totalesAnio = [0, 1, 2].map((i) => amIds.reduce((s, a) => s + Math.max(0, ventaLamina.get(a)?.[i] ?? 0), 0));
   const agrupaciones: AgrupacionLaminaApi[] = ams.data.map((a) => {
     const v = ventaLamina.get(a.id) ?? [0, 0, 0];

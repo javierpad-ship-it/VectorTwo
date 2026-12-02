@@ -1,8 +1,9 @@
 import { fallaDb, falla, listo, type Salida } from "@/lib/proyeccion/servicio-base";
 import { leerAgrupacionesActivas, leerGruposGmle, leerLaminas, leerPlanLuis, leerVector2, leerVinculos, type Vector2Leido } from "./consultas";
 import { ordenarLista } from "./laminas";
+import { puenteSinVentaDe, type HechoAgrupacion } from "./stock";
 import { parametrosMotorDe } from "./motor";
-import { cargarLamina, contextoStockDe, db, detalleDe, leerCtx, proyeccionMirada, puenteDe, ventaPorAgrupacion, type PrecargaMesa } from "./servicio";
+import { cargarLamina, contextoStockDe, db, detalleDe, leerCtx, proyeccionMirada, puenteDe, ventaPorAgrupacion, ventaPuenteSiguiente, type PrecargaMesa } from "./servicio";
 import { rotuloStock } from "./servicio-stock";
 import type { LaminaDetalleApi, LaminaExportarApi, MesaExportarApi } from "./tipos-api";
 import type { ExportarQuery } from "./esquemas";
@@ -67,9 +68,14 @@ export async function exportarMesa(q: ExportarQuery): Promise<Salida<MesaExporta
     if (v.error) return fallaDb(v.error, "mesa: leer Vector2");
     v2 = v.data ?? { proyeccion: null, filas: [], q_sin_stock: new Map(), puente: [] };
   } else if (proy.data) v2 = { proyeccion: null, filas: [], q_sin_stock: new Map(), puente: [] };
-  const [venta, stock] = await Promise.all([ventaPorAgrupacion(ctx, gmlIds), contextoStockDe(ctx)]);
+  const [venta, stock, siguiente] = await Promise.all([
+    ventaPorAgrupacion(ctx, gmlIds),
+    contextoStockDe(ctx),
+    proy.data ? ventaPuenteSiguiente(d, proy.data.id, ctx.anio, pu.siguiente, gmlIds) : Promise.resolve(listo<HechoAgrupacion[]>([])),
+  ]);
   if (venta.respuesta) return venta;
   if (stock.respuesta) return stock;
+  if (siguiente.respuesta) return siguiente;
 
   const pre: PrecargaMesa = {
     laminas: laminas.data,
@@ -77,6 +83,7 @@ export async function exportarMesa(q: ExportarQuery): Promise<Salida<MesaExporta
     plan: plan.data,
     grupos: grupos.data,
     v2,
+    ventaPuenteSiguiente: siguiente.data,
     venta: venta.data,
     agrupaciones: ams.data.map((a) => ({ id: a.id, nombre: a.nombre })),
     stock: stock.data,
@@ -101,7 +108,7 @@ export async function exportarMesa(q: ExportarQuery): Promise<Salida<MesaExporta
     generado_at: new Date().toISOString(),
     corrida: ref ? { id: ref.id, k_prima: String(ref.k_prima).slice(0, 7), origen: ref.origen === "prototipo" ? "prototipo" : "motor", parametros: ref.origen === "motor" ? parametrosMotorDe(ref.parametros) : null } : null,
     proyeccion: proy.data ? { id: proy.data.id, nombre: proy.data.nombre, calculado_at: proy.data.calculado_at } : null,
-    stock: stock.data ? { k_prima: stock.data.kPrima, hoy: stock.data.hoy, puente: [...stock.data.puente], puente_sin_venta: proy.data ? pu.fuera : [...pu.dentro, ...pu.fuera], rotulo: rotuloStock(stock.data.hoy) } : null,
+    stock: stock.data ? { k_prima: stock.data.kPrima, hoy: stock.data.hoy, puente: [...stock.data.puente], puente_sin_venta: puenteSinVentaDe(pu, proy.data !== null), rotulo: rotuloStock(stock.data.hoy) } : null,
     agrupaciones: pre.agrupaciones,
     laminas: salida,
   });

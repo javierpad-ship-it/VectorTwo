@@ -70,7 +70,7 @@ import {
   type PrototipoLeido,
 } from "../src/app/(app)/administracion/mesa-importar/vista";
 import { detalle, detalleAprobada, ID, lista, mesa, opciones, PARAMETROS, Y } from "./mesa.pantalla.fixture";
-import { agrupacionEnCero, hojasMesa, nombreArchivoMesa } from "@/lib/mesa/excel";
+import { agrupacionEnCero, celdaSegura, hojasMesa, nombreArchivoMesa } from "@/lib/mesa/excel";
 import { cobertura } from "@/lib/mesa/stock";
 import {
   coberturaTotalViva,
@@ -696,6 +696,16 @@ describe("Excel de la mesa (§8)", () => {
     expect(urlExportar({ anio: null, grupo: "hombre", proyeccion: null })).toBe("/api/mesa/exportar?grupo=hombre");
     expect(urlExportar({ anio: Y, grupo: "infantil", proyeccion: ID.PROY })).toBe(`/api/mesa/exportar?anio=${Y}&grupo=infantil&proyeccion=${ID.PROY}`);
     expect(nombreArchivoMesa(Y)).toBe(`mesa-decision-${Y + 1}.xlsx`);
+  });
+  it("seguridad: un texto que empieza por = + - @ (o tab/CR) sale con apóstrofo; números, nulos y el resto, igual", () => {
+    for (const t of ["=HYPERLINK(\"x\")", "+1", "-2", "@SUMA(A1)", "\tx", "\rx"]) expect(celdaSegura(t)).toBe(`'${t}`);
+    expect(celdaSegura("Se sigue a Claudio.")).toBe("Se sigue a Claudio.");
+    expect(celdaSegura(-5)).toBe(-5);
+    expect(celdaSegura(null)).toBeNull();
+    const e = exportar();
+    const conFormula = { ...e, laminas: e.laminas.map((l) => ({ ...l, titulo: "=1+1" })) };
+    const cab = hojasMesa(conFormula).plan[0] as string[];
+    expect(hojasMesa(conFormula).plan[1][cab.indexOf("Lámina")]).toBe("'=1+1");
   });
   it("cinco hojas en orden: plan, tiendas, agrupaciones, gmle, notas", () => {
     expect(Object.keys(hojasMesa(exportar()))).toEqual(["plan", "tiendas", "agrupaciones", "gmle", "notas"]);

@@ -12,13 +12,15 @@ import {
   estadoLogistico,
   llegadasDe,
   mesesPuente,
+  puenteSinVentaDe,
   rangoPuente,
   stockHoy,
   stockLamina,
+  ventaDeMeses,
   type CandidataLlegada,
   type EntradaStockLamina,
 } from "@/lib/mesa/stock";
-import { stockDeLamina, type ContextoStock } from "@/lib/mesa/servicio-stock";
+import { notaPuente, stockDeLamina, type ContextoStock } from "@/lib/mesa/servicio-stock";
 import { AGR_M8, COMPRA, LINEA, MARCA_M8, NODO_M8, registrosC12, registrosC20Lote, type RegistrosCompra } from "./compras.fixture";
 import { RESOLVER } from "./flujo.soporte";
 
@@ -68,9 +70,32 @@ describe("meses puente (§5.6)", () => {
   it("cruza de año", () => {
     expect(mesesPuente("2026-11", "2027-02-10")).toEqual(["2026-12", "2027-01"]);
   });
-  it("el rango para mesa_vector2 solo lleva los meses del año mirado; los demás quedan sin venta", () => {
-    expect(rangoPuente(["2026-12", "2027-01"], 2026)).toEqual({ rango: { desde: "2026-12-01", hasta: "2026-12-01" }, dentro: ["2026-12"], fuera: ["2027-01"] });
-    expect(rangoPuente([], 2026)).toEqual({ rango: null, dentro: [], fuera: [] });
+  it("el rango para mesa_vector2 lleva los meses de Y; los de Y+1 van aparte (misma proyección) y los demás quedan sin venta", () => {
+    expect(rangoPuente(["2026-12", "2027-01"], 2026)).toEqual({ rango: { desde: "2026-12-01", hasta: "2026-12-01" }, dentro: ["2026-12"], siguiente: ["2027-01"], fuera: [] });
+    expect(rangoPuente(["2027-01", "2027-02"], 2025)).toEqual({ rango: null, dentro: [], siguiente: [], fuera: ["2027-01", "2027-02"] });
+    expect(rangoPuente([], 2026)).toEqual({ rango: null, dentro: [], siguiente: [], fuera: [] });
+  });
+  it("hallazgo QA: k' = diciembre y hoy en febrero → enero de Y+1 se descuenta con las filas de Y+1 de la misma proyección", () => {
+    const pu = rangoPuente(mesesPuente("2026-12", "2027-02-05"), 2026);
+    expect(pu).toEqual({ rango: null, dentro: [], siguiente: ["2027-01"], fuera: [] });
+    expect(puenteSinVentaDe(pu, true)).toEqual([]);
+    expect(puenteSinVentaDe(pu, false)).toEqual(["2027-01"]);
+    const filas = [
+      { gml_id: G1, agrupacion_marca_id: ALFA, meses: [70, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+      { gml_id: G1, agrupacion_marca_id: ALFA, meses: [30, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+      { gml_id: G1, agrupacion_marca_id: BETA, meses: [0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+      { gml_id: G1, agrupacion_marca_id: BETA, meses: null },
+    ];
+    expect(ventaDeMeses(filas, pu.siguiente)).toEqual([{ gml_id: G1, agrupacion_marca_id: ALFA, unidades: 100 }]);
+    expect(ventaDeMeses(filas, ["2027-01", "2027-02"])).toEqual([
+      { gml_id: G1, agrupacion_marca_id: ALFA, unidades: 115 },
+      { gml_id: G1, agrupacion_marca_id: BETA, unidades: 9 },
+    ]);
+  });
+  it("la nota distingue «sin proyección» de «mes que la proyección no trae»", () => {
+    expect(notaPuente([], false, 2026)).toBeNull();
+    expect(notaPuente(["2027-01"], false, 2026)).toBe("No se descuenta la venta proyectada de enero de 2027: no hay proyección en trabajo del año que la traiga.");
+    expect(notaPuente(["2027-01"], true, 2025)).toBe("La venta proyectada de enero de 2027 aún no se descuenta: la proyección de 2025 no trae esos meses.");
   });
 });
 
@@ -221,13 +246,13 @@ describe("stockDeLamina (cabecera y notas)", () => {
     pendientesInfantilSinSubgenero: 0,
   };
   it("rótulo honesto del mes en curso, totales y nota de lotes sin reparto", () => {
-    const r = stockDeLamina({ contexto, anio: 2026, gmlIds: [G1], agrupaciones: [ALFA], unidadesSiguiente: new Map([[ALFA, 1200]]), ventaPuente: [{ gml_id: G1, agrupacion_marca_id: ALFA, unidades: 40 }], puenteSinVenta: [], esInfantil: false });
+    const r = stockDeLamina({ contexto, anio: 2026, gmlIds: [G1], agrupaciones: [ALFA], unidadesSiguiente: new Map([[ALFA, 1200]]), ventaPuente: [{ gml_id: G1, agrupacion_marca_id: ALFA, unidades: 40 }], puenteSinVenta: [], hayProyeccion: true, esInfantil: false });
     expect(r?.cabecera.rotulo).toBe("Stock hoy (est.): incluye lo recibido en diciembre de 2026; no descuenta la venta de diciembre de 2026.");
     expect(r?.cabecera.total).toEqual({ stock_hoy: 200, llegadas_dic: 120, llegadas_siguiente: 0, cobertura: 3.2 });
-    expect(r?.cabecera.notas.some((n) => n.includes("1 lote(s) sin reparto"))).toBe(true);
+    expect(r?.cabecera.notas).toContain("300 u de 1 lote sin reparto guardado (en todas las compras): no se reparten por agrupación y no están en estas llegadas.");
   });
   it("sin contexto (sin stock publicado) → null", () => {
-    expect(stockDeLamina({ contexto: null, anio: 2026, gmlIds: [G1], agrupaciones: [ALFA], unidadesSiguiente: new Map(), ventaPuente: [], puenteSinVenta: [], esInfantil: false })).toBeNull();
+    expect(stockDeLamina({ contexto: null, anio: 2026, gmlIds: [G1], agrupaciones: [ALFA], unidadesSiguiente: new Map(), ventaPuente: [], puenteSinVenta: [], hayProyeccion: true, esInfantil: false })).toBeNull();
   });
 });
 

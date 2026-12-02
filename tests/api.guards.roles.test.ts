@@ -414,7 +414,7 @@ describe("07j: /api/mesa (guards reales)", () => {
   const enviar = async (ruta: string, metodo: "POST" | "PATCH", cuerpo = "{}") =>
     (await modulo(ruta))[metodo](new NextRequest(url(ruta), { method: metodo, body: cuerpo, headers: { "content-type": "application/json" } }), ctx);
 
-  const LECTURAS = ["", "opciones", "estado", "laminas/[id]", "laminas/[id]/versiones"] as const;
+  const LECTURAS = ["", "opciones", "estado", "laminas/[id]", "laminas/[id]/versiones", "exportar"] as const;
   const DECIDIR = [
     ["corridas", "POST"],
     ["laminas/[id]", "PATCH"],
@@ -465,6 +465,7 @@ describe("07j: /api/mesa (guards reales)", () => {
     for (const rol of ["admin", "planner"]) {
       estado.rol = rol;
       expect((await leer("", "?grupo=otro")).status, rol).toBe(400);
+      expect((await leer("exportar", "?grupo=otro")).status, rol).toBe(400);
       expect((await leer("opciones", "?anio=hola")).status, rol).toBe(400);
       expect((await leer("laminas/[id]", "?comparar=otra")).status, rol).toBe(400);
       for (const [r, m] of DECIDIR) expect((await enviar(r, m)).status, `${rol} ${r}`).toBe(400);

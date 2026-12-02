@@ -53,6 +53,11 @@ export type EntregaCandidata = {
   proveedor_nombre: string;
   estado: CompraRegistro["estado"];
   marca_id: string | null;
+  /**
+   * Unidad de marca de ESTA parte de la entrega: la de la línea en una específica y la de la fila del reparto en un lote (donde `marca_id` es
+   * nulo). La usa la ventana de llegadas de la mesa (07j §4.4.6); el flujo de M8 no la lee.
+   */
+  marca_parte_id: string | null;
   agrupacion_marca_id: string | null;
   tallas: LineaRegistro["tallas"];
 };
@@ -246,6 +251,7 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
           proveedor_nombre: compra.proveedor_nombre,
           estado: compra.estado,
           marca_id: linea.marca_id,
+          marca_parte_id: p.marca_id,
           agrupacion_marca_id: linea.agrupacion_marca_id,
           tallas: linea.tallas,
         });

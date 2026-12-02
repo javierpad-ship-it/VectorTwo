@@ -5,7 +5,7 @@ import type { EstadoLogistico, LineaLlegadaApi } from "./tipos-api";
 /**
  * Stock y llegadas de la mesa de decisión (ficha 07j §5.6, decisión 188; spec §6). PURO: sin base ni reloj (`hoy` entra como parámetro, en hora
  * de Lima). El servidor (`servicio-stock.ts`) lee el stock publicado con el reparto del flujo de M8 (`stockPorFila`), las compras con
- * `leerRegistrosCompras` y `ingresosPorFila` (los dos con `estados`, B4), la venta de los meses puente con `mesa_vector2` y los embarques; aquí
+ * `leerRegistrosCompras` y `ingresosPorFila` (los dos con `estados`, B4), la venta de los meses puente con `mesa_vector2` (meses de `Y`) y `leerMesesDeAnio` (meses de `Y+1`) y los embarques; aquí
  * solo se suma y se clasifica.
  *
  *  - Stock hoy (est.) = `max(0, stock(k') + recepciones de (k', mes(hoy)] − venta proyectada de los meses puente k'+1 … mes(hoy)−1)`, por
@@ -38,14 +38,51 @@ export function mesesPuente(kPrima: string, hoy: string): string[] {
 }
 
 /**
- * Los meses puente cuya venta proyectada se puede leer de la proyección del año `anio` (`mesa_vector2` solo suma meses de `Y`) como rango
- * `{ desde, hasta }` (primer día de cada mes) para la función; `fuera`: los que no (de otro año): su venta no se descuenta y la pantalla lo dice.
+ * Reparte los meses puente según de dónde sale su venta proyectada en la proyección del año `anio`:
+ *  - `dentro` (meses de `Y`): `mesa_vector2` los suma; `rango` es lo que se le pide (primer día de cada mes).
+ *  - `siguiente` (meses de `Y+1`, p. ej. enero cuando `k'` = diciembre): la MISMA proyección trae las filas de `Y+1` con sus `meses`; el servidor
+ *    los suma en TypeScript (`ventaDeMeses`), porque `mesa_vector2` solo suma `Y`.
+ *  - `fuera`: ningún registro de la proyección los trae (otro año): su venta no se descuenta y la pantalla lo dice.
  */
-export function rangoPuente(meses: readonly string[], anio: number): { rango: { desde: string; hasta: string } | null; dentro: string[]; fuera: string[] } {
-  const dentro = meses.filter((m) => Number(m.slice(0, 4)) === anio);
-  const fuera = meses.filter((m) => Number(m.slice(0, 4)) !== anio);
-  return { rango: dentro.length ? { desde: `${dentro[0]}-01`, hasta: `${dentro[dentro.length - 1]}-01` } : null, dentro, fuera };
+export function rangoPuente(
+  meses: readonly string[],
+  anio: number
+): { rango: { desde: string; hasta: string } | null; dentro: string[]; siguiente: string[]; fuera: string[] } {
+  const anioDe = (m: string) => Number(m.slice(0, 4));
+  const dentro = meses.filter((m) => anioDe(m) === anio);
+  const siguiente = meses.filter((m) => anioDe(m) === anio + 1);
+  const fuera = meses.filter((m) => anioDe(m) !== anio && anioDe(m) !== anio + 1);
+  return { rango: dentro.length ? { desde: `${dentro[0]}-01`, hasta: `${dentro[dentro.length - 1]}-01` } : null, dentro, siguiente, fuera };
 }
+
+/** Registro de un año de una fila de la proyección con su reparto mensual (12 enteros; `null` si no lo tiene). */
+export type MesesFila = { gml_id: string; agrupacion_marca_id: string; meses: readonly (number | null)[] | null };
+
+/**
+ * Venta proyectada de unos meses (`aaaa-mm`, todos del año de los registros) por GML × agrupación: Σ `meses[mes − 1]` de cada registro, sin
+ * tuplas en cero (lo mismo que hace `mesa_vector2` con los meses de `Y`).
+ */
+export function ventaDeMeses(filas: readonly MesesFila[], meses: readonly string[]): HechoAgrupacion[] {
+  const indices = meses.map((m) => Number(m.slice(5, 7)) - 1).filter((i) => i >= 0 && i < 12);
+  const suma = new Map<string, HechoAgrupacion>();
+  for (const f of filas) {
+    if (!f.meses) continue;
+    let u = 0;
+    for (const i of indices) u += Number(f.meses[i] ?? 0) || 0;
+    if (u === 0) continue;
+    const k = `${f.gml_id}|${f.agrupacion_marca_id}`;
+    const hay = suma.get(k);
+    if (hay) hay.unidades += u;
+    else suma.set(k, { gml_id: f.gml_id, agrupacion_marca_id: f.agrupacion_marca_id, unidades: u });
+  }
+  return [...suma.values()].filter((h) => h.unidades !== 0).sort((a, b) => a.gml_id.localeCompare(b.gml_id) || a.agrupacion_marca_id.localeCompare(b.agrupacion_marca_id));
+}
+
+/**
+ * Meses puente cuya venta NO se descuenta: todos si no hay proyección en trabajo; con proyección, solo los que ningún registro trae (`fuera`).
+ */
+export const puenteSinVentaDe = (pu: Pick<ReturnType<typeof rangoPuente>, "dentro" | "siguiente" | "fuera">, hayProyeccion: boolean): string[] =>
+  hayProyeccion ? [...pu.fuera] : [...pu.dentro, ...pu.siguiente, ...pu.fuera];
 
 /** Recepción que entra al puente: registrada DESPUÉS de `k'` (la de `k'` o antes ya está en el stock publicado) y hasta el mes de hoy. */
 export const esRecepcionPuente = (periodo: string, kPrima: string, hoy: string): boolean => periodo > kPrima && periodo <= mesDe(hoy);
