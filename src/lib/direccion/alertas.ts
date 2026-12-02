@@ -367,7 +367,8 @@ export function alertasAperturaSinHistoria(aperturas: readonly { tienda_id: stri
 
 // ─── Cómo se decidió ───
 
-const CLASES_SIN_CAMBIAR = ["lote", "ia", "propuesta"] as const;
+/** `mesa` (07j E2) queda FUERA: es una decisión humana por lámina, no un «aceptado sin cambiar» (I16). */
+export const CLASES_SIN_CAMBIAR = ["lote", "ia", "propuesta"] as const;
 
 /**
  * `origen_decisiones`: siempre que haya decisiones en el año siguiente. Importante si lo ACEPTADO SIN CAMBIAR (`lote` + `ia` + `propuesta`; no cuentan
@@ -375,16 +376,20 @@ const CLASES_SIN_CAMBIAR = ["lote", "ia", "propuesta"] as const;
  * `UMBRAL_DIA_PICO` o más de los registros decididos; si no, informativa.
  */
 export function alertaOrigenDecisiones(d: DecisionesSql, anioSiguiente: number): AlertaApi[] {
-  const clases = ["lote", "ia", "propuesta", "manual", "escalada", "sin_decidir"] as const;
-  const total = clases.reduce((a, c) => a + d[c].u, 0);
-  const decididos = clases.filter((c) => c !== "sin_decidir").reduce((a, c) => a + d[c].n, 0);
+  const clases = ["mesa", "lote", "ia", "propuesta", "manual", "escalada", "sin_decidir"] as const;
+  // `mesa` falta en una base sin la `0046`: se toma como 0.
+  const cuenta = (c: (typeof clases)[number]) => d[c] ?? { n: 0, u: 0 };
+  const total = clases.reduce((a, c) => a + cuenta(c).u, 0);
+  const decididos = clases.filter((c) => c !== "sin_decidir").reduce((a, c) => a + cuenta(c).n, 0);
   if (decididos === 0) return [];
   const sinCambiar = CLASES_SIN_CAMBIAR.reduce((a, c) => a + d[c].u, 0);
   const parteSinCambiar = total > 0 ? sinCambiar / total : 0;
   const partePico = d.dia_pico ? d.dia_pico.n / decididos : 0;
   const masiva = parteSinCambiar >= UMBRAL_DECISION_MASIVA && partePico >= UMBRAL_DIA_PICO;
   const de = (u: number) => (total > 0 ? `${Math.round((u / total) * 100)} %` : "0 %");
+  const mesaU = cuenta("mesa").u;
   const partes = [
+    mesaU !== 0 ? `${de(mesaU)} en la mesa de decisión` : null,
     d.lote.u !== 0 ? `${de(d.lote.u)} aceptado en bloque` : null,
     d.ia.u !== 0 ? `${de(d.ia.u)} aceptado de la IA` : null,
     d.propuesta.u !== 0 ? `${de(d.propuesta.u)} tal cual la propuesta` : null,

@@ -843,6 +843,7 @@ export function armarFilasSinAtribuir(o: {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const ETIQUETA_CLASE: Record<ClaseDecision, string> = {
+  mesa: "Mesa de decisión",
   lote: "en bloque",
   ia: "IA",
   propuesta: "aceptada tal cual",
@@ -850,7 +851,7 @@ const ETIQUETA_CLASE: Record<ClaseDecision, string> = {
   escalada: "escalada por tienda",
   sin_decidir: "sin decidir",
 };
-const CLASES: ClaseDecision[] = ["lote", "ia", "propuesta", "manual", "escalada", "sin_decidir"];
+export const CLASES: ClaseDecision[] = ["mesa", "lote", "ia", "propuesta", "manual", "escalada", "sin_decidir"];
 
 export function decisionesDeAnio(anio: number, d: DecisionesSql): DecisionesAnioApi {
   const total = CLASES.reduce((a, c) => a + (d[c]?.u ?? 0), 0);
