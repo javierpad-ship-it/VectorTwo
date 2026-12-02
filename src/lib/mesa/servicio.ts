@@ -66,7 +66,7 @@ import {
 } from "./decisiones";
 import { MIN_NOTA_MESA, parametrosMotorSchema, type AjustesCuerpo, type AprobarCuerpo, type CorridaCuerpo, type EditarLaminaCuerpo, type EstadoQuery, type LaminaQuery, type MesaQuery, type RetirarCuerpo } from "./esquemas";
 import { cifraDeFuente, cifrasLamina, fuentesDistintas, totalAperturas, totalVigenteSiguiente, type CifrasLamina } from "./fuentes";
-import { avisosTamano, catalogoInicializado, coincideBusqueda, grupoPantallaDe, laminasConAprobacionVigente, mezclaMundos, NOMBRES_GRUPO, ordenarLista, umbralOtras, ventaDeCubetas, ventaDeValores } from "./laminas";
+import { ajustesOtraComposicion, avisosTamano, catalogoInicializado, coincideBusqueda, grupoPantallaDe, laminasConAprobacionVigente, mezclaMundos, NOMBRES_GRUPO, ordenarLista, umbralOtras, ventaDeCubetas, ventaDeValores } from "./laminas";
 import { mixBase, mixEfectivo, mixPorGml, repartirPorPesos, unidadesPorMix, unidadesPorMixLamina, type VentaTrienal } from "./mix";
 import {
   aniosSinHistoria,
@@ -83,6 +83,7 @@ import {
   type TemporadaGml,
   type VentaCubetas,
 } from "./motor";
+import { candadoTomado, conCandadoMesa, liberarCandados, ocupado, siCandadoLibre } from "./candado";
 import { asegurarGmlEnLaminas, type EntradaOtras } from "./servicio-otras";
 import { leerContextoStock, stockDeLamina, vaciarCacheStockMesa, type ContextoStock } from "./servicio-stock";
 import { mesesPuente, puenteSinVentaDe, rangoPuente, ventaDeMeses, type HechoAgrupacion } from "./stock";
@@ -136,15 +137,13 @@ export function vaciarCachesMesa(): void {
   vaciarCacheStockMesa();
   cacheCorrida.vaciar();
   cacheVenta.vaciar();
-  enCurso.clear();
+  liberarCandados();
 }
 
 const COLA_LLENA = { cola_llena: true } as const;
 type ColaLlena = typeof COLA_LLENA;
 const esColaLlena = (e: unknown): e is ColaLlena => e === COLA_LLENA;
 
-/** Corridas en curso en este proceso por año (`409 calculo_en_curso`). */
-const enCurso = new Set<number>();
 
 // ─── Respuestas ───
 
@@ -246,7 +245,7 @@ export async function proyeccionMirada(ctx: Ctx, pedida: string | null | undefin
 
 // ─── Lecturas cacheadas ───
 
-async function valoresDeCorrida(id: string): Promise<Salida<CorridaLeida>> {
+export async function valoresDeCorrida(id: string): Promise<Salida<CorridaLeida>> {
   const r = await cacheCorrida.obtener<PostgrestError>(id, () => leerValoresCorrida(db(), { corrida_id: id, gml_ids: null, lamina_ids: null }));
   if (r.error) return fallaBase(r.error, "leer los valores de la corrida");
   if (!r.data) return fallaInterna("leer la corrida");
@@ -507,8 +506,7 @@ export async function leerOpciones(q: { anio?: number }, actor: ActorMesa): Prom
   if (r.respuesta) return r;
   const ctx = r.data;
   const d = db();
-  // El contexto de stock (cacheado 60 s y compartido con las láminas) solo para el aviso infantil global (§3.1); si falla, sin aviso.
-  const [anios, laminas, vinculos, stock] = await Promise.all([leerAniosConCorridas(d), leerLaminas(d), leerVinculos(d), contextoStockDe(ctx)]);
+  const [anios, laminas, vinculos] = await Promise.all([leerAniosConCorridas(d), leerLaminas(d), leerVinculos(d)]);
   if (anios.error) return fallaBase(anios.error, "leer los años");
   if (laminas.error) return fallaBase(laminas.error, "leer las láminas");
   if (vinculos.error) return fallaBase(vinculos.error, "leer los GML de las láminas");
@@ -519,7 +517,6 @@ export async function leerOpciones(q: { anio?: number }, actor: ActorMesa): Prom
   if (!hayMotor) avisos.push(aviso("sin_corrida_motor", t));
   else if (mesNuevo) avisos.push(aviso("mes_nuevo", t, mesCorto(ctx.kPrimaHoy)));
   if (ctx.vigente && !ctx.soloLectura && ctx.vigente.huella_cargas !== huellaCargas(cargasDelRango(ctx, ctx.anio, ctx.kPrimaHoy))) avisos.push(aviso("cargas_cambiaron", t, mesCorto(ctx.kPrimaHoy)));
-  if ((stock.data?.pendientesInfantilSinSubgenero ?? 0) > 0) avisos.push(aviso("compras_infantil_sin_subgenero", t));
 
   // «Todo GML en una lámina» (regla de Javier, 2026-12-02): los GML con venta en Y−1 o Y sin lámina activa se agregan solos a la «Otras» de su género
   // (con los valores de la corrida de referencia: sin lectura de venta extra; las filas de la proyección se miran al recalcular Claudio y al
@@ -538,15 +535,14 @@ export async function leerOpciones(q: { anio?: number }, actor: ActorMesa): Prom
     if (o.respuesta) return o;
     let escrito = false;
     const hayQueEscribir = o.data.plan.crear.length > 0 || o.data.plan.agregar.length > 0;
-    if (!ctx.soloLectura && hayQueEscribir && !enCurso.has(ctx.anio)) {
-      enCurso.add(ctx.anio);
-      try {
-        o = await asegurarGmlEnLaminas(d, { ...entrada, simular: false });
-      } finally {
-        enCurso.delete(ctx.anio);
+    if (!ctx.soloLectura && hayQueEscribir) {
+      // Candado compartido (E1c, R-C8): si catálogo, importador, «Darle lámina propia» o Claudio están en marcha, se salta sin error.
+      const escrita = await siCandadoLibre(ctx.anio, () => asegurarGmlEnLaminas(d, { ...entrada, simular: false }));
+      if (escrita !== null) {
+        o = escrita;
+        if (o.respuesta) return o;
+        escrito = true;
       }
-      if (o.respuesta) return o;
-      escrito = true;
     }
     if (o.data.agregados > 0) avisos.push(aviso("gml_agregados_a_otras", t, String(o.data.agregados)));
     if (escrito && (o.data.creadas.length > 0 || o.data.agregados > 0)) {
@@ -619,9 +615,7 @@ export async function crearCorrida(cuerpo: CorridaCuerpo, actor: ActorMesa): Pro
   if (ventanaIncompleta(m, p)) return conflicto(MENSAJES.ventana_incompleta, "ventana_incompleta");
   const faltan = mesesFaltantes(ctx.anio, m, ctx.publicados);
   if (faltan.length > 0) return conflicto(MENSAJES.mes_faltante(faltan.slice(0, 6).map(mesCorto).join(", ")), "mes_faltante", 409, { meses: faltan });
-  if (enCurso.has(ctx.anio)) return conflicto(MENSAJES.calculo_en_curso, "calculo_en_curso");
-  enCurso.add(ctx.anio);
-  try {
+  return conCandadoMesa(ctx.anio, async (): Promise<Salida<{ corrida: CorridaApi; status: 200 | 201 }>> => {
     const inicio = Date.now();
     const d = db();
     const leida = await semaforoVenta.conPermiso(PLAZO_COLA_VENTA_MS, () => leerVentaMotor(d, { anio: ctx.anio, k_prima: `${k}-01`, cubetas: cubetasDe(ctx.anio, m, p) }));
@@ -686,9 +680,7 @@ export async function crearCorrida(cuerpo: CorridaCuerpo, actor: ActorMesa): Pro
     const repetida = g.data.repetida === true;
     const aOtras = { agregados: otras.data.agregados, sin_lamina: otras.data.plan.bloqueados.length + otras.data.plan.en_lamina_retirada.length };
     return listo({ corrida: { ...corridaApi(fila, fila.id), repetida, gml_a_otras: aOtras }, status: repetida ? 200 : 201 });
-  } finally {
-    enCurso.delete(ctx.anio);
-  }
+  });
 }
 
 // ─── Lista (§3.1 GET /api/mesa) ───
@@ -955,6 +947,13 @@ export async function cargarLamina(ctx: Ctx, id: string, o: { proyeccion?: strin
   });
 }
 
+/** El resumen de lista de UNA lámina (lo devuelven «Darle lámina propia» y el catálogo para refrescar la pantalla). */
+export async function resumenDeLamina(ctx: Ctx, id: string): Promise<Salida<LaminaResumenApi>> {
+  const c = await cargarLamina(ctx, id, {});
+  if (c.respuesta) return c;
+  return listo(armarResumen(resumibleDe(c.data)).resumen);
+}
+
 function resumibleDe(c: LaminaCargada): Resumible {
   return {
     ctx: c.ctx,
@@ -1093,7 +1092,9 @@ export async function detalleDe(c: LaminaCargada, comparar: boolean, pre?: Preca
     hayProyeccion: c.proyeccion !== null,
     esInfantil: genero?.grupo === "infantil",
   });
-  if (st?.cabecera.aviso_infantil) avisosExtra.push(aviso("compras_infantil_sin_subgenero", ctx.texto));
+  // E1c (§3.4): el aviso de compras infantiles sin subgénero se retira (la base tiene los cinco subgéneros y ninguna compra activa sin género).
+  const otraComp = ajustesOtraComposicion(c.versiones, c.gmlIds);
+  if (otraComp) avisosExtra.push(aviso("ajustes_otra_composicion", ctx.texto, `de la versión ${otraComp.version} (${otraComp.antes} GML antes, ${otraComp.ahora} ahora)`));
   const totalesAnio = [0, 1, 2].map((i) => amIds.reduce((s, a) => s + Math.max(0, ventaLamina.get(a)?.[i] ?? 0), 0));
   const agrupaciones: AgrupacionLaminaApi[] = ams.data.map((a) => {
     const v = ventaLamina.get(a.id) ?? [0, 0, 0];
@@ -1456,7 +1457,19 @@ async function decidir(id: string, cuerpo: AjustesCuerpo | AprobarCuerpo, modo: 
       foto,
     };
   }
-  const g = await registrarDecision(db(), registro);
+  // E1c (R-P4): aprobar una lámina cuyos ajustes se guardaron con otra composición exige confirmarlo.
+  if (modo === "aprobacion" && !(cuerpo as AprobarCuerpo).confirmo_composicion && ajustesOtraComposicion(L.versiones, L.gmlIds))
+    return conflicto(MENSAJES.composicion_sin_confirmar, "composicion_sin_confirmar");
+  // E1c (R-C8): aprobar o guardar ajustes de una «Otras» toma el candado de la mesa (no mientras catálogo, importación o «Darle lámina propia»
+  // cambian su composición).
+  const registrar = () => registrarDecision(db(), registro);
+  let g: Awaited<ReturnType<typeof registrarDecision>>;
+  if (L.lamina.es_otras) {
+    if (candadoTomado(ctx.anio)) return ocupado();
+    const conCandado = await conCandadoMesa(ctx.anio, async () => listo(await registrar()));
+    if (conCandado.respuesta) return conCandado;
+    g = conCandado.data;
+  } else g = await registrar();
   if (g.error) return fallaBase(g.error, "registrar la decisión");
   if (!g.data) return fallaInterna("registrar la decisión");
   if (typeof g.data.codigo === "string") return mapearCodigoRegistro(g.data, ctx);

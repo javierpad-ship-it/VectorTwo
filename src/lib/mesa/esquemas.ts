@@ -136,6 +136,8 @@ const aprobarForma = z.strictObject(
     /** Lo que vio quien aprueba; `aperturas[t] = null` = sin Vector2 de esa apertura (I7). */
     visto: z.strictObject({ cierre: visto, siguiente: visto, aperturas: z.record(uuid, entero.nullable()) }, estricto),
     nota: nota.nullable(),
+    /** E1c (R-P4): confirma aprobar una lámina con el aviso `ajustes_otra_composicion` (si falta, `409 composicion_sin_confirmar`). */
+    confirmo_composicion: z.boolean().optional(),
   },
   estricto
 );
@@ -314,6 +316,46 @@ export const importarSchema = z.strictObject(
   estricto
 );
 export type ImportarCuerpo = z.infer<typeof importarSchema>;
+
+// ─── E1c · catálogo desde Vector2, deshacer y «Darle lámina propia» (ficha «Láminas desde Vector2», §3.2) ───
+
+/** Umbral de lámina propia (u vendidas en tiendas en `Y−1`): confirmado por Javier (2026-12-02); el campo del catálogo SIEMPRE arranca aquí. */
+export const UMBRAL_LAMINA_PROPIA = 500;
+const umbralLamina = z.int("Escribe un número entero de 100 en adelante.").min(100, "El umbral mínimo es 100 u.").max(100_000, "El umbral máximo es 100 000 u.");
+const huella64 = z.string().length(64, "La huella de la vista previa no es válida.");
+
+/** GML «por crecimiento en Y» que el admin DESMARCÓ (salen premarcados; R-C11). Va también en la vista previa: entra en su huella. */
+const excluirCrecimiento = z.array(uuid).max(400, "Se desmarcan hasta 400 GML a la vez.").default([]);
+export const catalogoSchema = z.strictObject({ anio: anioMesa.optional(), umbral: umbralLamina.default(UMBRAL_LAMINA_PROPIA), excluir_crecimiento: excluirCrecimiento }, estricto);
+export type CatalogoCuerpo = z.infer<typeof catalogoSchema>;
+export const crearCatalogoSchema = z.strictObject(
+  {
+    anio: anioMesa.optional(),
+    umbral: umbralLamina.default(UMBRAL_LAMINA_PROPIA),
+    huella_previa: huella64,
+    confirmo: z.literal(true, "Marca «Revisé la vista previa»."),
+    excluir_crecimiento: excluirCrecimiento,
+  },
+  estricto
+);
+export type CrearCatalogoCuerpo = z.infer<typeof crearCatalogoSchema>;
+export const deshacerCatalogoSchema = z.strictObject(
+  {
+    anio: anioMesa.optional(),
+    simular: z.boolean(),
+    /** Sin `lamina_ids`: todas las deshacibles. */
+    lamina_ids: z.array(slugLamina).max(400, "Se deshacen hasta 400 láminas a la vez.").optional(),
+    huella_previa: huella64.optional(),
+  },
+  estricto
+);
+export type DeshacerCatalogoCuerpo = z.infer<typeof deshacerCatalogoSchema>;
+/** «Darle lámina propia» (§5.3): un GML de una «Otras». */
+export const laminaPropiaSchema = z.strictObject(
+  { anio: anioMesa, gml_id: uuid, version_vista: z.int().min(0), confirmo_ajustes: z.boolean().default(false) },
+  estricto
+);
+export type LaminaPropiaCuerpo = z.infer<typeof laminaPropiaSchema>;
 
 // ─── Query strings (§3.1) ───
 

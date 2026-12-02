@@ -41,6 +41,8 @@ const NIVEL: Record<CodigoAvisoMesa, "info" | "atencion"> = {
   gml_agregados_a_otras: "info",
   mesa_sin_laminas: "atencion",
   mes_nuevo: "atencion",
+  ajustes_otra_composicion: "atencion",
+  importada_claudio_prototipo: "info",
 };
 
 const ap = (c: ContextoTexto): string => c.apertura ?? "la apertura";
@@ -115,6 +117,10 @@ function textoBase(codigo: CodigoAvisoMesa, c: ContextoTexto, extra: string | un
       return "La mesa todavía no tiene láminas: el admin debe crearlas o importarlas.";
     case "mes_nuevo":
       return `Hay un mes nuevo publicado${extra ? ` (${extra})` : ""}: recalcular Claudio.`;
+    case "ajustes_otra_composicion":
+      return `Los ajustes${extra ? ` ${extra}` : ""} se guardaron con otros GML: revísalos antes de aprobar.`;
+    case "importada_claudio_prototipo":
+      return `Se aprobó con el Claudio del prototipo; las tiendas que no se ajustaron se repartieron con el Claudio de Vector2${extra ? ` de ${extra}` : ""} para cuadrar con lo aprobado.`;
   }
 }
 
@@ -162,7 +168,7 @@ export const MENSAJES = {
   mes_faltante: (meses: string) => `Faltan meses publicados en Venta y stock (${meses}): publícalos antes de recalcular Claudio.`,
   ventana_incompleta: "Todavía no hay meses suficientes en el año para las ventanas del motor: espera a que se publique el mes que falta.",
   sin_venta: "No hay venta publicada de tiendas para correr el motor.",
-  calculo_en_curso: "Otra persona está recalculando Claudio en este momento. Espera un minuto y vuelve a intentarlo.",
+  calculo_en_curso: "Hay otro cálculo de la mesa en marcha (Claudio, catálogo o importación): espera unos segundos y vuelve a intentarlo.",
   vista_previa_distinta: "Los datos cambiaron desde la vista previa: vuelve a revisarla antes de importar.",
   usuarios_sin_perfil: "Asigna un perfil a cada usuario del prototipo antes de importar.",
   destino_invalido: (gml: string) => `El destino del GML mal clasificado «${gml}» debe ser otro GML de la misma lámina.`,
@@ -171,6 +177,24 @@ export const MENSAJES = {
   nada_nuevo: "No había nada nuevo que importar.",
   perfil_no_valido: "Tu usuario no puede decidir en la mesa (perfil inactivo o sin rol admin o planner). Pide a un admin que lo revise.",
   composicion_cambio: "Los GML de la lámina cambiaron mientras la mirabas. Recarga para ver su composición actual.",
+  // ─── E1c · catálogo, «Darle lámina propia» e importación de decisiones ───
+  sin_corrida_catalogo: "Recalcula Claudio antes de crear las láminas: el catálogo usa la venta de la corrida vigente.",
+  sin_corrida_importar: "Recalcula Claudio antes de importar: las tiendas no ajustadas se reparten con la corrida vigente.",
+  vista_previa_distinta_catalogo: "La venta, el árbol o las láminas cambiaron desde la vista previa: vuelve a revisarla.",
+  conflicto_reintentar: "Otra persona cambió las láminas a la vez: vuelve a intentarlo.",
+  demasiado_grande_catalogo: (n: number) => `El catálogo crearía ${n} vínculos de una vez (máximo 2 000): sube el umbral o crea por partes.`,
+  catalogo_repetido: "No había láminas nuevas que crear.",
+  deshacer_repetido: "No había láminas del catálogo que deshacer.",
+  sin_catalogo: "Crea las láminas desde Vector2 primero.",
+  archivo_datos_json: "Este archivo es el datos.json del prototipo: ya no se importa. Sube el archivo de decisiones.",
+  archivo_sin_anio: "El archivo no dice de qué año son las decisiones.",
+  archivo_anios_mezclados: "Las decisiones del archivo son de años distintos: sube un archivo de un solo año.",
+  no_es_otras: "Solo se le da lámina propia a un GML de una Otras líneas menores: para mover GML entre láminas usa la composición (E3a).",
+  gml_no_esta: "Ese GML ya no está en esta Otras líneas menores: recarga la lámina.",
+  otras_aprobada: (otras: string) => `Retira primero la aprobación de ${otras}: si no, se escribirían dos veces las unidades de este GML.`,
+  ajustes_sin_confirmar: (otras: string) =>
+    `${otras} tiene ajustes por tienda guardados: son cifras absolutas y, sin este GML, quedarán repartidas entre los GML que siguen. Confirma que los revisarás antes de aprobarla.`,
+  composicion_sin_confirmar: "Los ajustes de esta lámina se guardaron con otros GML: confirma que los revisaste antes de aprobarla.",
   /** El importador recibe un archivo de un año que no es el de la mesa abierta. */
   anio_archivo: (archivo: number, abierta: number): string =>
     archivo < abierta

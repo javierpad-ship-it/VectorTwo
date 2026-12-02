@@ -29,7 +29,7 @@ const TABLAS = ["laminas", "lamina_gml", "lamina_grupos_gmle", "lamina_grupo_equ
 const FUNCIONES = ["mesa_venta_motor", "mesa_vector2", "guardar_corrida_mesa", "mesa_leer_corrida", "mesa_estado_laminas", "registrar_decision_lamina", "importar_mesa_prototipo"];
 
 describe("guards de /api/mesa", () => {
-  it("hay rutas y cada handler empieza con su guard: importar con requireAdmin, el resto con requirePlanner; ninguna con requireUser", () => {
+  it("hay rutas y cada handler empieza con su guard: importar y catálogo con requireAdmin, el resto con requirePlanner; ninguna con requireUser", () => {
     expect(api.length).toBeGreaterThanOrEqual(11);
     for (const f of api) {
       const crudo = readFileSync(path.join(RAIZ, f.ruta), "utf8");
@@ -39,7 +39,7 @@ describe("guards de /api/mesa", () => {
         const cuerpo = cuerpoDeFuncion(limpio, m);
         if (cuerpo === null) continue;
         metodos += 1;
-        const esperado = f.ruta.startsWith("src/app/api/mesa/importar/") ? "requireAdmin" : "requirePlanner";
+        const esperado = f.ruta.startsWith("src/app/api/mesa/importar/") || f.ruta.startsWith("src/app/api/mesa/catalogo/") ? "requireAdmin" : "requirePlanner";
         expect(primeraSentencia(cuerpo), `${m} ${f.ruta}`).toMatchObject({ tipo: "guard", guard: esperado });
       }
       expect(metodos, f.ruta).toBeGreaterThan(0);
@@ -74,12 +74,20 @@ describe("escrituras", () => {
     expect([...consultas.matchAll(/\.rpc\(\s*"([a-z0-9_]+)"/g)].map((m) => m[1]).sort()).toEqual([...FUNCIONES].sort());
   });
   it("escrituras directas de consultas.ts: el update de nota, orden o activo de una lámina, los dos insert de «todo GML en una lámina» y el update de activo de lamina_gml", () => {
-    expect(consultas.match(/\.(insert|update|upsert|delete)\(/g)).toEqual([".update(", ".insert(", ".insert(", ".update("]);
+    // E1c (sin migración): crear láminas en lote, insertar vínculos con rol, desactivar una lámina, subir `version_composicion` y crear grupos de
+    // GMLE «por definir». Nada de delete ni upsert.
+    expect(consultas.match(/\.(insert|update|upsert|delete)\(/g)).toEqual([".update(", ".insert(", ".insert(", ".update(", ".insert(", ".insert(", ".update(", ".update(", ".insert("]);
+    expect(consultas).toMatch(/from\("lamina_grupos_gmle"\)\.insert\(/);
     expect(consultas).toMatch(/from\("lamina_gml"\)\.update\(\{ activo \}\)/);
     expect(consultas).toMatch(/from\("laminas"\)\.update\(/);
     // Regla de Javier (2026-12-02): crear la «Otras líneas menores» de un género y agregarle GML sin lámina. Nada de delete ni upsert.
     expect(consultas).toMatch(/from\("laminas"\)\.insert\(/);
     expect(consultas).toMatch(/from\("lamina_gml"\)\.insert\(/);
+  });
+  it("R57 · una sola implementación de «mover un GML»: solo servicio-composicion.ts llama a desactivarVinculos", () => {
+    const llaman = src.filter((f) => f.ruta !== CONSULTAS && /\bdesactivarVinculos\(/.test(f.texto)).map((f) => f.ruta);
+    expect(llaman).toEqual(["src/lib/mesa/servicio-composicion.ts"]);
+    for (const r of ["src/lib/mesa/servicio-catalogo.ts"]) expect(lib.find((f) => f.ruta === r)?.texto ?? "", r).toMatch(/\bmoverGml\(/);
   });
   it("el listado de versiones no trae la foto (solo leerFotoDecision la lee)", () => {
     const columnas = /COLUMNAS_DECISION =\s*"([^"]+)"/.exec(consultas)?.[1] ?? "";

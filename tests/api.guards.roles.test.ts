@@ -421,8 +421,10 @@ describe("07j: /api/mesa (guards reales)", () => {
     ["laminas/[id]/ajustes", "POST"],
     ["laminas/[id]/aprobar", "POST"],
     ["laminas/[id]/retirar", "POST"],
+    ["laminas/[id]/lamina-propia", "POST"],
   ] as const;
-  const IMPORTAR = ["importar", "importar/previsualizar"] as const;
+  // E1c (R52): catálogo, deshacer e importador son solo admin; «Darle lámina propia» va con DECIDIR (admin y planner; el comprador recibe 403).
+  const IMPORTAR = ["importar", "importar/previsualizar", "catalogo", "catalogo/previsualizar", "catalogo/deshacer"] as const;
 
   it("las escrituras de la mesa están en el recorrido y exigen rol", () => {
     const mesa = CASOS.filter((c) => c.ruta.startsWith("mesa/")).map((c) => `${c.metodo} ${c.ruta}`).sort();
@@ -431,6 +433,10 @@ describe("07j: /api/mesa (guards reales)", () => {
         "POST mesa/corridas/route.ts",
         "POST mesa/importar/previsualizar/route.ts",
         "POST mesa/importar/route.ts",
+        "POST mesa/catalogo/route.ts",
+        "POST mesa/catalogo/previsualizar/route.ts",
+        "POST mesa/catalogo/deshacer/route.ts",
+        "POST mesa/laminas/[id]/lamina-propia/route.ts",
         "PATCH mesa/laminas/[id]/route.ts",
         "POST mesa/laminas/[id]/ajustes/route.ts",
         "POST mesa/laminas/[id]/aprobar/route.ts",
@@ -472,7 +478,7 @@ describe("07j: /api/mesa (guards reales)", () => {
       expect(estado.tablasTocadas, rol).toEqual([]);
     }
     estado.rol = "admin";
-    for (const r of IMPORTAR) expect((await enviar(r, "POST")).status, r).toBe(400);
+    for (const r of IMPORTAR) expect((await enviar(r, "POST", r.startsWith("catalogo") ? '{"umbral":50}' : "{}")).status, r).toBe(400);
     expect(estado.tablasTocadas).toEqual([]);
   });
 });

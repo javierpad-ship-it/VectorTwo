@@ -92,7 +92,7 @@ export async function asegurarGmlEnLaminas(d: Db, e: EntradaOtras): Promise<Sali
     if (otras.length > 0 && alcance.some((g) => !conLamina.has(g.gml_id))) {
       const dec = await leerDecisionesDeLaminas(d, otras);
       if (dec.error) return fallaDb(dec.error, "mesa: leer las decisiones de las «Otras»");
-      for (const id of laminasConAprobacionVigente(dec.data)) bloqueadas.add(id);
+      for (const id of laminasConAprobacionVigente(dec.data, e.anio)) bloqueadas.add(id);
     }
     const plan = planOtras({ alcance, conLamina, laminas: todas, codigoGenero: e.codigoGenero, bloqueadas, enRetirada });
     if (e.simular || (plan.crear.length === 0 && plan.agregar.length === 0)) return listo({ plan, agregados: 0, creadas, sin_catalogo: false });

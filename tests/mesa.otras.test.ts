@@ -392,15 +392,15 @@ describe("H3 · H4 · H5 · M2", () => {
     }
   });
 
-  it("H5: una «Otras» aprobada en un año anterior (sin retiro) tampoco recibe GML", async () => {
+  it("E1c (I3, R-C3): una «Otras» aprobada en un año ya cerrado NO bloquea: recibe el GML (solo bloquea la aprobación del año de la mesa)", async () => {
     expect((await recalcular()).s).toBe(201);
     const ref = base.corridas.find((c) => c.origen === "motor")!;
     base.decisiones.push(decision("otras-urbano", 2025, 1, "aprobacion", ref.id));
     base.valoresMotor.get(ref.id)!.push(valor(CAS_POLERAS, 40, 25));
     vaciarCachesMesa();
     const o = await opciones();
-    expect(vinculoDe(CAS_POLERAS)).toBeNull();
-    expect(o.j.data.gml_sin_lamina).toEqual([expect.objectContaining({ gml_id: CAS_POLERAS })]);
+    expect(vinculoDe(CAS_POLERAS)).toBe("otras-urbano");
+    expect(o.j.data.gml_sin_lamina).toEqual([]);
   });
 
   it("M2/H8: en el archivo único, las entradas no objeto se ignoran con nota y cada objeto tiene que parecer decisión", () => {

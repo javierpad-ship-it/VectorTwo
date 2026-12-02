@@ -32,7 +32,7 @@ export const PARAMETROS_MOTOR_DEFECTO: ParametrosMotorMesa = {
   meses_ventana_corta: 2,
   ritmo_nueva: "resto_red",
   redondeo: "mitad_arriba",
-  umbral_otras: { adultos: 300, infantil: 500 },
+  umbral_otras: { adultos: 500, infantil: 500 },
 };
 
 export const NOMBRES_CUBETAS = ["y23", "y24", "y25", "H25", "W25", "R25", "I25", "C25", "H26", "W26", "C26", "A"] as const;

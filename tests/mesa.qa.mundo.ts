@@ -71,6 +71,8 @@ export const base = {
   gmlProyeccion: [] as string[],
   llamadas: [] as string[],
   reloj: 0,
+  /** E1c: simula que el insert de vínculos falla (compensación de moverGml). */
+  fallarInsertarVinculo: false,
 };
 const ahora = () => new Date(Date.parse("2026-12-02T15:00:00Z") + ++base.reloj * 1000).toISOString();
 
@@ -93,6 +95,7 @@ export function reiniciar(escenario: string) {
   base.decisiones = [];
   base.gmlProyeccion = [];
   base.llamadas = [];
+  base.fallarInsertarVinculo = false;
   base.proyecciones = [
     { id: PROY, nombre: "Trabajo dic-26", activo: true, estado: "en_trabajo", anio_en_curso: 2026, updated_at: "2026-12-01T10:00:00Z", calculado_at: "2026-12-01T09:00:00Z" },
   ];
@@ -189,6 +192,68 @@ export const consultasFalsas = {
     base.llamadas.push(`cambiarActivoVinculos:${activo}:${n}`);
     return ok(n);
   },
+  // ─── E1c ───
+  crearLaminas: async (_d: unknown, filas: Fila[]) => {
+    base.llamadas.push(`crearLaminas:${filas.map((f) => f.id).join(",")}`);
+    const dup = (l: Fila) =>
+      base.laminas.some(
+        (x) =>
+          x.id === l.id ||
+          (l.es_otras && x.activo && x.es_otras && x.genero_id === l.genero_id) ||
+          (!l.es_otras && x.activo && !x.es_otras && x.genero_id === l.genero_id && x.mundo_id === l.mundo_id && String(x.titulo).toUpperCase() === String(l.titulo).toUpperCase())
+      );
+    if (filas.some(dup)) return { data: [], error: { code: "23505", message: "duplicate key", details: "", hint: "" } };
+    const nuevas = filas.map((l) => ({ id: l.id, genero_id: l.genero_id, mundo_id: l.mundo_id, titulo: l.titulo, es_otras: l.es_otras, nota: l.nota, luis_grupo: null, orden: null, origen: "mesa", dividida_de: null, version_composicion: 1, activo: true }));
+    base.laminas.push(...nuevas);
+    return ok(nuevas.map((x) => ({ ...x })));
+  },
+  insertarVinculos: async (_d: unknown, filas: Fila[]) => {
+    const hechos: string[] = [];
+    for (const f of filas) {
+      if (base.fallarInsertarVinculo || base.vinculos.some((v) => v.activo && v.gml_id === f.gml_id)) continue;
+      base.vinculos.push({ id: randomUUID(), lamina_id: f.lamina_id, gml_id: f.gml_id, rol: f.rol, destino_gml_id: f.destino_gml_id, activo: true, updated_at: ahora() });
+      hechos.push(f.gml_id);
+    }
+    base.llamadas.push(`insertarVinculos:${hechos.length}`);
+    return ok(hechos);
+  },
+  desactivarVinculos: async (_d: unknown, ids: string[]) => {
+    let n = 0;
+    for (const v of base.vinculos) if (ids.includes(v.id) && v.activo) { v.activo = false; v.updated_at = ahora(); n++; }
+    base.llamadas.push(`desactivarVinculos:${n}`);
+    return ok(n);
+  },
+  reactivarVinculo: async (_d: unknown, id: string) => {
+    const v = base.vinculos.find((x) => x.id === id);
+    if (!v || base.vinculos.some((x) => x !== v && x.activo && x.gml_id === v.gml_id)) return ok(0);
+    v.activo = true;
+    base.llamadas.push("reactivarVinculo");
+    return ok(1);
+  },
+  desactivarLamina: async (_d: unknown, id: string) => {
+    const l = base.laminas.find((x) => x.id === id);
+    if (!l) return ok(0);
+    l.activo = false;
+    base.llamadas.push(`desactivarLamina:${id}`);
+    return ok(1);
+  },
+  subirVersionComposicion: async (_d: unknown, ids: string[]) => {
+    for (const l of base.laminas) if (ids.includes(l.id)) l.version_composicion += 1;
+    return ok(ids.length);
+  },
+  crearGruposGmle: async (_d: unknown, laminaId: string, grupos: Fila[]) => {
+    const ids = new Map<string, string>(base.grupos.filter((g) => g.lamina_id === laminaId).map((g) => [String(g.grupo).toUpperCase(), g.id]));
+    let creados = 0;
+    for (const g of grupos) {
+      if (ids.has(String(g.grupo).toUpperCase())) continue;
+      const fila = { id: randomUUID(), lamina_id: laminaId, grupo: g.grupo, es_resto: g.es_resto, descripcion: null, orden: g.orden };
+      base.grupos.push(fila);
+      ids.set(String(g.grupo).toUpperCase(), fila.id);
+      creados++;
+    }
+    return ok({ ids, creados });
+  },
+  leerDecisionesResumen: async () => ok(base.decisiones.map((d) => ({ lamina_id: d.lamina_id, anio: d.anio, version: d.version, tipo: d.tipo, origen: d.origen, fecha_origen: d.fecha_origen ?? null }))),
   leerVinculosInactivos: async (_d: unknown, id: string) =>
     ok(base.vinculos.filter((v) => v.lamina_id === id && !v.activo).sort((a, b) => ((a.updated_at ?? "") < (b.updated_at ?? "") ? 1 : -1)).map((v) => ({ ...v }))),
   leerDecisionesDeLaminas: async (_d: unknown, ids: string[]) =>
@@ -269,7 +334,7 @@ export const consultasFalsas = {
     const de = base.decisiones.filter((d) => d.lamina_id === p.lamina_id && d.anio === p.anio).sort((a, b) => b.version - a.version);
     const max = de[0]?.version ?? 0;
     if (p.version_vista !== max) return ok({ codigo: "lamina_cambio", version: max, usuario_nombre: de[0]?.usuario_nombre ?? null, created_at: de[0]?.created_at ?? null });
-    const fila: Fila = { id: randomUUID(), lamina_id: p.lamina_id, anio: p.anio, version: max + 1, tipo: p.tipo, origen: "mesa", proyeccion_id: p.proyeccion_id ?? null, nota: p.nota ?? null, perfil_id: pf.id, usuario_nombre: pf.nombre, rol: pf.rol, fecha_origen: null, created_at: ahora(), huella_origen: null, d_cierre: null, d_siguiente: null, foto: null };
+    const fila: Fila = { id: randomUUID(), lamina_id: p.lamina_id, anio: p.anio, version: max + 1, tipo: p.tipo, origen: "mesa", proyeccion_id: p.proyeccion_id ?? null, nota: p.nota ?? null, perfil_id: pf.id, usuario_nombre: pf.nombre, rol: pf.rol, fecha_origen: p.fecha_origen ?? null, created_at: ahora(), huella_origen: null, d_cierre: null, d_siguiente: null, foto: null };
     if (p.tipo === "retiro") {
       const ap = de.find((d) => d.tipo === "aprobacion" && !de.some((r) => r.tipo === "retiro" && r.version > d.version));
       if (!de.length || !ap) return ok({ codigo: "sin_aprobacion" });

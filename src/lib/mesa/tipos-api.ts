@@ -95,7 +95,10 @@ export type CodigoAvisoMesa =
   | "gml_sin_lamina"
   | "gml_agregados_a_otras"
   | "mesa_sin_laminas"
-  | "mes_nuevo";
+  | "mes_nuevo"
+  // E1c:
+  | "ajustes_otra_composicion"
+  | "importada_claudio_prototipo";
 
 export type AvisoMesa = { codigo: CodigoAvisoMesa; texto: string; nivel: "info" | "atencion" };
 
@@ -709,3 +712,62 @@ export type VersionDecision = {
   d_cierre: { fuente: Fuente; valor: number } | null;
   d_siguiente: { fuente: Fuente; tiendas: number; aperturas: number; valor: number } | null;
 };
+
+// ─── E1c · Catálogo desde Vector2, deshacer y «Darle lámina propia» (ficha «Láminas desde Vector2», §3.3) ───
+
+export type ConteoGrupoCatalogoApi = { propias_nuevas: number; promovidas: number; por_crecimiento: number; a_otras: number; otras_nuevas: number; ya_en_lamina: number; bloqueados: number };
+
+/** `POST /api/mesa/catalogo/previsualizar` (y la base de `POST /api/mesa/catalogo`). Ventas = tiendas del motor en `Y−1` y `Y` ene–`k'`. */
+export type VistaPreviaCatalogoApi = {
+  anio: number;
+  corrida: { id: string; k_prima: string };
+  umbral: number;
+  grupos: Record<GrupoPantalla, ConteoGrupoCatalogoApi>;
+  /** Láminas propias que se crean (por `Y−1` y por crecimiento marcado). `reutiliza`: lámina vacía de un intento cortado («se completa»). */
+  propias: {
+    id: string;
+    titulo: string;
+    genero: string;
+    mundo: string;
+    gml_id: string;
+    venta_anterior: number;
+    venta_anio: number;
+    motivo: "anterior" | "crecimiento";
+    desde: "sin_lamina" | "otras";
+    otras_id: string | null;
+    reutiliza: boolean;
+  }[];
+  /** R-C11: bajo el umbral en `Y−1` y ≥ umbral en `Y` ene–`k'`; premarcados (`marcado` = no está en `excluir_crecimiento`). */
+  crecimiento: { gml_id: string; nombre: string; id_propuesto: string; venta_anterior: number; venta_anio: number; otras_id: string | null; marcado: boolean }[];
+  a_otras: { gml_id: string; nombre: string; otras_id: string; venta_anterior: number; venta_anio: number; nueva: boolean }[];
+  /** «Otras» que quedan sin GML al promover: se desactivan. */
+  otras_vacias: string[];
+  /** Pasarían de 200 GML (R-C12): aviso, no bloquea. */
+  otras_grandes: { id: string; gml: number }[];
+  bloqueados: { gml_id: string; nombre: string; lamina_id: string; motivo: "otras_con_versiones" | "otras_aprobada"; venta_anterior: number }[];
+  /** Género OTROS (R-C7): fuera de la mesa. */
+  fuera_de_mesa: { gml: number; venta_anterior: number };
+  slugs_ajustados: { gml_id: string; id: string; base: string }[];
+  /** `true` si no hay nada que crear ni mover (segunda pasada). */
+  repetida: boolean;
+  huella_previa: string;
+};
+export type ResultadoCatalogoApi = {
+  repetida: boolean;
+  laminas_creadas: number;
+  vinculos: number;
+  promovidos: number;
+  por_crecimiento: number;
+  a_otras: number;
+  otras_desactivadas: number;
+  bloqueados: number;
+};
+export type VistaPreviaDeshacerApi = {
+  deshacibles: { id: string; titulo: string; gml: string; otras_destino: string }[];
+  no_deshacibles: { id: string; motivo: "con_versiones" | "otras_aprobada" | "no_es_del_catalogo" }[];
+  huella_previa: string;
+};
+export type ResultadoDeshacerApi = { repetida: boolean; deshechas: number; gml_a_otras: number };
+
+/** «Darle lámina propia»: la lámina nueva (pendiente) y la «Otras» recalculada (`null` si quedó vacía y se desactivó). */
+export type LaminaPropiaApi = { ya_tenia: boolean; lamina: LaminaResumenApi; otras: LaminaResumenApi | null; otras_desactivada: boolean };

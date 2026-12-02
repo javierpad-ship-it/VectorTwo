@@ -539,3 +539,101 @@ export async function leerNumerosOc(db: Db, estados: readonly string[]): Promise
   const r = await leerTodo<Pick<Tables<"compras">, "id" | "numero_oc">>((d, h) => db.from("compras").select("id, numero_oc").in("estado", [...estados]).order("id").range(d, h));
   return { data: new Map(r.data.map((c) => [c.id, c.numero_oc])), error: r.error };
 }
+
+// ─── E1c · catálogo, composición e importación de decisiones (sin migración) ───
+
+export type LaminaNueva = { id: string; genero_id: string; mundo_id: string | null; titulo: string; es_otras: boolean; nota: string | null };
+
+/** Inserta láminas (propias o «Otras») en UN `insert`, con `origen = 'mesa'`. Un `23505` (id, título o «Otras» por género) vuelve como error. */
+export async function crearLaminas(db: Db, filas: readonly LaminaNueva[]): Promise<Resultado<LaminaDb[]>> {
+  if (filas.length === 0) return { data: [], error: null };
+  const f = filas.map((l): TablesInsert<"laminas"> => ({ id: l.id, genero_id: l.genero_id, mundo_id: l.mundo_id, titulo: l.titulo, es_otras: l.es_otras, nota: l.nota, origen: "mesa" }));
+  const { data, error } = await db.from("laminas").insert(f).select(COLUMNAS_LAMINA);
+  return { data: (data ?? []) as LaminaDb[], error };
+}
+
+export type VinculoNuevo = { lamina_id: string; gml_id: string; rol: "propio" | "mal_clasificado"; destino_gml_id: string | null };
+
+/**
+ * Inserta vínculos lámina × GML (con rol). Si el lote choca con «un GML en una sola lámina activa» (`23505`), se reintenta de a uno. Devuelve los
+ * `gml_id` que SÍ se insertaron (los demás se compensan en `moverGml`).
+ */
+export async function insertarVinculos(db: Db, filas: readonly VinculoNuevo[]): Promise<Resultado<string[]>> {
+  if (filas.length === 0) return { data: [], error: null };
+  const insertar = (f: readonly VinculoNuevo[]) =>
+    db.from("lamina_gml").insert(f.map((x): TablesInsert<"lamina_gml"> => ({ lamina_id: x.lamina_id, gml_id: x.gml_id, rol: x.rol, destino_gml_id: x.destino_gml_id })));
+  const hechos: string[] = [];
+  for (let i = 0; i < filas.length; i += 500) {
+    const lote = filas.slice(i, i + 500);
+    const r = await insertar(lote);
+    if (!r.error) {
+      hechos.push(...lote.map((x) => x.gml_id));
+      continue;
+    }
+    if (r.error.code !== "23505") return { data: hechos, error: r.error };
+    for (const f of lote) {
+      const u = await insertar([f]);
+      if (!u.error) hechos.push(f.gml_id);
+      else if (u.error.code !== "23505") return { data: hechos, error: u.error };
+    }
+  }
+  return { data: hechos, error: null };
+}
+
+/** Un GML como `mal_clasificado` de una lámina, con su destino ([D9]). */
+export const agregarVinculoMalClasificado = (db: Db, v: { lamina_id: string; gml_id: string; destino_gml_id: string }) =>
+  insertarVinculos(db, [{ lamina_id: v.lamina_id, gml_id: v.gml_id, rol: "mal_clasificado", destino_gml_id: v.destino_gml_id }]);
+
+/** Desactiva vínculos por id. SOLO la llama `moverGml` (`servicio-composicion.ts`, prueba estática R57). */
+export const desactivarVinculos = (db: Db, ids: readonly string[]) => cambiarActivoVinculos(db, ids, false);
+
+/** Reactiva UN vínculo (compensación de `moverGml`). */
+export const reactivarVinculo = (db: Db, id: string) => cambiarActivoVinculos(db, [id], true);
+
+/** Desactiva una lámina («Otras» vacía, deshacer catálogo). */
+export async function desactivarLamina(db: Db, id: string): Promise<Resultado<number>> {
+  const { data, error } = await db.from("laminas").update({ activo: false }).eq("id", id).select("id");
+  return { data: (data ?? []).length, error };
+}
+
+/** Sube `version_composicion` de unas láminas (lee y escribe +1; corre dentro del candado de la mesa). */
+export async function subirVersionComposicion(db: Db, ids: readonly string[]): Promise<Resultado<number>> {
+  let n = 0;
+  for (let i = 0; i < ids.length; i += 200) {
+    const lote = [...ids.slice(i, i + 200)];
+    const { data, error } = await db.from("laminas").select("id, version_composicion").in("id", lote);
+    if (error) return { data: n, error };
+    for (const l of (data ?? []) as Pick<Tables<"laminas">, "id" | "version_composicion">[]) {
+      const cambio: TablesUpdate<"laminas"> = { version_composicion: l.version_composicion + 1 };
+      const u = await db.from("laminas").update(cambio).eq("id", l.id);
+      if (u.error) return { data: n, error: u.error };
+      n += 1;
+    }
+  }
+  return { data: n, error: null };
+}
+
+/**
+ * Grupos de GMLE «por definir» de una lámina (R-I7): reutiliza el activo con el mismo `upper(grupo)` e inserta los que faltan. Devuelve
+ * `upper(grupo) → id` y cuántos se crearon.
+ */
+export async function crearGruposGmle(db: Db, laminaId: string, grupos: readonly { grupo: string; es_resto: boolean; orden: number }[]): Promise<Resultado<{ ids: Map<string, string>; creados: number }>> {
+  const clave = (g: string) => g.toLocaleUpperCase("es");
+  const { data, error } = await db.from("lamina_grupos_gmle").select("id, grupo").eq("lamina_id", laminaId).eq("activo", true).order("id");
+  if (error) return { data: { ids: new Map(), creados: 0 }, error };
+  const ids = new Map(((data ?? []) as { id: string; grupo: string }[]).map((g) => [clave(g.grupo), g.id]));
+  const faltan = grupos.filter((g) => !ids.has(clave(g.grupo)));
+  if (faltan.length === 0) return { data: { ids, creados: 0 }, error: null };
+  const filas = faltan.map((g): TablesInsert<"lamina_grupos_gmle"> => ({ lamina_id: laminaId, grupo: g.grupo, es_resto: g.es_resto, orden: g.orden }));
+  const ins = await db.from("lamina_grupos_gmle").insert(filas).select("id, grupo");
+  if (ins.error) return { data: { ids, creados: 0 }, error: ins.error };
+  for (const g of (ins.data ?? []) as { id: string; grupo: string }[]) ids.set(clave(g.grupo), g.id);
+  return { data: { ids, creados: faltan.length }, error: null };
+}
+
+export type DecisionResumenDb = Pick<Tables<"decisiones_lamina">, "lamina_id" | "anio" | "version" | "tipo" | "origen" | "fecha_origen">;
+
+/** Todas las decisiones, sin documento (catálogo e importador: versiones por año, aprobaciones y la regla de «importada»). Paginado. */
+export function leerDecisionesResumen(db: Db): Promise<Resultado<DecisionResumenDb[]>> {
+  return leerTodo<DecisionResumenDb>((d, h) => db.from("decisiones_lamina").select("lamina_id, anio, version, tipo, origen, fecha_origen").order("id").range(d, h));
+}
