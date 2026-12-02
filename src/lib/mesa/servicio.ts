@@ -63,7 +63,7 @@ import {
 } from "./decisiones";
 import { MIN_NOTA_MESA, parametrosMotorSchema, type AjustesCuerpo, type AprobarCuerpo, type CorridaCuerpo, type EditarLaminaCuerpo, type EstadoQuery, type LaminaQuery, type MesaQuery, type RetirarCuerpo } from "./esquemas";
 import { cifraDeFuente, cifrasLamina, fuentesDistintas, totalAperturas, totalVigenteSiguiente, type CifrasLamina } from "./fuentes";
-import { avisosTamano, coincideBusqueda, grupoPantallaDe, mezclaMundos, NOMBRES_GRUPO, ordenarLista, umbralOtras } from "./laminas";
+import { avisosTamano, coincideBusqueda, grupoPantallaDe, mezclaMundos, NOMBRES_GRUPO, ordenarLista, umbralOtras, ventaDeCubetas, ventaDeValores } from "./laminas";
 import { mixBase, mixEfectivo, mixPorGml, repartirPorPesos, unidadesPorMix, unidadesPorMixLamina, type VentaTrienal } from "./mix";
 import {
   aniosSinHistoria,
@@ -80,6 +80,7 @@ import {
   type TemporadaGml,
   type VentaCubetas,
 } from "./motor";
+import { asegurarGmlEnLaminas, type EntradaOtras } from "./servicio-otras";
 import { leerContextoStock, stockDeLamina, vaciarCacheStockMesa, type ContextoStock } from "./servicio-stock";
 import { mesesPuente, puenteSinVentaDe, rangoPuente, ventaDeMeses, type HechoAgrupacion } from "./stock";
 import { aperturasDeLamina, aperturasPorGml, clasificarTiendasMesa, vector2Lamina, vigenteTiendaSiguiente, type TiendasMesa } from "./tiendas";
@@ -517,30 +518,33 @@ export async function leerOpciones(q: { anio?: number }, actor: ActorMesa): Prom
   if (ctx.vigente && !ctx.soloLectura && ctx.vigente.huella_cargas !== huellaCargas(cargasDelRango(ctx, ctx.anio, ctx.kPrimaHoy))) avisos.push(aviso("cargas_cambiaron", t, mesCorto(ctx.kPrimaHoy)));
   if ((stock.data?.pendientesInfantilSinSubgenero ?? 0) > 0) avisos.push(aviso("compras_infantil_sin_subgenero", t));
 
-  // GML con venta en Y−1 o Y sin lámina activa (con los valores de la corrida de referencia: sin lectura de venta extra).
+  // «Todo GML en una lámina» (regla de Javier, 2026-12-02): los GML con venta en Y−1 o Y sin lámina activa se agregan solos a la «Otras» de su género
+  // (con los valores de la corrida de referencia: sin lectura de venta extra; las filas de la proyección se miran al recalcular Claudio y al
+  // importar). En un año de solo lectura no se escribe. Lo que quede sin lámina (su «Otras» está aprobada) es un error y se avisa.
   const gmlSinLamina: OpcionesMesaApi["gml_sin_lamina"] = [];
+  let laminasLeidas = laminas.data;
   if (ctx.referencia) {
     const vc = await valoresDeCorrida(ctx.referencia.id);
     if (vc.respuesta) return vc;
-    const venta = new Map<string, number>();
-    for (const v of vc.data.motor) {
-      const u = (v.historia[2] ?? 0) + (v.historia[3] ?? 0);
-      if (u !== 0) venta.set(v.gml_id, (venta.get(v.gml_id) ?? 0) + u);
+    const o = await asegurarGmlEnLaminas(d, { ...entradaOtras(ctx, ventaDeValores(vc.data.motor), null), simular: ctx.soloLectura });
+    if (o.respuesta) return o;
+    if (o.data.agregados > 0) avisos.push(aviso("gml_agregados_a_otras", t, String(o.data.agregados)));
+    if (o.data.creadas.length > 0 || o.data.agregados > 0) {
+      const re = await leerLaminas(d);
+      if (re.error) return fallaBase(re.error, "leer las láminas");
+      laminasLeidas = re.data;
     }
-    const activas = new Set(laminas.data.filter((l) => l.activo).map((l) => l.id));
-    const conLamina = new Set(vinculos.data.filter((v) => activas.has(v.lamina_id)).map((v) => v.gml_id));
+    const restantes = ctx.soloLectura ? [...o.data.plan.agregar, ...o.data.plan.bloqueados] : o.data.plan.bloqueados;
     const nodos = new Map(ctx.maestros.nodos.map((n) => [n.id, n]));
-    for (const [g, u] of [...venta].sort(([a], [b]) => (a < b ? -1 : 1))) {
-      const n = nodos.get(g);
-      if (conLamina.has(g) || !n || !n.activo) continue;
-      const gen = ctx.generos.get(n.genero_id);
-      if (!gen?.grupo) continue;
-      gmlSinLamina.push({ gml_id: g, nombre: ctx.maestros.tablero.nombres.linea.get(g) ?? n.nombre, genero: gen.nombre, venta: u });
+    for (const x of restantes) {
+      const n = nodos.get(x.gml_id);
+      const gen = n ? ctx.generos.get(n.genero_id) : undefined;
+      gmlSinLamina.push({ gml_id: x.gml_id, nombre: ctx.maestros.tablero.nombres.linea.get(x.gml_id) ?? n?.nombre ?? x.gml_id, genero: gen?.nombre ?? "", venta: x.venta });
     }
     if (gmlSinLamina.length > 0) avisos.push(aviso("gml_sin_lamina", t, String(gmlSinLamina.length)));
   }
 
-  const activas = laminas.data.filter((l) => l.activo);
+  const activas = laminasLeidas.filter((l) => l.activo);
   const grupos: OpcionesMesaApi["grupos"] = (["hombre", "mujer", "infantil"] as const).map((g) => {
     const mundos = new Map<string, string>();
     for (const l of activas) {
@@ -568,6 +572,13 @@ export async function leerOpciones(q: { anio?: number }, actor: ActorMesa): Prom
     avisos: unicos(avisos),
     gml_sin_lamina: gmlSinLamina,
   });
+}
+
+/** Lo común de la entrada de `asegurarGmlEnLaminas` (servicio-otras): año, nodos, códigos de género y la venta Y−1 + Y por GML. */
+export function entradaOtras(ctx: Ctx, venta: ReadonlyMap<string, number>, proyeccionIds: readonly string[] | null): Omit<EntradaOtras, "simular"> {
+  const codigoGenero = new Map<string, string>();
+  for (const [id, g] of ctx.generos) codigoGenero.set(id, g.codigo);
+  return { anio: ctx.anio, nodos: ctx.maestros.nodos, codigoGenero, venta, proyeccionIds };
 }
 
 // ─── Corridas (§5.1.5) ───
@@ -599,6 +610,10 @@ export async function crearCorrida(cuerpo: CorridaCuerpo, actor: ActorMesa): Pro
     const venta = leida.valor.data;
     if (!venta) return fallaInterna("leer la venta del motor");
     if (venta.v.size === 0) return conflicto(MENSAJES.sin_venta, "sin_venta");
+    // «Todo GML en una lámina» (2026-12-02), antes de calcular: los GML con venta nueva (o árbol nuevo) o con filas en la proyección en trabajo
+    // del año que no estén en ninguna lámina van a la «Otras» de su género.
+    const otras = await asegurarGmlEnLaminas(d, { ...entradaOtras(ctx, ventaDeCubetas(venta.v), ctx.proyecciones.map((x) => x.id)), simular: false });
+    if (otras.respuesta) return otras;
 
     const nodos = new Map(ctx.maestros.nodos.map((n) => [n.id, n]));
     const temporadas = new Map<string, TemporadaGml>();
@@ -649,7 +664,8 @@ export async function crearCorrida(cuerpo: CorridaCuerpo, actor: ActorMesa): Pro
     const fila = g.data.corrida as unknown as CorridaDb | undefined;
     if (!fila || typeof fila.id !== "string") return fallaInterna("guardar la corrida: sin corrida");
     const repetida = g.data.repetida === true;
-    return listo({ corrida: { ...corridaApi(fila, fila.id), repetida }, status: repetida ? 200 : 201 });
+    const aOtras = { agregados: otras.data.agregados, sin_lamina: otras.data.plan.bloqueados.length };
+    return listo({ corrida: { ...corridaApi(fila, fila.id), repetida, gml_a_otras: aOtras }, status: repetida ? 200 : 201 });
   } finally {
     enCurso.delete(ctx.anio);
   }

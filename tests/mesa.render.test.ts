@@ -398,9 +398,17 @@ describe("importador (§4.6)", () => {
       usuarios: [],
       perfiles: [],
       corrida_prototipo: { corte: "2026-11-12", laminas: 6, valores: 30, ya_existe: false },
+      gml_a_otras: {
+        agregar: [{ gml_id: "g1", nombre: "CASUAL · POLERAS", genero: "HOMBRE", venta: 120, lamina_id: "h-otras" }],
+        bloqueados: [],
+        otras_nuevas: ["h-otras"],
+      },
       huella_previa: "e".repeat(64),
     };
     const s = html(createElement(VistaPrevia, { p }));
+    expect(s).toContain("GML sin lámina que van a Otras");
+    expect(s).toContain("CASUAL · POLERAS (HOMBRE) → h-otras · venta 120 u");
+    expect(s).toContain("Se crea «Otras líneas menores»: h-otras");
     expect(s).toContain("5 nuevas · 0 iguales");
     expect(s).toContain("No resuelta: h-urbano-x");
     expect(s).toContain("n-otras: se crea con 2 GML");

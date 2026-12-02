@@ -38,6 +38,7 @@ const NIVEL: Record<CodigoAvisoMesa, "info" | "atencion"> = {
   cambios_sin_aprobar: "atencion",
   sin_corrida_motor: "atencion",
   gml_sin_lamina: "atencion",
+  gml_agregados_a_otras: "info",
   mes_nuevo: "atencion",
 };
 
@@ -106,7 +107,9 @@ function textoBase(codigo: CodigoAvisoMesa, c: ContextoTexto, extra: string | un
     case "sin_corrida_motor":
       return `Todavía no hay una corrida de Claudio con la venta de Vector2 para ${y}.`;
     case "gml_sin_lamina":
-      return `${extra ?? "Algunos"} GML con venta no están en ninguna lámina.`;
+      return `${extra ?? "Algunos"} GML con venta no están en ninguna lámina y no deberían: su «Otras líneas menores» está aprobada. Agrégalos a mano (la aprobación quedará desactualizada).`;
+    case "gml_agregados_a_otras":
+      return extra === "1" ? "1 GML nuevo agregado a Otras líneas menores." : `${extra ?? "Algunos"} GML nuevos agregados a Otras líneas menores.`;
     case "mes_nuevo":
       return `Hay un mes nuevo publicado${extra ? ` (${extra})` : ""}: recalcular Claudio.`;
   }

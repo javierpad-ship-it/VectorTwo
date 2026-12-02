@@ -162,6 +162,16 @@ export function tarjetasVistaPrevia(p: VistaPreviaImportacionApi): Tarjeta[] {
       ],
     },
     {
+      clave: "gml_a_otras",
+      titulo: "GML sin lámina que van a Otras",
+      valor: `${plural(p.gml_a_otras.agregar.length, "GML", "GML")}${p.gml_a_otras.otras_nuevas.length ? ` · ${plural(p.gml_a_otras.otras_nuevas.length, "«Otras» nueva", "«Otras» nuevas")}` : ""}`,
+      detalle: [
+        ...p.gml_a_otras.otras_nuevas.map((id) => `Se crea «Otras líneas menores»: ${id}`),
+        ...p.gml_a_otras.agregar.map((g) => `${g.nombre}${g.genero ? ` (${g.genero})` : ""} → ${g.lamina_id} · venta ${formatearNumero(g.venta)} u`),
+        ...p.gml_a_otras.bloqueados.map((g) => `No se agrega (su «Otras» ${g.lamina_id} está aprobada; quedará sin lámina): ${g.nombre} · venta ${formatearNumero(g.venta)} u`),
+      ],
+    },
+    {
       clave: "decisiones",
       titulo: "Decisiones",
       valor: `${dd.a_importar} a importar · ${dd.ya_importadas} ya importadas`,
@@ -203,6 +213,7 @@ export function textoResultado(r: ResultadoImportacionApi): string {
     plural(c.grupos, "grupo de GMLE", "grupos de GMLE"),
     plural(c.decisiones, "decisión", "decisiones"),
     c.corrida_creada ? `corrida del prototipo con ${plural(c.valores, "valor", "valores")}` : "corrida del prototipo ya existente",
+    ...(c.gml_a_otras > 0 ? [`${plural(c.gml_a_otras, "GML agregado", "GML agregados")} a Otras líneas menores`] : []),
   ].join(" · ");
 }
 

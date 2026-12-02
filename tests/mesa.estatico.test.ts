@@ -73,9 +73,12 @@ describe("escrituras", () => {
     for (const f of src) expect(f.texto, f.ruta).not.toMatch(/from\(\s*"decisiones_lamina"\s*\)[^;]*\.(insert|update|upsert|delete)\(/);
     expect([...consultas.matchAll(/\.rpc\(\s*"([a-z0-9_]+)"/g)].map((m) => m[1]).sort()).toEqual([...FUNCIONES].sort());
   });
-  it("la única escritura directa de consultas.ts es el update de la nota, el orden o activo de una lámina", () => {
-    expect(consultas.match(/\.(insert|update|upsert|delete)\(/g)).toEqual([".update("]);
+  it("escrituras directas de consultas.ts: el update de nota, orden o activo de una lámina y los dos insert de «todo GML en una lámina»", () => {
+    expect(consultas.match(/\.(insert|update|upsert|delete)\(/g)).toEqual([".update(", ".insert(", ".insert("]);
     expect(consultas).toMatch(/from\("laminas"\)\.update\(/);
+    // Regla de Javier (2026-12-02): crear la «Otras líneas menores» de un género y agregarle GML sin lámina. Nada de delete ni upsert.
+    expect(consultas).toMatch(/from\("laminas"\)\.insert\(/);
+    expect(consultas).toMatch(/from\("lamina_gml"\)\.insert\(/);
   });
   it("el listado de versiones no trae la foto (solo leerFotoDecision la lee)", () => {
     const columnas = /COLUMNAS_DECISION =\s*"([^"]+)"/.exec(consultas)?.[1] ?? "";

@@ -208,7 +208,7 @@ export type PlanLuisPayload = {
 };
 
 export type PlanImportacion = {
-  vista: Omit<VistaPreviaImportacionApi, "huella_previa" | "perfiles">;
+  vista: Omit<VistaPreviaImportacionApi, "huella_previa" | "perfiles" | "gml_a_otras">;
   laminas: LaminaPayload[];
   planLuis: PlanLuisPayload[];
   valores: ValorPrototipoPayload[];

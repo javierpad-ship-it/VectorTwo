@@ -67,6 +67,8 @@ export const base = {
   decisiones: [] as Fila[],
   proyecciones: [] as Fila[],
   v2: [] as Fila[],
+  /** GML con filas en la proyección en trabajo además de los de `v2` (alcance de «todo GML en una lámina»). */
+  gmlProyeccion: [] as string[],
   llamadas: [] as string[],
   reloj: 0,
 };
@@ -89,6 +91,7 @@ export function reiniciar(escenario: string) {
   base.valoresMotor = new Map();
   base.valoresProto = new Map();
   base.decisiones = [];
+  base.gmlProyeccion = [];
   base.llamadas = [];
   base.proyecciones = [
     { id: PROY, nombre: "Trabajo dic-26", activo: true, estado: "en_trabajo", anio_en_curso: 2026, updated_at: "2026-12-01T10:00:00Z", calculado_at: "2026-12-01T09:00:00Z" },
@@ -153,6 +156,27 @@ export const consultasFalsas = {
     Object.assign(l, cambio);
     return ok({ ...l });
   },
+  crearLaminaOtras: async (_d: unknown, l: { id: string; genero_id: string; titulo: string }) => {
+    base.llamadas.push(`crearOtras:${l.id}`);
+    // Como la 0044: PK por id y una «Otras» activa por género (laminas_otras_activa_uniq).
+    if (base.laminas.some((x) => x.id === l.id || (x.activo && x.es_otras && x.genero_id === l.genero_id))) return { data: null, error: { code: "23505", message: "duplicate key", details: "", hint: "" } };
+    const fila = { id: l.id, genero_id: l.genero_id, mundo_id: null, titulo: l.titulo, es_otras: true, nota: null, luis_grupo: null, orden: null, origen: "mesa", dividida_de: null, version_composicion: 1, activo: true };
+    base.laminas.push(fila);
+    return ok({ ...fila });
+  },
+  agregarVinculos: async (_d: unknown, filas: { lamina_id: string; gml_id: string }[]) => {
+    let n = 0;
+    for (const f of filas) {
+      // Único «un GML en una sola lámina activa» (lamina_gml_gml_activo_uniq): los repetidos se saltan, como el reintento de a uno.
+      if (base.vinculos.some((v) => v.activo && v.gml_id === f.gml_id)) continue;
+      base.vinculos.push({ id: randomUUID(), lamina_id: f.lamina_id, gml_id: f.gml_id, rol: "propio", destino_gml_id: null, activo: true });
+      n += 1;
+    }
+    base.llamadas.push(`agregarVinculos:${n}`);
+    return ok(n);
+  },
+  leerGmlDeProyecciones: async (_d: unknown, ids: string[]) =>
+    ok(new Set(base.proyecciones.some((p) => ids.includes(p.id)) ? [...base.v2.map((f) => f.gml_id as string), ...base.gmlProyeccion] : [])),
   leerVinculos: async (_d: unknown, ids?: string[]) => ok(base.vinculos.filter((v) => v.activo && (!ids || ids.includes(v.lamina_id))).map((v) => ({ ...v }))),
   leerGruposGmle: async (_d: unknown, ids: string[]) => ok(base.grupos.filter((g) => ids.includes(g.lamina_id)).map((g) => ({ ...g, equivalencias: 0 }))),
   leerPlanLuis: async (_d: unknown, anio: number) => ok(base.plan.filter((p) => p.anio === anio && p.activo)),

@@ -18,9 +18,11 @@ import {
 import { MAX_LAMINAS_IMPORTAR, type ImportarCuerpo } from "./esquemas";
 import { canonico, resolverPrototipo, type EstadoImportado, type PlanImportacion } from "./importar";
 import type { VentaTrienal } from "./mix";
-import { conflicto, db, fallaBase, fallaInterna, leerCtx, vaciarCachesMesa, ventaPorAgrupacion, type ActorMesa, type Ctx } from "./servicio";
+import { ventaDeValores } from "./laminas";
+import { conflicto, db, entradaOtras, fallaBase, fallaInterna, leerCtx, vaciarCachesMesa, ventaPorAgrupacion, type ActorMesa, type Ctx } from "./servicio";
+import { asegurarGmlEnLaminas, type ResultadoOtras } from "./servicio-otras";
 import { vector2PorGmlBloque } from "./tiendas";
-import type { ResultadoImportacionApi, RolDecision, VistaPreviaImportacionApi } from "./tipos-api";
+import type { GmlAOtrasApi, ResultadoImportacionApi, RolDecision, VistaPreviaImportacionApi } from "./tipos-api";
 
 /**
  * Importador del prototipo (ficha 07j, §5.11). La resolución es pura (`importar.ts`); aquí se lee lo que ya hay, se arma el plan y, al importar,
@@ -34,7 +36,7 @@ const MENSAJE_GRANDE = "El archivo es demasiado grande para importarlo de una ve
 
 const sha256 = (t: string): string => createHash("sha256").update(t).digest("hex");
 
-type Preparado = { ctx: Ctx; anio: number; plan: PlanImportacion; vista: VistaPreviaImportacionApi };
+type Preparado = { ctx: Ctx; anio: number; plan: PlanImportacion; vista: VistaPreviaImportacionApi; ventaDosAnios: ReadonlyMap<string, number> };
 
 async function preparar(cuerpo: ImportarCuerpo): Promise<Salida<Preparado>> {
   const anio = Number(cuerpo.meta.corte.slice(0, 4));
@@ -82,10 +84,13 @@ async function preparar(cuerpo: ImportarCuerpo): Promise<Salida<Preparado>> {
 
   // Venta de `Y−1` por GML (mundo de la lámina, avisos): de la corrida de referencia, sin otra lectura de venta.
   const ventaAnterior = new Map<string, number>();
+  // Venta de `Y−1` + `Y` por GML: alcance de «todo GML en una lámina» (2026-12-02).
+  let ventaDosAnios = new Map<string, number>();
   if (ctx.referencia) {
     const vc = await leerValoresCorrida(d, { corrida_id: ctx.referencia.id, gml_ids: null, lamina_ids: null });
     if (vc.error) return fallaBase(vc.error, "leer la corrida de referencia");
     for (const v of vc.data?.motor ?? []) ventaAnterior.set(v.gml_id, (ventaAnterior.get(v.gml_id) ?? 0) + (v.historia[2] ?? 0));
+    ventaDosAnios = ventaDeValores(vc.data?.motor ?? []);
   }
   // Vigente de Vector2 por GML y bloque (pesos de las aprobaciones con varios GML, B2): la proyección en trabajo más reciente del año.
   let v2: Map<string, Record<string, number>> | null = null;
@@ -126,6 +131,17 @@ async function preparar(cuerpo: ImportarCuerpo): Promise<Salida<Preparado>> {
     resuelto = resolverPrototipo({ ...entrada, ventaPorGmlAgrupacion: porGml });
   }
   const huella = sha256(canonico({ laminas: resuelto.laminas, plan_luis: resuelto.planLuis, valores: resuelto.valores, decisiones: resuelto.decisiones, vista: resuelto.vista }));
+  // «Todo GML en una lámina» (2026-12-02): qué GML del alcance quedan sin lámina con lo que crea el archivo y van a su «Otras» (sin escribir).
+  const nuevas = resuelto.laminas.filter((l) => !existentes.laminas.has(l.id));
+  const sim = await asegurarGmlEnLaminas(d, {
+    ...entradaOtras(ctx, ventaDosAnios, ctx.proyecciones.map((x) => x.id)),
+    extra: { laminas: nuevas.map((l) => ({ id: l.id, genero_id: l.genero_id, es_otras: l.es_otras })), vinculos: nuevas.flatMap((l) => l.gml.map((g) => ({ lamina_id: l.id, gml_id: g.gml_id }))),
+      aprobadas: resuelto.decisiones.filter((x) => x.tipo === "aprobacion").map((x) => x.lamina_id),
+    },
+    simular: true,
+  });
+  if (sim.respuesta) return sim;
+  const gmlAOtras = vistaGmlAOtras(ctx, sim.data);
   const rolDe = (r: string): RolDecision => (r === "admin" ? "admin" : "planner");
   // Propuesta de perfil para los usuarios sin asignar: el perfil cuyo nombre (o la parte local del correo) coincide con el identificador del prototipo.
   const proponer = (por: string): string | null => {
@@ -136,14 +152,26 @@ async function preparar(cuerpo: ImportarCuerpo): Promise<Salida<Preparado>> {
   return listo({
     ctx,
     anio,
+    ventaDosAnios,
     plan: resuelto,
     vista: {
       ...resuelto.vista,
       usuarios: resuelto.vista.usuarios.map((u) => ({ ...u, perfil_id: u.perfil_id ?? proponer(u.por) })),
       perfiles: perfiles.data.map((p) => ({ id: p.id, nombre: (p.nombre ?? "").trim() || p.email, rol: rolDe(p.rol) })),
+      gml_a_otras: gmlAOtras,
       huella_previa: huella,
     },
   });
+}
+
+/** La tarjeta «GML sin lámina que van a Otras» de la vista previa, con nombre, género y venta. */
+function vistaGmlAOtras(ctx: Ctx, r: ResultadoOtras): VistaPreviaImportacionApi["gml_a_otras"] {
+  const nodos = new Map(ctx.maestros.nodos.map((n) => [n.id, n]));
+  const fila = (x: { gml_id: string; lamina_id: string; venta: number }): GmlAOtrasApi => {
+    const n = nodos.get(x.gml_id);
+    return { gml_id: x.gml_id, nombre: ctx.maestros.tablero.nombres.linea.get(x.gml_id) ?? n?.nombre ?? x.gml_id, genero: (n && ctx.generos.get(n.genero_id)?.nombre) ?? "", venta: x.venta, lamina_id: x.lamina_id };
+  };
+  return { agregar: r.plan.agregar.map(fila), bloqueados: r.plan.bloqueados.map(fila), otras_nuevas: r.plan.crear.map((c) => c.id) };
 }
 
 const destinoInvalido = (p: PlanImportacion["destinoInvalido"] & object): Salida<never> =>
@@ -197,9 +225,12 @@ export async function importarPrototipoMesa(cuerpo: ImportarCuerpo, actor: Actor
     if (codigo === "destino_invalido") return conflicto(MENSAJES.destino_invalido(String(r.data.gml_id ?? "")), "destino_invalido", 409, { lamina_id: r.data.lamina_id ?? null });
     return fallaInterna(`importar el prototipo: ${codigo}`);
   }
+  // «Todo GML en una lámina» (2026-12-02): con lo ya importado en la base, los GML del alcance sin lámina van a la «Otras» de su género.
+  const otras = await asegurarGmlEnLaminas(db(), { ...entradaOtras(ctx, p.data.ventaDosAnios, ctx.proyecciones.map((x) => x.id)), simular: false });
+  if (otras.respuesta) return otras;
   const c = (r.data.conteos ?? {}) as Record<string, unknown>;
   const omitidos = Array.isArray(r.data.omitidos) ? (r.data.omitidos as ResultadoImportacionApi["omitidos"]) : [];
-  const repetida = r.data.repetida === true;
+  const repetida = r.data.repetida === true && otras.data.agregados === 0 && otras.data.creadas.length === 0;
   return listo({
     resultado: {
       repetida,
@@ -216,6 +247,8 @@ export async function importarPrototipoMesa(cuerpo: ImportarCuerpo, actor: Actor
         valores: numero(c.valores),
         decisiones: numero(c.decisiones),
         decisiones_ya_importadas: numero(c.decisiones_ya_importadas),
+        gml_a_otras: otras.data.agregados,
+        otras_creadas: otras.data.creadas.length,
       },
       omitidos,
     },

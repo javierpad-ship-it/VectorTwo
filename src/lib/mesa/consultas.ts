@@ -2,7 +2,8 @@ import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { conMensajeLecturaLenta, plazoLectura } from "@/lib/api/plazos";
 import { leerTodo } from "@/lib/arbol/consultas";
-import type { Database, Json, Tables, TablesUpdate } from "@/lib/supabase/database.types";
+import { leerNivelesProyectados } from "@/lib/proyeccion/consultas";
+import type { Database, Json, Tables, TablesInsert, TablesUpdate } from "@/lib/supabase/database.types";
 import type { CodigoAvisoMesa, Temporada, ValorTienda } from "./tipos-api";
 
 /**
@@ -52,6 +53,47 @@ export async function leerLamina(db: Db, id: string): Promise<Resultado<LaminaDb
 export async function actualizarLamina(db: Db, id: string, cambio: Pick<TablesUpdate<"laminas">, "nota" | "orden" | "activo">): Promise<Resultado<LaminaDb | null>> {
   const { data, error } = await db.from("laminas").update(cambio).eq("id", id).select(COLUMNAS_LAMINA).maybeSingle();
   return { data: (data as LaminaDb | null) ?? null, error };
+}
+
+/**
+ * Crea la «Otras líneas menores» de un género (regla «todo GML en una lámina», 2026-12-02): `es_otras`, `mundo_id` nulo (la base admite una por
+ * género), `origen = 'mesa'`, sin decisiones. Un `23505` (otra petición la creó a la vez, o el id ya existe) vuelve como error y el servicio relee.
+ */
+export async function crearLaminaOtras(db: Db, l: { id: string; genero_id: string; titulo: string }): Promise<Resultado<LaminaDb | null>> {
+  const fila: TablesInsert<"laminas"> = { id: l.id, genero_id: l.genero_id, mundo_id: null, titulo: l.titulo, es_otras: true, origen: "mesa" };
+  const { data, error } = await db.from("laminas").insert(fila).select(COLUMNAS_LAMINA).maybeSingle();
+  return { data: (data as LaminaDb | null) ?? null, error };
+}
+
+/**
+ * Agrega GML a láminas como `propio` (auto-agregado a «Otras»). Si el lote choca con el único «un GML en una sola lámina activa» (`23505`: otra
+ * petición los agregó a la vez), se reintenta de a uno y los que ya están se saltan. Devuelve cuántos se insertaron.
+ */
+export async function agregarVinculos(db: Db, filas: readonly { lamina_id: string; gml_id: string }[]): Promise<Resultado<number>> {
+  if (filas.length === 0) return { data: 0, error: null };
+  const insertar = (f: readonly { lamina_id: string; gml_id: string }[]) =>
+    db.from("lamina_gml").insert(f.map((x): TablesInsert<"lamina_gml"> => ({ lamina_id: x.lamina_id, gml_id: x.gml_id, rol: "propio" })));
+  const lote = await insertar(filas);
+  if (!lote.error) return { data: filas.length, error: null };
+  if (lote.error.code !== "23505") return { data: 0, error: lote.error };
+  let n = 0;
+  for (const f of filas) {
+    const r = await insertar([f]);
+    if (!r.error) n += 1;
+    else if (r.error.code !== "23505") return { data: n, error: r.error };
+  }
+  return { data: n, error: null };
+}
+
+/** GML con filas activas en las proyecciones dadas (las en trabajo del año): alcance de «todo GML en una lámina». Lee con la consulta de M7 (paginada). */
+export async function leerGmlDeProyecciones(db: Db, proyeccionIds: readonly string[]): Promise<Resultado<Set<string>>> {
+  const gml = new Set<string>();
+  for (const id of proyeccionIds) {
+    const r = await leerNivelesProyectados(db, id);
+    if (r.error) return { data: gml, error: r.error };
+    for (const f of r.data) gml.add(f.gml_id);
+  }
+  return { data: gml, error: null };
 }
 
 export type VinculoDb = Pick<Tables<"lamina_gml">, "id" | "lamina_id" | "gml_id" | "rol" | "destino_gml_id" | "activo">;

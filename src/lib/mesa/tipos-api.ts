@@ -93,6 +93,7 @@ export type CodigoAvisoMesa =
   | "sin_corrida_motor"
   // Globales de la barra (§3.1 opciones):
   | "gml_sin_lamina"
+  | "gml_agregados_a_otras"
   | "mes_nuevo";
 
 export type AvisoMesa = { codigo: CodigoAvisoMesa; texto: string; nivel: "info" | "atencion" };
@@ -406,7 +407,11 @@ export type CorridaResumenApi = {
 };
 
 /** `POST /api/mesa/corridas`: la corrida creada (`201`) o la vigente (`200`, `repetida: true`). */
-export type CorridaApi = CorridaResumenApi & { repetida: boolean };
+/**
+ * `gml_a_otras` (regla «todo GML en una lámina», 2026-12-02): al recalcular, cuántos GML sin lámina se agregaron a su «Otras líneas menores» y
+ * cuántos quedaron sin lámina porque su «Otras» tiene una aprobación vigente (error visible).
+ */
+export type CorridaApi = CorridaResumenApi & { repetida: boolean; gml_a_otras?: { agregados: number; sin_lamina: number } };
 
 export type ProyeccionMesaApi = { id: string; nombre: string; calculado_at: string | null; updated_at: string };
 
@@ -431,7 +436,10 @@ export type OpcionesMesaApi = {
   puede_cambiar_parametros: boolean;
   puede_sobrescribir_ajeno: boolean;
   avisos: AvisoMesa[];
-  /** GML activos con venta en `Y−1` o `Y` que no están en ninguna lámina activa (pestaña Láminas). */
+  /**
+   * GML activos con venta en `Y−1` o `Y` que siguen sin lámina activa después de agregar los nuevos a su «Otras» (regla de 2026-12-02). Debería estar
+   * vacía: solo quedan los de una «Otras» con aprobación vigente (agregarlos la dejaría desactualizada) o, en un año de solo lectura, los no agregados.
+   */
   gml_sin_lamina: { gml_id: string; nombre: string; genero: string; venta: number }[];
 };
 
@@ -499,8 +507,21 @@ export type VistaPreviaImportacionApi = {
   /** Perfiles admin o planner activos a los que se pueden asignar los usuarios del prototipo. */
   perfiles: { id: string; nombre: string; rol: RolDecision }[];
   corrida_prototipo: { corte: string; laminas: number; valores: number; ya_existe: boolean };
+  /**
+   * «Todo GML en una lámina» (2026-12-02): GML con venta en `Y−1` o `Y` o con filas en la proyección en trabajo del año que no quedan en ninguna
+   * lámina (ni del archivo ni de la base) y que al importar se agregan a la «Otras líneas menores» de su género (`otras_nuevas`: las que se crean).
+   * `bloqueados`: su «Otras» tiene una aprobación vigente, así que no se agregan (quedarían como error en la mesa). Fuera de la huella de la vista
+   * previa: se recalcula al importar con lo que haya en la base.
+   */
+  gml_a_otras: {
+    agregar: GmlAOtrasApi[];
+    bloqueados: GmlAOtrasApi[];
+    otras_nuevas: string[];
+  };
   huella_previa: string;
 };
+
+export type GmlAOtrasApi = { gml_id: string; nombre: string; genero: string; venta: number; lamina_id: string };
 
 export type ResultadoImportacionApi = {
   repetida: boolean;
@@ -517,6 +538,10 @@ export type ResultadoImportacionApi = {
     valores: number;
     decisiones: number;
     decisiones_ya_importadas: number;
+    /** GML sin lámina agregados a su «Otras líneas menores» después de importar (regla de 2026-12-02). */
+    gml_a_otras: number;
+    /** «Otras líneas menores» creadas para recibirlos. */
+    otras_creadas: number;
   };
   omitidos: { tipo: string; id?: string; motivo: string; n?: number }[];
 };

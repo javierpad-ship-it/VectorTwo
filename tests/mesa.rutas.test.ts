@@ -55,6 +55,13 @@ const db = vi.hoisted(() => ({
   registrarDecision: vi.fn(),
   leerLamina: vi.fn(),
   actualizarLamina: vi.fn(),
+  // «Todo GML en una lámina» (recalcular Claudio): sin láminas, los GML con venta van a una «Otras» nueva (sus pruebas, en mesa.otras.test.ts).
+  leerGmlDeProyecciones: vi.fn(),
+  leerLaminas: vi.fn(),
+  leerVinculos: vi.fn(),
+  leerEstadoLaminas: vi.fn(),
+  crearLaminaOtras: vi.fn(),
+  agregarVinculos: vi.fn(),
 }));
 vi.mock("@/lib/mesa/consultas", () => db);
 
@@ -76,6 +83,12 @@ beforeEach(() => {
   estado.rol = "planner";
   estado.meses = meses(Y - 3, Y, 11);
   for (const f of Object.values(db)) f.mockReset();
+  db.leerGmlDeProyecciones.mockResolvedValue({ data: new Set<string>(), error: null });
+  db.leerLaminas.mockResolvedValue({ data: [], error: null });
+  db.leerVinculos.mockResolvedValue({ data: [], error: null });
+  db.leerEstadoLaminas.mockResolvedValue({ data: [], error: null });
+  db.crearLaminaOtras.mockImplementation(async (_d: unknown, l: { id: string }) => ({ data: { id: l.id }, error: null }));
+  db.agregarVinculos.mockImplementation(async (_d: unknown, f: unknown[]) => ({ data: f.length, error: null }));
   db.leerGenerosConCodigo.mockResolvedValue({ data: [{ id: "gen-h", codigo: "H", nombre: "Hombre", activo: true }], error: null });
   db.leerCorridasDelAnio.mockResolvedValue({ data: [], error: null });
   db.leerVentaMotor.mockResolvedValue({

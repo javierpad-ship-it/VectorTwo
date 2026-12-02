@@ -187,7 +187,7 @@ describe("barra superior (§4.2)", () => {
       ["gml_sin_lamina", "ver_laminas"],
       ["sin_proyeccion", null],
     ]);
-    expect(a[1].texto).toBe("1 GML con venta no están en ninguna lámina.");
+    expect(a[1].texto).toBe("1 GML con venta no están en ninguna lámina y no deberían.");
     expect(avisosBarra({ ...o, solo_lectura: true })[0].accion).toBeNull();
     expect(sinCorridaMotor(o)).toBe(true);
     expect(sinCorridaMotor(opciones())).toBe(false);
@@ -583,7 +583,7 @@ describe("importador del prototipo (§4.6)", () => {
     expect(malClasificadosPropuestos(vp!)).toEqual({ "m-ri-pijamas|URBANO · PIJAMAS": "RI · PIJAMAS" });
   });
   it("repetir con los mismos archivos: «No había nada nuevo que importar»", () => {
-    const conteos = { laminas_creadas: 0, laminas_existentes: 1, vinculos: 0, grupos: 0, plan_luis_nuevos: 0, plan_luis_iguales: 0, plan_luis_reemplazados: 0, corrida_creada: false, valores: 0, decisiones: 0, decisiones_ya_importadas: 1 };
+    const conteos = { laminas_creadas: 0, laminas_existentes: 1, vinculos: 0, grupos: 0, plan_luis_nuevos: 0, plan_luis_iguales: 0, plan_luis_reemplazados: 0, corrida_creada: false, valores: 0, decisiones: 0, decisiones_ya_importadas: 1, gml_a_otras: 0, otras_creadas: 0 };
     expect(textoResultado({ repetida: true, corrida_id: null, conteos, omitidos: [] })).toBe("No había nada nuevo que importar.");
     expect(textoResultado({ repetida: false, corrida_id: ID.CORRIDA_PROTO, conteos: { ...conteos, laminas_creadas: 5, vinculos: 7, decisiones: 3, corrida_creada: true, valores: 50 }, omitidos: [] })).toBe(
       "Importado: 5 láminas nuevas · 7 GML vinculados · 0 grupos de GMLE · 3 decisiones · corrida del prototipo con 50 valores"

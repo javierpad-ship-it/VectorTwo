@@ -39,6 +39,7 @@ import {
   leerFiltrosUrl,
   limpiarFiltrosLista,
   mesCorto,
+  textoGmlAOtras,
   muestraSelectorAnio,
   nombreApertura,
   sinCorridaConVigente,
@@ -350,9 +351,10 @@ export function MesaPanel() {
     const r = await accionCorrida.ejecutar(() => api.post<CorridaApi>(URL_CORRIDAS, parametros ? { anio, parametros } : { anio }));
     if (!r.ok) return;
     setMensajeBarra(
-      r.valor.repetida
+      (r.valor.repetida
         ? "La corrida vigente ya tenía estos datos y parámetros: no se creó otra."
-        : `Claudio recalculado con venta hasta ${mesCorto(r.valor.k_prima)}. Las láminas aprobadas conservan su foto; las pendientes muestran la corrida nueva.`
+        : `Claudio recalculado con venta hasta ${mesCorto(r.valor.k_prima)}. Las láminas aprobadas conservan su foto; las pendientes muestran la corrida nueva.`) +
+        textoGmlAOtras(r.valor.gml_a_otras)
     );
     await recargarTodo();
   };
