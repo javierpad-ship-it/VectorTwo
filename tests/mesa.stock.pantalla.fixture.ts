@@ -55,7 +55,8 @@ export function detalleInfantil(): LaminaDetalleApi {
   const d = detalleConStock({ grupo: "infantil", genero: "Niños" });
   return {
     ...d,
-    stock: { ...STOCK, aviso_infantil: true, total: { stock_hoy: 960, llegadas_dic: null, llegadas_siguiente: null, cobertura: null } },
+    // Como el servidor (servicio-stock): con el aviso infantil, la nota con el mismo texto va en `notas` (la pantalla ya no lo repite en un Alert).
+    stock: { ...STOCK, aviso_infantil: true, total: { stock_hoy: 960, llegadas_dic: null, llegadas_siguiente: null, cobertura: null }, notas: [...STOCK.notas, "Las compras infantiles aún no tienen subgénero en Vector2: no aparecen llegadas."] },
     agrupaciones: d.agrupaciones.map((a) => ({ ...a, llegadas_dic: null, llegadas_siguiente: null, cobertura: null, detalle: null })),
   };
 }

@@ -465,6 +465,8 @@ describe("stock, llegadas y ventana flotante (E1b, §4.4.5 y §4.4.6)", () => {
   it("Infantil sin subgénero: el aviso en las columnas de llegadas, no ceros; el stock sí se muestra", () => {
     const s = renderLamina(detalleInfantil());
     expect(s).toContain(TEXTO_AVISO_INFANTIL);
+    // Una sola vez (cierre de E1b: antes salía también en un Alert bajo la tabla).
+    expect(s.split(TEXTO_AVISO_INFANTIL)).toHaveLength(2);
     expect(s).toContain(">sin subgénero<");
     expect(s).not.toContain('aria-haspopup="dialog"');
     expect(s).toContain(">900<");

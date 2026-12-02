@@ -1,6 +1,5 @@
 import "server-only";
 import { leerAgrupadoresDeCompras } from "@/lib/compras/consultas";
-import { pendientesPorEntrega } from "@/lib/compras/pendientes";
 import { HITOS_CONFIRMABLES, type HitoConfirmable } from "@/lib/compras/agrupadores/tipos";
 import type { EstadoCompra } from "@/lib/compras/tipos";
 import { CacheDireccion } from "@/lib/direccion/cache";
@@ -148,7 +147,7 @@ async function cargar(d: Db, e: EntradaContextoStock, cargaId: string): Promise<
         compra_numero: cand.compra_numero,
         numero_oc: ocs.data.get(cand.compra_id) ?? null,
         embarque: codigos.length ? codigos.join(", ") : null,
-        marca: marcaDe(cand.marca_parte_id) ?? marcaDe(cand.marca_id),
+        marca: marcaDe(cand.marca_original_id) ?? marcaDe(cand.marca_id),
         gml: e.nombreGml(f.gml_id),
         estado: estadoLogistico({
           estadoCompra: cand.estado,
@@ -159,20 +158,10 @@ async function cargar(d: Db, e: EntradaContextoStock, cargaId: string): Promise<
     }
   }
 
-  // Pendiente de líneas enteras (lotes sin reparto, sin clave, infantiles sin subgénero).
+  // Lo que no se pudo repartir: solo la parte que falta (las entregas de lote sin reparto, las filas del reparto sin agrupación), no la línea entera.
   const compras = new Map(reg.compras.map((x) => [x.id, x]));
-  const entregasDe = new Map<string, typeof reg.entregas[number][]>();
-  for (const x of reg.entregas) empujar(entregasDe, x.linea_id, x);
-  const recepcionesDe = new Map<string, typeof reg.recepciones[number][]>();
-  for (const x of reg.recepciones) empujar(recepcionesDe, x.linea_id, x);
-  const lineaPorId = new Map(reg.lineas.map((x) => [x.id, x]));
-  const pendienteDe = (lineaId: string): number => {
-    const l = lineaPorId.get(lineaId);
-    if (!l) return 0;
-    return pendientesPorEntrega(l, entregasDe.get(l.id) ?? [], recepcionesDe.get(l.id) ?? []).entregas.reduce((s, x) => s + Math.max(0, x.pendiente), 0);
-  };
-  const sinReparto = { lineas: ing.sin_reparto.length, unidades: ing.sin_reparto.reduce((s, id) => s + pendienteDe(id), 0) };
-  const sinClave = { lineas: ing.sin_clave.length, unidades: ing.sin_clave.reduce((s, id) => s + pendienteDe(id), 0), stock: Math.max(0, mes.sin_clave.stock) };
+  const sinReparto = { lineas: ing.sin_reparto.length, unidades: ing.pendiente_sin_reparto };
+  const sinClave = { lineas: ing.sin_clave.length, unidades: ing.pendiente_sin_clave, stock: Math.max(0, mes.sin_clave.stock) };
   let infantil = 0;
   for (const l of reg.lineas) {
     const compra = compras.get(l.compra_id);

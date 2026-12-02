@@ -54,15 +54,19 @@ export type EntregaCandidata = {
   estado: CompraRegistro["estado"];
   marca_id: string | null;
   /**
-   * Unidad de marca de ESTA parte de la entrega: la de la línea en una específica y la de la fila del reparto en un lote (donde `marca_id` es
-   * nulo). La usa la ventana de llegadas de la mesa (07j §4.4.6); el flujo de M8 no la lee.
+   * Marca de ESTA parte de la entrega tal como está en la compra, SIN convertir a su unidad de marca: la de la línea en una específica y la de
+   * la fila del reparto en un lote (donde `marca_id` es nulo). Una marca barrida dentro de otra unidad conserva aquí su propio id. La usa la
+   * ventana de llegadas de la mesa (07j §4.4.6) para el rótulo; el flujo de M8 no la lee (sus cuentas por marca usan la unidad).
    */
-  marca_parte_id: string | null;
+  marca_original_id: string | null;
   agrupacion_marca_id: string | null;
   tallas: LineaRegistro["tallas"];
 };
 
 type MapaMes = Map<Mes, number>;
+
+/** Una parte de una entrega en una fila (ver `distribuir`). */
+type ParteEntrega = { fila: ClaveFila; marca_id: string | null; marca_original_id: string | null; unidades: number };
 
 export type IngresoFila = ClaveFila & {
   clave: string;
@@ -88,6 +92,13 @@ export type ResultadoIngresos = {
   sin_clave: string[];
   /** Unidades pendientes de entregas con periodo posterior a `hasta` (fuera del horizonte), para el invariante. */
   fuera_de_horizonte: number;
+  /**
+   * Pendiente que NO se pudo repartir, solo la parte que falta: en `sin_reparto`, el de las entregas de lote sin reparto guardado (no el de toda la
+   * línea); en `sin_clave`, el de las específicas sin agrupación y, en un lote, solo el de las filas del reparto cuya marca no resuelve agrupación.
+   * Para las notas de la mesa (07j §4.4.6); el flujo de M8 no lo lee.
+   */
+  pendiente_sin_reparto: number;
+  pendiente_sin_clave: number;
 };
 
 export type EntradaIngresos = {
@@ -139,6 +150,8 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
   const sinReparto = new Set<string>();
   const sinClave = new Set<string>();
   let fuera = 0;
+  let pendienteSinReparto = 0;
+  let pendienteSinClave = 0;
 
   const filaDe = (c: ClaveFila): IngresoFila => {
     const clave = claveDeFila(c);
@@ -182,33 +195,48 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
     const recepcion = new Map((recepcionesDeLinea.get(linea.id) ?? []).map((x) => [x.id, x]));
     const esLote = linea.tipo !== "especifica";
 
-    /** Parte de `unidades` de una entrega que cae en cada fila: una sola para la específica; en un lote, su reparto guardado escalado. */
-    const distribuir = (entregaId: string, unidades: number): { fila: ClaveFila; marca_id: string | null; unidades: number }[] | null => {
+    /**
+     * Parte de `unidades` de una entrega que cae en cada fila: una sola para la específica; en un lote, su reparto guardado escalado. `marca_id` es
+     * la UNIDAD de marca (la que usa el flujo); `marca_original_id`, la marca tal cual en la compra. Con `pendiente`, lo que no se puede repartir se
+     * suma a `pendienteSinReparto` / `pendienteSinClave` (solo la parte que falta).
+     */
+    const distribuir = (entregaId: string, unidades: number, pendiente = false): ParteEntrega[] | null => {
       if (!esLote) {
         const marcaUnidad = linea.marca_id === null ? null : e.resolver.unidadDeMarca(linea.marca_id);
         const agrupacion = linea.agrupacion_marca_id ?? (linea.marca_id === null ? null : e.resolver.agrupacionDeMarca(linea.marca_id));
         if (linea.genero_mundo_linea_id === null || agrupacion === null) {
           sinClave.add(linea.id);
+          if (pendiente) pendienteSinClave += unidades;
           return null;
         }
-        return [{ fila: { gml_id: linea.genero_mundo_linea_id, equivalencia_id: linea.equivalencia_id, agrupacion_marca_id: agrupacion }, marca_id: marcaUnidad, unidades }];
+        return [
+          {
+            fila: { gml_id: linea.genero_mundo_linea_id, equivalencia_id: linea.equivalencia_id, agrupacion_marca_id: agrupacion },
+            marca_id: marcaUnidad,
+            marca_original_id: linea.marca_id,
+            unidades,
+          },
+        ];
       }
       const filasReparto = repartosDeEntrega.get(entregaId);
       if (!filasReparto || filasReparto.length === 0) {
         sinReparto.add(linea.id);
+        if (pendiente) pendienteSinReparto += unidades;
         return null;
       }
       const partes = repartirEntero(unidades, filasReparto.map((r) => r.unidades)) ?? [];
-      const salida: { fila: ClaveFila; marca_id: string | null; unidades: number }[] = [];
+      const salida: ParteEntrega[] = [];
       filasReparto.forEach((r, i) => {
         const agrupacion = e.resolver.agrupacionDeMarca(r.marca_id);
         if (agrupacion === null) {
           sinClave.add(linea.id);
+          if (pendiente) pendienteSinClave += partes[i] ?? 0;
           return;
         }
         salida.push({
           fila: { gml_id: r.genero_mundo_linea_id, equivalencia_id: r.equivalencia_id, agrupacion_marca_id: agrupacion },
           marca_id: e.resolver.unidadDeMarca(r.marca_id),
+          marca_original_id: r.marca_id,
           unidades: partes[i] ?? 0,
         });
       });
@@ -222,7 +250,7 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
         for (const p of programadas) sumaEn(filaDe(p.fila).entregas_por_mes, ent.periodo, p.unidades);
       }
       if (ent.pendiente <= 0) continue;
-      const pend = distribuir(ent.id, ent.pendiente);
+      const pend = distribuir(ent.id, ent.pendiente, true);
       if (!pend) continue;
       const vencida = ent.periodo <= e.kPrima;
       const mesIngreso = ent.periodo < primerMes ? primerMes : ent.periodo;
@@ -251,7 +279,7 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
           proveedor_nombre: compra.proveedor_nombre,
           estado: compra.estado,
           marca_id: linea.marca_id,
-          marca_parte_id: p.marca_id,
+          marca_original_id: p.marca_original_id,
           agrupacion_marca_id: linea.agrupacion_marca_id,
           tallas: linea.tallas,
         });
@@ -282,7 +310,14 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
     }
   }
 
-  return { filas, sin_reparto: [...sinReparto].sort(), sin_clave: [...sinClave].sort(), fuera_de_horizonte: fuera };
+  return {
+    filas,
+    sin_reparto: [...sinReparto].sort(),
+    sin_clave: [...sinClave].sort(),
+    fuera_de_horizonte: fuera,
+    pendiente_sin_reparto: pendienteSinReparto,
+    pendiente_sin_clave: pendienteSinClave,
+  };
 }
 
 /** Los ingresos de una fila en cada mes de `periodos` (0 donde no hay). */

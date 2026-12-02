@@ -1,3 +1,4 @@
+import "server-only";
 import { fallaDb, falla, listo, type Salida } from "@/lib/proyeccion/servicio-base";
 import { leerAgrupacionesActivas, leerGruposGmle, leerLaminas, leerPlanLuis, leerVector2, leerVinculos, type Vector2Leido } from "./consultas";
 import { ordenarLista } from "./laminas";

@@ -25,6 +25,11 @@ const G3 = "10000000-0000-4000-8000-000000000003";
 const VALOR = "20000000-0000-4000-8000-000000000001";
 const M_UNO = "30000000-0000-4000-8000-000000000001";
 const M_LOTE = "30000000-0000-4000-8000-000000000002";
+/** Marca barrida dentro de la unidad de Marca Uno (cierre de E1b): la ventana debe mostrar «Marca Barrida», no la unidad. */
+const M_BARRIDA = "30000000-0000-4000-8000-000000000003";
+/** Marca sin agrupación resoluble (no está en `marcas` de la configuración). */
+const M_SIN_AGR = "30000000-0000-4000-8000-000000000004";
+const G4 = "10000000-0000-4000-8000-000000000004";
 const CARGA = "40000000-0000-4000-8000-000000000001";
 const EMB = { aduana: "50000000-0000-4000-8000-000000000001", transito: "50000000-0000-4000-8000-000000000002" };
 
@@ -36,7 +41,16 @@ vi.mock("@/lib/flujo/consultas", async (original) => {
     ...real,
     leerConfiguracion: async () => ({
       data: {
-        gml: { estado: { marcas: [{ id: M_UNO, nombre: "Marca Uno" }, { id: M_LOTE, nombre: "Marca Lote" }] } },
+        gml: {
+          estado: {
+            marcas: [
+              { id: M_UNO, nombre: "Marca Uno" },
+              { id: M_LOTE, nombre: "Marca Lote" },
+              { id: M_BARRIDA, nombre: "Marca Barrida" },
+              { id: M_SIN_AGR, nombre: "Marca Huérfana" },
+            ],
+          },
+        },
         equivalencias: [],
         asignaciones: [],
         perfiles: new Map(),
@@ -55,6 +69,8 @@ vi.mock("@/lib/marcas/gml/flujo", () => ({
     unidadDe: new Map([
       [M_UNO, M_UNO],
       [M_LOTE, M_LOTE],
+      [M_BARRIDA, M_UNO],
+      [M_SIN_AGR, M_SIN_AGR],
     ]),
     marcas: new Map([
       [M_UNO, { agrupacion_marca_id: VALOR, marcada: false, vigente: true, modalidad: "normal" }],
@@ -163,14 +179,20 @@ const REPARTOS: RepartoRegistro[] = [
 ];
 const RECEPCIONES: RecepcionRegistro[] = [recepcion(100, 1, "2026-10", 30), recepcion(100, 2, "2026-11", 50)];
 
-/** Base falsa que RESPETA `.eq` e `.in` (como la de `mesa.stock.test.ts`). */
-function baseCompras(): SupabaseClient<Database> {
+type Extra = { compras?: CompraRegistro[]; lineas?: LineaRegistro[]; entregas?: EntregaRegistro[]; repartos?: RepartoRegistro[] };
+
+/** Base falsa que RESPETA `.eq` e `.in` (como la de `mesa.stock.test.ts`); `extra` agrega compras al caso D. */
+function baseCompras(extra: Extra = {}): SupabaseClient<Database> {
+  const COMPRAS_ = [...COMPRAS, ...(extra.compras ?? [])];
+  const LINEAS_ = [...LINEAS, ...(extra.lineas ?? [])];
+  const ENTREGAS_ = [...ENTREGAS, ...(extra.entregas ?? [])];
+  const REPARTOS_ = [...REPARTOS, ...(extra.repartos ?? [])];
   const tablas: Record<string, Record<string, unknown>[]> = {
-    compras: COMPRAS.map((c) => ({ id: c.id, numero: c.numero, proveedor_id: c.proveedor_id, origen: c.origen, estado: c.estado, fecha_compra: c.fecha_compra, moneda: c.moneda, cancelada_at: c.cancelada_at, revision: c.revision })),
+    compras: COMPRAS_.map((c) => ({ id: c.id, numero: c.numero, proveedor_id: c.proveedor_id, origen: c.origen, estado: c.estado, fecha_compra: c.fecha_compra, moneda: c.moneda, cancelada_at: c.cancelada_at, revision: c.revision })),
     proveedores: [{ id: "p1", nombre: "Proveedor Norte" }],
-    compra_lineas: LINEAS.map((l) => ({ ...l })),
-    compra_linea_entregas: ENTREGAS.map((e) => ({ ...e, periodo: `${e.periodo}-01` })),
-    compra_linea_repartos: REPARTOS.map((x, i) => ({ id: `rep${i}`, ...x })),
+    compra_lineas: LINEAS_.map((l) => ({ ...l })),
+    compra_linea_entregas: ENTREGAS_.map((e) => ({ ...e, periodo: `${e.periodo}-01` })),
+    compra_linea_repartos: REPARTOS_.map((x, i) => ({ id: `rep${i}`, ...x })),
     compra_linea_recepciones: RECEPCIONES.map((x) => ({ ...x, recibida_periodo: `${x.recibida_periodo}-01` })),
   };
   const db = {
@@ -202,7 +224,7 @@ const ENTRADA = {
   cargas: { [K]: CARGA },
   codigoGeneroDeGml: (g: string) => (g === G3 ? "INFANTIL" : "H"),
   codigoGenero: () => "H",
-  nombreGml: (g: string) => ({ [G1]: "Polos", [G2]: "Casacas", [G3]: "Polos niño" })[g] ?? null,
+  nombreGml: (g: string) => ({ [G1]: "Polos", [G2]: "Casacas", [G3]: "Polos niño", [G4]: "Shorts" })[g] ?? null,
 };
 
 beforeEach(() => {
@@ -264,5 +286,73 @@ describe("servicio-stock · caso D de §6.1 de punta a punta", () => {
     await leerContextoStock(baseCompras(), ENTRADA);
     await leerContextoStock(baseCompras(), ENTRADA);
     expect(llamadas.stockCarga).toHaveLength(1);
+  });
+
+  it("la ventana muestra la marca de la línea aunque esté barrida en otra unidad (específica y lote); el flujo sigue usando la unidad", async () => {
+    const reparto = (n: number, entregaN: number, marca: string, unidades: number): RepartoRegistro => ({
+      linea_id: id("l", n),
+      entrega_id: id("e", entregaN),
+      marca_id: marca,
+      genero_mundo_linea_id: G4,
+      equivalencia_id: null,
+      unidades,
+      reparto_id: null,
+      reparto_version: null,
+      temporada: null,
+      error_reparto_pp: null,
+    });
+    const extra: Extra = {
+      compras: [compra(108, "confirmada"), compra(109, "confirmada")],
+      lineas: [linea(108, { genero_mundo_linea_id: G4, marca_id: M_BARRIDA, unidades: 25 }), linea(109, { tipo: "barrer_mezcla", genero_mundo_linea_id: null, marca_id: null, unidades: 35 })],
+      entregas: [entrega(108, "2027-01", 25), entrega(109, "2027-02", 35)],
+      repartos: [reparto(109, 109, M_BARRIDA, 35)],
+    };
+    const r = await leerContextoStock(baseCompras(extra), ENTRADA);
+    expect((r.data!.candidatasPorGml.get(G4) ?? []).map((x) => [x.compra_numero, x.marca])).toEqual([
+      ["C-0108", "Marca Barrida"],
+      ["C-0109", "Marca Barrida"],
+    ]);
+
+    // El flujo (M8) sigue sumando por UNIDAD de marca: las 60 u caen en `por_marca` de Marca Uno, no de la barrida.
+    const { ingresosPorFila } = await import("@/lib/flujo/ingresos");
+    const resolver = { unidadDeMarca: (m: string) => (m === M_BARRIDA ? M_UNO : m), agrupacionDeMarca: () => VALOR };
+    const ing = ingresosPorFila({ compras: extra.compras!, lineas: extra.lineas!, entregas: extra.entregas!, repartos: extra.repartos!, recepciones: [], kPrima: K, hasta: "2027-12", resolver });
+    const fila = [...ing.filas.values()].find((f) => f.gml_id === G4);
+    expect([...(fila?.por_marca.keys() ?? [])]).toEqual([M_UNO]);
+    expect(fila?.candidatas.map((x) => x.marca_original_id)).toEqual([M_BARRIDA, M_BARRIDA]);
+  });
+
+  it("las notas «sin reparto» y «sin agrupación» suman solo la parte no repartida, no la línea entera", async () => {
+    const reparto = (entregaN: number, marca: string, unidades: number): RepartoRegistro => ({
+      linea_id: id("l", 110),
+      entrega_id: id("e", entregaN),
+      marca_id: marca,
+      genero_mundo_linea_id: G4,
+      equivalencia_id: null,
+      unidades,
+      reparto_id: null,
+      reparto_version: null,
+      temporada: null,
+      error_reparto_pp: null,
+    });
+    // C-0110: lote de 3 entregas. La 110 tiene reparto completo (20 u); la 111 no tiene reparto (30 u); la 112 reparte 10 en Marca Lote y 15 en
+    // una marca sin agrupación. Antes: 75 u «sin reparto» y 75 u «sin agrupación» (la línea entera, dos veces). Ahora: 30 y 15.
+    const extra: Extra = {
+      compras: [compra(110, "confirmada")],
+      lineas: [linea(110, { tipo: "barrer_mezcla", genero_mundo_linea_id: null, marca_id: null, unidades: 75 })],
+      entregas: [
+        { id: id("e", 110), linea_id: id("l", 110), periodo: "2027-01", unidades: 20, origen: "manual" },
+        { id: id("e", 111), linea_id: id("l", 110), periodo: "2027-02", unidades: 30, origen: "manual" },
+        { id: id("e", 112), linea_id: id("l", 110), periodo: "2027-03", unidades: 25, origen: "manual" },
+      ],
+      repartos: [reparto(110, M_LOTE, 20), reparto(112, M_LOTE, 10), reparto(112, M_SIN_AGR, 15)],
+    };
+    const r = await leerContextoStock(baseCompras(extra), ENTRADA);
+    expect(r.data!.sinReparto).toEqual({ lineas: 2, unidades: 40 + 30 });
+    expect(r.data!.sinClave).toMatchObject({ lineas: 1, unidades: 15 });
+    expect((r.data!.candidatasPorGml.get(G4) ?? []).map((x) => [x.periodo, x.pendiente])).toEqual([
+      ["2027-01", 20],
+      ["2027-03", 10],
+    ]);
   });
 });

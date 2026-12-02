@@ -755,6 +755,12 @@ describe("Excel de la mesa (§8)", () => {
     expect(h2.find((f) => f[2] === "Mid Value")![cab.indexOf(`Cobertura (meses de venta ${Y + 1})`)]).toBe("∞");
     expect(agrupacionEnCero(e.laminas[0].agrupaciones[0])).toBe(true);
   });
+  it("cabecera del año en curso como en pantalla: «2026 ene–nov u», no «2026 ene–2026-11»", () => {
+    const cab = hojasMesa(exportar()).agrupaciones[0] as string[];
+    expect(cab).toContain(`${Y} ene–nov u`);
+    expect(cab).toContain(`${Y} ene–nov %`);
+    expect(cab.join("|")).not.toContain(`ene–${Y}-`);
+  });
   it("aviso infantil: las llegadas dicen «sin subgénero», no ceros", () => {
     const inf = detalleInfantil();
     const e = exportar({ grupo: "infantil", laminas: [{ ...exportar().laminas[0], stock: inf.stock, agrupaciones: inf.agrupaciones }] });

@@ -1,4 +1,5 @@
 import type { Celda, Hoja } from "@/lib/proyeccion/excel";
+import { mesCorto } from "./avisos";
 import type { EstadoLamina, Fuente, LaminaExportarApi, MesaExportarApi, Temporada } from "./tipos-api";
 
 /**
@@ -169,7 +170,8 @@ export function agrupacionEnCero(a: LaminaExportarApi["agrupaciones"][number]): 
 function hojaAgrupaciones(e: MesaExportarApi): Hoja {
   const Y = e.anio;
   const corte = e.corrida?.k_prima ?? e.stock?.k_prima ?? null;
-  const ytd = corte ? `${Y} ene–${corte}` : `${Y} al corte`;
+  // Como la cabecera de la pantalla (tabla-agrupaciones): «2026 ene–nov», no «2026 ene–2026-11».
+  const ytd = corte ? `${Y} ene–${mesCorto(corte).slice(0, 3)}` : `${Y} al corte`;
   const cab: Celda[] = [
     "Grupo",
     "Lámina",

@@ -11,7 +11,6 @@ import { mesCorto, SIN_DATO, textoMix, u, type AgrupacionesVivas, type FilaAgrup
 import {
   coberturaTotalViva,
   coberturaViva,
-  TEXTO_AVISO_INFANTIL,
   TEXTO_CELDA_INFANTIL,
   TEXTO_SIN_STOCK,
   textoCobertura,
@@ -152,7 +151,6 @@ export function TablaAgrupaciones({
         ))}
         {!st && <li>{TEXTO_SIN_STOCK}</li>}
       </ul>
-      {st?.aviso_infantil && <Alert tono="aviso">{TEXTO_AVISO_INFANTIL}</Alert>}
       {!vivas.valido && !vivas.porGml && <Alert tono="aviso">El mix suma {textoMix(vivas.suma)}: se puede guardar como ajuste, pero no aprobar hasta que sume 100 %.</Alert>}
       {d.mix_normalizado && vivas.origen === "foto" && <Alert tono="info">Las agrupaciones fijadas en el prototipo sumaban más de 100 %: se normalizaron como en el prototipo.</Alert>}
       {editable && (
