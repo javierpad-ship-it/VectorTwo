@@ -251,9 +251,11 @@ insert into r (caso, ok) values
   ('[D10] E1 sin escritura en la proyeccion: ninguna funcion de la 0044 nombra tablas de proyeccion para escribir; aplicar_decision_mesa no existe; proyeccion_lote_filas sin decision_lamina_id',
     not exists (select 1 from pg_proc p where p.proname in (select f from funcs)
                  and p.prosrc ~* '(insert\s+into|update|delete\s+from)\s+public\.proyeccion')
-    and to_regprocedure('public.aplicar_decision_mesa(jsonb)') is null
-    and not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'proyeccion_lote_filas'
-                     and column_name in ('decision_lamina_id', 'objetivo')));
+    -- Desde la 0046 (E2) la escritura existe a propósito: estas dos condiciones solo valen en una base sin la 0046.
+    and (exists (select 1 from public.migraciones_aplicadas where nombre = '0046_mesa_escritura')
+         or (to_regprocedure('public.aplicar_decision_mesa(jsonb)') is null
+             and not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'proyeccion_lote_filas'
+                              and column_name in ('decision_lamina_id', 'objetivo')))));
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Fixture (cifras inventadas). Año en curso Y = 2026, k' = noviembre de 2026.
@@ -909,9 +911,10 @@ insert into r (caso, ok) values
   ('R13 rol admin o planner tambien con service_role (comprador 23514); huella_origen solo y siempre en prototipo, 64 hex; gml_ids 1-200; tiendas objeto',
     pg_temp.tk('dec_rol_comprador') = '23514' and pg_temp.tk('dec_huella_en_mesa') = '23514' and pg_temp.tk('dec_proto_sin_huella') = '23514'
     and pg_temp.tk('dec_huella_mala') = '23514' and pg_temp.tk('dec_sin_gml') = '23514' and pg_temp.tk('dec_tiendas_arreglo') = '23514'),
-  ('R12 decisiones_lamina: update, delete y truncate fallan (23001 dueno, 42501 service_role); perfil_id solo a NULL',
+  -- truncate como dueño: 23001 (el trigger) hasta la 0045; desde la 0046 la FK proyeccion_lote_filas.decision_lamina_id lo frena antes (0A000).
+  ('R12 decisiones_lamina: update, delete y truncate fallan (23001 o, con la FK de la 0046, 0A000 dueno; 42501 service_role); perfil_id solo a NULL',
     pg_temp.tk('dec_update') = '23001' and pg_temp.tk('dec_update_sr') = '42501' and pg_temp.tk('dec_delete') = '23001'
-    and pg_temp.tk('dec_delete_sr') = '42501' and pg_temp.tk('dec_truncate') = '23001' and pg_temp.tk('dec_truncate_sr') = '42501'
+    and pg_temp.tk('dec_delete_sr') = '42501' and pg_temp.tk('dec_truncate') in ('23001', '0A000') and pg_temp.tk('dec_truncate_sr') = '42501'
     and pg_temp.tk('dec_perfil_otro') = '23001'
     and (select nota is null from decisiones_lamina where lamina_id = 'h44-a' and version = 1));
 
