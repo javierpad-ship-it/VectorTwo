@@ -113,7 +113,9 @@ describe("catálogo desde Vector2 (§4.1)", () => {
       `Se crearon 3 láminas (1 por crecimiento en ${Y}), se promovieron 1 GML de Otras, 2 GML fueron a Otras.`
     );
     expect(textoResultadoCatalogo({ repetida: true, laminas_creadas: 0, vinculos: 0, promovidos: 0, por_crecimiento: 0, a_otras: 0, otras_desactivadas: 0, bloqueados: 0 }, Y)).toBe("No había láminas nuevas que crear.");
-    expect(catalogoSinCambios({ repetida: false, propias: [], a_otras: [] })).toBe(true);
+    expect(catalogoSinCambios({ repetida: false, propias: [], a_otras: [], otras_vacias: [] })).toBe(true);
+    // Solo quedan «Otras» vacías por desactivar (un intento cortado): el botón sigue habilitado (QA E1c).
+    expect(catalogoSinCambios({ repetida: false, propias: [], a_otras: [], otras_vacias: ["h-otras"] })).toBe(false);
   });
   it("deshacer: con todas, sin lamina_ids; con una parte, la simulación debe traer exactamente esas", () => {
     expect(cuerpoDeshacer(Y, null, true, null)).toEqual({ anio: Y, simular: true });

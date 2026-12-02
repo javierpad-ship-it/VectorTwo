@@ -66,7 +66,24 @@ import {
 } from "./decisiones";
 import { MIN_NOTA_MESA, parametrosMotorSchema, type AjustesCuerpo, type AprobarCuerpo, type CorridaCuerpo, type EditarLaminaCuerpo, type EstadoQuery, type LaminaQuery, type MesaQuery, type RetirarCuerpo } from "./esquemas";
 import { cifraDeFuente, cifrasLamina, fuentesDistintas, totalAperturas, totalVigenteSiguiente, type CifrasLamina } from "./fuentes";
-import { ajustesOtraComposicion, avisosTamano, catalogoInicializado, coincideBusqueda, grupoPantallaDe, laminasConAprobacionVigente, mezclaMundos, NOMBRES_GRUPO, ordenarLista, umbralOtras, ventaDeCubetas, ventaDeValores } from "./laminas";
+import {
+  ajustesOtraComposicion,
+  avisosTamano,
+  catalogoInicializado,
+  coincideBusqueda,
+  desgloseGml,
+  gmlDelArbol,
+  grupoPantallaDe,
+  laminaPropiaPosible,
+  laminasConAprobacionVigente,
+  mezclaMundos,
+  NOMBRES_GRUPO,
+  ordenarLista,
+  slugLamina,
+  umbralOtras,
+  ventaDeCubetas,
+  ventaDeValores,
+} from "./laminas";
 import { mixBase, mixEfectivo, mixPorGml, repartirPorPesos, unidadesPorMix, unidadesPorMixLamina, type VentaTrienal } from "./mix";
 import {
   aniosSinHistoria,
@@ -85,11 +102,14 @@ import {
 } from "./motor";
 import { candadoTomado, conCandadoMesa, liberarCandados, ocupado, siCandadoLibre } from "./candado";
 import { asegurarGmlEnLaminas, type EntradaOtras } from "./servicio-otras";
+import { cargarEstadoArbol, type EstadoArbol } from "@/lib/arbol/consultas";
 import { leerContextoStock, stockDeLamina, vaciarCacheStockMesa, type ContextoStock } from "./servicio-stock";
 import { mesesPuente, puenteSinVentaDe, rangoPuente, ventaDeMeses, type HechoAgrupacion } from "./stock";
 import { aperturasDeLamina, aperturasPorGml, clasificarTiendasMesa, vector2Lamina, vigenteTiendaSiguiente, type TiendasMesa } from "./tiendas";
 import type {
   AgrupacionLaminaApi,
+  DesgloseGmlApi,
+  LaminaPropiaPosibleApi,
   AjustesLamina,
   AprobacionVigenteApi,
   AvisoMesa,
@@ -379,6 +399,39 @@ type Resumible = {
 
 type ResumenArmado = { resumen: LaminaResumenApi; cifras: CifrasLamina; gmlIds: string[] };
 
+/** Nombre de un GML en la lista y la búsqueda (E1c, §4.4.1): «Mundo · Línea», para que buscar por mundo o por línea lo encuentre. */
+function nombreGml(ctx: Ctx, nodos: ReadonlyMap<string, { mundo_id: string; nombre: string }>, g: string): string {
+  const n = nodos.get(g);
+  if (!n) return g;
+  const mundo = ctx.maestros.mundos.find((m) => m.id === n.mundo_id)?.nombre;
+  return mundo ? `${mundo} · ${n.nombre}` : n.nombre;
+}
+
+/** El id que tendría la lámina propia de cada GML (`slugLamina`, como el catálogo y «Darle lámina propia») y si se le puede dar (§4.4). */
+function posibleLaminaPropia(
+  ctx: Ctx,
+  arbol: EstadoArbol,
+  ocupados: ReadonlySet<string>,
+  l: { es_otras: boolean; aprobadaY: boolean },
+  gml: readonly { gml_id: string; rol: "propio" | "mal_clasificado" }[]
+): Map<string, { lamina_propia: LaminaPropiaPosibleApi; nombre: string; mundo: string; linea: string; activo: boolean }> {
+  const info = gmlDelArbol(arbol);
+  const m = new Map<string, { lamina_propia: LaminaPropiaPosibleApi; nombre: string; mundo: string; linea: string; activo: boolean }>();
+  for (const g of gml) {
+    const n = info.get(g.gml_id);
+    const codigo = n ? (ctx.generos.get(n.genero_id)?.codigo ?? "") : "";
+    const id = n && codigo ? slugLamina({ codigoGenero: codigo, mundo: n.mundo, linea: n.linea }, ocupados).id : "";
+    m.set(g.gml_id, {
+      lamina_propia: laminaPropiaPosible({ esOtras: l.es_otras, soloLectura: ctx.soloLectura, gmlActivo: n?.activo === true, rol: g.rol, aprobadaY: l.aprobadaY, idPropuesto: id }),
+      nombre: n?.nombre ?? g.gml_id,
+      mundo: n?.mundo.nombre ?? "",
+      linea: n?.linea.nombre ?? "",
+      activo: n?.activo === true,
+    });
+  }
+  return m;
+}
+
 function armarResumen(r: Resumible): ResumenArmado {
   const { ctx, lamina } = r;
   const genero = ctx.generos.get(lamina.genero_id);
@@ -444,8 +497,9 @@ function armarResumen(r: Resumible): ResumenArmado {
       escritura: r.filasV2 ? "sin_escribir" : "sin_proyeccion",
       version: r.version,
       tiene_luis: r.luis !== null,
-      gml_nombres: gmlIds.map((g) => nodos.get(g)?.nombre ?? g),
+      gml_nombres: gmlIds.map((g) => nombreGml(ctx, nodos, g)),
       gml_ids: [...gmlIds],
+      incompleta: gmlIds.length === 0,
       avisos: unicos(avisos),
     },
     cifras,
@@ -773,6 +827,21 @@ export async function leerMesa(q: MesaQuery): Promise<Salida<MesaApi>> {
     if (q.estado === "con_luis" && !x.tiene_luis) return false;
     return coincideBusqueda(x, q.q);
   });
+  // E1c (§4.4.1, R54): con búsqueda, cada «Otras» trae los GML que casan («contiene: …») con si se les puede dar lámina propia y su id propuesto.
+  if (q.q && q.q.trim() !== "" && filtradas.some((x) => x.es_otras)) {
+    const arbol = await cargarEstadoArbol(d);
+    if (arbol.error) return fallaBase(arbol.error, "leer el árbol");
+    const ocupados = new Set(laminas.data.map((l) => l.id));
+    for (const x of filtradas) {
+      if (!x.es_otras) continue;
+      const vincs = vinculos.data.filter((v) => v.lamina_id === x.id).map((v) => ({ gml_id: v.gml_id, rol: v.rol === "mal_clasificado" ? ("mal_clasificado" as const) : ("propio" as const) }));
+      const posible = posibleLaminaPropia(ctx, arbol.estado, ocupados, { es_otras: true, aprobadaY: Boolean(estadoDe.get(x.id)?.aprobacion) }, vincs);
+      x.gml_coincidentes = vincs
+        .map((v) => ({ gml_id: v.gml_id, nombre: posible.get(v.gml_id)?.nombre ?? v.gml_id, lamina_propia: posible.get(v.gml_id)?.lamina_propia ?? laminaPropiaPosible({ esOtras: true, soloLectura: ctx.soloLectura, gmlActivo: false, rol: v.rol, aprobadaY: false, idPropuesto: "" }) }))
+        .filter((g) => coincideBusqueda({ titulo: "", mundo: null, gml_nombres: [g.nombre] }, q.q))
+        .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+    }
+  }
   return listo({
     anio: ctx.anio,
     solo_lectura: ctx.soloLectura,
@@ -802,6 +871,8 @@ type LaminaCargada = {
   ctx: Ctx;
   lamina: LaminaDb;
   activas: LaminaDb[];
+  /** Ids de TODAS las láminas (activas o no): el id propuesto de «Darle lámina propia» no reutiliza ninguno (§2.1). */
+  ocupados: string[];
   vinculos: VinculoDb[];
   gmlIds: string[];
   filas: DecisionDb[];
@@ -928,6 +999,7 @@ export async function cargarLamina(ctx: Ctx, id: string, o: { proyeccion?: strin
     ctx,
     lamina,
     activas,
+    ocupados: laminas.data.map((l) => l.id),
     vinculos: vinculos.data,
     gmlIds,
     filas: filas.data,
@@ -1153,6 +1225,39 @@ export async function detalleDe(c: LaminaCargada, comparar: boolean, pre?: Preca
     };
   }
 
+  // Desglose por GML (E1c, §4.4, R-P8): en una «Otras» siempre (también con un GML, para darle lámina propia) y en una propia de varios GML.
+  let desglose: DesgloseGmlApi[] | null = null;
+  if (c.lamina.es_otras || c.gmlIds.length > 1) {
+    const arbol = await cargarEstadoArbol(db());
+    if (arbol.error) return fallaBase(arbol.error, "leer el árbol");
+    const vincs = c.vinculos.map((v) => ({ gml_id: v.gml_id, rol: v.rol === "mal_clasificado" ? ("mal_clasificado" as const) : ("propio" as const) }));
+    const posible = posibleLaminaPropia(ctx, arbol.estado, new Set(c.ocupados), { es_otras: c.lamina.es_otras, aprobadaY: c.aprobacion !== null }, vincs);
+    const filasV2 = c.filasV2;
+    const v2 = filasV2
+      ? new Map(
+          c.gmlIds.map((g) => {
+            const x = vector2Lamina(filasV2, new Set([g]), ctx.anio);
+            return [g, { siguiente: x?.siguiente ?? 0, aperturas: Object.values(x?.aperturas ?? {}).reduce((s, u) => s + u, 0) }] as const;
+          })
+        )
+      : null;
+    const totalTiendas = deFoto && ap ? ap.d_siguiente.tiendas : Math.max(0, total.valor - totalAperturas(cifras.aperturas));
+    desglose = desgloseGml({
+      gml: vincs.map((v) => {
+        const p = posible.get(v.gml_id);
+        return { gml_id: v.gml_id, nombre: p?.nombre ?? v.gml_id, mundo: p?.mundo ?? "", linea: p?.linea ?? "", rol: v.rol, activo: p?.activo ?? false, lamina_propia: p?.lamina_propia ?? laminaPropiaPosible({ esOtras: false, soloLectura: true, gmlActivo: false, rol: v.rol, aprobadaY: false, idPropuesto: "" }) };
+      }),
+      valores: c.valores,
+      tiendasMotor: new Set(ctx.tiendas.motor.map((t) => t.id)),
+      tiendasSiguiente: tp.siguiente,
+      ajustesSiguiente: ajustes.siguiente,
+      pesosFoto: deFoto ? pesosSiguienteDeFoto(c.foto?.pesos_gml ?? null, ctx.anio, c.gmlIds) : null,
+      origenFoto: deFoto,
+      totalTiendas,
+      vector2: v2,
+    });
+  }
+
   const ultimaFila = c.filas[0] ?? null;
   const aprobFila = c.aprobacion ? (c.filas.find((f) => f.id === c.aprobacion?.id) ?? null) : null;
   const totales = { actuales: { cierre: cifras.cierre.claudio ?? 0, siguiente: cifras.siguiente.claudio ?? 0 }, aperturas: totalAperturas(cifras.aperturas), total: { cierre: cifras.cierre.claudio ?? 0, siguiente: (cifras.siguiente.claudio ?? 0) + totalAperturas(cifras.aperturas) } };
@@ -1178,6 +1283,7 @@ export async function detalleDe(c: LaminaCargada, comparar: boolean, pre?: Preca
     totales,
     agrupaciones,
     total_vigente_siguiente: total,
+    desglose_gml: desglose,
     venta_por_gml: c.gmlIds.length > 1 ? c.gmlIds.map((g) => ({ gml_id: g, agrupaciones: Object.fromEntries(Object.entries(venta.data[g] ?? {})) })) : null,
     mix_por_gml: porGmlMix ? Object.fromEntries([...porGmlMix].map(([g, m]) => [g, Object.fromEntries(m)])) : null,
     mix_normalizado: c.foto?.mix_normalizado === true && deFoto,

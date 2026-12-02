@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { cargarEstadoArbol } from "@/lib/arbol/consultas";
 import { listo, type Salida } from "@/lib/proyeccion/servicio-base";
 import { hoyLima } from "@/lib/tiendas/estado";
-import { MENSAJES } from "./avisos";
+import { MENSAJES, mesCorto } from "./avisos";
 import { candadoTomado, conCandadoMesa, ocupado } from "./candado";
-import { leerDecisionesResumen, leerGmlDeProyecciones, leerLaminas, leerVinculos, type LaminaDb, type LaminaNueva, type VinculoDb } from "./consultas";
+import { actualizarLamina, leerDecisionesResumen, leerGmlDeProyecciones, leerLaminas, leerVinculos, type LaminaDb, type LaminaNueva, type VinculoDb } from "./consultas";
 import type { CatalogoCuerpo, CrearCatalogoCuerpo, DeshacerCatalogoCuerpo } from "./esquemas";
 import {
   MAX_VINCULOS_CATALOGO,
@@ -32,10 +32,7 @@ const fechaCorta = (hoy: string): string => `${hoy.slice(8, 10)}/${hoy.slice(5, 
 
 type Leido = { ctx: Ctx; laminas: LaminaDb[]; vinculos: VinculoDb[]; decisiones: { lamina_id: string; anio: number; version: number; tipo: string }[] };
 
-async function leerBase(anio: number | undefined, exigirCorrida: boolean): Promise<Salida<Leido>> {
-  const r = await leerCtx(anio);
-  if (r.respuesta) return r;
-  const ctx = r.data;
+async function leerBase(ctx: Ctx, exigirCorrida: boolean): Promise<Salida<Leido>> {
   if (ctx.soloLectura) return conflicto(MENSAJES.anio_solo_lectura(ctx.texto), "anio_solo_lectura");
   if (exigirCorrida && !ctx.vigente) return conflicto(MENSAJES.sin_corrida_catalogo, "sin_corrida");
   const d = db();
@@ -48,8 +45,8 @@ async function leerBase(anio: number | undefined, exigirCorrida: boolean): Promi
 
 type PreparadoCatalogo = Leido & { plan: PlanCatalogo; vista: VistaPreviaCatalogoApi };
 
-async function prepararCatalogo(anio: number | undefined, umbral: number, excluir: readonly string[]): Promise<Salida<PreparadoCatalogo>> {
-  const b = await leerBase(anio, true);
+async function prepararCatalogo(c: Ctx, umbral: number, excluir: readonly string[]): Promise<Salida<PreparadoCatalogo>> {
+  const b = await leerBase(c, true);
   if (b.respuesta) return b;
   const { ctx } = b.data;
   const vigente = ctx.vigente;
@@ -132,9 +129,12 @@ async function prepararCatalogo(anio: number | undefined, umbral: number, exclui
  * es la que exigirá crear con esas mismas exclusiones.
  */
 export async function previsualizarCatalogo(cuerpo: CatalogoCuerpo): Promise<Salida<VistaPreviaCatalogoApi>> {
-  const p = await prepararCatalogo(cuerpo.anio, cuerpo.umbral, cuerpo.excluir_crecimiento);
+  // El candado se mira ANTES de las lecturas pesadas (corrida, árbol, láminas): con un cálculo en marcha no se carga la base en vano.
+  const r = await leerCtx(cuerpo.anio);
+  if (r.respuesta) return r;
+  if (candadoTomado(r.data.anio)) return ocupado();
+  const p = await prepararCatalogo(r.data, cuerpo.umbral, cuerpo.excluir_crecimiento);
   if (p.respuesta) return p;
-  if (candadoTomado(p.data.ctx.anio)) return ocupado();
   return listo(p.data.vista);
 }
 
@@ -145,7 +145,7 @@ export async function crearCatalogo(cuerpo: CrearCatalogoCuerpo, actor: ActorMes
   if (r.data.soloLectura) return conflicto(MENSAJES.anio_solo_lectura(r.data.texto), "anio_solo_lectura");
   return conCandadoMesa<{ resultado: ResultadoCatalogoApi; status: 200 | 201 }>(r.data.anio, async () => {
     for (let vuelta = 0; ; vuelta++) {
-      const p = await prepararCatalogo(r.data.anio, cuerpo.umbral, cuerpo.excluir_crecimiento);
+      const p = await prepararCatalogo(r.data, cuerpo.umbral, cuerpo.excluir_crecimiento);
       if (p.respuesta) return p;
       const { plan, ctx } = p.data;
       // Primera vuelta: la vista previa debe ser la misma. Segunda (tras un 23505): se planifica otra vez con lo releído, sin huella.
@@ -156,10 +156,12 @@ export async function crearCatalogo(cuerpo: CrearCatalogoCuerpo, actor: ActorMes
           status: 200,
         });
       }
-      const nuevos = plan.propias.length + plan.a_otras.length;
+      // El tope cuenta solo las láminas propias (lo que el umbral gobierna). Los GML que van a «Otras» se insertan en lotes de 500 y no cuentan:
+      // con la mesa vacía todo el alcance está sin lámina, y contarlos haría imposible crear el catálogo con más de 2 000 GML (QA E1c).
+      const nuevos = plan.propias.length;
       if (nuevos > MAX_VINCULOS_CATALOGO) return conflicto(MENSAJES.demasiado_grande_catalogo(nuevos), "demasiado_grande", 413);
       const fecha = fechaCorta(hoyLima());
-      const kPrima = String(ctx.vigente?.k_prima ?? ctx.kPrimaHoy).slice(5, 7);
+      const kPrima = mesCorto(String(ctx.vigente?.k_prima ?? ctx.kPrimaHoy).slice(0, 7)).split("-")[0];
       const crear: LaminaNueva[] = [
         ...plan.otras_crear.map((o) => ({ id: o.id, genero_id: o.genero_id, mundo_id: null, titulo: o.titulo, es_otras: true, nota: null })),
         ...plan.propias
@@ -185,6 +187,12 @@ export async function crearCatalogo(cuerpo: CrearCatalogoCuerpo, actor: ActorMes
         })),
         ...plan.a_otras.map((x) => ({ gml_id: x.gml_id, vinculo_id: null, desde: null, hacia: x.otras_id, rol: "propio" as const, destino_gml_id: null })),
       ];
+      // Una lámina vacía que se reutiliza (intento cortado) lleva la nota de esta pasada: si venía de otro origen, ahora es del catálogo.
+      for (const x of plan.propias.filter((y) => y.reutiliza)) {
+        const nota = notaCatalogo({ fecha, anio: ctx.anio, umbral: cuerpo.umbral, motivo: x.motivo, venta: x.motivo === "anterior" ? x.venta_anterior : x.venta_anio, kPrima });
+        const u = await actualizarLamina(db(), x.lamina_id, { nota });
+        if (u.error) return fallaBase(u.error, "anotar la lámina reutilizada");
+      }
       const m = await moverGml(db(), { crear, movimientos, vaciables: plan.otras_vacias });
       if (m.respuesta) return m;
       if (m.data.conflicto) {
@@ -210,8 +218,8 @@ export async function crearCatalogo(cuerpo: CrearCatalogoCuerpo, actor: ActorMes
 
 // ─── Deshacer catálogo (R-C13) ───
 
-async function prepararDeshacer(anio: number | undefined, pedidas: readonly string[] | undefined) {
-  const b = await leerBase(anio, false);
+async function prepararDeshacer(c: Ctx, pedidas: readonly string[] | undefined) {
+  const b = await leerBase(c, false);
   if (b.respuesta) return b;
   const { ctx } = b.data;
   const v = versionesPorLamina(b.data.decisiones, ctx.anio);
@@ -238,17 +246,17 @@ export async function deshacerCatalogo(
   cuerpo: DeshacerCatalogoCuerpo,
   actor: ActorMesa
 ): Promise<Salida<{ tipo: "vista"; vista: VistaPreviaDeshacerApi } | { tipo: "resultado"; resultado: ResultadoDeshacerApi; status: 200 | 201 }>> {
-  if (cuerpo.simular) {
-    const p = await prepararDeshacer(cuerpo.anio, cuerpo.lamina_ids);
-    if (p.respuesta) return p;
-    if (candadoTomado(p.data.ctx.anio)) return ocupado();
-    return listo({ tipo: "vista", vista: p.data.vista });
-  }
   const r = await leerCtx(cuerpo.anio);
   if (r.respuesta) return r;
+  if (cuerpo.simular) {
+    if (candadoTomado(r.data.anio)) return ocupado();
+    const p = await prepararDeshacer(r.data, cuerpo.lamina_ids);
+    if (p.respuesta) return p;
+    return listo({ tipo: "vista", vista: p.data.vista });
+  }
   if (r.data.soloLectura) return conflicto(MENSAJES.anio_solo_lectura(r.data.texto), "anio_solo_lectura");
   return conCandadoMesa<{ tipo: "resultado"; resultado: ResultadoDeshacerApi; status: 200 | 201 }>(r.data.anio, async () => {
-    const p = await prepararDeshacer(r.data.anio, cuerpo.lamina_ids);
+    const p = await prepararDeshacer(r.data, cuerpo.lamina_ids);
     if (p.respuesta) return p;
     const { plan, ctx } = p.data;
     if (plan.deshacibles.length === 0) return listo({ tipo: "resultado" as const, resultado: { repetida: true, deshechas: 0, gml_a_otras: 0 }, status: 200 as const });

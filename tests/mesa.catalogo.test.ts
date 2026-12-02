@@ -5,6 +5,7 @@ import {
   destinoPropio,
   esDelCatalogo,
   laminasConAprobacionVigente,
+  laminasReutilizables,
   notaCatalogo,
   planCatalogo,
   planCatalogoVacio,
@@ -79,6 +80,9 @@ const { POST: postCatalogo } = await import("@/app/api/mesa/catalogo/route");
 const { POST: postDeshacer } = await import("@/app/api/mesa/catalogo/deshacer/route");
 const { POST: postPropia } = await import("@/app/api/mesa/laminas/[id]/lamina-propia/route");
 const { POST: postAjustes } = await import("@/app/api/mesa/laminas/[id]/ajustes/route");
+const { POST: postAprobar } = await import("@/app/api/mesa/laminas/[id]/aprobar/route");
+const { GET: getLamina } = await import("@/app/api/mesa/laminas/[id]/route");
+const { GET: getMesa } = await import("@/app/api/mesa/route");
 const { vaciarCachesMesa } = await import("@/lib/mesa/servicio");
 const { conCandadoMesa, siCandadoLibre } = await import("@/lib/mesa/candado");
 
@@ -422,12 +426,29 @@ describe("«Darle lámina propia» (R56, R58)", () => {
     const ok = await leer(await propia({ anio: 2026, gml_id: URB_PIJ, version_vista: 0 }));
     expect([ok.s, ok.j.data.lamina.id]).toEqual([201, "h-urbano-pijamas"]);
   });
-  it("el único GML de una «Otras» → la «Otras» se desactiva", async () => {
+  it("el único GML de una «Otras» → la «Otras» se desactiva; repetir (doble clic, red) da 200 ya_tenia, no 404, sin escribir (R-P5)", async () => {
     await prepararMesa();
     base.vinculos = base.vinculos.filter((v) => !(v.lamina_id === "otras-urbano" && v.gml_id !== URB_PIJ));
     const r = await leer(await propia({ anio: 2026, gml_id: URB_PIJ, version_vista: 0 }));
     expect(r.j.data).toMatchObject({ otras: null, otras_desactivada: true });
     expect(base.laminas.find((l) => l.id === "otras-urbano")!.activo).toBe(false);
+    const n = base.llamadas.length;
+    const otra = await leer(await propia({ anio: 2026, gml_id: URB_PIJ, version_vista: 0 }));
+    expect([otra.s, otra.j.data?.ya_tenia, otra.j.data?.lamina?.id, otra.j.data?.otras_desactivada]).toEqual([200, true, "h-urbano-pijamas", true]);
+    expect(base.llamadas.slice(n).some((l) => /crearLaminas|insertarVinculos|desactivar|actualizarLamina/.test(l))).toBe(false);
+  });
+  it("la rama ya_tenia exige que [id] sea una «Otras»: con una lámina propia responde no_es_otras (seguridad E1c)", async () => {
+    await prepararMesa();
+    expect((await leer(await propia({ anio: 2026, gml_id: nodo("FEMENINO · BLUSAS"), version_vista: 0 }, "polos-alfa"))).j.codigo).toBe("no_es_otras");
+  });
+  it("reutilizar una lámina vacía que creó el catálogo (corte) le reescribe la nota: «Deshacer catálogo» ya no la toca (R56, R60)", async () => {
+    await prepararMesa();
+    base.laminas.push({ id: "h-urbano-pijamas", genero_id: GEN_H, mundo_id: NODOS.find((x) => x.id === URB_PIJ)!.mundo_id, titulo: "Pijamas", es_otras: false, nota: "Creada desde Vector2 el 01/11/2026: …", luis_grupo: null, orden: null, origen: "mesa", dividida_de: null, version_composicion: 1, activo: true });
+    const r = await leer(await propia({ anio: 2026, gml_id: URB_PIJ, version_vista: 0 }));
+    expect([r.s, r.j.data.lamina.id]).toEqual([201, "h-urbano-pijamas"]);
+    expect(esDelCatalogo(base.laminas.find((l) => l.id === "h-urbano-pijamas")!.nota)).toBe(false);
+    const d = await leer(await postDeshacer(pedir("/api/mesa/catalogo/deshacer", { anio: 2026, simular: true })));
+    expect(d.j.data.deshacibles.map((x: Json) => x.id)).not.toContain("h-urbano-pijamas");
   });
   it("R58: con el candado tomado, «Darle lámina propia» y guardar ajustes de una «Otras» → 409 calculo_en_curso", async () => {
     await prepararMesa();
@@ -442,5 +463,121 @@ describe("«Darle lámina propia» (R56, R58)", () => {
       return { data: null, respuesta: null };
     });
     expect(GEN_H).toBeTruthy();
+  });
+});
+
+// ─── QA y seguridad E1c: aprobar una «Otras», desglose, búsqueda y menores del plan ───
+
+const ctxId = (id: string) => ({ params: Promise.resolve({ id }) });
+const visto = (d: Json) => ({
+  cierre: { claudio: d.cierre.claudio, vector2: d.cierre.vector2, luis: d.cierre.luis },
+  siguiente: { claudio: d.siguiente.claudio, vector2: d.siguiente.vector2, luis: d.siguiente.luis },
+  aperturas: Object.fromEntries((d.aperturas as Json[]).map((a) => [a.tienda_id, a.vector2])),
+});
+const cuerpoAprobar = (d: Json, extra: Json = {}) => ({
+  anio: 2026,
+  version_vista: d.version,
+  corrida_id: d.corrida_guardado?.id ?? d.corrida.id,
+  proyeccion_id: d.proyeccion?.id ?? null,
+  tiendas: { cierre: {}, siguiente: {} },
+  mix: {},
+  cierre: { fuente: "claudio", valor_manual: null },
+  siguiente: { fuente: "claudio", valor_manual: null },
+  visto: visto(d),
+  nota: null,
+  ...extra,
+});
+const detalle = async (id: string) => leer(await getLamina(new NextRequest(`http://localhost/api/mesa/laminas/${id}?anio=2026`), ctxId(id)));
+
+describe("aprobar una «Otras» (R58, R59) por la ruta", () => {
+  /** La «Otras» con ajustes guardados con otra composición (antes tenía solo G5; ahora tiene G5 y los tres GML de prueba). */
+  async function otrasConAjustesViejos() {
+    await prepararMesa();
+    const vig = base.corridas.find((c) => c.origen === "motor")!;
+    base.decisiones.push({ id: "d-aj", lamina_id: "otras-urbano", anio: 2026, version: 1, tipo: "ajustes", origen: "mesa", corrida_id: vig.id, proyeccion_id: null, gml_ids: [NODOS[1].id], tiendas: { cierre: {}, siguiente: { [T1]: 10 } }, mix: {}, eqmix: {}, d_cierre: null, d_siguiente: null, nota: null, perfil_id: USUARIOS.admin.id, usuario_nombre: USUARIOS.admin.nombre, rol: "admin", fecha_origen: null, created_at: "2026-11-01T00:00:00Z" });
+    vaciarCachesMesa();
+    const d = await detalle("otras-urbano");
+    expect(d.s).toBe(200);
+    expect(d.j.data.avisos.map((a: Json) => a.codigo)).toContain("ajustes_otra_composicion");
+    const data = d.j.data as Json;
+    // La apertura sin Vector2 necesita su cifra (I7): va como ajuste de `Y+1`.
+    data.tiendasAprobar = { cierre: {}, siguiente: { ...data.decision.tiendas.siguiente, ...Object.fromEntries((data.aperturas as Json[]).map((a) => [a.tienda_id, 50])) } };
+    return data;
+  }
+  it("R59: con ajustes_otra_composicion, aprobar sin confirmo_composicion → 409 composicion_sin_confirmar y no escribe", async () => {
+    const d = await otrasConAjustesViejos();
+    const n = base.decisiones.length;
+    const r = await leer(await postAprobar(pedir("/api/mesa/laminas/otras-urbano/aprobar", cuerpoAprobar(d, { tiendas: d.tiendasAprobar })), ctxId("otras-urbano")));
+    expect([r.s, r.j.codigo]).toEqual([409, "composicion_sin_confirmar"]);
+    expect(base.decisiones.length).toBe(n);
+  });
+  it("R58: con el candado tomado, aprobar una «Otras» (confirmando la composición) → 409 calculo_en_curso", async () => {
+    const d = await otrasConAjustesViejos();
+    await conCandadoMesa(2026, async () => {
+      const r = await leer(await postAprobar(pedir("/api/mesa/laminas/otras-urbano/aprobar", cuerpoAprobar(d, { tiendas: d.tiendasAprobar, confirmo_composicion: true })), ctxId("otras-urbano")));
+      expect([r.s, r.j.codigo]).toEqual([409, "calculo_en_curso"]);
+      return { data: null, respuesta: null };
+    });
+  });
+});
+
+describe("desglose por GML y búsqueda (R54, R55)", () => {
+  it("R55: el desglose de una «Otras» trae venta de la historia de la corrida (la del catálogo), Claudio, parte e Y+1 u que suman el total; orden por venta Y−1", async () => {
+    await prepararMesa();
+    const d = (await detalle("otras-urbano")).j.data as Json;
+    const filas = d.desglose_gml as Json[];
+    expect(filas.map((f) => f.gml_id).sort()).toEqual([...d.gml.map((g: Json) => g.id)].sort());
+    const shorts = filas.find((f) => f.gml_id === URB_SHORTS)!;
+    // Venta de la historia de la corrida en las tiendas del motor (lo mismo que mira el catálogo), no la de venta por agrupación.
+    expect(shorts.venta).toEqual([900, 100]);
+    expect(filas.find((f) => f.gml_id === URB_POLERAS)!.venta).toEqual([100, 600]);
+    expect(filas[0].gml_id).toBe(URB_SHORTS);
+    for (let i = 1; i < filas.length; i++) expect((filas[i - 1].venta[0] ?? -1) >= (filas[i].venta[0] ?? -1)).toBe(true);
+    const total = d.total_vigente_siguiente.valor - (d.aperturas as Json[]).reduce((s: number, a: Json) => s + (a.final ?? a.claudio ?? 0), 0);
+    expect(filas.reduce((s, f) => s + f.unidades_siguiente, 0)).toBe(Math.max(0, total));
+    expect(filas.reduce((s, f) => s + f.parte, 0)).toBeCloseTo(1, 4);
+    expect(filas.every((f) => f.parte_origen === "vivo")).toBe(true);
+    // El id propuesto es el del catálogo (slugLamina), y la acción se puede.
+    expect(filas.find((f) => f.gml_id === URB_PIJ)!.lamina_propia).toEqual({ puede: true, id_propuesto: "h-urbano-pijamas", motivo: null });
+  });
+  it("una propia de un solo GML no trae desglose", async () => {
+    await prepararMesa();
+    expect((await detalle("polos-alfa")).j.data.desglose_gml).toBeNull();
+  });
+  it("R54: buscar por la línea de un GML (sin tildes ni mayúsculas) devuelve la «Otras» con ese GML en gml_coincidentes y su id propuesto", async () => {
+    await prepararMesa();
+    const r = await leer(await getMesa(new NextRequest("http://localhost/api/mesa?anio=2026&grupo=hombre&q=pijamás")));
+    expect(r.s).toBe(200);
+    const o = (r.j.data.laminas as Json[]).find((l) => l.id === "otras-urbano")!;
+    expect(o.gml_coincidentes.map((g: Json) => g.gml_id)).toEqual([URB_PIJ]);
+    expect(o.gml_coincidentes[0].lamina_propia).toMatchObject({ puede: true, id_propuesto: "h-urbano-pijamas" });
+    expect(o.incompleta).toBe(false);
+  });
+});
+
+describe("menores de QA E1c sobre el plan", () => {
+  it("otras_vacias incluye toda «Otras» activa sin GML ni versiones en Y (corte entre sacar los GML y desactivarla, R41)", () => {
+    const p = laminasPrevias();
+    const vacia = lam("m-otras", GEN.M, null, "Otras líneas menores", true);
+    const r = planCatalogo({ umbral: 500, alcance: [], laminas: [...p.laminas, vacia], vinculos: p.vinculos, codigoGenero: CODIGO_GENERO, conVersionesY: SIN, aprobadasY: SIN, conVersiones: SIN, excluir: SIN });
+    expect(r.otras_vacias).toContain("m-otras");
+    expect(planCatalogoVacio(r)).toBe(false);
+    const conV = planCatalogo({ umbral: 500, alcance: [], laminas: [...p.laminas, vacia], vinculos: p.vinculos, codigoGenero: CODIGO_GENERO, conVersionesY: new Set(["m-otras"]), aprobadasY: SIN, conVersiones: SIN, excluir: SIN });
+    expect(conV.otras_vacias).not.toContain("m-otras");
+  });
+  it("reutiliza por clave natural una lámina vacía cuyo título llevó « (2)»", () => {
+    const l = lam("h-urbano-polos-2", GEN.H, MUNDO.U.id, "Polos (2)", false);
+    const m = laminasReutilizables([l], new Set(), new Set());
+    const d = destinoPropio({ genero_id: GEN.H, mundo_id: MUNDO.U.id, mundo: { codigo: "URBANO", nombre: "Urbano" }, linea: { nombre: "POLOS" } }, "H", { ocupados: new Set(["h-urbano-polos-2"]), titulos: new Set(), reutilizables: m });
+    expect(d).toMatchObject({ lamina_id: "h-urbano-polos-2", reutiliza: true });
+  });
+  it("un título activo con «|» no se trunca al buscar choques", () => {
+    const ocupada = lam("x", GEN.H, MUNDO.U.id, "A|B", false);
+    const d = destinoPropio({ genero_id: GEN.H, mundo_id: MUNDO.U.id, mundo: { codigo: "URBANO", nombre: "Urbano" }, linea: { nombre: "A|B" } }, "H", { ocupados: new Set(["x"]), titulos: new Set([`${GEN.H}|${MUNDO.U.id}|${"A|B".toLocaleUpperCase("es")}`]), reutilizables: new Map() });
+    expect(ocupada.titulo).toBe("A|B");
+    expect(d.titulo).toBe("A|b (2)");
+  });
+  it("la nota de una lámina por crecimiento dice el mes legible", () => {
+    expect(notaCatalogo({ fecha: "02/12/2026", anio: 2026, umbral: 500, motivo: "crecimiento", venta: 600, kPrima: "ago" })).toContain("ene–ago");
   });
 });

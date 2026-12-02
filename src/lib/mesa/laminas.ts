@@ -1,5 +1,6 @@
+import type { EstadoArbol } from "@/lib/arbol/consultas";
 import { UMBRAL_LAMINA_PROPIA } from "./esquemas";
-import type { GrupoPantalla, LaminaResumenApi } from "./tipos-api";
+import type { DesgloseGmlApi, GrupoPantalla, LaminaPropiaPosibleApi, LaminaResumenApi } from "./tipos-api";
 
 /**
  * Reglas puras de las láminas (ficha 07j, §5.4 y S2). Sin base ni reloj.
@@ -118,9 +119,9 @@ export function catalogoInicializado(laminas: readonly { es_otras: boolean; acti
 }
 
 /**
- * Láminas con una aprobación vigente (H5 de QA; con `anio`, solo en ese año: E1c, R-C3): por (lámina, año), la última `aprobacion` sin un `retiro` de versión mayor (la misma
- * regla que `mesa_estado_laminas`, I3). Agregar un GML a una «Otras» aprobada en un año anterior dejaría desactualizada esa aprobación (y el año
- * cerrado ya no se puede volver a aprobar), así que también bloquea.
+ * Láminas con una aprobación vigente (H5 de QA): por (lámina, año), la última `aprobacion` sin un `retiro` de versión mayor (la misma regla que
+ * `mesa_estado_laminas`, I3). Con `anio` (lo que usan E1c y el auto-agregado), solo cuenta la aprobación de ESE año: la de un año cerrado es
+ * historia y no bloquea (R-C3, I3 de la revisión). Sin `anio` cuenta cualquier año (solo para diagnóstico).
  */
 export function laminasConAprobacionVigente(decisiones: readonly { lamina_id: string; anio: number; version: number; tipo: string }[], anio?: number): Set<string> {
   const porClave = new Map<string, { aprob: number; retiro: number }>();
@@ -344,13 +345,15 @@ export type PlanCatalogo = {
 
 const porId = <T extends { gml_id: string }>(a: T, b: T) => (a.gml_id < b.gml_id ? -1 : a.gml_id > b.gml_id ? 1 : 0);
 const clavNatural = (genero: string, mundo: string | null, titulo: string) => `${genero}|${mundo ?? ""}|${titulo.toLocaleUpperCase("es")}`;
+/** El título sin el sufijo « (n)» que se le pone cuando choca (R-C6): la clave natural de reutilización compara la base. */
+export const tituloBase = (titulo: string): string => titulo.replace(/ \(\d+\)$/, "");
 
 /** Lo que reutiliza la clave natural: lámina activa `origen = 'mesa'` que no es «Otras», sin vínculos activos ni versiones (R-C6). */
 export function laminasReutilizables(laminas: readonly LaminaCatalogo[], conVinculos: ReadonlySet<string>, conVersiones: ReadonlySet<string>): Map<string, string> {
   const m = new Map<string, string>();
   for (const l of [...laminas].sort((a, b) => (a.id < b.id ? -1 : 1)))
     if (l.activo && !l.es_otras && l.origen === "mesa" && !conVinculos.has(l.id) && !conVersiones.has(l.id)) {
-      const k = clavNatural(l.genero_id, l.mundo_id, l.titulo);
+      const k = clavNatural(l.genero_id, l.mundo_id, tituloBase(l.titulo));
       if (!m.has(k)) m.set(k, l.id);
     }
   return m;
@@ -374,7 +377,9 @@ export function destinoPropio(
   }
   const { id, base } = slugLamina({ codigoGenero, mundo: g.mundo, linea: g.linea }, r.ocupados);
   r.ocupados.add(id);
-  const titulo = tituloLibre(titulo0, new Set([...r.titulos].filter((t) => t.startsWith(`${g.genero_id}|${g.mundo_id}|`)).map((t) => t.split("|")[2])));
+  // El título es lo que sigue al prefijo «género|mundo|» (puede contener «|»: no se parte por el separador).
+  const prefijo = `${g.genero_id}|${g.mundo_id ?? ""}|`;
+  const titulo = tituloLibre(titulo0, new Set([...r.titulos].filter((t) => t.startsWith(prefijo)).map((t) => t.slice(prefijo.length))));
   r.titulos.add(clavNatural(g.genero_id, g.mundo_id, titulo));
   return { lamina_id: id, base, titulo, reutiliza: false };
 }
@@ -521,8 +526,9 @@ export function planCatalogo(a: {
     cont.a_otras += 1;
   }
   // «Otras» que quedan sin GML tras promover (R-C4) y las que pasarían de 200 (R-C12). Una «Otras» a crear sin GML no se crea.
-  const tocadas = new Set(plan.propias.filter((p) => p.otras_id).map((p) => p.otras_id as string));
-  plan.otras_vacias = [...tocadas].filter((id) => (cuenta.get(id) ?? 0) <= 0 && !a.conVersionesY.has(id)).sort();
+  // Toda «Otras» activa sin GML y sin versiones en `Y`, no solo las que vacía esta pasada: si un intento anterior se cortó entre sacar los GML y
+  // desactivarla, repetir lo completa (R41).
+  plan.otras_vacias = a.laminas.filter((l) => l.activo && l.es_otras && (cuenta.get(l.id) ?? 0) <= 0 && !a.conVersionesY.has(l.id)).map((l) => l.id).sort();
   plan.otras_crear = plan.otras_crear.filter((o) => (cuenta.get(o.id) ?? 0) > 0);
   for (const g of Object.values(plan.grupos)) g.otras_nuevas = 0;
   for (const o of plan.otras_crear) {
@@ -640,3 +646,117 @@ export function ajustesOtraComposicion(
   const iguales = a.size === b.size && [...a].every((g) => b.has(g));
   return iguales ? null : { version: ultima.version, antes: a.size, ahora: b.size };
 }
+
+// ─── Desglose por GML y «Darle lámina propia» posible (E1c, §4.4, R-P8) ───
+
+/** Si a un GML de la lámina se le puede dar lámina propia y, si no, por qué (la misma regla que aplica `darLaminaPropia`). */
+export function laminaPropiaPosible(a: { esOtras: boolean; soloLectura: boolean; gmlActivo: boolean; rol: "propio" | "mal_clasificado"; aprobadaY: boolean; idPropuesto: string }): LaminaPropiaPosibleApi {
+  const motivo: LaminaPropiaPosibleApi["motivo"] = !a.esOtras ? "no_es_otras" : a.soloLectura ? "solo_lectura" : !a.gmlActivo || a.rol !== "propio" ? "gml_inactivo" : a.aprobadaY ? "otras_aprobada" : null;
+  return { puede: motivo === null, id_propuesto: a.idPropuesto, motivo };
+}
+
+/** Mayor resto de una fracción de enteros (suman `total`). */
+function mayorResto(total: number, pesos: ReadonlyMap<string, number>): Map<string, number> {
+  const claves = [...pesos.keys()].sort();
+  const suma = claves.reduce((s, k) => s + Math.max(0, pesos.get(k) ?? 0), 0);
+  const base = claves.map((k) => (suma > 0 ? (Math.max(0, pesos.get(k) ?? 0) * total) / suma : total / Math.max(1, claves.length)));
+  const ent = base.map((x) => Math.floor(x));
+  let resto = total - ent.reduce((s, x) => s + x, 0);
+  const orden = base.map((x, i) => ({ i, r: x - Math.floor(x) })).sort((x, y) => y.r - x.r || x.i - y.i);
+  for (let j = 0; resto > 0 && orden.length > 0; j = (j + 1) % orden.length, resto--) ent[orden[j].i] += 1;
+  return new Map(claves.map((k, i) => [k, ent[i]]));
+}
+
+/**
+ * Desglose por GML (R-P8), puro. `venta` = `[Y−1, Y ene–k']` de la historia de la corrida mostrada sobre las tiendas del motor (la MISMA fuente que el
+ * catálogo, R-C2); `claudio_siguiente` = Σ `siguiente` en las tiendas actuales de `Y+1`; `vector2_*` = filas vigentes de `Y+1` (sin aperturas y
+ * las aperturas aparte); `parte` = con aprobación vigente sin ajustes posteriores, los pesos de la foto (lo que escribirá E2); si no, en vivo: el
+ * final de cada tienda actual (ajuste ?? Claudio) repartido por el Claudio de cada GML en esa tienda (§5.7 paso 2; sin Claudio, partes iguales);
+ * `unidades_siguiente` = parte × total de tiendas actuales con mayor resto (suman el total). Orden: venta `Y−1` descendente, luego nombre.
+ */
+export function desgloseGml(a: {
+  gml: readonly { gml_id: string; nombre: string; mundo: string; linea: string; rol: "propio" | "mal_clasificado"; activo: boolean; lamina_propia: LaminaPropiaPosibleApi }[];
+  valores: readonly { gml_id: string; tienda_id: string; historia: readonly (number | null)[]; siguiente: number | null }[];
+  tiendasMotor: ReadonlySet<string>;
+  tiendasSiguiente: readonly string[];
+  ajustesSiguiente: Readonly<Record<string, number>>;
+  pesosFoto: ReadonlyMap<string, number> | null;
+  /** La parte sale de la aprobación vigente (sin ajustes posteriores): con un solo GML la foto no trae pesos, pero la parte (1) es la aprobada. */
+  origenFoto?: boolean;
+  totalTiendas: number;
+  vector2: ReadonlyMap<string, { siguiente: number; aperturas: number }> | null;
+}): DesgloseGmlApi[] {
+  const ids = [...new Set(a.gml.map((g) => g.gml_id))].sort();
+  const venta = ventaCatalogo(a.valores, a.tiendasMotor);
+  const conHistoria = new Set(a.valores.filter((v) => a.tiendasMotor.has(v.tienda_id)).map((v) => v.gml_id));
+  const sig = new Set(a.tiendasSiguiente);
+  const claudioGt = new Map<string, Map<string, number>>();
+  const claudio = new Map<string, number>();
+  const conClaudio = new Set<string>();
+  for (const v of a.valores) {
+    if (!sig.has(v.tienda_id) || v.siguiente === null) continue;
+    conClaudio.add(v.gml_id);
+    claudio.set(v.gml_id, (claudio.get(v.gml_id) ?? 0) + v.siguiente);
+    const t = claudioGt.get(v.tienda_id) ?? new Map<string, number>();
+    t.set(v.gml_id, (t.get(v.gml_id) ?? 0) + v.siguiente);
+    claudioGt.set(v.tienda_id, t);
+  }
+  let pesos: Map<string, number>;
+  let origen: "foto" | "vivo";
+  if (a.pesosFoto && ids.some((g) => (a.pesosFoto?.get(g) ?? 0) > 0)) {
+    pesos = new Map(ids.map((g) => [g, Math.max(0, a.pesosFoto?.get(g) ?? 0)]));
+    origen = "foto";
+  } else {
+    origen = a.origenFoto === true && ids.length <= 1 ? "foto" : "vivo";
+    pesos = new Map(ids.map((g) => [g, 0]));
+    for (const t of a.tiendasSiguiente) {
+      const porG = claudioGt.get(t) ?? new Map<string, number>();
+      const lam = ids.reduce((s, g) => s + Math.max(0, porG.get(g) ?? 0), 0);
+      const fin = Object.prototype.hasOwnProperty.call(a.ajustesSiguiente, t) ? a.ajustesSiguiente[t] : lam;
+      if (fin <= 0) continue;
+      for (const g of ids) pesos.set(g, (pesos.get(g) ?? 0) + (lam > 0 ? (fin * Math.max(0, porG.get(g) ?? 0)) / lam : fin / ids.length));
+    }
+  }
+  const sumaP = [...pesos.values()].reduce((s, x) => s + x, 0);
+  const parte = new Map(ids.map((g) => [g, sumaP > 0 ? (pesos.get(g) ?? 0) / sumaP : 1 / Math.max(1, ids.length)]));
+  const unidades = mayorResto(Math.max(0, Math.round(a.totalTiendas)), parte);
+  return a.gml
+    .map((g) => {
+      const v = venta.get(g.gml_id);
+      const v2 = a.vector2 ? a.vector2.get(g.gml_id) : undefined;
+      return {
+        gml_id: g.gml_id,
+        nombre: g.nombre,
+        mundo: g.mundo,
+        linea: g.linea,
+        rol: g.rol,
+        activo: g.activo,
+        venta: conHistoria.has(g.gml_id) ? ([v?.[0] ?? 0, v?.[1] ?? 0] as [number, number]) : ([null, null] as [null, null]),
+        claudio_siguiente: conClaudio.has(g.gml_id) ? Math.round(claudio.get(g.gml_id) ?? 0) : null,
+        vector2_siguiente: a.vector2 ? (v2?.siguiente ?? 0) : null,
+        vector2_aperturas: a.vector2 ? (v2?.aperturas ?? 0) : null,
+        parte: Math.round((parte.get(g.gml_id) ?? 0) * 1_000_000) / 1_000_000,
+        unidades_siguiente: unidades.get(g.gml_id) ?? 0,
+        parte_origen: origen,
+        lamina_propia: g.lamina_propia,
+      };
+    })
+    .sort((x, y) => (y.venta[0] ?? -1) - (x.venta[0] ?? -1) || x.nombre.localeCompare(y.nombre, "es") || (x.gml_id < y.gml_id ? -1 : 1));
+}
+
+
+/** GML del árbol con lo que necesitan el slug y la pantalla: nombre «Mundo · Línea», mundo (código y nombre) y línea. */
+export function gmlDelArbol(arbol: EstadoArbol): Map<string, Omit<GmlCatalogo, "venta_anterior" | "venta_anio"> & { activo: boolean; linea_id: string }> {
+  const mundos = new Map(arbol.mundos.map((m) => [m.id, m]));
+  const lineas = new Map(arbol.lineas.map((l) => [l.id, l]));
+  const m = new Map<string, Omit<GmlCatalogo, "venta_anterior" | "venta_anio"> & { activo: boolean; linea_id: string }>();
+  for (const n of arbol.nodos) {
+    const mu = mundos.get(n.mundo_id);
+    const li = lineas.get(n.linea_id);
+    const mundo = { codigo: mu?.codigo ?? "", nombre: mu?.nombre ?? "" };
+    const linea = { nombre: li?.nombre ?? "" };
+    m.set(n.id, { gml_id: n.id, genero_id: n.genero_id, mundo_id: n.mundo_id, nombre: `${mundo.nombre || mundo.codigo} · ${linea.nombre}`, mundo, linea, activo: n.activo, linea_id: n.linea_id });
+  }
+  return m;
+}
+

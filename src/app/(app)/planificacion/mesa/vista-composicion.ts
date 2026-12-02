@@ -94,7 +94,8 @@ export function resumenCrecimiento(v: Pick<VistaPreviaCatalogoApi, "crecimiento"
 }
 
 /** ¿Hay algo que crear o mover? (si no, «Crear láminas» queda deshabilitado y se dice «No había láminas nuevas que crear»). */
-export const catalogoSinCambios = (v: Pick<VistaPreviaCatalogoApi, "repetida" | "propias" | "a_otras">): boolean => v.repetida || (v.propias.length === 0 && v.a_otras.length === 0);
+export const catalogoSinCambios = (v: Pick<VistaPreviaCatalogoApi, "repetida" | "propias" | "a_otras" | "otras_vacias">): boolean =>
+  v.repetida || (v.propias.length === 0 && v.a_otras.length === 0 && v.otras_vacias.length === 0);
 
 export function textoResultadoCatalogo(r: ResultadoCatalogoApi, anio: number): string {
   if (r.repetida) return TEXTO_CATALOGO_REPETIDO;

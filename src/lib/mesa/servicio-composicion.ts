@@ -1,9 +1,10 @@
-import { cargarEstadoArbol, type EstadoArbol } from "@/lib/arbol/consultas";
+import { cargarEstadoArbol } from "@/lib/arbol/consultas";
 import { listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { hoyLima } from "@/lib/tiendas/estado";
 import { MENSAJES } from "./avisos";
 import { conCandadoMesa } from "./candado";
 import {
+  actualizarLamina,
   crearLaminas,
   desactivarLamina,
   desactivarVinculos,
@@ -16,7 +17,7 @@ import {
   type LaminaNueva,
 } from "./consultas";
 import type { LaminaPropiaCuerpo } from "./esquemas";
-import { destinoPropio, laminasReutilizables, notaPropia, titulosActivos, versionesPorLamina, type GmlCatalogo } from "./laminas";
+import { destinoPropio, gmlDelArbol, laminasReutilizables, notaPropia, titulosActivos, versionesPorLamina } from "./laminas";
 import { conflicto, db, fallaBase, leerCtx, resumenDeLamina, vaciarCachesMesa, type ActorMesa, type Ctx } from "./servicio";
 import type { LaminaPropiaApi } from "./tipos-api";
 
@@ -133,22 +134,8 @@ export async function moverGml(d: Db, op: OperacionComposicion): Promise<Salida<
   return listo(r);
 }
 
-// ─── Árbol para el catálogo y la composición ───
-
-/** GML del árbol con lo que necesitan el slug y la pantalla: nombre «Mundo · Línea», mundo (código y nombre) y línea. */
-export function gmlDelArbol(arbol: EstadoArbol): Map<string, Omit<GmlCatalogo, "venta_anterior" | "venta_anio"> & { activo: boolean; linea_id: string }> {
-  const mundos = new Map(arbol.mundos.map((m) => [m.id, m]));
-  const lineas = new Map(arbol.lineas.map((l) => [l.id, l]));
-  const m = new Map<string, Omit<GmlCatalogo, "venta_anterior" | "venta_anio"> & { activo: boolean; linea_id: string }>();
-  for (const n of arbol.nodos) {
-    const mu = mundos.get(n.mundo_id);
-    const li = lineas.get(n.linea_id);
-    const mundo = { codigo: mu?.codigo ?? "", nombre: mu?.nombre ?? "" };
-    const linea = { nombre: li?.nombre ?? "" };
-    m.set(n.id, { gml_id: n.id, genero_id: n.genero_id, mundo_id: n.mundo_id, nombre: `${mundo.nombre || mundo.codigo} · ${linea.nombre}`, mundo, linea, activo: n.activo, linea_id: n.linea_id });
-  }
-  return m;
-}
+// ─── Árbol para el catálogo y la composición: `gmlDelArbol` vive en `laminas.ts` (puro; también lo usa el detalle) ───
+export { gmlDelArbol };
 
 const fechaCorta = (hoy: string): string => `${hoy.slice(8, 10)}/${hoy.slice(5, 7)}/${hoy.slice(0, 4)}`;
 
@@ -185,20 +172,24 @@ async function intentarLaminaPropia(ctx: Ctx, id: string, cuerpo: LaminaPropiaCu
   if (arbol.error) return fallaBase(arbol.error, "leer el árbol");
   const lam = new Map(laminas.data.map((l) => [l.id, l]));
   const O = lam.get(id);
-  if (!O || !O.activo) return conflicto(MENSAJES.lamina_no_encontrada, "lamina_no_encontrada", 404);
+  if (!O) return conflicto(MENSAJES.lamina_no_encontrada, "lamina_no_encontrada", 404);
+  // Solo desde una «Otras» (R-P6), también en la rama idempotente: con otra lámina no se devuelve el resumen de nadie.
+  if (!O.es_otras) return conflicto(MENSAJES.no_es_otras, "no_es_otras");
   const activos = vinculos.data.filter((v) => lam.get(v.lamina_id)?.activo);
   const actual = activos.find((v) => v.gml_id === cuerpo.gml_id);
-  // Idempotente (R-P5): el GML ya está en una lámina propia de un solo GML.
+  // Idempotente (R-P5): el GML ya está en una lámina propia de un solo GML. Va ANTES de exigir que la «Otras» siga activa: si el GML era el único,
+  // la «Otras» quedó desactivada y el reintento (doble clic, red, la segunda persona) debe recibir `ya_tenia`, no 404.
   if (actual && actual.lamina_id !== id) {
     const L = lam.get(actual.lamina_id);
     if (L && !L.es_otras && activos.filter((v) => v.lamina_id === L.id).length === 1) {
       const res = await resumenDeLamina(ctx, L.id);
       if (res.respuesta) return res;
-      const otras = await resumenDeLamina(ctx, id);
-      return listo({ tipo: "listo", resultado: { ya_tenia: true, lamina: res.data, otras: otras.respuesta ? null : otras.data, otras_desactivada: false }, status: 200 });
+      const otras = O.activo ? await resumenDeLamina(ctx, id) : null;
+      const otrasRes = otras && !otras.respuesta ? otras.data : null;
+      return listo({ tipo: "listo", resultado: { ya_tenia: true, lamina: res.data, otras: otrasRes, otras_desactivada: !O.activo }, status: 200 });
     }
   }
-  if (!O.es_otras) return conflicto(MENSAJES.no_es_otras, "no_es_otras");
+  if (!O.activo) return conflicto(MENSAJES.lamina_no_encontrada, "lamina_no_encontrada", 404);
   if (!actual || actual.lamina_id !== id) return conflicto(MENSAJES.gml_no_esta, "gml_no_esta");
   if (actual.rol !== "propio") return conflicto(MENSAJES.no_es_otras, "no_es_otras");
   const nodos = gmlDelArbol(arbol.estado);
@@ -228,6 +219,12 @@ async function intentarLaminaPropia(ctx: Ctx, id: string, cuerpo: LaminaPropiaCu
     es_otras: false,
     nota: notaPropia({ nombre: actor.nombre, fecha: fechaCorta(hoyLima()), otras: O.titulo }),
   };
+  if (destino.reutiliza) {
+    // La lámina vacía que se reutiliza pudo nacer del catálogo (tras un corte): su nota pasa a ser la de «Darle lámina propia», para que «Deshacer
+    // catálogo» no la toque (R56, R60).
+    const u = await actualizarLamina(d, destino.lamina_id, { nota: nueva.nota });
+    if (u.error) return fallaBase(u.error, "anotar la lámina reutilizada");
+  }
   const m = await moverGml(d, {
     crear: destino.reutiliza ? [] : [nueva],
     movimientos: [{ gml_id: g.gml_id, vinculo_id: actual.id, desde: id, hacia: destino.lamina_id, rol: "propio", destino_gml_id: null }],

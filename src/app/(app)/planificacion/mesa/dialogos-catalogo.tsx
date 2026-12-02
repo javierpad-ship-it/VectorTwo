@@ -168,7 +168,7 @@ export function DialogoCatalogo({ anio, kPrima, onCerrar, onHecho }: { anio: num
           <Button variante="secundario" className="h-11! px-5!" onClick={onCerrar} disabled={ocupado}>
             Cancelar
           </Button>
-          <Button className="h-11! px-5!" onClick={() => void enviar()} disabled={ocupado || cargandoVista || !vista || !revise || sinCambios || umbral.valor === null}>
+          <Button className="h-11! px-5!" onClick={() => void enviar()} disabled={ocupado || cargandoVista || !vista || !revise || sinCambios || umbral.valor === null || vista.umbral !== umbral.valor}>
             {ocupado ? "Creando…" : "Crear láminas"}
           </Button>
         </>
