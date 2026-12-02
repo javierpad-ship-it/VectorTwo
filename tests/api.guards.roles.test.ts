@@ -398,3 +398,80 @@ describe("07i: /api/seguimiento (guards reales)", () => {
     }
   });
 });
+
+/**
+ * 07j: la mesa de decisión (`/api/mesa/*`). Leer y decidir, `requirePlanner` (el comprador no ve Planificación); importar, `requireAdmin` (el
+ * planner recibe 403). Con los guards REALES: ni el 401 ni el 403 tocan ninguna tabla de datos; consulta o cuerpo mal formados, 400 antes de leer.
+ */
+describe("07j: /api/mesa (guards reales)", () => {
+  const SLUG = "polos-alfa";
+  const archivo = (ruta: string) => path.join(API, "mesa", ruta, "route.ts");
+  type Handler = (r: NextRequest, c: { params: Promise<{ id: string }> }) => Promise<Response>;
+  const modulo = async (ruta: string) => (await import(/* @vite-ignore */ archivo(ruta))) as Record<string, Handler>;
+  const ctx = { params: Promise.resolve({ id: SLUG }) };
+  const url = (ruta: string, consulta = "") => `http://localhost/api/mesa${ruta ? `/${ruta.replace("[id]", SLUG)}` : ""}${consulta}`;
+  const leer = async (ruta: string, consulta = "") => (await modulo(ruta)).GET(new NextRequest(url(ruta, consulta)), ctx);
+  const enviar = async (ruta: string, metodo: "POST" | "PATCH", cuerpo = "{}") =>
+    (await modulo(ruta))[metodo](new NextRequest(url(ruta), { method: metodo, body: cuerpo, headers: { "content-type": "application/json" } }), ctx);
+
+  const LECTURAS = ["", "opciones", "estado", "laminas/[id]", "laminas/[id]/versiones"] as const;
+  const DECIDIR = [
+    ["corridas", "POST"],
+    ["laminas/[id]", "PATCH"],
+    ["laminas/[id]/ajustes", "POST"],
+    ["laminas/[id]/aprobar", "POST"],
+    ["laminas/[id]/retirar", "POST"],
+  ] as const;
+  const IMPORTAR = ["importar", "importar/previsualizar"] as const;
+
+  it("las escrituras de la mesa están en el recorrido y exigen rol", () => {
+    const mesa = CASOS.filter((c) => c.ruta.startsWith("mesa/")).map((c) => `${c.metodo} ${c.ruta}`).sort();
+    expect(mesa).toEqual(
+      [
+        "POST mesa/corridas/route.ts",
+        "POST mesa/importar/previsualizar/route.ts",
+        "POST mesa/importar/route.ts",
+        "PATCH mesa/laminas/[id]/route.ts",
+        "POST mesa/laminas/[id]/ajustes/route.ts",
+        "POST mesa/laminas/[id]/aprobar/route.ts",
+        "POST mesa/laminas/[id]/retirar/route.ts",
+      ].sort()
+    );
+    expect(CASOS.filter((c) => c.ruta.startsWith("mesa/")).every((c) => c.exigeRol)).toBe(true);
+  });
+
+  it("sin sesión, 401; el comprador, 403 en todo; ninguno toca datos", async () => {
+    estado.user = null;
+    for (const r of LECTURAS) expect((await leer(r)).status, r).toBe(401);
+    for (const [r, m] of DECIDIR) expect((await enviar(r, m)).status, r).toBe(401);
+    for (const r of IMPORTAR) expect((await enviar(r, "POST")).status, r).toBe(401);
+    estado.user = { id: "u1", email: "c@ejemplo.pe" };
+    estado.rol = "comprador";
+    for (const r of LECTURAS) expect((await leer(r)).status, r).toBe(403);
+    for (const [r, m] of DECIDIR) expect((await enviar(r, m)).status, r).toBe(403);
+    for (const r of IMPORTAR) expect((await enviar(r, "POST")).status, r).toBe(403);
+    expect(estado.tablasTocadas).toEqual([]);
+  });
+
+  it("importar es solo admin: el planner recibe 403 sin tocar datos", async () => {
+    estado.user = { id: "u1", email: "c@ejemplo.pe" };
+    estado.rol = "planner";
+    for (const r of IMPORTAR) expect((await enviar(r, "POST")).status, r).toBe(403);
+    expect(estado.tablasTocadas).toEqual([]);
+  });
+
+  it("admin y planner pasan el guard: consulta o cuerpo mal formados → 400 antes de leer datos", async () => {
+    estado.user = { id: "u1", email: "c@ejemplo.pe" };
+    for (const rol of ["admin", "planner"]) {
+      estado.rol = rol;
+      expect((await leer("", "?grupo=otro")).status, rol).toBe(400);
+      expect((await leer("opciones", "?anio=hola")).status, rol).toBe(400);
+      expect((await leer("laminas/[id]", "?comparar=otra")).status, rol).toBe(400);
+      for (const [r, m] of DECIDIR) expect((await enviar(r, m)).status, `${rol} ${r}`).toBe(400);
+      expect(estado.tablasTocadas, rol).toEqual([]);
+    }
+    estado.rol = "admin";
+    for (const r of IMPORTAR) expect((await enviar(r, "POST")).status, r).toBe(400);
+    expect(estado.tablasTocadas).toEqual([]);
+  });
+});

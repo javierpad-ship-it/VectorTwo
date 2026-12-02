@@ -66,6 +66,9 @@ export const NAV_SECTIONS: NavSection[] = [
     title: "Planificación",
     roles: PLANIFICACION,
     links: [
+      // 07j: mesa de decisión del objetivo anual por lámina (Claudio, Vector2 y Luis; ajustes, mix y aprobación con versiones). Primera de la sección en
+      // E1; en E2 encabeza el grupo «Decidir» (ficha 07j §4.8). Solo admin y planner, como toda la sección; recalcular con otros parámetros es del admin.
+      { href: "/planificacion/mesa", label: "Mesa de decisión anual" },
       { href: "/planificacion/venta-stock", label: "Carga de venta y stock" },
       { href: "/planificacion/curvas-estacionalidad", label: "Curvas de estacionalidad", sinPestanas: ["genero-mundo"] },
       // 06d: el crecimiento por género × mundo vive en la página de curvas (pestaña propia) y tiene entrada propia en el menú.
@@ -109,6 +112,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/usuarios", label: "Usuarios" },
       // M7 (07e): configuración, evaluaciones (backtest) y uso del motor de IA. Solo admin, como toda la sección.
       { href: "/administracion/ia", label: "Motor de IA" },
+      // 07j: importador del prototipo de la mesa de decisión (láminas, plan de Luis, corrida del prototipo y decisiones). Solo admin (`requireAdmin`).
+      { href: "/administracion/mesa-importar", label: "Importar mesa (prototipo)" },
     ],
   },
 ];

@@ -32,20 +32,25 @@ const LECTURAS = new Set([
   "tablero_venta",
   // 07i (seguimiento mensual): la venta de la ventana y del mismo periodo del año anterior.
   "venta_seguimiento",
+  // 07j (mesa de decisión): la venta del motor, Vector2 de la proyección mirada, los valores de una corrida y el estado de las láminas.
+  "mesa_venta_motor",
+  "mesa_vector2",
+  "mesa_leer_corrida",
+  "mesa_estado_laminas",
 ]);
 
 describe("plazo de 7,5 s: solo en lecturas", () => {
-  it("cada `.abortSignal(` cuelga de un `.rpc(` de la lista de lecturas, y las 14 la llevan", () => {
+  it("cada `.abortSignal(` cuelga de un `.rpc(` de la lista de lecturas, y las 18 la llevan", () => {
     const usados = new Set<string>();
     let total = 0;
     for (const f of src) {
       total += (f.texto.match(/\.abortSignal\(/g) ?? []).length;
-      for (const m of f.texto.matchAll(/\.rpc\(\s*"([a-z_]+)"[^;]*?\.abortSignal\(/g)) {
+      for (const m of f.texto.matchAll(/\.rpc\(\s*"([a-z0-9_]+)"[^;]*?\.abortSignal\(/g)) {
         expect(LECTURAS.has(m[1]), `${f.ruta}: ${m[1]}`).toBe(true);
         usados.add(m[1]);
       }
     }
-    expect(total).toBe(14); // una por función
+    expect(total).toBe(18); // una por función
     expect([...usados].sort()).toEqual([...LECTURAS].sort());
   });
   it("ninguna escritura lleva plazo ni `AbortSignal.timeout` (solo la IA lo usa, fuera de la base)", () => {

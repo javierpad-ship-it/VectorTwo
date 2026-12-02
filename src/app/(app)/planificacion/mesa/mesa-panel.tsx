@@ -1,0 +1,552 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Chips } from "@/components/ui/chips";
+import { DialogoConfirmar } from "@/components/ui/dialogo-confirmar";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Field, Select } from "@/components/ui/form";
+import { Tabs } from "@/components/ui/tabs";
+import { api } from "@/lib/api-client";
+import { mensajeError } from "@/lib/formato";
+import type { CorridaApi, EstadoMesaApi, LaminaDetalleApi, MesaApi, OpcionesMesaApi, ParametrosMotorMesa } from "@/lib/mesa/tipos-api";
+import { useAccion, type ErrorAccion } from "../proyeccion/use-proyeccion";
+import { DialogoGuardar, DialogoRetirar, DialogoVersiones } from "./dialogos-lamina";
+import { Lamina } from "./lamina";
+import { ListaLaminas } from "./lista-laminas";
+import { PestanaCorridas } from "./pestana-corridas";
+import { PestanaLaminas } from "./pestana-laminas";
+import { useMesa } from "./use-mesa";
+import {
+  aplicarCambio,
+  avisosBarra,
+  calcularLamina,
+  consultaPagina,
+  cuerpoAjustes,
+  cuerpoAprobar,
+  cuerpoRetirar,
+  eleccionInicial,
+  filtrarLista,
+  GRUPOS,
+  guardarPideDialogo,
+  kpisMesa,
+  leerFiltrosUrl,
+  limpiarFiltrosLista,
+  mesCorto,
+  muestraSelectorAnio,
+  nombreApertura,
+  sinCorridaConVigente,
+  sinCorridaMotor,
+  SIN_EDICIONES,
+  TEXTO_SIN_CORRIDA_GUARDADO,
+  TEXTO_CAMBIO_AL_VOLVER,
+  textoContexto,
+  textoSoloLectura,
+  URL_CORRIDAS,
+  urlAccionLamina,
+  urlEstado,
+  vecinos,
+  versionesCambiadas,
+  versionesDeLista,
+  volverAlMixBase,
+  volverAPropuesta,
+  type Ediciones,
+  type Eleccion,
+  type FiltrosMesa,
+  type PestanaMesa,
+} from "./vista";
+
+type Edicion = { clave: string | null; ediciones: Ediciones; eleccion: Eleccion | null };
+type Dialogo = "guardar" | "retirar" | "versiones" | null;
+
+/** Barra superior (§4.2): grupo, año, KPIs del grupo, contexto con el selector de proyección y los avisos sin bloquear. */
+function BarraSuperior({
+  filtros,
+  o,
+  m,
+  apertura,
+  ocupado,
+  onCambiar,
+  onRecalcular,
+}: {
+  filtros: FiltrosMesa;
+  o: OpcionesMesaApi;
+  m: MesaApi | null;
+  apertura: string;
+  ocupado: boolean;
+  onCambiar: (c: Partial<FiltrosMesa>) => void;
+  onRecalcular: () => void;
+}) {
+  const anio = m?.anio ?? o.anio;
+  const avisos = avisosBarra(o);
+  return (
+    <Card>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <Chips etiqueta="Grupo" items={GRUPOS.map((g) => ({ id: g.id, label: g.label }))} activo={filtros.grupo} onCambiar={(g) => onCambiar({ grupo: g })} className="[&>button]:min-h-11 [&>button]:px-4 [&>button]:text-sm md:[&>button]:min-h-8" />
+          {muestraSelectorAnio(o) && (
+            <Field label="Año" className="w-32">
+              <Select className="h-11" value={String(anio)} onChange={(e) => onCambiar({ anio: Number(e.target.value) })}>
+                {o.anios.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
+          {o.solo_lectura && <Badge tono="neutro">solo lectura</Badge>}
+          {!o.solo_lectura && (
+            <Button variante="secundario" className="h-11! sm:ml-auto" onClick={onRecalcular} disabled={ocupado}>
+              {ocupado ? "Recalculando…" : "Recalcular Claudio"}
+            </Button>
+          )}
+        </div>
+        {m && (
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            {kpisMesa(m, anio, apertura).map((k) => (
+              <section key={k.clave} aria-label={k.titulo} className="min-w-0 rounded-lg border border-borde px-3 py-2">
+                <h3 className="text-xs leading-snug text-tinta-suave">{k.titulo}</h3>
+                <p className="mt-0.5 break-words font-mono text-base font-semibold tabular-nums text-tinta">{k.valor}</p>
+              </section>
+            ))}
+          </div>
+        )}
+        {m && <p className="text-sm text-tinta">{textoContexto(o, m)}</p>}
+        {o.proyecciones.length > 1 && (
+          <Field label="Proyección de Vector2" className="max-w-md">
+            <Select className="h-11" value={filtros.proyeccion ?? o.proyecciones[0].id} onChange={(e) => onCambiar({ proyeccion: e.target.value === o.proyecciones[0].id ? null : e.target.value })}>
+              {o.proyecciones.map((p, i) => (
+                <option key={p.id} value={p.id}>
+                  {p.nombre}
+                  {i === 0 ? " (la más reciente)" : ""}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        {o.solo_lectura && <Alert tono="neutro">{textoSoloLectura(anio)}</Alert>}
+        {avisos.length > 0 && (
+          <ul className="space-y-2">
+            {avisos.map((a) => (
+              <li key={a.codigo}>
+                <Alert tono={a.tono}>
+                  <span className="block">{a.texto}</span>
+                  {a.accion === "recalcular" && (
+                    <Button variante="secundario" className="mt-2 h-11! px-5!" onClick={onRecalcular} disabled={ocupado}>
+                      Recalcular Claudio
+                    </Button>
+                  )}
+                  {a.accion === "ver_laminas" && (
+                    <Button variante="secundario" className="mt-2 h-11! px-5!" onClick={() => onCambiar({ pestana: "laminas" })}>
+                      Ver en la pestaña Láminas
+                    </Button>
+                  )}
+                </Alert>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * Pantalla /planificacion/mesa (ficha 07j, §4.1 a §4.5): la mesa de decisión del objetivo anual por lámina. Lista a la izquierda (en el teléfono, la
+ * primera vista) y la lámina abierta con su bloque de decisión, la tabla por tienda editable, el gráfico y el mix por agrupación, todo recalculado en el
+ * navegador al escribir. Año, grupo, filtros, lámina, proyección y pestaña viven en la URL. Admin y planner ajustan, aprueban y retiran; recalcular con
+ * otros parámetros es solo del admin [D8]. E1a: sin stock, llegadas ni Excel.
+ */
+export function MesaPanel() {
+  const params = useSearchParams();
+  const pathname = usePathname();
+  const filtros = useMemo(() => leerFiltrosUrl(params), [params]);
+  const [comparar, setComparar] = useState(false);
+  const { opciones, mesa, lamina, recargarTodo } = useMesa(filtros, comparar);
+  const accion = useAccion();
+  const accionCorrida = useAccion();
+
+  const [edicion, setEdicion] = useState<Edicion>({ clave: null, ediciones: SIN_EDICIONES, eleccion: null });
+  const [dialogo, setDialogo] = useState<Dialogo>(null);
+  const [pendiente, setPendiente] = useState<Partial<FiltrosMesa> | null>(null);
+  const [mensaje, setMensaje] = useState<string | null>(null);
+  const [mensajeBarra, setMensajeBarra] = useState<string | null>(null);
+  const [avisoCambio, setAvisoCambio] = useState<string | null>(null);
+  const [errorEstado, setErrorEstado] = useState<string | null>(null);
+  // La búsqueda se escribe en un estado propio (la URL se actualiza a la par); si la URL cambia por otro lado (atrás), se toma la de la URL.
+  const [texto, setTexto] = useState(filtros.q);
+  const [qDeUrl, setQDeUrl] = useState(filtros.q);
+  if (qDeUrl !== filtros.q) {
+    setQDeUrl(filtros.q);
+    setTexto(filtros.q);
+  }
+
+  const o = opciones.datos;
+  const m = mesa.error === null ? mesa.datos : null;
+  const anio = m?.anio ?? o?.anio ?? filtros.anio ?? new Date().getFullYear();
+  const apertura = nombreApertura(o?.aperturas ?? []);
+  const ctxTextos = useMemo(() => ({ anio, apertura }), [anio, apertura]);
+  const d: LaminaDetalleApi | null = lamina.error === null && lamina.datos && lamina.datos.id === filtros.lamina ? lamina.datos : null;
+
+  // Al llegar otra lámina u otra versión, la edición vuelve a lo guardado (limpiar al guardar con éxito, cambiar de lámina).
+  const clave = d ? `${d.id}:${d.version}` : null;
+  if (d && clave !== edicion.clave) {
+    setEdicion({ clave, ediciones: SIN_EDICIONES, eleccion: eleccionInicial(d) });
+    setComparar(false);
+  }
+  const ediciones = d && edicion.clave === clave ? edicion.ediciones : SIN_EDICIONES;
+  const eleccion = d ? (edicion.clave === clave && edicion.eleccion ? edicion.eleccion : eleccionInicial(d)) : null;
+  const c = useMemo(() => (d && eleccion ? calcularLamina(d, ediciones, eleccion, ctxTextos) : null), [d, ediciones, eleccion, ctxTextos]);
+  const sucia = c?.sucia ?? false;
+
+  const lista = useMemo(() => (m ? filtrarLista(m.laminas, filtros) : []), [m, filtros]);
+  const v = vecinos(lista, filtros.lamina);
+
+  const cambiar = useCallback(
+    (cambio: Partial<FiltrosMesa>, modo: "push" | "replace" = "replace") => {
+      const q = consultaPagina(aplicarCambio(filtros, cambio, o?.anio ?? null));
+      const url = q === "" ? pathname : `${pathname}?${q}`;
+      if (modo === "push") window.history.pushState(null, "", url);
+      else window.history.replaceState(null, "", url);
+    },
+    [filtros, o?.anio, pathname]
+  );
+
+  /** Un cambio que cierra la lámina abierta con cambios sin guardar pide confirmar (§4.4: salir con ajustes sin guardar). */
+  const navegar = (cambio: Partial<FiltrosMesa>, modo: "push" | "replace" = "push") => {
+    const destino = aplicarCambio(filtros, cambio, o?.anio ?? null);
+    if (sucia && destino.lamina !== filtros.lamina) {
+      setPendiente(cambio);
+      return;
+    }
+    setMensaje(null);
+    accion.limpiar();
+    setAvisoCambio(null);
+    cambiar(cambio, modo);
+  };
+
+  // Salir de la página (cerrar la pestaña, recargar) con cambios sin guardar: el navegador pide confirmar.
+  useEffect(() => {
+    if (!sucia) return;
+    const h = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", h);
+    return () => window.removeEventListener("beforeunload", h);
+  }, [sucia]);
+
+  // §4.5: al volver a la pestaña, ¿cambió alguna versión o la corrida? Sin tiempo real.
+  const recargarMesa = mesa.recargar;
+  const recargarLamina = lamina.recargar;
+  const recargarOpciones = opciones.recargar;
+  useEffect(() => {
+    if (!m) return;
+    const antes = versionesDeLista(m.laminas);
+    const corridaAntes = m.corrida?.id ?? null;
+    const abierta = filtros.lamina;
+    const h = () => {
+      if (document.visibilityState !== "visible") return;
+      api
+        .get<EstadoMesaApi>(urlEstado(filtros))
+        .then((e) => {
+          setErrorEstado(null);
+          const cambiadas = versionesCambiadas(antes, e.versiones);
+          const otraCorrida = e.corrida_id !== corridaAntes;
+          if (cambiadas.length === 0 && !otraCorrida) return;
+          void recargarMesa();
+          if (otraCorrida) void recargarOpciones();
+          if (abierta && (cambiadas.includes(abierta) || otraCorrida)) {
+            if (sucia) setAvisoCambio(TEXTO_CAMBIO_AL_VOLVER);
+            else void recargarLamina();
+          }
+        })
+        .catch((err: unknown) => setErrorEstado(`No se pudo comprobar si hubo cambios: ${mensajeError(err)}`));
+    };
+    document.addEventListener("visibilitychange", h);
+    return () => document.removeEventListener("visibilitychange", h);
+  }, [m, filtros, sucia, recargarMesa, recargarLamina, recargarOpciones]);
+
+  const editar = (f: (e: Ediciones) => Ediciones) => setEdicion((x) => ({ ...x, ediciones: f(x.clave === clave ? x.ediciones : SIN_EDICIONES) }));
+  const onCelda = (anioClave: "cierre" | "siguiente", tiendaId: string, valor: string) => editar((e) => ({ ...e, [anioClave]: { ...e[anioClave], [tiendaId]: valor } }));
+  const onMix = (id: string, valor: string) => editar((e) => ({ ...e, mix: { ...e.mix, [id]: valor } }));
+  const onEleccion = (cambio: Partial<Eleccion>) => setEdicion((x) => (d ? { ...x, eleccion: { ...(x.clave === clave && x.eleccion ? x.eleccion : eleccionInicial(d)), ...cambio } } : x));
+
+  /** Descarta lo editado y vuelve a leer la lámina (tras `409 lamina_cambio` o `fuentes_cambiaron`, o el aviso de §4.5). */
+  const recargarDescartando = () => {
+    if (d) setEdicion({ clave, ediciones: SIN_EDICIONES, eleccion: eleccionInicial(d) });
+    accion.limpiar();
+    setAvisoCambio(null);
+    void recargarMesa();
+    void recargarLamina();
+  };
+
+  const ctxEnvio = { anio, proyeccionId: m?.proyeccion?.id ?? d?.proyeccion?.id ?? null };
+
+  const tras = async (texto: string) => {
+    setDialogo(null);
+    setMensaje(texto);
+    await Promise.all([recargarMesa(), recargarLamina()]);
+  };
+
+  /**
+   * `409 sin_corrida` con `corrida_id`: hay corrida vigente pero se envió otra (QA 07j E1a #1). Se relee la lámina (trae la `corrida_guardado` buena;
+   * si la versión no cambió, lo editado se conserva) y el mensaje del servidor queda a la vista en el `Alert` de la lámina.
+   */
+  const trasSinCorrida = (e: ErrorAccion) => {
+    if (sinCorridaConVigente(e)) void recargarLamina();
+  };
+
+  const enviarAjustes = async (modo: "borrador" | "reaprobar") => {
+    if (!d || !c || !eleccion) return;
+    setMensaje(null);
+    const r = await accion.ejecutar(() => api.post<unknown>(urlAccionLamina(d.id, "ajustes"), cuerpoAjustes(d, c.viva, ediciones, eleccion, ctxEnvio, modo)));
+    if (r.ok) await tras(modo === "reaprobar" ? "Ajustes guardados y lámina aprobada de nuevo." : "Ajustes guardados.");
+    else {
+      setDialogo(null);
+      trasSinCorrida(r.error);
+    }
+  };
+
+  const guardar = () => {
+    if (!d || !c?.guardable) return;
+    if (guardarPideDialogo(d)) setDialogo("guardar");
+    else void enviarAjustes("borrador");
+  };
+
+  const aprobar = async () => {
+    if (!d || !c || !eleccion || !c.guardable) return;
+    setMensaje(null);
+    const r = await accion.ejecutar(() => api.post<unknown>(urlAccionLamina(d.id, "aprobar"), cuerpoAprobar(d, c.viva, ediciones, eleccion, ctxEnvio)));
+    if (r.ok) await tras("Lámina aprobada.");
+    else trasSinCorrida(r.error);
+  };
+
+  const retirar = async (nota: string) => {
+    if (!d) return;
+    setMensaje(null);
+    const r = await accion.ejecutar(() => api.post<unknown>(urlAccionLamina(d.id, "retirar"), cuerpoRetirar(anio, d.version, nota)));
+    if (r.ok) await tras("Aprobación retirada. Los ajustes guardados se conservan.");
+  };
+
+  const recalcular = async (parametros: Partial<ParametrosMotorMesa> | null = null) => {
+    setMensajeBarra(null);
+    const r = await accionCorrida.ejecutar(() => api.post<CorridaApi>(URL_CORRIDAS, parametros ? { anio, parametros } : { anio }));
+    if (!r.ok) return;
+    setMensajeBarra(
+      r.valor.repetida
+        ? "La corrida vigente ya tenía estos datos y parámetros: no se creó otra."
+        : `Claudio recalculado con venta hasta ${mesCorto(r.valor.k_prima)}. Las láminas aprobadas conservan su foto; las pendientes muestran la corrida nueva.`
+    );
+    await recargarTodo();
+  };
+
+  const puedeRecalcular = o !== null && !o.solo_lectura;
+  const vacio = o ? sinCorridaMotor(o) : false;
+
+  return (
+    <div className="space-y-5">
+      <div className="max-w-3xl">
+        <h1 className="text-2xl font-semibold">Mesa de decisión anual</h1>
+        <p className="mt-1 text-sm text-tinta-suave">
+          Lámina por lámina, compara la proyección por tienda de Claudio con Vector2 y con el plan de Luis, corrige tiendas, reparte por agrupación de marca y aprueba el cierre de {anio} y el
+          objetivo de {anio + 1}. Cada aprobación queda como versión con la foto de lo que se vio.
+        </p>
+      </div>
+
+      {opciones.error && (
+        <Alert tono="alerta">
+          <span className="block">No se pudieron leer las opciones de la mesa: {opciones.error}</span>
+          <Button variante="secundario" className="mt-2 h-11! px-5!" onClick={() => void recargarOpciones()}>
+            Reintentar
+          </Button>
+        </Alert>
+      )}
+      {!o && !opciones.error && <p className="py-6 text-center text-sm text-tinta-suave">Cargando la mesa…</p>}
+
+      {o && <BarraSuperior filtros={filtros} o={o} m={m} apertura={apertura} ocupado={accionCorrida.ocupado} onCambiar={(x) => navegar(x)} onRecalcular={() => void recalcular()} />}
+
+      {accionCorrida.error && (
+        <Alert tono="alerta" onCerrar={accionCorrida.limpiar}>
+          {accionCorrida.error.mensaje}
+        </Alert>
+      )}
+      {mensajeBarra && (
+        <Alert tono="exito" onCerrar={() => setMensajeBarra(null)}>
+          {mensajeBarra}
+        </Alert>
+      )}
+      {errorEstado && (
+        <Alert tono="alerta" onCerrar={() => setErrorEstado(null)}>
+          {errorEstado}
+        </Alert>
+      )}
+      {mesa.error && (
+        <Alert tono="alerta">
+          <span className="block">{mesa.error}</span>
+          <span className="mt-2 flex flex-wrap gap-2">
+            {(mesa.codigo === "proyeccion_no_encontrada" || mesa.codigo === "proyeccion_no_editable") && (
+              <Button variante="secundario" className="h-11! px-5!" onClick={() => navegar({ proyeccion: null })}>
+                Usar la proyección en trabajo más reciente
+              </Button>
+            )}
+            <Button variante="secundario" className="h-11! px-5!" onClick={() => void recargarMesa()}>
+              Reintentar
+            </Button>
+          </span>
+        </Alert>
+      )}
+
+      {o && vacio && (
+        <EmptyState
+          titulo="Todavía no hay una corrida de Claudio con la venta de Vector2"
+          detalle="Las láminas importadas se pueden consultar con la corrida del prototipo; las pendientes muestran Claudio «—» hasta recalcular."
+        >
+          {puedeRecalcular && (
+            <Button className="h-11! px-5!" onClick={() => void recalcular()} disabled={accionCorrida.ocupado}>
+              {accionCorrida.ocupado ? "Recalculando…" : "Recalcular Claudio"}
+            </Button>
+          )}
+        </EmptyState>
+      )}
+
+      {o && (
+        <Tabs<PestanaMesa>
+          items={[
+            { id: "mesa", label: "Mesa" },
+            { id: "laminas", label: "Láminas" },
+            { id: "corridas", label: "Corridas" },
+          ]}
+          activa={filtros.pestana}
+          onCambiar={(p) => cambiar({ pestana: p }, "push")}
+        />
+      )}
+
+      {o && filtros.pestana === "laminas" && <PestanaLaminas laminas={m?.laminas ?? []} sinLamina={o.gml_sin_lamina} onAbrir={(id) => navegar({ lamina: id, pestana: "mesa" })} />}
+
+      {o && filtros.pestana === "corridas" && <PestanaCorridas opciones={o} ocupado={accionCorrida.ocupado} onRecalcular={(p) => void recalcular(p)} />}
+
+      {o && filtros.pestana === "mesa" && (
+        <div className="grid gap-4 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
+          <div className={filtros.lamina ? "hidden lg:block" : "min-w-0"} data-columna="lista">
+            {m ? (
+              <ListaLaminas
+                laminas={lista}
+                total={m.laminas.length}
+                mundos={m.mundos}
+                filtros={filtros}
+                texto={texto}
+                anio={anio}
+                cargando={mesa.cargando}
+                onTexto={(t) => {
+                  setTexto(t);
+                  cambiar({ q: t });
+                }}
+                onCambiar={(x) => cambiar(x)}
+                onLimpiar={() => {
+                  setTexto("");
+                  cambiar(limpiarFiltrosLista(filtros));
+                }}
+                onElegir={(id) => navegar({ lamina: id })}
+              />
+            ) : (
+              !mesa.error && <p className="py-6 text-center text-sm text-tinta-suave">Cargando las láminas…</p>
+            )}
+          </div>
+          <div className={filtros.lamina ? "min-w-0" : "hidden min-w-0 lg:block"} data-columna="lamina">
+            {!filtros.lamina && <EmptyState titulo="Elige una lámina de la lista" detalle="La lista va de mayor a menor objetivo de tiendas actuales; «Otras líneas menores» al final." />}
+            {filtros.lamina && lamina.error && (
+              <Alert tono="alerta">
+                <span className="block">{lamina.error}</span>
+                <span className="mt-2 flex flex-wrap gap-2">
+                  {lamina.codigo === "lamina_no_encontrada" ? (
+                    <Button variante="secundario" className="h-11! px-5!" onClick={() => navegar({ lamina: null })}>
+                      Volver a la lista
+                    </Button>
+                  ) : (
+                    <Button variante="secundario" className="h-11! px-5!" onClick={() => void recargarLamina()}>
+                      Reintentar
+                    </Button>
+                  )}
+                </span>
+              </Alert>
+            )}
+            {filtros.lamina && !d && !lamina.error && <p className="py-6 text-center text-sm text-tinta-suave">Cargando la lámina…</p>}
+            {d && c && eleccion && (
+              <Lamina
+                d={d}
+                c={c}
+                anio={anio}
+                apertura={apertura}
+                kPrima={o.k_prima}
+                eleccion={eleccion}
+                comparar={comparar}
+                anterior={v.anterior}
+                siguientePendiente={v.siguientePendiente}
+                ocupado={accion.ocupado}
+                error={dialogo === "retirar" ? null : accion.error}
+                aviso={avisoCambio}
+                mensaje={mensaje}
+                onCelda={onCelda}
+                onMix={onMix}
+                onEleccion={onEleccion}
+                onVolverPropuesta={() => editar((e) => volverAPropuesta(d, e))}
+                onVolverMixBase={() => editar((e) => volverAlMixBase(d, e))}
+                onGuardar={guardar}
+                onAprobar={() => void aprobar()}
+                onRetirar={() => {
+                  accion.limpiar();
+                  setDialogo("retirar");
+                }}
+                onVersiones={() => setDialogo("versiones")}
+                onComparar={setComparar}
+                onIr={(id) => navegar({ lamina: id })}
+                onVolver={() => navegar({ lamina: null })}
+                onRecargar={recargarDescartando}
+                onRecalcular={puedeRecalcular ? () => void recalcular() : null}
+                onCerrarError={accion.limpiar}
+                onCerrarMensaje={() => setMensaje(null)}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {d && dialogo === "guardar" && (
+        <DialogoGuardar
+          titulo={d.titulo}
+          ocupado={accion.ocupado}
+          bloqueo={c && !c.guardable ? TEXTO_SIN_CORRIDA_GUARDADO : null}
+          aviso={c?.avisoGuardado ?? null}
+          onReaprobar={() => void enviarAjustes("reaprobar")}
+          onSinAprobar={() => void enviarAjustes("borrador")}
+          onCancelar={() => setDialogo(null)}
+        />
+      )}
+      {d && dialogo === "retirar" && <DialogoRetirar titulo={d.titulo} ocupado={accion.ocupado} error={accion.error?.mensaje ?? null} onRetirar={(n) => void retirar(n)} onCancelar={() => setDialogo(null)} />}
+      {d && dialogo === "versiones" && <DialogoVersiones laminaId={d.id} titulo={d.titulo} anio={filtros.anio} onCerrar={() => setDialogo(null)} />}
+      {pendiente && (
+        <DialogoConfirmar
+          titulo="Hay cambios sin guardar"
+          mensaje={`Tienes ajustes sin guardar en ${d?.titulo ?? "esta lámina"}. Si sales, se pierden.`}
+          confirmar="Salir sin guardar"
+          cancelar="Seguir editando"
+          onCancelar={() => setPendiente(null)}
+          onConfirmar={() => {
+            const cambio = pendiente;
+            setPendiente(null);
+            if (d) setEdicion({ clave: null, ediciones: SIN_EDICIONES, eleccion: null });
+            setMensaje(null);
+            accion.limpiar();
+            setAvisoCambio(null);
+            cambiar(cambio, "push");
+          }}
+        />
+      )}
+    </div>
+  );
+}

@@ -2210,11 +2210,24 @@ grant select, insert on public.mesa_valores_prototipo to service_role;
 grant select, insert on public.decisiones_lamina to service_role;
 
 -- ===========================================================================================================================================
--- MEDICIÓN 0044 (ficha §12, «Medición después de aplicar la 0044») · PENDIENTE: se mide en vector-two tras aplicar
+-- MEDICIÓN 0044 (ficha §12, «Medición después de aplicar la 0044») · medida en vector-two el 2026-12-02, tras aplicar
 -- ===========================================================================================================================================
 -- Objetivos: `mesa_venta_motor` (todas las cubetas) <= 3 s y <= 800 KB; `mesa_vector2` (todos los GML, con y sin puente) <= 300 ms y
 -- <= 150 KB; `mesa_leer_corrida` (una corrida entera) <= 400 ms y <= 700 KB; `mesa_estado_laminas` (todas las láminas del año) <= 200 ms.
 -- Se anota aquí, como en la 0041, con `explain (analyze, buffers)` y `octet_length(f(...)::text)`.
+--
+-- Aplicación: 2026-12-02, con apply_migration en una sola transacción. Verificado después: el md5 de pg_get_functiondef de las 11
+-- funciones coincide con el local; RLS activo sin políticas y privilegios solo de service_role en las nueve tablas; advisors sin novedades.
+--
+-- Resultados (Y = 2026, k' = 2026-11, 12 cubetas, 47 cargas publicadas):
+-- * mesa_venta_motor: 16,2 s en frío y 8,0 s en caliente con esta migración sola: NO cumple y pasa el statement_timeout de 8 s de
+--   PostgREST. Causa: plan genérico con bucles anidados por índice sobre venta_stock_mensual (la función lleva SET y no se inlinea).
+--   Corregido con la 0045_mesa_venta_motor_plan (work_mem 64MB y enable_nestloop off en la función, sin tocar el cuerpo): 2,73 s y
+--   318 KB. Cumple (3 s / 800 KB).
+-- * mesa_vector2 (todos los GML, con puente): 82 ms y 195 KB. Cumple el tiempo (300 ms); el tamaño queda un 30 % sobre el objetivo de
+--   150 KB. Diferencia menor, aceptada: se lee una vez por pantalla y no se acerca a ningún límite.
+-- * mesa_estado_laminas: trivial (todavía no hay decisiones registradas); se vuelve a medir cuando las haya.
+-- * mesa_leer_corrida: no se midió en esta tanda.
 
 -- ===========================================================================================================================================
 -- 18. Registro de esta migración (convención de la 0035: la última sentencia)

@@ -1,0 +1,439 @@
+import "server-only";
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { conMensajeLecturaLenta, plazoLectura } from "@/lib/api/plazos";
+import { leerTodo } from "@/lib/arbol/consultas";
+import type { Database, Json, Tables, TablesUpdate } from "@/lib/supabase/database.types";
+import type { CodigoAvisoMesa, Temporada, ValorTienda } from "./tipos-api";
+
+/**
+ * Entrada y salida de datos de la mesa de decisión (ficha 07j, §3). ÚNICO archivo de `src/` que nombra las tablas de la `0044` (`laminas`,
+ * `lamina_gml`, `lamina_grupos_gmle`, `lamina_grupo_equivalencias`, `plan_luis`, `mesa_corridas`, `mesa_valores_tienda`, `mesa_valores_prototipo`,
+ * `decisiones_lamina`) y sus funciones (prueba estática). Solo servidor; lo llama `servicio.ts` con `supabaseAdmin()`.
+ *
+ * Lecturas grandes por RPC compacta (`mesa_leer_corrida`, `mesa_estado_laminas`) o `leerTodo` (I14): nada se corta en 1 000 filas. El listado
+ * NUNCA selecciona `foto` (solo `leerFotoDecision`, de una decisión). Las escrituras son tres RPC (`guardar_corrida_mesa`,
+ * `registrar_decision_lamina`, `importar_mesa_prototipo`) y un `update` de `laminas` (nota, orden y activo). Las lecturas pesadas llevan el plazo
+ * de 7,5 s; las escrituras nunca.
+ */
+
+type Db = SupabaseClient<Database>;
+type Resultado<T> = { data: T; error: PostgrestError | null };
+
+const esObjeto = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const arreglo = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const texto = (v: unknown): string | null => (typeof v === "string" ? v : null);
+const numero = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
+const enteroONulo = (v: unknown): number | null => {
+  const n = numero(v);
+  return n === null ? null : Math.round(n);
+};
+
+export const MENSAJE_MESA_LENTA = "La mesa tardó demasiado en leerse. Vuelve a intentarlo en un minuto (la segunda vez suele salir de la caché).";
+export const MENSAJE_MOTOR_LENTO = "Leer la venta para Claudio tardó demasiado y se canceló. No se guardó ninguna corrida: vuelve a intentarlo en un minuto.";
+
+// ─── Tablas ───
+
+export type LaminaDb = Pick<
+  Tables<"laminas">,
+  "id" | "genero_id" | "mundo_id" | "titulo" | "es_otras" | "nota" | "luis_grupo" | "orden" | "origen" | "dividida_de" | "version_composicion" | "activo"
+>;
+const COLUMNAS_LAMINA = "id, genero_id, mundo_id, titulo, es_otras, nota, luis_grupo, orden, origen, dividida_de, version_composicion, activo";
+
+/** Todas las láminas (activas e inactivas), por id. */
+export function leerLaminas(db: Db): Promise<Resultado<LaminaDb[]>> {
+  return leerTodo<LaminaDb>((d, h) => db.from("laminas").select(COLUMNAS_LAMINA).order("id").range(d, h));
+}
+
+export async function leerLamina(db: Db, id: string): Promise<Resultado<LaminaDb | null>> {
+  const { data, error } = await db.from("laminas").select(COLUMNAS_LAMINA).eq("id", id).maybeSingle();
+  return { data: (data as LaminaDb | null) ?? null, error };
+}
+
+export async function actualizarLamina(db: Db, id: string, cambio: Pick<TablesUpdate<"laminas">, "nota" | "orden" | "activo">): Promise<Resultado<LaminaDb | null>> {
+  const { data, error } = await db.from("laminas").update(cambio).eq("id", id).select(COLUMNAS_LAMINA).maybeSingle();
+  return { data: (data as LaminaDb | null) ?? null, error };
+}
+
+export type VinculoDb = Pick<Tables<"lamina_gml">, "id" | "lamina_id" | "gml_id" | "rol" | "destino_gml_id" | "activo">;
+
+/** Vínculos ACTIVOS lámina × GML (paginados: pueden pasar de 1 000, R39). */
+export function leerVinculos(db: Db, laminaIds?: readonly string[]): Promise<Resultado<VinculoDb[]>> {
+  return leerTodo<VinculoDb>((d, h) => {
+    let q = db.from("lamina_gml").select("id, lamina_id, gml_id, rol, destino_gml_id, activo").eq("activo", true);
+    if (laminaIds) q = q.in("lamina_id", [...laminaIds]);
+    return q.order("id").range(d, h);
+  });
+}
+
+export type GrupoGmleDb = Pick<Tables<"lamina_grupos_gmle">, "id" | "lamina_id" | "grupo" | "es_resto" | "descripcion" | "orden">;
+
+/** Grupos de GMLE activos de unas láminas, con cuántas equivalencias activas tiene cada uno (0 = «por definir»). */
+export async function leerGruposGmle(db: Db, laminaIds: readonly string[]): Promise<Resultado<(GrupoGmleDb & { equivalencias: number })[]>> {
+  if (laminaIds.length === 0) return { data: [], error: null };
+  const grupos = await leerTodo<GrupoGmleDb>((d, h) =>
+    db.from("lamina_grupos_gmle").select("id, lamina_id, grupo, es_resto, descripcion, orden").eq("activo", true).in("lamina_id", [...laminaIds]).order("id").range(d, h)
+  );
+  if (grupos.error) return { data: [], error: grupos.error };
+  const ids = grupos.data.map((g) => g.id);
+  const cuentas = new Map<string, number>();
+  if (ids.length > 0) {
+    const eqs = await leerTodo<{ grupo_id: string }>((d, h) => db.from("lamina_grupo_equivalencias").select("grupo_id").eq("activo", true).in("grupo_id", ids).order("id").range(d, h));
+    if (eqs.error) return { data: [], error: eqs.error };
+    for (const e of eqs.data) cuentas.set(e.grupo_id, (cuentas.get(e.grupo_id) ?? 0) + 1);
+  }
+  return { data: grupos.data.map((g) => ({ ...g, equivalencias: cuentas.get(g.id) ?? 0 })), error: null };
+}
+
+export type PlanLuisDb = Pick<Tables<"plan_luis">, "id" | "luis_grupo" | "anio" | "real_anterior" | "real_ytd" | "cierre" | "siguiente" | "incluye_aperturas" | "archivo">;
+
+/** Plan de Luis activo de un año. */
+export function leerPlanLuis(db: Db, anio: number): Promise<Resultado<PlanLuisDb[]>> {
+  return leerTodo<PlanLuisDb>((d, h) =>
+    db.from("plan_luis").select("id, luis_grupo, anio, real_anterior, real_ytd, cierre, siguiente, incluye_aperturas, archivo").eq("anio", anio).eq("activo", true).order("id").range(d, h)
+  );
+}
+
+export type CorridaDb = Pick<
+  Tables<"mesa_corridas">,
+  | "id"
+  | "anio"
+  | "k_prima"
+  | "parametros"
+  | "version_motor"
+  | "origen"
+  | "archivo_prototipo"
+  | "bloques"
+  | "huella_cargas"
+  | "huella_maestros"
+  | "huella"
+  | "resumen"
+  | "usuario_nombre"
+  | "activo"
+  | "created_at"
+>;
+const COLUMNAS_CORRIDA = "id, anio, k_prima, parametros, version_motor, origen, archivo_prototipo, bloques, huella_cargas, huella_maestros, huella, resumen, usuario_nombre, activo, created_at";
+
+/** Las corridas activas de un año, la más reciente primero (a lo sumo `limite`). */
+export async function leerCorridasDelAnio(db: Db, anio: number, limite = 30): Promise<Resultado<CorridaDb[]>> {
+  const { data, error } = await db
+    .from("mesa_corridas")
+    .select(COLUMNAS_CORRIDA)
+    .eq("anio", anio)
+    .eq("activo", true)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(limite);
+  return { data: (data ?? []) as CorridaDb[], error };
+}
+
+export async function leerCorridaPorId(db: Db, id: string): Promise<Resultado<CorridaDb | null>> {
+  const { data, error } = await db.from("mesa_corridas").select(COLUMNAS_CORRIDA).eq("id", id).maybeSingle();
+  return { data: (data as CorridaDb | null) ?? null, error };
+}
+
+/** Años con alguna corrida activa (las decisiones exigen una corrida del mismo año, así que cubren también los años con decisiones). */
+export async function leerAniosConCorridas(db: Db): Promise<Resultado<number[]>> {
+  const r = await leerTodo<{ anio: number }>((d, h) => db.from("mesa_corridas").select("anio").eq("activo", true).order("anio").range(d, h));
+  return { data: [...new Set(r.data.map((x) => x.anio))].sort((a, b) => b - a), error: r.error };
+}
+
+/** La corrida prototipo de un año con esa huella de archivo (idempotencia del importador). */
+export async function existeCorridaPrototipo(db: Db, anio: number, huella: string): Promise<Resultado<boolean>> {
+  const { data, error } = await db.from("mesa_corridas").select("id").eq("anio", anio).eq("origen", "prototipo").eq("huella", huella).limit(1);
+  return { data: (data ?? []).length > 0, error };
+}
+
+export type DecisionDb = Pick<
+  Tables<"decisiones_lamina">,
+  | "id"
+  | "lamina_id"
+  | "anio"
+  | "version"
+  | "tipo"
+  | "origen"
+  | "corrida_id"
+  | "proyeccion_id"
+  | "gml_ids"
+  | "tiendas"
+  | "mix"
+  | "eqmix"
+  | "d_cierre"
+  | "d_siguiente"
+  | "nota"
+  | "perfil_id"
+  | "usuario_nombre"
+  | "rol"
+  | "fecha_origen"
+  | "created_at"
+>;
+/** SIN `foto` (R39: el listado nunca la trae). */
+const COLUMNAS_DECISION =
+  "id, lamina_id, anio, version, tipo, origen, corrida_id, proyeccion_id, gml_ids, tiendas, mix, eqmix, d_cierre, d_siguiente, nota, perfil_id, usuario_nombre, rol, fecha_origen, created_at";
+
+/** Las versiones de una lámina en un año, la más reciente primero (sin `foto`). */
+export function leerVersionesLamina(db: Db, laminaId: string, anio: number): Promise<Resultado<DecisionDb[]>> {
+  return leerTodo<DecisionDb>((d, h) =>
+    db.from("decisiones_lamina").select(COLUMNAS_DECISION).eq("lamina_id", laminaId).eq("anio", anio).order("version", { ascending: false }).range(d, h)
+  );
+}
+
+/** La foto de UNA decisión (la lámina abierta). */
+export async function leerFotoDecision(db: Db, decisionId: string): Promise<Resultado<Json | null>> {
+  const { data, error } = await db.from("decisiones_lamina").select("foto").eq("id", decisionId).maybeSingle();
+  return { data: (data as { foto: Json | null } | null)?.foto ?? null, error };
+}
+
+/** Para el importador: láminas, origen y huella de origen de las decisiones del año (sin foto). */
+export function leerOrigenesDecisiones(db: Db, anio: number): Promise<Resultado<{ lamina_id: string; origen: string; huella_origen: string | null }[]>> {
+  return leerTodo<{ lamina_id: string; origen: string; huella_origen: string | null }>((d, h) =>
+    db.from("decisiones_lamina").select("lamina_id, origen, huella_origen").eq("anio", anio).order("id").range(d, h)
+  );
+}
+
+/** Perfiles admin o planner activos (a quienes se asignan las decisiones importadas). */
+export async function leerPerfilesAsignables(db: Db): Promise<Resultado<{ id: string; nombre: string | null; email: string; rol: string }[]>> {
+  const { data, error } = await db.from("perfiles").select("id, nombre, email, rol").eq("activo", true).in("rol", ["admin", "planner"]).order("nombre").limit(500);
+  return { data: (data ?? []) as { id: string; nombre: string | null; email: string; rol: string }[], error };
+}
+
+/** Géneros con su código (para el grupo de pantalla, S2). */
+export async function leerGenerosConCodigo(db: Db): Promise<Resultado<{ id: string; codigo: string; nombre: string; activo: boolean }[]>> {
+  const { data, error } = await db.from("generos").select("id, codigo, nombre, activo").order("orden").order("nombre");
+  return { data: (data ?? []) as { id: string; codigo: string; nombre: string; activo: boolean }[], error };
+}
+
+/** Agrupaciones de marca ACTIVAS en su orden (§5.5: todas, siempre). */
+export async function leerAgrupacionesActivas(db: Db): Promise<Resultado<{ id: string; codigo: string; nombre: string }[]>> {
+  const { data, error } = await db.from("agrupaciones_marca").select("id, codigo, nombre").eq("activo", true).order("orden").order("nombre");
+  return { data: (data ?? []) as { id: string; codigo: string; nombre: string }[], error };
+}
+
+// ─── Funciones de lectura (con plazo) ───
+
+export type VentaMotorLeida = {
+  cargas: Record<string, string>;
+  /** `gml → tienda → { u por cubeta, soles, costo, stock }`. */
+  v: Map<string, Map<string, { u: Record<string, number>; soles: number; costo: number; stock: number }>>;
+  temporadas: Map<string, { temporada: Temporada | null; pct_minoritaria: number }>;
+};
+
+const TEMPORADAS: readonly string[] = ["invierno", "verano", "todo_el_ano"];
+
+/** `mesa_venta_motor(p)`: agregados de venta por GML × tienda en cubetas (§2.3). `null` si la respuesta no tiene la forma del contrato. */
+export async function leerVentaMotor(db: Db, p: { anio: number; k_prima: string; cubetas: { c: string; desde: string; hasta: string }[] }): Promise<Resultado<VentaMotorLeida | null>> {
+  const { data, error } = await db.rpc("mesa_venta_motor", { p: p as unknown as Json }).abortSignal(plazoLectura());
+  if (error) return { data: null, error: conMensajeLecturaLenta(error, MENSAJE_MOTOR_LENTO) };
+  if (!esObjeto(data) || !Array.isArray(data.cubetas) || !Array.isArray(data.gml) || !Array.isArray(data.tiendas) || !Array.isArray(data.v)) return { data: null, error: null };
+  const cubetas = data.cubetas.map(String);
+  const gml = data.gml.map(String);
+  const tiendas = data.tiendas.map(String);
+  const v: VentaMotorLeida["v"] = new Map();
+  for (const t of data.v) {
+    const x = arreglo(t);
+    const g = gml[Number(x[0])];
+    const ti = tiendas[Number(x[1])];
+    if (g === undefined || ti === undefined) continue;
+    const u: Record<string, number> = {};
+    arreglo(x[2]).forEach((n, i) => {
+      const c = cubetas[i];
+      if (c !== undefined) u[c] = numero(n) ?? 0;
+    });
+    const porT = v.get(g) ?? new Map();
+    porT.set(ti, { u, soles: numero(x[3]) ?? 0, costo: numero(x[4]) ?? 0, stock: numero(x[5]) ?? 0 });
+    v.set(g, porT);
+  }
+  const temporadas: VentaMotorLeida["temporadas"] = new Map();
+  for (const t of arreglo(data.temporadas)) {
+    const x = arreglo(t);
+    const g = gml[Number(x[0])];
+    if (g === undefined) continue;
+    const temp = texto(x[1]);
+    temporadas.set(g, { temporada: temp && TEMPORADAS.includes(temp) ? (temp as Temporada) : null, pct_minoritaria: numero(x[2]) ?? 0 });
+  }
+  const cargas: Record<string, string> = {};
+  if (esObjeto(data.cargas)) for (const [k, c] of Object.entries(data.cargas)) if (typeof c === "string") cargas[k] = c;
+  return { data: { cargas, v, temporadas }, error: null };
+}
+
+export type FilaVector2 = { gml_id: string; anio: number; tienda_id: string | null; bloque: string; subbloque: string | null; u: number };
+export type Vector2Leido = {
+  proyeccion: { id: string; anio: number; estado: string; calculado_at: string | null } | null;
+  filas: FilaVector2[];
+  q_sin_stock: Map<string, number>;
+};
+
+/** `mesa_vector2(p)`: lo vigente de una proyección por GML, año, tienda y bloque (§2.3). */
+export async function leerVector2(db: Db, p: { proyeccion_id: string; gml_ids: string[] | null; puente: { desde: string; hasta: string } | null }): Promise<Resultado<Vector2Leido | null>> {
+  const { data, error } = await db.rpc("mesa_vector2", { p: p as unknown as Json }).abortSignal(plazoLectura());
+  if (error) return { data: null, error: conMensajeLecturaLenta(error, MENSAJE_MESA_LENTA) };
+  if (!esObjeto(data) || !Array.isArray(data.gml) || !Array.isArray(data.filas)) return { data: null, error: null };
+  const gml = data.gml.map(String);
+  const tiendas = arreglo(data.tiendas).map(String);
+  const filas: FilaVector2[] = [];
+  for (const f of data.filas) {
+    const x = arreglo(f);
+    const g = gml[Number(x[0])];
+    if (g === undefined) continue;
+    filas.push({ gml_id: g, anio: Number(x[1]), tienda_id: x[2] === null || x[2] === undefined ? null : (tiendas[Number(x[2])] ?? null), bloque: String(x[3] ?? ""), subbloque: texto(x[4]), u: numero(x[5]) ?? 0 });
+  }
+  const q = new Map<string, number>();
+  for (const f of arreglo(data.q_sin_stock)) {
+    const x = arreglo(f);
+    const g = gml[Number(x[0])];
+    if (g !== undefined) q.set(g, numero(x[1]) ?? 0);
+  }
+  const pr = esObjeto(data.proyeccion) ? data.proyeccion : null;
+  return {
+    data: {
+      proyeccion: pr ? { id: String(pr.id), anio: Number(pr.anio), estado: String(pr.estado), calculado_at: texto(pr.calculado_at) } : null,
+      filas,
+      q_sin_stock: q,
+    },
+    error: null,
+  };
+}
+
+export type ValorPrototipoLeido = {
+  lamina_id: string;
+  tienda_id: string;
+  historia: (number | null)[];
+  real_corte: number | null;
+  mismo_periodo_ant: number | null;
+  cierre: number | null;
+  siguiente: number | null;
+  venta_soles: number | null;
+  margen: number | null;
+};
+export type CorridaLeida = { corrida: CorridaDb | null; motor: ValorTienda[]; prototipo: ValorPrototipoLeido[] };
+
+const historiaDe = (v: unknown): (number | null)[] => {
+  const h = arreglo(v).map(enteroONulo);
+  while (h.length < 4) h.push(null);
+  return h.slice(0, 4);
+};
+
+/** `mesa_leer_corrida(p)`: los valores de una corrida en forma compacta (I14). */
+export async function leerValoresCorrida(db: Db, p: { corrida_id: string; gml_ids: string[] | null; lamina_ids: string[] | null }): Promise<Resultado<CorridaLeida | null>> {
+  const { data, error } = await db.rpc("mesa_leer_corrida", { p: p as unknown as Json }).abortSignal(plazoLectura());
+  if (error) return { data: null, error: conMensajeLecturaLenta(error, MENSAJE_MESA_LENTA) };
+  if (!esObjeto(data)) return { data: null, error: null };
+  const corrida = esObjeto(data.corrida) ? (data.corrida as unknown as CorridaDb) : null;
+  const tiendas = arreglo(data.tiendas).map(String);
+  const motor: ValorTienda[] = [];
+  const prototipo: ValorPrototipoLeido[] = [];
+  if (corrida?.origen === "prototipo") {
+    const laminas = arreglo(data.laminas).map(String);
+    for (const f of arreglo(data.v)) {
+      const x = arreglo(f);
+      const l = laminas[Number(x[0])];
+      const t = tiendas[Number(x[1])];
+      if (l === undefined || t === undefined) continue;
+      prototipo.push({
+        lamina_id: l,
+        tienda_id: t,
+        historia: historiaDe(x[2]),
+        real_corte: enteroONulo(x[3]),
+        mismo_periodo_ant: enteroONulo(x[4]),
+        cierre: enteroONulo(x[5]),
+        siguiente: enteroONulo(x[6]),
+        venta_soles: numero(x[7]),
+        margen: numero(x[8]),
+      });
+    }
+  } else {
+    const gml = arreglo(data.gml).map(String);
+    for (const f of arreglo(data.v)) {
+      const x = arreglo(f);
+      const g = gml[Number(x[0])];
+      const t = tiendas[Number(x[1])];
+      if (g === undefined || t === undefined) continue;
+      const temp = texto(x[3]);
+      motor.push({
+        gml_id: g,
+        tienda_id: t,
+        tratamiento: x[2] === "nueva" ? "nueva" : "antigua",
+        temporada: temp && TEMPORADAS.includes(temp) ? (temp as Temporada) : null,
+        historia: historiaDe(x[4]),
+        real_corte: enteroONulo(x[5]),
+        mismo_periodo_ant: enteroONulo(x[6]),
+        ritmo: numero(x[7]),
+        ritmo_siguiente: numero(x[8]),
+        cierre: enteroONulo(x[9]),
+        siguiente: enteroONulo(x[10]),
+        venta_soles: numero(x[11]),
+        costo: numero(x[12]),
+        avisos: arreglo(x[13]).map(String) as CodigoAvisoMesa[],
+      });
+    }
+  }
+  return { data: { corrida, motor, prototipo }, error: null };
+}
+
+export type UltimaVersionDb = {
+  id: string;
+  version: number;
+  tipo: string;
+  origen: string;
+  corrida_id: string;
+  proyeccion_id: string | null;
+  gml_ids: string[];
+  tiendas: Json;
+  mix: Json;
+  eqmix: Json;
+  perfil_id: string | null;
+  usuario_nombre: string;
+  rol: string;
+  created_at: string;
+  fecha_origen: string | null;
+};
+export type AprobacionEstadoDb = {
+  id: string;
+  version: number;
+  origen: string;
+  corrida_id: string;
+  proyeccion_id: string | null;
+  gml_ids: string[];
+  d_cierre: Json;
+  d_siguiente: Json;
+  nota: string | null;
+  perfil_id: string | null;
+  usuario_nombre: string;
+  rol: string;
+  created_at: string;
+  fecha_origen: string | null;
+};
+export type EstadoLaminaDb = {
+  lamina_id: string;
+  ultima: UltimaVersionDb;
+  aprobacion: AprobacionEstadoDb | null;
+  ultimo_ajuste: { version: number; perfil_id: string | null; usuario_nombre: string; rol: string; created_at: string; fecha_origen: string | null } | null;
+  ajustes_posteriores: boolean;
+};
+
+/** `mesa_estado_laminas(p)`: por lámina, la última versión, la aprobación vigente y si hay ajustes posteriores (sin `foto`). */
+export async function leerEstadoLaminas(db: Db, p: { anio: number; lamina_ids: string[] | null }): Promise<Resultado<EstadoLaminaDb[] | null>> {
+  const { data, error } = await db.rpc("mesa_estado_laminas", { p: p as unknown as Json }).abortSignal(plazoLectura());
+  if (error) return { data: null, error: conMensajeLecturaLenta(error, MENSAJE_MESA_LENTA) };
+  if (!esObjeto(data) || !Array.isArray(data.laminas)) return { data: null, error: null };
+  return { data: data.laminas.filter(esObjeto) as unknown as EstadoLaminaDb[], error: null };
+}
+
+// ─── Escrituras (sin plazo) ───
+
+/** `guardar_corrida_mesa(p)`: la única escritura de corridas motor y de sus valores. Los errores de regla vuelven en `codigo`. */
+export async function guardarCorrida(db: Db, p: Record<string, unknown>): Promise<Resultado<Record<string, unknown> | null>> {
+  const { data, error } = await db.rpc("guardar_corrida_mesa", { p: p as unknown as Json });
+  return { data: esObjeto(data) ? data : null, error };
+}
+
+/** `registrar_decision_lamina(p)`: la ÚNICA escritura de `decisiones_lamina` fuera del importador (prueba estática). */
+export async function registrarDecision(db: Db, p: Record<string, unknown>): Promise<Resultado<Record<string, unknown> | null>> {
+  const { data, error } = await db.rpc("registrar_decision_lamina", { p: p as unknown as Json });
+  return { data: esObjeto(data) ? data : null, error };
+}
+
+/** `importar_mesa_prototipo(p)`: todo el importador en una transacción. */
+export async function importarPrototipo(db: Db, p: Record<string, unknown>): Promise<Resultado<Record<string, unknown> | null>> {
+  const { data, error } = await db.rpc("importar_mesa_prototipo", { p: p as unknown as Json });
+  return { data: esObjeto(data) ? data : null, error };
+}
