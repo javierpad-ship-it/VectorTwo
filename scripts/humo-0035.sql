@@ -174,12 +174,12 @@ insert into r (caso, ok) values
          'ia_propuestas_filas', 'proyeccion_lotes', 'proyeccion_lote_filas', 'migraciones_aplicadas', 'compra_viajes', 'compra_embarques', 'compra_paquetes',
          'proveedor_eventos', 'compra_linea_fotos', 'aprobaciones_direccion', 'revisiones_seguimiento',
          'laminas', 'lamina_gml', 'lamina_grupos_gmle', 'lamina_grupo_equivalencias', 'plan_luis', 'mesa_corridas', 'mesa_valores_tienda', 'mesa_valores_prototipo', 'decisiones_lamina']) x)),
-  ('sin daños colaterales: las tablas sin UPDATE para service_role son solo las 8, el registro, desde la 0039 proveedor_eventos, desde la 0041 aprobaciones_direccion, desde la 0043 revisiones_seguimiento y, desde la 0044, las 3 de solo insercion de la mesa (valores de tienda y de prototipo, decisiones_lamina)',
+  ('sin daños colaterales: las tablas sin UPDATE para service_role son solo las 8, el registro, desde la 0039 proveedor_eventos, desde la 0041 aprobaciones_direccion, desde la 0043 revisiones_seguimiento y, desde la 0044, las 3 de solo insercion de la mesa (valores de tienda y de prototipo, decisiones_lamina) y mesa_corridas, que solo tiene update de la columna activo (auditoria 0044, M-5)',
     (select array_agg(c.relname::text order by c.relname::text collate "C") from pg_class c
       where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not has_table_privilege('service_role', c.oid, 'update'))
     = (select array_agg(x order by x collate "C") from unnest(array['compra_eventos', 'compra_agrupador_eventos', 'ia_entradas', 'ia_llamadas', 'ia_propuestas_gm',
          'ia_propuestas_filas', 'proyeccion_lotes', 'proyeccion_lote_filas', 'migraciones_aplicadas', 'proveedor_eventos', 'aprobaciones_direccion', 'revisiones_seguimiento',
-         'mesa_valores_tienda', 'mesa_valores_prototipo', 'decisiones_lamina']) x)),
+         'mesa_valores_tienda', 'mesa_valores_prototipo', 'decisiones_lamina', 'mesa_corridas']) x)),
   ('sin daños colaterales: las tablas sin TRUNCATE para service_role son las 8, el registro, los 3 terminales de la IA, las que ya lo tenian quitado (0032), las 3 de la 0039 (proveedor_eventos, proveedor_contactos y compra_linea_fotos), proveedores (0040), aprobaciones_direccion (0041), revisiones_seguimiento (0043) y las 9 de la mesa de decision (0044)',
     (select array_agg(c.relname::text order by c.relname::text collate "C") from pg_class c
       where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not has_table_privilege('service_role', c.oid, 'truncate'))

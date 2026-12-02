@@ -28,7 +28,7 @@
 -- saber de cada uno está encima. Todos los identificadores miden <= 63 caracteres.
 --
 -- Seguridad (ficha §6.4): RLS activo y SIN políticas en las nueve tablas (solo entra el backend con `service_role`); `anon` y
--- `authenticated` sin privilegios; `service_role` con `select, insert, update` en las editables y solo `select, insert` en las de solo
+-- `authenticated` sin privilegios; `service_role` con `select, insert, update` en las editables (en `mesa_corridas`, `update` solo de `activo`) y solo `select, insert` en las de solo
 -- inserción (regla de la 0035 y H-6 de la 0040). Ninguna con `delete` ni `truncate`: retirar es desactivar. Funciones `security
 -- invoker`, `search_path` vacío, todo calificado con esquema, sin SQL dinámico, `execute` solo para `service_role`. `mesa_venta_motor`
 -- lee de `venta_stock_vigente` unidades, soles de venta, costo vendido y stock en unidades; NUNCA `stock_valorizado`.
@@ -318,6 +318,10 @@ comment on table public.plan_luis is
 --     mismos valores. Índice NO único: volver a unos parámetros anteriores crea OTRA corrida con los mismos valores, que pasa a ser la
 --     vigente (§5.1.5).
 --   * `resumen`: totales por grupo de pantalla, conteo de avisos, `duracion_ms`; hasta 64 KB.
+--   * TOPES DE TAMAÑO (auditoría 0044, I-2): la tabla no admite delete, así que un jsonb desmedido quedaría para siempre. Topes holgados
+--     pero finitos, medidos con `pg_column_size` (el valor en memoria antes de TOAST, el mismo criterio que `foto`): `parametros` y
+--     `archivo_prototipo` <= 64 KB (hoy < 2 KB: una docena de números y cuatro textos), `bloques` <= 256 KB (la clasificación de M7 por
+--     año y bloque; hoy decenas de KB con todas las tiendas), `resumen` <= 64 KB.
 -- CORRIDA VIGENTE (derivada, no columna): la más reciente activa con `origen = 'motor'`, `anio = Y` y `k_prima = k'` de hoy. Por eso
 -- `guardar_corrida_mesa` sella `created_at` con `clock_timestamp()` (dos corridas de una misma transacción, como en el humo, quedan
 -- ordenadas). Índice (anio, k_prima, created_at desc) parcial por activo para encontrarla.
@@ -329,17 +333,23 @@ create table if not exists public.mesa_corridas (
   k_prima date not null,
   parametros jsonb not null
     constraint mesa_corridas_parametros_check
-      check (jsonb_typeof(parametros) = 'object'),
+      check (jsonb_typeof(parametros) = 'object')
+    constraint mesa_corridas_parametros_tamano_check
+      check (pg_column_size(parametros) <= 65536),
   version_motor integer not null
     constraint mesa_corridas_version_motor_check
       check (version_motor >= 0),
   origen text not null
     constraint mesa_corridas_origen_check
       check (origen in ('motor', 'prototipo')),
-  archivo_prototipo jsonb,
+  archivo_prototipo jsonb
+    constraint mesa_corridas_archivo_tamano_check
+      check (archivo_prototipo is null or pg_column_size(archivo_prototipo) <= 65536),
   bloques jsonb not null
     constraint mesa_corridas_bloques_check
-      check (jsonb_typeof(bloques) = 'object'),
+      check (jsonb_typeof(bloques) = 'object')
+    constraint mesa_corridas_bloques_tamano_check
+      check (pg_column_size(bloques) <= 262144),
   huella_cargas text not null
     constraint mesa_corridas_huella_cargas_len_check
       check (char_length(huella_cargas) between 1 and 128),
@@ -434,7 +444,8 @@ create or replace trigger set_updated_at
 -- al corte; un elemento nulo = «—» (tienda cerrada todo ese año). `real_corte` y `mismo_periodo_ant` son venta neta (pueden ser
 -- negativos); `cierre` y `siguiente` (lo propuesto) no. `temporada` del GML para el motor (nula = sin temporada, que el motor trata como
 -- todo el año con aviso). Sin `activo` ni `updated_at` (excepción documentada de las tablas de solo inserción). PK (corrida_id, gml_id,
--- tienda_id): su prefijo (corrida_id, gml_id) es el índice que pide la ficha. Se lee con `mesa_leer_corrida` (nunca con un select plano:
+-- tienda_id): su prefijo (corrida_id, gml_id) es el índice que pide la ficha. `avisos`: códigos cortos del motor; tope de 32 y 4 KB (I-2:
+-- solo inserción, lo desmedido no se podría borrar; hoy el motor emite a lo sumo 6 por tienda). Se lee con `mesa_leer_corrida` (nunca con un select plano:
 -- pasa las 1 000 filas de PostgREST, I14).
 create table if not exists public.mesa_valores_tienda (
   corrida_id uuid not null
@@ -467,7 +478,9 @@ create table if not exists public.mesa_valores_tienda (
       check (siguiente is null or siguiente >= 0),
   venta_soles numeric(14, 2),
   costo numeric(14, 2),
-  avisos text[] not null default '{}',
+  avisos text[] not null default '{}'
+    constraint mesa_valores_tienda_avisos_check
+      check (cardinality(avisos) <= 32 and pg_column_size(avisos) <= 4096),
   created_at timestamptz not null default now(),
   constraint mesa_valores_tienda_pkey primary key (corrida_id, gml_id, tienda_id)
 );
@@ -585,6 +598,8 @@ create or replace trigger mesa_valores_prototipo_sin_vaciado
 --     `ajustes`: un guardado no fija fuentes). `d_siguiente.valor = tiendas + aperturas` lo comprueba la función (un check sobre jsonb
 --     anidado es frágil). `foto` hasta 256 KB (subido de 128 a 256 KB al construir la 0044: una «Otras» de 200 GML con `mix_por_gml` de 8 agrupaciones
 --     ocupa ≈ 135 KB; lo mide el humo).
+--   * TOPES DE TAMAÑO (auditoría 0044, I-2; tabla inmutable, lo desmedido no se podría borrar): `tiendas` <= 256 KB (dos objetos
+--     tienda -> cifra; con 20 tiendas pesa < 2 KB), `mix`, `eqmix`, `d_cierre` y `d_siguiente` <= 64 KB (hoy < 1 KB cada uno).
 --   * `nota`: <= 1 000; obligatoria (>= 10 sin contar los bordes) en `retiro` (check) y con fuente `manual` (lo comprueba
 --     `registrar_decision_lamina`; las importadas llevan siempre «importada del prototipo» en la nota).
 --   * `perfil_id` `set null` (no impide borrar un usuario: quedan nombre y rol); `rol` admin o planner (decisión 171), también para
@@ -620,19 +635,29 @@ create table if not exists public.decisiones_lamina (
       check (cardinality(gml_ids) between 1 and 200),
   tiendas jsonb not null default '{}'::jsonb
     constraint decisiones_lamina_tiendas_check
-      check (jsonb_typeof(tiendas) = 'object'),
+      check (jsonb_typeof(tiendas) = 'object')
+    constraint decisiones_lamina_tiendas_tamano_check
+      check (pg_column_size(tiendas) <= 262144),
   mix jsonb not null default '{}'::jsonb
     constraint decisiones_lamina_mix_check
-      check (jsonb_typeof(mix) = 'object'),
+      check (jsonb_typeof(mix) = 'object')
+    constraint decisiones_lamina_mix_tamano_check
+      check (pg_column_size(mix) <= 65536),
   eqmix jsonb not null default '{}'::jsonb
     constraint decisiones_lamina_eqmix_check
-      check (jsonb_typeof(eqmix) = 'object'),
+      check (jsonb_typeof(eqmix) = 'object')
+    constraint decisiones_lamina_eqmix_tamano_check
+      check (pg_column_size(eqmix) <= 65536),
   d_cierre jsonb
     constraint decisiones_lamina_d_cierre_check
-      check (d_cierre is null or jsonb_typeof(d_cierre) = 'object'),
+      check (d_cierre is null or jsonb_typeof(d_cierre) = 'object')
+    constraint decisiones_lamina_d_cierre_tamano_check
+      check (d_cierre is null or pg_column_size(d_cierre) <= 65536),
   d_siguiente jsonb
     constraint decisiones_lamina_d_siguiente_check
-      check (d_siguiente is null or jsonb_typeof(d_siguiente) = 'object'),
+      check (d_siguiente is null or jsonb_typeof(d_siguiente) = 'object')
+    constraint decisiones_lamina_d_siguiente_tamano_check
+      check (d_siguiente is null or pg_column_size(d_siguiente) <= 65536),
   foto jsonb
     constraint decisiones_lamina_foto_objeto_check
       check (foto is null or jsonb_typeof(foto) = 'object')
@@ -746,7 +771,9 @@ create or replace trigger decisiones_lamina_sin_vaciado
 --     (dos decimales; el servidor avisa `temporadas_mezcladas` sobre el 20 %).
 --   * Preagrega por (equivalencia, tienda, periodo) entrando por la carga (PK de `venta_stock_mensual`), como `venta_seguimiento`.
 --     `work_mem` 16 MB como las lecturas pesadas de la 0037 (un `create or replace` futuro debe repetir el `set`).
---   * Validar que haya <= 16 cubetas es del servidor (zod): la función acepta las que lleguen.
+--   * Más de 16 cubetas -> { codigo: 'demasiadas_cubetas', maximo: 16 } sin leer la venta (auditoría 0044, M-7: el `cross join` de
+--     `ca` crece con tuplas x cubetas; el zod del servidor ya lo limita, esto es defensa en profundidad). Con el tope superado `cu` y
+--     `per` quedan vacíos (no se lee nada) y la salida es solo el código.
 -- Presupuesto de la ficha: <= 3 s en frío y <= 800 KB (medición después de aplicar, pie de este archivo).
 create or replace function public.mesa_venta_motor(p jsonb)
 returns jsonb
@@ -759,7 +786,8 @@ as $$
   with a as materialized (
     select
       nullif(p ->> 'anio', '')::integer as y,
-      nullif(p ->> 'k_prima', '')::date as kp
+      nullif(p ->> 'k_prima', '')::date as kp,
+      (case when jsonb_typeof(p -> 'cubetas') = 'array' then jsonb_array_length(p -> 'cubetas') else 0 end) <= 16 as ok
   ),
   cu as materialized (
     select
@@ -769,6 +797,7 @@ as $$
       nullif(x.e ->> 'hasta', '')::date as hasta
     from jsonb_array_elements(case when jsonb_typeof(p -> 'cubetas') = 'array' then p -> 'cubetas' else '[]'::jsonb end)
          with ordinality as x(e, o)
+    where (select a.ok from a)
   ),
   li as materialized (
     select
@@ -780,6 +809,7 @@ as $$
     select c.id, c.periodo
     from public.cargas_venta_stock c
     where c.estado = 'publicada'
+      and (select a.ok from a)
       and c.periodo >= (select li.desde from li)
       and c.periodo <= (select li.hasta from li)
   ),
@@ -890,7 +920,7 @@ as $$
     join tw w on w.gml_id = g.gml_id
     group by g.gml_id, g.temporada
   )
-  select jsonb_build_object(
+  select case when not (select a.ok from a) then jsonb_build_object('codigo', 'demasiadas_cubetas', 'maximo', 16) else jsonb_build_object(
     'anio', (select a.y from a),
     'k_prima', (select a.kp from a),
     'cubetas', coalesce((select jsonb_agg(cu.c order by cu.o) from cu), '[]'::jsonb),
@@ -913,14 +943,14 @@ as $$
          from tp x
          join dg g on g.gml_id = x.gml_id),
       '[]'::jsonb)
-  );
+  ) end;
 $$;
 
 revoke execute on function public.mesa_venta_motor(jsonb) from public, anon, authenticated;
 grant execute on function public.mesa_venta_motor(jsonb) to service_role;
 
 comment on function public.mesa_venta_motor(jsonb) is
-  'M7 07j 0.22.0 (2.3): agregados de venta publicada para el motor Claudio, en un jsonb { anio, k_prima, cubetas, cargas (aaaa-mm -> carga publicada del rango leido), gml y tiendas (diccionarios), v [[i_gml, i_tienda, [u por cubeta], soles de Y ene-k, costo de Y ene-k, stock en k]], temporadas [[i_gml, temporada o null, pct_minoritaria]] }. p: anio, k_prima, cubetas [{c, desde, hasta}]. Solo tiendas tipo Tienda (sin CD), unidades netas, sin tuplas en cero; nunca stock_valorizado. Temporada = la de la equivalencia con mas unidades en Y-2 e Y-1 (empate por codigo; sin venta, la de Y). work_mem 16MB. Solo lectura. Solo service_role.';
+  'M7 07j 0.22.0 (2.3): agregados de venta publicada para el motor Claudio, en un jsonb { anio, k_prima, cubetas, cargas (aaaa-mm -> carga publicada del rango leido), gml y tiendas (diccionarios), v [[i_gml, i_tienda, [u por cubeta], soles de Y ene-k, costo de Y ene-k, stock en k]], temporadas [[i_gml, temporada o null, pct_minoritaria]] }. p: anio, k_prima, cubetas [{c, desde, hasta}] (mas de 16 -> { codigo: demasiadas_cubetas, maximo: 16 }). Solo tiendas tipo Tienda (sin CD), unidades netas, sin tuplas en cero; nunca stock_valorizado. Temporada = la de la equivalencia con mas unidades en Y-2 e Y-1 (empate por codigo; sin venta, la de Y). work_mem 16MB. Solo lectura. Solo service_role.';
 
 -- ===========================================================================================================================================
 -- 11. `mesa_vector2(p jsonb) returns jsonb` (lectura; ficha §2.3, §5.2, §5.6; hereda `plan_tienda_vector2` de 07h)
@@ -1075,8 +1105,11 @@ comment on function public.mesa_vector2(jsonb) is
 --   3. Si algún valor es de una tienda que no existe o no es tipo Tienda -> { codigo: 'tienda_no_valida' } sin insertar.
 --   4. Inserta la corrida (`origen = 'motor'`, `created_at = clock_timestamp()` para que el orden de «la más reciente» sea estricto
 --      también dentro de una transacción) y sus valores con `jsonb_to_recordset` (la PK rechaza un par GML x tienda repetido).
--- Errores en el jsonb: `payload_invalido` (falta anio, k_prima o huella), `sin_valores`, `demasiados_valores` (> 12 000),
--- `tienda_no_valida`. Éxito: { repetida, corrida (la fila), valores (filas insertadas; 0 si repetida) }.
+-- AUTOR (auditoría 0044, I-3): `perfil_id` debe ser un perfil ACTIVO admin o planner; si no -> { codigo: 'perfil_no_valido' } sin
+-- insertar. `usuario_nombre` se LEE de `perfiles` (nombre o, vacío, email): el del cuerpo se acepta y se ignora (el servidor lo sigue
+-- mandando; así un fallo del servidor o un uso directo de service_role no firma una corrida a nombre de otro).
+-- Errores en el jsonb: `payload_invalido` (falta anio, k_prima o huella), `perfil_no_valido`, `sin_valores`, `demasiados_valores`
+-- (> 12 000), `tienda_no_valida`. Éxito: { repetida, corrida (la fila), valores (filas insertadas; 0 si repetida) }.
 create or replace function public.guardar_corrida_mesa(p jsonb)
 returns jsonb
 language plpgsql
@@ -1091,9 +1124,20 @@ declare
   v_vig public.mesa_corridas%rowtype;
   v_fila public.mesa_corridas%rowtype;
   v_n integer;
+  v_pf_id uuid;
+  v_pf_nombre text;
 begin
   if v_anio is null or v_kp is null or v_huella is null then
     return jsonb_build_object('codigo', 'payload_invalido');
+  end if;
+  select pf.id, left(coalesce(nullif(btrim(pf.nombre), ''), pf.email), 200)
+    into v_pf_id, v_pf_nombre
+    from public.perfiles pf
+   where pf.id = nullif(p ->> 'perfil_id', '')::uuid
+     and pf.activo
+     and pf.rol in ('admin', 'planner');
+  if v_pf_id is null then
+    return jsonb_build_object('codigo', 'perfil_no_valido');
   end if;
   if jsonb_typeof(p -> 'valores') is distinct from 'array' or jsonb_array_length(p -> 'valores') = 0 then
     return jsonb_build_object('codigo', 'sin_valores');
@@ -1141,8 +1185,8 @@ begin
     p ->> 'huella_maestros',
     v_huella,
     p -> 'resumen',
-    nullif(p ->> 'perfil_id', '')::uuid,
-    nullif(p ->> 'usuario_nombre', ''),
+    v_pf_id,
+    v_pf_nombre,
     clock_timestamp(),
     clock_timestamp()
   )
@@ -1169,7 +1213,7 @@ revoke execute on function public.guardar_corrida_mesa(jsonb) from public, anon,
 grant execute on function public.guardar_corrida_mesa(jsonb) to service_role;
 
 comment on function public.guardar_corrida_mesa(jsonb) is
-  'M7 07j 0.22.0 (2.3, I10): unica escritura de corridas motor y de mesa_valores_tienda. Candado de aviso por (mesa_corrida, anio); si la corrida vigente (mas reciente activa motor del mismo anio y k_prima) tiene la misma huella la devuelve con repetida true sin insertar; si no, inserta la corrida (created_at = clock_timestamp) y sus valores (1 a 12000, solo tiendas tipo Tienda). Errores en el jsonb (codigo): payload_invalido, sin_valores, demasiados_valores, tienda_no_valida. Solo service_role.';
+  'M7 07j 0.22.0 (2.3, I10): unica escritura de corridas motor y de mesa_valores_tienda. Candado de aviso por (mesa_corrida, anio); si la corrida vigente (mas reciente activa motor del mismo anio y k_prima) tiene la misma huella la devuelve con repetida true sin insertar; si no, inserta la corrida (created_at = clock_timestamp) y sus valores (1 a 12000, solo tiendas tipo Tienda). Autor: perfil_id debe ser un perfil activo admin o planner (perfil_no_valido); usuario_nombre se lee de perfiles (el del cuerpo se ignora). Errores en el jsonb (codigo): payload_invalido, perfil_no_valido, sin_valores, demasiados_valores, tienda_no_valida. Solo service_role.';
 
 -- ===========================================================================================================================================
 -- 13. `mesa_leer_corrida(p jsonb) returns jsonb` (lectura; ficha §2.3, I14, R39)
@@ -1366,23 +1410,33 @@ comment on function public.mesa_estado_laminas(jsonb) is
 -- ===========================================================================================================================================
 -- La ÚNICA escritura de `decisiones_lamina` fuera del importador (prueba estática en TypeScript). La llama `src/lib/mesa/consultas.ts`
 -- con `service_role` desde ajustes, aprobar y retirar (`requirePlanner`) y, en E3, desde dividir (`origen = 'division'`). Entrada (zod;
--- perfil, nombre y rol de la sesión; tiendas, d_*, mix efectivo y foto recalculados por el servidor; el cliente nunca manda la foto):
+-- perfil de la sesión; tiendas, d_*, mix efectivo y foto recalculados por el servidor; el cliente nunca manda la foto):
 --   { lamina_id, anio, version_vista, tipo: 'ajustes'|'aprobacion'|'retiro', origen?: 'mesa'|'division' (defecto mesa), corrida_id,
 --     proyeccion_id, gml_ids, tiendas, mix, eqmix, d_cierre, d_siguiente, foto, nota, perfil_id, usuario_nombre, rol, fecha_origen? }
+-- `usuario_nombre` y `rol` se ACEPTAN y se IGNORAN (auditoría 0044, I-3): se leen de `perfiles`. En `retiro` se ignoran también
+-- `corrida_id`, `gml_ids`, `tiendas`, `mix`, `eqmix`, `d_*` y `foto`: todo se copia de la versión máxima (M-1).
 -- En una transacción:
---   1. Candado de aviso por ('mesa_decision:' || lamina_id, anio) (el importador toma el mismo): dos actos simultáneos sobre la misma
+--   1. Autor: `perfil_id` debe ser un perfil ACTIVO admin o planner -> si no, { codigo: 'perfil_no_valido' }; nombre (o email) y rol
+--      salen de esa fila (el registro inmutable no puede quedar atribuido a otra persona ni a un rol que no tiene).
+--   2. Candado de aviso por ('mesa_decision:' || lamina_id, anio) (el importador toma el mismo): dos actos simultáneos sobre la misma
 --      lámina se serializan.
---   2. Lámina inexistente o inactiva -> { codigo: 'lamina_no_encontrada' }.
---   3. `version_vista` distinta de la versión máxima -> { codigo: 'lamina_cambio', version, usuario_nombre, created_at } (los datos de
+--   3. Lámina inexistente o inactiva -> { codigo: 'lamina_no_encontrada' }.
+--   4. `version_vista` distinta de la versión máxima -> { codigo: 'lamina_cambio', version, usuario_nombre, created_at } (los datos de
 --      la última versión para el mensaje «{nombre} guardó esta lámina a las {hora}»), sin insertar (R12: uno 201, el otro 409).
---   4. La corrida debe existir y ser del mismo año -> si no, { codigo: 'sin_corrida' }. En `retiro`, sin `corrida_id` se copia la de la
---      versión anterior.
---   5. Reglas de tipo: `retiro` exige una aprobación vigente ({ codigo: 'sin_aprobacion' }) y nota >= 10 ('nota_requerida'), y COPIA
---      `tiendas`, `mix` y `eqmix` (y, si no vienen, `gml_ids`) de la versión máxima (I3). `aprobacion` exige `d_cierre`, `d_siguiente`
---      y `foto` objeto, fuentes del catálogo (claudio, vector2, luis, manual), `valor` numérico y `d_siguiente.valor = tiendas +
---      aperturas` ({ codigo: 'decision_invalida', detalle }), y nota >= 10 si alguna fuente es `manual` ('nota_requerida'). `ajustes`
---      ignora d_* y foto (quedan nulos).
---   6. Inserta la versión max + 1 y devuelve { decision: la fila sin `foto` }. Un `unique_violation` de versión (no debería pasar con el
+--   5. `retiro`: sin ninguna versión previa o sin aprobación vigente -> { codigo: 'sin_aprobacion' } (M-2: antes que la corrida, que el
+--      retiro no trae); nota >= 10 ('nota_requerida'); COPIA `corrida_id`, `gml_ids`, `tiendas`, `mix` y `eqmix` de la versión máxima
+--      (I3, M-1).
+--   6. `ajustes` y `aprobacion`: la corrida debe ser `origen = 'motor'`, ACTIVA y del mismo año (M-3: la corrida de Claudio que se vio;
+--      una prototipo solo entra por el importador) -> si no, { codigo: 'sin_corrida' }. `gml_ids` sin repetidos y de 1 a 200
+--      ('decision_invalida', detalle 'gml_ids') e IGUAL, como conjunto, a la composición activa de la lámina en `lamina_gml` (propios y
+--      mal clasificados) -> si no, { codigo: 'gml_fuera_de_lamina', sobran: [gml del cuerpo que no son de la lámina], faltan: [gml
+--      activos de la lámina que no vienen] } (I-4: una aprobación no puede citar la composición de otra lámina ni GML inventados).
+--   7. `aprobacion` exige `d_cierre`, `d_siguiente` y `foto` objeto ('aprobacion_incompleta'), fuentes del catálogo (claudio, vector2,
+--      luis, manual; 'fuente'), `d_cierre.valor`, `d_siguiente.valor`, `.tiendas` y `.aperturas` ENTEROS de 0 a 100 000 000 ('valores';
+--      M-4: E2 los escribirá en la proyección; el tope es `MAX_TOTAL_MESA` del servidor) y `d_siguiente.valor = tiendas + aperturas`
+--      ('d_siguiente_valor'), todos con { codigo: 'decision_invalida', detalle }; nota >= 10 si alguna fuente es `manual`
+--      ('nota_requerida'). `ajustes` ignora d_* y foto (quedan nulos).
+--   8. Inserta la versión max + 1 y devuelve { decision: la fila sin `foto` }. Un `unique_violation` de versión (no debería pasar con el
 --      candado) se traduce a `lamina_cambio`.
 create or replace function public.registrar_decision_lamina(p jsonb)
 returns jsonb
@@ -1398,17 +1452,21 @@ declare
   v_tipo text := p ->> 'tipo';
   v_origen text := coalesce(nullif(p ->> 'origen', ''), 'mesa');
   v_nota text := nullif(btrim(coalesce(p ->> 'nota', '')), '');
-  v_corrida uuid := nullif(p ->> 'corrida_id', '')::uuid;
+  v_corrida uuid;
   v_lam public.laminas%rowtype;
   v_ult public.decisiones_lamina%rowtype;
   v_max integer;
   v_gml uuid[];
+  v_comp uuid[];
   v_tiendas jsonb;
   v_mix jsonb;
   v_eqmix jsonb;
   v_dc jsonb;
   v_ds jsonb;
   v_foto jsonb;
+  v_pf_id uuid;
+  v_pf_nombre text;
+  v_pf_rol text;
   v_fila public.decisiones_lamina%rowtype;
 begin
   if v_lid is null or v_anio is null or v_vista is null or v_tipo is null
@@ -1417,6 +1475,16 @@ begin
   end if;
   if v_origen not in ('mesa', 'division') then
     return jsonb_build_object('codigo', 'decision_invalida', 'detalle', 'origen');
+  end if;
+
+  select pf.id, left(coalesce(nullif(btrim(pf.nombre), ''), pf.email), 200), pf.rol
+    into v_pf_id, v_pf_nombre, v_pf_rol
+    from public.perfiles pf
+   where pf.id = nullif(p ->> 'perfil_id', '')::uuid
+     and pf.activo
+     and pf.rol in ('admin', 'planner');
+  if v_pf_id is null then
+    return jsonb_build_object('codigo', 'perfil_no_valido');
   end if;
 
   perform pg_advisory_xact_lock(hashtext('mesa_decision:' || v_lid), v_anio);
@@ -1440,26 +1508,8 @@ begin
                               'created_at', v_ult.created_at);
   end if;
 
-  if v_corrida is null and v_tipo = 'retiro' then
-    v_corrida := v_ult.corrida_id;
-  end if;
-  if v_corrida is null or not exists (
-    select 1 from public.mesa_corridas c where c.id = v_corrida and c.anio = v_anio
-  ) then
-    return jsonb_build_object('codigo', 'sin_corrida');
-  end if;
-
-  if jsonb_typeof(p -> 'gml_ids') = 'array' then
-    v_gml := array(select jsonb_array_elements_text(p -> 'gml_ids'))::uuid[];
-  elsif v_tipo = 'retiro' then
-    v_gml := v_ult.gml_ids;
-  end if;
-  if v_gml is null or cardinality(v_gml) = 0 then
-    return jsonb_build_object('codigo', 'decision_invalida', 'detalle', 'gml_ids');
-  end if;
-
   if v_tipo = 'retiro' then
-    if not exists (
+    if v_max = 0 or not exists (
       select 1
         from public.decisiones_lamina a
        where a.lamina_id = v_lid
@@ -1478,10 +1528,38 @@ begin
     if v_nota is null or char_length(v_nota) < 10 then
       return jsonb_build_object('codigo', 'nota_requerida');
     end if;
+    v_corrida := v_ult.corrida_id;
+    v_gml := v_ult.gml_ids;
     v_tiendas := v_ult.tiendas;
     v_mix := v_ult.mix;
     v_eqmix := v_ult.eqmix;
   else
+    v_corrida := nullif(p ->> 'corrida_id', '')::uuid;
+    if v_corrida is null or not exists (
+      select 1 from public.mesa_corridas c
+       where c.id = v_corrida and c.anio = v_anio and c.origen = 'motor' and c.activo
+    ) then
+      return jsonb_build_object('codigo', 'sin_corrida');
+    end if;
+
+    if jsonb_typeof(p -> 'gml_ids') = 'array' then
+      v_gml := array(select jsonb_array_elements_text(p -> 'gml_ids'))::uuid[];
+    end if;
+    if v_gml is null or cardinality(v_gml) not between 1 and 200
+       or cardinality(v_gml) <> (select count(distinct x.g) from unnest(v_gml) as x(g)) then
+      return jsonb_build_object('codigo', 'decision_invalida', 'detalle', 'gml_ids');
+    end if;
+    v_comp := array(
+      select lg.gml_id from public.lamina_gml lg where lg.lamina_id = v_lid and lg.activo order by lg.gml_id
+    );
+    if array(select x.g from unnest(v_gml) as x(g) order by x.g) is distinct from v_comp then
+      return jsonb_build_object(
+        'codigo', 'gml_fuera_de_lamina',
+        'sobran', coalesce((select jsonb_agg(x.g order by x.g) from unnest(v_gml) as x(g) where x.g <> all (v_comp)), '[]'::jsonb),
+        'faltan', coalesce((select jsonb_agg(c.g order by c.g) from unnest(v_comp) as c(g) where c.g <> all (v_gml)), '[]'::jsonb)
+      );
+    end if;
+
     v_tiendas := case when jsonb_typeof(p -> 'tiendas') = 'object' then p -> 'tiendas' else '{}'::jsonb end;
     v_mix := case when jsonb_typeof(p -> 'mix') = 'object' then p -> 'mix' else '{}'::jsonb end;
     v_eqmix := case when jsonb_typeof(p -> 'eqmix') = 'object' then p -> 'eqmix' else '{}'::jsonb end;
@@ -1497,8 +1575,14 @@ begin
          or coalesce(v_ds ->> 'fuente', '') not in ('claudio', 'vector2', 'luis', 'manual') then
         return jsonb_build_object('codigo', 'decision_invalida', 'detalle', 'fuente');
       end if;
-      if jsonb_typeof(v_dc -> 'valor') is distinct from 'number' or jsonb_typeof(v_ds -> 'valor') is distinct from 'number'
-         or jsonb_typeof(v_ds -> 'tiendas') is distinct from 'number' or jsonb_typeof(v_ds -> 'aperturas') is distinct from 'number' then
+      if exists (
+        select 1
+          from (values (v_dc -> 'valor'), (v_ds -> 'valor'), (v_ds -> 'tiendas'), (v_ds -> 'aperturas')) as x(n)
+         where case when jsonb_typeof(x.n) = 'number'
+                    then (x.n #>> '{}')::numeric not between 0 and 100000000
+                         or (x.n #>> '{}')::numeric <> trunc((x.n #>> '{}')::numeric)
+                    else true end
+      ) then
         return jsonb_build_object('codigo', 'decision_invalida', 'detalle', 'valores');
       end if;
       if (v_ds ->> 'valor')::numeric <> (v_ds ->> 'tiendas')::numeric + (v_ds ->> 'aperturas')::numeric then
@@ -1518,7 +1602,7 @@ begin
     )
     values (
       v_lid, v_anio, v_max + 1, v_tipo, v_origen, v_corrida, nullif(p ->> 'proyeccion_id', '')::uuid, v_gml, v_tiendas, v_mix,
-      v_eqmix, v_dc, v_ds, v_foto, v_nota, nullif(p ->> 'perfil_id', '')::uuid, p ->> 'usuario_nombre', p ->> 'rol',
+      v_eqmix, v_dc, v_ds, v_foto, v_nota, v_pf_id, v_pf_nombre, v_pf_rol,
       nullif(p ->> 'fecha_origen', '')::timestamptz, null
     )
     returning * into v_fila;
@@ -1535,7 +1619,7 @@ revoke execute on function public.registrar_decision_lamina(jsonb) from public, 
 grant execute on function public.registrar_decision_lamina(jsonb) to service_role;
 
 comment on function public.registrar_decision_lamina(jsonb) is
-  'M7 07j 0.22.0 (2.3, I3): unica escritura de decisiones_lamina fuera del importador. Candado de aviso por (lamina, anio); lamina inexistente o inactiva -> lamina_no_encontrada; version_vista distinta de la maxima -> lamina_cambio (con version, usuario_nombre y created_at de la ultima); corrida del mismo anio o sin_corrida; retiro exige aprobacion vigente (sin_aprobacion) y nota >= 10 y copia tiendas, mix y eqmix de la version maxima; aprobacion exige d_cierre, d_siguiente y foto, fuentes del catalogo y d_siguiente.valor = tiendas + aperturas (decision_invalida), nota con fuente manual (nota_requerida). Inserta version max + 1 y devuelve la fila sin foto. Errores en el jsonb (codigo), sin raise. Solo service_role.';
+  'M7 07j 0.22.0 (2.3, I3): unica escritura de decisiones_lamina fuera del importador. Candado de aviso por (lamina, anio); lamina inexistente o inactiva -> lamina_no_encontrada; version_vista distinta de la maxima -> lamina_cambio (con version, usuario_nombre y created_at de la ultima); autor: perfil activo admin o planner (perfil_no_valido), nombre y rol leidos de perfiles (los del cuerpo se ignoran); retiro sin versiones o sin aprobacion vigente (sin_aprobacion), nota >= 10, copia corrida, gml_ids, tiendas, mix y eqmix de la version maxima; ajustes y aprobacion: corrida motor activa del anio (sin_corrida), gml_ids sin repetidos de 1 a 200 e iguales a la composicion activa de la lamina (gml_fuera_de_lamina con sobran y faltan); aprobacion exige d_cierre, d_siguiente y foto, fuentes del catalogo, cifras enteras de 0 a 100000000 y d_siguiente.valor = tiendas + aperturas (decision_invalida con detalle), nota con fuente manual (nota_requerida). Inserta version max + 1 y devuelve la fila sin foto. Errores en el jsonb (codigo), sin raise. Solo service_role.';
 
 -- ===========================================================================================================================================
 -- 16. `importar_mesa_prototipo(p jsonb) returns jsonb` (escritura; ficha §2.3, §4.6, §5.11, B1-B5, I1, I2, R21, R35)
@@ -1557,10 +1641,18 @@ comment on function public.registrar_decision_lamina(jsonb) is
 -- Por qué `eqmix` llega por NOMBRE de grupo: los ids de los grupos nuevos nacen aquí; la función los traduce al id del grupo activo de
 -- esa lámina con el mismo nombre (mayúsculas), en `eqmix` y en `foto.eqmix_efectivo`.
 -- Pasos:
+--   0. TOPES (auditoría 0044, I-1; antes del candado y sin escribir nada) -> { codigo: 'demasiado_grande', detalle, maximo }: cuerpo
+--      (`pg_column_size(p)`) <= 16 MB (el cuerpo HTTP admite 6 MB de texto, `MAX_BYTES_CUERPO`, pero el servidor le AGREGA la foto de
+--      cada decisión y el jsonb binario pesa más que el texto); `laminas` <= 400, `decisiones` <= 400 y `plan_luis` <= 400 (ficha y
+--      zod del servidor); `corrida.valores` <= 20 000 (láminas x tiendas; alineado con el backend); `gml` <= 200 y `grupos` <= 60 por
+--      lámina; en total `gml_total` (vínculos) <= 2 000 y `grupos_total` <= 2 000. Sin topes, miles de decisiones con foto de 256 KB
+--      quedarían para siempre (tablas sin delete) y cada una toma su propio candado de aviso (memoria de candados compartida).
 --   1. Candado de aviso por ('mesa_importar', anio): dos importaciones del mismo año se serializan.
 --   2. Validaciones que NO escriben nada si fallan: anio y corrida presentes ('payload_invalido'); cada `perfil_id` de las decisiones es
 --      un perfil ACTIVO admin o planner ({ codigo: 'usuarios_sin_perfil', perfiles }); cada mal clasificado tiene destino en otro GML
---      PROPIO de la misma lámina y ningún propio trae destino ({ codigo: 'destino_invalido', lamina_id, gml_id }).
+--      PROPIO de la misma lámina y ningún propio trae destino ({ codigo: 'destino_invalido', lamina_id, gml_id }); un GML repetido en
+--      la misma lámina ({ codigo: 'destino_invalido', detalle: 'gml_repetido', lamina_id, gml_id }: auditoría M-9, el `distinct on`
+--      habría elegido un rol cualquiera; el primero en orden de lámina y GML).
 --   3. Láminas por id: existente (activa o no) -> nada, se cuenta (los cambios de composición son E3); nueva sin GML -> omitida
 --      `sin_gml`; nueva con algún GML ya en otra lámina activa (o en una anterior de este mismo archivo) -> omitida
 --      `gml_en_otra_lamina`; nueva cuyo título (por género, mundo y mayúsculas) o cuya «Otras» del género ya tiene otra lámina
@@ -1574,17 +1666,22 @@ comment on function public.registrar_decision_lamina(jsonb) is
 --      segunda pasada con otras elecciones completa las láminas que antes no se crearon, y la misma pasada inserta 0); los descartados se
 --      cuentan por motivo.
 --   6. Decisiones, en el orden recibido, con el candado de la lámina de `registrar_decision_lamina`: lámina inexistente -> omitida
---      `lamina_inexistente` (huérfana); misma `huella_origen` -> ya importada (se cuenta); la lámina tiene versiones de origen distinto
---      de prototipo en ese año -> omitida `con_versiones_posteriores` (no se tocan); un nombre de grupo que no existe -> omitida
---      `grupo_desconocido`; lo que violaría un check de `decisiones_lamina` (tipo fuera del catálogo, huella que no es de 64 hex,
---      gml_ids fuera de 1..200, retiro sin nota de 10, aprobación sin d_cierre o sin foto, foto > 256 KB, nota > 1000) o una aprobación
---      con `d_siguiente.valor` distinto de tiendas + aperturas -> omitida `decision_invalida` (una sola decisión mala no aborta toda la
---      importación). En `ajustes` y `retiro` los d_* y la foto del cuerpo se ignoran (van nulos, como exige el check). Si no,
+--      `lamina_inexistente` (huérfana); lámina que no viene en `laminas` de ESTE archivo -> omitida `lamina_fuera_del_archivo` (I-4: el
+--      importador no toca láminas ajenas a la importación); misma `huella_origen` -> ya importada (se cuenta; antes que «inactiva» para
+--      que reimportar siga contando lo ya hecho); lámina inactiva -> omitida `lamina_inactiva` (I-4, como `registrar`); la lámina tiene
+--      versiones de origen distinto de prototipo en ese año -> omitida `con_versiones_posteriores` (no se tocan); un nombre de grupo
+--      que no existe -> omitida `grupo_desconocido`; `decision_invalida` con `detalle` (una sola decisión mala no aborta toda la
+--      importación): 'campos' = lo que violaría un check de `decisiones_lamina` (tipo fuera del catálogo, huella que no es de 64 hex,
+--      gml_ids fuera de 1..200, retiro sin nota de 10, aprobación sin d_cierre, d_siguiente o foto, foto > 256 KB, tiendas > 256 KB,
+--      mix, eqmix o d_* > 64 KB, nota > 1000); 'valores' = cifras de d_cierre o d_siguiente que no son enteros de 0 a 100 000 000
+--      (M-4); 'd_siguiente_valor' = `valor` distinto de tiendas + aperturas; 'gml_fuera_de_lamina' = `gml_ids` repetidos o distintos,
+--      como conjunto, de la composición activa de la lámina (I-4). En `ajustes` y `retiro` los d_* y la foto del cuerpo se ignoran (van
+--      nulos, como exige el check). Si no,
 --      versión max + 1 con `origen = 'prototipo'`, la corrida prototipo, `proyeccion_id` nulo y autor (nombre y rol) LEÍDO de
 --      `perfiles` (no del cuerpo).
 --   7. Devuelve { repetida (no se insertó nada), corrida_id, conteos { laminas_creadas, laminas_existentes, vinculos, grupos,
 --      plan_luis_nuevos, plan_luis_iguales, plan_luis_reemplazados, corrida_creada, valores, decisiones, decisiones_ya_importadas },
---      omitidos [ { tipo, id, motivo } | { tipo: 'valores', motivo, n } ] }.
+--      omitidos [ { tipo, id, motivo, detalle? } | { tipo: 'valores', motivo, n } ] }.
 -- Idempotente (R21): la segunda pasada con los mismos archivos y las mismas elecciones inserta 0 filas en todas las tablas.
 create or replace function public.importar_mesa_prototipo(p jsonb)
 returns jsonb
@@ -1637,6 +1734,34 @@ begin
   if jsonb_typeof(v_corr) is distinct from 'object' or nullif(v_corr ->> 'huella', '') is null then
     return jsonb_build_object('codigo', 'payload_invalido', 'detalle', 'corrida');
   end if;
+  if pg_column_size(p) > 16777216 then
+    return jsonb_build_object('codigo', 'demasiado_grande', 'detalle', 'cuerpo', 'maximo', 16777216);
+  end if;
+  select x.detalle, x.maximo
+    into v_bad_lamina, v_n
+    from (values
+      ('laminas', 400, case when jsonb_typeof(p -> 'laminas') = 'array' then jsonb_array_length(p -> 'laminas') else 0 end),
+      ('decisiones', 400, case when jsonb_typeof(p -> 'decisiones') = 'array' then jsonb_array_length(p -> 'decisiones') else 0 end),
+      ('plan_luis', 400, case when jsonb_typeof(p -> 'plan_luis') = 'array' then jsonb_array_length(p -> 'plan_luis') else 0 end),
+      ('valores', 20000, case when jsonb_typeof(v_corr -> 'valores') = 'array' then jsonb_array_length(v_corr -> 'valores') else 0 end),
+      ('gml', 200, (select coalesce(max(jsonb_array_length(l -> 'gml')), 0)
+                      from jsonb_array_elements(case when jsonb_typeof(p -> 'laminas') = 'array' then p -> 'laminas' else '[]'::jsonb end) l
+                     where jsonb_typeof(l -> 'gml') = 'array')),
+      ('grupos', 60, (select coalesce(max(jsonb_array_length(l -> 'grupos')), 0)
+                        from jsonb_array_elements(case when jsonb_typeof(p -> 'laminas') = 'array' then p -> 'laminas' else '[]'::jsonb end) l
+                       where jsonb_typeof(l -> 'grupos') = 'array')),
+      ('gml_total', 2000, (select coalesce(sum(jsonb_array_length(l -> 'gml')), 0)
+                             from jsonb_array_elements(case when jsonb_typeof(p -> 'laminas') = 'array' then p -> 'laminas' else '[]'::jsonb end) l
+                            where jsonb_typeof(l -> 'gml') = 'array')),
+      ('grupos_total', 2000, (select coalesce(sum(jsonb_array_length(l -> 'grupos')), 0)
+                                from jsonb_array_elements(case when jsonb_typeof(p -> 'laminas') = 'array' then p -> 'laminas' else '[]'::jsonb end) l
+                               where jsonb_typeof(l -> 'grupos') = 'array'))
+    ) as x(detalle, maximo, n)
+   where x.n > x.maximo
+   limit 1;
+  if v_bad_lamina is not null then
+    return jsonb_build_object('codigo', 'demasiado_grande', 'detalle', v_bad_lamina, 'maximo', v_n);
+  end if;
 
   perform pg_advisory_xact_lock(hashtext('mesa_importar'), v_anio);
 
@@ -1669,6 +1794,18 @@ begin
    limit 1;
   if v_bad_lamina is not null or v_bad_gml is not null then
     return jsonb_build_object('codigo', 'destino_invalido', 'lamina_id', v_bad_lamina, 'gml_id', v_bad_gml);
+  end if;
+
+  select l ->> 'id', g ->> 'gml_id'
+    into v_bad_lamina, v_bad_gml
+    from jsonb_array_elements(case when jsonb_typeof(p -> 'laminas') = 'array' then p -> 'laminas' else '[]'::jsonb end) l
+    cross join lateral jsonb_array_elements(case when jsonb_typeof(l -> 'gml') = 'array' then l -> 'gml' else '[]'::jsonb end) g
+   group by l ->> 'id', g ->> 'gml_id'
+  having count(*) > 1
+   order by 1, 2
+   limit 1;
+  if v_bad_lamina is not null or v_bad_gml is not null then
+    return jsonb_build_object('codigo', 'destino_invalido', 'detalle', 'gml_repetido', 'lamina_id', v_bad_lamina, 'gml_id', v_bad_gml);
   end if;
 
   for v_lam in
@@ -1861,6 +1998,14 @@ begin
       v_omitidos := v_omitidos || jsonb_build_array(jsonb_build_object('tipo', 'decision', 'id', v_lid, 'motivo', 'lamina_inexistente'));
       continue;
     end if;
+    if not exists (
+      select 1
+        from jsonb_array_elements(case when jsonb_typeof(p -> 'laminas') = 'array' then p -> 'laminas' else '[]'::jsonb end) l
+       where l ->> 'id' = v_lid
+    ) then
+      v_omitidos := v_omitidos || jsonb_build_array(jsonb_build_object('tipo', 'decision', 'id', v_lid, 'motivo', 'lamina_fuera_del_archivo'));
+      continue;
+    end if;
 
     perform pg_advisory_xact_lock(hashtext('mesa_decision:' || v_lid), v_anio);
 
@@ -1869,6 +2014,10 @@ begin
        where d.lamina_id = v_lid and d.anio = v_anio and d.huella_origen = v_dec ->> 'huella_origen'
     ) then
       v_dec_ya := v_dec_ya + 1;
+      continue;
+    end if;
+    if not exists (select 1 from public.laminas where id = v_lid and activo) then
+      v_omitidos := v_omitidos || jsonb_build_array(jsonb_build_object('tipo', 'decision', 'id', v_lid, 'motivo', 'lamina_inactiva'));
       continue;
     end if;
     if exists (
@@ -1908,21 +2057,45 @@ begin
     if coalesce(v_dec ->> 'tipo', '') not in ('ajustes', 'aprobacion', 'retiro')
        or coalesce(v_dec ->> 'huella_origen', '') !~ '^[0-9a-f]{64}$'
        or jsonb_typeof(v_dec -> 'gml_ids') is distinct from 'array'
-       or jsonb_array_length(v_dec -> 'gml_ids') not between 1 and 200
+       or (case when jsonb_typeof(v_dec -> 'gml_ids') = 'array' then jsonb_array_length(v_dec -> 'gml_ids') else 0 end) not between 1 and 200
        or (v_dec ->> 'tipo' = 'retiro' and length(btrim(coalesce(v_dec ->> 'nota', ''))) < 10)
-       or (v_dec ->> 'tipo' = 'aprobacion' and (jsonb_typeof(v_dec -> 'd_cierre') is distinct from 'object' or v_foto is null))
-       or (v_foto is not null and pg_column_size(v_foto) > 262144)
+       or (v_dec ->> 'tipo' = 'aprobacion' and (jsonb_typeof(v_dec -> 'd_cierre') is distinct from 'object'
+                                                or jsonb_typeof(v_dec -> 'd_siguiente') is distinct from 'object' or v_foto is null))
+       or (v_dec ->> 'tipo' = 'aprobacion' and pg_column_size(v_foto) > 262144)
+       or (jsonb_typeof(v_dec -> 'tiendas') = 'object' and pg_column_size(v_dec -> 'tiendas') > 262144)
+       or (jsonb_typeof(v_dec -> 'mix') = 'object' and pg_column_size(v_dec -> 'mix') > 65536)
+       or pg_column_size(v_eqmix) > 65536
+       or (v_dec ->> 'tipo' = 'aprobacion' and (pg_column_size(v_dec -> 'd_cierre') > 65536 or pg_column_size(v_dec -> 'd_siguiente') > 65536))
        or length(coalesce(v_dec ->> 'nota', '')) > 1000 then
-      v_omitidos := v_omitidos || jsonb_build_array(jsonb_build_object('tipo', 'decision', 'id', v_lid, 'motivo', 'decision_invalida'));
+      v_omitidos := v_omitidos || jsonb_build_array(jsonb_build_object('tipo', 'decision', 'id', v_lid, 'motivo', 'decision_invalida',
+                                                                       'detalle', 'campos'));
       continue;
     end if;
-    if v_dec ->> 'tipo' = 'aprobacion' and (
-         jsonb_typeof(v_dec #> '{d_siguiente,valor}') is distinct from 'number'
-         or jsonb_typeof(v_dec #> '{d_siguiente,tiendas}') is distinct from 'number'
-         or jsonb_typeof(v_dec #> '{d_siguiente,aperturas}') is distinct from 'number'
-         or (v_dec #>> '{d_siguiente,valor}')::numeric
-              <> (v_dec #>> '{d_siguiente,tiendas}')::numeric + (v_dec #>> '{d_siguiente,aperturas}')::numeric) then
-      v_omitidos := v_omitidos || jsonb_build_array(jsonb_build_object('tipo', 'decision', 'id', v_lid, 'motivo', 'decision_invalida'));
+    if v_dec ->> 'tipo' = 'aprobacion' and exists (
+      select 1
+        from (values (v_dec #> '{d_cierre,valor}'), (v_dec #> '{d_siguiente,valor}'), (v_dec #> '{d_siguiente,tiendas}'),
+                     (v_dec #> '{d_siguiente,aperturas}')) as x(n)
+       where case when jsonb_typeof(x.n) = 'number'
+                  then (x.n #>> '{}')::numeric not between 0 and 100000000
+                       or (x.n #>> '{}')::numeric <> trunc((x.n #>> '{}')::numeric)
+                  else true end
+    ) then
+      v_omitidos := v_omitidos || jsonb_build_array(jsonb_build_object('tipo', 'decision', 'id', v_lid, 'motivo', 'decision_invalida',
+                                                                       'detalle', 'valores'));
+      continue;
+    end if;
+    if v_dec ->> 'tipo' = 'aprobacion'
+       and (v_dec #>> '{d_siguiente,valor}')::numeric
+             <> (v_dec #>> '{d_siguiente,tiendas}')::numeric + (v_dec #>> '{d_siguiente,aperturas}')::numeric then
+      v_omitidos := v_omitidos || jsonb_build_array(jsonb_build_object('tipo', 'decision', 'id', v_lid, 'motivo', 'decision_invalida',
+                                                                       'detalle', 'd_siguiente_valor'));
+      continue;
+    end if;
+    if (select count(*) from jsonb_array_elements_text(v_dec -> 'gml_ids')) <> (select count(distinct x) from jsonb_array_elements_text(v_dec -> 'gml_ids') x)
+       or array(select (x)::uuid from jsonb_array_elements_text(v_dec -> 'gml_ids') x order by 1)
+          is distinct from array(select lg.gml_id from public.lamina_gml lg where lg.lamina_id = v_lid and lg.activo order by lg.gml_id) then
+      v_omitidos := v_omitidos || jsonb_build_array(jsonb_build_object('tipo', 'decision', 'id', v_lid, 'motivo', 'decision_invalida',
+                                                                       'detalle', 'gml_fuera_de_lamina'));
       continue;
     end if;
 
@@ -1990,7 +2163,7 @@ revoke execute on function public.importar_mesa_prototipo(jsonb) from public, an
 grant execute on function public.importar_mesa_prototipo(jsonb) to service_role;
 
 comment on function public.importar_mesa_prototipo(jsonb) is
-  'M7 07j 0.22.0 (2.3, 5.11): importador del prototipo en una transaccion, con lo ya resuelto por el servidor. Candado por (mesa_importar, anio). Valida sin escribir: perfiles activos admin o planner (usuarios_sin_perfil), destinos de mal clasificados (destino_invalido). Crea laminas nuevas (existentes: nada; omite sin_gml, gml_en_otra_lamina y lamina_duplicada: titulo u Otras ya tomados por otra lamina activa del genero) con vinculos y grupos por definir; plan_luis por (grupo, anio) (otras cifras: la anterior inactiva); corrida prototipo por (anio, huella) y sus valores (on conflict do nothing, solo laminas existentes y tiendas tipo Tienda); decisiones por huella_origen (omite lamina_inexistente, con_versiones_posteriores, grupo_desconocido, decision_invalida) con eqmix traducido de nombre de grupo a id y autor leido de perfiles. Devuelve repetida, corrida_id, conteos y omitidos. Idempotente. Solo service_role.';
+  'M7 07j 0.22.0 (2.3, 5.11): importador del prototipo en una transaccion, con lo ya resuelto por el servidor. Topes sin escribir (demasiado_grande con detalle y maximo: cuerpo 16 MB, 400 laminas, 400 decisiones, 400 plan_luis, 20000 valores, 200 gml y 60 grupos por lamina, 2000 gml y 2000 grupos en total). Candado por (mesa_importar, anio). Valida sin escribir: perfiles activos admin o planner (usuarios_sin_perfil), destinos de mal clasificados y GML repetidos en una lamina (destino_invalido). Crea laminas nuevas (existentes: nada; omite sin_gml, gml_en_otra_lamina y lamina_duplicada: titulo u Otras ya tomados por otra lamina activa del genero) con vinculos y grupos por definir; plan_luis por (grupo, anio) (otras cifras: la anterior inactiva); corrida prototipo por (anio, huella) y sus valores (on conflict do nothing, solo laminas existentes y tiendas tipo Tienda); decisiones por huella_origen (omite lamina_inexistente, lamina_fuera_del_archivo, lamina_inactiva, con_versiones_posteriores, grupo_desconocido, decision_invalida con detalle: campos, valores, d_siguiente_valor, gml_fuera_de_lamina) con eqmix traducido de nombre de grupo a id y autor leido de perfiles. Devuelve repetida, corrida_id, conteos y omitidos. Idempotente. Solo service_role.';
 
 -- ===========================================================================================================================================
 -- 17. RLS (sin políticas: solo el backend con service_role) y privilegios de las tablas nuevas
@@ -2007,7 +2180,11 @@ alter table public.decisiones_lamina enable row level security;
 
 -- `revoke all` primero porque los privilegios por defecto dan `all` a `service_role` (y a anon y authenticated en una base nueva).
 -- Editables (ficha §2): `service_role` lee, inserta y actualiza; sin delete ni truncate (retirar es desactivar; las FK `restrict` y las
--- decisiones citan estas filas). `mesa_corridas` es editable solo en `activo`: lo garantiza su trigger, también para el dueño.
+-- decisiones citan estas filas). `mesa_corridas` es editable solo en `activo`: lo garantiza su trigger, también para el dueño, y además
+-- `service_role` tiene `update` SOLO sobre la columna `activo` (auditoría 0044, M-5: con `update` de tabla podía poner `perfil_id` en
+-- NULL, que el trigger deja pasar para la FK). La FK `on delete set null` no lo necesita: la acción referencial la ejecuta el sistema
+-- con los permisos del dueño de la tabla (el humo borra un perfil y comprueba el NULL). `revoke all` quita también los privilegios
+-- por columna, así que el par revoke/grant se puede correr dos veces.
 revoke all on public.laminas from public, anon, authenticated, service_role;
 revoke all on public.lamina_gml from public, anon, authenticated, service_role;
 revoke all on public.lamina_grupos_gmle from public, anon, authenticated, service_role;
@@ -2019,7 +2196,8 @@ grant select, insert, update on public.lamina_gml to service_role;
 grant select, insert, update on public.lamina_grupos_gmle to service_role;
 grant select, insert, update on public.lamina_grupo_equivalencias to service_role;
 grant select, insert, update on public.plan_luis to service_role;
-grant select, insert, update on public.mesa_corridas to service_role;
+grant select, insert on public.mesa_corridas to service_role;
+grant update (activo) on public.mesa_corridas to service_role;
 
 -- Solo inserción (regla de la 0035, H-6 de la 0040): `service_role` solo lee e inserta. El trigger de inmutabilidad queda como segunda
 -- barrera (la que vale para el dueño). La FK `set null` de `decisiones_lamina.perfil_id` corre con los privilegios del dueño de la tabla:

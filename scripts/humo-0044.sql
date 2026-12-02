@@ -114,11 +114,14 @@ insert into r (caso, ok) values
   ('anon y authenticated sin NINGUN privilegio sobre las nueve tablas',
     not exists (select 1 from tablas, privs, (values ('anon'), ('authenticated')) as x(rol)
                 where has_table_privilege(x.rol, 'public.' || tablas.t, privs.p))),
-  ('service_role: select, insert y update en las 6 editables; solo select e insert en las 3 de solo insercion; ninguna con delete ni truncate',
+  ('service_role: select, insert y update en 5 editables; mesa_corridas select e insert y update SOLO de activo (M-5); solo select e insert en las 3 de solo insercion; ninguna con delete ni truncate',
     not exists (
       select 1 from tablas t
        where (select array_agg(privs.p order by privs.p) from privs where has_table_privilege('service_role', 'public.' || t.t, privs.p))
-             is distinct from (case when t.solo_insercion then array['insert', 'select'] else array['insert', 'select', 'update'] end))),
+             is distinct from (case when t.solo_insercion or t.t = 'mesa_corridas' then array['insert', 'select'] else array['insert', 'select', 'update'] end))
+    and has_column_privilege('service_role', 'public.mesa_corridas', 'activo', 'update')
+    and (select count(*) from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'mesa_corridas'
+          and has_column_privilege('service_role', 'public.mesa_corridas', c.column_name, 'update')) = 1),
   ('laminas: las 14 columnas de la ficha 2.1 a, en orden; id text pk',
     (select array_agg(column_name::text order by ordinal_position) from information_schema.columns
       where table_schema = 'public' and table_name = 'laminas')
@@ -150,16 +153,23 @@ insert into r (caso, ok) values
                      and c.column_name in ('activo', 'created_at', 'updated_at')) <> 3)
     and not exists (select 1 from tablas t join information_schema.columns c on c.table_schema = 'public' and c.table_name = t.t
                      where t.solo_insercion and c.column_name in ('activo', 'updated_at'))),
-  ('decisiones_lamina: los 19 checks con su nombre',
+  ('decisiones_lamina: los 24 checks con su nombre (5 de tamano por la auditoria I-2)',
     (select array_agg(conname::text order by conname::text collate "C") from pg_constraint
       where conrelid = 'public.decisiones_lamina'::regclass and contype = 'c')
       = array['decisiones_lamina_anio_check', 'decisiones_lamina_aprobacion_check', 'decisiones_lamina_d_cierre_check',
-              'decisiones_lamina_d_siguiente_check', 'decisiones_lamina_eqmix_check', 'decisiones_lamina_foto_objeto_check',
+              'decisiones_lamina_d_cierre_tamano_check', 'decisiones_lamina_d_siguiente_check', 'decisiones_lamina_d_siguiente_tamano_check',
+              'decisiones_lamina_eqmix_check', 'decisiones_lamina_eqmix_tamano_check', 'decisiones_lamina_foto_objeto_check',
               'decisiones_lamina_foto_tamano_check', 'decisiones_lamina_gml_ids_check', 'decisiones_lamina_huella_origen_check',
-              'decisiones_lamina_huella_origen_origen_check', 'decisiones_lamina_mix_check', 'decisiones_lamina_nota_check',
-              'decisiones_lamina_nota_len_check', 'decisiones_lamina_origen_check', 'decisiones_lamina_rol_check',
-              'decisiones_lamina_tiendas_check', 'decisiones_lamina_tipo_check', 'decisiones_lamina_usuario_nombre_len_check',
-              'decisiones_lamina_version_check']),
+              'decisiones_lamina_huella_origen_origen_check', 'decisiones_lamina_mix_check', 'decisiones_lamina_mix_tamano_check',
+              'decisiones_lamina_nota_check', 'decisiones_lamina_nota_len_check', 'decisiones_lamina_origen_check', 'decisiones_lamina_rol_check',
+              'decisiones_lamina_tiendas_check', 'decisiones_lamina_tiendas_tamano_check', 'decisiones_lamina_tipo_check',
+              'decisiones_lamina_usuario_nombre_len_check', 'decisiones_lamina_version_check']),
+  ('I-2: topes de tamano en los jsonb de mesa_corridas (parametros y archivo 64 KB, bloques 256 KB, resumen 64 KB) y avisos de mesa_valores_tienda (32 y 4 KB)',
+    (select count(*) from pg_constraint where contype = 'c' and conname in ('mesa_corridas_parametros_tamano_check', 'mesa_corridas_archivo_tamano_check',
+       'mesa_corridas_bloques_tamano_check', 'mesa_corridas_resumen_tamano_check', 'mesa_valores_tienda_avisos_check')) = 5
+    and (select pg_get_constraintdef(oid) like '%262144%' from pg_constraint where conname = 'mesa_corridas_bloques_tamano_check')
+    and (select pg_get_constraintdef(oid) like '%262144%' from pg_constraint where conname = 'decisiones_lamina_tiendas_tamano_check')
+    and (select pg_get_constraintdef(oid) like '%65536%' from pg_constraint where conname = 'decisiones_lamina_mix_tamano_check')),
   ('laminas: los 9 checks con su nombre (slug, mundo, division, origen, largos)',
     (select array_agg(conname::text order by conname::text collate "C") from pg_constraint
       where conrelid = 'public.laminas'::regclass and contype = 'c')
@@ -421,7 +431,7 @@ create or replace function pg_temp.pc(huella text, valores jsonb, kp text defaul
   select jsonb_build_object('anio', 2026, 'k_prima', kp, 'parametros', jsonb_build_object('K', 500, 'k', 150), 'version_motor', vm,
            'bloques', jsonb_build_object('2026', jsonb_build_object('mismas', jsonb_build_array())), 'huella_cargas', 'hc-' || huella,
            'huella_maestros', 'hm-' || huella, 'huella', huella, 'resumen', jsonb_build_object('duracion_ms', 10),
-           'perfil_id', pg_temp.id(44904), 'usuario_nombre', 'Borrable H44', 'valores', valores) $f$;
+           'perfil_id', pg_temp.id(44904), 'usuario_nombre', 'NOMBRE FALSO', 'valores', valores) $f$;
 
 insert into res values
   ('c1', pg_temp.sr('guardar_corrida_mesa', pg_temp.pc('h1', jsonb_build_array(pg_temp.valor('N1', 'T1', 90), pg_temp.valor('N1', 'T2', 80), pg_temp.valor('N2', 'T1', 10)))));
@@ -436,15 +446,23 @@ insert into res values
   ('c_vacia', pg_temp.sr('guardar_corrida_mesa', pg_temp.pc('h8', '[]'::jsonb))),
   ('c_sin_huella', pg_temp.sr('guardar_corrida_mesa', pg_temp.pc('h7', jsonb_build_array(pg_temp.valor('N1', 'T1', 1))) - 'huella')),
   ('c_repetido', pg_temp.sr('guardar_corrida_mesa', pg_temp.pc('h6', jsonb_build_array(pg_temp.valor('N1', 'T1', 1), pg_temp.valor('N1', 'T1', 2))))),
-  ('c_motor0', pg_temp.sr('guardar_corrida_mesa', pg_temp.pc('h5', jsonb_build_array(pg_temp.valor('N1', 'T1', 1)), '2026-11-01', 0)));
+  ('c_motor0', pg_temp.sr('guardar_corrida_mesa', pg_temp.pc('h5', jsonb_build_array(pg_temp.valor('N1', 'T1', 1)), '2026-11-01', 0))),
+  ('c_comprador', pg_temp.sr('guardar_corrida_mesa', pg_temp.pc('h4', jsonb_build_array(pg_temp.valor('N1', 'T1', 1))) || jsonb_build_object('perfil_id', pg_temp.id(44903)))),
+  ('c_sin_perfil', pg_temp.sr('guardar_corrida_mesa', pg_temp.pc('h3', jsonb_build_array(pg_temp.valor('N1', 'T1', 1))) - 'perfil_id')),
+  ('c_perfil_inexistente', pg_temp.sr('guardar_corrida_mesa', pg_temp.pc('h2x', jsonb_build_array(pg_temp.valor('N1', 'T1', 1))) || jsonb_build_object('perfil_id', pg_temp.id(44999)))),
+  ('c_parametros_grandes', pg_temp.sr('guardar_corrida_mesa', pg_temp.pc('h1x', jsonb_build_array(pg_temp.valor('N1', 'T1', 1)))
+     || jsonb_build_object('parametros', jsonb_build_object('x', (select string_agg(md5(i::text), '') from generate_series(1, 2100) i))))),
+  ('c_avisos', pg_temp.sr('guardar_corrida_mesa', pg_temp.pc('h0x', jsonb_build_array(pg_temp.valor('N1', 'T1', 1)
+     || jsonb_build_object('avisos', (select jsonb_agg('aviso_' || i) from generate_series(1, 33) i))))));
 insert into res values
   ('c_oct', pg_temp.sr('guardar_corrida_mesa', pg_temp.pc('h1', jsonb_build_array(pg_temp.valor('N1', 'T1', 93)), '2026-10-01')));
 
 create or replace function pg_temp.cid(k text) returns uuid language sql as $f$ select (pg_temp.rk(k) #>> '{corrida,id}')::uuid $f$;
 
 insert into r (caso, ok) values
-  ('R31 guardar_corrida_mesa: la primera corrida se crea (repetida false, 3 valores, origen motor, created_at = clock_timestamp)',
-    (select v ->> 'repetida' = 'false' and (v ->> 'valores')::integer = 3 and v #>> '{corrida,origen}' = 'motor' from res where k = 'c1')
+  ('R31 guardar_corrida_mesa: la primera corrida se crea (repetida false, 3 valores, origen motor); I-3: el usuario_nombre del cuerpo se ignora y sale de perfiles',
+    (select v ->> 'repetida' = 'false' and (v ->> 'valores')::integer = 3 and v #>> '{corrida,origen}' = 'motor'
+            and v #>> '{corrida,usuario_nombre}' = 'Borrable H44' and (v #>> '{corrida,perfil_id}')::uuid = pg_temp.id(44904) from res where k = 'c1')
     and (select count(*) from mesa_valores_tienda where corrida_id = pg_temp.cid('c1')) = 3),
   ('R31: misma huella que la VIGENTE -> devuelve la vigente con repetida true y no inserta nada (ni corrida ni valores)',
     (select v ->> 'repetida' = 'true' and (v ->> 'valores')::integer = 0 from res where k = 'c1b')
@@ -467,6 +485,13 @@ insert into r (caso, ok) values
   ('un par GML x tienda repetido (PK, 23505) o version_motor 0 en una motor (23514) revierten todo: ninguna corrida a medias',
     (select v ->> 'error' = '23505' from res where k = 'c_repetido') and (select v ->> 'error' = '23514' from res where k = 'c_motor0')
     and not exists (select 1 from mesa_corridas where huella in ('h6', 'h5'))),
+  ('I-3 guardar_corrida_mesa: perfil comprador, sin perfil o inexistente -> perfil_no_valido sin insertar',
+    (select v ->> 'codigo' = 'perfil_no_valido' from res where k = 'c_comprador') and (select v ->> 'codigo' = 'perfil_no_valido' from res where k = 'c_sin_perfil')
+    and (select v ->> 'codigo' = 'perfil_no_valido' from res where k = 'c_perfil_inexistente')
+    and not exists (select 1 from mesa_corridas where huella in ('h4', 'h3', 'h2x'))),
+  ('I-2: parametros de mas de 64 KB o 33 avisos en un valor -> 23514 y nada a medias',
+    (select v ->> 'error' = '23514' from res where k = 'c_parametros_grandes') and (select v ->> 'error' = '23514' from res where k = 'c_avisos')
+    and not exists (select 1 from mesa_corridas where huella in ('h1x', 'h0x'))),
   ('mesa_valores_tienda solo cuelga de corridas motor',
     not exists (select 1 from mesa_valores_tienda v join mesa_corridas c on c.id = v.corrida_id where c.origen <> 'motor'));
 
@@ -474,6 +499,10 @@ insert into tx values
   ('corr_activo', pg_temp.estado(format($q$update public.mesa_corridas set activo = false where id = %L$q$, pg_temp.cid('c_oct')), 'service_role')),
   ('corr_huella', pg_temp.estado(format($q$update public.mesa_corridas set huella = 'otra' where id = %L$q$, pg_temp.cid('c1')))),
   ('corr_huella_sr', pg_temp.estado(format($q$update public.mesa_corridas set parametros = '{}'::jsonb where id = %L$q$, pg_temp.cid('c1')), 'service_role')),
+  ('corr_perfil_null_sr', pg_temp.estado(format($q$update public.mesa_corridas set perfil_id = null where id = %L$q$, pg_temp.cid('c1')), 'service_role')),
+  ('corr_bloques_grande', pg_temp.estado(format($q$insert into public.mesa_corridas (anio, k_prima, parametros, version_motor, origen, bloques, huella_cargas, huella_maestros, huella, resumen) values (2026, date '2026-11-01', '{}', 1, 'motor', %L::jsonb, 'a', 'b', 'c', '{}')$q$, jsonb_build_object('x', (select string_agg(md5(i::text), '') from generate_series(1, 8300) i))))),
+  ('corr_bloques_cabe', pg_temp.estado(format($q$insert into public.mesa_corridas (anio, k_prima, parametros, version_motor, origen, bloques, huella_cargas, huella_maestros, huella, resumen) values (2026, date '2026-11-01', '{}', 1, 'motor', %L::jsonb, 'a', 'b', 'c-cabe', '{}')$q$, jsonb_build_object('x', (select string_agg(md5(i::text), '') from generate_series(1, 4000) i))))),
+  ('corr_archivo_grande', pg_temp.estado(format($q$insert into public.mesa_corridas (anio, k_prima, parametros, version_motor, origen, archivo_prototipo, bloques, huella_cargas, huella_maestros, huella, resumen) values (2026, date '2026-11-01', '{}', 0, 'prototipo', %L::jsonb, '{}', 'a', 'b', 'c', '{}')$q$, jsonb_build_object('x', (select string_agg(md5(i::text), '') from generate_series(1, 2100) i))))),
   ('corr_perfil_otro', pg_temp.estado(format($q$update public.mesa_corridas set perfil_id = %L where id = %L$q$, pg_temp.id(44901), pg_temp.cid('c1')))),
   ('corr_delete', pg_temp.estado(format($q$delete from public.mesa_corridas where id = %L$q$, pg_temp.cid('c_oct')))),
   ('corr_delete_sr', pg_temp.estado(format($q$delete from public.mesa_corridas where id = %L$q$, pg_temp.cid('c_oct')), 'service_role')),
@@ -486,9 +515,12 @@ insert into tx values
   ('corr_resumen_grande', pg_temp.estado(format($q$insert into public.mesa_corridas (anio, k_prima, parametros, version_motor, origen, bloques, huella_cargas, huella_maestros, huella, resumen) values (2026, date '2026-11-01', '{}', 1, 'motor', '{}', 'a', 'b', 'c', %L::jsonb)$q$, jsonb_build_object('x', (select string_agg(md5(i::text), '') from generate_series(1, 2100) i)))));
 
 insert into r (caso, ok) values
-  ('R12 mesa_corridas: service_role cambia activo; cualquier otra columna falla (23001, dueno y service_role); perfil_id solo a NULL',
+  ('R12 mesa_corridas: service_role cambia activo; otra columna: 23001 para el dueno (trigger) y 42501 para service_role (M-5: update solo de activo, tampoco perfil_id a NULL)',
     pg_temp.tk('corr_activo') = 'ok' and (select not activo from mesa_corridas where id = pg_temp.cid('c_oct'))
-    and pg_temp.tk('corr_huella') = '23001' and pg_temp.tk('corr_huella_sr') = '23001' and pg_temp.tk('corr_perfil_otro') = '23001'),
+    and pg_temp.tk('corr_huella') = '23001' and pg_temp.tk('corr_huella_sr') = '42501' and pg_temp.tk('corr_perfil_otro') = '23001'
+    and pg_temp.tk('corr_perfil_null_sr') = '42501' and (select perfil_id is not null from mesa_corridas where id = pg_temp.cid('c1'))),
+  ('I-2 mesa_corridas: bloques de mas de 256 KB y archivo_prototipo de mas de 64 KB -> 23514; bloques de ~130 KB entran',
+    pg_temp.tk('corr_bloques_grande') = '23514' and pg_temp.tk('corr_archivo_grande') = '23514' and pg_temp.tk('corr_bloques_cabe') = 'ok'),
   ('R12 mesa_corridas: delete falla (23001 dueno, 42501 service_role); truncate falla para los dos',
     pg_temp.tk('corr_delete') = '23001' and pg_temp.tk('corr_delete_sr') = '42501'
     and pg_temp.tk('corr_truncate') <> 'ok' and pg_temp.tk('corr_truncate_sr') = '42501'
@@ -511,7 +543,7 @@ insert into tx values
   ('vt_cierre_neg', pg_temp.estado(format($q$insert into public.mesa_valores_tienda (corrida_id, gml_id, tienda_id, tratamiento, historia, cierre) values (%L, %L, %L, 'antigua', array[1, 2, 3, 4], -1)$q$, pg_temp.cid('c2'), pg_temp.c('N2'), pg_temp.c('T2')))),
   ('vt_tratamiento', pg_temp.estado(format($q$insert into public.mesa_valores_tienda (corrida_id, gml_id, tienda_id, tratamiento, historia) values (%L, %L, %L, 'apertura', array[1, 2, 3, 4])$q$, pg_temp.cid('c2'), pg_temp.c('N2'), pg_temp.c('T2')))),
   ('vt_temporada', pg_temp.estado(format($q$insert into public.mesa_valores_tienda (corrida_id, gml_id, tienda_id, tratamiento, historia, temporada) values (%L, %L, %L, 'antigua', array[1, 2, 3, 4], 'otono')$q$, pg_temp.cid('c2'), pg_temp.c('N2'), pg_temp.c('T2')))),
-  ('borrar_perfil', pg_temp.estado(format($q$delete from public.perfiles where id = %L$q$, pg_temp.id(44904))));
+  ('borrar_perfil', pg_temp.estado(format($q$delete from public.perfiles where id = %L$q$, pg_temp.id(44904)), 'service_role'));
 
 insert into r (caso, ok) values
   ('R12 mesa_valores_tienda: update, delete y truncate fallan (23001 dueno, 42501 service_role); los 3 valores siguen',
@@ -521,7 +553,7 @@ insert into r (caso, ok) values
   ('mesa_valores_tienda checks: historia de 4, cierre >= 0, tratamiento antigua/nueva, temporada del catalogo',
     pg_temp.tk('vt_historia3') = '23514' and pg_temp.tk('vt_cierre_neg') = '23514' and pg_temp.tk('vt_tratamiento') = '23514'
     and pg_temp.tk('vt_temporada') = '23514'),
-  ('borrar un perfil pone perfil_id NULL en sus corridas y no cambia nada mas',
+  ('borrar un perfil (como service_role, que solo tiene update de activo: M-5) pone perfil_id NULL en sus corridas por la FK y no cambia nada mas',
     pg_temp.tk('borrar_perfil') = 'ok'
     and (select perfil_id is null and usuario_nombre = 'Borrable H44' from mesa_corridas where id = pg_temp.cid('c1'))
     and (select to_jsonb(c) - 'perfil_id' - 'updated_at' - 'activo' from mesa_corridas c where c.id = pg_temp.cid('c1')) = (select j from corr_antes));
@@ -614,6 +646,11 @@ insert into res values ('vm', pg_temp.sr('mesa_venta_motor', jsonb_build_object(
   jsonb_build_object('c', 'A', 'desde', '2026-01-01', 'hasta', '2026-11-01'),
   jsonb_build_object('c', 'k', 'desde', '2026-11-01', 'hasta', '2026-11-01')))));
 insert into tx values ('vm_txt', pg_temp.vm(pg_temp.rk('vm'))), ('vm_temp', pg_temp.vtemp(pg_temp.rk('vm')));
+insert into res values
+  ('vm17', pg_temp.sr('mesa_venta_motor', jsonb_build_object('anio', 2026, 'k_prima', '2026-11-01', 'cubetas',
+     (select jsonb_agg(jsonb_build_object('c', 'c' || i, 'desde', '2026-01-01', 'hasta', '2026-11-01')) from generate_series(1, 17) i)))),
+  ('vm16', pg_temp.sr('mesa_venta_motor', jsonb_build_object('anio', 2026, 'k_prima', '2026-11-01', 'cubetas',
+     (select jsonb_agg(jsonb_build_object('c', 'c' || i, 'desde', '2026-01-01', 'hasta', '2026-11-01')) from generate_series(1, 16) i))));
 
 insert into r (caso, ok) values
   ('mesa_venta_motor: unidades netas por cubeta en su orden, soles y costo de Y ene-k, stock en k; solo tiendas (sin CD); sin la carga reemplazada',
@@ -622,6 +659,9 @@ insert into r (caso, ok) values
     (select v -> 'cubetas' = '["y25", "A", "k"]'::jsonb and v -> 'k_prima' = '"2026-11-01"'::jsonb
             and v -> 'cargas' ->> '2026-11' = pg_temp.carga(date '2026-11-01')::text and v -> 'cargas' ? '2024-03' and v -> 'cargas' ? '2025-07'
        from res where k = 'vm')),
+  ('M-7 mesa_venta_motor: 17 cubetas -> demasiadas_cubetas (maximo 16) sin datos; 16 responden con 16 unidades por tupla',
+    (select v = '{"codigo": "demasiadas_cubetas", "maximo": 16}'::jsonb from res where k = 'vm17')
+    and (select jsonb_array_length(v -> 'cubetas') = 16 and jsonb_array_length(v #> '{v,0,2}') = 16 from res where k = 'vm16')),
   ('mesa_venta_motor: el CD nunca aparece en el diccionario de tiendas',
     (select not (v -> 'tiendas' @> jsonb_build_array(pg_temp.c('CD'))) from res where k = 'vm')),
   ('temporada del GML: la de la equivalencia con mas unidades en Y-2 e Y-1 (N1: todo el anio 150 u, invierno 25 u -> 14.29 %); sin venta previa, la de Y (N2); equivalencia sin agrupacion -> null (N3)',
@@ -699,7 +739,7 @@ create or replace function pg_temp.dl(tipo text, vista integer, extra jsonb defa
            'proyeccion_id', pg_temp.id(44700), 'gml_ids', jsonb_build_array(pg_temp.c('N1'), pg_temp.c('N4')),
            'tiendas', jsonb_build_object('cierre', jsonb_build_object(pg_temp.c('T1'), 90), 'siguiente', jsonb_build_object()),
            'mix', jsonb_build_object(pg_temp.c('AMA'), 60), 'eqmix', jsonb_build_object(pg_temp.id(44601), 40),
-           'perfil_id', pg_temp.id(44902), 'usuario_nombre', 'Planner H44', 'rol', 'planner',
+           'perfil_id', pg_temp.id(44902), 'usuario_nombre', 'NOMBRE FALSO', 'rol', 'admin',
            'nota', null) || case when tipo = 'aprobacion' then jsonb_build_object(
              'd_cierre', jsonb_build_object('fuente', 'claudio', 'valor', 170),
              'd_siguiente', jsonb_build_object('fuente', 'vector2', 'tiendas', 240, 'aperturas', 15, 'valor', 255),
@@ -722,7 +762,20 @@ insert into res values
   ('d_origen', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 1, jsonb_build_object('origen', 'prototipo')))),
   ('d_nolamina', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 0, jsonb_build_object('lamina_id', 'h44-no-existe')))),
   ('d_inactiva', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 0, jsonb_build_object('lamina_id', 'h44-a5')))),
-  ('d_retiro_sin', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('retiro', 1, jsonb_build_object('nota', 'Retiro sin aprobacion previa'))));
+  ('d_retiro_sin', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('retiro', 1, jsonb_build_object('nota', 'Retiro sin aprobacion previa')))),
+  ('d_retiro_cero', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('retiro', 0, jsonb_build_object('lamina_id', 'h44-b', 'nota', 'Retiro sin ninguna version', 'corrida_id', null)))),
+  ('d_comprador', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 1, jsonb_build_object('perfil_id', pg_temp.id(44903), 'rol', 'planner')))),
+  ('d_sin_perfil', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 1) - 'perfil_id')),
+  ('d_perfil_inexistente', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 1, jsonb_build_object('perfil_id', pg_temp.id(44999))))),
+  ('d_corrida_inactiva', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 1, jsonb_build_object('corrida_id', pg_temp.cid('c_oct'))))),
+  ('d_gml_otro', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 1, jsonb_build_object('gml_ids', jsonb_build_array(pg_temp.c('N1'), pg_temp.c('N2')))))),
+  ('d_gml_rep', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 1, jsonb_build_object('gml_ids', jsonb_build_array(pg_temp.c('N1'), pg_temp.c('N4'), pg_temp.c('N1')))))),
+  ('d_gml_falso', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 1, jsonb_build_object('gml_ids', jsonb_build_array(pg_temp.c('N1'), pg_temp.c('N4'), pg_temp.id(44997)))))),
+  ('d_valor_neg', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('aprobacion', 1, jsonb_build_object('d_cierre', jsonb_build_object('fuente', 'claudio', 'valor', -1))))),
+  ('d_valor_dec', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('aprobacion', 1, jsonb_build_object('d_cierre', jsonb_build_object('fuente', 'claudio', 'valor', 170.5))))),
+  ('d_valor_enorme', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('aprobacion', 1, jsonb_build_object('d_siguiente', jsonb_build_object('fuente', 'vector2', 'tiendas', 100000000, 'aperturas', 1, 'valor', 100000001))))),
+  ('d_valor_texto', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('aprobacion', 1, jsonb_build_object('d_cierre', jsonb_build_object('fuente', 'claudio', 'valor', '170'))))),
+  ('d_mix_grande', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 1, jsonb_build_object('mix', jsonb_build_object('x', (select string_agg(md5(i::text), '') from generate_series(1, 2100) i))))));
 insert into res values ('d2', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('aprobacion', 1)));
 insert into res values ('e2', pg_temp.est());
 insert into res values ('d3', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 2, jsonb_build_object(
@@ -730,9 +783,11 @@ insert into res values ('d3', pg_temp.sr('registrar_decision_lamina', pg_temp.dl
   'mix', jsonb_build_object(pg_temp.c('AMA'), 55), 'eqmix', jsonb_build_object(pg_temp.id(44601), 35)))));
 insert into res values ('e3', pg_temp.est());
 insert into res values ('d_ret_corta', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('retiro', 3, jsonb_build_object('nota', 'no'))));
+-- El retiro manda tiendas, gml_ids y corrida PROPIOS: se ignoran (I3 y M-1: copia todo de la versión anterior).
 insert into res values ('d4', pg_temp.sr('registrar_decision_lamina', jsonb_build_object('lamina_id', 'h44-a', 'anio', 2026, 'version_vista', 3,
   'tipo', 'retiro', 'nota', 'Se retira para revisar el cierre', 'tiendas', jsonb_build_object('cierre', jsonb_build_object(pg_temp.c('T1'), 1)),
-  'perfil_id', pg_temp.id(44901), 'usuario_nombre', 'Admin H44', 'rol', 'admin')));
+  'gml_ids', jsonb_build_array(pg_temp.c('N2')), 'corrida_id', pg_temp.cid('c1'),
+  'perfil_id', pg_temp.id(44901), 'usuario_nombre', 'Planner falso', 'rol', 'planner')));
 insert into res values ('e4', pg_temp.est());
 insert into res values ('d_ret_dos', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('retiro', 4, jsonb_build_object('nota', 'Otra vez retirar sin nada'))));
 insert into res values ('d5', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 4)));
@@ -749,7 +804,26 @@ insert into r (caso, ok) values
   ('registrar: la primera version (vista 0) es la 1, tipo ajustes, origen mesa, sin d_* ni foto; la respuesta no trae foto',
     (select (v #>> '{decision,version}')::integer = 1 and v #>> '{decision,tipo}' = 'ajustes' and v #>> '{decision,origen}' = 'mesa'
             and not (v -> 'decision' ? 'foto') from res where k = 'd1')
-    and (select d_cierre is null and d_siguiente is null and foto is null and rol = 'planner' from pg_temp.dv('d1'))),
+    and (select d_cierre is null and d_siguiente is null and foto is null from pg_temp.dv('d1'))),
+  ('I-3 registrar: usuario_nombre y rol del cuerpo (NOMBRE FALSO, admin) se ignoran: salen de perfiles (Planner H44, planner)',
+    (select usuario_nombre = 'Planner H44' and rol = 'planner' and perfil_id = pg_temp.id(44902) from pg_temp.dv('d1'))
+    and (select v #>> '{decision,usuario_nombre}' = 'Planner H44' and v #>> '{decision,rol}' = 'planner' from res where k = 'd1')),
+  ('I-3 registrar: perfil comprador, sin perfil o inexistente -> perfil_no_valido sin insertar',
+    (select v ->> 'codigo' = 'perfil_no_valido' from res where k = 'd_comprador') and (select v ->> 'codigo' = 'perfil_no_valido' from res where k = 'd_sin_perfil')
+    and (select v ->> 'codigo' = 'perfil_no_valido' from res where k = 'd_perfil_inexistente')),
+  ('M-3 registrar: una corrida motor INACTIVA -> sin_corrida',
+    (select v ->> 'codigo' = 'sin_corrida' from res where k = 'd_corrida_inactiva')),
+  ('I-4 registrar: gml_ids distintos de la composicion activa -> gml_fuera_de_lamina con sobran y faltan; GML inventado tambien; repetidos -> decision_invalida gml_ids',
+    (select v ->> 'codigo' = 'gml_fuera_de_lamina' and v -> 'sobran' = jsonb_build_array(pg_temp.c('N2')) and v -> 'faltan' = jsonb_build_array(pg_temp.c('N4'))
+       from res where k = 'd_gml_otro')
+    and (select v ->> 'codigo' = 'gml_fuera_de_lamina' and v -> 'sobran' = jsonb_build_array(pg_temp.id(44997)) and v -> 'faltan' = '[]'::jsonb
+       from res where k = 'd_gml_falso')
+    and (select v ->> 'codigo' = 'decision_invalida' and v ->> 'detalle' = 'gml_ids' from res where k = 'd_gml_rep')),
+  ('M-4 registrar: cifra negativa, con decimales, sobre 100 000 000 o como texto -> decision_invalida valores',
+    (select bool_and(v ->> 'codigo' = 'decision_invalida' and v ->> 'detalle' = 'valores') = true and count(*) = 4
+       from res where k in ('d_valor_neg', 'd_valor_dec', 'd_valor_enorme', 'd_valor_texto'))),
+  ('I-2 registrar: un mix de mas de 64 KB -> 23514 (decisiones_lamina_mix_tamano_check) sin insertar',
+    (select v ->> 'error' = '23514' and v ->> 'msg' like '%decisiones_lamina_mix_tamano_check%' from res where k = 'd_mix_grande')),
   ('R12 version vista vieja -> lamina_cambio con la version actual, quien y cuando; no inserta',
     (select v ->> 'codigo' = 'lamina_cambio' and (v ->> 'version')::integer = 1 and v ->> 'usuario_nombre' = 'Planner H44' and v ? 'created_at'
        from res where k = 'd_stale')
@@ -766,7 +840,8 @@ insert into r (caso, ok) values
     and (select v ->> 'codigo' = 'decision_invalida' and v ->> 'detalle' = 'origen' from res where k = 'd_origen')
     and (select v ->> 'codigo' = 'lamina_no_encontrada' from res where k = 'd_nolamina')
     and (select v ->> 'codigo' = 'lamina_no_encontrada' from res where k = 'd_inactiva')),
-  ('retirar sin aprobacion vigente -> sin_aprobacion', (select v ->> 'codigo' = 'sin_aprobacion' from res where k = 'd_retiro_sin')),
+  ('retirar sin aprobacion vigente -> sin_aprobacion; M-2: retirar una lamina sin ninguna version tambien (no sin_corrida)',
+    (select v ->> 'codigo' = 'sin_aprobacion' from res where k = 'd_retiro_sin') and (select v ->> 'codigo' = 'sin_aprobacion' from res where k = 'd_retiro_cero')),
   ('aprobar: version 2 con d_cierre, d_siguiente y foto; el estado da aprobacion vigente 2, ultima 2, ultimo ajuste 1, sin ajustes posteriores',
     (select (v #>> '{decision,version}')::integer = 2 from res where k = 'd2')
     and (select foto is not null and (d_siguiente ->> 'valor')::integer = 255 from pg_temp.dv('d2'))
@@ -781,10 +856,10 @@ insert into r (caso, ok) values
   ('retiro con nota corta -> nota_requerida; otro retiro sin aprobacion vigente -> sin_aprobacion',
     (select v ->> 'codigo' = 'nota_requerida' from res where k = 'd_ret_corta')
     and (select v ->> 'codigo' = 'sin_aprobacion' from res where k = 'd_ret_dos')),
-  ('R33/I3 el retiro (v4) COPIA tiendas, mix y eqmix de la version anterior (v3), ignora los del cuerpo, copia corrida y composicion, sin d_* ni foto',
+  ('R33/I3/M-1 el retiro (v4) COPIA tiendas, mix, eqmix, corrida y gml_ids de la version anterior (v3) aunque el cuerpo traiga otros; sin d_* ni foto; autor de perfiles (Admin H44)',
     (select (v #>> '{decision,version}')::integer = 4 from res where k = 'd4')
     and (select r4.tiendas = r3.tiendas and r4.mix = r3.mix and r4.eqmix = r3.eqmix and r4.corrida_id = r3.corrida_id
-                and r4.gml_ids = r3.gml_ids and r4.d_cierre is null and r4.foto is null and r4.rol = 'admin'
+                and r4.gml_ids = r3.gml_ids and r4.d_cierre is null and r4.foto is null and r4.rol = 'admin' and r4.usuario_nombre = 'Admin H44'
                 and (r4.tiendas #>> array['siguiente', pg_temp.c('T2')::text])::integer = 12
            from pg_temp.dv('d4') r4, pg_temp.dv('d3') r3)),
   ('R33 aprobacion -> retiro: sin aprobacion vigente; -> ajustes (v5): sigue sin aprobacion vigente (con_ajustes)',
@@ -850,7 +925,15 @@ insert into r (caso, ok) values
 -- El perfil admin vuelve para el importador.
 insert into perfiles (id, email, nombre, rol) values (pg_temp.id(44901), 'admin-h44@ejemplo.test', 'Admin H44', 'admin');
 
--- Tamaño de la foto (R13 de riesgos): una «Otras» de 200 GML con mix_por_gml de 5 agrupaciones y pesos de 3 bloques.
+-- Tamaño de la foto (R13 de riesgos): una lámina de 200 GML con mix_por_gml de 8 agrupaciones y pesos de 3 bloques. Como `gml_ids` debe
+-- ser la composición activa (I-4), se arma `h44-grande` con los 150 GML de las líneas X (sección 3) y 50 más (líneas Y).
+insert into lineas (codigo, nombre, temporada) select 'H44Y' || n, 'LINEA Y' || n || ' H44', 'Verano' from generate_series(1, 50) n;
+insert into genero_mundo_linea (genero_id, mundo_id, linea_id)
+select pg_temp.c('G2'), pg_temp.c('M2'), l.id from lineas l where l.codigo like 'H44Y%';
+insert into laminas (id, genero_id, mundo_id, titulo, origen) values ('h44-grande', pg_temp.c('G2'), pg_temp.c('M2'), 'Grande H44', 'mesa');
+insert into lamina_gml (lamina_id, gml_id)
+select 'h44-grande', n.id from genero_mundo_linea n join lineas l on l.id = n.linea_id where l.codigo like 'H44X%' or l.codigo like 'H44Y%';
+create temp table gml_grande as select array_agg(gml_id order by gml_id) as ids from lamina_gml where lamina_id = 'h44-grande';
 create or replace function pg_temp.foto(ngml integer, nam integer) returns jsonb language sql as $f$
   with g as (select pg_temp.id(450000 + i) as id from generate_series(1, ngml) i),
        a as (select pg_temp.id(460000 + j) as id from generate_series(1, nam) j),
@@ -867,13 +950,15 @@ create or replace function pg_temp.foto(ngml integer, nam integer) returns jsonb
     'k_prima', '2026-11-01', 'huella_corrida', md5('x')) $f$;
 insert into tx values ('foto200_bytes', pg_column_size(pg_temp.foto(200, 8))::text), ('foto_grande_bytes', pg_column_size(pg_temp.foto(800, 8))::text);
 insert into res values
-  ('d_foto200', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('aprobacion', 8, jsonb_build_object('foto', pg_temp.foto(200, 8),
-     'gml_ids', (select jsonb_agg(pg_temp.id(450000 + i)) from generate_series(1, 200) i))))),
-  ('d_foto_grande', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('aprobacion', 9, jsonb_build_object('foto', pg_temp.foto(800, 8)))));
+  ('d_foto200', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('aprobacion', 0, jsonb_build_object('lamina_id', 'h44-grande', 'foto', pg_temp.foto(200, 8),
+     'gml_ids', (select to_jsonb(ids) from gml_grande))))),
+  ('d_foto_grande', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('aprobacion', 1, jsonb_build_object('lamina_id', 'h44-grande', 'foto', pg_temp.foto(800, 8),
+     'gml_ids', (select to_jsonb(ids) from gml_grande)))));
 insert into r (caso, ok) values
   ('una foto de 200 GML con mix_por_gml (8 agrupaciones) y pesos de 3 bloques (mas de 128 KB) cabe en 256 KB y se aprueba con 200 GML',
     pg_temp.tk('foto200_bytes')::integer between 131073 and 262144
-    and (select (v #>> '{decision,version}')::integer = 9 from res where k = 'd_foto200')),
+    and (select (v #>> '{decision,version}')::integer = 1 from res where k = 'd_foto200')
+    and (select cardinality(gml_ids) = 200 from decisiones_lamina where lamina_id = 'h44-grande' and version = 1)),
   ('una foto de mas de 256 KB se rechaza (23514, decisiones_lamina_foto_tamano_check)',
     pg_temp.tk('foto_grande_bytes')::integer > 262144 and (select v ->> 'error' = '23514' from res where k = 'd_foto_grande'));
 
@@ -900,7 +985,9 @@ create or replace function pg_temp.imp(extra jsonb default '{}'::jsonb) returns 
                          'gml', jsonb_build_array(jsonb_build_object('gml_id', pg_temp.c('N1'), 'rol', 'propio'))),
       jsonb_build_object('id', 'h44-imp-dup', 'genero_id', pg_temp.c('G1'), 'mundo_id', pg_temp.c('M1'), 'titulo', 'POLOS h44',
                          'gml', jsonb_build_array(jsonb_build_object('gml_id',
-                                  (select n.id from genero_mundo_linea n join lineas l on l.id = n.linea_id where l.codigo = 'H44X1'), 'rol', 'propio')))),
+                                  (select n.id from genero_mundo_linea n join lineas l on l.id = n.linea_id where l.codigo = 'H44Z1'), 'rol', 'propio'))),
+      jsonb_build_object('id', 'h44-a5', 'genero_id', pg_temp.c('G1'), 'mundo_id', pg_temp.c('M1'), 'titulo', 'Polos H44',
+                         'gml', jsonb_build_array(jsonb_build_object('gml_id', pg_temp.c('N6'), 'rol', 'propio')))),
     'plan_luis', jsonb_build_array(jsonb_build_object('luis_grupo', 'h44-imp-uno', 'real_anterior', 100, 'real_ytd', 80, 'cierre', 120,
                                                       'siguiente', 130, 'archivo', 'datos.json', 'fecha_archivo', '2026-11-12')),
     'corrida', jsonb_build_object('k_prima', '2026-11-01', 'huella', repeat('9', 64), 'parametros', '{}'::jsonb, 'bloques', '{}'::jsonb,
@@ -937,7 +1024,17 @@ create or replace function pg_temp.imp(extra jsonb default '{}'::jsonb) returns 
       jsonb_build_object('lamina_id', 'h44-imp-otras', 'tipo', 'aprobacion', 'gml_ids', jsonb_build_array(pg_temp.c('N7')), 'perfil_id', pg_temp.id(44901),
                          'd_cierre', jsonb_build_object('fuente', 'claudio', 'valor', 1),
                          'd_siguiente', jsonb_build_object('fuente', 'claudio', 'tiendas', 1, 'aperturas', 1, 'valor', 5),
-                         'foto', '{}'::jsonb, 'nota', 'importada del prototipo', 'huella_origen', repeat('f', 64)))
+                         'foto', '{}'::jsonb, 'nota', 'importada del prototipo', 'huella_origen', repeat('f', 64)),
+      jsonb_build_object('lamina_id', 'h44-a5', 'tipo', 'ajustes', 'gml_ids', jsonb_build_array(pg_temp.c('N6')), 'perfil_id', pg_temp.id(44901),
+                         'nota', 'importada del prototipo', 'huella_origen', repeat('0', 64)),
+      jsonb_build_object('lamina_id', 'h44-b', 'tipo', 'ajustes', 'gml_ids', jsonb_build_array(pg_temp.c('N2')), 'perfil_id', pg_temp.id(44901),
+                         'nota', 'importada del prototipo', 'huella_origen', repeat('2', 64)),
+      jsonb_build_object('lamina_id', 'h44-imp-uno', 'tipo', 'ajustes', 'gml_ids', jsonb_build_array(pg_temp.c('N5'), pg_temp.c('N7')), 'perfil_id', pg_temp.id(44901),
+                         'nota', 'importada del prototipo', 'huella_origen', repeat('3', 64)),
+      jsonb_build_object('lamina_id', 'h44-imp-mal', 'tipo', 'aprobacion', 'gml_ids', jsonb_build_array(pg_temp.c('N8'), pg_temp.c('N9')), 'perfil_id', pg_temp.id(44901),
+                         'd_cierre', jsonb_build_object('fuente', 'claudio', 'valor', 1.5),
+                         'd_siguiente', jsonb_build_object('fuente', 'claudio', 'tiendas', 1, 'aperturas', 1, 'valor', 2),
+                         'foto', '{}'::jsonb, 'nota', 'importada del prototipo', 'huella_origen', repeat('4', 64)))
   ) || extra $f$;
 
 create or replace function pg_temp.conteo_tablas() returns jsonb language sql as $f$
@@ -948,9 +1045,37 @@ create or replace function pg_temp.conteo_tablas() returns jsonb language sql as
     'mesa_valores_tienda', (select count(*) from public.mesa_valores_tienda), 'mesa_valores_prototipo', (select count(*) from public.mesa_valores_prototipo),
     'decisiones_lamina', (select count(*) from public.decisiones_lamina)) $f$;
 
--- La «Otras» de G2 creada en la sección 2 se desactiva (edición normal) para que el prototipo traiga la suya.
+-- La «Otras» de G2 creada en la sección 2 se desactiva (edición normal) para que el prototipo traiga la suya. La línea Z1 da un GML libre a
+-- la lámina con título repetido (`h44-imp-dup`).
 update laminas set activo = false where id = 'h44-otras-g2';
+insert into lineas (codigo, nombre, temporada) values ('H44Z1', 'LINEA Z1 H44', 'Verano');
+insert into genero_mundo_linea (genero_id, mundo_id, linea_id) select pg_temp.c('G2'), pg_temp.c('M2'), id from lineas where codigo = 'H44Z1';
 insert into res values ('cnt0', pg_temp.conteo_tablas());
+-- I-1: topes (antes del candado, sin escribir nada).
+create or replace function pg_temp.imp_grande(arreglo text, n integer) returns jsonb language sql as $f$
+  select case arreglo
+    when 'laminas' then pg_temp.imp(jsonb_build_object('laminas', (select jsonb_agg(jsonb_build_object('id', 'h44-t' || i, 'gml', '[]'::jsonb)) from generate_series(1, n) i)))
+    when 'decisiones' then pg_temp.imp(jsonb_build_object('decisiones', (select jsonb_agg(jsonb_build_object('lamina_id', 'h44-t' || i, 'perfil_id', pg_temp.id(44901))) from generate_series(1, n) i)))
+    when 'plan_luis' then pg_temp.imp(jsonb_build_object('plan_luis', (select jsonb_agg(jsonb_build_object('luis_grupo', 'h44-t' || i)) from generate_series(1, n) i)))
+    when 'valores' then pg_temp.imp(jsonb_build_object('corrida', pg_temp.imp() -> 'corrida' || jsonb_build_object('valores',
+                          (select jsonb_agg(jsonb_build_object('lamina_id', 'h44-t' || i)) from generate_series(1, n) i))))
+    when 'gml' then pg_temp.imp(jsonb_build_object('laminas', jsonb_build_array(jsonb_build_object('id', 'h44-t1', 'gml',
+                          (select jsonb_agg(jsonb_build_object('gml_id', pg_temp.id(480000 + i))) from generate_series(1, n) i)))))
+    when 'grupos' then pg_temp.imp(jsonb_build_object('laminas', jsonb_build_array(jsonb_build_object('id', 'h44-t1', 'gml', '[]'::jsonb, 'grupos',
+                          (select jsonb_agg(jsonb_build_object('grupo', 'g' || i)) from generate_series(1, n) i)))))
+    when 'gml_total' then pg_temp.imp(jsonb_build_object('laminas', (select jsonb_agg(jsonb_build_object('id', 'h44-t' || j, 'gml',
+                          (select jsonb_agg(jsonb_build_object('gml_id', pg_temp.id(480000 + j * 1000 + i))) from generate_series(1, 200) i))) from generate_series(1, 11) j)))
+    when 'cuerpo' then pg_temp.imp(jsonb_build_object('relleno', repeat('x', 17000000)))
+  end $f$;
+insert into res
+select 'imp_tope_' || x.a, pg_temp.sr('importar_mesa_prototipo', pg_temp.imp_grande(x.a, x.n))
+from (values ('laminas', 401), ('decisiones', 401), ('plan_luis', 401), ('valores', 20001), ('gml', 201), ('grupos', 61), ('gml_total', 0),
+             ('cuerpo', 0)) as x(a, n);
+insert into res values ('imp_gml_rep', pg_temp.sr('importar_mesa_prototipo', pg_temp.imp(jsonb_build_object('laminas', jsonb_build_array(
+  jsonb_build_object('id', 'h44-imp-rep', 'genero_id', pg_temp.c('G2'), 'mundo_id', pg_temp.c('M1'), 'titulo', 'Repetido H44',
+                     'gml', jsonb_build_array(jsonb_build_object('gml_id', pg_temp.c('N8'), 'rol', 'propio'),
+                                              jsonb_build_object('gml_id', pg_temp.c('N9'), 'rol', 'mal_clasificado', 'destino_gml_id', pg_temp.c('N8')),
+                                              jsonb_build_object('gml_id', pg_temp.c('N9'), 'rol', 'propio'))))))));
 insert into res values ('imp_sin_perfil', pg_temp.sr('importar_mesa_prototipo', pg_temp.imp(jsonb_build_object('decisiones', jsonb_build_array(
   jsonb_build_object('lamina_id', 'h44-imp-uno', 'tipo', 'ajustes', 'gml_ids', jsonb_build_array(pg_temp.c('N5')), 'perfil_id', pg_temp.id(44903),
                      'huella_origen', repeat('1', 64)))))));
@@ -969,10 +1094,15 @@ insert into res values ('imp3', pg_temp.sr('importar_mesa_prototipo', pg_temp.im
 insert into res values ('lc_proto', pg_temp.sr('mesa_leer_corrida', jsonb_build_object('corrida_id', pg_temp.rk('imp1') ->> 'corrida_id')));
 insert into res values ('lc_proto_mal', pg_temp.sr('mesa_leer_corrida', jsonb_build_object('corrida_id', pg_temp.rk('imp1') ->> 'corrida_id', 'lamina_ids', jsonb_build_array('h44-imp-mal'))));
 insert into res values ('e_imp', pg_temp.est(jsonb_build_array('h44-imp-uno', 'h44-imp-mal')));
+insert into res values ('d_corrida_proto', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 0, jsonb_build_object('lamina_id', 'h44-b',
+  'gml_ids', jsonb_build_array(pg_temp.c('N2')), 'corrida_id', pg_temp.rk('imp1') ->> 'corrida_id'))));
+insert into res values ('d_corrida_motor_b', pg_temp.sr('registrar_decision_lamina', pg_temp.dl('ajustes', 0, jsonb_build_object('lamina_id', 'h44-b',
+  'gml_ids', jsonb_build_array(pg_temp.c('N2'))))));
 
 create or replace function pg_temp.omit(doc jsonb) returns text language sql as $f$
   select coalesce(string_agg(x.l, ' ' order by x.l collate "C"), '')
-  from (select (e ->> 'tipo') || ':' || coalesce(e ->> 'id', e ->> 'n') || ':' || (e ->> 'motivo') as l from jsonb_array_elements(doc -> 'omitidos') e) x $f$;
+  from (select (e ->> 'tipo') || ':' || coalesce(e ->> 'id', e ->> 'n') || ':' || (e ->> 'motivo') || coalesce('/' || (e ->> 'detalle'), '') as l
+          from jsonb_array_elements(doc -> 'omitidos') e) x $f$;
 
 insert into r (caso, ok) values
   ('importador: perfil asignado que no es admin ni planner activo -> usuarios_sin_perfil con la lista; destino fuera de la lamina -> destino_invalido; sin corrida -> payload_invalido; NADA escrito',
@@ -981,15 +1111,32 @@ insert into r (caso, ok) values
            from res where k = 'imp_destino')
     and (select v ->> 'codigo' = 'payload_invalido' from res where k = 'imp_sin_corrida')
     and pg_temp.rk('cnt_err') = pg_temp.rk('cnt0')),
-  ('importador, primera pasada: 3 laminas nuevas, 1 existente sin tocar, 4 vinculos, 2 grupos, 1 plan de Luis, corrida prototipo, 3 valores y 2 decisiones',
+  ('I-1 importador: topes -> demasiado_grande con detalle y maximo (laminas 400, decisiones 400, plan_luis 400, valores 20000, gml 200 y grupos 60 por lamina, gml_total 2000, cuerpo 16 MB); NADA escrito',
+    (select count(*) = 8 and bool_and(v ->> 'codigo' = 'demasiado_grande') from res where k like 'imp_tope_%')
+    and (select v ->> 'detalle' = 'laminas' and (v ->> 'maximo')::integer = 400 from res where k = 'imp_tope_laminas')
+    and (select v ->> 'detalle' = 'decisiones' and (v ->> 'maximo')::integer = 400 from res where k = 'imp_tope_decisiones')
+    and (select v ->> 'detalle' = 'plan_luis' and (v ->> 'maximo')::integer = 400 from res where k = 'imp_tope_plan_luis')
+    and (select v ->> 'detalle' = 'valores' and (v ->> 'maximo')::integer = 20000 from res where k = 'imp_tope_valores')
+    and (select v ->> 'detalle' = 'gml' and (v ->> 'maximo')::integer = 200 from res where k = 'imp_tope_gml')
+    and (select v ->> 'detalle' = 'grupos' and (v ->> 'maximo')::integer = 60 from res where k = 'imp_tope_grupos')
+    and (select v ->> 'detalle' = 'gml_total' and (v ->> 'maximo')::integer = 2000 from res where k = 'imp_tope_gml_total')
+    and (select v ->> 'detalle' = 'cuerpo' and (v ->> 'maximo')::integer = 16777216 from res where k = 'imp_tope_cuerpo')
+    and pg_temp.rk('cnt_err') = pg_temp.rk('cnt0')),
+  ('M-9 importador: un GML repetido en la misma lamina -> destino_invalido gml_repetido, NADA escrito',
+    (select v ->> 'codigo' = 'destino_invalido' and v ->> 'detalle' = 'gml_repetido' and v ->> 'lamina_id' = 'h44-imp-rep'
+            and (v ->> 'gml_id')::uuid = pg_temp.c('N9') from res where k = 'imp_gml_rep')
+    and not exists (select 1 from laminas where id = 'h44-imp-rep')),
+  ('importador, primera pasada: 3 laminas nuevas, 2 existentes sin tocar (una inactiva), 4 vinculos, 2 grupos, 1 plan de Luis, corrida prototipo, 3 valores y 2 decisiones',
     (select v ->> 'repetida' = 'false'
-            and v -> 'conteos' = jsonb_build_object('laminas_creadas', 3, 'laminas_existentes', 1, 'vinculos', 4, 'grupos', 2,
+            and v -> 'conteos' = jsonb_build_object('laminas_creadas', 3, 'laminas_existentes', 2, 'vinculos', 4, 'grupos', 2,
                                                     'plan_luis_nuevos', 1, 'plan_luis_iguales', 0, 'plan_luis_reemplazados', 0,
                                                     'corrida_creada', true, 'valores', 3, 'decisiones', 2, 'decisiones_ya_importadas', 0)
        from res where k = 'imp1')
     and (select titulo = 'Polos H44' from laminas where id = 'h44-a')),
-  ('importador: omitidos con motivo (GML en otra lamina, titulo ya tomado, valores de lamina inexistente y de tienda no valida, decision huerfana, con versiones de la mesa, grupo desconocido, d_siguiente descuadrado)',
-    pg_temp.omit(pg_temp.rk('imp1')) = 'decision:h44-a:con_versiones_posteriores decision:h44-imp-choca:lamina_inexistente decision:h44-imp-otras:decision_invalida decision:h44-imp-otras:grupo_desconocido lamina:h44-imp-choca:gml_en_otra_lamina lamina:h44-imp-dup:lamina_duplicada valores:1:lamina_inexistente valores:1:tienda_no_valida'
+  ('importador: omitidos con motivo (GML en otra lamina, titulo ya tomado, valores de lamina inexistente y de tienda no valida, decision huerfana, con versiones de la mesa, grupo desconocido, d_siguiente descuadrado; I-4: lamina inactiva, lamina fuera del archivo, gml_ids distintos de la composicion; M-4: cifra con decimales)',
+    pg_temp.omit(pg_temp.rk('imp1')) = 'decision:h44-a5:lamina_inactiva decision:h44-a:con_versiones_posteriores decision:h44-b:lamina_fuera_del_archivo decision:h44-imp-choca:lamina_inexistente decision:h44-imp-mal:decision_invalida/valores decision:h44-imp-otras:decision_invalida/d_siguiente_valor decision:h44-imp-otras:grupo_desconocido decision:h44-imp-uno:decision_invalida/gml_fuera_de_lamina lamina:h44-imp-choca:gml_en_otra_lamina lamina:h44-imp-dup:lamina_duplicada valores:1:lamina_inexistente valores:1:tienda_no_valida'
+    and not exists (select 1 from decisiones_lamina where lamina_id in ('h44-a5', 'h44-b') and origen = 'prototipo')
+    and pg_temp.omit(pg_temp.rk('imp2')) = pg_temp.omit(pg_temp.rk('imp1'))
     and not exists (select 1 from laminas where id = 'h44-imp-dup')),
   ('R35: Otras sin mundo con sus GML resueltos; mal clasificado guardado con su destino; laminas con origen prototipo y luis_grupo',
     (select es_otras and mundo_id is null and origen = 'prototipo' from laminas where id = 'h44-imp-otras')
@@ -1022,7 +1169,7 @@ insert into r (caso, ok) values
     (select incluye_aperturas = 'desconocido' and origen = 'prototipo' and usuario_nombre = 'Admin H44' and fecha_archivo = date '2026-11-12'
        from plan_luis where luis_grupo = 'h44-imp-uno' and real_ytd = 80)),
   ('R21: la SEGUNDA pasada con lo mismo inserta 0 filas en las nueve tablas (repetida true, decisiones ya importadas 2, Luis igual 1)',
-    (select v ->> 'repetida' = 'true' and (v #>> '{conteos,laminas_creadas}')::integer = 0 and (v #>> '{conteos,laminas_existentes}')::integer = 4
+    (select v ->> 'repetida' = 'true' and (v #>> '{conteos,laminas_creadas}')::integer = 0 and (v #>> '{conteos,laminas_existentes}')::integer = 5
             and (v #>> '{conteos,vinculos}')::integer = 0 and (v #>> '{conteos,grupos}')::integer = 0 and (v #>> '{conteos,valores}')::integer = 0
             and (v #>> '{conteos,decisiones}')::integer = 0 and (v #>> '{conteos,decisiones_ya_importadas}')::integer = 2
             and (v #>> '{conteos,plan_luis_iguales}')::integer = 1 and (v #>> '{conteos,corrida_creada}') = 'false'
@@ -1037,6 +1184,9 @@ insert into r (caso, ok) values
             and jsonb_array_length(v -> 'gml') = 0 and (select bool_and(jsonb_array_length(t) = 9) from jsonb_array_elements(v -> 'v') t)
        from res where k = 'lc_proto')
     and (select jsonb_array_length(v -> 'v') = 1 and v -> 'laminas' = '["h44-imp-mal"]'::jsonb from res where k = 'lc_proto_mal')),
+  ('M-3 registrar: la corrida PROTOTIPO del importador no sirve para ajustar ni aprobar (sin_corrida); la motor activa si',
+    (select v ->> 'codigo' = 'sin_corrida' from res where k = 'd_corrida_proto')
+    and (select (v #>> '{decision,version}')::integer = 1 from res where k = 'd_corrida_motor_b')),
   ('mesa_estado_laminas de las importadas: aprobacion vigente de origen prototipo (uno) y ajustes sin aprobacion (mal)',
     (select (e #>> '{aprobacion,version}')::integer = 1 and e #>> '{aprobacion,origen}' = 'prototipo' and e #>> '{aprobacion,proyeccion_id}' is null
        from pg_temp.esta(pg_temp.rk('e_imp'), 'h44-imp-uno') e)
