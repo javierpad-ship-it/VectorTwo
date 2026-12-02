@@ -15,6 +15,12 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
+ * Actualizados A MANO el 2026-12-02 con la 0043 (M7 07i, `0.21.0 · M7 j`: seguimiento mensual), sin el generador (la 0043 se valido en
+ * local y la aplica el coordinador en `Vector2`): la tabla `revisiones_seguimiento` (de solo insercion, con FK a `proyecciones`,
+ * `generos`, `mundos`, `genero_mundo_linea` y `perfiles`, en `Relationships`) y la funcion `venta_seguimiento(p) -> Json`
+ * (`{ cargas, claves, grupos, u }`, ficha 07i 2.3). `devolver_cola_larga` cambia de cuerpo (S1 y S2) pero no de firma. Nada del
+ * `database.types.ts` del stash de «reaceptar» (abandonada). Al aplicarla en `Vector2`, compararlos con `generate_typescript_types`.
+ *
  * Actualizados A MANO el 2026-11-24 con la 0042 (M7 07h, entrega previa 0.20.0 · M7 i: devolver la cola larga heredada), sin el
  * generador (la 0042 se valido en local y la aplica el coordinador en `Vector2` despues de revisarla): `proyeccion_lote_filas.anterior`
  * (jsonb null), `proyeccion_lotes.deshace_lote_id` (uuid null, FK restrict a `proyeccion_lotes`, en `Relationships`) y la funcion
@@ -4292,6 +4298,111 @@ export type Database = {
           },
         ];
       };
+      revisiones_seguimiento: {
+        Row: {
+          accion: string;
+          activo: boolean;
+          ambito: string;
+          anio: number;
+          created_at: string;
+          diagnostico: string;
+          foto: Json;
+          genero_id: string | null;
+          gml_id: string | null;
+          hasta_ventana: string;
+          huella_cargas: string;
+          id: string;
+          mundo_id: string | null;
+          nota: string | null;
+          perfil_id: string | null;
+          proyeccion_id: string;
+          rol: string;
+          semaforo: string;
+          updated_at: string;
+          usuario_nombre: string;
+        };
+        Insert: {
+          accion: string;
+          activo?: boolean;
+          ambito: string;
+          anio: number;
+          created_at?: string;
+          diagnostico: string;
+          foto: Json;
+          genero_id?: string | null;
+          gml_id?: string | null;
+          hasta_ventana: string;
+          huella_cargas: string;
+          id?: string;
+          mundo_id?: string | null;
+          nota?: string | null;
+          perfil_id?: string | null;
+          proyeccion_id: string;
+          rol: string;
+          semaforo: string;
+          updated_at?: string;
+          usuario_nombre: string;
+        };
+        Update: {
+          accion?: string;
+          activo?: boolean;
+          ambito?: string;
+          anio?: number;
+          created_at?: string;
+          diagnostico?: string;
+          foto?: Json;
+          genero_id?: string | null;
+          gml_id?: string | null;
+          hasta_ventana?: string;
+          huella_cargas?: string;
+          id?: string;
+          mundo_id?: string | null;
+          nota?: string | null;
+          perfil_id?: string | null;
+          proyeccion_id?: string;
+          rol?: string;
+          semaforo?: string;
+          updated_at?: string;
+          usuario_nombre?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "revisiones_seguimiento_genero_id_fkey";
+            columns: ["genero_id"];
+            isOneToOne: false;
+            referencedRelation: "generos";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "revisiones_seguimiento_gml_id_fkey";
+            columns: ["gml_id"];
+            isOneToOne: false;
+            referencedRelation: "genero_mundo_linea";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "revisiones_seguimiento_mundo_id_fkey";
+            columns: ["mundo_id"];
+            isOneToOne: false;
+            referencedRelation: "mundos";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "revisiones_seguimiento_perfil_id_fkey";
+            columns: ["perfil_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "revisiones_seguimiento_proyeccion_id_fkey";
+            columns: ["proyeccion_id"];
+            isOneToOne: false;
+            referencedRelation: "proyecciones";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       tiendas: {
         Row: {
           activo: boolean;
@@ -5149,6 +5260,12 @@ export type Database = {
         Returns: Json;
       };
       devolver_cola_larga: {
+        Args: {
+          p: Json;
+        };
+        Returns: Json;
+      };
+      venta_seguimiento: {
         Args: {
           p: Json;
         };

@@ -21,7 +21,7 @@ Eres el documentador de Vector2. Escribes en español, claro y breve, para dos l
 
 - Documenta lo que **existe**, no lo que se planea, salvo en `PLAN.md`, donde el estado lo deja claro.
 - Si la implementación se apartó de la especificación, la ficha del módulo lo dice en una nota "Cambios respecto a la especificación" y la decisión va a `DECISIONES.md`.
-- Sube `APP_VERSION` en `src/lib/version.ts` cuando cierre un módulo (`0.1.0 · M0` → `0.2.0 · M1`…).
+- Sube `APP_VERSION` en `src/lib/version.ts` cuando cierre un módulo (`0.1.0 · M0` → `0.2.0 · M1`…). En el mismo cambio actualiza las pruebas estáticas que fijan la versión vigente (`grep -rn 'APP_VERSION = "' tests/`: hoy `tests/curvas.estatico.test.ts` y `tests/proyeccion.pantalla.estatico.test.ts`) y corre `npx vitest run` sobre ellas.
 - Nada de datos reales de Lukers (ventas, costos, márgenes) en ningún documento del repo.
 - Sin emojis en el cuerpo del texto; solo los tres de estado en tablas de `PLAN.md`.
 - Un párrafo corto vale más que una lista de diez viñetas vagas. Escribe el porqué, no solo el qué.

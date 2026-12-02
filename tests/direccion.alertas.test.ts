@@ -22,6 +22,7 @@ import {
   alertaComparadaDistintaK,
   alertaConcentracion,
   alertaDatosMasNuevos,
+  alertaDesvioSeguimiento,
   alertaDistintaDeAprobada,
   alertaFactorProvisional,
   alertaMarcaEstimada,
@@ -423,6 +424,40 @@ describe("cada alerta (puro)", () => {
     const a = (codigo: CodigoAlerta, nivel: "importante" | "info", detalle = ""): AlertaApi => ({ codigo, nivel, alcance: "proyeccion", titulo: "", detalle, cifras: {}, enlace: null });
     const ordenadas = ordenarAlertas([a("datos_mas_nuevos", "info"), a("sin_curva", "importante"), a("anomalia_crecimiento", "info", "1"), a("contra_tendencia", "info"), a("anomalia_crecimiento", "info", "2"), a("contra_tendencia", "importante")]);
     expect(ordenadas.map((x) => `${x.nivel}:${x.codigo}${x.detalle}`)).toEqual(["importante:contra_tendencia", "importante:sin_curva", "info:contra_tendencia", "info:anomalia_crecimiento1", "info:anomalia_crecimiento2", "info:datos_mas_nuevos"]);
-    expect(new Set(ORDEN_ALERTAS).size).toBe(20);
+    expect(new Set(ORDEN_ALERTAS).size).toBe(21);
+    expect(ORDEN_ALERTAS[0]).toBe("desvio_seguimiento");
+  });
+});
+
+describe("07i §3.6 · `desvio_seguimiento`", () => {
+  const ok = { estado: "ok" as const, referencia_id: "ref", referencia_nombre: "Cierre sep 2026", k_prima: "2026-11", hasta_ventana: "2026-11", meses: ["2026-10", "2026-11"], alertas: 6, sin_revisar: 4, rojas_sin_revisar: 1 };
+
+  it("nada sin resumen, con un resumen que no es `ok`, sin alertas o si la proyección mostrada no es la referencia del seguimiento", () => {
+    expect(alertaDesvioSeguimiento(null, "ref")).toEqual([]);
+    for (const estado of ["sin_referencia", "ventana_vacia", "anio_terminado", "no_disponible"] as const) expect(alertaDesvioSeguimiento({ estado }, "ref")).toEqual([]);
+    expect(alertaDesvioSeguimiento(ok, "otra")).toEqual([]);
+    expect(alertaDesvioSeguimiento({ ...ok, alertas: 0, sin_revisar: 0, rojas_sin_revisar: 0 }, "ref")).toEqual([]);
+  });
+
+  it("importante con alertas sin revisar: título, detalle con los meses y el umbral, cifras y enlace a Seguimiento mensual", () => {
+    expect(alertaDesvioSeguimiento(ok, "ref")).toEqual([
+      {
+        codigo: "desvio_seguimiento",
+        nivel: "importante",
+        alcance: "proyeccion",
+        titulo: "4 desvíos del plan sin revisar",
+        detalle: "Con la venta de oct–nov 2026, 4 líneas o grupos se apartan más de 5 % del plan (1 en rojo). Revísalos en Seguimiento mensual.",
+        cifras: { sin_revisar: 4, rojas_sin_revisar: 1, alertas: 6, hasta_ventana: "2026-11" },
+        enlace: "/planificacion/seguimiento",
+      },
+    ]);
+    expect(alertaDesvioSeguimiento({ ...ok, sin_revisar: 1, meses: ["2026-10"] }, "ref")[0]).toMatchObject({ titulo: "1 desvío del plan sin revisar", detalle: expect.stringContaining("Con la venta de oct 2026, 1 línea o grupo se aparta") });
+  });
+
+  it("info con todas revisadas; va primera entre las de su nivel (ORDEN_ALERTAS)", () => {
+    const [a] = alertaDesvioSeguimiento({ ...ok, sin_revisar: 0, rojas_sin_revisar: 0 }, "ref");
+    expect(a).toMatchObject({ nivel: "info", titulo: "Desvíos del plan revisados", enlace: "/planificacion/seguimiento" });
+    const otra = { codigo: "contra_tendencia" as const, nivel: "info" as const, alcance: "proyeccion" as const, titulo: "", detalle: "", cifras: {}, enlace: null };
+    expect(ordenarAlertas([otra, a]).map((x) => x.codigo)).toEqual(["desvio_seguimiento", "contra_tendencia"]);
   });
 });

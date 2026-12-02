@@ -352,3 +352,49 @@ describe("M14: /api/direccion (guards reales)", () => {
     expect(estado.tablasTocadas).toEqual([]);
   });
 });
+
+/**
+ * 07i: el seguimiento mensual (`/api/seguimiento/*`). Las cinco lecturas y el `POST` de revisiones son de `requirePlanner` (el comprador no ve
+ * Planificación). Con los guards REALES: ni el 401 ni el 403 tocan ninguna tabla de datos; con la consulta o el cuerpo mal formados, 400 antes de leer.
+ */
+describe("07i: /api/seguimiento (guards reales)", () => {
+  const LECTURAS = ["", "opciones", "detalle", "resumen", "revisiones"] as const;
+  const archivo = (ruta: string) => path.join(API, "seguimiento", ruta, "route.ts");
+  const modulo = async (ruta: string) => (await import(/* @vite-ignore */ archivo(ruta))) as Record<string, (r: NextRequest) => Promise<Response>>;
+  const leer = async (ruta: string, consulta = "") => (await modulo(ruta)).GET(new NextRequest(`http://localhost/api/seguimiento${ruta ? `/${ruta}` : ""}${consulta}`));
+  const revisar = async (cuerpo = "{}") =>
+    (await modulo("revisiones")).POST(new NextRequest("http://localhost/api/seguimiento/revisiones", { method: "POST", body: cuerpo, headers: { "content-type": "application/json" } }));
+
+  it("seis handlers con `requirePlanner` como primera sentencia; el `POST` de revisiones está en el recorrido de escrituras", () => {
+    for (const ruta of LECTURAS) {
+      const cuerpo = cuerpoDeFuncion(limpiar(readFileSync(archivo(ruta), "utf8")), "GET");
+      expect(primeraSentencia(cuerpo ?? ""), ruta).toMatchObject({ tipo: "guard", guard: "requirePlanner" });
+    }
+    const post = cuerpoDeFuncion(limpiar(readFileSync(archivo("revisiones"), "utf8")), "POST");
+    expect(primeraSentencia(post ?? "")).toMatchObject({ tipo: "guard", guard: "requirePlanner" });
+    expect(CASOS.filter((c) => c.ruta.startsWith("seguimiento/")).map((c) => `${c.metodo} ${c.ruta}`)).toEqual(["POST seguimiento/revisiones/route.ts"]);
+  });
+
+  it("sin sesión, 401; el comprador, 403; ninguno toca datos", async () => {
+    estado.user = null;
+    for (const ruta of LECTURAS) expect((await leer(ruta, `?referencia=${UUID}&gml_id=${UUID}`)).status, ruta).toBe(401);
+    expect((await revisar()).status).toBe(401);
+    estado.user = { id: "u1", email: "c@ejemplo.pe" };
+    estado.rol = "comprador";
+    for (const ruta of LECTURAS) expect((await leer(ruta, `?referencia=${UUID}&gml_id=${UUID}`)).status, ruta).toBe(403);
+    expect((await revisar()).status).toBe(403);
+    expect(estado.tablasTocadas).toEqual([]);
+  });
+
+  it("admin y planner pasan el guard: consulta o cuerpo mal formados → 400 antes de leer datos", async () => {
+    estado.user = { id: "u1", email: "c@ejemplo.pe" };
+    for (const rol of ["admin", "planner"]) {
+      estado.rol = rol;
+      expect((await leer("", "?segmento=otra-cosa")).status, rol).toBe(400);
+      expect((await leer("detalle", "?gml_id=no-es-uuid")).status, rol).toBe(400);
+      expect((await leer("revisiones", "")).status, rol).toBe(400);
+      expect((await revisar()).status, rol).toBe(400);
+      expect(estado.tablasTocadas, rol).toEqual([]);
+    }
+  });
+});

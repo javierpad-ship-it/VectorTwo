@@ -120,6 +120,21 @@ export function leerFilasDeLotesDb(db: Db, loteIds: readonly string[]): Promise<
   );
 }
 
+/**
+ * 07g §13.1 S2 (`0.21.0`): de unos ids de perfil, los que todavía existen en `perfiles` (solo lectura). El «Deshacer» de la cola larga restaura
+ * `decidido_por_id = null` (con el nombre) cuando el autor de la decisión fotografiada se borró, como hace `devolver_cola_larga` en SQL.
+ */
+export async function leerPerfilesExistentesDb(db: Db, ids: readonly string[]): Promise<Resultado<Set<string>>> {
+  const unicos = [...new Set(ids)].sort();
+  const existentes = new Set<string>();
+  for (let i = 0; i < unicos.length; i += 200) {
+    const { data, error } = await db.from("perfiles").select("id").in("id", unicos.slice(i, i + 200));
+    if (error) return { data: existentes, error };
+    for (const f of data ?? []) existentes.add(f.id);
+  }
+  return { data: existentes, error: null };
+}
+
 // ─── `devolver_cola_larga(p)` (ficha 07h §8.1 b, migración 0042) ───
 
 /** La cabecera de un lote `devolver_cola_larga` o `revertir_cola_larga`. */

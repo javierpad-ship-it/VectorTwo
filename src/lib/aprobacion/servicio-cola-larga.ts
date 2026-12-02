@@ -26,6 +26,7 @@ import {
   leerFilasDeLotesDb,
   leerLoteDb,
   leerLotesDeConfirmacionDb,
+  leerPerfilesExistentesDb,
   type FilaColaLargaPayload,
   type LoteDb,
   type PayloadColaLarga,
@@ -54,7 +55,7 @@ import {
   type Completas,
   type Escenario,
 } from "./servicio";
-import type { CandidataColaLargaApi, ColaLargaDevolverApi, NoSeTocaColaLargaApi, PendientesCierreApi, ResultadoDevolverApi, ResultadoLoteApi } from "./tipos-api";
+import type { CandidataColaLargaApi, ColaLargaDevolverApi, NoSeTocaColaLargaApi, PendientesCierreApi, ResultadoDevolverApi, ResultadoFilaLoteApi, ResultadoLoteApi } from "./tipos-api";
 
 /**
  * Devolver a la propuesta la cola larga decidida «tal cual» y deshacerlo (ficha 07h §8.1 b, RP5–RP7; `0.20.0 · M7 i`). Comparte con 07g la lectura de la proyección,
@@ -150,7 +151,14 @@ function tiendasDe(e: Escenario, completas: Completas, raw: FilaConAnios): FilaM
 
 const COLUMNAS_DECISION_RESTAURADA = ["decidido", "origen", "nota", "propuesta_al_decidir", "decidido_por_id", "decidido_por_nombre", "decidido_at", "decision_lote_id", "decision_ia_fila_id"] as const;
 
-type Evaluacion = { plan: FilaPlanificada[]; registros: Map<string, RegistroAEscribir[]>; propuestoDespues: Map<string, number | null>; huella: string };
+type Evaluacion = {
+  plan: FilaPlanificada[];
+  registros: Map<string, RegistroAEscribir[]>;
+  propuestoDespues: Map<string, number | null>;
+  huella: string;
+  /** S2: filas cuyo «Deshacer» restaura `decidido_por_id = null` porque el perfil del autor ya no existe. */
+  autorBorrado: Set<string>;
+};
 
 /**
  * Aplica en memoria cada fila aplicada (`devolver`: `aplicarDecision` con `decidido = null`; deshacer: `restaurarDecision` con la foto) sobre `modelos` y arma los
@@ -165,8 +173,11 @@ function evaluar(a: {
   modelos: ReadonlyMap<string, FilaModelo>;
   /** Solo al deshacer: `fila_id → foto`. */
   anteriores?: ReadonlyMap<string, AnteriorDecision>;
+  /** Solo al deshacer (S2): los perfiles de las fotos que todavía existen. */
+  perfilesExistentes?: ReadonlySet<string>;
 }): Evaluacion {
   const { e, anio, completas } = a;
+  const autorBorrado = new Set<string>();
   const registros = new Map<string, RegistroAEscribir[]>();
   const propuestoDespues = new Map<string, number | null>();
   const rechazadas = new Map<string, "fila_no_encontrada" | "fila_inactiva">();
@@ -197,6 +208,11 @@ function evaluar(a: {
         set = setDe(payloadAnioDecision(p.fila_id, w.registro, ant.decidido_por_id, ant.decision_ia_fila_id, ant.decision_lote_id) as Record<string, unknown>, true);
         // RP7: la función exige EXACTAMENTE la foto en las nueve columnas (incluido el `decision_lote_id` de 07g que tenía).
         for (const k of COLUMNAS_DECISION_RESTAURADA) set[k] = ant[k];
+        // S2 (07g §13.1): si el perfil del autor ya no existe, `decidido_por_id = null` con su nombre (lo que la función acepta en ese caso, en vez del 23503).
+        if (ant.decidido_por_id !== null && a.perfilesExistentes && !a.perfilesExistentes.has(ant.decidido_por_id)) {
+          set.decidido_por_id = null;
+          autorBorrado.add(p.fila_id);
+        }
       } else set = setDe(payloadAnioDecision(p.fila_id, w.registro, null, null, null) as Record<string, unknown>, true);
       lista.push({ id: dbReg.id, updated_at_esperado: dbReg.updated_at, objetivo: w.objetivo, set });
     }
@@ -210,7 +226,14 @@ function evaluar(a: {
   const huella = huellaSimulacionColaLarga(
     plan.map((p) => ({ fila_id: p.fila_id, anio: p.anio, gm_clave: p.gm_clave, resultado: p.resultado, codigo: p.codigo, valor: p.valor, decidido_esperado: p.decidido_esperado, propuesto_despues: propuestoDespues.get(p.fila_id) ?? null }))
   );
-  return { plan, registros, propuestoDespues, huella };
+  return { plan, registros, propuestoDespues, huella, autorBorrado };
+}
+
+/** S2: marca `autor_borrado: true` en las líneas aplicadas cuyo autor restaurado ya no existe (en todas las listas de la respuesta). */
+function conAutorBorrado(r: ResultadoLoteApi, autorBorrado: ReadonlySet<string>): ResultadoLoteApi {
+  if (autorBorrado.size === 0) return r;
+  const marcar = (f: ResultadoFilaLoteApi): ResultadoFilaLoteApi => (f.resultado === "aplicada" && autorBorrado.has(f.fila_id) ? { ...f, autor_borrado: true } : f);
+  return { ...r, filas: r.filas.map(marcar), mayores_unidades: r.mayores_unidades.map(marcar), mayores_brechas: r.mayores_brechas.map(marcar) };
 }
 
 function pendientesDe(e: Escenario, anio: number, plan: readonly FilaPlanificada[]): PendientesCierreApi {
@@ -478,10 +501,14 @@ export async function deshacerColaLarga(e: Escenario, lote: LoteDb, o: Parametro
   const plan = planificarDeshacerColaLarga({ anio: lote.anio, lineas, seleccion: o.filas, yaRevertidas, filas });
   const anteriores = new Map<string, AnteriorDecision>();
   for (const l of lineas) if (l.fila_id && l.anterior) anteriores.set(l.fila_id, l.anterior);
-  const ev = evaluar({ e, anio: lote.anio, plan, completas, modelos: completas.modelos, anteriores });
+  // S2: qué autores de las fotos siguen existiendo (la función SQL hace la misma comprobación con el perfil bloqueado).
+  const autores = [...anteriores.values()].flatMap((x) => (x.decidido_por_id ? [x.decidido_por_id] : []));
+  const perfiles = autores.length > 0 ? await leerPerfilesExistentesDb(d, autores) : { data: new Set<string>(), error: null };
+  if (perfiles.error) return fallaDb(perfiles.error, "cola larga: leer los autores de las decisiones a restaurar");
+  const ev = evaluar({ e, anio: lote.anio, plan, completas, modelos: completas.modelos, anteriores, perfilesExistentes: perfiles.data });
   const pendientes = pendientesDe(e, lote.anio, ev.plan);
 
-  if (o.simular) return listo(simulado(ev, pendientes));
+  if (o.simular) return listo(conAutorBorrado(simulado(ev, pendientes), ev.autorBorrado));
   if (o.huella_simulacion !== undefined && o.huella_simulacion !== ev.huella) {
     return fallaConCodigo("El resultado cambió desde que lo revisaste: vuelve a simular y revisa el resumen.", 409, "simulacion_distinta");
   }
@@ -509,7 +536,8 @@ export async function deshacerColaLarga(e: Escenario, lote: LoteDb, o: Parametro
     },
     filas: filasPayload(ev),
   };
-  return escribir(e, payload, ev, pendientes);
+  const escrito = await escribir(e, payload, ev, pendientes);
+  return escrito.respuesta ? escrito : listo(conAutorBorrado(escrito.data, ev.autorBorrado));
 }
 
 /**

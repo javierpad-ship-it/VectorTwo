@@ -4,6 +4,7 @@ import { ETIQUETA_ROL, type Rol } from "@/lib/auth/roles";
 import { puedeVerRuta } from "@/lib/nav";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { AvisoSeguimiento } from "@/components/seguimiento/aviso-seguimiento";
 
 type Modulo = {
   id: string;
@@ -104,6 +105,9 @@ export default async function InicioPage() {
           Entraste como <strong>{rol}</strong>. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.
         </p>
       </div>
+
+      {/* 07i (§4.3): desvíos del plan sin revisar en el seguimiento mensual, solo para quien puede abrirlo (admin y planner). */}
+      {r.estado === "ok" && puedeVerRuta(r.rol, "/planificacion/seguimiento") && <AvisoSeguimiento />}
 
       <Card titulo="Fase 1 · Cimientos y maestros">
         <ListaModulos modulos={MODULOS} rol={r.estado === "ok" ? r.rol : null} />

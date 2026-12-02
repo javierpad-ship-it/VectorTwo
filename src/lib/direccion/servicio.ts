@@ -1,19 +1,18 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { errorConCodigo, errorConDetalle } from "@/lib/api/respuestas";
-import { CODIGO_LECTURA_LENTA } from "@/lib/api/plazos";
+import { errorConDetalle } from "@/lib/api/respuestas";
 import { leerVersionesDeAnio } from "@/lib/crecimientos/consultas";
-import { hastaPorDefecto } from "@/lib/curvas/anios";
 import { leerCargasPublicadas } from "@/lib/curvas/consultas";
 import { huellaCargas } from "@/lib/curvas/huellas";
-import { planHorizonte } from "@/lib/flujo/filas";
 import { leerCrecimientos, leerTiendasProyeccion, listarProyeccionesDb, type ProyeccionDb } from "@/lib/proyeccion/consultas";
 import { calculoEnCurso, MENSAJE_CALCULO_EN_CURSO_PROYECCION } from "@/lib/proyeccion/reglas";
 import { falla, fallaDb, fallaMensaje, listo, parametrosDe, sello, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import type { ResumenProyeccion } from "@/lib/proyeccion/tipos-api";
+import { resumenParaTablero } from "@/lib/seguimiento/servicio";
 import { hoyLima } from "@/lib/tiendas/estado";
 import { aAprobacionApi, aBreve, armarResumen, diferenciaConAprobada, estadoBreve, estadoDeProyeccion } from "./aprobacion";
 import { CacheDireccion, claveCanonica } from "./cache";
-import { MAX_LECTURAS_VENTA, MENSAJE_COLA_LLENA, MENSAJE_COLA_LLENA_APROBAR, PLAZO_COLA_VENTA_MS, REINTENTAR_TRAS_S, Semaforo } from "./semaforo";
+import { proyeccionQueUsaCompras } from "./por-defecto";
+import { MENSAJE_COLA_LLENA, MENSAJE_COLA_LLENA_APROBAR, PLAZO_COLA_VENTA_MS, respuestaColaLlena, semaforoVenta } from "./semaforo";
 import {
   leerAprobacionesDeProyeccion,
   leerAprobacionesLigeras,
@@ -79,12 +78,8 @@ const cacheProyeccion = new CacheDireccion<TableroProyeccionSql>();
 const cacheVenta = new CacheDireccion<TableroVentaSql>();
 const cacheTendencia = new CacheDireccion<TableroVentaTendenciaSql>();
 
-/**
- * T3 (seguridad): a lo sumo `MAX_LECTURAS_VENTA` lecturas de `tablero_venta` a la vez en el proceso (venta del recorte, venta sin filtros y
- * tendencia). El permiso se pide DENTRO del cargador de la caché: las peticiones con la misma clave comparten el vuelo único y cuentan una vez, y lo
- * que sale de la caché no pide permiso.
- */
-export const semaforoVenta = new Semaforo(MAX_LECTURAS_VENTA);
+/** El semáforo de las lecturas de venta y la respuesta `503` viven en `semaforo.ts` (los comparte el seguimiento, 07i); se reexportan aquí. */
+export { proyeccionQueUsaCompras, respuestaColaLlena, semaforoVenta };
 
 /** Marca de «la cola no dejó entrar a tiempo» (no es un error de la base). */
 const COLA_LLENA = { cola_llena: true } as const;
@@ -94,13 +89,6 @@ const esColaLlena = (e: unknown): e is typeof COLA_LLENA => e === COLA_LLENA;
 async function conCupoVenta<T, E>(leer: () => PromiseLike<{ data: T | null; error: E | null }>): Promise<{ data: T | null; error: E | typeof COLA_LLENA | null }> {
   const r = await semaforoVenta.conPermiso(PLAZO_COLA_VENTA_MS, leer);
   return r.cupo ? r.valor : { data: null, error: COLA_LLENA };
-}
-
-/** `503 lectura_lenta` con `Retry-After`: la misma respuesta que una lectura que se cortó por tiempo, para que la pantalla ofrezca reintentar. */
-export function respuestaColaLlena(mensaje: string = MENSAJE_COLA_LLENA) {
-  const r = errorConCodigo(mensaje, 503, CODIGO_LECTURA_LENTA);
-  r.headers.set("Retry-After", String(REINTENTAR_TRAS_S));
-  return r;
 }
 
 /** Solo para pruebas. */
@@ -173,10 +161,7 @@ async function leerPanorama(d: Db): Promise<Salida<Panorama>> {
   if (cargas.error) return fallaDb(cargas.error, "dirección: leer los meses publicados");
   const proyecciones = lista.data.filter((p) => p.activo !== false);
   const hoy = hoyLima();
-  const ultimoPublicado = hastaPorDefecto(Object.keys(cargas.data), hoy);
-  const cerradas = proyecciones.filter((p) => p.estado === "cerrada");
-  const plan = ultimoPublicado === null ? null : planHorizonte(ultimoPublicado, cerradas.map((p) => p.anio_en_curso));
-  const usaCompras = plan ? (cerradas.find((p) => p.anio_en_curso === plan.anio_cerrada) ?? null) : null;
+  const { ultimoPublicado, usaCompras } = proyeccionQueUsaCompras(proyecciones, Object.keys(cargas.data), hoy);
   const enTrabajo = proyecciones.find((p) => p.estado === "en_trabajo") ?? null;
   const porDefecto: Panorama["porDefecto"] = usaCompras ? { proyeccion: usaCompras, motivo: "usa_compras" } : enTrabajo ? { proyeccion: enTrabajo, motivo: "en_trabajo_mas_reciente" } : null;
   return listo({ proyecciones, cargas: cargas.data, ultimoPublicado, hoy, usaCompras, porDefecto });
@@ -485,13 +470,17 @@ export async function leerTablero(f: FiltrosTableroApi, esAdmin: boolean): Promi
   });
   const ventaSinFiltros = sinFiltros && !conjunto.recortado;
 
-  const [recorteR, totalR, ventaR, ventaTotalR, aprobacionesR] = await Promise.all([
+  const [recorteR, totalR, ventaR, ventaTotalR, aprobacionesR, seguimiento] = await Promise.all([
     docProyeccion(d, p.id, paramsRecorte),
     // Sin filtros de producto el documento del recorte ES el de la proyección entera (`por_gm` y `anios` no dependen del desglose).
     sinFiltros ? Promise.resolve(null) : docProyeccion(d, p.id, {}),
     docVenta(d, paramsVenta, llaves),
     ventaSinFiltros ? Promise.resolve(null) : docVenta(d, sinNulos({ proyeccion_id: p.id, desde: rango.desde, hasta: rango.hasta, k: proyeccion.k, k_prima: rango.k_prima }), llaves),
     leerAprobacionesDeProyeccion(d, p.id),
+    // 07i §3.6: el resumen del seguimiento solo si su árbol ya está en la caché (nunca dispara una lectura de venta; `null` si no está o falla).
+    panorama.usaCompras?.id === p.id
+      ? resumenParaTablero(d, { usaCompras: panorama.usaCompras, cargas: panorama.cargas, ultimoPublicado: panorama.ultimoPublicado, huellaMaestros: m.huella })
+      : Promise.resolve(null),
   ]);
   if (recorteR.respuesta) return falla(recorteR.respuesta);
   if (totalR?.respuesta) return falla(totalR.respuesta);
@@ -535,6 +524,7 @@ export async function leerTablero(f: FiltrosTableroApi, esAdmin: boolean): Promi
       aprobaciones: aprobacionesR.data,
       ultimaAprobada: ultimaAprobada ? { fila: ultimaAprobada, proyeccion_nombre: nombreDeUltima } : null,
       puedeAprobar: esAdmin,
+      seguimiento,
     }),
     sin_comparada: sinComparada,
   });

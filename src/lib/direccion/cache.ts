@@ -81,6 +81,15 @@ export class CacheDireccion<T> {
     }
   }
 
+  /**
+   * 07i §3.4: el valor guardado de `clave` si está y no caducó, o `null`. No carga nada, no se suma a una lectura en curso y no cambia el orden de
+   * descarte (mirar no es usar): lo usa el tablero de dirección para pintar la alerta del seguimiento sin disparar nunca una lectura de venta.
+   */
+  consultar(clave: string, ahora: () => number = Date.now): T | null {
+    const hay = this.guardado.get(clave);
+    return hay && hay.expira > ahora() ? hay.valor : null;
+  }
+
   private guardar(clave: string, valor: T, expira: number): void {
     this.guardado.delete(clave);
     this.guardado.set(clave, { valor, expira });

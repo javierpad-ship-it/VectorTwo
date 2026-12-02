@@ -53,6 +53,14 @@ class ErrorLote extends Error {
 }
 
 const nulo = (v: unknown) => (v === undefined ? null : v);
+/**
+ * S2 (07g §13.1, migración 0043): al deshacer, el `decidido_por_id` que se acepta es el de la foto si su perfil existe y `null` si se borró (un null con el
+ * perfil vivo, o el id con el perfil borrado, siguen siendo DC007).
+ */
+const porEsperado = (anterior: Fila): unknown => {
+  const id = nulo(anterior.decidido_por_id);
+  return id !== null && tabla("perfiles").some((x) => x.id === id) ? id : null;
+};
 /** Compara como timestamptz cuando los dos son fechas válidas (la función compara ya tipado). */
 const igual = (a: unknown, b: unknown): boolean => {
   if (nulo(a) === nulo(b)) return true;
@@ -136,7 +144,9 @@ function devolver(p: { lote: LotePayload; filas: FilaPayload[] }): { data: unkno
           if (DECISION.some((c) => !(c in r.set))) throw new ErrorLote("DC007", "payload_invalido: el set del objetivo lleva las nueve columnas de decision");
           if (lote.tipo === "devolver_cola_larga") {
             if (DECISION.some((c) => r.set[c] !== null)) throw new ErrorLote("DC007", "payload_invalido: devolver deja las columnas de decision en null");
-          } else if (DECISION.some((c) => !igual(r.set[c], (anterior as Fila)[c]))) throw new ErrorLote("DC007", "payload_invalido: deshacer restaura exactamente la decision de anterior");
+          } else if (DECISION.some((c) => !igual(r.set[c], c === "decidido_por_id" ? porEsperado(anterior as Fila) : (anterior as Fila)[c]))) {
+            throw new ErrorLote("DC007", "payload_invalido: deshacer restaura exactamente la decision de anterior");
+          }
         } else if ([...DECISION, "crecimiento_pct"].some((c) => c in r.set)) throw new ErrorLote("DC007", "payload_invalido: un registro no objetivo no lleva columnas de decision");
         const a = delProy(r.id);
         if (!a) {

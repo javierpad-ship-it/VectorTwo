@@ -30,10 +30,12 @@ const LECTURAS = new Set([
   // M14 (tablero de dirección): las dos agregaciones pesadas. `huella_proyeccion` (≈ 30 ms) va sin plazo y `registrar_aprobacion_direccion` es escritura.
   "tablero_proyeccion",
   "tablero_venta",
+  // 07i (seguimiento mensual): la venta de la ventana y del mismo periodo del año anterior.
+  "venta_seguimiento",
 ]);
 
 describe("plazo de 7,5 s: solo en lecturas", () => {
-  it("cada `.abortSignal(` cuelga de un `.rpc(` de la lista de lecturas, y las 13 la llevan", () => {
+  it("cada `.abortSignal(` cuelga de un `.rpc(` de la lista de lecturas, y las 14 la llevan", () => {
     const usados = new Set<string>();
     let total = 0;
     for (const f of src) {
@@ -43,7 +45,7 @@ describe("plazo de 7,5 s: solo en lecturas", () => {
         usados.add(m[1]);
       }
     }
-    expect(total).toBe(13); // una por función
+    expect(total).toBe(14); // una por función
     expect([...usados].sort()).toEqual([...LECTURAS].sort());
   });
   it("ninguna escritura lleva plazo ni `AbortSignal.timeout` (solo la IA lo usa, fuera de la base)", () => {

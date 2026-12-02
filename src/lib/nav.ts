@@ -72,6 +72,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/planificacion/curvas-estacionalidad", label: "Crecimiento por GM", pestana: "genero-mundo" },
       // M7: proyección anual de unidades (año en curso y año siguiente). Solo admin y planner, como toda la sección.
       { href: "/planificacion/proyeccion", label: "Proyección de unidades" },
+      // 07i: seguimiento mensual del año en curso contra la proyección cerrada que usa Compras, con alertas de desvío que se revisan. Solo admin y planner.
+      { href: "/planificacion/seguimiento", label: "Seguimiento mensual" },
       // M14: tablero con el que dirección aprueba la proyección (solo lectura salvo la decisión). Admin y planner lo ven; solo el admin decide
       // (el botón se oculta al planner y la API lo exige con requireAdmin). El comprador no entra (decisión 113).
       { href: "/planificacion/aprobacion-direccion", label: "Aprobación de dirección" },

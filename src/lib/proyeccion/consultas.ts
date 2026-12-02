@@ -153,7 +153,7 @@ export async function eliminarProyeccionCondicional(db: Db, id: string, limiteIs
  * escriben (la aprobación en bloque con las filas de `Y+1`, que no recalculan nada desde el histórico): el registro completo con su `updated_at`, `decision_lote_id`
  * y `decision_ia_fila_id`.
  */
-export type ColumnasFilas = "ligeras" | "cerrada" | "previas" | "completas" | "decision" | "decision_historico";
+export type ColumnasFilas = "ligeras" | "cerrada" | "previas" | "completas" | "decision" | "decision_historico" | "seguimiento";
 
 /** Sin `historico`: lo que leen `matriz`, `mensual` y el contrato de M8. */
 export const COLUMNAS_FILA_LIGERA =
@@ -177,6 +177,8 @@ const COLUMNAS_FILA: Record<ColumnasFilas, string> = {
   completas: "*",
   decision: COLUMNAS_FILA_DECISION,
   decision_historico: `${COLUMNAS_FILA_DECISION}, ${COLUMNAS_HISTORICO_DECISION}`,
+  // 07i: lo justo para el plan de la ventana y el ritmo (curva y φ de la fila; meses, origen y método del registro). Sin `historico` ni `participaciones`.
+  seguimiento: "id, clave, tienda_id, gml_id, equivalencia_id, agrupacion_marca_id, nivel_proyectado, temporada, curva, factores_mes, activo",
 };
 const COLUMNAS_ANIO: Record<ColumnasFilas, string> = {
   ligeras: COLUMNAS_ANIO_LIGERA,
@@ -185,6 +187,7 @@ const COLUMNAS_ANIO: Record<ColumnasFilas, string> = {
   completas: "*",
   decision: "*",
   decision_historico: "*",
+  seguimiento: "id, fila_id, anio, bloque, subbloque, vendido, propuesto, decidido, metodo, meses, origen_meses, activo",
 };
 
 export type OpcionesFilas = {
@@ -427,6 +430,20 @@ export async function leerFuentesDeLote(db: Db, filaIds: readonly string[]): Pro
 
 export function leerTiendasProyeccion(db: Db, proyeccionId: string) {
   return leerTodo<TiendaPyDb>((d, h) => db.from("proyeccion_tiendas").select("*").eq("proyeccion_id", proyeccionId).order("tienda_id").order("anio").range(d, h));
+}
+
+/** 07i: los registros activos de tienda de un año (fecha y rampa con que se calculó la referencia), sin el resto de columnas. Solo lectura. */
+export function leerTiendasSeguimiento(db: Db, proyeccionId: string, anio: number) {
+  return leerTodo<Pick<TiendaPyDb, "tienda_id" | "anio" | "bloque" | "subbloque" | "fecha_usada" | "rampa" | "activo">>((d, h) =>
+    db
+      .from("proyeccion_tiendas")
+      .select("tienda_id, anio, bloque, subbloque, fecha_usada, rampa, activo")
+      .eq("proyeccion_id", proyeccionId)
+      .eq("anio", anio)
+      .eq("activo", true)
+      .order("tienda_id")
+      .range(d, h)
+  );
 }
 
 export async function upsertTiendasProyeccion(db: Db, filas: readonly TablesInsert<"proyeccion_tiendas">[]) {

@@ -5,6 +5,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { FactorApi, ProyeccionApi } from "@/lib/proyeccion/tipos-api";
 import { AvisoDireccion } from "@/components/direccion/aviso-direccion";
+import { AvisoSeguimiento } from "@/components/seguimiento/aviso-seguimiento";
 import { BadgeEstadoProyeccion } from "./comunes";
 import { textoCerradaMetodoAnterior } from "./crecimientos-vista";
 import { avisosFactorCabecera } from "./factores-vista";
@@ -129,6 +130,8 @@ export function CabeceraProyeccion({
 
       {/* M14 (§4.11): estado de la aprobación de dirección. Solo avisa: no cambia ninguna acción de la proyección. La página es de admin y planner. */}
       <AvisoDireccion key={`${proyeccion.id}:${proyeccion.estado}`} proyeccionId={proyeccion.id} contexto="proyeccion" />
+      {/* 07i (§4.3): desvíos del plan sin revisar en el seguimiento mensual. Solo avisa; no pinta nada si no hay o si la lectura falla. */}
+      <AvisoSeguimiento />
 
       {avisoMetodo && <Alert tono="info">{avisoMetodo}</Alert>}
 

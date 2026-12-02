@@ -1,9 +1,11 @@
 import { periodoCompleto } from "@/lib/proyeccion/venta-por-tienda";
 import type { BloquesApi } from "@/lib/proyeccion/tipos-api";
+import type { ResumenSeguimientoApi } from "@/lib/seguimiento/tipos-api";
 import {
   alertaComparadaDistintaK,
   alertaConcentracion,
   alertaDatosMasNuevos,
+  alertaDesvioSeguimiento,
   alertaDistintaDeAprobada,
   alertaFactorProvisional,
   alertaMarcaEstimada,
@@ -169,6 +171,11 @@ export type EntradaTablero = EntradaEntera & {
   ultimaAprobada: { fila: FilaAprobacionSql; proyeccion_nombre: string } | null;
   /** El que mira es admin (aprueba) y la proyección no está archivada. */
   puedeAprobar: boolean;
+  /**
+   * 07i §3.6: el resumen del seguimiento mensual de la referencia por defecto, SOLO si su árbol ya estaba en la caché (`null` o ausente: la alerta
+   * `desvio_seguimiento` no sale en esta lectura; el tablero nunca espera por el seguimiento).
+   */
+  seguimiento?: ResumenSeguimientoApi | null;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1084,6 +1091,7 @@ export function armarTablero(e: EntradaTablero): TableroApi {
     ...parte.alertas,
     ...alertaComparadaDistintaK(p.hasta_periodo, e.comparada ? e.comparada.proyeccion.hasta_periodo : null),
     ...alertaDistintaDeAprobada(diferencia, S),
+    ...alertaDesvioSeguimiento(e.seguimiento ?? null, p.id),
     ...alertasRecorte,
   ]);
   const importantes = alertas.filter((a) => a.nivel === "importante" && a.alcance === "proyeccion").length;

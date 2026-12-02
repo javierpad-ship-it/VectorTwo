@@ -2,6 +2,39 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.21.0 · M7 j — 2026-12-02
+
+Seguimiento mensual del año en curso con alerta de desvío (ficha `docs/modulos/07i-seguimiento-mensual.md`), con la migración `0043_seguimiento_mensual.sql`. Decisiones 174 a 180 de `DECISIONES.md`. Es la entrega E0 del análisis de la mesa v2: va antes de la mesa de decisión (ficha 07j, `0.22.0 · M7 k`) porque responde a la pregunta que la motiva, si la venta del año va como se planificó y, si no, por qué. Reemplaza a «Reaceptar la propuesta de hoy» (07g §13), que quedó abandonada sin construirse.
+
+**Qué cambia para quien usa la pantalla.**
+- **Planificación → «Seguimiento mensual»** (`/planificacion/seguimiento`, admin y planner; el comprador no la ve). Compara la venta real de los meses publicados después del corte de la proyección cerrada que usa Compras (hoy, octubre y noviembre de 2026) con el plan de esos meses y con el **ritmo por estacionalidad**, que es la misma cuenta con que M7 propuso el cierre. Lo hace por línea, género × mundo, género y total; abre en la vista «Grupos» y ordena por desvío en unidades.
+- **Diagnóstico de cada desvío.** «Plan inalcanzable» (se vende a su ritmo, pero el plan pide más), «Venta floja», «Venta fuerte», «Plan corto» (se vende a su ritmo, pero el plan pide menos), «En línea», «Poco volumen» y «Sin plan». El desvío en unidades se parte en «por el plan» y «por la venta», para que una red bajo el plan por un anual inalcanzable no se lea como venta débil.
+- **Alertas que hay que revisar.** Desvío de más de 5 % (ámbar hasta 10 %, rojo después); en una línea, además, plan de 300 u o más y desvío de 150 u o más. Solo en la red y solo con el plan que usa Compras; los segmentos «Mismas tiendas» y cada tienda con filas propias se ven al lado, sin pedir revisión. Se cierran con «Confirmar el plan» (nota de 10 caracteres o más) o «Ajustar», que registra la revisión y abre la línea en la proyección en trabajo. Confirmar un GM o un género cubre a sus líneas con el mismo diagnóstico. Una revisión se reabre si la ventana crece o si se vuelve a publicar un mes de la ventana.
+- **Detalle de una línea**: por agrupación de marca, por tienda (con «no comparable: abrió/cerró el …» cuando la tienda no estuvo abierta en los dos periodos), por mes y el historial de revisiones.
+- **«vs mismo periodo del año anterior»** solo con las tiendas abiertas en los dos periodos («red comparable (mismas tiendas)»). **Cierre estimado** frente al plan anual (suma de los doce meses de la cerrada), rotulado «estimado».
+- **Avisos fuera de la página:** «N desvíos del plan sin revisar» en Inicio y en la cabecera de Proyección de unidades; alerta `desvio_seguimiento` en Aprobación de dirección (M14), solo si el seguimiento ya está en caché. Nada se bloquea.
+- **`Badge` gana el tono `aviso`** (ámbar), para las insignias de diagnóstico.
+
+**API.** Nuevas, todas con `requirePlanner`: `GET /api/seguimiento` (árbol de la referencia y el segmento), `GET /api/seguimiento/opciones` (la referencia por defecto y las elegibles), `GET /api/seguimiento/detalle` (un GML), `GET /api/seguimiento/resumen` (para los avisos; nunca responde 5xx) y `GET`/`POST /api/seguimiento/revisiones` (historial y registrar). Quien revisa, la foto de cifras, el diagnóstico y el semáforo los pone el servidor; la ventana y la huella de cargas que manda el cliente se comprueban (`409 datos_cambiados`).
+
+**Base de datos.** `0043` (aplicada en Vector2 el 2026-12-02 a las 04:30 UTC, antes del código, y verificada: RLS sin políticas, solo `service_role` con `select` e `insert`, triggers activos, funciones `security invoker` con `search_path` vacío): tabla `revisiones_seguimiento` de solo inserción (inmutable para todos los roles); función de lectura `venta_seguimiento` (venta neta en unidades por fila × tienda, solo tiendas tipo Tienda); y `devolver_cola_larga` con los arreglos S1 (la clave de la fila debe corresponder a su id, `DC007`) y S2 («Deshacer» no falla si se borró el perfil del autor original), que cierran el pendiente de la decisión 166. No toca registros de proyecciones.
+
+**Correcciones tras QA.**
+- El enlace «Ajustar» llevaba el id del nodo GML en `linea=` y Proyección no encontraba la línea; ahora lleva el `linea_id` del catálogo. Si no hay enlace, `enlace_ajustar_motivo` dice por qué (sin proyección en trabajo, o la línea no está en el catálogo).
+- «Cubierta por …» muestra el nombre legible del GM o género (`heredada_de.nombre`) también en el detalle.
+- `nota_corta` se valida antes de leer nada (un «Confirmar» sin nota no dispara lecturas).
+- La nota al pie de filas sin reparto mensual dice también cuánta venta queda fuera (`excluidas.real_ventana`).
+- Fechas de apertura y cierre en el detalle por tienda.
+- La columna «Revisión» solo aparece con la referencia por defecto.
+
+**Seguridad y QA.** Seguridad (`docs/seguridad/auditoria-2026-12-02-07i.md`) sin bloqueantes ni importantes; tres menores: H-1 (sin límite de frecuencia al registrar revisiones) y H-3 (una revisión no se corrige ni se retira, por diseño) quedan aceptados como riesgo conocido en la decisión 177, y H-2 (el resumen de los avisos es una lectura cara) queda mitigado por la caché y el semáforo compartido. QA pasado, con sus correcciones aplicadas salvo el hallazgo #7, que queda pendiente: los porcentajes negativos se redondean con `Math.round` en `src/components/direccion/formato.ts`, compartido con M14, y −16,75 % se ve −16,7 % en vez de −16,8 %.
+
+**Pruebas.** 8 435 pruebas en 385 archivos, con ocho archivos de prueba nuevos del seguimiento (`tests/seguimiento.*.test.ts`, más su fixture y su base falsa) y `tests/direccion.cache.test.ts`, más casos nuevos en las pruebas de guards, alertas, tablero y cola larga; `lint`, `typecheck` y `build` en verde. El hito es la sección V de `docs/pruebas/cowork-checklist.md`.
+
+**Además, el mismo día (operación y documentación, sin versión propia).**
+- **Compras de diciembre cargadas de nuevo con el archivo «Por recibir 261201».** Las compras que se habían cargado con Cowork se reemplazaron por las del archivo «Por recibir 261201», pasadas por el importador real de compras: 70 compras y 1 728 líneas. Antes se guardó un respaldo, fuera del repositorio. Los proveedores que faltaban en los embarques de NYC y LA se cuadraron con COTBV, y las diferencias menores quedaron asignadas al proveedor VARIOS. Las cifras por marca no se anotan aquí.
+- **Plan de pruebas integrales** (`docs/pruebas/plan-integral.md`, commit `93d7e17`): niveles N1 a N6 que corre el agente `pruebas` (modelo `haiku`, solo lectura, sin el MCP de Supabase) después de `qa` y `seguridad`, antes de publicar y después de cada push. El nivel N5 (con sesión, por rol) espera un entorno de pruebas aparte de producción. En el mismo commit, las fichas 07j (mesa de decisión) y 08d (paridad con COTBV), sin construir.
+
 ## 0.20.0 · M7 i — 2026-12-02
 
 Entrega previa de la ficha 07h (`docs/modulos/07h-plan-por-tienda.md`, §8.1 a–g), con la migración `0042_devolver_cola_larga.sql` (aplicada en Vector2 el 2026-12-01). Decisiones 164, 165, 166 y 173 de `DECISIONES.md`. Es la corrección de cola larga que Javier esperaba para validar M7: las filas sin stock dejaban de vender en el histórico, la corrección por quiebres metía la demanda anual entera en los meses que faltan del año y la columna Vector2 salía inflada. Va antes de la mesa del plan por tienda (`0.21.0 · M7 j`) porque la mesa compara contra estas cifras.

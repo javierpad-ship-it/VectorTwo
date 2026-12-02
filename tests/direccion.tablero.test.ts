@@ -795,3 +795,14 @@ describe("errores de estado y caché", () => {
     expect(Buffer.byteLength(JSON.stringify(t), "utf8")).toBeLessThan(250 * 1024);
   });
 });
+
+describe("07i §3.6 · el tablero y el seguimiento mensual", () => {
+  it("sin el árbol del seguimiento en la caché: el tablero sale igual, sin `desvio_seguimiento`, y no lee la venta ni las revisiones del seguimiento", async () => {
+    const tocadas = new Set<string>();
+    base.alOperar = (t) => tocadas.add(t);
+    const t = await ver();
+    expect(t.alertas.some((a) => a.codigo === "desvio_seguimiento")).toBe(false);
+    expect(tocadas.has("revisiones_seguimiento")).toBe(false);
+    // `venta_seguimiento` no existe en esta base falsa: si el tablero la pidiera, la lectura fallaría con 500.
+  });
+});

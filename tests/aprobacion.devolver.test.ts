@@ -134,6 +134,11 @@ beforeEach(() => {
   n = 0;
   aprobarCrecimientosFalsos(2027, { pct: 8, resto: 5 });
   iniciar();
+  // S2: los autores de las decisiones existen (una prueba borra a Ana para ver el «Deshacer» con el autor borrado).
+  base.tablas.perfiles = [
+    { id: ANA, nombre: "Ana Planner", activo: true },
+    { id: ACTOR.id, nombre: ACTOR.nombre, activo: true },
+  ];
 });
 
 describe("RP5 · solo se devuelve lo decidido «tal cual»", () => {
@@ -372,6 +377,30 @@ describe("RP7 · «Deshacer» restaura lo que había, no la propuesta de hoy", (
     const lotes = (await ok(listarLotes(esc.proyeccionId))).lotes;
     expect(lotes.find((l) => l.id === res.lote?.id)).toMatchObject({ estado: "revertido", filas_revertidas: 3 });
     expect((await ok(leerLote(esc.proyeccionId, res.lote?.id as string))).estado).toBe("revertido");
+  });
+
+  it("S2 (07g §13.1): con el perfil del autor borrado, el `set` de deshacer manda `decidido_por_id = null` con su nombre y la línea lleva `autor_borrado: true`", async () => {
+    const res = await ok((await devolverAnio(Y)).r);
+    // Se borra el perfil de Ana (la FK de la foto es `on delete set null`; la foto `anterior` conserva su id).
+    base.tablas.perfiles = base.tablas.perfiles.filter((x) => x.id !== ANA);
+    const sim = await ok<ResultadoLoteApi>(revertirLote(esc.proyeccionId, res.lote?.id as string, { lote_id: uuid("5"), simular: true }, ACTOR));
+    expect(sim.filas.filter((f) => f.resultado === "aplicada").every((f) => f.autor_borrado === true)).toBe(true);
+    const des = await ok<ResultadoLoteApi>(revertirLote(esc.proyeccionId, res.lote?.id as string, { lote_id: uuid("6"), simular: false, huella_simulacion: sim.huella_simulacion }, ACTOR));
+    expect(des.filas.map((f) => [f.resultado, f.autor_borrado ?? null])).toEqual([
+      ["aplicada", true],
+      ["aplicada", true],
+      ["aplicada", true],
+    ]);
+    expect(reg("GA", Y)).toMatchObject({ decidido: 400, origen: "propuesta", decidido_por_id: null, decidido_por_nombre: "Ana Planner" });
+    const objetivo = (estadoDevolver.payloads.at(-1) as { filas: { registros: { objetivo: boolean; set: Fila }[] }[] }).filas[0].registros.find((r) => r.objetivo);
+    expect(objetivo?.set).toMatchObject({ decidido_por_id: null, decidido_por_nombre: "Ana Planner" });
+  });
+
+  it("S2: con el perfil vivo se restaura su id y ninguna línea lleva `autor_borrado`", async () => {
+    const res = await ok((await devolverAnio(Y)).r);
+    const des = await ok<ResultadoLoteApi>(revertirLote(esc.proyeccionId, res.lote?.id as string, { lote_id: uuid("5"), simular: false }, ACTOR));
+    expect(des.filas.some((f) => "autor_borrado" in f)).toBe(false);
+    expect(reg("GA", Y).decidido_por_id).toBe(ANA);
   });
 
   it("lo decidido después no cambia (`cambiada_despues`); un segundo «Deshacer» no tiene nada que restaurar; un «Deshacer» no se deshace", async () => {

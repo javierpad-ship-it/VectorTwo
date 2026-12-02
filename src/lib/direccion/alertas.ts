@@ -1,4 +1,6 @@
 import { VERSION_METODO, VERSION_METODO_MIN_NINO } from "@/lib/proyeccion/tipos-api";
+import { UMBRAL_DESVIO_PCT } from "@/lib/seguimiento/reglas";
+import type { ResumenSeguimientoApi } from "@/lib/seguimiento/tipos-api";
 import {
   FILAS_MAYORES,
   GM_CLAVE_TOTAL,
@@ -32,6 +34,8 @@ const ENLACE_VENTA = "/planificacion/venta-stock";
 
 /** Orden de la tabla de §4.5 (dentro de cada nivel). */
 export const ORDEN_ALERTAS: CodigoAlerta[] = [
+  // 07i §3.6: la primera de las de alcance `proyeccion`.
+  "desvio_seguimiento",
   "contra_tendencia",
   "desvio_crecimiento",
   "factor_provisional",
@@ -73,6 +77,49 @@ const alerta = (codigo: CodigoAlerta, nivel: AlertaApi["nivel"], alcance: Alcanc
   cifras,
   enlace,
 });
+
+// ─── Seguimiento mensual (07i §3.6) ───
+
+export const ENLACE_SEGUIMIENTO = "/planificacion/seguimiento";
+
+/** «oct–nov 2026» con los meses `aaaa-mm` de la ventana (todos del mismo año). */
+const mesesDeVentana = (meses: readonly string[]): string =>
+  meses.length === 0 ? "" : `${rangoMeses(Number(meses[0].slice(5, 7)), Number(meses[meses.length - 1].slice(5, 7)))} ${meses[0].slice(0, 4)}`;
+
+/**
+ * `desvio_seguimiento`: el resumen del seguimiento de la referencia por defecto (segmento red). Nada si no hay resumen `ok` (no estaba en la caché,
+ * falló, año terminado…) o si la proyección mostrada no es la referencia del seguimiento. `importante` con alertas sin revisar; `info` si hay alertas y
+ * todas están revisadas. No bloquea nada (como la decisión 138).
+ */
+export function alertaDesvioSeguimiento(r: ResumenSeguimientoApi | null, proyeccionMostradaId: string): AlertaApi[] {
+  if (r === null || r.estado !== "ok" || r.referencia_id !== proyeccionMostradaId || r.alertas === 0) return [];
+  const cifras = { sin_revisar: r.sin_revisar, rojas_sin_revisar: r.rojas_sin_revisar, alertas: r.alertas, hasta_ventana: r.hasta_ventana };
+  if (r.sin_revisar > 0) {
+    const n = r.sin_revisar;
+    return [
+      alerta(
+        "desvio_seguimiento",
+        "importante",
+        "proyeccion",
+        `${miles(n)} ${n === 1 ? "desvío del plan sin revisar" : "desvíos del plan sin revisar"}`,
+        `Con la venta de ${mesesDeVentana(r.meses)}, ${miles(n)} ${n === 1 ? "línea o grupo se aparta" : "líneas o grupos se apartan"} más de ${UMBRAL_DESVIO_PCT} % del plan (${miles(r.rojas_sin_revisar)} en rojo). Revísalos en Seguimiento mensual.`,
+        cifras,
+        ENLACE_SEGUIMIENTO
+      ),
+    ];
+  }
+  return [
+    alerta(
+      "desvio_seguimiento",
+      "info",
+      "proyeccion",
+      "Desvíos del plan revisados",
+      `Con la venta de ${mesesDeVentana(r.meses)}, ${r.alertas === 1 ? "el desvío del plan está revisado" : `los ${miles(r.alertas)} desvíos del plan están revisados`} en Seguimiento mensual.`,
+      cifras,
+      ENLACE_SEGUIMIENTO
+    ),
+  ];
+}
 
 // ─── Crecimiento: contra la tendencia, desvío, base corregida y anomalías ───
 

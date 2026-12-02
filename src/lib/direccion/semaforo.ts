@@ -1,4 +1,5 @@
-import { PLAZO_LECTURA_MS } from "@/lib/api/plazos";
+import { CODIGO_LECTURA_LENTA, PLAZO_LECTURA_MS } from "@/lib/api/plazos";
+import { errorConCodigo } from "@/lib/api/respuestas";
 
 /**
  * Tope de lecturas pesadas simultáneas del tablero de dirección (informe de seguridad de M14, hallazgo medio: sin tope, unos pocos planners
@@ -109,4 +110,19 @@ export class Semaforo {
       }
     };
   }
+}
+
+/**
+ * T3 (seguridad): a lo sumo `MAX_LECTURAS_VENTA` lecturas pesadas de venta a la vez en el proceso: las de `tablero_venta` (venta del recorte, venta sin
+ * filtros y tendencia) y, desde 07i, las de `venta_seguimiento` (la base es una sola, decisión 147). El permiso se pide DENTRO del cargador de la caché:
+ * las peticiones con la misma clave comparten el vuelo único y cuentan una vez, y lo que sale de la caché no pide permiso. Vive aquí (y no en
+ * `servicio.ts`, que lo reexporta) para que el seguimiento lo comparta sin importar el servicio del tablero.
+ */
+export const semaforoVenta = new Semaforo(MAX_LECTURAS_VENTA);
+
+/** `503 lectura_lenta` con `Retry-After`: la misma respuesta que una lectura que se cortó por tiempo, para que la pantalla ofrezca reintentar. */
+export function respuestaColaLlena(mensaje: string = MENSAJE_COLA_LLENA) {
+  const r = errorConCodigo(mensaje, 503, CODIGO_LECTURA_LENTA);
+  r.headers.set("Retry-After", String(REINTENTAR_TRAS_S));
+  return r;
 }

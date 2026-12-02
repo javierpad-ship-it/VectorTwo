@@ -188,6 +188,11 @@ export type ResultadoFilaLoteApi = {
   valor_actual: number | null;
   /** `valor − natural` de la IA (solo filas de IA con natural); para la lista de las 10 mayores brechas. */
   brecha_u: number | null;
+  /**
+   * 07g §13.1 S2 (`0.21.0`), solo en un «Deshacer» aplicado: el perfil del autor de la decisión restaurada ya no existe, así que se restauró `decidido_por_id = null`
+   * conservando su nombre. Ausente en el resto.
+   */
+  autor_borrado?: true;
 };
 
 export type EfectoGMApi = {

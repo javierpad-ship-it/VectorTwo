@@ -30,6 +30,10 @@ export const L1_HU = uuid("a0000003", 1);
 export const L2_HU = uuid("a0000003", 2);
 export const L1_MU = uuid("a0000003", 3);
 export const L2_MU = uuid("a0000003", 4);
+/** Líneas del catálogo (`genero_mundo_linea.linea_id`): DENIM la comparten hombre y mujer. */
+export const LN_DENIM = uuid("a0000009", 1);
+export const LN_ABRIGO = uuid("a0000009", 2);
+export const LN_POLO = uuid("a0000009", 3);
 
 export const AM_A = uuid("a0000004", 1);
 export const AM_B = uuid("a0000004", 2);
@@ -428,10 +432,10 @@ export function maestrosCaso(): MaestrosDireccion {
     { id: M_FORMAL, nombre: "FORMAL" },
   ];
   const nodos = [
-    { id: L1_HU, genero_id: G_HOMBRE, mundo_id: M_URBANO, nombre: "DENIM", activo: true },
-    { id: L2_HU, genero_id: G_HOMBRE, mundo_id: M_URBANO, nombre: "ABRIGO", activo: true },
-    { id: L1_MU, genero_id: G_MUJER, mundo_id: M_URBANO, nombre: "DENIM", activo: true },
-    { id: L2_MU, genero_id: G_MUJER, mundo_id: M_URBANO, nombre: "POLO", activo: true },
+    { id: L1_HU, genero_id: G_HOMBRE, mundo_id: M_URBANO, linea_id: LN_DENIM, nombre: "DENIM", activo: true },
+    { id: L2_HU, genero_id: G_HOMBRE, mundo_id: M_URBANO, linea_id: LN_ABRIGO, nombre: "ABRIGO", activo: true },
+    { id: L1_MU, genero_id: G_MUJER, mundo_id: M_URBANO, linea_id: LN_DENIM, nombre: "DENIM", activo: true },
+    { id: L2_MU, genero_id: G_MUJER, mundo_id: M_URBANO, linea_id: LN_POLO, nombre: "POLO", activo: true },
   ];
   const agrupacionesMarca = [
     { id: AM_A, nombre: "AM-A" },

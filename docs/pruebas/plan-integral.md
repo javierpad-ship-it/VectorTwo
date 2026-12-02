@@ -1,6 +1,6 @@
 # Plan de pruebas integrales de Vector2 (agente `pruebas`, modelo haiku)
 
-Versión del plan: 1 (2026-12-02). Lo ejecuta el agente `pruebas` (`.claude/agents/pruebas.md`, modelo `haiku`) y lo coordina la sesión principal. Es complementario de `qa` (que revisa el diff de cada módulo con criterio) y de `seguridad` (que audita): `pruebas` corre **la aplicación entera de punta a punta**, siempre con los mismos pasos, y reporta qué pasó. No escribe código, no corrige nada y no toca datos reales.
+Versión del plan: 2 (2026-12-02; la 1 se ajustó tras su primera corrida: 1.4, 3.1, 6.3 y 6.4). Las pruebas estáticas que fijan `APP_VERSION` (`tests/curvas.estatico.test.ts`, `tests/proyeccion.pantalla.estatico.test.ts`) se actualizan en cada cambio de versión: si N1.3 falla solo por ellas, es un olvido del documentador, hallazgo **importante**. Lo ejecuta el agente `pruebas` (`.claude/agents/pruebas.md`, modelo `haiku`) y lo coordina la sesión principal. Es complementario de `qa` (que revisa el diff de cada módulo con criterio) y de `seguridad` (que audita): `pruebas` corre **la aplicación entera de punta a punta**, siempre con los mismos pasos, y reporta qué pasó. No escribe código, no corrige nada y no toca datos reales.
 
 ## 0. Cuándo se corre
 
@@ -15,7 +15,7 @@ Versión del plan: 1 (2026-12-02). Lo ejecuta el agente `pruebas` (`.claude/agen
 
 1. **Nunca** usa herramientas MCP de Supabase ni se conecta a un proyecto Supabase. Toda base de datos es el Postgres local del contenedor (`scripts/lib-pg.sh` se niega a correr contra un host remoto; no se salta ese candado).
 2. **Nunca** escribe en producción: contra la URL de Railway solo `GET` y `HEAD`, sin sesión, con una pausa de al menos 200 ms entre pedidos y como máximo 400 pedidos por corrida.
-3. **Nunca** modifica archivos del repositorio, hace commit ni push. Si una prueba deja archivos (`.next/`, bases locales), no los commitea; los temporales van al scratchpad.
+3. **Nunca** modifica archivos del repositorio, hace commit ni push. Si una prueba deja archivos (`.next/`, bases locales), no los commitea; los temporales y los logs van al scratchpad de la sesión, nunca a `/tmp` suelto.
 4. Nada de credenciales: ni las pide, ni las imprime, ni las guarda. Las variables de entorno del build local son las ficticias de `.github/workflows/ci.yml`.
 5. Sin datos reales en el informe: si un error trae cifras o nombres de marcas, los resume ("trae 3 marcas") sin copiarlos.
 6. Si un paso falla, **no lo repite más de una vez** ni lo "arregla": lo anota con el comando, el código de salida y las últimas 40 líneas, y sigue con el paso siguiente que no dependa de él.
@@ -50,7 +50,7 @@ export NEXT_TELEMETRY_DISABLED=1
 | 1.1 | `npm run lint` | sale 0, sin errores (avisos se cuentan) |
 | 1.2 | `npx tsc --noEmit` | sale 0 |
 | 1.3 | `npx vitest run` | sale 0; anotar archivos y pruebas totales y la duración |
-| 1.4 | `npm run build` | sale 0; anotar rutas generadas y el tamaño del primer JS compartido |
+| 1.4 | `npm run build` | sale 0; anotar cuántas rutas genera |
 
 ### N2 · Base de datos local (Postgres real)
 
@@ -67,7 +67,7 @@ Levanta el build de N1.4 con `npm start -- -p 3100` en segundo plano (esperar a 
 
 | # | Prueba | Pasa si |
 |---|---|---|
-| 3.1 | Abrir `/login` en Chromium | carga sin errores de consola, muestra el formulario (correo, contraseña, botón) y el logo |
+| 3.1 | Abrir `/login` en Chromium | carga sin errores de consola propios, muestra el formulario (correo, contraseña, botón) y el logo. Los `ERR_TUNNEL_CONNECTION_FAILED` hacia el Supabase ficticio (`*.supabase.invalid`) o hacia hosts que el proxy del contenedor bloquea son esperados: anotar el host y no contarlos como fallo |
 | 3.2 | Cada página de `src/app/(app)/**/page.tsx` (convertir la ruta del archivo en URL; los segmentos `[x]` se omiten) | sin sesión redirige a `/login` (URL final contiene `/login`), nunca muestra datos ni un 500 |
 | 3.3 | Cada `src/app/api/**/route.ts`: por cada método exportado (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) un pedido sin cookie (`POST/PUT/PATCH` con cuerpo `{}` y `content-type: application/json`) | responde **401** con JSON; nunca 200, nunca 500, nunca HTML de error de Next. Las excepciones públicas deben estar listadas en el guard estático (`tests/api.guards.estatico.test.ts`); si una ruta no está ahí y no da 401, es hallazgo **bloqueante** |
 | 3.4 | Login con credenciales inventadas (`prueba@ejemplo.invalid` / `x`) | muestra un mensaje de error legible, sin traza ni texto en inglés del proveedor |
@@ -103,8 +103,8 @@ No se corre hasta que Javier cree un entorno de pruebas aparte de producción (p
 |---|---|---|
 | 6.1 | `APP_VERSION` de `src/lib/version.ts` | aparece como entrada más reciente de `docs/CHANGELOG.md` y como «Vigente» en `docs/PLAN.md` §5 |
 | 6.2 | Cada ruta de `src/lib/nav.ts` | tiene su `page.tsx` |
-| 6.3 | Cada ficha `docs/modulos/*.md` marcada como construida | la ruta o pantalla que nombra existe |
-| 6.4 | `git ls-files` | no hay `.env*` (salvo `.env.local.example`), nada bajo `datos/`, ningún `.xlsx` o `.csv` fuera de `tests/` y `public/` |
+| 6.3 | Cada pantalla que `docs/PLAN.md` §5 da por construida (tabla de estado) | su ruta existe. Las rutas que una ficha nombra para entregas futuras (E2, E3, `0.13.1`…) no cuentan |
+| 6.4 | `git ls-files` | no hay `.env*` (salvo `.env.local.example`), nada bajo `datos/` salvo `datos/LEEME.md` (explicativo), ningún `.xlsx` o `.csv` fuera de `tests/` y `public/` |
 | 6.5 | `grep -rnE "(sk-|sb_secret_|eyJhbGciOi)[A-Za-z0-9_-]{20,}" --exclude-dir=node_modules --exclude-dir=.next .` | sin coincidencias |
 
 ## 4. Informe

@@ -28,8 +28,11 @@ export type MaestrosDireccion = {
   /** Géneros activos, en el orden del catálogo; `es_resto`: fuera de los géneros de la matriz (HOMBRE y MUJER). */
   generos: { id: string; nombre: string; es_resto: boolean }[];
   mundos: { id: string; nombre: string }[];
-  /** Nodos de planificación (género × mundo × línea): el «id» de una línea en los filtros es el del nodo. */
-  nodos: { id: string; genero_id: string; mundo_id: string; nombre: string; activo: boolean }[];
+  /**
+   * Nodos de planificación (género × mundo × línea): el «id» de una línea en los filtros de dirección es el del nodo. `linea_id` es el de la línea del
+   * catálogo (`genero_mundo_linea.linea_id`): el que lee Proyección en `linea=` (lo usa el enlace «Ajustar» del seguimiento, 07i §5.8).
+   */
+  nodos: { id: string; genero_id: string; mundo_id: string; linea_id: string; nombre: string; activo: boolean }[];
   /** En el orden de M2. */
   agrupacionesMarca: { id: string; nombre: string }[];
   /** Unidades de marca (la cabeza de cada conjunto, o la marca suelta) con la agrupación de la unidad. */
@@ -67,7 +70,7 @@ export async function leerMaestros(d: Db): Promise<Salida<MaestrosDireccion>> {
   const nombreMundo = new Map(orden.mundos.map((m) => [m.id, m.nombre]));
   const activoNodo = new Map(cat.data.nodosDb.map((n) => [n.id, n.activo]));
   const nodos = [...cat.data.catalogo.nodos]
-    .map(([id, n]) => ({ id, genero_id: n.genero_id, mundo_id: n.mundo_id, nombre: n.linea, activo: activoNodo.get(id) ?? true }))
+    .map(([id, n]) => ({ id, genero_id: n.genero_id, mundo_id: n.mundo_id, linea_id: n.linea_id, nombre: n.linea, activo: activoNodo.get(id) ?? true }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es") || a.id.localeCompare(b.id));
   const ordenAm = cat.data.catalogo.ordenAgrupacionesMarca ?? new Map<string, number>();
   const agrupacionesMarca = [...cat.data.catalogo.agrupacionesMarca]

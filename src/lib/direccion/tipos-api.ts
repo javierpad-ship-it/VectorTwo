@@ -313,7 +313,9 @@ export type CodigoAlerta =
   | "atribucion_sin_mensual"
   | "marca_estimada"
   | "comparada_distinta_k"
-  | "distinta_de_aprobada";
+  | "distinta_de_aprobada"
+  /** 07i §3.6: desvíos del plan de la referencia por defecto sin revisar en «Seguimiento mensual». */
+  | "desvio_seguimiento";
 
 export type NivelAlerta = "importante" | "info";
 
