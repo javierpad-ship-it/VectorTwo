@@ -437,3 +437,51 @@ export async function importarPrototipo(db: Db, p: Record<string, unknown>): Pro
   const { data, error } = await db.rpc("importar_mesa_prototipo", { p: p as unknown as Json });
   return { data: esObjeto(data) ? data : null, error };
 }
+
+// ─── Escrituras de la mesa en una proyección (07j E2, `0046`) ───
+
+export type LoteMesaDb = Pick<Tables<"proyeccion_lotes">, "id" | "tipo" | "deshace_lote_id" | "confirmacion_id" | "created_at" | "usuario_nombre" | "resumen" | "anio">;
+export type LineaLaminaDb = Pick<Tables<"proyeccion_lote_filas">, "lote_id" | "decision_lamina_id" | "resultado" | "created_at" | "fila_clave" | "valor"> & {
+  decisiones_lamina: { lamina_id: string; version: number; anio: number } | null;
+};
+
+/** Lotes `mesa` y `revertir_mesa` de una proyección (más reciente primero), paginados. */
+export function leerLotesMesa(db: Db, proyeccionId: string) {
+  return leerTodo<LoteMesaDb>((d, h) =>
+    db
+      .from("proyeccion_lotes")
+      .select("id, tipo, deshace_lote_id, confirmacion_id, created_at, usuario_nombre, resumen, anio")
+      .eq("proyeccion_id", proyeccionId)
+      .in("tipo", ["mesa", "revertir_mesa"])
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(d, h)
+  );
+}
+
+/** Líneas de lámina (`objetivo = 'lamina'`) de unos lotes, con la versión de su decisión; paginadas (más de 1 000 filas). */
+export async function leerLineasLaminaMesa(db: Db, loteIds: readonly string[]): Promise<Resultado<LineaLaminaDb[]>> {
+  const todo: LineaLaminaDb[] = [];
+  for (let i = 0; i < loteIds.length; i += 200) {
+    const parte = loteIds.slice(i, i + 200);
+    const r = await leerTodo<LineaLaminaDb>((d, h) =>
+      db
+        .from("proyeccion_lote_filas")
+        .select("lote_id, decision_lamina_id, resultado, created_at, fila_clave, valor, decisiones_lamina(lamina_id, version, anio)")
+        .in("lote_id", parte)
+        .eq("objetivo", "lamina")
+        .order("id")
+        .range(d, h)
+        .returns<LineaLaminaDb[]>()
+    );
+    if (r.error) return { data: todo, error: r.error };
+    todo.push(...r.data);
+  }
+  return { data: todo, error: null };
+}
+
+/** `aplicar_decision_mesa(p)` (0046): la ÚNICA escritura de la mesa en la proyección (lotes `mesa` y `revertir_mesa`). Errores MD001–MD012 con `raise`. */
+export async function aplicarDecisionMesa(db: Db, p: Record<string, unknown>): Promise<Resultado<Record<string, unknown> | null>> {
+  const { data, error } = await db.rpc("aplicar_decision_mesa", { p: p as unknown as Json });
+  return { data: esObjeto(data) ? data : null, error };
+}

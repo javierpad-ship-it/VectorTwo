@@ -421,6 +421,8 @@ describe("07j: /api/mesa (guards reales)", () => {
     ["laminas/[id]/ajustes", "POST"],
     ["laminas/[id]/aprobar", "POST"],
     ["laminas/[id]/retirar", "POST"],
+    ["escritura/simular", "POST"],
+    ["escritura/adoptar", "POST"],
   ] as const;
   const IMPORTAR = ["importar", "importar/previsualizar"] as const;
 
@@ -435,6 +437,8 @@ describe("07j: /api/mesa (guards reales)", () => {
         "POST mesa/laminas/[id]/ajustes/route.ts",
         "POST mesa/laminas/[id]/aprobar/route.ts",
         "POST mesa/laminas/[id]/retirar/route.ts",
+        "POST mesa/escritura/simular/route.ts",
+        "POST mesa/escritura/adoptar/route.ts",
       ].sort()
     );
     expect(CASOS.filter((c) => c.ruta.startsWith("mesa/")).every((c) => c.exigeRol)).toBe(true);

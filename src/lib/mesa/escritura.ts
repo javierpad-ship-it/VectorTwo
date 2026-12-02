@@ -598,3 +598,44 @@ export function traducirCodigoMesa(codigo: string | undefined, mensaje: string, 
       return null;
   }
 }
+
+// ─── Payload de la adopción (§5.9) para `aplicar_decision_mesa` ───
+
+export type LaminaAdoptada = {
+  lamina_id: string;
+  decision_lamina_id: string;
+  valor: number;
+  gml: readonly { gml_id: string; filas: number }[];
+  lectura: readonly { id: string; updated_at_esperado: string }[];
+};
+
+/** Lote `mesa` con solo líneas de lámina `adoptada`: ningún registro ni total de tienda. Los timestamps viajan como texto, sin pasar por `Date`. */
+export function payloadAdopcion(a: {
+  lote_id: string;
+  confirmacion_id: string;
+  proyeccion_id: string;
+  anio: number;
+  huella_cuerpo: string;
+  calculado_at: string;
+  perfil_id: string;
+  usuario_nombre: string;
+  laminas: readonly LaminaAdoptada[];
+}): Record<string, unknown> {
+  return {
+    lote: {
+      id: a.lote_id,
+      confirmacion_id: a.confirmacion_id,
+      proyeccion_id: a.proyeccion_id,
+      tipo: "mesa",
+      anio: a.anio,
+      huella_cuerpo: a.huella_cuerpo,
+      calculado_at_esperado: a.calculado_at,
+      perfil_id: a.perfil_id,
+      usuario_nombre: a.usuario_nombre,
+      nota: null,
+    },
+    laminas: a.laminas.map((l) => ({ lamina_id: l.lamina_id, resultado: "adoptada", decision_lamina_id: l.decision_lamina_id, valor: l.valor, gml: l.gml, lectura: l.lectura })),
+    registros: [],
+    tiendas: [],
+  };
+}

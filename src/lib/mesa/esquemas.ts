@@ -338,3 +338,17 @@ export type LaminaQuery = z.infer<typeof laminaQuerySchema>;
 export const estadoQuerySchema = z.strictObject({ anio: anioQuery, grupo: grupoQuery.optional() }, estricto);
 export type EstadoQuery = z.infer<typeof estadoQuerySchema>;
 export const versionesQuerySchema = z.strictObject({ anio: anioQuery }, estricto);
+
+// ─── Escritura en la proyección (07j E2, §3.2) ───
+
+export const OBJETIVOS_LINEA_MESA = ["fila_anio", "tienda", "lamina"] as const;
+export const TIPOS_LOTE_MESA = ["mesa", "revertir_mesa"] as const;
+export const FUENTES_LINEA_MESA = ["mesa", "revertir"] as const;
+export const RESULTADOS_LAMINA_MESA = ["escrita", "adoptada", "sin_cambios", "omitida_manual_ajeno", "deshecha", "lamina_por_resolver", "vector2_cambio", "sin_filas", "bloques_distintos"] as const;
+
+export type SimularEscrituraCuerpo = z.infer<typeof simularEscrituraSchema>;
+export type EscribirCuerpo = z.infer<typeof escribirSchema>;
+export type AdoptarCuerpo = z.infer<typeof adoptarSchema>;
+
+/** `GET /api/mesa/escrituras?proyeccion=`. */
+export const escriturasQuerySchema = z.strictObject({ proyeccion: uuid }, estricto);
