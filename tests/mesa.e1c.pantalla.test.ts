@@ -37,7 +37,7 @@ import {
   UMBRAL_LAMINA_PROPIA,
 } from "../src/app/(app)/planificacion/mesa/vista-composicion";
 import { NAV_SECTIONS, puedeVerRuta } from "@/lib/nav";
-import type { LaminaDetalleApi, LaminaResumenApi } from "@/lib/mesa/tipos-api";
+import type { DesgloseGmlApi, LaminaDetalleApi, LaminaResumenApi } from "@/lib/mesa/tipos-api";
 import { detalle, ID, lista, mesa, opciones, resumen, Y } from "./mesa.pantalla.fixture";
 
 /**
@@ -51,6 +51,35 @@ const noop = () => {};
 const G2 = "00000000-0000-4000-8000-0000000000b2";
 const G3 = "00000000-0000-4000-8000-0000000000b3";
 const G4 = "00000000-0000-4000-8000-0000000000b4";
+
+const LP = (id: string, titulo: string): DesgloseGmlApi["lamina_propia"] => ({ puede: true, id_propuesto: id, titulo, mundo: "Urbano", motivo: null });
+const fila = (gml_id: string, nombre: string, venta: [number, number], extra: Partial<DesgloseGmlApi> = {}): DesgloseGmlApi => ({
+  gml_id,
+  nombre,
+  mundo: "Urbano",
+  linea: nombre.split(" · ")[1] ?? nombre,
+  rol: "propio",
+  activo: true,
+  venta,
+  claudio_siguiente: Math.round(venta[0] * 1.1),
+  vector2_siguiente: Math.round(venta[0] * 1.05),
+  vector2_aperturas: 0,
+  parte: 0,
+  unidades_siguiente: 0,
+  parte_origen: "vivo",
+  lamina_propia: LP(`h-urbano-${nombre.split(" · ")[1]?.toLowerCase() ?? "x"}`, "Beta"),
+  ...extra,
+});
+
+/** El desglose que manda el servidor (R-P8): venta de la corrida, Claudio, Vector2 y la parte (suma 1) con sus u (suman el total). */
+function desglose(motivo: DesgloseGmlApi["lamina_propia"]["motivo"] = null): DesgloseGmlApi[] {
+  const lp = (id: string, t: string): DesgloseGmlApi["lamina_propia"] => (motivo ? { puede: false, id_propuesto: id, titulo: t, mundo: "Urbano", motivo } : LP(id, t));
+  return [
+    fila(G2, "URBANO · BETA", [620, 350], { parte: 0.7, unidades_siguiente: 700, lamina_propia: lp("h-urbano-beta", "Beta") }),
+    fila(G3, "URBANO · GAMA", [120, 40], { parte: 0.25, unidades_siguiente: 250, lamina_propia: lp("h-urbano-gama", "Gama") }),
+    fila(G4, "RI · DELTA", [40, 30], { mundo: "Ropa interior", rol: "mal_clasificado", parte: 0.05, unidades_siguiente: 50, lamina_propia: { puede: false, id_propuesto: "", titulo: "", mundo: "", motivo: "gml_inactivo" } }),
+  ];
+}
 
 function otras(extra: Partial<LaminaDetalleApi> = {}): LaminaDetalleApi {
   return detalle({
@@ -71,6 +100,7 @@ function otras(extra: Partial<LaminaDetalleApi> = {}): LaminaDetalleApi {
       { gml_id: G3, agrupaciones: { a: [1, 120, 40] } },
       { gml_id: G4, agrupaciones: { a: [0, 40, 30] } },
     ],
+    desglose_gml: desglose(),
     ...extra,
   });
 }
@@ -196,22 +226,26 @@ describe("URL: &gml= y &accion=lamina-propia (§4.4)", () => {
 });
 
 describe("desglose por GML y «Darle lámina propia» (§4.4 puntos 2 y 3)", () => {
-  it("sin desglose del servidor: venta Y−1 e Y de venta_por_gml, «—» en el resto; orden por venta Y−1 descendente", () => {
-    const filas = ordenarDesglose(filasDesglose(otras()), ORDEN_DESGLOSE_DEFECTO);
+  it("las filas son las del servidor (sin desglose reducido de la pantalla); orden por venta Y−1 descendente", () => {
+    const filas = ordenarDesglose(filasDesglose({ desglose_gml: [...desglose()].reverse() }), ORDEN_DESGLOSE_DEFECTO);
     expect(filas.map((f) => [f.nombre, f.venta])).toEqual([
       ["URBANO · BETA", [620, 350]],
       ["URBANO · GAMA", [120, 40]],
       ["RI · DELTA", [40, 30]],
     ]);
-    expect(filas[0]).toMatchObject({ claudio_siguiente: null, parte: null, lamina_propia: { puede: true, motivo: null } });
+    expect(filas[0]).toMatchObject({ claudio_siguiente: 682, parte: 0.7, lamina_propia: { puede: true, motivo: null } });
+    // Sin desglose del servidor no hay filas (E1c retiró el desglose reducido).
+    expect(filasDesglose({ desglose_gml: null })).toEqual([]);
+    expect(filasDesglose({})).toEqual([]);
     // Un mal clasificado no ofrece la acción.
     expect(filas[2].lamina_propia).toMatchObject({ puede: false, motivo: "gml_inactivo" });
     expect(totalDesglose(filas).venta).toEqual([780, 420]);
+    expect(totalDesglose(filas).unidades_siguiente).toBe(1000);
   });
   it("con aprobación vigente, bloqueada (otras_aprobada); en solo lectura, solo_lectura; en una propia de un GML no hay desglose", () => {
     const aprobada = otras({ aprobacion_vigente: { version: 1, origen: "mesa", importada: false, por: "Ana", rol: "planner", at: "2026-11-20T10:00:00Z", fecha_origen: null, corrida_id: ID.CORRIDA, cierre: { fuente: "claudio", valor: 1 }, siguiente: { fuente: "claudio", tiendas: 1, aperturas: 0, valor: 1 } } });
-    expect(filasDesglose(aprobada)[0].lamina_propia.motivo).toBe("otras_aprobada");
-    expect(filasDesglose(otras({ solo_lectura: true }))[0].lamina_propia.motivo).toBe("solo_lectura");
+    expect(filasDesglose({ ...aprobada, desglose_gml: desglose("otras_aprobada") })[0].lamina_propia.motivo).toBe("otras_aprobada");
+    expect(filasDesglose(otras({ solo_lectura: true, desglose_gml: desglose("solo_lectura") }))[0].lamina_propia.motivo).toBe("solo_lectura");
     expect(muestraDesglose(detalle())).toBe(false);
     expect(muestraDesglose(otras())).toBe(true);
   });
@@ -224,10 +258,14 @@ describe("desglose por GML y «Darle lámina propia» (§4.4 puntos 2 y 3)", () 
   it("cuerpo y textos: version_vista = versión de la «Otras»; con versiones en el año, el diálogo habla de los ajustes", () => {
     const d = otras({ version: 3, decision: null });
     expect(cuerpoLaminaPropia(d, G2, true)).toEqual({ anio: Y, gml_id: G2, version_vista: 3, confirmo_ajustes: true });
-    const t = textosDialogoLaminaPropia(d, { nombre: "URBANO · BETA", id_propuesto: "h-urbano-beta" });
-    expect(t[0]).toBe("Se crea la lámina h-urbano-beta («URBANO · BETA») con este GML y se quita de Otras líneas menores. La nueva lámina queda pendiente: decide su objetivo en la mesa.");
+    const t = textosDialogoLaminaPropia(d, filasDesglose(d)[0]);
+    // §4.4.3 con el título y el mundo que manda el servidor.
+    expect(t[0]).toBe("Se crea la lámina h-urbano-beta («Beta», Urbano) con este GML y se quita de Otras líneas menores. La nueva lámina queda pendiente: decide su objetivo en la mesa.");
     expect(t[1]).toMatch(/tiene ajustes por tienda guardados: son cifras absolutas y, sin URBANO · BETA, quedarán repartidas/);
-    expect(textosDialogoLaminaPropia(otras(), { nombre: "X" })).toHaveLength(1);
+    expect(textosDialogoLaminaPropia(otras(), filasDesglose(otras())[0])).toHaveLength(1);
+    // Sin título ni mundo del servidor (GML fuera del árbol), se nombra el GML.
+    const sin = { nombre: "X", lamina_propia: { puede: true, id_propuesto: "", titulo: "", mundo: "", motivo: null } };
+    expect(textosDialogoLaminaPropia(otras(), sin)[0]).toBe("Se crea una lámina propia («X») con este GML y se quita de Otras líneas menores. La nueva lámina queda pendiente: decide su objetivo en la mesa.");
   });
   it("render del desglose: la fila de la búsqueda resaltada con aria-current, columna GML fija y botón por fila", () => {
     const s = html(createElement(DesgloseGml, { d: otras(), anio: Y, kPrima: "2026-11", resaltados: new Set([G3]), ocupado: false, onLaminaPropia: noop }));
@@ -252,6 +290,7 @@ describe("desglose por GML y «Darle lámina propia» (§4.4 puntos 2 y 3)", () 
     const fila = filasDesglose(d)[0];
     const s = html(createElement(DialogoLaminaPropia, { d, fila, ocupado: false, error: null, onConfirmar: noop, onCancelar: noop, onRetirarAprobacion: null }));
     expect(s).toContain("quedarán repartidas entre los GML que siguen");
+    expect(s).toContain('Se crea la lámina <strong class="font-mono">h-urbano-beta</strong> («Beta», Urbano) con este GML y se quita de Otras líneas menores. La nueva lámina queda <strong>pendiente</strong>');
     const bloqueada = { ...fila, lamina_propia: { puede: false, id_propuesto: "", motivo: "otras_aprobada" as const } };
     const b = html(createElement(DialogoLaminaPropia, { d, fila: bloqueada, ocupado: false, error: null, onConfirmar: noop, onCancelar: noop, onRetirarAprobacion: noop }));
     expect(b).toContain("Retira primero la aprobación de Otras líneas menores");

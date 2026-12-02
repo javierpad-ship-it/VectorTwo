@@ -237,7 +237,7 @@ function hojaNotas(e: MesaExportarApi, apertura: string): Hoja {
   filas.push(["Láminas", e.laminas.length]);
   filas.push(["Fuentes", "Claudio (motor por tienda con los ajustes guardados), Vector2 (proyección en trabajo), Luis (plan del planner) u otra cifra con nota."]);
   if (e.corrida) {
-    filas.push(["Corrida de Claudio", `${e.corrida.origen === "prototipo" ? "del prototipo" : "motor"}, venta hasta ${e.corrida.k_prima}`]);
+    filas.push(["Corrida de Claudio", `venta hasta ${e.corrida.k_prima}`]);
     if (e.corrida.parametros) filas.push(["Parámetros de Claudio", Object.entries(e.corrida.parametros).map(([k, v]) => `${k} = ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join("; ")]);
   } else filas.push(["Corrida de Claudio", "sin corrida"]);
   filas.push(["Proyección de Vector2", e.proyeccion ? `${e.proyeccion.nombre}${e.proyeccion.calculado_at ? ` (calculada el ${e.proyeccion.calculado_at})` : ""}` : "sin proyección en trabajo del año"]);

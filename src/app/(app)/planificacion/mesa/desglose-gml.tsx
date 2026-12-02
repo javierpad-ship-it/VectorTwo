@@ -18,7 +18,7 @@ import {
   ORDEN_DESGLOSE_DEFECTO,
   ordenarDesglose,
   otrasConAjustes,
-  TEXTO_DESGLOSE_REDUCIDO,
+  partesDialogoLaminaPropia,
   textoMotivoLaminaPropia,
   textoParteDesglose,
   textosDialogoLaminaPropia,
@@ -58,7 +58,6 @@ export function DesgloseGml({
   const todas = useMemo(() => filasDesglose(d), [d]);
   const filas = useMemo(() => ordenarDesglose(filtrarDesglose(todas, texto, soloUmbral, resaltados), orden), [todas, texto, soloUmbral, resaltados, orden]);
   const total = totalDesglose(todas);
-  const completo = Boolean(d.desglose_gml);
   const rotuloParte = textoParteDesglose(d);
   const caja = useRef<HTMLDivElement>(null);
 
@@ -78,7 +77,6 @@ export function DesgloseGml({
         </Field>
         <Switch checked={soloUmbral} onChange={setSoloUmbral} label={`Solo los que venden ≥ ${u(UMBRAL_LAMINA_PROPIA)} u`} />
       </div>
-      {!completo && <p className="text-xs text-tinta-suave">{TEXTO_DESGLOSE_REDUCIDO}</p>}
       <DataTable
         etiqueta="Desglose por GML"
         ordenActual={orden}
@@ -127,7 +125,7 @@ export function DesgloseGml({
       />
       <p className="font-mono text-xs tabular-nums text-tinta">
         Total ({todas.length} GML): {anio - 1} {u(total.venta[0])} · {ventaAnio} {u(total.venta[1])}
-        {completo ? ` · Claudio ${u(total.claudio_siguiente)} · Vector2 ${u(total.vector2_siguiente)} · ${anio + 1} u ${u(total.unidades_siguiente)}` : ""}
+        {` · Claudio ${u(total.claudio_siguiente)} · Vector2 ${u(total.vector2_siguiente)} · ${anio + 1} u ${u(total.unidades_siguiente)}`}
       </p>
       {rotuloParte && <p className="text-xs text-tinta-suave">{rotuloParte}</p>}
     </div>
@@ -156,7 +154,8 @@ export function DialogoLaminaPropia({
   onRetirarAprobacion: (() => void) | null;
 }) {
   const motivo = textoMotivoLaminaPropia(fila.lamina_propia, d.titulo);
-  const parrafos = textosDialogoLaminaPropia(d, { nombre: fila.nombre, id_propuesto: fila.lamina_propia.id_propuesto || undefined });
+  const parrafos = textosDialogoLaminaPropia(d, fila);
+  const partes = partesDialogoLaminaPropia(d, fila);
   return (
     <Modal
       titulo={`Darle lámina propia · ${fila.nombre}`}
@@ -185,11 +184,18 @@ export function DialogoLaminaPropia({
             )}
           </Alert>
         ) : (
-          parrafos.map((t, i) => (
-            <p key={i} className={i > 0 ? "rounded-lg border border-borde bg-neutro-suave p-3" : undefined}>
-              {t}
+          <>
+            <p>
+              Se crea {partes.id ? "la lámina " : "una lámina propia "}
+              {partes.id && <strong className="font-mono">{partes.id}</strong>} {partes.detalle} con este GML y se quita de {partes.otras}. La nueva lámina queda <strong>pendiente</strong>: decide su
+              objetivo en la mesa.
             </p>
-          ))
+            {parrafos.slice(1).map((t, i) => (
+              <p key={i} className="rounded-lg border border-borde bg-neutro-suave p-3">
+                {t}
+              </p>
+            ))}
+          </>
         )}
         {error && <Alert tono="alerta">{error}</Alert>}
       </div>

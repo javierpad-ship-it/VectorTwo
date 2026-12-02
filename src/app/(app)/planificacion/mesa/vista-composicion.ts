@@ -41,6 +41,17 @@ export function bloqueoCatalogo(o: Pick<OpcionesMesaApi, "corrida_vigente" | "so
   return null;
 }
 
+/**
+ * El umbral tecleado no es el de la vista previa (llega con retraso o el texto no es válido): «Crear láminas» queda deshabilitado y se dice por qué.
+ * `null` si coinciden.
+ */
+export function umbralSinVistaPrevia(vista: Pick<VistaPreviaCatalogoApi, "umbral"> | null, tecleado: number | null): string | null {
+  if (vista === null) return null;
+  if (tecleado === null) return "Escribe un umbral válido para crear las láminas.";
+  if (vista.umbral === tecleado) return null;
+  return `La vista previa es de ${u(vista.umbral)} u: espera la de ${u(tecleado)} u antes de crear.`;
+}
+
 /** El campo del umbral: entero de 100 a 100 000 (el servidor lo valida igual). */
 export function leerUmbral(texto: string): { valor: number | null; error: string | null } {
   const t = texto.trim().replace(/[.,\s]/g, "");
@@ -199,50 +210,17 @@ export function textoMotivoLaminaPropia(m: LaminaPropiaPosibleApi, otras: string
 
 // ─── Desglose por GML (§4.4 punto 2, R-P8) ───
 
-export type FilaDesglose = {
-  gml_id: string;
-  nombre: string;
-  rol: "propio" | "mal_clasificado";
-  activo: boolean;
-  /** `[Y−1, Y ene–k']`. */
-  venta: [number | null, number | null];
-  claudio_siguiente: number | null;
-  vector2_siguiente: number | null;
-  /** `null` si el servidor no mandó el desglose completo. */
-  parte: number | null;
-  unidades_siguiente: number | null;
-  lamina_propia: LaminaPropiaPosibleApi;
-};
+/** Una fila del desglose: la del servidor (`desglose_gml`, R-P8). */
+export type FilaDesglose = DesgloseGmlApi;
 
 /** ¿La lámina muestra el desglose? Una «Otras» siempre (también con un solo GML, para darle lámina propia); una propia, solo con varios GML. */
 export const muestraDesglose = (d: Pick<LaminaDetalleApi, "es_otras" | "gml">): boolean => d.gml.length > 0 && (d.es_otras || d.gml.length > 1);
 
-const sumaIndice = (agr: Record<string, [number, number, number]>, i: number): number => Object.values(agr).reduce((s, v) => s + (v[i] ?? 0), 0);
-
 /**
- * Filas del desglose: las de `desglose_gml` si la API las manda; si no, un desglose reducido con los GML de la lámina y su venta de `venta_por_gml`
- * (`Y−1` e `Y` ene–`k'`), sin Claudio, Vector2 ni parte («—»). La acción sigue la regla de la API (no en solo lectura, no en mal clasificados o
- * inactivos, bloqueada con aprobación vigente).
+ * Filas del desglose: las de `desglose_gml`, que el servidor manda siempre en una «Otras» y en una propia de varios GML (venta de la misma fuente que
+ * el catálogo, Claudio, Vector2, parte y unidades). Sin desglose, ninguna fila (E1c retiró el desglose reducido que armaba la pantalla).
  */
-export function filasDesglose(d: Pick<LaminaDetalleApi, "gml" | "es_otras" | "estado" | "solo_lectura" | "aprobacion_vigente" | "venta_por_gml" | "desglose_gml">): FilaDesglose[] {
-  if (d.desglose_gml) return d.desglose_gml.map((g: DesgloseGmlApi) => ({ ...g }));
-  const venta = new Map((d.venta_por_gml ?? []).map((v) => [v.gml_id, v.agrupaciones]));
-  return d.gml.map((g) => {
-    const agr = venta.get(g.id);
-    return {
-      gml_id: g.id,
-      nombre: g.nombre,
-      rol: g.rol,
-      activo: g.activo,
-      venta: agr ? [sumaIndice(agr, 1), sumaIndice(agr, 2)] : [null, null],
-      claudio_siguiente: null,
-      vector2_siguiente: null,
-      parte: null,
-      unidades_siguiente: null,
-      lamina_propia: laminaPropiaPosible({ es_otras: d.es_otras, estado: d.estado, aprobada: d.aprobacion_vigente !== null }, d.solo_lectura, g.activo && g.rol === "propio"),
-    };
-  });
-}
+export const filasDesglose = (d: Pick<LaminaDetalleApi, "desglose_gml">): FilaDesglose[] => (d.desglose_gml ?? []).map((g) => ({ ...g }));
 
 export type ClaveOrdenDesglose = "nombre" | "venta_anterior" | "venta_anio" | "claudio" | "vector2" | "parte" | "unidades";
 export type OrdenDesglose = { clave: ClaveOrdenDesglose; dir: "asc" | "desc" };
@@ -316,8 +294,6 @@ export function textoParteDesglose(d: Pick<LaminaDetalleApi, "aprobacion_vigente
   return "Parte según Claudio con los ajustes de hoy.";
 }
 
-export const TEXTO_DESGLOSE_REDUCIDO = "Venta de los GML por agrupación de marca; Claudio, Vector2 y la parte de cada GML llegan con el desglose completo del servidor.";
-
 export const textoVentaAnio = (anio: number, kPrima: string | null): string => `${anio} ene–${kPrima ? mesCorto(kPrima).split("-")[0] : "corte"}`;
 
 // ─── «Darle lámina propia» (§4.4 punto 3) ───
@@ -332,10 +308,23 @@ export const cuerpoLaminaPropia = (d: Pick<LaminaDetalleApi, "anio" | "version">
 /** ¿La «Otras» tiene versiones (ajustes guardados) en el año? Entonces el diálogo lo dice y manda `confirmo_ajustes: true`. */
 export const otrasConAjustes = (d: Pick<LaminaDetalleApi, "version">): boolean => d.version > 0;
 
-/** Los párrafos del diálogo de confirmación. */
-export function textosDialogoLaminaPropia(d: Pick<LaminaDetalleApi, "titulo" | "version" | "decision">, fila: Pick<FilaDesglose, "nombre"> & { id_propuesto?: string }): string[] {
-  const destino = fila.id_propuesto ? `la lámina ${fila.id_propuesto} («${fila.nombre}»)` : `una lámina propia para ${fila.nombre}`;
-  const t = [`Se crea ${destino} con este GML y se quita de ${d.titulo}. La nueva lámina queda pendiente: decide su objetivo en la mesa.`];
+/**
+ * El primer párrafo del diálogo «Darle lámina propia» en partes (§4.4 punto 3): «Se crea la lámina **{id}** («{Título}», {mundo}) con este GML y se
+ * quita de {Otras}. La nueva lámina queda **pendiente**: decide su objetivo en la mesa». Título y mundo vienen del servidor (`lamina_propia`); si no
+ * llegan, se nombra el GML.
+ */
+export function partesDialogoLaminaPropia(d: Pick<LaminaDetalleApi, "titulo">, fila: Pick<FilaDesglose, "nombre" | "lamina_propia">): { id: string | null; detalle: string; otras: string } {
+  const lp = fila.lamina_propia;
+  const titulo = lp.titulo?.trim() ? lp.titulo.trim() : fila.nombre;
+  const mundo = lp.mundo?.trim() ? lp.mundo.trim() : null;
+  return { id: lp.id_propuesto || null, detalle: mundo ? `(«${titulo}», ${mundo})` : `(«${titulo}»)`, otras: d.titulo };
+}
+
+/** Los párrafos del diálogo de confirmación, en texto plano (el primero va con negritas en pantalla: `partesDialogoLaminaPropia`). */
+export function textosDialogoLaminaPropia(d: Pick<LaminaDetalleApi, "titulo" | "version" | "decision">, fila: Pick<FilaDesglose, "nombre" | "lamina_propia">): string[] {
+  const p = partesDialogoLaminaPropia(d, fila);
+  const destino = p.id ? `la lámina ${p.id} ${p.detalle}` : `una lámina propia ${p.detalle}`;
+  const t = [`Se crea ${destino} con este GML y se quita de ${p.otras}. La nueva lámina queda pendiente: decide su objetivo en la mesa.`];
   if (otrasConAjustes(d)) {
     const el = d.decision ? ` el ${fechaCorta(d.decision.fecha_origen ?? d.decision.at)}` : "";
     t.push(`${d.titulo} tiene ajustes por tienda guardados${el}: son cifras absolutas y, sin ${fila.nombre}, quedarán repartidas entre los GML que siguen. Revísalos antes de aprobarla.`);

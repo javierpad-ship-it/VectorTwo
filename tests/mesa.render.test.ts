@@ -113,8 +113,9 @@ describe("roles (§4.1)", () => {
     const planner = html(createElement(PestanaCorridas, { opciones: opciones(), ocupado: false, onRecalcular: noop }));
     expect(planner).not.toContain(">Recalcular con otros parámetros<");
     expect(planner).toContain("Solo un admin puede recalcular Claudio con otros parámetros.");
-    // La corrida vigente se repite; la del prototipo, nunca.
+    // La corrida vigente se repite; una del prototipo que quedara de antes ni se lista (E1c).
     expect(planner.match(/Repetir con los mismos parámetros/g)).toHaveLength(1);
+    expect(planner).not.toMatch(/[Pp]rototipo/);
   });
   it("ninguna pantalla de la mesa llama a Supabase desde el cliente; el Excel pide la ruta exportar y arma el libro en el navegador (E1b)", () => {
     for (const f of ["mesa-panel.tsx", "lamina.tsx", "tabla-agrupaciones.tsx", "ventana-llegadas.tsx", "lista-laminas.tsx", "bloque-decision.tsx", "vista.ts", "vista-stock.ts", "descarga-excel.ts"]) {
@@ -166,15 +167,15 @@ describe("la lámina: botones según el estado (§4.4)", () => {
     expect(s).toContain(TEXTO_SIN_CORRIDA_GUARDADO);
     expect(s).toMatch(/<p class="[^"]*break-words[^"]*">Para ajustar o aprobar esta lámina/);
   });
-  it("importada vista con Claudio del prototipo (QA #1): aviso informativo junto a «Aprobar» y «Ver la comparación»; se puede guardar", () => {
+  it("aprobada vista con la corrida de su foto (QA #1): aviso informativo junto a «Aprobar» y «Ver la comparación»; se puede guardar", () => {
     const base = detalleAprobada();
     const d = detalleAprobada({
-      corrida: { ...base.corrida!, id: ID.CORRIDA_PROTO, origen: "prototipo", parametros: null, vigente: false },
+      corrida: { ...base.corrida!, id: ID.CORRIDA_PROTO, k_prima: "2026-10", vigente: false, de_la_foto: true },
       corrida_guardado: { id: ID.CORRIDA, k_prima: "2026-11", es_la_mostrada: false },
     });
     const s = renderLamina(d, { ...SIN_EDICIONES, siguiente: { [ID.T1]: "1100" } });
-    expect(s).toContain("Esta lámina se ve con Claudio del prototipo. Al guardar o aprobar se usa la corrida vigente de Claudio (nov-26); las cifras pueden cambiar.");
-    expect(s).toMatch(/<span class="block min-w-0 break-words">Esta lámina se ve con Claudio del prototipo/);
+    expect(s).toContain("Esta lámina se ve con Claudio de la corrida de oct-26. Al guardar o aprobar se usa la corrida vigente de Claudio (nov-26); las cifras pueden cambiar.");
+    expect(s).toMatch(/<span class="block min-w-0 break-words">Esta lámina se ve con Claudio de la corrida de oct-26/);
     expect(s).toContain(">Ver la comparación<");
     expect(s).toMatch(/<button(?![^>]*disabled="")[^>]*>Guardar ajustes<\/button>/);
     expect(s).not.toContain(TEXTO_SIN_CORRIDA_GUARDADO);
@@ -370,12 +371,16 @@ describe("barra y estados de la página", () => {
   });
 });
 
-describe("importador (E1c: marcador mínimo hasta la pantalla nueva)", () => {
-  it("explica el orden (láminas desde Vector2, luego decisiones) y ya no pide el datos.json", () => {
+describe("importador (E1c): sin datos de la API todavía, el encabezado y los requisitos cargando", () => {
+  it("dice qué importa (solo decisiones) y que el datos.json ya no", () => {
     const s = html(createElement(Importador));
     expect(s).toContain("Migración del prototipo (una vez)");
-    expect(s).toContain("Primero crea las láminas desde Vector2");
-    expect(s).not.toContain("datos.json");
+    expect(s).toContain("solo se importa el archivo de decisiones");
+    expect(s).toContain("No el datos.json: ya no se importa.");
+    expect(s).toContain("Revisando los requisitos…");
+    // Sin requisitos cumplidos, el selector y la vista previa quedan deshabilitados.
+    expect(s).toMatch(/<input type="file" multiple="" accept="\.json,application\/json" disabled=""/);
+    expect(s).toMatch(/<button[^>]*disabled=""[^>]*>Ver la vista previa<\/button>/);
   });
 });
 

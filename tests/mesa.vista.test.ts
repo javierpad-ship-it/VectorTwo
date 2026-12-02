@@ -382,10 +382,10 @@ describe("cuerpos de ajustar, aprobar y retirar (§3.3): los acepta el esquema r
     expect(cuerpo.visto).toEqual({ cierre: { claudio: 2577, vector2: 2500, luis: null }, siguiente: { claudio: 2300, vector2: 2400, luis: null }, aperturas: { [ID.T5]: 300 } });
     expect(aprobarLaminaSchema.safeParse(cuerpo).success).toBe(true);
   });
-  it("QA #1: ajustes y aprobar mandan la corrida de guardado (motor), no la mostrada (la del prototipo en una importada)", () => {
+  it("QA #1: ajustes y aprobar mandan la corrida de guardado (la vigente), no la mostrada (la de la foto de una aprobada)", () => {
     const base = detalleAprobada();
     const d = detalleAprobada({
-      corrida: { ...base.corrida!, id: ID.CORRIDA_PROTO, origen: "prototipo", parametros: null, vigente: false },
+      corrida: { ...base.corrida!, id: ID.CORRIDA_PROTO, k_prima: "2026-10", vigente: false, de_la_foto: true },
       corrida_guardado: { id: ID.CORRIDA, k_prima: "2026-11", es_la_mostrada: false },
     });
     const e = ed({ siguiente: { [ID.T1]: "1100" } });
@@ -393,7 +393,7 @@ describe("cuerpos de ajustar, aprobar y retirar (§3.3): los acepta el esquema r
     expect(cuerpoAjustes(d, c.viva, e, eleccionInicial(d), { anio: Y, proyeccionId: null }, "borrador").corrida_id).toBe(ID.CORRIDA);
     expect(cuerpoAprobar(d, c.viva, e, eleccionInicial(d), { anio: Y, proyeccionId: null }).corrida_id).toBe(ID.CORRIDA);
     expect(c).toMatchObject({ editable: true, guardable: true });
-    expect(c.avisoGuardado).toBe("Esta lámina se ve con Claudio del prototipo. Al guardar o aprobar se usa la corrida vigente de Claudio (nov-26); las cifras pueden cambiar.");
+    expect(c.avisoGuardado).toBe("Esta lámina se ve con Claudio de la corrida de oct-26. Al guardar o aprobar se usa la corrida vigente de Claudio (nov-26); las cifras pueden cambiar.");
     expect(c.motivos).not.toContain(TEXTO_SIN_CORRIDA_GUARDADO);
     // Sin corrida de guardado: corrida_id nulo, no se puede guardar ni aprobar y el motivo lo dice.
     const sin = detalleAprobada({ corrida: d.corrida, corrida_guardado: null });
@@ -431,16 +431,22 @@ describe("cuerpos de ajustar, aprobar y retirar (§3.3): los acepta el esquema r
 });
 
 describe("textos, errores y concurrencia (§3.5, §4.5)", () => {
-  it("quién aprobó: en la mesa con rol y hora; importada del prototipo con las dos fechas", () => {
+  it("quién aprobó: en la mesa con rol y hora; importada (regla de E1c: el servidor manda `importada`) con las dos fechas", () => {
     expect(textoAprobacion(detalle())).toBe("Sin aprobar todavía.");
     expect(textoAprobacion(detalleAprobada())).toBe("Aprobada por Planner A (planner) el 01 dic 2026, 10:00.");
-    const imp = detalleAprobada({ aprobacion_vigente: { ...detalleAprobada().aprobacion_vigente!, origen: "prototipo", fecha_origen: "2026-11-20T15:00:00Z" } });
+    const av = detalleAprobada().aprobacion_vigente!;
+    // E1c: la importada se registra con origen «mesa» y fecha_origen (I4).
+    const imp = detalleAprobada({ aprobacion_vigente: { ...av, origen: "mesa", importada: true, fecha_origen: "2026-11-20T15:00:00Z" } });
     expect(textoAprobacion(imp)).toBe("Aprobada por Planner A en el prototipo el 20 nov 2026, importada el 01 dic 2026.");
+    // La de origen «prototipo» de E1a también es importada (el servidor la marca igual).
+    expect(textoAprobacion(detalleAprobada({ aprobacion_vigente: { ...av, origen: "prototipo", importada: true, fecha_origen: "2026-11-20T15:00:00Z" } }))).toMatch(/en el prototipo el 20 nov 2026/);
+    // Sin la marca, aunque traiga fecha_origen, es de la mesa.
+    expect(textoAprobacion(detalleAprobada({ aprobacion_vigente: { ...av, origen: "mesa", importada: false, fecha_origen: null } }))).toBe("Aprobada por Planner A (planner) el 01 dic 2026, 10:00.");
   });
-  it("cabecera de la tabla: corrida vigente, la de la foto o la del prototipo", () => {
+  it("cabecera de la tabla: corrida vigente o la de la foto (sin «Claudio del prototipo», E1c)", () => {
     expect(textoCorridaTabla(detalle().corrida)).toBe("Claudio con venta hasta nov-26");
     expect(textoCorridaTabla({ ...detalle().corrida!, k_prima: "2026-10", vigente: false, de_la_foto: true })).toBe("Claudio de la corrida de oct-26 (la de la aprobación)");
-    expect(textoCorridaTabla({ ...detalle().corrida!, origen: "prototipo" })).toBe("Claudio del prototipo, corte nov-26");
+    expect(textoCorridaTabla({ ...detalle().corrida!, origen: "prototipo" })).not.toMatch(/prototipo/);
     expect(textoCorridaTabla(null)).toBe("Sin corrida de Claudio");
   });
   it("acción por código: lamina_cambio y fuentes_cambiaron recargan; sin_corrida recalcula; los de regla no ofrecen reintentar", () => {

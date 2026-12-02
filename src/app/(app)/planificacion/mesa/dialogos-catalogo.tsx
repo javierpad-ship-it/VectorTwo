@@ -5,7 +5,8 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DataTable, type Columna } from "@/components/ui/data-table";
+import { DataTable } from "@/components/ui/data-table";
+import { TablaAgrupada } from "@/components/ui/tabla-agrupada";
 import { Field, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { api } from "@/lib/api-client";
@@ -14,7 +15,6 @@ import type { ResultadoCatalogoApi, ResultadoDeshacerApi, VistaPreviaCatalogoApi
 import { useAccion } from "../proyeccion/use-proyeccion";
 import { u } from "./vista";
 import {
-  agrupar,
   catalogoSinCambios,
   cuerpoCrearCatalogo,
   cuerpoDeshacer,
@@ -32,6 +32,7 @@ import {
   textoResultadoDeshacer,
   textoVentaAnio,
   UMBRAL_LAMINA_PROPIA,
+  umbralSinVistaPrevia,
   URL_CATALOGO,
   URL_CATALOGO_DESHACER,
   URL_CATALOGO_PREVIA,
@@ -41,28 +42,8 @@ const NUM = "text-right font-mono tabular-nums";
 /** Primera columna fija (390 px: la tabla hace scroll horizontal y el nombre queda a la vista). */
 const FIJA = "sticky left-0 z-10 bg-superficie min-w-40";
 
-/**
- * Tabla agrupada por grupo de pantalla y plegada (§4: en 390 px cada grupo es un `<details>` con el conteo en el resumen). El primer grupo sale
- * abierto.
- */
-export function TablaAgrupada<T>({ etiqueta, filas, grupo, columnas, claveFila, vacio }: { etiqueta: string; filas: readonly T[]; grupo: (f: T) => string; columnas: Columna<T>[]; claveFila: (f: T) => string; vacio: string }) {
-  const grupos = agrupar(filas, grupo);
-  if (grupos.length === 0) return <p className="text-sm text-tinta-suave">{vacio}</p>;
-  return (
-    <div className="space-y-2">
-      {grupos.map((g, i) => (
-        <details key={g.grupo} open={i === 0} className="rounded-lg border border-borde">
-          <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-medium text-tinta">
-            {g.grupo} <span className="font-mono tabular-nums text-tinta-suave">({g.filas.length})</span>
-          </summary>
-          <div className="px-2 pb-2">
-            <DataTable etiqueta={`${etiqueta} · ${g.grupo}`} columnas={columnas} filas={g.filas} claveFila={claveFila} />
-          </div>
-        </details>
-      ))}
-    </div>
-  );
-}
+/** La tabla agrupada y plegada vive en el kit (`TablaAgrupada`); se reexporta para quien la importaba de aquí. */
+export { TablaAgrupada };
 
 function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
   return (
@@ -156,6 +137,7 @@ export function DialogoCatalogo({ anio, kPrima, onCerrar, onHecho }: { anio: num
   const propias = vista ? [...vista.propias].filter((p) => aguja === "" || `${p.id} ${p.titulo} ${p.mundo}`.toLocaleLowerCase("es").includes(aguja)).sort((a, b) => b.venta_anterior - a.venta_anterior) : [];
   const sinCambios = vista ? catalogoSinCambios(vista) : true;
   const ocupado = crear.ocupado;
+  const desfase = umbralSinVistaPrevia(vista, umbral.valor);
 
   return (
     <Modal
@@ -168,7 +150,7 @@ export function DialogoCatalogo({ anio, kPrima, onCerrar, onHecho }: { anio: num
           <Button variante="secundario" className="h-11! px-5!" onClick={onCerrar} disabled={ocupado}>
             Cancelar
           </Button>
-          <Button className="h-11! px-5!" onClick={() => void enviar()} disabled={ocupado || cargandoVista || !vista || !revise || sinCambios || umbral.valor === null || vista.umbral !== umbral.valor}>
+          <Button className="h-11! px-5!" onClick={() => void enviar()} disabled={ocupado || cargandoVista || !vista || !revise || sinCambios || desfase !== null}>
             {ocupado ? "Creando…" : "Crear láminas"}
           </Button>
         </>
@@ -179,6 +161,11 @@ export function DialogoCatalogo({ anio, kPrima, onCerrar, onHecho }: { anio: num
           <Input className="h-11" inputMode="numeric" value={umbralTexto} onChange={(e) => cambiarUmbral(e.target.value)} />
         </Field>
 
+        {desfase && umbral.error === null && (
+          <p className="text-xs text-tinta-suave" aria-live="polite">
+            {desfase}
+          </p>
+        )}
         {errorVista && <Alert tono="alerta">{errorVista}</Alert>}
         {cargandoVista && <p className="text-sm text-tinta-suave" aria-live="polite">Calculando la vista previa…</p>}
         {crear.error && (

@@ -753,8 +753,8 @@ export type ContextoEnvio = { anio: number; proyeccionId: string | null };
 const notaONula = (nota: string): string | null => (nota.trim() === "" ? null : nota.trim());
 
 /**
- * Corrida con la que se guardan ajustes y aprobaciones (QA 07j E1a #1): la que da el servidor en `corrida_guardado` (siempre motor; la 0044 no acepta
- * la del prototipo), no la mostrada. `null` si no hay: los botones quedan deshabilitados con `TEXTO_SIN_CORRIDA_GUARDADO`.
+ * Corrida con la que se guardan ajustes y aprobaciones (QA 07j E1a #1): la que da el servidor en `corrida_guardado` (siempre motor y del último mes),
+ * no la mostrada. `null` si no hay: los botones quedan deshabilitados con `TEXTO_SIN_CORRIDA_GUARDADO`.
  */
 export const corridaParaGuardar = (d: Pick<LaminaDetalleApi, "corrida_guardado">): string | null => d.corrida_guardado?.id ?? null;
 
@@ -801,18 +801,20 @@ export const guardarPideDialogo = (d: Pick<LaminaDetalleApi, "aprobacion_vigente
 
 // ─── Textos de la lámina ───
 
-/** «Aprobada por *nombre* (*rol*) el *fecha*» / importada del prototipo / «Sin aprobar todavía» (§4.4.2). */
+/**
+ * «Aprobada por *nombre* (*rol*) el *fecha*» / importada del prototipo / «Sin aprobar todavía» (§4.4.2). «Importada» es la regla de E1c (§2, I4):
+ * `origen = 'prototipo'`, o `origen = 'mesa'` (o `division`) con `fecha_origen`; la calcula el servidor (`importada`).
+ */
 export function textoAprobacion(d: Pick<LaminaDetalleApi, "aprobacion_vigente">): string {
   const a = d.aprobacion_vigente;
   if (a === null) return "Sin aprobar todavía.";
-  if (a.origen === "prototipo") return `Aprobada por ${a.por} en el prototipo${a.fecha_origen ? ` el ${fechaCorta(a.fecha_origen)}` : ""}, importada el ${fechaCorta(a.at)}.`;
+  if (a.importada) return `Aprobada por ${a.por} en el prototipo${a.fecha_origen ? ` el ${fechaCorta(a.fecha_origen)}` : ""}, importada el ${fechaCorta(a.at)}.`;
   return `Aprobada por ${a.por} (${a.rol}) el ${fechaHora(a.at)}.`;
 }
 
 /** Cabecera de la tabla por tienda: de qué corrida sale «propuesto» (§4.4.3, I8). */
 export function textoCorridaTabla(c: LaminaDetalleApi["corrida"]): string {
   if (c === null) return "Sin corrida de Claudio";
-  if (c.origen === "prototipo") return `Claudio del prototipo, corte ${mesCorto(c.k_prima)}`;
   if (c.de_la_foto && !c.vigente) return `Claudio de la corrida de ${mesCorto(c.k_prima)} (la de la aprobación)`;
   return `Claudio con venta hasta ${mesCorto(c.k_prima)}`;
 }
@@ -826,12 +828,12 @@ export const TEXTO_SIN_CORRIDA_GUARDADO = "Para ajustar o aprobar esta lámina h
 
 /**
  * Aviso informativo cuando la lámina se ve con una corrida distinta de la que se usará al guardar (`corrida_guardado.es_la_mostrada = false`): típicamente
- * una importada que se ve con Claudio del prototipo. `null` si se guarda con la mostrada o no hay con qué guardar (eso lo dice `TEXTO_SIN_CORRIDA_GUARDADO`).
+ * una aprobada que se ve con la corrida de su foto. `null` si se guarda con la mostrada o no hay con qué guardar (eso lo dice `TEXTO_SIN_CORRIDA_GUARDADO`).
  */
 export function textoCorridaGuardado(d: Pick<LaminaDetalleApi, "corrida" | "corrida_guardado">): string | null {
   const g = d.corrida_guardado;
   if (g === null || g.es_la_mostrada) return null;
-  const vista = d.corrida === null || d.corrida.origen === "prototipo" ? "Claudio del prototipo" : `Claudio de la corrida de ${mesCorto(d.corrida.k_prima)}`;
+  const vista = d.corrida === null ? "otra corrida de Claudio" : `Claudio de la corrida de ${mesCorto(d.corrida.k_prima)}`;
   return `Esta lámina se ve con ${vista}. Al guardar o aprobar se usa la corrida vigente de Claudio (${mesCorto(g.k_prima)}); las cifras pueden cambiar.`;
 }
 
@@ -988,7 +990,6 @@ export function textoContexto(o: Pick<OpcionesMesaApi, "corridas" | "version_mot
   const detalle = c ? o.corridas.find((x) => x.id === c.id) : undefined;
   let claudio: string;
   if (c === null) claudio = "Sin corrida de Claudio";
-  else if (c.origen === "prototipo") claudio = `Claudio del prototipo, corte ${mesCorto(detalle?.archivo_prototipo?.corte ?? c.k_prima)}`;
   else claudio = `Claudio con venta hasta ${mesCorto(c.k_prima)}${detalle ? ` (corrida del ${fechaCorta(detalle.created_at)}, motor v${detalle.version_motor})` : ""}`;
   const v2 = m.proyeccion ? `Vector2: ${m.proyeccion.nombre}${m.proyeccion.calculado_at ? ` (calculada el ${fechaHora(m.proyeccion.calculado_at)})` : ""}` : "Vector2: sin proyección en trabajo del año";
   return `${claudio} · ${v2}`;
@@ -1030,7 +1031,7 @@ export const textoSoloLectura = (anio: number): string => `La mesa de ${anio} qu
 /** El selector de año solo aparece con más de un año (§4.2). */
 export const muestraSelectorAnio = (o: Pick<OpcionesMesaApi, "anios">): boolean => o.anios.length > 1;
 
-/** ¿Este rol puede repetir esta corrida? Con los parámetros vigentes, cualquiera; con otros, solo el admin [D8]. La `prototipo` nunca. */
+/** ¿Este rol puede repetir esta corrida? Con los parámetros vigentes, cualquiera; con otros, solo el admin [D8]. Solo corridas del motor. */
 export function puedeRepetir(c: Pick<CorridaResumenApi, "origen" | "parametros">, o: Pick<OpcionesMesaApi, "parametros_vigentes" | "puede_cambiar_parametros" | "solo_lectura">): boolean {
   if (o.solo_lectura || c.origen !== "motor" || c.parametros === null) return false;
   return o.puede_cambiar_parametros || parametrosIguales(c.parametros, o.parametros_vigentes);
@@ -1044,8 +1045,11 @@ export function textoTotalesCorrida(c: Pick<CorridaResumenApi, "resumen">): stri
   return partes.length === 0 ? SIN_DATO : partes.join(" · ");
 }
 
-export const textoOrigenCorrida = (c: Pick<CorridaResumenApi, "origen" | "archivo_prototipo">): string =>
-  c.origen === "prototipo" ? `Prototipo${c.archivo_prototipo ? ` (${c.archivo_prototipo.nombre}, corte ${fechaCorta(c.archivo_prototipo.corte)})` : ""}` : "Motor";
+/**
+ * Las corridas que muestra la pestaña Corridas: solo las del motor (E1c §3.4: ya no se crean corridas del prototipo ni se comparan con Claudio; una
+ * que quedara de antes no se lista).
+ */
+export const corridasDelMotor = <T extends Pick<CorridaResumenApi, "origen">>(cs: readonly T[]): T[] => cs.filter((c) => c.origen === "motor");
 
 // ─── Versiones ───
 

@@ -9,11 +9,11 @@ import { DataTable } from "@/components/ui/data-table";
 import { Field, Textarea } from "@/components/ui/form";
 import { fechaHora } from "@/components/direccion/formato";
 import type { CorridaResumenApi, OpcionesMesaApi, ParametrosMotorMesa } from "@/lib/mesa/tipos-api";
-import { leerParametrosJson, mesCorto, parametrosCambiados, puedeRepetir, textoOrigenCorrida, textoParametros, textoTotalesCorrida } from "./vista";
+import { corridasDelMotor, leerParametrosJson, mesCorto, parametrosCambiados, puedeRepetir, textoParametros, textoTotalesCorrida } from "./vista";
 
 /**
- * Pestaña «Corridas» (§4.2, §5.1.5): corte, parámetros, huella, quién, totales por grupo y origen de las corridas del año, con la `prototipo` al lado
- * para comparar. «Repetir con los mismos parámetros» (con otros que los vigentes, solo el admin) y, solo para el admin, «Recalcular con otros
+ * Pestaña «Corridas» (§4.2, §5.1.5): corte, parámetros, huella, quién, totales por grupo y versión del motor de las corridas del año (solo motor:
+ * E1c retiró la corrida del prototipo y su comparación). «Repetir con los mismos parámetros» (con otros que los vigentes, solo el admin) y, solo para el admin, «Recalcular con otros
  * parámetros» [D8]: el planner recalcula con los vigentes desde la barra.
  */
 export function PestanaCorridas({
@@ -53,7 +53,7 @@ export function PestanaCorridas({
                 </span>
               ),
             },
-            { clave: "origen", titulo: "Origen", render: (c) => `${textoOrigenCorrida(c)} · v${c.version_motor}` },
+            { clave: "motor", titulo: "Motor", className: "whitespace-nowrap", render: (c) => `v${c.version_motor}` },
             { clave: "quien", titulo: "Quién y cuándo", render: (c) => `${c.usuario_nombre ?? "—"} · ${fechaHora(c.created_at)}` },
             { clave: "totales", titulo: "Totales (cierre / siguiente)", render: (c) => <span className="text-xs">{textoTotalesCorrida(c)}</span> },
             { clave: "parametros", titulo: "Parámetros", render: (c) => <span className="block max-w-xs break-words text-xs text-tinta-suave">{textoParametros(c.parametros as unknown as Record<string, unknown> | null)}</span> },
@@ -69,7 +69,7 @@ export function PestanaCorridas({
                 ) : null,
             },
           ]}
-          filas={opciones.corridas}
+          filas={corridasDelMotor(opciones.corridas)}
           claveFila={(c) => c.id}
           vacio="Todavía no hay corridas en este año."
         />

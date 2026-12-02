@@ -144,10 +144,10 @@ export function DialogoVersiones({ laminaId, titulo, anio, onCerrar }: { laminaI
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold">v{v.version}</span>
                   <Badge tono={v.tipo === "aprobacion" ? "exito" : v.tipo === "retiro" ? "alerta" : "neutro"}>{ETIQUETA_TIPO_DECISION[v.tipo]}</Badge>
-                  {v.origen === "prototipo" && <Badge tono="marca">del prototipo</Badge>}
+                  {v.importada && <Badge tono="marca">del prototipo</Badge>}
                   <span className="text-tinta-suave">
                     {v.por} ({v.rol}) · {fechaHora(v.at)}
-                    {v.fecha_origen ? ` · en el prototipo el ${fechaHora(v.fecha_origen)}` : ""}
+                    {v.importada && v.fecha_origen ? ` · en el prototipo el ${fechaHora(v.fecha_origen)}` : ""}
                   </span>
                 </div>
                 {cifras && <p className="mt-1 font-mono text-xs tabular-nums text-tinta">{cifras}</p>}

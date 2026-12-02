@@ -21,9 +21,26 @@ const NUM = "text-right font-mono tabular-nums whitespace-nowrap";
 /** Columna Tienda fija al desplazar en el teléfono (§4.4.3). */
 const FIJA = "sticky left-0 z-10 bg-superficie min-w-28";
 
-/** Una celda editable: 44 px de alto, teclado numérico; cambiada con fondo y «ajustado» para lectores de pantalla; vacía = vuelve a la propuesta. */
-function CeldaEditable({ c, etiqueta, editable, onCambiar }: { c: CeldaViva; etiqueta: string; editable: boolean; onCambiar: (texto: string) => void }) {
-  if (!editable) return <span className={c.cambiada ? "rounded bg-aviso-suave px-1" : undefined}>{u(c.final)}</span>;
+/** Rótulo de las tiendas que el prototipo no ajustó y se repartieron al importar (E1c §4.3), en gris en lugar de «ajustado». */
+export const TEXTO_REPARTIDA = "repartida al importar";
+
+/** ¿La celda es una «repartida al importar»? Guardada, sin tocar en pantalla y en la lista del servidor. */
+export const esRepartida = (c: Pick<CeldaViva, "editada" | "guardado">, repartida: boolean): boolean => repartida && !c.editada && c.guardado !== null;
+
+/**
+ * Una celda editable: 44 px de alto, teclado numérico; cambiada con fondo y «ajustado» para lectores de pantalla; vacía = vuelve a la propuesta.
+ * Una «repartida al importar» va en gris con su rótulo visible; al editarla pasa a ser un ajuste como cualquier otro.
+ */
+function CeldaEditable({ c, etiqueta, editable, repartida = false, onCambiar }: { c: CeldaViva; etiqueta: string; editable: boolean; repartida?: boolean; onCambiar: (texto: string) => void }) {
+  const rep = esRepartida(c, repartida);
+  const rotulo = rep ? <span className="block whitespace-nowrap text-[11px] font-normal text-tinta-suave">{TEXTO_REPARTIDA}</span> : null;
+  if (!editable)
+    return (
+      <span className="inline-flex flex-col items-end">
+        <span className={rep ? "rounded bg-neutro-suave px-1 text-tinta-suave" : c.cambiada ? "rounded bg-aviso-suave px-1" : undefined}>{u(c.final)}</span>
+        {rotulo}
+      </span>
+    );
   return (
     <span className="inline-flex flex-col items-end">
       <Input
@@ -34,9 +51,10 @@ function CeldaEditable({ c, etiqueta, editable, onCambiar }: { c: CeldaViva; eti
         placeholder={c.propuesto === null ? SIN_DATO : u(c.propuesto)}
         value={c.texto}
         onChange={(e) => onCambiar(e.target.value)}
-        className={`h-11 w-24 text-right font-mono tabular-nums ${c.cambiada ? "bg-aviso-suave" : ""} ${c.error ? "border-alerta" : ""}`}
+        className={`h-11 w-24 text-right font-mono tabular-nums ${rep ? "bg-neutro-suave text-tinta-suave" : c.cambiada ? "bg-aviso-suave" : ""} ${c.error ? "border-alerta" : ""}`}
       />
-      {c.cambiada && <span className="sr-only">ajustado</span>}
+      {rotulo}
+      {c.cambiada && !rep && <span className="sr-only">ajustado</span>}
     </span>
   );
 }
@@ -54,7 +72,7 @@ export function TablaTiendas({
   comparar,
   onCelda,
 }: {
-  d: Pick<LaminaDetalleApi, "tiendas_que_cierran" | "comparacion" | "corrida">;
+  d: Pick<LaminaDetalleApi, "tiendas_que_cierran" | "comparacion" | "corrida" | "repartidas_al_importar">;
   viva: LaminaViva;
   anio: number;
   editable: boolean;
@@ -71,6 +89,10 @@ export function TablaTiendas({
     ...d.tiendas_que_cierran.map((x) => ({ tipo: "cierra" as const, x })),
   ];
   const t = viva.totales;
+  // E1c §4.3: mientras la última versión sea la aprobación importada, las tiendas que el prototipo no ajustó llevan «repartida al importar».
+  const repCierre = new Set(d.repartidas_al_importar?.cierre ?? []);
+  const repSiguiente = new Set(d.repartidas_al_importar?.siguiente ?? []);
+  const hayRepartidas = repCierre.size + repSiguiente.size > 0;
 
   const columnas: Columna<Fila>[] = [
     {
@@ -144,7 +166,7 @@ export function TablaTiendas({
       titulo: `Cierre ${Y}`,
       className: NUM,
       render: (f) => {
-        if (f.tipo === "tienda") return <CeldaEditable c={f.x.cierre} etiqueta={`Cierre ${Y} de ${f.x.t.codigo}`} editable={editable} onCambiar={(v) => onCelda("cierre", f.x.t.tienda_id, v)} />;
+        if (f.tipo === "tienda") return <CeldaEditable c={f.x.cierre} etiqueta={`Cierre ${Y} de ${f.x.t.codigo}`} editable={editable} repartida={repCierre.has(f.x.t.tienda_id)} onCambiar={(v) => onCelda("cierre", f.x.t.tienda_id, v)} />;
         if (f.tipo === "total" || f.tipo === "total_con") return <span className="font-semibold">{u(t.cierre)}</span>;
         return SIN_DATO;
       },
@@ -155,7 +177,7 @@ export function TablaTiendas({
       className: NUM,
       render: (f) => {
         if (f.tipo === "tienda")
-          return f.x.cierraEnY ? SIN_DATO : <CeldaEditable c={f.x.siguiente} etiqueta={`${Y + 1} de ${f.x.t.codigo}`} editable={editable} onCambiar={(v) => onCelda("siguiente", f.x.t.tienda_id, v)} />;
+          return f.x.cierraEnY ? SIN_DATO : <CeldaEditable c={f.x.siguiente} etiqueta={`${Y + 1} de ${f.x.t.codigo}`} editable={editable} repartida={repSiguiente.has(f.x.t.tienda_id)} onCambiar={(v) => onCelda("siguiente", f.x.t.tienda_id, v)} />;
         if (f.tipo === "apertura") return <CeldaEditable c={f.x.siguiente} etiqueta={`${Y + 1} de ${f.x.a.nombre}`} editable={editable} onCambiar={(v) => onCelda("siguiente", f.x.a.tienda_id, v)} />;
         if (f.tipo === "total") return <span className="font-semibold">{u(t.siguiente)}</span>;
         if (f.tipo === "total_con") return <span className="font-semibold">{u(t.totalSiguiente)}</span>;
@@ -218,6 +240,7 @@ export function TablaTiendas({
       <p className="text-xs text-tinta-suave">
         * «vs {Y - 1}» del total compara el mismo periodo sin la tienda nueva. Una celda vacía vuelve a la propuesta de Claudio. Las aperturas no suman en tiendas actuales: total = tiendas actuales +
         aperturas.
+        {hayRepartidas ? ` En gris, «${TEXTO_REPARTIDA}»: tiendas que el prototipo no ajustó y se repartieron con Claudio para cuadrar con lo aprobado; «Volver a la propuesta» las devuelve al Claudio de hoy.` : ""}
       </p>
     </div>
   );
