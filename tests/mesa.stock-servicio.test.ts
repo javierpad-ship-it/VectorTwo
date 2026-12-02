@@ -322,6 +322,33 @@ describe("servicio-stock · caso D de §6.1 de punta a punta", () => {
     expect(fila?.candidatas.map((x) => x.marca_original_id)).toEqual([M_BARRIDA, M_BARRIDA]);
   });
 
+  it("dos filas del reparto con marcas distintas de la misma unidad: cada candidata lleva sus propias unidades programadas (H7)", async () => {
+    const reparto = (marca: string, unidades: number): RepartoRegistro => ({
+      linea_id: id("l", 111),
+      entrega_id: id("e", 111),
+      marca_id: marca,
+      genero_mundo_linea_id: G4,
+      equivalencia_id: null,
+      unidades,
+      reparto_id: null,
+      reparto_version: null,
+      temporada: null,
+      error_reparto_pp: null,
+    });
+    const compras = [compra(111, "confirmada")];
+    const lineas = [linea(111, { tipo: "barrer_mezcla", genero_mundo_linea_id: null, marca_id: null, unidades: 35 })];
+    const entregas = [entrega(111, "2027-02", 35)];
+    const repartos = [reparto(M_BARRIDA, 10), reparto(M_UNO, 25)];
+    const { ingresosPorFila } = await import("@/lib/flujo/ingresos");
+    const resolver = { unidadDeMarca: (m: string) => (m === M_BARRIDA ? M_UNO : m), agrupacionDeMarca: () => VALOR };
+    const ing = ingresosPorFila({ compras, lineas, entregas, repartos, recepciones: [], kPrima: K, hasta: "2027-12", resolver });
+    const fila = [...ing.filas.values()].find((f) => f.gml_id === G4);
+    expect(fila?.candidatas.map((x) => [x.marca_original_id, x.unidades]).sort((a, b) => Number(a[1]) - Number(b[1]))).toEqual([
+      [M_BARRIDA, 10],
+      [M_UNO, 25],
+    ]);
+  });
+
   it("las notas «sin reparto» y «sin agrupación» suman solo la parte no repartida, no la línea entera", async () => {
     const reparto = (entregaN: number, marca: string, unidades: number): RepartoRegistro => ({
       linea_id: id("l", 110),

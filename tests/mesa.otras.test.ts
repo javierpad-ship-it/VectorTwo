@@ -56,7 +56,7 @@ vi.mock("@/lib/mesa/consultas", async () => (await import("./mesa.qa.mundo")).co
 vi.mock("@/lib/mesa/servicio-stock", async (original) => ({ ...(await original<object>()), leerContextoStock: async () => ({ data: null, respuesta: null }) }));
 
 
-const { base, reiniciar, NODOS, GEN_H, GEN_M, G5, T1 } = await import("./mesa.qa.mundo");
+const { base, reiniciar, NODOS, GEN_H, GEN_M, G5, GA, GB, T1 } = await import("./mesa.qa.mundo");
 const { GET: getOpciones } = await import("@/app/api/mesa/opciones/route");
 const { POST: postCorridas } = await import("@/app/api/mesa/corridas/route");
 const { POST: postPrevisualizar } = await import("@/app/api/mesa/importar/previsualizar/route");
@@ -201,11 +201,214 @@ describe("importar el prototipo", () => {
 
     // Repetir: la vista previa ya no lista nada y la importación no crea nada.
     const vp2 = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", cuerpo({ simular: true }))));
-    expect(vp2.j.data.gml_a_otras).toEqual({ agregar: [], bloqueados: [], otras_nuevas: [] });
+    expect(vp2.j.data.gml_a_otras).toEqual({ agregar: [], bloqueados: [], otras_nuevas: [], sacados_de_otras: [], otras_retiradas: [] });
     const [nl, nv] = [base.laminas.length, base.vinculos.length];
     const imp2 = await leer(await postImportar(pedir("/api/mesa/importar", cuerpo({ simular: false, huella_previa: vp2.j.data.huella_previa }))));
     expect(imp2.s).toBe(200);
     expect(imp2.j.data.repetida).toBe(true);
     expect([base.laminas.length, base.vinculos.length]).toEqual([nl, nv]);
+  });
+});
+
+// ─── Ronda 3 de QA y seguridad (H1, H2, H3, H4, H5, M2) ───
+
+const { PATCH: patchLamina } = await import("@/app/api/mesa/laminas/[id]/route");
+const { consultasFalsas } = await import("./mesa.qa.mundo");
+const { normalizarArchivoDecisiones } = await import("@/lib/mesa/importar");
+const { catalogoInicializado, laminasConAprobacionVigente } = await import("@/lib/mesa/laminas");
+const patch = async (id: string, cuerpo: unknown) =>
+  leer(await patchLamina(new NextRequest(`http://localhost/api/mesa/laminas/${id}`, { method: "PATCH", body: JSON.stringify(cuerpo), headers: { "content-type": "application/json" } }), { params: Promise.resolve({ id }) }));
+const decision = (lamina_id: string, anio: number, version: number, tipo: string, corrida_id = "c") => ({
+  id: `d-${lamina_id}-${anio}-${version}`, lamina_id, anio, version, tipo, origen: "mesa", corrida_id, proyeccion_id: null, gml_ids: [G5], tiendas: {}, mix: {}, eqmix: {}, perfil_id: null, usuario_nombre: "Admin A.", rol: "admin", created_at: "2026-12-01T10:00:00Z", fecha_origen: null,
+});
+
+describe("reglas puras de la ronda 3", () => {
+  it("catálogo inicializado = alguna lámina activa que no es «Otras»", () => {
+    expect(catalogoInicializado([])).toBe(false);
+    expect(catalogoInicializado([{ es_otras: true, activo: true }, { es_otras: false, activo: false }])).toBe(false);
+    expect(catalogoInicializado([{ es_otras: false, activo: true }])).toBe(true);
+  });
+  it("aprobación vigente de cualquier año: la última aprobación sin retiro posterior en su año", () => {
+    const r = laminasConAprobacionVigente([
+      { lamina_id: "a", anio: 2025, version: 1, tipo: "aprobacion" },
+      { lamina_id: "b", anio: 2026, version: 1, tipo: "aprobacion" },
+      { lamina_id: "b", anio: 2026, version: 2, tipo: "retiro" },
+      { lamina_id: "c", anio: 2026, version: 1, tipo: "ajustes" },
+      { lamina_id: "d", anio: 2025, version: 2, tipo: "retiro" },
+      { lamina_id: "d", anio: 2026, version: 1, tipo: "aprobacion" },
+    ]);
+    expect([...r].sort()).toEqual(["a", "d"]);
+  });
+  it("planOtras: un GML atado a una lámina retirada va a en_lamina_retirada, nunca a agregar ni crea «Otras»", () => {
+    const p = planOtras({
+      alcance: [{ gml_id: "g", genero_id: "gm", venta: 9 }],
+      conLamina: new Set(),
+      laminas: [{ id: "vieja", genero_id: "gm", es_otras: false, activo: false }],
+      codigoGenero: new Map([["gm", "M"]]),
+      bloqueadas: new Set(),
+      enRetirada: new Map([["g", "vieja"]]),
+    });
+    expect(p).toEqual({ crear: [], agregar: [], bloqueados: [], en_lamina_retirada: [{ gml_id: "g", lamina_id: "vieja", venta: 9 }] });
+  });
+});
+
+describe("H1 · retirar una lámina", () => {
+  it("retirar desvincula sus GML antes de retirarla; los que tienen venta van a «Otras» en la próxima lectura; reactivar los devuelve", async () => {
+    expect((await recalcular()).s).toBe(201);
+    rolActual.rol = "admin";
+    const r = await patch("jeans-bermudas", { activo: false });
+    expect(r.s).toBe(200);
+    expect(r.j.data).toMatchObject({ id: "jeans-bermudas", activo: false, gml_desvinculados: 2 });
+    expect(base.vinculos.filter((v) => v.lamina_id === "jeans-bermudas" && v.activo)).toEqual([]);
+    expect(base.llamadas.indexOf("cambiarActivoVinculos:false:2")).toBeGreaterThanOrEqual(0);
+    vaciarCachesMesa();
+    const o = await opciones();
+    expect([vinculoDe(GA), vinculoDe(GB)]).toEqual(["otras-urbano", "otras-urbano"]);
+    expect(o.j.data.gml_sin_lamina).toEqual([]);
+    // Reactivar: vuelven desde la «Otras» (sin aprobación vigente).
+    const re = await patch("jeans-bermudas", { activo: true });
+    expect(re.s).toBe(200);
+    expect(re.j.data).toMatchObject({ activo: true, gml_restaurados: 2, gml_en_otra_lamina: [] });
+    expect([vinculoDe(GA), vinculoDe(GB)]).toEqual(["jeans-bermudas", "jeans-bermudas"]);
+  });
+
+  it("dato viejo: una lámina retirada con vínculos activos → sus GML salen como error (en_lamina_retirada) y no se intenta agregarlos", async () => {
+    expect((await recalcular()).s).toBe(201);
+    base.laminas.find((l) => l.id === "jeans-bermudas")!.activo = false; // retirada antes de la corrección: vínculos aún activos
+    base.llamadas = [];
+    vaciarCachesMesa();
+    const o = await opciones();
+    expect(o.s).toBe(200);
+    expect((o.j.data.gml_sin_lamina as Json[]).map((g) => g.gml_id).sort()).toEqual([GA, GB].sort());
+    expect(o.j.data.avisos).toEqual(expect.arrayContaining([expect.objectContaining({ codigo: "gml_sin_lamina" })]));
+    expect(base.llamadas.some((l) => l.startsWith("agregarVinculos"))).toBe(false);
+    // Recalcular tampoco los manda a agregar: los cuenta como sin lámina.
+    const r = await recalcular();
+    expect(r.j.data.gml_a_otras).toEqual({ agregados: 0, sin_lamina: 2 });
+  });
+});
+
+describe("H2 · sin catálogo de láminas no se auto-agrega nada", () => {
+  it("opciones avisa «la mesa todavía no tiene láminas» y no escribe; recalcular Claudio tampoco", async () => {
+    reiniciar("importar");
+    const r = await recalcular();
+    expect(r.s).toBe(201);
+    expect(r.j.data.gml_a_otras).toEqual({ agregados: 0, sin_lamina: 0 });
+    vaciarCachesMesa();
+    const o = await opciones();
+    expect(o.s).toBe(200);
+    expect(o.j.data.avisos).toEqual(expect.arrayContaining([expect.objectContaining({ codigo: "mesa_sin_laminas", texto: "La mesa todavía no tiene láminas: el admin debe crearlas o importarlas.", nivel: "atencion" })]));
+    expect(o.j.data.gml_sin_lamina).toEqual([]);
+    expect([base.laminas, base.vinculos]).toEqual([[], []]);
+    // Solo una «Otras» activa tampoco es catálogo.
+    base.laminas.push({ id: "h-otras", genero_id: GEN_H, mundo_id: null, titulo: "Otras líneas menores", es_otras: true, nota: null, luis_grupo: null, orden: null, origen: "mesa", dividida_de: null, version_composicion: 1, activo: true });
+    const o2 = await opciones();
+    expect((o2.j.data.avisos as Json[]).some((a) => a.codigo === "mesa_sin_laminas")).toBe(true);
+    expect(base.vinculos).toEqual([]);
+  });
+
+  const lamPolos = { id: "polos-x", gen: "HOMBRE", title: "Polos X", mundo: "HOMBRE · URBANO", gmls: ["URBANO · POLOS"], note: null, luis: null, v2: { d26: 0, d27: 0, d512: 0, q26: 0 }, st: {}, ag: {}, eq: null };
+  const cuerpo = (laminas: Json[], extra: Json = {}) => ({ archivo: { nombre: "datos.json", huella: "b".repeat(64) }, meta: { corte: "2026-11-30", stores: [] }, laminas, decisiones: [], usuarios: [], mundo_vacio_id: null, mal_clasificados: [], ...extra });
+  /** Base con catálogo (blusas) y una «Otras» de Hombre creada por la mesa con G1 (URBANO · POLOS) adentro. */
+  const conOtrasAutomatica = () => {
+    reiniciar("importar");
+    base.laminas.push({ id: "blusas", genero_id: GEN_M, mundo_id: null, titulo: "Blusas", es_otras: false, nota: null, luis_grupo: null, orden: 1, origen: "mesa", dividida_de: null, version_composicion: 1, activo: true });
+    base.vinculos.push({ id: "v-blusas", lamina_id: "blusas", gml_id: NODOS.find((n) => n.nombre === "FEMENINO · BLUSAS")!.id, rol: "propio", destino_gml_id: null, activo: true });
+    base.laminas.push({ id: "h-otras", genero_id: GEN_H, mundo_id: null, titulo: "Otras líneas menores", es_otras: true, nota: null, luis_grupo: null, orden: null, origen: "mesa", dividida_de: null, version_composicion: 1, activo: true });
+    base.vinculos.push({ id: "v-polos-otras", lamina_id: "h-otras", gml_id: nodo("URBANO · POLOS"), rol: "propio", destino_gml_id: null, activo: true });
+    rolActual.rol = "admin";
+  };
+
+  it("importador: los GML de una «Otras» automática sin decisiones cuentan como libres; al importar se sacan de ella y entran a la lámina del archivo", async () => {
+    conOtrasAutomatica();
+    const vp = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", cuerpo([lamPolos], { simular: true }))));
+    expect(vp.s).toBe(200);
+    expect(vp.j.data.laminas.no_resueltas).toEqual([]);
+    expect(vp.j.data.laminas.nuevas).toBe(1);
+    expect(vp.j.data.gml_a_otras.sacados_de_otras).toEqual([nodo("URBANO · POLOS")]);
+    expect(base.vinculos.find((v) => v.id === "v-polos-otras")!.activo).toBe(true); // la vista previa no escribe
+    const imp = await leer(await postImportar(pedir("/api/mesa/importar", cuerpo([lamPolos], { simular: false, huella_previa: vp.j.data.huella_previa }))));
+    expect(imp.s).toBe(201);
+    expect(imp.j.data.conteos.laminas_creadas).toBe(1);
+    expect(vinculoDe(nodo("URBANO · POLOS"))).toBe("polos-x");
+    expect(base.vinculos.find((v) => v.id === "v-polos-otras")!.activo).toBe(false);
+  });
+
+  it("importador: si esa «Otras» tiene decisiones ya no es libre (el GML sigue «en otra lámina»)", async () => {
+    conOtrasAutomatica();
+    base.decisiones.push(decision("h-otras", 2026, 1, "ajustes"));
+    const vp = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", cuerpo([lamPolos], { simular: true }))));
+    expect(vp.j.data.laminas.no_resueltas).toEqual([expect.objectContaining({ id: "polos-x", motivo: "gml_en_otra_lamina" })]);
+    expect(vp.j.data.gml_a_otras.sacados_de_otras).toEqual([]);
+  });
+
+  it("importador: el archivo trae la «Otras» de Hombre con otro id → la automática se retira antes de la RPC y sus GML pasan a la del archivo", async () => {
+    conOtrasAutomatica();
+    const otrasProto = { ...lamPolos, id: "hombre-otras-proto", title: "Otras líneas menores", gmls: ["URBANO · CASACAS"] };
+    const vp = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", cuerpo([lamPolos, otrasProto], { simular: true }))));
+    expect(vp.s).toBe(200);
+    expect(vp.j.data.gml_a_otras.otras_retiradas).toEqual(["h-otras"]);
+    const imp = await leer(await postImportar(pedir("/api/mesa/importar", cuerpo([lamPolos, otrasProto], { simular: false, huella_previa: vp.j.data.huella_previa }))));
+    expect(imp.s).toBe(201);
+    expect(imp.j.data.omitidos).toEqual([]);
+    expect(base.laminas.find((l) => l.id === "h-otras")!.activo).toBe(false);
+    expect(base.laminas.find((l) => l.id === "hombre-otras-proto")).toMatchObject({ activo: true, es_otras: true });
+    expect(vinculoDe(nodo("URBANO · POLOS"))).toBe("polos-x");
+    // Lo que tenía venta o proyección y no está en el archivo va a la «Otras» del archivo, no a la retirada.
+    expect(vinculoDe(GA)).toBe("hombre-otras-proto");
+  });
+});
+
+describe("H3 · H4 · H5 · M2", () => {
+  it("H3: un 23505 de importar_mesa_prototipo es 409 vista_previa_distinta", async () => {
+    reiniciar("importar");
+    rolActual.rol = "admin";
+    const lamPolos = { id: "polos-x", gen: "HOMBRE", title: "Polos X", mundo: "HOMBRE · URBANO", gmls: ["URBANO · POLOS"], note: null, luis: null, v2: { d26: 0, d27: 0, d512: 0, q26: 0 }, st: {}, ag: {}, eq: null };
+    const c = (extra: Json) => ({ archivo: { nombre: "datos.json", huella: "c".repeat(64) }, meta: { corte: "2026-11-30", stores: [] }, laminas: [lamPolos], decisiones: [], usuarios: [], mundo_vacio_id: null, mal_clasificados: [], ...extra });
+    const vp = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", c({ simular: true }))));
+    const original = consultasFalsas.importarPrototipo;
+    consultasFalsas.importarPrototipo = async () => ({ data: null, error: { code: "23505", message: "duplicate key", details: "", hint: "" } }) as never;
+    try {
+      const imp = await leer(await postImportar(pedir("/api/mesa/importar", c({ simular: false, huella_previa: vp.j.data.huella_previa }))));
+      expect([imp.s, imp.j.codigo]).toEqual([409, "vista_previa_distinta"]);
+    } finally {
+      consultasFalsas.importarPrototipo = original;
+    }
+  });
+
+  it("H4: si la «Otras» choca (23505) en las dos vueltas, la segunda la da por existente: sin error y sin agregar a una lámina que no existe", async () => {
+    const BLUSA = NODOS.find((n) => n.genero_id === GEN_M)!.id;
+    base.vinculos = base.vinculos.filter((v) => v.gml_id !== BLUSA);
+    base.gmlProyeccion = [BLUSA];
+    const original = consultasFalsas.crearLaminaOtras;
+    consultasFalsas.crearLaminaOtras = async () => ({ data: null, error: { code: "23505", message: "duplicate key", details: "", hint: "" } }) as never;
+    try {
+      const r = await recalcular();
+      expect(r.s).toBe(201);
+      expect(r.j.data.gml_a_otras).toEqual({ agregados: 0, sin_lamina: 0 });
+      expect(vinculoDe(BLUSA)).toBeNull();
+    } finally {
+      consultasFalsas.crearLaminaOtras = original;
+    }
+  });
+
+  it("H5: una «Otras» aprobada en un año anterior (sin retiro) tampoco recibe GML", async () => {
+    expect((await recalcular()).s).toBe(201);
+    const ref = base.corridas.find((c) => c.origen === "motor")!;
+    base.decisiones.push(decision("otras-urbano", 2025, 1, "aprobacion", ref.id));
+    base.valoresMotor.get(ref.id)!.push(valor(CAS_POLERAS, 40, 25));
+    vaciarCachesMesa();
+    const o = await opciones();
+    expect(vinculoDe(CAS_POLERAS)).toBeNull();
+    expect(o.j.data.gml_sin_lamina).toEqual([expect.objectContaining({ gml_id: CAS_POLERAS })]);
+  });
+
+  it("M2/H8: en el archivo único, las entradas no objeto se ignoran con nota y cada objeto tiene que parecer decisión", () => {
+    const doc = { at: "2026-11-20T10:00:00Z", por: "javier", d26: { src: "claudio", val: 250 }, nota: "ok", tiendas: { c26: { T1: 10 } } };
+    const r = normalizarArchivoDecisiones("decisiones.json", { version: 2, "polos-casacas": doc, "otras-urbano": { foo: 1 } });
+    expect(r.map((x) => x.etiqueta)).toEqual(["decisiones.json › version", "decisiones.json › polos-casacas", "decisiones.json › otras-urbano"]);
+    expect(r[0].resultado).toEqual({ error: "decisiones.json › version: no es un documento de decisión (se ignora)." });
+    expect("error" in r[1].resultado).toBe(false);
+    expect(r[2].resultado).toEqual({ error: "decisiones.json › otras-urbano: no parece un documento de decisión (no trae ninguna de sus claves)." });
   });
 });

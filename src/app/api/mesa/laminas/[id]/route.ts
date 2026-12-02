@@ -25,8 +25,9 @@ export async function GET(request: NextRequest, { params }: ParamsLamina) {
 }
 
 /**
- * Edita la nota o el orden de una lámina (`requirePlanner`); retirarla o reactivarla (`activo`) solo admin (`403 solo_admin`). `200` con
- * `LaminaEditadaApi`; `400`; `404 lamina_no_encontrada`.
+ * Edita la nota o el orden de una lámina (`requirePlanner`); retirarla o reactivarla (`activo`) solo admin (`403 solo_admin`). Retirar desvincula
+ * antes sus GML (`gml_desvinculados`); reactivar devuelve los que puede (`gml_restaurados`, `gml_en_otra_lamina`). `200` con `LaminaEditadaApi`;
+ * `400`; `404 lamina_no_encontrada`; `409 lamina_en_uso` (al reactivar, título u «Otras» del género ya activos).
  */
 export async function PATCH(request: NextRequest, { params }: ParamsLamina) {
   const { perfil, rol, response } = await requirePlanner();

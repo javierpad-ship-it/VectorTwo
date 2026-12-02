@@ -79,13 +79,18 @@ const pareceDecision = (o: Record<string, unknown>): boolean => CLAVES_DECISION.
  * con todas, un objeto `{ id_de_lamina: documento }` (la forma del archivo real): cada entrada se normaliza con su clave como id (validada como slug).
  * La huella de cada decisión la calcula el servidor sobre el documento canónico (con su id), así que reimportar es idempotente con las dos formas.
  * `etiqueta` dice de dónde salió cada una («archivo.json › id») para la tabla y los errores.
+ *
+ * En el archivo único (M2 de seguridad, H8 de QA): CADA entrada objeto tiene que parecer una decisión (si no, esa entrada da error y no entra una
+ * decisión vacía); las entradas que no son objeto (p. ej. `"version": 2`) se ignoran con una nota en su fila, sin rechazar el resto del archivo.
  */
 export function normalizarArchivoDecisiones(nombreArchivo: string, json: unknown): { etiqueta: string; resultado: DecisionPrototipo | { error: string } }[] {
   if (esObjeto(json) && !pareceDecision(json)) {
     const entradas = Object.entries(json);
-    if (entradas.length > 0 && entradas.every(([, v]) => esObjeto(v)) && entradas.some(([, v]) => esObjeto(v) && pareceDecision(v))) {
+    if (entradas.some(([, v]) => esObjeto(v) && pareceDecision(v))) {
       return entradas.map(([clave, doc]) => {
         const etiqueta = `${nombreArchivo} › ${clave}`;
+        if (!esObjeto(doc)) return { etiqueta, resultado: { error: `${etiqueta}: no es un documento de decisión (se ignora).` } };
+        if (!pareceDecision(doc)) return { etiqueta, resultado: { error: `${etiqueta}: no parece un documento de decisión (no trae ninguna de sus claves).` } };
         return { etiqueta, resultado: normalizarDecisionConId(clave, etiqueta, doc, "la clave no es un identificador de lámina válido") };
       });
     }

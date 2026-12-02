@@ -175,6 +175,24 @@ export const consultasFalsas = {
     base.llamadas.push(`agregarVinculos:${n}`);
     return ok(n);
   },
+  cambiarActivoVinculos: async (_d: unknown, ids: string[], activo: boolean) => {
+    let n = 0;
+    for (const id of ids) {
+      const v = base.vinculos.find((x) => x.id === id);
+      if (!v) continue;
+      // Como la 0044: un GML en a lo sumo una lámina activa (lamina_gml_gml_activo_uniq, también para service_role).
+      if (activo && base.vinculos.some((x) => x !== v && x.activo && x.gml_id === v.gml_id)) return { data: n, error: { code: "23505", message: "duplicate key", details: "", hint: "" } };
+      v.activo = activo;
+      v.updated_at = ahora();
+      n += 1;
+    }
+    base.llamadas.push(`cambiarActivoVinculos:${activo}:${n}`);
+    return ok(n);
+  },
+  leerVinculosInactivos: async (_d: unknown, id: string) =>
+    ok(base.vinculos.filter((v) => v.lamina_id === id && !v.activo).sort((a, b) => ((a.updated_at ?? "") < (b.updated_at ?? "") ? 1 : -1)).map((v) => ({ ...v }))),
+  leerDecisionesDeLaminas: async (_d: unknown, ids: string[]) =>
+    ok(base.decisiones.filter((d) => ids.includes(d.lamina_id)).map((d) => ({ lamina_id: d.lamina_id, anio: d.anio, version: d.version, tipo: d.tipo }))),
   leerGmlDeProyecciones: async (_d: unknown, ids: string[]) =>
     ok(new Set(base.proyecciones.some((p) => ids.includes(p.id)) ? [...base.v2.map((f) => f.gml_id as string), ...base.gmlProyeccion] : [])),
   leerVinculos: async (_d: unknown, ids?: string[]) => ok(base.vinculos.filter((v) => v.activo && (!ids || ids.includes(v.lamina_id))).map((v) => ({ ...v }))),
@@ -285,6 +303,9 @@ export const consultasFalsas = {
     const omitidos: Fila[] = [];
     for (const l of p.laminas) {
       if (base.laminas.some((x) => x.id === l.id)) { conteos.laminas_existentes++; continue; }
+      // Como la RPC: un GML con vínculo activo en cualquier lámina → la lámina se omite; una «Otras» activa del género → lamina_duplicada.
+      if (l.gml.some((g: Fila) => base.vinculos.some((v) => v.activo && v.gml_id === g.gml_id))) { omitidos.push({ tipo: "lamina", id: l.id, motivo: "gml_en_otra_lamina" }); continue; }
+      if (l.es_otras && base.laminas.some((x) => x.activo && x.es_otras && x.genero_id === l.genero_id)) { omitidos.push({ tipo: "lamina", id: l.id, motivo: "lamina_duplicada" }); continue; }
       base.laminas.push({ id: l.id, genero_id: l.genero_id, mundo_id: l.mundo_id, titulo: l.titulo, es_otras: l.es_otras, nota: l.nota, luis_grupo: l.luis_grupo, orden: l.orden, origen: "prototipo", dividida_de: null, version_composicion: 1, activo: true });
       conteos.laminas_creadas++;
       for (const g of l.gml) { base.vinculos.push({ id: randomUUID(), lamina_id: l.id, gml_id: g.gml_id, rol: g.rol, destino_gml_id: g.destino_gml_id, activo: true }); conteos.vinculos++; }

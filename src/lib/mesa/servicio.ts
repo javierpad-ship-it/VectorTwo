@@ -16,10 +16,12 @@ import { hoyLima } from "@/lib/tiendas/estado";
 import { aviso, MENSAJES, MENSAJES_DECISION_INVALIDA, mesCorto, unicos, type ContextoTexto } from "./avisos";
 import {
   actualizarLamina,
+  cambiarActivoVinculos,
   guardarCorrida,
   leerAgrupacionesActivas,
   leerAniosConCorridas,
   leerCorridaPorId,
+  leerDecisionesDeLaminas,
   leerCorridasDelAnio,
   leerEstadoLaminas,
   leerFotoDecision,
@@ -33,6 +35,7 @@ import {
   leerVentaMotor,
   leerVersionesLamina,
   leerVinculos,
+  leerVinculosInactivos,
   registrarDecision,
   type CorridaDb,
   type CorridaLeida,
@@ -63,7 +66,7 @@ import {
 } from "./decisiones";
 import { MIN_NOTA_MESA, parametrosMotorSchema, type AjustesCuerpo, type AprobarCuerpo, type CorridaCuerpo, type EditarLaminaCuerpo, type EstadoQuery, type LaminaQuery, type MesaQuery, type RetirarCuerpo } from "./esquemas";
 import { cifraDeFuente, cifrasLamina, fuentesDistintas, totalAperturas, totalVigenteSiguiente, type CifrasLamina } from "./fuentes";
-import { avisosTamano, coincideBusqueda, grupoPantallaDe, mezclaMundos, NOMBRES_GRUPO, ordenarLista, umbralOtras, ventaDeCubetas, ventaDeValores } from "./laminas";
+import { avisosTamano, catalogoInicializado, coincideBusqueda, grupoPantallaDe, laminasConAprobacionVigente, mezclaMundos, NOMBRES_GRUPO, ordenarLista, umbralOtras, ventaDeCubetas, ventaDeValores } from "./laminas";
 import { mixBase, mixEfectivo, mixPorGml, repartirPorPesos, unidadesPorMix, unidadesPorMixLamina, type VentaTrienal } from "./mix";
 import {
   aniosSinHistoria,
@@ -520,21 +523,38 @@ export async function leerOpciones(q: { anio?: number }, actor: ActorMesa): Prom
 
   // «Todo GML en una lámina» (regla de Javier, 2026-12-02): los GML con venta en Y−1 o Y sin lámina activa se agregan solos a la «Otras» de su género
   // (con los valores de la corrida de referencia: sin lectura de venta extra; las filas de la proyección se miran al recalcular Claudio y al
-  // importar). En un año de solo lectura no se escribe. Lo que quede sin lámina (su «Otras» está aprobada) es un error y se avisa.
+  // importar). En un año de solo lectura no se escribe. Lo que quede sin lámina (su «Otras» está aprobada, o sigue atado a una lámina retirada) es
+  // un error y se avisa. Sin catálogo de láminas (H2) no se toca nada: aviso «la mesa todavía no tiene láminas».
   const gmlSinLamina: OpcionesMesaApi["gml_sin_lamina"] = [];
   let laminasLeidas = laminas.data;
-  if (ctx.referencia) {
+  if (!catalogoInicializado(laminas.data)) avisos.push(aviso("mesa_sin_laminas", t));
+  else if (ctx.referencia) {
     const vc = await valoresDeCorrida(ctx.referencia.id);
     if (vc.respuesta) return vc;
-    const o = await asegurarGmlEnLaminas(d, { ...entradaOtras(ctx, ventaDeValores(vc.data.motor), null), simular: ctx.soloLectura });
+    const entrada = { ...entradaOtras(ctx, ventaDeValores(vc.data.motor), null), actor: { id: actor.id, nombre: actor.nombre } };
+    // Primero sin escribir, con lo ya leído (H6). Solo si hay algo que escribir, y con el mismo candado por año que «Recalcular Claudio» (M1 de
+    // seguridad): si está ocupado no se escribe (lo hará la próxima lectura) y la lectura sigue.
+    let o = await asegurarGmlEnLaminas(d, { ...entrada, leidas: { laminas: laminas.data, vinculos: vinculos.data }, simular: true });
     if (o.respuesta) return o;
+    let escrito = false;
+    const hayQueEscribir = o.data.plan.crear.length > 0 || o.data.plan.agregar.length > 0;
+    if (!ctx.soloLectura && hayQueEscribir && !enCurso.has(ctx.anio)) {
+      enCurso.add(ctx.anio);
+      try {
+        o = await asegurarGmlEnLaminas(d, { ...entrada, simular: false });
+      } finally {
+        enCurso.delete(ctx.anio);
+      }
+      if (o.respuesta) return o;
+      escrito = true;
+    }
     if (o.data.agregados > 0) avisos.push(aviso("gml_agregados_a_otras", t, String(o.data.agregados)));
-    if (o.data.creadas.length > 0 || o.data.agregados > 0) {
+    if (escrito && (o.data.creadas.length > 0 || o.data.agregados > 0)) {
       const re = await leerLaminas(d);
       if (re.error) return fallaBase(re.error, "leer las láminas");
       laminasLeidas = re.data;
     }
-    const restantes = ctx.soloLectura ? [...o.data.plan.agregar, ...o.data.plan.bloqueados] : o.data.plan.bloqueados;
+    const restantes = [...(ctx.soloLectura ? o.data.plan.agregar : []), ...o.data.plan.bloqueados, ...o.data.plan.en_lamina_retirada];
     const nodos = new Map(ctx.maestros.nodos.map((n) => [n.id, n]));
     for (const x of restantes) {
       const n = nodos.get(x.gml_id);
@@ -612,7 +632,7 @@ export async function crearCorrida(cuerpo: CorridaCuerpo, actor: ActorMesa): Pro
     if (venta.v.size === 0) return conflicto(MENSAJES.sin_venta, "sin_venta");
     // «Todo GML en una lámina» (2026-12-02), antes de calcular: los GML con venta nueva (o árbol nuevo) o con filas en la proyección en trabajo
     // del año que no estén en ninguna lámina van a la «Otras» de su género.
-    const otras = await asegurarGmlEnLaminas(d, { ...entradaOtras(ctx, ventaDeCubetas(venta.v), ctx.proyecciones.map((x) => x.id)), simular: false });
+    const otras = await asegurarGmlEnLaminas(d, { ...entradaOtras(ctx, ventaDeCubetas(venta.v), ctx.proyecciones.map((x) => x.id)), actor: { id: actor.id, nombre: actor.nombre }, simular: false });
     if (otras.respuesta) return otras;
 
     const nodos = new Map(ctx.maestros.nodos.map((n) => [n.id, n]));
@@ -664,7 +684,7 @@ export async function crearCorrida(cuerpo: CorridaCuerpo, actor: ActorMesa): Pro
     const fila = g.data.corrida as unknown as CorridaDb | undefined;
     if (!fila || typeof fila.id !== "string") return fallaInterna("guardar la corrida: sin corrida");
     const repetida = g.data.repetida === true;
-    const aOtras = { agregados: otras.data.agregados, sin_lamina: otras.data.plan.bloqueados.length };
+    const aOtras = { agregados: otras.data.agregados, sin_lamina: otras.data.plan.bloqueados.length + otras.data.plan.en_lamina_retirada.length };
     return listo({ corrida: { ...corridaApi(fila, fila.id), repetida, gml_a_otras: aOtras }, status: repetida ? 200 : 201 });
   } finally {
     enCurso.delete(ctx.anio);
@@ -1519,6 +1539,17 @@ export async function leerEstado(q: EstadoQuery): Promise<Salida<EstadoMesaApi>>
   return listo({ anio: ctx.anio, versiones, corrida_id: ctx.referencia?.id ?? null, k_prima: ctx.referencia ? kDe(ctx.referencia) : null });
 }
 
+/**
+ * `PATCH /api/mesa/laminas/[id]`: nota, orden y (solo admin) activo.
+ *
+ * RETIRAR (`activo: false`, H1 de QA): primero se desactivan los vínculos lámina × GML y después la lámina. No es atómico (dos escrituras por
+ * PostgREST), por eso ese orden: si falla la segunda, la lámina sigue activa y vacía (se reintenta), nunca retirada con GML atados que el índice
+ * único dejaría fuera de «Otras». Los GML con venta irán solos a su «Otras» en la próxima lectura de la mesa.
+ *
+ * REACTIVAR (`activo: true`): la lámina vuelve y, por cada GML que tuvo, su último vínculo vuelve a activarse si el GML está libre o está en una
+ * «Otras» sin aprobación vigente de ningún año (de ahí se saca primero). Los que hoy están en otra lámina se quedan allí y se informan. Un `23505`
+ * (título u «Otras» del género ya activos) → `409 lamina_en_uso`.
+ */
 export async function editarLamina(id: string, cuerpo: EditarLaminaCuerpo, actor: ActorMesa): Promise<Salida<LaminaEditadaApi>> {
   if (cuerpo.activo !== undefined && actor.rol !== "admin") return conflicto(MENSAJES.solo_admin_activo, "solo_admin", 403);
   const d = db();
@@ -1529,9 +1560,62 @@ export async function editarLamina(id: string, cuerpo: EditarLaminaCuerpo, actor
   if (cuerpo.nota !== undefined) cambio.nota = cuerpo.nota === null || cuerpo.nota === "" ? null : cuerpo.nota;
   if (cuerpo.orden !== undefined) cambio.orden = cuerpo.orden;
   if (cuerpo.activo !== undefined) cambio.activo = cuerpo.activo;
+  const retira = cuerpo.activo === false;
+  const reactiva = cuerpo.activo === true && !previa.data.activo;
+
+  let desvinculados: number | undefined;
+  if (retira) {
+    const propios = await leerVinculos(d, [id]);
+    if (propios.error) return fallaBase(propios.error, "leer los GML de la lámina");
+    const r = await cambiarActivoVinculos(d, propios.data.map((v) => v.id), false);
+    if (r.error) return fallaBase(r.error, "desvincular los GML de la lámina");
+    desvinculados = r.data;
+  }
   const r = await actualizarLamina(d, id, cambio);
+  if (r.error?.code === "23505") return conflicto(MENSAJES.lamina_en_uso, "lamina_en_uso");
   if (r.error) return fallaBase(r.error, "editar la lámina");
   if (!r.data) return conflicto(MENSAJES.lamina_no_encontrada, "lamina_no_encontrada", 404);
-  return listo({ id: r.data.id, nota: r.data.nota, orden: r.data.orden, activo: r.data.activo });
+  const base: LaminaEditadaApi = { id: r.data.id, nota: r.data.nota, orden: r.data.orden, activo: r.data.activo };
+  if (desvinculados !== undefined) base.gml_desvinculados = desvinculados;
+  if (!reactiva) return listo(base);
+  const rest = await restaurarVinculos(d, id);
+  if (rest.respuesta) return rest;
+  return listo({ ...base, gml_restaurados: rest.data.restaurados, gml_en_otra_lamina: rest.data.enOtra });
+}
+
+/** Al reactivar una lámina: vuelve el último vínculo de cada GML que tuvo, si el GML está libre o en una «Otras» sin aprobación vigente. */
+async function restaurarVinculos(d: Db, id: string): Promise<Salida<{ restaurados: number; enOtra: string[] }>> {
+  const [inactivos, activos, laminas] = await Promise.all([leerVinculosInactivos(d, id), leerVinculos(d), leerLaminas(d)]);
+  if (inactivos.error) return fallaBase(inactivos.error, "leer los GML que tuvo la lámina");
+  if (activos.error) return fallaBase(activos.error, "leer los GML de las láminas");
+  if (laminas.error) return fallaBase(laminas.error, "leer las láminas");
+  const ultimo = new Map<string, string>();
+  for (const v of inactivos.data) if (!ultimo.has(v.gml_id)) ultimo.set(v.gml_id, v.id);
+  const lam = new Map(laminas.data.map((l) => [l.id, l]));
+  const activoDe = new Map(activos.data.filter((v) => lam.get(v.lamina_id)?.activo).map((v) => [v.gml_id, v]));
+  const otrasOcupadas = [...new Set([...activoDe.values()].filter((v) => ultimo.has(v.gml_id) && lam.get(v.lamina_id)?.es_otras).map((v) => v.lamina_id))];
+  const dec = await leerDecisionesDeLaminas(d, otrasOcupadas);
+  if (dec.error) return fallaBase(dec.error, "leer las decisiones de las «Otras»");
+  const aprobadas = laminasConAprobacionVigente(dec.data);
+  const sacar: string[] = [];
+  const volver: string[] = [];
+  const enOtra: string[] = [];
+  for (const [gml, vinculoId] of ultimo) {
+    const actual = activoDe.get(gml);
+    if (actual && actual.lamina_id === id) continue;
+    if (actual && !(lam.get(actual.lamina_id)?.es_otras && !aprobadas.has(actual.lamina_id))) {
+      enOtra.push(gml);
+      continue;
+    }
+    // Vínculo activo en una lámina retirada (dato viejo) o en una «Otras» libre: se desactiva antes de reactivar el propio (índice único).
+    const viejo = actual ?? activos.data.find((v) => v.gml_id === gml);
+    if (viejo) sacar.push(viejo.id);
+    volver.push(vinculoId);
+  }
+  const s1 = await cambiarActivoVinculos(d, sacar, false);
+  if (s1.error) return fallaBase(s1.error, "sacar los GML de «Otras líneas menores»");
+  const s2 = await cambiarActivoVinculos(d, volver, true);
+  if (s2.error) return fallaBase(s2.error, "devolver los GML a la lámina");
+  return listo({ restaurados: s2.data, enOtra: enOtra.sort() });
 }
 

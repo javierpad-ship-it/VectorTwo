@@ -13,7 +13,8 @@ import type { CodigoAvisoMesa, Temporada, ValorTienda } from "./tipos-api";
  *
  * Lecturas grandes por RPC compacta (`mesa_leer_corrida`, `mesa_estado_laminas`) o `leerTodo` (I14): nada se corta en 1 000 filas. El listado
  * NUNCA selecciona `foto` (solo `leerFotoDecision`, de una decisión). Las escrituras son tres RPC (`guardar_corrida_mesa`,
- * `registrar_decision_lamina`, `importar_mesa_prototipo`) y un `update` de `laminas` (nota, orden y activo). Las lecturas pesadas llevan el plazo
+ * `registrar_decision_lamina`, `importar_mesa_prototipo`), un `update` de `laminas` (nota, orden y activo) y, por «todo GML en una lámina», los
+ * `insert` de la «Otras» y de sus vínculos y el `update` de `activo` de `lamina_gml`. Las lecturas pesadas llevan el plazo
  * de 7,5 s; las escrituras nunca.
  */
 
@@ -83,6 +84,44 @@ export async function agregarVinculos(db: Db, filas: readonly { lamina_id: strin
     else if (r.error.code !== "23505") return { data: n, error: r.error };
   }
   return { data: n, error: null };
+}
+
+/**
+ * Activa o desactiva vínculos lámina × GML por id (la 0044 da `update` de `lamina_gml` a `service_role`). Lo usan: retirar una lámina (sus vínculos
+ * se desactivan ANTES que la lámina, H1 de QA), reactivarla (vuelven los que se pueden), y el importador (saca GML de una «Otras» automática
+ * antes de que la RPC los meta en una lámina del archivo). Lotes de 200. Devuelve cuántas filas cambiaron.
+ */
+export async function cambiarActivoVinculos(db: Db, ids: readonly string[], activo: boolean): Promise<Resultado<number>> {
+  let n = 0;
+  for (let i = 0; i < ids.length; i += 200) {
+    const lote = ids.slice(i, i + 200);
+    const { data, error } = await db.from("lamina_gml").update({ activo }).in("id", [...lote]).select("id");
+    if (error) return { data: n, error };
+    n += (data ?? []).length;
+  }
+  return { data: n, error: null };
+}
+
+/** Vínculos INACTIVOS de una lámina, el más reciente primero (para reactivarla: vuelve el último de cada GML). */
+export function leerVinculosInactivos(db: Db, laminaId: string): Promise<Resultado<(VinculoDb & { updated_at: string })[]>> {
+  return leerTodo<VinculoDb & { updated_at: string }>((d, h) =>
+    db
+      .from("lamina_gml")
+      .select("id, lamina_id, gml_id, rol, destino_gml_id, activo, updated_at")
+      .eq("lamina_id", laminaId)
+      .eq("activo", false)
+      .order("updated_at", { ascending: false })
+      .order("id")
+      .range(d, h)
+  );
+}
+
+/** Decisiones (de cualquier año) de unas láminas, sin documento: solo lo que hace falta para saber si tienen decisiones o aprobación vigente. */
+export async function leerDecisionesDeLaminas(db: Db, laminaIds: readonly string[]): Promise<Resultado<{ lamina_id: string; anio: number; version: number; tipo: string }[]>> {
+  if (laminaIds.length === 0) return { data: [], error: null };
+  return leerTodo<{ lamina_id: string; anio: number; version: number; tipo: string }>((d, h) =>
+    db.from("decisiones_lamina").select("lamina_id, anio, version, tipo").in("lamina_id", [...laminaIds]).order("id").range(d, h)
+  );
 }
 
 /** GML con filas activas en las proyecciones dadas (las en trabajo del año): alcance de «todo GML en una lámina». Lee con la consulta de M7 (paginada). */

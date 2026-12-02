@@ -62,6 +62,9 @@ const db = vi.hoisted(() => ({
   leerEstadoLaminas: vi.fn(),
   crearLaminaOtras: vi.fn(),
   agregarVinculos: vi.fn(),
+  leerDecisionesDeLaminas: vi.fn(),
+  cambiarActivoVinculos: vi.fn(),
+  leerVinculosInactivos: vi.fn(),
 }));
 vi.mock("@/lib/mesa/consultas", () => db);
 
@@ -87,6 +90,9 @@ beforeEach(() => {
   db.leerLaminas.mockResolvedValue({ data: [], error: null });
   db.leerVinculos.mockResolvedValue({ data: [], error: null });
   db.leerEstadoLaminas.mockResolvedValue({ data: [], error: null });
+  db.leerDecisionesDeLaminas.mockResolvedValue({ data: [], error: null });
+  db.cambiarActivoVinculos.mockImplementation(async (_d: unknown, ids: unknown[]) => ({ data: ids.length, error: null }));
+  db.leerVinculosInactivos.mockResolvedValue({ data: [], error: null });
   db.crearLaminaOtras.mockImplementation(async (_d: unknown, l: { id: string }) => ({ data: { id: l.id }, error: null }));
   db.agregarVinculos.mockImplementation(async (_d: unknown, f: unknown[]) => ({ data: f.length, error: null }));
   db.leerGenerosConCodigo.mockResolvedValue({ data: [{ id: "gen-h", codigo: "H", nombre: "Hombre", activo: true }], error: null });

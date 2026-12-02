@@ -99,7 +99,41 @@ export type PlanOtras = {
   agregar: { gml_id: string; lamina_id: string; venta: number }[];
   /** GML sin lámina cuya «Otras» tiene una aprobación vigente: NO se agregan (la dejarían desactualizada); quedan como error visible. */
   bloqueados: { gml_id: string; lamina_id: string; venta: number }[];
+  /**
+   * GML cuyo vínculo activo es de una lámina RETIRADA (dato de antes de que retirar desactivara los vínculos, H1 de QA): el índice único
+   * `lamina_gml_gml_activo_uniq` rechazaría el insert, así que NUNCA van a `agregar`; se avisan como error junto con `bloqueados`. `lamina_id` = la
+   * lámina retirada.
+   */
+  en_lamina_retirada: { gml_id: string; lamina_id: string; venta: number }[];
 };
+
+/**
+ * ¿El catálogo de láminas está inicializado? = existe al menos una lámina activa que no es «Otras» (H2 de QA). Sin catálogo (producción hoy: 0
+ * láminas, a la espera de «Crear láminas desde Vector2» o del importador) la auto-agregación NO corre: mandaría todos los GML a `{genero}-otras` y
+ * después el importador o el creador de láminas los vería «en otra lámina».
+ */
+export function catalogoInicializado(laminas: readonly { es_otras: boolean; activo: boolean }[]): boolean {
+  return laminas.some((l) => l.activo && !l.es_otras);
+}
+
+/**
+ * Láminas con una aprobación vigente en ALGÚN año (H5 de QA): por (lámina, año), la última `aprobacion` sin un `retiro` de versión mayor (la misma
+ * regla que `mesa_estado_laminas`, I3). Agregar un GML a una «Otras» aprobada en un año anterior dejaría desactualizada esa aprobación (y el año
+ * cerrado ya no se puede volver a aprobar), así que también bloquea.
+ */
+export function laminasConAprobacionVigente(decisiones: readonly { lamina_id: string; anio: number; version: number; tipo: string }[]): Set<string> {
+  const porClave = new Map<string, { aprob: number; retiro: number }>();
+  for (const d of decisiones) {
+    const k = `${d.lamina_id}|${d.anio}`;
+    const x = porClave.get(k) ?? { aprob: 0, retiro: 0 };
+    if (d.tipo === "aprobacion") x.aprob = Math.max(x.aprob, d.version);
+    if (d.tipo === "retiro") x.retiro = Math.max(x.retiro, d.version);
+    porClave.set(k, x);
+  }
+  const r = new Set<string>();
+  for (const [k, x] of porClave) if (x.aprob > 0 && x.retiro < x.aprob) r.add(k.slice(0, k.lastIndexOf("|")));
+  return r;
+}
 
 /** Slug del código de un género para el id de su «Otras» («H» → «h», «NIÑAS» → «ninas»). */
 export function slugCodigo(codigo: string): string {
@@ -122,7 +156,7 @@ export function idOtras(codigoGenero: string, ocupados: ReadonlySet<string>): st
  * Todo GML del alcance tiene que estar en una lámina activa (regla de Javier, 2026-12-02). Destino: la «Otras líneas menores» activa de su género
  * (la base admite UNA por género, `laminas_otras_activa_uniq`, con `mundo_id` nulo); si no hay, se crea. Un GML con lámina activa no se toca
  * (idempotente: con el plan aplicado, la segunda vuelta sale vacía). Solo géneros de la mesa (`codigoGenero` con grupo de pantalla): `OTROS` no entra.
- * `bloqueadas`: «Otras» con aprobación vigente en el año; agregarles un GML las dejaría `desactualizada`, así que esos GML se informan y no se agregan.
+ * `bloqueadas`: «Otras» con aprobación vigente en cualquier año; agregarles un GML las dejaría `desactualizada`, así que esos GML se informan y no se agregan.
  * Orden estable por id de GML.
  */
 export function planOtras(a: {
@@ -131,8 +165,10 @@ export function planOtras(a: {
   laminas: readonly { id: string; genero_id: string; es_otras: boolean; activo: boolean }[];
   codigoGenero: ReadonlyMap<string, string>;
   bloqueadas: ReadonlySet<string>;
+  /** GML con vínculo activo hacia una lámina inactiva → esa lámina (van a `en_lamina_retirada`, nunca a `agregar`). */
+  enRetirada?: ReadonlyMap<string, string>;
 }): PlanOtras {
-  const plan: PlanOtras = { crear: [], agregar: [], bloqueados: [] };
+  const plan: PlanOtras = { crear: [], agregar: [], bloqueados: [], en_lamina_retirada: [] };
   const otrasDe = new Map<string, string>();
   for (const l of [...a.laminas].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))) if (l.activo && l.es_otras && !otrasDe.has(l.genero_id)) otrasDe.set(l.genero_id, l.id);
   const ocupados = new Set(a.laminas.map((l) => l.id));
@@ -142,6 +178,11 @@ export function planOtras(a: {
     vistos.add(g.gml_id);
     const codigo = a.codigoGenero.get(g.genero_id);
     if (codigo === undefined || grupoPantallaDe(codigo) === null) continue;
+    const retirada = a.enRetirada?.get(g.gml_id);
+    if (retirada !== undefined) {
+      plan.en_lamina_retirada.push({ gml_id: g.gml_id, lamina_id: retirada, venta: g.venta });
+      continue;
+    }
     let destino = otrasDe.get(g.genero_id);
     if (destino === undefined) {
       destino = idOtras(codigo, ocupados);

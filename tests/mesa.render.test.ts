@@ -402,6 +402,8 @@ describe("importador (§4.6)", () => {
         agregar: [{ gml_id: "g1", nombre: "CASUAL · POLERAS", genero: "HOMBRE", venta: 120, lamina_id: "h-otras" }],
         bloqueados: [],
         otras_nuevas: ["h-otras"],
+        sacados_de_otras: [],
+        otras_retiradas: [],
       },
       huella_previa: "e".repeat(64),
     };

@@ -39,6 +39,7 @@ const NIVEL: Record<CodigoAvisoMesa, "info" | "atencion"> = {
   sin_corrida_motor: "atencion",
   gml_sin_lamina: "atencion",
   gml_agregados_a_otras: "info",
+  mesa_sin_laminas: "atencion",
   mes_nuevo: "atencion",
 };
 
@@ -107,9 +108,11 @@ function textoBase(codigo: CodigoAvisoMesa, c: ContextoTexto, extra: string | un
     case "sin_corrida_motor":
       return `Todavía no hay una corrida de Claudio con la venta de Vector2 para ${y}.`;
     case "gml_sin_lamina":
-      return `${extra ?? "Algunos"} GML con venta no están en ninguna lámina y no deberían: su «Otras líneas menores» está aprobada. Agrégalos a mano (la aprobación quedará desactualizada).`;
+      return `${extra ?? "Algunos"} GML con venta no están en ninguna lámina y no deberían: su «Otras líneas menores» está aprobada o siguen atados a una lámina retirada. Agrégalos a mano a una lámina activa.`;
     case "gml_agregados_a_otras":
       return extra === "1" ? "1 GML nuevo agregado a Otras líneas menores." : `${extra ?? "Algunos"} GML nuevos agregados a Otras líneas menores.`;
+    case "mesa_sin_laminas":
+      return "La mesa todavía no tiene láminas: el admin debe crearlas o importarlas.";
     case "mes_nuevo":
       return `Hay un mes nuevo publicado${extra ? ` (${extra})` : ""}: recalcular Claudio.`;
   }
@@ -164,6 +167,7 @@ export const MENSAJES = {
   usuarios_sin_perfil: "Asigna un perfil a cada usuario del prototipo antes de importar.",
   destino_invalido: (gml: string) => `El destino del GML mal clasificado «${gml}» debe ser otro GML de la misma lámina.`,
   solo_admin_activo: "Solo un admin puede retirar o reactivar una lámina.",
+  lamina_en_uso: "Ya hay una lámina activa con ese título (o una «Otras líneas menores» activa del mismo género): retírala antes de reactivar esta.",
   nada_nuevo: "No había nada nuevo que importar.",
   perfil_no_valido: "Tu usuario no puede decidir en la mesa (perfil inactivo o sin rol admin o planner). Pide a un admin que lo revise.",
   composicion_cambio: "Los GML de la lámina cambiaron mientras la mirabas. Recarga para ver su composición actual.",

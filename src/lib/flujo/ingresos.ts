@@ -273,7 +273,7 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
           tipo: linea.tipo,
           periodo: ent.periodo,
           pendiente: p.unidades,
-          unidades: programadas?.find((q) => claveDeFila(q.fila) === f.clave && q.marca_id === p.marca_id)?.unidades ?? p.unidades,
+          unidades: programadas?.find((q) => claveDeFila(q.fila) === f.clave && q.marca_id === p.marca_id && q.marca_original_id === p.marca_original_id)?.unidades ?? p.unidades,
           vencida,
           boton: linea.tipo === "especifica",
           proveedor_nombre: compra.proveedor_nombre,

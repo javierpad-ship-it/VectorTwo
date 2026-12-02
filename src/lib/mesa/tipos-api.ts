@@ -94,6 +94,7 @@ export type CodigoAvisoMesa =
   // Globales de la barra (§3.1 opciones):
   | "gml_sin_lamina"
   | "gml_agregados_a_otras"
+  | "mesa_sin_laminas"
   | "mes_nuevo";
 
 export type AvisoMesa = { codigo: CodigoAvisoMesa; texto: string; nivel: "info" | "atencion" };
@@ -438,7 +439,9 @@ export type OpcionesMesaApi = {
   avisos: AvisoMesa[];
   /**
    * GML activos con venta en `Y−1` o `Y` que siguen sin lámina activa después de agregar los nuevos a su «Otras» (regla de 2026-12-02). Debería estar
-   * vacía: solo quedan los de una «Otras» con aprobación vigente (agregarlos la dejaría desactualizada) o, en un año de solo lectura, los no agregados.
+   * vacía: solo quedan los de una «Otras» con aprobación vigente (agregarlos la dejaría desactualizada), los que siguen vinculados a una lámina
+   * retirada (dato de antes de la corrección H1) o, en un año de solo lectura, los no agregados. Sin catálogo de láminas (aviso `mesa_sin_laminas`)
+   * va vacía: no se auto-agrega nada.
    */
   gml_sin_lamina: { gml_id: string; nombre: string; genero: string; venta: number }[];
 };
@@ -474,7 +477,20 @@ export type VersionesLaminaApi = {
   escrituras: { lote_id: string; proyeccion_id: string; resultado: string; at: string }[];
 };
 
-export type LaminaEditadaApi = { id: string; nota: string | null; orden: number | null; activo: boolean };
+/**
+ * `PATCH /api/mesa/laminas/[id]`. Al retirar, los GML de la lámina se desvinculan (`gml_desvinculados`; los que tienen venta irán a su «Otras»). Al
+ * reactivar vuelven los que están libres o en una «Otras» sin aprobación vigente (`gml_restaurados`); los que hoy están en otra lámina se quedan
+ * allí (`gml_en_otra_lamina`, ids de GML).
+ */
+export type LaminaEditadaApi = {
+  id: string;
+  nota: string | null;
+  orden: number | null;
+  activo: boolean;
+  gml_desvinculados?: number;
+  gml_restaurados?: number;
+  gml_en_otra_lamina?: string[];
+};
 
 // ─── Importador (§3.3) ───
 
@@ -510,13 +526,17 @@ export type VistaPreviaImportacionApi = {
   /**
    * «Todo GML en una lámina» (2026-12-02): GML con venta en `Y−1` o `Y` o con filas en la proyección en trabajo del año que no quedan en ninguna
    * lámina (ni del archivo ni de la base) y que al importar se agregan a la «Otras líneas menores» de su género (`otras_nuevas`: las que se crean).
-   * `bloqueados`: su «Otras» tiene una aprobación vigente, así que no se agregan (quedarían como error en la mesa). Fuera de la huella de la vista
-   * previa: se recalcula al importar con lo que haya en la base.
+   * `bloqueados`: su «Otras» tiene una aprobación vigente (o siguen atados a una lámina retirada), así que no se agregan (quedarían como error en la
+   * mesa). `sacados_de_otras` (ids de GML): estaban en una «Otras» creada por la mesa sin decisiones y el archivo los pone en una de sus láminas
+   * (o reemplaza esa «Otras»: `otras_retiradas`). Fuera de la huella de la vista previa: se recalcula al importar con lo que haya en la base.
+   * Sin catálogo de láminas (ni en la base ni en el archivo) va vacío: no se auto-agrega nada.
    */
   gml_a_otras: {
     agregar: GmlAOtrasApi[];
     bloqueados: GmlAOtrasApi[];
     otras_nuevas: string[];
+    sacados_de_otras: string[];
+    otras_retiradas: string[];
   };
   huella_previa: string;
 };
