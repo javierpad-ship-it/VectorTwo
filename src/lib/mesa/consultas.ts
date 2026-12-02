@@ -528,18 +528,41 @@ export async function leerDeshechoPor(db: Db, loteId: string): Promise<Resultado
   return { data: (data ?? []).length > 0, error };
 }
 
-export type LineaLoteMesaDb = Pick<Tables<"proyeccion_lote_filas">, "fila_id" | "fila_clave" | "gm_clave" | "anio" | "resultado" | "valor" | "objetivo" | "tienda_id" | "anterior" | "decision_lamina_id">;
+export type LineaLoteMesaDb = Pick<
+  Tables<"proyeccion_lote_filas">,
+  "fila_id" | "fila_clave" | "gm_clave" | "anio" | "resultado" | "valor" | "valor_esperado" | "objetivo" | "tienda_id" | "anterior" | "decision_lamina_id"
+>;
 
 /** Las líneas de un lote `mesa` (registros, totales de tienda y láminas), paginadas. */
 export function leerLineasLoteMesa(db: Db, loteId: string) {
   return leerTodo<LineaLoteMesaDb>((d, h) =>
     db
       .from("proyeccion_lote_filas")
-      .select("fila_id, fila_clave, gm_clave, anio, resultado, valor, objetivo, tienda_id, anterior, decision_lamina_id")
+      .select("fila_id, fila_clave, gm_clave, anio, resultado, valor, valor_esperado, objetivo, tienda_id, anterior, decision_lamina_id")
       .eq("lote_id", loteId)
       .order("id")
       .range(d, h)
   );
+}
+
+/**
+ * La lámina (id y título) y la versión de unas aprobaciones (`decisiones_lamina.id`), en tandas de 100: lo que M7 pide para el Badge «Mesa · lámina»
+ * de Por línea (07j E2). Solo lectura, sin `foto`.
+ */
+export async function leerLaminasDeDecisiones(db: Db, decisionIds: readonly string[]): Promise<Resultado<Map<string, { lamina_id: string; titulo: string | null; version: number }>>> {
+  const salida = new Map<string, { lamina_id: string; titulo: string | null; version: number }>();
+  for (let i = 0; i < decisionIds.length; i += 100) {
+    const parte = decisionIds.slice(i, i + 100);
+    const dec = await db.from("decisiones_lamina").select("id, lamina_id, version").in("id", parte).order("id");
+    if (dec.error) return { data: salida, error: dec.error };
+    const filas = (dec.data ?? []) as { id: string; lamina_id: string; version: number }[];
+    const laminaIds = [...new Set(filas.map((x) => x.lamina_id))].sort();
+    const lam = laminaIds.length > 0 ? await db.from("laminas").select("id, titulo").in("id", laminaIds).order("id") : { data: [] as { id: string; titulo: string }[], error: null };
+    if (lam.error) return { data: salida, error: lam.error };
+    const titulos = new Map(((lam.data ?? []) as { id: string; titulo: string }[]).map((x) => [x.id, x.titulo]));
+    for (const x of filas) salida.set(x.id, { lamina_id: x.lamina_id, titulo: titulos.get(x.lamina_id) ?? null, version: x.version });
+  }
+  return { data: salida, error: null };
 }
 
 /** La respuesta guardada de un lote de la mesa (reintento con el mismo `lote_id` y el mismo cuerpo). */

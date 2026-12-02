@@ -177,18 +177,23 @@ comment on function public.respuesta_decision_mesa(uuid, boolean) is
 --                    set: { ... }, valor_esperado?, rechazo? (solo en revertir_mesa) } ],
 --     tiendas:   [ { id (proyeccion_tiendas.id), updated_at_esperado, set: { decidido, origen?, nota?, propuesta_al_decidir?,
 --                    decidido_at?, decidido_por_id?, decidido_por_nombre? }, delta_por_gml?: { gml_id: n } } ] }
---   * `laminas[].resultado`: `escrita` (trae registros y/o tiendas), `adoptada` (§5.9: ningún registro; `lectura` = los registros que la
---     simulación comparó, que deben seguir con el `updated_at` leído), `sin_cambios`, `omitida_manual_ajeno` o un rechazo de TypeScript
---     (`lamina_por_resolver`, `vector2_cambio`, `sin_filas`, `bloques_distintos`...). `escrita`, `adoptada` y `sin_cambios` exigen
---     `decision_lamina_id` y que sea la aprobación VIGENTE (MD008). `deshecha` está reservado a `revertir_mesa`.
+--   * `laminas[].resultado`: `escrita` (trae registros y/o tiendas), `escrita_parcial` (igual, pero la tanda escribe solo una parte de los
+--     GML de la lámina: no cuenta como escrita hasta que otra tanda deja su `escrita`), `adoptada` (§5.9: ningún registro; `lectura` = los
+--     registros que la simulación comparó, que deben seguir con el `updated_at` leído), `sin_cambios`, `omitida_manual_ajeno` o un rechazo
+--     de TypeScript (`lamina_desactualizada`, `lamina_por_resolver`, `vector2_cambio`, `sin_filas`, `bloques_distintos`...). `escrita`,
+--     `escrita_parcial`, `adoptada` y `sin_cambios` exigen `decision_lamina_id` y que sea la aprobación VIGENTE y AL DÍA (MD008).
+--     `deshecha` está reservado a `revertir_mesa`.
 --   * `laminas[].gml`: cuántas `proyeccion_filas` ACTIVAS tenía cada GML de la lámina en la simulación (MD006, spec §8.3).
 --   * Registro objetivo (su decisión cambia): `set` con LAS NUEVE columnas de decisión; en `mesa`, `decidido` no nulo, `origen = 'manual'`,
 --     `decision_lote_id` = el id del lote y `decision_ia_fila_id` nulo; en `revertir_mesa`, exactamente las nueve de `anterior` de su línea
 --     `fila_anio` aplicada en el lote deshecho (así `decision_lote_id` solo vuelve a lo que tenía: regla de 07h §5.6). Registro NO objetivo
 --     (el `propuesto` que B2 recalcula): ninguna columna de decisión ni `crecimiento_pct`. Lista fija de claves: la misma de 07g y la 0042
---     (26 columnas). En `mesa`, el registro debe ser de una lámina `escrita` del lote y de una fila de un GML activo de esa lámina (R26).
---   * `rechazo` (solo `revertir_mesa`): lo que TypeScript ya vio cambiado después (`cambiada_despues`): se guarda la línea con ese
---     `resultado` y no se escribe. En `mesa` no hay rechazos por registro: la lámina entera se omite antes (su línea lo dice).
+--     (26 columnas). En `mesa`, el registro debe ser de una lámina `escrita` o `escrita_parcial` del lote y de una fila de un GML activo de
+--     esa lámina (R26).
+--   * `rechazo` (solo `revertir_mesa`): lo que TypeScript ya vio cambiado después (`cambiada_despues`) o ya no está (`fila_inactiva`): se
+--     guarda la línea con ese `resultado` y no se escribe. Un rechazo se identifica por `(fila_clave, anio)` (único en el lote), no por `id`:
+--     una fila desactivada no tiene registro activo que nombrar, así que su `id` puede repetirse o ser el de la fila; la línea guarda el
+--     `fila_id` de la fila con esa `fila_clave` en la proyección. En `mesa` no hay rechazos por registro: la lámina entera se omite antes.
 --   * Totales de tienda: en `mesa`, `decidido` no nulo y `origen = 'manual'` (`moverTotalTienda`, `max(D + Δ, Σ fijadas)`, lo calcula
 --     TypeScript); en `revertir_mesa`, lo que calcule TypeScript (`max(D'' , Σ fijadas)`), pero solo de un (tienda, año) que el lote
 --     deshecho movió.
@@ -203,7 +208,9 @@ comment on function public.respuesta_decision_mesa(uuid, boolean) is
 --   3. En `mesa`: candado de aviso de transacción por lámina con la MISMA clave que `registrar_decision_lamina` (0044:
 --      `hashtext('mesa_decision:' || lamina_id), anio`), en orden de `lamina_id`: una aprobación o un retiro concurrentes esperan al
 --      commit, así MD008 es exacto. MD008: la decisión es `aprobacion`, sin otra `aprobacion` ni `retiro` de versión mayor (aprobación
---      vigente, I3) y la lámina sigue activa.
+--      vigente, I3), la lámina sigue activa y su composición de hoy (vínculos `lamina_gml` activos) es la de la aprobación (`gml_ids`, sin
+--      orden ni repetidos: `mismaComposicion` de E1a). Una aprobación desactualizada por composición (E3, E1c) no se escribe ni se adopta;
+--      TypeScript ya la rechaza en la simulación con `lamina_desactualizada` y esto es la segunda defensa.
 --   4. PASADA 1 (nada se escribe): `for update` de todos los registros (escritos y de `lectura`) en orden `(fila_id, anio)` y solo de esta
 --      proyección, y de los totales de tienda en orden `(tienda_id, anio)`. Con todo bloqueado: MD006 por GML (`filas` activas distintas
 --      de lo simulado) y por registro o total inactivo; MD007 por `updated_at` distinto (texto con microsegundos convertido a
@@ -218,7 +225,7 @@ comment on function public.respuesta_decision_mesa(uuid, boolean) is
 --      o un objetivo decidido queda sin `meses`. Los totales de tienda con su lista fija de siete columnas. Una línea por registro
 --      (`objetivo = 'fila_anio'`, `resultado = 'aplicada'` o el rechazo, `valor` = vigente escrito, `decidido_anterior`, `anterior` = las
 --      nueve columnas de decisión más `vigente` de antes, `decision_lamina_id`), una por total (`objetivo = 'tienda'`, `anterior` = las
---      siete columnas de antes más `delta_por_gml`) y una por lámina (en `revertir_mesa`, copia de las `escrita`/`adoptada` del lote
+--      siete columnas de antes más `delta_por_gml`) y una por lámina (en `revertir_mesa`, copia de las `escrita`/`escrita_parcial`/`adoptada` del lote
 --      deshecho con `resultado = 'deshecha'`). `fuente` = `mesa` o `revertir`.
 --   6. `resumen` con la forma de 07g (`pedidas`, `aplicadas`, `rechazadas`, `por_fuente` con `ia` y `metodo` en cero) sobre las líneas de
 --      registro, más `mesa: { laminas: { resultado: n }, gml, registros, unidades_por_anio: { anio: { antes, despues } },
@@ -365,7 +372,7 @@ begin
       raise exception 'payload_invalido: una lamina aparece dos veces en el lote' using errcode = 'MD011';
     end if;
     v_lam_ids := v_lam_ids || v_lid;
-    if v_res in ('escrita', 'adoptada', 'sin_cambios') and v_dec is null then
+    if v_res in ('escrita', 'escrita_parcial', 'adoptada', 'sin_cambios') and v_dec is null then
       raise exception 'payload_invalido: % exige decision_lamina_id', v_res using errcode = 'MD011';
     end if;
     if v_dec is not null and not exists (
@@ -392,7 +399,7 @@ begin
       select array_agg((q ->> 'id')::uuid) from jsonb_array_elements(coalesce(v_l -> 'lectura', '[]'::jsonb)) as q
     ), '{}'::uuid[]);
     v_lam_dec := v_lam_dec || jsonb_build_object(v_lid, v_dec);
-    if v_res = 'escrita' then
+    if v_res in ('escrita', 'escrita_parcial') then
       v_escritas := v_escritas || v_lid;
       if coalesce((v_l ->> 'sobrescribir_ajeno')::boolean, false) then
         v_ajeno_ok := v_ajeno_ok || v_lid;
@@ -405,10 +412,13 @@ begin
        or nullif(v_r ->> 'anio', '') is null then
       raise exception 'payload_invalido: registro sin id, fila_clave o anio' using errcode = 'MD011';
     end if;
-    if (v_r ->> 'id')::uuid = any (v_reg_ids) then
-      raise exception 'payload_invalido: un registro aparece dos veces en el lote' using errcode = 'MD011';
+    v_rech := nullif(v_r ->> 'rechazo', '');
+    if v_rech is null then
+      if (v_r ->> 'id')::uuid = any (v_reg_ids) then
+        raise exception 'payload_invalido: un registro aparece dos veces en el lote' using errcode = 'MD011';
+      end if;
+      v_reg_ids := v_reg_ids || (v_r ->> 'id')::uuid;
     end if;
-    v_reg_ids := v_reg_ids || (v_r ->> 'id')::uuid;
     v_ranio := (v_r ->> 'anio')::integer;
     if v_ranio not in (v_anio, v_anio + 1) then
       raise exception 'payload_invalido: un registro no es de Y ni de Y+1' using errcode = 'MD011';
@@ -420,7 +430,6 @@ begin
       raise exception 'payload_invalido: una fila y anio aparecen dos veces en el lote' using errcode = 'MD011';
     end if;
     v_claves := v_claves || ((v_r ->> 'fila_clave') || '#' || v_ranio::text);
-    v_rech := nullif(v_r ->> 'rechazo', '');
     if v_rech is not null then
       if v_tipo = 'mesa' then
         raise exception 'payload_invalido: un lote mesa es todo o nada, sus registros no traen rechazo' using errcode = 'MD011';
@@ -565,7 +574,7 @@ begin
     perform pg_advisory_xact_lock(hashtext('mesa_decision:' || v_lid), v_anio);
   end loop;
   for v_l in select e.value from jsonb_array_elements(v_lams) as e loop
-    if v_l ->> 'resultado' in ('escrita', 'adoptada', 'sin_cambios') then
+    if v_l ->> 'resultado' in ('escrita', 'escrita_parcial', 'adoptada', 'sin_cambios') then
       select * into v_d from public.decisiones_lamina where id = (v_l ->> 'decision_lamina_id')::uuid;
       if v_d.tipo <> 'aprobacion'
          or exists (
@@ -575,7 +584,18 @@ begin
               and d2.version > v_d.version
               and d2.tipo in ('aprobacion', 'retiro')
          )
-         or not exists (select 1 from public.laminas lm where lm.id = v_d.lamina_id and lm.activo) then
+         or not exists (select 1 from public.laminas lm where lm.id = v_d.lamina_id and lm.activo)
+         or exists (
+           select 1 from unnest(v_d.gml_ids) as g(gml_id)
+            where not exists (
+              select 1 from public.lamina_gml lg
+               where lg.lamina_id = v_d.lamina_id and lg.gml_id = g.gml_id and lg.activo
+            )
+         )
+         or exists (
+           select 1 from public.lamina_gml lg
+            where lg.lamina_id = v_d.lamina_id and lg.activo and not (lg.gml_id = any (v_d.gml_ids))
+         ) then
         raise exception 'decision_no_vigente: %', v_d.lamina_id using errcode = 'MD008';
       end if;
       if v_l ->> 'resultado' = 'adoptada' and exists (
@@ -738,8 +758,7 @@ begin
         )
         values (
           v_lote_id,
-          (select a.fila_id from public.proyeccion_fila_anios a join public.proyeccion_filas pf on pf.id = a.fila_id
-            where a.id = (v_r ->> 'id')::uuid and pf.proyeccion_id = v_proy_id),
+          (select pf.id from public.proyeccion_filas pf where pf.proyeccion_id = v_proy_id and pf.clave = v_r ->> 'fila_clave'),
           v_r ->> 'fila_clave', coalesce(v_r ->> 'gm_clave', ''), v_ranio, v_fuente, v_rech, null,
           nullif(v_r ->> 'valor_esperado', '')::integer, nullif(v_r ->> 'valor_actual', '')::integer,
           nullif(v_r ->> 'decidido_anterior', '')::integer, null, 'fila_anio', v_dlam
@@ -866,7 +885,7 @@ begin
         from public.proyeccion_lote_filas lf
        where lf.lote_id = v_deshace
          and lf.objetivo = 'lamina'
-         and lf.resultado in ('escrita', 'adoptada');
+         and lf.resultado in ('escrita', 'escrita_parcial', 'adoptada');
     end if;
 
     select jsonb_build_object(
@@ -963,7 +982,7 @@ revoke execute on function public.aplicar_decision_mesa(jsonb) from public, anon
 grant execute on function public.aplicar_decision_mesa(jsonb) to service_role;
 
 comment on function public.aplicar_decision_mesa(jsonb) is
-  'M7 07j E2 (0046): escribe un lote mesa (una tanda de la escritura de laminas aprobadas, o una adopcion) o revertir_mesa (deshace_lote_id: deshacer un lote mesa entero) en una transaccion, TODO O NADA. Valida el payload (MD011), bloquea la proyeccion (for no key update) antes de la idempotencia por lote.id (repetido o MD004), estado MD001, calculo vivo MD002, calculado_at MD003, lote deshecho MD005; candado de aviso por lamina (misma clave que registrar_decision_lamina) y aprobacion vigente MD008; pasada 1 for update en orden (fila_id, anio) y (tienda_id, anio): filas activas por GML MD006, updated_at MD007, manual ajeno sin admin ni casilla MD009 (con la excepcion de lo copiado por copiar_de); pasada 2 update de lista fija de 07g, Sigma meses = vigente MD010, row_count MD012. Lineas lamina, fila_anio (con anterior) y tienda (con delta_por_gml); resumen 07g + mesa; cabecera al final. Devuelve respuesta_decision_mesa. Solo service_role.';
+  'M7 07j E2 (0046): escribe un lote mesa (una tanda de la escritura de laminas aprobadas, o una adopcion) o revertir_mesa (deshace_lote_id: deshacer un lote mesa entero) en una transaccion, TODO O NADA. Valida el payload (MD011), bloquea la proyeccion (for no key update) antes de la idempotencia por lote.id (repetido o MD004), estado MD001, calculo vivo MD002, calculado_at MD003, lote deshecho MD005; candado de aviso por lamina (misma clave que registrar_decision_lamina) y aprobacion vigente y con la composicion de hoy MD008; pasada 1 for update en orden (fila_id, anio) y (tienda_id, anio): filas activas por GML MD006, updated_at MD007, manual ajeno sin admin ni casilla MD009 (con la excepcion de lo copiado por copiar_de); pasada 2 update de lista fija de 07g, Sigma meses = vigente MD010, row_count MD012. Lineas lamina, fila_anio (con anterior) y tienda (con delta_por_gml); resumen 07g + mesa; cabecera al final. Devuelve respuesta_decision_mesa. Solo service_role.';
 
 -- ===========================================================================================================================================
 -- 4. `tablero_proyeccion` (M14) con la clase `mesa` (§2.2, I16)

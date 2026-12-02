@@ -1,5 +1,5 @@
 import { repartirEntero } from "@/lib/proyeccion/reparto";
-import { clavesDeBloques } from "./decisiones";
+import { clavesDeBloques, mismaComposicion } from "./decisiones";
 import type { AjustesLamina, BloquesEscritura, EstadoEscritura, FotoDecision, Fuente } from "./tipos-api";
 
 /**
@@ -55,7 +55,7 @@ export type AprobacionAEscribir = {
   mix: Readonly<Record<string, number>>;
 };
 
-export type CodigoRechazoMesa = "lamina_por_resolver" | "vector2_cambio" | "sin_filas" | "bloques_distintos" | "sin_aprobacion";
+export type CodigoRechazoMesa = "lamina_desactualizada" | "lamina_por_resolver" | "vector2_cambio" | "sin_filas" | "bloques_distintos" | "sin_aprobacion";
 export type AvisoEscritura = "mix_sin_fila" | "mix_sin_filas_validas" | "menor_que_vendido" | "pesos_redistribuidos" | "cambios_sin_aprobar";
 
 export type BloquePlan = {
@@ -70,6 +70,11 @@ export type BloquePlan = {
   /** Σ de lo que le toca a cada registro (igual a `total` salvo `menor_que_vendido`). */
   despues: number;
   escribe: boolean;
+  /**
+   * [D7] con B2: la base de `Y+1` no se escribe por [D7] pero `Y` sí; para que el `propuesto` que B2 rehace no mueva el vigente de `Y+1` (R22, R37),
+   * sus registros sin decidir se fijan en su vigente de hoy (la cifra no cambia). Solo `true` en ese bloque.
+   */
+  fija_vigente: boolean;
 };
 
 export type PlanLamina = {
@@ -79,7 +84,7 @@ export type PlanLamina = {
   bloques: BloquePlan[];
   /** Registro (`proyeccion_fila_anios.id`) → `decidido` que le toca. Solo los de bloques que se escriben. */
   objetivos: Map<string, number>;
-  /** Años que no se escriben por [D7] (fuente Vector2 sin cambios). */
+  /** Años que no se escriben por [D7] (fuente Vector2 sin cambios). Un `Y+1` cuya base se fija en su vigente (`fija_vigente`) no está aquí. */
   anios_sin_escribir: number[];
   /** Aperturas cuyo bloque no se escribe por [D7]. */
   aperturas_sin_escribir: string[];
@@ -309,6 +314,11 @@ export type EntradaPlanLamina = {
   registros: readonly RegistroEscritura[];
   /** Hay `ajustes` posteriores a la aprobación vigente (I4): aviso `cambios_sin_aprobar`. */
   ajustesPosteriores?: boolean;
+  /**
+   * `gml_ids` de la aprobación vigente (la composición con que se aprobó). Si no es la composición actual (los vínculos activos de `gml`), la lámina se
+   * rechaza con `lamina_desactualizada` (E3 y E1c: se sacó o se añadió un GML después de aprobar). Sin dato no se compara.
+   */
+  composicionAprobada?: readonly string[];
 };
 
 /**
@@ -320,6 +330,7 @@ export function planLamina(e: EntradaPlanLamina): PlanLamina {
   const avisos = new Set<AvisoEscritura>();
   if (e.ajustesPosteriores) avisos.add("cambios_sin_aprobar");
   const vacio = (rechazo: CodigoRechazoMesa): PlanLamina => ({ lamina_id: e.lamina_id, rechazo, avisos: [...avisos], bloques: [], objetivos: new Map(), anios_sin_escribir: [], aperturas_sin_escribir: [] });
+  if (e.composicionAprobada && !mismaComposicion(e.composicionAprobada, e.gml.map((g) => g.gml_id))) return vacio("lamina_desactualizada");
   if (e.mundosMezclados) return vacio("lamina_por_resolver");
   const activos = new Set(e.gml.filter((g) => g.activo).map((g) => g.gml_id));
   const malClasificados = new Set(e.gml.filter((g) => g.activo && g.rol === "mal_clasificado").map((g) => g.gml_id));
@@ -337,6 +348,11 @@ export function planLamina(e: EntradaPlanLamina): PlanLamina {
   for (const [b, regs] of porBloque) vigentePorBloque.set(b, suma(regs.map((r) => r.vigente)));
   const d7 = bloquesAEscribir({ aprobacion: e.aprobacion, bloques: e.bloques, vigentePorBloque, destino });
   if (d7.rechazo) return vacio(d7.rechazo);
+  // [D7] con B2 (R22, R37): si `Y` se escribe y la base de `Y+1` no, escribir `Y` rehace el `propuesto` de `Y+1` (B2) y movería el vigente de los
+  // registros sin decidir. Esos registros se fijan en su vigente de hoy: la cifra no cambia y Σ vigente de la base de `Y+1` sigue siendo lo aprobado.
+  const baseSiguiente = `${Y + 1}:base`;
+  const fijaSiguiente = !d7.aniosSinEscribir.includes(Y) && d7.aniosSinEscribir.includes(Y + 1) && (porBloque.get(baseSiguiente) ?? []).some((r) => r.decidido === null);
+  const aniosSinEscribir = fijaSiguiente ? d7.aniosSinEscribir.filter((a) => a !== Y + 1) : d7.aniosSinEscribir;
 
   const objetivos = new Map<string, number>();
   const bloques: BloquePlan[] = [];
@@ -348,13 +364,18 @@ export function planLamina(e: EntradaPlanLamina): PlanLamina {
     // aperturas (sin ajuste, sin fijadas y Σ igual), así una apertura ajustada en la aprobación se escribe aunque su año no se toque (R22, R37).
     const escribe = tiendaId !== null && b.apertura ? !d7.aperturasSinEscribir.includes(tiendaId) : !d7.aniosSinEscribir.includes(b.anio);
     const antes = vigentePorBloque.get(b.clave) ?? 0;
+    if (fijaSiguiente && b.clave === baseSiguiente) {
+      for (const r of regs) if (r.decidido === null) objetivos.set(r.id, r.vigente);
+      bloques.push({ clave: b.clave, anio: b.anio, tienda_id: tiendaId, apertura: b.apertura, total, antes, despues: antes, escribe: true, fija_vigente: true });
+      continue;
+    }
     if (!escribe) {
-      bloques.push({ clave: b.clave, anio: b.anio, tienda_id: tiendaId, apertura: b.apertura, total, antes, despues: antes, escribe: false });
+      bloques.push({ clave: b.clave, anio: b.anio, tienda_id: tiendaId, apertura: b.apertura, total, antes, despues: antes, escribe: false, fija_vigente: false });
       continue;
     }
     if (regs.length === 0) {
       if (total > 0) return vacio("sin_filas");
-      bloques.push({ clave: b.clave, anio: b.anio, tienda_id: tiendaId, apertura: b.apertura, total, antes, despues: 0, escribe: true });
+      bloques.push({ clave: b.clave, anio: b.anio, tienda_id: tiendaId, apertura: b.apertura, total, antes, despues: 0, escribe: true, fija_vigente: false });
       continue;
     }
     const porGmlRegs = new Map<string, RegistroEscritura[]>();
@@ -391,9 +412,9 @@ export function planLamina(e: EntradaPlanLamina): PlanLamina {
     }
     // Un GML de la composición sin filas en el bloque y con parte > 0: sus unidades no tienen dónde ir.
     for (const [g, tg] of entre.porGml) if (tg > 0 && !porGmlRegs.has(g)) return vacio("sin_filas");
-    bloques.push({ clave: b.clave, anio: b.anio, tienda_id: tiendaId, apertura: b.apertura, total, antes, despues, escribe: true });
+    bloques.push({ clave: b.clave, anio: b.anio, tienda_id: tiendaId, apertura: b.apertura, total, antes, despues, escribe: true, fija_vigente: false });
   }
-  return { lamina_id: e.lamina_id, rechazo: null, avisos: [...avisos].sort(), bloques, objetivos, anios_sin_escribir: d7.aniosSinEscribir, aperturas_sin_escribir: d7.aperturasSinEscribir };
+  return { lamina_id: e.lamina_id, rechazo: null, avisos: [...avisos].sort(), bloques, objetivos, anios_sin_escribir: aniosSinEscribir, aperturas_sin_escribir: d7.aperturasSinEscribir };
 }
 
 // ─── Totales de tienda (paso 4, `moverTotalTienda`) ───
@@ -477,16 +498,18 @@ export type ClaseLaminaEscritura = "nueva" | "cambiada" | "sin_cambios" | "adopt
 /**
  * §5.8: clase de una lámina aprobada en la simulación. `escrita` = la decisión con que se escribió o adoptó en esta proyección (`null` si nunca).
  * Escrita con la vigente: 0 filas distintas → `sin_cambios`, si no `deriva`. Escrita con otra → `cambiada`. Nunca escrita: 0 distintas → `adoptable`
- * (o `sin_cambios` si [D7] no escribe ningún bloque); si no, `nueva`.
+ * (también si [D7] no escribe ningún bloque: así queda registrada en la proyección y deja de contar como pendiente); si no, `nueva`. Una lámina
+ * escrita a medias (solo líneas `escrita_parcial`) cuenta como nunca escrita: sus GML pendientes vuelven a las tandas.
  */
-export function claseLamina(a: { plan: Pick<PlanLamina, "rechazo" | "bloques">; distintas: number; escritaCon: string | null; vigenteId: string; sinDecidir?: number }): ClaseLaminaEscritura {
+export function claseLamina(a: { plan: Pick<PlanLamina, "rechazo"> & { bloques: readonly Pick<BloquePlan, "escribe">[] }; distintas: number; escritaCon: string | null; vigenteId: string; sinDecidir?: number }): ClaseLaminaEscritura {
   if (a.plan.rechazo) return "rechazada";
   if (a.escritaCon !== null) {
     if (a.escritaCon !== a.vigenteId) return "cambiada";
     return a.distintas === 0 ? "sin_cambios" : "deriva";
   }
   if (a.distintas === 0) {
-    if (a.plan.bloques.every((b) => !b.escribe)) return "sin_cambios";
+    // [D7] en todos los bloques: nada que escribir, pero se adopta (una línea `adoptada`) para que conste escrita en la proyección.
+    if (a.plan.bloques.every((b) => !b.escribe)) return "adoptable";
     // §5.9: adoptable es lo «escrito a mano igual que lo aprobado». Con registros sin decidir (solo el propuesto coincide), el próximo recálculo de
     // M7 los movería: se escribe como nueva.
     return (a.sinDecidir ?? 0) > 0 ? "nueva" : "adoptable";
@@ -545,30 +568,45 @@ export function bloquesDistintos(a: {
 
 export const MAX_REGISTROS_TANDA = 300;
 export const TOPE_DURO_TANDA = 2000;
+/** Topes del cuerpo de `POST /api/mesa/escritura` (`escribirSchema`): una tanda nunca trae más láminas ni más GML que esto. */
+export const MAX_LAMINAS_TANDA = 60;
+export const MAX_GML_TANDA = 200;
 
 export type UnidadTanda = { lamina_id: string; gml_id: string; registros: number };
 export type Tanda = { unidades: UnidadTanda[]; registros: number };
+export type TopesTanda = { registros: number; tope: number; laminas: number; gml: number };
+
+const TOPES_TANDA: TopesTanda = { registros: MAX_REGISTROS_TANDA, tope: TOPE_DURO_TANDA, laminas: MAX_LAMINAS_TANDA, gml: MAX_GML_TANDA };
 
 /**
- * Tandas de ≤ 300 registros escritos que nunca parten un GML; un GML de más de 300 va solo en su tanda; más de 2 000 → `tope` (`413`). En el orden
- * de entrada (lámina, GML).
+ * Tandas de ≤ 300 registros escritos que nunca parten un GML; un GML de más de 300 va solo en su tanda; más de 2 000 → `excede` (`413`). Además cada
+ * tanda respeta los topes del esquema de la escritura (≤ 60 láminas distintas y ≤ 200 GML distintos): si la unidad siguiente los pasaría, abre otra
+ * tanda. En el orden de entrada (lámina, GML).
  */
-export function armarTandas(unidades: readonly UnidadTanda[], max = MAX_REGISTROS_TANDA, tope = TOPE_DURO_TANDA): { tandas: Tanda[]; excede: UnidadTanda | null } {
+export function armarTandas(unidades: readonly UnidadTanda[], topes: Partial<TopesTanda> = {}): { tandas: Tanda[]; excede: UnidadTanda | null } {
+  const t = { ...TOPES_TANDA, ...topes };
   const tandas: Tanda[] = [];
-  let actual: Tanda | null = null;
+  let actual: { tanda: Tanda; laminas: Set<string>; gml: Set<string> } | null = null;
   for (const u of unidades) {
-    if (u.registros > tope) return { tandas: [], excede: u };
-    if (u.registros > max) {
+    if (u.registros > t.tope) return { tandas: [], excede: u };
+    if (u.registros > t.registros) {
       tandas.push({ unidades: [u], registros: u.registros });
       actual = null;
       continue;
     }
-    if (!actual || actual.registros + u.registros > max) {
-      actual = { unidades: [], registros: 0 };
-      tandas.push(actual);
+    const cabe =
+      actual !== null &&
+      actual.tanda.registros + u.registros <= t.registros &&
+      (actual.laminas.has(u.lamina_id) || actual.laminas.size < t.laminas) &&
+      (actual.gml.has(u.gml_id) || actual.gml.size < t.gml);
+    if (!cabe || actual === null) {
+      actual = { tanda: { unidades: [], registros: 0 }, laminas: new Set(), gml: new Set() };
+      tandas.push(actual.tanda);
     }
-    actual.unidades.push(u);
-    actual.registros += u.registros;
+    actual.tanda.unidades.push(u);
+    actual.tanda.registros += u.registros;
+    actual.laminas.add(u.lamina_id);
+    actual.gml.add(u.gml_id);
   }
   return { tandas, excede: null };
 }
@@ -578,8 +616,14 @@ export function armarTandas(unidades: readonly UnidadTanda[], max = MAX_REGISTRO
 export type LineaLaminaMesa = { lote_id: string; lamina_id: string; decision_lamina_id: string | null; resultado: string; created_at: string };
 
 /**
- * El estado de escritura de una lámina en una proyección: la última línea de lámina `escrita` o `adoptada` de un lote `mesa` no deshecho. Con la
- * aprobación vigente → `escrita` / `adoptada`; con otra → `escrita_otra_version`; ninguna → `sin_escribir`.
+ * Resultado de la línea de lámina de un lote `mesa` cuando la tanda escribe SOLO una parte de sus GML (los demás van en otra tanda). No cuenta como
+ * escrita: hasta que la tanda que completa sus GML deja una línea `escrita`, la lámina sigue pendiente (y no sale en «Deriva»).
+ */
+export const RESULTADO_ESCRITA_PARCIAL = "escrita_parcial";
+
+/**
+ * El estado de escritura de una lámina en una proyección: la última línea de lámina `escrita` o `adoptada` de un lote `mesa` no deshecho (las
+ * `escrita_parcial` no cuentan). Con la aprobación vigente → `escrita` / `adoptada`; con otra → `escrita_otra_version`; ninguna → `sin_escribir`.
  */
 export function estadoEscrituraDe(lineas: readonly LineaLaminaMesa[], lotesDeshechos: ReadonlySet<string>, aprobacionVigenteId: string | null): { estado: EstadoEscritura; decision_lamina_id: string | null; lote_id: string | null } {
   const validas = lineas
@@ -589,6 +633,34 @@ export function estadoEscrituraDe(lineas: readonly LineaLaminaMesa[], lotesDeshe
   if (!u) return { estado: "sin_escribir", decision_lamina_id: null, lote_id: null };
   if (aprobacionVigenteId !== null && u.decision_lamina_id === aprobacionVigenteId) return { estado: u.resultado === "adoptada" ? "adoptada" : "escrita", decision_lamina_id: u.decision_lamina_id, lote_id: u.lote_id };
   return { estado: "escrita_otra_version", decision_lamina_id: u.decision_lamina_id, lote_id: u.lote_id };
+}
+
+// ─── Aprobadas sin escribir (Inicio, Cerrar y Archivar de M7) ───
+
+export type LaminaPendienteEscribir = { lamina_id: string; titulo: string; estado_escritura: EstadoEscritura };
+
+/**
+ * Láminas ACTIVAS con aprobación vigente del año que NO están escritas (ni adoptadas) en la proyección con esa aprobación: `sin_escribir` (nunca, o
+ * solo a medias) o `escrita_otra_version`. Mismo criterio que el contador «aprobadas sin escribir» de la barra de la mesa. Orden por título.
+ */
+export function laminasSinEscribir(a: {
+  laminas: readonly { id: string; titulo: string; activo: boolean }[];
+  /** `lamina_id` de las láminas con aprobación vigente en el año. */
+  aprobadas: ReadonlySet<string>;
+  /** Estado de escritura por lámina en la proyección (las que no están, `sin_escribir`). */
+  escrituras: ReadonlyMap<string, EstadoEscritura>;
+}): LaminaPendienteEscribir[] {
+  return a.laminas
+    .filter((l) => l.activo && a.aprobadas.has(l.id))
+    .map((l) => ({ lamina_id: l.id, titulo: l.titulo, estado_escritura: a.escrituras.get(l.id) ?? ("sin_escribir" as const) }))
+    .filter((l) => l.estado_escritura === "sin_escribir" || l.estado_escritura === "escrita_otra_version")
+    .sort((x, y) => porTexto(x.titulo, y.titulo) || porTexto(x.lamina_id, y.lamina_id));
+}
+
+/** «N láminas aprobadas no están escritas en esta proyección» (aviso de Cerrar y Archivar; `null` con 0). */
+export function avisoLaminasSinEscribir(n: number): string | null {
+  if (n <= 0) return null;
+  return n === 1 ? "1 lámina aprobada en la mesa de decisión no está escrita en esta proyección." : `${n} láminas aprobadas en la mesa de decisión no están escritas en esta proyección.`;
 }
 
 // ─── Nota de cada fila (paso 5) ───

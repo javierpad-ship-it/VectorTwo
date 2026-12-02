@@ -1,0 +1,456 @@
+import { randomUUID } from "node:crypto";
+import type { Client } from "pg";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HAY_BASE, abrirConTransaccion, cerrarConRollback, contar, escalar, filas, sembrarBase, type Base } from "./ayudas";
+import { conexion } from "./cliente-pg";
+import { iso } from "./fixture-proyeccion";
+
+/**
+ * 07j E2 por los SERVICIOS (no solo la función SQL): `simularEscritura` → `escribirTanda` → re-simular → `adoptarLaminas` → `deshacerLote`, contra el
+ * Postgres real de las pruebas de integración (con `aplicar_decision_mesa` de 0046). `supabaseAdmin()` se cambia por un cliente con su misma forma
+ * que corre como `service_role` dentro de la transacción de la prueba (`cliente-pg.ts`); `leerCtx` (meses publicados, tiendas y maestros de la mesa),
+ * el catálogo y la matriz de crecimientos de M7 se fijan a lo mínimo (una tienda `T1`, crecimiento 0). Cifras inventadas.
+ *
+ * Caso F: L1 ([D7] con B2: cierre de Claudio, `Y+1` Vector2 sin cambios con un registro sin decidir y otro fijado), L2 (a mano en los dos años; una de
+ * sus filas se desactiva antes de deshacer) y L3 (Vector2 en los dos años y sin cambios: adoptable).
+ */
+
+vi.mock("@/lib/supabase/admin", async () => {
+  const m = await import("./cliente-pg");
+  return { supabaseAdmin: () => m.clienteSupabasePg() };
+});
+
+const NODOS: { id: string; mundo_id: string; activo: boolean }[] = [];
+
+vi.mock("@/lib/mesa/servicio", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/mesa/servicio")>();
+  return {
+    ...real,
+    leerCtx: async () => ({
+      data: {
+        maestros: { nodos: NODOS },
+        tiendas: {
+          bloquesEscritura: { anio: 2026, base_cierre: ["T1"], nuevas_cierre: [], base_siguiente: ["T1"], aperturas_siguiente: [] },
+          tiendasPorAnio: { cierre: ["T1"], siguiente: ["T1"], aperturas: [] },
+        },
+      },
+      respuesta: null,
+    }),
+  };
+});
+
+vi.mock("@/lib/proyeccion/contexto", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/proyeccion/contexto")>();
+  return {
+    ...real,
+    cargarCatalogo: async () => ({
+      data: { catalogo: { nodos: new Map(), agrupacionesMarca: new Map(), ordenAgrupacionesMarca: new Map(), agrupacionesEstacionalidad: new Map() }, equivalencias: [], nodosDb: [], generos: [] },
+      respuesta: null,
+    }),
+  };
+});
+
+vi.mock("@/lib/proyeccion/servicio-base", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/proyeccion/servicio-base")>();
+  return { ...real, cargarMatriz: async (_d: unknown, p: Parameters<typeof real.fotoDe>[0]) => real.listo(real.fotoDe(p, [], [])) };
+});
+
+const { simularEscritura, adoptarLaminas } = await import("@/lib/mesa/servicio-simular");
+const { escribirTanda, deshacerLote } = await import("@/lib/mesa/servicio-escribir");
+const { leerPendientesEscritura } = await import("@/lib/mesa/servicio-pendientes");
+const { db } = await import("@/lib/mesa/servicio");
+const { leerDecisionesLote } = await import("@/lib/proyeccion/servicio-lectura");
+const { leerFilasConAnios } = await import("@/lib/proyeccion/consultas");
+const { esDecisionMesa } = await import("@/lib/proyeccion/persistencia");
+
+type Reg = {
+  id: string;
+  clave: string;
+  anio: number;
+  fila_activa: boolean;
+  propuesto: number | null;
+  decidido: number | null;
+  origen: string | null;
+  nota: string | null;
+  decision_lote_id: string | null;
+  decidido_por_id: string | null;
+  upd: string;
+};
+
+const Y = 2026;
+const NS = 47;
+
+type Tanda = { laminas: string[]; unidades?: { lamina_id: string; gml_id: string; huella?: string }[] };
+/** La primera tanda de la vista previa (la prueba falla si no hay). */
+const primera = <T extends Tanda>(ts: readonly T[]): T => {
+  const t = ts[0];
+  if (!t) throw new Error("la vista previa no trae tandas");
+  return t;
+};
+/** Lo que la pantalla manda de una tanda: sus GML y la huella de cada unidad. */
+const deTanda = (t: Tanda) => ({
+  gml_ids: [...new Set((t.unidades ?? []).map((u) => u.gml_id))],
+  huellas: (t.unidades ?? []).map((u) => ({ lamina_id: u.lamina_id, gml_id: u.gml_id, huella: u.huella ?? "" })),
+});
+const L1 = "it47-l1";
+const L2 = "it47-l2";
+const L3 = "it47-l3";
+
+describe.skipIf(!HAY_BASE)("escritura de la mesa por los servicios · caso F (Postgres real)", () => {
+  let c: Client;
+  let b: Base;
+  let proy: string;
+  const gml: Record<"g1" | "g2" | "g3", string> = { g1: "", g2: "", g3: "" };
+  const clave: Record<"a" | "b" | "c" | "d" | "e", string> = { a: "", b: "", c: "", d: "", e: "" };
+  const decision: Record<string, string> = {};
+  const actor = () => ({ id: b.planner, nombre: "IT Planner", rol: "planner" as const });
+
+  async function registros(): Promise<Reg[]> {
+    const rs = await filas<Omit<Reg, "propuesto" | "decidido"> & { propuesto: string | null; decidido: string | null }>(
+      c,
+      `select a.id, f.clave, a.anio, f.activo as fila_activa, a.propuesto, a.decidido, a.origen, a.nota, a.decision_lote_id, a.decidido_por_id, ${iso("a.updated_at")} as upd
+         from public.proyeccion_fila_anios a join public.proyeccion_filas f on f.id = a.fila_id where f.proyeccion_id = $1 order by f.clave, a.anio`,
+      [proy]
+    );
+    return rs.map((r) => ({ ...r, propuesto: r.propuesto === null ? null : Number(r.propuesto), decidido: r.decidido === null ? null : Number(r.decidido) }));
+  }
+  const vigente = (r: Reg): number => r.decidido ?? r.propuesto ?? 0;
+  const de = (rs: Reg[], k: keyof typeof clave, anio: number): Reg => {
+    const r = rs.find((x) => x.clave === clave[k] && x.anio === anio);
+    if (!r) throw new Error(`sin registro ${k}#${anio}`);
+    return r;
+  };
+
+  /** Fila base con su `Y` (vendido hasta noviembre, el resto en diciembre) y su `Y+1` (bloque `mismas`, repartido en 12). */
+  async function fila(g: string, ag: string, y: { vendido: number; propuesto: number }, y1: { propuesto: number; decidido?: number }): Promise<string> {
+    const cl = `|${g}||${ag}`;
+    const id = await escalar<string>(
+      c,
+      "insert into public.proyeccion_filas (proyeccion_id, gml_id, agrupacion_marca_id, clave, nivel_proyectado, historico, curva, curva_origen) values ($1, $2, $3, $4, 'GML', '{}'::jsonb, $5::jsonb, '[]'::jsonb) returning id",
+      [proy, g, ag, cl, JSON.stringify(Array.from({ length: 12 }, () => 1))]
+    );
+    const mesesY = Array.from({ length: 12 }, (_, i) => (i < 11 ? 0 : y.propuesto - y.vendido));
+    mesesY[0] = y.vendido;
+    const reparto = (t: number) => Array.from({ length: 12 }, (_, i) => Math.floor(t / 12) + (i < t % 12 ? 1 : 0));
+    await c.query(
+      `insert into public.proyeccion_fila_anios (fila_id, anio, bloque, vendido, propuesto, metodo, meses) values ($1, 2026, 'mismas', $2, $3, 'avance', $4)`,
+      [id, y.vendido, y.propuesto, mesesY]
+    );
+    const v1 = y1.decidido ?? y1.propuesto;
+    await c.query(
+      `insert into public.proyeccion_fila_anios (fila_id, anio, bloque, vendido, propuesto, metodo, meses, decidido, origen, propuesta_al_decidir, decidido_at, decidido_por_id, decidido_por_nombre, nota)
+       values ($1, 2027, 'mismas', 0, $2, 'avance', $3, $4, $5, $6, $7, $8, $9, $10)`,
+      y1.decidido === undefined
+        ? [id, y1.propuesto, reparto(v1), null, null, null, null, null, null, null]
+        : [id, y1.propuesto, reparto(v1), y1.decidido, "manual", y1.propuesto, "2026-11-20T10:00:00.000Z", b.planner, "IT Planner", "fijada a mano antes de la mesa"]
+    );
+    return cl;
+  }
+
+  async function lamina(id: string, g: string, d_cierre: object, d_siguiente: object, gmlIds: string[] = [g]): Promise<void> {
+    const gm = await filas<{ genero_id: string; mundo_id: string }>(c, "select genero_id, mundo_id from public.genero_mundo_linea where id = $1", [g]);
+    await c.query("insert into public.laminas (id, genero_id, mundo_id, titulo, origen) values ($1, $2, $3, $4, 'mesa')", [id, gm[0].genero_id, gm[0].mundo_id, id.toUpperCase()]);
+    await c.query("insert into public.lamina_gml (lamina_id, gml_id, rol) values ($1, $2, 'propio')", [id, g]);
+    const corrida = await escalar<string>(
+      c,
+      "insert into public.mesa_corridas (anio, k_prima, parametros, version_motor, origen, bloques, huella_cargas, huella_maestros, huella, resumen) values (2026, date '2026-11-01', '{}'::jsonb, 1, 'motor', '{}'::jsonb, 'c', 'm', $1, '{}'::jsonb) returning id",
+      [`it47-${id}`]
+    );
+    const foto = {
+      vector: { cierre: { T1: 1000 }, siguiente: { T1: 1000 } },
+      pesos_gml: null,
+      pesos_origen: null,
+      mix_efectivo: {},
+      mix_origen: "mesa",
+      mix_normalizado: false,
+      mix_por_gml: null,
+      eqmix_efectivo: null,
+      fuentes_vistas: { cierre: { claudio: null, vector2: null, luis: null }, siguiente: { claudio: null, vector2: null, luis: null }, aperturas: {} },
+      k_prima: "2026-11",
+      huella_corrida: "h",
+    };
+    decision[id] = await escalar<string>(
+      c,
+      `insert into public.decisiones_lamina (lamina_id, anio, version, tipo, origen, corrida_id, gml_ids, d_cierre, d_siguiente, foto, perfil_id, usuario_nombre, rol)
+       values ($1, 2026, 1, 'aprobacion', 'mesa', $2, $3::uuid[], $4::jsonb, $5::jsonb, $6::jsonb, $7, 'IT Admin', 'admin') returning id`,
+      [id, corrida, gmlIds, JSON.stringify(d_cierre), JSON.stringify(d_siguiente), JSON.stringify(foto), b.admin]
+    );
+    const nodo = await filas<{ mundo_id: string }>(c, "select mundo_id from public.genero_mundo_linea where id = $1", [g]);
+    NODOS.push({ id: g, mundo_id: nodo[0].mundo_id, activo: true });
+  }
+
+  beforeEach(async () => {
+    c = await abrirConTransaccion();
+    await c.query("set time zone 'UTC'");
+    conexion.c = c;
+    NODOS.length = 0;
+    b = await sembrarBase(c, NS);
+    gml.g1 = b.gml;
+    for (const [k, sufijo] of [["g2", "b"], ["g3", "c"]] as const) {
+      await c.query("insert into public.lineas (codigo, nombre, temporada) values ($1, $2, 'Todo el año')", [`Lit${NS}${sufijo}`, `LINEA it${NS}${sufijo}`]);
+      gml[k] = await escalar<string>(
+        c,
+        "insert into public.genero_mundo_linea (genero_id, mundo_id, linea_id, nivel_planificacion) select g.genero_id, g.mundo_id, l.id, 'GML' from public.genero_mundo_linea g, public.lineas l where g.id = $1 and l.codigo = $2 returning id",
+        [b.gml, `Lit${NS}${sufijo}`]
+      );
+    }
+    const ag1 = await escalar<string>(c, "insert into public.agrupaciones_marca (codigo, nombre) values ($1, $2) returning id", [`AG${NS}A`, `AGRUPACION ${NS} A`]);
+    const ag2 = await escalar<string>(c, "insert into public.agrupaciones_marca (codigo, nombre) values ($1, $2) returning id", [`AG${NS}B`, `AGRUPACION ${NS} B`]);
+    proy = await escalar<string>(
+      c,
+      "insert into public.proyecciones (anio_en_curso, nombre, hasta_periodo, parametros, calculado_at) values (2026, 'IT MESA 47', date '2026-11-01', '{}'::jsonb, timestamptz '2026-12-01 09:00:00.474747+00') returning id"
+    );
+    // Crecimiento 0 y curva plana: el `propuesto` de `Y+1` que rehace B2 es el vigente de `Y` (así lo restaurado por «Deshacer» es lo sembrado).
+    // L1 · G1: Y de Claudio (1 200) y Y+1 de Vector2 sin cambios (Σ = 650 + 400 = 1 050), A sin decidir y B fijada a mano.
+    clave.a = await fila(gml.g1, ag1, { vendido: 500, propuesto: 650 }, { propuesto: 650 });
+    clave.b = await fila(gml.g1, ag2, { vendido: 300, propuesto: 350 }, { propuesto: 350, decidido: 400 });
+    // L2 · G2: a mano en los dos años (Y = 500, Y+1 = 600).
+    clave.c = await fila(gml.g2, ag1, { vendido: 200, propuesto: 300 }, { propuesto: 300 });
+    clave.d = await fila(gml.g2, ag2, { vendido: 100, propuesto: 150 }, { propuesto: 150 });
+    // L3 · G3: Vector2 en los dos años, igual a lo de hoy (adoptable).
+    clave.e = await fila(gml.g3, ag1, { vendido: 400, propuesto: 450 }, { propuesto: 450 });
+    await lamina(L1, gml.g1, { fuente: "claudio", valor: 1200 }, { fuente: "vector2", tiendas: 1050, aperturas: 0, valor: 1050 });
+    await lamina(L2, gml.g2, { fuente: "manual", valor: 500 }, { fuente: "manual", tiendas: 600, aperturas: 0, valor: 600 });
+    await lamina(L3, gml.g3, { fuente: "vector2", valor: 450 }, { fuente: "vector2", tiendas: 450, aperturas: 0, valor: 450 });
+  });
+  afterEach(async () => {
+    conexion.c = null;
+    await cerrarConRollback(c);
+  });
+
+  const propias = (ls: { lamina_id: string }[]) => ls.filter((l) => [L1, L2, L3].includes(l.lamina_id));
+
+  it("escribe (D7 con B2 fija el Y+1 sin decidir), re-simula con 0 filas distintas, adopta, y «Deshacer» devuelve todo con una fila desactivada", async () => {
+    const antes = await registros();
+    const pend0 = await leerPendientesEscritura(db(), proy);
+    expect(pend0.respuesta).toBeNull();
+    expect(propias(pend0.data?.laminas ?? []).map((l) => l.lamina_id)).toEqual([L1, L2, L3]);
+
+    // ─── Simular ───
+    const sim = await simularEscritura({ proyeccion_id: proy, laminas: "pendientes", incluir_deriva: [] }, actor());
+    expect(sim.respuesta).toBeNull();
+    const plan = sim.data;
+    if (!plan) throw new Error("sin plan");
+    const porId = new Map(plan.laminas.map((l) => [l.lamina_id, l]));
+    expect(porId.get(L1)?.clase).toBe("nueva");
+    expect(porId.get(L2)?.clase).toBe("nueva");
+    expect(porId.get(L3)?.clase).toBe("adoptable");
+    const bloqueY1 = porId.get(L1)?.bloques.find((x) => x.clave === `${Y + 1}:base`);
+    expect(bloqueY1).toMatchObject({ escribe: true, fija_vigente: true, antes: 1050, despues: 1050 });
+    expect(plan.tandas).toHaveLength(1);
+    const tanda = primera(plan.tandas);
+    expect([...tanda.laminas].sort()).toEqual([L1, L2]);
+
+    // ─── Escribir la tanda ───
+    const loteId = randomUUID();
+    const esc = await escribirTanda(
+      {
+        lote_id: loteId,
+        confirmacion_id: randomUUID(),
+        proyeccion_id: proy,
+        huella_simulacion: plan.huella_simulacion,
+        laminas: tanda.laminas.map((id) => ({ lamina_id: id, decision_id: porId.get(id)?.decision_id ?? "", sobrescribir_manual: "propias" as const })),
+        ...deTanda(tanda),
+        incluir_deriva: [],
+        confirmo: true,
+        nota: null,
+      },
+      actor()
+    );
+    expect(esc.respuesta).toBeNull();
+    expect(esc.data?.status).toBe(201);
+    expect(await contar(c, "proyeccion_lote_filas", "lote_id = $1 and objetivo = 'lamina' and resultado = 'escrita'", [loteId])).toBe(2);
+
+    // R22 / R37: Y de L1 = 1 200; la base de Y+1 sigue en 1 050 (A fijada en su vigente 650, B en sus 400) aunque B2 movió los `propuesto` a 800/400.
+    const tras = await registros();
+    expect(vigente(de(tras, "a", Y)) + vigente(de(tras, "b", Y))).toBe(1200);
+    expect(de(tras, "a", Y + 1)).toMatchObject({ decidido: 650, origen: "manual", decision_lote_id: loteId, propuesto: 800 });
+    expect(de(tras, "b", Y + 1)).toMatchObject({ decidido: 400, origen: "manual", decision_lote_id: null, propuesto: 400 });
+    expect(vigente(de(tras, "a", Y + 1)) + vigente(de(tras, "b", Y + 1))).toBe(1050);
+    expect(vigente(de(tras, "c", Y)) + vigente(de(tras, "d", Y))).toBe(500);
+    expect(vigente(de(tras, "c", Y + 1)) + vigente(de(tras, "d", Y + 1))).toBe(600);
+    // La línea del Y+1 de B (B2, sin objetivo) va sin `valor_esperado`.
+    expect(await contar(c, "proyeccion_lote_filas", "lote_id = $1 and objetivo = 'fila_anio' and fila_clave = $2 and anio = $3 and valor_esperado is null", [loteId, clave.b, Y + 1])).toBe(1);
+
+    // 8a: el registro escrito por la mesa trae su lámina; nunca como «en bloque».
+    const filasPy = await leerFilasConAnios(db(), proy, { columnas: "decision", soloActivas: true });
+    expect(filasPy.error).toBeNull();
+    const dec = await leerDecisionesLote(db(), filasPy.data);
+    expect(dec.respuesta).toBeNull();
+    const decA = dec.data?.get(de(tras, "a", Y).id);
+    expect(decA && esDecisionMesa(decA) ? { lote: decA.lote_id, lamina: decA.lamina_id, titulo: decA.lamina_titulo, version: decA.version } : null).toEqual({ lote: loteId, lamina: L1, titulo: L1.toUpperCase(), version: 1 });
+
+    // ─── Re-simular: 0 filas distintas, nada que escribir ───
+    const sim2 = await simularEscritura({ proyeccion_id: proy, laminas: "pendientes", incluir_deriva: [] }, actor());
+    expect(sim2.respuesta).toBeNull();
+    const por2 = new Map((sim2.data?.laminas ?? []).map((l) => [l.lamina_id, l]));
+    expect(por2.get(L1)).toMatchObject({ clase: "sin_cambios", filas_distintas: 0, escrita_con_version: 1 });
+    expect(por2.get(L2)).toMatchObject({ clase: "sin_cambios", filas_distintas: 0, escrita_con_version: 1 });
+    expect(sim2.data?.tandas).toHaveLength(0);
+
+    // ─── Adoptar L3 ([D7] en los dos años): el contador de pendientes baja a 0 ───
+    const huellaAdopcion = sim2.data?.huella_adopcion;
+    expect(huellaAdopcion).toBeTruthy();
+    const ad = await adoptarLaminas({ lote_id: randomUUID(), confirmacion_id: randomUUID(), proyeccion_id: proy, huella_simulacion: huellaAdopcion ?? "", laminas: [{ lamina_id: L3, decision_id: decision[L3] }] }, actor());
+    expect(ad.respuesta).toBeNull();
+    expect(ad.data?.status).toBe(201);
+    const pend1 = await leerPendientesEscritura(db(), proy);
+    expect(propias(pend1.data?.laminas ?? [])).toEqual([]);
+
+    // ─── Desactivar una fila de L2 y deshacer el lote ───
+    await c.query("update public.proyeccion_filas set activo = false where proyeccion_id = $1 and clave = $2", [proy, clave.d]);
+    const vista = await deshacerLote(loteId, { lote_id: randomUUID(), confirmacion_id: randomUUID(), simular: true }, actor());
+    expect(vista.respuesta).toBeNull();
+    expect(vista.data?.resultado).toMatchObject({ simulado: true, cambiadas_despues: 0, filas_inactivas: 2 });
+    const revId = randomUUID();
+    const rev = await deshacerLote(loteId, { lote_id: revId, confirmacion_id: randomUUID(), simular: false }, actor());
+    expect(rev.respuesta).toBeNull();
+    expect(rev.data?.status).toBe(201);
+    expect(await contar(c, "proyeccion_lote_filas", "lote_id = $1 and resultado = 'fila_inactiva' and fila_clave = $2 and fila_id is not null", [revId, clave.d])).toBe(2);
+    expect(await contar(c, "proyeccion_lote_filas", "lote_id = $1 and resultado = 'cambiada_despues'", [revId])).toBe(0);
+
+    // Todo vuelve (salvo la fila desactivada, que se queda como la dejó la escritura): decisión, origen, nota, lote y vigente, también el Y+1 de A
+    // (propuesto rehecho por B2 desde el Y restaurado) y el de B (fijada a mano, intacta).
+    const final = await registros();
+    for (const r0 of antes) {
+      const r1 = final.find((x) => x.id === r0.id);
+      if (!r1) throw new Error("registro perdido");
+      if (r0.clave === clave.d) {
+        expect(r1.decision_lote_id).toBe(loteId);
+        continue;
+      }
+      expect({ k: `${r0.clave}#${r0.anio}`, decidido: r1.decidido, origen: r1.origen, nota: r1.nota, lote: r1.decision_lote_id, por: r1.decidido_por_id, vigente: vigente(r1), propuesto: r1.propuesto }).toEqual({
+        k: `${r0.clave}#${r0.anio}`,
+        decidido: r0.decidido,
+        origen: r0.origen,
+        nota: r0.nota,
+        lote: r0.decision_lote_id,
+        por: r0.decidido_por_id,
+        vigente: vigente(r0),
+        propuesto: r0.propuesto,
+      });
+    }
+    // Tras deshacer, L1 y L2 vuelven a estar pendientes (L3 sigue adoptada).
+    const pend2 = await leerPendientesEscritura(db(), proy);
+    expect(propias(pend2.data?.laminas ?? []).map((l) => l.lamina_id)).toEqual([L1, L2]);
+  });
+
+  /** Escribe la tanda de una simulación con `incluir_deriva` dado. */
+  async function escribir(plan: NonNullable<Awaited<ReturnType<typeof simularEscritura>>["data"]>, incluir: string[]) {
+    const tanda = primera(plan.tandas);
+    const porId = new Map(plan.laminas.map((l) => [l.lamina_id, l]));
+    return escribirTanda(
+      {
+        lote_id: randomUUID(),
+        confirmacion_id: randomUUID(),
+        proyeccion_id: proy,
+        huella_simulacion: plan.huella_simulacion,
+        laminas: tanda.laminas.map((id) => ({ lamina_id: id, decision_id: porId.get(id)?.decision_id ?? "", sobrescribir_manual: "propias" as const })),
+        ...deTanda(tanda),
+        incluir_deriva: incluir,
+        confirmo: true,
+        nota: null,
+      },
+      actor()
+    );
+  }
+
+  it("«Deriva» solo va a las tandas si se marca (incluir_deriva) y la escritura la rechaza si no viene marcada", async () => {
+    const sim = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    if (!sim.data) throw new Error("sin plan");
+    expect((await escribir(sim.data, [])).data?.status).toBe(201);
+    // Después de escribirla, alguien cambia en Por línea el Y+1 de C: L2 queda en «Deriva».
+    await c.query(
+      "update public.proyeccion_fila_anios a set decidido = 450, origen = 'manual', decision_lote_id = null, decidido_por_id = $3, decidido_por_nombre = 'IT Planner' from public.proyeccion_filas f where f.id = a.fila_id and f.proyeccion_id = $1 and f.clave = $2 and a.anio = 2027",
+      [proy, clave.c, b.planner]
+    );
+    const sinMarcar = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    expect(sinMarcar.data?.laminas.find((l) => l.lamina_id === L2)?.clase).toBe("deriva");
+    expect(sinMarcar.data?.tandas).toHaveLength(0);
+    const marcada = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [L2] }, actor());
+    if (!marcada.data) throw new Error("sin plan");
+    expect(marcada.data.tandas).toHaveLength(1);
+    expect(primera(marcada.data.tandas).laminas).toEqual([L2]);
+    const rechazo = await escribir(marcada.data, []);
+    expect(rechazo.respuesta?.status).toBe(409);
+    expect(await rechazo.respuesta?.json()).toMatchObject({ codigo: "simulacion_distinta" });
+    const ok = await escribir(marcada.data, [L2]);
+    expect(ok.data?.status).toBe(201);
+    const rs = await registros();
+    expect(vigente(de(rs, "c", Y + 1)) + vigente(de(rs, "d", Y + 1))).toBe(600);
+  });
+
+  it("una lámina escrita a medias (solo uno de sus GML) queda pendiente, no en «Deriva», y la tanda que la completa la deja escrita", async () => {
+    // L2 pasa a tener dos GML (G2 y G5), aprobada así (versión 2) con los pesos entre GML en la foto (sin pesos, el reparto entre GML sale de lo
+    // vigente de hoy y una escritura a medias lo movería).
+    await c.query("insert into public.lineas (codigo, nombre, temporada) values ($1, $2, 'Todo el año')", [`Lit${NS}e`, `LINEA it${NS}e`]);
+    const g5 = await escalar<string>(
+      c,
+      "insert into public.genero_mundo_linea (genero_id, mundo_id, linea_id, nivel_planificacion) select g.genero_id, g.mundo_id, l.id, 'GML' from public.genero_mundo_linea g, public.lineas l where g.id = $1 and l.codigo = $2 returning id",
+      [b.gml, `Lit${NS}e`]
+    );
+    const ag = await escalar<string>(c, "select agrupacion_marca_id from public.proyeccion_filas where proyeccion_id = $1 and clave = $2", [proy, clave.c]);
+    await fila(g5, ag, { vendido: 100, propuesto: 200 }, { propuesto: 200 });
+    NODOS.push({ id: g5, mundo_id: NODOS[0].mundo_id, activo: true });
+    await c.query("insert into public.lamina_gml (lamina_id, gml_id, rol) values ($1, $2, 'propio')", [L2, g5]);
+    decision[L2] = await escalar<string>(
+      c,
+      "insert into public.decisiones_lamina (lamina_id, anio, version, tipo, origen, corrida_id, gml_ids, d_cierre, d_siguiente, foto, perfil_id, usuario_nombre, rol) select lamina_id, anio, 2, tipo, origen, corrida_id, array[$2::uuid, $3::uuid], d_cierre, d_siguiente, jsonb_set(foto, '{pesos_gml}', $4::jsonb), perfil_id, usuario_nombre, rol from public.decisiones_lamina where id = $1 returning id",
+      [decision[L2], gml.g2, g5, JSON.stringify({ [`${Y}:base`]: { [gml.g2]: 0.6, [g5]: 0.4 }, [`${Y + 1}:base`]: { [gml.g2]: 0.6, [g5]: 0.4 } })]
+    );
+    const sim = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    if (!sim.data) throw new Error("sin plan");
+    expect(deTanda(primera(sim.data.tandas)).gml_ids.sort()).toEqual([gml.g2, g5].sort());
+    // Tanda 1: solo G2 (lo que pasa si la tanda de G5 falla con un 409 o no llega).
+    const t0 = primera(sim.data.tandas);
+    const soloG2 = { ...sim.data, tandas: [{ ...t0, unidades: (t0.unidades ?? []).filter((u) => u.gml_id === gml.g2) }] };
+    const t1 = await escribir(soloG2, []);
+    expect(t1.data?.status).toBe(201);
+    expect(await contar(c, "proyeccion_lote_filas", "objetivo = 'lamina' and resultado = 'escrita_parcial' and decision_lamina_id = $1", [decision[L2]])).toBe(1);
+    const pend = await leerPendientesEscritura(db(), proy);
+    expect(propias(pend.data?.laminas ?? []).find((l) => l.lamina_id === L2)).toMatchObject({ estado_escritura: "sin_escribir" });
+    const sim2 = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    if (!sim2.data) throw new Error("sin plan");
+    expect(sim2.data.laminas.find((l) => l.lamina_id === L2)?.clase).toBe("nueva");
+    expect(deTanda(primera(sim2.data.tandas)).gml_ids).toEqual([g5]);
+    // Tanda 2: G5; ahora sí, escrita.
+    const t2 = await escribir(sim2.data, []);
+    expect(t2.data?.status).toBe(201);
+    const pend2 = await leerPendientesEscritura(db(), proy);
+    expect(propias(pend2.data?.laminas ?? []).map((l) => l.lamina_id)).not.toContain(L2);
+    const sim3 = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    expect(sim3.data?.laminas.find((l) => l.lamina_id === L2)).toMatchObject({ clase: "sin_cambios", filas_distintas: 0, escrita_con_version: 2 });
+  });
+
+  it("una lámina cuya composición cambió desde la aprobación sale «lamina_desactualizada» y la escritura no la acepta", async () => {
+    await c.query("insert into public.lineas (codigo, nombre, temporada) values ($1, $2, 'Todo el año')", [`Lit${NS}d`, `LINEA it${NS}d`]);
+    const g4 = await escalar<string>(
+      c,
+      "insert into public.genero_mundo_linea (genero_id, mundo_id, linea_id, nivel_planificacion) select g.genero_id, g.mundo_id, l.id, 'GML' from public.genero_mundo_linea g, public.lineas l where g.id = $1 and l.codigo = $2 returning id",
+      [b.gml, `Lit${NS}d`]
+    );
+    await c.query("insert into public.lamina_gml (lamina_id, gml_id, rol) values ($1, $2, 'propio')", [L1, g4]);
+    const sim = await simularEscritura({ proyeccion_id: proy, laminas: [L1], incluir_deriva: [] }, actor());
+    const l1 = sim.data?.laminas.find((l) => l.lamina_id === L1);
+    expect(l1).toMatchObject({ clase: "rechazada", rechazo: { codigo: "lamina_desactualizada" } });
+    expect(sim.data?.tandas).toHaveLength(0);
+    const r = await escribirTanda(
+      {
+        lote_id: randomUUID(),
+        confirmacion_id: randomUUID(),
+        proyeccion_id: proy,
+        huella_simulacion: "0".repeat(64),
+        laminas: [{ lamina_id: L1, decision_id: decision[L1], sobrescribir_manual: "propias" }],
+        gml_ids: [gml.g1],
+        huellas: [{ lamina_id: L1, gml_id: gml.g1, huella: "0".repeat(64) }],
+        incluir_deriva: [],
+        confirmo: true,
+        nota: null,
+      },
+      actor()
+    );
+    expect(r.respuesta?.status).toBe(409);
+    expect(await r.respuesta?.json()).toMatchObject({ codigo: "lamina_desactualizada" });
+    expect(await contar(c, "proyeccion_lotes", "proyeccion_id = $1", [proy])).toBe(0);
+  });
+});

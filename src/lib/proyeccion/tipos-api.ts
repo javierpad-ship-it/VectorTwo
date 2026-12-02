@@ -664,6 +664,23 @@ export type AnioFilaApi = {
    * decisión propia, o sin decidir. Ausente en las lecturas que no la piden (matriz, mensual, cerrada) y en el cálculo. Solo se lee para mostrar.
    */
   decision_lote?: DecisionLoteApi | null;
+  /**
+   * 07j E2: el lote de la mesa de decisión (`proyeccion_lotes.tipo = 'mesa'`) que dejó el `decidido` vigente del registro, con la lámina cuya aprobación
+   * se escribió (para el Badge «Mesa · {lámina}» de Por línea). `null` = no lo dejó la mesa (otra decisión o sin decidir); un registro de la mesa NO
+   * trae `decision_lote` (no es una aprobación en bloque). Ausente donde tampoco viene `decision_lote`. Solo se lee para mostrar.
+   */
+  decision_mesa?: DecisionMesaApi | null;
+};
+
+/** 07j E2: la escritura de la mesa que decidió un registro. `lamina_titulo`/`version` nulos si no se encontró la aprobación (no debería pasar). */
+export type DecisionMesaApi = {
+  lote_id: string;
+  created_at: string;
+  usuario_nombre: string | null;
+  lamina_id: string;
+  lamina_titulo: string | null;
+  /** Versión de la aprobación de la lámina que se escribió. */
+  version: number | null;
 };
 
 /**

@@ -5,6 +5,7 @@ import { aniosAtipicidad } from "@/lib/curvas/atipicos";
 import { calcularEfectoNino } from "@/lib/curvas/lectura";
 import type { TemporadaAgrupacion } from "@/lib/curvas/tipos-api";
 import { enTandas } from "@/lib/arbol/importar";
+import { avisoMesaDeProyeccion } from "@/lib/mesa/servicio-pendientes";
 import { leerVigentes } from "@/lib/crecimientos/consultas-vigentes";
 import { esFkDeAprobaciones, MENSAJE_TIENE_APROBACIONES } from "@/lib/direccion/consultas";
 import { faltantesDeCierre, gmExigidos, matrizDeVigentes, restoEfectivo, type GmConNino, type VigenteCrecimiento } from "@/lib/crecimientos/vigentes";
@@ -1027,7 +1028,15 @@ async function guardarCalculo(
 
 // ─── Cerrar y archivar ───
 
-export async function cerrarProyeccion(id: string, nota: string | null | undefined, forzar: boolean, actor: Actor): Promise<Salida<ProyeccionApi & { archivada_id: string | null }>> {
+/** 07j E2 (§5.7 «Efectos en M7»): aviso de Cerrar y Archivar «N láminas aprobadas no están escritas en esta proyección». Aviso, nunca bloqueo. */
+export type AvisoMesaProyeccion = { laminas_sin_escribir: number; mensaje: string } | null;
+
+export async function cerrarProyeccion(
+  id: string,
+  nota: string | null | undefined,
+  forzar: boolean,
+  actor: Actor
+): Promise<Salida<ProyeccionApi & { archivada_id: string | null; aviso_mesa: AvisoMesaProyeccion }>> {
   const d = db();
   const pR = await proyeccionOr404(d, id);
   if (pR.respuesta) return falla(pR.respuesta);
@@ -1153,7 +1162,9 @@ export async function cerrarProyeccion(id: string, nota: string | null | undefin
     await revertirArchivado();
     return falla(pendientes.respuesta);
   }
-  return listo({ ...aProyeccionApi(cerrada.data, [], sello()), archivada_id: archivadaId });
+  // La mesa de decisión: láminas aprobadas que no se escribieron en esta proyección (aviso; el cierre ya está hecho).
+  const avisoMesa = await avisoMesaDeProyeccion(d, cerrada.data);
+  return listo({ ...aProyeccionApi(cerrada.data, [], sello()), archivada_id: archivadaId, aviso_mesa: avisoMesa });
 }
 
 /**
@@ -1252,7 +1263,7 @@ async function pendientesDeCierre(d: Db, p: ProyeccionDb, umbralColaLarga: numbe
 }
 
 /** Archivar la `cerrada` de un año deja a M8 sin proyección: exige `confirmar_sin_cerrada` (si no, `409 ultima_cerrada`). */
-export async function archivarProyeccion(id: string, confirmarSinCerrada = false): Promise<Salida<ProyeccionApi>> {
+export async function archivarProyeccion(id: string, confirmarSinCerrada = false): Promise<Salida<ProyeccionApi & { aviso_mesa: AvisoMesaProyeccion }>> {
   const d = db();
   const pR = await proyeccionOr404(d, id);
   if (pR.respuesta) return falla(pR.respuesta);
@@ -1264,7 +1275,9 @@ export async function archivarProyeccion(id: string, confirmarSinCerrada = false
   const r = await cambiarEstadoProyeccion(d, id, desde, { estado: "archivada" }, { sinCalculoDesde: limiteCalculoVivo(sello()) });
   if (r.error) return fallaDb(r.error, "proyección: archivar");
   if (!r.data) return fallaMensaje("La proyección cambió de estado. Vuelve a cargar.", 409, "estado_cambiado");
-  return listo(aProyeccionApi(r.data, [], sello()));
+  // 07j E2: aviso (no bloqueo) de láminas aprobadas que no se escribieron en esta proyección.
+  const avisoMesa = await avisoMesaDeProyeccion(d, r.data);
+  return listo({ ...aProyeccionApi(r.data, [], sello()), aviso_mesa: avisoMesa });
 }
 
 // ─── Factores del Niño ───

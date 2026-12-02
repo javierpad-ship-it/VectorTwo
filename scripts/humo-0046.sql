@@ -13,7 +13,9 @@
 --   * adopción (§5.9: solo línea de lámina, ningún `updated_at` cambia), proyección copiada (I9: `mesa_copiada` no es ajeno), GML mal
 --     clasificado (B5: el GML `mal_clasificado` de la lámina se escribe en 0) y R26 (un registro de otro GML se rechaza);
 --   * deshacer (`revertir_mesa`): restaura `anterior` exacto (incluido el manual de Planner B), lo cambiado después queda
---     `cambiada_despues`, los totales de tienda vuelven, la lámina queda `deshecha`, dos veces -> MD005;
+--     `cambiada_despues`, los totales de tienda vuelven, la lámina queda `deshecha`, dos veces -> MD005; una fila desactivada queda
+--     `fila_inactiva` (rechazos identificados por `fila_clave` y año, con el `fila_id` buscado por clave);
+--   * MD008 por composición (la aprobación vigente ya no es la composición activa de la lámina: falta o sobra un GML) y `escrita_parcial`;
 --   * inmutabilidad de las columnas nuevas y privilegios (anon y authenticated sin execute; service_role sí).
 --
 -- CÓMO CORRERLO (solo en la base LOCAL de pruebas, nunca contra un proyecto Supabase), DESDE LA RAÍZ DEL REPO:
@@ -207,7 +209,7 @@ insert into proyeccion_tiendas (id, proyeccion_id, tienda_id, anio, bloque, subb
 
 update proyecciones set estado = 'cerrada', cerrada_at = now() where id = pg_temp.id(46402);
 
--- Láminas, corrida y decisiones (la mesa de E1).
+-- Láminas, corrida y decisiones (la mesa de E1). Cada aprobación guarda la composición de su lámina (`gml_ids`): MD008 la compara.
 insert into laminas (id, genero_id, mundo_id, titulo, origen)
 select v.id, g.id, mu.id, v.titulo, 'mesa'
   from (values ('h46-l1', 'L1 H46', 'H46M'), ('h46-l2', 'L2 H46', 'H46M'), ('h46-l3', 'L3 H46', 'H46M'), ('h46-l4', 'L4 H46', 'H46M'),
@@ -221,7 +223,8 @@ values (pg_temp.id(46701), 2026, date '2026-11-01', '{}'::jsonb, 1, 'motor', '{}
 
 insert into decisiones_lamina (id, lamina_id, anio, version, tipo, origen, corrida_id, gml_ids, d_cierre, d_siguiente, foto, nota,
     perfil_id, usuario_nombre, rol)
-select pg_temp.id(v.n), v.lam, 2026, v.ver, v.tipo, 'mesa', pg_temp.id(46701), array[pg_temp.id(46301)],
+select pg_temp.id(v.n), v.lam, 2026, v.ver, v.tipo, 'mesa', pg_temp.id(46701),
+       case v.lam when 'h46-l2' then array[pg_temp.id(46302)] when 'h46-l5' then array[pg_temp.id(46303), pg_temp.id(46304)] else array[pg_temp.id(46301)] end,
        case when v.tipo = 'aprobacion' then '{"fuente": "claudio", "valor": 2577}'::jsonb end,
        case when v.tipo = 'aprobacion' then '{"fuente": "claudio", "tiendas": 2497, "aperturas": 300, "valor": 2797}'::jsonb end,
        case when v.tipo = 'aprobacion' then '{"vector": {}}'::jsonb end,
@@ -366,6 +369,21 @@ update proyecciones set calculando_desde = now() where id = pg_temp.id(46401);
 insert into res values ('vivo', pg_temp.md(pg_temp.p_l1(pg_temp.id(46132))));
 update proyecciones set calculando_desde = null where id = pg_temp.id(46401);
 
+-- MD008 por composición (E3, E1c): la aprobación de L1 se hizo con {G1}. (a) Se saca G1 de la lámina (vínculo inactivo) y (b) se le añade
+-- un GML nuevo: en los dos casos la aprobación está desactualizada y no se escribe, aunque siga siendo la última aprobación. Luego se deja como estaba.
+insert into lineas (codigo, nombre, temporada) values ('H46L5', 'LINEA G5 H46', 'Todo el año');
+insert into genero_mundo_linea (id, genero_id, mundo_id, linea_id, nivel_planificacion)
+select pg_temp.id(46305), g.id, mu.id, l.id, 'GML'
+  from lineas l, mundos mu, generos g where l.codigo = 'H46L5' and mu.codigo = 'H46M' and g.codigo = 'H46G';
+update lamina_gml set activo = false where lamina_id = 'h46-l1' and gml_id = pg_temp.id(46301);
+insert into res values ('comp_falta', pg_temp.md(pg_temp.p_l1(pg_temp.id(46134))));
+update lamina_gml set activo = true where lamina_id = 'h46-l1' and gml_id = pg_temp.id(46301);
+insert into lamina_gml (lamina_id, gml_id, rol) values ('h46-l1', pg_temp.id(46305), 'propio');
+insert into res values ('comp_sobra', pg_temp.md(pg_temp.p_l1(pg_temp.id(46135))));
+insert into res values ('comp_sobra_adopta', pg_temp.md(jsonb_build_object('lote', pg_temp.lote(pg_temp.id(46136)), 'laminas', jsonb_build_array(
+  jsonb_build_object('lamina_id', 'h46-l1', 'resultado', 'adoptada', 'decision_lamina_id', pg_temp.id(46801), 'valor', 2797)))));
+update lamina_gml set activo = false where lamina_id = 'h46-l1' and gml_id = pg_temp.id(46305);
+
 insert into r (caso, ok) values
   ('proyeccion cerrada: MD001 proyeccion_cerrada', (select v ->> 'error' = 'MD001' and v ->> 'msg' = 'proyeccion_cerrada' from res where k = 'cerrada')),
   ('proyeccion inexistente: MD001 proyeccion_no_encontrada', (select v ->> 'error' = 'MD001' and v ->> 'msg' = 'proyeccion_no_encontrada' from res where k = 'no_encontrada')),
@@ -393,6 +411,8 @@ insert into r (caso, ok) values
   ('MD008: aprobacion retirada (L3) y aprobacion superada por otra (L4) -> decision_no_vigente',
     (select bool_and(v ->> 'error' = 'MD008') from res where k in ('l3_retirada', 'l4_superada'))
     and (select v ->> 'msg' = 'decision_no_vigente: h46-l3' from res where k = 'l3_retirada')),
+  ('MD008 por composicion: la aprobacion vigente de L1 se hizo con {G1}; sin G1 (vinculo inactivo) o con un GML de mas, ni se escribe ni se adopta',
+    (select bool_and(v ->> 'error' = 'MD008' and v ->> 'msg' = 'decision_no_vigente: h46-l1') from res where k in ('comp_falta', 'comp_sobra', 'comp_sobra_adopta'))),
   ('MD006: el GML tiene otro numero de filas activas que el simulado -> filas_cambiaron',
     (select v ->> 'error' = 'MD006' and v ->> 'msg' like 'filas_cambiaron: 00000000-0000-4000-8000-000000046301' from res where k = 'filas_gml')),
   ('MD007: un registro (1 us) o un total de tienda con updated_at distinto -> cambio_concurrente',
@@ -502,7 +522,7 @@ insert into res values
        'gml', jsonb_build_array(jsonb_build_object('gml_id', pg_temp.id(46302), 'filas', 2)),
        'lectura', jsonb_build_array(jsonb_build_object('id', (pg_temp.a('H46-G2-V', 2027)).id, 'updated_at_esperado', pg_temp.iso((pg_temp.a('H46-G2-V', 2027)).updated_at)))))))),
   ('l5', pg_temp.md(jsonb_build_object('lote', pg_temp.lote(pg_temp.id(46203)), 'laminas', jsonb_build_array(
-     jsonb_build_object('lamina_id', 'h46-l5', 'resultado', 'escrita', 'decision_lamina_id', pg_temp.id(46807), 'valor', 1000)),
+     jsonb_build_object('lamina_id', 'h46-l5', 'resultado', 'escrita_parcial', 'decision_lamina_id', pg_temp.id(46807), 'valor', 1000)),
      'registros', jsonb_build_array(
        pg_temp.reg('H46-GR-V', 2027, pg_temp.set_mesa(pg_temp.id(46203), 'H46-GR-V', 2027, 1000, 'h46-l5'), true, 'h46-l5'),
        pg_temp.reg('H46-GU-V', 2027, pg_temp.set_mesa(pg_temp.id(46203), 'H46-GU-V', 2027, 0, 'h46-l5'), true, 'h46-l5')))));
@@ -516,6 +536,10 @@ insert into r (caso, ok) values
               and (pg_temp.a('H46-G2-V', 2027)).decision_lote_id is null from antes where clave = 'H46-G2-V')),
   ('I9 y B5: L5 se escribe como admin SIN casilla: la fila copiada («Mesa de decisión…» de quien aprobo L5) es mesa_copiada y la del admin, propia',
     (select v ->> 'error' is null and v #> '{resumen,mesa,manual_sobrescritas}' = '{"propias": 1, "ajenas": 0, "mesa_copiada": 1}'::jsonb from res where k = 'l5')),
+  ('escrita_parcial (la tanda escribe solo parte de los GML de la lamina) escribe sus registros como escrita y guarda la linea con ese resultado',
+    (select count(*) = 1 from proyeccion_lote_filas where lote_id = pg_temp.id(46203) and objetivo = 'lamina' and resultado = 'escrita_parcial'
+       and decision_lamina_id = pg_temp.id(46807))
+    and (select count(*) = 2 from proyeccion_lote_filas where lote_id = pg_temp.id(46203) and objetivo = 'fila_anio' and resultado = 'aplicada')),
   ('B5: el GML destino recibe 1000 y el mal clasificado 0 en Y+1 (R26 acepta el GML mal_clasificado de la lamina)',
     (pg_temp.a('H46-GR-V', 2027)).decidido = 1000 and (pg_temp.a('H46-GU-V', 2027)).decidido = 0
     and (pg_temp.a('H46-GU-V', 2027)).meses = array[0,0,0,0,0,0,0,0,0,0,0,0]);
@@ -572,6 +596,16 @@ insert into res values
 insert into r (caso, ok) values
   ('deshacer con un rechazo de un registro que el lote deshecho no escribio -> MD011',
     (select v ->> 'error' = 'MD011' from res where k = 'rev_rechazo_ajeno'));
+-- Dos rechazos fila_inactiva con el MISMO id (la fila desactivada no tiene registro activo que nombrar): ya no es MD011 «un registro aparece dos
+-- veces»; la validación pasa y este payload cae después en MD007 (Mid Value 2027 cambiado sin marcar), así que nada se escribe.
+insert into res values
+  ('rev_inactiva_mismo_id', pg_temp.md(pg_temp.p_rev(pg_temp.id(46308), jsonb_set(jsonb_set(jsonb_set(pg_temp.regs_rev(),
+     '{6}', jsonb_build_object('id', pg_temp.id(46504), 'fila_clave', 'H46-T5-V', 'anio', 2027, 'rechazo', 'fila_inactiva')),
+     '{7}', jsonb_build_object('id', pg_temp.id(46504), 'fila_clave', 'H46-T5-M', 'anio', 2027, 'rechazo', 'fila_inactiva')),
+     '{5}', pg_temp.rev('H46-B-M', 2027)))));
+insert into r (caso, ok) values
+  ('deshacer: dos rechazos fila_inactiva con el mismo id no son MD011 (se identifican por fila_clave y anio)',
+    (select v ->> 'error' = 'MD007' from res where k = 'rev_inactiva_mismo_id') and not exists (select 1 from proyeccion_lotes where id = pg_temp.id(46308)));
 insert into res values ('rev', pg_temp.md(pg_temp.p_rev(pg_temp.id(46305), pg_temp.regs_rev())));
 insert into res values ('rev2', pg_temp.md(pg_temp.p_rev(pg_temp.id(46306), pg_temp.regs_rev())));
 
@@ -607,6 +641,28 @@ insert into r (caso, ok) values
   ('deshacer dos veces -> MD005 ya_deshecho', (select v ->> 'error' = 'MD005' and v ->> 'msg' = 'ya_deshecho' from res where k = 'rev2')),
   ('M14 tras deshacer: decisiones.mesa 2027 = solo L5 (2 registros, 1000 u)',
     (select public.tablero_proyeccion(pg_temp.id(46401), '{}'::jsonb) #> '{anios,1,decisiones,mesa}' = '{"n": 2, "u": 1000}'::jsonb));
+
+-- Deshacer L5 (lote escrita_parcial) con la fila del GML mal clasificado DESACTIVADA después de escribir: su registro va como rechazo
+-- fila_inactiva con el id de la FILA (no hay registro activo) y la línea guarda el fila_id buscado por fila_clave; la otra fila vuelve a
+-- su manual copiado (900) y la línea de lámina escrita_parcial se copia como deshecha.
+update proyeccion_filas set activo = false where clave = 'H46-GU-V' and proyeccion_id = pg_temp.id(46401);
+insert into res values ('rev_l5', pg_temp.md(jsonb_build_object(
+  'lote', pg_temp.lote(pg_temp.id(46309), 'revertir_mesa', 46902, jsonb_build_object('deshace_lote_id', pg_temp.id(46203))),
+  'registros', jsonb_build_array(
+    pg_temp.reg('H46-GR-V', 2027,
+      (select lf.anterior - 'vigente' from proyeccion_lote_filas lf where lf.lote_id = pg_temp.id(46203) and lf.fila_clave = 'H46-GR-V' and lf.anio = 2027)
+      || jsonb_build_object('meses', to_jsonb((select b.meses from antes b where b.clave = 'H46-GR-V' and b.anio = 2027))), true, null) - 'lamina_id',
+    jsonb_build_object('id', pg_temp.id(46510), 'fila_clave', 'H46-GU-V', 'anio', 2027, 'rechazo', 'fila_inactiva')),
+  'tiendas', '[]'::jsonb)));
+insert into r (caso, ok) values
+  ('deshacer con una fila desactivada: sin error; GR vuelve a 900 (copiada) y la fila desactivada queda fila_inactiva con su fila_id',
+    (select v ->> 'error' is null from res where k = 'rev_l5')
+    and (pg_temp.a('H46-GR-V', 2027)).decidido = 900 and (pg_temp.a('H46-GR-V', 2027)).decision_lote_id is null
+    and (select resultado = 'fila_inactiva' and fila_id = pg_temp.id(46510) from proyeccion_lote_filas
+          where lote_id = pg_temp.id(46309) and fila_clave = 'H46-GU-V' and anio = 2027)),
+  ('deshacer un lote escrita_parcial copia su linea de lamina como deshecha',
+    (select count(*) = 1 and bool_and(resultado = 'deshecha' and decision_lamina_id = pg_temp.id(46807))
+       from proyeccion_lote_filas where lote_id = pg_temp.id(46309) and objetivo = 'lamina'));
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 6. Inmutabilidad y privilegios

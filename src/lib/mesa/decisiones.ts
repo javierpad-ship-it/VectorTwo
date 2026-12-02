@@ -70,7 +70,8 @@ export function aprobacionVigente(versiones: readonly VersionDecision[]): Versio
   return null;
 }
 
-const mismaComposicion = (a: readonly string[], b: readonly string[]): boolean => {
+/** ¿Los mismos GML (sin importar orden ni repetidos)? La composición de una aprobación (`gml_ids`) contra los vínculos activos de hoy. */
+export const mismaComposicion = (a: readonly string[], b: readonly string[]): boolean => {
   const x = [...new Set(a)].sort();
   const y = [...new Set(b)].sort();
   return x.length === y.length && x.every((g, i) => g === y[i]);

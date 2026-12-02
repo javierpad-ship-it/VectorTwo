@@ -8,7 +8,7 @@ import { deshacerLote } from "@/lib/mesa/servicio-escribir";
 
 /**
  * «Deshacer» un lote `mesa` entero (`requirePlanner`, 07j E2 §3.2): lote `revertir_mesa` con `restaurarDecision` sobre lo que sigue con ese
- * `decision_lote_id`; lo cambiado después queda `cambiada_despues`. `simular: true` → `200 { simulado, registros, cambiadas_despues, tiendas }`
+ * `decision_lote_id`; lo cambiado después queda `cambiada_despues`. `simular: true` → `200 { simulado, registros, cambiadas_despues, filas_inactivas, tiendas }`
  * sin escribir. `201` (o `200` si el `lote_id` ya se aplicó); `404` lote; `409 no_revertible`, `proyeccion_no_editable`, `calculo_en_curso`,
  * `datos_cambiaron`, `cambio_concurrente`, `lote_ajeno`, `conflicto_reintentar`.
  */

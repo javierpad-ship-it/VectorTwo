@@ -233,13 +233,14 @@ describe("[D7] fuente Vector2 sin cambios (R37)", () => {
     mix: {},
   });
   const fotoV2 = foto({ vector: { cierre: { T1: 1000, T2: 700, T3: 310, T4: 400 }, siguiente: { T1: 1000, T2: 800, T3: 500, T4: 250, T5: 270 } } });
-  it("igual que al aprobar ⇒ 0 registros con objetivo y la lámina sale sin_cambios", () => {
+  it("igual que al aprobar ⇒ 0 registros con objetivo y, nunca escrita, la lámina sale adoptable (para registrarla); escrita, sin_cambios", () => {
     const p = planLamina(entradaF({ aprobacion: apV2, foto: fotoV2 }));
     expect(p.rechazo).toBeNull();
     expect(p.anios_sin_escribir).toEqual([Y, Y + 1]);
     expect(p.aperturas_sin_escribir).toEqual(["T5"]);
     expect(p.objetivos.size).toBe(0);
-    expect(claseLamina({ plan: p, distintas: 0, escritaCon: null, vigenteId: "dec-v1" })).toBe("sin_cambios");
+    expect(claseLamina({ plan: p, distintas: 0, escritaCon: null, vigenteId: "dec-v1" })).toBe("adoptable");
+    expect(claseLamina({ plan: p, distintas: 0, escritaCon: "dec-v1", vigenteId: "dec-v1" })).toBe("sin_cambios");
   });
   it("una fila subida en Por línea ⇒ vector2_cambio", () => {
     const subida = regsV2.map((r) => (r.id === "s-val" ? { ...r, vigente: r.vigente + 10 } : r));

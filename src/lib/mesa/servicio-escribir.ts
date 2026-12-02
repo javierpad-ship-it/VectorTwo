@@ -8,7 +8,7 @@ import { refrescarResumen } from "@/lib/proyeccion/servicio-edicion";
 import { claveBaseDe, type DecisionPrevia, type FilaModelo, type OrigenDecision, type RegistroModelo } from "@/lib/proyeccion/tipos";
 import type { Json } from "@/lib/supabase/database.types";
 import { aplicarDecisionMesa, leerDeshechoPor, leerLineasLoteMesa, leerLoteMesa, type LineaLoteMesaDb } from "./consultas";
-import { MENSAJES_ESCRITURA, notaMesa, TOPE_DURO_TANDA, totalTiendaTrasMesa, traducirCodigoMesa } from "./escritura";
+import { MENSAJES_ESCRITURA, notaMesa, RESULTADO_ESCRITA_PARCIAL, TOPE_DURO_TANDA, totalTiendaTrasMesa, traducirCodigoMesa } from "./escritura";
 import type { DeshacerCuerpo, EscribirCuerpo } from "./esquemas";
 import { db, fallaBase, fallaInterna, type ActorMesa } from "./servicio";
 import { conCupo, evaluar, loteRepetido, porTexto, proyeccionEditable, sha256, type Evaluada } from "./servicio-simular";
@@ -22,7 +22,9 @@ import { conCupo, evaluar, loteRepetido, porTexto, proyeccionEditable, sha256, t
  *   4. aplica las cifras con la lógica de M7 en memoria (paso 4: tiendas de `Y`, base de `Y` con B2, base de `Y+1`, aperturas) y arma los totales de
  *      tienda (`max(D + Δ, Σ fijadas)`) con el `updated_at` leído en ESTA petición;
  *   5. `aplicar_decision_mesa` (todo o nada) y `refrescarResumen` de M7.
- * Datos con `supabaseAdmin()` (vía `servicio.ts`/`consultas.ts`).
+ * Una lámina repartida en varias tandas deja `escrita_parcial` en las que no completan sus GML y `escrita` en la que los completa: así, si una tanda
+ * intermedia falla, la lámina sigue pendiente (no sale en «Deriva») y sus GML que faltan vuelven a la vista previa. Una lámina en «Deriva» solo se
+ * escribe si viene en `incluir_deriva`. Datos con `supabaseAdmin()` (vía `servicio.ts`/`consultas.ts`).
  */
 
 type ResultadoLote = { status: 200 | 201; resultado: Record<string, unknown> };
@@ -119,13 +121,14 @@ const fechaCorta = (iso: string | null): string => (iso ? iso.slice(0, 10) : "")
 
 // ─── POST /api/mesa/escritura ───
 
-type LaminaTanda = { x: Evaluada; gmls: string[]; sobrescribirAjeno: boolean };
+type LaminaTanda = { x: Evaluada; gmls: string[]; sobrescribirAjeno: boolean; completa: boolean };
 
 export async function escribirTanda(cuerpo: EscribirCuerpo, actor: ActorMesa): Promise<Salida<ResultadoLote>> {
+  const incluirDeriva = new Set(cuerpo.incluir_deriva ?? []);
   const laminasOrden = [...cuerpo.laminas].sort((a, b) => porTexto(a.lamina_id, b.lamina_id));
   const huellasOrden = [...cuerpo.huellas].sort((a, b) => porTexto(`${a.lamina_id}#${a.gml_id}`, `${b.lamina_id}#${b.gml_id}`));
   const huellaCuerpo = sha256(
-    JSON.stringify(["escribir", cuerpo.lote_id, cuerpo.confirmacion_id, cuerpo.proyeccion_id, cuerpo.huella_simulacion, laminasOrden, [...cuerpo.gml_ids].sort(porTexto), huellasOrden, cuerpo.nota])
+    JSON.stringify(["escribir", cuerpo.lote_id, cuerpo.confirmacion_id, cuerpo.proyeccion_id, cuerpo.huella_simulacion, laminasOrden, [...cuerpo.gml_ids].sort(porTexto), huellasOrden, cuerpo.nota, [...incluirDeriva].sort(porTexto)])
   );
   const previo = await loteRepetido(cuerpo.lote_id, cuerpo.proyeccion_id, huellaCuerpo);
   if (previo.respuesta) return previo;
@@ -147,7 +150,11 @@ export async function escribirTanda(cuerpo: EscribirCuerpo, actor: ActorMesa): P
     const x = porId.get(l.lamina_id);
     if (!x || !x.plan || !x.aprobacion || !x.manual || x.api.decision_id !== l.decision_id) return falla(errorConCodigo(MENSAJES_ESCRITURA.decision_no_vigente, 409, "decision_no_vigente"));
     for (const g of x.gml) gmlsDeLaminas.add(g.gml_id);
+    if (x.plan.rechazo === "lamina_desactualizada") return falla(errorConCodigo(`${x.api.rechazo?.mensaje ?? x.api.titulo} No se escribió nada.`, 409, "lamina_desactualizada"));
     if (x.plan.rechazo) return falla(errorConCodigo(`${x.api.rechazo?.mensaje ?? x.api.titulo} No se escribió nada: vuelve a simular.`, 409, "simulacion_distinta"));
+    // §5.8: una lámina en «Deriva» (escrita con la aprobación vigente y cambiada después) no se reescribe salvo que se marque.
+    if (x.api.clase === "deriva" && !incluirDeriva.has(x.api.lamina_id))
+      return falla(errorConCodigo(`${x.api.titulo} cambió en Por línea después de escribirla: márcala en «Deriva» para reescribirla y vuelve a simular. No se escribió nada.`, 409, "simulacion_distinta"));
     const valor = x.api.valor_siguiente;
     if (x.manual.ajenas.length > 0) {
       if (l.sobrescribir_manual === "todas") {
@@ -166,11 +173,15 @@ export async function escribirTanda(cuerpo: EscribirCuerpo, actor: ActorMesa): P
       if ((cambia || pedida !== undefined) && pedida !== x.huellaPorGml.get(g)) return distinta();
     }
     const conCambios = gmls.filter((g) => (x.cambianPorGml.get(g) ?? 0) > 0);
+    // GML de la lámina con cambios, estén o no en esta tanda: si alguno queda fuera, la tanda la escribe a medias.
+    const pendientes = [...x.cambianPorGml].filter(([, n]) => n > 0).map(([g]) => g);
     if (conCambios.length === 0) {
+      // Sus GML de esta tanda ya están como lo aprobado pero otros no: la vista previa no era esta (no se marca «sin cambios»).
+      if (pendientes.length > 0) return distinta();
       lineas.push({ lamina_id: x.api.lamina_id, resultado: "sin_cambios", decision_lamina_id: x.aprobacion.id, valor });
       continue;
     }
-    aEscribir.push({ x, gmls: conCambios, sobrescribirAjeno: l.sobrescribir_manual === "todas" && actor.rol === "admin" });
+    aEscribir.push({ x, gmls: conCambios, sobrescribirAjeno: l.sobrescribir_manual === "todas" && actor.rol === "admin", completa: pendientes.every((g) => gmlTanda.has(g)) });
   }
   if (cuerpo.gml_ids.some((g) => !gmlsDeLaminas.has(g))) return falla(errorConCodigo("Un GML de la tanda no es de sus láminas: vuelve a simular.", 400, "tanda_invalida"));
   if (aEscribir.length === 0) {
@@ -344,7 +355,7 @@ export async function escribirTanda(cuerpo: EscribirCuerpo, actor: ActorMesa): P
     const escritos = new Set(registros.map((r) => r.id as string));
     lineas.push({
       lamina_id: a.x.api.lamina_id,
-      resultado: "escrita",
+      resultado: a.completa ? "escrita" : RESULTADO_ESCRITA_PARCIAL,
       decision_lamina_id: a.x.aprobacion?.id,
       valor: a.x.api.valor_siguiente,
       sobrescribir_ajeno: a.sobrescribirAjeno,
@@ -412,12 +423,19 @@ export function anteriorDe(a: Json | null): { modelo: DecisionRestaurada; nueve:
   };
 }
 
-export type ResumenDeshacer = { simulado: true; registros: number; cambiadas_despues: number; tiendas: number };
+export type ResumenDeshacer = { simulado: true; registros: number; cambiadas_despues: number; filas_inactivas: number; tiendas: number };
+
+/** Línea de un registro que B2 reescribió SIN objetivo (el `Y+1` base cuyo `propuesto` rehízo escribir `Y`): el lote no le puso decisión. */
+export const esLineaB2 = (l: Pick<LineaLoteMesaDb, "valor_esperado">): boolean => l.valor_esperado === null;
+
+const SIN_ID = "00000000-0000-0000-0000-000000000000";
 
 /**
- * «Deshacer» un lote `mesa` entero (`revertir_mesa`): restaura `anterior` en cada registro que SIGUE con `decision_lote_id` = el lote
- * (`restaurarDecision`; en `Y`, B2 rehace el `Y+1` base); lo cambiado después va como `cambiada_despues` y se conserva. Totales de tienda: si nadie
- * los movió después, vuelven exactos a `anterior`; si no, bajan en el `Δ` del lote sin quedar bajo lo fijado (`max(D − Δ, Σ fijadas)`).
+ * «Deshacer» un lote `mesa` entero (`revertir_mesa`): restaura `anterior` en cada registro objetivo que SIGUE con `decision_lote_id` = el lote
+ * (`restaurarDecision`; en `Y`, B2 rehace el `Y+1` base); lo cambiado después va como `cambiada_despues` y se conserva; lo que ya no está activo, como
+ * `fila_inactiva` (un rechazo por registro, identificado por `fila_clave` y año). Las líneas B2 del lote (sin objetivo, `valor_esperado` nulo) no se
+ * restauran ni cuentan como cambiadas: su `Y+1` se recalcula con B2 tras restaurar `Y`. Totales de tienda: si nadie los movió después, vuelven exactos
+ * a `anterior`; si no, bajan en el `Δ` del lote sin quedar bajo lo fijado (`max(D − Δ, Σ fijadas)`).
  */
 export async function deshacerLote(loteId: string, cuerpo: DeshacerCuerpo, actor: ActorMesa): Promise<Salida<ResultadoLote | { status: 200; resultado: ResumenDeshacer }>> {
   const d = db();
@@ -444,6 +462,7 @@ export async function deshacerLote(loteId: string, cuerpo: DeshacerCuerpo, actor
   if (lineasR.error) return fallaBase(lineasR.error, "leer las líneas del lote");
   const lineas: LineaLoteMesaDb[] = lineasR.data;
   const deRegistro = lineas.filter((l) => l.objetivo === "fila_anio" && l.resultado === "aplicada");
+  const objetivos = deRegistro.filter((l) => !esLineaB2(l));
   const gmlIds = [...new Set(deRegistro.map((l) => l.fila_clave.split("|")[1] ?? "").filter((g) => g !== ""))].sort(porTexto);
   const m7 = await contextoM7(p, gmlIds);
   if (m7.respuesta) return m7;
@@ -451,22 +470,26 @@ export async function deshacerLote(loteId: string, cuerpo: DeshacerCuerpo, actor
   const k = kDe(p);
   const ahora = sello();
   const porClave = new Map(filas.map((f) => [f.clave, f]));
-  const lineaDe = new Map(deRegistro.map((l) => [`${l.fila_clave}#${l.anio}`, l]));
 
   const registros: Record<string, unknown>[] = [];
   const nuevosTienda = new Map<string, RegistroModelo>();
   let cambiadas = 0;
-  // Rechazos: la fila ya no está o alguien la cambió después.
+  // Rechazos: la fila ya no está o alguien la cambió después (uno por registro: la base los identifica por `fila_clave` y año).
   const restaurables = new Map<string, { f: FilaConAnios; anio: number; ant: ReturnType<typeof anteriorDe> }>();
-  for (const l of deRegistro) {
+  const rechazadas = new Set<string>();
+  let inactivas = 0;
+  for (const l of objetivos) {
     const f = porClave.get(l.fila_clave);
     const a = f ? regDb(f, l.anio) : undefined;
     if (!f || !a || !a.activo) {
-      registros.push({ id: a?.id ?? l.fila_id ?? "00000000-0000-0000-0000-000000000000", fila_clave: l.fila_clave, anio: l.anio, rechazo: "fila_inactiva" });
+      inactivas++;
+      rechazadas.add(`${l.fila_clave}#${l.anio}`);
+      registros.push({ id: a?.id ?? l.fila_id ?? SIN_ID, fila_clave: l.fila_clave, anio: l.anio, rechazo: "fila_inactiva" });
       continue;
     }
     if (a.decision_lote_id !== loteId) {
       cambiadas++;
+      rechazadas.add(`${l.fila_clave}#${l.anio}`);
       registros.push({ id: a.id, fila_clave: l.fila_clave, anio: l.anio, rechazo: "cambiada_despues", valor_actual: vigenteDb(a), decidido_anterior: a.decidido });
       continue;
     }
@@ -517,7 +540,7 @@ export async function deshacerLote(loteId: string, cuerpo: DeshacerCuerpo, actor
         const r = registroModeloDe(m, anio);
         if (!a || !a.activo || !r) continue;
         const x = rest(f, anio);
-        const esB2 = !x && f.tienda_id === null && anio === Y + 1 && b2 && !lineaDe.has(`${f.clave}#${anio}`);
+        const esB2 = !x && f.tienda_id === null && anio === Y + 1 && b2 && !rechazadas.has(`${f.clave}#${anio}`);
         if (!x && !esB2) continue;
         if (!mesesCuadran(r)) {
           console.error(`[mesa] deshacer: meses que no cuadran en ${f.clave}#${anio}`);
@@ -568,7 +591,7 @@ export async function deshacerLote(loteId: string, cuerpo: DeshacerCuerpo, actor
   }
 
   if (cuerpo.simular) {
-    return listo({ status: 200, resultado: { simulado: true, registros: registros.filter((r) => r.objetivo === true).length, cambiadas_despues: cambiadas, tiendas: totales.length } });
+    return listo({ status: 200, resultado: { simulado: true, registros: registros.filter((r) => r.objetivo === true).length, cambiadas_despues: cambiadas, filas_inactivas: inactivas, tiendas: totales.length } });
   }
   const payload = {
     lote: {

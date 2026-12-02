@@ -25,7 +25,7 @@ import { leerDecisionesIa, leerDecisionesLote } from "./servicio-lectura";
 import { GENEROS_MATRIZ } from "./tipos-api";
 import { explicar, textoCurva } from "./explicar";
 import { anioMaduroSoles, mesesCompletos, unidadesMadurasEntero, ventaAnioApertura } from "./tiendas-nuevas";
-import { aAnioApi, aFilaModelo, aRegistro, conCamposBrutos, payloadAnioCalculo, payloadAnioDecision, payloadAnioRecalculo, comoJson, type AnioDb, type Catalogo, type FilaConAnios, type TiendaPyDb } from "./persistencia";
+import { aAnioApi, aFilaModelo, aRegistro, esDecisionMesa, conCamposBrutos, payloadAnioCalculo, payloadAnioDecision, payloadAnioRecalculo, comoJson, type AnioDb, type Catalogo, type FilaConAnios, type TiendaPyDb } from "./persistencia";
 import { motivoRechazoAplicarCurva, motivoRechazoDecision, motivoRechazoEdicion, motivoRechazoTotalTienda } from "./reglas";
 import {
   aTiendaApi,
@@ -424,7 +424,8 @@ async function decisionLoteGuardada(d: Db, objetivo: FilaConAnios, anio: number,
   if (!registro?.decision_lote_id) return null;
   const r = await leerDecisionesLote(d, [{ ...objetivo, proyeccion_fila_anios: [registro] }]);
   if (r.respuesta) return null;
-  return r.data.get(registro.id) ?? null;
+  const x = r.data.get(registro.id);
+  return x && !esDecisionMesa(x) ? x : null;
 }
 
 /** Fallo de base a mitad de `propagarTienda`: lo ya guardado puede ser parcial. Detalle crudo al log; al usuario, que recargue. */

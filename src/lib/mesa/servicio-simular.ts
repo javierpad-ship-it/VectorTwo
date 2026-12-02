@@ -52,7 +52,8 @@ import { historialApi, leerEscrituras, type LoteMesaApi } from "./servicio-escri
 export const sha256 = (t: string): string => createHash("sha256").update(t, "utf8").digest("hex");
 export const porTexto = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-const MENSAJES_RECHAZO: Record<CodigoRechazoMesa, string> = {
+export const MENSAJES_RECHAZO: Record<CodigoRechazoMesa, string> = {
+  lamina_desactualizada: "sus GML cambiaron desde que se aprobó (se sacó o se añadió un GML): vuelve a aprobarla antes de escribirla.",
   lamina_por_resolver: "mezcla GML de dos mundos sin resolver: divídela o marca el GML mal clasificado antes de escribirla.",
   vector2_cambio: "Vector2 cambió desde que se aprobó con fuente Vector2: vuelve a aprobarla.",
   sin_filas: "no tiene filas en la proyección donde escribir lo aprobado.",
@@ -236,6 +237,8 @@ export async function evaluar(proyeccionId: string, pedidas: readonly string[] |
       foto,
       registros,
       ajustesPosteriores: versiones.some((v) => v.tipo === "ajustes" && v.version > ap.version),
+      // E3 y E1c: si la composición de hoy no es la de la aprobación vigente, `lamina_desactualizada` (la base lo repite con MD008).
+      composicionAprobada: ap.gml_ids,
     });
     const plan: PlanLamina = distintosBloques && !planCalculado.rechazo ? { ...planCalculado, rechazo: "bloques_distintos", bloques: [], objetivos: new Map() } : planCalculado;
     const autores = new Set((versPorLamina.get(id) ?? []).filter((v) => v.tipo === "aprobacion" && v.perfil_id).map((v) => v.perfil_id as string));
@@ -330,13 +333,24 @@ export async function conCupo<T>(f: () => Promise<Salida<T>>): Promise<Salida<T>
   return r.valor;
 }
 
+/** ¿La lámina va a las tandas? `nueva` y `cambiada` siempre; `deriva` solo si quien escribe la marcó (`incluir_deriva`); nunca la omitida por [D4]. */
+export function vaALasTandas(l: Pick<LaminaPlanApi, "lamina_id" | "clase" | "omitida_manual_ajeno">, incluirDeriva: ReadonlySet<string>): boolean {
+  if (l.omitida_manual_ajeno) return false;
+  return l.clase === "nueva" || l.clase === "cambiada" || (l.clase === "deriva" && incluirDeriva.has(l.lamina_id));
+}
+
+/**
+ * `POST /api/mesa/escritura/simular`. `incluir_deriva` (lamina_id) pone en las tandas las láminas en «Deriva» que quien escribe marcó; una lámina de
+ * esa lista que no está en «Deriva» se ignora (va o no va según su clase). Sus GML con cambios salen en `unidades` como los de cualquier otra.
+ */
 export async function simularEscritura(cuerpo: SimularEscrituraCuerpo, actor: ActorMesa): Promise<Salida<PlanEscrituraApi>> {
   const e = await conCupo(() => evaluar(cuerpo.proyeccion_id, cuerpo.laminas, actor));
   if (e.respuesta) return e;
   const laminas = e.data.laminas.map((x) => x.api);
   const resumen: Record<ClaseLaminaEscritura, number> = { nueva: 0, cambiada: 0, sin_cambios: 0, adoptable: 0, deriva: 0, rechazada: 0 };
   for (const l of laminas) resumen[l.clase]++;
-  const aEscribir = e.data.laminas.filter((x) => (x.api.clase === "nueva" || x.api.clase === "cambiada") && !x.api.omitida_manual_ajeno);
+  const incluir = new Set(cuerpo.incluir_deriva ?? []);
+  const aEscribir = e.data.laminas.filter((x) => vaALasTandas(x.api, incluir));
   const t = armarTandas(aEscribir.flatMap((x) => [...x.cambianPorGml].sort((a, b) => porTexto(a[0], b[0])).map(([gml_id, registros]) => ({ lamina_id: x.api.lamina_id, gml_id, registros }))));
   const huellaDeUnidad = new Map(e.data.laminas.flatMap((x) => [...x.huellaPorGml].map(([g, h]) => [`${x.api.lamina_id}#${g}`, h] as const)));
   const adoptables = laminas.filter((l) => l.clase === "adoptable");

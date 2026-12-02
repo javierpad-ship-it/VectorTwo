@@ -475,7 +475,7 @@ export type ResultadoImportacionApi = {
 // ─── Escritura (E2, §3.2 y §4.7): contrato de `escritura/simular`, `escritura/adoptar`, `escritura` y `escrituras`, compartido con la pantalla ───
 
 export type ClaseLaminaEscrituraApi = "nueva" | "cambiada" | "sin_cambios" | "adoptable" | "deriva" | "rechazada";
-export type CodigoRechazoMesa = "lamina_por_resolver" | "vector2_cambio" | "sin_filas" | "bloques_distintos" | "sin_aprobacion";
+export type CodigoRechazoMesa = "lamina_desactualizada" | "lamina_por_resolver" | "vector2_cambio" | "sin_filas" | "bloques_distintos" | "sin_aprobacion";
 export type AvisoEscritura = "mix_sin_fila" | "mix_sin_filas_validas" | "menor_que_vendido" | "pesos_redistribuidos" | "cambios_sin_aprobar";
 
 /** Un bloque de escritura de la lámina (§5.7 paso 1): `escribe = false` es «no se toca» por [D7]. */
@@ -489,6 +489,11 @@ export type BloquePlanApi = {
   antes: number;
   despues: number;
   escribe: boolean;
+  /**
+   * Solo en la base de `Y+1` cuando [D7] la dejaría sin escribir pero `Y` sí se escribe: sus registros sin decidir se fijan en su vigente de hoy (la
+   * cifra NO cambia; así escribir `Y` no la mueve). La vista previa puede decir «Y+1: se fija en lo vigente». Ausente = `false`.
+   */
+  fija_vigente?: boolean;
 };
 
 export type LaminaPlanApi = {
