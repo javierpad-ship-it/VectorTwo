@@ -112,8 +112,9 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/usuarios", label: "Usuarios" },
       // M7 (07e): configuración, evaluaciones (backtest) y uso del motor de IA. Solo admin, como toda la sección.
       { href: "/administracion/ia", label: "Motor de IA" },
-      // 07j: importador del prototipo de la mesa de decisión (láminas, plan de Luis, corrida del prototipo y decisiones). Solo admin (`requireAdmin`).
-      { href: "/administracion/mesa-importar", label: "Importar mesa (prototipo)" },
+      // 07j E1c: migración de las decisiones del prototipo a la mesa (una vez; el catálogo de láminas sale de Vector2). Solo admin (`requireAdmin`).
+      // Se retira en la entrega siguiente a publicar enero de Y+1 (el importador responde `anio_solo_lectura`).
+      { href: "/administracion/mesa-importar", label: "Migración del prototipo (una vez)" },
     ],
   },
 ];

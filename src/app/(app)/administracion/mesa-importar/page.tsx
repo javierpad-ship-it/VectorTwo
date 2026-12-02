@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { perfilActual } from "@/lib/auth/guard";
 import { Importador } from "./importador";
 
-export const metadata = { title: "Importar mesa (prototipo)" };
+export const metadata = { title: "Migración del prototipo (una vez)" };
 
 export default async function MesaImportarPage() {
   const r = await perfilActual();

@@ -6,11 +6,16 @@ import { Chips, type ChipItem } from "@/components/ui/chips";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Select } from "@/components/ui/form";
 import type { LaminaResumenApi } from "@/lib/mesa/tipos-api";
-import { chipEstado, ESTADOS_FILTRO, ETIQUETA_ESTADO_FILTRO, hayFiltrosLista, lineaCifrasItem, type EstadoFiltro, type FiltrosMesa } from "./vista";
+import { chipEstado, ESTADOS_FILTRO, ETIQUETA_ESTADO_FILTRO, hayFiltrosLista, lineaCifrasItem, type AccionUrlMesa, type EstadoFiltro, type FiltrosMesa } from "./vista";
+import { esIncompleta, gmlCoincidentes, MAX_CONTIENE, TEXTO_INCOMPLETA, textoMasContiene, textoMotivoLaminaPropia } from "./vista-composicion";
 
 /**
  * Columna izquierda de la mesa (§4.3): filtros (estado, mundo, búsqueda por título, mundo o GML) y la lista ya ordenada por el servidor (de mayor a
  * menor `Y+1` de tiendas actuales, «Otras» al final). En el teléfono es la primera vista; al elegir una lámina se oculta y la lámina ocupa la pantalla.
+ *
+ * E1c (§4.4 punto 1): una «Otras» que aparece por un GML muestra «contiene: …» (hasta 3 y «+n») y, junto a cada GML, «Darle lámina propia» (abre la
+ * «Otras» con `&gml=…&accion=lamina-propia`), deshabilitado con su motivo si no se puede. Elegir esa «Otras» la abre con el primer GML resaltado.
+ * Una lámina activa sin GML (intento cortado) sale «incompleta: repite la acción», sin cifras.
  */
 export function ListaLaminas({
   laminas,
@@ -19,6 +24,7 @@ export function ListaLaminas({
   filtros,
   texto,
   anio,
+  soloLectura = false,
   cargando,
   onTexto,
   onCambiar,
@@ -32,11 +38,13 @@ export function ListaLaminas({
   filtros: FiltrosMesa;
   texto: string;
   anio: number;
+  /** Año de solo lectura: «Darle lámina propia» deshabilitado. */
+  soloLectura?: boolean;
   cargando: boolean;
   onTexto: (t: string) => void;
   onCambiar: (c: Partial<FiltrosMesa>) => void;
   onLimpiar: () => void;
-  onElegir: (id: string) => void;
+  onElegir: (id: string, gml?: string | null, accion?: AccionUrlMesa | null) => void;
 }) {
   const itemsEstado: ChipItem<EstadoFiltro>[] = ESTADOS_FILTRO.map((e) => ({ id: e, label: ETIQUETA_ESTADO_FILTRO[e] }));
   return (
@@ -68,27 +76,60 @@ export function ListaLaminas({
         )}
       </div>
       {laminas.length === 0 ? (
-        <EmptyState titulo={total === 0 ? "No hay láminas en este grupo" : "Ninguna lámina cumple los filtros"} detalle={total === 0 ? "Las láminas se crean al importar el prototipo (Administración)." : undefined} />
+        <EmptyState titulo={total === 0 ? "No hay láminas en este grupo" : "Ninguna lámina cumple los filtros"} detalle={total === 0 ? "El admin crea las láminas con «Crear láminas desde Vector2», en la pestaña Láminas." : undefined} />
       ) : (
         <ul className="divide-y divide-borde overflow-hidden rounded-lg border border-borde bg-superficie">
           {laminas.map((l) => {
             const chip = chipEstado(l.estado);
             const activa = l.id === filtros.lamina;
+            const incompleta = esIncompleta(l);
+            const contiene = gmlCoincidentes(l, filtros.q, soloLectura);
+            const mas = textoMasContiene(contiene.length);
             return (
-              <li key={l.id}>
+              <li key={l.id} className={activa ? "bg-marca-suave" : undefined}>
                 <button
                   type="button"
-                  onClick={() => onElegir(l.id)}
+                  onClick={() => onElegir(l.id, contiene[0]?.gml_id ?? null)}
                   aria-current={activa ? "true" : undefined}
                   className={`block min-h-11 w-full px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-marca ${activa ? "bg-marca-suave" : "hover:bg-neutro-suave"}`}
                 >
                   <span className="flex items-start justify-between gap-2">
                     <span className="min-w-0 break-words text-sm font-medium text-tinta">{l.titulo}</span>
-                    <Badge tono={chip.tono}>{chip.texto}</Badge>
+                    {incompleta ? <Badge tono="aviso">{TEXTO_INCOMPLETA}</Badge> : <Badge tono={chip.tono}>{chip.texto}</Badge>}
                   </span>
                   <span className="mt-0.5 block text-xs text-tinta-suave">{l.es_otras ? "Otras líneas menores" : (l.mundo ?? "—")}</span>
-                  <span className="mt-0.5 block font-mono text-xs tabular-nums text-tinta">{lineaCifrasItem(l, anio)}</span>
+                  {!incompleta && <span className="mt-0.5 block font-mono text-xs tabular-nums text-tinta">{lineaCifrasItem(l, anio)}</span>}
                 </button>
+                {contiene.length > 0 && (
+                  <div className="space-y-1 px-3 pb-2.5">
+                    <p className="text-xs text-tinta-suave">
+                      contiene: {contiene.slice(0, MAX_CONTIENE).map((g) => g.nombre).join(", ")}
+                      {mas ? ` ${mas}` : ""}
+                    </p>
+                    <ul className="space-y-1" aria-label={`GML de ${l.titulo} que casan con la búsqueda`}>
+                      {contiene.slice(0, MAX_CONTIENE).map((g) => {
+                        const motivo = textoMotivoLaminaPropia(g.lamina_propia, l.titulo);
+                        return (
+                          <li key={g.gml_id} className="flex flex-wrap items-center gap-2">
+                            <span className="min-w-0 break-words text-xs font-medium text-tinta">{g.nombre}</span>
+                            <Button
+                              variante="secundario"
+                              tamano="sm"
+                              className="h-11! md:h-8!"
+                              disabled={!g.lamina_propia.puede}
+                              title={motivo ?? undefined}
+                              aria-label={`Darle lámina propia a ${g.nombre}`}
+                              onClick={() => onElegir(l.id, g.gml_id, "lamina-propia")}
+                            >
+                              Darle lámina propia
+                            </Button>
+                            {motivo && <span className="basis-full text-xs text-tinta-suave">{motivo}</span>}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
               </li>
             );
           })}

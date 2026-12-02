@@ -103,7 +103,7 @@ describe("filtros en la URL (§4.1)", () => {
   it("ida y vuelta con todos los parámetros, en orden fijo", () => {
     const q = `anio=2025&grupo=mujer&estado=pendientes&mundo=${ID.MUNDO_URB}&q=polo&lamina=m-urbano-polos&proyeccion=${ID.PROY}&pestana=corridas`;
     const f = leerFiltrosUrl(new URLSearchParams(q));
-    expect(f).toEqual({ anio: 2025, grupo: "mujer", estado: "pendientes", mundo: ID.MUNDO_URB, q: "polo", lamina: "m-urbano-polos", proyeccion: ID.PROY, pestana: "corridas" });
+    expect(f).toEqual({ anio: 2025, grupo: "mujer", estado: "pendientes", mundo: ID.MUNDO_URB, q: "polo", lamina: "m-urbano-polos", proyeccion: ID.PROY, pestana: "corridas", gml: null, accion: null });
     expect(consultaPagina(f)).toBe(q);
   });
   it("valores inválidos vuelven al defecto (grupo, estado, lámina que no es slug, proyección que no es uuid, año fuera de rango)", () => {
@@ -632,8 +632,9 @@ describe("menú (§4.1)", () => {
     expect(puedeVerRuta("comprador", "/planificacion/mesa")).toBe(false);
     expect(seccionesVisibles("comprador").flatMap((s) => s.links).some((l) => l.href === "/planificacion/mesa")).toBe(false);
   });
-  it("«Importar mesa (prototipo)» en Administración, solo para el admin", () => {
+  it("«Migración del prototipo (una vez)» en Administración, solo para el admin (E1c)", () => {
     const admin = NAV_SECTIONS.find((s) => s.title === "Administración");
+    expect(admin?.links.find((l) => l.href === "/administracion/mesa-importar")?.label).toBe("Migración del prototipo (una vez)");
     expect(admin?.links.map((l) => l.href)).toContain("/administracion/mesa-importar");
     expect(puedeVerRuta("admin", "/administracion/mesa-importar")).toBe(true);
     expect(puedeVerRuta("planner", "/administracion/mesa-importar")).toBe(false);

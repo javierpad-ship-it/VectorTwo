@@ -10,9 +10,11 @@ import { fechaCorta } from "@/components/direccion/formato";
 import type { ErrorAccion } from "../proyeccion/use-proyeccion";
 import type { LaminaDetalleApi } from "@/lib/mesa/tipos-api";
 import { BloqueDecision } from "./bloque-decision";
+import { DesgloseGml } from "./desglose-gml";
 import { GraficoTiendas } from "./grafico-tiendas";
 import { TablaAgrupaciones } from "./tabla-agrupaciones";
 import { TablaTiendas } from "./tabla-tiendas";
+import { muestraDesglose, type FilaDesglose } from "./vista-composicion";
 import { accionDeErrorLamina, GRUPOS, TEXTO_GRUPOS_GMLE, TEXTO_SIN_CORRIDA_GUARDADO, textoAprobacion, textoCorridaTabla, textoMix, tonoAviso, u, type Eleccion, type LaminaCalculada } from "./vista";
 
 const ETIQUETA_TEMPORADA: Record<string, string> = { invierno: "invierno", verano: "verano", todo_el_ano: "todo el año" };
@@ -71,6 +73,8 @@ export function Lamina({
   onRecalcular,
   onCerrarError,
   onCerrarMensaje,
+  resaltados = new Set<string>(),
+  onLaminaPropia = null,
 }: {
   d: LaminaDetalleApi;
   c: LaminaCalculada;
@@ -102,6 +106,10 @@ export function Lamina({
   onRecalcular: (() => void) | null;
   onCerrarError: () => void;
   onCerrarMensaje: () => void;
+  /** E1c (§4.4): GML resaltados en el desglose (vienen de la búsqueda, `&gml=`). */
+  resaltados?: ReadonlySet<string>;
+  /** E1c (§4.4 punto 3): «Darle lámina propia» desde el desglose; `null` = sin la acción. */
+  onLaminaPropia?: ((fila: FilaDesglose) => void) | null;
 }) {
   const grupo = GRUPOS.find((g) => g.id === d.grupo)?.label ?? d.grupo;
   const aprobadaEl = d.aprobacion_vigente ? fechaCorta(d.aprobacion_vigente.fecha_origen ?? d.aprobacion_vigente.at) : null;
@@ -214,6 +222,12 @@ export function Lamina({
           <GraficoTiendas viva={c.viva} anio={anio} />
         </div>
       </Card>
+
+      {muestraDesglose(d) && (
+        <Card titulo="Desglose por GML" descripcion="Los GML de esta lámina, de mayor a menor venta. A uno que vende lo suficiente se le puede dar lámina propia." nivel={3}>
+          <DesgloseGml d={d} anio={anio} kPrima={kPrima} resaltados={resaltados} ocupado={ocupado} onLaminaPropia={(f) => onLaminaPropia?.(f)} />
+        </Card>
+      )}
 
       <Card titulo="Por agrupación de marca" nivel={3}>
         <TablaAgrupaciones d={d} vivas={c.agrupaciones} total={c.total} anio={anio} kPrima={kPrima} editable={c.editable} aprobadaEl={aprobadaEl} onMix={onMix} onVolverMixBase={onVolverMixBase} />

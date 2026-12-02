@@ -64,9 +64,16 @@ export type FiltrosMesa = {
   /** Proyección en trabajo mirada; `null` = la más reciente (la del servidor). */
   proyeccion: string | null;
   pestana: PestanaMesa;
+  /** E1c (§4.4): GML resaltado en el desglose de la lámina abierta (viene de la búsqueda). */
+  gml: string | null;
+  /** E1c (§4.4): `lamina-propia` abre directamente el diálogo «Darle lámina propia» del GML de `gml`. */
+  accion: AccionUrlMesa | null;
 };
 
-export const FILTROS_DEFECTO: FiltrosMesa = { anio: null, grupo: "hombre", estado: "todas", mundo: null, q: "", lamina: null, proyeccion: null, pestana: "mesa" };
+export const ACCIONES_URL = ["lamina-propia"] as const;
+export type AccionUrlMesa = (typeof ACCIONES_URL)[number];
+
+export const FILTROS_DEFECTO: FiltrosMesa = { anio: null, grupo: "hombre", estado: "todas", mundo: null, q: "", lamina: null, proyeccion: null, pestana: "mesa", gml: null, accion: null };
 
 const esUno = <T extends string>(lista: readonly T[], v: string | null): v is T => v !== null && (lista as readonly string[]).includes(v);
 
@@ -83,6 +90,9 @@ export function leerFiltrosUrl(params: { get: (k: string) => string | null }): F
   const lamina = params.get("lamina");
   const mundo = params.get("mundo");
   const proyeccion = params.get("proyeccion");
+  const gml = params.get("gml");
+  const accion = params.get("accion");
+  const gmlValido = lamina !== null && gml !== null && UUID.test(gml) ? gml : null;
   return {
     anio: anioDe(params.get("anio")),
     grupo: esUno(GRUPOS.map((g) => g.id), grupo) ? grupo : "hombre",
@@ -92,6 +102,8 @@ export function leerFiltrosUrl(params: { get: (k: string) => string | null }): F
     lamina: lamina !== null && lamina.length <= 80 && SLUG.test(lamina) ? lamina : null,
     proyeccion: proyeccion !== null && UUID.test(proyeccion) ? proyeccion : null,
     pestana: esUno(PESTANAS, pestana) ? pestana : "mesa",
+    gml: gmlValido,
+    accion: gmlValido !== null && esUno(ACCIONES_URL, accion) ? accion : null,
   };
 }
 
@@ -106,6 +118,10 @@ export function consultaPagina(f: FiltrosMesa): string {
   if (f.lamina) q.set("lamina", f.lamina);
   if (f.proyeccion) q.set("proyeccion", f.proyeccion);
   if (f.pestana !== "mesa") q.set("pestana", f.pestana);
+  if (f.lamina && f.gml) {
+    q.set("gml", f.gml);
+    if (f.accion) q.set("accion", f.accion);
+  }
   return q.toString();
 }
 
@@ -125,6 +141,13 @@ export function aplicarCambio(f: FiltrosMesa, cambio: Partial<FiltrosMesa>, anio
     n.mundo = null;
   }
   if (n.anio !== null && n.anio === anioActual) n.anio = null;
+  // El GML resaltado y la acción son de la lámina abierta: al cambiar de lámina (sin decir otro GML) se quitan.
+  if (n.lamina !== f.lamina && !("gml" in cambio)) {
+    n.gml = null;
+    n.accion = null;
+  }
+  if (n.lamina === null || n.gml === null) n.accion = null;
+  if (n.lamina === null) n.gml = null;
   n.q = n.q.slice(0, MAX_Q);
   return n;
 }
@@ -179,7 +202,7 @@ export function urlVersiones(laminaId: string, anio: number | null): string {
   return conConsulta(`${RUTA_API_MESA}/laminas/${encodeURIComponent(laminaId)}/versiones`, p);
 }
 
-export const urlAccionLamina = (laminaId: string, accion: "ajustes" | "aprobar" | "retirar"): string => `${RUTA_API_MESA}/laminas/${encodeURIComponent(laminaId)}/${accion}`;
+export const urlAccionLamina = (laminaId: string, accion: "ajustes" | "aprobar" | "retirar" | "lamina-propia"): string => `${RUTA_API_MESA}/laminas/${encodeURIComponent(laminaId)}/${accion}`;
 
 // ─── Formato ───
 

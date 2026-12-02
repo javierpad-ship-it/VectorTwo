@@ -1,19 +1,67 @@
 "use client";
 
+import { useState } from "react";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/data-table";
 import type { LaminaResumenApi, OpcionesMesaApi } from "@/lib/mesa/tipos-api";
+import { DialogoCatalogo, DialogoDeshacerCatalogo } from "./dialogos-catalogo";
 import { chipEstado, ENTREGA_POSTERIOR, tonoAviso, u } from "./vista";
+import { bloqueoCatalogo, esIncompleta, TEXTO_INCOMPLETA } from "./vista-composicion";
 
 /**
  * Pestaña «Láminas» (§4.2, §5.4): el catálogo del grupo con su estado y sus avisos, y la cobertura (GML con venta que no están en ninguna lámina, que
  * no suman en los KPI ni se escriben). La composición se edita en una entrega posterior (0.22.3).
+ *
+ * E1c (§4.1): el admin (`puede_cambiar_parametros`) ve «Crear láminas desde Vector2» y «Deshacer catálogo»; sin corrida vigente o en un año de
+ * solo lectura salen deshabilitados con «Recalcula Claudio primero». El planner no los ve (y la API le responde 403).
  */
-export function PestanaLaminas({ laminas, sinLamina, onAbrir }: { laminas: readonly LaminaResumenApi[]; sinLamina: OpcionesMesaApi["gml_sin_lamina"]; onAbrir: (id: string) => void }) {
+export function PestanaLaminas({
+  laminas,
+  sinLamina,
+  opciones,
+  onAbrir,
+  onCatalogoCambiado,
+}: {
+  laminas: readonly LaminaResumenApi[];
+  sinLamina: OpcionesMesaApi["gml_sin_lamina"];
+  opciones: Pick<OpcionesMesaApi, "anio" | "k_prima" | "corrida_vigente" | "solo_lectura" | "mes_nuevo" | "puede_cambiar_parametros">;
+  onAbrir: (id: string) => void;
+  /** Tras crear o deshacer: recargar la mesa y las opciones. */
+  onCatalogoCambiado: () => Promise<void> | void;
+}) {
+  const [dialogo, setDialogo] = useState<"crear" | "deshacer" | null>(null);
+  const [resultado, setResultado] = useState<string | null>(null);
+  const bloqueo = bloqueoCatalogo(opciones);
+  const hecho = (texto: string) => {
+    setDialogo(null);
+    setResultado(texto);
+    void onCatalogoCambiado();
+  };
   return (
     <div className="space-y-4">
+      {opciones.puede_cambiar_parametros && (
+        <Card titulo="Catálogo desde Vector2" descripcion="Crea una lámina propia para cada GML que vendió el umbral (o creció hasta él) y manda el resto a «Otras líneas menores» de su género. Solo admin." nivel={3}>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button className="h-11! px-5!" disabled={bloqueo !== null} onClick={() => setDialogo("crear")}>
+                Crear láminas desde Vector2
+              </Button>
+              <Button variante="secundario" className="h-11! px-5!" disabled={bloqueo !== null} onClick={() => setDialogo("deshacer")}>
+                Deshacer catálogo
+              </Button>
+              {bloqueo && <span className="text-sm text-tinta-suave">{bloqueo}</span>}
+            </div>
+            {resultado && (
+              <Alert tono="exito" onCerrar={() => setResultado(null)}>
+                {resultado}
+              </Alert>
+            )}
+          </div>
+        </Card>
+      )}
       <Card titulo="Catálogo de láminas" descripcion={`Una lámina es un GML, o «Otras líneas menores» del género. La composición (dividir, marcar mal clasificados) se edita en ${ENTREGA_POSTERIOR}.`} nivel={3}>
         <DataTable
           etiqueta="Catálogo de láminas"
@@ -30,7 +78,11 @@ export function PestanaLaminas({ laminas, sinLamina, onAbrir }: { laminas: reado
             },
             { clave: "mundo", titulo: "Mundo", render: (l) => (l.es_otras ? "Otras líneas menores" : (l.mundo ?? "—")) },
             { clave: "gml", titulo: "GML", className: "text-right font-mono tabular-nums", render: (l) => l.gml_nombres.length },
-            { clave: "estado", titulo: "Estado", render: (l) => <Badge tono={chipEstado(l.estado).tono}>{chipEstado(l.estado).texto}</Badge> },
+            {
+              clave: "estado",
+              titulo: "Estado",
+              render: (l) => (esIncompleta(l) ? <Badge tono="aviso">{TEXTO_INCOMPLETA}</Badge> : <Badge tono={chipEstado(l.estado).tono}>{chipEstado(l.estado).texto}</Badge>),
+            },
             { clave: "version", titulo: "Versión", className: "text-right font-mono tabular-nums", render: (l) => (l.version === 0 ? "—" : `v${l.version}`) },
             {
               clave: "avisos",
@@ -71,6 +123,8 @@ export function PestanaLaminas({ laminas, sinLamina, onAbrir }: { laminas: reado
           vacio="Todos los GML con venta están en alguna lámina."
         />
       </Card>
+      {dialogo === "crear" && <DialogoCatalogo anio={opciones.anio} kPrima={opciones.k_prima} onCerrar={() => setDialogo(null)} onHecho={hecho} />}
+      {dialogo === "deshacer" && <DialogoDeshacerCatalogo anio={opciones.anio} onCerrar={() => setDialogo(null)} onHecho={hecho} />}
     </div>
   );
 }

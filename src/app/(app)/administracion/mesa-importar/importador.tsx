@@ -204,7 +204,7 @@ export function Importador() {
   return (
     <div className="space-y-5">
       <div className="max-w-3xl">
-        <h1 className="text-2xl font-semibold">Importar mesa (prototipo)</h1>
+        <h1 className="text-2xl font-semibold">Migración del prototipo (una vez)</h1>
         <p className="mt-1 text-sm text-tinta-suave">
           Trae al sistema las láminas, el plan de Luis, la corrida del prototipo y las decisiones ya tomadas en el prototipo «Mesa de decisión». Los archivos se leen en este navegador; al
           servidor solo va lo ya revisado. Importar dos veces los mismos archivos no crea nada nuevo.

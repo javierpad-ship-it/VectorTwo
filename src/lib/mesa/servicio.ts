@@ -445,6 +445,7 @@ function armarResumen(r: Resumible): ResumenArmado {
       version: r.version,
       tiene_luis: r.luis !== null,
       gml_nombres: gmlIds.map((g) => nodos.get(g)?.nombre ?? g),
+      gml_ids: [...gmlIds],
       avisos: unicos(avisos),
     },
     cifras,

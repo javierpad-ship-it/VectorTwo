@@ -20,6 +20,7 @@ export function DataTable<T>({
   vacio = "Sin registros.",
   cargando = false,
   claseFila,
+  filaActual,
   ordenActual,
   onOrdenar,
   etiqueta,
@@ -31,6 +32,8 @@ export function DataTable<T>({
   cargando?: boolean;
   /** Clase extra por fila (p. ej. para resaltar las que hay que corregir). */
   claseFila?: (fila: T) => string | undefined;
+  /** Fila «actual» (p. ej. la que viene de un enlace): lleva `aria-current="true"`; el resaltado visual va en `claseFila`. */
+  filaActual?: (fila: T) => boolean;
   /** Orden vigente; las columnas `ordenable` lo muestran con una flecha. */
   ordenActual?: OrdenTabla;
   /** Se llama con la clave de la columna pulsada; quien usa la tabla decide el sentido. */
@@ -89,7 +92,7 @@ export function DataTable<T>({
           )}
           {!cargando &&
             filas.map((fila) => (
-              <tr key={claveFila(fila)} className={claseFila?.(fila) ?? "hover:bg-fondo/60"}>
+              <tr key={claveFila(fila)} className={claseFila?.(fila) ?? "hover:bg-fondo/60"} aria-current={filaActual?.(fila) ? "true" : undefined}>
                 {columnas.map((c) => (
                   <td key={c.clave} className={`px-3 py-2 align-middle ${c.className ?? ""}`}>
                     {c.render(fila)}

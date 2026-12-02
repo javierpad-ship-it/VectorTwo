@@ -13,9 +13,10 @@ import { Field, Select } from "@/components/ui/form";
 import { Tabs } from "@/components/ui/tabs";
 import { api } from "@/lib/api-client";
 import { mensajeError } from "@/lib/formato";
-import type { CorridaApi, EstadoMesaApi, LaminaDetalleApi, MesaApi, MesaExportarApi, OpcionesMesaApi, ParametrosMotorMesa } from "@/lib/mesa/tipos-api";
+import type { CorridaApi, EstadoMesaApi, LaminaDetalleApi, LaminaPropiaApi, MesaApi, MesaExportarApi, OpcionesMesaApi, ParametrosMotorMesa } from "@/lib/mesa/tipos-api";
 import { useAccion, type ErrorAccion } from "../proyeccion/use-proyeccion";
 import { descargarExcelMesa } from "./descarga-excel";
+import { DialogoLaminaPropia } from "./desglose-gml";
 import { DialogoGuardar, DialogoRetirar, DialogoVersiones } from "./dialogos-lamina";
 import { Lamina } from "./lamina";
 import { ListaLaminas } from "./lista-laminas";
@@ -23,6 +24,7 @@ import { PestanaCorridas } from "./pestana-corridas";
 import { PestanaLaminas } from "./pestana-laminas";
 import { useMesa } from "./use-mesa";
 import { urlExportar } from "./vista-stock";
+import { cuerpoLaminaPropia, filasDesglose, gmlCoincidentes, pideConfirmarComposicion, TEXTO_CONFIRMAR_COMPOSICION, type FilaDesglose } from "./vista-composicion";
 import {
   aplicarCambio,
   avisosBarra,
@@ -64,7 +66,7 @@ import {
 } from "./vista";
 
 type Edicion = { clave: string | null; ediciones: Ediciones; eleccion: Eleccion | null };
-type Dialogo = "guardar" | "retirar" | "versiones" | null;
+type Dialogo = "guardar" | "retirar" | "versiones" | "composicion" | null;
 
 /** Barra superior (§4.2): grupo, año, «Descargar Excel», KPIs del grupo, contexto con el selector de proyección y los avisos sin bloquear. */
 function BarraSuperior({
@@ -183,6 +185,10 @@ export function MesaPanel() {
   const accion = useAccion();
   const accionCorrida = useAccion();
   const accionExcel = useAccion();
+  const accionPropia = useAccion();
+  /** «Darle lámina propia» abierto desde el desglose (el de la búsqueda sale de la URL, `&accion=lamina-propia`). */
+  const [filaPropia, setFilaPropia] = useState<FilaDesglose | null>(null);
+  const [propiaCreada, setPropiaCreada] = useState<{ texto: string; id: string } | null>(null);
 
   const [edicion, setEdicion] = useState<Edicion>({ clave: null, ediciones: SIN_EDICIONES, eleccion: null });
   const [dialogo, setDialogo] = useState<Dialogo>(null);
@@ -219,6 +225,15 @@ export function MesaPanel() {
 
   const lista = useMemo(() => (m ? filtrarLista(m.laminas, filtros) : []), [m, filtros]);
   const v = vecinos(lista, filtros.lamina);
+  /** GML resaltados en el desglose: el de `&gml=` y, si la búsqueda casa con varios de esa lámina, todos (§4.4 punto 1). */
+  const resaltados = useMemo(() => {
+    const s = new Set<string>();
+    if (!filtros.gml) return s;
+    s.add(filtros.gml);
+    const l = m?.laminas.find((x) => x.id === filtros.lamina);
+    if (l) for (const g of gmlCoincidentes(l, filtros.q, false)) s.add(g.gml_id);
+    return s;
+  }, [filtros.gml, filtros.lamina, filtros.q, m]);
 
   const cambiar = useCallback(
     (cambio: Partial<FiltrosMesa>, modo: "push" | "replace" = "replace") => {
@@ -331,12 +346,53 @@ export function MesaPanel() {
     else void enviarAjustes("borrador");
   };
 
-  const aprobar = async () => {
+  /** Aprobar; con el aviso `ajustes_otra_composicion` (R-P4) pide confirmar antes y manda `confirmo_composicion: true`. */
+  const aprobar = async (confirmoComposicion = false) => {
     if (!d || !c || !eleccion || !c.guardable) return;
+    if (!confirmoComposicion && pideConfirmarComposicion(d)) {
+      setDialogo("composicion");
+      return;
+    }
     setMensaje(null);
-    const r = await accion.ejecutar(() => api.post<unknown>(urlAccionLamina(d.id, "aprobar"), cuerpoAprobar(d, c.viva, ediciones, eleccion, ctxEnvio)));
+    const cuerpo = cuerpoAprobar(d, c.viva, ediciones, eleccion, ctxEnvio);
+    const r = await accion.ejecutar(() => api.post<unknown>(urlAccionLamina(d.id, "aprobar"), confirmoComposicion ? { ...cuerpo, confirmo_composicion: true } : cuerpo));
     if (r.ok) await tras("Lámina aprobada.");
-    else trasSinCorrida(r.error);
+    else if (r.error.codigo === "composicion_sin_confirmar") {
+      accion.limpiar();
+      setDialogo("composicion");
+    } else {
+      setDialogo(null);
+      trasSinCorrida(r.error);
+    }
+  };
+
+  // «Darle lámina propia» (§4.4 punto 3): desde el desglose (estado local) o desde la búsqueda (`&gml=…&accion=lamina-propia`).
+  const filaDeUrl = d && filtros.accion === "lamina-propia" && filtros.gml ? (filasDesglose(d).find((f) => f.gml_id === filtros.gml) ?? null) : null;
+  const filaDialogo = filaPropia ?? filaDeUrl;
+  const cerrarPropia = () => {
+    setFilaPropia(null);
+    accionPropia.limpiar();
+    if (filtros.accion) cambiar({ accion: null });
+  };
+  const darLaminaPropia = async (fila: FilaDesglose, confirmoAjustes: boolean) => {
+    if (!d) return;
+    setPropiaCreada(null);
+    const r = await accionPropia.ejecutar(() => api.post<LaminaPropiaApi>(urlAccionLamina(d.id, "lamina-propia"), cuerpoLaminaPropia(d, fila.gml_id, confirmoAjustes)));
+    if (!r.ok) {
+      if (r.error.codigo === "lamina_cambio" || r.error.codigo === "gml_no_esta") void recargarLamina();
+      return;
+    }
+    const p = r.valor;
+    setFilaPropia(null);
+    setPropiaCreada({ texto: p.ya_tenia ? `${fila.nombre} ya tenía lámina propia: ${p.lamina.titulo}.` : `${fila.nombre} ya tiene lámina propia: ${p.lamina.titulo}.`, id: p.lamina.id });
+    if (p.otras_desactivada) {
+      // La «Otras» quedó vacía y se desactivó: se abre la lámina nueva.
+      cambiar({ lamina: p.lamina.id, accion: null, gml: null });
+      await Promise.all([recargarMesa(), recargarOpciones()]);
+      return;
+    }
+    if (filtros.accion) cambiar({ accion: null });
+    await Promise.all([recargarMesa(), recargarLamina(), recargarOpciones()]);
   };
 
   const retirar = async (nota: string) => {
@@ -434,7 +490,7 @@ export function MesaPanel() {
       {o && vacio && (
         <EmptyState
           titulo="Todavía no hay una corrida de Claudio con la venta de Vector2"
-          detalle="Las láminas importadas se pueden consultar con la corrida del prototipo; las pendientes muestran Claudio «—» hasta recalcular."
+          detalle="Recalcula Claudio para trabajar la mesa: las láminas pendientes muestran Claudio «—» hasta entonces, y el catálogo de láminas se crea con la corrida vigente."
         >
           {puedeRecalcular && (
             <Button className="h-11! px-5!" onClick={() => void recalcular()} disabled={accionCorrida.ocupado}>
@@ -456,7 +512,9 @@ export function MesaPanel() {
         />
       )}
 
-      {o && filtros.pestana === "laminas" && <PestanaLaminas laminas={m?.laminas ?? []} sinLamina={o.gml_sin_lamina} onAbrir={(id) => navegar({ lamina: id, pestana: "mesa" })} />}
+      {o && filtros.pestana === "laminas" && (
+        <PestanaLaminas laminas={m?.laminas ?? []} sinLamina={o.gml_sin_lamina} opciones={o} onAbrir={(id) => navegar({ lamina: id, pestana: "mesa" })} onCatalogoCambiado={() => recargarTodo()} />
+      )}
 
       {o && filtros.pestana === "corridas" && <PestanaCorridas opciones={o} ocupado={accionCorrida.ocupado} onRecalcular={(p) => void recalcular(p)} />}
 
@@ -471,6 +529,7 @@ export function MesaPanel() {
                 filtros={filtros}
                 texto={texto}
                 anio={anio}
+                soloLectura={o.solo_lectura}
                 cargando={mesa.cargando}
                 onTexto={(t) => {
                   setTexto(t);
@@ -481,7 +540,7 @@ export function MesaPanel() {
                   setTexto("");
                   cambiar(limpiarFiltrosLista(filtros));
                 }}
-                onElegir={(id) => navegar({ lamina: id })}
+                onElegir={(id, gml, acc) => navegar({ lamina: id, gml: gml ?? null, accion: acc ?? null })}
               />
             ) : (
               !mesa.error && <p className="py-6 text-center text-sm text-tinta-suave">Cargando las láminas…</p>
@@ -506,6 +565,16 @@ export function MesaPanel() {
               </Alert>
             )}
             {filtros.lamina && !d && !lamina.error && <p className="py-6 text-center text-sm text-tinta-suave">Cargando la lámina…</p>}
+            {propiaCreada && (
+              <Alert tono="exito" onCerrar={() => setPropiaCreada(null)}>
+                <span className="block">{propiaCreada.texto}</span>
+                {propiaCreada.id !== filtros.lamina && (
+                  <Button variante="secundario" className="mt-2 h-11! px-5!" onClick={() => navegar({ lamina: propiaCreada.id })}>
+                    Abrir
+                  </Button>
+                )}
+              </Alert>
+            )}
             {d && c && eleccion && (
               <Lamina
                 d={d}
@@ -528,6 +597,11 @@ export function MesaPanel() {
                 onVolverMixBase={() => editar((e) => volverAlMixBase(d, e))}
                 onGuardar={guardar}
                 onAprobar={() => void aprobar()}
+                resaltados={resaltados}
+                onLaminaPropia={(f) => {
+                  accionPropia.limpiar();
+                  setFilaPropia(f);
+                }}
                 onRetirar={() => {
                   accion.limpiar();
                   setDialogo("retirar");
@@ -558,6 +632,36 @@ export function MesaPanel() {
         />
       )}
       {d && dialogo === "retirar" && <DialogoRetirar titulo={d.titulo} ocupado={accion.ocupado} error={accion.error?.mensaje ?? null} onRetirar={(n) => void retirar(n)} onCancelar={() => setDialogo(null)} />}
+      {d && dialogo === "composicion" && (
+        <DialogoConfirmar
+          titulo="Aprobar con otra composición"
+          mensaje={TEXTO_CONFIRMAR_COMPOSICION}
+          confirmar="Los revisé: aprobar"
+          peligro={false}
+          ocupado={accion.ocupado}
+          onCancelar={() => setDialogo(null)}
+          onConfirmar={() => void aprobar(true)}
+        />
+      )}
+      {d && filaDialogo && (
+        <DialogoLaminaPropia
+          d={d}
+          fila={filaDialogo}
+          ocupado={accionPropia.ocupado}
+          error={accionPropia.error?.mensaje ?? null}
+          onConfirmar={(confirmo) => void darLaminaPropia(filaDialogo, confirmo)}
+          onCancelar={cerrarPropia}
+          onRetirarAprobacion={
+            d.aprobacion_vigente && !d.solo_lectura
+              ? () => {
+                  cerrarPropia();
+                  accion.limpiar();
+                  setDialogo("retirar");
+                }
+              : null
+          }
+        />
+      )}
       {d && dialogo === "versiones" && <DialogoVersiones laminaId={d.id} titulo={d.titulo} anio={filtros.anio} onCerrar={() => setDialogo(null)} />}
       {pendiente && (
         <DialogoConfirmar

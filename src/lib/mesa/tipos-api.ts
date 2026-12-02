@@ -160,7 +160,39 @@ export type LaminaResumenApi = {
   tiene_luis: boolean;
   /** Nombres de los GML (para la búsqueda por texto). */
   gml_nombres: string[];
+  /** E1c: ids de los GML, en el mismo orden que `gml_nombres` (la búsqueda los usa para «contiene: …» y `&gml=`). */
+  gml_ids?: string[];
+  /**
+   * E1c (§4.4): los GML de la lámina que casan con la búsqueda, con si se les puede dar lámina propia. Opcional: si no llega, la pantalla los deriva
+   * de `gml_nombres` y `gml_ids` con la misma regla de búsqueda.
+   */
+  gml_coincidentes?: { gml_id: string; nombre: string; lamina_propia: LaminaPropiaPosibleApi }[];
+  /** E1c (R-C6): lámina activa sin GML (intento cortado). Opcional: si no llega, la pantalla usa `gml_nombres.length === 0`. */
+  incompleta?: boolean;
   avisos: AvisoMesa[];
+};
+
+/** E1c (§3.3): si a un GML se le puede dar lámina propia y, si no, por qué. */
+export type LaminaPropiaPosibleApi = { puede: boolean; id_propuesto: string; motivo: "otras_aprobada" | "no_es_otras" | "gml_inactivo" | "solo_lectura" | null };
+
+/** E1c (§3.3, R-P8): desglose por GML de una lámina de varios GML (siempre una «Otras»). */
+export type DesgloseGmlApi = {
+  gml_id: string;
+  nombre: string;
+  mundo: string;
+  linea: string;
+  rol: "propio" | "mal_clasificado";
+  activo: boolean;
+  /** `[Y−1, Y ene–k']` de tiendas, de la misma fuente que el catálogo. */
+  venta: [number | null, number | null];
+  claudio_siguiente: number | null;
+  vector2_siguiente: number | null;
+  vector2_aperturas: number | null;
+  /** Fracción del total de tiendas actuales de `Y+1` de la lámina (suma 1). */
+  parte: number;
+  unidades_siguiente: number;
+  parte_origen: "foto" | "vivo";
+  lamina_propia: LaminaPropiaPosibleApi;
 };
 
 export type TiendaLaminaApi = {
@@ -343,6 +375,8 @@ export type LaminaDetalleApi = LaminaResumenApi & {
   proyeccion: { id: string; nombre: string; calculado_at: string | null } | null;
   como_se_proyecta: string[];
   puede_editar: boolean;
+  /** E1c (§4.4): desglose por GML (`null` con un solo GML). Opcional: si no llega, la pantalla arma uno reducido con `gml` y `venta_por_gml`. */
+  desglose_gml?: DesgloseGmlApi[] | null;
 };
 
 export type MesaApi = {
