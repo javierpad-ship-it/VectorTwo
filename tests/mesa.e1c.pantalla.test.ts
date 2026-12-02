@@ -209,7 +209,7 @@ describe("desglose por GML y «Darle lámina propia» (§4.4 puntos 2 y 3)", () 
     expect(totalDesglose(filas).venta).toEqual([780, 420]);
   });
   it("con aprobación vigente, bloqueada (otras_aprobada); en solo lectura, solo_lectura; en una propia de un GML no hay desglose", () => {
-    const aprobada = otras({ aprobacion_vigente: { version: 1, origen: "mesa", por: "Ana", rol: "planner", at: "2026-11-20T10:00:00Z", fecha_origen: null, corrida_id: ID.CORRIDA, cierre: { fuente: "claudio", valor: 1 }, siguiente: { fuente: "claudio", tiendas: 1, aperturas: 0, valor: 1 } } });
+    const aprobada = otras({ aprobacion_vigente: { version: 1, origen: "mesa", importada: false, por: "Ana", rol: "planner", at: "2026-11-20T10:00:00Z", fecha_origen: null, corrida_id: ID.CORRIDA, cierre: { fuente: "claudio", valor: 1 }, siguiente: { fuente: "claudio", tiendas: 1, aperturas: 0, valor: 1 } } });
     expect(filasDesglose(aprobada)[0].lamina_propia.motivo).toBe("otras_aprobada");
     expect(filasDesglose(otras({ solo_lectura: true }))[0].lamina_propia.motivo).toBe("solo_lectura");
     expect(muestraDesglose(detalle())).toBe(false);

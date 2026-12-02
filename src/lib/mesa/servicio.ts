@@ -55,6 +55,7 @@ import {
   dCierreDe,
   diferenciasEntreVersiones,
   dSiguienteDe,
+  esImportada,
   estadoDesdeResumen,
   fotoAprobacion,
   fotoDe,
@@ -62,6 +63,7 @@ import {
   limpiarMix,
   numeros,
   pesosSiguienteDeFoto,
+  repartidasAlImportar,
   tiendasNoEditables,
 } from "./decisiones";
 import { MIN_NOTA_MESA, parametrosMotorSchema, type AjustesCuerpo, type AprobarCuerpo, type CorridaCuerpo, type EditarLaminaCuerpo, type EstadoQuery, type LaminaQuery, type MesaQuery, type RetirarCuerpo } from "./esquemas";
@@ -80,6 +82,7 @@ import {
   NOMBRES_GRUPO,
   ordenarLista,
   slugLamina,
+  tituloDeLinea,
   umbralOtras,
   ventaDeCubetas,
   ventaDeValores,
@@ -272,31 +275,23 @@ export async function valoresDeCorrida(id: string): Promise<Salida<CorridaLeida>
   return listo(r.data);
 }
 
-/** Valores de una lámina en una corrida: los de sus GML (motor) o los de la lámina (prototipo, con un GML sintético). */
-function valoresDeLamina(c: CorridaLeida, laminaId: string, gmlIds: ReadonlySet<string>, tiendas: TiendasMesa): ValorTienda[] {
-  if (c.corrida?.origen === "prototipo") {
-    const trat = new Map(tiendas.motor.map((t) => [t.id, t.tratamiento]));
-    return c.prototipo
-      .filter((v) => v.lamina_id === laminaId)
-      .map((v) => ({
-        gml_id: `lamina:${laminaId}`,
-        tienda_id: v.tienda_id,
-        tratamiento: trat.get(v.tienda_id) ?? "antigua",
-        temporada: null,
-        historia: v.historia,
-        real_corte: v.real_corte,
-        mismo_periodo_ant: v.mismo_periodo_ant,
-        ritmo: null,
-        ritmo_siguiente: null,
-        cierre: v.cierre === null ? null : Math.max(0, v.cierre),
-        siguiente: v.siguiente === null ? null : Math.max(0, v.siguiente),
-        venta_soles: v.venta_soles,
-        // El prototipo trae el margen: se guarda como costo equivalente para que `1 − costo ÷ venta` dé el margen.
-        costo: v.venta_soles !== null && v.margen !== null ? v.venta_soles * (1 - v.margen) : null,
-        avisos: [],
-      }));
-  }
+/** Valores de una lámina en una corrida: los de sus GML (E1c retiró la lectura de las corridas del prototipo, §3.4). */
+function valoresDeLamina(c: CorridaLeida, gmlIds: ReadonlySet<string>): ValorTienda[] {
   return c.motor.filter((v) => gmlIds.has(v.gml_id));
+}
+
+// ─── Árbol por petición (E1c, menor (a) del recheck) ───
+
+type ArbolMesa = { estado: EstadoArbol; info: ReturnType<typeof gmlDelArbol> };
+/** El árbol (y `gmlDelArbol`) se lee UNA vez por petición: el contexto es de la petición, así que la lista, el detalle y el Excel no releen por lámina. */
+const arboles = new WeakMap<Ctx, Promise<Salida<ArbolMesa>>>();
+export function arbolDe(ctx: Ctx): Promise<Salida<ArbolMesa>> {
+  let p = arboles.get(ctx);
+  if (!p) {
+    p = cargarEstadoArbol(db()).then((a): Salida<ArbolMesa> => (a.error ? fallaBase(a.error, "leer el árbol") : listo({ estado: a.estado, info: gmlDelArbol(a.estado) })));
+    arboles.set(ctx, p);
+  }
+  return p;
 }
 
 export type VentaPorGml = Record<string, Record<string, [number, number, number]>>;
@@ -410,19 +405,27 @@ function nombreGml(ctx: Ctx, nodos: ReadonlyMap<string, { mundo_id: string; nomb
 /** El id que tendría la lámina propia de cada GML (`slugLamina`, como el catálogo y «Darle lámina propia») y si se le puede dar (§4.4). */
 function posibleLaminaPropia(
   ctx: Ctx,
-  arbol: EstadoArbol,
+  info: ArbolMesa["info"],
   ocupados: ReadonlySet<string>,
   l: { es_otras: boolean; aprobadaY: boolean },
   gml: readonly { gml_id: string; rol: "propio" | "mal_clasificado" }[]
 ): Map<string, { lamina_propia: LaminaPropiaPosibleApi; nombre: string; mundo: string; linea: string; activo: boolean }> {
-  const info = gmlDelArbol(arbol);
   const m = new Map<string, { lamina_propia: LaminaPropiaPosibleApi; nombre: string; mundo: string; linea: string; activo: boolean }>();
   for (const g of gml) {
     const n = info.get(g.gml_id);
     const codigo = n ? (ctx.generos.get(n.genero_id)?.codigo ?? "") : "";
     const id = n && codigo ? slugLamina({ codigoGenero: codigo, mundo: n.mundo, linea: n.linea }, ocupados).id : "";
     m.set(g.gml_id, {
-      lamina_propia: laminaPropiaPosible({ esOtras: l.es_otras, soloLectura: ctx.soloLectura, gmlActivo: n?.activo === true, rol: g.rol, aprobadaY: l.aprobadaY, idPropuesto: id }),
+      lamina_propia: laminaPropiaPosible({
+        esOtras: l.es_otras,
+        soloLectura: ctx.soloLectura,
+        gmlActivo: n?.activo === true,
+        rol: g.rol,
+        aprobadaY: l.aprobadaY,
+        idPropuesto: id,
+        titulo: n ? tituloDeLinea(n.linea.nombre) : "",
+        mundo: n?.mundo.nombre ?? "",
+      }),
       nombre: n?.nombre ?? g.gml_id,
       mundo: n?.mundo.nombre ?? "",
       linea: n?.linea.nombre ?? "",
@@ -797,7 +800,7 @@ export async function leerMesa(q: MesaQuery): Promise<Salida<MesaApi>> {
         vinculos: vincs,
         ...resumenDeEstado(e),
         foto: null,
-        valores: leida ? valoresDeLamina(leida, l.id, gmlSet, ctx.tiendas) : [],
+        valores: leida ? valoresDeLamina(leida, gmlSet) : [],
         corridaUsada: leida?.corrida ?? null,
         filasV2,
         luis: luisDe(l, plan.data, activas),
@@ -829,15 +832,15 @@ export async function leerMesa(q: MesaQuery): Promise<Salida<MesaApi>> {
   });
   // E1c (§4.4.1, R54): con búsqueda, cada «Otras» trae los GML que casan («contiene: …») con si se les puede dar lámina propia y su id propuesto.
   if (q.q && q.q.trim() !== "" && filtradas.some((x) => x.es_otras)) {
-    const arbol = await cargarEstadoArbol(d);
-    if (arbol.error) return fallaBase(arbol.error, "leer el árbol");
+    const arbol = await arbolDe(ctx);
+    if (arbol.respuesta) return arbol;
     const ocupados = new Set(laminas.data.map((l) => l.id));
     for (const x of filtradas) {
       if (!x.es_otras) continue;
       const vincs = vinculos.data.filter((v) => v.lamina_id === x.id).map((v) => ({ gml_id: v.gml_id, rol: v.rol === "mal_clasificado" ? ("mal_clasificado" as const) : ("propio" as const) }));
-      const posible = posibleLaminaPropia(ctx, arbol.estado, ocupados, { es_otras: true, aprobadaY: Boolean(estadoDe.get(x.id)?.aprobacion) }, vincs);
+      const posible = posibleLaminaPropia(ctx, arbol.data.info, ocupados, { es_otras: true, aprobadaY: Boolean(estadoDe.get(x.id)?.aprobacion) }, vincs);
       x.gml_coincidentes = vincs
-        .map((v) => ({ gml_id: v.gml_id, nombre: posible.get(v.gml_id)?.nombre ?? v.gml_id, lamina_propia: posible.get(v.gml_id)?.lamina_propia ?? laminaPropiaPosible({ esOtras: true, soloLectura: ctx.soloLectura, gmlActivo: false, rol: v.rol, aprobadaY: false, idPropuesto: "" }) }))
+        .map((v) => ({ gml_id: v.gml_id, nombre: posible.get(v.gml_id)?.nombre ?? v.gml_id, lamina_propia: posible.get(v.gml_id)?.lamina_propia ?? laminaPropiaPosible({ esOtras: true, soloLectura: ctx.soloLectura, gmlActivo: false, rol: v.rol, aprobadaY: false, idPropuesto: "", titulo: "", mundo: "" }) }))
         .filter((g) => coincideBusqueda({ titulo: "", mundo: null, gml_nombres: [g.nombre] }, q.q))
         .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
     }
@@ -968,7 +971,7 @@ export async function cargarLamina(ctx: Ctx, id: string, o: { proyeccion?: strin
       if (cc.error) return fallaBase(cc.error, "leer la corrida");
       corrida = cc.data;
     }
-    valores = valoresDeLamina(c.data, id, new Set(gmlIds), ctx.tiendas);
+    valores = valoresDeLamina(c.data, new Set(gmlIds));
   }
   let filasV2: FilaVector2[] | null = null;
   let ventaPuente: HechoAgrupacion[] = [];
@@ -1153,7 +1156,6 @@ export async function detalleDe(c: LaminaCargada, comparar: boolean, pre?: Preca
     const pesos = deLaFotoPesos ?? new Map(c.gmlIds.map((g) => [g, c.valores.filter((v) => v.gml_id === g).reduce((s, v) => s + (v.siguiente ?? 0), 0)]));
     unidades = unidadesPorMixLamina(repartirPorPesos(total.valor, pesos), porGmlMix);
   } else unidades = unidadesPorMix(total.valor, efectivo);
-  const genero = ctx.generos.get(c.lamina.genero_id);
   const st = stockDeLamina({
     contexto: contextoStock.data,
     anio: ctx.anio,
@@ -1163,9 +1165,12 @@ export async function detalleDe(c: LaminaCargada, comparar: boolean, pre?: Preca
     ventaPuente: c.ventaPuente,
     puenteSinVenta: c.puenteSinVenta,
     hayProyeccion: c.proyeccion !== null,
-    esInfantil: genero?.grupo === "infantil",
   });
-  // E1c (§3.4): el aviso de compras infantiles sin subgénero se retira (la base tiene los cinco subgéneros y ninguna compra activa sin género).
+  // E1c (§4.3): aprobada importada con fuente Claudio → las no ajustadas se repartieron con el Claudio de Vector2 al importar.
+  const aprobFilaImp = c.aprobacion ? (c.filas.find((f) => f.id === c.aprobacion?.id) ?? null) : null;
+  const aprobImportada = aprobFilaImp !== null && esImportada(aprobFilaImp);
+  if (aprobImportada && (c.aprobacion?.d_cierre?.fuente === "claudio" || c.aprobacion?.d_siguiente?.fuente === "claudio"))
+    avisosExtra.push(aviso("importada_claudio_prototipo", ctx.texto, c.foto?.k_prima ? mesCorto(c.foto.k_prima.slice(0, 7)) : undefined));
   const otraComp = ajustesOtraComposicion(c.versiones, c.gmlIds);
   if (otraComp) avisosExtra.push(aviso("ajustes_otra_composicion", ctx.texto, `de la versión ${otraComp.version} (${otraComp.antes} GML antes, ${otraComp.ahora} ahora)`));
   const totalesAnio = [0, 1, 2].map((i) => amIds.reduce((s, a) => s + Math.max(0, ventaLamina.get(a)?.[i] ?? 0), 0));
@@ -1218,7 +1223,7 @@ export async function detalleDe(c: LaminaCargada, comparar: boolean, pre?: Preca
   if (comparar && ctx.vigente && ctx.vigente.id !== c.corrida?.id) {
     const cv = await valoresDeCorrida(ctx.vigente.id);
     if (cv.respuesta) return cv;
-    const vs = valoresDeLamina(cv.data, c.lamina.id, gmlSet, ctx.tiendas);
+    const vs = valoresDeLamina(cv.data, gmlSet);
     comparacion = {
       corrida_id: ctx.vigente.id,
       tiendas: tp.cierre.map((t) => ({ tienda_id: t, cierre: suma(vs.filter((v) => v.tienda_id === t).map((v) => v.cierre)), siguiente: sigSet.has(t) ? suma(vs.filter((v) => v.tienda_id === t).map((v) => v.siguiente)) : null })),
@@ -1228,10 +1233,10 @@ export async function detalleDe(c: LaminaCargada, comparar: boolean, pre?: Preca
   // Desglose por GML (E1c, §4.4, R-P8): en una «Otras» siempre (también con un GML, para darle lámina propia) y en una propia de varios GML.
   let desglose: DesgloseGmlApi[] | null = null;
   if (c.lamina.es_otras || c.gmlIds.length > 1) {
-    const arbol = await cargarEstadoArbol(db());
-    if (arbol.error) return fallaBase(arbol.error, "leer el árbol");
+    const arbol = await arbolDe(ctx);
+    if (arbol.respuesta) return arbol;
     const vincs = c.vinculos.map((v) => ({ gml_id: v.gml_id, rol: v.rol === "mal_clasificado" ? ("mal_clasificado" as const) : ("propio" as const) }));
-    const posible = posibleLaminaPropia(ctx, arbol.estado, new Set(c.ocupados), { es_otras: c.lamina.es_otras, aprobadaY: c.aprobacion !== null }, vincs);
+    const posible = posibleLaminaPropia(ctx, arbol.data.info, new Set(c.ocupados), { es_otras: c.lamina.es_otras, aprobadaY: c.aprobacion !== null }, vincs);
     const filasV2 = c.filasV2;
     const v2 = filasV2
       ? new Map(
@@ -1245,7 +1250,7 @@ export async function detalleDe(c: LaminaCargada, comparar: boolean, pre?: Preca
     desglose = desgloseGml({
       gml: vincs.map((v) => {
         const p = posible.get(v.gml_id);
-        return { gml_id: v.gml_id, nombre: p?.nombre ?? v.gml_id, mundo: p?.mundo ?? "", linea: p?.linea ?? "", rol: v.rol, activo: p?.activo ?? false, lamina_propia: p?.lamina_propia ?? laminaPropiaPosible({ esOtras: false, soloLectura: true, gmlActivo: false, rol: v.rol, aprobadaY: false, idPropuesto: "" }) };
+        return { gml_id: v.gml_id, nombre: p?.nombre ?? v.gml_id, mundo: p?.mundo ?? "", linea: p?.linea ?? "", rol: v.rol, activo: p?.activo ?? false, lamina_propia: p?.lamina_propia ?? laminaPropiaPosible({ esOtras: false, soloLectura: true, gmlActivo: false, rol: v.rol, aprobadaY: false, idPropuesto: "", titulo: "", mundo: "" }) };
       }),
       valores: c.valores,
       tiendasMotor: new Set(ctx.tiendas.motor.map((t) => t.id)),
@@ -1296,6 +1301,7 @@ export async function detalleDe(c: LaminaCargada, comparar: boolean, pre?: Preca
             version: c.ultima.version,
             tipo: c.ultima.tipo,
             origen: c.ultima.origen,
+            importada: esImportada(ultimaFila),
             por: ultimaFila.usuario_nombre,
             rol: ultimaFila.rol,
             at: ultimaFila.created_at,
@@ -1308,6 +1314,7 @@ export async function detalleDe(c: LaminaCargada, comparar: boolean, pre?: Preca
           }
         : null,
     aprobacion_vigente: c.aprobacion && aprobFila && c.aprobacion.d_cierre && c.aprobacion.d_siguiente ? aprobacionApi(c.aprobacion, aprobFila) : null,
+    repartidas_al_importar: aprobImportada ? repartidasAlImportar(c.foto, c.ultima?.id === c.aprobacion?.id) : null,
     corrida: c.corrida ? { id: c.corrida.id, k_prima: kDe(c.corrida), origen: c.corrida.origen === "prototipo" ? "prototipo" : "motor", parametros: params, vigente: c.corrida.id === ctx.vigente?.id, de_la_foto: c.deLaFoto } : null,
     corrida_guardado: corridaGuardado(ctx, c.corrida, corridasPermitidas(ctx, c.ultima, c.aprobacion)),
     comparacion,
@@ -1336,11 +1343,6 @@ async function contextoStockSinProteger(ctx: Ctx): Promise<Salida<ContextoStock 
     hoy: ctx.hoy,
     kPrimaHoy: ctx.kPrimaHoy,
     cargas: ctx.cargas,
-    codigoGeneroDeGml: (g) => {
-      const n = nodos.get(g);
-      return n ? (ctx.generos.get(n.genero_id)?.codigo ?? null) : null;
-    },
-    codigoGenero: (id) => ctx.generos.get(id)?.codigo ?? null,
     nombreGml: (g) => ctx.maestros.tablero.nombres.linea.get(g) ?? nodos.get(g)?.nombre ?? null,
   });
   if (r.respuesta) {
@@ -1353,7 +1355,7 @@ async function contextoStockSinProteger(ctx: Ctx): Promise<Salida<ContextoStock 
 function aprobacionApi(v: VersionDecision, f: DecisionDb): AprobacionVigenteApi {
   const dc = v.d_cierre as NonNullable<VersionDecision["d_cierre"]>;
   const ds = v.d_siguiente as NonNullable<VersionDecision["d_siguiente"]>;
-  return { version: v.version, origen: v.origen, por: f.usuario_nombre, rol: f.rol, at: f.created_at, fecha_origen: f.fecha_origen, corrida_id: v.corrida_id, cierre: { fuente: dc.fuente, valor: dc.valor }, siguiente: { ...ds } };
+  return { version: v.version, origen: v.origen, importada: esImportada(f), por: f.usuario_nombre, rol: f.rol, at: f.created_at, fecha_origen: f.fecha_origen, corrida_id: v.corrida_id, cierre: { fuente: dc.fuente, valor: dc.valor }, siguiente: { ...ds } };
 }
 
 const NOMBRES_MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -1627,6 +1629,7 @@ export async function leerVersiones(id: string, q: { anio?: number }): Promise<S
         version: f.version,
         tipo: v.tipo,
         origen: v.origen,
+        importada: esImportada(f),
         por: f.usuario_nombre,
         rol: f.rol,
         at: f.created_at,

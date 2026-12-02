@@ -10,7 +10,7 @@ import { construirConfigFlujo } from "@/lib/marcas/gml/flujo";
 import { error as errorRespuesta } from "@/lib/api/respuestas";
 import { falla, fallaDb, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { leerNumerosOc } from "./consultas";
-import { avisoInfantil, estadoLogistico, esGeneroInfantilSinSubgenero, mesesPuente, stockLamina, type CandidataLlegada, type HechoAgrupacion, type StockAgrupacion } from "./stock";
+import { estadoLogistico, mesesPuente, stockLamina, type CandidataLlegada, type HechoAgrupacion, type StockAgrupacion } from "./stock";
 import type { StockLaminaApi } from "./tipos-api";
 
 /**
@@ -40,17 +40,12 @@ export type ContextoStock = {
   sinReparto: { lineas: number; unidades: number };
   /** Líneas cuya marca o agrupación no se resuelve (`sin_clave` de M8) y stock que el reparto no ubica. */
   sinClave: { lineas: number; unidades: number; stock: number };
-  /** Unidades pendientes de líneas infantiles sin subgénero (supuesto de Q4, `esGeneroInfantilSinSubgenero`). */
-  pendientesInfantilSinSubgenero: number;
 };
 
 export type EntradaContextoStock = {
   hoy: string;
   kPrimaHoy: string;
   cargas: Readonly<Record<string, string>>;
-  /** GML → código de su género (para el aviso infantil). */
-  codigoGeneroDeGml: (gmlId: string) => string | null;
-  codigoGenero: (generoId: string) => string | null;
   nombreGml: (gmlId: string) => string | null;
 };
 
@@ -159,16 +154,8 @@ async function cargar(d: Db, e: EntradaContextoStock, cargaId: string): Promise<
   }
 
   // Lo que no se pudo repartir: solo la parte que falta (las entregas de lote sin reparto, las filas del reparto sin agrupación), no la línea entera.
-  const compras = new Map(reg.compras.map((x) => [x.id, x]));
   const sinReparto = { lineas: ing.sin_reparto.length, unidades: ing.pendiente_sin_reparto };
   const sinClave = { lineas: ing.sin_clave.length, unidades: ing.pendiente_sin_clave, stock: Math.max(0, mes.sin_clave.stock) };
-  let infantil = 0;
-  for (const l of reg.lineas) {
-    const compra = compras.get(l.compra_id);
-    if (!compra || !ESTADOS_MESA.includes(compra.estado) || !l.activo) continue;
-    const codigos = l.genero_mundo_linea_id ? [e.codigoGeneroDeGml(l.genero_mundo_linea_id)] : (l.alcance.generos ?? []).map(e.codigoGenero);
-    if (codigos.some(esGeneroInfantilSinSubgenero)) infantil += Math.max(0, l.unidades - l.unidades_recibidas - l.unidades_canceladas);
-  }
 
   return listo({
     kPrima: e.kPrimaHoy,
@@ -179,7 +166,6 @@ async function cargar(d: Db, e: EntradaContextoStock, cargaId: string): Promise<
     candidatasPorGml,
     sinReparto,
     sinClave,
-    pendientesInfantilSinSubgenero: infantil,
   });
 }
 
@@ -219,14 +205,12 @@ export function stockDeLamina(a: {
   puenteSinVenta: readonly string[];
   /** Hay proyección en trabajo del año (cambia el motivo de la nota de `puenteSinVenta`). */
   hayProyeccion: boolean;
-  esInfantil: boolean;
 }): { cabecera: StockLaminaApi; porAgrupacion: Map<string, StockAgrupacion> } | null {
   const c = a.contexto;
   if (!c) return null;
   const gml = new Set(a.gmlIds);
   const de = <T>(m: ReadonlyMap<string, readonly T[]>): T[] => a.gmlIds.flatMap((g) => m.get(g) ?? []);
   const candidatas = de(c.candidatasPorGml);
-  const infantil = avisoInfantil({ esInfantil: a.esInfantil, candidatasDeLaLamina: candidatas.length, pendientesInfantilSinSubgenero: c.pendientesInfantilSinSubgenero });
   const r = stockLamina({
     anio: a.anio,
     kPrima: c.kPrima,
@@ -238,7 +222,6 @@ export function stockDeLamina(a: {
     ventaPuente: a.ventaPuente,
     candidatas,
     unidadesSiguiente: a.unidadesSiguiente,
-    avisoInfantil: infantil,
   });
   const notas: string[] = [];
   const nota = notaPuente(a.puenteSinVenta, a.hayProyeccion, a.anio);
@@ -249,9 +232,8 @@ export function stockDeLamina(a: {
   }
   if (c.sinClave.lineas > 0 || c.sinClave.stock > 0) notas.push(`Unidades sin agrupación de marca resoluble (no se reparten): ${u(c.sinClave.unidades)} por llegar y ${u(c.sinClave.stock)} de stock, en toda la cadena.`);
   if (r.fuera_de_tabla.stock_hoy > 0 || r.fuera_de_tabla.llegadas > 0) notas.push(`De agrupaciones inactivas (fuera de la tabla): ${u(r.fuera_de_tabla.stock_hoy)} de stock y ${u(r.fuera_de_tabla.llegadas)} por llegar.`);
-  if (infantil) notas.push("Las compras infantiles aún no tienen subgénero en Vector2: no aparecen llegadas.");
   return {
-    cabecera: { k_prima: c.kPrima, hoy: c.hoy, puente: [...c.puente], puente_sin_venta: [...a.puenteSinVenta], rotulo: rotuloStock(c.hoy), aviso_infantil: infantil, total: r.total, notas },
+    cabecera: { k_prima: c.kPrima, hoy: c.hoy, puente: [...c.puente], puente_sin_venta: [...a.puenteSinVenta], rotulo: rotuloStock(c.hoy), total: r.total, notas },
     porAgrupacion: r.porAgrupacion,
   };
 }

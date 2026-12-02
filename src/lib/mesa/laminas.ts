@@ -650,9 +650,19 @@ export function ajustesOtraComposicion(
 // ─── Desglose por GML y «Darle lámina propia» posible (E1c, §4.4, R-P8) ───
 
 /** Si a un GML de la lámina se le puede dar lámina propia y, si no, por qué (la misma regla que aplica `darLaminaPropia`). */
-export function laminaPropiaPosible(a: { esOtras: boolean; soloLectura: boolean; gmlActivo: boolean; rol: "propio" | "mal_clasificado"; aprobadaY: boolean; idPropuesto: string }): LaminaPropiaPosibleApi {
+export function laminaPropiaPosible(a: {
+  esOtras: boolean;
+  soloLectura: boolean;
+  gmlActivo: boolean;
+  rol: "propio" | "mal_clasificado";
+  aprobadaY: boolean;
+  idPropuesto: string;
+  /** Título propuesto (`tituloDeLinea` del nombre de la línea) y mundo del GML, para «Se crea la lámina {id} («{título}», {mundo})». */
+  titulo?: string;
+  mundo?: string;
+}): LaminaPropiaPosibleApi {
   const motivo: LaminaPropiaPosibleApi["motivo"] = !a.esOtras ? "no_es_otras" : a.soloLectura ? "solo_lectura" : !a.gmlActivo || a.rol !== "propio" ? "gml_inactivo" : a.aprobadaY ? "otras_aprobada" : null;
-  return { puede: motivo === null, id_propuesto: a.idPropuesto, motivo };
+  return { puede: motivo === null, id_propuesto: a.idPropuesto, titulo: a.titulo ?? "", mundo: a.mundo ?? "", motivo };
 }
 
 /** Mayor resto de una fracción de enteros (suman `total`). */

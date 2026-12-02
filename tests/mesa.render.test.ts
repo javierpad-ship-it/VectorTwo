@@ -12,11 +12,11 @@ import { PestanaCorridas } from "../src/app/(app)/planificacion/mesa/pestana-cor
 import { TablaAgrupaciones } from "../src/app/(app)/planificacion/mesa/tabla-agrupaciones";
 import { TablaTiendas } from "../src/app/(app)/planificacion/mesa/tabla-tiendas";
 import { calcularLamina, eleccionInicial, FILTROS_DEFECTO, SIN_EDICIONES, TEXTO_SIN_CORRIDA_GUARDADO, type Ediciones } from "../src/app/(app)/planificacion/mesa/vista";
-import { Importador, VistaPrevia } from "../src/app/(app)/administracion/mesa-importar/importador";
-import type { LaminaDetalleApi, VistaPreviaImportacionApi } from "@/lib/mesa/tipos-api";
+import { Importador } from "../src/app/(app)/administracion/mesa-importar/importador";
+import type { LaminaDetalleApi } from "@/lib/mesa/tipos-api";
 import { detalle, detalleAprobada, ID, lista, mesa, opciones, Y } from "./mesa.pantalla.fixture";
 import { CeldaLlegadas, TablaVentana } from "../src/app/(app)/planificacion/mesa/ventana-llegadas";
-import { TEXTO_AVISO_INFANTIL, TEXTO_SIN_STOCK, ventanaAgrupacion, ventanaTotal } from "../src/app/(app)/planificacion/mesa/vista-stock";
+import { TEXTO_SIN_STOCK, ventanaAgrupacion, ventanaTotal } from "../src/app/(app)/planificacion/mesa/vista-stock";
 import { detalleConStock, detalleInfantil, STOCK } from "./mesa.stock.pantalla.fixture";
 
 /**
@@ -370,55 +370,12 @@ describe("barra y estados de la página", () => {
   });
 });
 
-describe("importador (§4.6)", () => {
-  it("sin archivos: selector de datos.json y de varios .json, vista previa deshabilitada", () => {
-    lecturas.porRuta.set("/api/mundos", listo([{ id: ID.MUNDO_URB, nombre: "Urbano", activo: true }]));
+describe("importador (E1c: marcador mínimo hasta la pantalla nueva)", () => {
+  it("explica el orden (láminas desde Vector2, luego decisiones) y ya no pide el datos.json", () => {
     const s = html(createElement(Importador));
-    expect(s).toContain("datos.json del prototipo");
-    expect(s).toMatch(/<input type="file" multiple=""/);
-    expect(s).toMatch(/<button[^>]*disabled=""[^>]*>Ver la vista previa<\/button>/);
-  });
-  it("la vista previa muestra láminas, «Otras», decisiones con mix normalizado, Luis, GMLE y la corrida", () => {
-    const p: VistaPreviaImportacionApi = {
-      laminas: {
-        nuevas: 5,
-        iguales: 0,
-        cambiadas: [],
-        no_resueltas: [{ id: "h-urbano-x", motivo: "gml_no_resuelto", gml: ["URBANO · X"] }],
-        otras: [{ id: "n-otras", gml_resueltos: 2, gml_no_resueltos: ["NIÑAS ·  · LÍNEA X"] }],
-        mundos_mezclados: ["h-mixta"],
-        mundo_vacio: [{ nombre: "NIÑAS ·  · LÍNEA X", lamina: "n-otras" }],
-        mal_clasificados_propuestos: [],
-        gml_de_otro_mundo: [],
-        gml_resueltos: [],
-      },
-      grupos_gmle: [{ lamina: "h-urbano-polos", grupo: "Básicos", descripcion: "texto libre" }],
-      luis: { nuevos: 3, iguales: 0, cambiados: 0 },
-      decisiones: { a_importar: 4, ya_importadas: 1, huerfanas: [{ id: "h-vieja", motivo: "lámina inexistente" }], con_versiones_posteriores: [], descuadres: [], mix_normalizado: [{ id: "h-bermudas", suma_fijadas: 110 }] },
-      usuarios: [],
-      perfiles: [],
-      corrida_prototipo: { corte: "2026-11-12", laminas: 6, valores: 30, ya_existe: false },
-      gml_a_otras: {
-        agregar: [{ gml_id: "g1", nombre: "CASUAL · POLERAS", genero: "HOMBRE", venta: 120, lamina_id: "h-otras" }],
-        bloqueados: [],
-        otras_nuevas: ["h-otras"],
-        sacados_de_otras: [],
-        otras_retiradas: [],
-      },
-      huella_previa: "e".repeat(64),
-    };
-    const s = html(createElement(VistaPrevia, { p }));
-    expect(s).toContain("GML sin lámina que van a Otras");
-    expect(s).toContain("CASUAL · POLERAS (HOMBRE) → h-otras · venta 120 u");
-    expect(s).toContain("Se crea «Otras líneas menores»: h-otras");
-    expect(s).toContain("5 nuevas · 0 iguales");
-    expect(s).toContain("No resuelta: h-urbano-x");
-    expect(s).toContain("n-otras: se crea con 2 GML");
-    expect(s).toContain("Mix normalizado: h-bermudas (las fijadas sumaban 110.0 %)");
-    expect(s).toContain("Huérfana: h-vieja");
-    expect(s).toContain("3 nuevos · 0 iguales · 0 cambiados");
-    expect(s).toContain("Básicos");
-    expect(s).toContain("Corte 2026-11-12");
+    expect(s).toContain("Migración del prototipo (una vez)");
+    expect(s).toContain("Primero crea las láminas desde Vector2");
+    expect(s).not.toContain("datos.json");
   });
 });
 
@@ -472,12 +429,10 @@ describe("stock, llegadas y ventana flotante (E1b, §4.4.5 y §4.4.6)", () => {
     expect(html(createElement(CeldaLlegadas, { valor: 0, ventana: null, conGml: false }))).toBe("0");
     expect(html(createElement(CeldaLlegadas, { valor: 50, ventana: { titulo: "x", filas: [], total: 0 }, conGml: false }))).toBe("50");
   });
-  it("Infantil sin subgénero: el aviso en las columnas de llegadas, no ceros; el stock sí se muestra", () => {
+  it("E1c retiró el aviso de compras infantiles sin subgénero: llegadas nulas salen «—», sin aviso; el stock sí se muestra", () => {
     const s = renderLamina(detalleInfantil());
-    expect(s).toContain(TEXTO_AVISO_INFANTIL);
-    // Una sola vez (cierre de E1b: antes salía también en un Alert bajo la tabla).
-    expect(s.split(TEXTO_AVISO_INFANTIL)).toHaveLength(2);
-    expect(s).toContain(">sin subgénero<");
+    expect(s).not.toContain("sin subgénero");
+    expect(s).not.toContain("no tienen subgénero");
     expect(s).not.toContain('aria-haspopup="dialog"');
     expect(s).toContain(">900<");
   });

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ajustesSchema, aprobarLaminaSchema, importarSchema, retirarSchema } from "@/lib/mesa/esquemas";
+import { ajustesSchema, aprobarLaminaSchema, retirarSchema } from "@/lib/mesa/esquemas";
 import { NAV_SECTIONS, puedeVerRuta, seccionesVisibles } from "@/lib/nav";
-import type { DecisionPrototipo, LaminaPrototipo } from "@/lib/mesa/esquemas";
 import {
   accionDeError,
   accionDeErrorLamina,
@@ -56,20 +55,6 @@ import {
   type Ediciones,
   type Eleccion,
 } from "../src/app/(app)/planificacion/mesa/vista";
-import {
-  claveVistaPrevia,
-  cuerpoImportar,
-  decisionesDeArchivo,
-  decisionesValidas,
-  ELECCIONES_VACIAS,
-  malClasificadosPropuestos,
-  motivosNoImportar,
-  textoOmitido,
-  textoResultado,
-  usuariosDelPrototipo,
-  usuariosSinPerfil,
-  type PrototipoLeido,
-} from "../src/app/(app)/administracion/mesa-importar/vista";
 import { detalle, detalleAprobada, ID, lista, mesa, opciones, PARAMETROS, Y } from "./mesa.pantalla.fixture";
 import { agrupacionEnCero, celdaSegura, hojasMesa, nombreArchivoMesa } from "@/lib/mesa/excel";
 import { cobertura } from "@/lib/mesa/stock";
@@ -505,124 +490,6 @@ describe("corridas (§4.2, [D8])", () => {
   });
 });
 
-describe("importador del prototipo (§4.6)", () => {
-  const lamina: LaminaPrototipo = {
-    id: "h-urbano-polos",
-    gen: "HOMBRE",
-    title: "Polos urbanos",
-    mundo: "URBANO",
-    gmls: ["URBANO · POLOS"],
-    note: null,
-    luis: null,
-    v2: { d26: 100, d27: 110, d512: 10, q26: 0 },
-    st: { T1: { l25: 10, h: [1, 2, 3, 4], f26: 5, c26: 6, p27: 7, s26: 8.5 } },
-    ag: { VALOR: [1, 2, 3] },
-    eq: null,
-  };
-  const prototipo: PrototipoLeido = { nombre: "datos.json", tamano: 100, huella: "f".repeat(64), meta: { corte: "2026-11-12", stores: [["T1", "Tienda Uno"]] }, laminas: [lamina] };
-  const dec = (id: string, extra: Partial<DecisionPrototipo> = {}): DecisionPrototipo => ({ id, tiendas: { c26: {}, p27: {} }, ...extra });
-
-  it("usuarios = por ∪ ajustado_por con sus decisiones (I1); un archivo repetido cuenta una vez", () => {
-    const leidas = [
-      { nombre: "a.json", tamano: 1, huella: "1", ok: true as const, decision: dec("a", { por: "alfa", ajustado_por: "beta" }) },
-      { nombre: "b.json", tamano: 1, huella: "2", ok: true as const, decision: dec("b", { ajustado_por: "beta" }) },
-      { nombre: "b.json", tamano: 1, huella: "3", ok: true as const, decision: dec("b", { ajustado_por: "beta" }) },
-      { nombre: "Malo.json", tamano: 1, huella: "4", ok: false as const, error: "no es slug" },
-    ];
-    const d = decisionesValidas(leidas);
-    expect(d.map((x) => x.id)).toEqual(["a", "b"]);
-    expect(usuariosDelPrototipo(d)).toEqual([
-      { por: "alfa", decisiones: 1 },
-      { por: "beta", decisiones: 2 },
-    ]);
-  });
-  it("«Documentos de decisiones»: un archivo con todas se expande en una fila por clave; un archivo suelto da una fila", () => {
-    const base = { nombre: "decisiones.json", tamano: 10, huella: "e".repeat(64) };
-    const filas = decisionesDeArchivo(base, { "h-urbano-polos": { por: "alfa", nota: "uno" }, "h-otras": { ajustado_por: "beta", mix: { Valor: 30 } } });
-    expect(filas.map((f) => [f.nombre, f.ok, f.huella])).toEqual([
-      ["decisiones.json › h-urbano-polos", true, base.huella],
-      ["decisiones.json › h-otras", true, base.huella],
-    ]);
-    expect(decisionesValidas(filas).map((d) => d.id)).toEqual(["h-otras", "h-urbano-polos"]);
-    const suelta = decisionesDeArchivo({ ...base, nombre: "h-urbano-polos.json" }, { por: "alfa", nota: "uno" });
-    expect(suelta).toHaveLength(1);
-    expect(suelta[0]).toMatchObject({ nombre: "h-urbano-polos.json", ok: true, decision: { id: "h-urbano-polos", por: "alfa" } });
-    expect(decisionesDeArchivo({ ...base, nombre: "Mal.json" }, [1, 2])[0].ok).toBe(false);
-  });
-  it("el cuerpo lo acepta importarSchema (vista previa y con huella_previa); los mal clasificados van con su destino", () => {
-    const elecciones = { usuarios: { alfa: ID.PERFIL_A, beta: "" }, mundoVacioId: ID.MUNDO_URB, malClasificados: { "h-urbano-polos|URBANO · POLOS": "RI · POLOS" } };
-    const sim = cuerpoImportar({ prototipo, decisiones: [dec("h-urbano-polos", { por: "alfa" })], elecciones, simular: true, huellaPrevia: "x" });
-    expect(sim).not.toHaveProperty("huella_previa");
-    expect(sim.usuarios).toEqual([{ por: "alfa", perfil_id: ID.PERFIL_A }]);
-    expect(sim.mal_clasificados).toEqual([{ lamina_id: "h-urbano-polos", gml: "URBANO · POLOS", destino_gml: "RI · POLOS" }]);
-    expect(importarSchema.safeParse(sim).success).toBe(true);
-    const imp = cuerpoImportar({ prototipo, decisiones: [], elecciones: ELECCIONES_VACIAS, simular: false, huellaPrevia: "e".repeat(64) });
-    expect(imp.huella_previa).toBe("e".repeat(64));
-    expect(importarSchema.safeParse(imp).success).toBe(true);
-  });
-  it("la vista previa queda vieja al cambiar elecciones; sin perfiles o sin «Revisé» no se importa", () => {
-    const k1 = claveVistaPrevia({ prototipo, decisiones: [], elecciones: ELECCIONES_VACIAS });
-    const k2 = claveVistaPrevia({ prototipo, decisiones: [], elecciones: { ...ELECCIONES_VACIAS, mundoVacioId: ID.MUNDO_RI } });
-    expect(k1).not.toBe(k2);
-    expect(claveVistaPrevia({ prototipo: null, decisiones: [], elecciones: ELECCIONES_VACIAS })).toBeNull();
-    const vp = {
-      usuarios: [
-        { por: "alfa", decisiones: 1, perfil_id: null },
-        { por: "beta", decisiones: 1, perfil_id: ID.PERFIL_B },
-      ],
-      laminas: { mal_clasificados_propuestos: [{ lamina_id: "m-ri-pijamas", gml: "URBANO · PIJAMAS", destino_gml: "RI · PIJAMAS" }] },
-    } as unknown as Parameters<typeof motivosNoImportar>[0]["vistaPrevia"];
-    expect(usuariosSinPerfil(vp!, ELECCIONES_VACIAS)).toEqual(["alfa"]);
-    expect(motivosNoImportar({ vistaPrevia: vp, vieja: true, revisado: false, elecciones: ELECCIONES_VACIAS })).toEqual([
-      "Cambiaste archivos o elecciones: vuelve a pedir la vista previa.",
-      "Asigna un perfil a alfa.",
-      "Marca «Revisé la vista previa».",
-    ]);
-    expect(motivosNoImportar({ vistaPrevia: vp, vieja: false, revisado: true, elecciones: { ...ELECCIONES_VACIAS, usuarios: { alfa: ID.PERFIL_A } } })).toEqual([]);
-    expect(motivosNoImportar({ vistaPrevia: null, vieja: false, revisado: true, elecciones: ELECCIONES_VACIAS })).toEqual(["Primero pide la vista previa."]);
-    expect(malClasificadosPropuestos(vp!)).toEqual({ "m-ri-pijamas|URBANO · PIJAMAS": "RI · PIJAMAS" });
-  });
-  it("repetir con los mismos archivos: «No había nada nuevo que importar»", () => {
-    const conteos = { laminas_creadas: 0, laminas_existentes: 1, vinculos: 0, grupos: 0, plan_luis_nuevos: 0, plan_luis_iguales: 0, plan_luis_reemplazados: 0, corrida_creada: false, valores: 0, decisiones: 0, decisiones_ya_importadas: 1, gml_a_otras: 0, otras_creadas: 0 };
-    expect(textoResultado({ repetida: true, corrida_id: null, conteos, omitidos: [] })).toBe("No había nada nuevo que importar.");
-    expect(textoResultado({ repetida: false, corrida_id: ID.CORRIDA_PROTO, conteos: { ...conteos, laminas_creadas: 5, vinculos: 7, decisiones: 3, corrida_creada: true, valores: 50 }, omitidos: [] })).toBe(
-      "Importado: 5 láminas nuevas · 7 GML vinculados · 0 grupos de GMLE · 3 decisiones · corrida del prototipo con 50 valores"
-    );
-  });
-});
-
-describe("importador: omitidos en español (QA #7)", () => {
-  it("láminas no creadas", () => {
-    expect(textoOmitido({ tipo: "lamina", id: "h-x", motivo: "sin_gml" })).toBe("Lámina h-x: no se creó: ninguno de sus GML existe en Vector2.");
-    expect(textoOmitido({ tipo: "lamina", id: "h-x", motivo: "gml_en_otra_lamina" })).toBe("Lámina h-x: no se creó: alguno de sus GML ya está en otra lámina activa (o en otra anterior de este mismo archivo).");
-    expect(textoOmitido({ tipo: "lamina", id: "h-x", motivo: "lamina_duplicada" })).toBe("Lámina h-x: no se creó: ya hay otra lámina activa del mismo género con ese título (o su «Otras líneas menores»).");
-  });
-  it("decisiones no importadas, con el detalle de decision_invalida", () => {
-    expect(textoOmitido({ tipo: "decision", id: "h-x", motivo: "lamina_inexistente" })).toBe("Lámina h-x: su decisión no se importó: la lámina no existe en Vector2.");
-    expect(textoOmitido({ tipo: "decision", id: "h-x", motivo: "lamina_fuera_del_archivo" })).toBe("Lámina h-x: su decisión no se importó: la lámina no viene en este datos.json.");
-    expect(textoOmitido({ tipo: "decision", id: "h-x", motivo: "lamina_inactiva" })).toBe("Lámina h-x: su decisión no se importó: la lámina está inactiva.");
-    expect(textoOmitido({ tipo: "decision", id: "h-x", motivo: "con_versiones_posteriores" })).toBe("Lámina h-x: su decisión no se importó: la lámina ya tiene versiones hechas en Vector2, que no se tocan.");
-    expect(textoOmitido({ tipo: "decision", id: "h-x", motivo: "grupo_desconocido" })).toBe("Lámina h-x: su decisión no se importó: reparte el mix entre grupos de GMLE que la lámina no tiene.");
-    expect(textoOmitido({ tipo: "decision", id: "h-x", motivo: "decision_invalida", detalle: "campos" })).toBe("Lámina h-x: su decisión no se importó: le faltan datos o alguno es demasiado grande.");
-    expect(textoOmitido({ tipo: "decision", id: "h-x", motivo: "decision_invalida", detalle: "valores" })).toBe("Lámina h-x: su decisión no se importó: alguna cifra aprobada no es un entero entre 0 y 100,000,000.");
-    expect(textoOmitido({ tipo: "decision", id: "h-x", motivo: "decision_invalida", detalle: "d_siguiente_valor" })).toBe(
-      "Lámina h-x: su decisión no se importó: el total del año siguiente no es la suma de tiendas actuales y aperturas."
-    );
-    expect(textoOmitido({ tipo: "decision", id: "h-x", motivo: "decision_invalida", detalle: "gml_fuera_de_lamina" })).toBe("Lámina h-x: su decisión no se importó: sus GML no coinciden con los de la lámina en Vector2.");
-    expect(textoOmitido({ tipo: "decision", id: "h-x", motivo: "decision_invalida" })).toBe("Lámina h-x: su decisión no se importó: no es válida.");
-    expect(textoOmitido({ tipo: "decision", id: "h-x", motivo: "decision_invalida", detalle: "otro" })).toBe("Lámina h-x: su decisión no se importó: no es válida.");
-  });
-  it("filas de la corrida con n (plural y miles)", () => {
-    expect(textoOmitido({ tipo: "valores", motivo: "lamina_inexistente", n: 1200 })).toBe("Valores: 1,200 filas de láminas que no existen en Vector2 no se importaron.");
-    expect(textoOmitido({ tipo: "valores", motivo: "tienda_no_valida", n: 1 })).toBe("Valores: 1 fila de tiendas que no existen en Vector2 o no son tiendas no se importó.");
-  });
-  it("código desconocido: texto genérico con el código, nunca vacío", () => {
-    expect(textoOmitido({ tipo: "lamina", id: "h-x", motivo: "algo_nuevo" })).toBe("Lámina h-x: se omitió (motivo no reconocido: «algo_nuevo»).");
-    expect(textoOmitido({ tipo: "valores", motivo: "algo_nuevo", n: 3 })).toBe("Valores: 3 filas omitidas (motivo no reconocido: «algo_nuevo»).");
-    expect(textoOmitido({ tipo: "otro", motivo: "x" })).toBe("Un elemento: se omitió (motivo no reconocido: «x»).");
-  });
-});
-
 describe("menú (§4.1)", () => {
   it("«Mesa de decisión anual» encabeza Planificación para admin y planner; el comprador no la ve ni entra por URL", () => {
     const planificacion = NAV_SECTIONS.find((s) => s.title === "Planificación");
@@ -776,13 +643,13 @@ describe("Excel de la mesa (§8)", () => {
     expect(cab).toContain(`${Y} ene–nov %`);
     expect(cab.join("|")).not.toContain(`ene–${Y}-`);
   });
-  it("aviso infantil: las llegadas dicen «sin subgénero», no ceros", () => {
+  it("llegadas nulas (sin aviso infantil desde E1c): la celda queda vacía, no «sin subgénero»", () => {
     const inf = detalleInfantil();
     const e = exportar({ grupo: "infantil", laminas: [{ ...exportar().laminas[0], stock: inf.stock, agrupaciones: inf.agrupaciones }] });
     const { agrupaciones } = hojasMesa(e);
     const cab = agrupaciones[0] as string[];
     const mid = agrupaciones.find((f) => f[2] === "Mid Value")!;
-    expect(mid[cab.indexOf(`Por llegar a dic ${Y}`)]).toBe("sin subgénero");
+    expect(mid[cab.indexOf(`Por llegar a dic ${Y}`)]).toBeNull();
     expect(mid[cab.indexOf("Stock hoy (est.)")]).toBe(900);
   });
   it("gmle y notas: grupos por lámina; fecha del stock, meses puente, proyección, parámetros y la convención de aperturas", () => {

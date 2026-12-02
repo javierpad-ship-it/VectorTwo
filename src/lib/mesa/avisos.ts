@@ -23,7 +23,6 @@ const NIVEL: Record<CodigoAvisoMesa, "info" | "atencion"> = {
   corrida_anterior: "info",
   ajustes_de_otra_corrida: "info",
   aperturas_cambiaron: "info",
-  compras_infantil_sin_subgenero: "atencion",
   mix_no_suma: "atencion",
   otras_gml_grande: "info",
   lamina_chica: "info",
@@ -81,8 +80,6 @@ function textoBase(codigo: CodigoAvisoMesa, c: ContextoTexto, extra: string | un
       return `Los ajustes guardados son de la corrida de ${extra ?? "otro mes"}.`;
     case "aperturas_cambiaron":
       return `Vector2 de ${ap(c)} cambió desde la aprobación: la aprobación conserva su cifra.`;
-    case "compras_infantil_sin_subgenero":
-      return "Las compras infantiles aún no tienen subgénero en Vector2: no aparecen llegadas.";
     case "mix_no_suma":
       return `El mix suma ${extra ?? "distinto de 100"} %: se puede guardar, pero no aprobar.`;
     case "otras_gml_grande":
@@ -189,6 +186,11 @@ export const MENSAJES = {
   archivo_datos_json: "Este archivo es el datos.json del prototipo: ya no se importa. Sube el archivo de decisiones.",
   archivo_sin_anio: "El archivo no dice de qué año son las decisiones.",
   archivo_anios_mezclados: "Las decisiones del archivo son de años distintos: sube un archivo de un solo año.",
+  corrida_cambio_importar: "Claudio se recalculó desde la vista previa: vuelve a previsualizar antes de importar (las tiendas no ajustadas se reparten con la corrida vigente).",
+  mal_clasificado_no_movible: (gml: string) =>
+    `«${gml}» no se puede mover como mal clasificado: está en una lámina con versiones (o es el GML de otra decisión). Quítalo de la asignación o resuélvelo en la mesa.`,
+  perfil_importado_no_valido: "El perfil asignado a ese usuario del prototipo no puede decidir en la mesa (inactivo o sin rol admin o planner).",
+  importacion_error_base: "No se pudo registrar por un error de la base: vuelve a importar el mismo archivo para completar lo que falta.",
   no_es_otras: "Solo se le da lámina propia a un GML de una Otras líneas menores: para mover GML entre láminas usa la composición (E3a).",
   gml_no_esta: "Ese GML ya no está en esta Otras líneas menores: recarga la lámina.",
   otras_aprobada: (otras: string) => `Retira primero la aprobación de ${otras}: si no, se escribirían dos veces las unidades de este GML.`,

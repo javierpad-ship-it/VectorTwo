@@ -193,8 +193,6 @@ export type EntradaStockLamina = {
   candidatas: readonly CandidataLlegada[];
   /** Unidades de `Y+1` por agrupación (la columna «{Y+1} u»): base de la cobertura. */
   unidadesSiguiente: ReadonlyMap<string, number>;
-  /** Aviso infantil (§5.6): las llegadas se muestran como aviso y no como 0. */
-  avisoInfantil: boolean;
 };
 
 export type StockAgrupacion = {
@@ -254,12 +252,7 @@ export function stockLamina(e: EntradaStockLamina): StockLamina {
     tDic += ll.totalDic;
     tSig += ll.totalSiguiente;
     tUnidades += u;
-    porAgrupacion.set(
-      a,
-      e.avisoInfantil
-        ? { stock_hoy: s, llegadas_dic: null, llegadas_siguiente: null, cobertura: null, detalle: null }
-        : { stock_hoy: s, llegadas_dic: ll.totalDic, llegadas_siguiente: ll.totalSiguiente, cobertura: cobertura(s, ll.totalDic + ll.totalSiguiente, u), detalle: { dic: ll.dic, siguiente: ll.siguiente } }
-    );
+    porAgrupacion.set(a, { stock_hoy: s, llegadas_dic: ll.totalDic, llegadas_siguiente: ll.totalSiguiente, cobertura: cobertura(s, ll.totalDic + ll.totalSiguiente, u), detalle: { dic: ll.dic, siguiente: ll.siguiente } });
   }
   let fueraStock = 0;
   let fueraLlegadas = 0;
@@ -267,26 +260,7 @@ export function stockLamina(e: EntradaStockLamina): StockLamina {
   for (const [a, l] of candPorAg) if (!activas.has(a)) fueraLlegadas += l.reduce((x, c) => x + Math.max(0, c.pendiente), 0);
   return {
     porAgrupacion,
-    total: e.avisoInfantil
-      ? { stock_hoy: tStock, llegadas_dic: null, llegadas_siguiente: null, cobertura: null }
-      : { stock_hoy: tStock, llegadas_dic: tDic, llegadas_siguiente: tSig, cobertura: cobertura(tStock, tDic + tSig, tUnidades) },
+    total: { stock_hoy: tStock, llegadas_dic: tDic, llegadas_siguiente: tSig, cobertura: cobertura(tStock, tDic + tSig, tUnidades) },
     fuera_de_tabla: { stock_hoy: fueraStock, llegadas: fueraLlegadas },
   };
-}
-
-/**
- * Aviso infantil (§5.6, spec §6.2): la lámina es infantil, sus GML no tienen ninguna entrega pendiente y existen unidades pendientes de líneas
- * infantiles sin subgénero. Entonces la tabla muestra el aviso en las columnas de llegadas y no ceros.
- */
-export const avisoInfantil = (a: { esInfantil: boolean; candidatasDeLaLamina: number; pendientesInfantilSinSubgenero: number }): boolean =>
-  a.esInfantil && a.candidatasDeLaLamina === 0 && a.pendientesInfantilSinSubgenero > 0;
-
-/**
- * Supuesto mientras no llegue la consulta Q4 (§12): una línea es «infantil sin subgénero» si su GML cuelga de un género cuyo código no es un
- * subgénero de la mesa (H, M ni los infantiles) y empieza por «INFANT» o «KIDS». Cambiar la regla es cambiar esta función.
- */
-export function esGeneroInfantilSinSubgenero(codigo: string | null | undefined): boolean {
-  if (!codigo) return false;
-  const c = codigo.normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toUpperCase();
-  return c.startsWith("INFANT") || c.startsWith("KIDS");
 }

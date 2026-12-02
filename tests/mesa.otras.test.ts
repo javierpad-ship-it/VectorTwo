@@ -6,7 +6,7 @@ import { idOtras, planOtras, slugCodigo, ventaDeCubetas, ventaDeValores } from "
  * Regla de Javier (2026-12-02): TODO GML tiene que pertenecer a una lámina. Los GML del alcance (venta de tiendas en Y−1 o Y, o filas en la
  * proyección en trabajo del año) sin lámina van a la «Otras líneas menores» de su género, que se crea si no existe. Reglas puras (`planOtras`) y de
  * punta a punta por las rutas reales con la base falsa de `mesa.qa.mundo.ts` (mismos mocks que `mesa.qa.test.ts`): auto-agregar al leer las
- * opciones y al recalcular Claudio, importar (vista previa e importación) e idempotencia. Cifras inventadas.
+ * opciones y al recalcular Claudio e idempotencia (el importador de decisiones tiene su archivo: `mesa.importar.test.ts`). Cifras inventadas.
  */
 
 const rolActual = vi.hoisted(() => ({ rol: "planner" as "admin" | "planner" }));
@@ -59,8 +59,6 @@ vi.mock("@/lib/mesa/servicio-stock", async (original) => ({ ...(await original<o
 const { base, reiniciar, NODOS, GEN_H, GEN_M, G5, GA, GB, T1 } = await import("./mesa.qa.mundo");
 const { GET: getOpciones } = await import("@/app/api/mesa/opciones/route");
 const { POST: postCorridas } = await import("@/app/api/mesa/corridas/route");
-const { POST: postPrevisualizar } = await import("@/app/api/mesa/importar/previsualizar/route");
-const { POST: postImportar } = await import("@/app/api/mesa/importar/route");
 const { vaciarCachesMesa } = await import("@/lib/mesa/servicio");
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- respuestas JSON de la API en la prueba
@@ -172,49 +170,11 @@ describe("auto-agregar después de importar (opciones y recalcular Claudio)", ()
   });
 });
 
-describe("importar el prototipo", () => {
-  const lam = { id: "polos-x", gen: "HOMBRE", title: "Polos X", mundo: "HOMBRE · URBANO", gmls: ["URBANO · POLOS"], note: null, luis: null, v2: { d26: 0, d27: 0, d512: 0, q26: 0 }, st: {}, ag: {}, eq: null };
-  const cuerpo = (extra: Json = {}) => ({ archivo: { nombre: "datos.json", huella: "a".repeat(64) }, meta: { corte: "2026-11-30", stores: [] }, laminas: [lam], decisiones: [], usuarios: [], mundo_vacio_id: null, mal_clasificados: [], ...extra });
-
-  it("vista previa: los GML del alcance que no quedan en ninguna lámina del archivo van a su «Otras» (tarjeta con su venta); importar los agrega; repetir no crea nada", async () => {
-    reiniciar("importar");
-    rolActual.rol = "admin";
-    // Sin láminas en la base: el archivo trae solo G1 (polos-x); GA y GB tienen filas en la proyección en trabajo y no están en el archivo.
-    const vp = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", cuerpo({ simular: true }))));
-    expect(vp.s).toBe(200);
-    const card = vp.j.data.gml_a_otras;
-    expect(card.otras_nuevas).toEqual(["h-otras"]);
-    expect((card.agregar as Json[]).map((g) => [g.nombre, g.lamina_id])).toEqual(
-      expect.arrayContaining([
-        ["URBANO · JEANS", "h-otras"],
-        ["URBANO · BERMUDAS", "h-otras"],
-      ])
-    );
-    expect((card.agregar as Json[]).some((g) => g.nombre === "URBANO · POLOS")).toBe(false);
-    expect(base.laminas).toEqual([]);
-
-    const imp = await leer(await postImportar(pedir("/api/mesa/importar", cuerpo({ simular: false, huella_previa: vp.j.data.huella_previa }))));
-    expect(imp.s).toBe(201);
-    expect(imp.j.data.conteos).toMatchObject({ otras_creadas: 1, gml_a_otras: card.agregar.length });
-    expect(base.laminas.map((l) => l.id).sort()).toEqual(["h-otras", "polos-x"]);
-    expect(base.laminas.find((l) => l.id === "h-otras")).toMatchObject({ genero_id: GEN_H, es_otras: true, mundo_id: null });
-
-    // Repetir: la vista previa ya no lista nada y la importación no crea nada.
-    const vp2 = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", cuerpo({ simular: true }))));
-    expect(vp2.j.data.gml_a_otras).toEqual({ agregar: [], bloqueados: [], otras_nuevas: [], sacados_de_otras: [], otras_retiradas: [] });
-    const [nl, nv] = [base.laminas.length, base.vinculos.length];
-    const imp2 = await leer(await postImportar(pedir("/api/mesa/importar", cuerpo({ simular: false, huella_previa: vp2.j.data.huella_previa }))));
-    expect(imp2.s).toBe(200);
-    expect(imp2.j.data.repetida).toBe(true);
-    expect([base.laminas.length, base.vinculos.length]).toEqual([nl, nv]);
-  });
-});
-
 // ─── Ronda 3 de QA y seguridad (H1, H2, H3, H4, H5, M2) ───
 
 const { PATCH: patchLamina } = await import("@/app/api/mesa/laminas/[id]/route");
 const { consultasFalsas } = await import("./mesa.qa.mundo");
-const { normalizarArchivoDecisiones } = await import("@/lib/mesa/importar");
+const { normalizarArchivoDecisiones } = await import("@/lib/mesa/importar-decisiones");
 const { catalogoInicializado, laminasConAprobacionVigente } = await import("@/lib/mesa/laminas");
 const patch = async (id: string, cuerpo: unknown) =>
   leer(await patchLamina(new NextRequest(`http://localhost/api/mesa/laminas/${id}`, { method: "PATCH", body: JSON.stringify(cuerpo), headers: { "content-type": "application/json" } }), { params: Promise.resolve({ id }) }));
@@ -306,76 +266,9 @@ describe("H2 · sin catálogo de láminas no se auto-agrega nada", () => {
     expect((o2.j.data.avisos as Json[]).some((a) => a.codigo === "mesa_sin_laminas")).toBe(true);
     expect(base.vinculos).toEqual([]);
   });
-
-  const lamPolos = { id: "polos-x", gen: "HOMBRE", title: "Polos X", mundo: "HOMBRE · URBANO", gmls: ["URBANO · POLOS"], note: null, luis: null, v2: { d26: 0, d27: 0, d512: 0, q26: 0 }, st: {}, ag: {}, eq: null };
-  const cuerpo = (laminas: Json[], extra: Json = {}) => ({ archivo: { nombre: "datos.json", huella: "b".repeat(64) }, meta: { corte: "2026-11-30", stores: [] }, laminas, decisiones: [], usuarios: [], mundo_vacio_id: null, mal_clasificados: [], ...extra });
-  /** Base con catálogo (blusas) y una «Otras» de Hombre creada por la mesa con G1 (URBANO · POLOS) adentro. */
-  const conOtrasAutomatica = () => {
-    reiniciar("importar");
-    base.laminas.push({ id: "blusas", genero_id: GEN_M, mundo_id: null, titulo: "Blusas", es_otras: false, nota: null, luis_grupo: null, orden: 1, origen: "mesa", dividida_de: null, version_composicion: 1, activo: true });
-    base.vinculos.push({ id: "v-blusas", lamina_id: "blusas", gml_id: NODOS.find((n) => n.nombre === "FEMENINO · BLUSAS")!.id, rol: "propio", destino_gml_id: null, activo: true });
-    base.laminas.push({ id: "h-otras", genero_id: GEN_H, mundo_id: null, titulo: "Otras líneas menores", es_otras: true, nota: null, luis_grupo: null, orden: null, origen: "mesa", dividida_de: null, version_composicion: 1, activo: true });
-    base.vinculos.push({ id: "v-polos-otras", lamina_id: "h-otras", gml_id: nodo("URBANO · POLOS"), rol: "propio", destino_gml_id: null, activo: true });
-    rolActual.rol = "admin";
-  };
-
-  it("importador: los GML de una «Otras» automática sin decisiones cuentan como libres; al importar se sacan de ella y entran a la lámina del archivo", async () => {
-    conOtrasAutomatica();
-    const vp = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", cuerpo([lamPolos], { simular: true }))));
-    expect(vp.s).toBe(200);
-    expect(vp.j.data.laminas.no_resueltas).toEqual([]);
-    expect(vp.j.data.laminas.nuevas).toBe(1);
-    expect(vp.j.data.gml_a_otras.sacados_de_otras).toEqual([nodo("URBANO · POLOS")]);
-    expect(base.vinculos.find((v) => v.id === "v-polos-otras")!.activo).toBe(true); // la vista previa no escribe
-    const imp = await leer(await postImportar(pedir("/api/mesa/importar", cuerpo([lamPolos], { simular: false, huella_previa: vp.j.data.huella_previa }))));
-    expect(imp.s).toBe(201);
-    expect(imp.j.data.conteos.laminas_creadas).toBe(1);
-    expect(vinculoDe(nodo("URBANO · POLOS"))).toBe("polos-x");
-    expect(base.vinculos.find((v) => v.id === "v-polos-otras")!.activo).toBe(false);
-  });
-
-  it("importador: si esa «Otras» tiene decisiones ya no es libre (el GML sigue «en otra lámina»)", async () => {
-    conOtrasAutomatica();
-    base.decisiones.push(decision("h-otras", 2026, 1, "ajustes"));
-    const vp = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", cuerpo([lamPolos], { simular: true }))));
-    expect(vp.j.data.laminas.no_resueltas).toEqual([expect.objectContaining({ id: "polos-x", motivo: "gml_en_otra_lamina" })]);
-    expect(vp.j.data.gml_a_otras.sacados_de_otras).toEqual([]);
-  });
-
-  it("importador: el archivo trae la «Otras» de Hombre con otro id → la automática se retira antes de la RPC y sus GML pasan a la del archivo", async () => {
-    conOtrasAutomatica();
-    const otrasProto = { ...lamPolos, id: "hombre-otras-proto", title: "Otras líneas menores", gmls: ["URBANO · CASACAS"] };
-    const vp = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", cuerpo([lamPolos, otrasProto], { simular: true }))));
-    expect(vp.s).toBe(200);
-    expect(vp.j.data.gml_a_otras.otras_retiradas).toEqual(["h-otras"]);
-    const imp = await leer(await postImportar(pedir("/api/mesa/importar", cuerpo([lamPolos, otrasProto], { simular: false, huella_previa: vp.j.data.huella_previa }))));
-    expect(imp.s).toBe(201);
-    expect(imp.j.data.omitidos).toEqual([]);
-    expect(base.laminas.find((l) => l.id === "h-otras")!.activo).toBe(false);
-    expect(base.laminas.find((l) => l.id === "hombre-otras-proto")).toMatchObject({ activo: true, es_otras: true });
-    expect(vinculoDe(nodo("URBANO · POLOS"))).toBe("polos-x");
-    // Lo que tenía venta o proyección y no está en el archivo va a la «Otras» del archivo, no a la retirada.
-    expect(vinculoDe(GA)).toBe("hombre-otras-proto");
-  });
 });
 
 describe("H3 · H4 · H5 · M2", () => {
-  it("H3: un 23505 de importar_mesa_prototipo es 409 vista_previa_distinta", async () => {
-    reiniciar("importar");
-    rolActual.rol = "admin";
-    const lamPolos = { id: "polos-x", gen: "HOMBRE", title: "Polos X", mundo: "HOMBRE · URBANO", gmls: ["URBANO · POLOS"], note: null, luis: null, v2: { d26: 0, d27: 0, d512: 0, q26: 0 }, st: {}, ag: {}, eq: null };
-    const c = (extra: Json) => ({ archivo: { nombre: "datos.json", huella: "c".repeat(64) }, meta: { corte: "2026-11-30", stores: [] }, laminas: [lamPolos], decisiones: [], usuarios: [], mundo_vacio_id: null, mal_clasificados: [], ...extra });
-    const vp = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", c({ simular: true }))));
-    const original = consultasFalsas.importarPrototipo;
-    consultasFalsas.importarPrototipo = async () => ({ data: null, error: { code: "23505", message: "duplicate key", details: "", hint: "" } }) as never;
-    try {
-      const imp = await leer(await postImportar(pedir("/api/mesa/importar", c({ simular: false, huella_previa: vp.j.data.huella_previa }))));
-      expect([imp.s, imp.j.codigo]).toEqual([409, "vista_previa_distinta"]);
-    } finally {
-      consultasFalsas.importarPrototipo = original;
-    }
-  });
-
   it("H4: si la «Otras» choca (23505) en las dos vueltas, la segunda la da por existente: sin error y sin agregar a una lámina que no existe", async () => {
     const BLUSA = NODOS.find((n) => n.genero_id === GEN_M)!.id;
     base.vinculos = base.vinculos.filter((v) => v.gml_id !== BLUSA);
@@ -409,6 +302,7 @@ describe("H3 · H4 · H5 · M2", () => {
     expect(r.map((x) => x.etiqueta)).toEqual(["decisiones.json › version", "decisiones.json › polos-casacas", "decisiones.json › otras-urbano"]);
     expect(r[0].resultado).toEqual({ error: "decisiones.json › version: no es un documento de decisión (se ignora)." });
     expect("error" in r[1].resultado).toBe(false);
+    if (!("error" in r[1].resultado)) expect(r[1].resultado.decision).toMatchObject({ id: "polos-casacas", aa: 26, cierre: { fuente: "claudio", valor: 250 }, siguiente: null });
     expect(r[2].resultado).toEqual({ error: "decisiones.json › otras-urbano: no parece un documento de decisión (no trae ninguna de sus claves)." });
   });
 });

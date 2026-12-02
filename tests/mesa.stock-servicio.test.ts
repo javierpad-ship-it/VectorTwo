@@ -222,8 +222,6 @@ const ENTRADA = {
   hoy: HOY,
   kPrimaHoy: K,
   cargas: { [K]: CARGA },
-  codigoGeneroDeGml: (g: string) => (g === G3 ? "INFANTIL" : "H"),
-  codigoGenero: () => "H",
   nombreGml: (g: string) => ({ [G1]: "Polos", [G2]: "Casacas", [G3]: "Polos niño", [G4]: "Shorts" })[g] ?? null,
 };
 
@@ -256,12 +254,12 @@ describe("servicio-stock · caso D de §6.1 de punta a punta", () => {
     // Lote confirmado: la marca de la ventana es la de la fila del reparto (la línea no tiene marca).
     expect((c.candidatasPorGml.get(G2) ?? []).map((x) => [x.compra_numero, x.marca, x.gml])).toEqual([["C-0106", "Marca Lote", "Casacas"]]);
     expect(c.sinReparto).toEqual({ lineas: 1, unidades: 40 });
-    expect(c.pendientesInfantilSinSubgenero).toBe(70);
+    expect(c).not.toHaveProperty("pendientesInfantilSinSubgenero");
   });
 
   it("stockDeLamina: 330 / 300 / 400 / 22,1; con stock 30 sale 0 (no −90); nota «40 u de 1 lote sin reparto»", async () => {
     const r = await leerContextoStock(baseCompras(), ENTRADA);
-    const base = { anio: 2026, gmlIds: [G1], agrupaciones: [VALOR], unidadesSiguiente: new Map([[VALOR, 560]]), puenteSinVenta: [], hayProyeccion: true, esInfantil: false };
+    const base = { anio: 2026, gmlIds: [G1], agrupaciones: [VALOR], unidadesSiguiente: new Map([[VALOR, 560]]), puenteSinVenta: [], hayProyeccion: true };
     const st = stockDeLamina({ ...base, contexto: r.data!, ventaPuente: [{ gml_id: G1, agrupacion_marca_id: VALOR, unidades: 120 }] });
     expect(st?.cabecera.total).toEqual({ stock_hoy: 330, llegadas_dic: 300, llegadas_siguiente: 400, cobertura: 22.1 });
     const valor = st?.porAgrupacion.get(VALOR);
@@ -275,11 +273,12 @@ describe("servicio-stock · caso D de §6.1 de punta a punta", () => {
     expect(stockDeLamina({ ...base, contexto: poco, ventaPuente: [{ gml_id: G1, agrupacion_marca_id: VALOR, unidades: 120 }] })?.cabecera.total.stock_hoy).toBe(0);
   });
 
-  it("lámina infantil sin llegadas propias: aviso y llegadas nulas, no ceros", async () => {
+  it("E1c: una lámina sin llegadas propias tiene llegadas en 0 y ninguna nota de compras infantiles sin subgénero", async () => {
     const r = await leerContextoStock(baseCompras(), ENTRADA);
-    const st = stockDeLamina({ contexto: r.data!, anio: 2026, gmlIds: ["sin-compras"], agrupaciones: [VALOR], unidadesSiguiente: new Map(), ventaPuente: [], puenteSinVenta: [], hayProyeccion: true, esInfantil: true });
-    expect(st?.cabecera.aviso_infantil).toBe(true);
-    expect(st?.cabecera.total.llegadas_dic).toBeNull();
+    const st = stockDeLamina({ contexto: r.data!, anio: 2026, gmlIds: ["sin-compras"], agrupaciones: [VALOR], unidadesSiguiente: new Map(), ventaPuente: [], puenteSinVenta: [], hayProyeccion: true });
+    expect(st?.cabecera).not.toHaveProperty("aviso_infantil");
+    expect(st?.cabecera.total.llegadas_dic).toBe(0);
+    expect(st?.cabecera.notas.join(" ")).not.toContain("subgénero");
   });
 
   it("el contexto se cachea por (carga, día): la segunda lectura no vuelve a la base", async () => {

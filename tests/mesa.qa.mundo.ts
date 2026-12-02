@@ -267,11 +267,9 @@ export const consultasFalsas = {
     ok(base.corridas.filter((c) => c.anio === anio && c.activo).sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? 1 : -1)).slice(0, 30)),
   leerCorridaPorId: async (_d: unknown, id: string) => ok(base.corridas.find((c) => c.id === id) ?? null),
   leerAniosConCorridas: async () => ok([...new Set(base.corridas.filter((c) => c.activo).map((c) => c.anio))].sort((a, b) => b - a)),
-  existeCorridaPrototipo: async (_d: unknown, anio: number, huella: string) => ok(base.corridas.some((c) => c.anio === anio && c.origen === "prototipo" && c.huella === huella)),
   leerVersionesLamina: async (_d: unknown, id: string, anio: number) =>
     ok(base.decisiones.filter((d) => d.lamina_id === id && d.anio === anio).sort((a, b) => b.version - a.version).map((d) => omitir(d, ["foto", "huella_origen"]))),
   leerFotoDecision: async (_d: unknown, id: string) => ok(base.decisiones.find((d) => d.id === id)?.foto ?? null),
-  leerOrigenesDecisiones: async (_d: unknown, anio: number) => ok(base.decisiones.filter((d) => d.anio === anio).map((d) => ({ lamina_id: d.lamina_id, origen: d.origen, huella_origen: d.huella_origen ?? null }))),
   leerPerfilesAsignables: async () => ok(Object.values(USUARIOS).filter((u) => u.rol !== "comprador").map((u) => ({ id: u.id, nombre: u.nombre, email: u.email, rol: u.rol }))),
   leerGenerosConCodigo: async () => ok(GENEROS),
   leerAgrupacionesActivas: async () => ok(AGRUP),
@@ -360,47 +358,6 @@ export const consultasFalsas = {
     }
     base.decisiones.push(fila);
     return ok({ decision: omitir(fila, ["foto"]) });
-  },
-  importarPrototipo: async (_d: unknown, p: Fila) => {
-    const pf = perfil(p.perfil_id);
-    if (!pf || pf.rol !== "admin") return ok({ codigo: "perfil_no_valido" });
-    const conteos: Fila = { laminas_creadas: 0, laminas_existentes: 0, vinculos: 0, grupos: 0, plan_luis_nuevos: 0, plan_luis_iguales: 0, plan_luis_reemplazados: 0, corrida_creada: false, valores: 0, decisiones: 0, decisiones_ya_importadas: 0 };
-    const omitidos: Fila[] = [];
-    for (const l of p.laminas) {
-      if (base.laminas.some((x) => x.id === l.id)) { conteos.laminas_existentes++; continue; }
-      // Como la RPC: un GML con vínculo activo en cualquier lámina → la lámina se omite; una «Otras» activa del género → lamina_duplicada.
-      if (l.gml.some((g: Fila) => base.vinculos.some((v) => v.activo && v.gml_id === g.gml_id))) { omitidos.push({ tipo: "lamina", id: l.id, motivo: "gml_en_otra_lamina" }); continue; }
-      if (l.es_otras && base.laminas.some((x) => x.activo && x.es_otras && x.genero_id === l.genero_id)) { omitidos.push({ tipo: "lamina", id: l.id, motivo: "lamina_duplicada" }); continue; }
-      base.laminas.push({ id: l.id, genero_id: l.genero_id, mundo_id: l.mundo_id, titulo: l.titulo, es_otras: l.es_otras, nota: l.nota, luis_grupo: l.luis_grupo, orden: l.orden, origen: "prototipo", dividida_de: null, version_composicion: 1, activo: true });
-      conteos.laminas_creadas++;
-      for (const g of l.gml) { base.vinculos.push({ id: randomUUID(), lamina_id: l.id, gml_id: g.gml_id, rol: g.rol, destino_gml_id: g.destino_gml_id, activo: true }); conteos.vinculos++; }
-      for (const g of l.grupos) { base.grupos.push({ id: randomUUID(), lamina_id: l.id, grupo: g.grupo, es_resto: g.es_resto, descripcion: g.descripcion, orden: g.orden }); conteos.grupos++; }
-    }
-    for (const pl of p.plan_luis) {
-      const prev = base.plan.find((x) => x.luis_grupo === pl.luis_grupo && x.anio === p.anio && x.activo);
-      if (prev && prev.cierre === pl.cierre && prev.siguiente === pl.siguiente && prev.real_anterior === pl.real_anterior && prev.real_ytd === pl.real_ytd) { conteos.plan_luis_iguales++; continue; }
-      if (prev) { prev.activo = false; conteos.plan_luis_reemplazados++; } else conteos.plan_luis_nuevos++;
-      base.plan.push({ id: randomUUID(), anio: p.anio, activo: true, ...pl });
-    }
-    let corrida = base.corridas.find((c) => c.anio === p.anio && c.origen === "prototipo" && c.huella === p.corrida.huella);
-    if (!corrida) {
-      corrida = { id: randomUUID(), anio: p.anio, k_prima: p.corrida.k_prima, parametros: {}, version_motor: null, origen: "prototipo", archivo_prototipo: p.corrida.archivo_prototipo, bloques: p.corrida.bloques, huella_cargas: "proto", huella_maestros: "proto", huella: p.corrida.huella, resumen: p.corrida.resumen, usuario_nombre: pf.nombre, perfil_id: pf.id, activo: true, created_at: ahora() };
-      base.corridas.push(corrida);
-      base.valoresProto.set(corrida.id, JSON.parse(JSON.stringify(p.corrida.valores)));
-      conteos.corrida_creada = true;
-      conteos.valores = p.corrida.valores.length;
-    }
-    for (const d of p.decisiones) {
-      if (!base.laminas.some((l) => l.id === d.lamina_id)) { omitidos.push({ tipo: "decision", id: d.lamina_id, motivo: "lamina_fuera_del_archivo" }); continue; }
-      if (base.decisiones.some((x) => x.lamina_id === d.lamina_id && x.huella_origen === d.huella_origen)) { conteos.decisiones_ya_importadas++; continue; }
-      const de = base.decisiones.filter((x) => x.lamina_id === d.lamina_id && x.anio === p.anio);
-      const autor = perfil(d.perfil_id);
-      if (!autor) { omitidos.push({ tipo: "decision", id: d.lamina_id, motivo: "usuarios_sin_perfil" }); continue; }
-      base.decisiones.push({ id: randomUUID(), lamina_id: d.lamina_id, anio: p.anio, version: (de.reduce((m, x) => Math.max(m, x.version), 0)) + 1, tipo: d.tipo, origen: "prototipo", corrida_id: corrida.id, proyeccion_id: null, gml_ids: d.gml_ids, tiendas: d.tiendas, mix: d.mix, eqmix: d.eqmix, d_cierre: d.d_cierre, d_siguiente: d.d_siguiente, foto: d.foto, nota: d.nota, perfil_id: autor.id, usuario_nombre: autor.nombre, rol: autor.rol, fecha_origen: d.fecha_origen, created_at: ahora(), huella_origen: d.huella_origen });
-      conteos.decisiones++;
-    }
-    const nada = conteos.laminas_creadas + conteos.vinculos + conteos.grupos + conteos.plan_luis_nuevos + conteos.plan_luis_reemplazados + conteos.valores + conteos.decisiones === 0 && !conteos.corrida_creada;
-    return ok({ repetida: nada, corrida_id: corrida.id, conteos, omitidos });
   },
 };
 

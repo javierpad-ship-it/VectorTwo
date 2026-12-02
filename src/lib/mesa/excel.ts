@@ -27,7 +27,6 @@ const ETIQUETA_ESTADO: Record<EstadoLamina, string> = {
 };
 const ETIQUETA_TEMPORADA: Record<Temporada, string> = { invierno: "invierno", verano: "verano", todo_el_ano: "todo el año" };
 const ETIQUETA_GRUPO: Record<string, string> = { hombre: "Hombre", mujer: "Mujer", infantil: "Infantil" };
-export const TEXTO_CELDA_INFANTIL_EXCEL = "sin subgénero";
 
 const sumaONull = (xs: readonly (number | null)[]): number | null => (xs.some((x) => x !== null) ? xs.reduce<number>((s, x) => s + (x ?? 0), 0) : null);
 const redondear = (n: number | null | undefined, decimales: number): number | null => (n === null || n === undefined || !Number.isFinite(n) ? null : Math.round(n * 10 ** decimales) / 10 ** decimales);
@@ -194,8 +193,6 @@ function hojaAgrupaciones(e: MesaExportarApi): Hoja {
   ];
   const filas: Celda[][] = [];
   for (const l of e.laminas) {
-    const infantil = l.stock?.aviso_infantil ?? false;
-    const llegada = (n: number | null): Celda => (n === null && infantil ? TEXTO_CELDA_INFANTIL_EXCEL : n);
     for (const a of l.agrupaciones) {
       if (agrupacionEnCero(a)) continue;
       filas.push([
@@ -211,8 +208,8 @@ function hojaAgrupaciones(e: MesaExportarApi): Hoja {
         redondear(a.mix, 1),
         a.unidades_siguiente,
         a.stock_hoy,
-        llegada(a.llegadas_dic),
-        llegada(a.llegadas_siguiente),
+        a.llegadas_dic,
+        a.llegadas_siguiente,
         coberturaCelda(a.cobertura),
         redondear(a.mix_base, 1),
         a.fijada ? "sí" : "no",

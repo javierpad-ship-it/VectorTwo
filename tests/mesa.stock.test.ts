@@ -5,9 +5,7 @@ import { ESTADOS_LECTURA_FLUJO, leerRegistrosCompras } from "@/lib/flujo/consult
 import { ingresosPorFila } from "@/lib/flujo/ingresos";
 import { ESTADOS_QUE_CUENTAN } from "@/lib/compras/tipos";
 import {
-  avisoInfantil,
   cobertura,
-  esGeneroInfantilSinSubgenero,
   esRecepcionPuente,
   estadoLogistico,
   llegadasDe,
@@ -57,7 +55,6 @@ const entrada = (p: Partial<EntradaStockLamina>): EntradaStockLamina => ({
   ventaPuente: [],
   candidatas: [],
   unidadesSiguiente: new Map(),
-  avisoInfantil: false,
   ...p,
 });
 
@@ -217,19 +214,11 @@ describe("estado logístico (08b-1b)", () => {
   });
 });
 
-describe("aviso infantil (§5.6, spec §6.2)", () => {
-  it("solo en láminas infantiles sin llegadas propias y con pendientes infantiles sin subgénero; entonces las llegadas van nulas, no en 0", () => {
-    expect(avisoInfantil({ esInfantil: true, candidatasDeLaLamina: 0, pendientesInfantilSinSubgenero: 50 })).toBe(true);
-    expect(avisoInfantil({ esInfantil: true, candidatasDeLaLamina: 2, pendientesInfantilSinSubgenero: 50 })).toBe(false);
-    expect(avisoInfantil({ esInfantil: false, candidatasDeLaLamina: 0, pendientesInfantilSinSubgenero: 50 })).toBe(false);
-    const r = stockLamina(entrada({ avisoInfantil: true, stock: [{ gml_id: G1, agrupacion_marca_id: ALFA, unidades: 5 }] }));
-    expect(r.porAgrupacion.get(ALFA)).toEqual({ stock_hoy: 5, llegadas_dic: null, llegadas_siguiente: null, cobertura: null, detalle: null });
-    expect(r.total.llegadas_dic).toBeNull();
-  });
-  it("supuesto de Q4: género que empieza por INFANT o KIDS, no los subgéneros", () => {
-    expect(esGeneroInfantilSinSubgenero("INFANTIL")).toBe(true);
-    expect(esGeneroInfantilSinSubgenero("NINOS")).toBe(false);
-    expect(esGeneroInfantilSinSubgenero(null)).toBe(false);
+describe("E1c retiró el aviso infantil (§3.4)", () => {
+  it("una lámina sin entregas pendientes tiene llegadas en 0 (no nulas): ya no hay compras infantiles sin subgénero", () => {
+    const r = stockLamina(entrada({ stock: [{ gml_id: G1, agrupacion_marca_id: ALFA, unidades: 5 }], candidatas: [] }));
+    expect(r.porAgrupacion.get(ALFA)).toMatchObject({ stock_hoy: 5, llegadas_dic: 0, llegadas_siguiente: 0 });
+    expect(r.total.llegadas_dic).toBe(0);
   });
 });
 
@@ -243,16 +232,15 @@ describe("stockDeLamina (cabecera y notas)", () => {
     candidatasPorGml: new Map([[G1, [cand({ pendiente: 120 })]]]),
     sinReparto: { lineas: 1, unidades: 300 },
     sinClave: { lineas: 0, unidades: 0, stock: 0 },
-    pendientesInfantilSinSubgenero: 0,
   };
   it("rótulo honesto del mes en curso, totales y nota de lotes sin reparto", () => {
-    const r = stockDeLamina({ contexto, anio: 2026, gmlIds: [G1], agrupaciones: [ALFA], unidadesSiguiente: new Map([[ALFA, 1200]]), ventaPuente: [{ gml_id: G1, agrupacion_marca_id: ALFA, unidades: 40 }], puenteSinVenta: [], hayProyeccion: true, esInfantil: false });
+    const r = stockDeLamina({ contexto, anio: 2026, gmlIds: [G1], agrupaciones: [ALFA], unidadesSiguiente: new Map([[ALFA, 1200]]), ventaPuente: [{ gml_id: G1, agrupacion_marca_id: ALFA, unidades: 40 }], puenteSinVenta: [], hayProyeccion: true });
     expect(r?.cabecera.rotulo).toBe("Stock hoy (est.): incluye lo recibido en diciembre de 2026; no descuenta la venta de diciembre de 2026.");
     expect(r?.cabecera.total).toEqual({ stock_hoy: 200, llegadas_dic: 120, llegadas_siguiente: 0, cobertura: 3.2 });
     expect(r?.cabecera.notas).toContain("300 u de 1 lote sin reparto guardado (en todas las compras): no se reparten por agrupación y no están en estas llegadas.");
   });
   it("sin contexto (sin stock publicado) → null", () => {
-    expect(stockDeLamina({ contexto: null, anio: 2026, gmlIds: [G1], agrupaciones: [ALFA], unidadesSiguiente: new Map(), ventaPuente: [], puenteSinVenta: [], hayProyeccion: true, esInfantil: false })).toBeNull();
+    expect(stockDeLamina({ contexto: null, anio: 2026, gmlIds: [G1], agrupaciones: [ALFA], unidadesSiguiente: new Map(), ventaPuente: [], puenteSinVenta: [], hayProyeccion: true })).toBeNull();
   });
 });
 

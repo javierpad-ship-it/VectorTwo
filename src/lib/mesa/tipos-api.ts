@@ -6,8 +6,8 @@
  *   - Los meses van como `aaaa-mm` y las fechas como `aaaa-mm-dd` (o ISO con hora en `*_at`).
  *   - Las cifras «de tiendas actuales» NUNCA incluyen aperturas (Benavides): van aparte y el total es tiendas actuales + aperturas (R8).
  *   - `null` es «—» (sin dato), nunca 0.
- *   - Stock y llegadas (E1b, `0.22.1 · M7 l`, §5.6): `null` solo cuando no se pudo calcular (sin mes publicado con stock) o, en las llegadas, con el
- *     aviso infantil (`stock.aviso_infantil`): entonces la pantalla muestra el aviso y no ceros.
+ *   - Stock y llegadas (E1b, `0.22.1 · M7 l`, §5.6): `null` solo cuando no se pudo calcular (sin mes publicado con stock). E1c retiró el aviso de
+ *     compras infantiles sin subgénero (la base tiene los cinco subgéneros y ninguna compra activa sin género).
  */
 
 // ─── Catálogos ───
@@ -77,7 +77,6 @@ export type CodigoAvisoMesa =
   | "corrida_anterior"
   | "ajustes_de_otra_corrida"
   | "aperturas_cambiaron"
-  | "compras_infantil_sin_subgenero"
   | "mix_no_suma"
   | "otras_gml_grande"
   | "lamina_chica"
@@ -173,7 +172,17 @@ export type LaminaResumenApi = {
 };
 
 /** E1c (§3.3): si a un GML se le puede dar lámina propia y, si no, por qué. */
-export type LaminaPropiaPosibleApi = { puede: boolean; id_propuesto: string; motivo: "otras_aprobada" | "no_es_otras" | "gml_inactivo" | "solo_lectura" | null };
+export type LaminaPropiaPosibleApi = {
+  puede: boolean;
+  id_propuesto: string;
+  /**
+   * Título que tendría la lámina (`tituloDeLinea`) y el mundo del GML: «Se crea la lámina {id} («{título}», {mundo})». El servidor siempre los
+   * manda (vacíos si el GML no está en el árbol); opcionales para la regla de reserva de la pantalla.
+   */
+  titulo?: string;
+  mundo?: string;
+  motivo: "otras_aprobada" | "no_es_otras" | "gml_inactivo" | "solo_lectura" | null;
+};
 
 /** E1c (§3.3, R-P8): desglose por GML de una lámina de varios GML (siempre una «Otras»). */
 export type DesgloseGmlApi = {
@@ -272,7 +281,6 @@ export type StockLaminaApi = {
   puente_sin_venta: string[];
   /** «Stock hoy (est.): incluye lo recibido en *mes*; no descuenta la venta de *mes*». */
   rotulo: string;
-  aviso_infantil: boolean;
   /** Totales de la lámina (suma de las agrupaciones activas); mismas reglas de `null` que por agrupación. */
   total: { stock_hoy: number; llegadas_dic: number | null; llegadas_siguiente: number | null; cobertura: number | "inf" | null };
   /** Notas de la tabla (texto llano, listo para mostrar): lotes sin reparto, unidades sin agrupación, agrupaciones inactivas, puente sin venta. */
@@ -308,6 +316,8 @@ export type DecisionDetalleApi = {
   version: number;
   tipo: TipoDecision;
   origen: OrigenDecision;
+  /** E1c (I4): `origen = 'prototipo'`, o `origen = 'mesa'` (o `division`) con `fecha_origen`: el texto «… en el prototipo el *fecha*, importada el *fecha*». */
+  importada: boolean;
   por: string;
   rol: string;
   at: string;
@@ -322,6 +332,8 @@ export type DecisionDetalleApi = {
 export type AprobacionVigenteApi = {
   version: number;
   origen: OrigenDecision;
+  /** E1c (I4): la misma regla de «importada» que `DecisionDetalleApi.importada`. */
+  importada: boolean;
   por: string;
   rol: string;
   at: string;
@@ -377,6 +389,11 @@ export type LaminaDetalleApi = LaminaResumenApi & {
   puede_editar: boolean;
   /** E1c (§4.4): desglose por GML (`null` con un solo GML). Opcional: si no llega, la pantalla arma uno reducido con `gml` y `venta_por_gml`. */
   desglose_gml?: DesgloseGmlApi[] | null;
+  /**
+   * E1c (§4.3): mientras la última versión sea la aprobación importada, las tiendas (ids) que el prototipo NO ajustó (rótulo «repartida al
+   * importar», gris). `null` si no aplica. Salen de `foto.reparto`.
+   */
+  repartidas_al_importar?: { cierre: string[]; siguiente: string[] } | null;
 };
 
 export type MesaApi = {
@@ -492,6 +509,8 @@ export type VersionLaminaApi = {
   version: number;
   tipo: TipoDecision;
   origen: OrigenDecision;
+  /** E1c (I4): el `Badge` «del prototipo» usa la regla de «importada». */
+  importada: boolean;
   por: string;
   rol: string;
   at: string;
@@ -529,78 +548,101 @@ export type LaminaEditadaApi = {
   gml_en_otra_lamina?: string[];
 };
 
-// ─── Importador (§3.3) ───
+// ─── Importador «solo decisiones» (ficha E1c «Láminas desde Vector2», §3.3) ───
 
-export type VistaPreviaImportacionApi = {
-  laminas: {
-    nuevas: number;
-    iguales: number;
-    cambiadas: { id: string; que: string[] }[];
-    no_resueltas: { id: string; motivo: string; gml: string[] }[];
-    otras: { id: string; gml_resueltos: number; gml_no_resueltos: string[] }[];
-    mundos_mezclados: string[];
-    mundo_vacio: { nombre: string; lamina: string }[];
-    mal_clasificados_propuestos: { lamina_id: string; gml: string; destino_gml: string }[];
-    /** GML de cada lámina cuyo mundo no es el de la lámina (para la tabla de mal clasificados, §4.6 paso 4). */
-    gml_de_otro_mundo: { lamina_id: string; gml: string; mundo: string; candidatos_destino: string[] }[];
-    /** GML resueltos por lámina. */
-    gml_resueltos: { lamina_id: string; gml: { nombre: string; gml_id: string }[] }[];
-  };
-  grupos_gmle: { lamina: string; grupo: string; descripcion: string | null }[];
-  luis: { nuevos: number; iguales: number; cambiados: number };
-  decisiones: {
-    a_importar: number;
-    ya_importadas: number;
-    huerfanas: { id: string; motivo: string }[];
-    con_versiones_posteriores: string[];
-    descuadres: { id: string; anio: "cierre" | "siguiente"; aprobado: number; foto: number }[];
-    mix_normalizado: { id: string; suma_fijadas: number }[];
-  };
+/**
+ * Avisos de una decisión en la vista previa del importador. `mal_clasificado_no_movible`: el [D9] no se puede mover y va desmarcado.
+ * `lamina_chica`: la lámina se crea (o se promueve) aunque su GML venda menos que el umbral del catálogo (R-I2, §5.5).
+ */
+export type CodigoAvisoImportacion =
+  | "lejos_de_claudio"
+  | "ajustes_exceden_total"
+  | "reparto_sin_claudio"
+  | "cierre_menor_que_vendido"
+  | "ajuste_menor_que_vendido"
+  | "repartidas_en_cero"
+  | "vector2_distinto"
+  | "fuente_luis"
+  | "mix_normalizado"
+  | "eqmix_por_definir"
+  | "ajuste_tienda_fuera"
+  | "ajustada_despues"
+  | "mal_clasificado_no_movible"
+  | "lamina_chica";
+
+/** Con qué se repartieron las tiendas no ajustadas (R-I3). */
+export type MetodoRepartoApi = "claudio" | "venta_12_meses" | "partes_iguales";
+
+/** Perfil admin o planner activo al que se asigna un usuario del prototipo. */
+export type PerfilAsignableApi = { id: string; nombre: string; rol: RolDecision };
+
+/** Una tienda del vector de una decisión a importar (fila desplegable: ajustada en negrita, repartida en gris; la apertura sale de `benavides`). */
+export type TiendaImportadaApi = { tienda_id: string; codigo: string; nombre: string; u: number; origen: "ajustada" | "repartida" | "apertura" };
+
+export type DecisionPreviaApi = {
+  /** Id del prototipo (solo identifica la decisión en la pantalla). */
+  id: string;
+  titulo_prototipo: string;
+  lamina_id: string;
+  /** Se crea (o se completa una vacía) o se promueve desde una «Otras»: `Badge` «nueva». */
+  lamina_nueva: boolean;
+  gml: { id: string; nombre: string };
+  /** [D9] o asignado; `premarcado` = va incluido (casilla marcada). Desmarcarlo = mandar una asignación solo con el `propio`. */
+  mal_clasificado: { gml_id: string; nombre: string; premarcado: boolean } | null;
+  /** «plural» se marca «verificar». */
+  resolucion: "exacta" | "plural" | "asignada";
+  tipo: "aprobacion" | "ajustes";
+  fuente: { cierre: Fuente; siguiente: Fuente } | null;
+  /** `aperturas` = `benavides` del prototipo. */
+  aprobado: { cierre: number; tiendas: number; aperturas: number } | null;
+  /** Corrida vigente, solo tiendas actuales. */
+  claudio_hoy: { cierre: number; siguiente: number };
+  /** Vector2 de la proyección en trabajo (sin aperturas); `null` sin proyección o sin filas. */
+  vector2_hoy: { cierre: number | null; siguiente: number | null };
+  ajustadas: { cierre: number; siguiente: number };
+  repartidas: { cierre: number; siguiente: number };
+  metodo: MetodoRepartoApi | null;
+  /** El vector por tienda que se guardará (aprobación: completo; ajustes: solo lo ajustado). */
+  por_tienda: { cierre: TiendaImportadaApi[]; siguiente: TiendaImportadaApi[] };
+  avisos: CodigoAvisoImportacion[];
+  fecha_origen: string | null;
+  /** Identificador del prototipo de quien firma (`por` en aprobaciones, `ajustado_por` en ajustes). */
+  por: string | null;
+};
+
+export type VistaPreviaDecisionesApi = {
+  anio: number;
+  corrida: { id: string; k_prima: string };
+  decisiones: DecisionPreviaApi[];
+  /** Ids del prototipo cuya lámina ya tiene una versión importada en el año (R-I6). */
+  ya_importadas: string[];
+  /** Ids cuya lámina tiene versiones hechas en la mesa en el año: no se tocan. */
+  con_versiones_posteriores: string[];
+  /** `candidatos` vacío en `mundo_compuesto`: nunca «Asignar a…». */
+  huerfanas: { id: string; gen: string | null; mundo: string | null; titulo: string | null; motivo: MotivoHuerfana; candidatos: { gml_id: string; nombre: string }[] }[];
+  /** Láminas que se crean (o se completan) y se promueven; «Otras» que quedan vacías y se desactivan. */
+  laminas: { nuevas: number; promovidas: number; otras_vacias: string[] };
+  /** Una fila por identificador del prototipo (`por ∪ ajustado_por` de las decisiones a importar); `perfil_id` = el elegido o la propuesta por nombre. */
   usuarios: { por: string; decisiones: number; perfil_id: string | null }[];
-  /** Perfiles admin o planner activos a los que se pueden asignar los usuarios del prototipo. */
-  perfiles: { id: string; nombre: string; rol: RolDecision }[];
-  corrida_prototipo: { corte: string; laminas: number; valores: number; ya_existe: boolean };
-  /**
-   * «Todo GML en una lámina» (2026-12-02): GML con venta en `Y−1` o `Y` o con filas en la proyección en trabajo del año que no quedan en ninguna
-   * lámina (ni del archivo ni de la base) y que al importar se agregan a la «Otras líneas menores» de su género (`otras_nuevas`: las que se crean).
-   * `bloqueados`: su «Otras» tiene una aprobación vigente (o siguen atados a una lámina retirada), así que no se agregan (quedarían como error en la
-   * mesa). `sacados_de_otras` (ids de GML): estaban en una «Otras» creada por la mesa sin decisiones y el archivo los pone en una de sus láminas
-   * (o reemplaza esa «Otras»: `otras_retiradas`). Fuera de la huella de la vista previa: se recalcula al importar con lo que haya en la base.
-   * Sin catálogo de láminas (ni en la base ni en el archivo) va vacío: no se auto-agrega nada.
-   */
-  gml_a_otras: {
-    agregar: GmlAOtrasApi[];
-    bloqueados: GmlAOtrasApi[];
-    otras_nuevas: string[];
-    sacados_de_otras: string[];
-    otras_retiradas: string[];
-  };
+  perfiles: PerfilAsignableApi[];
+  /** `true` si no hay nada que escribir (segunda pasada). */
+  repetida: boolean;
   huella_previa: string;
 };
 
-export type GmlAOtrasApi = { gml_id: string; nombre: string; genero: string; venta: number; lamina_id: string };
-
-export type ResultadoImportacionApi = {
+export type ResultadoDecisionesApi = {
   repetida: boolean;
-  corrida_id: string | null;
-  conteos: {
-    laminas_creadas: number;
-    laminas_existentes: number;
-    vinculos: number;
-    grupos: number;
-    plan_luis_nuevos: number;
-    plan_luis_iguales: number;
-    plan_luis_reemplazados: number;
-    corrida_creada: boolean;
-    valores: number;
-    decisiones: number;
-    decisiones_ya_importadas: number;
-    /** GML sin lámina agregados a su «Otras líneas menores» después de importar (regla de 2026-12-02). */
-    gml_a_otras: number;
-    /** «Otras líneas menores» creadas para recibirlos. */
-    otras_creadas: number;
-  };
-  omitidos: { tipo: string; id?: string; motivo: string; n?: number }[];
+  /** Versiones registradas. */
+  decisiones: number;
+  laminas_creadas: number;
+  promovidos: number;
+  mal_clasificados: number;
+  otras_desactivadas: number;
+  grupos: number;
+  /** Las que ya estaban (o que otra importación registró a la vez: `lamina_cambio`). */
+  ya_importadas: number;
+  /** Las que fallaron al registrar, con su motivo (código) y el texto para la pantalla. */
+  omitidas: { id: string; motivo: MotivoHuerfana | string; texto: string }[];
 };
 
 // ─── Escritura (E2; el contrato se fija aquí para que la pantalla lo conozca) ───
@@ -730,6 +772,8 @@ export type FotoDecision = {
   fuentes_vistas: { cierre: CifrasVistas; siguiente: CifrasVistas; aperturas: Record<string, number | null> };
   k_prima: string;
   huella_corrida: string;
+  /** E1c (R-I4): solo en las aprobaciones importadas. Qué tiendas ajustó el prototipo (ids) y cómo se repartieron las demás. `fotoDe` la tolera ausente. */
+  reparto?: { origen: "importado"; ajustadas: { cierre: string[]; siguiente: string[] }; metodo: { cierre: MetodoRepartoApi | null; siguiente: MetodoRepartoApi | null } };
 };
 
 /** Una versión de `decisiones_lamina` tal como la usan las reglas (sin la foto). */

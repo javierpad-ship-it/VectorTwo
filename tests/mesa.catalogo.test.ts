@@ -538,7 +538,7 @@ describe("desglose por GML y búsqueda (R54, R55)", () => {
     expect(filas.reduce((s, f) => s + f.parte, 0)).toBeCloseTo(1, 4);
     expect(filas.every((f) => f.parte_origen === "vivo")).toBe(true);
     // El id propuesto es el del catálogo (slugLamina), y la acción se puede.
-    expect(filas.find((f) => f.gml_id === URB_PIJ)!.lamina_propia).toEqual({ puede: true, id_propuesto: "h-urbano-pijamas", motivo: null });
+    expect(filas.find((f) => f.gml_id === URB_PIJ)!.lamina_propia).toEqual({ puede: true, id_propuesto: "h-urbano-pijamas", motivo: null, titulo: "Pijamas", mundo: "URBANO" });
   });
   it("una propia de un solo GML no trae desglose", async () => {
     await prepararMesa();

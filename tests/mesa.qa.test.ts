@@ -294,12 +294,13 @@ describe("QA 07j · casos borde de §5.14 por las rutas", () => {
 
   it("importador con un archivo de otro año: mensaje con los dos años (anio_distinto si es futuro, anio_solo_lectura si es pasado) (hallazgo 10 de QA)", async () => {
     rolActual.rol = "admin";
-    const lam = { id: "polos-x", gen: "HOMBRE", title: "Polos X", mundo: "URBANO", gmls: ["URBANO · POLOS"], note: null, luis: null, v2: { d26: 0, d27: 0, d512: 0, q26: 0 }, st: {}, ag: {}, eq: null };
-    const cuerpo = (corte: string) => ({ simular: true, archivo: { nombre: "datos.json", huella: "a".repeat(64) }, meta: { corte, stores: [] }, laminas: [lam], decisiones: [], usuarios: [], mundo_vacio_id: null, mal_clasificados: [] });
-    const fut = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", cuerpo("2027-01-31"))));
+    // E1c: el archivo de decisiones; el año sale de las claves (d{aa} del cierre, d{aa+1} del siguiente con tiendas y benavides).
+    const doc = (aa: number) => ({ gen: "HOMBRE", mundo: "URBANO", titulo: "POLOS", at: "2026-11-20T10:00:00Z", por: "javier", [`d${aa}`]: { src: "claudio", val: 100 }, [`d${aa + 1}`]: { src: "claudio", tiendas: 90, benavides: 10, val: 100 } });
+    const cuerpo = (aa: number) => ({ simular: true, archivo: { nombre: "decisiones.json", huella: "a".repeat(64) }, decisiones: [{ id: "h-urbano-polos", ...doc(aa) }], usuarios: [] });
+    const fut = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", cuerpo(27))));
     expect([fut.s, fut.j.codigo]).toEqual([409, "anio_distinto"]);
     expect(fut.j.error).toBe("El archivo es del año 2027 y la mesa abierta es la de 2026: se podrá importar cuando se publique enero de 2027.");
-    const pas = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", cuerpo("2025-11-30"))));
+    const pas = await leer(await postPrevisualizar(pedir("/api/mesa/importar/previsualizar", cuerpo(25))));
     expect([pas.s, pas.j.codigo]).toEqual([409, "anio_solo_lectura"]);
     expect(pas.j.error).toMatch(/^El archivo es del año 2025 y la mesa abierta es la de 2026/);
   });

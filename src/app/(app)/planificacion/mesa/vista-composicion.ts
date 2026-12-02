@@ -156,7 +156,7 @@ export const esIncompleta = (l: Pick<LaminaResumenApi, "incompleta" | "gml_nombr
 /** Si a un GML de esta lámina se le puede dar lámina propia (la regla de la API, para cuando el servidor no la manda). */
 export function laminaPropiaPosible(l: { es_otras: boolean; estado: LaminaResumenApi["estado"]; aprobada?: boolean }, soloLectura: boolean, gmlActivo = true): LaminaPropiaPosibleApi {
   const motivo: LaminaPropiaPosibleApi["motivo"] = !l.es_otras ? "no_es_otras" : soloLectura ? "solo_lectura" : !gmlActivo ? "gml_inactivo" : (l.aprobada ?? esAprobada(l.estado)) ? "otras_aprobada" : null;
-  return { puede: motivo === null, id_propuesto: "", motivo };
+  return { puede: motivo === null, id_propuesto: "", titulo: "", mundo: "", motivo };
 }
 
 export type GmlCoincidente = { gml_id: string; nombre: string; lamina_propia: LaminaPropiaPosibleApi };

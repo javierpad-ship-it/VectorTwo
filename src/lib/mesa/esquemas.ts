@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ParametrosMotorMesa } from "./tipos-api";
+import type { Fuente, ParametrosMotorMesa } from "./tipos-api";
 
 /**
  * Esquemas zod de la mesa de decisión (ficha 07j, §3.3). AUTOCONTENIDO (solo importa zod y los tipos de `tipos-api.ts`): lo usan la pantalla, el
@@ -226,96 +226,198 @@ export const adoptarSchema = z.strictObject(
   estricto
 );
 
-// ─── Importador (§3.3): el navegador lee los JSON y manda solo lo tipado ───
+// ─── Importador «solo decisiones» (ficha E1c «Láminas desde Vector2», §3.2): el navegador lee el archivo y manda los documentos tal cual ───
 
-/** Topes de tamaño del importador (§6.4 e I-1 de la auditoría de la 0044): láminas y decisiones ≤ 400; cada mapa por tienda, agrupación o grupo, acotado. */
+/** Tope de decisiones por importación (§6.4 e I-1 de la auditoría de la 0044). */
 export const MAX_LAMINAS_IMPORTAR = 400;
-export const MAX_DECISIONES_IMPORTAR = 400;
 const MAX_TIENDAS_PROTOTIPO = 40;
 const MAX_AGRUPACIONES_PROTOTIPO = 30;
 const MAX_GRUPOS_PROTOTIPO = 60;
 const acotado = <T extends z.ZodType<Record<string, unknown>>>(r: T, max: number, que: string) =>
   r.refine((o) => Object.keys(o).length <= max, { message: `Hay más de ${max} ${que}.` });
 
-const tiendaPrototipo = z.strictObject({
-  l25: z.int().nullable(),
-  h: z.array(z.int().nullable()).length(4),
-  f26: z.int().nullable(),
-  c26: z.int().nullable(),
-  p27: z.int().nullable(),
-  s26: z.number().nullable(),
-  mg: z.number().nullable().optional(),
-});
+/** Código de las incidencias del archivo que la ruta responde con `400 archivo_no_admitido` (años mezclados o mal formados, R-I10). */
+export const CODIGO_ARCHIVO_NO_ADMITIDO = "archivo_no_admitido";
+export const MENSAJE_ANIOS_DOCUMENTO = "Las claves de año del documento no son de un año y el siguiente (d{aa}/c{aa} y d{aa+1}/p{aa+1}).";
 
-/** `sk` y `skd` del prototipo NO se importan (se recalculan en vivo); `ag` SÍ: es la base con que el prototipo calculó el mix de lo aprobado (B1). */
-export const laminaPrototipo = z.strictObject({
-  id: slugLamina,
-  gen: z.enum(["HOMBRE", "MUJER", "INFANTIL"]),
-  title: z.string().min(1).max(80),
-  mundo: z.string().max(80),
-  gmls: z.array(z.string().min(1).max(160)).min(1).max(200),
-  note: z.string().max(300).nullable(),
-  luis: z.strictObject({ p25: z.int().nullable(), pytd: z.int().nullable(), p26: z.int().nullable(), p27: z.int().nullable() }).nullable(),
-  /** Solo para comparar en la vista previa (y guardarlo en `fuentes_vistas`). */
-  v2: z.strictObject({ d26: z.int(), d27: z.int(), d512: z.int(), q26: z.int() }),
-  st: acotado(z.record(z.string().max(10), tiendaPrototipo), MAX_TIENDAS_PROTOTIPO, "tiendas en una lámina"),
-  /** Venta por agrupación `[Y−2, Y−1, Y]` que vio el prototipo. */
-  ag: acotado(z.record(z.string().max(60), z.tuple([z.int(), z.int(), z.int()])), MAX_AGRUPACIONES_PROTOTIPO, "agrupaciones en una lámina"),
-  /** `det` es texto libre, no equivalencias (I2). */
-  eq: z
-    .strictObject({
-      titulo: z.string().max(80),
-      rows: acotado(z.record(z.string().max(60), z.array(z.int()).length(3)), MAX_GRUPOS_PROTOTIPO, "grupos de GMLE en una lámina"),
-      det: acotado(z.record(z.string().max(60), z.string().max(300)), MAX_GRUPOS_PROTOTIPO, "grupos de GMLE en una lámina"),
-    })
-    .nullable(),
-});
-export type LaminaPrototipo = z.infer<typeof laminaPrototipo>;
+const fuenteProto = z.enum(FUENTES, "La fuente del prototipo no es válida.");
+const cifraProto = z.int("Las cifras del prototipo son enteros.").min(0, "Las cifras del prototipo no son negativas.").max(MAX_TOTAL_MESA, "La cifra es demasiado grande.");
+const cierreProto = z.strictObject({ src: fuenteProto, val: cifraProto }, estricto);
+const siguienteProto = z.strictObject({ src: fuenteProto, tiendas: cifraProto, benavides: cifraProto, val: cifraProto }, estricto);
+const ajustesProto = acotado(z.record(z.string().max(10), cifraProto), MAX_TIENDAS_PROTOTIPO, "tiendas ajustadas");
+const fechaProto = z.iso.datetime({ offset: true, message: "La fecha del prototipo no es válida." });
 
-/** Los documentos del prototipo NO traen id (I1): `normalizarDecision` lo toma del nombre del archivo y lo valida con el slug. */
-export const decisionPrototipo = z.strictObject({
+const CLAVE_D = /^d(\d{2})$/;
+const CLAVE_C = /^c(\d{2})$/;
+const CLAVE_P = /^p(\d{2})$/;
+/** Un `d{aa}` del año siguiente trae `tiendas` y `benavides`; el del cierre, solo `src` y `val`. */
+const esSiguienteProto = (v: unknown): boolean => v !== null && typeof v === "object" && ("tiendas" in v || "benavides" in v);
+
+const formaDecision = {
+  /** El navegador lo toma de la clave del archivo único o del nombre del archivo suelto (I1: los documentos no traen id). */
   id: slugLamina,
-  tiendas: z.strictObject({
-    c26: acotado(z.record(z.string().max(10), z.int().min(0)), MAX_TIENDAS_PROTOTIPO, "tiendas ajustadas"),
-    p27: acotado(z.record(z.string().max(10), z.int().min(0)), MAX_TIENDAS_PROTOTIPO, "tiendas ajustadas"),
-  }),
+  gen: z.string().max(40).optional(),
+  mundo: z.string().max(80).optional(),
+  titulo: z.string().max(80).optional(),
+  tiendas: acotado(z.record(z.string().max(4), ajustesProto), 4, "claves de tiendas").optional(),
   mix: acotado(z.record(z.string().max(60), pct), MAX_AGRUPACIONES_PROTOTIPO, "agrupaciones fijadas").optional(),
   eqmix: acotado(z.record(z.string().max(60), pct), MAX_GRUPOS_PROTOTIPO, "grupos fijados").optional(),
-  d26: z.strictObject({ src: z.enum(FUENTES), val: z.int().min(0) }).optional(),
-  d27: z.strictObject({ src: z.enum(FUENTES), tiendas: z.int().min(0), benavides: z.int().min(0), val: z.int().min(0) }).optional(),
   nota: z.string().max(1000).optional(),
   por: z.string().max(64).optional(),
-  at: z.iso.datetime({ offset: true }).optional(),
+  at: fechaProto.optional(),
   ajustado_por: z.string().max(64).optional(),
-  ajustado_at: z.iso.datetime({ offset: true }).optional(),
+  ajustado_at: fechaProto.optional(),
   nota_split: z.string().max(300).optional(),
-  gen: z.string().max(40).optional(),
-  titulo: z.string().max(80).optional(),
-  mundo: z.string().max(80).optional(),
-});
-export type DecisionPrototipo = z.infer<typeof decisionPrototipo>;
+};
+const CLAVES_FIJAS = new Set(Object.keys(formaDecision));
 
-export const metaPrototipo = z.strictObject({ corte: z.iso.date(), stores: z.array(z.tuple([z.string().max(10), z.string().max(80)])).max(20) });
-export type MetaPrototipo = z.infer<typeof metaPrototipo>;
+/** Lo que el servidor usa de un documento: las claves de año ya leídas por patrón (`aa` = año del cierre en dos cifras). */
+export type DecisionPrototipo = {
+  id: string;
+  gen: string | null;
+  mundo: string | null;
+  titulo: string | null;
+  /** Año del cierre en dos cifras (`d{aa}`/`c{aa}`); `null` si el documento no trae ninguna clave de año. */
+  aa: number | null;
+  cierre: { fuente: Fuente; valor: number } | null;
+  siguiente: { fuente: Fuente; tiendas: number; benavides: number; valor: number } | null;
+  /** Ajustes por código de tienda (`c{aa}` y `p{aa+1}`), solo lo que el prototipo ajustó. */
+  ajustes: { cierre: Record<string, number>; siguiente: Record<string, number> };
+  mix: Record<string, number>;
+  eqmix: Record<string, number>;
+  nota: string | null;
+  por: string | null;
+  at: string | null;
+  ajustado_por: string | null;
+  ajustado_at: string | null;
+  nota_split: string | null;
+};
 
-export const importarSchema = z.strictObject(
+/**
+ * Un documento de decisión del prototipo (E1a/E1b) con sus claves de año LEÍDAS POR PATRÓN, nunca fijas (R-I10): cierre `d{aa}` y `tiendas.c{aa}`,
+ * siguiente `d{aa+1}` (el que trae `tiendas` y `benavides`) y `tiendas.p{aa+1}`. Una clave que no es de la forma ni conocida se rechaza; claves de
+ * años que no son `aa` y `aa+1` → incidencia con `params.codigo = archivo_no_admitido`. Sale la forma canónica `DecisionPrototipo`.
+ */
+export const decisionPrototipo = z
+  .looseObject(formaDecision)
+  .superRefine((d, ctx) => {
+    const raro = (path: (string | number)[], message: string, codigo?: string) => ctx.addIssue({ code: "custom", path, message, ...(codigo ? { params: { codigo } } : {}) });
+    const cierres = new Set<number>();
+    const siguientes = new Set<number>();
+    for (const [k, v] of Object.entries(d)) {
+      if (CLAVES_FIJAS.has(k)) continue;
+      const m = CLAVE_D.exec(k);
+      if (!m) {
+        raro([k], `Dato desconocido: el documento lleva una clave que no existe (${k}).`);
+        continue;
+      }
+      const sig = esSiguienteProto(v);
+      const r = (sig ? siguienteProto : cierreProto).safeParse(v);
+      if (!r.success) {
+        const p = r.error.issues[0];
+        raro([k, ...((p?.path ?? []) as (string | number)[])], p?.message ?? "Dato inválido.");
+        continue;
+      }
+      (sig ? siguientes : cierres).add(Number(m[1]));
+    }
+    for (const k of Object.keys(d.tiendas ?? {})) {
+      const c = CLAVE_C.exec(k);
+      const p = CLAVE_P.exec(k);
+      if (c) cierres.add(Number(c[1]));
+      else if (p) siguientes.add(Number(p[1]));
+      else raro(["tiendas", k], `Dato desconocido: las tiendas llevan una clave que no existe (${k}).`);
+    }
+    const anios = new Set([...cierres, ...[...siguientes].map((x) => x - 1)]);
+    if (cierres.size > 1 || siguientes.size > 1 || anios.size > 1) raro([], MENSAJE_ANIOS_DOCUMENTO, CODIGO_ARCHIVO_NO_ADMITIDO);
+  })
+  .transform((d): DecisionPrototipo => {
+    let aa: number | null = null;
+    let cierre: DecisionPrototipo["cierre"] = null;
+    let siguiente: DecisionPrototipo["siguiente"] = null;
+    for (const [k, v] of Object.entries(d)) {
+      const m = CLAVE_D.exec(k);
+      if (!m || CLAVES_FIJAS.has(k)) continue;
+      if (esSiguienteProto(v)) {
+        const x = siguienteProto.parse(v);
+        siguiente = { fuente: x.src, tiendas: x.tiendas, benavides: x.benavides, valor: x.val };
+        aa ??= Number(m[1]) - 1;
+      } else {
+        const x = cierreProto.parse(v);
+        cierre = { fuente: x.src, valor: x.val };
+        aa = Number(m[1]);
+      }
+    }
+    const ajustes: DecisionPrototipo["ajustes"] = { cierre: {}, siguiente: {} };
+    for (const [k, v] of Object.entries(d.tiendas ?? {})) {
+      const c = CLAVE_C.exec(k);
+      const p = CLAVE_P.exec(k);
+      if (c) {
+        ajustes.cierre = { ...v };
+        aa ??= Number(c[1]);
+      } else if (p) {
+        ajustes.siguiente = { ...v };
+        aa ??= Number(p[1]) - 1;
+      }
+    }
+    return {
+      id: d.id,
+      gen: d.gen ?? null,
+      mundo: d.mundo ?? null,
+      titulo: d.titulo ?? null,
+      aa,
+      cierre,
+      siguiente,
+      ajustes,
+      mix: { ...(d.mix ?? {}) },
+      eqmix: { ...(d.eqmix ?? {}) },
+      nota: d.nota ?? null,
+      por: d.por ?? null,
+      at: d.at ?? null,
+      ajustado_por: d.ajustado_por ?? null,
+      ajustado_at: d.ajustado_at ?? null,
+      nota_split: d.nota_split ?? null,
+    };
+  });
+/** El documento tal como lo manda el navegador (claves de año por patrón). */
+export type DocumentoDecision = z.input<typeof decisionPrototipo>;
+
+/**
+ * `POST /api/mesa/importar` y `/previsualizar` (§3.2). `asignaciones` manda sobre la resolución automática: `gmls = null` = no importar; un solo
+ * `propio` (el GML de la lámina) y, si va, un `mal_clasificado` (destino = ese propio). Sin asignación, el servidor aplica la resolución y [D9].
+ */
+export const importarDecisionesSchema = z.strictObject(
   {
     simular: z.boolean(),
-    huella_previa: z.string().length(64).optional(),
-    archivo: z.strictObject({ nombre: z.string().min(1).max(200), huella: z.string().length(64) }),
-    meta: metaPrototipo,
-    laminas: z.array(laminaPrototipo).min(1, "El archivo no trae láminas.").max(MAX_LAMINAS_IMPORTAR, `Se importan hasta ${MAX_LAMINAS_IMPORTAR} láminas a la vez.`),
-    decisiones: z.array(decisionPrototipo).max(MAX_DECISIONES_IMPORTAR, `Se importan hasta ${MAX_DECISIONES_IMPORTAR} decisiones a la vez.`),
-    /** Cubre `por ∪ ajustado_por`. */
-    usuarios: z.array(z.strictObject({ por: z.string().max(64), perfil_id: uuid })).max(20),
-    /** A qué mundo va el «mundo vacío» del prototipo (B3); `null` = esos GML quedan no resueltos. */
-    mundo_vacio_id: uuid.nullable(),
-    /** B5: GML marcados mal clasificados con su destino (nombres del prototipo). */
-    mal_clasificados: z.array(z.strictObject({ lamina_id: slugLamina, gml: z.string().max(160), destino_gml: z.string().max(160) })).max(20),
+    huella_previa: z.string().length(64, "La huella de la vista previa no es válida.").optional(),
+    archivo: z.strictObject({ nombre: z.string().min(1).max(200), huella: z.string().length(64) }, estricto),
+    decisiones: z
+      .array(decisionPrototipo)
+      .min(1, "El archivo no trae decisiones.")
+      .max(MAX_LAMINAS_IMPORTAR, `Se importan hasta ${MAX_LAMINAS_IMPORTAR} decisiones a la vez.`),
+    /** `por ∪ ajustado_por` → perfil admin o planner. */
+    usuarios: z.array(z.strictObject({ por: z.string().max(64), perfil_id: uuid }, estricto)).max(20),
+    asignaciones: z
+      .array(
+        z.strictObject(
+          {
+            decision_id: slugLamina,
+            gmls: z
+              .array(z.strictObject({ gml_id: uuid, rol: z.enum(["propio", "mal_clasificado"], "El rol del GML es propio o mal_clasificado.") }, estricto))
+              .min(1)
+              .max(5)
+              .nullable()
+              .refine((g) => g === null || g.filter((x) => x.rol === "propio").length === 1, { message: "Cada asignación lleva exactamente un GML propio." })
+              .refine((g) => g === null || new Set(g.map((x) => x.gml_id)).size === g.length, { message: "Un GML va una sola vez en la asignación." }),
+          },
+          estricto
+        )
+      )
+      .max(MAX_LAMINAS_IMPORTAR)
+      .default([]),
   },
   estricto
 );
-export type ImportarCuerpo = z.infer<typeof importarSchema>;
+export type ImportarDecisionesCuerpo = z.infer<typeof importarDecisionesSchema>;
 
 // ─── E1c · catálogo desde Vector2, deshacer y «Darle lámina propia» (ficha «Láminas desde Vector2», §3.2) ───
 

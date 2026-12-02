@@ -19,9 +19,6 @@ export const ETIQUETA_ESTADO_LOGISTICO: Record<EstadoLogistico, string> = {
   estimado: "Estimado (borrador)",
 };
 
-export const TEXTO_AVISO_INFANTIL = "Las compras infantiles aún no tienen subgénero en Vector2: no aparecen llegadas.";
-/** Texto corto en las celdas de llegadas con el aviso infantil (no ceros). */
-export const TEXTO_CELDA_INFANTIL = "sin subgénero";
 export const TEXTO_SIN_STOCK = "No se pudo leer el stock publicado: stock hoy, llegadas y cobertura salen «—».";
 
 /** Títulos de las cuatro columnas de stock de la tabla de agrupaciones (§4.4.5). */
@@ -38,7 +35,7 @@ export function textoCobertura(c: number | "inf" | null | undefined): string {
 
 /**
  * Cobertura con las unidades de `Y+1` que hay en pantalla (al editar el mix cambian las u y con ellas la cobertura, §4.4.3: todo se recalcula en el
- * navegador). Con el stock sin leer o el aviso infantil (llegadas `null`), la del servidor (`null`). Misma fórmula que el servidor (`stock.ts`).
+ * navegador). Con el stock sin leer (llegadas `null`), la del servidor (`null`). Misma fórmula que el servidor (`stock.ts`).
  */
 export function coberturaViva(a: Pick<AgrupacionLaminaApi, "stock_hoy" | "llegadas_dic" | "llegadas_siguiente" | "cobertura">, unidadesSiguiente: number): number | "inf" | null {
   if (a.stock_hoy === null || a.llegadas_dic === null || a.llegadas_siguiente === null) return a.cobertura;

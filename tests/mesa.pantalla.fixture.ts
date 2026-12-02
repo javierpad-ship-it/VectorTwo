@@ -181,10 +181,11 @@ export function detalleAprobada(extra: Partial<LaminaDetalleApi> = {}): LaminaDe
       ...(a.agrupacion_marca_id === ID.RECONOCIDO ? { mix: 9.411764, unidades_siguiente: 263 } : {}),
       ...(a.agrupacion_marca_id === ID.MID ? { mix: 70.588235, unidades_siguiente: 1974 } : {}),
     })),
-    decision: { version: 1, tipo: "aprobacion", origen: "mesa", por: "Planner A", rol: "planner", at: "2026-12-01T15:00:00Z", fecha_origen: null, nota: null, corrida_id: ID.CORRIDA, tiendas: { cierre: {}, siguiente: {} }, mix: { [ID.VALOR]: 20 }, eqmix: {} },
+    decision: { version: 1, tipo: "aprobacion", origen: "mesa", importada: false, por: "Planner A", rol: "planner", at: "2026-12-01T15:00:00Z", fecha_origen: null, nota: null, corrida_id: ID.CORRIDA, tiendas: { cierre: {}, siguiente: {} }, mix: { [ID.VALOR]: 20 }, eqmix: {} },
     aprobacion_vigente: {
       version: 1,
       origen: "mesa",
+      importada: false,
       por: "Planner A",
       rol: "planner",
       at: "2026-12-01T15:00:00Z",

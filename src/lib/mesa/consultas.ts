@@ -12,9 +12,10 @@ import type { CodigoAvisoMesa, Temporada, ValorTienda } from "./tipos-api";
  * `decisiones_lamina`) y sus funciones (prueba estática). Solo servidor; lo llama `servicio.ts` con `supabaseAdmin()`.
  *
  * Lecturas grandes por RPC compacta (`mesa_leer_corrida`, `mesa_estado_laminas`) o `leerTodo` (I14): nada se corta en 1 000 filas. El listado
- * NUNCA selecciona `foto` (solo `leerFotoDecision`, de una decisión). Las escrituras son tres RPC (`guardar_corrida_mesa`,
- * `registrar_decision_lamina`, `importar_mesa_prototipo`), un `update` de `laminas` (nota, orden y activo) y, por «todo GML en una lámina», los
- * `insert` de la «Otras» y de sus vínculos y el `update` de `activo` de `lamina_gml`. Las lecturas pesadas llevan el plazo
+ * NUNCA selecciona `foto` (solo `leerFotoDecision`, de una decisión). Las escrituras son dos RPC (`guardar_corrida_mesa` y
+ * `registrar_decision_lamina`; desde E1c nadie llama a la función de importación del prototipo de la 0044, que queda en la base sin uso), un `update` de `laminas` (nota,
+ * orden y activo) y, por «todo GML en una lámina», el catálogo y la composición (E1c), los `insert` de láminas, vínculos y grupos de GMLE y el
+ * `update` de `activo` de `lamina_gml`. Las lecturas pesadas llevan el plazo
  * de 7,5 s; las escrituras nunca.
  */
 
@@ -218,12 +219,6 @@ export async function leerAniosConCorridas(db: Db): Promise<Resultado<number[]>>
   return { data: [...new Set(r.data.map((x) => x.anio))].sort((a, b) => b - a), error: r.error };
 }
 
-/** La corrida prototipo de un año con esa huella de archivo (idempotencia del importador). */
-export async function existeCorridaPrototipo(db: Db, anio: number, huella: string): Promise<Resultado<boolean>> {
-  const { data, error } = await db.from("mesa_corridas").select("id").eq("anio", anio).eq("origen", "prototipo").eq("huella", huella).limit(1);
-  return { data: (data ?? []).length > 0, error };
-}
-
 export type DecisionDb = Pick<
   Tables<"decisiones_lamina">,
   | "id"
@@ -262,13 +257,6 @@ export function leerVersionesLamina(db: Db, laminaId: string, anio: number): Pro
 export async function leerFotoDecision(db: Db, decisionId: string): Promise<Resultado<Json | null>> {
   const { data, error } = await db.from("decisiones_lamina").select("foto").eq("id", decisionId).maybeSingle();
   return { data: (data as { foto: Json | null } | null)?.foto ?? null, error };
-}
-
-/** Para el importador: láminas, origen y huella de origen de las decisiones del año (sin foto). */
-export function leerOrigenesDecisiones(db: Db, anio: number): Promise<Resultado<{ lamina_id: string; origen: string; huella_origen: string | null }[]>> {
-  return leerTodo<{ lamina_id: string; origen: string; huella_origen: string | null }>((d, h) =>
-    db.from("decisiones_lamina").select("lamina_id, origen, huella_origen").eq("anio", anio).order("id").range(d, h)
-  );
 }
 
 /** Perfiles admin o planner activos (a quienes se asignan las decisiones importadas). */
@@ -517,15 +505,9 @@ export async function guardarCorrida(db: Db, p: Record<string, unknown>): Promis
   return { data: esObjeto(data) ? data : null, error };
 }
 
-/** `registrar_decision_lamina(p)`: la ÚNICA escritura de `decisiones_lamina` fuera del importador (prueba estática). */
+/** `registrar_decision_lamina(p)`: la ÚNICA escritura de `decisiones_lamina` (la mesa y, desde E1c, el importador de decisiones; prueba estática). */
 export async function registrarDecision(db: Db, p: Record<string, unknown>): Promise<Resultado<Record<string, unknown> | null>> {
   const { data, error } = await db.rpc("registrar_decision_lamina", { p: p as unknown as Json });
-  return { data: esObjeto(data) ? data : null, error };
-}
-
-/** `importar_mesa_prototipo(p)`: todo el importador en una transacción. */
-export async function importarPrototipo(db: Db, p: Record<string, unknown>): Promise<Resultado<Record<string, unknown> | null>> {
-  const { data, error } = await db.rpc("importar_mesa_prototipo", { p: p as unknown as Json });
   return { data: esObjeto(data) ? data : null, error };
 }
 

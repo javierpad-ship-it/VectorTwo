@@ -26,7 +26,7 @@ const api = src.filter((f) => f.ruta.startsWith("src/app/api/mesa/"));
 const CONSULTAS = "src/lib/mesa/consultas.ts";
 
 const TABLAS = ["laminas", "lamina_gml", "lamina_grupos_gmle", "lamina_grupo_equivalencias", "plan_luis", "mesa_corridas", "mesa_valores_tienda", "mesa_valores_prototipo", "decisiones_lamina"];
-const FUNCIONES = ["mesa_venta_motor", "mesa_vector2", "guardar_corrida_mesa", "mesa_leer_corrida", "mesa_estado_laminas", "registrar_decision_lamina", "importar_mesa_prototipo"];
+const FUNCIONES = ["mesa_venta_motor", "mesa_vector2", "guardar_corrida_mesa", "mesa_leer_corrida", "mesa_estado_laminas", "registrar_decision_lamina"];
 
 describe("guards de /api/mesa", () => {
   it("hay rutas y cada handler empieza con su guard: importar y catálogo con requireAdmin, el resto con requirePlanner; ninguna con requireUser", () => {
@@ -109,6 +109,6 @@ describe("literales y constantes", () => {
   it("las lecturas de la mesa llevan plazo y las escrituras no", () => {
     const consultas = lib.find((f) => f.ruta === CONSULTAS)?.texto ?? "";
     for (const fn of ["mesa_venta_motor", "mesa_vector2", "mesa_leer_corrida", "mesa_estado_laminas"]) expect(consultas, fn).toMatch(new RegExp(`rpc\\("${fn}"[^;]*abortSignal\\(`));
-    for (const fn of ["guardar_corrida_mesa", "registrar_decision_lamina", "importar_mesa_prototipo"]) expect(consultas, fn).not.toMatch(new RegExp(`rpc\\("${fn}"[^;]*abortSignal\\(`));
+    for (const fn of ["guardar_corrida_mesa", "registrar_decision_lamina"]) expect(consultas, fn).not.toMatch(new RegExp(`rpc\\("${fn}"[^;]*abortSignal\\(`));
   });
 });

@@ -1,300 +1,416 @@
 import { createHash } from "node:crypto";
-import { cargarEstadoArbol } from "@/lib/arbol/consultas";
 import { normalizarNombre } from "@/lib/arbol/normalizar";
 import { listo, type Salida } from "@/lib/proyeccion/servicio-base";
 import { MENSAJES } from "./avisos";
+import { candadoTomado, conCandadoMesa, ocupado } from "./candado";
+import { actualizarLamina, crearGruposGmle, leerAgrupacionesActivas, leerDecisionesResumen, leerLaminas, leerPerfilesAsignables, leerVector2, leerVinculos, registrarDecision, type FilaVector2 } from "./consultas";
+import { UMBRAL_LAMINA_PROPIA, type ImportarDecisionesCuerpo } from "./esquemas";
+import { cifrasLamina } from "./fuentes";
 import {
-  actualizarLamina,
-  cambiarActivoVinculos,
-  existeCorridaPrototipo,
-  importarPrototipo,
-  leerAgrupacionesActivas,
-  leerDecisionesDeLaminas,
-  leerLaminas,
-  leerOrigenesDecisiones,
-  leerPerfilesAsignables,
-  leerPlanLuis,
-  leerValoresCorrida,
-  leerVector2,
-  leerVinculos,
-} from "./consultas";
-import { MAX_LAMINAS_IMPORTAR, type ImportarCuerpo } from "./esquemas";
-import { canonico, resolverPrototipo, type EstadoImportado, type PlanImportacion } from "./importar";
+  anioDeDecisiones,
+  arbolResolver,
+  canonico,
+  eqmixImportado,
+  fotoDeDecisionImportada,
+  gruposDeEqmix,
+  mixImportado,
+  notaDecisionImportada,
+  planImportacion,
+  planImportacionVacio,
+  usuariosDelArchivo,
+  valoresImportados,
+  type DecisionPlan,
+  type PlanImportacion,
+  type TiendasImportar,
+  type ValoresImportados,
+} from "./importar-decisiones";
+import { catalogoInicializado } from "./laminas";
 import type { VentaTrienal } from "./mix";
-import { ventaDeValores } from "./laminas";
-import { conflicto, db, entradaOtras, fallaBase, fallaInterna, leerCtx, vaciarCachesMesa, ventaPorAgrupacion, type ActorMesa, type Ctx } from "./servicio";
-import { asegurarGmlEnLaminas, type ResultadoOtras } from "./servicio-otras";
-import { vector2PorGmlBloque } from "./tiendas";
-import type { GmlAOtrasApi, ResultadoImportacionApi, RolDecision, VistaPreviaImportacionApi } from "./tipos-api";
+import { arbolDe, conflicto, db, fallaBase, fallaInterna, leerCtx, valoresDeCorrida, ventaPorAgrupacion, type ActorMesa, type Ctx } from "./servicio";
+import { moverGml } from "./servicio-composicion";
+import { aperturasDeLamina, aperturasPorGml, vector2Lamina } from "./tiendas";
+import type { DecisionPreviaApi, PerfilAsignableApi, ResultadoDecisionesApi, TiendaImportadaApi, ValorTienda, VistaPreviaDecisionesApi } from "./tipos-api";
 
 /**
- * Importador del prototipo (ficha 07j, §5.11). La resolución es pura (`importar.ts`); aquí se lee lo que ya hay, se arma el plan y, al importar,
- * se manda todo de una vez a `importar_mesa_prototipo` (una transacción). La vista previa no escribe nada y devuelve una huella del plan: importar
- * exige la misma huella (`409 vista_previa_distinta` si los datos cambiaron entre medias).
+ * Importador «solo decisiones» del prototipo (ficha E1c «Láminas desde Vector2», §5.2). Las reglas son puras (`importar-decisiones.ts`:
+ * resolución, plan de láminas y [D9], reparto, mix, foto); aquí se lee lo que hay, se arma la vista previa con su huella y, al importar, se escribe
+ * dentro del candado de la mesa: (1) promociones, láminas nuevas y mal clasificados con `moverGml`; (2) grupos de GMLE; (3) una llamada a
+ * `registrar_decision_lamina` por decisión, en orden de id, con `version_vista = 0`, la corrida motor vigente y `fecha_origen` (R-I11). Sin
+ * migración: no es atómico, pero repetir completa lo que falte (idempotencia por lámina, R-I6). Solo admin (lo comprueba la ruta).
  */
 
-/** Tope de valores de la corrida del prototipo (láminas × tiendas) que se mandan en una importación (I-1 de la auditoría de la 0044). */
-const MAX_VALORES_IMPORTAR = 20_000;
-const MENSAJE_GRANDE = "El archivo es demasiado grande para importarlo de una vez: divídelo por grupo (Hombre, Mujer, Infantil).";
-
 const sha256 = (t: string): string => createHash("sha256").update(t).digest("hex");
+/** Las primeras 16 cifras de la huella son de la corrida vigente: si cambian entre la vista previa y el importe → `409 sin_corrida` (R-I9). */
+const LARGO_PREFIJO_CORRIDA = 16;
 
 type Preparado = {
   ctx: Ctx;
-  anio: number;
   plan: PlanImportacion;
-  vista: VistaPreviaImportacionApi;
-  ventaDosAnios: ReadonlyMap<string, number>;
-  /** Vínculos de «Otras» automáticas que se desactivan justo antes de la RPC (sus GML entran a láminas del archivo o su «Otras» se retira). */
-  liberar: string[];
-  /** «Otras» automáticas que se retiran antes de la RPC porque el archivo trae la «Otras» de su género. */
-  retirar: string[];
+  valores: Map<string, ValoresImportados>;
+  /** Valores de la corrida vigente de los GML de las decisiones a importar. */
+  motor: ValorTienda[];
+  filasV2: FilaVector2[] | null;
+  agrupaciones: string[];
+  perfiles: PerfilAsignableApi[];
+  vista: VistaPreviaDecisionesApi;
 };
 
-async function preparar(cuerpo: ImportarCuerpo): Promise<Salida<Preparado>> {
-  const anio = Number(cuerpo.meta.corte.slice(0, 4));
-  const r = await leerCtx(undefined);
-  if (r.respuesta) return r;
-  const ctx = r.data;
-  // El prototipo es del año en curso: un archivo de otro año no se importa (su mesa ya está cerrada o aún no existe).
-  // Año pasado: `anio_solo_lectura` (su mesa quedó cerrada); año futuro: `anio_distinto` (su mesa aún no existe). Mensaje con los dos años.
-  if (anio !== ctx.anioActual) return conflicto(MENSAJES.anio_archivo(anio, ctx.anioActual), anio < ctx.anioActual ? "anio_solo_lectura" : "anio_distinto");
+const ordenarPorCodigo = (ctx: Ctx, ids: readonly string[]): string[] =>
+  [...ids].sort((a, b) => (ctx.tiendas.porId.get(a)?.codigo ?? a).localeCompare(ctx.tiendas.porId.get(b)?.codigo ?? b, "es") || (a < b ? -1 : 1));
+
+/** Las tiendas para leer los códigos del prototipo (R-I3): `Tc`, `Ts` y las aperturas de `Y+1`, en orden de código. */
+function tiendasImportar(ctx: Ctx): TiendasImportar {
+  const tp = ctx.tiendas.tiendasPorAnio;
+  return {
+    porCodigo: new Map(ctx.tiendasMaestro.filter((t) => t.tipo === "Tienda").map((t) => [t.codigo.trim().toUpperCase(), t.id])),
+    cierre: ordenarPorCodigo(ctx, tp.cierre),
+    siguiente: ordenarPorCodigo(ctx, tp.siguiente),
+    aperturas: [...tp.aperturas],
+  };
+}
+
+/** R-I10: el año de las claves del archivo debe ser el de la mesa abierta (el de `k'` de hoy). */
+function revisarAnio(ctx: Ctx, cuerpo: ImportarDecisionesCuerpo): Salida<null> {
+  const a = anioDeDecisiones(cuerpo.decisiones);
+  if ("error" in a) return conflicto(a.error === "sin_anio" ? MENSAJES.archivo_sin_anio : MENSAJES.archivo_anios_mezclados, "archivo_no_admitido", 400);
+  if (a.anio !== ctx.anioActual) return conflicto(MENSAJES.anio_archivo(a.anio, ctx.anioActual), a.anio < ctx.anioActual ? "anio_solo_lectura" : "anio_distinto");
+  return listo(null);
+}
+
+/** Propuesta de perfil para un identificador del prototipo: el único perfil cuyo nombre, primer nombre o parte local del correo coincide. */
+function proponerPerfil(perfiles: readonly { id: string; nombre: string | null; email: string }[], por: string): string | null {
+  const n = normalizarNombre(por);
+  const p = perfiles.filter((x) => normalizarNombre(x.nombre ?? "") === n || normalizarNombre(x.email.split("@")[0] ?? "") === n || normalizarNombre((x.nombre ?? "").split(" ")[0] ?? "") === n);
+  return p.length === 1 ? p[0].id : null;
+}
+
+async function preparar(ctx: Ctx, cuerpo: ImportarDecisionesCuerpo): Promise<Salida<Preparado>> {
+  const vigente = ctx.vigente;
+  if (!vigente) return conflicto(MENSAJES.sin_corrida_importar, "sin_corrida");
   const d = db();
-  const [arbol, laminas, vinculos, origenes, plan, ams, perfiles, existe] = await Promise.all([
-    cargarEstadoArbol(d),
+  const [laminas, vinculos, decisiones, ams, perfiles, arbol, vc] = await Promise.all([
     leerLaminas(d),
     leerVinculos(d),
-    leerOrigenesDecisiones(d, anio),
-    leerPlanLuis(d, anio),
+    leerDecisionesResumen(d),
     leerAgrupacionesActivas(d),
     leerPerfilesAsignables(d),
-    existeCorridaPrototipo(d, anio, cuerpo.archivo.huella),
+    arbolDe(ctx),
+    valoresDeCorrida(vigente.id),
   ]);
-  if (arbol.error) return fallaBase(arbol.error, "leer el árbol");
   if (laminas.error) return fallaBase(laminas.error, "leer las láminas");
   if (vinculos.error) return fallaBase(vinculos.error, "leer los GML de las láminas");
-  if (origenes.error) return fallaBase(origenes.error, "leer las decisiones del año");
-  if (plan.error) return fallaBase(plan.error, "leer el plan de Luis");
+  if (decisiones.error) return fallaBase(decisiones.error, "leer las decisiones");
   if (ams.error) return fallaBase(ams.error, "leer las agrupaciones de marca");
   if (perfiles.error) return fallaBase(perfiles.error, "leer los perfiles");
-  if (existe.error) return fallaBase(existe.error, "leer las corridas del prototipo");
+  if (arbol.respuesta) return arbol;
+  if (vc.respuesta) return vc;
+  // I1: el catálogo va antes (las decisiones caen en láminas creadas desde Vector2).
+  if (!catalogoInicializado(laminas.data)) return conflicto(MENSAJES.sin_catalogo, "sin_catalogo");
 
-  // «Otras» automáticas libres (H2 de QA): activas, creadas por la mesa (`origen = 'mesa'`) y sin ninguna decisión de ningún año. Sus GML cuentan
-  // como LIBRES para el archivo: si una lámina del archivo los trae, se sacan de esa «Otras» antes de la RPC (que si no los vería «en otra lámina»).
-  const otrasMesa = laminas.data.filter((l) => l.activo && l.es_otras && l.origen === "mesa").map((l) => l.id);
-  const decOtras = await leerDecisionesDeLaminas(d, otrasMesa);
-  if (decOtras.error) return fallaBase(decOtras.error, "leer las decisiones de las «Otras»");
-  const conDecision = new Set(decOtras.data.map((x) => x.lamina_id));
-  const otrasLibres = new Set(otrasMesa.filter((id) => !conDecision.has(id)));
-  const activas = new Set(laminas.data.filter((l) => l.activo).map((l) => l.id));
-  const gmlPorLamina = new Map<string, string[]>();
-  const gmlEnLamina = new Map<string, string>();
-  for (const v of vinculos.data) {
-    gmlPorLamina.set(v.lamina_id, [...(gmlPorLamina.get(v.lamina_id) ?? []), v.gml_id]);
-    if (activas.has(v.lamina_id) && !otrasLibres.has(v.lamina_id)) gmlEnLamina.set(v.gml_id, v.lamina_id);
-  }
-  const existentes: EstadoImportado = {
-    laminas: new Map(laminas.data.map((l) => [l.id, { titulo: l.titulo, genero_id: l.genero_id, mundo_id: l.mundo_id, es_otras: l.es_otras, gml_ids: gmlPorLamina.get(l.id) ?? [] }])),
-    gmlEnLamina,
-    huellasDecision: new Set(origenes.data.filter((o) => o.huella_origen).map((o) => `${o.lamina_id}|${o.huella_origen}`)),
-    laminasConVersionesMesa: new Set(origenes.data.filter((o) => o.origen !== "prototipo").map((o) => o.lamina_id)),
-    planLuis: new Map(plan.data.map((p) => [p.luis_grupo, { real_anterior: p.real_anterior, real_ytd: p.real_ytd, cierre: p.cierre, siguiente: p.siguiente }])),
-    corridaPrototipoExiste: existe.data,
-  };
+  const tiendas = tiendasImportar(ctx);
+  const plan = planImportacion({
+    anio: ctx.anio,
+    decisiones: cuerpo.decisiones,
+    asignaciones: cuerpo.asignaciones,
+    arbol: arbolResolver(arbol.data.estado),
+    laminas: laminas.data,
+    vinculos: vinculos.data,
+    decisionesBase: decisiones.data,
+    tiendas,
+    agrupaciones: ams.data,
+  });
+  if (plan.asignacion_invalida) return conflicto(plan.asignacion_invalida, "asignacion_invalida", 400);
+  if (plan.destino_invalido)
+    return conflicto(MENSAJES.mal_clasificado_no_movible(plan.destino_invalido.nombre), "destino_invalido", 409, { decision_id: plan.destino_invalido.decision_id, gml_id: plan.destino_invalido.gml_id });
 
-  // Venta de `Y−1` por GML (mundo de la lámina, avisos): de la corrida de referencia, sin otra lectura de venta.
-  const ventaAnterior = new Map<string, number>();
-  // Venta de `Y−1` + `Y` por GML: alcance de «todo GML en una lámina» (2026-12-02).
-  let ventaDosAnios = new Map<string, number>();
-  if (ctx.referencia) {
-    const vc = await leerValoresCorrida(d, { corrida_id: ctx.referencia.id, gml_ids: null, lamina_ids: null });
-    if (vc.error) return fallaBase(vc.error, "leer la corrida de referencia");
-    for (const v of vc.data?.motor ?? []) ventaAnterior.set(v.gml_id, (ventaAnterior.get(v.gml_id) ?? 0) + (v.historia[2] ?? 0));
-    ventaDosAnios = ventaDeValores(vc.data?.motor ?? []);
-  }
-  // Vigente de Vector2 por GML y bloque (pesos de las aprobaciones con varios GML, B2): la proyección en trabajo más reciente del año.
-  let v2: Map<string, Record<string, number>> | null = null;
+  const gmlUnion = [...new Set(plan.decisiones.flatMap((x) => x.gml_ids))].sort();
+  const gmlSet = new Set(gmlUnion);
+  let filasV2: FilaVector2[] | null = null;
   const proy = ctx.proyecciones[0];
-  if (proy) {
-    const v = await leerVector2(d, { proyeccion_id: proy.id, gml_ids: null, puente: null });
+  if (proy && gmlUnion.length > 0) {
+    const v = await leerVector2(d, { proyeccion_id: proy.id, gml_ids: gmlUnion, puente: null });
     if (v.error) return fallaBase(v.error, "leer Vector2");
     if (!v.data) return fallaInterna("leer Vector2");
-    v2 = vector2PorGmlBloque(v.data.filas, anio);
+    filasV2 = v.data.filas;
+  }
+  const motor = vc.data.motor.filter((v) => gmlSet.has(v.gml_id));
+  const info = arbol.data.info;
+  const nombreGml = (g: string) => info.get(g)?.nombre ?? g;
+  const tp = ctx.tiendas.tiendasPorAnio;
+  const aperturas = new Set(tp.aperturas);
+  const valores = new Map<string, ValoresImportados>();
+  const filas: DecisionPreviaApi[] = [];
+  // Venta [Y−1, Y ene–k'] de tiendas de cada GML (historia de la corrida vigente, la misma fuente del catálogo): `lamina_chica` (§5.5).
+  const ventaGml = new Map<string, [number, number]>();
+  for (const v of motor) {
+    const t = ventaGml.get(v.gml_id) ?? [0, 0];
+    ventaGml.set(v.gml_id, [t[0] + Math.max(0, v.historia[2] ?? 0), t[1] + Math.max(0, v.historia[3] ?? 0)]);
+  }
+  for (const x of plan.decisiones) {
+    const v2 = filasV2 ? vector2Lamina(filasV2, new Set(x.gml_ids), ctx.anio) : null;
+    const val = valoresImportados({ p: x, tiendas, valores: motor, vector2: v2 ? { cierre: v2.cierre, siguiente: v2.siguiente } : null });
+    valores.set(x.doc.id, val);
+    const fila = (anio: "cierre" | "siguiente") => (t: string): TiendaImportadaApi => {
+      const info = ctx.tiendas.porId.get(t);
+      const ajustada = val.reparto ? val.reparto.ajustadas[anio].includes(t) : true;
+      return { tienda_id: t, codigo: info?.codigo ?? t, nombre: info?.nombre ?? "", u: val.tiendas[anio][t] ?? 0, origen: anio === "siguiente" && aperturas.has(t) ? "apertura" : ajustada ? "ajustada" : "repartida" };
+    };
+    filas.push({
+      id: x.doc.id,
+      titulo_prototipo: x.doc.titulo ?? "",
+      lamina_id: x.lamina_id,
+      lamina_nueva: x.lamina_nueva,
+      gml: { id: x.gml_id, nombre: nombreGml(x.gml_id) },
+      mal_clasificado: x.mal_vista ? { gml_id: x.mal_vista.gml_id, nombre: nombreGml(x.mal_vista.gml_id), premarcado: x.mal_vista.premarcado } : null,
+      resolucion: x.resolucion,
+      tipo: x.tipo,
+      fuente: val.d_cierre && val.d_siguiente ? { cierre: val.d_cierre.fuente, siguiente: val.d_siguiente.fuente } : null,
+      aprobado: val.d_cierre && val.d_siguiente ? { cierre: val.d_cierre.valor, tiendas: val.d_siguiente.tiendas, aperturas: val.d_siguiente.aperturas } : null,
+      claudio_hoy: val.claudio,
+      vector2_hoy: { cierre: v2?.cierre ?? null, siguiente: v2?.siguiente ?? null },
+      ajustadas: val.ajustadas,
+      repartidas: val.repartidas,
+      metodo: val.metodo,
+      por_tienda: {
+        cierre: ordenarPorCodigo(ctx, Object.keys(val.tiendas.cierre)).map(fila("cierre")),
+        siguiente: ordenarPorCodigo(ctx, Object.keys(val.tiendas.siguiente)).map(fila("siguiente")),
+      },
+      avisos: x.lamina_nueva && Math.max(...(ventaGml.get(x.gml_id) ?? [0, 0])) < UMBRAL_LAMINA_PROPIA ? [...val.avisos, "lamina_chica" as const].sort() : val.avisos,
+      fecha_origen: x.fecha_origen,
+      por: x.autor,
+    });
   }
 
-  const entrada = {
-    anio,
-    meta: cuerpo.meta,
-    archivo: cuerpo.archivo,
-    laminas: cuerpo.laminas,
-    decisiones: cuerpo.decisiones,
-    arbol: arbol.estado,
-    mundoVacioId: cuerpo.mundo_vacio_id,
-    malClasificados: cuerpo.mal_clasificados,
-    tiendas: ctx.tiendasMaestro.map((t) => ({ id: t.id, codigo: t.codigo, nombre: t.nombre, tipo: t.tipo })),
-    aperturas: ctx.tiendas.tiendasPorAnio.aperturas,
-    agrupaciones: ams.data,
-    existentes,
-    usuarios: new Map(cuerpo.usuarios.map((u) => [u.por, u.perfil_id])),
-    ventaAnteriorPorGml: ventaAnterior,
-    vector2PorGmlBloque: v2,
-    ventaPorGmlAgrupacion: null,
-    sha256,
-  };
-  let resuelto = resolverPrototipo(entrada);
-  // [D6] Con varios GML, la base de mix de cada GML sale de Vector2: se lee la venta solo de esos GML y se resuelve otra vez.
-  const varios = [...new Set(resuelto.decisiones.filter((x) => x.tipo === "aprobacion" && x.gml_ids.length > 1).flatMap((x) => x.gml_ids))];
-  if (varios.length > 0) {
-    const venta = await ventaPorAgrupacion(ctx, varios);
-    if (venta.respuesta) return venta;
-    const porGml = new Map<string, Map<string, VentaTrienal>>(Object.entries(venta.data).map(([g, m]) => [g, new Map(Object.entries(m))]));
-    resuelto = resolverPrototipo({ ...entrada, ventaPorGmlAgrupacion: porGml });
-  }
-  const huella = sha256(canonico({ laminas: resuelto.laminas, plan_luis: resuelto.planLuis, valores: resuelto.valores, decisiones: resuelto.decisiones, vista: resuelto.vista }));
-  // «Todo GML en una lámina» (2026-12-02): qué GML del alcance quedan sin lámina con lo que crea el archivo y van a su «Otras» (sin escribir).
-  const nuevas = resuelto.laminas.filter((l) => !existentes.laminas.has(l.id));
-  // «Otras» libres que el archivo reemplaza (trae una «Otras» nueva del mismo género: la base admite una activa por género) y vínculos que se
-  // desactivan antes de la RPC: los de esas «Otras» y los de los GML que entran a una lámina nueva del archivo.
-  const generoOtrasNueva = new Set(nuevas.filter((l) => l.es_otras).map((l) => l.genero_id));
-  const retirar = laminas.data.filter((l) => otrasLibres.has(l.id) && generoOtrasNueva.has(l.genero_id)).map((l) => l.id);
-  const gmlDeNuevas = new Set(nuevas.flatMap((l) => l.gml.map((g) => g.gml_id)));
-  const liberar = vinculos.data.filter((v) => otrasLibres.has(v.lamina_id) && (retirar.includes(v.lamina_id) || gmlDeNuevas.has(v.gml_id)));
-  const sim = await asegurarGmlEnLaminas(d, {
-    ...entradaOtras(ctx, ventaDosAnios, ctx.proyecciones.map((x) => x.id)),
-    extra: { laminas: nuevas.map((l) => ({ id: l.id, genero_id: l.genero_id, es_otras: l.es_otras })), vinculos: nuevas.flatMap((l) => l.gml.map((g) => ({ lamina_id: l.id, gml_id: g.gml_id }))),
-      aprobadas: resuelto.decisiones.filter((x) => x.tipo === "aprobacion").map((x) => x.lamina_id),
-      retiradas: retirar,
-    },
-    simular: true,
+  const asignables: PerfilAsignableApi[] = perfiles.data.map((p) => ({ id: p.id, nombre: (p.nombre ?? "").trim() || p.email, rol: p.rol === "admin" ? "admin" : "planner" }));
+  const validos = new Set(asignables.map((p) => p.id));
+  const elegidos = new Map(cuerpo.usuarios.filter((u) => validos.has(u.perfil_id)).map((u) => [u.por, u.perfil_id]));
+  const usuarios = usuariosDelArchivo(plan.decisiones.map((x) => x.doc)).map((u) => ({ ...u, perfil_id: elegidos.get(u.por) ?? proponerPerfil(perfiles.data, u.por) }));
+
+  // R-I6: la huella es la de la corrida vigente (prefijo) + la del plan canónico (decisiones resueltas, asignaciones, promociones, grupos y vectores).
+  const canon = canonico({
+    anio: ctx.anio,
+    decisiones: plan.decisiones.map((x) => {
+      const v = valores.get(x.doc.id);
+      return {
+        id: x.doc.id,
+        tipo: x.tipo,
+        gml_ids: x.gml_ids,
+        lamina_id: x.lamina_id,
+        nueva: x.lamina_nueva,
+        resolucion: x.resolucion,
+        mal: x.mal_vista,
+        tiendas: v?.tiendas ?? null,
+        d_cierre: v?.d_cierre ?? null,
+        d_siguiente: v?.d_siguiente ?? null,
+        mix: x.mix,
+        eqmix: x.doc.eqmix,
+        nota: notaDecisionImportada(x.doc),
+        autor: x.autor,
+        fecha_origen: x.fecha_origen,
+      };
+    }),
+    ya_importadas: plan.ya_importadas,
+    con_versiones: plan.con_versiones_posteriores,
+    huerfanas: plan.huerfanas.map((h) => [h.id, h.motivo]),
+    crear: plan.crear,
+    reutilizar: plan.reutilizar,
+    movimientos: plan.movimientos.map((m) => [m.gml_id, m.desde, m.hacia, m.rol, m.destino_gml_id]),
+    vaciables: plan.vaciables,
   });
-  if (sim.respuesta) return sim;
-  const gmlAOtras = { ...vistaGmlAOtras(ctx, sim.data), sacados_de_otras: [...new Set(liberar.map((v) => v.gml_id))].sort(), otras_retiradas: retirar };
-  const rolDe = (r: string): RolDecision => (r === "admin" ? "admin" : "planner");
-  // Propuesta de perfil para los usuarios sin asignar: el perfil cuyo nombre (o la parte local del correo) coincide con el identificador del prototipo.
-  const proponer = (por: string): string | null => {
-    const n = normalizarNombre(por);
-    const p = perfiles.data.filter((x) => normalizarNombre(x.nombre ?? "") === n || normalizarNombre(x.email.split("@")[0] ?? "") === n || normalizarNombre((x.nombre ?? "").split(" ")[0] ?? "") === n);
-    return p.length === 1 ? p[0].id : null;
-  };
-  return listo({
-    ctx,
-    anio,
-    ventaDosAnios,
-    liberar: liberar.map((v) => v.id),
-    retirar,
-    plan: resuelto,
-    vista: {
-      ...resuelto.vista,
-      usuarios: resuelto.vista.usuarios.map((u) => ({ ...u, perfil_id: u.perfil_id ?? proponer(u.por) })),
-      perfiles: perfiles.data.map((p) => ({ id: p.id, nombre: (p.nombre ?? "").trim() || p.email, rol: rolDe(p.rol) })),
-      gml_a_otras: gmlAOtras,
-      huella_previa: huella,
+  const huella = `${sha256(vigente.id).slice(0, LARGO_PREFIJO_CORRIDA)}${sha256(canon).slice(0, 64 - LARGO_PREFIJO_CORRIDA)}`;
+  const vista: VistaPreviaDecisionesApi = {
+    anio: ctx.anio,
+    corrida: { id: vigente.id, k_prima: String(vigente.k_prima).slice(0, 7) },
+    decisiones: filas,
+    ya_importadas: plan.ya_importadas,
+    con_versiones_posteriores: plan.con_versiones_posteriores,
+    huerfanas: plan.huerfanas,
+    laminas: {
+      nuevas: plan.crear.length + plan.reutilizar.length,
+      promovidas: plan.movimientos.filter((m) => m.rol === "propio" && m.desde !== null).length,
+      otras_vacias: plan.vaciables.filter((id) => laminas.data.find((l) => l.id === id)?.es_otras),
     },
-  });
+    usuarios,
+    perfiles: asignables,
+    repetida: planImportacionVacio(plan),
+    huella_previa: huella,
+  };
+  return listo({ ctx, plan, valores, motor, filasV2, agrupaciones: ams.data.map((a) => a.id), perfiles: asignables, vista });
 }
 
-/** La tarjeta «GML sin lámina que van a Otras» de la vista previa, con nombre, género y venta. */
-function vistaGmlAOtras(ctx: Ctx, r: ResultadoOtras): Pick<VistaPreviaImportacionApi["gml_a_otras"], "agregar" | "bloqueados" | "otras_nuevas"> {
-  const nodos = new Map(ctx.maestros.nodos.map((n) => [n.id, n]));
-  const fila = (x: { gml_id: string; lamina_id: string; venta: number }): GmlAOtrasApi => {
-    const n = nodos.get(x.gml_id);
-    return { gml_id: x.gml_id, nombre: ctx.maestros.tablero.nombres.linea.get(x.gml_id) ?? n?.nombre ?? x.gml_id, genero: (n && ctx.generos.get(n.genero_id)?.nombre) ?? "", venta: x.venta, lamina_id: x.lamina_id };
-  };
-  return { agregar: r.plan.agregar.map(fila), bloqueados: [...r.plan.bloqueados, ...r.plan.en_lamina_retirada].map(fila), otras_nuevas: r.plan.crear.map((c) => c.id) };
-}
-
-const destinoInvalido = (p: PlanImportacion["destinoInvalido"] & object): Salida<never> =>
-  conflicto(MENSAJES.destino_invalido(p.gml), "destino_invalido", 409, { lamina_id: p.lamina_id, gml: p.gml });
-
-/** `POST /api/mesa/importar/previsualizar` (y `/api/mesa/importar` con `simular`): no escribe nada. */
-export async function previsualizarImportacion(cuerpo: ImportarCuerpo): Promise<Salida<VistaPreviaImportacionApi>> {
-  const p = await preparar(cuerpo);
+/** `POST /api/mesa/importar/previsualizar` (y `/api/mesa/importar` con `simular: true`): no escribe nada. */
+export async function previsualizarDecisiones(cuerpo: ImportarDecisionesCuerpo): Promise<Salida<VistaPreviaDecisionesApi>> {
+  const r = await leerCtx(undefined);
+  if (r.respuesta) return r;
+  const an = revisarAnio(r.data, cuerpo);
+  if (an.respuesta) return an;
+  // El candado se mira ANTES de las lecturas pesadas: con un cálculo en marcha no se carga la base en vano (menor (c) del recheck).
+  if (candadoTomado(r.data.anio)) return ocupado();
+  const p = await preparar(r.data, cuerpo);
   if (p.respuesta) return p;
-  if (p.data.plan.destinoInvalido) return destinoInvalido(p.data.plan.destinoInvalido);
   return listo(p.data.vista);
 }
 
-const numero = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) ? x : 0);
+/** Lo que devuelve `registrar_decision_lamina` cuando no registra, en palabras de la pantalla. */
+function omitida(id: string, data: Record<string, unknown>): ResultadoDecisionesApi["omitidas"][number] {
+  const codigo = String(data.codigo);
+  const detalle = typeof data.detalle === "string" ? data.detalle : null;
+  const texto: Record<string, string> = {
+    sin_corrida: MENSAJES.sin_corrida_importar,
+    gml_fuera_de_lamina: MENSAJES.composicion_cambio,
+    decision_invalida: MENSAJES.decision_invalida(detalle),
+    perfil_no_valido: MENSAJES.perfil_importado_no_valido,
+    nota_requerida: MENSAJES.nota_requerida,
+    lamina_no_encontrada: MENSAJES.lamina_no_encontrada,
+  };
+  if (!(codigo in texto)) console.error(`[mesa] importar decisiones: registrar_decision_lamina devolvió ${codigo} ${detalle ?? ""}`);
+  return { id, motivo: codigo, texto: texto[codigo] ?? MENSAJES.valor_invalido };
+}
 
-/** `POST /api/mesa/importar`: exige la huella de la vista previa y manda todo en una transacción. */
-export async function importarPrototipoMesa(cuerpo: ImportarCuerpo, actor: ActorMesa): Promise<Salida<{ resultado: ResultadoImportacionApi; status: 200 | 201 }>> {
-  const p = await preparar(cuerpo);
-  if (p.respuesta) return p;
-  const { plan, vista, anio, ctx, liberar, retirar } = p.data;
-  if (!cuerpo.huella_previa || cuerpo.huella_previa !== vista.huella_previa) return conflicto(MENSAJES.vista_previa_distinta, "vista_previa_distinta");
-  if (plan.destinoInvalido) return destinoInvalido(plan.destinoInvalido);
-  if (plan.valores.length > MAX_VALORES_IMPORTAR || plan.planLuis.length > MAX_LAMINAS_IMPORTAR) return conflicto(MENSAJE_GRANDE, "demasiado_grande", 413);
-  if (plan.faltanUsuarios.length > 0) return conflicto(MENSAJES.usuarios_sin_perfil, "usuarios_sin_perfil", 409, { usuarios: plan.faltanUsuarios });
-
-  // Sacar de las «Otras» automáticas lo que el archivo reclama (H2), justo antes de la RPC: primero los vínculos y después las «Otras» que se
-  // retiran. No cabe en la transacción de la RPC sin migración: si la RPC fallara después, esos GML quedan sin lámina hasta la próxima lectura de
-  // la mesa, que los vuelve a mandar a su «Otras».
-  const d = db();
-  if (liberar.length > 0) {
-    const l = await cambiarActivoVinculos(d, liberar, false);
-    if (l.error) return fallaBase(l.error, "sacar GML de «Otras líneas menores»");
-  }
-  for (const id of retirar) {
-    const x = await actualizarLamina(d, id, { activo: false });
-    if (x.error) return fallaBase(x.error, "retirar la «Otras líneas menores» automática");
-  }
-  const r = await importarPrototipo(d, {
-    anio,
-    perfil_id: actor.id,
-    usuario_nombre: actor.nombre,
-    laminas: plan.laminas,
-    plan_luis: plan.planLuis,
-    corrida: {
-      k_prima: `${cuerpo.meta.corte.slice(0, 7)}-01`,
-      parametros: {},
-      bloques: ctx.tiendas.bloques,
-      huella: cuerpo.archivo.huella,
-      archivo_prototipo: { nombre: cuerpo.archivo.nombre, corte: cuerpo.meta.corte, huella: cuerpo.archivo.huella },
-      resumen: { valores: plan.valores.length, laminas: new Set(plan.valores.map((v) => v.lamina_id)).size },
-      valores: plan.valores,
-    },
-    decisiones: plan.decisiones,
+/** El cuerpo de `registrar_decision_lamina` de una decisión importada (R-I4); la foto solo en las aprobaciones. */
+function registroDe(
+  p: Preparado,
+  x: DecisionPlan,
+  autor: PerfilAsignableApi,
+  eq: ReturnType<typeof eqmixImportado>,
+  venta: Readonly<Record<string, Readonly<Record<string, VentaTrienal>>>>
+): Record<string, unknown> {
+  const { ctx } = p;
+  const vigente = ctx.vigente;
+  const val = p.valores.get(x.doc.id);
+  if (!vigente || !val) return {};
+  const base = {
+    lamina_id: x.lamina_id,
+    anio: ctx.anio,
+    version_vista: 0,
+    corrida_id: vigente.id,
+    proyeccion_id: null,
+    gml_ids: x.gml_ids,
+    tiendas: val.tiendas,
+    mix: x.mix,
+    eqmix: eq.eqmix,
+    nota: notaDecisionImportada(x.doc),
+    perfil_id: autor.id,
+    usuario_nombre: autor.nombre,
+    rol: autor.rol,
+    fecha_origen: x.fecha_origen,
+  };
+  if (x.tipo !== "aprobacion" || !val.d_cierre || !val.d_siguiente || !val.reparto) return { ...base, tipo: "ajustes" };
+  const g = new Set(x.gml_ids);
+  const valores = p.motor.filter((v) => g.has(v.gml_id));
+  const filas = p.filasV2 ? p.filasV2.filter((f) => g.has(f.gml_id)) : null;
+  const v2 = filas ? vector2Lamina(filas, g, ctx.anio) : null;
+  const aperturas = aperturasDeLamina(ctx.tiendas.aperturas, filas ? v2 : null);
+  const tp = ctx.tiendas.tiendasPorAnio;
+  const cifras = cifrasLamina({ valores, ajustes: { cierre: {}, siguiente: {} }, vector2: filas ? v2 : null, luis: null, aperturas, tiendasActuales: tp });
+  const mi = mixImportado({
+    fijadas: x.mix,
+    agrupaciones: p.agrupaciones,
+    ventaPorGml: new Map(x.gml_ids.map((id) => [id, new Map(Object.entries(venta[id] ?? {}))])),
+    gmlIds: x.gml_ids,
   });
-  // Tras importar (aunque falle a medias no hay medias: es una transacción) los valores de una corrida prototipo pueden haber crecido.
-  vaciarCachesMesa();
-  // Un único violado dentro de la RPC (otra importación o un cambio entre la vista previa y ahora, H3 de QA): la vista previa ya no vale.
-  if (r.error?.code === "23505") return conflicto(MENSAJES.vista_previa_distinta, "vista_previa_distinta");
-  if (r.error) return fallaBase(r.error, "importar el prototipo");
-  if (!r.data) return fallaInterna("importar el prototipo");
-  const codigo = r.data.codigo;
-  if (typeof codigo === "string") {
-    if (codigo === "usuarios_sin_perfil") return conflicto(MENSAJES.usuarios_sin_perfil, "usuarios_sin_perfil", 409, { perfiles: Array.isArray(r.data.perfiles) ? r.data.perfiles : [] });
-    if (codigo === "demasiado_grande" || codigo === "demasiados_valores") return conflicto(MENSAJE_GRANDE, "demasiado_grande", 413);
-    if (codigo === "destino_invalido") return conflicto(MENSAJES.destino_invalido(String(r.data.gml_id ?? "")), "destino_invalido", 409, { lamina_id: r.data.lamina_id ?? null });
-    return fallaInterna(`importar el prototipo: ${codigo}`);
-  }
-  // «Todo GML en una lámina» (2026-12-02): con lo ya importado en la base, los GML del alcance sin lámina van a la «Otras» de su género.
-  const otras = await asegurarGmlEnLaminas(d, { ...entradaOtras(ctx, p.data.ventaDosAnios, ctx.proyecciones.map((x) => x.id)), actor: { id: actor.id, nombre: actor.nombre }, simular: false });
-  if (otras.respuesta) return otras;
-  const c = (r.data.conteos ?? {}) as Record<string, unknown>;
-  const omitidos = Array.isArray(r.data.omitidos) ? (r.data.omitidos as ResultadoImportacionApi["omitidos"]) : [];
-  const repetida = r.data.repetida === true && otras.data.agregados === 0 && otras.data.creadas.length === 0 && liberar.length === 0 && retirar.length === 0;
-  return listo({
-    resultado: {
-      repetida,
-      corrida_id: typeof r.data.corrida_id === "string" ? r.data.corrida_id : null,
-      conteos: {
-        laminas_creadas: numero(c.laminas_creadas),
-        laminas_existentes: numero(c.laminas_existentes),
-        vinculos: numero(c.vinculos),
-        grupos: numero(c.grupos),
-        plan_luis_nuevos: numero(c.plan_luis_nuevos),
-        plan_luis_iguales: numero(c.plan_luis_iguales),
-        plan_luis_reemplazados: numero(c.plan_luis_reemplazados),
-        corrida_creada: c.corrida_creada === true,
-        valores: numero(c.valores),
-        decisiones: numero(c.decisiones),
-        decisiones_ya_importadas: numero(c.decisiones_ya_importadas),
-        gml_a_otras: otras.data.agregados,
-        otras_creadas: otras.data.creadas.length,
-      },
-      omitidos,
-    },
-    status: repetida ? 200 : 201,
+  const foto = fotoDeDecisionImportada({
+    valores,
+    ajustes: val.tiendas,
+    aperturas,
+    tiendasActuales: tp,
+    bloques: ctx.tiendas.bloquesEscritura,
+    gmlIds: x.gml_ids,
+    mixPorGml: mi.porGml,
+    aperturasPorGml: filas ? aperturasPorGml(filas, ctx.anio) : new Map(),
+    eqmixEfectivo: eq.efectivo,
+    fuentes: { cierre: cifras.cierre, siguiente: cifras.siguiente },
+    corrida: { k_prima: String(vigente.k_prima).slice(0, 7), huella: vigente.huella },
+    mixImportado: mi,
+    reparto: val.reparto,
+  });
+  return { ...base, tipo: "aprobacion", d_cierre: val.d_cierre, d_siguiente: val.d_siguiente, foto };
+}
+
+/**
+ * `POST /api/mesa/importar`: exige la huella de la vista previa (misma corrida vigente y mismo plan) y escribe dentro del candado de la mesa, en el
+ * orden de R-I11. Lo que falla al registrar se lista en `omitidas` y no detiene a las demás.
+ */
+export async function importarDecisiones(cuerpo: ImportarDecisionesCuerpo, actor: ActorMesa): Promise<Salida<{ resultado: ResultadoDecisionesApi; status: 200 | 201 }>> {
+  const r = await leerCtx(undefined);
+  if (r.respuesta) return r;
+  const an = revisarAnio(r.data, cuerpo);
+  if (an.respuesta) return an;
+  return conCandadoMesa<{ resultado: ResultadoDecisionesApi; status: 200 | 201 }>(r.data.anio, async () => {
+    const p = await preparar(r.data, cuerpo);
+    if (p.respuesta) return p;
+    const { plan, vista, ctx } = p.data;
+    const previa = cuerpo.huella_previa ?? "";
+    if (previa.slice(0, LARGO_PREFIJO_CORRIDA) !== vista.huella_previa.slice(0, LARGO_PREFIJO_CORRIDA) && previa !== "")
+      return conflicto(MENSAJES.corrida_cambio_importar, "sin_corrida", 409, { corrida_id: ctx.vigente?.id ?? null });
+    if (previa !== vista.huella_previa) return conflicto(MENSAJES.vista_previa_distinta, "vista_previa_distinta");
+    const vacio: ResultadoDecisionesApi = { repetida: true, decisiones: 0, laminas_creadas: 0, promovidos: 0, mal_clasificados: 0, otras_desactivadas: 0, grupos: 0, ya_importadas: plan.ya_importadas.length, omitidas: [] };
+    if (planImportacionVacio(plan)) return listo({ resultado: vacio, status: 200 as const });
+
+    // Autores: cada decisión a importar firma con el perfil asignado (admin o planner activo) a su identificador del prototipo.
+    const porId = new Map(p.data.perfiles.map((x) => [x.id, x]));
+    const elegidos = new Map(cuerpo.usuarios.filter((u) => porId.has(u.perfil_id)).map((u) => [u.por, u.perfil_id]));
+    const faltan = [...new Set(plan.decisiones.map((x) => x.autor).filter((a) => !elegidos.has(a)))].sort();
+    if (faltan.length > 0) return conflicto(MENSAJES.usuarios_sin_perfil, "usuarios_sin_perfil", 409, { usuarios: faltan });
+
+    // R-I5: UNA lectura de la venta por agrupación para todo el archivo, antes de escribir (un 503 no deja nada a medias).
+    const conFoto = [...new Set(plan.decisiones.filter((x) => x.tipo === "aprobacion").flatMap((x) => x.gml_ids))].sort();
+    const venta = await ventaPorAgrupacion(ctx, conFoto);
+    if (venta.respuesta) return venta;
+
+    // (1) Promociones, láminas nuevas y mal clasificados (R-I11), con `moverGml`.
+    const d = db();
+    for (const x of plan.reutilizar) {
+      const u = await actualizarLamina(d, x.lamina_id, { nota: x.nota });
+      if (u.error) return fallaBase(u.error, "anotar la lámina reutilizada");
+    }
+    const m = await moverGml(d, { crear: plan.crear.map((l) => ({ ...l, es_otras: false })), movimientos: plan.movimientos, vaciables: plan.vaciables });
+    if (m.respuesta) return m;
+    if (m.data.conflicto) return conflicto(MENSAJES.conflicto_reintentar, "conflicto_reintentar");
+    const movidos = new Set(m.data.movidos);
+
+    // (2) Grupos de GMLE «por definir» (R-I7) y (3) una decisión por lámina, en orden de id.
+    const resultado: ResultadoDecisionesApi = {
+      ...vacio,
+      repetida: false,
+      laminas_creadas: m.data.creadas.length + plan.reutilizar.length,
+      promovidos: plan.movimientos.filter((x) => x.rol === "propio" && x.desde !== null && movidos.has(x.gml_id)).length,
+      mal_clasificados: plan.movimientos.filter((x) => x.rol === "mal_clasificado" && movidos.has(x.gml_id)).length,
+      otras_desactivadas: m.data.desactivadas.length,
+    };
+    for (const x of plan.decisiones) {
+      let ids = new Map<string, string>();
+      if (Object.keys(x.doc.eqmix).length > 0) {
+        const g = await crearGruposGmle(d, x.lamina_id, gruposDeEqmix(x.doc.eqmix));
+        if (g.error) {
+          console.error("[mesa] importar decisiones: grupos de GMLE", x.lamina_id, g.error.message);
+          resultado.omitidas.push({ id: x.doc.id, motivo: "error_base", texto: MENSAJES.importacion_error_base });
+          continue;
+        }
+        ids = g.data.ids;
+        resultado.grupos += g.data.creados;
+      }
+      const autor = porId.get(elegidos.get(x.autor) ?? "");
+      if (!autor) continue;
+      const reg = await registrarDecision(d, registroDe(p.data, x, autor, eqmixImportado(x.doc.eqmix, ids), venta.data));
+      if (reg.error) {
+        console.error("[mesa] importar decisiones: registrar", x.lamina_id, reg.error.message);
+        resultado.omitidas.push({ id: x.doc.id, motivo: "error_base", texto: MENSAJES.importacion_error_base });
+        continue;
+      }
+      if (!reg.data) return fallaInterna("registrar la decisión importada");
+      if (typeof reg.data.codigo === "string") {
+        // `version_vista = 0`: otra importación la registró a la vez (o ya tenía versiones) → ya importada (R-I6).
+        if (reg.data.codigo === "lamina_cambio") resultado.ya_importadas += 1;
+        else resultado.omitidas.push(omitida(x.doc.id, reg.data));
+        continue;
+      }
+      resultado.decisiones += 1;
+    }
+    console.info(
+      "[mesa]",
+      JSON.stringify({ evento: "decisiones_importadas", anio: ctx.anio, perfil_id: actor.id, archivo: cuerpo.archivo.huella, ...resultado, omitidas: resultado.omitidas.length })
+    );
+    return listo({ resultado, status: 201 as const });
   });
 }

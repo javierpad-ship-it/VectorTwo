@@ -10,6 +10,7 @@ import type {
   EstadoLamina,
   Fuente,
   FotoDecision,
+  MetodoRepartoApi,
   PesosGml,
   TiendasPorAnio,
   ValorParaCifras,
@@ -268,7 +269,25 @@ export function fotoAprobacion(a: {
   };
 }
 
-/** `foto` guardada → `FotoDecision` (lo que falte, vacío). */
+/**
+ * «Importada» (ficha E1c, I4, §2): `origen = 'prototipo'`, o `origen = 'mesa'` con `fecha_origen` (lo que escribe el importador de decisiones), o
+ * una `division` de E3 que copia la `fecha_origen` de su origen. La usan el detalle, Versiones y la idempotencia del importador.
+ */
+export const esImportada = (v: { origen: string; fecha_origen: string | null }): boolean =>
+  v.origen === "prototipo" || ((v.origen === "mesa" || v.origen === "division") && v.fecha_origen !== null);
+
+const lista = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+const metodo = (v: unknown): MetodoRepartoApi | null => (v === "claudio" || v === "venta_12_meses" || v === "partes_iguales" ? v : null);
+
+/** `foto.reparto` de una aprobación importada (E1c, R-I4); `undefined` si no lo trae. */
+function repartoDe(v: unknown): FotoDecision["reparto"] {
+  if (!esObjeto(v) || v.origen !== "importado") return undefined;
+  const aj = esObjeto(v.ajustadas) ? v.ajustadas : {};
+  const me = esObjeto(v.metodo) ? v.metodo : {};
+  return { origen: "importado", ajustadas: { cierre: lista(aj.cierre), siguiente: lista(aj.siguiente) }, metodo: { cierre: metodo(me.cierre), siguiente: metodo(me.siguiente) } };
+}
+
+/** `foto` guardada → `FotoDecision` (lo que falte, vacío; `reparto` solo si lo trae). */
 export function fotoDe(v: unknown): FotoDecision | null {
   if (!esObjeto(v)) return null;
   const vector = esObjeto(v.vector) ? v.vector : {};
@@ -295,7 +314,19 @@ export function fotoDe(v: unknown): FotoDecision | null {
     fuentes_vistas: { cierre: cv(fv.cierre), siguiente: cv(fv.siguiente), aperturas: ap },
     k_prima: typeof v.k_prima === "string" ? v.k_prima : "",
     huella_corrida: typeof v.huella_corrida === "string" ? v.huella_corrida : "",
+    ...(repartoDe(v.reparto) ? { reparto: repartoDe(v.reparto) } : {}),
   };
+}
+
+/**
+ * Tiendas «repartidas al importar» (E1c, §4.3): las del vector de la foto que el prototipo no ajustó, mientras la última versión sea la aprobación
+ * importada. `null` si la foto no trae `reparto` o la última versión no es esa aprobación.
+ */
+export function repartidasAlImportar(foto: FotoDecision | null, ultimaEsLaAprobacion: boolean): { cierre: string[]; siguiente: string[] } | null {
+  const r = foto?.reparto;
+  if (!foto || !r || !ultimaEsLaAprobacion) return null;
+  const fuera = (vector: Record<string, number>, ajustadas: readonly string[]) => Object.keys(vector).filter((t) => !ajustadas.includes(t)).sort();
+  return { cierre: fuera(foto.vector.cierre, r.ajustadas.cierre), siguiente: fuera(foto.vector.siguiente, r.ajustadas.siguiente) };
 }
 
 const igualesObj = (a: Readonly<Record<string, number>>, b: Readonly<Record<string, number>>): boolean => {

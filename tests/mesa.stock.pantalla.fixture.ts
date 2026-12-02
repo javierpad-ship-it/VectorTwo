@@ -31,7 +31,6 @@ export const STOCK: StockLaminaApi = {
   puente: [],
   puente_sin_venta: [],
   rotulo: "Stock hoy (est.): incluye lo recibido en diciembre; no descuenta la venta de diciembre.",
-  aviso_infantil: false,
   total: { stock_hoy: 960, llegadas_dic: 300, llegadas_siguiente: 150, cobertura: 6 },
   notas: ["Hay 40 u de un lote en borrador sin reparto guardado: no se reparten por agrupación."],
 };
@@ -50,13 +49,12 @@ export function detalleConStock(extra: Partial<LaminaDetalleApi> = {}): LaminaDe
   });
 }
 
-/** Lámina infantil con el aviso: llegadas, cobertura y detalle en `null`; el stock sí se muestra. */
+/** Lámina infantil con llegadas, cobertura y detalle en `null` (E1c retiró el aviso de compras sin subgénero: se ven «—», no un aviso). */
 export function detalleInfantil(): LaminaDetalleApi {
   const d = detalleConStock({ grupo: "infantil", genero: "Niños" });
   return {
     ...d,
-    // Como el servidor (servicio-stock): con el aviso infantil, la nota con el mismo texto va en `notas` (la pantalla ya no lo repite en un Alert).
-    stock: { ...STOCK, aviso_infantil: true, total: { stock_hoy: 960, llegadas_dic: null, llegadas_siguiente: null, cobertura: null }, notas: [...STOCK.notas, "Las compras infantiles aún no tienen subgénero en Vector2: no aparecen llegadas."] },
+    stock: { ...STOCK, total: { stock_hoy: 960, llegadas_dic: null, llegadas_siguiente: null, cobertura: null }, notas: [...STOCK.notas] },
     agrupaciones: d.agrupaciones.map((a) => ({ ...a, llegadas_dic: null, llegadas_siguiente: null, cobertura: null, detalle: null })),
   };
 }

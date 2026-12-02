@@ -11,7 +11,6 @@ import { mesCorto, SIN_DATO, textoMix, u, type AgrupacionesVivas, type FilaAgrup
 import {
   coberturaTotalViva,
   coberturaViva,
-  TEXTO_CELDA_INFANTIL,
   TEXTO_SIN_STOCK,
   textoCobertura,
   titulosStock,
@@ -29,7 +28,7 @@ const FIJA = "sticky left-0 z-10 bg-superficie min-w-28";
  * Por agrupación de marca (§4.4.5): todas las agrupaciones activas siempre, venta y participación de tres años, pp, mix de `Y+1` editable (fijada en
  * azul; vacía = se ajusta sola) y sus unidades. Con aprobación vigente y sin editar, el mix y las u son los de la foto (I8) con «Mix base hoy» como
  * referencia. Stock hoy (est.), por llegar a dic, por llegar {Y+1} en adelante y cobertura (§5.6, E1b): las cifras de llegadas abren la ventana flotante
- * con sus líneas de compra; con el aviso infantil, las llegadas dicen «sin subgénero» en vez de ceros. La cobertura sigue a las u en pantalla.
+ * con sus líneas de compra. La cobertura sigue a las u en pantalla.
  */
 export function TablaAgrupaciones({
   d,
@@ -60,11 +59,11 @@ export function TablaAgrupaciones({
   const st = d.stock;
   const tit = titulosStock(Y);
   const conGml = d.gml.length > 1;
-  /** Una celda de llegadas: «—» sin stock, «sin subgénero» con el aviso infantil, la cifra con su ventana si hay líneas. */
+  /** Una celda de llegadas: «—» sin stock, la cifra con su ventana si hay líneas. */
   const llegada = (r: Fila, tramo: TramoLlegadas) => {
     if (st === null) return SIN_DATO;
     const valor = r.tipo === "agrupacion" ? (tramo === "dic" ? r.f.a.llegadas_dic : r.f.a.llegadas_siguiente) : tramo === "dic" ? st.total.llegadas_dic : st.total.llegadas_siguiente;
-    if (valor === null) return st.aviso_infantil ? <span className="text-xs font-medium text-aviso">{TEXTO_CELDA_INFANTIL}</span> : SIN_DATO;
+    if (valor === null) return SIN_DATO;
     const ventana = r.tipo === "agrupacion" ? ventanaAgrupacion(r.f.a, tramo, Y) : ventanaTotal(vivas.filas.map((f) => f.a), tramo, Y);
     const celda = <CeldaLlegadas valor={valor} ventana={ventana} conGml={conGml} />;
     return r.tipo === "total" ? <span className="font-semibold">{celda}</span> : celda;
