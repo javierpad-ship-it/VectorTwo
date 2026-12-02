@@ -29,6 +29,8 @@ Primera entrega (E1a) de la **mesa de decisión del objetivo anual por lámina**
 
 **Seguridad y QA.** Seguridad de la `0044` (`docs/seguridad/auditoria-2026-12-02-0044.md`): cuatro importantes y los menores cerrados antes de aplicar; M-6 y M-8 aceptados como deuda menor. Seguridad del código de E1a (`docs/seguridad/auditoria-2026-12-02-07j-e1a.md`): sin bloqueantes ni importantes; tres menores, de los que queda abierto M-1 (el candado de «Recalcular» es por proceso: vale con una sola instancia en Railway, decisión 197).
 
+**Menores de las pruebas integrales (mismo `0.22.0 · M7 k`).** El login dice «No se pudo iniciar sesión» en vez de quedarse en «Ingresando…» si el cliente de Supabase no se puede crear o la red falla; `Permissions-Policy` ya no lista `bluetooth` (Chromium no lo reconoce y ensuciaba la consola); humo SQL nuevo `scripts/humo-0045.sql` (configuración de `mesa_venta_motor`, cuerpo sin cambios, registro y privilegios).
+
 **Pruebas.** 8 697 pruebas en 399 archivos (2 omitidas), con catorce archivos de prueba nuevos de la mesa (`tests/mesa.*.test.ts`, más dos fixtures y la base falsa de QA); `lint`, `typecheck` y `build` en verde. El hito es la sección W de `docs/pruebas/cowork-checklist.md`; la comparación de Claudio con `engine.py` al mismo corte se hace fuera del repositorio.
 
 ## 0.21.0 · M7 j — 2026-12-02

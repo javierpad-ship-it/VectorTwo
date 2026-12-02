@@ -54,7 +54,13 @@ export function LoginForm() {
     setEnviando(true);
     setError(null);
 
-    const { error: err } = await supabaseBrowser().auth.signInWithPassword({ email, password });
+    // Si el cliente no se puede crear (build sin configuración) o la red falla, se dice en vez de dejar el botón girando.
+    let err: Parameters<typeof mensajeDeLogin>[0] | null;
+    try {
+      ({ error: err } = await supabaseBrowser().auth.signInWithPassword({ email, password }));
+    } catch {
+      err = { message: "" };
+    }
 
     if (err) {
       setEnviando(false);
