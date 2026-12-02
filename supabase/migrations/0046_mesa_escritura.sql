@@ -211,14 +211,17 @@ comment on function public.respuesta_decision_mesa(uuid, boolean) is
 --     `fila_anio` aplicada en el lote deshecho (así `decision_lote_id` solo vuelve a lo que tenía: regla de 07h §5.6). Registro NO objetivo
 --     (el `propuesto` que B2 recalcula): ninguna columna de decisión ni `crecimiento_pct`. Lista fija de claves: la misma de 07g y la 0042
 --     (26 columnas). En `mesa`, el registro debe ser de una lámina `escrita` o `escrita_parcial` del lote y de una fila de un GML activo de
---     esa lámina (R26).
+--     esa lámina (R26). En `revertir_mesa`, TODO registro (objetivo o no: también el `Y+1` base que B2 recalcula) debe tener una línea
+--     `fila_anio` `aplicada` en el lote deshecho con su misma `fila_clave` y `anio` (si no, MD011; auditoría de seguridad, menor 2): deshacer
+--     solo vuelve a tocar lo que el lote deshecho tocó, no cualquier registro activo de la proyección. El GML va dentro de `fila_clave`
+--     (`…|<gml_id>|…`), así que la misma `fila_clave` es el mismo GML; `gm_clave` no se compara (TypeScript lo manda vacío).
 --   * `rechazo` (solo `revertir_mesa`): lo que TypeScript ya vio cambiado después (`cambiada_despues`) o ya no está (`fila_inactiva`): se
 --     guarda la línea con ese `resultado` y no se escribe. Un rechazo se identifica por `(fila_clave, anio)` (único en el lote), no por `id`:
 --     una fila desactivada no tiene registro activo que nombrar, así que su `id` puede repetirse o ser el de la fila; la línea guarda el
 --     `fila_id` de la fila con esa `fila_clave` en la proyección. En `mesa` no hay rechazos por registro: la lámina entera se omite antes.
 --   * Totales de tienda: en `mesa`, `decidido` no nulo y `origen = 'manual'` (`moverTotalTienda`, `max(D + Δ, Σ fijadas)`, lo calcula
---     TypeScript); en `revertir_mesa`, lo que calcule TypeScript (`max(D'' , Σ fijadas)`), pero solo de un (tienda, año) que el lote
---     deshecho movió.
+--     TypeScript); en `revertir_mesa`, lo que calcule TypeScript (`max(D'' , Σ fijadas)`), pero solo de un (tienda, año) con una línea
+--     `tienda` `aplicada` en el lote deshecho (si no, MD011 en la pasada 1, que es donde se lee la tienda y el año del total).
 --
 -- PASOS (el orden importa; mismo esqueleto que la 0042):
 --   1. Validación de forma (MD011) de todo el payload, antes de bloquear nada.
@@ -272,7 +275,9 @@ comment on function public.respuesta_decision_mesa(uuid, boolean) is
 --   MD010 meses_no_cuadran: <fila_clave>#<anio>    MD011 payload_invalido: <motivo>    MD012 registro_no_escrito
 --   Tras QA y seguridad: una línea `adoptada` de una decisión que ya tiene una línea `escrita` o `adoptada` en un lote `mesa` no deshecho de la
 --   proyección da MD007 `cambio_concurrente: ya_adoptada` (dos adopciones simultáneas no duplican el lote); un registro con `rechazo` en
---   `revertir_mesa` debe ser una línea `aplicada` del lote deshecho (MD011); los autores de `mesa_copiada` se miran solo en el año del lote.
+--   `revertir_mesa` debe ser una línea `aplicada` del lote deshecho (MD011), y lo mismo todo registro objetivo o no objetivo y todo total
+--   de tienda de `revertir_mesa` (menor 2: un payload armado no puede mover `propuesto`, `meses`… de un registro ni un total que el lote
+--   deshecho no tocó); los autores de `mesa_copiada` se miran solo en el año del lote.
 --   `40P01`, `55P03` y `57014` los traduce TypeScript a `409 conflicto_reintentar`. Un `23505` concurrente sobre el id del lote se traduce
 --   aquí (subtransacción), como en la 0042.
 create or replace function public.aplicar_decision_mesa(p jsonb)
@@ -484,6 +489,16 @@ begin
     end if;
     if v_tipo = 'mesa' and not (coalesce(v_r ->> 'lamina_id', '') = any (v_escritas)) then
       raise exception 'payload_invalido: el registro no es de una lamina escrita del lote' using errcode = 'MD011';
+    end if;
+    if v_tipo = 'revertir_mesa' and not exists (
+      select 1 from public.proyeccion_lote_filas lf
+       where lf.lote_id = v_deshace
+         and lf.objetivo = 'fila_anio'
+         and lf.fila_clave = v_r ->> 'fila_clave'
+         and lf.anio = v_ranio
+         and lf.resultado = 'aplicada'
+    ) then
+      raise exception 'payload_invalido: el registro no lo escribio el lote deshecho' using errcode = 'MD011';
     end if;
     v_set := coalesce(v_r -> 'set', '{}'::jsonb);
     if jsonb_typeof(v_set) <> 'object' then
@@ -813,6 +828,7 @@ begin
            and lf.objetivo = 'tienda'
            and lf.tienda_id = v_ti.tienda_id
            and lf.anio = v_ti.anio
+           and lf.resultado = 'aplicada'
       ) then
         raise exception 'payload_invalido: el lote deshecho no movio ese total de tienda' using errcode = 'MD011';
       end if;

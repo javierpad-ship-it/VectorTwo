@@ -599,6 +599,7 @@ async function deshacerUnLote(lote: LoteMesaCabeceraDb, proyeccionId: string, re
   const lineas: LineaLoteMesaDb[] = lineasR.data;
   const deRegistro = lineas.filter((l) => l.objetivo === "fila_anio" && l.resultado === "aplicada");
   const objetivos = deRegistro.filter((l) => !esLineaB2(l));
+  const tocadas = new Set(deRegistro.map((l) => `${l.fila_clave}#${l.anio}`));
   const gmlIds = [...new Set(deRegistro.map((l) => l.fila_clave.split("|")[1] ?? "").filter((g) => g !== ""))].sort(porTexto);
   const m7 = await contextoM7(p, gmlIds);
   if (m7.respuesta) return m7;
@@ -676,7 +677,9 @@ async function deshacerUnLote(lote: LoteMesaCabeceraDb, proyeccionId: string, re
         const r = registroModeloDe(m, anio);
         if (!a || !a.activo || !r) continue;
         const x = rest(f, anio);
-        const esB2 = !x && f.tienda_id === null && anio === Y + 1 && b2 && !rechazadas.has(`${f.clave}#${anio}`);
+        // El `Y+1` base de B2 solo se manda si el lote deshecho lo escribió (línea `fila_anio` aplicada): la base rechaza con MD011 cualquier
+        // registro de `revertir_mesa` que el lote deshecho no tocó (seguridad, menor 2).
+        const esB2 = !x && f.tienda_id === null && anio === Y + 1 && b2 && !rechazadas.has(`${f.clave}#${anio}`) && tocadas.has(`${f.clave}#${anio}`);
         if (!x && !esB2) continue;
         if (!mesesCuadran(r)) {
           console.error(`[mesa] deshacer: meses que no cuadran en ${f.clave}#${anio}`);

@@ -15,6 +15,7 @@
 --   * deshacer (`revertir_mesa`): restaura `anterior` exacto (incluido el manual de Planner B), lo cambiado después queda
 --     `cambiada_despues`, los totales de tienda vuelven, la lámina queda `deshecha`, dos veces -> MD005; una fila desactivada queda
 --     `fila_inactiva` (rechazos identificados por `fila_clave` y año, con el `fila_id` buscado por clave);
+--     seguridad (menor 2): un registro no objetivo o un total de tienda que el lote deshecho no tocó -> MD011;
 --   * MD008 por composición (la aprobación vigente ya no es la composición activa de la lámina: falta o sobra un GML) y `escrita_parcial`;
 --   * tras la QA final: `proyecciones.copiada_de_id`; `mesa_copiada` solo en una copia y con `decidido_at` anterior a su creación (una fila con la
 --     nota de la mesa fijada a mano después, o en una proyección que no es copia, es ajena: MD009 para un planner); las tandas de una escritura
@@ -685,6 +686,25 @@ insert into res values
 insert into r (caso, ok) values
   ('deshacer con un rechazo de un registro que el lote deshecho no escribio -> MD011',
     (select v ->> 'error' = 'MD011' from res where k = 'rev_rechazo_ajeno'));
+-- Seguridad (menor 2): en revertir_mesa, (a) un registro NO objetivo que el lote deshecho no escribió (G2 Valor 2027, de otra lámina) con
+-- un `propuesto` armado, y (b) un total de tienda que el lote deshecho no movió (deshacer L5, que no tocó totales, mandando el de T4, que
+-- sí movió el lote de L1) -> MD011, y nada escrito.
+insert into res values
+  ('rev_no_obj_ajeno', pg_temp.md(pg_temp.p_rev(pg_temp.id(46351), pg_temp.regs_rev() || jsonb_build_array(
+     pg_temp.reg('H46-G2-V', 2027, '{"propuesto": 1}'::jsonb, false, null) - 'lamina_id' - 'valor_esperado')))),
+  ('rev_tienda_ajena', pg_temp.md(jsonb_build_object(
+     'lote', pg_temp.lote(pg_temp.id(46352), 'revertir_mesa', 46902, jsonb_build_object('deshace_lote_id', pg_temp.id(46203))),
+     'registros', '[]'::jsonb,
+     'tiendas', jsonb_build_array(pg_temp.ti('00000000-0000-4000-8000-000000046601', 3000)))));
+insert into r (caso, ok) values
+  ('deshacer con un registro no objetivo que el lote deshecho no escribio -> MD011 y nada escrito',
+    (select v ->> 'error' = 'MD011' and v ->> 'msg' like '%no lo escribio el lote deshecho%' from res where k = 'rev_no_obj_ajeno')
+    and not exists (select 1 from proyeccion_lotes where id = pg_temp.id(46351))
+    and (pg_temp.a('H46-G2-V', 2027)).propuesto = 600),
+  ('deshacer con un total de tienda que el lote deshecho no movio -> MD011 y nada escrito',
+    (select v ->> 'error' = 'MD011' and v ->> 'msg' like '%no movio ese total de tienda%' from res where k = 'rev_tienda_ajena')
+    and not exists (select 1 from proyeccion_lotes where id = pg_temp.id(46352))
+    and (select decidido = 3081 from proyeccion_tiendas where id = pg_temp.id(46601)));
 -- Dos rechazos fila_inactiva con el MISMO id (la fila desactivada no tiene registro activo que nombrar): ya no es MD011 «un registro aparece dos
 -- veces»; la validación pasa y este payload cae después en MD007 (Mid Value 2027 cambiado sin marcar), así que nada se escribe.
 insert into res values
