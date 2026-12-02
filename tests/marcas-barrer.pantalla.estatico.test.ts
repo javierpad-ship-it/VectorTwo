@@ -125,10 +125,10 @@ describe("estructura de la pantalla /planificacion/marcas-barrer", () => {
 describe("menú y acceso por rol", () => {
   const link = NAV_SECTIONS.flatMap((s) => s.links).find((l) => l.href === "/planificacion/marcas-barrer");
 
-  it("«Marcas al barrer por GML» está en Planificación, sin pendiente", () => {
+  it("«Marcas al barrer por GML» está en Planificación · Proyección en detalle (07j §4.8), sin pendiente", () => {
     expect(link?.label).toBe("Marcas al barrer por GML");
     expect(link?.pendiente).toBeUndefined();
-    expect(NAV_SECTIONS.find((s) => s.links.includes(link!))?.title).toBe("Planificación");
+    expect(NAV_SECTIONS.find((s) => s.links.includes(link!))?.title).toBe("Planificación · Proyección en detalle");
   });
 
   it("admin y planner la ven y entran; el comprador no la ve ni entra por URL", () => {

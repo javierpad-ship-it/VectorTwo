@@ -16,14 +16,13 @@ import {
   planLamina,
   registrosQueCambian,
   traducirCodigoMesa,
-  type AvisoEscritura,
-  type BloquePlan,
   type ClaseLaminaEscritura,
   type CodigoRechazoMesa,
   type GmlLamina,
   type RegistroEscritura,
 } from "./escritura";
 import type { AdoptarCuerpo, SimularEscrituraCuerpo } from "./esquemas";
+import type { LaminaPlanApi, PlanEscrituraApi } from "./tipos-api";
 import { mezclaMundos } from "./laminas";
 import { db, fallaBase, fallaInterna, leerCtx, versionDe, type ActorMesa } from "./servicio";
 import { historialApi, leerEscrituras, type LoteMesaApi } from "./servicio-escritura";
@@ -44,44 +43,9 @@ const MENSAJES_RECHAZO: Record<CodigoRechazoMesa, string> = {
   sin_aprobacion: "no tiene una aprobación vigente.",
 };
 
-// ─── Contrato de la simulación (para la pantalla) ───
+// ─── Contrato de la simulación (para la pantalla): vive en `tipos-api.ts`, que la pantalla también importa ───
 
-export type LaminaPlanApi = {
-  lamina_id: string;
-  titulo: string;
-  clase: ClaseLaminaEscritura;
-  /** Aprobación vigente que se escribiría (id y versión). */
-  decision_id: string;
-  version: number;
-  /** Versión con que ya se escribió o adoptó en esta proyección (`null` si nunca). */
-  escrita_con_version: number | null;
-  rechazo: { codigo: CodigoRechazoMesa; mensaje: string } | null;
-  avisos: AvisoEscritura[];
-  bloques: BloquePlan[];
-  /** Registros que cambian (los que se escribirían). */
-  registros_a_escribir: number;
-  /** Registros con más de ±1 u de diferencia con lo aprobado (§5.8). */
-  filas_distintas: number;
-  manual: { propias: number; mesa_copiada: number; ajenas: { nombre: string; filas: number; unidades: number }[] };
-  /** Planner con filas ajenas: la lámina queda «omitida: tiene cifras fijadas por otra persona». */
-  omitida_manual_ajeno: boolean;
-  valor_siguiente: number;
-  huella: string;
-};
-
-export type PlanEscrituraApi = {
-  proyeccion: { id: string; nombre: string; calculado_at: string | null };
-  anio: number;
-  laminas: LaminaPlanApi[];
-  resumen: Record<ClaseLaminaEscritura, number>;
-  tandas: { laminas: string[]; registros: number }[];
-  /** Hay un GML de más de 2 000 registros: esa lámina no se puede escribir de una vez. */
-  excede: { lamina_id: string; gml_id: string; registros: number } | null;
-  huella_simulacion: string;
-  /** Huella de TODAS las adoptables: la que manda «Adoptar todas» en `huella_simulacion`. */
-  huella_adopcion: string | null;
-  puede_sobrescribir_ajeno: boolean;
-};
+export type { LaminaPlanApi, PlanEscrituraApi };
 
 // ─── Hechos ───
 
@@ -263,7 +227,7 @@ export async function simularEscritura(cuerpo: SimularEscrituraCuerpo, actor: Ac
     anio: e.data.Y,
     laminas,
     resumen,
-    tandas: t.tandas.map((x) => ({ laminas: [...new Set(x.unidades.map((u) => u.lamina_id))], registros: x.registros })),
+    tandas: t.tandas.map((x) => ({ laminas: [...new Set(x.unidades.map((u) => u.lamina_id))], registros: x.registros, unidades: x.unidades.map((u) => ({ ...u })) })),
     excede: t.excede,
     huella_simulacion: huellaDe(laminas),
     huella_adopcion: adoptables.length > 0 ? huellaDe(adoptables) : null,

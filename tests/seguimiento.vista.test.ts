@@ -493,10 +493,10 @@ describe("07i §4.3 · aviso fuera de la página", () => {
 });
 
 describe("07i §4.1 · menú", () => {
-  it("«Seguimiento mensual» va justo después de «Proyección de unidades», sin pendiente, solo para admin y planner", () => {
-    const planificacion = NAV_SECTIONS.find((s) => s.title === "Planificación");
+  it("«Seguimiento mensual» va justo después de «Mesa de decisión anual» en Planificación · Decidir (07j §4.8), sin pendiente, solo para admin y planner", () => {
+    const planificacion = NAV_SECTIONS.find((s) => s.title === "Planificación · Decidir");
     const hrefs = planificacion?.links.map((l) => l.href) ?? [];
-    expect(hrefs.indexOf("/planificacion/seguimiento")).toBe(hrefs.indexOf("/planificacion/proyeccion") + 1);
+    expect(hrefs.indexOf("/planificacion/seguimiento")).toBe(hrefs.indexOf("/planificacion/mesa") + 1);
     const l = planificacion?.links.find((x) => x.href === "/planificacion/seguimiento");
     expect(l?.label).toBe("Seguimiento mensual");
     expect(l?.pendiente).toBeUndefined();

@@ -8,8 +8,9 @@ import { DataTable } from "@/components/ui/data-table";
 import { Switch } from "@/components/ui/switch";
 import { fechaCorta } from "@/components/direccion/formato";
 import type { ErrorAccion } from "../proyeccion/use-proyeccion";
-import type { LaminaDetalleApi } from "@/lib/mesa/tipos-api";
+import type { EstadoEscritura, LaminaDetalleApi } from "@/lib/mesa/tipos-api";
 import { BloqueDecision } from "./bloque-decision";
+import { badgeEscritura } from "./vista-escritura";
 import { GraficoTiendas } from "./grafico-tiendas";
 import { TablaAgrupaciones } from "./tabla-agrupaciones";
 import { TablaTiendas } from "./tabla-tiendas";
@@ -71,6 +72,8 @@ export function Lamina({
   onRecalcular,
   onCerrarError,
   onCerrarMensaje,
+  escritura = null,
+  onEscribir = null,
 }: {
   d: LaminaDetalleApi;
   c: LaminaCalculada;
@@ -102,7 +105,12 @@ export function Lamina({
   onRecalcular: (() => void) | null;
   onCerrarError: () => void;
   onCerrarMensaje: () => void;
+  /** E2 (§4.3): estado de escritura de la lámina en la proyección mirada. */
+  escritura?: EstadoEscritura | null;
+  /** E2 (§4.7): «Escribir en Vector2» (simula y abre la vista previa). `null` si no está aprobada o no hay proyección en trabajo. */
+  onEscribir?: (() => void) | null;
 }) {
+  const escrita = badgeEscritura(escritura);
   const grupo = GRUPOS.find((g) => g.id === d.grupo)?.label ?? d.grupo;
   const aprobadaEl = d.aprobacion_vigente ? fechaCorta(d.aprobacion_vigente.fecha_origen ?? d.aprobacion_vigente.at) : null;
   /** «Comparar con la corrida vigente» se ofrece con aprobación vigente y una corrida que no es la vigente (la importada, la de la foto). */
@@ -153,6 +161,16 @@ export function Lamina({
             </ul>
           )}
           {d.solo_lectura && <Badge tono="neutro">solo lectura</Badge>}
+          {(escrita || onEscribir) && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-borde pt-2">
+              {escrita && <Badge tono={escrita.tono}>{escrita.texto}</Badge>}
+              {onEscribir && (
+                <Button variante="secundario" className="h-11! px-5!" onClick={onEscribir} disabled={ocupado}>
+                  Escribir en Vector2
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </Card>
 

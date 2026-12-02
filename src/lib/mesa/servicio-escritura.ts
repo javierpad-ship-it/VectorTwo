@@ -1,7 +1,7 @@
 import { fallaDb, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { leerLineasLaminaMesa, leerLotesMesa, type LineaLaminaDb, type LoteMesaDb } from "./consultas";
 import { estadoEscrituraDe } from "./escritura";
-import type { EstadoEscritura } from "./tipos-api";
+import type { EstadoEscritura, LoteMesaApi } from "./tipos-api";
 
 /**
  * Lecturas de la escritura de la mesa (07j E2, §4.3 y §3.2 `GET /api/mesa/escrituras`): el estado de escritura de cada lámina en una proyección
@@ -42,19 +42,7 @@ export function estadosPorLamina(e: EscriturasProyeccion, anio: number, versionV
   return salida;
 }
 
-export type LoteMesaApi = {
-  id: string;
-  tipo: "mesa" | "revertir_mesa";
-  deshace_lote_id: string | null;
-  /** Este lote `mesa` ya se deshizo. */
-  deshecho: boolean;
-  confirmacion_id: string;
-  created_at: string;
-  usuario_nombre: string | null;
-  anio: number;
-  resumen: unknown;
-  laminas: { lamina_id: string; version: number | null; resultado: string; valor: number | null }[];
-};
+export type { LoteMesaApi };
 
 /** Historial (`GET /api/mesa/escrituras?proyeccion=`), más reciente primero. */
 export function historialApi(e: EscriturasProyeccion): LoteMesaApi[] {

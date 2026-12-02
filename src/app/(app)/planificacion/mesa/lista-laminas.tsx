@@ -6,6 +6,7 @@ import { Chips, type ChipItem } from "@/components/ui/chips";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Select } from "@/components/ui/form";
 import type { LaminaResumenApi } from "@/lib/mesa/tipos-api";
+import { badgeEscritura } from "./vista-escritura";
 import { chipEstado, ESTADOS_FILTRO, ETIQUETA_ESTADO_FILTRO, hayFiltrosLista, lineaCifrasItem, type EstadoFiltro, type FiltrosMesa } from "./vista";
 
 /**
@@ -73,6 +74,7 @@ export function ListaLaminas({
         <ul className="divide-y divide-borde overflow-hidden rounded-lg border border-borde bg-superficie">
           {laminas.map((l) => {
             const chip = chipEstado(l.estado);
+            const escrita = badgeEscritura(l.escritura);
             const activa = l.id === filtros.lamina;
             return (
               <li key={l.id}>
@@ -84,7 +86,10 @@ export function ListaLaminas({
                 >
                   <span className="flex items-start justify-between gap-2">
                     <span className="min-w-0 break-words text-sm font-medium text-tinta">{l.titulo}</span>
-                    <Badge tono={chip.tono}>{chip.texto}</Badge>
+                    <span className="flex shrink-0 flex-col items-end gap-1">
+                      <Badge tono={chip.tono}>{chip.texto}</Badge>
+                      {escrita && <Badge tono={escrita.tono}>{escrita.texto}</Badge>}
+                    </span>
                   </span>
                   <span className="mt-0.5 block text-xs text-tinta-suave">{l.es_otras ? "Otras líneas menores" : (l.mundo ?? "—")}</span>
                   <span className="mt-0.5 block font-mono text-xs tabular-nums text-tinta">{lineaCifrasItem(l, anio)}</span>

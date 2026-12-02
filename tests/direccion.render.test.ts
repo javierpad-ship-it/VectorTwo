@@ -105,7 +105,7 @@ describe("dónde vive y quién la ve", () => {
     const l = NAV_SECTIONS.flatMap((s) => s.links).find((x) => x.href === "/planificacion/aprobacion-direccion");
     expect(l?.label).toBe("Aprobación de dirección");
     expect(l?.pendiente).toBeUndefined();
-    expect(NAV_SECTIONS.find((s) => s.links.includes(l!))?.title).toBe("Planificación");
+    expect(NAV_SECTIONS.find((s) => s.links.includes(l!))?.title).toBe("Planificación · Decidir");
     for (const rol of ["admin", "planner"] as const) {
       expect(seccionesVisibles(rol).flatMap((s) => s.links).some((x) => x.href === "/planificacion/aprobacion-direccion")).toBe(true);
       expect(puedeVerRuta(rol, "/planificacion/aprobacion-direccion")).toBe(true);

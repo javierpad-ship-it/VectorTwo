@@ -341,7 +341,7 @@ describe("menú y acceso por rol", () => {
     expect(esActivo("/compras/registro", item!)).toBe(false);
   });
 
-  it("el menú sigue en el orden fijado: Inicio, Compras, Planificación, Maestros, Administración", () => {
-    expect(NAV_SECTIONS.map((s) => s.title)).toEqual(["General", "Compras", "Planificación", "Maestros", "Administración"]);
+  it("el menú sigue en el orden fijado: Inicio, Compras, Planificación (sus tres grupos de 07j §4.8, juntos), Maestros, Administración", () => {
+    expect(NAV_SECTIONS.map((s) => s.title)).toEqual(["General", "Compras", "Planificación · Decidir", "Planificación · Proyección en detalle", "Planificación · Datos", "Maestros", "Administración"]);
   });
 });
