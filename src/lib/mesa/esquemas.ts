@@ -381,6 +381,16 @@ export const decisionPrototipo = z
 /** El documento tal como lo manda el navegador (claves de año por patrón). */
 export type DocumentoDecision = z.input<typeof decisionPrototipo>;
 
+/** El primer id que se repite en la lista, o `null` (los valores del importador se guardan por id de decisión: uno repetido mezclaría dos láminas). */
+function idRepetido(ids: readonly string[]): string | null {
+  const vistos = new Set<string>();
+  for (const id of ids) {
+    if (vistos.has(id)) return id;
+    vistos.add(id);
+  }
+  return null;
+}
+
 /**
  * `POST /api/mesa/importar` y `/previsualizar` (§3.2). `asignaciones` manda sobre la resolución automática: `gmls = null` = no importar; un solo
  * `propio` (el GML de la lámina) y, si va, un `mal_clasificado` (destino = ese propio). Sin asignación, el servidor aplica la resolución y [D9].
@@ -393,7 +403,11 @@ export const importarDecisionesSchema = z.strictObject(
     decisiones: z
       .array(decisionPrototipo)
       .min(1, "El archivo no trae decisiones.")
-      .max(MAX_LAMINAS_IMPORTAR, `Se importan hasta ${MAX_LAMINAS_IMPORTAR} decisiones a la vez.`),
+      .max(MAX_LAMINAS_IMPORTAR, `Se importan hasta ${MAX_LAMINAS_IMPORTAR} decisiones a la vez.`)
+      .superRefine((ds, c) => {
+        const rep = idRepetido(ds.map((d) => d.id));
+        if (rep !== null) c.addIssue({ code: "custom", message: `Hay dos decisiones con el id «${rep}»: cada decisión va una sola vez.` });
+      }),
     /** `por ∪ ajustado_por` → perfil admin o planner. */
     usuarios: z.array(z.strictObject({ por: z.string().max(64), perfil_id: uuid }, estricto)).max(20),
     asignaciones: z
@@ -413,6 +427,10 @@ export const importarDecisionesSchema = z.strictObject(
         )
       )
       .max(MAX_LAMINAS_IMPORTAR)
+      .superRefine((as, c) => {
+        const rep = idRepetido(as.map((a) => a.decision_id));
+        if (rep !== null) c.addIssue({ code: "custom", message: `Hay dos asignaciones para la decisión «${rep}»: cada decisión se asigna una sola vez.` });
+      })
       .default([]),
   },
   estricto

@@ -337,7 +337,13 @@ export async function importarDecisiones(cuerpo: ImportarDecisionesCuerpo, actor
   const an = revisarAnio(r.data, cuerpo);
   if (an.respuesta) return an;
   return conCandadoMesa<{ resultado: ResultadoDecisionesApi; status: 200 | 201 }>(r.data.anio, async () => {
-    const p = await preparar(r.data, cuerpo);
+    // El contexto (y su corrida vigente) se relee DENTRO del candado: un «Recalcular Claudio» que terminó entre la primera lectura y el candado
+    // cambia la vigente, y la huella vieja da `409 sin_corrida` sin escribir nada (R-I9), en vez de promover láminas y fallar al registrar.
+    const rc = await leerCtx(undefined);
+    if (rc.respuesta) return rc;
+    const an2 = revisarAnio(rc.data, cuerpo);
+    if (an2.respuesta) return an2;
+    const p = await preparar(rc.data, cuerpo);
     if (p.respuesta) return p;
     const { plan, vista, ctx } = p.data;
     const previa = cuerpo.huella_previa ?? "";

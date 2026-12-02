@@ -56,7 +56,21 @@ vi.mock("@/lib/arbol/consultas", async () => {
     leerTodo: async () => ({ data: [], error: null }),
   };
 });
-vi.mock("@/lib/mesa/consultas", async () => (await import("./mesa.qa.mundo")).consultasFalsas);
+/** Gancho de un solo uso sobre la lectura de corridas (para colar un «Recalcular Claudio» entre la primera lectura del importe y su candado). */
+const ganchoCorridas = vi.hoisted(() => ({ una: null as null | (() => Promise<void>) }));
+vi.mock("@/lib/mesa/consultas", async () => {
+  // Se envuelve en el mismo objeto (no una copia): otras pruebas de este archivo cambian funciones de `consultasFalsas` sobre la marcha.
+  const f = (await import("./mesa.qa.mundo")).consultasFalsas;
+  const leerCorridas = f.leerCorridasDelAnio;
+  f.leerCorridasDelAnio = async (...a: Parameters<typeof leerCorridas>) => {
+    const r = await leerCorridas(...a);
+    const g = ganchoCorridas.una;
+    ganchoCorridas.una = null;
+    if (g) await g();
+    return r;
+  };
+  return f;
+});
 vi.mock("@/lib/mesa/servicio-stock", async (original) => ({ ...(await original<object>()), leerContextoStock: async () => ({ data: null, respuesta: null }) }));
 
 const { base, reiniciar, NODOS, GEN_M, G1, G5, T1, T2, T3, T4, T5, USUARIOS, sha } = await import("./mesa.qa.mundo");
@@ -106,6 +120,7 @@ const vigente = () => base.corridas.find((c) => c.origen === "motor" && c.activo
 const suma = (o: Record<string, number>, ids?: string[]) => Object.entries(o).reduce((s, [k, v]) => s + (ids && !ids.includes(k) ? 0 : v), 0);
 
 beforeEach(() => {
+  ganchoCorridas.una = null;
   reiniciar("mesa");
   vaciarCachesMesa();
   lecturasVenta.gml = [];
@@ -314,6 +329,34 @@ describe("importar (R47, R48, R50, R51)", () => {
     const c = await importar(h);
     expect([c.s, c.j.codigo]).toEqual([409, "sin_corrida"]);
     expect(base.decisiones).toEqual([]);
+  });
+
+  it("un «Recalcular Claudio» que termina entre la primera lectura y el candado → 409 sin_corrida sin escribir nada (R-I9)", async () => {
+    await prepararMesa();
+    const vp = await previa();
+    const h = vp.j.data.huella_previa as string;
+    const laminasAntes = base.laminas.map((l) => [l.id, l.activo]);
+    const vinculosAntes = base.vinculos.map((v) => [v.id, v.lamina_id, v.activo]);
+    // La primera lectura de corridas del importe ve la vigente vieja; justo después termina otra corrida (con otros parámetros).
+    ganchoCorridas.una = async () => {
+      expect((await leer(await postCorridas(pedir("/api/mesa/corridas", { anio: 2026, parametros: { ritmo_min: 0.9 } })))).s).toBe(201);
+      vaciarCachesMesa();
+    };
+    const c = await importar(h);
+    expect(ganchoCorridas.una).toBeNull();
+    expect([c.s, c.j.codigo]).toEqual([409, "sin_corrida"]);
+    expect(base.decisiones).toEqual([]);
+    expect(base.laminas.map((l) => [l.id, l.activo])).toEqual(laminasAntes);
+    expect(base.vinculos.map((v) => [v.id, v.lamina_id, v.activo])).toEqual(vinculosAntes);
+  });
+
+  it("dos decisiones con el mismo id → 400 desde el esquema, antes de leer la base", async () => {
+    await prepararMesa();
+    const a = DOCUMENTOS.find((d) => d.id === "polos-alfa-v1")!;
+    const b = { ...DOCUMENTOS.find((d) => d.id === "h-casacas-urbano")!, id: "polos-alfa-v1" };
+    const r = await leer(await postPrevia(pedir("/api/mesa/importar/previsualizar", cuerpo({ decisiones: [a, b] }))));
+    expect(r.s).toBe(400);
+    expect(JSON.stringify(r.j)).toMatch(/dos decisiones con el id «polos-alfa-v1»/);
   });
 
   it("importa el archivo: láminas, promociones, [D9], grupos y una versión por lámina que cita la vigente con fecha_origen; segunda pasada no escribe nada", async () => {

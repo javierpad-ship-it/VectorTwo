@@ -231,6 +231,29 @@ describe("decisionPrototipo: claves de año por patrón (R-I10)", () => {
     expect(importarDecisionesSchema.safeParse({ ...base, asignaciones: [{ decision_id: "h-x", gmls: [{ gml_id: g, rol: "propio" }, { gml_id: h, rol: "mal_clasificado" }] }] }).success).toBe(true);
     expect(importarDecisionesSchema.safeParse({ ...base, otra: 1 }).success).toBe(false);
   });
+  it("el cuerpo: ids de decisión y de asignación únicos (los valores se guardan por id: uno repetido mezclaría dos láminas)", () => {
+    const base = { simular: true, archivo: { nombre: "d.json", huella: "a".repeat(64) }, usuarios: [] };
+    const rep = importarDecisionesSchema.safeParse({
+      ...base,
+      decisiones: [
+        { id: "h-a", titulo: "POLOS", d26: { val: 100 }, d27: { tiendas: 90, benavides: 10, val: 100 } },
+        { id: "h-a", titulo: "JEAN", d26: { val: 900 }, d27: { tiendas: 900, benavides: 0, val: 900 } },
+      ],
+    });
+    expect(rep.success).toBe(false);
+    if (!rep.success) expect(rep.error.issues.map((i) => i.message)).toContain("Hay dos decisiones con el id «h-a»: cada decisión va una sola vez.");
+    const g = "00000000-0000-4000-8000-000000000001";
+    const asig = importarDecisionesSchema.safeParse({
+      ...base,
+      decisiones: [{ id: "h-a", ...APROB }],
+      asignaciones: [
+        { decision_id: "h-a", gmls: null },
+        { decision_id: "h-a", gmls: [{ gml_id: g, rol: "propio" }] },
+      ],
+    });
+    expect(asig.success).toBe(false);
+    if (!asig.success) expect(asig.error.issues.map((i) => i.message)).toContain("Hay dos asignaciones para la decisión «h-a»: cada decisión se asigna una sola vez.");
+  });
 });
 
 describe("validarDocumento (R-I3, R-I4)", () => {
@@ -327,6 +350,36 @@ describe("planImportacion (R-I2, R-I6, R-I8)", () => {
     expect(entrada({ asignaciones: [{ decision_id: "zz", gmls: null }] }).asignacion_invalida).toMatch(/no corresponde/);
     expect(entrada({ asignaciones: [{ decision_id: "a", gmls: [{ gml_id: "h-u-viejo", rol: "propio" }] }] }).asignacion_invalida).toMatch(/inactivo/);
     expect(entrada({ asignaciones: [{ decision_id: "a", gmls: [{ gml_id: "m-u-polos", rol: "propio" }] }] }).asignacion_invalida).toMatch(/otro género/);
+  });
+  it("R41: una decisión de Otros o de género desconocido no se asigna a ningún GML (tampoco a uno de Otros) → asignacion_invalida, sin lámina", () => {
+    const conOtros = { ...arbol, gml: [...GML, gml("o-u-bolsas", "g-otros", "m-u", "BOLSAS")] };
+    const otros = doc({ id: "o-1", gen: "OTROS", mundo: "URBANO", titulo: "BOLSAS", ...APROB });
+    const p = entrada({ arbol: conOtros, decisiones: [otros], asignaciones: [{ decision_id: "o-1", gmls: [{ gml_id: "o-u-bolsas", rol: "propio" }] }] });
+    expect(p.asignacion_invalida).toMatch(/Otros/);
+    expect([p.crear, p.decisiones, p.movimientos]).toEqual([[], [], []]);
+    const xx = doc({ id: "x-1", gen: "XX", mundo: "URBANO", titulo: "PIJAMAS", ...APROB });
+    const q = entrada({ arbol: conOtros, decisiones: [xx], asignaciones: [{ decision_id: "x-1", gmls: [{ gml_id: "m-u-pij", rol: "propio" }] }] });
+    expect(q.asignacion_invalida).toMatch(/No se reconoce el género/);
+    expect(q.decisiones).toEqual([]);
+    // Una decisión de Hombre tampoco recibe un GML de Otros (ni como mal clasificado).
+    const h = entrada({ arbol: conOtros, asignaciones: [{ decision_id: "a", gmls: [{ gml_id: "h-u-polos", rol: "propio" }, { gml_id: "o-u-bolsas", rol: "mal_clasificado" }] }] });
+    expect(h.asignacion_invalida).toMatch(/otro género/);
+  });
+  it("[D9] ya en la lámina (importación cortada tras moverlo) y desmarcado al repetir → va con ella, marcado y con aviso, no «de varios GML»", () => {
+    const laminas = [lamC("m-ri-pijamas", "g-m", "m-ri")];
+    const vinculos = [
+      { id: "v-a", lamina_id: "m-ri-pijamas", gml_id: "m-ri-pij" },
+      { id: "v-b", lamina_id: "m-ri-pijamas", gml_id: "m-u-pij" },
+    ];
+    const decisiones = [doc({ id: "b", gen: "MUJER", mundo: "ROPA INTERIOR", titulo: "PIJAMAS", ...APROB })];
+    for (const asignaciones of [[], [{ decision_id: "b", gmls: [{ gml_id: "m-ri-pij", rol: "propio" as const }] }]]) {
+      const p = entrada({ decisiones, laminas, vinculos, asignaciones });
+      expect(p.huerfanas).toEqual([]);
+      const b = p.decisiones[0];
+      expect([b.lamina_id, b.lamina_nueva, b.gml_ids, b.mal_vista]).toEqual(["m-ri-pijamas", false, ["m-ri-pij", "m-u-pij"], { gml_id: "m-u-pij", premarcado: true }]);
+      expect(b.avisos.includes("mal_clasificado_en_lamina")).toBe(asignaciones.length > 0);
+      expect(p.movimientos).toEqual([]);
+    }
   });
   it("usuarios del archivo: por ∪ ajustado_por, con cuántas decisiones firmó cada uno", () => {
     expect(usuariosDelArchivo([{ por: "javier", ajustado_por: "luisa" }, { por: "javier", ajustado_por: "javier" }, { por: null, ajustado_por: null }])).toEqual([

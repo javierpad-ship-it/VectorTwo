@@ -17,6 +17,7 @@ import {
   erroresDeArchivos,
   grupoDeHuerfana,
   hayDatosJson,
+  malClasificadoBloqueado,
   malMarcado,
   marcarMalClasificado,
   motivosNoImportar,
@@ -169,6 +170,12 @@ describe("archivo de decisiones (§4.2 punto 2, §3.2)", () => {
     const suelto = archivo("h-casual-poleras.json", doc());
     expect(decisionesDeArchivos([suelto]).map((d) => d.decision.id)).toEqual(["h-casual-poleras"]);
   });
+  it("un documento que repite el id de otro se omite y se dice cuál (gana el último leído)", () => {
+    const a = archivo("decisiones.json", { "h-urbano-polos": doc() });
+    const b = archivo("h-urbano-polos.json", doc({ titulo: "JEAN" }));
+    expect(decisionesDeArchivos([a, b]).map((d) => [d.decision.id, d.decision.titulo])).toEqual([["h-urbano-polos", "JEAN"]]);
+    expect(erroresDeArchivos([a, b])).toEqual(["decisiones.json › h-urbano-polos: se omite porque repite el id «h-urbano-polos»; se usa la de h-urbano-polos.json."]);
+  });
   it("un datos.json da el mensaje de «ya no se importa» y bloquea la vista previa", () => {
     const a = archivo("datos.json", { meta: { corte: "x" }, laminas: [] });
     expect(hayDatosJson([a])).toBe(true);
@@ -249,6 +256,10 @@ describe("elecciones y cuerpo (§3.2, R-I8)", () => {
     expect(malMarcado(d, ELECCIONES_VACIAS)).toBe(true);
     expect(malMarcado(d, des)).toBe(false);
     expect(malMarcado(asignada, ELECCIONES_VACIAS)).toBe(false);
+    // Ya en la lámina (importación anterior cortada): va marcado aunque se haya desmarcado, y la casilla no se toca.
+    const enLamina = { ...asignada, mal_clasificado: { ...d.mal_clasificado!, premarcado: true }, avisos: ["mal_clasificado_en_lamina" as const] };
+    expect(malMarcado(enLamina, des)).toBe(true);
+    expect(malClasificadoBloqueado(enLamina)).toBe(true);
   });
   it("[D9] sobre una huérfana asignada: marcarlo manda el mal clasificado explícito", () => {
     const e = elegirHuerfana(ELECCIONES_VACIAS, "m-ri-pijamas", G_RI_PIJ);

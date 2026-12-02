@@ -593,11 +593,20 @@ export function planImportacion(a: {
       const propio = x.find((y) => y.rol === "propio");
       const gp = propio ? gmlDe.get(propio.gml_id) : undefined;
       if (!propio || !gp || !gp.activo) return invalida(`El GML asignado a «${d.id}» no existe o está inactivo en el árbol.`);
+      // El género de la decisión tiene que resolverse a uno de la mesa (H, M o un subgénero infantil): con «OTROS» o un género desconocido no se
+      // asigna nada, y cada GML asignado es de ESE género y de un grupo de pantalla (R41, R-C7, §6.3: ningún GML ajeno al género de la decisión).
       const gen = generoDeDecision(d, a.arbol.generos);
+      if (!("genero" in gen))
+        return invalida(
+          gen.motivo === "genero_fuera_de_mesa"
+            ? `«${d.id}» es de un género que no va en la mesa (Otros): no se le asigna un GML.`
+            : `No se reconoce el género de «${d.id}»: no se le asigna un GML.`
+        );
       for (const y of x) {
         const gy = gmlDe.get(y.gml_id);
         if (!gy || !gy.activo) return invalida(`Un GML asignado a «${d.id}» no existe o está inactivo en el árbol.`);
-        if (gy.genero_id !== gp.genero_id || ("genero" in gen && gy.genero_id !== gen.genero.id)) return invalida(`Un GML asignado a «${d.id}» es de otro género que la decisión.`);
+        if (gy.genero_id !== gp.genero_id || gy.genero_id !== gen.genero.id || grupoPantallaDe(codigoGenero.get(gy.genero_id) ?? "") === null)
+          return invalida(`Un GML asignado a «${d.id}» es de otro género que la decisión.`);
       }
       resueltas.push({ d, g: propio.gml_id, resolucion: "asignada", mal: x.filter((y) => y.rol === "mal_clasificado").map((y) => ({ gml_id: y.gml_id, explicito: true })), d9: malClasificadoD9(propio.gml_id, a.arbol) });
       continue;
@@ -669,7 +678,9 @@ export function planImportacion(a: {
           continue;
         }
         const comp = gmlDeLamina.get(L.id) ?? [];
-        const otros = comp.filter((c) => c !== g && !x.mal.some((m) => m.gml_id === c));
+        // El [D9] de la decisión que YA está en la lámina (una importación anterior lo movió y se cortó antes de registrar) no la vuelve «de varios
+        // GML» aunque venga desmarcado: no se puede desmarcar sin sacarlo, así que va con ella (aviso `mal_clasificado_en_lamina`).
+        const otros = comp.filter((c) => c !== g && c !== x.d9 && !x.mal.some((m) => m.gml_id === c));
         if (otros.length > 0) {
           huerfana(d, "lamina_de_varios_gml");
           continue;
@@ -726,6 +737,11 @@ export function planImportacion(a: {
       if (vm) vaciables.add(vm.lamina_id);
       incluidos.push(m.gml_id);
       malVista ??= { gml_id: m.gml_id, premarcado: true };
+    }
+    if (x.d9 && destino.comp.includes(x.d9) && !incluidos.includes(x.d9)) {
+      incluidos.push(x.d9);
+      malVista ??= { gml_id: x.d9, premarcado: true };
+      avisos.add("mal_clasificado_en_lamina");
     }
     // Asignación sin el [D9] (el admin lo desmarcó): la vista lo muestra desmarcado para poder volver a marcarlo (R61).
     if (malVista === null && x.d9 && x.resolucion === "asignada" && !incluidos.includes(x.d9)) malVista = { gml_id: x.d9, premarcado: false };

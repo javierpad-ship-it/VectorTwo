@@ -152,8 +152,13 @@ export async function darLaminaPropia(id: string, cuerpo: LaminaPropiaCuerpo, ac
   const ctx = r.data;
   if (ctx.soloLectura) return conflicto(MENSAJES.anio_solo_lectura(ctx.texto), "anio_solo_lectura");
   return conCandadoMesa(ctx.anio, async () => {
+    // El contexto se relee dentro del candado: lo que cambió un proceso que terminó entre la primera lectura y el candado (una corrida nueva) ya se ve.
+    const rc = await leerCtx(cuerpo.anio);
+    if (rc.respuesta) return rc;
+    const ctxC = rc.data;
+    if (ctxC.soloLectura) return conflicto(MENSAJES.anio_solo_lectura(ctxC.texto), "anio_solo_lectura");
     for (let vuelta = 0; ; vuelta++) {
-      const p = await intentarLaminaPropia(ctx, id, cuerpo, actor);
+      const p = await intentarLaminaPropia(ctxC, id, cuerpo, actor);
       if (p.respuesta) return p;
       if (p.data.tipo === "listo") return listo({ resultado: p.data.resultado, status: p.data.status });
       if (vuelta > 0) return conflicto(MENSAJES.conflicto_reintentar, "conflicto_reintentar");

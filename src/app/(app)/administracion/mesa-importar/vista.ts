@@ -68,9 +68,25 @@ export function decisionesDeArchivos(archivos: readonly ArchivoDecisiones[]): De
   return [...porId.values()].sort((x, y) => x.decision.id.localeCompare(y.decision.id, "es"));
 }
 
-/** Errores de forma por entrada («archivo › id: …») y de lectura de cada archivo. */
+/**
+ * Errores de forma por entrada («archivo › id: …») y de lectura de cada archivo, y las entradas que se omiten por repetir el id de otra (gana la
+ * última leída, como en `decisionesDeArchivos`): el admin ve cuál se descartó.
+ */
 export function erroresDeArchivos(archivos: readonly ArchivoDecisiones[]): string[] {
-  return archivos.flatMap((a) => (a.error ? [a.error] : a.entradas.flatMap((e) => (e.ok ? [] : [e.error]))));
+  const errores = archivos.flatMap((a) => (a.error ? [a.error] : a.entradas.flatMap((e) => (e.ok ? [] : [e.error]))));
+  const ultima = new Map<string, string>();
+  for (const a of archivos) for (const e of a.entradas) if (e.ok) ultima.set(e.leida.decision.id, e.etiqueta);
+  const restantes = new Map<string, number>();
+  for (const a of archivos) for (const e of a.entradas) if (e.ok) restantes.set(e.leida.decision.id, (restantes.get(e.leida.decision.id) ?? 0) + 1);
+  for (const a of archivos)
+    for (const e of a.entradas) {
+      if (!e.ok) continue;
+      const id = e.leida.decision.id;
+      const n = restantes.get(id) ?? 0;
+      restantes.set(id, n - 1);
+      if (n > 1) errores.push(`${e.etiqueta}: se omite porque repite el id «${id}»; se usa la de ${ultima.get(id) ?? "otro archivo"}.`);
+    }
+  return errores;
 }
 
 /** Resumen de un archivo para la tabla: decisiones leídas y el año de sus claves (`d{aa}`/`c{aa}`). */
@@ -181,15 +197,17 @@ export const pideVerificar = (d: Pick<DecisionPreviaApi, "id" | "resolucion">, e
  * ¿La casilla del mal clasificado va marcada? Lo que eligió el admin (aunque la vista previa aún no lo refleje) o, sin elección, lo que dice el
  * servidor (`premarcado`).
  */
-export function malMarcado(d: Pick<DecisionPreviaApi, "id" | "mal_clasificado">, e: Pick<Elecciones, "asignaciones">): boolean {
+export function malMarcado(d: Pick<DecisionPreviaApi, "id" | "mal_clasificado"> & { avisos?: DecisionPreviaApi["avisos"] }, e: Pick<Elecciones, "asignaciones">): boolean {
   if (!d.mal_clasificado) return false;
+  // Ya está en la lámina (importación anterior cortada): va con ella aunque se haya desmarcado.
+  if (d.avisos?.includes("mal_clasificado_en_lamina")) return true;
   const a = e.asignaciones[d.id];
   if (a === undefined) return d.mal_clasificado.premarcado;
   return a !== null && a.mal === d.mal_clasificado.gml_id;
 }
 
-/** ¿La casilla del mal clasificado se puede tocar? No si el servidor avisa que no se puede mover. */
-export const malClasificadoBloqueado = (d: Pick<DecisionPreviaApi, "avisos">): boolean => d.avisos.includes("mal_clasificado_no_movible");
+/** ¿La casilla del mal clasificado se puede tocar? No si el servidor avisa que no se puede mover o que ya está en la lámina. */
+export const malClasificadoBloqueado = (d: Pick<DecisionPreviaApi, "avisos">): boolean => d.avisos.includes("mal_clasificado_no_movible") || d.avisos.includes("mal_clasificado_en_lamina");
 
 // ─── Cuerpo y vista previa vieja ───
 
@@ -307,6 +325,7 @@ const ORDEN_AVISOS: readonly CodigoAvisoImportacion[] = [
   "reparto_sin_claudio",
   "ajuste_tienda_fuera",
   "mal_clasificado_no_movible",
+  "mal_clasificado_en_lamina",
   "repartidas_en_cero",
   "fuente_luis",
   "mix_normalizado",
@@ -340,6 +359,7 @@ export const AVISO_IMPORTACION: Readonly<Record<CodigoAvisoImportacion, string>>
   ajuste_tienda_fuera: "Ajusta una tienda cerrada: ese ajuste se ignora.",
   ajustada_despues: "Se ajustó en el prototipo después de aprobarla: la nota lo dice.",
   mal_clasificado_no_movible: "El mal clasificado no se puede mover (su lámina ya tiene decisiones): va desmarcado.",
+  mal_clasificado_en_lamina: "El mal clasificado ya está en esta lámina (lo movió una importación anterior que se cortó): va con ella y no se puede desmarcar.",
   lamina_chica: "Su GML vende menos que el umbral de lámina propia: la lámina se crea igual porque tiene una decisión.",
 };
 

@@ -552,6 +552,7 @@ export type LaminaEditadaApi = {
 
 /**
  * Avisos de una decisión en la vista previa del importador. `mal_clasificado_no_movible`: el [D9] no se puede mover y va desmarcado.
+ * `mal_clasificado_en_lamina`: el [D9] ya está en la lámina (una importación anterior cortada lo movió): va marcado y no se puede desmarcar.
  * `lamina_chica`: la lámina se crea (o se promueve) aunque su GML venda menos que el umbral del catálogo (R-I2, §5.5).
  */
 export type CodigoAvisoImportacion =
@@ -568,6 +569,7 @@ export type CodigoAvisoImportacion =
   | "ajuste_tienda_fuera"
   | "ajustada_despues"
   | "mal_clasificado_no_movible"
+  | "mal_clasificado_en_lamina"
   | "lamina_chica";
 
 /** Con qué se repartieron las tiendas no ajustadas (R-I3). */
