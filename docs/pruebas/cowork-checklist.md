@@ -10,7 +10,7 @@ Objetivo: recorrer las pantallas nuevas con un navegador real, que es lo único 
 2. La base es la de producción (no hay otra). No pulses **Retirar**, **Aprobar esta curva**, **Aprobar** un crecimiento, **Reaprobar**, **Desactivar**, **Eliminar**, **Cerrar proyección**, **Cancelar** una compra, **Confirmar ingreso**, **Cambiar fechas** de un embarque, **Programar lo al barrer**, **Registrar OC** o **Cambiar OC**, **Quitar** una foto, **Eliminar** un proveedor, **Limpiar fotos huérfanas**, **Traer fotos**, **Aceptar sugerencia**, **Aplicar** una importación (de compras o de agrupadores), **Cancelar** o **Cerrar** un viaje, embarque o paquete, **Generar propuesta IA**, **Regenerar**, **Aceptar IA**, **Aprobar** o **Reaprobar** en la pestaña Aprobación, **Deshacer esta aprobación**, **Decidir** en Aprobación de dirección ni **Nueva evaluación** (estas dos últimas cuestan dinero) en ningún sitio, salvo en un paso ✍️ que Javier haya autorizado. No edites maestros, tiendas, marcas ni agrupaciones fuera de lo que diga un paso ✍️.
 3. Los únicos pasos que escriben datos son los marcados con ✍️ (crear periodos atípicos, aprobar curvas, aprobar y reaprobar crecimientos, sincronizar y confirmar factores del Niño, importar y mover compras, subir fotos de líneas y completar fichas de proveedores y de líneas, cambiar un parámetro, y en dos pasos tocar un maestro y revertirlo). Antes de cada ✍️, pide confirmación a Javier y espera su "sí" **en ese paso**; una autorización general no vale. Si Javier no lo autoriza, salta el paso, anótalo como "no ejecutado" y sigue.
 4. En cada paso: captura de pantalla, qué esperabas, qué viste, y si hubo errores en la consola del navegador. Si algo se ve lento (más de 3 s), anótalo con el tiempo.
-5. Anota la versión que aparece al pie del menú: debe ser la que Javier diga para la sección que vas a recorrer (**0.9.7 · M6** para la D, **0.12.1 · M6** o posterior para la I, **0.13.0 · M8** o posterior para la J, **0.14.0 · M6** o posterior para la K, **0.15.0 · M7** o posterior para la L, **0.15.0 · M7 c** o posterior para la N, **0.16.0 · M8 b** o posterior para la O, **0.16.1 · M7 d** o posterior para la P, **0.17.0 · M8 b** o posterior para la Q, **0.18.0 · M8 c** o posterior para la R, **0.19.0 · M14** o posterior para la S, **0.19.1 · M7 g** o posterior para la T, **0.20.0 · M7 i** o posterior para la U, **0.21.0 · M7 j** o posterior para la V, **0.22.0 · M7 k** o posterior para la W, **0.22.2 · M7 m** o posterior para la X). Si es otra, detente y avisa.
+5. Anota la versión que aparece al pie del menú: debe ser la que Javier diga para la sección que vas a recorrer (**0.9.7 · M6** para la D, **0.12.1 · M6** o posterior para la I, **0.13.0 · M8** o posterior para la J, **0.14.0 · M6** o posterior para la K, **0.15.0 · M7** o posterior para la L, **0.15.0 · M7 c** o posterior para la N, **0.16.0 · M8 b** o posterior para la O, **0.16.1 · M7 d** o posterior para la P, **0.17.0 · M8 b** o posterior para la Q, **0.18.0 · M8 c** o posterior para la R, **0.19.0 · M14** o posterior para la S, **0.19.1 · M7 g** o posterior para la T, **0.20.0 · M7 i** o posterior para la U, **0.21.0 · M7 j** o posterior para la V, **0.22.0 · M7 k** o posterior para la W, **0.22.2 · M7 m** o posterior para la X, **0.22.3 · M7 n** o posterior para la Y). Si es otra, detente y avisa.
 6. Los números de este documento van con punto decimal (0.66), como los muestra la pantalla; si ves una coma como separador decimal en algún texto de la pantalla, anótalo como hallazgo.
 
 ## A. Roles y seguridad (comprador)
@@ -499,7 +499,7 @@ Contexto: desde la `0.22.0 · M7 k` hay una pantalla nueva, **Planificación →
 2. Octubre y noviembre de 2026 publicados en M5 por la plataforma, y una proyección **en trabajo** de 2026 (de ella salen las cifras de Vector2).
 3. Los archivos del prototipo (el `datos.json` y los documentos de decisión, sueltos o en un solo archivo `{ lámina: documento }`) en `datos/`, fuera del repo.
 
-**La importación va a cambiar.** Javier decidió el 2026-12-02 el camino B (decisión 205): las láminas se crearán desde Vector2 con el botón de admin «Crear láminas desde Vector2» y del prototipo solo se importarán las decisiones. Los pasos 1 y 2 valen para la `0.22.1 · M7 l`; si el camino B ya está construido cuando se recorra W, mandan los pasos de su sección. Y la importación es de una sola vez, para 2027 (decisión 204): no hace falta repetirla con datos reales más que lo necesario.
+**La importación va a cambiar.** Javier decidió el 2026-12-02 el camino B (decisión 205): las láminas se crearán desde Vector2 con el botón de admin «Crear láminas desde Vector2» y del prototipo solo se importarán las decisiones. Los pasos 1 a 3 valen para la `0.22.1 · M7 l` y la `0.22.2 · M7 m`. **Desde la `0.22.3 · M7 n` el camino B está construido:** el `datos.json` ya no se importa, así que esos tres pasos se sustituyen por la sección Y (crear láminas, importar decisiones y recalcular Claudio), y el paso 16 ya no aplica (el aviso de compras infantiles sin subgénero se retiró). El resto de W se recorre igual, con las láminas creadas en Y. Y la importación es de una sola vez, para 2027 (decisión 204): no hace falta repetirla con datos reales más que lo necesario.
 4. Un usuario **admin**, un **planner** y un **comprador** de prueba.
 
 **Pasos** (✍️ = escribe datos; antes de cada uno, pedir el «sí» de Javier en ese paso).
@@ -565,6 +565,49 @@ Contexto: desde la `0.22.2 · M7 m` la mesa **escribe lo aprobado en la proyecci
 13. **390 px.** En un teléfono, la vista previa se lee sin desplazamiento horizontal de la página y la tabla del antes y el después se apila.
 
 Además, en cada paso de X: la versión del pie del menú es **0.22.2 · M7 m** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** ¿el reparto por agrupación y entre GML de lo escrito es el que espera? ¿Está bien que los totales de tienda los mueva cualquier planner sin bajar de lo fijado (decisión 206) y que cualquier planner pueda deshacer lo que escribió otro (decisión 208)? ¿El aviso al cerrar con láminas sin escribir basta, o prefiere que bloquee? **Cowork no ejecuta los pasos ✍️ sin el «sí» de Javier en ese paso, y no escribe ninguna lámina en producción sin su autorización.**
+
+## Y. Mesa de decisión anual, láminas desde Vector2 e importación de decisiones (hito de `0.22.3 · M7 n`, ficha `docs/modulos/07j-mesa-de-decision.md`, bloque «Construido E1c»)
+
+Contexto: desde la `0.22.3 · M7 n` la mesa ya no depende del `datos.json` del prototipo. En la pestaña **Láminas** de la mesa, el admin tiene **«Crear láminas desde Vector2»** y **«Deshacer catálogo»**. Un GML tiene lámina propia si vendió 500 u o más en 2025 en las tiendas del motor; los que vendieron 500 u o más en lo que va de 2026 salen premarcados en «Por crecimiento en 2026»; el resto va a la «Otras líneas menores» de su género (en Infantil, de su subgénero). Un GML que quedó en «Otras» se encuentra con la búsqueda y tiene **«Darle lámina propia»** (admin y planner). En Administración, **«Migración del prototipo (una vez)»** importa solo las decisiones del prototipo.
+
+**Advertencia antes de empezar: crear láminas, darle lámina propia a un GML e importar decisiones escriben en la base de producción.** El catálogo se puede deshacer mientras nadie decida sobre esas láminas; las decisiones importadas quedan como versiones que no se borran. Los ids de lámina no se renombran nunca (decisión 217). Por eso los pasos ✍️ los hace Javier, o Cowork con su «sí» en ese paso.
+
+**Orden de uso (una sola vez, para 2027):** 1) Crear láminas desde Vector2; 2) importar las decisiones; 3) Recalcular Claudio. Los dos primeros piden una corrida de Claudio vigente para el último mes publicado; si el botón dice «Recalcula Claudio primero», se recalcula antes.
+
+**Prerrequisitos de Javier.**
+1. La `0.22.3 · M7 n` publicada (sin migración nueva; la `0046` de E2 aplicada) y una corrida de Claudio vigente.
+2. Confirmar la forma de los ids infantiles (`i-ninas-…` para las propias, `ninas-otras` para la «Otras») **antes** del paso 1: no se renombran.
+3. El archivo de decisiones del prototipo (un solo archivo `{ lámina: documento }` o documentos sueltos) y la hoja con los conteos que Javier espera por grupo, en `datos/`, fuera del repo.
+4. Un usuario **admin**, un **planner** y un **comprador** de prueba.
+
+**Pasos** (✍️ = escribe datos; antes de cada uno, pedir el «sí» de Javier en ese paso).
+
+*Crear el catálogo (como admin).*
+1. **Vista previa.** Pestaña Láminas → «Crear láminas desde Vector2». El umbral arranca en 500. Los conteos por grupo (Hombre, Mujer, Infantil) son los que Javier espera: compararlos con la hoja de `datos/` y anotar solo si cuadran.
+2. **Umbral y crecimiento.** Cambiar el umbral cambia los conteos; un 50 da el error de mínimo («Escribe un número entero de 100 en adelante»); volver a 500. El bloque «Por crecimiento en 2026» sale todo premarcado: desmarcar uno y ver que pasa a «A Otras líneas menores»; volver a marcarlo. Mientras el umbral no sea el de la vista previa, «Crear láminas» está deshabilitado.
+3. ✍️ **Crear y repetir.** Marcar «Revisé la vista previa» y «Crear láminas»: el resultado dice cuántas láminas se crearon (y cuántas por crecimiento), cuántos GML se promovieron y cuántos fueron a Otras. Abrir otra vez la vista previa y pulsar «Crear»: «No había láminas nuevas que crear».
+4. **Ids y títulos.** Comprobar el id y el título de una lámina de cada grupo (`h-…`, `m-…`, `i-ninas-…`; título = nombre de la línea en tipo oración) y que ninguna lámina es del género OTROS (la vista previa los cuenta como «fuera de la mesa»).
+5. **Deshacer catálogo, solo vista previa.** «Deshacer catálogo» lista las láminas del catálogo sin versiones con la «Otras» a la que volvería su GML, y las que no se pueden deshacer con su motivo. **No confirmar** salvo que Javier lo pida.
+6. **Roles.** Como **planner**: no ve «Crear láminas desde Vector2» ni «Deshacer catálogo», y un `POST` a `/api/mesa/catalogo` da 403. Como **comprador**: ni la mesa ni «Migración del prototipo (una vez)».
+
+*Importar las decisiones (como admin).*
+7. **Sin catálogo** (solo en un entorno de prueba con la mesa vacía, nunca en producción tras el paso 3): el importador dice «Crea las láminas desde Vector2 primero» y no deja seguir.
+8. **Vista previa.** Administración → «Migración del prototipo (una vez)»: los requisitos salen «listo». Elegir el archivo, asignar cada usuario del prototipo a un perfil y ver la vista previa: las dos decisiones de láminas ya divididas (mundo con «+») salen como huérfanas **sin** «Asignar a…»; pijamas RI de Mujer sale con el GML de pijamas URBANO **premarcado** como mal clasificado; las que se resolvieron quitando un plural llevan «verificar».
+9. **Tres decisiones a mano.** En tres decisiones, «Ver tiendas»: Aprobado = el del prototipo; las tiendas ajustadas, exactas (en negrita); las repartidas (en gris), proporcionales a «Claudio hoy». Anotar solo si cuadra.
+10. ✍️ **Importar.** Marcar «Revisé» e «Importar». En la mesa, una aprobada importada dice «Aprobada por *nombre* en el prototipo el *fecha*», Claudio con ajustes = lo aprobado y las tiendas no ajustadas se rotulan «repartida al importar». Si alguna sale en «omitidas», anotar su motivo.
+11. ✍️ **Repetir.** Importar otra vez el mismo archivo: «No había nada nuevo que importar».
+12. **El `datos.json`.** Elegir el `datos.json`: la pantalla dice que ya no se importa y no deja previsualizar.
+13. ✍️ **Recalcular Claudio.** En Corridas, «Recalcular Claudio». Si había GML con venta sin lámina, la barra avisa «*n* GML nuevos agregados a Otras líneas menores».
+
+*Ver y sacar un GML de «Otras» (como planner).*
+14. **Búsqueda y desglose.** Buscar en la lista la línea de un GML chico: aparece su «Otras» con «contiene: …»; al abrirla, ese GML sale resaltado en «Desglose por GML». El desglose suma el total de la «Otras», va ordenado por venta de 2025 y el filtro de texto y «Solo los que venden ≥ 500 u» funcionan.
+15. ✍️ **Darle lámina propia.** Una vez desde el botón de «contiene: …» y otra (con otro GML) desde el desglose: el diálogo nombra el id y el título de la lámina que se crea; al confirmar, la lámina aparece en la lista como pendiente, con el id esperado, y la «Otras» ya no tiene ese GML. Repetir no hace nada. Si la «Otras» tenía ajustes, el diálogo lo advierte, queda el aviso «Los ajustes de *fecha* se guardaron con otros GML» y aprobarla pide confirmar.
+16. **«Otras» aprobada.** En una «Otras» aprobada en 2026, «Darle lámina propia» está deshabilitado con el texto «Retira primero la aprobación de …».
+
+*Celular.*
+17. **390 px.** En un teléfono, las tablas de la vista previa del catálogo y del importador van agrupadas por grupo y plegadas, con la primera columna fija y sin desplazamiento horizontal de la página. En el desglose, la acción es un botón en la última columna (la ficha pedía un menú: anotar si estorba).
+
+Además, en cada paso de Y: la versión del pie del menú es **0.22.3 · M7 n** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** ¿los conteos por grupo con 500 u son los que esperaba? ¿Está bien que lo que creció en 2026 tenga lámina propia por defecto? ¿Los ids infantiles le sirven tal como quedan? ¿El reparto de las tiendas no ajustadas respeta lo que aprobó en el prototipo? **Cowork no ejecuta los pasos ✍️ sin el «sí» de Javier en ese paso, y no escribe ninguna lámina en la proyección sin su autorización.**
 
 ## Informe (al terminar cualquier sección)
 
