@@ -621,3 +621,247 @@ Ficha [07h](07h-plan-por-tienda.md) §8.1 b y c, migración `0042`, decisiones 1
 - **Arreglo:** «Revertir confirmación» respondía 400 si una de sus tandas ya estaba revertida o no había aplicado nada; ahora se salta esas tandas y revierte las demás (`409 sin_filas_aplicables` si no queda ninguna).
 - **Sin la fuente «IA».** Con la propuesta con IA oculta (decisión 173), la pestaña no muestra filtros, columnas ni cabecera de la IA; una fila que el servidor sugiera con IA no se marca y se decide en Por línea. El servidor no cambió.
 
+
+## 13. Reaceptar la propuesta de hoy en las aceptadas «tal cual» (`0.21.0 · M7 j`, especificada el 2026-12-02)
+
+> Pedido de Javier (2026-12-01): trabajar con **una sola proyección viva por ciclo**. Cada mes publica el mes en Venta y stock, mueve «datos hasta» con `editarProyeccion` y recalcula en sitio; solo abre una proyección nueva al cambiar de año. Al recalcular, `armarRegistro` (`decision.ts:144-196`) conserva toda decisión, también las aceptadas «tal cual» (`origen = 'propuesta'`, `decidido = propuesta_al_decidir`), que se quedan con la cifra del mes anterior y el aviso `propuesta_cambio`. Son cientos por año. «Reaprobar» (D13) solo alcanza las que tienen `decision_lote_id` y «Devolver la cola larga» (§12) solo la cola larga, y la deja sin decidir. Esta entrega añade una acción en bloque en la pestaña Aprobación que pasa esas filas a la propuesta de hoy, **decididas**, con vista previa, lote auditable y «Deshacer» exacto. **Lleva migración** (13.1), así que toma **`0.21.0 · M7 j`** con la **`0043_reaceptar_propuesta.sql`**. La mesa y la escritura de 07h pasan a `0.22.0 · M7 k` y `0.22.1 · M7 k`, con la migración siguiente libre (hoy `0044`). Decisión **174** de `docs/DECISIONES.md`, la siguiente libre. Todas las cifras son sintéticas.
+
+### 13.1 ¿Sin migración? No: tipo de lote nuevo con su función hermana (opción B)
+
+**Lo que exige hoy el SQL (leído en el código):**
+- `aplicar_lote_proyeccion` (`0031`):
+  - cierra `tipo` a `aprobar`, `reaprobar` y `revertir` (`LP007`);
+  - en `reaprobar`, **el propio SQL** exige `decision_lote_id is not null` y `decidido = decidido_esperado` (`0031:611-615`; si no, `cambiada_despues`). No es solo `plan.ts:270`;
+  - su `revertir` deja el registro **sin decidir** (`plan.ts:402`) y no escribe `anterior`;
+  - `revierte_lote_id` está atado a `tipo = 'revertir'` por `proyeccion_lotes_revierte_tipo_check` (las dos direcciones).
+- `devolver_cola_larga` (`0042`):
+  - cierra `tipo` a `devolver_cola_larga` y `revertir_cola_larga` (`DC007`);
+  - el objetivo de devolver lleva **las nueve columnas de decisión en `null`** (`0042:332-335`);
+  - su «Deshacer» exige que el registro **siga sin decidir** (`0042:419`) y que el lote deshecho sea `devolver_cola_larga`.
+- `proyeccion_lotes.tipo` no tiene `check` de catálogo, así que un tipo nuevo no toca el esquema. `deshace_lote_id` admite cualquier `tipo like 'revertir\_%'`. La foto `anterior` (`proyeccion_lote_filas.anterior`, `0042`) solo la escribe `devolver_cola_larga`.
+
+| Opción | Qué haría | Por qué sí / no |
+|---|---|---|
+| A · Ampliar «Reaprobar» a las aceptadas sin lote | `create or replace` de `aplicar_lote_proyeccion`: relajar la condición de `reaprobar`, escribir `anterior` y que su reversión restaure la foto en vez de dejar sin decidir | **No.** También es migración. Toca la función de los grupos IA con su prueba estática (R14) y su humo. Además, su «Revertir» dejaría sin decidir una fila heredada que antes estaba decidida, así que no sería exacto. |
+| B · Tipo nuevo `reaceptar_propuesta` con su deshacer `revertir_reaceptar`, en una función hermana `reaceptar_propuesta(p jsonb)` | El patrón de la `0042`: candado, idempotencia, dos pasadas, `anterior`, `deshace_lote_id`, cabecera al final, `resumen` con la forma de 07g | **Sí.** Es aditiva e idempotente, sin `DROP CONSTRAINT`. No cambia ningún `check` ni el contrato de `aplicar_lote_proyeccion`. |
+| B′ · Reutilizar `devolver_cola_larga` añadiéndole los tipos | `create or replace` de una función recién desplegada | No: mezcla dos semánticas (limpiar y decidir) en la misma rama de validación del objetivo. |
+| C1 · Sin migración: lote `devolver_cola_larga` y después lote `aprobar` | Dos transacciones por tanda | **No.** No es atómico: si falla el `aprobar` (bloqueo D14, `propuesta_cambio`, `no_bloquea_cierre` bajo el umbral), la fila queda sin decidir, peor que antes. El historial diría «cola larga» de filas que no lo son. El deshacer serían dos pasos. |
+| C2 · Sin migración: `decidirFila` en bucle | — | **No.** Ya se descartó en §2.0: minutos de proceso, sin lote y sin deshacer. |
+
+**Va en la misma migración** (los pendientes de seguridad de la `0.20.0`, 07h §8.1 «Construido», que se resuelven con un `create or replace` de `devolver_cola_larga` y también en la función nueva):
+- **S1.** Si la fila trae `fila_id` de la proyección, `fila_clave` debe ser `proyeccion_filas.clave` de esa fila. Si no, `payload_invalido` (`DC007` / `RA007`). Así el deshacer busca la línea por `(fila_clave, anio)` sobre una clave verificada.
+- **S2.** Al restaurar `anterior`, si `decidido_por_id` ya no existe en `perfiles` (FK `on delete set null`), se restaura `null` y se conserva `decidido_por_nombre`, en lugar de un `500` por la FK. La comparación con la foto acepta exactamente ese valor: el id de la foto, o `null` si su perfil no existe. TypeScript manda lo mismo y lo marca en la línea (`autor_borrado`).
+
+### 13.2 Qué es candidata y qué queda escrito
+
+**Candidata** (registro activo de una fila base, en `Y` o `Y+1`): tiene que cumplir todo lo siguiente, y TypeScript y SQL lo comprueban con el registro bloqueado.
+- `decidido` no nulo e igual a `decidido_esperado`;
+- `origen = 'propuesta'` y `decidido = propuesta_al_decidir`;
+- `decision_ia_fila_id` nulo;
+- `propuesto` no nulo y distinto de `decidido` (si son iguales: `sin_cambio`, no se lista);
+- sin `revision_cola_larga` ni `disponibilidad_bajo_minimo` en `avisos`;
+- `meses_propuestos` nulo (sin `curva_cambio`).
+
+Da igual que tenga `decision_lote_id` o no (aprobada en bloque, aceptada una por una o heredada por `copiar_de`). Tampoco importa el umbral de cola larga: una fila decidida no bloquea el cierre, y lo que se corrige es su cifra.
+
+**No se tocan**, con motivo, en la lista «no se tocan» de la vista previa:
+
+| Motivo | Cuándo |
+|---|---|
+| `manual` | fijada a mano |
+| `ia` | con traza de IA |
+| `escalada` | escalada |
+| `editada` | `origen = 'propuesta'` con `decidido ≠ propuesta_al_decidir` |
+| `cola_larga_revision` | regla de §12 |
+| `cola_larga_devolver` | lleva `disponibilidad_bajo_minimo`: es candidata de «Devolver» (decisión 165), que la deja seguir sola a la propuesta; reaceptarla la volvería a congelar (pregunta 3) |
+| `curva_cambio` | se acepta la curva en Por línea. Se excluye porque `anterior` no guarda `meses` y el deshacer no podría devolver el reparto viejo |
+| `sin_propuesta`, `menor_que_vendido` | como en `motivoRechazoDecision` |
+
+**Lo que se escribe (decidida, no sin decidir: Javier no quiere volver a aprobarlas).** Es `aplicarDecision(fila, tiendas, anio, { decidido: propuesto, origen: "propuesta", nota: <la del registro> })`, lo mismo que «Aceptar» de Por línea:
+- `decidido = propuesta_al_decidir = propuesto` de hoy y `origen = 'propuesta'`;
+- autor = quien confirma, `decidido_at` = sello del lote;
+- la `nota` del registro se conserva (la del lote queda en el lote);
+- `decision_ia_fila_id = null` y `decision_lote_id` = el lote nuevo;
+- meses repartidos con la curva vigente, sin `propuesta_cambio`;
+- en `Y`, B2 recalcula la propuesta de `Y+1` de la fila, sin columnas de decisión (§3.6).
+
+En SQL, el `set` del objetivo debe llevar las nueve columnas y cumplir:
+- `decidido = propuesto` del registro bloqueado `= valor_esperado`;
+- `propuesta_al_decidir = decidido`;
+- `origen = 'propuesta'`;
+- `decidido_por_id = lote.perfil_id`;
+- `nota` igual a la leída;
+- `decision_ia_fila_id = null` y `decision_lote_id = lote.id`.
+
+Si no, `RA007`. Así la función solo puede escribir «la propuesta de hoy».
+
+**Efectos fuera de la pestaña:**
+- **Cierre (regla 37):** sin cambios. No deja nada sin decidir y los meses cuadran (decisión 149).
+- **M8:** sin cambios. Lee solo la cerrada (`GET /api/proyeccion/cerrada`), y al cerrar toma lo decidido.
+- **M14 «Cómo se decidió»:** `tablero_proyeccion` (`0041:619-626`) clasifica `lote > ia > sin_decidir > propuesta > …`, así que las reaceptadas pasan de «Aceptada tal cual» a **«En bloque»**, y vuelven a la clase anterior con «Deshacer». Es correcto: su cifra vigente la escribió un acto en bloque. `delta_manual` no cambia (no son `manual`) y no hace falta `create or replace` de `tablero_proyeccion`. La migración de la mesa, si distingue lotes por `tipo`, debe clasificar `reaceptar_propuesta` como «En bloque».
+- **Huella de dirección:** cambia (cambian `vigente` y `meses`). El recálculo ya la había cambiado al mover `propuesto`, así que solo se invalida una aprobación dada **después** del recálculo. Si hay una aprobación vigente, la vista previa lo avisa con el estado que ya lee Proyección (`leerEstado` de `src/lib/direccion/servicio.ts`). Deshacer devuelve la huella a su valor si nada más cambió (RA11).
+
+### 13.3 Seguir solas a la propuesta en cada recálculo: descartado por ahora
+
+Que `armarRegistro` mueva sola una «tal cual» a la propuesta nueva no necesita pantalla, pero:
+1. cientos de cifras decididas cambian sin que nadie las mire. Un mes mal publicado se propaga a todas, y no hay vista previa ni totales por GM antes de que ocurra;
+2. no queda lote ni foto `anterior`: no hay «Deshacer» ni historial de quién aceptó qué;
+3. «aceptada» dejaría de significar «una persona aceptó esta cifra», y eso afecta a M14 («Aceptada tal cual» con una cifra que nadie vio) y a la huella, que se movería sin ningún acto;
+4. en la práctica sería lo mismo que «sin decidir», y para eso ya existe Devolver.
+
+**Recomendación:** la acción explícita, que cuesta un clic por año y por mes. La automática queda como **pregunta 1**, con defecto **no**.
+
+### 13.4 Efecto por GM, crecimientos y filas de tienda
+
+- **`efecto_gm` sí** (a diferencia de Devolver, que no decide). Usa el `EfectoGMApi` de `efecto.ts` por GM del año del lote: total antes y después, crecimiento implícito antes y después (y meta y desvío, que con la IA oculta son informativos). Se guarda en `efecto_gm_previsto`. La vista previa suma además los **totales por año**.
+- **`crecimientos_a_reaprobar` sí, en los lotes de `Y`** (D15). Reaceptar `Y` mueve `B'` y `ninoDeFilas` puede pedir reaprobar crecimientos. Si la simulación de `Y` lo pide, **la confirmación solo lleva `Y`**: el lote de `Y+1` se ofrece después de reaprobar en Crecimientos, porque su propuesta cambiará otra vez. Por eso, para este tipo, la excepción 82-d (no evaluar `crecimientos_sin_aprobar` en las tandas siguientes) vale solo **dentro del mismo año** de la confirmación, no para el lote de `Y+1`.
+- **Casilla «Revisé el resumen por GM» siempre obligatoria**, evaluada sobre la simulación de toda la confirmación (no por tanda, lo que evita H7): cambia cifras ya decididas.
+- **Filas de tienda: no se escriben.** Igual que en Reaprobar (`registrosAEscribir`, `efecto.ts:67-76`), solo se escriben el registro objetivo de la fila base y, en `Y`, el `Y+1` de la misma fila base. Las filas de tienda (bloques `nuevas` y `cierres`) son filas aparte, con su total en `proyeccion_tiendas` (regla 23). B2 solo **lee** las nuevas de `Y` que pasan a `M(Y+1)` y las salientes del `historico`. Las tiendas escaladas y las fijadas a mano por tienda no cambian, y no entran en «no se tocan» porque nunca son candidatas (`es_base = false` → `fila_no_encontrada`).
+
+### 13.5 Orden por año (como Devolver)
+
+- **Una confirmación tiene un lote por año**, con el mismo `confirmacion_id`: primero `Y` y después `Y+1`, en tandas de ≤ 300 registros (`trocear.ts`, sin partir un GM).
+- La simulación de `Y+1` se hace con `Y` ya reaceptado **en memoria**, porque B2 mueve la propuesta de `Y+1`. Algunas filas de `Y+1` solo se vuelven candidatas por eso (caso RA-A, f1).
+- Aplicar `Y+1` antes que `Y` da `409 simulacion_distinta`.
+- **Deshacer una confirmación** va del lote más reciente al más antiguo (`Y+1` y luego `Y`), releyendo entre lotes, porque cada deshacer de `Y` reescribe `Y+1` por B2.
+
+### 13.6 Contratos
+
+**Migración `0043_reaceptar_propuesta.sql`** (`datos`):
+- `create or replace function reaceptar_propuesta(p jsonb) returns jsonb`: `security invoker`, `search_path = ''`, `execute` solo para `service_role`, sin `--` dentro de `$$`. El payload es el de la `0042`, con `valor_esperado` obligatorio.
+- Tipos `reaceptar_propuesta` y `revertir_reaceptar`. El segundo exige `deshace_lote_id`, que debe ser un `reaceptar_propuesta` de la misma proyección y del mismo año (si no, `RA005`).
+- Objetivo de `reaceptar_propuesta`: las condiciones de §13.2 con el registro bloqueado. Si no se cumplen, `cambiada_despues`, o `sin_cambio` si ya coincide con la propuesta.
+- Objetivo de `revertir_reaceptar`:
+  - debe existir la línea aplicada del lote deshecho, con `anterior` (si no, `RA009`); si otro deshacer ya la restauró, `ya_revertida`;
+  - el registro debe seguir con `decision_lote_id = deshace_lote_id` y `decidido = valor` de esa línea (si no, `cambiada_despues`);
+  - el `set` restaura `anterior` exactamente, con S2.
+- `fuente` de las líneas: `reaceptar` o `revertir`. `resumen` con la forma de 07g más `por_fuente.reaceptar`. `anterior` en las líneas aplicadas.
+- Errores `RA001`–`RA009`, con el mismo significado que `DC001`–`DC009`.
+- `create or replace` de `devolver_cola_larga` con S1 y S2, sin otros cambios.
+- Registro en `migraciones_aplicadas`. Humo `scripts/humo-0043.sql`.
+
+**Ruta nueva** `POST /api/proyeccion/proyecciones/[id]/aprobacion/reaceptar` · `requirePlanner` (comprador `403`, sin sesión `401`) · `maxDuration = 60`.
+
+```ts
+const itemReaceptar = z.strictObject({ fila_id: uuid, decidido_esperado: entero("La cifra decidida que viste"), valor_esperado: entero("La propuesta de hoy que viste") });
+export const reaceptarSchema = z.strictObject({
+  lote_id: uuid, confirmacion_id: uuid, anio: z.int().min(2024).max(2101),
+  simular: z.boolean().default(false), huella_simulacion: huella.optional(),
+  revision_confirmada: z.boolean().default(false), nota: nota.optional(),
+  items: z.array(itemReaceptar).min(1).max(MAX_FILAS_LOTE).optional(),     // sin fila_id repetidos; obligatorio si !simular
+}).superRefine(/* !simular ⇒ items y huella_simulacion */);
+export type ResultadoReaceptarApi = ResultadoLoteApi & { reaceptar: null | {
+  candidatas: { fila_id: string; gm_clave: string; genero: string; mundo: string; linea: string; agrupacion_marca: string; anio: number;
+    decidido: number; propuesta_hoy: number; delta: number; procedencia: "lote_07g" | "reaceptar" | "sin_lote";
+    decidido_por_nombre: string | null; decidido_at: string | null }[];
+  no_se_tocan: { fila_id: string; gm_clave: string; linea: string; agrupacion_marca: string; anio: number; decidido: number; propuesta_hoy: number | null;
+    motivo: "manual" | "ia" | "escalada" | "editada" | "cola_larga_revision" | "cola_larga_devolver" | "curva_cambio" | "sin_propuesta" | "menor_que_vendido";
+    decidido_por_nombre: string | null; decidido_at: string | null }[];
+  sin_cambio: number; totales: { antes: number; despues: number } } };
+```
+
+- **Respuestas:** con `simular`, `200` sin `lote` y con `huella_simulacion` (sin `items` simula todas las candidatas del año). Si no, `201`, o `200` con `repetido`. `efecto_gm` lleno y `crecimientos_a_reaprobar` en `Y`.
+- **`400`:** zod.
+- **`404`:** proyección.
+- **`409`:**
+  - estado de la proyección: `cerrada`, `archivada`, `calculo_en_curso`, `version_metodo`, `proyeccion_desactualizada` (cualquier motivo, D14), los del Niño, `crecimientos_sin_aprobar` (§13.4), `anio_no_admitido`, `datos_cambiaron`;
+  - del flujo de confirmación: `simulacion_distinta`, `revision_requerida` (sin la casilla), `sin_filas_aplicables`;
+  - del lote: `lote_ajeno`, `confirmacion_ajena` (un `confirmacion_id` no se comparte con otros tipos, en ninguna dirección), `conflicto_reintentar`.
+- Los rechazos por fila van en `filas[]`: `cambiada_despues`, `sin_cambio`, `propuesta_cambio` (la de hoy no es `valor_esperado`), `cambio_concurrente`, `fila_inactiva`, `fila_no_encontrada` y los motivos de «no se tocan».
+- **`GET …/aprobacion`** gana `aceptadas_tal_cual: { y, y1 }`, contado con la propuesta guardada.
+- **Deshacer** usa las rutas de siempre (`…/lotes/[loteId]/revertir` y `…/confirmaciones/[confirmacionId]/revertir`), que despachan `reaceptar_propuesta` → `revertir_reaceptar`. Solo exige que la proyección esté en trabajo y sin cálculo en curso (`bloqueoDeReversion`, como 82-e), y sus errores son los de Devolver.
+
+### 13.7 Pantalla (pestaña Aprobación)
+
+- **Cabecera:** «*N* filas aceptadas tal cual tienen otra propuesta tras el último recálculo (2026: *a* · 2027: *b*)», con el botón **«Pasar a la propuesta de hoy»**. Con `PROPUESTA_IA_VISIBLE = false` se ocultan los botones «Reaprobar» de la cabecera, porque su parte de método está contenida en esta acción. La ruta y el modo `reaprobar` siguen.
+- **Modal** (patrón de `devolver-cola-larga-modal.tsx`), en este orden:
+  1. por año, tabla por GM plegable: decidido → hoy por fila (línea, AM, de dónde viene: «en bloque», «una por una / heredada», «reaceptada»), con subtotales por GM y totales del año, crecimiento implícito antes y después, y casilla por GM y por fila (todas marcadas);
+  2. «no se tocan» con su motivo;
+  3. si aplica, el aviso «2027 se reacepta después de reaprobar los crecimientos de *k* GM»;
+  4. el aviso de dirección, si lo hay (§13.2);
+  5. nota opcional, la casilla obligatoria y el botón «Reaceptar *n* filas»;
+  6. tras aplicar: «*n* reaceptadas · *m* no (ver)» y «Deshacer».
+- **Historial:** «Propuesta de hoy reaceptada · *n* filas · quién · cuándo», con «Deshacer» por lote o por confirmación. En Por línea, el badge del lote dice «En bloque · Propuesta de hoy».
+
+### 13.8 Archivos por dueño (un dueño por archivo y tanda)
+
+- **T1, en paralelo:**
+  - **`datos`:** `supabase/migrations/0043_reaceptar_propuesta.sql`, `scripts/humo-0043.sql`, `src/lib/supabase/database.types.ts` y la fila de la `0043` en `docs/PLAN.md` §5. La aplica en `vector-two` con el MCP antes del código (es inocua para la `0.20.0`).
+  - **`backend` (lógica pura):** `src/lib/aprobacion/reaceptar.ts` (`clasificarReaceptar`, `planificarReaceptar`, `planificarDeshacerReaceptar`; reutiliza `anteriorDeJson` de `cola-larga.ts`); `esquemas.ts` y `tipos-api.ts` (`TIPOS_LOTE` + 2, `FuenteFilaLote` + `reaceptar`, códigos, `aceptadas_tal_cual`, `ResultadoReaceptarApi`); `huella.ts`. Pruebas en `tests/aprobacion.reaceptar.test.ts` y el fixture de RA-A.
+- **T2, en paralelo:**
+  - **`backend` (servicio y rutas):** `servicio-reaceptar.ts`; `consultas.ts` (`reaceptarPropuestaDb`, el único que nombra la función); `servicio.ts` (despacho de revertir, `confirmacion_ajena` en las dos direcciones, contador del `GET`, 82-d por año); `servicio-cola-larga.ts` (S2 en TypeScript); la ruta `…/aprobacion/reaceptar/route.ts`. Pruebas en `tests/aprobacion.reaceptar-servicio.test.ts` y `tests/aprobacion.estatico.test.ts` (guard, archivo único).
+  - **`frontend`:** `aprobacion-tab.tsx`, `use-aprobacion.ts`, `reaceptar-modal.tsx`, `reaceptar-vista.ts` (puro, con prueba), `historial-lotes.tsx` y `celda-decision.tsx` (rótulo del badge).
+- **T3:**
+  - `qa`: lint, tsc, vitest, build y recorrido con el fixture;
+  - `seguridad` (sonnet): la función nueva, S1 y S2, que un `manual`, `ia` o `escalada` nunca se escriba aunque llegue en el payload, la lista fija de `set` y el guard;
+  - `documentador`: `CHANGELOG.md`, `docs/PLAN.md` (estado y versiones), `docs/DECISIONES.md` 174, esta ficha («Construido»), la tabla §8 de 07h (mesa `0.22.0 · M7 k`, migración siguiente libre), una sección nueva del checklist y `APP_VERSION = "0.21.0 · M7 j"`.
+
+### 13.9 Invariantes (vitest; RA1–RA5, RA8 y RA11 también en el humo)
+
+| # | Regla |
+|---|---|
+| RA1 | Solo se escriben candidatas (§13.2). Un registro `manual`, con IA, `escalada`, `editada`, `cola_larga_*`, `curva_cambio` o de tienda no cambia nunca, aunque llegue en el cuerpo o en el payload (SQL: `cambiada_despues` o `RA007`). |
+| RA2 | Una aplicada queda con `decidido = propuesta_al_decidir = propuesto` de hoy, `origen = 'propuesta'`, `decision_lote_id` = el lote, autor = el actor, la `nota` previa, sin `propuesta_cambio`, y con Σ meses = `decidido`. |
+| RA3 | Con o sin `decision_lote_id` previo. Una aceptada en bloque, una aceptada una por una y una heredada por `copiar_de` se tratan igual. |
+| RA4 | La función rechaza (`RA007`) un `set` de objetivo cuyo `decidido` no sea el `propuesto` bloqueado, cuya `nota` difiera de la leída o cuyo `decision_lote_id` no sea el lote. |
+| RA5 | `anterior` guarda las nueve columnas leídas con el registro bloqueado, solo en las líneas aplicadas. El `resumen` coincide con las líneas y las tablas siguen inmutables. |
+| RA6 | En `Y`, B2 reescribe el `Y+1` de la fila sin columnas de decisión. La simulación de `Y+1` parte de `Y` en memoria, y aplicar `Y+1` antes que `Y` da `simulacion_distinta`. |
+| RA7 | Si la simulación de `Y` da `crecimientos_a_reaprobar` no vacío, no se ofrece `Y+1` en la confirmación, y un lote de `Y+1` con crecimientos sin aprobar da `409 crecimientos_sin_aprobar`. |
+| RA8 | Deshacer restaura exactamente `anterior` (incluido el `decision_lote_id` del lote de 07g) en los registros que siguen con `decision_lote_id` = el lote y `decidido = valor`. Lo decidido después queda `cambiada_despues` y una segunda vez da `ya_revertida`. |
+| RA9 | Bloqueos D14 en los lotes `reaceptar_propuesta` (también `desactualizada` por cualquier motivo). Deshacer solo exige que la proyección esté en trabajo y sin cálculo en curso. |
+| RA10 | Idempotencia: el mismo `lote_id` da `repetido`; otro cuerpo, `lote_ajeno`; un `confirmacion_id` de otro tipo, `confirmacion_ajena`. |
+| RA11 | Reaceptar y deshacer, sin otros cambios entre medio, dejan `huella_proyeccion` igual a la de antes (humo). |
+| RA12 | S1: un `fila_clave` que no es la clave de `fila_id` da `DC007` / `RA007`. S2: con el perfil de la foto borrado, deshacer restaura `decidido_por_id = null` y el nombre, sin `500` (en las dos funciones). |
+| RA13 | Casilla obligatoria: aplicar sin `revision_confirmada` da `409 revision_requerida`. 301 ítems, un `fila_id` repetido o aplicar sin `huella_simulacion` dan `400`. |
+| RA14 | Estático: solo `consultas.ts` nombra `reaceptar_propuesta`; la ruta usa `requirePlanner`; `src/lib/proyeccion/` no importa `src/lib/aprobacion/`. Las rutas de M8 y M14 no cambian. |
+
+### 13.10 Caso sintético RA-A (`tests/aprobacion.reaceptar.fixture.ts`)
+
+HOMBRE · URBANO, `Y = 2026`, `Y+1 = 2027`, `g = 8 %` sobre corregida, `φ ≡ 1` en los dos años, sin tiendas nuevas ni salientes. Por tanto, B2 da `propuesto₂₀₂₇ = round(vigente₂₀₂₆ × 1,08)` (`siguiente.ts:107`). Vendido 2025 del GM: 6 000. Tras el recálculo del mes:
+
+| Fila · año | Decisión guardada | Propuesta de hoy | Clase |
+|---|---|---|---|
+| f1 · 2026 | 1 000 tal cual, sin lote (heredada) | 1 050 | candidata |
+| f1 · 2027 | 1 080 tal cual, una por una (`1 000 × 1,08`) | 1 080 | `sin_cambio` hasta reaceptar 2026 |
+| f2 · 2026 | 2 000 en bloque, lote `L0` | 1 900 | candidata |
+| f2 · 2027 | 2 300 `manual` (`propuesta_al_decidir` 2 160) | 2 160 | no se toca: `manual` |
+| f3 · 2026 | 3 000 `manual` (`propuesta_al_decidir` 2 800) | 2 900 | no se toca: `manual` |
+| f3 · 2027 | 3 240 tal cual (`3 000 × 1,08`) | 3 240 | `sin_cambio` |
+| f4 · 2026 | 400 tal cual, con `revision_cola_larga` | 360 | no se toca: `cola_larga_revision` |
+| f4 · 2027 | sin decidir | 432 (`400 × 1,08`) | — |
+
+- **Lote 2026:**
+  - f1 pasa de 1 000 a **1 050** y f2 de 2 000 a **1 900** (con el lote nuevo `R26`). Las candidatas suman 3 000 → 2 950 (−50).
+  - Total del GM: **6 400 → 6 350**. Crecimiento implícito: `6 400 ÷ 6 000 − 1 = +6,7 %` → `6 350 ÷ 6 000 − 1 = +5,8 %`.
+  - Efecto B2 en las propuestas de 2027: f1 pasa a `round(1 050 × 1,08) = 1 134` y f2 a `round(1 900 × 1,08) = 2 052`. f2 sigue en 2 300 a mano, ahora con `propuesta_cambio`. f3 y f4 no cambian.
+- **Lote 2027,** simulado sobre el de 2026 en memoria: f1 pasa de 1 080 a **1 134** (+54). Es la única candidata: solo lo es gracias a B2.
+  - Total del GM: **7 052 → 7 106**. Antes: `1 080 + 2 300 + 3 240 + 432`; después: `1 134 + 2 300 + 3 240 + 432`.
+  - Crecimiento implícito: `7 052 ÷ 6 400 − 1 = +10,2 %` → `7 106 ÷ 6 350 − 1 = +11,9 %`.
+- **Deshacer la confirmación** (primero 2027, luego 2026):
+  - f1 · 2027 vuelve a 1 080 (sin lote, autor original);
+  - f1 · 2026 vuelve a 1 000, y f2 · 2026 a 2 000 con `decision_lote_id = L0`, así que `L0` vuelve a ser revertible;
+  - B2 devuelve las propuestas de 2027 a 1 080 y 2 160; f1 · 2027 y f2 · 2027 quedan sin `propuesta_cambio`;
+  - los totales vuelven a 6 400 y 7 052, y la huella a la original (RA11).
+- **Variante:** si entre reaceptar y deshacer alguien fija f2 · 2026 en 1 950 a mano, al deshacer f2 queda `cambiada_despues` y f1 se restaura.
+
+### 13.11 Hito para Javier (sección nueva del checklist)
+
+1. Publicar un mes, mover «datos hasta» y recalcular «seguimiento sep». La cabecera de Aprobación dice cuántas aceptadas tal cual tienen otra propuesta, por año.
+2. **[ESCRIBE]** «Pasar a la propuesta de hoy» en 2026. Comprobar:
+   - la vista previa muestra decidido → hoy por fila, los totales por GM y por año, y la lista «no se tocan» (las fijadas a mano están ahí, con quién y cuándo);
+   - la casilla es obligatoria;
+   - tras aplicar, en Por línea esas filas muestran la cifra nueva con «En bloque · Propuesta de hoy» y sin `propuesta_cambio`, y **ninguna fijada a mano cambió**.
+3. 2027 en la misma confirmación (o tras reaprobar crecimientos si lo pide): las filas que solo cambiaron por B2 aparecen.
+4. **[ESCRIBE]** «Deshacer» la confirmación: vuelven las cifras de antes, con su autor y fecha. Una fila tocada a mano entre medio queda «cambiada después».
+5. Cerrar sigue pidiendo solo lo sin decidir. En M14, las reaceptadas cuentan como «En bloque».
+6. Comprador: `403`. Pasan lint, tsc, vitest, build y el humo de la `0043`, y `APP_VERSION = "0.21.0 · M7 j"`.
+
+### 13.12 Fuera de alcance
+
+Seguir solas a la propuesta sin acción (pregunta 1). Reaceptar en bloque lo fijado a mano, lo que tiene IA o lo escalado. Las filas y totales de tienda. Aceptar la curva nueva en bloque. La mesa y la escritura de 07h (`0.22.x`).
+
+### 13.13 Preguntas para Javier (cada una con su defecto)
+
+1. **¿Quieres que, además, las aceptadas tal cual sigan solas a la propuesta en cada recálculo, sin pulsar nada?** Defecto: **no**. Se construye solo la acción explícita, por los riesgos de §13.3.
+2. **¿Construimos esto antes de la mesa?** Si sí, toma `0.21.0 · M7 j` con la `0043`, y la mesa pasa a `0.22.0 · M7 k`. Defecto: **sí, antes**, porque la mesa compara contra lo vigente de la proyección y conviene que ya esté al día.
+3. **Cola larga bajo el mínimo aceptada tal cual:** ¿la dejamos fuera de «Pasar a la propuesta de hoy» para que se trate con «Devolver» y siga sola a la propuesta? Defecto: **sí, fuera** (motivo `cola_larga_devolver`).
