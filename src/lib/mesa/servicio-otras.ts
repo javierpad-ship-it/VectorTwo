@@ -120,7 +120,7 @@ export async function asegurarGmlEnLaminas(d: Db, e: EntradaOtras): Promise<Sali
     if (v.data > 0 || creadas.length > 0) {
       console.info(
         "[mesa]",
-        JSON.stringify({ evento: "gml_a_otras", anio: e.anio, perfil_id: e.actor?.id ?? null, perfil: e.actor?.nombre ?? null, agregados: v.data, otras_creadas: creadas })
+        JSON.stringify({ evento: "gml_a_otras", anio: e.anio, perfil_id: e.actor?.id ?? null, agregados: v.data, otras_creadas: creadas })
       );
     }
     return listo({ plan: { ...plan, agregar }, agregados: v.data, creadas, sin_catalogo: false });
