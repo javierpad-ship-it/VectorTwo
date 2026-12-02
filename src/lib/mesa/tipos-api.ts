@@ -805,3 +805,23 @@ export type ResultadoDeshacerApi = { repetida: boolean; deshechas: number; gml_a
 
 /** «Darle lámina propia»: la lámina nueva (pendiente) y la «Otras» recalculada (`null` si quedó vacía y se desactivó). */
 export type LaminaPropiaApi = { ya_tenia: boolean; lamina: LaminaResumenApi; otras: LaminaResumenApi | null; otras_desactivada: boolean };
+
+/** E1c (§3.3): por qué una decisión del prototipo no se importa (queda huérfana). */
+export type MotivoHuerfana =
+  | "sin_titulo"
+  | "mundo_compuesto"
+  | "genero_desconocido"
+  | "genero_fuera_de_mesa"
+  | "mundo_desconocido"
+  | "linea_no_encontrada"
+  | "varios_candidatos"
+  | "gml_inactivo"
+  | "otras_sin_equivalente"
+  | "duplicada"
+  | "gml_en_lamina_con_decisiones"
+  | "lamina_de_varios_gml"
+  | "tienda_desconocida"
+  | "agrupacion_desconocida"
+  | "decision_invalida"
+  | "sin_autor"
+  | "no_importar";

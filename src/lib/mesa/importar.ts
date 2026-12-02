@@ -2,6 +2,7 @@ import { buscarEnCatalogo } from "@/lib/arbol/importar";
 import { resolverGml, type EstadoResolverGml } from "@/lib/arbol/nivel/resolver";
 import { normalizarNombre } from "@/lib/arbol/normalizar";
 import { decisionPrototipo, laminaPrototipo, metaPrototipo, type DecisionPrototipo, type LaminaPrototipo, type MetaPrototipo } from "./esquemas";
+import { esDatosJson, MENSAJE_DATOS_JSON } from "./importar-decisiones";
 import { grupoPantallaDe } from "./laminas";
 import { aObjeto, mixBase, mixPrototipo, type VentaTrienal } from "./mix";
 import type { FotoDecision, PesosGml, VistaPreviaImportacionApi } from "./tipos-api";
@@ -84,6 +85,8 @@ const pareceDecision = (o: Record<string, unknown>): boolean => CLAVES_DECISION.
  * decisión vacía); las entradas que no son objeto (p. ej. `"version": 2`) se ignoran con una nota en su fila, sin rechazar el resto del archivo.
  */
 export function normalizarArchivoDecisiones(nombreArchivo: string, json: unknown): { etiqueta: string; resultado: DecisionPrototipo | { error: string } }[] {
+  // E1c (§3.2, R49): el datos.json del prototipo ya no se importa.
+  if (esDatosJson(json)) return [{ etiqueta: nombreArchivo, resultado: { error: `${nombreArchivo}: ${MENSAJE_DATOS_JSON}` } }];
   if (esObjeto(json) && !pareceDecision(json)) {
     const entradas = Object.entries(json);
     if (entradas.some(([, v]) => esObjeto(v) && pareceDecision(v))) {
