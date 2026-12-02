@@ -13,6 +13,8 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Select } from "@/components/ui/form";
 import { Tabs } from "@/components/ui/tabs";
+import { leerAvisoPrevioMesa } from "@/components/mesa/lectura-pendientes";
+import { avisoMesaDe, type AvisoMesaProyeccionApi } from "@/components/mesa/vista-pendientes";
 import { AntesDeProyectar } from "./antes-de-proyectar";
 import { AprobacionTab } from "./aprobacion-tab";
 import { leerParametrosAprobacion } from "./aprobacion-vista";
@@ -88,6 +90,8 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
   const [calculandoLocal, setCalculandoLocal] = useState(false);
   const [dialogo, setDialogo] = useState<Dialogo>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  // 07j E2: «N láminas aprobadas no están escritas en esta proyección» tras Cerrar o Archivar (aviso, no bloqueo; ámbar y aparte del éxito).
+  const [avisoMesa, setAvisoMesa] = useState<string | null>(null);
 
   const proyeccion = actual.datos;
   // La pestaña de la URL se respeta desde el primer render (sin parpadeo de otra pestaña); solo si ya se supo que no hay
@@ -185,10 +189,17 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
       setDialogo({ tipo: "archivar" });
       return;
     }
-    if (!confirm(`¿Archivar «${proyeccion.nombre}»? Quedará en solo lectura y dejará de ser una proyección de trabajo.`)) return;
+    // 07j E2: antes de confirmar, si quedan láminas aprobadas en la mesa sin escribir (aviso: si la lectura falla, se confirma sin él).
+    const previo = await leerAvisoPrevioMesa(proyeccion.id);
+    const textoMesa = previo ? `\n\nAviso: ${previo.texto}${previo.laminas ? ` (${previo.laminas})` : ""}` : "";
+    if (!confirm(`¿Archivar «${proyeccion.nombre}»? Quedará en solo lectura y dejará de ser una proyección de trabajo.${textoMesa}`)) return;
     setAviso(null);
-    const r = await accion.ejecutar(() => api.post<ProyeccionApi>(`${rutaProyeccion(proyeccion.id)}/archivar`, {}));
-    if (r.ok) setAviso(`«${proyeccion.nombre}» quedó archivada.`);
+    setAvisoMesa(null);
+    const r = await accion.ejecutar(() => api.post<ProyeccionApi & { aviso_mesa?: AvisoMesaProyeccionApi }>(`${rutaProyeccion(proyeccion.id)}/archivar`, {}));
+    if (r.ok) {
+      setAviso(`«${proyeccion.nombre}» quedó archivada.`);
+      setAvisoMesa(avisoMesaDe(r.valor)?.mensaje ?? null);
+    }
     await recargarTodo();
   }
 
@@ -246,6 +257,11 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
       {aviso && (
         <Alert tono="exito" onCerrar={() => setAviso(null)}>
           {aviso}
+        </Alert>
+      )}
+      {avisoMesa && (
+        <Alert tono="aviso" onCerrar={() => setAvisoMesa(null)}>
+          {avisoMesa}
         </Alert>
       )}
       {estado.cargando && !estado.datos && <Cargando />}
@@ -413,6 +429,7 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
           onFalloTrasCerrar={falloTrasCerrar}
           onArchivada={async (p) => {
             setAviso(`«${p.nombre}» quedó archivada. El año ${p.anio_en_curso} no tiene proyección cerrada.`);
+            setAvisoMesa(avisoMesaDe(p)?.mensaje ?? null);
             await recargarTodo();
           }}
         />
@@ -424,6 +441,7 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
           onFalloTrasCerrar={falloTrasCerrar}
           onCerrada={async (p) => {
             setAviso(`«${p.nombre}» quedó cerrada. Es solo lectura: M8 la leerá como único insumo de volumen.`);
+            setAvisoMesa(avisoMesaDe(p)?.mensaje ?? null);
             await recargarTodo();
           }}
           onRecalcular={() => {

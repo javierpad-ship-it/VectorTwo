@@ -25,28 +25,40 @@ import {
   etiquetaBloque,
   etiquetaResultado,
   laminasPendientes,
+  leerVistaPreviaDeshacer,
+  listaDeriva,
+  lotesConParcial,
   pideResimular,
   proyeccionPerdida,
   puedeDeshacer,
   seccionesPlan,
   tandasAEscribir,
   TEXTO_AVISO,
+  TEXTO_DERIVA,
+  TEXTO_DERIVA_AJENA,
+  TEXTO_ESCRITA_PARCIAL,
   TEXTO_FLUJO,
+  TEXTO_LAMINA_DESACTUALIZADA,
   TEXTO_OMITIDA_AJENO,
   TEXTO_REVISE,
   textoAdoptables,
   textoAntesDespues,
   textoBotonEscribir,
   textoCasillaAjenas,
+  textoCasillaDeriva,
   textoConfirmarDeshacer,
+  textoDetalleDeriva,
   textoEscrituraTerminada,
+  textoFijaVigente,
   textoLaminasLote,
   textoManual,
   textoNoCambio,
   textoNoSeToca,
   textoProgreso,
+  textoRechazo,
   textoResumen,
   textoVersiones,
+  textoVistaPreviaDeshacer,
   tituloDialogo,
   URL_ADOPTAR,
   URL_ESCRIBIR,
@@ -55,6 +67,7 @@ import {
   urlEscrituras,
   type AlcanceEscritura,
   type TandaEscritura,
+  type VistaPreviaDeshacer,
 } from "./vista-escritura";
 
 const nuevoId = (): string => crypto.randomUUID();
@@ -101,30 +114,36 @@ export function BarraEscritura({
   );
 }
 
-type Simulacion = { pedido: number; plan: PlanEscrituraApi | null; error: ErrorAccion | null };
+type Simulacion = { pedido: number; clave: string; incluir: string[]; plan: PlanEscrituraApi | null; error: ErrorAccion | null };
 
-/** `POST /escritura/simular` al abrir y con «Volver a simular»; el estado solo se toca dentro de la promesa (reglas de hooks de React 19). */
-function useSimulacion(proyeccionId: string, alcance: AlcanceEscritura) {
+/**
+ * `POST /escritura/simular` al abrir, con «Volver a simular» y cada vez que cambian las láminas de «Deriva» marcadas (las tandas dependen de ellas).
+ * Devuelve también la lista `incluir` con la que se simuló el plan que se muestra: es la que viaja en cada tanda. El estado solo se toca dentro de la
+ * promesa (reglas de hooks de React 19).
+ */
+function useSimulacion(proyeccionId: string, alcance: AlcanceEscritura, incluirDeriva: readonly string[]) {
   const [pedido, setPedido] = useState(1);
   const [res, setRes] = useState<Simulacion | null>(null);
-  const cuerpo = useMemo(() => cuerpoSimular(proyeccionId, alcance), [proyeccionId, alcance]);
+  const clave = incluirDeriva.join("|");
+  const cuerpo = useMemo(() => cuerpoSimular(proyeccionId, alcance, clave === "" ? [] : clave.split("|")), [proyeccionId, alcance, clave]);
   useEffect(() => {
     let vigente = true;
     api
       .post<PlanEscrituraApi>(URL_SIMULAR, cuerpo)
       .then((plan) => {
-        if (vigente) setRes({ pedido, plan, error: null });
+        if (vigente) setRes({ pedido, clave: cuerpo.incluir_deriva.join("|"), incluir: cuerpo.incluir_deriva, plan, error: null });
       })
       .catch((e: unknown) => {
-        if (vigente) setRes({ pedido, plan: null, error: { mensaje: mensajeError(e), codigo: codigoDeError(e), detalle: e instanceof ErrorApi ? e.cuerpo : null } });
+        if (vigente)
+          setRes({ pedido, clave: cuerpo.incluir_deriva.join("|"), incluir: cuerpo.incluir_deriva, plan: null, error: { mensaje: mensajeError(e), codigo: codigoDeError(e), detalle: e instanceof ErrorApi ? e.cuerpo : null } });
       });
     return () => {
       vigente = false;
     };
   }, [cuerpo, pedido]);
   const resimular = useCallback(() => setPedido((n) => n + 1), []);
-  const cargando = res === null || res.pedido !== pedido;
-  return { plan: res?.plan ?? null, error: cargando ? null : (res?.error ?? null), cargando, resimular };
+  const cargando = res === null || res.pedido !== pedido || res.clave !== clave;
+  return { plan: res?.plan ?? null, incluir: res?.incluir ?? [], error: cargando ? null : (res?.error ?? null), cargando, resimular };
 }
 
 type Corrida = { tandas: TandaEscritura[]; hechas: number; enCurso: boolean; error: ErrorAccion | null; respuestas: unknown[] };
@@ -160,7 +179,7 @@ export function TablaLaminasPlan({ laminas, tiendas }: { laminas: LaminaPlanApi[
           render: (l) => (
             <ul className="min-w-52 space-y-0.5 font-mono text-xs tabular-nums">
               {l.bloques.map((b) => (
-                <li key={b.clave} className={b.escribe ? "text-tinta" : "text-tinta-suave"}>
+                <li key={b.clave} className={b.escribe && b.fija_vigente !== true ? "text-tinta" : "text-tinta-suave"}>
                   <span className="font-sans">{etiquetaBloque(b, tiendas)}:</span> {textoAntesDespues(b)}
                 </li>
               ))}
@@ -183,6 +202,8 @@ export function VistaPreviaEscritura({
   onMarcar,
   adoptando,
   onAdoptar,
+  deriva = new Set<string>(),
+  onDeriva = null,
 }: {
   plan: PlanEscrituraApi;
   tiendas: Readonly<Record<string, string>>;
@@ -190,8 +211,12 @@ export function VistaPreviaEscritura({
   onMarcar: (laminaId: string, v: boolean) => void;
   adoptando: boolean;
   onAdoptar: (() => void) | null;
+  /** Láminas de «Deriva» marcadas para reescribir (`incluir_deriva`). */
+  deriva?: ReadonlySet<string>;
+  /** Marca o desmarca una lámina de «Deriva»; `null` = no se puede cambiar (escribiendo o simulando). */
+  onDeriva?: ((laminaId: string, v: boolean) => void) | null;
 }) {
-  const s = seccionesPlan(plan);
+  const s = seccionesPlan(plan, deriva);
   const nc = textoNoCambio(s);
   const hayEscritas = s.sinCambios.length + s.deriva.length > 0;
   return (
@@ -209,17 +234,41 @@ export function VistaPreviaEscritura({
         )}
         {s.deriva.length > 0 && (
           <>
-            <p className="text-sm text-tinta">Estas láminas ya escritas no coinciden con lo aprobado: alguien cambió filas después en Por línea o la proyección se recalculó. No se reescriben.</p>
-            <DataTable
-              etiqueta="Deriva"
-              columnas={[
-                { clave: "lamina", titulo: "Lámina", render: (l) => <span className="font-medium">{l.titulo}</span> },
-                { clave: "version", titulo: "Escrita con", render: (l) => textoVersiones(l) },
-                { clave: "filas", titulo: "Filas distintas", className: "text-right font-mono tabular-nums", render: (l) => String(l.filas_distintas) },
-              ]}
-              filas={s.deriva}
-              claveFila={(l) => l.lamina_id}
-            />
+            <p className="text-sm text-tinta">{TEXTO_DERIVA}</p>
+            <ul className="space-y-2" aria-label="Deriva">
+              {s.deriva.map((l) => {
+                const bloqueada = l.omitida_manual_ajeno && !plan.puede_sobrescribir_ajeno;
+                return (
+                  <li key={l.lamina_id} className="min-w-0 rounded-lg border border-borde p-3 text-sm">
+                    <label className="flex min-h-11 items-center gap-3">
+                      <Checkbox
+                        checked={deriva.has(l.lamina_id) && !bloqueada}
+                        disabled={onDeriva === null || bloqueada}
+                        onChange={(v) => onDeriva?.(l.lamina_id, v)}
+                        label={textoCasillaDeriva(l)}
+                        className="shrink-0"
+                      />
+                      <span className="min-w-0">
+                        <span className="block break-words font-medium text-tinta">
+                          {l.titulo} <Badge tono="alerta">Deriva</Badge>
+                        </span>
+                        <span className="block break-words text-xs text-tinta-suave">{textoDetalleDeriva(l)}</span>
+                      </span>
+                    </label>
+                    {bloqueada && <p className="mt-1 break-words text-xs text-tinta-suave">{TEXTO_DERIVA_AJENA}</p>}
+                    {deriva.has(l.lamina_id) && !bloqueada && (
+                      <ul className="mt-2 space-y-0.5 font-mono text-xs tabular-nums">
+                        {l.bloques.map((b) => (
+                          <li key={b.clave} className={b.escribe && b.fija_vigente !== true ? "text-tinta" : "text-tinta-suave"}>
+                            <span className="font-sans">{etiquetaBloque(b, tiendas)}:</span> {textoAntesDespues(b)}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           </>
         )}
       </Seccion>
@@ -293,10 +342,10 @@ export function VistaPreviaEscritura({
                     <li key={a}>{TEXTO_AVISO[a] ?? a}</li>
                   ))}
                   {l.bloques
-                    .filter((b) => !b.escribe)
+                    .filter((b) => !b.escribe || b.fija_vigente === true)
                     .map((b) => (
                       <li key={b.clave} className="text-tinta-suave">
-                        {textoNoSeToca(b, tiendas)}
+                        {b.fija_vigente === true ? textoFijaVigente(b) : textoNoSeToca(b, tiendas)}
                       </li>
                     ))}
                 </ul>
@@ -305,7 +354,7 @@ export function VistaPreviaEscritura({
             {s.rechazadas.map((l) => (
               <li key={l.lamina_id}>
                 <Alert tono="alerta">
-                  <strong>{l.titulo}</strong> {l.rechazo?.mensaje ?? "no se puede escribir."}
+                  <strong>{l.titulo}</strong> {textoRechazo(l)}
                 </Alert>
               </li>
             ))}
@@ -334,7 +383,8 @@ export function DialogoEscritura({
   /** Se escribió o adoptó algo: la lista (badges) debe releerse. */
   onCambio: () => void;
 }) {
-  const sim = useSimulacion(proyeccion.id, alcance);
+  const [deriva, setDeriva] = useState<readonly string[]>([]);
+  const sim = useSimulacion(proyeccion.id, alcance, deriva);
   const adoptar = useAccion();
   const [marcadas, setMarcadas] = useState<ReadonlySet<string>>(new Set());
   const [revise, setRevise] = useState(false);
@@ -345,7 +395,16 @@ export function DialogoEscritura({
   const enCurso = corrida?.enCurso ?? false;
   const terminada = corrida !== null && !corrida.enCurso && corrida.error === null && corrida.hechas === corrida.tandas.length;
   // Las tandas que se mandarían ahora (sin ids: los ids se fijan al pulsar «Escribir» y se conservan para reintentar).
-  const previas = useMemo(() => (plan ? tandasAEscribir(plan, marcadas, { confirmacion: "", nuevoId: () => "" }) : []), [plan, marcadas]);
+  // Las tandas se arman con la lista de «Deriva» con que se simuló el plan a la vista (la misma en todas las tandas).
+  const incluir = sim.incluir;
+  const previas = useMemo(() => (plan ? tandasAEscribir(plan, marcadas, { confirmacion: "", nuevoId: () => "" }, incluir) : []), [plan, marcadas, incluir]);
+  const derivaMarcada = useMemo(() => new Set(deriva), [deriva]);
+
+  const marcarDeriva = (id: string, v: boolean) => {
+    // Cambia lo que se escribe: se vuelve a simular (el hook lo hace al cambiar la lista) y hay que volver a revisar.
+    setRevise(false);
+    setDeriva((d) => listaDeriva(v ? [...d, id] : d.filter((x) => x !== id)));
+  };
 
   const resimular = () => {
     setCorrida(null);
@@ -373,9 +432,9 @@ export function DialogoEscritura({
   };
 
   const escribir = () => {
-    if (!plan || previas.length === 0 || !revise) return;
+    if (!plan || sim.cargando || previas.length === 0 || !revise) return;
     setMensaje(null);
-    void correr(tandasAEscribir(plan, marcadas, { confirmacion: nuevoId(), nuevoId }), 0);
+    void correr(tandasAEscribir(plan, marcadas, { confirmacion: nuevoId(), nuevoId }, incluir), 0);
   };
 
   const onAdoptar = async () => {
@@ -411,7 +470,7 @@ export function DialogoEscritura({
             </Button>
           )}
           {plan && !corrida && (
-            <Button className="h-11! px-4!" onClick={escribir} disabled={!revise || previas.length === 0 || adoptar.ocupado}>
+            <Button className="h-11! px-4!" onClick={escribir} disabled={!revise || sim.cargando || previas.length === 0 || adoptar.ocupado}>
               {previas.length === 0 ? "Nada que escribir" : textoBotonEscribir(previas)}
             </Button>
           )}
@@ -419,7 +478,11 @@ export function DialogoEscritura({
       }
     >
       <div className="min-w-0 space-y-4">
-        {sim.cargando && <p className="py-6 text-center text-sm text-tinta-suave">Simulando la escritura…</p>}
+        {sim.cargando && (
+          <p className="py-6 text-center text-sm text-tinta-suave" aria-live="polite">
+            Simulando la escritura…
+          </p>
+        )}
         {sim.error && (
           <Alert tono="alerta">
             <span className="block">{sim.error.mensaje}</span>
@@ -431,6 +494,7 @@ export function DialogoEscritura({
         {adoptar.error && (
           <Alert tono="alerta" onCerrar={adoptar.limpiar}>
             <span className="block">{adoptar.error.mensaje}</span>
+            {adoptar.error.codigo === "lamina_desactualizada" && <span className="mt-1 block">{TEXTO_LAMINA_DESACTUALIZADA}</span>}
             {pideResimular(adoptar.error.codigo) && (
               <Button variante="secundario" className="mt-2 h-11! px-5!" onClick={resimular}>
                 Volver a simular
@@ -459,6 +523,7 @@ export function DialogoEscritura({
             {corrida.error && (
               <Alert tono="alerta">
                 <span className="block">{corrida.error.mensaje}</span>
+                {corrida.error.codigo === "lamina_desactualizada" && <span className="mt-1 block font-medium">{TEXTO_LAMINA_DESACTUALIZADA}</span>}
                 <span className="mt-1 block text-sm">
                   {corrida.hechas > 0 ? `Se escribieron ${corrida.hechas} de ${total} tandas. ` : "No se escribió ninguna tanda. "}
                   Pendiente: {pendientes.join(" · ")}
@@ -505,6 +570,8 @@ export function DialogoEscritura({
               }
               adoptando={adoptar.ocupado}
               onAdoptar={corrida ? null : () => void onAdoptar()}
+              deriva={derivaMarcada}
+              onDeriva={corrida || adoptar.ocupado ? null : marcarDeriva}
             />
             {!corrida && previas.length > 0 && (
               <label className="flex min-h-11 items-center gap-2 rounded-lg border border-borde px-3 text-sm font-medium text-tinta">
@@ -534,14 +601,30 @@ export function DialogoHistorial({
   const l = useLectura<{ lotes: LoteMesaApi[] }>(urlEscrituras(proyeccion.id));
   const accion = useAccion();
   const [aDeshacer, setADeshacer] = useState<LoteMesaApi | null>(null);
+  const [previa, setPrevia] = useState<EstadoPreviaDeshacer | null>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
+
+  /** Abre la confirmación y pide la vista previa (`simular: true`): cuántos registros vuelven, cuántos se conservan y cuántas filas ya no están. */
+  const pedirDeshacer = (lote: LoteMesaApi) => {
+    setADeshacer(lote);
+    setPrevia({ loteId: lote.id, vista: null, error: null });
+    api
+      .post<unknown>(urlDeshacer(lote.id), cuerpoDeshacer({ lote: nuevoId(), confirmacion: nuevoId() }, true))
+      .then((r) => setPrevia((p) => (p?.loteId === lote.id ? { loteId: lote.id, vista: leerVistaPreviaDeshacer(r), error: null } : p)))
+      .catch((e: unknown) => setPrevia((p) => (p?.loteId === lote.id ? { loteId: lote.id, vista: null, error: mensajeError(e) } : p)));
+  };
+
+  const cancelarDeshacer = () => {
+    setADeshacer(null);
+    setPrevia(null);
+  };
 
   const deshacer = async () => {
     if (!aDeshacer) return;
     const lote = aDeshacer;
     setMensaje(null);
     const r = await accion.ejecutar(() => api.post<unknown>(urlDeshacer(lote.id), cuerpoDeshacer({ lote: nuevoId(), confirmacion: nuevoId() })));
-    setADeshacer(null);
+    cancelarDeshacer();
     if (!r.ok) return;
     const resumen = r.valor && typeof r.valor === "object" ? textoResumen((r.valor as { resumen?: unknown }).resumen) : null;
     setMensaje(`Escritura del ${fechaHora(lote.created_at)} deshecha.${resumen ? ` ${resumen}.` : ""}`);
@@ -573,21 +656,30 @@ export function DialogoHistorial({
           )}
           {l.cargando && !l.datos && <p className="py-4 text-center text-sm text-tinta-suave">Cargando el historial…</p>}
           {l.datos && l.datos.lotes.length === 0 && <p className="py-4 text-center text-sm text-tinta-suave">Todavía no se escribió nada de la mesa en esta proyección.</p>}
-          {l.datos && l.datos.lotes.length > 0 && <ListaLotes lotes={l.datos.lotes} titulos={titulos} ocupado={accion.ocupado} onDeshacer={setADeshacer} />}
+          {l.datos && l.datos.lotes.length > 0 && <ListaLotes lotes={l.datos.lotes} titulos={titulos} ocupado={accion.ocupado} onDeshacer={pedirDeshacer} />}
         </div>
       </Modal>
       {aDeshacer && (
         <DialogoConfirmar
           titulo="Deshacer esta escritura"
-          mensaje={textoConfirmarDeshacer(aDeshacer, fechaHora(aDeshacer.created_at))}
+          mensaje={`${textoConfirmarDeshacer(aDeshacer, fechaHora(aDeshacer.created_at))} ${textoPreviaDeshacer(previa?.loteId === aDeshacer.id ? previa : null)}`}
           confirmar="Deshacer"
           ocupado={accion.ocupado}
           onConfirmar={() => void deshacer()}
-          onCancelar={() => setADeshacer(null)}
+          onCancelar={cancelarDeshacer}
         />
       )}
     </>
   );
+}
+
+type EstadoPreviaDeshacer = { loteId: string; vista: VistaPreviaDeshacer | null; error: string | null };
+
+/** La vista previa dentro del texto de la confirmación: mientras se calcula, el resultado o por qué no se pudo calcular (el error no se traga). */
+export function textoPreviaDeshacer(p: Pick<EstadoPreviaDeshacer, "vista" | "error"> | null): string {
+  if (!p || (p.vista === null && p.error === null)) return "Calculando lo que se restaura…";
+  if (p.error !== null) return `No se pudo calcular la vista previa: ${p.error}`;
+  return p.vista ? textoVistaPreviaDeshacer(p.vista) : "";
 }
 
 /** Los lotes del historial (presentacional). */
@@ -610,6 +702,11 @@ export function ListaLotes({ lotes, titulos, ocupado, onDeshacer }: { lotes: rea
             {x.laminas.length > 0 && (
               <p className="mt-1 break-words text-xs text-tinta-suave">
                 {x.laminas.map((y) => `${titulos[y.lamina_id] ?? y.lamina_id}${y.version !== null ? ` v${y.version}` : ""} (${etiquetaResultado(y.resultado)})`).join(" · ")}
+              </p>
+            )}
+            {lotesConParcial(x) > 0 && (
+              <p className="mt-1 break-words text-xs text-tinta">
+                <Badge tono="aviso">escrita a medias</Badge> {TEXTO_ESCRITA_PARCIAL}
               </p>
             )}
             {puedeDeshacer(x) && (

@@ -42,7 +42,18 @@ export function badgeEscritura(e: EstadoEscritura | null | undefined): ChipEscri
 /** «Escribir en Vector2» de una lámina: solo esa (el servidor añade las ya escritas, §5.8). «Escribir todas las aprobadas pendientes»: `pendientes`. */
 export type AlcanceEscritura = { tipo: "pendientes" } | { tipo: "lamina"; laminaId: string; titulo: string };
 
-export const cuerpoSimular = (proyeccionId: string, a: AlcanceEscritura) => ({ proyeccion_id: proyeccionId, laminas: a.tipo === "pendientes" ? ("pendientes" as const) : [a.laminaId] });
+/**
+ * Cuerpo de `POST /escritura/simular`. `incluirDeriva`: las láminas en «Deriva» que quien escribe marcó para reescribir (van a las tandas); la MISMA
+ * lista viaja después en cada tanda de `POST /escritura` (entra en la huella del lote).
+ */
+export const cuerpoSimular = (proyeccionId: string, a: AlcanceEscritura, incluirDeriva: readonly string[] = []) => ({
+  proyeccion_id: proyeccionId,
+  laminas: a.tipo === "pendientes" ? ("pendientes" as const) : [a.laminaId],
+  incluir_deriva: listaDeriva(incluirDeriva),
+});
+
+/** Las láminas de «Deriva» marcadas, sin repetidos y en orden fijo (así el cuerpo y la huella no dependen del orden en que se marcaron). */
+export const listaDeriva = (ids: Iterable<string>): string[] => [...new Set(ids)].sort();
 
 export const tituloDialogo = (a: AlcanceEscritura): string => (a.tipo === "pendientes" ? "Escribir todas las aprobadas pendientes" : `Escribir en Vector2 · ${a.titulo}`);
 
@@ -52,24 +63,27 @@ export const puedeEscribirLamina = (a: { aprobada: boolean; proyeccionId: string
 // ─── La vista previa, en el orden de §4.7 ───
 
 const esEscribible = (c: ClaseLaminaEscrituraApi): boolean => c === "nueva" || c === "cambiada";
+/** ¿Va a las tandas? Nuevas y cambiadas siempre; las de «Deriva», solo si se marcaron (`incluir_deriva`). */
+const vaALasTandas = (l: Pick<LaminaPlanApi, "lamina_id" | "clase">, incluirDeriva: ReadonlySet<string>): boolean =>
+  esEscribible(l.clase) || (l.clase === "deriva" && incluirDeriva.has(l.lamina_id));
 const tieneManual = (l: Pick<LaminaPlanApi, "manual">): boolean => l.manual.propias > 0 || l.manual.mesa_copiada > 0 || l.manual.ajenas.length > 0;
 
 export type SeccionesPlan = {
   /** Ya escritas o adoptadas con la decisión vigente que dan 0 filas distintas (§5.8). */
   sinCambios: LaminaPlanApi[];
-  /** Ya escritas que dan filas distintas: se listan y no se reescriben. */
+  /** Ya escritas que dan filas distintas: se listan y solo se reescriben las que se marcan (`incluir_deriva`). */
   deriva: LaminaPlanApi[];
   nuevas: LaminaPlanApi[];
   cambiadas: LaminaPlanApi[];
   adoptables: LaminaPlanApi[];
-  /** Nuevas o cambiadas con cifras fijadas a mano (propias, copiadas o ajenas). */
+  /** Nuevas, cambiadas o de «Deriva» marcadas con cifras fijadas a mano (propias, copiadas o ajenas). */
   conManual: LaminaPlanApi[];
-  /** Con avisos o con algún bloque que no se escribe por [D7]. */
+  /** Con avisos, con algún bloque que no se escribe por [D7] o con la base de `Y+1` que se fija en su vigente. */
   conAvisos: LaminaPlanApi[];
   rechazadas: LaminaPlanApi[];
 };
 
-export function seccionesPlan(p: Pick<PlanEscrituraApi, "laminas">): SeccionesPlan {
+export function seccionesPlan(p: Pick<PlanEscrituraApi, "laminas">, incluirDeriva: ReadonlySet<string> = new Set()): SeccionesPlan {
   const de = (c: ClaseLaminaEscrituraApi) => p.laminas.filter((l) => l.clase === c);
   return {
     sinCambios: de("sin_cambios"),
@@ -77,8 +91,8 @@ export function seccionesPlan(p: Pick<PlanEscrituraApi, "laminas">): SeccionesPl
     nuevas: de("nueva"),
     cambiadas: de("cambiada"),
     adoptables: de("adoptable"),
-    conManual: p.laminas.filter((l) => esEscribible(l.clase) && tieneManual(l)),
-    conAvisos: p.laminas.filter((l) => l.clase !== "rechazada" && (l.avisos.length > 0 || l.bloques.some((b) => !b.escribe))),
+    conManual: p.laminas.filter((l) => vaALasTandas(l, incluirDeriva) && tieneManual(l)),
+    conAvisos: p.laminas.filter((l) => l.clase !== "rechazada" && (l.avisos.length > 0 || l.bloques.some((b) => !b.escribe || b.fija_vigente === true))),
     rechazadas: de("rechazada"),
   };
 }
@@ -129,8 +143,39 @@ export const ETIQUETA_CLASE: Record<ClaseLaminaEscrituraApi, string> = {
 export const textoVersiones = (l: Pick<LaminaPlanApi, "version" | "escrita_con_version">): string =>
   l.escrita_con_version === null ? `aprobación v${l.version}` : `escrita con la v${l.escrita_con_version} · ahora v${l.version}`;
 
-/** Antes → después de un bloque (con «no se toca» si [D7]). */
-export const textoAntesDespues = (b: Pick<BloquePlanApi, "antes" | "despues" | "escribe">): string => (b.escribe ? `${u(b.antes)} → ${u(b.despues)}` : `${u(b.antes)} (no se toca)`);
+/** Antes → después de un bloque (con «no se toca» si [D7] y «se fija lo vigente de hoy» si la base de `Y+1` se fija sin cambiar la cifra). */
+export const textoAntesDespues = (b: Pick<BloquePlanApi, "antes" | "despues" | "escribe" | "fija_vigente">): string =>
+  b.fija_vigente === true ? `${u(b.antes)} (${TEXTO_FIJA_VIGENTE})` : b.escribe ? `${u(b.antes)} → ${u(b.despues)}` : `${u(b.antes)} (no se toca)`;
+
+export const TEXTO_FIJA_VIGENTE = "se fija lo vigente de hoy";
+
+/** La base de `Y+1` que [D7] no escribiría pero se fija porque `Y` sí se escribe (`fija_vigente`): la cifra no cambia. */
+export const textoFijaVigente = (b: Pick<BloquePlanApi, "anio">): string =>
+  `${b.anio}: ${TEXTO_FIJA_VIGENTE} (la cifra no cambia; así escribir ${b.anio - 1} no la mueve).`;
+
+// ─── «Deriva» (§4.7.1 y §5.8) ───
+
+export const TEXTO_DERIVA =
+  "Estas láminas ya escritas no coinciden con lo aprobado: alguien cambió filas después en Por línea o la proyección se recalculó. Sin marcar no se tocan; marca las que quieras reescribir con lo aprobado.";
+
+export const textoCasillaDeriva = (l: Pick<LaminaPlanApi, "titulo">): string => `Reescribir ${l.titulo} con lo aprobado`;
+
+/** «escrita con la v2 · 5 filas distintas». */
+export const textoDetalleDeriva = (l: Pick<LaminaPlanApi, "version" | "escrita_con_version" | "filas_distintas">): string =>
+  `${textoVersiones(l)} · ${plural(l.filas_distintas, "fila distinta", "filas distintas")}`;
+
+/** Un planner no reescribe una lámina en «Deriva» con cifras fijadas por otra persona ([D4]): sigue omitida aunque la marque. */
+export const TEXTO_DERIVA_AJENA = "Tiene cifras fijadas por otra persona: solo un admin puede reescribirla.";
+
+// ─── Rechazos ───
+
+export const TEXTO_LAMINA_DESACTUALIZADA = "La lámina cambió de GML después de aprobarse: vuelve a aprobarla.";
+
+/** El texto del rechazo de una lámina en la vista previa (`lamina_desactualizada` con el texto propio de la pantalla). */
+export function textoRechazo(l: Pick<LaminaPlanApi, "rechazo">): string {
+  if (l.rechazo?.codigo === "lamina_desactualizada") return TEXTO_LAMINA_DESACTUALIZADA;
+  return l.rechazo?.mensaje ?? "no se puede escribir.";
+}
 
 // ─── Cifras fijadas a mano [D4] ───
 
@@ -170,6 +215,8 @@ export type CuerpoEscribir = {
   gml_ids: string[];
   /** La huella de cada GML de cada lámina de la tanda (la vista previa la trae en `unidades[].huella`). */
   huellas: { lamina_id: string; gml_id: string; huella: string }[];
+  /** Las láminas de «Deriva» marcadas: la misma lista que se simuló, igual en todas las tandas. */
+  incluir_deriva: string[];
   confirmo: true;
   nota: null;
 };
@@ -178,20 +225,24 @@ export type TandaEscritura = { indice: number; registros: number; titulos: strin
 
 /**
  * Arma una petición por tanda con su `lote_id` y el mismo `confirmacion_id` (el reintento reusa los mismos ids: la base responde `repetido`).
- * Las láminas omitidas (ajenas sin la casilla del admin) salen de la tanda con sus GML; una tanda que queda vacía no se manda.
+ * Las láminas omitidas (ajenas sin la casilla del admin) salen de la tanda con sus GML; una tanda que queda vacía no se manda. `incluirDeriva` es la
+ * lista con la que se simuló `p`: las láminas de «Deriva» marcadas van a las tandas y la lista viaja igual en todas.
  */
 export function tandasAEscribir(
   p: Pick<PlanEscrituraApi, "laminas" | "tandas" | "huella_simulacion" | "puede_sobrescribir_ajeno" | "proyeccion">,
   marcadas: ReadonlySet<string>,
-  ids: { confirmacion: string; nuevoId: () => string }
+  ids: { confirmacion: string; nuevoId: () => string },
+  incluirDeriva: readonly string[] = []
 ): TandaEscritura[] {
   const porId = new Map(p.laminas.map((l) => [l.lamina_id, l]));
+  const deriva = listaDeriva(incluirDeriva);
+  const conDeriva = new Set(deriva);
   const salida: TandaEscritura[] = [];
   p.tandas.forEach((t: TandaPlanApi) => {
     const laminas: CuerpoEscribir["laminas"] = [];
     for (const id of t.laminas) {
       const l = porId.get(id);
-      if (!l || !esEscribible(l.clase)) continue;
+      if (!l || !vaALasTandas(l, conDeriva)) continue;
       const s = sobrescribirDe(l, p.puede_sobrescribir_ajeno, marcadas, id);
       if (s !== null) laminas.push({ lamina_id: id, decision_id: l.decision_id, sobrescribir_manual: s });
     }
@@ -211,6 +262,7 @@ export function tandasAEscribir(
         laminas,
         gml_ids: [...new Set(unidades.map((x) => x.gml_id))].sort(),
         huellas: unidades.map((x) => ({ lamina_id: x.lamina_id, gml_id: x.gml_id, huella: x.huella ?? "" })),
+        incluir_deriva: [...deriva],
         confirmo: true,
         nota: null,
       },
@@ -254,6 +306,10 @@ export const ETIQUETA_TIPO_LOTE: Record<LoteMesaApi["tipo"], string> = { mesa: "
 
 const ETIQUETA_RESULTADO: Record<string, string> = {
   escrita: "escrita",
+  escrita_parcial: "escrita a medias",
+  sin_cambios: "sin cambios",
+  omitida_manual_ajeno: "omitida (cifras de otra persona)",
+  lamina_desactualizada: "desactualizada",
   adoptada: "adoptada",
   deshecha: "deshecha",
   omitida: "omitida",
@@ -272,7 +328,33 @@ export function textoLaminasLote(l: Pick<LoteMesaApi, "laminas">): string {
   return [...porResultado].map(([r, n]) => `${plural(n, "lámina", "láminas")} ${etiquetaResultado(r)}`).join(" · ");
 }
 
-export const cuerpoDeshacer = (ids: { lote: string; confirmacion: string }) => ({ lote_id: ids.lote, confirmacion_id: ids.confirmacion, simular: false });
+/** Un lote con láminas `escrita_parcial`: la tanda que completaba sus GML no llegó (siguen pendientes). */
+export const lotesConParcial = (l: Pick<LoteMesaApi, "laminas">): number => l.laminas.filter((x) => x.resultado === "escrita_parcial").length;
+
+export const TEXTO_ESCRITA_PARCIAL = "Escrita a medias: faltó la tanda con el resto de sus GML. Sigue pendiente; vuelve a escribirla para completarla.";
+
+export const cuerpoDeshacer = (ids: { lote: string; confirmacion: string }, simular = false) => ({ lote_id: ids.lote, confirmacion_id: ids.confirmacion, simular });
+
+/** La vista previa del deshacer (`simular: true`): `200 { simulado, registros, cambiadas_despues, filas_inactivas, tiendas }`. */
+export type VistaPreviaDeshacer = { registros: number; cambiadas_despues: number; filas_inactivas: number; tiendas: number };
+
+const conteo = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/** Lee la respuesta de la vista previa del deshacer; `null` si no es una vista previa. */
+export function leerVistaPreviaDeshacer(r: unknown): VistaPreviaDeshacer | null {
+  if (!r || typeof r !== "object" || (r as { simulado?: unknown }).simulado !== true) return null;
+  const o = r as Record<string, unknown>;
+  return { registros: conteo(o.registros), cambiadas_despues: conteo(o.cambiadas_despues), filas_inactivas: conteo(o.filas_inactivas), tiendas: conteo(o.tiendas) };
+}
+
+/** «Se restauran 40 registros y 2 totales de tienda. 3 filas cambiadas después se conservan. 2 filas ya no están activas: no se restauran.» */
+export function textoVistaPreviaDeshacer(v: VistaPreviaDeshacer): string {
+  const verbo = v.registros === 1 && v.tiendas === 0 ? "restaura" : "restauran";
+  const partes = [`Se ${verbo} ${plural(v.registros, "registro", "registros")}${v.tiendas > 0 ? ` y ${plural(v.tiendas, "total de tienda", "totales de tienda")}` : ""}.`];
+  if (v.cambiadas_despues > 0) partes.push(`${plural(v.cambiadas_despues, "fila cambiada", "filas cambiadas")} después se ${v.cambiadas_despues === 1 ? "conserva" : "conservan"} («cambiada después»).`);
+  if (v.filas_inactivas > 0) partes.push(`${plural(v.filas_inactivas, "fila ya no está activa", "filas ya no están activas")}: no se ${v.filas_inactivas === 1 ? "restaura" : "restauran"}.`);
+  return partes.join(" ");
+}
 
 export const textoConfirmarDeshacer = (l: Pick<LoteMesaApi, "laminas" | "created_at">, fecha: string): string =>
   `Se restaura lo que había antes de la escritura del ${fecha} (${textoLaminasLote(l)}). Lo que alguien cambió después en Por línea se conserva y queda marcado «cambiada después».`;
@@ -280,7 +362,7 @@ export const textoConfirmarDeshacer = (l: Pick<LoteMesaApi, "laminas" | "created
 // ─── Errores y resumen (§3.5) ───
 
 /** Códigos tras los que la vista previa ya no vale: «No se escribió nada: vuelve a simular». */
-const CODIGOS_RESIMULAR = new Set(["datos_cambiaron", "filas_cambiaron", "cambio_concurrente", "simulacion_distinta", "decision_no_vigente", "no_adoptable", "lote_ajeno", "proyeccion_desactualizada"]);
+const CODIGOS_RESIMULAR = new Set(["lamina_desactualizada", "datos_cambiaron", "filas_cambiaron", "cambio_concurrente", "simulacion_distinta", "decision_no_vigente", "no_adoptable", "lote_ajeno", "proyeccion_desactualizada"]);
 export const pideResimular = (codigo: string | null): boolean => codigo !== null && CODIGOS_RESIMULAR.has(codigo);
 
 /** La proyección dejó de estar en trabajo: no hay nada que reintentar ahí. */

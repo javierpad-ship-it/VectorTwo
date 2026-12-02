@@ -155,10 +155,11 @@ describe("vista previa (§4.7)", () => {
     expect(s).toContain("2,350 → 2,400");
     expect(s).toContain("escrita con la v2 · ahora v3");
   });
-  it("deriva en tabla (dentro del scroll horizontal de DataTable); no se reescribe", () => {
+  it("deriva: una casilla por lámina (lista apilada, cabe a 390 px); sin marcar no se toca", () => {
     const s = vistaPrevia();
     expect(s).toContain('aria-label="Deriva"');
-    expect(s).toContain("No se reescriben.");
+    expect(s).toContain("Sin marcar no se tocan");
+    expect(s).toContain('aria-label="Reescribir Casacas con lo aprobado"');
     expect(s).toContain("overflow-x-auto");
   });
   it("adoptables con «Adoptar»; avisos, [D7] «no se toca» y rechazos con su texto", () => {

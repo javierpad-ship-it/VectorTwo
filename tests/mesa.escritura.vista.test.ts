@@ -47,8 +47,8 @@ describe("rutas y cuerpos", () => {
     expect(urlDeshacer("x/y")).toBe("/api/mesa/lotes/x%2Fy/deshacer");
   });
   it("simular: «pendientes» para todas o la lista de una lámina", () => {
-    expect(cuerpoSimular(ID.PROY, { tipo: "pendientes" })).toEqual({ proyeccion_id: ID.PROY, laminas: "pendientes" });
-    expect(cuerpoSimular(ID.PROY, { tipo: "lamina", laminaId: "h-a", titulo: "A" })).toEqual({ proyeccion_id: ID.PROY, laminas: ["h-a"] });
+    expect(cuerpoSimular(ID.PROY, { tipo: "pendientes" })).toEqual({ proyeccion_id: ID.PROY, laminas: "pendientes", incluir_deriva: [] });
+    expect(cuerpoSimular(ID.PROY, { tipo: "lamina", laminaId: "h-a", titulo: "A" })).toEqual({ proyeccion_id: ID.PROY, laminas: ["h-a"], incluir_deriva: [] });
     expect(tituloDialogo({ tipo: "pendientes" })).toBe("Escribir todas las aprobadas pendientes");
     expect(tituloDialogo({ tipo: "lamina", laminaId: "h-a", titulo: "Polos" })).toBe("Escribir en Vector2 · Polos");
   });
