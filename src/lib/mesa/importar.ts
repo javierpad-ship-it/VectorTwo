@@ -33,15 +33,16 @@ function primerProblema(issues: readonly { path: readonly PropertyKey[]; message
 }
 
 /**
- * `datos.json` del prototipo → lo tipado. Acepta `{ meta: { corte, stores }, laminas: [...] }` (o `corte` y `stores` en la raíz). Descarta lo que no
- * se importa (`sk`, `skd` y cualquier otra clave) y valida cada lámina con `laminaPrototipo`.
+ * `datos.json` del prototipo → lo tipado. Acepta `{ meta: { corte, stores }, laminas: [...] }` (o `corte` y `stores` en la raíz). Las láminas pueden
+ * venir en `laminas` o en `lam` (la clave del archivo real); si vienen las dos, gana `laminas`. Descarta lo que no se importa (`sk`, `skd` y
+ * cualquier otra clave) y valida cada lámina con `laminaPrototipo`.
  */
 export function normalizarPrototipo(json: unknown): { meta: MetaPrototipo; laminas: LaminaPrototipo[] } | { error: string } {
   if (!esObjeto(json)) return { error: "El archivo no tiene la forma de datos.json del prototipo." };
   const metaCrudo = esObjeto(json.meta) ? json.meta : json;
   const meta = metaPrototipo.safeParse(elegir(metaCrudo, ["corte", "stores"]));
   if (!meta.success) return { error: `meta: ${primerProblema(meta.error.issues)}` };
-  const lista = Array.isArray(json.laminas) ? json.laminas : null;
+  const lista = Array.isArray(json.laminas) ? json.laminas : Array.isArray(json.lam) ? json.lam : null;
   if (!lista || lista.length === 0) return { error: "El archivo no trae láminas." };
   const laminas: LaminaPrototipo[] = [];
   for (const [i, crudo] of lista.entries()) {
@@ -67,7 +68,33 @@ export function idDeArchivo(nombreArchivo: string): string {
 
 /** Un documento de decisión del prototipo → lo tipado, con el id del nombre del archivo validado como slug. */
 export function normalizarDecision(nombreArchivo: string, json: unknown): DecisionPrototipo | { error: string } {
-  const id = idDeArchivo(nombreArchivo);
+  return normalizarDecisionConId(idDeArchivo(nombreArchivo), nombreArchivo, json, "el nombre del archivo no es un identificador de lámina válido");
+}
+
+/** ¿Tiene forma de documento de decisión? (alguna de sus claves conocidas en la raíz). */
+const pareceDecision = (o: Record<string, unknown>): boolean => CLAVES_DECISION.some((k) => o[k] !== undefined);
+
+/**
+ * Un archivo de «Documentos de decisiones» → sus decisiones. Dos formas: un documento suelto (id = nombre del archivo, como siempre) o UN archivo
+ * con todas, un objeto `{ id_de_lamina: documento }` (la forma del archivo real): cada entrada se normaliza con su clave como id (validada como slug).
+ * La huella de cada decisión la calcula el servidor sobre el documento canónico (con su id), así que reimportar es idempotente con las dos formas.
+ * `etiqueta` dice de dónde salió cada una («archivo.json › id») para la tabla y los errores.
+ */
+export function normalizarArchivoDecisiones(nombreArchivo: string, json: unknown): { etiqueta: string; resultado: DecisionPrototipo | { error: string } }[] {
+  if (esObjeto(json) && !pareceDecision(json)) {
+    const entradas = Object.entries(json);
+    if (entradas.length > 0 && entradas.every(([, v]) => esObjeto(v)) && entradas.some(([, v]) => esObjeto(v) && pareceDecision(v))) {
+      return entradas.map(([clave, doc]) => {
+        const etiqueta = `${nombreArchivo} › ${clave}`;
+        return { etiqueta, resultado: normalizarDecisionConId(clave, etiqueta, doc, "la clave no es un identificador de lámina válido") };
+      });
+    }
+  }
+  return [{ etiqueta: nombreArchivo, resultado: normalizarDecision(nombreArchivo, json) }];
+}
+
+function normalizarDecisionConId(id: string, etiqueta: string, json: unknown, idInvalido: string): DecisionPrototipo | { error: string } {
+  const nombreArchivo = etiqueta;
   if (!esObjeto(json)) return { error: `${nombreArchivo}: no es un documento de decisión.` };
   const d: Record<string, unknown> = { id, ...elegir(json, CLAVES_DECISION) };
   for (const k of Object.keys(d)) if (d[k] === null) delete d[k];
@@ -75,7 +102,7 @@ export function normalizarDecision(nombreArchivo: string, json: unknown): Decisi
   else d.tiendas = { c26: esObjeto(d.tiendas.c26) ? d.tiendas.c26 : {}, p27: esObjeto(d.tiendas.p27) ? d.tiendas.p27 : {} };
   const r = decisionPrototipo.safeParse(d);
   if (!r.success) {
-    if (r.error.issues.some((x) => x.path[0] === "id")) return { error: `${nombreArchivo}: el nombre del archivo no es un identificador de lámina válido.` };
+    if (r.error.issues.some((x) => x.path[0] === "id")) return { error: `${nombreArchivo}: ${idInvalido}.` };
     return { error: `${nombreArchivo}: ${primerProblema(r.error.issues)}` };
   }
   return r.data;

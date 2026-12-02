@@ -1,6 +1,7 @@
 import type { DecisionPrototipo, LaminaPrototipo, MetaPrototipo } from "@/lib/mesa/esquemas";
 import type { ResultadoImportacionApi, VistaPreviaImportacionApi } from "@/lib/mesa/tipos-api";
 import { formatearNumero, plural } from "@/lib/formato";
+import { normalizarArchivoDecisiones } from "@/lib/mesa/importar";
 
 /**
  * Vista pura del importador del prototipo de la mesa (ficha 07j, §4.6, §5.11): archivos leídos en el navegador, usuarios del prototipo a asignar,
@@ -29,6 +30,16 @@ export const huellaCorta = (h: string): string => h.slice(0, 12);
 /** Hex de un resumen sha-256. */
 export function aHex(buffer: ArrayBuffer): string {
   return [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Las decisiones de un archivo elegido en «Documentos de decisiones», ya parseado: un documento suelto da una fila (nombre = el del archivo); un
+ * archivo con todas (`{ id_de_lamina: documento }`) da una fila por entrada, con nombre «archivo.json › id». Todas llevan la huella del archivo.
+ */
+export function decisionesDeArchivo(base: ArchivoLeido, json: unknown): DecisionLeida[] {
+  return normalizarArchivoDecisiones(base.nombre, json).map(({ etiqueta, resultado }) =>
+    "error" in resultado ? { ...base, nombre: etiqueta, ok: false, error: resultado.error } : { ...base, nombre: etiqueta, ok: true, decision: resultado }
+  );
 }
 
 /** Las decisiones válidas, sin repetir id (un archivo repetido cuenta una vez: gana el último). */

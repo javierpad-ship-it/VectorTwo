@@ -59,6 +59,7 @@ import {
 import {
   claveVistaPrevia,
   cuerpoImportar,
+  decisionesDeArchivo,
   decisionesValidas,
   ELECCIONES_VACIAS,
   malClasificadosPropuestos,
@@ -534,6 +535,19 @@ describe("importador del prototipo (§4.6)", () => {
       { por: "alfa", decisiones: 1 },
       { por: "beta", decisiones: 2 },
     ]);
+  });
+  it("«Documentos de decisiones»: un archivo con todas se expande en una fila por clave; un archivo suelto da una fila", () => {
+    const base = { nombre: "decisiones.json", tamano: 10, huella: "e".repeat(64) };
+    const filas = decisionesDeArchivo(base, { "h-urbano-polos": { por: "alfa", nota: "uno" }, "h-otras": { ajustado_por: "beta", mix: { Valor: 30 } } });
+    expect(filas.map((f) => [f.nombre, f.ok, f.huella])).toEqual([
+      ["decisiones.json › h-urbano-polos", true, base.huella],
+      ["decisiones.json › h-otras", true, base.huella],
+    ]);
+    expect(decisionesValidas(filas).map((d) => d.id)).toEqual(["h-otras", "h-urbano-polos"]);
+    const suelta = decisionesDeArchivo({ ...base, nombre: "h-urbano-polos.json" }, { por: "alfa", nota: "uno" });
+    expect(suelta).toHaveLength(1);
+    expect(suelta[0]).toMatchObject({ nombre: "h-urbano-polos.json", ok: true, decision: { id: "h-urbano-polos", por: "alfa" } });
+    expect(decisionesDeArchivo({ ...base, nombre: "Mal.json" }, [1, 2])[0].ok).toBe(false);
   });
   it("el cuerpo lo acepta importarSchema (vista previa y con huella_previa); los mal clasificados van con su destino", () => {
     const elecciones = { usuarios: { alfa: ID.PERFIL_A, beta: "" }, mundoVacioId: ID.MUNDO_URB, malClasificados: { "h-urbano-polos|URBANO · POLOS": "RI · POLOS" } };
