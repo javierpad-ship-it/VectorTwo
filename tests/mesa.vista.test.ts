@@ -59,6 +59,7 @@ import {
 import {
   claveVistaPrevia,
   cuerpoImportar,
+  decisionesDeArchivo,
   decisionesValidas,
   ELECCIONES_VACIAS,
   malClasificadosPropuestos,
@@ -70,11 +71,25 @@ import {
   type PrototipoLeido,
 } from "../src/app/(app)/administracion/mesa-importar/vista";
 import { detalle, detalleAprobada, ID, lista, mesa, opciones, PARAMETROS, Y } from "./mesa.pantalla.fixture";
+import { agrupacionEnCero, celdaSegura, hojasMesa, nombreArchivoMesa } from "@/lib/mesa/excel";
+import { cobertura } from "@/lib/mesa/stock";
+import {
+  coberturaTotalViva,
+  coberturaViva,
+  ETIQUETA_ESTADO_LOGISTICO,
+  posicionVentana,
+  textoCobertura,
+  titulosStock,
+  urlExportar,
+  ventanaAgrupacion,
+  ventanaTotal,
+} from "../src/app/(app)/planificacion/mesa/vista-stock";
+import { detalleConStock, detalleInfantil, exportar, STOCK } from "./mesa.stock.pantalla.fixture";
 
 /**
  * Ficha 07j E1a · vista pura de la «Mesa de decisión anual» (§4.1 a §4.6) y del importador, con cifras sintéticas (T1–T5, G1, Alfa y Beta; §6.1 A a C):
  * filtros en la URL, lista y orden, KPIs, tabla por tienda con «—» y totales, ajustes en vivo, mix en vivo, bloque de decisión y cuerpos que la API
- * acepta (se validan con los esquemas reales de `src/lib/mesa/esquemas.ts`). Sin stock, llegadas ni Excel (E1b).
+ * acepta (se validan con los esquemas reales de `src/lib/mesa/esquemas.ts`). Al final, E1b: stock, llegadas, ventana flotante y Excel.
  */
 
 const CTX = { anio: Y, apertura: "Tienda Cinco" };
@@ -172,7 +187,7 @@ describe("barra superior (§4.2)", () => {
       ["gml_sin_lamina", "ver_laminas"],
       ["sin_proyeccion", null],
     ]);
-    expect(a[1].texto).toBe("1 GML con venta no están en ninguna lámina.");
+    expect(a[1].texto).toBe("1 GML con venta no están en ninguna lámina y no deberían.");
     expect(avisosBarra({ ...o, solo_lectura: true })[0].accion).toBeNull();
     expect(sinCorridaMotor(o)).toBe(true);
     expect(sinCorridaMotor(opciones())).toBe(false);
@@ -521,6 +536,19 @@ describe("importador del prototipo (§4.6)", () => {
       { por: "beta", decisiones: 2 },
     ]);
   });
+  it("«Documentos de decisiones»: un archivo con todas se expande en una fila por clave; un archivo suelto da una fila", () => {
+    const base = { nombre: "decisiones.json", tamano: 10, huella: "e".repeat(64) };
+    const filas = decisionesDeArchivo(base, { "h-urbano-polos": { por: "alfa", nota: "uno" }, "h-otras": { ajustado_por: "beta", mix: { Valor: 30 } } });
+    expect(filas.map((f) => [f.nombre, f.ok, f.huella])).toEqual([
+      ["decisiones.json › h-urbano-polos", true, base.huella],
+      ["decisiones.json › h-otras", true, base.huella],
+    ]);
+    expect(decisionesValidas(filas).map((d) => d.id)).toEqual(["h-otras", "h-urbano-polos"]);
+    const suelta = decisionesDeArchivo({ ...base, nombre: "h-urbano-polos.json" }, { por: "alfa", nota: "uno" });
+    expect(suelta).toHaveLength(1);
+    expect(suelta[0]).toMatchObject({ nombre: "h-urbano-polos.json", ok: true, decision: { id: "h-urbano-polos", por: "alfa" } });
+    expect(decisionesDeArchivo({ ...base, nombre: "Mal.json" }, [1, 2])[0].ok).toBe(false);
+  });
   it("el cuerpo lo acepta importarSchema (vista previa y con huella_previa); los mal clasificados van con su destino", () => {
     const elecciones = { usuarios: { alfa: ID.PERFIL_A, beta: "" }, mundoVacioId: ID.MUNDO_URB, malClasificados: { "h-urbano-polos|URBANO · POLOS": "RI · POLOS" } };
     const sim = cuerpoImportar({ prototipo, decisiones: [dec("h-urbano-polos", { por: "alfa" })], elecciones, simular: true, huellaPrevia: "x" });
@@ -555,7 +583,7 @@ describe("importador del prototipo (§4.6)", () => {
     expect(malClasificadosPropuestos(vp!)).toEqual({ "m-ri-pijamas|URBANO · PIJAMAS": "RI · PIJAMAS" });
   });
   it("repetir con los mismos archivos: «No había nada nuevo que importar»", () => {
-    const conteos = { laminas_creadas: 0, laminas_existentes: 1, vinculos: 0, grupos: 0, plan_luis_nuevos: 0, plan_luis_iguales: 0, plan_luis_reemplazados: 0, corrida_creada: false, valores: 0, decisiones: 0, decisiones_ya_importadas: 1 };
+    const conteos = { laminas_creadas: 0, laminas_existentes: 1, vinculos: 0, grupos: 0, plan_luis_nuevos: 0, plan_luis_iguales: 0, plan_luis_reemplazados: 0, corrida_creada: false, valores: 0, decisiones: 0, decisiones_ya_importadas: 1, gml_a_otras: 0, otras_creadas: 0 };
     expect(textoResultado({ repetida: true, corrida_id: null, conteos, omitidos: [] })).toBe("No había nada nuevo que importar.");
     expect(textoResultado({ repetida: false, corrida_id: ID.CORRIDA_PROTO, conteos: { ...conteos, laminas_creadas: 5, vinculos: 7, decisiones: 3, corrida_creada: true, valores: 50 }, omitidos: [] })).toBe(
       "Importado: 5 láminas nuevas · 7 GML vinculados · 0 grupos de GMLE · 3 decisiones · corrida del prototipo con 50 valores"
@@ -610,5 +638,163 @@ describe("menú (§4.1)", () => {
     expect(puedeVerRuta("admin", "/administracion/mesa-importar")).toBe(true);
     expect(puedeVerRuta("planner", "/administracion/mesa-importar")).toBe(false);
     expect(puedeVerRuta("comprador", "/administracion/mesa-importar")).toBe(false);
+  });
+});
+
+// ─── E1b: stock, llegadas, ventana flotante y Excel (§4.4.5, §4.4.6, §5.6, §8) ───
+
+describe("stock y llegadas en la lámina (§4.4.5, §5.6)", () => {
+  it("títulos de las cuatro columnas con {Y} y {Y+1} de los datos", () => {
+    expect(titulosStock(Y)).toEqual({ stock: "Stock hoy (est.)", dic: `Por llegar a dic ${Y}`, siguiente: `Por llegar ${Y + 1} en adelante`, cobertura: `Cobertura (meses de venta ${Y + 1})` });
+  });
+  it("cobertura: un decimal, «∞» y «—»", () => {
+    expect(textoCobertura(7.7)).toBe("7.7");
+    expect(textoCobertura(2)).toBe("2.0");
+    expect(textoCobertura("inf")).toBe("∞");
+    expect(textoCobertura(null)).toBe("—");
+  });
+  it("cobertura en vivo: sigue a las u en pantalla con la fórmula del servidor; sin llegadas (aviso infantil) queda la del servidor", () => {
+    const mid = detalleConStock().agrupaciones.find((a) => a.agrupacion_marca_id === ID.MID)!;
+    expect(coberturaViva(mid, 2098)).toBe(7.7);
+    expect(coberturaViva(mid, 1350)).toBe(12);
+    expect(coberturaViva(mid, 0)).toBe("inf");
+    expect(coberturaViva({ stock_hoy: 0, llegadas_dic: 0, llegadas_siguiente: 0, cobertura: null }, 0)).toBeNull();
+    expect(coberturaViva({ stock_hoy: 0, llegadas_dic: 0, llegadas_siguiente: 0, cobertura: null }, 100)).toBe(0);
+    expect(coberturaViva({ stock_hoy: 900, llegadas_dic: null, llegadas_siguiente: null, cobertura: null }, 100)).toBeNull();
+    expect(coberturaTotalViva(STOCK.total, 2797)).toBe(6);
+  });
+  it("mix editado: la cobertura de la tabla usa las u nuevas", () => {
+    const d = detalleConStock();
+    const v = agrupacionesVivas(d, ed({ mix: { [ID.MID]: "50" } }), 2797, true);
+    const mid = v.filas.find((f) => f.a.agrupacion_marca_id === ID.MID)!;
+    expect(mid.unidades).toBeLessThan(2098);
+    expect(coberturaViva(mid.a, mid.unidades)).toBe(cobertura(900, 450, mid.unidades));
+  });
+});
+
+describe("ventana flotante de «por llegar» (§4.4.6, R18)", () => {
+  const d = detalleConStock();
+  const mid = d.agrupaciones.find((a) => a.agrupacion_marca_id === ID.MID)!;
+  it("el total de la ventana es la cifra de la celda, en los dos tramos", () => {
+    expect(ventanaAgrupacion(mid, "dic", Y)!.total).toBe(mid.llegadas_dic);
+    expect(ventanaAgrupacion(mid, "siguiente", Y)!.total).toBe(mid.llegadas_siguiente);
+    expect(ventanaTotal(d.agrupaciones, "dic", Y)!.total).toBe(d.stock!.total.llegadas_dic);
+    expect(ventanaTotal(d.agrupaciones, "siguiente", Y)!.total).toBe(d.stock!.total.llegadas_siguiente);
+  });
+  it("cada línea: mes, «por ingresar», compra con OC, embarque, marca, estado en español", () => {
+    const v = ventanaAgrupacion(mid, "dic", Y)!;
+    expect(v.titulo).toBe(`Por llegar a dic ${Y} · Mid Value`);
+    expect(v.filas[0]).toMatchObject({ llega: "oct-26", porIngresar: true, compra: "C-0001 · OC 9001", embarque: "EMB-1", marca: "Alfa", estado: "En almacén, sin ingresar", agrupacion: null, unidades: 100 });
+    expect(v.filas[1]).toMatchObject({ estado: "En tránsito", marca: "Beta", porIngresar: false });
+    const s = ventanaAgrupacion(mid, "siguiente", Y)!;
+    expect(s.titulo).toBe(`Por llegar ${Y + 1} en adelante · Mid Value`);
+    expect(s.filas[0]).toMatchObject({ compra: "C-0003", embarque: "—", estado: "Estimado (borrador)" });
+    expect(Object.values(ETIQUETA_ESTADO_LOGISTICO)).toEqual(["En almacén, sin ingresar", "Aduana", "En tránsito", "Por embarcar", "Estimado (borrador)"]);
+  });
+  it("la fila Total lista las líneas de todas las agrupaciones con su agrupación; sin detalle (aviso infantil), no hay ventana", () => {
+    expect(ventanaTotal(d.agrupaciones, "dic", Y)!.filas.map((f) => f.agrupacion)).toEqual(["Mid Value", "Mid Value"]);
+    const inf = detalleInfantil();
+    expect(ventanaTotal(inf.agrupaciones, "dic", Y)).toBeNull();
+    expect(ventanaAgrupacion(inf.agrupaciones[0], "dic", Y)).toBeNull();
+  });
+  it("posición: debajo y alineada a la derecha de la cifra; encima si no cabe; nunca fuera de la pantalla de 390 px", () => {
+    expect(posicionVentana({ top: 100, bottom: 120, right: 900 }, { ancho: 1280, alto: 800 }, { ancho: 640, alto: 320 })).toEqual({ top: 124, left: 260, ancho: 640 });
+    expect(posicionVentana({ top: 700, bottom: 720, right: 900 }, { ancho: 1280, alto: 800 }, { ancho: 640, alto: 320 }).top).toBe(376);
+    const movil = posicionVentana({ top: 100, bottom: 120, right: 60 }, { ancho: 390, alto: 800 }, { ancho: 640, alto: 320 });
+    expect(movil).toEqual({ top: 124, left: 8, ancho: 374 });
+  });
+});
+
+describe("Excel de la mesa (§8)", () => {
+  it("la ruta lleva año, grupo y proyección elegidos", () => {
+    expect(urlExportar({ anio: null, grupo: "hombre", proyeccion: null })).toBe("/api/mesa/exportar?grupo=hombre");
+    expect(urlExportar({ anio: Y, grupo: "infantil", proyeccion: ID.PROY })).toBe(`/api/mesa/exportar?anio=${Y}&grupo=infantil&proyeccion=${ID.PROY}`);
+    expect(nombreArchivoMesa(Y)).toBe(`mesa-decision-${Y + 1}.xlsx`);
+  });
+  it("seguridad: un texto que empieza por = + - @ (o tab/CR) sale con apóstrofo; números, nulos y el resto, igual", () => {
+    for (const t of ["=HYPERLINK(\"x\")", "+1", "-2", "@SUMA(A1)", "\tx", "\rx"]) expect(celdaSegura(t)).toBe(`'${t}`);
+    expect(celdaSegura("Se sigue a Claudio.")).toBe("Se sigue a Claudio.");
+    expect(celdaSegura(-5)).toBe(-5);
+    expect(celdaSegura(null)).toBeNull();
+    const e = exportar();
+    const conFormula = { ...e, laminas: e.laminas.map((l) => ({ ...l, titulo: "=1+1" })) };
+    const cab = hojasMesa(conFormula).plan[0] as string[];
+    expect(hojasMesa(conFormula).plan[1][cab.indexOf("Lámina")]).toBe("'=1+1");
+  });
+  it("cinco hojas en orden: plan, tiendas, agrupaciones, gmle, notas", () => {
+    expect(Object.keys(hojasMesa(exportar()))).toEqual(["plan", "tiendas", "agrupaciones", "gmle", "notas"]);
+  });
+  it("plan: una fila por lámina, con la apertura por su nombre, lo aprobado y su fuente", () => {
+    const { plan } = hojasMesa(exportar());
+    expect(plan).toHaveLength(3);
+    const cab = plan[0] as string[];
+    expect(cab).toContain(`Tienda Cinco ${Y + 1} Vector2`);
+    expect(cab).toContain(`Cierre ${Y} Claudio con ajustes`);
+    const col = (t: string) => cab.indexOf(t);
+    const [pend, aprob] = [plan[1], plan[2]];
+    expect(pend[col("Lámina")]).toBe("Polos urbanos");
+    expect(pend[col(`${Y + 1} tiendas Claudio con ajustes`)]).toBe(2497);
+    expect(pend[col(`Aprobado ${Y + 1} total`)]).toBeNull();
+    expect(pend[col("Estado")]).toBe("Pendiente");
+    expect(aprob[col(`Aprobado ${Y + 1} total`)]).toBe(2797);
+    expect(aprob[col(`Fuente ${Y + 1}`)]).toBe("Claudio");
+    expect(aprob[col("Mix fijado")]).toBe("Valor 20 %");
+    expect(aprob[col("Nota")]).toBe("Se sigue a Claudio.");
+    expect(aprob[col("Quién")]).toBe("Planner A");
+  });
+  it("tiendas: lámina × tienda y la apertura aparte, marcada «apertura»", () => {
+    const { tiendas } = hojasMesa(exportar());
+    const cab = tiendas[0] as string[];
+    const tipo = cab.indexOf("Tipo");
+    expect(tiendas.filter((f) => f[tipo] === "apertura")).toHaveLength(2);
+    expect(tiendas.filter((f) => f[tipo] === "nueva")).toHaveLength(2);
+    const t5 = tiendas.find((f) => f[tipo] === "apertura")!;
+    expect(t5[cab.indexOf(`${Y + 1} final`)]).toBe(300);
+  });
+  it("agrupaciones: omite las agrupaciones en cero en todo; stock, llegadas y cobertura; «∞» como texto", () => {
+    const e = exportar();
+    const { agrupaciones } = hojasMesa(e);
+    const cab = agrupaciones[0] as string[];
+    const nombres = agrupaciones.slice(1).map((f) => f[cab.indexOf("Agrupación")]);
+    expect(nombres).not.toContain("Premium");
+    expect(nombres).not.toContain("Ultra Low");
+    expect(nombres.filter((n) => n === "Mid Value")).toHaveLength(2);
+    const mid = agrupaciones.find((f) => f[2] === "Mid Value")!;
+    expect(mid[cab.indexOf("Stock hoy (est.)")]).toBe(900);
+    expect(mid[cab.indexOf(`Por llegar a dic ${Y}`)]).toBe(300);
+    expect(mid[cab.indexOf(`Por llegar ${Y + 1} en adelante`)]).toBe(150);
+    expect(mid[cab.indexOf(`Cobertura (meses de venta ${Y + 1})`)]).toBe(7.7);
+    const conInf = { ...e.laminas[0], agrupaciones: e.laminas[0].agrupaciones.map((a) => (a.agrupacion_marca_id === ID.MID ? { ...a, cobertura: "inf" as const } : a)) };
+    const h2 = hojasMesa({ ...e, laminas: [conInf] }).agrupaciones;
+    expect(h2.find((f) => f[2] === "Mid Value")![cab.indexOf(`Cobertura (meses de venta ${Y + 1})`)]).toBe("∞");
+    expect(agrupacionEnCero(e.laminas[0].agrupaciones[0])).toBe(true);
+  });
+  it("cabecera del año en curso como en pantalla: «2026 ene–nov u», no «2026 ene–2026-11»", () => {
+    const cab = hojasMesa(exportar()).agrupaciones[0] as string[];
+    expect(cab).toContain(`${Y} ene–nov u`);
+    expect(cab).toContain(`${Y} ene–nov %`);
+    expect(cab.join("|")).not.toContain(`ene–${Y}-`);
+  });
+  it("aviso infantil: las llegadas dicen «sin subgénero», no ceros", () => {
+    const inf = detalleInfantil();
+    const e = exportar({ grupo: "infantil", laminas: [{ ...exportar().laminas[0], stock: inf.stock, agrupaciones: inf.agrupaciones }] });
+    const { agrupaciones } = hojasMesa(e);
+    const cab = agrupaciones[0] as string[];
+    const mid = agrupaciones.find((f) => f[2] === "Mid Value")!;
+    expect(mid[cab.indexOf(`Por llegar a dic ${Y}`)]).toBe("sin subgénero");
+    expect(mid[cab.indexOf("Stock hoy (est.)")]).toBe(900);
+  });
+  it("gmle y notas: grupos por lámina; fecha del stock, meses puente, proyección, parámetros y la convención de aperturas", () => {
+    const base = exportar();
+    const e = exportar({ laminas: [{ ...base.laminas[0], grupos_gmle: [{ id: ID.Ga, grupo: "Básicos", descripcion: "Polos lisos", es_resto: false, por_definir: true, venta: null, mix: 40, fijada: true, unidades_siguiente: 1119 }] }] });
+    const { gmle, notas } = hojasMesa(e);
+    expect(gmle[1]).toEqual(["Hombre", "Polos urbanos", "Básicos", "Polos lisos", "por definir", 40, 1119]);
+    const texto = notas.map((f) => f.join(" | ")).join("\n");
+    expect(texto).toContain(`cierre de ${Y}-11; hoy ${Y}-12-02`);
+    expect(texto).toContain("Meses puente | ninguno");
+    expect(texto).toContain("Proyección 2026 en trabajo");
+    expect(texto).toContain("mes_inicio_ritmo = 7");
+    expect(texto).toContain("Tienda Cinco no suma en tiendas actuales; total = tiendas actuales + Tienda Cinco.");
+    expect(texto).toContain("lote en borrador sin reparto");
   });
 });

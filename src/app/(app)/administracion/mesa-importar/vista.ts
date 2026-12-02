@@ -1,6 +1,7 @@
 import type { DecisionPrototipo, LaminaPrototipo, MetaPrototipo } from "@/lib/mesa/esquemas";
 import type { ResultadoImportacionApi, VistaPreviaImportacionApi } from "@/lib/mesa/tipos-api";
 import { formatearNumero, plural } from "@/lib/formato";
+import { normalizarArchivoDecisiones } from "@/lib/mesa/importar";
 
 /**
  * Vista pura del importador del prototipo de la mesa (ficha 07j, §4.6, §5.11): archivos leídos en el navegador, usuarios del prototipo a asignar,
@@ -29,6 +30,16 @@ export const huellaCorta = (h: string): string => h.slice(0, 12);
 /** Hex de un resumen sha-256. */
 export function aHex(buffer: ArrayBuffer): string {
   return [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Las decisiones de un archivo elegido en «Documentos de decisiones», ya parseado: un documento suelto da una fila (nombre = el del archivo); un
+ * archivo con todas (`{ id_de_lamina: documento }`) da una fila por entrada, con nombre «archivo.json › id». Todas llevan la huella del archivo.
+ */
+export function decisionesDeArchivo(base: ArchivoLeido, json: unknown): DecisionLeida[] {
+  return normalizarArchivoDecisiones(base.nombre, json).map(({ etiqueta, resultado }) =>
+    "error" in resultado ? { ...base, nombre: etiqueta, ok: false, error: resultado.error } : { ...base, nombre: etiqueta, ok: true, decision: resultado }
+  );
 }
 
 /** Las decisiones válidas, sin repetir id (un archivo repetido cuenta una vez: gana el último). */
@@ -151,6 +162,16 @@ export function tarjetasVistaPrevia(p: VistaPreviaImportacionApi): Tarjeta[] {
       ],
     },
     {
+      clave: "gml_a_otras",
+      titulo: "GML sin lámina que van a Otras",
+      valor: `${plural(p.gml_a_otras.agregar.length, "GML", "GML")}${p.gml_a_otras.otras_nuevas.length ? ` · ${plural(p.gml_a_otras.otras_nuevas.length, "«Otras» nueva", "«Otras» nuevas")}` : ""}`,
+      detalle: [
+        ...p.gml_a_otras.otras_nuevas.map((id) => `Se crea «Otras líneas menores»: ${id}`),
+        ...p.gml_a_otras.agregar.map((g) => `${g.nombre}${g.genero ? ` (${g.genero})` : ""} → ${g.lamina_id} · venta ${formatearNumero(g.venta)} u`),
+        ...p.gml_a_otras.bloqueados.map((g) => `No se agrega (su «Otras» ${g.lamina_id} está aprobada; quedará sin lámina): ${g.nombre} · venta ${formatearNumero(g.venta)} u`),
+      ],
+    },
+    {
       clave: "decisiones",
       titulo: "Decisiones",
       valor: `${dd.a_importar} a importar · ${dd.ya_importadas} ya importadas`,
@@ -192,6 +213,7 @@ export function textoResultado(r: ResultadoImportacionApi): string {
     plural(c.grupos, "grupo de GMLE", "grupos de GMLE"),
     plural(c.decisiones, "decisión", "decisiones"),
     c.corrida_creada ? `corrida del prototipo con ${plural(c.valores, "valor", "valores")}` : "corrida del prototipo ya existente",
+    ...(c.gml_a_otras > 0 ? [`${plural(c.gml_a_otras, "GML agregado", "GML agregados")} a Otras líneas menores`] : []),
   ].join(" · ");
 }
 

@@ -2,7 +2,8 @@ import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { conMensajeLecturaLenta, plazoLectura } from "@/lib/api/plazos";
 import { leerTodo } from "@/lib/arbol/consultas";
-import type { Database, Json, Tables, TablesUpdate } from "@/lib/supabase/database.types";
+import { leerNivelesProyectados } from "@/lib/proyeccion/consultas";
+import type { Database, Json, Tables, TablesInsert, TablesUpdate } from "@/lib/supabase/database.types";
 import type { CodigoAvisoMesa, Temporada, ValorTienda } from "./tipos-api";
 
 /**
@@ -12,7 +13,8 @@ import type { CodigoAvisoMesa, Temporada, ValorTienda } from "./tipos-api";
  *
  * Lecturas grandes por RPC compacta (`mesa_leer_corrida`, `mesa_estado_laminas`) o `leerTodo` (I14): nada se corta en 1 000 filas. El listado
  * NUNCA selecciona `foto` (solo `leerFotoDecision`, de una decisión). Las escrituras son tres RPC (`guardar_corrida_mesa`,
- * `registrar_decision_lamina`, `importar_mesa_prototipo`) y un `update` de `laminas` (nota, orden y activo). Las lecturas pesadas llevan el plazo
+ * `registrar_decision_lamina`, `importar_mesa_prototipo`), un `update` de `laminas` (nota, orden y activo) y, por «todo GML en una lámina», los
+ * `insert` de la «Otras» y de sus vínculos y el `update` de `activo` de `lamina_gml`. Las lecturas pesadas llevan el plazo
  * de 7,5 s; las escrituras nunca.
  */
 
@@ -52,6 +54,85 @@ export async function leerLamina(db: Db, id: string): Promise<Resultado<LaminaDb
 export async function actualizarLamina(db: Db, id: string, cambio: Pick<TablesUpdate<"laminas">, "nota" | "orden" | "activo">): Promise<Resultado<LaminaDb | null>> {
   const { data, error } = await db.from("laminas").update(cambio).eq("id", id).select(COLUMNAS_LAMINA).maybeSingle();
   return { data: (data as LaminaDb | null) ?? null, error };
+}
+
+/**
+ * Crea la «Otras líneas menores» de un género (regla «todo GML en una lámina», 2026-12-02): `es_otras`, `mundo_id` nulo (la base admite una por
+ * género), `origen = 'mesa'`, sin decisiones. Un `23505` (otra petición la creó a la vez, o el id ya existe) vuelve como error y el servicio relee.
+ */
+export async function crearLaminaOtras(db: Db, l: { id: string; genero_id: string; titulo: string }): Promise<Resultado<LaminaDb | null>> {
+  const fila: TablesInsert<"laminas"> = { id: l.id, genero_id: l.genero_id, mundo_id: null, titulo: l.titulo, es_otras: true, origen: "mesa" };
+  const { data, error } = await db.from("laminas").insert(fila).select(COLUMNAS_LAMINA).maybeSingle();
+  return { data: (data as LaminaDb | null) ?? null, error };
+}
+
+/**
+ * Agrega GML a láminas como `propio` (auto-agregado a «Otras»). Si el lote choca con el único «un GML en una sola lámina activa» (`23505`: otra
+ * petición los agregó a la vez), se reintenta de a uno y los que ya están se saltan. Devuelve cuántos se insertaron.
+ */
+export async function agregarVinculos(db: Db, filas: readonly { lamina_id: string; gml_id: string }[]): Promise<Resultado<number>> {
+  if (filas.length === 0) return { data: 0, error: null };
+  const insertar = (f: readonly { lamina_id: string; gml_id: string }[]) =>
+    db.from("lamina_gml").insert(f.map((x): TablesInsert<"lamina_gml"> => ({ lamina_id: x.lamina_id, gml_id: x.gml_id, rol: "propio" })));
+  const lote = await insertar(filas);
+  if (!lote.error) return { data: filas.length, error: null };
+  if (lote.error.code !== "23505") return { data: 0, error: lote.error };
+  let n = 0;
+  for (const f of filas) {
+    const r = await insertar([f]);
+    if (!r.error) n += 1;
+    else if (r.error.code !== "23505") return { data: n, error: r.error };
+  }
+  return { data: n, error: null };
+}
+
+/**
+ * Activa o desactiva vínculos lámina × GML por id (la 0044 da `update` de `lamina_gml` a `service_role`). Lo usan: retirar una lámina (sus vínculos
+ * se desactivan ANTES que la lámina, H1 de QA), reactivarla (vuelven los que se pueden), y el importador (saca GML de una «Otras» automática
+ * antes de que la RPC los meta en una lámina del archivo). Lotes de 200. Devuelve cuántas filas cambiaron.
+ */
+export async function cambiarActivoVinculos(db: Db, ids: readonly string[], activo: boolean): Promise<Resultado<number>> {
+  let n = 0;
+  for (let i = 0; i < ids.length; i += 200) {
+    const lote = ids.slice(i, i + 200);
+    const { data, error } = await db.from("lamina_gml").update({ activo }).in("id", [...lote]).select("id");
+    if (error) return { data: n, error };
+    n += (data ?? []).length;
+  }
+  return { data: n, error: null };
+}
+
+/** Vínculos INACTIVOS de una lámina, el más reciente primero (para reactivarla: vuelve el último de cada GML). */
+export function leerVinculosInactivos(db: Db, laminaId: string): Promise<Resultado<(VinculoDb & { updated_at: string })[]>> {
+  return leerTodo<VinculoDb & { updated_at: string }>((d, h) =>
+    db
+      .from("lamina_gml")
+      .select("id, lamina_id, gml_id, rol, destino_gml_id, activo, updated_at")
+      .eq("lamina_id", laminaId)
+      .eq("activo", false)
+      .order("updated_at", { ascending: false })
+      .order("id")
+      .range(d, h)
+  );
+}
+
+/** Decisiones (de cualquier año) de unas láminas, sin documento: solo lo que hace falta para saber si tienen decisiones o aprobación vigente. */
+export async function leerDecisionesDeLaminas(db: Db, laminaIds: readonly string[]): Promise<Resultado<{ lamina_id: string; anio: number; version: number; tipo: string }[]>> {
+  if (laminaIds.length === 0) return { data: [], error: null };
+  return leerTodo<{ lamina_id: string; anio: number; version: number; tipo: string }>((d, h) =>
+    db.from("decisiones_lamina").select("lamina_id, anio, version, tipo").in("lamina_id", [...laminaIds]).order("id").range(d, h)
+  );
+}
+
+/** GML con filas activas en las proyecciones dadas (las en trabajo del año): alcance de «todo GML en una lámina». Lee con la consulta de M7 (paginada). */
+export async function leerGmlDeProyecciones(db: Db, proyeccionIds: readonly string[]): Promise<Resultado<Set<string>>> {
+  const gml = new Set<string>();
+  for (const id of proyeccionIds) {
+    const r = await leerNivelesProyectados(db, id);
+    if (r.error) return { data: gml, error: r.error };
+    for (const f of r.data) gml.add(f.gml_id);
+  }
+  return { data: gml, error: null };
 }
 
 export type VinculoDb = Pick<Tables<"lamina_gml">, "id" | "lamina_id" | "gml_id" | "rol" | "destino_gml_id" | "activo">;
@@ -260,6 +341,8 @@ export type Vector2Leido = {
   proyeccion: { id: string; anio: number; estado: string; calculado_at: string | null } | null;
   filas: FilaVector2[];
   q_sin_stock: Map<string, number>;
+  /** Venta proyectada de los meses puente por GML × agrupación (Σ `meses`; vacío si no se pidió `puente`), §5.6. */
+  puente: { gml_id: string; agrupacion_marca_id: string; u: number }[];
 };
 
 /** `mesa_vector2(p)`: lo vigente de una proyección por GML, año, tienda y bloque (§2.3). */
@@ -282,12 +365,20 @@ export async function leerVector2(db: Db, p: { proyeccion_id: string; gml_ids: s
     const g = gml[Number(x[0])];
     if (g !== undefined) q.set(g, numero(x[1]) ?? 0);
   }
+  const puente: Vector2Leido["puente"] = [];
+  for (const f of arreglo(data.puente)) {
+    const x = arreglo(f);
+    const g = gml[Number(x[0])];
+    const am = texto(x[2]);
+    if (g !== undefined && am) puente.push({ gml_id: g, agrupacion_marca_id: am, u: numero(x[3]) ?? 0 });
+  }
   const pr = esObjeto(data.proyeccion) ? data.proyeccion : null;
   return {
     data: {
       proyeccion: pr ? { id: String(pr.id), anio: Number(pr.anio), estado: String(pr.estado), calculado_at: texto(pr.calculado_at) } : null,
       filas,
       q_sin_stock: q,
+      puente,
     },
     error: null,
   };
@@ -569,4 +660,15 @@ export async function leerLaminasDeDecisiones(db: Db, decisionIds: readonly stri
 export async function respuestaDecisionMesa(db: Db, loteId: string): Promise<Resultado<Record<string, unknown> | null>> {
   const { data, error } = await db.rpc("respuesta_decision_mesa", { p_lote_id: loteId, p_repetido: true });
   return { data: esObjeto(data) ? data : null, error };
+}
+
+// ─── Llegadas (E1b, §5.6): número de OC de las compras ───
+
+/**
+ * `id → numero_oc` de las compras en los estados que ve la mesa (borrador, confirmada y recibida). `leerRegistrosCompras` no trae el número de OC
+ * (08c): se lee aparte, paginado y con orden estable. Solo lectura.
+ */
+export async function leerNumerosOc(db: Db, estados: readonly string[]): Promise<Resultado<Map<string, string | null>>> {
+  const r = await leerTodo<Pick<Tables<"compras">, "id" | "numero_oc">>((d, h) => db.from("compras").select("id, numero_oc").in("estado", [...estados]).order("id").range(d, h));
+  return { data: new Map(r.data.map((c) => [c.id, c.numero_oc])), error: r.error };
 }

@@ -15,6 +15,9 @@ import { calcularLamina, eleccionInicial, FILTROS_DEFECTO, SIN_EDICIONES, TEXTO_
 import { Importador, VistaPrevia } from "../src/app/(app)/administracion/mesa-importar/importador";
 import type { LaminaDetalleApi, VistaPreviaImportacionApi } from "@/lib/mesa/tipos-api";
 import { detalle, detalleAprobada, ID, lista, mesa, opciones, Y } from "./mesa.pantalla.fixture";
+import { CeldaLlegadas, TablaVentana } from "../src/app/(app)/planificacion/mesa/ventana-llegadas";
+import { TEXTO_AVISO_INFANTIL, TEXTO_SIN_STOCK, ventanaAgrupacion, ventanaTotal } from "../src/app/(app)/planificacion/mesa/vista-stock";
+import { detalleConStock, detalleInfantil, STOCK } from "./mesa.stock.pantalla.fixture";
 
 /**
  * Ficha 07j E1a · render de la «Mesa de decisión anual» y del importador sin red ni efectos: `useLectura` se sustituye por lecturas falsas por ruta y
@@ -113,12 +116,14 @@ describe("roles (§4.1)", () => {
     // La corrida vigente se repite; la del prototipo, nunca.
     expect(planner.match(/Repetir con los mismos parámetros/g)).toHaveLength(1);
   });
-  it("ninguna pantalla de la mesa llama a Supabase desde el cliente ni trae botón de Excel (E1b)", () => {
-    for (const f of ["mesa-panel.tsx", "lamina.tsx", "tabla-agrupaciones.tsx", "lista-laminas.tsx", "bloque-decision.tsx", "vista.ts"]) {
+  it("ninguna pantalla de la mesa llama a Supabase desde el cliente; el Excel pide la ruta exportar y arma el libro en el navegador (E1b)", () => {
+    for (const f of ["mesa-panel.tsx", "lamina.tsx", "tabla-agrupaciones.tsx", "ventana-llegadas.tsx", "lista-laminas.tsx", "bloque-decision.tsx", "vista.ts", "vista-stock.ts", "descarga-excel.ts"]) {
       const s = fuente(`src/app/(app)/planificacion/mesa/${f}`);
       expect(s).not.toMatch(/@supabase|supabaseAdmin/);
-      expect(s).not.toContain("Descargar Excel");
+      expect(s).not.toMatch(/siguiente entrega|E1a: sin stock/);
     }
+    expect(fuente("src/lib/mesa/excel.ts")).not.toMatch(/from "xlsx"|@supabase/);
+    expect(fuente("src/app/(app)/planificacion/mesa/mesa-panel.tsx")).toContain("api.get<MesaExportarApi>(urlExportar(");
   });
 });
 
@@ -180,10 +185,12 @@ describe("la lámina: botones según el estado (§4.4)", () => {
     expect(s).toContain("Escribe la cifra de Tienda Cinco: no hay Vector2.");
     expect(s).toMatch(/<button[^>]*disabled=""[^>]*>Aprobar lámina<\/button>/);
   });
-  it("sin el hueco de stock: la tabla de agrupaciones dice que llega en la siguiente entrega; GMLE de solo lectura «por definir»", () => {
+  it("sin stock leído: las columnas de stock salen «—» con su nota (no «siguiente entrega»); GMLE de solo lectura «por definir»", () => {
     const d = detalle({ grupos_gmle: [{ id: ID.Ga, grupo: "Básicos", descripcion: "Polos lisos", es_resto: false, por_definir: true, venta: null, mix: 40, fijada: true, unidades_siguiente: 1119 }] });
     const s = renderLamina(d);
-    expect(s).toContain("Stock hoy, llegadas y cobertura: disponibles en la siguiente entrega.");
+    expect(s).toContain(TEXTO_SIN_STOCK);
+    expect(s).not.toContain("siguiente entrega");
+    expect(s).toContain("Stock hoy (est.)");
     expect(s).toContain("Los grupos de GMLE se definen y se editan en una entrega posterior (0.22.3).");
     expect(s).toContain("por definir");
   });
@@ -311,7 +318,7 @@ describe("barra y estados de la página", () => {
     const s = html(createElement(MesaPanel));
     expect(s).toContain("Todavía no hay una corrida de Claudio con la venta de Vector2");
     expect(s).toContain("Hay un mes nuevo publicado (dic-26): recalcular Claudio");
-    expect(s).not.toContain("Descargar Excel");
+    expect(s).toContain(">Descargar Excel<");
   });
   it("año anterior: badge «solo lectura», sin «Recalcular Claudio» y el texto de §3.5", () => {
     url.query = "anio=2025";
@@ -391,9 +398,19 @@ describe("importador (§4.6)", () => {
       usuarios: [],
       perfiles: [],
       corrida_prototipo: { corte: "2026-11-12", laminas: 6, valores: 30, ya_existe: false },
+      gml_a_otras: {
+        agregar: [{ gml_id: "g1", nombre: "CASUAL · POLERAS", genero: "HOMBRE", venta: 120, lamina_id: "h-otras" }],
+        bloqueados: [],
+        otras_nuevas: ["h-otras"],
+        sacados_de_otras: [],
+        otras_retiradas: [],
+      },
       huella_previa: "e".repeat(64),
     };
     const s = html(createElement(VistaPrevia, { p }));
+    expect(s).toContain("GML sin lámina que van a Otras");
+    expect(s).toContain("CASUAL · POLERAS (HOMBRE) → h-otras · venta 120 u");
+    expect(s).toContain("Se crea «Otras líneas menores»: h-otras");
     expect(s).toContain("5 nuevas · 0 iguales");
     expect(s).toContain("No resuelta: h-urbano-x");
     expect(s).toContain("n-otras: se crea con 2 GML");
@@ -402,5 +419,79 @@ describe("importador (§4.6)", () => {
     expect(s).toContain("3 nuevos · 0 iguales · 0 cambiados");
     expect(s).toContain("Básicos");
     expect(s).toContain("Corte 2026-11-12");
+  });
+});
+
+describe("stock, llegadas y ventana flotante (E1b, §4.4.5 y §4.4.6)", () => {
+  it("las cuatro columnas con sus cifras, el rótulo del stock con sus fechas y las notas del servidor", () => {
+    const s = renderLamina(detalleConStock());
+    for (const t of ["Stock hoy (est.)", `Por llegar a dic ${Y}`, `Por llegar ${Y + 1} en adelante`, `Cobertura (meses de venta ${Y + 1})`]) expect(s).toContain(t);
+    expect(s).toContain(STOCK.rotulo);
+    expect(s).toContain(STOCK.notas[0]);
+    expect(s).toContain(">900<");
+    expect(s).toContain(">7.7<");
+    expect(s).toContain(">960<");
+    expect(s).not.toContain(TEXTO_SIN_STOCK);
+  });
+  it("cada cifra de llegadas > 0 es un botón que abre la ventana (teclado y toque, 44 px en el teléfono); las de 0, solo texto", () => {
+    const s = renderLamina(detalleConStock());
+    expect(s).toMatch(/<button type="button" class="min-h-11[^"]*" aria-haspopup="dialog" aria-expanded="false" aria-label="300: ver las 2 líneas de compra de Por llegar a dic 2026 · Mid Value">300<\/button>/);
+    expect(s).toContain('aria-label="150: ver la línea de compra de Por llegar 2027 en adelante · Mid Value"');
+    // Fila Total: las líneas de todas las agrupaciones.
+    expect(s).toContain('aria-label="300: ver las 2 líneas de compra de Por llegar a dic 2026 · todas las agrupaciones"');
+    expect(s.match(/aria-haspopup="dialog"/g)).toHaveLength(4);
+    // Todo dentro del scroll horizontal de DataTable: sin desbordes a 390 px.
+    expect(s).toContain('class="overflow-x-auto rounded-lg border border-borde"');
+  });
+  it("la ventana: Llega (con «por ingresar»), Compra / OC, Embarque, Marca, Estado, Unidades y un Total igual a la celda", () => {
+    const mid = detalleConStock().agrupaciones.find((a) => a.agrupacion_marca_id === ID.MID)!;
+    const s = html(createElement(TablaVentana, { v: ventanaAgrupacion(mid, "dic", Y)!, conGml: false }));
+    for (const t of ["Llega", "Compra / OC", "Embarque", "Marca", "Estado", "Unidades"]) expect(s).toContain(`>${t}<`);
+    expect(s).not.toContain(">GML<");
+    expect(s).not.toContain(">Agrupación<");
+    expect(s).toContain("por ingresar");
+    expect(s).toContain("C-0001 · OC 9001");
+    expect(s).toContain("En almacén, sin ingresar");
+    expect(s).toContain("En tránsito");
+    expect(s).toMatch(/Total<\/span>.*<span class="font-semibold">300<\/span>/);
+    const t = html(createElement(TablaVentana, { v: ventanaTotal(detalleConStock().agrupaciones, "dic", Y)!, conGml: true }));
+    expect(t).toContain(">Agrupación<");
+    expect(t).toContain(">GML<");
+  });
+  it("hallazgo QA: la vista previa con muchas líneas muestra las primeras, «y k líneas más» y el Total de TODAS (= la celda)", () => {
+    const fila = (i: number) => ({ clave: `l${i}`, llega: "dic 2026", porIngresar: false, compra: `C-${i}`, embarque: "—", agrupacion: null, marca: "Marca", gml: "G", estado: "En tránsito", unidades: 10 });
+    const v = { titulo: "Por llegar", filas: Array.from({ length: 9 }, (_, i) => fila(i)), total: 90 };
+    const s = html(createElement(TablaVentana, { v, conGml: false, maxLineas: 6 }));
+    expect(s).toContain("C-5");
+    expect(s).not.toContain("C-6");
+    expect(s).toContain("y 3 líneas más · clic para ver todas");
+    expect(s).toMatch(/Total<\/span>.*<span class="font-semibold">90<\/span>/);
+    expect(html(createElement(TablaVentana, { v, conGml: false }))).toContain("C-8");
+  });
+  it("una cifra sin líneas o en 0 no abre nada", () => {
+    expect(html(createElement(CeldaLlegadas, { valor: 0, ventana: null, conGml: false }))).toBe("0");
+    expect(html(createElement(CeldaLlegadas, { valor: 50, ventana: { titulo: "x", filas: [], total: 0 }, conGml: false }))).toBe("50");
+  });
+  it("Infantil sin subgénero: el aviso en las columnas de llegadas, no ceros; el stock sí se muestra", () => {
+    const s = renderLamina(detalleInfantil());
+    expect(s).toContain(TEXTO_AVISO_INFANTIL);
+    // Una sola vez (cierre de E1b: antes salía también en un Alert bajo la tabla).
+    expect(s.split(TEXTO_AVISO_INFANTIL)).toHaveLength(2);
+    expect(s).toContain(">sin subgénero<");
+    expect(s).not.toContain('aria-haspopup="dialog"');
+    expect(s).toContain(">900<");
+  });
+  it("«Descargar Excel» en la barra superior del planner, también en el año de solo lectura", () => {
+    lecturas.porRuta.set("/api/mesa/opciones", listo(opciones()));
+    lecturas.porRuta.set("/api/mesa", listo(mesa()));
+    expect(html(createElement(MesaPanel))).toMatch(/<button[^>]*>Descargar Excel<\/button>/);
+    url.query = "anio=2025";
+    lecturas.porRuta.set("/api/mesa/opciones", listo(opciones({ anio: 2025, anios: [2025, 2026], solo_lectura: true })));
+    lecturas.porRuta.set("/api/mesa", listo(mesa({ anio: 2025, solo_lectura: true })));
+    expect(html(createElement(MesaPanel))).toContain(">Descargar Excel<");
+  });
+  it("sin la mesa cargada, «Descargar Excel» está deshabilitado", () => {
+    lecturas.porRuta.set("/api/mesa/opciones", listo(opciones()));
+    expect(html(createElement(MesaPanel))).toMatch(/<button[^>]*disabled=""[^>]*>Descargar Excel<\/button>/);
   });
 });

@@ -673,3 +673,34 @@ export async function leerGenerosMundos(db: Db) {
     error: generos.error ?? mundos.error,
   };
 }
+
+/** Una fila activa de la proyección con el reparto mensual (`meses`) de su registro activo de un año. */
+export type MesesDeFilaDb = { gml_id: string; agrupacion_marca_id: string; meses: number[] | null };
+
+/**
+ * 07j §5.6 (stock de la mesa): `meses` de los registros ACTIVOS de un año de las filas ACTIVAS (base y de tienda) de una proyección, opcionalmente
+ * solo de unos GML (tandas de `TANDA_IN`). Columnas mínimas (sin `historico`), paginado por fila con orden estable. La mesa lo usa para la venta de
+ * los meses puente de `Y+1` (enero cuando `k'` = diciembre), que `mesa_vector2` no suma.
+ */
+export async function leerMesesDeAnio(db: Db, proyeccionId: string, anio: number, gmlIds: readonly string[] | null): Promise<Resultado<MesesDeFilaDb[]>> {
+  type Crudo = { gml_id: string; agrupacion_marca_id: string; proyeccion_fila_anios: { meses: number[] | null }[] | null };
+  const salida: MesesDeFilaDb[] = [];
+  const tandas: (string[] | null)[] = gmlIds === null ? [null] : enTandas([...gmlIds], TANDA_IN);
+  for (const tanda of tandas) {
+    if (tanda !== null && tanda.length === 0) continue;
+    const r = await leerTodo<Crudo>((d, h) => {
+      let c = db
+        .from("proyeccion_filas")
+        .select("gml_id, agrupacion_marca_id, proyeccion_fila_anios!inner(meses)")
+        .eq("proyeccion_id", proyeccionId)
+        .eq("activo", true)
+        .eq("proyeccion_fila_anios.anio", anio)
+        .eq("proyeccion_fila_anios.activo", true);
+      if (tanda !== null) c = c.in("gml_id", tanda);
+      return c.order("clave").order("id").range(d, h) as unknown as PromiseLike<{ data: Crudo[] | null; error: PostgrestError | null }>;
+    });
+    if (r.error) return { data: salida, error: r.error };
+    for (const f of r.data) for (const a of f.proyeccion_fila_anios ?? []) salida.push({ gml_id: f.gml_id, agrupacion_marca_id: f.agrupacion_marca_id, meses: a.meses });
+  }
+  return { data: salida, error: null };
+}

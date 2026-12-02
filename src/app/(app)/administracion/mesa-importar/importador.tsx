@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable } from "@/components/ui/data-table";
 import { Field, Select } from "@/components/ui/form";
 import { api } from "@/lib/api-client";
-import { normalizarDecision, normalizarPrototipo } from "@/lib/mesa/importar";
+import { normalizarPrototipo } from "@/lib/mesa/importar";
 import type { ResultadoImportacionApi, VistaPreviaImportacionApi } from "@/lib/mesa/tipos-api";
 import { useAccion, useLectura } from "../../planificacion/proyeccion/use-proyeccion";
 import {
@@ -17,6 +17,7 @@ import {
   claveMal,
   claveVistaPrevia,
   cuerpoImportar,
+  decisionesDeArchivo,
   decisionesValidas,
   ELECCIONES_VACIAS,
   huellaCorta,
@@ -81,7 +82,7 @@ export function VistaPrevia({ p }: { p: VistaPreviaImportacionApi }) {
 }
 
 /**
- * Pantalla /administracion/mesa-importar (ficha 07j, §4.6): el admin elige el `datos.json` del prototipo y los documentos de decisiones (varios `.json`,
+ * Pantalla /administracion/mesa-importar (ficha 07j, §4.6): el admin elige el `datos.json` del prototipo y los documentos de decisiones (un `.json` con todas o varios sueltos,
  * sin `.zip`), los lee y normaliza el navegador, asigna los usuarios del prototipo, el mundo vacío y los mal clasificados, revisa la vista previa e
  * importa. Repetir con los mismos archivos no crea nada («No había nada nuevo que importar»).
  */
@@ -160,8 +161,7 @@ export function Importador() {
           r.push({ ...base, ok: false, error: `${f.name}: ${j.error}.` });
           continue;
         }
-        const d = normalizarDecision(f.name, j.valor);
-        r.push("error" in d ? { ...base, ok: false, error: d.error } : { ...base, ok: true, decision: d });
+        r.push(...decisionesDeArchivo(base, j.valor));
       }
       setLeidas(r);
     } finally {
@@ -236,7 +236,10 @@ export function Importador() {
           <Field label="datos.json del prototipo">
             <input type="file" accept=".json,application/json" onChange={(e) => void elegirPrototipo(e.target.files)} className="block w-full text-sm file:mr-3 file:h-11 file:rounded-md file:border file:border-borde file:bg-superficie file:px-4 file:text-sm" />
           </Field>
-          <Field label="Documentos de decisiones (varios .json)" hint="El id de cada decisión es el nombre del archivo sin «.json».">
+          <Field
+            label="Documentos de decisiones (.json)"
+            hint="Un archivo con todas las decisiones (un objeto cuyas claves son los ids de lámina) o varios archivos sueltos, cuyo id es el nombre del archivo sin «.json»."
+          >
             <input type="file" multiple accept=".json,application/json" onChange={(e) => void elegirDecisiones(e.target.files)} className="block w-full text-sm file:mr-3 file:h-11 file:rounded-md file:border file:border-borde file:bg-superficie file:px-4 file:text-sm" />
           </Field>
         </div>

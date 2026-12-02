@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { importarSchema, type DecisionPrototipo, type LaminaPrototipo } from "@/lib/mesa/esquemas";
-import { canonico, esOtras, fotoDePrototipo, idDeArchivo, leerNombreGml, normalizarDecision, normalizarPrototipo, resolverPrototipo, type EstadoImportado } from "@/lib/mesa/importar";
+import { canonico, esOtras, fotoDePrototipo, idDeArchivo, leerNombreGml, normalizarArchivoDecisiones, normalizarDecision, normalizarPrototipo, resolverPrototipo, type EstadoImportado } from "@/lib/mesa/importar";
 import { CD, MID, RECONOCIDO, T1, T2, T5, TIENDAS, VALOR, Y } from "./mesa.fixture";
 
 /** Ficha 07j §5.11 y caso H de §6.1 (R21, R35). Todo sintético. */
@@ -203,6 +203,33 @@ describe("normalizar en el navegador", () => {
     if (!("error" in r)) expect(r.laminas[0]).not.toHaveProperty("sk");
     expect(normalizarPrototipo({ meta: { corte: CORTE, stores: [] }, laminas: [] })).toEqual({ error: "El archivo no trae láminas." });
     expect("error" in normalizarPrototipo("x")).toBe(true);
+  });
+  it("normalizarPrototipo: el archivo real trae las láminas en `lam` (alias de `laminas`; si vienen las dos, gana `laminas`)", () => {
+    const conLam = normalizarPrototipo({ meta: { corte: CORTE, stores: [["T1", "Tienda T1"]] }, lam: [LAMINAS[0], LAMINAS[1]] });
+    expect("error" in conLam).toBe(false);
+    if (!("error" in conLam)) expect(conLam.laminas.map((l) => l.id)).toEqual([LAMINAS[0].id, LAMINAS[1].id]);
+    const lasDos = normalizarPrototipo({ meta: { corte: CORTE, stores: [] }, laminas: [LAMINAS[2]], lam: [LAMINAS[0], LAMINAS[1]] });
+    if (!("error" in lasDos)) expect(lasDos.laminas.map((l) => l.id)).toEqual([LAMINAS[2].id]);
+    else throw new Error(lasDos.error);
+    expect(normalizarPrototipo({ meta: { corte: CORTE, stores: [] }, lam: [] })).toEqual({ error: "El archivo no trae láminas." });
+  });
+  it("decisiones en UN archivo `{ id: documento }`: una por clave, igual que los archivos sueltos (misma huella ⇒ reimportar es idempotente)", () => {
+    const docA = { at: "2026-11-20T10:00:00Z", por: "javier", d26: { src: "claudio", val: 250 }, nota: "ok", tiendas: { c26: { T1: 10 } } };
+    const docB = { ajustado_at: "2026-11-21T10:00:00Z", ajustado_por: "luis", mix: { Valor: 40 }, tiendas: { p27: { T2: 5 } } };
+    const todas = normalizarArchivoDecisiones("decisiones.json", { "polos-casacas": docA, "otras-urbano": docB });
+    expect(todas.map((x) => x.etiqueta)).toEqual(["decisiones.json › polos-casacas", "decisiones.json › otras-urbano"]);
+    const sueltaA = normalizarDecision("polos-casacas.json", docA);
+    const sueltaB = normalizarDecision("otras-urbano.json", docB);
+    expect(todas[0].resultado).toEqual(sueltaA);
+    expect(todas[1].resultado).toEqual(sueltaB);
+    // El servidor calcula la huella de cada decisión sobre su documento canónico (con el id): es la misma venga suelta o en el archivo único.
+    expect(sha256(canonico(todas[0].resultado))).toBe(sha256(canonico(sueltaA)));
+    // Un archivo suelto sigue dando una sola decisión con el id del nombre.
+    expect(normalizarArchivoDecisiones("polos-casacas.json", docA)).toEqual([{ etiqueta: "polos-casacas.json", resultado: sueltaA }]);
+    // Clave que no es slug: esa entrada falla con un mensaje claro; las demás pasan.
+    const mala = normalizarArchivoDecisiones("decisiones.json", { "Mal Id": docA, "polos-casacas": docA });
+    expect(mala[0].resultado).toEqual({ error: "decisiones.json › Mal Id: la clave no es un identificador de lámina válido." });
+    expect("error" in mala[1].resultado).toBe(false);
   });
   it("normalizarDecision: el id sale del nombre del archivo; nulos fuera; id inválido rechazado", () => {
     const d = normalizarDecision("decisiones/polos-casacas.json", { d26: null, nota: "ok", tiendas: { c26: { T1: 10 } } });

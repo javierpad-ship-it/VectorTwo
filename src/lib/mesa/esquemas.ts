@@ -393,3 +393,6 @@ export type DeshacerCuerpo = z.infer<typeof deshacerSchema>;
 export const escriturasQuerySchema = z.strictObject({ proyeccion: uuid }, estricto);
 /** `GET /api/mesa/pendientes?proyeccion=` (opcional: sin ella, la proyección en trabajo más reciente). */
 export const pendientesQuerySchema = z.strictObject({ proyeccion: uuid.optional() }, estricto);
+/** `GET /api/mesa/exportar` (§3.1): sin `grupo`, todas las láminas activas. */
+export const exportarQuerySchema = z.strictObject({ anio: anioQuery, grupo: grupoQuery.optional(), proyeccion: uuid.optional() }, estricto);
+export type ExportarQuery = z.infer<typeof exportarQuerySchema>;

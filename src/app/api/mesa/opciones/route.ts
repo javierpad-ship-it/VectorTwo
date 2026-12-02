@@ -8,8 +8,12 @@ import { actorDe } from "@/lib/mesa/rutas";
 
 /**
  * Opciones de la mesa (`requirePlanner`): años, `k'`, corrida vigente y corridas del año, proyecciones en trabajo, grupos y mundos, aperturas,
- * parámetros vigentes, permisos del rol, avisos (`mes_nuevo`, `cargas_cambiaron`, `sin_corrida_motor`, `gml_sin_lamina`). `200` con
+ * parámetros vigentes, permisos del rol, avisos (`mes_nuevo`, `cargas_cambiaron`, `sin_corrida_motor`, `gml_sin_lamina`, `mesa_sin_laminas`). `200` con
  * `OpcionesMesaApi`; `400`; `409 sin_mes`.
+ *
+ * Efecto de escritura deliberado (decisión 203, «todo GML en una lámina»): si ya hay catálogo y el año no es de solo lectura, los GML del alcance
+ * que no están en ninguna lámina se agregan a la «Otras» de su género (`asegurarGmlEnLaminas`). Es idempotente, solo escribe cuando falta algo,
+ * toma el candado `enCurso` del año y nunca toca una «Otras» con aprobación vigente.
  */
 export async function GET(request: NextRequest) {
   const { perfil, rol, response } = await requirePlanner();

@@ -17,6 +17,7 @@ import {
   type EntregaRegistro,
   type LineaRegistro,
   type RecepcionRegistro,
+  type EstadoCompra,
   type RepartoRegistro,
 } from "@/lib/compras/tipos";
 import type { RegistrosCompras } from "./modelo";
@@ -176,18 +177,25 @@ export async function leerConfiguracion(db: Db): Promise<{ data: ConfiguracionLe
 
 // ─── Compras (SOLO LECTURA) ───
 
+/** Estados de compra que lee `leerRegistrosCompras` sin opciones: los que cuentan en el flujo de M8. */
+export const ESTADOS_LECTURA_FLUJO: readonly EstadoCompra[] = ["confirmada", "recibida"];
+
 /**
  * Registros planos de las compras que cuentan (`confirmada` y `recibida`) con sus líneas activas, entregas, repartos y recepciones,
  * en la forma que consumen las funciones puras (meses `aaaa-mm`). Orden estable por `id`. Los borradores y las canceladas sin
  * recepciones no se leen: aportan 0 al flujo.
+ *
+ * `opciones.estados` (ficha 07j §3.6, B4; aditivo): qué estados de compra leer. Por defecto `["confirmada", "recibida"]` (el flujo la llama
+ * sin opciones y no cambia). La mesa de decisión pide además los borradores, para mostrarlos como «estimado».
  */
-export async function leerRegistrosCompras(db: Db): Promise<{ data: RegistrosCompras | null; error: PostgrestError | null }> {
+export async function leerRegistrosCompras(db: Db, opciones?: { estados?: readonly EstadoCompra[] }): Promise<{ data: RegistrosCompras | null; error: PostgrestError | null }> {
+  const estados = [...(opciones?.estados ?? ESTADOS_LECTURA_FLUJO)];
   const [compras, proveedores, lineas, entregas, repartos, recepciones] = await Promise.all([
     leerTodo<Pick<Tables<"compras">, "id" | "numero" | "proveedor_id" | "origen" | "estado" | "fecha_compra" | "moneda" | "cancelada_at" | "revision">>((d, h) =>
       db
         .from("compras")
         .select("id, numero, proveedor_id, origen, estado, fecha_compra, moneda, cancelada_at, revision")
-        .in("estado", ["confirmada", "recibida"])
+        .in("estado", estados)
         .order("id")
         .range(d, h)
     ),

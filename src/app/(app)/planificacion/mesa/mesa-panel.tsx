@@ -13,8 +13,9 @@ import { Field, Select } from "@/components/ui/form";
 import { Tabs } from "@/components/ui/tabs";
 import { api } from "@/lib/api-client";
 import { mensajeError } from "@/lib/formato";
-import type { CorridaApi, EstadoMesaApi, LaminaDetalleApi, MesaApi, OpcionesMesaApi, ParametrosMotorMesa } from "@/lib/mesa/tipos-api";
+import type { CorridaApi, EstadoMesaApi, LaminaDetalleApi, MesaApi, MesaExportarApi, OpcionesMesaApi, ParametrosMotorMesa } from "@/lib/mesa/tipos-api";
 import { useAccion, type ErrorAccion } from "../proyeccion/use-proyeccion";
+import { descargarExcelMesa } from "./descarga-excel";
 import { DialogoGuardar, DialogoRetirar, DialogoVersiones } from "./dialogos-lamina";
 import { BarraEscritura, DialogoEscritura, DialogoHistorial } from "./escritura-mesa";
 import { Lamina } from "./lamina";
@@ -23,6 +24,7 @@ import { PestanaCorridas } from "./pestana-corridas";
 import { PestanaLaminas } from "./pestana-laminas";
 import { useMesa } from "./use-mesa";
 import { nombresTiendas, puedeEscribirLamina, type AlcanceEscritura } from "./vista-escritura";
+import { urlExportar } from "./vista-stock";
 import {
   aplicarCambio,
   avisosBarra,
@@ -40,6 +42,7 @@ import {
   leerFiltrosUrl,
   limpiarFiltrosLista,
   mesCorto,
+  textoGmlAOtras,
   muestraSelectorAnio,
   nombreApertura,
   sinCorridaConVigente,
@@ -66,23 +69,27 @@ import {
 type Edicion = { clave: string | null; ediciones: Ediciones; eleccion: Eleccion | null };
 type Dialogo = "guardar" | "retirar" | "versiones" | null;
 
-/** Barra superior (§4.2): grupo, año, KPIs del grupo, contexto con el selector de proyección y los avisos sin bloquear. */
+/** Barra superior (§4.2): grupo, año, «Descargar Excel», KPIs del grupo, contexto con el selector de proyección y los avisos sin bloquear. */
 function BarraSuperior({
   filtros,
   o,
   m,
   apertura,
   ocupado,
+  descargando,
   onCambiar,
   onRecalcular,
+  onExcel,
 }: {
   filtros: FiltrosMesa;
   o: OpcionesMesaApi;
   m: MesaApi | null;
   apertura: string;
   ocupado: boolean;
+  descargando: boolean;
   onCambiar: (c: Partial<FiltrosMesa>) => void;
   onRecalcular: () => void;
+  onExcel: () => void;
 }) {
   const anio = m?.anio ?? o.anio;
   const avisos = avisosBarra(o);
@@ -103,11 +110,16 @@ function BarraSuperior({
             </Field>
           )}
           {o.solo_lectura && <Badge tono="neutro">solo lectura</Badge>}
-          {!o.solo_lectura && (
-            <Button variante="secundario" className="h-11! sm:ml-auto" onClick={onRecalcular} disabled={ocupado}>
-              {ocupado ? "Recalculando…" : "Recalcular Claudio"}
+          <span className="flex flex-wrap gap-2 sm:ml-auto">
+            <Button variante="secundario" className="h-11!" onClick={onExcel} disabled={descargando || !m}>
+              {descargando ? "Preparando el Excel…" : "Descargar Excel"}
             </Button>
-          )}
+            {!o.solo_lectura && (
+              <Button variante="secundario" className="h-11!" onClick={onRecalcular} disabled={ocupado}>
+                {ocupado ? "Recalculando…" : "Recalcular Claudio"}
+              </Button>
+            )}
+          </span>
         </div>
         {m && (
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -163,7 +175,7 @@ function BarraSuperior({
  * Pantalla /planificacion/mesa (ficha 07j, §4.1 a §4.5): la mesa de decisión del objetivo anual por lámina. Lista a la izquierda (en el teléfono, la
  * primera vista) y la lámina abierta con su bloque de decisión, la tabla por tienda editable, el gráfico y el mix por agrupación, todo recalculado en el
  * navegador al escribir. Año, grupo, filtros, lámina, proyección y pestaña viven en la URL. Admin y planner ajustan, aprueban y retiran; recalcular con
- * otros parámetros es solo del admin [D8]. E1a: sin stock, llegadas ni Excel.
+ * otros parámetros es solo del admin [D8]. Stock, llegadas con su ventana flotante y «Descargar Excel» del grupo (E1b, §5.6 y §8).
  */
 export function MesaPanel() {
   const params = useSearchParams();
@@ -173,6 +185,7 @@ export function MesaPanel() {
   const { opciones, mesa, lamina, recargarTodo } = useMesa(filtros, comparar);
   const accion = useAccion();
   const accionCorrida = useAccion();
+  const accionExcel = useAccion();
 
   const [edicion, setEdicion] = useState<Edicion>({ clave: null, ediciones: SIN_EDICIONES, eleccion: null });
   const [dialogo, setDialogo] = useState<Dialogo>(null);
@@ -349,11 +362,23 @@ export function MesaPanel() {
     const r = await accionCorrida.ejecutar(() => api.post<CorridaApi>(URL_CORRIDAS, parametros ? { anio, parametros } : { anio }));
     if (!r.ok) return;
     setMensajeBarra(
-      r.valor.repetida
+      (r.valor.repetida
         ? "La corrida vigente ya tenía estos datos y parámetros: no se creó otra."
-        : `Claudio recalculado con venta hasta ${mesCorto(r.valor.k_prima)}. Las láminas aprobadas conservan su foto; las pendientes muestran la corrida nueva.`
+        : `Claudio recalculado con venta hasta ${mesCorto(r.valor.k_prima)}. Las láminas aprobadas conservan su foto; las pendientes muestran la corrida nueva.`) +
+        textoGmlAOtras(r.valor.gml_a_otras)
     );
     await recargarTodo();
+  };
+
+  /** «Descargar Excel» (§8): las láminas del grupo con la proyección elegida; el libro se arma en el navegador. */
+  const descargarExcel = async () => {
+    setMensajeBarra(null);
+    const r = await accionExcel.ejecutar(async () => {
+      const e = await api.get<MesaExportarApi>(urlExportar({ anio: filtros.anio, grupo: filtros.grupo, proyeccion: filtros.proyeccion }));
+      await descargarExcelMesa(e);
+      return e;
+    });
+    if (r.ok) setMensajeBarra(`Excel descargado: ${r.valor.laminas.length === 1 ? "1 lámina" : `${r.valor.laminas.length} láminas`}.`);
   };
 
   const puedeRecalcular = o !== null && !o.solo_lectura;
@@ -379,11 +404,16 @@ export function MesaPanel() {
       )}
       {!o && !opciones.error && <p className="py-6 text-center text-sm text-tinta-suave">Cargando la mesa…</p>}
 
-      {o && <BarraSuperior filtros={filtros} o={o} m={m} apertura={apertura} ocupado={accionCorrida.ocupado} onCambiar={(x) => navegar(x)} onRecalcular={() => void recalcular()} />}
+      {o && <BarraSuperior filtros={filtros} o={o} m={m} apertura={apertura} ocupado={accionCorrida.ocupado} descargando={accionExcel.ocupado} onCambiar={(x) => navegar(x)} onRecalcular={() => void recalcular()} onExcel={() => void descargarExcel()} />}
 
       {accionCorrida.error && (
         <Alert tono="alerta" onCerrar={accionCorrida.limpiar}>
           {accionCorrida.error.mensaje}
+        </Alert>
+      )}
+      {accionExcel.error && (
+        <Alert tono="alerta" onCerrar={accionExcel.limpiar}>
+          No se pudo descargar el Excel: {accionExcel.error.mensaje}
         </Alert>
       )}
       {mensajeBarra && (

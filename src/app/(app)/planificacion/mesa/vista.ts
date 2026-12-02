@@ -22,8 +22,8 @@ import type {
  * Vista pura de la «Mesa de decisión anual» (ficha 07j, §4.1 a §4.5): filtros en la URL, lista, KPIs, la lámina con sus ajustes en vivo (tabla por
  * tienda, bloque de decisión, mix por agrupación), los cuerpos de ajustar / aprobar / retirar y los errores con su acción. Sin React ni red.
  *
- * Ningún texto fija años ni nombres de tienda: `{Y}`, `{Y+1}` y el nombre de la apertura salen de los datos (§3.5). E1a: sin stock, llegadas ni
- * Excel (los trae E1b).
+ * Ningún texto fija años ni nombres de tienda: `{Y}`, `{Y+1}` y el nombre de la apertura salen de los datos (§3.5). El stock, las llegadas con
+ * su ventana flotante y la ruta del Excel (E1b) tienen su vista en `vista-stock.ts`; las hojas del libro, en `src/lib/mesa/excel.ts`.
  */
 
 // ─── Rutas ───
@@ -971,6 +971,15 @@ export function textoContexto(o: Pick<OpcionesMesaApi, "corridas" | "version_mot
   return `${claudio} · ${v2}`;
 }
 
+/** Lo que se agrega al mensaje de «Recalcular Claudio» cuando se agregaron GML a «Otras líneas menores» (regla de 2026-12-02). */
+export function textoGmlAOtras(x: { agregados: number; sin_lamina: number } | undefined): string {
+  if (!x) return "";
+  const partes: string[] = [];
+  if (x.agregados > 0) partes.push(x.agregados === 1 ? " 1 GML nuevo agregado a Otras líneas menores." : ` ${x.agregados} GML nuevos agregados a Otras líneas menores.`);
+  if (x.sin_lamina > 0) partes.push(` ${x.sin_lamina} GML siguen sin lámina porque su «Otras» está aprobada: revísalos en la pestaña Láminas.`);
+  return partes.join("");
+}
+
 export type AvisoBarra = { codigo: string; texto: string; tono: "aviso" | "info"; accion: "recalcular" | "ver_laminas" | null };
 
 export const textoSinProyeccion = "No hay proyección en trabajo del año: la columna Vector2 sale «—», cada apertura necesita su cifra escrita y no se puede escribir.";
@@ -984,7 +993,7 @@ export function avisosBarra(o: Pick<OpcionesMesaApi, "avisos" | "proyecciones" |
     r.push({ codigo: a.codigo, texto: a.texto, tono: a.nivel === "atencion" ? "aviso" : "info", accion });
   }
   if (o.gml_sin_lamina.length > 0 && !r.some((a) => a.codigo === "gml_sin_lamina"))
-    r.push({ codigo: "gml_sin_lamina", texto: `${o.gml_sin_lamina.length} GML con venta no están en ninguna lámina.`, tono: "aviso", accion: "ver_laminas" });
+    r.push({ codigo: "gml_sin_lamina", texto: `${o.gml_sin_lamina.length} GML con venta no están en ninguna lámina y no deberían.`, tono: "aviso", accion: "ver_laminas" });
   if (o.proyecciones.length === 0) r.push({ codigo: "sin_proyeccion", texto: textoSinProyeccion, tono: "aviso", accion: null });
   return r;
 }

@@ -54,7 +54,11 @@ export function PestanaLaminas({ laminas, sinLamina, onAbrir }: { laminas: reado
           vacio="No hay láminas en este grupo."
         />
       </Card>
-      <Card titulo="GML con venta sin lámina" descripcion={`No suman en los KPI y la mesa no los escribe. Se agregan al importar o en ${ENTREGA_POSTERIOR}.`} nivel={3}>
+      <Card
+        titulo="GML con venta sin lámina"
+        descripcion="Todo GML va a una lámina: los nuevos se agregan solos a «Otras líneas menores» de su género. Si aparece alguno aquí es un error (su «Otras» está aprobada y agregarlo la dejaría desactualizada): no suma en los KPI ni se escribe hasta agregarlo."
+        nivel={3}
+      >
         <DataTable
           etiqueta="GML con venta sin lámina"
           columnas={[

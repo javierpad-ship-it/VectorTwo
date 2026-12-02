@@ -6,7 +6,8 @@
  *   - Los meses van como `aaaa-mm` y las fechas como `aaaa-mm-dd` (o ISO con hora en `*_at`).
  *   - Las cifras «de tiendas actuales» NUNCA incluyen aperturas (Benavides): van aparte y el total es tiendas actuales + aperturas (R8).
  *   - `null` es «—» (sin dato), nunca 0.
- *   - E1a (`0.22.0 · M7 k`) no trae stock ni llegadas: los campos que los llevan son nulos y se rellenan en E1b (marcados `// E1b`).
+ *   - Stock y llegadas (E1b, `0.22.1 · M7 l`, §5.6): `null` solo cuando no se pudo calcular (sin mes publicado con stock) o, en las llegadas, con el
+ *     aviso infantil (`stock.aviso_infantil`): entonces la pantalla muestra el aviso y no ceros.
  */
 
 // ─── Catálogos ───
@@ -92,6 +93,8 @@ export type CodigoAvisoMesa =
   | "sin_corrida_motor"
   // Globales de la barra (§3.1 opciones):
   | "gml_sin_lamina"
+  | "gml_agregados_a_otras"
+  | "mesa_sin_laminas"
   | "mes_nuevo";
 
 export type AvisoMesa = { codigo: CodigoAvisoMesa; texto: string; nivel: "info" | "atencion" };
@@ -207,11 +210,38 @@ export type AgrupacionLaminaApi = {
   fijada: boolean;
   unidades_siguiente: number;
   origen_mix: "foto" | "vivo";
-  stock_hoy: number | null; // E1b
-  llegadas_dic: number | null; // E1b
-  llegadas_siguiente: number | null; // E1b
-  cobertura: number | "inf" | null; // E1b
-  detalle: { dic: LineaLlegadaApi[]; siguiente: LineaLlegadaApi[] } | null; // E1b
+  /** Stock hoy (est.) de la agrupación (§5.6); `null` si no hay stock publicado que leer. */
+  stock_hoy: number | null;
+  /** Por llegar con periodo ≤ diciembre de `Y` (incluidas las vencidas); `null` con el aviso infantil. */
+  llegadas_dic: number | null;
+  /** Por llegar con periodo posterior a diciembre de `Y`; `null` con el aviso infantil. */
+  llegadas_siguiente: number | null;
+  /** Meses de venta de `Y+1`: un decimal, `"inf"` (∞) o `null` («—»). */
+  cobertura: number | "inf" | null;
+  /**
+   * La ventana flotante (R18): Σ `detalle.dic[].unidades` = `llegadas_dic` y Σ `detalle.siguiente[].unidades` = `llegadas_siguiente` por
+   * construcción. `null` con el aviso infantil o sin datos. En `GET /api/mesa/exportar` va siempre `null` (el Excel no lleva el detalle).
+   */
+  detalle: { dic: LineaLlegadaApi[]; siguiente: LineaLlegadaApi[] } | null;
+};
+
+/** Cabecera del stock de una lámina (§5.6): rótulos, totales y notas de la tabla de agrupaciones. */
+export type StockLaminaApi = {
+  /** Mes del stock publicado (`aaaa-mm`). */
+  k_prima: string;
+  /** `aaaa-mm-dd` (Lima). */
+  hoy: string;
+  /** Meses terminados sin publicar (`k'+1 … mes(hoy)−1`), `aaaa-mm`. */
+  puente: string[];
+  /** Meses puente cuya venta proyectada NO se descontó (sin proyección en trabajo del año, o de otro año). */
+  puente_sin_venta: string[];
+  /** «Stock hoy (est.): incluye lo recibido en *mes*; no descuenta la venta de *mes*». */
+  rotulo: string;
+  aviso_infantil: boolean;
+  /** Totales de la lámina (suma de las agrupaciones activas); mismas reglas de `null` que por agrupación. */
+  total: { stock_hoy: number; llegadas_dic: number | null; llegadas_siguiente: number | null; cobertura: number | "inf" | null };
+  /** Notas de la tabla (texto llano, listo para mostrar): lotes sin reparto, unidades sin agrupación, agrupaciones inactivas, puente sin venta. */
+  notas: string[];
 };
 
 export type GrupoGmleLaminaApi = {
@@ -292,7 +322,8 @@ export type LaminaDetalleApi = LaminaResumenApi & {
   /** Mix por GML que se usa (foto o en vivo) cuando la lámina tiene varios GML y ninguna agrupación fijada [D6]. */
   mix_por_gml: Record<string, Record<string, number>> | null;
   mix_normalizado: boolean;
-  stock: { k_prima: string; hoy: string; puente: string[]; aviso_infantil: boolean } | null; // E1b
+  /** `null` solo si no hay stock publicado que leer. */
+  stock: StockLaminaApi | null;
   grupos_gmle: GrupoGmleLaminaApi[] | null;
   luis: LuisDetalleApi | null;
   decision: DecisionDetalleApi | null;
@@ -327,6 +358,26 @@ export type MesaApi = {
   proyeccion: { id: string; nombre: string; calculado_at: string | null } | null;
 };
 
+// ─── Exportar (§3.1 `GET /api/mesa/exportar`, §8 Excel) ───
+
+/** Una lámina para el Excel: el detalle sin lo que solo sirve en pantalla. `agrupaciones[].detalle` va `null`. */
+export type LaminaExportarApi = Omit<LaminaDetalleApi, "comparacion" | "como_se_proyecta" | "corrida_guardado" | "puede_editar" | "venta_por_gml">;
+
+export type MesaExportarApi = {
+  anio: number;
+  /** `null` = todas las láminas (sin `?grupo=`). */
+  grupo: GrupoPantalla | null;
+  generado_at: string;
+  /** Corrida de referencia de Claudio (la de las pendientes) con sus parámetros, para la hoja `notas`. */
+  corrida: { id: string; k_prima: string; origen: OrigenCorrida; parametros: ParametrosMotorMesa | null } | null;
+  proyeccion: { id: string; nombre: string; calculado_at: string | null } | null;
+  /** Fecha del stock y meses puente (los mismos para todas las láminas). */
+  stock: Pick<StockLaminaApi, "k_prima" | "hoy" | "puente" | "puente_sin_venta" | "rotulo"> | null;
+  /** Agrupaciones activas en orden (columnas de la hoja `agrupaciones`). */
+  agrupaciones: { id: string; nombre: string }[];
+  laminas: LaminaExportarApi[];
+};
+
 // ─── Opciones, corridas, estado, versiones (§3.1) ───
 
 export type ResumenCorridaApi = {
@@ -357,7 +408,11 @@ export type CorridaResumenApi = {
 };
 
 /** `POST /api/mesa/corridas`: la corrida creada (`201`) o la vigente (`200`, `repetida: true`). */
-export type CorridaApi = CorridaResumenApi & { repetida: boolean };
+/**
+ * `gml_a_otras` (regla «todo GML en una lámina», 2026-12-02): al recalcular, cuántos GML sin lámina se agregaron a su «Otras líneas menores» y
+ * cuántos quedaron sin lámina porque su «Otras» tiene una aprobación vigente (error visible).
+ */
+export type CorridaApi = CorridaResumenApi & { repetida: boolean; gml_a_otras?: { agregados: number; sin_lamina: number } };
 
 export type ProyeccionMesaApi = { id: string; nombre: string; calculado_at: string | null; updated_at: string };
 
@@ -382,7 +437,12 @@ export type OpcionesMesaApi = {
   puede_cambiar_parametros: boolean;
   puede_sobrescribir_ajeno: boolean;
   avisos: AvisoMesa[];
-  /** GML activos con venta en `Y−1` o `Y` que no están en ninguna lámina activa (pestaña Láminas). */
+  /**
+   * GML activos con venta en `Y−1` o `Y` que siguen sin lámina activa después de agregar los nuevos a su «Otras» (regla de 2026-12-02). Debería estar
+   * vacía: solo quedan los de una «Otras» con aprobación vigente (agregarlos la dejaría desactualizada), los que siguen vinculados a una lámina
+   * retirada (dato de antes de la corrección H1) o, en un año de solo lectura, los no agregados. Sin catálogo de láminas (aviso `mesa_sin_laminas`)
+   * va vacía: no se auto-agrega nada.
+   */
   gml_sin_lamina: { gml_id: string; nombre: string; genero: string; venta: number }[];
 };
 
@@ -417,7 +477,20 @@ export type VersionesLaminaApi = {
   escrituras: { lote_id: string; proyeccion_id: string; resultado: string; at: string }[];
 };
 
-export type LaminaEditadaApi = { id: string; nota: string | null; orden: number | null; activo: boolean };
+/**
+ * `PATCH /api/mesa/laminas/[id]`. Al retirar, los GML de la lámina se desvinculan (`gml_desvinculados`; los que tienen venta irán a su «Otras»). Al
+ * reactivar vuelven los que están libres o en una «Otras» sin aprobación vigente (`gml_restaurados`); los que hoy están en otra lámina se quedan
+ * allí (`gml_en_otra_lamina`, ids de GML).
+ */
+export type LaminaEditadaApi = {
+  id: string;
+  nota: string | null;
+  orden: number | null;
+  activo: boolean;
+  gml_desvinculados?: number;
+  gml_restaurados?: number;
+  gml_en_otra_lamina?: string[];
+};
 
 // ─── Importador (§3.3) ───
 
@@ -450,8 +523,25 @@ export type VistaPreviaImportacionApi = {
   /** Perfiles admin o planner activos a los que se pueden asignar los usuarios del prototipo. */
   perfiles: { id: string; nombre: string; rol: RolDecision }[];
   corrida_prototipo: { corte: string; laminas: number; valores: number; ya_existe: boolean };
+  /**
+   * «Todo GML en una lámina» (2026-12-02): GML con venta en `Y−1` o `Y` o con filas en la proyección en trabajo del año que no quedan en ninguna
+   * lámina (ni del archivo ni de la base) y que al importar se agregan a la «Otras líneas menores» de su género (`otras_nuevas`: las que se crean).
+   * `bloqueados`: su «Otras» tiene una aprobación vigente (o siguen atados a una lámina retirada), así que no se agregan (quedarían como error en la
+   * mesa). `sacados_de_otras` (ids de GML): estaban en una «Otras» creada por la mesa sin decisiones y el archivo los pone en una de sus láminas
+   * (o reemplaza esa «Otras»: `otras_retiradas`). Fuera de la huella de la vista previa: se recalcula al importar con lo que haya en la base.
+   * Sin catálogo de láminas (ni en la base ni en el archivo) va vacío: no se auto-agrega nada.
+   */
+  gml_a_otras: {
+    agregar: GmlAOtrasApi[];
+    bloqueados: GmlAOtrasApi[];
+    otras_nuevas: string[];
+    sacados_de_otras: string[];
+    otras_retiradas: string[];
+  };
   huella_previa: string;
 };
+
+export type GmlAOtrasApi = { gml_id: string; nombre: string; genero: string; venta: number; lamina_id: string };
 
 export type ResultadoImportacionApi = {
   repetida: boolean;
@@ -468,6 +558,10 @@ export type ResultadoImportacionApi = {
     valores: number;
     decisiones: number;
     decisiones_ya_importadas: number;
+    /** GML sin lámina agregados a su «Otras líneas menores» después de importar (regla de 2026-12-02). */
+    gml_a_otras: number;
+    /** «Otras líneas menores» creadas para recibirlos. */
+    otras_creadas: number;
   };
   omitidos: { tipo: string; id?: string; motivo: string; n?: number }[];
 };

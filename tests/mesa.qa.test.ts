@@ -57,6 +57,8 @@ vi.mock("@/lib/arbol/consultas", async () => {
   };
 });
 vi.mock("@/lib/mesa/consultas", async () => (await import("./mesa.qa.mundo")).consultasFalsas);
+// Stock y llegadas (E1b) tienen sus propias pruebas (`mesa.stock.test.ts`, `mesa.stock-servicio.test.ts`): aquí, sin contexto (campos nulos).
+vi.mock("@/lib/mesa/servicio-stock", async (original) => ({ ...(await original<object>()), leerContextoStock: async () => ({ data: null, respuesta: null }) }));
 
 const { base, reiniciar, PROY, GA, GB, T1, T2, T5 } = await import("./mesa.qa.mundo");
 const { GET: getOpciones } = await import("@/app/api/mesa/opciones/route");
@@ -66,6 +68,7 @@ const { POST: postAjustes } = await import("@/app/api/mesa/laminas/[id]/ajustes/
 const { POST: postAprobar } = await import("@/app/api/mesa/laminas/[id]/aprobar/route");
 const { POST: postRetirar } = await import("@/app/api/mesa/laminas/[id]/retirar/route");
 const { POST: postPrevisualizar } = await import("@/app/api/mesa/importar/previsualizar/route");
+const { GET: getExportar } = await import("@/app/api/mesa/exportar/route");
 const { vaciarCachesMesa } = await import("@/lib/mesa/servicio");
 
 const URL_BASE = "http://localhost";
@@ -304,5 +307,20 @@ describe("QA 07j · casos borde de §5.14 por las rutas", () => {
   it("retirar con nota corta: 400 nota_requerida con el mensaje, sin «nota:» (hallazgo 6 de QA)", async () => {
     const r = await retirar("polos-alfa", { anio: 2026, version_vista: 0, nota: "corta" });
     expect([r.s, r.j.codigo, r.j.error]).toEqual([400, "nota_requerida", "Con otra cifra (o al retirar) la nota es obligatoria: al menos 10 caracteres."]);
+  });
+  it("exportar (E1b): las láminas del grupo con el MISMO detalle de la pantalla, sin la ventana flotante ni lo que solo sirve en pantalla", async () => {
+    const det = await lamina("polos-alfa");
+    const r = await leer(await getExportar(pedir("/api/mesa/exportar?anio=2026&grupo=hombre")));
+    expect(r.s).toBe(200);
+    expect(r.j.data.grupo).toBe("hombre");
+    const l = (r.j.data.laminas as Json[]).find((x) => x.id === "polos-alfa");
+    expect(l).toBeDefined();
+    expect(l?.siguiente).toEqual(det.j.data.siguiente);
+    expect(l?.tiendas).toEqual(det.j.data.tiendas);
+    expect(l).not.toHaveProperty("comparacion");
+    expect(l).not.toHaveProperty("puede_editar");
+    expect((l?.agrupaciones as Json[]).every((a) => a.detalle === null)).toBe(true);
+    const mal = await leer(await getExportar(pedir("/api/mesa/exportar?anio=2026&grupo=otro")));
+    expect(mal.s).toBe(400);
   });
 });
