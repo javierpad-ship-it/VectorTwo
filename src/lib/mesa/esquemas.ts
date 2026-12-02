@@ -338,3 +338,6 @@ export type LaminaQuery = z.infer<typeof laminaQuerySchema>;
 export const estadoQuerySchema = z.strictObject({ anio: anioQuery, grupo: grupoQuery.optional() }, estricto);
 export type EstadoQuery = z.infer<typeof estadoQuerySchema>;
 export const versionesQuerySchema = z.strictObject({ anio: anioQuery }, estricto);
+/** `GET /api/mesa/exportar` (§3.1): sin `grupo`, todas las láminas activas. */
+export const exportarQuerySchema = z.strictObject({ anio: anioQuery, grupo: grupoQuery.optional(), proyeccion: uuid.optional() }, estricto);
+export type ExportarQuery = z.infer<typeof exportarQuerySchema>;

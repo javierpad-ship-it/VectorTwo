@@ -180,8 +180,9 @@ export const consultasFalsas = {
   },
   leerVector2: async (_d: unknown, p: { proyeccion_id: string; gml_ids: string[] | null }) => {
     const pr = base.proyecciones.find((x) => x.id === p.proyeccion_id);
-    return ok({ proyeccion: pr ? { id: pr.id, anio: pr.anio_en_curso, estado: pr.estado, calculado_at: pr.calculado_at } : null, filas: base.v2.filter((f) => !p.gml_ids || p.gml_ids.includes(f.gml_id)).map((f) => ({ ...f })), q_sin_stock: new Map() });
+    return ok({ proyeccion: pr ? { id: pr.id, anio: pr.anio_en_curso, estado: pr.estado, calculado_at: pr.calculado_at } : null, filas: base.v2.filter((f) => !p.gml_ids || p.gml_ids.includes(f.gml_id)).map((f) => ({ ...f })), q_sin_stock: new Map(), puente: [] });
   },
+  leerNumerosOc: async () => ok(new Map<string, string | null>()),
   leerValoresCorrida: async (_d: unknown, p: { corrida_id: string }) => {
     const c = base.corridas.find((x) => x.id === p.corrida_id) ?? null;
     return ok({ corrida: c, motor: (base.valoresMotor.get(p.corrida_id) ?? []).map((v) => ({ ...v })), prototipo: (base.valoresProto.get(p.corrida_id) ?? []).map((v) => ({ ...v })) });

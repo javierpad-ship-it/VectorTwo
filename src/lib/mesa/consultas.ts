@@ -260,6 +260,8 @@ export type Vector2Leido = {
   proyeccion: { id: string; anio: number; estado: string; calculado_at: string | null } | null;
   filas: FilaVector2[];
   q_sin_stock: Map<string, number>;
+  /** Venta proyectada de los meses puente por GML × agrupación (Σ `meses`; vacío si no se pidió `puente`), §5.6. */
+  puente: { gml_id: string; agrupacion_marca_id: string; u: number }[];
 };
 
 /** `mesa_vector2(p)`: lo vigente de una proyección por GML, año, tienda y bloque (§2.3). */
@@ -282,12 +284,20 @@ export async function leerVector2(db: Db, p: { proyeccion_id: string; gml_ids: s
     const g = gml[Number(x[0])];
     if (g !== undefined) q.set(g, numero(x[1]) ?? 0);
   }
+  const puente: Vector2Leido["puente"] = [];
+  for (const f of arreglo(data.puente)) {
+    const x = arreglo(f);
+    const g = gml[Number(x[0])];
+    const am = texto(x[2]);
+    if (g !== undefined && am) puente.push({ gml_id: g, agrupacion_marca_id: am, u: numero(x[3]) ?? 0 });
+  }
   const pr = esObjeto(data.proyeccion) ? data.proyeccion : null;
   return {
     data: {
       proyeccion: pr ? { id: String(pr.id), anio: Number(pr.anio), estado: String(pr.estado), calculado_at: texto(pr.calculado_at) } : null,
       filas,
       q_sin_stock: q,
+      puente,
     },
     error: null,
   };
@@ -436,4 +446,15 @@ export async function registrarDecision(db: Db, p: Record<string, unknown>): Pro
 export async function importarPrototipo(db: Db, p: Record<string, unknown>): Promise<Resultado<Record<string, unknown> | null>> {
   const { data, error } = await db.rpc("importar_mesa_prototipo", { p: p as unknown as Json });
   return { data: esObjeto(data) ? data : null, error };
+}
+
+// ─── Llegadas (E1b, §5.6): número de OC de las compras ───
+
+/**
+ * `id → numero_oc` de las compras en los estados que ve la mesa (borrador, confirmada y recibida). `leerRegistrosCompras` no trae el número de OC
+ * (08c): se lee aparte, paginado y con orden estable. Solo lectura.
+ */
+export async function leerNumerosOc(db: Db, estados: readonly string[]): Promise<Resultado<Map<string, string | null>>> {
+  const r = await leerTodo<Pick<Tables<"compras">, "id" | "numero_oc">>((d, h) => db.from("compras").select("id, numero_oc").in("estado", [...estados]).order("id").range(d, h));
+  return { data: new Map(r.data.map((c) => [c.id, c.numero_oc])), error: r.error };
 }

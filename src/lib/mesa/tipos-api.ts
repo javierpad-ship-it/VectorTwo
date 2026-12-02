@@ -6,7 +6,8 @@
  *   - Los meses van como `aaaa-mm` y las fechas como `aaaa-mm-dd` (o ISO con hora en `*_at`).
  *   - Las cifras «de tiendas actuales» NUNCA incluyen aperturas (Benavides): van aparte y el total es tiendas actuales + aperturas (R8).
  *   - `null` es «—» (sin dato), nunca 0.
- *   - E1a (`0.22.0 · M7 k`) no trae stock ni llegadas: los campos que los llevan son nulos y se rellenan en E1b (marcados `// E1b`).
+ *   - Stock y llegadas (E1b, `0.22.1 · M7 l`, §5.6): `null` solo cuando no se pudo calcular (sin mes publicado con stock) o, en las llegadas, con el
+ *     aviso infantil (`stock.aviso_infantil`): entonces la pantalla muestra el aviso y no ceros.
  */
 
 // ─── Catálogos ───
@@ -207,11 +208,38 @@ export type AgrupacionLaminaApi = {
   fijada: boolean;
   unidades_siguiente: number;
   origen_mix: "foto" | "vivo";
-  stock_hoy: number | null; // E1b
-  llegadas_dic: number | null; // E1b
-  llegadas_siguiente: number | null; // E1b
-  cobertura: number | "inf" | null; // E1b
-  detalle: { dic: LineaLlegadaApi[]; siguiente: LineaLlegadaApi[] } | null; // E1b
+  /** Stock hoy (est.) de la agrupación (§5.6); `null` si no hay stock publicado que leer. */
+  stock_hoy: number | null;
+  /** Por llegar con periodo ≤ diciembre de `Y` (incluidas las vencidas); `null` con el aviso infantil. */
+  llegadas_dic: number | null;
+  /** Por llegar con periodo posterior a diciembre de `Y`; `null` con el aviso infantil. */
+  llegadas_siguiente: number | null;
+  /** Meses de venta de `Y+1`: un decimal, `"inf"` (∞) o `null` («—»). */
+  cobertura: number | "inf" | null;
+  /**
+   * La ventana flotante (R18): Σ `detalle.dic[].unidades` = `llegadas_dic` y Σ `detalle.siguiente[].unidades` = `llegadas_siguiente` por
+   * construcción. `null` con el aviso infantil o sin datos. En `GET /api/mesa/exportar` va siempre `null` (el Excel no lleva el detalle).
+   */
+  detalle: { dic: LineaLlegadaApi[]; siguiente: LineaLlegadaApi[] } | null;
+};
+
+/** Cabecera del stock de una lámina (§5.6): rótulos, totales y notas de la tabla de agrupaciones. */
+export type StockLaminaApi = {
+  /** Mes del stock publicado (`aaaa-mm`). */
+  k_prima: string;
+  /** `aaaa-mm-dd` (Lima). */
+  hoy: string;
+  /** Meses terminados sin publicar (`k'+1 … mes(hoy)−1`), `aaaa-mm`. */
+  puente: string[];
+  /** Meses puente cuya venta proyectada NO se descontó (sin proyección en trabajo del año, o de otro año). */
+  puente_sin_venta: string[];
+  /** «Stock hoy (est.): incluye lo recibido en *mes*; no descuenta la venta de *mes*». */
+  rotulo: string;
+  aviso_infantil: boolean;
+  /** Totales de la lámina (suma de las agrupaciones activas); mismas reglas de `null` que por agrupación. */
+  total: { stock_hoy: number; llegadas_dic: number | null; llegadas_siguiente: number | null; cobertura: number | "inf" | null };
+  /** Notas de la tabla (texto llano, listo para mostrar): lotes sin reparto, unidades sin agrupación, agrupaciones inactivas, puente sin venta. */
+  notas: string[];
 };
 
 export type GrupoGmleLaminaApi = {
@@ -292,7 +320,8 @@ export type LaminaDetalleApi = LaminaResumenApi & {
   /** Mix por GML que se usa (foto o en vivo) cuando la lámina tiene varios GML y ninguna agrupación fijada [D6]. */
   mix_por_gml: Record<string, Record<string, number>> | null;
   mix_normalizado: boolean;
-  stock: { k_prima: string; hoy: string; puente: string[]; aviso_infantil: boolean } | null; // E1b
+  /** `null` solo si no hay stock publicado que leer. */
+  stock: StockLaminaApi | null;
   grupos_gmle: GrupoGmleLaminaApi[] | null;
   luis: LuisDetalleApi | null;
   decision: DecisionDetalleApi | null;
@@ -325,6 +354,26 @@ export type MesaApi = {
   mundos: { id: string; nombre: string }[];
   corrida: { id: string; k_prima: string; vigente: boolean; origen: OrigenCorrida } | null;
   proyeccion: { id: string; nombre: string; calculado_at: string | null } | null;
+};
+
+// ─── Exportar (§3.1 `GET /api/mesa/exportar`, §8 Excel) ───
+
+/** Una lámina para el Excel: el detalle sin lo que solo sirve en pantalla. `agrupaciones[].detalle` va `null`. */
+export type LaminaExportarApi = Omit<LaminaDetalleApi, "comparacion" | "como_se_proyecta" | "corrida_guardado" | "puede_editar" | "venta_por_gml">;
+
+export type MesaExportarApi = {
+  anio: number;
+  /** `null` = todas las láminas (sin `?grupo=`). */
+  grupo: GrupoPantalla | null;
+  generado_at: string;
+  /** Corrida de referencia de Claudio (la de las pendientes) con sus parámetros, para la hoja `notas`. */
+  corrida: { id: string; k_prima: string; origen: OrigenCorrida; parametros: ParametrosMotorMesa | null } | null;
+  proyeccion: { id: string; nombre: string; calculado_at: string | null } | null;
+  /** Fecha del stock y meses puente (los mismos para todas las láminas). */
+  stock: Pick<StockLaminaApi, "k_prima" | "hoy" | "puente" | "puente_sin_venta" | "rotulo"> | null;
+  /** Agrupaciones activas en orden (columnas de la hoja `agrupaciones`). */
+  agrupaciones: { id: string; nombre: string }[];
+  laminas: LaminaExportarApi[];
 };
 
 // ─── Opciones, corridas, estado, versiones (§3.1) ───

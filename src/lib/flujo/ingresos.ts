@@ -3,6 +3,7 @@ import {
   ESTADOS_QUE_CUENTAN,
   type CompraRegistro,
   type EntregaRegistro,
+  type EstadoCompra,
   type LineaRegistro,
   type Mes,
   type RecepcionRegistro,
@@ -95,6 +96,11 @@ export type EntradaIngresos = {
   /** Último mes del horizonte; los ingresos posteriores no entran a `por_mes` (se suman a `fuera_de_horizonte`). */
   hasta: Mes;
   resolver: ResolverMarcas;
+  /**
+   * Estados de compra que cuentan (ficha 07j §3.6, B4; aditivo). Por defecto `ESTADOS_QUE_CUENTAN` (`confirmada` y `recibida`): el flujo de M8
+   * no lo pasa y no cambia. La mesa de decisión pasa `["borrador", "confirmada", "recibida"]` para ver los borradores como «estimado».
+   */
+  estados?: readonly EstadoCompra[];
 };
 
 const sumaEn = (mapa: MapaMes, mes: Mes, unidades: number) => {
@@ -122,6 +128,7 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
   const recepcionesDeLinea = agrupar(e.recepciones, (x) => x.linea_id);
   const repartosDeEntrega = agrupar(e.repartos, (x) => x.entrega_id);
   const primerMes = sumarMes(e.kPrima, 1);
+  const cuentan = e.estados ?? ESTADOS_QUE_CUENTAN;
 
   const filas = new Map<string, IngresoFila>();
   const sinReparto = new Set<string>();
@@ -162,7 +169,7 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
   const lineas = [...e.lineas].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   for (const linea of lineas) {
     const compra = compras.get(linea.compra_id);
-    if (!compra || !ESTADOS_QUE_CUENTAN.includes(compra.estado) || !linea.activo) continue;
+    if (!compra || !cuentan.includes(compra.estado) || !linea.activo) continue;
 
     const entregas = entregasDeLinea.get(linea.id) ?? [];
     const pendientes = pendientesPorEntrega(linea, entregas, recepcionesDeLinea.get(linea.id) ?? []);

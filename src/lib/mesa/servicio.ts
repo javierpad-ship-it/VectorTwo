@@ -43,6 +43,7 @@ import {
   type LaminaDb,
   type PlanLuisDb,
   type VinculoDb,
+  type Vector2Leido,
 } from "./consultas";
 import {
   ajustesDe,
@@ -79,6 +80,8 @@ import {
   type TemporadaGml,
   type VentaCubetas,
 } from "./motor";
+import { leerContextoStock, stockDeLamina, vaciarCacheStockMesa, type ContextoStock } from "./servicio-stock";
+import { mesesPuente, rangoPuente, type HechoAgrupacion } from "./stock";
 import { aperturasDeLamina, aperturasPorGml, clasificarTiendasMesa, vector2Lamina, vigenteTiendaSiguiente, type TiendasMesa } from "./tiendas";
 import type {
   AgrupacionLaminaApi,
@@ -110,7 +113,7 @@ import type {
  * (`motor.ts`, `fuentes.ts`, `mix.ts`, `decisiones.ts`, `tiendas.ts`, `laminas.ts`), que no se reimplementan. La base solo la toca `consultas.ts`
  * (la venta por agrupación, con la función de venta de 07i a través de `src/lib/seguimiento/consultas.ts`).
  *
- * E1a no lleva stock ni llegadas (E1b): esos campos van nulos.
+ * Stock y llegadas (E1b, §5.6): `servicio-stock.ts` lee el contexto de hoy (cacheado) y `stock.ts` lo suma por lámina y agrupación.
  */
 
 export const db = (): Db => supabaseAdmin();
@@ -126,6 +129,7 @@ const cacheCorrida = new CacheDireccion<CorridaLeida>();
 const cacheVenta = new CacheDireccion<VentaPorGml>();
 
 export function vaciarCachesMesa(): void {
+  vaciarCacheStockMesa();
   cacheCorrida.vaciar();
   cacheVenta.vaciar();
   enCurso.clear();
@@ -226,7 +230,7 @@ export async function leerCtx(anioPedido: number | undefined): Promise<Salida<Ct
 }
 
 /** La proyección mirada: la pedida (debe estar en trabajo y ser del año) o la más reciente en trabajo; `null` si no hay ninguna. */
-async function proyeccionMirada(ctx: Ctx, pedida: string | null | undefined): Promise<Salida<ProyeccionDb | null>> {
+export async function proyeccionMirada(ctx: Ctx, pedida: string | null | undefined): Promise<Salida<ProyeccionDb | null>> {
   if (!pedida) return listo(ctx.proyecciones[0] ?? null);
   const en = ctx.proyecciones.find((p) => p.id === pedida);
   if (en) return listo(en);
@@ -780,19 +784,47 @@ type LaminaCargada = {
   valores: ValorTienda[];
   proyeccion: ProyeccionDb | null;
   filasV2: FilaVector2[] | null;
+  /** Venta proyectada de los meses puente de los GML de la lámina (§5.6). */
+  ventaPuente: HechoAgrupacion[];
+  /** Meses puente cuya venta no se descontó. */
+  puenteSinVenta: string[];
   luis: LuisLamina | null;
   grupos: (GrupoGmleDb & { equivalencias: number })[];
 };
 
-async function cargarLamina(ctx: Ctx, id: string, o: { proyeccion?: string | null; corridaId?: string | null }): Promise<Salida<LaminaCargada>> {
+/** Lo que el exportador ya leyó para todas las láminas (evita N lecturas iguales). */
+export type PrecargaMesa = {
+  laminas: LaminaDb[];
+  vinculos: VinculoDb[];
+  plan: PlanLuisDb[];
+  grupos: (GrupoGmleDb & { equivalencias: number })[];
+  /** `mesa_vector2` de todos los GML con el puente (o `null` sin proyección). */
+  v2: Vector2Leido | null;
+  venta: VentaPorGml;
+  agrupaciones: { id: string; nombre: string }[];
+  stock: ContextoStock | null;
+};
+
+/** Meses puente (§5.6) y el rango que se le pide a `mesa_vector2` (solo los del año mirado). */
+export function puenteDe(ctx: Pick<Ctx, "kPrimaHoy" | "hoy" | "anio">): ReturnType<typeof rangoPuente> {
+  return rangoPuente(mesesPuente(ctx.kPrimaHoy, ctx.hoy), ctx.anio);
+}
+
+export async function cargarLamina(ctx: Ctx, id: string, o: { proyeccion?: string | null; corridaId?: string | null }, pre?: PrecargaMesa): Promise<Salida<LaminaCargada>> {
   const d = db();
-  const lam = await leerLamina(d, id);
+  const lam = pre ? { data: pre.laminas.find((l) => l.id === id) ?? null, error: null } : await leerLamina(d, id);
   if (lam.error) return fallaBase(lam.error, "leer la lámina");
   if (!lam.data || !lam.data.activo) return conflicto(MENSAJES.lamina_no_encontrada, "lamina_no_encontrada", 404);
   const lamina = lam.data;
   const proy = await proyeccionMirada(ctx, o.proyeccion);
   if (proy.respuesta) return proy;
-  const [laminas, vinculos, filas, plan, grupos] = await Promise.all([leerLaminas(d), leerVinculos(d, [id]), leerVersionesLamina(d, id, ctx.anio), leerPlanLuis(d, ctx.anio), leerGruposGmle(d, [id])]);
+  const [laminas, vinculos, filas, plan, grupos] = await Promise.all([
+    pre ? { data: pre.laminas, error: null } : leerLaminas(d),
+    pre ? { data: pre.vinculos.filter((v) => v.lamina_id === id), error: null } : leerVinculos(d, [id]),
+    leerVersionesLamina(d, id, ctx.anio),
+    pre ? { data: pre.plan, error: null } : leerPlanLuis(d, ctx.anio),
+    pre ? { data: pre.grupos.filter((g) => g.lamina_id === id), error: null } : leerGruposGmle(d, [id]),
+  ]);
   if (laminas.error) return fallaBase(laminas.error, "leer las láminas");
   if (vinculos.error) return fallaBase(vinculos.error, "leer los GML de la lámina");
   if (filas.error) return fallaBase(filas.error, "leer las versiones de la lámina");
@@ -824,11 +856,22 @@ async function cargarLamina(ctx: Ctx, id: string, o: { proyeccion?: string | nul
     valores = valoresDeLamina(c.data, id, new Set(gmlIds), ctx.tiendas);
   }
   let filasV2: FilaVector2[] | null = null;
+  let ventaPuente: HechoAgrupacion[] = [];
+  const pu = puenteDe(ctx);
   if (proy.data) {
-    const v = await leerVector2(d, { proyeccion_id: proy.data.id, gml_ids: gmlIds, puente: null });
-    if (v.error) return fallaBase(v.error, "leer Vector2");
-    if (!v.data) return fallaInterna("leer Vector2");
-    filasV2 = v.data.filas;
+    let v2: Vector2Leido;
+    if (pre) {
+      if (!pre.v2) return fallaInterna("leer Vector2");
+      v2 = pre.v2;
+    } else {
+      const v = await leerVector2(d, { proyeccion_id: proy.data.id, gml_ids: gmlIds, puente: pu.rango });
+      if (v.error) return fallaBase(v.error, "leer Vector2");
+      if (!v.data) return fallaInterna("leer Vector2");
+      v2 = v.data;
+    }
+    const enLamina = new Set(gmlIds);
+    filasV2 = pre ? v2.filas.filter((f) => enLamina.has(f.gml_id)) : v2.filas;
+    ventaPuente = v2.puente.filter((x) => enLamina.has(x.gml_id)).map((x) => ({ gml_id: x.gml_id, agrupacion_marca_id: x.agrupacion_marca_id, unidades: x.u }));
   }
   const activas = laminas.data.filter((l) => l.activo);
   return listo({
@@ -848,6 +891,8 @@ async function cargarLamina(ctx: Ctx, id: string, o: { proyeccion?: string | nul
     valores,
     proyeccion: proy.data,
     filasV2,
+    ventaPuente,
+    puenteSinVenta: proy.data ? pu.fuera : [...pu.dentro, ...pu.fuera],
     luis: luisDe(lamina, plan.data, activas),
     grupos: grupos.data,
   });
@@ -890,7 +935,7 @@ function corridaGuardado(ctx: Ctx, mostrada: CorridaDb | null, permitidas: Reado
   return null;
 }
 
-async function detalleDe(c: LaminaCargada, comparar: boolean): Promise<Salida<LaminaDetalleApi>> {
+export async function detalleDe(c: LaminaCargada, comparar: boolean, pre?: PrecargaMesa): Promise<Salida<LaminaDetalleApi>> {
   const { ctx } = c;
   const armado = armarResumen(resumibleDe(c));
   const { resumen, cifras } = armado;
@@ -944,7 +989,11 @@ async function detalleDe(c: LaminaCargada, comparar: boolean): Promise<Salida<La
   const avisosExtra = tiendasQueCierran.map((t) => aviso("tienda_cierra", ctx.texto, `${t.codigo} ${t.nombre}`));
 
   // Agrupaciones (§5.5).
-  const [venta, ams] = await Promise.all([ventaPorAgrupacion(ctx, c.gmlIds), leerAgrupacionesActivas(db())]);
+  const [venta, ams, contextoStock] = await Promise.all([
+    pre ? listo(pre.venta) : ventaPorAgrupacion(ctx, c.gmlIds),
+    pre ? { data: pre.agrupaciones, error: null } : leerAgrupacionesActivas(db()),
+    pre ? listo(pre.stock) : contextoStockDe(ctx),
+  ]);
   if (venta.respuesta) return venta;
   if (ams.error) return fallaBase(ams.error, "leer las agrupaciones de marca");
   const amIds = ams.data.map((a) => a.id);
@@ -975,6 +1024,17 @@ async function detalleDe(c: LaminaCargada, comparar: boolean): Promise<Salida<La
     const pesos = deLaFotoPesos ?? new Map(c.gmlIds.map((g) => [g, c.valores.filter((v) => v.gml_id === g).reduce((s, v) => s + (v.siguiente ?? 0), 0)]));
     unidades = unidadesPorMixLamina(repartirPorPesos(total.valor, pesos), porGmlMix);
   } else unidades = unidadesPorMix(total.valor, efectivo);
+  const genero = ctx.generos.get(c.lamina.genero_id);
+  const st = stockDeLamina({
+    contexto: contextoStock.data,
+    anio: ctx.anio,
+    gmlIds: c.gmlIds,
+    agrupaciones: amIds,
+    unidadesSiguiente: unidades,
+    ventaPuente: c.ventaPuente,
+    puenteSinVenta: c.puenteSinVenta,
+    esInfantil: genero?.grupo === "infantil",
+  });
   const totalesAnio = [0, 1, 2].map((i) => amIds.reduce((s, a) => s + Math.max(0, ventaLamina.get(a)?.[i] ?? 0), 0));
   const agrupaciones: AgrupacionLaminaApi[] = ams.data.map((a) => {
     const v = ventaLamina.get(a.id) ?? [0, 0, 0];
@@ -990,11 +1050,11 @@ async function detalleDe(c: LaminaCargada, comparar: boolean): Promise<Salida<La
       fijada: Object.prototype.hasOwnProperty.call(fijadas, a.id),
       unidades_siguiente: unidades.get(a.id) ?? 0,
       origen_mix: deFoto ? "foto" : "vivo",
-      stock_hoy: null, // E1b
-      llegadas_dic: null, // E1b
-      llegadas_siguiente: null, // E1b
-      cobertura: null, // E1b
-      detalle: null, // E1b
+      stock_hoy: st?.porAgrupacion.get(a.id)?.stock_hoy ?? null,
+      llegadas_dic: st?.porAgrupacion.get(a.id)?.llegadas_dic ?? null,
+      llegadas_siguiente: st?.porAgrupacion.get(a.id)?.llegadas_siguiente ?? null,
+      cobertura: st?.porAgrupacion.get(a.id)?.cobertura ?? null,
+      detalle: pre ? null : (st?.porAgrupacion.get(a.id)?.detalle ?? null),
     };
   });
   if (!deFoto && !enVivo.valido) avisosExtra.push(aviso("mix_no_suma", ctx.texto, enVivo.suma.toLocaleString("es-PE", { maximumFractionDigits: 1 })));
@@ -1060,7 +1120,7 @@ async function detalleDe(c: LaminaCargada, comparar: boolean): Promise<Salida<La
     venta_por_gml: c.gmlIds.length > 1 ? c.gmlIds.map((g) => ({ gml_id: g, agrupaciones: Object.fromEntries(Object.entries(venta.data[g] ?? {})) })) : null,
     mix_por_gml: porGmlMix ? Object.fromEntries([...porGmlMix].map(([g, m]) => [g, Object.fromEntries(m)])) : null,
     mix_normalizado: c.foto?.mix_normalizado === true && deFoto,
-    stock: null, // E1b
+    stock: st?.cabecera ?? null,
     grupos_gmle: grupos,
     luis: c.luis ? { ...c.luis } : null,
     decision:
@@ -1088,6 +1148,39 @@ async function detalleDe(c: LaminaCargada, comparar: boolean): Promise<Salida<La
     como_se_proyecta: comoSeProyecta(ctx, c.corrida, params, c.deLaFoto),
     puede_editar: !ctx.soloLectura,
   });
+}
+
+/**
+ * El contexto de stock y llegadas de hoy (§5.6). Si la lectura falla, la lámina se muestra igual sin stock (los campos van nulos) y queda en el
+ * registro: el stock no debe tumbar la mesa.
+ */
+export async function contextoStockDe(ctx: Ctx): Promise<Salida<ContextoStock | null>> {
+  try {
+    return await contextoStockSinProteger(ctx);
+  } catch (e) {
+    console.error("[mesa] stock y llegadas no disponibles: la lámina sale sin stock", e instanceof Error ? e.message : e);
+    return listo(null);
+  }
+}
+
+async function contextoStockSinProteger(ctx: Ctx): Promise<Salida<ContextoStock | null>> {
+  const nodos = new Map(ctx.maestros.nodos.map((n) => [n.id, n]));
+  const r = await leerContextoStock(db(), {
+    hoy: ctx.hoy,
+    kPrimaHoy: ctx.kPrimaHoy,
+    cargas: ctx.cargas,
+    codigoGeneroDeGml: (g) => {
+      const n = nodos.get(g);
+      return n ? (ctx.generos.get(n.genero_id)?.codigo ?? null) : null;
+    },
+    codigoGenero: (id) => ctx.generos.get(id)?.codigo ?? null,
+    nombreGml: (g) => ctx.maestros.tablero.nombres.linea.get(g) ?? nodos.get(g)?.nombre ?? null,
+  });
+  if (r.respuesta) {
+    console.error(`[mesa] stock y llegadas no disponibles (estado ${r.respuesta.status}): la lámina sale sin stock`);
+    return listo(null);
+  }
+  return r;
 }
 
 function aprobacionApi(v: VersionDecision, f: DecisionDb): AprobacionVigenteApi {
