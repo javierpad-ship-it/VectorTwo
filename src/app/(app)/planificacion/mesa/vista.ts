@@ -22,8 +22,8 @@ import type {
  * Vista pura de la «Mesa de decisión anual» (ficha 07j, §4.1 a §4.5): filtros en la URL, lista, KPIs, la lámina con sus ajustes en vivo (tabla por
  * tienda, bloque de decisión, mix por agrupación), los cuerpos de ajustar / aprobar / retirar y los errores con su acción. Sin React ni red.
  *
- * Ningún texto fija años ni nombres de tienda: `{Y}`, `{Y+1}` y el nombre de la apertura salen de los datos (§3.5). E1a: sin stock, llegadas ni
- * Excel (los trae E1b).
+ * Ningún texto fija años ni nombres de tienda: `{Y}`, `{Y+1}` y el nombre de la apertura salen de los datos (§3.5). El stock, las llegadas con
+ * su ventana flotante y la ruta del Excel (E1b) tienen su vista en `vista-stock.ts`; las hojas del libro, en `src/lib/mesa/excel.ts`.
  */
 
 // ─── Rutas ───
