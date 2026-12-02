@@ -447,25 +447,68 @@ export const esFijadoAMano = (r: Pick<RegistroEscritura, "origen" | "decision_lo
 /** La proyección en que se escribe, si es una copia (`copiar_de`): cuándo se creó. `null` = no es una copia. */
 export type CopiaProyeccion = { creada_at: string } | null;
 
+/** Lo que `escritoresMesaEnOrigen` necesita de los lotes `mesa`/`revertir_mesa` de la proyección de origen y de sus líneas de lámina. */
+export type EscriturasOrigen = {
+  lotes: readonly { id: string; tipo: string; deshace_lote_id: string | null; created_at: string; perfil_id: string | null }[];
+  lineas: readonly { lote_id: string; resultado: string; decisiones_lamina: { lamina_id: string; anio: number } | null }[];
+};
+
+const antesDe = (a: string, b: string): boolean => {
+  const x = Date.parse(a);
+  const y = Date.parse(b);
+  return Number.isFinite(x) && Number.isFinite(y) && x < y;
+};
+
 /**
- * I9 tras la QA final: ¿un registro fijado a mano es lo que la mesa escribió en la proyección de ORIGEN y llegó copiado? Solo en una copia, solo si se
- * decidió ANTES de crearla (`decidido_at < created_at`: una edición a mano posterior nunca lo es, conserve o no la nota), con la nota «Mesa de
- * decisión…» y decidido por el autor de alguna aprobación de la lámina. Mismo criterio que `aplicar_decision_mesa` (0046). Con instantes que no se
- * pueden leer, no (lo seguro: queda ajena y pide admin).
+ * I9 (recheck de QA, H1): quién escribió cada lámina con la mesa en la proyección de ORIGEN de una copia, ANTES de crear la copia. Cuenta el
+ * `perfil_id` de un lote `mesa` del año creado antes de `creadaAt` con una línea de lámina `escrita` o `escrita_parcial` (una adopción no escribe
+ * registros) y que no se deshizo antes de la copia (si se deshizo, lo copiado ya era lo de antes de la mesa). Lámina → perfiles.
  */
-export function esMesaCopiada(r: Pick<RegistroEscritura, "nota" | "decidido_por_id" | "decidido_at">, autoresAprobaciones: ReadonlySet<string>, copia: CopiaProyeccion): boolean {
+export function escritoresMesaEnOrigen(e: EscriturasOrigen, anio: number, creadaAt: string): Map<string, Set<string>> {
+  const deshechoAntes = new Set(e.lotes.filter((l) => l.tipo === "revertir_mesa" && l.deshace_lote_id !== null && antesDe(l.created_at, creadaAt)).map((l) => l.deshace_lote_id as string));
+  const autorDe = new Map<string, string>();
+  for (const l of e.lotes) if (l.tipo === "mesa" && l.perfil_id !== null && antesDe(l.created_at, creadaAt) && !deshechoAntes.has(l.id)) autorDe.set(l.id, l.perfil_id);
+  const salida = new Map<string, Set<string>>();
+  for (const x of e.lineas) {
+    const autor = autorDe.get(x.lote_id);
+    const dec = x.decisiones_lamina;
+    if (!autor || !dec || dec.anio !== anio || (x.resultado !== "escrita" && x.resultado !== RESULTADO_ESCRITA_PARCIAL)) continue;
+    const s = salida.get(dec.lamina_id) ?? new Set<string>();
+    s.add(autor);
+    salida.set(dec.lamina_id, s);
+  }
+  return salida;
+}
+
+/** Los perfiles que pueden haber dejado lo copiado de una lámina: autores de sus aprobaciones del año más quienes la escribieron en el origen. */
+export function autoresMesaCopiada(aprobaciones: Iterable<string>, escritoresOrigen: ReadonlySet<string> | undefined): Set<string> {
+  return new Set([...aprobaciones, ...(escritoresOrigen ?? [])]);
+}
+
+/**
+ * I9: ¿un registro fijado a mano es lo que la mesa escribió en la proyección de ORIGEN y llegó copiado? `copiar_de` copia la decisión con su firma
+ * (`decidido_por_id`, `decidido_por_nombre`, `decidido_at`, `nota`) pero no `decision_lote_id`, así que en la copia parece fijado a mano. Es
+ * `mesa_copiada` solo si a la vez:
+ *   - la proyección es una copia (`copiada_de_id`) y el registro se decidió ANTES de crearla (`decidido_at < created_at`: una edición a mano
+ *     posterior nunca lo es, conserve o no la nota);
+ *   - la nota empieza por «Mesa de decisión»;
+ *   - su autor (`decidido_por_id`) es `autores` de la lámina: autor de alguna aprobación de la lámina en el año, O perfil de un lote `mesa` no
+ *     deshecho que escribió esa lámina en la proyección de origen antes de la copia (`escritoresMesaEnOrigen`; cubre al planner que escribió una
+ *     lámina que aprobó otra persona). Mínimo seguro: la mesa solo escribe con la firma de quien escribe, y nadie más puede dejar esa firma en
+ *     una fila de esa lámina antes de la copia salvo editándola a mano con la misma nota, que no pasa por la mesa.
+ * Mismo criterio que `aplicar_decision_mesa` (0046). Con instantes que no se pueden leer, no (lo seguro: queda ajena y pide admin).
+ */
+export function esMesaCopiada(r: Pick<RegistroEscritura, "nota" | "decidido_por_id" | "decidido_at">, autores: ReadonlySet<string>, copia: CopiaProyeccion): boolean {
   if (copia === null || r.decidido_at === null || r.decidido_por_id === null) return false;
-  const decidido = Date.parse(r.decidido_at);
-  const creada = Date.parse(copia.creada_at);
-  if (!Number.isFinite(decidido) || !Number.isFinite(creada) || !(decidido < creada)) return false;
-  return esNotaMesa(r.nota) && autoresAprobaciones.has(r.decidido_por_id);
+  if (!antesDe(r.decidido_at, copia.creada_at)) return false;
+  return esNotaMesa(r.nota) && autores.has(r.decidido_por_id);
 }
 
 /**
  * §5.7 paso 6. Un registro fijado a mano cuyo `decidido` difiere de lo que le toca: `propia` si lo decidió quien escribe; `mesa_copiada` si
  * `esMesaCopiada` (I9, proyección copiada); si no, `ajena`. El orden es el de `aplicar_decision_mesa`.
  */
-export function clasificarManual(regs: readonly RegistroEscritura[], objetivos: ReadonlyMap<string, number>, quienEscribe: string, autoresAprobaciones: ReadonlySet<string>, copia: CopiaProyeccion): ManualLamina {
+export function clasificarManual(regs: readonly RegistroEscritura[], objetivos: ReadonlyMap<string, number>, quienEscribe: string, autores: ReadonlySet<string>, copia: CopiaProyeccion): ManualLamina {
   const clase = new Map<string, ClaseManual>();
   const ajenas = new Map<string, { nombre: string; perfil_id: string | null; filas: number; unidades: number }>();
   let propias = 0;
@@ -476,7 +519,7 @@ export function clasificarManual(regs: readonly RegistroEscritura[], objetivos: 
     if (r.decidido_por_id !== null && r.decidido_por_id === quienEscribe) {
       clase.set(r.id, "propia");
       propias++;
-    } else if (esMesaCopiada(r, autoresAprobaciones, copia)) {
+    } else if (esMesaCopiada(r, autores, copia)) {
       clase.set(r.id, "mesa_copiada");
       copiada++;
     } else {
@@ -675,6 +718,53 @@ export function planDeshacerEscritura(tandas: readonly TandaDeEscritura[], idDe:
   };
 }
 
+/** Las tandas de una escritura y los lotes `mesa` de la proyección con sus líneas de lámina (lo que `escriturasPosterioresQueBloquean` mira). */
+export type EscriturasProyeccionLigera = {
+  lotes: readonly { id: string; tipo: string; confirmacion_id: string; created_at: string }[];
+  lineas: readonly { lote_id: string; resultado: string; decisiones_lamina: { lamina_id: string } | null }[];
+  deshechos: ReadonlySet<string>;
+};
+
+const RESULTADOS_QUE_ESCRIBEN = new Set(["escrita", RESULTADO_ESCRITA_PARCIAL, "adoptada"]);
+
+/** ¿El lote `a` es posterior a `b`? Por `created_at` y, a igual instante, por `id` (el mismo orden `(created_at, id)` que la base). */
+function posterior(a: { id: string; created_at: string }, b: { id: string; created_at: string }): boolean {
+  const x = Date.parse(a.created_at);
+  const y = Date.parse(b.created_at);
+  if (Number.isFinite(x) && Number.isFinite(y) && x !== y) return x > y;
+  return a.created_at === b.created_at ? a.id > b.id : a.created_at > b.created_at;
+}
+
+/**
+ * Recheck de QA (H2): deshacer una escritura vieja cuando OTRA escritura posterior (otro `confirmacion_id`) volvió a escribir, completó o adoptó
+ * alguna de sus láminas dejaría esa línea viva con registros ya devueltos (la lámina contaría como escrita sin estarlo). Se bloquea y se pide
+ * deshacer primero la más reciente. Para cada tanda sin deshacer de la escritura (`tandas`), un lote `mesa` no deshecho, de otra confirmación,
+ * posterior a la tanda y con una línea de lámina `escrita`, `escrita_parcial` o `adoptada` de una lámina que la tanda escribió o adoptó.
+ * Devuelve esas láminas (ordenadas, sin repetir); vacío = se puede deshacer. La base lo repite con MD005 `escritura_posterior_sin_deshacer`.
+ */
+export function escriturasPosterioresQueBloquean(e: EscriturasProyeccionLigera, tandas: readonly string[], confirmacionId: string): string[] {
+  const porLote = new Map<string, Set<string>>();
+  for (const l of e.lineas) {
+    if (!l.decisiones_lamina || !RESULTADOS_QUE_ESCRIBEN.has(l.resultado)) continue;
+    const s = porLote.get(l.lote_id) ?? new Set<string>();
+    s.add(l.decisiones_lamina.lamina_id);
+    porLote.set(l.lote_id, s);
+  }
+  const lotes = new Map(e.lotes.map((l) => [l.id, l]));
+  const otros = e.lotes.filter((l) => l.tipo === "mesa" && l.confirmacion_id !== confirmacionId && !e.deshechos.has(l.id));
+  const bloquean = new Set<string>();
+  for (const id of tandas) {
+    const t = lotes.get(id);
+    const propias = porLote.get(id);
+    if (!t || !propias) continue;
+    for (const o of otros) {
+      if (!posterior(o, t)) continue;
+      for (const lam of porLote.get(o.id) ?? []) if (propias.has(lam)) bloquean.add(lam);
+    }
+  }
+  return [...bloquean].sort(porTexto);
+}
+
 /** Suma, clave por clave, los conteos numéricos de primer nivel de los `resumen` de varios lotes (el resumen de una escritura en varias tandas). */
 export function sumarResumenes(resumenes: readonly unknown[]): Record<string, number> {
   const suma: Record<string, number> = {};
@@ -747,6 +837,8 @@ export const MENSAJES_ESCRITURA = {
   datos_cambiaron: "La proyección cambió desde la vista previa (se recalculó). No se escribió nada: vuelve a simular.",
   lote_ajeno: "Ese identificador de lote ya se usó con otra petición: vuelve a simular.",
   no_revertible: "Ese lote no se puede deshacer: solo se deshace un lote de la mesa de esta proyección, una vez.",
+  escritura_posterior_sin_deshacer:
+    "No se puede deshacer esta escritura: una escritura posterior de la mesa volvió a escribir alguna de sus láminas. Deshaz primero la escritura más reciente y después esta.",
   filas_cambiaron: "La proyección cambió desde la vista previa (cambió el número de filas de un GML). No se escribió nada: vuelve a simular.",
   cambio_concurrente: "La proyección cambió desde la vista previa (otra persona cambió una fila). No se escribió nada: vuelve a simular.",
   no_adoptable: "La lámina ya no coincide con lo aprobado: escríbela en vez de adoptarla.",
@@ -777,7 +869,9 @@ export function traducirCodigoMesa(codigo: string | undefined, mensaje: string, 
     case "MD004":
       return { status: 409, codigo: "lote_ajeno", mensaje: M.lote_ajeno };
     case "MD005":
-      return { status: 409, codigo: "no_revertible", mensaje: M.no_revertible };
+      return mensaje.includes("escritura_posterior_sin_deshacer")
+        ? { status: 409, codigo: "escritura_posterior_sin_deshacer", mensaje: M.escritura_posterior_sin_deshacer }
+        : { status: 409, codigo: "no_revertible", mensaje: M.no_revertible };
     case "MD006":
       return { status: 409, codigo: "filas_cambiaron", mensaje: M.filas_cambiaron };
     case "MD007":

@@ -47,7 +47,7 @@ import {
 } from "./servicio-base";
 import type { DecisionCuerpo, DecisionTiendaCuerpo } from "./esquemas";
 import { claveBaseDe, type DecisionIaApi, type DecisionLoteApi, type FilaModelo, type RegistroModelo, type RespuestaDecidirFilaApi, type ResumenProyeccion, type TiendaProyeccionApi } from "./tipos";
-import { notaTrasEdicionManual } from "./nota-mesa";
+import { esNotaMesa, notaTrasEdicionManual } from "./nota-mesa";
 
 /**
  * Escrituras de las decisiones sobre una proyección en trabajo (Parte 1 y tiendas nuevas) y "aplicar curva nueva". Todas
@@ -355,7 +355,8 @@ export async function decidirFila(
     if (rechazoTotal) return fallaRegla(rechazoTotal);
     const nodo = cat.data.catalogo.nodos.get(g.gml_id);
     const linea = nodo ? `${nodo.genero} · ${nodo.mundo} · ${nodo.linea}` : "de esta fila";
-    mover = { decidido: total, nota: notaMoverTotal(filaTienda.nota, linea) };
+    // El total lo mueve ahora una persona: la nota de la mesa no se arrastra (H3), se cita solo la línea que lo movió.
+    mover = { decidido: total, nota: notaMoverTotal(esNotaMesa(filaTienda.nota) ? null : filaTienda.nota, linea) };
   }
 
   // Justo antes de la primera escritura (ver arriba).
@@ -620,7 +621,9 @@ export async function decidirTienda(id: string, tiendaId: string, anio: number, 
   const resultado = await propagarTienda(d, p, parametros, cat.data.catalogo, tiendasRows.data, ctx, tiendaId, anio, actor, ahora, {
     decidido,
     origen: soloRampa ? (fila.origen === "propuesta" ? "propuesta" : "manual") : cuerpo.origen,
-    nota: cuerpo.nota === undefined ? fila.nota : cuerpo.nota,
+    // 07j E2 (recheck de QA, H3): la misma regla que en los registros: decidir a mano un total movido por la mesa no conserva la nota «Mesa de
+    // decisión…» (salvo que se escriba otra); tocar solo la rampa no cambia la decisión y la conserva.
+    nota: notaTrasEdicionManual({ anterior: fila.nota, pedida: cuerpo.nota, volver, soloCrecimiento: soloRampa }),
     rampa: cuerpo.rampa ?? null,
   });
   if (resultado.respuesta) return falla(resultado.respuesta);

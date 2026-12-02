@@ -39,6 +39,14 @@ vi.mock("@/lib/mesa/servicio", async (importOriginal) => {
   };
 });
 
+/**
+ * Recheck de QA (H1): `crearProyeccion({ copiar_de })` corre DE VERDAD (insertar la proyección, tomar el candado, leer las decisiones del origen
+ * con `aPrevias`/`trazasIaDe`/`autoresDecisionDe`, `guardarCalculo` con `copiando`, la foto de crecimientos y el resumen). Solo se fijan lo que no
+ * cabe en esta base mínima: el contexto del cálculo (meses publicados, una tienda de mismas tiendas, sin nodos: no se lee venta) y el motor
+ * (`calcularProyeccion` devuelve las filas del origen tal como las devolvería con sus decisiones previas). Fuera de esa prueba, todo es lo real.
+ */
+const COPIA: { ctx: import("@/lib/proyeccion/contexto").ContextoCalculo | null; salida: unknown } = { ctx: null, salida: null };
+
 vi.mock("@/lib/proyeccion/contexto", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/proyeccion/contexto")>();
   return {
@@ -47,6 +55,16 @@ vi.mock("@/lib/proyeccion/contexto", async (importOriginal) => {
       data: { catalogo: { nodos: new Map(), agrupacionesMarca: new Map(), ordenAgrupacionesMarca: new Map(), agrupacionesEstacionalidad: new Map() }, equivalencias: [], nodosDb: [], generos: [] },
       respuesta: null,
     }),
+    cargarContextoCalculo: async (...a: Parameters<typeof real.cargarContextoCalculo>) => (COPIA.ctx ? { data: COPIA.ctx, respuesta: null } : real.cargarContextoCalculo(...a)),
+    leerVentaTiendaMeses: async (...a: Parameters<typeof real.leerVentaTiendaMeses>) => (COPIA.ctx ? { data: [], respuesta: null } : real.leerVentaTiendaMeses(...a)),
+  };
+});
+
+vi.mock("@/lib/proyeccion/calculo", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/proyeccion/calculo")>();
+  return {
+    ...real,
+    calcularProyeccion: (...a: Parameters<typeof real.calcularProyeccion>) => (COPIA.salida ? (COPIA.salida as ReturnType<typeof real.calcularProyeccion>) : real.calcularProyeccion(...a)),
   };
 });
 
@@ -64,6 +82,9 @@ const { leerFilasConAnios } = await import("@/lib/proyeccion/consultas");
 const { esDecisionMesa } = await import("@/lib/proyeccion/persistencia");
 const { traducirCodigoMesa } = await import("@/lib/mesa/escritura");
 const { notaParaEditar, notaTrasEdicionManual } = await import("@/lib/proyeccion/nota-mesa");
+const { crearProyeccion } = await import("@/lib/proyeccion/servicio");
+const { aFilaModelo, aTiendaModelo } = await import("@/lib/proyeccion/persistencia");
+const { leerTiendasProyeccion } = await import("@/lib/proyeccion/consultas");
 
 type Reg = {
   id: string;
@@ -610,6 +631,290 @@ describe.skipIf(!HAY_BASE)("escritura de la mesa por los servicios · caso F (Po
     const nada = await deshacerLote(lote2, { lote_id: randomUUID(), confirmacion_id: randomUUID(), simular: false }, actor());
     expect(nada.respuesta?.status).toBe(409);
     expect(await nada.respuesta?.json()).toMatchObject({ codigo: "no_revertible" });
+  });
+
+  /** El contexto mínimo con que `crearProyeccion` llega a `guardarCalculo`: meses publicados de 2025-01 a 2026-11 y una tienda de mismas tiendas. */
+  function contextoCopia(): import("@/lib/proyeccion/contexto").ContextoCalculo {
+    const publicados = Array.from({ length: 23 }, (_, i) => `${2025 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`);
+    const ctx = {
+      tiendasDb: [],
+      tiendas: [{ id: randomUUID(), codigo: "T1", nombre: "TIENDA IT47", tipo: "Tienda", activo: true, fecha_apertura: "2015-01-01", fecha_cierre: null, zona: null, venta_esperada: null, referente_id: null }],
+      cargas: Object.fromEntries(publicados.map((m) => [m, `carga-${m}`])),
+      cargasLista: [],
+      publicados,
+      catalogo: { nodos: new Map(), agrupacionesMarca: new Map(), ordenAgrupacionesMarca: new Map(), agrupacionesEstacionalidad: new Map() },
+      nodos: [],
+      agrupaciones: [],
+      vigentesFilas: [],
+      vigentes: [],
+      periodos: [],
+      periodosClase: [],
+      factoresDb: [],
+      factores: [],
+      configFlujo: {},
+      huellaFlujo: null,
+      generosMatriz: [],
+      huellaCargas: "",
+      huellasComposicion: { invierno: "", verano: "", todo_el_ano: "" },
+      hoy: "2026-12-02",
+      ultimoCerrado: "2026-11",
+      hastaDefecto: "2026-11",
+    };
+    return ctx as unknown as import("@/lib/proyeccion/contexto").ContextoCalculo;
+  }
+
+  /** `crearProyeccion({ copiar_de: proy })` real; el motor devuelve las filas y tiendas del origen con sus decisiones (lo que haría con las previas). */
+  async function copiarProyeccion(nombre: string, quien: { id: string; nombre: string }): Promise<string> {
+    const f = await leerFilasConAnios(db(), proy, { columnas: "completas", soloActivas: true });
+    const t = await leerTiendasProyeccion(db(), proy);
+    if (f.error || t.error) throw new Error("no se pudo leer el origen");
+    COPIA.ctx = contextoCopia();
+    COPIA.salida = { filas: f.data.map((x) => aFilaModelo(x, 11, Y)), tiendas: t.data.filter((x) => x.activo).map(aTiendaModelo), bloques: {}, resumen: {} };
+    conexion.escrituras = true;
+    try {
+      const r = await crearProyeccion({ nombre, copiar_de: proy }, quien);
+      if (r.respuesta) throw new Error(`crearProyeccion falló: ${r.respuesta.status} ${JSON.stringify(await r.respuesta.json())}`);
+      return r.data.id;
+    } finally {
+      conexion.escrituras = false;
+      COPIA.ctx = null;
+      COPIA.salida = null;
+    }
+  }
+
+  /** Una versión nueva de una lámina copiando la anterior (`decision[lam]`) con la firma y las cifras dadas. */
+  async function nuevaAprobacion(lam: string, version: number, perfil: string | null, cierre: number, siguiente: number): Promise<void> {
+    decision[lam] = await escalar<string>(
+      c,
+      `insert into public.decisiones_lamina (lamina_id, anio, version, tipo, origen, corrida_id, gml_ids, d_cierre, d_siguiente, foto, perfil_id, usuario_nombre, rol)
+       select lamina_id, anio, $2, tipo, origen, corrida_id, gml_ids, jsonb_build_object('fuente', 'manual', 'valor', $4::int),
+              jsonb_build_object('fuente', 'manual', 'tiendas', $5::int, 'aperturas', 0, 'valor', $5::int), foto, $3::uuid,
+              case when $3::uuid is null then 'perfil borrado' else usuario_nombre end, rol
+         from public.decisiones_lamina where id = $1 returning id`,
+      [decision[lam], version, perfil, cierre, siguiente]
+    );
+  }
+
+  async function otroPlanner(): Promise<{ id: string; nombre: string; rol: "planner" }> {
+    const id = randomUUID();
+    await c.query("insert into auth.users (id, email) values ($1, 'it47p2@example.invalid')", [id]);
+    await c.query("insert into public.perfiles (id, email, nombre, rol, activo) values ($1, 'it47p2@example.invalid', 'IT Planner 2', 'planner', true)", [id]);
+    return { id, nombre: "IT Planner 2", rol: "planner" };
+  }
+
+  /** Escribe la primera tanda de la vista previa en `proyeccionId` y devuelve `manual_sobrescritas` del lote; todo se deshace (savepoint). */
+  async function escribirYVolver(proyeccionId: string, vista: NonNullable<Awaited<ReturnType<typeof simularEscritura>>["data"]>, quien: { id: string; nombre: string; rol: "admin" | "planner" }) {
+    await c.query("savepoint it47_escribir");
+    // Tras escribir, `refrescarResumen` de M7 actualiza los conteos de la copia (una proyección con resumen): esa escritura sí es directa.
+    conexion.escrituras = true;
+    try {
+      const tanda = primera(vista.tandas);
+      const w = await escribirTanda(
+        {
+          lote_id: randomUUID(),
+          confirmacion_id: randomUUID(),
+          proyeccion_id: proyeccionId,
+          huella_simulacion: vista.huella_simulacion,
+          laminas: tanda.laminas.map((id) => ({ lamina_id: id, decision_id: decision[id] ?? "", sobrescribir_manual: "propias" as const })),
+          ...deTanda(tanda),
+          incluir_deriva: [],
+          confirmo: true,
+          nota: null,
+        },
+        quien
+      );
+      if (w.respuesta) return { status: w.respuesta.status, manual: null };
+      const manual = await escalar<{ propias: number; ajenas: number; mesa_copiada: number }>(
+        c,
+        "select resumen #> '{mesa,manual_sobrescritas}' from public.proyeccion_lotes where proyeccion_id = $1 and tipo = 'mesa'",
+        [proyeccionId]
+      );
+      return { status: w.data?.status ?? 0, manual };
+    } finally {
+      conexion.escrituras = false;
+      await c.query("rollback to savepoint it47_escribir");
+    }
+  }
+
+  /** La fila C de `Y+1` en una proyección, con su firma completa. */
+  async function filaC(proyeccionId: string) {
+    const r = await filas<{ decidido: string | null; decidido_por_id: string | null; decidido_por_nombre: string | null; nota: string | null; decision_lote_id: string | null; decidido_at: string | null }>(
+      c,
+      `select a.decidido, a.decidido_por_id, a.decidido_por_nombre, a.nota, a.decision_lote_id, ${iso("a.decidido_at")} as decidido_at
+         from public.proyeccion_fila_anios a join public.proyeccion_filas f on f.id = a.fila_id where f.proyeccion_id = $1 and f.clave = $2 and a.anio = $3`,
+      [proyeccionId, clave.c, Y + 1]
+    );
+    return r[0];
+  }
+
+  /** `crearProyeccion` real y, como en producción la copia es OTRA petición, su `created_at` al instante real (ver la nota). */
+  async function copiaDeA(): Promise<string> {
+    const proyB = await copiarProyeccion("IT MESA 47 COPIA", { id: b.planner, nombre: "IT Planner" });
+    // `now()` de Postgres queda congelado al inicio de la transacción de la prueba (antes de escribir A); en producción la copia es otra petición
+    // y su `created_at` es posterior a lo escrito. Se lleva al instante real (solo el instante: lo copiado es lo que dejó el servicio).
+    await c.query("update public.proyecciones set created_at = clock_timestamp() where id = $1", [proyB]);
+    expect(await escalar<string>(c, "select copiada_de_id from public.proyecciones where id = $1", [proyB])).toBe(proy);
+    return proyB;
+  }
+
+  it("recheck H1: copia REAL (crearProyeccion con copiar_de) conserva la firma: un planner ve lo copiado «mesa_copiada» y la base lo escribe; una edición a mano posterior en la copia es ajena", async () => {
+    // A: el planner escribe L2 con la mesa (la firma de la fila es la de quien aprobó, el admin).
+    const sim = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    if (!sim.data) throw new Error("sin plan");
+    expect((await escribir(sim.data, [])).data?.status).toBe(201);
+    const enA = await filaC(proy);
+    expect(enA).toMatchObject({ decidido_por_id: b.admin, decidido_por_nombre: "IT Admin" });
+    expect(enA.decision_lote_id).not.toBeNull();
+
+    const proyB = await copiaDeA();
+    // La copia conserva la firma completa (antes `decidido_por_id` quedaba nulo y mesa_copiada era inalcanzable), sin el lote.
+    expect(await filaC(proyB)).toEqual({ ...enA, decision_lote_id: null });
+
+    // Una aprobación nueva de L2 (otra cifra): lo copiado ya no es lo que le toca. El planner simula en B.
+    await nuevaAprobacion(L2, 2, b.admin, 550, 700);
+    const vista = await simularEscritura({ proyeccion_id: proyB, laminas: [L2], incluir_deriva: [] }, actor());
+    expect(vista.respuesta).toBeNull();
+    if (!vista.data) throw new Error("sin plan");
+    const l2 = vista.data.laminas.find((l) => l.lamina_id === L2);
+    expect(l2?.manual.mesa_copiada).toBeGreaterThan(0);
+    expect(l2).toMatchObject({ clase: "nueva", omitida_manual_ajeno: false, manual: { propias: 0, ajenas: [] } });
+    expect(vista.data.tandas.flatMap((t) => t.laminas)).toContain(L2);
+    // La base lo acepta (segunda defensa): sin «Sobrescribir», con mesa_copiada y sin ajenas.
+    const w = await escribirYVolver(proyB, vista.data, actor());
+    expect(w.status).toBe(201);
+    expect(w.manual?.ajenas).toBe(0);
+    expect(w.manual?.mesa_copiada).toBe(l2?.manual.mesa_copiada);
+
+    // Una edición a mano en B DESPUÉS de crearla (misma firma y nota): ajena para el planner (omitida).
+    await c.query(
+      `update public.proyeccion_fila_anios a set decidido = 420, meses = $3, decidido_at = clock_timestamp()
+         from public.proyeccion_filas f where f.id = a.fila_id and f.proyeccion_id = $1 and f.clave = $2 and a.anio = 2027`,
+      [proyB, clave.c, reparto12(420)]
+    );
+    const despues = await simularEscritura({ proyeccion_id: proyB, laminas: [L2], incluir_deriva: [] }, actor());
+    const l2b = despues.data?.laminas.find((l) => l.lamina_id === L2);
+    expect(l2b).toMatchObject({ omitida_manual_ajeno: true, manual: { ajenas: [{ nombre: "IT Admin", filas: 1 }] } });
+    expect(l2b?.manual.mesa_copiada).toBe((l2?.manual.mesa_copiada ?? 0) - 1);
+  });
+
+  it("recheck H1: lo firmó quien ESCRIBIÓ (la aprobación sin perfil): en la copia lo reconoce el lote mesa del origen, en TypeScript y en la base", async () => {
+    // La aprobación vigente quedó sin perfil (su autor se borró: FK set null): la mesa firma con quien escribe, el planner.
+    await nuevaAprobacion(L2, 2, null, 500, 600);
+    const sim = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    if (!sim.data) throw new Error("sin plan");
+    expect((await escribir(sim.data, [])).data?.status).toBe(201);
+    expect(await filaC(proy)).toMatchObject({ decidido_por_id: b.planner });
+
+    const proyB = await copiaDeA();
+    expect(await filaC(proyB)).toMatchObject({ decidido_por_id: b.planner, decision_lote_id: null });
+    await nuevaAprobacion(L2, 3, b.admin, 550, 700);
+    // Otro planner (ni aprobó ni escribió): el planner que escribió no es autor de ninguna aprobación, pero escribió L2 en el origen.
+    const planner2 = await otroPlanner();
+    const vista = await simularEscritura({ proyeccion_id: proyB, laminas: [L2], incluir_deriva: [] }, planner2);
+    if (!vista.data) throw new Error("sin plan");
+    const l2 = vista.data.laminas.find((l) => l.lamina_id === L2);
+    expect(l2?.manual.mesa_copiada).toBeGreaterThan(0);
+    expect(l2).toMatchObject({ omitida_manual_ajeno: false, manual: { ajenas: [] } });
+    const w = await escribirYVolver(proyB, vista.data, planner2);
+    expect(w.status).toBe(201);
+    expect(w.manual).toMatchObject({ ajenas: 0, mesa_copiada: l2?.manual.mesa_copiada });
+
+    // Si ese lote del origen se hubiera deshecho ANTES de copiar, ya no: es ajena (la copia sería de lo de antes de la mesa).
+    const lote = await escalar<string>(c, "select id from public.proyeccion_lotes where proyeccion_id = $1 and tipo = 'mesa'", [proy]);
+    await c.query(
+      `insert into public.proyeccion_lotes (id, confirmacion_id, proyeccion_id, tipo, deshace_lote_id, anio, huella_cuerpo, calculado_at_proyeccion, resumen, perfil_id, created_at)
+       values ($1, $1, $2, 'revertir_mesa', $3, 2026, $4, now(), '{}'::jsonb, $5, (select created_at + interval '1 microsecond' from public.proyeccion_lotes where id = $3))`,
+      [randomUUID(), proy, lote, "d".repeat(64), b.planner]
+    );
+    const sinLote = await simularEscritura({ proyeccion_id: proyB, laminas: [L2], incluir_deriva: [] }, planner2);
+    expect(sinLote.data?.laminas.find((l) => l.lamina_id === L2)).toMatchObject({ omitida_manual_ajeno: true, manual: { mesa_copiada: 0 } });
+  });
+
+  it("recheck H2: no se deshace una escritura vieja si otra POSTERIOR (otra confirmación) completó la misma lámina; primero la más reciente", async () => {
+    const g5 = await l2ConDosGml();
+    const antes = await registros();
+    const sim = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    if (!sim.data) throw new Error("sin plan");
+    const t0 = primera(sim.data.tandas);
+    const soloG2 = { ...sim.data, tandas: [{ ...t0, unidades: (t0.unidades ?? []).filter((u) => u.gml_id === gml.g2) }] };
+    const vieja = randomUUID();
+    expect((await escribir(soloG2, [], { lote: vieja, confirmacion: randomUUID() })).data?.status).toBe(201);
+    // Otra escritura (otra confirmación) completa L2 con g5: su línea queda `escrita`.
+    const sim2 = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    if (!sim2.data) throw new Error("sin plan");
+    expect(deTanda(primera(sim2.data.tandas)).gml_ids).toEqual([g5]);
+    const nueva = randomUUID();
+    expect((await escribir(sim2.data, [], { lote: nueva, confirmacion: randomUUID() })).data?.status).toBe(201);
+
+    // Deshacer la vieja (vista previa y de verdad): 409 con motivo claro, nada escrito.
+    for (const simular of [true, false]) {
+      const r = await deshacerLote(vieja, { lote_id: randomUUID(), confirmacion_id: randomUUID(), simular }, actor());
+      expect(r.respuesta?.status).toBe(409);
+      expect(await r.respuesta?.json()).toMatchObject({ codigo: "escritura_posterior_sin_deshacer", laminas: [L2] });
+    }
+    expect(await contar(c, "proyeccion_lotes", "proyeccion_id = $1 and tipo = 'revertir_mesa'", [proy])).toBe(0);
+    // La base lo repite (segunda defensa): MD005 escritura_posterior_sin_deshacer → la misma respuesta.
+    expect(traducirCodigoMesa("MD005", "no_revertible: escritura_posterior_sin_deshacer", { rol: "planner" })).toMatchObject({ status: 409, codigo: "escritura_posterior_sin_deshacer" });
+
+    // Primero la más reciente y después la vieja: todo vuelve.
+    expect((await deshacerLote(nueva, { lote_id: randomUUID(), confirmacion_id: randomUUID(), simular: false }, actor())).data?.status).toBe(201);
+    expect((await deshacerLote(vieja, { lote_id: randomUUID(), confirmacion_id: randomUUID(), simular: false }, actor())).data?.status).toBe(201);
+    const final = await registros();
+    for (const r0 of antes) expect(final.find((x) => x.id === r0.id)?.decidido).toBe(r0.decidido);
+  });
+
+  it("recheck H2 (base): deshacer la escritura vieja por la función SQL con la posterior viva → MD005 escritura_posterior_sin_deshacer", async () => {
+    await l2ConDosGml();
+    const sim = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    if (!sim.data) throw new Error("sin plan");
+    const t0 = primera(sim.data.tandas);
+    const vieja = randomUUID();
+    expect((await escribir({ ...sim.data, tandas: [{ ...t0, unidades: (t0.unidades ?? []).filter((u) => u.gml_id === gml.g2) }] }, [], { lote: vieja })).data?.status).toBe(201);
+    const sim2 = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    if (!sim2.data) throw new Error("sin plan");
+    expect((await escribir(sim2.data, [])).data?.status).toBe(201);
+    const calculado = await escalar<string>(c, `select ${iso("calculado_at")} from public.proyecciones where id = $1`, [proy]);
+    const rev = randomUUID();
+    const md = await rpc(
+      c,
+      "aplicar_decision_mesa",
+      [{ lote: { id: rev, confirmacion_id: randomUUID(), proyeccion_id: proy, tipo: "revertir_mesa", deshace_lote_id: vieja, anio: Y, huella_cuerpo: "c".repeat(64), calculado_at_esperado: calculado, perfil_id: b.planner, usuario_nombre: "IT Planner" }, laminas: [], registros: [], tiendas: [] }],
+      ["jsonb"]
+    );
+    expect(md.error).toMatchObject({ codigo: "MD005" });
+    expect(md.error?.mensaje).toMatch(/^no_revertible: escritura_posterior_sin_deshacer/);
+    expect(await contar(c, "proyeccion_lotes", "id = $1", [rev])).toBe(0);
+  });
+
+  it("recheck H4: al reanudar un deshacer cortado, tandas y lotes cuentan también las tandas ya deshechas de la escritura", async () => {
+    await l2ConDosGml();
+    const confirmacion = randomUUID();
+    const sim = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    if (!sim.data) throw new Error("sin plan");
+    const t0 = primera(sim.data.tandas);
+    const lote1 = randomUUID();
+    expect((await escribir({ ...sim.data, tandas: [{ ...t0, unidades: (t0.unidades ?? []).filter((u) => u.gml_id === gml.g2) }] }, [], { lote: lote1, confirmacion })).data?.status).toBe(201);
+    const sim2 = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    if (!sim2.data) throw new Error("sin plan");
+    const lote2 = randomUUID();
+    expect((await escribir(sim2.data, [], { lote: lote2, confirmacion })).data?.status).toBe(201);
+
+    // Un fallo al deshacer la tanda 1 (la más antigua) corta el deshacer tras la tanda 2.
+    await c.query(`create function pg_temp.corta_deshacer() returns trigger language plpgsql as $f$ begin if new.deshace_lote_id = '${lote1}'::uuid then raise exception 'corte de la prueba' using errcode = '57014'; end if; return new; end $f$`);
+    await c.query("create trigger it47_corta before insert on public.proyeccion_lotes for each row execute function pg_temp.corta_deshacer()");
+    const cortado = await deshacerLote(lote1, { lote_id: randomUUID(), confirmacion_id: randomUUID(), simular: false }, actor());
+    expect(cortado.respuesta?.status).toBe(409);
+    expect(await cortado.respuesta?.json()).toMatchObject({ tandas_deshechas: 1, tandas: 2 });
+    await c.query("drop trigger it47_corta on public.proyeccion_lotes");
+
+    // Reanudar (otro cuerpo): deshace la tanda 1 y el resultado cuenta las dos (la 2, ya deshecha, con su respuesta guardada).
+    const reanudado = await deshacerLote(lote1, { lote_id: randomUUID(), confirmacion_id: randomUUID(), simular: false }, actor());
+    expect(reanudado.respuesta).toBeNull();
+    expect(reanudado.data?.status).toBe(201);
+    const res = reanudado.data?.resultado as { tandas: number; repetido: boolean; lotes: { deshace_lote_id?: string }[] };
+    expect(res).toMatchObject({ tandas: 2, repetido: false });
+    expect(res.lotes).toHaveLength(2);
+    expect(res.lotes.map((l) => l.deshace_lote_id)).toEqual([lote2, lote1]);
   });
 
   it("QA final: el id del deshacer de cada tanda es determinista y con forma de UUID", () => {

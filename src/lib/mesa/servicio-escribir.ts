@@ -7,10 +7,11 @@ import { cargarMatriz, contextoModelo, falla, kDe, listo, parametrosDe, sello, t
 import { refrescarResumen } from "@/lib/proyeccion/servicio-edicion";
 import { claveBaseDe, type DecisionPrevia, type FilaModelo, type OrigenDecision, type RegistroModelo } from "@/lib/proyeccion/tipos";
 import type { Json } from "@/lib/supabase/database.types";
-import { aplicarDecisionMesa, leerDeshechoPor, leerDeshechosDe, leerLineasLoteMesa, leerLoteMesa, leerLotesDeEscritura, type LineaLoteMesaDb, type LoteMesaCabeceraDb } from "./consultas";
-import { MENSAJES_ESCRITURA, notaMesa, planDeshacerEscritura, RESULTADO_ESCRITA_PARCIAL, sumarResumenes, TOPE_DURO_TANDA, totalTiendaTrasMesa, traducirCodigoMesa } from "./escritura";
+import { aplicarDecisionMesa, leerDeshechoPor, leerDeshechosDe, leerLineasLoteMesa, leerLoteMesa, leerLotesDeEscritura, respuestaDecisionMesa, type LineaLoteMesaDb, type LoteMesaCabeceraDb } from "./consultas";
+import { escriturasPosterioresQueBloquean, MENSAJES_ESCRITURA, notaMesa, planDeshacerEscritura, RESULTADO_ESCRITA_PARCIAL, sumarResumenes, TOPE_DURO_TANDA, totalTiendaTrasMesa, traducirCodigoMesa } from "./escritura";
 import type { DeshacerCuerpo, EscribirCuerpo } from "./esquemas";
 import { db, fallaBase, fallaInterna, type ActorMesa } from "./servicio";
+import { leerEscrituras } from "./servicio-escritura";
 import { conCupo, evaluar, loteRepetido, porTexto, proyeccionEditable, sha256, type Evaluada } from "./servicio-simular";
 
 /**
@@ -478,14 +479,22 @@ async function deshacerEscritura(lote: LoteMesaCabeceraDb, proyeccionId: string,
   if (plan.pendientes.length === 0) {
     // Reintento de un deshacer que ya terminó: lo guardado (`200`). Si lo deshizo otro cuerpo, ya no hay nada que deshacer.
     if (cuerpo.simular || plan.repetidas.length === 0) return noRevertible();
-    const guardadas: Record<string, unknown>[] = [];
     for (const id of plan.repetidas) {
       const r = await loteRepetido(idDe(id), proyeccionId, huellaDeshacer(idDe(id), cuerpo.confirmacion_id, id));
       if (r.respuesta) return r;
-      if (r.data) guardadas.push(r.data);
     }
-    if (guardadas.length === 0) return noRevertible();
-    return listo({ status: 200, resultado: resultadoEscritura(guardadas, true) });
+    const guardadas = await respuestasDeshechas(lotes, deshechos.data);
+    if (guardadas.respuesta) return guardadas;
+    if (guardadas.data.length === 0) return noRevertible();
+    return listo({ status: 200, resultado: resultadoEscritura(guardadas.data, true) });
+  }
+
+  // H2 (recheck de QA): si otra escritura POSTERIOR volvió a escribir, completó o adoptó alguna de estas láminas, primero se deshace esa.
+  const todas = await leerEscrituras(d, proyeccionId);
+  if (todas.respuesta) return todas;
+  const bloquean = escriturasPosterioresQueBloquean(todas.data, plan.pendientes, lote.confirmacion_id);
+  if (bloquean.length > 0) {
+    return falla(errorConDetalle(MENSAJES_ESCRITURA.escritura_posterior_sin_deshacer, 409, "escritura_posterior_sin_deshacer", { laminas: bloquean }));
   }
 
   if (cuerpo.simular) {
@@ -506,18 +515,36 @@ async function deshacerEscritura(lote: LoteMesaCabeceraDb, proyeccionId: string,
     return listo({ status: 200, resultado: suma });
   }
 
-  const respuestas: Record<string, unknown>[] = [];
+  // H4 (recheck de QA): al reanudar un deshacer cortado, el resultado cuenta también las tandas de la escritura que ya se deshicieron (las más
+  // recientes; su respuesta guardada), así `tandas` y `lotes` son los de la escritura entera.
+  const previas = await respuestasDeshechas(lotes, deshechos.data);
+  if (previas.respuesta) return previas;
+  const respuestas: Record<string, unknown>[] = [...previas.data];
+  const total = previas.data.length + plan.pendientes.length;
   let nuevas = 0;
   for (const [i, id] of plan.pendientes.entries()) {
     const l = porId.get(id);
     if (!l) return noRevertible();
     const r = await deshacerUnLote(l, proyeccionId, idDe(id), cuerpo.confirmacion_id, false, actor);
-    if (r.respuesta) return i === 0 ? r : falla(await avisoDeshacerParcial(r.respuesta, i, plan.pendientes.length));
+    if (r.respuesta) return i === 0 && previas.data.length === 0 ? r : falla(await avisoDeshacerParcial(r.respuesta, previas.data.length + i, total));
     if (r.data.simulado) return fallaInterna("deshacer la escritura");
     if (r.data.status === 201) nuevas++;
     respuestas.push(r.data.resultado);
   }
   return listo({ status: nuevas > 0 ? 201 : 200, resultado: resultadoEscritura(respuestas, nuevas === 0) });
+}
+
+/** Las respuestas guardadas de las tandas de la escritura que ya se deshicieron (por este cuerpo o por otro), de la más reciente a la más antigua. */
+async function respuestasDeshechas(lotes: readonly LoteMesaCabeceraDb[], deshechos: ReadonlyMap<string, string>): Promise<Salida<Record<string, unknown>[]>> {
+  const salida: Record<string, unknown>[] = [];
+  for (const l of lotes) {
+    const rev = deshechos.get(l.id);
+    if (!rev) continue;
+    const r = await respuestaDecisionMesa(db(), rev);
+    if (r.error) return fallaBase(r.error, "leer lo que ya se deshizo de la escritura");
+    if (r.data) salida.push(r.data);
+  }
+  return listo(salida);
 }
 
 /** El resultado de deshacer una escritura: cuántas tandas, la respuesta de la base de cada una y sus conteos sumados (los pinta la pantalla). */

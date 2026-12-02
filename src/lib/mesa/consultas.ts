@@ -531,7 +531,7 @@ export async function importarPrototipo(db: Db, p: Record<string, unknown>): Pro
 
 // ─── Escrituras de la mesa en una proyección (07j E2, `0046`) ───
 
-export type LoteMesaDb = Pick<Tables<"proyeccion_lotes">, "id" | "tipo" | "deshace_lote_id" | "confirmacion_id" | "created_at" | "usuario_nombre" | "resumen" | "anio">;
+export type LoteMesaDb = Pick<Tables<"proyeccion_lotes">, "id" | "tipo" | "deshace_lote_id" | "confirmacion_id" | "created_at" | "usuario_nombre" | "resumen" | "anio" | "perfil_id">;
 export type LineaLaminaDb = Pick<Tables<"proyeccion_lote_filas">, "lote_id" | "decision_lamina_id" | "resultado" | "created_at" | "fila_clave" | "valor"> & {
   decisiones_lamina: { lamina_id: string; version: number; anio: number } | null;
 };
@@ -541,7 +541,7 @@ export function leerLotesMesa(db: Db, proyeccionId: string) {
   return leerTodo<LoteMesaDb>((d, h) =>
     db
       .from("proyeccion_lotes")
-      .select("id, tipo, deshace_lote_id, confirmacion_id, created_at, usuario_nombre, resumen, anio")
+      .select("id, tipo, deshace_lote_id, confirmacion_id, created_at, usuario_nombre, resumen, anio, perfil_id")
       .eq("proyeccion_id", proyeccionId)
       .in("tipo", ["mesa", "revertir_mesa"])
       .order("created_at", { ascending: false })

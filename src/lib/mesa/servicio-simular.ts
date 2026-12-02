@@ -20,11 +20,13 @@ import {
 import { aprobacionVigente, fotoDe } from "./decisiones";
 import {
   armarTandas,
+  autoresMesaCopiada,
   bloquesDistintos,
   clasificarManual,
   type CopiaProyeccion,
   claseLamina,
   diffConVigente,
+  escritoresMesaEnOrigen,
   estadoEscrituraDe,
   MENSAJES_ESCRITURA,
   payloadAdopcion,
@@ -159,6 +161,13 @@ export async function evaluar(proyeccionId: string, pedidas: readonly string[] |
   const conAprobacion = new Set(estados.data.filter((e) => e.aprobacion).map((e) => e.lamina_id));
   // I9: solo en una proyección copiada (`copiada_de_id`) lo escrito por la mesa en el origen antes de copiar cuenta como `mesa_copiada`.
   const copia: CopiaProyeccion = p.data.copiada_de_id ? { creada_at: p.data.created_at } : null;
+  // Quién escribió cada lámina con la mesa en el origen antes de copiar: también puede firmar lo copiado (un planner que no la aprobó).
+  let escritoresOrigen = new Map<string, Set<string>>();
+  if (p.data.copiada_de_id) {
+    const origen = await leerEscrituras(d, p.data.copiada_de_id);
+    if (origen.respuesta) return origen;
+    escritoresOrigen = escritoresMesaEnOrigen(origen.data, Y, p.data.created_at);
+  }
 
   // La versión escrita por lámina (líneas `escrita`/`adoptada` de lotes `mesa` no deshechos).
   const lineasPorLamina = new Map<string, { lote_id: string; lamina_id: string; decision_lamina_id: string | null; resultado: string; created_at: string }[]>();
@@ -244,7 +253,10 @@ export async function evaluar(proyeccionId: string, pedidas: readonly string[] |
       composicionAprobada: ap.gml_ids,
     });
     const plan: PlanLamina = distintosBloques && !planCalculado.rechazo ? { ...planCalculado, rechazo: "bloques_distintos", bloques: [], objetivos: new Map() } : planCalculado;
-    const autores = new Set((versPorLamina.get(id) ?? []).filter((v) => v.tipo === "aprobacion" && v.perfil_id).map((v) => v.perfil_id as string));
+    const autores = autoresMesaCopiada(
+      (versPorLamina.get(id) ?? []).filter((v) => v.tipo === "aprobacion" && v.perfil_id).map((v) => v.perfil_id as string),
+      escritoresOrigen.get(id)
+    );
     const manual = clasificarManual(registros, plan.objetivos, actor.id, autores, copia);
     const distintas = diffConVigente(registros, plan.objetivos);
     const cambian = registrosQueCambian(registros, plan.objetivos);

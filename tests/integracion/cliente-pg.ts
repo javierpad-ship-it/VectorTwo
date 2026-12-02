@@ -7,7 +7,9 @@ import type { Client } from "pg";
  * `proyeccion_filas`, `decisiones_lamina(...)` de `proyeccion_lote_filas`), filtros `eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`in`/`is`/`not is`, un filtro
  * sobre el embebido (`eq("proyeccion_fila_anios.anio", …)`, que filtra los hijos y no la fila, como PostgREST), `order`, `range`, `limit`,
  * `maybeSingle`, `single`, `returns` y `abortSignal` (sin efecto), y `rpc` con argumentos con nombre. Las escrituras directas (`insert`, `update`…)
- * fallan a propósito: la mesa escribe solo por `aplicar_decision_mesa`.
+ * fallan a propósito: la mesa escribe solo por `aplicar_decision_mesa`. Excepción explícita (`conexion.escrituras = true`, recheck de QA H1):
+ * `crearProyeccion({ copiar_de })` de M7, que escribe la proyección copiada con `insert`/`upsert` (`onConflict`)/`update`/borrado filtrados y
+ * `select` de vuelta (devuelve la fila entera, un superconjunto de lo pedido); solo mientras dura esa llamada.
  *
  * Cada sentencia corre como `service_role` (el rol con que la API llama de verdad) dentro de un savepoint de la transacción de la prueba: un
  * error de Postgres vuelve como `{ data: null, error }` (como PostgREST) y la transacción sigue sana. Las filas salen de `row_to_json` con la
@@ -15,7 +17,7 @@ import type { Client } from "pg";
  * sentencias van de a una (cola), aunque el servicio las lance en paralelo.
  */
 
-export const conexion: { c: Client | null } = { c: null };
+export const conexion: { c: Client | null; escrituras?: boolean } = { c: null };
 
 type ErrorPg = { code: string; message: string; details: string | null; hint: string | null };
 type Respuesta = { data: unknown; error: ErrorPg | null };
@@ -82,7 +84,11 @@ async function correrUna(sql: string, params: unknown[]): Promise<{ filas: Recor
   }
 }
 
+type Escritura = { tipo: "insert"; filas: Record<string, unknown>[]; onConflict: string | null } | { tipo: "update"; valores: Record<string, unknown> } | { tipo: "borrar" };
+
 class Consulta implements PromiseLike<Respuesta> {
+  private escritura: Escritura | null = null;
+  private devolver = false;
   private seleccion = "*";
   private filtros: Filtro[] = [];
   private orden: string[] = [];
@@ -96,6 +102,7 @@ class Consulta implements PromiseLike<Respuesta> {
 
   select(sel = "*"): this {
     this.seleccion = sel;
+    if (this.escritura) this.devolver = true;
     return this;
   }
   private filtro(col: string, sql: Filtro["sql"]): this {
@@ -130,6 +137,29 @@ class Consulta implements PromiseLike<Respuesta> {
     if (op !== "is" || v !== null) throw new Error(`cliente-pg: not(${op}) no admitido`);
     return this.filtro(col, (c) => `${c} is not null`);
   }
+  /** `or("col.is.null,col.lt.valor")`: solo `is.null` y comparaciones simples (`eq`, `lt`, `lte`, `gt`, `gte`) sobre columnas de la fila. */
+  or(expr: string): this {
+    const ops: Record<string, string> = { eq: "=", lt: "<", lte: "<=", gt: ">", gte: ">=" };
+    const partesOr = expr.split(",").map((x) => {
+      const m = /^([a-z_]+)\.(is|eq|lt|lte|gt|gte)\.(.*)$/.exec(x.trim());
+      if (!m) throw new Error(`cliente-pg: or(${expr}) no admitido`);
+      return m;
+    });
+    this.filtros.push({
+      col: "_or",
+      sql: (_c, p) =>
+        `(${partesOr
+          .map(([, col, op, v]) => {
+            if (op === "is") {
+              if (v !== "null") throw new Error(`cliente-pg: or(${expr}) no admitido`);
+              return `t.${ident(col)} is null`;
+            }
+            return `t.${ident(col)} ${ops[op]} ${p(v)}`;
+          })
+          .join(" or ")})`,
+    });
+    return this;
+  }
   order(col: string, o: { ascending?: boolean } = {}): this {
     this.orden.push(`t.${ident(col)} ${o.ascending === false ? "desc" : "asc"}`);
     return this;
@@ -157,17 +187,55 @@ class Consulta implements PromiseLike<Respuesta> {
   abortSignal(): this {
     return this;
   }
-  insert(): never {
-    throw new Error("cliente-pg: la prueba no admite escrituras directas");
+  private permitir(): void {
+    if (!conexion.escrituras) throw new Error("cliente-pg: la prueba no admite escrituras directas");
   }
-  update(): never {
-    throw new Error("cliente-pg: la prueba no admite escrituras directas");
+  insert(filas: Record<string, unknown> | Record<string, unknown>[]): this {
+    this.permitir();
+    this.escritura = { tipo: "insert", filas: Array.isArray(filas) ? filas : [filas], onConflict: null };
+    return this;
   }
-  upsert(): never {
-    throw new Error("cliente-pg: la prueba no admite escrituras directas");
+  upsert(filas: Record<string, unknown> | Record<string, unknown>[], o: { onConflict?: string } = {}): this {
+    this.permitir();
+    this.escritura = { tipo: "insert", filas: Array.isArray(filas) ? filas : [filas], onConflict: o.onConflict ?? null };
+    return this;
   }
-  delete(): never {
-    throw new Error("cliente-pg: la prueba no admite escrituras directas");
+  update(valores: Record<string, unknown>): this {
+    this.permitir();
+    this.escritura = { tipo: "update", valores };
+    return this;
+  }
+  delete(): this {
+    this.permitir();
+    this.escritura = { tipo: "borrar" };
+    return this;
+  }
+
+  private sqlEscritura(w: Escritura): { sql: string; params: unknown[] } {
+    const params: unknown[] = [];
+    const p = (v: unknown): string => {
+      params.push(v);
+      return `$${params.length}`;
+    };
+    const t = `public.${ident(this.tabla)}`;
+    const donde = this.filtros.map((f) => f.sql(`t.${ident(f.col)}`, p));
+    const where = donde.length > 0 ? ` where ${donde.join(" and ")}` : "";
+    let cuerpo: string;
+    if (w.tipo === "insert") {
+      const cols = [...new Set(w.filas.flatMap((f) => Object.keys(f)))].map(ident);
+      const datos = p(JSON.stringify(w.filas));
+      const conflicto = w.onConflict
+        ? ` on conflict (${w.onConflict.split(",").map((x) => ident(x.trim())).join(", ")}) do update set ${cols.map((c) => `${c} = excluded.${c}`).join(", ")}`
+        : "";
+      cuerpo = `insert into ${t} as t (${cols.join(", ")}) select ${cols.join(", ")} from json_populate_recordset(null::${t}, ${datos}::json)${conflicto} returning t.*`;
+    } else if (w.tipo === "update") {
+      const cols = Object.keys(w.valores).map(ident);
+      const datos = p(JSON.stringify(w.valores));
+      cuerpo = `update ${t} as t set ${cols.map((c) => `${c} = v.${c}`).join(", ")} from json_populate_record(null::${t}, ${datos}::json) v${where} returning t.*`;
+    } else {
+      cuerpo = `delete from ${t} as t${where} returning t.*`;
+    }
+    return { sql: `with w as (${cuerpo}) select coalesce(json_agg(row_to_json(w)), '[]'::json) as r from w`, params };
   }
 
   private sql(): { sql: string; params: unknown[] } {
@@ -210,10 +278,11 @@ class Consulta implements PromiseLike<Respuesta> {
   }
 
   private async ejecutar(): Promise<Respuesta> {
-    const { sql, params } = this.sql();
+    const { sql, params } = this.escritura ? this.sqlEscritura(this.escritura) : this.sql();
     const r = await correr(sql, params);
     if (r.error) return { data: null, error: r.error };
     const filas = (r.filas[0]?.r ?? []) as unknown[];
+    if (this.escritura && !this.devolver) return { data: null, error: null };
     if (this.modo === "lista") return { data: filas, error: null };
     if (filas.length > 1) return { data: null, error: { code: "PGRST116", message: "más de una fila", details: null, hint: null } };
     if (this.modo === "una" && filas.length === 0) return { data: null, error: { code: "PGRST116", message: "ninguna fila", details: null, hint: null } };

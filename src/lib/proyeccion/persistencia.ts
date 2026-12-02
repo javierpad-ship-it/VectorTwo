@@ -326,6 +326,19 @@ export function lotesDeDecisiones(filas: readonly FilaConAnios[]): string[] {
  * Las trazas de «Aceptar IA» de una proyección (`${clave}#${anio}` → `decision_ia_fila_id`): lo que `copiar_de` lleva a la proyección nueva. Solo
  * los registros con traza; la traza apunta a la propuesta original (`ia_propuestas_filas`, que no pertenece a ninguna proyección).
  */
+/**
+ * 07j E2 (recheck de QA, H1): al copiar las decisiones (`copiar_de`), quién firmó cada una en la proyección de origen: `${clave}#${anio}` →
+ * `decidido_por_id` de los registros decididos, y `${tienda_id}#${anio}` → el de los totales de tienda decididos. La copia conserva la firma completa
+ * (`decidido_por_id` con `decidido_por_nombre` y `decidido_at`); sin ella, lo que la mesa escribió en el origen no se reconoce como `mesa_copiada`.
+ */
+export function autoresDecisionDe(filas: readonly FilaConAnios[], tiendas: readonly Pick<TiendaPyDb, "tienda_id" | "anio" | "decidido" | "decidido_por_id">[]): { filas: Map<string, string>; tiendas: Map<string, string> } {
+  const f = new Map<string, string>();
+  for (const x of filas) for (const a of x.proyeccion_fila_anios ?? []) if (a.decidido !== null && a.decidido_por_id) f.set(`${x.clave}#${a.anio}`, a.decidido_por_id);
+  const t = new Map<string, string>();
+  for (const x of tiendas) if (x.decidido !== null && x.decidido_por_id) t.set(`${x.tienda_id}#${x.anio}`, x.decidido_por_id);
+  return { filas: f, tiendas: t };
+}
+
 export function trazasIaDe(filas: readonly FilaConAnios[]): Map<string, string> {
   const m = new Map<string, string>();
   for (const f of filas) for (const a of f.proyeccion_fila_anios ?? []) if (a.decision_ia_fila_id) m.set(`${f.clave}#${a.anio}`, a.decision_ia_fila_id);
@@ -408,7 +421,8 @@ export function payloadTiendaCalculo(proyeccionId: string, t: TiendaModelo, solo
 }
 
 /** Tienda con su decisión y su rampa (al copiar las decisiones de otra proyección). */
-export function payloadTiendaDecision(proyeccionId: string, t: TiendaModelo): TablesInsert<"proyeccion_tiendas"> {
+/** `decididoPorId`: `undefined` no escribe la columna; con una cifra decidida, el id (o `null`); sin cifra decidida siempre `null`. */
+export function payloadTiendaDecision(proyeccionId: string, t: TiendaModelo, decididoPorId?: string | null): TablesInsert<"proyeccion_tiendas"> {
   return {
     ...payloadTiendaCalculo(proyeccionId, t, false),
     decidido: t.decidido,
@@ -417,6 +431,7 @@ export function payloadTiendaDecision(proyeccionId: string, t: TiendaModelo): Ta
     nota: t.nota,
     decidido_at: t.decidido_at,
     decidido_por_nombre: t.decidido_por_nombre,
+    ...(decididoPorId === undefined ? {} : { decidido_por_id: t.decidido === null ? null : decididoPorId }),
   };
 }
 
