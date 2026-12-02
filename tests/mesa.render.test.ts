@@ -448,6 +448,16 @@ describe("stock, llegadas y ventana flotante (E1b, §4.4.5 y §4.4.6)", () => {
     expect(t).toContain(">Agrupación<");
     expect(t).toContain(">GML<");
   });
+  it("hallazgo QA: la vista previa con muchas líneas muestra las primeras, «y k líneas más» y el Total de TODAS (= la celda)", () => {
+    const fila = (i: number) => ({ clave: `l${i}`, llega: "dic 2026", porIngresar: false, compra: `C-${i}`, embarque: "—", agrupacion: null, marca: "Marca", gml: "G", estado: "En tránsito", unidades: 10 });
+    const v = { titulo: "Por llegar", filas: Array.from({ length: 9 }, (_, i) => fila(i)), total: 90 };
+    const s = html(createElement(TablaVentana, { v, conGml: false, maxLineas: 6 }));
+    expect(s).toContain("C-5");
+    expect(s).not.toContain("C-6");
+    expect(s).toContain("y 3 líneas más · clic para ver todas");
+    expect(s).toMatch(/Total<\/span>.*<span class="font-semibold">90<\/span>/);
+    expect(html(createElement(TablaVentana, { v, conGml: false }))).toContain("C-8");
+  });
   it("una cifra sin líneas o en 0 no abre nada", () => {
     expect(html(createElement(CeldaLlegadas, { valor: 0, ventana: null, conGml: false }))).toBe("0");
     expect(html(createElement(CeldaLlegadas, { valor: 50, ventana: { titulo: "x", filas: [], total: 0 }, conGml: false }))).toBe("50");

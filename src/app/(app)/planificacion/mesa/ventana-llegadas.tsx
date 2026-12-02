@@ -6,16 +6,23 @@ import { Modal } from "@/components/ui/modal";
 import { u } from "./vista";
 import { posicionVentana, type FilaVentana, type Ventana } from "./vista-stock";
 
-type Fila = { tipo: "linea"; f: FilaVentana } | { tipo: "total" };
+type Fila = { tipo: "linea"; f: FilaVentana } | { tipo: "mas"; n: number } | { tipo: "total" };
 
 const NUM = "text-right font-mono tabular-nums whitespace-nowrap";
 const ANCHO_PANEL = 640;
-const ALTO_PANEL = 320;
+const ALTO_PANEL = 420;
+/** Líneas que muestra la vista previa: el resto se resume en una fila y el Total (= la celda) y el pie siempre se ven. */
+export const LINEAS_VISTA_PREVIA = 6;
 
-/** Las líneas de compra de la ventana con su fila Total (= la cifra de la celda, R18). */
-export function TablaVentana({ v, conGml }: { v: Ventana; conGml: boolean }) {
+/**
+ * Las líneas de compra de la ventana con su fila Total (= la cifra de la celda, R18). Con `maxLineas` (vista previa) muestra solo las primeras y
+ * una fila «y k líneas más · clic para ver todas»; el Total sigue siendo el de TODAS las líneas.
+ */
+export function TablaVentana({ v, conGml, maxLineas }: { v: Ventana; conGml: boolean; maxLineas?: number }) {
   const conAgrupacion = v.filas.some((f) => f.agrupacion !== null);
-  const filas: Fila[] = [...v.filas.map((f) => ({ tipo: "linea" as const, f })), { tipo: "total" as const }];
+  const visibles = maxLineas !== undefined && v.filas.length > maxLineas ? v.filas.slice(0, maxLineas) : v.filas;
+  const resto = v.filas.length - visibles.length;
+  const filas: Fila[] = [...visibles.map((f) => ({ tipo: "linea" as const, f })), ...(resto > 0 ? [{ tipo: "mas" as const, n: resto }] : []), { tipo: "total" as const }];
   const texto = (r: Fila, g: (f: FilaVentana) => string) => (r.tipo === "linea" ? g(r.f) : "");
   const columnas: Columna<Fila>[] = [
     {
@@ -25,6 +32,10 @@ export function TablaVentana({ v, conGml }: { v: Ventana; conGml: boolean }) {
       render: (r) =>
         r.tipo === "total" ? (
           <span className="font-semibold">Total</span>
+        ) : r.tipo === "mas" ? (
+          <span className="text-xs text-tinta-suave">
+            y {r.n === 1 ? "1 línea más" : `${r.n} líneas más`} · clic para ver todas
+          </span>
         ) : (
           <span>
             {r.f.llega}
@@ -38,9 +49,9 @@ export function TablaVentana({ v, conGml }: { v: Ventana; conGml: boolean }) {
     { clave: "marca", titulo: "Marca", render: (r) => texto(r, (f) => f.marca) },
     ...(conGml ? [{ clave: "gml", titulo: "GML", render: (r: Fila) => texto(r, (f) => f.gml) }] : []),
     { clave: "estado", titulo: "Estado", className: "whitespace-nowrap", render: (r) => texto(r, (f) => f.estado) },
-    { clave: "u", titulo: "Unidades", className: NUM, render: (r) => (r.tipo === "linea" ? u(r.f.unidades) : <span className="font-semibold">{u(v.total)}</span>) },
+    { clave: "u", titulo: "Unidades", className: NUM, render: (r) => (r.tipo === "linea" ? u(r.f.unidades) : r.tipo === "total" ? <span className="font-semibold">{u(v.total)}</span> : "") },
   ];
-  return <DataTable etiqueta={v.titulo} columnas={columnas} filas={filas} claveFila={(r) => (r.tipo === "total" ? "total" : r.f.clave)} claseFila={(r) => (r.tipo === "total" ? "bg-neutro-suave/60" : undefined)} />;
+  return <DataTable etiqueta={v.titulo} columnas={columnas} filas={filas} claveFila={(r) => (r.tipo === "linea" ? r.f.clave : r.tipo)} claseFila={(r) => (r.tipo === "total" ? "bg-neutro-suave/60" : undefined)} />;
 }
 
 /**
@@ -92,11 +103,11 @@ export function CeldaLlegadas({ valor, ventana, conGml }: { valor: number; venta
       {vista && !fija && (
         <div
           role="tooltip"
-          className="pointer-events-none fixed z-50 max-h-80 overflow-hidden rounded-lg border border-borde bg-superficie p-3 text-left text-tinta shadow-xl"
+          className="pointer-events-none fixed z-50 rounded-lg border border-borde bg-superficie p-3 text-left text-tinta shadow-xl"
           style={{ top: vista.top, left: vista.left, width: vista.ancho }}
         >
           <p className="mb-2 text-sm font-semibold">{ventana.titulo}</p>
-          <TablaVentana v={ventana} conGml={conGml} />
+          <TablaVentana v={ventana} conGml={conGml} maxLineas={LINEAS_VISTA_PREVIA} />
           <p className="mt-2 text-xs text-tinta-suave">Clic para fijar la ventana.</p>
         </div>
       )}
