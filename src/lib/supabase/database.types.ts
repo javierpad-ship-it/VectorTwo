@@ -1761,6 +1761,110 @@ export type Database = {
           },
         ];
       };
+      decisiones_lamina: {
+        Row: {
+          anio: number;
+          corrida_id: string;
+          created_at: string;
+          d_cierre: Json | null;
+          d_siguiente: Json | null;
+          eqmix: Json;
+          fecha_origen: string | null;
+          foto: Json | null;
+          gml_ids: string[];
+          huella_origen: string | null;
+          id: string;
+          lamina_id: string;
+          mix: Json;
+          nota: string | null;
+          origen: string;
+          perfil_id: string | null;
+          proyeccion_id: string | null;
+          rol: string;
+          tiendas: Json;
+          tipo: string;
+          usuario_nombre: string;
+          version: number;
+        };
+        Insert: {
+          anio: number;
+          corrida_id: string;
+          created_at?: string;
+          d_cierre?: Json | null;
+          d_siguiente?: Json | null;
+          eqmix?: Json;
+          fecha_origen?: string | null;
+          foto?: Json | null;
+          gml_ids: string[];
+          huella_origen?: string | null;
+          id?: string;
+          lamina_id: string;
+          mix?: Json;
+          nota?: string | null;
+          origen: string;
+          perfil_id?: string | null;
+          proyeccion_id?: string | null;
+          rol: string;
+          tiendas?: Json;
+          tipo: string;
+          usuario_nombre: string;
+          version: number;
+        };
+        Update: {
+          anio?: number;
+          corrida_id?: string;
+          created_at?: string;
+          d_cierre?: Json | null;
+          d_siguiente?: Json | null;
+          eqmix?: Json;
+          fecha_origen?: string | null;
+          foto?: Json | null;
+          gml_ids?: string[];
+          huella_origen?: string | null;
+          id?: string;
+          lamina_id?: string;
+          mix?: Json;
+          nota?: string | null;
+          origen?: string;
+          perfil_id?: string | null;
+          proyeccion_id?: string | null;
+          rol?: string;
+          tiendas?: Json;
+          tipo?: string;
+          usuario_nombre?: string;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "decisiones_lamina_corrida_id_fkey";
+            columns: ["corrida_id"];
+            isOneToOne: false;
+            referencedRelation: "mesa_corridas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "decisiones_lamina_lamina_id_fkey";
+            columns: ["lamina_id"];
+            isOneToOne: false;
+            referencedRelation: "laminas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "decisiones_lamina_perfil_id_fkey";
+            columns: ["perfil_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "decisiones_lamina_proyeccion_id_fkey";
+            columns: ["proyeccion_id"];
+            isOneToOne: false;
+            referencedRelation: "proyecciones";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       equivalencias: {
         Row: {
           activo: boolean;
@@ -2838,6 +2942,220 @@ export type Database = {
           },
         ];
       };
+      lamina_gml: {
+        Row: {
+          activo: boolean;
+          created_at: string;
+          destino_gml_id: string | null;
+          gml_id: string;
+          id: string;
+          lamina_id: string;
+          rol: string;
+          updated_at: string;
+        };
+        Insert: {
+          activo?: boolean;
+          created_at?: string;
+          destino_gml_id?: string | null;
+          gml_id: string;
+          id?: string;
+          lamina_id: string;
+          rol?: string;
+          updated_at?: string;
+        };
+        Update: {
+          activo?: boolean;
+          created_at?: string;
+          destino_gml_id?: string | null;
+          gml_id?: string;
+          id?: string;
+          lamina_id?: string;
+          rol?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "lamina_gml_destino_gml_id_fkey";
+            columns: ["destino_gml_id"];
+            isOneToOne: false;
+            referencedRelation: "genero_mundo_linea";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "lamina_gml_gml_id_fkey";
+            columns: ["gml_id"];
+            isOneToOne: false;
+            referencedRelation: "genero_mundo_linea";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "lamina_gml_lamina_id_fkey";
+            columns: ["lamina_id"];
+            isOneToOne: false;
+            referencedRelation: "laminas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      lamina_grupo_equivalencias: {
+        Row: {
+          activo: boolean;
+          created_at: string;
+          equivalencia_id: string;
+          grupo_id: string;
+          id: string;
+          updated_at: string;
+        };
+        Insert: {
+          activo?: boolean;
+          created_at?: string;
+          equivalencia_id: string;
+          grupo_id: string;
+          id?: string;
+          updated_at?: string;
+        };
+        Update: {
+          activo?: boolean;
+          created_at?: string;
+          equivalencia_id?: string;
+          grupo_id?: string;
+          id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "lamina_grupo_equivalencias_equivalencia_id_fkey";
+            columns: ["equivalencia_id"];
+            isOneToOne: false;
+            referencedRelation: "equivalencias";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "lamina_grupo_equivalencias_grupo_id_fkey";
+            columns: ["grupo_id"];
+            isOneToOne: false;
+            referencedRelation: "lamina_grupos_gmle";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      lamina_grupos_gmle: {
+        Row: {
+          activo: boolean;
+          created_at: string;
+          descripcion: string | null;
+          es_resto: boolean;
+          grupo: string;
+          id: string;
+          lamina_id: string;
+          orden: number | null;
+          updated_at: string;
+        };
+        Insert: {
+          activo?: boolean;
+          created_at?: string;
+          descripcion?: string | null;
+          es_resto?: boolean;
+          grupo: string;
+          id?: string;
+          lamina_id: string;
+          orden?: number | null;
+          updated_at?: string;
+        };
+        Update: {
+          activo?: boolean;
+          created_at?: string;
+          descripcion?: string | null;
+          es_resto?: boolean;
+          grupo?: string;
+          id?: string;
+          lamina_id?: string;
+          orden?: number | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "lamina_grupos_gmle_lamina_id_fkey";
+            columns: ["lamina_id"];
+            isOneToOne: false;
+            referencedRelation: "laminas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      laminas: {
+        Row: {
+          activo: boolean;
+          created_at: string;
+          dividida_de: string | null;
+          es_otras: boolean;
+          genero_id: string;
+          id: string;
+          luis_grupo: string | null;
+          mundo_id: string | null;
+          nota: string | null;
+          orden: number | null;
+          origen: string;
+          titulo: string;
+          updated_at: string;
+          version_composicion: number;
+        };
+        Insert: {
+          activo?: boolean;
+          created_at?: string;
+          dividida_de?: string | null;
+          es_otras?: boolean;
+          genero_id: string;
+          id: string;
+          luis_grupo?: string | null;
+          mundo_id?: string | null;
+          nota?: string | null;
+          orden?: number | null;
+          origen: string;
+          titulo: string;
+          updated_at?: string;
+          version_composicion?: number;
+        };
+        Update: {
+          activo?: boolean;
+          created_at?: string;
+          dividida_de?: string | null;
+          es_otras?: boolean;
+          genero_id?: string;
+          id?: string;
+          luis_grupo?: string | null;
+          mundo_id?: string | null;
+          nota?: string | null;
+          orden?: number | null;
+          origen?: string;
+          titulo?: string;
+          updated_at?: string;
+          version_composicion?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "laminas_dividida_de_fkey";
+            columns: ["dividida_de"];
+            isOneToOne: false;
+            referencedRelation: "laminas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "laminas_genero_id_fkey";
+            columns: ["genero_id"];
+            isOneToOne: false;
+            referencedRelation: "generos";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "laminas_mundo_id_fkey";
+            columns: ["mundo_id"];
+            isOneToOne: false;
+            referencedRelation: "mundos";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       lineas: {
         Row: {
           activo: boolean;
@@ -3050,6 +3368,217 @@ export type Database = {
           },
         ];
       };
+      mesa_corridas: {
+        Row: {
+          activo: boolean;
+          anio: number;
+          archivo_prototipo: Json | null;
+          bloques: Json;
+          created_at: string;
+          huella: string;
+          huella_cargas: string;
+          huella_maestros: string;
+          id: string;
+          k_prima: string;
+          origen: string;
+          parametros: Json;
+          perfil_id: string | null;
+          resumen: Json;
+          updated_at: string;
+          usuario_nombre: string | null;
+          version_motor: number;
+        };
+        Insert: {
+          activo?: boolean;
+          anio: number;
+          archivo_prototipo?: Json | null;
+          bloques: Json;
+          created_at?: string;
+          huella: string;
+          huella_cargas: string;
+          huella_maestros: string;
+          id?: string;
+          k_prima: string;
+          origen: string;
+          parametros: Json;
+          perfil_id?: string | null;
+          resumen: Json;
+          updated_at?: string;
+          usuario_nombre?: string | null;
+          version_motor: number;
+        };
+        Update: {
+          activo?: boolean;
+          anio?: number;
+          archivo_prototipo?: Json | null;
+          bloques?: Json;
+          created_at?: string;
+          huella?: string;
+          huella_cargas?: string;
+          huella_maestros?: string;
+          id?: string;
+          k_prima?: string;
+          origen?: string;
+          parametros?: Json;
+          perfil_id?: string | null;
+          resumen?: Json;
+          updated_at?: string;
+          usuario_nombre?: string | null;
+          version_motor?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "mesa_corridas_perfil_id_fkey";
+            columns: ["perfil_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      mesa_valores_prototipo: {
+        Row: {
+          cierre: number | null;
+          corrida_id: string;
+          created_at: string;
+          historia: number[];
+          lamina_id: string;
+          margen: number | null;
+          mismo_periodo_ant: number | null;
+          real_corte: number | null;
+          siguiente: number | null;
+          tienda_id: string;
+          venta_soles: number | null;
+        };
+        Insert: {
+          cierre?: number | null;
+          corrida_id: string;
+          created_at?: string;
+          historia: number[];
+          lamina_id: string;
+          margen?: number | null;
+          mismo_periodo_ant?: number | null;
+          real_corte?: number | null;
+          siguiente?: number | null;
+          tienda_id: string;
+          venta_soles?: number | null;
+        };
+        Update: {
+          cierre?: number | null;
+          corrida_id?: string;
+          created_at?: string;
+          historia?: number[];
+          lamina_id?: string;
+          margen?: number | null;
+          mismo_periodo_ant?: number | null;
+          real_corte?: number | null;
+          siguiente?: number | null;
+          tienda_id?: string;
+          venta_soles?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "mesa_valores_prototipo_corrida_id_fkey";
+            columns: ["corrida_id"];
+            isOneToOne: false;
+            referencedRelation: "mesa_corridas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "mesa_valores_prototipo_lamina_id_fkey";
+            columns: ["lamina_id"];
+            isOneToOne: false;
+            referencedRelation: "laminas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "mesa_valores_prototipo_tienda_id_fkey";
+            columns: ["tienda_id"];
+            isOneToOne: false;
+            referencedRelation: "tiendas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      mesa_valores_tienda: {
+        Row: {
+          avisos: string[];
+          cierre: number | null;
+          corrida_id: string;
+          costo: number | null;
+          created_at: string;
+          gml_id: string;
+          historia: number[];
+          mismo_periodo_ant: number | null;
+          real_corte: number | null;
+          ritmo: number | null;
+          ritmo_siguiente: number | null;
+          siguiente: number | null;
+          temporada: string | null;
+          tienda_id: string;
+          tratamiento: string;
+          venta_soles: number | null;
+        };
+        Insert: {
+          avisos?: string[];
+          cierre?: number | null;
+          corrida_id: string;
+          costo?: number | null;
+          created_at?: string;
+          gml_id: string;
+          historia: number[];
+          mismo_periodo_ant?: number | null;
+          real_corte?: number | null;
+          ritmo?: number | null;
+          ritmo_siguiente?: number | null;
+          siguiente?: number | null;
+          temporada?: string | null;
+          tienda_id: string;
+          tratamiento: string;
+          venta_soles?: number | null;
+        };
+        Update: {
+          avisos?: string[];
+          cierre?: number | null;
+          corrida_id?: string;
+          costo?: number | null;
+          created_at?: string;
+          gml_id?: string;
+          historia?: number[];
+          mismo_periodo_ant?: number | null;
+          real_corte?: number | null;
+          ritmo?: number | null;
+          ritmo_siguiente?: number | null;
+          siguiente?: number | null;
+          temporada?: string | null;
+          tienda_id?: string;
+          tratamiento?: string;
+          venta_soles?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "mesa_valores_tienda_corrida_id_fkey";
+            columns: ["corrida_id"];
+            isOneToOne: false;
+            referencedRelation: "mesa_corridas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "mesa_valores_tienda_gml_id_fkey";
+            columns: ["gml_id"];
+            isOneToOne: false;
+            referencedRelation: "genero_mundo_linea";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "mesa_valores_tienda_tienda_id_fkey";
+            columns: ["tienda_id"];
+            isOneToOne: false;
+            referencedRelation: "tiendas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       migraciones_aplicadas: {
         Row: {
           aplicada_at: string;
@@ -3166,6 +3695,74 @@ export type Database = {
           updated_at?: string;
         };
         Relationships: [];
+      };
+      plan_luis: {
+        Row: {
+          activo: boolean;
+          anio: number;
+          archivo: string;
+          cierre: number | null;
+          created_at: string;
+          fecha_archivo: string | null;
+          id: string;
+          incluye_aperturas: string;
+          luis_grupo: string;
+          origen: string;
+          perfil_id: string | null;
+          real_anterior: number | null;
+          real_ytd: number | null;
+          siguiente: number | null;
+          updated_at: string;
+          usuario_nombre: string | null;
+          ytd_hasta: string | null;
+        };
+        Insert: {
+          activo?: boolean;
+          anio: number;
+          archivo: string;
+          cierre?: number | null;
+          created_at?: string;
+          fecha_archivo?: string | null;
+          id?: string;
+          incluye_aperturas?: string;
+          luis_grupo: string;
+          origen: string;
+          perfil_id?: string | null;
+          real_anterior?: number | null;
+          real_ytd?: number | null;
+          siguiente?: number | null;
+          updated_at?: string;
+          usuario_nombre?: string | null;
+          ytd_hasta?: string | null;
+        };
+        Update: {
+          activo?: boolean;
+          anio?: number;
+          archivo?: string;
+          cierre?: number | null;
+          created_at?: string;
+          fecha_archivo?: string | null;
+          id?: string;
+          incluye_aperturas?: string;
+          luis_grupo?: string;
+          origen?: string;
+          perfil_id?: string | null;
+          real_anterior?: number | null;
+          real_ytd?: number | null;
+          siguiente?: number | null;
+          updated_at?: string;
+          usuario_nombre?: string | null;
+          ytd_hasta?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "plan_luis_perfil_id_fkey";
+            columns: ["perfil_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       proveedor_contactos: {
         Row: {
@@ -4785,6 +5382,42 @@ export type Database = {
           filas: number;
         }[];
       };
+      guardar_corrida_mesa: {
+        Args: {
+          p: Json;
+        };
+        Returns: Json;
+      };
+      importar_mesa_prototipo: {
+        Args: {
+          p: Json;
+        };
+        Returns: Json;
+      };
+      mesa_estado_laminas: {
+        Args: {
+          p: Json;
+        };
+        Returns: Json;
+      };
+      mesa_leer_corrida: {
+        Args: {
+          p: Json;
+        };
+        Returns: Json;
+      };
+      mesa_vector2: {
+        Args: {
+          p: Json;
+        };
+        Returns: Json;
+      };
+      mesa_venta_motor: {
+        Args: {
+          p: Json;
+        };
+        Returns: Json;
+      };
       publicar_carga_venta_stock: {
         Args: {
           p_carga: string;
@@ -4797,6 +5430,13 @@ export type Database = {
         };
         Returns: Json;
       };
+      registrar_decision_lamina: {
+        Args: {
+          p: Json;
+        };
+        Returns: Json;
+      };
+
       sugerir_marcas_relevantes: {
         Args: {
           p_desde: string;
