@@ -26,7 +26,7 @@ const api = src.filter((f) => f.ruta.startsWith("src/app/api/mesa/"));
 const CONSULTAS = "src/lib/mesa/consultas.ts";
 
 const TABLAS = ["laminas", "lamina_gml", "lamina_grupos_gmle", "lamina_grupo_equivalencias", "plan_luis", "mesa_corridas", "mesa_valores_tienda", "mesa_valores_prototipo", "decisiones_lamina"];
-const FUNCIONES = ["mesa_venta_motor", "mesa_vector2", "guardar_corrida_mesa", "mesa_leer_corrida", "mesa_estado_laminas", "registrar_decision_lamina", "importar_mesa_prototipo", "aplicar_decision_mesa"];
+const FUNCIONES = ["mesa_venta_motor", "mesa_vector2", "guardar_corrida_mesa", "mesa_leer_corrida", "mesa_estado_laminas", "registrar_decision_lamina", "importar_mesa_prototipo", "aplicar_decision_mesa", "respuesta_decision_mesa"];
 
 describe("guards de /api/mesa", () => {
   it("hay rutas y cada handler empieza con su guard: importar con requireAdmin, el resto con requirePlanner; ninguna con requireUser", () => {

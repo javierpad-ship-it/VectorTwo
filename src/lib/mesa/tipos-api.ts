@@ -512,10 +512,17 @@ export type LaminaPlanApi = {
   omitida_manual_ajeno: boolean;
   valor_siguiente: number;
   huella: string;
+  /**
+   * Cada GML de la lámina con los registros que se escribirían y su huella (lo que manda cada tanda en `huellas`): la escritura compara por GML,
+   * así una tanda no depende de lo que escribió la anterior. También en las de «Deriva», para reescribirlas si se marcan.
+   */
+  unidades?: UnidadPlanApi[];
 };
 
+export type UnidadPlanApi = { lamina_id: string; gml_id: string; registros: number; huella: string };
+
 /** Una tanda (≤ 300 registros, nunca parte un GML). `unidades` dice qué GML de qué lámina van en ella (para armar `gml_ids` al escribir). */
-export type TandaPlanApi = { laminas: string[]; registros: number; unidades?: { lamina_id: string; gml_id: string; registros: number }[] };
+export type TandaPlanApi = { laminas: string[]; registros: number; unidades?: { lamina_id: string; gml_id: string; registros: number; huella?: string }[] };
 
 export type PlanEscrituraApi = {
   proyeccion: { id: string; nombre: string; calculado_at: string | null };

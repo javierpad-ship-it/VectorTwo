@@ -206,20 +206,32 @@ export const escribirSchema = z.strictObject(
     lote_id: uuid,
     proyeccion_id: uuid,
     huella_simulacion: z.string().length(64),
-    laminas: z.array(z.strictObject({ lamina_id: slugLamina, decision_id: uuid, sobrescribir_manual: z.enum(["no", "propias", "todas"]) }, estricto)).min(1).max(60),
+    laminas: z
+      .array(z.strictObject({ lamina_id: slugLamina, decision_id: uuid, sobrescribir_manual: z.enum(["no", "propias", "todas"]) }, estricto))
+      .min(1)
+      .max(60)
+      .refine((ls) => new Set(ls.map((l) => l.lamina_id)).size === ls.length, { message: "Una lámina aparece dos veces en la tanda." }),
     gml_ids: z.array(uuid).min(1).max(200),
+    /** La huella de cada GML de cada lámina que se escribe en la tanda (`unidades[].huella` de la vista previa): la tanda compara solo lo suyo. */
+    huellas: z.array(z.strictObject({ lamina_id: slugLamina, gml_id: uuid, huella: z.string().length(64) }, estricto)).min(1).max(400),
     confirmo: z.literal(true),
     nota: z.string().trim().max(300).nullable(),
   },
   estricto
 );
+/** `POST /api/mesa/lotes/[loteId]/deshacer`: el lote nuevo (`revertir_mesa`) lo genera el navegador; `simular` cuenta sin escribir. */
+export const deshacerSchema = z.strictObject({ lote_id: uuid, confirmacion_id: uuid, simular: z.boolean() }, estricto);
 export const adoptarSchema = z.strictObject(
   {
     confirmacion_id: uuid,
     lote_id: uuid,
     proyeccion_id: uuid,
     huella_simulacion: z.string().length(64),
-    laminas: z.array(z.strictObject({ lamina_id: slugLamina, decision_id: uuid }, estricto)).min(1).max(250),
+    laminas: z
+      .array(z.strictObject({ lamina_id: slugLamina, decision_id: uuid }, estricto))
+      .min(1)
+      .max(250)
+      .refine((ls) => new Set(ls.map((l) => l.lamina_id)).size === ls.length, { message: "Una lámina aparece dos veces en la adopción." }),
   },
   estricto
 );
@@ -349,6 +361,7 @@ export const RESULTADOS_LAMINA_MESA = ["escrita", "adoptada", "sin_cambios", "om
 export type SimularEscrituraCuerpo = z.infer<typeof simularEscrituraSchema>;
 export type EscribirCuerpo = z.infer<typeof escribirSchema>;
 export type AdoptarCuerpo = z.infer<typeof adoptarSchema>;
+export type DeshacerCuerpo = z.infer<typeof deshacerSchema>;
 
 /** `GET /api/mesa/escrituras?proyeccion=`. */
 export const escriturasQuerySchema = z.strictObject({ proyeccion: uuid }, estricto);

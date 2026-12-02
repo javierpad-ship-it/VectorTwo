@@ -522,6 +522,17 @@ insert into r (caso, ok) values
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 5. Deshacer (revertir_mesa) el lote de L1. Antes, alguien cambia Mid Value 2027 en Por línea (queda cambiada_despues).
+-- Tras QA: una segunda adopción (otro lote_id, p. ej. dos sesiones que simularon a la vez) de la misma decisión no duplica el lote.
+insert into res values
+  ('adopta_otra_vez', pg_temp.md(jsonb_build_object('lote', pg_temp.lote(pg_temp.id(46204)), 'laminas', jsonb_build_array(
+     jsonb_build_object('lamina_id', 'h46-l2', 'resultado', 'adoptada', 'decision_lamina_id', pg_temp.id(46802), 'valor', 601,
+       'gml', jsonb_build_array(jsonb_build_object('gml_id', pg_temp.id(46302), 'filas', 2)),
+       'lectura', jsonb_build_array(jsonb_build_object('id', (pg_temp.a('H46-G2-V', 2027)).id, 'updated_at_esperado', pg_temp.iso((pg_temp.a('H46-G2-V', 2027)).updated_at))))))));
+insert into r (caso, ok) values
+  ('adoptar otra vez la misma decision ya adoptada (otro lote) -> MD007 ya_adoptada y ningun lote nuevo',
+    (select v ->> 'error' = 'MD007' and v ->> 'msg' like 'cambio_concurrente: ya_adoptada%' from res where k = 'adopta_otra_vez')
+    and not exists (select 1 from proyeccion_lotes where id = pg_temp.id(46204)));
+
 -- ---------------------------------------------------------------------------------------------------------------------
 update proyeccion_fila_anios a set decidido = 1700, decision_lote_id = null, nota = 'cambiada en por linea', meses = pg_temp.meses_s(1700)
   from proyeccion_filas f where f.id = a.fila_id and f.clave = 'H46-B-M' and a.anio = 2027;
@@ -555,6 +566,12 @@ insert into res values
   ('rev_sin_rechazo', pg_temp.md(pg_temp.p_rev(pg_temp.id(46303), jsonb_set(pg_temp.regs_rev(), '{5}',
      pg_temp.rev('H46-B-M', 2027))))),
   ('rev_con_laminas', pg_temp.md(pg_temp.p_rev(pg_temp.id(46304), pg_temp.regs_rev()) || jsonb_build_object('laminas', jsonb_build_array(pg_temp.lam_l1()))));
+insert into res values
+  ('rev_rechazo_ajeno', pg_temp.md(pg_temp.p_rev(pg_temp.id(46307), pg_temp.regs_rev() || jsonb_build_array(
+     jsonb_build_object('id', (pg_temp.a('H46-G2-V', 2027)).id, 'fila_clave', 'H46-G2-V', 'anio', 2027, 'rechazo', 'cambiada_despues')))));
+insert into r (caso, ok) values
+  ('deshacer con un rechazo de un registro que el lote deshecho no escribio -> MD011',
+    (select v ->> 'error' = 'MD011' from res where k = 'rev_rechazo_ajeno'));
 insert into res values ('rev', pg_temp.md(pg_temp.p_rev(pg_temp.id(46305), pg_temp.regs_rev())));
 insert into res values ('rev2', pg_temp.md(pg_temp.p_rev(pg_temp.id(46306), pg_temp.regs_rev())));
 

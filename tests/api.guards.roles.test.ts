@@ -414,7 +414,7 @@ describe("07j: /api/mesa (guards reales)", () => {
   const enviar = async (ruta: string, metodo: "POST" | "PATCH", cuerpo = "{}") =>
     (await modulo(ruta))[metodo](new NextRequest(url(ruta), { method: metodo, body: cuerpo, headers: { "content-type": "application/json" } }), ctx);
 
-  const LECTURAS = ["", "opciones", "estado", "laminas/[id]", "laminas/[id]/versiones"] as const;
+  const LECTURAS = ["", "opciones", "estado", "laminas/[id]", "laminas/[id]/versiones", "escrituras"] as const;
   const DECIDIR = [
     ["corridas", "POST"],
     ["laminas/[id]", "PATCH"],
@@ -423,7 +423,15 @@ describe("07j: /api/mesa (guards reales)", () => {
     ["laminas/[id]/retirar", "POST"],
     ["escritura/simular", "POST"],
     ["escritura/adoptar", "POST"],
+    ["escritura", "POST"],
   ] as const;
+  // «Deshacer» lleva el id del lote en la ruta (no el de la lámina).
+  const LOTE = "11111111-1111-4111-8111-111111111111";
+  const deshacer = async (cuerpo = "{}") =>
+    (await import(/* @vite-ignore */ archivo("lotes/[loteId]/deshacer"))).POST(
+      new NextRequest(`http://localhost/api/mesa/lotes/${LOTE}/deshacer`, { method: "POST", body: cuerpo, headers: { "content-type": "application/json" } }),
+      { params: Promise.resolve({ loteId: LOTE }) }
+    ) as Promise<Response>;
   const IMPORTAR = ["importar", "importar/previsualizar"] as const;
 
   it("las escrituras de la mesa están en el recorrido y exigen rol", () => {
@@ -439,6 +447,8 @@ describe("07j: /api/mesa (guards reales)", () => {
         "POST mesa/laminas/[id]/retirar/route.ts",
         "POST mesa/escritura/simular/route.ts",
         "POST mesa/escritura/adoptar/route.ts",
+        "POST mesa/escritura/route.ts",
+        "POST mesa/lotes/[loteId]/deshacer/route.ts",
       ].sort()
     );
     expect(CASOS.filter((c) => c.ruta.startsWith("mesa/")).every((c) => c.exigeRol)).toBe(true);
@@ -449,11 +459,13 @@ describe("07j: /api/mesa (guards reales)", () => {
     for (const r of LECTURAS) expect((await leer(r)).status, r).toBe(401);
     for (const [r, m] of DECIDIR) expect((await enviar(r, m)).status, r).toBe(401);
     for (const r of IMPORTAR) expect((await enviar(r, "POST")).status, r).toBe(401);
+    expect((await deshacer()).status, "deshacer").toBe(401);
     estado.user = { id: "u1", email: "c@ejemplo.pe" };
     estado.rol = "comprador";
     for (const r of LECTURAS) expect((await leer(r)).status, r).toBe(403);
     for (const [r, m] of DECIDIR) expect((await enviar(r, m)).status, r).toBe(403);
     for (const r of IMPORTAR) expect((await enviar(r, "POST")).status, r).toBe(403);
+    expect((await deshacer()).status, "deshacer").toBe(403);
     expect(estado.tablasTocadas).toEqual([]);
   });
 
@@ -472,6 +484,8 @@ describe("07j: /api/mesa (guards reales)", () => {
       expect((await leer("opciones", "?anio=hola")).status, rol).toBe(400);
       expect((await leer("laminas/[id]", "?comparar=otra")).status, rol).toBe(400);
       for (const [r, m] of DECIDIR) expect((await enviar(r, m)).status, `${rol} ${r}`).toBe(400);
+      expect((await leer("escrituras", "?proyeccion=otra")).status, `${rol} escrituras`).toBe(400);
+      expect((await deshacer()).status, `${rol} deshacer`).toBe(400);
       expect(estado.tablasTocadas, rol).toEqual([]);
     }
     estado.rol = "admin";

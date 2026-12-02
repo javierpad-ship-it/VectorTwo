@@ -247,7 +247,11 @@ export function repartirPorMix(total: number, mix: Readonly<Record<string, numbe
   if (regs.length === 0) return { cifras, aviso: null, rechazo: total > 0 ? "sin_filas" : null };
   const ordenados = [...regs].sort((a, b) => porTexto(a.clave, b.clave));
   const porAg = new Map<string, RegistroEscritura[]>();
-  for (const r of ordenados) porAg.set(r.agrupacion_marca_id, [...(porAg.get(r.agrupacion_marca_id) ?? []), r]);
+  for (const r of ordenados) {
+    const lista = porAg.get(r.agrupacion_marca_id);
+    if (lista) lista.push(r);
+    else porAg.set(r.agrupacion_marca_id, [r]);
+  }
   const conFila = [...porAg.keys()].sort(porTexto);
   const validas = conFila.filter((ag) => (mix[ag] ?? 0) > 0);
   if (validas.length === 0) {
@@ -323,7 +327,10 @@ export function planLamina(e: EntradaPlanLamina): PlanLamina {
   for (const r of e.registros) {
     if (!activos.has(r.gml_id)) continue;
     const b = bloqueDeRegistro(r, e.bloques);
-    if (b) porBloque.set(b, [...(porBloque.get(b) ?? []), r]);
+    if (!b) continue;
+    const lista = porBloque.get(b);
+    if (lista) lista.push(r);
+    else porBloque.set(b, [r]);
   }
   const destino = destinoPorBloque(e.foto, e.aprobacion, e.bloques);
   const vigentePorBloque = new Map<string, number>();
@@ -337,7 +344,9 @@ export function planLamina(e: EntradaPlanLamina): PlanLamina {
     const regs = porBloque.get(b.clave) ?? [];
     const total = destino.get(b.clave) ?? 0;
     const tiendaId = b.clave.endsWith(":base") ? null : b.clave.slice(b.clave.indexOf(":") + 1);
-    const escribe = !d7.aniosSinEscribir.includes(b.anio) && !(tiendaId !== null && b.apertura && d7.aperturasSinEscribir.includes(tiendaId));
+    // [D7]: el año sin escribir (fuente Vector2 sin cambios) solo apaga los bloques de tiendas actuales; el de cada apertura lo decide SOLO la regla de
+    // aperturas (sin ajuste, sin fijadas y Σ igual), así una apertura ajustada en la aprobación se escribe aunque su año no se toque (R22, R37).
+    const escribe = tiendaId !== null && b.apertura ? !d7.aperturasSinEscribir.includes(tiendaId) : !d7.aniosSinEscribir.includes(b.anio);
     const antes = vigentePorBloque.get(b.clave) ?? 0;
     if (!escribe) {
       bloques.push({ clave: b.clave, anio: b.anio, tienda_id: tiendaId, apertura: b.apertura, total, antes, despues: antes, escribe: false });
@@ -349,7 +358,11 @@ export function planLamina(e: EntradaPlanLamina): PlanLamina {
       continue;
     }
     const porGmlRegs = new Map<string, RegistroEscritura[]>();
-    for (const r of regs) porGmlRegs.set(r.gml_id, [...(porGmlRegs.get(r.gml_id) ?? []), r]);
+    for (const r of regs) {
+      const lista = porGmlRegs.get(r.gml_id);
+      if (lista) lista.push(r);
+      else porGmlRegs.set(r.gml_id, [r]);
+    }
     const entre = repartirEntreGml({
       total,
       anioEnCurso: b.anio === Y,
@@ -466,14 +479,66 @@ export type ClaseLaminaEscritura = "nueva" | "cambiada" | "sin_cambios" | "adopt
  * Escrita con la vigente: 0 filas distintas → `sin_cambios`, si no `deriva`. Escrita con otra → `cambiada`. Nunca escrita: 0 distintas → `adoptable`
  * (o `sin_cambios` si [D7] no escribe ningún bloque); si no, `nueva`.
  */
-export function claseLamina(a: { plan: Pick<PlanLamina, "rechazo" | "bloques">; distintas: number; escritaCon: string | null; vigenteId: string }): ClaseLaminaEscritura {
+export function claseLamina(a: { plan: Pick<PlanLamina, "rechazo" | "bloques">; distintas: number; escritaCon: string | null; vigenteId: string; sinDecidir?: number }): ClaseLaminaEscritura {
   if (a.plan.rechazo) return "rechazada";
   if (a.escritaCon !== null) {
     if (a.escritaCon !== a.vigenteId) return "cambiada";
     return a.distintas === 0 ? "sin_cambios" : "deriva";
   }
-  if (a.distintas === 0) return a.plan.bloques.every((b) => !b.escribe) ? "sin_cambios" : "adoptable";
+  if (a.distintas === 0) {
+    if (a.plan.bloques.every((b) => !b.escribe)) return "sin_cambios";
+    // §5.9: adoptable es lo «escrito a mano igual que lo aprobado». Con registros sin decidir (solo el propuesto coincide), el próximo recálculo de
+    // M7 los movería: se escribe como nueva.
+    return (a.sinDecidir ?? 0) > 0 ? "nueva" : "adoptable";
+  }
   return "nueva";
+}
+
+/** Registros con objetivo que no están decididos a mano (`decidido` nulo u `origen` distinto de `manual`): una lámina con alguno no es adoptable. */
+export const registrosSinDecidir = (regs: readonly RegistroEscritura[], objetivos: ReadonlyMap<string, number>): number =>
+  regs.filter((r) => objetivos.has(r.id) && (r.decidido === null || r.origen !== "manual")).length;
+
+// ─── Bloques distintos (§3.2, tabla de avisos) ───
+
+/** Las tiendas de un bloque de M7 que la comparación necesita (`parametros.bloques[anio]` de la proyección). */
+export type BloquesProyeccionAnio = { mismas: readonly { tienda_id: string }[]; nuevas: readonly { tienda_id: string; subbloque?: string | null }[] };
+
+const mismoConjunto = (a: readonly string[], b: readonly string[]): boolean => {
+  const x = new Set(a);
+  const y = new Set(b);
+  return x.size === y.size && [...x].every((t) => y.has(t));
+};
+
+/**
+ * `bloques_distintos`: la escritura reparte el vector de la foto sobre los bloques de hoy de la mesa y escribe en los bloques de la proyección.
+ * Si no son los mismos, una tienda nueva recibiría 0 o la parte de una que ya no forma bloque se repartiría entre las demás, sin aviso. Se rechaza si:
+ *   - una tienda de los bloques de hoy (tiendas actuales de `Y` y de `Y+1`, R511) no está en el vector de la foto;
+ *   - el vector de la foto trae una tienda con cifra > 0 que hoy no es de la mesa (`tiendasMesa`: las de `Y` del motor y las de `Y+1` con aperturas);
+ *   - la proyección (sus `parametros.bloques`, si los guardó) tiene otras tiendas antiguas en `Y`, otras R511 o otras aperturas que la mesa.
+ */
+export function bloquesDistintos(a: {
+  foto: Pick<FotoDecision, "vector">;
+  bloques: BloquesEscritura;
+  tiendasMesa: { cierre: readonly string[]; siguiente: readonly string[]; aperturas: readonly string[] };
+  proyeccion: { Y: BloquesProyeccionAnio | undefined; Y1: BloquesProyeccionAnio | undefined } | null;
+}): boolean {
+  const { foto, bloques: b } = a;
+  const cierre = foto.vector.cierre;
+  const siguiente = foto.vector.siguiente;
+  const tiene = (o: Readonly<Record<string, number>>, t: string) => Object.prototype.hasOwnProperty.call(o, t);
+  if ([...b.base_cierre, ...b.nuevas_cierre].some((t) => !tiene(cierre, t))) return true;
+  if (b.base_siguiente.some((t) => !tiene(siguiente, t))) return true;
+  const mesaCierre = new Set([...a.tiendasMesa.cierre, ...b.base_cierre, ...b.nuevas_cierre]);
+  const mesaSiguiente = new Set([...a.tiendasMesa.siguiente, ...a.tiendasMesa.aperturas, ...b.base_siguiente, ...b.aperturas_siguiente]);
+  if (Object.entries(cierre).some(([t, v]) => v > 0 && !mesaCierre.has(t))) return true;
+  if (Object.entries(siguiente).some(([t, v]) => v > 0 && !mesaSiguiente.has(t))) return true;
+  const py = a.proyeccion;
+  if (py && py.Y && py.Y1) {
+    if (!mismoConjunto(py.Y.mismas.map((t) => t.tienda_id), b.base_cierre)) return true;
+    if (!mismoConjunto(py.Y.nuevas.filter((t) => t.subbloque === "nuevas_anterior").map((t) => t.tienda_id), b.nuevas_cierre)) return true;
+    if (!mismoConjunto(py.Y1.nuevas.filter((t) => t.subbloque === "aperturas").map((t) => t.tienda_id), b.aperturas_siguiente)) return true;
+  }
+  return false;
 }
 
 // ─── Paso 7 · Tandas ───
@@ -590,6 +655,7 @@ export function traducirCodigoMesa(codigo: string | undefined, mensaje: string, 
       // Errores de armado (TypeScript mandó algo que no cuadra): 500 sin detalle para la pantalla; el detalle va al registro del servidor.
       void detalle;
       return { status: 500, codigo: "error_interno", mensaje: M.error_interno };
+    case "23505":
     case "40P01":
     case "55P03":
     case "57014":

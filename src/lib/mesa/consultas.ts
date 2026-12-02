@@ -485,3 +485,65 @@ export async function aplicarDecisionMesa(db: Db, p: Record<string, unknown>): P
   const { data, error } = await db.rpc("aplicar_decision_mesa", { p: p as unknown as Json });
   return { data: esObjeto(data) ? data : null, error };
 }
+
+// ─── Escritura (07j E2): lecturas en bloque y lotes ───
+
+/** Versiones de VARIAS láminas en un año (sin `foto`), por tandas de 100 láminas y paginadas: una ida por tanda en vez de una por lámina. */
+export async function leerVersionesLaminas(db: Db, laminaIds: readonly string[], anio: number): Promise<Resultado<DecisionDb[]>> {
+  const todo: DecisionDb[] = [];
+  for (let i = 0; i < laminaIds.length; i += 100) {
+    const parte = laminaIds.slice(i, i + 100);
+    const r = await leerTodo<DecisionDb>((d, h) =>
+      db.from("decisiones_lamina").select(COLUMNAS_DECISION).in("lamina_id", parte).eq("anio", anio).order("lamina_id").order("version", { ascending: false }).range(d, h)
+    );
+    if (r.error) return { data: todo, error: r.error };
+    for (const x of r.data) todo.push(x);
+  }
+  return { data: todo, error: null };
+}
+
+/** Las fotos de VARIAS decisiones (cada una ≤ 256 KB): tandas de 20 ids, para no traer respuestas enormes de una vez. */
+export async function leerFotosDecisiones(db: Db, decisionIds: readonly string[]): Promise<Resultado<Map<string, Json | null>>> {
+  const salida = new Map<string, Json | null>();
+  for (let i = 0; i < decisionIds.length; i += 20) {
+    const parte = decisionIds.slice(i, i + 20);
+    const { data, error } = await db.from("decisiones_lamina").select("id, foto").in("id", parte).order("id");
+    if (error) return { data: salida, error };
+    for (const x of (data ?? []) as { id: string; foto: Json | null }[]) salida.set(x.id, x.foto);
+  }
+  return { data: salida, error: null };
+}
+
+export type LoteMesaCabeceraDb = Pick<Tables<"proyeccion_lotes">, "id" | "proyeccion_id" | "tipo" | "anio" | "huella_cuerpo" | "confirmacion_id" | "deshace_lote_id">;
+
+/** La cabecera de un lote por id (idempotencia de escribir, adoptar y deshacer). */
+export async function leerLoteMesa(db: Db, id: string): Promise<Resultado<LoteMesaCabeceraDb | null>> {
+  const { data, error } = await db.from("proyeccion_lotes").select("id, proyeccion_id, tipo, anio, huella_cuerpo, confirmacion_id, deshace_lote_id").eq("id", id).maybeSingle();
+  return { data: (data as LoteMesaCabeceraDb | null) ?? null, error };
+}
+
+/** ¿Ya hay un lote que deshizo este? */
+export async function leerDeshechoPor(db: Db, loteId: string): Promise<Resultado<boolean>> {
+  const { data, error } = await db.from("proyeccion_lotes").select("id").eq("deshace_lote_id", loteId).limit(1);
+  return { data: (data ?? []).length > 0, error };
+}
+
+export type LineaLoteMesaDb = Pick<Tables<"proyeccion_lote_filas">, "fila_id" | "fila_clave" | "gm_clave" | "anio" | "resultado" | "valor" | "objetivo" | "tienda_id" | "anterior" | "decision_lamina_id">;
+
+/** Las líneas de un lote `mesa` (registros, totales de tienda y láminas), paginadas. */
+export function leerLineasLoteMesa(db: Db, loteId: string) {
+  return leerTodo<LineaLoteMesaDb>((d, h) =>
+    db
+      .from("proyeccion_lote_filas")
+      .select("fila_id, fila_clave, gm_clave, anio, resultado, valor, objetivo, tienda_id, anterior, decision_lamina_id")
+      .eq("lote_id", loteId)
+      .order("id")
+      .range(d, h)
+  );
+}
+
+/** La respuesta guardada de un lote de la mesa (reintento con el mismo `lote_id` y el mismo cuerpo). */
+export async function respuestaDecisionMesa(db: Db, loteId: string): Promise<Resultado<Record<string, unknown> | null>> {
+  const { data, error } = await db.rpc("respuesta_decision_mesa", { p_lote_id: loteId, p_repetido: true });
+  return { data: esObjeto(data) ? data : null, error };
+}

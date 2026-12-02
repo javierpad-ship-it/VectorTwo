@@ -168,6 +168,8 @@ export type CuerpoEscribir = {
   huella_simulacion: string;
   laminas: { lamina_id: string; decision_id: string; sobrescribir_manual: "no" | "propias" | "todas" }[];
   gml_ids: string[];
+  /** La huella de cada GML de cada lámina de la tanda (la vista previa la trae en `unidades[].huella`). */
+  huellas: { lamina_id: string; gml_id: string; huella: string }[];
   confirmo: true;
   nota: null;
 };
@@ -208,6 +210,7 @@ export function tandasAEscribir(
         huella_simulacion: p.huella_simulacion,
         laminas,
         gml_ids: [...new Set(unidades.map((x) => x.gml_id))].sort(),
+        huellas: unidades.map((x) => ({ lamina_id: x.lamina_id, gml_id: x.gml_id, huella: x.huella ?? "" })),
         confirmo: true,
         nota: null,
       },

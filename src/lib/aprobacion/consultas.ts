@@ -181,3 +181,12 @@ export async function devolverColaLargaDb(db: Db, payload: PayloadColaLarga): Pr
   if (error) return { data: null, error };
   return { data: (data as unknown as RespuestaLoteDb | null) ?? null, error: null };
 }
+
+/**
+ * 07j E2 (§5.7, R30): los ids de los lotes `mesa` de una proyección. «Reaprobar» de 07g no toma los registros que escribió la mesa (su
+ * `decision_lote_id` es uno de estos): lo aprobado en la mesa no se pisa con la propuesta del método.
+ */
+export async function leerIdsLotesMesaDb(db: Db, proyeccionId: string): Promise<Resultado<Set<string>>> {
+  const r = await leerTodo<{ id: string }>((d, h) => db.from("proyeccion_lotes").select("id").eq("proyeccion_id", proyeccionId).eq("tipo", "mesa").order("id").range(d, h));
+  return { data: new Set(r.data.map((x) => x.id)), error: r.error };
+}

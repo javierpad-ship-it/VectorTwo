@@ -332,6 +332,7 @@ describe("tandas, estado de escritura, nota y códigos MD", () => {
     expect(traducirCodigoMesa("MD009", "manual_ajeno_sin_confirmar: L1", { rol: "admin" })).toMatchObject({ status: 409, codigo: "manual_ajeno_sin_confirmar" });
     for (const c of ["MD010", "MD011", "MD012"]) expect(traducirCodigoMesa(c, "x", { rol: "admin" })?.status).toBe(500);
     for (const c of ["40P01", "55P03", "57014"]) expect(traducirCodigoMesa(c, "x", { rol: "admin" })?.codigo).toBe("conflicto_reintentar");
-    expect(traducirCodigoMesa("23505", "x", { rol: "admin" })).toBeNull();
+    expect(traducirCodigoMesa("23505", "x", { rol: "admin" })?.codigo).toBe("conflicto_reintentar");
+    expect(traducirCodigoMesa("22P02", "x", { rol: "admin" })).toBeNull();
   });
 });

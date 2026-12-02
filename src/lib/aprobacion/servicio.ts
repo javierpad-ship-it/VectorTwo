@@ -50,6 +50,7 @@ import type { FilaModelo, ResumenProyeccion, SobreBase } from "@/lib/proyeccion/
 import {
   aplicarLoteDb,
   leerFilasDeLoteDb,
+  leerIdsLotesMesaDb,
   leerLoteDb,
   leerLotesDeConfirmacionDb,
   leerDeshacesDeLoteDb,
@@ -83,6 +84,7 @@ import {
   armarGrupos,
   fuentePermitida,
   modoIaDeGM,
+  escritoPorMesa,
   planificarLote,
   planificarReversion,
   resultadoFilaApi,
@@ -447,6 +449,9 @@ export async function leerAprobacion(id: string, q: { anio: number; modo: ModoAp
 
   const blq = await leerBloqueos(d, p, base);
   if (blq.respuesta) return falla(blq.respuesta);
+  const mesa = await leerIdsLotesMesaDb(d, p.id);
+  if (mesa.error) return fallaDb(mesa.error, "aprobación: leer los lotes de la mesa");
+  const lotesMesa = mesa.data;
   const s = await evaluarServicio(d, actor.id);
   if (s.respuesta) return falla(s.respuesta);
   const ia = iaDisponibleDe(s.data);
@@ -473,7 +478,7 @@ export async function leerAprobacion(id: string, q: { anio: number; modo: ModoAp
     // Las filas reaprobables de cada año (aviso de la cabecera, D13).
     for (const anio of [Y, Y + 1]) {
       const a = regDe(f, anio);
-      if (!a || !a.activo || a.decidido === null || !a.decision_lote_id) continue;
+      if (!a || !a.activo || a.decidido === null || !a.decision_lote_id || escritoPorMesa(a.decision_lote_id, lotesMesa)) continue;
       const fp = filaPlanDe(f, { ...h, anio }, []);
       // H6: solo cuentan las filas que «Reaprobar» podría tomar de verdad. Las de un GM sin IA al día (desactualizado, sin propuesta, confianza baja…) saldrían excluidas.
       if (fuentePermitida(fp, planes.get(gm), anio, Y).fuente === null) continue;
@@ -489,7 +494,7 @@ export async function leerAprobacion(id: string, q: { anio: number; modo: ModoAp
     if (q.modo === "aprobar") {
       if (a.decidido !== null || fp.motivo_cierre === null) continue;
     } else {
-      if (a.decidido === null || !a.decision_lote_id) continue;
+      if (a.decidido === null || !a.decision_lote_id || escritoPorMesa(a.decision_lote_id, lotesMesa)) continue;
       const hoy = valorHoyDe(fp, a);
       if (hoy === null || hoy === a.decidido) continue;
     }
@@ -1062,7 +1067,14 @@ export async function aplicarLote(id: string, cuerpo: LoteCuerpo, actor: Actor):
     const raw = completas.filas.get(it.fila_id) ?? e.porId.get(it.fila_id);
     if (raw && raw.tienda_id === null) filasPlan.set(it.fila_id, filaPlanDe(raw, h, completas.tiendas));
   }
+  let lotesMesa: Set<string> | undefined;
+  if (cuerpo.tipo === "reaprobar") {
+    const mesa = await leerIdsLotesMesaDb(d, p.id);
+    if (mesa.error) return fallaDb(mesa.error, "aprobación: leer los lotes de la mesa");
+    lotesMesa = mesa.data;
+  }
   const plan = planificarLote({
+    lotesMesa,
     tipo: cuerpo.tipo,
     anio: cuerpo.anio,
     anioEnCurso: Y,

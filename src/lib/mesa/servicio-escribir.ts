@@ -1,0 +1,596 @@
+import { errorConCodigo } from "@/lib/api/respuestas";
+import { cargarCatalogo } from "@/lib/proyeccion/contexto";
+import { leerFilasConAnios, leerTiendasProyeccion, type ProyeccionDb } from "@/lib/proyeccion/consultas";
+import { aplicarDecision, armarRegistro, contextoDeReparto, recalcularBaseSiguiente, registroDe as registroModeloDe, restaurarDecision, type ContextoModelo, type DecisionRestaurada } from "@/lib/proyeccion/decision";
+import { aFilaModelo, payloadAnioDecision, type AnioDb, type FilaConAnios, type TiendaPyDb } from "@/lib/proyeccion/persistencia";
+import { cargarMatriz, contextoModelo, falla, kDe, listo, parametrosDe, sello, type Salida } from "@/lib/proyeccion/servicio-base";
+import { refrescarResumen } from "@/lib/proyeccion/servicio-edicion";
+import { claveBaseDe, type DecisionPrevia, type FilaModelo, type OrigenDecision, type RegistroModelo } from "@/lib/proyeccion/tipos";
+import type { Json } from "@/lib/supabase/database.types";
+import { aplicarDecisionMesa, leerDeshechoPor, leerLineasLoteMesa, leerLoteMesa, type LineaLoteMesaDb } from "./consultas";
+import { MENSAJES_ESCRITURA, notaMesa, TOPE_DURO_TANDA, totalTiendaTrasMesa, traducirCodigoMesa } from "./escritura";
+import type { DeshacerCuerpo, EscribirCuerpo } from "./esquemas";
+import { db, fallaBase, fallaInterna, type ActorMesa } from "./servicio";
+import { conCupo, evaluar, loteRepetido, porTexto, proyeccionEditable, sha256, type Evaluada } from "./servicio-simular";
+
+/**
+ * Escribir y deshacer la mesa en la proyección (07j E2, §3.2, §5.7 pasos 4 a 7 y «Deshacer»). Cada tanda:
+ *   1. reintento con el mismo `lote_id` → lo guardado (`200`), antes de evaluar;
+ *   2. reevalúa SOLO las láminas de la tanda (`evaluar` sin las ya escritas) y compara, por GML, la huella que vio la vista previa (así la tanda 2
+ *      no depende de lo que escribió la 1, que comparte la `huella_simulacion` y mueve los mismos totales de tienda);
+ *   3. [D4]: con filas ajenas, `sobrescribir_manual = 'todas'` exige admin (`403 manual_ajeno_requiere_admin`); sin la casilla, la lámina se omite;
+ *   4. aplica las cifras con la lógica de M7 en memoria (paso 4: tiendas de `Y`, base de `Y` con B2, base de `Y+1`, aperturas) y arma los totales de
+ *      tienda (`max(D + Δ, Σ fijadas)`) con el `updated_at` leído en ESTA petición;
+ *   5. `aplicar_decision_mesa` (todo o nada) y `refrescarResumen` de M7.
+ * Datos con `supabaseAdmin()` (vía `servicio.ts`/`consultas.ts`).
+ */
+
+type ResultadoLote = { status: 200 | 201; resultado: Record<string, unknown> };
+
+const COLUMNAS_FUERA_DEL_SET = ["fila_id", "anio", "activo"];
+const COLUMNAS_DE_DECISION = ["crecimiento_pct", "decidido", "origen", "propuesta_al_decidir", "nota", "decidido_at", "decidido_por_id", "decidido_por_nombre", "decision_ia_fila_id", "decision_lote_id"];
+
+/** `set` de la función SQL: el registro objetivo lleva toda la lista; el `Y+1` que B2 reescribe, sin ninguna columna de decisión (igual que 07g). */
+export function setMesa(payload: Record<string, unknown>, objetivo: boolean): Record<string, unknown> {
+  const fuera = new Set<string>(objetivo ? COLUMNAS_FUERA_DEL_SET : [...COLUMNAS_FUERA_DEL_SET, ...COLUMNAS_DE_DECISION]);
+  return Object.fromEntries(Object.entries(payload).filter(([k, v]) => !fuera.has(k) && v !== undefined));
+}
+
+/** MD010 en TypeScript: antes de mandar nada, Σ meses = vigente en cada registro tocado (y un decidido siempre con meses). */
+export function mesesCuadran(r: Pick<RegistroModelo, "meses" | "decidido" | "propuesto">): boolean {
+  if (r.meses === null) return r.decidido === null;
+  return r.meses.reduce((s, x) => s + x, 0) === Math.round(r.decidido ?? r.propuesto ?? 0);
+}
+
+const vigenteDb = (a: Pick<AnioDb, "decidido" | "propuesto">): number => Number(a.decidido ?? a.propuesto ?? 0);
+const regDb = (f: FilaConAnios, anio: number): AnioDb | undefined => f.proyeccion_fila_anios.find((a) => a.anio === anio);
+const sustituir = (f: FilaModelo, r: RegistroModelo): FilaModelo => ({ ...f, registros: f.registros.map((x) => (x.anio === r.anio ? r : x)) });
+
+/** Una fila de tienda vuelve a la decisión de `anterior` tal cual (como `restaurarDecision`, que solo trata filas base). */
+export function restaurarDecisionTienda(fila: FilaModelo, anio: number, anterior: DecisionRestaurada, ctx: ContextoModelo): FilaModelo {
+  const registro = registroModeloDe(fila, anio);
+  if (!registro) return fila;
+  const decidido = anterior.decidido === null ? null : Math.max(0, Math.round(anterior.decidido));
+  const previa: DecisionPrevia = {
+    decidido,
+    origen: decidido === null ? null : (anterior.origen ?? "manual"),
+    nota: decidido === null ? null : anterior.nota,
+    propuesta_al_decidir: decidido === null ? null : anterior.propuesta_al_decidir,
+    crecimiento_pct: registro.crecimiento_pct,
+    decidido_por_nombre: decidido === null ? null : anterior.decidido_por_nombre,
+    decidido_at: decidido === null ? null : anterior.decidido_at,
+    meses: null,
+    curva_origen_usada: fila.curva_origen,
+  };
+  const sinAvisos = registro.avisos.filter((a) => a !== "curva_cambio" && a !== "propuesta_cambio");
+  return sustituir(fila, armarRegistro({ ...registro, avisos: sinAvisos }, previa, contextoDeReparto(fila, anio, ctx)));
+}
+
+function traducirFalla(e: { code?: string; message?: string }, rol: ActorMesa["rol"], contexto: string): Salida<never> {
+  const t = traducirCodigoMesa(e.code, e.message ?? "", { rol });
+  if (!t) {
+    console.error(`[mesa] aplicar_decision_mesa (${contexto}): ${e.code ?? ""} ${e.message ?? ""}`);
+    return falla(errorConCodigo(MENSAJES_ESCRITURA.error_interno, 500, "error_interno"));
+  }
+  if (t.status === 500) console.error(`[mesa] aplicar_decision_mesa (${contexto}): ${e.code ?? ""} ${e.message ?? ""}`);
+  return falla(errorConCodigo(t.mensaje, t.status, t.codigo));
+}
+
+type Contexto = { p: ProyeccionDb; Y: number; ctx: ContextoModelo; filas: FilaConAnios[]; tiendas: TiendaPyDb[]; catalogo: Awaited<ReturnType<typeof cargarCatalogo>> };
+
+/** Lo que M7 necesita para aplicar en memoria: filas COMPLETAS de los GML (base y tienda), tiendas de la proyección, catálogo y foto de crecimientos. */
+async function contextoM7(p: ProyeccionDb, gmlIds: readonly string[]): Promise<Salida<Contexto>> {
+  const d = db();
+  const [filas, tiendas, catalogo, foto] = await Promise.all([
+    gmlIds.length > 0 ? leerFilasConAnios(d, p.id, { columnas: "completas", gmlIds, soloActivas: true }) : Promise.resolve({ data: [] as FilaConAnios[], error: null }),
+    leerTiendasProyeccion(d, p.id),
+    cargarCatalogo(d),
+    cargarMatriz(d, p),
+  ]);
+  if (filas.error) return fallaBase(filas.error, "leer las filas a escribir");
+  if (tiendas.error) return fallaBase(tiendas.error, "leer las tiendas de la proyección");
+  if (catalogo.respuesta) return falla(catalogo.respuesta);
+  if (foto.respuesta) return falla(foto.respuesta);
+  const Y = p.anio_en_curso;
+  const k = kDe(p);
+  const ctx = contextoModelo(p, parametrosDe(p.parametros), catalogo.data.catalogo, tiendas.data, filas.data.map((f) => aFilaModelo(f, k, Y)), foto.data);
+  return listo({ p, Y, ctx, filas: filas.data, tiendas: tiendas.data, catalogo });
+}
+
+/** Σ fijadas a mano (`origen = manual` con cifra) de TODAS las filas activas de una tienda en un año, con las cifras nuevas de esta escritura. */
+async function sumaFijadasTienda(p: ProyeccionDb, tiendaId: string, anio: number, nuevas: ReadonlyMap<string, RegistroModelo>): Promise<Salida<{ fijadas: number; vigenteAntes: number }>> {
+  const r = await leerFilasConAnios(db(), p.id, { columnas: "ligeras", tiendaId, soloAnio: anio, soloActivas: true });
+  if (r.error) return fallaBase(r.error, "leer las filas de la tienda");
+  let fijadas = 0;
+  let vigenteAntes = 0;
+  for (const f of r.data) {
+    const a = regDb(f, anio);
+    if (!a || !a.activo) continue;
+    vigenteAntes += vigenteDb(a);
+    const n = nuevas.get(`${f.id}#${anio}`);
+    const decidido = n ? n.decidido : a.decidido === null ? null : Number(a.decidido);
+    const origen = n ? n.origen : a.origen;
+    if (origen === "manual" && decidido !== null) fijadas += decidido;
+  }
+  return listo({ fijadas, vigenteAntes });
+}
+
+const fechaCorta = (iso: string | null): string => (iso ? iso.slice(0, 10) : "");
+
+// ─── POST /api/mesa/escritura ───
+
+type LaminaTanda = { x: Evaluada; gmls: string[]; sobrescribirAjeno: boolean };
+
+export async function escribirTanda(cuerpo: EscribirCuerpo, actor: ActorMesa): Promise<Salida<ResultadoLote>> {
+  const laminasOrden = [...cuerpo.laminas].sort((a, b) => porTexto(a.lamina_id, b.lamina_id));
+  const huellasOrden = [...cuerpo.huellas].sort((a, b) => porTexto(`${a.lamina_id}#${a.gml_id}`, `${b.lamina_id}#${b.gml_id}`));
+  const huellaCuerpo = sha256(
+    JSON.stringify(["escribir", cuerpo.lote_id, cuerpo.confirmacion_id, cuerpo.proyeccion_id, cuerpo.huella_simulacion, laminasOrden, [...cuerpo.gml_ids].sort(porTexto), huellasOrden, cuerpo.nota])
+  );
+  const previo = await loteRepetido(cuerpo.lote_id, cuerpo.proyeccion_id, huellaCuerpo);
+  if (previo.respuesta) return previo;
+  if (previo.data) return listo({ status: 200, resultado: previo.data });
+
+  const e = await conCupo(() => evaluar(cuerpo.proyeccion_id, laminasOrden.map((l) => l.lamina_id), actor, { incluirEscritas: false }));
+  if (e.respuesta) return e;
+  const { p, Y } = e.data;
+  const porId = new Map(e.data.laminas.map((x) => [x.api.lamina_id, x]));
+  const gmlTanda = new Set(cuerpo.gml_ids);
+  const huellaPedida = new Map(cuerpo.huellas.map((h) => [`${h.lamina_id}#${h.gml_id}`, h.huella]));
+  const distinta = () => falla(errorConCodigo(MENSAJES_ESCRITURA.simulacion_distinta, 409, "simulacion_distinta"));
+
+  const lineas: Record<string, unknown>[] = [];
+  const aEscribir: LaminaTanda[] = [];
+  let omitidas = 0;
+  const gmlsDeLaminas = new Set<string>();
+  for (const l of laminasOrden) {
+    const x = porId.get(l.lamina_id);
+    if (!x || !x.plan || !x.aprobacion || !x.manual || x.api.decision_id !== l.decision_id) return falla(errorConCodigo(MENSAJES_ESCRITURA.decision_no_vigente, 409, "decision_no_vigente"));
+    for (const g of x.gml) gmlsDeLaminas.add(g.gml_id);
+    if (x.plan.rechazo) return falla(errorConCodigo(`${x.api.rechazo?.mensaje ?? x.api.titulo} No se escribió nada: vuelve a simular.`, 409, "simulacion_distinta"));
+    const valor = x.api.valor_siguiente;
+    if (x.manual.ajenas.length > 0) {
+      if (l.sobrescribir_manual === "todas") {
+        // [D4], R27: sobrescribir lo fijado a mano por otra persona es de admin (el guard de la ruta; la base lo repite con MD009).
+        if (actor.rol !== "admin") return falla(errorConCodigo(MENSAJES_ESCRITURA.manual_ajeno_requiere_admin, 403, "manual_ajeno_requiere_admin"));
+      } else {
+        lineas.push({ lamina_id: x.api.lamina_id, resultado: "omitida_manual_ajeno", decision_lamina_id: x.aprobacion.id, valor });
+        omitidas++;
+        continue;
+      }
+    } else if (l.sobrescribir_manual === "no" && x.manual.propias + x.manual.mesa_copiada > 0) return distinta();
+    const gmls = x.gml.map((g) => g.gml_id).filter((g) => gmlTanda.has(g));
+    for (const g of gmls) {
+      const pedida = huellaPedida.get(`${x.api.lamina_id}#${g}`);
+      const cambia = (x.cambianPorGml.get(g) ?? 0) > 0;
+      if ((cambia || pedida !== undefined) && pedida !== x.huellaPorGml.get(g)) return distinta();
+    }
+    const conCambios = gmls.filter((g) => (x.cambianPorGml.get(g) ?? 0) > 0);
+    if (conCambios.length === 0) {
+      lineas.push({ lamina_id: x.api.lamina_id, resultado: "sin_cambios", decision_lamina_id: x.aprobacion.id, valor });
+      continue;
+    }
+    aEscribir.push({ x, gmls: conCambios, sobrescribirAjeno: l.sobrescribir_manual === "todas" && actor.rol === "admin" });
+  }
+  if (cuerpo.gml_ids.some((g) => !gmlsDeLaminas.has(g))) return falla(errorConCodigo("Un GML de la tanda no es de sus láminas: vuelve a simular.", 400, "tanda_invalida"));
+  if (aEscribir.length === 0) {
+    if (omitidas > 0) {
+      return actor.rol === "admin"
+        ? falla(errorConCodigo(MENSAJES_ESCRITURA.manual_ajeno_sin_confirmar, 409, "manual_ajeno_sin_confirmar"))
+        : falla(errorConCodigo(MENSAJES_ESCRITURA.manual_ajeno_requiere_admin, 403, "manual_ajeno_requiere_admin"));
+    }
+    return falla(errorConCodigo("No hay nada que escribir en esta tanda: vuelve a simular.", 409, "simulacion_distinta"));
+  }
+
+  // ─── Paso 4: aplicar con la lógica de M7 ───
+  const gmlsEscribir = [...new Set(aEscribir.flatMap((a) => a.gmls))].sort(porTexto);
+  const m7 = await contextoM7(p, gmlsEscribir);
+  if (m7.respuesta) return m7;
+  const { ctx, filas, tiendas } = m7.data;
+  const k = kDe(p);
+  const ahora = sello();
+  // Registro → { cifra, lámina }, solo de los registros que cambian en los GML de la tanda; y el `updated_at` que vio la evaluación.
+  const objetivo = new Map<string, { valor: number; lam: LaminaTanda }>();
+  const leidoEnEvaluacion = new Map<string, string>();
+  const laminaDeGml = new Map<string, LaminaTanda>();
+  for (const a of aEscribir) {
+    const gs = new Set(a.gmls);
+    for (const g of a.gmls) laminaDeGml.set(g, a);
+    for (const r of a.x.registros) {
+      if (!gs.has(r.gml_id)) continue;
+      leidoEnEvaluacion.set(r.id, r.updated_at);
+      const v = a.x.plan?.objetivos.get(r.id);
+      if (v !== undefined && (r.decidido !== v || r.origen !== "manual")) objetivo.set(r.id, { valor: v, lam: a });
+    }
+  }
+  const decisionDe = (lam: LaminaTanda, valor: number) => {
+    const ap = lam.x.aprobacion;
+    const aprobadaPor = ap?.usuario_nombre ?? "—";
+    return {
+      decidido: valor,
+      origen: "manual" as const,
+      nota: notaMesa({ anioSiguiente: Y + 1, titulo: lam.x.api.titulo, aprobadaPor, aprobadaEl: fechaCorta(ap?.fecha_origen ?? ap?.created_at ?? null), escritaPor: actor.nombre }),
+      decidido_por_nombre: ap?.usuario_nombre ?? actor.nombre,
+      decidido_at: ahora,
+    };
+  };
+
+  const grupos = new Map<string, FilaConAnios[]>();
+  for (const f of filas) {
+    const kb = claveBaseDe(f.clave);
+    const lista = grupos.get(kb);
+    if (lista) lista.push(f);
+    else grupos.set(kb, [f]);
+  }
+  const registros: Record<string, unknown>[] = [];
+  const nuevosTienda = new Map<string, RegistroModelo>();
+  const deltaTienda = new Map<string, { tienda_id: string; anio: number; delta: number; porGml: Record<string, number> }>();
+  for (const [, lista] of [...grupos].sort((a, b) => porTexto(a[0], b[0]))) {
+    const modelos = new Map(lista.map((f) => [f.id, aFilaModelo(f, k, Y)]));
+    const objDe = (f: FilaConAnios, anio: number) => {
+      const a = regDb(f, anio);
+      return a ? objetivo.get(a.id) : undefined;
+    };
+    // (1) Filas de tienda de `Y` (R511).
+    let tiendaYCambio = false;
+    for (const f of lista) {
+      if (f.tienda_id === null) continue;
+      const o = objDe(f, Y);
+      if (!o) continue;
+      modelos.set(f.id, aplicarDecision(modelos.get(f.id) as FilaModelo, [], Y, decisionDe(o.lam, o.valor), ctx));
+      tiendaYCambio = true;
+    }
+    const tiendasDelGrupo = lista.filter((f) => f.tienda_id !== null).map((f) => modelos.get(f.id) as FilaModelo);
+    // (2) Base de `Y` (B2 recalcula el `propuesto` de `Y+1`) y (3) base de `Y+1`.
+    const base = lista.find((f) => f.tienda_id === null);
+    let b2 = false;
+    if (base) {
+      let m = modelos.get(base.id) as FilaModelo;
+      const oY = objDe(base, Y);
+      if (oY) {
+        m = aplicarDecision(m, tiendasDelGrupo, Y, decisionDe(oY.lam, oY.valor), ctx);
+        b2 = true;
+      } else if (tiendaYCambio) {
+        m = recalcularBaseSiguiente(m, tiendasDelGrupo, ctx);
+        b2 = true;
+      }
+      const oY1 = objDe(base, Y + 1);
+      if (oY1) m = aplicarDecision(m, tiendasDelGrupo, Y + 1, decisionDe(oY1.lam, oY1.valor), ctx);
+      modelos.set(base.id, m);
+    }
+    // (4) Filas de las aperturas de `Y+1`.
+    for (const f of lista) {
+      if (f.tienda_id === null) continue;
+      const o = objDe(f, Y + 1);
+      if (o) modelos.set(f.id, aplicarDecision(modelos.get(f.id) as FilaModelo, [], Y + 1, decisionDe(o.lam, o.valor), ctx));
+    }
+    // Lo que se manda: los objetivos y el `Y+1` base que B2 reescribe.
+    for (const f of lista) {
+      const lam = laminaDeGml.get(f.gml_id);
+      if (!lam) continue;
+      const m = modelos.get(f.id) as FilaModelo;
+      for (const anio of [Y, Y + 1]) {
+        const a = regDb(f, anio);
+        const r = registroModeloDe(m, anio);
+        if (!a || !a.activo || !r) continue;
+        const o = objetivo.get(a.id);
+        const esB2 = !o && f.tienda_id === null && anio === Y + 1 && b2;
+        if (!o && !esB2) continue;
+        if (o) {
+          const visto = leidoEnEvaluacion.get(a.id);
+          if (visto !== undefined && visto !== a.updated_at) return falla(errorConCodigo(MENSAJES_ESCRITURA.cambio_concurrente, 409, "cambio_concurrente"));
+        }
+        if (!mesesCuadran(r)) {
+          console.error(`[mesa] escribir: meses que no cuadran en ${f.clave}#${anio}`);
+          return falla(errorConCodigo(MENSAJES_ESCRITURA.error_interno, 500, "error_interno"));
+        }
+        const payload = o
+          ? (payloadAnioDecision(f.id, r, o.lam.x.aprobacion?.perfil_id ?? actor.id, null, cuerpo.lote_id) as Record<string, unknown>)
+          : (payloadAnioDecision(f.id, r, undefined) as Record<string, unknown>);
+        registros.push({
+          id: a.id,
+          lamina_id: lam.x.api.lamina_id,
+          fila_clave: f.clave,
+          gm_clave: "",
+          anio,
+          updated_at_esperado: a.updated_at,
+          objetivo: o !== undefined,
+          set: setMesa(payload, o !== undefined),
+          ...(o ? { valor_esperado: o.valor } : {}),
+        });
+        if (o && f.tienda_id !== null) {
+          nuevosTienda.set(`${f.id}#${anio}`, r);
+          const key = `${f.tienda_id}#${anio}`;
+          const t = deltaTienda.get(key) ?? { tienda_id: f.tienda_id, anio, delta: 0, porGml: {} };
+          const dl = Math.round(r.vigente ?? 0) - vigenteDb(a);
+          t.delta += dl;
+          t.porGml[f.gml_id] = (t.porGml[f.gml_id] ?? 0) + dl;
+          deltaTienda.set(key, t);
+        }
+      }
+    }
+  }
+  const nObjetivo = registros.filter((r) => r.objetivo === true).length;
+  if (nObjetivo > TOPE_DURO_TANDA) return falla(errorConCodigo(MENSAJES_ESCRITURA.tanda_grande, 413, "tanda_grande"));
+  if (nObjetivo === 0) return distinta();
+
+  // Totales de tienda: `D' = max(D + Δ, Σ fijadas)` (sin `D`, `D = Σ vigente antes`), con el `updated_at` leído ahora.
+  const totales: Record<string, unknown>[] = [];
+  for (const t of [...deltaTienda.values()].sort((a, b) => porTexto(a.tienda_id, b.tienda_id) || a.anio - b.anio)) {
+    if (t.delta === 0) continue;
+    const fila = tiendas.find((x) => x.tienda_id === t.tienda_id && x.anio === t.anio && x.activo);
+    if (!fila) continue;
+    const s = await sumaFijadasTienda(p, t.tienda_id, t.anio, nuevosTienda);
+    if (s.respuesta) return s;
+    const decidido = totalTiendaTrasMesa({ decidido: fila.decidido, vigenteAntes: s.data.vigenteAntes, delta: t.delta, sumaFijadasDespues: s.data.fijadas });
+    totales.push({
+      id: fila.id,
+      updated_at_esperado: fila.updated_at,
+      set: {
+        decidido,
+        origen: "manual",
+        nota: `Mesa de decisión ${Y + 1} · total movido por la escritura de la mesa · escrita por ${actor.nombre}`,
+        propuesta_al_decidir: fila.propuesto,
+        decidido_at: ahora,
+        decidido_por_id: actor.id,
+        decidido_por_nombre: actor.nombre,
+      },
+      delta_por_gml: t.porGml,
+    });
+  }
+
+  for (const a of aEscribir) {
+    const gs = new Set(a.gmls);
+    const escritos = new Set(registros.map((r) => r.id as string));
+    lineas.push({
+      lamina_id: a.x.api.lamina_id,
+      resultado: "escrita",
+      decision_lamina_id: a.x.aprobacion?.id,
+      valor: a.x.api.valor_siguiente,
+      sobrescribir_ajeno: a.sobrescribirAjeno,
+      gml: a.x.gml.filter((g) => gs.has(g.gml_id)),
+      lectura: a.x.registros.filter((r) => gs.has(r.gml_id) && a.x.plan?.objetivos.has(r.id) && !escritos.has(r.id)).map((r) => ({ id: r.id, updated_at_esperado: r.updated_at })),
+    });
+  }
+  lineas.sort((a, b) => porTexto(String(a.lamina_id), String(b.lamina_id)));
+  const payload = {
+    lote: {
+      id: cuerpo.lote_id,
+      confirmacion_id: cuerpo.confirmacion_id,
+      proyeccion_id: p.id,
+      tipo: "mesa",
+      anio: Y,
+      huella_cuerpo: huellaCuerpo,
+      calculado_at_esperado: p.calculado_at,
+      perfil_id: actor.id,
+      usuario_nombre: actor.nombre,
+      nota: cuerpo.nota,
+      revision_confirmada: cuerpo.confirmo,
+    },
+    laminas: lineas,
+    registros,
+    tiendas: totales,
+  };
+  const r = await aplicarDecisionMesa(db(), payload);
+  if (r.error) return traducirFalla(r.error, actor.rol, "escribir");
+  if (!r.data) return fallaInterna("escribir la mesa");
+  if (r.data.repetido !== true) await refrescarResumen(db(), p, m7.data.catalogo.data?.catalogo);
+  return listo({ status: r.data.repetido === true ? 200 : 201, resultado: r.data });
+}
+
+// ─── POST /api/mesa/lotes/[loteId]/deshacer ───
+
+const textoONulo = (v: unknown): string | null => (typeof v === "string" ? v : null);
+const numeroONulo = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
+const objeto = (v: Json | null): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/** Lo que guardó la línea del lote (`anterior`): las nueve columnas de decisión, tal cual (la base exige restaurarlas exactas). */
+export function anteriorDe(a: Json | null): { modelo: DecisionRestaurada; nueve: Record<string, unknown> } {
+  const o = objeto(a);
+  const origen = textoONulo(o.origen);
+  const nueve = {
+    decidido: numeroONulo(o.decidido),
+    origen,
+    nota: textoONulo(o.nota),
+    propuesta_al_decidir: numeroONulo(o.propuesta_al_decidir),
+    decidido_por_id: textoONulo(o.decidido_por_id),
+    decidido_por_nombre: textoONulo(o.decidido_por_nombre),
+    decidido_at: textoONulo(o.decidido_at),
+    decision_lote_id: textoONulo(o.decision_lote_id),
+    decision_ia_fila_id: textoONulo(o.decision_ia_fila_id),
+  };
+  return {
+    modelo: {
+      decidido: nueve.decidido,
+      origen: (origen as OrigenDecision | null) ?? null,
+      nota: nueve.nota,
+      propuesta_al_decidir: nueve.propuesta_al_decidir,
+      decidido_por_nombre: nueve.decidido_por_nombre,
+      decidido_at: nueve.decidido_at,
+    },
+    nueve,
+  };
+}
+
+export type ResumenDeshacer = { simulado: true; registros: number; cambiadas_despues: number; tiendas: number };
+
+/**
+ * «Deshacer» un lote `mesa` entero (`revertir_mesa`): restaura `anterior` en cada registro que SIGUE con `decision_lote_id` = el lote
+ * (`restaurarDecision`; en `Y`, B2 rehace el `Y+1` base); lo cambiado después va como `cambiada_despues` y se conserva. Totales de tienda: si nadie
+ * los movió después, vuelven exactos a `anterior`; si no, bajan en el `Δ` del lote sin quedar bajo lo fijado (`max(D − Δ, Σ fijadas)`).
+ */
+export async function deshacerLote(loteId: string, cuerpo: DeshacerCuerpo, actor: ActorMesa): Promise<Salida<ResultadoLote | { status: 200; resultado: ResumenDeshacer }>> {
+  const d = db();
+  const lote = await leerLoteMesa(d, loteId);
+  if (lote.error) return fallaBase(lote.error, "leer el lote");
+  if (!lote.data) return falla(errorConCodigo("Ese lote no existe.", 404, "lote_no_encontrado"));
+  if (lote.data.tipo !== "mesa") return falla(errorConCodigo(MENSAJES_ESCRITURA.no_revertible, 409, "no_revertible"));
+  const proyeccionId = lote.data.proyeccion_id;
+  if (!proyeccionId) return falla(errorConCodigo(MENSAJES_ESCRITURA.no_revertible, 409, "no_revertible"));
+  const huellaCuerpo = sha256(JSON.stringify(["deshacer", cuerpo.lote_id, cuerpo.confirmacion_id, loteId]));
+  if (!cuerpo.simular) {
+    const previo = await loteRepetido(cuerpo.lote_id, proyeccionId, huellaCuerpo);
+    if (previo.respuesta) return previo;
+    if (previo.data) return listo({ status: 200, resultado: previo.data });
+  }
+  const pr = await proyeccionEditable(proyeccionId);
+  if (pr.respuesta) return pr;
+  const p = pr.data;
+  if (lote.data.anio !== p.anio_en_curso) return falla(errorConCodigo(MENSAJES_ESCRITURA.no_revertible, 409, "no_revertible"));
+  const ya = await leerDeshechoPor(d, loteId);
+  if (ya.error) return fallaBase(ya.error, "leer si el lote ya se deshizo");
+  if (ya.data) return falla(errorConCodigo(MENSAJES_ESCRITURA.no_revertible, 409, "no_revertible"));
+  const lineasR = await leerLineasLoteMesa(d, loteId);
+  if (lineasR.error) return fallaBase(lineasR.error, "leer las líneas del lote");
+  const lineas: LineaLoteMesaDb[] = lineasR.data;
+  const deRegistro = lineas.filter((l) => l.objetivo === "fila_anio" && l.resultado === "aplicada");
+  const gmlIds = [...new Set(deRegistro.map((l) => l.fila_clave.split("|")[1] ?? "").filter((g) => g !== ""))].sort(porTexto);
+  const m7 = await contextoM7(p, gmlIds);
+  if (m7.respuesta) return m7;
+  const { ctx, filas, tiendas, Y } = m7.data;
+  const k = kDe(p);
+  const ahora = sello();
+  const porClave = new Map(filas.map((f) => [f.clave, f]));
+  const lineaDe = new Map(deRegistro.map((l) => [`${l.fila_clave}#${l.anio}`, l]));
+
+  const registros: Record<string, unknown>[] = [];
+  const nuevosTienda = new Map<string, RegistroModelo>();
+  let cambiadas = 0;
+  // Rechazos: la fila ya no está o alguien la cambió después.
+  const restaurables = new Map<string, { f: FilaConAnios; anio: number; ant: ReturnType<typeof anteriorDe> }>();
+  for (const l of deRegistro) {
+    const f = porClave.get(l.fila_clave);
+    const a = f ? regDb(f, l.anio) : undefined;
+    if (!f || !a || !a.activo) {
+      registros.push({ id: a?.id ?? l.fila_id ?? "00000000-0000-0000-0000-000000000000", fila_clave: l.fila_clave, anio: l.anio, rechazo: "fila_inactiva" });
+      continue;
+    }
+    if (a.decision_lote_id !== loteId) {
+      cambiadas++;
+      registros.push({ id: a.id, fila_clave: l.fila_clave, anio: l.anio, rechazo: "cambiada_despues", valor_actual: vigenteDb(a), decidido_anterior: a.decidido });
+      continue;
+    }
+    restaurables.set(`${l.fila_clave}#${l.anio}`, { f, anio: l.anio, ant: anteriorDe(l.anterior) });
+  }
+  const grupos = new Map<string, FilaConAnios[]>();
+  for (const f of filas) {
+    const kb = claveBaseDe(f.clave);
+    const lista = grupos.get(kb);
+    if (lista) lista.push(f);
+    else grupos.set(kb, [f]);
+  }
+  for (const [, lista] of [...grupos].sort((a, b) => porTexto(a[0], b[0]))) {
+    const modelos = new Map(lista.map((f) => [f.id, aFilaModelo(f, k, Y)]));
+    const rest = (f: FilaConAnios, anio: number) => restaurables.get(`${f.clave}#${anio}`);
+    let tiendaY = false;
+    for (const f of lista) {
+      const x = f.tienda_id !== null ? rest(f, Y) : undefined;
+      if (!x) continue;
+      modelos.set(f.id, restaurarDecisionTienda(modelos.get(f.id) as FilaModelo, Y, x.ant.modelo, ctx));
+      tiendaY = true;
+    }
+    const tiendasDelGrupo = lista.filter((f) => f.tienda_id !== null).map((f) => modelos.get(f.id) as FilaModelo);
+    const base = lista.find((f) => f.tienda_id === null);
+    let b2 = false;
+    if (base) {
+      let m = modelos.get(base.id) as FilaModelo;
+      const xY = rest(base, Y);
+      if (xY) {
+        m = restaurarDecision(m, tiendasDelGrupo, Y, xY.ant.modelo, ctx);
+        b2 = true;
+      } else if (tiendaY) {
+        m = recalcularBaseSiguiente(m, tiendasDelGrupo, ctx);
+        b2 = true;
+      }
+      const xY1 = rest(base, Y + 1);
+      if (xY1) m = restaurarDecision(m, tiendasDelGrupo, Y + 1, xY1.ant.modelo, ctx);
+      modelos.set(base.id, m);
+    }
+    for (const f of lista) {
+      const x = f.tienda_id !== null ? rest(f, Y + 1) : undefined;
+      if (x) modelos.set(f.id, restaurarDecisionTienda(modelos.get(f.id) as FilaModelo, Y + 1, x.ant.modelo, ctx));
+    }
+    for (const f of lista) {
+      const m = modelos.get(f.id) as FilaModelo;
+      for (const anio of [Y, Y + 1]) {
+        const a = regDb(f, anio);
+        const r = registroModeloDe(m, anio);
+        if (!a || !a.activo || !r) continue;
+        const x = rest(f, anio);
+        const esB2 = !x && f.tienda_id === null && anio === Y + 1 && b2 && !lineaDe.has(`${f.clave}#${anio}`);
+        if (!x && !esB2) continue;
+        if (!mesesCuadran(r)) {
+          console.error(`[mesa] deshacer: meses que no cuadran en ${f.clave}#${anio}`);
+          return falla(errorConCodigo(MENSAJES_ESCRITURA.error_interno, 500, "error_interno"));
+        }
+        const set = x
+          ? { ...setMesa(payloadAnioDecision(f.id, r, x.ant.nueve.decidido_por_id as string | null, null, null) as Record<string, unknown>, true), ...x.ant.nueve }
+          : setMesa(payloadAnioDecision(f.id, r, undefined) as Record<string, unknown>, false);
+        registros.push({ id: a.id, fila_clave: f.clave, gm_clave: "", anio, updated_at_esperado: a.updated_at, objetivo: x !== undefined, set });
+        if (x && f.tienda_id !== null) nuevosTienda.set(`${f.id}#${anio}`, r);
+      }
+    }
+  }
+
+  const totales: Record<string, unknown>[] = [];
+  for (const l of lineas.filter((x) => x.objetivo === "tienda" && x.tienda_id !== null).sort((a, b) => porTexto(a.tienda_id ?? "", b.tienda_id ?? "") || a.anio - b.anio)) {
+    const fila = tiendas.find((t) => t.tienda_id === l.tienda_id && t.anio === l.anio && t.activo);
+    if (!fila) continue;
+    const ant = objeto(l.anterior);
+    const exacto = fila.decidido !== null && l.valor !== null && Number(fila.decidido) === Number(l.valor);
+    let set: Record<string, unknown>;
+    if (exacto) {
+      set = {
+        decidido: numeroONulo(ant.decidido),
+        origen: textoONulo(ant.origen),
+        nota: textoONulo(ant.nota),
+        propuesta_al_decidir: numeroONulo(ant.propuesta_al_decidir),
+        decidido_at: textoONulo(ant.decidido_at),
+        decidido_por_id: textoONulo(ant.decidido_por_id),
+        decidido_por_nombre: textoONulo(ant.decidido_por_nombre),
+      };
+    } else {
+      const porGml = objeto((ant.delta_por_gml ?? null) as Json | null);
+      const delta = Object.values(porGml).reduce<number>((s, v) => s + (numeroONulo(v) ?? 0), 0);
+      const s = await sumaFijadasTienda(p, fila.tienda_id, fila.anio, nuevosTienda);
+      if (s.respuesta) return s;
+      set = {
+        decidido: Math.max(0, Math.max(Number(fila.decidido ?? s.data.vigenteAntes) - delta, s.data.fijadas)),
+        origen: "manual",
+        nota: `Mesa de decisión · total devuelto al deshacer una escritura · por ${actor.nombre}`,
+        propuesta_al_decidir: fila.propuesto,
+        decidido_at: ahora,
+        decidido_por_id: actor.id,
+        decidido_por_nombre: actor.nombre,
+      };
+    }
+    totales.push({ id: fila.id, updated_at_esperado: fila.updated_at, set });
+  }
+
+  if (cuerpo.simular) {
+    return listo({ status: 200, resultado: { simulado: true, registros: registros.filter((r) => r.objetivo === true).length, cambiadas_despues: cambiadas, tiendas: totales.length } });
+  }
+  const payload = {
+    lote: {
+      id: cuerpo.lote_id,
+      confirmacion_id: cuerpo.confirmacion_id,
+      proyeccion_id: p.id,
+      tipo: "revertir_mesa",
+      deshace_lote_id: loteId,
+      anio: Y,
+      huella_cuerpo: huellaCuerpo,
+      calculado_at_esperado: p.calculado_at,
+      perfil_id: actor.id,
+      usuario_nombre: actor.nombre,
+      nota: null,
+    },
+    laminas: [],
+    registros,
+    tiendas: totales,
+  };
+  const r = await aplicarDecisionMesa(d, payload);
+  if (r.error) return traducirFalla(r.error, actor.rol, "deshacer");
+  if (!r.data) return fallaInterna("deshacer la escritura");
+  if (r.data.repetido !== true) await refrescarResumen(d, p, m7.data.catalogo.data?.catalogo);
+  return listo({ status: r.data.repetido === true ? 200 : 201, resultado: r.data });
+}

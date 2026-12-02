@@ -233,6 +233,9 @@ comment on function public.respuesta_decision_mesa(uuid, boolean) is
 --   MD007 cambio_concurrente: <id>            MD008 decision_no_vigente: <lamina_id>
 --   MD009 manual_ajeno_sin_confirmar: <lamina_id>  (403 manual_ajeno_requiere_admin si el perfil no es admin)
 --   MD010 meses_no_cuadran: <fila_clave>#<anio>    MD011 payload_invalido: <motivo>    MD012 registro_no_escrito
+--   Tras QA y seguridad: una línea `adoptada` de una decisión que ya tiene una línea `escrita` o `adoptada` en un lote `mesa` no deshecho de la
+--   proyección da MD007 `cambio_concurrente: ya_adoptada` (dos adopciones simultáneas no duplican el lote); un registro con `rechazo` en
+--   `revertir_mesa` debe ser una línea `aplicada` del lote deshecho (MD011); los autores de `mesa_copiada` se miran solo en el año del lote.
 --   `40P01`, `55P03` y `57014` los traduce TypeScript a `409 conflicto_reintentar`. Un `23505` concurrente sobre el id del lote se traduce
 --   aquí (subtransacción), como en la 0042.
 create or replace function public.aplicar_decision_mesa(p jsonb)
@@ -425,6 +428,16 @@ begin
       if char_length(v_rech) > 60 or v_rech = 'aplicada' then
         raise exception 'payload_invalido: rechazo invalido' using errcode = 'MD011';
       end if;
+      if not exists (
+        select 1 from public.proyeccion_lote_filas lf
+         where lf.lote_id = v_deshace
+           and lf.objetivo = 'fila_anio'
+           and lf.fila_clave = v_r ->> 'fila_clave'
+           and lf.anio = v_ranio
+           and lf.resultado = 'aplicada'
+      ) then
+        raise exception 'payload_invalido: el registro rechazado no lo escribio el lote deshecho' using errcode = 'MD011';
+      end if;
       continue;
     end if;
     if nullif(v_r ->> 'updated_at_esperado', '') is null then
@@ -565,6 +578,19 @@ begin
          or not exists (select 1 from public.laminas lm where lm.id = v_d.lamina_id and lm.activo) then
         raise exception 'decision_no_vigente: %', v_d.lamina_id using errcode = 'MD008';
       end if;
+      if v_l ->> 'resultado' = 'adoptada' and exists (
+        select 1
+          from public.proyeccion_lote_filas lf
+          join public.proyeccion_lotes l on l.id = lf.lote_id
+         where l.proyeccion_id = v_proy_id
+           and l.tipo = 'mesa'
+           and lf.objetivo = 'lamina'
+           and lf.decision_lamina_id = v_d.id
+           and lf.resultado in ('escrita', 'adoptada')
+           and not exists (select 1 from public.proyeccion_lotes r where r.deshace_lote_id = l.id)
+      ) then
+        raise exception 'cambio_concurrente: ya_adoptada %', v_d.lamina_id using errcode = 'MD007';
+      end if;
     end if;
   end loop;
 
@@ -649,6 +675,7 @@ begin
             elsif left(coalesce(v_a.nota, ''), 16) = 'Mesa de decisión' and v_a.decidido_por_id is not null and exists (
               select 1 from public.decisiones_lamina d
                where d.lamina_id = v_r ->> 'lamina_id'
+                 and d.anio = v_anio
                  and d.tipo = 'aprobacion'
                  and d.perfil_id = v_a.decidido_por_id
             ) then

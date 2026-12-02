@@ -1,12 +1,26 @@
 import { createHash } from "node:crypto";
 import { errorConCodigo, errorConDetalle } from "@/lib/api/respuestas";
+import { PLAZO_COLA_VENTA_MS, respuestaColaLlena, Semaforo } from "@/lib/direccion/semaforo";
 import { leerFilasConAnios, type ProyeccionDb } from "@/lib/proyeccion/consultas";
 import type { AnioDb, FilaConAnios } from "@/lib/proyeccion/persistencia";
-import { falla, listo, proyeccionOr404, type Salida } from "@/lib/proyeccion/servicio-base";
-import { aplicarDecisionMesa, leerEstadoLaminas, leerFotoDecision, leerLaminas, leerVersionesLamina, leerVinculos, type LaminaDb, type VinculoDb } from "./consultas";
+import { falla, listo, parametrosDe, proyeccionOr404, type Salida } from "@/lib/proyeccion/servicio-base";
+import {
+  aplicarDecisionMesa,
+  leerEstadoLaminas,
+  leerFotosDecisiones,
+  leerLaminas,
+  leerLoteMesa,
+  leerVersionesLaminas,
+  leerVinculos,
+  respuestaDecisionMesa,
+  type DecisionDb,
+  type LaminaDb,
+  type VinculoDb,
+} from "./consultas";
 import { aprobacionVigente, fotoDe } from "./decisiones";
 import {
   armarTandas,
+  bloquesDistintos,
   clasificarManual,
   claseLamina,
   diffConVigente,
@@ -15,10 +29,13 @@ import {
   payloadAdopcion,
   planLamina,
   registrosQueCambian,
+  registrosSinDecidir,
   traducirCodigoMesa,
   type ClaseLaminaEscritura,
   type CodigoRechazoMesa,
   type GmlLamina,
+  type ManualLamina,
+  type PlanLamina,
   type RegistroEscritura,
 } from "./escritura";
 import type { AdoptarCuerpo, SimularEscrituraCuerpo } from "./esquemas";
@@ -32,8 +49,8 @@ import { historialApi, leerEscrituras, type LoteMesaApi } from "./servicio-escri
  * aplica las reglas puras de `escritura.ts` y, al adoptar, llama `aplicar_decision_mesa` con un lote `mesa` de solo líneas de lámina.
  */
 
-const sha256 = (t: string): string => createHash("sha256").update(t, "utf8").digest("hex");
-const porTexto = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+export const sha256 = (t: string): string => createHash("sha256").update(t, "utf8").digest("hex");
+export const porTexto = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const MENSAJES_RECHAZO: Record<CodigoRechazoMesa, string> = {
   lamina_por_resolver: "mezcla GML de dos mundos sin resolver: divídela o marca el GML mal clasificado antes de escribirla.",
@@ -49,14 +66,32 @@ export type { LaminaPlanApi, PlanEscrituraApi };
 
 // ─── Hechos ───
 
-type Evaluada = {
+/** Lo que la escritura necesita de una lámina evaluada (además de lo que ve la pantalla). */
+export type Evaluada = {
   api: LaminaPlanApi;
   lectura: { id: string; updated_at_esperado: string }[];
   gml: { gml_id: string; filas: number }[];
   cambianPorGml: Map<string, number>;
+  /** Solo en las láminas con aprobación vigente (no en las escritas con una aprobación retirada). */
+  plan: PlanLamina | null;
+  registros: RegistroEscritura[];
+  manual: ManualLamina | null;
+  aprobacion: DecisionDb | null;
+  /** GML → huella de lo que se escribiría de ese GML (§3.2: cada tanda compara solo sus GML). */
+  huellaPorGml: Map<string, string>;
 };
 
-type Evaluacion = { p: ProyeccionDb; Y: number; laminas: Evaluada[] };
+export type Evaluacion = { p: ProyeccionDb; Y: number; laminas: Evaluada[] };
+
+/** Decisión 147: a lo sumo dos evaluaciones pesadas (simular, adoptar, escribir) a la vez en el proceso; las demás esperan 5 s o `503 lectura_lenta`. */
+export const semaforoEscritura = new Semaforo(2);
+export const MENSAJE_COLA_ESCRITURA = "Hay otras escrituras de la mesa en curso. No se escribió nada: vuelve a intentarlo en unos segundos.";
+
+const agregar = <K, V>(m: Map<K, V[]>, k: K, v: V): void => {
+  const lista = m.get(k);
+  if (lista) lista.push(v);
+  else m.set(k, [v]);
+};
 
 function registroDe(f: FilaConAnios, a: AnioDb): RegistroEscritura {
   const [, , , ag = ""] = f.clave.split("|");
@@ -83,7 +118,7 @@ function registroDe(f: FilaConAnios, a: AnioDb): RegistroEscritura {
   };
 }
 
-async function proyeccionEditable(id: string): Promise<Salida<ProyeccionDb>> {
+export async function proyeccionEditable(id: string): Promise<Salida<ProyeccionDb>> {
   const p = await proyeccionOr404(db(), id);
   if (p.respuesta) return p;
   if (p.data.estado !== "en_trabajo" || p.data.activo === false) return falla(errorConCodigo(MENSAJES_ESCRITURA.proyeccion_no_editable, 409, "proyeccion_no_editable"));
@@ -91,8 +126,22 @@ async function proyeccionEditable(id: string): Promise<Salida<ProyeccionDb>> {
   return p;
 }
 
-/** Evalúa las láminas pedidas (o todas las aprobadas) más las ya escritas en la proyección (§5.8). */
-async function evaluar(proyeccionId: string, pedidas: readonly string[] | "pendientes", actor: ActorMesa): Promise<Salida<Evaluacion>> {
+/** Huella de lo que se escribiría de un GML de una lámina: aprobación, y cada registro con objetivo (id, `updated_at` leído y cifra). */
+function huellaUnidad(laminaId: string, decisionId: string, gmlId: string, filas: number, regs: readonly RegistroEscritura[], objetivos: ReadonlyMap<string, number>): string {
+  const lista = regs
+    .filter((r) => r.gml_id === gmlId && objetivos.has(r.id))
+    .map((r) => [r.id, r.updated_at, objetivos.get(r.id) ?? 0, r.decidido, r.origen] as const)
+    .sort((a, b) => porTexto(a[0], b[0]));
+  return sha256(JSON.stringify(["unidad", laminaId, decisionId, gmlId, filas, lista]));
+}
+
+/**
+ * Evalúa las láminas pedidas (o todas las aprobadas). Con `incluirEscritas` (simular) suma las ya escritas en la proyección (§5.8), también las que
+ * se escribieron con una aprobación que después se retiró (salen rechazadas con `sin_aprobacion`, para que la vista previa lo diga). Versiones y fotos
+ * se leen en bloque (una ida por tanda de láminas, no una por lámina).
+ */
+export async function evaluar(proyeccionId: string, pedidas: readonly string[] | "pendientes", actor: ActorMesa, o: { incluirEscritas?: boolean } = {}): Promise<Salida<Evaluacion>> {
+  const incluirEscritas = o.incluirEscritas ?? true;
   const d = db();
   const p = await proyeccionEditable(proyeccionId);
   if (p.respuesta) return p;
@@ -112,7 +161,7 @@ async function evaluar(proyeccionId: string, pedidas: readonly string[] | "pendi
   for (const l of escrituras.data.lineas) {
     const dec = l.decisiones_lamina;
     if (!dec || dec.anio !== Y) continue;
-    lineasPorLamina.set(dec.lamina_id, [...(lineasPorLamina.get(dec.lamina_id) ?? []), { lote_id: l.lote_id, lamina_id: dec.lamina_id, decision_lamina_id: String(dec.version), resultado: l.resultado, created_at: l.created_at }]);
+    agregar(lineasPorLamina, dec.lamina_id, { lote_id: l.lote_id, lamina_id: dec.lamina_id, decision_lamina_id: String(dec.version), resultado: l.resultado, created_at: l.created_at });
   }
   const escritaCon = new Map<string, number>();
   for (const [lam, ls] of lineasPorLamina) {
@@ -120,12 +169,27 @@ async function evaluar(proyeccionId: string, pedidas: readonly string[] | "pendi
     if (e.decision_lamina_id !== null) escritaCon.set(lam, Number(e.decision_lamina_id));
   }
   const base = pedidas === "pendientes" ? [...conAprobacion] : pedidas;
-  const ids = [...new Set([...base, ...escritaCon.keys()])].filter((id) => activas.has(id) && conAprobacion.has(id)).sort(porTexto);
+  const todas = [...new Set([...base, ...(incluirEscritas ? escritaCon.keys() : [])])].filter((id) => activas.has(id)).sort(porTexto);
+  const ids = todas.filter((id) => conAprobacion.has(id));
+  const retiradas = todas.filter((id) => !conAprobacion.has(id) && escritaCon.has(id));
 
-  const vinc = await leerVinculos(d, ids);
+  const [vinc, versAll] = await Promise.all([leerVinculos(d, ids), leerVersionesLaminas(d, ids, Y)]);
   if (vinc.error) return fallaBase(vinc.error, "leer los GML de las láminas");
+  if (versAll.error) return fallaBase(versAll.error, "leer las versiones de las láminas");
   const vincPorLamina = new Map<string, VinculoDb[]>();
-  for (const v of vinc.data) vincPorLamina.set(v.lamina_id, [...(vincPorLamina.get(v.lamina_id) ?? []), v]);
+  for (const v of vinc.data) agregar(vincPorLamina, v.lamina_id, v);
+  const versPorLamina = new Map<string, DecisionDb[]>();
+  for (const v of versAll.data) agregar(versPorLamina, v.lamina_id, v);
+  const aprobaciones = new Map<string, { ap: NonNullable<ReturnType<typeof aprobacionVigente>>; db: DecisionDb }>();
+  for (const id of ids) {
+    const lista = (versPorLamina.get(id) ?? []).sort((a, b) => b.version - a.version);
+    const ap = aprobacionVigente(lista.map(versionDe));
+    const fila = ap ? lista.find((x) => x.id === ap.id) : undefined;
+    if (ap && fila && ap.d_cierre && ap.d_siguiente) aprobaciones.set(id, { ap, db: fila });
+  }
+  const fotos = await leerFotosDecisiones(d, [...aprobaciones.values()].map((x) => x.ap.id).sort(porTexto));
+  if (fotos.error) return fallaBase(fotos.error, "leer las fotos de las aprobaciones");
+
   const gmlIds = [...new Set(vinc.data.map((v) => v.gml_id))].sort(porTexto);
   const filas = gmlIds.length > 0 ? await leerFilasConAnios(d, p.data.id, { columnas: "decision", gmlIds, soloActivas: true }) : { data: [] as FilaConAnios[], error: null };
   if (filas.error) return fallaBase(filas.error, "leer las filas de la proyección");
@@ -135,24 +199,24 @@ async function evaluar(proyeccionId: string, pedidas: readonly string[] | "pendi
     filasPorGml.set(f.gml_id, (filasPorGml.get(f.gml_id) ?? 0) + 1);
     for (const a of f.proyeccion_fila_anios) {
       if (!a.activo || (a.anio !== Y && a.anio !== Y + 1)) continue;
-      regsPorGml.set(f.gml_id, [...(regsPorGml.get(f.gml_id) ?? []), registroDe(f, a)]);
+      agregar(regsPorGml, f.gml_id, registroDe(f, a));
     }
   }
   const nodos = new Map(ctx.data.maestros.nodos.map((n) => [n.id, n]));
+  const bloquesPy = parametrosDe(p.data.parametros).bloques;
+  const proyeccionBloques = bloquesPy[Y] && bloquesPy[Y + 1] ? { Y: bloquesPy[Y], Y1: bloquesPy[Y + 1] } : null;
+  const tiendasMesa = ctx.data.tiendas.tiendasPorAnio;
 
   const salida: Evaluada[] = [];
   for (const id of ids) {
     const lamina = activas.get(id);
-    if (!lamina) continue;
-    const vers = await leerVersionesLamina(d, id, Y);
-    if (vers.error) return fallaBase(vers.error, "leer las versiones de la lámina");
-    const versiones = vers.data.map(versionDe);
-    const ap = aprobacionVigente(versiones);
-    if (!ap || !ap.d_cierre || !ap.d_siguiente) continue;
-    const f = await leerFotoDecision(d, ap.id);
-    if (f.error) return fallaBase(f.error, "leer la foto de la aprobación");
-    const foto = fotoDe(f.data);
+    const x = aprobaciones.get(id);
+    if (!lamina || !x) continue;
+    const { ap } = x;
+    if (!ap.d_cierre || !ap.d_siguiente) continue;
+    const foto = fotoDe(fotos.data.get(ap.id) ?? null);
     if (!foto) return fallaInterna("leer la foto de la aprobación");
+    const versiones = (versPorLamina.get(id) ?? []).map(versionDe);
     const vs = vincPorLamina.get(id) ?? [];
     const gml: GmlLamina[] = vs.map((v) => ({
       gml_id: v.gml_id,
@@ -162,7 +226,8 @@ async function evaluar(proyeccionId: string, pedidas: readonly string[] | "pendi
       activo: v.activo && nodos.get(v.gml_id)?.activo !== false,
     }));
     const registros = gml.flatMap((g) => regsPorGml.get(g.gml_id) ?? []);
-    const plan = planLamina({
+    const distintosBloques = bloquesDistintos({ foto, bloques: ctx.data.tiendas.bloquesEscritura, tiendasMesa: { cierre: tiendasMesa.cierre, siguiente: tiendasMesa.siguiente, aperturas: tiendasMesa.aperturas }, proyeccion: proyeccionBloques });
+    const planCalculado = planLamina({
       lamina_id: id,
       bloques: ctx.data.tiendas.bloquesEscritura,
       gml,
@@ -172,19 +237,23 @@ async function evaluar(proyeccionId: string, pedidas: readonly string[] | "pendi
       registros,
       ajustesPosteriores: versiones.some((v) => v.tipo === "ajustes" && v.version > ap.version),
     });
-    const autores = new Set(vers.data.filter((x) => x.tipo === "aprobacion" && x.perfil_id).map((x) => x.perfil_id as string));
+    const plan: PlanLamina = distintosBloques && !planCalculado.rechazo ? { ...planCalculado, rechazo: "bloques_distintos", bloques: [], objetivos: new Map() } : planCalculado;
+    const autores = new Set((versPorLamina.get(id) ?? []).filter((v) => v.tipo === "aprobacion" && v.perfil_id).map((v) => v.perfil_id as string));
     const manual = clasificarManual(registros, plan.objetivos, actor.id, autores);
     const distintas = diffConVigente(registros, plan.objetivos);
     const cambian = registrosQueCambian(registros, plan.objetivos);
     const version = escritaCon.get(id) ?? null;
-    const clase = claseLamina({ plan, distintas: distintas.length, escritaCon: version === null ? null : String(version), vigenteId: String(ap.version) });
+    const clase = claseLamina({ plan, distintas: distintas.length, escritaCon: version === null ? null : String(version), vigenteId: String(ap.version), sinDecidir: registrosSinDecidir(registros, plan.objetivos) });
     const lectura = registros
       .filter((r) => plan.objetivos.has(r.id))
       .map((r) => ({ id: r.id, updated_at_esperado: r.updated_at }))
       .sort((a, b) => porTexto(a.id, b.id));
     const cambianPorGml = new Map<string, number>();
     for (const r of cambian) cambianPorGml.set(r.gml_id, (cambianPorGml.get(r.gml_id) ?? 0) + 1);
-    const huella = sha256(JSON.stringify([id, ap.id, clase, distintas.length, lectura.map((x) => [x.id, x.updated_at_esperado, plan.objetivos.get(x.id)])]));
+    const gmlLista = [...new Set(gml.map((g) => g.gml_id))].sort(porTexto).map((g) => ({ gml_id: g, filas: filasPorGml.get(g) ?? 0 }));
+    const huellaPorGml = new Map<string, string>();
+    for (const g of gmlLista) huellaPorGml.set(g.gml_id, huellaUnidad(id, ap.id, g.gml_id, g.filas, registros, plan.objetivos));
+    const huella = sha256(JSON.stringify([id, ap.id, clase, distintas.length, lectura.map((q) => [q.id, q.updated_at_esperado, plan.objetivos.get(q.id)])]));
     salida.push({
       api: {
         lamina_id: id,
@@ -202,32 +271,85 @@ async function evaluar(proyeccionId: string, pedidas: readonly string[] | "pendi
         omitida_manual_ajeno: actor.rol !== "admin" && manual.ajenas.length > 0,
         valor_siguiente: ap.d_siguiente.valor,
         huella,
+        unidades: plan.rechazo ? [] : gmlLista.filter((g) => (cambianPorGml.get(g.gml_id) ?? 0) > 0).map((g) => ({ lamina_id: id, gml_id: g.gml_id, registros: cambianPorGml.get(g.gml_id) ?? 0, huella: huellaPorGml.get(g.gml_id) ?? "" })),
       },
       lectura,
-      gml: [...new Set(gml.map((g) => g.gml_id))].sort(porTexto).map((g) => ({ gml_id: g, filas: filasPorGml.get(g) ?? 0 })),
+      gml: gmlLista,
       cambianPorGml,
+      plan,
+      registros,
+      manual,
+      aprobacion: x.db,
+      huellaPorGml,
     });
   }
+  // Escritas con una aprobación que se retiró después: siguen en la proyección con una decisión que ya no es vigente (se avisa, no se reescriben).
+  for (const id of retiradas) {
+    const lamina = activas.get(id);
+    if (!lamina) continue;
+    const version = escritaCon.get(id) ?? null;
+    salida.push({
+      api: {
+        lamina_id: id,
+        titulo: lamina.titulo,
+        clase: "rechazada",
+        decision_id: "",
+        version: version ?? 0,
+        escrita_con_version: version,
+        rechazo: { codigo: "sin_aprobacion", mensaje: `${lamina.titulo}: está escrita en esta proyección con una aprobación que después se retiró. Apruébala de nuevo o deshaz esa escritura.` },
+        avisos: [],
+        bloques: [],
+        registros_a_escribir: 0,
+        filas_distintas: 0,
+        manual: { propias: 0, mesa_copiada: 0, ajenas: [] },
+        omitida_manual_ajeno: false,
+        valor_siguiente: 0,
+        huella: sha256(JSON.stringify([id, "retirada", version])),
+        unidades: [],
+      },
+      lectura: [],
+      gml: [],
+      cambianPorGml: new Map(),
+      plan: null,
+      registros: [],
+      manual: null,
+      aprobacion: null,
+      huellaPorGml: new Map(),
+    });
+  }
+  salida.sort((a, b) => porTexto(a.api.lamina_id, b.api.lamina_id));
   return listo({ p: p.data, Y, laminas: salida });
 }
 
-const huellaDe = (ls: readonly Pick<LaminaPlanApi, "huella">[]): string => sha256(ls.map((l) => l.huella).sort().join("|"));
+export const huellaDe = (ls: readonly Pick<LaminaPlanApi, "huella">[]): string => sha256(ls.map((l) => l.huella).sort().join("|"));
+
+/** Corre una evaluación pesada con permiso del semáforo (decisión 147): sin cupo en 5 s, `503 lectura_lenta`. */
+export async function conCupo<T>(f: () => Promise<Salida<T>>): Promise<Salida<T>> {
+  const r = await semaforoEscritura.conPermiso(PLAZO_COLA_VENTA_MS, f);
+  if (!r.cupo) return falla(respuestaColaLlena(MENSAJE_COLA_ESCRITURA));
+  return r.valor;
+}
 
 export async function simularEscritura(cuerpo: SimularEscrituraCuerpo, actor: ActorMesa): Promise<Salida<PlanEscrituraApi>> {
-  const e = await evaluar(cuerpo.proyeccion_id, cuerpo.laminas, actor);
+  const e = await conCupo(() => evaluar(cuerpo.proyeccion_id, cuerpo.laminas, actor));
   if (e.respuesta) return e;
   const laminas = e.data.laminas.map((x) => x.api);
   const resumen: Record<ClaseLaminaEscritura, number> = { nueva: 0, cambiada: 0, sin_cambios: 0, adoptable: 0, deriva: 0, rechazada: 0 };
   for (const l of laminas) resumen[l.clase]++;
   const aEscribir = e.data.laminas.filter((x) => (x.api.clase === "nueva" || x.api.clase === "cambiada") && !x.api.omitida_manual_ajeno);
   const t = armarTandas(aEscribir.flatMap((x) => [...x.cambianPorGml].sort((a, b) => porTexto(a[0], b[0])).map(([gml_id, registros]) => ({ lamina_id: x.api.lamina_id, gml_id, registros }))));
+  const huellaDeUnidad = new Map(e.data.laminas.flatMap((x) => [...x.huellaPorGml].map(([g, h]) => [`${x.api.lamina_id}#${g}`, h] as const)));
   const adoptables = laminas.filter((l) => l.clase === "adoptable");
   return listo({
     proyeccion: { id: e.data.p.id, nombre: e.data.p.nombre, calculado_at: e.data.p.calculado_at },
     anio: e.data.Y,
     laminas,
     resumen,
-    tandas: t.tandas.map((x) => ({ laminas: [...new Set(x.unidades.map((u) => u.lamina_id))], registros: x.registros, unidades: x.unidades.map((u) => ({ ...u })) })),
+    tandas: t.tandas.map((x) => ({
+      laminas: [...new Set(x.unidades.map((u) => u.lamina_id))],
+      registros: x.registros,
+      unidades: x.unidades.map((u) => ({ ...u, huella: huellaDeUnidad.get(`${u.lamina_id}#${u.gml_id}`) ?? "" })),
+    })),
     excede: t.excede,
     huella_simulacion: huellaDe(laminas),
     huella_adopcion: adoptables.length > 0 ? huellaDe(adoptables) : null,
@@ -235,13 +357,31 @@ export async function simularEscritura(cuerpo: SimularEscrituraCuerpo, actor: Ac
   });
 }
 
+/** Reintento con el mismo `lote_id`: lo guardado (`200 repetido`) si el cuerpo es el mismo; `409 lote_ajeno` si no; `null` si el lote no existe. */
+export async function loteRepetido(loteId: string, proyeccionId: string, huellaCuerpo: string): Promise<Salida<Record<string, unknown> | null>> {
+  const d = db();
+  const previo = await leerLoteMesa(d, loteId);
+  if (previo.error) return fallaBase(previo.error, "leer el lote");
+  if (!previo.data) return listo(null);
+  if (previo.data.proyeccion_id !== proyeccionId || previo.data.huella_cuerpo !== huellaCuerpo) return falla(errorConCodigo(MENSAJES_ESCRITURA.lote_ajeno, 409, "lote_ajeno"));
+  const r = await respuestaDecisionMesa(d, loteId);
+  if (r.error) return fallaBase(r.error, "leer el lote guardado");
+  if (!r.data) return fallaInterna("leer el lote guardado");
+  return listo(r.data);
+}
+
 /**
  * §5.9: un lote `mesa` con SOLO líneas de lámina `adoptada` (ningún registro cambia; la base comprueba que los registros comparados siguen con el
  * `updated_at` leído). Todas las láminas deben seguir adoptables y con la decisión que se vio; `huella_simulacion` = `huella_adopcion` de la vista previa.
+ * Un reintento con el mismo `lote_id` y el mismo cuerpo devuelve lo guardado (`200`) ANTES de evaluar (tras adoptar, la lámina ya no es adoptable).
  */
 export async function adoptarLaminas(cuerpo: AdoptarCuerpo, actor: ActorMesa): Promise<Salida<{ status: 200 | 201; resultado: Record<string, unknown> }>> {
   const pedidas = [...new Set(cuerpo.laminas.map((l) => l.lamina_id))].sort(porTexto);
-  const e = await evaluar(cuerpo.proyeccion_id, pedidas, actor);
+  const huellaCuerpo = sha256(JSON.stringify(["adoptar", cuerpo.lote_id, cuerpo.confirmacion_id, cuerpo.proyeccion_id, cuerpo.huella_simulacion, pedidas]));
+  const previo = await loteRepetido(cuerpo.lote_id, cuerpo.proyeccion_id, huellaCuerpo);
+  if (previo.respuesta) return previo;
+  if (previo.data) return listo({ status: 200, resultado: previo.data });
+  const e = await conCupo(() => evaluar(cuerpo.proyeccion_id, pedidas, actor, { incluirEscritas: false }));
   if (e.respuesta) return e;
   const porId = new Map(e.data.laminas.map((x) => [x.api.lamina_id, x]));
   const elegidas: Evaluada[] = [];
@@ -253,7 +393,6 @@ export async function adoptarLaminas(cuerpo: AdoptarCuerpo, actor: ActorMesa): P
     elegidas.push(x);
   }
   if (huellaDe(elegidas.map((x) => x.api)) !== cuerpo.huella_simulacion) return falla(errorConCodigo(MENSAJES_ESCRITURA.simulacion_distinta, 409, "simulacion_distinta"));
-  const huellaCuerpo = sha256(JSON.stringify(["adoptar", cuerpo.lote_id, cuerpo.confirmacion_id, cuerpo.proyeccion_id, cuerpo.huella_simulacion, pedidas]));
   const payload = payloadAdopcion({
     lote_id: cuerpo.lote_id,
     confirmacion_id: cuerpo.confirmacion_id,
