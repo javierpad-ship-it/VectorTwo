@@ -410,18 +410,21 @@ export async function leerLotesDeDecision(db: Db, ids: readonly string[]): Promi
   return { data: salida, error: null };
 }
 
+/** Lo que M7 lee de una línea aplicada de un lote: su `fuente` y, en los lotes de la mesa (07j E2), la aprobación de la lámina escrita. */
+export type LineaDeLote = { fuente: string; decision_lamina_id: string | null };
+
 /**
- * La `fuente` (`ia` / `metodo`) de las líneas APLICADAS de los lotes para unas filas: `${lote_id}#${fila_id}#${anio}` → `fuente`. Se pide por `fila_id` (en tandas, paginado):
- * una fila aparece en pocos lotes.
+ * La `fuente` (`ia` / `metodo` / `mesa`) y la `decision_lamina_id` (mesa) de las líneas APLICADAS de los lotes para unas filas:
+ * `${lote_id}#${fila_id}#${anio}` → línea. Se pide por `fila_id` (en tandas, paginado): una fila aparece en pocos lotes.
  */
-export async function leerFuentesDeLote(db: Db, filaIds: readonly string[]): Promise<Resultado<Map<string, string>>> {
-  const salida = new Map<string, string>();
+export async function leerFuentesDeLote(db: Db, filaIds: readonly string[]): Promise<Resultado<Map<string, LineaDeLote>>> {
+  const salida = new Map<string, LineaDeLote>();
   for (const tanda of enTandas([...filaIds], TANDA_IN)) {
-    const r = await leerTodo<{ id: string; lote_id: string; fila_id: string | null; anio: number; fuente: string }>((d, h) =>
-      db.from("proyeccion_lote_filas").select("id, lote_id, fila_id, anio, fuente").in("fila_id", tanda).eq("resultado", "aplicada").order("id").range(d, h)
+    const r = await leerTodo<{ id: string; lote_id: string; fila_id: string | null; anio: number; fuente: string; decision_lamina_id: string | null }>((d, h) =>
+      db.from("proyeccion_lote_filas").select("id, lote_id, fila_id, anio, fuente, decision_lamina_id").in("fila_id", tanda).eq("resultado", "aplicada").order("id").range(d, h)
     );
     if (r.error) return { data: salida, error: r.error };
-    for (const x of r.data) if (x.fila_id) salida.set(`${x.lote_id}#${x.fila_id}#${x.anio}`, x.fuente);
+    for (const x of r.data) if (x.fila_id) salida.set(`${x.lote_id}#${x.fila_id}#${x.anio}`, { fuente: x.fuente, decision_lamina_id: x.decision_lamina_id ?? null });
   }
   return { data: salida, error: null };
 }

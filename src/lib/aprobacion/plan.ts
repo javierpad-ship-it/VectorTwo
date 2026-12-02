@@ -231,7 +231,13 @@ export type EntradaPlan = {
   gms: ReadonlyMap<string, GMPlan>;
   /** `ia_propuestas_filas` que citan los ítems de IA. */
   propuestasFila: ReadonlyMap<string, PropuestaFilaRef>;
+  /** 07j E2 (R30): lotes `mesa` de la proyección. Un registro escrito por la mesa no es reaprobable. */
+  lotesMesa?: ReadonlySet<string>;
 };
+
+/** R30: ¿el registro lo escribió un lote de la mesa de decisión? «Reaprobar» lo deja fuera. */
+export const escritoPorMesa = (decisionLoteId: string | null | undefined, lotesMesa: ReadonlySet<string> | undefined): boolean =>
+  !!decisionLoteId && !!lotesMesa && lotesMesa.has(decisionLoteId);
 
 function planificarItem(item: ItemLote, e: EntradaPlan): FilaPlanificada {
   const f = e.filas.get(item.fila_id);
@@ -268,6 +274,7 @@ function planificarItem(item: ItemLote, e: EntradaPlan): FilaPlanificada {
     if (f.motivo_cierre === null) return rechazo("no_bloquea_cierre");
   } else {
     if (reg.decision_lote_id === null || reg.decidido === null) return rechazo("no_reaprobable", reg.decidido);
+    if (escritoPorMesa(reg.decision_lote_id, e.lotesMesa)) return rechazo("no_reaprobable", reg.decidido);
     if (item.decidido_esperado !== reg.decidido) return rechazo("cambiada_despues", reg.decidido);
   }
   // Ficha 07h §8.1 c (RP8): ninguna fila con `revision_cola_larga` entra en «Aprobar» ni en «Reaprobar», sea cual sea la fuente pedida.

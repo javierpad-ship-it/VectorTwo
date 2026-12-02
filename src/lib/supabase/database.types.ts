@@ -21,6 +21,12 @@
  * (`{ cargas, claves, grupos, u }`, ficha 07i 2.3). `devolver_cola_larga` cambia de cuerpo (S1 y S2) pero no de firma. Nada del
  * `database.types.ts` del stash de «reaceptar» (abandonada). Al aplicarla en `Vector2`, compararlos con `generate_typescript_types`.
  *
+ * Actualizados A MANO el 2026-12-02 con la 0046 (M7 07j E2, `0.22.2 · M7 m`: escritura de la mesa), sin el generador (la 0046 se
+ * valido en local y la aplica el coordinador en `Vector2`): `proyeccion_lote_filas.objetivo` (text null), `tienda_id` (uuid null, FK a
+ * `tiendas`) y `decision_lamina_id` (uuid null, FK a `decisiones_lamina`), con sus `Relationships`, y las funciones
+ * `aplicar_decision_mesa(p) -> Json` y `respuesta_decision_mesa(p_lote_id, p_repetido) -> Json`. `tablero_proyeccion` cambia de cuerpo
+ * (clase `mesa`), no de firma. Comprobado con `tests/integracion/deriva-tipos.int.test.ts` contra la base local migrada.
+ *
  * Actualizados A MANO el 2026-11-24 con la 0042 (M7 07h, entrega previa 0.20.0 · M7 i: devolver la cola larga heredada), sin el
  * generador (la 0042 se valido en local y la aplica el coordinador en `Vector2` despues de revisarla): `proyeccion_lote_filas.anterior`
  * (jsonb null), `proyeccion_lotes.deshace_lote_id` (uuid null, FK restrict a `proyeccion_lotes`, en `Relationships`) y la funcion
@@ -4306,14 +4312,17 @@ export type Database = {
           anterior: Json | null;
           created_at: string;
           decidido_anterior: number | null;
+          decision_lamina_id: string | null;
           fila_clave: string;
           fila_id: string | null;
           fuente: string;
           gm_clave: string;
           id: string;
           lote_id: string;
+          objetivo: string | null;
           propuesta_fila_id: string | null;
           resultado: string;
+          tienda_id: string | null;
           valor: number | null;
           valor_actual: number | null;
           valor_esperado: number | null;
@@ -4323,14 +4332,17 @@ export type Database = {
           anterior?: Json | null;
           created_at?: string;
           decidido_anterior?: number | null;
+          decision_lamina_id?: string | null;
           fila_clave: string;
           fila_id?: string | null;
           fuente: string;
           gm_clave: string;
           id?: string;
           lote_id: string;
+          objetivo?: string | null;
           propuesta_fila_id?: string | null;
           resultado: string;
+          tienda_id?: string | null;
           valor?: number | null;
           valor_actual?: number | null;
           valor_esperado?: number | null;
@@ -4340,19 +4352,29 @@ export type Database = {
           anterior?: Json | null;
           created_at?: string;
           decidido_anterior?: number | null;
+          decision_lamina_id?: string | null;
           fila_clave?: string;
           fila_id?: string | null;
           fuente?: string;
           gm_clave?: string;
           id?: string;
           lote_id?: string;
+          objetivo?: string | null;
           propuesta_fila_id?: string | null;
           resultado?: string;
+          tienda_id?: string | null;
           valor?: number | null;
           valor_actual?: number | null;
           valor_esperado?: number | null;
         };
         Relationships: [
+          {
+            foreignKeyName: "proyeccion_lote_filas_decision_lamina_id_fkey";
+            columns: ["decision_lamina_id"];
+            isOneToOne: false;
+            referencedRelation: "decisiones_lamina";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "proyeccion_lote_filas_fila_id_fkey";
             columns: ["fila_id"];
@@ -4372,6 +4394,13 @@ export type Database = {
             columns: ["propuesta_fila_id"];
             isOneToOne: false;
             referencedRelation: "ia_propuestas_filas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "proyeccion_lote_filas_tienda_id_fkey";
+            columns: ["tienda_id"];
+            isOneToOne: false;
+            referencedRelation: "tiendas";
             referencedColumns: ["id"];
           },
         ];
@@ -4595,6 +4624,7 @@ export type Database = {
           cerrada_at: string | null;
           cerrada_por_id: string | null;
           cerrada_por_nombre: string | null;
+          copiada_de_id: string | null;
           created_at: string;
           estado: string;
           hasta_periodo: string;
@@ -4616,6 +4646,7 @@ export type Database = {
           cerrada_at?: string | null;
           cerrada_por_id?: string | null;
           cerrada_por_nombre?: string | null;
+          copiada_de_id?: string | null;
           created_at?: string;
           estado?: string;
           hasta_periodo: string;
@@ -4637,6 +4668,7 @@ export type Database = {
           cerrada_at?: string | null;
           cerrada_por_id?: string | null;
           cerrada_por_nombre?: string | null;
+          copiada_de_id?: string | null;
           created_at?: string;
           estado?: string;
           hasta_periodo?: string;
@@ -4656,6 +4688,13 @@ export type Database = {
             columns: ["cerrada_por_id"];
             isOneToOne: false;
             referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "proyecciones_copiada_de_id_fkey";
+            columns: ["copiada_de_id"];
+            isOneToOne: false;
+            referencedRelation: "proyecciones";
             referencedColumns: ["id"];
           },
           {
@@ -5639,9 +5678,22 @@ export type Database = {
         };
         Returns: Json;
       };
+      aplicar_decision_mesa: {
+        Args: {
+          p: Json;
+        };
+        Returns: Json;
+      };
       aplicar_lote_proyeccion: {
         Args: {
           p: Json;
+        };
+        Returns: Json;
+      };
+      respuesta_decision_mesa: {
+        Args: {
+          p_lote_id: string;
+          p_repetido: boolean;
         };
         Returns: Json;
       };

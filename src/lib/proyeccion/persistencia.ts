@@ -10,6 +10,7 @@ import {
   type CurvaOrigen,
   type DecisionIaApi,
   type DecisionLoteApi,
+  type DecisionMesaApi,
   type DecisionPrevia,
   type DecisionTiendaPrevia,
   type FilaApi,
@@ -263,19 +264,34 @@ export function payloadAnioRecalculo(filaId: string, r: RegistroModelo): TablesU
 /** El lote que dejó cada registro decidido en bloque: `proyeccion_fila_anios.id` → su `DecisionLoteApi`. Un lote que no se encontró deja el registro fuera. */
 export type LoteDeDecision = { id: string; tipo: string; created_at: string; usuario_nombre: string | null };
 
+/** Lo que dejó el `decidido` de un registro: un lote de aprobación en bloque (07g) o una escritura de la mesa (07j E2, `lamina_id`). */
+export type DecisionDeLote = DecisionLoteApi | DecisionMesaApi;
+export const esDecisionMesa = (d: DecisionDeLote): d is DecisionMesaApi => "lamina_id" in d;
+
+/** La lámina y la versión de cada aprobación escrita por la mesa (`decision_lamina_id` → …). */
+export type LaminaDeDecision = { lamina_id: string; titulo: string | null; version: number };
+
 export function decisionesLoteDeFilas(
   filas: readonly FilaConAnios[],
   lotes: ReadonlyMap<string, LoteDeDecision>,
-  /** `${lote_id}#${fila_id}#${anio}` → `fuente` de la línea aplicada del lote. */
-  fuentes: ReadonlyMap<string, string>
-): Map<string, DecisionLoteApi> {
-  const m = new Map<string, DecisionLoteApi>();
+  /** `${lote_id}#${fila_id}#${anio}` → la línea aplicada del lote (su `fuente` y, en la mesa, su `decision_lamina_id`). */
+  lineas: ReadonlyMap<string, { fuente: string; decision_lamina_id: string | null }>,
+  laminas: ReadonlyMap<string, LaminaDeDecision> = new Map()
+): Map<string, DecisionDeLote> {
+  const m = new Map<string, DecisionDeLote>();
   for (const f of filas) {
     for (const a of f.proyeccion_fila_anios ?? []) {
       const loteId = a.decision_lote_id;
       const lote = loteId ? lotes.get(loteId) : undefined;
       if (!loteId || !lote) continue;
-      const fuente = fuentes.get(`${loteId}#${a.fila_id}#${a.anio}`);
+      const linea = lineas.get(`${loteId}#${a.fila_id}#${a.anio}`);
+      if (lote.tipo === "mesa") {
+        const lam = linea?.decision_lamina_id ? laminas.get(linea.decision_lamina_id) : undefined;
+        if (!lam) continue;
+        m.set(a.id, { lote_id: loteId, created_at: lote.created_at, usuario_nombre: lote.usuario_nombre, lamina_id: lam.lamina_id, lamina_titulo: lam.titulo, version: lam.version });
+        continue;
+      }
+      const fuente = linea?.fuente;
       m.set(a.id, {
         lote_id: loteId,
         tipo: lote.tipo === "reaprobar" || lote.tipo === "revertir" ? lote.tipo : "aprobar",
@@ -288,6 +304,19 @@ export function decisionesLoteDeFilas(
   return m;
 }
 
+/** Las `decision_lamina_id` de las líneas de los lotes `mesa` que dejaron alguna cifra vigente (para leer su lámina). */
+export function decisionesMesaDeFilas(filas: readonly FilaConAnios[], lotes: ReadonlyMap<string, LoteDeDecision>, lineas: ReadonlyMap<string, { decision_lamina_id: string | null }>): string[] {
+  const ids = new Set<string>();
+  for (const f of filas)
+    for (const a of f.proyeccion_fila_anios ?? []) {
+      const loteId = a.decision_lote_id;
+      if (!loteId || lotes.get(loteId)?.tipo !== "mesa") continue;
+      const d = lineas.get(`${loteId}#${a.fila_id}#${a.anio}`)?.decision_lamina_id;
+      if (d) ids.add(d);
+    }
+  return [...ids].sort();
+}
+
 /** Los ids de lote (`decision_lote_id`) que llevan las filas, sin repetir: lo único que se le pide a las tablas de lotes. */
 export function lotesDeDecisiones(filas: readonly FilaConAnios[]): string[] {
   return [...new Set(filas.flatMap((f) => (f.proyeccion_fila_anios ?? []).flatMap((a) => (a.decision_lote_id ? [a.decision_lote_id] : []))))];
@@ -297,6 +326,19 @@ export function lotesDeDecisiones(filas: readonly FilaConAnios[]): string[] {
  * Las trazas de «Aceptar IA» de una proyección (`${clave}#${anio}` → `decision_ia_fila_id`): lo que `copiar_de` lleva a la proyección nueva. Solo
  * los registros con traza; la traza apunta a la propuesta original (`ia_propuestas_filas`, que no pertenece a ninguna proyección).
  */
+/**
+ * 07j E2 (recheck de QA, H1): al copiar las decisiones (`copiar_de`), quién firmó cada una en la proyección de origen: `${clave}#${anio}` →
+ * `decidido_por_id` de los registros decididos, y `${tienda_id}#${anio}` → el de los totales de tienda decididos. La copia conserva la firma completa
+ * (`decidido_por_id` con `decidido_por_nombre` y `decidido_at`); sin ella, lo que la mesa escribió en el origen no se reconoce como `mesa_copiada`.
+ */
+export function autoresDecisionDe(filas: readonly FilaConAnios[], tiendas: readonly Pick<TiendaPyDb, "tienda_id" | "anio" | "decidido" | "decidido_por_id">[]): { filas: Map<string, string>; tiendas: Map<string, string> } {
+  const f = new Map<string, string>();
+  for (const x of filas) for (const a of x.proyeccion_fila_anios ?? []) if (a.decidido !== null && a.decidido_por_id) f.set(`${x.clave}#${a.anio}`, a.decidido_por_id);
+  const t = new Map<string, string>();
+  for (const x of tiendas) if (x.decidido !== null && x.decidido_por_id) t.set(`${x.tienda_id}#${x.anio}`, x.decidido_por_id);
+  return { filas: f, tiendas: t };
+}
+
 export function trazasIaDe(filas: readonly FilaConAnios[]): Map<string, string> {
   const m = new Map<string, string>();
   for (const f of filas) for (const a of f.proyeccion_fila_anios ?? []) if (a.decision_ia_fila_id) m.set(`${f.clave}#${a.anio}`, a.decision_ia_fila_id);
@@ -379,7 +421,8 @@ export function payloadTiendaCalculo(proyeccionId: string, t: TiendaModelo, solo
 }
 
 /** Tienda con su decisión y su rampa (al copiar las decisiones de otra proyección). */
-export function payloadTiendaDecision(proyeccionId: string, t: TiendaModelo): TablesInsert<"proyeccion_tiendas"> {
+/** `decididoPorId`: `undefined` no escribe la columna; con una cifra decidida, el id (o `null`); sin cifra decidida siempre `null`. */
+export function payloadTiendaDecision(proyeccionId: string, t: TiendaModelo, decididoPorId?: string | null): TablesInsert<"proyeccion_tiendas"> {
   return {
     ...payloadTiendaCalculo(proyeccionId, t, false),
     decidido: t.decidido,
@@ -388,6 +431,7 @@ export function payloadTiendaDecision(proyeccionId: string, t: TiendaModelo): Ta
     nota: t.nota,
     decidido_at: t.decidido_at,
     decidido_por_nombre: t.decidido_por_nombre,
+    ...(decididoPorId === undefined ? {} : { decidido_por_id: t.decidido === null ? null : decididoPorId }),
   };
 }
 
@@ -492,23 +536,26 @@ export function aAniosApi(
   anioEnCurso: number,
   crecimientoDe?: CrecimientoDeApi,
   decisionesIa?: ReadonlyMap<string, DecisionIaApi>,
-  decisionesLote?: ReadonlyMap<string, DecisionLoteApi>
+  decisionesLote?: ReadonlyMap<string, DecisionDeLote>
 ): AnioFilaApi[] {
-  return modelo.registros.map((r) =>
-    conCamposBrutos(
+  return modelo.registros.map((r) => {
+    const deLote = decisionesLote && r.id !== undefined ? decisionesLote.get(r.id) : undefined;
+    return conCamposBrutos(
       {
         ...aAnioApi(r),
         cola_larga: modelo.tienda_id === null && r.anio === anioEnCurso ? (modelo.historico?.cola_larga ?? null) : null,
         // 07e: con las decisiones de IA leídas (aunque sea un mapa vacío) cada registro dice si salió de «Aceptar IA»; sin ellas el campo no existe.
         ...(decisionesIa ? { decision_ia: (r.id !== undefined ? decisionesIa.get(r.id) : undefined) ?? null } : {}),
-        // 07g: igual con el lote de aprobación en bloque que dejó la cifra decidida.
-        ...(decisionesLote ? { decision_lote: (r.id !== undefined ? decisionesLote.get(r.id) : undefined) ?? null } : {}),
+        // 07g: igual con el lote de aprobación en bloque que dejó la cifra decidida; 07j E2: o con la escritura de la mesa (`decision_mesa`).
+        ...(decisionesLote
+          ? { decision_lote: deLote && !esDecisionMesa(deLote) ? deLote : null, decision_mesa: deLote && esDecisionMesa(deLote) ? deLote : null }
+          : {}),
       },
       modelo,
       anioEnCurso,
       crecimientoDe
-    )
-  );
+    );
+  });
 }
 
 /** Posición de la agrupación de marca en el catálogo (las que no están, al final). */
@@ -577,7 +624,7 @@ export function aFilaApi(
   anioEnCurso: number,
   crecimientoDe?: CrecimientoDeApi,
   decisionesIa?: ReadonlyMap<string, DecisionIaApi>,
-  decisionesLote?: ReadonlyMap<string, DecisionLoteApi>
+  decisionesLote?: ReadonlyMap<string, DecisionDeLote>
 ): FilaApi | null {
   const n = nombresDe(f, c);
   if (!n) return null;

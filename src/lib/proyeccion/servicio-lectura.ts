@@ -5,13 +5,29 @@ import { leerFilaCompleta, leerFilasConAnios, leerFuentesDeLote, leerLotesDeDeci
 import { claveTiendaAnio, filasTiendaDeLinea, marcasDeFilaApi, marcasQueNecesitanNombre, resumenFilasDeTienda } from "./apertura-linea";
 import { baseDeAnio, crecimientoDeGMDeFoto, filtrarFilas, indiceDeLineas, armarMatriz, type FilaPlana } from "./matriz";
 import { armarMensual } from "./mensual";
-import { aAniosApi, aFilaApi, aFilaModelo, aFilaPlana, decisionesIaDeFilas, decisionesLoteDeFilas, lotesDeDecisiones, ordenMarcaDe, propuestasFilaDeTrazas, type Catalogo, type FilaConAnios } from "./persistencia";
+import { leerLaminasDeDecisiones } from "@/lib/mesa/consultas";
+import {
+  aAniosApi,
+  aFilaApi,
+  aFilaModelo,
+  aFilaPlana,
+  decisionesIaDeFilas,
+  decisionesLoteDeFilas,
+  decisionesMesaDeFilas,
+  lotesDeDecisiones,
+  ordenMarcaDe,
+  propuestasFilaDeTrazas,
+  type Catalogo,
+  type DecisionDeLote,
+  type FilaConAnios,
+  type LaminaDeDecision,
+} from "./persistencia";
 import { enTandas, TANDA_IN } from "@/lib/arbol/importar";
 import { aTiendaApi, cargarMatriz, crecimientoParaApi, falla, fallaDb, fallaMensaje, kDe, listo, parametrosDe, proyeccionOr404, type Db, type Salida } from "./servicio-base";
 import { fraccionDeTienda } from "./decision";
 import type { CrecimientoDeApi } from "./persistencia";
 import type { ProyeccionDb } from "./consultas";
-import type { DecisionIaApi, DecisionLoteApi, FiltroMatrizApi, HistoricoFila, FilaDetalleApi, MarcasDeFilaApi, OrigenComposicion, RespuestaLineasApi, TiendaLineaApi, TiendaLineaBaseApi, RespuestaMatrizApi, RespuestaMensualApi, RespuestaFilasTiendaApi, RespuestaTiendasApi, ResumenProyeccion } from "./tipos";
+import type { DecisionIaApi, FiltroMatrizApi, HistoricoFila, FilaDetalleApi, MarcasDeFilaApi, OrigenComposicion, RespuestaLineasApi, TiendaLineaApi, TiendaLineaBaseApi, RespuestaMatrizApi, RespuestaMensualApi, RespuestaFilasTiendaApi, RespuestaTiendasApi, ResumenProyeccion } from "./tipos";
 import { UMBRAL_COLA_LARGA } from "./tipos";
 
 /**
@@ -70,15 +86,23 @@ export async function leerDecisionesIa(d: Db, filas: readonly FilaConAnios[]): P
  * 07g: qué lote de aprobación en bloque dejó la cifra decidida de cada registro (`decision_lote_id`), SOLO para mostrar («En bloque · IA»). Igual que la traza de IA:
  * lee únicamente por los ids que las filas ya traen, así que sin ninguna aprobación en bloque no toca ninguna tabla de lotes. Devuelve `registro → DecisionLoteApi`.
  */
-export async function leerDecisionesLote(d: Db, filas: readonly FilaConAnios[]): Promise<Salida<Map<string, DecisionLoteApi>>> {
+export async function leerDecisionesLote(d: Db, filas: readonly FilaConAnios[]): Promise<Salida<Map<string, DecisionDeLote>>> {
   const ids = lotesDeDecisiones(filas);
-  if (ids.length === 0) return listo(new Map<string, DecisionLoteApi>());
+  if (ids.length === 0) return listo(new Map<string, DecisionDeLote>());
   const lotes = await leerLotesDeDecision(d, ids);
   if (lotes.error) return fallaDb(lotes.error, "proyección: leer el lote de aprobación");
   const conLote = filas.filter((f) => (f.proyeccion_fila_anios ?? []).some((a) => a.decision_lote_id));
   const fuentes = await leerFuentesDeLote(d, conLote.map((f) => f.id));
   if (fuentes.error) return fallaDb(fuentes.error, "proyección: leer las líneas del lote de aprobación");
-  return listo(decisionesLoteDeFilas(filas, lotes.data, fuentes.data));
+  // 07j E2: los registros que dejó la mesa traen su lámina (Badge «Mesa · lámina»); solo se lee si hay alguno.
+  const decisionesMesa = decisionesMesaDeFilas(filas, lotes.data, fuentes.data);
+  let laminas = new Map<string, LaminaDeDecision>();
+  if (decisionesMesa.length > 0) {
+    const l = await leerLaminasDeDecisiones(d, decisionesMesa);
+    if (l.error) return fallaDb(l.error, "proyección: leer la lámina de la mesa");
+    laminas = l.data;
+  }
+  return listo(decisionesLoteDeFilas(filas, lotes.data, fuentes.data, laminas));
 }
 
 const sinAcentos = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

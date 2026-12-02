@@ -201,27 +201,53 @@ export type EditarLaminaCuerpo = z.infer<typeof editarLaminaSchema>;
 
 // ─── Escritura (E2: se fijan aquí para que la pantalla conozca el contrato) ───
 
-export const simularEscrituraSchema = z.strictObject({ proyeccion_id: uuid, laminas: z.union([z.literal("pendientes"), z.array(slugLamina).min(1).max(250)]) }, estricto);
+/**
+ * Láminas en «Deriva» (escritas con la aprobación vigente y cambiadas después en Por línea) que quien escribe marca para reescribir (ficha §4.7.1 y
+ * §5.8). Lo puede marcar un planner: sobrescribir cifras fijadas a mano por OTRA persona sigue siendo de admin ([D4]). Sin repetidos, hasta 250.
+ */
+const incluirDeriva = z
+  .array(slugLamina)
+  .max(250)
+  .refine((ls) => new Set(ls).size === ls.length, { message: "Una lámina aparece dos veces en «incluir_deriva»." })
+  .default([]);
+export const simularEscrituraSchema = z.strictObject(
+  { proyeccion_id: uuid, laminas: z.union([z.literal("pendientes"), z.array(slugLamina).min(1).max(250)]), incluir_deriva: incluirDeriva },
+  estricto
+);
 export const escribirSchema = z.strictObject(
   {
     confirmacion_id: uuid,
     lote_id: uuid,
     proyeccion_id: uuid,
     huella_simulacion: z.string().length(64),
-    laminas: z.array(z.strictObject({ lamina_id: slugLamina, decision_id: uuid, sobrescribir_manual: z.enum(["no", "propias", "todas"]) }, estricto)).min(1).max(60),
+    laminas: z
+      .array(z.strictObject({ lamina_id: slugLamina, decision_id: uuid, sobrescribir_manual: z.enum(["no", "propias", "todas"]) }, estricto))
+      .min(1)
+      .max(60)
+      .refine((ls) => new Set(ls.map((l) => l.lamina_id)).size === ls.length, { message: "Una lámina aparece dos veces en la tanda." }),
     gml_ids: z.array(uuid).min(1).max(200),
+    /** La huella de cada GML de cada lámina que se escribe en la tanda (`unidades[].huella` de la vista previa): la tanda compara solo lo suyo. */
+    huellas: z.array(z.strictObject({ lamina_id: slugLamina, gml_id: uuid, huella: z.string().length(64) }, estricto)).min(1).max(400),
+    /** Las mismas que la vista previa (`simular`): una lámina en «Deriva» solo se escribe si viene aquí. Se manda igual en todas las tandas. */
+    incluir_deriva: incluirDeriva,
     confirmo: z.literal(true),
     nota: z.string().trim().max(300).nullable(),
   },
   estricto
 );
+/** `POST /api/mesa/lotes/[loteId]/deshacer`: el lote nuevo (`revertir_mesa`) lo genera el navegador; `simular` cuenta sin escribir. */
+export const deshacerSchema = z.strictObject({ lote_id: uuid, confirmacion_id: uuid, simular: z.boolean() }, estricto);
 export const adoptarSchema = z.strictObject(
   {
     confirmacion_id: uuid,
     lote_id: uuid,
     proyeccion_id: uuid,
     huella_simulacion: z.string().length(64),
-    laminas: z.array(z.strictObject({ lamina_id: slugLamina, decision_id: uuid }, estricto)).min(1).max(250),
+    laminas: z
+      .array(z.strictObject({ lamina_id: slugLamina, decision_id: uuid }, estricto))
+      .min(1)
+      .max(250)
+      .refine((ls) => new Set(ls.map((l) => l.lamina_id)).size === ls.length, { message: "Una lámina aparece dos veces en la adopción." }),
   },
   estricto
 );
@@ -500,6 +526,35 @@ export type LaminaQuery = z.infer<typeof laminaQuerySchema>;
 export const estadoQuerySchema = z.strictObject({ anio: anioQuery, grupo: grupoQuery.optional() }, estricto);
 export type EstadoQuery = z.infer<typeof estadoQuerySchema>;
 export const versionesQuerySchema = z.strictObject({ anio: anioQuery }, estricto);
+
+// ─── Escritura en la proyección (07j E2, §3.2) ───
+
+export const OBJETIVOS_LINEA_MESA = ["fila_anio", "tienda", "lamina"] as const;
+export const TIPOS_LOTE_MESA = ["mesa", "revertir_mesa"] as const;
+export const FUENTES_LINEA_MESA = ["mesa", "revertir"] as const;
+export const RESULTADOS_LAMINA_MESA = [
+  "escrita",
+  "escrita_parcial",
+  "adoptada",
+  "sin_cambios",
+  "omitida_manual_ajeno",
+  "deshecha",
+  "lamina_desactualizada",
+  "lamina_por_resolver",
+  "vector2_cambio",
+  "sin_filas",
+  "bloques_distintos",
+] as const;
+
+export type SimularEscrituraCuerpo = z.infer<typeof simularEscrituraSchema>;
+export type EscribirCuerpo = z.infer<typeof escribirSchema>;
+export type AdoptarCuerpo = z.infer<typeof adoptarSchema>;
+export type DeshacerCuerpo = z.infer<typeof deshacerSchema>;
+
+/** `GET /api/mesa/escrituras?proyeccion=`. */
+export const escriturasQuerySchema = z.strictObject({ proyeccion: uuid }, estricto);
+/** `GET /api/mesa/pendientes?proyeccion=` (opcional: sin ella, la proyección en trabajo más reciente). */
+export const pendientesQuerySchema = z.strictObject({ proyeccion: uuid.optional() }, estricto);
 /** `GET /api/mesa/exportar` (§3.1): sin `grupo`, todas las láminas activas. */
 export const exportarQuerySchema = z.strictObject({ anio: anioQuery, grupo: grupoQuery.optional(), proyeccion: uuid.optional() }, estricto);
 export type ExportarQuery = z.infer<typeof exportarQuerySchema>;

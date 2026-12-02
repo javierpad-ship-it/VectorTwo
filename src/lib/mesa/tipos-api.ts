@@ -647,29 +647,90 @@ export type ResultadoDecisionesApi = {
   omitidas: { id: string; motivo: MotivoHuerfana | string; texto: string }[];
 };
 
-// ─── Escritura (E2; el contrato se fija aquí para que la pantalla lo conozca) ───
+// ─── Escritura (E2, §3.2 y §4.7): contrato de `escritura/simular`, `escritura/adoptar`, `escritura` y `escrituras`, compartido con la pantalla ───
 
-export type CodigoRechazoMesa = "lamina_por_resolver" | "vector2_cambio" | "sin_filas" | "bloques_distintos";
-export type AvisoEscritura = {
-  codigo: "mix_sin_fila" | "mix_sin_filas_validas" | "menor_que_vendido" | "bloques_distintos" | "cambios_sin_aprobar" | "pesos_redistribuidos" | "sin_cambios_vector2";
-  texto: string;
+export type ClaseLaminaEscrituraApi = "nueva" | "cambiada" | "sin_cambios" | "adoptable" | "deriva" | "rechazada";
+export type CodigoRechazoMesa = "lamina_desactualizada" | "lamina_por_resolver" | "vector2_cambio" | "sin_filas" | "bloques_distintos" | "sin_aprobacion";
+export type AvisoEscritura = "mix_sin_fila" | "mix_sin_filas_validas" | "menor_que_vendido" | "pesos_redistribuidos" | "cambios_sin_aprobar";
+
+/** Un bloque de escritura de la lámina (§5.7 paso 1): `escribe = false` es «no se toca» por [D7]. */
+export type BloquePlanApi = {
+  /** `${anio}:base` o `${anio}:${tienda_id}` (R511 en `Y`, cada apertura en `Y+1`). */
+  clave: string;
+  anio: number;
+  tienda_id: string | null;
+  apertura: boolean;
+  total: number;
+  antes: number;
+  despues: number;
+  escribe: boolean;
+  /**
+   * Solo en la base de `Y+1` cuando [D7] la dejaría sin escribir pero `Y` sí se escribe: sus registros sin decidir se fijan en su vigente de hoy (la
+   * cifra NO cambia; así escribir `Y` no la mueve). La vista previa puede decir «Y+1: se fija en lo vigente». Ausente = `false`.
+   */
+  fija_vigente?: boolean;
 };
 
+export type LaminaPlanApi = {
+  lamina_id: string;
+  titulo: string;
+  clase: ClaseLaminaEscrituraApi;
+  /** Aprobación vigente que se escribiría (id y versión). */
+  decision_id: string;
+  version: number;
+  /** Versión con que ya se escribió o adoptó en esta proyección (`null` si nunca). */
+  escrita_con_version: number | null;
+  rechazo: { codigo: CodigoRechazoMesa; mensaje: string } | null;
+  avisos: AvisoEscritura[];
+  bloques: BloquePlanApi[];
+  /** Registros que cambian (los que se escribirían). */
+  registros_a_escribir: number;
+  /** Registros con más de ±1 u de diferencia con lo aprobado (§5.8). */
+  filas_distintas: number;
+  manual: { propias: number; mesa_copiada: number; ajenas: { nombre: string; filas: number; unidades: number }[] };
+  /** Planner con filas ajenas: la lámina queda «omitida: tiene cifras fijadas por otra persona». */
+  omitida_manual_ajeno: boolean;
+  valor_siguiente: number;
+  huella: string;
+  /**
+   * Cada GML de la lámina con los registros que se escribirían y su huella (lo que manda cada tanda en `huellas`): la escritura compara por GML,
+   * así una tanda no depende de lo que escribió la anterior. También en las de «Deriva», para reescribirlas si se marcan.
+   */
+  unidades?: UnidadPlanApi[];
+};
+
+export type UnidadPlanApi = { lamina_id: string; gml_id: string; registros: number; huella: string };
+
+/** Una tanda (≤ 300 registros, nunca parte un GML). `unidades` dice qué GML de qué lámina van en ella (para armar `gml_ids` al escribir). */
+export type TandaPlanApi = { laminas: string[]; registros: number; unidades?: { lamina_id: string; gml_id: string; registros: number; huella?: string }[] };
+
 export type PlanEscrituraApi = {
-  proyeccion: { id: string; calculado_at: string };
-  laminas: {
-    id: string;
-    titulo: string;
-    clase: "nueva" | "cambiada" | "sin_cambios" | "adoptable" | "deriva" | "rechazada";
-    cambios: CambioVersion[];
-    filas: { anio: number; bloque: string; antes: number; despues: number; registros: number }[];
-    manual: { propias: number; ajenas: { persona: string; filas: number; unidades: number }[] };
-    avisos: AvisoEscritura[];
-    rechazo: CodigoRechazoMesa | null;
-  }[];
-  tandas: { gml_ids: string[]; laminas: string[]; registros: number }[];
-  totales: { registros: number; laminas_a_escribir: number; adoptables: number; deriva: number };
+  proyeccion: { id: string; nombre: string; calculado_at: string | null };
+  anio: number;
+  laminas: LaminaPlanApi[];
+  resumen: Record<ClaseLaminaEscrituraApi, number>;
+  tandas: TandaPlanApi[];
+  /** Hay un GML de más de 2 000 registros: esa lámina no se puede escribir de una vez. */
+  excede: { lamina_id: string; gml_id: string; registros: number } | null;
   huella_simulacion: string;
+  /** Huella de TODAS las adoptables: la que manda «Adoptar todas» en `huella_simulacion`. */
+  huella_adopcion: string | null;
+  puede_sobrescribir_ajeno: boolean;
+};
+
+/** Un lote del historial de escrituras (`GET /api/mesa/escrituras?proyeccion=`), más reciente primero. */
+export type LoteMesaApi = {
+  id: string;
+  tipo: "mesa" | "revertir_mesa";
+  deshace_lote_id: string | null;
+  /** Este lote `mesa` ya se deshizo. */
+  deshecho: boolean;
+  confirmacion_id: string;
+  created_at: string;
+  usuario_nombre: string | null;
+  anio: number;
+  resumen: unknown;
+  laminas: { lamina_id: string; version: number | null; resultado: string; valor: number | null }[];
 };
 
 // ─── Tipos de las funciones puras (compartidos con la pantalla) ───

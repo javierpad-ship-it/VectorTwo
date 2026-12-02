@@ -4,6 +4,8 @@ import { api } from "@/lib/api-client";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { AvisoMesaPrevio } from "@/components/mesa/aviso-mesa";
+import type { AvisoMesaProyeccionApi } from "@/components/mesa/vista-pendientes";
 import type { ProyeccionApi } from "@/lib/proyeccion/tipos-api";
 import { AlertaError, BotonCancelarOCerrar, TextoOperacionEnCurso } from "./comunes";
 import { textoFalloTrasCerrar } from "./operacion-larga-vista";
@@ -32,7 +34,7 @@ export function ArchivarModal({
 
   async function archivar() {
     operacionLarga.empezar();
-    const r = await accion.ejecutar(() => api.post<ProyeccionApi>(`${rutaProyeccion(proyeccion.id)}/archivar`, { confirmar_sin_cerrada: true }));
+    const r = await accion.ejecutar(() => api.post<ProyeccionApi & { aviso_mesa?: AvisoMesaProyeccionApi }>(`${rutaProyeccion(proyeccion.id)}/archivar`, { confirmar_sin_cerrada: true }));
     if (!r.ok) {
       if (operacionLarga.seCerro()) onFalloTrasCerrar?.(textoFalloTrasCerrar("archivar", r.error.mensaje));
       return;
@@ -64,6 +66,8 @@ export function ArchivarModal({
     >
       <div className="space-y-3">
         {accion.error && <AlertaError error={accion.error} onCerrar={accion.limpiar} />}
+        {/* 07j E2: aviso (no bloqueo) de láminas aprobadas en la mesa que no se escribieron en esta proyección. */}
+        <AvisoMesaPrevio proyeccionId={proyeccion.id} onIr={onCerrar} />
         <Alert tono="alerta">
           <span className="block font-medium">Esta es la proyección cerrada de {y}.</span>
           <span className="mt-1 block">

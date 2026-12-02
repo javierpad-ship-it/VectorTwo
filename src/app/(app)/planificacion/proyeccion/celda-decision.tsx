@@ -1,12 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 import { formatearNumero } from "@/lib/formato";
 import type { DecisionLoteApi } from "@/lib/aprobacion/tipos-api";
-import type { AnioFilaApi } from "@/lib/proyeccion/tipos-api";
+import type { AnioFilaApi, DecisionMesaApi } from "@/lib/proyeccion/tipos-api";
 import { BadgeDecisionIa, BotonAceptarIa, fechaCorta, textoDecisionIa, type AceptarIa } from "./columnas-ia";
 import { ayudaCrecimientoFila, marcadorCrecimiento } from "./crecimientos-vista";
 import { textoEstadoCelda, type EstadoGuardadoCelda } from "./guardado-celda-vista";
@@ -26,9 +27,59 @@ export function textoPropuestaCambio(r: AnioFilaApi | undefined): string | null 
   return `Decidiste ${formatearNumero(r.decidido)} con la propuesta en ${formatearNumero(r.propuesta_al_decidir)}; hoy la propuesta es ${r.propuesto === null ? "—" : formatearNumero(r.propuesto)}.`;
 }
 
-/** 07g: el lote en bloque que dejó la cifra decidida de un registro (`null` si se decidió a mano o no está decidido). */
+/**
+ * 07g: el lote en bloque que dejó la cifra decidida de un registro (`null` si se decidió a mano o no está decidido). Un registro que escribió la mesa
+ * de decisión (07j E2, `decision_mesa`) nunca sale como «Aprobada en bloque»: lleva su propio badge.
+ */
 export function decisionLoteDe(r: AnioFilaApi | undefined): DecisionLoteApi | null {
+  if (r?.decision_mesa) return null;
   return r?.decision_lote ?? null;
+}
+
+/** 07j E2: la escritura de la mesa de decisión que dejó la cifra decidida de un registro (`null` si no la dejó la mesa). */
+export function decisionMesaDe(r: AnioFilaApi | undefined): DecisionMesaApi | null {
+  return r?.decision_mesa ?? null;
+}
+
+/** «Mesa · Polos urbanos» (el id de la lámina si no llegó el título). */
+export function textoDecisionMesa(d: Pick<DecisionMesaApi, "lamina_id" | "lamina_titulo">): string {
+  return `Mesa · ${d.lamina_titulo ?? d.lamina_id}`;
+}
+
+/** Quién y cuándo: «Escrita desde la mesa de decisión: Polos urbanos v3 · 02/12/2026 · Ana Planner». */
+export function ayudaDecisionMesa(d: DecisionMesaApi): string {
+  const version = d.version !== null ? ` v${d.version}` : "";
+  return `Escrita desde la mesa de decisión: ${d.lamina_titulo ?? d.lamina_id}${version} · ${fechaCorta(d.created_at)}${d.usuario_nombre ? ` · ${d.usuario_nombre}` : ""}`;
+}
+
+/** La lámina en la mesa de decisión, en el año de la proyección (la mesa abre la lámina por `?lamina=` aunque sea de otro grupo). */
+export function enlaceLaminaMesa(laminaId: string, anio: number | null = null): string {
+  const q = new URLSearchParams();
+  if (anio !== null) q.set("anio", String(anio));
+  q.set("lamina", laminaId);
+  return `/planificacion/mesa?${q.toString()}`;
+}
+
+/** 07j E2 §4.7: «Mesa · {lámina}» junto a una cifra que escribió la mesa de decisión; quién y cuándo en el título. Con `enlace`, abre la lámina. */
+export function BadgeDecisionMesa({ decision, enlace }: { decision: DecisionMesaApi; enlace?: string }) {
+  const ayuda = ayudaDecisionMesa(decision);
+  // A 390 px la celda es angosta: un título de lámina largo se corta con «…» (completo en el título).
+  const badge = (
+    <Badge tono="marca">
+      <span className="max-w-36 truncate">{textoDecisionMesa(decision)}</span>
+    </Badge>
+  );
+  if (enlace)
+    return (
+      <Link href={enlace} title={ayuda} aria-label={`${ayuda}. Abrir la lámina en la mesa`} className="inline-flex rounded-full hover:opacity-80">
+        {badge}
+      </Link>
+    );
+  return (
+    <span title={ayuda} aria-label={ayuda} className="inline-flex">
+      {badge}
+    </span>
+  );
 }
 
 const FUENTE_LOTE: Record<string, string> = { ia: "IA", metodo: "Método" };
@@ -105,6 +156,7 @@ export function CeldaDecision({
   const decidida = filaDeTienda ? filaFijada(registro) : registro.decidido !== null;
   const cambio = textoPropuestaCambio(registro);
   const lote = decidida ? decisionLoteDe(registro) : null;
+  const mesa = decidida ? decisionMesaDe(registro) : null;
   const deshabilitada = bloqueada || ocupado;
   const lectura = leerEntero(texto);
   const nota = notaCambio && texto.trim() !== "" ? notaCambio(lectura.ok ? lectura.valor : null) : null;
@@ -173,7 +225,13 @@ export function CeldaDecision({
             <span className="text-exito" title={`Decidido (${registro.decision_ia ? `cifra aceptada de la IA: ${textoDecisionIa(registro.decision_ia)}` : registro.origen === "manual" ? "cifra escrita" : "propuesta aceptada"})`} aria-label="Decidido">
               ✓
             </span>
-            {lote ? <BadgeDecisionLote decision={lote} /> : registro.decision_ia && <BadgeDecisionIa decision={registro.decision_ia} />}
+            {mesa ? (
+              <BadgeDecisionMesa decision={mesa} enlace={enlaceLaminaMesa(mesa.lamina_id, anioEnCurso)} />
+            ) : lote ? (
+              <BadgeDecisionLote decision={lote} />
+            ) : (
+              registro.decision_ia && <BadgeDecisionIa decision={registro.decision_ia} />
+            )}
             <Button
               variante="fantasma"
               tamano="sm"

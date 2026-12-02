@@ -381,7 +381,7 @@ describe("07e R24: M7 no depende de la IA (ni en el código ni en las lecturas d
     expect(escriben).toEqual([CONSULTAS, `${LIB}persistencia.ts`, `${LIB}servicio-edicion.ts`]);
     const servicio = sin(`${LIB}servicio.ts`);
     expect(servicio).toMatch(/trazasIa = trazasIaDe\(f\.data\)/);
-    expect(servicio).toMatch(/payloadAnioDecision\(filaId, r, undefined, traza\)/);
+    expect(servicio).toMatch(/payloadAnioDecision\(filaId, r, autor, traza\)/);
   });
 
   it("VERSION_METODO está en 6 (07h, 0.20.0) y la cerrada no menciona la IA (contrato de M8 intacto)", () => {
@@ -470,8 +470,8 @@ describe("07g: M7 y la aprobación en bloque", () => {
     expect(calculo).not.toContain("decision_lote_id");
     const escriben = delModulo.filter((f) => /decision_lote_id/.test(sinComentarios(f.texto))).map((f) => f.ruta).sort();
     expect(escriben).toEqual([CONSULTAS, `${LIB}persistencia.ts`, `${LIB}servicio-edicion.ts`, `${LIB}servicio-lectura.ts`].sort());
-    // `copiar_de` (servicio.ts) escribe la decisión con `payloadAnioDecision(filaId, r, undefined, traza)`: sin quinto parámetro, la columna no se escribe y queda `null`.
-    expect(sin(`${LIB}servicio.ts`)).toMatch(/payloadAnioDecision\(filaId, r, undefined, traza\)/);
+    // `copiar_de` (servicio.ts) escribe la decisión con `payloadAnioDecision(filaId, r, autor, traza)` (la firma del origen, 07j E2 H1): sin quinto parámetro, la columna no se escribe y queda `null`.
+    expect(sin(`${LIB}servicio.ts`)).toMatch(/payloadAnioDecision\(filaId, r, autor, traza\)/);
     // Toda decisión individual la pasa en `null` (salvo el crecimiento propio, que no toca la decisión).
     expect(sin(`${LIB}servicio-edicion.ts`)).toMatch(/decision_lote_id: soloCrecimiento \? undefined : null/);
   });

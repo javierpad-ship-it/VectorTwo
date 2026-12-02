@@ -279,7 +279,8 @@ export type CrecimientoGMApi = {
   anomalias: ("sin_base" | "reemplazada_mismo_dia" | "sin_nota")[];
 };
 
-export type ClaseDecision = "lote" | "ia" | "propuesta" | "manual" | "escalada" | "sin_decidir";
+/** `mesa` (07j E2, `0046`): registros escritos por un lote de la mesa de decisión. Es una decisión humana: no cuenta como «aceptado sin cambiar». */
+export type ClaseDecision = "mesa" | "lote" | "ia" | "propuesta" | "manual" | "escalada" | "sin_decidir";
 
 export type DecisionesAnioApi = {
   anio: number;
@@ -634,8 +635,12 @@ export type ParamsTableroProyeccionSql = {
 
 type Cuenta = { n: number; u: number };
 
-/** Clasificación excluyente, en este orden: lote > ia > sin decidir > origen. `n` cuenta registros y `u` suma su vigente (base y tiendas del recorte). */
-export type DecisionesSql = Record<ClaseDecision, Cuenta> & {
+/**
+ * Clasificación excluyente, en este orden: mesa > lote > ia > sin decidir > origen. `n` cuenta registros y `u` suma su vigente (base y tiendas del recorte).
+ * `mesa` llega desde la `0046`: sin ella (una base con la `0045`), la clave no viene y se toma como 0.
+ */
+export type DecisionesSql = Record<Exclude<ClaseDecision, "mesa">, Cuenta> & {
+  mesa?: Cuenta;
   /** Registros DECIDIDOS por `decidido_por_nombre` (`""` si es nulo), por `u` descendente. Fechas en Lima; `null` si ninguno trae `decidido_at`. */
   autores: { nombre: string; n: number; u: number; desde: string | null; hasta: string | null }[];
   /** El día (Lima) con más registros decididos; en empate, el más reciente. `null` si no hay ninguno con fecha. */

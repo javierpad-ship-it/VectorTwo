@@ -24,6 +24,12 @@ export type NavSection = {
 const TODOS: Rol[] = ["admin", "planner", "comprador"];
 const PLANIFICACION: Rol[] = ["admin", "planner"];
 
+/** Los tres grupos de Planificación de la opción B (ficha 07j §4.8). */
+export const SECCION_DECIDIR = "Planificación · Decidir";
+export const SECCION_PROYECCION = "Planificación · Proyección en detalle";
+export const SECCION_DATOS = "Planificación · Datos";
+export const SECCIONES_PLANIFICACION = [SECCION_DECIDIR, SECCION_PROYECCION, SECCION_DATOS] as const;
+
 /**
  * Única fuente de verdad del menú. De acá salen los links del sidebar y el
  * guard que impide entrar a una ruta por URL directa (`puedeVerRuta`).
@@ -60,28 +66,42 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/compras/proveedores", label: "Proveedores" },
     ],
   },
+  // Fase 2: venta y costo son las cifras más sensibles del sistema; Planificación es solo de admin y planner (M5, M6, M7, M12, M14 y 07i/07j).
+  // 07j E2 (opción B, ficha 07j §4.8 [D1]): la sección se parte en tres grupos con el mismo rol y en este orden. Ninguna ruta cambia ni se quita:
+  // `puedeVerRuta` autoriza exactamente lo mismo que con la sección única y el orden de Javier (Inicio, Compras, Planificación, Maestros,
+  // Administración) se respeta: los tres grupos van juntos donde estaba Planificación.
   {
-    // Fase 2: venta y costo son las cifras más sensibles del sistema; la
-    // sección es solo de planificación (M5, M6 y M7; M8 después).
-    title: "Planificación",
+    title: SECCION_DECIDIR,
     roles: PLANIFICACION,
     links: [
-      // 07j: mesa de decisión del objetivo anual por lámina (Claudio, Vector2 y Luis; ajustes, mix y aprobación con versiones). Primera de la sección en
-      // E1; en E2 encabeza el grupo «Decidir» (ficha 07j §4.8). Solo admin y planner, como toda la sección; recalcular con otros parámetros es del admin.
+      // 07j: mesa de decisión del objetivo anual por lámina (Claudio, Vector2 y Luis; ajustes, mix, aprobación con versiones y escritura en la
+      // proyección). Encabeza «Decidir». Recalcular con otros parámetros y sobrescribir cifras fijadas a mano por otra persona son del admin.
       { href: "/planificacion/mesa", label: "Mesa de decisión anual" },
-      { href: "/planificacion/venta-stock", label: "Carga de venta y stock" },
-      { href: "/planificacion/curvas-estacionalidad", label: "Curvas de estacionalidad", sinPestanas: ["genero-mundo"] },
-      // 06d: el crecimiento por género × mundo vive en la página de curvas (pestaña propia) y tiene entrada propia en el menú.
-      { href: "/planificacion/curvas-estacionalidad", label: "Crecimiento por GM", pestana: "genero-mundo" },
-      // M7: proyección anual de unidades (año en curso y año siguiente). Solo admin y planner, como toda la sección.
-      { href: "/planificacion/proyeccion", label: "Proyección de unidades" },
-      // 07i: seguimiento mensual del año en curso contra la proyección cerrada que usa Compras, con alertas de desvío que se revisan. Solo admin y planner.
+      // 07i: seguimiento mensual del año en curso contra la proyección cerrada que usa Compras, con alertas de desvío que se revisan.
       { href: "/planificacion/seguimiento", label: "Seguimiento mensual" },
       // M14: tablero con el que dirección aprueba la proyección (solo lectura salvo la decisión). Admin y planner lo ven; solo el admin decide
       // (el botón se oculta al planner y la API lo exige con requireAdmin). El comprador no entra (decisión 113).
       { href: "/planificacion/aprobacion-direccion", label: "Aprobación de dirección" },
-      // M12: análisis de las marcas al barrer por GML y reparto aprobado de una compra de la marca. Solo admin y planner.
+    ],
+  },
+  {
+    title: SECCION_PROYECCION,
+    roles: PLANIFICACION,
+    links: [
+      // M7: proyección anual de unidades (año en curso y año siguiente); Por línea queda para corregir filas sueltas.
+      { href: "/planificacion/proyeccion", label: "Proyección de unidades" },
+      // 06d: el crecimiento por género × mundo vive en la página de curvas (pestaña propia) y tiene entrada propia en el menú.
+      { href: "/planificacion/curvas-estacionalidad", label: "Crecimiento por GM", pestana: "genero-mundo" },
+      // M12: análisis de las marcas al barrer por GML y reparto aprobado de una compra de la marca.
       { href: "/planificacion/marcas-barrer", label: "Marcas al barrer por GML" },
+    ],
+  },
+  {
+    title: SECCION_DATOS,
+    roles: PLANIFICACION,
+    links: [
+      { href: "/planificacion/venta-stock", label: "Carga de venta y stock" },
+      { href: "/planificacion/curvas-estacionalidad", label: "Curvas de estacionalidad", sinPestanas: ["genero-mundo"] },
     ],
   },
   {

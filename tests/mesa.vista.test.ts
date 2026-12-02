@@ -497,8 +497,8 @@ describe("corridas (§4.2, [D8])", () => {
 });
 
 describe("menú (§4.1)", () => {
-  it("«Mesa de decisión anual» encabeza Planificación para admin y planner; el comprador no la ve ni entra por URL", () => {
-    const planificacion = NAV_SECTIONS.find((s) => s.title === "Planificación");
+  it("«Mesa de decisión anual» encabeza Planificación · Decidir para admin y planner; el comprador no la ve ni entra por URL", () => {
+    const planificacion = NAV_SECTIONS.find((s) => s.title === "Planificación · Decidir");
     expect(planificacion?.links[0]).toMatchObject({ href: "/planificacion/mesa", label: "Mesa de decisión anual" });
     expect(planificacion?.links[0].pendiente).toBeUndefined();
     for (const rol of ["admin", "planner"] as const) expect(puedeVerRuta(rol, "/planificacion/mesa")).toBe(true);

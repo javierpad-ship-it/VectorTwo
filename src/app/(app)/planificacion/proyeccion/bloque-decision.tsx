@@ -5,10 +5,11 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
 import { formatearNumero } from "@/lib/formato";
+import { notaParaEditar } from "@/lib/proyeccion/nota-mesa";
 import { DISPONIBILIDAD_MINIMA, type AnioFilaApi } from "@/lib/proyeccion/tipos-api";
 import type { DecisionFila } from "./celda-decision";
-import { BadgeDecisionLote, decisionLoteDe, textoDecisionLote, textoPropuestaCambio } from "./celda-decision";
-import { BadgeDecisionIa, BotonAceptarIa, textoDecisionIa, type AceptarIa } from "./columnas-ia";
+import { BadgeDecisionLote, BadgeDecisionMesa, decisionLoteDe, decisionMesaDe, enlaceLaminaMesa, textoDecisionLote, textoPropuestaCambio } from "./celda-decision";
+import { BadgeDecisionIa, BotonAceptarIa, fechaCorta, textoDecisionIa, type AceptarIa } from "./columnas-ia";
 import { Avisos, NUM } from "./comunes";
 import { ayudaCrecimientoFila, equivalenteDeCrecimiento, textoEquivalente, textosDetalleCrecimiento } from "./crecimientos-vista";
 import { ETIQUETA_METODO, ROTULO_REFERENCIA_BAJO_MINIMO, estaBajoMinimo, textoAvisoBajoMinimo, textosAvisoColaLarga, formatearAvance, leerEntero, leerPorcentaje, minimoDecision, motivoCifraInvalida, nombreMes, textoFactoresMes, unidades } from "./vista";
@@ -89,7 +90,8 @@ export function BloqueDecision({
   disponibilidadMinima?: number;
 }) {
   const [texto, setTexto] = useState(registro?.decidido === null || registro?.decidido === undefined ? "" : String(registro.decidido));
-  const [nota, setNota] = useState(registro?.nota ?? "");
+  // 07j E2 (QA final): la nota «Mesa de decisión…» no se precarga; si se guardara tal cual, la fila editada a mano seguiría pareciendo de la mesa.
+  const [nota, setNota] = useState(notaParaEditar(registro?.nota));
   const [crec, setCrec] = useState(registro?.crecimiento_pct === null || registro?.crecimiento_pct === undefined ? "" : String(registro.crecimiento_pct));
   const [motivo, setMotivo] = useState<string | null>(null);
 
@@ -100,6 +102,7 @@ export function BloqueDecision({
   const deshabilitada = bloqueada || ocupado;
   const cambio = textoPropuestaCambio(registro);
   const lote = decidida ? decisionLoteDe(registro) : null;
+  const mesa = decidida ? decisionMesaDe(registro) : null;
   const normal = textoFactoresMes(factoresMes);
   const paraRevision = registro.avisos.includes("revision_cola_larga");
   const bajoMinimo = estaBajoMinimo(registro);
@@ -213,6 +216,19 @@ export function BloqueDecision({
           <span>
             La cifra decidida salió de la IA: {textoDecisionIa(registro.decision_ia)}. «Volver a la propuesta» la quita y deja la propuesta del método.
           </span>
+        </p>
+      )}
+      {mesa && (
+        <p className="flex flex-wrap items-center gap-2 rounded-md border border-marca/30 bg-marca-suave px-3 py-2 text-sm text-marca-oscura">
+          <BadgeDecisionMesa decision={mesa} />
+          <span className="min-w-0 break-words">
+            Escrita desde la mesa de decisión con la lámina {mesa.lamina_titulo ?? mesa.lamina_id}
+            {mesa.version !== null ? ` (v${mesa.version})` : ""} el {fechaCorta(mesa.created_at)}
+            {mesa.usuario_nombre ? ` por ${mesa.usuario_nombre}` : ""}. Si la cambias a mano, la lámina queda en «Deriva» en la mesa.
+          </span>
+          <Link href={enlaceLaminaMesa(mesa.lamina_id, anioEnCurso)} className="font-medium underline underline-offset-2 hover:text-marca">
+            Ver la lámina en la mesa
+          </Link>
         </p>
       )}
       {lote && (

@@ -511,6 +511,167 @@ export async function registrarDecision(db: Db, p: Record<string, unknown>): Pro
   return { data: esObjeto(data) ? data : null, error };
 }
 
+// ─── Escrituras de la mesa en una proyección (07j E2, `0046`) ───
+
+export type LoteMesaDb = Pick<Tables<"proyeccion_lotes">, "id" | "tipo" | "deshace_lote_id" | "confirmacion_id" | "created_at" | "usuario_nombre" | "resumen" | "anio" | "perfil_id">;
+export type LineaLaminaDb = Pick<Tables<"proyeccion_lote_filas">, "lote_id" | "decision_lamina_id" | "resultado" | "created_at" | "fila_clave" | "valor"> & {
+  decisiones_lamina: { lamina_id: string; version: number; anio: number } | null;
+};
+
+/** Lotes `mesa` y `revertir_mesa` de una proyección (más reciente primero), paginados. */
+export function leerLotesMesa(db: Db, proyeccionId: string) {
+  return leerTodo<LoteMesaDb>((d, h) =>
+    db
+      .from("proyeccion_lotes")
+      .select("id, tipo, deshace_lote_id, confirmacion_id, created_at, usuario_nombre, resumen, anio, perfil_id")
+      .eq("proyeccion_id", proyeccionId)
+      .in("tipo", ["mesa", "revertir_mesa"])
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(d, h)
+  );
+}
+
+/** Líneas de lámina (`objetivo = 'lamina'`) de unos lotes, con la versión de su decisión; paginadas (más de 1 000 filas). */
+export async function leerLineasLaminaMesa(db: Db, loteIds: readonly string[]): Promise<Resultado<LineaLaminaDb[]>> {
+  const todo: LineaLaminaDb[] = [];
+  for (let i = 0; i < loteIds.length; i += 200) {
+    const parte = loteIds.slice(i, i + 200);
+    const r = await leerTodo<LineaLaminaDb>((d, h) =>
+      db
+        .from("proyeccion_lote_filas")
+        .select("lote_id, decision_lamina_id, resultado, created_at, fila_clave, valor, decisiones_lamina(lamina_id, version, anio)")
+        .in("lote_id", parte)
+        .eq("objetivo", "lamina")
+        .order("id")
+        .range(d, h)
+        .returns<LineaLaminaDb[]>()
+    );
+    if (r.error) return { data: todo, error: r.error };
+    todo.push(...r.data);
+  }
+  return { data: todo, error: null };
+}
+
+/** `aplicar_decision_mesa(p)` (0046): la ÚNICA escritura de la mesa en la proyección (lotes `mesa` y `revertir_mesa`). Errores MD001–MD012 con `raise`. */
+export async function aplicarDecisionMesa(db: Db, p: Record<string, unknown>): Promise<Resultado<Record<string, unknown> | null>> {
+  const { data, error } = await db.rpc("aplicar_decision_mesa", { p: p as unknown as Json });
+  return { data: esObjeto(data) ? data : null, error };
+}
+
+// ─── Escritura (07j E2): lecturas en bloque y lotes ───
+
+/** Versiones de VARIAS láminas en un año (sin `foto`), por tandas de 100 láminas y paginadas: una ida por tanda en vez de una por lámina. */
+export async function leerVersionesLaminas(db: Db, laminaIds: readonly string[], anio: number): Promise<Resultado<DecisionDb[]>> {
+  const todo: DecisionDb[] = [];
+  for (let i = 0; i < laminaIds.length; i += 100) {
+    const parte = laminaIds.slice(i, i + 100);
+    const r = await leerTodo<DecisionDb>((d, h) =>
+      db.from("decisiones_lamina").select(COLUMNAS_DECISION).in("lamina_id", parte).eq("anio", anio).order("lamina_id").order("version", { ascending: false }).range(d, h)
+    );
+    if (r.error) return { data: todo, error: r.error };
+    for (const x of r.data) todo.push(x);
+  }
+  return { data: todo, error: null };
+}
+
+/** Las fotos de VARIAS decisiones (cada una ≤ 256 KB): tandas de 20 ids, para no traer respuestas enormes de una vez. */
+export async function leerFotosDecisiones(db: Db, decisionIds: readonly string[]): Promise<Resultado<Map<string, Json | null>>> {
+  const salida = new Map<string, Json | null>();
+  for (let i = 0; i < decisionIds.length; i += 20) {
+    const parte = decisionIds.slice(i, i + 20);
+    const { data, error } = await db.from("decisiones_lamina").select("id, foto").in("id", parte).order("id");
+    if (error) return { data: salida, error };
+    for (const x of (data ?? []) as { id: string; foto: Json | null }[]) salida.set(x.id, x.foto);
+  }
+  return { data: salida, error: null };
+}
+
+export type LoteMesaCabeceraDb = Pick<Tables<"proyeccion_lotes">, "id" | "proyeccion_id" | "tipo" | "anio" | "huella_cuerpo" | "confirmacion_id" | "deshace_lote_id">;
+
+/** La cabecera de un lote por id (idempotencia de escribir, adoptar y deshacer). */
+export async function leerLoteMesa(db: Db, id: string): Promise<Resultado<LoteMesaCabeceraDb | null>> {
+  const { data, error } = await db.from("proyeccion_lotes").select("id, proyeccion_id, tipo, anio, huella_cuerpo, confirmacion_id, deshace_lote_id").eq("id", id).maybeSingle();
+  return { data: (data as LoteMesaCabeceraDb | null) ?? null, error };
+}
+
+/**
+ * Los lotes `mesa` de UNA escritura: las tandas que mandó una misma confirmación (mismo `confirmacion_id`) en la proyección, de la más reciente a la
+ * más antigua (`created_at` y `id` descendentes: el mismo orden que exige `aplicar_decision_mesa` para deshacerlas). Paginado.
+ */
+export function leerLotesDeEscritura(db: Db, proyeccionId: string, confirmacionId: string) {
+  return leerTodo<LoteMesaCabeceraDb>((d, h) =>
+    db
+      .from("proyeccion_lotes")
+      .select("id, proyeccion_id, tipo, anio, huella_cuerpo, confirmacion_id, deshace_lote_id")
+      .eq("proyeccion_id", proyeccionId)
+      .eq("confirmacion_id", confirmacionId)
+      .eq("tipo", "mesa")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(d, h)
+  );
+}
+
+/** Los lotes `revertir_mesa` que deshicieron alguno de estos lotes (`deshace_lote_id` → id del que lo deshizo). Paginado. */
+export async function leerDeshechosDe(db: Db, loteIds: readonly string[]): Promise<Resultado<Map<string, string>>> {
+  if (loteIds.length === 0) return { data: new Map(), error: null };
+  const r = await leerTodo<{ id: string; deshace_lote_id: string | null }>((d, h) =>
+    db.from("proyeccion_lotes").select("id, deshace_lote_id").in("deshace_lote_id", [...loteIds]).order("id").range(d, h)
+  );
+  if (r.error) return { data: new Map(), error: r.error };
+  return { data: new Map(r.data.filter((x) => x.deshace_lote_id !== null).map((x) => [x.deshace_lote_id as string, x.id])), error: null };
+}
+
+/** ¿Ya hay un lote que deshizo este? */
+export async function leerDeshechoPor(db: Db, loteId: string): Promise<Resultado<boolean>> {
+  const { data, error } = await db.from("proyeccion_lotes").select("id").eq("deshace_lote_id", loteId).limit(1);
+  return { data: (data ?? []).length > 0, error };
+}
+
+export type LineaLoteMesaDb = Pick<
+  Tables<"proyeccion_lote_filas">,
+  "fila_id" | "fila_clave" | "gm_clave" | "anio" | "resultado" | "valor" | "valor_esperado" | "objetivo" | "tienda_id" | "anterior" | "decision_lamina_id"
+>;
+
+/** Las líneas de un lote `mesa` (registros, totales de tienda y láminas), paginadas. */
+export function leerLineasLoteMesa(db: Db, loteId: string) {
+  return leerTodo<LineaLoteMesaDb>((d, h) =>
+    db
+      .from("proyeccion_lote_filas")
+      .select("fila_id, fila_clave, gm_clave, anio, resultado, valor, valor_esperado, objetivo, tienda_id, anterior, decision_lamina_id")
+      .eq("lote_id", loteId)
+      .order("id")
+      .range(d, h)
+  );
+}
+
+/**
+ * La lámina (id y título) y la versión de unas aprobaciones (`decisiones_lamina.id`), en tandas de 100: lo que M7 pide para el Badge «Mesa · lámina»
+ * de Por línea (07j E2). Solo lectura, sin `foto`.
+ */
+export async function leerLaminasDeDecisiones(db: Db, decisionIds: readonly string[]): Promise<Resultado<Map<string, { lamina_id: string; titulo: string | null; version: number }>>> {
+  const salida = new Map<string, { lamina_id: string; titulo: string | null; version: number }>();
+  for (let i = 0; i < decisionIds.length; i += 100) {
+    const parte = decisionIds.slice(i, i + 100);
+    const dec = await db.from("decisiones_lamina").select("id, lamina_id, version").in("id", parte).order("id");
+    if (dec.error) return { data: salida, error: dec.error };
+    const filas = (dec.data ?? []) as { id: string; lamina_id: string; version: number }[];
+    const laminaIds = [...new Set(filas.map((x) => x.lamina_id))].sort();
+    const lam = laminaIds.length > 0 ? await db.from("laminas").select("id, titulo").in("id", laminaIds).order("id") : { data: [] as { id: string; titulo: string }[], error: null };
+    if (lam.error) return { data: salida, error: lam.error };
+    const titulos = new Map(((lam.data ?? []) as { id: string; titulo: string }[]).map((x) => [x.id, x.titulo]));
+    for (const x of filas) salida.set(x.id, { lamina_id: x.lamina_id, titulo: titulos.get(x.lamina_id) ?? null, version: x.version });
+  }
+  return { data: salida, error: null };
+}
+
+/** La respuesta guardada de un lote de la mesa (reintento con el mismo `lote_id` y el mismo cuerpo). */
+export async function respuestaDecisionMesa(db: Db, loteId: string): Promise<Resultado<Record<string, unknown> | null>> {
+  const { data, error } = await db.rpc("respuesta_decision_mesa", { p_lote_id: loteId, p_repetido: true });
+  return { data: esObjeto(data) ? data : null, error };
+}
+
 // ─── Llegadas (E1b, §5.6): número de OC de las compras ───
 
 /**

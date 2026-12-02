@@ -5,6 +5,7 @@ import { puedeVerRuta } from "@/lib/nav";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { AvisoSeguimiento } from "@/components/seguimiento/aviso-seguimiento";
+import { AccesoMesa } from "@/components/mesa/aviso-mesa";
 
 type Modulo = {
   id: string;
@@ -108,6 +109,9 @@ export default async function InicioPage() {
 
       {/* 07i (§4.3): desvíos del plan sin revisar en el seguimiento mensual, solo para quien puede abrirlo (admin y planner). */}
       {r.estado === "ok" && puedeVerRuta(r.rol, "/planificacion/seguimiento") && <AvisoSeguimiento />}
+
+      {/* 07j E2 (§4.8): «Mesa de decisión: n pendientes», solo para admin y planner y sin ruido con 0 pendientes. */}
+      {r.estado === "ok" && puedeVerRuta(r.rol, "/planificacion/mesa") && <AccesoMesa />}
 
       <Card titulo="Fase 1 · Cimientos y maestros">
         <ListaModulos modulos={MODULOS} rol={r.estado === "ok" ? r.rol : null} />

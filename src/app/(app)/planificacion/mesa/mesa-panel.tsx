@@ -18,11 +18,13 @@ import { useAccion, type ErrorAccion } from "../proyeccion/use-proyeccion";
 import { descargarExcelMesa } from "./descarga-excel";
 import { DialogoLaminaPropia } from "./desglose-gml";
 import { DialogoGuardar, DialogoRetirar, DialogoVersiones } from "./dialogos-lamina";
+import { BarraEscritura, DialogoEscritura, DialogoHistorial } from "./escritura-mesa";
 import { Lamina } from "./lamina";
 import { ListaLaminas } from "./lista-laminas";
 import { PestanaCorridas } from "./pestana-corridas";
 import { PestanaLaminas } from "./pestana-laminas";
 import { useMesa } from "./use-mesa";
+import { nombresTiendas, puedeEscribirLamina, type AlcanceEscritura } from "./vista-escritura";
 import { urlExportar } from "./vista-stock";
 import { cuerpoLaminaPropia, filasDesglose, gmlCoincidentes, pideConfirmarComposicion, TEXTO_CONFIRMAR_COMPOSICION, type FilaDesglose } from "./vista-composicion";
 import {
@@ -34,6 +36,7 @@ import {
   cuerpoAprobar,
   cuerpoRetirar,
   eleccionInicial,
+  esAprobada,
   filtrarLista,
   GRUPOS,
   guardarPideDialogo,
@@ -195,6 +198,9 @@ export function MesaPanel() {
   const [pendiente, setPendiente] = useState<Partial<FiltrosMesa> | null>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [mensajeBarra, setMensajeBarra] = useState<string | null>(null);
+  // E2 (§4.7): diálogo de escritura (con su alcance) e historial de escrituras.
+  const [escribir, setEscribir] = useState<AlcanceEscritura | null>(null);
+  const [historial, setHistorial] = useState(false);
   const [avisoCambio, setAvisoCambio] = useState<string | null>(null);
   const [errorEstado, setErrorEstado] = useState<string | null>(null);
   // La búsqueda se escribe en un estado propio (la URL se actualiza a la par); si la URL cambia por otro lado (atrás), se toma la de la URL.
@@ -234,6 +240,11 @@ export function MesaPanel() {
     if (l) for (const g of gmlCoincidentes(l, filtros.q, false)) s.add(g.gml_id);
     return s;
   }, [filtros.gml, filtros.lamina, filtros.q, m]);
+  const destino = m?.proyeccion ?? null;
+  const tiendasEscritura = useMemo(() => nombresTiendas(o?.aperturas ?? []), [o?.aperturas]);
+  const titulos = useMemo(() => Object.fromEntries((m?.laminas ?? []).map((l) => [l.id, l.titulo])), [m?.laminas]);
+  const itemAbierto = m && filtros.lamina ? (m.laminas.find((l) => l.id === filtros.lamina) ?? null) : null;
+  const aprobadasSinEscribir = (m?.laminas ?? []).filter((l) => esAprobada(l.estado) && (l.escritura === "sin_escribir" || l.escritura === "escrita_otra_version")).length;
 
   const cambiar = useCallback(
     (cambio: Partial<FiltrosMesa>, modo: "push" | "replace" = "replace") => {
@@ -518,6 +529,10 @@ export function MesaPanel() {
 
       {o && filtros.pestana === "corridas" && <PestanaCorridas opciones={o} ocupado={accionCorrida.ocupado} onRecalcular={(p) => void recalcular(p)} />}
 
+      {o && filtros.pestana === "mesa" && m && (
+        <BarraEscritura proyeccion={destino} aprobadasSinEscribir={aprobadasSinEscribir} onEscribirTodas={() => setEscribir({ tipo: "pendientes" })} onHistorial={() => setHistorial(true)} />
+      )}
+
       {o && filtros.pestana === "mesa" && (
         <div className="grid gap-4 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
           <div className={filtros.lamina ? "hidden lg:block" : "min-w-0"} data-columna="lista">
@@ -614,6 +629,12 @@ export function MesaPanel() {
                 onRecalcular={puedeRecalcular ? () => void recalcular() : null}
                 onCerrarError={accion.limpiar}
                 onCerrarMensaje={() => setMensaje(null)}
+                escritura={itemAbierto?.escritura ?? null}
+                onEscribir={
+                  puedeEscribirLamina({ aprobada: d.aprobacion_vigente !== null, proyeccionId: destino?.id ?? null }) && !sucia
+                    ? () => setEscribir({ tipo: "lamina", laminaId: d.id, titulo: d.titulo })
+                    : null
+                }
               />
             )}
           </div>
@@ -663,6 +684,10 @@ export function MesaPanel() {
         />
       )}
       {d && dialogo === "versiones" && <DialogoVersiones laminaId={d.id} titulo={d.titulo} anio={filtros.anio} onCerrar={() => setDialogo(null)} />}
+      {destino && escribir && (
+        <DialogoEscritura proyeccion={destino} alcance={escribir} tiendas={tiendasEscritura} onCerrar={() => setEscribir(null)} onCambio={() => void recargarMesa()} />
+      )}
+      {destino && historial && <DialogoHistorial proyeccion={destino} titulos={titulos} onCerrar={() => setHistorial(false)} onCambio={() => void recargarMesa()} />}
       {pendiente && (
         <DialogoConfirmar
           titulo="Hay cambios sin guardar"

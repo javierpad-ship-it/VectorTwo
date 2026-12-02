@@ -4,6 +4,7 @@ import {
   confianzaExcluyente,
   fuentePermitida,
   modoIaDeGM,
+  escritoPorMesa,
   planificarLote,
   planificarReversion,
   resultadoFilaApi,
@@ -387,6 +388,20 @@ describe("Ejemplo M′ y R24 · reaprobar tras un cierre de mes", () => {
       ["aplicada", 5101, 4982, 4982],
     ]);
     expect(p.filas.every((f) => f.decision?.origen === "manual" && f.decision.decision_ia_fila_id !== null)).toBe(true);
+  });
+
+  it("R30 (07j E2) · lo escrito por un lote mesa no es reaprobable: Reaprobar no pisa lo aprobado en la mesa", () => {
+    const e = escenarioMp();
+    const p = planificarLote({ ...entrada(e, "reaprobar", itemsRe()), lotesMesa: new Set([LOTE(1)]) });
+    expect(p.filas.map((f) => [f.resultado, f.codigo])).toEqual([
+      ["rechazada", "no_reaprobable"],
+      ["rechazada", "no_reaprobable"],
+      ["rechazada", "no_reaprobable"],
+    ]);
+    expect(escritoPorMesa(LOTE(1), new Set([LOTE(1)]))).toBe(true);
+    expect(escritoPorMesa(LOTE(1), new Set([LOTE(2)]))).toBe(false);
+    expect(escritoPorMesa(null, new Set([LOTE(1)]))).toBe(false);
+    expect(escritoPorMesa(LOTE(1), undefined)).toBe(false);
   });
 
   it("f4 (decidida a mano, sin decision_lote_id) no es reaprobable y no se toca", () => {

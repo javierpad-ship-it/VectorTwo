@@ -51,15 +51,16 @@ describe("puedeVerRuta", () => {
     const l = NAV_SECTIONS.flatMap((s) => s.links).find((x) => x.href === "/planificacion/proyeccion");
     expect(l?.label).toBe("Proyección de unidades");
     expect(l?.pendiente).toBeUndefined();
-    const planificacion = NAV_SECTIONS.find((s) => s.title === "Planificación");
-    expect(planificacion?.roles).toEqual(["admin", "planner"]);
+    const planificacion = NAV_SECTIONS.filter((s) => s.title.startsWith("Planificación"));
+    expect(planificacion).toHaveLength(3);
+    for (const s of planificacion) expect(s.roles).toEqual(["admin", "planner"]);
     expect(puedeVerRuta("comprador", "/planificacion/proyeccion/")).toBe(false);
     expect(seccionesVisibles("comprador").flatMap((s) => s.links).some((x) => x.href === "/planificacion/proyeccion")).toBe(false);
   });
   it("el menú del comprador no muestra la sección Planificación; admin y planner sí", () => {
-    expect(seccionesVisibles("comprador").some((s) => s.title === "Planificación")).toBe(false);
-    expect(seccionesVisibles("planner").some((s) => s.title === "Planificación")).toBe(true);
-    expect(seccionesVisibles("admin").some((s) => s.title === "Planificación")).toBe(true);
+    expect(seccionesVisibles("comprador").some((s) => s.title.startsWith("Planificación"))).toBe(false);
+    expect(seccionesVisibles("planner").filter((s) => s.title.startsWith("Planificación"))).toHaveLength(3);
+    expect(seccionesVisibles("admin").filter((s) => s.title.startsWith("Planificación"))).toHaveLength(3);
   });
   it("un item marcado pendiente no se puede abrir aunque el rol lo vea en el menú (ya no queda ninguno en la Fase 1)", () => {
     const pendientes = NAV_SECTIONS.flatMap((s) => s.links).filter((l) => l.pendiente);

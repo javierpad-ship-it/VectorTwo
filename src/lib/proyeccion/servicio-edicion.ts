@@ -25,7 +25,7 @@ import { leerDecisionesIa, leerDecisionesLote } from "./servicio-lectura";
 import { GENEROS_MATRIZ } from "./tipos-api";
 import { explicar, textoCurva } from "./explicar";
 import { anioMaduroSoles, mesesCompletos, unidadesMadurasEntero, ventaAnioApertura } from "./tiendas-nuevas";
-import { aAnioApi, aFilaModelo, aRegistro, conCamposBrutos, payloadAnioCalculo, payloadAnioDecision, payloadAnioRecalculo, comoJson, type AnioDb, type Catalogo, type FilaConAnios, type TiendaPyDb } from "./persistencia";
+import { aAnioApi, aFilaModelo, aRegistro, esDecisionMesa, conCamposBrutos, payloadAnioCalculo, payloadAnioDecision, payloadAnioRecalculo, comoJson, type AnioDb, type Catalogo, type FilaConAnios, type TiendaPyDb } from "./persistencia";
 import { motivoRechazoAplicarCurva, motivoRechazoDecision, motivoRechazoEdicion, motivoRechazoTotalTienda } from "./reglas";
 import {
   aTiendaApi,
@@ -47,6 +47,7 @@ import {
 } from "./servicio-base";
 import type { DecisionCuerpo, DecisionTiendaCuerpo } from "./esquemas";
 import { claveBaseDe, type DecisionIaApi, type DecisionLoteApi, type FilaModelo, type RegistroModelo, type RespuestaDecidirFilaApi, type ResumenProyeccion, type TiendaProyeccionApi } from "./tipos";
+import { esNotaMesa, notaTrasEdicionManual } from "./nota-mesa";
 
 /**
  * Escrituras de las decisiones sobre una proyección en trabajo (Parte 1 y tiendas nuevas) y "aplicar curva nueva". Todas
@@ -295,7 +296,8 @@ export async function decidirFila(
     {
       decidido: soloCrecimiento ? (registro.decidido ?? null) : volver ? null : (decidido ?? null),
       origen: soloCrecimiento ? "manual" : cuerpo.origen,
-      nota: cuerpo.nota === undefined ? (volver ? null : registro.nota) : cuerpo.nota,
+      // 07j E2 (QA final): decidir a mano una fila escrita por la mesa no conserva la nota «Mesa de decisión…» (salvo que se escriba otra).
+      nota: notaTrasEdicionManual({ anterior: registro.nota, pedida: cuerpo.nota, volver, soloCrecimiento }),
       crecimiento_pct: cuerpo.crecimiento_pct,
       decidido_por_nombre: actor.nombre,
       decidido_at: ahora,
@@ -353,7 +355,8 @@ export async function decidirFila(
     if (rechazoTotal) return fallaRegla(rechazoTotal);
     const nodo = cat.data.catalogo.nodos.get(g.gml_id);
     const linea = nodo ? `${nodo.genero} · ${nodo.mundo} · ${nodo.linea}` : "de esta fila";
-    mover = { decidido: total, nota: notaMoverTotal(filaTienda.nota, linea) };
+    // El total lo mueve ahora una persona: la nota de la mesa no se arrastra (H3), se cita solo la línea que lo movió.
+    mover = { decidido: total, nota: notaMoverTotal(esNotaMesa(filaTienda.nota) ? null : filaTienda.nota, linea) };
   }
 
   // Justo antes de la primera escritura (ver arriba).
@@ -424,7 +427,8 @@ async function decisionLoteGuardada(d: Db, objetivo: FilaConAnios, anio: number,
   if (!registro?.decision_lote_id) return null;
   const r = await leerDecisionesLote(d, [{ ...objetivo, proyeccion_fila_anios: [registro] }]);
   if (r.respuesta) return null;
-  return r.data.get(registro.id) ?? null;
+  const x = r.data.get(registro.id);
+  return x && !esDecisionMesa(x) ? x : null;
 }
 
 /** Fallo de base a mitad de `propagarTienda`: lo ya guardado puede ser parcial. Detalle crudo al log; al usuario, que recargue. */
@@ -617,7 +621,9 @@ export async function decidirTienda(id: string, tiendaId: string, anio: number, 
   const resultado = await propagarTienda(d, p, parametros, cat.data.catalogo, tiendasRows.data, ctx, tiendaId, anio, actor, ahora, {
     decidido,
     origen: soloRampa ? (fila.origen === "propuesta" ? "propuesta" : "manual") : cuerpo.origen,
-    nota: cuerpo.nota === undefined ? fila.nota : cuerpo.nota,
+    // 07j E2 (recheck de QA, H3): la misma regla que en los registros: decidir a mano un total movido por la mesa no conserva la nota «Mesa de
+    // decisión…» (salvo que se escriba otra); tocar solo la rampa no cambia la decisión y la conserva.
+    nota: notaTrasEdicionManual({ anterior: fila.nota, pedida: cuerpo.nota, volver, soloCrecimiento: soloRampa }),
     rampa: cuerpo.rampa ?? null,
   });
   if (resultado.respuesta) return falla(resultado.respuesta);

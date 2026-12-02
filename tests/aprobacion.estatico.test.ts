@@ -50,7 +50,8 @@ describe("R21 · quién nombra la función y las tablas de los lotes", () => {
     for (const tabla of ["proyeccion_lotes", "proyeccion_lote_filas"]) {
       const re = new RegExp(`from\\(\\s*["'\`]${tabla}["'\`]\\s*\\)`);
       const nombran = src.filter((f) => re.test(sinComentarios(f.texto)) && f.ruta !== TIPOS_DB).map((f) => f.ruta);
-      expect(nombran.every((r) => r === CONSULTAS || r === "src/lib/proyeccion/consultas.ts"), `${tabla}: ${nombran.join(", ")}`).toBe(true);
+      // 07j E2: `src/lib/mesa/consultas.ts` lee los lotes `mesa` (solo select; la escritura es `aplicar_decision_mesa`).
+      expect(nombran.every((r) => r === CONSULTAS || r === "src/lib/proyeccion/consultas.ts" || r === "src/lib/mesa/consultas.ts"), `${tabla}: ${nombran.join(", ")}`).toBe(true);
       for (const f of src.filter((x) => re.test(sinComentarios(x.texto)) && x.ruta !== TIPOS_DB)) {
         const t = sinComentarios(f.texto);
         for (const m of t.matchAll(new RegExp(`from\\(\\s*["'\`]${tabla}["'\`]\\s*\\)([^;]*)`, "g"))) {

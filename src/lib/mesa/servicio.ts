@@ -104,6 +104,8 @@ import {
   type VentaCubetas,
 } from "./motor";
 import { candadoTomado, conCandadoMesa, liberarCandados, ocupado, siCandadoLibre } from "./candado";
+import { proyeccionesDestino } from "./escritura";
+import { estadosPorLamina, leerEscrituras } from "./servicio-escritura";
 import { asegurarGmlEnLaminas, type EntradaOtras } from "./servicio-otras";
 import { cargarEstadoArbol, type EstadoArbol } from "@/lib/arbol/consultas";
 import { leerContextoStock, stockDeLamina, vaciarCacheStockMesa, type ContextoStock } from "./servicio-stock";
@@ -118,6 +120,7 @@ import type {
   AvisoMesa,
   CorridaApi,
   CorridaResumenApi,
+  EstadoEscritura,
   EstadoMesaApi,
   FotoDecision,
   Fuente,
@@ -248,9 +251,7 @@ export async function leerCtx(anioPedido: number | undefined): Promise<Salida<Ct
     corridas: corridas.data,
     vigente,
     referencia: vigente ?? motor[0] ?? null,
-    proyecciones: proyecciones.data
-      .filter((p) => p.activo !== false && p.estado === "en_trabajo" && p.anio_en_curso === anio)
-      .sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0)),
+    proyecciones: proyeccionesDestino(proyecciones.data, anio),
     texto: { anio, apertura: t.aperturas[0] ? `${t.aperturas[0].codigo} ${t.aperturas[0].nombre}` : null },
   });
 }
@@ -342,7 +343,7 @@ export async function ventaPorAgrupacion(ctx: Ctx, gmlIds: readonly string[]): P
 
 const VACIO_AJUSTES: AjustesLamina = { cierre: {}, siguiente: {} };
 
-function versionDe(d: DecisionDb): VersionDecision {
+export function versionDe(d: DecisionDb): VersionDecision {
   return {
     id: d.id,
     version: d.version,
@@ -390,6 +391,8 @@ type Resumible = {
   filasV2: readonly FilaVector2[] | null;
   luis: LuisLamina | null;
   gruposPorDefinir: boolean;
+  /** Estado de escritura en la proyección mirada (07j E2); sin dato = `sin_escribir`. */
+  escritura?: EstadoEscritura;
 };
 
 type ResumenArmado = { resumen: LaminaResumenApi; cifras: CifrasLamina; gmlIds: string[] };
@@ -497,7 +500,7 @@ function armarResumen(r: Resumible): ResumenArmado {
       aperturas: cifras.aperturas,
       orden_volumen: cifras.siguiente.aprobado ?? cifras.siguiente.claudio ?? 0,
       estado,
-      escritura: r.filasV2 ? "sin_escribir" : "sin_proyeccion",
+      escritura: r.filasV2 ? (r.escritura ?? "sin_escribir") : "sin_proyeccion",
       version: r.version,
       tiene_luis: r.luis !== null,
       gml_nombres: gmlIds.map((g) => nombreGml(ctx, nodos, g)),
@@ -770,6 +773,13 @@ export async function leerMesa(q: MesaQuery): Promise<Salida<MesaApi>> {
     if (!v.data) return fallaInterna("leer Vector2");
     filasV2 = v.data.filas;
   }
+  // E2: estado de escritura de cada lámina en la proyección mirada (líneas de lámina de los lotes `mesa` no deshechos).
+  let escrituras = new Map<string, EstadoEscritura>();
+  if (proy.data) {
+    const esc = await leerEscrituras(d, proy.data.id);
+    if (esc.respuesta) return esc;
+    escrituras = estadosPorLamina(esc.data, ctx.anio, new Map(delGrupo.map((l) => [l.id, estadoDe.get(l.id)?.aprobacion?.version ?? null])));
+  }
 
   // Corridas necesarias: la de referencia y las de las aprobaciones vigentes (su foto, D2).
   const necesarias = new Set<string>();
@@ -805,6 +815,7 @@ export async function leerMesa(q: MesaQuery): Promise<Salida<MesaApi>> {
         filasV2,
         luis: luisDe(l, plan.data, activas),
         gruposPorDefinir: grupos.data.some((g) => g.lamina_id === l.id && !g.es_resto && g.equivalencias === 0),
+        escritura: escrituras.get(l.id),
       }).resumen
     );
   }

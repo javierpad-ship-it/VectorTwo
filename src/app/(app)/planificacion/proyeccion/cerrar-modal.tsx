@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
+import { AvisoMesaPrevio } from "@/components/mesa/aviso-mesa";
+import type { AvisoMesaProyeccionApi } from "@/components/mesa/vista-pendientes";
 import { CODIGOS_CIERRE_BLOQUEADO_NINO, type ProyeccionApi } from "@/lib/proyeccion/tipos-api";
 import { rutaAprobacion } from "./aprobacion-vista";
 import { AlertaError, BotonCancelarOCerrar, TextoOperacionEnCurso } from "./comunes";
@@ -70,7 +72,8 @@ export function EnlaceAprobacion({ proyeccionId, onCerrar, texto = "Aprobar en b
  * Desde 0.14.0 (06e) tampoco se cierra, ni forzando, con 2027 marcado como año del Niño, con un factor del Niño de 2026 faltante, desfasado o sin
  * confirmar, con un factor o una agrupación que cambió después de calcular, ni con crecimientos de antes de 0.14.0 por reaprobar: el modal lista cada
  * motivo con su enlace (Factores del Niño, Curvas o la pantalla del GM) o con «Recalcular ahora». Desde 07g, las filas sin decidir (ya sea por el
- * resumen o por un `409 filas_sin_decidir`) llevan un enlace «Aprobar en bloque» a la pestaña Aprobación.
+ * resumen o por un `409 filas_sin_decidir`) llevan un enlace «Aprobar en bloque» a la pestaña Aprobación. Desde 07j E2 avisa (sin bloquear), antes de
+ * confirmar, de las láminas aprobadas en la mesa de decisión que no están escritas; la respuesta trae el mismo aviso en `aviso_mesa`.
  */
 export function CerrarModal({
   proyeccion,
@@ -113,7 +116,7 @@ export function CerrarModal({
 
   async function cerrar() {
     operacionLarga.empezar();
-    const r = await accion.ejecutar(() => api.post<ProyeccionApi>(`${rutaProyeccion(proyeccion.id)}/cerrar${forzar ? "?forzar=1" : ""}`, { nota: nota.trim() === "" ? null : nota.trim() }));
+    const r = await accion.ejecutar(() => api.post<ProyeccionApi & { aviso_mesa?: AvisoMesaProyeccionApi }>(`${rutaProyeccion(proyeccion.id)}/cerrar${forzar ? "?forzar=1" : ""}`, { nota: nota.trim() === "" ? null : nota.trim() }));
     if (!r.ok) {
       if (operacionLarga.seCerro()) onFalloTrasCerrar?.(textoFalloTrasCerrar("cerrar", r.error.mensaje));
       return;
@@ -146,6 +149,8 @@ export function CerrarModal({
     >
       <div className="space-y-4">
         {accion.error && !rechazoDelNino && <AlertaError error={accion.error} onCerrar={accion.limpiar} onRecalcular={onRecalcular} />}
+        {/* 07j E2: láminas aprobadas en la mesa que no están escritas en esta proyección. Aviso, nunca bloqueo (el botón no depende de él). */}
+        <AvisoMesaPrevio proyeccionId={proyeccion.id} onIr={onCerrar} />
         {accion.error?.codigo === "filas_sin_decidir" && (
           <p className="text-sm">
             Las filas que faltan se aprueban por lotes en la pestaña Aprobación: <EnlaceAprobacion proyeccionId={proyeccion.id} onCerrar={onCerrar} texto="Ir a Aprobación" />.

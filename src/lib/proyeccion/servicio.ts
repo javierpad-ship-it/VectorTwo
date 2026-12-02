@@ -5,6 +5,7 @@ import { aniosAtipicidad } from "@/lib/curvas/atipicos";
 import { calcularEfectoNino } from "@/lib/curvas/lectura";
 import type { TemporadaAgrupacion } from "@/lib/curvas/tipos-api";
 import { enTandas } from "@/lib/arbol/importar";
+import { avisoMesaDeProyeccion } from "@/lib/mesa/servicio-pendientes";
 import { leerVigentes } from "@/lib/crecimientos/consultas-vigentes";
 import { esFkDeAprobaciones, MENSAJE_TIENE_APROBACIONES } from "@/lib/direccion/consultas";
 import { faltantesDeCierre, gmExigidos, matrizDeVigentes, restoEfectivo, type GmConNino, type VigenteCrecimiento } from "@/lib/crecimientos/vigentes";
@@ -80,6 +81,7 @@ import {
   payloadTiendaCalculo,
   payloadTiendaDecision,
   trazasIaDe,
+  autoresDecisionDe,
   aFilaPlana,
   comoAvisos,
   type FilaConAnios,
@@ -538,6 +540,8 @@ export async function crearProyeccion(cuerpo: CrearProyeccionCuerpo, actor: Acto
     parametros: parametros as unknown as TablesInsert<"proyecciones">["parametros"],
     perfil_id: actor.id,
     usuario_nombre: actor.nombre,
+    // 07j E2 (I9): de qué proyección se copiaron las decisiones; la mesa reconoce lo que escribió en el origen solo en una copia (`mesa_copiada`).
+    ...(origen ? { copiada_de_id: origen.id } : {}),
   };
   const ins = await insertarProyeccionDb(d, nueva);
   if (ins.error) return fallaDb(ins.error, "proyección: crear");
@@ -744,6 +748,7 @@ async function leerPlanAnterior(d: Db, anio: number): Promise<Salida<PlanAnterio
 
 /** `previasDe`: proyección de la que se copian las decisiones (al crear con `copiar_de`). */
 type OpcionesCalculo = { previasDe: ProyeccionDb | null };
+type Autores = ReturnType<typeof autoresDecisionDe>;
 
 /**
  * Solo un cálculo pesado a la vez en todo el sistema. Dos barreras: un semáforo de proceso (`calculoLocal`, la barrera exacta
@@ -851,12 +856,15 @@ async function calcularYGuardar(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo,
   let previas: PreviasCalculo = aPrevias(propias.data, tiendasPropias.data);
   // 07e: al copiar las decisiones, las trazas de «Aceptar IA» (`decision_ia_fila_id`) viajan con ellas; `calcular` a secas no las toca.
   let trazasIa: ReadonlyMap<string, string> = new Map();
+  // 07j E2 (H1): y la firma de cada decisión (`decidido_por_id`), para que lo escrito por la mesa en el origen se reconozca en la copia.
+  let autores: Autores | null = null;
   if (o.previasDe) {
     const f = await leerFilasConAnios(d, o.previasDe.id, { columnas: "previas" });
     const t = await leerTiendasProyeccion(d, o.previasDe.id);
     if (f.error ?? t.error) return fallaDb((f.error ?? t.error) as NonNullable<typeof f.error>, "proyección: leer la proyección de origen");
     previas = aPrevias(f.data, t.data);
     trazasIa = trazasIaDe(f.data);
+    autores = autoresDecisionDe(f.data, t.data);
   }
   const plan = await leerPlanAnterior(d, Y);
   if (plan.respuesta) return falla(plan.respuesta);
@@ -899,7 +907,7 @@ async function calcularYGuardar(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo,
   const vigente = await leerProyeccionDb(d, proy.id);
   if (vigente.error) return fallaDb(vigente.error, "proyección: comprobar estado");
   if (!vigente.data || vigente.data.estado !== "en_trabajo" || !vigente.data.calculando_desde || Date.parse(vigente.data.calculando_desde) !== Date.parse(valorTomado)) return cambioDuranteCalculo();
-  const guardado = await guardarCalculo(d, proy.id, salida, propias.data, tiendasPropias.data, !!o.previasDe, trazasIa);
+  const guardado = await guardarCalculo(d, proy.id, salida, propias.data, tiendasPropias.data, !!o.previasDe, trazasIa, autores);
   if (guardado.respuesta) return falla(guardado.respuesta);
   // 0.12.1: la foto de lo aplicado (`proyeccion_crecimientos`) se reescribe con los GM vigentes que usó este cálculo. Dentro del mismo candado; si falla, el
   // cálculo responde con error y el candado se libera como en cualquier otro fallo (sin transacción: recalcular lo repara).
@@ -974,7 +982,9 @@ async function guardarCalculo(
   tiendasExistentes: readonly Tables<"proyeccion_tiendas">[],
   copiando: boolean,
   /** Solo al copiar: `${clave}#${anio}` → `decision_ia_fila_id` de la proyección de origen. */
-  trazasCopiadas: ReadonlyMap<string, string> = new Map()
+  trazasCopiadas: ReadonlyMap<string, string> = new Map(),
+  /** Solo al copiar: quién firmó cada decisión en el origen (`autoresDecisionDe`). */
+  autoresCopiados: Autores | null = null
 ): Promise<Salida<null>> {
   const idsFilas = await upsertFilas(d, salida.filas.map((f) => payloadFila(proyeccionId, f)));
   if (idsFilas.error) return fallaDb(idsFilas.error, "proyección: guardar filas");
@@ -1001,7 +1011,9 @@ async function guardarCalculo(
       const traza = copiando && r.decidido !== null && r.origen === "manual" ? trazasCopiadas.get(`${f.clave}#${r.anio}`) : undefined;
       // Las filas de tienda `escalada`: el cálculo rehace su cifra con las propuestas nuevas (regla 23) y su reparto sale de esa cifra; se escriben
       // las dos juntas o `Σ meses` deja de ser el total (el fallo de la cerrada de 2026: `meses` nuevos con el `decidido` viejo).
-      if (copiando) registros.push({ ...payloadAnioDecision(filaId, r, undefined, traza), avisos: payloadAnioCalculo(filaId, r, extra).avisos });
+      // La copia conserva la firma completa de la decisión (07j E2, H1): `decidido_por_id` con `decidido_por_nombre` y `decidido_at`.
+      const autor = r.decidido === null ? null : (autoresCopiados?.filas.get(`${f.clave}#${r.anio}`) ?? null);
+      if (copiando) registros.push({ ...payloadAnioDecision(filaId, r, autor, traza), avisos: payloadAnioCalculo(filaId, r, extra).avisos });
       else if (esRegistroEscalado(f.tienda_id, r, antes)) registros.push(payloadAnioEscalada(filaId, r, extra, antes !== undefined && antes.decidido !== null));
       else registros.push(payloadAnioCalculo(filaId, r, extra));
     }
@@ -1015,7 +1027,11 @@ async function guardarCalculo(
   if (dA.error) return fallaDb(dA.error, "proyección: desactivar registros");
 
   const existentesT = new Map(tiendasExistentes.map((t) => [`${t.tienda_id}#${t.anio}`, t]));
-  const tiendas = salida.tiendas.map((t) => (copiando ? payloadTiendaDecision(proyeccionId, t) : payloadTiendaCalculo(proyeccionId, t, existentesT.has(`${t.tienda_id}#${t.anio}`))));
+  const tiendas = salida.tiendas.map((t) =>
+    copiando
+      ? payloadTiendaDecision(proyeccionId, t, autoresCopiados?.tiendas.get(`${t.tienda_id}#${t.anio}`) ?? null)
+      : payloadTiendaCalculo(proyeccionId, t, existentesT.has(`${t.tienda_id}#${t.anio}`))
+  );
   const upT = await upsertTiendasProyeccion(d, tiendas);
   if (upT.error) return fallaDb(upT.error, "proyección: guardar tiendas");
   const vivasT = new Set(salida.tiendas.map((t) => `${t.tienda_id}#${t.anio}`));
@@ -1027,7 +1043,15 @@ async function guardarCalculo(
 
 // ─── Cerrar y archivar ───
 
-export async function cerrarProyeccion(id: string, nota: string | null | undefined, forzar: boolean, actor: Actor): Promise<Salida<ProyeccionApi & { archivada_id: string | null }>> {
+/** 07j E2 (§5.7 «Efectos en M7»): aviso de Cerrar y Archivar «N láminas aprobadas no están escritas en esta proyección». Aviso, nunca bloqueo. */
+export type AvisoMesaProyeccion = { laminas_sin_escribir: number; mensaje: string } | null;
+
+export async function cerrarProyeccion(
+  id: string,
+  nota: string | null | undefined,
+  forzar: boolean,
+  actor: Actor
+): Promise<Salida<ProyeccionApi & { archivada_id: string | null; aviso_mesa: AvisoMesaProyeccion }>> {
   const d = db();
   const pR = await proyeccionOr404(d, id);
   if (pR.respuesta) return falla(pR.respuesta);
@@ -1153,7 +1177,9 @@ export async function cerrarProyeccion(id: string, nota: string | null | undefin
     await revertirArchivado();
     return falla(pendientes.respuesta);
   }
-  return listo({ ...aProyeccionApi(cerrada.data, [], sello()), archivada_id: archivadaId });
+  // La mesa de decisión: láminas aprobadas que no se escribieron en esta proyección (aviso; el cierre ya está hecho).
+  const avisoMesa = await avisoMesaDeProyeccion(d, cerrada.data);
+  return listo({ ...aProyeccionApi(cerrada.data, [], sello()), archivada_id: archivadaId, aviso_mesa: avisoMesa });
 }
 
 /**
@@ -1252,7 +1278,7 @@ async function pendientesDeCierre(d: Db, p: ProyeccionDb, umbralColaLarga: numbe
 }
 
 /** Archivar la `cerrada` de un año deja a M8 sin proyección: exige `confirmar_sin_cerrada` (si no, `409 ultima_cerrada`). */
-export async function archivarProyeccion(id: string, confirmarSinCerrada = false): Promise<Salida<ProyeccionApi>> {
+export async function archivarProyeccion(id: string, confirmarSinCerrada = false): Promise<Salida<ProyeccionApi & { aviso_mesa: AvisoMesaProyeccion }>> {
   const d = db();
   const pR = await proyeccionOr404(d, id);
   if (pR.respuesta) return falla(pR.respuesta);
@@ -1264,7 +1290,9 @@ export async function archivarProyeccion(id: string, confirmarSinCerrada = false
   const r = await cambiarEstadoProyeccion(d, id, desde, { estado: "archivada" }, { sinCalculoDesde: limiteCalculoVivo(sello()) });
   if (r.error) return fallaDb(r.error, "proyección: archivar");
   if (!r.data) return fallaMensaje("La proyección cambió de estado. Vuelve a cargar.", 409, "estado_cambiado");
-  return listo(aProyeccionApi(r.data, [], sello()));
+  // 07j E2: aviso (no bloqueo) de láminas aprobadas que no se escribieron en esta proyección.
+  const avisoMesa = await avisoMesaDeProyeccion(d, r.data);
+  return listo({ ...aProyeccionApi(r.data, [], sello()), aviso_mesa: avisoMesa });
 }
 
 // ─── Factores del Niño ───

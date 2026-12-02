@@ -2,6 +2,32 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.22.2 · M7 m — 2026-12-02
+
+Tercera entrega (E2) de la **mesa de decisión del objetivo anual por lámina**: **escribir lo aprobado en la proyección** (ficha `docs/modulos/07j-mesa-de-decision.md`, bloque «Construido E2»), con la migración **`0046_mesa_escritura.sql`**. Registra las decisiones reservadas 189, 190, 191, 194 y 198 y las nuevas 206 a 214 de `DECISIONES.md`. **Ninguna lámina se escribe en la proyección hasta que Javier lo autorice**: en producción la mesa está vacía (sin láminas ni aprobaciones) y la primera escritura real es un paso del hito que hace él o Cowork con su «sí».
+
+**Qué cambia para quien usa la pantalla.**
+- **Escribir lo aprobado en Vector2.** En una lámina aprobada, «Escribir en Vector2»; en la barra, «Escribir todas las aprobadas pendientes». Primero se **simula**: la vista previa dice, en orden, si lo ya escrito sigue igual («no cambió nada»), qué láminas son nuevas o cambiaron (con el antes y el después por año y bloque: tiendas actuales y Benavides por separado), cuáles se pueden adoptar, qué cifras fijadas a mano se pisarían y de quién, los avisos, los años que no se tocan y los rechazos con su motivo. Con la casilla «Revisé el antes y el después», **«Escribir»** manda la escritura **por tandas** con barra de progreso; si una tanda falla, dice qué láminas quedaron pendientes y ofrece «Reintentar lo pendiente».
+- **Adoptar.** Una lámina que ya está escrita a mano igual que lo aprobado (±1 u por fila) se **adopta** sin tocar ninguna cifra: solo queda registrado que la mesa la reconoce como suya.
+- **Deshacer.** El historial de escrituras agrupa por escritura y tiene un solo «Deshacer» por escritura entera (todas sus tandas, de la última a la primera). Antes de deshacer muestra cuántos registros vuelven, cuántos cambió alguien después (esos no se tocan) y cuántas filas ya no existen. Si el deshacer se corta a mitad, la pantalla dice cuántas tandas se deshicieron y otro «Deshacer» termina el resto.
+- **Deriva.** Si alguien cambió en Por línea una fila escrita por la mesa, la lámina sale en «Deriva» con quién y cuándo, y no se reescribe sola: hay una casilla por lámina para incluirla.
+- **Cifras fijadas a mano por otra persona**: el planner ve esa lámina «omitida» y el resto sigue; el admin ve una casilla por lámina que dice cuántas filas y de quién, y puede sobrescribirlas.
+- **Proyección copiada.** Una proyección creada «copiando de» otra conserva ahora quién firmó cada decisión, así lo que la mesa escribió en la de origen se reconoce en la copia y no cuenta como «fijado por otra persona».
+- **Por línea** (Proyección): las filas escritas por la mesa llevan el badge «Mesa · *lámina*», con quién y cuándo y un enlace a la lámina; ya no salen como «Aprobada en bloque». Editar a mano una de esas filas, o un total de tienda, ya no arrastra la nota «Mesa de decisión…».
+- **Cerrar y Archivar** (Proyección) avisan, sin bloquear, cuántas láminas aprobadas no están escritas en esa proyección.
+- **Inicio** muestra «Mesa de decisión: *n* pendientes» a admin y planner (nada si son 0), mirando la misma proyección que la mesa.
+- **Menú.** Planificación se parte en tres grupos con el mismo rol: «Decidir» (mesa, seguimiento y aprobación de dirección), «Proyección en detalle» (proyección, crecimiento por GM y marcas al barrer) y «Datos» (carga de venta y stock y curvas). Ninguna ruta cambia.
+- **Aprobación de dirección** (M14) cuenta lo escrito por la mesa como «Mesa de decisión», aparte de «Aprobado en bloque» y de «Fijado a mano», y no dispara la alerta de decisión masiva. «Reaprobar» de la aprobación en bloque (07g) deja fuera esas filas.
+- La lista de la mesa y la cabecera de cada lámina muestran «Escrita», «Adoptada», «Escrita otra versión» o «escrita a medias».
+
+**API.** Nuevas, todas con `requirePlanner`: `POST /api/mesa/escritura/simular`, `POST /api/mesa/escritura` (una tanda por petición; `403 manual_ajeno_requiere_admin` si un planner pide sobrescribir cifras ajenas), `POST /api/mesa/escritura/adoptar`, `GET /api/mesa/escrituras`, `POST /api/mesa/lotes/[loteId]/deshacer` (con `simular`) y `GET /api/mesa/pendientes` (Inicio y el aviso de Cerrar y Archivar). Fuera de la mesa: Por línea recibe `decision_mesa` en las filas; cerrar y archivar devuelven `aviso_mesa`; crear una proyección con `copiar_de` guarda `copiada_de_id` y conserva `decidido_por_id`.
+
+**Base de datos: migración `0046_mesa_escritura.sql`.** `proyeccion_lote_filas` gana `objetivo`, `tienda_id` y `decision_lamina_id` (nulas, sin reescribir filas); `proyecciones` gana `copiada_de_id`; funciones nuevas `aplicar_decision_mesa` (lotes `mesa` y `revertir_mesa`, todo o nada por lote, códigos MD001 a MD012) y `respuesta_decision_mesa`; `tablero_proyeccion` (M14) suma solo la clase `mesa`. Es inocua para el código anterior. **Despliegue:** la `0046` se aplica en Vector2 **antes** de publicar este código (al escribir este cierre la estaba aplicando otro agente; confirmarla en `migraciones_aplicadas` antes de publicar). Sin variables nuevas.
+
+**Correcciones tras QA y seguridad** (ya en el código): `mesa_copiada` solo en una copia y para registros decididos antes de crearla (antes, una edición a mano que conservaba la nota de la mesa dejaba a un planner pisar cifras ajenas); no se deshace una escritura mientras otra posterior siga viva sobre las mismas láminas; `revertir_mesa` solo toca registros y totales de tienda que el lote deshecho tocó; una segunda adopción simultánea de la misma decisión no duplica el lote; Inicio y la mesa miran la misma proyección; la tabla del antes y el después se apila a 390 px.
+
+**Pruebas.** 8 944 pruebas en 412 archivos (2 omitidas), con los archivos nuevos `tests/mesa.escritura*.test.ts`, `tests/mesa.nav-opcion-b.test.ts` y `tests/direccion.clase-mesa.test.ts`; pruebas de integración contra Postgres local (`npm run test:integracion`: `tests/integracion/mesa-escritura*.int.test.ts`) y el humo `scripts/humo-0046.sql` (caso F de la ficha y cada código MD). `lint`, `typecheck` y `build` en verde. El hito es la sección X de `docs/pruebas/cowork-checklist.md`.
+
 ## 0.22.1 · M7 l — 2026-12-02
 
 Segunda entrega (E1b) de la **mesa de decisión del objetivo anual por lámina** (ficha `docs/modulos/07j-mesa-de-decision.md`, bloque «Construido E1b»), **sin migración**. Decisiones 188 y 203 de `DECISIONES.md`; el mismo día Javier decidió lo que sigue (204, 205 y 195, abajo). La mesa sigue sin escribir en la proyección (eso es E2).

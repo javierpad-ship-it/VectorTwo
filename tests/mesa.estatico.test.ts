@@ -26,7 +26,7 @@ const api = src.filter((f) => f.ruta.startsWith("src/app/api/mesa/"));
 const CONSULTAS = "src/lib/mesa/consultas.ts";
 
 const TABLAS = ["laminas", "lamina_gml", "lamina_grupos_gmle", "lamina_grupo_equivalencias", "plan_luis", "mesa_corridas", "mesa_valores_tienda", "mesa_valores_prototipo", "decisiones_lamina"];
-const FUNCIONES = ["mesa_venta_motor", "mesa_vector2", "guardar_corrida_mesa", "mesa_leer_corrida", "mesa_estado_laminas", "registrar_decision_lamina"];
+const FUNCIONES = ["mesa_venta_motor", "mesa_vector2", "guardar_corrida_mesa", "mesa_leer_corrida", "mesa_estado_laminas", "registrar_decision_lamina", "aplicar_decision_mesa", "respuesta_decision_mesa"];
 
 describe("guards de /api/mesa", () => {
   it("hay rutas y cada handler empieza con su guard: importar y catálogo con requireAdmin, el resto con requirePlanner; ninguna con requireUser", () => {
@@ -94,8 +94,13 @@ describe("escrituras", () => {
     expect(columnas.split(",").map((c) => c.trim())).not.toContain("foto");
     expect((consultas.match(/select\("foto"\)/g) ?? []).length).toBe(1);
   });
-  it("E1 no nombra las tablas de escritura de la proyección", () => {
-    for (const f of [...lib, ...api]) expect(f.texto, f.ruta).not.toMatch(/proyeccion_fila_anios|proyeccion_lotes/);
+  it("E2: solo consultas.ts lee las tablas de lotes de la proyección y nadie de la mesa las escribe directamente (la escritura es aplicar_decision_mesa)", () => {
+    for (const f of [...lib, ...api]) {
+      if (f.ruta === CONSULTAS) continue;
+      expect(f.texto, f.ruta).not.toMatch(/from\(\s*["'`]proyeccion_(fila_anios|lotes|lote_filas|tiendas)["'`]/);
+    }
+    const consultas = lib.find((f) => f.ruta === CONSULTAS)?.texto ?? "";
+    expect(consultas).not.toMatch(/from\(\s*["'`]proyeccion_fila_anios["'`]/);
   });
 });
 
@@ -109,6 +114,6 @@ describe("literales y constantes", () => {
   it("las lecturas de la mesa llevan plazo y las escrituras no", () => {
     const consultas = lib.find((f) => f.ruta === CONSULTAS)?.texto ?? "";
     for (const fn of ["mesa_venta_motor", "mesa_vector2", "mesa_leer_corrida", "mesa_estado_laminas"]) expect(consultas, fn).toMatch(new RegExp(`rpc\\("${fn}"[^;]*abortSignal\\(`));
-    for (const fn of ["guardar_corrida_mesa", "registrar_decision_lamina"]) expect(consultas, fn).not.toMatch(new RegExp(`rpc\\("${fn}"[^;]*abortSignal\\(`));
+    for (const fn of ["guardar_corrida_mesa", "registrar_decision_lamina", "aplicar_decision_mesa"]) expect(consultas, fn).not.toMatch(new RegExp(`rpc\\("${fn}"[^;]*abortSignal\\(`));
   });
 });
