@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
 import { formatearNumero } from "@/lib/formato";
+import { notaParaEditar } from "@/lib/proyeccion/nota-mesa";
 import { DISPONIBILIDAD_MINIMA, type AnioFilaApi } from "@/lib/proyeccion/tipos-api";
 import type { DecisionFila } from "./celda-decision";
 import { BadgeDecisionLote, BadgeDecisionMesa, decisionLoteDe, decisionMesaDe, enlaceLaminaMesa, textoDecisionLote, textoPropuestaCambio } from "./celda-decision";
@@ -89,7 +90,8 @@ export function BloqueDecision({
   disponibilidadMinima?: number;
 }) {
   const [texto, setTexto] = useState(registro?.decidido === null || registro?.decidido === undefined ? "" : String(registro.decidido));
-  const [nota, setNota] = useState(registro?.nota ?? "");
+  // 07j E2 (QA final): la nota «Mesa de decisión…» no se precarga; si se guardara tal cual, la fila editada a mano seguiría pareciendo de la mesa.
+  const [nota, setNota] = useState(notaParaEditar(registro?.nota));
   const [crec, setCrec] = useState(registro?.crecimiento_pct === null || registro?.crecimiento_pct === undefined ? "" : String(registro.crecimiento_pct));
   const [motivo, setMotivo] = useState<string | null>(null);
 

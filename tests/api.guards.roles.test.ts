@@ -414,7 +414,7 @@ describe("07j: /api/mesa (guards reales)", () => {
   const enviar = async (ruta: string, metodo: "POST" | "PATCH", cuerpo = "{}") =>
     (await modulo(ruta))[metodo](new NextRequest(url(ruta), { method: metodo, body: cuerpo, headers: { "content-type": "application/json" } }), ctx);
 
-  const LECTURAS = ["", "opciones", "estado", "laminas/[id]", "laminas/[id]/versiones", "escrituras", "exportar"] as const;
+  const LECTURAS = ["", "opciones", "estado", "laminas/[id]", "laminas/[id]/versiones", "escrituras", "pendientes", "exportar"] as const;
   const DECIDIR = [
     ["corridas", "POST"],
     ["laminas/[id]", "PATCH"],
@@ -486,6 +486,7 @@ describe("07j: /api/mesa (guards reales)", () => {
       expect((await leer("laminas/[id]", "?comparar=otra")).status, rol).toBe(400);
       for (const [r, m] of DECIDIR) expect((await enviar(r, m)).status, `${rol} ${r}`).toBe(400);
       expect((await leer("escrituras", "?proyeccion=otra")).status, `${rol} escrituras`).toBe(400);
+      expect((await leer("pendientes", "?proyeccion=otra")).status, `${rol} pendientes`).toBe(400);
       expect((await deshacer()).status, `${rol} deshacer`).toBe(400);
       expect(estado.tablasTocadas, rol).toEqual([]);
     }

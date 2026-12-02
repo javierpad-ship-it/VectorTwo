@@ -17,6 +17,7 @@ import type { LaminaPlanApi, LoteMesaApi, PlanEscrituraApi } from "@/lib/mesa/ti
 import { useAccion, useLectura, type ErrorAccion } from "../proyeccion/use-proyeccion";
 import {
   cuerpoAdoptar,
+  agruparEscrituras,
   cuerpoDeshacer,
   cuerpoSimular,
   enlaceProyeccion,
@@ -36,6 +37,7 @@ import {
   TEXTO_AVISO,
   TEXTO_DERIVA,
   TEXTO_DERIVA_AJENA,
+  TEXTO_DESHECHA_EN_PARTE,
   TEXTO_ESCRITA_PARCIAL,
   TEXTO_FLUJO,
   TEXTO_LAMINA_DESACTUALIZADA,
@@ -56,6 +58,7 @@ import {
   textoNoSeToca,
   textoProgreso,
   textoRechazo,
+  textoTandas,
   textoResumen,
   textoVersiones,
   textoVistaPreviaDeshacer,
@@ -66,6 +69,7 @@ import {
   urlDeshacer,
   urlEscrituras,
   type AlcanceEscritura,
+  type EscrituraHistorial,
   type TandaEscritura,
   type VistaPreviaDeshacer,
 } from "./vista-escritura";
@@ -157,7 +161,10 @@ function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) 
   );
 }
 
-/** Nuevas y cambiadas: antes y después por año y bloque (tiendas actuales y aperturas por separado) y las filas a escribir. */
+/**
+ * Nuevas y cambiadas: antes y después por año y bloque (tiendas actuales y aperturas por separado) y las filas a escribir. Dos columnas sin anchos
+ * mínimos y cada bloque apilado (la etiqueta encima de su «antes → después»): a 390 px se lee entero sin desplazar la tabla de lado.
+ */
 export function TablaLaminasPlan({ laminas, tiendas }: { laminas: LaminaPlanApi[]; tiendas: Readonly<Record<string, string>> }) {
   return (
     <DataTable
@@ -167,9 +174,10 @@ export function TablaLaminasPlan({ laminas, tiendas }: { laminas: LaminaPlanApi[
           clave: "lamina",
           titulo: "Lámina",
           render: (l) => (
-            <span className="block min-w-40">
+            <span className="block min-w-0 break-words">
               <span className="block font-medium text-tinta">{l.titulo}</span>
               <span className="block text-xs text-tinta-suave">{textoVersiones(l)}</span>
+              <span className="mt-1 block font-mono text-xs tabular-nums text-tinta-suave">{plural(l.registros_a_escribir, "fila a escribir", "filas a escribir")}</span>
             </span>
           ),
         },
@@ -177,16 +185,16 @@ export function TablaLaminasPlan({ laminas, tiendas }: { laminas: LaminaPlanApi[
           clave: "bloques",
           titulo: "Antes → después",
           render: (l) => (
-            <ul className="min-w-52 space-y-0.5 font-mono text-xs tabular-nums">
+            <ul className="min-w-0 space-y-1 text-xs">
               {l.bloques.map((b) => (
-                <li key={b.clave} className={b.escribe && b.fija_vigente !== true ? "text-tinta" : "text-tinta-suave"}>
-                  <span className="font-sans">{etiquetaBloque(b, tiendas)}:</span> {textoAntesDespues(b)}
+                <li key={b.clave} className={`break-words ${b.escribe && b.fija_vigente !== true ? "text-tinta" : "text-tinta-suave"}`}>
+                  <span className="block">{etiquetaBloque(b, tiendas)}</span>
+                  <span className="block font-mono tabular-nums">{textoAntesDespues(b)}</span>
                 </li>
               ))}
             </ul>
           ),
         },
-        { clave: "registros", titulo: "Filas a escribir", className: "text-right font-mono tabular-nums", render: (l) => String(l.registros_a_escribir) },
       ]}
       filas={laminas}
       claveFila={(l) => l.lamina_id}
@@ -586,7 +594,7 @@ export function DialogoEscritura({
   );
 }
 
-/** Historial de escrituras de la proyección con «Deshacer» por lote (§4.7 «Después»; deshacer pide confirmar). */
+/** Historial de escrituras de la proyección con «Deshacer» por escritura, todas sus tandas juntas (§4.7 «Después»; deshacer pide confirmar). */
 export function DialogoHistorial({
   proyeccion,
   titulos,
@@ -600,18 +608,19 @@ export function DialogoHistorial({
 }) {
   const l = useLectura<{ lotes: LoteMesaApi[] }>(urlEscrituras(proyeccion.id));
   const accion = useAccion();
-  const [aDeshacer, setADeshacer] = useState<LoteMesaApi | null>(null);
+  const [aDeshacer, setADeshacer] = useState<EscrituraHistorial | null>(null);
   const [previa, setPrevia] = useState<EstadoPreviaDeshacer | null>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
 
   /** Abre la confirmación y pide la vista previa (`simular: true`): cuántos registros vuelven, cuántos se conservan y cuántas filas ya no están. */
-  const pedirDeshacer = (lote: LoteMesaApi) => {
-    setADeshacer(lote);
-    setPrevia({ loteId: lote.id, vista: null, error: null });
+  const pedirDeshacer = (escritura: EscrituraHistorial) => {
+    const loteId = escritura.lote_id;
+    setADeshacer(escritura);
+    setPrevia({ loteId, vista: null, error: null });
     api
-      .post<unknown>(urlDeshacer(lote.id), cuerpoDeshacer({ lote: nuevoId(), confirmacion: nuevoId() }, true))
-      .then((r) => setPrevia((p) => (p?.loteId === lote.id ? { loteId: lote.id, vista: leerVistaPreviaDeshacer(r), error: null } : p)))
-      .catch((e: unknown) => setPrevia((p) => (p?.loteId === lote.id ? { loteId: lote.id, vista: null, error: mensajeError(e) } : p)));
+      .post<unknown>(urlDeshacer(loteId), cuerpoDeshacer({ lote: nuevoId(), confirmacion: nuevoId() }, true))
+      .then((r) => setPrevia((p) => (p?.loteId === loteId ? { loteId, vista: leerVistaPreviaDeshacer(r), error: null } : p)))
+      .catch((e: unknown) => setPrevia((p) => (p?.loteId === loteId ? { loteId, vista: null, error: mensajeError(e) } : p)));
   };
 
   const cancelarDeshacer = () => {
@@ -623,7 +632,7 @@ export function DialogoHistorial({
     if (!aDeshacer) return;
     const lote = aDeshacer;
     setMensaje(null);
-    const r = await accion.ejecutar(() => api.post<unknown>(urlDeshacer(lote.id), cuerpoDeshacer({ lote: nuevoId(), confirmacion: nuevoId() })));
+    const r = await accion.ejecutar(() => api.post<unknown>(urlDeshacer(lote.lote_id), cuerpoDeshacer({ lote: nuevoId(), confirmacion: nuevoId() })));
     cancelarDeshacer();
     if (!r.ok) return;
     const resumen = r.valor && typeof r.valor === "object" ? textoResumen((r.valor as { resumen?: unknown }).resumen) : null;
@@ -662,7 +671,7 @@ export function DialogoHistorial({
       {aDeshacer && (
         <DialogoConfirmar
           titulo="Deshacer esta escritura"
-          mensaje={`${textoConfirmarDeshacer(aDeshacer, fechaHora(aDeshacer.created_at))} ${textoPreviaDeshacer(previa?.loteId === aDeshacer.id ? previa : null)}`}
+          mensaje={`${textoConfirmarDeshacer(aDeshacer, fechaHora(aDeshacer.created_at))} ${textoPreviaDeshacer(previa?.loteId === aDeshacer.lote_id ? previa : null)}`}
           confirmar="Deshacer"
           ocupado={accion.ocupado}
           onConfirmar={() => void deshacer()}
@@ -682,17 +691,19 @@ export function textoPreviaDeshacer(p: Pick<EstadoPreviaDeshacer, "vista" | "err
   return p.vista ? textoVistaPreviaDeshacer(p.vista) : "";
 }
 
-/** Los lotes del historial (presentacional). */
-export function ListaLotes({ lotes, titulos, ocupado, onDeshacer }: { lotes: readonly LoteMesaApi[]; titulos: Readonly<Record<string, string>>; ocupado: boolean; onDeshacer: (l: LoteMesaApi) => void }) {
+/** El historial, una entrada por escritura (sus tandas agrupadas por `confirmacion_id`) con un solo «Deshacer» (presentacional). */
+export function ListaLotes({ lotes, titulos, ocupado, onDeshacer }: { lotes: readonly LoteMesaApi[]; titulos: Readonly<Record<string, string>>; ocupado: boolean; onDeshacer: (e: EscrituraHistorial) => void }) {
   return (
     <ol className="space-y-3">
-      {lotes.map((x) => {
+      {agruparEscrituras(lotes).map((x) => {
         const resumen = textoResumen(x.resumen);
         return (
-          <li key={x.id} className="min-w-0 rounded-lg border border-borde p-3 text-sm">
+          <li key={x.clave} className="min-w-0 rounded-lg border border-borde p-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tono={x.tipo === "mesa" ? "marca" : "neutro"}>{ETIQUETA_TIPO_LOTE[x.tipo]}</Badge>
+              {x.tandas > 1 && <Badge tono="neutro">{textoTandas(x.tandas)}</Badge>}
               {x.deshecho && <Badge tono="aviso">deshecho</Badge>}
+              {x.deshecho_en_parte && <Badge tono="aviso">deshecha en parte</Badge>}
               <span className="text-tinta-suave">
                 {x.usuario_nombre ?? "—"} · {fechaHora(x.created_at)}
               </span>
@@ -709,6 +720,7 @@ export function ListaLotes({ lotes, titulos, ocupado, onDeshacer }: { lotes: rea
                 <Badge tono="aviso">escrita a medias</Badge> {TEXTO_ESCRITA_PARCIAL}
               </p>
             )}
+            {x.deshecho_en_parte && <p className="mt-1 break-words text-xs text-tinta">{TEXTO_DESHECHA_EN_PARTE}</p>}
             {puedeDeshacer(x) && (
               <Button variante="secundario" className="mt-2 h-11! px-5!" onClick={() => onDeshacer(x)} disabled={ocupado}>
                 Deshacer

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HAY_BASE, abrirConTransaccion, cerrarConRollback, contar, escalar, filas, sembrarBase, type Base } from "./ayudas";
+import { HAY_BASE, abrirConTransaccion, cerrarConRollback, contar, escalar, filas, rpc, sembrarBase, type Base } from "./ayudas";
 import { conexion } from "./cliente-pg";
 import { iso } from "./fixture-proyeccion";
 
@@ -56,12 +56,14 @@ vi.mock("@/lib/proyeccion/servicio-base", async (importOriginal) => {
 });
 
 const { simularEscritura, adoptarLaminas } = await import("@/lib/mesa/servicio-simular");
-const { escribirTanda, deshacerLote } = await import("@/lib/mesa/servicio-escribir");
+const { escribirTanda, deshacerLote, idDeshacerTanda } = await import("@/lib/mesa/servicio-escribir");
 const { leerPendientesEscritura } = await import("@/lib/mesa/servicio-pendientes");
 const { db } = await import("@/lib/mesa/servicio");
 const { leerDecisionesLote } = await import("@/lib/proyeccion/servicio-lectura");
 const { leerFilasConAnios } = await import("@/lib/proyeccion/consultas");
 const { esDecisionMesa } = await import("@/lib/proyeccion/persistencia");
+const { traducirCodigoMesa } = await import("@/lib/mesa/escritura");
+const { notaParaEditar, notaTrasEdicionManual } = await import("@/lib/proyeccion/nota-mesa");
 
 type Reg = {
   id: string;
@@ -335,14 +337,14 @@ describe.skipIf(!HAY_BASE)("escritura de la mesa por los servicios · caso F (Po
     expect(propias(pend2.data?.laminas ?? []).map((l) => l.lamina_id)).toEqual([L1, L2]);
   });
 
-  /** Escribe la tanda de una simulación con `incluir_deriva` dado. */
-  async function escribir(plan: NonNullable<Awaited<ReturnType<typeof simularEscritura>>["data"]>, incluir: string[]) {
+  /** Escribe la tanda de una simulación con `incluir_deriva` dado (y, si se pide, el `lote_id` y el `confirmacion_id` de la escritura). */
+  async function escribir(plan: NonNullable<Awaited<ReturnType<typeof simularEscritura>>["data"]>, incluir: string[], ids: { lote?: string; confirmacion?: string; quien?: { id: string; nombre: string; rol: "admin" | "planner" } } = {}) {
     const tanda = primera(plan.tandas);
     const porId = new Map(plan.laminas.map((l) => [l.lamina_id, l]));
     return escribirTanda(
       {
-        lote_id: randomUUID(),
-        confirmacion_id: randomUUID(),
+        lote_id: ids.lote ?? randomUUID(),
+        confirmacion_id: ids.confirmacion ?? randomUUID(),
         proyeccion_id: proy,
         huella_simulacion: plan.huella_simulacion,
         laminas: tanda.laminas.map((id) => ({ lamina_id: id, decision_id: porId.get(id)?.decision_id ?? "", sobrescribir_manual: "propias" as const })),
@@ -351,7 +353,7 @@ describe.skipIf(!HAY_BASE)("escritura de la mesa por los servicios · caso F (Po
         confirmo: true,
         nota: null,
       },
-      actor()
+      ids.quien ?? actor()
     );
   }
 
@@ -380,9 +382,11 @@ describe.skipIf(!HAY_BASE)("escritura de la mesa por los servicios · caso F (Po
     expect(vigente(de(rs, "c", Y + 1)) + vigente(de(rs, "d", Y + 1))).toBe(600);
   });
 
-  it("una lámina escrita a medias (solo uno de sus GML) queda pendiente, no en «Deriva», y la tanda que la completa la deja escrita", async () => {
-    // L2 pasa a tener dos GML (G2 y G5), aprobada así (versión 2) con los pesos entre GML en la foto (sin pesos, el reparto entre GML sale de lo
-    // vigente de hoy y una escritura a medias lo movería).
+  /**
+   * L2 pasa a tener dos GML (G2 y G5), aprobada así (versión 2) con los pesos entre GML en la foto (sin pesos, el reparto entre GML sale de lo
+   * vigente de hoy y una escritura a medias lo movería). Devuelve el id de G5.
+   */
+  async function l2ConDosGml(): Promise<string> {
     await c.query("insert into public.lineas (codigo, nombre, temporada) values ($1, $2, 'Todo el año')", [`Lit${NS}e`, `LINEA it${NS}e`]);
     const g5 = await escalar<string>(
       c,
@@ -398,6 +402,11 @@ describe.skipIf(!HAY_BASE)("escritura de la mesa por los servicios · caso F (Po
       "insert into public.decisiones_lamina (lamina_id, anio, version, tipo, origen, corrida_id, gml_ids, d_cierre, d_siguiente, foto, perfil_id, usuario_nombre, rol) select lamina_id, anio, 2, tipo, origen, corrida_id, array[$2::uuid, $3::uuid], d_cierre, d_siguiente, jsonb_set(foto, '{pesos_gml}', $4::jsonb), perfil_id, usuario_nombre, rol from public.decisiones_lamina where id = $1 returning id",
       [decision[L2], gml.g2, g5, JSON.stringify({ [`${Y}:base`]: { [gml.g2]: 0.6, [g5]: 0.4 }, [`${Y + 1}:base`]: { [gml.g2]: 0.6, [g5]: 0.4 } })]
     );
+    return g5;
+  }
+
+  it("una lámina escrita a medias (solo uno de sus GML) queda pendiente, no en «Deriva», y la tanda que la completa la deja escrita", async () => {
+    const g5 = await l2ConDosGml();
     const sim = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
     if (!sim.data) throw new Error("sin plan");
     expect(deTanda(primera(sim.data.tandas)).gml_ids.sort()).toEqual([gml.g2, g5].sort());
@@ -452,5 +461,161 @@ describe.skipIf(!HAY_BASE)("escritura de la mesa por los servicios · caso F (Po
     expect(r.respuesta?.status).toBe(409);
     expect(await r.respuesta?.json()).toMatchObject({ codigo: "lamina_desactualizada" });
     expect(await contar(c, "proyeccion_lotes", "proyeccion_id = $1", [proy])).toBe(0);
+  });
+  // ─── QA final de E2 ───
+
+  const admin = () => ({ id: b.admin, nombre: "IT Admin", rol: "admin" as const });
+  const reparto12 = (t: number) => Array.from({ length: 12 }, (_, i) => Math.floor(t / 12) + (i < t % 12 ? 1 : 0));
+
+  /** Lo que deja una edición a mano en Por línea sobre el `Y+1` de C (sin lote, decidida por `por`, con la nota y la fecha dadas). */
+  async function editarAMano(por: string, nombre: string, nota: string | null, decidido_at: string, valor = 450) {
+    await c.query(
+      `update public.proyeccion_fila_anios a set decidido = $8, origen = 'manual', decision_lote_id = null, decision_ia_fila_id = null, decidido_por_id = $3,
+              decidido_por_nombre = $4, nota = $5, decidido_at = $6::timestamptz, meses = $7
+         from public.proyeccion_filas f where f.id = a.fila_id and f.proyeccion_id = $1 and f.clave = $2 and a.anio = 2027`,
+      [proy, clave.c, por, nombre, nota, decidido_at, reparto12(valor), valor]
+    );
+  }
+
+  it("QA final [D4]: admin escribe, admin edita en Por línea (la nota de la mesa no sobrevive y, aunque sobreviviera, no es «copiada»), planner simula → omitida_manual_ajeno; si la manda igual → 403 y la base MD009", async () => {
+    const sim = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, admin());
+    if (!sim.data) throw new Error("sin plan");
+    expect((await escribir(sim.data, [], { quien: admin() })).data?.status).toBe(201);
+    const escrita = de(await registros(), "c", Y + 1);
+    expect(escrita.nota?.startsWith("Mesa de decisión")).toBe(true);
+    expect(escrita.decidido_por_id).toBe(b.admin);
+
+    // Por línea: la pantalla ya no precarga la nota de la mesa y el servidor la borra si llega igual (pantalla vieja).
+    expect(notaParaEditar(escrita.nota)).toBe("");
+    expect(notaTrasEdicionManual({ anterior: escrita.nota, pedida: escrita.nota, volver: false, soloCrecimiento: false })).toBeNull();
+    // Peor caso (fila editada antes de esta corrección, que conservó la nota): la clasificación no depende de la nota en una proyección que no es copia.
+    await editarAMano(b.admin, "IT Admin", escrita.nota, new Date().toISOString());
+
+    const vista = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [L2] }, actor());
+    expect(vista.respuesta).toBeNull();
+    const l2 = vista.data?.laminas.find((l) => l.lamina_id === L2);
+    expect(l2).toMatchObject({ clase: "deriva", omitida_manual_ajeno: true, manual: { propias: 0, mesa_copiada: 0, ajenas: [{ nombre: "IT Admin", filas: 1, unidades: 450 }] } });
+    expect(vista.data?.tandas).toHaveLength(0);
+
+    // La manda igual con «Sobrescribir»: 403 antes de tocar la base.
+    const r = await escribirTanda(
+      {
+        lote_id: randomUUID(),
+        confirmacion_id: randomUUID(),
+        proyeccion_id: proy,
+        huella_simulacion: vista.data?.huella_simulacion ?? "0".repeat(64),
+        laminas: [{ lamina_id: L2, decision_id: decision[L2], sobrescribir_manual: "todas" }],
+        gml_ids: [gml.g2],
+        huellas: [{ lamina_id: L2, gml_id: gml.g2, huella: "0".repeat(64) }],
+        incluir_deriva: [L2],
+        confirmo: true,
+        nota: null,
+      },
+      actor()
+    );
+    expect(r.respuesta?.status).toBe(403);
+    expect(await r.respuesta?.json()).toMatchObject({ codigo: "manual_ajeno_requiere_admin" });
+
+    // Y si el payload llega a la base igual (segunda defensa): MD009 para el planner, que la API traduce a 403; nada escrito.
+    const editada = de(await registros(), "c", Y + 1);
+    const lote = randomUUID();
+    const calculado = await escalar<string>(c, `select ${iso("calculado_at")} from public.proyecciones where id = $1`, [proy]);
+    const payload = {
+      lote: { id: lote, confirmacion_id: randomUUID(), proyeccion_id: proy, tipo: "mesa", anio: Y, huella_cuerpo: "b".repeat(64), calculado_at_esperado: calculado, perfil_id: b.planner, usuario_nombre: "IT Planner" },
+      laminas: [{ lamina_id: L2, resultado: "escrita", decision_lamina_id: decision[L2], valor: 600 }],
+      registros: [
+        {
+          id: editada.id,
+          lamina_id: L2,
+          fila_clave: clave.c,
+          anio: Y + 1,
+          updated_at_esperado: editada.upd,
+          objetivo: true,
+          set: { decidido: 400, origen: "manual", nota: "pisada", propuesta_al_decidir: 300, decidido_por_id: b.planner, decidido_por_nombre: "IT Planner", decidido_at: new Date().toISOString(), decision_lote_id: lote, decision_ia_fila_id: null, meses: reparto12(400) },
+          valor_esperado: 400,
+        },
+      ],
+      tiendas: [],
+    };
+    const md = await rpc(c, "aplicar_decision_mesa", [payload], ["jsonb"]);
+    expect(md.error?.codigo).toBe("MD009");
+    expect(traducirCodigoMesa(md.error?.codigo, md.error?.mensaje ?? "", { rol: "planner" })).toMatchObject({ status: 403, codigo: "manual_ajeno_requiere_admin" });
+    expect(await contar(c, "proyeccion_lotes", "id = $1", [lote])).toBe(0);
+    expect(de(await registros(), "c", Y + 1).decidido).toBe(450);
+  });
+
+  it("QA final I9: en una proyección COPIADA, lo escrito por la mesa en el origen antes de copiar es «mesa_copiada»; editado a mano después de copiar, ajeno", async () => {
+    const origen = await escalar<string>(
+      c,
+      "insert into public.proyecciones (anio_en_curso, nombre, hasta_periodo, parametros, calculado_at) values (2026, 'IT MESA 47 ORIGEN', date '2026-11-01', '{}'::jsonb, timestamptz '2026-11-30 09:00:00+00') returning id"
+    );
+    await c.query("update public.proyecciones set copiada_de_id = $2, created_at = timestamptz '2026-11-30 12:00:00+00' where id = $1", [proy, origen]);
+    // Copiada del origen: la nota de la mesa, decidida por quien aprobó L2 (el admin) ANTES de crear la copia (420: no es lo que le toca).
+    await editarAMano(b.admin, "IT Admin", "Mesa de decisión 2027 · IT47-L2 · aprobada por IT Admin", "2026-11-28T10:00:00.000000Z", 420);
+    const antes = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    expect(antes.data?.laminas.find((l) => l.lamina_id === L2)).toMatchObject({ clase: "nueva", omitida_manual_ajeno: false, manual: { mesa_copiada: 1, ajenas: [] } });
+    // La misma fila fijada a mano DESPUÉS de crear la copia (conservando la nota): ajena.
+    await editarAMano(b.admin, "IT Admin", "Mesa de decisión 2027 · IT47-L2 · aprobada por IT Admin", "2026-12-01T10:00:00.000000Z", 420);
+    const despues = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    expect(despues.data?.laminas.find((l) => l.lamina_id === L2)).toMatchObject({ omitida_manual_ajeno: true, manual: { mesa_copiada: 0, ajenas: [{ nombre: "IT Admin", filas: 1 }] } });
+  });
+
+  it("QA final: «Deshacer» deshace la escritura entera (sus dos tandas, en orden inverso), la lámina vuelve a pendiente y el reintento es repetido", async () => {
+    const g5 = await l2ConDosGml();
+    const antes = await registros();
+    const confirmacion = randomUUID();
+    const sim = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    if (!sim.data) throw new Error("sin plan");
+    const t0 = primera(sim.data.tandas);
+    const soloG2 = { ...sim.data, tandas: [{ ...t0, unidades: (t0.unidades ?? []).filter((u) => u.gml_id === gml.g2) }] };
+    const lote1 = randomUUID();
+    expect((await escribir(soloG2, [], { lote: lote1, confirmacion })).data?.status).toBe(201);
+    const sim2 = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    if (!sim2.data) throw new Error("sin plan");
+    const lote2 = randomUUID();
+    expect((await escribir(sim2.data, [], { lote: lote2, confirmacion })).data?.status).toBe(201);
+    expect(propias((await leerPendientesEscritura(db(), proy)).data?.laminas ?? []).map((l) => l.lamina_id)).not.toContain(L2);
+
+    // Pedir «Deshacer» con la tanda MÁS ANTIGUA también deshace la otra: la vista previa suma las dos.
+    const vista = await deshacerLote(lote1, { lote_id: randomUUID(), confirmacion_id: randomUUID(), simular: true }, actor());
+    expect(vista.respuesta).toBeNull();
+    expect(vista.data?.resultado).toMatchObject({ simulado: true, tandas: 2, cambiadas_despues: 0, filas_inactivas: 0 });
+
+    const revId = randomUUID();
+    const cuerpo = { lote_id: revId, confirmacion_id: randomUUID(), simular: false };
+    const rev = await deshacerLote(lote1, cuerpo, actor());
+    expect(rev.respuesta).toBeNull();
+    expect(rev.data?.status).toBe(201);
+    expect(rev.data?.resultado).toMatchObject({ tipo: "revertir_mesa", tandas: 2, repetido: false });
+    // En orden inverso: la tanda 2 (la más reciente) con el `lote_id` del cuerpo y antes que la 1.
+    const revs = await filas<{ id: string; deshace_lote_id: string }>(c, "select id, deshace_lote_id from public.proyeccion_lotes where tipo = 'revertir_mesa' and proyeccion_id = $1 order by created_at, id", [proy]);
+    expect(revs.map((x) => x.deshace_lote_id).sort()).toEqual([lote1, lote2].sort());
+    expect(revs.find((x) => x.deshace_lote_id === lote2)?.id).toBe(revId);
+
+    // Todo vuelve (las dos tandas) y L2 queda pendiente (sin escribir), no en «Deriva».
+    const final = await registros();
+    for (const r0 of antes) {
+      const r1 = final.find((x) => x.id === r0.id);
+      expect({ k: `${r0.clave}#${r0.anio}`, decidido: r1?.decidido, lote: r1?.decision_lote_id, nota: r1?.nota }).toEqual({ k: `${r0.clave}#${r0.anio}`, decidido: r0.decidido, lote: r0.decision_lote_id, nota: r0.nota });
+    }
+    expect(propias((await leerPendientesEscritura(db(), proy)).data?.laminas ?? []).find((l) => l.lamina_id === L2)).toMatchObject({ estado_escritura: "sin_escribir" });
+    const sim3 = await simularEscritura({ proyeccion_id: proy, laminas: [L2], incluir_deriva: [] }, actor());
+    expect(sim3.data?.laminas.find((l) => l.lamina_id === L2)?.clase).toBe("nueva");
+    expect(deTanda(primera(sim3.data?.tandas ?? [])).gml_ids.sort()).toEqual([gml.g2, g5].sort());
+
+    // El reintento con el mismo cuerpo: lo guardado (200); con otro cuerpo, ya no hay nada que deshacer.
+    const otra = await deshacerLote(lote2, cuerpo, actor());
+    expect(otra.data?.status).toBe(200);
+    expect(otra.data?.resultado).toMatchObject({ tandas: 2, repetido: true });
+    const nada = await deshacerLote(lote2, { lote_id: randomUUID(), confirmacion_id: randomUUID(), simular: false }, actor());
+    expect(nada.respuesta?.status).toBe(409);
+    expect(await nada.respuesta?.json()).toMatchObject({ codigo: "no_revertible" });
+  });
+
+  it("QA final: el id del deshacer de cada tanda es determinista y con forma de UUID", () => {
+    const a = idDeshacerTanda("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222");
+    expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(idDeshacerTanda("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222")).toBe(a);
+    expect(idDeshacerTanda("11111111-1111-4111-8111-111111111111", "33333333-3333-4333-8333-333333333333")).not.toBe(a);
   });
 });

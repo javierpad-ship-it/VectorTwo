@@ -7,10 +7,13 @@ import { actorDe } from "@/lib/mesa/rutas";
 import { deshacerLote } from "@/lib/mesa/servicio-escribir";
 
 /**
- * «Deshacer» un lote `mesa` entero (`requirePlanner`, 07j E2 §3.2): lote `revertir_mesa` con `restaurarDecision` sobre lo que sigue con ese
- * `decision_lote_id`; lo cambiado después queda `cambiada_despues`. `simular: true` → `200 { simulado, registros, cambiadas_despues, filas_inactivas, tiendas }`
- * sin escribir. `201` (o `200` si el `lote_id` ya se aplicó); `404` lote; `409 no_revertible`, `proyeccion_no_editable`, `calculo_en_curso`,
- * `datos_cambiaron`, `cambio_concurrente`, `lote_ajeno`, `conflicto_reintentar`.
+ * «Deshacer» una ESCRITURA de la mesa (`requirePlanner`, 07j E2 §3.2; tras la QA final): el lote nombrado y todas las tandas de su misma confirmación
+ * (`confirmacion_id`) que sigan sin deshacer, de la más reciente a la más antigua, cada una con su lote `revertir_mesa` (`restaurarDecision` sobre lo
+ * que sigue con ese `decision_lote_id`; lo cambiado después queda `cambiada_despues`). `simular: true` → `200 { simulado, tandas, registros,
+ * cambiadas_despues, filas_inactivas, tiendas }` sin escribir. `201 { tipo, tandas, repetido, resumen, lotes }` (o `200` si ya se aplicó con ese
+ * `lote_id`); `404` lote; `409 no_revertible`, `proyeccion_no_editable`, `calculo_en_curso`, `datos_cambiaron`, `cambio_concurrente`, `lote_ajeno`,
+ * `conflicto_reintentar` (si falla una tanda después de deshacer otras, el mensaje dice cuántas se deshicieron, con `tandas_deshechas` y `tandas`);
+ * `503 lectura_lenta` sin cupo en el semáforo de la escritura.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ loteId: string }> }) {
   const { perfil, rol, response } = await requirePlanner();

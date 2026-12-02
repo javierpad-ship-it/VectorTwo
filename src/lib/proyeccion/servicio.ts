@@ -539,6 +539,8 @@ export async function crearProyeccion(cuerpo: CrearProyeccionCuerpo, actor: Acto
     parametros: parametros as unknown as TablesInsert<"proyecciones">["parametros"],
     perfil_id: actor.id,
     usuario_nombre: actor.nombre,
+    // 07j E2 (I9): de qué proyección se copiaron las decisiones; la mesa reconoce lo que escribió en el origen solo en una copia (`mesa_copiada`).
+    ...(origen ? { copiada_de_id: origen.id } : {}),
   };
   const ins = await insertarProyeccionDb(d, nueva);
   if (ins.error) return fallaDb(ins.error, "proyección: crear");

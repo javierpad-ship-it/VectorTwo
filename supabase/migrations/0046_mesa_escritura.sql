@@ -9,7 +9,8 @@
 --
 -- SE APLICA ANTES DEL CÓDIGO DE E2 y es inocua para el código desplegado (0.22.x sin escritura):
 --   1. `proyeccion_lote_filas` gana tres columnas NULAS sin default (`objetivo`, `tienda_id`, `decision_lamina_id`) con su índice: no
---      reescribe filas (el trigger de inmutabilidad de la 0031 no se dispara) y los lotes anteriores quedan en NULL.
+--      reescribe filas (el trigger de inmutabilidad de la 0031 no se dispara) y los lotes anteriores quedan en NULL. `proyecciones` gana
+--      `copiada_de_id` (nula, sin default; FK `set null` e índice): la escribe solo la creación con `copiar_de` del código de E2.
 --   2. Dos funciones NUEVAS: `respuesta_decision_mesa` y `aplicar_decision_mesa` (lotes `mesa` y `revertir_mesa`). `aplicar_lote_proyeccion`
 --      y `devolver_cola_larga` NO se tocan.
 --   3. `tablero_proyeccion` (M14) con `create or replace` que SOLO añade la clase `mesa` (§2.2): el cuerpo es el de la 0041 (la última que la
@@ -78,6 +79,26 @@ comment on column public.proyeccion_lote_filas.tienda_id is
   'M7 07j E2 (0046): en las lineas objetivo = tienda, la tienda cuyo total se movio (no el codigo, que es editable). FK restrict.';
 comment on column public.proyeccion_lote_filas.decision_lamina_id is
   'M7 07j E2 (0046): la aprobacion de decisiones_lamina con que se escribio o adopto (lineas lamina y fila_anio). De aqui se deriva el estado de escritura de una lamina en una proyeccion. FK restrict.';
+
+-- ===========================================================================================================================================
+-- 1 b. `proyecciones.copiada_de_id` (tras la QA final de E2, I9 / [D4])
+-- ===========================================================================================================================================
+-- La proyección de la que se copiaron las decisiones al crearla (`copiar_de` de M7). La lee `aplicar_decision_mesa` para reconocer lo que la mesa
+-- escribió en la proyección de ORIGEN y llegó copiado (`mesa_copiada`): solo en una proyección con `copiada_de_id` y solo si el registro se
+-- decidió ANTES de crear la copia (`decidido_at < proyecciones.created_at`). Antes bastaban la nota «Mesa de decisión…» y el autor de una
+-- aprobación, y una edición a mano en Por línea que conservaba la nota pasaba por copiada: un planner pisaba cifras fijadas por otra persona
+-- sin ser admin. Nula, sin default ni backfill (no hay escrituras de la mesa antes de la 0046); `on delete set null`: si se borra la de origen,
+-- lo copiado deja de reconocerse y vuelve a pedir admin (lo seguro). Índice de la FK (advisor `unindexed_foreign_keys`).
+alter table public.proyecciones
+  add column if not exists copiada_de_id uuid
+    constraint proyecciones_copiada_de_id_fkey
+      references public.proyecciones(id) on delete set null;
+
+create index if not exists proyecciones_copiada_de_id_idx
+  on public.proyecciones (copiada_de_id);
+
+comment on column public.proyecciones.copiada_de_id is
+  'M7 07j E2 (0046): proyeccion de la que se copiaron las decisiones al crear esta (copiar_de). Con ella, aplicar_decision_mesa reconoce como mesa_copiada un registro fijado a mano con nota Mesa de decision, autor de una aprobacion de la lamina y decidido_at anterior a created_at. FK set null.';
 
 -- ===========================================================================================================================================
 -- 2. `respuesta_decision_mesa(p_lote_id, p_repetido)`
@@ -204,7 +225,8 @@ comment on function public.respuesta_decision_mesa(uuid, boolean) is
 --      `huella_cuerpo` -> lo guardado con `repetido: true`; si no, MD004. Proyección: no existe o inactiva -> MD001
 --      `proyeccion_no_encontrada`; `estado <> 'en_trabajo'` -> MD001 `proyeccion_cerrada|proyeccion_archivada`; `anio_en_curso <> anio`
 --      -> MD011; cálculo vivo (< 15 min) -> MD002; `calculado_at` distinto -> MD003. En `revertir_mesa`: el lote deshecho es `mesa`, de
---      la misma proyección y del mismo año, y nadie lo deshizo antes -> si no, MD005.
+--      la misma proyección y del mismo año, nadie lo deshizo antes y no queda sin deshacer ninguna tanda POSTERIOR de la misma escritura
+--      (mismo `confirmacion_id`): las tandas de una escritura se deshacen juntas y en orden inverso -> si no, MD005.
 --   3. En `mesa`: candado de aviso de transacción por lámina con la MISMA clave que `registrar_decision_lamina` (0044:
 --      `hashtext('mesa_decision:' || lamina_id), anio`), en orden de `lamina_id`: una aprobación o un retiro concurrentes esperan al
 --      commit, así MD008 es exacto. MD008: la decisión es `aprobacion`, sin otra `aprobacion` ni `retiro` de versión mayor (aprobación
@@ -217,7 +239,8 @@ comment on function public.respuesta_decision_mesa(uuid, boolean) is
 --      timestamptz: exacto) o ausente (un id de otra proyección cuenta como ausente); MD011 si `fila_clave`/`anio` no son los del
 --      registro. En `mesa`, MD009 [D4]: un objetivo «fijado a mano» (`origen = 'manual'`, sin `decision_lote_id` ni
 --      `decision_ia_fila_id`) cuyo `decidido` cambia es PROPIO si lo fijó quien escribe; `mesa_copiada` (I9: `copiar_de` no copia
---      `decision_lote_id`) si su nota empieza por «Mesa de decisión» y su autor aprobó alguna versión de esa lámina; si no, AJENO, y solo
+--      `decision_lote_id`) si la proyección es una copia (`copiada_de_id`), el registro se decidió antes de crearla (`decidido_at <
+--      created_at`), su nota empieza por «Mesa de decisión» y su autor aprobó alguna versión de esa lámina; si no, AJENO, y solo
 --      se escribe con `sobrescribir_ajeno = true` en su lámina Y perfil admin activo. En `revertir_mesa`, un objetivo debe seguir con
 --      `decision_lote_id` = el lote deshecho (si no, MD007: TypeScript debió mandarlo con `rechazo = 'cambiada_despues'`).
 --   5. PASADA 2: cada registro con el `update` de lista fija de 07g (clave ausente = columna intacta; clave con null = null;
@@ -230,13 +253,14 @@ comment on function public.respuesta_decision_mesa(uuid, boolean) is
 --   6. `resumen` con la forma de 07g (`pedidas`, `aplicadas`, `rechazadas`, `por_fuente` con `ia` y `metodo` en cero) sobre las líneas de
 --      registro, más `mesa: { laminas: { resultado: n }, gml, registros, unidades_por_anio: { anio: { antes, despues } },
 --      manual_sobrescritas: { propias, ajenas, mesa_copiada }, totales_tienda }`; cabecera AL FINAL (FK diferibles de la 0031), con
---      `revierte_lote_id` null y `deshace_lote_id`.
+--      `revierte_lote_id` null y `deshace_lote_id`. Su `created_at` es `clock_timestamp()` (no el inicio de la transacción): dos tandas de una
+--      escritura quedan siempre ordenadas aunque compartan transacción, y ese orden `(created_at, id)` es el que exige deshacerlas (MD005).
 --   7. Devuelve `respuesta_decision_mesa(lote_id, false)`.
 --
 -- ERRORES (SQLSTATE con `raise`, como LP de 07g y DC de la 0042; el mensaje empieza por el código de texto y, si aplica, `: <detalle>`):
 --   MD001 proyeccion_no_encontrada | proyeccion_cerrada | proyeccion_archivada  (409 proyeccion_no_editable)
 --   MD002 calculo_en_curso                    MD003 datos_cambiaron            MD004 lote_ajeno
---   MD005 no_revertible | ya_deshecho         MD006 filas_cambiaron: <gml_id o registro>
+--   MD005 no_revertible[: tanda_posterior_sin_deshacer] | ya_deshecho          MD006 filas_cambiaron: <gml_id o registro>
 --   MD007 cambio_concurrente: <id>            MD008 decision_no_vigente: <lamina_id>
 --   MD009 manual_ajeno_sin_confirmar: <lamina_id>  (403 manual_ajeno_requiere_admin si el perfil no es admin)
 --   MD010 meses_no_cuadran: <fila_clave>#<anio>    MD011 payload_invalido: <motivo>    MD012 registro_no_escrito
@@ -568,6 +592,16 @@ begin
     if exists (select 1 from public.proyeccion_lotes l where l.deshace_lote_id = v_deshace) then
       raise exception 'ya_deshecho' using errcode = 'MD005';
     end if;
+    if exists (
+      select 1 from public.proyeccion_lotes l
+       where l.proyeccion_id = v_proy_id
+         and l.tipo = 'mesa'
+         and l.confirmacion_id = v_des.confirmacion_id
+         and (l.created_at, l.id) > (v_des.created_at, v_des.id)
+         and not exists (select 1 from public.proyeccion_lotes r where r.deshace_lote_id = l.id)
+    ) then
+      raise exception 'no_revertible: tanda_posterior_sin_deshacer' using errcode = 'MD005';
+    end if;
   end if;
 
   for v_lid in select x from unnest(v_lam_ids) as x order by x collate "C" loop
@@ -692,7 +726,8 @@ begin
              and v_a.decision_ia_fila_id is null and v_a.decidido is distinct from v_x.decidido then
             if v_a.decidido_por_id is not distinct from v_perfil then
               v_propias := v_propias + 1;
-            elsif left(coalesce(v_a.nota, ''), 16) = 'Mesa de decisión' and v_a.decidido_por_id is not null and exists (
+            elsif v_proy.copiada_de_id is not null and v_a.decidido_at is not null and v_a.decidido_at < v_proy.created_at
+              and left(coalesce(v_a.nota, ''), 16) = 'Mesa de decisión' and v_a.decidido_por_id is not null and exists (
               select 1 from public.decisiones_lamina d
                where d.lamina_id = v_r ->> 'lamina_id'
                  and d.anio = v_anio
@@ -949,14 +984,14 @@ begin
 
     insert into public.proyeccion_lotes (
       id, confirmacion_id, proyeccion_id, tipo, revierte_lote_id, deshace_lote_id, anio, huella_cuerpo, calculado_at_proyeccion,
-      filtro, resumen, efecto_gm_previsto, revision_confirmada, propuestas_gm, nota, perfil_id, usuario_nombre
+      filtro, resumen, efecto_gm_previsto, revision_confirmada, propuestas_gm, nota, perfil_id, usuario_nombre, created_at
     )
     select
       x.id, x.confirmacion_id, v_proy_id, v_tipo, null, v_deshace, v_anio, v_huella, v_proy.calculado_at,
       case when jsonb_typeof(x.filtro) = 'object' then x.filtro else '{}'::jsonb end,
       v_resumen,
       case when jsonb_typeof(x.efecto_gm_previsto) = 'array' then x.efecto_gm_previsto else '[]'::jsonb end,
-      coalesce(x.revision_confirmada, false), '{}'::uuid[], x.nota, v_perfil, x.usuario_nombre
+      coalesce(x.revision_confirmada, false), '{}'::uuid[], x.nota, v_perfil, x.usuario_nombre, clock_timestamp()
     from jsonb_to_record(v_lote) as x(
       id uuid, confirmacion_id uuid, filtro jsonb, efecto_gm_previsto jsonb, revision_confirmada boolean, nota text, usuario_nombre text
     );

@@ -83,6 +83,7 @@ import {
   type TemporadaGml,
   type VentaCubetas,
 } from "./motor";
+import { proyeccionesDestino } from "./escritura";
 import { estadosPorLamina, leerEscrituras } from "./servicio-escritura";
 import { asegurarGmlEnLaminas, type EntradaOtras } from "./servicio-otras";
 import { leerContextoStock, stockDeLamina, vaciarCacheStockMesa, type ContextoStock } from "./servicio-stock";
@@ -228,9 +229,7 @@ export async function leerCtx(anioPedido: number | undefined): Promise<Salida<Ct
     corridas: corridas.data,
     vigente,
     referencia: vigente ?? motor[0] ?? null,
-    proyecciones: proyecciones.data
-      .filter((p) => p.activo !== false && p.estado === "en_trabajo" && p.anio_en_curso === anio)
-      .sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0)),
+    proyecciones: proyeccionesDestino(proyecciones.data, anio),
     texto: { anio, apertura: t.aperturas[0] ? `${t.aperturas[0].codigo} ${t.aperturas[0].nombre}` : null },
   });
 }

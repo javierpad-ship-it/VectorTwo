@@ -10,7 +10,8 @@ import { leerPendientesEscritura } from "@/lib/mesa/servicio-pendientes";
  * Láminas aprobadas en la mesa que faltan escribir en una proyección (`requirePlanner`, 07j E2 §4.8): el acceso de Inicio «Mesa de decisión: n
  * pendientes» y el aviso previo de Cerrar y Archivar en M7.
  *
- * Query: `proyeccion` (uuid, opcional). Sin ella, la proyección en trabajo más reciente del año más alto (la que la mesa usa como destino por defecto).
+ * Query: `proyeccion` (uuid, opcional). Sin ella, la que la mesa usa como destino por defecto: la en trabajo modificada más recientemente del año de
+ * `k'` (sin mes publicado, ninguna).
  * `200 { proyeccion: { id, nombre, anio } | null, pendientes: number, laminas: [{ lamina_id, titulo, estado_escritura: "sin_escribir" |
  * "escrita_otra_version" }], aviso: string | null }`: cuenta las láminas activas con aprobación vigente del año de la proyección que no están escritas
  * ni adoptadas con esa aprobación (una escrita a medias cuenta como pendiente). Sin proyección en trabajo: `proyeccion: null` y 0. `400` query

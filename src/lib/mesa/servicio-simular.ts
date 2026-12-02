@@ -22,6 +22,7 @@ import {
   armarTandas,
   bloquesDistintos,
   clasificarManual,
+  type CopiaProyeccion,
   claseLamina,
   diffConVigente,
   estadoEscrituraDe,
@@ -156,6 +157,8 @@ export async function evaluar(proyeccionId: string, pedidas: readonly string[] |
   if (escrituras.respuesta) return escrituras;
   const activas = new Map<string, LaminaDb>(laminas.data.filter((l) => l.activo).map((l) => [l.id, l]));
   const conAprobacion = new Set(estados.data.filter((e) => e.aprobacion).map((e) => e.lamina_id));
+  // I9: solo en una proyección copiada (`copiada_de_id`) lo escrito por la mesa en el origen antes de copiar cuenta como `mesa_copiada`.
+  const copia: CopiaProyeccion = p.data.copiada_de_id ? { creada_at: p.data.created_at } : null;
 
   // La versión escrita por lámina (líneas `escrita`/`adoptada` de lotes `mesa` no deshechos).
   const lineasPorLamina = new Map<string, { lote_id: string; lamina_id: string; decision_lamina_id: string | null; resultado: string; created_at: string }[]>();
@@ -242,7 +245,7 @@ export async function evaluar(proyeccionId: string, pedidas: readonly string[] |
     });
     const plan: PlanLamina = distintosBloques && !planCalculado.rechazo ? { ...planCalculado, rechazo: "bloques_distintos", bloques: [], objetivos: new Map() } : planCalculado;
     const autores = new Set((versPorLamina.get(id) ?? []).filter((v) => v.tipo === "aprobacion" && v.perfil_id).map((v) => v.perfil_id as string));
-    const manual = clasificarManual(registros, plan.objetivos, actor.id, autores);
+    const manual = clasificarManual(registros, plan.objetivos, actor.id, autores, copia);
     const distintas = diffConVigente(registros, plan.objetivos);
     const cambian = registrosQueCambian(registros, plan.objetivos);
     const version = escritaCon.get(id) ?? null;

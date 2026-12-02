@@ -4624,6 +4624,7 @@ export type Database = {
           cerrada_at: string | null;
           cerrada_por_id: string | null;
           cerrada_por_nombre: string | null;
+          copiada_de_id: string | null;
           created_at: string;
           estado: string;
           hasta_periodo: string;
@@ -4645,6 +4646,7 @@ export type Database = {
           cerrada_at?: string | null;
           cerrada_por_id?: string | null;
           cerrada_por_nombre?: string | null;
+          copiada_de_id?: string | null;
           created_at?: string;
           estado?: string;
           hasta_periodo: string;
@@ -4666,6 +4668,7 @@ export type Database = {
           cerrada_at?: string | null;
           cerrada_por_id?: string | null;
           cerrada_por_nombre?: string | null;
+          copiada_de_id?: string | null;
           created_at?: string;
           estado?: string;
           hasta_periodo?: string;
@@ -4685,6 +4688,13 @@ export type Database = {
             columns: ["cerrada_por_id"];
             isOneToOne: false;
             referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "proyecciones_copiada_de_id_fkey";
+            columns: ["copiada_de_id"];
+            isOneToOne: false;
+            referencedRelation: "proyecciones";
             referencedColumns: ["id"];
           },
           {

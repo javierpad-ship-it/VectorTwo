@@ -1,7 +1,10 @@
+import { hastaPorDefecto } from "@/lib/curvas/anios";
+import { leerCargasPublicadas } from "@/lib/curvas/consultas";
 import { listarProyeccionesDb, type ProyeccionDb } from "@/lib/proyeccion/consultas";
+import { hoyLima } from "@/lib/tiendas/estado";
 import { fallaDb, listo, proyeccionOr404, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { leerEstadoLaminas, leerLaminas } from "./consultas";
-import { avisoLaminasSinEscribir, laminasSinEscribir, type LaminaPendienteEscribir } from "./escritura";
+import { avisoLaminasSinEscribir, laminasSinEscribir, proyeccionesDestino, type LaminaPendienteEscribir } from "./escritura";
 import { estadosPorLamina, leerEscrituras } from "./servicio-escritura";
 
 /**
@@ -53,8 +56,8 @@ export async function avisoMesaDeProyeccion(d: Db, p: Pick<ProyeccionDb, "id" | 
 }
 
 /**
- * `GET /api/mesa/pendientes?proyeccion=`: sin `proyeccion`, la proyección en trabajo más reciente del año más alto (la que la mesa usa como destino
- * por defecto); con ella, esa (`404` si no existe). Una proyección que no está en trabajo da sus pendientes igual (sirve para el aviso de archivar).
+ * `GET /api/mesa/pendientes?proyeccion=`: sin `proyeccion`, la que la mesa usa como destino por defecto (`proyeccionesDestino`: en trabajo, del año
+ * de `k'`, la modificada más recientemente; sin mes publicado o sin ninguna, `null`); con ella, esa (`404` si no existe). Una proyección que no está en trabajo da sus pendientes igual (sirve para el aviso de archivar).
  */
 export async function leerPendientesEscritura(d: Db, proyeccionId: string | undefined): Promise<Salida<PendientesEscrituraApi>> {
   let p: ProyeccionDb | null = null;
@@ -63,12 +66,12 @@ export async function leerPendientesEscritura(d: Db, proyeccionId: string | unde
     if (r.respuesta) return r;
     p = r.data;
   } else {
-    const todas = await listarProyeccionesDb(d);
+    // La misma que la mesa ofrece por defecto (`leerCtx` + `proyeccionMirada`): la modificada más recientemente de las en trabajo del año de `k'`.
+    const [todas, cargas] = await Promise.all([listarProyeccionesDb(d), leerCargasPublicadas(d)]);
     if (todas.error) return fallaDb(todas.error, "mesa: leer las proyecciones");
-    p =
-      todas.data
-        .filter((x) => x.activo !== false && x.estado === "en_trabajo")
-        .sort((a, b) => b.anio_en_curso - a.anio_en_curso || (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0))[0] ?? null;
+    if (cargas.error) return fallaDb(cargas.error, "mesa: leer los meses publicados");
+    const kPrima = hastaPorDefecto(Object.keys(cargas.data), hoyLima());
+    p = kPrima === null ? null : (proyeccionesDestino(todas.data, Number(kPrima.slice(0, 4)))[0] ?? null);
   }
   if (!p) return listo({ proyeccion: null, pendientes: 0, laminas: [], aviso: null });
   const r = await pendientesDeEscribir(d, p);

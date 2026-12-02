@@ -318,8 +318,81 @@ const ETIQUETA_RESULTADO: Record<string, string> = {
 };
 export const etiquetaResultado = (r: string): string => ETIQUETA_RESULTADO[r] ?? r.replace(/_/g, " ");
 
-/** Solo un lote `mesa` que no se deshizo se puede deshacer, y solo una vez. */
-export const puedeDeshacer = (l: Pick<LoteMesaApi, "tipo" | "deshecho">): boolean => l.tipo === "mesa" && !l.deshecho;
+/**
+ * Una escritura del historial: las tandas (lotes) que mandó una misma confirmación (`confirmacion_id`), o los lotes de un mismo «Deshacer». El
+ * historial ofrece «Deshacer» por ESCRITURA y no por lote: el servidor deshace juntas todas sus tandas, de la última a la primera.
+ */
+export type EscrituraHistorial = {
+  clave: string;
+  tipo: LoteMesaApi["tipo"];
+  /** El lote con que se pide «Deshacer» (la tanda más reciente; el servidor añade las demás de la misma confirmación). */
+  lote_id: string;
+  lotes: LoteMesaApi[];
+  tandas: number;
+  /** Todas sus tandas ya se deshicieron. */
+  deshecho: boolean;
+  /** Algunas tandas se deshicieron y otras no (un deshacer que se cortó a medias): «Deshacer» termina el resto. */
+  deshecho_en_parte: boolean;
+  created_at: string;
+  usuario_nombre: string | null;
+  /** Los conteos de primer nivel de los `resumen` de sus lotes, sumados. */
+  resumen: Record<string, number>;
+  /** Por lámina, la línea de la tanda más reciente en que aparece (una lámina repartida en dos tandas queda con su `escrita`). */
+  laminas: LoteMesaApi["laminas"];
+};
+
+function sumaConteos(resumenes: readonly unknown[]): Record<string, number> {
+  const sumas: Record<string, number> = {};
+  for (const r of resumenes) {
+    if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+    for (const [k, v] of Object.entries(r as Record<string, unknown>)) if (typeof v === "number" && Number.isFinite(v)) sumas[k] = (sumas[k] ?? 0) + v;
+  }
+  return sumas;
+}
+
+/** Agrupa los lotes del historial (más reciente primero) por escritura (`tipo` y `confirmacion_id`), conservando ese orden. */
+export function agruparEscrituras(lotes: readonly LoteMesaApi[]): EscrituraHistorial[] {
+  const grupos = new Map<string, LoteMesaApi[]>();
+  for (const l of lotes) {
+    const k = `${l.tipo}|${l.confirmacion_id}`;
+    const g = grupos.get(k);
+    if (g) g.push(l);
+    else grupos.set(k, [l]);
+  }
+  return [...grupos].map(([clave, ls]) => {
+    const primero = ls[0];
+    const vistas = new Set<string>();
+    const laminas: LoteMesaApi["laminas"] = [];
+    for (const l of ls)
+      for (const x of l.laminas) {
+        if (vistas.has(x.lamina_id)) continue;
+        vistas.add(x.lamina_id);
+        laminas.push(x);
+      }
+    laminas.sort((a, b) => (a.lamina_id < b.lamina_id ? -1 : a.lamina_id > b.lamina_id ? 1 : 0));
+    const deshechas = ls.filter((l) => l.deshecho).length;
+    return {
+      clave,
+      tipo: primero.tipo,
+      lote_id: primero.id,
+      lotes: ls,
+      tandas: ls.length,
+      deshecho: deshechas === ls.length,
+      deshecho_en_parte: deshechas > 0 && deshechas < ls.length,
+      created_at: primero.created_at,
+      usuario_nombre: primero.usuario_nombre,
+      resumen: sumaConteos(ls.map((l) => l.resumen)),
+      laminas,
+    };
+  });
+}
+
+/** Solo una escritura de la mesa con alguna tanda sin deshacer se puede deshacer (una vez: se deshacen todas juntas). */
+export const puedeDeshacer = (l: Pick<EscrituraHistorial, "tipo" | "deshecho">): boolean => l.tipo === "mesa" && !l.deshecho;
+
+export const textoTandas = (n: number): string => `${n} tandas`;
+
+export const TEXTO_DESHECHA_EN_PARTE = "Deshecha en parte: un «Deshacer» anterior no terminó. Deshacer otra vez devuelve las tandas que faltan.";
 
 export function textoLaminasLote(l: Pick<LoteMesaApi, "laminas">): string {
   const porResultado = new Map<string, number>();
@@ -335,8 +408,8 @@ export const TEXTO_ESCRITA_PARCIAL = "Escrita a medias: faltó la tanda con el r
 
 export const cuerpoDeshacer = (ids: { lote: string; confirmacion: string }, simular = false) => ({ lote_id: ids.lote, confirmacion_id: ids.confirmacion, simular });
 
-/** La vista previa del deshacer (`simular: true`): `200 { simulado, registros, cambiadas_despues, filas_inactivas, tiendas }`. */
-export type VistaPreviaDeshacer = { registros: number; cambiadas_despues: number; filas_inactivas: number; tiendas: number };
+/** La vista previa del deshacer (`simular: true`): `200 { simulado, tandas, registros, cambiadas_despues, filas_inactivas, tiendas }`. */
+export type VistaPreviaDeshacer = { tandas?: number; registros: number; cambiadas_despues: number; filas_inactivas: number; tiendas: number };
 
 const conteo = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
@@ -344,20 +417,27 @@ const conteo = (v: unknown): number => (typeof v === "number" && Number.isFinite
 export function leerVistaPreviaDeshacer(r: unknown): VistaPreviaDeshacer | null {
   if (!r || typeof r !== "object" || (r as { simulado?: unknown }).simulado !== true) return null;
   const o = r as Record<string, unknown>;
-  return { registros: conteo(o.registros), cambiadas_despues: conteo(o.cambiadas_despues), filas_inactivas: conteo(o.filas_inactivas), tiendas: conteo(o.tiendas) };
+  return {
+    ...(conteo(o.tandas) > 0 ? { tandas: conteo(o.tandas) } : {}),
+    registros: conteo(o.registros),
+    cambiadas_despues: conteo(o.cambiadas_despues),
+    filas_inactivas: conteo(o.filas_inactivas),
+    tiendas: conteo(o.tiendas),
+  };
 }
 
 /** «Se restauran 40 registros y 2 totales de tienda. 3 filas cambiadas después se conservan. 2 filas ya no están activas: no se restauran.» */
 export function textoVistaPreviaDeshacer(v: VistaPreviaDeshacer): string {
   const verbo = v.registros === 1 && v.tiendas === 0 ? "restaura" : "restauran";
   const partes = [`Se ${verbo} ${plural(v.registros, "registro", "registros")}${v.tiendas > 0 ? ` y ${plural(v.tiendas, "total de tienda", "totales de tienda")}` : ""}.`];
+  if ((v.tandas ?? 0) > 1) partes.unshift(`Se deshacen juntas las ${v.tandas} tandas de esta escritura, de la última a la primera.`);
   if (v.cambiadas_despues > 0) partes.push(`${plural(v.cambiadas_despues, "fila cambiada", "filas cambiadas")} después se ${v.cambiadas_despues === 1 ? "conserva" : "conservan"} («cambiada después»).`);
   if (v.filas_inactivas > 0) partes.push(`${plural(v.filas_inactivas, "fila ya no está activa", "filas ya no están activas")}: no se ${v.filas_inactivas === 1 ? "restaura" : "restauran"}.`);
   return partes.join(" ");
 }
 
-export const textoConfirmarDeshacer = (l: Pick<LoteMesaApi, "laminas" | "created_at">, fecha: string): string =>
-  `Se restaura lo que había antes de la escritura del ${fecha} (${textoLaminasLote(l)}). Lo que alguien cambió después en Por línea se conserva y queda marcado «cambiada después».`;
+export const textoConfirmarDeshacer = (l: Pick<LoteMesaApi, "laminas" | "created_at"> & { tandas?: number }, fecha: string): string =>
+  `Se restaura lo que había antes de la escritura del ${fecha} (${textoLaminasLote(l)}${(l.tandas ?? 1) > 1 ? `, en ${l.tandas} tandas que se deshacen juntas` : ""}). Lo que alguien cambió después en Por línea se conserva y queda marcado «cambiada después».`;
 
 // ─── Errores y resumen (§3.5) ───
 

@@ -1,3 +1,4 @@
+import { esNotaMesa, PREFIJO_NOTA_MESA } from "@/lib/proyeccion/nota-mesa";
 import { repartirEntero } from "@/lib/proyeccion/reparto";
 import { clavesDeBloques, mismaComposicion } from "./decisiones";
 import type { AjustesLamina, BloquesEscritura, EstadoEscritura, FotoDecision, Fuente } from "./tipos-api";
@@ -427,7 +428,7 @@ export function totalTiendaTrasMesa(a: { decidido: number | null; vigenteAntes: 
 
 // ─── Paso 6 · Cifras fijadas a mano [D4] ───
 
-export const PREFIJO_NOTA_MESA = "Mesa de decisión";
+export { PREFIJO_NOTA_MESA };
 
 export type ClaseManual = "propia" | "ajena" | "mesa_copiada";
 export type ManualLamina = {
@@ -443,11 +444,28 @@ export type ManualLamina = {
 export const esFijadoAMano = (r: Pick<RegistroEscritura, "origen" | "decision_lote_id" | "decision_ia_fila_id" | "decidido">): boolean =>
   r.origen === "manual" && r.decidido !== null && r.decision_lote_id === null && r.decision_ia_fila_id === null;
 
+/** La proyección en que se escribe, si es una copia (`copiar_de`): cuándo se creó. `null` = no es una copia. */
+export type CopiaProyeccion = { creada_at: string } | null;
+
 /**
- * §5.7 paso 6. Un registro fijado a mano cuyo `decidido` difiere de lo que le toca: `mesa_copiada` si su nota empieza por «Mesa de decisión» y lo
- * decidió el autor de alguna aprobación de la lámina (I9, proyección copiada); `propia` si lo decidió quien escribe; si no, `ajena`.
+ * I9 tras la QA final: ¿un registro fijado a mano es lo que la mesa escribió en la proyección de ORIGEN y llegó copiado? Solo en una copia, solo si se
+ * decidió ANTES de crearla (`decidido_at < created_at`: una edición a mano posterior nunca lo es, conserve o no la nota), con la nota «Mesa de
+ * decisión…» y decidido por el autor de alguna aprobación de la lámina. Mismo criterio que `aplicar_decision_mesa` (0046). Con instantes que no se
+ * pueden leer, no (lo seguro: queda ajena y pide admin).
  */
-export function clasificarManual(regs: readonly RegistroEscritura[], objetivos: ReadonlyMap<string, number>, quienEscribe: string, autoresAprobaciones: ReadonlySet<string>): ManualLamina {
+export function esMesaCopiada(r: Pick<RegistroEscritura, "nota" | "decidido_por_id" | "decidido_at">, autoresAprobaciones: ReadonlySet<string>, copia: CopiaProyeccion): boolean {
+  if (copia === null || r.decidido_at === null || r.decidido_por_id === null) return false;
+  const decidido = Date.parse(r.decidido_at);
+  const creada = Date.parse(copia.creada_at);
+  if (!Number.isFinite(decidido) || !Number.isFinite(creada) || !(decidido < creada)) return false;
+  return esNotaMesa(r.nota) && autoresAprobaciones.has(r.decidido_por_id);
+}
+
+/**
+ * §5.7 paso 6. Un registro fijado a mano cuyo `decidido` difiere de lo que le toca: `propia` si lo decidió quien escribe; `mesa_copiada` si
+ * `esMesaCopiada` (I9, proyección copiada); si no, `ajena`. El orden es el de `aplicar_decision_mesa`.
+ */
+export function clasificarManual(regs: readonly RegistroEscritura[], objetivos: ReadonlyMap<string, number>, quienEscribe: string, autoresAprobaciones: ReadonlySet<string>, copia: CopiaProyeccion): ManualLamina {
   const clase = new Map<string, ClaseManual>();
   const ajenas = new Map<string, { nombre: string; perfil_id: string | null; filas: number; unidades: number }>();
   let propias = 0;
@@ -455,12 +473,12 @@ export function clasificarManual(regs: readonly RegistroEscritura[], objetivos: 
   for (const r of regs) {
     const obj = objetivos.get(r.id);
     if (obj === undefined || !esFijadoAMano(r) || r.decidido === obj) continue;
-    if ((r.nota ?? "").startsWith(PREFIJO_NOTA_MESA) && r.decidido_por_id !== null && autoresAprobaciones.has(r.decidido_por_id)) {
-      clase.set(r.id, "mesa_copiada");
-      copiada++;
-    } else if (r.decidido_por_id !== null && r.decidido_por_id === quienEscribe) {
+    if (r.decidido_por_id !== null && r.decidido_por_id === quienEscribe) {
       clase.set(r.id, "propia");
       propias++;
+    } else if (esMesaCopiada(r, autoresAprobaciones, copia)) {
+      clase.set(r.id, "mesa_copiada");
+      copiada++;
     } else {
       clase.set(r.id, "ajena");
       const k = r.decidido_por_id ?? `nombre:${r.decidido_por_nombre ?? ""}`;
@@ -633,6 +651,53 @@ export function estadoEscrituraDe(lineas: readonly LineaLaminaMesa[], lotesDeshe
   if (!u) return { estado: "sin_escribir", decision_lamina_id: null, lote_id: null };
   if (aprobacionVigenteId !== null && u.decision_lamina_id === aprobacionVigenteId) return { estado: u.resultado === "adoptada" ? "adoptada" : "escrita", decision_lamina_id: u.decision_lamina_id, lote_id: u.lote_id };
   return { estado: "escrita_otra_version", decision_lamina_id: u.decision_lamina_id, lote_id: u.lote_id };
+}
+
+// ─── Deshacer una escritura entera (tras la QA final de E2) ───
+
+/** Una tanda (lote `mesa`) de una escritura y, si ya se deshizo, el id del lote `revertir_mesa` que la deshizo. */
+export type TandaDeEscritura = { id: string; deshecho_por: string | null };
+
+/**
+ * «Deshacer» deshace la ESCRITURA entera: todas las tandas que mandó una misma confirmación (`confirmacion_id`), juntas y en orden inverso (la más
+ * reciente primero). Deshacer solo una tanda dejaba la lámina en un estado falso: la línea `escrita` de la tanda que completó una lámina seguía
+ * contando aunque sus otros GML ya se hubieran devuelto (salía en «Deriva» sin que nadie la cambiara). Si un deshacer se corta a medias, lo que
+ * queda escrito son las tandas MÁS ANTIGUAS, el mismo estado que deja una escritura que falló en la tanda siguiente (honesto: lo escrito a medias
+ * sigue pendiente). La base lo exige (MD005 `tanda_posterior_sin_deshacer`).
+ *
+ * `tandas` llega de la más reciente a la más antigua; `idDe` = el id del lote `revertir_mesa` que se usaría para cada una (determinista: así un
+ * reintento con el mismo cuerpo reconoce lo que ya deshizo). Devuelve las que faltan deshacer, en orden, y las que ya deshizo este mismo cuerpo.
+ */
+export function planDeshacerEscritura(tandas: readonly TandaDeEscritura[], idDe: (loteId: string) => string): { pendientes: string[]; repetidas: string[] } {
+  return {
+    pendientes: tandas.filter((t) => t.deshecho_por === null).map((t) => t.id),
+    repetidas: tandas.filter((t) => t.deshecho_por !== null && t.deshecho_por === idDe(t.id)).map((t) => t.id),
+  };
+}
+
+/** Suma, clave por clave, los conteos numéricos de primer nivel de los `resumen` de varios lotes (el resumen de una escritura en varias tandas). */
+export function sumarResumenes(resumenes: readonly unknown[]): Record<string, number> {
+  const suma: Record<string, number> = {};
+  for (const r of resumenes) {
+    if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+    for (const [k, v] of Object.entries(r as Record<string, unknown>)) if (typeof v === "number" && Number.isFinite(v)) suma[k] = (suma[k] ?? 0) + v;
+  }
+  return suma;
+}
+
+// ─── Proyección destino por defecto (la mesa y el acceso de Inicio) ───
+
+type ProyeccionCandidata = { activo: boolean | null; estado: string; anio_en_curso: number; updated_at: string };
+
+/**
+ * Las proyecciones a las que la mesa del año `anio` (el de `k'`) puede escribir, en el orden en que las ofrece: activas, en trabajo, de ese año, la
+ * modificada más recientemente primero. La primera es el destino por defecto de la mesa y la que mira Inicio («Mesa de decisión: n pendientes»):
+ * así las dos cuentan lo mismo.
+ */
+export function proyeccionesDestino<T extends ProyeccionCandidata>(proyecciones: readonly T[], anio: number): T[] {
+  return proyecciones
+    .filter((p) => p.activo !== false && p.estado === "en_trabajo" && p.anio_en_curso === anio)
+    .sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0));
 }
 
 // ─── Aprobadas sin escribir (Inicio, Cerrar y Archivar de M7) ───

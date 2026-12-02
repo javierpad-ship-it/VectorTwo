@@ -1,4 +1,4 @@
-import { errorConCodigo } from "@/lib/api/respuestas";
+import { errorConCodigo, errorConDetalle } from "@/lib/api/respuestas";
 import { cargarCatalogo } from "@/lib/proyeccion/contexto";
 import { leerFilasConAnios, leerTiendasProyeccion, type ProyeccionDb } from "@/lib/proyeccion/consultas";
 import { aplicarDecision, armarRegistro, contextoDeReparto, recalcularBaseSiguiente, registroDe as registroModeloDe, restaurarDecision, type ContextoModelo, type DecisionRestaurada } from "@/lib/proyeccion/decision";
@@ -7,8 +7,8 @@ import { cargarMatriz, contextoModelo, falla, kDe, listo, parametrosDe, sello, t
 import { refrescarResumen } from "@/lib/proyeccion/servicio-edicion";
 import { claveBaseDe, type DecisionPrevia, type FilaModelo, type OrigenDecision, type RegistroModelo } from "@/lib/proyeccion/tipos";
 import type { Json } from "@/lib/supabase/database.types";
-import { aplicarDecisionMesa, leerDeshechoPor, leerLineasLoteMesa, leerLoteMesa, type LineaLoteMesaDb } from "./consultas";
-import { MENSAJES_ESCRITURA, notaMesa, RESULTADO_ESCRITA_PARCIAL, TOPE_DURO_TANDA, totalTiendaTrasMesa, traducirCodigoMesa } from "./escritura";
+import { aplicarDecisionMesa, leerDeshechoPor, leerDeshechosDe, leerLineasLoteMesa, leerLoteMesa, leerLotesDeEscritura, type LineaLoteMesaDb, type LoteMesaCabeceraDb } from "./consultas";
+import { MENSAJES_ESCRITURA, notaMesa, planDeshacerEscritura, RESULTADO_ESCRITA_PARCIAL, sumarResumenes, TOPE_DURO_TANDA, totalTiendaTrasMesa, traducirCodigoMesa } from "./escritura";
 import type { DeshacerCuerpo, EscribirCuerpo } from "./esquemas";
 import { db, fallaBase, fallaInterna, type ActorMesa } from "./servicio";
 import { conCupo, evaluar, loteRepetido, porTexto, proyeccionEditable, sha256, type Evaluada } from "./servicio-simular";
@@ -423,19 +423,32 @@ export function anteriorDe(a: Json | null): { modelo: DecisionRestaurada; nueve:
   };
 }
 
-export type ResumenDeshacer = { simulado: true; registros: number; cambiadas_despues: number; filas_inactivas: number; tiendas: number };
+/** Vista previa del deshacer de una escritura: `tandas` = cuántas tandas se deshacen juntas; los conteos, sumados (las tiendas, sin repetir). */
+export type ResumenDeshacer = { simulado: true; tandas: number; registros: number; cambiadas_despues: number; filas_inactivas: number; tiendas: number };
 
 /** Línea de un registro que B2 reescribió SIN objetivo (el `Y+1` base cuyo `propuesto` rehízo escribir `Y`): el lote no le puso decisión. */
 export const esLineaB2 = (l: Pick<LineaLoteMesaDb, "valor_esperado">): boolean => l.valor_esperado === null;
 
 const SIN_ID = "00000000-0000-0000-0000-000000000000";
 
+/** El id del lote `revertir_mesa` de una tanda que no es la más reciente de la escritura: derivado del `lote_id` del cuerpo y de la tanda (UUID con
+ * forma de v5), así un reintento con el mismo cuerpo vuelve a dar los mismos ids y la base responde `repetido`. */
+export function idDeshacerTanda(loteIdCuerpo: string, loteDeshecho: string): string {
+  const h = sha256(`deshacer-tanda|${loteIdCuerpo}|${loteDeshecho}`);
+  const variante = ((parseInt(h[16] ?? "0", 16) & 0x3) | 0x8).toString(16);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${variante}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+const huellaDeshacer = (revId: string, confirmacionId: string, loteId: string): string => sha256(JSON.stringify(["deshacer", revId, confirmacionId, loteId]));
+
+type DeshacerUno = { simulado: true; resumen: Omit<ResumenDeshacer, "simulado" | "tandas">; tiendas: string[] } | { simulado: false; status: 200 | 201; resultado: Record<string, unknown> };
+
 /**
- * «Deshacer» un lote `mesa` entero (`revertir_mesa`): restaura `anterior` en cada registro objetivo que SIGUE con `decision_lote_id` = el lote
- * (`restaurarDecision`; en `Y`, B2 rehace el `Y+1` base); lo cambiado después va como `cambiada_despues` y se conserva; lo que ya no está activo, como
- * `fila_inactiva` (un rechazo por registro, identificado por `fila_clave` y año). Las líneas B2 del lote (sin objetivo, `valor_esperado` nulo) no se
- * restauran ni cuentan como cambiadas: su `Y+1` se recalcula con B2 tras restaurar `Y`. Totales de tienda: si nadie los movió después, vuelven exactos
- * a `anterior`; si no, bajan en el `Δ` del lote sin quedar bajo lo fijado (`max(D − Δ, Σ fijadas)`).
+ * «Deshacer» una ESCRITURA de la mesa (`POST /api/mesa/lotes/[loteId]/deshacer`, tras la QA final de E2): el lote nombrado y todas las tandas de su
+ * misma confirmación (`confirmacion_id`) que sigan sin deshacer, de la más reciente a la más antigua (`planDeshacerEscritura`), cada una con su lote
+ * `revertir_mesa` (la base exige ese orden: MD005). La más reciente usa el `lote_id` del cuerpo; las demás, `idDeshacerTanda`. `simular: true` suma la
+ * vista previa de las tandas (cada una contra lo de hoy). Si una tanda falla después de deshacer otras, el error lo dice («se deshicieron n de m»):
+ * lo que queda escrito son las tandas más antiguas, y otro «Deshacer» sigue con ellas. Pasa por el semáforo de la escritura (`conCupo`).
  */
 export async function deshacerLote(loteId: string, cuerpo: DeshacerCuerpo, actor: ActorMesa): Promise<Salida<ResultadoLote | { status: 200; resultado: ResumenDeshacer }>> {
   const d = db();
@@ -445,16 +458,112 @@ export async function deshacerLote(loteId: string, cuerpo: DeshacerCuerpo, actor
   if (lote.data.tipo !== "mesa") return falla(errorConCodigo(MENSAJES_ESCRITURA.no_revertible, 409, "no_revertible"));
   const proyeccionId = lote.data.proyeccion_id;
   if (!proyeccionId) return falla(errorConCodigo(MENSAJES_ESCRITURA.no_revertible, 409, "no_revertible"));
-  const huellaCuerpo = sha256(JSON.stringify(["deshacer", cuerpo.lote_id, cuerpo.confirmacion_id, loteId]));
-  if (!cuerpo.simular) {
-    const previo = await loteRepetido(cuerpo.lote_id, proyeccionId, huellaCuerpo);
+  const elegido = lote.data;
+  return conCupo(() => deshacerEscritura(elegido, proyeccionId, cuerpo, actor));
+}
+
+async function deshacerEscritura(lote: LoteMesaCabeceraDb, proyeccionId: string, cuerpo: DeshacerCuerpo, actor: ActorMesa): Promise<Salida<ResultadoLote | { status: 200; resultado: ResumenDeshacer }>> {
+  const d = db();
+  const grupo = await leerLotesDeEscritura(d, proyeccionId, lote.confirmacion_id);
+  if (grupo.error) return fallaBase(grupo.error, "leer las tandas de la escritura");
+  const lotes = grupo.data.some((l) => l.id === lote.id) ? grupo.data : [lote];
+  const deshechos = await leerDeshechosDe(d, lotes.map((l) => l.id));
+  if (deshechos.error) return fallaBase(deshechos.error, "leer si la escritura ya se deshizo");
+  const masReciente = lotes[0]?.id ?? lote.id;
+  const idDe = (id: string): string => (id === masReciente ? cuerpo.lote_id : idDeshacerTanda(cuerpo.lote_id, id));
+  const plan = planDeshacerEscritura(lotes.map((l) => ({ id: l.id, deshecho_por: deshechos.data.get(l.id) ?? null })), idDe);
+  const porId = new Map(lotes.map((l) => [l.id, l]));
+  const noRevertible = () => falla(errorConCodigo(MENSAJES_ESCRITURA.no_revertible, 409, "no_revertible"));
+
+  if (plan.pendientes.length === 0) {
+    // Reintento de un deshacer que ya terminó: lo guardado (`200`). Si lo deshizo otro cuerpo, ya no hay nada que deshacer.
+    if (cuerpo.simular || plan.repetidas.length === 0) return noRevertible();
+    const guardadas: Record<string, unknown>[] = [];
+    for (const id of plan.repetidas) {
+      const r = await loteRepetido(idDe(id), proyeccionId, huellaDeshacer(idDe(id), cuerpo.confirmacion_id, id));
+      if (r.respuesta) return r;
+      if (r.data) guardadas.push(r.data);
+    }
+    if (guardadas.length === 0) return noRevertible();
+    return listo({ status: 200, resultado: resultadoEscritura(guardadas, true) });
+  }
+
+  if (cuerpo.simular) {
+    const suma: ResumenDeshacer = { simulado: true, tandas: plan.pendientes.length, registros: 0, cambiadas_despues: 0, filas_inactivas: 0, tiendas: 0 };
+    const tiendas = new Set<string>();
+    for (const id of plan.pendientes) {
+      const l = porId.get(id);
+      if (!l) return noRevertible();
+      const r = await deshacerUnLote(l, proyeccionId, idDe(id), cuerpo.confirmacion_id, true, actor);
+      if (r.respuesta) return r;
+      if (!r.data.simulado) return fallaInterna("simular el deshacer");
+      suma.registros += r.data.resumen.registros;
+      suma.cambiadas_despues += r.data.resumen.cambiadas_despues;
+      suma.filas_inactivas += r.data.resumen.filas_inactivas;
+      for (const t of r.data.tiendas) tiendas.add(t);
+    }
+    suma.tiendas = tiendas.size;
+    return listo({ status: 200, resultado: suma });
+  }
+
+  const respuestas: Record<string, unknown>[] = [];
+  let nuevas = 0;
+  for (const [i, id] of plan.pendientes.entries()) {
+    const l = porId.get(id);
+    if (!l) return noRevertible();
+    const r = await deshacerUnLote(l, proyeccionId, idDe(id), cuerpo.confirmacion_id, false, actor);
+    if (r.respuesta) return i === 0 ? r : falla(await avisoDeshacerParcial(r.respuesta, i, plan.pendientes.length));
+    if (r.data.simulado) return fallaInterna("deshacer la escritura");
+    if (r.data.status === 201) nuevas++;
+    respuestas.push(r.data.resultado);
+  }
+  return listo({ status: nuevas > 0 ? 201 : 200, resultado: resultadoEscritura(respuestas, nuevas === 0) });
+}
+
+/** El resultado de deshacer una escritura: cuántas tandas, la respuesta de la base de cada una y sus conteos sumados (los pinta la pantalla). */
+function resultadoEscritura(respuestas: readonly Record<string, unknown>[], repetido: boolean): Record<string, unknown> {
+  return { tipo: "revertir_mesa", tandas: respuestas.length, repetido, resumen: sumarResumenes(respuestas.map((r) => r.resumen)), lotes: respuestas };
+}
+
+/** Una tanda falló después de deshacer otras: el mismo error (código y estado) con lo que sí se deshizo, para que la pantalla lo diga. */
+async function avisoDeshacerParcial(r: Response, hechas: number, total: number) {
+  let mensaje = MENSAJES_ESCRITURA.error_interno as string;
+  let codigo = "error_interno";
+  try {
+    const j = (await r.clone().json()) as { error?: unknown; codigo?: unknown };
+    if (typeof j.error === "string") mensaje = j.error;
+    if (typeof j.codigo === "string") codigo = j.codigo;
+  } catch {
+    // Sin cuerpo legible: el mensaje genérico.
+  }
+  return errorConDetalle(
+    `Se deshicieron ${hechas} de ${total} tandas de esta escritura (las más recientes); las demás siguen escritas. ${mensaje} Vuelve a «Deshacer» para terminar.`,
+    r.status,
+    codigo,
+    { tandas_deshechas: hechas, tandas: total }
+  );
+}
+
+/**
+ * Deshace UNA tanda (`revertir_mesa`): restaura `anterior` en cada registro objetivo que SIGUE con `decision_lote_id` = el lote
+ * (`restaurarDecision`; en `Y`, B2 rehace el `Y+1` base); lo cambiado después va como `cambiada_despues` y se conserva; lo que ya no está activo, como
+ * `fila_inactiva` (un rechazo por registro, identificado por `fila_clave` y año). Las líneas B2 del lote (sin objetivo, `valor_esperado` nulo) no se
+ * restauran ni cuentan como cambiadas: su `Y+1` se recalcula con B2 tras restaurar `Y`. Totales de tienda: si nadie los movió después, vuelven exactos
+ * a `anterior`; si no, bajan en el `Δ` del lote sin quedar bajo lo fijado (`max(D − Δ, Σ fijadas)`).
+ */
+async function deshacerUnLote(lote: LoteMesaCabeceraDb, proyeccionId: string, revId: string, confirmacionId: string, simular: boolean, actor: ActorMesa): Promise<Salida<DeshacerUno>> {
+  const d = db();
+  const loteId = lote.id;
+  const huellaCuerpo = huellaDeshacer(revId, confirmacionId, loteId);
+  if (!simular) {
+    const previo = await loteRepetido(revId, proyeccionId, huellaCuerpo);
     if (previo.respuesta) return previo;
-    if (previo.data) return listo({ status: 200, resultado: previo.data });
+    if (previo.data) return listo({ simulado: false, status: 200, resultado: previo.data });
   }
   const pr = await proyeccionEditable(proyeccionId);
   if (pr.respuesta) return pr;
   const p = pr.data;
-  if (lote.data.anio !== p.anio_en_curso) return falla(errorConCodigo(MENSAJES_ESCRITURA.no_revertible, 409, "no_revertible"));
+  if (lote.anio !== p.anio_en_curso) return falla(errorConCodigo(MENSAJES_ESCRITURA.no_revertible, 409, "no_revertible"));
   const ya = await leerDeshechoPor(d, loteId);
   if (ya.error) return fallaBase(ya.error, "leer si el lote ya se deshizo");
   if (ya.data) return falla(errorConCodigo(MENSAJES_ESCRITURA.no_revertible, 409, "no_revertible"));
@@ -590,13 +699,17 @@ export async function deshacerLote(loteId: string, cuerpo: DeshacerCuerpo, actor
     totales.push({ id: fila.id, updated_at_esperado: fila.updated_at, set });
   }
 
-  if (cuerpo.simular) {
-    return listo({ status: 200, resultado: { simulado: true, registros: registros.filter((r) => r.objetivo === true).length, cambiadas_despues: cambiadas, filas_inactivas: inactivas, tiendas: totales.length } });
+  if (simular) {
+    return listo({
+      simulado: true,
+      resumen: { registros: registros.filter((r) => r.objetivo === true).length, cambiadas_despues: cambiadas, filas_inactivas: inactivas, tiendas: totales.length },
+      tiendas: totales.map((t) => String(t.id)),
+    });
   }
   const payload = {
     lote: {
-      id: cuerpo.lote_id,
-      confirmacion_id: cuerpo.confirmacion_id,
+      id: revId,
+      confirmacion_id: confirmacionId,
       proyeccion_id: p.id,
       tipo: "revertir_mesa",
       deshace_lote_id: loteId,
@@ -615,5 +728,5 @@ export async function deshacerLote(loteId: string, cuerpo: DeshacerCuerpo, actor
   if (r.error) return traducirFalla(r.error, actor.rol, "deshacer");
   if (!r.data) return fallaInterna("deshacer la escritura");
   if (r.data.repetido !== true) await refrescarResumen(d, p, m7.data.catalogo.data?.catalogo);
-  return listo({ status: r.data.repetido === true ? 200 : 201, resultado: r.data });
+  return listo({ simulado: false, status: r.data.repetido === true ? 200 : 201, resultado: r.data });
 }

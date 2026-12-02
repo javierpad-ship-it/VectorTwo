@@ -16,6 +16,9 @@
 --     `cambiada_despues`, los totales de tienda vuelven, la lámina queda `deshecha`, dos veces -> MD005; una fila desactivada queda
 --     `fila_inactiva` (rechazos identificados por `fila_clave` y año, con el `fila_id` buscado por clave);
 --   * MD008 por composición (la aprobación vigente ya no es la composición activa de la lámina: falta o sobra un GML) y `escrita_parcial`;
+--   * tras la QA final: `proyecciones.copiada_de_id`; `mesa_copiada` solo en una copia y con `decidido_at` anterior a su creación (una fila con la
+--     nota de la mesa fijada a mano después, o en una proyección que no es copia, es ajena: MD009 para un planner); las tandas de una escritura
+--     (mismo `confirmacion_id`) se deshacen en orden inverso (MD005 `tanda_posterior_sin_deshacer`);
 --   * inmutabilidad de las columnas nuevas y privilegios (anon y authenticated sin execute; service_role sí).
 --
 -- CÓMO CORRERLO (solo en la base LOCAL de pruebas, nunca contra un proyecto Supabase), DESDE LA RAÍZ DEL REPO:
@@ -208,6 +211,9 @@ insert into proyeccion_tiendas (id, proyeccion_id, tienda_id, anio, bloque, subb
    null, null, null, null, timestamptz '2026-12-01 08:30:01.464646+00');
 
 update proyecciones set estado = 'cerrada', cerrada_at = now() where id = pg_temp.id(46402);
+-- I9 (tras la QA final): A es una copia de C (`copiar_de`), creada ahora (`created_at = now()`), así lo decidido el 2026-11-25 en la fila GR con la
+-- nota «Mesa de decisión…» de quien aprobó L5 es lo que la mesa escribió en el origen (mesa_copiada).
+update proyecciones set copiada_de_id = pg_temp.id(46402) where id = pg_temp.id(46401);
 
 -- Láminas, corrida y decisiones (la mesa de E1). Cada aprobación guarda la composición de su lámina (`gml_ids`): MD008 la compara.
 insert into laminas (id, genero_id, mundo_id, titulo, origen)
@@ -281,7 +287,7 @@ create or replace function pg_temp.ti(p_id uuid, p_dec integer, p_set jsonb defa
 
 create or replace function pg_temp.lote(p_id uuid, p_tipo text default 'mesa', p_perfil integer default 46901, p_extra jsonb default '{}'::jsonb,
                                         p_proy uuid default null) returns jsonb language sql as $f$
-  select jsonb_build_object('id', p_id, 'confirmacion_id', '00000000-0000-4000-8000-000000046999', 'proyeccion_id', pr.id, 'tipo', p_tipo,
+  select jsonb_build_object('id', p_id, 'confirmacion_id', p_id, 'proyeccion_id', pr.id, 'tipo', p_tipo,
            'anio', 2026, 'huella_cuerpo', md5(p_id::text) || md5('humo46'), 'calculado_at_esperado', pg_temp.iso(pr.calculado_at),
            'filtro', '{}'::jsonb, 'nota', 'humo 46', 'perfil_id', pg_temp.id(p_perfil), 'usuario_nombre', 'Humo 46',
            'revision_confirmada', true) || p_extra
@@ -512,6 +518,35 @@ insert into r (caso, ok) values
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 4. Adopción (§5.9), proyección copiada (I9) y mal clasificado (B5)
 -- ---------------------------------------------------------------------------------------------------------------------
+insert into r (caso, ok) values
+  ('copiada_de_id: uuid nulo sin default, FK a proyecciones con on delete set null e indice',
+    (select count(*) = 1 from information_schema.columns where table_schema = 'public' and table_name = 'proyecciones'
+       and column_name = 'copiada_de_id' and data_type = 'uuid' and is_nullable = 'YES' and column_default is null)
+    and (select confdeltype = 'n' and confrelid = 'public.proyecciones'::regclass from pg_constraint where conname = 'proyecciones_copiada_de_id_fkey')
+    and exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'proyecciones_copiada_de_id_idx'));
+
+-- QA final (I9 / [D4]): la fila GR de L5 lleva la nota «Mesa de decisión…» de quien aprobó L5, pero alguien la volvió a fijar a mano DESPUÉS de
+-- crear la copia (Por línea conservaba la nota). Planner B (planner) escribe solo esa fila: es AJENA -> MD009, nada escrito. Lo mismo con la fecha
+-- de antes en una proyección que NO es copia. Después se deja todo como estaba.
+update proyeccion_fila_anios a set decidido_at = now() + interval '1 minute' from proyeccion_filas f
+ where f.id = a.fila_id and f.clave = 'H46-GR-V' and a.anio = 2027;
+create or replace function pg_temp.p_l5_planner_b(p_lote uuid) returns jsonb language sql as $f$
+  select jsonb_build_object('lote', pg_temp.lote(p_lote, 'mesa', 46903), 'laminas', jsonb_build_array(
+     jsonb_build_object('lamina_id', 'h46-l5', 'resultado', 'escrita_parcial', 'decision_lamina_id', pg_temp.id(46807), 'valor', 1000)),
+     'registros', jsonb_build_array(pg_temp.reg('H46-GR-V', 2027, pg_temp.set_mesa(p_lote, 'H46-GR-V', 2027, 1000, 'h46-l5'), true, 'h46-l5'))) $f$;
+insert into res values ('l5_editada_despues', pg_temp.md(pg_temp.p_l5_planner_b(pg_temp.id(46205))));
+update proyeccion_fila_anios a set decidido_at = timestamptz '2026-11-25 10:00:00.464646+00' from proyeccion_filas f
+ where f.id = a.fila_id and f.clave = 'H46-GR-V' and a.anio = 2027;
+update proyecciones set copiada_de_id = null where id = pg_temp.id(46401);
+insert into res values ('l5_sin_copia', pg_temp.md(pg_temp.p_l5_planner_b(pg_temp.id(46206))));
+update proyecciones set copiada_de_id = pg_temp.id(46402) where id = pg_temp.id(46401);
+insert into r (caso, ok) values
+  ('QA final: fila con nota «Mesa de decisión…» de quien aprobo, fijada a mano DESPUES de crear la copia: ajena para un planner -> MD009 y nada escrito',
+    (select v ->> 'error' = 'MD009' from res where k = 'l5_editada_despues') and not exists (select 1 from proyeccion_lotes where id = pg_temp.id(46205))
+    and (pg_temp.a('H46-GR-V', 2027)).decidido = 900),
+  ('QA final: la misma fila (decidida antes) en una proyeccion que NO es copia: ajena para un planner -> MD009',
+    (select v ->> 'error' = 'MD009' from res where k = 'l5_sin_copia') and not exists (select 1 from proyeccion_lotes where id = pg_temp.id(46206)));
+
 insert into res values
   ('adopta_vieja', pg_temp.md(jsonb_build_object('lote', pg_temp.lote(pg_temp.id(46201)), 'laminas', jsonb_build_array(
      jsonb_build_object('lamina_id', 'h46-l2', 'resultado', 'adoptada', 'decision_lamina_id', pg_temp.id(46802), 'valor', 601,
@@ -663,6 +698,38 @@ insert into r (caso, ok) values
   ('deshacer un lote escrita_parcial copia su linea de lamina como deshecha',
     (select count(*) = 1 and bool_and(resultado = 'deshecha' and decision_lamina_id = pg_temp.id(46807))
        from proyeccion_lote_filas where lote_id = pg_temp.id(46309) and objetivo = 'lamina'));
+
+-- Tras la QA final: las tandas de UNA escritura (mismo confirmacion_id) se deshacen en orden inverso. Tanda 1 = L5 (GR -> 1000), tanda 2 = L2
+-- (G2 -> 650, ajena de Planner H46 con la casilla del admin). Deshacer la 1 con la 2 viva -> MD005 tanda_posterior_sin_deshacer y nada escrito;
+-- la 2 y luego la 1, sin error, y todo vuelve.
+insert into res values
+  ('t1', pg_temp.md(jsonb_build_object('lote', pg_temp.lote(pg_temp.id(46211), 'mesa', 46901, jsonb_build_object('confirmacion_id', pg_temp.id(46990))),
+     'laminas', jsonb_build_array(jsonb_build_object('lamina_id', 'h46-l5', 'resultado', 'escrita_parcial', 'decision_lamina_id', pg_temp.id(46807), 'valor', 1000)),
+     'registros', jsonb_build_array(pg_temp.reg('H46-GR-V', 2027, pg_temp.set_mesa(pg_temp.id(46211), 'H46-GR-V', 2027, 1000, 'h46-l5'), true, 'h46-l5')))));
+insert into res values
+  ('t2', pg_temp.md(jsonb_build_object('lote', pg_temp.lote(pg_temp.id(46212), 'mesa', 46901, jsonb_build_object('confirmacion_id', pg_temp.id(46990))),
+     'laminas', jsonb_build_array(jsonb_build_object('lamina_id', 'h46-l2', 'resultado', 'escrita', 'decision_lamina_id', pg_temp.id(46802), 'valor', 650,
+       'sobrescribir_ajeno', true)),
+     'registros', jsonb_build_array(pg_temp.reg('H46-G2-V', 2027, pg_temp.set_mesa(pg_temp.id(46212), 'H46-G2-V', 2027, 650, 'h46-l2'), true, 'h46-l2')))));
+create or replace function pg_temp.p_rev_una(p_lote uuid, p_deshace uuid, p_clave text) returns jsonb language sql as $f$
+  select jsonb_build_object('lote', pg_temp.lote(p_lote, 'revertir_mesa', 46901, jsonb_build_object('deshace_lote_id', p_deshace)),
+    'registros', jsonb_build_array(pg_temp.reg(p_clave, 2027,
+      (select lf.anterior - 'vigente' from proyeccion_lote_filas lf where lf.lote_id = p_deshace and lf.fila_clave = p_clave and lf.anio = 2027)
+      || jsonb_build_object('meses', to_jsonb((select b.meses from antes b where b.clave = p_clave and b.anio = 2027))), true, null) - 'lamina_id'),
+    'tiendas', '[]'::jsonb) $f$;
+insert into res values ('rev_t1_primero', pg_temp.md(pg_temp.p_rev_una(pg_temp.id(46213), pg_temp.id(46211), 'H46-GR-V')));
+insert into r (caso, ok) values
+  ('dos tandas de una misma escritura (mismo confirmacion_id) se escriben sin error',
+    (select bool_and(v ->> 'error' is null) from res where k in ('t1', 't2'))),
+  ('deshacer la tanda 1 con la tanda 2 de la misma escritura sin deshacer -> MD005 tanda_posterior_sin_deshacer y nada escrito',
+    (select v ->> 'error' = 'MD005' and v ->> 'msg' like 'no_revertible: tanda_posterior_sin_deshacer%' from res where k = 'rev_t1_primero')
+    and not exists (select 1 from proyeccion_lotes where id = pg_temp.id(46213)) and (pg_temp.a('H46-GR-V', 2027)).decidido = 1000);
+insert into res values ('rev_t2', pg_temp.md(pg_temp.p_rev_una(pg_temp.id(46214), pg_temp.id(46212), 'H46-G2-V')));
+insert into res values ('rev_t1', pg_temp.md(pg_temp.p_rev_una(pg_temp.id(46215), pg_temp.id(46211), 'H46-GR-V')));
+insert into r (caso, ok) values
+  ('deshacer la tanda 2 y luego la 1 (orden inverso): sin error y GR vuelve a 900 y G2 a 601',
+    (select bool_and(v ->> 'error' is null) from res where k in ('rev_t2', 'rev_t1'))
+    and (pg_temp.a('H46-GR-V', 2027)).decidido = 900 and (pg_temp.a('H46-G2-V', 2027)).decidido = 601);
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 6. Inmutabilidad y privilegios

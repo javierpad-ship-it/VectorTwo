@@ -613,6 +613,34 @@ export async function leerLoteMesa(db: Db, id: string): Promise<Resultado<LoteMe
   return { data: (data as LoteMesaCabeceraDb | null) ?? null, error };
 }
 
+/**
+ * Los lotes `mesa` de UNA escritura: las tandas que mandó una misma confirmación (mismo `confirmacion_id`) en la proyección, de la más reciente a la
+ * más antigua (`created_at` y `id` descendentes: el mismo orden que exige `aplicar_decision_mesa` para deshacerlas). Paginado.
+ */
+export function leerLotesDeEscritura(db: Db, proyeccionId: string, confirmacionId: string) {
+  return leerTodo<LoteMesaCabeceraDb>((d, h) =>
+    db
+      .from("proyeccion_lotes")
+      .select("id, proyeccion_id, tipo, anio, huella_cuerpo, confirmacion_id, deshace_lote_id")
+      .eq("proyeccion_id", proyeccionId)
+      .eq("confirmacion_id", confirmacionId)
+      .eq("tipo", "mesa")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(d, h)
+  );
+}
+
+/** Los lotes `revertir_mesa` que deshicieron alguno de estos lotes (`deshace_lote_id` → id del que lo deshizo). Paginado. */
+export async function leerDeshechosDe(db: Db, loteIds: readonly string[]): Promise<Resultado<Map<string, string>>> {
+  if (loteIds.length === 0) return { data: new Map(), error: null };
+  const r = await leerTodo<{ id: string; deshace_lote_id: string | null }>((d, h) =>
+    db.from("proyeccion_lotes").select("id, deshace_lote_id").in("deshace_lote_id", [...loteIds]).order("id").range(d, h)
+  );
+  if (r.error) return { data: new Map(), error: r.error };
+  return { data: new Map(r.data.filter((x) => x.deshace_lote_id !== null).map((x) => [x.deshace_lote_id as string, x.id])), error: null };
+}
+
 /** ¿Ya hay un lote que deshizo este? */
 export async function leerDeshechoPor(db: Db, loteId: string): Promise<Resultado<boolean>> {
   const { data, error } = await db.from("proyeccion_lotes").select("id").eq("deshace_lote_id", loteId).limit(1);

@@ -3,6 +3,7 @@ import {
   armarTandas,
   bloquesAEscribir,
   clasificarManual,
+  esMesaCopiada,
   claseLamina,
   destinoPorBloque,
   diffConVigente,
@@ -181,24 +182,47 @@ describe("§5.7 paso 6 · manual ajeno [D4] (R27) y proyección copiada (I9, R38
   );
   const plan = planLamina(entradaF({ registros: conManual }));
   it("Valor 2027 fijada a mano en 520 por Planner B: ajena para otro planner, 1 fila", () => {
-    const m = clasificarManual(conManual, plan.objetivos, "planner-a", new Set(["admin-1"]));
+    const m = clasificarManual(conManual, plan.objetivos, "planner-a", new Set(["admin-1"]), null);
     expect(m.ajenas).toEqual([{ nombre: "Planner B", perfil_id: "planner-b", filas: 1, unidades: 520 }]);
     expect(plan.objetivos.get("s-val")).toBe(499);
   });
   it("propia para Planner B", () => {
-    const m = clasificarManual(conManual, plan.objetivos, "planner-b", new Set());
+    const m = clasificarManual(conManual, plan.objetivos, "planner-b", new Set(), null);
     expect(m.propias).toBe(1);
     expect(m.ajenas).toHaveLength(0);
   });
-  it("escrita por la mesa en una copia (nota «Mesa de decisión…» y autor de una aprobación): mesa_copiada, no ajena", () => {
-    const copia = conManual.map((r) => (r.id === "s-val" ? { ...r, nota: "Mesa de decisión 2027 · L1 · aprobada por X", decidido_por_id: "admin-1" } : r));
-    const m = clasificarManual(copia, plan.objetivos, "planner-a", new Set(["admin-1"]));
+  // QA final de E2: `mesa_copiada` solo en una proyección COPIADA y con `decidido_at` anterior a la creación de la copia.
+  const COPIA = { creada_at: "2026-11-30T12:00:00.000000+00:00" };
+  const deLaMesa = (decidido_at: string) =>
+    conManual.map((r) => (r.id === "s-val" ? { ...r, nota: "Mesa de decisión 2027 · L1 · aprobada por X", decidido_por_id: "admin-1", decidido_por_nombre: "Admin", decidido_at } : r));
+  it("escrita por la mesa en el origen y copiada (proyección copiada, decidida antes de crear la copia, nota y autor de una aprobación): mesa_copiada", () => {
+    const m = clasificarManual(deLaMesa("2026-11-28T10:00:00.123456+00:00"), plan.objetivos, "planner-a", new Set(["admin-1"]), COPIA);
     expect(m.mesa_copiada).toBe(1);
     expect(m.ajenas).toHaveLength(0);
   });
+  it("la misma nota y el mismo autor en una proyección que NO es copia: ajena (una edición a mano del admin en Por línea que conservó la nota)", () => {
+    const m = clasificarManual(deLaMesa("2026-11-28T10:00:00.123456+00:00"), plan.objetivos, "planner-a", new Set(["admin-1"]), null);
+    expect(m.mesa_copiada).toBe(0);
+    expect(m.ajenas).toEqual([{ nombre: "Admin", perfil_id: "admin-1", filas: 1, unidades: 520 }]);
+  });
+  it("en una copia, decidida DESPUÉS de crearla (o en el mismo instante): ajena aunque lleve la nota de la mesa", () => {
+    expect(clasificarManual(deLaMesa("2026-12-01T08:00:00.000000+00:00"), plan.objetivos, "planner-a", new Set(["admin-1"]), COPIA).ajenas).toHaveLength(1);
+    expect(clasificarManual(deLaMesa(COPIA.creada_at), plan.objetivos, "planner-a", new Set(["admin-1"]), COPIA).ajenas).toHaveLength(1);
+  });
+  it("en una copia, sin la nota de la mesa o de alguien que no aprobó: ajena", () => {
+    const sinNota = deLaMesa("2026-11-28T10:00:00Z").map((r) => (r.id === "s-val" ? { ...r, nota: "fijada a mano" } : r));
+    expect(clasificarManual(sinNota, plan.objetivos, "planner-a", new Set(["admin-1"]), COPIA).ajenas).toHaveLength(1);
+    expect(clasificarManual(deLaMesa("2026-11-28T10:00:00Z"), plan.objetivos, "planner-a", new Set(["otro"]), COPIA).ajenas).toHaveLength(1);
+  });
+  it("esMesaCopiada: sin decidido_at o con fechas ilegibles, no", () => {
+    const r = { nota: "Mesa de decisión 2027", decidido_por_id: "admin-1" };
+    expect(esMesaCopiada({ ...r, decidido_at: null }, new Set(["admin-1"]), COPIA)).toBe(false);
+    expect(esMesaCopiada({ ...r, decidido_at: "no es fecha" }, new Set(["admin-1"]), COPIA)).toBe(false);
+    expect(esMesaCopiada({ ...r, decidido_at: "2026-11-28T10:00:00Z" }, new Set(["admin-1"]), { creada_at: "x" })).toBe(false);
+  });
   it("una fila fijada a mano que ya coincide no es conflicto", () => {
     const igual = conManual.map((r) => (r.id === "s-val" ? { ...r, decidido: 499, vigente: 499 } : r));
-    expect(clasificarManual(igual, plan.objetivos, "planner-a", new Set()).ajenas).toHaveLength(0);
+    expect(clasificarManual(igual, plan.objetivos, "planner-a", new Set(), null).ajenas).toHaveLength(0);
   });
 });
 

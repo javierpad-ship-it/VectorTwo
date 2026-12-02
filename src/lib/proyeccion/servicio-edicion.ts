@@ -47,6 +47,7 @@ import {
 } from "./servicio-base";
 import type { DecisionCuerpo, DecisionTiendaCuerpo } from "./esquemas";
 import { claveBaseDe, type DecisionIaApi, type DecisionLoteApi, type FilaModelo, type RegistroModelo, type RespuestaDecidirFilaApi, type ResumenProyeccion, type TiendaProyeccionApi } from "./tipos";
+import { notaTrasEdicionManual } from "./nota-mesa";
 
 /**
  * Escrituras de las decisiones sobre una proyección en trabajo (Parte 1 y tiendas nuevas) y "aplicar curva nueva". Todas
@@ -295,7 +296,8 @@ export async function decidirFila(
     {
       decidido: soloCrecimiento ? (registro.decidido ?? null) : volver ? null : (decidido ?? null),
       origen: soloCrecimiento ? "manual" : cuerpo.origen,
-      nota: cuerpo.nota === undefined ? (volver ? null : registro.nota) : cuerpo.nota,
+      // 07j E2 (QA final): decidir a mano una fila escrita por la mesa no conserva la nota «Mesa de decisión…» (salvo que se escriba otra).
+      nota: notaTrasEdicionManual({ anterior: registro.nota, pedida: cuerpo.nota, volver, soloCrecimiento }),
       crecimiento_pct: cuerpo.crecimiento_pct,
       decidido_por_nombre: actor.nombre,
       decidido_at: ahora,
