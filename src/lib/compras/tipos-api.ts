@@ -23,6 +23,7 @@
 import type { MotivoResolverGml } from "@/lib/arbol/tipos";
 import type { FotoLineaApi } from "@/lib/fotos/tipos-api";
 import type { AgrupadorImportacionCompraApi, MotivoOmisionCompraAgrupador, ProximoHitoApi, TramoLineaTiempoApi, ViajeResumenApi } from "./agrupadores/tipos-api";
+import type { CausaFecha } from "./agrupadores/tipos";
 import type {
   AccionEvento,
   AvisoOc,
@@ -79,7 +80,11 @@ export type CodigoErrorCompra =
   | "ya_confirmada"
   | "sin_lineas"
   | "sin_reparto"
-  | "exceso_sin_justificar";
+  | "exceso_sin_justificar"
+  // 08e (`0.24.0`): cierre sin mover stock de las llegadas vencidas.
+  | "recepcion_de_cierre"
+  | "mes_cerrado_usar_cierre"
+  | "entrega_con_cierre";
 
 /** Los que una función de escritura devuelve como `motivo` coinciden con el código de la API. */
 export const ESTADO_HTTP_ERROR_COMPRA: Record<CodigoErrorCompra, number> = {
@@ -116,6 +121,9 @@ export const ESTADO_HTTP_ERROR_COMPRA: Record<CodigoErrorCompra, number> = {
   sin_lineas: 409,
   sin_reparto: 409,
   exceso_sin_justificar: 409,
+  recepcion_de_cierre: 409,
+  mes_cerrado_usar_cierre: 409,
+  entrega_con_cierre: 409,
 };
 
 export const MENSAJE_ERROR_COMPRA: Record<CodigoErrorCompra, string> = {
@@ -152,6 +160,9 @@ export const MENSAJE_ERROR_COMPRA: Record<CodigoErrorCompra, string> = {
   sin_lineas: "La compra no tiene líneas: agrega al menos una antes de confirmar.",
   sin_reparto: "Alguna línea de lote no tiene reparto aprobado en Marcas al barrer: apruébalo o cámbiala a específica.",
   exceso_sin_justificar: "Al confirmar, esta compra deja algún mes sobre el tope: escribe la justificación.",
+  recepcion_de_cierre: "Ese ingreso es de un cierre sin mover stock: no se quita suelto. Deshaz el cierre desde Viajes y embarques › Por cerrar.",
+  mes_cerrado_usar_cierre: "Ese mes ya está cerrado: ciérralo en Viajes y embarques › Por cerrar, por embarque o por compra.",
+  entrega_con_cierre: "Esa entrega tiene unidades cerradas sin mover stock: deshaz el cierre antes.",
 };
 
 /** `motivo` de `editar_oc_compra` → código de la API (el mismo texto; `no_editable` ya existe). */
@@ -241,6 +252,13 @@ export type RecepcionLineaApi = {
   usuario_nombre: string | null;
   nota: string | null;
   avisos: AvisoRecepcion[];
+  /**
+   * 08e: el cierre sin mover stock que la escribió (`origen = 'cierre'`); no tiene «Quitar» (se deshace desde Viajes y embarques › Por
+   * cerrar). Ausente o nulo en las demás.
+   */
+  cierre_id?: string | null;
+  /** 08e: la entrega a la que se dirige (recepción dirigida); nulo en las heredadas. */
+  entrega_id?: string | null;
 };
 
 export type RepartoGuardadoApi = {
@@ -357,6 +375,8 @@ export type EventoCompraApi = {
   despues: unknown | null;
   motivo: string | null;
   resumen: string | null;
+  /** 08e: causa del cambio de fecha (`CAUSAS_FECHA`), la que graba `reprogramar_compra_suelta`; `null` en el resto de eventos. */
+  causa: CausaFecha | null;
   usuario_nombre: string | null;
   created_at: string;
 };
@@ -641,4 +661,7 @@ export const ETIQUETA_ACCION_EVENTO: Record<AccionEvento, string> = {
   mover_entregas: "Movió entregas de embarque o de fecha",
   recibir_embarque: "Confirmó el ingreso con un embarque",
   editar_oc: "Cambió el número de OC",
+  cerrar_llegada: "Cerró sin mover stock",
+  deshacer_cierre: "Deshizo un cierre sin mover stock",
+  reprogramar_suelta: "Reprogramó la llegada sin embarque",
 };

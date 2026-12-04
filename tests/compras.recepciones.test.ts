@@ -6,7 +6,6 @@ import {
   argsRegistrarRecepciones,
   avisosRecepcion,
   ingresosDeRecepciones,
-  recepcionDeSugerencia,
   validarQuitarRecepcion,
   validarRecepciones,
 } from "@/lib/compras/recepciones";
@@ -144,25 +143,6 @@ describe("argumentos de las funciones SQL", () => {
 
   it("quitar_recepcion", () => {
     expect(argsQuitarRecepcion({ compra_id: COMPRA.c12, recepcion_id: "r1", revision: 5, actor: ACTOR })).toEqual({ p_compra: COMPRA.c12, p_recepcion: "r1", p_revision: 5, p_actor: ACTOR });
-  });
-});
-
-describe("Aceptar sugerencia (§0.5)", () => {
-  it("registra la recepción en el mes X con fecha el último día, origen sugerencia y su nota y motivo", () => {
-    const { recepcion, motivo } = recepcionDeSugerencia({ linea_id: LINEA.c09, periodo: "2026-09", unidades: 500 });
-    expect(recepcion).toEqual({
-      linea_id: LINEA.c09,
-      recibida_periodo: "2026-09",
-      unidades: 500,
-      fecha_recepcion: "2026-09-30",
-      nota: "Aceptada desde la conciliación de set-2026",
-      origen: "sugerencia",
-    });
-    expect(motivo).toBe("sugerencia de conciliación set-2026");
-  });
-
-  it("febrero de un año bisiesto termina el 29", () => {
-    expect(recepcionDeSugerencia({ linea_id: "l", periodo: "2028-02", unidades: 1 }).recepcion.fecha_recepcion).toBe("2028-02-29");
   });
 });
 

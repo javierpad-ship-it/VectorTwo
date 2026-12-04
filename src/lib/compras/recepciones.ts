@@ -5,7 +5,6 @@ import {
   mesDe,
   primerDiaDelMes,
   recalcularModelo,
-  ultimoDiaDelMes,
   type ModeloCompra,
   type RecepcionModelo,
 } from "./reglas";
@@ -20,7 +19,7 @@ import type { AvisoRecepcion } from "./tipos-api";
  */
 
 /** Motivos de rechazo de una recepción: los de la función SQL (los de T0 más `no_confirmada` y `sin_recepciones`). */
-export type MotivoRechazoRecepcion = MotivoFuncionCompra | "no_confirmada" | "sin_recepciones" | "no_encontrada";
+export type MotivoRechazoRecepcion = MotivoFuncionCompra | "no_confirmada" | "sin_recepciones" | "no_encontrada" | "recepcion_de_cierre";
 
 export type RechazoRecepcion = { motivo: MotivoRechazoRecepcion; linea_id?: string; detalle?: string };
 
@@ -62,12 +61,27 @@ export function validarRecepciones(
   return null;
 }
 
-/** Valida quitar una recepción, con el orden de `quitar_recepcion`: `compra_cambio`, `no_editable`, `no_pertenece`. */
+/**
+ * Valida quitar una recepción, con el orden de `quitar_recepcion`: `compra_cambio`, `no_editable`, `no_pertenece` y (08e) `recepcion_de_cierre`
+ * (una recepción de un cierre sin mover stock se deshace con su cierre entero, decisión 250).
+ */
 export function validarQuitarRecepcion(compra: ModeloCompra, revision: number, recepcionId: string): RechazoRecepcion | null {
   if (compra.revision !== revision) return { motivo: "compra_cambio" };
   if (compra.estado === "cancelada") return { motivo: "no_editable" };
-  if (!compra.recepciones.some((r) => r.id === recepcionId)) return { motivo: "no_pertenece" };
+  const recepcion = compra.recepciones.find((r) => r.id === recepcionId);
+  if (!recepcion) return { motivo: "no_pertenece" };
+  if (recepcion.cierre_id) return { motivo: "recepcion_de_cierre" };
   return null;
+}
+
+/**
+ * «Confirmar ingreso» a mano (08e §4.3, decisión 253): solo en meses POSTERIORES a `k'`. Un mes `≤ k'` ya está en el stock cargado y se cierra
+ * por embarque o por compra (Viajes y embarques › Por cerrar): `mes_cerrado_usar_cierre`. Sin mes publicado (`k'` nulo) no hay mes cerrado.
+ */
+export function mesCerradoEnRecepciones(nuevas: readonly Pick<RecepcionNueva, "recibida_periodo">[], kPrima: Mes | null): Mes | null {
+  if (kPrima === null) return null;
+  const cerrados = nuevas.map((r) => mesDe(r.recibida_periodo)).filter((m) => m <= kPrima.slice(0, 7)).sort();
+  return cerrados[0] ?? null;
 }
 
 // ─── Argumentos de las funciones SQL ───
@@ -119,28 +133,6 @@ export type ArgsQuitarRecepcion = { p_compra: string; p_recepcion: string; p_rev
 /** `rpc("quitar_recepcion", args)`. */
 export function argsQuitarRecepcion(entrada: { compra_id: string; recepcion_id: string; revision: number; actor: ActorCompra }): ArgsQuitarRecepcion {
   return { p_compra: entrada.compra_id, p_recepcion: entrada.recepcion_id, p_revision: entrada.revision, p_actor: entrada.actor };
-}
-
-// ─── «Aceptar sugerencia» (§0.5) ───
-
-/**
- * La recepción que registra «Aceptar sugerencia» de la conciliación del mes X: `recibida_periodo = X`, `fecha_recepcion` = último día
- * de X, `origen = 'sugerencia'`, nota «Aceptada desde la conciliación de oct-2026». Y el `motivo` del evento `recibir`:
- * «sugerencia de conciliación oct-2026». El nombre del usuario y su perfil los pone `p_actor`.
- */
-export function recepcionDeSugerencia(entrada: { linea_id: string; periodo: Mes; unidades: number }): { recepcion: RecepcionNueva; motivo: string } {
-  const etiqueta = etiquetaMesCorta(entrada.periodo);
-  return {
-    recepcion: {
-      linea_id: entrada.linea_id,
-      recibida_periodo: mesDe(entrada.periodo),
-      unidades: entrada.unidades,
-      fecha_recepcion: ultimoDiaDelMes(entrada.periodo),
-      nota: `Aceptada desde la conciliación de ${etiqueta}`,
-      origen: "sugerencia",
-    },
-    motivo: `sugerencia de conciliación ${etiqueta}`,
-  };
 }
 
 // ─── Qué entra al flujo y qué avisos lleva una recepción ───

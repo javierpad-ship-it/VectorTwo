@@ -7,7 +7,8 @@ import { unidades } from "./formato";
 /**
  * Avisos de la cabecera del flujo (`DatosFlujoApi.avisos`), en castellano claro para planeamiento y compradores. Los avisos con cifras
  * (`filas_sin_curva`, `stock_en_tiendas_inactivas`, `stock_sin_clave`) las toman de `datos`; `entregas_sin_confirmar` NO se pinta aquí:
- * lo hace `AvisoPorConfirmar` (con su botón «Revisar»). Los que piden actuar van en alerta y los informativos en información.
+ * desde 08e lo vencido lo avisa `AvisoLlegadasVencidas` (`aviso-llegadas.tsx`, con su «Revisar» a Viajes y embarques › Por cerrar). Los que
+ * piden actuar van en alerta y los informativos en información.
  */
 
 const INFORMATIVOS: ReadonlySet<AvisoFlujo> = new Set<AvisoFlujo>(["filas_sin_curva", "stock_en_tiendas_inactivas", "stock_sin_clave", "horizonte_corto"]);

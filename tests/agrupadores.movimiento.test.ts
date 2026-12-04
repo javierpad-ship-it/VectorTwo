@@ -8,7 +8,7 @@ import {
   aplicarMovimientos,
   clasificarAsignacion,
   estaDesalineada,
-  estimarPendientesAsignaciones,
+  pendientesPorAsignacion,
   huellaPlan,
   mesSiguiente,
   periodoLlegada,
@@ -802,7 +802,7 @@ describe("R12: asignaciones históricas", () => {
   it("quitarla se rechaza (no se mueve) y pasar pendientes la ignora", () => {
     const c = ctxCaso7();
     expect(motivo(planQuitar({ embarque_id: EMBARQUE_AGR.e261201, revision: 1, asignaciones: [{ id: "a-102", compra_revision: 1 }] }, c))).toBe("compra_no_asignable");
-    const pend = estimarPendientesAsignaciones(c);
+    const pend = pendientesPorAsignacion(c);
     expect(pend.get("a-102")).toMatchObject({ historica: true, pendiente: 0 });
     expect(pend.get(ASIGNACION_AGR.l1Dic261201)).toMatchObject({ historica: false, pendiente: 200 });
   });
@@ -830,7 +830,7 @@ describe("pasar pendientes (§3.5): lo pendiente de cada asignación sale al des
   }
 
   it("estima lo recibido con el FIFO de M8 y lo rotula como estimado", () => {
-    const pend = estimarPendientesAsignaciones(conRecibidas());
+    const pend = pendientesPorAsignacion(conRecibidas());
     expect(pend.get(ASIGNACION_AGR.l1NovP261101)).toMatchObject({ unidades: 300, recibidas: 250, pendiente: 50, estimada: true });
     expect(pend.get(ASIGNACION_AGR.l1Dic261201)).toMatchObject({ recibidas: 0, pendiente: 200 });
   });

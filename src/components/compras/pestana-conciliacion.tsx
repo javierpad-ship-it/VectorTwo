@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Select } from "@/components/ui/form";
-import type { ConciliacionApi, ConciliacionFilaApi, SugerenciaApi } from "@/lib/flujo/tipos-api";
+import type { ConciliacionApi, ConciliacionFilaApi } from "@/lib/flujo/tipos-api";
+import { RUTA_POR_CERRAR } from "./agrupadores/vista-por-cerrar";
 import { plural } from "@/lib/formato";
 import { mesCorto, mesLargo, porcentaje, sumarMes, unidades } from "./formato";
 import { diferenciaConciliacion, ETIQUETA_AVISO_MES, TOLERANCIA_PCT_DIRECTO } from "./vista-flujo";
@@ -14,9 +14,9 @@ const CLASE_TONO = { alerta: "font-semibold text-alerta", exito: "text-exito", s
 /**
  * Pestaña Conciliación de Flujo mensual (ficha 08 §4.3b): para un mes cerrado, el ingreso que dice el inventario (stock de fin − stock
  * del mes anterior + venta, a nivel cadena) frente a las recepciones que alguien confirmó y a las entregas programadas. La diferencia
- * dice qué entró sin registrar o qué se registró sin respaldo. Cuando una entrega pendiente puede explicar el ingreso, la fila propone
- * confirmarlo en ese mes con «Aceptar sugerencia»: un clic, a nombre de quien la acepta y nunca automático. Solo admin y planner ven el
- * botón (el comprador ve la sugerencia sin botón en esta entrega).
+ * dice qué entró sin registrar o qué se registró sin respaldo. Cuando una entrega pendiente puede explicar el ingreso, la fila lo dice.
+ * Desde 08e (decisión 254) es **de solo lectura**: «Aceptar sugerencia» se retiró (confirmaba por línea de producto) y lo vencido se cierra
+ * o se reprograma por embarque, paquete o compra en Viajes y embarques › Por cerrar, a donde enlaza.
  */
 export function PestanaConciliacion({
   datos,
@@ -24,9 +24,6 @@ export function PestanaConciliacion({
   periodo,
   meses,
   onPeriodo,
-  puedeEscribir,
-  aceptando,
-  onAceptar,
 }: {
   datos: ConciliacionApi | null;
   cargando: boolean;
@@ -34,10 +31,6 @@ export function PestanaConciliacion({
   /** Meses que se pueden conciliar, del más reciente al más antiguo. */
   meses: readonly string[];
   onPeriodo: (mes: string) => void;
-  puedeEscribir: boolean;
-  /** `entrega_id` de la sugerencia que se está aceptando (el botón queda desactivado mientras la petición está en vuelo). */
-  aceptando: string | null;
-  onAceptar: (fila: ConciliacionFilaApi, sugerencia: SugerenciaApi) => void;
 }) {
   return (
     <div className="space-y-4">
@@ -52,9 +45,17 @@ export function PestanaConciliacion({
           </Select>
         </Field>
         <p className="max-w-2xl text-xs text-tinta-suave">
-          Ingreso inferido = stock del mes − stock del mes anterior + venta, de la cadena (CD y tiendas). Es lo que de verdad llegó. Nunca crea ni cambia compras, recepciones ni stock: solo informa y sugiere.
+          Ingreso inferido = stock del mes − stock del mes anterior + venta, de la cadena (CD y tiendas). Es lo que de verdad llegó. Nunca crea ni cambia compras, recepciones ni stock: solo informa.
         </p>
       </div>
+
+      <Alert tono="info">
+        Para cerrar o reprogramar llegadas vencidas, usa{" "}
+        <Link href={RUTA_POR_CERRAR} className="font-semibold underline underline-offset-2">
+          Viajes y embarques › Por cerrar
+        </Link>
+        : se cierran por embarque, paquete o compra, nunca por línea.
+      </Alert>
 
       {cargando && !datos && <p className="py-6 text-center text-sm text-tinta-suave">Cargando la conciliación…</p>}
       {cargando && datos && (
@@ -87,7 +88,7 @@ export function PestanaConciliacion({
               </thead>
               <tbody className="divide-y divide-borde">
                 {datos.filas.map((f) => (
-                  <FilaConciliacion key={`${f.gml_id}|${f.equivalencia_id ?? ""}|${f.agrupacion_marca_id}|${f.marca_id ?? ""}`} f={f} puedeEscribir={puedeEscribir} aceptando={aceptando} onAceptar={onAceptar} />
+                  <FilaConciliacion key={`${f.gml_id}|${f.equivalencia_id ?? ""}|${f.agrupacion_marca_id}|${f.marca_id ?? ""}`} f={f} />
                 ))}
               </tbody>
               <tfoot className="border-t-2 border-borde bg-neutro-suave/60 font-semibold">
@@ -128,20 +129,9 @@ export function PestanaConciliacion({
   );
 }
 
-function FilaConciliacion({
-  f,
-  puedeEscribir,
-  aceptando,
-  onAceptar,
-}: {
-  f: ConciliacionFilaApi;
-  puedeEscribir: boolean;
-  aceptando: string | null;
-  onAceptar: (fila: ConciliacionFilaApi, sugerencia: SugerenciaApi) => void;
-}) {
+function FilaConciliacion({ f }: { f: ConciliacionFilaApi }) {
   const dif = diferenciaConciliacion(f);
   const marca = f.marca_id !== null;
-  const ocupada = aceptando !== null;
   return (
     <tr className={marca ? "bg-neutro-suave/30" : "hover:bg-fondo/60"}>
       <th scope="row" className="px-3 py-2 text-left font-normal">
@@ -171,18 +161,12 @@ function FilaConciliacion({
                 </Link>{" "}
                 · entrega de {mesCorto(s.periodo_entrega)} {s.tipo === "vencida" ? "vencida" : "adelantada"} · {unidades(s.unidades)} u
               </p>
-              {s.boton && puedeEscribir ? (
-                <Button tamano="sm" disabled={ocupada} onClick={() => onAceptar(f, s)} title="Registra el ingreso de estas unidades en este mes, a tu nombre. Nunca se hace solo.">
-                  {aceptando === s.entrega_id ? "Aceptando…" : `Aceptar sugerencia: ${unidades(s.unidades)} u en ${mesCorto(f.periodo)}`}
-                </Button>
-              ) : (
-                <p className="text-tinta-suave">
-                  {s.boton ? "Planeamiento puede aceptar esta sugerencia. " : "Es un lote que toca varias filas: confirma el ingreso desde la compra. "}
-                  <Link href={`/compras/registro?compra=${s.compra_id}`} className="font-medium text-marca-oscura underline underline-offset-2">
-                    Ver compra
-                  </Link>
-                </p>
-              )}
+              <p className="text-tinta-suave">
+                {s.tipo === "vencida" ? "Si ya llegó, ciérrala con su embarque o su compra en «Por cerrar». " : "Si llegó antes, corrige su fecha en Viajes y embarques. "}
+                <Link href={RUTA_POR_CERRAR} className="font-medium text-marca-oscura underline underline-offset-2">
+                  Por cerrar
+                </Link>
+              </p>
             </div>
           ))}
           {f.avisos.includes("ingreso_sin_registrar") && f.sugerencias.length === 0 && (

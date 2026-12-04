@@ -6,6 +6,8 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { AvisoSeguimiento } from "@/components/seguimiento/aviso-seguimiento";
 import { AccesoMesa } from "@/components/mesa/aviso-mesa";
+import { AvisoLlegadasVencidas } from "@/components/compras/aviso-llegadas";
+import { puedeCerrarLlegadas } from "@/components/compras/agrupadores/vista-agrupadores";
 
 type Modulo = {
   id: string;
@@ -112,6 +114,9 @@ export default async function InicioPage() {
 
       {/* 07j E2 (§4.8): «Mesa de decisión: n pendientes», solo para admin y planner y sin ruido con 0 pendientes. */}
       {r.estado === "ok" && puedeVerRuta(r.rol, "/planificacion/mesa") && <AccesoMesa />}
+
+      {/* 08e (§5.1): «Tienes paquetes con fecha de llegada previa al periodo actual sin confirmar», solo para admin y planner y sin ruido con 0. */}
+      {r.estado === "ok" && puedeCerrarLlegadas(r.rol) && <AvisoLlegadasVencidas />}
 
       <Card titulo="Fase 1 · Cimientos y maestros">
         <ListaModulos modulos={MODULOS} rol={r.estado === "ok" ? r.rol : null} />

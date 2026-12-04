@@ -186,6 +186,8 @@ export const MOTIVOS_CAPTURA = [
   "unidades_menores_que_recibidas",
   "saldo_cerrado",
   "entrega_asignada",
+  // 08e (0050): una entrega con unidades cerradas sin mover stock no se quita ni baja de lo cerrado.
+  "entrega_con_cierre",
   "linea_con_recepciones",
   "ultima_linea",
   "ya_confirmada",
@@ -293,7 +295,10 @@ export function interpretarResultadoCaptura(data: unknown): ResultadoCaptura {
   return { ok: false, motivo, detalle, compra };
 }
 
-/** El mensaje de un rechazo de la base con sus datos: el número de la otra compra en `oc_repetida`, el embarque en `entrega_asignada`. */
+/**
+ * El mensaje de un rechazo de la base con sus datos: el número de la otra compra en `oc_repetida`, el embarque en `entrega_asignada`, el mes
+ * y lo cerrado en `entrega_con_cierre` (08e).
+ */
 export function mensajeDeRechazo(r: Extract<ResultadoCaptura, { ok: false }>, numeroOc: string | null): string {
   const base = errorDeCaptura(r.motivo).mensaje;
   if (r.motivo === "oc_repetida" && r.compra && numeroOc) return mensajeOcRepetida(numeroOc, r.compra);
@@ -304,6 +309,11 @@ export function mensajeDeRechazo(r: Extract<ResultadoCaptura, { ok: false }>, nu
     if (periodo && asignadas !== null) {
       return `La entrega de ${periodo} tiene ${asignadas} u en ${embarque ? `el embarque ${embarque}` : "un embarque"}: no puede cambiar de mes ni bajar de eso. Para moverla, usa el embarque.`;
     }
+  }
+  if (r.motivo === "entrega_con_cierre" && r.detalle) {
+    const periodo = typeof r.detalle.periodo === "string" && esMesValido(mesDe(r.detalle.periodo)) ? etiquetaMesCorta(mesDe(r.detalle.periodo)) : null;
+    const cerradas = typeof r.detalle.cerradas === "number" ? r.detalle.cerradas : null;
+    if (periodo && cerradas !== null) return `La entrega de ${periodo} tiene ${cerradas} u cerradas sin mover stock: no puede cambiar de mes ni bajar de eso. Deshaz el cierre antes (Viajes y embarques › Por cerrar).`;
   }
   return base;
 }
@@ -523,7 +533,7 @@ export function prepararLinea(
   const kPrima = op.k_prima;
   const pasadas = kPrima ? entregas.filter((e) => e.periodo <= kPrima) : [];
   if (pasadas.length > 0) {
-    avisos.push({ aviso: "entrega_pasada", detalle: `${pasadas.map((e) => etiquetaMesCorta(e.periodo)).join(", ")}: mes ya cerrado; la entrega quedará vencida hasta confirmar su ingreso.` });
+    avisos.push({ aviso: "entrega_pasada", detalle: `${pasadas.map((e) => etiquetaMesCorta(e.periodo)).join(", ")}: esta entrega es de un mes ya cargado: al confirmar quedará en Por cerrar.` });
   }
   if (linea.destino === "intercompany_directo" && marcaGuardada !== null) {
     // Un lote que conserva sus repartos (`repartos = null`, R10) mira los GML de los guardados.

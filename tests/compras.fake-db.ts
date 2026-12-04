@@ -118,6 +118,8 @@ type Escenario = {
   tiendasInactivas: boolean;
   /** Filas que devuelve `agrupador_hitos_resumen` (embarque_id, paquete_id, hito, fecha_original, reprogramaciones, ultima_causa). */
   resumenHitos: Fila[];
+  /** Respuesta forzada de una función `rpc` (p. ej. una carrera: `registrar_recepciones` → `{ ok: false, motivo }`); se limpia al reiniciar. */
+  rpcForzadas: Record<string, (args: Record<string, unknown>) => unknown>;
 };
 
 export const escenario: Escenario = {
@@ -137,6 +139,7 @@ export const escenario: Escenario = {
   sinCerrada: false,
   tiendasInactivas: false,
   resumenHitos: [],
+  rpcForzadas: {},
 };
 
 const mesesDe = (desde: string, hasta: string): string[] => {
@@ -251,6 +254,7 @@ export function reiniciarEscenario(opciones: { sembrar?: boolean } = {}): void {
   escenario.betaMixta = false;
   escenario.tiendasInactivas = false;
   escenario.resumenHitos = [];
+  escenario.rpcForzadas = {};
   escenario.asignaciones = [{ genero_id: estadoImportacionBase().nodos[0].genero_id, mundo_id: estadoImportacionBase().nodos[0].mundo_id, perfil_id: PERFIL.comprador1, activo: true }];
   escenario.fallarImportacion = null;
   escenario.claveExistente = null;
@@ -443,6 +447,11 @@ class Consulta implements PromiseLike<Resultado> {
   }
   in(c: string, v: unknown[]) {
     this.filtros.push((f) => v.includes(f[c]));
+    return this;
+  }
+  /** `>=` sobre texto o número (fechas ISO incluidas): lo usan los cierres recientes de 08e. */
+  gte(c: string, v: string | number) {
+    this.filtros.push((f) => f[c] != null && (f[c] as string | number) >= v);
     return this;
   }
   order(c: string, o?: { ascending?: boolean }) {
@@ -850,6 +859,8 @@ export function clienteFalso() {
 }
 
 function resolverRpc(nombre: string, args: Record<string, unknown>): Promise<Resultado> {
+  const forzada = escenario.rpcForzadas[nombre];
+  if (forzada) return respuesta(forzada(args));
   switch (nombre) {
     case "flujo_huella_base":
       return respuesta(huellaBase());

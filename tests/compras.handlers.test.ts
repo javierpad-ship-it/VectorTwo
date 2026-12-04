@@ -1,6 +1,8 @@
 import { VERSION_METODO_MIN_M8 } from "@/lib/proyeccion/tipos-api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { IDS, PERFILES, clienteFalso, escenario, eventosDe, llamadasA, publicarMes, reiniciarEscenario, tablaDe } from "./compras.fake-db";
 
 // Los módulos de la base y de las fuentes se cargan dentro de la fábrica para que sean los mismos que importa este archivo.
@@ -64,7 +66,6 @@ import { GET as flujo } from "@/app/api/flujo/route";
 import { GET as filaDetalle } from "@/app/api/flujo/fila/route";
 import { GET as huecos } from "@/app/api/flujo/huecos/route";
 import { GET as conciliacion } from "@/app/api/flujo/conciliacion/route";
-import { POST as aceptar } from "@/app/api/flujo/conciliacion/aceptar/route";
 import { GET as leerParametros, PUT as guardarParametros } from "@/app/api/flujo/parametros/route";
 import { GET as listaCompras } from "@/app/api/compras/route";
 import { GET as unaCompra } from "@/app/api/compras/[id]/route";
@@ -82,7 +83,7 @@ import { aTotalesApi, armarConciliacionApi, calcularFlujo, type NombresFlujo } f
 import { obtenerFlujo, totalesDeFilas } from "@/lib/flujo/servicio";
 import { TAMANO_FLUJO_TIPICO, TAMANO_HUECOS_MAXIMO } from "@/lib/flujo/tipos";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import type { ConciliacionApi, FilaFlujoDetalleApi, FlujoApi, HuecosApi, ParametrosFlujoApi, RespuestaAceptarApi } from "@/lib/flujo/tipos-api";
+import type { ConciliacionApi, FilaFlujoDetalleApi, FlujoApi, HuecosApi, ParametrosFlujoApi } from "@/lib/flujo/tipos-api";
 import type { CompraApi, EventoCompraApi, ProveedorApi, ReporteImportacionComprasApi } from "@/lib/compras/tipos-api";
 import { AGR_M8, COMPRA, EQ, GEN, LIN, LINEA, MARCA_M8, MUN, NODO_M8, PROVEEDOR, filasImportacionEjemplo } from "./compras.fixture";
 import { estadoImportacionBase } from "./compras.estado.fixture";
@@ -170,7 +171,6 @@ describe("permisos: sesión (401), comprador solo lee (403 en toda escritura)", 
   ];
   const escriben = () => [
     () => guardarParametros(enviar("PUT", "/flujo/parametros", {})),
-    () => aceptar(enviar("POST", "/flujo/conciliacion/aceptar", {})),
     () => recibir(enviar("POST", `/compras/${C12}/recibir`, {}), ctx(C12)),
     () => quitarRecepcion(borrar(`/compras/${C12}/recepciones/${IDS.recepcionC08}?revision=1`), ctx(C12, { recepcionId: IDS.recepcionC08 })),
     () => cancelar(enviar("POST", `/compras/${C12}/cancelar`, {}), ctx(C12)),
@@ -178,7 +178,7 @@ describe("permisos: sesión (401), comprador solo lee (403 en toda escritura)", 
   /** Importar no exige rol en el guard (`requireUser`): el rol lo decide `puedeImportar` con `carga_inicial` (ver `POST /api/compras/importar`). */
   const importarSoloConSesion = () => importar(enviar("POST", "/compras/importar", {}));
 
-  it("sin sesión: 401 en las quince rutas y no llega a la base", async () => {
+  it("sin sesión: 401 en las catorce rutas y no llega a la base", async () => {
     escenario.usuario = { rol: "sin_sesion", perfil: PERFILES.planner };
     for (const f of [...lecturas(), ...escriben(), importarSoloConSesion]) expect((await f()).status).toBe(401);
     expect(escenario.llamadas).toEqual([]);
@@ -641,17 +641,40 @@ describe("POST /api/compras/[id]/recibir («Confirmar ingreso»)", () => {
     expect(f.serie.ingresos.slice(1, 3)).toEqual([200, 300]);
   });
 
-  it("los avisos de la recepción: mes cerrado (no suma al flujo, la conciliación la contrasta), futura y la que no tiene respaldo en el inventario", async () => {
+  it("08e (R-22, decisión 253): un mes cerrado (≤ k') responde 409 mes_cerrado_usar_cierre sin escribir; uno abierto, 200 con su aviso", async () => {
     const cerrado = await recibirC12([{ linea_id: LINEA.c09, recibida_periodo: "2026-08", unidades: 100, ...hoyRecepcion }], revisionDe(C09), C09);
-    expect(cerrado.r.status).toBe(200);
-    expect(cerrado.cuerpo.data.lineas[0].recepciones[0].avisos).toEqual(["recepcion_en_mes_cerrado"]);
-    // la respuesta de la escritura trae la sugerencia de la conciliación (pasa por el flujo, igual que el GET de la compra)
-    expect(cerrado.cuerpo.data.lineas[0].entregas[0].sugerencia).toMatchObject({ periodo: "2026-09" });
+    expect(cerrado.r.status).toBe(409);
+    expect(cerrado.cuerpo.codigo).toBe("mes_cerrado_usar_cierre");
+    expect(cerrado.cuerpo.error).toContain("Por cerrar");
+    expect(cerrado.cuerpo.error).toContain("ago-2026");
+    expect(llamadasA("registrar_recepciones")).toEqual([]);
+    expect(eventosDe(C09)).toEqual([]);
     const futura = await recibirC12([ingresoC12(50, "2026-12")]);
     expect(futura.cuerpo.data.lineas[0].recepciones[0].avisos).toEqual(["recibida_futura"]);
-    // en el flujo, lo de mes cerrado no suma (los 100 de ago ya están en el stock publicado); los 50 de dic sí
+    // sin el ingreso rechazado, lo vencido de C09 sigue entero en el flujo (se arrastra a oct) hasta que se cierre en Por cerrar
     const f = polo((await leerFlujoHttp()).cuerpo.data);
-    expect(f.serie.ingresos[1]).toBe(400);
+    expect(f.serie.ingresos[1]).toBe(500);
+  });
+
+  it("08e (R-22): con k' = set-2026 el borde es exacto: set → 409 mes_cerrado_usar_cierre; oct → 200", async () => {
+    const sep = await recibirC12([{ linea_id: LINEA.c09, recibida_periodo: "2026-09", unidades: 10, ...hoyRecepcion }], revisionDe(C09), C09);
+    expect(sep.r.status).toBe(409);
+    expect(sep.cuerpo.codigo).toBe("mes_cerrado_usar_cierre");
+    expect(sep.cuerpo.error).toContain("set-2026");
+    expect(llamadasA("registrar_recepciones")).toEqual([]);
+    const oct = await recibirC12([{ linea_id: LINEA.c09, recibida_periodo: "2026-10", unidades: 10, ...hoyRecepcion }], revisionDe(C09), C09);
+    expect(oct.r.status, JSON.stringify(oct.cuerpo)).toBe(200);
+  });
+
+  it("08e (R-22): carrera — k' avanza entre la comprobación de TS y la llamada; la base responde mes_cerrado_usar_cierre → 409 con ese código", async () => {
+    escenario.rpcForzadas.registrar_recepciones = () => ({ ok: false, motivo: "mes_cerrado_usar_cierre" });
+    const r = await recibirC12([ingresoC12(100)]);
+    expect(r.r.status).toBe(409);
+    expect(r.cuerpo.codigo).toBe("mes_cerrado_usar_cierre");
+    expect(r.cuerpo.error).toContain("Por cerrar");
+    // TS la dejó pasar (oct > k' = set) y la base la rechazó: una sola llamada, sin evento ni revisión nueva.
+    expect(llamadasA("registrar_recepciones")).toHaveLength(1);
+    expect(eventosDe(C12)).toEqual([]);
   });
 
   it("pertenencia (regla 30): una línea de otra compra → 404 no_pertenece, sin tocar la base ni escribir evento", async () => {
@@ -735,6 +758,21 @@ describe("DELETE /api/compras/[id]/recepciones/[recepcionId] (quitar un ingreso)
     expect(eventosDe(C12)).toEqual([]);
     expect(eventosDe(C08)).toEqual([]);
     expect(revisionDe(C08)).toBe(2);
+  });
+
+  it("08e (R-14): una recepción que nace de un cierre no se quita aquí → 409 recepcion_de_cierre, sin llamar a la base", async () => {
+    const r = await recibirC12([ingresoC12(100)]);
+    const idRecepcion = r.cuerpo.data.lineas[0].recepciones[0].id;
+    const fila = tablaDe("compra_linea_recepciones").find((x) => x.id === idRecepcion);
+    expect(fila).toBeDefined();
+    if (fila) Object.assign(fila, { cierre_id: "c1000000-0000-4000-8000-000000000001", origen: "cierre" });
+    const q = await quitar(C12, idRecepcion, 4);
+    expect(q.status).toBe(409);
+    const cuerpo = await leer(q);
+    expect(cuerpo.codigo).toBe("recepcion_de_cierre");
+    expect(cuerpo.error).toContain("Deshaz el cierre");
+    expect(llamadasA("quitar_recepcion")).toEqual([]);
+    expect(eventosDe(C12).map((e) => e.accion)).toEqual(["recibir"]);
   });
 
   it("la revisión viaja en la query: sin ella 400; vieja 409 compra_cambio; ids mal formados 404", async () => {
@@ -838,93 +876,11 @@ describe("auditoría inmutable (regla 17b)", () => {
   });
 });
 
-// ─── «Aceptar sugerencia» (regla 23, caso 21) ───
+// ─── «Aceptar sugerencia» (regla 23, caso 21): retirada en 08e (decisión 246, R-23) ───
 
-describe("POST /api/flujo/conciliacion/aceptar", () => {
-  const pedido = (cambio: Record<string, unknown> = {}) => ({ periodo: "2026-09", linea_id: LINEA.c09, entrega_id: IDS.entregaC09, unidades: 500, revision: 1, ...cambio });
-  const aceptarCon = async (cuerpo: unknown) => {
-    const r = await aceptar(enviar("POST", "/flujo/conciliacion/aceptar", cuerpo));
-    return { r, cuerpo: await leer<RespuestaAceptarApi>(r) };
-  };
-
-  it("un clic: registra la recepción en el mes X, a su nombre y con origen sugerencia, y devuelve la fila recalculada", async () => {
-    const a = await aceptarCon(pedido());
-    expect(a.r.status, JSON.stringify(a.cuerpo)).toBe(200);
-    const { compra, conciliacion: fila } = a.cuerpo.data;
-    expect(compra).toMatchObject({ numero: "C-000009", revision: 2, estado: "recibida" });
-    expect(compra.lineas[0].recepciones).toEqual([
-      expect.objectContaining({ recibida_periodo: "2026-09", fecha_recepcion: "2026-09-30", origen: "sugerencia", usuario_nombre: "Planner Uno", unidades: 500, nota: "Aceptada desde la conciliación de set-2026" }),
-    ]);
-    expect(fila).toMatchObject({ gml_id: NODO_M8.polo, periodo: "2026-09", recepciones_registradas: 800, sin_registrar: 0, sugerencias: [], marca_id: null });
-    expect(fila.avisos).not.toContain("ingreso_sin_registrar");
-
-    const ev = unico(eventosDe(C09), "evento");
-    expect(ev).toMatchObject({ accion: "recibir", motivo: "sugerencia de conciliación set-2026", usuario_nombre: "Planner Uno" });
-    expect(unico(llamadasA("registrar_recepciones"), "llamada").args).toMatchObject({ p_motivo: "sugerencia de conciliación set-2026", p_revision: 1 });
-
-    // la lectura siguiente ya no la propone y el aviso de la cabecera desaparece
-    const { cuerpo } = await leerFlujoHttp();
-    expect(cuerpo.data.datos.avisos).toEqual([]);
-    expect(polo(cuerpo.data).resumen).toMatchObject({ por_confirmar: 0, posible_doble_conteo: 0 });
-  });
-
-  it("repetir el mismo pedido → 409 sugerencia_vencida (el botón ya se desactivó al primer clic)", async () => {
-    expect((await aceptarCon(pedido())).r.status).toBe(200);
-    const otra = await aceptarCon(pedido());
-    expect(otra.r.status).toBe(409);
-    expect(otra.cuerpo.codigo).toBe("sugerencia_vencida");
-    expect(llamadasA("registrar_recepciones")).toHaveLength(1);
-    expect(eventosDe(C09)).toHaveLength(1);
-  });
-
-  it("pertenencia: una entrega de otra línea o una línea que no existe → 404 no_pertenece; no toca la base", async () => {
-    for (const cambio of [{ entrega_id: IDS.entregaC12 }, { linea_id: INEXISTENTE }, { linea_id: LINEA.c12 }, { entrega_id: INEXISTENTE }]) {
-      const a = await aceptarCon(pedido(cambio));
-      expect(a.r.status, JSON.stringify(cambio)).toBe(404);
-      expect(a.cuerpo.codigo).toBe("no_pertenece");
-    }
-    expect(escrituras()).toEqual([]);
-    expect(eventosDe(C09)).toEqual([]);
-    expect(eventosDe(C12)).toEqual([]);
-  });
-
-  it("más unidades de las que le faltan a la entrega → 409 excede_pendiente; con otro mes o menos unidades de las propuestas → sugerencia_vencida", async () => {
-    const mucho = await aceptarCon(pedido({ unidades: 600 }));
-    expect(mucho.r.status).toBe(409);
-    expect(mucho.cuerpo.codigo).toBe("excede_pendiente");
-    const otroMes = await aceptarCon(pedido({ periodo: "2026-08" }));
-    expect(otroMes.r.status).toBe(409);
-    expect(otroMes.cuerpo.codigo).toBe("sugerencia_vencida");
-    expect(escrituras()).toEqual([]);
-  });
-
-  it("aceptar solo una parte es válido y el resto se vuelve a proponer en la lectura siguiente (avance voraz)", async () => {
-    const a = await aceptarCon(pedido({ unidades: 200 }));
-    expect(a.r.status).toBe(200);
-    expect(a.cuerpo.data.compra.lineas[0].unidades_recibidas).toBe(200);
-    expect(a.cuerpo.data.conciliacion).toMatchObject({ recepciones_registradas: 500, sin_registrar: 300 });
-    expect(a.cuerpo.data.conciliacion.sugerencias).toEqual([expect.objectContaining({ unidades: 300, entrega_id: IDS.entregaC09 })]);
-    expect(a.cuerpo.data.conciliacion.sugerencias[0].revision).toBe(2);
-  });
-
-  it("una línea de lote → 409 tipo_no_disponible (en 0.13.0 solo líneas específicas)", async () => {
-    const a = await aceptarCon(pedido({ linea_id: LINEA.c20, entrega_id: IDS.entregaC20, revision: 2 }));
-    expect(a.r.status).toBe(409);
-    expect(a.cuerpo.codigo).toBe("tipo_no_disponible");
-    expect(escrituras()).toEqual([]);
-  });
-
-  it("revisión vieja → 409 compra_cambio sin escribir; cuerpo inválido → 400; el comprador recibe 403", async () => {
-    const vieja = await aceptarCon(pedido({ revision: 0 }));
-    expect(vieja.r.status).toBe(409);
-    expect(vieja.cuerpo.codigo).toBe("compra_cambio");
-    expect(eventosDe(C09)).toEqual([]);
-    for (const cuerpo of [{}, pedido({ unidades: 0 }), pedido({ periodo: "set" }), pedido({ linea_id: "no" }), pedido({ revision: -1 })]) {
-      expect((await aceptarCon(cuerpo)).r.status).toBe(400);
-    }
-    comoComprador();
-    expect((await aceptarCon(pedido())).r.status).toBe(403);
-    expect(escrituras()).toEqual([]);
+describe("POST /api/flujo/conciliacion/aceptar ya no existe (08e, R-23)", () => {
+  it("la ruta se borró: no hay forma de confirmar por línea en un mes cerrado", () => {
+    expect(existsSync(path.join(process.cwd(), "src/app/api/flujo/conciliacion/aceptar"))).toBe(false);
   });
 });
 

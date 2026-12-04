@@ -50,13 +50,14 @@ describe("estructura de la página", () => {
     expect(panel).toMatch(/\{ rol, perfilId, viajeActivoInicial \}: \{ rol: Rol; perfilId: string; viajeActivoInicial: string \| null \}/);
   });
 
-  it("tiene las cuatro pestañas de la ficha, con Embarques por defecto, y la barra del viaje activo fuera de Importar", () => {
+  it("tiene las cinco pestañas de la ficha (08e suma «Por cerrar»), con Embarques por defecto, y la barra del viaje activo fuera de Importar y de Por cerrar", () => {
     const vista = fuente(`${DIR_COMPONENTES}/vista-agrupadores.ts`);
-    expect(vista).toContain('export const PESTANAS = ["embarques", "viajes", "sin-agrupador", "importar"]');
+    expect(vista).toContain('export const PESTANAS = ["embarques", "por-cerrar", "viajes", "sin-agrupador", "importar"]');
     expect(vista).toContain('?? "embarques"');
-    expect(panel).toContain('parametros.pestana !== "importar" && (');
+    expect(vista).toContain('export const aplicaViajeActivo = (p: Pestana): boolean => p !== "importar" && p !== "por-cerrar"');
+    expect(panel).toContain("aplicaViajeActivo(parametros.pestana) && (");
     expect(panel).toContain("<BarraViajeActiva");
-    for (const p of ["<PanelEmbarques", "<PanelViajes", "<PestanaSinAgrupador", "<PestanaImportar"]) expect(panel, p).toContain(p);
+    for (const p of ["<PanelEmbarques", "<PanelPorCerrar", "<PanelViajes", "<PestanaSinAgrupador", "<PestanaImportar"]) expect(panel, p).toContain(p);
   });
 
   it("la cookie del viaje activo la lee solo el server component (y la escribe la API); ningún cliente toca document.cookie", () => {

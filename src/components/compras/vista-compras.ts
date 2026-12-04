@@ -258,10 +258,18 @@ export const unidadesConfirmables = (l: Pick<LineaCompraApi, "unidades" | "unida
 // ─── Confirmar ingreso: valores por defecto (ficha 08 §4.4) ───
 
 /** Mes X por defecto: el que sugiere la conciliación; si no hay, el de la entrega; si la entrega es futura, el mes en curso. Nunca antes de la compra. */
-export function mesPorDefectoIngreso(p: { entrega: Pick<EntregaLineaApi, "periodo" | "sugerencia"> | null; fechaCompra: string; hoyMes: string }): string {
+export function mesPorDefectoIngreso(p: { entrega: Pick<EntregaLineaApi, "periodo" | "sugerencia"> | null; fechaCompra: string; hoyMes: string; kPrima?: string | null }): string {
   const base = p.entrega?.sugerencia?.periodo ?? (p.entrega && p.entrega.periodo <= p.hoyMes ? p.entrega.periodo : p.hoyMes);
-  const minimo = p.fechaCompra.slice(0, 7);
+  const minimo = minimoIngreso(p.fechaCompra, p.kPrima ?? null);
   return base < minimo ? minimo : base;
+}
+
+/** 08e (decisión 253): el primer mes que admite «Confirmar ingreso»: el de la compra y, con `k'`, el siguiente al último mes cargado. */
+export function minimoIngreso(fechaCompra: string, kPrima: string | null): string {
+  const compra = fechaCompra.slice(0, 7);
+  if (kPrima === null) return compra;
+  const abierto = sumarMes(kPrima, 1);
+  return abierto > compra ? abierto : compra;
 }
 
 /** Fecha del ingreso por defecto: hoy si X es el mes en curso, el último día de X si ya pasó y el primero si es futuro. */
@@ -272,8 +280,8 @@ export function fechaPorDefectoIngreso(mes: string, hoyFecha: string): string {
 }
 
 /** Los meses que ofrece el selector: de la compra a seis meses después de hoy (o después de la entrega, si es más tarde). */
-export function mesesParaIngreso(p: { fechaCompra: string; hoyMes: string; hastaMin?: string }): string[] {
-  const desde = p.fechaCompra.slice(0, 7);
+export function mesesParaIngreso(p: { fechaCompra: string; hoyMes: string; hastaMin?: string; kPrima?: string | null }): string[] {
+  const desde = minimoIngreso(p.fechaCompra, p.kPrima ?? null);
   const hasta = [sumarMes(p.hoyMes, 6), p.hastaMin ?? ""].reduce((a, b) => (b > a ? b : a));
   const salida: string[] = [];
   for (let m = desde; m <= hasta && salida.length < 120; m = sumarMes(m, 1)) salida.push(m);
@@ -282,7 +290,7 @@ export function mesesParaIngreso(p: { fechaCompra: string; hoyMes: string; hasta
 
 // ─── Textos de los `confirm` (acciones destructivas o que cambian el flujo) ───
 
-/** Lo que se va a registrar, en una frase: la usan el diálogo de Confirmar ingreso y el `confirm` de Aceptar sugerencia. */
+/** Lo que se va a registrar, en una frase: la usa el diálogo de Confirmar ingreso (meses posteriores al último cargado, 08e). */
 export function resumenIngreso(numeroCompra: string, numeroLinea: number | null, unidadesIngreso: number, mes: string): string {
   return `${unidades(unidadesIngreso)} u de ${numeroCompra}${numeroLinea !== null && numeroLinea > 0 ? `, línea ${numeroLinea}` : ""}, como ingresadas en ${mesLargo(mes)}, a tu nombre`;
 }

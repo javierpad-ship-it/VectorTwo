@@ -7,7 +7,7 @@ import { leerRepartosPorId } from "@/lib/marcas-barrer/servicio";
 import { falla, fallaDb, fallaMensaje, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { hoyLima } from "@/lib/tiendas/estado";
 import { kPrimaDe, nombresDeCatalogo, rutaLegible, type EvaluacionAgrupadoresCompras, type GanchosAgrupadoresCompras, type NombresCatalogo, type UsuarioCompras } from "@/lib/compras/servicio";
-import { mesDe } from "@/lib/compras/reglas";
+import { etiquetaMesCorta, mesDe } from "@/lib/compras/reglas";
 import type { Json } from "@/lib/supabase/database.types";
 import {
   DESTINOS_COMPRA,
@@ -28,6 +28,8 @@ import {
 import {
   leerAgrupadores,
   leerAsignacionesDeEntregas,
+  leerCierresRecientes,
+  leerCierresVigentesDeEmbarque,
   leerComprasPorId,
   leerEmbarquePorId,
   leerEntregasDeLineas,
@@ -44,12 +46,16 @@ import {
   rpcAplicarMovimientoAgrupador,
   rpcAsignarViajeCompras,
   rpcCambiarEstadoAgrupador,
+  rpcCerrarLlegadas,
+  rpcDeshacerCierreLlegada,
+  rpcReprogramarCompraSuelta,
   rpcEmbarqueQuitarValidacion,
   rpcEmbarqueValidar,
   rpcGuardarEmbarque,
   rpcGuardarPaquete,
   rpcGuardarViaje,
   rpcImportarAgrupadores,
+  type CierreLlegadaDb,
   type EmbarqueDb,
   type MundoDb,
   type RespuestaRpc,
@@ -59,11 +65,13 @@ import {
 } from "./consultas";
 import {
   SIN_MARCA,
+  cuenta,
   entregasSinAsignar,
   ingresoDeEmbarque,
   ordenTarjetas,
   pasaFiltroPendiente,
   sinEmbarque,
+  SIN_VENCIDO_SIN_EMBARQUE,
   validacionApi,
   type AsignacionTarjeta,
   type ValidacionGuardada,
@@ -90,6 +98,33 @@ import type {
   ViajesQuery,
 } from "./esquemas";
 import { deduplicarComprasViaje } from "./esquemas";
+import type { CerrarLlegadas, DeshacerCierre, ReprogramarLlegada } from "./llegadas-esquemas";
+import {
+  cambioReprogramarEmbarque,
+  cierresDelDetalle,
+  estadoTrasCerrar,
+  fechaFijadaPaquete,
+  huellaReprogramarCompra,
+  listaMeses,
+  llegadasVencidas,
+  vencidoSinEmbarque,
+  partesReprogramarCompra,
+  planCerrar,
+  primerDiaAbierto,
+  recortarCierres,
+  rotuloCompra,
+  rotuloEmbarque,
+  rotuloPaquete,
+  sigueVencidaTras,
+  totalesDe as totalesLlegadas,
+  type AsignacionLlegada,
+  type CompraLlegada,
+  type EmbarqueLlegada,
+  type EntradaLlegadas,
+  type LlegadaCompra,
+  type LlegadaEmbarque,
+  type ParteSueltaLlegada,
+} from "./llegadas";
 import { puertosHabituales } from "./puertos";
 import { accionAdmitidaPorTipo, validarGuardarEmbarqueFechas } from "./estados";
 import {
@@ -105,10 +140,12 @@ import {
 import {
   cambiaAlgunMes,
   clasificarAsignacion,
-  estimarPendientesAsignaciones,
+  pendientesPorParte,
   mesDeDestino,
+  mesSiguiente,
   periodoLlegada,
   planCambiarFechas,
+  planMoverSueltas,
   planIngresoPaquete,
   type EntradaCambiarFechas,
   planificarMovimiento,
@@ -117,6 +154,8 @@ import {
   type ResultadoPlanMovimiento,
   type ContextoMovimiento,
   type PendienteAsignacion,
+  type PendienteSuelta,
+  type PendientesPorParte,
   type SolicitudMovimiento,
 } from "./movimiento";
 import { esAsignable, esMio, responsableEfectivo, type ResponsableCalculado } from "./responsable";
@@ -126,15 +165,20 @@ import {
   type AsignableApi,
   type AsignacionApi,
   type AvisoDetalleApi,
+  type CierreDetalleApi,
   type CodigoErrorAgrupador,
   type CompraDeViajeApi,
+  type CierreApi,
   type CompraSinViajeApi,
   type CostoPorMonedaApi,
   type EmbarqueApi,
   type EmbarqueDetalleApi,
+  type EmbarqueVacioApi,
   type EntregaSinEmbarqueApi,
   type EventoAgrupadorApi,
+  type GrupoLlegadaApi,
   type IngresoEmbarqueApi,
+  type LlegadasApi,
   type OpcionesAgrupadoresApi,
   type PaqueteApi,
   type PersonaFechaApi,
@@ -142,6 +186,10 @@ import {
   type PlanMovimientoApi,
   type ReporteImportacionAgrupadoresApi,
   type RespuestaAsignarViajeApi,
+  type RespuestaCerrarLlegadasApi,
+  type RespuestaDeshacerCierreApi,
+  type RespuestaReprogramarLlegadaApi,
+  type ResumenLlegadasApi,
   type RespuestaEmbarquesApi,
   type RespuestaMovimientoApi,
   type RespuestaViajesApi,
@@ -149,20 +197,26 @@ import {
   type ValidacionHistorialApi,
   type ViajeApi,
   type ViajeDetalleApi,
+  type VistaCerrarLlegadasApi,
+  type VistaReprogramarCompraApi,
   type AgrupadorImportacionCompraApi,
 } from "./tipos-api";
 import {
   AVISOS_AGRUPADOR,
+  DIAS_CIERRES_RECIENTES,
   ESTADOS_EMBARQUE,
   ESTADOS_PAQUETE,
   ESTADOS_VIAJE,
   FINES_VALIDACION,
   HITOS_CONFIRMABLES,
+  MAX_CIERRES_RECIENTES,
   MAX_VALIDACIONES_HISTORIAL,
+  TIPOS_CIERRE,
   TIPOS_EMBARQUE,
   type ActorAgrupador,
   type CausaFecha,
   type EmbarqueRegistro,
+  type EstadoEmbarque,
   type PaqueteRegistro,
   type RecepcionEmbarque,
   type TipoAgrupador,
@@ -200,7 +254,7 @@ const MOTIVOS_DE_VALIDACION: Readonly<Record<string, string>> = {
 };
 
 /** Motivos en que el detalle del plan puro («Solo hay 120 u sin asignar en esta entrega.») ayuda a la persona. */
-const MOTIVOS_CON_DETALLE: ReadonlySet<string> = new Set(["excede_entrega", "max_entregas", "reparto_sin_vector", "compra_no_asignable", "saldo_cerrado", "sin_pendientes"]);
+const MOTIVOS_CON_DETALLE: ReadonlySet<string> = new Set(["excede_entrega", "max_entregas", "reparto_sin_vector", "compra_no_asignable", "saldo_cerrado", "sin_pendientes", "sin_vencido", "sigue_vencida", "no_vencida"]);
 
 const esCodigoConocido = (m: string): m is CodigoErrorAgrupador => Object.hasOwn(ESTADO_HTTP_ERROR_AGRUPADOR, m);
 
@@ -385,7 +439,18 @@ function armarMundo(db: MundoDb): Mundo {
       activo: l.activo,
     })),
     entregas: db.entregas.map((e) => ({ id: e.id, linea_id: e.linea_id, periodo: mesDe(e.periodo), unidades: e.unidades, origen: elegir(ORIGENES_ENTREGA, e.origen, "manual") })),
-    recepciones: db.recepciones.map((r) => ({ id: r.id, linea_id: r.linea_id, recibida_periodo: mesDe(r.recibida_periodo), unidades: r.unidades, fecha_recepcion: r.fecha_recepcion, origen: elegir(ORIGENES_RECEPCION, r.origen, "manual") })),
+    recepciones: db.recepciones.map((r) => ({
+      id: r.id,
+      linea_id: r.linea_id,
+      recibida_periodo: mesDe(r.recibida_periodo),
+      unidades: r.unidades,
+      fecha_recepcion: r.fecha_recepcion,
+      origen: elegir(ORIGENES_RECEPCION, r.origen, "manual"),
+      // 08e: recepción dirigida (cierres); `?? null` para los mundos que se arman sin esas columnas.
+      entrega_id: r.entrega_id ?? null,
+      asignacion_id: r.asignacion_id ?? null,
+      cierre_id: r.cierre_id ?? null,
+    })),
     recepciones_vinculadas: vinculadasPorAsignacion(db.recepciones),
     perfiles: db.perfiles.map((p) => ({ id: p.id, nombre: p.nombre ?? p.email, rol: normalizarRol(p.rol), activo: p.activo, email: p.email })),
     viaje_de_compra: Object.fromEntries(db.compras.map((c) => [c.id, c.viaje_id])),
@@ -412,6 +477,10 @@ type Ix = {
   entregasDeLinea: Map<string, EntregaRegistro[]>;
   lineasDeCompra: Map<string, LineaRegistro[]>;
   pend: Map<string, PendienteAsignacion>;
+  /** 08e: pendiente de la parte suelta (sin embarque) de cada entrega (`pendientesPorParte`). */
+  pendSuelta: Map<string, PendienteSuelta>;
+  /** 08e: unidades de recepciones dirigidas a la parte suelta de cada entrega (cierres de compras sin embarque); solo las que tienen. */
+  cerradoSuelto: Map<string, number>;
   hoy: string;
   /** `agrupador_hitos_resumen` por embarque (08b-1b): vacío salvo que la lectura lo pida (`cargarResumenes`). */
   resumenes: Map<string, ResumenHito[]>;
@@ -442,11 +511,16 @@ function indexar(m: Mundo, hoy: string): Ix {
     entregasDeLinea: agrupar(m.entregas, (e) => e.linea_id),
     lineasDeCompra: agrupar(m.lineas, (l) => l.compra_id),
     pend: new Map(),
+    pendSuelta: new Map(),
+    cerradoSuelto: new Map(),
     hoy,
     resumenes: new Map(),
     tarjetas: TARJETAS_VACIAS,
   };
-  ix.pend = pendientesDe(ix);
+  const p = pendientesDe(ix);
+  ix.pend = p.asignaciones;
+  ix.pendSuelta = p.sueltas;
+  for (const r of m.recepciones) if (r.entrega_id && !r.asignacion_id) ix.cerradoSuelto.set(r.entrega_id, (ix.cerradoSuelto.get(r.entrega_id) ?? 0) + r.unidades);
   return ix;
 }
 
@@ -510,30 +584,36 @@ function validacionHistorialApi(v: ValidacionEmbarqueDb): ValidacionHistorialApi
 }
 
 /**
- * Pendiente de cada asignación (estimado con el FIFO de M8; 08b-1). `estimarPendientesAsignaciones` recorre todas las líneas del
- * contexto contra TODAS las recepciones; con miles de líneas eso es cuadrático, así que se llama línea a línea con un contexto mínimo
- * (la línea, su compra, sus entregas, recepciones y asignaciones, y los embarques y paquetes para ordenar).
+ * Pendiente de cada asignación y de la parte suelta de cada entrega (08e: `pendientesPorParte`, exacto con las recepciones dirigidas de los
+ * cierres y estimado con el FIFO de M8 para las heredadas). Recorrer todas las líneas contra TODAS las recepciones sería cuadrático, así que se
+ * llama línea a línea con un contexto mínimo (la línea, su compra, sus entregas, recepciones y asignaciones, y los embarques y paquetes para
+ * ordenar). Entran las líneas con alguna asignación y las de compras en borrador o confirmadas (su parte suelta es lo que «Por cerrar» ve).
  */
-function pendientesDe(ix: Ix): Map<string, PendienteAsignacion> {
-  const salida = new Map<string, PendienteAsignacion>();
+function pendientesDe(ix: Ix): PendientesPorParte {
+  const asignaciones = new Map<string, PendienteAsignacion>();
+  const sueltas = new Map<string, PendienteSuelta>();
   const recepcionesDeLinea = agrupar(ix.m.recepciones, (r) => r.linea_id);
-  const lineasConAsignacion = new Set<string>();
+  const lineas = new Set<string>();
   for (const a of ix.m.asignaciones) {
     const linea = ix.entrega.get(a.entrega_id)?.linea_id;
-    if (linea) lineasConAsignacion.add(linea);
+    if (linea) lineas.add(linea);
   }
-  for (const lineaId of lineasConAsignacion) {
+  for (const l of ix.m.lineas) {
+    const estado = ix.compra.get(l.compra_id)?.estado;
+    if (estado === "borrador" || estado === "confirmada") lineas.add(l.id);
+  }
+  for (const lineaId of lineas) {
     const linea = ix.linea.get(lineaId);
     const compra = linea ? ix.compra.get(linea.compra_id) : undefined;
     if (!linea || !compra) continue;
     const entregas = ix.entregasDeLinea.get(lineaId) ?? [];
-    const asignaciones = entregas.flatMap((e) => ix.asigDeEntrega.get(e.id) ?? []);
+    const asigs = entregas.flatMap((e) => ix.asigDeEntrega.get(e.id) ?? []);
     const ctx: ContextoMovimiento = {
       k_prima: null,
       viajes: [],
       embarques: ix.m.embarques,
       paquetes: ix.m.paquetes,
-      asignaciones,
+      asignaciones: asigs,
       compras: [compra],
       lineas: [linea],
       entregas,
@@ -543,9 +623,11 @@ function pendientesDe(ix: Ix): Map<string, PendienteAsignacion> {
       repartos_por_id: new Map(),
       nodos: new Map(),
     };
-    for (const [id, p] of estimarPendientesAsignaciones(ctx)) salida.set(id, p);
+    const p = pendientesPorParte(ctx);
+    for (const [id, x] of p.asignaciones) asignaciones.set(id, x);
+    for (const [id, x] of p.sueltas) sueltas.set(id, x);
   }
-  return salida;
+  return { asignaciones, sueltas };
 }
 
 // ─── Armar los objetos de la API ───
@@ -593,7 +675,8 @@ function asignacionApi(ix: Ix, a: AsignacionRegistro, n: NombresCatalogo): Asign
     paquete_id: a.paquete_id,
     unidades: a.unidades,
     recibidas: p?.recibidas ?? 0,
-    recibidas_estimadas: true,
+    // 08e: lo recibido es exacto si todo vino de recepciones dirigidas (cierres); estimado si algo es heredado (FIFO).
+    recibidas_estimadas: !(p !== undefined && p.recibidas > 0 && !p.estimada),
     pendiente: clase.historica ? 0 : (p?.pendiente ?? a.unidades),
     historica: clase.historica,
     compra: compraApi(ix, compra),
@@ -659,7 +742,7 @@ function recepcionDe(t: Pick<TotalesAsignaciones, "unidades" | "recibidas" | "pe
   return t.pendientes === 0 ? "completa" : "parcial";
 }
 
-function paqueteApi(ix: Ix, p: PaqueteRegistro, e: EmbarqueRegistro): PaqueteApi {
+function paqueteApi(ix: Ix, p: PaqueteRegistro, e: EmbarqueRegistro, cierre: CierreDetalleApi | null): PaqueteApi {
   const asigs = (ix.asigDeEmbarque.get(e.id) ?? []).filter((a) => a.paquete_id === p.id);
   const t = totalesDe(ix, asigs);
   const viaje = e.viaje_id ? ix.viaje.get(e.viaje_id) : undefined;
@@ -685,6 +768,7 @@ function paqueteApi(ix: Ix, p: PaqueteRegistro, e: EmbarqueRegistro): PaqueteApi
     responsable_efectivo: responsable.efectivo,
     totales: { asignaciones: asigs.length, compras: t.compras.size, lineas: t.lineas.size, unidades: t.unidades, recibidas: t.recibidas, pendientes: t.pendientes, historicas: t.historicas },
     avisos: avisosPaquete({ paquete: p, embarque: e, responsable, asignaciones: paraAviso(ix, asigs) }),
+    cierre,
   };
 }
 
@@ -714,6 +798,8 @@ function asignacionesTarjeta(ix: Ix, e: EmbarqueRegistro): AsignacionTarjeta[] {
       paquete: paquete ? { id: paquete.id, codigo: paquete.codigo, ingreso_propio: paquete.periodo_ingreso !== null } : null,
       compra: { id: compra.id, estado: compra.estado, revision: compra.revision, numero: compra.numero, numero_oc: compra.numero_oc ?? null },
       marca: marcaDeTarjeta(linea, ix.tarjetas.nombres),
+      // 08e: el mes de la entrega (el que lee el flujo); con él, la insignia y «Por cerrar» ven también lo desalineado que el flujo espera.
+      periodo_entrega: mesDe(entrega?.periodo ?? e.periodo_llegada),
     });
   }
   return salida;
@@ -775,7 +861,7 @@ function embarqueApi(ix: Ix, e: EmbarqueRegistro): EmbarqueApi {
   };
 }
 
-function embarqueDetalleApi(ix: Ix, e: EmbarqueRegistro, n: NombresCatalogo, validaciones: readonly ValidacionEmbarqueDb[]): EmbarqueDetalleApi {
+function embarqueDetalleApi(ix: Ix, e: EmbarqueRegistro, n: NombresCatalogo, validaciones: readonly ValidacionEmbarqueDb[], cierresVigentes: readonly CierreLlegadaDb[]): EmbarqueDetalleApi {
   const paquetes = ix.m.paquetes.filter((p) => p.embarque_id === e.id).sort((a, b) => comparar(a.codigo, b.codigo) || comparar(a.id, b.id));
   const codigoPaquete = new Map(paquetes.map((p) => [p.id, p.codigo]));
   const asignaciones = (ix.asigDeEmbarque.get(e.id) ?? [])
@@ -789,7 +875,22 @@ function embarqueDetalleApi(ix: Ix, e: EmbarqueRegistro, n: NombresCatalogo, val
         comparar(a.periodo, b.periodo) ||
         comparar(a.id, b.id),
     );
-  return { ...embarqueApi(ix, e), paquetes: paquetes.map((p) => paqueteApi(ix, p, e)), asignaciones, validaciones: validaciones.map(validacionHistorialApi) };
+  // 08e §5.5: los rótulos de cierre, con los cierres vigentes ya leídos y la misma regla de pendiente que la tarjeta (`cuenta`).
+  const tarjeta = asignacionesTarjeta(ix, e);
+  const conPendiente = new Set(tarjeta.filter((a) => a.paquete && cuenta(a) && a.pendiente > 0).map((a) => a.paquete?.id ?? ""));
+  const cierres = cierresDelDetalle({
+    cierres: cierresVigentes,
+    recepciones: ix.m.recepciones,
+    paqueteDeAsignacion: new Map((ix.asigDeEmbarque.get(e.id) ?? []).map((a) => [a.id, a.paquete_id])),
+    sinPendiente: new Set(paquetes.filter((p) => !conPendiente.has(p.id)).map((p) => p.id)),
+  });
+  return {
+    ...embarqueApi(ix, e),
+    paquetes: paquetes.map((p) => paqueteApi(ix, p, e, cierres.paquetes.get(p.id) ?? null)),
+    asignaciones,
+    validaciones: validaciones.map(validacionHistorialApi),
+    cierre: cierres.embarque,
+  };
 }
 
 /** Compras activas (no canceladas) de un viaje, con sus unidades, costo y lo que falta asignar a un embarque. */
@@ -804,7 +905,9 @@ function compraDeViaje(ix: Ix, c: CompraRegistro): CompraDeViajeApi {
     costo[c.moneda] += l.unidades * (l.costo_unitario ?? 0);
     if (!esActiva || l.unidades_recibidas + l.unidades_canceladas >= l.unidades) continue;
     for (const e of ix.entregasDeLinea.get(l.id) ?? []) {
-      sinEmbarque += Math.max(0, e.unidades - (ix.asigDeEntrega.get(e.id) ?? []).reduce((s, a) => s + a.unidades, 0));
+      // 08e: lo cerrado de la parte suelta (recepciones dirigidas sin asignación) ya no está «sin embarque».
+      const cerrado = ix.cerradoSuelto.get(e.id) ?? 0;
+      sinEmbarque += Math.max(0, e.unidades - (ix.asigDeEntrega.get(e.id) ?? []).reduce((s, a) => s + a.unidades, 0) - cerrado);
     }
   }
   return {
@@ -962,30 +1065,34 @@ export async function listarEmbarques(d: Db, usuario: UsuarioAgrupadores, q: Emb
     })
     .sort(ordenTarjetas);
   const comprasDelFiltro = q.viaje_id === undefined ? ix.m.compras : ix.m.compras.filter((c) => (ix.m.viaje_de_compra[c.id] ?? null) === (q.viaje_id === "sin_viaje" ? null : q.viaje_id));
-  const sin_embarque = sinEmbarque({ compras: comprasDelFiltro, lineas: ix.m.lineas, entregas: ix.m.entregas, asignaciones: ix.m.asignaciones });
+  // 08e: lo vencido sin embarque sale de «Por cerrar» (pendiente FIFO, todas las compras): no depende del filtro de viaje.
+  const vencido = k.data === null ? SIN_VENCIDO_SIN_EMBARQUE : vencidoSinEmbarque(entradaLlegadas(ix, k.data, []));
+  const sin_embarque = sinEmbarque({ compras: comprasDelFiltro, lineas: ix.m.lineas, entregas: ix.m.entregas, asignaciones: ix.m.asignaciones, recepciones: ix.m.recepciones }, vencido);
   return listo({ embarques, k_prima: k.data, sin_embarque });
 }
 
 /** El detalle de un embarque ya leído: sus paquetes y todas sus asignaciones (las históricas, marcadas). */
 async function detalleDe(d: Db, id: string): Promise<Salida<EmbarqueDetalleApi>> {
-  const [w, nombres, k, abiertas, historial] = await Promise.all([
+  const [w, nombres, k, abiertas, historial, cierres] = await Promise.all([
     mundoAlcanzado(d, { embarques: [id] }),
     nombresDeCatalogo(d),
     kPrimaDe(d),
     leerValidacionesAbiertas(d, [id]),
     leerValidacionesDe(d, id, MAX_VALIDACIONES_HISTORIAL),
+    leerCierresVigentesDeEmbarque(d, id),
   ]);
   if (w.respuesta) return falla(w.respuesta);
   if (nombres.respuesta) return falla(nombres.respuesta);
   if (k.respuesta) return falla(k.respuesta);
   if (abiertas.error) return fallaDb(abiertas.error, "agrupadores: leer la validación del embarque");
   if (historial.error) return fallaDb(historial.error, "agrupadores: leer las validaciones del embarque");
+  if (cierres.error) return fallaDb(cierres.error, "agrupadores: leer los cierres del embarque");
   const e = w.data.embarque.get(id);
   if (!e) return noEncontrado();
   const resumenes = await cargarResumenes(d, w.data, [id]);
   if (resumenes.respuesta) return falla(resumenes.respuesta);
   conTarjetas(w.data, nombres.data, k.data, abiertas.data);
-  return listo(embarqueDetalleApi(w.data, e, nombres.data, historial.data));
+  return listo(embarqueDetalleApi(w.data, e, nombres.data, historial.data, cierres.data));
 }
 
 /** `GET /api/compras/embarques/[id]`. */
@@ -1030,7 +1137,7 @@ export async function leerSinAsignar(d: Db, q: SinAsignarQuery): Promise<Salida<
 
   // La regla de qué está «sin agrupador» es UNA (`entregasSinAsignar`, la misma de la tarjeta «Sin embarque» de 08f); aquí solo se filtra.
   const entregas: EntregaSinEmbarqueApi[] = [];
-  for (const x of entregasSinAsignar({ compras: ix.m.compras, lineas: ix.m.lineas, entregas: ix.m.entregas, asignaciones: ix.m.asignaciones })) {
+  for (const x of entregasSinAsignar({ compras: ix.m.compras, lineas: ix.m.lineas, entregas: ix.m.entregas, asignaciones: ix.m.asignaciones, recepciones: ix.m.recepciones })) {
     const c = ix.compra.get(x.compra_id);
     const l = ix.linea.get(x.linea_id);
     if (!c || !l) continue;
@@ -1557,6 +1664,400 @@ export async function ingresoDePaquete(d: Db, usuario: UsuarioAgrupadores, paque
   if (r.respuesta) return falla(r.respuesta);
   if (r.data.tipo === "vista") return listo(r.data.vista as PlanFechasApi);
   return respuestaDeAplicado(d, r.data, embarqueId);
+}
+
+// ─── 08e · «Por cerrar»: llegadas vencidas, cerrar sin mover stock, deshacer y reprogramar (ficha 08e, §4.2) ───
+
+/** Lo que pide `llegadas.ts` de un embarque (el mes de ingreso es `periodo_llegada`, ya calculado al armar el mundo). */
+const embarqueLlegada = (e: EmbarqueRegistro): EmbarqueLlegada => ({
+  id: e.id,
+  codigo: e.codigo,
+  nombre: e.nombre,
+  estado: e.estado,
+  revision: e.revision,
+  mes: e.periodo_llegada,
+  fecha_llegada_estimada: e.fecha_llegada_estimada,
+  fecha_ingreso_estimada: e.fecha_ingreso_estimada,
+  fecha_llegada_real: e.fecha_llegada_real,
+});
+
+/** Las asignaciones de la tarjeta de 08f (`asignacionesTarjeta`, la MISMA entrada que la insignia) más su entrega y si lo recibido es estimado. */
+function asignacionesLlegada(ix: Ix, e: EmbarqueRegistro): AsignacionLlegada[] {
+  const registro = new Map((ix.asigDeEmbarque.get(e.id) ?? []).map((a) => [a.id, a]));
+  const salida: AsignacionLlegada[] = [];
+  for (const t of asignacionesTarjeta(ix, e)) {
+    const a = registro.get(t.id);
+    const entrega = a ? ix.entrega.get(a.entrega_id) : undefined;
+    if (!a || !entrega) continue;
+    salida.push({ ...t, entrega_id: entrega.id, linea_id: entrega.linea_id, periodo_entrega: mesDe(entrega.periodo), estimada: ix.pend.get(a.id)?.estimada ?? false });
+  }
+  return salida;
+}
+
+const compraLlegada = (c: CompraRegistro): CompraLlegada => ({ id: c.id, numero: c.numero, numero_oc: c.numero_oc ?? null, estado: c.estado, revision: c.revision, proveedor: { id: c.proveedor_id, nombre: c.proveedor_nombre }, fecha_compra: c.fecha_compra });
+
+/** La entrada de `llegadasVencidas` con el mundo leído (`embarques`: todos por defecto; una reprogramación pasa solo el suyo). */
+function entradaLlegadas(ix: Ix, kPrima: Mes, embarques: readonly EmbarqueRegistro[] = ix.m.embarques): EntradaLlegadas {
+  const sueltas: ParteSueltaLlegada[] = [];
+  for (const s of ix.pendSuelta.values()) {
+    const compraId = ix.linea.get(s.linea_id)?.compra_id;
+    if (compraId) sueltas.push({ compra_id: compraId, linea_id: s.linea_id, entrega_id: s.entrega_id, periodo: s.periodo, pendiente: s.pendiente, estimada: s.estimada });
+  }
+  return {
+    k_prima: kPrima,
+    embarques: embarques.map((e) => ({
+      embarque: embarqueLlegada(e),
+      asignaciones: asignacionesLlegada(ix, e),
+      paquetes: ix.m.paquetes.filter((p) => p.embarque_id === e.id).map((p) => ({ id: p.id, codigo: p.codigo, nombre: p.nombre, estado: p.estado, fecha_ingreso: p.fecha_ingreso_estimada })),
+    })),
+    compras: ix.m.compras.map(compraLlegada),
+    sueltas,
+  };
+}
+
+function grupoLlegadaApi(ix: Ix, g: LlegadaEmbarque | LlegadaCompra): GrupoLlegadaApi | null {
+  if (g.tipo === "compra") {
+    const c = g.compra;
+    return {
+      tipo: "compra",
+      id: c.id,
+      rotulo: g.rotulo,
+      compra: { id: c.id, numero: c.numero, numero_oc: c.numero_oc, revision: c.revision, proveedor: c.proveedor, fecha_compra: c.fecha_compra },
+      vencido: g.vencido,
+      meses: g.meses,
+      lineas: g.lineas,
+      entregas: g.entregas.map((x) => ({ linea_id: x.linea_id, entrega_id: x.entrega_id, periodo: x.periodo, unidades: x.pendiente })),
+      estimado: g.estimado,
+    };
+  }
+  const e = ix.embarque.get(g.embarque.id);
+  if (!e) return null;
+  return {
+    tipo: "embarque",
+    id: e.id,
+    rotulo: g.rotulo,
+    embarque: embarqueApi(ix, e),
+    vencido: g.vencido,
+    meses: g.meses,
+    paquetes: g.partes.map((p) => ({
+      paquete: p.paquete ? { id: p.paquete.id, codigo: p.paquete.codigo, nombre: p.paquete.nombre, ingreso_propio: p.paquete.ingreso_propio, fecha_ingreso: p.paquete.fecha_ingreso } : null,
+      meses: p.meses,
+      vencido: p.vencido,
+      compras: p.compras,
+      estimado: p.estimado,
+      desalineadas: p.desalineadas,
+      fija_paquete: p.paquete && !p.paquete.ingreso_propio ? fechaFijadaPaquete(g.embarque) : null,
+      estado_embarque_despues: p.recepciones.length === 0 ? null : estadoTrasCerrar(g, p.recepciones),
+    })),
+    no_vencido: g.no_vencido,
+    compras: g.compras,
+    estimado: g.estimado,
+    borradores_excluidos: g.borradores_excluidos,
+    desalineadas: g.desalineadas,
+    estado_embarque_despues: g.recepciones.length === 0 ? null : estadoTrasCerrar(g, g.recepciones),
+  };
+}
+
+const estadoEmbarqueONulo = (v: string | null): EstadoEmbarque | null => ESTADOS_EMBARQUE.find((x) => x === v) ?? null;
+
+/** Una fila de `compra_cierres_llegada` para «Cerradas en los últimos 60 días», con sus rótulos resueltos con el mundo leído. */
+function cierreApi(ix: Ix, c: CierreLlegadaDb): CierreApi {
+  const tipo = elegir(TIPOS_CIERRE, c.tipo, "embarque");
+  const e = c.embarque_id ? ix.embarque.get(c.embarque_id) : undefined;
+  const p = c.paquete_id ? ix.paquete.get(c.paquete_id) : undefined;
+  const compra = c.compra_id ? ix.compra.get(c.compra_id) : undefined;
+  const codigoE = e?.codigo ?? "—";
+  const rotulo =
+    tipo === "paquete" ? rotuloPaquete(p?.codigo ?? "—", codigoE) : tipo === "compra" ? rotuloCompra({ numero: compra?.numero ?? "—", numero_oc: compra?.numero_oc ?? null }) : rotuloEmbarque(codigoE);
+  const lista: unknown[] = Array.isArray(c.compras) ? c.compras : [];
+  return {
+    id: c.id,
+    lote_id: c.lote_id,
+    tipo,
+    rotulo,
+    embarque: c.embarque_id ? { id: c.embarque_id, codigo: codigoE } : null,
+    paquete: c.paquete_id ? { id: c.paquete_id, codigo: p?.codigo ?? "—" } : null,
+    compra: c.compra_id ? { id: c.compra_id, numero: compra?.numero ?? "—", numero_oc: compra?.numero_oc ?? null } : null,
+    k_prima: mesDe(c.k_prima),
+    unidades: c.unidades,
+    compras: lista.filter(esRegistro).map((x) => ({ compra_id: String(x.compra_id ?? ""), numero: String(x.numero ?? ""), unidades: Number(x.unidades ?? 0) })),
+    estado_embarque_antes: estadoEmbarqueONulo(c.estado_embarque_antes),
+    estado_embarque_despues: estadoEmbarqueONulo(c.estado_embarque_despues),
+    paquete_ingreso_fijado: c.paquete_ingreso_fijado,
+    nota: c.nota,
+    por: { perfil_id: c.perfil_id, nombre: c.usuario_nombre },
+    at: c.created_at,
+    revertido: c.revertido_at ? { at: c.revertido_at, por: { perfil_id: c.revertido_por_id, nombre: c.revertido_por_nombre }, motivo: c.motivo_reversion } : null,
+  };
+}
+
+/** Desde cuándo se listan los cierres recientes (instante ISO). */
+export const desdeCierresRecientes = (ahora: Date = new Date()): string => new Date(ahora.getTime() - DIAS_CIERRES_RECIENTES * 86_400_000).toISOString();
+
+/**
+ * `GET /api/compras/llegadas` (08e §4.2, §5.2): los embarques y las compras sin embarque con algo vencido respecto de `k'`, los embarques
+ * vacíos vencidos y los cierres de los últimos 60 días. Cada embarque trae su `EmbarqueApi` de 08f (la misma tarjeta, con la insignia
+ * «Ingreso vencido»). `?solo=mios`: los embarques de los que soy responsable efectivo y TODAS las compras sin embarque (no tienen
+ * responsable; «Mis embarques» de la pantalla las conserva). Sin mes
+ * publicado, `{ estado: "sin_mes" }`. Lecturas FIJAS en paralelo, más el resumen de hitos de los embarques de la lista.
+ */
+export async function leerLlegadas(d: Db, usuario: UsuarioAgrupadores, q: { solo?: "mios" }, ahora: Date = new Date()): Promise<Salida<LlegadasApi>> {
+  const [w, nombres, k, abiertas, cierres] = await Promise.all([mundoCompleto(d), nombresDeCatalogo(d), kPrimaDe(d), leerValidacionesAbiertas(d), leerCierresRecientes(d, desdeCierresRecientes(ahora))]);
+  if (w.respuesta) return falla(w.respuesta);
+  if (nombres.respuesta) return falla(nombres.respuesta);
+  if (k.respuesta) return falla(k.respuesta);
+  if (abiertas.error) return fallaDb(abiertas.error, "llegadas: leer las validaciones de los embarques");
+  if (cierres.error) return fallaDb(cierres.error, "llegadas: leer los cierres recientes");
+  if (k.data === null) return listo({ estado: "sin_mes" as const });
+  const ix = w.data;
+  conTarjetas(ix, nombres.data, k.data, abiertas.data);
+  const ll = llegadasVencidas(entradaLlegadas(ix, k.data));
+  const mios = q.solo === "mios";
+  const esDeUsuario = (embarqueId: string) => {
+    const e = ix.embarque.get(embarqueId);
+    return e !== undefined && esMio(responsableDeEmbarque(ix, e).efectivo, usuario.id);
+  };
+  // Como «Mis embarques» de la pantalla: el filtro solo descarta embarques ajenos; las compras sin embarque (sin responsable) se quedan.
+  const grupos = ll.grupos.filter((g) => !mios || g.tipo === "compra" || esDeUsuario(g.embarque.id));
+  const vacios = ll.vacios.filter((v) => !mios || esDeUsuario(v.embarque.id));
+  const resumenes = await cargarResumenes(d, ix, grupos.flatMap((g) => (g.tipo === "embarque" ? [g.embarque.id] : [])));
+  if (resumenes.respuesta) return falla(resumenes.respuesta);
+  const recientes = recortarCierres(cierres.data, MAX_CIERRES_RECIENTES);
+  return listo({
+    estado: "ok" as const,
+    k_prima: ll.k_prima,
+    periodo_actual: ll.periodo_actual,
+    grupos: grupos.map((g) => grupoLlegadaApi(ix, g)).filter((g): g is GrupoLlegadaApi => g !== null),
+    vacios: vacios.map((v): EmbarqueVacioApi => {
+      const e = ix.embarque.get(v.embarque.id) as EmbarqueRegistro;
+      return { id: e.id, codigo: e.codigo, nombre: e.nombre, rotulo: v.rotulo, estado: e.estado, periodo_llegada: e.periodo_llegada, fecha_llegada_estimada: e.fecha_llegada_estimada, revision: e.revision, responsable_efectivo: responsableDeEmbarque(ix, e).efectivo };
+    }),
+    totales: totalesLlegadas(grupos),
+    // Sin `?solo=mios`: el conteo de la pestaña «Por cerrar (n)» que ve también el comprador (el resumen de la alerta exige rol).
+    totales_todos: ll.totales,
+    cierres_recientes: recientes.filas.map((c) => cierreApi(ix, c)),
+    cierres_truncado: recientes.truncado,
+  });
+}
+
+/**
+ * `GET /api/compras/llegadas/resumen` (la alerta de 08e §5.1; admin y planner): cuántas llegadas vencidas y cuántas unidades. NUNCA falla:
+ * si una lectura no entra (o lanza) o no hay mes publicado, `{ estado: "no_disponible" }`. Lee solo el mundo y `k'` (sin nombres ni hitos).
+ */
+export async function resumenLlegadas(d: Db): Promise<ResumenLlegadasApi> {
+  try {
+    const [w, k] = await Promise.all([mundoCompleto(d), kPrimaDe(d)]);
+    if (w.respuesta || k.respuesta || k.data === null) return { estado: "no_disponible" };
+    const ll = llegadasVencidas(entradaLlegadas(w.data, k.data));
+    return { estado: "ok", k_prima: ll.k_prima, periodo_actual: ll.periodo_actual, ...ll.totales };
+  } catch (e) {
+    console.error("llegadas: el resumen de la alerta falló:", e instanceof Error ? e.message : e);
+    return { estado: "no_disponible" };
+  }
+}
+
+/** Textos propios de «Por cerrar» para motivos que en otros contextos significan otra cosa. */
+const MENSAJES_CERRAR: Partial<Record<CodigoErrorAgrupador, string>> = {
+  no_editable: "Una de las compras está cancelada o el paquete ya no está abierto: recarga la lista.",
+  no_pertenece: "Lo que ibas a cerrar cambió mientras lo mirabas: recarga la lista.",
+  excede_pendiente: "Lo pendiente cambió desde la vista previa (alguien registró un ingreso): recarga la lista.",
+  recepcion_antes_de_compra: "Una entrega vencida es de un mes anterior a su compra: reprográmala o corrige la compra antes de cerrarla.",
+};
+const MENSAJES_DESHACER: Partial<Record<CodigoErrorAgrupador, string>> = {
+  saldo_cerrado: "Una de las compras de este cierre se canceló después (saldo cerrado): deshacerlo convertiría lo cerrado en cancelado.",
+  no_editable: "Una de las compras de este cierre está cancelada: no se puede deshacer.",
+  no_encontrado: "No encontramos ese cierre.",
+};
+const MENSAJES_REPROGRAMAR: Partial<Record<CodigoErrorAgrupador, string>> = {
+  no_editable: "La compra ya no está confirmada (se recibió o se canceló): recarga la lista.",
+  no_pertenece: "Las entregas de la compra cambiaron mientras las mirabas: recarga la lista.",
+  excede_entrega: "Parte de lo vencido ya no está libre en su entrega (se asignó o se cerró): recarga la lista.",
+  embarque_con_recepciones: "Este embarque tiene partes cerradas sin mover stock: pasa lo pendiente a un paquete y reprograma el paquete, o pásalo a otro embarque.",
+};
+
+/** Respuesta de `cerrar_llegadas`, `deshacer_cierre_llegada` o `reprogramar_compra_suelta`, con los textos propios del contexto. */
+function leerRpcLlegadas(r: RespuestaRpc, contexto: string, propios: Partial<Record<CodigoErrorAgrupador, string>>): Salida<Record<string, unknown>> {
+  if (r.error) return fallaErrorRpc(r.error, contexto);
+  if (!esRegistro(r.data) || typeof r.data.ok !== "boolean") {
+    console.error(`${contexto}: respuesta inesperada de la función de la base`);
+    return fallaMensaje("No se pudo completar la operación. Inténtalo de nuevo.", 500, "error_interno");
+  }
+  if (r.data.ok) return listo(r.data);
+  const motivo = r.data.motivo === "no_encontrada" ? "no_encontrado" : r.data.motivo;
+  if (typeof motivo === "string" && esCodigoConocido(motivo)) {
+    const propio = propios[motivo];
+    if (propio) return falla(errorConCodigo(propio, ESTADO_HTTP_ERROR_AGRUPADOR[motivo], motivo));
+  }
+  return fallaMotivo(motivo);
+}
+
+const registros = (x: unknown): Record<string, unknown>[] => (Array.isArray(x) ? x.filter(esRegistro) : []);
+
+/**
+ * `POST /api/compras/llegadas/cerrar` (08e §3.4, §4.2): cierra sin mover stock uno o varios grupos (embarques, compras sin embarque, o un
+ * paquete solo). Comprueba `k'` (`periodo_cambio`), arma el plan con `planCerrar` y, con `previsualizar`, devuelve la vista previa con su
+ * `huella_plan`. Al confirmar exige esa huella (`plan_cambio` si falta o cambió) y llama UNA vez a `cerrar_llegadas` (todo o nada).
+ */
+export async function cerrarLlegadas(d: Db, usuario: UsuarioAgrupadores, cuerpo: CerrarLlegadas, opciones: { previsualizar: boolean }): Promise<Salida<VistaCerrarLlegadasApi | RespuestaCerrarLlegadasApi>> {
+  const [w, k] = await Promise.all([mundoCompleto(d), kPrimaDe(d)]);
+  if (w.respuesta) return falla(w.respuesta);
+  if (k.respuesta) return falla(k.respuesta);
+  if (k.data === null || k.data !== cuerpo.k_prima) return fallaMotivo("periodo_cambio");
+  const plan = planCerrar({ grupos: cuerpo.grupos, ...(cuerpo.nota === undefined ? {} : { nota: cuerpo.nota }) }, entradaLlegadas(w.data, k.data));
+  if (!plan.ok) return fallaMotivo(plan.motivo, plan.detalle);
+  if (opciones.previsualizar) return listo({ huella_plan: plan.huella_plan, k_prima: k.data, grupos: plan.grupos, unidades: plan.unidades, texto: plan.texto });
+  if (cuerpo.huella_plan === undefined || cuerpo.huella_plan !== plan.huella_plan) return fallaMotivo("plan_cambio");
+
+  const r = await rpcCerrarLlegadas(d, { plan: plan.plan, actor: actorDe(usuario) });
+  const leido = leerRpcLlegadas(r, "llegadas: cerrar", MENSAJES_CERRAR);
+  if (leido.respuesta) return falla(leido.respuesta);
+  const x = leido.data;
+  return listo({
+    lote_id: String(x.lote_id ?? ""),
+    cierres: registros(x.cierres).map((c) => ({ id: String(c.id), tipo: elegir(TIPOS_CIERRE, c.tipo, "embarque"), objeto_id: String(c.objeto_id), unidades: Number(c.unidades ?? 0) })),
+    compras: registros(x.compras).map((c) => ({ id: String(c.id), revision: Number(c.revision) })),
+    embarques: registros(x.embarques).map((e) => ({ id: String(e.id), revision: Number(e.revision), estado: elegir(ESTADOS_EMBARQUE, e.estado, "planificado") })),
+  });
+}
+
+/** `POST /api/compras/llegadas/cierres/[id]/deshacer` (08e §3.5, §5.4): deshace un cierre entero, con motivo (la base lo comprueba todo). */
+export async function deshacerCierre(d: Db, usuario: UsuarioAgrupadores, id: string, cuerpo: DeshacerCierre): Promise<Salida<RespuestaDeshacerCierreApi>> {
+  const r = await rpcDeshacerCierreLlegada(d, { cierre_id: id, motivo: cuerpo.motivo, actor: actorDe(usuario) });
+  const leido = leerRpcLlegadas(r, "llegadas: deshacer un cierre", MENSAJES_DESHACER);
+  if (leido.respuesta) return falla(leido.respuesta);
+  const x = leido.data;
+  const e = esRegistro(x.embarque) ? x.embarque : null;
+  return listo({
+    cierre_id: String(x.cierre_id ?? id),
+    compras: registros(x.compras).map((c) => ({ id: String(c.id), revision: Number(c.revision), estado: elegir(ESTADOS_COMPRA, c.estado, "confirmada") })),
+    embarque: e ? { id: String(e.id), revision: Number(e.revision), estado: elegir(ESTADOS_EMBARQUE, e.estado, "planificado") } : null,
+  });
+}
+
+/**
+ * `POST /api/compras/llegadas/reprogramar` (08e §4.2): pasa lo vencido de un grupo a un mes posterior a `k'`, con motivo y causa.
+ *  - `embarque`: el mismo `ejecutar` que `cambiarFechasEmbarque`, con la entrada de `cambioReprogramarEmbarque` (solo el ingreso al stock y
+ *    los paquetes de ingreso propio vencidos; el Ingreso CD no cambia) y, sobre el plan, `sigueVencidaTras`.
+ *  - `paquete`: el mismo `ejecutar` que `ingresoDePaquete`, con la fecha nueva.
+ *  - `compra`: `planMoverSueltas` y `reprogramar_compra_suelta`.
+ * Antes de todo: `k_prima` = `kPrimaDe` (`periodo_cambio`) y la fecha o el mes nuevo `> k'` (`sigue_vencida`).
+ */
+export async function reprogramarLlegada(d: Db, usuario: UsuarioAgrupadores, cuerpo: ReprogramarLlegada, opciones: { previsualizar: boolean }): Promise<Salida<PlanFechasApi | VistaReprogramarCompraApi | RespuestaReprogramarLlegadaApi>> {
+  if (cuerpo.tipo === "compra") return reprogramarCompraSuelta(d, usuario, cuerpo, opciones);
+  const ahora = ahoraEnLima();
+  const fecha = cuerpo.fecha_ingreso_stock;
+  const vigente = (c: ContextoLeido): { ok: true; k: Mes } | { ok: false; motivo: "periodo_cambio" | "sigue_vencida"; detalle?: string } => {
+    const k = c.ctx.k_prima;
+    if (k === null || k !== cuerpo.k_prima) return { ok: false, motivo: "periodo_cambio" };
+    if (fecha < primerDiaAbierto(k)) return { ok: false, motivo: "sigue_vencida", detalle: `Elige una fecha desde el ${primerDiaAbierto(k).split("-").reverse().join("-")}.` };
+    return { ok: true, k };
+  };
+  let resumen: { desde: Mes[]; unidades: number } = { desde: [], unidades: 0 };
+
+  if (cuerpo.tipo === "embarque") {
+    const id = cuerpo.embarque_id;
+    const planificar: Planificar = (c) => {
+      const v = vigente(c);
+      if (!v.ok) return v;
+      const e = c.ix.embarque.get(id);
+      if (!e) return { ok: false, motivo: "no_encontrado", detalle: "El embarque no existe." };
+      const entrada = entradaLlegadas(c.ix, v.k, [e]);
+      const g = llegadasVencidas(entrada).grupos.find((x): x is LlegadaEmbarque => x.tipo === "embarque" && x.embarque.id === id);
+      if (!g) return { ok: false, motivo: "sin_vencido", detalle: `${rotuloEmbarque(e.codigo)} no tiene nada vencido por reprogramar.` };
+      const cambio = cambioReprogramarEmbarque(g, fecha);
+      if (!cambio.ok) return cambio;
+      const plan = planCambiarFechas(
+        { embarque_id: id, revision: cuerpo.revision, ...(cambio.fecha_ingreso_stock === undefined ? {} : { fecha_ingreso_stock: cambio.fecha_ingreso_stock }), ...(cambio.paquetes.length === 0 ? {} : { paquetes: cambio.paquetes }), motivo: cuerpo.motivo, causa: cuerpo.causa, ahora },
+        c.ctx,
+      );
+      if (!plan.ok) return plan;
+      const sigue = sigueVencidaTras(g, entrada.embarques[0]?.asignaciones ?? [], cambio, v.k);
+      if (sigue) return { ok: false, motivo: sigue.motivo, detalle: sigue.detalle };
+      resumen = { desde: g.meses, unidades: g.vencido };
+      return plan;
+    };
+    const r = await ejecutar(d, usuario, planificar, { embarques: [id] }, { previsualizar: opciones.previsualizar, huella_plan: cuerpo.huella_plan }, true);
+    if (r.respuesta) return falla(r.respuesta);
+    if (r.data.tipo === "vista") return listo(r.data.vista as PlanFechasApi);
+    return listo({ tipo: "embarque" as const, objeto_id: id, desde: resumen.desde, hacia: mesDe(fecha), unidades: resumen.unidades });
+  }
+
+  const paqueteId = cuerpo.paquete_id;
+  const p = await leerPaquetePorId(d, paqueteId);
+  if (p.error) return fallaDb(p.error, "llegadas: leer el paquete");
+  if (!p.data) return noEncontrado();
+  const embarqueId = p.data.embarque_id;
+  const planificar: Planificar = (c) => {
+    const v = vigente(c);
+    if (!v.ok) return v;
+    const pq = c.ctx.paquetes.find((x) => x.id === paqueteId);
+    if (pq && pq.embarque_id !== embarqueId) return { ok: false, motivo: "agrupador_cambio", detalle: `El paquete ${pq.codigo} ya no es de este embarque.` };
+    const e = c.ix.embarque.get(embarqueId);
+    if (!e || !pq) return { ok: false, motivo: "no_encontrado" };
+    const g = llegadasVencidas(entradaLlegadas(c.ix, v.k, [e])).grupos.find((x): x is LlegadaEmbarque => x.tipo === "embarque" && x.embarque.id === embarqueId);
+    const parte = g?.partes.find((x) => x.paquete?.id === paqueteId);
+    if (!g || !parte || parte.vencido <= 0) return { ok: false, motivo: "sin_vencido", detalle: `El paquete ${pq.codigo} no tiene nada vencido por reprogramar.` };
+    const plan = planIngresoPaquete({ paquete_id: paqueteId, revision_embarque: cuerpo.revision_embarque, fecha_ingreso_stock: fecha, motivo: cuerpo.motivo, causa: cuerpo.causa, ahora }, c.ctx);
+    if (!plan.ok) return plan;
+    // Como en el embarque: con la fecha final del paquete (sin bajar del piso), nada de ESTE paquete puede seguir con ingreso ≤ k'. Lo
+    // vencido del resto del embarque no se mira: reprogramar un paquete no lo toca.
+    const delPaquete = asignacionesLlegada(c.ix, e).filter((a) => a.paquete?.id === paqueteId);
+    const sigue = sigueVencidaTras(g, delPaquete, { paquetes: [{ id: paqueteId, fecha_ingreso: fecha }] }, v.k);
+    if (sigue) return { ok: false, motivo: sigue.motivo, detalle: sigue.detalle };
+    resumen = { desde: parte.meses, unidades: parte.vencido };
+    return plan;
+  };
+  const r = await ejecutar(d, usuario, planificar, { embarques: [embarqueId], paquetes: [paqueteId] }, { previsualizar: opciones.previsualizar, huella_plan: cuerpo.huella_plan }, true);
+  if (r.respuesta) return falla(r.respuesta);
+  if (r.data.tipo === "vista") return listo(r.data.vista as PlanFechasApi);
+  return listo({ tipo: "paquete" as const, objeto_id: paqueteId, desde: resumen.desde, hacia: mesDe(fecha), unidades: resumen.unidades });
+}
+
+/** Reprogramar una compra sin embarque: sus partes sueltas vencidas, enteras, al mes nuevo (`reprogramar_compra_suelta`). */
+async function reprogramarCompraSuelta(
+  d: Db,
+  usuario: UsuarioAgrupadores,
+  cuerpo: Extract<ReprogramarLlegada, { tipo: "compra" }>,
+  opciones: { previsualizar: boolean },
+): Promise<Salida<VistaReprogramarCompraApi | RespuestaReprogramarLlegadaApi>> {
+  const c = await contextoDe(d, { compras: [cuerpo.compra_id] });
+  if (c.respuesta) return falla(c.respuesta);
+  const { ix, ctx } = c.data;
+  const k = ctx.k_prima;
+  if (k === null || k !== cuerpo.k_prima) return fallaMotivo("periodo_cambio");
+  const compra = ix.compra.get(cuerpo.compra_id);
+  if (!compra) return noEncontrado();
+  if (compra.revision !== cuerpo.revision) return fallaMotivo("compra_cambio");
+  if (cuerpo.periodo <= k) return falla(errorConCodigo(`${MENSAJE_ERROR_AGRUPADOR.sigue_vencida} Elige ${etiquetaMesCorta(mesSiguiente(k))} o después.`, ESTADO_HTTP_ERROR_AGRUPADOR.sigue_vencida, "sigue_vencida"));
+  if (cuerpo.periodo < mesDe(compra.fecha_compra)) return fallaMotivo("llegada_antes_de_compra");
+  const g = llegadasVencidas({ k_prima: k, embarques: [], compras: [compraLlegada(compra)], sueltas: entradaLlegadas(ix, k, []).sueltas }).grupos.find((x): x is LlegadaCompra => x.tipo === "compra");
+  if (!g) return fallaMotivo("sin_vencido");
+  const partes = partesReprogramarCompra(g);
+  const mov = planMoverSueltas(ctx, compra.id, cuerpo.periodo, partes);
+  if (!mov.ok) return falla(respuestaDeMotivo(mov.motivo, mov.detalle));
+  const huella = huellaReprogramarCompra({ compra_id: compra.id, revision: compra.revision, periodo: cuerpo.periodo, movimientos: partes, entregas: mov.entregas });
+  const texto = `${compra.numero} · ${listaMeses(g.meses)} → ${etiquetaMesCorta(cuerpo.periodo)} · ${g.vencido} u`;
+  if (opciones.previsualizar) return listo({ huella_plan: huella, desde: g.meses, hacia: cuerpo.periodo, unidades: g.vencido, avisos: mov.avisos, texto });
+  if (!puedeReintentar(cuerpo.huella_plan, huella)) return fallaMotivo("plan_cambio");
+
+  const plan = {
+    compra_id: compra.id,
+    revision: compra.revision,
+    periodo: cuerpo.periodo,
+    motivo: cuerpo.motivo,
+    causa: cuerpo.causa,
+    k_prima: k,
+    resumen: `${listaMeses(g.meses)} → ${etiquetaMesCorta(cuerpo.periodo)} (${g.vencido} u)`,
+    movimientos: partes.map((x) => ({ linea_id: x.linea_id, entrega_id: x.entrega_id, unidades: x.unidades })),
+    repartos: mov.repartos,
+    entregas: mov.entregas,
+  };
+  const r = await rpcReprogramarCompraSuelta(d, { plan, actor: actorDe(usuario) });
+  const leido = leerRpcLlegadas(r, "llegadas: reprogramar una compra sin embarque", MENSAJES_REPROGRAMAR);
+  if (leido.respuesta) return falla(leido.respuesta);
+  const x = leido.data;
+  const desde = Array.isArray(x.desde) ? x.desde.filter((m): m is string => typeof m === "string") : g.meses;
+  return listo({ tipo: "compra" as const, objeto_id: compra.id, desde, hacia: typeof x.hacia === "string" ? mesDe(x.hacia) : cuerpo.periodo, unidades: Number(x.unidades ?? g.vencido) });
 }
 
 // ─── Importador de agrupadores (§3.11) ───

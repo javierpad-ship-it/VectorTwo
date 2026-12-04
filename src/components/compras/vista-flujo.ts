@@ -132,9 +132,6 @@ export function filtroExcelFlujo(p: ParametrosFlujo): FiltroExcelFlujo {
   };
 }
 
-/** Códigos de error de «Aceptar sugerencia» que significan «lo que mirabas ya cambió»: la pantalla relee sola. */
-export const CODIGOS_QUE_PIDEN_RECARGA: ReadonlySet<string> = new Set(["sugerencia_vencida", "compra_cambio", "excede_pendiente", "no_pertenece", "tipo_no_disponible", "fila_no_encontrada"]);
-
 export const hayFiltros = (p: ParametrosFlujo): boolean =>
   p.genero !== null || p.mundo !== null || p.linea !== null || (p.pestana === "flujo" ? p.agrupacion !== null || p.solo !== null : p.soloConciliacion !== null) || p.mio;
 

@@ -275,6 +275,10 @@ export async function leerRegistrosCompras(db: Db, opciones?: { estados?: readon
       unidades: r.unidades,
       fecha_recepcion: r.fecha_recepcion,
       origen: elegir(ORIGENES_RECEPCION, r.origen, "manual"),
+      // 08e: recepción dirigida (consume primero su entrega en `pendientesPorEntrega` v4).
+      entrega_id: r.entrega_id,
+      asignacion_id: r.asignacion_id,
+      cierre_id: r.cierre_id,
     }));
 
   return { data: { compras: registrosCompra, lineas: registrosLinea, entregas: registrosEntrega, repartos: registrosReparto, recepciones: registrosRecepcion }, error: null };

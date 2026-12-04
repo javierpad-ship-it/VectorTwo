@@ -150,20 +150,6 @@ export function leerEventosDeCompra(db: Db, compraId: string): Promise<Resultado
   return leerTodo<EventoDb>((d, h) => db.from("compra_eventos").select("*").eq("compra_id", compraId).order("created_at").order("id").range(d, h));
 }
 
-/** Una línea con su compra y la entrega que se nombra (si es de esa línea): la pertenencia de «Aceptar sugerencia». */
-export async function leerLineaYEntrega(
-  db: Db,
-  lineaId: string,
-  entregaId: string
-): Promise<Resultado<{ linea: LineaDb; entrega: EntregaDb | null } | null>> {
-  const linea = await db.from("compra_lineas").select("*").eq("id", lineaId).maybeSingle();
-  if (linea.error) return { data: null, error: linea.error };
-  if (!linea.data) return { data: null, error: null };
-  const entrega = await db.from("compra_linea_entregas").select("*").eq("id", entregaId).eq("linea_id", lineaId).maybeSingle();
-  if (entrega.error) return { data: null, error: entrega.error };
-  return { data: { linea: linea.data, entrega: entrega.data ?? null }, error: null };
-}
-
 export function leerProveedoresDb(db: Db): Promise<Resultado<ProveedorDb[]>> {
   return leerTodo<ProveedorDb>((d, h) => db.from("proveedores").select("*").order("nombre").order("id").range(d, h));
 }
@@ -236,7 +222,7 @@ export async function leerAgrupadoresDeCompras(db: Db): Promise<Resultado<DatosA
 /** Lo que devuelve una llamada `rpc`: el `jsonb` de la función o el error de Postgres (una excepción de la función deshace todo). */
 export type RespuestaRpc = { data: unknown; error: PostgrestError | null };
 
-/** `registrar_recepciones`: «Confirmar ingreso» (y «Aceptar sugerencia») de una o varias líneas de UNA compra. */
+/** `registrar_recepciones`: «Confirmar ingreso» (y, desde 08e, los cierres sin mover stock) de una o varias líneas de UNA compra. */
 export function rpcRegistrarRecepciones(db: Db, a: ArgsRegistrarRecepciones): Promise<RespuestaRpc> {
   return Promise.resolve(db.rpc("registrar_recepciones", { ...a, p_motivo: a.p_motivo as string }));
 }

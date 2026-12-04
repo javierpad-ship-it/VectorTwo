@@ -458,11 +458,11 @@ const rutaPorNodo = (l: LineaRegistro) =>
 
 /** Historial de C-000012 como lo dejarían las funciones de escritura: importar → confirmar ingreso → quitarlo → confirmarlo → cancelar. */
 export const historialC12 = (): EventoCompraApi[] => [
-  { id: uuid("1", 1201), linea_id: LINEA.c12, accion: "importar", antes: null, despues: { unidades: 500 }, motivo: null, resumen: "Importó la línea 1 (carga inicial)", usuario_nombre: "Planner Uno", created_at: sello("2026-10-14") },
-  { id: uuid("1", 1202), linea_id: LINEA.c12, accion: "recibir", antes: { recibidas: 0 }, despues: { recibidas: 200 }, motivo: null, resumen: "200 u ingresadas en oct-2026", usuario_nombre: "Planner Uno", created_at: sello("2026-10-20", "09:15") },
-  { id: uuid("1", 1203), linea_id: LINEA.c12, accion: "quitar_recepcion", antes: { recibidas: 200 }, despues: { recibidas: 0 }, motivo: null, resumen: "Quitó el ingreso de 200 u de oct-2026", usuario_nombre: "Planner Uno", created_at: sello("2026-10-20", "09:40") },
-  { id: uuid("1", 1204), linea_id: LINEA.c12, accion: "recibir", antes: { recibidas: 0 }, despues: { recibidas: 300 }, motivo: null, resumen: "300 u ingresadas (100 en ago-2026 y 200 en oct-2026)", usuario_nombre: "Planner Uno", created_at: sello("2026-10-21", "08:30") },
-  { id: uuid("1", 1205), linea_id: null, accion: "cancelar", antes: { estado: "confirmada" }, despues: { estado: "recibida", unidades_canceladas: 200 }, motivo: "El proveedor no entrega el saldo", resumen: "Cerró el saldo de 200 u", usuario_nombre: "Planner Uno", created_at: sello("2026-10-25", "16:00") },
+  { id: uuid("1", 1201), linea_id: LINEA.c12, accion: "importar", antes: null, despues: { unidades: 500 }, motivo: null, resumen: "Importó la línea 1 (carga inicial)", causa: null, usuario_nombre: "Planner Uno", created_at: sello("2026-10-14") },
+  { id: uuid("1", 1202), linea_id: LINEA.c12, accion: "recibir", antes: { recibidas: 0 }, despues: { recibidas: 200 }, motivo: null, resumen: "200 u ingresadas en oct-2026", causa: null, usuario_nombre: "Planner Uno", created_at: sello("2026-10-20", "09:15") },
+  { id: uuid("1", 1203), linea_id: LINEA.c12, accion: "quitar_recepcion", antes: { recibidas: 200 }, despues: { recibidas: 0 }, motivo: null, resumen: "Quitó el ingreso de 200 u de oct-2026", causa: null, usuario_nombre: "Planner Uno", created_at: sello("2026-10-20", "09:40") },
+  { id: uuid("1", 1204), linea_id: LINEA.c12, accion: "recibir", antes: { recibidas: 0 }, despues: { recibidas: 300 }, motivo: null, resumen: "300 u ingresadas (100 en ago-2026 y 200 en oct-2026)", causa: null, usuario_nombre: "Planner Uno", created_at: sello("2026-10-21", "08:30") },
+  { id: uuid("1", 1205), linea_id: null, accion: "cancelar", antes: { estado: "confirmada" }, despues: { estado: "recibida", unidades_canceladas: 200 }, motivo: "El proveedor no entrega el saldo", resumen: "Cerró el saldo de 200 u", causa: null, usuario_nombre: "Planner Uno", created_at: sello("2026-10-25", "16:00") },
 ];
 
 /** C-000012 tal cual el caso 2: una entrega en nov-2026, sin recepciones. */

@@ -3,7 +3,6 @@
 import { api } from "@/lib/api-client";
 import { useAccion, useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
 import type {
-  AceptarSugerenciaCuerpo,
   ConciliacionApi,
   FiltrosConciliacion,
   FiltrosFlujo,
@@ -12,7 +11,6 @@ import type {
   HuecosApi,
   ParametrosFlujoApi,
   ParametrosFlujoCuerpo,
-  RespuestaAceptarApi,
 } from "./tipos-api";
 
 /**
@@ -50,7 +48,6 @@ export const urlConciliacion = (f: FiltrosConciliacion): string =>
   `/api/flujo/conciliacion${consulta({ periodo: f.periodo, genero_id: f.genero_id, mundo_id: f.mundo_id, linea_id: f.linea_id, solo: f.solo, mio: f.mio })}`;
 
 export const URL_PARAMETROS = "/api/flujo/parametros";
-export const URL_ACEPTAR_SUGERENCIA = "/api/flujo/conciliacion/aceptar";
 
 /** La lista del flujo (con `activo = false` no lee nada). Conserva la última mientras llega la del filtro nuevo (la tabla no parpadea al filtrar). */
 export function useFlujo(filtros: FiltrosFlujo, activo = true) {
@@ -79,9 +76,4 @@ export function useParametros(activo = true) {
 /** `PUT /api/flujo/parametros` (planner o admin): la fila es única y se reemplaza entera. */
 export const guardarParametros = (cuerpo: ParametrosFlujoCuerpo) => api.put<ParametrosFlujoApi>(URL_PARAMETROS, cuerpo);
 
-/**
- * `POST /api/flujo/conciliacion/aceptar` («Aceptar sugerencia»; `requirePlanner`; solo líneas específicas en `0.13.0`). La `revision` es la
- * que trae la propia sugerencia (`SugerenciaApi.revision`): no hace falta leer la compra antes. Errores `409` con código: `sugerencia_vencida`,
- * `compra_cambio`, `excede_pendiente`, `tipo_no_disponible`; `404 no_pertenece`; `403` si el rol no escribe.
- */
-export const aceptarSugerencia = (cuerpo: AceptarSugerenciaCuerpo) => api.post<RespuestaAceptarApi>(URL_ACEPTAR_SUGERENCIA, cuerpo);
+// «Aceptar sugerencia» (`POST /api/flujo/conciliacion/aceptar`) se retiró en 08e (decisión 246): la Conciliación queda de lectura.

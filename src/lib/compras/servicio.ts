@@ -65,7 +65,6 @@ import {
   leerDatosCompras,
   leerDatosDeCompra,
   leerEventosDeCompra,
-  leerLineaYEntrega,
   leerMesesPublicados,
   leerProveedoresDb,
   leerTemporadasConfiguradas,
@@ -84,7 +83,7 @@ import {
   type RespuestaRpc,
 } from "./consultas";
 import type { AgrupadorImportacionCompraApi, ViajeResumenApi } from "./agrupadores/tipos-api";
-import type { MotivoOmisionCompraAgrupador } from "./agrupadores/tipos";
+import { CAUSAS_FECHA, type MotivoOmisionCompraAgrupador } from "./agrupadores/tipos";
 import type { ImportarComprasConAgrupadores } from "./agrupadores/esquemas";
 import type { Cancelar, ComprasQuery, Confirmar, CrearCompra, EditarCompra, EditarOc, GuardarLinea, ImportarCompras, QuitarLinea, Recibir } from "./esquemas";
 import { argsEditarOc, avisosDeOc, ERROR_MOTIVO_OC, errorDeOc, exigeMotivoOc, interpretarResultadoOc, normalizarOc } from "./oc";
@@ -111,11 +110,12 @@ import {
 } from "./importar";
 import { compraEsMia, FUNCIONES_DISPONIBLES_0_13_1, MENSAJE_IMPORTAR_SIN_PERMISO, puede, puedeConfirmarCompra, puedeImportar, type NodoGeneroMundo } from "./permisos";
 import { pendientesPorEntrega, esEntregaVencida } from "./pendientes";
-import { argsQuitarRecepcion, argsRegistrarRecepciones, avisosRecepcion, recepcionDeSugerencia, validarQuitarRecepcion, validarRecepciones } from "./recepciones";
+import { argsQuitarRecepcion, argsRegistrarRecepciones, avisosRecepcion, mesCerradoEnRecepciones, validarQuitarRecepcion, validarRecepciones } from "./recepciones";
 import { urlMiniatura } from "@/lib/fotos/rutas";
 import { hayRepartoCambio, sumarRepartos } from "./reparto";
 import {
   errorDeMotivo,
+  etiquetaMesCorta,
   fundirEntregas,
   interpretarResultadoFuncion,
   mesDe,
@@ -141,6 +141,7 @@ import {
   type TipoLinea,
 } from "./tipos";
 import {
+  ESTADO_HTTP_ERROR_COMPRA,
   MENSAJE_ERROR_COMPRA,
   type AsignacionEntregaApi,
   type AvisoLineaCompra,
@@ -391,7 +392,7 @@ export function armarLineaApi(p: PartesLinea, compra: CompraDb, ctx: ContextoLec
   const pend = pendientesPorEntrega(
     { unidades: l.unidades, unidades_canceladas: l.unidades_canceladas },
     entregasDb.map((e) => ({ id: e.id, periodo: mesDe(e.periodo), unidades: e.unidades })),
-    p.recepciones.map((r) => ({ id: r.id, recibida_periodo: mesDe(r.recibida_periodo), unidades: r.unidades, fecha_recepcion: r.fecha_recepcion }))
+    p.recepciones.map((r) => ({ id: r.id, recibida_periodo: mesDe(r.recibida_periodo), unidades: r.unidades, fecha_recepcion: r.fecha_recepcion, entrega_id: r.entrega_id }))
   );
   const esLote = l.tipo !== "especifica";
   const origenDe = new Map(entregasDb.map((e) => [e.id, elegir(ORIGENES_ENTREGA, e.origen, "manual")]));
@@ -482,6 +483,8 @@ export function armarLineaApi(p: PartesLinea, compra: CompraDb, ctx: ContextoLec
         avisos: avisosRecepcion({ recibida_periodo: mesDe(r.recibida_periodo) }, ctx.k_prima, ctx.hoy, {
           sobre_saldo_cancelado: saldoCerrado && compra.cancelada_at !== null && r.created_at > compra.cancelada_at,
         }),
+        cierre_id: r.cierre_id ?? null,
+        entrega_id: r.entrega_id ?? null,
       })),
     nota: l.nota,
     avisos: [...new Set<AvisoLineaCompra>([...guardados, ...dinamicos])],
@@ -515,6 +518,7 @@ const aEventoApi = (e: EventoDb): EventoCompraApi => ({
   despues: e.despues,
   motivo: e.motivo,
   resumen: e.resumen,
+  causa: CAUSAS_FECHA.find((c) => c === e.causa) ?? null,
   usuario_nombre: e.usuario_nombre,
   created_at: e.created_at,
 });
@@ -762,6 +766,7 @@ export function modeloDeDatos(d: DatosDeCompra): ModeloCompra {
       unidades: r.unidades,
       fecha_recepcion: r.fecha_recepcion,
       origen: elegir(ORIGENES_RECEPCION, r.origen, "manual"),
+      cierre_id: r.cierre_id ?? null,
     })),
   };
 }
@@ -781,12 +786,20 @@ async function cargarParaEscribir(d: Db, id: string): Promise<Salida<DatosDeComp
   return listo(datos.data);
 }
 
-/** `POST /api/compras/[id]/recibir`: «Confirmar ingreso» (`registrar_recepciones`). */
+/**
+ * `POST /api/compras/[id]/recibir`: «Confirmar ingreso» (`registrar_recepciones`). Desde 08e (decisión 253) solo para meses POSTERIORES a
+ * `k'`: con algún `recibida_periodo ≤ k'`, `409 mes_cerrado_usar_cierre` antes de escribir (lo vencido se cierra por embarque o por compra).
+ */
 export async function confirmarIngreso(d: Db, usuario: UsuarioCompras, id: string, cuerpo: Recibir, flujo?: ProveedorDeFlujo): Promise<Salida<CompraApi>> {
-  const previa = await cargarParaEscribir(d, id);
+  const [previa, k] = await Promise.all([cargarParaEscribir(d, id), kPrimaDe(d)]);
   if (previa.respuesta) return falla(previa.respuesta);
+  if (k.respuesta) return falla(k.respuesta);
   const rechazo = validarRecepciones(modeloDeDatos(previa.data), cuerpo.revision, cuerpo.recepciones);
   if (rechazo) return respuestaDeError(errorDeMotivo(rechazo.motivo), rechazo.detalle);
+  const cerrado = mesCerradoEnRecepciones(cuerpo.recepciones, k.data);
+  if (cerrado !== null) {
+    return fallaMensaje(`${MENSAJE_ERROR_COMPRA.mes_cerrado_usar_cierre} (${etiquetaMesCorta(cerrado)} ya está en el stock cargado.)`, ESTADO_HTTP_ERROR_COMPRA.mes_cerrado_usar_cierre, "mes_cerrado_usar_cierre");
+  }
 
   const args = argsRegistrarRecepciones({
     compra_id: id,
@@ -844,43 +857,6 @@ export async function editarOcCompra(d: Db, usuario: UsuarioCompras, id: string,
   if (compra.error) return fallaDb(compra.error, "compras: leer la OC guardada");
   if (!compra.data) return noEncontrada();
   return listo({ compra: { id: compra.data.id, numero: compra.data.numero, numero_oc: compra.data.numero_oc }, avisos: avisosDeOc(r.numero_oc, r.avisos) });
-}
-
-// ─── «Aceptar sugerencia»: la parte de compras ───
-
-export type PertenenciaEntrega = { compra_id: string; tipo: TipoLinea };
-
-/**
- * Pertenencia del pedido: la línea existe y la entrega es de esa línea; la compra se deriva de la línea. Si no, `404 no_pertenece`
- * (nunca se dice cuál de las dos falló). Devuelve el tipo de la línea para que quien llama decida si es un lote.
- */
-export async function pertenenciaDeEntrega(d: Db, lineaId: string, entregaId: string): Promise<Salida<PertenenciaEntrega>> {
-  const r = await leerLineaYEntrega(d, lineaId, entregaId);
-  if (r.error) return fallaDb(r.error, "compras: comprobar la línea y la entrega");
-  if (!r.data || !r.data.entrega) return respuestaDeError(errorDeMotivo("no_pertenece"));
-  return listo({ compra_id: r.data.linea.compra_id, tipo: elegir(TIPOS_LINEA, r.data.linea.tipo, "especifica") });
-}
-
-/**
- * Registra la recepción que propone la sugerencia aceptada (`recibida_periodo = X`, fecha = último día de X, `origen = 'sugerencia'`,
- * a nombre de quien acepta) con `registrar_recepciones`; el evento lleva «sugerencia de conciliación oct-2026» como motivo.
- */
-export async function registrarSugerenciaAceptada(
-  d: Db,
-  usuario: UsuarioCompras,
-  p: { compra_id: string; linea_id: string; periodo: Mes; unidades: number; revision: number },
-  flujo?: ProveedorDeFlujo
-): Promise<Salida<CompraApi>> {
-  const previa = await cargarParaEscribir(d, p.compra_id);
-  if (previa.respuesta) return falla(previa.respuesta);
-  const { recepcion, motivo } = recepcionDeSugerencia({ linea_id: p.linea_id, periodo: p.periodo, unidades: p.unidades });
-  const rechazo = validarRecepciones(modeloDeDatos(previa.data), p.revision, [recepcion]);
-  if (rechazo) return respuestaDeError(errorDeMotivo(rechazo.motivo), rechazo.detalle);
-
-  const args = argsRegistrarRecepciones({ compra_id: p.compra_id, revision: p.revision, recepciones: [recepcion], actor: actorDe(usuario), motivo });
-  const r = resultadoDeRpc(await rpcRegistrarRecepciones(d, args), "compras: aceptar la sugerencia");
-  if (r.respuesta) return falla(r.respuesta);
-  return leerCompra(d, usuario, p.compra_id, flujo);
 }
 
 // ─── Importador de carga inicial ───

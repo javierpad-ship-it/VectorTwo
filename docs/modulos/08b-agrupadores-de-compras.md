@@ -47,6 +47,8 @@
 
 ### 0.2 Entregas
 
+> **Cambio de 2026-12-04 (ficha [08e](08e-cierre-de-llegadas.md)):** el vínculo recepción–asignación, `pendientesPorEntrega` que lo respeta (§3.7) y la subida de `VERSION_METODO_FLUJO` de 3 a 4 pasan a la 08e, junto con «Cerrar llegada» (sin mover stock) para lo vencido respecto de `k'`. 08b-2 queda solo con «Recibir embarque» con fecha real en meses abiertos, «Registrar otra llegada» y «Volver a en tránsito».
+
 | Entrega | Qué trae | Migración | Requiere |
 |---|---|---|---|
 | **08b-1** | Viajes, embarques y paquetes (alta, edición, estados y códigos `aamm##`), **asignación** de compras a viajes y de entregas a embarques y paquetes, **alinear y mover fechas** de salida y de llegada, puerto real del embarque, **comprador responsable**, **viaje activo**, pestaña Sin agrupador, **importador de agrupadores** con su plantilla (§3.11), columnas `VIAJE`, `EMBARQUE` y `PAQUETE` del importador de compras, Excel. **El flujo no cambia de método** (sigue leyendo las mismas entregas) | `00B1` (todas las tablas y columnas, también `compra_linea_recepciones.asignacion_id`, que usará 08b-2; funciones de 08b-1, incluida `importar_agrupadores`) | `0.13.0` validada; **en serie con la E1 de 08c** (comparten `nav.ts`, `src/lib/compras/tipos-api.ts` y `src/components/compras/**`) |
@@ -370,6 +372,8 @@ Por cada ítem:
 - Nunca se ejecuta sola y nunca se reintenta (§3).
 
 ### 3.7 Pendientes (08b-2)
+
+> Se construye en la ficha [08e](08e-cierre-de-llegadas.md) §3.6, con un añadido: las recepciones dirigidas a la parte suelta de una entrega (`compra_linea_recepciones.entrega_id`).
 
 - **`pendientesPorEntrega`** (`src/lib/compras/pendientes.ts`): `RecepcionParaPendientes` gana `entrega_id?: string` (lo deriva `consultas.ts` de `asignacion_id → asignación.entrega_id`). **Las recepciones vinculadas consumen primero su entrega**; las demás siguen FIFO, como hoy, sobre lo libre. **Sin recepciones vinculadas el resultado es idéntico** (regresión con todos los casos de M8). `VERSION_METODO_FLUJO` sube de 3 a 4.
 - **`pendientesPorAsignacion`**: dentro de una entrega, primero las recepciones vinculadas de cada asignación. Después lo no vinculado, en orden `(periodo_llegada, código del embarque, código del paquete)`, **rotulado como estimación**. Lo «sin embarque» va al final. Lo cancelado se descuenta en orden inverso.

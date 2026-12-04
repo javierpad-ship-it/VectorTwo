@@ -339,13 +339,13 @@ describe("R-11: «Sin embarque» = lo sin asignar de compras confirmadas, con la
 
   it("sinEmbarque: solo confirmadas, cuántas compras y por mes ordenado; coincide con la suma de entregasSinAsignar de las confirmadas", () => {
     const s = sinEmbarque(entrada);
-    expect(s).toEqual({ por_ingresar: 153, compras: 2, por_mes: [{ mes: "2026-11", unidades: 153 }] });
+    expect(s).toEqual({ por_ingresar: 153, compras: 2, por_mes: [{ mes: "2026-11", unidades: 153 }], compras_vencidas: 0, unidades_vencidas: 0 });
     const confirmadas = new Set(entrada.compras.filter((c) => c.estado === "confirmada").map((c) => c.id));
     expect(s.por_ingresar).toBe(entregasSinAsignar(entrada).filter((x) => confirmadas.has(x.compra_id)).reduce((t, x) => t + x.sin_asignar, 0));
   });
 
   it("sin nada sin asignar: 0, 0 compras y sin meses", () => {
-    expect(sinEmbarque({ compras: [], lineas: [], entregas: [], asignaciones: [] })).toEqual({ por_ingresar: 0, compras: 0, por_mes: [] });
+    expect(sinEmbarque({ compras: [], lineas: [], entregas: [], asignaciones: [] })).toEqual({ por_ingresar: 0, compras: 0, por_mes: [], compras_vencidas: 0, unidades_vencidas: 0 });
   });
 
   it("varios meses quedan ordenados", () => {

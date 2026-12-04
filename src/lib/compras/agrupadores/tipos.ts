@@ -82,8 +82,31 @@ export const ACCIONES_AGRUPADOR_EVENTO = [
   // 08f (§3.2): validación de un embarque contra «Por recibir» (`embarque_validar`, `embarque_quitar_validacion`).
   "validar",
   "quitar_validacion",
+  // 08e (§3.3): cerrar sin mover stock un embarque o un paquete vencido, y deshacer ese cierre.
+  "cerrar_llegada",
+  "deshacer_cierre",
 ] as const;
 export type AccionAgrupadorEvento = (typeof ACCIONES_AGRUPADOR_EVENTO)[number];
+
+/**
+ * Unidad de decisión de un cierre sin mover stock (08e §2, §3.1; `compra_cierres_llegada.tipo`, catálogo en zod): un embarque entero (todo su
+ * vencido), un paquete (solo el suyo) o una compra sin embarque (sus partes sueltas vencidas). Nunca una línea de producto.
+ */
+export const TIPOS_CIERRE = ["embarque", "paquete", "compra"] as const;
+export type TipoCierre = (typeof TIPOS_CIERRE)[number];
+
+/** Cierres por «Cerrar seleccionados» (y tope de `cerrar_llegadas`: `demasiados_grupos`). */
+export const MAX_GRUPOS_CIERRE = 50;
+/** Nota opcional de un cierre (`check` ≤ 200). */
+export const MAX_NOTA_CIERRE = 200;
+/** Motivo obligatorio de deshacer un cierre y de reprogramar (1–300). */
+export const MAX_MOTIVO_CIERRE = 300;
+/**
+ * «Cerradas recientemente»: ventana en días y tope de filas que viajan a la pantalla (08e §4.2, §5.4). El tope es una red de seguridad muy por
+ * encima del volumen esperado; si se alcanza, `LlegadasApi.cierres_truncado` lo dice para que la pantalla avise.
+ */
+export const DIAS_CIERRES_RECIENTES = 60;
+export const MAX_CIERRES_RECIENTES = 1000;
 
 /** Cuerpo de `POST …/estado` (`cambiarEstadoSchema`). */
 export const ACCIONES_ESTADO = ["cerrar", "reabrir", "cancelar", "en_transito", "volver_a_planificado"] as const;
@@ -200,6 +223,17 @@ export const MOTIVOS_FUNCION_AGRUPADOR = [
   // 08f (§3.2, §4.3): validación de un embarque.
   "validacion_cambio",
   "sin_validacion",
+  // 08e (§3.5, §4.2): cerrar sin mover stock, deshacer el cierre y reprogramar lo vencido.
+  "periodo_cambio",
+  "no_vencida",
+  "sin_vencido",
+  "sigue_vencida",
+  "fechas_incoherentes",
+  "demasiados_grupos",
+  "ya_revertido",
+  "cierre_modificado",
+  "llegada_antes_de_compra",
+  "conflicto_reintentar",
 ] as const;
 export type MotivoFuncionAgrupador = (typeof MOTIVOS_FUNCION_AGRUPADOR)[number];
 

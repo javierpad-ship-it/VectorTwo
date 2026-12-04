@@ -62,7 +62,8 @@ describe("estructura de las tres pantallas", () => {
     const detalle = fuente("src/components/compras/detalle-compra.tsx");
     expect(detalle).toContain("const puedeRecibir = puedeEscribir && compra.puede.recibir");
     expect(detalle).toContain("puedeEscribir && compra.puede.cancelar");
-    expect(fuente("src/components/compras/pestana-conciliacion.tsx")).toContain("s.boton && puedeEscribir");
+    // 08e: la Conciliación ya no escribe (sin «Aceptar sugerencia»), así que no tiene permisos que ocultar.
+    expect(fuente("src/components/compras/pestana-conciliacion.tsx")).not.toContain("puedeEscribir");
   });
 
   it("el rol llega al panel de Huecos solo para decidir «Mis líneas»: es un filtro, nunca un permiso", () => {
@@ -82,9 +83,11 @@ describe("datos, kit de UI y errores", () => {
 
   it("los hooks hablan con las rutas del contrato de T0", () => {
     const flujo = sinComentarios(fuente("src/lib/flujo/use-flujo.ts"));
-    for (const r of ["/api/flujo${", "/api/flujo/huecos", "/api/flujo/fila", "/api/flujo/conciliacion${", "/api/flujo/parametros", "/api/flujo/conciliacion/aceptar"]) expect(flujo, r).toContain(r);
+    for (const r of ["/api/flujo${", "/api/flujo/huecos", "/api/flujo/fila", "/api/flujo/conciliacion${", "/api/flujo/parametros"]) expect(flujo, r).toContain(r);
     expect(flujo).toContain("api.put<ParametrosFlujoApi>(URL_PARAMETROS");
-    expect(flujo).toContain("api.post<RespuestaAceptarApi>(URL_ACEPTAR_SUGERENCIA");
+    // 08e (R-23): «Aceptar sugerencia» se retiró: el hook ya no habla con esa ruta.
+    expect(flujo).not.toContain("/api/flujo/conciliacion/aceptar");
+    expect(flujo).not.toMatch(/URL_ACEPTAR_SUGERENCIA|aceptarSugerencia|RespuestaAceptarApi/);
     const compras = sinComentarios(fuente("src/lib/compras/use-compras.ts"));
     for (const r of ["/api/compras", "/api/compras/${id}", "/api/compras/proveedores", "/api/compras/importar", "/recibir", "/recepciones/${recepcionId}?revision=${revision}", "/cancelar", "/historial"]) expect(compras, r).toContain(r);
     expect(compras).toContain("api.post<CompraApi>(`${urlCompra(compraId)}/recibir`");
@@ -93,11 +96,29 @@ describe("datos, kit de UI y errores", () => {
     expect(compras).toContain("useColeccion<ProveedorApi>(URL_PROVEEDORES)");
   });
 
-  it("«Aceptar sugerencia» manda la `revision` que trae la sugerencia: no se lee la compra antes", () => {
+  it("08e (R-23, decisión 254): la Conciliación queda de lectura, sin «Aceptar sugerencia», y enlaza a «Por cerrar»", () => {
     const flujo = sinComentarios(fuente("src/app/(app)/compras/flujo/flujo-panel.tsx"));
-    expect(flujo).toContain("s.revision");
-    expect(flujo).not.toContain("leerCompra");
-    expect(sinComentarios(fuente("src/lib/compras/use-compras.ts"))).not.toContain("leerCompra");
+    expect(flujo).not.toMatch(/aceptar|Aceptar/);
+    const pestana = sinComentarios(fuente("src/components/compras/pestana-conciliacion.tsx"));
+    expect(pestana).not.toMatch(/Aceptar sugerencia|onAceptar|<Button/);
+    expect(pestana).toContain("Para cerrar o reprogramar llegadas vencidas, usa");
+    expect(pestana).toContain("Viajes y embarques › Por cerrar");
+    expect(pestana).toContain("href={RUTA_POR_CERRAR}");
+    // Ningún archivo de src/ llama a la ruta retirada.
+    for (const f of [...ARCHIVOS, "src/lib/flujo/esquemas.ts", "src/lib/flujo/tipos-api.ts"]) {
+      expect(sinComentarios(fuente(f)), f).not.toContain("/api/flujo/conciliacion/aceptar");
+      expect(sinComentarios(fuente(f)), f).not.toMatch(/aceptarSugerenciaSchema|AceptarSugerenciaCuerpo|CodigoErrorAceptar/);
+    }
+  });
+
+  it("08e (R-21): el aviso «Por confirmar» ya no existe; Huecos, Flujo mensual, Compras y Viajes y embarques muestran la alerta de llegadas vencidas solo a admin y planner", () => {
+    for (const f of ARCHIVOS) expect(sinComentarios(fuente(f)), f).not.toMatch(/AvisoPorConfirmar|aviso-por-confirmar/);
+    expect(() => fuente("src/components/compras/aviso-por-confirmar.tsx")).toThrow();
+    expect(sinComentarios(fuente("src/app/(app)/compras/huecos-panel.tsx"))).toContain("{puedeCerrarLlegadas(rol) && <AvisoLlegadasVencidas />}");
+    expect(sinComentarios(fuente("src/app/(app)/compras/flujo/flujo-panel.tsx"))).toContain("{puedeEscribir && <AvisoLlegadasVencidas />}");
+    expect(sinComentarios(fuente("src/app/(app)/compras/registro/registro-panel.tsx"))).toContain("{puedeEscribir && <AvisoLlegadasVencidas />}");
+    expect(sinComentarios(fuente("src/app/(app)/compras/agrupadores/agrupadores-panel.tsx"))).toContain("useResumenLlegadas(puedeCerrarLlegadas(rol))");
+    expect(sinComentarios(fuente("src/app/(app)/page.tsx"))).toContain('r.estado === "ok" && puedeCerrarLlegadas(r.rol) && <AvisoLlegadasVencidas />');
   });
 
   it("Excel: Flujo y Compras usan las hojas de `lib/flujo/excel.ts` y la descarga del navegador, sin import estático de xlsx", () => {
@@ -118,10 +139,9 @@ describe("datos, kit de UI y errores", () => {
     }
   });
 
-  it("lo destructivo pide confirm: quitar un ingreso, cancelar, aceptar una sugerencia y aplicar la importación", () => {
+  it("lo destructivo pide confirm: quitar un ingreso, cancelar y aplicar la importación", () => {
     expect(fuente("src/app/(app)/compras/registro/registro-panel.tsx")).toMatch(/confirm\(textoConfirmarQuitar\(/);
     expect(fuente("src/components/compras/dialogo-cancelar.tsx")).toMatch(/confirm\(textoConfirmarCancelar\(/);
-    expect(fuente("src/app/(app)/compras/flujo/flujo-panel.tsx")).toMatch(/confirm\(`Confirmar \$\{resumenIngreso\(/);
     expect(fuente("src/components/compras/use-importar-compras.ts")).toMatch(/confirm\(confirmarAplicar\(/);
   });
 
@@ -140,9 +160,6 @@ describe("datos, kit de UI y errores", () => {
     const flujo = fuente("src/app/(app)/compras/flujo/flujo-panel.tsx");
     expect(flujo).toContain("<Alert");
     expect(flujo).toMatch(/await recargarTodo\(\)/);
-    // «Aceptar sugerencia» no se ejecuta sola y su botón queda desactivado mientras la petición está en vuelo.
-    expect(fuente("src/components/compras/pestana-conciliacion.tsx")).toContain("disabled={ocupada}");
-    expect(flujo).toContain("setAceptando(s.entrega_id)");
   });
 
   it("los formularios son accesibles: etiquetas con Field, errores con role=alert (el Alert) y grupos de chips rotulados", () => {

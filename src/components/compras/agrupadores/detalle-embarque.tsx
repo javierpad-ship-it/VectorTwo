@@ -41,6 +41,7 @@ import { textoAvisoDetalle, puedeCerrarOCancelar, textoCostoMonedas, textoFecha,
 import { lotesAlBarrer } from "./vista-barrer";
 import { fechaCorta } from "./vista-fechas";
 import { pideRelectura, textoErrorAccion } from "./vista-errores";
+import { TEXTO_PAQUETE_CERRADO, textoEmbarqueCerrado } from "./vista-por-cerrar";
 
 type Dialogo =
   | { tipo: "editar" }
@@ -81,7 +82,8 @@ export function mensajeDeMovimiento(texto: string, r: RespuestaMovimientoApi): M
  * asignaciones (las históricas, atenuadas); la línea de tiempo con sus cinco hitos; y el historial. Acciones de los tres roles: Editar, Cambiar fechas, Fijar ingreso de un paquete, marcar en tránsito
  * o volver a planificado, Nuevo paquete, Agregar compras, Programar lo al barrer (si hay lotes al barrer), Quitar del embarque, Mover a paquete (con unidades) y Pasar pendientes. Solo admin y planner
  * cancelan el embarque o un paquete; los botones se ocultan por rol y la API decide. En un embarque cancelado o recibido solo queda
- * «Quitar del embarque». Recibir un embarque es de la siguiente entrega (08b-2).
+ * «Quitar del embarque». Recibir un embarque es de la siguiente entrega (08b-2). 08e §5.5: un embarque Recibido por un cierre dice «Recibido ·
+ * Cerrado sin mover stock el 04-dic (P)» y cada paquete cerrado lleva la insignia «Cerrado sin mover stock» (se deshacen desde «Por cerrar»).
  */
 export function DetalleEmbarque({
   embarque,
@@ -150,6 +152,8 @@ export function DetalleEmbarque({
   const sinPaquete = embarque.asignaciones.filter((a) => a.paquete_id === null);
   const asignacionesDe = (p: PaqueteApi) => embarque.asignaciones.filter((a) => a.paquete_id === p.id);
   const r = embarque.responsable_efectivo;
+  // 08e §5.5: `cierre` = el cierre vigente que lo dejó en Recibido (la API lo trae; solo se pinta si sigue Recibido).
+  const cierreEmbarque = embarque.estado === "recibido" ? embarque.cierre : null;
 
   return (
     <div className="space-y-5">
@@ -165,6 +169,11 @@ export function DetalleEmbarque({
           </div>
         }
       >
+        {cierreEmbarque && (
+          <p className="mb-3 break-words text-sm text-tinta" data-embarque-cerrado="">
+            <strong>Recibido</strong> · {textoEmbarqueCerrado(cierreEmbarque, hoy)}
+          </p>
+        )}
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-4">
           <Dato titulo="Viaje">
             {embarque.viaje ? (
@@ -316,6 +325,11 @@ export function DetalleEmbarque({
           acciones={
             <div className="flex flex-wrap items-center justify-end gap-1.5">
               <EstadoPaqueteBadge estado={p.estado} />
+              {p.cierre && (
+                <span data-paquete-cerrado="">
+                  <Badge tono="exito">{TEXTO_PAQUETE_CERRADO}</Badge>
+                </span>
+              )}
               {enCurso && p.estado === "abierto" && (
                 <>
                   <Button tamano="sm" variante="fantasma" onClick={() => setDialogo({ tipo: "paquete-editar", paquete: p })}>

@@ -8,9 +8,8 @@ import { huellaFlujo } from "@/lib/marcas-barrer/huellas";
 import { leerRepartosVigentes } from "@/lib/marcas-barrer/servicio";
 import { temporadasDeVersion } from "@/lib/marcas-barrer/reglas";
 import { leerCerradaParaFlujo, type CerradaParaFlujo } from "@/lib/proyeccion/servicio";
-import { falla, fallaDb, fallaMensaje, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
+import { falla, fallaDb, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { hoyLima } from "@/lib/tiendas/estado";
-import { ESTADO_HTTP_ERROR_COMPRA } from "@/lib/compras/tipos-api";
 import type { CompraRegistro, DestinoCompra, EntregaRegistro, LineaRegistro, Mes, RecepcionRegistro, RepartoRegistro, TipoLinea } from "@/lib/compras/tipos";
 import { cacheResultado, cacheStock, contar, lecturaCacheada, type CacheLectura } from "./cache";
 import { guardarParametrosDb, leerConfiguracion, leerHuellaBase, leerParametrosDb, leerRegistrosCompras, leerStockFlujo, type ConfiguracionLeida, type ParametrosDb } from "./consultas";
@@ -19,9 +18,7 @@ import { claveDeFila, mesesEntre, planHorizonte, sumarMes, type ClaveFila, type 
 import { clavesCache, huellaCalculoFlujo, type ClavesCache } from "./huella";
 import { extenderDemanda, fueraDeRango, imi, vpm } from "./imi";
 import type { ResolverMarcas } from "./ingresos";
-import { validarAceptacion } from "./conciliacion";
 import {
-  aConciliacionFilaApi,
   aFilaDetalleApi,
   aFilaListaApi,
   armarHuecosApi,
@@ -648,52 +645,7 @@ export async function leerConciliacion(d: Db, perfilId: string, q: ConciliacionQ
   return listo({ ...conciliacion, filas: conciliacion.filas.map((x) => conRevision(f, x)) });
 }
 
-// ─── «Aceptar sugerencia» (la parte del flujo; §0.5) ───
-
-export type PedidoAceptar = { periodo: Mes; linea_id: string; entrega_id: string; unidades: number };
-
-/**
- * Recalcula la sugerencia de la fila de esa entrega con los datos de hoy (caché por huella) y la valida contra lo pedido (regla 23):
- * sin sugerencia para esa entrega en ese periodo o proponiendo menos → `409 sugerencia_vencida`; una sugerencia de lote (sin botón en
- * `0.13.0`) → `409 tipo_no_disponible`; más unidades de las que le faltan a la entrega → `409 excede_pendiente`. La pertenencia (línea
- * de la compra, entrega de la línea) la comprobó antes quien llama.
- */
-export async function validarSugerenciaVigente(d: Db, pedido: PedidoAceptar): Promise<Salida<{ sugerencia: SugerenciaApi; clave: string }>> {
-  const calculado = await obtenerFlujo(d);
-  if (calculado.respuesta) return falla(calculado.respuesta);
-  const f = calculado.data;
-  const filas = f.resultado.filas.filter((x) => x.entregas.some((c) => c.linea_id === pedido.linea_id && c.entrega_id === pedido.entrega_id));
-  const vigente = filas.find((x) => x.conciliacion.some((m) => m.periodo === pedido.periodo && m.sugerencias.some((s) => s.entrega_id === pedido.entrega_id)));
-  if (!vigente) return errorFlujo("sugerencia_vencida");
-
-  const candidata = vigente.entregas.find((c) => c.entrega_id === pedido.entrega_id);
-  if (candidata && pedido.unidades > candidata.pendiente) {
-    return fallaMensaje(
-      `A esa entrega le faltan ${Math.round(candidata.pendiente)} u por ingresar y se pidieron ${pedido.unidades}.`,
-      ESTADO_HTTP_ERROR_COMPRA.excede_pendiente,
-      "excede_pendiente"
-    );
-  }
-  const delMes = vigente.conciliacion.find((m) => m.periodo === pedido.periodo)?.sugerencias ?? [];
-  const v = validarAceptacion(delMes, pedido);
-  if (!v.ok) return errorFlujo(v.motivo);
-  return listo({ sugerencia: v.sugerencia, clave: vigente.clave });
-}
-
-/**
- * La fila de conciliación (la completa, no la de una marca) de la fila de `clave` en `periodo`, recalculada con los datos de hoy:
- * así la diferencia baja sin recargar todo. Se llama DESPUÉS de escribir la recepción (la huella cambió: solo se releen las compras).
- */
-export async function conciliacionDeFila(d: Db, perfilId: string, clave: string, periodo: Mes): Promise<Salida<ConciliacionFilaApi>> {
-  const calculado = await obtenerFlujo(d);
-  if (calculado.respuesta) return falla(calculado.respuesta);
-  const f = calculado.data;
-  const fila = f.por_clave.get(clave);
-  if (!fila) return errorFlujo("fila_no_encontrada");
-  const api = aConciliacionFilaApi(conMia(f, fila, combinacionesDe(f, perfilId)), periodo, f.configuracion.nombres);
-  if (api.length === 0) return errorFlujo("sin_mes");
-  return listo(conRevision(f, api[0]));
-}
+// «Aceptar sugerencia» (`validarSugerenciaVigente`, `conciliacionDeFila`) se retiró en 08e (decisión 246): la Conciliación queda de lectura.
 
 // ─── Lo que las compras necesitan del flujo ───
 

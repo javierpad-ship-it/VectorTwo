@@ -73,6 +73,10 @@ export const MOTIVOS_FUNCION_EXTRA = [
   "proveedor_inexistente",
   "saldo_cerrado",
   "compra_no_borrador",
+  // 08e (0050): `quitar_recepcion` no quita una recepción de cierre.
+  "recepcion_de_cierre",
+  // 08e (0050): `registrar_recepciones` rechaza un ingreso sin cierre en un mes `<= k'` (defensa en SQL del 409 de «Confirmar ingreso»).
+  "mes_cerrado_usar_cierre",
 ] as const;
 export type MotivoFuncionExtra = (typeof MOTIVOS_FUNCION_EXTRA)[number];
 export type MotivoRpcCompra = MotivoFuncionCompra | MotivoFuncionExtra;
@@ -115,6 +119,8 @@ const ERRORES_EXTRA: Record<MotivoFuncionExtra, ErrorDeMotivo> = {
   proveedor_requerido: { status: 400, codigo: "proveedor_requerido", mensaje: "Indica el proveedor de la compra." },
   proveedor_inexistente: { status: 404, codigo: "proveedor", mensaje: "No encontramos ese proveedor." },
   saldo_cerrado: { status: 409, codigo: "saldo_cerrado", mensaje: "Esa compra ya cerró su saldo: no admite líneas nuevas." },
+  recepcion_de_cierre: { status: 409, codigo: "recepcion_de_cierre", mensaje: MENSAJE_ERROR_COMPRA.recepcion_de_cierre },
+  mes_cerrado_usar_cierre: { status: ESTADO_HTTP_ERROR_COMPRA.mes_cerrado_usar_cierre, codigo: "mes_cerrado_usar_cierre", mensaje: MENSAJE_ERROR_COMPRA.mes_cerrado_usar_cierre },
   compra_no_borrador: {
     status: 409,
     codigo: "compra_no_borrador",
@@ -147,6 +153,8 @@ export type RecepcionModelo = {
   unidades: number;
   fecha_recepcion: string;
   origen: OrigenRecepcion;
+  /** 08e: recepción de un cierre sin mover stock (no se quita suelta: `recepcion_de_cierre`). */
+  cierre_id?: string | null;
 };
 
 export type ModeloCompra = {

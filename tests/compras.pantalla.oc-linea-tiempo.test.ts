@@ -193,7 +193,7 @@ describe("detalle de compra: código X, OC y línea de tiempo", () => {
     const base = compra({ numero_oc: "4500012345", linea_de_tiempo: [tramoCalifornia(), tramoSin()] });
     const c: CompraApi = {
       ...base,
-      historial: [{ id: "ev1", linea_id: null, accion: "editar_oc", antes: { numero_oc: null }, despues: { numero_oc: "4500012345" }, motivo: null, resumen: "OC: — → 4500012345", usuario_nombre: "Planner Uno", created_at: "2026-11-05T15:00:00.000Z" }],
+      historial: [{ id: "ev1", linea_id: null, accion: "editar_oc", antes: { numero_oc: null }, despues: { numero_oc: "4500012345" }, motivo: null, resumen: "OC: — → 4500012345", causa: null, usuario_nombre: "Planner Uno", created_at: "2026-11-05T15:00:00.000Z" }],
     };
     const h = detalle(c, { hoy: "2026-11-06" });
     expect(h).toContain("Línea de tiempo");

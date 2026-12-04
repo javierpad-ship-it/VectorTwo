@@ -25,7 +25,6 @@ import {
   mesesConciliables,
   nodosDeArbol,
   opcionesArbol,
-  CODIGOS_QUE_PIDEN_RECARGA,
   filtroExcelFlujo,
   ordenarLista,
   PARAMETROS_FLUJO_VACIOS,
@@ -315,11 +314,6 @@ describe("Flujo: totales por género, mundo y línea y Excel", () => {
     expect(filtroExcelFlujo(p)).toEqual({ genero_id: UUID, mundo_id: undefined, agrupacion_marca_id: UUID2, solo: "exceso", mio: true });
     expect(filtroExcelFlujo({ ...p, solo: "falta" }).solo).toBeUndefined();
     expect(filtroExcelFlujo(PARAMETROS_FLUJO_VACIOS)).toEqual({ genero_id: undefined, mundo_id: undefined, agrupacion_marca_id: undefined, solo: undefined, mio: undefined });
-  });
-
-  it("«Aceptar sugerencia» relee sola cuando lo que mirabas cambió, pero no ante un error de permisos o de datos", () => {
-    for (const c of ["sugerencia_vencida", "compra_cambio", "excede_pendiente", "no_pertenece", "tipo_no_disponible"]) expect(CODIGOS_QUE_PIDEN_RECARGA.has(c), c).toBe(true);
-    expect(CODIGOS_QUE_PIDEN_RECARGA.has("carga_inicial_requerida")).toBe(false);
   });
 
   it("el catálogo con `linea_id` deja los ids de género, mundo y línea en cada fila de la lista", () => {

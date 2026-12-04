@@ -1066,7 +1066,7 @@ function procesarFila(
     if (vencidas.length > 0) {
       avisos.push({
         aviso: "entrega_pasada",
-        detalle: vencidas.map((e) => `${e.periodo}: faltan ${e.pendiente} u`).join("; ") + `. Quedará vencida hasta confirmar su ingreso.`,
+        detalle: vencidas.map((e) => `${e.periodo}: faltan ${e.pendiente} u`).join("; ") + `. Es de un mes ya cargado: al confirmar quedará en Por cerrar.`,
       });
     }
   }

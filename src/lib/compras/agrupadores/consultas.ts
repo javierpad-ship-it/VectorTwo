@@ -26,12 +26,14 @@ export type EventoAgrupadorDb = Tables<"compra_agrupador_eventos">;
 export type RepartoDb = Tables<"compra_linea_repartos">;
 /** 08f: una validación de un embarque contra «Por recibir» (`compra_embarque_validaciones`, 0048). */
 export type ValidacionEmbarqueDb = Tables<"compra_embarque_validaciones">;
+/** Un cierre sin mover stock (08e, `compra_cierres_llegada`). */
+export type CierreLlegadaDb = Tables<"compra_cierres_llegada">;
 
 const COLUMNAS_COMPRA = "id, numero, proveedor_id, origen, estado, fecha_compra, moneda, cancelada_at, revision, viaje_id, numero_oc" as const;
 const COLUMNAS_LINEA =
   "id, compra_id, tipo, genero_mundo_linea_id, equivalencia_id, marca_id, agrupacion_marca_id, tallas, unidades, unidades_recibidas, unidades_canceladas, costo_unitario, destino, tienda_id, alcance, activo, clave_importacion" as const;
 const COLUMNAS_ENTREGA = "id, linea_id, periodo, unidades, origen" as const;
-const COLUMNAS_RECEPCION = "id, linea_id, recibida_periodo, unidades, fecha_recepcion, origen, asignacion_id" as const;
+const COLUMNAS_RECEPCION = "id, linea_id, recibida_periodo, unidades, fecha_recepcion, origen, asignacion_id, entrega_id, cierre_id" as const;
 const COLUMNAS_PERFIL = "id, nombre, email, rol, activo" as const;
 
 export type CompraLigeraDb = Pick<Tables<"compras">, "id" | "numero" | "proveedor_id" | "origen" | "estado" | "fecha_compra" | "moneda" | "cancelada_at" | "revision" | "viaje_id" | "numero_oc">;
@@ -56,7 +58,7 @@ export type LineaLigeraDb = Pick<
   | "clave_importacion"
 >;
 export type EntregaLigeraDb = Pick<Tables<"compra_linea_entregas">, "id" | "linea_id" | "periodo" | "unidades" | "origen">;
-export type RecepcionLigeraDb = Pick<Tables<"compra_linea_recepciones">, "id" | "linea_id" | "recibida_periodo" | "unidades" | "fecha_recepcion" | "origen" | "asignacion_id">;
+export type RecepcionLigeraDb = Pick<Tables<"compra_linea_recepciones">, "id" | "linea_id" | "recibida_periodo" | "unidades" | "fecha_recepcion" | "origen" | "asignacion_id" | "entrega_id" | "cierre_id">;
 export type PerfilDb = Pick<Tables<"perfiles">, "id" | "nombre" | "email" | "rol" | "activo">;
 export type ProveedorLigeroDb = Pick<Tables<"proveedores">, "id" | "nombre"> & { puerto_embarque?: Tables<"proveedores">["puerto_embarque"] };
 
@@ -435,4 +437,47 @@ export function rpcEmbarqueQuitarValidacion(db: Db, a: { embarque_id: string; va
 /** `importar_agrupadores`: aplica el lote del importador en una sola transacción (todo o nada). */
 export function rpcImportarAgrupadores(db: Db, a: { lote: LoteImportarAgrupadores; actor: ActorAgrupador }): Promise<RespuestaRpc> {
   return Promise.resolve(db.rpc("importar_agrupadores", { p_lote: a.lote as unknown as Json, p_actor: a.actor }));
+}
+
+// ─── 08e · Cierres de llegadas vencidas (0050) ───
+
+/**
+ * TODOS los cierres creados desde `desde` (instante ISO), del más reciente al más antiguo (`created_at desc, id desc`), paginando con
+ * `leerTodo` (PostgREST corta en 1 000): dentro de la ventana no hay corte, así que todo cierre de la ventana se puede deshacer. El tope de
+ * lo que viaja a la pantalla lo pone `recortarCierres` (`llegadas.ts`). Incluye los deshechos: «Cerradas en los últimos 60 días» los muestra
+ * con su reversión.
+ */
+export function leerCierresRecientes(db: Db, desde: string): Promise<Resultado<CierreLlegadaDb[]>> {
+  return leerTodo<CierreLlegadaDb>((d, h) =>
+    db.from("compra_cierres_llegada").select("*").gte("created_at", desde).order("created_at", { ascending: false }).order("id", { ascending: false }).range(d, h)
+  );
+}
+
+/** Los cierres VIGENTES (sin deshacer) de un embarque, del más reciente al más antiguo: los rótulos del detalle (§5.5). Una lectura. */
+export function leerCierresVigentesDeEmbarque(db: Db, embarqueId: string): Promise<Resultado<CierreLlegadaDb[]>> {
+  return leerTodo<CierreLlegadaDb>((d, h) =>
+    db
+      .from("compra_cierres_llegada")
+      .select("*")
+      .eq("embarque_id", embarqueId)
+      .is("revertido_at", null)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(d, h)
+  );
+}
+
+/** `cerrar_llegadas` (0050): un cierre o un bloque de hasta 50 grupos, todo o nada. El plan lo arma `llegadas.ts` (`planCerrar`). */
+export function rpcCerrarLlegadas(db: Db, a: { plan: Record<string, unknown>; actor: ActorAgrupador }): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("cerrar_llegadas", { p_plan: a.plan as unknown as Json, p_actor: a.actor }));
+}
+
+/** `deshacer_cierre_llegada` (0050): deshace un cierre entero, con motivo. */
+export function rpcDeshacerCierreLlegada(db: Db, a: { cierre_id: string; motivo: string; actor: ActorAgrupador }): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("deshacer_cierre_llegada", { p_cierre: a.cierre_id, p_motivo: a.motivo, p_actor: a.actor }));
+}
+
+/** `reprogramar_compra_suelta` (0050): lleva las partes sueltas vencidas de una compra a un mes posterior a k'. */
+export function rpcReprogramarCompraSuelta(db: Db, a: { plan: Record<string, unknown>; actor: ActorAgrupador }): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("reprogramar_compra_suelta", { p_plan: a.plan as unknown as Json, p_actor: a.actor }));
 }

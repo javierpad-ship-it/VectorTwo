@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AvisoPorConfirmar } from "../src/components/compras/aviso-por-confirmar";
+import { AvisoLlegadasVencidasVista } from "../src/components/compras/aviso-llegadas";
 import { AvisosFlujo } from "../src/components/compras/avisos-flujo";
 import { DetalleCompra } from "../src/components/compras/detalle-compra";
 import { DetalleFila } from "../src/components/compras/detalle-fila";
@@ -101,18 +101,17 @@ describe("Huecos: tarjeta, sello y medidor", () => {
 describe("avisos de cabecera", () => {
   const { datos } = flujoEjemplo();
 
-  it("«Por confirmar» cuenta las entregas, avisa del posible doble conteo y ofrece Revisar; sin entregas no pinta nada", () => {
-    const h = html(createElement(AvisoPorConfirmar, { resumen: { entregas: 14, unidades: 3400, con_respaldo_entregas: 5, con_respaldo_unidades: 1900 }, mes: "2026-10" }));
-    expect(h).toContain("14 entregas vencidas sin confirmar");
-    expect(h).toContain("3,400 u");
-    expect(h).toContain("oct-2026");
-    expect(h).toContain("En 5 de ellas");
-    expect(h).toContain("posible doble conteo");
-    expect(h).toContain("/compras/flujo?pestana=conciliacion&amp;solo=por_confirmar");
-    expect(html(createElement(AvisoPorConfirmar, { resumen: { entregas: 0, unidades: 0, con_respaldo_entregas: 0, con_respaldo_unidades: 0 } }))).toBe("");
-    const boton = html(createElement(AvisoPorConfirmar, { resumen: { entregas: 1, unidades: 200, con_respaldo_entregas: 0, con_respaldo_unidades: 0 }, onRevisar: noop }));
-    expect(boton).toContain("<button");
-    expect(boton).toContain("1 entrega vencida sin confirmar");
+  it("08e: la alerta de llegadas vencidas empieza con la frase de Javier, da las cifras y enlaza a «Por cerrar»; con 0 o sin resumen no pinta nada", () => {
+    const resumen = { estado: "ok" as const, k_prima: "2026-11", periodo_actual: "2026-12", llegadas: 3, embarques: 2, compras: 1, unidades: 850 };
+    const h = html(createElement(AvisoLlegadasVencidasVista, { resumen }));
+    expect(h).toContain("<strong class=\"block\">Tienes paquetes con fecha de llegada previa al periodo actual sin confirmar.</strong>");
+    expect(h).toContain("3 llegadas con ingreso anterior a diciembre 2026 (2 embarques y 1 compra sin embarque · 850 u)");
+    expect(h).toContain("El stock está cargado hasta noviembre 2026");
+    expect(h).toContain('href="/compras/agrupadores?pestana=por-cerrar"');
+    expect(html(createElement(AvisoLlegadasVencidasVista, { resumen: { ...resumen, llegadas: 0, embarques: 0, compras: 0, unidades: 0 } }))).toBe("");
+    expect(html(createElement(AvisoLlegadasVencidasVista, { resumen: { estado: "no_disponible" } }))).toBe("");
+    expect(html(createElement(AvisoLlegadasVencidasVista, { resumen: null }))).toBe("");
+    expect(html(createElement(AvisoLlegadasVencidasVista, { resumen, onRevisar: noop }))).toContain("<button");
   });
 
   it("los avisos con cifras salen en castellano y `entregas_sin_confirmar` no se repite aquí", () => {
@@ -241,39 +240,28 @@ describe("Flujo mensual: la lista de filas", () => {
   });
 });
 
-describe("Conciliación (caso 9b)", () => {
+describe("Conciliación (caso 9b), de solo lectura desde 08e", () => {
   const datos = conciliacionEjemplo();
-  const props = { datos, cargando: false, periodo: "2026-09", meses: ["2026-09", "2026-08"], onPeriodo: noop, aceptando: null, onAceptar: noop };
+  const props = { datos, cargando: false, periodo: "2026-09", meses: ["2026-09", "2026-08"], onPeriodo: noop };
 
-  it("el planner ve «Aceptar sugerencia» con el mes y las unidades; el comprador ve la sugerencia sin botón y con «Ver compra»", () => {
-    const planner = html(createElement(PestanaConciliacion, { ...props, puedeEscribir: true }));
-    expect(planner).toContain("Aceptar sugerencia: 500 u en set-26");
-    expect(planner).toContain("C-000009");
-    expect(planner).toContain("vencida");
-    const comprador = html(createElement(PestanaConciliacion, { ...props, puedeEscribir: false }));
-    expect(comprador).not.toContain("Aceptar sugerencia");
-    expect(comprador).toContain("Ver compra");
+  it("muestra la sugerencia sin botón «Aceptar» y enlaza a «Por cerrar» (R-23)", () => {
+    const h = html(createElement(PestanaConciliacion, props));
+    expect(h).not.toContain("Aceptar sugerencia");
+    expect(h).not.toContain("<button");
+    expect(h).toContain("C-000009");
+    expect(h).toContain("vencida");
+    expect(h).toContain("Para cerrar o reprogramar llegadas vencidas, usa");
+    expect(h).toContain("Viajes y embarques › Por cerrar");
+    expect(h).toContain('href="/compras/agrupadores?pestana=por-cerrar"');
   });
 
   it("la diferencia dice sin registrar o sin respaldo, el directo observado se compara con la regla y hay totales y avisos del mes", () => {
-    const h = html(createElement(PestanaConciliacion, { ...props, puedeEscribir: true }));
+    const h = html(createElement(PestanaConciliacion, props));
     for (const t of ["+120 sin registrar", "+500 sin registrar", "sin respaldo", "de la cual JOHN HOLDEN", "directo observado 80 %", "regla: 80 %", "Totales", "Avisos del mes", "2 filas sin el stock del mes anterior", "Conciliación de ingresos de set-2026", "Mes conciliado"]) expect(h, t).toContain(t);
   });
 
-  it("el botón se desactiva mientras una sugerencia se está aceptando", () => {
-    const entrega = datos.filas.flatMap((f) => f.sugerencias)[0].entrega_id;
-    const h = html(createElement(PestanaConciliacion, { ...props, puedeEscribir: true, aceptando: entrega }));
-    expect(h).toContain("Aceptando…");
-    expect(h).toMatch(/<button[^>]*disabled[^>]*>Aceptando…/);
-  });
-
-  it("un lote no ofrece el botón en 0.13.0 y manda a la compra; sin mes anterior publicado, lo explica", () => {
-    const lote = conciliacionEjemplo();
-    lote.filas.forEach((f) => f.sugerencias.forEach((s) => (s.boton = false)));
-    const h = html(createElement(PestanaConciliacion, { ...props, datos: lote, puedeEscribir: true }));
-    expect(h).not.toContain("Aceptar sugerencia");
-    expect(h).toContain("toca varias filas");
-    const sinMes = html(createElement(PestanaConciliacion, { ...props, datos: { ...datos, mes_anterior_publicado: false, filas: [] }, puedeEscribir: true }));
+  it("sin mes anterior publicado, lo explica", () => {
+    const sinMes = html(createElement(PestanaConciliacion, { ...props, datos: { ...datos, mes_anterior_publicado: false, filas: [] } }));
     expect(sinMes).toContain("no está publicado");
     expect(sinMes).toContain("Ninguna fila con estos filtros");
   });
@@ -348,10 +336,18 @@ describe("diálogos", () => {
   const linea = compra.lineas[0];
 
   it("Confirmar ingreso: el mes sugerido por la conciliación, las unidades sugeridas, la fecha y el efecto en el flujo", () => {
-    const h = html(createElement(DialogoIngreso, { compra, linea, numeroLinea: 1, entrega: linea.entregas[0], kPrima: "2026-09", hoyFecha: "2026-10-27", onGuardado: noop, onRecargar: async () => {}, onCerrar: noop }));
-    for (const t of ["Confirmar ingreso · C-000009, línea 1", "Sugerido por la conciliación", 'value="500"', "2026-09-30", "ya está publicado", "Vas a confirmar 500 u de C-000009, línea 1, como ingresadas en set-2026, a tu nombre"]) expect(h, t).toContain(t);
+    // Sin k' (sin mes cargado) se ofrece el mes sugerido aunque sea anterior.
+    const h = html(createElement(DialogoIngreso, { compra, linea, numeroLinea: 1, entrega: linea.entregas[0], kPrima: null, hoyFecha: "2026-10-27", onGuardado: noop, onRecargar: async () => {}, onCerrar: noop }));
+    for (const t of ["Confirmar ingreso · C-000009, línea 1", "Sugerido por la conciliación", 'value="500"', "2026-09-30", "Vas a confirmar 500 u de C-000009, línea 1, como ingresadas en set-2026, a tu nombre"]) expect(h, t).toContain(t);
     expect(h).toMatch(/<option value="2026-09" selected/);
     expect(h).toContain("Confirmar ingreso</button>");
+  });
+
+  it("08e (R-22, decisión 253): con un mes cargado, «Confirmar ingreso» solo ofrece meses posteriores a k'", () => {
+    const h = html(createElement(DialogoIngreso, { compra, linea, numeroLinea: 1, entrega: linea.entregas[0], kPrima: "2026-09", hoyFecha: "2026-10-27", onGuardado: noop, onRecargar: async () => {}, onCerrar: noop }));
+    expect(h).not.toContain('value="2026-09"');
+    expect(h).toMatch(/<option value="2026-10" selected/);
+    expect(h).toContain("suman al flujo en ese mes");
   });
 
   it("Confirmar ingreso de una entrega futura propone el mes en curso y dice que suma al flujo", () => {

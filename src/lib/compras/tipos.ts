@@ -41,7 +41,11 @@ export const TIPOS_LINEA_DISPONIBLES: readonly TipoLinea[] = ["especifica", "bar
 export const ORIGENES_ENTREGA = ["manual", "estacionalidad", "importada", ORIGEN_ENTREGA_EMBARQUE] as const;
 export type OrigenEntrega = (typeof ORIGENES_ENTREGA)[number];
 
-export const ORIGENES_RECEPCION = ["manual", "sugerencia", "importada"] as const;
+/**
+ * `cierre` (08e, decisión 249): recepción que escribe `cerrar_llegadas` al cerrar sin mover stock un embarque, un paquete o una compra sin
+ * embarque; siempre DIRIGIDA (`entrega_id`) y con `cierre_id`. Se conserva `sugerencia`: hay recepciones guardadas con ese origen.
+ */
+export const ORIGENES_RECEPCION = ["manual", "sugerencia", "importada", "cierre"] as const;
 export type OrigenRecepcion = (typeof ORIGENES_RECEPCION)[number];
 
 export const ACCIONES_EVENTO = [
@@ -60,6 +64,10 @@ export const ACCIONES_EVENTO = [
   "editar_oc",
   // Ficha 08b (§2.7): asignar viaje, asignar o mover entregas de un embarque y (08b-2) recibir un embarque.
   ...ACCIONES_EVENTO_COMPRA_AGRUPADORES,
+  // Ficha 08e (§3.3): cerrar sin mover stock, deshacer ese cierre y reprogramar una compra sin embarque.
+  "cerrar_llegada",
+  "deshacer_cierre",
+  "reprogramar_suelta",
 ] as const;
 export type AccionEvento = (typeof ACCIONES_EVENTO)[number];
 
@@ -166,13 +174,22 @@ export type RecepcionRegistro = {
   unidades: number;
   fecha_recepcion: string;
   origen: OrigenRecepcion;
+  /**
+   * 08e (recepción DIRIGIDA): la entrega a la que pertenece. Sola = la parte suelta (sin embarque) de esa entrega; con `asignacion_id`, esa
+   * asignación. Ausente o nula = heredada (FIFO al leer, como siempre).
+   */
+  entrega_id?: string | null;
+  asignacion_id?: string | null;
+  /** 08e: el cierre sin mover stock que la escribió (`compra_cierres_llegada`); no se quita suelta. */
+  cierre_id?: string | null;
 };
 
 // ─── Pendientes por entrega (compras/pendientes.ts) ───
 
 export type LineaParaPendientes = { unidades: number; unidades_canceladas: number };
 export type EntregaParaPendientes = { id: string; periodo: Mes; unidades: number };
-export type RecepcionParaPendientes = { id: string; recibida_periodo: Mes; unidades: number; fecha_recepcion?: string };
+/** `entrega_id` (08e): recepción dirigida a esa entrega; consume primero su entrega (`pendientesPorEntrega` v4). Ausente o nula = heredada (FIFO). */
+export type RecepcionParaPendientes = { id: string; recibida_periodo: Mes; unidades: number; fecha_recepcion?: string; entrega_id?: string | null };
 
 export type EntregaConPendiente = {
   id: string;

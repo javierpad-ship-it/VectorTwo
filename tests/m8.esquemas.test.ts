@@ -9,7 +9,6 @@ import {
   recibirSchema,
 } from "@/lib/compras/esquemas";
 import {
-  aceptarSugerenciaSchema,
   conciliacionQuerySchema,
   filaQuerySchema,
   flujoQuerySchema,
@@ -18,7 +17,7 @@ import {
 import { TEMPORADAS_DEFECTO } from "@/lib/marcas-barrer/tipos-api";
 import { filasImportacionEjemplo, filasMezclaEjemplo } from "./compras.fixture";
 
-/** Esquemas de T0 (ficha 08, `0.13.0`): recibir, quitar recepción, cancelar, aceptar sugerencia, importar y parámetros. */
+/** Esquemas de T0 (ficha 08, `0.13.0`): recibir, quitar recepción, cancelar, importar y parámetros («aceptar sugerencia» se retiró en 08e). */
 
 const U1 = "a0000000-0000-4000-8000-000000000001";
 const U2 = "a0000000-0000-4000-8000-000000000002";
@@ -90,21 +89,10 @@ describe("cancelarSchema", () => {
   });
 });
 
-describe("aceptarSugerenciaSchema", () => {
-  const valido = { periodo: "2026-09", linea_id: U1, entrega_id: U2, unidades: 500, revision: 1 };
-
-  it("acepta el cuerpo de la ficha (sin huella)", () => {
-    expect(aceptarSugerenciaSchema.parse(valido)).toEqual(valido);
-  });
-  it("normaliza aaaa-mm-01 a aaaa-mm", () => {
-    expect(aceptarSugerenciaSchema.parse({ ...valido, periodo: "2026-09-01" }).periodo).toBe("2026-09");
-  });
-  it("rechaza unidades ≤ 0, ids que no son uuid y periodos inválidos", () => {
-    expect(aceptarSugerenciaSchema.safeParse({ ...valido, unidades: 0 }).success).toBe(false);
-    expect(aceptarSugerenciaSchema.safeParse({ ...valido, unidades: 1.5 }).success).toBe(false);
-    expect(aceptarSugerenciaSchema.safeParse({ ...valido, entrega_id: "x" }).success).toBe(false);
-    expect(aceptarSugerenciaSchema.safeParse({ ...valido, periodo: "sep-2026" }).success).toBe(false);
-    expect(aceptarSugerenciaSchema.safeParse({ ...valido, revision: undefined }).success).toBe(false);
+describe("«Aceptar sugerencia» retirada (08e, R-23)", () => {
+  it("el esquema ya no existe en los del flujo", async () => {
+    const m: Record<string, unknown> = await import("@/lib/flujo/esquemas");
+    expect(m.aceptarSugerenciaSchema).toBeUndefined();
   });
 });
 

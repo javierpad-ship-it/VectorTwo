@@ -7,7 +7,7 @@ export const metadata = { title: "Flujo mensual" };
 
 export default async function FlujoPage() {
   const r = await perfilActual();
-  // Los tres roles leen el flujo; los Parámetros y «Aceptar sugerencia» se ocultan al comprador en el panel y la API los exige con requirePlanner.
+  // Los tres roles leen el flujo; los Parámetros y la alerta de llegadas vencidas se ocultan al comprador en el panel (la API los exige con requirePlanner).
   if (r.estado !== "ok") redirect("/");
   // El panel guarda la pestaña, los filtros y la fila abierta en la URL: useSearchParams pide Suspense.
   return (

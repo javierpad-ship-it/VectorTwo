@@ -39,7 +39,6 @@ const ESPERADAS: Esperada[] = [
   { ruta: "flujo/fila/route.ts", metodo: "GET", guard: "requireUser" },
   { ruta: "flujo/huecos/route.ts", metodo: "GET", guard: "requireUser" },
   { ruta: "flujo/conciliacion/route.ts", metodo: "GET", guard: "requireUser" },
-  { ruta: "flujo/conciliacion/aceptar/route.ts", metodo: "POST", guard: "requirePlanner" },
   { ruta: "flujo/parametros/route.ts", metodo: "GET", guard: "requireUser" },
   { ruta: "flujo/parametros/route.ts", metodo: "PUT", guard: "requirePlanner" },
   { ruta: "compras/route.ts", metodo: "GET", guard: "requireUser" },
@@ -57,6 +56,12 @@ const ESPERADAS: Esperada[] = [
   { ruta: "compras/[id]/lineas/[lineaId]/route.ts", metodo: "PATCH", guard: "requireUser" },
   { ruta: "compras/[id]/lineas/[lineaId]/route.ts", metodo: "DELETE", guard: "requireUser" },
   { ruta: "compras/[id]/confirmar/route.ts", metodo: "POST", guard: "requirePlanner" },
+  // 08e (§4.2; «Aceptar sugerencia» se retiró, R-23): «Por cerrar» la leen los tres roles; la alerta, cerrar y deshacer exigen rol; el comprador reprograma.
+  { ruta: "compras/llegadas/route.ts", metodo: "GET", guard: "requireUser" },
+  { ruta: "compras/llegadas/resumen/route.ts", metodo: "GET", guard: "requirePlanner" },
+  { ruta: "compras/llegadas/cerrar/route.ts", metodo: "POST", guard: "requirePlanner" },
+  { ruta: "compras/llegadas/cierres/[id]/deshacer/route.ts", metodo: "POST", guard: "requirePlanner" },
+  { ruta: "compras/llegadas/reprogramar/route.ts", metodo: "POST", guard: "requireUser" },
 ];
 /** Escrituras abiertas a los tres roles (el rol o la propiedad se deciden dentro). */
 const ESCRITURAS_REQUIRE_USER = new Set([
@@ -67,11 +72,12 @@ const ESCRITURAS_REQUIRE_USER = new Set([
   "compras/[id]/lineas/route.ts POST",
   "compras/[id]/lineas/[lineaId]/route.ts PATCH",
   "compras/[id]/lineas/[lineaId]/route.ts DELETE",
+  "compras/llegadas/reprogramar/route.ts POST", // 08e, decisión 252
 ]);
 const METODOS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const API = path.join(RAIZ, "src", "app", "api");
 // Las rutas de los agrupadores (viajes, embarques, paquetes, agrupadores, viaje-activo; ficha 08b) tienen su propia prueba
-// (`tests/agrupadores.estatico.test.ts`): aquí solo van las 21 de M8 (las de proveedores y fotos, 08c, también tienen la suya).
+// (`tests/agrupadores.estatico.test.ts`): aquí solo van las 25 de M8 (las de proveedores y fotos, 08c, también tienen la suya).
 const esDeAgrupadores = (ruta: string) => /\/api\/compras\/(viajes|embarques|paquetes|agrupadores|viaje-activo)\//.test(ruta.split(path.sep).join("/"));
 // Proveedores y fotos de línea (ficha 08c, E1) tienen su propia prueba (`tests/fotos.estatico.test.ts`); las rutas de líneas de la captura (08g) van aquí.
 const esDe08c = (ruta: string) =>
@@ -79,7 +85,7 @@ const esDe08c = (ruta: string) =>
 const rutasM8 = [...rutasDeApi(path.join(API, "flujo")), ...rutasDeApi(path.join(API, "compras"))].filter((r) => !esDeAgrupadores(r) && !esDe08c(r));
 
 describe("rutas de M8: guards de la ficha (sección 7)", () => {
-  it("son exactamente las 21 de 0.13.0, 08b-1b y 08g (sin DELETE de compras: se cancelan; las de proveedores y fotos son de 08c)", () => {
+  it("son exactamente las 25 de 0.13.0, 08b-1b, 08g y 08e (sin DELETE de compras: se cancelan; sin «Aceptar sugerencia»; las de proveedores y fotos son de 08c)", () => {
     const encontradas: string[] = [];
     for (const r of rutasM8) {
       const limpio = limpiar(readFileSync(r, "utf8"));
@@ -96,7 +102,7 @@ describe("rutas de M8: guards de la ficha (sección 7)", () => {
     }
   });
 
-  it("en M8 ninguna escritura usa requireUser (salvo importar, que decide el rol con `puedeImportar`, la OC, decisión 121, y la captura de 08g, D-08g-1) y las rutas no usan requireAdmin", () => {
+  it("en M8 ninguna escritura usa requireUser (salvo importar, que decide el rol con `puedeImportar`, la OC, decisión 121, la captura de 08g, D-08g-1, y reprogramar lo vencido de 08e) y las rutas no usan requireAdmin", () => {
     for (const e of ESPERADAS.filter((x) => x.metodo !== "GET" && !ESCRITURAS_REQUIRE_USER.has(`${x.ruta} ${x.metodo}`))) {
       const limpio = limpiar(readFileSync(path.join(API, e.ruta), "utf8"));
       const cuerpo = cuerpoDeFuncion(limpio, e.metodo) ?? "";
@@ -115,7 +121,7 @@ describe("rutas de M8: guards de la ficha (sección 7)", () => {
 
   it("los GET no escriben nada: no llaman a ninguna función de escritura de los servicios", () => {
     const escritoras =
-      /confirmarIngreso|quitarIngreso|cancelarCompra|importarCompras|guardarParametros|registrarSugerenciaAceptada|crearCompra|editarCompra|guardarLinea|quitarLinea|confirmarCompra/;
+      /confirmarIngreso|quitarIngreso|cancelarCompra|importarCompras|guardarParametros|cerrarLlegadas|deshacerCierre|reprogramarLlegada|crearCompra|editarCompra|guardarLinea|quitarLinea|confirmarCompra/;
     for (const e of ESPERADAS.filter((x) => x.metodo === "GET")) {
       const limpio = limpiar(readFileSync(path.join(API, e.ruta), "utf8"));
       expect(cuerpoDeFuncion(limpio, "GET") ?? "", e.ruta).not.toMatch(escritoras);

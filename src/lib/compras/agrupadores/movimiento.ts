@@ -351,11 +351,16 @@ export type ResultadoAplicacion =
  * (la clave foránea compuesta con `on update cascade`).
  */
 export function aplicarMovimientos(
-  base: { entregas: readonly EntregaRegistro[]; asignaciones: readonly AsignacionRegistro[] },
+  base: { entregas: readonly EntregaRegistro[]; asignaciones: readonly AsignacionRegistro[]; recepciones?: readonly RecepcionRegistro[] },
   movimientos: readonly MovimientoPlan[],
   paquetesAMover: readonly { paquete_id: string; embarque_destino_id: string }[] = [],
 ): ResultadoAplicacion {
   const lineasImplicadas = new Set(movimientos.map((m) => m.linea_id));
+  // 08e (I-E5): lo cerrado de la parte suelta de una entrega (recepciones dirigidas sin asignación) no está libre: ni se asigna ni se mueve.
+  const cerradoSuelto = new Map<string, number>();
+  for (const r of base.recepciones ?? []) {
+    if (r.entrega_id && !r.asignacion_id) cerradoSuelto.set(r.entrega_id, (cerradoSuelto.get(r.entrega_id) ?? 0) + r.unidades);
+  }
   const entregas = new Map<string, EntregaTrabajo>();
   const entregaPorId = new Map<string, EntregaTrabajo>();
   for (const e of base.entregas) {
@@ -401,8 +406,10 @@ export function aplicarMovimientos(
       r = filas.find((f) => f.id === m.asignacion_id && f.unidades > 0);
       if (!r || r.clave !== claveOrigen) return { ok: false, motivo: "no_pertenece", detalle: `La asignación ${m.asignacion_id} no es de esa entrega.` };
       if (r.unidades < m.unidades) return { ok: false, motivo: "excede_entrega", detalle: `Solo hay ${r.unidades} u en la asignación.` };
-    } else if (e.unidades - asignadas(claveOrigen) < m.unidades) {
-      return { ok: false, motivo: "excede_entrega", detalle: `Solo hay ${Math.max(0, e.unidades - asignadas(claveOrigen))} u sin asignar en esta entrega.` };
+    } else if (e.unidades - asignadas(claveOrigen) - (e.id ? (cerradoSuelto.get(e.id) ?? 0) : 0) < m.unidades) {
+      const cerrado = e.id ? (cerradoSuelto.get(e.id) ?? 0) : 0;
+      const libre = Math.max(0, e.unidades - asignadas(claveOrigen) - cerrado);
+      return { ok: false, motivo: "excede_entrega", detalle: cerrado > 0 ? `Solo hay ${libre} u sin asignar en esta entrega (${cerrado} u están cerradas sin mover stock).` : `Solo hay ${libre} u sin asignar en esta entrega.` };
     }
 
     // Las unidades pasan de mes: salen de la entrega de origen y entran en la de destino.
@@ -454,6 +461,8 @@ export function aplicarMovimientos(
   for (const [clave, t] of entregas) {
     const asig = asignadas(clave);
     if (asig > t.unidades) return { ok: false, motivo: "excede_entrega", detalle: `Las asignaciones (${asig} u) superan la entrega (${t.unidades} u).` };
+    const cerrado = t.id ? (cerradoSuelto.get(t.id) ?? 0) : 0;
+    if (t.tocada && cerrado > 0 && asig + cerrado > t.unidades) return { ok: false, motivo: "excede_entrega", detalle: `La entrega tiene ${cerrado} u cerradas sin mover stock: no puede quedar con menos.` };
   }
   // I3: una línea conserva sus unidades y no pasa de MAX_ENTREGAS entregas.
   const pesoLineaDespues = new Map<string, number>();
@@ -505,38 +514,66 @@ export function aplicarMovimientos(
   return { ok: true, entregas: entregasFinales, asignaciones: asignacionesFinales };
 }
 
-// ─── Pendientes por asignación (estimados con el FIFO de M8; 08b-1) ───
+// ─── Pendientes por asignación (08e §3.6.2; antes `estimarPendientesAsignaciones`, 08b-1) ───
 
 export type PendienteAsignacion = {
   asignacion_id: string;
   unidades: number;
-  /** Unidades recibidas que le tocan (estimadas: el FIFO de M8 no sabe de embarques). */
+  /** Unidades recibidas que le tocan: exactas las dirigidas a ella (cierres); estimadas las heredadas (FIFO de M8). */
   recibidas: number;
   /** 0 en una asignación histórica. */
   pendiente: number;
   historica: boolean;
   linea_recibida: boolean;
-  /** Siempre `true` en 08b-1: las recepciones no están vinculadas a un embarque. */
+  /** `true` solo si le tocó algo heredado (FIFO, sin dirigir): lo recibido es una estimación. */
   estimada: boolean;
 };
 
+/** La parte SUELTA (sin embarque) de una entrega: `unidades = entrega − Σ asignaciones`. */
+export type PendienteSuelta = {
+  entrega_id: string;
+  linea_id: string;
+  periodo: Mes;
+  unidades: number;
+  recibidas: number;
+  /** 0 si la línea es histórica (compra recibida o cancelada, línea inactiva o completa). */
+  pendiente: number;
+  historica: boolean;
+  estimada: boolean;
+};
+
+export type PendientesPorParte = { asignaciones: Map<string, PendienteAsignacion>; sueltas: Map<string, PendienteSuelta> };
+
 /**
- * Pendiente de cada asignación en 08b-1 (§3.5): el FIFO de M8 (`pendientesPorEntrega`) dice cuántas unidades de cada entrega están
- * recibidas; dentro de la entrega, esas unidades cubren primero las asignaciones por `(mes de llegada del embarque, código del
- * embarque, código del paquete)` y lo que ninguna asignación cubre queda al final. Es una ESTIMACIÓN (se rotula «estimado»); en 08b-2
- * lo vinculado es exacto. Una asignación histórica no tiene pendiente.
+ * Pendiente de cada asignación y de la parte suelta de cada entrega (08e §3.6.2, decisión 251). `pendientesPorEntrega` v4 dice cuántas
+ * unidades de cada entrega están recibidas (las dirigidas primero, después el FIFO). Dentro de cada entrega, con lo que le tocó:
+ *  1. las recepciones con `asignacion_id` cubren su asignación;
+ *  2. las dirigidas a la parte suelta (`entrega_id` sin `asignacion_id`) cubren esa parte;
+ *  3. lo heredado (y lo dirigido que excediera, que no debería pasar) cubre las asignaciones en el orden de 08b-1 —`(mes de llegada del
+ *     embarque, código del embarque, código del paquete)`— y la parte suelta al final.
+ * `estimada` = le tocó algo heredado. SIN recepciones dirigidas da exactamente lo mismo que la estimación de 08b-1. Una asignación histórica
+ * (o la parte suelta de una línea histórica) no tiene pendiente.
  */
-export function estimarPendientesAsignaciones(ctx: ContextoMovimiento): Map<string, PendienteAsignacion> {
+export function pendientesPorParte(ctx: ContextoMovimiento): PendientesPorParte {
   const ix = new Indice(ctx);
-  const salida = new Map<string, PendienteAsignacion>();
+  const asignaciones = new Map<string, PendienteAsignacion>();
+  const sueltas = new Map<string, PendienteSuelta>();
   const porLinea = agrupar(ctx.entregas, (e) => e.linea_id);
   const asigPorEntrega = agrupar(ctx.asignaciones, (a) => a.entrega_id);
+  const recepcionesPorLinea = agrupar(ctx.recepciones, (r) => r.linea_id);
 
   for (const [lineaId, entregas] of porLinea) {
     const linea = ix.linea.get(lineaId);
     if (!linea) continue;
-    const recepciones = ctx.recepciones.filter((r) => r.linea_id === lineaId);
-    const res = pendientesPorEntrega({ unidades: linea.unidades, unidades_canceladas: linea.unidades_canceladas }, entregas.map((e) => ({ id: e.id, periodo: mesDe(e.periodo), unidades: e.unidades })), recepciones);
+    const compra = ix.compra.get(linea.compra_id);
+    const clase = compra ? clasificarAsignacion(compra, linea) : { historica: false, linea_recibida: false };
+    const recepciones = recepcionesPorLinea.get(lineaId) ?? [];
+    const recepcion = new Map(recepciones.map((r) => [r.id, r]));
+    const res = pendientesPorEntrega(
+      { unidades: linea.unidades, unidades_canceladas: linea.unidades_canceladas },
+      entregas.map((e) => ({ id: e.id, periodo: mesDe(e.periodo), unidades: e.unidades })),
+      recepciones,
+    );
     for (const fe of res.entregas) {
       const filas = (asigPorEntrega.get(fe.id) ?? []).slice().sort((a, b) => {
         const ea = ix.embarque.get(a.embarque_id);
@@ -546,25 +583,70 @@ export function estimarPendientesAsignaciones(ctx: ContextoMovimiento): Map<stri
         for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] < kb[i] ? -1 : 1;
         return 0;
       });
-      let restante = fe.asignadas;
+      const deEntrega = new Set(filas.map((a) => a.id));
+
+      // Lo que le tocó a la entrega, separado en dirigido (a cada asignación o a la parte suelta) y heredado.
+      const dirigidoA = new Map<string, number>();
+      let dirigidoSuelto = 0;
+      let heredado = 0;
+      for (const x of res.asignaciones) {
+        if (x.entrega_id !== fe.id) continue;
+        const r = recepcion.get(x.recepcion_id);
+        if (r?.entrega_id === fe.id && r.asignacion_id && deEntrega.has(r.asignacion_id)) dirigidoA.set(r.asignacion_id, (dirigidoA.get(r.asignacion_id) ?? 0) + x.unidades);
+        else if (r?.entrega_id === fe.id && !r.asignacion_id) dirigidoSuelto += x.unidades;
+        else heredado += x.unidades;
+      }
+
+      const cubierto = new Map<string, { exacto: number; estimado: number }>();
       for (const a of filas) {
-        const compra = ix.compra.get(linea.compra_id);
-        const clase = compra ? clasificarAsignacion(compra, linea) : { historica: false, linea_recibida: false };
-        const consumido = Math.min(a.unidades, restante);
-        restante -= consumido;
-        salida.set(a.id, {
+        const exacto = Math.min(a.unidades, dirigidoA.get(a.id) ?? 0);
+        heredado += (dirigidoA.get(a.id) ?? 0) - exacto;
+        cubierto.set(a.id, { exacto, estimado: 0 });
+      }
+      const capacidadSuelta = Math.max(0, fe.unidades - filas.reduce((s, a) => s + a.unidades, 0));
+      const exactoSuelto = Math.min(capacidadSuelta, dirigidoSuelto);
+      heredado += dirigidoSuelto - exactoSuelto;
+
+      for (const a of filas) {
+        const c = cubierto.get(a.id) as { exacto: number; estimado: number };
+        const toma = Math.min(a.unidades - c.exacto, heredado);
+        c.estimado = toma;
+        heredado -= toma;
+      }
+      const estimadoSuelto = Math.min(capacidadSuelta - exactoSuelto, heredado);
+
+      for (const a of filas) {
+        const c = cubierto.get(a.id) as { exacto: number; estimado: number };
+        const recibidas = c.exacto + c.estimado;
+        asignaciones.set(a.id, {
           asignacion_id: a.id,
           unidades: a.unidades,
-          recibidas: consumido,
-          pendiente: clase.historica ? 0 : a.unidades - consumido,
+          recibidas,
+          pendiente: clase.historica ? 0 : a.unidades - recibidas,
           historica: clase.historica,
           linea_recibida: clase.linea_recibida,
-          estimada: true,
+          estimada: c.estimado > 0,
         });
       }
+      const recibidasSuelta = exactoSuelto + estimadoSuelto;
+      sueltas.set(fe.id, {
+        entrega_id: fe.id,
+        linea_id: lineaId,
+        periodo: fe.periodo,
+        unidades: capacidadSuelta,
+        recibidas: recibidasSuelta,
+        pendiente: clase.historica ? 0 : Math.max(0, capacidadSuelta - recibidasSuelta),
+        historica: clase.historica,
+        estimada: estimadoSuelto > 0,
+      });
     }
   }
-  return salida;
+  return { asignaciones, sueltas };
+}
+
+/** Pendiente de cada asignación (`pendientesPorParte(ctx).asignaciones`): lo que usan las tarjetas, el detalle y `pasar_pendientes`. */
+export function pendientesPorAsignacion(ctx: ContextoMovimiento): Map<string, PendienteAsignacion> {
+  return pendientesPorParte(ctx).asignaciones;
 }
 
 // ─── Planes ───
@@ -1127,7 +1209,7 @@ export function planPasarPendientes(entrada: EntradaPasarPendientes, ctx: Contex
     elegidas = propias.filter((a) => ids.has(a.id));
   }
 
-  const pendientes = estimarPendientesAsignaciones(ctx);
+  const pendientes = pendientesPorAsignacion(ctx);
   const movimientos: MovimientoPlan[] = [];
   for (const a of elegidas) {
     const pend = pendientes.get(a.id)?.pendiente ?? 0;
@@ -1145,6 +1227,71 @@ export function planPasarPendientes(entrada: EntradaPasarPendientes, ctx: Contex
     movimientos,
     paqueteCodigo: pd?.codigo ?? null,
   });
+}
+
+// ─── Partes sueltas a otro mes (08e: reprogramar una compra sin embarque) ───
+
+/** Una parte suelta (sin embarque) de una entrega que se lleva a otro mes. */
+export type ParteSueltaAMover = { linea_id: string; entrega_id: string; unidades: number };
+
+export type ResultadoMoverSueltas =
+  | {
+      ok: true;
+      movimientos: MovimientoPlan[];
+      /** Estado final de las entregas tocadas (`unidades = 0` ⇒ se borra). */
+      entregas: { linea_id: string; periodo: Mes; unidades: number }[];
+      repartos: PlanAplicable["repartos"];
+      avisos: AvisoDetalleApi[];
+    }
+  | { ok: false; motivo: MotivoFuncionAgrupador; detalle?: string };
+
+/**
+ * Lleva partes sueltas de las entregas de UNA compra al mes `periodo`, sin embarque (08e §3.6.6, `planReprogramarSuelta`): los mismos
+ * `aplicarMovimientos` (I1 con lo cerrado suelto, I3, `max_entregas`) y el mismo reparto de lotes (`repartirLoteEntrega`, R6) que el resto de
+ * planes; la función `reprogramar_compra_suelta` lo vuelve a comprobar con `agrupador_mover_entregas`. Avisos: `entregas_fusionadas` y
+ * `cambia_temporada`.
+ */
+export function planMoverSueltas(ctx: ContextoMovimiento, compraId: string, periodo: Mes, partes: readonly ParteSueltaAMover[]): ResultadoMoverSueltas {
+  const ix = new Indice(ctx);
+  const movimientos: MovimientoPlan[] = [];
+  for (const p of partes) {
+    if (p.unidades <= 0) continue;
+    const entrega = ix.entrega.get(p.entrega_id);
+    const linea = ix.linea.get(p.linea_id);
+    if (!entrega || !linea || entrega.linea_id !== linea.id || linea.compra_id !== compraId) return rechazo("no_pertenece", "Esa entrega no es de esta compra.");
+    movimientos.push({ asignacion_id: null, entrega_id: entrega.id, linea_id: linea.id, compra_id: compraId, unidades: p.unidades, destino: { periodo, embarque_id: null, paquete_id: null } });
+  }
+  if (movimientos.length === 0) return rechazo("sin_vencido");
+  const aplicacion = aplicarMovimientos(ctx, movimientos);
+  if (!aplicacion.ok) return rechazo(aplicacion.motivo, aplicacion.detalle);
+
+  const repartos: PlanAplicable["repartos"] = [];
+  for (const ef of aplicacion.entregas) {
+    if (ef.unidades <= 0) continue;
+    const linea = ix.linea.get(ef.linea_id);
+    if (!linea || linea.tipo === "especifica") continue;
+    const r = repartirLoteEntrega(ix, linea, ef.periodo, ef.unidades);
+    if (!r.ok) return rechazo("reparto_sin_vector", r.detalle);
+    repartos.push({ linea_id: linea.id, periodo: ef.periodo, filas: r.filas });
+  }
+
+  const avisos: AvisoDetalleApi[] = [];
+  const nuevo = (aviso: AvisoDetalleApi["aviso"], detalle: string) => {
+    if (!avisos.some((a) => a.aviso === aviso && a.detalle === detalle)) avisos.push({ aviso, detalle });
+  };
+  for (const m of movimientos) {
+    const entrega = ix.entrega.get(m.entrega_id) as EntregaRegistro;
+    const linea = ix.linea.get(m.linea_id) as LineaRegistro;
+    if (linea.tipo === "especifica" || mesDe(entrega.periodo) === periodo) continue;
+    const temporadas = temporadasDeLinea(ix, linea);
+    const antes = temporadaDe(Number(mesDe(entrega.periodo).slice(5, 7)), temporadas);
+    const despues = temporadaDe(Number(periodo.slice(5, 7)), temporadas);
+    if (antes !== despues) nuevo("cambia_temporada", `${ix.etiquetaLinea(linea)}: ${antes} → ${despues}`);
+  }
+  const numero = ix.compra.get(compraId)?.numero ?? "la compra";
+  for (const ef of aplicacion.entregas) if (ef.fusionada) nuevo("entregas_fusionadas", `En ${etiquetaMesCorta(ef.periodo)}, ${numero} queda con una sola entrega de ${ef.unidades} u.`);
+
+  return { ok: true, movimientos, entregas: aplicacion.entregas.map((e) => ({ linea_id: e.linea_id, periodo: e.periodo, unidades: e.unidades })), repartos, avisos };
 }
 
 // ─── Cierre de un plan: aplicar, repartir, avisar, resumir ───

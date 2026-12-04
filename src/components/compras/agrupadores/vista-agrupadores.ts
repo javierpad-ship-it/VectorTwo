@@ -26,6 +26,12 @@ import { dinero, mesCorto, unidades } from "../formato";
 /** Cerrar, reabrir y cancelar un viaje, cancelar un embarque o un paquete y revertir una recepción: solo admin y planner. */
 export const puedeCerrarOCancelar = (rol: Rol): boolean => rol === "admin" || rol === "planner";
 
+/**
+ * 08e: cerrar llegadas vencidas sin mover stock, deshacer un cierre y ver la alerta «Tienes paquetes…» son de admin y planner (la API los
+ * exige con `requirePlanner`). Reprogramar y ver la pestaña «Por cerrar» son de los tres roles.
+ */
+export const puedeCerrarLlegadas = puedeCerrarOCancelar;
+
 // ─── Viaje activo (§3.8) ───
 
 /** Nombre de la cookie por navegador. La escribe solo `PUT /api/compras/viaje-activo`; ninguna ruta de la API la lee (R22). Una sola definición: la de `viaje-activo.ts`. */
@@ -77,15 +83,26 @@ export const etiquetaViaje = (v: Pick<OpcionViajeApi, "codigo" | "nombre" | "est
 
 // ─── Parámetros de la URL ───
 
-export const PESTANAS = ["embarques", "viajes", "sin-agrupador", "importar"] as const;
+export const PESTANAS = ["embarques", "por-cerrar", "viajes", "sin-agrupador", "importar"] as const;
 export type Pestana = (typeof PESTANAS)[number];
 
 export const ETIQUETA_PESTANA: Record<Pestana, string> = {
   embarques: "Embarques",
+  "por-cerrar": "Por cerrar",
   viajes: "Viajes",
   "sin-agrupador": "Sin agrupador",
   importar: "Importar",
 };
+
+/** «Por cerrar (3)» con el conteo de llegadas vencidas si se conoce; el resto, su etiqueta. */
+export const etiquetaPestana = (p: Pestana, porCerrar: number | null): string => (p === "por-cerrar" && porCerrar !== null ? `${ETIQUETA_PESTANA[p]} (${porCerrar})` : ETIQUETA_PESTANA[p]);
+
+/** ¿La pestaña aplica el viaje activo? «Importar» y «Por cerrar» (08e §5.2: muestra todo lo vencido) no; ahí se oculta la barra. */
+export const aplicaViajeActivo = (p: Pestana): boolean => p !== "importar" && p !== "por-cerrar";
+
+/** El chip de tipo de «Por cerrar» (08e §5.2): todas las llegadas, solo embarques o solo compras sin embarque. */
+export const FILTROS_LLEGADA = ["todas", "embarques", "compras"] as const;
+export type FiltroLlegada = (typeof FILTROS_LLEGADA)[number];
 
 /** Los chips de las tarjetas de Embarques (08f §5.1): «Con pendiente» (por defecto), «Sin pendiente», «Cancelados» y «Todos». */
 export const FILTROS_PENDIENTE_PANTALLA = ["con", "sin", "cancelados", "todos"] as const;
@@ -108,6 +125,8 @@ export type ParametrosAgrupadores = {
   pendiente: FiltroPendientePantalla;
   /** Mes de ingreso al stock de las tarjetas (`aaaa-mm`; URL `mes`): filtra por los meses con pendiente o por la llegada si no tiene. */
   mesIngreso: string | null;
+  /** «Por cerrar»: tipo de llegada (URL `llegada`; por defecto «todas», no se escribe). */
+  llegada: FiltroLlegada;
   /** Sin agrupador: mes de la entrega (`aaaa-mm`), desde y hasta. */
   desde: string | null;
   hasta: string | null;
@@ -123,6 +142,7 @@ export const PARAMETROS_AGRUPADORES_VACIOS: ParametrosAgrupadores = {
   estadoViaje: null,
   pendiente: "con",
   mesIngreso: null,
+  llegada: "todas",
   desde: null,
   hasta: null,
   proveedor: null,
@@ -151,6 +171,7 @@ export function leerParametrosAgrupadores(get: (clave: string) => string | null)
     estadoViaje: enLista(get("estado_viaje"), ESTADOS_VIAJE),
     pendiente: enLista(get("pendiente"), FILTROS_PENDIENTE_PANTALLA) ?? "con",
     mesIngreso: mesONulo("mes"),
+    llegada: enLista(get("llegada"), FILTROS_LLEGADA) ?? "todas",
     // Un rango al revés se ignora entero: la API lo rechazaría con 400.
     desde: rangoAlReves ? null : desde,
     hasta: rangoAlReves ? null : hasta,
@@ -168,6 +189,7 @@ export function consultaAgrupadores(p: ParametrosAgrupadores): string {
   if (p.estadoViaje) q.set("estado_viaje", p.estadoViaje);
   if (p.pendiente !== "con") q.set("pendiente", p.pendiente);
   if (p.mesIngreso) q.set("mes", p.mesIngreso);
+  if (p.llegada !== "todas") q.set("llegada", p.llegada);
   if (p.desde) q.set("desde", p.desde);
   if (p.hasta) q.set("hasta", p.hasta);
   if (p.proveedor) q.set("proveedor", p.proveedor);

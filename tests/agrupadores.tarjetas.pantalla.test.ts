@@ -71,7 +71,7 @@ const e2 = embarque(
 const vacio = embarque({ id: EMBARQUE_AGR.e270301, codigo: "270301", nombre: "Planificado vacío", periodo_llegada: "2027-05" }, { por_ingresar: 0, asignadas: 0, por_mes: [], por_marca: [], primer_mes: null, estado: "sin_pendientes", ocs: [] });
 const cancelado = embarque({ id: EMBARQUE_AGR.l261102, codigo: "261199", nombre: "Cancelado", estado: "cancelado", periodo_llegada: "2026-10" }, { por_ingresar: 0, estado: "cancelado", por_mes: [], ocs: [] });
 const lista = [e1, e2, vacio, cancelado];
-const sinEmb: SinEmbarqueApi = { por_ingresar: 150, compras: 4, por_mes: [{ mes: "2026-11", unidades: 150 }] };
+const sinEmb: SinEmbarqueApi = { por_ingresar: 150, compras: 4, por_mes: [{ mes: "2026-11", unidades: 150 }], compras_vencidas: 0, unidades_vencidas: 0 };
 
 describe("filtros de las tarjetas (§5.1)", () => {
   it("el chip de pendiente: Con pendiente y Sin pendiente excluyen los cancelados; Cancelados y Todos", () => {
@@ -195,7 +195,9 @@ describe("tarjeta «Sin embarque» (§5.1)", () => {
 describe("render de las tarjetas", () => {
   it("la tarjeta es un enlace al detalle con nombre, insignia, subtítulo, cifras, desglose, mini línea y validación", () => {
     const h = html(createElement(TarjetaEmbarque, { embarque: { ...e2, validacion: validacion({ vigente: false, desactualizada_por: "revision" }) }, href: "/compras/agrupadores?embarque=x", hoy: HOY }));
-    expect(h).toMatch(/^<a [^>]*href="\/compras\/agrupadores\?embarque=x"/);
+    // Toda la tarjeta lleva al detalle: el título es el enlace y su ::after la cubre (08e: sin enlaces anidados).
+    expect(h).toMatch(/^<div [^>]*data-embarque="261102"/);
+    expect(h).toMatch(/<a [^>]*after:absolute after:inset-0[^>]*href="\/compras\/agrupadores\?embarque=x"/);
     for (const t of ["261102 · Contenedor Norte", "Retrasado · en CD desde 12-mar-2026", "OC OC-77", "Proveedor Norte", "Entra al stock", "mar-2027", "Por ingresar", "12,400 u", "de 15,000", "abr-2027 · 2,400 u (paquete T2)", "Por marca o agrupación", "Zarpe", "Stock", "✓ Validado por Admin A el 4/12 · cambió después", 'title="Validación desactualizada: cambió el embarque después de validarlo']) expect(h, t).toContain(t);
     expect(h).toContain('data-estado-tarjeta="retrasado"');
     expect(h).not.toMatch(/<button/);
@@ -220,7 +222,7 @@ describe("render de las tarjetas", () => {
     const s = html(createElement(TarjetaSinEmbarque, { sinEmbarque: sinEmb, href: "/s" }));
     for (const t of ["Sin embarque", "Sin agrupar", "150 u por ingresar", "4 compras · nov-2026 150 u", "Sin agrupador"]) expect(s, t).toContain(t);
     // Con un mes elegido, la cifra grande es la de ese mes.
-    const dosMeses: SinEmbarqueApi = { por_ingresar: 187, compras: 5, por_mes: [{ mes: "2026-11", unidades: 150 }, { mes: "2026-12", unidades: 37 }] };
+    const dosMeses: SinEmbarqueApi = { por_ingresar: 187, compras: 5, por_mes: [{ mes: "2026-11", unidades: 150 }, { mes: "2026-12", unidades: 37 }], compras_vencidas: 0, unidades_vencidas: 0 };
     expect(cifraSinEmbarque(dosMeses, null)).toBe("187 u por ingresar");
     expect(cifraSinEmbarque(dosMeses, "2026-12")).toBe("37 u por ingresar en dic-2026");
     expect(html(createElement(TarjetaSinEmbarque, { sinEmbarque: dosMeses, href: "/s", mes: "2026-12" }))).toContain("37 u por ingresar en dic-2026");

@@ -307,6 +307,7 @@ export const paqueteApi261101 = (): PaqueteApi => ({
   responsable_efectivo: { perfil_id: PERFIL_AGR.c2, nombre: "Comprador C2", origen: "propio" },
   totales: { asignaciones: 1, compras: 1, lineas: 1, unidades: 300, recibidas: 0, pendientes: 300, historicas: 0 },
   avisos: [],
+  cierre: null,
 });
 
 /** Paquete 261102, sin responsable propio: hereda a C1 del viaje a través del embarque (caso 9). */
@@ -320,6 +321,7 @@ export const paqueteApi261102 = (): PaqueteApi => ({
   responsable_efectivo: { perfil_id: PERFIL_AGR.c1, nombre: "Comprador C1", origen: "viaje" },
   totales: { asignaciones: 0, compras: 0, lineas: 0, unidades: 0, recibidas: 0, pendientes: 0, historicas: 0 },
   avisos: [],
+  cierre: null,
 });
 
 /** Embarque 261101 con la asignación del caso 1 (sin responsable propio: hereda a C1). */
@@ -382,6 +384,7 @@ export const embarqueDetalleApi261101 = (): EmbarqueDetalleApi => ({
   paquetes: [paqueteApi261101(), paqueteApi261102()],
   asignaciones: [asignacionApiL1Nov()],
   validaciones: [],
+  cierre: null,
 });
 
 /** Caso 3: C1 cambia la llegada de 261101 al 03-dic: l1 queda en dic 500 con dos asignaciones y el aviso `entregas_fusionadas`. */

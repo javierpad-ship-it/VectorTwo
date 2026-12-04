@@ -22,8 +22,8 @@ export const MESES_CONCILIACION = 12;
 export const MAX_MESES_HORIZONTE = 24;
 export const UMBRAL_CONCILIACION_U = 10;
 export const UMBRAL_CONCILIACION_PCT = 20;
-/** Se suma a `huellaCalculoFlujo`: súbela si cambia la aritmética del flujo. */
-export const VERSION_METODO_FLUJO = 3;
+/** Se suma a `huellaCalculoFlujo`: súbela si cambia la aritmética del flujo. 4 = recepciones dirigidas (08e, `pendientesPorEntrega` v4). */
+export const VERSION_METODO_FLUJO = 4;
 
 // ─── Caché y tamaño (§0.6) ───
 

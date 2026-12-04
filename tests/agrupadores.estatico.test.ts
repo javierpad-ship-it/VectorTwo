@@ -137,6 +137,10 @@ describe("datos: solo `.rpc(` para escribir (R16) y solo en consultas.ts", () =>
     // 08f (0048): validar y quitar la validación de un embarque.
     "embarque_validar",
     "embarque_quitar_validacion",
+    // 08e (0050): cerrar sin mover stock, deshacer un cierre y reprogramar una compra sin embarque.
+    "cerrar_llegadas",
+    "deshacer_cierre_llegada",
+    "reprogramar_compra_suelta",
   ];
 
   it("ningún archivo de acceso a datos de src/lib/compras ni de src/app/api/compras escribe una tabla con .insert, .update, .upsert o .delete", () => {
@@ -147,7 +151,7 @@ describe("datos: solo `.rpc(` para escribir (R16) y solo en consultas.ts", () =>
     expect(ofensores).toEqual([]);
   });
 
-  it("las únicas funciones `rpc` de agrupadores son las siete de `0032`, la lectura `agrupador_hitos_resumen` (0038) y las dos de validación (0048), y se llaman solo desde consultas.ts", () => {
+  it("las únicas funciones `rpc` de agrupadores son las siete de `0032`, la lectura `agrupador_hitos_resumen` (0038), las dos de validación (0048) y las tres de 08e (0050), y se llaman solo desde consultas.ts", () => {
     const usadas = [...sinComentarios(archivo("src/lib/compras/agrupadores/consultas.ts").texto).matchAll(/\.rpc\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect(usadas.sort()).toEqual([...FUNCIONES].sort());
     const fuera = enDir("src/lib/compras/agrupadores/").filter((f) => f.ruta !== "src/lib/compras/agrupadores/consultas.ts" && /\.(rpc|from)\s*\(/.test(sinComentarios(f.texto)));

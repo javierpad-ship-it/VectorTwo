@@ -8,8 +8,8 @@ import { useArbol } from "@/lib/arbol/use-arbol";
 import type { Rol } from "@/lib/auth/roles";
 import { NOMBRE_ARCHIVO_FLUJO } from "@/lib/flujo/excel";
 import { IMI_MAX, IMI_MIN } from "@/lib/flujo/tipos";
-import type { ConciliacionApi, ConciliacionFilaApi, FlujoApi, SugerenciaApi } from "@/lib/flujo/tipos-api";
-import { aceptarSugerencia, urlConciliacion, urlFlujo, useAccion, useConciliacion, useFilaFlujo, useFlujo, useHuecos } from "@/lib/flujo/use-flujo";
+import type { ConciliacionApi, FlujoApi } from "@/lib/flujo/tipos-api";
+import { urlConciliacion, urlFlujo, useAccion, useConciliacion, useFilaFlujo, useFlujo, useHuecos } from "@/lib/flujo/use-flujo";
 import type { AgrupacionMarcaFila } from "@/lib/marcas/tipos-api";
 import { useColeccion } from "@/lib/use-coleccion";
 import { mensajeError, plural } from "@/lib/formato";
@@ -19,7 +19,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/form";
 import { Tabs } from "@/components/ui/tabs";
-import { AvisoPorConfirmar } from "@/components/compras/aviso-por-confirmar";
+import { AvisoLlegadasVencidas } from "@/components/compras/aviso-llegadas";
 import { AvisosFlujo } from "@/components/compras/avisos-flujo";
 import { AvisoDireccion } from "@/components/direccion/aviso-direccion";
 import { BarraFiltrosFlujo } from "@/components/compras/barra-filtros-flujo";
@@ -29,12 +29,10 @@ import { DialogoParametros } from "@/components/compras/dialogo-parametros";
 import { mesLargo } from "@/components/compras/formato";
 import { ListaFilas } from "@/components/compras/lista-filas";
 import { columnasTotales, filasMatrizTotales } from "@/components/compras/matriz";
-import { resumenIngreso } from "@/components/compras/vista-compras";
 import { PestanaConciliacion } from "@/components/compras/pestana-conciliacion";
 import { TablaMatriz } from "@/components/compras/tabla-matriz";
 import { TotalesGrupo } from "@/components/compras/totales-grupo";
 import {
-  CODIGOS_QUE_PIDEN_RECARGA,
   consultaFlujo,
   filasDeLista,
   filtrarPorTexto,
@@ -61,9 +59,9 @@ type Mensaje = { tono: "exito" | "info" | "alerta"; texto: string };
 /**
  * Pantalla /compras/flujo (Flujo mensual, M8; ficha 08 §4.3 y §4.3b). Dos pestañas: **Flujo** (la lista de filas con sus totales y, al
  * abrir una, su flujo mes a mes con IMI, saldo por comprar y exceso) y **Conciliación** (los ingresos de los meses cerrados frente a las
- * recepciones registradas, con «Aceptar sugerencia»). La pestaña, los filtros, la fila abierta y el mes conciliado viven en la URL. Todos los
- * roles leen; los Parámetros y «Aceptar sugerencia» son de admin y planner (la API los exige con `requirePlanner`). El sistema calcula y
- * propone; qué comprar y qué ingreso confirmar lo decide la persona.
+ * recepciones registradas, de solo lectura desde 08e: lo vencido se cierra o reprograma en Viajes y embarques › Por cerrar). La pestaña,
+ * los filtros, la fila abierta y el mes conciliado viven en la URL. Todos los roles leen; los Parámetros son de admin y planner (la API los
+ * exige con `requirePlanner`), igual que la alerta de llegadas vencidas. El sistema calcula y avisa; qué comprar lo decide la persona.
  */
 export function FlujoPanel({ rol }: { rol: Rol }) {
   const search = useSearchParams();
@@ -85,7 +83,6 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
   const [texto, setTexto] = useState("");
   const [paginado, setPaginado] = useState<{ clave: string; limite: number }>({ clave: "", limite: PAGINA });
   const [dialogoParametros, setDialogoParametros] = useState(false);
-  const [aceptando, setAceptando] = useState<string | null>(null);
   const [exportando, setExportando] = useState(false);
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
 
@@ -134,30 +131,6 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
 
   async function recargarTodo() {
     await Promise.all([lista.recargar(), cabecera.recargar(), conciliacion.recargar(), detalle.recargar()]);
-  }
-
-  async function aceptar(fila: ConciliacionFilaApi, s: SugerenciaApi) {
-    setMensaje(null);
-    accion.limpiar();
-    // La conciliación ya trae la `revision` vigente de la compra: se manda tal cual, sin leer la compra antes. Si otra persona la cambió
-    // desde entonces, la API responde `compra_cambio`.
-    if (s.revision === undefined) {
-      accion.setError({ mensaje: "Esta sugerencia no trae la versión actual de la compra. Recargamos la conciliación: inténtalo de nuevo.", codigo: null });
-      await recargarTodo();
-      return;
-    }
-    const revision = s.revision;
-    if (!confirm(`Confirmar ${resumenIngreso(s.compra_numero, null, s.unidades, fila.periodo)} (entrega de ${mesLargo(s.periodo_entrega)}).`)) return;
-    setAceptando(s.entrega_id);
-    const r = await accion.ejecutar(() => aceptarSugerencia({ periodo: fila.periodo, linea_id: s.linea_id, entrega_id: s.entrega_id, unidades: s.unidades, revision }));
-    setAceptando(null);
-    if (!r.ok) {
-      // Una sugerencia vencida o una compra que cambió se arreglan releyendo; el mensaje de la API queda visible.
-      if (r.error.codigo !== null && CODIGOS_QUE_PIDEN_RECARGA.has(r.error.codigo)) await recargarTodo();
-      return;
-    }
-    setMensaje({ tono: "exito", texto: `Ingreso confirmado: ${s.unidades} u de ${r.valor.compra.numero} en ${mesLargo(fila.periodo)}, a tu nombre. Queda en el historial de la compra.` });
-    await recargarTodo();
   }
 
   /**
@@ -261,7 +234,8 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
       {datos && <AvisosFlujo datos={datos} enlaceProyeccion={puedeEscribir} />}
       {/* M14 (§4.11): aprobación de dirección de la cerrada que usa el flujo. Solo admin y planner (el comprador no ve datos de aprobación); no cambia lo que el flujo calcula ni lo que muestra. */}
       {puedeEscribir && datos && <AvisoDireccion paraCompras contexto="flujo" />}
-      {datos && <AvisoPorConfirmar resumen={datos.por_confirmar} mes={datos.periodos[1]} onRevisar={() => irA({ ...parametros, pestana: "conciliacion", soloConciliacion: "por_confirmar", fila: null }, "push")} />}
+      {/* 08e §5.1: llegadas vencidas sin cerrar ni reprogramar (admin y planner); reemplaza al aviso «Por confirmar». */}
+      {puedeEscribir && <AvisoLlegadasVencidas />}
 
       <Tabs
         activa={parametros.pestana}
@@ -336,9 +310,6 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
             periodo={periodoConciliado}
             meses={mesesParaConciliar}
             onPeriodo={(m) => cambiar({ periodo: m })}
-            puedeEscribir={puedeEscribir}
-            aceptando={aceptando}
-            onAceptar={(f, s) => void aceptar(f, s)}
           />
         </div>
       )}

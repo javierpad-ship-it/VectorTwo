@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Chips, type ChipItem } from "@/components/ui/chips";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Select } from "@/components/ui/form";
-import { AvisoPorConfirmar } from "@/components/compras/aviso-por-confirmar";
+import { AvisoLlegadasVencidas } from "@/components/compras/aviso-llegadas";
+import { puedeCerrarLlegadas } from "@/components/compras/agrupadores/vista-agrupadores";
 import { AvisosFlujo } from "@/components/compras/avisos-flujo";
 import { mesLargo } from "@/components/compras/formato";
 import { TarjetaHueco } from "@/components/compras/tarjeta-hueco";
@@ -112,7 +113,8 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
       )}
 
       {datos && <AvisosFlujo datos={datos} enlaceProyeccion={rol !== "comprador"} />}
-      {datos && <AvisoPorConfirmar resumen={datos.por_confirmar} mes={datos.periodos[1]} />}
+      {/* 08e §5.1: llegadas vencidas sin cerrar ni reprogramar (admin y planner); reemplaza al aviso «Por confirmar». */}
+      {puedeCerrarLlegadas(rol) && <AvisoLlegadasVencidas />}
 
       {cargandoInicial && <p className="py-10 text-center text-sm text-tinta-suave">Cargando huecos…</p>}
 

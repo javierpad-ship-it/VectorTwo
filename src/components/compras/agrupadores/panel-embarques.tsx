@@ -15,6 +15,7 @@ import { ListaTarjetas } from "./lista-tarjetas";
 import { ModalEmbarque } from "./modal-embarque";
 import { textoErrorAccion } from "./vista-errores";
 import { mioEfectivo, esMio, filtrarEmbarques, viajeParaApi } from "./vista-agrupadores";
+import { textoVencidoSinEmbarque } from "./vista-por-cerrar";
 import { conteosPendiente, filtrarTarjetas, muestraSinEmbarque, opcionesMesIngreso, partesCabecera, resumenTarjetas } from "./vista-tarjetas";
 
 const VACIO_POR_FILTRO = {
@@ -52,6 +53,9 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
   const cabecera = partesCabecera(resumenTarjetas(visibles), lista.datos?.k_prima ?? null, parametros.pendiente);
   const sinEmbarque = lista.datos && muestraSinEmbarque(lista.datos.sin_embarque, parametros, mio) ? lista.datos.sin_embarque : null;
 
+  // 08e: la insignia «Ingreso vencido» y la línea de «Sin embarque» llevan a «Por cerrar».
+  const hrefPorCerrar = ctx.href({ pestana: "por-cerrar", embarque: null, viaje: null });
+  const vencidoSinEmbarque = textoVencidoSinEmbarque(sinEmbarque);
   const asignables = ctx.opciones?.asignables ?? ctx.viajes?.asignables ?? [];
   const errorCarga = lista.error ?? detalle.error;
   const limpiarErrores = () => {
@@ -144,6 +148,8 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
         mes={parametros.mesIngreso}
         cargando={cargandoLista}
         vacio={VACIO_POR_FILTRO[parametros.pendiente]}
+        hrefVencido={hrefPorCerrar}
+        porCerrarSinEmbarque={vencidoSinEmbarque === null ? null : { texto: vencidoSinEmbarque, href: hrefPorCerrar }}
       />
 
       {creando && (

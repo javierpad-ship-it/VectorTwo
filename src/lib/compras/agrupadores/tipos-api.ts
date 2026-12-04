@@ -31,6 +31,13 @@
  *   GET    /api/compras/agrupadores/historial               → { eventos: EventoAgrupadorApi[] }
  *   POST   /api/compras/agrupadores/importar                → ReporteImportacionAgrupadoresApi
  *   PUT    /api/compras/viaje-activo                        → { viaje_activo: ViajeActivoApi }
+ *   GET    /api/compras/llegadas[?solo=mios]                → LlegadasApi (08e §4.2; `requireUser`)
+ *   GET    /api/compras/llegadas/resumen                    → ResumenLlegadasApi (08e; `requirePlanner`; nunca 5xx)
+ *   POST   /api/compras/llegadas/cerrar                     → RespuestaCerrarLlegadasApi, o VistaCerrarLlegadasApi con `?previsualizar=1`
+ *                                                            (08e; `requirePlanner`)
+ *   POST   /api/compras/llegadas/cierres/[id]/deshacer      → RespuestaDeshacerCierreApi (08e; `requirePlanner`)
+ *   POST   /api/compras/llegadas/reprogramar                → RespuestaReprogramarLlegadaApi, o con `?previsualizar=1` PlanFechasApi
+ *                                                            (embarque, paquete) o VistaReprogramarCompraApi (compra) (08e; `requireUser`)
  * Errores: `{ error, codigo }` con `CodigoErrorAgrupador`, su estado en `ESTADO_HTTP_ERROR_AGRUPADOR` y su texto en
  * `MENSAJE_ERROR_AGRUPADOR`.
  */
@@ -59,6 +66,7 @@ import type {
   OrigenResponsable,
   RecepcionEmbarque,
   TipoAgrupador,
+  TipoCierre,
   TipoEmbarque,
 } from "./tipos";
 import { CAUSAS_FECHA, ESTADOS_HITO, HITOS } from "./tipos";
@@ -87,6 +95,7 @@ export type {
   OrigenResponsable,
   RecepcionEmbarque,
   TipoAgrupador,
+  TipoCierre,
   TipoEmbarque,
 };
 
@@ -143,6 +152,16 @@ export const ESTADO_HTTP_ERROR_AGRUPADOR: Record<CodigoErrorAgrupador, number> =
   recepcion_cambio: 409,
   validacion_cambio: 409,
   sin_validacion: 409,
+  periodo_cambio: 409,
+  no_vencida: 409,
+  sin_vencido: 409,
+  sigue_vencida: 409,
+  fechas_incoherentes: 409,
+  demasiados_grupos: 400,
+  ya_revertido: 409,
+  cierre_modificado: 409,
+  llegada_antes_de_compra: 409,
+  conflicto_reintentar: 409,
   plan_cambio: 409,
   vuelve_a_previsualizar: 409,
 };
@@ -192,6 +211,16 @@ export const MENSAJE_ERROR_AGRUPADOR: Record<CodigoErrorAgrupador, string> = {
   recepcion_cambio: "Lo pendiente cambió desde que lo viste: revisa y vuelve a confirmar.",
   validacion_cambio: "El contenido del embarque cambió desde que lo viste: revisa y vuelve a validar.",
   sin_validacion: "Este embarque ya no tiene una validación abierta: recarga.",
+  periodo_cambio: "Se publicó otro mes de stock mientras mirabas: recargamos la lista.",
+  no_vencida: "Eso todavía no está vencido: su ingreso es posterior al último mes cargado.",
+  sin_vencido: "Aquí ya no queda nada vencido que cerrar o reprogramar: recarga la lista.",
+  sigue_vencida: "La fecha nueva cae en un mes ya cargado: elige una a partir del primer día del periodo actual.",
+  fechas_incoherentes: "Las fechas del embarque no cuadran: el ingreso del paquete caería en otro mes que el del embarque. Corrígelas antes de cerrar.",
+  demasiados_grupos: "Se pueden cerrar hasta 50 llegadas a la vez.",
+  ya_revertido: "Ese cierre ya se deshizo.",
+  cierre_modificado: "Las recepciones de ese cierre ya no son las que dejó: no se puede deshacer.",
+  llegada_antes_de_compra: "El mes nuevo no puede ser anterior al de la compra.",
+  conflicto_reintentar: "Otra persona estaba cambiando lo mismo. Vuelve a intentarlo.",
   plan_cambio: "Cambió lo que ibas a mover: revisa la vista previa.",
   vuelve_a_previsualizar: "Alguien creó alguno de estos registros mientras revisabas: vuelve a previsualizar.",
 };
@@ -301,7 +330,16 @@ export type PaqueteApi = {
     historicas: number;
   };
   avisos: AvisoAgrupador[];
+  /**
+   * 08e §5.5: el cierre sin mover stock VIGENTE que dejó el paquete sin pendiente de compras que cuentan (uno de tipo `paquete` de este
+   * paquete, o uno de tipo `embarque` con recepciones en asignaciones de este paquete; el más reciente). `null` si no hay o si al paquete
+   * le queda pendiente. Solo lo llena el detalle del embarque.
+   */
+  cierre: CierreDetalleApi | null;
 } & IngresoPaqueteApi;
+
+/** 08e §5.5: cuándo y quién hizo un cierre sin mover stock (para «Recibido · Cerrado sin mover stock el 04-dic (P)»). */
+export type CierreDetalleApi = { at: string; por: { perfil_id: string | null; nombre: string } };
 
 // ─── Embarque (§2.4) ───
 
@@ -398,7 +436,16 @@ export type AsignacionApi = {
 };
 
 /** 08f: el detalle suma `validaciones`, las últimas `MAX_VALIDACIONES_HISTORIAL` (10), de la más reciente a la más antigua (la abierta incluida). */
-export type EmbarqueDetalleApi = EmbarqueApi & { paquetes: PaqueteApi[]; asignaciones: AsignacionApi[]; validaciones: ValidacionHistorialApi[] };
+export type EmbarqueDetalleApi = EmbarqueApi & {
+  paquetes: PaqueteApi[];
+  asignaciones: AsignacionApi[];
+  validaciones: ValidacionHistorialApi[];
+  /**
+   * 08e §5.5: el último cierre sin mover stock VIGENTE (no deshecho) del embarque, de tipo `embarque` o `paquete`, que lo pasó a `recibido`
+   * (`estado_embarque_despues = 'recibido'`); `null` si no hay.
+   */
+  cierre: CierreDetalleApi | null;
+};
 
 // ─── Tarjetas de embarques y validación (ficha 08f, §2 y §4) ───
 
@@ -464,7 +511,19 @@ export type ValidacionHistorialApi = {
  * La parte sin asignar a ningún embarque de las entregas de compras CONFIRMADAS con línea activa no completa (08f §4.1; misma regla que la
  * pestaña «Sin agrupador», sin borradores). La tarjeta «Sin embarque», no validable.
  */
-export type SinEmbarqueApi = { por_ingresar: number; compras: number; por_mes: { mes: Mes; unidades: number }[] };
+/**
+ * 08e: lo vencido de «Sin embarque», con el MISMO cálculo que «Por cerrar» (pendiente FIFO tras las recepciones, compras confirmadas, entrega
+ * `≤ k'`): `compras_vencidas` = las tarjetas «Compra … sin embarque» de esa pestaña y `unidades_vencidas` = su vencido. No depende del filtro
+ * de viaje de la lista. Con `k' = null`, ceros. Es lo que pinta «N compras con ingreso vencido · Por cerrar».
+ */
+export type VencidoSinEmbarqueApi = { compras_vencidas: number; unidades_vencidas: number };
+
+/**
+ * «Sin embarque» (08f): `por_ingresar`, `compras` y `por_mes` son lo SIN ASIGNAR de compras confirmadas (la misma regla que «Sin agrupador»;
+ * respetan el filtro de viaje). Para lo vencido, usar `compras_vencidas` / `unidades_vencidas` (08e), no `por_mes` filtrado por `k'`: lo sin
+ * asignar no descuenta lo recibido.
+ */
+export type SinEmbarqueApi = { por_ingresar: number; compras: number; por_mes: { mes: Mes; unidades: number }[] } & VencidoSinEmbarqueApi;
 
 /** `GET /api/compras/embarques` (08f): la lista en el orden de las tarjetas, `k'` (último mes publicado) y el resumen «Sin embarque». */
 export type RespuestaEmbarquesApi = { embarques: EmbarqueApi[]; k_prima: Mes | null; sin_embarque: SinEmbarqueApi };
@@ -626,6 +685,200 @@ export type RespuestaMovimientoApi = {
   compras: { id: string; revision: number }[];
   avisos: AvisoDetalleApi[];
 };
+
+// ─── 08e · «Por cerrar»: llegadas vencidas, cierres sin mover stock y reprogramar (ficha 08e, §4.2) ───
+
+/** Unidades vencidas de una compra dentro de un grupo («C-000031 · OC 4512 · 300 u»). */
+export type CompraLlegadaApi = { id: string; numero: string; numero_oc: string | null; proveedor: string; unidades: number };
+
+/** Lo que el mismo embarque tiene por ingresar en un mes posterior a k' (no se cierra: «T2 llega ene-2027»). */
+export type NoVencidoApi = { mes: Mes; unidades: number; paquetes: string[] };
+
+/**
+ * El vencido de un embarque por paquete (`paquete = null` = «Sin paquete»: las asignaciones directas). Solo se actúa por paquete desde el
+ * despliegue. `fija_paquete`: la fecha que el cierre del paquete le fijaría como ingreso propio (si no lo tiene); `null` si ya lo tiene.
+ */
+export type PaqueteLlegadaApi = {
+  paquete: { id: string; codigo: string; nombre: string; ingreso_propio: boolean; fecha_ingreso: string | null } | null;
+  meses: Mes[];
+  vencido: number;
+  compras: CompraLlegadaApi[];
+  /** Alguna unidad recibida de una recepción heredada (FIFO, sin dirigir): el vencido es una estimación. */
+  estimado: boolean;
+  /** Asignaciones con mes de ingreso ≤ k' cuya entrega quedó en un mes posterior: no se cierran hasta realinear (08b, «Realinear»). */
+  desalineadas: number;
+  fija_paquete: string | null;
+  /** Estado del embarque si se cierra SOLO este paquete (`null` = no cambia). */
+  estado_embarque_despues: EstadoEmbarque | null;
+};
+
+/** Un embarque con algo vencido: la tarjeta de 08f (`embarque`) más lo que «Por cerrar» necesita. Está aquí si y solo si su insignia es «Ingreso vencido». */
+export type GrupoEmbarqueLlegadaApi = {
+  tipo: "embarque";
+  id: string;
+  rotulo: string;
+  embarque: EmbarqueApi;
+  /** Σ por ingresar con mes de ingreso ≤ k' (= Σ `ingreso.por_mes` con `mes ≤ k'`). */
+  vencido: number;
+  meses: Mes[];
+  paquetes: PaqueteLlegadaApi[];
+  no_vencido: NoVencidoApi[];
+  compras: CompraLlegadaApi[];
+  estimado: boolean;
+  /** Compras en borrador con algo asignado vencido: no se cierran ni impiden que el embarque pase a recibido. */
+  borradores_excluidos: number;
+  desalineadas: number;
+  /** Estado del embarque tras cerrarlo entero (`recibido` o `null` = no cambia). */
+  estado_embarque_despues: EstadoEmbarque | null;
+};
+
+/** Una entrega vencida de una compra sin embarque (su parte suelta). */
+export type EntregaLlegadaApi = { linea_id: string; entrega_id: string; periodo: Mes; unidades: number };
+
+/** Una compra sin embarque con algo vencido (todas sus líneas juntas: «Compra C-000052 · OC 4512»). */
+export type GrupoCompraLlegadaApi = {
+  tipo: "compra";
+  id: string;
+  rotulo: string;
+  compra: { id: string; numero: string; numero_oc: string | null; revision: number; proveedor: ProveedorResumenApi; fecha_compra: string };
+  vencido: number;
+  meses: Mes[];
+  lineas: number;
+  entregas: EntregaLlegadaApi[];
+  estimado: boolean;
+};
+
+export type GrupoLlegadaApi = GrupoEmbarqueLlegadaApi | GrupoCompraLlegadaApi;
+
+/** Un embarque vencido (ingreso ≤ k') en planificado o en tránsito sin nada por ingresar: se marca recibido con un cierre de 0 u. */
+export type EmbarqueVacioApi = {
+  id: string;
+  codigo: string;
+  nombre: string;
+  rotulo: string;
+  estado: EstadoEmbarque;
+  periodo_llegada: Mes;
+  fecha_llegada_estimada: string;
+  revision: number;
+  responsable_efectivo: ResponsableEfectivoApi | null;
+};
+
+/** Un cierre (vigente o deshecho) de los últimos 60 días. */
+export type CierreApi = {
+  id: string;
+  lote_id: string;
+  tipo: TipoCierre;
+  /** «Embarque 261102», «Paquete T1 de 261101», «Compra C-000052 · OC 4512». */
+  rotulo: string;
+  embarque: { id: string; codigo: string } | null;
+  paquete: { id: string; codigo: string } | null;
+  compra: { id: string; numero: string; numero_oc: string | null } | null;
+  k_prima: Mes;
+  unidades: number;
+  compras: { compra_id: string; numero: string; unidades: number }[];
+  estado_embarque_antes: EstadoEmbarque | null;
+  estado_embarque_despues: EstadoEmbarque | null;
+  paquete_ingreso_fijado: string | null;
+  nota: string | null;
+  por: { perfil_id: string | null; nombre: string };
+  at: string;
+  /** `null` = vigente (se puede deshacer). */
+  revertido: { at: string; por: { perfil_id: string | null; nombre: string | null }; motivo: string | null } | null;
+};
+
+export type TotalesLlegadasApi = {
+  /** Embarques + compras sin embarque con algo vencido (los paquetes van dentro de su embarque). */
+  llegadas: number;
+  embarques: number;
+  compras: number;
+  unidades: number;
+};
+
+/** `GET /api/compras/llegadas`. `grupos` en orden de ingreso al stock (del más antiguo al más reciente). `sin_mes`: aún no hay stock publicado. */
+export type LlegadasApi =
+  | {
+      estado: "ok";
+      k_prima: Mes;
+      /** `k'+1`: el mes en que el flujo sigue esperando lo vencido. */
+      periodo_actual: Mes;
+      grupos: GrupoLlegadaApi[];
+      vacios: EmbarqueVacioApi[];
+      /** Totales de `grupos` (con `?solo=mios`, solo los del usuario): la cabecera de la lista. */
+      totales: TotalesLlegadasApi;
+      /**
+       * Totales de TODO «Por cerrar», sin el filtro `?solo=mios`: el conteo de la pestaña «Por cerrar (n)» (`llegadas`) y sus unidades, que
+       * ve también el comprador (el resumen de la alerta exige rol).
+       */
+      totales_todos: TotalesLlegadasApi;
+      /** Cierres de los últimos 60 días, del más reciente al más antiguo (hasta `MAX_CIERRES_RECIENTES`). */
+      cierres_recientes: CierreApi[];
+      /** `true` si en la ventana de 60 días había más cierres que el tope: la pantalla avisa que no se muestran todos. */
+      cierres_truncado: boolean;
+    }
+  | { estado: "sin_mes" };
+
+/** `GET /api/compras/llegadas/resumen` (la alerta; admin y planner). Nunca `5xx`: si algo falla o no hay mes, `no_disponible`. */
+export type ResumenLlegadasApi = ({ estado: "ok"; k_prima: Mes; periodo_actual: Mes } & TotalesLlegadasApi) | { estado: "no_disponible" };
+
+/** Cuerpo de `POST /api/compras/llegadas/cerrar` (esquema `cerrarLlegadasSchema`). */
+export type CerrarLlegadasCuerpo = {
+  grupos: ({ tipo: "embarque"; embarque_id: string; revision: number } | { tipo: "paquete"; paquete_id: string; revision_embarque: number } | { tipo: "compra"; compra_id: string; revision: number })[];
+  k_prima: Mes;
+  nota?: string;
+  huella_plan?: string;
+};
+
+/** Un grupo en la vista previa de cerrar. */
+export type GrupoVistaCerrarApi = {
+  tipo: TipoCierre;
+  objeto_id: string;
+  rotulo: string;
+  unidades: number;
+  meses: Mes[];
+  compras: CompraLlegadaApi[];
+  no_vencido: NoVencidoApi[];
+  borradores_excluidos: number;
+  estimado: boolean;
+  /** Estado actual del embarque (embarque y paquete); `null` en una compra. */
+  estado_embarque: EstadoEmbarque | null;
+  /** `recibido` si pasa a recibido; `null` = no cambia. */
+  estado_embarque_despues: EstadoEmbarque | null;
+  /** Fecha que se fija como ingreso propio del paquete (solo paquete sin ingreso propio). */
+  fija_paquete: string | null;
+};
+
+/** `?previsualizar=1` de cerrar: lo que se cerraría y la huella que hay que reenviar al confirmar. */
+export type VistaCerrarLlegadasApi = { huella_plan: string; k_prima: Mes; grupos: GrupoVistaCerrarApi[]; unidades: number; texto: string };
+
+/** Cerrar confirmado: un cierre por grupo (mismo `lote_id`), las revisiones nuevas de las compras y el estado de los embarques. */
+export type RespuestaCerrarLlegadasApi = {
+  lote_id: string;
+  cierres: { id: string; tipo: TipoCierre; objeto_id: string; unidades: number }[];
+  compras: { id: string; revision: number }[];
+  embarques: { id: string; revision: number; estado: EstadoEmbarque }[];
+};
+
+/** Cuerpo de `POST /api/compras/llegadas/cierres/[id]/deshacer`. */
+export type DeshacerCierreCuerpo = { motivo: string };
+
+export type RespuestaDeshacerCierreApi = {
+  cierre_id: string;
+  compras: { id: string; revision: number; estado: EstadoCompra }[];
+  embarque: { id: string; revision: number; estado: EstadoEmbarque } | null;
+};
+
+/** Cuerpo de `POST /api/compras/llegadas/reprogramar` (esquema `reprogramarLlegadaSchema`). */
+export type ReprogramarLlegadaCuerpo = (
+  | { tipo: "embarque"; embarque_id: string; revision: number; fecha_ingreso_stock: string }
+  | { tipo: "paquete"; paquete_id: string; revision_embarque: number; fecha_ingreso_stock: string }
+  | { tipo: "compra"; compra_id: string; revision: number; periodo: Mes }
+) & { motivo: string; causa: CausaFecha; k_prima: Mes; huella_plan?: string };
+
+/** `?previsualizar=1` de reprogramar una compra sin embarque. */
+export type VistaReprogramarCompraApi = { huella_plan: string; desde: Mes[]; hacia: Mes; unidades: number; avisos: AvisoDetalleApi[]; texto: string };
+
+/** Reprogramar confirmado. */
+export type RespuestaReprogramarLlegadaApi = { tipo: TipoCierre; objeto_id: string; desde: Mes[]; hacia: Mes; unidades: number };
 
 // ─── Sin agrupador, opciones e historial (§3.3, §4.4) ───
 
@@ -822,6 +1075,8 @@ export const ETIQUETA_ACCION_AGRUPADOR_EVENTO: Record<AccionAgrupadorEvento, str
   revertir_recepcion: "Volvió el embarque a en tránsito",
   validar: "Validado contra Por recibir",
   quitar_validacion: "Validación quitada",
+  cerrar_llegada: "Cerrado sin mover stock",
+  deshacer_cierre: "Deshizo un cierre sin mover stock",
 };
 
 /** Texto de la insignia de una tarjeta de embarque (08f §5.1). Siempre texto, nunca solo color. «Retrasado» se completa con «· en CD desde …». */

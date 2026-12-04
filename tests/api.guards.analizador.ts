@@ -311,6 +311,7 @@ export const ESCRITURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
   "src/app/api/compras/[id]/lineas/[lineaId]/fotos/[fotoId]/route.ts#DELETE", // 08c, decisión 100 (compra cancelada: solo admin, lo decide la función)
   "src/app/api/compras/[id]/lineas/[lineaId]/fotos/traer/route.ts#POST", // 08c, decisión 104 (traer las fotos de la versión cancelada)
   "src/app/api/compras/importar/route.ts#POST", // decisión 108 (solo borrador propio; carga_inicial 403)
+  "src/app/api/compras/llegadas/reprogramar/route.ts#POST", // 08e §4.2, decisión 252 (el comprador reprograma lo vencido, como las fechas; cerrar y deshacer exigen rol)
   "src/app/api/compras/paquetes/[id]/route.ts#PATCH", // decisión 92
   "src/app/api/compras/paquetes/[id]/ingreso/route.ts#POST", // decisión 92 (ingreso al stock propio del paquete; 08b-1b §3.1)
   "src/app/api/compras/paquetes/[id]/mover/route.ts#POST", // decisión 92
@@ -347,6 +348,7 @@ export const LECTURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
   "src/app/api/compras/fotos/route.ts#GET", // 08c: Compras → Fotos (solo lectura; los tres roles)
   "src/app/api/compras/fotos/[fotoId]/route.ts#GET", // 08c: la foto grande firmada a demanda
   "src/app/api/compras/fotos/[fotoId]/miniatura/route.ts#GET", // 08c: la miniatura servida por la API
+  "src/app/api/compras/llegadas/route.ts#GET", // 08e: la pestaña «Por cerrar» la ven los tres roles (decisión 252); el resumen de la alerta exige rol
   "src/app/api/compras/proveedores/route.ts#GET",
   "src/app/api/compras/proveedores/[id]/route.ts#GET", // 08c
   "src/app/api/compras/proveedores/[id]/historial/route.ts#GET", // 08c, decisión 103

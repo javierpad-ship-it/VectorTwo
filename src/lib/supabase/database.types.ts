@@ -469,6 +469,117 @@ export type Database = {
           },
         ];
       };
+      compra_cierres_llegada: {
+        Row: {
+          activo: boolean;
+          compra_id: string | null;
+          compras: Json;
+          created_at: string;
+          embarque_id: string | null;
+          estado_embarque_antes: string | null;
+          estado_embarque_despues: string | null;
+          id: string;
+          k_prima: string;
+          lote_id: string;
+          motivo_reversion: string | null;
+          nota: string | null;
+          paquete_id: string | null;
+          paquete_ingreso_fijado: string | null;
+          perfil_id: string | null;
+          revertido_at: string | null;
+          revertido_por_id: string | null;
+          revertido_por_nombre: string | null;
+          tipo: string;
+          unidades: number;
+          updated_at: string;
+          usuario_nombre: string;
+        };
+        Insert: {
+          activo?: boolean;
+          compra_id?: string | null;
+          compras?: Json;
+          created_at?: string;
+          embarque_id?: string | null;
+          estado_embarque_antes?: string | null;
+          estado_embarque_despues?: string | null;
+          id?: string;
+          k_prima: string;
+          lote_id: string;
+          motivo_reversion?: string | null;
+          nota?: string | null;
+          paquete_id?: string | null;
+          paquete_ingreso_fijado?: string | null;
+          perfil_id?: string | null;
+          revertido_at?: string | null;
+          revertido_por_id?: string | null;
+          revertido_por_nombre?: string | null;
+          tipo: string;
+          unidades: number;
+          updated_at?: string;
+          usuario_nombre: string;
+        };
+        Update: {
+          activo?: boolean;
+          compra_id?: string | null;
+          compras?: Json;
+          created_at?: string;
+          embarque_id?: string | null;
+          estado_embarque_antes?: string | null;
+          estado_embarque_despues?: string | null;
+          id?: string;
+          k_prima?: string;
+          lote_id?: string;
+          motivo_reversion?: string | null;
+          nota?: string | null;
+          paquete_id?: string | null;
+          paquete_ingreso_fijado?: string | null;
+          perfil_id?: string | null;
+          revertido_at?: string | null;
+          revertido_por_id?: string | null;
+          revertido_por_nombre?: string | null;
+          tipo?: string;
+          unidades?: number;
+          updated_at?: string;
+          usuario_nombre?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "compra_cierres_llegada_compra_id_fkey";
+            columns: ["compra_id"];
+            isOneToOne: false;
+            referencedRelation: "compras";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "compra_cierres_llegada_embarque_id_fkey";
+            columns: ["embarque_id"];
+            isOneToOne: false;
+            referencedRelation: "compra_embarques";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "compra_cierres_llegada_paquete_id_fkey";
+            columns: ["paquete_id"];
+            isOneToOne: false;
+            referencedRelation: "compra_paquetes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "compra_cierres_llegada_perfil_id_fkey";
+            columns: ["perfil_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "compra_cierres_llegada_revertido_por_id_fkey";
+            columns: ["revertido_por_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       compra_embarque_validaciones: {
         Row: {
           activo: boolean;
@@ -755,6 +866,7 @@ export type Database = {
         Row: {
           accion: string;
           antes: Json | null;
+          causa: string | null;
           compra_id: string;
           created_at: string;
           despues: Json | null;
@@ -768,6 +880,7 @@ export type Database = {
         Insert: {
           accion: string;
           antes?: Json | null;
+          causa?: string | null;
           compra_id: string;
           created_at?: string;
           despues?: Json | null;
@@ -781,6 +894,7 @@ export type Database = {
         Update: {
           accion?: string;
           antes?: Json | null;
+          causa?: string | null;
           compra_id?: string;
           created_at?: string;
           despues?: Json | null;
@@ -962,7 +1076,9 @@ export type Database = {
         Row: {
           activo: boolean;
           asignacion_id: string | null;
+          cierre_id: string | null;
           created_at: string;
+          entrega_id: string | null;
           fecha_recepcion: string;
           id: string;
           linea_id: string;
@@ -977,7 +1093,9 @@ export type Database = {
         Insert: {
           activo?: boolean;
           asignacion_id?: string | null;
+          cierre_id?: string | null;
           created_at?: string;
+          entrega_id?: string | null;
           fecha_recepcion: string;
           id?: string;
           linea_id: string;
@@ -992,7 +1110,9 @@ export type Database = {
         Update: {
           activo?: boolean;
           asignacion_id?: string | null;
+          cierre_id?: string | null;
           created_at?: string;
+          entrega_id?: string | null;
           fecha_recepcion?: string;
           id?: string;
           linea_id?: string;
@@ -1010,6 +1130,20 @@ export type Database = {
             columns: ["asignacion_id"];
             isOneToOne: false;
             referencedRelation: "compra_entrega_asignaciones";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "compra_linea_recepciones_cierre_id_fkey";
+            columns: ["cierre_id"];
+            isOneToOne: false;
+            referencedRelation: "compra_cierres_llegada";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "compra_linea_recepciones_entrega_id_fkey";
+            columns: ["entrega_id"];
+            isOneToOne: false;
+            referencedRelation: "compra_linea_entregas";
             referencedColumns: ["id"];
           },
           {
@@ -6126,6 +6260,40 @@ export type Database = {
           p_actor: Json;
           p_embarque_id: string;
           p_validacion_id: string;
+        };
+        Returns: Json;
+      };
+      flujo_k_prima: {
+        Args: {
+          p_hoy?: string | null;
+        };
+        Returns: string | null;
+      };
+      compra_mes_corto: {
+        Args: {
+          p_mes: string;
+        };
+        Returns: string;
+      };
+      cerrar_llegadas: {
+        Args: {
+          p_actor: Json;
+          p_plan: Json;
+        };
+        Returns: Json;
+      };
+      deshacer_cierre_llegada: {
+        Args: {
+          p_actor: Json;
+          p_cierre: string;
+          p_motivo: string;
+        };
+        Returns: Json;
+      };
+      reprogramar_compra_suelta: {
+        Args: {
+          p_actor: Json;
+          p_plan: Json;
         };
         Returns: Json;
       };

@@ -14,11 +14,10 @@
  *   GET /api/flujo/conciliacion          → ConciliacionApi     (nunca escribe)
  *   GET /api/flujo/parametros            → ParametrosFlujoApi
  *   PUT /api/flujo/parametros            → ParametrosFlujoApi
- *   POST /api/flujo/conciliacion/aceptar → RespuestaAceptarApi
- * Errores: `{ error, codigo }` con `CodigoErrorFlujo` (y los de compras en «aceptar»), su estado en `ESTADO_HTTP_ERROR_FLUJO` y su
+ * («Aceptar sugerencia», `POST /api/flujo/conciliacion/aceptar`, se retiró en 08e: la Conciliación queda de lectura.)
+ * Errores: `{ error, codigo }` con `CodigoErrorFlujo`, su estado en `ESTADO_HTTP_ERROR_FLUJO` y su
  * texto en `MENSAJE_ERROR_FLUJO`.
  */
-import type { CodigoErrorCompra, CompraApi } from "@/lib/compras/tipos-api";
 import type { Mes, TipoLinea } from "@/lib/compras/tipos";
 import type { PctDirectoObservado } from "@/lib/intercompany/tipos-api";
 import type { Temporada, TemporadasConfig } from "@/lib/marcas-barrer/tipos-api";
@@ -173,7 +172,7 @@ export type SugerenciaApi = {
   unidades: number;
   /** `false` en los lotes en `0.13.0`: la pantalla muestra «Ver compra». */
   boton: boolean;
-  /** `revision` vigente de la compra de la línea (la llena el servicio): «Aceptar sugerencia» la manda sin leer la compra antes. */
+  /** `revision` vigente de la compra de la línea (la llena el servicio). Informativa desde 08e: «Aceptar sugerencia» se retiró. */
   revision?: number;
 };
 
@@ -225,8 +224,6 @@ export type ConciliacionApi = {
   totales: TotalesConciliacionApi;
   avisos: AvisoMesConciliacionApi[];
 };
-
-export type RespuestaAceptarApi = { compra: CompraApi; conciliacion: ConciliacionFilaApi };
 
 // ─── Filas ───
 
@@ -507,14 +504,9 @@ export type FiltrosFlujo = {
 
 export type FiltrosConciliacion = Omit<FiltrosFlujo, "solo" | "meses" | "agrupacion_marca_id"> & { periodo?: Mes; solo?: SoloConciliacion };
 
-/** Cuerpo de `POST /api/flujo/conciliacion/aceptar` (sin `huella`: el servidor recalcula). */
-export type AceptarSugerenciaCuerpo = { periodo: Mes; linea_id: string; entrega_id: string; unidades: number; revision: number };
-
 // ─── Errores ───
 
 export type CodigoErrorFlujo = "sin_cerrada" | "sin_mes" | "sugerencia_vencida" | "tipo_no_disponible" | "fila_no_encontrada";
-/** «Aceptar sugerencia» puede devolver además los de compras (`no_pertenece`, `excede_pendiente`, `compra_cambio`, …). */
-export type CodigoErrorAceptar = CodigoErrorFlujo | CodigoErrorCompra;
 
 export const ESTADO_HTTP_ERROR_FLUJO: Record<CodigoErrorFlujo, number> = {
   sin_cerrada: 404,

@@ -188,6 +188,9 @@ describe("GET /api/compras/embarques (08f §4.1): ingreso, validación, k' y «S
         { mes: "2027-03", unidades: 600 },
         { mes: "2027-04", unidades: 400 },
       ],
+      // 08e: con k' = sep nada sin embarque está vencido (lo de «Por cerrar»).
+      compras_vencidas: 0,
+      unidades_vencidas: 0,
     });
     const s = (await leer<SinAgrupadorApi>(await sinAsignar(get("/compras/agrupadores/sin-asignar")))).data;
     expect(s.entregas.filter((x) => x.compra.estado === "confirmada").reduce((t, x) => t + x.sin_asignar, 0)).toBe(d.sin_embarque.por_ingresar);

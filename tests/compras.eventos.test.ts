@@ -89,6 +89,7 @@ describe("historial y autores", () => {
     despues: null,
     motivo,
     resumen: null,
+    causa: null,
     usuario_nombre: nombre,
     created_at: at,
   });

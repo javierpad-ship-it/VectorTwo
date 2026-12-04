@@ -676,3 +676,7 @@ export const comprasAgrupadorQueryShape = {
   embarque_id: uuid("El embarque").optional(),
 };
 
+
+// ─── Piezas que reutiliza 08e (`llegadas-esquemas.ts`) ───
+
+export { estricto as opcionesEstrictas, uuid as uuidSchema, revision as revisionSchema, fechaIso as fechaIsoSchema, huellaPlan as huellaPlanSchema, causaFecha as causaFechaSchema };

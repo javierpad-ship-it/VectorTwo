@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import type { EmbarqueApi, IngresoEmbarqueApi, SinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
@@ -58,23 +59,47 @@ export function DesgloseIngreso({ ingreso, maxMarcas = 3 }: { ingreso: IngresoEm
 
 /**
  * Tarjeta de un embarque (ficha 08f §5.1): encabezado con código, nombre y la única insignia; subtítulo con OCs, proveedores y viaje; las
- * cifras grandes; el desglose por mes y por marca; la mini línea de tiempo y, al pie, el estado de la validación. Toda la tarjeta es un enlace
- * al detalle (`?embarque=id`). Sin botones dentro: se valida y se edita en el detalle.
+ * cifras grandes; el desglose por mes y por marca; la mini línea de tiempo y, al pie, el estado de la validación. Toda la tarjeta lleva al
+ * detalle (`?embarque=id`): el título es el enlace y su `::after` cubre la tarjeta (no se anidan enlaces). Sin botones dentro: se valida y
+ * se edita en el detalle. 08e: con `hrefVencido`, la insignia «Ingreso vencido» es un enlace propio a la pestaña «Por cerrar» (encima del
+ * enlace de la tarjeta).
  */
-export function TarjetaEmbarque({ embarque: e, href, hoy }: { embarque: EmbarqueApi; href: string; hoy: string }) {
+export function TarjetaEmbarque({
+  embarque: e,
+  href,
+  hoy,
+  hrefVencido = null,
+  pie = null,
+}: {
+  embarque: EmbarqueApi;
+  href: string;
+  hoy: string;
+  hrefVencido?: string | null;
+  /** 08e («Por cerrar»): un pie propio con acciones, debajo de la validación y por encima del enlace de la tarjeta. */
+  pie?: ReactNode;
+}) {
   const cancelado = e.estado === "cancelado";
+  const vencidoEnlazado = hrefVencido !== null && e.ingreso.estado === "ingreso_vencido";
   return (
-    <Link
-      href={href}
-      className="group block h-full min-w-0 rounded-lg border border-borde bg-superficie p-4 shadow-sm transition-colors hover:border-marca focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca"
+    <div
+      className="group relative block h-full min-w-0 rounded-lg border border-borde bg-superficie p-4 shadow-sm transition-colors focus-within:border-marca hover:border-marca"
       data-embarque={e.codigo}
     >
       <article className="flex h-full min-w-0 flex-col gap-3">
         <header className="flex min-w-0 flex-wrap items-start justify-between gap-2">
           <h3 className={`min-w-0 break-words text-sm font-semibold text-tinta group-hover:text-marca-oscura ${cancelado ? "line-through" : ""}`}>
-            {e.codigo} · {e.nombre}
+            <Link href={href} className="rounded-sm after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca">
+              {e.codigo} · {e.nombre}
+            </Link>
           </h3>
-          <EstadoTarjetaBadge ingreso={e.ingreso} />
+          {vencidoEnlazado && hrefVencido ? (
+            <Link href={hrefVencido} className="relative z-10 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca" title="Ver en «Por cerrar»: cerrar o reprogramar lo vencido" data-enlace-por-cerrar="">
+              <EstadoTarjetaBadge ingreso={e.ingreso} />
+              <span className="sr-only"> · cerrar o reprogramar en «Por cerrar»</span>
+            </Link>
+          ) : (
+            <EstadoTarjetaBadge ingreso={e.ingreso} />
+          )}
         </header>
         <p className="-mt-2 break-words text-xs text-tinta-suave">{subtituloTarjeta(e).join(" · ")}</p>
         <CifrasIngreso embarque={e} />
@@ -83,31 +108,50 @@ export function TarjetaEmbarque({ embarque: e, href, hoy }: { embarque: Embarque
         <footer className="mt-auto border-t border-borde pt-2">
           <ValidacionTexto validacion={e.validacion} cancelado={cancelado} />
         </footer>
+        {pie && <div className="relative z-10 -mx-4 -mb-4 rounded-b-lg border-t border-borde bg-fondo/60 px-4 py-3">{pie}</div>}
       </article>
-    </Link>
+    </div>
   );
 }
 
 /**
  * Tarjeta «Sin embarque» (ficha 08f §5.1): lo confirmado que todavía no está en ningún embarque, con su insignia «Sin agrupar». No se valida
- * (no es un contenedor): lleva a la pestaña «Sin agrupador», que ya asigna.
+ * (no es un contenedor): lleva a la pestaña «Sin agrupador», que ya asigna (el título es el enlace y cubre la tarjeta). 08e: si algo está
+ * vencido, una línea enlaza a «Por cerrar» (`porCerrar`).
  */
-export function TarjetaSinEmbarque({ sinEmbarque, href, mes = null }: { sinEmbarque: SinEmbarqueApi; href: string; /** Mes de ingreso elegido: la cifra grande pasa a ser la de ese mes. */ mes?: string | null }) {
+export function TarjetaSinEmbarque({
+  sinEmbarque,
+  href,
+  mes = null,
+  porCerrar = null,
+}: {
+  sinEmbarque: SinEmbarqueApi;
+  href: string;
+  /** Mes de ingreso elegido: la cifra grande pasa a ser la de ese mes. */
+  mes?: string | null;
+  /** 08e: «1 compra con ingreso vencido · Por cerrar» (`null` = ninguna compra sin embarque vencida). */
+  porCerrar?: { texto: string; href: string } | null;
+}) {
   return (
-    <Link
-      href={href}
-      className="group block min-w-0 rounded-lg border border-dashed border-borde bg-superficie p-4 transition-colors hover:border-marca focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca"
-      data-sin-embarque=""
-    >
+    <div className="group relative block min-w-0 rounded-lg border border-dashed border-borde bg-superficie p-4 transition-colors focus-within:border-marca hover:border-marca" data-sin-embarque="">
       <article className="flex min-w-0 flex-col gap-2">
         <header className="flex flex-wrap items-start justify-between gap-2">
-          <h3 className="text-sm font-semibold text-tinta group-hover:text-marca-oscura">Sin embarque</h3>
+          <h3 className="text-sm font-semibold text-tinta group-hover:text-marca-oscura">
+            <Link href={href} className="rounded-sm after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca">
+              Sin embarque
+            </Link>
+          </h3>
           <Badge tono="neutro">Sin agrupar</Badge>
         </header>
         <p className="text-lg font-semibold leading-tight tabular-nums text-tinta">{cifraSinEmbarque(sinEmbarque, mes)}</p>
         <p className="break-words text-xs text-tinta-suave tabular-nums">{textoSinEmbarque(sinEmbarque)}</p>
+        {porCerrar && (
+          <Link href={porCerrar.href} className="relative z-10 self-start text-xs font-medium text-alerta underline underline-offset-2" data-enlace-por-cerrar="">
+            {porCerrar.texto}
+          </Link>
+        )}
         <p className="text-xs font-medium text-marca-oscura">Asignar en «Sin agrupador» →</p>
       </article>
-    </Link>
+    </div>
   );
 }

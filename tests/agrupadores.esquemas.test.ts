@@ -489,15 +489,16 @@ describe("catálogos y contrato de errores", () => {
     }
     for (const m of Object.values(MENSAJE_ERROR_AGRUPADOR)) expect(m.length).toBeGreaterThan(10);
   });
-  it("solo no_encontrado y no_pertenece son 404 (R23: IDOR); el resto, 409", () => {
+  it("solo no_encontrado y no_pertenece son 404 (R23: IDOR); demasiados_grupos de 08e es 400 (zod ya lo frena); el resto, 409", () => {
     const no409 = Object.entries(ESTADO_HTTP_ERROR_AGRUPADOR).filter(([, s]) => s !== 409).map(([c]) => c);
-    expect(no409.sort()).toEqual(["no_encontrado", "no_pertenece"]);
+    expect(no409.sort()).toEqual(["demasiados_grupos", "no_encontrado", "no_pertenece"]);
+    expect(ESTADO_HTTP_ERROR_AGRUPADOR.demasiados_grupos).toBe(400);
   });
   it("etiquetas completas de acciones de evento y avisos", () => {
     for (const a of ACCIONES_AGRUPADOR_EVENTO) expect(ETIQUETA_ACCION_AGRUPADOR_EVENTO[a]).toBeTruthy();
     for (const a of AVISOS_AGRUPADOR) expect(ETIQUETA_AVISO_AGRUPADOR[a]).toBeTruthy();
     // 13 de 08b-1/08b-2 más `validar` y `quitar_validacion` de 08f.
-    expect(ACCIONES_AGRUPADOR_EVENTO).toHaveLength(15);
+    expect(ACCIONES_AGRUPADOR_EVENTO).toHaveLength(17);
   });
   it("las 24 omisiones de §3.11 y las 2 de 08b-1b (`hora_invalida`, `fechas_en_conflicto`)", () => {
     expect(MOTIVOS_OMISION_AGRUPADOR).toHaveLength(26);

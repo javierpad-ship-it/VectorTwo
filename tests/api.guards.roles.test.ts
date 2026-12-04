@@ -138,7 +138,7 @@ const nombreDe = (c: Caso) => `${c.metodo} ${c.ruta.replace(/\/route\.ts$/, "")}
 describe("M8: las escrituras de /api/flujo y /api/compras exigen rol de escritura (el comprador recibe 403)", () => {
   const m8 = CASOS.filter((c) => /^(flujo|compras)\//.test(c.ruta) && !esDeAgrupadores(c.ruta) && !esDe08c(c.ruta));
 
-  it("están las trece escrituras de 0.13.0, 08b-1b y 08g; todas exigen rol salvo importar (decide el rol dentro), la OC (decisión 121) y las cinco de captura y edición (D-08g-1); confirmar exige rol", () => {
+  it("están las quince escrituras de 0.13.0, 08b-1b, 08g y 08e (sin «Aceptar sugerencia», R-23); todas exigen rol salvo importar (decide el rol dentro), la OC (decisión 121), las cinco de captura y edición (D-08g-1) y reprogramar lo vencido (08e, R-25); confirmar, cerrar y deshacer un cierre exigen rol", () => {
     const nombre = (c: Caso) => `${c.metodo} ${c.ruta.replace(/\/route\.ts$/, "")}`;
     expect(m8.map(nombre).sort()).toEqual(
       [
@@ -146,9 +146,11 @@ describe("M8: las escrituras de /api/flujo y /api/compras exigen rol de escritur
         "POST compras/[id]/cancelar",
         "POST compras/[id]/recibir",
         "POST compras/importar",
-        "POST flujo/conciliacion/aceptar",
         "PUT compras/[id]/oc",
         "PUT flujo/parametros",
+        "POST compras/llegadas/cerrar",
+        "POST compras/llegadas/cierres/[id]/deshacer",
+        "POST compras/llegadas/reprogramar",
         "POST compras",
         "PATCH compras/[id]",
         "POST compras/[id]/lineas",
@@ -166,9 +168,24 @@ describe("M8: las escrituras de /api/flujo y /api/compras exigen rol de escritur
         "POST compras/[id]/lineas",
         "PATCH compras/[id]/lineas/[lineaId]",
         "DELETE compras/[id]/lineas/[lineaId]",
+        "POST compras/llegadas/reprogramar",
       ].sort()
     );
     expect(m8.find((c) => c.ruta === "compras/[id]/confirmar/route.ts")?.exigeRol).toBe(true);
+    expect(m8.find((c) => c.ruta === "compras/llegadas/cerrar/route.ts")?.exigeRol).toBe(true);
+    expect(m8.find((c) => c.ruta === "compras/llegadas/cierres/[id]/deshacer/route.ts")?.exigeRol).toBe(true);
+  });
+
+  describe("08e (R-25): la alerta de llegadas vencidas es de admin y planner", () => {
+    it("GET compras/llegadas/resumen: sin sesión 401 y el comprador 403, sin tocar tablas", async () => {
+      const modulo = (await import(/* @vite-ignore */ path.join(API, "compras/llegadas/resumen/route.ts"))) as { GET: () => Promise<Response> };
+      estado.user = null;
+      expect((await modulo.GET()).status).toBe(401);
+      estado.user = { id: "u1", email: "c@ejemplo.pe" };
+      estado.rol = "comprador";
+      expect((await modulo.GET()).status).toBe(403);
+      expect(estado.tablasTocadas).toEqual([]);
+    });
   });
 
   describe("08g: captura manual (crear, editar cabecera, agregar, editar y quitar línea; confirmar)", () => {

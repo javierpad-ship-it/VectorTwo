@@ -15,11 +15,16 @@ import { PestanaImportar } from "@/components/compras/agrupadores/pestana-import
 import { PestanaSinAgrupador } from "@/components/compras/agrupadores/pestana-sin-agrupador";
 import { useViajeActivo } from "@/components/compras/agrupadores/use-viaje-activo";
 import { textoErrorAccion } from "@/components/compras/agrupadores/vista-errores";
-import { consultaAgrupadores, ETIQUETA_PESTANA, leerParametrosAgrupadores, PESTANAS, type ParametrosAgrupadores, type Pestana } from "@/components/compras/agrupadores/vista-agrupadores";
+import { aplicaViajeActivo, consultaAgrupadores, etiquetaPestana, leerParametrosAgrupadores, PESTANAS, puedeCerrarLlegadas, type ParametrosAgrupadores, type Pestana } from "@/components/compras/agrupadores/vista-agrupadores";
+import { PanelPorCerrar } from "@/components/compras/agrupadores/panel-por-cerrar";
+import { conteoPorCerrar, conteoPorCerrarDeLista } from "@/components/compras/agrupadores/vista-por-cerrar";
+import { AvisoLlegadasVencidasVista } from "@/components/compras/aviso-llegadas";
+import { useLlegadas, useResumenLlegadas } from "@/lib/compras/agrupadores/use-llegadas";
 
 /**
- * Pantalla /compras/agrupadores (Viajes y embarques, 08b-1; ficha 08b §4). Cuatro pestañas: **Embarques** (por defecto), **Viajes**, **Sin
- * agrupador** e **Importar**. Los tres roles leen y escriben agrupadores (crear, editar, asignar compras, cambiar fechas, importar); cerrar,
+ * Pantalla /compras/agrupadores (Viajes y embarques, 08b-1; ficha 08b §4). Cinco pestañas: **Embarques** (por defecto), **Por cerrar** (08e:
+ * llegadas vencidas para cerrar sin mover stock o reprogramar; con la alerta arriba para admin y planner), **Viajes**, **Sin agrupador** e
+ * **Importar**. Los tres roles leen y escriben agrupadores (crear, editar, asignar compras, cambiar fechas, importar); cerrar,
  * reabrir y cancelar son de admin y planner: los botones se ocultan por rol y la API decide. La pestaña, los filtros y lo abierto viven en la
  * URL. Arriba, la barra del viaje activo (preferencia por navegador, nunca un permiso) que filtra Embarques y Sin agrupador.
  */
@@ -30,6 +35,10 @@ export function AgrupadoresPanel({ rol, perfilId, viajeActivoInicial }: { rol: R
 
   const viajes = useViajes();
   const opciones = useOpciones();
+  // 08e: el resumen de llegadas vencidas (solo admin y planner: la ruta exige `requirePlanner`) alimenta la alerta y el conteo de la pestaña.
+  const resumenLlegadas = useResumenLlegadas(puedeCerrarLlegadas(rol));
+  // El comprador no puede leer el resumen: su «(n)» sale del total de la lista, que se comparte con la pestaña «Por cerrar».
+  const llegadasComprador = useLlegadas(!puedeCerrarLlegadas(rol));
   const activo = useViajeActivo({ inicial: viajeActivoInicial, viajes: viajes.datos?.viajes ?? null, perfilId });
   const [mensaje, setMensaje] = useState<MensajeAgrupador | null>(null);
 
@@ -45,6 +54,8 @@ export function AgrupadoresPanel({ rol, perfilId, viajeActivoInicial }: { rol: R
   };
   const cambiarPestana = (p: Pestana) => {
     setMensaje(null);
+    // La lectura compartida del comprador se refresca al entrar a «Por cerrar» (pudo cambiar desde otra pestaña).
+    if (p === "por-cerrar" && !puedeCerrarLlegadas(rol)) void llegadasComprador.recargar();
     irA({ ...parametros, pestana: p, embarque: null, viaje: null }, "push");
   };
 
@@ -71,7 +82,8 @@ export function AgrupadoresPanel({ rol, perfilId, viajeActivoInicial }: { rol: R
     setMensaje,
   };
 
-  const items: TabItem<Pestana>[] = PESTANAS.map((p) => ({ id: p, label: ETIQUETA_PESTANA[p] }));
+  const porCerrar = puedeCerrarLlegadas(rol) ? (resumenLlegadas.error ? null : conteoPorCerrar(resumenLlegadas.datos)) : conteoPorCerrarDeLista(llegadasComprador.datos);
+  const items: TabItem<Pestana>[] = PESTANAS.map((p) => ({ id: p, label: etiquetaPestana(p, porCerrar) }));
   const errorBase = viajes.error ?? opciones.error;
   const limpiarErrores = () => {
     viajes.setError(null);
@@ -87,7 +99,10 @@ export function AgrupadoresPanel({ rol, perfilId, viajeActivoInicial }: { rol: R
         </p>
       </div>
 
-      {parametros.pestana !== "importar" && (
+      {/* 08e §5.1: la alerta de llegadas vencidas (admin y planner); en «Por cerrar» no hace falta: la cabecera ya lo dice. */}
+      {parametros.pestana !== "por-cerrar" && !resumenLlegadas.error && <AvisoLlegadasVencidasVista resumen={resumenLlegadas.datos} onRevisar={() => cambiarPestana("por-cerrar")} />}
+
+      {aplicaViajeActivo(parametros.pestana) && (
         <BarraViajeActiva
           valor={activo.valor}
           viajes={opciones.datos?.viajes ?? viajes.datos?.viajes ?? []}
@@ -115,6 +130,7 @@ export function AgrupadoresPanel({ rol, perfilId, viajeActivoInicial }: { rol: R
       {errorBase && <Alert onCerrar={limpiarErrores}>{errorBase}</Alert>}
 
       {parametros.pestana === "embarques" && <PanelEmbarques ctx={contexto} />}
+      {parametros.pestana === "por-cerrar" && <PanelPorCerrar ctx={contexto} lectura={puedeCerrarLlegadas(rol) ? null : llegadasComprador} onCambio={() => resumenLlegadas.recargar()} />}
       {parametros.pestana === "viajes" && <PanelViajes ctx={contexto} />}
       {parametros.pestana === "sin-agrupador" && (
         <PestanaSinAgrupador

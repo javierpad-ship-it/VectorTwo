@@ -21,7 +21,7 @@ import { mensajeDeMovimiento } from "@/components/compras/agrupadores/detalle-em
 import { useViajeActivo } from "@/components/compras/agrupadores/use-viaje-activo";
 import { textoAvisoDetalle, VIAJE_SIN_VIAJE, VIAJE_TODOS, viajeParaApi } from "@/components/compras/agrupadores/vista-agrupadores";
 import { textoErrorAccion } from "@/components/compras/agrupadores/vista-errores";
-import { AvisoPorConfirmar } from "@/components/compras/aviso-por-confirmar";
+import { AvisoLlegadasVencidas } from "@/components/compras/aviso-llegadas";
 import { BarraFiltrosCompras } from "@/components/compras/barra-filtros-compras";
 import { descargarCompras } from "@/components/compras/descarga";
 import { DetalleCompra } from "@/components/compras/detalle-compra";
@@ -257,6 +257,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             puedeEscribir={puedeEscribir}
             ocupado={accion.ocupado}
             hoy={hoyFecha}
+            kPrima={datosFlujo?.k_prima ?? null}
             fotos={{ esAdmin: rol === "admin" }}
             onRecargar={recargarTodo}
             onOcLimpiarMensaje={() => setMensaje(null)}
@@ -443,7 +444,8 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
         </Alert>
       )}
 
-      {datosFlujo && <AvisoPorConfirmar resumen={datosFlujo.por_confirmar} mes={datosFlujo.periodos[1]} onRevisar={() => cambiar({ porConfirmar: true })} />}
+      {/* 08e §5.1: llegadas vencidas sin cerrar ni reprogramar (admin y planner); reemplaza al aviso «Por confirmar». */}
+      {puedeEscribir && <AvisoLlegadasVencidas />}
 
       <div className="space-y-3">
         <BarraFiltrosCompras

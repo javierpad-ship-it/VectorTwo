@@ -44,15 +44,16 @@ export function DialogoIngreso({
   const hoyMes = hoyFecha.slice(0, 7);
   const maximo = unidadesConfirmables(linea);
   const sugeridas = entrega?.sugerencia?.unidades;
-  const [mes, setMes] = useState(() => mesPorDefectoIngreso({ entrega, fechaCompra: compra.fecha_compra, hoyMes }));
+  // 08e: con `k'`, solo meses posteriores al último cargado (un mes cerrado se cierra por embarque o compra en «Por cerrar»).
+  const [mes, setMes] = useState(() => mesPorDefectoIngreso({ entrega, fechaCompra: compra.fecha_compra, hoyMes, kPrima }));
   const [cantidad, setCantidad] = useState(() => String(Math.min(maximo, sugeridas ?? entrega?.pendiente ?? maximo)));
-  const [fecha, setFecha] = useState(() => fechaPorDefectoIngreso(mesPorDefectoIngreso({ entrega, fechaCompra: compra.fecha_compra, hoyMes }), hoyFecha));
+  const [fecha, setFecha] = useState(() => fechaPorDefectoIngreso(mesPorDefectoIngreso({ entrega, fechaCompra: compra.fecha_compra, hoyMes, kPrima }), hoyFecha));
   const [fechaTocada, setFechaTocada] = useState(false);
   const [nota, setNota] = useState("");
   const [intento, setIntento] = useState(false);
   const accion = useAccion();
 
-  const meses = mesesParaIngreso({ fechaCompra: compra.fecha_compra, hoyMes, hastaMin: entrega?.periodo });
+  const meses = mesesParaIngreso({ fechaCompra: compra.fecha_compra, hoyMes, hastaMin: entrega?.periodo, kPrima });
   const n = cantidad.trim() === "" ? Number.NaN : Number(cantidad.replace(/\s/g, ""));
   const cuerpo: RecibirCuerpo = { revision: compra.revision, recepciones: [{ linea_id: linea.id, recibida_periodo: mes, unidades: n, fecha_recepcion: fecha, nota: nota.trim() === "" ? undefined : nota }] };
   const validacion = recibirSchema.safeParse(cuerpo);

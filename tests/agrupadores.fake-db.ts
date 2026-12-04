@@ -140,6 +140,10 @@ export const ESCRITURAS_AGR = [
   // 08f (0048)
   "embarque_validar",
   "embarque_quitar_validacion",
+  // 08e (0050)
+  "cerrar_llegadas",
+  "deshacer_cierre_llegada",
+  "reprogramar_compra_suelta",
 ];
 export const escriturasAgr = () => escenario.llamadas.filter((l) => ESCRITURAS_AGR.includes(l.nombre));
 
@@ -203,6 +207,12 @@ function simular(nombre: string, a: Record<string, unknown>): Respuesta {
       return validarEmbarqueFalso(a, actorDe(a.p_actor));
     case "embarque_quitar_validacion":
       return quitarValidacionFalsa(a, actorDe(a.p_actor));
+    case "cerrar_llegadas":
+      return cerrarLlegadasFalso(a.p_plan as PlanCierreFalso, actorDe(a.p_actor));
+    case "deshacer_cierre_llegada":
+      return deshacerCierreFalso(String(a.p_cierre), String(a.p_motivo), actorDe(a.p_actor));
+    case "reprogramar_compra_suelta":
+      return reprogramarSueltaFalso(a.p_plan as PlanSueltaFalso, actorDe(a.p_actor));
     default:
       return { data: null, error: { code: "42883", message: `función desconocida: ${nombre}`, details: null, hint: null } };
   }
@@ -596,3 +606,122 @@ function importarLote(lote: LoteFalso, actor: { perfil_id: string | null; nombre
 }
 
 export { ASIGNACION_AGR, escenario, tablaDe };
+
+// ─── 08e (0050): cerrar_llegadas, deshacer_cierre_llegada y reprogramar_compra_suelta ───
+// Espejos mínimos: comprueban revisiones, escriben las recepciones dirigidas y la fila del cierre, y devuelven lo que devuelve la base. Las
+// comprobaciones finas (pendiente, pertenencia, estados) las repite la función SQL; aquí se prueba la orquestación del handler.
+
+type PlanCierreFalso = {
+  k_prima: string;
+  nota?: string;
+  grupos: { tipo: "embarque" | "paquete" | "compra"; embarque_id?: string; paquete_id?: string; compra_id?: string; revision_embarque?: number; unidades: number; estado_embarque_despues: string | null }[];
+  compras: { id: string; revision: number; recepciones: { linea_id: string; entrega_id: string; asignacion_id: string | null; unidades: number; grupo: number }[] }[];
+};
+
+function cerrarLlegadasFalso(plan: PlanCierreFalso, actor: { perfil_id: string | null; nombre: string }): Respuesta {
+  for (const c of plan.compras) if (get("compras", c.id)?.revision !== c.revision) return no("compra_cambio");
+  for (const g of plan.grupos) {
+    const embarqueId = g.embarque_id ?? (g.paquete_id ? get("compra_paquetes", g.paquete_id)?.embarque_id : undefined);
+    if (g.revision_embarque !== undefined && get("compra_embarques", embarqueId)?.revision !== g.revision_embarque) return no("agrupador_cambio");
+  }
+  const lote = nuevoId();
+  // Reloj real (las pruebas lo fijan): los cierres recientes se filtran por los últimos 60 días.
+  const ahora = new Date().toISOString();
+  const cierres = plan.grupos.map((g, i) => {
+    const embarqueId = g.embarque_id ?? (g.paquete_id ? (get("compra_paquetes", g.paquete_id)?.embarque_id as string) : null);
+    const e = embarqueId ? get("compra_embarques", embarqueId) : undefined;
+    const fila: Fila = {
+      id: nuevoId(),
+      lote_id: lote,
+      tipo: g.tipo,
+      embarque_id: embarqueId,
+      paquete_id: g.paquete_id ?? null,
+      compra_id: g.compra_id ?? null,
+      k_prima: `${plan.k_prima}-01`,
+      unidades: g.unidades,
+      compras: plan.compras.filter((c) => c.recepciones.some((r) => r.grupo === i)).map((c) => ({ compra_id: c.id, numero: get("compras", c.id)?.numero, unidades: c.recepciones.filter((r) => r.grupo === i).reduce((s, r) => s + r.unidades, 0) })),
+      estado_embarque_antes: e?.estado ?? null,
+      estado_embarque_despues: g.estado_embarque_despues,
+      paquete_ingreso_fijado: null,
+      nota: plan.nota ?? null,
+      perfil_id: actor.perfil_id,
+      usuario_nombre: actor.nombre,
+      created_at: ahora,
+      revertido_at: null,
+      revertido_por_id: null,
+      revertido_por_nombre: null,
+      motivo_reversion: null,
+    };
+    tabla("compra_cierres_llegada").push(fila);
+    if (e && g.estado_embarque_despues) Object.assign(e, { estado: g.estado_embarque_despues, revision: (e.revision as number) + 1 });
+    return fila;
+  });
+  for (const c of plan.compras) {
+    for (const r of c.recepciones) {
+      const entrega = get("compra_linea_entregas", r.entrega_id);
+      tabla("compra_linea_recepciones").push({ id: nuevoId(), linea_id: r.linea_id, recibida_periodo: String(entrega?.periodo ?? `${plan.k_prima}-01`), unidades: r.unidades, fecha_recepcion: ahora.slice(0, 10), origen: "cierre", entrega_id: r.entrega_id, asignacion_id: r.asignacion_id, cierre_id: cierres[r.grupo].id, perfil_id: actor.perfil_id, usuario_nombre: actor.nombre, nota: null, activo: true, created_at: ahora, updated_at: ahora });
+      const l = get("compra_lineas", r.linea_id);
+      if (l) l.unidades_recibidas = (l.unidades_recibidas as number) + r.unidades;
+    }
+    const compra = get("compras", c.id)!;
+    compra.revision = (compra.revision as number) + 1;
+  }
+  return ok({
+    lote_id: lote,
+    cierres: cierres.map((f) => ({ id: f.id, tipo: f.tipo, objeto_id: f.paquete_id ?? f.compra_id ?? f.embarque_id, unidades: f.unidades })),
+    compras: plan.compras.map((c) => ({ id: c.id, revision: get("compras", c.id)?.revision })),
+    embarques: cierres.filter((f) => f.estado_embarque_despues).map((f) => ({ id: f.embarque_id, revision: get("compra_embarques", f.embarque_id)?.revision, estado: f.estado_embarque_despues })),
+  });
+}
+
+function deshacerCierreFalso(cierreId: string, motivo: string, actor: { perfil_id: string | null; nombre: string }): Respuesta {
+  const cierre = get("compra_cierres_llegada", cierreId);
+  if (!cierre) return no("no_encontrada");
+  if (cierre.revertido_at) return no("ya_revertido");
+  const recepciones = tabla("compra_linea_recepciones").filter((r) => r.cierre_id === cierreId);
+  // Como la 0050 (antes de escribir): una compra con saldo cerrado (`cancelada_at` sin estar cancelada) → `saldo_cerrado` (R-13); cancelada →
+  // `no_editable`.
+  const delCierre = [...new Set(recepciones.map((r) => String(get("compra_lineas", r.linea_id)?.compra_id ?? "")))].map((id) => get("compras", id));
+  if (delCierre.some((c) => c && c.cancelada_at != null && c.estado !== "cancelada")) return no("saldo_cerrado");
+  if (delCierre.some((c) => c?.estado === "cancelada")) return no("no_editable");
+  const compras = new Set<string>();
+  for (const r of recepciones) {
+    const l = get("compra_lineas", r.linea_id);
+    if (l) {
+      l.unidades_recibidas = (l.unidades_recibidas as number) - (r.unidades as number);
+      compras.add(String(l.compra_id));
+    }
+  }
+  escenario.tablas.compra_linea_recepciones = tabla("compra_linea_recepciones").filter((r) => r.cierre_id !== cierreId);
+  for (const id of compras) {
+    const c = get("compras", id)!;
+    c.revision = (c.revision as number) + 1;
+  }
+  const e = cierre.estado_embarque_despues && cierre.embarque_id ? get("compra_embarques", cierre.embarque_id) : undefined;
+  if (e) Object.assign(e, { estado: cierre.estado_embarque_antes, revision: (e.revision as number) + 1 });
+  Object.assign(cierre, { revertido_at: new Date().toISOString(), revertido_por_id: actor.perfil_id, revertido_por_nombre: actor.nombre, motivo_reversion: motivo });
+  return ok({
+    cierre_id: cierreId,
+    compras: [...compras].sort().map((id) => ({ id, revision: get("compras", id)?.revision, estado: get("compras", id)?.estado })),
+    embarque: e ? { id: e.id, revision: e.revision, estado: e.estado } : null,
+  });
+}
+
+type PlanSueltaFalso = { compra_id: string; revision: number; periodo: string; k_prima: string; movimientos: { linea_id: string; entrega_id: string; unidades: number }[]; entregas: { linea_id: string; periodo: string; unidades: number }[] };
+
+function reprogramarSueltaFalso(plan: PlanSueltaFalso, actor: { perfil_id: string | null; nombre: string }): Respuesta {
+  const compra = get("compras", plan.compra_id);
+  if (!compra) return no("no_encontrado");
+  if (compra.revision !== plan.revision) return no("compra_cambio");
+  const desde = [...new Set(plan.movimientos.map((m) => String(get("compra_linea_entregas", m.entrega_id)?.periodo ?? "").slice(0, 7)))].sort();
+  for (const ef of plan.entregas) {
+    const filas = tabla("compra_linea_entregas");
+    const fila = filas.find((e) => e.linea_id === ef.linea_id && String(e.periodo).slice(0, 7) === ef.periodo);
+    if (fila && ef.unidades === 0) filas.splice(filas.indexOf(fila), 1);
+    else if (fila) fila.unidades = ef.unidades;
+    else if (ef.unidades > 0) filas.push({ id: nuevoId(), linea_id: ef.linea_id, periodo: `${ef.periodo}-01`, unidades: ef.unidades, origen: "manual", activo: true });
+  }
+  compra.revision = (compra.revision as number) + 1;
+  evento({ accion: "reprogramar_suelta", resumen: `${compra.numero} → ${plan.periodo}`, compras: [plan.compra_id] }, actor);
+  return ok({ compra_id: plan.compra_id, revision: compra.revision, desde, hacia: plan.periodo, unidades: plan.movimientos.reduce((s, m) => s + m.unidades, 0) });
+}

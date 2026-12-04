@@ -22,23 +22,7 @@ const uuid = (campo: string) => z.uuid(`${campo} debe ser un identificador váli
 
 const decimales = (v: number, n: number) => Math.abs(v * 10 ** n - Math.round(v * 10 ** n)) < 1e-9;
 
-// ─── Aceptar sugerencia (§0.5) ───
-
-/** `POST /api/flujo/conciliacion/aceptar`. Sin `huella`: el servidor recalcula la sugerencia con los datos de hoy. */
-export const aceptarSugerenciaSchema = z.object({
-  periodo: mesSchema,
-  linea_id: uuid("La línea"),
-  entrega_id: uuid("La entrega"),
-  unidades: z
-    .number("Las unidades deben ser un número.")
-    .int("Las unidades deben ser un número entero.")
-    .min(1, "Las unidades deben ser mayores que cero."),
-  revision: z
-    .number("La revisión debe ser un número.")
-    .int("La revisión debe ser un entero.")
-    .min(0, "La revisión no puede ser negativa."),
-});
-export type AceptarSugerencia = z.infer<typeof aceptarSugerenciaSchema>;
+// «Aceptar sugerencia» (`aceptarSugerenciaSchema`) se retiró en 08e (decisión 246): la Conciliación queda de lectura.
 
 // ─── Parámetros ───
 

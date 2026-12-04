@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RUTA_POR_CERRAR } from "./agrupadores/vista-por-cerrar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Columna } from "@/components/ui/data-table";
@@ -13,7 +14,7 @@ import {
   type OrigenRecepcion,
   type RecepcionLineaApi,
 } from "@/lib/compras/tipos-api";
-import type { EntregaSinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
+import { ETIQUETA_CAUSA_FECHA, type EntregaSinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
 import type { AvisoOcApi } from "@/lib/compras/tipos-api";
 import { FichaLinea } from "@/components/fotos/ficha-linea";
 import { FotosLinea } from "@/components/fotos/fotos-linea";
@@ -48,7 +49,10 @@ export type AccionesCaptura = {
   onQuitarLinea: (linea: LineaCompraApi, numeroLinea: number) => void;
 };
 
-const ETIQUETA_ORIGEN_INGRESO: Record<OrigenRecepcion, string> = { manual: "Manual", sugerencia: "Sugerencia aceptada", importada: "Importada" };
+/** 08e: «Vencida · se cierra con su embarque» (o «con su compra», si la entrega no está en ningún embarque). */
+export const textoEntregaVencidaCerrada = (conEmbarque: boolean): string => `Vencida · se cierra con su ${conEmbarque ? "embarque" : "compra"}`;
+
+const ETIQUETA_ORIGEN_INGRESO: Record<OrigenRecepcion, string> = { manual: "Manual", sugerencia: "Sugerencia aceptada", importada: "Importada", cierre: "Cerrada sin mover stock" };
 
 /**
  * Detalle de una compra (ficha 08 §4.4): cabecera, saldo cerrado si lo hay, cada línea con su cronograma de entregas (con el pendiente
@@ -76,8 +80,14 @@ export function DetalleCompra({
   fotos,
   captura,
   onConfirmarCompra,
+  kPrima = null,
 }: {
   compra: CompraApi;
+  /**
+   * Ficha 08e: el último mes cargado (`k'`). Una entrega pendiente de un mes `≤ k'` ya no ofrece «Confirmar ingreso» (se cierra por embarque
+   * o por compra en «Por cerrar»). Sin él (fixtures) se comporta como antes.
+   */
+  kPrima?: string | null;
   puedeEscribir: boolean;
   /** Ficha 08g: editar cabecera y líneas (sin él, solo lectura). Los botones dependen además de `compra.puede.editar`. */
   captura?: AccionesCaptura;
@@ -209,7 +219,7 @@ export function DetalleCompra({
           )}
         </div>
         {compra.lineas.map((l, i) => (
-          <BloqueLinea key={l.id} linea={l} numero={i + 1} compra={compra} fotos={fotos} puedeRecibir={puedeRecibir} puedeQuitar={puedeQuitar} ocupado={ocupado} edita={edita} onConfirmarIngreso={onConfirmarIngreso} onQuitarIngreso={onQuitarIngreso} onAsignarEmbarque={onAsignarEmbarque} />
+          <BloqueLinea key={l.id} linea={l} numero={i + 1} compra={compra} fotos={fotos} kPrima={kPrima} puedeRecibir={puedeRecibir} puedeQuitar={puedeQuitar} ocupado={ocupado} edita={edita} onConfirmarIngreso={onConfirmarIngreso} onQuitarIngreso={onQuitarIngreso} onAsignarEmbarque={onAsignarEmbarque} />
         ))}
       </div>
 
@@ -291,6 +301,7 @@ function BloqueLinea({
   numero,
   compra,
   fotos,
+  kPrima,
   puedeRecibir,
   puedeQuitar,
   ocupado,
@@ -303,6 +314,7 @@ function BloqueLinea({
   numero: number;
   compra: CompraApi;
   fotos?: { esAdmin: boolean };
+  kPrima: string | null;
   puedeRecibir: boolean;
   puedeQuitar: boolean;
   ocupado: boolean;
@@ -373,11 +385,16 @@ function BloqueLinea({
             clave: "accion",
             titulo: "",
             render: (e: EntregaLineaApi) =>
-              e.pendiente > 0 ? (
+              e.pendiente <= 0 ? null : kPrima !== null && e.periodo <= kPrima ? (
+                // 08e: un mes ya cargado no se confirma por línea: se cierra con su embarque o su compra en «Por cerrar».
+                <Link href={RUTA_POR_CERRAR} className="text-xs font-medium text-alerta underline underline-offset-2">
+                  {textoEntregaVencidaCerrada((e.asignaciones ?? []).length > 0)}
+                </Link>
+              ) : (
                 <Button tamano="sm" variante={e.vencida ? "primario" : "secundario"} disabled={ocupado} onClick={() => onConfirmarIngreso(l, numero, e)}>
                   Confirmar ingreso
                 </Button>
-              ) : null,
+              ),
           } satisfies Columna<EntregaLineaApi>,
         ]
       : []),
@@ -409,11 +426,17 @@ function BloqueLinea({
           {
             clave: "accion",
             titulo: "",
-            render: (r: RecepcionLineaApi) => (
-              <Button variante="peligro" tamano="sm" disabled={ocupado} onClick={() => onQuitarIngreso(l, numero, r)}>
-                Quitar
-              </Button>
-            ),
+            render: (r: RecepcionLineaApi) =>
+              r.origen === "cierre" ? (
+                // 08e: una recepción de cierre no se quita suelta (`409 recepcion_de_cierre`): se deshace el cierre entero.
+                <Link href={RUTA_POR_CERRAR} className="text-xs font-medium text-marca-oscura underline underline-offset-2">
+                  Deshacer desde Por cerrar
+                </Link>
+              ) : (
+                <Button variante="peligro" tamano="sm" disabled={ocupado} onClick={() => onQuitarIngreso(l, numero, r)}>
+                  Quitar
+                </Button>
+              ),
           } satisfies Columna<RecepcionLineaApi>,
         ]
       : []),
@@ -538,6 +561,9 @@ function RepartoLinea({ linea: l }: { linea: LineaCompraApi }) {
   );
 }
 
+/** 08e §5.5: la causa de un evento que la guarda (`reprogramar_suelta`): «causa: Producción». `null` si no tiene. */
+export const textoCausaEvento = (e: Pick<EventoCompraApi, "causa">): string | null => (e.causa ? `causa: ${ETIQUETA_CAUSA_FECHA[e.causa] ?? e.causa}` : null);
+
 function Historial({ eventos }: { eventos: readonly EventoCompraApi[] }) {
   const ordenados = [...eventos].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
   return (
@@ -556,6 +582,7 @@ function Historial({ eventos }: { eventos: readonly EventoCompraApi[] }) {
               <p className="text-xs text-tinta-suave">
                 {e.usuario_nombre ?? "—"} · {fechaHora(e.created_at)}
                 {e.motivo ? ` · motivo: ${e.motivo}` : ""}
+                {textoCausaEvento(e) ? ` · ${textoCausaEvento(e)}` : ""}
               </p>
             </li>
           ))}

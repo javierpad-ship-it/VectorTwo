@@ -11,8 +11,11 @@ import type {
 /**
  * Pendiente de cada entrega de una línea (ficha 08, regla 4 y §0.11). Pura y compartida por el flujo (T2a) y las compras (T2b).
  *
- *  - Las recepciones no apuntan a una entrega: se asignan FIFO al leer. Las recepciones, de la más antigua a la más reciente
- *    (`recibida_periodo`, `fecha_recepcion`, id), consumen las entregas de la más temprana a la más tardía.
+ *  - v4 (08e, decisión 251): una recepción DIRIGIDA (`entrega_id`, la escriben los cierres sin mover stock) consume PRIMERO su entrega,
+ *    hasta lo que le quede libre; lo que no quepa (no debería pasar: la base lo impide) sigue el FIFO como una heredada.
+ *  - Las heredadas (sin `entrega_id`: `manual`, `sugerencia`, `importada`) no apuntan a una entrega: se asignan FIFO al leer, sobre lo
+ *    que las dirigidas dejaron libre. Las recepciones, de la más antigua a la más reciente (`recibida_periodo`, `fecha_recepcion`, id),
+ *    consumen las entregas de la más temprana a la más tardía. Sin dirigidas, el resultado es idéntico al de v3.
  *  - Lo cancelado al cerrar el saldo se descuenta desde la ÚLTIMA entrega hacia atrás, sobre lo que las recepciones no ocuparon.
  *  - `pendiente_e = max(0, unidades_e − asignadas_e − canceladas_e)`; con datos coherentes, `Σ pendiente = unidades − recibidas −
  *    canceladas`.
@@ -48,12 +51,36 @@ export function pendientesPorEntrega(
     );
 
   const asignaciones: AsignacionRecepcion[] = [];
+  const anotar = (recepcionId: string, entregaId: string, unidades: number) => {
+    const previa = asignaciones.find((a) => a.recepcion_id === recepcionId && a.entrega_id === entregaId);
+    if (previa) previa.unidades += unidades;
+    else asignaciones.push({ recepcion_id: recepcionId, entrega_id: entregaId, unidades });
+  };
+
+  // (i) Las dirigidas consumen primero su entrega; lo que no cabe queda para el FIFO.
+  const filaPorId = new Map(filas.map((e) => [e.id, e]));
+  const restoFifo = new Map<string, number>();
   let recibidas = 0;
-  let sinAsignar = 0;
-  let cursor = 0;
   for (const r of recibidasOrdenadas) {
     let resto = positivo(r.unidades);
     recibidas += resto;
+    const propia = r.entrega_id ? filaPorId.get(r.entrega_id) : undefined;
+    if (propia) {
+      const toma = Math.min(Math.max(0, propia.unidades - propia.asignadas), resto);
+      if (toma > 0) {
+        propia.asignadas += toma;
+        resto -= toma;
+        anotar(r.id, propia.id, toma);
+      }
+    }
+    restoFifo.set(r.id, resto);
+  }
+
+  // (ii) Las heredadas (y lo que sobró de las dirigidas), FIFO sobre lo libre.
+  let sinAsignar = 0;
+  let cursor = 0;
+  for (const r of recibidasOrdenadas) {
+    let resto = restoFifo.get(r.id) ?? 0;
     while (resto > 0 && cursor < filas.length) {
       const e = filas[cursor];
       const libre = e.unidades - e.asignadas;
@@ -64,9 +91,7 @@ export function pendientesPorEntrega(
       const toma = Math.min(libre, resto);
       e.asignadas += toma;
       resto -= toma;
-      const previa = asignaciones[asignaciones.length - 1];
-      if (previa && previa.recepcion_id === r.id && previa.entrega_id === e.id) previa.unidades += toma;
-      else asignaciones.push({ recepcion_id: r.id, entrega_id: e.id, unidades: toma });
+      anotar(r.id, e.id, toma);
     }
     sinAsignar += resto;
   }
