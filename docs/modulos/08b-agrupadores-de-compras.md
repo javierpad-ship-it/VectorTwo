@@ -390,6 +390,8 @@ Por cada ítem:
 
 ### 3.10 Contrato con `0.13.1` (para su ficha)
 
+> Concretado en la ficha `08g-captura-manual-de-compras.md` (§2.2 «Entregas en `guardar_linea`» y regla R11). La captura no ofrece embarque por entrega: se asigna desde el detalle con «Asignar a embarque…».
+
 - Sigue el **orden global de candados** de §2.9 y **nunca escribe asignaciones**. Cuando una edición necesita moverlas, llama a `aplicar_movimiento_agrupador` **en otra transacción**, después de la suya.
 - Reemplazar entregas o reimportar una `cambiada` **actualiza en el lugar** las entregas con asignaciones (conserva su `id`). No baja sus unidades por debajo de lo asignado ni les cambia el mes (`409 entrega_asignada`).
 - Desactivar una línea con asignaciones activas da `409 entrega_asignada`.

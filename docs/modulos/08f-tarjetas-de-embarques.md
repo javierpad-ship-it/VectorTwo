@@ -2,8 +2,8 @@
 
 > **Estado (2026-12-04): especificada, sin construir.** Ficha hermana de 08b (agrupadores) y 08b-1b (fechas logísticas). **Absorbe** la propuesta de lista simplificada de 08e §5.7 (rama `claude/m8-cierre`) y aplica su mismo criterio: una sola fecha que manda (ingreso al stock), un solo indicador por embarque, sin «Vencido (hace N días)» en la lista y sin líneas de producto como unidad de decisión.
 >
-> - **Migración: `0048_validacion_embarques.sql`** (la `0047` sigue reservada para E3a de 07j). La 08e, que marcaba «`00E8`, propuesta `0048`», pasa a la siguiente libre al construir (previsiblemente la `0049`). Humo: `scripts/humo-0048.sql`.
-> - **Versión propuesta: `0.22.4 · M8 f`** (la fija el encargo; ver decisión propuesta D-08f-6). **E3a de 07j pasa a la `0.22.5 · M7 o`**; 08e sigue siendo la `0.23.0 · M8 e`. No se toca `src/lib/version.ts` hasta cerrar.
+> - **Migración: `0048_validacion_embarques.sql`** (la `0047` sigue reservada para E3a de 07j). La 08e, que marcaba «`00E8`, propuesta `0048`», pasa a la siguiente libre al construir (previsiblemente la `0050`: la `0049` la tomó la ficha 08g, captura manual de compras, el 2026-12-04). Humo: `scripts/humo-0048.sql`.
+> - **Versión propuesta: `0.22.4 · M8 f`** (la fija el encargo; ver decisión propuesta D-08f-6). **E3a de 07j pasa a la `0.22.5 · M7 o`**; 08e sigue siendo la `0.23.0 · M8 e` (nota del 2026-12-04: si 08g, captura manual, cierra antes como `0.23.0 · M8 g`, 08e toma la siguiente versión menor libre al cerrar). No se toca `src/lib/version.ts` hasta cerrar.
 > - Commits `M8:`. Sin datos reales en pruebas ni en el humo: proveedores «Proveedor Norte» y «Taller Lima Centro», embarques `261101`, `261102`; planner P, comprador C1, admin A.
 
 ## 0. Punto de partida
