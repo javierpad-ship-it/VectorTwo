@@ -12,7 +12,6 @@ import {
   filtrarViajes,
   leerParametrosAgrupadores,
   mioEfectivo,
-  ordenarEmbarques,
   ordenarViajes,
   PARAMETROS_AGRUPADORES_VACIOS,
   parsearViajeActivo,
@@ -167,8 +166,8 @@ describe("filtros de las listas", () => {
     expect(f("zzz")).toEqual([]);
   });
 
-  it("los embarques se ordenan por llegada y los viajes, abiertos primero", () => {
-    expect(ordenarEmbarques([e3, e2, e1]).map((e) => e.codigo)).toEqual(["261101", "261201", "270301"]);
+  // El orden de los embarques lo da la API (`ordenTarjetas`, 08f); la pantalla lo conserva.
+  it("los viajes se ordenan abiertos primero", () => {
     const vs = [viaje({ id: "1", estado: "cancelado" }), viaje({ id: "2", estado: "cerrado" }), viaje({ id: "3", estado: "abierto" })];
     expect(ordenarViajes(vs).map((v) => v.id)).toEqual(["3", "2", "1"]);
   });

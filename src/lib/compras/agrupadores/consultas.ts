@@ -24,6 +24,8 @@ export type PaqueteDb = Tables<"compra_paquetes">;
 export type AsignacionDb = Tables<"compra_entrega_asignaciones">;
 export type EventoAgrupadorDb = Tables<"compra_agrupador_eventos">;
 export type RepartoDb = Tables<"compra_linea_repartos">;
+/** 08f: una validación de un embarque contra «Por recibir» (`compra_embarque_validaciones`, 0048). */
+export type ValidacionEmbarqueDb = Tables<"compra_embarque_validaciones">;
 
 const COLUMNAS_COMPRA = "id, numero, proveedor_id, origen, estado, fecha_compra, moneda, cancelada_at, revision, viaje_id, numero_oc" as const;
 const COLUMNAS_LINEA =
@@ -275,6 +277,27 @@ export async function leerPaquetePorId(db: Db, id: string): Promise<Resultado<Pa
   return { data: r.data ?? null, error: r.error };
 }
 
+// ─── Validaciones de embarques (08f, 0048) ───
+
+/**
+ * Las validaciones ABIERTAS (`fin_at is null`) de todos los embarques, o solo de los indicados: una sola sentencia paginada (como mucho una
+ * por embarque, por el índice único parcial), con orden estable. La lista de Embarques la lee una vez, sin importar cuántos embarques haya.
+ */
+export function leerValidacionesAbiertas(db: Db, embarqueIds?: readonly string[]): Promise<Resultado<ValidacionEmbarqueDb[]>> {
+  if (embarqueIds === undefined) {
+    return leerTodo<ValidacionEmbarqueDb>((d, h) => db.from("compra_embarque_validaciones").select("*").is("fin_at", null).order("embarque_id").order("id").range(d, h));
+  }
+  return porIds(embarqueIds, (t) =>
+    leerTodo<ValidacionEmbarqueDb>((d, h) => db.from("compra_embarque_validaciones").select("*").in("embarque_id", t).is("fin_at", null).order("embarque_id").order("id").range(d, h)),
+  );
+}
+
+/** Las últimas `limite` validaciones de un embarque (abiertas y cerradas), de la más reciente a la más antigua (`created_at` y, a igual instante, `id`). */
+export async function leerValidacionesDe(db: Db, embarqueId: string, limite: number): Promise<Resultado<ValidacionEmbarqueDb[]>> {
+  const r = await db.from("compra_embarque_validaciones").select("*").eq("embarque_id", embarqueId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(0, limite - 1);
+  return { data: r.data ?? [], error: r.error };
+}
+
 /** De qué agrupador se pide el historial: exactamente uno. */
 export type FiltroHistorial = { tipo: "viaje" | "embarque" | "paquete"; id: string };
 
@@ -381,6 +404,32 @@ export function rpcAsignarViajeCompras(db: Db, a: { viaje_id: string | null; com
 /** `aplicar_movimiento_agrupador`: recibe exactamente el `PlanAplicable` que arma `movimiento.ts`. */
 export function rpcAplicarMovimientoAgrupador(db: Db, a: { plan: PlanAplicable; actor: ActorAgrupador }): Promise<RespuestaRpc> {
   return Promise.resolve(db.rpc("aplicar_movimiento_agrupador", { p_plan: a.plan as unknown as Json, p_actor: a.actor }));
+}
+
+/**
+ * `embarque_validar` (0048, 08f §3.2): bloquea el embarque, exige la `revision` y que no esté cancelado, cierra la abierta como `reemplazada`
+ * e inserta la nueva con su evento `validar`. No sube la `revision` del embarque. `huella` la calcula `tarjetas.ts`.
+ */
+export function rpcEmbarqueValidar(
+  db: Db,
+  a: { embarque_id: string; revision: number; huella: string; unidades: number; resumen: { mes: string; unidades: number }[]; nota: string | null; actor: ActorAgrupador },
+): Promise<RespuestaRpc> {
+  return Promise.resolve(
+    db.rpc("embarque_validar", {
+      p_embarque_id: a.embarque_id,
+      p_revision: a.revision,
+      p_huella: a.huella,
+      p_unidades: a.unidades,
+      p_resumen: a.resumen,
+      p_nota: a.nota,
+      p_actor: a.actor,
+    }),
+  );
+}
+
+/** `embarque_quitar_validacion` (0048, 08f §3.2): cierra la abierta como `quitada` si es `validacion_id`; vale también en un embarque cancelado. */
+export function rpcEmbarqueQuitarValidacion(db: Db, a: { embarque_id: string; validacion_id: string; actor: ActorAgrupador }): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("embarque_quitar_validacion", { p_embarque_id: a.embarque_id, p_validacion_id: a.validacion_id, p_actor: a.actor }));
 }
 
 /** `importar_agrupadores`: aplica el lote del importador en una sola transacción (todo o nada). */

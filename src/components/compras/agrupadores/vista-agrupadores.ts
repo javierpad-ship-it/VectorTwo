@@ -4,15 +4,13 @@ import type {
   AvisoDetalleApi,
   CostoPorMonedaApi,
   EmbarqueApi,
-  EstadoEmbarque,
   EstadoViaje,
   OpcionViajeApi,
   PlanMovimientoApi,
   ResponsableEfectivoApi,
-  TipoEmbarque,
   ViajeApi,
 } from "@/lib/compras/agrupadores/tipos-api";
-import { ESTADOS_EMBARQUE, ESTADOS_VIAJE, TIPOS_EMBARQUE } from "@/lib/compras/agrupadores/tipos";
+import { ESTADOS_VIAJE } from "@/lib/compras/agrupadores/tipos";
 import type { Rol } from "@/lib/auth/roles";
 import { plural } from "@/lib/formato";
 import { dinero, mesCorto, unidades } from "../formato";
@@ -89,6 +87,10 @@ export const ETIQUETA_PESTANA: Record<Pestana, string> = {
   importar: "Importar",
 };
 
+/** Los chips de las tarjetas de Embarques (08f §5.1): «Con pendiente» (por defecto), «Sin pendiente», «Cancelados» y «Todos». */
+export const FILTROS_PENDIENTE_PANTALLA = ["con", "sin", "cancelados", "todos"] as const;
+export type FiltroPendientePantalla = (typeof FILTROS_PENDIENTE_PANTALLA)[number];
+
 export type ParametrosAgrupadores = {
   pestana: Pestana;
   /** Embarque abierto (detalle) o `null` para la lista. */
@@ -97,16 +99,16 @@ export type ParametrosAgrupadores = {
   viaje: string | null;
   /** `true` = «Mis …», `false` = «Todos», `null` = por defecto (el comprador que es responsable de alguno abre en «Mis»). */
   mio: boolean | null;
-  estado: EstadoEmbarque | null;
   estadoViaje: EstadoViaje | null;
-  tipo: TipoEmbarque | null;
-  /** Algún hito vencido (un ingreso «por confirmar» no cuenta). */
-  atrasados: boolean;
-  /** Embarques con alguna reprogramación. */
-  reprogramados: boolean;
-  /** Origen exacto del embarque («California»); vacío = todos. */
-  origen: string;
-  /** Mes de llegada (`aaaa-mm`), desde y hasta. En Sin agrupador, mes de la entrega. */
+  /**
+   * Chip de las tarjetas de Embarques (08f §5.1): con pendiente (por defecto, no se escribe en la URL), sin pendiente, cancelados o todos.
+   * Los filtros de la tabla retirada (`estado`, `tipo`, `atrasados`, `reprogramados`, `origen`) ya no se leen: si llegan en una URL vieja,
+   * se ignoran.
+   */
+  pendiente: FiltroPendientePantalla;
+  /** Mes de ingreso al stock de las tarjetas (`aaaa-mm`; URL `mes`): filtra por los meses con pendiente o por la llegada si no tiene. */
+  mesIngreso: string | null;
+  /** Sin agrupador: mes de la entrega (`aaaa-mm`), desde y hasta. */
   desde: string | null;
   hasta: string | null;
   proveedor: string | null;
@@ -118,12 +120,9 @@ export const PARAMETROS_AGRUPADORES_VACIOS: ParametrosAgrupadores = {
   embarque: null,
   viaje: null,
   mio: null,
-  estado: null,
   estadoViaje: null,
-  tipo: null,
-  atrasados: false,
-  reprogramados: false,
-  origen: "",
+  pendiente: "con",
+  mesIngreso: null,
   desde: null,
   hasta: null,
   proveedor: null,
@@ -149,12 +148,9 @@ export function leerParametrosAgrupadores(get: (clave: string) => string | null)
     embarque: uuidONulo("embarque"),
     viaje: uuidONulo("viaje"),
     mio: mio === "1" ? true : mio === "0" ? false : null,
-    estado: enLista(get("estado"), ESTADOS_EMBARQUE),
     estadoViaje: enLista(get("estado_viaje"), ESTADOS_VIAJE),
-    tipo: enLista(get("tipo"), TIPOS_EMBARQUE),
-    atrasados: get("atrasados") === "1",
-    reprogramados: get("reprogramados") === "1",
-    origen: (get("origen") ?? "").slice(0, 80),
+    pendiente: enLista(get("pendiente"), FILTROS_PENDIENTE_PANTALLA) ?? "con",
+    mesIngreso: mesONulo("mes"),
     // Un rango al revés se ignora entero: la API lo rechazaría con 400.
     desde: rangoAlReves ? null : desde,
     hasta: rangoAlReves ? null : hasta,
@@ -169,12 +165,9 @@ export function consultaAgrupadores(p: ParametrosAgrupadores): string {
   if (p.embarque) q.set("embarque", p.embarque);
   if (p.viaje) q.set("viaje", p.viaje);
   if (p.mio !== null) q.set("mio", p.mio ? "1" : "0");
-  if (p.estado) q.set("estado", p.estado);
   if (p.estadoViaje) q.set("estado_viaje", p.estadoViaje);
-  if (p.tipo) q.set("tipo", p.tipo);
-  if (p.atrasados) q.set("atrasados", "1");
-  if (p.reprogramados) q.set("reprogramados", "1");
-  if (p.origen.trim() !== "") q.set("origen", p.origen.trim());
+  if (p.pendiente !== "con") q.set("pendiente", p.pendiente);
+  if (p.mesIngreso) q.set("mes", p.mesIngreso);
   if (p.desde) q.set("desde", p.desde);
   if (p.hasta) q.set("hasta", p.hasta);
   if (p.proveedor) q.set("proveedor", p.proveedor);
@@ -182,8 +175,8 @@ export function consultaAgrupadores(p: ParametrosAgrupadores): string {
   return q.toString();
 }
 
-export const hayFiltrosEmbarques = (p: ParametrosAgrupadores): boolean =>
-  p.mio === true || p.estado !== null || p.tipo !== null || p.atrasados || p.reprogramados || p.origen.trim() !== "" || p.desde !== null || p.hasta !== null || p.q.trim() !== "";
+/** ¿Hay algún filtro de las tarjetas de Embarques distinto del de por defecto? (para «Quitar filtros»). */
+export const hayFiltrosEmbarques = (p: ParametrosAgrupadores): boolean => p.mio === true || p.pendiente !== "con" || p.mesIngreso !== null || p.q.trim() !== "";
 
 // ─── Filtros de listas ───
 
@@ -203,14 +196,10 @@ export function filtrarEmbarques(lista: readonly EmbarqueApi[], p: ParametrosAgr
   return lista.filter((e) => {
     if (mio && !esMio(e.responsable_efectivo, perfilId)) return false;
     if (q === "") return true;
-    const texto = [e.codigo, e.nombre, e.viaje?.codigo ?? "", e.viaje?.nombre ?? "", e.puerto_embarque ?? "", e.origen ?? "", e.referencia_logistica ?? "", ...e.proveedores.map((x) => x.nombre)].join(" ");
+    // 08f: también las OCs con pendiente (`ingreso.ocs`), como la búsqueda de la API.
+    const texto = [e.codigo, e.nombre, e.viaje?.codigo ?? "", e.viaje?.nombre ?? "", e.puerto_embarque ?? "", e.origen ?? "", e.referencia_logistica ?? "", ...e.proveedores.map((x) => x.nombre), ...(e.ingreso?.ocs ?? [])].join(" ");
     return sinAcentos(texto).includes(q);
   });
-}
-
-/** Por llegada estimada y después por código: el orden en que se buscan. */
-export function ordenarEmbarques(lista: readonly EmbarqueApi[]): EmbarqueApi[] {
-  return [...lista].sort((a, b) => (a.fecha_llegada_estimada === b.fecha_llegada_estimada ? a.codigo.localeCompare(b.codigo) : a.fecha_llegada_estimada < b.fecha_llegada_estimada ? -1 : 1));
 }
 
 export function filtrarViajes(lista: readonly ViajeApi[], p: ParametrosAgrupadores, perfilId: string, mio: boolean): ViajeApi[] {

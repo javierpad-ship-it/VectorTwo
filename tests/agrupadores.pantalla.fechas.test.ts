@@ -6,7 +6,7 @@ import { DialogoIngresoPaquete } from "../src/components/compras/agrupadores/dia
 import { hojaConFechasDeExcel } from "../src/components/compras/agrupadores/descarga";
 import { comprasParaLineaDeTiempo, ultimaCausaPorEmbarque } from "../src/components/compras/agrupadores/hojas-linea-tiempo";
 import { LineaTiempoEmbarque } from "../src/components/compras/agrupadores/linea-tiempo";
-import { ListaEmbarques } from "../src/components/compras/agrupadores/lista-embarques";
+import { TarjetaEmbarque } from "../src/components/compras/agrupadores/tarjeta-embarque";
 import { consultaAgrupadores, leerParametrosAgrupadores, PARAMETROS_AGRUPADORES_VACIOS } from "../src/components/compras/agrupadores/vista-agrupadores";
 import {
   cambiosDeEvento,
@@ -271,20 +271,18 @@ describe("lista de embarques con hitos", () => {
     return { ...c, reprogramaciones_total: 2, proximo_hito: proximoHitoEmbarque(hitos) };
   })();
 
-  it("columnas Próximo hito y Reprogramado ×N, con el estado en texto y el origen", () => {
-    const h = html(createElement(ListaEmbarques, { embarques: [e], enlace: () => "/x", hoy: HOY }));
-    for (const t of ["Próximo hito", "Reprogramado ×N", "Reprogramado ×2", "California", "Vencido (hace 4 días)", "Arribo · 02-nov · Vencido (hace 4 días)", "igual al Ingreso CD"]) expect(h, t).toContain(t);
+  it("08f: la tarjeta lleva la mini línea de tiempo (cinco puntos con su fecha corta) y SIN etiquetas de vencido ni próximo hito", () => {
+    const h = html(createElement(TarjetaEmbarque, { embarque: e, href: "/x", hoy: HOY }));
+    for (const t of ["Zarpe", "Arribo", "CD", "Inicio op.", "Stock", "25/10", "2/11", "20/11", "Arribo, 2/11, ya pasó", "Ingreso CD, 20/11, previsto"]) expect(h, t).toContain(t);
+    expect(h).not.toMatch(/Vencido|Próximo hito|Reprogramado/);
   });
 
-  it("los filtros Atrasados, Reprogramados y Origen viajan al servidor y a la URL", () => {
+  it("la API sigue aceptando Atrasados, Reprogramados y Origen; la pantalla de tarjetas ya no los lee de la URL (una URL vieja se ignora)", () => {
     expect(urlEmbarques({ atrasados: true, reprogramados: true, origen: "Nueva York" })).toBe("/api/compras/embarques?atrasados=1&reprogramados=1&origen=Nueva+York");
-    const p = { ...PARAMETROS_AGRUPADORES_VACIOS, reprogramados: true, origen: "California" };
-    const q = consultaAgrupadores(p);
-    expect(q).toContain("reprogramados=1");
-    expect(q).toContain("origen=California");
-    const leidos = leerParametrosAgrupadores((k) => new URLSearchParams(q).get(k));
-    expect(leidos.reprogramados).toBe(true);
-    expect(leidos.origen).toBe("California");
+    expect(urlEmbarques({ pendiente: "con" })).toBe("/api/compras/embarques?pendiente=con");
+    const leidos = leerParametrosAgrupadores((k) => new URLSearchParams("reprogramados=1&origen=California&estado=cancelado&tipo=local&atrasados=1").get(k));
+    expect(leidos).toEqual(PARAMETROS_AGRUPADORES_VACIOS);
+    expect(consultaAgrupadores(leidos)).toBe("");
   });
 });
 

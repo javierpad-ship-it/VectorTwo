@@ -31,6 +31,8 @@ import { DialogoPasarPendientes } from "./dialogo-pasar-pendientes";
 import { DialogoQuitar } from "./dialogo-quitar";
 import { HistorialAgrupador } from "./historial";
 import { LineaTiempoEmbarque } from "./linea-tiempo";
+import { BarraValidacion } from "./barra-validacion";
+import { PorIngresar } from "./por-ingresar";
 import { AvisosBadges, EstadoEmbarqueBadge, EstadoPaqueteBadge, RecepcionBadge, ResponsableTexto, TipoEmbarqueBadge } from "./insignias";
 import { ModalEmbarque } from "./modal-embarque";
 import { ModalPaquete } from "./modal-paquete";
@@ -74,7 +76,8 @@ export function mensajeDeMovimiento(texto: string, r: RespuestaMovimientoApi): M
 }
 
 /**
- * Detalle de un embarque (ficha 08b §4.2): cabecera con sus datos, avisos y acciones; los paquetes y «Sin paquete», cada uno con su tabla de
+ * Detalle de un embarque (ficha 08b §4.2; 08f §5.2): cabecera con sus datos, avisos y acciones; el bloque «Por ingresar» por paquete y OC y la
+ * barra de validación contra «Por recibir» (08f; validar es de admin y planner); los paquetes y «Sin paquete», cada uno con su tabla de
  * asignaciones (las históricas, atenuadas); la línea de tiempo con sus cinco hitos; y el historial. Acciones de los tres roles: Editar, Cambiar fechas, Fijar ingreso de un paquete, marcar en tránsito
  * o volver a planificado, Nuevo paquete, Agregar compras, Programar lo al barrer (si hay lotes al barrer), Quitar del embarque, Mover a paquete (con unidades) y Pasar pendientes. Solo admin y planner
  * cancelan el embarque o un paquete; los botones se ocultan por rol y la API decide. En un embarque cancelado o recibido solo queda
@@ -219,6 +222,10 @@ export function DetalleEmbarque({
           </div>
         )}
       </Card>
+
+      <PorIngresar embarque={embarque} />
+
+      <BarraValidacion embarque={embarque} rol={rol} onRecargar={onRecargar} onMensaje={onMensaje} />
 
       <Card
         titulo="Línea de tiempo"

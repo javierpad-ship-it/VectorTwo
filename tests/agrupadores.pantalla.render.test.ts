@@ -16,7 +16,6 @@ import { DialogoPasarPendientes } from "../src/components/compras/agrupadores/di
 import { DialogoQuitar } from "../src/components/compras/agrupadores/dialogo-quitar";
 import { FiltrosEmbarques } from "../src/components/compras/agrupadores/filtros-embarques";
 import { HistorialAgrupador } from "../src/components/compras/agrupadores/historial";
-import { ListaEmbarques, TarjetaEmbarque } from "../src/components/compras/agrupadores/lista-embarques";
 import { ListaViajes } from "../src/components/compras/agrupadores/lista-viajes";
 import { ModalEmbarque } from "../src/components/compras/agrupadores/modal-embarque";
 import { ModalPaquete } from "../src/components/compras/agrupadores/modal-paquete";
@@ -73,44 +72,18 @@ const viajeDetalle = (): ViajeDetalleApi => ({
   embarques: [embarqueApi261101()],
 });
 
-describe("lista de embarques", () => {
-  const e = embarqueApi261101();
-  const local: EmbarqueApi = { ...e, id: EMBARQUE_AGR.l261102, codigo: "261102", nombre: "Local nov-26", tipo: "local", viaje: null, responsable_efectivo: null, avisos: ["sin_responsable", "atrasado"], puerto_embarque: null, fecha_salida_estimada: null };
-
-  it("columnas de la ficha §4.1: embarque, tipo, viaje, puerto, responsable, fechas, estado, unidades, contenido, costo y avisos", () => {
-    const h = html(createElement(ListaEmbarques, { embarques: [e], enlace: (x) => `/compras/agrupadores?embarque=${x.id}` }));
-    for (const t of ["Embarque 261101", "Nov-26 · Feria Sur", "Importación", "261001", "Puerto Sur", "Comprador C1", "Heredado del viaje", "Origen", "Zarpe", "Arribo", "Ingreso CD", "Inicio operativo", "Ingreso al stock", "Próximo hito", "Reprogramado ×N", "25/10/2026", "20/11/2026", "(est.)", "Planificado", "300 u", "recib. (est.)", "pend.", "1 compra · 2 paquetes", "1 proveedor", "US$ 11,400.00"]) expect(h, t).toContain(t);
-    expect(h).toContain("overflow-x-auto"); // dentro de DataTable
-    expect(h).toContain(`href="/compras/agrupadores?embarque=${e.id}"`);
-  });
-
-  it("en el celular salen tarjetas con lo mismo (la tabla se oculta con md:hidden / hidden md:block)", () => {
-    const h = html(createElement(ListaEmbarques, { embarques: [e], enlace: () => "/x" }));
-    expect(h).toContain("hidden md:block");
-    expect(h).toContain("md:hidden");
-    expect(h).toContain("<article");
-    const t = html(createElement(TarjetaEmbarque, { embarque: e, href: "/x" }));
-    for (const x of ["Embarque 261101", "Puerto Sur", "Comprador C1", "20/11/2026", "300 u · 0 recibidas (est.) · 300 pendientes"]) expect(t, x).toContain(x);
-  });
-
-  it("un local sin viaje ni responsable: badge Atrasado, ⚠ de responsable faltante y «Sin responsable»", () => {
-    const h = html(createElement(ListaEmbarques, { embarques: [local], enlace: () => "/x" }));
-    expect(h).toContain("Local");
-    expect(h).toContain("Atrasado");
-    expect(h).toContain("Sin responsable");
-    expect(h).toContain("Responsable faltante");
-  });
-
-  it("sin embarques, el texto de vacío", () => {
-    expect(html(createElement(ListaEmbarques, { embarques: [], enlace: () => "/x" }))).toContain("Ningún embarque con estos filtros.");
-  });
-});
+// La lista de embarques en tarjetas (08f §5.1), su cabecera y la tarjeta «Sin embarque»: `tests/agrupadores.tarjetas.pantalla.test.ts`.
 
 describe("filtros y barra del viaje activo", () => {
-  it("filtros: Mis embarques / Todos, estado, atrasados, tipo y mes de llegada, con los grupos de chips rotulados", () => {
-    const h = html(createElement(FiltrosEmbarques, { parametros: PARAMETROS_AGRUPADORES_VACIOS, mio: true, onCambiar: noop }));
-    for (const t of ["Mis embarques", "Todos", "Planificado", "En tránsito", "Recibido", "Cancelado", "Atrasados", "Reprogramados", "Origen", "Ingreso al stock desde", "Ingreso al stock hasta", "Buscar", 'aria-label="Responsable"', 'aria-label="Estado"']) expect(h, t).toContain(t);
+  it("filtros (08f §5.1): Con pendiente (por defecto) · Sin pendiente · Cancelados · Todos, Mis embarques / Todos, mes de ingreso y texto", () => {
+    const h = html(createElement(FiltrosEmbarques, { parametros: PARAMETROS_AGRUPADORES_VACIOS, mio: true, onCambiar: noop, meses: ["2026-11", "2027-03"], conteos: { con: 3, sin: 1, cancelados: 2, todos: 6 } }));
+    for (const t of ["Con pendiente", "Sin pendiente", "Cancelados", "Mis embarques", "Todos", "Mes de ingreso al stock", "Todos los meses", "nov-2026", "mar-2027", "Buscar", "Código, nombre, OC, proveedor u origen", 'aria-label="Responsable"', 'aria-label="Pendiente de ingresar"']) expect(h, t).toContain(t);
     expect(h).toMatch(/aria-pressed="true"[^>]*>Mis embarques/);
+    expect(h).toMatch(/aria-pressed="true"[^>]*>Con pendiente<span[^>]*>3</);
+    // Los filtros de la tabla retirada ya no se ofrecen.
+    for (const t of ["Atrasados", "Reprogramados", "Origen", "Ingreso al stock desde", "Planificado", 'aria-label="Estado"']) expect(h, t).not.toContain(t);
+    expect(h).not.toContain("Quitar filtros");
+    expect(html(createElement(FiltrosEmbarques, { parametros: { ...PARAMETROS_AGRUPADORES_VACIOS, pendiente: "todos" }, mio: false, onCambiar: noop }))).toContain("Quitar filtros");
   });
 
   it("la barra: Todos, Sin viaje (locales), abiertos primero y cerrados al final marcados; con el texto de lo que filtra", () => {

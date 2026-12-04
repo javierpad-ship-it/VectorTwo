@@ -496,7 +496,8 @@ describe("catálogos y contrato de errores", () => {
   it("etiquetas completas de acciones de evento y avisos", () => {
     for (const a of ACCIONES_AGRUPADOR_EVENTO) expect(ETIQUETA_ACCION_AGRUPADOR_EVENTO[a]).toBeTruthy();
     for (const a of AVISOS_AGRUPADOR) expect(ETIQUETA_AVISO_AGRUPADOR[a]).toBeTruthy();
-    expect(ACCIONES_AGRUPADOR_EVENTO).toHaveLength(13);
+    // 13 de 08b-1/08b-2 más `validar` y `quitar_validacion` de 08f.
+    expect(ACCIONES_AGRUPADOR_EVENTO).toHaveLength(15);
   });
   it("las 24 omisiones de §3.11 y las 2 de 08b-1b (`hora_invalida`, `fechas_en_conflicto`)", () => {
     expect(MOTIVOS_OMISION_AGRUPADOR).toHaveLength(26);

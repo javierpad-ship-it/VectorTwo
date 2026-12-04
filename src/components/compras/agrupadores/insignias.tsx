@@ -11,10 +11,13 @@ import {
   type EstadoPaquete,
   type EstadoViaje,
   type RecepcionEmbarque,
+  type IngresoEmbarqueApi,
   type ResponsableEfectivoApi,
   type TipoEmbarque,
+  type ValidacionEmbarqueApi,
 } from "@/lib/compras/agrupadores/tipos-api";
 import { textoResponsable, tonoAviso } from "./vista-agrupadores";
+import { textoEstadoTarjeta, textoValidacion, TONO_ESTADO_TARJETA } from "./vista-tarjetas";
 
 /** Piezas de presentación compartidas por las listas y los detalles de agrupadores (solo tokens del tema). */
 
@@ -80,6 +83,31 @@ export function ResponsableTexto({ responsable, faltante }: { responsable: Respo
           ⚠
         </span>
       )}
+    </span>
+  );
+}
+
+/**
+ * La única insignia de una tarjeta de embarque (08f §5.1): «Ingreso pendiente (Por recibir)» (azul), «Retrasado · en CD desde 12-mar-2026»
+ * (ámbar), «Ingreso vencido» (rojo), «Sin pendientes» (gris) o «Cancelado» (gris tachado). Siempre con su texto, nunca solo color.
+ */
+export function EstadoTarjetaBadge({ ingreso }: { ingreso: Pick<IngresoEmbarqueApi, "estado" | "en_cd_desde"> }) {
+  const texto = textoEstadoTarjeta(ingreso);
+  return (
+    <span data-estado-tarjeta={ingreso.estado}>
+      <Badge tono={TONO_ESTADO_TARJETA[ingreso.estado]}>{ingreso.estado === "cancelado" ? <span className="line-through">{texto}</span> : texto}</Badge>
+    </span>
+  );
+}
+
+const CLASE_TONO_VALIDACION = { exito: "text-exito", aviso: "inline-block rounded bg-aviso-suave px-1.5 py-0.5 text-tinta", neutro: "text-tinta-suave" } as const;
+
+/** «✓ Validado por Javier el 4/12», «… · cambió después» en ámbar (el motivo en el `title`), o «Sin validar» en gris; tachado si el embarque está cancelado. */
+export function ValidacionTexto({ validacion, cancelado = false }: { validacion: ValidacionEmbarqueApi | null; cancelado?: boolean }) {
+  const v = textoValidacion(validacion, cancelado);
+  return (
+    <span className={`text-xs font-medium ${CLASE_TONO_VALIDACION[v.tono]} ${v.tachado ? "line-through" : ""}`} title={v.motivo ?? undefined} data-validacion={validacion === null ? "sin" : validacion.vigente ? "vigente" : "desactualizada"}>
+      {v.texto}
     </span>
   );
 }

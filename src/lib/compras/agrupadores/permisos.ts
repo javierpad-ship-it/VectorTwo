@@ -10,7 +10,7 @@ import { ACCIONES_ESTADO_SOLO_PLANNER, type AccionEstado } from "./tipos";
  *    viaje cerrado); cambiar fecha de salida y de llegada; asignar o quitar compras de un viaje abierto o cerrado; asignar, quitar o
  *    mover entregas; pasar pendientes; mover un paquete; marcar en tránsito; recibir un embarque (08b-2).
  *  - Solo admin y planner (`requirePlanner`): cerrar, reabrir y cancelar un viaje, un embarque o un paquete; volver de recibido a
- *    en tránsito (08b-2).
+ *    en tránsito (08b-2); validar un embarque contra «Por recibir» y quitar la validación (08f §4.3).
  * El guard de la ruta es la barrera real; esto sirve para que la pantalla oculte lo que daría `403` y para probar la tabla.
  */
 
@@ -30,7 +30,8 @@ export type AccionAgrupadorPermiso =
   | "cerrar_viaje"
   | "reabrir_viaje"
   | "cancelar"
-  | "revertir_recepcion";
+  | "revertir_recepcion"
+  | "validar_embarque";
 
 /** Qué guard exige cada acción. */
 export type GuardAgrupador = "requireUser" | "requirePlanner";
@@ -52,6 +53,7 @@ export const GUARD_POR_ACCION: Record<AccionAgrupadorPermiso, GuardAgrupador> = 
   reabrir_viaje: "requirePlanner",
   cancelar: "requirePlanner",
   revertir_recepcion: "requirePlanner",
+  validar_embarque: "requirePlanner",
 };
 
 const esPlannerOAdmin = (rol: Rol): boolean => rol === "admin" || rol === "planner";
@@ -94,6 +96,8 @@ export type PermisosAgrupadoresApi = {
   cerrar_reabrir: boolean;
   cancelar: boolean;
   revertir_recepcion: boolean;
+  /** 08f: validar, volver a validar y quitar la validación de un embarque. El comprador ve la marca pero no el botón. */
+  validar: boolean;
 };
 
 export function permisosAgrupadores(rol: Rol): PermisosAgrupadoresApi {
@@ -106,5 +110,6 @@ export function permisosAgrupadores(rol: Rol): PermisosAgrupadoresApi {
     cerrar_reabrir: puedeAgrupador(rol, "cerrar_viaje"),
     cancelar: puedeAgrupador(rol, "cancelar"),
     revertir_recepcion: puedeAgrupador(rol, "revertir_recepcion"),
+    validar: puedeAgrupador(rol, "validar_embarque"),
   };
 }

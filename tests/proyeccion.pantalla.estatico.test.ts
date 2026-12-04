@@ -139,7 +139,7 @@ describe("estructura de la pantalla /planificacion/proyeccion", () => {
   });
 
   it("la versión vigente es 0.22.3 · M7 n", () => {
-    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.22.3 · M7 n"');
+    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.22.4 · M8 f"');
   });
 });
 

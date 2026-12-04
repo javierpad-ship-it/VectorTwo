@@ -609,6 +609,32 @@ Contexto: desde la `0.22.3 · M7 n` la mesa ya no depende del `datos.json` del p
 
 Además, en cada paso de Y: la versión del pie del menú es **0.22.3 · M7 n** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** ¿los conteos por grupo con 500 u son los que esperaba? ¿Está bien que lo que creció en 2026 tenga lámina propia por defecto? ¿Los ids infantiles le sirven tal como quedan? ¿El reparto de las tiendas no ajustadas respeta lo que aprobó en el prototipo? **Cowork no ejecuta los pasos ✍️ sin el «sí» de Javier en ese paso, y no escribe ninguna lámina en la proyección sin su autorización.**
 
+## Z. Tarjetas de embarques y validación contra «Por recibir» (hito de `0.22.4 · M8 f`, ficha `docs/modulos/08f-tarjetas-de-embarques.md`, §8 y §14)
+
+Contexto: desde la `0.22.4 · M8 f`, Compras › Viajes y embarques › Embarques muestra tarjetas en lugar de la tabla. Cada tarjeta dice en qué mes entra al stock y cuántas unidades faltan según «Por recibir», con una sola insignia; el detalle suma el bloque «Por ingresar» y «Validar contra Por recibir» (admin y planner).
+
+**Advertencia: validar y quitar una validación escriben en la base de producción** (quedan en el historial del embarque y no se borran). Los pasos ✍️ los hace Javier, o Cowork con su «sí» en ese paso.
+
+**Prerrequisitos.**
+1. La `0.22.4 · M8 f` publicada (la `0048` ya está aplicada en Vector2).
+2. El último «Por recibir» de Javier a mano, en `datos/`, fuera del repo, para cotejar.
+3. Un usuario **admin** o **planner** y un **comprador** de prueba.
+
+**Pasos.**
+1. **Tarjetas.** Abrir Embarques: hay tarjetas, no la tabla. En un teléfono (390 px), una columna y sin desplazamiento horizontal.
+2. **Mes y unidades.** En tres embarques, «Entra al stock» y «Por ingresar» coinciden con «Por recibir». El desglose por mes y por marca suma lo pendiente, y los borradores salen aparte («no cuentan»).
+3. **Retrasado.** Un contenedor con el ingreso al CD ya pasado y el stock en un mes futuro dice «Retrasado · en CD desde *fecha*». Anotar si la fecha es la estimada y no la real (§14, punto 1).
+4. **Cabecera y «Sin embarque».** La suma de «Por ingresar» de la cabecera más la tarjeta «Sin embarque» da lo confirmado de «Por recibir», menos lo ya recibido. «Sin embarque» lleva a la pestaña «Sin agrupador».
+5. **Filtros.** Por defecto, «Con pendiente». Los cancelados solo aparecen en «Cancelados» y «Todos»; el embarque vacío, en «Sin pendiente». El mes de ingreso deja solo los embarques con pendiente en ese mes. Una URL vieja con `?atrasados=1` abre la pantalla sin error.
+6. **Detalle.** Tocar una tarjeta: arriba, «Por ingresar» por paquete y por OC, con GML, marca, unidades y mes. Debajo, cambiar fechas, paquetes y asignaciones funciona como antes.
+7. ✍️ **Validar.** «Validar contra Por recibir», con una nota: la tarjeta dice «Validado por *nombre* el d/m» y el historial muestra el evento.
+8. ✍️ **Cambió después.** Cambiar una fecha o una compra de ese embarque: la tarjeta dice «cambió después» en ámbar. Anotar también qué pasa al cambiar solo el nombre o la nota (§14, punto 2).
+9. ✍️ **Volver a validar y quitar.** «Volver a validar» deja la marca vigente; «Quitar validación» la retira. Las dos acciones quedan en el historial. Anotar el separador de miles del historial frente al de la pantalla (§14, punto 4).
+10. **Comprador.** Como comprador: ve las tarjetas, la marca de validación y su nota, pero no los botones; un `POST` a `/api/compras/embarques/<id>/validacion` da 403.
+11. **Excel.** Descarga todos los embarques del viaje activo, también los que el chip de pendiente esconde, con todas las columnas de antes.
+
+Además, en cada paso de Z: la versión del pie del menú es **0.22.4 · M8 f** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** los cuatro pendientes de §14 de la ficha (fecha estimada en «Retrasado», revisión que desactualiza por nombre o nota, nota visible al comprador, separador de miles).
+
 ## Informe (al terminar cualquier sección)
 
 Entrega: lista de pasos con ✔ / ✘, capturas de cada ✘, tiempos lentos y errores de consola. Marca como **bloqueante** cualquier cosa que impida usar la pantalla o muestre cifras distintas de las esperadas.

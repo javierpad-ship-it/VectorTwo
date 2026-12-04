@@ -140,7 +140,11 @@ describe("datos, kit de UI y errores", () => {
     expect(h).toContain("api.patch<{ embarque: EmbarqueDetalleApi }>(urlEmbarque(id), cuerpo)");
     expect(h).toContain("api.patch<{ embarque: EmbarqueDetalleApi }>(urlPaquete(paqueteId), cuerpo)");
     expect(h).toContain("api.post<ReporteImportacionAgrupadoresApi>(URL_IMPORTAR_AGRUPADORES, cuerpo)");
-    expect(h).toContain("useLectura<{ embarques: EmbarqueApi[] }>(");
+    // 08f: la lista trae `{ embarques, k_prima, sin_embarque }`; validar y quitar la validación van a `/validacion`.
+    expect(h).toContain("useLectura<RespuestaEmbarquesApi>(");
+    expect(h).toContain("`${urlEmbarque(embarqueId)}/validacion`");
+    expect(h).toContain("api.post<{ embarque: EmbarqueDetalleApi }>(urlValidacion(embarqueId), cuerpo)");
+    expect(h).toMatch(/api\.delete<\{ embarque: EmbarqueDetalleApi \}>\(`\$\{urlValidacion\(embarqueId\)\}\?/);
     // Nada de rutas de la 08b-2 en esta entrega.
     expect(h).not.toMatch(/recibir|revertir-recepcion/);
   });
@@ -209,19 +213,39 @@ describe("datos, kit de UI y errores", () => {
   it("los formularios son accesibles: etiquetas con Field, grupos de chips rotulados, casillas con texto accesible y errores con role=alert", () => {
     for (const f of ["modal-embarque", "modal-viaje", "modal-paquete", "dialogo-fechas", "dialogo-ingreso-paquete"]) expect(fuente(`${DIR_COMPONENTES}/${f}.tsx`), f).toContain("<Field");
     expect(fuente(`${DIR_COMPONENTES}/filtros-embarques.tsx`)).toContain('etiqueta="Responsable"');
-    expect(fuente(`${DIR_COMPONENTES}/filtros-embarques.tsx`)).toContain('etiqueta="Estado"');
+    expect(fuente(`${DIR_COMPONENTES}/filtros-embarques.tsx`)).toContain('etiqueta="Pendiente de ingresar"');
+    expect(fuente(`${DIR_COMPONENTES}/dialogo-validar.tsx`)).toContain("<Field");
     expect(fuente(`${DIR_COMPONENTES}/tabla-asignaciones.tsx`)).toContain("label={`Marcar ");
     expect(fuente(`${DIR_COMPONENTES}/dialogo-asignar.tsx`)).toContain("aria-invalid={err !== null}");
     expect(fuente(`${DIR_COMPONENTES}/barra-viaje-activo.tsx`)).toContain("aria-describedby");
     expect(fuente("src/components/ui/alert.tsx")).toContain('role="alert"');
   });
 
-  it("las tablas van dentro de DataTable (scroll horizontal) y los embarques tienen tarjetas para el celular", () => {
-    for (const f of ["lista-embarques", "lista-viajes", "tabla-asignaciones", "tablas-sin-agrupador"]) expect(fuente(`${DIR_COMPONENTES}/${f}.tsx`), f).toContain("<DataTable");
-    const lista = fuente(`${DIR_COMPONENTES}/lista-embarques.tsx`);
-    expect(lista).toContain("hidden md:block");
-    expect(lista).toContain("md:hidden");
-    expect(lista).toContain("<article");
+  it("las tablas van dentro de DataTable (scroll horizontal); los embarques son tarjetas en una grilla de 1, 2 o 3 columnas, sin tabla (08f §5.1)", () => {
+    for (const f of ["lista-viajes", "tabla-asignaciones", "tablas-sin-agrupador"]) expect(fuente(`${DIR_COMPONENTES}/${f}.tsx`), f).toContain("<DataTable");
+    // La tabla de 18 columnas se retiró (sin interruptor «Tabla»); el Excel conserva todas las columnas.
+    expect(ARCHIVOS.some((f) => f.endsWith("/lista-embarques.tsx"))).toBe(false);
+    const lista = fuente(`${DIR_COMPONENTES}/lista-tarjetas.tsx`);
+    expect(lista).toContain("grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3");
+    expect(lista).not.toContain("<DataTable");
+    expect(fuente(`${DIR_COMPONENTES}/panel-embarques.tsx`)).toContain("<ListaTarjetas");
+    expect(fuente(`${DIR_COMPONENTES}/tarjeta-embarque.tsx`)).toContain("<article");
+  });
+
+  it("validar: solo admin y planner ven los botones (permiso de la API), quitar pide confirm y los 409 se explican con Alert y «Recargar»", () => {
+    const barra = sinComentarios(fuente(`${DIR_COMPONENTES}/barra-validacion.tsx`));
+    expect(barra).toContain("permisosAgrupadores(rol).validar");
+    expect(barra).toMatch(/\{puede && \(/);
+    expect(barra).toContain("confirm(`¿Quitar la validación");
+    expect(barra).toContain("<Alert");
+    expect(barra).toContain("Recargar");
+    expect(barra).toContain("await onRecargar()");
+    const dialogo = sinComentarios(fuente(`${DIR_COMPONENTES}/dialogo-validar.tsx`));
+    expect(dialogo).toContain("<ModalFormulario");
+    expect(dialogo).toContain("ocupado={accion.ocupado}");
+    expect(dialogo).toContain("validarEmbarque(embarque.id");
+    // La pantalla no importa las funciones del servidor (usan node:crypto).
+    for (const f of ARCHIVOS) expect(sinComentarios(fuente(f)), f).not.toContain("agrupadores/tarjetas\"");
   });
 
   it("la pestaña Importar reutiliza el importador compartido sin modificarlo", () => {
@@ -241,6 +265,9 @@ describe("datos, kit de UI y errores", () => {
     for (const t of ["hojaEmbarques(", "hojaPaquetes(", "hojaAsignaciones(", "hojaAgrupadores(", "hojaViajes(", "descargarLibro"]) expect(d, t).toContain(t);
     for (const f of ARCHIVOS) expect(fuente(f), f).not.toMatch(/from "xlsx"/);
     expect(fuente(`${DIR_COMPONENTES}/panel-embarques.tsx`)).toContain("descargarEmbarques(");
+    // 08f: el Excel lleva todo lo del viaje activo con el texto y «Mis embarques», sin el chip de pendiente ni el mes.
+    expect(fuente(`${DIR_COMPONENTES}/panel-embarques.tsx`)).toContain("const paraExcel = useMemo(() => filtrarEmbarques(embarques, parametros, perfilId, mio)");
+    expect(fuente(`${DIR_COMPONENTES}/panel-embarques.tsx`)).toContain("descargarEmbarques({ embarques: paraExcel,");
     expect(fuente(`${DIR_COMPONENTES}/panel-viajes.tsx`)).toContain("descargarViajes(");
   });
 
@@ -305,7 +332,7 @@ describe("fechas del embarque (08b-1b T3b-1)", () => {
   });
 
   it("el reloj de las pantallas de fechas se lee una sola vez al montar (sin Date en el render)", () => {
-    for (const f of ["dialogo-fechas.tsx", "dialogo-ingreso-paquete.tsx", "modal-embarque.tsx", "lista-embarques.tsx", "detalle-embarque.tsx"]) {
+    for (const f of ["dialogo-fechas.tsx", "dialogo-ingreso-paquete.tsx", "modal-embarque.tsx", "lista-tarjetas.tsx", "detalle-embarque.tsx"]) {
       const c = sinComentarios(fuente(`${DIR_COMPONENTES}/${f}`));
       expect(c, f).not.toMatch(/new Date\(/);
       expect(c, f).toMatch(/useState\(\(\) => (?:fechaLima|ahoraEnLima)\(\)\)/);

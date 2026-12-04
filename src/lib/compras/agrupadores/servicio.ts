@@ -2,11 +2,13 @@ import "server-only";
 import type { NextResponse } from "next/server";
 import { normalizarRol } from "@/lib/auth/roles";
 import { errorConCodigo } from "@/lib/api/respuestas";
+import { CODIGO_CHECK } from "@/lib/api/errores-db";
 import { leerRepartosPorId } from "@/lib/marcas-barrer/servicio";
 import { falla, fallaDb, fallaMensaje, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { hoyLima } from "@/lib/tiendas/estado";
 import { kPrimaDe, nombresDeCatalogo, rutaLegible, type EvaluacionAgrupadoresCompras, type GanchosAgrupadoresCompras, type NombresCatalogo, type UsuarioCompras } from "@/lib/compras/servicio";
 import { mesDe } from "@/lib/compras/reglas";
+import type { Json } from "@/lib/supabase/database.types";
 import {
   DESTINOS_COMPRA,
   ESTADOS_COMPRA,
@@ -19,6 +21,7 @@ import {
   type CompraRegistro,
   type EntregaRegistro,
   type LineaRegistro,
+  type Mes,
   type RecepcionRegistro,
   type RepartoRegistro,
 } from "@/lib/compras/tipos";
@@ -35,10 +38,14 @@ import {
   leerPaquetePorId,
   leerRepartosDeLineas,
   leerResumenHitos,
+  leerValidacionesAbiertas,
+  leerValidacionesDe,
   leerViajePorId,
   rpcAplicarMovimientoAgrupador,
   rpcAsignarViajeCompras,
   rpcCambiarEstadoAgrupador,
+  rpcEmbarqueQuitarValidacion,
+  rpcEmbarqueValidar,
   rpcGuardarEmbarque,
   rpcGuardarPaquete,
   rpcGuardarViaje,
@@ -47,8 +54,20 @@ import {
   type MundoDb,
   type RespuestaRpc,
   type Semillas,
+  type ValidacionEmbarqueDb,
   type ViajeDb,
 } from "./consultas";
+import {
+  SIN_MARCA,
+  entregasSinAsignar,
+  ingresoDeEmbarque,
+  ordenTarjetas,
+  pasaFiltroPendiente,
+  sinEmbarque,
+  validacionApi,
+  type AsignacionTarjeta,
+  type ValidacionGuardada,
+} from "./tarjetas";
 import { avisosEmbarque, avisosPaquete, avisosViaje, type AsignacionParaAviso } from "./avisos";
 import type { AhoraLima } from "./fechas";
 import { hitosDeEmbarque, proximoHitoEmbarque, reprogramacionesTotal, tieneHitoVencido, type ResumenHito } from "./hitos";
@@ -66,6 +85,7 @@ import type {
   ImportarAgrupadores,
   IngresoPaquete,
   SinAsignarQuery,
+  ValidarEmbarque,
   ViajeActivoCuerpo,
   ViajesQuery,
 } from "./esquemas";
@@ -114,6 +134,7 @@ import {
   type EmbarqueDetalleApi,
   type EntregaSinEmbarqueApi,
   type EventoAgrupadorApi,
+  type IngresoEmbarqueApi,
   type OpcionesAgrupadoresApi,
   type PaqueteApi,
   type PersonaFechaApi,
@@ -121,9 +142,11 @@ import {
   type PlanMovimientoApi,
   type ReporteImportacionAgrupadoresApi,
   type RespuestaAsignarViajeApi,
+  type RespuestaEmbarquesApi,
   type RespuestaMovimientoApi,
   type RespuestaViajesApi,
   type SinAgrupadorApi,
+  type ValidacionHistorialApi,
   type ViajeApi,
   type ViajeDetalleApi,
   type AgrupadorImportacionCompraApi,
@@ -133,7 +156,9 @@ import {
   ESTADOS_EMBARQUE,
   ESTADOS_PAQUETE,
   ESTADOS_VIAJE,
+  FINES_VALIDACION,
   HITOS_CONFIRMABLES,
+  MAX_VALIDACIONES_HISTORIAL,
   TIPOS_EMBARQUE,
   type ActorAgrupador,
   type CausaFecha,
@@ -390,7 +415,16 @@ type Ix = {
   hoy: string;
   /** `agrupador_hitos_resumen` por embarque (08b-1b): vacío salvo que la lectura lo pida (`cargarResumenes`). */
   resumenes: Map<string, ResumenHito[]>;
+  /**
+   * Lo que piden las tarjetas de 08f (`ingreso` y `validacion` de cada `EmbarqueApi`): nombres del catálogo (marca o agrupación), `k'` y las
+   * validaciones abiertas por embarque. Vacío salvo que la lectura lo cargue (`conTarjetas`); toda lectura que devuelve un `EmbarqueApi` lo carga.
+   */
+  tarjetas: Tarjetas;
 };
+
+type Tarjetas = { nombres: NombresCatalogo | null; k_prima: Mes | null; validaciones: ReadonlyMap<string, ValidacionGuardada> };
+
+const TARJETAS_VACIAS: Tarjetas = { nombres: null, k_prima: null, validaciones: new Map() };
 
 function indexar(m: Mundo, hoy: string): Ix {
   const ix: Ix = {
@@ -410,6 +444,7 @@ function indexar(m: Mundo, hoy: string): Ix {
     pend: new Map(),
     hoy,
     resumenes: new Map(),
+    tarjetas: TARJETAS_VACIAS,
   };
   ix.pend = pendientesDe(ix);
   return ix;
@@ -429,6 +464,49 @@ async function cargarResumenes(d: Db, ix: Ix, embarqueIds: readonly string[] = i
     else ix.resumenes.set(f.embarque_id, [fila]);
   }
   return listo(null);
+}
+
+/** Una fila de `compra_embarque_validaciones` como la usa `tarjetas.ts`. */
+const validacionGuardada = (v: ValidacionEmbarqueDb): ValidacionGuardada => ({
+  id: v.id,
+  created_at: v.created_at,
+  validado_por_id: v.validado_por_id,
+  validado_por_nombre: v.validado_por_nombre,
+  validado_revision: v.validado_revision,
+  validado_huella: v.validado_huella,
+  unidades_por_ingresar: v.unidades_por_ingresar,
+  nota: v.nota,
+});
+
+/**
+ * Deja en el índice lo que piden las tarjetas (08f): nombres, `k'` y las validaciones abiertas ya leídas. No lee: quien llama hace las
+ * lecturas en paralelo (un número fijo, sin importar cuántos embarques haya; R-12).
+ */
+function conTarjetas(ix: Ix, nombres: NombresCatalogo, kPrima: Mes | null, abiertas: readonly ValidacionEmbarqueDb[]): void {
+  ix.tarjetas = { nombres, k_prima: kPrima, validaciones: new Map(abiertas.map((v) => [v.embarque_id, validacionGuardada(v)])) };
+}
+
+/** `resumen` guardado (jsonb `[{ mes, unidades }]`) sin confiar en su forma. */
+function resumenDeValidacion(x: Json): { mes: Mes; unidades: number }[] {
+  if (!Array.isArray(x)) return [];
+  const lista: unknown[] = x;
+  return lista.filter(esRegistro).map((m) => ({ mes: String(m.mes ?? ""), unidades: Number(m.unidades ?? 0) }));
+}
+
+function validacionHistorialApi(v: ValidacionEmbarqueDb): ValidacionHistorialApi {
+  const fin = FINES_VALIDACION.find((f) => f === v.fin) ?? null;
+  return {
+    id: v.id,
+    validado_at: v.created_at,
+    por: { perfil_id: v.validado_por_id, nombre: v.validado_por_nombre },
+    revision: v.validado_revision,
+    unidades: v.unidades_por_ingresar,
+    resumen: resumenDeValidacion(v.resumen),
+    nota: v.nota,
+    fin,
+    fin_at: v.fin_at,
+    fin_por: v.fin_at === null ? null : { perfil_id: v.fin_por_id, nombre: v.fin_por_nombre },
+  };
 }
 
 /**
@@ -610,6 +688,40 @@ function paqueteApi(ix: Ix, p: PaqueteRegistro, e: EmbarqueRegistro): PaqueteApi
   };
 }
 
+/** La etiqueta de marca de la tarjeta: `agrupacion_marca ?? marca ?? "Sin marca"` (sin nombres leídos, «Sin marca»). */
+function marcaDeTarjeta(l: LineaRegistro, n: NombresCatalogo | null): string {
+  const agrupacion = l.agrupacion_marca_id ? n?.agrupaciones.get(l.agrupacion_marca_id) : undefined;
+  const marca = l.marca_id ? n?.marcas.get(l.marca_id) : undefined;
+  return agrupacion ?? marca ?? SIN_MARCA;
+}
+
+/** Las asignaciones de un embarque como las pide `tarjetas.ts` (pendiente FIFO, histórica, mes de destino, paquete, compra y marca). */
+function asignacionesTarjeta(ix: Ix, e: EmbarqueRegistro): AsignacionTarjeta[] {
+  const salida: AsignacionTarjeta[] = [];
+  for (const a of ix.asigDeEmbarque.get(e.id) ?? []) {
+    const entrega = ix.entrega.get(a.entrega_id);
+    const linea = entrega ? ix.linea.get(entrega.linea_id) : undefined;
+    const compra = linea ? ix.compra.get(linea.compra_id) : undefined;
+    if (!linea || !compra) continue;
+    const historica = clasificarAsignacion(compra, linea).historica;
+    const paquete = a.paquete_id ? ix.paquete.get(a.paquete_id) : undefined;
+    salida.push({
+      id: a.id,
+      unidades: a.unidades,
+      pendiente: historica ? 0 : (ix.pend.get(a.id)?.pendiente ?? a.unidades),
+      historica,
+      mes: mesDeDestino(e, paquete),
+      paquete: paquete ? { id: paquete.id, codigo: paquete.codigo, ingreso_propio: paquete.periodo_ingreso !== null } : null,
+      compra: { id: compra.id, estado: compra.estado, revision: compra.revision, numero: compra.numero, numero_oc: compra.numero_oc ?? null },
+      marca: marcaDeTarjeta(linea, ix.tarjetas.nombres),
+    });
+  }
+  return salida;
+}
+
+/** El bloque `ingreso` de un embarque (08f §4.1) con lo que hay en el índice. */
+const ingresoDe = (ix: Ix, e: EmbarqueRegistro): IngresoEmbarqueApi => ingresoDeEmbarque(e, asignacionesTarjeta(ix, e), { k_prima: ix.tarjetas.k_prima, hoy: ix.hoy });
+
 function embarqueApi(ix: Ix, e: EmbarqueRegistro): EmbarqueApi {
   const db = ix.m.embarqueDb.get(e.id);
   const asigs = ix.asigDeEmbarque.get(e.id) ?? [];
@@ -622,6 +734,7 @@ function embarqueApi(ix: Ix, e: EmbarqueRegistro): EmbarqueApi {
   // `hito_vencido` (08b-1b §3.5): algún hito que no es el ingreso al stock está vencido (el ingreso lo cubre `atrasado`).
   const conHitoVencido = hitos.some((h) => h.estado === "vencido" && h.hito !== "ingreso_stock") && (e.estado === "planificado" || e.estado === "en_transito");
   const avisos = avisosEmbarque({ embarque: e, viaje: viaje ?? null, responsable, asignaciones: paraAviso(ix, asigs), hoy: ix.hoy });
+  const ingreso = ingresoDe(ix, e);
   return {
     id: e.id,
     codigo: e.codigo,
@@ -657,10 +770,12 @@ function embarqueApi(ix: Ix, e: EmbarqueRegistro): EmbarqueApi {
     avisos: conHitoVencido ? AVISOS_AGRUPADOR.filter((a) => a === "hito_vencido" || avisos.includes(a)) : avisos,
     creado_por: persona(db?.usuario_nombre ?? null, db?.created_at ?? ""),
     modificado_por: e.revision > 0 && db ? persona(db.updated_by_nombre, db.updated_at) : null,
+    ingreso,
+    validacion: validacionApi(ix.tarjetas.validaciones.get(e.id), { revision: e.revision, huella: ingreso.huella }),
   };
 }
 
-function embarqueDetalleApi(ix: Ix, e: EmbarqueRegistro, n: NombresCatalogo): EmbarqueDetalleApi {
+function embarqueDetalleApi(ix: Ix, e: EmbarqueRegistro, n: NombresCatalogo, validaciones: readonly ValidacionEmbarqueDb[]): EmbarqueDetalleApi {
   const paquetes = ix.m.paquetes.filter((p) => p.embarque_id === e.id).sort((a, b) => comparar(a.codigo, b.codigo) || comparar(a.id, b.id));
   const codigoPaquete = new Map(paquetes.map((p) => [p.id, p.codigo]));
   const asignaciones = (ix.asigDeEmbarque.get(e.id) ?? [])
@@ -674,7 +789,7 @@ function embarqueDetalleApi(ix: Ix, e: EmbarqueRegistro, n: NombresCatalogo): Em
         comparar(a.periodo, b.periodo) ||
         comparar(a.id, b.id),
     );
-  return { ...embarqueApi(ix, e), paquetes: paquetes.map((p) => paqueteApi(ix, p, e)), asignaciones };
+  return { ...embarqueApi(ix, e), paquetes: paquetes.map((p) => paqueteApi(ix, p, e)), asignaciones, validaciones: validaciones.map(validacionHistorialApi) };
 }
 
 /** Compras activas (no canceladas) de un viaje, con sus unidades, costo y lo que falta asignar a un embarque. */
@@ -779,8 +894,10 @@ export async function listarViajes(d: Db, usuario: UsuarioAgrupadores, q: Viajes
 
 /** `GET /api/compras/viajes/[id]`: el viaje, sus compras (no canceladas) y sus embarques. */
 export async function leerViaje(d: Db, id: string): Promise<Salida<ViajeDetalleApi>> {
-  const w = await mundoAlcanzado(d, { viajes: [id] });
+  const [w, nombres, k] = await Promise.all([mundoAlcanzado(d, { viajes: [id] }), nombresDeCatalogo(d), kPrimaDe(d)]);
   if (w.respuesta) return falla(w.respuesta);
+  if (nombres.respuesta) return falla(nombres.respuesta);
+  if (k.respuesta) return falla(k.respuesta);
   const ix = w.data;
   const v = ix.viaje.get(id);
   if (!v) return noEncontrado();
@@ -789,8 +906,11 @@ export async function leerViaje(d: Db, id: string): Promise<Salida<ViajeDetalleA
     .map((c) => compraDeViaje(ix, c))
     .sort((a, b) => comparar(a.numero, b.numero));
   const delViaje = ix.m.embarques.filter((e) => e.viaje_id === id);
-  const resumenes = await cargarResumenes(d, ix, delViaje.map((e) => e.id));
+  const ids = delViaje.map((e) => e.id);
+  const [resumenes, abiertas] = await Promise.all([cargarResumenes(d, ix, ids), leerValidacionesAbiertas(d, ids)]);
   if (resumenes.respuesta) return falla(resumenes.respuesta);
+  if (abiertas.error) return fallaDb(abiertas.error, "agrupadores: leer las validaciones de los embarques");
+  conTarjetas(ix, nombres.data, k.data, abiertas.data);
   const embarques = delViaje.map((e) => embarqueApi(ix, e)).sort(ordenEmbarques);
   return listo({ viaje: viajeApi(ix, v), compras, embarques });
 }
@@ -802,11 +922,20 @@ async function viajeFresco(d: Db, id: string): Promise<Salida<ViajeApi>> {
   return v ? listo(viajeApi(w.data, v)) : noEncontrado();
 }
 
-/** `GET /api/compras/embarques`: todos los embarques con totales, avisos y hitos (con su resumen de reprogramaciones), filtrados. */
-export async function listarEmbarques(d: Db, usuario: UsuarioAgrupadores, q: EmbarquesQuery): Promise<Salida<{ embarques: EmbarqueApi[] }>> {
-  const w = await mundoCompleto(d);
+/**
+ * `GET /api/compras/embarques`: todos los embarques con totales, avisos, hitos (con su resumen de reprogramaciones) y, desde 08f, lo que falta
+ * ingresar (`ingreso`) y la validación abierta (`validacion`), filtrados y en el orden de las tarjetas (`ordenTarjetas`). Suma `k_prima` y el
+ * resumen «Sin embarque» (compras confirmadas; respeta el filtro de viaje). Lecturas FIJAS, sin importar cuántos embarques haya (R-12): el
+ * mundo, los nombres del catálogo, `k'` y las validaciones abiertas en paralelo, y después el resumen de hitos de los candidatos.
+ */
+export async function listarEmbarques(d: Db, usuario: UsuarioAgrupadores, q: EmbarquesQuery): Promise<Salida<RespuestaEmbarquesApi>> {
+  const [w, nombres, k, abiertas] = await Promise.all([mundoCompleto(d), nombresDeCatalogo(d), kPrimaDe(d), leerValidacionesAbiertas(d)]);
   if (w.respuesta) return falla(w.respuesta);
+  if (nombres.respuesta) return falla(nombres.respuesta);
+  if (k.respuesta) return falla(k.respuesta);
+  if (abiertas.error) return fallaDb(abiertas.error, "agrupadores: leer las validaciones de los embarques");
   const ix = w.data;
+  conTarjetas(ix, nombres.data, k.data, abiertas.data);
   const origenBuscado = q.origen === undefined || q.origen === "" ? null : sinAcentos(q.origen).trim();
   const candidatos = ix.m.embarques.filter((e) => {
     if (q.estado !== undefined && e.estado !== q.estado) return false;
@@ -826,23 +955,37 @@ export async function listarEmbarques(d: Db, usuario: UsuarioAgrupadores, q: Emb
       if (q.mio && !esMio(e.responsable_efectivo, usuario.id)) return false;
       if (q.atrasados && !tieneHitoVencido(e.hitos ?? [])) return false;
       if (q.reprogramados && (e.reprogramaciones_total ?? 0) === 0) return false;
-      if (q.q !== undefined && q.q !== "" && !contiene(`${e.codigo} ${e.nombre} ${e.puerto_embarque ?? ""} ${e.referencia_logistica ?? ""} ${e.origen ?? ""} ${e.viaje?.codigo ?? ""}`, q.q)) return false;
+      if (!pasaFiltroPendiente(e, q.pendiente ?? "todos")) return false;
+      // 08f: el texto busca también en las OCs con pendiente y en los proveedores de la tarjeta.
+      if (q.q !== undefined && q.q !== "" && !contiene(`${e.codigo} ${e.nombre} ${e.puerto_embarque ?? ""} ${e.referencia_logistica ?? ""} ${e.origen ?? ""} ${e.viaje?.codigo ?? ""} ${e.ingreso.ocs.join(" ")} ${e.proveedores.map((p) => p.nombre).join(" ")}`, q.q)) return false;
       return true;
     })
-    .sort(ordenEmbarques);
-  return listo({ embarques });
+    .sort(ordenTarjetas);
+  const comprasDelFiltro = q.viaje_id === undefined ? ix.m.compras : ix.m.compras.filter((c) => (ix.m.viaje_de_compra[c.id] ?? null) === (q.viaje_id === "sin_viaje" ? null : q.viaje_id));
+  const sin_embarque = sinEmbarque({ compras: comprasDelFiltro, lineas: ix.m.lineas, entregas: ix.m.entregas, asignaciones: ix.m.asignaciones });
+  return listo({ embarques, k_prima: k.data, sin_embarque });
 }
 
 /** El detalle de un embarque ya leído: sus paquetes y todas sus asignaciones (las históricas, marcadas). */
 async function detalleDe(d: Db, id: string): Promise<Salida<EmbarqueDetalleApi>> {
-  const [w, nombres] = await Promise.all([mundoAlcanzado(d, { embarques: [id] }), nombresDeCatalogo(d)]);
+  const [w, nombres, k, abiertas, historial] = await Promise.all([
+    mundoAlcanzado(d, { embarques: [id] }),
+    nombresDeCatalogo(d),
+    kPrimaDe(d),
+    leerValidacionesAbiertas(d, [id]),
+    leerValidacionesDe(d, id, MAX_VALIDACIONES_HISTORIAL),
+  ]);
   if (w.respuesta) return falla(w.respuesta);
   if (nombres.respuesta) return falla(nombres.respuesta);
+  if (k.respuesta) return falla(k.respuesta);
+  if (abiertas.error) return fallaDb(abiertas.error, "agrupadores: leer la validación del embarque");
+  if (historial.error) return fallaDb(historial.error, "agrupadores: leer las validaciones del embarque");
   const e = w.data.embarque.get(id);
   if (!e) return noEncontrado();
   const resumenes = await cargarResumenes(d, w.data, [id]);
   if (resumenes.respuesta) return falla(resumenes.respuesta);
-  return listo(embarqueDetalleApi(w.data, e, nombres.data));
+  conTarjetas(w.data, nombres.data, k.data, abiertas.data);
+  return listo(embarqueDetalleApi(w.data, e, nombres.data, historial.data));
 }
 
 /** `GET /api/compras/embarques/[id]`. */
@@ -885,22 +1028,18 @@ export async function leerSinAsignar(d: Db, q: SinAsignarQuery): Promise<Salida<
   const n = nombres.data;
   const coincideTexto = (c: CompraRegistro, extra = "") => q.q === undefined || q.q === "" || contiene(`${c.numero} ${c.proveedor_nombre} ${extra}`, q.q);
 
+  // La regla de qué está «sin agrupador» es UNA (`entregasSinAsignar`, la misma de la tarjeta «Sin embarque» de 08f); aquí solo se filtra.
   const entregas: EntregaSinEmbarqueApi[] = [];
-  for (const c of ix.m.compras) {
-    if (c.estado !== "borrador" && c.estado !== "confirmada") continue;
+  for (const x of entregasSinAsignar({ compras: ix.m.compras, lineas: ix.m.lineas, entregas: ix.m.entregas, asignaciones: ix.m.asignaciones })) {
+    const c = ix.compra.get(x.compra_id);
+    const l = ix.linea.get(x.linea_id);
+    if (!c || !l) continue;
     if (q.proveedor_id !== undefined && c.proveedor_id !== q.proveedor_id) continue;
     const viaje = ix.m.viaje_de_compra[c.id] ?? null;
     if (q.viaje_id !== undefined && (q.viaje_id === "sin_viaje" ? viaje !== null : viaje !== q.viaje_id)) continue;
-    for (const l of ix.lineasDeCompra.get(c.id) ?? []) {
-      if (!l.activo || l.unidades_recibidas + l.unidades_canceladas >= l.unidades) continue;
-      if (!coincideTexto(c, etiquetaDeLinea(l, n))) continue;
-      for (const e of ix.entregasDeLinea.get(l.id) ?? []) {
-        if ((q.desde !== undefined && e.periodo < q.desde) || (q.hasta !== undefined && e.periodo > q.hasta)) continue;
-        const sinAsignar = e.unidades - (ix.asigDeEntrega.get(e.id) ?? []).reduce((s, a) => s + a.unidades, 0);
-        if (sinAsignar <= 0) continue;
-        entregas.push({ entrega_id: e.id, periodo: e.periodo, unidades: e.unidades, sin_asignar: sinAsignar, compra: compraApi(ix, c), linea: lineaApi(l, c, n) });
-      }
-    }
+    if ((q.desde !== undefined && x.periodo < q.desde) || (q.hasta !== undefined && x.periodo > q.hasta)) continue;
+    if (!coincideTexto(c, etiquetaDeLinea(l, n))) continue;
+    entregas.push({ entrega_id: x.entrega_id, periodo: x.periodo, unidades: x.unidades, sin_asignar: x.sin_asignar, compra: compraApi(ix, c), linea: lineaApi(l, c, n) });
   }
   entregas.sort((a, b) => comparar(a.periodo, b.periodo) || comparar(a.compra.numero, b.compra.numero) || comparar(a.linea.id, b.linea.id) || comparar(a.entrega_id, b.entrega_id));
 
@@ -1092,6 +1231,68 @@ export async function cambiarEstadoEmbarque(d: Db, usuario: UsuarioAgrupadores, 
     await rpcCambiarEstadoAgrupador(d, { tipo: "embarque", id, accion: cuerpo.accion, revision: cuerpo.revision, motivo: recortarNulo(cuerpo.motivo), actor: actorDe(usuario) }),
     "agrupadores: cambiar el estado del embarque",
   );
+  if (r.respuesta) return falla(r.respuesta);
+  const detalle = await detalleDe(d, id);
+  if (detalle.respuesta) return falla(detalle.respuesta);
+  return listo({ embarque: detalle.data });
+}
+
+// ─── Validación de un embarque contra «Por recibir» (08f §4.3) ───
+
+/** 23514 de `compra_embarque_validaciones` al validar: un dato fuera de forma (no debería pasar: zod y `tarjetas.ts` ya lo acotan). */
+const MENSAJE_VALIDACION_FUERA_DE_FORMA = "La base rechazó los datos de la validación: recarga la pantalla y vuelve a validar.";
+
+/**
+ * `POST /api/compras/embarques/[id]/validacion` (`requirePlanner`). Relee el embarque (`mundoAlcanzado`), recalcula `ingreso` y la huella de
+ * contenido y la compara con la que vio la persona: `404 no_encontrado`, `409 agrupador_cambio` (revisión), `409 no_editable` (cancelado;
+ * mismo orden que la función) o `409 validacion_cambio` (la huella cambió). Después `embarque_validar` vuelve a exigir la revisión y el estado
+ * bajo candado y cierra la abierta como `reemplazada`. Devuelve el detalle al día.
+ */
+export async function validarEmbarque(d: Db, usuario: UsuarioAgrupadores, id: string, cuerpo: ValidarEmbarque): Promise<Salida<{ embarque: EmbarqueDetalleApi }>> {
+  const w = await mundoAlcanzado(d, { embarques: [id] });
+  if (w.respuesta) return falla(w.respuesta);
+  const ix = w.data;
+  const e = ix.embarque.get(id);
+  if (!e) return noEncontrado();
+  if (e.revision !== cuerpo.revision) return fallaMotivo("agrupador_cambio");
+  if (e.estado === "cancelado") return fallaMotivo("no_editable");
+  // `por_mes` y la huella no dependen de `k'` ni de los nombres: basta el mundo recién leído.
+  const ingreso = ingresoDe(ix, e);
+  if (ingreso.huella !== cuerpo.huella) return fallaMotivo("validacion_cambio");
+  const crudo = await rpcEmbarqueValidar(d, {
+    embarque_id: id,
+    revision: cuerpo.revision,
+    huella: ingreso.huella,
+    unidades: ingreso.por_ingresar,
+    resumen: ingreso.por_mes.map((m) => ({ mes: m.mes, unidades: m.unidades })),
+    nota: recortarNulo(cuerpo.nota),
+    actor: actorDe(usuario),
+  });
+  // Un dato fuera de forma (huella, unidades, resumen o nota) lo frena un `check` de la tabla con 23514, no con `{ ok: false }`.
+  if (crudo.error?.code === CODIGO_CHECK) {
+    console.error("agrupadores: validar el embarque: la base rechazó un dato fuera de forma", crudo.error.message);
+    return fallaMensaje(MENSAJE_VALIDACION_FUERA_DE_FORMA, 400, "validacion_invalida");
+  }
+  const r = leerRpc(crudo, "agrupadores: validar el embarque");
+  if (r.respuesta) return falla(r.respuesta);
+  const detalle = await detalleDe(d, id);
+  if (detalle.respuesta) return falla(detalle.respuesta);
+  return listo({ embarque: detalle.data });
+}
+
+/** `validacion_cambio` al quitar no es «el contenido cambió»: otra persona revalidó o quitó la validación que se estaba mirando. */
+const MENSAJE_VALIDACION_CAMBIO_AL_QUITAR = "Otra persona volvió a validar o quitó la validación de este embarque mientras lo mirabas: recarga.";
+
+/**
+ * `DELETE /api/compras/embarques/[id]/validacion?validacion=<uuid>` (`requirePlanner`): `embarque_quitar_validacion`. `404 no_encontrado`,
+ * `409 sin_validacion` (ya no tiene una abierta) y `409 validacion_cambio` (la abierta es otra). Vale también en un embarque cancelado.
+ */
+export async function quitarValidacion(d: Db, usuario: UsuarioAgrupadores, id: string, validacionId: string): Promise<Salida<{ embarque: EmbarqueDetalleApi }>> {
+  const crudo = await rpcEmbarqueQuitarValidacion(d, { embarque_id: id, validacion_id: validacionId, actor: actorDe(usuario) });
+  if (!crudo.error && esRegistro(crudo.data) && crudo.data.ok === false && crudo.data.motivo === "validacion_cambio") {
+    return fallaMensaje(MENSAJE_VALIDACION_CAMBIO_AL_QUITAR, 409, "validacion_cambio");
+  }
+  const r = leerRpc(crudo, "agrupadores: quitar la validación del embarque");
   if (r.respuesta) return falla(r.respuesta);
   const detalle = await detalleDe(d, id);
   if (detalle.respuesta) return falla(detalle.respuesta);

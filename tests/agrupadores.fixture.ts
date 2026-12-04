@@ -346,6 +346,20 @@ export const embarqueApi261101 = (): EmbarqueApi => ({
   avisos: [],
   creado_por: creadoPorC1,
   modificado_por: null,
+  // 08f: lo que falta ingresar (C-000101 confirmada, 300 u en nov-2026; `k' = 2026-09`) y sin validar.
+  ingreso: {
+    por_ingresar: 300,
+    asignadas: 300,
+    borrador: 0,
+    por_mes: [{ mes: "2026-11", unidades: 300, paquetes: [] }],
+    por_marca: [{ etiqueta: "ALFA", unidades: 300 }],
+    primer_mes: "2026-11",
+    estado: "ingreso_pendiente",
+    en_cd_desde: null,
+    ocs: ["C-000101"],
+    huella: "0123456789abcdef0123456789abcdef",
+  },
+  validacion: null,
 });
 
 /** La asignación de l1 nov 300 → 261101 / paquete 261101, tal como la muestra el detalle. */
@@ -367,6 +381,7 @@ export const embarqueDetalleApi261101 = (): EmbarqueDetalleApi => ({
   ...embarqueApi261101(),
   paquetes: [paqueteApi261101(), paqueteApi261102()],
   asignaciones: [asignacionApiL1Nov()],
+  validaciones: [],
 });
 
 /** Caso 3: C1 cambia la llegada de 261101 al 03-dic: l1 queda en dic 500 con dos asignaciones y el aviso `entregas_fusionadas`. */

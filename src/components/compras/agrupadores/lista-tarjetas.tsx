@@ -1,0 +1,62 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { EmptyState } from "@/components/ui/empty-state";
+import type { EmbarqueApi, SinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
+import { fechaLima } from "../formato";
+import { TarjetaEmbarque, TarjetaSinEmbarque } from "./tarjeta-embarque";
+import { posicionSinEmbarque } from "./vista-tarjetas";
+
+/**
+ * La pestaña Embarques en tarjetas (ficha 08f §5.1; sustituye la tabla de 18 columnas): una columna en el celular, dos en `md` y tres en `xl`,
+ * sin scroll horizontal. El orden es el de la API (con pendiente por primer mes, después sin pendiente y los cancelados al final); la tarjeta
+ * «Sin embarque», si se muestra, va al final de los que tienen pendiente.
+ */
+export function ListaTarjetas({
+  embarques,
+  enlace,
+  sinEmbarque = null,
+  hrefSinEmbarque,
+  mes = null,
+  cargando = false,
+  vacio,
+  hoy: hoyDado,
+}: {
+  embarques: readonly EmbarqueApi[];
+  enlace: (e: EmbarqueApi) => string;
+  /** El resumen «Sin embarque» si corresponde mostrarlo (`null` = no se muestra). */
+  sinEmbarque?: SinEmbarqueApi | null;
+  hrefSinEmbarque: string;
+  /** Mes de ingreso elegido (la tarjeta «Sin embarque» muestra la cifra de ese mes). */
+  mes?: string | null;
+  cargando?: boolean;
+  /** El texto de vacío (depende del chip activo). */
+  vacio: { titulo: string; detalle?: string };
+  /** Hoy en Lima (`aaaa-mm-dd`); solo lo fija una prueba. */
+  hoy?: string;
+}) {
+  const [hoyPropio] = useState(() => fechaLima());
+  const hoy = hoyDado ?? hoyPropio;
+  if (cargando) return <p className="py-8 text-center text-sm text-tinta-suave">Cargando los embarques…</p>;
+  if (embarques.length === 0 && !sinEmbarque) return <EmptyState titulo={vacio.titulo} detalle={vacio.detalle} />;
+
+  const corte = sinEmbarque ? posicionSinEmbarque(embarques) : embarques.length;
+  const items: ReactNode[] = embarques.map((e) => (
+    <li key={e.id} className="min-w-0">
+      <TarjetaEmbarque embarque={e} href={enlace(e)} hoy={hoy} />
+    </li>
+  ));
+  if (sinEmbarque)
+    items.splice(
+      corte,
+      0,
+      <li key="sin-embarque" className="min-w-0">
+        <TarjetaSinEmbarque sinEmbarque={sinEmbarque} href={hrefSinEmbarque} mes={mes} />
+      </li>,
+    );
+  return (
+    <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label="Embarques">
+      {items}
+    </ul>
+  );
+}

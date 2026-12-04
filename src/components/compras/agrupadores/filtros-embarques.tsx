@@ -1,37 +1,42 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Chips, type ChipItem } from "@/components/ui/chips";
-import { ChipsMultiples } from "@/components/ui/chips-multiples";
+import { Chips } from "@/components/ui/chips";
 import { Field, Input, Select } from "@/components/ui/form";
-import { ESTADOS_EMBARQUE, TIPOS_EMBARQUE } from "@/lib/compras/agrupadores/tipos";
-import { ETIQUETA_ESTADO_EMBARQUE, ETIQUETA_TIPO_EMBARQUE } from "@/lib/compras/agrupadores/tipos-api";
+import { mesLargo } from "../formato";
 import { hayFiltrosEmbarques, PARAMETROS_AGRUPADORES_VACIOS, type ParametrosAgrupadores } from "./vista-agrupadores";
+import { ETIQUETA_FILTRO_PENDIENTE, FILTROS_PENDIENTE_PANTALLA, type FiltroPendientePantalla } from "./vista-tarjetas";
 
 /**
- * Filtros de la lista de embarques (ficha 08b §4.1; 08b-1b §4.7): «Mis embarques» o «Todos» (un filtro, nunca un permiso), estado, tipo,
- * Atrasados (algún hito vencido; «por confirmar» no cuenta), Reprogramados, origen, mes del Ingreso al stock (desde y hasta) y texto.
- * Controlado desde fuera: el panel guarda todo en la URL. `mio` es el valor efectivo (ya resuelto el valor por defecto del comprador).
+ * Filtros de las tarjetas de embarques (ficha 08f §5.1): «Mis embarques» o «Todos» (un filtro, nunca un permiso), los chips Con pendiente
+ * (por defecto) · Sin pendiente · Cancelados · Todos (con cuántas tarjetas tendría cada uno), el mes de ingreso al stock y el texto (código,
+ * nombre, OC, proveedor, origen). El viaje activo lo pone la barra de arriba. Controlado desde fuera: el panel guarda todo en la URL. `mio` es
+ * el valor efectivo (ya resuelto el valor por defecto del comprador).
  */
 export function FiltrosEmbarques({
   parametros,
   mio,
   onCambiar,
-  origenes = [],
+  meses = [],
+  conteos,
 }: {
   parametros: ParametrosAgrupadores;
   mio: boolean;
   onCambiar: (c: Partial<ParametrosAgrupadores>) => void;
-  /** Orígenes ya usados en embarques, para el filtro Origen. */
-  origenes?: readonly string[];
+  /** Meses de ingreso de la lista, para el selector. */
+  meses?: readonly string[];
+  /** Cuántas tarjetas tendría cada chip con el resto de filtros. */
+  conteos?: Record<FiltroPendientePantalla, number>;
 }) {
-  const estados: ChipItem<string>[] = [{ id: "todos", label: "Todos" }, ...ESTADOS_EMBARQUE.map((e) => ({ id: e as string, label: ETIQUETA_ESTADO_EMBARQUE[e] }))];
-  const cambiarDesde = (v: string) => onCambiar({ desde: v || null, hasta: v && parametros.hasta && v > parametros.hasta ? v : parametros.hasta });
-  const cambiarHasta = (v: string) => onCambiar({ hasta: v || null, desde: v && parametros.desde && v < parametros.desde ? v : parametros.desde });
-  const opcionesOrigen = [...new Set([...origenes, ...(parametros.origen ? [parametros.origen] : [])])].sort((a, b) => a.localeCompare(b, "es"));
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <Chips
+          etiqueta="Pendiente de ingresar"
+          items={FILTROS_PENDIENTE_PANTALLA.map((f) => ({ id: f, label: ETIQUETA_FILTRO_PENDIENTE[f], conteo: conteos?.[f] }))}
+          activo={parametros.pendiente}
+          onCambiar={(id) => onCambiar({ pendiente: id })}
+        />
         <Chips
           etiqueta="Responsable"
           items={[
@@ -41,46 +46,20 @@ export function FiltrosEmbarques({
           activo={mio ? "mios" : "todos"}
           onCambiar={(id) => onCambiar({ mio: id === "mios" })}
         />
-        <Chips etiqueta="Estado" items={estados} activo={parametros.estado ?? "todos"} onCambiar={(id) => onCambiar({ estado: id === "todos" ? null : (id as ParametrosAgrupadores["estado"]) })} />
-        <ChipsMultiples
-          etiqueta="Filtros de fechas"
-          items={[
-            { id: "atrasados", label: "Atrasados", title: "Algún hito debía ocurrir y todavía no figura como ocurrido. Un ingreso «por confirmar» no cuenta." },
-            { id: "reprogramados", label: "Reprogramados", title: "Embarques con alguna fecha reprogramada" },
-          ]}
-          valor={[...(parametros.atrasados ? ["atrasados"] : []), ...(parametros.reprogramados ? ["reprogramados"] : [])]}
-          onCambiar={(ids) => onCambiar({ atrasados: ids.includes("atrasados"), reprogramados: ids.includes("reprogramados") })}
-        />
       </div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
-        <Field label="Buscar" className="col-span-2 md:col-span-1">
-          <Input value={parametros.q} onChange={(e) => onCambiar({ q: e.target.value })} placeholder="Código, nombre, origen, puerto o proveedor" />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:max-w-3xl">
+        <Field label="Buscar">
+          <Input value={parametros.q} onChange={(e) => onCambiar({ q: e.target.value })} placeholder="Código, nombre, OC, proveedor u origen" />
         </Field>
-        <Field label="Tipo">
-          <Select value={parametros.tipo ?? ""} onChange={(e) => onCambiar({ tipo: (e.target.value || null) as ParametrosAgrupadores["tipo"] })}>
-            <option value="">Todos</option>
-            {TIPOS_EMBARQUE.map((t) => (
-              <option key={t} value={t}>
-                {ETIQUETA_TIPO_EMBARQUE[t]}
+        <Field label="Mes de ingreso al stock">
+          <Select value={parametros.mesIngreso ?? ""} onChange={(e) => onCambiar({ mesIngreso: e.target.value || null })}>
+            <option value="">Todos los meses</option>
+            {meses.map((m) => (
+              <option key={m} value={m}>
+                {mesLargo(m)}
               </option>
             ))}
           </Select>
-        </Field>
-        <Field label="Origen">
-          <Select value={parametros.origen} onChange={(e) => onCambiar({ origen: e.target.value })}>
-            <option value="">Todos</option>
-            {opcionesOrigen.map((o) => (
-              <option key={o} value={o}>
-                {o}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Ingreso al stock desde">
-          <Input type="month" value={parametros.desde ?? ""} max={parametros.hasta ?? undefined} onChange={(e) => cambiarDesde(e.target.value)} />
-        </Field>
-        <Field label="Ingreso al stock hasta">
-          <Input type="month" value={parametros.hasta ?? ""} min={parametros.desde ?? undefined} onChange={(e) => cambiarHasta(e.target.value)} />
         </Field>
       </div>
       {hayFiltrosEmbarques(parametros) && (

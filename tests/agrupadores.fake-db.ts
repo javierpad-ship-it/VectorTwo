@@ -129,7 +129,18 @@ export function clienteAgrupadores() {
 
 export const llamadasRpc = (nombre: string) => escenario.llamadas.filter((l) => l.nombre === nombre);
 /** Las escrituras de agrupadores que llegaron a la base, en orden. */
-export const ESCRITURAS_AGR = ["guardar_viaje", "guardar_embarque", "guardar_paquete", "cambiar_estado_agrupador", "asignar_viaje_compras", "aplicar_movimiento_agrupador", "importar_agrupadores"];
+export const ESCRITURAS_AGR = [
+  "guardar_viaje",
+  "guardar_embarque",
+  "guardar_paquete",
+  "cambiar_estado_agrupador",
+  "asignar_viaje_compras",
+  "aplicar_movimiento_agrupador",
+  "importar_agrupadores",
+  // 08f (0048)
+  "embarque_validar",
+  "embarque_quitar_validacion",
+];
 export const escriturasAgr = () => escenario.llamadas.filter((l) => ESCRITURAS_AGR.includes(l.nombre));
 
 // ─── Simulación de las funciones de `0032` ───
@@ -188,6 +199,10 @@ function simular(nombre: string, a: Record<string, unknown>): Respuesta {
       return aplicarMovimiento(a.p_plan as PlanAplicable, actorDe(a.p_actor));
     case "importar_agrupadores":
       return importarLote(a.p_lote as LoteFalso, actorDe(a.p_actor));
+    case "embarque_validar":
+      return validarEmbarqueFalso(a, actorDe(a.p_actor));
+    case "embarque_quitar_validacion":
+      return quitarValidacionFalsa(a, actorDe(a.p_actor));
     default:
       return { data: null, error: { code: "42883", message: `función desconocida: ${nombre}`, details: null, hint: null } };
   }
@@ -285,6 +300,54 @@ function activa(asignacionId: unknown): boolean {
   const l = e ? get("compra_lineas", e.linea_id) : undefined;
   const c = l ? get("compras", l.compra_id) : undefined;
   return !!c && !!l && (c.estado === "borrador" || c.estado === "confirmada") && l.activo === true && (l.unidades_recibidas as number) + (l.unidades_canceladas as number) < (l.unidades as number);
+}
+
+// ─── 08f (0048): validación de un embarque (espejo de `embarque_validar` y `embarque_quitar_validacion`) ───
+
+const abiertaDe = (embarqueId: unknown) => tabla("compra_embarque_validaciones").find((v) => v.embarque_id === embarqueId && v.fin_at === null);
+
+function validarEmbarqueFalso(a: Record<string, unknown>, actor: { perfil_id: string | null; nombre: string }): Respuesta {
+  const emb = get("compra_embarques", a.p_embarque_id);
+  if (!emb) return no("no_encontrado");
+  if (a.p_revision === null || emb.revision !== a.p_revision) return no("agrupador_cambio");
+  if (emb.estado === "cancelado") return no("no_editable");
+  const anterior = abiertaDe(emb.id);
+  const ahora = sello();
+  if (anterior) Object.assign(anterior, { fin: "reemplazada", fin_at: ahora, fin_por_id: actor.perfil_id, fin_por_nombre: actor.nombre, updated_at: ahora });
+  const nota = typeof a.p_nota === "string" && a.p_nota.trim() !== "" ? a.p_nota.trim() : null;
+  const id = nuevoId();
+  tabla("compra_embarque_validaciones").push({
+    id,
+    embarque_id: emb.id,
+    validado_revision: emb.revision,
+    validado_huella: a.p_huella,
+    unidades_por_ingresar: a.p_unidades,
+    resumen: a.p_resumen ?? [],
+    nota,
+    validado_por_id: actor.perfil_id,
+    validado_por_nombre: actor.nombre,
+    fin: null,
+    fin_at: null,
+    fin_por_id: null,
+    fin_por_nombre: null,
+    activo: true,
+    created_at: ahora,
+    updated_at: ahora,
+  });
+  evento({ embarque_id: emb.id, viaje_id: emb.viaje_id, accion: "validar", antes: anterior ? { validacion_id: anterior.id } : null, despues: { validacion_id: id, revision: emb.revision, huella: a.p_huella, unidades: a.p_unidades, resumen: a.p_resumen }, motivo: nota, resumen: `Validado: ${String(a.p_unidades)} u por ingresar` }, actor);
+  return ok({ validacion_id: id, reemplazada_id: anterior?.id ?? null });
+}
+
+function quitarValidacionFalsa(a: Record<string, unknown>, actor: { perfil_id: string | null; nombre: string }): Respuesta {
+  const emb = get("compra_embarques", a.p_embarque_id);
+  if (!emb) return no("no_encontrado");
+  const abierta = abiertaDe(emb.id);
+  if (!abierta) return no("sin_validacion");
+  if (abierta.id !== a.p_validacion_id) return no("validacion_cambio");
+  const ahora = sello();
+  Object.assign(abierta, { fin: "quitada", fin_at: ahora, fin_por_id: actor.perfil_id, fin_por_nombre: actor.nombre, updated_at: ahora });
+  evento({ embarque_id: emb.id, viaje_id: emb.viaje_id, accion: "quitar_validacion", antes: { validacion_id: abierta.id }, despues: { validacion_id: abierta.id, fin: "quitada" }, resumen: "Validación quitada" }, actor);
+  return ok({ validacion_id: abierta.id });
 }
 
 function cambiarEstado(a: { p_tipo: string; p_id: string; p_accion: string; p_revision: number; p_motivo: string | null; p_actor: unknown }): Respuesta {

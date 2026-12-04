@@ -13,7 +13,7 @@
  *   PATCH  /api/compras/viajes/[id]                         → { viaje: ViajeApi }
  *   POST   /api/compras/viajes/[id]/estado                  → { viaje: ViajeApi }
  *   POST   /api/compras/viajes/[id]/compras                 → RespuestaAsignarViajeApi
- *   GET    /api/compras/embarques                           → { embarques: EmbarqueApi[] }
+ *   GET    /api/compras/embarques                           → RespuestaEmbarquesApi (08f: `{ embarques, k_prima, sin_embarque }`)
  *   POST   /api/compras/embarques                           → { embarque: EmbarqueApi }
  *   GET·PATCH /api/compras/embarques/[id]                   → { embarque: EmbarqueDetalleApi }
  *   POST   /api/compras/embarques/[id]/estado               → { embarque: EmbarqueDetalleApi }
@@ -22,6 +22,8 @@
  *   POST   /api/compras/paquetes/[id]/mover · /api/compras/embarques/[id]/{asignar,quitar,paquete,fecha,pasar-pendientes,recibir,
  *          revertir-recepcion}                              → RespuestaMovimientoApi, o PlanMovimientoApi con `?previsualizar=1`
  *   POST   /api/compras/embarques/[id]/fechas               → RespuestaMovimientoApi, o PlanFechasApi con `?previsualizar=1` (08b-1b §3.2)
+ *   POST   /api/compras/embarques/[id]/validacion           → { embarque: EmbarqueDetalleApi } (08f §4.3; `requirePlanner`)
+ *   DELETE /api/compras/embarques/[id]/validacion?validacion=<uuid> → { embarque: EmbarqueDetalleApi } (08f §4.3; `requirePlanner`)
  *   POST   /api/compras/paquetes/[id]/ingreso               → RespuestaMovimientoApi, o PlanFechasApi con `?previsualizar=1` (08b-1b §3.2)
  *   PUT    /api/compras/[id]/oc                             → RespuestaEditarOcApi (en `src/lib/compras/tipos-api.ts`; 08b-1b §3.2)
  *   GET    /api/compras/agrupadores/sin-asignar             → SinAgrupadorApi
@@ -45,7 +47,11 @@ import type {
   Hito,
   HitoConfirmable,
   EstadoPaquete,
+  EstadoTarjetaEmbarque,
   EstadoViaje,
+  CausaValidacionDesactualizada,
+  FinValidacion,
+  FiltroPendienteEmbarque,
   MotivoFuncionAgrupador,
   MotivoOmisionAgrupador,
   MotivoOmisionCompraAgrupador,
@@ -70,7 +76,11 @@ export type {
   Hito,
   HitoConfirmable,
   EstadoPaquete,
+  EstadoTarjetaEmbarque,
   EstadoViaje,
+  CausaValidacionDesactualizada,
+  FinValidacion,
+  FiltroPendienteEmbarque,
   MotivoOmisionAgrupador,
   MotivoOmisionCompraAgrupador,
   OperacionMovimiento,
@@ -131,6 +141,8 @@ export const ESTADO_HTTP_ERROR_AGRUPADOR: Record<CodigoErrorAgrupador, number> =
   sin_unidades: 409,
   llegada_futura: 409,
   recepcion_cambio: 409,
+  validacion_cambio: 409,
+  sin_validacion: 409,
   plan_cambio: 409,
   vuelve_a_previsualizar: 409,
 };
@@ -178,6 +190,8 @@ export const MENSAJE_ERROR_AGRUPADOR: Record<CodigoErrorAgrupador, string> = {
   sin_unidades: "Indica al menos una unidad que recibir.",
   llegada_futura: "La fecha de llegada no puede ser posterior a hoy.",
   recepcion_cambio: "Lo pendiente cambió desde que lo viste: revisa y vuelve a confirmar.",
+  validacion_cambio: "El contenido del embarque cambió desde que lo viste: revisa y vuelve a validar.",
+  sin_validacion: "Este embarque ya no tiene una validación abierta: recarga.",
   plan_cambio: "Cambió lo que ibas a mover: revisa la vista previa.",
   vuelve_a_previsualizar: "Alguien creó alguno de estos registros mientras revisabas: vuelve a previsualizar.",
 };
@@ -338,6 +352,10 @@ export type EmbarqueApi = {
   avisos: AvisoAgrupador[];
   creado_por: PersonaFechaApi;
   modificado_por: PersonaFechaApi | null;
+  /** 08f: lo que falta ingresar al stock según «Por recibir», su desglose, la insignia y la huella de contenido. */
+  ingreso: IngresoEmbarqueApi;
+  /** 08f: la validación abierta contra «Por recibir»; `null` = «Sin validar». */
+  validacion: ValidacionEmbarqueApi | null;
 } & FechasLogisticasEmbarqueApi;
 
 /** Una asignación: unidades de una entrega que viajan en un embarque (y paquete). */
@@ -379,7 +397,80 @@ export type AsignacionApi = {
   };
 };
 
-export type EmbarqueDetalleApi = EmbarqueApi & { paquetes: PaqueteApi[]; asignaciones: AsignacionApi[] };
+/** 08f: el detalle suma `validaciones`, las últimas `MAX_VALIDACIONES_HISTORIAL` (10), de la más reciente a la más antigua (la abierta incluida). */
+export type EmbarqueDetalleApi = EmbarqueApi & { paquetes: PaqueteApi[]; asignaciones: AsignacionApi[]; validaciones: ValidacionHistorialApi[] };
+
+// ─── Tarjetas de embarques y validación (ficha 08f, §2 y §4) ───
+
+/**
+ * Lo que falta ingresar al stock de un embarque (08f §2 y §4.1). «Por ingresar» = Σ `pendiente` de las asignaciones no históricas de compras
+ * que cuentan (`confirmada`/`recibida`); los borradores van aparte en `borrador` y no suman. El mes de cada asignación es `mesDeDestino`.
+ */
+export type IngresoEmbarqueApi = {
+  /** Σ `por_mes.unidades`; solo compras que cuentan. */
+  por_ingresar: number;
+  /** Unidades asignadas (no históricas) de compras que cuentan: el «de 10.000» de «Por ingresar: 3.000 u de 10.000». */
+  asignadas: number;
+  /** Pendiente de asignaciones de compras en borrador («+ 2.000 u en borrador (no cuentan)»). */
+  borrador: number;
+  /** Por mes de ingreso, ordenado por mes; solo meses con unidades. `paquetes` = códigos de los paquetes con ingreso propio en ese mes. */
+  por_mes: { mes: Mes; unidades: number; paquetes: string[] }[];
+  /** Por `agrupacion_marca ?? marca ?? "Sin marca"`: las 5 mayores (unidades desc) y, si hay más, «Otras» con el resto. */
+  por_marca: { etiqueta: string; unidades: number }[];
+  /** Menor mes con por ingresar > 0 («Entra al stock»; si es nulo, la pantalla usa `periodo_llegada`). */
+  primer_mes: Mes | null;
+  /** La única insignia (precedencia: cancelado > ingreso_vencido > retrasado > ingreso_pendiente > sin_pendientes). */
+  estado: EstadoTarjetaEmbarque;
+  /** Ingreso CD (aaaa-mm-dd), solo si `estado = "retrasado"` («Retrasado · en CD desde 12-mar-2026»). */
+  en_cd_desde: string | null;
+  /** `numero_oc` (o `numero` si no tiene) de las compras con por ingresar > 0, sin repetir y en orden. */
+  ocs: string[];
+  /** Huella de contenido (md5, 32 hex): la que `POST …/validacion` debe reenviar en `huella`. */
+  huella: string;
+};
+
+/** La validación abierta de un embarque (08f §4.1). Vigente si la `revision` y la huella son las de ahora; si no, «cambió después». */
+export type ValidacionEmbarqueApi = {
+  id: string;
+  /** Instante ISO de la validación («Validado por Javier el 4/12»). */
+  validado_at: string;
+  por: { perfil_id: string | null; nombre: string };
+  /** `revision` del embarque al validar. */
+  revision: number;
+  /** Lo que se vio por ingresar al validar. */
+  unidades: number;
+  nota: string | null;
+  vigente: boolean;
+  /** Qué cambió: la revisión del embarque (se mira primero) o el contenido; `null` si está vigente. */
+  desactualizada_por: CausaValidacionDesactualizada | null;
+};
+
+/** Una validación del historial del detalle (08f §4.2): la abierta (`fin = null`) y las cerradas, con quién y cuándo terminaron. */
+export type ValidacionHistorialApi = {
+  id: string;
+  validado_at: string;
+  por: { perfil_id: string | null; nombre: string };
+  revision: number;
+  unidades: number;
+  /** Copia de `ingreso.por_mes` al validar (`{ mes, unidades }`). */
+  resumen: { mes: Mes; unidades: number }[];
+  nota: string | null;
+  fin: FinValidacion | null;
+  fin_at: string | null;
+  fin_por: { perfil_id: string | null; nombre: string | null } | null;
+};
+
+/**
+ * La parte sin asignar a ningún embarque de las entregas de compras CONFIRMADAS con línea activa no completa (08f §4.1; misma regla que la
+ * pestaña «Sin agrupador», sin borradores). La tarjeta «Sin embarque», no validable.
+ */
+export type SinEmbarqueApi = { por_ingresar: number; compras: number; por_mes: { mes: Mes; unidades: number }[] };
+
+/** `GET /api/compras/embarques` (08f): la lista en el orden de las tarjetas, `k'` (último mes publicado) y el resumen «Sin embarque». */
+export type RespuestaEmbarquesApi = { embarques: EmbarqueApi[]; k_prima: Mes | null; sin_embarque: SinEmbarqueApi };
+
+/** Cuerpo de `POST /api/compras/embarques/[id]/validacion` (el esquema es `validarEmbarqueSchema`). `huella` = `ingreso.huella` que se vio. */
+export type ValidarEmbarqueCuerpo = { revision: number; huella: string; nota?: string };
 
 // ─── Fechas logísticas, línea de tiempo y número de OC (ficha 08b-1b, §2, §3.2 y §3.3) ───
 
@@ -729,6 +820,17 @@ export const ETIQUETA_ACCION_AGRUPADOR_EVENTO: Record<AccionAgrupadorEvento, str
   recibir: "Recibió el embarque",
   otra_llegada: "Registró otra llegada",
   revertir_recepcion: "Volvió el embarque a en tránsito",
+  validar: "Validado contra Por recibir",
+  quitar_validacion: "Validación quitada",
+};
+
+/** Texto de la insignia de una tarjeta de embarque (08f §5.1). Siempre texto, nunca solo color. «Retrasado» se completa con «· en CD desde …». */
+export const ETIQUETA_ESTADO_TARJETA: Record<EstadoTarjetaEmbarque, string> = {
+  ingreso_pendiente: "Ingreso pendiente (Por recibir)",
+  retrasado: "Retrasado",
+  ingreso_vencido: "Ingreso vencido",
+  sin_pendientes: "Sin pendientes",
+  cancelado: "Cancelado",
 };
 
 export const ETIQUETA_AVISO_AGRUPADOR: Record<AvisoAgrupador, string> = {

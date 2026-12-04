@@ -17,6 +17,7 @@ import type {
   EmbarqueDetalleApi,
   EstadoEmbarque,
   EventoAgrupadorApi,
+  FiltroPendienteEmbarque,
   CambiarFechasCuerpo,
   GuardarEmbarqueCuerpo,
   IngresoPaqueteCuerpo,
@@ -27,10 +28,12 @@ import type {
   PlanMovimientoApi,
   ReporteImportacionAgrupadoresApi,
   RespuestaAsignarViajeApi,
+  RespuestaEmbarquesApi,
   RespuestaMovimientoApi,
   RespuestaViajesApi,
   SinAgrupadorApi,
   TipoEmbarque,
+  ValidarEmbarqueCuerpo,
   ViajeApi,
   ViajeDetalleApi,
 } from "./tipos-api";
@@ -79,6 +82,8 @@ export type FiltrosEmbarques = {
   reprogramados?: boolean;
   /** Origen exacto («California»). */
   origen?: string;
+  /** 08f: `con` / `sin` (sin cancelados) o `todos` (por defecto en la API). Las tarjetas leen todo y filtran en el navegador para contar cada chip. */
+  pendiente?: FiltroPendienteEmbarque;
 };
 export const urlEmbarques = (f: FiltrosEmbarques = {}): string => conQuery(URL_EMBARQUES, { ...f });
 
@@ -102,9 +107,12 @@ export function useViaje(id: string | null) {
   return useLectura<ViajeDetalleApi>(id === null ? null : urlViaje(id));
 }
 
-/** La lista de embarques; `activo = false` (o `null`) no lee nada. Conserva la lista anterior mientras llega la del filtro nuevo. */
+/**
+ * La lista de embarques (08f: en el orden de las tarjetas, con `k_prima` y el resumen «Sin embarque»); `null` no lee nada. Conserva la lista
+ * anterior mientras llega la del filtro nuevo.
+ */
 export function useEmbarques(filtros: FiltrosEmbarques | null) {
-  return useLectura<{ embarques: EmbarqueApi[] }>(filtros === null ? null : urlEmbarques(filtros), true);
+  return useLectura<RespuestaEmbarquesApi>(filtros === null ? null : urlEmbarques(filtros), true);
 }
 
 /** Un embarque con sus paquetes y asignaciones; sin id no lee nada. */
@@ -143,6 +151,17 @@ export const cambiarEstadoEmbarque = (id: string, cuerpo: CambiarEstado) => api.
 export const crearPaquete = (embarqueId: string, cuerpo: GuardarPaqueteCuerpo) => api.post<{ embarque: EmbarqueDetalleApi }>(`${urlEmbarque(embarqueId)}/paquetes`, cuerpo);
 export const editarPaquete = (paqueteId: string, cuerpo: GuardarPaqueteCuerpo) => api.patch<{ embarque: EmbarqueDetalleApi }>(urlPaquete(paqueteId), cuerpo);
 export const cancelarPaquete = (paqueteId: string, cuerpo: CambiarEstado) => api.post<{ embarque: EmbarqueDetalleApi }>(`${urlPaquete(paqueteId)}/estado`, cuerpo);
+
+// ─── Validación contra «Por recibir» (08f §4.3; solo admin y planner: `requirePlanner`) ───
+
+export const urlValidacion = (embarqueId: string): string => `${urlEmbarque(embarqueId)}/validacion`;
+
+/** Valida (o vuelve a validar) el embarque con la `revision` y la huella (`ingreso.huella`) que se vieron. `409`: `agrupador_cambio`, `validacion_cambio`, `no_editable`, `conflicto_reintentar`. */
+export const validarEmbarque = (embarqueId: string, cuerpo: ValidarEmbarqueCuerpo) => api.post<{ embarque: EmbarqueDetalleApi }>(urlValidacion(embarqueId), cuerpo);
+
+/** Quita la validación abierta indicada. `409`: `sin_validacion`, `validacion_cambio`. */
+export const quitarValidacion = (embarqueId: string, validacionId: string) =>
+  api.delete<{ embarque: EmbarqueDetalleApi }>(`${urlValidacion(embarqueId)}?${new URLSearchParams({ validacion: validacionId }).toString()}`);
 
 // ─── Movimientos (§3.3): con `previsualizar = true` devuelven el plan sin escribir ───
 

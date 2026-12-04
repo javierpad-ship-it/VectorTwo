@@ -1,0 +1,38 @@
+import type { PuntoMiniLinea } from "./vista-tarjetas";
+
+/**
+ * Mini línea de tiempo de una tarjeta de embarque (ficha 08f §5.1): cinco puntos Zarpe · Arribo · CD · Inicio op. · Stock, lleno si la fecha
+ * ya pasó o es real, hueco si es futura y «—» si no aplica (arribo de un local). El de Stock va resaltado: manda el mes. Fecha corta (`d/m`)
+ * debajo de cada punto. **Sin** etiquetas de vencido: eso queda para la línea de tiempo del detalle. La forma (lleno o hueco) y el texto para
+ * lectores de pantalla llevan la información; el color solo acompaña.
+ */
+export function MiniLineaTiempo({ puntos }: { puntos: readonly PuntoMiniLinea[] }) {
+  return (
+    <div className="relative">
+      <span aria-hidden="true" className="absolute left-[10%] right-[10%] top-[7px] h-px bg-borde" />
+      <ol className="relative grid grid-cols-5 gap-1" aria-label="Hitos del embarque">
+        {puntos.map((p) => (
+          <li key={p.hito} className="flex min-w-0 flex-col items-center text-center" data-hito={p.hito} data-forma={p.forma}>
+            {p.forma === "no_aplica" ? (
+              <span aria-hidden="true" className="flex h-[15px] items-center bg-superficie px-0.5 text-xs leading-none text-tinta-suave">
+                —
+              </span>
+            ) : (
+              <span
+                aria-hidden="true"
+                className={`block h-[15px] w-[15px] rounded-full border-2 ${p.forma === "lleno" ? "border-marca bg-marca" : "border-marca bg-superficie"} ${p.resaltado ? "ring-2 ring-marca/30 ring-offset-1 ring-offset-superficie" : ""}`}
+              />
+            )}
+            <span aria-hidden="true" className={`mt-1 truncate text-[11px] leading-tight ${p.resaltado ? "font-semibold text-tinta" : "text-tinta-suave"}`}>
+              {p.etiqueta}
+            </span>
+            <span aria-hidden="true" className={`text-[11px] leading-tight tabular-nums ${p.resaltado ? "font-semibold text-tinta" : "text-tinta-suave"}`}>
+              {p.fecha}
+            </span>
+            <span className="sr-only">{p.descripcion}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}

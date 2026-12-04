@@ -54,6 +54,9 @@ const ESPERADAS: Esperada[] = [
   { ruta: "compras/embarques/[id]/fecha/route.ts", metodo: "POST", guard: "requireUser" },
   { ruta: "compras/embarques/[id]/fechas/route.ts", metodo: "POST", guard: "requireUser" },
   { ruta: "compras/embarques/[id]/pasar-pendientes/route.ts", metodo: "POST", guard: "requireUser" },
+  // 08f §4.3: validar y quitar la validación de un embarque, solo admin y planner.
+  { ruta: "compras/embarques/[id]/validacion/route.ts", metodo: "POST", guard: "requirePlanner" },
+  { ruta: "compras/embarques/[id]/validacion/route.ts", metodo: "DELETE", guard: "requirePlanner" },
   { ruta: "compras/paquetes/[id]/route.ts", metodo: "PATCH", guard: "requireUser" },
   { ruta: "compras/paquetes/[id]/estado/route.ts", metodo: "POST", guard: "requirePlanner" },
   { ruta: "compras/paquetes/[id]/mover/route.ts", metodo: "POST", guard: "requireUser" },
@@ -66,7 +69,7 @@ const ESPERADAS: Esperada[] = [
 ];
 
 describe("rutas de los agrupadores: guards de la ficha (§3, R15)", () => {
-  it("son exactamente las de 08b-1 (sin `recibir` ni `revertir-recepcion`, que son de 08b-2; sin DELETE: nada se borra, se cancela)", () => {
+  it("son exactamente las de 08b-1 y 08f (sin `recibir` ni `revertir-recepcion`, que son de 08b-2; el único DELETE es quitar una validación de 08f, que la cierra y no borra nada)", () => {
     const encontradas: string[] = [];
     for (const r of rutasAgrupadores) {
       const limpio = limpiar(readFileSync(r, "utf8"));
@@ -85,7 +88,14 @@ describe("rutas de los agrupadores: guards de la ficha (§3, R15)", () => {
 
   it("ninguna ruta usa requireAdmin (admin y planner comparten lo que no es del comprador) y las escrituras del comprador no piden más que sesión", () => {
     for (const r of rutasAgrupadores) expect(sinComentarios(readFileSync(r, "utf8")), rel(r)).not.toMatch(/requireAdmin/);
-    expect(ESPERADAS.filter((e) => e.metodo !== "GET" && e.guard === "requirePlanner").map((e) => e.ruta).sort()).toEqual(["compras/paquetes/[id]/estado/route.ts", "compras/viajes/[id]/estado/route.ts"]);
+    expect(ESPERADAS.filter((e) => e.metodo !== "GET" && e.guard === "requirePlanner").map((e) => `${e.metodo} ${e.ruta}`).sort()).toEqual(
+      [
+        "POST compras/paquetes/[id]/estado/route.ts",
+        "POST compras/viajes/[id]/estado/route.ts",
+        "POST compras/embarques/[id]/validacion/route.ts",
+        "DELETE compras/embarques/[id]/validacion/route.ts",
+      ].sort(),
+    );
   });
 
   it("el estado de un embarque decide el permiso con el cuerpo: cancelar exige admin o planner (403 antes de tocar nada)", () => {
@@ -103,18 +113,31 @@ describe("rutas de los agrupadores: guards de la ficha (§3, R15)", () => {
     }
   });
 
-  it("todo cuerpo pasa por leerCuerpo (tope de 6 MB) y los GET no escriben", () => {
+  it("todo cuerpo pasa por leerCuerpo (tope de 6 MB), el DELETE sin cuerpo valida su consulta con zod y los GET no escriben", () => {
     for (const e of ESPERADAS) {
       const limpio = limpiar(readFileSync(path.join(API, e.ruta), "utf8"));
       const cuerpo = cuerpoDeFuncion(limpio, e.metodo) ?? "";
-      if (e.metodo === "GET") expect(cuerpo, e.ruta).not.toMatch(/guardar|cambiarEstado|asignarCompras|moverEntregas|importar|cancelarPaquete/);
+      if (e.metodo === "GET") expect(cuerpo, e.ruta).not.toMatch(/guardar|cambiarEstado|asignarCompras|moverEntregas|importar|cancelarPaquete|validar|quitarValidacion/);
+      else if (e.metodo === "DELETE") expect(cuerpo, `${e.ruta} ${e.metodo}`).toMatch(/\bleerConsulta\s*\(/);
       else expect(cuerpo, `${e.ruta} ${e.metodo}`).toMatch(/\bleerCuerpo\s*\(/);
     }
   });
 });
 
 describe("datos: solo `.rpc(` para escribir (R16) y solo en consultas.ts", () => {
-  const FUNCIONES = ["guardar_viaje", "guardar_embarque", "guardar_paquete", "cambiar_estado_agrupador", "asignar_viaje_compras", "aplicar_movimiento_agrupador", "importar_agrupadores", "agrupador_hitos_resumen"];
+  const FUNCIONES = [
+    "guardar_viaje",
+    "guardar_embarque",
+    "guardar_paquete",
+    "cambiar_estado_agrupador",
+    "asignar_viaje_compras",
+    "aplicar_movimiento_agrupador",
+    "importar_agrupadores",
+    "agrupador_hitos_resumen",
+    // 08f (0048): validar y quitar la validación de un embarque.
+    "embarque_validar",
+    "embarque_quitar_validacion",
+  ];
 
   it("ningún archivo de acceso a datos de src/lib/compras ni de src/app/api/compras escribe una tabla con .insert, .update, .upsert o .delete", () => {
     // Un `.update(` de un hash o un `.delete(` de un Map no son escrituras: se miran los archivos que hablan con la base (`.from(` o `.rpc(`).
@@ -124,7 +147,7 @@ describe("datos: solo `.rpc(` para escribir (R16) y solo en consultas.ts", () =>
     expect(ofensores).toEqual([]);
   });
 
-  it("las únicas funciones `rpc` de agrupadores son las siete de `0032` más la lectura `agrupador_hitos_resumen` (0038) y se llaman solo desde consultas.ts", () => {
+  it("las únicas funciones `rpc` de agrupadores son las siete de `0032`, la lectura `agrupador_hitos_resumen` (0038) y las dos de validación (0048), y se llaman solo desde consultas.ts", () => {
     const usadas = [...sinComentarios(archivo("src/lib/compras/agrupadores/consultas.ts").texto).matchAll(/\.rpc\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect(usadas.sort()).toEqual([...FUNCIONES].sort());
     const fuera = enDir("src/lib/compras/agrupadores/").filter((f) => f.ruta !== "src/lib/compras/agrupadores/consultas.ts" && /\.(rpc|from)\s*\(/.test(sinComentarios(f.texto)));
@@ -132,7 +155,7 @@ describe("datos: solo `.rpc(` para escribir (R16) y solo en consultas.ts", () =>
   });
 
   it("el cliente de la base solo se abre en los handlers (supabaseAdmin) y consultas.ts y servicio.ts importan server-only", () => {
-    for (const r of ["src/lib/compras/agrupadores/consultas.ts", "src/lib/compras/agrupadores/servicio.ts"]) expect(archivo(r).texto, r).toMatch(/^import "server-only";/m);
+    for (const r of ["src/lib/compras/agrupadores/consultas.ts", "src/lib/compras/agrupadores/servicio.ts", "src/lib/compras/agrupadores/tarjetas.ts"]) expect(archivo(r).texto, r).toMatch(/^import "server-only";/m);
     const conCliente = enDir("src/lib/compras/agrupadores/").filter((f) => /supabaseAdmin|supabaseServer/.test(sinComentarios(f.texto)));
     expect(conCliente.map((f) => f.ruta)).toEqual([]);
   });
@@ -229,6 +252,7 @@ describe("08b-1b §2.4 bis: una sola regla del mes de una asignación (`mesDeDes
         "src/lib/compras/agrupadores/importar.ts",
         "src/lib/compras/agrupadores/movimiento.ts",
         "src/lib/compras/agrupadores/servicio.ts",
+        "src/lib/compras/agrupadores/tarjetas.ts", // la huella de contenido y el orden de las tarjetas (08f §2, §5.1)
         "src/lib/compras/agrupadores/tipos-api.ts",
         "src/lib/compras/agrupadores/tipos.ts",
         "src/lib/compras/linea-tiempo.ts", // traduce la fila de `compra_embarques` para `lineaDeTiempo` (08b-1b §3.4)

@@ -42,7 +42,7 @@ const LOS_TRES: AccionAgrupadorPermiso[] = [
   "marcar_en_transito",
   "recibir_embarque",
 ];
-const SOLO_PLANNER: AccionAgrupadorPermiso[] = ["cerrar_viaje", "reabrir_viaje", "cancelar", "revertir_recepcion"];
+const SOLO_PLANNER: AccionAgrupadorPermiso[] = ["cerrar_viaje", "reabrir_viaje", "cancelar", "revertir_recepcion", "validar_embarque"];
 
 describe("R15: el comprador escribe lo suyo y lo de los demás; 403 solo en cerrar, reabrir, cancelar y revertir", () => {
   it.each(LOS_TRES)("%s: los tres roles (requireUser)", (accion) => {
@@ -95,8 +95,8 @@ describe("R15: el comprador escribe lo suyo y lo de los demás; 403 solo en cerr
   });
 
   it("lo que muestra la pantalla a cada rol", () => {
-    expect(permisosAgrupadores("comprador")).toEqual({ crear_y_editar: true, importar: true, cambiar_fechas: true, asignar: true, recibir: true, cerrar_reabrir: false, cancelar: false, revertir_recepcion: false });
-    expect(permisosAgrupadores("planner")).toEqual({ crear_y_editar: true, importar: true, cambiar_fechas: true, asignar: true, recibir: true, cerrar_reabrir: true, cancelar: true, revertir_recepcion: true });
+    expect(permisosAgrupadores("comprador")).toEqual({ crear_y_editar: true, importar: true, cambiar_fechas: true, asignar: true, recibir: true, cerrar_reabrir: false, cancelar: false, revertir_recepcion: false, validar: false });
+    expect(permisosAgrupadores("planner")).toEqual({ crear_y_editar: true, importar: true, cambiar_fechas: true, asignar: true, recibir: true, cerrar_reabrir: true, cancelar: true, revertir_recepcion: true, validar: true });
     expect(permisosAgrupadores("admin")).toEqual(permisosAgrupadores("planner"));
   });
 });

@@ -1,9 +1,9 @@
 # 08f · Tarjetas de embarques: lo que falta ingresar por contenedor, con «Validar»
 
-> **Estado (2026-12-04): especificada, sin construir.** Ficha hermana de 08b (agrupadores) y 08b-1b (fechas logísticas). **Absorbe** la propuesta de lista simplificada de 08e §5.7 (rama `claude/m8-cierre`) y aplica su mismo criterio: una sola fecha que manda (ingreso al stock), un solo indicador por embarque, sin «Vencido (hace N días)» en la lista y sin líneas de producto como unidad de decisión.
+> **Estado: Hecho (0.22.4 · M8 f), 2026-12-04.** Construida, con QA y seguridad pasados y la migración `0048` aplicada en Vector2 antes del código; falta el hito con Javier (sección Z de `docs/pruebas/cowork-checklist.md`). Lo que se apartó de la especificación está en «Cambios respecto a la especificación» y lo que queda por confirmar, en §14. Ficha hermana de 08b (agrupadores) y 08b-1b (fechas logísticas). **Absorbe** la propuesta de lista simplificada de 08e §5.7 (rama `claude/m8-cierre`) y aplica su mismo criterio: una sola fecha que manda (ingreso al stock), un solo indicador por embarque, sin «Vencido (hace N días)» en la lista y sin líneas de producto como unidad de decisión.
 >
 > - **Migración: `0048_validacion_embarques.sql`** (la `0047` sigue reservada para E3a de 07j). La 08e, que marcaba «`00E8`, propuesta `0048`», pasa a la siguiente libre al construir (previsiblemente la `0050`: la `0049` la tomó la ficha 08g, captura manual de compras, el 2026-12-04). Humo: `scripts/humo-0048.sql`.
-> - **Versión propuesta: `0.22.4 · M8 f`** (la fija el encargo; ver decisión propuesta D-08f-6). **E3a de 07j pasa a la `0.22.5 · M7 o`**; 08e sigue siendo la `0.23.0 · M8 e` (nota del 2026-12-04: si 08g, captura manual, cierra antes como `0.23.0 · M8 g`, 08e toma la siguiente versión menor libre al cerrar). No se toca `src/lib/version.ts` hasta cerrar.
+> - **Versión: `0.22.4 · M8 f`** (decisión 236, antes D-08f-6). **E3a de 07j pasa a la `0.22.5 · M7 o`**; 08e sigue siendo la `0.23.0 · M8 e` (nota del 2026-12-04: si 08g, captura manual, cierra antes como `0.23.0 · M8 g`, 08e toma la siguiente versión menor libre al cerrar).
 > - Commits `M8:`. Sin datos reales en pruebas ni en el humo: proveedores «Proveedor Norte» y «Taller Lima Centro», embarques `261101`, `261102`; planner P, comprador C1, admin A.
 
 ## 0. Punto de partida
@@ -14,7 +14,7 @@
 3. «Necesito alinear los contenedores, con el detalle de unidades por ingresar en cada uno y poder darle click y validar o editar en cada uno.»
 4. Antes: la tabla de Embarques (18 columnas, un «Vencido (hace N días)» por fecha, scroll horizontal) «tiene un UX imposible»; los ingresos se confirman por embarque o paquete, nunca por línea.
 
-**Datos de `vector-two` (verificados por el encargo):** 25 embarques (20 de la lista del 24-nov, 3 creados el 1-dic al cargar «Por recibir 261201», 2 cancelados, 1 planificado vacío). Las 70 compras activas vienen de «Por recibir»: 363.864 u confirmadas, 363.601 asignadas a embarques, **263 u sin embarque**; 115.988 u en borradores (ESTIMADO, CADENA 2027). El mes de ingreso al stock del embarque (`periodo_llegada`) coincide con el mes de «Por recibir»: **esa es la verdad**. Los hitos zarpe, arribo e ingreso CD son de la lista vieja; si el Ingreso CD ya pasó y el stock es de un mes posterior, el embarque está **retrasado**, no mal cargado. El ESTADO de «Por recibir» (EN ALMACEN, PACK LIST…) no se guardó y esta ficha no lo inventa (§7).
+**Datos de `vector-two` (verificados por el encargo; las cifras no se copian al repo):** unas dos docenas de embarques (los de la lista del 24-nov, los creados el 1-dic al cargar «Por recibir 261201», un par de cancelados y uno planificado vacío). Las compras activas vienen de «Por recibir»: casi todo lo confirmado está asignado a embarques y queda **un resto pequeño sin embarque**; los borradores (ESTIMADO, CADENA 2027) van aparte. El mes de ingreso al stock del embarque (`periodo_llegada`) coincide con el mes de «Por recibir»: **esa es la verdad**. Los hitos zarpe, arribo e ingreso CD son de la lista vieja; si el Ingreso CD ya pasó y el stock es de un mes posterior, el embarque está **retrasado**, no mal cargado. El ESTADO de «Por recibir» (EN ALMACEN, PACK LIST…) no se guardó y esta ficha no lo inventa (§7).
 
 **Código de partida (`f396c4f`, `0.22.3 · M7 n`), verificado:**
 
@@ -138,7 +138,7 @@ El servicio (`validarEmbarque`, `quitarValidacion`) lee el embarque con `mundoAl
 
 **Recomendación: retirar la tabla de 18 columnas** (`lista-embarques.tsx` y sus celdas), sin interruptor «Tabla». El botón **Excel** se queda y conserva todas las columnas y la línea de tiempo: es el lugar para comparar fechas entre embarques. Mantener dos vistas duplica filtros y pruebas para un uso que el Excel ya cubre.
 
-**Cabecera** (una línea, cifras de la lista filtrada): «**23 embarques con pendiente · 363.601 u por ingresar** · 5 retrasados · 0 con ingreso vencido · 8 validados (2 desactualizados) · Stock cargado hasta nov-2026». Botones Excel y Nuevo embarque como hoy.
+**Cabecera** (una línea, cifras de la lista filtrada): «**12 embarques con pendiente · 48.000 u por ingresar** · 3 retrasados · 0 con ingreso vencido · 5 validados (1 desactualizado) · Stock cargado hasta nov-2026» (cifras de ejemplo). Botones Excel y Nuevo embarque como hoy.
 
 **Filtros mínimos** (en la URL, `vista-agrupadores.ts`): chips **Con pendiente** (defecto) · **Sin pendiente** · **Cancelados** · **Todos**; selector **Mes de ingreso** (meses con pendiente; filtra por `ingreso.por_mes`, o por `periodo_llegada` si no hay pendiente); **texto** (código, nombre, OC, proveedor, origen). Se conservan el viaje activo y «Mis embarques». `atrasados`, `reprogramados`, `estado`, `tipo` y `origen` dejan de mostrarse; si llegan en una URL vieja se ignoran.
 
@@ -155,7 +155,7 @@ El servicio (`validarEmbarque`, `quitarValidacion`) lee el embarque con `mundoAl
 | Mini línea de tiempo | Cinco puntos Zarpe · Arribo · CD · Inicio op. · Stock: lleno si la fecha ya pasó o es real, hueco si es futura, «—» si no aplica (arribo de un local); el de Stock resaltado (manda el mes). Fecha corta debajo de cada punto (`d/m`). **Sin** etiquetas de vencido |
 | Pie | «✓ Validado por Javier el 4/12» · «Validado por Javier el 4/12 · **cambió después**» (ámbar) · «Sin validar» (gris) |
 
-**Tarjeta «Sin embarque»** (recomendada, al final de los que tienen pendiente, solo si `sin_embarque.por_ingresar > 0`): «**Sin embarque · 263 u por ingresar** · 4 compras · nov-2026 263 u», insignia «Sin agrupar», enlace a la pestaña «Sin agrupador» (que ya asigna). No se valida: no es un contenedor.
+**Tarjeta «Sin embarque»** (recomendada, al final de los que tienen pendiente, solo si `sin_embarque.por_ingresar > 0`): «**Sin embarque · 300 u por ingresar** · 4 compras · nov-2026 300 u» (cifras de ejemplo), insignia «Sin agrupar», enlace a la pestaña «Sin agrupador» (que ya asigna). No se valida: no es un contenedor.
 
 **Vacía**: `EmptyState` «No hay embarques con unidades por ingresar. Cambia el filtro a Todos para ver el resto.»
 
@@ -202,7 +202,7 @@ El servicio (`validarEmbarque`, `quitarValidacion`) lee el embarque con `mundoAl
 | Pendiente parcial (recibido en parte, estimado FIFO) | «Por ingresar: 3.000 u de 10.000»; las cifras de recibido siguen rotuladas «estimado» en el detalle como hoy |
 | Contenedor en CD desde mar-26 que entra al stock en mar-27 | «Retrasado · en CD desde 12-mar-2026», «Entra al stock: mar-2027» |
 | Solo borradores asignados | «Sin pendientes» con «+ N u en borrador (no cuentan)» |
-| 263 u sin embarque | Tarjeta «Sin embarque» (§5.1), no validable, enlaza a «Sin agrupador» |
+| Unidades confirmadas sin embarque | Tarjeta «Sin embarque» (§5.1), no validable, enlaza a «Sin agrupador» |
 | Alguien edita una compra del embarque después de validar | La huella cambia: «cambió después» en ámbar, sin tocar nada más |
 | Dos personas validan a la vez | La segunda reemplaza a la primera (ambas en el historial); si entretanto cambió el embarque, `409` |
 | Llega 08e y cambia el cálculo de pendientes | Sin recepciones dirigidas el resultado es idéntico (08e §3.6), así que las huellas no cambian; tras un cierre, sí (correcto: cambió lo que falta) |
@@ -213,11 +213,11 @@ El servicio (`validarEmbarque`, `quitarValidacion`) lee el embarque con `mundoAl
 2. Cada tarjeta me dice en grande en qué mes entra al stock y cuántas unidades faltan, y el mes coincide con mi «Por recibir».
 3. Los contenedores que ya pasaron por el CD y aún no entran al stock dicen «Retrasado» y desde cuándo están en el CD.
 4. Lo pendiente de cada tarjeta está partido por mes y por marca o agrupación; los borradores no se suman.
-5. La suma de «Por ingresar» de la cabecera más la tarjeta «Sin embarque» da lo confirmado de «Por recibir» (hoy 363.601 + 263 = 363.864 u, menos lo ya recibido).
+5. La suma de «Por ingresar» de la cabecera más la tarjeta «Sin embarque» da lo confirmado de «Por recibir», menos lo ya recibido.
 6. Al tocar una tarjeta veo las unidades por paquete y por OC, con GML, marca y mes, y puedo editar fechas, paquetes y asignaciones como antes.
 7. Puedo validar un embarque; la tarjeta dice «Validado por Javier el d/m». Si después cambio una fecha o una compra, dice «cambió después». Puedo quitar la validación. Todo queda en el historial.
 8. Un comprador ve las tarjetas y la marca, pero no el botón Validar.
-9. Los dos cancelados no aparecen salvo en Cancelados o Todos; el embarque vacío aparece en Sin pendiente.
+9. Los cancelados no aparecen salvo en Cancelados o Todos; el embarque vacío aparece en Sin pendiente.
 10. Excel sigue descargando todas las columnas.
 
 ## 9. Fuera de alcance
@@ -240,7 +240,7 @@ El servicio (`validarEmbarque`, `quitarValidacion`) lee el embarque con `mundoAl
 3. **T3 `frontend`**: `lista-tarjetas.tsx` y `tarjeta-embarque.tsx` (nuevos), `mini-linea-tiempo.tsx`, filtros nuevos en `filtros-embarques.tsx` y `vista-agrupadores.ts`, cabecera en `panel-embarques.tsx`, bloque «Por ingresar» y barra de validación en `detalle-embarque.tsx`, `dialogo-validar.tsx`; retiro de `lista-embarques.tsx`; prueba a 390 px.
 4. **T4 `qa`** · **T5 `seguridad`** (sonnet, solo lectura: guards, RLS sin políticas, `search_path`, grants, inmutabilidad) · **T6 `pruebas`** (haiku, plan integral, VERDE/ÁMBAR/ROJO) · **T7 `documentador`** (checklist, CHANGELOG, decisiones, `APP_VERSION = "0.22.4 · M8 f"`).
 
-## 12. Decisiones propuestas (para `docs/DECISIONES.md`; numeración provisional, se corre tras las 231–238 de 08e)
+## 12. Decisiones (registradas en `docs/DECISIONES.md` como 231 a 236, en el mismo orden; las propuestas de 08e se corren detrás)
 
 - **D-08f-1**: la pestaña Embarques se muestra en tarjetas; la tabla de 18 columnas se retira y el Excel conserva el detalle completo.
 - **D-08f-2**: en Embarques, lo que falta ingresar y su mes salen de las compras que cuentan («Por recibir»); los hitos viejos solo califican: Ingreso CD pasado con stock futuro = Retrasado.
@@ -253,4 +253,16 @@ El servicio (`validarEmbarque`, `quitarValidacion`) lee el embarque con `mundoAl
 
 1. **Retirar la tabla** en vez de dejarla como opción «Tabla». *Recomendación: retirarla*; el Excel cubre la comparación de fechas.
 2. **«Retrasado» desde el Ingreso CD** (no desde el arribo ni el zarpe). *Recomendación: así*, porque es la frase de Javier («llegó el contenedor… pero no entró al stock»); si prefiere avisar antes, se agrega el arribo como segundo criterio.
-3. **Tarjeta «Sin embarque»** para las 263 u. *Recomendación: sí*, no validable y enlazada a «Sin agrupador», para que la suma cuadre con «Por recibir».
+3. **Tarjeta «Sin embarque»** para lo confirmado sin embarque. *Recomendación: sí*, no validable y enlazada a «Sin agrupador», para que la suma cuadre con «Por recibir».
+
+## Cambios respecto a la especificación
+
+- **Alcance del Excel.** La ficha solo pedía que el Excel conservara todas las columnas. Lo construido descarga **todos los embarques del viaje activo**, sin aplicar el chip de pendiente ni el mes de ingreso (sí la búsqueda y «Mis embarques»): el Excel es el lugar para comparar fechas entre embarques, y con el chip por defecto («Con pendiente») dejaría fuera justo los que ya entraron.
+- **Separador de miles del historial.** El texto del evento `validar` lo arma la `0048` en SQL con punto («Validado: 12.400 u por ingresar»), como decía §3.2; la pantalla formatea en `es-PE` con coma («12,400»). Queda como pendiente (§14, punto 4), sin cambiar nada todavía.
+
+## 14. Pendientes a confirmar con Javier (después de construir; ninguno bloquea el hito)
+
+1. **«Retrasado» y «en CD desde» usan la fecha estimada** de ingreso al CD (`fecha_llegada_estimada`), no la real: `fecha_llegada_real` existe, pero solo la escribirá 08b-2 y la tarjeta no la consulta. Si el estimado está mal cargado, la insignia también lo está. Propuesta: cuando haya fecha real, preferirla.
+2. **Cualquier cambio que suba la revisión del embarque desactualiza la validación**, incluso cambiar el nombre o la nota. La huella de contenido no mira esos campos (R-4), pero la `revision` sí sube con cualquier edición del embarque, y la vigencia exige las dos. Es conservador a propósito (nunca da por vigente algo que cambió); si a Javier le molesta revalidar por un cambio de nombre, se puede comparar solo la huella cuando cambian campos que no afectan lo que falta ingresar.
+3. **El comprador lee la nota de la validación.** Ve la marca y su nota en la tarjeta y en el detalle, aunque no puede validar. Si la nota se usa para comentarios internos de planificación, habría que ocultársela.
+4. **Miles con punto en el historial y con coma en la pantalla**: el historial de la `0048` escribe «12.400 u» y la pantalla «12,400». Decidir cuál se queda y unificar (el historial ya escrito no se reescribe: los eventos son de solo inserción).

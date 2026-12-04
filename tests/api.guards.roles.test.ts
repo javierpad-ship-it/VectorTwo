@@ -215,7 +215,7 @@ describe("08c: proveedores y fotos de línea: los tres roles escriben; desactiva
 describe("08b: agrupadores de compras (decisiones 92 y 95): el comprador escribe; solo cerrar, reabrir y cancelar son de admin y planner", () => {
   const agr = CASOS.filter((c) => esDeAgrupadores(c.ruta));
 
-  it("están las veinte escrituras de 08b-1 y 08b-1b", () => {
+  it("están las veintidós escrituras de 08b-1, 08b-1b y 08f", () => {
     expect(agr.map(nombreDe).sort()).toEqual(
       [
         "POST compras/viajes",
@@ -232,6 +232,8 @@ describe("08b: agrupadores de compras (decisiones 92 y 95): el comprador escribe
         "POST compras/embarques/[id]/fecha",
         "POST compras/embarques/[id]/fechas",
         "POST compras/embarques/[id]/pasar-pendientes",
+        "POST compras/embarques/[id]/validacion",
+        "DELETE compras/embarques/[id]/validacion",
         "PATCH compras/paquetes/[id]",
         "POST compras/paquetes/[id]/estado",
         "POST compras/paquetes/[id]/mover",
@@ -242,8 +244,45 @@ describe("08b: agrupadores de compras (decisiones 92 y 95): el comprador escribe
     );
   });
 
-  it("solo exigen rol de planner el estado del viaje y el del paquete (la acción de estado de un embarque se decide con el cuerpo: el comprador recibe 403 al cancelar)", () => {
-    expect(agr.filter((c) => c.exigeRol).map(nombreDe).sort()).toEqual(["POST compras/paquetes/[id]/estado", "POST compras/viajes/[id]/estado"].sort());
+  it("solo exigen rol de planner el estado del viaje y el del paquete, y validar o quitar la validación de un embarque (08f; la acción de estado de un embarque se decide con el cuerpo: el comprador recibe 403 al cancelar)", () => {
+    expect(agr.filter((c) => c.exigeRol).map(nombreDe).sort()).toEqual(
+      ["POST compras/paquetes/[id]/estado", "POST compras/viajes/[id]/estado", "POST compras/embarques/[id]/validacion", "DELETE compras/embarques/[id]/validacion"].sort(),
+    );
+  });
+});
+
+/**
+ * 08f §4.3 (R-10): validar un embarque y quitar su validación son de admin y planner (`requirePlanner` real). El comprador recibe 403 y sin
+ * sesión, 401, aun con un cuerpo y una consulta VÁLIDOS: ninguno de los dos llega a tocar una tabla de datos ni a llamar a la base.
+ */
+describe("08f: POST y DELETE …/embarques/[id]/validacion (guard requirePlanner real)", () => {
+  const RUTA = "compras/embarques/[id]/validacion/route.ts";
+  type Handler = (r: NextRequest, c: unknown) => Promise<Response>;
+  const cargar = async () => (await import(/* @vite-ignore */ path.join(API, RUTA))) as { POST: Handler; DELETE: Handler };
+  const url = `http://localhost/api/compras/embarques/${UUID}/validacion`;
+  const ctx = { params: Promise.resolve({ id: UUID }) };
+  const validar = async () =>
+    (await cargar()).POST(new NextRequest(url, { method: "POST", body: JSON.stringify({ revision: 3, huella: "a".repeat(32), nota: "Coincide con Por recibir" }), headers: { "content-type": "application/json" } }), ctx);
+  const quitar = async () => (await cargar()).DELETE(new NextRequest(`${url}?validacion=${UUID}`, { method: "DELETE" }), ctx);
+
+  it("los dos métodos abren con requirePlanner como primera sentencia", () => {
+    const limpio = limpiar(readFileSync(path.join(API, RUTA), "utf8"));
+    for (const metodo of ["POST", "DELETE"]) expect(primeraSentencia(cuerpoDeFuncion(limpio, metodo) ?? ""), metodo).toMatchObject({ tipo: "guard", guard: "requirePlanner" });
+  });
+
+  it("sin sesión: 401 en los dos, sin tocar ninguna tabla de datos", async () => {
+    estado.user = null;
+    expect((await validar()).status).toBe(401);
+    expect((await quitar()).status).toBe(401);
+    expect(estado.tablasTocadas).toEqual([]);
+  });
+
+  it("el comprador: 403 en los dos, sin tocar ninguna tabla de datos", async () => {
+    estado.user = { id: "u1", email: "c@ejemplo.pe" };
+    estado.rol = "comprador";
+    expect((await validar()).status).toBe(403);
+    expect((await quitar()).status).toBe(403);
+    expect(estado.tablasTocadas).toEqual([]);
   });
 });
 

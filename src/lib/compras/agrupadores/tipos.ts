@@ -79,6 +79,9 @@ export const ACCIONES_AGRUPADOR_EVENTO = [
   "recibir",
   "otra_llegada",
   "revertir_recepcion",
+  // 08f (§3.2): validación de un embarque contra «Por recibir» (`embarque_validar`, `embarque_quitar_validacion`).
+  "validar",
+  "quitar_validacion",
 ] as const;
 export type AccionAgrupadorEvento = (typeof ACCIONES_AGRUPADOR_EVENTO)[number];
 
@@ -194,6 +197,9 @@ export const MOTIVOS_FUNCION_AGRUPADOR = [
   "sin_unidades",
   "llegada_futura",
   "recepcion_cambio",
+  // 08f (§3.2, §4.3): validación de un embarque.
+  "validacion_cambio",
+  "sin_validacion",
 ] as const;
 export type MotivoFuncionAgrupador = (typeof MOTIVOS_FUNCION_AGRUPADOR)[number];
 
@@ -201,6 +207,32 @@ export type MotivoFuncionAgrupador = (typeof MOTIVOS_FUNCION_AGRUPADOR)[number];
 export type ResultadoFuncionAgrupador<T extends object = Record<string, never>> =
   | ({ ok: true } & T)
   | { ok: false; motivo: MotivoFuncionAgrupador };
+
+// ─── Tarjetas de embarques y validación (ficha 08f, §2 y §3.1) ───
+
+/**
+ * La única insignia de una tarjeta de embarque (§2), en orden de precedencia: `cancelado` > `ingreso_vencido` > `retrasado` >
+ * `ingreso_pendiente` > `sin_pendientes`. La calcula `estadoTarjeta` (`tarjetas.ts`).
+ */
+export const ESTADOS_TARJETA_EMBARQUE = ["ingreso_pendiente", "retrasado", "ingreso_vencido", "sin_pendientes", "cancelado"] as const;
+export type EstadoTarjetaEmbarque = (typeof ESTADOS_TARJETA_EMBARQUE)[number];
+
+/** Cómo terminó una validación (`compra_embarque_validaciones.fin`): la quitó alguien o la reemplazó otra. Abierta = `null`. */
+export const FINES_VALIDACION = ["quitada", "reemplazada"] as const;
+export type FinValidacion = (typeof FINES_VALIDACION)[number];
+
+/** Por qué una validación abierta ya no es vigente: cambió la `revision` del embarque (se mira primero) o la huella de contenido. */
+export const CAUSAS_VALIDACION_DESACTUALIZADA = ["revision", "contenido"] as const;
+export type CausaValidacionDesactualizada = (typeof CAUSAS_VALIDACION_DESACTUALIZADA)[number];
+
+/** Filtro `pendiente` de `GET /api/compras/embarques` (por defecto `todos` en la API; el de la pantalla lo pone la pantalla). */
+export const FILTROS_PENDIENTE_EMBARQUE = ["con", "sin", "todos"] as const;
+export type FiltroPendienteEmbarque = (typeof FILTROS_PENDIENTE_EMBARQUE)[number];
+
+/** Tope de la nota opcional de una validación (`check` ≤ 200 en la base). */
+export const MAX_NOTA_VALIDACION = 200;
+/** Validaciones del historial que trae el detalle de un embarque (las más recientes). */
+export const MAX_VALIDACIONES_HISTORIAL = 10;
 
 // ─── Lo que 00B1 suma a catálogos de M8 (§2.7; los amplía T2 en `src/lib/compras/tipos.ts`) ───
 

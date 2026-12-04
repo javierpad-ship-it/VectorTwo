@@ -8,6 +8,7 @@ import {
   CAUSAS_FECHA,
   ESTADOS_EMBARQUE,
   ESTADOS_VIAJE,
+  FILTROS_PENDIENTE_EMBARQUE,
   HITOS_CONFIRMABLES,
   MAX_ARCHIVO_NOMBRE,
   MAX_ASIGNACIONES_RECIBIR,
@@ -21,6 +22,7 @@ import {
   MAX_NOTA_EMBARQUE,
   MAX_NOTA_PAQUETE,
   MAX_NOTA_RECEPCION_EMBARQUE,
+  MAX_NOTA_VALIDACION,
   MAX_NOTA_VIAJE,
   MAX_ORIGEN_EMBARQUE,
   MAX_PUERTO_EMBARQUE,
@@ -607,6 +609,11 @@ export const embarquesQuerySchema = z
     reprogramados: bandera("reprogramados"),
     /** Origen exacto (sin distinguir mayúsculas). */
     origen: z.string().trim().max(MAX_ORIGEN_EMBARQUE, `El origen no puede superar ${MAX_ORIGEN_EMBARQUE} caracteres.`).optional(),
+    /**
+     * 08f §4.1: `con` = no cancelados con unidades por ingresar; `sin` = no cancelados sin por ingresar; `todos` (por defecto en la API: el
+     * filtro por defecto lo pone la pantalla). Los cancelados se piden con `estado=cancelado` o `todos`.
+     */
+    pendiente: z.enum(FILTROS_PENDIENTE_EMBARQUE, "El filtro de pendiente debe ser con, sin o todos.").default("todos"),
     q: textoBusqueda,
   })
   .refine((v) => v.desde === undefined || v.hasta === undefined || v.desde <= v.hasta, {
@@ -614,6 +621,27 @@ export const embarquesQuerySchema = z
     path: ["hasta"],
   });
 export type EmbarquesQuery = z.infer<typeof embarquesQuerySchema>;
+
+// ─── Validación de un embarque contra «Por recibir» (ficha 08f, §4.3) ───
+
+/**
+ * `POST /api/compras/embarques/[id]/validacion`: la `revision` del embarque y la huella de contenido (`ingreso.huella`) que se vieron; la nota
+ * es opcional (vacía = sin nota). `409 agrupador_cambio` si la revisión ya no es la vigente; `409 validacion_cambio` si la huella recalculada
+ * no coincide; `409 no_editable` si está cancelado.
+ */
+export const validarEmbarqueSchema = z.strictObject(
+  {
+    revision: revision(),
+    huella: z.string("La huella debe ser texto.").regex(/^[0-9a-f]{32}$/, "La huella del embarque no es válida: recarga la pantalla."),
+    nota: z.string("La nota debe ser texto.").trim().max(MAX_NOTA_VALIDACION, `La nota no puede superar ${MAX_NOTA_VALIDACION} caracteres.`).optional(),
+  },
+  estricto,
+);
+export type ValidarEmbarque = z.infer<typeof validarEmbarqueSchema>;
+
+/** `DELETE /api/compras/embarques/[id]/validacion?validacion=<uuid>`: la validación abierta que se vio (`409 validacion_cambio` si ya no lo es). */
+export const quitarValidacionQuerySchema = z.object({ validacion: uuid("La validación") });
+export type QuitarValidacionQuery = z.infer<typeof quitarValidacionQuerySchema>;
 
 /** `GET /api/compras/agrupadores/sin-asignar?viaje_id|sin_viaje&proveedor_id&desde&hasta&q` (respeta el viaje activo que manda la pantalla). */
 export const sinAsignarQuerySchema = z

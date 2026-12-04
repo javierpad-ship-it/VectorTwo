@@ -15,6 +15,16 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
+ * Actualizados el 2026-12-04 con la 0048 (M8 08f, `0.22.4 · M8 f`: validación de embarques, aplicada en `Vector2` con `execute_sql`),
+ * a partir de `generate_typescript_types` de `Vector2`: la tabla `compra_embarque_validaciones` (FK a `compra_embarques` y dos a
+ * `perfiles`, en `Relationships`) y las funciones `embarque_validar(p_embarque_id, p_revision, p_huella, p_unidades, p_resumen, p_nota,
+ * p_actor) -> Json` y `embarque_quitar_validacion(p_embarque_id, p_validacion_id, p_actor) -> Json`; los bloques son los del generador
+ * pasados al estilo del archivo y `p_nota` es `string | null` (la función admite nula; diferencia deliberada (b)). El generador de esa fecha
+ * ya trae un formato nuevo (`ComputedFields: never` en cada tabla, `NonNullable<Json>` en las columnas jsonb no nulas y
+ * `__InternalSupabase.PostgrestVersion = "14.18"`): no se adopta todavía (cambia el archivo entero sin cambiar el esquema). Normalizado ese
+ * formato, la comparación con el archivo solo deja el orden de las columnas y las diferencias deliberadas de arriba; 0044 a 0046 ya
+ * estaban al día. Comprobado con `tests/integracion/deriva-tipos.int.test.ts` contra la base local migrada.
+ *
  * Actualizados A MANO el 2026-12-02 con la 0043 (M7 07i, `0.21.0 · M7 j`: seguimiento mensual), sin el generador (la 0043 se valido en
  * local y la aplica el coordinador en `Vector2`): la tabla `revisiones_seguimiento` (de solo insercion, con FK a `proyecciones`,
  * `generos`, `mundos`, `genero_mundo_linea` y `perfiles`, en `Relationships`) y la funcion `venta_seguimiento(p) -> Json`
@@ -450,6 +460,85 @@ export type Database = {
             columns: ["viaje_id"];
             isOneToOne: false;
             referencedRelation: "compra_viajes";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      compra_embarque_validaciones: {
+        Row: {
+          activo: boolean;
+          created_at: string;
+          embarque_id: string;
+          fin: string | null;
+          fin_at: string | null;
+          fin_por_id: string | null;
+          fin_por_nombre: string | null;
+          id: string;
+          nota: string | null;
+          resumen: Json;
+          unidades_por_ingresar: number;
+          updated_at: string;
+          validado_huella: string;
+          validado_por_id: string | null;
+          validado_por_nombre: string;
+          validado_revision: number;
+        };
+        Insert: {
+          activo?: boolean;
+          created_at?: string;
+          embarque_id: string;
+          fin?: string | null;
+          fin_at?: string | null;
+          fin_por_id?: string | null;
+          fin_por_nombre?: string | null;
+          id?: string;
+          nota?: string | null;
+          resumen?: Json;
+          unidades_por_ingresar: number;
+          updated_at?: string;
+          validado_huella: string;
+          validado_por_id?: string | null;
+          validado_por_nombre: string;
+          validado_revision: number;
+        };
+        Update: {
+          activo?: boolean;
+          created_at?: string;
+          embarque_id?: string;
+          fin?: string | null;
+          fin_at?: string | null;
+          fin_por_id?: string | null;
+          fin_por_nombre?: string | null;
+          id?: string;
+          nota?: string | null;
+          resumen?: Json;
+          unidades_por_ingresar?: number;
+          updated_at?: string;
+          validado_huella?: string;
+          validado_por_id?: string | null;
+          validado_por_nombre?: string;
+          validado_revision?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "compra_embarque_validaciones_embarque_id_fkey";
+            columns: ["embarque_id"];
+            isOneToOne: false;
+            referencedRelation: "compra_embarques";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "compra_embarque_validaciones_fin_por_id_fkey";
+            columns: ["fin_por_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "compra_embarque_validaciones_validado_por_id_fkey";
+            columns: ["validado_por_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
             referencedColumns: ["id"];
           },
         ];
@@ -5960,6 +6049,26 @@ export type Database = {
       venta_seguimiento: {
         Args: {
           p: Json;
+        };
+        Returns: Json;
+      };
+      embarque_validar: {
+        Args: {
+          p_actor: Json;
+          p_embarque_id: string;
+          p_huella: string;
+          p_nota: string | null;
+          p_resumen: Json;
+          p_revision: number;
+          p_unidades: number;
+        };
+        Returns: Json;
+      };
+      embarque_quitar_validacion: {
+        Args: {
+          p_actor: Json;
+          p_embarque_id: string;
+          p_validacion_id: string;
         };
         Returns: Json;
       };

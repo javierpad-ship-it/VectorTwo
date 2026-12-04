@@ -223,7 +223,7 @@ describe("Lo que T3a asume de las lecturas de T3b", () => {
   it("embarques: las URL de los filtros de T3a pasan por el esquema real", async () => {
     const r = await listaEmbarques(pedir(urlEmbarques({ viaje_id: VIAJE_AGR.v261001, estado: "planificado", tipo: "importacion", desde: "2026-11", hasta: "2026-12", atrasados: false })));
     expect(r.status).toBe(200);
-    // La API no promete orden: la pantalla ordena por llegada y código (`ordenarEmbarques`).
+    // 08f: la API devuelve la lista ya en el orden de las tarjetas (`ordenTarjetas`); aquí solo se comprueba qué embarques trae.
     expect((await leer<{ embarques: EmbarqueApi[] }>(r)).data.embarques.map((e) => e.codigo).sort()).toEqual(["261101", "261201"]);
     expect((await listaEmbarques(pedir(urlEmbarques({ viaje_id: "sin_viaje" })))).status).toBe(200);
   });

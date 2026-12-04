@@ -11,29 +11,30 @@ import type { ContextoAgrupadores } from "./contexto";
 import { DetalleEmbarque } from "./detalle-embarque";
 import { descargarEmbarques } from "./descarga";
 import { FiltrosEmbarques } from "./filtros-embarques";
-import { ListaEmbarques } from "./lista-embarques";
+import { ListaTarjetas } from "./lista-tarjetas";
 import { ModalEmbarque } from "./modal-embarque";
 import { textoErrorAccion } from "./vista-errores";
-import { filtrarEmbarques, mioEfectivo, ordenarEmbarques, esMio, viajeParaApi } from "./vista-agrupadores";
+import { mioEfectivo, esMio, filtrarEmbarques, viajeParaApi } from "./vista-agrupadores";
+import { conteosPendiente, filtrarTarjetas, muestraSinEmbarque, opcionesMesIngreso, partesCabecera, resumenTarjetas } from "./vista-tarjetas";
+
+const VACIO_POR_FILTRO = {
+  con: { titulo: "No hay embarques con unidades por ingresar.", detalle: "Cambia el filtro a Todos para ver el resto." },
+  sin: { titulo: "No hay embarques sin pendiente con estos filtros." },
+  cancelados: { titulo: "No hay embarques cancelados con estos filtros." },
+  todos: { titulo: "Ningún embarque con estos filtros." },
+} as const;
 
 /**
- * La pestaña Embarques (ficha 08b §4.1 y §4.2): la lista con sus filtros y el detalle de un embarque. El viaje activo filtra la lista (los
- * embarques del viaje; «Sin viaje» muestra los locales). «Mis embarques» y el texto se aplican en el navegador; el comprador responsable de
- * alguno abre con «Mis embarques» activo. Los tres roles crean y editan; cancelar es de admin y planner.
+ * La pestaña Embarques (ficha 08f §5; antes 08b §4.1): tarjetas con lo que falta ingresar al stock por contenedor y el detalle de un embarque
+ * (`?embarque=`). La API trae la lista en el orden de las tarjetas, con `k'` y el resumen «Sin embarque»; el viaje activo va al servidor y el
+ * resto de filtros (chip de pendiente, mes de ingreso, «Mis embarques» y texto) se aplica en el navegador para contar cada chip. El comprador
+ * responsable de alguno abre con «Mis embarques» activo. Los tres roles crean y editan; cancelar, validar y quitar la validación son de admin
+ * y planner. El Excel conserva todas las columnas y la línea de tiempo.
  */
 export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
   const { parametros, rol, perfilId } = ctx;
   const enLista = parametros.embarque === null;
-  const filtros: FiltrosApi = {
-    estado: parametros.estado ?? undefined,
-    tipo: parametros.tipo ?? undefined,
-    viaje_id: viajeParaApi(ctx.viajeActivo),
-    desde: parametros.desde ?? undefined,
-    hasta: parametros.hasta ?? undefined,
-    atrasados: parametros.atrasados || undefined,
-    reprogramados: parametros.reprogramados || undefined,
-    origen: parametros.origen.trim() || undefined,
-  };
+  const filtros: FiltrosApi = { viaje_id: viajeParaApi(ctx.viajeActivo) };
   const lista = useEmbarques(enLista && ctx.viajeActivoListo ? filtros : null);
   const detalle = useEmbarque(parametros.embarque);
   const accion = useAccion();
@@ -43,7 +44,13 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
   const embarques = useMemo(() => lista.datos?.embarques ?? [], [lista.datos]);
   const hayMios = embarques.some((e) => esMio(e.responsable_efectivo, perfilId));
   const mio = mioEfectivo(parametros.mio, rol, hayMios);
-  const visibles = useMemo(() => ordenarEmbarques(filtrarEmbarques(embarques, parametros, perfilId, mio)), [embarques, parametros, perfilId, mio]);
+  const visibles = useMemo(() => filtrarTarjetas(embarques, parametros, perfilId, mio), [embarques, parametros, perfilId, mio]);
+  // El Excel lleva todo lo que trajo la API (el viaje activo) con el texto y «Mis embarques»; no aplica el chip de pendiente ni el mes.
+  const paraExcel = useMemo(() => filtrarEmbarques(embarques, parametros, perfilId, mio), [embarques, parametros, perfilId, mio]);
+  const conteos = useMemo(() => conteosPendiente(embarques, parametros, perfilId, mio), [embarques, parametros, perfilId, mio]);
+  const meses = useMemo(() => opcionesMesIngreso(embarques, parametros.mesIngreso), [embarques, parametros.mesIngreso]);
+  const cabecera = partesCabecera(resumenTarjetas(visibles), lista.datos?.k_prima ?? null, parametros.pendiente);
+  const sinEmbarque = lista.datos && muestraSinEmbarque(lista.datos.sin_embarque, parametros, mio) ? lista.datos.sin_embarque : null;
 
   const asignables = ctx.opciones?.asignables ?? ctx.viajes?.asignables ?? [];
   const errorCarga = lista.error ?? detalle.error;
@@ -59,9 +66,9 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
     ctx.setMensaje(null);
     accion.limpiar();
     setExportando(true);
-    const r = await accion.ejecutar(() => descargarEmbarques({ embarques: visibles, viajes: ctx.viajes?.viajes ?? [], asignables, viajeId: viajeParaApi(ctx.viajeActivo) }));
+    const r = await accion.ejecutar(() => descargarEmbarques({ embarques: paraExcel, viajes: ctx.viajes?.viajes ?? [], asignables, viajeId: viajeParaApi(ctx.viajeActivo) }));
     setExportando(false);
-    if (r.ok) ctx.setMensaje({ tono: "exito", texto: `Excel descargado: ${plural(visibles.length, "embarque", "embarques")} con sus paquetes, asignaciones y línea de tiempo.` });
+    if (r.ok) ctx.setMensaje({ tono: "exito", texto: `Excel descargado: ${plural(paraExcel.length, "embarque", "embarques")} con sus paquetes, asignaciones y línea de tiempo.` });
   }
 
   // ── Detalle ──
@@ -92,14 +99,32 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
   }
 
   // ── Lista ──
+  const cargandoLista = (lista.cargando && !lista.datos) || !ctx.viajeActivoListo;
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-3xl text-sm text-tinta-suave">
-          Qué llega junto y en qué hito va: zarpe, arribo, ingreso al CD, inicio operativo e ingreso al stock. El ingreso al stock alinea las entregas de cada embarque: cambiarlo las mueve en bloque, con motivo y causa.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 max-w-3xl space-y-1">
+          {lista.datos ? (
+            <p className="break-words text-sm text-tinta" aria-live="polite">
+              <strong>{cabecera.destacado}</strong>
+              {cabecera.resto.map((t) => (
+                <span key={t} className="text-tinta-suave">
+                  {" · "}
+                  {t}
+                </span>
+              ))}
+            </p>
+          ) : (
+            <p className="text-sm text-tinta-suave">Cuánto falta entrar al stock en cada contenedor y en qué mes, según «Por recibir».</p>
+          )}
+          <p className="text-xs text-tinta-suave">
+            {plural(visibles.length, "embarque", "embarques")}
+            {visibles.length !== embarques.length ? ` de ${embarques.length}` : ""}
+            {lista.cargando && embarques.length > 0 ? " · actualizando…" : ""}
+          </p>
+        </div>
         <div className="flex flex-wrap gap-2">
-          <Button variante="secundario" onClick={() => void exportar()} disabled={exportando || lista.cargando || visibles.length === 0} title="Descarga los embarques de la lista con sus paquetes, asignaciones y línea de tiempo en Excel">
+          <Button variante="secundario" onClick={() => void exportar()} disabled={exportando || lista.cargando || paraExcel.length === 0} title="Descarga en Excel todos los embarques del viaje activo (con la búsqueda y «Mis embarques», sin el filtro de pendiente ni el mes), con todas sus columnas, paquetes, asignaciones y línea de tiempo">
             {exportando ? "Preparando Excel…" : "Excel"}
           </Button>
           <Button onClick={() => setCreando(true)}>Nuevo embarque</Button>
@@ -109,16 +134,17 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
       {errorCarga && <Alert onCerrar={limpiarErrores}>{errorCarga}</Alert>}
       {accion.error && <Alert onCerrar={accion.limpiar}>{textoErrorAccion(accion.error)}</Alert>}
 
-      <div className="space-y-3">
-        <FiltrosEmbarques parametros={parametros} mio={mio} onCambiar={ctx.cambiar} origenes={ctx.opciones?.origenes ?? []} />
-        <p className="text-xs text-tinta-suave" aria-live="polite">
-          {plural(visibles.length, "embarque", "embarques")}
-          {visibles.length !== embarques.length ? ` de ${embarques.length}` : ""}
-          {lista.cargando && embarques.length > 0 ? " · actualizando…" : ""}
-        </p>
-      </div>
+      <FiltrosEmbarques parametros={parametros} mio={mio} onCambiar={ctx.cambiar} meses={meses} conteos={lista.datos ? conteos : undefined} />
 
-      <ListaEmbarques embarques={visibles} enlace={(e) => ctx.href({ embarque: e.id })} cargando={(lista.cargando && embarques.length === 0) || !ctx.viajeActivoListo} />
+      <ListaTarjetas
+        embarques={visibles}
+        enlace={(e) => ctx.href({ embarque: e.id })}
+        sinEmbarque={sinEmbarque}
+        hrefSinEmbarque={ctx.href({ pestana: "sin-agrupador", embarque: null, viaje: null })}
+        mes={parametros.mesIngreso}
+        cargando={cargandoLista}
+        vacio={VACIO_POR_FILTRO[parametros.pendiente]}
+      />
 
       {creando && (
         <ModalEmbarque
