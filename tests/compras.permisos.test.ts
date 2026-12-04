@@ -5,6 +5,8 @@ import {
   esPlanner,
   lineaEsMia,
   puede,
+  puedeConfirmarCompra,
+  puedeEditarCompra,
   puedeEscribirCompras,
   puedeImportar,
 } from "@/lib/compras/permisos";
@@ -51,6 +53,46 @@ describe("puede: el estado y el rol, nunca quién creó la compra", () => {
     const b = { estado: "borrador" as const, cancelada_at: null, lineas_activas: 2 };
     expect(puede(b, { rol: "planner" }, { disponibles: FUNCIONES_DISPONIBLES_0_13_1 })).toMatchObject({ confirmar: true, recibir: false, cancelar: true });
     expect(puede({ ...b, lineas_activas: 0 }, { rol: "planner" }, { disponibles: FUNCIONES_DISPONIBLES_0_13_1 }).confirmar).toBe(false);
+  });
+});
+
+describe("08g §3.1: editar y confirmar (D-08g-1, extensión de la decisión 109)", () => {
+  const YO = "perfil-c1";
+  const OTRO = "perfil-c2";
+  const ESTADOS = ["borrador", "confirmada", "recibida"] as const;
+
+  it("una cancelada no la edita nadie", () => {
+    for (const rol of ["admin", "planner", "comprador"] as const) expect(puedeEditarCompra(rol, { estado: "cancelada", perfil_id: YO }, YO), rol).toBe(false);
+  });
+
+  it("admin y planner editan cualquier compra no cancelada, sea de quien sea", () => {
+    for (const rol of ["admin", "planner"] as const)
+      for (const estado of ESTADOS) expect(puedeEditarCompra(rol, { estado, perfil_id: OTRO }, YO), `${rol} ${estado}`).toBe(true);
+  });
+
+  it("el comprador solo edita SUS borradores: ni los de otro, ni los suyos confirmados, ni sin saber quién es", () => {
+    expect(puedeEditarCompra("comprador", { estado: "borrador", perfil_id: YO }, YO)).toBe(true);
+    expect(puedeEditarCompra("comprador", { estado: "borrador", perfil_id: OTRO }, YO)).toBe(false);
+    expect(puedeEditarCompra("comprador", { estado: "borrador", perfil_id: null }, YO)).toBe(false);
+    expect(puedeEditarCompra("comprador", { estado: "borrador", perfil_id: null }, null)).toBe(false);
+    expect(puedeEditarCompra("comprador", { estado: "borrador" }, undefined)).toBe(false);
+    for (const estado of ESTADOS.filter((e) => e !== "borrador")) expect(puedeEditarCompra("comprador", { estado, perfil_id: YO }, YO), estado).toBe(false);
+  });
+
+  it("confirmar es solo de planner o admin", () => {
+    expect(puedeConfirmarCompra("admin")).toBe(true);
+    expect(puedeConfirmarCompra("planner")).toBe(true);
+    expect(puedeConfirmarCompra("comprador")).toBe(false);
+  });
+
+  it("CompraApi.puede con 0.13.1 en M8: el comprador ve editar en su borrador y nada en el ajeno; nunca confirmar", () => {
+    const b = { estado: "borrador" as const, cancelada_at: null, lineas_activas: 1, perfil_id: YO };
+    const op = { fase: "m8" as const, disponibles: FUNCIONES_DISPONIBLES_0_13_1 };
+    expect(puede(b, { rol: "comprador", id: YO }, op)).toEqual({ editar: true, confirmar: false, recibir: false, cancelar: false, aplicar_reparto: false });
+    expect(puede(b, { rol: "comprador", id: OTRO }, op).editar).toBe(false);
+    expect(puede({ ...confirmada, perfil_id: YO }, { rol: "comprador", id: YO }, op).editar).toBe(false);
+    expect(puede(b, { rol: "planner", id: OTRO }, op)).toMatchObject({ editar: true, confirmar: true });
+    expect(puede({ ...confirmada, perfil_id: YO }, { rol: "planner", id: OTRO }, op)).toMatchObject({ editar: true, confirmar: false });
   });
 });
 

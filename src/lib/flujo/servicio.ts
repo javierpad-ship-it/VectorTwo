@@ -30,6 +30,7 @@ import {
   calcularFlujo,
   meses12De,
   resumenTarjeta,
+  rutaDe,
   type EntradaCalculoFlujo,
   type FilaCalculada,
   type NodoFlujo,
@@ -732,13 +733,18 @@ const MES_CORTO = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "set"
 const etiquetaMes = (mes: Mes) => `${MES_CORTO[Number(mes.slice(5, 7)) - 1] ?? "?"}-${mes.slice(0, 4)}`;
 const enMiles = (n: number) => Math.round(n).toLocaleString("es-PE");
 
+/** Una fila y un mes que las líneas hipotéticas dejan con MÁS exceso que sin ellas (`fila` es el número de la línea hipotética). */
+export type ExcesoDeLinea = { fila: number; etiqueta: string; periodo: Mes; imi: number; exceso: number };
+
 /**
- * Qué líneas nuevas dejan algún mes de su fila con MÁS exceso (stock sobre el tope de `imi_max` meses) que sin ellas: `fila → detalle`
- * («nov-2026: IMI 15,1 · exceso 1 127 u»). Calcula el flujo de hoy con las líneas añadidas como compras confirmadas (todas a la vez) y
- * lo compara con el flujo cacheado. Solo informa: la carga inicial no pide justificación (son compras ya hechas).
+ * Qué líneas nuevas dejan algún mes de su fila con MÁS exceso (stock sobre el tope de `imi_max` meses) que sin ellas. Calcula el flujo de hoy
+ * con las líneas añadidas como compras confirmadas (todas a la vez) y lo compara con el flujo cacheado: devuelve, por línea, cada fila del
+ * flujo (`HOMBRE · URBANO · DENIM × RECONOCIDO`) y mes en que el exceso sube más de media unidad, en el orden de las filas afectadas y de
+ * los meses. Lo usa confirmar una compra (08g, R13: estructurado, pide justificación) y, por la envoltura `excesoDeLineasNuevas`, el
+ * importador (solo informa). Sin proyección cerrada, responde la falla del flujo y quien llama decide (`exceso_no_evaluado`).
  */
-export async function excesoDeLineasNuevas(d: Db, lineas: readonly LineaHipotetica[]): Promise<Salida<Map<number, string>>> {
-  if (lineas.length === 0) return listo(new Map());
+export async function excedeTopeDeLineas(d: Db, lineas: readonly LineaHipotetica[]): Promise<Salida<ExcesoDeLinea[]>> {
+  if (lineas.length === 0) return listo([]);
   const calculado = await obtenerFlujo(d);
   if (calculado.respuesta) return falla(calculado.respuesta);
   const f = calculado.data;
@@ -787,7 +793,7 @@ export async function excesoDeLineasNuevas(d: Db, lineas: readonly LineaHipoteti
       recepciones.push({ id: `hip-r${i}-${j}`, linea_id: lineaId, recibida_periodo: r.recibida_periodo.slice(0, 7), unidades: r.unidades, fecha_recepcion: `${r.recibida_periodo.slice(0, 7)}-15`, origen: "importada" });
     });
 
-    const afectadas = new Set<string>();
+    const afectadas = claves.get(l.fila) ?? new Set<string>();
     const resolver = f.configuracion.resolver;
     if (l.tipo === "especifica") {
       const agr = l.agrupacion_marca_id ?? (l.marca_id ? resolver.agrupacionDeMarca(l.marca_id) : null);
@@ -810,19 +816,48 @@ export async function excesoDeLineasNuevas(d: Db, lineas: readonly LineaHipoteti
   };
   const nuevo = calcularFlujo({ ...f.entrada, compras: adicional });
   const despues = new Map(nuevo.filas.map((x) => [x.clave, x]));
+  const nombres = f.configuracion.nombres;
 
-  const salida = new Map<number, string>();
+  const salida: ExcesoDeLinea[] = [];
   for (const [fila, afectadas] of claves) {
     for (const clave of afectadas) {
       const antes = f.por_clave.get(clave);
       const ahora = despues.get(clave);
       if (!ahora) continue;
-      const i = ahora.proyeccion.meses.findIndex((m, j) => m.exceso > (antes?.proyeccion.meses[j]?.exceso ?? 0) + 0.5);
-      if (i < 0) continue;
-      const m = ahora.proyeccion.meses[i];
-      salida.set(fila, `${etiquetaMes(m.periodo)}: IMI ${(Math.round((m.imi ?? 0) * 10) / 10).toLocaleString("es-PE")} · exceso ${enMiles(m.exceso)} u`);
-      break;
+      const nodo = nombres.nodos[ahora.equivalencia_id ?? ahora.gml_id] ?? nombres.nodos[ahora.gml_id];
+      const etiqueta = `${nodo ? rutaDe(nodo) : "—"} × ${nombres.agrupaciones[ahora.agrupacion_marca_id] ?? "—"}`;
+      ahora.proyeccion.meses.forEach((m, j) => {
+        if (m.exceso <= (antes?.proyeccion.meses[j]?.exceso ?? 0) + 0.5) return;
+        salida.push({ fila, etiqueta, periodo: m.periodo, imi: Math.round((m.imi ?? 0) * 10) / 10, exceso: Math.round(m.exceso) });
+      });
     }
+  }
+  return listo(salida);
+}
+
+/**
+ * El aviso informativo `exceso` del importador: `fila → detalle` («nov-2026: IMI 15,1 · exceso 1 127 u») con el PRIMER mes de la primera
+ * fila afectada que sube (envoltura de `excedeTopeDeLineas`). Solo informa: la carga inicial no pide justificación (son compras ya hechas).
+ */
+/**
+ * `true` si la falla del flujo es por falta de datos (`404 sin_cerrada`: no hay proyección cerrada; `404 sin_mes`: no hay meses publicados)
+ * y no un error: entonces el exceso no se puede evaluar y quien confirma una compra sigue con el aviso `exceso_no_evaluado` (08g, R13).
+ * Cualquier otra falla (base caída al leer la huella o la cerrada, …) da `false`: hay que responder el error, no confirmar a ciegas.
+ */
+export async function flujoSinDatosParaExceso(respuesta: Response): Promise<boolean> {
+  if (respuesta.status !== ESTADO_HTTP_ERROR_FLUJO.sin_cerrada) return false;
+  const cuerpo: unknown = await respuesta.clone().json().catch(() => null);
+  const codigo = cuerpo !== null && typeof cuerpo === "object" && "codigo" in cuerpo ? (cuerpo as { codigo: unknown }).codigo : null;
+  return codigo === "sin_cerrada" || codigo === "sin_mes";
+}
+
+export async function excesoDeLineasNuevas(d: Db, lineas: readonly LineaHipotetica[]): Promise<Salida<Map<number, string>>> {
+  const r = await excedeTopeDeLineas(d, lineas);
+  if (r.respuesta) return falla(r.respuesta);
+  const salida = new Map<number, string>();
+  for (const x of r.data) {
+    if (salida.has(x.fila)) continue;
+    salida.set(x.fila, `${etiquetaMes(x.periodo)}: IMI ${x.imi.toLocaleString("es-PE")} · exceso ${enMiles(x.exceso)} u`);
   }
   return listo(salida);
 }

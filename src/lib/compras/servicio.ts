@@ -2,7 +2,7 @@ import "server-only";
 import type { IndiceNodos } from "@/lib/arbol/nivel/indice";
 import type { Rol } from "@/lib/auth/roles";
 import { describirErrorDb, registrarErrorDb } from "@/lib/api/errores-db";
-import { errorConCodigo } from "@/lib/api/respuestas";
+import { errorConCodigo, errorConDetalle } from "@/lib/api/respuestas";
 import { hastaPorDefecto } from "@/lib/curvas/anios";
 import { leerVigentes } from "@/lib/intercompany/servicio";
 import type { ReglaBase } from "@/lib/intercompany/reglas";
@@ -15,10 +15,48 @@ import { falla, fallaDb, fallaMensaje, listo, type Db, type Salida } from "@/lib
 import { hoyLima } from "@/lib/tiendas/estado";
 import { argsCancelarCompra, validarCancelacion } from "./cancelar";
 import {
+  actorCaptura,
+  argsConfirmarCompra,
+  argsCrearCompra,
+  argsEditarCompra,
+  argsGuardarLinea,
+  argsQuitarLinea,
+  avisosApi,
+  avisosDeEstado,
+  cambiosDeCabecera,
+  debeRehacerReparto,
+  decidirExceso,
+  errorDeCaptura,
+  interpretarResultadoCaptura,
+  mensajeDeRechazo,
+  prepararLinea,
+  recepcionesReclasificadas,
+  repartosParaConfirmar,
+  respuestaEdicion,
+  resumenLinea,
+  validarAcceso,
+  errorDeAcceso,
+  esSuya,
+  MENSAJE_YA_NO_ES_BORRADOR,
+  validarEdicionLinea,
+  validarMotivo,
+  validarQuitarLinea,
+  type CatalogoCaptura,
+  type ExcesoCalculado,
+  type LineaActual,
+  type MotivoCaptura,
+  type PayloadLineaCaptura,
+} from "./captura";
+import {
   leerAgrupadoresDeCompras,
   leerComprasConOc,
   rpcCancelarCompra,
+  rpcConfirmarCompra,
+  rpcCrearCompra,
+  rpcEditarCompra,
   rpcEditarOcCompra,
+  rpcGuardarLinea,
+  rpcQuitarLinea,
   leerOcDeCompra,
   rpcImportarCompra,
   rpcQuitarRecepcion,
@@ -43,11 +81,12 @@ import {
   type ProveedorDb,
   type RecepcionDb,
   type RepartoDb,
+  type RespuestaRpc,
 } from "./consultas";
 import type { AgrupadorImportacionCompraApi, ViajeResumenApi } from "./agrupadores/tipos-api";
 import type { MotivoOmisionCompraAgrupador } from "./agrupadores/tipos";
 import type { ImportarComprasConAgrupadores } from "./agrupadores/esquemas";
-import type { Cancelar, ComprasQuery, EditarOc, ImportarCompras, Recibir } from "./esquemas";
+import type { Cancelar, ComprasQuery, Confirmar, CrearCompra, EditarCompra, EditarOc, GuardarLinea, ImportarCompras, QuitarLinea, Recibir } from "./esquemas";
 import { argsEditarOc, avisosDeOc, ERROR_MOTIVO_OC, errorDeOc, exigeMotivoOc, interpretarResultadoOc, normalizarOc } from "./oc";
 import { historial as ordenarHistorial } from "./eventos";
 import { embarquesDeEntregas, indexarLineaTiempo, tiempoDeCompra, type IndiceLineaTiempo } from "./linea-tiempo";
@@ -70,7 +109,7 @@ import {
   type ResultadoAplicacionOc,
   type ResultadoPrevisualizacion,
 } from "./importar";
-import { compraEsMia, FUNCIONES_DISPONIBLES_0_13_0, MENSAJE_IMPORTAR_SIN_PERMISO, puede, puedeImportar, type NodoGeneroMundo } from "./permisos";
+import { compraEsMia, FUNCIONES_DISPONIBLES_0_13_1, MENSAJE_IMPORTAR_SIN_PERMISO, puede, puedeConfirmarCompra, puedeImportar, type NodoGeneroMundo } from "./permisos";
 import { pendientesPorEntrega, esEntregaVencida } from "./pendientes";
 import { argsQuitarRecepcion, argsRegistrarRecepciones, avisosRecepcion, recepcionDeSugerencia, validarQuitarRecepcion, validarRecepciones } from "./recepciones";
 import { urlMiniatura } from "@/lib/fotos/rutas";
@@ -107,8 +146,13 @@ import {
   type AvisoLineaCompra,
   type CompraApi,
   type EventoCompraApi,
+  type AvisoCapturaApi,
+  type ExcesoFilaApi,
   type LineaCompraApi,
   type ProveedorApi,
+  type RespuestaCrearCompraApi,
+  type RespuestaEdicionApi,
+  type VistaPreviaConfirmarApi,
   type RepartoLineaApi,
   type ReporteImportacionComprasApi,
   type RespuestaEditarOcApi,
@@ -250,6 +294,8 @@ type ContextoLectura = {
   /** `marca (unidad) → reparto_id vigente`. */
   vigentePorMarca: Map<string, string>;
   rol: Rol;
+  /** Quién pregunta: con él `puede.editar` sabe si un borrador es suyo (08g, D-08g-1). */
+  perfil_id: string;
   combinaciones: { genero_id: string; mundo_id: string }[];
   /** Viajes, embarques, paquetes y asignaciones (ficha 08b) para el viaje de la compra y los chips de cada entrega; sin ellos, no se muestran. */
   agrupadores?: AgrupadoresIndexados;
@@ -300,6 +346,7 @@ async function armarContexto(d: Db, usuario: UsuarioCompras, flujo: ContextoFluj
     sugerencias: flujo?.sugerencias ?? new Map(),
     vigentePorMarca: new Map(vigentes.data.repartos.map((r) => [r.marca_id, r.reparto_id])),
     rol: usuario.rol,
+    perfil_id: usuario.id,
     combinaciones: catalogo.data.leido.asignaciones.filter((a) => a.perfil_id === usuario.id).map((a) => ({ genero_id: a.genero_id, mundo_id: a.mundo_id })),
   });
 }
@@ -392,7 +439,8 @@ export function armarLineaApi(p: PartesLinea, compra: CompraDb, ctx: ContextoLec
 
   const guardados = Array.isArray(l.avisos) ? l.avisos.filter((a): a is AvisoLineaCompra => typeof a === "string" && (AVISOS_LINEA as readonly string[]).includes(a)) : [];
   const dinamicos: AvisoLineaCompra[] = [];
-  if (cuenta && esLote && repartosOrdenados.length === 0) dinamicos.push("sin_reparto");
+  // Un lote sin repartos: en una compra que cuenta no aporta nada; en un borrador (08g, R9) se guardó así y no se podrá confirmar sin reparto aprobado.
+  if ((cuenta || compra.estado === "borrador") && esLote && repartosOrdenados.length === 0) dinamicos.push("sin_reparto");
   if (reparto && !reparto.vigente) dinamicos.push("reparto_cambio");
   if (entregas.some((e) => e.vencida)) dinamicos.push("entrega_vencida");
 
@@ -528,7 +576,12 @@ export function armarCompraApi(p: PartesCompra, ctx: ContextoLectura): CompraApi
     llegadas: periodos.length > 0 ? { desde: periodos[0], hasta: periodos[periodos.length - 1], entregas: periodos.length } : null,
     mia,
     revision: compra.revision,
-    puede: puede({ estado, cancelada_at: compra.cancelada_at, unidades_recibidas: recibidas, lineas_activas: activas.length }, { rol: ctx.rol }, { fase: "m8", disponibles: FUNCIONES_DISPONIBLES_0_13_0 }),
+    puede: puede(
+      { estado, cancelada_at: compra.cancelada_at, unidades_recibidas: recibidas, lineas_activas: activas.length, perfil_id: compra.perfil_id },
+      { rol: ctx.rol, id: ctx.perfil_id },
+      // `aplicar_reparto` queda fuera de la 08g (§7: no hay ruta todavía), así que se apaga aunque `0_13_1` lo traiga en `true`.
+      { fase: "m8", disponibles: { ...FUNCIONES_DISPONIBLES_0_13_1, aplicar_reparto: false } }
+    ),
     historial: eventos ?? [],
     avisos: [...new Set(lineas.flatMap((l) => l.avisos))],
     ...(ctx.agrupadores ? { viaje: compra.viaje_id ? (ctx.agrupadores.viajes.get(compra.viaje_id) ?? null) : null } : {}),
@@ -896,12 +949,14 @@ function contenidoDeLinea(l: LineaDb, compra: CompraDb, datos: DatosCompras): Co
   };
 }
 
-/** El estado del mundo que necesita `previsualizarImportacionCompras`, leído FRESCO (nada de caché: se decide `igual` o `nueva` con él). */
-async function estadoImportacion(d: Db): Promise<Salida<EstadoImportacionCompras>> {
-  const [catalogo, datos, reglas, conOc] = await Promise.all([leerCatalogo(d), leerDatosCompras(d), leerVigentes(d, undefined, undefined), leerComprasConOc(d)]);
+/**
+ * El catálogo con que se valida una línea (importador y captura manual, 08g): árbol, nodos, equivalencias, marcas con `modalidad_efectiva`,
+ * agrupaciones, tiendas, proveedores, repartos vigentes de las marcas con lote y reglas intercompany. Leído FRESCO (nada de caché).
+ */
+async function catalogoCaptura(d: Db): Promise<Salida<CatalogoCaptura>> {
+  const [catalogo, reglas, proveedores] = await Promise.all([leerCatalogo(d), leerVigentes(d, undefined, undefined), leerProveedoresDb(d)]);
   if (catalogo.error || !catalogo.data) return fallaDb(catalogo.error as NonNullable<typeof catalogo.error>, "compras: leer el catálogo");
-  if (datos.error) return fallaDb(datos.error, "compras: leer las compras");
-  if (conOc.error) return fallaDb(conOc.error, "compras: leer las OC vivas");
+  if (proveedores.error) return fallaDb(proveedores.error, "compras: leer los proveedores");
   if (reglas.respuesta) return falla(reglas.respuesta);
   const cat = catalogo.data;
   const marcas = cat.gml.marcas.map((m) => ({
@@ -916,6 +971,43 @@ async function estadoImportacion(d: Db): Promise<Salida<EstadoImportacionCompras
   const conLote = marcas.filter((m) => m.modalidad_efectiva === "barrido" || m.modalidad_efectiva === "mixta").map((m) => m.id);
   const vigentes = conLote.length === 0 ? listo({ repartos: [], sin_reparto: [] as string[] }) : await leerRepartosVigentes(d, conLote);
   if (vigentes.respuesta) return falla(vigentes.respuesta);
+  const reglasBase: ReglaBase[] = reglas.data.reglas.map((r) => ({ id: r.id, marca_id: r.marca_id, genero_mundo_linea_id: r.genero_mundo_linea_id, equivalencia_id: r.equivalencia_id, vigente_desde: r.vigente_desde, activo: true }));
+  return listo({
+    generos: cat.gml.arbol.generos,
+    mundos: cat.gml.arbol.mundos,
+    lineas: cat.gml.arbol.lineas,
+    nodos: cat.gml.arbol.nodos.map((n) => ({
+      id: n.id,
+      genero_id: n.genero_id,
+      mundo_id: n.mundo_id,
+      linea_id: n.linea_id,
+      activo: n.activo,
+      nivel_planificacion: n.nivel_planificacion === "GMLE" ? "GMLE" : "GML",
+    })),
+    equivalencias: cat.equivalencias.map((e) => ({ id: e.id, genero_mundo_linea_id: e.genero_mundo_linea_id, codigo: e.codigo, nombre: e.nombre, es_generica: e.es_generica, activo: e.activo })),
+    marcas,
+    agrupaciones: cat.gml.estado.agrupaciones.map((a) => ({ id: a.id, codigo: "codigo" in a && typeof a.codigo === "string" ? a.codigo : a.nombre, nombre: a.nombre, activo: a.activo })),
+    tiendas: cat.tiendas.map((t) => ({ id: t.id, codigo: t.codigo, nombre: t.nombre, tipo: t.tipo, activo: t.activo })),
+    proveedores: proveedores.data.map((p) => ({ id: p.id, nombre: p.nombre, codigo: p.codigo, activo: p.activo, es_intercompany: p.es_intercompany })),
+    repartos: vigentes.data.repartos.map((r) => ({
+      marca_id: r.marca_id,
+      reparto_id: r.reparto_id,
+      version: r.version,
+      modo: r.modo,
+      error_reparto_pp: r.error_reparto_pp,
+      temporadas_usadas: r.temporadas_usadas,
+      filas: r.filas,
+    })),
+    reglas: reglasBase,
+  });
+}
+
+/** El estado del mundo que necesita `previsualizarImportacionCompras`, leído FRESCO (nada de caché: se decide `igual` o `nueva` con él). */
+async function estadoImportacion(d: Db): Promise<Salida<EstadoImportacionCompras>> {
+  const [catalogo, datos, conOc] = await Promise.all([catalogoCaptura(d), leerDatosCompras(d), leerComprasConOc(d)]);
+  if (catalogo.respuesta) return falla(catalogo.respuesta);
+  if (datos.error) return fallaDb(datos.error, "compras: leer las compras");
+  if (conOc.error) return fallaDb(conOc.error, "compras: leer las OC vivas");
 
   const compraPorId = new Map(datos.data.compras.map((c) => [c.id, c]));
   const lineasExistentes: LineaExistente[] = [];
@@ -947,37 +1039,12 @@ async function estadoImportacion(d: Db): Promise<Salida<EstadoImportacionCompras
   const ocsVivas: OcViva[] = conOc.data.flatMap((c) =>
     c.numero_oc === null ? [] : [{ compra_id: c.id, compra_numero: c.numero, proveedor_id: c.proveedor_id, proveedor_nombre: nombreProveedor.get(c.proveedor_id) ?? "otro proveedor", numero_oc: c.numero_oc }]
   );
-  const reglasBase: ReglaBase[] = reglas.data.reglas.map((r) => ({ id: r.id, marca_id: r.marca_id, genero_mundo_linea_id: r.genero_mundo_linea_id, equivalencia_id: r.equivalencia_id, vigente_desde: r.vigente_desde, activo: true }));
 
   return listo({
-    generos: cat.gml.arbol.generos,
-    mundos: cat.gml.arbol.mundos,
-    lineas: cat.gml.arbol.lineas,
-    nodos: cat.gml.arbol.nodos.map((n) => ({
-      id: n.id,
-      genero_id: n.genero_id,
-      mundo_id: n.mundo_id,
-      linea_id: n.linea_id,
-      activo: n.activo,
-      nivel_planificacion: n.nivel_planificacion === "GMLE" ? "GMLE" : "GML",
-    })),
-    equivalencias: cat.equivalencias.map((e) => ({ id: e.id, genero_mundo_linea_id: e.genero_mundo_linea_id, codigo: e.codigo, nombre: e.nombre, es_generica: e.es_generica, activo: e.activo })),
-    marcas,
-    agrupaciones: cat.gml.estado.agrupaciones.map((a) => ({ id: a.id, codigo: "codigo" in a && typeof a.codigo === "string" ? a.codigo : a.nombre, nombre: a.nombre, activo: a.activo })),
-    tiendas: cat.tiendas.map((t) => ({ id: t.id, codigo: t.codigo, nombre: t.nombre, tipo: t.tipo, activo: t.activo })),
+    ...catalogo.data,
     proveedores: datos.data.proveedores.map((p) => ({ id: p.id, nombre: p.nombre, codigo: p.codigo, activo: p.activo, es_intercompany: p.es_intercompany })),
     compras: comprasExistentes,
     lineas_existentes: lineasExistentes,
-    repartos: vigentes.data.repartos.map((r) => ({
-      marca_id: r.marca_id,
-      reparto_id: r.reparto_id,
-      version: r.version,
-      modo: r.modo,
-      error_reparto_pp: r.error_reparto_pp,
-      temporadas_usadas: r.temporadas_usadas,
-      filas: r.filas,
-    })),
-    reglas: reglasBase,
     ocs_vivas: ocsVivas,
   });
 }
@@ -1115,4 +1182,404 @@ async function aplicarOcs(d: Db, usuario: UsuarioCompras, plan: readonly PlanOcI
     }
   }
   return respuestas;
+}
+
+// ─── Captura manual, edición y confirmación (08g, `0.13.1`) ───
+
+/**
+ * Asigna el viaje que eligió la pantalla a una compra recién creada (`asignar_viaje_compras`, en otra transacción, 08b §3.9). Lo inyecta el
+ * handler con el servicio de agrupadores (compras no lo importa: evita el ciclo). `false` si no se pudo: la compra queda creada sin viaje
+ * y la respuesta avisa `viaje_no_asignado`.
+ */
+export type AsignarViajeCompra = (compra: { id: string; revision: number }, viajeId: string) => Promise<boolean>;
+
+/**
+ * El exceso de las líneas de una compra al confirmarla (R13), calculado con el flujo por quien llama (el handler, con `excedeTopeDeLineas`):
+ * por línea (`fila` = índice en `lineas`), cada fila y mes que sube. `evaluado = false` SOLO si el flujo no se puede calcular por falta de
+ * datos (sin proyección cerrada o sin meses publicados: aviso `exceso_no_evaluado`). Cualquier otra falla (la base no responde al leer la
+ * huella o la cerrada, …) llega como `respuesta` y la confirmación NO sigue: decisión 26, el exceso nunca se salta por un error.
+ */
+export type CalculoExcesoConfirmar = (
+  lineas: LineaParaFlujo[],
+) => Promise<Salida<{ evaluado: boolean; filas: { fila: number; etiqueta: string; periodo: Mes; imi: number; exceso: number }[] }>>;
+
+const fallaCaptura = (motivo: MotivoCaptura): Salida<never> => respuestaDeError(errorDeCaptura(motivo));
+
+/** Lo que dice una función de la `0049`: `ok` con lo que devolvió, o el rechazo con su código, su texto y sus datos (`detalle`, `compra`). */
+function leerRpcCaptura(
+  r: RespuestaRpc,
+  contexto: string,
+  numeroOc: string | null = null,
+  suya = false,
+): Salida<Extract<ReturnType<typeof interpretarResultadoCaptura>, { ok: true }>> {
+  if (r.error) return fallaDb(r.error, contexto);
+  const i = interpretarResultadoCaptura(r.data);
+  if (i.ok) return listo(i);
+  // Carrera: el servicio la vio en borrador y la base, bajo candado, ya confirmada. Si es del comprador, es `compra_cambio` (como en `validarAcceso`).
+  if (i.motivo === "solo_borrador_propio" && suya) return respuestaDeError(errorDeAcceso({ motivo: "compra_cambio", mensaje: MENSAJE_YA_NO_ES_BORRADOR }));
+  const e = errorDeCaptura(i.motivo);
+  const extra: Record<string, unknown> = {};
+  if (i.detalle) extra.detalle = i.detalle;
+  if (i.compra) extra.compra = i.compra;
+  return falla(errorConDetalle(mensajeDeRechazo(i, numeroOc), e.status, e.codigo, extra));
+}
+
+const alcanceDe = (alcance: unknown): LineaActual["alcance"] => {
+  const o = alcance !== null && typeof alcance === "object" && !Array.isArray(alcance) ? (alcance as Record<string, unknown>) : {};
+  const ids = (x: unknown): string[] => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
+  return { generos: ids(o.generos), mundos: ids(o.mundos), lineas: ids(o.lineas) };
+};
+
+/** Una línea guardada en la forma plana de `captura.ts` (entregas y recepciones como `aaaa-mm`, versión del reparto guardado). */
+function lineaActualDe(l: LineaDb, datos: Pick<DatosDeCompra, "entregas" | "recepciones" | "repartos">): LineaActual {
+  const repartos = datos.repartos.filter((r) => r.linea_id === l.id).sort((a, b) => comparar(a.id, b.id));
+  return {
+    id: l.id,
+    activo: l.activo,
+    tipo: elegir(TIPOS_LINEA, l.tipo, "especifica"),
+    genero_mundo_linea_id: l.genero_mundo_linea_id,
+    equivalencia_id: l.equivalencia_id,
+    marca_id: l.marca_id,
+    agrupacion_marca_id: l.agrupacion_marca_id,
+    tallas: elegir(TALLAS_COMPRA, l.tallas, "ambas"),
+    unidades: l.unidades,
+    unidades_recibidas: l.unidades_recibidas,
+    costo_unitario: l.costo_unitario === null ? null : Number(l.costo_unitario),
+    destino: elegir(DESTINOS_COMPRA, l.destino, "cd"),
+    tienda_id: l.tienda_id,
+    alcance: alcanceDe(l.alcance),
+    nota: l.nota,
+    clave_importacion: l.clave_importacion,
+    entregas: fundirEntregas(datos.entregas.filter((e) => e.linea_id === l.id).map((e) => ({ periodo: mesDe(e.periodo), unidades: e.unidades }))),
+    recepciones: datos.recepciones.filter((r) => r.linea_id === l.id).map((r) => ({ recibida_periodo: mesDe(r.recibida_periodo), unidades: r.unidades })),
+    reparto_version: repartos[0]?.reparto_version ?? null,
+  };
+}
+
+const estadoDe = (c: CompraDb) => elegir(ESTADOS_COMPRA, c.estado, "confirmada");
+
+/** La compra releída para la respuesta de una escritura (con su historial y `puede`). */
+async function releer(d: Db, usuario: UsuarioCompras, id: string, flujo: ProveedorDeFlujo | undefined): Promise<Salida<CompraApi>> {
+  return leerCompra(d, usuario, id, flujo);
+}
+
+/**
+ * `POST /api/compras` (los tres roles, D-08g-1): crea UNA compra en BORRADOR con sus líneas (R1), a nombre de quien la crea; no cuenta en el
+ * flujo hasta confirmarla. Antes de llamar a `crear_compra` valida el proveedor (existe y activo, R17) y cada línea con `prepararLinea`
+ * (regla 15, entregas, reparto vigente del lote o aviso `sin_reparto`, miembro → cabeza); un rechazo de línea responde `409 <motivo>` con
+ * `detalle.linea` (índice). La OC repetida del mismo proveedor (`409 oc_repetida`, R12) la decide la base. Si la pantalla eligió viaje, se
+ * asigna DESPUÉS, en otra transacción (`asignarViaje`); si falla, la compra queda creada y se avisa `viaje_no_asignado`.
+ */
+export async function crearCompra(
+  d: Db,
+  usuario: UsuarioCompras,
+  cuerpo: CrearCompra,
+  opciones: { asignarViaje?: AsignarViajeCompra; flujo?: ProveedorDeFlujo } = {},
+): Promise<Salida<RespuestaCrearCompraApi>> {
+  const [cat, k] = await Promise.all([catalogoCaptura(d), kPrimaDe(d)]);
+  if (cat.respuesta) return falla(cat.respuesta);
+  if (k.respuesta) return falla(k.respuesta);
+  const proveedor = cat.data.proveedores.find((p) => p.id === cuerpo.proveedor_id);
+  if (!proveedor) return fallaCaptura("proveedor_inexistente");
+  if (!proveedor.activo) return fallaCaptura("proveedor_inactivo");
+
+  const lineas: PayloadLineaCaptura[] = [];
+  const avisos: AvisoCapturaApi[] = [];
+  for (const [i, l] of cuerpo.lineas.entries()) {
+    const p = prepararLinea(l, cat.data, { fecha_compra: cuerpo.fecha_compra, k_prima: k.data, reparto_obligatorio: false, con_ficha: true });
+    if (!p.ok) return falla(errorConDetalle(`Línea ${i + 1}: ${p.rechazo.mensaje}`, 409, p.rechazo.motivo, { detalle: { linea: i } }));
+    lineas.push(p.payload);
+    avisos.push(...avisosApi(p.avisos, i));
+  }
+
+  const args = argsCrearCompra(
+    { proveedor_id: cuerpo.proveedor_id, fecha_compra: cuerpo.fecha_compra, moneda: cuerpo.moneda, referencia: cuerpo.referencia, nota: cuerpo.nota, numero_oc: cuerpo.numero_oc, lineas },
+    actorCaptura(usuario),
+  );
+  const r = leerRpcCaptura(await rpcCrearCompra(d, args), "compras: crear la compra", cuerpo.numero_oc);
+  if (r.respuesta) return falla(r.respuesta);
+
+  if (cuerpo.viaje_id) {
+    const asignado = opciones.asignarViaje ? await opciones.asignarViaje({ id: r.data.compra_id, revision: r.data.revision }, cuerpo.viaje_id) : false;
+    if (!asignado) avisos.push({ aviso: "viaje_no_asignado", linea: null, detalle: "La compra quedó guardada, pero no se pudo asignar al viaje: asígnalo desde el detalle." });
+  }
+  const compra = await releer(d, usuario, r.data.compra_id, opciones.flujo);
+  if (compra.respuesta) return falla(compra.respuesta);
+  return listo({ compra: compra.data, avisos });
+}
+
+/**
+ * `PATCH /api/compras/[id]` (`editar_compra`): la cabecera (proveedor, fecha, moneda, referencia, nota). Acceso con `validarAcceso` (R5, R15,
+ * R4); solo lo que cambia viaja (nada → `409 sin_cambios`); proveedor (R17), fecha frente a recepciones y entregas (R14); motivo si la compra
+ * no es borrador (R6). La base lo repite bajo candado.
+ */
+export async function editarCompra(d: Db, usuario: UsuarioCompras, id: string, cuerpo: EditarCompra, flujo?: ProveedorDeFlujo): Promise<Salida<RespuestaEdicionApi>> {
+  const previa = await cargarParaEscribir(d, id);
+  if (previa.respuesta) return falla(previa.respuesta);
+  const { compra: c } = previa.data;
+  const estado = estadoDe(c);
+  const acceso = validarAcceso({ estado, revision: c.revision, perfil_id: c.perfil_id }, usuario, cuerpo.revision);
+  if (acceso) return respuestaDeError(errorDeAcceso(acceso));
+
+  let proveedores: { id: string; nombre: string; activo: boolean }[] = previa.data.proveedor ? [previa.data.proveedor] : [];
+  if (cuerpo.proveedor_id !== undefined && cuerpo.proveedor_id !== c.proveedor_id) {
+    const p = await leerProveedoresDb(d);
+    if (p.error) return fallaDb(p.error, "compras: leer los proveedores");
+    proveedores = p.data;
+  }
+  const activas = new Set(previa.data.lineas.filter((l) => l.activo).map((l) => l.id));
+  const cambio = cambiosDeCabecera(
+    {
+      proveedor_id: c.proveedor_id,
+      fecha_compra: c.fecha_compra,
+      moneda: elegir(MONEDAS, c.moneda, "PEN"),
+      referencia: c.referencia,
+      nota: c.nota,
+      recepciones: previa.data.recepciones.map((r) => mesDe(r.recibida_periodo)),
+      entregas: previa.data.entregas.filter((e) => activas.has(e.linea_id)).map((e) => mesDe(e.periodo)),
+      tiene_importadas: previa.data.lineas.some((l) => l.clave_importacion !== null),
+    },
+    { proveedor_id: cuerpo.proveedor_id, fecha_compra: cuerpo.fecha_compra, moneda: cuerpo.moneda, referencia: cuerpo.referencia, nota: cuerpo.nota },
+    proveedores,
+  );
+  if (!cambio.ok) return fallaCaptura(cambio.motivo);
+  const sinMotivo = validarMotivo(estado, cuerpo.motivo);
+  if (sinMotivo) return fallaCaptura(sinMotivo);
+
+  const args = argsEditarCompra(id, cuerpo.revision, cambio.cambios, cuerpo.motivo, actorCaptura(usuario), cambio.resumen);
+  const r = leerRpcCaptura(await rpcEditarCompra(d, args), "compras: editar la cabecera", c.numero_oc ?? null, esSuya(c, usuario));
+  if (r.respuesta) return falla(r.respuesta);
+  const compra = await releer(d, usuario, id, flujo);
+  if (compra.respuesta) return falla(compra.respuesta);
+  return listo({ compra: compra.data, ...respuestaEdicion({ avisos_edicion: [...cambio.avisos, ...avisosDeEstado(r.data.estado_anterior ?? estado, r.data.estado)] }) });
+}
+
+/**
+ * `POST /api/compras/[id]/lineas` (`lineaId = null`: agrega) y `PATCH /api/compras/[id]/lineas/[lineaId]` (reemplaza la línea entera y sus
+ * entregas) con `guardar_linea`. Acceso (R4, R5, R15); pertenencia de la línea (`404 no_pertenece`, regla 30 de la 08) y que siga activa;
+ * `prepararLinea` (R2, R3, R9, R14, R18; en una compra que cuenta, un lote sin reparto vigente es `409 sin_reparto`); al editar, lo recibido
+ * manda y el saldo cerrado congela unidades y entregas (R8), y el reparto se rehace solo si cambian tipo, marca, alcance, unidades o
+ * entregas (R10). Motivo si no es borrador (R6). La descripción y el modelo se escriben solo al agregar (D-08g-6). Las entregas con
+ * embarque (`409 entrega_asignada`, R11) las decide la base bajo candado.
+ */
+export async function guardarLinea(
+  d: Db,
+  usuario: UsuarioCompras,
+  id: string,
+  lineaId: string | null,
+  cuerpo: GuardarLinea,
+  flujo?: ProveedorDeFlujo,
+): Promise<Salida<RespuestaEdicionApi>> {
+  const previa = await cargarParaEscribir(d, id);
+  if (previa.respuesta) return falla(previa.respuesta);
+  const { compra: c } = previa.data;
+  const estado = estadoDe(c);
+  const acceso = validarAcceso({ estado, revision: c.revision, perfil_id: c.perfil_id }, usuario, cuerpo.revision);
+  if (acceso) return respuestaDeError(errorDeAcceso(acceso));
+
+  let actual: LineaActual | null = null;
+  if (lineaId !== null) {
+    const l = previa.data.lineas.find((x) => x.id === lineaId);
+    if (!l) return respuestaDeError(errorDeMotivo("no_pertenece"));
+    actual = lineaActualDe(l, previa.data);
+    if (!actual.activo) return fallaCaptura("linea_inactiva");
+  }
+  const saldoCerrado = tieneSaldoCerrado({ estado, cancelada_at: c.cancelada_at });
+  if (actual === null && saldoCerrado) return fallaCaptura("saldo_cerrado");
+
+  const [cat, k] = await Promise.all([catalogoCaptura(d), kPrimaDe(d)]);
+  if (cat.respuesta) return falla(cat.respuesta);
+  if (k.respuesta) return falla(k.respuesta);
+  const opciones = {
+    fecha_compra: c.fecha_compra,
+    k_prima: k.data,
+    reparto_obligatorio: estado !== "borrador",
+    con_ficha: actual === null,
+    // Si el lote no rehace su reparto (R10), los avisos `directo_*` salen de los GML de los repartos guardados.
+    gmls_guardados: actual === null ? undefined : [...new Set(previa.data.repartos.filter((r) => r.linea_id === lineaId).map((r) => r.genero_mundo_linea_id))],
+    // Al editar, el GML, la equivalencia, la marca, la agrupación, la tienda y el alcance que ya tenía se aceptan aunque hoy estén desactivados.
+    guardado: actual ?? undefined,
+  };
+  let preparada = prepararLinea(cuerpo.linea, cat.data, opciones, actual === null);
+  if (!preparada.ok) return falla(errorConDetalle(preparada.rechazo.mensaje, 409, preparada.rechazo.motivo, {}));
+  const rehacer = actual === null ? cuerpo.linea.tipo === "barrer_marca" : debeRehacerReparto(actual, preparada.payload);
+  if (actual !== null && rehacer) {
+    preparada = prepararLinea(cuerpo.linea, cat.data, opciones, true);
+    if (!preparada.ok) return falla(errorConDetalle(preparada.rechazo.mensaje, 409, preparada.rechazo.motivo, {}));
+  }
+  const payload: PayloadLineaCaptura = actual === null ? preparada.payload : { ...preparada.payload, id: actual.id };
+
+  const avisosEdicion: RespuestaEdicionApi["avisos_edicion"] = [];
+  let reclasificadas: { periodo: Mes; unidades: number }[] = [];
+  let repartoActualizado: { de: number | null; a: number } | null = null;
+  if (actual !== null) {
+    const rechazo = validarEdicionLinea(actual, payload, saldoCerrado);
+    if (rechazo) return fallaCaptura(rechazo);
+    reclasificadas = recepcionesReclasificadas(actual, payload, k.data);
+    if (reclasificadas.length > 0) avisosEdicion.push("recepciones_reclasificadas");
+    if (rehacer && preparada.reparto && actual.reparto_version !== null && actual.reparto_version !== preparada.reparto.version) {
+      repartoActualizado = { de: actual.reparto_version, a: preparada.reparto.version };
+      avisosEdicion.push("reparto_actualizado");
+    }
+  }
+  const sinMotivo = validarMotivo(estado, cuerpo.motivo);
+  if (sinMotivo) return fallaCaptura(sinMotivo);
+
+  const resumen = resumenLinea(actual, payload, cat.data);
+  const r = leerRpcCaptura(await rpcGuardarLinea(d, argsGuardarLinea(id, cuerpo.revision, payload, cuerpo.motivo, actorCaptura(usuario), resumen)), actual ? "compras: editar la línea" : "compras: agregar la línea", null, esSuya(c, usuario));
+  if (r.respuesta) return falla(r.respuesta);
+  const compra = await releer(d, usuario, id, flujo);
+  if (compra.respuesta) return falla(compra.respuesta);
+  avisosEdicion.push(...avisosDeEstado(r.data.estado_anterior ?? estado, r.data.estado));
+  return listo({
+    compra: compra.data,
+    ...respuestaEdicion({ avisos_edicion: avisosEdicion, reclasificadas, reparto_actualizado: repartoActualizado, avisos: avisosApi(preparada.avisos, 0), linea_id: r.data.linea_id ?? actual?.id ?? null }),
+  });
+}
+
+/**
+ * `DELETE /api/compras/[id]/lineas/[lineaId]?revision=&motivo=` (`quitar_linea`): desactiva la línea, nunca la borra (R16). Acceso (R4, R5,
+ * R15); pertenencia; una línea con recepciones no se quita (R8); en una compra que no es borrador no se quita la única línea activa
+ * (`409 ultima_linea`); motivo si no es borrador (R6). Las entregas con embarque (`409 entrega_asignada`, R11) las decide la base.
+ */
+export async function quitarLinea(d: Db, usuario: UsuarioCompras, id: string, lineaId: string, cuerpo: QuitarLinea, flujo?: ProveedorDeFlujo): Promise<Salida<RespuestaEdicionApi>> {
+  const previa = await cargarParaEscribir(d, id);
+  if (previa.respuesta) return falla(previa.respuesta);
+  const { compra: c } = previa.data;
+  const estado = estadoDe(c);
+  const acceso = validarAcceso({ estado, revision: c.revision, perfil_id: c.perfil_id }, usuario, cuerpo.revision);
+  if (acceso) return respuestaDeError(errorDeAcceso(acceso));
+  const l = previa.data.lineas.find((x) => x.id === lineaId);
+  if (!l) return respuestaDeError(errorDeMotivo("no_pertenece"));
+  const actual = lineaActualDe(l, previa.data);
+  const rechazo = validarQuitarLinea(actual, { estado, lineas_activas: previa.data.lineas.filter((x) => x.activo).length });
+  if (rechazo) return fallaCaptura(rechazo);
+  const sinMotivo = validarMotivo(estado, cuerpo.motivo);
+  if (sinMotivo) return fallaCaptura(sinMotivo);
+
+  const cat = await catalogoCaptura(d);
+  const resumen = cat.respuesta ? null : resumenLinea(actual, null, cat.data);
+  const r = leerRpcCaptura(await rpcQuitarLinea(d, argsQuitarLinea(id, lineaId, cuerpo.revision, cuerpo.motivo, actorCaptura(usuario), resumen)), "compras: quitar la línea", null, esSuya(c, usuario));
+  if (r.respuesta) return falla(r.respuesta);
+  const compra = await releer(d, usuario, id, flujo);
+  if (compra.respuesta) return falla(compra.respuesta);
+  return listo({ compra: compra.data, ...respuestaEdicion({ avisos_edicion: avisosDeEstado(r.data.estado_anterior ?? estado, r.data.estado), linea_id: lineaId }) });
+}
+
+type PlanConfirmar = {
+  compra: CompraDb;
+  vista: VistaPreviaConfirmarApi;
+  repartos: ReturnType<typeof repartosParaConfirmar>["repartos"];
+  exceso: ExcesoCalculado;
+};
+
+/**
+ * Lo común de confirmar y de su vista previa: la compra debe existir (404), no estar cancelada (`no_editable`), tener la revisión vigente
+ * (`compra_cambio`), ser borrador (`ya_confirmada`) con al menos una línea activa (`sin_lineas`); solo planner o admin (`403 sin_permiso`, la
+ * ruta ya usa `requirePlanner`). Reparte TODOS los lotes con el reparto vigente de hoy (R9) y calcula el exceso con el flujo (R13, inyectado).
+ */
+async function planConfirmar(d: Db, usuario: UsuarioCompras, id: string, revision: number, calcularExceso?: CalculoExcesoConfirmar): Promise<Salida<PlanConfirmar>> {
+  if (!puedeConfirmarCompra(usuario.rol)) return fallaCaptura("sin_permiso");
+  const previa = await cargarParaEscribir(d, id);
+  if (previa.respuesta) return falla(previa.respuesta);
+  const { compra: c } = previa.data;
+  const estado = estadoDe(c);
+  if (estado === "cancelada") return fallaCaptura("no_editable");
+  if (c.revision !== revision) return fallaCaptura("compra_cambio");
+  if (estado !== "borrador") return fallaCaptura("ya_confirmada");
+  const activas = previa.data.lineas.filter((l) => l.activo).sort((a, b) => ordinalDe(a) - ordinalDe(b) || comparar(a.created_at, b.created_at) || comparar(a.id, b.id));
+  if (activas.length === 0) return fallaCaptura("sin_lineas");
+
+  const cat = await catalogoCaptura(d);
+  if (cat.respuesta) return falla(cat.respuesta);
+  const lineas = activas.map((l) => lineaActualDe(l, previa.data));
+  const rep = repartosParaConfirmar(lineas, cat.data);
+  const repartosDe = new Map(rep.repartos.map((x) => [x.linea_id, x.repartos]));
+
+  const hipoteticas: LineaParaFlujo[] = lineas.map((l, i) => ({
+    fila: i,
+    fecha_compra: c.fecha_compra,
+    tipo: l.tipo,
+    genero_mundo_linea_id: l.genero_mundo_linea_id,
+    equivalencia_id: l.equivalencia_id,
+    marca_id: l.marca_id,
+    agrupacion_marca_id: l.agrupacion_marca_id,
+    destino: l.destino,
+    unidades: l.unidades,
+    entregas: l.entregas.map((e) => ({ periodo: e.periodo, unidades: e.unidades })),
+    repartos: (repartosDe.get(l.id) ?? []).map((x) => ({ entrega_periodo: x.entrega_periodo, marca_id: x.marca_id, genero_mundo_linea_id: x.genero_mundo_linea_id, equivalencia_id: x.equivalencia_id, unidades: x.unidades })),
+    recibidas: [],
+  }));
+  let exceso: ExcesoCalculado = { evaluado: false, filas: [] };
+  if (calcularExceso) {
+    const calculado = await calcularExceso(hipoteticas);
+    if (calculado.respuesta) return falla(calculado.respuesta);
+    const e = calculado.data;
+    exceso = {
+      evaluado: e.evaluado,
+      filas: e.filas.flatMap((f): ExcesoFilaApi[] => {
+        const linea = lineas[f.fila];
+        return linea ? [{ linea_id: linea.id, fila: f.etiqueta, periodo: f.periodo, imi: f.imi, exceso: f.exceso }] : [];
+      }),
+    };
+  }
+  const periodos = lineas.flatMap((l) => l.entregas.map((e) => e.periodo)).sort();
+  const avisos: AvisoCapturaApi[] = exceso.evaluado
+    ? []
+    : [{ aviso: "exceso_no_evaluado", linea: null, detalle: "No pudimos calcular el exceso: no hay proyección cerrada para el flujo. Se confirma igual." }];
+  return listo({
+    compra: c,
+    repartos: rep.repartos,
+    exceso,
+    vista: {
+      excede_tope: exceso.filas,
+      exceso_evaluado: exceso.evaluado,
+      sin_reparto: rep.sin_reparto,
+      reparto_actualizado: rep.reparto_actualizado,
+      avisos,
+      unidades: lineas.reduce((a, l) => a + l.unidades, 0),
+      llegadas: periodos.length > 0 ? { desde: periodos[0], hasta: periodos[periodos.length - 1] } : null,
+    },
+  });
+}
+
+/** `POST /api/compras/[id]/confirmar?previsualizar=1`: qué pasaría al confirmar (exceso, lotes sin reparto, reparto que cambia), sin escribir. */
+export async function vistaPreviaConfirmar(d: Db, usuario: UsuarioCompras, id: string, cuerpo: Confirmar, calcularExceso?: CalculoExcesoConfirmar): Promise<Salida<VistaPreviaConfirmarApi>> {
+  const plan = await planConfirmar(d, usuario, id, cuerpo.revision, calcularExceso);
+  if (plan.respuesta) return falla(plan.respuesta);
+  return listo(plan.data.vista);
+}
+
+/**
+ * `POST /api/compras/[id]/confirmar` (`confirmar_compra`, solo planner y admin): borrador → confirmada. Un lote sin reparto vigente lo niega
+ * (`409 sin_reparto` con las líneas, R9, D-08g-3); si la compra sube el exceso de algún mes y no hay justificación, `409
+ * exceso_sin_justificar` con `excede_tope` (R13, decisión 26; nunca bloquea una justificada). Guarda los repartos de hoy, la justificación y la
+ * foto del exceso; sin proyección cerrada confirma igual con `excede_tope_al_confirmar = []`.
+ */
+export async function confirmarCompra(
+  d: Db,
+  usuario: UsuarioCompras,
+  id: string,
+  cuerpo: Confirmar,
+  calcularExceso?: CalculoExcesoConfirmar,
+  flujo?: ProveedorDeFlujo,
+): Promise<Salida<CompraApi>> {
+  const plan = await planConfirmar(d, usuario, id, cuerpo.revision, calcularExceso);
+  if (plan.respuesta) return falla(plan.respuesta);
+  const { vista } = plan.data;
+  if (vista.sin_reparto.length > 0) {
+    const marcas = [...new Set(vista.sin_reparto.map((s) => s.marca))].join(", ");
+    return falla(errorConDetalle(`${marcas} no tiene reparto aprobado en Marcas al barrer: apruébalo o cambia la línea a específica antes de confirmar.`, 409, "sin_reparto", { sin_reparto: vista.sin_reparto }));
+  }
+  const decision = decidirExceso(plan.data.exceso, cuerpo.justificacion_exceso);
+  if (!decision.ok) {
+    const e = errorDeCaptura("exceso_sin_justificar");
+    return falla(errorConDetalle(e.mensaje, e.status, e.codigo, { excede_tope: decision.excede_tope }));
+  }
+  const versiones = vista.reparto_actualizado.map((x) => `v${x.de ?? "—"} → v${x.a}`);
+  const resumen = `Confirmó la compra: ${vista.unidades} u${versiones.length > 0 ? `; reparto ${versiones.join(", ")}` : ""}${decision.excede.length > 0 ? `; ${decision.excede.length} mes(es) sobre el tope, justificado` : ""}`;
+  const args = argsConfirmarCompra(id, cuerpo.revision, plan.data.repartos, decision.justificacion, decision.excede, actorCaptura(usuario), resumen);
+  const r = leerRpcCaptura(await rpcConfirmarCompra(d, args), "compras: confirmar la compra");
+  if (r.respuesta) return falla(r.respuesta);
+  return releer(d, usuario, id, flujo);
 }

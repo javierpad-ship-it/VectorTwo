@@ -1,8 +1,19 @@
 import { z } from "zod";
 import { celdaTexto, MAX_CELDA_NOTA } from "@/lib/api/celdas";
 import { mesSchema } from "@/lib/intercompany/esquemas";
+import { MAX_DESCRIPCION_LINEA, MAX_MODELO_LINEA } from "@/lib/fotos/esquemas";
 import {
+  DESTINOS_COMPRA,
   ESTADOS_COMPRA,
+  MAX_ENTREGAS,
+  MAX_JUSTIFICACION_EXCESO,
+  MAX_LINEAS_COMPRA,
+  MAX_MOTIVO_EVENTO,
+  MAX_NOTA_COMPRA,
+  MAX_NOTA_LINEA,
+  MAX_REFERENCIA,
+  MONEDAS,
+  TALLAS_COMPRA,
   MAX_FILAS_IMPORTACION,
   MAX_FILAS_MEZCLA,
   MAX_MOTIVO_CANCELACION,
@@ -149,6 +160,166 @@ export const editarOcSchema = z.strictObject(
   { error: (iss) => (iss.code === "unrecognized_keys" ? `Dato desconocido: la petición lleva un campo que no existe. (${(iss as { keys?: string[] }).keys?.join(", ") ?? ""})` : undefined) },
 );
 export type EditarOc = z.infer<typeof editarOcSchema>;
+
+// ─── Captura manual, edición y confirmación (08g §3.2, `0.13.1`) ───
+
+const MENSAJE_CLAVE_CAPTURA = (iss: { code: string; keys?: string[] }) =>
+  iss.code === "unrecognized_keys" ? `Dato desconocido: la petición lleva un campo que no existe (${iss.keys?.join(", ") ?? ""}).` : undefined;
+
+const unidadesLinea = (campo: string) =>
+  z
+    .number(`${campo} deben ser un número.`)
+    .int(`${campo} deben ser un número entero.`)
+    .min(1, `${campo} deben ser mayores que cero.`)
+    .max(MAX_UNIDADES_LINEA, `${campo} son demasiadas.`);
+
+/** Una entrega: mes (`aaaa-mm`, o `aaaa-mm-01`) y unidades. Dos entregas del mismo mes se funden al guardar (`fundirEntregas`). */
+export const entregaCapturaSchema = z.strictObject({ periodo: mesSchema, unidades: unidadesLinea("Las unidades de la entrega") }, { error: MENSAJE_CLAVE_CAPTURA });
+
+/** OC opcional al crear: el mismo patrón que `PUT …/oc`; vacía = sin OC. */
+const ocOpcional = z
+  .string("La OC debe ser texto.")
+  .trim()
+  .nullish()
+  .transform((v) => (v === undefined || v === null || v === "" ? null : v))
+  .refine((v) => v === null || PATRON_NUMERO_OC.test(v), MENSAJE_OC);
+
+const alcanceSchema = z
+  .strictObject(
+    {
+      generos: z.array(uuid("El género del alcance"), "Los géneros del alcance deben ser una lista.").max(20, "El alcance admite hasta 20 géneros.").optional(),
+      mundos: z.array(uuid("El mundo del alcance"), "Los mundos del alcance deben ser una lista.").max(20, "El alcance admite hasta 20 mundos.").optional(),
+      lineas: z.array(uuid("La línea del alcance"), "Las líneas del alcance deben ser una lista.").max(200, "El alcance admite hasta 200 líneas.").optional(),
+    },
+    { error: MENSAJE_CLAVE_CAPTURA },
+  )
+  .nullish();
+
+const comunLinea = {
+  tallas: z.enum(TALLAS_COMPRA, "Las tallas deben ser centrales, extremas o ambas.").default("ambas"),
+  unidades: unidadesLinea("Las unidades"),
+  costo_unitario: z.number("El costo debe ser un número.").min(0, "El costo no puede ser negativo.").max(1_000_000, "El costo es demasiado alto.").nullish(),
+  entregas: z
+    .array(entregaCapturaSchema, "Indica las entregas de la línea.")
+    .min(1, "La línea necesita al menos una entrega.")
+    .max(MAX_ENTREGAS, `Una línea admite hasta ${MAX_ENTREGAS} entregas.`),
+  destino: z.enum(DESTINOS_COMPRA, "El destino debe ser cd, tienda o intercompany_directo.").default("cd"),
+  tienda_id: uuid("La tienda").nullish(),
+  nota: textoOpcional("La nota", MAX_NOTA_LINEA),
+  /** Solo al crear la línea (08g §2.2, D-08g-6): al editarla van por `PATCH …/lineas/[lineaId]/ficha` (08c) y aquí se ignoran. */
+  descripcion: textoOpcional("La descripción", MAX_DESCRIPCION_LINEA),
+  modelo: textoOpcional("El modelo", MAX_MODELO_LINEA),
+};
+
+const lineaEspecificaSchema = z.strictObject(
+  {
+    tipo: z.literal("especifica"),
+    genero_mundo_linea_id: uuid("La línea de producto"),
+    equivalencia_id: uuid("La equivalencia").nullish(),
+    marca_id: uuid("La marca").nullish(),
+    agrupacion_marca_id: uuid("La agrupación de marcas").nullish(),
+    ...comunLinea,
+  },
+  { error: MENSAJE_CLAVE_CAPTURA },
+);
+
+const lineaLoteSchema = z.strictObject(
+  {
+    tipo: z.literal("barrer_marca"),
+    marca_id: uuid("La marca"),
+    alcance: alcanceSchema,
+    ...comunLinea,
+  },
+  { error: MENSAJE_CLAVE_CAPTURA },
+);
+
+/**
+ * Una línea de la captura: específica (GML y exactamente una de marca o agrupación) o lote al barrer de UNA marca. `barrer_mezcla` no
+ * entra (M9a): el discriminador lo rechaza con `400`. Las entregas suman las unidades; el destino `tienda` lleva tienda y solo él.
+ * Lo que mira catálogos (GML activo, marca al barrer, equivalencia del nodo, tienda activa) lo decide `motivoRechazoLinea` en el servicio.
+ */
+export const lineaCapturaSchema = z
+  .discriminatedUnion("tipo", [lineaEspecificaSchema, lineaLoteSchema], { error: () => "El tipo de línea debe ser «especifica» o «barrer_marca» (los lotes de varias marcas llegan con M9a)." })
+  .superRefine((l, ctx) => {
+    const suma = l.entregas.reduce((a, e) => a + e.unidades, 0);
+    if (suma !== l.unidades) ctx.addIssue({ code: "custom", path: ["entregas"], message: `Las entregas suman ${suma} y la línea es de ${l.unidades}.` });
+    if (l.destino === "tienda" && (l.tienda_id ?? null) === null) ctx.addIssue({ code: "custom", path: ["tienda_id"], message: "Elige la tienda de destino." });
+    if (l.destino !== "tienda" && (l.tienda_id ?? null) !== null) ctx.addIssue({ code: "custom", path: ["tienda_id"], message: "Solo el destino «tienda» lleva tienda." });
+    if (l.tipo === "especifica") {
+      const marca = (l.marca_id ?? null) !== null;
+      const agrupacion = (l.agrupacion_marca_id ?? null) !== null;
+      if (marca && agrupacion) ctx.addIssue({ code: "custom", path: ["agrupacion_marca_id"], message: "Elige la marca o la agrupación, no las dos." });
+      if (!marca && !agrupacion) ctx.addIssue({ code: "custom", path: ["marca_id"], message: "Indica la marca o la agrupación de marcas." });
+    }
+  });
+export type LineaCaptura = z.infer<typeof lineaCapturaSchema>;
+export type LineaCapturaCuerpo = z.input<typeof lineaCapturaSchema>;
+
+/** `POST /api/compras`: la compra nace en borrador con sus líneas (una sola transacción). El proveedor se elige por id (08c crea al vuelo). */
+export const crearCompraSchema = z.strictObject(
+  {
+    proveedor_id: uuid("El proveedor"),
+    fecha_compra: fechaSchema,
+    moneda: z.enum(MONEDAS, "La moneda debe ser PEN o USD.").default("PEN"),
+    numero_oc: ocOpcional,
+    referencia: textoOpcional("La referencia", MAX_REFERENCIA),
+    nota: textoOpcional("La nota", MAX_NOTA_COMPRA),
+    /** Viaje en que se registra (el activo, por defecto en la pantalla); se asigna después de crear, en otra transacción (08b §3.9). */
+    viaje_id: uuid("El viaje").nullish(),
+    lineas: z
+      .array(lineaCapturaSchema, "Agrega las líneas de la compra.")
+      .min(1, "Agrega al menos una línea.")
+      .max(MAX_LINEAS_COMPRA, `Una compra admite hasta ${MAX_LINEAS_COMPRA} líneas.`),
+  },
+  { error: MENSAJE_CLAVE_CAPTURA },
+);
+export type CrearCompra = z.infer<typeof crearCompraSchema>;
+export type CrearCompraCuerpo = z.input<typeof crearCompraSchema>;
+
+const motivoEvento = textoOpcional("El motivo", MAX_MOTIVO_EVENTO);
+
+/** Claves de la cabecera que se pueden editar (`editar_compra`): solo viajan las presentes; `null` en referencia o nota la vacía. */
+export const CAMPOS_CABECERA = ["proveedor_id", "fecha_compra", "moneda", "referencia", "nota"] as const;
+
+/** `PATCH /api/compras/[id]`: la OC sigue en `PUT …/oc` y el viaje en su diálogo. El motivo es obligatorio si la compra no es borrador (409). */
+export const editarCompraSchema = z
+  .strictObject(
+    {
+      revision,
+      proveedor_id: uuid("El proveedor").optional(),
+      fecha_compra: fechaSchema.optional(),
+      moneda: z.enum(MONEDAS, "La moneda debe ser PEN o USD.").optional(),
+      referencia: textoOpcional("La referencia", MAX_REFERENCIA).optional(),
+      nota: textoOpcional("La nota", MAX_NOTA_COMPRA).optional(),
+      motivo: motivoEvento,
+    },
+    { error: MENSAJE_CLAVE_CAPTURA },
+  )
+  .refine((v) => CAMPOS_CABECERA.some((k) => v[k] !== undefined), { message: "Indica qué cambiar de la cabecera." });
+export type EditarCompra = z.infer<typeof editarCompraSchema>;
+export type EditarCompraCuerpo = z.input<typeof editarCompraSchema>;
+
+/** `POST /api/compras/[id]/lineas` y `PATCH /api/compras/[id]/lineas/[lineaId]`: la línea entera con sus entregas. */
+export const guardarLineaSchema = z.strictObject({ revision, linea: lineaCapturaSchema, motivo: motivoEvento }, { error: MENSAJE_CLAVE_CAPTURA });
+export type GuardarLinea = z.infer<typeof guardarLineaSchema>;
+export type GuardarLineaCuerpo = z.input<typeof guardarLineaSchema>;
+
+/** `DELETE /api/compras/[id]/lineas/[lineaId]?revision=&motivo=` (sin cuerpo: todo viaja en la query string). */
+export const quitarLineaSchema = z.strictObject({
+  revision: z.coerce.number("La revisión debe ser un número.").int("La revisión debe ser un entero.").min(0, "La revisión no puede ser negativa."),
+  motivo: motivoEvento,
+});
+export type QuitarLinea = z.infer<typeof quitarLineaSchema>;
+
+/** `POST /api/compras/[id]/confirmar` (con o sin `?previsualizar=1`). La justificación se exige solo si la compra sube el exceso. */
+export const confirmarSchema = z.strictObject({ revision, justificacion_exceso: textoOpcional("La justificación", MAX_JUSTIFICACION_EXCESO) }, { error: MENSAJE_CLAVE_CAPTURA });
+export type Confirmar = z.infer<typeof confirmarSchema>;
+export type ConfirmarCuerpo = z.input<typeof confirmarSchema>;
+
+/** `?previsualizar=1` de confirmar (cualquier otro valor es `400`). */
+export const previsualizarQuerySchema = z.object({
+  previsualizar: z.enum(["1", "0", "true", "false"], "previsualizar debe ser 1 o 0.").optional().transform((v) => v === "1" || v === "true"),
+});
 
 // ─── Importador de carga inicial (§0.13, 4.7) ───
 

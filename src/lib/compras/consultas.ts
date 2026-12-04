@@ -8,6 +8,7 @@ import { leerAsignaciones } from "@/lib/responsables/consultas";
 import { leerFotosEnCancelada } from "@/lib/fotos/consultas";
 import { leerTiendas } from "@/lib/tiendas/consultas";
 import type { ArgsCancelarCompra } from "./cancelar";
+import type { ArgsConfirmarCompra, ArgsCrearCompra, ArgsEditarCompra, ArgsGuardarLinea, ArgsQuitarLinea } from "./captura";
 import type { ArgsEditarOc } from "./oc";
 import type { PayloadImportarCompra } from "./importar";
 import type { ArgsQuitarRecepcion, ArgsRegistrarRecepciones } from "./recepciones";
@@ -15,8 +16,9 @@ import type { ActorImportarCompra } from "./tipos";
 
 /**
  * Acceso a datos de las compras de M8 (solo servidor). ÚNICO archivo de `src/lib/compras/` que habla con Supabase (ficha 08, regla 21).
- * LEE las tablas de compras (todas, con `leerTodo` y orden estable) y las ESCRIBE solo con las cinco funciones `rpc` de `0025` y `0038`
- * (`importar_compra`, `registrar_recepciones`, `quitar_recepcion`, `cancelar_compra`, `editar_oc_compra`): una transacción por llamada, con candado por
+ * LEE las tablas de compras (todas, con `leerTodo` y orden estable) y las ESCRIBE solo con las funciones `rpc` de `0025`, `0038` y `0049`
+ * (`importar_compra`, `registrar_recepciones`, `quitar_recepcion`, `cancelar_compra`, `editar_oc_compra`; y las cinco de la captura manual:
+ * `crear_compra`, `editar_compra`, `guardar_linea`, `quitar_linea`, `confirmar_compra`): una transacción por llamada, con candado por
  * `revision`, pertenencia y evento. Aquí no hay `.insert(`, `.update(`, `.upsert(` ni `.delete(` sobre ninguna tabla de compras
  * (lo vigila la prueba estática): la API nunca las escribe directamente.
  */
@@ -229,7 +231,7 @@ export async function leerAgrupadoresDeCompras(db: Db): Promise<Resultado<DatosA
   return { data: { viajes: viajes.data, embarques: embarques.data, paquetes: paquetes.data, asignaciones: asignaciones.data }, error: null };
 }
 
-// ─── Escritura: SOLO las funciones de `0025` (una transacción por llamada) ───
+// ─── Escritura: SOLO las funciones de `0025`, `0038` y `0049` (una transacción por llamada) ───
 
 /** Lo que devuelve una llamada `rpc`: el `jsonb` de la función o el error de Postgres (una excepción de la función deshace todo). */
 export type RespuestaRpc = { data: unknown; error: PostgrestError | null };
@@ -257,4 +259,34 @@ export function rpcImportarCompra(db: Db, a: { p_compra: PayloadImportarCompra; 
 /** `editar_oc_compra` (0038): registra, cambia o quita el número de OC; no sube `revision`. */
 export function rpcEditarOcCompra(db: Db, a: ArgsEditarOc): Promise<RespuestaRpc> {
   return Promise.resolve(db.rpc("editar_oc_compra", { ...a }));
+}
+
+// ─── Captura manual, edición y confirmación (08g, `0049`) ───
+
+/** Los payloads de la captura son objetos planos de JSON (ids, textos, números y listas): la base los recibe como `jsonb`. */
+const comoJson = <T>(v: T): Json => v as unknown as Json;
+
+/** `crear_compra`: UNA compra en borrador con sus líneas, entregas y repartos (proveedor por id; el origen lo decide la base). */
+export function rpcCrearCompra(db: Db, a: ArgsCrearCompra): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("crear_compra", { p_compra: comoJson(a.p_compra), p_actor: a.p_actor }));
+}
+
+/** `editar_compra`: la cabecera (solo las claves presentes de `p_cambios`). */
+export function rpcEditarCompra(db: Db, a: ArgsEditarCompra): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("editar_compra", { ...a, p_cambios: comoJson(a.p_cambios) }));
+}
+
+/** `guardar_linea`: agrega (sin `p_linea.id`) o reemplaza una línea con sus entregas y, si vienen, sus repartos. */
+export function rpcGuardarLinea(db: Db, a: ArgsGuardarLinea): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("guardar_linea", { ...a, p_linea: comoJson(a.p_linea) }));
+}
+
+/** `quitar_linea`: desactiva una línea (nunca la borra). */
+export function rpcQuitarLinea(db: Db, a: ArgsQuitarLinea): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("quitar_linea", { ...a }));
+}
+
+/** `confirmar_compra`: borrador → confirmada, con los repartos de hoy de sus lotes y la foto del exceso. */
+export function rpcConfirmarCompra(db: Db, a: ArgsConfirmarCompra): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("confirmar_compra", { ...a, p_repartos: comoJson(a.p_repartos), p_excede_tope: comoJson(a.p_excede_tope) }));
 }

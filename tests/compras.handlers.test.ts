@@ -549,9 +549,9 @@ describe("GET /api/compras y detalle", () => {
     expect((await listaCompras(get("/compras", "?estado=perdida"))).status).toBe(400);
   });
 
-  it("el detalle trae el historial y lo que puede cada rol (el comprador no puede nada en M8)", async () => {
+  it("el detalle trae el historial y lo que puede cada rol (08g: el planner edita la confirmada; el comprador solo sus borradores)", async () => {
     const { data } = await leer<CompraApi>(await unaCompra(get(`/compras/${C12}`), ctx(C12)));
-    expect(data).toMatchObject({ numero: "C-000012", revision: 3, historial: [], puede: { editar: false, confirmar: false, recibir: true, cancelar: true, aplicar_reparto: false } });
+    expect(data).toMatchObject({ numero: "C-000012", revision: 3, historial: [], puede: { editar: true, confirmar: false, recibir: true, cancelar: true, aplicar_reparto: false } });
     comoComprador();
     const c = (await leer<CompraApi>(await unaCompra(get(`/compras/${C12}`), ctx(C12)))).data;
     expect(c.puede).toEqual({ editar: false, confirmar: false, recibir: false, cancelar: false, aplicar_reparto: false });

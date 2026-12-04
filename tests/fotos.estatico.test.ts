@@ -50,7 +50,8 @@ const ESPERADAS: Esperada[] = [
   { ruta: "compras/fotos/limpiar/route.ts", metodo: "POST", guard: "requireAdmin" },
 ];
 const METODOS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
-const es08c = (ruta: string) => /^compras\/(proveedores|fotos|\[id\]\/lineas)\//.test(ruta);
+// Solo `…/lineas/[lineaId]/fotos…` y `…/ficha`: las rutas de líneas de la captura manual (08g) son de M8.
+const es08c = (ruta: string) => /^compras\/(proveedores|fotos|\[id\]\/lineas\/\[lineaId\]\/(fotos|ficha))(\/|$)/.test(ruta);
 const rutas08c = rutasDeApi(API).filter((r) => es08c(path.relative(API, r).split(path.sep).join("/")));
 
 describe("rutas de 08c E1: guards", () => {

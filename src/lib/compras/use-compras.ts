@@ -1,9 +1,14 @@
 "use client";
 
-import { api } from "@/lib/api-client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, codigoDeError, ErrorApi } from "@/lib/api-client";
+import { mensajeError } from "@/lib/formato";
 import { useColeccion } from "@/lib/use-coleccion";
-import { useAccion, useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
-import type { MarcaFila } from "@/lib/marcas/tipos-api";
+import { useAccion, useLectura, type ErrorAccion } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
+import type { AgrupacionMarcaFila, MarcaFila } from "@/lib/marcas/tipos-api";
+import type { ProveedorListadoApi } from "@/lib/proveedores/tipos-api";
+import type { TiendaFila } from "@/lib/tiendas/tipos-api";
+import type { ConfirmarCuerpo, CrearCompraCuerpo, EditarCompraCuerpo, GuardarLineaCuerpo } from "./esquemas";
 import type {
   CancelarCuerpo,
   CompraApi,
@@ -14,8 +19,11 @@ import type {
   OrigenCompra,
   ProveedorApi,
   RecibirCuerpo,
+  RespuestaCrearCompraApi,
+  RespuestaEdicionApi,
   RespuestaEditarOcApi,
   ReporteImportacionComprasApi,
+  VistaPreviaConfirmarApi,
 } from "./tipos-api";
 
 /**
@@ -112,3 +120,74 @@ export const leerHistorial = (compraId: string) => api.get<EventoCompraApi[]>(`$
 /** `POST /api/compras/importar` (`archivo_nombre` da el motivo «Importado de <archivo>» al cambio de OC, 08b-1b §3.7): en `0.13.0` solo con `carga_inicial` (sin ella, `400 carga_inicial_requerida`). */
 export const importarCompras = (cuerpo: { modo: "previsualizar" | "aplicar"; carga_inicial: boolean; filas: Record<string, string>[]; archivo_nombre?: string }) =>
   api.post<ReporteImportacionComprasApi>(URL_IMPORTAR_COMPRAS, cuerpo);
+
+// ─── Captura manual, edición y confirmación (ficha 08g, `0.13.1`) ───
+
+/** Proveedores ACTIVOS con su moneda habitual (`GET /api/compras/proveedores?activos=1`): el autocompletado de la captura. */
+export const URL_PROVEEDORES_ACTIVOS = "/api/compras/proveedores?activos=1";
+
+export function useProveedoresActivos(activo = true) {
+  return useLectura<ProveedorListadoApi[]>(activo ? URL_PROVEEDORES_ACTIVOS : null);
+}
+
+/** Agrupaciones de marca activas (`GET /api/agrupaciones-marca`, los tres roles): el conmutador «Marca o agrupación» de la línea. */
+export function useAgrupacionesMarca(activo = true) {
+  return useLectura<AgrupacionMarcaFila[]>(activo ? "/api/agrupaciones-marca" : null);
+}
+
+/** Tiendas activas (`GET /api/tiendas?tipo=Tienda`, los tres roles): el destino «Tienda» de la línea. */
+export function useTiendasDestino(activo = true) {
+  return useLectura<TiendaFila[]>(activo ? "/api/tiendas?tipo=Tienda" : null);
+}
+
+/** «Guardar borrador» de una compra nueva (`POST /api/compras`, `201`): nace en borrador con sus líneas. */
+export const crearCompra = (cuerpo: CrearCompraCuerpo) => api.post<RespuestaCrearCompraApi>("/api/compras", cuerpo);
+
+/** «Editar cabecera» (`PATCH /api/compras/[id]`): solo los campos que cambian, con la revisión vista y el motivo si no es borrador. */
+export const editarCabecera = (compraId: string, cuerpo: EditarCompraCuerpo) => api.patch<RespuestaEdicionApi>(urlCompra(compraId), cuerpo);
+
+/** «+ Agregar línea» en el detalle (`POST /api/compras/[id]/lineas`, `201`). */
+export const agregarLinea = (compraId: string, cuerpo: GuardarLineaCuerpo) => api.post<RespuestaEdicionApi>(`${urlCompra(compraId)}/lineas`, cuerpo);
+
+/** «Editar» una línea (`PATCH /api/compras/[id]/lineas/[lineaId]`): la línea entera con sus entregas. */
+export const editarLinea = (compraId: string, lineaId: string, cuerpo: GuardarLineaCuerpo) => api.patch<RespuestaEdicionApi>(`${urlCompra(compraId)}/lineas/${lineaId}`, cuerpo);
+
+/** «Quitar» una línea (`DELETE …/lineas/[lineaId]?revision=&motivo=`): la desactiva, nunca la borra. */
+export function quitarLinea(compraId: string, lineaId: string, revision: number, motivo: string | null) {
+  const q = new URLSearchParams({ revision: String(revision) });
+  if (motivo !== null && motivo.trim() !== "") q.set("motivo", motivo.trim());
+  return api.delete<RespuestaEdicionApi>(`${urlCompra(compraId)}/lineas/${lineaId}?${q.toString()}`);
+}
+
+/** «Confirmar compra» (`POST …/confirmar`): borrador → confirmada; con exceso exige la justificación. */
+export const confirmarCompra = (compraId: string, cuerpo: ConfirmarCuerpo) => api.post<CompraApi>(`${urlCompra(compraId)}/confirmar`, cuerpo);
+
+/** Vista previa de confirmar (`POST …/confirmar?previsualizar=1`): exceso, lotes sin reparto y repartos que cambian, sin escribir. */
+export const previsualizarConfirmar = (compraId: string, revision: number) =>
+  api.post<VistaPreviaConfirmarApi>(`${urlCompra(compraId)}/confirmar?previsualizar=1`, { revision } satisfies ConfirmarCuerpo);
+
+/**
+ * La vista previa de confirmar, pedida al abrir el diálogo y cada vez que cambia la revisión (`clave`). Es un `POST` que no escribe: se
+ * dispara desde un efecto y el estado solo se toca dentro de la promesa (react-hooks/set-state-in-effect); las respuestas fuera de orden se
+ * descartan. `recargar()` la vuelve a pedir.
+ */
+export function useVistaPreviaConfirmar(compraId: string, revision: number) {
+  const clave = `${compraId}|${revision}`;
+  const [estado, setEstado] = useState<{ clave: string; datos: VistaPreviaConfirmarApi | null; error: ErrorAccion | null } | null>(null);
+  const secuencia = useRef(0);
+  const pedir = useCallback(() => {
+    const numero = ++secuencia.current;
+    return previsualizarConfirmar(compraId, revision)
+      .then((d) => {
+        if (numero === secuencia.current) setEstado({ clave, datos: d, error: null });
+      })
+      .catch((e: unknown) => {
+        if (numero === secuencia.current) setEstado({ clave, datos: null, error: { mensaje: mensajeError(e), codigo: codigoDeError(e), detalle: e instanceof ErrorApi ? e.cuerpo : null } });
+      });
+  }, [compraId, revision, clave]);
+  useEffect(() => {
+    void pedir();
+  }, [pedir]);
+  const vigente = estado?.clave === clave ? estado : null;
+  return { datos: vigente?.datos ?? null, error: vigente?.error ?? null, cargando: vigente === null, recargar: pedir };
+}

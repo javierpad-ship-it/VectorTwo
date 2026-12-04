@@ -8,7 +8,8 @@ import type { CompraApi } from "./tipos-api";
  *
  * Decisión 28: NO hay propiedad. Cualquier usuario con escritura edita, recibe o cancela CUALQUIER compra: `puede` mira el ESTADO de
  * la compra y el ROL de quien pregunta, nunca quién la creó (no existe `403 no_es_tuya`). Quién tiene escritura depende de la fase:
- *  - M8 (`0.13.0` y `0.13.1`): solo `admin` y `planner` (la ruta usa `requirePlanner`); el comprador solo lee.
+ *  - M8 (`0.13.0` y `0.13.1`): solo `admin` y `planner` (la ruta usa `requirePlanner`); el comprador solo lee, salvo lo que abrió
+ *    08g: crear compras (borrador) y editar SUS borradores (`puedeEditarCompra`, D-08g-1).
  *  - M9a: también el comprador (`requireUser`), salvo aplicar reparto, carga inicial y desactivar proveedores (siempre planner).
  * El guard de la ruta sigue siendo la barrera real; `puede` sirve para que la pantalla oculte lo que daría `403` o `409`.
  */
@@ -42,21 +43,40 @@ export const FUNCIONES_DISPONIBLES_0_13_0: FuncionesDisponibles = { editar: fals
 export const FUNCIONES_DISPONIBLES_0_13_1: FuncionesDisponibles = { editar: true, confirmar: true, aplicar_reparto: true };
 
 /**
+ * Captura manual (08g §3.1, D-08g-1): quién edita la cabecera y las líneas de una compra. Una `cancelada` nadie; admin y planner, cualquier
+ * otra (con motivo si no es borrador: lo exige el servicio); el comprador, SOLO sus propios borradores (`compras.perfil_id = yo`, extensión
+ * de la decisión 109). El servicio lo comprueba con esta función y la función SQL otra vez bajo candado (`restringido`).
+ */
+export function puedeEditarCompra(rol: Rol, compra: { estado: EstadoCompra; perfil_id?: string | null }, perfilId: string | null | undefined): boolean {
+  if (compra.estado === "cancelada") return false;
+  if (esPlanner(rol)) return true;
+  return compra.estado === "borrador" && perfilId !== null && perfilId !== undefined && (compra.perfil_id ?? null) === perfilId;
+}
+
+/** Confirmar una compra (borrador → confirmada): solo planner o admin (08g §3.1; la ruta usa `requirePlanner`). */
+export const puedeConfirmarCompra = (rol: Rol): boolean => esPlanner(rol);
+
+/**
  * Qué puede hacer `usuario` sobre una compra (`CompraApi.puede`): el estado manda (`transicion`) y el rol y la fase lo limitan.
- * `aplicar_reparto` solo si la compra está `confirmada` (hay entregas por repartir) y el rol es planner o admin.
+ *  - `editar` (desde `0.13.1`): en M8, `puedeEditarCompra` (admin y planner cualquiera no cancelada; el comprador, sus borradores: hace
+ *    falta `compra.perfil_id` y `usuario.id`); en M9a, cualquiera con escritura.
+ *  - `confirmar` (desde `0.13.1`): solo planner o admin, y un borrador con líneas.
+ *  - `aplicar_reparto` solo si la compra está `confirmada` (hay entregas por repartir) y el rol es planner o admin.
  */
 export function puede(
-  compra: { estado: EstadoCompra; cancelada_at: string | null; unidades_recibidas?: number; lineas_activas?: number },
-  usuario: { rol: Rol },
+  compra: { estado: EstadoCompra; cancelada_at: string | null; unidades_recibidas?: number; lineas_activas?: number; perfil_id?: string | null },
+  usuario: { rol: Rol; id?: string | null },
   opciones: { fase?: FaseEscritura; disponibles?: FuncionesDisponibles } = {},
 ): CompraApi["puede"] {
-  const escribe = puedeEscribirCompras(usuario.rol, opciones.fase ?? "m8");
+  const fase = opciones.fase ?? "m8";
+  const escribe = puedeEscribirCompras(usuario.rol, fase);
   const disp = opciones.disponibles ?? FUNCIONES_DISPONIBLES_0_13_0;
   const ctx = { lineas_activas: compra.lineas_activas ?? 1, unidades_recibidas: compra.unidades_recibidas ?? 0 };
   const admite = (accion: Parameters<typeof transicion>[1]) => transicion(compra, accion, ctx).ok;
+  const edita = fase === "m9a" ? escribe : puedeEditarCompra(usuario.rol, compra, usuario.id);
   return {
-    editar: escribe && disp.editar && admite("editar"),
-    confirmar: escribe && disp.confirmar && admite("confirmar"),
+    editar: edita && disp.editar && admite("editar"),
+    confirmar: puedeConfirmarCompra(usuario.rol) && disp.confirmar && admite("confirmar"),
     recibir: escribe && admite("recibir"),
     cancelar: escribe && admite("cancelar"),
     aplicar_reparto: esPlanner(usuario.rol) && disp.aplicar_reparto && compra.estado === "confirmada",

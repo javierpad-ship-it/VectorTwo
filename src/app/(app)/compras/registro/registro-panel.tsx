@@ -8,7 +8,7 @@ import type { Rol } from "@/lib/auth/roles";
 import { ETIQUETA_AVISO_AGRUPADOR, type AvisoDetalleApi, type EntregaSinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
 import { useOpciones, useViajes } from "@/lib/compras/agrupadores/use-agrupadores";
 import { puedeImportar } from "@/lib/compras/permisos";
-import type { CompraApi, EntregaLineaApi, LineaCompraApi, RecepcionLineaApi } from "@/lib/compras/tipos-api";
+import type { CompraApi, EntregaLineaApi, LineaCompraApi, RecepcionLineaApi, RespuestaEdicionApi } from "@/lib/compras/tipos-api";
 import { quitarIngreso, useAccion, useCompra, useCompras, useMarcas, useProveedores } from "@/lib/compras/use-compras";
 import { NOMBRE_ARCHIVO_COMPRAS } from "@/lib/flujo/excel";
 import { useHuecos } from "@/lib/flujo/use-flujo";
@@ -19,12 +19,18 @@ import { BarraViajeActiva } from "@/components/compras/agrupadores/barra-viaje-a
 import { DialogoAsignar } from "@/components/compras/agrupadores/dialogo-asignar";
 import { mensajeDeMovimiento } from "@/components/compras/agrupadores/detalle-embarque";
 import { useViajeActivo } from "@/components/compras/agrupadores/use-viaje-activo";
-import { textoAvisoDetalle, viajeParaApi } from "@/components/compras/agrupadores/vista-agrupadores";
+import { textoAvisoDetalle, VIAJE_SIN_VIAJE, VIAJE_TODOS, viajeParaApi } from "@/components/compras/agrupadores/vista-agrupadores";
 import { textoErrorAccion } from "@/components/compras/agrupadores/vista-errores";
 import { AvisoPorConfirmar } from "@/components/compras/aviso-por-confirmar";
 import { BarraFiltrosCompras } from "@/components/compras/barra-filtros-compras";
 import { descargarCompras } from "@/components/compras/descarga";
 import { DetalleCompra } from "@/components/compras/detalle-compra";
+import { DialogoConfirmarCompra } from "@/components/compras/dialogo-confirmar-compra";
+import { DialogoLineaCompra, DialogoQuitarLinea } from "@/components/compras/dialogos-linea-compra";
+import { DialogoCabecera } from "@/components/compras/formulario-cabecera";
+import { NuevaCompra } from "@/components/compras/nueva-compra";
+import { useCatalogoCaptura } from "@/components/compras/use-catalogo-captura";
+import { textoAvisoCaptura, textoCompraCreada, textosRespuestaEdicion } from "@/components/compras/vista-captura";
 import { DialogoCancelar } from "@/components/compras/dialogo-cancelar";
 import { DialogoIngreso } from "@/components/compras/dialogo-ingreso";
 import { DialogoViajeCompra } from "@/components/compras/dialogo-viaje-compra";
@@ -40,6 +46,10 @@ type Dialogo =
   | { tipo: "cancelar" }
   | { tipo: "viaje" }
   | { tipo: "embarque"; entregas: EntregaSinEmbarqueApi[] }
+  | { tipo: "cabecera" }
+  | { tipo: "linea"; linea: LineaCompraApi | null; numero: number }
+  | { tipo: "quitarLinea"; linea: LineaCompraApi; numero: number }
+  | { tipo: "confirmar" }
   | null;
 type Mensaje = { tono: "exito" | "info" | "alerta"; texto: string; avisos?: string[] };
 
@@ -56,6 +66,10 @@ const textoAvisos = (avisos: readonly AvisoDetalleApi[]) => avisos.map((a) => te
  * llega a la API como `viaje_id` explícito) y con el filtro de embarque; muestra el viaje y los embarques de cada compra; y el detalle deja
  * cambiar el viaje y asignar entregas a un embarque. Eso lo hacen los TRES roles (decisión 92). **Importar** también: el importador normal
  * es de los tres roles; la carga inicial, solo de admin y planner (`puedeImportar`).
+ *
+ * Ficha 08g (captura manual, `0.13.1`): **Nueva compra** (`?nueva=1`, los tres roles) registra una compra a mano en borrador; el detalle
+ * suma «Editar cabecera», «Editar» y «Quitar» por línea y «+ Agregar línea» (según `compra.puede.editar`: el comprador, solo sus borradores) y
+ * **Confirmar compra** con la vista previa del exceso (admin y planner).
  */
 export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol; perfilId: string; viajeActivoInicial: string | null }) {
   const search = useSearchParams();
@@ -64,7 +78,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   const puedeEscribir = rol === "admin" || rol === "planner";
   const puedeImportarCompras = puedeImportar(rol, false);
 
-  const enLista = !parametros.importar && parametros.compra === null;
+  const enLista = !parametros.importar && !parametros.nueva && parametros.compra === null;
   // Viajes y opciones (viajes, embarques) para la barra del viaje activo, el filtro de embarque y los diálogos; el importador no los usa.
   const usaAgrupadores = !parametros.importar;
   const viajes = useViajes(usaAgrupadores);
@@ -85,6 +99,8 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   // La cabecera de Huecos trae el último mes publicado y el resumen «Por confirmar» oficial (con el respaldo del inventario).
   const cabecera = useHuecos(1);
   const accion = useAccion();
+  // Catálogos del formulario de compra (08g): en «Nueva compra» y en el detalle de una compra que se puede editar.
+  const captura = useCatalogoCaptura({ activo: parametros.nueva || (parametros.compra !== null && (detalle.datos?.puede.editar ?? false)), esPlanner: puedeEscribir });
 
   // Hoy en Lima se fija al montar: el reloj no se lee en cada render.
   const [hoyFecha] = useState(() => fechaLima());
@@ -106,7 +122,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
 
   const visibles = filtrarCompras(compras.datos, parametros.q);
   const datosFlujo = cabecera.datos?.datos ?? null;
-  const errorCarga = compras.error ?? detalle.error ?? proveedores.error ?? cabecera.error ?? arbol.error ?? marcas.error ?? viajes.error ?? opcionesAgrupadores.error;
+  const errorCarga = compras.error ?? detalle.error ?? proveedores.error ?? cabecera.error ?? arbol.error ?? marcas.error ?? viajes.error ?? opcionesAgrupadores.error ?? captura.error;
   const limpiarErrores = () => {
     viajes.setError(null);
     opcionesAgrupadores.setError(null);
@@ -116,6 +132,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
     cabecera.setError(null);
     arbol.setError(null);
     marcas.setError(null);
+    captura.limpiarError();
   };
 
   const nodos = useMemo(() => nodosDeArbol(arbol.arbol), [arbol.arbol]);
@@ -126,6 +143,18 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
 
   async function recargarTodo() {
     await Promise.all([compras.recargar(), detalle.recargar(), cabecera.recargar()]);
+  }
+
+  /** Tras guardar una edición (cabecera o línea): el mensaje con sus avisos y la compra al día. */
+  async function edicionHecha(texto: string, r: RespuestaEdicionApi) {
+    setDialogo(null);
+    const avisos = textosRespuestaEdicion(r);
+    setMensaje({ tono: avisos.length > 0 ? "info" : "exito", texto, avisos });
+    await recargarTodo();
+  }
+
+  async function proveedorCreado() {
+    await Promise.all([captura.recargarProveedores(), proveedores.recargar()]);
   }
 
   async function quitar(compra: CompraApi, linea: LineaCompraApi, numero: number, r: RecepcionLineaApi) {
@@ -158,6 +187,35 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
       : viajeActivoFiltra
         ? "Ninguna compra con estos filtros en el viaje activo."
         : undefined;
+
+  // ── Nueva compra (08g) ──
+  if (parametros.nueva) {
+    // Espera también las opciones de viaje: el campo Viaje nace con el viaje activo elegido.
+    const listo = captura.listo && viajeActivoListo && (opcionesAgrupadores.datos !== null || opcionesAgrupadores.error !== null);
+    return (
+      <div className="space-y-5">
+        {errorCarga && <Alert onCerrar={limpiarErrores}>{errorCarga}</Alert>}
+        {!listo ? (
+          !errorCarga && <p className="py-10 text-center text-sm text-tinta-suave">Cargando…</p>
+        ) : (
+          <NuevaCompra
+            catalogo={captura.catalogo}
+            proveedores={captura.proveedores}
+            onProveedorCreado={proveedorCreado}
+            viajes={opcionesAgrupadores.datos?.viajes ?? null}
+            viajeInicial={activo.valor === VIAJE_TODOS || activo.valor === VIAJE_SIN_VIAJE ? "" : activo.valor}
+            hoy={hoyFecha}
+            onSalir={() => irA({ ...parametros, nueva: false }, "push")}
+            onCreada={async (r) => {
+              setMensaje({ tono: r.avisos.length > 0 ? "info" : "exito", texto: textoCompraCreada(r.compra.numero), avisos: r.avisos.map(textoAvisoCaptura) });
+              irA({ ...parametros, nueva: false, compra: r.compra.id }, "replace");
+              await compras.recargar();
+            }}
+          />
+        )}
+      </div>
+    );
+  }
 
   // ── Importar ──
   if (parametros.importar && puedeImportarCompras) {
@@ -211,6 +269,60 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             onCancelar={() => setDialogo({ tipo: "cancelar" })}
             onCambiarViaje={() => setDialogo({ tipo: "viaje" })}
             onAsignarEmbarque={(entregas) => setDialogo({ tipo: "embarque", entregas })}
+            captura={
+              captura.listo
+                ? {
+                    onEditarCabecera: () => setDialogo({ tipo: "cabecera" }),
+                    onAgregarLinea: () => setDialogo({ tipo: "linea", linea: null, numero: compraAbierta.lineas.length + 1 }),
+                    onEditarLinea: (linea, numero) => setDialogo({ tipo: "linea", linea, numero }),
+                    onQuitarLinea: (linea, numero) => setDialogo({ tipo: "quitarLinea", linea, numero }),
+                  }
+                : undefined
+            }
+            onConfirmarCompra={puedeEscribir ? () => setDialogo({ tipo: "confirmar" }) : undefined}
+          />
+        )}
+        {compraAbierta && dialogo?.tipo === "cabecera" && (
+          <DialogoCabecera
+            compra={compraAbierta}
+            proveedores={captura.proveedores}
+            onProveedorCreado={proveedorCreado}
+            onRecargar={recargarTodo}
+            onCerrar={() => setDialogo(null)}
+            onHecho={(r) => edicionHecha(`Cabecera de ${compraAbierta.numero} guardada. Queda en el historial.`, r)}
+          />
+        )}
+        {compraAbierta && dialogo?.tipo === "linea" && (
+          <DialogoLineaCompra
+            compra={compraAbierta}
+            linea={dialogo.linea}
+            numero={dialogo.numero}
+            catalogo={captura.catalogo}
+            onRecargar={recargarTodo}
+            onCerrar={() => setDialogo(null)}
+            onHecho={(r, texto) => edicionHecha(texto, r)}
+          />
+        )}
+        {compraAbierta && dialogo?.tipo === "quitarLinea" && (
+          <DialogoQuitarLinea
+            compra={compraAbierta}
+            linea={dialogo.linea}
+            numero={dialogo.numero}
+            onRecargar={recargarTodo}
+            onCerrar={() => setDialogo(null)}
+            onHecho={(r, texto) => edicionHecha(texto, r)}
+          />
+        )}
+        {compraAbierta && dialogo?.tipo === "confirmar" && (
+          <DialogoConfirmarCompra
+            compra={compraAbierta}
+            onRecargar={recargarTodo}
+            onCerrar={() => setDialogo(null)}
+            onConfirmada={async (c) => {
+              setDialogo(null);
+              setMensaje({ tono: "exito", texto: `${c.numero} confirmada: ya cuenta en el flujo y en Huecos. Queda en el historial.` });
+              await recargarTodo();
+            }}
           />
         )}
         {compraAbierta && dialogo?.tipo === "viaje" && (
@@ -284,7 +396,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             esperarla. El costo de las compras es visible para todos.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <Button
             variante="secundario"
             onClick={() => void exportar()}
@@ -294,8 +406,14 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             {exportando ? "Preparando Excel…" : "Excel"}
           </Button>
           {puedeImportarCompras && (
-            <Button onClick={() => irA({ ...parametros, importar: true, compra: null }, "push")}>Importar compras</Button>
+            <Button onClick={() => irA({ ...parametros, importar: true, compra: null }, "push")} variante="secundario">
+              Importar compras
+            </Button>
           )}
+          {/* 08g: los tres roles registran compras a mano (quedan en borrador). En el celular, de ancho completo arriba de la lista. */}
+          <Button className="order-first w-full sm:order-none sm:w-auto" onClick={() => irA({ ...parametros, nueva: true, compra: null, importar: false }, "push")}>
+            Nueva compra
+          </Button>
         </div>
       </div>
 

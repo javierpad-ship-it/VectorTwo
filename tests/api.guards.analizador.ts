@@ -289,8 +289,9 @@ export const METODOS_DE_ESCRITURA = ["POST", "PUT", "PATCH", "DELETE"] as const;
  * decisiones 92 (el comprador escribe agrupadores), 95 (un viaje cerrado sigue
  * aceptando compras y embarques de los tres roles) y 108 (importar compras: el
  * comprador solo crea borradores propios; `carga_inicial` y estados siguen
- * restringidos dentro del servicio). Cerrar, reabrir y cancelar van con
- * `requirePlanner` y no figuran aquí.
+ * restringidos dentro del servicio), más la captura manual de 08g (crear compra
+ * y editar sus borradores, D-08g-1). Cerrar, reabrir, cancelar y confirmar van
+ * con `requirePlanner` y no figuran aquí.
  */
 export const ESCRITURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
   "src/app/api/compras/[id]/oc/route.ts#PUT", // decisión 121 (los tres roles editan la OC de una compra no cancelada, una a una; por archivo rige la 109)
@@ -319,6 +320,13 @@ export const ESCRITURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
   "src/app/api/compras/viajes/route.ts#POST", // decisión 92
   "src/app/api/compras/viajes/[id]/route.ts#PATCH", // decisión 92
   "src/app/api/compras/viajes/[id]/compras/route.ts#POST", // decisión 92
+  // 08g §3.1 (D-08g-1, extensión de la decisión 109): los tres roles crean compras en borrador; el comprador edita SOLO sus borradores
+  // (`403 solo_borrador_propio`, lo comprueban el servicio con `puedeEditarCompra` y la función SQL bajo candado). Confirmar sigue en requirePlanner.
+  "src/app/api/compras/route.ts#POST", // 08g, D-08g-1 (crear: nace en borrador, a nombre de quien la crea)
+  "src/app/api/compras/[id]/route.ts#PATCH", // 08g, D-08g-1 y decisión 109 (cabecera: el comprador, solo sus borradores)
+  "src/app/api/compras/[id]/lineas/route.ts#POST", // 08g, D-08g-1 y decisión 109 (agregar línea: el comprador, solo a sus borradores)
+  "src/app/api/compras/[id]/lineas/[lineaId]/route.ts#PATCH", // 08g, D-08g-1 y decisión 109 (editar línea: el comprador, solo en sus borradores)
+  "src/app/api/compras/[id]/lineas/[lineaId]/route.ts#DELETE", // 08g, D-08g-1 y decisión 109 (quitar línea: el comprador, solo de sus borradores)
 ]);
 
 /**

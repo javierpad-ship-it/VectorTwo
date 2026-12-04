@@ -84,6 +84,8 @@ export const MAX_JUSTIFICACION_EXCESO = 300;
 export const MAX_MOTIVO_EVENTO = 300;
 /** Cabecera del evento: lo que se muestra en el historial en una línea. */
 export const MAX_RESUMEN_EVENTO = 300;
+/** Líneas de una compra nueva capturada a mano (08g, `crearCompraSchema`). */
+export const MAX_LINEAS_COMPRA = 50;
 
 // ─── Quién escribe ───
 
@@ -96,6 +98,12 @@ export type ActorCompra = { perfil_id: string | null; nombre: string };
  * además se restringe sola si el perfil es comprador (la clave solo puede añadir restricción, nunca quitarla).
  */
 export type ActorImportarCompra = ActorCompra & { restringido?: true };
+
+/**
+ * `p_actor` de las cinco funciones de la captura manual (08g, `0049`): `crear_compra`, `editar_compra`, `guardar_linea`, `quitar_linea` y
+ * `confirmar_compra`. Igual que en `importar_compra`: `restringido: true` cuando quien llama es comprador (solo sus borradores; no confirma).
+ */
+export type ActorCapturaCompra = ActorImportarCompra;
 
 // ─── Registros de lectura (lo mínimo que usan las funciones puras; los arma `consultas.ts`) ───
 

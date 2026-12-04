@@ -1,6 +1,8 @@
 # 08g · Captura manual, edición y confirmación de compras (entrega `0.13.1 · M8`)
 
-> **Estado (2026-12-04): especificada para construir esta noche; sin construir.** Es la entrega que la ficha 08 llamaba `0.13.1 · M8` (§0.4, §0.7, §11), **recortada** a lo que cabe en una noche y con lo recortado anotado en §7 con su motivo.
+> **Estado: Hecho (`0.23.0 · M8 g`, 2026-12-04).** Construida, con QA y seguridad pasados y la `0049` aplicada en Vector2 antes del código y registrada en `migraciones_aplicadas`. **Falta el hito con Javier: sección AA de `docs/pruebas/cowork-checklist.md`.** Lo que se apartó de esta especificación está en §11 y lo que queda por confirmar con Javier en §12; las decisiones D-08g son las **237 a 245** de `DECISIONES.md`. El texto de §0 a §10 es la especificación tal como se aprobó, salvo las notas marcadas «Construido».
+>
+> Es la entrega que la ficha 08 llamaba `0.13.1 · M8` (§0.4, §0.7, §11), **recortada** a lo que cabe en una noche y con lo recortado anotado en §7 con su motivo.
 >
 > - **Migración: `0049_compras_captura.sql`**, solo funciones nuevas (ninguna tabla ni columna, ningún `create or replace` de funciones existentes). La `0026` que tenía reservada `0.13.1` **se retira sin usarse**: aplicar hoy una `0026` detrás de la `0048` rompería el orden del registro (`migraciones_aplicadas`). La `0047` sigue reservada para E3a de 07j y la `0048` es de 08f (validación de embarques). **08e pasa a la siguiente libre después de esta (previsiblemente la `0050`)**. Humo: `scripts/humo-0049.sql`.
 > - **Versión propuesta: `0.23.0 · M8 g`**: lleva migración y pantallas nuevas, así que toma la siguiente versión menor libre después de la `0.22.4 · M8 f` de 08f (regla de 08b-1b y de 08c E1, PLAN §5), con la letra de su ficha. **La etiqueta `0.13.1` queda como nombre de la entrega** («captura manual de `0.13.1`») y no como número: las versiones no bajan. 08f anotaba que 08e «sigue siendo la `0.23.0 · M8 e`»: si 08g cierra antes, 08e toma la siguiente menor libre al cerrar (previsiblemente `0.24.0 · M8 e`). No se toca `src/lib/version.ts` hasta cerrar.
@@ -181,6 +183,8 @@ Pruebas de handler (`tests/compras.captura.handlers.test.ts`, con `tests/compras
 
 ### 4.1 Compras → «Nueva compra» (`/compras/registro/nueva`, los tres roles)
 
+> **Construido:** la captura vive en el panel de Compras con `?nueva=1`; `/compras/registro/nueva` redirige ahí (§11, punto 1).
+
 - **Entrada**: botón primario **«Nueva compra»** en la cabecera de `/compras/registro`, junto a «Importar», para los tres roles. En el celular, un botón de ancho completo arriba de la lista.
 - **Bloque Cabecera** (`Card`, `Field`, `Input`, `Select`, `Textarea` de `src/components/ui/form.tsx`):
   - Proveedor* con **`SelectorProveedor`** de 08c (se monta por primera vez aquí): autocompletado de activos y «Crear «X»» con sus avisos de repetido y parecido. Al elegir, la moneda toma la **habitual del proveedor** si la tiene.
@@ -257,7 +261,7 @@ Cada una con su prueba; las de la base, además, en `scripts/humo-0049.sql`.
 
 **Automático** (antes de cada commit): `npm run lint`, `npx tsc --noEmit`, `npx vitest run`, `npm run build`; `scripts/validar-migraciones-local.sh` con la `0049` dos veces; `scripts/humo-0049.sql` en verde (atomicidad, `compra_cambio`, `entrega_asignada`, `oc_repetida`, `sin_reparto` al confirmar, solo `service_role` puede ejecutar, `agrupadores_desalineados() = 0`); la `0049` aplicada en `vector-two` **antes** de publicar el código, verificada (md5 de `pg_get_functiondef` igual al local, `security invoker`, `search_path` vacío, privilegios) y registrada en `migraciones_aplicadas`; tipos regenerados si hiciera falta (no debería: solo funciones).
 
-**Hito con Javier** (sección nueva del `docs/pruebas/cowork-checklist.md`, la siguiente libre después de la de 08f). En sus palabras:
+**Hito con Javier** (sección nueva del `docs/pruebas/cowork-checklist.md`, la siguiente libre después de la de 08f: **la AA**, porque la de 08f es la Z). En sus palabras:
 
 1. Entro a Compras y veo el botón «Nueva compra» (también entrando como comprador).
 2. Creo una compra a un proveedor que ya existe, con una línea específica de 600 u que llega en noviembre. Se guarda como borrador y no cambia el flujo.
@@ -307,6 +311,8 @@ Cada tanda tiene dueño y archivos exclusivos. No se tocan los cambios sin commi
 
 ## 9. Decisiones propuestas (se registran en `docs/DECISIONES.md` al construir)
 
+> **Construido:** registradas como las decisiones **237 a 242** de `DECISIONES.md`, en el mismo orden (D-08g-1 = 237 … D-08g-6 = 242). Lo que se decidió al construir y no estaba aquí va en la 243 a la 245 (§11).
+
 - **D-08g-1 · Roles de la captura.** Crear compra: los tres roles. Editar un borrador: admin y planner cualquiera; el comprador solo los suyos (`403 solo_borrador_propio`, extensión de la decisión 109 a la captura manual). Editar confirmadas y confirmar: admin y planner. Matiza la tabla de guards de la 08 §7, que dejaba toda la escritura del comprador para M9a.
 - **D-08g-2 · Migración y versión.** `0.13.1` se construye en la `0049` (la `0026` se retira sin usarse) y publica como `0.23.0 · M8 g`; la etiqueta `0.13.1` queda como nombre de la entrega. 08e pasa a la siguiente migración libre y a la siguiente versión menor libre al cerrar.
 - **D-08g-3 · Un lote sin reparto vigente no se confirma.** Reemplaza el «queda `sin_reparto`, no cuenta, avisada» de la 08 §0.4 para líneas sin recepciones: una línea confirmada que no cuenta es la confusión que la `0.13.0` evitó al no importarlas.
@@ -319,3 +325,25 @@ Cada tanda tiene dueño y archivos exclusivos. No se tocan los cambios sin commi
 1. **¿El comprador también confirma sus compras?** *Recomendación: no por ahora* (como lo pediste en el encargo): confirmar mete la compra en el flujo y pide justificar el exceso; queda en planner y admin hasta M9a.
 2. **¿El comprador puede descartar (cancelar) su propio borrador?** *Recomendación: sí*, solo sus borradores y con motivo, con la función `cancelar_compra` de siempre (sin cambios en la base: la `revision` evita cancelar algo que el planner acaba de confirmar). Sin esto, un borrador mal hecho por un comprador queda en la lista hasta que un planner lo cancele. Si dices que no, se quita de la tanda de backend sin afectar lo demás.
 3. **¿Editar una compra confirmada debe pedir justificación de exceso, además del motivo?** *Recomendación: esta noche solo motivo*; el exceso al editar llega con el impacto completo (§7, D-08g-4).
+
+> **Construido (2026-12-04):** (1) el comprador **no** confirma, como se recomendaba; (2) el comprador **no** descarta su borrador: `POST /api/compras/[id]/cancelar` sigue con `requirePlanner`, al revés de la recomendación, y queda en §12 para que Javier lo decida; (3) editar una confirmada pide solo motivo.
+
+## 11. Cambios respecto de la especificación
+
+1. **La captura vive en `?nueva=1`.** La página «Nueva compra» se abre dentro del panel de Compras (`/compras/registro?nueva=1`), como el importador con `?importar=1`, y no en una página propia. `/compras/registro/nueva` existe y redirige ahí. *Por qué:* al guardar, el panel pasa directo al detalle de la compra creada con su mensaje y sus avisos, sin perderlos en una navegación entre páginas (decisión 243).
+2. **Pide confirmación al salir con cambios sin guardar** (`use-guardia-salida.ts`), al volver a la lista, al tocar otra entrada del menú y al cerrar o recargar la pestaña: «¿Salir sin guardar?» con [Seguir editando] y [Salir sin guardar]. La ficha lo pedía solo como validación visible; se implementó para todo el formulario de la compra nueva (decisión 243).
+3. **El aviso «no tiene reparto aprobado» mientras se llena el formulario lo ven solo admin y planner.** El comprador no puede leer los repartos vigentes de Marcas al barrer (`/api/marcas-barrer/*` es de admin y planner), así que su formulario no avisa al elegir la marca; su borrador se guarda igual, el aviso le llega con la respuesta al guardar, y el planner lo vuelve a ver en la vista previa de «Confirmar», que no deja confirmar (decisión 245).
+4. **Al editar, lo ya guardado se acepta aunque hoy esté inactivo.** Una línea vieja cuyo GML ya no está vigente, o con una marca, equivalencia, tienda o alcance desactivados, se puede editar (unidades, costo, entregas, nota) sin obligar a cambiar ese dato: el formulario lo ofrece con «(no vigente)» y la API lo acepta porque es el mismo que ya tenía la línea. Lo que se cambia sí se valida contra el catálogo vigente (decisión 244).
+5. **Los lotes de varias marcas (`barrer_mezcla`) no se editan.** En el detalle, «Editar» sale deshabilitado con «Los lotes de varias marcas se editan desde M9a»; «Quitar» funciona como en cualquier línea. La API responde `409 tipo_no_disponible` si se intenta. La ficha los dejaba fuera solo para crear (§7).
+6. **Las cuatro funciones que modifican una compra llevan un `p_resumen text default null` al final** de su firma: el texto corto del historial lo arma la API y la función lo recorta a 300; si llega nulo, la función escribe uno propio. Una llamada con los parámetros de §2.2 sigue valiendo (decisión 241).
+
+## 12. Pendientes a confirmar con Javier
+
+Ninguno bloquea el hito. Se construyó como se indica y Javier puede corregirlo en la sección AA del checklist.
+
+1. **Textos del historial escritos por la base.** El evento «crear» lo escribe siempre la `0049` («Compra creada en borrador: 2 linea(s), 1600 u»), y los de editar, agregar, quitar y confirmar también cuando la API no manda su resumen (por ejemplo «Linea quitada: 1200 u»). Esos textos van **sin tildes ni separador de miles**, como el resto de los textos de las migraciones, mientras que la pantalla escribe «línea» y «1 200». ¿Se deja así o se igualan?
+2. **El motivo al quitar una línea viaja en la dirección (query) del `DELETE`**, no en un cuerpo, como dice §3.2. Funciona, pero el motivo puede quedar en los registros de acceso del servidor. Si Javier prefiere que no, se pasa a un cuerpo.
+3. **No hay tope de borradores por usuario.** Un comprador puede crear tantos borradores como quiera; no cuentan en el flujo, pero ensucian la lista. ¿Hace falta un límite o basta con filtrarlos?
+4. **Inactivos ya guardados que se aceptan al editar** (§11, punto 4): GML, marca, equivalencia, tienda y alcance. ¿Está bien que una línea siga con una marca o tienda desactivada mientras no se cambie ese dato?
+5. **El comprador no puede descartar su propio borrador** (pregunta 2 de §10, construida al revés de la recomendación): hoy solo admin y planner cancelan. Si Javier dice que sí, es un cambio de guard y de pruebas, sin migración.
+6. **El aviso de lote sin reparto mientras se captura, solo para admin y planner** (§11, punto 3): ¿basta con que el comprador lo vea al guardar, o debería verlo ya al elegir la marca (hay que abrirle la lectura de los repartos vigentes)?

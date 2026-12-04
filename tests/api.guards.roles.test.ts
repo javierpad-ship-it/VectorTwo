@@ -13,7 +13,8 @@ import { cuerpoDeFuncion, limpiar, primeraSentencia, rutasDeApi } from "./api.gu
  * y en ambos casos el handler no llega a tocar ninguna tabla de datos.
  *
  * Fuera de alcance: `tiendas` (tiene sus propios tests). `proyeccion` entra con sus guards reales (todas sus rutas son `requirePlanner`).
- * M8 (`/api/flujo` y `/api/compras`): toda escritura exige rol (en `0.13.0` el comprador solo lee; `requireUser` en escrituras llega con M9a).
+ * M8 (`/api/flujo` y `/api/compras`): toda escritura exige rol salvo las abiertas por decisión (importar, la OC y, desde 08g, crear compra y
+ * editar sus borradores: el servicio frena al comprador fuera de SUS borradores con `403 solo_borrador_propio`); confirmar exige rol.
  */
 
 const estado = vi.hoisted(() => ({
@@ -86,7 +87,7 @@ async function llamar({ ruta, metodo }: Caso) {
     method: metodo,
     ...(metodo === "DELETE" ? {} : { body: "{}", headers: { "content-type": "application/json" } }),
   });
-  const ctx = { params: Promise.resolve({ id: UUID, agrupacionId: UUID, recepcionId: UUID }) };
+  const ctx = { params: Promise.resolve({ id: UUID, agrupacionId: UUID, recepcionId: UUID, lineaId: UUID }) };
   return handler(peticion, ctx);
 }
 
@@ -127,14 +128,17 @@ describe("rutas de escritura: sesión y rol (guards reales)", () => {
 
 /** Las rutas de los agrupadores de compras (ficha 08b): el comprador las escribe, salvo cerrar, reabrir y cancelar. */
 const esDeAgrupadores = (ruta: string) => /^compras\/(viajes|embarques|paquetes|agrupadores|viaje-activo)\//.test(ruta);
-/** Proveedores y fotos de línea (ficha 08c): su propio bloque más abajo. */
-const esDe08c = (ruta: string) => /^compras\/(proveedores|fotos|\[id\]\/lineas)\//.test(ruta);
+/**
+ * Proveedores y fotos de línea (ficha 08c): su propio bloque más abajo. Solo `…/lineas/[lineaId]/fotos…` y `…/ficha`: las rutas de la captura
+ * manual (08g: `[id]/lineas/route.ts` y `[id]/lineas/[lineaId]/route.ts`) van en el bloque M8.
+ */
+const esDe08c = (ruta: string) => /^compras\/(proveedores|fotos|\[id\]\/lineas\/\[lineaId\]\/(fotos|ficha))(\/|$)/.test(ruta);
 const nombreDe = (c: Caso) => `${c.metodo} ${c.ruta.replace(/\/route\.ts$/, "")}`;
 
 describe("M8: las escrituras de /api/flujo y /api/compras exigen rol de escritura (el comprador recibe 403)", () => {
   const m8 = CASOS.filter((c) => /^(flujo|compras)\//.test(c.ruta) && !esDeAgrupadores(c.ruta) && !esDe08c(c.ruta));
 
-  it("están las siete escrituras de 0.13.0 y 08b-1b; todas exigen rol salvo importar (decide el rol dentro) y la OC (requireUser: decisión 121)", () => {
+  it("están las trece escrituras de 0.13.0, 08b-1b y 08g; todas exigen rol salvo importar (decide el rol dentro), la OC (decisión 121) y las cinco de captura y edición (D-08g-1); confirmar exige rol", () => {
     const nombre = (c: Caso) => `${c.metodo} ${c.ruta.replace(/\/route\.ts$/, "")}`;
     expect(m8.map(nombre).sort()).toEqual(
       [
@@ -145,9 +149,73 @@ describe("M8: las escrituras de /api/flujo y /api/compras exigen rol de escritur
         "POST flujo/conciliacion/aceptar",
         "PUT compras/[id]/oc",
         "PUT flujo/parametros",
+        "POST compras",
+        "PATCH compras/[id]",
+        "POST compras/[id]/lineas",
+        "PATCH compras/[id]/lineas/[lineaId]",
+        "DELETE compras/[id]/lineas/[lineaId]",
+        "POST compras/[id]/confirmar",
       ].sort()
     );
-    expect(m8.filter((c) => !c.exigeRol).map(nombre).sort()).toEqual(["POST compras/importar", "PUT compras/[id]/oc"]);
+    expect(m8.filter((c) => !c.exigeRol).map(nombre).sort()).toEqual(
+      [
+        "POST compras/importar",
+        "PUT compras/[id]/oc",
+        "POST compras",
+        "PATCH compras/[id]",
+        "POST compras/[id]/lineas",
+        "PATCH compras/[id]/lineas/[lineaId]",
+        "DELETE compras/[id]/lineas/[lineaId]",
+      ].sort()
+    );
+    expect(m8.find((c) => c.ruta === "compras/[id]/confirmar/route.ts")?.exigeRol).toBe(true);
+  });
+
+  describe("08g: captura manual (crear, editar cabecera, agregar, editar y quitar línea; confirmar)", () => {
+    const CAPTURA = [
+      ["compras/route.ts", "POST"],
+      ["compras/[id]/route.ts", "PATCH"],
+      ["compras/[id]/lineas/route.ts", "POST"],
+      ["compras/[id]/lineas/[lineaId]/route.ts", "PATCH"],
+      ["compras/[id]/lineas/[lineaId]/route.ts", "DELETE"],
+    ] as const;
+    const casoDe = (ruta: string, metodo: string) => {
+      const c = CASOS.find((x) => x.ruta === ruta && x.metodo === metodo);
+      if (!c) throw new Error(`no está ${metodo} ${ruta}`);
+      return c;
+    };
+    const confirmar = () => casoDe("compras/[id]/confirmar/route.ts", "POST");
+
+    it("sin sesión, las seis responden 401 y no tocan ninguna tabla de datos", async () => {
+      estado.user = null;
+      for (const [ruta, metodo] of CAPTURA) expect((await llamar(casoDe(ruta, metodo))).status, `${metodo} ${ruta}`).toBe(401);
+      expect((await llamar(confirmar())).status).toBe(401);
+      expect(estado.tablasTocadas).toEqual([]);
+    });
+
+    it("el comprador recibe 403 al confirmar, sin tocar tablas", async () => {
+      estado.user = { id: "u1", email: "c@ejemplo.pe" };
+      estado.rol = "comprador";
+      expect((await llamar(confirmar())).status).toBe(403);
+      expect(estado.tablasTocadas).toEqual([]);
+    });
+
+    it("el comprador pasa el guard de las cinco abiertas y se frena en el cuerpo (400 con cuerpo vacío o sin revisión) sin tocar ninguna tabla de datos", async () => {
+      estado.user = { id: "u1", email: "c@ejemplo.pe" };
+      estado.rol = "comprador";
+      for (const [ruta, metodo] of CAPTURA) expect((await llamar(casoDe(ruta, metodo))).status, `${metodo} ${ruta}`).toBe(400);
+      expect(estado.tablasTocadas).toEqual([]);
+    });
+
+    it("admin y planner pasan el guard de las seis (también confirmar): con cuerpo vacío, 400 antes de leer datos", async () => {
+      estado.user = { id: "u1", email: "c@ejemplo.pe" };
+      for (const rol of ["planner", "admin"]) {
+        estado.rol = rol;
+        for (const [ruta, metodo] of CAPTURA) expect((await llamar(casoDe(ruta, metodo))).status, `${rol} ${metodo} ${ruta}`).toBe(400);
+        expect((await llamar(confirmar())).status, `${rol} confirmar`).toBe(400);
+        expect(estado.tablasTocadas, rol).toEqual([]);
+      }
+    });
   });
 
   it("PUT compras/[id]/oc (decisión 121): sin sesión 401; los tres roles pasan el guard (se frenan en el cuerpo, 400) y no tocan datos", async () => {

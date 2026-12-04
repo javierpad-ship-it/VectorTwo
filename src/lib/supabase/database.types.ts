@@ -25,6 +25,11 @@
  * formato, la comparación con el archivo solo deja el orden de las columnas y las diferencias deliberadas de arriba; 0044 a 0046 ya
  * estaban al día. Comprobado con `tests/integracion/deriva-tipos.int.test.ts` contra la base local migrada.
  *
+ * Actualizados A MANO el 2026-12-04 con la 0049 (M8 08g, `0.23.0 · M8 g`: captura manual de compras), aplicada y verificada en `Vector2`
+ * (md5 de `pg_get_functiondef` igual al local): solo 5 funciones nuevas, todas `Returns: Json` (`crear_compra(p_actor, p_compra)`,
+ * `editar_compra`, `guardar_linea`, `quitar_linea` y `confirmar_compra`). Los argumentos que la funcion admite nulos van `T | null` y
+ * `p_resumen` (con `default null`) es opcional, como en las notas de arriba. Sin tablas ni columnas nuevas.
+ *
  * Actualizados A MANO el 2026-12-02 con la 0043 (M7 07i, `0.21.0 · M7 j`: seguimiento mensual), sin el generador (la 0043 se valido en
  * local y la aplica el coordinador en `Vector2`): la tabla `revisiones_seguimiento` (de solo insercion, con FK a `proyecciones`,
  * `generos`, `mundos`, `genero_mundo_linea` y `perfiles`, en `Relationships`) y la funcion `venta_seguimiento(p) -> Json`
@@ -6049,6 +6054,58 @@ export type Database = {
       venta_seguimiento: {
         Args: {
           p: Json;
+        };
+        Returns: Json;
+      };
+      crear_compra: {
+        Args: {
+          p_actor: Json;
+          p_compra: Json;
+        };
+        Returns: Json;
+      };
+      editar_compra: {
+        Args: {
+          p_actor: Json;
+          p_cambios: Json;
+          p_compra: string;
+          p_motivo: string | null;
+          p_resumen?: string | null;
+          p_revision: number;
+        };
+        Returns: Json;
+      };
+      guardar_linea: {
+        Args: {
+          p_actor: Json;
+          p_compra: string;
+          p_linea: Json;
+          p_motivo: string | null;
+          p_resumen?: string | null;
+          p_revision: number;
+        };
+        Returns: Json;
+      };
+      quitar_linea: {
+        Args: {
+          p_actor: Json;
+          p_compra: string;
+          p_linea: string;
+          p_motivo: string | null;
+          p_resumen?: string | null;
+          p_revision: number;
+        };
+        Returns: Json;
+      };
+      confirmar_compra: {
+        Args: {
+          p_actor: Json;
+          p_compra: string;
+          p_excede_tope: Json;
+          p_justificacion: string | null;
+          p_repartos: Json;
+          p_resumen?: string | null;
+          p_revision: number;
         };
         Returns: Json;
       };

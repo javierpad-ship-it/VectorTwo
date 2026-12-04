@@ -41,6 +41,8 @@ export type ParametrosCompras = {
   hitosVencidos: boolean;
   q: string;
   importar: boolean;
+  /** Ficha 08g: `?nueva=1` abre «Nueva compra» (captura manual; los tres roles). */
+  nueva: boolean;
   /**
    * `?viaje=todos`: la lista ignora el viaje activo y muestra las compras de TODOS los viajes. Lo pone un enlace que debe cuadrar con un
    * conteo global (p. ej. «Ver sus compras» del proveedor). No cambia la preferencia del navegador: es solo de esta URL.
@@ -64,6 +66,7 @@ export const PARAMETROS_COMPRAS_VACIOS: ParametrosCompras = {
   hitosVencidos: false,
   q: "",
   importar: false,
+  nueva: false,
   todosLosViajes: false,
 };
 
@@ -100,6 +103,7 @@ export function leerParametrosCompras(get: (clave: string) => string | null): Pa
     hitosVencidos: get("hitos_vencidos") === "1",
     q: get("q") ?? "",
     importar: get("importar") === "1",
+    nueva: get("nueva") === "1",
     todosLosViajes: get("viaje") === "todos",
   };
 }
@@ -121,6 +125,7 @@ export function consultaCompras(p: ParametrosCompras): string {
   if (p.hitosVencidos) q.set("hitos_vencidos", "1");
   if (p.q.trim() !== "") q.set("q", p.q);
   if (p.importar) q.set("importar", "1");
+  if (p.nueva) q.set("nueva", "1");
   if (p.todosLosViajes) q.set("viaje", "todos");
   return q.toString();
 }

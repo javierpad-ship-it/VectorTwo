@@ -35,6 +35,18 @@ import {
   unidadesSinEmbarque,
 } from "./vista-agrupadores-compras";
 import { descripcionLinea, estadoCompra, estadoEntrega, TEXTO_AVISO_LINEA, TEXTO_AVISO_RECEPCION, unidadesConfirmables } from "./vista-compras";
+import { razonNoQuitar } from "./vista-captura";
+
+/**
+ * Ficha 08g (captura manual, `0.13.1`): las acciones de edición del detalle. Se muestran solo si la compra lo admite (`puede.editar`): admin y
+ * planner, cualquier compra no cancelada (con motivo si no es borrador); el comprador, solo sus borradores. Los diálogos son del panel.
+ */
+export type AccionesCaptura = {
+  onEditarCabecera: () => void;
+  onAgregarLinea: () => void;
+  onEditarLinea: (linea: LineaCompraApi, numeroLinea: number) => void;
+  onQuitarLinea: (linea: LineaCompraApi, numeroLinea: number) => void;
+};
 
 const ETIQUETA_ORIGEN_INGRESO: Record<OrigenRecepcion, string> = { manual: "Manual", sugerencia: "Sugerencia aceptada", importada: "Importada" };
 
@@ -62,9 +74,15 @@ export function DetalleCompra({
   onRecargar,
   hoy,
   fotos,
+  captura,
+  onConfirmarCompra,
 }: {
   compra: CompraApi;
   puedeEscribir: boolean;
+  /** Ficha 08g: editar cabecera y líneas (sin él, solo lectura). Los botones dependen además de `compra.puede.editar`. */
+  captura?: AccionesCaptura;
+  /** Ficha 08g: abre «Confirmar compra» (admin y planner, sobre un borrador con líneas: `compra.puede.confirmar`). */
+  onConfirmarCompra?: () => void;
   ocupado?: boolean;
   /** Ficha 08b-1b: se llama tras guardar la OC (los tres roles pueden). Sin él no hay botón «Registrar OC» / «Cambiar OC». */
   onOcGuardada?: (texto: string, avisos: AvisoOcApi[]) => void | Promise<void>;
@@ -92,6 +110,8 @@ export function DetalleCompra({
   const puedeRecibir = puedeEscribir && compra.puede.recibir;
   const puedeQuitar = puedeEscribir && compra.estado !== "cancelada";
   const cancelada = compra.cancelada_por;
+  const edita = captura !== undefined && compra.puede.editar ? captura : undefined;
+  const puedeConfirmar = puedeEscribir && compra.puede.confirmar && onConfirmarCompra !== undefined;
   return (
     <div className="space-y-5">
       <section className="rounded-xl border border-borde bg-superficie p-4 shadow-sm">
@@ -119,6 +139,16 @@ export function DetalleCompra({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Badge tono={estado.tono}>{estado.texto}</Badge>
+            {puedeConfirmar && (
+              <Button tamano="sm" onClick={onConfirmarCompra} disabled={ocupado}>
+                Confirmar compra
+              </Button>
+            )}
+            {edita && (
+              <Button variante="secundario" tamano="sm" onClick={edita.onEditarCabecera} disabled={ocupado}>
+                Editar cabecera
+              </Button>
+            )}
             {puedeEscribir && compra.puede.cancelar && (
               <Button variante="peligro" tamano="sm" onClick={onCancelar} disabled={ocupado}>
                 Cancelar compra
@@ -146,6 +176,15 @@ export function DetalleCompra({
             {compra.saldo_cerrado && " Los ingresos confirmados siguen valiendo y el saldo ya no se espera en el flujo."}
           </p>
         )}
+        {compra.estado === "borrador" && (
+          <p className="mt-4 rounded-md bg-neutro-suave px-3 py-2 text-sm text-tinta-suave">
+            {puedeEscribir
+              ? compra.puede.confirmar
+                ? "Borrador: no cuenta en el flujo hasta que lo confirmes."
+                : "Borrador: agrega al menos una línea para poder confirmarlo."
+              : "Borrador: no cuenta en el flujo. Pide al planner que la confirme."}
+          </p>
+        )}
         {compra.justificacion_exceso && (
           <p className="mt-3 rounded-md bg-marca-suave px-3 py-2 text-sm text-marca-oscura">Justificación del exceso al confirmar: {compra.justificacion_exceso}</p>
         )}
@@ -161,9 +200,16 @@ export function DetalleCompra({
       )}
 
       <div className="space-y-4">
-        <h3 className="text-sm font-semibold">Líneas ({compra.lineas.length})</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">Líneas ({compra.lineas.length})</h3>
+          {edita && (
+            <Button variante="secundario" tamano="sm" onClick={edita.onAgregarLinea} disabled={ocupado}>
+              + Agregar línea
+            </Button>
+          )}
+        </div>
         {compra.lineas.map((l, i) => (
-          <BloqueLinea key={l.id} linea={l} numero={i + 1} compra={compra} fotos={fotos} puedeRecibir={puedeRecibir} puedeQuitar={puedeQuitar} ocupado={ocupado} onConfirmarIngreso={onConfirmarIngreso} onQuitarIngreso={onQuitarIngreso} onAsignarEmbarque={onAsignarEmbarque} />
+          <BloqueLinea key={l.id} linea={l} numero={i + 1} compra={compra} fotos={fotos} puedeRecibir={puedeRecibir} puedeQuitar={puedeQuitar} ocupado={ocupado} edita={edita} onConfirmarIngreso={onConfirmarIngreso} onQuitarIngreso={onQuitarIngreso} onAsignarEmbarque={onAsignarEmbarque} />
         ))}
       </div>
 
@@ -248,6 +294,7 @@ function BloqueLinea({
   puedeRecibir,
   puedeQuitar,
   ocupado,
+  edita,
   onConfirmarIngreso,
   onQuitarIngreso,
   onAsignarEmbarque,
@@ -259,11 +306,13 @@ function BloqueLinea({
   puedeRecibir: boolean;
   puedeQuitar: boolean;
   ocupado: boolean;
+  edita?: AccionesCaptura;
   onAsignarEmbarque?: (entregas: EntregaSinEmbarqueApi[]) => void;
   onConfirmarIngreso: (linea: LineaCompraApi, numeroLinea: number, entrega: EntregaLineaApi | null) => void;
   onQuitarIngreso: (linea: LineaCompraApi, numeroLinea: number, recepcion: RecepcionLineaApi) => void;
 }) {
   const confirmables = unidadesConfirmables(l);
+  const razonQuitar = edita ? razonNoQuitar(l, compra) : null;
   const columnasEntregas: Columna<EntregaLineaApi>[] = [
     { clave: "mes", titulo: "Llega", render: (e) => <span className="whitespace-nowrap">{mesCorto(e.periodo)}</span> },
     { clave: "unidades", titulo: "Unidades", className: "text-right", render: (e) => <span className="font-mono tabular-nums">{unidades(e.unidades)}</span> },
@@ -389,7 +438,24 @@ function BloqueLinea({
             Confirmar ingreso
           </Button>
         )}
+        {edita && (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              tamano="sm"
+              variante="secundario"
+              disabled={ocupado || l.tipo === "barrer_mezcla"}
+              title={l.tipo === "barrer_mezcla" ? "Los lotes de varias marcas se editan desde M9a." : undefined}
+              onClick={() => edita.onEditarLinea(l, numero)}
+            >
+              Editar
+            </Button>
+            <Button tamano="sm" variante="peligro" disabled={ocupado || razonQuitar !== null} title={razonQuitar ?? undefined} onClick={() => edita.onQuitarLinea(l, numero)}>
+              Quitar
+            </Button>
+          </div>
+        )}
       </div>
+      {razonQuitar && <p className="text-xs text-tinta-suave">{razonQuitar}</p>}
 
       <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3 lg:grid-cols-6">
         <Dato titulo="Marca / agrupación" valor={l.marca ?? l.agrupacion_marca ?? "—"} />

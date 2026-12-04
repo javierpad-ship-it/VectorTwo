@@ -3,4 +3,4 @@
  * menú: comparar con lo que muestra Railway confirma que el deploy tomó el
  * último commit y no una build vieja en caché.
  */
-export const APP_VERSION = "0.22.4 · M8 f";
+export const APP_VERSION = "0.23.0 · M8 g";

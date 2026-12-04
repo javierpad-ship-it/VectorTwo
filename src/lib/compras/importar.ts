@@ -71,7 +71,8 @@ import { mensajeOcDeOtroProveedor, mensajeOcRepetida } from "./tipos-api";
  *  - CLAVE NATURAL: `clave_importacion = upper(trim(PROVEEDOR)) | upper(trim(REFERENCIA)) | LINEA` (no depende del orden del
  *    archivo: insertar o corregir una fila no duplica nada). La compra son las filas con el mismo `(PROVEEDOR, REFERENCIA)`.
  *  - CLASIFICACIÓN contra las compras NO canceladas: `nueva`, `igual` (misma `huella_importacion`: no hace nada) o `cambiada` (otro
- *    contenido: en `0.13.0` se omite con `cambiada_requiere_edicion`; desde `0.13.1` se aplicará como edición).
+ *    contenido: se omite con `cambiada_requiere_edicion` y se edita a mano en el detalle de la compra; la reimportación como edición
+ *    quedó fuera de 08g, §7).
  *  - Una línea de una compra cancelada no bloquea su clave: corregir un error es cancelar y reimportar.
  *  - `UNA_MARCA` sin reparto vigente → omisión `sin_reparto`. `VARIAS_MARCAS` → `tipo_no_disponible` (M9a; la hoja `MEZCLA` se
  *    acepta pero todavía no se lee).
@@ -689,8 +690,8 @@ export function previsualizarImportacionCompras(
         motivo: "cambiada_requiere_edicion",
         detalle:
           cambios.length > 0
-            ? `La línea ya existe en ${existente?.compra_numero ?? "otra compra"} con otro contenido (${cambios.join("; ")}). Edítala desde la compra.`
-            : `La línea ya existe en ${existente?.compra_numero ?? "otra compra"} con otro contenido. Edítala desde la compra.`,
+            ? `La línea ya existe en ${existente?.compra_numero ?? "otra compra"} con otro contenido (${cambios.join("; ")}). Edítala a mano en el detalle de ${existente?.compra_numero ?? "esa compra"}.`
+            : `La línea ya existe en ${existente?.compra_numero ?? "otra compra"} con otro contenido. Edítala a mano en el detalle de ${existente?.compra_numero ?? "esa compra"}.`,
       });
     } else {
       nuevas += 1;

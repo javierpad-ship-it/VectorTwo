@@ -60,7 +60,26 @@ export type CodigoErrorCompra =
   | "sin_cambios"
   | "oc_cambio"
   | "oc_repetida"
-  | "oc_invalida";
+  | "oc_invalida"
+  // Captura manual, edición y confirmación (08g, `0.13.1`): `POST /api/compras`, `PATCH /api/compras/[id]`, líneas y confirmar.
+  | "solo_borrador_propio"
+  | "sin_permiso"
+  | "motivo_requerido"
+  | "proveedor_inexistente"
+  | "linea_inactiva"
+  | "entregas_no_cuadran"
+  | "max_entregas"
+  | "entrega_antes_de_compra"
+  | "fecha_posterior_a_recepcion"
+  | "unidades_menores_que_recibidas"
+  | "saldo_cerrado"
+  | "entrega_asignada"
+  | "linea_con_recepciones"
+  | "ultima_linea"
+  | "ya_confirmada"
+  | "sin_lineas"
+  | "sin_reparto"
+  | "exceso_sin_justificar";
 
 /** Los que una función de escritura devuelve como `motivo` coinciden con el código de la API. */
 export const ESTADO_HTTP_ERROR_COMPRA: Record<CodigoErrorCompra, number> = {
@@ -79,6 +98,24 @@ export const ESTADO_HTTP_ERROR_COMPRA: Record<CodigoErrorCompra, number> = {
   oc_cambio: 409,
   oc_repetida: 409,
   oc_invalida: 400,
+  solo_borrador_propio: 403,
+  sin_permiso: 403,
+  motivo_requerido: 409,
+  proveedor_inexistente: 404,
+  linea_inactiva: 409,
+  entregas_no_cuadran: 409,
+  max_entregas: 409,
+  entrega_antes_de_compra: 409,
+  fecha_posterior_a_recepcion: 409,
+  unidades_menores_que_recibidas: 409,
+  saldo_cerrado: 409,
+  entrega_asignada: 409,
+  linea_con_recepciones: 409,
+  ultima_linea: 409,
+  ya_confirmada: 409,
+  sin_lineas: 409,
+  sin_reparto: 409,
+  exceso_sin_justificar: 409,
 };
 
 export const MENSAJE_ERROR_COMPRA: Record<CodigoErrorCompra, string> = {
@@ -97,6 +134,24 @@ export const MENSAJE_ERROR_COMPRA: Record<CodigoErrorCompra, string> = {
   oc_cambio: "Otra persona cambió la OC mientras editabas: vuelve a abrirla.",
   oc_repetida: "Esa OC ya está en otra compra de este proveedor. Una OC es de una sola compra.",
   oc_invalida: "La OC admite letras, números, guiones, barras, puntos, guiones bajos y espacios (hasta 40 caracteres).",
+  solo_borrador_propio: "Solo puedes cambiar tus propios borradores. Para esta compra, pide el cambio a un planner.",
+  sin_permiso: "Solo el planner o el administrador confirman compras.",
+  motivo_requerido: "Esta compra ya está confirmada: escribe el motivo del cambio.",
+  proveedor_inexistente: "No encontramos ese proveedor: elígelo de la lista o créalo.",
+  linea_inactiva: "Esa línea ya se quitó de la compra: recarga la pantalla.",
+  entregas_no_cuadran: "Las entregas no suman las unidades de la línea.",
+  max_entregas: "Una línea admite hasta 24 entregas.",
+  entrega_antes_de_compra: "Ninguna entrega puede ser de un mes anterior a la fecha de la compra.",
+  fecha_posterior_a_recepcion: "La fecha de compra no puede quedar después del mes de un ingreso ya registrado.",
+  unidades_menores_que_recibidas: "La línea no puede quedar con menos unidades que las ya recibidas.",
+  saldo_cerrado: "Esta compra ya cerró su saldo: no se cambian unidades ni entregas.",
+  entrega_asignada: "Esa entrega ya viaja en un embarque: no puede cambiar de mes ni bajar de lo asignado. Para moverla, usa el embarque.",
+  linea_con_recepciones: "Esa línea ya tiene ingresos registrados: no se puede quitar.",
+  ultima_linea: "Es la única línea de la compra: para dejarla sin líneas, cancela la compra.",
+  ya_confirmada: "Esa compra ya está confirmada.",
+  sin_lineas: "La compra no tiene líneas: agrega al menos una antes de confirmar.",
+  sin_reparto: "Alguna línea de lote no tiene reparto aprobado en Marcas al barrer: apruébalo o cámbiala a específica.",
+  exceso_sin_justificar: "Al confirmar, esta compra deja algún mes sobre el tope: escribe la justificación.",
 };
 
 /** `motivo` de `editar_oc_compra` → código de la API (el mismo texto; `no_editable` ya existe). */
@@ -304,6 +359,75 @@ export type EventoCompraApi = {
   resumen: string | null;
   usuario_nombre: string | null;
   created_at: string;
+};
+
+// ─── Captura manual, edición y confirmación (08g, `0.13.1`) ───
+//
+//   POST   /api/compras                              → RespuestaCrearCompraApi (201)
+//   PATCH  /api/compras/[id]                         → RespuestaEdicionApi
+//   POST   /api/compras/[id]/lineas                  → RespuestaEdicionApi (201, con `linea_id`)
+//   PATCH  /api/compras/[id]/lineas/[lineaId]        → RespuestaEdicionApi (con `linea_id`)
+//   DELETE /api/compras/[id]/lineas/[lineaId]?revision=&motivo=  → RespuestaEdicionApi (con `linea_id`)
+//   POST   /api/compras/[id]/confirmar               → CompraApi (confirmada)
+//   POST   /api/compras/[id]/confirmar?previsualizar=1 → VistaPreviaConfirmarApi (no escribe)
+
+/** Avisos que no bloquean al crear una compra o guardar una línea. */
+export type CodigoAvisoCaptura =
+  | "sin_reparto"
+  | "miembro_resuelto"
+  | "directo_con_regla"
+  | "directo_sin_regla"
+  | "entrega_pasada"
+  | "viaje_no_asignado"
+  | "exceso_no_evaluado";
+
+/** `linea`: índice (desde 0) de la línea en el cuerpo de `POST /api/compras`; en las rutas de una línea, 0; `null` si es de la compra. */
+export type AvisoCapturaApi = { aviso: CodigoAvisoCaptura; linea: number | null; detalle?: string };
+
+/** Una fila y un mes que la compra deja con MÁS exceso (stock sobre el tope de `imi_max`). `fila`: «HOMBRE · URBANO · DENIM × RECONOCIDO». */
+export type ExcesoFilaApi = { linea_id: string; fila: string; periodo: Mes; imi: number; exceso: number };
+
+/** `POST /api/compras/[id]/confirmar?previsualizar=1`: lo que pasaría al confirmar, sin escribir. */
+export type VistaPreviaConfirmarApi = {
+  /** Vacío si no sube el exceso de ningún mes (o si no se pudo evaluar). Con filas, confirmar exige `justificacion_exceso`. */
+  excede_tope: ExcesoFilaApi[];
+  /** `false` si no hay proyección cerrada para el flujo: se confirma igual, sin justificación (aviso `exceso_no_evaluado`). */
+  exceso_evaluado: boolean;
+  /** Líneas de lote sin reparto aprobado hoy: con alguna, confirmar responde `409 sin_reparto`. */
+  sin_reparto: { linea_id: string; marca: string }[];
+  /** Lotes que se repartirán con otra versión que la guardada en el borrador (`de` nulo: el borrador no tenía reparto). */
+  reparto_actualizado: { linea_id: string; de: number | null; a: number }[];
+  avisos: AvisoCapturaApi[];
+  /** Unidades y meses que entran al flujo al confirmar (para «entra al flujo: 1 200 u entre nov-2026 y ene-2027»). */
+  unidades: number;
+  llegadas: { desde: Mes; hasta: Mes } | null;
+};
+
+/** Avisos de una edición (08 §7 y 08g §3.2). `clave_otro_proveedor`: se cambió el proveedor de una compra con líneas importadas. */
+export type AvisoEdicion = "vuelve_a_confirmada" | "reparto_actualizado" | "recepciones_reclasificadas" | "moneda_sin_conversion" | "clave_otro_proveedor";
+
+export type RespuestaEdicionApi = {
+  compra: CompraApi;
+  avisos_edicion: AvisoEdicion[];
+  detalle_avisos: { recepciones_reclasificadas?: { periodo: Mes; unidades: number }[]; reparto_actualizado?: { de: number | null; a: number } };
+  /** Avisos de la línea guardada (`sin_reparto`, `miembro_resuelto`, `entrega_pasada`, `directo_*`). Vacío en la cabecera. */
+  avisos: AvisoCapturaApi[];
+  /** La línea agregada, editada o quitada (rutas de líneas). */
+  linea_id?: string;
+};
+
+/** `POST /api/compras` (201). */
+export type RespuestaCrearCompraApi = { compra: CompraApi; avisos: AvisoCapturaApi[] };
+
+/**
+ * Datos extra de los errores de la captura (`{ error, codigo, ...}`): `detalle.linea` (índice) en un rechazo de regla 15 de `POST /api/compras`;
+ * `compra` (número) en `oc_repetida`; `detalle = { periodo, asignadas, embarque }` en `entrega_asignada`; `sin_reparto` y `excede_tope` en confirmar.
+ */
+export type DetalleErrorCapturaApi = {
+  detalle?: { linea?: number; periodo?: Mes; asignadas?: number; embarque?: string | null };
+  compra?: string;
+  sin_reparto?: { linea_id: string; marca: string }[];
+  excede_tope?: ExcesoFilaApi[];
 };
 
 // ─── Proveedores ───
