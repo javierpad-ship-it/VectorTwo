@@ -236,8 +236,10 @@ describe("pestaña «Por cerrar» (§5.2): pestaña, URL, filtros y cabecera", (
     expect(textoNoVencido({ mes: "2027-01", unidades: 200, paquetes: [] })).toBe("200 u llegan ene-2027: no se cierran");
     expect(listaMeses(["2026-11", "2026-10", "2026-11"])).toBe("oct-2026 y nov-2026");
     expect(listaMeses(["2026-09", "2026-10", "2026-11"])).toBe("set-2026, oct-2026 y nov-2026");
-    expect(avisosLlegada(grupo261102())).toHaveLength(2);
-    expect(avisosLlegada(grupo261101())).toHaveLength(0);
+    expect(avisosLlegada(grupo261102())).toHaveLength(1);
+    // I2: un borrador asignado no se cierra y, mientras siga en el embarque, este no pasa a Recibido.
+    expect(avisosLlegada(grupo261101())).toEqual(["1 compra en borrador: no se cierra y, mientras siga en el embarque, este no pasa a Recibido."]);
+    expect(avisosLlegada({ estimado: false, desalineadas: 0, borradores_excluidos: 2 })).toEqual(["2 compras en borrador: no se cierran y, mientras sigan en el embarque, este no pasa a Recibido."]);
   });
 
   it("08f §2 cumplido: la tarjeta «Sin embarque» dice cuántas compras tienen ingreso vencido (el número de la API, no las unidades)", () => {
@@ -304,6 +306,15 @@ describe("cerrar: selección, cuerpos y vista previa (§5.3)", () => {
     for (const t of ["Cerrar 3 llegadas · 850 u, a tu nombre.", "<strong>No mueve stock</strong>", "pasa a Recibido", "sigue En tránsito (T2, 200 u, llega en ene-2027 y no se cierra)", "Nota (opcional)", "Cerrar sin mover stock", "1 compra en borrador", "Si algo no llegó, cancela y reprográmalo antes"]) expect(h, t).toContain(t);
     const t1 = html(createElement(DialogoCerrarLlegadas, { grupos: [], vista: vistaCerrarT1(), onCerrado: noop, onCerrar: noop, onDatosCambiaron: noop, onRecargar: noop }));
     expect(t1).toContain("queda con ingreso propio el 20-nov-2026");
+  });
+
+  it("I2: un embarque que no pasa a Recibido por sus borradores lo dice en la vista previa", () => {
+    const base = vistaCerrarBloque();
+    const aviso = "El embarque sigue planificado porque tiene la compra borrador C-000099: confírmala o quítala del embarque para que pase a Recibido.";
+    const v = { ...base, grupos: [{ ...base.grupos[0], borradores_excluidos: 1, estado_embarque_despues: null, aviso_estado: aviso }] };
+    expect(lineaVistaCerrar(v.grupos[0])).toBe("Embarque 261102 · 250 u (estimado) · sigue Planificado");
+    const h = html(createElement(DialogoCerrarLlegadas, { grupos: [], vista: v, onCerrado: noop, onCerrar: noop, onDatosCambiaron: noop, onRecargar: noop }));
+    expect(h).toContain(`Embarque 261102: ${aviso}`);
   });
 });
 
@@ -410,6 +421,47 @@ describe("errores de la API", () => {
     for (const c of ["periodo_cambio", "plan_cambio", "compra_cambio", "agrupador_cambio"]) expect(reaccionError(c), c).toBe("recargar");
     for (const c of ["sin_vencido", "no_vencida", "ya_revertido", "recepcion_de_cierre", "entrega_con_cierre", "mes_cerrado_usar_cierre", "conflicto_reintentar"]) expect(reaccionError(c), c).toBe("ofrecer");
     for (const c of ["sigue_vencida", "llegada_antes_de_compra", null]) expect(reaccionError(c), String(c)).toBe("mostrar");
+    // B1: corregida la fecha de la compra en Registro, «Recargar» trae la llegada ya cerrable.
+    for (const c of ["fecha_compra_posterior", "recepcion_antes_de_compra"]) expect(reaccionError(c), c).toBe("ofrecer");
+  });
+});
+
+describe("B1: una llegada con compra de fecha posterior al mes en que llegó no se cierra desde «Por cerrar»", () => {
+  const TEXTO = "La compra C-000031 tiene fecha 01-dic-2026, posterior al mes en que llegó (nov-2026): corrige la fecha de compra (Registro › compra › Editar cabecera) y vuelve a cerrar.";
+  const bloqueo = (id: string, numero: string) => ({ motivo: "fecha_compra_posterior" as const, texto: TEXTO, compras: [{ id, numero, fecha_compra: "2026-12-01", mes_llegada: "2026-11" }] });
+  const bloqueado = (): GrupoLlegadaApi => {
+    const g = grupo261101();
+    return { ...g, bloqueo_cierre: bloqueo(ID_LLEGADAS.c31, "C-000031"), paquetes: g.paquetes.map((p) => ({ ...p, bloqueo_cierre: bloqueo(ID_LLEGADAS.c31, "C-000031") })) };
+  };
+
+  it("el embarque: el aviso con el enlace a la compra en vez de [Cerrar] y de la casilla; Reprogramar sigue (también por paquete)", () => {
+    const g = bloqueado();
+    if (g.tipo !== "embarque") throw new Error("embarque");
+    const h = html(createElement(PieEmbarque, { g, puedeCerrar: true, marcado: false, onMarcar: noop, abierto: true, onAbrir: noop, ocupado: false, pidiendo: null, onCerrar: noop, onReprogramar: noop }));
+    expect(h).toContain(TEXTO);
+    expect(h).toContain(`href="/compras/registro?compra=${ID_LLEGADAS.c31}"`);
+    expect(h).toContain("Abrir C-000031");
+    expect(h).not.toContain(">Cerrar<");
+    expect(h).not.toContain("Cerrar paquete");
+    expect(h).not.toContain('type="checkbox"');
+    expect(h).toContain(">Reprogramar<");
+    expect(h).toContain("Reprogramar paquete");
+  });
+
+  it("la compra sin embarque: igual (aviso, enlace, Reprogramar; sin Cerrar ni casilla)", () => {
+    const c = html(createElement(TarjetaCompraLlegada, { g: { ...grupoC52(), bloqueo_cierre: bloqueo(ID_LLEGADAS.c52, "C-000052") }, puedeCerrar: true, marcado: true, onMarcar: noop, ocupado: false, cerrando: false, onCerrar: noop, onReprogramar: noop }));
+    expect(c).toContain("Abrir C-000052");
+    expect(c).toContain("Registro › compra › Editar cabecera");
+    expect(c).not.toContain(">Cerrar<");
+    expect(c).not.toContain('type="checkbox"');
+    expect(c).toContain(">Reprogramar<");
+  });
+
+  it("un grupo bloqueado no entra en «Cerrar seleccionados» aunque siguiera marcado de antes", () => {
+    const grupos = [bloqueado(), grupo261102(), grupoC52()];
+    const r = resumenSeleccion(grupos, new Set(grupos.map(claveGrupo)));
+    expect([r.n, r.unidades]).toEqual([2, 550]);
+    expect(r.grupos.map((g) => g.id)).toEqual([ID_LLEGADAS.e261102, ID_LLEGADAS.c52]);
   });
 });
 

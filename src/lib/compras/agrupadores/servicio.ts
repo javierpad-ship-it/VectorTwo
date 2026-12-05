@@ -116,8 +116,10 @@ import {
   rotuloEmbarque,
   rotuloPaquete,
   sigueVencidaTras,
+  textoFechaCompraPosterior,
   totalesDe as totalesLlegadas,
   type AsignacionLlegada,
+  type BloqueoFechaCompra,
   type CompraLlegada,
   type EmbarqueLlegada,
   type EntradaLlegadas,
@@ -162,7 +164,9 @@ import { esAsignable, esMio, responsableEfectivo, type ResponsableCalculado } fr
 import {
   ESTADO_HTTP_ERROR_AGRUPADOR,
   MENSAJE_ERROR_AGRUPADOR,
+  TEXTO_FECHA_COMPRA_POSTERIOR,
   type AsignableApi,
+  type BloqueoCierreApi,
   type AsignacionApi,
   type AvisoDetalleApi,
   type CierreDetalleApi,
@@ -255,6 +259,8 @@ const MOTIVOS_DE_VALIDACION: Readonly<Record<string, string>> = {
 
 /** Motivos en que el detalle del plan puro («Solo hay 120 u sin asignar en esta entrega.») ayuda a la persona. */
 const MOTIVOS_CON_DETALLE: ReadonlySet<string> = new Set(["excede_entrega", "max_entregas", "reparto_sin_vector", "compra_no_asignable", "saldo_cerrado", "sin_pendientes", "sin_vencido", "sigue_vencida", "no_vencida"]);
+/** Motivos cuyo detalle ya es el mensaje completo (nombra la compra y dice qué hacer): reemplaza al texto general en vez de sumarse. */
+const MOTIVOS_DETALLE_COMPLETO: ReadonlySet<string> = new Set(["fecha_compra_posterior"]);
 
 const esCodigoConocido = (m: string): m is CodigoErrorAgrupador => Object.hasOwn(ESTADO_HTTP_ERROR_AGRUPADOR, m);
 
@@ -264,7 +270,8 @@ export function respuestaDeMotivo(motivo: unknown, detalle?: string): NextRespon
   const codigo = m === "clave_existente" ? "vuelve_a_previsualizar" : m;
   if (esCodigoConocido(codigo)) {
     const base = MENSAJE_ERROR_AGRUPADOR[codigo];
-    return errorConCodigo(detalle && MOTIVOS_CON_DETALLE.has(codigo) ? `${base} ${detalle}` : base, ESTADO_HTTP_ERROR_AGRUPADOR[codigo], codigo);
+    const mensaje = detalle && MOTIVOS_DETALLE_COMPLETO.has(codigo) ? detalle : detalle && MOTIVOS_CON_DETALLE.has(codigo) ? `${base} ${detalle}` : base;
+    return errorConCodigo(mensaje, ESTADO_HTTP_ERROR_AGRUPADOR[codigo], codigo);
   }
   if (Object.hasOwn(MOTIVOS_DE_VALIDACION, m)) return errorConCodigo(MOTIVOS_DE_VALIDACION[m], 400, m);
   console.error("agrupadores: motivo desconocido de una función de la base:", m);
@@ -1728,6 +1735,7 @@ function grupoLlegadaApi(ix: Ix, g: LlegadaEmbarque | LlegadaCompra): GrupoLlega
       lineas: g.lineas,
       entregas: g.entregas.map((x) => ({ linea_id: x.linea_id, entrega_id: x.entrega_id, periodo: x.periodo, unidades: x.pendiente })),
       estimado: g.estimado,
+      bloqueo_cierre: bloqueoCierreApi(g.bloqueos),
     };
   }
   const e = ix.embarque.get(g.embarque.id);
@@ -1748,6 +1756,7 @@ function grupoLlegadaApi(ix: Ix, g: LlegadaEmbarque | LlegadaCompra): GrupoLlega
       desalineadas: p.desalineadas,
       fija_paquete: p.paquete && !p.paquete.ingreso_propio ? fechaFijadaPaquete(g.embarque) : null,
       estado_embarque_despues: p.recepciones.length === 0 ? null : estadoTrasCerrar(g, p.recepciones),
+      bloqueo_cierre: bloqueoCierreApi(p.bloqueos),
     })),
     no_vencido: g.no_vencido,
     compras: g.compras,
@@ -1755,7 +1764,15 @@ function grupoLlegadaApi(ix: Ix, g: LlegadaEmbarque | LlegadaCompra): GrupoLlega
     borradores_excluidos: g.borradores_excluidos,
     desalineadas: g.desalineadas,
     estado_embarque_despues: g.recepciones.length === 0 ? null : estadoTrasCerrar(g, g.recepciones),
+    bloqueo_cierre: bloqueoCierreApi(g.bloqueos),
   };
+}
+
+/** B1: el aviso de una llegada que no se puede cerrar porque alguna compra tiene fecha posterior al mes en que llegó (`null` = se puede). */
+function bloqueoCierreApi(bloqueos: readonly BloqueoFechaCompra[]): BloqueoCierreApi | null {
+  const texto = textoFechaCompraPosterior(bloqueos);
+  if (texto === null) return null;
+  return { motivo: "fecha_compra_posterior", texto, compras: bloqueos.map((b) => ({ id: b.compra_id, numero: b.numero, fecha_compra: b.fecha_compra, mes_llegada: b.mes_llegada })) };
 }
 
 const estadoEmbarqueONulo = (v: string | null): EstadoEmbarque | null => ESTADOS_EMBARQUE.find((x) => x === v) ?? null;
@@ -1861,11 +1878,13 @@ const MENSAJES_CERRAR: Partial<Record<CodigoErrorAgrupador, string>> = {
   no_editable: "Una de las compras está cancelada o el paquete ya no está abierto: recarga la lista.",
   no_pertenece: "Lo que ibas a cerrar cambió mientras lo mirabas: recarga la lista.",
   excede_pendiente: "Lo pendiente cambió desde la vista previa (alguien registró un ingreso): recarga la lista.",
-  recepcion_antes_de_compra: "Una entrega vencida es de un mes anterior a su compra: reprográmala o corrige la compra antes de cerrarla.",
+  // B1: la mercadería ya está en el stock de ese mes; reprogramarla la contaría dos veces. Se corrige la fecha de la compra.
+  recepcion_antes_de_compra: TEXTO_FECHA_COMPRA_POSTERIOR,
 };
 const MENSAJES_DESHACER: Partial<Record<CodigoErrorAgrupador, string>> = {
   saldo_cerrado: "Una de las compras de este cierre se canceló después (saldo cerrado): deshacerlo convertiría lo cerrado en cancelado.",
-  no_editable: "Una de las compras de este cierre está cancelada: no se puede deshacer.",
+  // 0051 (M2): también si el embarque o el paquete del cierre está cancelado.
+  no_editable: "Una de las compras de este cierre, su embarque o su paquete está cancelado: no se puede deshacer.",
   no_encontrado: "No encontramos ese cierre.",
 };
 const MENSAJES_REPROGRAMAR: Partial<Record<CodigoErrorAgrupador, string>> = {

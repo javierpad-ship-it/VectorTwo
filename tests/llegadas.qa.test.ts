@@ -122,6 +122,38 @@ describe("C: asignación con mes de ingreso > k' y entrega ≤ k' (el flujo la e
     const alineada = { ...ctx, entregas: ctx.entregas.map((e) => (e.id === ID.e40Oct ? { ...e, periodo: "2026-12" } : e)) };
     expect(embarqueDe(llegadasVencidas(entradaDe(alineada)).grupos, ID.e261102)).toBeUndefined();
   });
+  /** El caso inverso (M1, «manda la entrega»): T2 de 261101 ingresa en nov (≤ k') pero su entrega sigue en ene-2027. */
+  const ctxInverso = (): ContextoMovimiento => {
+    const ctx = ctxEjemplo();
+    return { ...ctx, paquetes: ctx.paquetes.map((p) => (p.id === ID.t2 ? { ...p, fecha_ingreso_estimada: "2026-11-25", periodo_ingreso: "2026-11" } : p)) };
+  };
+
+  it("M1: con ingreso ≤ k' y entrega > k' NO vence (la base respondería no_vencida): fuera del vencido, de la insignia y del plan", () => {
+    for (const k of ["2026-09", "2026-10", "2026-11", "2027-01"]) {
+      const entrada = entradaDe(ctxInverso(), k);
+      const ll = llegadasVencidas(entrada);
+      for (const x of entrada.embarques) {
+        const ingreso = ingresoDeEmbarque({ estado: x.embarque.estado, periodo_llegada: x.embarque.mes, fecha_llegada_estimada: x.embarque.fecha_llegada_estimada }, x.asignaciones, { k_prima: k, hoy: "2026-12-04" });
+        expect(embarqueDe(ll.grupos, x.embarque.id) !== undefined, `${x.embarque.codigo} con k' ${k}`).toBe(ingreso.estado === "ingreso_vencido");
+      }
+    }
+    const entrada = entradaDe(ctxInverso());
+    const g = embarqueDe(llegadasVencidas(entrada).grupos, ID.e261101) as LlegadaEmbarque;
+    expect(g).toMatchObject({ vencido: 300, desalineadas: 0, no_vencido: [{ mes: "2027-01", unidades: 200, paquetes: ["T2"] }] });
+    // Ninguna recepción de cierre de T2: todas en una entrega ≤ k'.
+    expect(g.recepciones.every((r) => r.periodo <= K_PRIMA_EJEMPLO && r.asignacion_id !== ID.aT2)).toBe(true);
+    const plan = planCerrar({ grupos: [{ tipo: "embarque", embarque_id: ID.e261101, revision: 1 }] }, entrada);
+    expect(plan).toMatchObject({ ok: true, unidades: 300 });
+    // El paquete solo: nada vencido (no un no_vencida de la base).
+    expect(planCerrar({ grupos: [{ tipo: "paquete", paquete_id: ID.t2, revision_embarque: 1 }] }, entrada)).toMatchObject({ ok: false, motivo: "sin_vencido" });
+  });
+
+  it("QA H1 + M1: reprogramar el embarque no exige mover lo que no vence (T2 con ingreso propio en nov y entrega en ene)", () => {
+    const entrada = entradaDe(ctxInverso());
+    const g = embarqueDe(llegadasVencidas(entrada).grupos, ID.e261101) as LlegadaEmbarque;
+    const asignaciones = entrada.embarques.find((x) => x.embarque.id === ID.e261101)?.asignaciones ?? [];
+    expect(sigueVencidaTras(g, asignaciones, { fecha_ingreso_stock: "2026-12-05", paquetes: [] }, K_PRIMA_EJEMPLO)).toBeNull();
+  });
 });
 
 // ─── D ───

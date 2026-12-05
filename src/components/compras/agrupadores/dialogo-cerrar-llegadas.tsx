@@ -51,7 +51,11 @@ export function DialogoCerrarLlegadas({
   }
 
   const ofrecerRecarga = accion.error !== null && reaccionError(accion.error.codigo) === "ofrecer";
-  const avisos = vista.grupos.flatMap((g) => avisosLlegada({ estimado: false, desalineadas: 0, borradores_excluidos: g.borradores_excluidos }).map((a) => `${g.rotulo}: ${a}`));
+  const avisos = vista.grupos.flatMap((g) => [
+    ...avisosLlegada({ estimado: false, desalineadas: 0, borradores_excluidos: g.borradores_excluidos }).map((a) => `${g.rotulo}: ${a}`),
+    // I2: por qué un embarque sin nada más por ingresar no pasa a Recibido (tiene compras en borrador asignadas).
+    ...(g.aviso_estado ? [`${g.rotulo}: ${g.aviso_estado}`] : []),
+  ]);
   const fijados = vista.grupos.map(textoFijaPaquete).filter((t): t is string => t !== null);
 
   return (

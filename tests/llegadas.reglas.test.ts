@@ -10,6 +10,7 @@ import {
   planCerrar,
   primerDiaAbierto,
   sigueVencidaTras,
+  textoFechaCompraPosterior,
   type LlegadaCompra,
   type LlegadaEmbarque,
 } from "@/lib/compras/agrupadores/llegadas";
@@ -82,26 +83,140 @@ describe("R-1 y R-2: vencido respecto de k', por grupos, coherente con la insign
   });
 
   it("R-20: un borrador asignado no cuenta en el vencido; se informa como borradores_excluidos", () => {
-    const ctx = ctxEjemplo();
-    const borrador = { ...ctx.compras[1], id: "c2000000-0000-4000-8000-000000000001", numero: "C-000099", estado: "borrador" as const };
-    const l = { ...ctx.lineas[1], id: "d2000000-0000-4000-8000-000000000001", compra_id: borrador.id, unidades: 50, unidades_recibidas: 0 };
-    const e = { id: "a2000000-0000-4000-8000-000000000001", linea_id: l.id, periodo: "2026-10", unidades: 50, origen: "manual" as const };
-    const a = { id: "b2000000-0000-4000-8000-000000000001", entrega_id: e.id, embarque_id: ID.e261102, paquete_id: null, unidades: 50 };
-    const g = embarqueDe(llegadasVencidas(entradaDe({ ...ctx, compras: [...ctx.compras, borrador], lineas: [...ctx.lineas, l], entregas: [...ctx.entregas, e], asignaciones: [...ctx.asignaciones, a] })).grupos, ID.e261102);
-    expect(g).toMatchObject({ vencido: 250, borradores_excluidos: 1 });
-    expect(g?.compras_del_embarque.map((c) => c.id).sort()).toEqual([ID.c40, borrador.id].sort());
-    // El borrador no impide que pase a recibido.
-    expect(g && estadoTrasCerrar(g, g.recepciones)).toBe("recibido");
+    const g = embarqueDe(llegadasVencidas(entradaDe(conBorrador(ctxEjemplo()))).grupos, ID.e261102);
+    expect(g).toMatchObject({ vencido: 250, borradores_excluidos: 1, borradores_del_embarque: [{ id: BORRADOR.compra, numero: "C-000099" }] });
+    expect(g?.compras_del_embarque.map((c) => c.id).sort()).toEqual([ID.c40, BORRADOR.compra].sort());
   });
 
-  it("una asignación desalineada (mes de destino ≤ k' pero entrega posterior) cuenta para la insignia y no se cierra", () => {
+  it("M1: una asignación desalineada con ingreso ≤ k' y entrega posterior NO vence (manda la entrega): ni en la lista ni en la insignia", () => {
     const ctx = ctxEjemplo();
     const desalineado = { ...ctx, entregas: ctx.entregas.map((e) => (e.id === ID.e40Oct ? { ...e, periodo: "2026-12" } : e)) };
-    const g = embarqueDe(llegadasVencidas(entradaDe(desalineado)).grupos, ID.e261102);
-    // La heredada de 150 sigue descontando por FIFO: 250 vencidas que no se pueden cerrar.
-    expect(g).toMatchObject({ vencido: 250, desalineadas: 1, recepciones: [] });
-    const plan = planCerrar({ grupos: [{ tipo: "embarque", embarque_id: ID.e261102, revision: 1 }] }, entradaDe(desalineado));
-    expect(plan).toMatchObject({ ok: false, motivo: "sin_vencido" });
+    const entrada = entradaDe(desalineado);
+    expect(embarqueDe(llegadasVencidas(entrada).grupos, ID.e261102)).toBeUndefined();
+    const x = entrada.embarques.find((e) => e.embarque.id === ID.e261102);
+    const ingreso = x && ingresoDeEmbarque({ estado: x.embarque.estado, periodo_llegada: x.embarque.mes, fecha_llegada_estimada: x.embarque.fecha_llegada_estimada }, x.asignaciones, { k_prima: K_PRIMA_EJEMPLO, hoy: "2026-12-04" });
+    // El desglose por mes de ingreso sigue diciendo oct; la insignia no es «Ingreso vencido» (Ingreso CD 15-oct < hoy: «Retrasado»).
+    expect(ingreso).toMatchObject({ estado: "retrasado", por_mes: [{ mes: "2026-10", unidades: 250 }] });
+    // `cerrar_llegadas` exigiría entrega ≤ k': el plan no la propone (sin_vencido, no un no_vencida de la base).
+    expect(planCerrar({ grupos: [{ tipo: "embarque", embarque_id: ID.e261102, revision: 1 }] }, entrada)).toMatchObject({ ok: false, motivo: "sin_vencido" });
+  });
+
+  it("M1: lo no vencido de un embarque con algo vencido se rotula con el mes de su entrega (el que espera el flujo)", () => {
+    const ctx = ctxEjemplo();
+    // T2 ingresa en nov (≤ k') pero su entrega sigue en ene-2027: no vence y figura como «T2 llega ene-2027».
+    const t2Nov = { ...ctx, paquetes: ctx.paquetes.map((p) => (p.id === ID.t2 ? { ...p, fecha_ingreso_estimada: "2026-11-25", periodo_ingreso: "2026-11" } : p)) };
+    const g = embarqueDe(llegadasVencidas(entradaDe(t2Nov)).grupos, ID.e261101);
+    expect(g).toMatchObject({ vencido: 300, meses: ["2026-11"], desalineadas: 0, no_vencido: [{ mes: "2027-01", unidades: 200, paquetes: ["T2"] }] });
+    expect(g?.partes.map((p) => p.paquete?.codigo ?? "Sin paquete")).toEqual(["Sin paquete", "T1"]);
+  });
+});
+
+/** C-000099 en BORRADOR con 50 u de oct asignadas a 261102 (además de C-000040). */
+const BORRADOR = { compra: "c2000000-0000-4000-8000-000000000001", linea: "d2000000-0000-4000-8000-000000000001", entrega: "a2000000-0000-4000-8000-000000000001", asignacion: "b2000000-0000-4000-8000-000000000001" };
+function conBorrador(ctx: ContextoMovimiento, embarqueId: string = ID.e261102, periodo = "2026-10"): ContextoMovimiento {
+  const borrador = { ...ctx.compras[1], id: BORRADOR.compra, numero: "C-000099", estado: "borrador" as const };
+  const l = { ...ctx.lineas[1], id: BORRADOR.linea, compra_id: borrador.id, unidades: 50, unidades_recibidas: 0 };
+  const e = { id: BORRADOR.entrega, linea_id: l.id, periodo, unidades: 50, origen: "manual" as const };
+  const a = { id: BORRADOR.asignacion, entrega_id: e.id, embarque_id: embarqueId, paquete_id: null, unidades: 50 };
+  return { ...ctx, compras: [...ctx.compras, borrador], lineas: [...ctx.lineas, l], entregas: [...ctx.entregas, e], asignaciones: [...ctx.asignaciones, a] };
+}
+
+describe("I2: un embarque con asignaciones de compras en borrador no pasa a «Recibido» al cerrarlo", () => {
+  it("261102 sin el borrador pasa a recibido; con él (vencido o de un mes futuro) queda en su estado y la vista previa lo dice", () => {
+    expect(ok(planCerrar({ grupos: [{ tipo: "embarque", embarque_id: ID.e261102, revision: 1 }] }, entradaDe(ctxEjemplo()))).grupos[0]).toMatchObject({ estado_embarque_despues: "recibido", aviso_estado: null });
+    for (const periodo of ["2026-10", "2027-02"]) {
+      const entrada = entradaDe(conBorrador(ctxEjemplo(), ID.e261102, periodo));
+      const g = embarqueDe(llegadasVencidas(entrada).grupos, ID.e261102) as LlegadaEmbarque;
+      expect(estadoTrasCerrar(g, g.recepciones), periodo).toBeNull();
+      const r = ok(planCerrar({ grupos: [{ tipo: "embarque", embarque_id: ID.e261102, revision: 1 }] }, entrada));
+      // Se cierra lo de C-000040 igual; el embarque no cambia de estado (ni en el plan para la base).
+      expect(r.plan.grupos[0]).toMatchObject({ unidades: 250, estado_embarque_despues: null });
+      expect(r.grupos[0]).toMatchObject({ estado_embarque: "planificado", estado_embarque_despues: null });
+      expect(r.grupos[0].aviso_estado).toBe("El embarque sigue planificado porque tiene la compra borrador C-000099: confírmala o quítala del embarque para que pase a Recibido.");
+    }
+  });
+
+  it("en tránsito y por paquete: cerrar el último paquete vencido tampoco lo pasa a recibido con un borrador asignado", () => {
+    const ctx = ctxEjemplo();
+    // 261101 sin T2 (ene): cerrar T1 y lo directo lo dejaría sin pendiente.
+    const sinT2 = { ...ctx, asignaciones: ctx.asignaciones.filter((a) => a.id !== ID.aT2) };
+    expect(ok(planCerrar({ grupos: [{ tipo: "embarque", embarque_id: ID.e261101, revision: 1 }] }, entradaDe(sinT2))).grupos[0]).toMatchObject({ estado_embarque_despues: "recibido" });
+    const r = ok(planCerrar({ grupos: [{ tipo: "embarque", embarque_id: ID.e261101, revision: 1 }] }, entradaDe(conBorrador(sinT2, ID.e261101, "2027-03"))));
+    expect(r.grupos[0]).toMatchObject({ estado_embarque: "en_transito", estado_embarque_despues: null });
+    expect(r.grupos[0].aviso_estado).toContain("El embarque sigue en tránsito porque tiene la compra borrador C-000099");
+    // Sin el embarque completo (queda lo directo), el paquete solo no habría pasado a recibido: no hay aviso.
+    const t1 = ok(planCerrar({ grupos: [{ tipo: "paquete", paquete_id: ID.t1, revision_embarque: 1 }] }, entradaDe(conBorrador(sinT2, ID.e261101, "2027-03"))));
+    expect(t1.grupos[0]).toMatchObject({ estado_embarque_despues: null, aviso_estado: null });
+  });
+
+  it("un embarque vencido sin nada por ingresar pero con un borrador asignado no es «vacío»: no se marca recibido", () => {
+    const ctx = ctxEjemplo();
+    const vacio = { ...ctx.embarques[1], id: "e2000000-0000-4000-8000-000000000009", codigo: "260301", fecha_llegada_estimada: "2026-03-10", periodo_llegada: "2026-03", estado: "planificado" as const };
+    const base = { ...ctx, embarques: [...ctx.embarques, vacio] };
+    expect(llegadasVencidas(entradaDe(base)).vacios.map((v) => v.embarque.codigo)).toEqual(["260301"]);
+    const entrada = entradaDe(conBorrador(base, vacio.id, "2026-03"));
+    expect(llegadasVencidas(entrada).vacios).toEqual([]);
+    const r = planCerrar({ grupos: [{ tipo: "embarque", embarque_id: vacio.id, revision: 1 }] }, entrada);
+    expect(r).toMatchObject({ ok: false, motivo: "sin_vencido" });
+    expect(!r.ok && r.detalle).toContain("tiene la compra borrador C-000099");
+  });
+});
+
+describe("B1: compra con fecha posterior al mes en que llegó (carga inicial)", () => {
+  /** C-000031 con fecha 01-dic-2026 y su entrega vencida en nov-2026; C-000052 con fecha 15-nov (su entrega de oct queda antes). */
+  const ctxB1 = (): ContextoMovimiento => {
+    const ctx = ctxEjemplo();
+    return { ...ctx, compras: ctx.compras.map((c) => (c.id === ID.c31 ? { ...c, fecha_compra: "2026-12-01", numero: "C-000082" } : c.id === ID.c52 ? { ...c, fecha_compra: "2026-11-15" } : c)) };
+  };
+  const TEXTO_82 = "La compra C-000082 tiene fecha 01-dic-2026, posterior al mes en que llegó (nov-2026): corrige la fecha de compra (Registro › compra › Editar cabecera) y vuelve a cerrar.";
+
+  it("sigue en «Por cerrar» (vencida) pero marcada: el embarque, su paquete y la compra suelta traen el bloqueo", () => {
+    const ll = llegadasVencidas(entradaDe(ctxB1()));
+    expect(ll.totales).toEqual({ llegadas: 3, embarques: 2, compras: 1, unidades: 850 });
+    const e1 = embarqueDe(ll.grupos, ID.e261101);
+    expect(e1?.bloqueos).toEqual([{ compra_id: ID.c31, numero: "C-000082", fecha_compra: "2026-12-01", mes_llegada: "2026-11" }]);
+    expect(e1?.partes.map((p) => p.bloqueos.length)).toEqual([1, 1]);
+    expect(embarqueDe(ll.grupos, ID.e261102)?.bloqueos).toEqual([]);
+    // La compra suelta: solo la entrega de oct queda antes de nov (la de nov no).
+    expect(compraDe(ll.grupos, ID.c52)?.bloqueos).toEqual([{ compra_id: ID.c52, numero: "C-000052", fecha_compra: "2026-11-15", mes_llegada: "2026-10" }]);
+  });
+
+  it("planCerrar lo rechaza antes de la base con `fecha_compra_posterior` y el texto que dice qué corregir (no «reprograma»)", () => {
+    const entrada = entradaDe(ctxB1());
+    for (const grupo of [
+      { tipo: "embarque" as const, embarque_id: ID.e261101, revision: 1 },
+      { tipo: "paquete" as const, paquete_id: ID.t1, revision_embarque: 1 },
+    ]) {
+      const r = planCerrar({ grupos: [grupo] }, entrada);
+      expect(r).toEqual({ ok: false, motivo: "fecha_compra_posterior", detalle: TEXTO_82 });
+    }
+    const c = planCerrar({ grupos: [{ tipo: "compra", compra_id: ID.c52, revision: 1 }] }, entrada);
+    expect(c).toMatchObject({ ok: false, motivo: "fecha_compra_posterior" });
+    expect(!c.ok && c.detalle).toBe("La compra C-000052 tiene fecha 15-nov-2026, posterior al mes en que llegó (oct-2026): corrige la fecha de compra (Registro › compra › Editar cabecera) y vuelve a cerrar.");
+    expect(!c.ok && c.detalle).not.toMatch(/reprogram/i);
+    // En bloque, todo o nada: con un grupo bloqueado no se arma el plan; lo demás se cierra solo.
+    expect(planCerrar({ grupos: [{ tipo: "embarque", embarque_id: ID.e261102, revision: 1 }, { tipo: "embarque", embarque_id: ID.e261101, revision: 1 }] }, entrada)).toMatchObject({ ok: false, motivo: "fecha_compra_posterior" });
+    expect(planCerrar({ grupos: [{ tipo: "embarque", embarque_id: ID.e261102, revision: 1 }] }, entrada)).toMatchObject({ ok: true, unidades: 250 });
+  });
+
+  it("corregida la fecha (al mes de la llegada o antes), se cierra en el mes de la entrega: el mes de la recepción no se toca", () => {
+    const ctx = ctxB1();
+    const corregida = { ...ctx, compras: ctx.compras.map((c) => (c.id === ID.c31 ? { ...c, fecha_compra: "2026-11-01" } : c)) };
+    const r = ok(planCerrar({ grupos: [{ tipo: "embarque", embarque_id: ID.e261101, revision: 1 }] }, entradaDe(corregida)));
+    expect(r.grupos[0].meses).toEqual(["2026-11"]);
+    expect(embarqueDe(llegadasVencidas(entradaDe(corregida)).grupos, ID.e261101)?.recepciones.map((x) => x.periodo)).toEqual(["2026-11", "2026-11"]);
+  });
+
+  it("con varias compras bloqueadas, una frase con todas", () => {
+    expect(
+      textoFechaCompraPosterior([
+        { compra_id: "a", numero: "C-000082", fecha_compra: "2026-12-01", mes_llegada: "2026-11" },
+        { compra_id: "b", numero: "C-000083", fecha_compra: "2026-12-01", mes_llegada: "2026-10" },
+      ]),
+    ).toBe(
+      "Las compras C-000082 (fecha 01-dic-2026, llegó en nov-2026) y C-000083 (fecha 01-dic-2026, llegó en oct-2026) tienen fecha posterior al mes en que llegaron: corrige la fecha de compra (Registro › compra › Editar cabecera) y vuelve a cerrar.",
+    );
+    expect(textoFechaCompraPosterior([])).toBeNull();
   });
 });
 

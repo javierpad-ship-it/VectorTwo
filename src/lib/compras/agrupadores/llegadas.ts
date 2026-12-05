@@ -12,8 +12,8 @@ import type { EstadoEmbarque, EstadoPaquete, MotivoFuncionAgrupador, TipoCierre 
  * piden las reprogramaciones. PURO: no lee la base ni el reloj; `servicio.ts` arma las entradas con el mundo ya leído.
  *
  * UNA SOLA REGLA con las tarjetas de 08f: una asignación es «por ingresar» si `cuenta` (de `tarjetas.ts`, no copiada) y su pendiente es > 0;
- * es VENCIDA si además su mes de vencimiento es `≤ k'` (`esVencidaEn` de `tarjetas.ts`: el menor entre el mes de ingreso, `mesDeDestino`, y el
- * de su entrega). Así un embarque está en la lista si y solo si su insignia es «Ingreso vencido» (R-2). Los pendientes llegan ya calculados con `pendientesPorParte` (exactos tras un cierre; estimados con
+ * es VENCIDA si además su mes de vencimiento es `≤ k'` (`esVencidaEn` de `tarjetas.ts`: el mes de su ENTREGA, que es el que lee el flujo y
+ * el que exige `cerrar_llegadas`; manda la entrega aunque el mes de ingreso, `mesDeDestino`, sea otro). Así un embarque está en la lista si y solo si su insignia es «Ingreso vencido» (R-2). Los pendientes llegan ya calculados con `pendientesPorParte` (exactos tras un cierre; estimados con
  * el FIFO de M8 para las recepciones heredadas).
  *
  * SOLO SERVIDOR en la práctica: la huella del cierre usa `node:crypto` (md5, como la huella de contenido de 08f).
@@ -73,6 +73,13 @@ export type EntradaLlegadas = {
 /** Una recepción de cierre: todo el pendiente de una parte vencida, en el mes de su entrega. */
 export type RecepcionCierre = { compra_id: string; linea_id: string; entrega_id: string; asignacion_id: string | null; unidades: number; periodo: Mes };
 
+/**
+ * Una compra cuya `fecha_compra` es de un mes POSTERIOR al de una entrega vencida (p. ej. la carga inicial con fecha 01-dic-2026 y entregas de
+ * nov-2026): `registrar_recepciones` rechazaría el cierre (`recepcion_antes_de_compra`). No se cierra hasta corregir la fecha de la compra;
+ * cambiar el mes de la recepción no es la salida (la mercadería ya está en el stock de ese mes). `mes_llegada`: el primer mes vencido afectado.
+ */
+export type BloqueoFechaCompra = { compra_id: string; numero: string; fecha_compra: string; mes_llegada: Mes };
+
 export type ParteVencida = {
   paquete: (PaqueteLlegada & { ingreso_propio: boolean }) | null;
   meses: Mes[];
@@ -81,6 +88,8 @@ export type ParteVencida = {
   estimado: boolean;
   desalineadas: number;
   recepciones: RecepcionCierre[];
+  /** Compras con fecha posterior al mes de su llegada en esta parte: la parte (y su embarque) no se cierra. */
+  bloqueos: BloqueoFechaCompra[];
 };
 
 export type LlegadaEmbarque = {
@@ -100,6 +109,10 @@ export type LlegadaEmbarque = {
   compras_del_embarque: { id: string; revision: number }[];
   /** Pendiente de cada asignación que cuenta (para decidir si el embarque pasa a recibido). */
   pendientes: { id: string; pendiente: number }[];
+  /** Compras en BORRADOR con asignaciones activas en el embarque (cualquier mes): mientras sigan, el embarque no pasa a recibido. */
+  borradores_del_embarque: { id: string; numero: string }[];
+  /** Compras con fecha posterior al mes de su llegada (de todas las partes): el embarque entero no se cierra. */
+  bloqueos: BloqueoFechaCompra[];
 };
 
 export type LlegadaCompra = {
@@ -112,6 +125,8 @@ export type LlegadaCompra = {
   entregas: ParteSueltaLlegada[];
   estimado: boolean;
   recepciones: RecepcionCierre[];
+  /** La compra, si su fecha es posterior al mes de alguna entrega vencida: no se cierra. */
+  bloqueos: BloqueoFechaCompra[];
 };
 
 export type EmbarqueVacio = { embarque: EmbarqueLlegada; rotulo: string; compras_del_embarque: { id: string; revision: number }[] };
@@ -137,14 +152,78 @@ export function listaMeses(meses: readonly Mes[]): string {
   return t.length <= 1 ? (t[0] ?? "") : `${t.slice(0, -1).join(", ")} y ${t[t.length - 1]}`;
 }
 
+/** `2026-12-01` → «01-dic-2026». */
+const fechaConMes = (fecha: string): string => `${fecha.slice(8, 10)}-${etiquetaMesCorta(mesDe(fecha))}`;
+
+/** Lo que se pide corregir donde se corrige: la fecha de la compra, en su cabecera. */
+export const DONDE_CORREGIR_FECHA_COMPRA = "corrige la fecha de compra (Registro › compra › Editar cabecera) y vuelve a cerrar";
+
+/**
+ * Las compras de esas recepciones cuya fecha es de un mes posterior al de la entrega que se cerraría (`registrar_recepciones` lo rechaza:
+ * `recepcion_antes_de_compra`). Una por compra, con el primer mes afectado; ordenadas por número.
+ */
+export function bloqueosFechaCompra(recepciones: readonly RecepcionCierre[], compras: ReadonlyMap<string, Pick<CompraLlegada, "id" | "numero" | "fecha_compra">>): BloqueoFechaCompra[] {
+  const porCompra = new Map<string, BloqueoFechaCompra>();
+  for (const r of recepciones) {
+    const c = compras.get(r.compra_id);
+    if (!c || r.periodo >= mesDe(c.fecha_compra)) continue;
+    const previo = porCompra.get(c.id);
+    if (!previo || r.periodo < previo.mes_llegada) porCompra.set(c.id, { compra_id: c.id, numero: c.numero, fecha_compra: c.fecha_compra, mes_llegada: r.periodo });
+  }
+  return [...porCompra.values()].sort((a, b) => comparar(a.numero, b.numero) || comparar(a.compra_id, b.compra_id));
+}
+
+/**
+ * «La compra C-000082 tiene fecha 01-dic-2026, posterior al mes en que llegó (nov-2026): corrige la fecha de compra (Registro › compra ›
+ * Editar cabecera) y vuelve a cerrar.» Con varias, una frase con todas. `null` sin bloqueos.
+ */
+export function textoFechaCompraPosterior(bloqueos: readonly BloqueoFechaCompra[]): string | null {
+  if (bloqueos.length === 0) return null;
+  if (bloqueos.length === 1) {
+    const b = bloqueos[0];
+    return `La compra ${b.numero} tiene fecha ${fechaConMes(b.fecha_compra)}, posterior al mes en que llegó (${etiquetaMesCorta(b.mes_llegada)}): ${DONDE_CORREGIR_FECHA_COMPRA}.`;
+  }
+  const cada = bloqueos.map((b) => `${b.numero} (fecha ${fechaConMes(b.fecha_compra)}, llegó en ${etiquetaMesCorta(b.mes_llegada)})`);
+  return `Las compras ${cada.slice(0, -1).join(", ")} y ${cada[cada.length - 1]} tienen fecha posterior al mes en que llegaron: ${DONDE_CORREGIR_FECHA_COMPRA}.`;
+}
+
+/** Une los bloqueos de varias partes (una entrada por compra, con el primer mes). */
+function unirBloqueos(listas: readonly (readonly BloqueoFechaCompra[])[]): BloqueoFechaCompra[] {
+  const m = new Map<string, BloqueoFechaCompra>();
+  for (const b of listas.flat()) {
+    const previo = m.get(b.compra_id);
+    if (!previo || b.mes_llegada < previo.mes_llegada) m.set(b.compra_id, b);
+  }
+  return [...m.values()].sort((a, b) => comparar(a.numero, b.numero) || comparar(a.compra_id, b.compra_id));
+}
+
+const ETIQUETA_SIGUE: Partial<Record<EstadoEmbarque, string>> = { planificado: "sigue planificado", en_transito: "sigue en tránsito" };
+
+/**
+ * «El embarque sigue en tránsito porque tiene la compra borrador C-000099: confírmala o quítala del embarque para que pase a Recibido.»
+ * (I2: un borrador asignado impide pasarlo a recibido). `null` sin borradores.
+ */
+export function textoSiguePorBorradores(estado: EstadoEmbarque, borradores: readonly { numero: string }[]): string | null {
+  const numeros = [...new Set(borradores.map((b) => b.numero))].sort(comparar);
+  if (numeros.length === 0) return null;
+  const una = numeros.length === 1;
+  const que = una ? `la compra borrador ${numeros[0]}` : `las compras borrador ${numeros.slice(0, -1).join(", ")} y ${numeros[numeros.length - 1]}`;
+  const accion = una ? "confírmala o quítala" : "confírmalas o quítalas";
+  return `El embarque ${ETIQUETA_SIGUE[estado] ?? "no cambia de estado"} porque tiene ${que}: ${accion} del embarque para que pase a Recibido.`;
+}
+
 // ─── Qué está vencido (§2, R-1, R-2) ───
 
 /**
- * La MISMA regla que la insignia «Ingreso vencido» (`esVencidaEn`). Incluye la asignación desalineada con mes de ingreso posterior a k' y
- * entrega `≤ k'`: el flujo la espera en k'+1, así que está vencida y se cierra en el mes de su entrega.
+ * La MISMA regla que la insignia «Ingreso vencido» (`esVencidaEn`: manda la entrega). Incluye la asignación desalineada con mes de ingreso
+ * posterior a k' y entrega `≤ k'` (el flujo la espera en k'+1: vencida, se cierra en el mes de su entrega) y deja fuera la de ingreso `≤ k'`
+ * con entrega posterior (el flujo la espera en el mes de su entrega: todavía no vence).
  */
 const esVencida = (a: AsignacionLlegada, k: Mes) => esVencidaEn(a, k);
-/** Una asignación vencida cuya entrega quedó en un mes posterior a k' (desalineada): cuenta para la insignia pero no se puede cerrar. */
+/**
+ * Defensa: una vencida con la entrega en un mes posterior a k' no se cierra (la base exige entrega `≤ k'`). Con la regla de
+ * `mesDeVencimiento` (manda la entrega) no ocurre; `desalineadas` queda en 0.
+ */
 const esDesalineadaVencida = (a: AsignacionLlegada, k: Mes) => esVencida(a, k) && a.periodo_entrega > k;
 
 function unidadesPorCompra(items: readonly { compra_id: string; unidades: number }[], compras: ReadonlyMap<string, CompraLlegada>): CompraLlegadaApi[] {
@@ -183,6 +262,7 @@ function llegadaDeEmbarque(item: EntradaLlegadas["embarques"][number], k: Mes, c
         estimado: lista.some((a) => a.estimada),
         desalineadas: lista.length - cerrables.length,
         recepciones: cerrables.map(recepcionDe),
+        bloqueos: bloqueosFechaCompra(cerrables.map(recepcionDe), compras),
       };
     })
     // «Sin paquete» primero; después por código de paquete.
@@ -191,10 +271,12 @@ function llegadaDeEmbarque(item: EntradaLlegadas["embarques"][number], k: Mes, c
   const noVencido = new Map<Mes, { unidades: number; paquetes: Set<string> }>();
   for (const a of asignaciones) {
     if (!cuenta(a) || a.pendiente <= 0 || esVencida(a, k)) continue;
-    const m = noVencido.get(a.mes) ?? { unidades: 0, paquetes: new Set<string>() };
+    // El mes en que el flujo la espera (el de su entrega, como la regla de vencido).
+    const mes = mesDeVencimiento(a);
+    const m = noVencido.get(mes) ?? { unidades: 0, paquetes: new Set<string>() };
     m.unidades += a.pendiente;
     if (a.paquete) m.paquetes.add(a.paquete.codigo);
-    noVencido.set(a.mes, m);
+    noVencido.set(mes, m);
   }
   const borradores = new Set(asignaciones.filter((a) => !a.historica && a.compra.estado === "borrador" && a.pendiente > 0 && mesDeVencimiento(a) <= k).map((a) => a.compra.id));
   const recepciones = partes.flatMap((p) => p.recepciones);
@@ -213,7 +295,16 @@ function llegadaDeEmbarque(item: EntradaLlegadas["embarques"][number], k: Mes, c
     recepciones,
     compras_del_embarque: comprasActivas(asignaciones),
     pendientes: asignaciones.filter(cuenta).map((a) => ({ id: a.id, pendiente: a.pendiente })),
+    borradores_del_embarque: borradoresDelEmbarque(asignaciones),
+    bloqueos: unirBloqueos(partes.map((p) => p.bloqueos)),
   };
+}
+
+/** Compras en borrador con alguna asignación activa (no histórica, con unidades) en el embarque, por número. */
+function borradoresDelEmbarque(asignaciones: readonly AsignacionLlegada[]): { id: string; numero: string }[] {
+  const m = new Map<string, string>();
+  for (const a of asignaciones) if (!a.historica && a.compra.estado === "borrador" && a.unidades > 0) m.set(a.compra.id, a.compra.numero);
+  return [...m].map(([id, numero]) => ({ id, numero })).sort((a, b) => comparar(a.numero, b.numero) || comparar(a.id, b.id));
 }
 
 /** Compras con asignaciones activas (no históricas) del embarque, con la revisión vista; ordenadas por id. */
@@ -241,7 +332,9 @@ export function llegadasVencidas(entrada: EntradaLlegadas): Llegadas {
     }
     const e = item.embarque;
     const porIngresar = item.asignaciones.some((a) => cuenta(a) && a.pendiente > 0);
-    if (!porIngresar && (e.estado === "planificado" || e.estado === "en_transito") && e.mes <= k) {
+    // I2: con una compra en borrador asignada no se marca recibido (no es un embarque «vacío»: lo del borrador aún puede entrar).
+    const conBorrador = borradoresDelEmbarque(item.asignaciones).length > 0;
+    if (!porIngresar && !conBorrador && (e.estado === "planificado" || e.estado === "en_transito") && e.mes <= k) {
       vacios.push({ embarque: e, rotulo: rotuloEmbarque(e.codigo), compras_del_embarque: comprasActivas(item.asignaciones) });
     }
   }
@@ -255,6 +348,7 @@ export function llegadasVencidas(entrada: EntradaLlegadas): Llegadas {
   const deCompras: LlegadaCompra[] = [...sueltasPorCompra].map(([id, lista]) => {
     const c = compras.get(id) as CompraLlegada;
     const entregas = [...lista].sort((a, b) => comparar(a.periodo, b.periodo) || comparar(a.linea_id, b.linea_id) || comparar(a.entrega_id, b.entrega_id));
+    const recepciones: RecepcionCierre[] = entregas.map((x) => ({ compra_id: id, linea_id: x.linea_id, entrega_id: x.entrega_id, asignacion_id: null, unidades: x.pendiente, periodo: x.periodo }));
     return {
       tipo: "compra",
       compra: c,
@@ -264,7 +358,8 @@ export function llegadasVencidas(entrada: EntradaLlegadas): Llegadas {
       lineas: new Set(entregas.map((x) => x.linea_id)).size,
       entregas,
       estimado: entregas.some((x) => x.estimada),
-      recepciones: entregas.map((x) => ({ compra_id: id, linea_id: x.linea_id, entrega_id: x.entrega_id, asignacion_id: null, unidades: x.pendiente, periodo: x.periodo })),
+      recepciones,
+      bloqueos: bloqueosFechaCompra(recepciones, compras),
     };
   });
 
@@ -361,16 +456,27 @@ export function cierresDelDetalle(e: {
 
 // ─── Estado del embarque tras cerrar (§3.4 c) ───
 
-/**
- * `recibido` si, cerradas esas recepciones, ninguna asignación del embarque de una compra que cuenta queda con pendiente, y el embarque
- * está en `planificado` o `en_transito`; si no, `null` (no cambia). Los borradores no cuentan (§3.4 g).
- */
-export function estadoTrasCerrar(g: Pick<LlegadaEmbarque, "embarque" | "pendientes">, cerradas: readonly RecepcionCierre[]): EstadoEmbarque | null {
-  if (g.embarque.estado !== "planificado" && g.embarque.estado !== "en_transito") return null;
+/** ¿Cerradas esas recepciones, no le queda pendiente de compras que cuentan a un embarque `planificado` o `en_transito`? (sin mirar borradores). */
+function quedaCompleto(g: Pick<LlegadaEmbarque, "embarque" | "pendientes">, cerradas: readonly RecepcionCierre[]): boolean {
+  if (g.embarque.estado !== "planificado" && g.embarque.estado !== "en_transito") return false;
   const cerrado = new Map<string, number>();
   for (const r of cerradas) if (r.asignacion_id) cerrado.set(r.asignacion_id, (cerrado.get(r.asignacion_id) ?? 0) + r.unidades);
-  const queda = g.pendientes.some((a) => a.pendiente - (cerrado.get(a.id) ?? 0) > 0);
-  return queda ? null : "recibido";
+  return !g.pendientes.some((a) => a.pendiente - (cerrado.get(a.id) ?? 0) > 0);
+}
+
+/**
+ * `recibido` si, cerradas esas recepciones, ninguna asignación del embarque de una compra que cuenta queda con pendiente, el embarque está
+ * en `planificado` o `en_transito` y NO tiene asignaciones de compras en borrador; si no, `null` (no cambia). Los borradores no se cierran,
+ * pero mientras sigan asignados el embarque no pasa a recibido: al confirmarlos, su entrega vencida tendría que poder reprogramarse con el
+ * embarque, y un embarque recibido ya no se edita (`embarque_no_editable`).
+ */
+export function estadoTrasCerrar(g: Pick<LlegadaEmbarque, "embarque" | "pendientes" | "borradores_del_embarque">, cerradas: readonly RecepcionCierre[]): EstadoEmbarque | null {
+  return quedaCompleto(g, cerradas) && g.borradores_del_embarque.length === 0 ? "recibido" : null;
+}
+
+/** El aviso de la vista previa cuando el embarque habría pasado a recibido y no pasa por sus borradores; `null` si no es el caso. */
+export function avisoEstadoTrasCerrar(g: Pick<LlegadaEmbarque, "embarque" | "pendientes" | "borradores_del_embarque">, cerradas: readonly RecepcionCierre[]): string | null {
+  return quedaCompleto(g, cerradas) ? textoSiguePorBorradores(g.embarque.estado, g.borradores_del_embarque) : null;
 }
 
 /** Fecha que el cierre fija como ingreso propio de un paquete sin él (§3.4 d): la efectiva del embarque, nunca bajo el piso (I9). */
@@ -459,10 +565,12 @@ export function planCerrar(pedido: { grupos: readonly GrupoPedido[]; nota?: stri
       if (c.revision !== p.revision) return rechazo("compra_cambio");
       const g = grupoCompra.get(c.id);
       if (!g) return rechazo("sin_vencido", `${rotuloCompra(c)} no tiene nada vencido sin embarque.`);
+      const bloqueo = textoFechaCompraPosterior(g.bloqueos);
+      if (bloqueo) return rechazo("fecha_compra_posterior", bloqueo);
       return {
         ok: true,
         grupo: {
-          vista: { tipo: "compra", objeto_id: c.id, rotulo: g.rotulo, unidades: g.vencido, meses: g.meses, compras: unidadesPorCompra([{ compra_id: c.id, unidades: g.vencido }], compra), no_vencido: [], borradores_excluidos: 0, estimado: g.estimado, estado_embarque: null, estado_embarque_despues: null, fija_paquete: null },
+          vista: { tipo: "compra", objeto_id: c.id, rotulo: g.rotulo, unidades: g.vencido, meses: g.meses, compras: unidadesPorCompra([{ compra_id: c.id, unidades: g.vencido }], compra), no_vencido: [], borradores_excluidos: 0, estimado: g.estimado, estado_embarque: null, estado_embarque_despues: null, aviso_estado: null, fija_paquete: null },
           sql: { tipo: "compra", compra_id: c.id, unidades: g.vencido, estado_embarque_despues: null },
           recepciones: g.recepciones,
           compras: [{ id: c.id, revision: c.revision }],
@@ -479,12 +587,14 @@ export function planCerrar(pedido: { grupos: readonly GrupoPedido[]; nota?: stri
       const g = grupoEmbarque.get(e.id);
       if (g) {
         if (g.recepciones.length === 0) return rechazo("sin_vencido", `Lo vencido de ${g.rotulo} está desalineado: realinéalo antes de cerrarlo.`);
+        const bloqueo = textoFechaCompraPosterior(g.bloqueos);
+        if (bloqueo) return rechazo("fecha_compra_posterior", bloqueo);
         const unidades = sumar(g.recepciones);
         const despues = estadoTrasCerrar(g, g.recepciones);
         return {
           ok: true,
           grupo: {
-            vista: { tipo: "embarque", objeto_id: e.id, rotulo: g.rotulo, unidades, meses: g.meses, compras: g.compras, no_vencido: g.no_vencido, borradores_excluidos: g.borradores_excluidos, estimado: g.estimado, estado_embarque: e.estado, estado_embarque_despues: despues, fija_paquete: null },
+            vista: { tipo: "embarque", objeto_id: e.id, rotulo: g.rotulo, unidades, meses: g.meses, compras: g.compras, no_vencido: g.no_vencido, borradores_excluidos: g.borradores_excluidos, estimado: g.estimado, estado_embarque: e.estado, estado_embarque_despues: despues, aviso_estado: avisoEstadoTrasCerrar(g, g.recepciones), fija_paquete: null },
             sql: { tipo: "embarque", embarque_id: e.id, revision_embarque: e.revision, unidades, estado_embarque_despues: despues },
             recepciones: g.recepciones,
             compras: g.compras_del_embarque,
@@ -496,7 +606,7 @@ export function planCerrar(pedido: { grupos: readonly GrupoPedido[]; nota?: stri
         return {
           ok: true,
           grupo: {
-            vista: { tipo: "embarque", objeto_id: e.id, rotulo: v.rotulo, unidades: 0, meses: [e.mes], compras: [], no_vencido: [], borradores_excluidos: 0, estimado: false, estado_embarque: e.estado, estado_embarque_despues: "recibido", fija_paquete: null },
+            vista: { tipo: "embarque", objeto_id: e.id, rotulo: v.rotulo, unidades: 0, meses: [e.mes], compras: [], no_vencido: [], borradores_excluidos: 0, estimado: false, estado_embarque: e.estado, estado_embarque_despues: "recibido", aviso_estado: null, fija_paquete: null },
             sql: { tipo: "embarque", embarque_id: e.id, revision_embarque: e.revision, unidades: 0, estado_embarque_despues: "recibido" },
             recepciones: [],
             compras: v.compras_del_embarque,
@@ -505,6 +615,8 @@ export function planCerrar(pedido: { grupos: readonly GrupoPedido[]; nota?: stri
       }
       const porIngresar = item.asignaciones.some((a) => cuenta(a) && a.pendiente > 0);
       if (!porIngresar && e.mes > k) return rechazo("no_vencida", `${rotuloEmbarque(e.codigo)} ingresa en ${etiquetaMesCorta(e.mes)}: todavía no está vencido.`);
+      const sigue = porIngresar ? null : textoSiguePorBorradores(e.estado, borradoresDelEmbarque(item.asignaciones));
+      if (sigue) return rechazo("sin_vencido", `${rotuloEmbarque(e.codigo)} no tiene nada vencido por cerrar. ${sigue}`);
       return rechazo("sin_vencido", `${rotuloEmbarque(e.codigo)} no tiene nada vencido por cerrar.`);
     }
 
@@ -518,6 +630,8 @@ export function planCerrar(pedido: { grupos: readonly GrupoPedido[]; nota?: stri
     const parte = g?.partes.find((pt) => pt.paquete?.id === x.paquete.id);
     if (!g || !parte) return rechazo("sin_vencido", `El paquete ${x.paquete.codigo} no tiene nada vencido por cerrar.`);
     if (parte.recepciones.length === 0) return rechazo("sin_vencido", `Lo vencido del paquete ${x.paquete.codigo} está desalineado: realinéalo antes de cerrarlo.`);
+    const bloqueo = textoFechaCompraPosterior(parte.bloqueos);
+    if (bloqueo) return rechazo("fecha_compra_posterior", bloqueo);
     const unidades = sumar(parte.recepciones);
     const despues = estadoTrasCerrar(g, parte.recepciones);
     const fija = x.paquete.fecha_ingreso === null ? fechaFijadaPaquete(e) : null;
@@ -537,6 +651,7 @@ export function planCerrar(pedido: { grupos: readonly GrupoPedido[]; nota?: stri
           estimado: parte.estimado,
           estado_embarque: e.estado,
           estado_embarque_despues: despues,
+          aviso_estado: avisoEstadoTrasCerrar(g, parte.recepciones),
           fija_paquete: fija,
         },
         sql: { tipo: "paquete", paquete_id: x.paquete.id, revision_embarque: e.revision, unidades, estado_embarque_despues: despues },
@@ -574,10 +689,10 @@ export function cambioReprogramarEmbarque(g: LlegadaEmbarque, fecha: string): { 
  * embarque con su ingreso nuevo; los paquetes movidos con el suyo, sin bajar del piso; el resto como estaba). Una llegada real fija el mes del
  * embarque: reprogramar el ingreso estimado no lo mueve (§7).
  *
- * Mira también la ENTREGA (la misma regla que la insignia, `mesDeVencimiento`): el plan de fechas solo mueve la entrega de una asignación cuyo
- * mes de destino cambia (`construirCambioFechas`); si no cambia, la entrega conserva su `periodo_entrega`. Una asignación vencida solo por
- * su entrega (ingreso > k', entrega ≤ k') con una fecha nueva en su MISMO mes de destino seguiría vencida (y la base la rechazaría por I2):
- * se responde `sigue_vencida` antes de escribir.
+ * Usa la MISMA regla que la insignia (`mesDeVencimiento`: manda la entrega): el plan de fechas solo mueve la entrega de una asignación cuyo
+ * mes de destino cambia (`construirCambioFechas`); si no cambia, la entrega conserva su `periodo_entrega`. Así, una asignación vencida solo
+ * por su entrega (ingreso > k', entrega ≤ k') con una fecha nueva en su MISMO mes de destino seguiría vencida (y la base la rechazaría por
+ * I2): se responde `sigue_vencida` antes de escribir. Y una que no vence (ingreso ≤ k' que no se mueve, entrega > k') no lo impide.
  */
 export function sigueVencidaTras(
   g: Pick<LlegadaEmbarque, "embarque" | "rotulo">,
@@ -598,15 +713,14 @@ export function sigueVencidaTras(
       mes = f === null ? mesEmbarque : mesDe(f < piso ? piso : f);
     } else if (a.paquete?.ingreso_propio) mes = a.mes;
     else mes = mesEmbarque;
+    // La entrega tras el plan: pasa al mes nuevo si el plan mueve la asignación; si no, se queda donde está.
+    const entregaFinal = mes !== a.mes ? mes : a.periodo_entrega;
+    if (mesDeVencimiento({ mes, periodo_entrega: entregaFinal }) > k) continue;
     if (mes <= k) {
       const detalle = e.fecha_llegada_real ? `${g.rotulo} tiene llegada real en ${etiquetaMesCorta(mesDe(e.fecha_llegada_real))}: reprogramar el ingreso estimado no lo mueve.` : `Algo de ${g.rotulo} seguiría con ingreso en ${etiquetaMesCorta(mes)}.`;
       return { motivo: "sigue_vencida", detalle };
     }
-    // La entrega tras el plan: pasa al mes nuevo si el plan mueve la asignación; si no, se queda donde está.
-    const entregaFinal = mes !== a.mes ? mes : a.periodo_entrega;
-    if (mesDeVencimiento({ mes, periodo_entrega: entregaFinal }) <= k) {
-      return { motivo: "sigue_vencida", detalle: `${g.rotulo}: esta llegada sigue vencida por la fecha de su entrega (${etiquetaMesCorta(entregaFinal)}). Elige un mes posterior a ${etiquetaMesCorta(a.mes)} o realinéala en el detalle del embarque.` };
-    }
+    return { motivo: "sigue_vencida", detalle: `${g.rotulo}: esta llegada sigue vencida por la fecha de su entrega (${etiquetaMesCorta(entregaFinal)}). Elige un mes posterior a ${etiquetaMesCorta(a.mes)} o realinéala en el detalle del embarque.` };
   }
   return null;
 }

@@ -234,6 +234,8 @@ export const MOTIVOS_FUNCION_AGRUPADOR = [
   "cierre_modificado",
   "llegada_antes_de_compra",
   "conflicto_reintentar",
+  // 08e (revisión de diseño, B1): lo detecta TS (`planCerrar`) antes de llamar a la base, que respondería `recepcion_antes_de_compra`.
+  "fecha_compra_posterior",
 ] as const;
 export type MotivoFuncionAgrupador = (typeof MOTIVOS_FUNCION_AGRUPADOR)[number];
 

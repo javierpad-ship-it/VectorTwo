@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Chips } from "@/components/ui/chips";
 import { EmptyState } from "@/components/ui/empty-state";
-import type { CierreApi, EmbarqueVacioApi, GrupoCompraLlegadaApi, GrupoEmbarqueLlegadaApi, PaqueteLlegadaApi, VistaCerrarLlegadasApi } from "@/lib/compras/agrupadores/tipos-api";
+import type { BloqueoCierreApi, CierreApi, EmbarqueVacioApi, GrupoCompraLlegadaApi, GrupoEmbarqueLlegadaApi, PaqueteLlegadaApi, VistaCerrarLlegadasApi } from "@/lib/compras/agrupadores/tipos-api";
 import { MAX_GRUPOS_CIERRE } from "@/lib/compras/agrupadores/tipos";
 import { useAccion } from "@/lib/compras/agrupadores/use-agrupadores";
 import { previsualizarCierre, useLlegadas } from "@/lib/compras/agrupadores/use-llegadas";
@@ -37,12 +37,14 @@ import {
   grupoCerrarPaquete,
   grupoCerrarVacio,
   hayLlegadasMias,
+  hrefCompra,
   NOTA_REPROGRAMAR,
   notaCerrar,
   objetivoDeGrupo,
   objetivoDePaquete,
   reaccionError,
   resumenSeleccion,
+  sePuedeCerrar,
   subtituloCompraLlegada,
   TEXTO_DATOS_CAMBIARON,
   textoCerrarSeleccionados,
@@ -364,10 +366,11 @@ export function PieEmbarque({
 }) {
   const clave = claveGrupo(g);
   const avisos = avisosLlegada(g);
+  const cerrable = puedeCerrar && sePuedeCerrar(g);
   return (
     <div className="space-y-2 text-sm" data-pie-por-cerrar="">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {puedeCerrar && <Checkbox checked={marcado} onChange={onMarcar} label={`Marcar ${g.rotulo} para cerrar en bloque`} />}
+        {cerrable && <Checkbox checked={marcado} onChange={onMarcar} label={`Marcar ${g.rotulo} para cerrar en bloque`} />}
         <p className="font-semibold text-tinta">
           Vencido: <span className="tabular-nums">{unidades(g.vencido)} u</span>
           {g.estimado && <span className="ml-1 text-xs font-normal text-tinta-suave">(estimado)</span>}
@@ -385,8 +388,9 @@ export function PieEmbarque({
           ))}
         </ul>
       )}
+      {g.bloqueo_cierre && <AvisoBloqueoCierre bloqueo={g.bloqueo_cierre} />}
       <div className="flex flex-wrap gap-2">
-        {puedeCerrar && (
+        {cerrable && (
           <Button tamano="sm" onClick={() => onCerrar([grupoCerrarDe(g)], clave)} disabled={ocupado}>
             {pidiendo === clave ? "Calculando…" : "Cerrar"}
           </Button>
@@ -423,9 +427,10 @@ export function PieEmbarque({
                     {a}
                   </p>
                 ))}
+                {p.bloqueo_cierre && <AvisoBloqueoCierre bloqueo={p.bloqueo_cierre} />}
                 {tienePaquete(p) && p.vencido > 0 && (
                   <div className="flex flex-wrap gap-2 pt-1">
-                    {puedeCerrar && (
+                    {puedeCerrar && sePuedeCerrar(p) && (
                       <Button tamano="sm" variante="secundario" onClick={() => onCerrar([grupoCerrarPaquete(g, p.paquete.id)], claveP)} disabled={ocupado}>
                         {pidiendo === claveP ? "Calculando…" : "Cerrar paquete"}
                       </Button>
@@ -464,6 +469,7 @@ export function TarjetaCompraLlegada({
   onCerrar: () => void;
   onReprogramar: () => void;
 }) {
+  const cerrable = puedeCerrar && sePuedeCerrar(g);
   return (
     <article className="flex h-full min-w-0 flex-col gap-3 rounded-lg border border-dashed border-borde bg-superficie p-4 shadow-sm" data-compra-llegada={g.compra.numero}>
       <header className="flex min-w-0 flex-wrap items-start justify-between gap-2">
@@ -477,14 +483,15 @@ export function TarjetaCompraLlegada({
       <p className="-mt-2 break-words text-xs text-tinta-suave">{subtituloCompraLlegada(g)}</p>
       <div className="mt-auto space-y-2 border-t border-borde pt-3 text-sm">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {puedeCerrar && <Checkbox checked={marcado} onChange={onMarcar} label={`Marcar ${g.rotulo} para cerrar en bloque`} />}
+          {cerrable && <Checkbox checked={marcado} onChange={onMarcar} label={`Marcar ${g.rotulo} para cerrar en bloque`} />}
           <p className="font-semibold text-tinta">
             Vencido: <span className="tabular-nums">{unidades(g.vencido)} u</span>
             {g.estimado && <span className="ml-1 text-xs font-normal text-tinta-suave">(estimado)</span>}
           </p>
         </div>
+        {g.bloqueo_cierre && <AvisoBloqueoCierre bloqueo={g.bloqueo_cierre} />}
         <div className="flex flex-wrap gap-2">
-          {puedeCerrar && (
+          {cerrable && (
             <Button tamano="sm" onClick={onCerrar} disabled={ocupado}>
               {cerrando ? "Calculando…" : "Cerrar"}
             </Button>
@@ -495,6 +502,25 @@ export function TarjetaCompraLlegada({
         </div>
       </div>
     </article>
+  );
+}
+
+/**
+ * B1: la llegada no se puede cerrar porque una compra tiene fecha posterior al mes en que llegó. El aviso de la API (qué corregir y dónde) y
+ * el enlace a cada compra, en vez de [Cerrar]. Reprogramar sigue al lado (por si de verdad llegó después).
+ */
+export function AvisoBloqueoCierre({ bloqueo }: { bloqueo: BloqueoCierreApi }) {
+  return (
+    <div className="space-y-1 rounded-md border border-alerta/30 bg-alerta-suave/40 px-2 py-1.5 text-xs text-tinta" role="note" data-bloqueo-cierre={bloqueo.motivo}>
+      <p className="break-words">{bloqueo.texto}</p>
+      <p className="flex flex-wrap gap-x-3">
+        {bloqueo.compras.map((c) => (
+          <Link key={c.id} href={hrefCompra(c.id)} className="font-medium text-marca-oscura underline underline-offset-2">
+            Abrir {c.numero}
+          </Link>
+        ))}
+      </p>
+    </div>
   );
 }
 

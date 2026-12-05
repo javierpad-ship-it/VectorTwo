@@ -102,6 +102,14 @@ export type {
 // ─── Códigos de error ───
 
 /**
+ * 08e (B1): cerrar una llegada cuya compra tiene fecha de un mes posterior al de la entrega. Reprogramarla no es la salida (la mercadería ya
+ * está en el stock de ese mes: se contaría dos veces): se corrige la fecha de la compra. Lo usan `fecha_compra_posterior` (sin el detalle
+ * de la compra) y el `recepcion_antes_de_compra` que devolviera `cerrar_llegadas`.
+ */
+export const TEXTO_FECHA_COMPRA_POSTERIOR =
+  "Una de las compras tiene fecha posterior al mes en que llegó su mercadería: corrige la fecha de compra (Registro › compra › Editar cabecera) y vuelve a cerrar.";
+
+/**
  * Códigos de las funciones de escritura (`MotivoFuncionAgrupador`, que la API devuelve tal cual) más los que pone la API:
  * `plan_cambio` (la vista previa ya no vale, R19), `vuelve_a_previsualizar` (`clave_existente` del importador) y las respuestas de
  * lectura. Los `403` los da el guard y no llevan código.
@@ -161,6 +169,7 @@ export const ESTADO_HTTP_ERROR_AGRUPADOR: Record<CodigoErrorAgrupador, number> =
   ya_revertido: 409,
   cierre_modificado: 409,
   llegada_antes_de_compra: 409,
+  fecha_compra_posterior: 409,
   conflicto_reintentar: 409,
   plan_cambio: 409,
   vuelve_a_previsualizar: 409,
@@ -220,6 +229,7 @@ export const MENSAJE_ERROR_AGRUPADOR: Record<CodigoErrorAgrupador, string> = {
   ya_revertido: "Ese cierre ya se deshizo.",
   cierre_modificado: "Las recepciones de ese cierre ya no son las que dejó: no se puede deshacer.",
   llegada_antes_de_compra: "El mes nuevo no puede ser anterior al de la compra.",
+  fecha_compra_posterior: TEXTO_FECHA_COMPRA_POSTERIOR,
   conflicto_reintentar: "Otra persona estaba cambiando lo mismo. Vuelve a intentarlo.",
   plan_cambio: "Cambió lo que ibas a mover: revisa la vista previa.",
   vuelve_a_previsualizar: "Alguien creó alguno de estos registros mientras revisabas: vuelve a previsualizar.",
@@ -691,6 +701,18 @@ export type RespuestaMovimientoApi = {
 /** Unidades vencidas de una compra dentro de un grupo («C-000031 · OC 4512 · 300 u»). */
 export type CompraLlegadaApi = { id: string; numero: string; numero_oc: string | null; proveedor: string; unidades: number };
 
+/**
+ * Por qué un grupo (o un paquete) no se puede cerrar todavía (08e, B1): alguna compra tiene fecha de un mes POSTERIOR al de su llegada
+ * vencida. `texto` es el aviso listo para mostrar («La compra C-000082 tiene fecha 01-dic-2026, posterior al mes en que llegó (nov-2026):
+ * corrige la fecha de compra (Registro › compra › Editar cabecera) y vuelve a cerrar.»); `compras`, para enlazar cada una. Reprogramar sigue
+ * disponible (si de verdad llegó después).
+ */
+export type BloqueoCierreApi = {
+  motivo: "fecha_compra_posterior";
+  texto: string;
+  compras: { id: string; numero: string; fecha_compra: string; mes_llegada: Mes }[];
+};
+
 /** Lo que el mismo embarque tiene por ingresar en un mes posterior a k' (no se cierra: «T2 llega ene-2027»). */
 export type NoVencidoApi = { mes: Mes; unidades: number; paquetes: string[] };
 
@@ -705,11 +727,13 @@ export type PaqueteLlegadaApi = {
   compras: CompraLlegadaApi[];
   /** Alguna unidad recibida de una recepción heredada (FIFO, sin dirigir): el vencido es una estimación. */
   estimado: boolean;
-  /** Asignaciones con mes de ingreso ≤ k' cuya entrega quedó en un mes posterior: no se cierran hasta realinear (08b, «Realinear»). */
+  /** Vencidas cuya entrega quedó en un mes posterior a k': no se cierran. Con la regla de vencido (manda la entrega) queda en 0. */
   desalineadas: number;
   fija_paquete: string | null;
   /** Estado del embarque si se cierra SOLO este paquete (`null` = no cambia). */
   estado_embarque_despues: EstadoEmbarque | null;
+  /** `null` = se puede cerrar el paquete; si no, por qué no (B1). */
+  bloqueo_cierre: BloqueoCierreApi | null;
 };
 
 /** Un embarque con algo vencido: la tarjeta de 08f (`embarque`) más lo que «Por cerrar» necesita. Está aquí si y solo si su insignia es «Ingreso vencido». */
@@ -725,11 +749,13 @@ export type GrupoEmbarqueLlegadaApi = {
   no_vencido: NoVencidoApi[];
   compras: CompraLlegadaApi[];
   estimado: boolean;
-  /** Compras en borrador con algo asignado vencido: no se cierran ni impiden que el embarque pase a recibido. */
+  /** Compras en borrador con algo asignado vencido: no se cierran (y, mientras sigan asignadas, el embarque no pasa a recibido). */
   borradores_excluidos: number;
   desalineadas: number;
   /** Estado del embarque tras cerrarlo entero (`recibido` o `null` = no cambia). */
   estado_embarque_despues: EstadoEmbarque | null;
+  /** `null` = se puede cerrar; si no, por qué no (B1): sin [Cerrar] ni casilla de bloque, con el aviso y el enlace a cada compra. */
+  bloqueo_cierre: BloqueoCierreApi | null;
 };
 
 /** Una entrega vencida de una compra sin embarque (su parte suelta). */
@@ -746,6 +772,8 @@ export type GrupoCompraLlegadaApi = {
   lineas: number;
   entregas: EntregaLlegadaApi[];
   estimado: boolean;
+  /** `null` = se puede cerrar; si no, por qué no (B1). */
+  bloqueo_cierre: BloqueoCierreApi | null;
 };
 
 export type GrupoLlegadaApi = GrupoEmbarqueLlegadaApi | GrupoCompraLlegadaApi;
@@ -843,6 +871,11 @@ export type GrupoVistaCerrarApi = {
   estado_embarque: EstadoEmbarque | null;
   /** `recibido` si pasa a recibido; `null` = no cambia. */
   estado_embarque_despues: EstadoEmbarque | null;
+  /**
+   * Por qué el embarque NO pasa a recibido aunque no le quede nada de compras confirmadas (I2): «El embarque sigue en tránsito porque tiene
+   * la compra borrador C-000099: …». `null` en el resto de casos.
+   */
+  aviso_estado: string | null;
   /** Fecha que se fija como ingreso propio del paquete (solo paquete sin ingreso propio). */
   fija_paquete: string | null;
 };

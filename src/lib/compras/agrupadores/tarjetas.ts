@@ -43,8 +43,7 @@ export type AsignacionTarjeta = {
   marca: string;
   /**
    * 08e: mes (`periodo`) de la entrega de la asignación, el que lee el flujo. Coincide con `mes` salvo que la asignación esté desalineada;
-   * si la entrega es de un mes `≤ k'` aunque `mes` sea posterior, el flujo la sigue esperando en `k'+1` y es «Ingreso vencido» (`esVencidaEn`).
-   * Ausente = igual a `mes`.
+   * es el que decide si vence (`mesDeVencimiento`, `esVencidaEn`): manda la entrega. Ausente = igual a `mes`.
    */
   periodo_entrega?: Mes;
 };
@@ -72,10 +71,12 @@ export type ContextoTarjeta = {
  */
 export const cuenta = (a: Pick<AsignacionTarjeta, "historica" | "compra">) => !a.historica && ESTADOS_QUE_CUENTAN.includes(a.compra.estado);
 /**
- * El mes en que la asignación «vence»: el menor entre su mes de ingreso (`mes`) y el de su entrega (`periodo_entrega`). Una desalineada vence
- * con el primero de los dos que quede `≤ k'`: si es el de ingreso, el embarque dice que ya entró; si es el de la entrega, el flujo la espera.
+ * El mes en que la asignación «vence»: el de su ENTREGA (`periodo_entrega`), que es el que lee el flujo y el único en que `cerrar_llegadas`
+ * la acepta (exige entrega `≤ k'`); sin entrega conocida, su mes de ingreso (`mes`). Ficha 08e §2: si una asignación está desalineada,
+ * manda la entrega. Así una desalineada con ingreso `≤ k'` y entrega posterior NO vence (el flujo la espera en el mes de su entrega) y una
+ * con ingreso posterior y entrega `≤ k'` sí (el flujo la sigue esperando en `k'+1`).
  */
-export const mesDeVencimiento = (a: Pick<AsignacionTarjeta, "mes" | "periodo_entrega">): Mes => (a.periodo_entrega !== undefined && a.periodo_entrega < a.mes ? a.periodo_entrega : a.mes);
+export const mesDeVencimiento = (a: Pick<AsignacionTarjeta, "mes" | "periodo_entrega">): Mes => a.periodo_entrega ?? a.mes;
 
 /**
  * UNA SOLA REGLA de «Ingreso vencido» (08f) y de «Por cerrar» (08e, `llegadas.ts`): la asignación cuenta, tiene pendiente y su mes de
@@ -105,21 +106,24 @@ export function huellaContenido(embarque: Pick<EmbarqueTarjeta, "estado" | "peri
 
 /**
  * La única insignia, con precedencia Cancelado > Ingreso vencido > Retrasado > Ingreso pendiente > Sin pendientes. `por_mes` trae solo los
- * meses con por ingresar > 0. «Ingreso vencido»: algún mes `≤ k'` (con `k' = null`, nunca). «Retrasado»: Ingreso CD `< hoy` y todos los
- * meses `> k'` (lo garantiza la precedencia).
+ * meses con por ingresar > 0. «Ingreso vencido»: `vencida` (08e) o, sin él, algún mes `≤ k'` (con `k' = null`, nunca). «Retrasado»:
+ * Ingreso CD `< hoy` y nada vencido (lo garantiza la precedencia).
  */
 export function estadoTarjeta(
   embarque: Pick<EmbarqueTarjeta, "estado" | "fecha_llegada_estimada">,
   porMes: readonly { mes: Mes; unidades: number }[],
   ctx: ContextoTarjeta,
-  /** 08e: alguna asignación vence por su entrega (`esVencidaEn`) aunque su mes de ingreso sea posterior a `k'`. */
-  vencidaPorEntrega = false,
+  /**
+   * 08e: si viene, decide por sí solo «Ingreso vencido» (alguna asignación `esVencidaEn`, la regla de «Por cerrar», que mira la entrega).
+   * Sin él, vence si algún mes de `porMes` es `≤ k'` (lo mismo cuando las asignaciones están alineadas).
+   */
+  vencida?: boolean,
 ): EstadoTarjetaEmbarque {
   if (embarque.estado === "cancelado") return "cancelado";
   const conPendiente = porMes.filter((m) => m.unidades > 0);
   if (conPendiente.length === 0) return "sin_pendientes";
   const kPrima = ctx.k_prima;
-  if (kPrima !== null && (vencidaPorEntrega || conPendiente.some((m) => m.mes <= kPrima))) return "ingreso_vencido";
+  if (kPrima !== null && (vencida ?? conPendiente.some((m) => m.mes <= kPrima))) return "ingreso_vencido";
   if (embarque.fecha_llegada_estimada < ctx.hoy) return "retrasado";
   return "ingreso_pendiente";
 }
@@ -156,7 +160,7 @@ export function ingresoDeEmbarque(embarque: EmbarqueTarjeta, asignaciones: reado
   const por_mes = [...meses]
     .sort(([a], [b]) => comparar(a, b))
     .map(([mes, m]) => ({ mes, unidades: m.unidades, paquetes: [...m.paquetes].sort(comparar) }));
-  // 08e: misma regla que «Por cerrar» (`esVencidaEn`): también vence lo que el flujo espera por la entrega aunque el mes de ingreso sea posterior.
+  // 08e: misma regla que «Por cerrar» (`esVencidaEn`, manda la entrega): vence lo que el flujo espera en un mes `≤ k'`, sea cual sea el de ingreso.
   const estado = estadoTarjeta(embarque, por_mes, ctx, cuentan.some((a) => esVencidaEn(a, ctx.k_prima)));
   return {
     por_ingresar: por_mes.reduce((s, m) => s + m.unidades, 0),

@@ -314,6 +314,37 @@ describe("POST /api/compras/llegadas/cerrar (08e §3.4)", () => {
     expect(b.error).toContain("recarga la lista");
   });
 
+  it("B1: compra con fecha posterior al mes en que llegó → la lista la marca (sin perderla) y cerrar responde 409 fecha_compra_posterior sin llamar a la base", async () => {
+    fila("compras", COMPRA_AGR.c102)!.fecha_compra = "2026-12-01";
+    const d = await lista();
+    // Sigue vencida (cuenta en la lista y en la alerta), con el aviso y la compra para enlazar.
+    expect(d.totales).toEqual({ llegadas: 2, embarques: 1, compras: 1, unidades: 700 });
+    expect(grupoCompra(d, COMPRA_AGR.c102)?.bloqueo_cierre).toEqual({
+      motivo: "fecha_compra_posterior",
+      texto: "La compra C-000102 tiene fecha 01-dic-2026, posterior al mes en que llegó (nov-2026): corrige la fecha de compra (Registro › compra › Editar cabecera) y vuelve a cerrar.",
+      compras: [{ id: COMPRA_AGR.c102, numero: "C-000102", fecha_compra: "2026-12-01", mes_llegada: "2026-11" }],
+    });
+    expect(grupoEmbarque(d, E.e261101)?.bloqueo_cierre).toBeNull();
+    expect(grupoEmbarque(d, E.e261101)?.paquetes.map((p) => p.bloqueo_cierre)).toEqual([null]);
+    const r = await cerrar({ grupos: [pedidoC102()], k_prima: "2026-11" }, true);
+    expect(r.status).toBe(409);
+    const b = await leer(r);
+    expect(b.codigo).toBe("fecha_compra_posterior");
+    expect(b.error).toBe(grupoCompra(d, COMPRA_AGR.c102)?.bloqueo_cierre?.texto);
+    expect(llamadasRpc("cerrar_llegadas")).toEqual([]);
+    expect(escriturasAgr()).toEqual([]);
+  });
+
+  it("B1: si la base aun así responde recepcion_antes_de_compra → 409 con el texto de corregir la fecha de compra (no «reprograma»)", async () => {
+    reemplazos.cerrar_llegadas = () => ({ data: { ok: false, motivo: "recepcion_antes_de_compra" }, error: null });
+    const { respuesta } = await cerrarConVista([pedidoC102()]);
+    expect(respuesta.status).toBe(409);
+    const b = await leer(respuesta);
+    expect(b.codigo).toBe("recepcion_antes_de_compra");
+    expect(b.error).toBe("Una de las compras tiene fecha posterior al mes en que llegó su mercadería: corrige la fecha de compra (Registro › compra › Editar cabecera) y vuelve a cerrar.");
+    expect(b.error).not.toMatch(/reprogram/i);
+  });
+
   it("cuerpo inválido → 400 (un paquete con otro grupo, repetidos, clave desconocida); el comprador → 403 sin tocar tablas", async () => {
     expect((await cerrar({ grupos: [{ tipo: "paquete", paquete_id: PAQUETE_AGR.p261101, revision_embarque: 1 }, pedidoC102()], k_prima: "2026-11" }, true)).status).toBe(400);
     expect((await cerrar({ grupos: [pedidoC102(), pedidoC102()], k_prima: "2026-11" }, true)).status).toBe(400);
@@ -354,6 +385,14 @@ describe("POST /api/compras/llegadas/cierres/[id]/deshacer (08e §3.5)", () => {
     expect((await deshacer("no-es-uuid", { motivo: "x" })).status).toBe(404);
     entrarComo("c1");
     expect((await deshacer(INEXISTENTE, { motivo: "x" })).status).toBe(403);
+  });
+  it("0051 (M2): la base responde no_editable (embarque o paquete del cierre cancelado) → 409 con un texto que lo nombra", async () => {
+    reemplazos.deshacer_cierre_llegada = () => ({ data: { ok: false, motivo: "no_editable" }, error: null });
+    const r = await deshacer(INEXISTENTE, { motivo: "x" });
+    expect(r.status).toBe(409);
+    const b = await leer(r);
+    expect(b.codigo).toBe("no_editable");
+    expect(b.error).toBe("Una de las compras de este cierre, su embarque o su paquete está cancelado: no se puede deshacer.");
   });
 });
 

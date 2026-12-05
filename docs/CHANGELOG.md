@@ -2,6 +2,26 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.24.1 · M8 e — 2026-12-05
+
+**Ajustes del cierre de llegadas tras la revisión independiente de diseño** (ficha `docs/modulos/08e-cierre-de-llegadas.md`, §15 puntos 11 a 15), con la migración **`0051_cierre_llegadas_ajustes.sql`**. Decisiones 257 a 261 de `DECISIONES.md`. Corrigen sobre la `0.24.0`, publicada el 2026-12-04, lo que encontró la revisión independiente de la ficha.
+
+**Qué cambia para quien usa la pantalla.**
+- **Compra con fecha posterior a su llegada.** Si una compra tiene fecha de un mes posterior al de su entrega vencida (por ejemplo, compras de la carga inicial fechadas el 1 de diciembre con mercadería de noviembre), su tarjeta en «Por cerrar» ya no ofrece «Cerrar» ni la casilla: muestra un aviso que nombra la compra, pide corregir su fecha (Registro › compra › Editar cabecera) y trae el enlace «Abrir C-…». En un embarque, una compra así frena el cierre del embarque entero. No se propone reprogramar, porque esa mercadería ya está en el stock del mes cerrado y reprogramarla la contaría dos veces; «Reprogramar» sigue a mano por si de verdad llega después. Corregida la fecha, al recargar la tarjeta ya se puede cerrar.
+- **Compras en borrador dentro de un embarque.** Siguen sin cerrarse, y ahora además el embarque **no pasa a Recibido** mientras las tenga: la vista previa lo dice («El embarque sigue en tránsito porque tiene la compra borrador C-…: confírmala o quítala del embarque para que pase a Recibido»). Así, si el borrador se confirma, su parte se puede reprogramar con el embarque.
+- **Qué cuenta como vencido.** Manda el mes de la entrega (el que usa el flujo). Algo con entrega en un mes futuro ya no aparece en «Por cerrar» aunque el embarque diga un mes cerrado, y algo con entrega en un mes cerrado sí aparece aunque el embarque diga un mes futuro. La insignia «Ingreso vencido», «Por cerrar» y el flujo cuentan lo mismo.
+- **Deshacer.** Si un embarque se cerró en dos partes (un paquete y luego el resto) y se deshace una, el embarque ya no se queda en Recibido con unidades pendientes: vuelve a En tránsito o a Planificado y se puede reprogramar. Tampoco se puede deshacer un cierre cuyo embarque o paquete se canceló; el mensaje lo dice.
+
+**API.** `POST /api/compras/llegadas/cerrar` suma `409 fecha_compra_posterior`; las tarjetas de `GET /api/compras/llegadas` traen `bloqueo_cierre` (por qué no se puede cerrar y qué compras corregir) y la vista previa de cerrar, `aviso_estado` (por qué el embarque no pasa a Recibido). `recepcion_antes_de_compra` lleva el mismo consejo de corregir la fecha. `POST …/cierres/[id]/deshacer` responde `409 no_editable` también con el embarque o el paquete cancelado.
+
+**Base de datos: migración `0051_cierre_llegadas_ajustes.sql`.** Solo reemplaza `deshacer_cierre_llegada`, con la misma firma y la misma salida: tras deshacer, saca al embarque de recibido si a alguna asignación activa de compra confirmada le queda pendiente, y responde `no_editable` si el embarque o el paquete están cancelados. Humo: `scripts/humo-0051.sql`.
+
+**Despliegue.** La `0050` ya estaba aplicada (2026-12-04, con la `0.24.0`). La `0051` se aplicó en Vector2 el 2026-12-05, antes de publicar este código: md5 de `pg_get_functiondef` verificado contra la base local, `anon` y `authenticated` sin `execute`, registrada en `migraciones_aplicadas`. Es inocua para el código `0.24.0` (misma firma y mismo contrato). Sin variables nuevas.
+
+**Pendientes nuevos para Javier** (§16 de la ficha): si los embarques 261002 y 261003 están en el stock de noviembre o entran en diciembre; la fecha real de compra de las compras de carga inicial fechadas el 01-dic; si se retira ya «Confirmar ingreso» por línea; y si el comprador debe poder reprogramar compras confirmadas (recomendación: no).
+
+**Pruebas.** 9 447 pruebas en 426 archivos (2 omitidas), con casos nuevos en `tests/llegadas.reglas.test.ts`, `tests/llegadas.handlers.test.ts`, `tests/llegadas.pantalla.test.ts` y `tests/llegadas.qa.test.ts`, y el humo `scripts/humo-0051.sql`. Pasos nuevos en la sección AB del checklist.
+
 ## 0.24.0 · M8 e — 2026-12-04
 
 **Cerrar o reprogramar llegadas vencidas sin mover stock, con alerta al entrar** (ficha `docs/modulos/08e-cierre-de-llegadas.md`), con la migración **`0050_cierre_llegadas.sql`**. Decisiones 246 a 256 de `DECISIONES.md`. Responde al pedido de Javier del 2026-12-04: con noviembre cargado, si quedan llegadas de noviembre sin cerrar, la plataforma tiene que avisar al entrar para decidir **cerrarlas** (no mueve stock, porque ya está en el stock cargado) o **reprogramarlas** (mueve lo pendiente por recibir), siempre por embarque o por paquete y nunca por línea de producto. Hasta ahora lo vencido se seguía esperando en el mes siguiente al cargado y la única forma de «confirmarlo» era por línea («Confirmar ingreso» o «Aceptar sugerencia»).

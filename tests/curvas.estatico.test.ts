@@ -252,7 +252,7 @@ describe("M6b pantallas (frontend): nada de lo retirado, y los contratos de la v
   });
 
   it("solo hay una versión vigente (0.22.3 · M7 n)", () => {
-    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.24.0 · M8 e"');
+    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.24.1 · M8 e"');
   });
 });
 

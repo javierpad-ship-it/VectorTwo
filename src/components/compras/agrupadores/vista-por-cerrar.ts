@@ -1,4 +1,5 @@
 import type {
+  BloqueoCierreApi,
   CausaFecha,
   CerrarLlegadasCuerpo,
   CierreApi,
@@ -188,9 +189,22 @@ export function avisosLlegada(g: { estimado: boolean; desalineadas: number; borr
   const xs: string[] = [];
   if (g.estimado) xs.push("Estimado: parte de lo recibido viene de ingresos registrados por línea, repartidos en orden de llegada.");
   if (g.desalineadas > 0) xs.push(`${plural(g.desalineadas, "asignación desalineada", "asignaciones desalineadas")} con su entrega: realinéala en el detalle del embarque antes de cerrarla.`);
-  if ((g.borradores_excluidos ?? 0) > 0) xs.push(`${plural(g.borradores_excluidos ?? 0, "compra en borrador", "compras en borrador")}: no se cierra${(g.borradores_excluidos ?? 0) === 1 ? "" : "n"} ni impide${(g.borradores_excluidos ?? 0) === 1 ? "" : "n"} que el embarque pase a Recibido.`);
+  const borradores = g.borradores_excluidos ?? 0;
+  if (borradores > 0) {
+    const n = borradores === 1 ? "" : "n";
+    xs.push(`${plural(borradores, "compra en borrador", "compras en borrador")}: no se cierra${n} y, mientras siga${n} en el embarque, este no pasa a Recibido.`);
+  }
   return xs;
 }
+
+/**
+ * 08e (B1): ¿se puede cerrar? No si la API trae `bloqueo_cierre` (una compra con fecha posterior al mes en que llegó): la tarjeta muestra
+ * el aviso con el enlace a la compra en vez de [Cerrar] y la casilla de bloque. Reprogramar sigue disponible.
+ */
+export const sePuedeCerrar = (g: { bloqueo_cierre?: BloqueoCierreApi | null }): boolean => !g.bloqueo_cierre;
+
+/** El enlace a una compra en Registro (donde está «Editar cabecera»). */
+export const hrefCompra = (id: string): string => `/compras/registro?compra=${encodeURIComponent(id)}`;
 
 /** La línea de una compra sin embarque: «Taller Lima Centro · sin embarque · oct-2026 y nov-2026 · 300 u». */
 export const subtituloCompraLlegada = (g: GrupoCompraLlegadaApi): string =>
@@ -239,9 +253,12 @@ export function cuerpoCerrar(grupos: readonly GrupoCerrarCuerpo[], kPrima: Mes, 
   return { grupos: [...grupos], k_prima: kPrima, ...(n === "" ? {} : { nota: n }) };
 }
 
-/** Lo marcado que sigue en la lista (una recarga puede sacar grupos): cuántos, cuántas unidades y si pasa del máximo por vez. */
+/**
+ * Lo marcado que sigue en la lista y se puede cerrar (una recarga puede sacar grupos o bloquearlos, B1): cuántos, cuántas unidades y si pasa
+ * del máximo por vez.
+ */
 export function resumenSeleccion(grupos: readonly GrupoLlegadaApi[], seleccion: ReadonlySet<string>): { grupos: GrupoLlegadaApi[]; n: number; unidades: number; excede: boolean } {
-  const elegidos = grupos.filter((g) => seleccion.has(claveGrupo(g)));
+  const elegidos = grupos.filter((g) => seleccion.has(claveGrupo(g)) && sePuedeCerrar(g));
   return { grupos: elegidos, n: elegidos.length, unidades: elegidos.reduce((t, g) => t + g.vencido, 0), excede: elegidos.length > MAX_GRUPOS_CIERRE };
 }
 
@@ -403,6 +420,9 @@ export const CODIGOS_OFRECEN_RECARGA: readonly string[] = [
   "recepcion_de_cierre",
   "entrega_con_cierre",
   "mes_cerrado_usar_cierre",
+  // B1: tras corregir la fecha de la compra (en Registro), recargar muestra la llegada ya cerrable.
+  "fecha_compra_posterior",
+  "recepcion_antes_de_compra",
 ];
 
 export type ReaccionError = "recargar" | "ofrecer" | "mostrar";
