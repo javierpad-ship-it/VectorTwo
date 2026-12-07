@@ -1,14 +1,14 @@
 # 00b · Rol «Gerente de compras»
 
-> **Estado: especificación del `arquitecto` (opus), 2026-12-07. Sin revisión independiente.** La pregunta central (qué escribe) **ya la respondió Javier** el mismo día; queda como decisión (291), no como pregunta.
+> **Estado: especificación del `arquitecto` (opus), 2026-12-07, ajustada el mismo día con la revisión independiente del `arquitecto-revisor` (inventario completo de comparaciones de rol en §0.1, migración en un solo archivo con poscondición en §2.2, `/usuarios/page.tsx`, responsables de viaje, regla R-8 reescrita, «Aprobadores de compras» en solo lectura).** La pregunta central (qué escribe) **ya la respondió Javier** el mismo día; queda como decisión (275), no como pregunta.
 >
 > - Amplía [M0 · Cimientos](00-cimientos.md) (`perfiles.rol`, guards, `/usuarios`, menú) y [M1b · Responsables género-mundo](01b-responsables.md) (quién puede tener GM asignados). Toca las rutas de todos los módulos solo a través de los guards.
-> - **Migración:** marcador `0M0B_rol_gerente_compras` (la siguiente libre al construir; previsiblemente la `0053`). Tres `check` de rol que ampliar (§2.2, lleva `DROP CONSTRAINT`: decisión 294) y `create or replace` de las funciones que comparan roles.
+> - **Migración:** `0053_rol_gerente_compras.sql` (la siguiente libre; marcador `0M0B` si otra ficha la tomara antes), **un solo archivo versionado** aplicado con `apply_migration` en una sola pasada: tres `check` de rol que se amplían con `drop constraint if exists … , add constraint …` (§2.2, excepción registrada como decisión 278), `create or replace` de las funciones que comparan roles, poscondición en un bloque `do $$` y el registro en `migraciones_aplicadas`.
 > - **Versión propuesta:** la siguiente menor libre al cerrar con la letra de la ficha, previsiblemente **`0.26.0 · M0 b`**. Se construye **antes** que [08h · Etapas de compra](08h-etapas-de-compra.md). Hito: sección **AD** de `docs/pruebas/cowork-checklist.md`.
 > - Commits `M0:` (es la ficha de usuarios y roles). Sin datos reales: gerente G, comprador C1, planner P, admin A.
-> - Decisiones propuestas: **291 a 298, provisionales** (§10); la 291 es de Javier.
+> - Decisiones propuestas: **275 a 282, provisionales** (§10); la 275 es de Javier. Esta ficha se construye primero, así que toma las primeras libres después de la 274 de M15; la [08h](08h-etapas-de-compra.md) sigue desde la 283.
 
-## 0. Punto de partida (verificado el 2026-12-07, HEAD `8975def`)
+## 0. Punto de partida (verificado el 2026-12-07, HEAD `8975def`; inventario de roles rehecho con `grep` en HEAD `2a15634`, `0.25.1 · M8`)
 
 **Pedido de Javier (textual).** «Hagamos un tipo de usuario gerente de compras que tenga acceso a ver todo, excepto crear usuarios, pero igual pueda tener GM asignados.»
 
@@ -19,18 +19,72 @@
 | `perfiles.rol` | `check (rol in ('admin', 'planner', 'comprador'))` (`0000`, constraint `perfiles_rol_check`); `default 'comprador'` desde `0013` |
 | TS | `src/lib/auth/roles.ts`: `ROLES`, `ETIQUETA_ROL`, `DESCRIPCION_ROL`, `normalizarRol` (desconocido → `comprador`), `esAdmin`, `puedeEditarMaestros` (admin o planner). `src/lib/auth/guard.ts`: `requireUser`, `requirePlanner` (= `puedeEditarMaestros`), `requireAdmin` |
 | Uso de los guards | 57 rutas con `requireUser`, **142 con `requirePlanner`** (lecturas y escrituras de Planificación, maestros, M14, M15, compras de planner…), 17 con `requireAdmin` (usuarios, motor de IA, decisión de dirección de M14, migración del prototipo de la mesa, limpiar fotos huérfanas) |
-| Comparaciones de rol sueltas en TS | 20 con el literal `"planner"` fuera de `roles.ts`, entre ellas: `esPlanner` (`compras/permisos.ts`), `esPlannerOAdmin` (`compras/agrupadores/permisos.ts`), `puedeCerrarOCancelar` (`vista-agrupadores.ts`), `puedeCambiarIntercompany` y `puedeDesactivarProveedor` (`proveedores/reglas.ts`), `puedeEscribir` en `registro-panel.tsx` y `flujo-panel.tsx`, `TODOS` y `PLANIFICACION` en `nav.ts`. Y varias con `"comprador"` (abrir en «Mis combinaciones» o «Mis embarques», el actor `restringido` de compras) |
-| **Rol que se registra «como planner»** | `src/app/api/seguimiento/revisiones/route.ts` y `src/lib/mesa/rutas.ts` arman el actor con `rol === "admin" ? "admin" : "planner"`: un rol nuevo quedaría escrito como planner en el historial. Los tipos `ActorMesa`, `RolDecision`, `ActorRevision` admiten solo `admin` y `planner` |
+| Comparaciones de rol sueltas en TS y SQL | **Inventario completo en §0.1** (el «20 con `"planner"`» de la primera versión se quedaba corto: faltaban `usuarios/page.tsx`, los responsables de viaje y el importador de la mesa) |
+| **Rol que se registra «como planner»** | `src/app/api/seguimiento/revisiones/route.ts:33`, `src/lib/mesa/rutas.ts:23` y `src/lib/mesa/servicio-importar.ts:184` arman el rol con `rol === "admin" ? "admin" : "planner"`: un rol nuevo quedaría escrito (o mostrado) como planner. Los tipos `ActorMesa` (`mesa/servicio.ts:153`), `RolDecision` (`mesa/tipos-api.ts:25`), `ActorRevision` (`seguimiento/servicio.ts:772`) y el `o.rol` de `traducirCodigoMesa` (`mesa/escritura.ts:859`) admiten solo `admin` y `planner` |
 | `check` de rol en tablas de historial | `revisiones_seguimiento.rol in ('admin','planner')` (0043), `decisiones_lamina.rol in ('admin','planner')` (0044), `aprobaciones_direccion.rol = 'admin'` (0041, solo el admin decide, D7 de M14) |
 | Funciones SQL que comparan roles | `agrupador_responsable_asignable` (0032: comprador o admin pueden ser responsables de un viaje); funciones de la mesa (0044 y 0046) que exigen `pf.rol in ('admin','planner')` y `pf.rol = 'admin'` para los poderes del admin; el actor `restringido` de compras (`pf.rol = 'comprador'`, en 0034, 0049 y 0050); `quitar_foto_linea` (foto de compra cancelada solo admin, 0039) |
 | GM asignados | `responsables_genero_mundo` (M1b): **solo un comprador** puede ser responsable (`ROL_RESPONSABLE = "comprador"` en `src/lib/responsables/tipos.ts`, `motivoRechazoPerfil`, `motivoFaltante → responsable_no_comprador`). «Mis líneas» del flujo y de compras filtra por `perfil_id`, sin mirar el rol |
+| Responsables de viaje, embarque y paquete (08b) | Otra lista, distinta de la de M1b: `ROLES_RESPONSABLE_ASIGNABLE = ["comprador", "admin"]` (`compras/agrupadores/tipos.ts:148`), usada por `esResponsableAsignable` (`agrupadores/responsable.ts:17`); `AsignableApi.rol` es `Extract<Rol, "comprador" \| "admin">` (`agrupadores/tipos-api.ts:256`) y `etiquetaAsignable` (`vista-agrupadores.ts:297`) solo marca al admin. En SQL, `agrupador_responsable_asignable` (0032:446) |
 | Pruebas de guardas | `tests/api.guards.roles.test.ts` (guards reales, comprador → 403 en escrituras), `tests/api.guards.estatico.test.ts`, `tests/nav.test.ts`, `tests/auth.roles.test.ts`, `tests/usuarios.reglas.test.ts` |
+
+### 0.1 Inventario de comparaciones de rol (grep en HEAD `2a15634`)
+
+Búsqueda: `rol ===/!==` con literal, `.includes(rol)`, `.in("rol", …)`, listas y uniones de literales de rol en `src/` (sin `database.types.ts`), y `rol =`, `rol in (…)`, `pf.rol`, `p_actor ->> 'rol'` en `supabase/migrations/`. Se excluye el campo `rol` de `lamina_gml` (`propio`/`mal_clasificado`: `mesa/escritura.ts`, `mesa/laminas.ts`, `mesa/servicio*.ts`, `mesa/importar-decisiones.ts`, `mesa/esquemas.ts`, `desglose-gml.tsx`, `lamina.tsx`, constraint `lamina_gml_rol_check` de 0044:138), que no es un rol de usuario.
+
+**A. TS: pasan a un predicado de `roles.ts` y cambian de comportamiento para el gerente**
+
+| Archivo:línea | Hoy | Queda |
+|---|---|---|
+| `src/lib/auth/roles.ts:39` | `puedeEditarMaestros` = admin \| planner | suma `gerente_compras` (es el cambio que abre `requirePlanner`) |
+| `src/lib/compras/permisos.ts:21` (`puedeEscribirCompras`) y `:26` (`esPlanner`) | admin \| planner | delegan en `puedeEditarMaestros` |
+| `src/lib/compras/agrupadores/permisos.ts:59` (`esPlannerOAdmin`) | admin \| planner | delega en `puedeEditarMaestros` |
+| `src/components/compras/agrupadores/vista-agrupadores.ts:27` (`puedeCerrarOCancelar`) | admin \| planner | delega en `puedeEditarMaestros` |
+| `src/lib/proveedores/reglas.ts:10` y `:13` | admin \| planner | delegan en `puedeEditarMaestros` |
+| `src/app/(app)/compras/flujo/flujo-panel.tsx:70`, `src/app/(app)/compras/registro/registro-panel.tsx:90` (`puedeEscribir`) | admin \| planner | `puedeEditarMaestros(rol)` |
+| `src/app/(app)/compras/huecos-panel.tsx:104` y `:115` | `rol !== "comprador"` (enlace a Proyección) | `veTodo(rol)` |
+| `src/components/compras/vista-huecos.ts:71`, `src/components/compras/agrupadores/vista-agrupadores.ts:213`, `src/app/(app)/maestros/responsables/responsables-panel.tsx:74` | abre en «Mis…» si `rol === "comprador"` | `puedeSerResponsableGm(rol)` (decisión 279) |
+| `src/app/(app)/maestros/responsables/responsables-panel.tsx:217` | enlace a Usuarios si `rol === "admin"` | `puedeVerUsuarios(rol)` |
+| `src/app/(app)/usuarios/page.tsx:9` | `redirect("/")` si `r.rol !== "admin"` | `!puedeVerUsuarios(r.rol)`; pasa `soloLectura = !esAdmin(r.rol)` al panel |
+| `src/app/(app)/usuarios/usuarios-panel.tsx:54` | aviso M1b si el rol anterior es `comprador` y el nuevo no | `puedeSerResponsableGm(anterior) && !puedeSerResponsableGm(nuevo)` |
+| `src/lib/responsables/tipos.ts:13` (`ROL_RESPONSABLE`), usado en `responsables/matriz.ts:65`, `:71`, `:88` y `responsables/reglas.ts:29` | `=== "comprador"` | `puedeSerResponsableGm(rol)`; `compradoresAsignables` pasa a `asignablesGm` |
+| `src/lib/compras/agrupadores/tipos.ts:148` (`ROLES_RESPONSABLE_ASIGNABLE`), usado en `agrupadores/responsable.ts:17` | comprador \| admin | predicado nuevo `puedeSerResponsableViaje(rol)` = comprador \| admin \| gerente_compras; la constante sale |
+| `src/lib/compras/agrupadores/tipos-api.ts:256` (`AsignableApi.rol`) | `Extract<Rol, "comprador" \| "admin">` | `Extract<Rol, "comprador" \| "admin" \| "gerente_compras">` |
+| `src/components/compras/agrupadores/vista-agrupadores.ts:297` (`etiquetaAsignable`) | marca «(administrador)» | marca también «(gerente de compras)», con `ETIQUETA_ROL` |
+| `src/app/api/seguimiento/revisiones/route.ts:33`, `src/lib/mesa/rutas.ts:23` | `rol === "admin" ? "admin" : "planner"` | el rol real (`Exclude<Rol, "comprador">`) |
+| `src/lib/mesa/servicio-importar.ts:184` | convierte todo rol que no sea admin en `planner` | el rol real |
+| `src/lib/mesa/consultas.ts:264` (`leerPerfilesAsignables`) | `.in("rol", ["admin", "planner"])` | los roles con `puedeEditarMaestros` (lista derivada de `ROLES`) |
+| `src/lib/mesa/servicio.ts:153`, `src/lib/mesa/tipos-api.ts:25`, `src/lib/seguimiento/servicio.ts:772`, `src/lib/mesa/escritura.ts:859` | uniones `"admin" \| "planner"` | `Exclude<Rol, "comprador">` |
+| `src/lib/nav.ts:24`, `:25`, `:133` | `TODOS`, `PLANIFICACION`, Administración `["admin"]` | §4.1 (la única lista de roles permitida fuera de `roles.ts`) |
+
+**B. TS: siguen siendo del admin; solo cambian el literal por `esAdmin(rol)`** (sin cambio de comportamiento): `src/app/(app)/administracion/ia/page.tsx:10`, `src/app/(app)/administracion/mesa-importar/page.tsx:10`, `src/app/(app)/compras/fotos/fotos-panel.tsx:49`, `src/app/(app)/compras/registro/registro-panel.tsx:275`, `src/app/(app)/planificacion/aprobacion-direccion/page.tsx:16`, `src/app/(app)/planificacion/proyeccion/page.tsx:16`, `src/lib/fotos/modulo.ts:66`, `src/lib/mesa/escritura.ts:882`, `src/lib/mesa/servicio-escribir.ts:163`, `:185`, `:190`, `src/lib/mesa/servicio-simular.ts:289`, `:385`, `src/lib/mesa/servicio.ts:647`, `:648`, `:673`, `:1688`, `src/lib/usuarios/reglas.ts:21`, `:25`, `:41` (al menos un admin activo: el gerente no cuenta).
+
+**C. TS: comparaciones con `"comprador"` que pasan a `esRestringidoEnCompras(rol)`** (sin cambio de comportamiento: el gerente no es restringido, como el planner): `src/lib/compras/captura.ts:163`, `src/lib/compras/servicio.ts:191`, `:1076`. `src/components/precios-objetivo/vista.ts:112` (abre en «Definidas») pasa a `!puedeEditarMaestros(rol)`.
+
+**D. TS: literales legítimos que no son comparaciones** (R-8 no los prohíbe): `src/lib/responsables/matriz.ts:82` (`rolDeCelda`: un valor desconocido se muestra como `planner` para que **no** sea asignable; con el rol nuevo en `ROLES`, `esRol("gerente_compras")` es verdadero y no cae ahí), `src/app/(app)/usuarios/usuarios-panel.tsx:24` (`FORM_INICIAL.rol = "planner"`, valor por defecto del formulario), `src/app/(app)/administracion/mesa-importar/importador.tsx:379` (muestra el rol como texto), los tipos de M14 que fijan `rol: "admin"` para `aprobaciones_direccion`, y `src/lib/auth/roles.ts:8` (`ROLES`).
+
+**E. SQL**
+
+| Migración:línea · objeto | Hoy | Cambio en la `0053` |
+|---|---|---|
+| 0000:40 · `perfiles_rol_check` | admin, planner, comprador | amplía (§2.2) |
+| 0043:120 · `revisiones_seguimiento_rol_check` | admin, planner | amplía |
+| 0044:676 · `decisiones_lamina_rol_check` | admin, planner | amplía |
+| 0041:87 · `aprobaciones_direccion_rol_check` | admin | **ninguno** (decisión 280); la poscondición comprueba que siga sin `gerente_compras` |
+| 0041:1550 · `registrar_aprobacion_direccion` (lee `p ->> 'rol'`) | — | ninguno (ruta con `requireAdmin`) |
+| 0032:446 · `agrupador_responsable_asignable` | comprador, admin | suma `gerente_compras` |
+| 0044:1138 · `guardar_corrida_mesa` | `pf.rol in ('admin','planner')` | suma `gerente_compras` |
+| 0044:1485 · `registrar_decision_lamina` | ídem | suma `gerente_compras` |
+| 0046:391 · `aplicar_decision_mesa` | ídem (y `v_es_admin` en 0046:387) | suma `gerente_compras` en la lista; `v_es_admin` sin cambios |
+| 0044:1775 · `importar_mesa_prototipo` | ídem | **ninguno**: sin uso desde la decisión 219 |
+| 0034:62 `importar_compra`; 0049:383 `editar_compra`, 0049:929 `quitar_linea`, 0049:1079 `confirmar_compra`; 0050:929 `guardar_linea` (`restringido` si `pf.rol = 'comprador'`) | — | ninguno |
+| 0039:497 y :553 · `guardar_proveedor` (`v_rol = 'comprador'`) | — | ninguno |
+| 0039:921 · `quitar_foto_linea` (`v_rol is distinct from 'admin'`) | — | ninguno |
 
 ## 1. Objetivo
 
 Dar de alta un cuarto rol, **`gerente_compras`** («Gerente de compras»), para quien dirige a los compradores: **ve todo lo que ve el admin, escribe todo lo que escriben el planner y el comprador, y puede ser responsable de combinaciones género × mundo como un comprador**. Lo único que no hace es **gestionar usuarios** (crear, cambiar rol, activar, desactivar, resetear clave, eliminar), que sigue siendo solo del admin, igual que las demás acciones reservadas al admin.
 
-## 2. Modelo de datos (`0M0B_rol_gerente_compras`)
+## 2. Modelo de datos (`0053_rol_gerente_compras`)
 
 ### 2.1 Sin tablas nuevas
 
@@ -41,24 +95,35 @@ El rol es un valor más de `perfiles.rol`. No hay tabla de permisos: Vector2 res
 | Tabla · constraint | Hoy | Queda | Por qué |
 |---|---|---|---|
 | `perfiles` · `perfiles_rol_check` | `admin, planner, comprador` | `admin, planner, comprador, gerente_compras` | el rol nuevo |
-| `revisiones_seguimiento` · `revisiones_seguimiento_rol_check` (07i) | `admin, planner` | `admin, planner, gerente_compras` | el gerente revisa desvíos como el planner (decisión 291) y el historial debe decir su rol real |
+| `revisiones_seguimiento` · `revisiones_seguimiento_rol_check` (07i) | `admin, planner` | `admin, planner, gerente_compras` | el gerente revisa desvíos como el planner (decisión 275) y el historial debe decir su rol real |
 | `decisiones_lamina` · `decisiones_lamina_rol_check` (07j) | `admin, planner` | `admin, planner, gerente_compras` | ídem para las decisiones de la mesa |
-| `aprobaciones_direccion` · `aprobaciones_direccion_rol_check` (M14) | `admin` | **sin cambios** | la decisión de dirección es del admin (decisión 296) |
+| `aprobaciones_direccion` · `aprobaciones_direccion_rol_check` (M14) | `admin` | **sin cambios** | la decisión de dirección es del admin (decisión 280) |
 
-Cada uno se reemplaza con **una sola sentencia** `alter table … drop constraint if exists X, add constraint X check (…)`, que es atómica (no hay un instante sin restricción) e idempotente. Va contra la regla del 2026-10-05 («migraciones sin `DROP`») por una razón de herramienta: `execute_sql` del MCP se queda esperando una confirmación ante un `DROP`. **Decisión 294:** esas tres sentencias van en un bloque aparte de la migración, marcado, que **Javier pega en el editor SQL de Supabase** (como se hizo con partes de la `0039`), o que se aplica con `apply_migration` si el MCP pide confirmación y alguien la da en la sesión; el resto de la migración va con `execute_sql`. *Descartado:* columnas nuevas de rol (`rol_v2`) para esquivar el `DROP` (dos verdades sobre el rol de una persona); guardar `planner` en el historial cuando escribe el gerente (es lo que pasaría hoy, y falsea quién decidió).
+Los nombres están verificados en el árbol: `perfiles_rol_check` (0000:40), `revisiones_seguimiento_rol_check` (0043:120) y `decisiones_lamina_rol_check` (0044:676). Cada uno se reemplaza con **una sola sentencia** `alter table public.<tabla> drop constraint if exists <nombre>, add constraint <nombre> check (rol in (…));`, que es atómica (no hay un instante sin restricción) e idempotente.
 
-Orden: primero el bloque de los `check` (inocuo para el código vigente: amplía lo permitido), después las funciones (§2.3), después el código. Nadie puede recibir el rol hasta que el código nuevo esté publicado (la pantalla de `/usuarios` vieja no lo ofrece).
+**Cómo se aplica (decisión 278).** Todo va en **un solo archivo versionado**, `supabase/migrations/0053_rol_gerente_compras.sql`, en este orden:
+
+1. Las tres sentencias `alter table … drop constraint if exists X, add constraint X check (…)`, **escritas literalmente** (nunca dentro de un `execute` dinámico ni de un `format(...)`: el `DROP` tiene que verse en el archivo y en la revisión).
+2. Los `create or replace function` de §2.3.
+3. Un bloque `do $$ … $$` de **poscondición** que hace `raise exception` si, para cada una de las tres tablas, `pg_get_constraintdef` del constraint no contiene `gerente_compras`, o si la tabla tiene **más de un `check` sobre la columna `rol`** (`pg_constraint` con `contype = 'c'` y `conkey` igual al `attnum` de `rol` en esa tabla; la comprobación es por tabla, así que el `lamina_gml_rol_check` de otra tabla no cuenta). Comprueba además que `aprobaciones_direccion_rol_check` **siga sin** `gerente_compras`.
+4. Al final, la fila en `public.migraciones_aplicadas` (convención de la `0035`).
+
+`datos` la aplica con `apply_migration` del MCP en **una sola pasada** (sin partirla ni pedirle a Javier que pegue un bloque a mano). Si Supabase pide confirmar una operación destructiva por el `DROP CONSTRAINT`, **se le pide a Javier que la confirme**, sin esquivarla (ni reescribir la sentencia para que no la detecte). Es una excepción acotada a la regla del 2026-10-05 («migraciones sin `DROP`»), que existe por la confirmación que pide la herramienta, no por el `DROP` en sí. *Descartado:* partir la migración en dos con un bloque que Javier pega en el editor SQL (la primera versión de esta ficha: deja una migración que no está entera en el repositorio y depende de un paso a mano); columnas nuevas de rol (`rol_v2`) para esquivar el `DROP` (dos verdades sobre el rol de una persona); guardar `planner` en el historial cuando escribe el gerente (es lo que pasaría hoy, y falsea quién decidió).
+
+Orden de publicación: primero la migración (inocua para el código vigente: amplía lo permitido y las funciones siguen aceptando lo de hoy), después el código. Nadie puede recibir el rol hasta que el código nuevo esté publicado (la pantalla de `/usuarios` vieja no lo ofrece).
 
 ### 2.3 Funciones SQL que se reemplazan (misma firma, `create or replace`)
 
 | Función (última versión) | Cambio |
 |---|---|
-| `agrupador_responsable_asignable` (0032) | `rol in ('comprador', 'admin', 'gerente_compras')`: el gerente puede ser responsable de un viaje |
-| Funciones de la mesa que exigen autor `admin` o `planner` (`registrar_decision_lamina` y las que la `0044` y la `0046` validan con `pf.rol in ('admin','planner')`; `datos` toma la última versión de cada una) | admiten `gerente_compras`; las comprobaciones `pf.rol = 'admin'` (recalcular con otros parámetros, sobrescribir cifras fijadas por otro) **no cambian** |
-| Funciones con actor `restringido` (`importar_compra`, `editar_compra`, `guardar_linea`, `quitar_linea`, `confirmar_compra`, `cerrar_llegadas`…) | **ninguna**: comparan con `'comprador'`, y el gerente no es restringido, como el planner |
+| `agrupador_responsable_asignable` (0032:446) | `rol in ('comprador', 'admin', 'gerente_compras')`: el gerente puede ser responsable de un viaje |
+| `guardar_corrida_mesa` (0044:1138), `registrar_decision_lamina` (0044:1485), `aplicar_decision_mesa` (0046:391), cada una en su última versión | `pf.rol in ('admin', 'planner', 'gerente_compras')`; las comprobaciones `pf.rol = 'admin'` (recalcular con otros parámetros, sobrescribir cifras fijadas por otro, `v_es_admin` de 0046:387) **no cambian** |
+| `importar_mesa_prototipo` (0044:1775) | **ninguna**: sin uso desde la decisión 219 |
+| `registrar_aprobacion_direccion` (0041) | **ninguna** (decisión 280) |
+| Funciones con actor `restringido` (`importar_compra`, `editar_compra`, `guardar_linea`, `quitar_linea`, `confirmar_compra`…) y `guardar_proveedor` | **ninguna**: comparan con `'comprador'`, y el gerente no es restringido, como el planner |
 | `quitar_foto_linea` (0039) | **ninguna**: quitar una foto de una compra cancelada sigue siendo solo del admin (`p_actor.rol = 'admin'`) |
 
-La migración termina con su fila en `public.migraciones_aplicadas`. Humo `scripts/humo-0M0B.sql`: insertar y leer un perfil de prueba con el rol nuevo dentro de una transacción que se revierte; `agrupador_responsable_asignable` verdadero para un gerente activo; las tres tablas aceptan `gerente_compras` y `aprobaciones_direccion` lo rechaza.
+La migración termina con la poscondición y su fila en `public.migraciones_aplicadas`. Humo `scripts/humo-0053.sql`: insertar y leer un perfil de prueba con el rol nuevo dentro de una transacción que se revierte; `agrupador_responsable_asignable` verdadero para un gerente activo; las tres tablas aceptan `gerente_compras` y `aprobaciones_direccion` lo rechaza; cada una de las tres tablas tiene exactamente un `check` sobre `rol`; aplicar la migración dos veces no cambia nada.
 
 ## 3. Contratos de API
 
@@ -74,10 +139,11 @@ puedeEditarMaestros(rol)        // admin | planner | gerente_compras   ← requi
 veTodo(rol)                     // nuevo: rol !== "comprador"
 puedeVerUsuarios(rol)           // nuevo: admin | gerente_compras (solo lectura para el gerente)
 puedeSerResponsableGm(rol)      // nuevo: comprador | gerente_compras  (M1b)
+puedeSerResponsableViaje(rol)   // nuevo: comprador | admin | gerente_compras  (08b; reemplaza ROLES_RESPONSABLE_ASIGNABLE)
 esRestringidoEnCompras(rol)     // nuevo: rol === "comprador" (el actor `restringido` de 08g y 0034)
 ```
 
-`normalizarRol` sigue mandando un valor desconocido a `comprador` (el más restringido). **Regla de código:** ninguna comparación con el literal `"planner"` o `"admin"` fuera de `roles.ts` y `nav.ts`; las 20 de §0 pasan a usar estos predicados (`esPlanner`, `esPlannerOAdmin`, `puedeCerrarOCancelar`, `puedeCambiarIntercompany`, `puedeDesactivarProveedor` y los `puedeEscribir` de los paneles delegan en `puedeEditarMaestros`). Una prueba estática lo vigila (§5, R-8).
+`normalizarRol` sigue mandando un valor desconocido a `comprador` (el más restringido). **Regla de código:** ninguna **comparación** de un rol de usuario con un literal (`rol === "…"`, `rol !== "…"`, `.includes(rol)` sobre una lista armada a mano, `.in("rol", […])`) fuera de `roles.ts` y `nav.ts`; todo el inventario de §0.1 (A, B y C) pasa a usar estos predicados. Los literales que no son comparaciones (§0.1 D) siguen permitidos. Una prueba estática lo vigila (§5, R-8).
 
 ### 3.2 Guards (`src/lib/auth/guard.ts`)
 
@@ -92,32 +158,34 @@ Las rutas que hoy abren con `requireUser` y deciden el rol en el servicio (las e
 
 ### 3.3 Matriz de permisos por área
 
-«Escribe» = lo mismo que el planner y el comprador juntos (decisión 291). «Solo admin» = sigue siendo del admin.
+«Escribe» = lo mismo que el planner y el comprador juntos (decisión 275). «Solo admin» = sigue siendo del admin.
 
 | Área · ruta | Lee | Escribe | Solo admin (el gerente no) |
 |---|---|---|---|
 | Inicio `/` | sí, con los avisos de admin y planner (llegadas vencidas de 08e, seguimiento de 07i, mesa) | — | — |
 | Compras: Huecos, Flujo (`/api/flujo/*`) | sí | parámetros del flujo y conciliación como el planner | — |
-| Compras: registro (`/api/compras/*`) | sí | todo lo del planner: confirmar (emitir OC en 08h), editar cualquier compra con motivo, cancelar, carga inicial, aplicar reparto; y lo del comprador | — |
+| Compras: registro (`/api/compras/*`) | sí | todo lo del planner: confirmar (emitir OC en 08h), editar cualquier compra con motivo, cancelar, carga inicial (hasta 08h; desde 08h la carga inicial queda solo para el admin, decisión 293 de esa ficha), aplicar reparto; y lo del comprador | — |
 | Viajes y embarques (`/api/compras/agrupadores`, `viajes`, `embarques`, `paquetes`, `llegadas`) | sí | todo, incluidos cerrar, reabrir y cancelar agrupadores, validar embarques (08f) y cerrar o deshacer llegadas (08e) | — |
 | Proveedores, Fotos | sí | todo, incluidos desactivar, eliminar y marcar intercompany | limpiar fotos huérfanas (`requireAdmin`); quitar una foto de una compra cancelada |
 | Planificación: mesa, seguimiento, proyección, crecimientos, marcas al barrer, venta y stock, curvas (`/api/mesa`, `seguimiento`, `proyeccion`, `curvas`, `ventas`, `marcas-barrer`…) | sí, incluida la venta (la decisión 113 limita al comprador, no al gerente) | todo lo del planner (cargar venta y stock, aprobar y cerrar proyecciones, revisar desvíos, decidir en la mesa) | en la mesa: recalcular con otros parámetros y sobrescribir cifras fijadas a mano por otra persona; importar el catálogo y la migración del prototipo |
-| Aprobación de dirección (M14, `/api/direccion/*`) | sí (las lecturas son `requirePlanner`) | — | **registrar la decisión de dirección** (`POST /api/direccion/aprobaciones`, decisión 296) |
+| Aprobación de dirección (M14, `/api/direccion/*`) | sí (las lecturas son `requirePlanner`) | — | **registrar la decisión de dirección** (`POST /api/direccion/aprobaciones`, decisión 280) |
 | Maestros (árbol, responsables, marcas, precios objetivo, estacionalidad, tiendas, intercompany, reporte GMLE) | sí | todo lo del planner, incluido asignar responsables de GM | — |
-| Administración → Usuarios (`/api/usuarios`) | **sí, en solo lectura** (`GET` con `requireVerUsuarios`, decisión 293) | **no**: crear, cambiar rol, activar o desactivar, resetear clave y eliminar siguen con `requireAdmin` | todo lo que escribe |
+| Administración → Usuarios (`/api/usuarios`) | **sí, en solo lectura** (`GET` con `requireVerUsuarios`, decisión 277) | **no**: crear, cambiar rol, activar o desactivar, resetear clave y eliminar siguen con `requireAdmin` | todo lo que escribe |
 | Administración → Motor de IA, Migración del prototipo | no | no | todo |
-| Administración → Aprobadores de compras (08h) | sí, como todos los roles | no | designar |
+| Administración → Aprobadores de compras (llega con 08h) | **sí, la pantalla en solo lectura** (como Usuarios; los demás roles ven quién aprueba en el detalle de cada compra) | no | designar |
 
 ### 3.4 Cambios en rutas concretas
 
 | Ruta | Cambio |
 |---|---|
 | `GET /api/usuarios` | `requireAdmin` → `requireVerUsuarios`. Misma respuesta (incluye `responsabilidades`) |
+| Página `src/app/(app)/usuarios/page.tsx` | hoy tiene su propio `r.rol !== "admin"` (línea 9) que devolvería al gerente a Inicio aunque la API lo deje pasar: pasa a `puedeVerUsuarios(r.rol)` y le pasa `soloLectura = !esAdmin(r.rol)` a `UsuariosPanel` |
 | `POST /api/usuarios`, `PATCH`/`DELETE /api/usuarios/[id]` | sin cambios (`requireAdmin`). Con el gerente: `403` «Requiere permisos de administrador.» |
 | `GET /api/responsables` | `compradores` pasa a llamarse en el tipo `asignables` (se conserva `compradores` como alias un tiempo) y trae compradores **y gerentes** activos, con su rol; sigue vacío para el comprador |
 | `PUT /api/responsables`, `POST /api/responsables/asignar` | `motivoRechazoPerfil` acepta `comprador` y `gerente_compras`; el `409` dice «… no es comprador ni gerente de compras: no puede tener GM asignados.» |
 | `POST /api/seguimiento/revisiones`, rutas de escritura de la mesa | el actor lleva el rol real (`admin`, `planner` o `gerente_compras`); `ActorMesa`, `RolDecision` y `ActorRevision` admiten `gerente_compras`; `src/lib/mesa/consultas.ts` (perfiles asignables de la mesa) suma el rol |
-| `GET/POST` de viajes (responsable) | el selector de responsable de un viaje lista también gerentes (`agrupador_responsable_asignable`) |
+| `GET/POST` de viajes, embarques y paquetes (responsable) | el selector de responsable lista también gerentes: `puedeSerResponsableViaje` en TS, `agrupador_responsable_asignable` en SQL; `AsignableApi.rol` admite `gerente_compras` y `etiquetaAsignable` lo marca |
+| `POST /api/mesa/importar` y su vista previa (`requireAdmin`) | `leerPerfilesAsignables` incluye gerentes y `servicio-importar.ts` conserva el rol real (hoy lo convierte en `planner`) |
 | `POST /api/usuarios` (zod) | `z.enum(ROLES)` ya toma el rol nuevo; solo el admin lo asigna |
 
 Errores: los de siempre (`401` sin sesión · `403` sin perfil, inactivo o rol insuficiente · `400` zod · `404` · `409` regla). Respuestas `{ data }` con `ok()`.
@@ -126,7 +194,7 @@ Errores: los de siempre (`401` sin sesión · `403` sin perfil, inactivo o rol i
 
 ### 4.1 Menú (`src/lib/nav.ts`)
 
-`TODOS` = los cuatro roles; `PLANIFICACION` = admin, planner y gerente de compras (las tres secciones de Planificación y los maestros restringidos); **Administración** pasa a `roles: ["admin", "gerente_compras"]` con `Usuarios` visible para ambos y `Motor de IA` y `Migración del prototipo` con `roles: ["admin"]`. `puedeVerRuta` sale de esa lista, así que `/usuarios` deja entrar al gerente y `/administracion/ia` lo devuelve a Inicio.
+`TODOS` = los cuatro roles; `PLANIFICACION` = admin, planner y gerente de compras (las tres secciones de Planificación y los maestros restringidos); **Administración** pasa a `roles: ["admin", "gerente_compras"]` con `Usuarios` visible para ambos y `Motor de IA` y `Migración del prototipo` con `roles: ["admin"]`. Con 08h se suma «Aprobadores de compras», visible para ambos (el gerente en solo lectura). `puedeVerRuta` sale de esa lista, así que `/usuarios` deja entrar al gerente y `/administracion/ia` lo devuelve a Inicio.
 
 | Sección | admin | planner | gerente de compras | comprador |
 |---|---|---|---|---|
@@ -149,7 +217,7 @@ Errores: los de siempre (`401` sin sesión · `403` sin perfil, inactivo o rol i
 
 - El gerente **edita** la matriz (como el planner) y **puede ser asignado** en ella: el `Select` de cada celda lista compradores y gerentes activos, con el rol al lado del nombre del gerente («MARÍA PÉREZ · gerente»).
 - Faltante por rol: el motivo `responsable_no_comprador` se muestra como «ya no puede tener GM» (el código conserva el nombre del motivo para no romper el CSV ni las pruebas; el texto del CSV cambia a «Responsable sin rol asignable»).
-- Si el gerente tiene combinaciones, la matriz abre en «Mis combinaciones», como para el comprador (decisión 295).
+- Si el gerente tiene combinaciones, la matriz abre en «Mis combinaciones», como para el comprador (decisión 279).
 
 ### 4.5 «Mis…» en el resto de las pantallas
 
@@ -162,23 +230,25 @@ Toda pantalla que hoy oculta un botón con «admin o planner» lo muestra al ger
 ## 5. Reglas de negocio (vitest)
 
 1. **R-1 Catálogo.** `ROLES` tiene cuatro valores; `esRol("gerente_compras")` es verdadero; `normalizarRol` de un valor desconocido sigue dando `comprador`; `ETIQUETA_ROL` y `DESCRIPCION_ROL` cubren los cuatro.
-2. **R-2 Predicados.** Tabla de verdad de `esAdmin`, `puedeEditarMaestros`, `veTodo`, `puedeVerUsuarios`, `puedeSerResponsableGm` y `esRestringidoEnCompras` para los cuatro roles (16 + 8 casos).
+2. **R-2 Predicados.** Tabla de verdad de `esAdmin`, `puedeEditarMaestros`, `veTodo`, `puedeVerUsuarios`, `puedeSerResponsableGm`, `puedeSerResponsableViaje` y `esRestringidoEnCompras` para los cuatro roles (28 casos); `esResponsableAsignable` de 08b da verdadero para un gerente activo y falso para un planner.
 3. **R-3 Guardas reales** (`tests/api.guards.roles.test.ts`, sin mockear `guard.ts`): con el gerente, **toda** ruta con `requirePlanner` pasa el guard; toda ruta con `requireAdmin` responde `403` sin tocar tablas, **salvo** `GET /api/usuarios` (pasa); las escrituras abiertas al comprador pasan y el servicio **no** aplica la regla del borrador propio al gerente.
 4. **R-4 Usuarios.** Con el gerente: `GET /api/usuarios` 200; `POST`, `PATCH`, `DELETE` 403. Las reglas de M0 no cambian: siempre queda al menos un admin activo; un gerente nunca cuenta como admin para esa regla; nadie se desactiva ni se elimina a sí mismo.
 5. **R-5 Responsables.** `motivoRechazoPerfil` acepta comprador y gerente activos y rechaza planner y admin; `motivoFaltante` da `responsable_no_comprador` para planner o admin y `null` para un gerente activo; cambiar el rol de comprador a gerente no vuelve faltante ninguna celda; `avisoResponsabilidades("cambiar_rol", …)` solo se emite si el rol nuevo no es asignable.
 6. **R-6 Historial con el rol real.** Una revisión de seguimiento y una decisión de la mesa escritas por el gerente guardan `rol = 'gerente_compras'` (nunca `planner`); la decisión de dirección rechaza al gerente en la API (`403`) y en la base (`check`).
 7. **R-7 Menú.** `seccionesVisibles("gerente_compras")` = General, Compras, las tres de Planificación, Maestros completos y Administración solo con Usuarios; `puedeVerRuta("gerente_compras", "/administracion/ia")` es falso y `"/usuarios"` verdadero; los demás roles ven exactamente lo de hoy (las pruebas de `nav.test.ts` existentes no cambian para admin, planner y comprador).
-8. **R-8 Sin roles a mano.** Prueba estática: fuera de `src/lib/auth/roles.ts` y `src/lib/nav.ts`, ningún archivo de `src/` compara un rol con el literal `"planner"` ni arma una lista de roles a mano; los tipos de actor de la mesa y del seguimiento se derivan de `Rol`.
+8. **R-8 Sin comparaciones de rol a mano.** Prueba estática sobre `src/` (sin `database.types.ts`), fuera de `src/lib/auth/roles.ts` y `src/lib/nav.ts`: ninguna **comparación** de un rol de usuario con un literal de `ROLES` (`rol ===`/`!==` con `"admin"`, `"planner"`, `"comprador"` o `"gerente_compras"`, `.includes(rol)` sobre una lista literal, `.in("rol", [...])`), ni una conversión del tipo `rol === "admin" ? "admin" : "planner"`. **No** prohíbe los literales en sí: los usos de §0.1 D (`matriz.ts:82`, `usuarios-panel.tsx:24`, los tipos de M14) y el campo `rol` de `lamina_gml` (`propio`/`mal_clasificado`) quedan fuera, con una lista de excepciones explícita en la prueba. Los tipos de actor de la mesa y del seguimiento se derivan de `Rol`.
 9. **R-9 Comprador intacto.** Todas las pruebas de permisos del comprador siguen pasando sin cambios (no se abre nada nuevo al comprador).
 
 ## 6. Criterios de aceptación / hito de prueba (sección AD del checklist)
 
-Automáticos: `npm run lint`, `npx tsc --noEmit`, `npx vitest run`, `npm run build`; humo `scripts/humo-0M0B.sql` en dos pasadas.
+Automáticos: `npm run lint`, `npx tsc --noEmit`, `npx vitest run`, `npm run build`; humo `scripts/humo-0053.sql` en dos pasadas.
 
 Con Javier:
 
-- [ ] Javier (admin) aplica el bloque de los tres `check` en el editor SQL y el resto de la migración queda aplicado; `migraciones_aplicadas` la lista.
+- [ ] `datos` aplica la `0053` con `apply_migration` en una sola pasada (si Supabase pide confirmar la operación destructiva, la confirma Javier); la poscondición no levantó error y `migraciones_aplicadas` la lista.
 - [ ] En `/usuarios`, crea un usuario de prueba con rol «Gerente de compras».
+- [ ] Como G, la URL `/usuarios` abre la lista (no lo devuelve a Inicio).
+- [ ] Como G, el selector de responsable de un viaje lo lista con «(gerente de compras)» y puede asignarse un viaje.
 - [ ] Como gerente G: ve Inicio, Compras, las tres secciones de Planificación, todos los maestros y Administración → Usuarios. No ve Motor de IA; la URL `/administracion/ia` lo devuelve a Inicio.
 - [ ] En `/usuarios` ve la lista con el aviso de solo lectura y sin botones; un `POST /api/usuarios` responde 403.
 - [ ] Como planner P, en Responsables género-mundo, asigna a G dos combinaciones; G las ve en «Mis combinaciones» y en «Mis líneas» de Huecos.
@@ -191,7 +261,7 @@ Con Javier:
 
 - **Permisos configurables por persona o por pantalla** (tabla de permisos): el rol fija todo.
 - **Que el gerente gestione usuarios**, aunque fuera solo compradores: es lo único que Javier excluyó.
-- **Que el gerente decida en M14** (dirección), use el motor de IA o los poderes de admin de la mesa: siguen del admin (decisiones 296 y 297). Abrirlos es cambiar el `check` de M14 y las comprobaciones `pf.rol = 'admin'`.
+- **Que el gerente decida en M14** (dirección), use el motor de IA o los poderes de admin de la mesa: siguen del admin (decisiones 280 y 281). Abrirlos es cambiar el `check` de M14 y las comprobaciones `pf.rol = 'admin'`.
 - **Aprobar compras como JPA o SA**: es una designación de 08h, no un permiso del rol.
 - **Auditoría de quién cambió el rol de quién**: pendiente desde M0.
 - **Varios roles por persona.**
@@ -201,30 +271,30 @@ Con Javier:
 | Riesgo | Mitigación |
 |---|---|
 | Alguna pantalla o servicio compara con `"planner"` a mano y deja al gerente sin un botón, o lo trata como comprador | R-8 (prueba estática) y el recorrido de R-3 sobre todas las rutas; QA recorre los paneles con el rol nuevo |
-| Un `requirePlanner` protegía algo que en realidad debía ser solo del planner | Javier lo decidió así (291): el gerente escribe todo lo del planner. Si aparece una excepción, se agrega un predicado nuevo, no se toca `requirePlanner` |
-| El `DROP CONSTRAINT` se queda colgado en el MCP | Decisión 294: ese bloque lo pega Javier en el editor SQL; es atómico e idempotente |
+| Un `requirePlanner` protegía algo que en realidad debía ser solo del planner | Javier lo decidió así (275): el gerente escribe todo lo del planner. Si aparece una excepción, se agrega un predicado nuevo, no se toca `requirePlanner` |
+| El `DROP CONSTRAINT` se queda esperando confirmación en el MCP | Decisión 278: `apply_migration` en una pasada; si pide confirmar, la da Javier. Las sentencias son atómicas e idempotentes y la poscondición falla en voz alta si algo no quedó |
 | El historial de la mesa o del seguimiento queda con `planner` si el código viejo corre con un gerente | Nadie recibe el rol hasta que el código nuevo está publicado (§2.2) |
 | Se pierde la regla «siempre un admin activo» | R-4: el gerente no cuenta como admin |
 | Ver usuarios expone correos al gerente | Aceptado: es lo que pidió Javier («ver todo»); ya ve nombres y correos de responsables en M1b |
 
 ## 9. Orden de construcción por tandas
 
-1. **T1 · `datos`**: `0M0B` (bloque de `check` marcado para el editor SQL; funciones de §2.3; registro), humo, validación local en dos pasadas detrás de la `0052`; `database.types.ts`.
-2. **T2 · `backend`**: `roles.ts`, `guard.ts` (`requireVerUsuarios`), los 20 literales de §0 y las comparaciones con `"comprador"`, actores de la mesa y del seguimiento, responsables (M1b), usuarios; pruebas R-1 a R-9.
+1. **T1 · `datos`**: `0053` en un solo archivo (los tres `check`, funciones de §2.3, poscondición, registro), humo, validación local en dos pasadas detrás de la `0052`; `database.types.ts`.
+2. **T2 · `backend`**: `roles.ts`, `guard.ts` (`requireVerUsuarios`), todo el inventario de §0.1 (A, B y C), actores de la mesa y del seguimiento, responsables (M1b y de viaje), importador de la mesa, usuarios; pruebas R-1 a R-9.
 3. **T3 · `frontend`**: `nav.ts`, `/usuarios` en solo lectura y el selector con el rol nuevo, matriz de responsables con gerentes, aperturas en «Mis…», textos.
 4. **T4 · `qa` → `seguridad` (sonnet: escalada de privilegios, que el gerente no llegue a `/api/usuarios` en escritura ni a M14) → `pruebas` (haiku)**.
-5. **T5 · publicación**: Javier aplica el bloque de los `check`; `datos` aplica el resto; se publica el código; recién entonces se crea el primer gerente. `documentador`: PLAN §3 (fila nueva en Roles), M0 y M1b, DECISIONES (291 a 298), checklist AD. Después, 08h.
+5. **T5 · publicación**: `datos` aplica la `0053` con `apply_migration` en una pasada (Javier confirma si Supabase lo pide); se publica el código; recién entonces se crea el primer gerente. `documentador`: PLAN §3 (fila nueva en Roles), M0 y M1b, DECISIONES (275 a 282), checklist AD. Después, 08h.
 
-## 10. Decisiones propuestas (provisionales; la 291 es de Javier)
+## 10. Decisiones propuestas (provisionales; la 275 es de Javier)
 
-- **291 · El gerente de compras ve todo, escribe todo lo que escriben el planner y el comprador, y puede tener GM asignados; lo único que no puede es gestionar usuarios** (Javier, 2026-12-07). En código: `puedeEditarMaestros` lo admite, así que `requirePlanner` lo deja pasar en todas sus rutas, y las reglas del comprador (borrador propio, `restringido`) no se le aplican.
-- **292 · Un rol nuevo, `gerente_compras`, en `perfiles.rol`**, con etiqueta «Gerente de compras». *Descartado:* un indicador `es_gerente` sobre el rol planner o comprador (dos campos para un mismo concepto; los guards tendrían que mirar los dos).
-- **293 · El gerente ve `/usuarios` en solo lectura** (guard nuevo `requireVerUsuarios` solo para `GET /api/usuarios`). *Por qué:* «ver todo, excepto crear usuarios». *Descartado:* ocultarle la pantalla (no es «ver todo»).
-- **294 · Los tres `check` de rol se amplían con `drop constraint if exists … , add constraint …` en una sola sentencia cada uno, en un bloque que Javier aplica en el editor SQL.** Excepción acotada a la regla «migraciones sin `DROP`» del 2026-10-05, que existe por la confirmación que pide el MCP, no por el `DROP` en sí. *Descartado:* columna de rol paralela; registrar `planner` cuando escribe el gerente.
-- **295 · El gerente puede ser responsable de GM (M1b) y de viajes (08b)**: asignable = comprador o gerente; con combinaciones, sus pantallas abren en «Mis…» como las del comprador. Matiza la respuesta 1 de M1b («los responsables son compradores»).
-- **296 · M14: el gerente ve el tablero de dirección y no registra la decisión**; `aprobaciones_direccion.rol` sigue siendo `admin`.
-- **297 · Las demás acciones reservadas al admin siguen siendo del admin**: motor de IA, migración del prototipo y catálogo de la mesa, recalcular y sobrescribir en la mesa, limpiar fotos huérfanas, quitar fotos de compras canceladas, designar aprobadores de compras (08h).
-- **298 · Migración `0M0B` y versión menor siguiente con `· M0 b`**, antes que 08h.
+- **275 · El gerente de compras ve todo, escribe todo lo que escriben el planner y el comprador, y puede tener GM asignados; lo único que no puede es gestionar usuarios** (Javier, 2026-12-07). En código: `puedeEditarMaestros` lo admite, así que `requirePlanner` lo deja pasar en todas sus rutas, y las reglas del comprador (borrador propio, `restringido`) no se le aplican.
+- **276 · Un rol nuevo, `gerente_compras`, en `perfiles.rol`**, con etiqueta «Gerente de compras». *Descartado:* un indicador `es_gerente` sobre el rol planner o comprador (dos campos para un mismo concepto; los guards tendrían que mirar los dos).
+- **277 · El gerente ve `/usuarios` en solo lectura** (guard nuevo `requireVerUsuarios` solo para `GET /api/usuarios`). *Por qué:* «ver todo, excepto crear usuarios». *Descartado:* ocultarle la pantalla (no es «ver todo»).
+- **278 · Excepción a «migraciones sin `DROP`» (2026-10-05) para ampliar un `check`.** Los tres `check` de rol se amplían con `alter table … drop constraint if exists X, add constraint X check (…)`, una sentencia por tabla, escrita literalmente en el archivo versionado `0053` (nunca en un `execute` dinámico), seguida de una poscondición `do $$` que falla si el constraint no contiene `gerente_compras` o si queda más de un `check` sobre `rol`, y del registro en `migraciones_aplicadas`. Se aplica con `apply_migration` en una sola pasada; si Supabase pide confirmar la operación destructiva, la confirma Javier, sin esquivarla. La excepción vale solo para reemplazar un `check` por otro más amplio con el mismo nombre; todo lo demás sigue sin `DROP`. *Descartado:* partir la migración y que Javier pegue un bloque a mano; columna de rol paralela; registrar `planner` cuando escribe el gerente.
+- **279 · El gerente puede ser responsable de GM (M1b) y de viajes, embarques y paquetes (08b)**: en M1b asignable = comprador o gerente (`puedeSerResponsableGm`); en 08b, comprador, admin o gerente (`puedeSerResponsableViaje`, reemplaza `ROLES_RESPONSABLE_ASIGNABLE`). Con combinaciones, sus pantallas abren en «Mis…» como las del comprador. Matiza la respuesta 1 de M1b («los responsables son compradores»).
+- **280 · M14: el gerente ve el tablero de dirección y no registra la decisión**; `aprobaciones_direccion.rol` sigue siendo `admin`.
+- **281 · Las demás acciones reservadas al admin siguen siendo del admin**: motor de IA, migración del prototipo y catálogo de la mesa, recalcular y sobrescribir en la mesa, limpiar fotos huérfanas, quitar fotos de compras canceladas, designar aprobadores de compras (08h; el gerente ve esa pantalla en solo lectura).
+- **282 · Migración `0053` y versión menor siguiente con `· M0 b`** (previsiblemente `0.26.0 · M0 b`), antes que 08h.
 
 ## 11. Preguntas abiertas para Javier (no bloquean: se construye con el valor por defecto)
 
