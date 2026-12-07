@@ -78,14 +78,15 @@ describe("puedeVerRuta", () => {
 });
 
 describe("seccionesVisibles", () => {
-  it("al comprador la sección Maestros solo le muestra el árbol y los responsables", () => {
+  it("al comprador la sección Maestros solo le muestra el árbol, los responsables y los precios objetivo (M15, solo lectura)", () => {
     const maestros = seccionesVisibles("comprador").find((s) => s.title === "Maestros");
-    expect(maestros?.links.map((l) => l.href)).toEqual(["/maestros/arbol", "/maestros/responsables"]);
+    expect(maestros?.links.map((l) => l.href)).toEqual(["/maestros/arbol", "/maestros/responsables", "/maestros/precios-objetivo"]);
   });
-  it("el planner y el admin ven los siete maestros (el último, Intercompany, de M13), con los responsables justo después del árbol y el reporte GMLE tras la estacionalidad", () => {
+  it("el planner y el admin ven los ocho maestros (Intercompany de M13 al final y Precios objetivo de M15 tras las marcas), con los responsables justo después del árbol y el reporte GMLE tras la estacionalidad", () => {
     for (const rol of ["planner", "admin"] as const) {
       const maestros = seccionesVisibles(rol).find((s) => s.title === "Maestros");
-      expect(maestros?.links).toHaveLength(7);
+      expect(maestros?.links).toHaveLength(8);
+      expect(maestros?.links.map((l) => l.href)).toContain("/maestros/precios-objetivo");
       expect(maestros?.links.map((l) => l.href)).toContain("/maestros/intercompany");
       const hrefs = maestros?.links.map((l) => l.href) ?? [];
       expect(hrefs.indexOf("/maestros/agrupacion-gmle")).toBe(hrefs.indexOf("/maestros/estacionalidad") + 1);

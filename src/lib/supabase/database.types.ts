@@ -15,6 +15,16 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
+ * Actualizados A MANO el 2026-12-07 con la 0052 (M15 E1, precios objetivo), sin el generador (la 0052 se valido en la base local y la
+ * aplica el coordinador en `Vector2`): 3 tablas nuevas (`precios_objetivo`, con FK a `genero_mundo_linea`, `agrupaciones_marca` y
+ * `perfiles`; `precio_objetivo_eventos`, de solo insercion, con FK a `precios_objetivo` y `perfiles`; `parametros_teoricos`, versionada y
+ * de solo insercion, con FK a `perfiles`; todas en `Relationships`) y 5 funciones: `precio_objetivo_resumen(p_accion, p_antes, p_despues)
+ * -> string` (ayudante) y `guardar_precio_objetivo(p_gml, p_agrupacion, p_revision, p_valores, p_actor)`, `quitar_precio_objetivo(p_id,
+ * p_revision, p_actor)`, `importar_precios_objetivo(p_filas, p_archivo, p_actor)` y `guardar_parametros_teoricos(p_base_version,
+ * p_parametros, p_actor)`, todas `-> Json`. `guardar_precio_objetivo.p_revision` es `number | null` (nula = la combinacion nunca tuvo
+ * fila; diferencia deliberada (b)). Comprobado con `tests/integracion/deriva-tipos.int.test.ts` contra la base local migrada. Al
+ * aplicarla en `Vector2`, compararlos con `generate_typescript_types`.
+ *
  * Actualizados el 2026-12-04 con la 0048 (M8 08f, `0.22.4 · M8 f`: validación de embarques, aplicada en `Vector2` con `execute_sql`),
  * a partir de `generate_typescript_types` de `Vector2`: la tabla `compra_embarque_validaciones` (FK a `compra_embarques` y dos a
  * `perfiles`, en `Relationships`) y las funciones `embarque_validar(p_embarque_id, p_revision, p_huella, p_unidades, p_resumen, p_nota,
@@ -3861,6 +3871,65 @@ export type Database = {
         };
         Relationships: [];
       };
+      parametros_teoricos: {
+        Row: {
+          created_at: string;
+          factor_asia: number;
+          factor_europa: number;
+          factor_panama: number;
+          factor_peru: number;
+          factor_usa: number;
+          id: string;
+          igv_pct: number;
+          nota: string | null;
+          perfil_id: string | null;
+          tipo_cambio_eur: number;
+          tipo_cambio_usd: number;
+          usuario_nombre: string | null;
+          version: number;
+        };
+        Insert: {
+          created_at?: string;
+          factor_asia: number;
+          factor_europa: number;
+          factor_panama: number;
+          factor_peru: number;
+          factor_usa: number;
+          id?: string;
+          igv_pct: number;
+          nota?: string | null;
+          perfil_id?: string | null;
+          tipo_cambio_eur: number;
+          tipo_cambio_usd: number;
+          usuario_nombre?: string | null;
+          version: number;
+        };
+        Update: {
+          created_at?: string;
+          factor_asia?: number;
+          factor_europa?: number;
+          factor_panama?: number;
+          factor_peru?: number;
+          factor_usa?: number;
+          id?: string;
+          igv_pct?: number;
+          nota?: string | null;
+          perfil_id?: string | null;
+          tipo_cambio_eur?: number;
+          tipo_cambio_usd?: number;
+          usuario_nombre?: string | null;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "parametros_teoricos_perfil_id_fkey";
+            columns: ["perfil_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       perfiles: {
         Row: {
           id: string;
@@ -3992,6 +4061,142 @@ export type Database = {
           {
             foreignKeyName: "plan_luis_perfil_id_fkey";
             columns: ["perfil_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      precio_objetivo_eventos: {
+        Row: {
+          accion: string;
+          antes: Json | null;
+          archivo_nombre: string | null;
+          combinacion: string;
+          created_at: string;
+          despues: Json | null;
+          id: string;
+          lote_id: string | null;
+          origen: string;
+          parametros_version: number;
+          perfil_id: string | null;
+          precio_objetivo_id: string;
+          resumen: string | null;
+          usuario_nombre: string | null;
+        };
+        Insert: {
+          accion: string;
+          antes?: Json | null;
+          archivo_nombre?: string | null;
+          combinacion: string;
+          created_at?: string;
+          despues?: Json | null;
+          id?: string;
+          lote_id?: string | null;
+          origen: string;
+          parametros_version: number;
+          perfil_id?: string | null;
+          precio_objetivo_id: string;
+          resumen?: string | null;
+          usuario_nombre?: string | null;
+        };
+        Update: {
+          accion?: string;
+          antes?: Json | null;
+          archivo_nombre?: string | null;
+          combinacion?: string;
+          created_at?: string;
+          despues?: Json | null;
+          id?: string;
+          lote_id?: string | null;
+          origen?: string;
+          parametros_version?: number;
+          perfil_id?: string | null;
+          precio_objetivo_id?: string;
+          resumen?: string | null;
+          usuario_nombre?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "precio_objetivo_eventos_perfil_id_fkey";
+            columns: ["perfil_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "precio_objetivo_eventos_precio_objetivo_id_fkey";
+            columns: ["precio_objetivo_id"];
+            isOneToOne: false;
+            referencedRelation: "precios_objetivo";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      precios_objetivo: {
+        Row: {
+          activo: boolean;
+          agrupacion_marca_id: string;
+          created_at: string;
+          genero_mundo_linea_id: string;
+          id: string;
+          marcaje: number;
+          nota: string | null;
+          pvp_maximo: number;
+          pvp_minimo: number;
+          revision: number;
+          updated_at: string;
+          updated_by_id: string | null;
+          updated_by_nombre: string | null;
+        };
+        Insert: {
+          activo?: boolean;
+          agrupacion_marca_id: string;
+          created_at?: string;
+          genero_mundo_linea_id: string;
+          id?: string;
+          marcaje: number;
+          nota?: string | null;
+          pvp_maximo: number;
+          pvp_minimo: number;
+          revision?: number;
+          updated_at?: string;
+          updated_by_id?: string | null;
+          updated_by_nombre?: string | null;
+        };
+        Update: {
+          activo?: boolean;
+          agrupacion_marca_id?: string;
+          created_at?: string;
+          genero_mundo_linea_id?: string;
+          id?: string;
+          marcaje?: number;
+          nota?: string | null;
+          pvp_maximo?: number;
+          pvp_minimo?: number;
+          revision?: number;
+          updated_at?: string;
+          updated_by_id?: string | null;
+          updated_by_nombre?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "precios_objetivo_agrupacion_marca_id_fkey";
+            columns: ["agrupacion_marca_id"];
+            isOneToOne: false;
+            referencedRelation: "agrupaciones_marca";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "precios_objetivo_genero_mundo_linea_id_fkey";
+            columns: ["genero_mundo_linea_id"];
+            isOneToOne: false;
+            referencedRelation: "genero_mundo_linea";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "precios_objetivo_updated_by_id_fkey";
+            columns: ["updated_by_id"];
             isOneToOne: false;
             referencedRelation: "perfiles";
             referencedColumns: ["id"];
@@ -6294,6 +6499,48 @@ export type Database = {
         Args: {
           p_actor: Json;
           p_plan: Json;
+        };
+        Returns: Json;
+      };
+      precio_objetivo_resumen: {
+        Args: {
+          p_accion: string;
+          p_antes: Json | null;
+          p_despues: Json | null;
+        };
+        Returns: string;
+      };
+      guardar_precio_objetivo: {
+        Args: {
+          p_actor: Json;
+          p_agrupacion: string;
+          p_gml: string;
+          p_revision: number | null;
+          p_valores: Json;
+        };
+        Returns: Json;
+      };
+      quitar_precio_objetivo: {
+        Args: {
+          p_actor: Json;
+          p_id: string;
+          p_revision: number;
+        };
+        Returns: Json;
+      };
+      importar_precios_objetivo: {
+        Args: {
+          p_actor: Json;
+          p_archivo: string;
+          p_filas: Json;
+        };
+        Returns: Json;
+      };
+      guardar_parametros_teoricos: {
+        Args: {
+          p_actor: Json;
+          p_base_version: number;
+          p_parametros: Json;
         };
         Returns: Json;
       };

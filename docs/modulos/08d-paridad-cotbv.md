@@ -160,6 +160,8 @@ A eso se le suman **cinco ajustes** (D1 a D5), por lo que COTBV cambió después
 
 ### 4.2 Modelo de datos
 
+> **Nota de M15 (2026-12-07, decisión 267).** Esta tabla queda superada en parte por `parametros_teoricos` de M15 (migración `0052`, `0.25.0 · M15`), que es la única fuente del factor de importación (uno por origen: Perú 1, Panamá 1,25, USA 1,35, Europa 1,30, Asia 1,30), del tipo de cambio (USD 3,5 para USA, Panamá y Asia; EUR 4,1 solo para Europa) y del IGV en Vector2. Al construir P1, `parametros_precio` lleva **solo el markup** (`markup`, `markup_local`); las filas `factor_importacion`, `tipo_cambio`, `igv_pct` y `factor_local` de la tabla de abajo no se crean, y el CV de la Proforma usa el factor y el TC del **origen del proveedor** (país del proveedor, Europa y Asia como bloques; sin origen, sin CV). P1 va después de la E2 de M15, que trae el mapa país → origen. Ver 08c §2.6 y R19 y la ficha `15-precios-objetivo.md` §2.6.
+
 **Una tabla nueva, exactamente la de 08c §2.6**: `parametros_precio`, versionada y de solo inserción (sin `activo` ni `updated_at`, como `compra_eventos`; trigger que la hace inmutable también para `service_role` y contra `TRUNCATE`, salvo poner `perfil_id` en nulo al borrar un usuario, decisión 60).
 
 | Columna | Tipo | Notas |
@@ -324,7 +326,7 @@ Rigen **R18, R19, R20, R21, R22, R23, R25 y R26 de 08c §5**, sin cambios. Se su
 
 **Javier en `vector-two`, con las compras de «Por recibir 261201»** (sección nueva del checklist):
 
-- [ ] Proforma interna del viaje `260801` contra la proforma interna de COTBV del mismo viaje. Para la misma línea con el mismo FOB, el PVP y el CV coinciden: la fórmula y el redondeo X9,90 son los de `lib/pricing.ts`. Las unidades y el costo por proveedor coinciden, salvo lo que el archivo agrupó en «VARIOS» y lo cancelado: anotar las diferencias.
+- [ ] Proforma interna del viaje `260801` contra la proforma interna de COTBV del mismo viaje. Para la misma línea con el mismo FOB, el PVP y el CV coinciden (*nota de M15, decisión 267:* el CV solo coincide con un proveedor cuyo origen tenga el mismo factor y TC que COTBV, 1,3 y 3,4; con los parámetros v1 de M15 se compara con un proveedor de Europa o Asia y el TC fijado igual, o se acepta la diferencia): la fórmula y el redondeo X9,90 son los de `lib/pricing.ts`. Las unidades y el costo por proveedor coinciden, salvo lo que el archivo agrupó en «VARIOS» y lo cancelado: anotar las diferencias.
 - [ ] «Compras de todos los viajes»: los subtotales de `260801` y `261001` contra «Compras por viaje» de COTBV, con la misma salvedad.
 - [ ] Guardar la v1 de parámetros (los de COTBV o los que Javier decida, pregunta 8).
 - [ ] Sacar el PDF de la proforma externa de un proveedor real y mandarlo desde el celular.

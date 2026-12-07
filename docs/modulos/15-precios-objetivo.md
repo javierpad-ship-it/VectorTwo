@@ -1,11 +1,13 @@
 # M15 · Precios objetivo de compra por GML × agrupación de marca, en cinco orígenes, y parámetros teóricos
 
-> **Estado: especificada el 2026-12-05; ajustada el 2026-12-07 con las respuestas de Javier y la revisión independiente del `arquitecto-revisor` (opus). Sin construir.** Las respuestas de Javier cambian el diseño: hay un factor de importación por origen, cinco orígenes con moneda fija y el origen de una compra sale del país del proveedor. De la revisión se incorporan B1, I1 a I10 y los menores (trazabilidad en §12). Las preguntas que quedan (§11) no bloquean: si Javier no responde, se construye con la recomendación de cada una.
+> **Estado: construida en `0.25.0 · M15` (2026-12-07); la migración `0052` está por aplicar en Vector2 antes de publicar el código.** El código lee y escribe las tres tablas de la `0052`, así que sin ella todas las rutas de M15 fallarían: primero la migración, después el despliegue. Falta la puerta técnica completa (§6: auditoría de `seguridad` y `pruebas`) y el hito con Javier, que es la sección **AC** de `docs/pruebas/cowork-checklist.md`. Lo construido se aparta de esta especificación en los puntos de §13; donde §13 y el resto de la ficha discrepan, manda §13.
+>
+> *Historia de la ficha:* especificada el 2026-12-05; ajustada el 2026-12-07 con las respuestas de Javier y la revisión independiente del `arquitecto-revisor` (opus), que cambiaron el diseño (un factor de importación por origen, cinco orígenes con moneda fija y el origen de una compra según el país del proveedor). De la revisión se incorporaron B1, I1 a I10 y los menores (trazabilidad en §12). Las preguntas de §11 no bloqueaban y se construyó con la recomendación de cada una.
 >
 > - **Id: M15**, módulo nuevo. No es una entrega de M8: es un maestro propio que leen después Compras (la alerta de la E2 de esta ficha, §7) y las Proformas de 08c E2. Por eso no toma letra de M8 (`08h`), igual que M13 Intercompany, que también es un maestro que lee M8.
-> - **Migración propuesta: `0052_precios_objetivo.sql`**, la siguiente libre después de la `0051` si M15 es la próxima entrega con migración en cerrar; si otra cierra antes, toma la siguiente libre (decisión 48). Humo: `scripts/humo-0052.sql`.
-> - **Versión propuesta: `0.25.0 · M15`**: trae migración y pantalla nuevas, así que toma la siguiente versión menor libre después de la `0.24.1 · M8 e` (regla de 08b-1b, PLAN §5). Si otra entrega cierra antes, toma la siguiente menor libre. No se toca `src/lib/version.ts` hasta cerrar.
-> - **Decisiones propuestas: 263 a 274** (§9). La 262 ya existe en `DECISIONES.md` («recibir no mueve el stock»).
+> - **Migración: `0052_precios_objetivo.sql`**, la siguiente libre después de la `0051` (decisión 48). Humo: `scripts/humo-0052.sql` (92 comprobaciones); concurrencia: `scripts/integracion-0052.ts` (22 comprobaciones). Las dos en verde contra la base local.
+> - **Versión: `0.25.0 · M15`**, la siguiente menor libre después de la `0.24.1 · M8 e`, porque trae migración y pantalla nuevas (regla de 08b-1b, PLAN §5).
+> - **Decisiones: 263 a 274** (§9), registradas en `DECISIONES.md`. La 262 ya existía («recibir no mueve el stock»).
 > - Commits `M15:`. Sin datos reales en pruebas ni en el humo: GML sintéticos (HOMBRE · URBANO · DENIM, MUJER · CASUAL · BLUSAS), agrupaciones de la semilla de M2 (ULTRA LOW, RECONOCIDO), planner P, comprador C, admin A, proveedores «Proveedor Norte» y «Taller Lima Centro».
 > - Convención de números: en el texto, la coma decimal de Javier (1,3; 3,5). En pantalla y en los ejemplos de pantalla, el formato `es-PE` de Vector2 (`1.30`, `S/ 99.90`), como el resto del sistema (`src/lib/formato.ts`).
 
@@ -606,19 +608,19 @@ El Excel es la plantilla para llenar de golpe: se descarga «Del plan sin defini
 **Puerta técnica** (`qa`, después `seguridad` con `sonnet` y `pruebas` con `haiku`):
 
 - [ ] `0052` aplicada en Vector2 con el MCP (proyecto `vector-two`, nunca `lukers-compras`) y registrada en `migraciones_aplicadas`.
-- [ ] `0052` idempotente: aplicarla dos veces no cambia nada.
-- [ ] `scripts/humo-0052.sql` en verde:
+- [x] `0052` idempotente: aplicarla dos veces no cambia nada (validado en la base local).
+- [x] `scripts/humo-0052.sql` en verde (92 comprobaciones, base local):
   - `check` en sus bordes;
   - inmutabilidad;
   - privilegios: `anon` y `authenticated` sin nada; `service_role` solo con `select, insert` en las dos tablas de solo inserción;
   - semilla v1;
   - todo o nada de la importación.
-- [ ] Prueba de integración de dos conexiones en verde (R8).
-- [ ] Tipos regenerados; `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` limpios.
-- [ ] Todas las rutas empiezan con su guard; R18 y R19 en verde.
+- [x] Prueba de integración de dos conexiones en verde (R8; `scripts/integracion-0052.ts`, 22 comprobaciones).
+- [ ] Tipos regenerados; `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` limpios. *Al cerrar la documentación (2026-12-07):* tipos escritos a mano en `database.types.ts` con `deriva-tipos` en verde; lint, `tsc` y vitest limpios (9 642 pruebas, 2 omitidas, 436 archivos); falta confirmar `npm run build` antes del commit.
+- [x] Todas las rutas empiezan con su guard; R18 y R19 en verde (`tests/api.guards.estatico.test.ts`, `tests/precios-objetivo.handlers.test.ts`, `tests/precios-objetivo.estatico.test.ts`).
 - [ ] Auditoría de seguridad sin críticos ni altos.
 
-**Hito para Javier** (sección nueva **AC** de `docs/pruebas/cowork-checklist.md`, que agrega el `documentador` al cerrar). La versión al pie del menú es la `0.25.0 · M15`, o la menor libre que le toque si otra entrega cerró antes; se acepta cualquiera de las dos.
+**Hito para Javier** (sección **AC** de `docs/pruebas/cowork-checklist.md`, ya agregada). La versión al pie del menú es la `0.25.0 · M15`.
 
 1. [ ] **Entrada y cabecera.** Como planner: Maestros → «Precios objetivo». La banda dice «Parámetros v1 · Perú 1.00 · Panamá 1.25 · USA 1.35 · Europa 1.30 · Asia 1.30 · US$ 3.50 · € 4.10 · IGV 18 %». El contador muestra cuántas combinaciones del plan faltan.
 2. [ ] **Definir una combinación.**
@@ -672,7 +674,7 @@ El orden es `datos` → `backend` + `frontend` → `qa` → `seguridad` → `pru
 | T4 | `qa` · `seguridad` · `pruebas` | La puerta técnica de §6. Solo lectura, salvo las correcciones que vuelven a su dueño |
 | T5 | `documentador` | `docs/PLAN.md` (§4 tabla del modelo, §5 estado y reservas), `docs/DECISIONES.md` (263 a 274), `docs/CHANGELOG.md`, la sección AC de `docs/pruebas/cowork-checklist.md`, las notas en `docs/modulos/08c-proveedores-y-fotos-de-compras.md` §2.6 y R19 y en `08d-paridad-cotbv.md` (§2.6 de esta ficha), esta ficha (estado «Hecho») y `src/lib/version.ts` (`APP_VERSION = "0.25.0 · M15"`) |
 
-## 9. Decisiones propuestas (se registran en `docs/DECISIONES.md` al construir, 263 a 274)
+## 9. Decisiones (registradas en `docs/DECISIONES.md`, 263 a 274)
 
 - **263 · M15 es un módulo nuevo, no una entrega de M8.** Toma la versión `0.25.0 · M15` y la migración `0052` (o las siguientes libres al cerrar); commits `M15:`. *Por qué:* es un maestro que leen Compras y Proformas, como M13.
 - **264 · Fórmula.** `objetivo_o = PVP ÷ (1 + IGV) ÷ marcaje ÷ factor_o ÷ TC(moneda_o)`, con TC 1 para soles y redondeo mitad hacia arriba a 2 decimales solo al final. El PVP es precio de etiqueta con IGV. El marcaje es PVP sin IGV ÷ costo puesto sin IGV (el inverso del CV de COTV). Perú se muestra sin IGV y, debajo, con IGV.
@@ -720,3 +722,15 @@ El orden es `datos` → `backend` + `frontend` → `qa` → `seguridad` → `pru
 | I9 | La importación atrapa `unique_violation` → `precios_cambiaron` | §2.5, R10 |
 | I10 | `parametros_version_vista` y `aviso_parametros` | §3.2, R16 |
 | Menores | 590 GML, 2 950 combinaciones y 1 606 pares; `check` iguales a zod; redondeo de parámetros y `sin_cambios` = 200; el nodo sigue a su `id`; tercer decimal visible; acciones por estado; cinco renglones en 390 px y diez columnas calculadas en el Excel; redondeo mitad hacia arriba seguro (1,005); catálogos aparte; concurrencia en prueba de integración; el hito acepta la versión que toque; la 262 existe y se empieza en la 263 | varias |
+
+## 13. Cambios respecto a la especificación (construido en `0.25.0 · M15`, 2026-12-07)
+
+Lo construido sigue esta ficha salvo en los puntos siguientes. Ninguno cambia lo que Javier ve en el hito; son ajustes que salieron al programar y que un lector de la ficha podría echar en falta en el código.
+
+1. **Las pruebas viven en `tests/`, no en carpetas `__tests__`.** §8 asignaba `src/lib/precios-objetivo/__tests__/`, `src/app/api/precios-objetivo/__tests__/` y `src/components/precios-objetivo/__tests__/`. El repo guarda todas sus pruebas en `tests/` con el prefijo del módulo, y M15 sigue esa convención: `tests/precios-objetivo.{calculo,esquemas,reglas,importar,plan,handlers,estatico}.test.ts`, las tres de pantalla (`pantalla.estatico`, `pantalla.vista`, `pantalla.render`) con su fixture, el doble de base `precios-objetivo.fake-db.ts` y la de integración del servicio contra Postgres local en `tests/integracion/precios-objetivo-servicio.int.test.ts` (corre con `npm run test:integracion`).
+2. **«Del plan» lee la cerrada con `leerFilasConAnios` de M7**, no con una consulta propia a `proyeccion_filas` y `proyeccion_fila_anios` como decía §2.7, paso 4. La regla 44 de M7 deja esas tablas solo a `src/lib/proyeccion/consultas.ts`; M15 usa su lector con columnas ligeras y solo filas activas (paginado de a 1 000 por `clave, id`) y se queda con los años del horizonte. El resultado es el mismo: un par está en el plan si suma unidades > 0 en algún mes del horizonte de la cerrada que usa Flujo.
+3. **`plan.anio` es el `anio_en_curso` de la cerrada encontrada.** La ficha no decía de dónde salía. Se toma de la cerrada que devuelve `buscarCerrada`, la misma que usa Flujo, para que la cabecera nombre el año del plan que de verdad se leyó.
+4. **`leerDecimalCelda` rechaza las comas ambiguas.** Además de `1,2,3`, da inválido un texto con una sola coma seguida de tres dígitos y sin punto (`2,569`, `1,299`): podría ser el marcaje 2,569 o el número 2 569, y adivinar mal un marcaje mueve todos los objetivos de la fila sin que nadie lo note. La celda se marca `numero_invalido` y la vista previa pide corregirla. Con punto decimal (`1,299.90`) o con un número de Excel no hay ambigüedad y se lee.
+5. **Función extra `precio_objetivo_resumen(p_accion, p_antes, p_despues)`** en la `0052`, además de las cuatro de §2.5. Arma el texto `resumen` del evento («PVP máx 89.90 → 99.90 · marcaje 2.400 → 2.500», «Crea · PVP 99.90 – 49.90 · marcaje 2.500»), con punto decimal fijo e independiente del idioma de la base. Es pura (`immutable`), no escribe y solo la tiene `service_role`; la usan `guardar_precio_objetivo`, `quitar_precio_objetivo` e `importar_precios_objetivo`, para que la pantalla y la importación escriban el mismo texto.
+6. **El reporte de `aplicar` trae `lote_id`.** `ReporteImportacionPreciosApi` suma `lote_id?: string | null`: con `aplicar`, el lote de los eventos escritos (nulo si no había nada que escribir); con `previsualizar` no viene. Así la pantalla puede ofrecer «Ver esta importación» apenas termina de aplicar.
+7. **El historial filtra por `lote_id`.** `historialQuerySchema` (§3.2) suma `lote_id?: uuid`, que es lo que hace funcionar «Ver esta importación» de §4.4. Se combina con `precio_objetivo_id` y con el cursor.

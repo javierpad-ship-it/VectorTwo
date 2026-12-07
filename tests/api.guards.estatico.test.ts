@@ -137,6 +137,8 @@ describe('módulos con service role marcados con import "server-only"', () => {
     "src/lib/marcas-barrer/servicio.ts",
     "src/lib/intercompany/consultas.ts",
     "src/lib/intercompany/servicio.ts",
+    "src/lib/precios-objetivo/consultas.ts",
+    "src/lib/precios-objetivo/servicio.ts",
     "src/lib/estacionalidad/consultas.ts",
     "src/lib/reportes/consultas.ts",
     "src/lib/responsables/consultas.ts",

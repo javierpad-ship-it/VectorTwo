@@ -364,6 +364,9 @@ export const LECTURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
   "src/app/api/flujo/parametros/route.ts#GET",
   "src/app/api/flujo/route.ts#GET",
   "src/app/api/marcas/route.ts#GET",
+  "src/app/api/precios-objetivo/historial/route.ts#GET", // M15, decisión 270: el comprador ve el historial
+  "src/app/api/precios-objetivo/parametros/route.ts#GET", // M15, decisión 270: los parámetros teóricos
+  "src/app/api/precios-objetivo/route.ts#GET", // M15, decisión 270: la tabla de precios objetivo (lo necesita para negociar)
   "src/app/api/responsables/route.ts#GET",
   "src/app/api/tiendas/aperturas/route.ts#GET",
   "src/app/api/tiendas/route.ts#GET",

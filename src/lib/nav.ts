@@ -117,6 +117,9 @@ export const NAV_SECTIONS: NavSection[] = [
       // comprador ve todo (el responsable es un filtro, no un permiso).
       { href: "/maestros/responsables", label: "Responsables género-mundo" },
       { href: "/maestros/marcas", label: "Agrupaciones y marcas", roles: PLANIFICACION },
+      // M15: PVP máximo y mínimo y marcaje por GML × agrupación de marca, con el objetivo de compra en cinco orígenes. Sin `roles`: el comprador
+      // lo consulta para negociar (decisión 270); definir, importar y guardar parámetros se le ocultan y la API los exige con requirePlanner.
+      { href: "/maestros/precios-objetivo", label: "Precios objetivo" },
       { href: "/maestros/estacionalidad", label: "Agrupaciones de estacionalidad", roles: PLANIFICACION },
       // M11: revisión (solo lectura) de cómo quedó la agrupación por nivel GML/GMLE.
       { href: "/maestros/agrupacion-gmle", label: "Reporte agrupación GMLE", roles: PLANIFICACION },

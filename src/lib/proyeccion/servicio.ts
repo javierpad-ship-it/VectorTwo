@@ -1528,7 +1528,7 @@ export async function leerCerradaParaFlujo(anio: number): Promise<Salida<Cerrada
 }
 
 /** La `cerrada` que cubre `anio` (la de ese año o, si no hay, la del anterior) y cómo lo cubre; `404 sin_cerrada` si ninguna. */
-async function buscarCerrada(d: Db, anio: number): Promise<Salida<{ cerrada: ProyeccionDb; cubre: "en_curso" | "siguiente" }>> {
+export async function buscarCerrada(d: Db, anio: number): Promise<Salida<{ cerrada: ProyeccionDb; cubre: "en_curso" | "siguiente" }>> {
   let cubre: "en_curso" | "siguiente" = "en_curso";
   let r = await leerCerradaDeAnio(d, anio);
   if (r.error) return fallaDb(r.error, "proyección: leer la cerrada");

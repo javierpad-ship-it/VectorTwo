@@ -167,21 +167,21 @@ insert into r (caso, ok) values
   -- Sin daños colaterales: el conjunto de tablas SIN delete (o sin truncate) para service_role es exactamente el esperado.
   -- Los dos lados se ordenan con collate "C": `relname` es de tipo name (orden por bytes) y la lista escrita es text (orden de la base). Con una
   -- base en en_US (la del CI) «proveedores» va antes que «proveedor_eventos» y la comparacion de arreglos daba falso sin que faltara nada.
-  ('sin daños colaterales: las tablas sin DELETE para service_role son las 8 de solo insercion, el registro, los 3 agrupadores sin borrado (viajes, embarques, paquetes), desde la 0039 proveedor_eventos y compra_linea_fotos, desde la 0041 aprobaciones_direccion, desde la 0043 revisiones_seguimiento, desde la 0044 las 9 de la mesa de decision (07j), desde la 0048 compra_embarque_validaciones (08f, casi inmutable) y, desde la 0050, compra_cierres_llegada (08e, casi inmutable)',
+  ('sin daños colaterales: las tablas sin DELETE para service_role son las 8 de solo insercion, el registro, los 3 agrupadores sin borrado (viajes, embarques, paquetes), desde la 0039 proveedor_eventos y compra_linea_fotos, desde la 0041 aprobaciones_direccion, desde la 0043 revisiones_seguimiento, desde la 0044 las 9 de la mesa de decision (07j), desde la 0048 compra_embarque_validaciones (08f, casi inmutable), desde la 0050 compra_cierres_llegada (08e, casi inmutable) y, desde la 0052, las 3 de M15 (precios_objetivo nunca se borra; precio_objetivo_eventos y parametros_teoricos son de solo insercion)',
     (select array_agg(c.relname::text order by c.relname::text collate "C") from pg_class c
       where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not has_table_privilege('service_role', c.oid, 'delete'))
     = (select array_agg(x order by x collate "C") from unnest(array['compra_eventos', 'compra_agrupador_eventos', 'ia_entradas', 'ia_llamadas', 'ia_propuestas_gm',
          'ia_propuestas_filas', 'proyeccion_lotes', 'proyeccion_lote_filas', 'migraciones_aplicadas', 'compra_viajes', 'compra_embarques', 'compra_paquetes',
          'proveedor_eventos', 'compra_linea_fotos', 'aprobaciones_direccion', 'revisiones_seguimiento',
          'laminas', 'lamina_gml', 'lamina_grupos_gmle', 'lamina_grupo_equivalencias', 'plan_luis', 'mesa_corridas', 'mesa_valores_tienda', 'mesa_valores_prototipo', 'decisiones_lamina',
-         'compra_embarque_validaciones', 'compra_cierres_llegada']) x)),
-  ('sin daños colaterales: las tablas sin UPDATE para service_role son solo las 8, el registro, desde la 0039 proveedor_eventos, desde la 0041 aprobaciones_direccion, desde la 0043 revisiones_seguimiento y, desde la 0044, las 3 de solo insercion de la mesa (valores de tienda y de prototipo, decisiones_lamina) y mesa_corridas, que solo tiene update de la columna activo (auditoria 0044, M-5)',
+         'compra_embarque_validaciones', 'compra_cierres_llegada', 'precios_objetivo', 'precio_objetivo_eventos', 'parametros_teoricos']) x)),
+  ('sin daños colaterales: las tablas sin UPDATE para service_role son solo las 8, el registro, desde la 0039 proveedor_eventos, desde la 0041 aprobaciones_direccion, desde la 0043 revisiones_seguimiento y, desde la 0044, las 3 de solo insercion de la mesa (valores de tienda y de prototipo, decisiones_lamina) y mesa_corridas, que solo tiene update de la columna activo (auditoria 0044, M-5), y desde la 0052 las 2 de solo insercion de M15 (precio_objetivo_eventos y parametros_teoricos)',
     (select array_agg(c.relname::text order by c.relname::text collate "C") from pg_class c
       where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not has_table_privilege('service_role', c.oid, 'update'))
     = (select array_agg(x order by x collate "C") from unnest(array['compra_eventos', 'compra_agrupador_eventos', 'ia_entradas', 'ia_llamadas', 'ia_propuestas_gm',
          'ia_propuestas_filas', 'proyeccion_lotes', 'proyeccion_lote_filas', 'migraciones_aplicadas', 'proveedor_eventos', 'aprobaciones_direccion', 'revisiones_seguimiento',
-         'mesa_valores_tienda', 'mesa_valores_prototipo', 'decisiones_lamina', 'mesa_corridas']) x)),
-  ('sin daños colaterales: las tablas sin TRUNCATE para service_role son las 8, el registro, los 3 terminales de la IA, las que ya lo tenian quitado (0032), las 3 de la 0039 (proveedor_eventos, proveedor_contactos y compra_linea_fotos), proveedores (0040), aprobaciones_direccion (0041), revisiones_seguimiento (0043), las 9 de la mesa de decision (0044), compra_embarque_validaciones (0048) y compra_cierres_llegada (0050)',
+         'mesa_valores_tienda', 'mesa_valores_prototipo', 'decisiones_lamina', 'mesa_corridas', 'precio_objetivo_eventos', 'parametros_teoricos']) x)),
+  ('sin daños colaterales: las tablas sin TRUNCATE para service_role son las 8, el registro, los 3 terminales de la IA, las que ya lo tenian quitado (0032), las 3 de la 0039 (proveedor_eventos, proveedor_contactos y compra_linea_fotos), proveedores (0040), aprobaciones_direccion (0041), revisiones_seguimiento (0043), las 9 de la mesa de decision (0044), compra_embarque_validaciones (0048), compra_cierres_llegada (0050) y las 3 de M15 (0052)',
     (select array_agg(c.relname::text order by c.relname::text collate "C") from pg_class c
       where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not has_table_privilege('service_role', c.oid, 'truncate'))
     = (select array_agg(x order by x collate "C") from unnest(array['compra_eventos', 'compra_agrupador_eventos', 'ia_entradas', 'ia_llamadas', 'ia_propuestas_gm',
@@ -189,7 +189,7 @@ insert into r (caso, ok) values
          'compra_viajes', 'compra_embarques', 'compra_paquetes', 'compra_entrega_asignaciones',
          'proveedor_eventos', 'proveedor_contactos', 'compra_linea_fotos', 'proveedores', 'aprobaciones_direccion', 'revisiones_seguimiento',
          'laminas', 'lamina_gml', 'lamina_grupos_gmle', 'lamina_grupo_equivalencias', 'plan_luis', 'mesa_corridas', 'mesa_valores_tienda', 'mesa_valores_prototipo', 'decisiones_lamina',
-         'compra_embarque_validaciones', 'compra_cierres_llegada']) x)),
+         'compra_embarque_validaciones', 'compra_cierres_llegada', 'precios_objetivo', 'precio_objetivo_eventos', 'parametros_teoricos']) x)),
   ('sin daños colaterales: anon y authenticated no tienen NINGUN permiso sobre NINGUNA tabla de public',
     (select count(*) from pg_class c cross join privs cross join unnest(array['anon', 'authenticated']) ro(rol)
       where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and has_table_privilege(ro.rol, c.oid, privs.p)) = 0);
