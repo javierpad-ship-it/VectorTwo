@@ -74,7 +74,7 @@ const PARAMS: Record<string, string> = {
   clave: "x",
   pliegue: "1",
 };
-const MENSAJES_GUARD = new Set(["No autenticado.", "Tu rol es de solo lectura.", "Requiere permisos de administrador."]);
+const MENSAJES_GUARD = new Set(["No autenticado.", "Tu rol es de solo lectura.", "Requiere permisos de administrador.", "Tu rol no puede ver usuarios."]);
 
 type Caso = { ruta: string; metodo: string; guard: string };
 

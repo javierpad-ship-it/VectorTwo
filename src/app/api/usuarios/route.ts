@@ -20,7 +20,8 @@ export async function GET() {
   const db = supabaseAdmin();
   const { data, error: err } = await db
     .from("perfiles")
-    .select("*")
+    // Columnas explícitas: lo ve también el gerente de compras; una columna futura no debe llegarle por omisión.
+    .select("id, email, nombre, rol, activo, created_at, updated_at")
     .order("created_at", { ascending: true });
 
   if (err) return traducirErrorDb(err, "listar usuarios");

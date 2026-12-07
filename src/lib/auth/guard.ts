@@ -60,7 +60,7 @@ export async function requirePlanner(): Promise<Resultado<RolPlanificacion>> {
 export async function requireVerUsuarios(): Promise<Resultado> {
   const r = await requireUser();
   if (r.response) return r;
-  if (!puedeVerUsuarios(r.rol)) return rechazo("Requiere permisos de administrador.", 403);
+  if (!puedeVerUsuarios(r.rol)) return rechazo("Tu rol no puede ver usuarios.", 403);
   return r;
 }
 
