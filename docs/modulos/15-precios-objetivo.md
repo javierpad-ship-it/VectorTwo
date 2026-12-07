@@ -1,38 +1,61 @@
-# M15 · Precios objetivo de compra por GML × agrupación de marca y parámetros teóricos
+# M15 · Precios objetivo de compra por GML × agrupación de marca, en cinco orígenes, y parámetros teóricos
 
-> **Estado: especificada el 2026-12-05, sin construir. Pendiente de que Javier la apruebe y responda las preguntas de §11** (ninguna bloquea: si no responde, se construye con la recomendación de cada una). Conviene pasarla por el `arquitecto-revisor` (opus) antes de construir.
+> **Estado: especificada el 2026-12-05; ajustada el 2026-12-07 con las respuestas de Javier y la revisión independiente del `arquitecto-revisor` (opus). Sin construir.** Las respuestas de Javier cambian el diseño: hay un factor de importación por origen, cinco orígenes con moneda fija y el origen de una compra sale del país del proveedor. De la revisión se incorporan B1, I1 a I10 y los menores (trazabilidad en §12). Las preguntas que quedan (§11) no bloquean: si Javier no responde, se construye con la recomendación de cada una.
 >
-> - **Id: M15**, módulo nuevo. No es una entrega de M8: es un maestro propio que leen después Compras (la alerta de §7, E2 de esta ficha) y las Proformas de 08c E2. Por eso no toma letra de M8 (`08h`), como M13 Intercompany, que también es un maestro que lee M8.
-> - **Migración propuesta: `0052_precios_objetivo.sql`** (la siguiente libre después de la `0051`, si M15 es la próxima entrega en cerrar; si otra cierra antes, toma la siguiente libre, decisión 48). Humo: `scripts/humo-0052.sql`.
-> - **Versión propuesta: `0.25.0 · M15`**: trae migración y pantalla nuevas, así que toma la siguiente versión menor libre después de la `0.24.1 · M8 e` (regla de 08b-1b, PLAN §5). No se toca `src/lib/version.ts` hasta cerrar.
-> - **Decisiones propuestas: 263 a 272** (§9). La 262 queda reservada para otra regla.
-> - Commits `M15:`. Sin datos reales en pruebas ni en el humo: GML sintéticos (HOMBRE · URBANO · DENIM, MUJER · CASUAL · BLUSAS), agrupaciones de la semilla de M2 (ULTRA LOW, RECONOCIDO), planner P, comprador C, admin A.
-> - Convención de números: en el texto, la coma decimal de Javier (1,3; 3,5); en pantalla y en los ejemplos de pantalla, el formato `es-PE` de Vector2 (`1.30`, `S/ 99.90`), igual que el resto del sistema (`src/lib/formato.ts`).
+> - **Id: M15**, módulo nuevo. No es una entrega de M8: es un maestro propio que leen después Compras (la alerta de la E2 de esta ficha, §7) y las Proformas de 08c E2. Por eso no toma letra de M8 (`08h`), igual que M13 Intercompany, que también es un maestro que lee M8.
+> - **Migración propuesta: `0052_precios_objetivo.sql`**, la siguiente libre después de la `0051` si M15 es la próxima entrega con migración en cerrar; si otra cierra antes, toma la siguiente libre (decisión 48). Humo: `scripts/humo-0052.sql`.
+> - **Versión propuesta: `0.25.0 · M15`**: trae migración y pantalla nuevas, así que toma la siguiente versión menor libre después de la `0.24.1 · M8 e` (regla de 08b-1b, PLAN §5). Si otra entrega cierra antes, toma la siguiente menor libre. No se toca `src/lib/version.ts` hasta cerrar.
+> - **Decisiones propuestas: 263 a 274** (§9). La 262 ya existe en `DECISIONES.md` («recibir no mueve el stock»).
+> - Commits `M15:`. Sin datos reales en pruebas ni en el humo: GML sintéticos (HOMBRE · URBANO · DENIM, MUJER · CASUAL · BLUSAS), agrupaciones de la semilla de M2 (ULTRA LOW, RECONOCIDO), planner P, comprador C, admin A, proveedores «Proveedor Norte» y «Taller Lima Centro».
+> - Convención de números: en el texto, la coma decimal de Javier (1,3; 3,5). En pantalla y en los ejemplos de pantalla, el formato `es-PE` de Vector2 (`1.30`, `S/ 99.90`), como el resto del sistema (`src/lib/formato.ts`).
 
-## 0. Punto de partida (verificado en el repo el 2026-12-05)
+## 0. Punto de partida (verificado en el repo y en la base el 2026-12-07)
 
 **Pedido de Javier (2026-12-05), literal.** «Lo que necesito como una nueva sección es definir un PVP máximo y un PVP mínimo, marcaje y por tanto precio objetivo de compra en Perú, USA y Europa para cada GML - agrupación de marca. Un mantenimiento para definir factor de importación teórico (1.3). Y tipo de cambio teórico de dólares (3.5) y euros (4.1).»
 
+**Respuestas de Javier (2026-12-05), que mandan sobre el pedido inicial:**
+
+- **Factor de importación por origen:** Perú (local) 1; Panamá 1,25; USA 1,35; Europa 1,30; Asia 1,30.
+- **Monedas fijas:** USA, Panamá y Asia en dólares (TC 3,5); solo Europa en euros (TC 4,1); Perú en soles.
+- **Origen de una compra:** sale del país del proveedor, con Asia y Europa como bloques de países.
+- **La tabla muestra el objetivo en los cinco orígenes.**
+
 | Pieza | Qué hay hoy |
 |---|---|
-| GML | `genero_mundo_linea` (M1): unas 556 GML importadas en M1; vigente = el nodo y su género, mundo y línea activos (`nodoVigente`, regla 13 de M1). `nivel_planificacion` GML o GMLE no cambia nada aquí: el precio objetivo es por GML |
-| Agrupación de marca | `agrupaciones_marca` (M2): semilla de 5 (ULTRA LOW, MID VALUE, VALOR, RECONOCIDO, PREMIUM), editable; `marcas.agrupacion_marca_id` obligatoria; en los conjuntos manda la cabeza (`marcas_unidad`, 02b) |
-| GML × agrupación como unidad | Ya es la fila de M7 (`proyeccion_filas.gml_id` + `agrupacion_marca_id`) y la de Huecos y Flujo de M8. Las líneas de compra llevan `genero_mundo_linea_id`, `marca_id` y `agrupacion_marca_id` (0025) |
-| Costo de compra | `compra_lineas.costo_unitario numeric(12,4)` en la moneda de la compra; `compras.moneda` es catálogo zod `PEN \| USD` (sin `EUR`); el costo es siempre FOB (decisión 102) |
+| GML | `genero_mundo_linea` (M1): **590 GML vigentes** (nodo, género, mundo y línea activos: `nodoVigente`, regla 13 de M1). `nivel_planificacion` GML o GMLE no cambia nada aquí: el precio objetivo es por GML |
+| Agrupación de marca | `agrupaciones_marca` (M2): semilla de 5 (ULTRA LOW, MID VALUE, VALOR, RECONOCIDO, PREMIUM), editable. Las marcas tienen `agrupacion_marca_id` obligatoria; en los conjuntos manda la cabeza (`marcas_unidad`, 02b) |
+| Combinaciones | 590 × 5 = **2 950** combinaciones vigentes; **1 606 pares** GML × agrupación con unidades en el horizonte de la cerrada que usa Flujo |
+| GML × agrupación como unidad | Ya es la fila de M7 (`proyeccion_filas.gml_id` + `agrupacion_marca_id`, con los meses en `proyeccion_fila_anios.meses`) y la de Huecos y Flujo de M8. Las líneas de compra llevan `genero_mundo_linea_id`, `marca_id` y `agrupacion_marca_id` (0025) |
+| Costo de compra | `compra_lineas.costo_unitario numeric(12,4)` en la moneda de la compra. `compras.moneda` es catálogo zod `PEN \| USD`, sin `EUR`. El costo es siempre FOB (decisión 102) |
+| País del proveedor | `proveedores.pais`: texto validado contra `PAISES` (`src/lib/proveedores/paises.ts`, 56 países más «Otro»); puede estar vacío (6 proveedores de la carga C1 quedaron sin país, PLAN §7). Hay **37 compras de proveedores de Estados Unidos registradas en PEN** que probablemente están en dólares (§11, pregunta 3) |
 | Parámetros de precio | Solo especificados en 08c E2 (§2.6 `parametros_precio`, versionada e insert-only: `markup` 13,4, `factor_importacion` 1,3, `tipo_cambio` 3,4, `igv_pct` 18, `markup_local` 3,94, `factor_local` 1). **Sin construir**; la decisión 89 sigue reservada |
-| Fórmula de COTV (`cotbv2/lib/pricing.ts`) | PVP sugerido = FOB × 13,4 redondeado a X9,90; CV % = FOB × factor × TC × (1 + IGV) ÷ PVP × 100. Es decir, **el CV de COTV es el inverso del marcaje** de esta ficha (§2.4) |
-| Precedente en COTV | `otb_needs.pvp_objetivo` y `otb_needs.fob_objetivo` por necesidad (género, línea, mundo, agrupación), y la tarjeta de necesidad pinta en rojo el FOB promedio comprado si supera el FOB objetivo (`components/NeedCard.tsx`). Los datos de ejemplo (`lib/sample-data.ts`) cuadran exactos con **FOB objetivo = PVP ÷ 1,18 ÷ 2,5 ÷ 1,3 ÷ TC** (TC 3,40 en dos filas y 3,45 en las otras dos; 75 → 5,75; 129,9 → 9,96; 99,9 → 7,55; 49,9 → 3,77). Funcionó como idea (un objetivo por combinación y un semáforo al comprar); falló en que cada necesidad lo traía escrito a mano en cada viaje, sin parámetros comunes ni historial |
-| Vector-One | No tiene nada de precios objetivo, marcaje ni tipo de cambio (búsqueda sin resultados) |
-
-**Lo que se deduce y se confirma con Javier (§11):** el PVP es el precio de etiqueta con IGV; el marcaje es PVP sin IGV ÷ costo puesto en soles sin IGV (equivale a PVP con IGV ÷ (costo puesto × 1,18)); el precio objetivo de compra se obtiene deshaciendo esa cadena hacia el costo en cada origen.
+| Fórmula de COTV (`cotbv2/lib/pricing.ts`) | PVP sugerido = FOB × 13,4 redondeado a X9,90; CV % = FOB × factor × TC × (1 + IGV) ÷ PVP × 100. **El CV de COTV es el inverso del marcaje** de esta ficha (§2.4) |
+| Precedente en COTV | `otb_needs.pvp_objetivo` y `otb_needs.fob_objetivo` por necesidad (género, línea, mundo, agrupación). La tarjeta de necesidad pinta en rojo el FOB promedio comprado si supera el FOB objetivo (`components/NeedCard.tsx`). Los datos de ejemplo (`lib/sample-data.ts`) cuadran exactos con **FOB objetivo = PVP ÷ 1,18 ÷ 2,5 ÷ 1,3 ÷ TC** (TC 3,40 en dos filas y 3,45 en las otras dos: 75 → 5,75; 129,9 → 9,96; 99,9 → 7,55; 49,9 → 3,77). La idea funcionó: un objetivo por combinación y un semáforo al comprar. Falló en que cada necesidad lo traía escrito a mano en cada viaje, sin parámetros comunes ni historial |
+| Vector-One | No tiene nada de precios objetivo, marcaje ni tipo de cambio |
 
 ## 1. Objetivo
 
-Javier y los compradores negocian sin una referencia común de cuánto se puede pagar por una prenda según dónde se compre. M15 guarda, para cada combinación **GML × agrupación de marca**, el rango de precio de venta en tienda (PVP máximo y mínimo) y el marcaje que se quiere obtener. De ahí se **calcula, sin guardarlo**, el precio objetivo de compra máximo y mínimo en tres orígenes: Perú (soles), USA (dólares) y Europa (euros). El cálculo usa unos **parámetros teóricos versionados**: factor de importación 1,3, tipo de cambio 3,5 para el dólar y 4,1 para el euro. Es la base de la alerta posterior en la captura de compras (§7), que no entra en la primera entrega.
+Javier y los compradores negocian sin una referencia común de cuánto se puede pagar por una prenda según dónde se compre. M15 guarda, para cada combinación **GML × agrupación de marca**, el rango de precio de venta en tienda (PVP máximo y mínimo) y el marcaje que se quiere obtener. Con eso **calcula, sin guardarlo**, el precio objetivo de compra máximo y mínimo en **cinco orígenes**:
+
+| Origen | Moneda |
+|---|---|
+| Perú | soles, compra local |
+| Panamá | dólares |
+| USA | dólares |
+| Europa | euros |
+| Asia | dólares |
+
+El cálculo usa **parámetros teóricos versionados**: un factor de importación por origen, un tipo de cambio para el dólar, otro para el euro y el IGV. M15 es la base de la alerta posterior en la captura de compras (§7), que no entra en la primera entrega.
 
 ## 2. Modelo de datos (`0052_precios_objetivo.sql`)
 
-Tres tablas y cuatro funciones de escritura. Convenciones de PLAN §4: español, `id uuid`, RLS activo sin políticas, `revoke` a `public`, `anon` y `authenticated` y `grant` solo a `service_role` en cada objeto nuevo. Las dos tablas de solo inserción son la misma excepción documentada que `compra_eventos` y `proveedor_eventos` (sin `activo` ni `updated_at`). La migración es idempotente y termina insertándose en `public.migraciones_aplicadas`.
+Tres tablas y cuatro funciones de escritura. Se siguen las convenciones de PLAN §4:
+
+- dominio en español e `id uuid`;
+- RLS activo sin políticas;
+- en cada objeto nuevo, `revoke` a `public`, `anon` y `authenticated` y `grant` solo a `service_role`.
+
+Las dos tablas de solo inserción son la misma excepción documentada que `compra_eventos` y `proveedor_eventos`: no llevan `activo` ni `updated_at`. La migración es idempotente y termina insertándose en `public.migraciones_aplicadas`. **Los `check` de la base son los mismos rangos que zod (§3.3)**, para que una escritura que pase la API nunca choque con la base, ni al revés.
 
 ### 2.1 `precios_objetivo` (editable; una fila por GML × agrupación de marca)
 
@@ -41,19 +64,19 @@ Tres tablas y cuatro funciones de escritura. Convenciones de PLAN §4: español,
 | `id` | `uuid` pk | `default gen_random_uuid()` | |
 | `genero_mundo_linea_id` | `uuid not null` | FK → `genero_mundo_linea` `on delete restrict` | Un GML con precios no se borra; se desactiva en M1 |
 | `agrupacion_marca_id` | `uuid not null` | FK → `agrupaciones_marca` `on delete restrict`; índice propio | Igual |
-| `pvp_maximo` | `numeric(10,2) not null` | `check (pvp_maximo > 0)` | Precio de etiqueta en soles, con IGV (§2.4) |
-| `pvp_minimo` | `numeric(10,2) not null` | `check (pvp_minimo > 0)`; `check (pvp_minimo <= pvp_maximo)` | Mínimo igual al máximo es válido: precio único |
-| `marcaje` | `numeric(6,3) not null` | `check (marcaje > 0)` | Un solo marcaje por fila, para el máximo y el mínimo (pregunta 4). Tres decimales porque 2,569 (el 13,4 de COTV con TC 3,4) es un valor real |
+| `pvp_maximo` | `numeric(10,2) not null` | `check (pvp_maximo > 0 and pvp_maximo <= 99999.99)` | Precio de etiqueta en soles, con IGV (§2.4) |
+| `pvp_minimo` | `numeric(10,2) not null` | `check (pvp_minimo > 0 and pvp_minimo <= 99999.99)`; `check (pvp_minimo <= pvp_maximo)` | Si el mínimo es igual al máximo, es un precio único |
+| `marcaje` | `numeric(6,3) not null` | `check (marcaje > 0 and marcaje <= 20)` | Un solo marcaje por fila para los cinco orígenes y para el máximo y el mínimo (pregunta 1). Lleva tres decimales porque hay valores reales así: el 13,4 de COTV equivale a 2,569 con TC 3,4. El tope de 20 atrapa un 25 escrito en vez de 2,5 |
 | `nota` | `text null` | `check (nota is null or length(nota) <= 200)` | «PVP según competencia», «solo outlet» |
-| `revision` | `integer not null default 1` | `check (revision >= 1)` | Concurrencia optimista: dos personas editando la misma fila (`409 precio_cambio`) |
-| `updated_by_id` | `uuid null` | FK → `perfiles` `on delete set null`; índice | Último que guardó, como `proveedores` (08c) |
+| `revision` | `integer not null default 1` | `check (revision >= 1)` | Concurrencia optimista (`409 precio_cambio`) |
+| `updated_by_id` | `uuid null` | FK → `perfiles` `on delete set null`; índice | Quién guardó por última vez, como en `proveedores` (08c) |
 | `updated_by_nombre` | `text null` | ≤ 120 | Se conserva aunque se borre el usuario |
-| `activo` | `boolean not null default true` | **con uso** | «Quitar» una definición pone `false` y conserva los valores; volver a definirla reactiva la misma fila. La fila nunca se borra porque el historial la referencia |
+| `activo` | `boolean not null default true` | **con uso** | «Quitar» pone `false` y conserva los valores. Volver a definir reactiva la misma fila. La fila nunca se borra porque el historial la referencia |
 | `created_at`, `updated_at` | `timestamptz not null default now()` | trigger `set_updated_at` con `public.tg_set_updated_at()` | Convención |
 
-- **Único `(genero_mundo_linea_id, agrupacion_marca_id)`**, sin filtrar por `activo` (`precios_objetivo_par_uidx`): una combinación tiene a lo sumo una fila en toda su vida, y su historial es uno solo. Cubre también la búsqueda por GML.
-- **«Sin definir»** = no hay fila o la fila está inactiva. No se crean filas vacías: las combinaciones sin definir se arman en memoria con el producto de GML vigentes × agrupaciones activas (como la matriz de responsables de M1b).
-- **No se guardan los precios objetivo** (Perú, USA, Europa): se calculan al leer con los parámetros vigentes (§2.4). Así, cambiar el tipo de cambio mueve todos los objetivos a la vez, sin recalcular ni migrar nada.
+- **Único `(genero_mundo_linea_id, agrupacion_marca_id)`, sin filtrar por `activo`** (`precios_objetivo_par_uidx`): una combinación tiene a lo sumo una fila en toda su vida y un solo historial. El índice cubre también la búsqueda por GML.
+- **«Sin definir»** = no hay fila o la fila está inactiva. No se crean filas vacías: las combinaciones sin definir se arman en memoria con el producto de GML vigentes × agrupaciones activas, como la matriz de responsables de M1b.
+- **Los precios objetivo de cada origen no se guardan**: se calculan al leer con los parámetros vigentes (§2.4). Cambiar un tipo de cambio o un factor mueve todos los objetivos a la vez, sin recalcular ni migrar nada.
 - **Sin seed.**
 
 ### 2.2 `precio_objetivo_eventos` (solo inserción; el historial de cada fila)
@@ -61,149 +84,246 @@ Tres tablas y cuatro funciones de escritura. Convenciones de PLAN §4: español,
 | Columna | Tipo | Regla |
 |---|---|---|
 | `id` | `uuid` pk | |
-| `precio_objetivo_id` | `uuid not null` | FK → `precios_objetivo` `on delete restrict`; índice `(precio_objetivo_id, created_at desc)` |
+| `precio_objetivo_id` | `uuid not null` | FK → `precios_objetivo` `on delete restrict`; índice `(precio_objetivo_id, created_at desc, id desc)` |
+| `combinacion` | `text not null` | ≤ 300. Foto del nombre al escribir: «HOMBRE · URBANO · DENIM × RECONOCIDO». Así el historial se lee igual aunque después se renombre la línea o la agrupación |
 | `accion` | `text not null` | `check (accion in ('crear', 'editar', 'quitar', 'reactivar'))` |
 | `origen` | `text not null` | `check (origen in ('pantalla', 'importacion'))` |
+| `lote_id` | `uuid null` | Mismo valor en todos los eventos de una importación aplicada; nulo desde la pantalla. `check ((origen = 'importacion') = (lote_id is not null))`; índice parcial `where lote_id is not null` |
 | `archivo_nombre` | `text null` | ≤ 200; solo con `origen = 'importacion'` (`check`) |
-| `antes`, `despues` | `jsonb null` | `{ pvp_maximo, pvp_minimo, marcaje, nota, activo }`; `antes` nulo al crear |
+| `antes`, `despues` | `jsonb null` | `{ pvp_maximo, pvp_minimo, marcaje, nota, activo }`; `antes` es nulo al crear |
 | `resumen` | `text null` | ≤ 500, legible: «PVP máx 89.90 → 99.90 · marcaje 2.400 → 2.500» |
-| `parametros_version` | `integer not null` | La versión de parámetros vigente al escribir: permite reconstruir qué objetivo veía quien guardó |
+| `parametros_version` | `integer not null` | Versión de parámetros vigente al escribir. Permite reconstruir qué objetivo veía quien guardó |
 | `perfil_id` | `uuid null` | FK → `perfiles` `on delete set null`; índice |
 | `usuario_nombre` | `text null` | ≤ 120 |
-| `created_at` | `timestamptz not null default now()` | índice `(created_at desc)` para el historial general |
+| `created_at` | `timestamptz not null default now()` | índice `(created_at desc, id desc)` para el historial general paginado por cursor |
 
-Inmutable por trigger (`tg_precio_objetivo_eventos_inmutable`) contra `update`, `delete` y `truncate`, también para `service_role`; la única excepción es el `update` que solo pone `perfil_id` en nulo al borrar un usuario (decisión 60). `service_role` solo con `select` e `insert` (patrón de la `0035`).
+Es inmutable por trigger (`tg_precio_objetivo_eventos_inmutable`) contra `update`, `delete` y `truncate`, también para `service_role`. La única excepción es el `update` que solo pone `perfil_id` en nulo cuando se borra un usuario (decisión 60). `service_role` tiene solo `select` e `insert` (patrón de la `0035`).
 
-### 2.3 `parametros_teoricos` (solo inserción, versionada; la configuración común)
+### 2.3 `parametros_teoricos` (solo inserción, versionada; la configuración común de todo Vector2)
 
-| Columna | Tipo | Regla | Valor de la v1 |
+| Columna | Tipo | Regla (igual a zod) | Valor de la v1 |
 |---|---|---|---|
 | `id` | `uuid` pk | | |
 | `version` | `integer not null` | único; `check (version >= 1)`; la siguiente la asigna la función bajo candado | 1 |
-| `factor_importacion` | `numeric(6,3) not null` | `check (> 0)` | **1,300** |
-| `tipo_cambio_usd` | `numeric(8,4) not null` | `check (> 0)`; soles por dólar | **3,5000** |
-| `tipo_cambio_eur` | `numeric(8,4) not null` | `check (> 0)`; soles por euro | **4,1000** |
+| `factor_peru` | `numeric(6,3) not null` | `check (factor_peru between 0.5 and 5)` | **1,000** |
+| `factor_panama` | `numeric(6,3) not null` | ídem | **1,250** |
+| `factor_usa` | `numeric(6,3) not null` | ídem | **1,350** |
+| `factor_europa` | `numeric(6,3) not null` | ídem | **1,300** |
+| `factor_asia` | `numeric(6,3) not null` | ídem | **1,300** |
+| `tipo_cambio_usd` | `numeric(8,4) not null` | `check (between 0.5 and 20)`; soles por dólar | **3,5000** |
+| `tipo_cambio_eur` | `numeric(8,4) not null` | ídem; soles por euro | **4,1000** |
 | `igv_pct` | `numeric(5,2) not null` | `check (between 0 and 100)`; guarda 18, no 0,18 | **18,00** |
-| `factor_local` | `numeric(6,3) not null default 1` | `check (> 0)`; factor de una compra en Perú | **1,000** (pregunta 2) |
-| `nota` | `text null` | ≤ 200 | «Valores iniciales pedidos por Javier (2026-12-05)» |
+| `nota` | `text null` | ≤ 200 | «Valores de Javier (2026-12-05)» |
 | `perfil_id` | `uuid null` | FK → `perfiles` `on delete set null`; índice | nulo |
 | `usuario_nombre` | `text null` | ≤ 120 | «Sistema» |
 | `created_at` | `timestamptz not null default now()` | | |
 
-- **Vigente = la de `version` máxima.** Nunca se edita una versión: guardar crea la siguiente. Inmutable por trigger como 2.2 (misma excepción de `perfil_id`), `service_role` con `select` e `insert`.
-- **Con semilla v1** (`insert … select … where not exists (select 1 from public.parametros_teoricos)`), a diferencia de 08c §2.6, que no sembraba. *Por qué:* Javier dio los valores; así siempre hay una versión que citar en la pantalla, el Excel y el historial (`parametros_version not null`), y no hacen falta «valores por defecto sin versión guardada» en el código.
-- **`igv_pct` y `factor_local` no los pidió Javier, pero la fórmula los necesita** (§2.4). Se muestran y se editan en el mismo formulario. `factor_local` = 1 deja Perú sin factor; si Javier dice que una compra local lleva un factor (flete, comisión), basta con guardar otra versión, sin migración. Se añaden ahora porque una columna creada no se borra (sin `DROP`) y añadirla después pediría otra migración.
-- **Un solo factor de importación para USA y Europa**, como lo pidió Javier (pregunta 3).
+- **Vigente = la de `version` máxima.** Nunca se edita una versión: guardar crea la siguiente. Es inmutable por trigger, como 2.2 y con la misma excepción de `perfil_id`; `service_role` tiene `select` e `insert`.
+- **Con semilla v1** (`insert … select … where not exists (select 1 from public.parametros_teoricos)`), a diferencia de 08c §2.6, que no sembraba. *Por qué:* Javier dio los valores. Así siempre hay una versión que citar en la pantalla, el Excel y el historial (`parametros_version not null`), y no hacen falta valores por defecto en el código.
+- **No hay `factor_importacion` ni `factor_local` sueltos.** Hay un factor por origen, y el de Perú cumple el papel del factor local de 08c.
+- **La moneda de cada origen no es un parámetro**: es fija y vive en el código (§2.4, `origenes.ts`). Javier la dio como regla («USA, Panamá y Asia en dólares; solo Europa en euros»). Una moneda que cambiara cambiaría el significado de los objetivos ya guardados en el historial, no un valor.
+- **El IGV no lo pidió Javier, pero la fórmula lo necesita.** Se muestra y se edita en el mismo formulario.
+- **`paises_origen` no entra en la `0052`** (I1). Es el mapa país → origen, y llega con la E2 (§2.8).
 
-### 2.4 Fórmula (derivada, nunca guardada; `src/lib/precios-objetivo/calculo.ts`, lógica pura)
+### 2.4 Orígenes y fórmula (derivada, nunca guardada)
 
-Con `g = 1 + igv_pct / 100`:
+**Orígenes** (`src/lib/precios-objetivo/origenes.ts`, constante pura compartida por servidor y cliente, en este orden):
 
-```
-costo puesto objetivo (S/ sin IGV)     C  = PVP ÷ g ÷ marcaje
-Perú   (S/ sin IGV, compra local)          = C ÷ factor_local
-USA    (USD, FOB)                          = C ÷ factor_importacion ÷ tipo_cambio_usd
-Europa (EUR, FOB)                          = C ÷ factor_importacion ÷ tipo_cambio_eur
-```
-
-Se calcula dos veces por fila: con `pvp_maximo` sale el **objetivo máximo** y con `pvp_minimo`, el **objetivo mínimo**. Sin redondeos intermedios; cada resultado se redondea a 2 decimales (mitad hacia arriba) al final, que es lo que se muestra, se exporta y se compara en la alerta futura.
-
-- **Marcaje = PVP sin IGV ÷ costo puesto en soles sin IGV** = PVP ÷ (costo FOB × factor × TC × g). Es exactamente el inverso del CV de COTV y de 08c R19 (`CV = costo × factor × tc × (1 + igv) ÷ PVP`): con marcaje 2,5, el CV esperado es 40 %. Así M15 y las Proformas hablan del mismo número.
-- **El PVP incluye IGV**: es el precio de etiqueta (en Perú el precio al consumidor se exhibe con impuestos). La venta de M5 es neta de IGV, por eso se divide entre `g` antes de aplicar el marcaje.
-- **El costo en Perú se expresa sin IGV**: el IGV de la compra local es crédito fiscal (pregunta 2).
-- **Casos sintéticos** (parámetros v1: 1,3 · 3,5 · 4,1 · 18 % · local 1):
-
-| PVP | Marcaje | Perú S/ | USA US$ | Europa € |
+| Clave | Nombre | Moneda | Factor (columna) | Tipo de cambio |
 |---|---|---|---|---|
-| 99.90 (máx) | 2.500 | 33.86 | 7.44 | 6.35 |
-| 49.90 (mín) | 2.500 | 16.92 | 3.72 | 3.17 |
-| 129.90 (máx) | 2.600 | 42.34 | 9.31 | 7.94 |
-| 39.90 (mín) | 2.600 | 13.01 | 2.86 | 2.44 |
-| 99.90 con TC USD 3.60 (v2) | 2.500 | 33.86 | **7.24** | 6.35 |
+| `peru` | Perú | PEN | `factor_peru` | 1 |
+| `panama` | Panamá | USD | `factor_panama` | `tipo_cambio_usd` |
+| `usa` | USA | USD | `factor_usa` | `tipo_cambio_usd` |
+| `europa` | Europa | EUR | `factor_europa` | `tipo_cambio_eur` |
+| `asia` | Asia | USD | `factor_asia` | `tipo_cambio_usd` |
 
-  Comprobación contra COTV: PVP 75, marcaje 2,5, factor 1,3, TC 3,4 → 5,75 USD, igual que su dato de ejemplo.
+**Fórmula** (`src/lib/precios-objetivo/calculo.ts`, lógica pura), con `g = 1 + igv_pct / 100`:
+
+```
+objetivo_o = PVP ÷ g ÷ marcaje ÷ factor_o ÷ TC(moneda_o)        TC(PEN) = 1
+```
+
+- **Dos objetivos por fila y origen:** con `pvp_maximo` sale el **objetivo máximo** y con `pvp_minimo`, el **objetivo mínimo**.
+- **Redondeo:** ningún paso intermedio se redondea. Cada resultado se redondea a 2 decimales, mitad hacia arriba, al final: es lo que se muestra, se exporta y se compara en la alerta futura.
+- **Función de redondeo segura:** `redondearMitadArriba(n, decimales)` trabaja con notación exponencial (`Number(Math.round(Number(n + "e2")) + "e-2")`) o un equivalente sin error de coma flotante. Con 1,005 debe dar 1,01. El `redondear2` de M4 (`Math.round(n × 100) ÷ 100`) da 1,00 y no se usa aquí.
+- **Marcaje = PVP sin IGV ÷ costo puesto en soles sin IGV** = PVP ÷ (costo en su moneda × factor del origen × TC × g). Es exactamente el inverso del CV de COTV y de 08c R19: con marcaje 2,5 el CV esperado es 40 %. M15 y las Proformas hablan del mismo número.
+- **El PVP incluye IGV**: es el precio de etiqueta, y en Perú el precio al consumidor se exhibe con impuestos. La venta de M5 es neta de IGV.
+- **Perú se muestra sin IGV** (el IGV de la compra local es crédito fiscal) **y debajo, con IGV**: el objetivo × `g`, como referencia para la factura del proveedor local (pregunta 5).
+
+**Casos sintéticos** (parámetros v1: Perú 1 · Panamá 1,25 · USA 1,35 · Europa 1,30 · Asia 1,30 · USD 3,5 · EUR 4,1 · IGV 18 %):
+
+| PVP | Marcaje | Perú S/ | Panamá US$ | USA US$ | Europa € | Asia US$ |
+|---|---|---|---|---|---|---|
+| 99.90 (máx) | 2.500 | 33.86 (con IGV 39.96) | 7.74 | 7.17 | 6.35 | 7.44 |
+| 49.90 (mín) | 2.500 | 16.92 (con IGV 19.96) | 3.87 | 3.58 | 3.17 | 3.72 |
+| 129.90 (máx) | 2.600 | 42.34 | 9.68 | 8.96 | 7.94 | 9.31 |
+| 39.90 (mín) | 2.600 | 13.01 | 2.97 | 2.75 | 2.44 | 2.86 |
+| 99.90 con TC USD 3.60 (v2) | 2.500 | 33.86 | **7.53** | **6.97** | 6.35 | **7.24** |
+
+Comprobación contra COTV: PVP 75, marcaje 2,5, factor 1,3, TC 3,4 → 5,75 USD, igual que su dato de ejemplo.
 
 ### 2.5 Funciones (plpgsql, `security invoker`, `set search_path = ''`, solo `service_role`, `returns jsonb` con `{ ok: true, … }` o `{ ok: false, motivo }`)
 
-| Función | Qué hace | `motivo` posibles |
-|---|---|---|
-| `guardar_precio_objetivo(p_gml uuid, p_agrupacion uuid, p_revision int, p_valores jsonb, p_actor jsonb)` | Comprueba que el GML esté vigente (nodo, género, mundo y línea activos) y la agrupación activa. Busca la fila del par `for update`. **Sin fila**: exige `p_revision` nulo, inserta y escribe el evento `crear`. **Con fila**: exige `p_revision = revision`; si está inactiva, la reactiva con los valores nuevos (`reactivar`); si está activa y algo cambió, actualiza (`editar`); si nada cambió, no escribe. Sube `revision`, pone `updated_by_*` y escribe el evento con `parametros_version` = vigente. Atrapa `unique_violation` (dos altas a la vez) como `precio_cambio` | `combinacion_no_vigente`, `gml_no_encontrado`, `agrupacion_no_encontrada`, `precio_cambio`, `sin_cambios` (con `ok: true`) |
-| `quitar_precio_objetivo(p_id uuid, p_revision int, p_actor jsonb)` | Bloquea la fila, compara `revision`, pone `activo = false`, sube `revision`, evento `quitar`. Se permite también en combinaciones ya no vigentes (para limpiar) | `no_encontrado`, `precio_cambio`, `ya_quitado` |
-| `importar_precios_objetivo(p_filas jsonb, p_archivo text, p_actor jsonb)` | Hasta 5 000 filas `{ gml_id, agrupacion_marca_id, revision_esperada (nula si no había fila), pvp_maximo, pvp_minimo, marcaje, nota }`, ya validadas y clasificadas por la API. Bloquea las filas existentes en orden `(genero_mundo_linea_id, agrupacion_marca_id)` para no interbloquear, vuelve a comprobar vigencia y `revision` de **todas** y, si alguna no coincide, no escribe nada. Si todo cuadra, crea, edita o reactiva cada una con su evento (`origen = 'importacion'`, `archivo_nombre`). **Todo o nada**, en una transacción | `precios_cambiaron` (con `claves`), `combinacion_no_vigente` (con `claves`), `demasiadas_filas` |
-| `guardar_parametros_teoricos(p_base_version int, p_parametros jsonb, p_actor jsonb)` | `pg_advisory_xact_lock` propio. Si la vigente no es `p_base_version`, rechaza. Si coincide e igual a la vigente en todos los valores, no escribe (`sin_cambios`). Si no, inserta `version + 1` | `parametros_cambiaron`, `sin_cambios` (con `ok: true`) |
+**`guardar_precio_objetivo(p_gml uuid, p_agrupacion uuid, p_revision int, p_valores jsonb, p_actor jsonb)`**
 
-`p_actor` = `{ perfil_id, usuario_nombre, rol }`, como en 08c. La API **no escribe tablas de M15 directamente**: solo `.rpc(` (prueba estática como la de 08c).
+- Comprueba que el GML exista y esté vigente (nodo, género, mundo y línea activos) y que la agrupación esté activa.
+- Busca la fila del par con `for update`:
+  - **Sin fila:** exige `p_revision` nulo, inserta y escribe el evento `crear`.
+  - **Con fila:** exige `p_revision = revision`; si se mandó nulo o una revisión vieja, `precio_cambio`. Si la fila está inactiva, la reactiva con los valores nuevos (`reactivar`). Si está activa y algo cambió, actualiza (`editar`). Si nada cambió, no escribe (`sin_cambios`, con `ok: true`).
+- Al escribir, sube `revision`, pone `updated_by_*` y escribe el evento con `combinacion` y `parametros_version` = vigente.
+- Si dos personas crean el mismo par a la vez, atrapa el `unique_violation` y responde `precio_cambio`.
+- `motivo` posibles: `combinacion_no_vigente`, `gml_no_encontrado`, `agrupacion_no_encontrada`, `precio_cambio`.
+
+**`quitar_precio_objetivo(p_id uuid, p_revision int, p_actor jsonb)`**
+
+- Bloquea la fila, compara `revision`, pone `activo = false`, sube `revision` y escribe el evento `quitar`.
+- Se permite también en combinaciones que ya no son vigentes, para limpiar.
+- `motivo` posibles: `no_encontrado`, `precio_cambio`, `ya_quitado`.
+
+**`importar_precios_objetivo(p_filas jsonb, p_archivo text, p_actor jsonb)`**
+
+- Recibe hasta 5 000 filas `{ gml_id, agrupacion_marca_id, revision_esperada (nula si no había fila), pvp_maximo, pvp_minimo, marcaje, nota }`, que la API ya validó y que **solo traen cambios**.
+- Bloquea las filas existentes en orden `(genero_mundo_linea_id, agrupacion_marca_id)` para no interbloquear. Vuelve a comprobar vigencia y `revision` de **todas**; si alguna no coincide, no escribe nada.
+- Si todo cuadra, genera un `lote_id` y crea, edita o reactiva cada fila con su evento (`origen = 'importacion'`, `lote_id`, `archivo_nombre`).
+- **Todo o nada**, en una transacción. Un `unique_violation`, porque alguien creó el par entre la vista previa y el candado, se atrapa y responde `precios_cambiaron` (I9).
+- `motivo` posibles: `precios_cambiaron` (con `claves`), `combinacion_no_vigente` (con `claves`), `demasiadas_filas`.
+
+**`guardar_parametros_teoricos(p_base_version int, p_parametros jsonb, p_actor jsonb)`**
+
+- Toma un `pg_advisory_xact_lock` propio. Si la vigente no es `p_base_version`, rechaza.
+- Redondea cada valor a la precisión de su columna: 3 decimales los factores, 4 los TC y 2 el IGV. Si todos coinciden con la vigente, no escribe (`sin_cambios`, con `ok: true`). Si no, inserta `version + 1`.
+- `motivo` posibles: `parametros_cambiaron`.
+
+`p_actor` = `{ perfil_id, usuario_nombre, rol }`, como en 08c. La API **no escribe directamente en las tablas de M15**: solo usa `.rpc(` (prueba estática como la de 08c).
 
 ### 2.6 Relación con 08c E2 (`parametros_precio`, sin construir)
 
-08c E2 especifica una tabla versionada con `markup`, `factor_importacion`, `tipo_cambio`, `igv_pct`, `markup_local` y `factor_local`. Tener las dos tablas daría dos tipos de cambio (3,4 en Proformas y 3,5 aquí) y dos factores que se pueden desalinear sin que nadie lo note, que es justo lo que 08c quiso evitar al sacar los parámetros de `localStorage`. Propuesta (decisión 267):
+08c E2 especifica una tabla versionada con un solo factor y un solo tipo de cambio (3,4). Con los cinco orígenes de Javier, ese diseño ya no alcanza, y tener dos tablas daría dos tipos de cambio y factores que se desalinean sin que nadie lo note. Propuesta (decisión 267):
 
-1. **`parametros_teoricos` es la única fuente** del factor de importación, los tipos de cambio, el IGV y el factor local en todo Vector2.
-2. **08c E2 no crea esas columnas.** Su tabla se reduce a la política de precio sugerido: `markup` (13,4) y `markup_local` (3,94), o desaparece si Javier acepta que la Proforma sugiera el PVP con el **marcaje de la combinación** de la línea (`PVP sugerido = X9,90(costo × factor × TC × g × marcaje)`) y use el 13,4 solo cuando la combinación no esté definida (pregunta 7).
-3. El CV esperado de las Proformas (R19 de 08c) se calcula con `tipo_cambio_usd` de aquí. Ojo: con 3,5 el CV no coincidirá con el de COTBV (3,4). El punto de 08d que compara el CV con COTBV tendrá que hacerse con la misma versión de parámetros o aceptar la diferencia.
-4. Al aprobar esta ficha, el `documentador` anota en 08c §2.6 y en 08d que el factor, el TC y el IGV pasan a M15, y la decisión 89 (reservada) se registra con ese recorte cuando se construya E2.
+1. **`parametros_teoricos` es la única fuente** de los factores por origen, los tipos de cambio y el IGV en todo Vector2.
+2. **Las columnas `factor_importacion`, `tipo_cambio`, `igv_pct` y `factor_local` de 08c §2.6 dejan de existir.** `parametros_precio`, si sobrevive, conserva solo la política de PVP sugerido: `markup` 13,4 y `markup_local` 3,94. Desaparece si la Proforma sugiere el PVP con el marcaje de la combinación de cada línea (§7).
+3. **El CV esperado de las Proformas (R19 de 08c) usa el factor y el TC del origen del proveedor** de la compra: `CV = costo × factor_o × TC(moneda_o) × g ÷ PVP`. Necesita `paises_origen` (E2 de M15), así que E2 de 08c va después de la E2 de M15. Una compra de proveedor sin origen sale sin CV, con el aviso `sin_origen`.
+4. **El CV ya no coincidirá con el de COTBV** (factor 1,3 y TC 3,4 para todo). El punto de 08d que compara el CV con COTBV se hace con un proveedor de Europa o Asia y el TC fijado igual, o se acepta la diferencia.
+5. Al aprobar esta ficha, el `documentador` anota en 08c §2.6, R19 y en 08d que los factores, el TC y el IGV pasan a M15. La decisión 89 (reservada) se registra con ese recorte cuando se construya E2.
 
-### 2.7 Diagrama
+### 2.7 Lecturas (I2, I3)
+
+- **Toda lectura que pueda pasar de 1 000 filas usa `leerTodo`** (`src/lib/arbol/consultas.ts`, paginación con `range`) **con un orden estable**:
+  - `precios_objetivo` por `id`;
+  - nodos, géneros, mundos y líneas como ya los lee el árbol;
+  - los pares del plan por `id` de fila.
+  
+  Con 2 950 combinaciones, una lectura sin paginar se corta en silencio en 1 000 (PostgREST). Hay prueba con más de 1 000 filas simuladas.
+- **El historial se pagina por cursor** `(created_at, id)` descendente: `?antes=<created_at>|<id>`, 200 por página. No usa `offset`.
+- **«Del plan» (`en_plan`) usa la misma cerrada que Flujo** (`paresDelPlan(d)` en `consultas.ts`):
+  1. Lee `flujo_huella_base()`.
+  2. Saca `k'` con `hastaPorDefecto` y el horizonte con `planHorizonte` (`src/lib/flujo/filas.ts`).
+  3. Ubica la cerrada del `anio_cerrada` con la misma búsqueda que `leerCerradaParaFlujo`: `buscarCerrada` de `src/lib/proyeccion/servicio.ts`, que pasa a exportarse sin cambiar su cuerpo.
+  4. Lee **solo** `proyeccion_filas (id, gml_id, agrupacion_marca_id)` activas y `proyeccion_fila_anios (fila_id, anio, meses)` de los `anios_a_leer`.
+  5. Un par está «en el plan» si suma unidades > 0 en algún mes del horizonte; `meses` nulo cuenta 0.
+  
+  No llama a `obtenerFlujo` (pesado) ni guarda nada. Hoy da 1 606 pares. Sin cerrada o sin mes publicado, `plan` es nulo y todos los `en_plan` son falsos.
+
+### 2.8 E2: país del proveedor → origen (`paises_origen`, fuera de la `0052`; I1)
+
+Va en la migración de la E2 de M15, con `alter table public.parametros_teoricos add column if not exists paises_origen jsonb`:
+
+- Es un objeto `{ "<país de PAISES>": "<clave de origen>" }`, versionado con el resto de parámetros (cambiarlo crea versión).
+- La API lo valida contra `PAISES` y las cinco claves.
+- Las versiones anteriores quedan con nulo y se leen como «sin mapa».
+
+**Semilla propuesta** para la primera versión de la E2:
+
+| Origen | Países |
+|---|---|
+| `peru` | Perú |
+| `panama` | Panamá |
+| `usa` | Estados Unidos |
+| `europa` | España, Portugal, Francia, Italia, Alemania, Reino Unido, Países Bajos, Bélgica, Suiza |
+| `asia` | China, India, Indonesia, Vietnam, Bangladés, Camboya, Pakistán, Corea del Sur, Japón, Taiwán, Hong Kong, Tailandia, Filipinas, Malasia, Singapur, Sri Lanka, Birmania, Laos, Nepal |
+| sin origen | El resto de América (también Puerto Rico y Canadá), Turquía, Emiratos Árabes Unidos, Australia, Nueva Zelanda, Sudáfrica, «Otro» (pregunta 2) |
+
+**Reglas:**
+
+- Un proveedor sin país, con «Otro» o con un país fuera del mapa **no tiene origen**: la alerta y el CV dicen «sin origen» y piden completar el país.
+- **Nunca se cae a la moneda de la compra**, y nunca se convierte por moneda sola: una compra en USD a un proveedor sin país no se compara con USA, Panamá ni Asia.
+- El proveedor sigue su país aunque la mercadería venga de otro lado: un intermediario de Panamá es Panamá (pregunta 4).
+
+**En la E1 solo se muestra el estado:** en la pestaña «Parámetros teóricos», «*N* proveedores activos sin país» con enlace a Compras → Proveedores. Así Javier puede completarlos antes de la E2.
+
+### 2.9 Diagrama
 
 ```
 generos ─┐
 mundos  ─┼─► genero_mundo_linea (GML) ──┐
 lineas  ─┘                              ├─► precios_objetivo (pvp_max, pvp_min, marcaje; único por par)
 agrupaciones_marca ─────────────────────┘          │
-                                                   └─► precio_objetivo_eventos (solo inserción)
-parametros_teoricos (versionada, solo inserción; v1 = 1,3 · 3,5 · 4,1 · 18 % · 1)
-          │
-          └─► calculo.ts (puro) ─► objetivos Perú S/ · USA US$ · Europa € (máx y mín, sin guardar)
-                                    ├─► pantalla M15 y Excel
-                                    ├─► (E2 de M15) alerta en la captura de compras
-                                    └─► (08c E2) CV esperado y PVP sugerido de Proformas
-proyeccion_filas de la cerrada que usa Compras ─► «en el plan» (solo marca, no filtra)
+                                                   └─► precio_objetivo_eventos (solo inserción; combinacion, lote_id)
+parametros_teoricos (versionada, solo inserción; v1 = 1 · 1,25 · 1,35 · 1,30 · 1,30 · USD 3,5 · EUR 4,1 · 18 %)
+   │   (+ paises_origen en la E2)
+   └─► origenes.ts (5 orígenes, moneda fija) + calculo.ts (puro)
+          ─► objetivos Perú S/ · Panamá US$ · USA US$ · Europa € · Asia US$ (máx y mín, sin guardar)
+               ├─► pantalla M15 y Excel
+               ├─► (E2 de M15) alerta en la captura: proveedores.pais ─► paises_origen ─► origen
+               └─► (08c E2) CV esperado de Proformas con el factor y el TC del origen del proveedor
+flujo_huella_base + planHorizonte + buscarCerrada ─► pares con unidades en el horizonte ─► «Del plan» (solo marca)
 ```
 
 ## 3. Contratos de API
 
-Handlers en `src/app/api/precios-objetivo/`. Cada uno empieza con su guard, valida con zod (`leerCuerpo` / `leerConsulta` de `src/lib/api/respuestas.ts`), llama a `src/lib/precios-objetivo/servicio.ts` y responde `ok(data)`. Los motivos de las funciones se traducen a HTTP con un mapa en `reglas.ts` (como `errorDeMotivo` de compras); los `409` llevan `codigo` con `errorConCodigo`.
+Los handlers van en `src/app/api/precios-objetivo/`. Cada uno:
 
-### 3.1 Quién hace qué (decisión 268)
+- empieza con su guard;
+- valida con zod (`leerCuerpo` / `leerConsulta` de `src/lib/api/respuestas.ts`);
+- llama a `src/lib/precios-objetivo/servicio.ts`;
+- responde `ok(data)`.
+
+Los motivos de las funciones se traducen a HTTP con un mapa en `reglas.ts`, como `errorDeMotivo` de compras. Los `409` llevan `codigo` con `errorConCodigo`.
+
+### 3.1 Quién hace qué (decisión 270)
 
 | Acción | admin | planner | comprador |
 |---|---|---|---|
 | Ver la tabla, los objetivos, los parámetros y el historial | sí | sí | **sí** (lo necesita para negociar) |
 | Descargar el Excel | sí | sí | sí |
-| Definir, editar o quitar una combinación | sí | sí | no (`403`) |
+| Definir, editar, reactivar o quitar una combinación | sí | sí | no (`403`) |
 | Importar el Excel | sí | sí | no (`403`) |
 | Guardar una versión de parámetros | sí | sí | no (`403`) |
 
-Coincide con PLAN §3: el planner edita maestros y el comprador solo escribe lo que la tabla de roles enumera (aquí, nada).
+Coincide con PLAN §3: el planner edita maestros, y el comprador solo escribe lo que la tabla de roles enumera (aquí, nada).
 
 ### 3.2 Rutas
 
 | Ruta | Método | Guard | Cuerpo / consulta (zod) | Respuesta `{ data }` | Errores |
 |---|---|---|---|---|---|
-| `/api/precios-objetivo` | GET | `requireUser` | — | `TablaPreciosObjetivoApi` (abajo) | `401`, `403` (inactivo) |
-| `/api/precios-objetivo` | POST | `requirePlanner` | `guardarPrecioObjetivoSchema` | `{ accion: 'crear' \| 'editar' \| 'reactivar' \| 'sin_cambios', definicion: DefinicionApi }` (`201` al crear) | `400` validación; `404 gml_no_encontrado`, `404 agrupacion_no_encontrada`; `409 combinacion_no_vigente`; `409 precio_cambio` |
+| `/api/precios-objetivo` | GET | `requireUser` | — | `TablaPreciosObjetivoApi` | `401`, `403` (inactivo) |
+| `/api/precios-objetivo` | POST | `requirePlanner` | `guardarPrecioObjetivoSchema` | `{ accion: 'crear' \| 'editar' \| 'reactivar' \| 'sin_cambios', definicion: DefinicionApi, aviso_parametros: ParametrosTeoricosApi \| null }`. `201` al crear; `200` en el resto, también `sin_cambios` | `400` validación; `404 gml_no_encontrado`, `404 agrupacion_no_encontrada`; `409 combinacion_no_vigente`; `409 precio_cambio` |
 | `/api/precios-objetivo/[id]/quitar` | POST | `requirePlanner` | `{ revision: int ≥ 1 }`; `id` con `z.uuid()` | `{ definicion: DefinicionApi }` (inactiva) | `404 no_encontrado`; `409 precio_cambio`; `409 ya_quitado` |
-| `/api/precios-objetivo/historial` | GET | `requireUser` | `historialQuerySchema = { precio_objetivo_id?: uuid, limite?: coerce int 1–1 000 (200) }` | `{ eventos: EventoPrecioApi[], hay_mas: boolean }`, más recientes primero | `400` |
-| `/api/precios-objetivo/importar` | POST | `requirePlanner` | `importarPreciosObjetivoSchema` | `ReporteImportacionPreciosApi` | `400`; `409 precios_cambiaron` (con `claves`); `409 combinacion_no_vigente`; `413` (cuerpo > 6 MB, el de `leerCuerpo`) |
-| `/api/precios-objetivo/parametros` | GET | `requireUser` | — | `{ vigente: ParametrosTeoricosApi, versiones: ParametrosTeoricosApi[] }` | — |
-| `/api/precios-objetivo/parametros` | POST | `requirePlanner` | `guardarParametrosSchema` | `201` `{ vigente: ParametrosTeoricosApi, accion: 'guardada' \| 'sin_cambios' }` | `400`; `409 parametros_cambiaron` |
+| `/api/precios-objetivo/historial` | GET | `requireUser` | `historialQuerySchema = { precio_objetivo_id?: uuid, antes?: cursor, limite?: coerce int 1–200 (200) }` | `{ eventos: EventoPrecioApi[], siguiente: string \| null }`, los más recientes primero | `400` (cursor mal formado) |
+| `/api/precios-objetivo/importar` | POST | `requirePlanner` | `importarPreciosObjetivoSchema` | `ReporteImportacionPreciosApi` | `400` (validación o archivo con errores en `aplicar`); `409 precios_cambiaron` (con `claves`); `409 combinacion_no_vigente`; `413` (cuerpo > 6 MB, el de `leerCuerpo`) |
+| `/api/precios-objetivo/parametros` | GET | `requireUser` | — | `{ vigente: ParametrosTeoricosApi, versiones: ParametrosTeoricosApi[], proveedores_sin_pais: number }` | — |
+| `/api/precios-objetivo/parametros` | POST | `requirePlanner` | `guardarParametrosSchema` | `{ vigente: ParametrosTeoricosApi, accion: 'guardada' \| 'sin_cambios' }`. `201` si guarda; `200` si `sin_cambios` | `400`; `409 parametros_cambiaron` |
 
-### 3.3 Esquemas (`src/lib/precios-objetivo/esquemas.ts`, mensajes en castellano)
+**Versión de parámetros vista (I10).** `POST /api/precios-objetivo` y el `aplicar` de la importación reciben `parametros_version_vista`, la versión con que la pantalla mostró la vista previa. Si ya no es la vigente, **se guarda igual** (los PVP y el marcaje no dependen de los parámetros) y la respuesta trae `aviso_parametros` con la vigente. La pantalla avisa: «Los parámetros cambiaron a la v3 mientras editabas; los objetivos que ves ahora usan la v3».
+
+### 3.3 Esquemas (`src/lib/precios-objetivo/esquemas.ts`, mensajes en castellano; rangos iguales a los `check`)
 
 ```ts
 const pvp = z.number("El PVP debe ser un número.")
   .positive("El PVP debe ser mayor que 0.").max(99_999.99, "El PVP no puede superar 99,999.99.")
-  .transform(redondear2);
+  .transform(v => redondearMitadArriba(v, 2));
 const marcaje = z.number("El marcaje debe ser un número.")
-  .positive("El marcaje debe ser mayor que 0.").max(20, "El marcaje no puede superar 20.")   // atrapa 25 por 2,5
-  .transform(redondear3);
+  .positive("El marcaje debe ser mayor que 0.").max(20, "El marcaje no puede superar 20.")
+  .transform(v => redondearMitadArriba(v, 3));
 const nota = z.string().trim().max(200, "La nota no puede superar 200 caracteres.").transform(v => v || null).nullish();
+const versionVista = z.number().int().min(1);
 
 export const guardarPrecioObjetivoSchema = z.object({
   genero_mundo_linea_id: z.uuid(),
   agrupacion_marca_id: z.uuid(),
-  revision: z.number().int().min(1).nullable(),            // null = la combinación no tenía fila
+  revision: z.number().int().min(1).nullable(),   // null solo si la combinación nunca tuvo fila; para reactivar, la revisión de la fila inactiva (I4)
   pvp_maximo: pvp, pvp_minimo: pvp, marcaje, nota,
+  parametros_version_vista: versionVista,
 }).refine(v => v.pvp_minimo <= v.pvp_maximo,
   { message: "El PVP mínimo no puede ser mayor que el máximo.", path: ["pvp_minimo"] });
 
@@ -216,226 +336,387 @@ export const filaImportacionPreciosSchema = z.object({     // celdas como texto;
 export const importarPreciosObjetivoSchema = z.object({
   modo: z.enum(["previsualizar", "aplicar"], "El modo debe ser previsualizar o aplicar."),
   archivo_nombre: z.string().trim().min(1).max(200),
-  huella_previa: z.string().regex(/^[0-9a-f]{32}$/).optional(),   // obligatoria con modo 'aplicar' (refine)
+  huella_previa: z.string().regex(/^[0-9a-f]{32}$/).optional(),   // obligatoria con 'aplicar' (refine)
+  parametros_version_vista: versionVista.optional(),               // obligatoria con 'aplicar' (refine)
   filas: z.array(filaImportacionPreciosSchema).min(1, "No hay filas que importar.").max(5_000, "Se admiten hasta 5 000 filas por importación."),
 });
 
+const factor = z.number().min(0.5, "El factor debe estar entre 0.5 y 5.").max(5, "El factor debe estar entre 0.5 y 5.");
+const tc = z.number().min(0.5, "El tipo de cambio debe estar entre 0.5 y 20.").max(20, "El tipo de cambio debe estar entre 0.5 y 20.");
 export const guardarParametrosSchema = z.object({
   base_version: z.number().int().min(1),
-  factor_importacion: z.number().min(0.5).max(5),          // 3 decimales
-  tipo_cambio_usd: z.number().min(0.5).max(20),            // 4 decimales
-  tipo_cambio_eur: z.number().min(0.5).max(20),
-  igv_pct: z.number().min(0).max(100),                     // 2 decimales; guarda 18
-  factor_local: z.number().min(0.5).max(5),
+  factor_peru: factor, factor_panama: factor, factor_usa: factor, factor_europa: factor, factor_asia: factor,
+  tipo_cambio_usd: tc, tipo_cambio_eur: tc,
+  igv_pct: z.number().min(0).max(100),
   nota,
 });
 ```
 
-Los números de las celdas se leen con el lector de decimales del importador de compras (`src/lib/compras/importar.ts`, «decimal ≥ 0 con hasta cuatro decimales: `38`, `22.5`, `22,5`, `1,234.56`»), que se mueve a `src/lib/api/celdas.ts` para compartirlo sin duplicarlo; acepta también `S/` delante del PVP (como `leerMonto` de M4).
+**Lector de celdas numéricas (I6).** Es nuevo: `leerDecimalCelda(valor, decimales)` en `src/lib/api/celdas.ts`, el archivo que ya existe. Reglas:
+
+- quita `S/`, `S/.`, `US$`, `$`, `€` y espacios;
+- acepta un número de Excel tal cual;
+- un texto con una sola coma y sin punto, seguida de 1 o 2 dígitos, es decimal: `99,90` → 99,9;
+- con punto y comas, las comas son de miles: `1,299.90` → 1 299,9;
+- redondea con `redondearMitadArriba`: `2.4999999` → 2,500 con 3 decimales;
+- `S/ 99.90` → 99,9;
+- negativo, vacío con signo o texto → inválido.
+
+`leerCosto` del importador de compras **no se toca**.
 
 ### 3.4 Formas de respuesta (`src/lib/precios-objetivo/tipos-api.ts`)
 
 ```ts
-type ParametrosTeoricosApi = { version: number; factor_importacion: number; tipo_cambio_usd: number; tipo_cambio_eur: number;
-  igv_pct: number; factor_local: number; nota: string | null; usuario_nombre: string | null; created_at: string };
+type ParametrosTeoricosApi = { version: number; factor_peru: number; factor_panama: number; factor_usa: number; factor_europa: number;
+  factor_asia: number; tipo_cambio_usd: number; tipo_cambio_eur: number; igv_pct: number; nota: string | null;
+  usuario_nombre: string | null; created_at: string };
 type DefinicionApi = { id: string; pvp_maximo: number; pvp_minimo: number; marcaje: number; nota: string | null;
   activo: boolean; revision: number; updated_at: string; updated_by_nombre: string | null };
 type FilaPrecioObjetivoApi = {
-  clave: string;                       // `${gml_id}|${agrupacion_marca_id}`
-  gml_id: string; genero: CatalogoApi; mundo: CatalogoApi; linea: CatalogoApi;     // { id, codigo, nombre }
-  agrupacion_marca: CatalogoApi & { orden: number };
+  gml_id: string; genero_id: string; mundo_id: string; linea_id: string; agrupacion_marca_id: string;   // nombres en `catalogos`
   vigente: boolean;                    // GML vigente y agrupación activa
-  en_plan: boolean;                    // el par tiene fila activa en la cerrada que usa Compras (§5 R11)
-  definicion: DefinicionApi | null;    // null = sin definir; activo=false también se lee como sin definir en pantalla
+  en_plan: boolean;                    // §2.7
+  definicion: DefinicionApi | null;    // null = nunca definida; activo=false = quitada (se ve como sin definir, reactivable)
 };
 type TablaPreciosObjetivoApi = {
   parametros: ParametrosTeoricosApi;
+  catalogos: { generos: CatalogoApi[]; mundos: CatalogoApi[]; lineas: CatalogoApi[]; agrupaciones: (CatalogoApi & { orden: number })[] };
   filas: FilaPrecioObjetivoApi[];      // GML vigentes × agrupaciones activas, más las definidas activas que ya no son vigentes
-  plan: { proyeccion_id: string; anio: number } | null;   // null: no hay cerrada y `en_plan` es false en todas
+  plan: { proyeccion_id: string; anio: number; horizonte: { desde: string; hasta: string } } | null;
   totales: { combinaciones: number; definidas: number; sin_definir: number; en_plan_sin_definir: number; no_vigentes: number };
 };
-type EventoPrecioApi = { id: string; precio_objetivo_id: string; genero: string; mundo: string; linea: string; agrupacion_marca: string;
-  accion: 'crear' | 'editar' | 'quitar' | 'reactivar'; origen: 'pantalla' | 'importacion'; archivo_nombre: string | null;
+type EventoPrecioApi = { id: string; precio_objetivo_id: string; combinacion: string;
+  accion: 'crear' | 'editar' | 'quitar' | 'reactivar'; origen: 'pantalla' | 'importacion'; lote_id: string | null; archivo_nombre: string | null;
   antes: ValoresPrecioApi | null; despues: ValoresPrecioApi | null; resumen: string | null; parametros_version: number;
   usuario_nombre: string | null; created_at: string };
 type ReporteImportacionPreciosApi = {
-  modo: 'previsualizar' | 'aplicar'; huella: string;      // md5 de (clave, revisión) de las filas que tocaría
+  modo: 'previsualizar' | 'aplicar'; huella: string;      // md5 de (clave, revisión) ordenados de las filas que cambiarían
+  parametros_version: number;
   resumen: { crear: number; editar: number; reactivar: number; sin_cambios: number; sin_valores: number; errores: number };
   filas: { fila_archivo: number; clave: string | null; accion: 'crear' | 'editar' | 'reactivar' | 'sin_cambios' | 'sin_valores' | 'error';
     motivo?: MotivoFilaImportacion; antes?: ValoresPrecioApi; despues?: ValoresPrecioApi; avisos: AvisoPrecio[] }[];
+  aviso_parametros: ParametrosTeoricosApi | null;
 };
 ```
 
-**Los objetivos derivados no viajan en la respuesta**: la pantalla y el Excel los calculan con `calculo.ts`, que es lógica pura compartida entre servidor y cliente. Así la respuesta (unas 2 800 filas) pesa la mitad y la vista previa del formulario usa la misma función.
+- **Los catálogos van aparte** y las filas solo llevan ids. Con 2 950 filas, la respuesta no repite 2 950 veces los nombres.
+- **Los objetivos derivados no viajan en la respuesta.** La pantalla y el Excel los calculan con `calculo.ts` y `origenes.ts`, y la vista previa del formulario usa la misma función.
 
 ## 4. Pantallas
 
 ### 4.1 Menú y ruta
 
-**Maestros → «Precios objetivo»** (`/maestros/precios-objetivo`), entrada **sin `roles`** en `nav.ts`: la sección Maestros es de los tres roles y así el comprador la ve, como Árbol de producto y Responsables. Va después de «Agrupaciones y marcas». Tres pestañas (`?pestana=`): **Precios** (por defecto), **Parámetros teóricos** e **Historial**. Las acciones de escritura se ocultan al comprador y la API las exige con `requirePlanner` (la prueba estática de la pantalla lo comprueba). Kit de Vector2: `Tabs`, `TablaAgrupada`, `DataTable`, `Modal`, `Field`, `Chips`, `Badge`, `Alert`, `EmptyState`; `es-PE`; usable en 390 px.
+- **Ruta:** Maestros → «Precios objetivo» (`/maestros/precios-objetivo`), con una entrada **sin `roles`** en `nav.ts`. La sección Maestros es de los tres roles, así que el comprador la ve, como Árbol de producto y Responsables. Va después de «Agrupaciones y marcas».
+- **Pestañas** (`?pestana=`): **Precios** (por defecto), **Parámetros teóricos** e **Historial**.
+- **Escritura:** las acciones se ocultan al comprador y la API las exige con `requirePlanner`; la prueba estática de la pantalla lo comprueba.
+- **Kit de Vector2:** `Tabs`, `TablaAgrupada`, `DataTable`, `Modal`, `Field`, `Chips`, `Badge`, `Alert`, `EmptyState`; formato `es-PE`; usable en 390 px.
 
 ### 4.2 Pestaña «Precios»
 
-**Cabecera.**
-- Banda de parámetros: «Parámetros v1: factor de importación 1.30 · US$ 3.50 · € 4.10 · IGV 18 % · factor local 1.00 · guardados por Sistema el 05/12/2026», con enlace a la pestaña de parámetros.
-- Contador: «Definidas *N* de *M* combinaciones · *K* del plan sin definir · *J* definidas fuera de vigencia».
+**Cabecera**
+
+- Banda de parámetros: «Parámetros v1 · Perú 1.00 · Panamá 1.25 · USA 1.35 · Europa 1.30 · Asia 1.30 · US$ 3.50 · € 4.10 · IGV 18 % · guardados por Sistema el 05/12/2026», con enlace a la pestaña.
+- Contador: «Definidas *N* de 2,950 combinaciones · *K* del plan sin definir · *J* definidas fuera de vigencia».
 - Sin cerrada: `Alert` informativo «No hay una proyección cerrada que use Compras: no se puede marcar qué combinaciones están en el plan».
-- Botones: [Descargar Excel] (los tres roles), [Importar Excel] (admin y planner).
+- Botones: [Descargar Excel] para los tres roles; [Importar Excel] para admin y planner.
 
-**Filtros.** Género, mundo (chips), línea (búsqueda «contiene»), agrupación de marca (chips múltiples) y estado: **Todas** · **Definidas** · **Sin definir** · **Del plan sin definir** (por defecto, si hay cerrada; si no, Todas) · **Fuera de vigencia**.
+**Filtros**
 
-**Tabla** agrupada por género × mundo (`TablaAgrupada`, resumen del grupo «HOMBRE · URBANO · definidas 12 de 40»), una fila por línea × agrupación:
+- Género y mundo (chips), búsqueda por línea («contiene», siempre visible, también en 390 px) y agrupación de marca (chips múltiples).
+- Estado: **Todas** · **Definidas** · **Sin definir** · **Del plan sin definir** · **Fuera de vigencia**.
+- **Filtro por defecto:**
+  - admin y planner entran con «Del plan sin definir» si hay cerrada, y con «Todas» si no la hay;
+  - **el comprador entra con «Definidas»** (I7): lo suyo es consultar.
+
+**Tabla**
+
+Va agrupada por género × mundo (`TablaAgrupada`, con resumen del grupo «HOMBRE · URBANO · definidas 12 de 40»), con una fila por línea × agrupación:
 
 | Columna | Contenido |
 |---|---|
-| Línea | Nombre; `Badge` «Del plan» si `en_plan`; `Badge` «Fuera de vigencia» si `vigente = false` |
+| Línea | Nombre; `Badge` «Del plan» si `en_plan`; `Badge` «Fuera de vigencia» si `vigente = false`; `Badge` «Quitada» si la definición está inactiva |
 | Agrupación | Nombre, en el `orden` de M2 |
-| PVP máx · PVP mín | `S/ 99.90 · S/ 49.90`; «Sin definir» en gris si no hay definición |
-| Marcaje | `2.50` (con 3 decimales al pasar el cursor si el tercero no es 0) |
-| Perú (S/ sin IGV) | `33.86 – 16.92` (máx – mín) |
-| USA (US$ FOB) | `7.44 – 3.72` |
-| Europa (€ FOB) | `6.35 – 3.17` |
-| Acciones | [Definir] o [Editar], [Quitar], [Historial] (admin y planner); [Historial] (comprador) |
+| PVP máx · mín | `S/ 99.90 · S/ 49.90`; «Sin definir» en gris |
+| Marcaje | `2.50`; con tercer decimal visible cuando no es 0 (`2.569`) |
+| Perú (S/) | `33.86 – 16.92` sin IGV; debajo, en pequeño, «con IGV 39.96 – 19.96» |
+| Panamá (US$) | `7.74 – 3.87` |
+| USA (US$) | `7.17 – 3.58` |
+| Europa (€) | `6.35 – 3.17` |
+| Asia (US$) | `7.44 – 3.72` |
+| Acciones | según el estado (tabla siguiente) |
 
-En 390 px cada fila se lee como tarjeta dentro del grupo (línea y agrupación arriba; PVP y marcaje; los tres orígenes en tres renglones).
+**Acciones por estado** (el comprador solo ve [Historial] donde aplique):
 
-**Formulario «Definir / Editar»** (`Modal`):
-- Campos: PVP máximo (S/, con IGV), PVP mínimo (S/, con IGV), marcaje, nota.
-- Vista previa en vivo con `calculo.ts`: los seis objetivos y el «CV esperado» (1 ÷ marcaje, en %), con los parámetros vigentes.
-- Errores que bloquean (los mismos textos que zod): «El PVP mínimo no puede ser mayor que el máximo.», «El PVP debe ser mayor que 0.», «El marcaje debe ser mayor que 0.», «El marcaje no puede superar 20.», «La nota no puede superar 200 caracteres.»
-- Avisos que no bloquean: «El marcaje es menor que 1: el PVP sin IGV no cubre el costo puesto.»; «El PVP no termina en 9.90.» (cada PVP por separado).
-- `409 precio_cambio`: «Alguien guardó este precio mientras lo editabas. Recarga para ver lo último.» con [Recargar]. `409 combinacion_no_vigente`: «Este GML o esta agrupación ya no están vigentes.»
+| Estado | admin y planner |
+|---|---|
+| Sin definir (nunca tuvo fila) | [Definir] |
+| Definida | [Editar], [Quitar], [Historial] |
+| Quitada (fila inactiva) | [Definir], que reactiva: abre el formulario **prellenado con los últimos valores** y manda `definicion.revision` (I4); y [Historial] |
+| Fuera de vigencia (definida activa) | [Quitar], [Historial] |
 
-**Quitar**: `DialogoConfirmar` «Quitar el precio objetivo de HOMBRE · URBANO · DENIM × RECONOCIDO. La combinación vuelve a «Sin definir»; los valores quedan en el historial.»
+En 390 px cada fila se lee como tarjeta dentro del grupo: arriba la línea y la agrupación; luego PVP y marcaje; luego **cinco renglones**, uno por origen, con máximo y mínimo.
 
-**Importar Excel** (reutiliza `src/components/importador`: paso archivo, paso mapeo y reporte):
-- Columnas: `GENERO`, `MUNDO`, `LINEA`, `AGRUPACION_MARCA` (por nombre o código, sin distinguir mayúsculas ni tildes), `PVP_MAXIMO`, `PVP_MINIMO`, `MARCAJE`, `NOTA` (opcional). Las columnas calculadas y la hoja `PARAMETROS` del Excel exportado se ignoran.
-- Reporte previo: cuántas se crean, editan, reactivan, quedan sin cambios, sin valores (se ignoran) y con error, y la tabla por fila con antes → después y el motivo de cada error: «No existe el GML HOMBRE · URBANO · DENIMS», «El GML no está vigente», «La agrupación no existe», «La agrupación está inactiva», «Faltan valores: llena PVP máximo, PVP mínimo y marcaje, o deja los tres vacíos», «Número no válido», «El PVP mínimo es mayor que el máximo», «Marcaje fuera de rango», «La combinación está repetida en el archivo (filas 12 y 40)».
-- [Aplicar] queda deshabilitado si hay errores. *Por qué:* es todo o nada, y aplicar a medias dejaría una tabla mitad vieja y mitad nueva sin aviso.
-- `409 precios_cambiaron`: «Alguien cambió precios desde la vista previa. Vuelve a previsualizar.»
+**Formulario «Definir / Editar»** (`Modal`)
 
-**Descargar Excel** (en el navegador, como `src/components/compras/descarga.ts`):
-- Hoja `PRECIOS`: las columnas de importación más `ESTADO` (`DEFINIDA`, `SIN_DEFINIR`, `FUERA_DE_VIGENCIA`), `EN_PLAN` (`SI` o `NO`) y las seis columnas calculadas `PERU_PEN_MAX`, `PERU_PEN_MIN`, `USA_USD_MAX`, `USA_USD_MIN`, `EUROPA_EUR_MAX`, `EUROPA_EUR_MIN`, con todas las combinaciones del filtro vigente (también las sin definir, con los tres valores vacíos).
-- Hoja `PARAMETROS`: versión y valores, quién y cuándo.
+- Campos: PVP máximo (S/, con IGV), PVP mínimo (S/, con IGV), marcaje y nota.
+- Vista previa en vivo con `calculo.ts`: los diez objetivos (cinco orígenes × máximo y mínimo), Perú también con IGV, y el «CV esperado» (1 ÷ marcaje, en %), con los parámetros vigentes y su versión.
+- **Errores que bloquean**, con los mismos textos que zod:
+  - «El PVP mínimo no puede ser mayor que el máximo.»
+  - «El PVP debe ser mayor que 0.»
+  - «El PVP no puede superar 99,999.99.»
+  - «El marcaje debe ser mayor que 0.»
+  - «El marcaje no puede superar 20.»
+  - «La nota no puede superar 200 caracteres.»
+- **Aviso que no bloquea:** «El marcaje es menor que 1: el PVP sin IGV no cubre el costo puesto.» No hay aviso de terminación 9,90 salvo que Javier lo pida (pregunta 6).
+- **Respuestas de la API:**
+  - `409 precio_cambio`: «Alguien guardó este precio mientras lo editabas. Recarga para ver lo último.», con [Recargar].
+  - `409 combinacion_no_vigente`: «Este GML o esta agrupación ya no están vigentes.»
+  - `aviso_parametros`: el aviso de §3.2.
 
-Es la plantilla para llenar de golpe: se descarga «Del plan sin definir», se llenan los tres valores y se importa el mismo archivo.
+**Quitar:** `DialogoConfirmar` «Quitar el precio objetivo de HOMBRE · URBANO · DENIM × RECONOCIDO. La combinación vuelve a «Sin definir»; los valores quedan en el historial y puedes volver a definirla.»
+
+**Importar Excel**
+
+Reutiliza `src/components/importador`: paso archivo, paso mapeo y reporte.
+
+- **Columnas:** `GENERO`, `MUNDO`, `LINEA` y `AGRUPACION_MARCA` (por nombre o código, sin distinguir mayúsculas ni tildes), `PVP_MAXIMO`, `PVP_MINIMO`, `MARCAJE` y `NOTA` (opcional). Las columnas calculadas, `ESTADO`, `EN_PLAN` y la hoja `PARAMETROS` del Excel exportado se ignoran.
+- **Orden de clasificación de cada fila** (I5):
+  1. **`sin_valores`** si los tres valores están vacíos. Se ignora y no es error.
+  2. Errores de formato: `fila_incompleta`, `numero_invalido`, `minimo_mayor_que_maximo`, `marcaje_fuera_de_rango`, `pvp_fuera_de_rango`, `nota_larga`.
+  3. Resolución de la combinación: busca el GML **también entre los inactivos** y la agrupación también entre las inactivas. `gml_desconocido` y `agrupacion_desconocida` solo si no existen.
+  4. Combinación repetida en el archivo: error `duplicada` en todas sus filas.
+  5. **`sin_cambios`** si es igual a lo guardado, **aunque la combinación ya no esté vigente**.
+  6. **Vigencia**: `gml_no_vigente` o `agrupacion_inactiva` **solo si la fila trae un cambio**.
+  7. `crear`, `editar` o `reactivar`.
+  
+  Así, el Excel exportado (que trae las filas «Fuera de vigencia») se puede reimportar sin errores.
+- **Reporte previo:**
+  - conteos de lo que se crea, edita y reactiva, lo que queda sin cambios, lo que no trae valores y los errores;
+  - tabla por fila con antes → después y el motivo de cada error en castellano: «No existe el GML HOMBRE · URBANO · DENIMS», «El GML no está vigente y la fila trae cambios», «Faltan valores: llena PVP máximo, PVP mínimo y marcaje, o deja los tres vacíos», «La combinación está repetida en el archivo (filas 12 y 40)».
+- **[Aplicar]** queda deshabilitado si hay errores: es todo o nada.
+- **Errores al aplicar:** `409 precios_cambiaron`: «Alguien cambió precios desde la vista previa. Vuelve a previsualizar.»
+
+**Descargar Excel** (en el navegador, como `src/components/compras/descarga.ts`)
+
+- **Hoja `PRECIOS`:** las columnas de importación, más `ESTADO` (`DEFINIDA`, `SIN_DEFINIR`, `QUITADA`, `FUERA_DE_VIGENCIA`), `EN_PLAN` (`SI` o `NO`) y **diez columnas calculadas**:
+  - `PERU_PEN_MAX` y `PERU_PEN_MIN`;
+  - `PANAMA_USD_MAX` y `PANAMA_USD_MIN`;
+  - `USA_USD_MAX` y `USA_USD_MIN`;
+  - `EUROPA_EUR_MAX` y `EUROPA_EUR_MIN`;
+  - `ASIA_USD_MAX` y `ASIA_USD_MIN`.
+  
+  Trae todas las combinaciones del filtro vigente, también las sin definir con los tres valores vacíos.
+- **Hoja `PARAMETROS`:** versión, los ocho valores, quién y cuándo, y la moneda de cada origen.
+
+El Excel es la plantilla para llenar de golpe: se descarga «Del plan sin definir», se llenan los tres valores y se importa el mismo archivo.
 
 ### 4.3 Pestaña «Parámetros teóricos»
 
-- Tarjeta con la versión vigente: factor de importación, tipo de cambio USD, tipo de cambio EUR, IGV %, factor local (Perú), nota, quién y cuándo.
-- [Guardar nueva versión] (admin y planner): formulario con los cinco valores precargados y una nota opcional. Antes de guardar, muestra «Cambia los precios objetivo de las *N* combinaciones definidas» y un ejemplo con la primera combinación definida (antes → después). Errores: rangos de zod y `409 parametros_cambiaron` («Alguien guardó otra versión: recarga»). Guardar sin cambiar nada no crea versión («No cambiaste ningún valor»).
-- Tabla de versiones: versión, los cinco valores, nota, quién y cuándo, la más reciente primero. No se edita ni se borra ninguna.
+- **Tarjeta de la versión vigente:**
+  - tabla de los cinco orígenes con su moneda (fija, se lee de `origenes.ts`) y su factor;
+  - tipo de cambio USD, tipo de cambio EUR e IGV %;
+  - nota, quién y cuándo.
+- **Estado de los países:** «*N* proveedores activos sin país: completa su país para que la alerta de compras sepa su origen» con [Ver proveedores] (Compras → Proveedores). Debajo, «La asignación de países a orígenes llega en la siguiente entrega» (§2.8).
+- **[Guardar nueva versión]** (admin y planner):
+  - formulario con los ocho valores precargados y una nota opcional;
+  - antes de guardar, «Cambia los precios objetivo de las *N* combinaciones definidas» y un ejemplo con la primera combinación definida, antes → después, en los cinco orígenes;
+  - errores: los rangos de zod y `409 parametros_cambiaron` («Alguien guardó otra versión: recarga»);
+  - guardar sin cambiar nada, contando el redondeo de cada columna, no crea versión: «No cambiaste ningún valor».
+- **Tabla de versiones:** versión, los ocho valores, nota, quién y cuándo, la más reciente primero. No se edita ni se borra ninguna.
 
 ### 4.4 Pestaña «Historial»
 
-Tabla de los últimos 200 cambios de todas las combinaciones (con [Ver más] hasta 1 000): fecha y hora, quién, combinación (género · mundo · línea × agrupación), acción, resumen, origen («Pantalla» o «Importación: *archivo*») y versión de parámetros. Desde [Historial] de una fila se abre el mismo listado filtrado por esa combinación (`?pestana=historial&precio=<id>`), con «Quitar filtro». Los tres roles lo ven.
+- **Contenido:** los cambios de todas las combinaciones, de 200 en 200 con [Ver más] (cursor): fecha y hora, quién, combinación (la foto `combinacion`), acción, resumen, origen («Pantalla» o «Importación: *archivo*») y versión de parámetros.
+- **Por lote:** los eventos de una misma importación se pueden filtrar por su lote («Ver esta importación»).
+- **Por combinación:** desde [Historial] de una fila se abre el mismo listado filtrado (`?pestana=historial&precio=<id>`), con «Quitar filtro».
+- Lo ven los tres roles.
 
 ## 5. Reglas de negocio (cada una con su prueba en vitest; las de SQL, también en el humo)
 
-- **R1 · Fórmula.** `calcularObjetivos(def, p)` devuelve `{ peru, usa, europa }`, cada uno con `{ max, min }`, según §2.4. Casos: los cinco de la tabla de §2.4 y el de COTV (75; 2,5; 1,3; 3,4; 18 % → USA 5,75). Con `factor_local = 1,10`, Perú de 99,90 y marcaje 2,5 = 30,79.
-- **R2 · Redondeo al final.** Ningún paso intermedio se redondea; cada resultado se redondea a 2 decimales, mitad hacia arriba. Un caso en que redondear el costo puesto antes cambia el centavo del USD prueba que no se hace.
-- **R3 · Objetivo máximo ≥ objetivo mínimo** en los tres orígenes para toda definición válida (se deriva de `pvp_minimo ≤ pvp_maximo`; prueba con propiedades sobre valores aleatorios).
-- **R4 · Validaciones.** `pvp_minimo ≤ pvp_maximo`; los dos PVP > 0 y ≤ 99 999,99; marcaje > 0 y ≤ 20; nota ≤ 200. Las mismas en zod, en los `check` de la tabla (humo: insertar `pvp_minimo > pvp_maximo` o `marcaje = 0` falla) y en el importador. Los avisos (marcaje < 1, PVP que no termina en 9,90) nunca bloquean.
-- **R5 · Solo se define una combinación vigente.** Crear, editar o reactivar exige GML vigente (los cuatro `activo`) y agrupación activa (`409 combinacion_no_vigente`); quitar se permite siempre. Una definición de un GML que dejó de estar vigente se sigue mostrando como «Fuera de vigencia», sale en el Excel y no cuenta en «definidas».
-- **R6 · Una fila por par, para siempre.** Quitar desactiva; volver a definir reactiva la misma fila (mismo `id`, `revision` + 1, evento `reactivar`). El único `(genero_mundo_linea_id, agrupacion_marca_id)` no filtra por `activo`.
-- **R7 · Concurrencia.** Guardar o quitar con una `revision` vieja responde `409 precio_cambio` y no escribe. Dos altas simultáneas de la misma combinación: una gana y la otra recibe `409 precio_cambio` (humo con dos sesiones).
-- **R8 · Un evento por escritura.** Cada crear, editar, quitar o reactivar deja exactamente un evento con `antes`, `despues`, `resumen` y la `parametros_version` vigente. Guardar sin cambios no escribe fila ni evento (`sin_cambios`). Los eventos no se pueden editar ni borrar, tampoco con `service_role` (humo: `update`, `delete` y `truncate` fallan).
-- **R9 · Importación.** (a) Los tres valores vacíos = `sin_valores` (se ignora, no es error). (b) Uno o dos vacíos = error `fila_incompleta`. (c) Combinación repetida en el archivo = error en todas sus filas. (d) Igual a lo guardado = `sin_cambios`. (e) Distinta = `editar`; sin fila = `crear`; fila inactiva = `reactivar`. (f) Con algún error, `aplicar` responde `400` y no escribe. (g) `aplicar` vuelve a planificar en el servidor y compara su huella con `huella_previa`; si no coincide, `409 precios_cambiaron`. (h) La función vuelve a comprobar las revisiones bajo candado; si una cambió, no escribe ninguna. (i) Importar nunca quita.
-- **R10 · Ida y vuelta.** Exportar la tabla e importar el mismo archivo sin tocarlo da 0 errores y solo `sin_cambios` y `sin_valores`.
-- **R11 · «Del plan».** `en_plan` es verdadero si el par `(gml_id, agrupacion_marca_id)` tiene alguna fila activa en la proyección cerrada que lee Compras (la misma búsqueda que `leerCerradaParaFlujo` del año en curso). Sin cerrada, todas son falsas y `plan` es nulo. Solo marca y filtra la pantalla; nunca impide definir una combinación fuera del plan.
-- **R12 · Parámetros.** Vigente = versión máxima. Guardar exige `base_version` igual a la vigente (`409 parametros_cambiaron`). Guardar los mismos valores no crea versión. Las versiones son inmutables (humo). Tras la migración existe la v1 con 1,3 · 3,5 · 4,1 · 18 · 1, y aplicar la migración dos veces no crea otra.
-- **R13 · Los derivados nunca se guardan.** Ninguna tabla tiene columnas de objetivo por origen (prueba estática sobre `database.types.ts`). Cambiar de versión de parámetros cambia los objetivos de todas las filas sin escribir en `precios_objetivo`.
-- **R14 · Roles.** Con el comprador: todo `GET` responde `200` y todo `POST` responde `403` (pruebas de guardas de cada ruta). La pantalla no muestra al comprador [Definir], [Editar], [Quitar], [Importar Excel] ni [Guardar nueva versión] (prueba estática).
-- **R15 · Sin escritura directa.** `src/lib/precios-objetivo/**` y `src/app/api/precios-objetivo/**` no llaman a `.insert(`, `.update(`, `.upsert(` ni `.delete(` sobre las tres tablas: solo `.rpc(` (prueba estática).
+- **R1 · Fórmula.**
+  - `calcularObjetivos(def, p)` devuelve, por cada clave de `ORIGENES` y en su orden, `{ moneda, max, min }`, y para Perú también `max_con_igv` y `min_con_igv`, según §2.4.
+  - Casos: las cinco filas de la tabla de §2.4 y el de COTV (75; 2,5; factor 1,3; TC 3,4; 18 % → 5,75).
+- **R2 · Moneda fija por origen.** Panamá, USA y Asia usan `tipo_cambio_usd`; Europa, `tipo_cambio_eur`; Perú, 1. Cambiar el TC USD no mueve Perú ni Europa, y cambiar el TC EUR solo mueve Europa (prueba con la fila v2 de §2.4).
+- **R3 · Redondeo al final y seguro.**
+  - Ningún paso intermedio se redondea; un caso en que redondear el costo puesto antes cambia el centavo prueba que no se hace.
+  - `redondearMitadArriba(1.005, 2)` = 1,01 y `redondearMitadArriba(2.4999999, 3)` = 2,5.
+- **R4 · Objetivo máximo ≥ objetivo mínimo** en los cinco orígenes para toda definición válida. Prueba con propiedades sobre valores aleatorios.
+- **R5 · Validaciones.**
+  - `pvp_minimo ≤ pvp_maximo`; los dos PVP > 0 y ≤ 99 999,99; marcaje > 0 y ≤ 20; nota ≤ 200; factores entre 0,5 y 5; TC entre 0,5 y 20; IGV entre 0 y 100.
+  - Son los mismos rangos en zod, en los `check` (humo: cada borde, adentro y afuera) y en el importador.
+  - El aviso de marcaje < 1 nunca bloquea.
+- **R6 · Solo se define una combinación vigente.**
+  - Crear, editar o reactivar exige GML vigente (los cuatro `activo`) y agrupación activa (`409 combinacion_no_vigente`). Quitar se permite siempre.
+  - Una definición de un GML que dejó de estar vigente se sigue mostrando como «Fuera de vigencia», sale en el Excel y no cuenta en «definidas».
+  - La definición sigue al `id` del nodo: si en M1 el nodo cambia de nombre o se reorganiza su tripleta conservando el `id`, el precio lo acompaña.
+- **R7 · Una fila por par, para siempre; reactivar.**
+  - Quitar desactiva.
+  - Volver a definir reactiva la misma fila (mismo `id`, `revision` + 1, evento `reactivar`) solo si se manda la `revision` de la fila inactiva.
+  - Con `revision` nula sobre una fila existente, responde `409 precio_cambio` (I4).
+  - El formulario de reactivar llega prellenado con los últimos valores.
+- **R8 · Concurrencia.**
+  - Guardar o quitar con una `revision` vieja responde `409 precio_cambio` y no escribe.
+  - Si dos personas crean la misma combinación a la vez, una gana y la otra recibe `409 precio_cambio`. Se prueba en la **prueba de integración con dos conexiones** (`scripts/integracion-0052.ts`, contra la base local), porque el humo SQL es de una sola sesión.
+- **R9 · Un evento por escritura.**
+  - Cada crear, editar, quitar o reactivar deja exactamente un evento con `combinacion`, `antes`, `despues`, `resumen` y la `parametros_version` vigente.
+  - Guardar sin cambios no escribe fila ni evento y responde `200 sin_cambios`.
+  - Los eventos no se pueden editar ni borrar, tampoco con `service_role` (humo: `update`, `delete` y `truncate` fallan).
+- **R10 · Importación.**
+  - (a) Se clasifica en el orden de §4.2; `sin_valores` no es error.
+  - (b) Si falta uno o dos de los tres valores, error `fila_incompleta`.
+  - (c) Una combinación repetida en el archivo da error en todas sus filas.
+  - (d) Una fila igual a lo guardado es `sin_cambios`, aunque la combinación no esté vigente.
+  - (e) Una combinación no vigente con cambios da error.
+  - (f) Si hay algún error, `aplicar` responde `400` y no escribe.
+  - (g) `aplicar` vuelve a planificar en el servidor y compara su huella con `huella_previa`; si no coincide, `409 precios_cambiaron`.
+  - (h) La función vuelve a comprobar las revisiones bajo candado y atrapa el `unique_violation`; si algo cambió, no escribe ninguna fila.
+  - (i) Todos los eventos de una importación comparten `lote_id`.
+  - (j) Importar nunca quita.
+- **R11 · Ida y vuelta.** Exportar la tabla completa (con quitadas y fuera de vigencia) e importar el mismo archivo sin tocarlo da 0 errores y solo `sin_cambios` y `sin_valores`.
+- **R12 · Lector de celdas.** `leerDecimalCelda` lee `2.4999999` → 2,5 (3 decimales), `1,299.90` → 1 299,9, `99,90` → 99,9 y `S/ 99.90` → 99,9. Rechaza `-5`, `abc` y `1,2,3`.
+- **R13 · «Del plan».**
+  - `en_plan` sale de la misma cerrada y el mismo horizonte que Flujo (§2.7).
+  - Un par con filas en la cerrada pero sin unidades en el horizonte no está en el plan.
+  - Sin cerrada o sin mes publicado, todas son falsas y `plan` es nulo.
+  - Solo marca y filtra la pantalla; nunca impide definir.
+- **R14 · Lectura completa.** Con más de 1 000 definiciones, más de 1 000 filas de la cerrada y más de 1 000 eventos simulados, la tabla, los pares del plan y el historial traen todo, sin cortes ni repetidos (`leerTodo` con orden estable y cursor).
+- **R15 · Parámetros.**
+  - Vigente = versión máxima. Guardar exige `base_version` igual a la vigente (`409 parametros_cambiaron`).
+  - Guardar los mismos valores, después del redondeo de cada columna, no crea versión (`200 sin_cambios`).
+  - Las versiones son inmutables (humo).
+  - Tras la migración existe la v1 con 1 · 1,25 · 1,35 · 1,30 · 1,30 · 3,5 · 4,1 · 18, y aplicarla dos veces no crea otra.
+- **R16 · Versión vista.** Guardar con `parametros_version_vista` vieja guarda y devuelve `aviso_parametros` con la vigente.
+- **R17 · Los derivados nunca se guardan.** Ninguna tabla tiene columnas de objetivo por origen, y `parametros_teoricos` no tiene moneda por origen (prueba estática sobre `database.types.ts`).
+- **R18 · Roles.**
+  - Con el comprador, todo `GET` responde `200` y todo `POST` responde `403` (pruebas de guardas de cada ruta).
+  - La pantalla no muestra al comprador [Definir], [Editar], [Quitar], [Importar Excel] ni [Guardar nueva versión] (prueba estática).
+  - El comprador entra con el filtro «Definidas».
+- **R19 · Sin escritura directa.** `src/lib/precios-objetivo/**` y `src/app/api/precios-objetivo/**` no llaman a `.insert(`, `.update(`, `.upsert(` ni `.delete(` sobre las tres tablas: solo `.rpc(` (prueba estática).
 
 ### 5.1 Casos borde
 
-- **Una agrupación nueva en M2** aparece al instante como columna de combinaciones sin definir; desactivarla deja sus definiciones «Fuera de vigencia».
-- **Un GML que pasa a GMLE** no cambia nada: el precio sigue siendo por GML (fuera de alcance por equivalencia, §7).
-- **Renombrar una línea o una agrupación** no rompe nada (se guarda por `id`); el Excel viejo con el nombre anterior da error «No existe…» en esas filas.
-- **Un usuario borrado** deja `updated_by_id` y `perfil_id` en nulo, y su nombre en el historial.
-- **Excel con números de fórmula** (2.4999999): se redondea a 3 decimales el marcaje y a 2 los PVP, y la vista previa muestra el valor redondeado.
+- **Agrupación nueva en M2:** aparece al instante como combinaciones sin definir. Desactivarla deja sus definiciones «Fuera de vigencia».
+- **GML que pasa a GMLE:** no cambia nada, porque el precio sigue siendo por GML (por equivalencia queda fuera de alcance, §7).
+- **Renombrar una línea o una agrupación:** no rompe nada, porque se guarda por `id`. El historial conserva el nombre de entonces en `combinacion`. Un Excel viejo con el nombre anterior da «No existe…» en esas filas.
+- **Usuario borrado:** deja `updated_by_id` y `perfil_id` en nulo y su nombre en el historial.
+- **Excel con números de fórmula** (2.4999999): se redondean a 3 decimales el marcaje y a 2 los PVP, y la vista previa muestra el valor redondeado.
 
 ## 6. Criterios de aceptación / hito de prueba
 
 **Puerta técnica** (`qa`, después `seguridad` con `sonnet` y `pruebas` con `haiku`):
 
-- [ ] `0052` aplicada en Vector2 con el MCP (proyecto `vector-two`, nunca `lukers-compras`), registrada en `migraciones_aplicadas`, idempotente (aplicarla dos veces no cambia nada) y con `scripts/humo-0052.sql` en verde: `check`, inmutabilidad, privilegios (`anon` y `authenticated` sin nada; `service_role` solo `select, insert` en las dos tablas de solo inserción), semilla v1, concurrencia y todo o nada de la importación.
+- [ ] `0052` aplicada en Vector2 con el MCP (proyecto `vector-two`, nunca `lukers-compras`) y registrada en `migraciones_aplicadas`.
+- [ ] `0052` idempotente: aplicarla dos veces no cambia nada.
+- [ ] `scripts/humo-0052.sql` en verde:
+  - `check` en sus bordes;
+  - inmutabilidad;
+  - privilegios: `anon` y `authenticated` sin nada; `service_role` solo con `select, insert` en las dos tablas de solo inserción;
+  - semilla v1;
+  - todo o nada de la importación.
+- [ ] Prueba de integración de dos conexiones en verde (R8).
 - [ ] Tipos regenerados; `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` limpios.
-- [ ] Todas las rutas empiezan con su guard; R14 y R15 en verde.
+- [ ] Todas las rutas empiezan con su guard; R18 y R19 en verde.
 - [ ] Auditoría de seguridad sin críticos ni altos.
 
-**Hito para Javier** (sección nueva **AC** de `docs/pruebas/cowork-checklist.md`, que agrega el `documentador` al cerrar):
+**Hito para Javier** (sección nueva **AC** de `docs/pruebas/cowork-checklist.md`, que agrega el `documentador` al cerrar). La versión al pie del menú es la `0.25.0 · M15`, o la menor libre que le toque si otra entrega cerró antes; se acepta cualquiera de las dos.
 
-1. [ ] Como planner: Maestros → «Precios objetivo». La banda dice «Parámetros v1: 1.30 · US$ 3.50 · € 4.10 · IGV 18 %». El contador muestra cuántas combinaciones del plan faltan.
-2. [ ] Filtrar «Del plan sin definir» y definir una combinación real con PVP máximo, mínimo y marcaje. La vista previa y la fila muestran Perú, USA y Europa. Con 99.90 / 49.90 / 2.5 deben salir S/ 33.86 – 16.92, US$ 7.44 – 3.72 y € 6.35 – 3.17. **Confirmar que la fórmula es la que usas** (pregunta 1).
-3. [ ] Probar un mínimo mayor que el máximo y un marcaje 0: no deja guardar y lo explica. Un marcaje 0.8 avisa sin bloquear.
-4. [ ] Editar la misma combinación y abrir su historial: antes → después, quién, cuándo y versión de parámetros.
-5. [ ] Descargar el Excel con «Del plan sin definir», llenar unas filas, importarlo, revisar el reporte previo y aplicar. Importar otra vez el mismo archivo: todo «sin cambios».
-6. [ ] Parámetros teóricos: guardar el TC USD en 3.60 con una nota. Todas las columnas USA bajan (99.90 / 2.5 → US$ 7.24) y Perú y Europa no cambian. Volver a 3.50 (v3). Las tres versiones quedan en la lista.
-7. [ ] Quitar una definición: vuelve a «Sin definir» y el historial lo registra. Definirla otra vez: «reactivar».
-8. [ ] Abrir la misma combinación en dos pestañas y guardar en las dos: la segunda avisa que alguien guardó antes.
-9. [ ] Como comprador (en el celular, 390 px): ve la tabla, los objetivos, los parámetros y el historial, descarga el Excel, y no ve ningún botón de escritura.
-10. [ ] Decir si el lugar en el menú (Maestros) está bien o lo quieres en Compras (pregunta 6).
+1. [ ] **Entrada y cabecera.** Como planner: Maestros → «Precios objetivo». La banda dice «Parámetros v1 · Perú 1.00 · Panamá 1.25 · USA 1.35 · Europa 1.30 · Asia 1.30 · US$ 3.50 · € 4.10 · IGV 18 %». El contador muestra cuántas combinaciones del plan faltan.
+2. [ ] **Definir una combinación.**
+   - Filtrar «Del plan sin definir» y definir una combinación real con PVP máximo, mínimo y marcaje. La vista previa y la fila muestran los cinco orígenes.
+   - Con 99.90 / 49.90 / 2.5 deben salir: Perú S/ 33.86 – 16.92 (con IGV 39.96 – 19.96), Panamá US$ 7.74 – 3.87, USA US$ 7.17 – 3.58, Europa € 6.35 – 3.17 y Asia US$ 7.44 – 3.72.
+   - **Confirmar que la fórmula es la que usas.**
+3. [ ] **Validaciones.** Un mínimo mayor que el máximo y un marcaje 0 no dejan guardar, y la pantalla explica por qué. Un marcaje 0.8 avisa sin bloquear.
+4. [ ] **Historial de una fila.** Editar la misma combinación y abrir su historial: antes → después, quién, cuándo y versión de parámetros.
+5. [ ] **Excel.** Descargar el Excel con «Del plan sin definir», llenar unas filas, importarlo, revisar el reporte previo y aplicar. En Historial, «Ver esta importación» muestra solo esas filas. Importar otra vez el mismo archivo: todo «sin cambios».
+6. [ ] **Parámetros.**
+   - Guardar el TC USD en 3.60 con una nota. Panamá, USA y Asia bajan (99.90 / 2.5 → 7.53, 6.97 y 7.24); Perú y Europa no cambian.
+   - Volver a 3.50 (v3). Las tres versiones quedan en la lista.
+   - Ver el aviso de proveedores sin país.
+7. [ ] **Quitar y reactivar.** Quitar una definición: vuelve a «Sin definir» y el historial lo registra. [Definir] sobre ella abre los últimos valores; guardar queda como «reactivar».
+8. [ ] **Concurrencia.** Abrir la misma combinación en dos pestañas y guardar en las dos: la segunda avisa que alguien guardó antes.
+9. [ ] **Comprador.** Como comprador, en el celular (390 px): entra con «Definidas», busca una línea y ve los cinco orígenes en cinco renglones, los parámetros y el historial. Puede descargar el Excel y no ve ningún botón de escritura.
 
 ## 7. Fuera de alcance
 
-**E2 de M15 (entrega posterior, versión siguiente libre al cerrar; sin migración si nada cambia):**
-- **Alerta en la captura de compras** (formulario de línea de 08g). Cuando el costo unitario de una línea supera el objetivo máximo de su GML × agrupación en el origen de la compra: «Costo US$ 8.10 sobre el objetivo máximo US$ 7.44 de HOMBRE · URBANO · DENIM × RECONOCIDO». Aviso que no bloquea, con el objetivo mínimo como referencia («por debajo del mínimo» informa, no alarma).
+**E2 de M15** (entrega posterior, con la versión siguiente libre al cerrar). Su migración solo agrega `paises_origen` (§2.8).
+
+- **Mapa país → origen**, versionado en `parametros_teoricos`, con la semilla de §2.8 editable en la pestaña de parámetros.
+- **Alerta en la captura de compras** (formulario de línea de 08g):
+  - Cuando el costo unitario supera el objetivo máximo de su GML × agrupación en el **origen del proveedor**: «Costo US$ 8.10 sobre el objetivo máximo US$ 7.17 (USA) de HOMBRE · URBANO · DENIM × RECONOCIDO». Es un aviso que no bloquea, con el mínimo como referencia («por debajo del mínimo» informa, no alarma).
   - La agrupación de la línea es la de la **unidad** de su marca (`marcas_unidad`, la cabeza del conjunto); la línea al barrer usa su `agrupacion_marca_id`.
-  - El origen sale de la moneda (USD → USA, PEN → Perú, EUR → Europa) o del país del proveedor (pregunta 9).
-  - EUR exige ampliar el catálogo zod `MONEDAS` de compras, que no pide migración (la columna es texto).
+  - Un proveedor sin origen da «sin origen: completa el país del proveedor» y nunca se compara por la moneda.
+  - Si la moneda de la compra no es la del origen (por ejemplo, PEN con un proveedor de Estados Unidos), el aviso es «moneda distinta de la del origen» y no se convierte.
+  - EUR exige ampliar el catálogo zod `MONEDAS` de compras; no pide migración porque la columna es texto.
+- **Las 37 compras de proveedores de Estados Unidos en PEN** se revisan antes de construir la E2 (pregunta 3).
 - La misma marca en la lista y el detalle de Compras, y en Huecos (como el semáforo de COTV).
 
 **Para otras fichas:**
-- PVP sugerido y CV de Proformas con el marcaje de la combinación (08c E2, pregunta 7).
-- **Marcaje real** de cada combinación (venta neta ÷ costo vendido de M5, últimos 12 meses) como referencia junto al definido: es útil para calibrar, pero usa costos y soles de M5, que el comprador no ve (decisión 113). Iría solo para admin y planner, en una entrega aparte.
-- Precios por equivalencia (nodos GMLE), por marca o por talla.
-- Marcaje o factor distinto por origen (si Javier lo pide en las preguntas 3 y 4, entra en esta entrega con columnas propias, antes de escribir la `0052`).
-- Vigencias por año o temporada (hoy hay una sola tabla vigente con historial; pregunta 8).
-- Tipo de cambio automático (SUNAT, SBS) y monedas distintas de USD y EUR.
-- Copia masiva en pantalla (de un GML a otros, de una agrupación a otra): se cubre con el Excel.
-- Quitar definiciones por importación.
 
-## 8. Plan de construcción (dueño único por archivo; orden `datos` → `backend` + `frontend` → `qa` → `seguridad` → `pruebas` → `documentador`; los tres que programan, con `opus`)
+- **Proformas (08c E2):** CV esperado con el factor y el TC del origen del proveedor (§2.6), y PVP sugerido con el marcaje de la combinación en vez del 13,4 global (se decide al especificar E2).
+- **Marcaje real** de cada combinación (venta neta ÷ costo vendido de M5, últimos 12 meses) como referencia junto al definido. Usa costos y soles de M5, que el comprador no ve (decisión 113); iría solo para admin y planner, en una entrega aparte.
+- **Otras dimensiones:** precios por equivalencia (nodos GMLE), por marca o por talla, y marcaje distinto por origen (pregunta 1).
+- **Vigencias** por año o temporada; hoy hay una sola tabla vigente con historial.
+- **Tipo de cambio y monedas:** tipo de cambio automático (SUNAT, SBS), monedas distintas de PEN, USD y EUR, y orígenes nuevos (un origen nuevo pide columna y migración).
+- **Edición masiva:** copia masiva en pantalla (se cubre con el Excel) y quitar definiciones por importación.
 
-| Tanda | Dueño | Archivos |
+## 8. Plan de construcción
+
+El orden es `datos` → `backend` + `frontend` → `qa` → `seguridad` → `pruebas` → `documentador`, y los tres que programan corren con `opus`. Cada archivo tiene un solo dueño y ningún agente toca archivos de otro.
+
+| Tanda | Dueño | Archivos (exclusivos) |
 |---|---|---|
-| T0 | `backend` | `src/lib/precios-objetivo/{tipos-api,esquemas}.ts` (contrato compartido; antes que nadie) |
-| T1 | `datos` | `supabase/migrations/0052_precios_objetivo.sql`, `scripts/humo-0052.sql`, tipos regenerados en `src/lib/supabase/database.types.ts` |
-| T2 | `backend` | `src/lib/precios-objetivo/{calculo,reglas,importar,consultas,servicio}.ts` y sus pruebas; mover el lector de decimales a `src/lib/api/celdas.ts`; `src/app/api/precios-objetivo/**` |
-| T3 | `frontend` | `src/app/(app)/maestros/precios-objetivo/**`, `src/components/precios-objetivo/**` (tabla, formulario, parámetros, historial, `descarga.ts`), entrada en `src/lib/nav.ts` |
-| T4 | `qa` · `seguridad` · `pruebas` | Puerta técnica de §6 |
-| T5 | `documentador` | PLAN (§4 tabla de modelo, §5 estado y reservas), DECISIONES (263 a 272), CHANGELOG, sección AC del checklist, nota en 08c §2.6 y 08d sobre el factor, el TC y el IGV (§2.6), `APP_VERSION = "0.25.0 · M15"` |
+| T0 | `backend` | `src/lib/precios-objetivo/tipos-api.ts`, `esquemas.ts`, `origenes.ts` y `calculo.ts` (contrato y cálculo compartidos, con `redondearMitadArriba`), y sus pruebas `src/lib/precios-objetivo/__tests__/{calculo,esquemas}.test.ts`. Va antes que nadie; `frontend` los importa y no los edita |
+| T1 | `datos` | `supabase/migrations/0052_precios_objetivo.sql`, `scripts/humo-0052.sql`, `scripts/integracion-0052.ts`, `src/lib/supabase/database.types.ts` (regenerado) |
+| T2 | `backend` | `src/lib/precios-objetivo/{reglas,importar,consultas,servicio}.ts` y sus pruebas; `src/lib/api/celdas.ts` (`leerDecimalCelda`) y su prueba; `src/lib/proyeccion/servicio.ts` (solo `export` de `buscarCerrada`, sin cambiar su cuerpo); `src/app/api/precios-objetivo/route.ts`, `[id]/quitar/route.ts`, `historial/route.ts`, `importar/route.ts`, `parametros/route.ts`; pruebas de guardas y estáticas (`src/app/api/precios-objetivo/__tests__/**`) |
+| T3 | `frontend` | `src/app/(app)/maestros/precios-objetivo/**` (página y paneles); `src/components/precios-objetivo/**`: `tabla-precios.tsx`, `formulario-precio.tsx`, `panel-parametros.tsx`, `panel-historial.tsx`, `importar-precios.tsx`, `descarga.ts`; `src/lib/nav.ts` (una entrada) y la prueba estática de la pantalla (`src/components/precios-objetivo/__tests__/**`) |
+| T4 | `qa` · `seguridad` · `pruebas` | La puerta técnica de §6. Solo lectura, salvo las correcciones que vuelven a su dueño |
+| T5 | `documentador` | `docs/PLAN.md` (§4 tabla del modelo, §5 estado y reservas), `docs/DECISIONES.md` (263 a 274), `docs/CHANGELOG.md`, la sección AC de `docs/pruebas/cowork-checklist.md`, las notas en `docs/modulos/08c-proveedores-y-fotos-de-compras.md` §2.6 y R19 y en `08d-paridad-cotbv.md` (§2.6 de esta ficha), esta ficha (estado «Hecho») y `src/lib/version.ts` (`APP_VERSION = "0.25.0 · M15"`) |
 
-## 9. Decisiones propuestas (se registran en `docs/DECISIONES.md` al construir, 263 a 272)
+## 9. Decisiones propuestas (se registran en `docs/DECISIONES.md` al construir, 263 a 274)
 
-- **263 · M15 es un módulo nuevo, no una entrega de M8.** Versión `0.25.0 · M15`, migración `0052` (o la siguiente libre al cerrar), commits `M15:`. *Por qué:* es un maestro que leen Compras y Proformas, como M13.
-- **264 · Fórmula.** El PVP es precio de etiqueta con IGV. El marcaje es PVP sin IGV ÷ costo puesto en soles sin IGV (el inverso del CV de COTV y de 08c R19). Objetivo Perú = PVP ÷ (1 + IGV) ÷ marcaje ÷ factor local, en soles sin IGV. Objetivo USA y Europa = lo mismo ÷ factor de importación ÷ tipo de cambio de su moneda, FOB. Redondeo a 2 decimales al final.
+- **263 · M15 es un módulo nuevo, no una entrega de M8.** Toma la versión `0.25.0 · M15` y la migración `0052` (o las siguientes libres al cerrar); commits `M15:`. *Por qué:* es un maestro que leen Compras y Proformas, como M13.
+- **264 · Fórmula.** `objetivo_o = PVP ÷ (1 + IGV) ÷ marcaje ÷ factor_o ÷ TC(moneda_o)`, con TC 1 para soles y redondeo mitad hacia arriba a 2 decimales solo al final. El PVP es precio de etiqueta con IGV. El marcaje es PVP sin IGV ÷ costo puesto sin IGV (el inverso del CV de COTV). Perú se muestra sin IGV y, debajo, con IGV.
 - **265 · Los precios objetivo se calculan, no se guardan.** Solo se guardan PVP máximo, PVP mínimo y marcaje por combinación, y los parámetros versionados.
-- **266 · Una fila por GML × agrupación de marca, para siempre.** «Sin definir» = sin fila activa. Quitar desactiva y volver a definir reactiva; nunca se borra. El historial (`precio_objetivo_eventos`) es de solo inserción, con la versión de parámetros vigente al escribir.
-- **267 · `parametros_teoricos` es la única fuente del factor de importación, los tipos de cambio, el IGV y el factor local.** Versionada, de solo inserción y con semilla v1 (1,3 · 3,5 · 4,1 · 18 % · 1). 08c E2 no crea esas columnas en `parametros_precio`: conserva solo el markup del PVP sugerido, o lo reemplaza por el marcaje de la combinación según la pregunta 7. Recorta la reservada 89.
-- **268 · Roles.** Admin y planner definen, editan, quitan, importan y guardan parámetros. El comprador ve todo, incluidos los PVP y el marcaje, y descarga el Excel. *Por qué:* lo necesita para negociar, y no es venta real de M5.
-- **269 · Menú.** Maestros → «Precios objetivo», sin `roles`, con las pestañas Precios, Parámetros teóricos e Historial.
-- **270 · Importación todo o nada.** Tres celdas vacías = sin cambio; una fila incompleta, repetida o inválida bloquea el archivo entero; la huella de la vista previa y las revisiones bajo candado impiden pisar cambios ajenos; importar nunca quita.
-- **271 · «Del plan»** = el par tiene fila activa en la cerrada que usa Compras. Solo marca y filtra; no restringe qué se puede definir.
-- **272 · La alerta en la captura de compras es la E2 de M15** y no bloquea.
+- **266 · Una fila por GML × agrupación de marca, para siempre.** «Sin definir» = sin fila activa. Quitar desactiva y volver a definir reactiva con la revisión de la fila inactiva; nunca se borra. El historial (`precio_objetivo_eventos`) es de solo inserción, con la foto del nombre, el lote de importación y la versión de parámetros vigente.
+- **267 · `parametros_teoricos` es la única fuente** de los cinco factores por origen, el TC USD, el TC EUR y el IGV en Vector2. Es versionada, de solo inserción y con semilla v1 (1 · 1,25 · 1,35 · 1,30 · 1,30 · 3,5 · 4,1 · 18 %). Las columnas `factor_importacion`, `tipo_cambio`, `igv_pct` y `factor_local` de 08c §2.6 dejan de existir, y el CV de Proformas usa el factor y el TC del origen del proveedor. Recorta la reservada 89.
+- **268 · Cinco orígenes con moneda fija en el código** (Javier, 2026-12-05): Perú en PEN; Panamá, USA y Asia en USD; Europa en EUR. La moneda no es un parámetro editable.
+- **269 · El origen de una compra sale del país del proveedor**, con Europa y Asia como bloques (Javier, 2026-12-05). El mapa `paises_origen` va versionado en `parametros_teoricos` y llega con la E2. Sin país, con «Otro» o con un país fuera del mapa no hay origen: nunca se cae a la moneda de la compra ni se convierte por moneda sola.
+- **270 · Roles.** Admin y planner definen, editan, reactivan, quitan, importan y guardan parámetros. El comprador ve todo, incluidos los PVP y el marcaje, descarga el Excel y entra con el filtro «Definidas». *Por qué:* lo necesita para negociar, y no es venta real de M5.
+- **271 · Menú.** Maestros → «Precios objetivo», sin `roles`, con las pestañas Precios, Parámetros teóricos e Historial.
+- **272 · Importación todo o nada.** Tres celdas vacías = sin cambio; una fila igual a lo guardado es `sin_cambios` aunque no esté vigente; una fila incompleta, repetida, inválida o no vigente con cambios bloquea el archivo entero. La huella de la vista previa, las revisiones bajo candado y el `unique_violation` atrapado impiden pisar cambios ajenos. Importar nunca quita.
+- **273 · «Del plan»** = el par tiene unidades en el horizonte de la misma cerrada que usa Flujo. Solo marca y filtra; no restringe qué se puede definir.
+- **274 · La alerta en la captura de compras es la E2 de M15**, no bloquea y compara solo en el origen del proveedor.
 
 ## 10. Riesgos
 
-1. **La fórmula no es la de Javier** (por ejemplo, si su marcaje es PVP con IGV ÷ costo). Mitigación: queda aislada en `calculo.ts` y sus casos. Cambiarla después no pide migración, porque los objetivos no se guardan; solo se reinterpretan los marcajes ya cargados. Por eso la pregunta 1 va primero y el hito la confirma con un caso real (paso 2).
-2. **Dos tipos de cambio en el sistema** si 08c E2 se construye con su §2.6 tal cual. Mitigación: §2.6 de esta ficha y la nota del `documentador` en 08c y 08d.
-3. **Tamaño de la tabla**: unas 2 800 combinaciones (556 × 5). Se agrupan y pliegan por género × mundo con filtros; el filtro por defecto «Del plan sin definir» reduce la vista a lo accionable. Si el render en 390 px se pone lento, se pagina por grupo (decisión de `frontend` sin cambiar el contrato).
+1. **La fórmula no es la de Javier.** Mitigación: queda aislada en `calculo.ts` y sus casos. Cambiarla después no pide migración, porque los objetivos no se guardan. El hito la confirma con un caso real (paso 2).
+2. **Dos fuentes de factor y TC** si 08c E2 se construye con su §2.6 tal cual. Mitigación: §2.6 de esta ficha y la nota del `documentador` en 08c y 08d.
+3. **Tamaño de la tabla:** 2 950 combinaciones. Mitigación: catálogos aparte en la respuesta, agrupación plegada por género × mundo, búsqueda por línea y filtros por defecto según el rol. Si el render en 390 px se pone lento, se pagina por grupo sin cambiar el contrato.
+4. **Proveedores sin país o mal registrados** dejarían la alerta de la E2 sin origen. Mitigación: el aviso de la E1 y la revisión de las 37 compras en PEN antes de la E2.
 
 ## 11. Preguntas abiertas para Javier (ninguna bloquea: si no respondes, se construye con la recomendación)
 
-1. **Fórmula del marcaje.** ¿Tu marcaje es **PVP sin IGV ÷ costo puesto sin IGV**? Ejemplo: PVP 99.90 y marcaje 2.5 dan un costo puesto de S/ 33.86, igual a US$ 7.44 con factor 1.3 y TC 3.5. ¿O es **PVP con IGV ÷ costo** (con marcaje 2.5 daría S/ 39.96 y US$ 8.78)? *Recomendación: la primera. Es el inverso del CV que ya usabas en COTV, y los datos de ejemplo de COTV cuadran exactos con ella (PVP 75 → FOB 5.75 con 2.5, 1.3 y 3.4).*
-2. **Perú.** ¿El precio objetivo de una compra local es en soles **sin IGV y sin factor** (factor local 1)? ¿O una compra local lleva algún costo propio (flete al CD, comisión) que haya que sumar como factor? *Recomendación: sin IGV y con factor local 1.00, editable en Parámetros teóricos si algún día lo necesitas.*
-3. **Factor de importación.** ¿El mismo 1.3 para USA y para Europa? *Recomendación: uno solo, como lo pediste. Si Europa lleva otro, se agrega `factor_importacion_eur` antes de escribir la migración.*
-4. **Marcaje por origen.** ¿Un solo marcaje por GML × agrupación para los tres orígenes? *Recomendación: sí; el factor y el tipo de cambio ya recogen la diferencia de costo entre orígenes.*
-5. **PVP con IGV.** ¿El PVP máximo y mínimo que vas a escribir es el precio de etiqueta, con IGV? *Recomendación: sí (precio al público, terminado en 9.90). La pantalla avisa sin bloquear si no termina en 9.90.*
-6. **Lugar en el menú.** ¿Maestros → «Precios objetivo» (lo ven los tres roles) o dentro de Compras? *Recomendación: Maestros, porque es un maestro por GML × agrupación como Intercompany. La alerta de E2 lo llevará a Compras de todos modos.*
-7. **Proformas (08c E2).** (a) ¿Aceptas que el factor, los tipos de cambio y el IGV de las Proformas salgan de estos parámetros teóricos? Así hay un solo TC en todo el sistema: el CV de Proformas se calcularía con 3.5 y no con el 3.4 de COTV. (b) ¿La Proforma debería sugerir el PVP con el **marcaje de la combinación** de cada línea, en vez del 13.4 global? *Recomendación: (a) sí. (b) Sí, con el 13.4 solo para las combinaciones sin definir. Se decide al especificar E2; no cambia esta entrega.*
-8. **Vigencia.** ¿Basta una sola tabla vigente con historial, o necesitas precios objetivo distintos por año o temporada (por ejemplo, invierno 2027 frente a verano 2027)? *Recomendación: una sola tabla con historial; las vigencias se agregan después si hacen falta.*
-9. **Para la alerta futura (E2).** ¿El origen de una compra se decide por su **moneda** (USD → USA, EUR → Europa, soles → Perú) o por el **país del proveedor**? ¿Y una compra en dólares a Asia se compara con el objetivo USA? *Recomendación: por moneda, porque es lo que el comprador ya registra en cada compra; con un aviso si el país del proveedor no cuadra.*
-10. **El comprador ve el PVP y el marcaje.** *Recomendación: sí, ve todo (lo necesita para negociar) y no edita nada.*
+1. **Un solo marcaje para todos los orígenes.** ¿Un mismo marcaje por GML × agrupación vale para Perú, Panamá, USA, Europa y Asia? *Recomendación: sí. El factor y el tipo de cambio de cada origen ya recogen la diferencia de costo.*
+2. **Países sin bloque claro** (resto de América, también Puerto Rico y Canadá, Turquía, Emiratos, Australia, Nueva Zelanda, Sudáfrica, «Otro»). *Recomendación: quedan sin origen hasta que digas a cuál van; la alerta los marca «sin origen». Afecta a la E2, no a esta entrega.*
+3. **Las 37 compras de proveedores de Estados Unidos registradas en soles.** *Recomendación: probablemente están en dólares; revisarlas contigo antes de la E2, porque la alerta no convierte monedas y diría «moneda distinta de la del origen».*
+4. **Proveedor intermediario.** ¿Un proveedor de Panamá que vende mercadería de Asia se compara con Panamá? *Recomendación: sí, el proveedor sigue su país; su factor (1,25) ya refleja que compras en Panamá.*
+5. **Perú con y sin IGV.** *Recomendación: el objetivo se muestra sin IGV y debajo, en pequeño, con IGV.*
+6. **Aviso de PVP que no termina en 9,90.** *Recomendación: sin aviso, salvo que confirmes que todos tus PVP terminan en 9,90; entonces se agrega como aviso que no bloquea.*
+
+## 12. Cambios respecto de la versión del 2026-12-05
+
+| Origen | Cambio | Dónde |
+|---|---|---|
+| Javier | Factor por origen, cinco orígenes, moneda fija, origen por país del proveedor | §0, §1, §2.3, §2.4, §2.8, §4, §9 (264, 267 a 269, 274) |
+| B1 | `parametros_teoricos` con cinco factores, sin `factor_importacion` ni `factor_local`; moneda en `origenes.ts`; tabla de §2.4 recalculada; hito y §2.6 ajustados | §2.3, §2.4, §2.6, §6 |
+| I1 | `paises_origen` versionado, en la E2 (no en la `0052`); semilla propuesta; sin país = sin origen, nunca por moneda; aviso de proveedores sin país en la E1 | §2.8, §4.3, §7 |
+| I2 | `leerTodo` con orden estable en toda lectura grande; prueba con más de 1 000 filas | §2.7, R14 |
+| I3 | «Del plan» con consulta liviana sobre la cerrada y el horizonte de Flujo, con unidades > 0 | §2.7, R13 |
+| I4 | Reactivar manda la revisión de la fila inactiva y prellena | §2.5, §4.2, R7 |
+| I5 | Orden de clasificación del importador; GML y agrupaciones inactivos se encuentran; vigencia solo si hay cambio | §4.2, R10 |
+| I6 | `leerDecimalCelda` nuevo en `celdas.ts`; `leerCosto` no se toca | §3.3, R12 |
+| I7 | El comprador entra con «Definidas» y búsqueda por línea | §4.2, R18 |
+| I8 | Eventos con `lote_id` y `combinacion`; historial por cursor | §2.2, §3.2, §4.4 |
+| I9 | La importación atrapa `unique_violation` → `precios_cambiaron` | §2.5, R10 |
+| I10 | `parametros_version_vista` y `aviso_parametros` | §3.2, R16 |
+| Menores | 590 GML, 2 950 combinaciones y 1 606 pares; `check` iguales a zod; redondeo de parámetros y `sin_cambios` = 200; el nodo sigue a su `id`; tercer decimal visible; acciones por estado; cinco renglones en 390 px y diez columnas calculadas en el Excel; redondeo mitad hacia arriba seguro (1,005); catálogos aparte; concurrencia en prueba de integración; el hito acepta la versión que toque; la 262 existe y se empieza en la 263 | varias |
