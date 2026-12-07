@@ -1,18 +1,20 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Chips, type ChipItem } from "@/components/ui/chips";
 import { ChipsMultiples } from "@/components/ui/chips-multiples";
 import { Field, Input, Select } from "@/components/ui/form";
-import { ESTADOS_COMPRA, ORIGENES_COMPRA } from "@/lib/compras/tipos";
+import { SelectMultiple } from "@/components/ui/select-multiple";
+import { ORIGENES_COMPRA } from "@/lib/compras/tipos";
 import { ETIQUETA_ORIGEN_COMPRA } from "@/lib/compras/tipos-api";
-import { ETIQUETA_FILTRO_ESTADO, hayFiltrosCompras, PARAMETROS_COMPRAS_VACIOS, type ParametrosCompras } from "./vista-compras";
+import { hayFiltrosCompras, normalizarEstados, opcionesEstadoCompra, PARAMETROS_COMPRAS_VACIOS, type ParametrosCompras } from "./vista-compras";
 import type { OpcionId } from "./vista-flujo";
 
 /**
- * Filtros de la lista de compras (ficha 08 §4.4): estado, «Por confirmar», «Con hitos vencidos», texto (código X, OC, proveedor, referencia), proveedor, origen, mes de entrega (desde y hasta),
- * género, mundo y línea (en cascada), marca y, desde la ficha 08b, embarque (el viaje lo filtra la barra del viaje activo). Todos viajan
- * al servidor salvo el texto, que se aplica en el navegador. Controlado desde fuera: el panel guarda todo en la URL.
+ * Filtros de la lista de compras (ficha 08 §4.4): «Por confirmar», «Con hitos vencidos», texto (código X, OC, proveedor, referencia), proveedor,
+ * estado (varios a la vez; las opciones salen del catálogo de estados de compra), origen, mes de entrega (desde y hasta), género, mundo y línea
+ * (en cascada), marca y, desde la ficha 08b, embarque (el viaje lo filtra la barra del viaje activo). Todos viajan al servidor salvo el texto
+ * y el estado cuando se eligen varios, que se aplican en el navegador. Controlado desde fuera: el panel guarda todo en la URL. «Quitar
+ * filtros» los suelta todos y conserva el orden y las columnas visibles de la tabla.
  */
 export function BarraFiltrosCompras({
   parametros,
@@ -34,7 +36,6 @@ export function BarraFiltrosCompras({
   embarques?: readonly OpcionId[];
   onCambiar: (cambios: Partial<ParametrosCompras>) => void;
 }) {
-  const estadoItems: ChipItem<string>[] = [{ id: "todos", label: "Todas" }, ...ESTADOS_COMPRA.map((e) => ({ id: e as string, label: ETIQUETA_FILTRO_ESTADO[e] }))];
   // Un mes «desde» posterior al «hasta» (o al revés) lo rechaza la API: se arrastra el otro extremo para que el rango siempre sea válido.
   const cambiarDesde = (v: string) => onCambiar({ desde: v || null, hasta: v && parametros.hasta && v > parametros.hasta ? v : parametros.hasta });
   const cambiarHasta = (v: string) => onCambiar({ hasta: v || null, desde: v && parametros.desde && v < parametros.desde ? v : parametros.desde });
@@ -48,7 +49,6 @@ export function BarraFiltrosCompras({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <Chips etiqueta="Estado" items={estadoItems} activo={parametros.estado ?? "todos"} onCambiar={(id) => onCambiar({ estado: id === "todos" ? null : (id as ParametrosCompras["estado"]) })} />
         <ChipsMultiples
           etiqueta="Filtros de seguimiento"
           items={[
@@ -69,6 +69,13 @@ export function BarraFiltrosCompras({
             {opciones(proveedores)}
           </Select>
         </Field>
+        <SelectMultiple
+          label="Estado"
+          opciones={opcionesEstadoCompra()}
+          valor={parametros.estados}
+          onCambiar={(ids) => onCambiar({ estados: normalizarEstados(ids) })}
+          textoElegidos={(n) => `${n} estados`}
+        />
         <Field label="Origen">
           <Select value={parametros.origen ?? ""} onChange={(e) => onCambiar({ origen: (e.target.value || null) as ParametrosCompras["origen"] })}>
             <option value="">Todos</option>
@@ -119,7 +126,11 @@ export function BarraFiltrosCompras({
         </Field>
       </div>
       {hayFiltrosCompras(parametros) && (
-        <Button variante="fantasma" tamano="sm" onClick={() => onCambiar({ ...PARAMETROS_COMPRAS_VACIOS, compra: null, importar: false })}>
+        <Button
+          variante="fantasma"
+          tamano="sm"
+          onClick={() => onCambiar({ ...PARAMETROS_COMPRAS_VACIOS, compra: null, importar: false, orden: parametros.orden, masColumnas: parametros.masColumnas })}
+        >
           Quitar filtros
         </Button>
       )}

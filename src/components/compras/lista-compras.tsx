@@ -6,7 +6,17 @@ import { fechaHora, unidades } from "./formato";
 import { textoOc } from "./vista-oc";
 import { textoProximoHito } from "./vista-linea-tiempo";
 import { hrefEmbarque, hrefViaje, embarquesDeCompra, textoSinEmbarque, textoViajeCompra, unidadesSinEmbarque } from "./vista-agrupadores-compras";
-import { estadoCompra, ETIQUETA_CORTA_AVISO_LINEA, TEXTO_AVISO_LINEA, textoCosto, textoEntregas, unidadesPorConfirmar } from "./vista-compras";
+import {
+  COLUMNAS_OCULTAS_COMPRAS,
+  estadoCompra,
+  ETIQUETA_CORTA_AVISO_LINEA,
+  TEXTO_AVISO_LINEA,
+  textoCosto,
+  textoEntregas,
+  unidadesPorConfirmar,
+  type ClaveOrdenCompras,
+  type OrdenCompras,
+} from "./vista-compras";
 
 /** «🔴 Arribo · 18-nov · Previsto» (+1 tramo): el hito más urgente de la compra, con el estado siempre en texto. */
 function ProximoHito({ compra: c, hoy }: { compra: CompraApi; hoy?: string }) {
@@ -31,10 +41,11 @@ function ProximoHito({ compra: c, hoy }: { compra: CompraApi; hoy?: string }) {
 }
 
 /**
- * Lista de compras (ficha 08 §4.4): código X con su OC (08b-1b), próximo hito, fecha, proveedor, origen, líneas, unidades, costo, entregas (primera y última), recibidas,
- * estado, quién la creó, último cambio y avisos; desde la ficha 08b, también su viaje y los embarques a los que viaja (con lo que queda sin
- * embarque). Abrir una compra lleva a su detalle. Dentro de `DataTable`, que desplaza en horizontal en pantallas angostas. El costo es
- * visible para todos los roles.
+ * Lista de compras (ficha 08 §4.4): código X con su OC (08b-1b), proveedor, estado, próximo hito, fecha, viaje, origen, líneas, unidades,
+ * costo, entregas (primera y última), embarques, recibidas y avisos; con «Más columnas», también quién la creó y el último cambio (en una
+ * sola columna compacta). Abrir una compra lleva a su detalle. Dentro de `DataTable`, que desplaza en horizontal en pantallas angostas: la
+ * columna Compra queda fija a la izquierda y el estado va junto al proveedor para que no se corte. Con `orden` y `onOrdenar`, los
+ * encabezados de las columnas ordenables son botones (el orden lo calcula `ordenarCompras`). El costo es visible para todos los roles.
  */
 export function ListaCompras({
   compras,
@@ -42,6 +53,9 @@ export function ListaCompras({
   cargando = false,
   vacio = "Ninguna compra con estos filtros.",
   hoy,
+  orden = null,
+  onOrdenar,
+  masColumnas = false,
 }: {
   compras: readonly CompraApi[];
   enlace: (c: CompraApi) => string;
@@ -49,11 +63,20 @@ export function ListaCompras({
   vacio?: string;
   /** Hoy en Lima (`aaaa-mm-dd`) para «Vencido (hace 4 días)»; sin él, solo «Vencido». */
   hoy?: string;
+  /** Orden vigente (flecha en el encabezado); `null` = el de la API. */
+  orden?: OrdenCompras | null;
+  /** Clic en el encabezado de una columna ordenable; el sentido lo decide quien usa la lista (`siguienteOrdenCompras`). */
+  onOrdenar?: (clave: ClaveOrdenCompras) => void;
+  /** Muestra las columnas que se ocultan por defecto (`COLUMNAS_OCULTAS_COMPRAS`). */
+  masColumnas?: boolean;
 }) {
-  const columnas: Columna<CompraApi>[] = [
+  const todas: Columna<CompraApi>[] = [
     {
       clave: "numero",
       titulo: "Compra",
+      ordenable: true,
+      fija: true,
+      className: "min-w-28 max-w-44",
       render: (c) => (
         <div>
           <Link href={enlace(c)} className="font-medium text-marca-oscura underline-offset-2 hover:underline">
@@ -64,16 +87,26 @@ export function ListaCompras({
         </div>
       ),
     },
+    { clave: "proveedor", titulo: "Proveedor", ordenable: true, className: "min-w-32", render: (c) => c.proveedor.nombre },
+    {
+      clave: "estado",
+      titulo: "Estado",
+      ordenable: true,
+      render: (c) => {
+        const e = estadoCompra(c);
+        return <Badge tono={e.tono}>{e.texto}</Badge>;
+      },
+    },
     {
       clave: "proximo_hito",
       titulo: "Próximo hito",
       render: (c) => <ProximoHito compra={c} hoy={hoy} />,
     },
-    { clave: "fecha", titulo: "Fecha", render: (c) => <span className="whitespace-nowrap">{c.fecha_compra}</span> },
-    { clave: "proveedor", titulo: "Proveedor", render: (c) => c.proveedor.nombre },
+    { clave: "fecha", titulo: "Fecha", ordenable: true, render: (c) => <span className="whitespace-nowrap">{c.fecha_compra}</span> },
     {
       clave: "viaje",
       titulo: "Viaje",
+      ordenable: true,
       render: (c) =>
         c.viaje ? (
           <Link href={hrefViaje(c.viaje.id)} className="text-xs text-marca-oscura underline-offset-2 hover:underline" title={textoViajeCompra(c.viaje)}>
@@ -84,11 +117,11 @@ export function ListaCompras({
           <span className="text-tinta-suave">—</span>
         ),
     },
-    { clave: "origen", titulo: "Origen", render: (c) => <span className="whitespace-nowrap text-xs text-tinta-suave">{ETIQUETA_ORIGEN_COMPRA[c.origen]}</span> },
-    { clave: "lineas", titulo: "Líneas", className: "text-right", render: (c) => <span className="font-mono tabular-nums">{c.lineas.length}</span> },
-    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (c) => <span className="font-mono tabular-nums">{unidades(c.totales.unidades)}</span> },
-    { clave: "costo", titulo: "Costo", className: "text-right", render: (c) => <span className="whitespace-nowrap font-mono tabular-nums">{textoCosto(c)}</span> },
-    { clave: "entregas", titulo: "Entregas", render: (c) => <span className="whitespace-nowrap text-xs">{textoEntregas(c)}</span> },
+    { clave: "origen", titulo: "Origen", ordenable: true, render: (c) => <span className="whitespace-nowrap text-xs text-tinta-suave">{ETIQUETA_ORIGEN_COMPRA[c.origen]}</span> },
+    { clave: "lineas", titulo: "Líneas", ordenable: true, className: "text-right", render: (c) => <span className="font-mono tabular-nums">{c.lineas.length}</span> },
+    { clave: "unidades", titulo: "Unidades", ordenable: true, className: "text-right", render: (c) => <span className="font-mono tabular-nums">{unidades(c.totales.unidades)}</span> },
+    { clave: "costo", titulo: "Costo", ordenable: true, className: "text-right", render: (c) => <span className="whitespace-nowrap font-mono tabular-nums">{textoCosto(c)}</span> },
+    { clave: "entregas", titulo: "Entregas", ordenable: true, render: (c) => <span className="whitespace-nowrap text-xs">{textoEntregas(c)}</span> },
     {
       clave: "embarques",
       titulo: "Embarques",
@@ -108,31 +141,7 @@ export function ListaCompras({
         );
       },
     },
-    { clave: "recibidas", titulo: "Recibidas", className: "text-right", render: (c) => <span className="font-mono tabular-nums">{unidades(c.totales.recibidas)}</span> },
-    {
-      clave: "estado",
-      titulo: "Estado",
-      render: (c) => {
-        const e = estadoCompra(c);
-        return <Badge tono={e.tono}>{e.texto}</Badge>;
-      },
-    },
-    { clave: "creada", titulo: "Creada por", render: (c) => <span className="text-xs">{c.creada_por.nombre ?? "—"}</span> },
-    {
-      clave: "cambio",
-      titulo: "Último cambio",
-      render: (c) => {
-        const u = c.modificada_por;
-        return u ? (
-          <span className="whitespace-nowrap text-xs">
-            {u.nombre ?? "—"}
-            <span className="block text-tinta-suave">{fechaHora(u.at)}</span>
-          </span>
-        ) : (
-          <span className="text-tinta-suave">—</span>
-        );
-      },
-    },
+    { clave: "recibidas", titulo: "Recibidas", ordenable: true, className: "text-right", render: (c) => <span className="font-mono tabular-nums">{unidades(c.totales.recibidas)}</span> },
     {
       clave: "avisos",
       titulo: "Avisos",
@@ -153,6 +162,39 @@ export function ListaCompras({
         );
       },
     },
+    {
+      // Oculta por defecto («Más columnas»): el último cambio y, debajo, quién creó la compra; ordena por la fecha del último cambio.
+      clave: "cambio",
+      titulo: "Último cambio",
+      ordenable: true,
+      render: (c) => {
+        const u = c.modificada_por;
+        return (
+          <span className="block whitespace-nowrap text-xs">
+            {u ? (
+              <>
+                {u.nombre ?? "—"} <span className="text-tinta-suave">· {fechaHora(u.at)}</span>
+              </>
+            ) : (
+              <span className="text-tinta-suave">Sin cambios</span>
+            )}
+            <span className="block text-tinta-suave">Creada por {c.creada_por.nombre ?? "—"}</span>
+          </span>
+        );
+      },
+    },
   ];
-  return <DataTable columnas={columnas} filas={compras as CompraApi[]} claveFila={(c) => c.id} cargando={cargando} vacio={vacio} />;
+  const columnas = masColumnas ? todas : todas.filter((c) => !COLUMNAS_OCULTAS_COMPRAS.includes(c.clave));
+  return (
+    <DataTable
+      columnas={columnas}
+      filas={compras as CompraApi[]}
+      claveFila={(c) => c.id}
+      cargando={cargando}
+      vacio={vacio}
+      etiqueta="Compras"
+      ordenActual={orden ?? undefined}
+      onOrdenar={onOrdenar ? (clave) => onOrdenar(clave as ClaveOrdenCompras) : undefined}
+    />
+  );
 }

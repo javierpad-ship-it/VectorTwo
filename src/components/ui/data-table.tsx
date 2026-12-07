@@ -9,7 +9,15 @@ export type Columna<T> = {
   className?: string;
   /** Con `ordenActual` y `onOrdenar`, el encabezado se vuelve un botón que ordena por esta columna. */
   ordenable?: boolean;
+  /**
+   * Columna fija a la izquierda al desplazar en horizontal (va primera en `columnas`). Lleva fondo opaco y una línea a la derecha para que
+   * lo que pasa por debajo no asome; el resaltado de fila de `claseFila` no la pinta.
+   */
+  fija?: boolean;
 };
+
+/** Fija a la izquierda, por encima del resto de las celdas, con la línea del borde como sombra (con `border-collapse` un borde no viaja con la celda). */
+const CLASE_FIJA = "sticky left-0 z-10 shadow-[inset_-1px_0_0_var(--color-borde)]";
 
 export type OrdenTabla = { clave: string; dir: "asc" | "desc" };
 
@@ -52,7 +60,7 @@ export function DataTable<T>({
               return (
                 <th
                   key={c.clave}
-                  className={`px-3 py-2 font-medium ${c.className ?? ""}`}
+                  className={`px-3 py-2 font-medium ${c.fija ? `${CLASE_FIJA} bg-neutro-suave` : ""} ${c.className ?? ""}`}
                   aria-sort={activa ? (ordenActual?.dir === "asc" ? "ascending" : "descending") : ordenable ? "none" : undefined}
                 >
                   {ordenable ? (
@@ -94,7 +102,7 @@ export function DataTable<T>({
             filas.map((fila) => (
               <tr key={claveFila(fila)} className={claseFila?.(fila) ?? "hover:bg-fondo/60"} aria-current={filaActual?.(fila) ? "true" : undefined}>
                 {columnas.map((c) => (
-                  <td key={c.clave} className={`px-3 py-2 align-middle ${c.className ?? ""}`}>
+                  <td key={c.clave} className={`px-3 py-2 align-middle ${c.fija ? `${CLASE_FIJA} bg-superficie` : ""} ${c.className ?? ""}`}>
                     {c.render(fila)}
                   </td>
                 ))}

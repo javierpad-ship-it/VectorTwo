@@ -1,14 +1,16 @@
-import type {
-  AvisoLineaCompra,
-  AvisoRecepcion,
-  CompraApi,
-  EntregaLineaApi,
-  EstadoCompra,
-  LineaCompraApi,
-  OrigenCompra,
-  RecepcionLineaApi,
+import {
+  ETIQUETA_ESTADO_COMPRA,
+  ETIQUETA_ORIGEN_COMPRA,
+  type AvisoLineaCompra,
+  type AvisoRecepcion,
+  type CompraApi,
+  type EntregaLineaApi,
+  type EstadoCompra,
+  type LineaCompraApi,
+  type OrigenCompra,
+  type RecepcionLineaApi,
 } from "@/lib/compras/tipos-api";
-import { ESTADOS_COMPRA, ORIGENES_COMPRA } from "@/lib/compras/tipos";
+import { ESTADOS_COMPRA, MONEDAS, ORIGENES_COMPRA } from "@/lib/compras/tipos";
 import type { FiltrosCompras } from "@/lib/compras/use-compras";
 import { dinero, mesCorto, mesLargo, sumarMes, ultimoDiaDelMes, unidades } from "./formato";
 import { embarquesDeCompra } from "./vista-agrupadores-compras";
@@ -23,7 +25,12 @@ import { embarquesDeCompra } from "./vista-agrupadores-compras";
 export type ParametrosCompras = {
   /** La compra abierta (detalle), o `null` para la lista. */
   compra: string | null;
-  estado: EstadoCompra | null;
+  /**
+   * Estados elegidos en el filtro «Estado» (vacío = todos), siempre en el orden del catálogo `ESTADOS_COMPRA`. En la URL viajan separados por
+   * coma (`?estado=borrador,confirmada`; un solo estado sigue siendo `?estado=confirmada`). Con uno solo se filtra en el servidor; con varios,
+   * en el navegador (`filtrarPorEstados`), porque `GET /api/compras` admite un único `estado`.
+   */
+  estados: EstadoCompra[];
   proveedor: string | null;
   origen: OrigenCompra | null;
   /** Mes de entrega (`aaaa-mm`): compras con alguna entrega entre `desde` y `hasta`, ambos incluidos. */
@@ -48,11 +55,15 @@ export type ParametrosCompras = {
    * conteo global (p. ej. «Ver sus compras» del proveedor). No cambia la preferencia del navegador: es solo de esta URL.
    */
   todosLosViajes: boolean;
+  /** Orden elegido con un clic en el encabezado (`?orden=costo&dir=desc`); `null` = el de la API (fecha de compra y número, de la más nueva a la más antigua). */
+  orden: OrdenCompras | null;
+  /** `?mas_columnas=1`: muestra las columnas que la tabla oculta por defecto (`COLUMNAS_OCULTAS_COMPRAS`). */
+  masColumnas: boolean;
 };
 
 export const PARAMETROS_COMPRAS_VACIOS: ParametrosCompras = {
   compra: null,
-  estado: null,
+  estados: [],
   proveedor: null,
   origen: null,
   desde: null,
@@ -68,13 +79,14 @@ export const PARAMETROS_COMPRAS_VACIOS: ParametrosCompras = {
   importar: false,
   nueva: false,
   todosLosViajes: false,
+  orden: null,
+  masColumnas: false,
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 export function leerParametrosCompras(get: (clave: string) => string | null): ParametrosCompras {
-  const estado = get("estado");
   const origen = get("origen");
   const uuidONulo = (k: string) => {
     const v = get(k);
@@ -88,7 +100,7 @@ export function leerParametrosCompras(get: (clave: string) => string | null): Pa
   const hasta = mesONulo("hasta");
   return {
     compra: uuidONulo("compra"),
-    estado: (ESTADOS_COMPRA as readonly string[]).includes(estado ?? "") ? (estado as EstadoCompra) : null,
+    estados: normalizarEstados((get("estado") ?? "").split(",")),
     proveedor: uuidONulo("proveedor"),
     origen: (ORIGENES_COMPRA as readonly string[]).includes(origen ?? "") ? (origen as OrigenCompra) : null,
     // Un rango al revés (`desde` después de `hasta`) se ignora entero: la API lo rechazaría con 400.
@@ -105,13 +117,15 @@ export function leerParametrosCompras(get: (clave: string) => string | null): Pa
     importar: get("importar") === "1",
     nueva: get("nueva") === "1",
     todosLosViajes: get("viaje") === "todos",
+    orden: leerOrdenCompras(get("orden"), get("dir")),
+    masColumnas: get("mas_columnas") === "1",
   };
 }
 
 export function consultaCompras(p: ParametrosCompras): string {
   const q = new URLSearchParams();
   if (p.compra) q.set("compra", p.compra);
-  if (p.estado) q.set("estado", p.estado);
+  if (p.estados.length > 0) q.set("estado", p.estados.join(","));
   if (p.proveedor) q.set("proveedor", p.proveedor);
   if (p.origen) q.set("origen", p.origen);
   if (p.desde) q.set("desde", p.desde);
@@ -127,13 +141,19 @@ export function consultaCompras(p: ParametrosCompras): string {
   if (p.importar) q.set("importar", "1");
   if (p.nueva) q.set("nueva", "1");
   if (p.todosLosViajes) q.set("viaje", "todos");
+  if (p.orden) {
+    q.set("orden", p.orden.clave);
+    if (p.orden.dir === "desc") q.set("dir", "desc");
+  }
+  if (p.masColumnas) q.set("mas_columnas", "1");
   return q.toString();
 }
 
 /** Lo que viaja al servidor; el texto libre se aplica en el navegador (`filtrarCompras`). */
 export function filtrosCompras(p: ParametrosCompras): FiltrosCompras {
   return {
-    estado: p.estado ?? undefined,
+    // La API admite un solo estado: con varios, la lista llega completa y se filtra en el navegador (`filtrarPorEstados`).
+    estado: p.estados.length === 1 ? p.estados[0] : undefined,
     proveedor_id: p.proveedor ?? undefined,
     origen: p.origen ?? undefined,
     llegada_desde: p.desde ?? undefined,
@@ -149,7 +169,7 @@ export function filtrosCompras(p: ParametrosCompras): FiltrosCompras {
 }
 
 export const hayFiltrosCompras = (p: ParametrosCompras): boolean =>
-  p.estado !== null ||
+  p.estados.length > 0 ||
   p.proveedor !== null ||
   p.origen !== null ||
   p.desde !== null ||
@@ -176,27 +196,136 @@ export function filtrarCompras(compras: readonly CompraApi[], q: string): Compra
   });
 }
 
-export const ETIQUETA_FILTRO_ESTADO: Record<EstadoCompra, string> = { borrador: "Borrador", confirmada: "Confirmada", recibida: "Recibida", cancelada: "Cancelada" };
+// ─── Filtro de estado ───
+
+/**
+ * Los estados válidos de una lista cualquiera (la URL, el selector), sin repetir y en el orden del catálogo `ESTADOS_COMPRA`. Lo que no es un
+ * estado se descarta en silencio, como el resto de los parámetros de la URL.
+ */
+export function normalizarEstados(valores: readonly string[]): EstadoCompra[] {
+  return ESTADOS_COMPRA.filter((e) => valores.includes(e));
+}
+
+/**
+ * Opciones del filtro «Estado», armadas del catálogo (`ESTADOS_COMPRA` + `ETIQUETA_ESTADO_COMPRA`): cuando lleguen los estados previos de la
+ * ficha 08h (negociación, propuesta, aprobaciones, OC emitida, desestimada) aparecen solos, en el orden del catálogo.
+ */
+export const opcionesEstadoCompra = (): { id: EstadoCompra; nombre: string }[] => ESTADOS_COMPRA.map((e) => ({ id: e, nombre: ETIQUETA_ESTADO_COMPRA[e] }));
+
+/** Las compras en alguno de los estados elegidos (sin ninguno, todas). Una recibida con saldo cerrado es `recibida`. */
+export function filtrarPorEstados<T extends Pick<CompraApi, "estado">>(compras: readonly T[], estados: readonly EstadoCompra[]): T[] {
+  if (estados.length === 0) return [...compras];
+  return compras.filter((c) => estados.includes(c.estado));
+}
+
+// ─── Orden por columna ───
+
+/** Columnas de la lista que se ordenan con un clic en el encabezado (la `clave` de cada columna de `ListaCompras`). */
+export const CLAVES_ORDEN_COMPRAS = ["numero", "fecha", "proveedor", "viaje", "origen", "lineas", "unidades", "costo", "entregas", "recibidas", "estado", "cambio"] as const;
+export type ClaveOrdenCompras = (typeof CLAVES_ORDEN_COMPRAS)[number];
+export type OrdenCompras = { clave: ClaveOrdenCompras; dir: "asc" | "desc" };
+
+/** Columnas que la tabla oculta por defecto y muestra con «Más columnas»: quién la creó y el último cambio, juntos en una columna compacta. */
+export const COLUMNAS_OCULTAS_COMPRAS: readonly string[] = ["cambio"];
+
+export function leerOrdenCompras(clave: string | null, dir: string | null): OrdenCompras | null {
+  if (clave === null || !(CLAVES_ORDEN_COMPRAS as readonly string[]).includes(clave)) return null;
+  return { clave: clave as ClaveOrdenCompras, dir: dir === "desc" ? "desc" : "asc" };
+}
+
+/** Primer clic en una columna: de menor a mayor; otro clic en la misma: de mayor a menor (y vuelta). */
+export function siguienteOrdenCompras(actual: OrdenCompras | null, clave: ClaveOrdenCompras): OrdenCompras {
+  if (actual?.clave === clave) return { clave, dir: actual.dir === "asc" ? "desc" : "asc" };
+  return { clave, dir: "asc" };
+}
+
+/** ¿Se muestran las columnas ocultas? Sí si se pidieron o si la lista está ordenada por una de ellas (para que se vea por qué ese orden). */
+export const mostrarMasColumnas = (p: Pick<ParametrosCompras, "masColumnas" | "orden">): boolean =>
+  p.masColumnas || (p.orden !== null && COLUMNAS_OCULTAS_COMPRAS.includes(p.orden.clave));
+
+/** Lo que cambia al pulsar «Más columnas» / «Menos columnas»: al ocultarlas se suelta un orden por una columna que deja de verse. */
+export function alternarMasColumnas(p: Pick<ParametrosCompras, "masColumnas" | "orden">): Pick<ParametrosCompras, "masColumnas" | "orden"> {
+  if (!mostrarMasColumnas(p)) return { masColumnas: true, orden: p.orden };
+  return { masColumnas: false, orden: p.orden !== null && COLUMNAS_OCULTAS_COMPRAS.includes(p.orden.clave) ? null : p.orden };
+}
+
+type ValorOrden = string | number | null;
+
+const compararTexto = (a: string, b: string): number => a.localeCompare(b, "es", { numeric: true, sensitivity: "base" });
+const compararValor = (a: string | number, b: string | number): number => (typeof a === "string" && typeof b === "string" ? compararTexto(a, b) : Number(a) - Number(b));
+
+/** El valor por el que se ordena cada columna; `null` (sin viaje, sin entregas, sin cambios, sin costo) va siempre al final. */
+function valorOrden(c: CompraApi, clave: ClaveOrdenCompras): ValorOrden {
+  switch (clave) {
+    case "numero":
+      return c.numero;
+    case "fecha":
+      return c.fecha_compra;
+    case "proveedor":
+      return c.proveedor.nombre;
+    case "viaje":
+      return c.viaje?.codigo ?? null;
+    case "origen":
+      // Por el texto que se ve en la columna, no por el código.
+      return ETIQUETA_ORIGEN_COMPRA[c.origen];
+    case "lineas":
+      return c.lineas.length;
+    case "unidades":
+      return c.totales.unidades;
+    case "costo":
+      return c.totales.costo;
+    case "entregas":
+      // Por la primera entrega (el mes `desde` de la columna).
+      return c.llegadas?.desde ?? null;
+    case "recibidas":
+      return c.totales.recibidas;
+    case "estado":
+      // En el orden del ciclo de vida del catálogo (borrador → confirmada → recibida → cancelada), no alfabético.
+      return ESTADOS_COMPRA.indexOf(c.estado);
+    case "cambio":
+      return c.modificada_por?.at ?? null;
+  }
+}
+
+/**
+ * Ordena la lista por una columna. Se hace en el navegador: `GET /api/compras` devuelve la lista entera, sin paginar. Reglas:
+ * - los nulos van siempre al final, en los dos sentidos;
+ * - empate: por número de compra de menor a mayor (y por id), en los dos sentidos, para que el orden sea estable;
+ * - **Costo**: la lista no trae un monto en soles (ni tipo de cambio), así que no se mezclan monedas: primero las compras en soles y después
+ *   las en dólares (orden de `MONEDAS`, fijo en los dos sentidos) y, dentro de cada moneda, por el monto en el sentido elegido.
+ * Sin orden (`null`) devuelve una copia en el orden de la API.
+ */
+export function ordenarCompras(compras: readonly CompraApi[], orden: OrdenCompras | null): CompraApi[] {
+  if (orden === null) return [...compras];
+  const signo = orden.dir === "asc" ? 1 : -1;
+  const desempate = (a: CompraApi, b: CompraApi) => compararTexto(a.numero, b.numero) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return [...compras].sort((a, b) => {
+    const va = valorOrden(a, orden.clave);
+    const vb = valorOrden(b, orden.clave);
+    if (va === null || vb === null) return va === vb ? desempate(a, b) : va === null ? 1 : -1;
+    if (orden.clave === "costo" && a.moneda !== b.moneda) return MONEDAS.indexOf(a.moneda) - MONEDAS.indexOf(b.moneda);
+    return compararValor(va, vb) * signo || desempate(a, b);
+  });
+}
+
+/** Lo que muestra la tabla: el texto libre y el filtro de estado (en el navegador) y el orden elegido, sobre la lista que devolvió la API. */
+export function comprasVisibles(compras: readonly CompraApi[], p: Pick<ParametrosCompras, "q" | "estados" | "orden">): CompraApi[] {
+  return ordenarCompras(filtrarPorEstados(filtrarCompras(compras, p.q), p.estados), p.orden);
+}
 
 // ─── Estado y totales ───
 
 export type TonoEstado = "marca" | "exito" | "alerta" | "neutro";
+
+/** Tono de la insignia de cada estado (el texto sale de `ETIQUETA_ESTADO_COMPRA`): un estado nuevo en el catálogo obliga a darle tono aquí. */
+export const TONO_ESTADO_COMPRA: Record<EstadoCompra, TonoEstado> = { borrador: "neutro", confirmada: "marca", recibida: "exito", cancelada: "alerta" };
 
 export function estadoCompra(c: Pick<CompraApi, "estado" | "saldo_cerrado" | "lineas">): { texto: string; tono: TonoEstado } {
   if (c.saldo_cerrado) {
     const canceladas = c.lineas.reduce((a, l) => a + l.unidades_canceladas, 0);
     return { texto: `Recibida · saldo cancelado (${unidades(canceladas)} u)`, tono: "exito" };
   }
-  switch (c.estado) {
-    case "borrador":
-      return { texto: "Borrador", tono: "neutro" };
-    case "confirmada":
-      return { texto: "Confirmada", tono: "marca" };
-    case "recibida":
-      return { texto: "Recibida", tono: "exito" };
-    default:
-      return { texto: "Cancelada", tono: "alerta" };
-  }
+  return { texto: ETIQUETA_ESTADO_COMPRA[c.estado], tono: TONO_ESTADO_COMPRA[c.estado] };
 }
 
 export const textoCosto = (c: Pick<CompraApi, "moneda" | "totales">): string => dinero(c.moneda, c.totales.costo);

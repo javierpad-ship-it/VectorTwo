@@ -37,7 +37,19 @@ import { DialogoViajeCompra } from "@/components/compras/dialogo-viaje-compra";
 import { fechaLima } from "@/components/compras/formato";
 import { ImportarCompras } from "@/components/compras/importar-compras";
 import { ListaCompras } from "@/components/compras/lista-compras";
-import { consultaCompras, filtrarCompras, filtrosCompras, hayFiltrosCompras, leerParametrosCompras, textoConfirmarQuitar, type ParametrosCompras } from "@/components/compras/vista-compras";
+import {
+  alternarMasColumnas,
+  COLUMNAS_OCULTAS_COMPRAS,
+  comprasVisibles,
+  consultaCompras,
+  filtrosCompras,
+  hayFiltrosCompras,
+  leerParametrosCompras,
+  mostrarMasColumnas,
+  siguienteOrdenCompras,
+  textoConfirmarQuitar,
+  type ParametrosCompras,
+} from "@/components/compras/vista-compras";
 import { opcionesEmbarqueFiltro } from "@/components/compras/vista-agrupadores-compras";
 import { nodosDeArbol, opcionesArbol } from "@/components/compras/vista-flujo";
 
@@ -120,7 +132,9 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
     return q === "" ? pathname : `${pathname}?${q}`;
   };
 
-  const visibles = filtrarCompras(compras.datos, parametros.q);
+  // Texto libre, estados (si se eligen varios) y orden por columna se aplican aquí: la API devuelve la lista entera, sin paginar.
+  const visibles = comprasVisibles(compras.datos, parametros);
+  const verMasColumnas = mostrarMasColumnas(parametros);
   const datosFlujo = cabecera.datos?.datos ?? null;
   const errorCarga = compras.error ?? detalle.error ?? proveedores.error ?? cabecera.error ?? arbol.error ?? marcas.error ?? viajes.error ?? opcionesAgrupadores.error ?? captura.error;
   const limpiarErrores = () => {
@@ -458,14 +472,35 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
           embarques={opcionesEmbarque}
           onCambiar={cambiar}
         />
-        <p className="text-xs text-tinta-suave" aria-live="polite">
-          {plural(visibles.length, "compra", "compras")}
-          {visibles.length !== compras.datos.length ? ` de ${compras.datos.length}` : ""}
-          {compras.cargando && compras.datos.length > 0 ? " · actualizando…" : ""}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-tinta-suave" aria-live="polite">
+            {plural(visibles.length, "compra", "compras")}
+            {visibles.length !== compras.datos.length ? ` de ${compras.datos.length}` : ""}
+            {compras.cargando && compras.datos.length > 0 ? " · actualizando…" : ""}
+            {parametros.orden ? "" : " · clic en un encabezado para ordenar"}
+          </p>
+          <Button
+            variante="fantasma"
+            tamano="sm"
+            aria-pressed={verMasColumnas}
+            onClick={() => cambiar(alternarMasColumnas(parametros))}
+            title={verMasColumnas ? "Oculta la columna de quién creó la compra y su último cambio" : "Muestra quién creó cada compra y su último cambio"}
+          >
+            {verMasColumnas ? "Menos columnas" : `Más columnas (+${COLUMNAS_OCULTAS_COMPRAS.length})`}
+          </Button>
+        </div>
       </div>
 
-      <ListaCompras compras={visibles} enlace={(c) => href({ compra: c.id })} cargando={(compras.cargando || !viajeActivoListo) && compras.datos.length === 0} vacio={textoVacio} hoy={hoyFecha} />
+      <ListaCompras
+        compras={visibles}
+        enlace={(c) => href({ compra: c.id })}
+        cargando={(compras.cargando || !viajeActivoListo) && compras.datos.length === 0}
+        vacio={textoVacio}
+        hoy={hoyFecha}
+        orden={parametros.orden}
+        onOrdenar={(clave) => cambiar({ orden: siguienteOrdenCompras(parametros.orden, clave) })}
+        masColumnas={verMasColumnas}
+      />
     </div>
   );
 }

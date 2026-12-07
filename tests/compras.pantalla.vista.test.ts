@@ -330,10 +330,10 @@ describe("Compras: parámetros, estado y valores por defecto de Confirmar ingres
   it("la URL guarda la compra abierta, los filtros y el modo importar; el texto libre no viaja al servidor", () => {
     const q = `compra=${UUID}&estado=confirmada&proveedor=${UUID2}&origen=carga_inicial&por_confirmar=1&q=norte&importar=1`;
     const p = leerParametrosCompras(lector(q));
-    expect(p).toEqual({ ...PARAMETROS_COMPRAS_VACIOS, compra: UUID, estado: "confirmada", proveedor: UUID2, origen: "carga_inicial", porConfirmar: true, q: "norte", importar: true });
+    expect(p).toEqual({ ...PARAMETROS_COMPRAS_VACIOS, compra: UUID, estados: ["confirmada"], proveedor: UUID2, origen: "carga_inicial", porConfirmar: true, q: "norte", importar: true });
     expect(leerParametrosCompras(lector(consultaCompras(p)))).toEqual(p);
     expect(filtrosCompras(p)).toEqual({ estado: "confirmada", proveedor_id: UUID2, origen: "carga_inicial", por_confirmar: true });
-    expect(leerParametrosCompras(lector("compra=x&estado=otro&origen=z"))).toMatchObject({ compra: null, estado: null, origen: null });
+    expect(leerParametrosCompras(lector("compra=x&estado=otro&origen=z"))).toMatchObject({ compra: null, estados: [], origen: null });
   });
 
   it("mes de entrega, género, mundo, línea y marca viajan al servidor con los nombres de la API y vuelven de la URL", () => {
