@@ -26,7 +26,7 @@ import {
 } from "./filas";
 import { extenderDemanda, fueraDeRango, imi, peorSenal, vpm } from "./imi";
 import { ingresosDeFila, ingresosDeMarca, ingresosPorFila, type EntregaCandidata, type ParteSinFila, type RecibidaCandidata, type ResolverMarcas } from "./ingresos";
-import { LLEGADAS_VACIAS, type FilaParaLlegadas, type ResultadoLlegadas } from "./llegadas";
+import { llegadasVacias, type FilaParaLlegadas, type ResultadoLlegadas } from "./llegadas";
 import { esMia, type Combinacion } from "./mio";
 import { stockDelFlujo, ventaDeCadena, type StockMes } from "./stock";
 import { indexarReglas, proyectarFilaConSubflujos, subflujosDeFila, type MesProyectado, type ProyeccionFila, type SubflujoProyectado } from "./subflujo";
@@ -976,7 +976,7 @@ export type LlegadasDeFila = ResultadoLlegadas & { ocultas: boolean };
  * los posibles por mes y las llegadas. Sin `llegadas` (las pruebas del modelo), van vacías. Con `llegadas.ocultas` (comprador en una fila que no
  * es de sus GM, decisión 297) el alias `entregas` también va vacío, para que las dos partes de la respuesta no se contradigan.
  */
-export function aFilaDetalleApi(fila: FilaCalculada, res: ResultadoFlujo, nombres: NombresFlujo, llegadas: LlegadasDeFila = { ...LLEGADAS_VACIAS, ocultas: false }): FilaFlujoDetalleApi {
+export function aFilaDetalleApi(fila: FilaCalculada, res: ResultadoFlujo, nombres: NombresFlujo, llegadas: LlegadasDeFila = { ...llegadasVacias(), ocultas: false }): FilaFlujoDetalleApi {
   const base = aFilaFlujoApi(fila, nombres, res.k_prima, res.parametros);
   const entregas: EntregaDetalleApi[] = (llegadas.ocultas ? [] : fila.entregas).map((c) => ({
     compra_id: c.compra_id,

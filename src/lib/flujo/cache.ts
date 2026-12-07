@@ -89,6 +89,7 @@ export const contadores = {
   parametros: 0,
   stock: 0,
   stock_filas: 0,
+  agrupadores_llegadas: 0,
 };
 
 export type NombreContador = keyof typeof contadores;
@@ -114,6 +115,12 @@ export const cachesDeLectura = {
 /** El resultado completo por `huellaCalculoFlujo` (las dos últimas: el cálculo es lo más pesado en memoria). */
 export const cacheResultado = new CacheLectura<unknown>(2);
 
+/**
+ * Embarques, paquetes y asignaciones de la tabla de llegadas (08h T3b), por la huella del cálculo del flujo (`flujo_huella_base()` + mes + versión)
+ * MÁS el marcador de `compra_agrupador_eventos` (una fecha de embarque no toca ninguna compra). Una sola entrada.
+ */
+export const cacheAgrupadoresLlegadas = new CacheLectura<unknown>(1);
+
 /** Una lectura cacheada y tipada: `obtener(nombre, clave, producir)`. */
 export function lecturaCacheada<V>(nombre: keyof typeof cachesDeLectura, clave: string, producir: () => Promise<Salida<V>>): Promise<Salida<V>> {
   return (cachesDeLectura[nombre] as CacheLectura<V>).obtener(clave, producir);
@@ -123,6 +130,7 @@ export function lecturaCacheada<V>(nombre: keyof typeof cachesDeLectura, clave: 
 export function reiniciarCaches(): void {
   cacheStock.limpiar();
   cacheResultado.limpiar();
+  cacheAgrupadoresLlegadas.limpiar();
   for (const c of Object.values(cachesDeLectura)) c.limpiar();
   for (const k of Object.keys(contadores) as NombreContador[]) contadores[k] = 0;
 }

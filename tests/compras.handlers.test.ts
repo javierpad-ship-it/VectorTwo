@@ -77,6 +77,7 @@ import { DELETE as quitarRecepcion } from "@/app/api/compras/[id]/recepciones/[r
 import { GET as proveedores } from "@/app/api/compras/proveedores/route";
 import { POST as importar } from "@/app/api/compras/importar/route";
 import { contadores, reiniciarCaches } from "@/lib/flujo/cache";
+import { TOPE_COMPRAS_CANCELADAS_LLEGADAS } from "@/lib/flujo/consultas";
 import { reiniciarCacheCatalogo } from "@/lib/compras/servicio";
 import { payloadImportarCompra, previsualizarImportacionCompras } from "@/lib/compras/importar";
 import { cargarContextoBarrer } from "@/lib/marcas-barrer/servicio";
@@ -479,6 +480,98 @@ describe("GET /api/flujo/llegadas (T3b de 08h)", () => {
     expect(data.llegadas).toEqual([]);
     expect(data.entregas).toEqual([]);
     expect(data.historia).toEqual(planner.historia);
+  });
+
+  /** Una compra nueva copiada de C-000012 (Proveedor Norte, DENIM) con otro estado, otra línea y otras entregas. */
+  const clonarC12 = (n: number, o: { estado: string; linea?: Record<string, unknown>; entregas: [string, number][] }) => {
+    const id = `4c000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const linea = `3c000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    tablaDe("compras").push({ ...compraDe(C12), id, numero: `C-0009${String(n).padStart(2, "0")}`, estado: o.estado, confirmada_at: o.estado === "borrador" ? null : "2026-10-01T10:00:00.000Z", cancelada_at: o.estado === "cancelada" ? "2026-10-10T10:00:00.000Z" : null });
+    const base = tablaDe("compra_lineas").find((l) => l.compra_id === C12);
+    tablaDe("compra_lineas").push({ ...base, id: linea, compra_id: id, unidades: o.entregas.reduce((a, [, u]) => a + u, 0), unidades_recibidas: 0, unidades_canceladas: 0, ...o.linea });
+    o.entregas.forEach(([periodo, unidades], i) =>
+      tablaDe("compra_linea_entregas").push({ id: `5c000000-0000-4000-8000-${String(n * 10 + i).padStart(12, "0")}`, linea_id: linea, periodo: `${periodo}-01`, unidades, origen: "manual", activo: true })
+    );
+    return { id, numero: `C-0009${String(n).padStart(2, "0")}`, linea };
+  };
+  /** Un lote BETA confirmado sin reparto guardado: sus partes no tienen GML y van a «Sin fila». */
+  const sembrarLoteSinReparto = () =>
+    clonarC12(1, { estado: "confirmada", linea: { tipo: "barrer_marca", genero_mundo_linea_id: null, equivalencia_id: null, marca_id: MARCA_M8.beta, agrupacion_marca_id: null, alcance: { generos: [], mundos: [], lineas: [] } }, entregas: [["2026-11", 80]] });
+  const cero = (t: LlegadasApi["totales"]) => {
+    expect(Object.values(t.por_estado).every((x) => x === 0)).toBe(true);
+    expect([t.firme_pendiente, t.recibidas_sin_publicar, t.posibles, t.en_camino, t.por_confirmar]).toEqual([0, 0, 0, 0, 0]);
+    expect(t.fuera_horizonte).toEqual({ firmes: 0, posibles: 0 });
+    expect(t.sin_fila).toEqual({ firmes: 0, posibles: 0, lotes: 0 });
+  };
+
+  it("regresión: un comprador que pide un GM ajeno (grupo o fila) recibe llegadas vacías, filas_ocultas > 0 y todo en 0, también «Sin fila»", async () => {
+    sembrarLoteSinReparto();
+    comoComprador("comprador1");
+    for (const q of [`?grupo=linea:${NODO_M8.polo}`, `?gml_id=${NODO_M8.polo}&agrupacion_marca_id=${AGR_M8.premium}`, `?grupo=linea:${NODO_M8.polo}&incluir=recibidas,canceladas`]) {
+      const { r, cuerpo } = await leerLlegadasHttp(q);
+      expect(r.status, q).toBe(200);
+      expect(cuerpo.data.llegadas, q).toEqual([]);
+      expect(cuerpo.data.filas_incluidas, q).toBe(0);
+      expect(cuerpo.data.filas_ocultas, q).toBeGreaterThan(0);
+      cero(cuerpo.data.totales);
+      expect(cuerpo.data.cuadre).toEqual({ en_camino_totales: 0, por_confirmar_totales: 0, posibles_totales: 0, cuadra: true });
+    }
+  });
+
+  it("un lote sin GML: el comprador nunca lo ve; el planner sí, y con un grupo filtrado va rotulado «de toda la red»", async () => {
+    comoComprador("comprador1");
+    const antes = (await leerLlegadasHttp()).cuerpo.data.totales.sin_fila;
+    reiniciarCaches();
+    sembrarLoteSinReparto();
+    expect((await leerLlegadasHttp()).cuerpo.data.totales.sin_fila).toEqual(antes);
+    escenario.usuario = { rol: "planner", perfil: PERFILES.planner };
+    const todo = (await leerLlegadasHttp()).cuerpo.data.totales.sin_fila;
+    expect(todo.firmes).toBeGreaterThanOrEqual(80);
+    expect(todo.de_toda_la_red).toBeUndefined();
+    const grupo = (await leerLlegadasHttp(`?grupo=linea:${NODO_M8.polo}`)).cuerpo.data.totales.sin_fila;
+    expect(grupo.de_toda_la_red).toEqual({ firmes: 80, posibles: 0, lotes: 1 });
+    // un alcance que excluye el grupo lo saca
+    const linea = tablaDe("compra_lineas").find((l) => l.marca_id === MARCA_M8.beta && l.compra_id !== C12 && l.tipo === "barrer_marca" && l.genero_mundo_linea_id === null && String(l.id).startsWith("3c"));
+    if (!linea) throw new Error("falta el lote");
+    linea.alcance = { generos: ["00000000-0000-4000-8000-0000000000aa"] };
+    reiniciarCaches();
+    const fuera = (await leerLlegadasHttp(`?grupo=linea:${NODO_M8.polo}`)).cuerpo.data.totales.sin_fila;
+    expect(fuera.de_toda_la_red).toBeUndefined();
+  });
+
+  it("embarques, paquetes y asignaciones se leen una vez por huella (flujo + eventos de agrupadores), también desde el detalle", async () => {
+    await leerLlegadasHttp();
+    await leerLlegadasHttp(`?grupo=linea:${NODO_M8.polo}`);
+    await filaDetalle(get("/flujo/fila", `?gml_id=${NODO_M8.polo}&agrupacion_marca_id=${AGR_M8.premium}`));
+    expect(contadores.agrupadores_llegadas).toBe(1);
+    tablaDe("compra_agrupador_eventos").push({ id: "8c000000-0000-4000-8000-000000000001", accion: "cambiar_fecha", compras: [], created_at: "2026-10-15T14:00:00.000Z" });
+    await leerLlegadasHttp();
+    expect(contadores.agrupadores_llegadas).toBe(2);
+    await filaDetalle(get("/flujo/fila", `?gml_id=${NODO_M8.polo}&agrupacion_marca_id=${AGR_M8.premium}`));
+    expect(contadores.agrupadores_llegadas).toBe(2);
+  });
+
+  it("canceladas a pedido: lectura acotada a los GML pedidos y al horizonte", async () => {
+    const enHorizonte = clonarC12(2, { estado: "cancelada", entregas: [["2026-11", 120], ["2030-01", 50]] });
+    const denimQ = `?gml_id=${NODO_M8.urbano}&agrupacion_marca_id=${AGR_M8.reconocido}`;
+    const sin = (await leerLlegadasHttp(denimQ)).cuerpo.data;
+    expect(sin.llegadas.some((l) => l.estado === "cancelada")).toBe(false);
+    const con = (await leerLlegadasHttp(`${denimQ}&incluir=canceladas`)).cuerpo.data;
+    const canceladas = con.llegadas.filter((l) => l.numero === enHorizonte.numero);
+    expect(canceladas.map((l) => [l.estado, l.llegada_esperada, l.unidades])).toEqual([["cancelada", "2026-11", 120]]);
+    expect(con.canceladas_incompletas).toBeUndefined();
+    expect(con.totales.en_camino).toBe(sin.totales.en_camino);
+    // en otra fila (POLO) no aparece
+    const polo = (await leerLlegadasHttp(`?gml_id=${NODO_M8.polo}&agrupacion_marca_id=${AGR_M8.premium}&incluir=canceladas`)).cuerpo.data;
+    expect(polo.llegadas.some((l) => l.numero === enHorizonte.numero)).toBe(false);
+    // más canceladas que el tope: se leen las más recientes y la respuesta lo avisa
+    for (let i = 0; i < TOPE_COMPRAS_CANCELADAS_LLEGADAS; i++) {
+      tablaDe("compras").push({ ...compraDe(C12), id: `4d000000-0000-4000-8000-${String(i).padStart(12, "0")}`, numero: `C-08${String(i).padStart(4, "0")}`, estado: "cancelada", fecha_compra: "2026-01-01" });
+    }
+    reiniciarCaches();
+    const tope = (await leerLlegadasHttp(`${denimQ}&incluir=canceladas`)).cuerpo.data;
+    expect(tope.canceladas_incompletas).toBe(true);
+    expect(tope.llegadas.filter((l) => l.numero === enHorizonte.numero)).toHaveLength(1);
   });
 });
 

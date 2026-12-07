@@ -199,14 +199,7 @@ export const ESTADOS_LECTURA_FLUJO_CON_POSIBLES: readonly EstadoCompra[] = ["bor
 export async function leerRegistrosCompras(db: Db, opciones?: { estados?: readonly EstadoCompra[] }): Promise<{ data: RegistrosCompras | null; error: PostgrestError | null }> {
   const estados = [...(opciones?.estados ?? ESTADOS_LECTURA_FLUJO)];
   const [compras, proveedores, lineas, entregas, repartos, recepciones] = await Promise.all([
-    leerTodo<Pick<Tables<"compras">, "id" | "numero" | "proveedor_id" | "origen" | "estado" | "fecha_compra" | "moneda" | "cancelada_at" | "revision" | "numero_oc">>((d, h) =>
-      db
-        .from("compras")
-        .select("id, numero, proveedor_id, origen, estado, fecha_compra, moneda, cancelada_at, revision, numero_oc")
-        .in("estado", estados)
-        .order("id")
-        .range(d, h)
-    ),
+    leerTodo<CompraLeida>((d, h) => db.from("compras").select(COLUMNAS_COMPRA_FLUJO).in("estado", estados).order("id").range(d, h)),
     leerTodo<Pick<Tables<"proveedores">, "id" | "nombre">>((d, h) => db.from("proveedores").select("id, nombre").order("id").range(d, h)),
     leerTodo<Tables<"compra_lineas">>((d, h) => db.from("compra_lineas").select("*").eq("activo", true).order("id").range(d, h)),
     leerTodo<Tables<"compra_linea_entregas">>((d, h) => db.from("compra_linea_entregas").select("*").order("id").range(d, h)),
@@ -217,64 +210,12 @@ export async function leerRegistrosCompras(db: Db, opciones?: { estados?: readon
   if (fallo) return { data: null, error: fallo };
 
   const nombreProveedor = new Map(proveedores.data.map((p) => [p.id, p.nombre]));
-  const registrosCompra: CompraRegistro[] = compras.data.map((c) => ({
-    id: c.id,
-    numero: c.numero,
-    proveedor_id: c.proveedor_id,
-    proveedor_nombre: nombreProveedor.get(c.proveedor_id) ?? "—",
-    origen: elegir(ORIGENES_COMPRA, c.origen, "comprador"),
-    estado: elegir(ESTADOS_COMPRA, c.estado, "confirmada"),
-    fecha_compra: c.fecha_compra,
-    moneda: c.moneda === "USD" ? "USD" : "PEN",
-    cancelada_at: c.cancelada_at,
-    revision: c.revision,
-    numero_oc: c.numero_oc,
-  }));
+  const registrosCompra = compras.data.map((c) => aCompraRegistro(c, nombreProveedor));
   const idsCompra = new Set(registrosCompra.map((c) => c.id));
-
-  const registrosLinea: LineaRegistro[] = lineas.data
-    .filter((l) => idsCompra.has(l.compra_id))
-    .map((l) => {
-      const alcance = esObjeto(l.alcance) ? l.alcance : {};
-      const ids = (x: unknown): string[] | undefined => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : undefined);
-      return {
-        id: l.id,
-        compra_id: l.compra_id,
-        tipo: elegir(TIPOS_LINEA, l.tipo, "especifica"),
-        genero_mundo_linea_id: l.genero_mundo_linea_id,
-        equivalencia_id: l.equivalencia_id,
-        marca_id: l.marca_id,
-        agrupacion_marca_id: l.agrupacion_marca_id,
-        tallas: elegir(TALLAS_COMPRA, l.tallas, "ambas"),
-        unidades: l.unidades,
-        unidades_recibidas: l.unidades_recibidas,
-        unidades_canceladas: l.unidades_canceladas,
-        costo_unitario: l.costo_unitario === null ? null : Number(l.costo_unitario),
-        destino: elegir(DESTINOS_COMPRA, l.destino, "cd"),
-        tienda_id: l.tienda_id,
-        alcance: { generos: ids(alcance.generos), mundos: ids(alcance.mundos), lineas: ids(alcance.lineas) },
-        activo: l.activo,
-      };
-    });
+  const registrosLinea = lineas.data.filter((l) => idsCompra.has(l.compra_id)).map(aLineaRegistro);
   const idsLinea = new Set(registrosLinea.map((l) => l.id));
-
-  const registrosEntrega: EntregaRegistro[] = entregas.data
-    .filter((e) => idsLinea.has(e.linea_id))
-    .map((e) => ({ id: e.id, linea_id: e.linea_id, periodo: mesDe(e.periodo), unidades: e.unidades, origen: elegir(ORIGENES_ENTREGA, e.origen, "manual") }));
-  const registrosReparto: RepartoRegistro[] = repartos.data
-    .filter((r) => idsLinea.has(r.linea_id))
-    .map((r) => ({
-      linea_id: r.linea_id,
-      entrega_id: r.entrega_id,
-      marca_id: r.marca_id,
-      genero_mundo_linea_id: r.genero_mundo_linea_id,
-      equivalencia_id: r.equivalencia_id,
-      unidades: r.unidades,
-      reparto_id: r.reparto_id,
-      reparto_version: r.reparto_version,
-      temporada: r.temporada,
-      error_reparto_pp: r.error_reparto_pp === null ? null : Number(r.error_reparto_pp),
-    }));
+  const registrosEntrega = entregas.data.filter((e) => idsLinea.has(e.linea_id)).map(aEntregaRegistro);
+  const registrosReparto = repartos.data.filter((r) => idsLinea.has(r.linea_id)).map(aRepartoRegistro);
   const registrosRecepcion: RecepcionRegistro[] = recepciones.data
     .filter((r) => idsLinea.has(r.linea_id))
     .map((r) => ({
@@ -291,6 +232,196 @@ export async function leerRegistrosCompras(db: Db, opciones?: { estados?: readon
     }));
 
   return { data: { compras: registrosCompra, lineas: registrosLinea, entregas: registrosEntrega, repartos: registrosReparto, recepciones: registrosRecepcion }, error: null };
+}
+
+type CompraLeida = Pick<Tables<"compras">, "id" | "numero" | "proveedor_id" | "origen" | "estado" | "fecha_compra" | "moneda" | "cancelada_at" | "revision" | "numero_oc">;
+const COLUMNAS_COMPRA_FLUJO = "id, numero, proveedor_id, origen, estado, fecha_compra, moneda, cancelada_at, revision, numero_oc";
+
+function aCompraRegistro(c: CompraLeida, nombreProveedor: ReadonlyMap<string, string>): CompraRegistro {
+  return {
+    id: c.id,
+    numero: c.numero,
+    proveedor_id: c.proveedor_id,
+    proveedor_nombre: nombreProveedor.get(c.proveedor_id) ?? "—",
+    origen: elegir(ORIGENES_COMPRA, c.origen, "comprador"),
+    estado: elegir(ESTADOS_COMPRA, c.estado, "confirmada"),
+    fecha_compra: c.fecha_compra,
+    moneda: c.moneda === "USD" ? "USD" : "PEN",
+    cancelada_at: c.cancelada_at,
+    revision: c.revision,
+    numero_oc: c.numero_oc,
+  };
+}
+
+function aLineaRegistro(l: Tables<"compra_lineas">): LineaRegistro {
+  const alcance = esObjeto(l.alcance) ? l.alcance : {};
+  const ids = (x: unknown): string[] | undefined => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : undefined);
+  return {
+    id: l.id,
+    compra_id: l.compra_id,
+    tipo: elegir(TIPOS_LINEA, l.tipo, "especifica"),
+    genero_mundo_linea_id: l.genero_mundo_linea_id,
+    equivalencia_id: l.equivalencia_id,
+    marca_id: l.marca_id,
+    agrupacion_marca_id: l.agrupacion_marca_id,
+    tallas: elegir(TALLAS_COMPRA, l.tallas, "ambas"),
+    unidades: l.unidades,
+    unidades_recibidas: l.unidades_recibidas,
+    unidades_canceladas: l.unidades_canceladas,
+    costo_unitario: l.costo_unitario === null ? null : Number(l.costo_unitario),
+    destino: elegir(DESTINOS_COMPRA, l.destino, "cd"),
+    tienda_id: l.tienda_id,
+    alcance: { generos: ids(alcance.generos), mundos: ids(alcance.mundos), lineas: ids(alcance.lineas) },
+    activo: l.activo,
+  };
+}
+
+const aEntregaRegistro = (e: Tables<"compra_linea_entregas">): EntregaRegistro => ({
+  id: e.id,
+  linea_id: e.linea_id,
+  periodo: mesDe(e.periodo),
+  unidades: e.unidades,
+  origen: elegir(ORIGENES_ENTREGA, e.origen, "manual"),
+});
+
+const aRepartoRegistro = (r: Tables<"compra_linea_repartos">): RepartoRegistro => ({
+  linea_id: r.linea_id,
+  entrega_id: r.entrega_id,
+  marca_id: r.marca_id,
+  genero_mundo_linea_id: r.genero_mundo_linea_id,
+  equivalencia_id: r.equivalencia_id,
+  unidades: r.unidades,
+  reparto_id: r.reparto_id,
+  reparto_version: r.reparto_version,
+  temporada: r.temporada,
+  error_reparto_pp: r.error_reparto_pp === null ? null : Number(r.error_reparto_pp),
+});
+
+// ─── Compras canceladas para la tabla de llegadas (SOLO LECTURA; 08h T3b, a pedido) ───
+
+/** Cuántas compras canceladas lee como máximo la tabla de llegadas (las más recientes por fecha de compra); más allá, `truncado`. */
+export const TOPE_COMPRAS_CANCELADAS_LLEGADAS = 200;
+/** Ids por petición en un `in(...)` (la URL de PostgREST tiene un largo máximo). */
+const LOTE_IN = 100;
+
+const enLotes = <T>(xs: readonly T[]): T[][] => {
+  const salida: T[][] = [];
+  for (let i = 0; i < xs.length; i += LOTE_IN) salida.push(xs.slice(i, i + LOTE_IN));
+  return salida;
+};
+
+/** `leerTodo` sobre varios lotes de ids, en serie (cada lote paginado). */
+async function leerPorLotes<T>(ids: readonly string[], pagina: (lote: string[], desde: number, hasta: number) => PromiseLike<{ data: T[] | null; error: PostgrestError | null }>): Promise<{ data: T[]; error: PostgrestError | null }> {
+  const todo: T[] = [];
+  for (const lote of enLotes(ids)) {
+    const r = await leerTodo<T>((d, h) => pagina(lote, d, h));
+    if (r.error) return { data: todo, error: r.error };
+    todo.push(...r.data);
+  }
+  return { data: todo, error: null };
+}
+
+/**
+ * La segunda lectura de 08h §2.10 para mostrar canceladas (y desestimadas) en la tabla de llegadas, ACOTADA a las filas pedidas y al horizonte:
+ *   1. las compras `cancelada`, como mucho `TOPE_COMPRAS_CANCELADAS_LLEGADAS` (las más recientes; `truncado` si había más);
+ *   2. sus líneas activas: las específicas solo de los GML pedidos (si son ≤ 100; si no, todas y se filtran por fila después) y las de lote
+ *      (sin GML) que tengan algún reparto en esos GML;
+ *   3. de esas líneas, solo las entregas con mes en `desde … hasta` (el horizonte);
+ *   4. los repartos COMPLETOS de las líneas de lote que quedan (el reparto de una entrega es proporcional entre todos sus GML).
+ * Sin recepciones (se muestra lo programado) y con `unidades_canceladas` en 0. Orden estable por `id` en cada lectura.
+ */
+export async function leerCanceladasParaLlegadas(
+  db: Db,
+  o: { desde: string; hasta: string; gml_ids: readonly string[] },
+): Promise<{ data: { registros: RegistrosCompras; truncado: boolean } | null; error: PostgrestError | null }> {
+  const vacio: RegistrosCompras = { compras: [], lineas: [], entregas: [], repartos: [], recepciones: [] };
+  if (o.gml_ids.length === 0) return { data: { registros: vacio, truncado: false }, error: null };
+  const compras = await db
+    .from("compras")
+    .select(COLUMNAS_COMPRA_FLUJO)
+    .eq("estado", "cancelada")
+    .order("fecha_compra", { ascending: false })
+    .order("id")
+    .range(0, TOPE_COMPRAS_CANCELADAS_LLEGADAS);
+  if (compras.error) return { data: null, error: compras.error };
+  const filasCompra = (compras.data ?? []) as CompraLeida[];
+  const truncado = filasCompra.length > TOPE_COMPRAS_CANCELADAS_LLEGADAS;
+  const elegidas = filasCompra.slice(0, TOPE_COMPRAS_CANCELADAS_LLEGADAS);
+  if (elegidas.length === 0) return { data: { registros: vacio, truncado }, error: null };
+  const idsCompra = elegidas.map((c) => c.id);
+  const gmls = new Set(o.gml_ids);
+  const filtrarGml = o.gml_ids.length <= LOTE_IN;
+
+  const [especificas, deLote] = await Promise.all([
+    leerPorLotes<Tables<"compra_lineas">>(idsCompra, (lote, d, h) => {
+      const q = db.from("compra_lineas").select("*").in("compra_id", lote).eq("activo", true).not("genero_mundo_linea_id", "is", null);
+      return (filtrarGml ? q.in("genero_mundo_linea_id", [...gmls]) : q).order("id").range(d, h);
+    }),
+    leerPorLotes<Tables<"compra_lineas">>(idsCompra, (lote, d, h) =>
+      db.from("compra_lineas").select("*").in("compra_id", lote).eq("activo", true).is("genero_mundo_linea_id", null).order("id").range(d, h)
+    ),
+  ]);
+  const falloLineas = especificas.error ?? deLote.error;
+  if (falloLineas) return { data: null, error: falloLineas };
+  const repartos = await leerPorLotes<Tables<"compra_linea_repartos">>(
+    deLote.data.map((l) => l.id),
+    (lote, d, h) => db.from("compra_linea_repartos").select("*").in("linea_id", lote).order("id").range(d, h)
+  );
+  if (repartos.error) return { data: null, error: repartos.error };
+  const loteConGml = new Set(repartos.data.filter((r) => r.genero_mundo_linea_id !== null && gmls.has(r.genero_mundo_linea_id)).map((r) => r.linea_id));
+  const lineas = [...especificas.data.filter((l) => l.genero_mundo_linea_id !== null && gmls.has(l.genero_mundo_linea_id)), ...deLote.data.filter((l) => loteConGml.has(l.id))];
+
+  const entregas = await leerPorLotes<Tables<"compra_linea_entregas">>(
+    lineas.map((l) => l.id),
+    (lote, d, h) =>
+      db.from("compra_linea_entregas").select("*").in("linea_id", lote).gte("periodo", `${o.desde}-01`).lte("periodo", `${o.hasta}-01`).order("id").range(d, h)
+  );
+  if (entregas.error) return { data: null, error: entregas.error };
+  const conEntrega = new Set(entregas.data.map((e) => e.linea_id));
+  const lineasFinales = lineas.filter((l) => conEntrega.has(l.id));
+  const idsLinea = new Set(lineasFinales.map((l) => l.id));
+  const idsCompraFinal = new Set(lineasFinales.map((l) => l.compra_id));
+  const comprasFinales = elegidas.filter((c) => idsCompraFinal.has(c.id));
+
+  const idsProveedor = [...new Set(comprasFinales.map((c) => c.proveedor_id))];
+  const proveedores = await leerPorLotes<Pick<Tables<"proveedores">, "id" | "nombre">>(idsProveedor, (lote, d, h) =>
+    db.from("proveedores").select("id, nombre").in("id", lote).order("id").range(d, h)
+  );
+  if (proveedores.error) return { data: null, error: proveedores.error };
+  const nombreProveedor = new Map(proveedores.data.map((p) => [p.id, p.nombre]));
+
+  return {
+    data: {
+      registros: {
+        compras: comprasFinales.map((c) => aCompraRegistro(c, nombreProveedor)),
+        lineas: lineasFinales.map((l) => ({ ...aLineaRegistro(l), unidades_recibidas: 0, unidades_canceladas: 0 })),
+        entregas: entregas.data.map(aEntregaRegistro),
+        repartos: repartos.data.filter((r) => idsLinea.has(r.linea_id)).map(aRepartoRegistro),
+        recepciones: [],
+      },
+      truncado,
+    },
+    error: null,
+  };
+}
+
+// ─── Marcador de los agrupadores (para la caché de las llegadas) ───
+
+/**
+ * Marcador barato de cambios en embarques, paquetes y asignaciones: `compra_agrupador_eventos` es de solo inserción y toda función que escribe
+ * agrupadores deja ahí su evento (0049–0051). Cuenta y último evento, en una sola petición. `flujo_huella_base()` no lo mira (una fecha de
+ * embarque no cambia ninguna compra), así que la caché de las llegadas combina las dos huellas.
+ */
+export async function leerMarcaAgrupadores(db: Db): Promise<{ data: string | null; error: PostgrestError | null }> {
+  const r = await db
+    .from("compra_agrupador_eventos")
+    .select("id, created_at", { count: "exact" })
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(0, 0);
+  if (r.error) return { data: null, error: r.error };
+  const ultimo = (r.data ?? [])[0];
+  return { data: `${r.count ?? "?"}|${ultimo?.created_at ?? ""}|${ultimo?.id ?? ""}`, error: null };
 }
 
 // ─── Embarques, paquetes y asignaciones (SOLO LECTURA; 08h T3b, llegadas) ───

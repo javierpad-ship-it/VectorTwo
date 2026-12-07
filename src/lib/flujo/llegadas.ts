@@ -93,8 +93,11 @@ export type EntradaLlegadas = {
   /** Las líneas, entregas y recepciones de las compras de las filas (para partir por embarque). */
   registros: { lineas: readonly LineaRegistro[]; entregas: readonly EntregaRegistro[]; recepciones: readonly RecepcionRegistro[] };
   agrupadores: AgrupadoresParaLlegadas;
-  /** Partes pendientes sin fila (firmes y posibles) del alcance: no entran en ninguna fila ni en el cuadre. */
-  sin_fila: readonly (ParteSinFila & { firme: boolean })[];
+  /**
+   * Partes pendientes sin fila (firmes y posibles) del alcance: no entran en ninguna fila ni en el cuadre. `de_toda_la_red`: un lote sin GML que
+   * no se pudo acotar al filtro pedido (ver `sinFilaEnAlcance`); se cuenta igual y se rotula aparte.
+   */
+  sin_fila: readonly ParteSinFilaLlegadas[];
   incluir: { recibidas: boolean; canceladas: boolean };
   nombres: NombresLlegadas;
 };
@@ -272,7 +275,46 @@ const totalesVacios = (): TotalesLlegadasApi => ({
 });
 
 /** Totales y cuadre vacíos (una fila oculta para el comprador, o sin llegadas). */
-export const LLEGADAS_VACIAS: ResultadoLlegadas = { llegadas: [], totales: totalesVacios(), cuadre: { en_camino_totales: 0, por_confirmar_totales: 0, posibles_totales: 0, cuadra: true } };
+export const llegadasVacias = (): ResultadoLlegadas => ({ llegadas: [], totales: totalesVacios(), cuadre: { en_camino_totales: 0, por_confirmar_totales: 0, posibles_totales: 0, cuadra: true } });
+
+// ─── Sin fila: qué partes entran según quién pregunta y qué filtró ───
+
+export type ParteSinFilaLlegadas = ParteSinFila & { firme: boolean; de_toda_la_red?: boolean };
+
+/** Lo que se sabe del lote de una parte sin GML: el alcance guardado de su línea (`barrer_marca`; vacío = toda la red). */
+export type AlcanceLote = { generos?: readonly string[]; mundos?: readonly string[]; lineas?: readonly string[] };
+
+/** El filtro de nodo pedido (árbol de la lista y/o `grupo`), ya reducido a ids de género, mundo y línea. Vacío = sin filtro. */
+export type FiltroNodoLlegadas = { genero_id?: string; mundo_id?: string; linea_id?: string };
+
+/**
+ * Si una parte SIN GML (un lote sin reparto guardado) entra en la sección «Sin fila» y cómo (hallazgos de qa y seguridad sobre 3ef1344):
+ *   - quien ve solo sus GM (`veSoloSusGmEnLlegadas`, el comprador): NUNCA. Un lote sin reparto no tiene GM, así que no se puede afirmar que
+ *     sea suyo; antes se contaba en cualquier grupo y le mostraba unidades de otros GM (decisión 297).
+ *   - los demás, sin filtro de nodo: entra (es la vista de toda la red).
+ *   - los demás, con filtro de nodo: entra si el alcance del lote lo admite. Si el alcance nombra géneros, mundos o líneas y alguno excluye al
+ *     filtro, el lote no puede caer ahí y no entra. Si el alcance no restringe lo filtrado, no se sabe dónde caerá: entra rotulado
+ *     «de toda la red» (`de_toda_la_red`), para no esconder unidades por llegar pero sin sumarlas como propias del grupo sin avisar.
+ * Devuelve `null` si no entra.
+ */
+export function sinFilaEnAlcance(
+  alcance: AlcanceLote | null,
+  filtro: FiltroNodoLlegadas,
+  veSoloSusGm: boolean,
+): { de_toda_la_red: boolean } | null {
+  if (veSoloSusGm) return null;
+  const pares: [string | undefined, readonly string[] | undefined][] = [
+    [filtro.genero_id, alcance?.generos],
+    [filtro.mundo_id, alcance?.mundos],
+    [filtro.linea_id, alcance?.lineas],
+  ];
+  const filtrado = pares.filter(([f]) => f !== undefined);
+  if (filtrado.length === 0) return { de_toda_la_red: false };
+  for (const [f, lista] of filtrado) if (lista && lista.length > 0 && !lista.includes(f as string)) return null;
+  // El alcance admite el filtro; solo es «del grupo» con certeza si lo nombra en TODOS los niveles filtrados.
+  const nombrado = filtrado.every(([f, lista]) => lista !== undefined && lista.length > 0 && lista.includes(f as string));
+  return { de_toda_la_red: !nombrado };
+}
 
 /** Mes de ingreso con que el flujo ubica una entrega pendiente: la vencida, en `k'+1` (ingresos.ts). */
 const mesDeIngreso = (periodo: Mes, kPrima: Mes): Mes => (periodo <= kPrima ? sumarMes(kPrima, 1) : periodo);
@@ -423,12 +465,20 @@ export function armarLlegadas(e: EntradaLlegadas): ResultadoLlegadas {
 
   // Sin fila: aparte, solo totales.
   const lotes = new Set<string>();
+  const lotesRed = new Set<string>();
+  const red = { firmes: 0, posibles: 0, lotes: 0 };
   for (const p of e.sin_fila) {
     if (p.firme) totales.sin_fila.firmes += p.unidades;
     else totales.sin_fila.posibles += p.unidades;
     lotes.add(p.linea_id);
+    if (p.de_toda_la_red) {
+      if (p.firme) red.firmes += p.unidades;
+      else red.posibles += p.unidades;
+      lotesRed.add(p.linea_id);
+    }
   }
   totales.sin_fila.lotes = lotes.size;
+  if (lotesRed.size > 0) totales.sin_fila.de_toda_la_red = { ...red, lotes: lotesRed.size };
 
   totales.en_camino = totales.firme_pendiente + totales.recibidas_sin_publicar;
   const llegadas = ordenarLlegadas([...porId.values()]);

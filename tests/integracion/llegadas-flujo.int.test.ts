@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Database } from "@/lib/supabase/database.types";
 import { HAY_BASE, abrirConTransaccion, asignarEntrega, cerrarConRollback, sembrarBase, sembrarCompra, sembrarEmbarque, type Base } from "./ayudas";
 import { clienteSupabasePg, conexion } from "./cliente-pg";
-import { ESTADOS_LECTURA_FLUJO_CON_POSIBLES, leerAgrupadoresParaLlegadas, leerRegistrosCompras } from "@/lib/flujo/consultas";
+import { ESTADOS_LECTURA_FLUJO_CON_POSIBLES, leerAgrupadoresParaLlegadas, leerCanceladasParaLlegadas, leerMarcaAgrupadores, leerRegistrosCompras } from "@/lib/flujo/consultas";
 import { estadoLlegada, partesDeLinea, type AsignacionParaLlegadas } from "@/lib/flujo/llegadas";
 
 /**
@@ -76,5 +76,25 @@ describe.skipIf(!HAY_BASE)("08h T3b · lecturas de llegadas contra Postgres", ()
     expect(estadoLlegada({ estado_compra: "confirmada", pendiente: 60, vencida: false, embarque: emb, hoy: "2026-11-01" })).toBe(emb.estado === "planificado" ? "embarque_planificado" : "en_transito");
     expect(estadoLlegada({ estado_compra: "confirmada", pendiente: 60, vencida: false, embarque: emb, hoy: "2026-11-16" })).toBe("retrasado");
     expect(estadoLlegada({ estado_compra: "borrador", pendiente: 70, vencida: false, embarque: null, hoy: "2026-11-01" })).toBe("borrador");
+  });
+
+  it("las canceladas se leen acotadas al GML y al horizonte; el marcador de agrupadores cambia con un embarque nuevo", async () => {
+    const marcaAntes = await leerMarcaAgrupadores(db());
+    expect(marcaAntes.error).toBeNull();
+    const cancelada = await sembrarCompra(c, b, { n: 3, referencia: "IT-LLEG-C", estado: "cancelada", canceladaAt: true, unidades: 40, periodo: "2026-11-01" });
+    const fuera = await sembrarCompra(c, b, { n: 4, referencia: "IT-LLEG-C2", estado: "cancelada", canceladaAt: true, unidades: 30, periodo: "2031-01-01" });
+    const r = await leerCanceladasParaLlegadas(db(), { desde: "2026-10", hasta: "2027-09", gml_ids: [b.gml] });
+    expect(r.error).toBeNull();
+    const ids = new Set(r.data?.registros.compras.map((x) => x.id));
+    expect(ids.has(cancelada.compra)).toBe(true);
+    expect(ids.has(fuera.compra)).toBe(false);
+    expect(r.data?.registros.entregas.filter((e) => e.linea_id === cancelada.linea).map((e) => [e.periodo, e.unidades])).toEqual([["2026-11", 40]]);
+    expect(r.data?.registros.recepciones).toEqual([]);
+    const otroGml = await leerCanceladasParaLlegadas(db(), { desde: "2026-10", hasta: "2027-09", gml_ids: ["00000000-0000-4000-8000-0000000000aa"] });
+    expect(otroGml.data?.registros.compras.some((x) => x.id === cancelada.compra)).toBe(false);
+
+    await sembrarEmbarque(c, b, "IT LLEGADAS MARCA", "2026-12-01");
+    const marcaDespues = await leerMarcaAgrupadores(db());
+    expect(marcaDespues.data).not.toBe(marcaAntes.data);
   });
 });

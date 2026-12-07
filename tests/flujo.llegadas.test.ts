@@ -6,7 +6,9 @@ import {
   compararLlegadas,
   estadoLlegada,
   filasVisiblesPorRol,
+  llegadasVacias,
   partesDeLinea,
+  sinFilaEnAlcance,
   repartirEnPartes,
   type AgrupadoresParaLlegadas,
   type AsignacionParaLlegadas,
@@ -532,5 +534,62 @@ describe("orden por defecto: fecha de llegada ascendente, luego el orden del rec
     expect(llegadas[0].fecha_llegada <= llegadas[llegadas.length - 1].fecha_llegada).toBe(true);
     // ids únicos
     expect(new Set(llegadas.map((x) => x.id)).size).toBe(llegadas.length);
+  });
+});
+
+describe("sin fila: lotes sin GML según quién pregunta y qué filtró (hallazgos de qa y seguridad)", () => {
+  const G = "g-1";
+  const M = "m-1";
+  const L = "l-1";
+
+  it("quien ve solo sus GM (comprador) nunca recibe un lote sin GML, con o sin filtro y con cualquier alcance", () => {
+    for (const filtro of [{}, { genero_id: G }, { genero_id: G, mundo_id: M, linea_id: L }]) {
+      for (const alcance of [null, {}, { generos: [G] }]) expect(sinFilaEnAlcance(alcance, filtro, true)).toBeNull();
+    }
+  });
+
+  it("sin filtro de nodo entra sin rótulo; con filtro, el alcance decide: excluye, lo nombra o no se sabe («de toda la red»)", () => {
+    expect(sinFilaEnAlcance(null, {}, false)).toEqual({ de_toda_la_red: false });
+    expect(sinFilaEnAlcance({ generos: ["otro"] }, { genero_id: G }, false)).toBeNull();
+    expect(sinFilaEnAlcance({ generos: [G], mundos: ["otro"] }, { genero_id: G, mundo_id: M }, false)).toBeNull();
+    expect(sinFilaEnAlcance({ generos: [G, "otro"] }, { genero_id: G }, false)).toEqual({ de_toda_la_red: false });
+    expect(sinFilaEnAlcance({ generos: [G], mundos: [M] }, { genero_id: G, mundo_id: M }, false)).toEqual({ de_toda_la_red: false });
+    // el alcance admite el filtro pero no lo nombra en todos los niveles: no se sabe si cae en el grupo
+    expect(sinFilaEnAlcance(null, { genero_id: G }, false)).toEqual({ de_toda_la_red: true });
+    expect(sinFilaEnAlcance({ generos: [G] }, { genero_id: G, mundo_id: M }, false)).toEqual({ de_toda_la_red: true });
+  });
+
+  it("los totales separan lo «de toda la red» (incluido en firmes, posibles y lotes) y no lo emiten si no hay", () => {
+    const parte = (linea: string, unidades: number, firme: boolean, red: boolean) => ({
+      compra_id: "c",
+      compra_numero: "C-1",
+      linea_id: linea,
+      entrega_id: `e-${linea}`,
+      periodo: "2026-11",
+      unidades,
+      motivo: "sin_reparto" as const,
+      gml_id: null,
+      firme,
+      de_toda_la_red: red,
+    });
+    const base = { k_prima: K_PRIMA, hasta: "2027-03", hoy: "2026-10-15", filas: [], registros: { lineas: [], entregas: [], recepciones: [] }, agrupadores: { embarques: [], paquetes: [], asignaciones: [] }, incluir: { recibidas: false, canceladas: false }, nombres: NOMBRES };
+    const con = armarLlegadas({ ...base, sin_fila: [parte("a", 40, true, true), parte("b", 25, false, true), parte("c", 10, true, false)] });
+    expect(con.totales.sin_fila).toEqual({ firmes: 50, posibles: 25, lotes: 3, de_toda_la_red: { firmes: 40, posibles: 25, lotes: 2 } });
+    const sin = armarLlegadas({ ...base, sin_fila: [parte("c", 10, true, false)] });
+    expect(sin.totales.sin_fila).toEqual({ firmes: 10, posibles: 0, lotes: 1 });
+  });
+});
+
+describe("llegadasVacias: un objeto nuevo en cada llamada (hallazgo de qa: el vacío compartido se podía mutar)", () => {
+  it("mutar uno no cambia el siguiente", () => {
+    const a = llegadasVacias();
+    a.totales.por_estado.borrador = 99;
+    a.totales.sin_fila.firmes = 5;
+    a.llegadas.push({} as LlegadaApi);
+    const b = llegadasVacias();
+    expect(b.llegadas).toEqual([]);
+    expect(b.totales.por_estado.borrador).toBe(0);
+    expect(b.totales.sin_fila).toEqual({ firmes: 0, posibles: 0, lotes: 0 });
+    expect(b.cuadre).toEqual({ en_camino_totales: 0, por_confirmar_totales: 0, posibles_totales: 0, cuadra: true });
   });
 });

@@ -445,8 +445,20 @@ export type TotalesLlegadasApi = {
   /** Ingresan después de `horizonte.hasta`: aparte, fuera del cuadre. */
   fuera_horizonte: { firmes: number; posibles: number };
   /** Partes pendientes de un lote sin reparto guardado o de una marca sin agrupación: sin fila ni GML, fuera del cuadre. `lotes` = líneas distintas. */
-  sin_fila: { firmes: number; posibles: number; lotes: number };
+  sin_fila: {
+    firmes: number;
+    posibles: number;
+    lotes: number;
+    /**
+     * La parte de lo anterior (ya incluida en `firmes`, `posibles` y `lotes`) que son lotes sin GML que no se pudieron acotar al grupo o filtro
+     * pedido: se muestran rotulados `ETIQUETA_SIN_FILA_RED`. Ausente si no hay. Nunca llega a un comprador (para él, los lotes sin GML son 0).
+     */
+    de_toda_la_red?: { firmes: number; posibles: number; lotes: number };
+  };
 };
+
+/** Rótulo de los lotes sin GML que no se pudieron acotar al filtro (`sin_fila.de_toda_la_red`). */
+export const ETIQUETA_SIN_FILA_RED = "de toda la red";
 
 /** Cuadre R-21 contra los totales del flujo de las MISMAS filas (las visibles para quien pregunta). */
 export type CuadreLlegadasApi = {
@@ -477,6 +489,11 @@ export type LlegadasApi = {
   llegadas: LlegadaApi[];
   totales: TotalesLlegadasApi;
   cuadre: CuadreLlegadasApi;
+  /**
+   * Solo con `incluir=canceladas|desestimadas`: `true` si había más compras canceladas que el tope de lectura (`TOPE_COMPRAS_CANCELADAS_LLEGADAS`,
+   * las más recientes por fecha de compra) y alguna podría faltar. Ausente si no.
+   */
+  canceladas_incompletas?: true;
 };
 
 // ─── Huecos ───

@@ -1,13 +1,24 @@
 import "server-only";
 import { veSoloSusGmEnLlegadas, type Rol } from "@/lib/auth/roles";
-import type { CompraRegistro, Mes } from "@/lib/compras/tipos";
+import type { CompraRegistro } from "@/lib/compras/tipos";
 import { falla, fallaDb, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { hoyLima } from "@/lib/tiendas/estado";
-import { leerAgrupadoresParaLlegadas, leerRegistrosCompras } from "./consultas";
+import { cacheAgrupadoresLlegadas, contar, type CacheLectura } from "./cache";
+import { leerAgrupadoresParaLlegadas, leerCanceladasParaLlegadas, leerMarcaAgrupadores } from "./consultas";
 import type { FilaQuery, GrupoLlegadas, LlegadasQuery } from "./esquemas";
 import { claveDeFila, type ClaveFila } from "./filas";
 import { ingresosPorFila, type EntregaCandidata } from "./ingresos";
-import { armarLlegadas, filasVisiblesPorRol, LLEGADAS_VACIAS, type AgrupadoresParaLlegadas, type EntradaLlegadas, type NombresLlegadas } from "./llegadas";
+import {
+  armarLlegadas,
+  filasVisiblesPorRol,
+  llegadasVacias,
+  sinFilaEnAlcance,
+  type AgrupadoresParaLlegadas,
+  type EntradaLlegadas,
+  type FiltroNodoLlegadas,
+  type NombresLlegadas,
+  type ParteSinFilaLlegadas,
+} from "./llegadas";
 import { aFilaDetalleApi, filaParaLlegadas, rutaDe, type RegistrosCompras } from "./modelo";
 import { combinacionesDe, conMia, conRevisionDeFila, esDelNodo, obtenerFlujo, ordenarFilas, pasaArbol, pasaSolo, respuestaDeErrorFlujo, type FlujoCalculado } from "./servicio";
 import type { FilaFlujoDetalleApi, LlegadasApi } from "./tipos-api";
@@ -54,16 +65,39 @@ function enGrupo(f: FlujoCalculado, gmlId: string, grupo: GrupoLlegadas): boolea
 }
 
 /**
- * Las entregas de compras CANCELADAS de las filas pedidas (solo con `incluir`), como las posibles: con la misma `ingresosPorFila`, sobre una
- * lectura aparte acotada al horizonte (mes de la entrega en `k'+1 … H`). Se leen como si nada se hubiera recibido ni cancelado (lo programado
- * es lo que se esperaba). Devuelve también los registros, para partir esas entregas por embarque.
+ * Embarques, paquetes y asignaciones, cacheados (hallazgo de seguridad y qa sobre 3ef1344: se leían enteros en cada petición, también al abrir
+ * una fila). Clave: la huella del cálculo del flujo (la de `obtenerFlujo`, de `flujo_huella_base()`) más el marcador de los eventos de
+ * agrupadores, que sí cambia con una fecha de embarque o una asignación aunque ninguna compra cambie. Single-flight; un fallo no se guarda.
  */
-async function canceladasDe(d: Db, f: FlujoCalculado, claves: ReadonlySet<string>): Promise<Salida<{ porFila: Map<string, EntregaCandidata[]>; registros: RegistrosCompras }>> {
-  const r = await leerRegistrosCompras(d, { estados: ["cancelada"] });
+async function agrupadoresDe(d: Db, f: FlujoCalculado): Promise<Salida<AgrupadoresParaLlegadas>> {
+  const marca = await leerMarcaAgrupadores(d);
+  if (marca.error || marca.data === null) return fallaDb(marca.error as NonNullable<typeof marca.error>, "flujo: leer el marcador de los embarques");
+  return (cacheAgrupadoresLlegadas as CacheLectura<AgrupadoresParaLlegadas>).obtener(`${f.huella}|${marca.data}`, async () => {
+    contar("agrupadores_llegadas");
+    const r = await leerAgrupadoresParaLlegadas(d);
+    if (r.error || !r.data) return fallaDb(r.error as NonNullable<typeof r.error>, "flujo: leer los embarques de las llegadas");
+    return listo(r.data);
+  });
+}
+
+const SIN_AGRUPADORES: AgrupadoresParaLlegadas = { embarques: [], paquetes: [], asignaciones: [] };
+
+/**
+ * Las entregas de compras CANCELADAS de las filas pedidas (solo con `incluir`), como las posibles: con la misma `ingresosPorFila`, sobre la
+ * lectura acotada de `leerCanceladasParaLlegadas` (los GML de las filas, las entregas con mes en `k'+1 … H` y un tope de compras). Se leen
+ * como si nada se hubiera recibido ni cancelado (lo programado es lo que se esperaba). Devuelve también los registros, para partir esas
+ * entregas por embarque, y si la lectura llegó al tope.
+ */
+async function canceladasDe(
+  d: Db,
+  f: FlujoCalculado,
+  filas: readonly { clave: string; gml_id: string }[],
+): Promise<Salida<{ porFila: Map<string, EntregaCandidata[]>; registros: RegistrosCompras; truncado: boolean }>> {
+  const { desde, hasta } = f.resultado.horizonte;
+  const r = await leerCanceladasParaLlegadas(d, { desde, hasta, gml_ids: [...new Set(filas.map((x) => x.gml_id))] });
   if (r.error || !r.data) return fallaDb(r.error as NonNullable<typeof r.error>, "flujo: leer las compras canceladas");
-  const registros: RegistrosCompras = { ...r.data, lineas: r.data.lineas.map((l) => ({ ...l, unidades_canceladas: 0 })), recepciones: [] };
-  const desde: Mes = f.resultado.horizonte.desde;
-  const hasta: Mes = f.resultado.horizonte.hasta;
+  const { registros, truncado } = r.data;
+  const claves = new Set(filas.map((x) => x.clave));
   const ing = ingresosPorFila({ ...registros, kPrima: f.k_prima, hasta, resolver: f.configuracion.resolver, estados: ["cancelada"] });
   const porFila = new Map<string, EntregaCandidata[]>();
   for (const [clave, fila] of ing.filas) {
@@ -71,7 +105,22 @@ async function canceladasDe(d: Db, f: FlujoCalculado, claves: ReadonlySet<string
     const enHorizonte = fila.candidatas.filter((c) => c.periodo >= desde && c.periodo <= hasta);
     if (enHorizonte.length > 0) porFila.set(clave, enHorizonte);
   }
-  return listo({ porFila, registros });
+  return listo({ porFila, registros, truncado });
+}
+
+/** El filtro de nodo de la petición (árbol de la lista y `grupo`) como ids; si se contradicen, el del grupo (más fino) manda. */
+function filtroNodo(f: FlujoCalculado, q: LlegadasQuery): FiltroNodoLlegadas {
+  const salida: FiltroNodoLlegadas = { genero_id: q.genero_id, mundo_id: q.mundo_id, linea_id: q.linea_id };
+  const g = q.grupo;
+  if (!g) return salida;
+  if (g.nivel === "genero") return { ...salida, genero_id: g.genero_id };
+  if (g.nivel === "mundo") return { ...salida, genero_id: g.genero_id, mundo_id: g.mundo_id };
+  if ("id" in g) {
+    const nodo = esDelNodo(f, g.id);
+    // `linea:<gml_id>` → el nodo; `linea:<linea_id>` → solo la línea.
+    return nodo ? { genero_id: nodo.genero_id, mundo_id: nodo.mundo_id, linea_id: nodo.linea_id } : { ...salida, linea_id: g.id };
+  }
+  return { genero_id: g.genero_id, mundo_id: g.mundo_id, linea_id: g.linea_id };
 }
 
 const unir = (a: RegistrosCompras, b: RegistrosCompras | null): EntradaLlegadas["registros"] =>
@@ -99,32 +148,41 @@ export async function leerLlegadas(d: Db, usuario: UsuarioLlegadas, q: LlegadasQ
 
   const { visibles, ocultas, sin_gm } = filasVisiblesPorRol(ordenarFilas(f, alcance), { rol: usuario.rol, tiene_gm: combos.length > 0 }, (x) => x.mia);
 
-  // Sin fila: aparte. Las partes con nodo conocido siguen los filtros de árbol, el grupo y la regla del comprador; las demás (un lote sin
-  // reparto) no se pueden ubicar y se cuentan siempre. Las llegadas de UNA fila no traen «sin fila».
+  // Sin fila: aparte. Las partes con nodo conocido siguen los filtros de árbol, el grupo y la regla del comprador. Las de un lote sin GML siguen
+  // `sinFilaEnAlcance` (llegadas.ts): 0 para quien ve solo sus GM; para los demás, según el alcance del lote o rotuladas «de toda la red».
+  // Las llegadas de UNA fila no traen «sin fila».
   const comboClave = new Set(combos.map((c) => `${c.genero_id}|${c.mundo_id}`));
   const soloSusGm = veSoloSusGmEnLlegadas(usuario.rol);
-  const sinFila = unaFila
-    ? []
-    : f.resultado.sin_fila.filter((p) => {
-        if (p.gml_id === null) return !q.mio && !sin_gm;
-        const nodo = esDelNodo(f, p.gml_id);
-        if (!nodo) return false;
-        if (q.genero_id !== undefined && nodo.genero_id !== q.genero_id) return false;
-        if (q.mundo_id !== undefined && nodo.mundo_id !== q.mundo_id) return false;
-        if (q.linea_id !== undefined && nodo.linea_id !== q.linea_id) return false;
-        if (grupo && !enGrupo(f, p.gml_id, grupo)) return false;
-        const mia = comboClave.has(`${nodo.genero_id}|${nodo.mundo_id}`);
-        if (q.mio && !mia) return false;
-        if (soloSusGm && !mia) return false;
-        return true;
-      });
+  const filtro = filtroNodo(f, q);
+  const alcanceDe = new Map(f.entrada.compras.lineas.map((l) => [l.id, l.alcance]));
+  const sinFila: ParteSinFilaLlegadas[] = [];
+  if (!unaFila) {
+    for (const p of f.resultado.sin_fila) {
+      if (p.gml_id === null) {
+        if (q.mio || sin_gm) continue;
+        const entra = sinFilaEnAlcance(alcanceDe.get(p.linea_id) ?? null, filtro, soloSusGm);
+        if (entra) sinFila.push({ ...p, de_toda_la_red: entra.de_toda_la_red });
+        continue;
+      }
+      const nodo = esDelNodo(f, p.gml_id);
+      if (!nodo) continue;
+      if (q.genero_id !== undefined && nodo.genero_id !== q.genero_id) continue;
+      if (q.mundo_id !== undefined && nodo.mundo_id !== q.mundo_id) continue;
+      if (q.linea_id !== undefined && nodo.linea_id !== q.linea_id) continue;
+      if (grupo && !enGrupo(f, p.gml_id, grupo)) continue;
+      const mia = comboClave.has(`${nodo.genero_id}|${nodo.mundo_id}`);
+      if (q.mio && !mia) continue;
+      if (soloSusGm && !mia) continue;
+      sinFila.push(p);
+    }
+  }
 
   const incluirCanceladas = q.incluir.includes("canceladas") || q.incluir.includes("desestimadas");
   const [agrupadores, canceladas] = await Promise.all([
-    visibles.length === 0 ? Promise.resolve({ data: { embarques: [], paquetes: [], asignaciones: [] } as AgrupadoresParaLlegadas, error: null }) : leerAgrupadoresParaLlegadas(d),
-    incluirCanceladas && visibles.length > 0 ? canceladasDe(d, f, new Set(visibles.map((x) => x.clave))) : Promise.resolve(null),
+    visibles.length === 0 ? Promise.resolve(listo(SIN_AGRUPADORES)) : agrupadoresDe(d, f),
+    incluirCanceladas && visibles.length > 0 ? canceladasDe(d, f, visibles) : Promise.resolve(null),
   ]);
-  if (agrupadores.error || !agrupadores.data) return fallaDb(agrupadores.error as NonNullable<typeof agrupadores.error>, "flujo: leer los embarques de las llegadas");
+  if (agrupadores.respuesta) return falla(agrupadores.respuesta);
   if (canceladas?.respuesta) return falla(canceladas.respuesta);
   const cancel = canceladas?.data ?? null;
 
@@ -148,6 +206,7 @@ export async function leerLlegadas(d: Db, usuario: UsuarioLlegadas, q: LlegadasQ
     llegadas: r.llegadas,
     totales: r.totales,
     cuadre: r.cuadre,
+    ...(cancel?.truncado ? { canceladas_incompletas: true as const } : {}),
   });
 }
 
@@ -170,10 +229,10 @@ export async function leerFilaDetalle(d: Db, usuario: UsuarioLlegadas, q: FilaQu
   const { visibles } = filasVisiblesPorRol([fila], { rol: usuario.rol, tiene_gm: combos.length > 0 }, (x) => x.mia);
   const ocultas = visibles.length === 0;
 
-  let llegadas = LLEGADAS_VACIAS;
+  let llegadas = llegadasVacias();
   if (!ocultas) {
-    const agrupadores = await leerAgrupadoresParaLlegadas(d);
-    if (agrupadores.error || !agrupadores.data) return fallaDb(agrupadores.error as NonNullable<typeof agrupadores.error>, "flujo: leer los embarques de las llegadas");
+    const agrupadores = await agrupadoresDe(d, f);
+    if (agrupadores.respuesta) return falla(agrupadores.respuesta);
     llegadas = armarLlegadas({
       k_prima: f.k_prima,
       hasta: f.resultado.horizonte.hasta,

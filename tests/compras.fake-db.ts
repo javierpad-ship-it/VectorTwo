@@ -454,6 +454,11 @@ class Consulta implements PromiseLike<Resultado> {
     this.filtros.push((f) => f[c] != null && (f[c] as string | number) >= v);
     return this;
   }
+  /** `<=` sobre texto o número: lo usa la lectura acotada de canceladas de las llegadas (08h T3b). */
+  lte(c: string, v: string | number) {
+    this.filtros.push((f) => f[c] != null && (f[c] as string | number) <= v);
+    return this;
+  }
   order(c: string, o?: { ascending?: boolean }) {
     this.ordenes.push([c, o?.ascending !== false]);
     return this;
