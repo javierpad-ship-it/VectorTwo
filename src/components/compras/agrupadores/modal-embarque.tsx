@@ -241,7 +241,7 @@ export function ModalEmbarque({
             ))}
           </Select>
         </Field>
-        <Field label="Responsable" hint="Vacío = hereda el del viaje. Pueden serlo compradores y administradores activos.">
+        <Field label="Responsable" hint="Vacío = hereda el del viaje. Pueden serlo compradores, gerentes de compras y administradores activos.">
           <Select value={form.responsable} onChange={(e) => poner("responsable", e.target.value)}>
             <option value="">Hereda del viaje</option>
             {asignables.map((a) => (
