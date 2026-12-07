@@ -12,6 +12,7 @@ import { Field, Select } from "@/components/ui/form";
 import { TablaAgrupada } from "@/components/ui/tabla-agrupada";
 import { fechaCorta } from "@/components/direccion/formato";
 import { api } from "@/lib/api-client";
+import { ETIQUETA_ROL } from "@/lib/auth/roles";
 import type { DecisionPreviaApi, OpcionesMesaApi, ResultadoDecisionesApi, TiendaImportadaApi, VistaPreviaDecisionesApi } from "@/lib/mesa/tipos-api";
 import { useAccion, useLectura } from "../../planificacion/proyeccion/use-proyeccion";
 import { u } from "../../planificacion/mesa/vista";
@@ -376,7 +377,7 @@ export function UsuariosPrototipo({ p, elecciones, ocupado, onElecciones }: { p:
                 <option value="">Sin asignar</option>
                 {p.perfiles.map((pf) => (
                   <option key={pf.id} value={pf.id}>
-                    {pf.nombre} ({pf.rol})
+                    {pf.nombre} ({ETIQUETA_ROL[pf.rol]})
                   </option>
                 ))}
               </Select>

@@ -12,7 +12,8 @@ import {
   textoResponsable,
   type AmbitoBloque,
 } from "@/lib/responsables/pantalla";
-import type { CeldaResponsable, CompradorAsignable, GeneroResponsables, MundoResponsables } from "@/lib/responsables/tipos-api";
+import type { CeldaResponsable, AsignableGm, GeneroResponsables, MundoResponsables } from "@/lib/responsables/tipos-api";
+import { etiquetaAsignableGm } from "./vista-asignables";
 
 type Props = {
   generos: readonly GeneroResponsables[];
@@ -22,7 +23,7 @@ type Props = {
   /** Claves de las celdas que pasan el filtro activo. */
   visibles: ReadonlySet<string>;
   /** Compradores activos, ya ordenados. */
-  compradores: readonly CompradorAsignable[];
+  asignables: readonly AsignableGm[];
   /** Admin y planner: selectores por celda y asignación en bloque. */
   puedeAsignar: boolean;
   /** Celdas con un guardado en curso. */
@@ -33,7 +34,7 @@ type Props = {
 };
 
 /** Matriz géneros (filas) × mundos (columnas). Las filas y columnas sin celdas visibles se atenúan, no desaparecen. */
-export function MatrizTabla({ generos, mundos, celdas, indice, visibles, compradores, puedeAsignar, guardando, bloqueado, onAsignar, onBloque }: Props) {
+export function MatrizTabla({ generos, mundos, celdas, indice, visibles, asignables, puedeAsignar, guardando, bloqueado, onAsignar, onBloque }: Props) {
   const generoConVisibles = new Set<string>();
   const mundoConVisibles = new Set<string>();
   for (const c of celdas) {
@@ -117,7 +118,7 @@ export function MatrizTabla({ generos, mundos, celdas, indice, visibles, comprad
                       celda={celda ?? null}
                       etiqueta={`${g.nombre} / ${m.nombre}`}
                       visible={celda ? visibles.has(claveCelda(g.id, m.id)) : false}
-                      compradores={compradores}
+                      asignables={asignables}
                       editable={puedeAsignar}
                       guardando={guardando.has(claveCelda(g.id, m.id))}
                       bloqueado={bloqueado}
@@ -138,7 +139,7 @@ function Celda({
   celda,
   etiqueta,
   visible,
-  compradores,
+  asignables,
   editable,
   guardando,
   bloqueado,
@@ -147,7 +148,7 @@ function Celda({
   celda: CeldaResponsable | null;
   etiqueta: string;
   visible: boolean;
-  compradores: readonly CompradorAsignable[];
+  asignables: readonly AsignableGm[];
   editable: boolean;
   guardando: boolean;
   bloqueado: boolean;
@@ -167,7 +168,7 @@ function Celda({
 
   const estado = textoResponsable(celda);
   const noValido = etiquetaResponsableNoValido(celda);
-  const actualEnLista = celda.responsable ? compradores.some((c) => c.id === celda.responsable?.id) : false;
+  const actualEnLista = celda.responsable ? asignables.some((c) => c.id === celda.responsable?.id) : false;
 
   return (
     <td className={`px-3 py-2 align-top transition-opacity ${celda.faltante ? "bg-alerta-suave" : ""} ${visible ? "" : "opacity-40"}`}>
@@ -188,9 +189,9 @@ function Celda({
           {celda.responsable && !noValido && !actualEnLista && (
             <option value={celda.responsable.id}>{nombreVisible(celda.responsable)}</option>
           )}
-          {compradores.map((c) => (
+          {asignables.map((c) => (
             <option key={c.id} value={c.id}>
-              {nombreVisible(c)}
+              {etiquetaAsignableGm(c)}
             </option>
           ))}
         </Select>

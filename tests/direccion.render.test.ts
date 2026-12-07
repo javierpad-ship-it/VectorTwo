@@ -120,7 +120,7 @@ describe("dónde vive y quién la ve", () => {
     expect(c).toContain("perfilActual()");
     expect(c).toContain("puedeEditarMaestros(r.rol)");
     expect(c).toContain('redirect("/")');
-    expect(c).toMatch(/<Suspense[\s\S]*<TableroPanel esAdmin=\{r\.rol === "admin"\} \/>/);
+    expect(c).toMatch(/<Suspense[\s\S]*<TableroPanel esAdmin=\{esAdmin\(r\.rol\)\} \/>/);
     expect(c).toContain("export const metadata");
   });
 
@@ -658,7 +658,7 @@ describe("avisos en Proyección y en Flujo mensual (no bloquean nada)", () => {
 
   it("en Flujo mensual solo se monta para admin y planner; en Proyección va en la cabecera (la página es de admin y planner)", () => {
     const flujo = fuente("src/app/(app)/compras/flujo/flujo-panel.tsx");
-    expect(flujo).toContain('const puedeEscribir = rol === "admin" || rol === "planner"');
+    expect(flujo).toContain("const puedeEscribir = puedeEditarMaestros(rol)");
     expect(flujo).toContain('{puedeEscribir && datos && <AvisoDireccion paraCompras contexto="flujo" />}');
     expect(cuenta(flujo, "<AvisoDireccion")).toBe(1);
     const cabecera = fuente("src/app/(app)/planificacion/proyeccion/cabecera-proyeccion.tsx");

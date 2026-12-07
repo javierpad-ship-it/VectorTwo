@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useArbol } from "@/lib/arbol/use-arbol";
-import type { Rol } from "@/lib/auth/roles";
+import { esAdmin, puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import { ETIQUETA_AVISO_AGRUPADOR, type AvisoDetalleApi, type EntregaSinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
 import { useOpciones, useViajes } from "@/lib/compras/agrupadores/use-agrupadores";
 import { puedeImportar } from "@/lib/compras/permisos";
@@ -87,7 +87,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   const search = useSearchParams();
   const pathname = usePathname();
   const parametros = leerParametrosCompras((k) => search.get(k));
-  const puedeEscribir = rol === "admin" || rol === "planner";
+  const puedeEscribir = puedeEditarMaestros(rol);
   const puedeImportarCompras = puedeImportar(rol, false);
 
   const enLista = !parametros.importar && !parametros.nueva && parametros.compra === null;
@@ -272,7 +272,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             ocupado={accion.ocupado}
             hoy={hoyFecha}
             kPrima={datosFlujo?.k_prima ?? null}
-            fotos={{ esAdmin: rol === "admin" }}
+            fotos={{ esAdmin: esAdmin(rol) }}
             onRecargar={recargarTodo}
             onOcLimpiarMensaje={() => setMensaje(null)}
             onOcGuardada={async (texto, avisos) => {

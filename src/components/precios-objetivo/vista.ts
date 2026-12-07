@@ -1,4 +1,4 @@
-import type { Rol } from "@/lib/auth/roles";
+import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import { CELDA_INVALIDA, leerDecimalTexto } from "@/lib/api/celdas";
 import { formatearNumero, plural } from "@/lib/formato";
 import { calcularObjetivos, cvEsperadoPct, redondearMitadArriba, type ObjetivoOrigen, type ParametrosCalculo } from "@/lib/precios-objetivo/calculo";
@@ -107,9 +107,9 @@ export const ETIQUETA_FILTRO_ESTADO: Record<FiltroEstado, string> = {
   fuera_de_vigencia: "Fuera de vigencia",
 };
 
-/** Filtro con que se entra (I7): el comprador consulta («Definidas»); admin y planner, lo que falta del plan si hay cerrada. */
+/** Filtro con que se entra (I7): el comprador consulta («Definidas»); admin, planner y gerente de compras, lo que falta del plan si hay cerrada. */
 export function filtroPorDefecto(rol: Rol, hayPlan: boolean): FiltroEstado {
-  if (rol === "comprador") return "definidas";
+  if (!puedeEditarMaestros(rol)) return "definidas";
   return hayPlan ? "plan_sin_definir" : "todas";
 }
 

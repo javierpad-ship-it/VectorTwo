@@ -11,7 +11,8 @@ import {
   planBloque,
   type AmbitoBloque,
 } from "@/lib/responsables/pantalla";
-import type { AsignarMasivaCuerpo, CeldaResponsable, CompradorAsignable } from "@/lib/responsables/tipos-api";
+import type { AsignarMasivaCuerpo, CeldaResponsable, AsignableGm } from "@/lib/responsables/tipos-api";
+import { etiquetaAsignableGm } from "./vista-asignables";
 
 const QUITAR = "__quitar__";
 
@@ -26,7 +27,7 @@ export function PanelBloque({
   titulo,
   deLabel,
   celdas,
-  compradores,
+  asignables,
   ocupado,
   onCerrar,
   onAplicar,
@@ -38,7 +39,7 @@ export function PanelBloque({
   deLabel: string;
   celdas: readonly CeldaResponsable[];
   /** Compradores activos, ya ordenados. */
-  compradores: readonly CompradorAsignable[];
+  asignables: readonly AsignableGm[];
   ocupado: boolean;
   onCerrar: () => void;
   onAplicar: (cuerpo: AsignarMasivaCuerpo, quitar: boolean) => Promise<void>;
@@ -47,12 +48,12 @@ export function PanelBloque({
   // Si el comprador elegido deja de estar entre los activos (lo desactivaron o eliminaron desde otro lado),
   // el destino vuelve a "Elige un comprador…" para que el texto y el botón no hablen de otra cosa.
   const destino =
-    destinoElegido === "" || destinoElegido === QUITAR || compradores.some((c) => c.id === destinoElegido) ? destinoElegido : "";
+    destinoElegido === "" || destinoElegido === QUITAR || asignables.some((c) => c.id === destinoElegido) ? destinoElegido : "";
   const [reemplazar, setReemplazar] = useState(false);
 
   const quitar = destino === QUITAR;
   const perfilId = destino === "" || quitar ? null : destino;
-  const comprador = compradores.find((c) => c.id === destino) ?? null;
+  const comprador = asignables.find((c) => c.id === destino) ?? null;
   const nombreComprador = comprador ? nombreVisible(comprador) : null;
 
   const plan = useMemo(() => planBloque(celdas, ambito, { perfilId, reemplazar }), [celdas, ambito, perfilId, reemplazar]);
@@ -74,11 +75,11 @@ export function PanelBloque({
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Responsable">
           <Select value={destino} onChange={(e) => setDestino(e.target.value)} disabled={ocupado}>
-            <option value="">Elige un comprador…</option>
+            <option value="">Elige un responsable…</option>
             <option value={QUITAR}>Quitar responsable</option>
-            {compradores.map((c) => (
+            {asignables.map((c) => (
               <option key={c.id} value={c.id}>
-                {nombreVisible(c)}
+                {etiquetaAsignableGm(c)}
               </option>
             ))}
           </Select>

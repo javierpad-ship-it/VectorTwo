@@ -319,8 +319,8 @@ describe("T4: estructura de la integración", () => {
     expect(p).toContain("<BarraViajeActiva");
     expect(p).toContain("DialogoViajeCompra");
     expect(p).toContain("DialogoAsignar");
-    // La carga inicial y el resto de la escritura de M8 siguen siendo de admin y planner.
-    expect(p).toContain('const puedeEscribir = rol === "admin" || rol === "planner"');
+    // La carga inicial y el resto de la escritura de M8 siguen siendo de admin, planner y gerente de compras (00b, decisión 275).
+    expect(p).toContain("const puedeEscribir = puedeEditarMaestros(rol)");
   });
 
   it("los botones de viaje y embarque no cuelgan de `puedeEscribir` (los tres roles escriben agrupadores)", () => {

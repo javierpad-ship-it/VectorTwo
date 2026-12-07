@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api-client";
 import { useArbol } from "@/lib/arbol/use-arbol";
-import type { Rol } from "@/lib/auth/roles";
+import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import { NOMBRE_ARCHIVO_FLUJO } from "@/lib/flujo/excel";
 import { IMI_MAX, IMI_MIN } from "@/lib/flujo/tipos";
 import type { ConciliacionApi, FlujoApi } from "@/lib/flujo/tipos-api";
@@ -67,7 +67,7 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
   const search = useSearchParams();
   const pathname = usePathname();
   const parametros = leerParametrosFlujo((k) => search.get(k));
-  const puedeEscribir = rol === "admin" || rol === "planner";
+  const puedeEscribir = puedeEditarMaestros(rol);
 
   const enLista = parametros.pestana === "flujo" && parametros.fila === null;
   const lista = useFlujo(filtrosFlujo(parametros), enLista);

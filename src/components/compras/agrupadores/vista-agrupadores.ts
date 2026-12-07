@@ -11,7 +11,7 @@ import type {
   ViajeApi,
 } from "@/lib/compras/agrupadores/tipos-api";
 import { ESTADOS_VIAJE } from "@/lib/compras/agrupadores/tipos";
-import type { Rol } from "@/lib/auth/roles";
+import { ETIQUETA_ROL, esRestringidoEnCompras, puedeEditarMaestros, puedeSerResponsableGm, type Rol } from "@/lib/auth/roles";
 import { plural } from "@/lib/formato";
 import { dinero, mesCorto, unidades } from "../formato";
 
@@ -23,12 +23,12 @@ import { dinero, mesCorto, unidades } from "../formato";
 
 // ─── Permisos de pantalla (§0.3; la API los exige con `requireUser` o `requirePlanner`) ───
 
-/** Cerrar, reabrir y cancelar un viaje, cancelar un embarque o un paquete y revertir una recepción: solo admin y planner. */
-export const puedeCerrarOCancelar = (rol: Rol): boolean => rol === "admin" || rol === "planner";
+/** Cerrar, reabrir y cancelar un viaje, cancelar un embarque o un paquete y revertir una recepción: admin, planner y gerente de compras. */
+export const puedeCerrarOCancelar = (rol: Rol): boolean => puedeEditarMaestros(rol);
 
 /**
- * 08e: cerrar llegadas vencidas sin mover stock, deshacer un cierre y ver la alerta «Tienes paquetes…» son de admin y planner (la API los
- * exige con `requirePlanner`). Reprogramar y ver la pestaña «Por cerrar» son de los tres roles.
+ * 08e: cerrar llegadas vencidas sin mover stock, deshacer un cierre y ver la alerta «Tienes paquetes…» son de admin, planner y gerente de
+ * compras (la API los exige con `requirePlanner`). Reprogramar y ver la pestaña «Por cerrar» son de todos los roles.
  */
 export const puedeCerrarLlegadas = puedeCerrarOCancelar;
 
@@ -207,10 +207,10 @@ const sinAcentos = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toL
 /** ¿Es el usuario el responsable efectivo? (el filtro «Mis…», nunca un permiso). */
 export const esMio = (r: ResponsableEfectivoApi | { perfil_id: string } | null | undefined, perfilId: string): boolean => r?.perfil_id === perfilId;
 
-/** El comprador que es responsable de algún embarque o viaje abre con «Mis…» activo; el resto, con «Todos». */
+/** Quien puede tener GM (comprador o gerente de compras, decisión 279) y es responsable de algún embarque o viaje abre con «Mis…» activo; el resto, con «Todos». */
 export function mioEfectivo(parametro: boolean | null, rol: Rol, hayMios: boolean): boolean {
   if (parametro !== null) return parametro;
-  return rol === "comprador" && hayMios;
+  return puedeSerResponsableGm(rol) && hayMios;
 }
 
 export function filtrarEmbarques(lista: readonly EmbarqueApi[], p: ParametrosAgrupadores, perfilId: string, mio: boolean): EmbarqueApi[] {
@@ -293,8 +293,9 @@ export function textoResponsable(r: ResponsableEfectivoApi | null): { nombre: st
   return { nombre, heredado: r.origen === "viaje" ? "Heredado del viaje" : "Heredado del embarque" };
 }
 
-/** Lo que se muestra en un selector de responsable: nombre y rol. */
-export const etiquetaAsignable = (a: AsignableApi): string => `${a.nombre ?? a.email}${a.rol === "admin" ? " (administrador)" : ""}`;
+/** Lo que se muestra en un selector de responsable: nombre y, si no es comprador, su rol: «(administrador)», «(gerente de compras)». */
+export const etiquetaAsignable = (a: AsignableApi): string =>
+  `${a.nombre ?? a.email}${esRestringidoEnCompras(a.rol) ? "" : ` (${ETIQUETA_ROL[a.rol].toLocaleLowerCase("es")})`}`;
 
 /** Unidades del embarque: asignadas, recibidas (estimado en 08b-1) y pendientes. */
 export function textoUnidadesEmbarque(t: Pick<EmbarqueApi["totales"], "unidades" | "recibidas" | "pendientes">): string {

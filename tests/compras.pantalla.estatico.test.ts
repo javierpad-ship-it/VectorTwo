@@ -54,7 +54,7 @@ describe("estructura de las tres pantallas", () => {
   it("el panel de Flujo y el de Compras ocultan la escritura al comprador (la API la exige con requirePlanner)", () => {
     for (const f of ["src/app/(app)/compras/flujo/flujo-panel.tsx", "src/app/(app)/compras/registro/registro-panel.tsx"]) {
       const c = fuente(f);
-      expect(c, f).toContain('const puedeEscribir = rol === "admin" || rol === "planner"');
+      expect(c, f).toContain("const puedeEscribir = puedeEditarMaestros(rol)");
     }
     // Importar (ficha 08b y decisión de Javier del 2026-11-04): el importador normal es de los tres roles, la carga inicial solo de admin y planner; lo decide `puedeImportar`.
     expect(fuente("src/app/(app)/compras/registro/registro-panel.tsx")).toMatch(/puedeImportarCompras && \(\s*<Button onClick=\{\(\) => irA\(\{ \.\.\.parametros, importar: true/);
@@ -68,7 +68,8 @@ describe("estructura de las tres pantallas", () => {
 
   it("el rol llega al panel de Huecos solo para decidir «Mis líneas»: es un filtro, nunca un permiso", () => {
     const c = fuente("src/components/compras/vista-huecos.ts");
-    expect(c).toContain('rol === "comprador" && combinaciones > 0 ? "mias" : "todas"');
+    // 00b (decisión 279): «Mis líneas» por defecto para quien puede tener GM (comprador o gerente de compras).
+    expect(c).toContain('puedeSerResponsableGm(rol) && combinaciones > 0 ? "mias" : "todas"');
   });
 });
 
@@ -215,7 +216,7 @@ describe("menú y acceso por rol", () => {
   const compras = NAV_SECTIONS.find((s) => s.title === "Compras");
 
   it("la sección Compras trae Huecos, Flujo mensual, Compras, Viajes y embarques (08b), Fotos y Proveedores (08c), sin pendiente y para los tres roles", () => {
-    expect(compras?.roles).toEqual(["admin", "planner", "comprador"]);
+    expect(compras?.roles).toEqual(["admin", "planner", "comprador", "gerente_compras"]);
     expect(compras?.links.map((l) => [l.href, l.label])).toEqual([
       ["/compras", "Huecos"],
       ["/compras/flujo", "Flujo mensual"],
