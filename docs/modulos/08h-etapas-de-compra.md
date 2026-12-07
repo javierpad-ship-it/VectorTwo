@@ -8,6 +8,16 @@
 > - Commits `M8:`. Sin datos reales en pruebas ni en el humo: proveedores «Proveedor Norte» y «Taller Lima Centro»; comprador C1 y C2, planner P, gerente de compras G, admin A; aprobador JPA «J1», aprobador SA «S1».
 > - Decisiones propuestas: **283 a 298, provisionales** (§10), a continuación de las 275 a 282 de 00b, que se construye antes; se registran en `docs/DECISIONES.md` al construir, corridas a la siguiente libre si otra ficha cierra antes.
 
+> **T3b construida (2026-12-07) y adelantada a las etapas como `0.26.1 · M8 h1`, sin migración.** Commits `3ef1344` y `f749012`, con las correcciones de QA y seguridad en `e569cb6` y `41ad9ee`. Se construyó lo de §2.10, §4.5 y R-19 a R-24: `src/lib/flujo/llegadas.ts`, los posibles en el modelo del flujo (`VERSION_METODO_FLUJO` de 4 a 5), `GET /api/flujo/llegadas`, los campos nuevos de `GET /api/flujo/fila`, la columna «Posibles», la fila gris de la matriz, «Llegadas de esta fila» y la sección «Llegadas de …» debajo de los totales. Como las etapas no existen todavía, **«posible» quiere decir compra en borrador**, y el único estado posible es «Borrador». Las decisiones 296 y 297 se registraron con esta tanda; las demás de §10 siguen reservadas para T1 a T3. El hito de esta parte es la sección AE (primera parte) del checklist; el resto de §6 espera a las etapas. Siguen T1 a T3 (migración `0054`) y la ventana T5.
+>
+> **Cambios respecto a la especificación** (decisiones 329 a 333):
+> - «Por línea» de los totales agrupa por GML (género · mundo · línea) y no por la línea del árbol, para que el clic abra un GML (§4.5 b).
+> - «Cerrar» escribe `?llegadas=no` cuando la sección se abriría sola por los filtros (si solo quitara el parámetro, volvería a abrirse en el acto); si se abrió con un clic, quita el parámetro.
+> - Un solo chip «Posibles (no suman)»; con las etapas habrá un chip por estado posible solo si hay dos o más. El chip de ocultas se llama «Canceladas», porque desestimar llega con T1 a T3.
+> - Los lotes sin reparto guardado van al renglón «Sin fila», nunca a una fila de la tabla: para el comprador son 0; para los demás entran según su alcance, o marcados `de_toda_la_red` si el alcance no restringe lo filtrado. La pantalla muestra el total de «Sin fila» y todavía no separa esa parte.
+> - Las canceladas se leen solo a pedido, acotadas a los GML pedidos y al horizonte, y con un tope de 200 compras (las más recientes); la API marca `canceladas_incompletas` si había más, aunque la pantalla aún no lo muestra.
+> - Embarques, paquetes y asignaciones se guardan en caché por la huella del flujo y el marcador de `compra_agrupador_eventos`, para no releerlos al abrir cada sección (riesgo de §8 sobre la lectura del Flujo).
+
 ## 0. Punto de partida (verificado en el árbol el 2026-12-07, HEAD `8975def`, `0.25.0 · M15`; los puntos de la revisión, otra vez en HEAD `2a15634`, `0.25.1 · M8`)
 
 **Pedido de Javier (textual).** «Las compras tienen estados: negociación, propuesta, aprobación JPA, aprobación SA, OC emitida y luego ya las que teníamos con los embarques. También podría ser que en alguno de estos puntos antes de emitir la OC pase a ser desestimada.»

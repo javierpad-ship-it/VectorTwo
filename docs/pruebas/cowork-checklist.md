@@ -793,6 +793,37 @@ Contexto: desde la `0.26.0 · M0 b` hay un cuarto rol, «Gerente de compras». V
 
 Además, en cada paso de AD: la versión del pie del menú es **0.26.0 · M0 b** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** que lo que ve y escribe el gerente es lo que pidió, y que las excepciones (no decide en dirección, no tiene los poderes del admin en la mesa, no gestiona usuarios) son las correctas.
 
+## AE (primera parte). Llegadas del Flujo (hito de `0.26.1 · M8 h1`, T3b adelantada de la ficha `docs/modulos/08h-etapas-de-compra.md`, §4.5 y la nota «T3b construida»)
+
+Contexto: debajo de los totales de Compras › Flujo hay una sección «Llegadas de …» con una fila por cada llegada de mercadería del grupo: marca, proveedor, fecha de llegada, estado, unidades, compra y embarque. Mientras no existan las etapas de compra, «posible» es una compra en borrador: se ve aparte, en gris, y no suma. El resto de la sección AE (las etapas, la migración `0054`) se agrega cuando cierren T1 a T3 de 08h.
+
+**Solo lectura**, salvo el paso 9, que es opcional y está marcado **(escribe)**.
+
+**Prerrequisitos.**
+1. La `0.26.1 · M8 h1` publicada. Sin migración.
+2. Un GML con compras confirmadas por llegar (mejor si alguna está en un embarque) y, para el paso 9, un comprador C1 con GM asignados y un planner P.
+
+**Con el admin o el planner.**
+1. **Se abre sola.** Compras › Flujo, filtrar a un solo GML (género, mundo y línea). Debajo de «Totales por género, mundo y línea» aparece «Llegadas de GÉNERO · MUNDO · LÍNEA» sin hacer clic, con una fila por llegada de todas sus agrupaciones, ordenada por fecha de llegada de la más próxima a la más lejana.
+2. **Columnas.** Cada fila trae marca (con el tipo de lote debajo), proveedor, fecha de llegada (con «vencida» si ya pasó), estado, unidades, compra (con su OC debajo) y embarque o paquete. El número de compra abre su detalle y el embarque abre su tarjeta en Viajes y embarques.
+3. **Cuadre.** La línea de cuadre bajo los chips da lo mismo que «En camino» y «Por confirmar» de la fila del GML en los totales. No debe aparecer «Las llegadas no cuadran con los totales: recarga».
+4. **Chips y orden.** Tocar un chip de estado filtra la tabla; «Todas» la devuelve. Ordenar por proveedor y por unidades (un clic ascendente, otro descendente). Encender «Canceladas» y «Recibidas» muestra las ocultas; apagarlas las vuelve a ocultar.
+5. **Posibles.** La columna «Posibles», en gris al lado de «En camino», muestra las unidades en borrador de cada fila y de cada grupo de los totales. Si hay borradores en el GML, aparecen en la tabla con el sello «posible» y en el chip «Posibles (no suman)». «En camino», el stock proyectado y el IMI no cambian por ellos.
+6. **Cerrar.** «Cerrar» oculta la sección y no vuelve a abrirse mientras no cambien los filtros. Quitar el filtro de línea y volver a ponerlo la abre otra vez.
+7. **Por línea y clic en los totales.** Sin filtros, en los totales «Por línea», cada fila es un GML (género · mundo · línea). Un clic en una fila abre «Llegadas de …» para ese GML.
+8. **Detalle de una fila.** Abrir una fila del GML: en la matriz aparece la fila gris «Llegadas posibles (sin OC)» si hay borradores, y debajo, «Llegadas de esta fila» con la cabecera «Firme por recibir: … u · Posibles: … u (no suman)». «Agrupar por estado» muestra subtotales. «Ver las llegadas del GML» vuelve a la lista con la sección del GML abierta.
+
+**Con el comprador.**
+9. (escribe, opcional) Si no hay borradores en el GML, C1 crea una compra de prueba en borrador con la nota `PRUEBA 08h-T3b` y llegada en un mes futuro, y comprueba el paso 5 con ella. Al terminar, P la cancela.
+10. **Solo sus GM.** C1 filtra a un género donde tiene algunas combinaciones y otras no: la sección dice «Solo tus GM: N de M filas», no muestra llegadas de filas ajenas y el cuadre coincide con la suma de sus filas. En el detalle de una fila ajena, la matriz se ve y la tabla dice «Las llegadas de esta fila las ve su responsable».
+11. Un comprador sin GM asignados ve «No tienes GM asignados: pide a un planner que te asigne combinaciones» (si no hay uno a mano, se salta y se anota).
+
+**Celular y Mesa.**
+12. **390 px.** En un teléfono (o el navegador a 390 px de ancho), la sección y «Llegadas de esta fila» se ven como tarjetas y la página no se desplaza de lado.
+13. **Mesa sin láminas.** Planificación → Mesa de decisión, en un grupo sin láminas: en vez de quedar en blanco, explica que faltan y ofrece ir a la pestaña Láminas (con el admin, «Créalas una sola vez con «Crear láminas desde Vector2»…»; con el planner, que un admin tiene que crearlas).
+
+Además, en cada paso: la versión del pie del menú es **0.26.1 · M8 h1** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** que la sección es el «detalle del GML» que pidió, que el estado de cada llegada es el correcto y que basta con que el comprador vea solo sus GM en estas tablas (pregunta 14 de 08h).
+
 ## Informe (al terminar cualquier sección)
 
 Entrega: lista de pasos con ✔ / ✘, capturas de cada ✘, tiempos lentos y errores de consola. Marca como **bloqueante** cualquier cosa que impida usar la pantalla o muestre cifras distintas de las esperadas.
