@@ -12,14 +12,23 @@ import { falla, fallaDb, listo, type Db, type Salida } from "@/lib/proyeccion/se
 import { hoyLima } from "@/lib/tiendas/estado";
 import type { CompraRegistro, DestinoCompra, EntregaRegistro, LineaRegistro, Mes, RecepcionRegistro, RepartoRegistro, TipoLinea } from "@/lib/compras/tipos";
 import { cacheResultado, cacheStock, contar, lecturaCacheada, type CacheLectura } from "./cache";
-import { guardarParametrosDb, leerConfiguracion, leerHuellaBase, leerParametrosDb, leerRegistrosCompras, leerStockFlujo, type ConfiguracionLeida, type ParametrosDb } from "./consultas";
-import type { ParametrosFlujo, ConciliacionQuery, FilaQuery, FlujoQuery } from "./esquemas";
+import {
+  ESTADOS_LECTURA_FLUJO_CON_POSIBLES,
+  guardarParametrosDb,
+  leerConfiguracion,
+  leerHuellaBase,
+  leerParametrosDb,
+  leerRegistrosCompras,
+  leerStockFlujo,
+  type ConfiguracionLeida,
+  type ParametrosDb,
+} from "./consultas";
+import type { ParametrosFlujo, ConciliacionQuery, FlujoQuery } from "./esquemas";
 import { claveDeFila, mesesEntre, planHorizonte, sumarMes, type ClaveFila, type PlanHorizonte } from "./filas";
 import { clavesCache, huellaCalculoFlujo, type ClavesCache } from "./huella";
 import { extenderDemanda, fueraDeRango, imi, vpm } from "./imi";
 import type { ResolverMarcas } from "./ingresos";
 import {
-  aFilaDetalleApi,
   aFilaListaApi,
   armarHuecosApi,
   aTotalesApi,
@@ -59,7 +68,6 @@ import {
   type ConciliacionApi,
   type ConciliacionFilaApi,
   type DatosFlujoApi,
-  type FilaFlujoDetalleApi,
   type FlujoApi,
   type HuecosApi,
   type NodoCatalogoFlujoApi,
@@ -246,7 +254,7 @@ export type FlujoCalculado = {
   repartos: RepartoFlujoApi[];
   reglas: ReglaFlujoApi[];
   por_clave: Map<string, FilaCalculada>;
-  /** `compra_id → revision` de las compras que cuentan (para `SugerenciaApi.revision`). */
+  /** `compra_id → revision` de las compras leídas (las que cuentan y los borradores; para `SugerenciaApi.revision`). */
   revision_por_compra: Map<string, number>;
   /** `entrega_id →` la sugerencia de la conciliación (mes X y unidades). */
   sugerencias: Map<string, { periodo: Mes; unidades: number }>;
@@ -323,7 +331,8 @@ async function calcular(d: Db, huellaBase: HuellaBaseJson, huella: string, hoy: 
     }),
     lecturaCacheada<RegistrosCompras>("compras", claves.compras, async () => {
       contar("compras");
-      const r = await leerRegistrosCompras(d);
+      // 08h T3b: también los borradores (las llegadas posibles); `calcularFlujo` los deja fuera de toda cifra firme (R-20).
+      const r = await leerRegistrosCompras(d, { estados: ESTADOS_LECTURA_FLUJO_CON_POSIBLES });
       if (r.error || !r.data) return fallaDb(r.error as NonNullable<typeof r.error>, "flujo: leer las compras");
       return listo(r.data);
     }),
@@ -443,17 +452,17 @@ export function combinacionesDe(f: FlujoCalculado, perfilId: string): Combinacio
   return salida;
 }
 
-const esDelNodo = (f: FlujoCalculado, gmlId: string): NodoFlujo | undefined => f.configuracion.nodos.get(gmlId);
+export const esDelNodo = (f: FlujoCalculado, gmlId: string): NodoFlujo | undefined => f.configuracion.nodos.get(gmlId);
 
 /** La fila con su marca `mia` para este usuario (el resultado cacheado no la lleva). */
-function conMia(f: FlujoCalculado, fila: FilaCalculada, combos: readonly Combinacion[]): FilaCalculada {
+export function conMia(f: FlujoCalculado, fila: FilaCalculada, combos: readonly Combinacion[]): FilaCalculada {
   const nodo = esDelNodo(f, fila.gml_id);
   return { ...fila, mia: nodo ? esMia({ genero_id: nodo.genero_id, mundo_id: nodo.mundo_id }, combos) : false };
 }
 
-type FiltrosArbol = { genero_id?: string; mundo_id?: string; linea_id?: string; agrupacion_marca_id?: string; mio?: boolean };
+export type FiltrosArbol = { genero_id?: string; mundo_id?: string; linea_id?: string; agrupacion_marca_id?: string; mio?: boolean };
 
-function pasaArbol(f: FlujoCalculado, fila: FilaCalculada, filtros: FiltrosArbol): boolean {
+export function pasaArbol(f: FlujoCalculado, fila: FilaCalculada, filtros: FiltrosArbol): boolean {
   const nodo = esDelNodo(f, fila.gml_id);
   if (filtros.genero_id !== undefined && nodo?.genero_id !== filtros.genero_id) return false;
   if (filtros.mundo_id !== undefined && nodo?.mundo_id !== filtros.mundo_id) return false;
@@ -464,7 +473,7 @@ function pasaArbol(f: FlujoCalculado, fila: FilaCalculada, filtros: FiltrosArbol
 }
 
 /** El chip «Solo» de Huecos y Flujo: por la peor señal de los próximos `n` meses («Falta» incluye el quiebre: en los dos hay que comprar). */
-function pasaSolo(fila: FilaCalculada, solo: FlujoQuery["solo"], n: number): boolean {
+export function pasaSolo(fila: FilaCalculada, solo: FlujoQuery["solo"], n: number): boolean {
   if (solo === undefined) return true;
   if (solo === "por_confirmar") return fila.por_confirmar > 0;
   const senal = resumenTarjeta(fila, n).resumen.senal;
@@ -485,6 +494,7 @@ export function totalesDeFilas(filas: readonly FilaCalculada[], n: number, param
   const saldo = new Array<number>(n).fill(0);
   const exceso = new Array<number>(n).fill(0);
   const reposicion = new Array<number>(n).fill(0);
+  const posibles = new Array<number>(n).fill(0);
   let stockK = 0;
   let ventaK = 0;
   let ingresoK = 0;
@@ -501,6 +511,7 @@ export function totalesDeFilas(filas: readonly FilaCalculada[], n: number, param
       saldo[i] += m.saldo;
       exceso[i] += m.exceso;
       reposicion[i] += m.reposicion;
+      posibles[i] += f.posibles_por_mes[i] ?? 0;
     }
   }
   const ext = extenderDemanda(demanda, parametros.extender_horizonte);
@@ -510,6 +521,7 @@ export function totalesDeFilas(filas: readonly FilaCalculada[], n: number, param
   const sinDemanda = demanda.every((x) => x === 0);
   return {
     demanda: [ventaK, ...demanda],
+    posibles: [0, ...posibles],
     ingresos: [ingresoK, ...ingresos],
     reposicion: reposicion.some((x) => x !== 0) ? [0, ...reposicion] : null,
     stock: [stockK, ...stock],
@@ -524,7 +536,7 @@ export function totalesDeFilas(filas: readonly FilaCalculada[], n: number, param
 const compararTexto = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Orden humano y estable de las filas: género, mundo, línea, equivalencia y agrupación de marca (por nombre). */
-function ordenarFilas(f: FlujoCalculado, filas: readonly FilaCalculada[]): FilaCalculada[] {
+export function ordenarFilas(f: FlujoCalculado, filas: readonly FilaCalculada[]): FilaCalculada[] {
   const n = f.configuracion.nombres;
   const nodo = (x: FilaCalculada) => n.nodos[x.equivalencia_id ?? x.gml_id] ?? n.nodos[x.gml_id];
   const llave = (x: FilaCalculada) => {
@@ -615,16 +627,11 @@ export async function leerHuecos(d: Db, perfilId: string, q: FlujoQuery): Promis
 
 // ─── GET /api/flujo/fila ───
 
-export async function leerFilaDetalle(d: Db, perfilId: string, q: FilaQuery): Promise<Salida<FilaFlujoDetalleApi>> {
-  const calculado = await obtenerFlujo(d);
-  if (calculado.respuesta) return falla(calculado.respuesta);
-  const f = calculado.data;
-  const clave = claveDeFila({ gml_id: q.gml_id, equivalencia_id: q.equivalencia_id ?? null, agrupacion_marca_id: q.agrupacion_marca_id });
-  const fila = f.por_clave.get(clave);
-  if (!fila) return errorFlujo("fila_no_encontrada");
-  const detalle = aFilaDetalleApi(conMia(f, fila, combinacionesDe(f, perfilId)), f.resultado, f.configuracion.nombres);
-  return listo({ ...detalle, conciliacion: detalle.conciliacion.map((c) => conRevision(f, c)) });
-}
+// `leerFilaDetalle` vive en `servicio-llegadas.ts` desde 08h T3b: el detalle suma las llegadas de la fila (con la regla del comprador, decisión
+// 297, también sobre el alias `entregas`), y eso pide los embarques y el «hoy» de Lima, que este archivo no lee.
+
+/** Añade `revision` a las sugerencias de la conciliación del detalle de una fila. */
+export const conRevisionDeFila = (f: FlujoCalculado, filas: readonly ConciliacionFilaApi[]): ConciliacionFilaApi[] => filas.map((c) => conRevision(f, c));
 
 // ─── GET /api/flujo/conciliacion ───
 

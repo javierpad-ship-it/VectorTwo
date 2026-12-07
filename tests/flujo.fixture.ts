@@ -1,6 +1,10 @@
 import { VERSION_METODO_MIN_M8 } from "@/lib/proyeccion/tipos-api";
-import { CARACTER_SENAL, CARACTER_SENAL_K, ORDEN_SENAL } from "@/lib/flujo/tipos-api";
+import { CARACTER_SENAL, CARACTER_SENAL_K, ESTADOS_LLEGADA, ORDEN_SENAL } from "@/lib/flujo/tipos-api";
 import type {
+  CuadreLlegadasApi,
+  EstadoLlegada,
+  LlegadaApi,
+  TotalesLlegadasApi,
   AvisoConciliacion,
   CatalogoFlujoApi,
   CatalogoHuecosApi,
@@ -422,6 +426,71 @@ export function filaDenimEjemplo(op: { ingresos?: readonly number[] } = {}): Fil
         estado: "confirmada",
       },
     ],
+    posibles_por_mes: periodos.slice(1).map((periodo) => ({ periodo, unidades: 0 })),
+    ...llegadasDeFilaEjemplo(
+      [
+        {
+          id: `firme|${c12.entregas[0].id}|${NODO_M8.urbano}||${AGR_M8.reconocido}|${MARCA_M8.alfa}|suelta`,
+          compra_id: COMPRA.c12,
+          numero: "C-000012",
+          numero_oc: null,
+          proveedor: "Proveedor Norte",
+          etapa: null,
+          linea_id: c12.id,
+          entrega_id: c12.entregas[0].id,
+          tipo: "especifica",
+          marca: "ALFA",
+          agrupacion_marca: "RECONOCIDO",
+          gml: "HOMBRE · URBANO · DENIM",
+          equivalencia: null,
+          gml_id: NODO_M8.urbano,
+          equivalencia_id: null,
+          agrupacion_marca_id: AGR_M8.reconocido,
+          tallas: "centrales",
+          llegada_esperada: "2026-11",
+          fecha_llegada: "2026-11",
+          fecha_llegada_dia: null,
+          unidades: 500,
+          pendiente: 500,
+          firme: true,
+          estado: "oc_sin_embarque",
+          embarque: null,
+          paquete: null,
+          vencida: false,
+          fuera_horizonte: false,
+          recibida: null,
+        },
+      ],
+      500,
+    ),
+  };
+}
+
+/**
+ * Las llegadas de una fila de ejemplo (08h T3b) con sus totales y un cuadre que cierra contra `enCamino` (solo firmes pendientes dentro del
+ * horizonte, sin vencidas ni posibles).
+ */
+export function llegadasDeFilaEjemplo(
+  llegadas: LlegadaApi[],
+  enCamino: number,
+): { llegadas: LlegadaApi[]; llegadas_ocultas: boolean; llegadas_totales: TotalesLlegadasApi; llegadas_cuadre: CuadreLlegadasApi } {
+  const por_estado = Object.fromEntries(ESTADOS_LLEGADA.map((e) => [e, 0])) as Record<EstadoLlegada, number>;
+  for (const l of llegadas) por_estado[l.estado] += l.unidades;
+  const firme = llegadas.filter((l) => l.firme && l.pendiente > 0 && !l.fuera_horizonte).reduce((a, l) => a + l.unidades, 0);
+  return {
+    llegadas,
+    llegadas_ocultas: false,
+    llegadas_totales: {
+      por_estado,
+      firme_pendiente: firme,
+      recibidas_sin_publicar: 0,
+      posibles: 0,
+      en_camino: firme,
+      por_confirmar: 0,
+      fuera_horizonte: { firmes: 0, posibles: 0 },
+      sin_fila: { firmes: 0, posibles: 0, lotes: 0 },
+    },
+    llegadas_cuadre: { en_camino_totales: enCamino, por_confirmar_totales: 0, posibles_totales: 0, cuadra: firme === enCamino },
   };
 }
 
@@ -519,6 +588,8 @@ export function filaCamisaJhEjemplo(): FilaFlujoDetalleApi {
     resto: { meses: mesesDe(resto, periodos, { venta_real: 720, ingreso_inferido: 0, recepciones: 0 }, [4, 8]) },
     conciliacion,
     entregas: [],
+    posibles_por_mes: periodos.slice(1).map((periodo) => ({ periodo, unidades: 0 })),
+    ...llegadasDeFilaEjemplo([], 0),
   };
 }
 

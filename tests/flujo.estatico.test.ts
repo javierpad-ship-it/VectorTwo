@@ -38,6 +38,7 @@ const ESPERADAS: Esperada[] = [
   { ruta: "flujo/route.ts", metodo: "GET", guard: "requireUser" },
   { ruta: "flujo/fila/route.ts", metodo: "GET", guard: "requireUser" },
   { ruta: "flujo/huecos/route.ts", metodo: "GET", guard: "requireUser" },
+  { ruta: "flujo/llegadas/route.ts", metodo: "GET", guard: "requireUser" }, // 08h T3b: la regla del comprador (decisión 297) la aplica el servicio
   { ruta: "flujo/conciliacion/route.ts", metodo: "GET", guard: "requireUser" },
   { ruta: "flujo/parametros/route.ts", metodo: "GET", guard: "requireUser" },
   { ruta: "flujo/parametros/route.ts", metodo: "PUT", guard: "requirePlanner" },
@@ -77,7 +78,7 @@ const ESCRITURAS_REQUIRE_USER = new Set([
 const METODOS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const API = path.join(RAIZ, "src", "app", "api");
 // Las rutas de los agrupadores (viajes, embarques, paquetes, agrupadores, viaje-activo; ficha 08b) tienen su propia prueba
-// (`tests/agrupadores.estatico.test.ts`): aquí solo van las 25 de M8 (las de proveedores y fotos, 08c, también tienen la suya).
+// (`tests/agrupadores.estatico.test.ts`): aquí solo van las 26 de M8 (las de proveedores y fotos, 08c, también tienen la suya).
 const esDeAgrupadores = (ruta: string) => /\/api\/compras\/(viajes|embarques|paquetes|agrupadores|viaje-activo)\//.test(ruta.split(path.sep).join("/"));
 // Proveedores y fotos de línea (ficha 08c, E1) tienen su propia prueba (`tests/fotos.estatico.test.ts`); las rutas de líneas de la captura (08g) van aquí.
 const esDe08c = (ruta: string) =>
@@ -85,7 +86,7 @@ const esDe08c = (ruta: string) =>
 const rutasM8 = [...rutasDeApi(path.join(API, "flujo")), ...rutasDeApi(path.join(API, "compras"))].filter((r) => !esDeAgrupadores(r) && !esDe08c(r));
 
 describe("rutas de M8: guards de la ficha (sección 7)", () => {
-  it("son exactamente las 25 de 0.13.0, 08b-1b, 08g y 08e (sin DELETE de compras: se cancelan; sin «Aceptar sugerencia»; las de proveedores y fotos son de 08c)", () => {
+  it("son exactamente las 26 de 0.13.0, 08b-1b, 08g, 08e y 08h T3b (sin DELETE de compras: se cancelan; sin «Aceptar sugerencia»; las de proveedores y fotos son de 08c)", () => {
     const encontradas: string[] = [];
     for (const r of rutasM8) {
       const limpio = limpiar(readFileSync(r, "utf8"));

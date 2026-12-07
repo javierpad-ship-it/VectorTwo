@@ -3,7 +3,7 @@
  * lectura de la base. Puro y sin I/O. `VERSION_METODO_MIN_M8` NO se define aquí: se importa de `src/lib/proyeccion/tipos-api.ts`.
  * `temporadaDe` y `motivoTemporadasInvalidas` se importan de `src/lib/marcas-barrer/temporadas.ts` (no se redefinen).
  */
-import type { Mes } from "@/lib/compras/tipos";
+import type { EstadoCompra, Mes } from "@/lib/compras/tipos";
 
 export { TEMPORADAS_DEFECTO } from "@/lib/marcas-barrer/tipos-api";
 
@@ -22,8 +22,19 @@ export const MESES_CONCILIACION = 12;
 export const MAX_MESES_HORIZONTE = 24;
 export const UMBRAL_CONCILIACION_U = 10;
 export const UMBRAL_CONCILIACION_PCT = 20;
-/** Se suma a `huellaCalculoFlujo`: súbela si cambia la aritmética del flujo. 4 = recepciones dirigidas (08e, `pendientesPorEntrega` v4). */
-export const VERSION_METODO_FLUJO = 4;
+/**
+ * Se suma a `huellaCalculoFlujo`: súbela si cambia la aritmética o la forma del resultado guardado del flujo. 4 = recepciones dirigidas (08e,
+ * `pendientesPorEntrega` v4). 5 = llegadas posibles (08h T3b): el resultado gana `posibles` por fila y en los totales, las recepciones y lo
+ * «sin fila» por parte, y la lectura de compras suma los borradores. Las cifras firmes no cambian (R-20).
+ */
+export const VERSION_METODO_FLUJO = 5;
+
+/**
+ * Estados de compra cuyas entregas son LLEGADAS POSIBLES (08h §2.10, decisión 295): se ven en Compras › Flujo pero nunca suman a `S_m`, `C_m`,
+ * `X_m`, las señales, «En camino» ni «Por confirmar» (R-20). Antes de 08h, «posible» = `borrador`; 08h no cambia `estado` (los borradores
+ * siguen siendo borradores en cualquier etapa previa a la OC), así que esta lista no cambia con las etapas.
+ */
+export const ESTADOS_COMPRA_POSIBLES: readonly EstadoCompra[] = ["borrador"];
 
 // ─── Caché y tamaño (§0.6) ───
 

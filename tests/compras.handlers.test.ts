@@ -64,6 +64,7 @@ vi.mock("@/lib/proyeccion/contexto", async () => ({
 
 import { GET as flujo } from "@/app/api/flujo/route";
 import { GET as filaDetalle } from "@/app/api/flujo/fila/route";
+import { GET as llegadas } from "@/app/api/flujo/llegadas/route";
 import { GET as huecos } from "@/app/api/flujo/huecos/route";
 import { GET as conciliacion } from "@/app/api/flujo/conciliacion/route";
 import { GET as leerParametros, PUT as guardarParametros } from "@/app/api/flujo/parametros/route";
@@ -83,7 +84,7 @@ import { aTotalesApi, armarConciliacionApi, calcularFlujo, type NombresFlujo } f
 import { obtenerFlujo, totalesDeFilas } from "@/lib/flujo/servicio";
 import { TAMANO_FLUJO_TIPICO, TAMANO_HUECOS_MAXIMO } from "@/lib/flujo/tipos";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import type { ConciliacionApi, FilaFlujoDetalleApi, FlujoApi, HuecosApi, ParametrosFlujoApi } from "@/lib/flujo/tipos-api";
+import type { ConciliacionApi, FilaFlujoDetalleApi, FlujoApi, HuecosApi, LlegadasApi, ParametrosFlujoApi } from "@/lib/flujo/tipos-api";
 import type { CompraApi, EventoCompraApi, ProveedorApi, ReporteImportacionComprasApi } from "@/lib/compras/tipos-api";
 import { AGR_M8, COMPRA, EQ, GEN, LIN, LINEA, MARCA_M8, MUN, NODO_M8, PROVEEDOR, filasImportacionEjemplo } from "./compras.fixture";
 import { estadoImportacionBase } from "./compras.estado.fixture";
@@ -375,6 +376,109 @@ describe("GET /api/flujo/fila", () => {
     expect(r.status).toBe(404);
     expect((await leer(r)).codigo).toBe("fila_no_encontrada");
     expect((await filaDetalle(get("/flujo/fila", `?gml_id=${NODO_M8.polo}`))).status).toBe(400);
+  });
+});
+
+describe("GET /api/flujo/llegadas (T3b de 08h)", () => {
+  const leerLlegadasHttp = async (consulta = "") => {
+    const r = await llegadas(get("/flujo/llegadas", consulta));
+    return { r, cuerpo: await leer<LlegadasApi>(r) };
+  };
+  /** Copia C-000012 como un borrador nuevo (otra compra, mismas filas): una llegada posible. */
+  const sembrarBorradorDeC12 = () => {
+    const nueva = "4b000000-0000-4000-8000-000000000001";
+    const compra = { ...compraDe(C12), id: nueva, numero: "C-000099", estado: "borrador", confirmada_at: null };
+    tablaDe("compras").push(compra);
+    const lineas = tablaDe("compra_lineas").filter((l) => l.compra_id === C12);
+    lineas.forEach((l, i) => {
+      const id = `3b000000-0000-4000-8000-00000000000${i + 1}`;
+      tablaDe("compra_lineas").push({ ...l, id, compra_id: nueva, unidades_canceladas: 0 });
+      for (const e of tablaDe("compra_linea_entregas").filter((x) => x.linea_id === l.id)) tablaDe("compra_linea_entregas").push({ ...e, id: `${id.slice(0, -2)}e${i}`, linea_id: id });
+      for (const x of tablaDe("compra_linea_repartos").filter((y) => y.linea_id === l.id)) tablaDe("compra_linea_repartos").push({ ...x, id: `${id.slice(0, -2)}r${i}`, linea_id: id });
+    });
+  };
+
+  it("planner y gerente de compras ven todas las filas; el cuadre R-21 cierra y no hay costos", async () => {
+    const { r, cuerpo } = await leerLlegadasHttp();
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toContain("no-store");
+    const { data } = cuerpo;
+    expect(data.filas_ocultas).toBe(0);
+    expect(data.llegadas.length).toBeGreaterThan(0);
+    expect(data.cuadre.cuadra).toBe(true);
+    expect(data.llegadas.map((l) => l.numero)).toContain("C-000009");
+    expect(JSON.stringify(data)).not.toMatch(/costo|precio|soles/i);
+    escenario.usuario = { rol: "gerente_compras", perfil: PERFILES.planner };
+    const gerente = (await leerLlegadasHttp()).cuerpo.data;
+    expect(gerente.filas_ocultas).toBe(0);
+    expect(gerente.llegadas).toEqual(data.llegadas);
+  });
+
+  it("el comprador solo ve las filas de su GM (decisión 297) y sabe cuántas quedaron fuera", async () => {
+    const todas = (await leerLlegadasHttp()).cuerpo.data;
+    comoComprador("comprador1");
+    const { r, cuerpo } = await leerLlegadasHttp();
+    expect(r.status).toBe(200);
+    expect(cuerpo.data.filas_ocultas).toBeGreaterThan(0);
+    expect(cuerpo.data.filas_incluidas + cuerpo.data.filas_ocultas).toBe(todas.filas_incluidas);
+    expect(cuerpo.data.llegadas.some((l) => l.gml_id === NODO_M8.polo)).toBe(false);
+    expect(cuerpo.data.cuadre.cuadra).toBe(true);
+    // sin GM asignado no ve ninguna fila, pero la respuesta lo dice
+    comoComprador("comprador2");
+    const sin = (await leerLlegadasHttp()).cuerpo.data;
+    expect(sin.sin_gm).toBe(true);
+    expect(sin.llegadas).toEqual([]);
+  });
+
+  it("filtra a una fila (gml + agrupación); fila inexistente 404; grupo o filtros mal formados 400", async () => {
+    const { cuerpo } = await leerLlegadasHttp(`?gml_id=${NODO_M8.polo}&agrupacion_marca_id=${AGR_M8.premium}`);
+    expect(cuerpo.data.filas_incluidas).toBe(1);
+    expect(cuerpo.data.llegadas.every((l) => l.gml_id === NODO_M8.polo && l.agrupacion_marca_id === AGR_M8.premium)).toBe(true);
+    const r404 = await llegadas(get("/flujo/llegadas", `?gml_id=${INEXISTENTE}&agrupacion_marca_id=${AGR_M8.premium}`));
+    expect(r404.status).toBe(404);
+    expect((await leer(r404)).codigo).toBe("fila_no_encontrada");
+    for (const q of ["?grupo=planeta:1", `?gml_id=${NODO_M8.polo}`, `?equivalencia_id=${INEXISTENTE}`, "?incluir=todo"]) {
+      expect((await llegadas(get("/flujo/llegadas", q))).status, q).toBe(400);
+    }
+  });
+
+  it("un borrador aparece como posible y no mueve ninguna cifra firme (R-20)", async () => {
+    const antes = (await leerFlujoHttp()).cuerpo.data;
+    const llegAntes = (await leerLlegadasHttp()).cuerpo.data;
+    reiniciarCaches();
+    sembrarBorradorDeC12();
+    const despues = (await leerFlujoHttp()).cuerpo.data;
+    const llegDespues = (await leerLlegadasHttp()).cuerpo.data;
+    const sinPosibles = (f: FlujoApi["filas"][number]) => ({ ...f, resumen: { ...f.resumen, posibles: undefined } });
+    expect(despues.filas.map(sinPosibles)).toEqual(antes.filas.map(sinPosibles));
+    expect(despues.filas.some((f) => (f.resumen.posibles ?? 0) > 0)).toBe(true);
+    const { posibles: pAntes, ...firmesAntes } = antes.totales;
+    const { posibles: pDespues, ...firmesDespues } = despues.totales;
+    expect(firmesDespues).toEqual(firmesAntes);
+    const suma = (xs?: number[]) => (xs ?? []).reduce((a, b) => a + b, 0);
+    expect(suma(pDespues)).toBeGreaterThan(suma(pAntes));
+    const posibles = llegDespues.llegadas.filter((l) => l.numero === "C-000099");
+    expect(posibles.length).toBeGreaterThan(0);
+    expect(posibles.every((l) => l.estado === "borrador" && !l.firme && l.etapa === null)).toBe(true);
+    expect(llegDespues.totales.en_camino).toBe(llegAntes.totales.en_camino);
+    expect(llegDespues.totales.posibles).toBeGreaterThan(llegAntes.totales.posibles);
+    expect(llegDespues.cuadre.cuadra).toBe(true);
+  });
+
+  it("GET /api/flujo/fila: el comprador fuera de su GM no ve las llegadas ni el alias entregas", async () => {
+    const q = `?gml_id=${NODO_M8.polo}&agrupacion_marca_id=${AGR_M8.premium}`;
+    const planner = (await leer<FilaFlujoDetalleApi>(await filaDetalle(get("/flujo/fila", q)))).data;
+    expect(planner.llegadas_ocultas).toBe(false);
+    expect(planner.llegadas.length).toBeGreaterThan(0);
+    expect(planner.posibles_por_mes.length).toBeGreaterThan(0);
+    comoComprador("comprador1");
+    const r = await filaDetalle(get("/flujo/fila", q));
+    expect(r.status).toBe(200);
+    const { data } = await leer<FilaFlujoDetalleApi>(r);
+    expect(data.llegadas_ocultas).toBe(true);
+    expect(data.llegadas).toEqual([]);
+    expect(data.entregas).toEqual([]);
+    expect(data.historia).toEqual(planner.historia);
   });
 });
 

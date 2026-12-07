@@ -362,6 +362,7 @@ export const LECTURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
   "src/app/api/flujo/conciliacion/route.ts#GET",
   "src/app/api/flujo/fila/route.ts#GET",
   "src/app/api/flujo/huecos/route.ts#GET",
+  "src/app/api/flujo/llegadas/route.ts#GET", // 08h T3b: las llegadas las ven todos; el comprador, solo las de sus GM (decisión 297, en el servicio)
   "src/app/api/flujo/parametros/route.ts#GET",
   "src/app/api/flujo/route.ts#GET",
   "src/app/api/marcas/route.ts#GET",

@@ -264,8 +264,10 @@ describe("08b-1b §2.4 bis: una sola regla del mes de una asignación (`mesDeDes
     );
   });
 
-  it("el Excel y el flujo no leen el mes de un embarque por su cuenta: `excel.ts` no usa `periodo_llegada` y `src/lib/flujo` tampoco", () => {
+  it("el Excel y el flujo no leen el mes de un embarque por su cuenta: `excel.ts` no usa `periodo_llegada` y `src/lib/flujo` tampoco (salvo la lectura de las llegadas, 08h)", () => {
     expect(compras.find((f) => f.ruta === "src/lib/compras/agrupadores/excel.ts")?.texto).not.toMatch(/periodo_llegada/);
-    for (const f of enDir("src/lib/flujo/")) expect(sinComentarios(f.texto), f.ruta).not.toMatch(/periodo_llegada/);
+    // 08h T3b (§2.10): `consultas.ts` lee `periodo_llegada` SOLO para mostrar la fecha de llegada de una parte asignada a un embarque en la tabla
+    // de llegadas; el flujo sigue ubicando cada entrega por su propio mes (las asignadas están alineadas) y el cuadre usa el de la entrega.
+    for (const f of enDir("src/lib/flujo/").filter((x) => x.ruta !== "src/lib/flujo/consultas.ts")) expect(sinComentarios(f.texto), f.ruta).not.toMatch(/periodo_llegada/);
   });
 });

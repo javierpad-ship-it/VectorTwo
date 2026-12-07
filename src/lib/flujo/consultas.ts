@@ -20,13 +20,15 @@ import {
   type EstadoCompra,
   type RepartoRegistro,
 } from "@/lib/compras/tipos";
+import type { AgrupadoresParaLlegadas } from "./llegadas";
 import type { RegistrosCompras } from "./modelo";
 import type { HuellaBaseJson, StockFlujoJson } from "./tipos";
 
 /**
  * Acceso a datos del flujo de M8 (solo servidor). ÚNICO archivo de `src/lib/flujo/` que habla con Supabase (ficha 08, regla 21): las
  * dos funciones de lectura de `0025` (`flujo_huella_base` y `stock_flujo`), `flujo_parametros` (una fila, `upsert`) y las tablas de
- * compras SOLO PARA LEER, con columnas mínimas y solo las compras que cuentan (`confirmada` y `recibida`). Nada aquí escribe una
+ * compras SOLO PARA LEER, con columnas mínimas: las que cuentan (`confirmada` y `recibida`) y, desde 08h T3b, los borradores (llegadas posibles,
+ * que nunca suman) y, a pedido, las canceladas; también los embarques, paquetes y asignaciones para la tabla de llegadas. Nada aquí escribe una
  * tabla de compras (la API solo escribe compras con las funciones `rpc` de `src/lib/compras/consultas.ts`). Todo lo que puede crecer
  * va con `leerTodo` y orden estable (PostgREST corta en 1 000 filas).
  */
@@ -181,6 +183,12 @@ export async function leerConfiguracion(db: Db): Promise<{ data: ConfiguracionLe
 export const ESTADOS_LECTURA_FLUJO: readonly EstadoCompra[] = ["confirmada", "recibida"];
 
 /**
+ * Lo que lee el flujo desde 08h T3b: los que cuentan y los borradores (llegadas posibles, decisión 295). `calcularFlujo` separa unos de otros:
+ * los borradores nunca entran en una cifra firme (R-20).
+ */
+export const ESTADOS_LECTURA_FLUJO_CON_POSIBLES: readonly EstadoCompra[] = ["borrador", "confirmada", "recibida"];
+
+/**
  * Registros planos de las compras que cuentan (`confirmada` y `recibida`) con sus líneas activas, entregas, repartos y recepciones,
  * en la forma que consumen las funciones puras (meses `aaaa-mm`). Orden estable por `id`. Los borradores y las canceladas sin
  * recepciones no se leen: aportan 0 al flujo.
@@ -191,10 +199,10 @@ export const ESTADOS_LECTURA_FLUJO: readonly EstadoCompra[] = ["confirmada", "re
 export async function leerRegistrosCompras(db: Db, opciones?: { estados?: readonly EstadoCompra[] }): Promise<{ data: RegistrosCompras | null; error: PostgrestError | null }> {
   const estados = [...(opciones?.estados ?? ESTADOS_LECTURA_FLUJO)];
   const [compras, proveedores, lineas, entregas, repartos, recepciones] = await Promise.all([
-    leerTodo<Pick<Tables<"compras">, "id" | "numero" | "proveedor_id" | "origen" | "estado" | "fecha_compra" | "moneda" | "cancelada_at" | "revision">>((d, h) =>
+    leerTodo<Pick<Tables<"compras">, "id" | "numero" | "proveedor_id" | "origen" | "estado" | "fecha_compra" | "moneda" | "cancelada_at" | "revision" | "numero_oc">>((d, h) =>
       db
         .from("compras")
-        .select("id, numero, proveedor_id, origen, estado, fecha_compra, moneda, cancelada_at, revision")
+        .select("id, numero, proveedor_id, origen, estado, fecha_compra, moneda, cancelada_at, revision, numero_oc")
         .in("estado", estados)
         .order("id")
         .range(d, h)
@@ -220,6 +228,7 @@ export async function leerRegistrosCompras(db: Db, opciones?: { estados?: readon
     moneda: c.moneda === "USD" ? "USD" : "PEN",
     cancelada_at: c.cancelada_at,
     revision: c.revision,
+    numero_oc: c.numero_oc,
   }));
   const idsCompra = new Set(registrosCompra.map((c) => c.id));
 
@@ -282,4 +291,44 @@ export async function leerRegistrosCompras(db: Db, opciones?: { estados?: readon
     }));
 
   return { data: { compras: registrosCompra, lineas: registrosLinea, entregas: registrosEntrega, repartos: registrosReparto, recepciones: registrosRecepcion }, error: null };
+}
+
+// ─── Embarques, paquetes y asignaciones (SOLO LECTURA; 08h T3b, llegadas) ───
+
+/**
+ * Lo que la tabla de llegadas necesita de los agrupadores (08h §2.10): los embarques y paquetes no cancelados con su mes y su día de ingreso, y
+ * las asignaciones ACTIVAS de entregas. Solo para partir cada entrega por embarque y MOSTRAR su fecha de llegada: el flujo sigue ubicando cada
+ * entrega por su propio mes (las asignadas están alineadas con su embarque, `agrupadores_desalineados` = 0). Orden estable por `id`.
+ */
+export async function leerAgrupadoresParaLlegadas(db: Db): Promise<{ data: AgrupadoresParaLlegadas | null; error: PostgrestError | null }> {
+  const [embarques, paquetes, asignaciones] = await Promise.all([
+    leerTodo<Pick<Tables<"compra_embarques">, "id" | "codigo" | "estado" | "periodo_llegada" | "fecha_llegada_estimada" | "fecha_ingreso_estimada" | "fecha_llegada_real">>((d, h) =>
+      db.from("compra_embarques").select("id, codigo, estado, periodo_llegada, fecha_llegada_estimada, fecha_ingreso_estimada, fecha_llegada_real").neq("estado", "cancelado").order("id").range(d, h)
+    ),
+    leerTodo<Pick<Tables<"compra_paquetes">, "id" | "codigo" | "embarque_id" | "periodo_ingreso" | "fecha_ingreso_estimada">>((d, h) =>
+      db.from("compra_paquetes").select("id, codigo, embarque_id, periodo_ingreso, fecha_ingreso_estimada").neq("estado", "cancelado").order("id").range(d, h)
+    ),
+    leerTodo<Pick<Tables<"compra_entrega_asignaciones">, "id" | "entrega_id" | "embarque_id" | "paquete_id" | "unidades">>((d, h) =>
+      db.from("compra_entrega_asignaciones").select("id, entrega_id, embarque_id, paquete_id, unidades").eq("activo", true).order("id").range(d, h)
+    ),
+  ]);
+  const fallo = embarques.error ?? paquetes.error ?? asignaciones.error;
+  if (fallo) return { data: null, error: fallo };
+  return {
+    data: {
+      embarques: embarques.data.map((e) => ({
+        id: e.id,
+        codigo: e.codigo,
+        estado: e.estado,
+        // La columna generada (mes de `coalesce(fecha_llegada_real, fecha_ingreso_estimada, fecha_llegada_estimada)`); si faltara, el mismo cálculo.
+        mes_ingreso: mesDe(e.periodo_llegada ?? e.fecha_llegada_real ?? e.fecha_ingreso_estimada ?? e.fecha_llegada_estimada),
+        fecha_llegada_estimada: e.fecha_llegada_estimada,
+        fecha_ingreso_estimada: e.fecha_ingreso_estimada,
+        fecha_llegada_real: e.fecha_llegada_real,
+      })),
+      paquetes: paquetes.data.map((p) => ({ id: p.id, codigo: p.codigo, embarque_id: p.embarque_id, mes_ingreso: p.periodo_ingreso ? mesDe(p.periodo_ingreso) : null, fecha_ingreso_estimada: p.fecha_ingreso_estimada })),
+      asignaciones: asignaciones.data.map((a) => ({ id: a.id, entrega_id: a.entrega_id, embarque_id: a.embarque_id, paquete_id: a.paquete_id, unidades: a.unidades })),
+    },
+    error: null,
+  };
 }

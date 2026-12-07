@@ -63,6 +63,55 @@ export type EntregaCandidata = {
   tallas: LineaRegistro["tallas"];
 };
 
+/**
+ * Una recepción (o el tramo de ella que el FIFO asigna a una entrega) que cae en una fila: lo que la tabla de llegadas muestra como «Recibida»
+ * (08h §2.10). Aditivo: el flujo no lo lee para sus cuentas (las recepciones ya entran por `recepciones_por_mes` y `por_mes`).
+ */
+export type RecibidaCandidata = {
+  compra_id: string;
+  compra_numero: string;
+  linea_id: string;
+  entrega_id: string;
+  recepcion_id: string;
+  tipo: TipoLinea;
+  /** Mes de la entrega a la que el tramo se asigna. */
+  periodo_entrega: Mes;
+  recibida_periodo: Mes;
+  fecha_recepcion: string;
+  /** Unidades del tramo en ESTA fila. */
+  unidades: number;
+  /** Escrita por un cierre sin mover stock (08e). */
+  cerrada: boolean;
+  /** La asignación a embarque o paquete a la que la recepción apunta (08e); nula si es de la parte suelta o heredada. */
+  asignacion_id: string | null;
+  proveedor_nombre: string;
+  estado: CompraRegistro["estado"];
+  marca_original_id: string | null;
+  tallas: LineaRegistro["tallas"];
+};
+
+/**
+ * Por qué una parte pendiente no tiene fila (08h §2.10, «Sin fila»). `sin_fila_en_flujo` no lo produce esta función: lo pone `calcularFlujo`
+ * para una entrega POSIBLE cuya fila no existe en el flujo (el universo de filas lo deciden las cifras firmes).
+ */
+export type MotivoSinFila = "sin_agrupacion" | "sin_reparto" | "sin_fila_en_flujo";
+
+/**
+ * Una parte PENDIENTE de una entrega que no se pudo poner en ninguna fila: un lote sin reparto guardado o una marca sin agrupación. Es el detalle
+ * de `pendiente_sin_reparto` y `pendiente_sin_clave` (misma suma). Aditivo: el flujo no lo lee para sus cuentas.
+ */
+export type ParteSinFila = {
+  compra_id: string;
+  compra_numero: string;
+  linea_id: string;
+  entrega_id: string;
+  periodo: Mes;
+  unidades: number;
+  motivo: MotivoSinFila;
+  /** El nodo de la parte si se conoce (la línea específica o la fila del reparto); nulo en un lote sin reparto. */
+  gml_id: string | null;
+};
+
 type MapaMes = Map<Mes, number>;
 
 /** Una parte de una entrega en una fila (ver `distribuir`). */
@@ -82,6 +131,8 @@ export type IngresoFila = ClaveFila & {
   candidatas: EntregaCandidata[];
   /** `Σ` de pendientes de entregas vencidas en esta fila. */
   vencidas: number;
+  /** Recepciones de la fila por tramo (cualquier mes); aditivo para la tabla de llegadas (08h). */
+  recibidas: RecibidaCandidata[];
 };
 
 export type ResultadoIngresos = {
@@ -99,6 +150,8 @@ export type ResultadoIngresos = {
    */
   pendiente_sin_reparto: number;
   pendiente_sin_clave: number;
+  /** El detalle por parte de `pendiente_sin_reparto` + `pendiente_sin_clave` (08h, «Sin fila»). */
+  sin_fila: ParteSinFila[];
 };
 
 export type EntradaIngresos = {
@@ -152,6 +205,7 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
   let fuera = 0;
   let pendienteSinReparto = 0;
   let pendienteSinClave = 0;
+  const sinFila: ParteSinFila[] = [];
 
   const filaDe = (c: ClaveFila): IngresoFila => {
     const clave = claveDeFila(c);
@@ -169,6 +223,7 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
         entregas_por_mes: new Map(),
         candidatas: [],
         vencidas: 0,
+        recibidas: [],
       };
       filas.set(clave, f);
     }
@@ -194,6 +249,10 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
     const programada = new Map(entregas.map((x) => [x.id, x.unidades]));
     const recepcion = new Map((recepcionesDeLinea.get(linea.id) ?? []).map((x) => [x.id, x]));
     const esLote = linea.tipo !== "especifica";
+    const periodoDe = new Map(entregas.map((x) => [x.id, x.periodo]));
+    const anotarSinFila = (entregaId: string, unidades: number, motivo: MotivoSinFila, gmlId: string | null) => {
+      if (unidades > 0) sinFila.push({ compra_id: compra.id, compra_numero: compra.numero, linea_id: linea.id, entrega_id: entregaId, periodo: periodoDe.get(entregaId) ?? "", unidades, motivo, gml_id: gmlId });
+    };
 
     /**
      * Parte de `unidades` de una entrega que cae en cada fila: una sola para la específica; en un lote, su reparto guardado escalado. `marca_id` es
@@ -206,7 +265,10 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
         const agrupacion = linea.agrupacion_marca_id ?? (linea.marca_id === null ? null : e.resolver.agrupacionDeMarca(linea.marca_id));
         if (linea.genero_mundo_linea_id === null || agrupacion === null) {
           sinClave.add(linea.id);
-          if (pendiente) pendienteSinClave += unidades;
+          if (pendiente) {
+            pendienteSinClave += unidades;
+            anotarSinFila(entregaId, unidades, "sin_agrupacion", linea.genero_mundo_linea_id);
+          }
           return null;
         }
         return [
@@ -221,7 +283,10 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
       const filasReparto = repartosDeEntrega.get(entregaId);
       if (!filasReparto || filasReparto.length === 0) {
         sinReparto.add(linea.id);
-        if (pendiente) pendienteSinReparto += unidades;
+        if (pendiente) {
+          pendienteSinReparto += unidades;
+          anotarSinFila(entregaId, unidades, "sin_reparto", null);
+        }
         return null;
       }
       const partes = repartirEntero(unidades, filasReparto.map((r) => r.unidades)) ?? [];
@@ -230,7 +295,10 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
         const agrupacion = e.resolver.agrupacionDeMarca(r.marca_id);
         if (agrupacion === null) {
           sinClave.add(linea.id);
-          if (pendiente) pendienteSinClave += partes[i] ?? 0;
+          if (pendiente) {
+            pendienteSinClave += partes[i] ?? 0;
+            anotarSinFila(entregaId, partes[i] ?? 0, "sin_agrupacion", r.genero_mundo_linea_id);
+          }
           return;
         }
         salida.push({
@@ -296,6 +364,24 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
       for (const p of partes) {
         if (p.unidades <= 0) continue;
         const f = filaDe(p.fila);
+        f.recibidas.push({
+          compra_id: compra.id,
+          compra_numero: compra.numero,
+          linea_id: linea.id,
+          entrega_id: a.entrega_id,
+          recepcion_id: r.id,
+          tipo: linea.tipo,
+          periodo_entrega: periodoDe.get(a.entrega_id) ?? r.recibida_periodo,
+          recibida_periodo: r.recibida_periodo,
+          fecha_recepcion: r.fecha_recepcion,
+          unidades: p.unidades,
+          cerrada: (r.cierre_id ?? null) !== null,
+          asignacion_id: r.asignacion_id ?? null,
+          proveedor_nombre: compra.proveedor_nombre,
+          estado: compra.estado,
+          marca_original_id: p.marca_original_id,
+          tallas: linea.tallas,
+        });
         sumaEn(f.recepciones_por_mes, r.recibida_periodo, p.unidades);
         sumaMarca(f.recepciones_por_marca, p.marca_id, r.recibida_periodo, p.unidades);
         if (r.recibida_periodo > e.kPrima) {
@@ -317,6 +403,7 @@ export function ingresosPorFila(e: EntradaIngresos): ResultadoIngresos {
     fuera_de_horizonte: fuera,
     pendiente_sin_reparto: pendienteSinReparto,
     pendiente_sin_clave: pendienteSinClave,
+    sin_fila: sinFila,
   };
 }
 

@@ -9,7 +9,8 @@
  *
  * Respuestas de las rutas de `0.13.0` (todas dentro de `{ data }`):
  *   GET /api/flujo                       → FlujoApi            (filtros en el servidor; caché por huella)
- *   GET /api/flujo/fila                  → FilaFlujoDetalleApi (con la historia de doce meses, que la lista no trae)
+ *   GET /api/flujo/fila                  → FilaFlujoDetalleApi (con la historia de doce meses, que la lista no trae, y sus llegadas, 08h T3b)
+ *   GET /api/flujo/llegadas              → LlegadasApi         (llegadas firmes y posibles de las filas filtradas, con su cuadre; 08h T3b)
  *   GET /api/flujo/huecos                → HuecosApi           (tarjetas ordenadas por saldo descendente)
  *   GET /api/flujo/conciliacion          → ConciliacionApi     (nunca escribe)
  *   GET /api/flujo/parametros            → ParametrosFlujoApi
@@ -112,6 +113,11 @@ export type SerieFlujoApi = {
   exceso: number[];
   senal: string;
   fuera_de_rango: string;
+  /**
+   * 08h T3b · Solo en `FlujoApi.totales`: unidades POSIBLES por periodo (`[k', k'+1 … H]`, `0` en `k'`), sin las filas sin curva como el resto
+   * de los totales. Nunca entran en `ingresos`, `stock`, `imi`, `saldo` ni `exceso`. Ausente en las series de las filas.
+   */
+  posibles?: number[];
 };
 
 export type MesFlujoApi = {
@@ -243,6 +249,11 @@ export type ResumenFilaApi = {
   por_confirmar: number;
   /** De ellas, las que el inventario publicado ya respalda. */
   posible_doble_conteo: number;
+  /**
+   * 08h T3b · Unidades POSIBLES (compras antes de la OC; hoy, borradores) que ingresan en el horizonte. No suman al stock, al IMI, al saldo ni a
+   * «En camino» (R-20). COMPACTO: ausente si es 0.
+   */
+  posibles?: number;
 };
 
 export type FilaFlujoApi = {
@@ -301,7 +312,171 @@ export type FilaFlujoDetalleApi = FilaFlujoApi & {
   /** El resto de la fila (`D − Σ D^B`, con el 4–8 general); nulo sin subflujos. */
   resto: { meses: MesFlujoApi[] } | null;
   conciliacion: ConciliacionFilaApi[];
+  /**
+   * Las entregas FIRMES pendientes de la fila. Alias de las llegadas firmes pendientes (08h, §3.2): se filtra igual que `llegadas` (un comprador en
+   * una fila que no es de sus GM lo recibe vacío, decisión 297). La pantalla nueva usa `llegadas`.
+   */
   entregas: EntregaDetalleApi[];
+  /** 08h T3b · Posibles de la fila por mes del horizonte (`k'+1 … H`, todos los meses, con 0). No entran en `meses` (stock, IMI, saldo). */
+  posibles_por_mes: { periodo: Mes; unidades: number }[];
+  /**
+   * 08h T3b · Las llegadas de la fila (§2.10): firmes, posibles y las recibidas en un mes sin publicar (las que suman en «En camino»). Sin
+   * canceladas ni recibidas de meses ya publicados: se piden a `GET /api/flujo/llegadas` con la fila e `incluir`. Orden por defecto
+   * (`ordenarLlegadas`). Vacío con `llegadas_ocultas: true` para un comprador si la fila no es de sus GM (decisión 297).
+   */
+  llegadas: LlegadaApi[];
+  llegadas_ocultas: boolean;
+  /** Totales por estado y cuadre de las llegadas de la fila contra su «En camino» y su «Por confirmar» (R-21). */
+  llegadas_totales: TotalesLlegadasApi;
+  llegadas_cuadre: CuadreLlegadasApi;
+};
+
+// ─── Llegadas (08h T3b, §2.10, §3.2 y §4.5) ───
+
+/**
+ * Estado de una llegada (`estadoLlegada` de `llegadas.ts`), EN EL ORDEN DEL RECORRIDO: es el orden de «agrupar por estado» y el desempate del
+ * orden por defecto. ANTES DE 08H (no existe `compras.etapa`): lo posible es un único `borrador`. 08h reemplaza `borrador` por `negociacion`,
+ * `propuesta`, `aprobacion_jpa` y `aprobacion_sa` (al principio, en ese orden) y suma `desestimada` (al final, con `cancelada`); lo demás no
+ * cambia. Quien use `ORDEN_ESTADO_LLEGADA`, `ESTADOS_LLEGADA_POSIBLES` y `ETIQUETA_ESTADO_LLEGADA` no tiene que tocar nada más.
+ */
+export const ESTADOS_LLEGADA = [
+  "borrador",
+  "oc_sin_embarque",
+  "embarque_planificado",
+  "en_transito",
+  "retrasado",
+  "vencida_por_cerrar",
+  "recibida",
+  "cancelada",
+] as const;
+export type EstadoLlegada = (typeof ESTADOS_LLEGADA)[number];
+
+/** Los estados POSIBLES (antes de la OC): sello «posible», no suman (R-20). */
+export const ESTADOS_LLEGADA_POSIBLES: readonly EstadoLlegada[] = ["borrador"];
+/** Ocultos por defecto en las tablas (se piden con `incluir`). */
+export const ESTADOS_LLEGADA_OCULTOS: readonly EstadoLlegada[] = ["cancelada"];
+
+/** Posición de cada estado en el recorrido (0 = el primero). */
+export const ORDEN_ESTADO_LLEGADA: Record<EstadoLlegada, number> = Object.fromEntries(ESTADOS_LLEGADA.map((e, i) => [e, i])) as Record<EstadoLlegada, number>;
+
+/** Rótulos (siempre texto, nunca solo color). «Vencida · por cerrar» es el término de 08e y reemplaza «Vencida · por confirmar». */
+export const ETIQUETA_ESTADO_LLEGADA: Record<EstadoLlegada, string> = {
+  borrador: "Borrador",
+  oc_sin_embarque: "OC emitida · sin embarque",
+  embarque_planificado: "Embarque planificado",
+  en_transito: "En tránsito",
+  retrasado: "Retrasado",
+  vencida_por_cerrar: "Vencida · por cerrar",
+  recibida: "Recibida",
+  cancelada: "Cancelada",
+};
+
+/** Sello de las llegadas posibles. */
+export const SELLO_POSIBLE = "posible";
+/** Ayuda de «Recibida» (decisión 262). */
+export const AYUDA_RECIBIDA = "Salió de Por recibir. No suma al stock: el stock real es el que se carga cada mes.";
+
+/**
+ * Una llegada = una PARTE DE ENTREGA en una fila (§2.10): la entrega entera si no está en un embarque; si lo está, lo asignado a cada embarque
+ * o paquete más el resto suelto. En un lote, la parte de su reparto en la fila. SIN COSTOS (la ven todos los roles).
+ */
+export type LlegadaApi = {
+  /** Estable entre lecturas (sirve de `key`): tipo, entrega, fila, marca y parte. */
+  id: string;
+  compra_id: string;
+  numero: string;
+  numero_oc: string | null;
+  proveedor: string;
+  /** Etapa de la compra (08h). SIEMPRE `null` hasta que 08h cree `compras.etapa`; entonces trae `EtapaCompra`. */
+  etapa: string | null;
+  linea_id: string;
+  entrega_id: string;
+  tipo: TipoLinea;
+  /** Marca de la parte tal como está en la compra (la de la línea o la de la fila del reparto); nula si la línea es por agrupación. */
+  marca: string | null;
+  agrupacion_marca: string;
+  /** «HOMBRE · URBANO · DENIM» (con «› equivalencia» si la fila la tiene). */
+  gml: string;
+  equivalencia: string | null;
+  /** La fila del flujo (para el enlace al detalle y para agrupar). */
+  gml_id: string;
+  equivalencia_id: string | null;
+  agrupacion_marca_id: string;
+  tallas: string;
+  /** Mes de la entrega (la llegada esperada, §2.9). */
+  llegada_esperada: Mes;
+  /** §2.10: el mes de ingreso del paquete o del embarque si la parte está en uno; si no, el de la entrega; en una recibida, el de la recepción. */
+  fecha_llegada: Mes;
+  /** Día (`aaaa-mm-dd`) cuando se conoce: el ingreso del paquete o del embarque, o la fecha de la recepción. */
+  fecha_llegada_dia: string | null;
+  /** Lo que la fila todavía espera de ella: el pendiente si es firme, las unidades si es posible, lo recibido si es recibida, lo programado si se canceló. */
+  unidades: number;
+  /** Pendiente de la parte (0 en recibidas y canceladas). */
+  pendiente: number;
+  /** OC emitida (`confirmada` o `recibida`): suma al stock proyectado y a «Por recibir». */
+  firme: boolean;
+  estado: EstadoLlegada;
+  embarque: { id: string; codigo: string; estado: string } | null;
+  paquete: { id: string; codigo: string } | null;
+  /** Mes de la entrega `≤ k'` con algo pendiente (firme: «Vencida · por cerrar»; posible: «llegada esperada vencida»). */
+  vencida: boolean;
+  /** Ingresa después de `horizonte.hasta`: no entra en el cuadre (chip «Fuera del horizonte»). */
+  fuera_horizonte: boolean;
+  /** Solo en `recibida`: mes de la recepción, si la escribió un cierre de 08e y si su mes no está publicado (entonces suma en «En camino»). */
+  recibida: { periodo: Mes; cerrada: boolean; mes_sin_publicar: boolean } | null;
+};
+
+/**
+ * Totales de las llegadas (§3.2). `por_estado` suma las unidades de las llegadas DEVUELTAS (con `incluir`); el resto no depende de `incluir`.
+ * Todo lo de «dentro del horizonte» es lo que el flujo ubicó en una fila con mes de ingreso `≤ horizonte.hasta`.
+ */
+export type TotalesLlegadasApi = {
+  por_estado: Record<EstadoLlegada, number>;
+  /** Firmes pendientes dentro del horizonte (OC sin embarque, embarque planificado, en tránsito, retrasado y vencidas por cerrar). */
+  firme_pendiente: number;
+  /** Recibidas en un mes todavía no publicado (`recibida_periodo > k'`) dentro del horizonte: el flujo ya las cuenta como ingreso. */
+  recibidas_sin_publicar: number;
+  /** Posibles dentro del horizonte. */
+  posibles: number;
+  /** `firme_pendiente + recibidas_sin_publicar`: lo que cuadra con «En camino». */
+  en_camino: number;
+  /** Vencidas por cerrar: lo que cuadra con «Por confirmar». */
+  por_confirmar: number;
+  /** Ingresan después de `horizonte.hasta`: aparte, fuera del cuadre. */
+  fuera_horizonte: { firmes: number; posibles: number };
+  /** Partes pendientes de un lote sin reparto guardado o de una marca sin agrupación: sin fila ni GML, fuera del cuadre. `lotes` = líneas distintas. */
+  sin_fila: { firmes: number; posibles: number; lotes: number };
+};
+
+/** Cuadre R-21 contra los totales del flujo de las MISMAS filas (las visibles para quien pregunta). */
+export type CuadreLlegadasApi = {
+  /** `Σ resumen.en_camino` de las filas. */
+  en_camino_totales: number;
+  /** `Σ resumen.por_confirmar` de las filas. */
+  por_confirmar_totales: number;
+  /** `Σ resumen.posibles` de las filas. */
+  posibles_totales: number;
+  /** `totales.en_camino = en_camino_totales`, `totales.por_confirmar = por_confirmar_totales` y `totales.posibles = posibles_totales`. */
+  cuadra: boolean;
+};
+
+/** Lo que `incluir` puede pedir además de lo de siempre. Hasta 08h `desestimadas` y `canceladas` piden lo mismo (toda compra cancelada sale `cancelada`). */
+export const INCLUIR_LLEGADAS = ["desestimadas", "canceladas", "recibidas"] as const;
+export type IncluirLlegadas = (typeof INCLUIR_LLEGADAS)[number];
+
+/** `GET /api/flujo/llegadas`. */
+export type LlegadasApi = {
+  k_prima: Mes;
+  horizonte: { desde: Mes; hasta: Mes };
+  /** Filas del flujo cuyas llegadas vienen en la respuesta. */
+  filas_incluidas: number;
+  /** Comprador: filas del alcance pedido que no son de sus GM (decisión 297; regla de presentación). 0 para los demás roles. */
+  filas_ocultas: number;
+  /** Comprador sin combinaciones género × mundo asignadas («No tienes GM asignados…»). Siempre `false` para los demás roles. */
+  sin_gm: boolean;
+  llegadas: LlegadaApi[];
+  totales: TotalesLlegadasApi;
+  cuadre: CuadreLlegadasApi;
 };
 
 // ─── Huecos ───

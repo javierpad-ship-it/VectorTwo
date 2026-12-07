@@ -94,6 +94,15 @@ export function esRestringidoEnCompras(rol: Rol): boolean {
   return rol === "comprador";
 }
 
+/**
+ * En las tablas de llegadas de Compras › Flujo ve solo las de las filas de sus GM (ficha 08h, decisión 297): el comprador. Gerente de compras,
+ * planner y admin ven todas. Es una regla de PRESENTACIÓN, no de seguridad: el comprador ve esas compras por otros caminos (Compras, «Por
+ * cerrar», tarjetas de embarques, la lista del Flujo).
+ */
+export function veSoloSusGmEnLlegadas(rol: Rol): boolean {
+  return rol === "comprador";
+}
+
 /** Perfil tal como lo devuelve `/api/auth/me` y lo recibe el AppShell. */
 export type PerfilCliente = {
   id: string;

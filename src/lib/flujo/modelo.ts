@@ -25,11 +25,12 @@ import {
   type FilaCerradaFlujo,
 } from "./filas";
 import { extenderDemanda, fueraDeRango, imi, peorSenal, vpm } from "./imi";
-import { ingresosDeFila, ingresosDeMarca, ingresosPorFila, type EntregaCandidata, type ResolverMarcas } from "./ingresos";
+import { ingresosDeFila, ingresosDeMarca, ingresosPorFila, type EntregaCandidata, type ParteSinFila, type RecibidaCandidata, type ResolverMarcas } from "./ingresos";
+import { LLEGADAS_VACIAS, type FilaParaLlegadas, type ResultadoLlegadas } from "./llegadas";
 import { esMia, type Combinacion } from "./mio";
 import { stockDelFlujo, ventaDeCadena, type StockMes } from "./stock";
 import { indexarReglas, proyectarFilaConSubflujos, subflujosDeFila, type MesProyectado, type ProyeccionFila, type SubflujoProyectado } from "./subflujo";
-import type { RelojFlujo } from "./tipos";
+import { ESTADOS_COMPRA_POSIBLES, type RelojFlujo } from "./tipos";
 import {
   CARACTER_SENAL,
   CARACTER_SENAL_K,
@@ -75,6 +76,10 @@ export type ParametrosCalculo = Pick<
 /** Lo que el flujo necesita de cada nodo género-mundo-línea (el servicio lo arma desde 02b). */
 export type NodoFlujo = { genero_id: string; mundo_id: string; linea_id: string };
 
+/**
+ * Las compras que lee el flujo. Desde 08h T3b incluye los BORRADORES (las llegadas posibles): `calcularFlujo` los separa (la pasada firme usa
+ * `ESTADOS_QUE_CUENTAN`, sin cambios; la de posibles, `ESTADOS_COMPRA_POSIBLES`), así que su presencia no cambia ninguna cifra firme (R-20).
+ */
 export type RegistrosCompras = {
   compras: readonly CompraRegistro[];
   lineas: readonly LineaRegistro[];
@@ -138,6 +143,15 @@ export type FilaCalculada = ClaveFila & {
   al_barrer: { periodo: Mes; marcas: { marca_id: string; unidades: number }[] }[];
   /** Entregas pendientes que caen en la fila (vencidas y futuras). */
   entregas: EntregaCandidata[];
+  /**
+   * 08h T3b · Posibles (compras antes de la OC) que ingresan en cada mes del horizonte (`k'+1 … H`). Nunca entran en `proyeccion` (stock, IMI,
+   * saldo, exceso, señales), «En camino» ni «Por confirmar» (R-20).
+   */
+  posibles_por_mes: number[];
+  /** 08h T3b · Las entregas posibles de la fila (dentro y fuera del horizonte), para la tabla de llegadas. */
+  posibles: EntregaCandidata[];
+  /** 08h T3b · Las recepciones de la fila por tramo (cualquier mes), para la tabla de llegadas. */
+  recibidas: RecibidaCandidata[];
   avisos: AvisoFila[];
   sin_curva: boolean;
   venta_anual: number;
@@ -152,6 +166,8 @@ export type FilaCalculada = ClaveFila & {
 export type TotalesCalculados = {
   /** Índice 0 = `k'`. */
   demanda: number[];
+  /** 08h T3b · Posibles por periodo (0 en `k'`): aparte, nunca en `ingresos` ni en el stock. */
+  posibles: number[];
   ingresos: number[];
   reposicion: number[] | null;
   stock: number[];
@@ -182,6 +198,11 @@ export type ResultadoFlujo = {
   /** Líneas de lote confirmadas sin reparto: no cuentan (se listan). */
   lineas_sin_reparto: string[];
   fuera_de_horizonte: number;
+  /**
+   * 08h T3b · Partes PENDIENTES sin fila (`firme` = de una compra que cuenta; si no, posible): lotes sin reparto guardado, marcas sin agrupación
+   * y posibles de una fila que el flujo no tiene. Aparte: fuera de toda fila y del cuadre de las llegadas.
+   */
+  sin_fila: (ParteSinFila & { firme: boolean })[];
 };
 
 // ─── Redondeo al serializar (§0.15) ───
@@ -219,6 +240,8 @@ export function calcularFlujo(e: EntradaCalculoFlujo): ResultadoFlujo {
   const stockKPublicado = stockK?.publicada ? stockK : undefined;
 
   const ing = ingresosPorFila({ ...e.compras, kPrima: kp, hasta: e.horizonte.hasta, resolver: e.resolver });
+  // 08h T3b: los posibles, con la MISMA función en una pasada aparte que no entra en `S_m`, `C_m`, `X_m` ni en las señales (R-20).
+  const ingPosibles = ingresosPorFila({ ...e.compras, kPrima: kp, hasta: e.horizonte.hasta, resolver: e.resolver, estados: ESTADOS_COMPRA_POSIBLES });
 
   // Universo: la cerrada, más lo que tiene stock o ingreso y no tiene fila (`fila_sin_proyeccion`).
   const actividad: ClaveFila[] = [];
@@ -345,6 +368,9 @@ export function calcularFlujo(e: EntradaCalculoFlujo): ResultadoFlujo {
       conciliacion_marcas,
       al_barrer,
       entregas: (ingFila?.candidatas ?? []).slice().sort((a, b) => (a.periodo < b.periodo ? -1 : a.periodo > b.periodo ? 1 : a.compra_numero < b.compra_numero ? -1 : a.compra_numero > b.compra_numero ? 1 : 0)),
+      posibles_por_mes: ingresosDeFila(ingPosibles.filas.get(fila.clave), periodos),
+      posibles: ingPosibles.filas.get(fila.clave)?.candidatas ?? [],
+      recibidas: ingFila?.recibidas ?? [],
       avisos: [...avisos],
       sin_curva: fila.sin_curva,
       venta_anual: fila.venta_anual,
@@ -377,6 +403,15 @@ export function calcularFlujo(e: EntradaCalculoFlujo): ResultadoFlujo {
         if (marcadasPorMes.get(m.periodo)?.has(f.clave) && !m.avisos.includes("reclasificacion_probable")) m.avisos.push("reclasificacion_probable");
       }
     }
+  }
+
+  // 08h T3b · Sin fila: las partes que `ingresosPorFila` no pudo ubicar y los posibles de una fila que el flujo no tiene (el universo de filas
+  // es el de las cifras firmes y no crece por un borrador: así la lista no cambia).
+  const universo = new Set(filas.map((f) => f.clave));
+  const sin_fila: ResultadoFlujo["sin_fila"] = [...ing.sin_fila.map((p) => ({ ...p, firme: true })), ...ingPosibles.sin_fila.map((p) => ({ ...p, firme: false }))];
+  for (const [clave, f] of ingPosibles.filas) {
+    if (universo.has(clave)) continue;
+    for (const c of f.candidatas) sin_fila.push({ compra_id: c.compra_id, compra_numero: c.compra_numero, linea_id: c.linea_id, entrega_id: c.entrega_id, periodo: c.periodo, unidades: c.pendiente, motivo: "sin_fila_en_flujo", gml_id: f.gml_id, firme: false });
   }
 
   // Cabecera.
@@ -431,6 +466,7 @@ export function calcularFlujo(e: EntradaCalculoFlujo): ResultadoFlujo {
     parametros: e.parametros,
     lineas_sin_reparto: ing.sin_reparto,
     fuera_de_horizonte: ing.fuera_de_horizonte,
+    sin_fila,
   };
 }
 
@@ -442,6 +478,7 @@ function totalesDe(filas: readonly FilaCalculada[], n: number, parametros: Param
   const saldo = new Array<number>(n).fill(0);
   const exceso = new Array<number>(n).fill(0);
   const reposicion = new Array<number>(n).fill(0);
+  const posibles = new Array<number>(n).fill(0);
   let stockK = 0;
   let ventaK = 0;
   let ingresoK = 0;
@@ -458,6 +495,7 @@ function totalesDe(filas: readonly FilaCalculada[], n: number, parametros: Param
       saldo[i] += m.saldo;
       exceso[i] += m.exceso;
       reposicion[i] += m.reposicion;
+      posibles[i] += f.posibles_por_mes[i] ?? 0;
     }
   }
   const ext = extenderDemanda(demanda, parametros.extender_horizonte);
@@ -468,6 +506,7 @@ function totalesDe(filas: readonly FilaCalculada[], n: number, parametros: Param
   const senales = stock.map<Senal>((s, i) => (sinDemanda ? "sin_demanda" : s < 0 ? "quiebre" : saldo[i] > 0 ? "falta" : exceso[i] > 0 ? "exceso" : "al_dia"));
   return {
     demanda: [ventaK, ...demanda],
+    posibles: [0, ...posibles],
     ingresos: [ingresoK, ...ingresos],
     reposicion: reposicion.some((x) => x !== 0) ? [0, ...reposicion] : null,
     stock: [stockK, ...stock],
@@ -512,6 +551,7 @@ export function resumenTarjeta(fila: FilaCalculada, n: number): { resumen: Resum
     }
   }
   const sinCurva = fila.sin_curva;
+  const posibles = u(fila.posibles_por_mes.reduce((a, x) => a + x, 0));
   return {
     resumen: {
       senal: sinCurva ? "sin_curva" : peorSenal(tarjeta.length === 0 ? ["sin_demanda"] : tarjeta.map((m) => m.senal)),
@@ -525,6 +565,7 @@ export function resumenTarjeta(fila: FilaCalculada, n: number): { resumen: Resum
       primer_mes_fuera_de_rango: primero((m) => m.fuera_de_rango),
       por_confirmar: u(fila.por_confirmar),
       posible_doble_conteo: u(fila.posible_doble_conteo),
+      ...(posibles === 0 ? {} : { posibles }),
     },
     detalle: {
       saldo_primer_mes: iFalta < 0 ? 0 : u(meses[iFalta].saldo),
@@ -579,6 +620,7 @@ export function aTotalesApi(t: TotalesCalculados): SerieFlujoApi {
     exceso: t.exceso.map(u),
     senal: CARACTER_SENAL_K + t.senal.slice(1).map((s) => CARACTER_SENAL[s]).join(""),
     fuera_de_rango: t.fuera_de_rango.map((x) => (x ? "1" : "0")).join(""),
+    posibles: t.posibles.map(u),
   };
 }
 
@@ -655,6 +697,7 @@ function aResumenLista(r: ResumenFilaApi): ResumenListaApi {
     en_camino: r.en_camino,
     por_confirmar: r.por_confirmar,
     posible_doble_conteo: r.posible_doble_conteo,
+    ...(r.posibles === undefined || r.posibles === 0 ? {} : { posibles: r.posibles }),
   };
 }
 
@@ -905,10 +948,37 @@ function subflujoApi(fila: FilaCalculada, s: SubflujoProyectado, res: ResultadoF
   };
 }
 
-/** El detalle de una fila (`GET /api/flujo/fila`): historia de doce meses, al barrer, subflujos, resto, conciliación y entregas. */
-export function aFilaDetalleApi(fila: FilaCalculada, res: ResultadoFlujo, nombres: NombresFlujo): FilaFlujoDetalleApi {
+/**
+ * Lo que `armarLlegadas` necesita de una fila calculada: sus entregas firmes, posibles y recepciones, y las cifras de su resumen (las mismas que
+ * muestra la lista: `en_camino`, `por_confirmar` y `posibles`) contra las que se cuadra (R-21). `canceladas`, solo si se pidieron.
+ */
+export function filaParaLlegadas(fila: FilaCalculada, canceladas?: ReadonlyMap<string, EntregaCandidata[]>): FilaParaLlegadas {
+  const r = resumenTarjeta(fila, 1).resumen;
+  return {
+    gml_id: fila.gml_id,
+    equivalencia_id: fila.equivalencia_id,
+    agrupacion_marca_id: fila.agrupacion_marca_id,
+    firmes: fila.entregas,
+    posibles: fila.posibles,
+    recibidas: fila.recibidas,
+    canceladas: canceladas?.get(fila.clave),
+    en_camino: r.en_camino,
+    por_confirmar: r.por_confirmar,
+    posibles_total: r.posibles ?? 0,
+  };
+}
+
+/** Las llegadas de una fila tal como viajan en el detalle (las arma el servicio de llegadas; ver `llegadas.ts`). */
+export type LlegadasDeFila = ResultadoLlegadas & { ocultas: boolean };
+
+/**
+ * El detalle de una fila (`GET /api/flujo/fila`): historia de doce meses, al barrer, subflujos, resto, conciliación, entregas y, desde 08h T3b,
+ * los posibles por mes y las llegadas. Sin `llegadas` (las pruebas del modelo), van vacías. Con `llegadas.ocultas` (comprador en una fila que no
+ * es de sus GM, decisión 297) el alias `entregas` también va vacío, para que las dos partes de la respuesta no se contradigan.
+ */
+export function aFilaDetalleApi(fila: FilaCalculada, res: ResultadoFlujo, nombres: NombresFlujo, llegadas: LlegadasDeFila = { ...LLEGADAS_VACIAS, ocultas: false }): FilaFlujoDetalleApi {
   const base = aFilaFlujoApi(fila, nombres, res.k_prima, res.parametros);
-  const entregas: EntregaDetalleApi[] = fila.entregas.map((c) => ({
+  const entregas: EntregaDetalleApi[] = (llegadas.ocultas ? [] : fila.entregas).map((c) => ({
     compra_id: c.compra_id,
     numero: c.compra_numero,
     proveedor: c.proveedor_nombre,
@@ -933,6 +1003,11 @@ export function aFilaDetalleApi(fila: FilaCalculada, res: ResultadoFlujo, nombre
     resto: fila.proyeccion.resto ? { meses: [mesKApi(res.k_prima, fila.proyeccion.resto, { venta: 0, ingreso: null, salida: null, recepciones: 0 }), ...fila.proyeccion.resto.meses.map(aMesProyectadoApi)] } : null,
     conciliacion,
     entregas,
+    posibles_por_mes: fila.proyeccion.meses.map((m, i) => ({ periodo: m.periodo, unidades: u(fila.posibles_por_mes[i] ?? 0) })),
+    llegadas: llegadas.llegadas,
+    llegadas_ocultas: llegadas.ocultas,
+    llegadas_totales: llegadas.totales,
+    llegadas_cuadre: llegadas.cuadre,
   };
 }
 
