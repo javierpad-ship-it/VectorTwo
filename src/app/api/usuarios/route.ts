@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { requireAdmin } from "@/lib/auth/guard";
+import { requireAdmin, requireVerUsuarios } from "@/lib/auth/guard";
 import { error, leerCuerpo, ok } from "@/lib/api/respuestas";
 import { traducirErrorDb } from "@/lib/api/errores-db";
 import { crearUsuarioSchema } from "@/lib/usuarios/esquemas";
@@ -9,12 +9,12 @@ import { leerAsignaciones } from "@/lib/responsables/consultas";
 import { contarPorPerfil } from "@/lib/responsables/reglas";
 
 /**
- * Lista de usuarios (solo admin). Cada perfil suma `responsabilidades`: las
+ * Lista de usuarios: admin y gerente de compras (este en solo lectura, decisión 277; las escrituras siguen con `requireAdmin`). Cada perfil suma `responsabilidades`: las
  * filas de `responsables_genero_mundo` con su `perfil_id`, vigentes o no (M1b,
  * para que `/usuarios` avise antes de desactivar, cambiar el rol o eliminar).
  */
 export async function GET() {
-  const { response } = await requireAdmin();
+  const { response } = await requireVerUsuarios();
   if (response) return response;
 
   const db = supabaseAdmin();

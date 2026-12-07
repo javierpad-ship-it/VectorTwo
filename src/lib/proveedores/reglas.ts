@@ -1,4 +1,4 @@
-import type { Rol } from "@/lib/auth/roles";
+import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import type { ProveedorFichaCuerpo } from "./esquemas";
 import { ESTADO_HTTP_ERROR_PROVEEDOR, MENSAJE_ERROR_PROVEEDOR, type CodigoErrorProveedor, type PermisosProveedorApi } from "./tipos-api";
 
@@ -6,11 +6,11 @@ import { ESTADO_HTTP_ERROR_PROVEEDOR, MENSAJE_ERROR_PROVEEDOR, type CodigoErrorP
  * Reglas puras de los proveedores (08c, R13, R16). La base las vuelve a comprobar (`guardar_proveedor`); aquí se traducen a mensajes.
  */
 
-/** Cambiar `es_intercompany` es del planner y del admin (R16), también al crear. */
-export const puedeCambiarIntercompany = (rol: Rol): boolean => rol === "admin" || rol === "planner";
+/** Cambiar `es_intercompany` es del planner, del gerente de compras y del admin (R16, decisión 275), también al crear. */
+export const puedeCambiarIntercompany = (rol: Rol): boolean => puedeEditarMaestros(rol);
 
-/** Desactivar y eliminar son del planner y del admin (R16). */
-export const puedeDesactivarProveedor = (rol: Rol): boolean => rol === "admin" || rol === "planner";
+/** Desactivar y eliminar son del planner, del gerente de compras y del admin (R16, decisión 275). */
+export const puedeDesactivarProveedor = (rol: Rol): boolean => puedeEditarMaestros(rol);
 
 /** Lo que el servidor le dice a la pantalla que puede hacer este rol sobre un proveedor. */
 export function permisosProveedor(rol: Rol): PermisosProveedorApi {

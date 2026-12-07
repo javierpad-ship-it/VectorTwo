@@ -47,13 +47,13 @@ describe("puedeVerRuta", () => {
       expect(puedeVerRuta("comprador", ruta)).toBe(false);
     }
   });
-  it("la proyección de unidades (M7) está en el menú de Planificación, sin pendiente, solo para admin y planner", () => {
+  it("la proyección de unidades (M7) está en el menú de Planificación, sin pendiente, para admin, planner y gerente de compras", () => {
     const l = NAV_SECTIONS.flatMap((s) => s.links).find((x) => x.href === "/planificacion/proyeccion");
     expect(l?.label).toBe("Proyección de unidades");
     expect(l?.pendiente).toBeUndefined();
     const planificacion = NAV_SECTIONS.filter((s) => s.title.startsWith("Planificación"));
     expect(planificacion).toHaveLength(3);
-    for (const s of planificacion) expect(s.roles).toEqual(["admin", "planner"]);
+    for (const s of planificacion) expect(s.roles).toEqual(["admin", "planner", "gerente_compras"]);
     expect(puedeVerRuta("comprador", "/planificacion/proyeccion/")).toBe(false);
     expect(seccionesVisibles("comprador").flatMap((s) => s.links).some((x) => x.href === "/planificacion/proyeccion")).toBe(false);
   });

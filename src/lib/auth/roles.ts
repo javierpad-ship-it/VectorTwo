@@ -4,8 +4,13 @@
  *   admin      → todo, incluida la administración de usuarios.
  *   planner    → maestros y planificación.
  *   comprador  → consulta venta y stock; registra y edita compras, viajes, embarques y paquetes; importa compras en borrador.
+ *   gerente_compras → ve todo, escribe lo mismo que el planner y el comprador y puede tener GM asignados; no gestiona usuarios
+ *                     (ficha 00b, decisiones 275 a 282).
+ *
+ * Regla de código (00b §3.1, R-8): fuera de este archivo y de `src/lib/nav.ts` nadie compara un rol con un literal; se usan los
+ * predicados de abajo. `tests/auth.roles.estatico.test.ts` lo vigila.
  */
-export const ROLES = ["admin", "planner", "comprador"] as const;
+export const ROLES = ["admin", "planner", "comprador", "gerente_compras"] as const;
 
 export type Rol = (typeof ROLES)[number];
 
@@ -13,12 +18,14 @@ export const ETIQUETA_ROL: Record<Rol, string> = {
   admin: "Administrador",
   planner: "Planner",
   comprador: "Comprador",
+  gerente_compras: "Gerente de compras",
 };
 
 export const DESCRIPCION_ROL: Record<Rol, string> = {
   admin: "Acceso completo y administración de usuarios.",
   planner: "Edita maestros y trabaja la planificación.",
   comprador: "Consulta venta y stock; registra y edita compras, viajes, embarques y paquetes; importa compras en borrador.",
+  gerente_compras: "Ve todo y escribe lo mismo que el planner y el comprador; puede tener GM asignados; no gestiona usuarios.",
 };
 
 export function esRol(valor: unknown): valor is Rol {
@@ -30,13 +37,61 @@ export function normalizarRol(valor: unknown): Rol {
   return esRol(valor) ? valor : "comprador";
 }
 
-export function esAdmin(rol: Rol): boolean {
+export function esAdmin(rol: Rol): rol is "admin" {
   return rol === "admin";
 }
 
-/** Quién puede crear y editar maestros (árbol, marcas, tiendas…). */
-export function puedeEditarMaestros(rol: Rol): boolean {
-  return rol === "admin" || rol === "planner";
+/**
+ * Roles que escriben como el planner (admin, planner y gerente de compras): el rol del actor de la mesa y del seguimiento, y el que
+ * guardan `decisiones_lamina.rol` y `revisiones_seguimiento.rol` (00b §2.2).
+ */
+export type RolPlanificacion = Exclude<Rol, "comprador">;
+
+/**
+ * Quién puede crear y editar maestros (árbol, marcas, tiendas…) y escribir todo lo del planner: admin, planner y gerente de compras.
+ * Es el predicado de `requirePlanner` (decisión 275), que por eso devuelve el rol ya estrechado a `RolPlanificacion`.
+ */
+export function puedeEditarMaestros(rol: Rol): rol is RolPlanificacion {
+  return rol === "admin" || rol === "planner" || rol === "gerente_compras";
+}
+
+/** Roles con `puedeEditarMaestros`, en el orden de `ROLES` (para filtros `.in("rol", …)` en las consultas). */
+export const ROLES_EDITAN_MAESTROS: readonly RolPlanificacion[] = ROLES.filter(puedeEditarMaestros);
+
+/** Ve todo lo que ve el admin (venta, Planificación, enlaces a la proyección…): todos menos el comprador. */
+export function veTodo(rol: Rol): boolean {
+  return rol !== "comprador";
+}
+
+/** Entra a `/usuarios` y a `GET /api/usuarios`: admin y gerente de compras (este en solo lectura, decisión 277). */
+export function puedeVerUsuarios(rol: Rol): boolean {
+  return rol === "admin" || rol === "gerente_compras";
+}
+
+/** Crea, cambia el rol, activa, desactiva, resetea la clave y elimina usuarios: solo el admin. */
+export function puedeGestionarUsuarios(rol: Rol): boolean {
+  return esAdmin(rol);
+}
+
+/** Roles que pueden ser responsables de combinaciones género × mundo (M1b). */
+export type RolResponsableGm = Extract<Rol, "comprador" | "gerente_compras">;
+
+/** Puede ser responsable de combinaciones género × mundo (M1b): comprador y gerente de compras (decisión 279). */
+export function puedeSerResponsableGm(rol: Rol): rol is RolResponsableGm {
+  return rol === "comprador" || rol === "gerente_compras";
+}
+
+/** Roles que pueden ser responsables de un viaje, embarque o paquete (08b). */
+export type RolResponsableViaje = Extract<Rol, "comprador" | "admin" | "gerente_compras">;
+
+/** Puede ser responsable de un viaje, embarque o paquete (08b): comprador, admin y gerente de compras; el planner no (decisión 279). */
+export function puedeSerResponsableViaje(rol: Rol): rol is RolResponsableViaje {
+  return rol === "comprador" || rol === "admin" || rol === "gerente_compras";
+}
+
+/** El actor `restringido` de compras (08g, 0034): solo el comprador (borrador propio, sin carga inicial). */
+export function esRestringidoEnCompras(rol: Rol): boolean {
+  return rol === "comprador";
 }
 
 /** Perfil tal como lo devuelve `/api/auth/me` y lo recibe el AppShell. */

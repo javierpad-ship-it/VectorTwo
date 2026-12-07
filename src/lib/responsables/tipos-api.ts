@@ -4,7 +4,7 @@
  * a lo que arma el backend en `tipos.ts`. A propósito no se importa nada de
  * `./tipos`: la pantalla no depende de los módulos de servidor.
  */
-import type { Rol } from "@/lib/auth/roles";
+import type { Rol, RolResponsableGm } from "@/lib/auth/roles";
 
 export type MotivoFaltante = "sin_responsable" | "responsable_inactivo" | "responsable_no_comprador";
 
@@ -33,15 +33,18 @@ export type CeldaResponsable = {
   motivo_faltante: MotivoFaltante | null;
 };
 
-/** Comprador activo asignable. Llega `[]` para el rol comprador. */
-export type CompradorAsignable = { id: string; nombre: string | null; email: string };
+/** Perfil activo asignable: comprador o gerente de compras, con su rol (00b). Llega `[]` para el rol comprador. */
+export type AsignableGm = { id: string; nombre: string | null; email: string; rol: RolResponsableGm };
+
+/** @deprecated Alias de `AsignableGm` mientras la pantalla migra (00b §3.4). */
+export type CompradorAsignable = AsignableGm;
 
 export type CargaResponsable = {
   perfil_id: string;
   nombre: string | null;
   email: string;
   combinaciones: number;
-  /** Activo y con rol comprador. */
+  /** Activo y con un rol que puede tener GM (comprador o gerente de compras). */
   valido: boolean;
 };
 
@@ -61,7 +64,10 @@ export type MatrizResponsables = {
   generos: GeneroResponsables[];
   mundos: MundoResponsables[];
   celdas: CeldaResponsable[];
-  compradores: CompradorAsignable[];
+  /** Compradores y gerentes de compras activos. */
+  asignables: AsignableGm[];
+  /** @deprecated Alias de `asignables` (mismo contenido) mientras la pantalla migra. */
+  compradores: AsignableGm[];
   resumen: ResumenResponsables;
 };
 

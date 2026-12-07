@@ -1,5 +1,5 @@
 import type { Tables } from "@/lib/supabase/database.types";
-import { esRol, type Rol } from "@/lib/auth/roles";
+import { esRol, puedeSerResponsableGm, type Rol } from "@/lib/auth/roles";
 import {
   compararNombre,
   compararOrdenNombre,
@@ -10,11 +10,10 @@ import {
   type NodoEntrada,
 } from "@/lib/arbol/armar-arbol";
 import {
-  ROL_RESPONSABLE,
+  type AsignableGm,
   type Celda,
   type CargaResponsable,
   type CatalogoMatriz,
-  type Comprador,
   type MotivoFaltanteResponsable,
   type ReporteMatriz,
   type ResponsableCelda,
@@ -24,8 +23,8 @@ import {
 /**
  * Matriz género × mundo (docs/modulos/01b-responsables.md, reglas 1–5).
  * Pura, sin I/O: `armarMatriz` recibe las tablas leídas planas y devuelve lo
- * que `GET /api/responsables` serializa (salvo `compradores`, que depende del
- * rol de quien pregunta y arma el handler con `compradoresAsignables`).
+ * que `GET /api/responsables` serializa (salvo `asignables`, que depende del
+ * rol de quien pregunta y arma el handler con `asignablesGm`).
  */
 
 export type PerfilEntrada = Pick<Tables<"perfiles">, "id" | "nombre" | "email" | "rol" | "activo">;
@@ -34,7 +33,7 @@ export type LineaMatrizEntrada = Pick<LineaEntrada, "id" | "activo">;
 
 export type OpcionesMatriz = { incluirInactivos: boolean };
 
-export type MatrizResponsables = Omit<ReporteMatriz, "compradores">;
+export type MatrizResponsables = Omit<ReporteMatriz, "asignables" | "compradores">;
 
 /** Nombre con el que se nombra a un perfil en mensajes y orden: el nombre, o el correo si no tiene. */
 export function etiquetaPerfil(perfil: { nombre: string | null; email: string }): string {
@@ -55,20 +54,29 @@ export type CeldaParaMotivo = {
 /**
  * Regla 3: la única definición de faltante (la usan la matriz, el resumen, el
  * bloque, el filtro y el CSV). `null` = no es faltante: o no es vigente, o
- * tiene un responsable activo con rol comprador. Si coinciden desactivado y
- * no comprador, gana `responsable_inactivo`.
+ * tiene un responsable activo con un rol que puede tener GM (comprador o
+ * gerente de compras). Si coinciden desactivado y rol no asignable, gana
+ * `responsable_inactivo`.
  */
 export function motivoFaltante(celda: CeldaParaMotivo): MotivoFaltanteResponsable | null {
   if (!celda.vigente) return null;
   if (!celda.responsable) return "sin_responsable";
   if (!celda.responsable.activo) return "responsable_inactivo";
-  if (celda.responsable.rol !== ROL_RESPONSABLE) return "responsable_no_comprador";
+  if (!rolPuedeTenerGm(celda.responsable.rol)) return "responsable_no_comprador";
   return null;
 }
 
-/** Activo y comprador: el responsable cuenta como válido. */
+/**
+ * ¿El rol (tal como viene de la base) puede tener GM asignados? Un valor desconocido NO (pasa por `rolDeCelda`, no por
+ * `normalizarRol`, que lo volvería `comprador` y asignable).
+ */
+export function rolPuedeTenerGm(rol: string): boolean {
+  return puedeSerResponsableGm(rolDeCelda(rol));
+}
+
+/** Activo y con un rol que puede tener GM: el responsable cuenta como válido. */
 export function responsableValido(responsable: { activo: boolean; rol: string }): boolean {
-  return responsable.activo && responsable.rol === ROL_RESPONSABLE;
+  return responsable.activo && rolPuedeTenerGm(responsable.rol);
 }
 
 /**
@@ -76,17 +84,19 @@ export function responsableValido(responsable: { activo: boolean; rol: string })
  * valor desconocido no debería existir; si apareciera, NO se normaliza a
  * `comprador` (como hace `normalizarRol`, que elige el rol más restringido):
  * aquí eso lo volvería asignable. Se muestra como `planner` y cuenta como
- * "ya no es comprador".
+ * "ya no puede tener GM". (Literal legítimo: no es una comparación, 00b §0.1 D.)
  */
 function rolDeCelda(valor: string): Rol {
   return esRol(valor) ? valor : "planner";
 }
 
-/** Los perfiles que pueden recibir una combinación: compradores activos, por nombre (o correo). */
-export function compradoresAsignables(perfiles: PerfilEntrada[]): Comprador[] {
+/** Los perfiles que pueden recibir una combinación: compradores y gerentes de compras activos, con su rol, por nombre (o correo). */
+export function asignablesGm(perfiles: PerfilEntrada[]): AsignableGm[] {
   return perfiles
-    .filter((p) => p.activo && p.rol === ROL_RESPONSABLE)
-    .map((p) => ({ id: p.id, nombre: p.nombre, email: p.email }))
+    .flatMap((p): AsignableGm[] => {
+      const rol = rolDeCelda(p.rol);
+      return p.activo && puedeSerResponsableGm(rol) ? [{ id: p.id, nombre: p.nombre, email: p.email, rol }] : [];
+    })
     .sort((a, b) => compararNombre(etiquetaPerfil(a), etiquetaPerfil(b)) || (a.id < b.id ? -1 : 1));
 }
 

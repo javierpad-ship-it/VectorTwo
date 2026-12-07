@@ -106,11 +106,11 @@ describe("estructura de la pantalla /maestros/intercompany", () => {
 });
 
 describe("menú y acceso por rol", () => {
-  it("Intercompany está en Maestros, sin pendiente, solo para admin y planner", () => {
+  it("Intercompany está en Maestros, sin pendiente, para admin, planner y gerente de compras (00b)", () => {
     const l = NAV_SECTIONS.flatMap((s) => s.links).find((x) => x.href === "/maestros/intercompany");
     expect(l?.label).toBe("Intercompany");
     expect(l?.pendiente).toBeUndefined();
-    expect(l?.roles).toEqual(["admin", "planner"]);
+    expect(l?.roles).toEqual(["admin", "planner", "gerente_compras"]);
     expect(seccionesVisibles("admin").flatMap((s) => s.links).some((x) => x.href === "/maestros/intercompany")).toBe(true);
     expect(seccionesVisibles("planner").flatMap((s) => s.links).some((x) => x.href === "/maestros/intercompany")).toBe(true);
   });

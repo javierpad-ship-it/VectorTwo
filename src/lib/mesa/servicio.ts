@@ -1,3 +1,4 @@
+import { esAdmin, type RolPlanificacion } from "@/lib/auth/roles";
 import { createHash } from "node:crypto";
 import type { PostgrestError } from "@supabase/supabase-js";
 import { error as errorRespuesta, errorConCodigo, errorConDetalle } from "@/lib/api/respuestas";
@@ -150,7 +151,7 @@ import type {
 export const db = (): Db => supabaseAdmin();
 const md5 = (t: string): string => createHash("md5").update(t).digest("hex");
 
-export type ActorMesa = { id: string; nombre: string; rol: "admin" | "planner" };
+export type ActorMesa = { id: string; nombre: string; rol: RolPlanificacion };
 
 // ─── Cachés ───
 
@@ -644,8 +645,8 @@ export async function leerOpciones(q: { anio?: number }, actor: ActorMesa): Prom
     aperturas: ctx.tiendas.aperturas.map((a) => ({ tienda_id: a.tienda_id, codigo: a.codigo, nombre: a.nombre, abre: a.fecha_apertura })),
     parametros_vigentes: parametrosBase(ctx),
     version_motor: VERSION_MOTOR,
-    puede_cambiar_parametros: actor.rol === "admin",
-    puede_sobrescribir_ajeno: actor.rol === "admin",
+    puede_cambiar_parametros: esAdmin(actor.rol),
+    puede_sobrescribir_ajeno: esAdmin(actor.rol),
     avisos: unicos(avisos),
     gml_sin_lamina: gmlSinLamina,
   });
@@ -670,7 +671,7 @@ export async function crearCorrida(cuerpo: CorridaCuerpo, actor: ActorMesa): Pro
   const validos = parametrosMotorSchema.safeParse(pedidos);
   if (!validos.success) return falla(errorRespuesta(`parametros: ${validos.error.issues[0]?.message ?? "Parámetros inválidos."}`, 400));
   const p = validos.data;
-  if (!mismosParametros(p, vigentes) && actor.rol !== "admin") return conflicto(MENSAJES.parametros_solo_admin, "parametros_solo_admin", 403);
+  if (!mismosParametros(p, vigentes) && !esAdmin(actor.rol)) return conflicto(MENSAJES.parametros_solo_admin, "parametros_solo_admin", 403);
   const k = ctx.kPrimaHoy;
   const m = Number(k.slice(5, 7));
   if (ventanaIncompleta(m, p)) return conflicto(MENSAJES.ventana_incompleta, "ventana_incompleta");
@@ -1685,7 +1686,7 @@ export async function leerEstado(q: EstadoQuery): Promise<Salida<EstadoMesaApi>>
  * (título u «Otras» del género ya activos) → `409 lamina_en_uso`.
  */
 export async function editarLamina(id: string, cuerpo: EditarLaminaCuerpo, actor: ActorMesa): Promise<Salida<LaminaEditadaApi>> {
-  if (cuerpo.activo !== undefined && actor.rol !== "admin") return conflicto(MENSAJES.solo_admin_activo, "solo_admin", 403);
+  if (cuerpo.activo !== undefined && !esAdmin(actor.rol)) return conflicto(MENSAJES.solo_admin_activo, "solo_admin", 403);
   const d = db();
   const previa = await leerLamina(d, id);
   if (previa.error) return fallaBase(previa.error, "leer la lámina");

@@ -41,7 +41,7 @@
  * Errores: `{ error, codigo }` con `CodigoErrorAgrupador`, su estado en `ESTADO_HTTP_ERROR_AGRUPADOR` y su texto en
  * `MENSAJE_ERROR_AGRUPADOR`.
  */
-import type { Rol } from "@/lib/auth/roles";
+import type { RolResponsableViaje } from "@/lib/auth/roles";
 import type {
   AccionAgrupadorEvento,
   AvisoAgrupador,
@@ -248,12 +248,12 @@ export type ResponsableApi = { perfil_id: string; nombre: string | null };
 /**
  * Responsable efectivo (§2.8): `paquete ?? embarque ?? viaje`; nulo si ningún nivel lo tiene. `origen = 'propio'` es el del propio
  * nivel (para editar un embarque o un paquete: `origen === 'propio'` ⇒ su `responsable_id` es `perfil_id`; si no, es nulo).
- * Que no sea asignable (desactivado, o ya no es comprador ni admin) se avisa con `sin_responsable` en `avisos`.
+ * Que no sea asignable (desactivado, o ya no es comprador, admin ni gerente de compras) se avisa con `sin_responsable` en `avisos`.
  */
 export type ResponsableEfectivoApi = { perfil_id: string; nombre: string | null; origen: OrigenResponsable };
 
 /** Perfil asignable como responsable: comprador o admin activos (§2.8, R26). */
-export type AsignableApi = { perfil_id: string; nombre: string | null; email: string; rol: Extract<Rol, "comprador" | "admin"> };
+export type AsignableApi = { perfil_id: string; nombre: string | null; email: string; rol: RolResponsableViaje };
 
 /** Aviso con texto («El viaje 261001 está cerrado: igual se registra»). */
 export type AvisoDetalleApi = { aviso: AvisoAgrupador; detalle?: string };

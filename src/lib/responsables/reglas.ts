@@ -1,6 +1,6 @@
 import type { Tables } from "@/lib/supabase/database.types";
-import { ROL_RESPONSABLE, type AccionUsuarioConResponsabilidades, type AmbitoBloque, type Celda, type Combinacion, type PlanBloque } from "./tipos";
-import { etiquetaPerfil, motivoFaltante, responsableValido, type PerfilEntrada } from "./matriz";
+import { type AccionUsuarioConResponsabilidades, type AmbitoBloque, type Celda, type Combinacion, type PlanBloque } from "./tipos";
+import { etiquetaPerfil, motivoFaltante, responsableValido, rolPuedeTenerGm, type PerfilEntrada } from "./matriz";
 
 /**
  * Reglas de negocio de M1b (docs/modulos/01b-responsables.md, reglas 6, 7, 9
@@ -19,17 +19,17 @@ export type PerfilAsignable = Pick<PerfilEntrada, "nombre" | "email" | "rol" | "
 export type CatalogoAsignable = { nombre: string; activo: boolean };
 
 /**
- * Regla 6 (parte del perfil): solo un comprador activo puede ser responsable.
- * `undefined` / `null` → el usuario no existe (`404`). Un administrador o
- * planner nunca es asignable, aunque esté activo (respuesta 1 de Javier). Se
- * evalúa antes la falta de rol que la desactivación.
+ * Regla 6 (parte del perfil): solo un comprador o un gerente de compras activo
+ * puede ser responsable (decisión 279 de 00b). `undefined` / `null` → el
+ * usuario no existe (`404`). Un administrador o planner nunca es asignable,
+ * aunque esté activo. Se evalúa antes la falta de rol que la desactivación.
  */
 export function motivoRechazoPerfil(perfil: PerfilAsignable | null | undefined): RechazoAsignacion | null {
   if (!perfil) return { status: 404, mensaje: USUARIO_NO_ENCONTRADO };
-  if (perfil.rol !== ROL_RESPONSABLE) {
+  if (!rolPuedeTenerGm(perfil.rol)) {
     return {
       status: 409,
-      mensaje: `${etiquetaPerfil(perfil)} no es comprador: solo los compradores pueden ser responsables.`,
+      mensaje: `${etiquetaPerfil(perfil)} no es comprador ni gerente de compras: no puede tener GM asignados.`,
     };
   }
   if (!perfil.activo) {
@@ -249,13 +249,19 @@ export function contarPorPerfil(asignaciones: Array<{ perfil_id: string }>): Map
  * combinaciones asignadas. `n = 0` → `null` (no se pregunta nada). Nunca es un
  * rechazo: `/usuarios` avisa y no bloquea. `nombre` es cómo se llama al usuario
  * en el texto (por defecto, "Este usuario").
+ *
+ * `cambiar_rol` con `rolNuevo`: si el rol nuevo también puede tener GM
+ * (comprador ↔ gerente de compras, 00b R-5) no se avisa, porque las
+ * combinaciones siguen siendo válidas.
  */
 export function avisoResponsabilidades(
   accion: AccionUsuarioConResponsabilidades,
   n: number,
-  nombre = "Este usuario"
+  nombre = "Este usuario",
+  rolNuevo?: string
 ): string | null {
   if (!Number.isFinite(n) || n <= 0) return null;
+  if (accion === "cambiar_rol" && rolNuevo !== undefined && rolPuedeTenerGm(rolNuevo)) return null;
   const una = n === 1;
   const cuantas = `${n} ${una ? "combinación" : "combinaciones"}`;
   const inicio = `${nombre} es responsable de ${cuantas} género-mundo.`;
@@ -268,6 +274,6 @@ export function avisoResponsabilidades(
     case "eliminar":
       return `${inicio} Al eliminar el usuario quedará${una ? "" : "n"} sin responsable y aparecerá${una ? "" : "n"} en Faltantes. ¿Eliminar definitivamente?`;
     case "cambiar_rol":
-      return `${inicio} Solo los compradores pueden serlo: ${seguiran.toLowerCase()} como Faltante${una ? "" : "s"} (ya no es comprador) hasta que el rol vuelva a comprador o ${reasignar}. ¿Cambiar el rol?`;
+      return `${inicio} Solo los compradores y los gerentes de compras pueden serlo: ${seguiran.toLowerCase()} como Faltante${una ? "" : "s"} (ya no puede tener GM) hasta que el rol vuelva a comprador o gerente de compras, o ${reasignar}. ¿Cambiar el rol?`;
   }
 }

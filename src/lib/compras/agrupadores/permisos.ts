@@ -1,4 +1,4 @@
-import type { Rol } from "@/lib/auth/roles";
+import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import { ACCIONES_ESTADO_SOLO_PLANNER, type AccionEstado } from "./tipos";
 
 /**
@@ -56,7 +56,8 @@ export const GUARD_POR_ACCION: Record<AccionAgrupadorPermiso, GuardAgrupador> = 
   validar_embarque: "requirePlanner",
 };
 
-const esPlannerOAdmin = (rol: Rol): boolean => rol === "admin" || rol === "planner";
+/** Admin, planner o gerente de compras (decisión 275). */
+const esPlannerOAdmin = (rol: Rol): boolean => puedeEditarMaestros(rol);
 
 /** `true` si el rol puede hacer la acción (R15). */
 export function puedeAgrupador(rol: Rol, accion: AccionAgrupadorPermiso): boolean {

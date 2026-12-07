@@ -1,4 +1,5 @@
 import { esNotaMesa, PREFIJO_NOTA_MESA } from "@/lib/proyeccion/nota-mesa";
+import { esAdmin, type RolPlanificacion } from "@/lib/auth/roles";
 import { repartirEntero } from "@/lib/proyeccion/reparto";
 import { clavesDeBloques, mismaComposicion } from "./decisiones";
 import type { AjustesLamina, BloquesEscritura, EstadoEscritura, FotoDecision, Fuente } from "./tipos-api";
@@ -856,7 +857,7 @@ export const MENSAJES_ESCRITURA = {
  * MD009: un planner recibe `403 manual_ajeno_requiere_admin`; un admin, `409 manual_ajeno_sin_confirmar`. `null` = no es de la mesa (lo traduce
  * `traducirErrorDb`).
  */
-export function traducirCodigoMesa(codigo: string | undefined, mensaje: string, o: { rol: "admin" | "planner"; adopcion?: boolean }): ErrorMesaHttp | null {
+export function traducirCodigoMesa(codigo: string | undefined, mensaje: string, o: { rol: RolPlanificacion; adopcion?: boolean }): ErrorMesaHttp | null {
   const M = MENSAJES_ESCRITURA;
   const detalle = mensaje.includes(":") ? mensaje.slice(mensaje.indexOf(":") + 1).trim() : "";
   switch (codigo) {
@@ -879,7 +880,7 @@ export function traducirCodigoMesa(codigo: string | undefined, mensaje: string, 
     case "MD008":
       return { status: 409, codigo: "decision_no_vigente", mensaje: M.decision_no_vigente };
     case "MD009":
-      return o.rol === "admin" ? { status: 409, codigo: "manual_ajeno_sin_confirmar", mensaje: M.manual_ajeno_sin_confirmar } : { status: 403, codigo: "manual_ajeno_requiere_admin", mensaje: M.manual_ajeno_requiere_admin };
+      return esAdmin(o.rol) ? { status: 409, codigo: "manual_ajeno_sin_confirmar", mensaje: M.manual_ajeno_sin_confirmar } : { status: 403, codigo: "manual_ajeno_requiere_admin", mensaje: M.manual_ajeno_requiere_admin };
     case "MD010":
     case "MD011":
     case "MD012":

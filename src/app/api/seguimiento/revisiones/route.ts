@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
   const { datos, respuesta } = await leerCuerpo(request, revisarCuerpoSchema);
   if (respuesta) return respuesta;
   const nombre = (perfil.nombre ?? "").trim() || perfil.email;
-  const r = await revisar(datos, { id: perfil.id, nombre: nombre.slice(0, 200), rol: rol === "admin" ? "admin" : "planner" });
+  const r = await revisar(datos, { id: perfil.id, nombre: nombre.slice(0, 200), rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data, 201);
 }

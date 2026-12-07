@@ -14,7 +14,7 @@ export const ESTADO_CSV = {
   inactiva: "Inactiva",
   sin_responsable: "Sin responsable",
   responsable_inactivo: "Responsable desactivado",
-  responsable_no_comprador: "Responsable ya no es comprador",
+  responsable_no_comprador: "Responsable sin rol asignable",
 } as const satisfies Record<"asignada" | "inactiva" | MotivoFaltanteResponsable, string>;
 
 /**

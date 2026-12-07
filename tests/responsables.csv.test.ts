@@ -18,7 +18,7 @@ describe("regla 13 · filasCsvResponsables", () => {
     expect(filas[0]).toEqual(["HOMBRE", "URBANO", "ANA RAMOS", "ana@lukers.pe", "Asignada"]);
     // Sin nombre, el correo hace de responsable.
     expect(filas[1]).toEqual(["HOMBRE", "FORMAL", "luis@lukers.pe", "luis@lukers.pe", "Responsable desactivado"]);
-    expect(filas[2]).toEqual(["HOMBRE", "DEPORTE", "PAOLA", "paola@lukers.pe", "Responsable ya no es comprador"]);
+    expect(filas[2]).toEqual(["HOMBRE", "DEPORTE", "PAOLA", "paola@lukers.pe", "Responsable sin rol asignable"]);
     expect(filas[3]).toEqual(["HOMBRE", "PLAYA", "", "", "Sin responsable"]);
   });
 

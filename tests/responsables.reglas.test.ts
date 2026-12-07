@@ -35,9 +35,16 @@ describe("regla 6 · motivoRechazoAsignacion", () => {
   it("admin o planner → 409 'no es comprador', aunque estén activos", () => {
     expect(motivoRechazoAsignacion({ ...base, perfil: { ...comprador, rol: "admin" } })).toEqual({
       status: 409,
-      mensaje: "ANA RAMOS no es comprador: solo los compradores pueden ser responsables.",
+      mensaje: "ANA RAMOS no es comprador ni gerente de compras: no puede tener GM asignados.",
     });
     expect(motivoRechazoAsignacion({ ...base, perfil: { ...comprador, rol: "planner" } })?.status).toBe(409);
+  });
+  it("00b R-5: un gerente de compras activo es asignable; desactivado, 409; un rol desconocido nunca", () => {
+    expect(motivoRechazoAsignacion({ ...base, perfil: { ...comprador, rol: "gerente_compras" } })).toBeNull();
+    expect(motivoRechazoPerfil({ ...comprador, rol: "gerente_compras" })).toBeNull();
+    expect(motivoRechazoPerfil({ ...comprador, rol: "gerente_compras", activo: false })?.mensaje).toMatch(/está desactivado/);
+    expect(motivoRechazoPerfil({ ...comprador, rol: "otro" })?.status).toBe(409);
+    expect(motivoRechazoPerfil({ ...comprador, rol: "admin" })?.mensaje).toMatch(/no es comprador ni gerente de compras/);
   });
   it("comprador desactivado → 409", () => {
     expect(motivoRechazoAsignacion({ ...base, perfil: { ...comprador, activo: false } })).toEqual({
@@ -281,10 +288,18 @@ describe("regla 10 · avisoResponsabilidades", () => {
     expect(t).toMatch(/Faltantes/);
     expect(t).toMatch(/¿Eliminar definitivamente\?$/);
   });
-  it("cambiar_rol: avisa que dejará de ser comprador", () => {
+  it("cambiar_rol: avisa que dejará de poder tener GM", () => {
     const t = avisoResponsabilidades("cambiar_rol", 6, "ANA RAMOS");
-    expect(t).toMatch(/Solo los compradores pueden serlo/);
-    expect(t).toMatch(/ya no es comprador/);
+    expect(t).toMatch(/Solo los compradores y los gerentes de compras pueden serlo/);
+    expect(t).toMatch(/ya no puede tener GM/);
+  });
+  it("cambiar_rol con el rol nuevo (00b R-5): solo avisa si el rol nuevo no puede tener GM", () => {
+    expect(avisoResponsabilidades("cambiar_rol", 6, "ANA RAMOS", "gerente_compras")).toBeNull();
+    expect(avisoResponsabilidades("cambiar_rol", 6, "ANA RAMOS", "comprador")).toBeNull();
+    expect(avisoResponsabilidades("cambiar_rol", 6, "ANA RAMOS", "planner")).toMatch(/ya no puede tener GM/);
+    expect(avisoResponsabilidades("cambiar_rol", 6, "ANA RAMOS", "admin")).toMatch(/ya no puede tener GM/);
+    // El rol nuevo no afecta a desactivar ni a eliminar.
+    expect(avisoResponsabilidades("desactivar", 6, "ANA RAMOS", "gerente_compras")).toMatch(/¿Desactivar\?$/);
   });
   it("singular con 1", () => {
     for (const accion of ["desactivar", "eliminar", "cambiar_rol"] as const) {

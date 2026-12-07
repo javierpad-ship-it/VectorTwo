@@ -1,6 +1,7 @@
 /**
- * Tipos de la mesa de decisión del objetivo anual por lámina (ficha 07j, §3.3). AUTOCONTENIDO: no importa nada (ni zod ni otros módulos), para que la
- * pantalla, las funciones puras (`motor.ts`, `fuentes.ts`, `mix.ts`, `decisiones.ts`, `importar.ts`) y el servidor compartan el mismo contrato.
+ * Tipos de la mesa de decisión del objetivo anual por lámina (ficha 07j, §3.3). AUTOCONTENIDO: no importa nada en ejecución (ni zod ni otros módulos), para
+ * que la pantalla, las funciones puras (`motor.ts`, `fuentes.ts`, `mix.ts`, `decisiones.ts`, `importar.ts`) y el servidor compartan el mismo contrato.
+ * La única excepción es un `import type` del rol (00b R-8: el rol de quien decide se deriva de `Rol`), que el compilador borra.
  *
  * Convenciones:
  *   - Los meses van como `aaaa-mm` y las fechas como `aaaa-mm-dd` (o ISO con hora en `*_at`).
@@ -9,6 +10,8 @@
  *   - Stock y llegadas (E1b, `0.22.1 · M7 l`, §5.6): `null` solo cuando no se pudo calcular (sin mes publicado con stock). E1c retiró el aviso de
  *     compras infantiles sin subgénero (la base tiene los cinco subgéneros y ninguna compra activa sin género).
  */
+
+import type { RolPlanificacion } from "@/lib/auth/roles";
 
 // ─── Catálogos ───
 
@@ -22,7 +25,8 @@ export type OrigenDecision = "mesa" | "prototipo" | "division";
 export type OrigenCorrida = "motor" | "prototipo";
 export type Temporada = "invierno" | "verano" | "todo_el_ano";
 export type Tratamiento = "antigua" | "nueva";
-export type RolDecision = "admin" | "planner";
+/** Rol de quien decide (00b): admin, planner o gerente de compras. Es `RolPlanificacion` de `@/lib/auth/roles`. */
+export type RolDecision = RolPlanificacion;
 
 /** Filtro de estado de la lista (`?estado=`). */
 export type FiltroEstadoMesa = "todas" | "pendientes" | "aprobadas" | "con_luis";

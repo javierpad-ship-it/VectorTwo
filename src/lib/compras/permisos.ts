@@ -1,4 +1,4 @@
-import type { Rol } from "@/lib/auth/roles";
+import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import { transicion } from "./reglas";
 import type { EstadoCompra } from "./tipos";
 import type { CompraApi } from "./tipos-api";
@@ -18,12 +18,12 @@ export type FaseEscritura = "m8" | "m9a";
 
 /** `true` si el rol puede escribir compras en esa fase. */
 export function puedeEscribirCompras(rol: Rol, fase: FaseEscritura = "m8"): boolean {
-  if (rol === "admin" || rol === "planner") return true;
+  if (puedeEditarMaestros(rol)) return true;
   return fase === "m9a";
 }
 
-/** Aplicar reparto, carga inicial, parámetros y desactivar proveedores: siempre planner o admin. */
-export const esPlanner = (rol: Rol): boolean => rol === "admin" || rol === "planner";
+/** Aplicar reparto, carga inicial, parámetros y desactivar proveedores: siempre planner, gerente de compras o admin (`puedeEditarMaestros`). */
+export const esPlanner = (rol: Rol): boolean => puedeEditarMaestros(rol);
 
 /**
  * `POST /api/compras/importar` (decisión de Javier, 2026-11-04): el importador normal (`carga_inicial = false`: compras en borrador, origen
@@ -35,7 +35,7 @@ export function puedeImportar(rol: Rol, cargaInicial: boolean): boolean {
 }
 
 /** Mensaje de `403` de `POST /api/compras/importar` cuando `puedeImportar` da `false` (hoy solo: comprador con carga inicial). */
-export const MENSAJE_IMPORTAR_SIN_PERMISO = "La carga inicial de compras ya hechas solo la hacen el planner o el administrador.";
+export const MENSAJE_IMPORTAR_SIN_PERMISO = "La carga inicial de compras ya hechas solo la hacen el planner, el gerente de compras o el administrador.";
 
 /** Funciones de escritura que ya existen: en `0.13.0` solo recibir y cancelar (editar, confirmar y reparto llegan en `0.13.1`). */
 export type FuncionesDisponibles = { editar: boolean; confirmar: boolean; aplicar_reparto: boolean };

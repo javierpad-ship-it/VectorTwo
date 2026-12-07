@@ -1,4 +1,4 @@
-import type { Rol } from "@/lib/auth/roles";
+import { esAdmin, type Rol } from "@/lib/auth/roles";
 import type { ViajeResumenApi } from "@/lib/compras/agrupadores/tipos-api";
 import type { NodoInfo } from "@/lib/arbol/nivel/indice";
 import { ESTADOS_COMPRA, MONEDAS, TALLAS_COMPRA, TIPOS_LINEA, type EstadoCompra, type Moneda, type TallasCompra, type TipoLinea } from "@/lib/compras/tipos";
@@ -63,7 +63,7 @@ export const normalizarBusqueda = (t: string): string => t.normalize("NFD").repl
  */
 export function permisosLineaFoto(estado: string, rol: Rol): LineaConFotosApi["puede"] {
   const viva = estado !== "cancelada";
-  return { subir: viva, quitar: viva || rol === "admin", editar_ficha: viva };
+  return { subir: viva, quitar: viva || esAdmin(rol), editar_ficha: viva };
 }
 
 /** El nodo de una línea específica; `null` si es un lote o el nodo ya no está en el catálogo. */

@@ -1,10 +1,11 @@
 import type { ResponsableEfectivoApi } from "./tipos-api";
-import { ROLES_RESPONSABLE_ASIGNABLE, type OrigenResponsable, type PerfilRegistro } from "./tipos";
+import { puedeSerResponsableViaje } from "@/lib/auth/roles";
+import type { OrigenResponsable, PerfilRegistro } from "./tipos";
 
 /**
  * Comprador responsable (ficha 08b, §2.8, R26, decisión 85). Puro.
  *
- *  - Asignables: perfiles ACTIVOS con rol `comprador` o `admin`; el planner no. Un admin desactivado, o que pasa a planner, cuenta
+ *  - Asignables: perfiles ACTIVOS con rol `comprador`, `admin` o `gerente_compras` (`puedeSerResponsableViaje`, decisión 279); el planner no. Un admin desactivado, o que pasa a planner, cuenta
  *    como faltante igual que un comprador.
  *  - Uno por nivel, obligatorio solo en el viaje. Efectivo: `paquete ?? embarque ?? viaje`, calculado al leer.
  *  - Faltante (`sin_responsable`): sin efectivo, o con un efectivo que ya no es asignable. Desactivarlo o cambiarle el rol conserva la
@@ -12,9 +13,9 @@ import { ROLES_RESPONSABLE_ASIGNABLE, type OrigenResponsable, type PerfilRegistr
  *  - «Mis viajes / embarques / paquetes» filtran por el responsable efectivo y nunca son permiso (decisiones 12 y 28).
  */
 
-/** `true` si el perfil puede ser responsable ahora mismo: activo y comprador o admin. `undefined` (perfil borrado) no lo es. */
+/** `true` si el perfil puede ser responsable ahora mismo: activo y comprador, admin o gerente de compras. `undefined` (perfil borrado) no lo es. */
 export function esAsignable(perfil: Pick<PerfilRegistro, "rol" | "activo"> | null | undefined): boolean {
-  return perfil != null && perfil.activo && ROLES_RESPONSABLE_ASIGNABLE.includes(perfil.rol);
+  return perfil != null && perfil.activo && puedeSerResponsableViaje(perfil.rol);
 }
 
 /** Los perfiles asignables, en el orden en que llegan (el que ordena por nombre es quien lee la base). */
@@ -40,7 +41,7 @@ export type ResponsableCalculado = {
   /** `null` si ningún nivel tiene responsable. */
   efectivo: ResponsableEfectivoApi | null;
   /**
-   * `true` ⇒ `sin_responsable`: no hay efectivo o el efectivo ya no es asignable (desactivado, o ya no es comprador ni admin). Que
+   * `true` ⇒ `sin_responsable`: no hay efectivo o el efectivo ya no es asignable (desactivado, o ya no es comprador, admin ni gerente de compras). Que
    * el efectivo no sea asignable NO hace caer al nivel siguiente: la asignación se conserva y se avisa.
    */
   faltante: boolean;

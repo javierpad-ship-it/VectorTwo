@@ -1,4 +1,5 @@
 import type { Tables } from "@/lib/supabase/database.types";
+import { esAdmin, normalizarRol } from "@/lib/auth/roles";
 
 type Perfil = Pick<Tables<"perfiles">, "id" | "rol" | "activo">;
 
@@ -11,18 +12,18 @@ export function esElMismo(actor: Perfil, objetivo: Perfil): boolean {
   return actor.id === objetivo.id;
 }
 
-/** ¿Después de aplicar `cambios` al objetivo quedaría al menos un admin activo? */
+/** ¿Después de aplicar `cambios` al objetivo quedaría al menos un admin activo? Un gerente de compras no cuenta como admin (00b R-4). */
 export function quedaAlgunAdminActivo(
   todos: Perfil[],
   objetivo: Perfil,
   cambios: { rol?: string; activo?: boolean; eliminar?: boolean }
 ): boolean {
   return todos.some((p) => {
-    if (p.id !== objetivo.id) return p.rol === "admin" && p.activo;
+    if (p.id !== objetivo.id) return esAdmin(normalizarRol(p.rol)) && p.activo;
     if (cambios.eliminar) return false;
     const rol = cambios.rol ?? p.rol;
     const activo = cambios.activo ?? p.activo;
-    return rol === "admin" && activo;
+    return esAdmin(normalizarRol(rol)) && activo;
   });
 }
 
@@ -38,7 +39,7 @@ export function motivoRechazo(
   if (esElMismo(actor, objetivo)) {
     if (cambios.eliminar) return "No puedes eliminar tu propio usuario.";
     if (cambios.activo === false) return "No puedes desactivar tu propio usuario.";
-    if (cambios.rol && cambios.rol !== "admin") return "No puedes quitarte el rol de administrador.";
+    if (cambios.rol && !esAdmin(normalizarRol(cambios.rol))) return "No puedes quitarte el rol de administrador.";
   }
   if (!quedaAlgunAdminActivo(todos, objetivo, cambios)) {
     return "El sistema debe conservar al menos un administrador activo.";

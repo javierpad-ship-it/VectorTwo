@@ -1,6 +1,6 @@
 import "server-only";
 import type { IndiceNodos } from "@/lib/arbol/nivel/indice";
-import type { Rol } from "@/lib/auth/roles";
+import { esRestringidoEnCompras, type Rol } from "@/lib/auth/roles";
 import { describirErrorDb, registrarErrorDb } from "@/lib/api/errores-db";
 import { errorConCodigo, errorConDetalle } from "@/lib/api/respuestas";
 import { hastaPorDefecto } from "@/lib/curvas/anios";
@@ -187,8 +187,8 @@ export type UsuarioCompras = { id: string; nombre: string; rol: Rol };
 
 export const actorDe = (u: UsuarioCompras): ActorCompra => ({ perfil_id: u.id, nombre: u.nombre });
 
-/** `p_actor` de `importar_compra`: el comprador va `restringido` (solo agrega líneas a su propio borrador); admin y planner no. */
-export const actorImportarDe = (u: UsuarioCompras): ActorImportarCompra => (u.rol === "comprador" ? { ...actorDe(u), restringido: true } : actorDe(u));
+/** `p_actor` de `importar_compra`: el comprador va `restringido` (solo agrega líneas a su propio borrador); admin, planner y gerente no. */
+export const actorImportarDe = (u: UsuarioCompras): ActorImportarCompra => (esRestringidoEnCompras(u.rol) ? { ...actorDe(u), restringido: true } : actorDe(u));
 
 // ─── Respuestas de error ───
 
@@ -1073,7 +1073,7 @@ export async function importarCompras(
 
   // El comprador solo agrega líneas a su propio borrador (A1/A2): la previsualización omite las filas hacia otra compra existente y
   // `importar_compra` lo vuelve a comprobar bajo candado (`restringido` en `p_actor`).
-  const comprador = usuario.rol === "comprador" ? { perfil_id: usuario.id } : null;
+  const comprador = esRestringidoEnCompras(usuario.rol) ? { perfil_id: usuario.id } : null;
   let resultado = previsualizarImportacionCompras(cuerpo.filas, cuerpo.mezcla, estado.data, { carga_inicial: cuerpo.carga_inicial, k_prima: k.data, comprador, archivo_nombre: cuerpo.archivo_nombre });
   // Columnas VIAJE, EMBARQUE y PAQUETE: la fila se clasifica primero como en M8 (con la huella de lo que dice el archivo) y después se
   // evalúan; las que se omiten salen del plan antes de calcular el exceso y de aplicar nada.

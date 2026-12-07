@@ -5,7 +5,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { Tables } from "@/lib/supabase/database.types";
 import { error } from "@/lib/api/respuestas";
-import { esAdmin, normalizarRol, puedeEditarMaestros, type Rol } from "./roles";
+import { esAdmin, normalizarRol, puedeEditarMaestros, puedeVerUsuarios, type Rol, type RolPlanificacion } from "./roles";
 
 /**
  * Guards de los route handlers. Todos devuelven o bien el contexto del
@@ -15,13 +15,14 @@ import { esAdmin, normalizarRol, puedeEditarMaestros, type Rol } from "./roles";
  *   if (response) return response;
  */
 
-export type Contexto = { user: User; perfil: Tables<"perfiles">; rol: Rol };
+export type Contexto<R extends Rol = Rol> = { user: User; perfil: Tables<"perfiles">; rol: R };
 
-type Resultado =
-  | (Contexto & { response: null })
+/** `R` es el rol que el guard garantiza: `requirePlanner` lo estrecha a `RolPlanificacion` y `requireAdmin` al rol admin. */
+type Resultado<R extends Rol = Rol> =
+  | (Contexto<R> & { response: null })
   | { user: null; perfil: null; rol: null; response: NextResponse };
 
-function rechazo(mensaje: string, status: number): Resultado {
+function rechazo(mensaje: string, status: number): { user: null; perfil: null; rol: null; response: NextResponse } {
   return { user: null, perfil: null, rol: null, response: error(mensaje, status) };
 }
 
@@ -46,20 +47,30 @@ export async function requireUser(): Promise<Resultado> {
   return { user, perfil, rol: normalizarRol(perfil.rol), response: null };
 }
 
-/** Admin o planner: quienes pueden escribir maestros y planificación. */
-export async function requirePlanner(): Promise<Resultado> {
+/** Admin, planner o gerente de compras: quienes pueden escribir maestros y planificación (`puedeEditarMaestros`, decisión 275). */
+export async function requirePlanner(): Promise<Resultado<RolPlanificacion>> {
   const r = await requireUser();
   if (r.response) return r;
-  if (!puedeEditarMaestros(r.rol)) return rechazo("Tu rol es de solo lectura.", 403);
+  const { rol } = r;
+  if (!puedeEditarMaestros(rol)) return rechazo("Tu rol es de solo lectura.", 403);
+  return { ...r, rol };
+}
+
+/** Admin o gerente de compras: solo para leer usuarios (`GET /api/usuarios`, decisión 277). Escribir usuarios sigue con `requireAdmin`. */
+export async function requireVerUsuarios(): Promise<Resultado> {
+  const r = await requireUser();
+  if (r.response) return r;
+  if (!puedeVerUsuarios(r.rol)) return rechazo("Requiere permisos de administrador.", 403);
   return r;
 }
 
 /** Solo admin: administración de usuarios y maestros raíz. */
-export async function requireAdmin(): Promise<Resultado> {
+export async function requireAdmin(): Promise<Resultado<"admin">> {
   const r = await requireUser();
   if (r.response) return r;
-  if (!esAdmin(r.rol)) return rechazo("Requiere permisos de administrador.", 403);
-  return r;
+  const { rol } = r;
+  if (!esAdmin(rol)) return rechazo("Requiere permisos de administrador.", 403);
+  return { ...r, rol };
 }
 
 /**

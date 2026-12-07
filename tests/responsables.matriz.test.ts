@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   armarMatriz,
   combinacionVigente,
-  compradoresAsignables,
+  asignablesGm,
   motivoFaltante,
   type PerfilEntrada,
 } from "@/lib/responsables/matriz";
@@ -47,7 +47,7 @@ describe("regla 1 · producto cartesiano", () => {
     const m = matriz({ perfiles: soloAdmin });
     expect(m.resumen.faltantes).toBe(40);
     expect(m.resumen.por_responsable).toEqual([]);
-    expect(compradoresAsignables(soloAdmin)).toEqual([]);
+    expect(asignablesGm(soloAdmin)).toEqual([]);
   });
 
   it("ordena por género y mundo (orden, nombre) aunque lleguen desordenados", () => {
@@ -312,14 +312,37 @@ describe("regla 16 · desactivar o cambiar el rol conserva la asignación", () =
   });
 });
 
-describe("compradoresAsignables", () => {
+describe("asignablesGm (00b, decisión 279)", () => {
   it("solo compradores activos, por nombre o correo; admin y planner no aparecen", () => {
     const extra: PerfilEntrada[] = [
       ...perfiles,
       { id: uuid(910), nombre: "ZOILA", email: "z@lukers.pe", rol: "comprador", activo: true },
       { id: uuid(911), nombre: "BETO", email: "b@lukers.pe", rol: "comprador", activo: false },
     ];
-    expect(compradoresAsignables(extra).map((c) => c.id)).toEqual([ANA, LUIS, uuid(910)]);
+    expect(asignablesGm(extra).map((c) => c.id)).toEqual([ANA, LUIS, uuid(910)]);
+  });
+
+  it("los gerentes de compras activos también, con su rol al lado; uno desactivado o con rol desconocido no", () => {
+    const extra: PerfilEntrada[] = [
+      ...perfiles,
+      { id: uuid(920), nombre: "GERARDO", email: "g@lukers.pe", rol: "gerente_compras", activo: true },
+      { id: uuid(921), nombre: "GINA", email: "gi@lukers.pe", rol: "gerente_compras", activo: false },
+      { id: uuid(922), nombre: "OTTO", email: "o@lukers.pe", rol: "otro", activo: true },
+    ];
+    const r = asignablesGm(extra);
+    expect(r.map((c) => c.id)).toEqual([ANA, uuid(920), LUIS]);
+    expect(r.find((c) => c.id === uuid(920))?.rol).toBe("gerente_compras");
+    expect(r.find((c) => c.id === ANA)?.rol).toBe("comprador");
+  });
+
+  it("un gerente activo es responsable válido (no es Faltante) y pasar de comprador a gerente no vuelve faltante ninguna celda", () => {
+    expect(motivoFaltante({ vigente: true, responsable: { activo: true, rol: "gerente_compras" } })).toBeNull();
+    expect(motivoFaltante({ vigente: true, responsable: { activo: true, rol: "planner" } })).toBe("responsable_no_comprador");
+    expect(motivoFaltante({ vigente: true, responsable: { activo: true, rol: "admin" } })).toBe("responsable_no_comprador");
+    const antes = matriz();
+    const despues = matriz({ perfiles: perfiles.map((p) => (p.rol === "comprador" ? { ...p, rol: "gerente_compras" } : p)) });
+    expect(despues.resumen.faltantes).toBe(antes.resumen.faltantes);
+    expect(despues.celdas.map((c) => c.motivo_faltante)).toEqual(antes.celdas.map((c) => c.motivo_faltante));
   });
 });
 

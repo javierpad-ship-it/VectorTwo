@@ -57,7 +57,7 @@ describe("textos de celda", () => {
     expect(textoResponsable(CELDAS[0])).toEqual({ texto: "ANA RAMOS", tono: "normal" });
     expect(textoResponsable(CELDAS[3])).toEqual({ texto: "Sin responsable", tono: "alerta" });
     expect(textoResponsable(CELDAS[4])).toEqual({ texto: "luis@x.pe · desactivado", tono: "alerta" });
-    expect(textoResponsable(celda("h", "m1", { responsable: PEDRO }))).toEqual({ texto: "PEDRO · ya no es comprador", tono: "alerta" });
+    expect(textoResponsable(celda("h", "m1", { responsable: PEDRO }))).toEqual({ texto: "PEDRO · ya no puede tener GM", tono: "alerta" });
     // una celda no vigente sin responsable no dice nada; null tampoco
     expect(textoResponsable(CELDAS[2])).toBeNull();
     expect(textoResponsable(null)).toBeNull();
@@ -71,7 +71,7 @@ describe("textos de celda", () => {
     expect(etiquetaResponsableNoValido(CELDAS[0])).toBeNull();
     expect(etiquetaResponsableNoValido(CELDAS[3])).toBeNull();
     expect(etiquetaResponsableNoValido(CELDAS[4])).toBe("luis@x.pe (desactivado)");
-    expect(etiquetaResponsableNoValido(celda("h", "m1", { responsable: PEDRO }))).toBe("PEDRO (ya no es comprador)");
+    expect(etiquetaResponsableNoValido(celda("h", "m1", { responsable: PEDRO }))).toBe("PEDRO (ya no puede tener GM)");
   });
 });
 
@@ -118,7 +118,7 @@ describe("resumen", () => {
     por_responsable: [],
   };
   it("desglose en el orden de la ficha", () => {
-    expect(desgloseFaltantes(base)).toBe("1 sin responsable · 1 responsable desactivado · 1 responsable ya no es comprador");
+    expect(desgloseFaltantes(base)).toBe("1 sin responsable · 1 responsable desactivado · 1 responsable ya no puede tener GM");
   });
   it("omite lo que es cero y pluraliza", () => {
     expect(desgloseFaltantes({ ...base, faltantes_sin_responsable: 0, faltantes_responsable_inactivo: 2, faltantes_responsable_no_comprador: 0 })).toBe(
@@ -131,7 +131,7 @@ describe("resumen", () => {
     expect(motivoCargaNoValida({ perfil_id: "luis", nombre: null, email: "l", combinaciones: 1, valido: false }, CELDAS)).toBe("desactivado");
     expect(
       motivoCargaNoValida({ perfil_id: "pedro", nombre: "P", email: "p", combinaciones: 1, valido: false }, [celda("h", "m1", { responsable: PEDRO })])
-    ).toBe("ya no es comprador");
+    ).toBe("ya no puede tener GM");
   });
 });
 
@@ -185,7 +185,7 @@ describe("plan de la asignación en bloque", () => {
   });
   it("motivos por los que el botón se deshabilita", () => {
     const p = planBloque(fila5, { genero_id: "h" }, { perfilId: null, reemplazar: false });
-    expect(motivoBloqueoBloque(p, { elegido: false, quitar: false, reemplazar: false })).toMatch(/Elige un comprador/);
+    expect(motivoBloqueoBloque(p, { elegido: false, quitar: false, reemplazar: false })).toMatch(/Elige un responsable/);
     expect(motivoBloqueoBloque(p, { elegido: true, quitar: true, reemplazar: false })).toBe("No se puede quitar el responsable solo a las faltantes.");
     expect(motivoBloqueoBloque(p, { elegido: true, quitar: true, reemplazar: true })).toBeNull();
     const nada = planBloque(CELDAS, { mundo_id: "m3" }, { perfilId: "ana", reemplazar: false });
