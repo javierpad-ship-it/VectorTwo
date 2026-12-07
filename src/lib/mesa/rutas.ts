@@ -1,3 +1,4 @@
+import type { RolPlanificacion } from "@/lib/auth/roles";
 import type { NextResponse } from "next/server";
 import type { Tables } from "@/lib/supabase/database.types";
 import { error, errorConCodigo } from "@/lib/api/respuestas";
@@ -17,10 +18,10 @@ export async function laminaDeRuta(params: Promise<{ id: string }>) {
   return { id, respuesta: null } as const;
 }
 
-/** Quién decide: su nombre (o correo) y su rol de escritura. */
-export function actorDe(perfil: Tables<"perfiles">, rol: string): ActorMesa {
+/** Quién decide: su nombre (o correo) y su rol real (admin, planner o gerente de compras; 00b R-6: nunca se reescribe como planner). */
+export function actorDe(perfil: Tables<"perfiles">, rol: RolPlanificacion): ActorMesa {
   const nombre = (perfil.nombre ?? "").trim() || perfil.email;
-  return { id: perfil.id, nombre: nombre.slice(0, 200), rol: rol === "admin" ? "admin" : "planner" };
+  return { id: perfil.id, nombre: nombre.slice(0, 200), rol };
 }
 
 /**

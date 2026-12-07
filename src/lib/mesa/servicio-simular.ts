@@ -1,3 +1,4 @@
+import { esAdmin } from "@/lib/auth/roles";
 import { createHash } from "node:crypto";
 import { errorConCodigo, errorConDetalle } from "@/lib/api/respuestas";
 import { PLAZO_COLA_VENTA_MS, respuestaColaLlena, Semaforo } from "@/lib/direccion/semaforo";
@@ -286,7 +287,7 @@ export async function evaluar(proyeccionId: string, pedidas: readonly string[] |
         registros_a_escribir: cambian.length,
         filas_distintas: distintas.length,
         manual: { propias: manual.propias, mesa_copiada: manual.mesa_copiada, ajenas: manual.ajenas.map((a) => ({ nombre: a.nombre, filas: a.filas, unidades: a.unidades })) },
-        omitida_manual_ajeno: actor.rol !== "admin" && manual.ajenas.length > 0,
+        omitida_manual_ajeno: !esAdmin(actor.rol) && manual.ajenas.length > 0,
         valor_siguiente: ap.d_siguiente.valor,
         huella,
         unidades: plan.rechazo ? [] : gmlLista.filter((g) => (cambianPorGml.get(g.gml_id) ?? 0) > 0).map((g) => ({ lamina_id: id, gml_id: g.gml_id, registros: cambianPorGml.get(g.gml_id) ?? 0, huella: huellaPorGml.get(g.gml_id) ?? "" })),
@@ -382,7 +383,7 @@ export async function simularEscritura(cuerpo: SimularEscrituraCuerpo, actor: Ac
     excede: t.excede,
     huella_simulacion: huellaDe(laminas),
     huella_adopcion: adoptables.length > 0 ? huellaDe(adoptables) : null,
-    puede_sobrescribir_ajeno: actor.rol === "admin",
+    puede_sobrescribir_ajeno: esAdmin(actor.rol),
   });
 }
 

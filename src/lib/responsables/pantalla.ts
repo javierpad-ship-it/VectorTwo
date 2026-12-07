@@ -27,7 +27,8 @@ export function compararNombres(a: string, b: string): number {
   return a.localeCompare(b, "es", { sensitivity: "base", numeric: true });
 }
 
-export function ordenarCompradores(compradores: readonly CompradorAsignable[]): CompradorAsignable[] {
+/** Ordena asignables (compradores y gerentes) por nombre visible y correo; no muta la lista. */
+export function ordenarCompradores<T extends Pick<CompradorAsignable, "nombre" | "email">>(compradores: readonly T[]): T[] {
   return [...compradores].sort((a, b) => compararNombres(nombreVisible(a), nombreVisible(b)) || a.email.localeCompare(b.email));
 }
 
@@ -37,8 +38,8 @@ export type TextoResponsable = { texto: string; tono: "normal" | "alerta" };
 
 /**
  * Lo que se dice del responsable de una celda: su nombre, o el motivo en
- * tono alerta ("Sin responsable", "ANA · desactivado", "ANA · ya no es
- * comprador"). Una celda no vigente sin responsable no dice nada.
+ * tono alerta ("Sin responsable", "ANA · desactivado", "ANA · ya no puede
+ * tener GM"). Una celda no vigente sin responsable no dice nada.
  */
 export function textoResponsable(celda: CeldaResponsable | null | undefined): TextoResponsable | null {
   if (!celda) return null;
@@ -46,7 +47,7 @@ export function textoResponsable(celda: CeldaResponsable | null | undefined): Te
   if (!r) return celda.vigente ? { texto: "Sin responsable", tono: "alerta" } : null;
   const nombre = nombreVisible(r);
   if (celda.motivo_faltante === "responsable_inactivo") return { texto: `${nombre} · desactivado`, tono: "alerta" };
-  if (celda.motivo_faltante === "responsable_no_comprador") return { texto: `${nombre} · ya no es comprador`, tono: "alerta" };
+  if (celda.motivo_faltante === "responsable_no_comprador") return { texto: `${nombre} · ya no puede tener GM`, tono: "alerta" };
   return { texto: nombre, tono: "normal" };
 }
 
@@ -56,7 +57,7 @@ export function textoLineas(n: number): string {
   return `${n.toLocaleString("es-PE")} ${n === 1 ? "línea" : "líneas"}`;
 }
 
-/** ¿La celda tiene un responsable que cuenta (vigente, activo y comprador)? */
+/** ¿La celda tiene un responsable que cuenta (vigente, activo y con un rol que puede tener GM)? */
 export function tieneResponsableValido(c: CeldaResponsable): boolean {
   return c.vigente && c.responsable !== null && !c.faltante;
 }
@@ -66,7 +67,7 @@ export function etiquetaResponsableNoValido(c: CeldaResponsable): string | null 
   const r = c.responsable;
   if (!r || c.motivo_faltante === null || c.motivo_faltante === "sin_responsable") return null;
   const nombre = nombreVisible(r);
-  return c.motivo_faltante === "responsable_inactivo" ? `${nombre} (desactivado)` : `${nombre} (ya no es comprador)`;
+  return c.motivo_faltante === "responsable_inactivo" ? `${nombre} (desactivado)` : `${nombre} (ya no puede tener GM)`;
 }
 
 // ─── Encabezados de fila y columna ───
@@ -89,7 +90,7 @@ export function conteoEje(
 
 // ─── Resumen ───
 
-/** "1 sin responsable · 1 responsable desactivado · 1 responsable ya no es comprador" (solo lo que no es cero). */
+/** "1 sin responsable · 1 responsable desactivado · 1 responsable ya no puede tener GM" (solo lo que no es cero). */
 export function desgloseFaltantes(r: ResumenResponsables): string {
   const partes: string[] = [];
   if (r.faltantes_sin_responsable > 0) partes.push(`${r.faltantes_sin_responsable} sin responsable`);
@@ -98,7 +99,7 @@ export function desgloseFaltantes(r: ResumenResponsables): string {
   }
   if (r.faltantes_responsable_no_comprador > 0) {
     partes.push(
-      `${r.faltantes_responsable_no_comprador} ${r.faltantes_responsable_no_comprador === 1 ? "responsable ya no es comprador" : "responsables ya no son compradores"}`
+      `${r.faltantes_responsable_no_comprador} ${r.faltantes_responsable_no_comprador === 1 ? "responsable ya no puede tener GM" : "responsables ya no pueden tener GM"}`
     );
   }
   return partes.join(" · ");
@@ -109,7 +110,7 @@ export function motivoCargaNoValida(carga: CargaResponsable, celdas: readonly Ce
   if (carga.valido) return null;
   const r = celdas.find((c) => c.responsable?.id === carga.perfil_id)?.responsable;
   if (r && !r.activo) return "desactivado";
-  return "ya no es comprador";
+  return "ya no puede tener GM";
 }
 
 // ─── Asignación en bloque ───
@@ -145,7 +146,7 @@ export type PlanBloque = {
  * Lo que va a pasar al aplicar un bloque, para el texto del panel y el
  * `confirm`. `perfilId = null` es "quitar". Replica la regla del servidor
  * (`planificarAsignacion`): con la casilla apagada no se pisa un responsable
- * válido; uno desactivado o que ya no es comprador sí se reemplaza.
+ * válido; uno desactivado o que ya no puede tener GM sí se reemplaza.
  */
 export function planBloque(
   celdas: readonly CeldaResponsable[],
@@ -207,7 +208,7 @@ export function motivoBloqueoBloque(
   plan: PlanBloque,
   opciones: { elegido: boolean; quitar: boolean; reemplazar: boolean }
 ): string | null {
-  if (!opciones.elegido) return "Elige un comprador o “Quitar responsable”.";
+  if (!opciones.elegido) return "Elige un responsable o “Quitar responsable”.";
   if (opciones.quitar && !opciones.reemplazar) return "No se puede quitar el responsable solo a las faltantes.";
   if (plan.total === 0) return "No hay combinaciones vigentes en este ámbito.";
   if (plan.aplicar === 0) return "No hay nada que cambiar.";

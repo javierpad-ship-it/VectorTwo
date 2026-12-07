@@ -1,3 +1,4 @@
+import { esAdmin } from "@/lib/auth/roles";
 import { errorConCodigo, errorConDetalle } from "@/lib/api/respuestas";
 import { cargarCatalogo } from "@/lib/proyeccion/contexto";
 import { leerFilasConAnios, leerTiendasProyeccion, type ProyeccionDb } from "@/lib/proyeccion/consultas";
@@ -160,7 +161,7 @@ export async function escribirTanda(cuerpo: EscribirCuerpo, actor: ActorMesa): P
     if (x.manual.ajenas.length > 0) {
       if (l.sobrescribir_manual === "todas") {
         // [D4], R27: sobrescribir lo fijado a mano por otra persona es de admin (el guard de la ruta; la base lo repite con MD009).
-        if (actor.rol !== "admin") return falla(errorConCodigo(MENSAJES_ESCRITURA.manual_ajeno_requiere_admin, 403, "manual_ajeno_requiere_admin"));
+        if (!esAdmin(actor.rol)) return falla(errorConCodigo(MENSAJES_ESCRITURA.manual_ajeno_requiere_admin, 403, "manual_ajeno_requiere_admin"));
       } else {
         lineas.push({ lamina_id: x.api.lamina_id, resultado: "omitida_manual_ajeno", decision_lamina_id: x.aprobacion.id, valor });
         omitidas++;
@@ -182,12 +183,12 @@ export async function escribirTanda(cuerpo: EscribirCuerpo, actor: ActorMesa): P
       lineas.push({ lamina_id: x.api.lamina_id, resultado: "sin_cambios", decision_lamina_id: x.aprobacion.id, valor });
       continue;
     }
-    aEscribir.push({ x, gmls: conCambios, sobrescribirAjeno: l.sobrescribir_manual === "todas" && actor.rol === "admin", completa: pendientes.every((g) => gmlTanda.has(g)) });
+    aEscribir.push({ x, gmls: conCambios, sobrescribirAjeno: l.sobrescribir_manual === "todas" && esAdmin(actor.rol), completa: pendientes.every((g) => gmlTanda.has(g)) });
   }
   if (cuerpo.gml_ids.some((g) => !gmlsDeLaminas.has(g))) return falla(errorConCodigo("Un GML de la tanda no es de sus láminas: vuelve a simular.", 400, "tanda_invalida"));
   if (aEscribir.length === 0) {
     if (omitidas > 0) {
-      return actor.rol === "admin"
+      return esAdmin(actor.rol)
         ? falla(errorConCodigo(MENSAJES_ESCRITURA.manual_ajeno_sin_confirmar, 409, "manual_ajeno_sin_confirmar"))
         : falla(errorConCodigo(MENSAJES_ESCRITURA.manual_ajeno_requiere_admin, 403, "manual_ajeno_requiere_admin"));
     }

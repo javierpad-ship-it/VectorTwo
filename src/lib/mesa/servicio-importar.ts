@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { normalizarRol, puedeEditarMaestros } from "@/lib/auth/roles";
 import { normalizarNombre } from "@/lib/arbol/normalizar";
 import { listo, type Salida } from "@/lib/proyeccion/servicio-base";
 import { MENSAJES } from "./avisos";
@@ -181,7 +182,11 @@ async function preparar(ctx: Ctx, cuerpo: ImportarDecisionesCuerpo): Promise<Sal
     });
   }
 
-  const asignables: PerfilAsignableApi[] = perfiles.data.map((p) => ({ id: p.id, nombre: (p.nombre ?? "").trim() || p.email, rol: p.rol === "admin" ? "admin" : "planner" }));
+  // El rol real (00b R-6): un gerente de compras queda como gerente, nunca como planner. Un valor desconocido no decide en la mesa.
+  const asignables: PerfilAsignableApi[] = perfiles.data.flatMap((p) => {
+    const rol = normalizarRol(p.rol);
+    return puedeEditarMaestros(rol) ? [{ id: p.id, nombre: (p.nombre ?? "").trim() || p.email, rol }] : [];
+  });
   const validos = new Set(asignables.map((p) => p.id));
   const elegidos = new Map(cuerpo.usuarios.filter((u) => validos.has(u.perfil_id)).map((u) => [u.por, u.perfil_id]));
   const usuarios = usuariosDelArchivo(plan.decisiones.map((x) => x.doc)).map((u) => ({ ...u, perfil_id: elegidos.get(u.por) ?? proponerPerfil(perfiles.data, u.por) }));

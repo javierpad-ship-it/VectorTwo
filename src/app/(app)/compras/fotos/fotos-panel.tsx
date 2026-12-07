@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import type { Rol } from "@/lib/auth/roles";
+import { esAdmin as esRolAdmin, type Rol } from "@/lib/auth/roles";
 import { useViajes } from "@/lib/compras/agrupadores/use-agrupadores";
 import { useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
 import { ESTADOS_COMPRA, ORIGENES_COMPRA } from "@/lib/compras/tipos";
@@ -46,7 +46,7 @@ export function FotosPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol; pe
   const search = useSearchParams();
   const pathname = usePathname();
   const parametros = leerParametrosFotos((k) => search.get(k));
-  const esAdmin = rol === "admin";
+  const esAdmin = esRolAdmin(rol);
 
   const viajes = useViajes(true);
   const activo = useViajeActivo({ inicial: viajeActivoInicial, viajes: viajes.datos?.viajes ?? null, perfilId });

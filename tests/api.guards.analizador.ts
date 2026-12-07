@@ -8,7 +8,7 @@ import path from "node:path";
  * una cadena desajuste el cuerpo) y mira la PRIMERA sentencia de cada handler
  * exportado. Esa sentencia debe ser el guard:
  *
- *   const { response } = await requireUser();   // o requirePlanner / requireAdmin
+ *   const { response } = await requireUser();   // o requirePlanner / requireAdmin / requireVerUsuarios
  *   if (response) return response;
  *
  * o bien delegar con `return f(...)` en una función de la lista blanca
@@ -152,7 +152,8 @@ export function cuerpoDeFuncion(limpio: string, nombre: string): string | null {
 
 const CIERRE_GUARD = String.raw`\s*;\s*if\s*\(\s*response\s*\)\s*return\s+response\s*;`;
 const DESESTRUCTURA = String.raw`^\s*const\s*\{[^}]*\bresponse\b[^}]*\}\s*=\s*await\s+`;
-const GUARD_DIRECTO = new RegExp(`${DESESTRUCTURA}(requireUser|requirePlanner|requireAdmin)\\(\\s*\\)${CIERRE_GUARD}`);
+// `requireVerUsuarios` (00b, decisión 277) es un guard más: solo lo usa `GET /api/usuarios` (admin y gerente de compras).
+const GUARD_DIRECTO = new RegExp(`${DESESTRUCTURA}(requireUser|requirePlanner|requireAdmin|requireVerUsuarios)\\(\\s*\\)${CIERRE_GUARD}`);
 const GUARD_DE_CATALOGO = new RegExp(`${DESESTRUCTURA}cfg\\.(guardLectura|guardEscritura)\\(\\s*\\)${CIERRE_GUARD}`);
 const DELEGACION = /^\s*return\s+(?:await\s+)?([A-Za-z_$][\w$]*)\s*\(/;
 

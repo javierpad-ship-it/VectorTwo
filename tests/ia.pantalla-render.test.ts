@@ -584,7 +584,7 @@ describe("estructura de las pantallas de IA", () => {
     const pagina = fuentes.find(([f]) => f.endsWith("administracion/ia/page.tsx"))![1];
     expect(pagina).not.toContain('"use client"');
     expect(pagina).toContain("perfilActual()");
-    expect(pagina).toContain('r.rol !== "admin"');
+    expect(pagina).toContain("!esAdmin(r.rol)");
     expect(pagina).toContain("<IaPanel />");
     expect(fuentes.find(([f]) => f.endsWith("ia-panel.tsx"))![1]).toContain('"use client"');
   });

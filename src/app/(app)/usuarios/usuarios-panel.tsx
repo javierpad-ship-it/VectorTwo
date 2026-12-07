@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api-client";
 import { useColeccion } from "@/lib/use-coleccion";
-import { DESCRIPCION_ROL, ETIQUETA_ROL, ROLES, normalizarRol, type Rol } from "@/lib/auth/roles";
+import { DESCRIPCION_ROL, ETIQUETA_ROL, ROLES, normalizarRol, puedeSerResponsableGm, type Rol } from "@/lib/auth/roles";
 import type { Tables } from "@/lib/supabase/database.types";
 import { avisoResponsabilidades } from "@/lib/responsables/reglas";
 import { nombreVisible } from "@/lib/responsables/pantalla";
@@ -23,7 +23,11 @@ const nCombinaciones = (n: number) => `${n} ${n === 1 ? "combinación" : "combin
 
 const FORM_INICIAL = { email: "", nombre: "", password: "", rol: "planner" as Rol };
 
-export function UsuariosPanel({ actorId }: { actorId: string }) {
+/**
+ * `soloLectura` (00b, decisión 277): el gerente de compras ve la lista completa, pero sin alta ni controles de rol, estado, clave o eliminar
+ * (no se renderizan; la API los rechaza igual con 403).
+ */
+export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: string; soloLectura?: boolean }) {
   const { datos, cargando, error, setError, recargar } = useColeccion<Perfil>("/api/usuarios");
   const [form, setForm] = useState(FORM_INICIAL);
   const [guardando, setGuardando] = useState(false);
@@ -50,8 +54,9 @@ export function UsuariosPanel({ actorId }: { actorId: string }) {
   }
 
   async function cambiarRol(p: Perfil, rol: Rol) {
-    // M1b: un comprador con combinaciones que deja de serlo las conserva como faltantes; se avisa, nunca se bloquea.
-    if (normalizarRol(p.rol) === "comprador" && rol !== "comprador") {
+    // M1b y 00b: quien puede tener GM (comprador o gerente de compras) y pasa a un rol que no puede las conserva como faltantes; se avisa,
+    // nunca se bloquea. De comprador a gerente (o al revés) sigue siendo asignable: no avisa.
+    if (puedeSerResponsableGm(normalizarRol(p.rol)) && !puedeSerResponsableGm(rol)) {
       const advertencia = avisoResponsabilidades("cambiar_rol", p.responsabilidades ?? 0, nombreVisible(p));
       if (advertencia && !confirm(advertencia)) return;
     }
@@ -125,20 +130,23 @@ export function UsuariosPanel({ actorId }: { actorId: string }) {
     {
       clave: "rol",
       titulo: "Rol",
-      render: (p) => (
-        <Select
-          value={normalizarRol(p.rol)}
-          onChange={(e) => cambiarRol(p, e.target.value as Rol)}
-          className="h-8 w-40"
-          aria-label={`Rol de ${p.email}`}
-        >
-          {ROLES.map((r) => (
-            <option key={r} value={r}>
-              {ETIQUETA_ROL[r]}
-            </option>
-          ))}
-        </Select>
-      ),
+      render: (p) =>
+        soloLectura ? (
+          <span>{ETIQUETA_ROL[normalizarRol(p.rol)]}</span>
+        ) : (
+          <Select
+            value={normalizarRol(p.rol)}
+            onChange={(e) => cambiarRol(p, e.target.value as Rol)}
+            className="h-8 w-40"
+            aria-label={`Rol de ${p.email}`}
+          >
+            {ROLES.map((r) => (
+              <option key={r} value={r}>
+                {ETIQUETA_ROL[r]}
+              </option>
+            ))}
+          </Select>
+        ),
     },
     {
       clave: "responsabilidades",
@@ -162,7 +170,9 @@ export function UsuariosPanel({ actorId }: { actorId: string }) {
       titulo: "Estado",
       render: (p) => <Badge tono={p.activo ? "exito" : "alerta"}>{p.activo ? "Activo" : "Desactivado"}</Badge>,
     },
-    {
+  ];
+  if (!soloLectura) {
+    columnas.push({
       clave: "acciones",
       titulo: "",
       className: "text-right",
@@ -179,17 +189,19 @@ export function UsuariosPanel({ actorId }: { actorId: string }) {
           </Button>
         </div>
       ),
-    },
-  ];
+    });
+  }
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">Usuarios</h1>
         <p className="mt-1 text-sm text-tinta-suave">
-          Quién entra a Vector2 y con qué rol. Solo los administradores ven esta pantalla.
+          Quién entra a Vector2 y con qué rol. La ven los administradores y los gerentes de compras; solo un administrador la gestiona.
         </p>
       </div>
+
+      {soloLectura && <Alert tono="info">Vista de solo lectura: solo un administrador gestiona usuarios.</Alert>}
 
       {error && <Alert onCerrar={() => setError(null)}>{error}</Alert>}
       {aviso && (
@@ -198,45 +210,42 @@ export function UsuariosPanel({ actorId }: { actorId: string }) {
         </Alert>
       )}
 
-      <Card titulo="Nuevo usuario" descripcion="Se crea con la contraseña indicada y puede entrar de inmediato.">
-        <form onSubmit={crear} className="grid gap-4 md:grid-cols-4">
-          <Field label="Correo">
-            <Input
-              type="email"
-              required
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-            />
-          </Field>
-          <Field label="Nombre">
-            <Input value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} />
-          </Field>
-          <Field label="Contraseña" hint="Mínimo 8 caracteres.">
-            <Input
-              type="password"
-              required
-              minLength={8}
-              autoComplete="new-password"
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-            />
-          </Field>
-          <Field label="Rol" hint={DESCRIPCION_ROL[form.rol]}>
-            <Select value={form.rol} onChange={(e) => setForm({ ...form, rol: e.target.value as Rol })}>
-              {ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {ETIQUETA_ROL[r]}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <div className="md:col-span-4">
-            <Button type="submit" disabled={guardando}>
-              {guardando ? "Creando…" : "Crear usuario"}
-            </Button>
-          </div>
-        </form>
-      </Card>
+      {!soloLectura && (
+        <Card titulo="Nuevo usuario" descripcion="Se crea con la contraseña indicada y puede entrar de inmediato.">
+          <form onSubmit={crear} className="grid gap-4 md:grid-cols-4">
+            <Field label="Correo">
+              <Input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            </Field>
+            <Field label="Nombre">
+              <Input value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} />
+            </Field>
+            <Field label="Contraseña" hint="Mínimo 8 caracteres.">
+              <Input
+                type="password"
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+              />
+            </Field>
+            <Field label="Rol" hint={DESCRIPCION_ROL[form.rol]}>
+              <Select value={form.rol} onChange={(e) => setForm({ ...form, rol: e.target.value as Rol })}>
+                {ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {ETIQUETA_ROL[r]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <div className="md:col-span-4">
+              <Button type="submit" disabled={guardando}>
+                {guardando ? "Creando…" : "Crear usuario"}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
 
       <Card titulo="Usuarios registrados">
         <DataTable columnas={columnas} filas={datos} claveFila={(p) => p.id} cargando={cargando} />

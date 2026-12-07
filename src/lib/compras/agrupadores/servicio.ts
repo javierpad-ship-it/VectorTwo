@@ -1,6 +1,6 @@
 import "server-only";
 import type { NextResponse } from "next/server";
-import { normalizarRol } from "@/lib/auth/roles";
+import { normalizarRol, puedeSerResponsableViaje } from "@/lib/auth/roles";
 import { errorConCodigo } from "@/lib/api/respuestas";
 import { CODIGO_CHECK } from "@/lib/api/errores-db";
 import { leerRepartosPorId } from "@/lib/marcas-barrer/servicio";
@@ -970,8 +970,7 @@ const ordenEmbarques = (a: EmbarqueApi, b: EmbarqueApi) => comparar(b.fecha_lleg
 
 function asignables(perfiles: readonly PerfilConCorreo[]): AsignableApi[] {
   return perfiles
-    .filter((p) => esAsignable(p))
-    .map((p) => ({ perfil_id: p.id, nombre: p.nombre, email: p.email, rol: p.rol as AsignableApi["rol"] }))
+    .flatMap((p): AsignableApi[] => (esAsignable(p) && puedeSerResponsableViaje(p.rol) ? [{ perfil_id: p.id, nombre: p.nombre, email: p.email, rol: p.rol }] : []))
     .sort((a, b) => comparar(sinAcentos(a.nombre ?? a.email), sinAcentos(b.nombre ?? b.email)) || comparar(a.perfil_id, b.perfil_id));
 }
 

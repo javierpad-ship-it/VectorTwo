@@ -66,7 +66,7 @@ export const ETIQUETA_MOTIVO_OMISION_AGRUPADOR: Record<MotivoOmisionAgrupador, s
   embarque_no_editable: "El embarque está cancelado o recibido",
   responsable_requerido: "Falta el responsable",
   responsable_desconocido: "Responsable desconocido",
-  responsable_no_asignable: "Responsable no asignable (solo compradores y administradores activos)",
+  responsable_no_asignable: "Responsable no asignable (solo compradores, gerentes de compras y administradores activos)",
   referencia_sin_codigo: "La fila referida del archivo no trae código",
   referencia_omitida: "Apunta a una fila omitida del archivo",
   cambiada_requiere_edicion: "Ya existe con otros datos: corrígelo en pantalla",

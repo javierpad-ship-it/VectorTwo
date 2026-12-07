@@ -1010,7 +1010,7 @@ describe("POST /api/compras/importar", () => {
     for (const modo of ["previsualizar", "aplicar"] as const) {
       const r = await importarCon(modo);
       expect(r.r.status).toBe(403);
-      expect(r.cuerpo.error).toBe("La carga inicial de compras ya hechas solo la hacen el planner o el administrador.");
+      expect(r.cuerpo.error).toBe("La carga inicial de compras ya hechas solo la hacen el planner, el gerente de compras o el administrador.");
     }
     expect(escrituras()).toEqual([]);
     expect(tablaDe("compras")).toEqual([]);

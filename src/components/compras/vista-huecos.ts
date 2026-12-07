@@ -1,5 +1,5 @@
 import type { HuecosApi, Senal, TarjetaHuecoApi } from "@/lib/flujo/tipos-api";
-import type { Rol } from "@/lib/auth/roles";
+import { puedeSerResponsableGm, type Rol } from "@/lib/auth/roles";
 import { nombreMes, unidades } from "./formato";
 
 /**
@@ -65,10 +65,10 @@ export function consultaHuecos(p: ParametrosHuecos): string {
   return q.toString();
 }
 
-/** El alcance que rige: el de la URL; sin él, «Mis líneas» para un comprador con combinaciones y «Todas» para el resto (decisión 28). */
+/** El alcance que rige: el de la URL; sin él, «Mis líneas» para quien puede tener GM (comprador o gerente de compras) con combinaciones y «Todas» para el resto (decisiones 28 y 279). */
 export function alcanceEfectivo(p: ParametrosHuecos, rol: Rol, combinaciones: number): AlcanceHuecos {
   if (p.alcance) return p.alcance;
-  return rol === "comprador" && combinaciones > 0 ? "mias" : "todas";
+  return puedeSerResponsableGm(rol) && combinaciones > 0 ? "mias" : "todas";
 }
 
 // ─── Capa de vista: tarjetas con el catálogo resuelto ───

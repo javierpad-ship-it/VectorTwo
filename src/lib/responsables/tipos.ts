@@ -5,12 +5,13 @@
  * propósito no se importa nada de `@/components`: el backend no depende de la
  * pantalla.
  */
-import type { Rol } from "@/lib/auth/roles";
+import type { Rol, RolResponsableGm } from "@/lib/auth/roles";
 
 // ─── Valores cerrados ───
 
-/** Único rol que puede ser responsable de una combinación (respuesta 1 de Javier). */
-export const ROL_RESPONSABLE: Rol = "comprador";
+// Quién puede ser responsable de una combinación: `puedeSerResponsableGm` de `@/lib/auth/roles` (comprador o gerente de compras;
+// respuesta 1 de Javier matizada por la decisión 279 de 00b). El motivo `responsable_no_comprador` conserva su nombre para no romper el
+// CSV ni las pruebas: hoy significa «el rol del responsable no puede tener GM».
 
 /**
  * Por qué una combinación vigente no tiene un responsable válido. La base solo
@@ -55,12 +56,16 @@ export type Celda = {
   motivo_faltante: MotivoFaltanteResponsable | null;
 };
 
-/** Comprador activo, asignable. Solo se devuelve a admin y planner. */
-export type Comprador = {
+/** Perfil activo asignable (comprador o gerente de compras, con su rol). Solo se devuelve a quien puede asignar. */
+export type AsignableGm = {
   id: string;
   nombre: string | null;
   email: string;
+  rol: RolResponsableGm;
 };
+
+/** @deprecated Alias de `AsignableGm` mientras la pantalla migra (00b §3.4). */
+export type Comprador = AsignableGm;
 
 export type CargaResponsable = {
   perfil_id: string;
@@ -68,7 +73,7 @@ export type CargaResponsable = {
   email: string;
   /** Celdas vigentes que tiene asignadas (válidas o no). */
   combinaciones: number;
-  /** Activo y rol comprador. */
+  /** Activo y con un rol que puede tener GM (comprador o gerente de compras). */
   valido: boolean;
 };
 
@@ -92,8 +97,10 @@ export type ReporteMatriz = {
   mundos: CatalogoMatriz[];
   /** Producto cartesiano de `generos` × `mundos`, ordenado por género y luego por mundo. */
   celdas: Celda[];
-  /** `[]` para el rol comprador. */
-  compradores: Comprador[];
+  /** Compradores y gerentes de compras activos (`asignablesGm`). `[]` para el rol comprador. */
+  asignables: AsignableGm[];
+  /** @deprecated Alias de `asignables` (mismo contenido) mientras la pantalla migra (00b §3.4). */
+  compradores: AsignableGm[];
   resumen: ResumenResponsables;
 };
 

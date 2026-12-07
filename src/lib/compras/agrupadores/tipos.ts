@@ -144,9 +144,6 @@ export type RecepcionEmbarque = (typeof ESTADOS_RECEPCION_EMBARQUE)[number];
 export const ORIGENES_RESPONSABLE = ["propio", "embarque", "viaje"] as const;
 export type OrigenResponsable = (typeof ORIGENES_RESPONSABLE)[number];
 
-/** Roles que pueden ser responsables: compradores y admin activos; el planner no (§2.8, decisión 85, R26). */
-export const ROLES_RESPONSABLE_ASIGNABLE: readonly Rol[] = ["comprador", "admin"];
-
 /** Avisos que acompañan a agrupadores y movimientos (§3.2). No bloquean nada. */
 export const AVISOS_AGRUPADOR = [
   "viaje_cerrado",

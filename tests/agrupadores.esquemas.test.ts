@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ROLES, puedeSerResponsableViaje } from "@/lib/auth/roles";
 import {
   asignarEntregasSchema,
   asignarViajeSchema,
@@ -48,7 +49,6 @@ import {
   MOTIVOS_OMISION_AGRUPADOR,
   PATRON_CODIGO_AAMM,
   PATRON_CODIGO_AGRUPADOR,
-  ROLES_RESPONSABLE_ASIGNABLE,
 } from "@/lib/compras/agrupadores/tipos";
 import {
   ESTADO_HTTP_ERROR_AGRUPADOR,
@@ -504,8 +504,8 @@ describe("catálogos y contrato de errores", () => {
     expect(MOTIVOS_OMISION_AGRUPADOR).toHaveLength(26);
     expect(MOTIVOS_OMISION_AGRUPADOR).toEqual(expect.arrayContaining(["hora_invalida", "fechas_en_conflicto"]));
   });
-  it("responsables asignables: comprador y admin, no el planner (R26)", () => {
-    expect([...ROLES_RESPONSABLE_ASIGNABLE].sort()).toEqual(["admin", "comprador"]);
+  it("responsables asignables: comprador, admin y gerente de compras, no el planner (R26, decisión 279 de 00b)", () => {
+    expect(ROLES.filter(puedeSerResponsableViaje).sort()).toEqual(["admin", "comprador", "gerente_compras"]);
   });
 });
 

@@ -105,7 +105,7 @@ describe("roles (§4.1)", () => {
     expect(s).toContain("<Suspense");
   });
   it("el importador es solo del admin", () => {
-    expect(fuente("src/app/(app)/administracion/mesa-importar/page.tsx")).toMatch(/r\.rol !== "admin"\)\s*redirect\("\/"\)/);
+    expect(fuente("src/app/(app)/administracion/mesa-importar/page.tsx")).toMatch(/!esAdmin\(r\.rol\)\)\s*redirect\("\/"\)/);
   });
   it("Corridas: el admin ve «Recalcular con otros parámetros»; el planner, el texto de que es del admin y «Repetir» solo con los vigentes", () => {
     const admin = html(createElement(PestanaCorridas, { opciones: opciones({ puede_cambiar_parametros: true }), ocupado: false, onRecalcular: noop }));

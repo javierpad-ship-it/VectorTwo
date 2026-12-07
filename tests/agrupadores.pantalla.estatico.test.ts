@@ -78,7 +78,8 @@ describe("permisos por rol: los tres escriben, solo admin y planner cierran y ca
   });
 
   it("el único gate de rol es `puedeCerrarOCancelar`: cerrar, reabrir y cancelar un viaje; cancelar un embarque o un paquete", () => {
-    expect(fuente(`${DIR_COMPONENTES}/vista-agrupadores.ts`)).toMatch(/export const puedeCerrarOCancelar = \(rol: Rol\): boolean => rol === "admin" \|\| rol === "planner"/);
+    // 00b: delega en `puedeEditarMaestros` (admin, planner y gerente de compras), sin comparar el rol con un literal.
+    expect(fuente(`${DIR_COMPONENTES}/vista-agrupadores.ts`)).toMatch(/export const puedeCerrarOCancelar = \(rol: Rol\): boolean => puedeEditarMaestros\(rol\)/);
     const detalleEmbarque = fuente(`${DIR_COMPONENTES}/detalle-embarque.tsx`);
     expect(detalleEmbarque).toContain("const puedeCancelar = puedeCerrarOCancelar(rol)");
     expect(detalleEmbarque).toMatch(/puedeCancelar && embarque\.estado !== "cancelado" && embarque\.estado !== "recibido" && \(\s*<Button variante="peligro"/);
@@ -350,7 +351,7 @@ describe("menú y acceso por rol", () => {
     expect(item?.label).toBe("Viajes y embarques");
     expect(item?.pendiente).toBeUndefined();
     expect(item?.roles).toBeUndefined();
-    expect(compras?.roles).toEqual(["admin", "planner", "comprador"]);
+    expect(compras?.roles).toEqual(["admin", "planner", "comprador", "gerente_compras"]);
     expect(hrefDe(item!)).toBe("/compras/agrupadores");
   });
 

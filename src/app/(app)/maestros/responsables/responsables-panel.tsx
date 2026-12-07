@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api-client";
-import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
+import { puedeEditarMaestros, puedeSerResponsableGm, puedeVerUsuarios, type Rol } from "@/lib/auth/roles";
 import { formatearNumero, mensajeError } from "@/lib/formato";
 import { useResponsables } from "@/lib/responsables/use-responsables";
 import { filtrarCeldas } from "@/lib/responsables/filtros";
@@ -57,7 +57,7 @@ export function ResponsablesPanel({ rol, usuarioId, responsableInicial }: { rol:
   const resumen = datos?.resumen;
 
   const indice = useMemo(() => indexarCeldas(celdas), [celdas]);
-  const compradores = useMemo(() => ordenarCompradores(datos?.compradores ?? []), [datos]);
+  const asignables = useMemo(() => ordenarCompradores(datos?.asignables ?? []), [datos]);
 
   const conteos = useMemo(
     () => ({
@@ -71,7 +71,7 @@ export function ResponsablesPanel({ rol, usuarioId, responsableInicial }: { rol:
 
   const filtroPorDefecto: FiltroCeldas = responsableInicial
     ? { responsable: responsableInicial }
-    : rol === "comprador" && conteos.mias > 0
+    : puedeSerResponsableGm(rol) && conteos.mias > 0
       ? { responsable: usuarioId }
       : "todas";
   const filtro = filtroElegido ?? filtroPorDefecto;
@@ -111,7 +111,7 @@ export function ResponsablesPanel({ rol, usuarioId, responsableInicial }: { rol:
       await recargar();
     } catch (e) {
       setErrorAccion(mensajeError(e));
-      // Recarga también la lista de compradores (el usuario pudo desactivarse o borrarse).
+      // Recarga también la lista de asignables (el usuario pudo desactivarse o borrarse).
       await recargar();
     } finally {
       setGuardando((prev) => {
@@ -161,8 +161,8 @@ export function ResponsablesPanel({ rol, usuarioId, responsableInicial }: { rol:
         <div>
           <h1 className="text-2xl font-semibold">Responsables género-mundo</h1>
           <p className="mt-1 max-w-3xl text-sm text-tinta-suave">
-            Qué comprador responde por cada combinación de género y mundo. Sirve para filtrar lo que le toca a cada uno: todos los compradores
-            pueden ver todo.
+            Qué comprador o gerente de compras responde por cada combinación de género y mundo. Sirve para filtrar lo que le toca a cada uno:
+            todos pueden ver todo.
           </p>
         </div>
         <Button variante="secundario" onClick={descargar} disabled={!datos || visiblesLista.length === 0}>
@@ -211,10 +211,10 @@ export function ResponsablesPanel({ rol, usuarioId, responsableInicial }: { rol:
             )}
           </div>
 
-          {puedeAsignar && compradores.length === 0 && (
+          {puedeAsignar && asignables.length === 0 && (
             <Alert tono="info">
-              No hay compradores activos. Un administrador puede crearlos en{" "}
-              {rol === "admin" ? (
+              No hay compradores ni gerentes de compras activos. Un administrador puede crearlos en{" "}
+              {puedeVerUsuarios(rol) ? (
                 <Link href="/usuarios" className="font-medium underline underline-offset-2">
                   Usuarios
                 </Link>
@@ -265,7 +265,7 @@ export function ResponsablesPanel({ rol, usuarioId, responsableInicial }: { rol:
               titulo={tituloBloque.titulo}
               deLabel={tituloBloque.de}
               celdas={celdas}
-              compradores={compradores}
+              asignables={asignables}
               ocupado={bloqueOcupado}
               onCerrar={() => setBloque(null)}
               onAplicar={aplicarBloque}
@@ -281,7 +281,7 @@ export function ResponsablesPanel({ rol, usuarioId, responsableInicial }: { rol:
               celdas={celdas}
               indice={indice}
               visibles={visibles}
-              compradores={compradores}
+              asignables={asignables}
               puedeAsignar={puedeAsignar}
               guardando={guardando}
               bloqueado={bloqueOcupado}

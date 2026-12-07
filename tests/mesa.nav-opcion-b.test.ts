@@ -23,12 +23,12 @@ describe("menú de la opción B (07j §4.8)", () => {
     expect(grupo(SECCION_DATOS)).toEqual(["Carga de venta y stock", "Curvas de estacionalidad"]);
   });
 
-  it("los tres grupos van juntos donde estaba Planificación (entre Compras y Maestros) y son solo de admin y planner", () => {
+  it("los tres grupos van juntos donde estaba Planificación (entre Compras y Maestros) y son de admin, planner y gerente de compras (00b)", () => {
     const titulos = NAV_SECTIONS.map((s) => s.title);
     const i = titulos.indexOf("Compras");
     expect(titulos.slice(i + 1, i + 4)).toEqual([SECCION_DECIDIR, SECCION_PROYECCION, SECCION_DATOS]);
     expect(titulos[i + 4]).toBe("Maestros");
-    for (const t of [SECCION_DECIDIR, SECCION_PROYECCION, SECCION_DATOS]) expect(NAV_SECTIONS.find((s) => s.title === t)?.roles).toEqual(["admin", "planner"]);
+    for (const t of [SECCION_DECIDIR, SECCION_PROYECCION, SECCION_DATOS]) expect(NAV_SECTIONS.find((s) => s.title === t)?.roles).toEqual(["admin", "planner", "gerente_compras"]);
   });
 
   it("ninguna ruta se quitó ni cambió: las ocho entradas siguen, sin pendiente, con sus rutas y pestañas", () => {

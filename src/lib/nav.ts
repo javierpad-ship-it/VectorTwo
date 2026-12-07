@@ -21,8 +21,12 @@ export type NavSection = {
   links: NavLink[];
 };
 
-const TODOS: Rol[] = ["admin", "planner", "comprador"];
-const PLANIFICACION: Rol[] = ["admin", "planner"];
+// Única lista de roles permitida fuera de `roles.ts` (00b §3.1, R-8). El gerente de compras ve todo (decisión 275) salvo las herramientas
+// del admin: Motor de IA y Migración del prototipo; Usuarios lo ve en solo lectura (decisión 277).
+const TODOS: Rol[] = ["admin", "planner", "comprador", "gerente_compras"];
+const PLANIFICACION: Rol[] = ["admin", "planner", "gerente_compras"];
+const ADMINISTRACION: Rol[] = ["admin", "gerente_compras"];
+const SOLO_ADMIN: Rol[] = ["admin"];
 
 /** Los tres grupos de Planificación de la opción B (ficha 07j §4.8). */
 export const SECCION_DECIDIR = "Planificación · Decidir";
@@ -66,7 +70,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/compras/proveedores", label: "Proveedores" },
     ],
   },
-  // Fase 2: venta y costo son las cifras más sensibles del sistema; Planificación es solo de admin y planner (M5, M6, M7, M12, M14 y 07i/07j).
+  // Fase 2: venta y costo son las cifras más sensibles del sistema; Planificación es de admin, planner y gerente de compras (M5, M6, M7, M12,
+  // M14 y 07i/07j; 00b).
   // 07j E2 (opción B, ficha 07j §4.8 [D1]): la sección se parte en tres grupos con el mismo rol y en este orden. Ninguna ruta cambia ni se quita:
   // `puedeVerRuta` autoriza exactamente lo mismo que con la sección única y el orden de Javier (Inicio, Compras, Planificación, Maestros,
   // Administración) se respeta: los tres grupos van juntos donde estaba Planificación.
@@ -79,8 +84,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/planificacion/mesa", label: "Mesa de decisión anual" },
       // 07i: seguimiento mensual del año en curso contra la proyección cerrada que usa Compras, con alertas de desvío que se revisan.
       { href: "/planificacion/seguimiento", label: "Seguimiento mensual" },
-      // M14: tablero con el que dirección aprueba la proyección (solo lectura salvo la decisión). Admin y planner lo ven; solo el admin decide
-      // (el botón se oculta al planner y la API lo exige con requireAdmin). El comprador no entra (decisión 113).
+      // M14: tablero con el que dirección aprueba la proyección (solo lectura salvo la decisión). Admin, planner y gerente lo ven; solo el admin
+      // decide (el botón se oculta a los demás y la API lo exige con requireAdmin; decisión 280). El comprador no entra (decisión 113).
       { href: "/planificacion/aprobacion-direccion", label: "Aprobación de dirección" },
     ],
   },
@@ -130,14 +135,15 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: "Administración",
-    roles: ["admin"],
+    roles: ADMINISTRACION,
     links: [
+      // 00b: el gerente de compras ve Usuarios en solo lectura (decisión 277); gestionar sigue siendo del admin (la API, con requireAdmin).
       { href: "/usuarios", label: "Usuarios" },
-      // M7 (07e): configuración, evaluaciones (backtest) y uso del motor de IA. Solo admin, como toda la sección.
-      { href: "/administracion/ia", label: "Motor de IA" },
+      // M7 (07e): configuración, evaluaciones (backtest) y uso del motor de IA. Solo admin (decisión 281).
+      { href: "/administracion/ia", label: "Motor de IA", roles: SOLO_ADMIN },
       // 07j E1c: migración de las decisiones del prototipo a la mesa (una vez; el catálogo de láminas sale de Vector2). Solo admin (`requireAdmin`).
       // Se retira en la entrega siguiente a publicar enero de Y+1 (el importador responde `anio_solo_lectura`).
-      { href: "/administracion/mesa-importar", label: "Migración del prototipo (una vez)" },
+      { href: "/administracion/mesa-importar", label: "Migración del prototipo (una vez)", roles: SOLO_ADMIN },
     ],
   },
 ];

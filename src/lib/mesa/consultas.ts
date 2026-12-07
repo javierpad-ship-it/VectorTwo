@@ -1,4 +1,5 @@
 import "server-only";
+import { ROLES_EDITAN_MAESTROS } from "@/lib/auth/roles";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { conMensajeLecturaLenta, plazoLectura } from "@/lib/api/plazos";
 import { leerTodo } from "@/lib/arbol/consultas";
@@ -259,9 +260,9 @@ export async function leerFotoDecision(db: Db, decisionId: string): Promise<Resu
   return { data: (data as { foto: Json | null } | null)?.foto ?? null, error };
 }
 
-/** Perfiles admin o planner activos (a quienes se asignan las decisiones importadas). */
+/** Perfiles activos que deciden en la mesa (admin, planner y gerente de compras: `ROLES_EDITAN_MAESTROS`), a quienes se asignan las decisiones importadas. */
 export async function leerPerfilesAsignables(db: Db): Promise<Resultado<{ id: string; nombre: string | null; email: string; rol: string }[]>> {
-  const { data, error } = await db.from("perfiles").select("id, nombre, email, rol").eq("activo", true).in("rol", ["admin", "planner"]).order("nombre").limit(500);
+  const { data, error } = await db.from("perfiles").select("id, nombre, email, rol").eq("activo", true).in("rol", [...ROLES_EDITAN_MAESTROS]).order("nombre").limit(500);
   return { data: (data ?? []) as { id: string; nombre: string | null; email: string; rol: string }[], error };
 }
 

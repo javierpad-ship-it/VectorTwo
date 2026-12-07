@@ -30,7 +30,7 @@ import {
   type ExcesoFilaApi,
   type RespuestaEdicionApi,
 } from "./tipos-api";
-import type { Rol } from "@/lib/auth/roles";
+import { esRestringidoEnCompras, type Rol } from "@/lib/auth/roles";
 
 /**
  * Captura manual, edición y confirmación de compras (ficha 08g, entrega `0.13.1`). Lógica PURA: sin Supabase, sin reloj y sin importar
@@ -160,7 +160,7 @@ export type ArgsConfirmarCompra = ReturnType<typeof argsConfirmarCompra>;
 
 /** El actor de la captura: el comprador va `restringido` (solo sus borradores; la base lo comprueba bajo candado y no le deja confirmar). */
 export const actorCaptura = (u: { id: string; nombre: string; rol: Rol }): ActorCapturaCompra =>
-  u.rol === "comprador" ? { perfil_id: u.id, nombre: u.nombre, restringido: true } : { perfil_id: u.id, nombre: u.nombre };
+  esRestringidoEnCompras(u.rol) ? { perfil_id: u.id, nombre: u.nombre, restringido: true } : { perfil_id: u.id, nombre: u.nombre };
 
 // ─── Motivos y su traducción ───
 

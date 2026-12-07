@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import type { Rol } from "@/lib/auth/roles";
+import { veTodo, type Rol } from "@/lib/auth/roles";
 import { useHuecos } from "@/lib/flujo/use-flujo";
 import { plural } from "@/lib/formato";
 import { Alert } from "@/components/ui/alert";
@@ -101,7 +101,7 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
       {huecos.error && (
         <Alert onCerrar={() => huecos.setError(null)}>
           {huecos.error}
-          {rol !== "comprador" && (
+          {veTodo(rol) && (
             <>
               {" "}
               <Link href="/planificacion/proyeccion" className="underline underline-offset-2">
@@ -112,7 +112,7 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
         </Alert>
       )}
 
-      {datos && <AvisosFlujo datos={datos} enlaceProyeccion={rol !== "comprador"} />}
+      {datos && <AvisosFlujo datos={datos} enlaceProyeccion={veTodo(rol)} />}
       {/* 08e §5.1: llegadas vencidas sin cerrar ni reprogramar (admin y planner); reemplaza al aviso «Por confirmar». */}
       {puedeCerrarLlegadas(rol) && <AvisoLlegadasVencidas />}
 

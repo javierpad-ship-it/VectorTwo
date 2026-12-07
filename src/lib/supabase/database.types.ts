@@ -15,6 +15,14 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
+ * Revisados A MANO el 2026-12-07 con la 0053 (M0 00b T1, rol `gerente_compras`), sin el generador (validada en la base local; la aplica
+ * el coordinador en `Vector2`): NO cambian. La 0053 solo amplia tres `check` (`perfiles_rol_check`, `revisiones_seguimiento_rol_check`,
+ * `decisiones_lamina_rol_check`), que el generador no refleja (`rol` sigue siendo `string` en `perfiles`, `revisiones_seguimiento`,
+ * `decisiones_lamina` y `aprobaciones_direccion`), y reemplaza con la MISMA firma y retorno `agrupador_responsable_asignable(p_perfil)
+ * -> boolean`, `guardar_corrida_mesa(p)`, `registrar_decision_lamina(p)` y `aplicar_decision_mesa(p)` (las tres `-> Json`). Sin tablas,
+ * columnas, relaciones ni funciones nuevas. La lista de roles valida vive en `src/lib/auth/roles.ts` (`ROLES`), no en estos tipos.
+ * Comprobado con `tests/integracion/deriva-tipos.int.test.ts` contra la base local migrada con la 0053.
+ *
  * Actualizados A MANO el 2026-12-07 con la 0052 (M15 E1, precios objetivo), sin el generador (la 0052 se valido en la base local y la
  * aplica el coordinador en `Vector2`): 3 tablas nuevas (`precios_objetivo`, con FK a `genero_mundo_linea`, `agrupaciones_marca` y
  * `perfiles`; `precio_objetivo_eventos`, de solo insercion, con FK a `precios_objetivo` y `perfiles`; `parametros_teoricos`, versionada y

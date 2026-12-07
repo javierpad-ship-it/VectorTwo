@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { RolPlanificacion } from "@/lib/auth/roles";
 import type { PostgrestError } from "@supabase/supabase-js";
 import { errorConDetalle } from "@/lib/api/respuestas";
 import { leerCargasPublicadas } from "@/lib/curvas/consultas";
@@ -769,7 +770,7 @@ export function cifrasDeNodo(n: CifrasSeguimiento): CifrasSeguimiento {
   return Object.fromEntries(CLAVES_CIFRAS.map((k) => [k, n[k]])) as CifrasSeguimiento;
 }
 
-export type ActorRevision = { id: string; nombre: string; rol: "admin" | "planner" };
+export type ActorRevision = { id: string; nombre: string; rol: RolPlanificacion };
 
 export async function revisar(cuerpo: RevisarCuerpo, actor: ActorRevision): Promise<Salida<RevisarRespuestaApi>> {
   // La nota se valida antes de cualquier lectura (§3.2, SG11): un «Confirmar» sin nota suficiente no lee proyecciones, plan ni venta.

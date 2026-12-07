@@ -370,7 +370,7 @@ describe("render de la vista previa (390 px, teclado)", () => {
   it("usuarios: un selector por identificador con la propuesta y «Sin perfil» para los que faltan", () => {
     const s = html(createElement(UsuariosPrototipo, { p: vista(), elecciones: ELECCIONES_VACIAS, ocupado: false, onElecciones: noop }));
     expect(s).toContain('aria-label="Perfil de ana"');
-    expect(s).toMatch(/<option value="00000000-0000-4000-8000-0000000000d1" selected="">Ana Admin \(admin\)<\/option>/);
+    expect(s).toMatch(/<option value="00000000-0000-4000-8000-0000000000d1" selected="">Ana Admin \(Administrador\)<\/option>/);
     expect(s).toContain("Sin perfil: luisa.");
   });
   it("resultado con las omitidas y su texto", () => {

@@ -7,7 +7,7 @@ import { traducirErrorDb } from "@/lib/api/errores-db";
 import { incluirInactivos } from "@/lib/api/catalogo";
 import type { TablesInsert } from "@/lib/supabase/database.types";
 import { asignarUnaSchema } from "@/lib/responsables/esquemas";
-import { armarMatriz, compradoresAsignables, type AsignacionEntrada, type PerfilEntrada } from "@/lib/responsables/matriz";
+import { armarMatriz, asignablesGm, type AsignacionEntrada, type PerfilEntrada } from "@/lib/responsables/matriz";
 import { motivoRechazoAsignacion } from "@/lib/responsables/reglas";
 import { cargarEstadoResponsables, leerNodosDePareja } from "@/lib/responsables/consultas";
 import { leerLineas } from "@/lib/arbol/consultas";
@@ -16,10 +16,12 @@ import type { Celda, ReporteMatriz, ResultadoAsignacionUna } from "@/lib/respons
 /**
  * Matriz género × mundo completa (`requireUser`: el comprador lee todo). Una
  * sola lectura con catálogos, el producto cartesiano de celdas, los
- * compradores asignables y el resumen. Por defecto solo géneros y mundos
- * activos; con `?incluir_inactivos=1`, todos (la celda lleva `vigente`).
- * `compradores` solo se llena para admin y planner (los que pueden asignar);
- * al comprador se le devuelve `[]`. No lee equivalencias.
+ * asignables (compradores y gerentes de compras activos, con su rol) y el
+ * resumen. Por defecto solo géneros y mundos activos; con
+ * `?incluir_inactivos=1`, todos (la celda lleva `vigente`). `asignables` (y
+ * su alias `compradores`) solo se llena para quien puede asignar
+ * (`puedeEditarMaestros`); al comprador se le devuelve `[]`. No lee
+ * equivalencias.
  */
 export async function GET(request: NextRequest) {
   const { rol, response } = await requireUser();
@@ -37,10 +39,8 @@ export async function GET(request: NextRequest) {
     estado.lineas,
     { incluirInactivos: incluirInactivos(request) }
   );
-  const reporte: ReporteMatriz = {
-    ...matriz,
-    compradores: puedeEditarMaestros(rol) ? compradoresAsignables(estado.perfiles) : [],
-  };
+  const asignables = puedeEditarMaestros(rol) ? asignablesGm(estado.perfiles) : [];
+  const reporte: ReporteMatriz = { ...matriz, asignables, compradores: asignables };
   return ok(reporte);
 }
 
@@ -48,8 +48,8 @@ export async function GET(request: NextRequest) {
  * Asigna, cambia o quita el responsable de UNA combinación (`requirePlanner`).
  * Idempotente. `perfil_id` no nulo: `upsert` sobre `(genero_id, mundo_id)` con
  * `activo: true`; `null`: borra la fila si existe (si no, `200` sin cambios).
- * Orden: zod → género, mundo y usuario existen (`404`) → usuario comprador y
- * activo, género y mundo activos (`409`, solo al asignar) → escribir →
+ * Orden: zod → género, mundo y usuario existen (`404`) → usuario comprador o
+ * gerente de compras y activo, género y mundo activos (`409`, solo al asignar) → escribir →
  * `traducirErrorDb`. Devuelve la celda resultante.
  */
 export async function PUT(request: NextRequest) {
