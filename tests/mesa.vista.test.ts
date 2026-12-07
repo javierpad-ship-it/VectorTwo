@@ -176,6 +176,14 @@ describe("barra superior (§4.2)", () => {
     expect(avisosBarra({ ...o, solo_lectura: true })[0].accion).toBeNull();
     expect(sinCorridaMotor(o)).toBe(true);
     expect(sinCorridaMotor(opciones())).toBe(false);
+    // Sin láminas en el grupo y con corrida: primero el aviso del catálogo, con el texto según quién puede crearlo.
+    const vacio = avisosBarra({ ...opciones(), puede_cambiar_parametros: true }, 0);
+    expect(vacio[0]).toMatchObject({ codigo: "catalogo_vacio", accion: "ver_laminas", tono: "aviso" });
+    expect(vacio[0].texto).toContain("Créalas una sola vez");
+    expect(avisosBarra({ ...opciones(), puede_cambiar_parametros: false }, 0)[0].texto).toContain("Un admin tiene que crearlas");
+    // Con láminas, o sin corrida (el estado vacío ya pide «Recalcular»), no aparece.
+    expect(avisosBarra(opciones(), 3).some((a) => a.codigo === "catalogo_vacio")).toBe(false);
+    expect(avisosBarra(o, 0).some((a) => a.codigo === "catalogo_vacio")).toBe(false);
     expect(sinCorridaMotor(opciones({ corridas: opciones().corridas.filter((c) => c.origen === "prototipo") }))).toBe(true);
   });
   it("el selector de año solo con más de un año", () => {
