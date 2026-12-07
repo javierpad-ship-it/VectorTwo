@@ -2,6 +2,32 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.26.0 · M0 b — 2026-12-07
+
+**Rol nuevo «Gerente de compras»** (ficha `docs/modulos/00b-rol-gerente-de-compras.md`), con la migración **`0053_rol_gerente_compras.sql`**. Decisiones 275 a 282 de `DECISIONES.md`. Responde al pedido de Javier del 2026-12-07: «un tipo de usuario gerente de compras que tenga acceso a ver todo, excepto crear usuarios, pero igual pueda tener GM asignados». Javier precisó el mismo día que el gerente también escribe todo lo que escriben el planner y el comprador. Hasta ahora quien dirige a los compradores tenía que ser planner (y no podía tener GM) o comprador (y no veía Planificación).
+
+**Qué cambia para quien usa la app.**
+- **En `/usuarios`, el admin puede dar el rol «Gerente de compras»**, con su descripción en el selector. Es el único que lo asigna.
+- **El gerente ve todo lo que ve el admin** (Inicio con los avisos de planificación y de llegadas vencidas, Compras, las tres secciones de Planificación, todos los maestros) **y escribe lo mismo que el planner y el comprador**: confirmar, editar con motivo y cancelar compras, cerrar, reabrir y cancelar viajes, validar embarques, cerrar llegadas, cargar venta, aprobar y cerrar proyecciones, revisar desvíos, decidir en la mesa, editar maestros y precios objetivo, asignar responsables. Las reglas que limitan al comprador (solo sus borradores, sin carga inicial) no se le aplican.
+- **Puede tener GM asignados y ser responsable de viajes, embarques y paquetes.** En la matriz de responsables aparece como «NOMBRE · gerente de compras»; en el selector de responsable de un viaje, como «NOMBRE (gerente de compras)». Si tiene combinaciones, Huecos, Viajes y embarques y la matriz abren en «Mis…», como para el comprador.
+- **Ve Administración → Usuarios en solo lectura**: la lista completa con el aviso «Vista de solo lectura: solo un administrador gestiona usuarios», sin alta ni controles. No ve Motor de IA ni Migración del prototipo.
+- **Ve el tablero de Aprobación de dirección sin el botón de decidir.** Los demás poderes del admin siguen siendo del admin: recalcular y sobrescribir cifras ajenas en la mesa, limpiar fotos huérfanas, quitar fotos de compras canceladas.
+- **Textos de responsables.** La celda de alguien que perdió el rol asignable dice «ya no puede tener GM» (antes, «ya no es comprador»); la asignación en bloque pide «Elige un responsable…»; el CSV dice «Responsable sin rol asignable». Cambiar a alguien de comprador a gerente, o al revés, no avisa ni vuelve faltante ninguna celda; pasar a planner o admin avisa como antes.
+- **El historial de la mesa y del seguimiento guarda el rol real.** Una decisión o una revisión del gerente queda como «Gerente de compras», nunca como planner.
+- El admin, el planner y el comprador ven exactamente lo de antes.
+
+**API.** `requirePlanner` admite al gerente (vía `puedeEditarMaestros`), así que las rutas de planner quedan abiertas sin tocarlas una por una; ahora devuelve el rol estrechado a `RolPlanificacion`. Guard nuevo `requireVerUsuarios` (admin y gerente), solo para `GET /api/usuarios`, que responde con columnas explícitas; crear, cambiar y eliminar usuarios siguen con `requireAdmin`. `GET /api/responsables` trae `asignables` (compradores y gerentes activos, con su rol) y conserva `compradores` como alias. Toda comparación de rol vive en predicados de `src/lib/auth/roles.ts` (`veTodo`, `puedeVerUsuarios`, `puedeGestionarUsuarios`, `puedeSerResponsableGm`, `puedeSerResponsableViaje`, `esRestringidoEnCompras`); una prueba estática impide compararlo a mano en el resto de `src/`.
+
+**Base de datos: migración `0053_rol_gerente_compras.sql`**, aplicada en Vector2 el 2026-12-07. Amplía tres `check` de rol (`perfiles`, `revisiones_seguimiento`, `decisiones_lamina`) con `drop constraint if exists … , add constraint …` en una sola sentencia por tabla, la excepción acotada de la decisión 278 a «migraciones sin `DROP`»; `aprobaciones_direccion` sigue admitiendo solo al admin. Reemplaza con la misma firma `agrupador_responsable_asignable`, `guardar_corrida_mesa`, `registrar_decision_lamina` y `aplicar_decision_mesa`, que suman `gerente_compras` a la lista de roles. Termina con una poscondición que falla si algún `check` no quedó bien y con su fila en `migraciones_aplicadas`. Humo `scripts/humo-0053.sql` (69 comprobaciones) en dos pasadas contra la base local.
+
+**Límite conocido.** `importar_mesa_prototipo` (0044) no se tocó, porque está sin uso desde la decisión 219: sigue admitiendo solo admin y planner como autores, y un archivo del prototipo cuyo autor sea un gerente se rechaza con `usuarios_sin_perfil`. Falla cerrado, y la ruta es solo del admin.
+
+**Revisión.** QA: apto. Seguridad: sin bloqueantes ni importantes; de los tres menores, dos se corrigieron (columnas explícitas en `GET /api/usuarios` y el mensaje «Tu rol no puede ver usuarios.») y el tercero es el límite de arriba.
+
+**Despliegue.** Primero la migración, que es inocua para el código vigente, y después el código. Nadie debe recibir el rol antes de publicar la `0.26.0`. Sin variables nuevas.
+
+**Pruebas.** 9 758 pruebas en verde y 2 omitidas. Archivos nuevos `tests/auth.roles.gerente.test.ts` (tabla de verdad de los predicados), `tests/auth.roles.estatico.test.ts` (sin comparaciones de rol a mano), `tests/api.guards.gerente.test.ts` (guards reales de toda la API con el gerente), `tests/api.gerente.actor.test.ts` (rol real en la mesa y el seguimiento), `tests/gerente.pantallas.*.test.ts` y la integración `tests/integracion/gerente-compras.int.test.ts` contra la `0053` local. El hito es la sección AD de `docs/pruebas/cowork-checklist.md`.
+
 ## 0.25.1 · M8 — 2026-12-07
 
 **Lista de compras ordenable por columna, filtro de estado visible y tabla más compacta** (pedido de Javier del 2026-12-07: «necesito poder darle click arriba para ordenar de menor a mayor, necesito un filtro de estado también»). Sin migración.
