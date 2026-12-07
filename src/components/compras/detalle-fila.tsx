@@ -1,19 +1,22 @@
+"use client";
+
+import { useState } from "react";
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
 import { Chips, type ChipItem } from "@/components/ui/chips";
-import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Alert } from "@/components/ui/alert";
-import type { EntregaDetalleApi, FilaFlujoDetalleApi, ParametrosFlujoApi, SubflujoApi } from "@/lib/flujo/tipos-api";
-import { ETIQUETA_TIPO_LINEA } from "@/lib/compras/tipos-api";
+import type { FilaFlujoDetalleApi, ParametrosFlujoApi, SubflujoApi } from "@/lib/flujo/tipos-api";
+import { urlLlegadas, useLlegadas } from "@/lib/flujo/use-flujo";
 import { imi, mesCorto, mesLargo, porcentaje, unidades, unidadesU } from "./formato";
 import { columnasDesdeK, columnasDetalle, filasMatrizDetalle, filasMatrizResto, filasMatrizSubflujo, OPCIONES_HISTORIA, type MesesHistoria } from "./matriz";
 import { SelloSenal } from "./senal";
+import { TablaLlegadas, type DatosLlegadas } from "./tabla-llegadas";
 import { TablaMatriz } from "./tabla-matriz";
 import { TEXTO_AVISO_FILA } from "./vista-flujo";
+import { INCLUIR_VACIO, listaIncluir, TEXTO_FILA_DE_OTRO, textoCabeceraFila, type IncluirVista } from "./vista-llegadas";
 
 /**
- * Flujo mes a mes de UNA fila (ficha 08 §4.3): la tabla con la historia, el mes publicado y el horizonte; las entregas que llegan con
- * enlace a su compra; y, cuando hay una regla de intercompany, el subflujo de cada marca con su rango propio, su reposición directa y
+ * Flujo mes a mes de UNA fila (ficha 08 §4.3): la tabla con la historia, el mes publicado y el horizonte (con la fila gris de llegadas
+ * posibles, 08h); las llegadas de la fila con su estado y su cuadre (08h §4.5); y, cuando hay una regla de intercompany, el subflujo de cada marca con su rango propio, su reposición directa y
  * el % directo observado frente al de la regla, más el resto de la fila. En la fila completa la reposición directa suma al stock
  * (§0.9): por eso su stock baja la demanda menos esa reposición, no la demanda entera.
  */
@@ -22,11 +25,14 @@ export function DetalleFila({
   parametros,
   historia,
   onHistoria,
+  hrefLlegadasGml,
 }: {
   detalle: FilaFlujoDetalleApi;
   parametros: Pick<ParametrosFlujoApi, "imi_min" | "imi_max">;
   historia: MesesHistoria;
   onHistoria: (n: MesesHistoria) => void;
+  /** «Ver las llegadas del GML»: la lista con la sección de llegadas de su GML abierta (08h §4.5). */
+  hrefLlegadasGml?: string;
 }) {
   const ctx = { imiMin: parametros.imi_min, imiMax: parametros.imi_max };
   const columnas = columnasDetalle(detalle, historia);
@@ -78,7 +84,7 @@ export function DetalleFila({
         <p className="text-xs text-tinta-suave">Esta fila no tiene curva de estacionalidad: se muestra el stock sin venta y sin IMI, y queda fuera del IMI total.</p>
       )}
 
-      <EntregasQueLlegan entregas={detalle.entregas} />
+      <LlegadasDeFila detalle={detalle} hrefLlegadasGml={hrefLlegadasGml} />
 
       {detalle.subflujos.length > 0 && (
         <section className="space-y-3">
@@ -126,38 +132,41 @@ function BloqueSubflujo({ s, columnas }: { s: SubflujoApi; columnas: ReturnType<
   );
 }
 
-function EntregasQueLlegan({ entregas }: { entregas: readonly EntregaDetalleApi[] }) {
-  const columnas: Columna<EntregaDetalleApi>[] = [
-    { clave: "periodo", titulo: "Llega", render: (e) => <span className="whitespace-nowrap">{mesCorto(e.periodo)}</span> },
-    {
-      clave: "compra",
-      titulo: "Compra",
-      render: (e) => (
-        <Link href={`/compras/registro?compra=${e.compra_id}`} className="font-medium text-marca-oscura underline-offset-2 hover:underline">
-          {e.numero}
-        </Link>
-      ),
-    },
-    { clave: "proveedor", titulo: "Proveedor", render: (e) => e.proveedor },
-    {
-      clave: "marca",
-      titulo: "Marca / agrupación",
-      render: (e) => (
-        <span>
-          {e.marca ?? e.agrupacion_marca}
-          {e.tipo !== "especifica" && <span className="block text-[11px] text-tinta-suave">{ETIQUETA_TIPO_LINEA[e.tipo]}</span>}
-        </span>
-      ),
-    },
-    { clave: "tallas", titulo: "Tallas", render: (e) => e.tallas },
-    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (e) => <span className="font-mono tabular-nums">{unidades(e.unidades)}</span> },
-    { clave: "pendiente", titulo: "Pendiente", className: "text-right", render: (e) => <span className="font-mono tabular-nums">{unidades(e.pendiente)}</span> },
-    { clave: "estado", titulo: "Estado", render: (e) => (e.vencida ? <Badge tono="alerta">Vencida · por confirmar</Badge> : <Badge tono="neutro">{e.estado}</Badge>) },
-  ];
+/**
+ * «Llegadas de esta fila» (ficha 08h §4.5): la misma tabla que la del grupo, para esta sola fila, con su cuadre contra «En camino» y «Por
+ * confirmar» de la fila y la opción de agrupar por estado. Lo de por defecto viene en el detalle; las canceladas y las recibidas de meses ya
+ * publicados se piden a `GET /api/flujo/llegadas` con la fila al encender su chip. Un comprador en una fila que no es de sus GM no las ve
+ * (decisión 297): lo dice y la matriz se sigue viendo.
+ */
+function LlegadasDeFila({ detalle, hrefLlegadasGml }: { detalle: FilaFlujoDetalleApi; hrefLlegadasGml?: string }) {
+  const [incluir, setIncluir] = useState<IncluirVista>(INCLUIR_VACIO);
+  const pide = listaIncluir(incluir);
+  const fila = { gml_id: detalle.gml_id, equivalencia_id: detalle.equivalencia_id, agrupacion_marca_id: detalle.agrupacion_marca_id };
+  const lectura = useLlegadas(pide.length > 0 && !detalle.llegadas_ocultas ? urlLlegadas({ fila, incluir: pide }) : null);
+  const base: DatosLlegadas = { llegadas: detalle.llegadas ?? [], totales: detalle.llegadas_totales, cuadre: detalle.llegadas_cuadre };
+  const datos: DatosLlegadas = pide.length > 0 && lectura.datos ? lectura.datos : base;
+
   return (
     <section className="space-y-2">
-      <h3 className="text-sm font-semibold">Entregas que llegan</h3>
-      <DataTable columnas={columnas} filas={entregas as EntregaDetalleApi[]} claveFila={(e) => e.entrega_id} vacio="Ninguna compra confirmada espera entregas en esta fila." />
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold">Llegadas de esta fila</h3>
+        {hrefLlegadasGml && (
+          <Link href={hrefLlegadasGml} className="text-sm font-medium text-marca-oscura underline-offset-2 hover:underline">
+            Ver las llegadas del GML
+          </Link>
+        )}
+      </div>
+      {detalle.llegadas_ocultas ? (
+        <p className="text-sm text-tinta-suave">{TEXTO_FILA_DE_OTRO}.</p>
+      ) : detalle.llegadas_totales ? (
+        <>
+          <p className="text-sm text-tinta">{textoCabeceraFila(detalle.llegadas_totales)}</p>
+          {lectura.error && <Alert onCerrar={() => lectura.setError(null)}>{lectura.error}</Alert>}
+          <TablaLlegadas datos={datos} contexto="fila" incluir={incluir} onIncluir={setIncluir} cargando={pide.length > 0 && lectura.cargando} agrupable etiqueta="Llegadas de esta fila" />
+        </>
+      ) : (
+        <p className="text-sm text-tinta-suave">Ninguna compra espera llegadas en esta fila.</p>
+      )}
     </section>
   );
 }

@@ -32,6 +32,7 @@ import { columnasTotales, filasMatrizTotales } from "@/components/compras/matriz
 import { PestanaConciliacion } from "@/components/compras/pestana-conciliacion";
 import { TablaMatriz } from "@/components/compras/tabla-matriz";
 import { TotalesGrupo } from "@/components/compras/totales-grupo";
+import { LlegadasGrupo } from "@/components/compras/llegadas-grupo";
 import {
   consultaFlujo,
   filasDeLista,
@@ -39,12 +40,15 @@ import {
   filtroExcelFlujo,
   filtrosConciliacion,
   filtrosFlujo,
+  grupoLlegadasAbierto,
   leerParametrosFlujo,
+  llegadasAlCerrar,
   mesesConciliables,
   nodosDeArbol,
   opcionesArbol,
   ordenarLista,
   ORDEN_INICIAL,
+  parametrosLlegadasGml,
   type ClaveOrden,
   type FilaDeLista,
   type OrdenLista,
@@ -106,6 +110,10 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
   const visibles = useMemo(() => ordenarLista(filtrarPorTexto(filasLista, texto), orden), [filasLista, texto, orden]);
   const claveFiltros = `${consultaFlujo(parametros)}|${texto}|${orden.clave}${orden.dir}`;
   const limite = paginado.clave === claveFiltros ? paginado.limite : PAGINA;
+
+  // 08h §4.5: las llegadas del grupo elegido en los totales (`?llegadas=`) o del que dejan los filtros (se abre sola).
+  const llegadasAbiertas = grupoLlegadasAbierto(parametros, filasLista);
+  const hrefLlegadasGml = detalle.datos ? `${pathname}?${consultaFlujo(parametrosLlegadasGml(parametros, detalle.datos, nodos))}` : undefined;
 
   const enlaceFila = (f: FilaDeLista) => `${pathname}?${consultaFlujo({ ...parametros, fila: { gml_id: f.fila.gml_id, equivalencia_id: f.fila.equivalencia_id, agrupacion_marca_id: f.fila.agrupacion_marca_id } })}`;
 
@@ -248,7 +256,8 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
 
       {parametros.pestana === "flujo" && parametros.fila === null && (
         <div className="space-y-4">
-          <BarraFiltrosFlujo parametros={parametros} generos={opciones.generos} mundos={opciones.mundos} lineas={opciones.lineas} agrupaciones={opcionesAgrupacion} onCambiar={cambiar} />
+          {/* Cambiar un filtro suelta el grupo de llegadas elegido: puede no estar en lo filtrado (si los filtros dejan uno solo, se abre solo). */}
+          <BarraFiltrosFlujo parametros={parametros} generos={opciones.generos} mundos={opciones.mundos} lineas={opciones.lineas} agrupaciones={opcionesAgrupacion} onCambiar={(c) => cambiar({ ...c, llegadas: null })} />
           {cargandoLista && <p className="py-8 text-center text-sm text-tinta-suave">Calculando el flujo…</p>}
           {lista.datos && (
             <>
@@ -259,7 +268,23 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
                   titulo="Totales del flujo de las filas mostradas"
                 />
               </Card>
-              <TotalesGrupo filas={filasLista} rango={rango} meses={rango.meses_tarjeta} />
+              <TotalesGrupo
+                filas={filasLista}
+                rango={rango}
+                meses={rango.meses_tarjeta}
+                elegido={llegadasAbiertas?.grupo ?? null}
+                onElegir={(grupo) => irA({ ...parametros, llegadas: grupo }, "push")}
+              />
+              {llegadasAbiertas && (
+                <LlegadasGrupo
+                  key={`${llegadasAbiertas.grupo}|${consultaFlujo({ ...parametros, llegadas: null })}`}
+                  grupo={llegadasAbiertas.grupo}
+                  nombre={llegadasAbiertas.nombre}
+                  filtros={filtrosFlujo(parametros)}
+                  automatica={parametros.llegadas === null}
+                  onCerrar={() => cambiar({ llegadas: llegadasAlCerrar(parametros, filasLista) })}
+                />
+              )}
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div className="w-full max-w-xs">
                   <label className="mb-1 block text-sm font-medium text-tinta" htmlFor="buscar-fila">
@@ -297,7 +322,15 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
             ← Volver a la lista
           </Link>
           {detalle.cargando && !detalle.datos && <p className="py-8 text-center text-sm text-tinta-suave">Cargando la fila…</p>}
-          {detalle.datos && <DetalleFila detalle={detalle.datos} parametros={{ imi_min: rango.imi_min, imi_max: rango.imi_max }} historia={parametros.historia} onHistoria={(n) => cambiar({ historia: n })} />}
+          {detalle.datos && (
+            <DetalleFila
+              detalle={detalle.datos}
+              parametros={{ imi_min: rango.imi_min, imi_max: rango.imi_max }}
+              historia={parametros.historia}
+              onHistoria={(n) => cambiar({ historia: n })}
+              hrefLlegadasGml={hrefLlegadasGml}
+            />
+          )}
         </div>
       )}
 

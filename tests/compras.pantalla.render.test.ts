@@ -187,7 +187,8 @@ describe("Flujo mensual: la tabla de una fila (DENIM × RECONOCIDO, caso 1)", ()
     expect(celda(filas, "stock", "2026-12", columnas).ayuda).toContain("Puede estar inflado");
     const h = html(createElement(DetalleFila, { detalle: d, parametros: RANGO, historia: 3, onHistoria: noop }));
     expect(h).toContain("posible doble conteo");
-    expect(h).toContain("Entregas que llegan");
+    expect(h).toContain("Llegadas de esta fila");
+    expect(h).toContain("Firme por recibir: 500 u · Posibles: 0 u (no suman)");
     expect(h).toContain("C-000012");
     expect(h).toContain("/compras/registro?compra=");
   });

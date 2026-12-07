@@ -2,6 +2,7 @@ import Link from "next/link";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import type { ParametrosFlujoApi } from "@/lib/flujo/tipos-api";
 import { imi, unidades } from "./formato";
+import { EncabezadoPosibles } from "./posibles";
 import { SelloSenal } from "./senal";
 import { ETIQUETA_CORTA_AVISO_FILA, TEXTO_AVISO_FILA, type ClaveOrden, type FilaDeLista, type OrdenLista } from "./vista-flujo";
 
@@ -63,6 +64,13 @@ export function ListaFilas({
     },
     { clave: "saldo", titulo: `Saldo ${parametros.meses_tarjeta} m`, ordenable: true, className: "text-right", render: (f) => <span className="font-mono tabular-nums">{unidades(f.fila.resumen.saldo_n_meses)}</span> },
     { clave: "camino", titulo: "En camino", ordenable: true, className: "text-right", render: (f) => <span className="font-mono tabular-nums">{unidades(f.fila.resumen.en_camino)}</span> },
+    {
+      clave: "posibles",
+      titulo: "Posibles",
+      encabezado: <EncabezadoPosibles />,
+      className: "text-right",
+      render: (f) => <span className="font-mono tabular-nums text-tinta-suave">{f.fila.resumen.posibles ? unidades(f.fila.resumen.posibles) : "—"}</span>,
+    },
     {
       clave: "stock",
       titulo: "Stock cadena",

@@ -143,6 +143,15 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
     }),
   });
 
+  // 08h T3b: lo posible (compras antes de la OC) va aparte y en gris: no entra en el stock ni en el IMI de la columna.
+  const posibles = new Map((d.posibles_por_mes ?? []).map((p) => [p.periodo, p.unidades]));
+  filas.push({
+    clave: "posibles",
+    etiqueta: "Llegadas posibles (sin OC) · no suman al stock ni al IMI",
+    ayuda: "Compras antes de la OC que esperan llegar ese mes: informativas. No entran en el stock, el IMI, el saldo ni «En camino».",
+    celdas: porColumna((c) => (c.fase === "horizonte" ? num(posibles.get(c.periodo) ?? 0, "suave") : VACIA)),
+  });
+
   if (d.subflujos.length > 0) {
     const etiqueta = d.subflujos.map((s) => `${s.marca} ${porcentaje(s.pct_directo)}`).join(", ");
     filas.push({
@@ -282,6 +291,16 @@ export function filasMatrizTotales(s: SerieFlujoApi, columnas: readonly ColumnaM
     { clave: "demanda", etiqueta: "Venta real / demanda proyectada", fuerte: true, celdas: columnas.map((_, i) => num(s.demanda[i] ?? 0)) },
     { clave: "ingresos", etiqueta: "Ingresos (inventario en el último mes; entregas programadas después)", celdas: columnas.map((_, i) => num(s.ingresos[i] ?? 0)) },
   ];
+  // 08h T3b: solo si hay algo posible, en gris y fuera del stock y del IMI.
+  if (s.posibles && s.posibles.some((v) => v > 0)) {
+    const p = s.posibles;
+    filas.push({
+      clave: "posibles",
+      etiqueta: "Llegadas posibles (sin OC) · no suman al stock ni al IMI",
+      ayuda: "Compras antes de la OC que esperan llegar ese mes: informativas. No entran en el stock, el IMI, el saldo ni «En camino».",
+      celdas: horizonte((i) => num(p[i] ?? 0, "suave")),
+    });
+  }
   if (s.reposicion) filas.push({ clave: "reposicion", etiqueta: "Reposición directa esperada", celdas: horizonte((i) => num(s.reposicion![i] ?? 0)) });
   filas.push(
     { clave: "stock", etiqueta: "Stock fin de mes (cadena)", fuerte: true, celdas: columnas.map((_, i) => num(s.stock[i] ?? 0, (s.stock[i] ?? 0) < 0 ? "alerta" : undefined)) },

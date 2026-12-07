@@ -29,6 +29,11 @@ export type ParametrosFlujo = {
   historia: MesesHistoria;
   /** Mes conciliado; `null` = el último publicado. */
   periodo: string | null;
+  /**
+   * 08h §4.5: el grupo cuyas llegadas se ven debajo de los totales (`?llegadas=genero:<id>`, `mundo:<g>|<m>`, `linea:<g>|<m>|<l>` o
+   * `linea:<id>`), elegido con un clic en los totales; `"no"` = cerrada a mano (no se abre sola); `null` = la que se abre sola por los filtros.
+   */
+  llegadas: string | null;
 };
 
 export const PARAMETROS_FLUJO_VACIOS: ParametrosFlujo = {
@@ -43,6 +48,7 @@ export const PARAMETROS_FLUJO_VACIOS: ParametrosFlujo = {
   fila: null,
   historia: 3,
   periodo: null,
+  llegadas: null,
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -73,7 +79,27 @@ export function leerParametrosFlujo(get: (clave: string) => string | null): Para
     fila: esUuid(gml) && esUuid(agr) ? { gml_id: gml, equivalencia_id: esUuid(eq) ? eq : null, agrupacion_marca_id: agr } : null,
     historia: (OPCIONES_HISTORIA as readonly number[]).includes(historia) ? (historia as MesesHistoria) : 3,
     periodo: esMes(get("periodo")) ? get("periodo") : null,
+    llegadas: pestana === "flujo" ? leerLlegadasUrl(get("llegadas")) : null,
   };
+}
+
+/** Valor de `?llegadas=`: «cerrada» o un grupo bien formado; cualquier otra cosa se ignora. */
+export const LLEGADAS_CERRADAS = "no";
+
+/** `true` si el texto es un grupo de llegadas que acepta `GET /api/flujo/llegadas` (la misma forma que valida el servidor). */
+export function esGrupoLlegadas(v: string): boolean {
+  const i = v.indexOf(":");
+  if (i <= 0) return false;
+  const nivel = v.slice(0, i);
+  const ids = v.slice(i + 1).split("|");
+  if (!ids.every((x) => UUID.test(x))) return false;
+  return (nivel === "genero" && ids.length === 1) || (nivel === "mundo" && ids.length === 2) || (nivel === "linea" && (ids.length === 1 || ids.length === 3));
+}
+
+function leerLlegadasUrl(v: string | null): string | null {
+  if (v === null) return null;
+  if (v === LLEGADAS_CERRADAS) return v;
+  return esGrupoLlegadas(v) ? v : null;
 }
 
 export function consultaFlujo(p: ParametrosFlujo): string {
@@ -93,6 +119,7 @@ export function consultaFlujo(p: ParametrosFlujo): string {
   }
   if (p.historia !== 3) q.set("historia", String(p.historia));
   if (p.periodo && p.pestana === "conciliacion") q.set("periodo", p.periodo);
+  if (p.llegadas && p.pestana === "flujo") q.set("llegadas", p.llegadas);
   return q.toString();
 }
 
@@ -231,6 +258,10 @@ export type GrupoTotales = {
   /** `Σ` del saldo de los próximos `N` meses y de lo que viene en camino. */
   saldo: number;
   enCamino: number;
+  /** 08h T3b: unidades posibles (compras antes de la OC). No suman al stock ni al IMI. */
+  posibles: number;
+  /** El grupo para `GET /api/flujo/llegadas` (`genero:<id>`, `mundo:<g>|<m>`, `linea:<g>|<m>|<l>`); `null` si el catálogo no trae ids. */
+  grupoLlegadas: string | null;
   /** Filas en falta (con el quiebre) y en exceso, y filas sin curva (fuera del IMI, como en el total general). */
   enFalta: number;
   enExceso: number;
@@ -247,14 +278,15 @@ export type GrupoTotales = {
 export function totalesPorGrupo(filas: readonly FilaDeLista[], nivel: NivelGrupo): GrupoTotales[] {
   const grupos = new Map<string, GrupoTotales & { stockImi: number; vpm: number }>();
   for (const f of filas) {
-    const g = nivel === "genero" ? { clave: f.generoId ?? f.genero, nombre: f.genero } : nivel === "mundo" ? { clave: `${f.generoId ?? f.genero}|${f.mundoId ?? f.mundo}`, nombre: `${f.genero} · ${f.mundo}` } : { clave: f.lineaId ?? `${f.generoId ?? f.genero}|${f.mundoId ?? f.mundo}|${f.linea}`, nombre: `${f.genero} · ${f.mundo} · ${f.linea}` };
-    const t = grupos.get(g.clave) ?? { ...g, filas: 0, stock: 0, stockCd: 0, imi: null, saldo: 0, enCamino: 0, enFalta: 0, enExceso: 0, sinCurva: 0, porConfirmar: 0, stockImi: 0, vpm: 0 };
+    const g = grupoDeFila(f, nivel);
+    const t = grupos.get(g.clave) ?? { ...g, filas: 0, stock: 0, stockCd: 0, imi: null, saldo: 0, enCamino: 0, posibles: 0, enFalta: 0, enExceso: 0, sinCurva: 0, porConfirmar: 0, stockImi: 0, vpm: 0 };
     const r = f.fila.resumen;
     t.filas += 1;
     t.stock += f.fila.stock_k.total;
     t.stockCd += f.fila.stock_k.cd;
     t.saldo += r.saldo_n_meses;
     t.enCamino += r.en_camino;
+    t.posibles += r.posibles ?? 0;
     t.porConfirmar += r.por_confirmar;
     if (r.senal === "falta" || r.senal === "quiebre") t.enFalta += 1;
     if (r.senal === "exceso") t.enExceso += 1;
@@ -268,6 +300,87 @@ export function totalesPorGrupo(filas: readonly FilaDeLista[], nivel: NivelGrupo
   return [...grupos.values()]
     .map(({ stockImi, vpm, ...t }) => ({ ...t, imi: vpm > 0 ? stockImi / vpm : null }))
     .sort((a, b) => b.saldo - a.saldo || a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/**
+ * El grupo de una fila en cada nivel. «Por línea» es el GML (género · mundo · línea): una misma línea del árbol en dos géneros o mundos son dos
+ * grupos. `grupoLlegadas` necesita los ids del catálogo.
+ */
+function grupoDeFila(f: FilaDeLista, nivel: NivelGrupo): { clave: string; nombre: string; grupoLlegadas: string | null } {
+  const g = f.generoId ?? f.genero;
+  const m = f.mundoId ?? f.mundo;
+  if (nivel === "genero") return { clave: g, nombre: f.genero, grupoLlegadas: f.generoId ? `genero:${f.generoId}` : null };
+  if (nivel === "mundo") return { clave: `${g}|${m}`, nombre: `${f.genero} · ${f.mundo}`, grupoLlegadas: f.generoId && f.mundoId ? `mundo:${f.generoId}|${f.mundoId}` : null };
+  return {
+    clave: `${g}|${m}|${f.lineaId ?? f.linea}`,
+    nombre: `${f.genero} · ${f.mundo} · ${f.linea}`,
+    grupoLlegadas: f.generoId && f.mundoId && f.lineaId ? `linea:${f.generoId}|${f.mundoId}|${f.lineaId}` : null,
+  };
+}
+
+// ─── Llegadas del grupo (08h §4.5, decisión 296) ───
+
+export type GrupoLlegadasAbierto = { grupo: string; nombre: string };
+
+/**
+ * La sección «Llegadas de …» se abre sola cuando los filtros de árbol (género, mundo o línea) dejan un único género, un único género · mundo o
+ * un único GML: el nivel más fino en el que todas las filas de la lista coinciden. Sin filtro de árbol, sin filas o sin ids, no se abre sola.
+ */
+export function grupoAutomatico(p: Pick<ParametrosFlujo, "genero" | "mundo" | "linea">, filas: readonly FilaDeLista[]): GrupoLlegadasAbierto | null {
+  if (p.genero === null && p.mundo === null && p.linea === null) return null;
+  if (filas.length === 0) return null;
+  const unico = (v: (f: FilaDeLista) => string | null): string | null => {
+    const s = new Set(filas.map(v));
+    return s.size === 1 ? ([...s][0] ?? null) : null;
+  };
+  const f0 = filas[0];
+  const g = unico((f) => f.generoId);
+  if (g === null) return null;
+  const m = unico((f) => f.mundoId);
+  if (m === null) return { grupo: `genero:${g}`, nombre: f0.genero };
+  const l = unico((f) => f.lineaId);
+  if (l === null) return { grupo: `mundo:${g}|${m}`, nombre: `${f0.genero} · ${f0.mundo}` };
+  return { grupo: `linea:${g}|${m}|${l}`, nombre: `${f0.genero} · ${f0.mundo} · ${f0.linea}` };
+}
+
+/** El nombre de un grupo elegido (`?llegadas=`), buscado en las filas de la lista; «el grupo elegido» si no está entre ellas. */
+export function nombreGrupoLlegadas(grupo: string, filas: readonly FilaDeLista[]): string {
+  const nivel = grupo.slice(0, grupo.indexOf(":")) as NivelGrupo;
+  if (NIVELES_GRUPO.includes(nivel)) {
+    const g = filas.find((f) => grupoDeFila(f, nivel).grupoLlegadas === grupo);
+    if (g) return grupoDeFila(g, nivel).nombre;
+  }
+  if (nivel === "linea") {
+    const id = grupo.slice(grupo.indexOf(":") + 1);
+    const f = filas.find((x) => x.fila.gml_id === id || x.lineaId === id);
+    if (f) return f.fila.gml_id === id ? f.ruta.split(" › ")[0] : `${f.genero} · ${f.mundo} · ${f.linea}`;
+  }
+  return "el grupo elegido";
+}
+
+/** El grupo cuyas llegadas se ven: el elegido en la URL, si no el que se abre solo; `null` si está cerrada. */
+export function grupoLlegadasAbierto(p: Pick<ParametrosFlujo, "genero" | "mundo" | "linea" | "llegadas">, filas: readonly FilaDeLista[]): GrupoLlegadasAbierto | null {
+  if (p.llegadas === LLEGADAS_CERRADAS) return null;
+  if (p.llegadas !== null) return { grupo: p.llegadas, nombre: nombreGrupoLlegadas(p.llegadas, filas) };
+  return grupoAutomatico(p, filas);
+}
+
+/** «Cerrar» quita el grupo de la URL; si la sección se abriría sola por los filtros, la deja cerrada a mano. */
+export const llegadasAlCerrar = (p: Pick<ParametrosFlujo, "genero" | "mundo" | "linea">, filas: readonly FilaDeLista[]): string | null =>
+  grupoAutomatico(p, filas) ? LLEGADAS_CERRADAS : null;
+
+/**
+ * «Ver las llegadas del GML» desde el detalle de una fila: la lista filtrada a su GML (todas sus agrupaciones), donde la sección se abre sola.
+ * Si el árbol todavía no está o no encuentra el nodo por nombre, abre el grupo por el id del nodo con los filtros de ahora.
+ */
+export function parametrosLlegadasGml(
+  p: ParametrosFlujo,
+  d: { gml_id: string; genero: string; mundo: string; linea: string },
+  nodos: readonly NodoArbolSimple[],
+): ParametrosFlujo {
+  const n = nodos.find((x) => x.genero === d.genero && x.mundo === d.mundo && x.linea === d.linea);
+  if (!n) return { ...p, fila: null, llegadas: `linea:${d.gml_id}` };
+  return { ...p, fila: null, genero: n.generoId, mundo: n.mundoId, linea: n.lineaId, agrupacion: null, solo: null, llegadas: `linea:${n.generoId}|${n.mundoId}|${n.lineaId}` };
 }
 
 export type ClaveOrden = "fila" | "estado" | "imi" | "saldo" | "stock" | "camino";

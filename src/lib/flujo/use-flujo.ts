@@ -9,6 +9,8 @@ import type {
   FilaFlujoDetalleApi,
   FlujoApi,
   HuecosApi,
+  IncluirLlegadas,
+  LlegadasApi,
   ParametrosFlujoApi,
   ParametrosFlujoCuerpo,
 } from "./tipos-api";
@@ -47,6 +49,26 @@ export const urlFila = (c: ClaveFila): string => `/api/flujo/fila${consulta({ gm
 export const urlConciliacion = (f: FiltrosConciliacion): string =>
   `/api/flujo/conciliacion${consulta({ periodo: f.periodo, genero_id: f.genero_id, mundo_id: f.mundo_id, linea_id: f.linea_id, solo: f.solo, mio: f.mio })}`;
 
+/**
+ * `GET /api/flujo/llegadas` (08h T3b): los MISMOS filtros de la lista más el grupo de los totales (`genero:<id>`, `mundo:<g>|<m>`, `linea:<id>` o
+ * `linea:<g>|<m>|<l>`) o una fila, e `incluir` (canceladas, recibidas de meses publicados).
+ */
+export const urlLlegadas = (a: { filtros?: FiltrosFlujo; grupo?: string | null; fila?: ClaveFila | null; incluir?: readonly IncluirLlegadas[] }): string => {
+  const f = a.filtros ?? {};
+  return `/api/flujo/llegadas${consulta({
+    genero_id: f.genero_id,
+    mundo_id: f.mundo_id,
+    linea_id: f.linea_id,
+    agrupacion_marca_id: a.fila ? a.fila.agrupacion_marca_id : f.agrupacion_marca_id,
+    solo: f.solo,
+    mio: f.mio,
+    grupo: a.grupo ?? undefined,
+    gml_id: a.fila?.gml_id,
+    equivalencia_id: a.fila?.equivalencia_id ?? undefined,
+    incluir: a.incluir && a.incluir.length > 0 ? a.incluir.join(",") : undefined,
+  })}`;
+};
+
 export const URL_PARAMETROS = "/api/flujo/parametros";
 
 /** La lista del flujo (con `activo = false` no lee nada). Conserva la última mientras llega la del filtro nuevo (la tabla no parpadea al filtrar). */
@@ -67,6 +89,11 @@ export function useFilaFlujo(clave: ClaveFila | null) {
 /** La conciliación de un mes cerrado; con `activo = false` no lee nada (la pestaña no está abierta). */
 export function useConciliacion(filtros: FiltrosConciliacion, activo: boolean) {
   return useLectura<ConciliacionApi>(activo ? urlConciliacion(filtros) : null, true);
+}
+
+/** Las llegadas de un grupo o de una fila; sin url no lee nada. Conserva las últimas mientras llegan las nuevas (los chips no parpadean). */
+export function useLlegadas(url: string | null) {
+  return useLectura<LlegadasApi>(url, true);
 }
 
 export function useParametros(activo = true) {
