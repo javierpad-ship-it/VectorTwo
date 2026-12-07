@@ -1009,8 +1009,22 @@ export type AvisoBarra = { codigo: string; texto: string; tono: "aviso" | "info"
 export const textoSinProyeccion = "No hay proyección en trabajo del año: la columna Vector2 sale «—», cada apertura necesita su cifra escrita y no se puede escribir.";
 
 /** Los `Alert` ámbar de la barra, sin bloquear (§4.2). «Recalcular» solo si la mesa del año se puede editar. */
-export function avisosBarra(o: Pick<OpcionesMesaApi, "avisos" | "proyecciones" | "solo_lectura" | "gml_sin_lamina">): AvisoBarra[] {
+/** Sin láminas en el grupo (catálogo sin crear): lo que hay que hacer, según quién mira (0.26.1, pedido de Javier: «la mesa no funciona»). */
+export const textoCatalogoVacio = (puedeCrear: boolean): string =>
+  puedeCrear
+    ? "La mesa todavía no tiene láminas en este grupo, por eso no muestra nada. Créalas una sola vez con «Crear láminas desde Vector2» en la pestaña Láminas; después se decide lámina por lámina."
+    : "La mesa todavía no tiene láminas en este grupo, por eso no muestra nada. Un admin tiene que crearlas con «Crear láminas desde Vector2» en la pestaña Láminas.";
+
+/**
+ * `laminasDelGrupo`: cuántas láminas trajo la mesa del grupo; con 0 (y una corrida de Claudio ya hecha) el primer aviso explica que falta el catálogo.
+ */
+export function avisosBarra(
+  o: Pick<OpcionesMesaApi, "avisos" | "proyecciones" | "solo_lectura" | "gml_sin_lamina"> & Partial<Pick<OpcionesMesaApi, "puede_cambiar_parametros">>,
+  laminasDelGrupo?: number,
+): AvisoBarra[] {
   const r: AvisoBarra[] = [];
+  const sinCorrida = o.avisos.some((a) => a.codigo === "sin_corrida_motor");
+  if (laminasDelGrupo === 0 && !sinCorrida) r.push({ codigo: "catalogo_vacio", texto: textoCatalogoVacio(o.puede_cambiar_parametros === true), tono: "aviso", accion: "ver_laminas" });
   for (const a of o.avisos) {
     if (a.codigo === "sin_corrida_motor") continue; // es el estado vacío, no un aviso
     const accion = a.codigo === "mes_nuevo" || a.codigo === "cargas_cambiaron" ? (o.solo_lectura ? null : "recalcular") : a.codigo === "gml_sin_lamina" ? "ver_laminas" : null;

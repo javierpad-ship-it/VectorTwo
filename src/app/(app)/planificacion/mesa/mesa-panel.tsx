@@ -94,7 +94,7 @@ function BarraSuperior({
   onExcel: () => void;
 }) {
   const anio = m?.anio ?? o.anio;
-  const avisos = avisosBarra(o);
+  const avisos = avisosBarra(o, m ? m.laminas.length : undefined);
   return (
     <Card>
       <div className="space-y-3">
@@ -160,7 +160,7 @@ function BarraSuperior({
                   )}
                   {a.accion === "ver_laminas" && (
                     <Button variante="secundario" className="mt-2 h-11! px-5!" onClick={() => onCambiar({ pestana: "laminas" })}>
-                      Ver en la pestaña Láminas
+                      {a.codigo === "catalogo_vacio" ? "Ir a la pestaña Láminas" : "Ver en la pestaña Láminas"}
                     </Button>
                   )}
                 </Alert>
