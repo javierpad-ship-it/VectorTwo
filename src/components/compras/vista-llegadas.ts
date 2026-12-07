@@ -95,28 +95,36 @@ export function filtrarLlegadas(llegadas: readonly LlegadaApi[], filtro: FiltroL
 
 export type ChipEstadoLlegadas = { id: FiltroLlegadas; etiqueta: string; unidades: number; posible: boolean };
 
+const sumar = (ll: readonly LlegadaApi[]): number => ll.reduce((a, l) => a + l.unidades, 0);
+
 /**
- * Los chips de los totales por estado, en el orden del recorrido: uno por estado con unidades en lo que se ve (más el elegido aunque haya
- * quedado en cero, para poder soltarlo), y después «Posibles (no suman)» con los posibles dentro del horizonte. Las unidades de cada estado
- * son las de `totales.por_estado` (lo devuelto, con `incluir`).
+ * Los chips de los totales por estado, en el orden del recorrido. COINCIDEN CON LO QUE FILTRAN: cada número es la suma de las unidades de las
+ * filas que deja ese chip, contando lo de fuera del horizonte (que se ve, marcado); el cuadre es el que usa solo lo de dentro.
+ * - Un chip por estado firme con unidades (más el elegido aunque haya quedado en cero, para poder soltarlo).
+ * - Lo posible va en UN solo chip, «Posibles (no suman)», que filtra todos los estados posibles. Solo si hay dos o más estados posibles a la
+ *   vez (08h: negociación, propuesta, aprobaciones) se suma un chip por cada uno, con el sello «posible»; hoy hay uno solo (`borrador`).
  */
-export function chipsEstado(totales: Pick<TotalesLlegadasApi, "por_estado" | "posibles">, activo: FiltroLlegadas): ChipEstadoLlegadas[] {
-  const chips: ChipEstadoLlegadas[] = ESTADOS_LLEGADA.filter((e) => totales.por_estado[e] > 0 || activo === e).map((e) => ({
-    id: e,
-    etiqueta: ETIQUETA_ESTADO_LLEGADA[e],
-    unidades: totales.por_estado[e],
-    posible: esPosible(e),
-  }));
-  const hayPosibles = ESTADOS_LLEGADA_POSIBLES.some((e) => totales.por_estado[e] > 0) || totales.posibles > 0;
-  if (hayPosibles || activo === "posibles") chips.push({ id: "posibles", etiqueta: "Posibles (no suman)", unidades: totales.posibles, posible: true });
+export function chipsEstado(llegadas: readonly LlegadaApi[], activo: FiltroLlegadas): ChipEstadoLlegadas[] {
+  const porEstado = new Map<EstadoLlegada, number>();
+  for (const l of llegadas) porEstado.set(l.estado, (porEstado.get(l.estado) ?? 0) + l.unidades);
+  const presentes = (e: EstadoLlegada) => porEstado.has(e) || activo === e;
+  const posiblesPresentes = ESTADOS_LLEGADA_POSIBLES.filter(presentes);
+  const conEstadoPosible = posiblesPresentes.length >= 2;
+  const chip = (e: EstadoLlegada): ChipEstadoLlegadas => ({ id: e, etiqueta: ETIQUETA_ESTADO_LLEGADA[e], unidades: porEstado.get(e) ?? 0, posible: esPosible(e) });
+  const chips: ChipEstadoLlegadas[] = [];
+  if (posiblesPresentes.length > 0 || activo === "posibles") {
+    chips.push({ id: "posibles", etiqueta: "Posibles (no suman)", unidades: sumar(filtrarLlegadas(llegadas, "posibles")), posible: true });
+    if (conEstadoPosible) chips.push(...posiblesPresentes.map(chip));
+  }
+  chips.push(...ESTADOS_LLEGADA.filter((e) => !esPosible(e) && presentes(e)).map(chip));
   return chips;
 }
 
-/** El chip aparte «Fuera del horizonte» (fuera del cuadre); `null` si no hay nada fuera y no está elegido. */
-export function chipFueraHorizonte(totales: Pick<TotalesLlegadasApi, "fuera_horizonte">, activo: FiltroLlegadas): ChipEstadoLlegadas | null {
-  const u = totales.fuera_horizonte.firmes + totales.fuera_horizonte.posibles;
-  if (u <= 0 && activo !== "fuera_horizonte") return null;
-  return { id: "fuera_horizonte", etiqueta: "Fuera del horizonte", unidades: u, posible: false };
+/** El chip aparte «Fuera del horizonte» (fuera del cuadre), con las unidades de las filas que deja; `null` si no hay nada fuera y no está elegido. */
+export function chipFueraHorizonte(llegadas: readonly LlegadaApi[], activo: FiltroLlegadas): ChipEstadoLlegadas | null {
+  const fuera = filtrarLlegadas(llegadas, "fuera_horizonte");
+  if (fuera.length === 0 && activo !== "fuera_horizonte") return null;
+  return { id: "fuera_horizonte", etiqueta: "Fuera del horizonte", unidades: sumar(fuera), posible: false };
 }
 
 // ─── Cuadre (R-21) ───
@@ -127,13 +135,18 @@ export const TEXTO_NO_CUADRA = "Las llegadas no cuadran con los totales: recarga
  * La línea de cuadre: «En camino X u = firmes por llegar Y + recibidas en mes sin publicar Z · Por confirmar W u = vencidas por cerrar W»,
  * con X y W de los totales de las mismas filas. Si no cuadra, el aviso en vez de cifras silenciosamente distintas.
  */
-export function textoCuadre(totales: Pick<TotalesLlegadasApi, "firme_pendiente" | "recibidas_sin_publicar" | "por_confirmar">, cuadre: CuadreLlegadasApi): { cuadra: boolean; texto: string } {
+export function textoCuadre(
+  totales: Pick<TotalesLlegadasApi, "firme_pendiente" | "recibidas_sin_publicar" | "por_confirmar"> & Partial<Pick<TotalesLlegadasApi, "fuera_horizonte">>,
+  cuadre: CuadreLlegadasApi,
+): { cuadra: boolean; texto: string } {
   if (!cuadre.cuadra) return { cuadra: false, texto: TEXTO_NO_CUADRA };
+  const fuera = (totales.fuera_horizonte?.firmes ?? 0) + (totales.fuera_horizonte?.posibles ?? 0);
   return {
     cuadra: true,
     texto:
       `En camino ${unidades(cuadre.en_camino_totales)} u = firmes por llegar ${unidades(totales.firme_pendiente)} + recibidas en mes sin publicar ${unidades(totales.recibidas_sin_publicar)}` +
-      ` · Por confirmar ${unidades(cuadre.por_confirmar_totales)} u = vencidas por cerrar ${unidades(totales.por_confirmar)}`,
+      ` · Por confirmar ${unidades(cuadre.por_confirmar_totales)} u = vencidas por cerrar ${unidades(totales.por_confirmar)}` +
+      (fuera > 0 ? ` · El cuadre usa solo lo de dentro del horizonte: ${unidades(fuera)} u de fuera del horizonte no entran (los chips sí las cuentan).` : ""),
   };
 }
 

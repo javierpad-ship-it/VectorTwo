@@ -126,7 +126,7 @@ function columnasLlegadas(opcionales: { agrupacion: boolean; gml: boolean }): Co
 }
 
 /** En el celular (390 px): una tarjeta por llegada (fecha y estado arriba; marca, proveedor y unidades; compra y embarque como enlaces). */
-function TarjetasLlegadas({ llegadas, vacio }: { llegadas: readonly LlegadaApi[]; vacio: string }) {
+function TarjetasLlegadas({ llegadas, vacio, conPendiente }: { llegadas: readonly LlegadaApi[]; vacio: string; conPendiente: boolean }) {
   if (llegadas.length === 0) return <p className="py-4 text-center text-sm text-tinta-suave md:hidden">{vacio}</p>;
   return (
     <ul className="space-y-2 md:hidden" aria-label="Llegadas">
@@ -141,7 +141,10 @@ function TarjetasLlegadas({ llegadas, vacio }: { llegadas: readonly LlegadaApi[]
               <Marca l={l} />
               <p className="truncate text-xs text-tinta-suave">{l.proveedor}</p>
             </div>
-            <span className="font-mono text-base tabular-nums">{unidades(l.unidades)} u</span>
+            <span className="inline-flex flex-col items-end leading-tight">
+              <span className="font-mono text-base tabular-nums">{unidades(l.unidades)} u</span>
+              {conPendiente && <span className="font-mono text-[11px] tabular-nums text-tinta-suave">pendiente {unidades(l.pendiente)} u</span>}
+            </span>
           </div>
           <div className="mt-2 flex flex-wrap items-start gap-x-4 gap-y-1 text-sm">
             <Compra l={l} />
@@ -153,10 +156,26 @@ function TarjetasLlegadas({ llegadas, vacio }: { llegadas: readonly LlegadaApi[]
   );
 }
 
-function Tabla({ llegadas, columnas, orden, onOrdenar, vacio, etiqueta }: { llegadas: LlegadaApi[]; columnas: Columna<LlegadaApi>[]; orden: OrdenLlegadas; onOrdenar: (c: ClaveOrdenLlegadas) => void; vacio: string; etiqueta: string }) {
+function Tabla({
+  llegadas,
+  columnas,
+  orden,
+  onOrdenar,
+  vacio,
+  etiqueta,
+  conPendiente,
+}: {
+  llegadas: LlegadaApi[];
+  columnas: Columna<LlegadaApi>[];
+  orden: OrdenLlegadas;
+  onOrdenar: (c: ClaveOrdenLlegadas) => void;
+  vacio: string;
+  etiqueta: string;
+  conPendiente: boolean;
+}) {
   return (
     <>
-      <div className="hidden md:block">
+      <div className="hidden min-w-0 md:block">
         <DataTable
           etiqueta={etiqueta}
           columnas={columnas}
@@ -168,7 +187,7 @@ function Tabla({ llegadas, columnas, orden, onOrdenar, vacio, etiqueta }: { lleg
           claseFila={(l) => (esPosible(l.estado) ? "bg-fondo/60 text-tinta-suave" : undefined)}
         />
       </div>
-      <TarjetasLlegadas llegadas={llegadas} vacio={vacio} />
+      <TarjetasLlegadas llegadas={llegadas} vacio={vacio} conPendiente={conPendiente} />
     </>
   );
 }
@@ -217,8 +236,8 @@ export function TablaLlegadas({
   const claveVista = `${filtro}|${orden.clave}${orden.dir}|${llegadas.length}`;
   const limite = paginado.clave === claveVista ? paginado.n : PAGINA_LLEGADAS;
 
-  const chips = chipsEstado(totales, filtro);
-  const fuera = chipFueraHorizonte(totales, filtro);
+  const chips = chipsEstado(llegadas, filtro);
+  const fuera = chipFueraHorizonte(llegadas, filtro);
   const items: ChipItem<FiltroLlegadas>[] = [{ id: "todas", label: "Todas", conteo: llegadas.length }, ...chips.map((c) => ({ id: c.id, label: etiquetaChip(c) }))];
   const cuadra = textoCuadre(totales, cuadre);
   const sinFila = contexto === "grupo" ? textoSinFila(totales) : null;
@@ -274,14 +293,14 @@ export function TablaLlegadas({
                     {g.posible ? " (no suman)" : ""}
                   </span>
                 </h4>
-                <Tabla llegadas={g.llegadas} columnas={columnas} orden={orden} onOrdenar={ordenar} vacio={vacio} etiqueta={`${etiqueta} · ${g.etiqueta}`} />
+                <Tabla llegadas={g.llegadas} columnas={columnas} orden={orden} onOrdenar={ordenar} vacio={vacio} etiqueta={`${etiqueta} · ${g.etiqueta}`} conPendiente={contexto === "fila"} />
               </section>
             ))}
           </div>
         )
       ) : (
         <>
-          <Tabla llegadas={visibles.slice(0, limite)} columnas={columnas} orden={orden} onOrdenar={ordenar} vacio={vacio} etiqueta={etiqueta} />
+          <Tabla llegadas={visibles.slice(0, limite)} columnas={columnas} orden={orden} onOrdenar={ordenar} vacio={vacio} etiqueta={etiqueta} conPendiente={contexto === "fila"} />
           {visibles.length > limite && (
             <div className="flex justify-center">
               <Button variante="secundario" tamano="sm" onClick={() => setPaginado({ clave: claveVista, n: limite + PAGINA_LLEGADAS })}>

@@ -161,15 +161,30 @@ describe("Llegadas: chips por estado, fuera del horizonte y sin fila", () => {
   ];
   const t = totalesDe(ll, { fuera_horizonte: { firmes: 70, posibles: 0 } });
 
-  it("un chip por estado con unidades, en el orden del recorrido, con el sello «posible», y al final «Posibles (no suman)»", () => {
-    const chips = chipsEstado(t, "todas");
-    expect(chips.map((c) => c.id)).toEqual(["borrador", "oc_sin_embarque", "en_transito", "vencida_por_cerrar", "posibles"]);
-    expect(chips[0]).toMatchObject({ etiqueta: "Borrador", posible: true, unidades: 800 });
+  it("un solo chip para lo posible («Posibles (no suman)»), después un chip por estado firme en el orden del recorrido", () => {
+    const chips = chipsEstado(ll, "todas");
+    expect(chips.map((c) => c.id)).toEqual(["posibles", "oc_sin_embarque", "en_transito", "vencida_por_cerrar"]);
+    expect(chips.filter((c) => c.etiqueta === "Borrador")).toEqual([]);
+    expect(chips[0]).toMatchObject({ etiqueta: "Posibles (no suman)", posible: true, unidades: 800 });
     expect(chips[1]).toMatchObject({ etiqueta: "OC emitida · sin embarque", posible: false, unidades: 370 });
-    expect(chips.at(-1)).toMatchObject({ etiqueta: "Posibles (no suman)", unidades: 800 });
     // El elegido sigue visible aunque haya quedado en cero.
-    expect(chipsEstado(t, "cancelada").map((c) => c.id)).toContain("cancelada");
-    expect(chipsEstado(totalesDe([llegada()]), "todas").map((c) => c.id)).not.toContain("posibles");
+    expect(chipsEstado(ll, "cancelada").map((c) => c.id)).toContain("cancelada");
+    expect(chipsEstado([llegada()], "todas").map((c) => c.id)).not.toContain("posibles");
+  });
+
+  it("el número de cada chip es la suma de las filas que filtra, también con un borrador posterior al horizonte", () => {
+    const tarde = llegada({ estado: "borrador", unidades: 250, fecha_llegada: "2027-12", llegada_esperada: "2027-12", fuera_horizonte: true });
+    const todas = [...ll, tarde];
+    const chips = chipsEstado(todas, "todas");
+    for (const c of chips) expect(c.unidades, c.id).toBe(filtrarLlegadas(todas, c.id).reduce((a, l) => a + l.unidades, 0));
+    expect(chips.find((c) => c.id === "posibles")?.unidades).toBe(1050);
+    const fuera = chipFueraHorizonte(todas, "todas");
+    expect(fuera?.unidades).toBe(320);
+    expect(fuera?.unidades).toBe(filtrarLlegadas(todas, "fuera_horizonte").reduce((a, l) => a + l.unidades, 0));
+    // El cuadre usa solo lo de dentro y lo dice.
+    const tt = totalesDe(todas, { fuera_horizonte: { firmes: 70, posibles: 250 } });
+    expect(tt.posibles).toBe(800);
+    expect(textoCuadre(tt, cuadreDe(tt)).texto).toContain("El cuadre usa solo lo de dentro del horizonte: 320 u de fuera del horizonte no entran");
   });
 
   it("los chips filtran: un estado, los posibles o los de fuera del horizonte", () => {
@@ -180,8 +195,8 @@ describe("Llegadas: chips por estado, fuera del horizonte y sin fila", () => {
   });
 
   it("«Fuera del horizonte» es un chip aparte solo si hay algo fuera", () => {
-    expect(chipFueraHorizonte(t, "todas")).toMatchObject({ etiqueta: "Fuera del horizonte", unidades: 70 });
-    expect(chipFueraHorizonte(totalesDe([llegada()]), "todas")).toBeNull();
+    expect(chipFueraHorizonte(ll, "todas")).toMatchObject({ etiqueta: "Fuera del horizonte", unidades: 70 });
+    expect(chipFueraHorizonte([llegada()], "todas")).toBeNull();
   });
 
   it("«Sin fila» avisa los lotes cuya marca no tiene agrupación, fuera del cuadre", () => {
@@ -339,9 +354,11 @@ describe("Llegadas: humo de render", () => {
     expect(h).not.toContain("Agrupar por estado");
   });
 
-  it("la de una fila ofrece agrupar por estado; sin cuadre, el aviso", () => {
+  it("la de una fila ofrece agrupar por estado y sus tarjetas del celular traen el pendiente; sin cuadre, el aviso", () => {
     const h = renderToStaticMarkup(createElement(TablaLlegadas, { ...props, contexto: "fila", agrupable: true, datos: { ...props.datos, cuadre: cuadreDe(t, false) } }));
     expect(h).toContain("Agrupar por estado");
+    expect(h).toContain("pendiente 200 u");
+    expect(renderToStaticMarkup(createElement(TablaLlegadas, { ...props, contexto: "grupo" }))).not.toContain("pendiente 200 u");
     expect(h).toContain(TEXTO_NO_CUADRA);
   });
 
@@ -364,6 +381,8 @@ describe("Llegadas: humo de render", () => {
     const lista = renderToStaticMarkup(createElement(ListaFilas, { filas, parametros: { imi_min: 4, imi_max: 8, meses_tarjeta: 6 }, orden: ORDEN_INICIAL, onOrdenar: () => {}, enlace: () => "#" }));
     expect(lista).toContain("Posibles");
     expect(lista).toContain("compras antes de la OC: no suman al stock ni al IMI");
+    // El texto para el lector de pantalla (absoluto) queda dentro de un ancestro posicionado: no se escapa del scroll de la tabla.
+    expect(lista).toMatch(/<span class="relative [^"]*"[^>]*>Posibles<span class="sr-only">/);
     const tot = renderToStaticMarkup(createElement(TotalesGrupo, { filas, rango: { imi_min: 4, imi_max: 8 }, meses: 6, onElegir: () => {} }));
     expect(tot).toContain("compras antes de la OC: no suman al stock ni al IMI");
     expect(tot).toContain("Ver las llegadas de");
