@@ -38,15 +38,15 @@ export function PanelBloque({
   /** Complemento para los textos: "de HOMBRE", "del mundo URBANO", "de toda la matriz". */
   deLabel: string;
   celdas: readonly CeldaResponsable[];
-  /** Compradores activos, ya ordenados. */
+  /** Compradores y gerentes de compras activos (asignables), ya ordenados. */
   asignables: readonly AsignableGm[];
   ocupado: boolean;
   onCerrar: () => void;
   onAplicar: (cuerpo: AsignarMasivaCuerpo, quitar: boolean) => Promise<void>;
 }) {
   const [destinoElegido, setDestino] = useState("");
-  // Si el comprador elegido deja de estar entre los activos (lo desactivaron o eliminaron desde otro lado),
-  // el destino vuelve a "Elige un comprador…" para que el texto y el botón no hablen de otra cosa.
+  // Si el responsable elegido deja de estar entre los asignables (lo desactivaron o eliminaron desde otro lado),
+  // el destino vuelve a "Elige un responsable…" para que el texto y el botón no hablen de otra cosa.
   const destino =
     destinoElegido === "" || destinoElegido === QUITAR || asignables.some((c) => c.id === destinoElegido) ? destinoElegido : "";
   const [reemplazar, setReemplazar] = useState(false);

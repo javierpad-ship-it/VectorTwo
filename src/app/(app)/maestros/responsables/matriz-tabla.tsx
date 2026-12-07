@@ -22,9 +22,9 @@ type Props = {
   indice: ReadonlyMap<string, CeldaResponsable>;
   /** Claves de las celdas que pasan el filtro activo. */
   visibles: ReadonlySet<string>;
-  /** Compradores activos, ya ordenados. */
+  /** Compradores y gerentes de compras activos (asignables), ya ordenados. */
   asignables: readonly AsignableGm[];
-  /** Admin y planner: selectores por celda y asignación en bloque. */
+  /** Admin, planner y gerente de compras: selectores por celda y asignación en bloque. */
   puedeAsignar: boolean;
   /** Celdas con un guardado en curso. */
   guardando: ReadonlySet<string>;
