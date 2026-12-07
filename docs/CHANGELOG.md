@@ -2,6 +2,13 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.25.1 · M8 — 2026-12-07
+
+**Lista de compras ordenable por columna, filtro de estado visible y tabla más compacta** (pedido de Javier del 2026-12-07: «necesito poder darle click arriba para ordenar de menor a mayor, necesito un filtro de estado también»). Sin migración.
+- **Orden por columna** en Compras: Número, Fecha, Proveedor, Viaje, Origen, Líneas, Unidades, Costo, Entregas (primera entrega), Recibidas, Estado (en el orden del ciclo de vida) y Último cambio. Primer clic ascendente, segundo descendente; vacíos al final; empate por número de compra. El orden queda en la URL. Costo no mezcla monedas: primero soles, después dólares.
+- **Filtro «Estado»** de selección múltiple en la grilla de filtros, en lugar de los chips sueltos; se arma desde el catálogo de estados, así que los estados de la ficha 08h aparecerán solos. Se conservan «Por confirmar» y «Con hitos vencidos».
+- **Tabla más compacta:** la columna Compra queda fija a la izquierda al desplazar, Estado pasa junto a Proveedor, y «Creada por» con «Último cambio» se juntan en una columna que se muestra con «Más columnas».
+
 ## 0.25.0 · M15 — 2026-12-07
 
 **Precios objetivo de compra por GML × agrupación de marca, en cinco orígenes, y parámetros teóricos** (ficha `docs/modulos/15-precios-objetivo.md`), con la migración **`0052_precios_objetivo.sql`**. Decisiones 263 a 274 de `DECISIONES.md`. Responde al pedido de Javier del 2026-12-05: una sección nueva para definir, por cada GML y agrupación de marca, el PVP máximo, el PVP mínimo y el marcaje, y ver de ahí cuánto se puede pagar como máximo y como mínimo según dónde se compre, con un factor de importación y tipos de cambio teóricos comunes. Hasta ahora no había una referencia común: en COTV cada necesidad traía su FOB objetivo escrito a mano.
