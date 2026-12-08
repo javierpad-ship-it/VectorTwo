@@ -39,12 +39,14 @@
 
 ## 0. Punto de partida (verificado en el árbol el 2026-12-08, HEAD `656db78`, `0.26.1 · M8 h1`)
 
+> Las cifras de producción se escriben como símbolos (C₂₆, C₂₇: cerrada; V₂₆, V₂₇: la que será viva; Δ: diferencia); los valores reales están en el T0 que se le muestra a Javier, no en el repo.
+
 ### 0.1 Qué hay hoy en producción (consultas de solo lectura del coordinador)
 
 | Proyección | Estado | Datos hasta | Total 2026 | Total 2027 | Qué la lee |
 |---|---|---|---|---|---|
-| «Proyección 2026–2027» | `cerrada` el 7-nov | sep-26 | 771 112 u | 946 455 u | Flujo, Huecos, Compras, M12, M13, M15, M14 (por defecto) y 07i (referencia). Tiene los 7 lotes de la proyección |
-| «Proyección 2026–2027 (seguimiento sep)» | `en_trabajo` | sep-26 | 787 829 u (**+16 717 u**) | 1 010 895 u (**+64 440 u, +6,8 %**) | la Mesa (destino), Proyección. Sin lotes, sin escrituras de la mesa, `copiada_de_id` nulo, sin aprobaciones ni revisiones ligadas. Javier sigue decidiendo filas |
+| «Proyección 2026–2027» | `cerrada` el 7-nov | sep-26 | C₂₆ u | C₂₇ u | Flujo, Huecos, Compras, M12, M13, M15, M14 (por defecto) y 07i (referencia). Tiene los 7 lotes de la proyección |
+| «Proyección 2026–2027 (seguimiento sep)» | `en_trabajo` | sep-26 | V₂₆ u (**+Δ₂₆ u**) | V₂₇ u (**+Δ₂₇ u, +Δ₂₇ %**) | la Mesa (destino), Proyección. Sin lotes, sin escrituras de la mesa, `copiada_de_id` nulo, sin aprobaciones ni revisiones ligadas. Javier sigue decidiendo filas |
 
 Último mes publicado (`k'`): nov-26 (octubre y noviembre se publicaron el mismo día). Mesa: una corrida de Claudio y 0 láminas, `decisiones_lamina` = 0 (falta «Crear láminas desde Vector2»; es aparte). La base pesa hoy 358 MB.
 
@@ -235,7 +237,7 @@ Cambio de año (E3): en_trabajo 2027–2028 (hereda las decisiones de 2027) ─�
 
 **`revertir_paso_a_viva(p jsonb)`** (probada en local y en el humo, ida y vuelta): la viva → `es_viva = false` (sigue `en_trabajo` con todas sus decisiones, incluidas las tomadas después); la ex-cerrada → `estado = 'cerrada'`, sin metadatos de foto; borra su referencia `(2026, 2026-11)`, con la bandera de vuelta. Las fotos tomadas después del paso quedan como archivadas inofensivas. **Se niega** (`RV001`) si ya hubo un cambio de año o si alguna aprobación o revisión apunta a una foto creada después del paso. Como la viva nunca dejó de ser `en_trabajo`, volver atrás no pierde nada.
 
-**Efecto el mismo día:** el Flujo pasa a la viva. En 2026 son 787 829 u en vez de 771 112 (+16 717 u) y en 2027, 1 010 895 en vez de 946 455 (+64 440 u, +6,8 %). Huecos y sugerencias cambian en consecuencia. T0 entrega antes el comparativo por género × mundo.
+**Efecto el mismo día:** el Flujo pasa a la viva. En 2026 son V₂₆ u en vez de C₂₆ (+Δ₂₆ u) y en 2027, V₂₇ en vez de C₂₇ (+Δ₂₇ u, +Δ₂₇ %). Huecos y sugerencias cambian en consecuencia. T0 entrega antes el comparativo por género × mundo.
 
 ---
 
@@ -395,7 +397,7 @@ Todo lo de `salud_barata` sale de las filas que el Flujo ya leyó y de la foto (
 |---|---|
 | Título | «Proyección 2026–2027 · datos hasta sep-26» y debajo «Compras, Huecos y la Mesa leen esta proyección.» |
 | Botón principal | **«Actualizar con la venta hasta nov-26»** si `k'` > `hasta_periodo`. El modal explica en una frase qué pasa («oct y nov pasan a reales; lo no decidido recalcula su propuesta; lo decidido no cambia») y muestra progreso y resumen al terminar |
-| Cambios | «Desde la foto de nov-26: 2026 +16 717 u · 2027 +64 440 u». En E2, con **Ver cambios** |
+| Cambios | «Desde la foto de nov-26: 2026 +Δ₂₆ u · 2027 +Δ₂₇ u». En E2, con **Ver cambios** |
 | Salud | Los cinco chips de §3.2, solo los que tienen algo, cada uno con su enlace. Reemplazan el modal de Cerrar |
 | Acciones | **Guardar foto** (nombre y nota), **Fotos**, **Recalcular** (si está desactualizada). En E2, además, **Historial** |
 | Año nuevo (E3) | Barra «Ya se publicó enero de 2027: abre la proyección 2027–2028» con **Abrir 2027–2028** |
@@ -420,7 +422,7 @@ Lista de eventos con filtro, del más nuevo al más viejo, por ejemplo: «hoy 20
 
 ### 4.4 Flujo mensual, Huecos y Compras
 
-- **Línea de origen**, siempre: «Proyección 2026–2027 · datos hasta sep-26 · actualizada hoy 20:12 · 2027 +64 440 u desde la foto de nov-26». Con enlace para admin, planner y gerente; sin enlace para el comprador.
+- **Línea de origen**, siempre: «Proyección 2026–2027 · datos hasta sep-26 · actualizada hoy 20:12 · 2027 +Δ₂₇ u desde la foto de nov-26». Con enlace para admin, planner y gerente; sin enlace para el comprador.
 - **Con la foto en uso** (cálculo en curso o incompleto): banda ámbar «La proyección se está recalculando: ves la foto de nov-26».
 - **Meses que no suman** (barato): banda roja para admin, planner y gerente. El comprador ve «Planificación tiene pendientes en la proyección».
 - **Por fila:** insignias «Cambió» (Δ u del horizonte) y «Sin decidir»; filtro «Solo lo que cambió».
@@ -579,7 +581,7 @@ Caso sintético `tests/viva.fixture.ts` (cifras inventadas): viva 2026–2027 co
 **Hito con Javier (E1):** pendiente (sección AH del checklist; los pasos 2 a 9 solo después del paso autorizado).
 1. Revisar el reporte de T0 y autorizar el paso.
 2. Proyección: una sola proyección, sin selector; dice que Compras la lee; los chips muestran lo que antes estaba detrás de «Cerrar».
-3. Flujo: la línea de origen; 2026 en 787 829 u y 2027 en 1 010 895 u; sello «Cambió» en las filas movidas.
+3. Flujo: la línea de origen; 2026 en V₂₆ u y 2027 en V₂₇ u; sello «Cambió» en las filas movidas.
 4. Cambiar una fila → el Flujo la refleja en la siguiente carga.
 5. «Actualizar con la venta hasta nov-26».
 6. «Guardar foto» → aparece en Fotos y se abre en solo lectura.
@@ -608,7 +610,7 @@ Caso sintético `tests/viva.fixture.ts` (cifras inventadas): viva 2026–2027 co
 | # | Riesgo | Mitigación |
 |---|---|---|
 | 1 | Compras compra contra un estado intermedio | R14, R16, sellos, chips de salud y la foto del mes para comparar |
-| 2 | El día del paso, el Flujo sube +16 717 u en 2026 y +64 440 u en 2027 | Reporte de T0 y «sí» de Javier; el sello «Cambió» muestra dónde; vuelta atrás con una función probada |
+| 2 | El día del paso, el Flujo sube +Δ₂₆ u en 2026 y +Δ₂₇ u en 2027 | Reporte de T0 y «sí» de Javier; el sello «Cambió» muestra dónde; vuelta atrás con una función probada |
 | 3 | Una lectura sigue eligiendo «la cerrada» o «la en trabajo más reciente» | Resolutor único y R13 (estática y de comportamiento) |
 | 4 | Un camino de escritura sin evento o sin foto previa | Guardia y revisión en triggers; R8 estática y humo por camino |
 | 5 | Peso de las fotos (8 a 10 MB cada una; la base tiene 358 MB) | Reutilización por huella, sin `historico` salvo que T0 muestre que pesa poco, unas 10 por año |
