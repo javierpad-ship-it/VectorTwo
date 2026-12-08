@@ -170,15 +170,22 @@ describe("datos, kit de UI y errores", () => {
     expect(fuente(`${DIR_COMPONENTES}/modal-paquete.tsx`)).toContain("guardarPaqueteSchema.safeParse");
   });
 
-  it("lo destructivo o irreversible pide confirm: cancelar, quitar del embarque, quitar compras del viaje, cerrar y reabrir un viaje, pasar pendientes y aplicar la importación", () => {
-    expect(fuente(`${DIR_COMPONENTES}/dialogo-cancelar.tsx`)).toMatch(/confirm\(`¿Cancelar el \$\{tipo\.toLowerCase\(\)\}/);
+  it("lo destructivo o irreversible pide confirmación con el diálogo del kit (useConfirmar, no el confirm() nativo): cancelar, quitar del embarque, quitar compras del viaje, cerrar y reabrir un viaje, pasar pendientes y aplicar la importación", () => {
+    expect(fuente(`${DIR_COMPONENTES}/dialogo-cancelar.tsx`)).toMatch(/mensaje: `¿Cancelar el \$\{tipo\.toLowerCase\(\)\}/);
     expect(fuente(`${DIR_COMPONENTES}/dialogo-quitar.tsx`)).toContain("confirmar={(plan)");
     expect(fuente(`${DIR_COMPONENTES}/dialogo-pasar-pendientes.tsx`)).toContain("confirmar={(plan)");
-    expect(fuente(`${DIR_COMPONENTES}/dialogo-movimiento.tsx`)).toMatch(/confirm\(confirmar\(planVigente\)\)/);
-    expect(fuente(`${DIR_COMPONENTES}/dialogo-compras-viaje.tsx`)).toMatch(/quita && !confirm\(/);
-    expect(fuente(`${DIR_COMPONENTES}/detalle-viaje.tsx`)).toMatch(/if \(!confirm\(texto\)\) return/);
-    expect(fuente(`${DIR_COMPONENTES}/panel-viajes.tsx`)).toMatch(/if \(!confirm\(texto\)\) return/);
-    expect(fuente(`${DIR_COMPONENTES}/use-importar-agrupadores.ts`)).toMatch(/confirm\(confirmarAplicarAgrupadores\(/);
+    expect(fuente(`${DIR_COMPONENTES}/dialogo-movimiento.tsx`)).toMatch(/await pedirConfirmacion\(\{ titulo, mensaje: confirmar\(planVigente\)/);
+    expect(fuente(`${DIR_COMPONENTES}/dialogo-compras-viaje.tsx`)).toMatch(/quita &&\s*!\(await confirmar\(/);
+    expect(fuente(`${DIR_COMPONENTES}/detalle-viaje.tsx`)).toMatch(/if \(!\(await confirmar\(\{[^]*?mensaje: texto,/);
+    expect(fuente(`${DIR_COMPONENTES}/panel-viajes.tsx`)).toMatch(/if \(!\(await confirmar\(\{[^]*?mensaje: texto,/);
+    expect(fuente(`${DIR_COMPONENTES}/use-importar-agrupadores.ts`)).toMatch(/await confirmar\(\{[^]*?mensaje: confirmarAplicarAgrupadores\(/);
+    expect(fuente(`${DIR_COMPONENTES}/pestana-importar.tsx`)).toContain("{imp.dialogoConfirmar}");
+    for (const f of ["dialogo-cancelar.tsx", "dialogo-movimiento.tsx", "dialogo-compras-viaje.tsx", "detalle-viaje.tsx", "panel-viajes.tsx", "barra-validacion.tsx"]) {
+      const c = sinComentarios(fuente(`${DIR_COMPONENTES}/${f}`));
+      expect(c, f).toContain("{dialogoConfirmar}");
+      expect(c, f).not.toMatch(/(?<![\w.])confirm\(/);
+    }
+    expect(sinComentarios(fuente(`${DIR_COMPONENTES}/use-importar-agrupadores.ts`))).not.toMatch(/(?<![\w.])confirm\(/);
   });
 
   it("aplicar un movimiento exige una vista previa vigente y manda la huella del plan (R19)", () => {
@@ -238,7 +245,7 @@ describe("datos, kit de UI y errores", () => {
     const barra = sinComentarios(fuente(`${DIR_COMPONENTES}/barra-validacion.tsx`));
     expect(barra).toContain("permisosAgrupadores(rol).validar");
     expect(barra).toMatch(/\{puede && \(/);
-    expect(barra).toContain("confirm(`¿Quitar la validación");
+    expect(barra).toContain("mensaje: `¿Quitar la validación");
     expect(barra).toContain("<Alert");
     expect(barra).toContain("Recargar");
     expect(barra).toContain("await onRecargar()");

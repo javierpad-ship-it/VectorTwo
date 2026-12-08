@@ -5,6 +5,7 @@ import { ErrorApi } from "@/lib/api-client";
 import { leerArchivoTabular, type TablaLeida } from "@/lib/arbol/leer-archivo";
 import type { ReporteImportacionComprasApi } from "@/lib/compras/tipos-api";
 import { importarCompras } from "@/lib/compras/use-compras";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { formatearNumero, mensajeError } from "@/lib/formato";
 import { detectarMapeo, filasMapeadas, firmaImportacion, mapeoCompleto, mapeoVacio } from "@/components/importador/mapeo";
 import type { ArchivoImportacion, CampoImportador, Mapeo, ModoImportacion } from "@/components/importador/tipos";
@@ -54,7 +55,8 @@ export function textoErrorImportar(e: unknown): string {
  * Flujo de cuatro pasos (archivo → mapeo → previsualizar → aplicar) del importador de compras (ficha 08 §4.7). Es hermano de
  * `useImportador`, que no sirve tal cual porque este endpoint recibe además `carga_inicial` (la casilla: solo admin y planner; sin ella es el
  * importador normal, en borrador, de los tres roles) y devuelve el reporte en los dos modos. Aplicar solo se habilita con una
- * previsualización vigente (el archivo, la hoja y el mapeo no cambiaron desde que se previsualizó). Se aplica con un `confirm`.
+ * previsualización vigente (el archivo, la hoja y el mapeo no cambiaron desde que se previsualizó). Se aplica tras confirmar con el diálogo
+ * del kit (`useConfirmar`): la pantalla pinta `dialogoConfirmar`.
  */
 export function useImportarCompras({
   campos,
@@ -76,6 +78,7 @@ export function useImportarCompras({
   const [enviando, setEnviando] = useState<ModoImportacion | null>(null);
   const [previa, setPrevia] = useState<{ firma: string; reporte: ReporteImportacionComprasApi } | null>(null);
   const [final, setFinal] = useState<ReporteImportacionComprasApi | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const completo = mapeoCompleto(mapeo, campos);
   // La casilla entra en la firma: cambiarla obliga a previsualizar de nuevo.
@@ -125,7 +128,7 @@ export function useImportarCompras({
     if (!archivo || !completo) return;
     if (modo === "aplicar") {
       if (!previaVigente) return;
-      if (!confirm(confirmarAplicar(archivo.nombre, previaVigente.reporte))) return;
+      if (!(await confirmar({ titulo: "Aplicar la importación", mensaje: confirmarAplicar(archivo.nombre, previaVigente.reporte), confirmar: "Aplicar", peligro: false }))) return;
     }
     setEnviando(modo);
     setError(null);
@@ -145,5 +148,5 @@ export function useImportarCompras({
     }
   }
 
-  return { archivo, leyendo, mapeo, setMapeo, error, setError, enviando, previa, previaVigente, final, mapeoCompleto: completo, elegirArchivo, cambiarHoja, enviar };
+  return { archivo, leyendo, mapeo, setMapeo, error, setError, enviando, previa, previaVigente, final, mapeoCompleto: completo, elegirArchivo, cambiarHoja, enviar, dialogoConfirmar };
 }

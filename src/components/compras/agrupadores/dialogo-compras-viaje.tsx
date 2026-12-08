@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Field, Select } from "@/components/ui/form";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import type { AsignarViaje } from "@/lib/compras/agrupadores/esquemas";
 import type { AvisoDetalleApi, CompraDeViajeApi, CompraSinViajeApi, RespuestaAsignarViajeApi, ViajeApi } from "@/lib/compras/agrupadores/tipos-api";
 import { asignarComprasViaje, useAccion } from "@/lib/compras/agrupadores/use-agrupadores";
@@ -41,6 +42,7 @@ export function DialogoComprasViaje({
   onRecargar?: () => void | Promise<void>;
 }) {
   const accion = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const [marcadas, setMarcadas] = useState<ReadonlySet<string>>(() => (modo.tipo === "asignar" ? new Set(modo.compras.map((c) => c.id)) : new Set()));
   const [viajeId, setViajeId] = useState(modo.tipo === "asignar" ? (modo.viajeInicial ?? "") : modo.viaje.id);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -61,7 +63,11 @@ export function DialogoComprasViaje({
     setAviso(null);
     if (!viajeDestino) return setAviso("Elige un viaje.");
     if (elegidas.length === 0) return setAviso("Marca al menos una compra.");
-    if (quita && !confirm(`¿Quitar ${plural(elegidas.length, "compra", "compras")} del viaje ${viajeDestino.codigo}? Quedan sin viaje.`)) return;
+    if (
+      quita &&
+      !(await confirmar({ titulo: `Quitar compras del viaje ${viajeDestino.codigo}`, mensaje: `¿Quitar ${plural(elegidas.length, "compra", "compras")} del viaje ${viajeDestino.codigo}? Quedan sin viaje.`, confirmar: "Quitar del viaje" }))
+    )
+      return;
     const cuerpo: AsignarViaje = { viaje_id: quita ? null : viajeDestino.id, compras: elegidas.map((c) => ({ id: c.id, revision: c.revision })) };
     const r = await accion.ejecutar<RespuestaAsignarViajeApi>(() => asignarComprasViaje(viajeDestino.id, cuerpo));
     if (!r.ok) {
@@ -122,6 +128,7 @@ export function DialogoComprasViaje({
         conOrigen={modo.tipo !== "quitar"}
         vacio={quita ? "Este viaje no tiene compras." : "No hay compras sin viaje."}
       />
+      {dialogoConfirmar}
     </ModalFormulario>
   );
 }

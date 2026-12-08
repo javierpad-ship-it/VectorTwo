@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import type { Rol } from "@/lib/auth/roles";
 import { permisosAgrupadores } from "@/lib/compras/agrupadores/permisos";
 import type { EmbarqueDetalleApi } from "@/lib/compras/agrupadores/tipos-api";
@@ -33,6 +34,7 @@ export function BarraValidacion({
   onMensaje: (m: MensajeAgrupador | null) => void;
 }) {
   const accion = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const [validando, setValidando] = useState(false);
   const [conflicto, setConflicto] = useState<string | null>(null);
   const [verHistorial, setVerHistorial] = useState(false);
@@ -49,7 +51,7 @@ export function BarraValidacion({
 
   async function quitar() {
     if (!v) return;
-    if (!confirm(`¿Quitar la validación del embarque ${embarque.codigo}? Queda en el historial.`)) return;
+    if (!(await confirmar({ titulo: "Quitar la validación", mensaje: `¿Quitar la validación del embarque ${embarque.codigo}? Queda en el historial.`, confirmar: "Quitar validación" }))) return;
     setConflicto(null);
     onMensaje(null);
     const r = await accion.ejecutar(() => quitarValidacion(embarque.id, v.id));
@@ -147,6 +149,7 @@ export function BarraValidacion({
           }}
         />
       )}
+      {dialogoConfirmar}
     </Card>
   );
 }

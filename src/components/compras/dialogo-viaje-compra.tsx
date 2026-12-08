@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Select } from "@/components/ui/form";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import type { AsignarViaje } from "@/lib/compras/agrupadores/esquemas";
 import type { AvisoDetalleApi, OpcionViajeApi, RespuestaAsignarViajeApi } from "@/lib/compras/agrupadores/tipos-api";
 import { asignarComprasViaje, useAccion } from "@/lib/compras/agrupadores/use-agrupadores";
@@ -15,7 +16,7 @@ import { pideRelectura, textoErrorAccion } from "./agrupadores/vista-errores";
 /**
  * Cambiar el viaje de UNA compra desde su detalle (ficha 08b §4.5, «Viaje: 261101 · Feria Sur [Cambiar]»). Los tres roles pueden (decisión
  * 92), también con el viaje cerrado: la API responde con el aviso `viaje_cerrado` y se muestra; solo un viaje cancelado lo rechaza. La
- * compra lleva la revisión que se vio: si otra persona la cambió, `409 compra_cambio` y se relee. Quitar el viaje pide `confirm`. Los
+ * compra lleva la revisión que se vio: si otra persona la cambió, `409 compra_cambio` y se relee. Quitar el viaje pide confirmación (`useConfirmar`). Los
  * viajes abiertos van primero y los cerrados al final, marcados.
  */
 export function DialogoViajeCompra({
@@ -33,6 +34,7 @@ export function DialogoViajeCompra({
   onRecargar?: () => void | Promise<void>;
 }) {
   const accion = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const actual = compra.viaje?.id ?? "";
   const [viajeId, setViajeId] = useState(actual);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -57,7 +59,7 @@ export function DialogoViajeCompra({
 
   async function quitar() {
     if (!compra.viaje) return;
-    if (!confirm(`¿Quitar el viaje ${compra.viaje.codigo} de ${compra.numero}? Queda sin viaje; sus embarques y entregas no cambian.`)) return;
+    if (!(await confirmar({ titulo: "Quitar el viaje", mensaje: `¿Quitar el viaje ${compra.viaje.codigo} de ${compra.numero}? Queda sin viaje; sus embarques y entregas no cambian.`, confirmar: "Quitar el viaje" }))) return;
     await llamar(compra.viaje.id, { viaje_id: null, compras: [{ id: compra.id, revision: compra.revision }] }, `${compra.numero}: viaje ${compra.viaje.codigo} quitado.`);
   }
 
@@ -97,6 +99,7 @@ export function DialogoViajeCompra({
           </Button>
         </div>
       )}
+      {dialogoConfirmar}
     </ModalFormulario>
   );
 }
