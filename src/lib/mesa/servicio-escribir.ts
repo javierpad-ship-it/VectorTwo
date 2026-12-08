@@ -6,6 +6,7 @@ import { aplicarDecision, armarRegistro, contextoDeReparto, recalcularBaseSiguie
 import { aFilaModelo, payloadAnioDecision, type AnioDb, type FilaConAnios, type TiendaPyDb } from "@/lib/proyeccion/persistencia";
 import { cargarMatriz, contextoModelo, falla, kDe, listo, parametrosDe, sello, type Salida } from "@/lib/proyeccion/servicio-base";
 import { refrescarResumen } from "@/lib/proyeccion/servicio-edicion";
+import { registrarEvento, rolDeEvento } from "@/lib/proyeccion/viva";
 import { claveBaseDe, type DecisionPrevia, type FilaModelo, type OrigenDecision, type RegistroModelo } from "@/lib/proyeccion/tipos";
 import type { Json } from "@/lib/supabase/database.types";
 import { aplicarDecisionMesa, leerDeshechoPor, leerDeshechosDe, leerLineasLoteMesa, leerLoteMesa, leerLotesDeEscritura, respuestaDecisionMesa, type LineaLoteMesaDb, type LoteMesaCabeceraDb } from "./consultas";
@@ -384,11 +385,31 @@ export async function escribirTanda(cuerpo: EscribirCuerpo, actor: ActorMesa): P
     registros,
     tiendas: totales,
   };
-  const r = await aplicarDecisionMesa(db(), payload);
+  const conEv = await conEventoMesa(p, actor, "lote_mesa", cuerpo.lote_id, { anio: Y, laminas: lineas.length, registros: registros.length, tiendas: totales.length }, cuerpo.nota ?? null, payload);
+  if (conEv.respuesta) return conEv;
+  const r = await aplicarDecisionMesa(db(), conEv.data);
   if (r.error) return traducirFalla(r.error, actor.rol, "escribir");
   if (!r.data) return fallaInterna("escribir la mesa");
   if (r.data.repetido !== true) await refrescarResumen(db(), p, m7.data.catalogo.data?.catalogo);
   return listo({ status: r.data.repetido === true ? 200 : 201, resultado: r.data });
+}
+
+/**
+ * 07k (R8): el evento `lote_mesa` (o `deshacer`) de la viva justo antes de escribir, con el id del lote; `aplicar_decision_mesa` deja su id en cada
+ * registro y total de tienda que escribe (MD011 si no es de esta proyección, de ese tipo y de ese lote). En otra proyección no hay evento.
+ */
+async function conEventoMesa<T extends Record<string, unknown>>(
+  p: ProyeccionDb,
+  actor: ActorMesa,
+  tipo: "lote_mesa" | "deshacer",
+  loteId: string,
+  resumen: Record<string, unknown>,
+  nota: string | null,
+  payload: T
+): Promise<Salida<T & { evento_id?: string }>> {
+  const ev = await registrarEvento(db(), { proyeccionId: p.id, tipo, actor: { id: actor.id, nombre: actor.nombre, rol: rolDeEvento(actor.rol) }, resumen, nota, loteId }, p);
+  if (ev.respuesta) return falla(ev.respuesta);
+  return listo(ev.data ? { ...payload, evento_id: ev.data } : payload);
 }
 
 // ─── POST /api/mesa/lotes/[loteId]/deshacer ───
@@ -755,7 +776,9 @@ async function deshacerUnLote(lote: LoteMesaCabeceraDb, proyeccionId: string, re
     registros,
     tiendas: totales,
   };
-  const r = await aplicarDecisionMesa(d, payload);
+  const conEv = await conEventoMesa(p, actor, "deshacer", revId, { anio: Y, deshace_lote_id: loteId, registros: registros.length, tiendas: totales.length }, null, payload);
+  if (conEv.respuesta) return conEv;
+  const r = await aplicarDecisionMesa(d, conEv.data);
   if (r.error) return traducirFalla(r.error, actor.rol, "deshacer");
   if (!r.data) return fallaInterna("deshacer la escritura");
   if (r.data.repetido !== true) await refrescarResumen(d, p, m7.data.catalogo.data?.catalogo);

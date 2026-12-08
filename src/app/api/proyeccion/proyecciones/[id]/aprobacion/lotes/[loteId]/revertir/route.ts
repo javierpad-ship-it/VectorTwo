@@ -20,14 +20,14 @@ export const maxDuration = 60;
  * tenía cada registro que sigue sin decidir (`cambiada_despues` lo decidido después, `ya_revertida` lo ya restaurado).
  */
 export async function POST(request: NextRequest, { params }: Params) {
-  const { perfil, response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const s = await leerSegmentos(params, ["id", "loteId"], MENSAJE_LOTE_NO_ENCONTRADO);
   if (s.respuesta) return s.respuesta;
   const { datos, respuesta } = await leerCuerpo(request, revertirSchema);
   if (respuesta) return respuesta;
-  const r = await revertirLote(s.valores.id, s.valores.loteId, datos, { id: perfil.id, nombre: perfil.nombre });
+  const r = await revertirLote(s.valores.id, s.valores.loteId, datos, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data, r.data.simulado || r.data.repetido ? 200 : 201);
 }

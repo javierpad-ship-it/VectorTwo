@@ -44,6 +44,7 @@ export function aAprobacionApi(fila: FilaAprobacionSql, huellaActual: string | n
     invalidada: por !== null,
     invalidada_por: por,
     resumen: fila.resumen,
+    foto_id: fila.foto_id ?? null,
   };
 }
 

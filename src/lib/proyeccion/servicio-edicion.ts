@@ -48,6 +48,8 @@ import {
 import type { DecisionCuerpo, DecisionTiendaCuerpo } from "./esquemas";
 import { claveBaseDe, type DecisionIaApi, type DecisionLoteApi, type FilaModelo, type RegistroModelo, type RespuestaDecidirFilaApi, type ResumenProyeccion, type TiendaProyeccionApi } from "./tipos";
 import { esNotaMesa, notaTrasEdicionManual } from "./nota-mesa";
+import { registrarEvento, rolDeEvento, type TipoEvento } from "./viva";
+import { rechazoFoto } from "./viva-reglas";
 
 /**
  * Escrituras de las decisiones sobre una proyección en trabajo (Parte 1 y tiendas nuevas) y "aplicar curva nueva". Todas
@@ -74,9 +76,21 @@ const anioValido = (p: ProyeccionDb, anio: number) => anio === p.anio_en_curso |
 async function sigueEditable(d: Db, id: string): Promise<Salida<null>> {
   const r = await proyeccionOr404(d, id);
   if (r.respuesta) return falla(r.respuesta);
+  const foto = rechazoFoto(r.data);
+  if (foto) return fallaRegla(foto);
   const rechazo = motivoRechazoEdicion({ estado: estadoDe(r.data), calculandoDesde: r.data.calculando_desde, ahora: sello() });
   if (rechazo) return fallaRegla(rechazo);
   return listo(null);
+}
+
+/**
+ * 07k (R8): inserta el evento del acto y devuelve el actor con su `evento_id`, que cada registro y total de tienda escrito copia. Se llama justo
+ * antes de la primera escritura (después de validar). Sobre una foto o una archivada no inserta nada (la escritura se rechaza igual).
+ */
+async function conEvento(d: Db, p: ProyeccionDb, actor: Actor, tipo: TipoEvento, resumen: Record<string, unknown>): Promise<Salida<Actor>> {
+  const e = await registrarEvento(d, { proyeccionId: p.id, tipo, actor: { id: actor.id, nombre: actor.nombre, rol: rolDeEvento(actor.rol) }, resumen }, p);
+  if (e.respuesta) return falla(e.respuesta);
+  return listo({ ...actor, evento_id: e.data });
 }
 
 /**
@@ -104,7 +118,8 @@ async function guardarRegistros(d: Db, filas: readonly FilaModelo[], ids: Readon
           r,
           r.decidido_at === selloDecision ? actor.id : undefined,
           esElDeLaTraza ? traza.decision_ia_fila_id : undefined,
-          esElDeLaTraza ? traza.decision_lote_id : undefined
+          esElDeLaTraza ? traza.decision_lote_id : undefined,
+          actor.evento_id ?? undefined
         )
       );
     }
@@ -319,10 +334,25 @@ export async function decidirFila(
     decision_lote_id: soloCrecimiento ? undefined : null,
   };
 
+  // 07k (R8): el evento `decision` (o `ia`) va justo después de la última comprobación de que sigue editable y antes de la primera escritura.
+  const actorConEvento = () =>
+    conEvento(d, p, actor, opciones?.decision_ia_fila_id !== undefined ? "ia" : "decision", {
+      fila_id: filaId,
+      clave: modelo.clave,
+      anio,
+      decidido_antes: registro.decidido,
+      decidido_despues: registroDecidido?.decidido ?? null,
+      origen: registroDecidido?.origen ?? null,
+      solo_crecimiento: soloCrecimiento,
+    });
+
   if (modelo.tienda_id === null) {
     // Justo antes de la primera escritura: cuanto menos se lee entre esta comprobación y el guardado, menos crece la ventana con un cierre.
     const editable = await sigueEditable(d, id);
     if (editable.respuesta) return falla(editable.respuesta);
+    const conActo = await actorConEvento();
+    if (conActo.respuesta) return falla(conActo.respuesta);
+    actor = conActo.data;
     const w = await guardarDecisionBase(d, nuevo, objetivo, anio, Y, ahora, actor, traza);
     if (w.error) return fallaDb(w.error, "proyección: guardar la decisión");
     if (w.conflicto) return fallaMensaje(MENSAJE_CONFLICTO_REGISTROS, 409, "conflicto");
@@ -362,6 +392,9 @@ export async function decidirFila(
   // Justo antes de la primera escritura (ver arriba).
   const editable = await sigueEditable(d, id);
   if (editable.respuesta) return falla(editable.respuesta);
+  const conActo = await actorConEvento();
+  if (conActo.respuesta) return falla(conActo.respuesta);
+  actor = conActo.data;
   // Bloqueo optimista: el total nuevo es `D + Δ` sobre el `D` que se leyó; si otro PUT lo movió entretanto, el UPDATE condicional no toca
   // ninguna fila y se responde 409 SIN haber escrito la fila (el total se mueve ANTES de guardarla, así no queda nada a medias).
   if (mover && filaTienda) {
@@ -372,6 +405,7 @@ export async function decidirFila(
       decidido_at: ahora,
       decidido_por_id: actor.id,
       decidido_por_nombre: actor.nombre,
+      ...(actor.evento_id ? { evento_id: actor.evento_id } : {}),
     });
     if (bloqueo.error) return fallaDb(bloqueo.error, "proyección: mover el total de la tienda");
     if (!bloqueo.data) return fallaMensaje(MENSAJE_TIENDA_CAMBIO, 409, "conflicto");
@@ -523,6 +557,7 @@ async function propagarTienda(
       cambio.decidido_at = D2.decidido === null ? null : ahora;
       cambio.decidido_por_id = D2.decidido === null ? null : actor.id;
       cambio.decidido_por_nombre = D2.decidido === null ? null : actor.nombre;
+      if (actor.evento_id) cambio.evento_id = actor.evento_id;
     }
     const act = await actualizarTiendaProyeccion(d, t.id, cambio);
     if (act.error) return fallaGuardado(act.error, "proyección: guardar la tienda");
@@ -618,7 +653,9 @@ export async function decidirTienda(id: string, tiendaId: string, anio: number, 
   if (foto.respuesta) return falla(foto.respuesta);
   const ctx = contextoModelo(p, parametros, cat.data.catalogo, tiendasRows.data, filas.data.map((f) => aFilaModelo(f, k, Y)), foto.data);
 
-  const resultado = await propagarTienda(d, p, parametros, cat.data.catalogo, tiendasRows.data, ctx, tiendaId, anio, actor, ahora, {
+  const conActo = await conEvento(d, p, actor, "decision_tienda", { tienda_id: tiendaId, anio, decidido_antes: fila.decidido, decidido_despues: decidido, solo_rampa: soloRampa, rampa: cuerpo.rampa !== undefined });
+  if (conActo.respuesta) return falla(conActo.respuesta);
+  const resultado = await propagarTienda(d, p, parametros, cat.data.catalogo, tiendasRows.data, ctx, tiendaId, anio, conActo.data, ahora, {
     decidido,
     origen: soloRampa ? (fila.origen === "propuesta" ? "propuesta" : "manual") : cuerpo.origen,
     // 07j E2 (recheck de QA, H3): la misma regla que en los registros: decidir a mano un total movido por la mesa no conserva la nota «Mesa de
@@ -684,7 +721,7 @@ export async function decidirTienda(id: string, tiendaId: string, anio: number, 
  * I8. Copia `meses_propuestos` → `meses` y `curva_origen_propuesta` → `curva_origen_usada` en los registros indicados que tengan
  * `meses_propuestos`; devuelve cuántos. Sobre una cerrada es `409`: una cerrada nunca se vuelve a repartir.
  */
-export async function aplicarCurva(id: string, cuerpo: { fila_anio_ids?: string[]; gml_id?: string; anio?: number }): Promise<Salida<{ aplicadas: number }>> {
+export async function aplicarCurva(id: string, cuerpo: { fila_anio_ids?: string[]; gml_id?: string; anio?: number }, actor?: Actor): Promise<Salida<{ aplicadas: number }>> {
   const d = db();
   const pR = await proyeccionOr404(d, id);
   if (pR.respuesta) return falla(pR.respuesta);
@@ -723,6 +760,10 @@ export async function aplicarCurva(id: string, cuerpo: { fila_anio_ids?: string[
   if (lote.length > 0) {
     const editable = await sigueEditable(d, id);
     if (editable.respuesta) return falla(editable.respuesta);
+    if (actor) {
+      const ev = await conEvento(d, pR.data, actor, "aplicar_curva", { registros: lote.length, gml_id: cuerpo.gml_id ?? null, anio: cuerpo.anio ?? null });
+      if (ev.respuesta) return falla(ev.respuesta);
+    }
     const r = await upsertAnios(d, lote);
     if (r.error) return fallaDb(r.error, "proyección: aplicar la curva nueva");
     await refrescarResumen(d, pR.data);

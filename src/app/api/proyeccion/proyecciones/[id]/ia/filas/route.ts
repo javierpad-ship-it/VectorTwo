@@ -12,14 +12,14 @@ type Params = { params: Promise<{ id: string }> };
  * aparte (D15): con la IA apagada responde `409 ia_no_disponible` o `capacidad_apagada`.
  */
 export async function GET(request: NextRequest, { params }: Params) {
-  const { perfil, response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const { id, respuesta: respuestaId } = await idDeRuta(params, "Proyección no encontrada.");
   if (respuestaId) return respuestaId;
   const q = leerConsulta(request, filtroFilasIaSchema);
   if (q.respuesta) return q.respuesta;
-  const r = await leerFilasIa(id, q.datos, { id: perfil.id, nombre: perfil.nombre });
+  const r = await leerFilasIa(id, q.datos, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data);
 }

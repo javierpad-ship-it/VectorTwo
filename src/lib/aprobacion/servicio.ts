@@ -46,6 +46,7 @@ import {
   type Db,
   type Salida,
 } from "@/lib/proyeccion/servicio-base";
+import { registrarEvento, rolDeEvento } from "@/lib/proyeccion/viva";
 import type { FilaModelo, ResumenProyeccion, SobreBase } from "@/lib/proyeccion/tipos";
 import {
   aplicarLoteDb,
@@ -962,8 +963,23 @@ export async function respuestaGuardada(e: Escenario, lote: LoteDb, huella: stri
  * Escribe el lote con la función SQL, traduce sus errores, lee el lote guardado, rehace el resumen UNA vez (R20) y arma la respuesta con lo que de verdad se
  * escribió (los rechazos de SQL incluidos). `efecto`: el previsto de TypeScript.
  */
-async function escribirLote(a: { e: Escenario; payload: PayloadLote; ev: Evaluacion; huella: string; conCatalogo: boolean }): Promise<Salida<ResultadoLoteApi>> {
-  const { e, payload, ev } = a;
+async function escribirLote(a: { e: Escenario; payload: PayloadLote; ev: Evaluacion; huella: string; conCatalogo: boolean; actor: Actor }): Promise<Salida<ResultadoLoteApi>> {
+  const { e, ev } = a;
+  // 07k (R8): el evento del lote, justo antes de escribir; la función lo deja en cada registro. En una foto o una archivada no hay evento.
+  const evento = await registrarEvento(
+    e.d,
+    {
+      proyeccionId: e.p.id,
+      tipo: a.payload.lote.tipo === "revertir" ? "deshacer" : "lote_aprobacion",
+      actor: { id: a.actor.id, nombre: a.actor.nombre, rol: rolDeEvento(a.actor.rol) },
+      resumen: { tipo_lote: a.payload.lote.tipo, anio: a.payload.lote.anio, filas: ev.plan.filter((f) => f.resultado === "aplicada").length },
+      nota: a.payload.lote.nota ?? null,
+      loteId: a.payload.lote.id,
+    },
+    e.p
+  );
+  if (evento.respuesta) return falla(evento.respuesta);
+  const payload: PayloadLote = evento.data ? { ...a.payload, evento_id: evento.data } : a.payload;
   const r = await aplicarLoteDb(e.d, payload);
   if (r.error) return traducirErrorLote(r.error);
   const resp: RespuestaLoteDb | null = r.data;
@@ -1117,7 +1133,7 @@ export async function aplicarLote(id: string, cuerpo: LoteCuerpo, actor: Actor):
     perfil_id: actor.id,
     usuario_nombre: actor.nombre,
   };
-  return escribirLote({ e, payload: { lote: cabecera, grupos }, ev, huella: ev.huella, conCatalogo: cuerpo.anio === Y });
+  return escribirLote({ e, payload: { lote: cabecera, grupos }, ev, huella: ev.huella, conCatalogo: cuerpo.anio === Y, actor });
 }
 
 // ─── Revertir ───
@@ -1209,7 +1225,7 @@ async function revertirUnLote(e: Escenario, lote: LoteDb, o: ParametrosReversion
     perfil_id: actor.id,
     usuario_nombre: actor.nombre,
   };
-  return escribirLote({ e, payload: { lote: cabecera, grupos }, ev, huella: ev.huella, conCatalogo: lote.anio === Y });
+  return escribirLote({ e, payload: { lote: cabecera, grupos }, ev, huella: ev.huella, conCatalogo: lote.anio === Y, actor });
 }
 
 export async function revertirLote(id: string, loteId: string, cuerpo: RevertirCuerpo, actor: Actor): Promise<Salida<ResultadoLoteApi>> {

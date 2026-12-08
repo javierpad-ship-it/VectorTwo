@@ -471,8 +471,8 @@ describe("R-20: los posibles no cambian ninguna cifra firme", () => {
     expect(despues.posibles_por_mes.reduce((a, x) => a + x, 0)).toBe(0);
   });
 
-  it("VERSION_METODO_FLUJO subió a 6 (08h: la entrada guardada gana `compras[].etapa`)", () => {
-    expect(VERSION_METODO_FLUJO).toBe(6);
+  it("VERSION_METODO_FLUJO subió a 7 (6 = 07k: la demanda sale de la proyección viva y las filas llevan sellos; 7 = 08h: la entrada guardada gana `compras[].etapa`)", () => {
+    expect(VERSION_METODO_FLUJO).toBe(7);
   });
 });
 

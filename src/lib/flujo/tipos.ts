@@ -25,10 +25,12 @@ export const UMBRAL_CONCILIACION_PCT = 20;
 /**
  * Se suma a `huellaCalculoFlujo`: súbela si cambia la aritmética o la forma del resultado guardado del flujo. 4 = recepciones dirigidas (08e,
  * `pendientesPorEntrega` v4). 5 = llegadas posibles (08h T3b): el resultado gana `posibles` por fila y en los totales, las recepciones y lo
- * «sin fila» por parte, y la lectura de compras suma los borradores. Las cifras firmes no cambian (R-20). 6 = etapas de compra (08h):
- * `entrada.compras[].etapa` es nueva en la entrada guardada.
+ * «sin fila» por parte, y la lectura de compras suma los borradores. Las cifras firmes no cambian (R-20). 6 = proyección viva (07k §5.8): la demanda
+ * sale de la viva (o de su foto de referencia con un cálculo en curso) y el resultado gana `proyeccion` y, por fila, `cambio_vs_foto_u` y
+ * `sin_decidir`. 7 = etapas de compra (08h): `entrada.compras[].etapa` es nueva en la entrada guardada (las dos ramas subieron a 6 por su
+ * lado; al mezclar, 07k conserva el 6 y 08h toma el 7).
  */
-export const VERSION_METODO_FLUJO = 6;
+export const VERSION_METODO_FLUJO = 7;
 
 /**
  * Estados de compra cuyas entregas son LLEGADAS POSIBLES (08h §2.10, decisión 295): se ven en Compras › Flujo pero nunca suman a `S_m`, `C_m`,
@@ -79,6 +81,12 @@ type ConteoMaximo = [number, string | null];
 export type HuellaBaseJson = {
   cargas: { periodo: string; carga_id: string; publicada_at: string }[];
   cerradas: { id: string; anio_en_curso: number; updated_at: string }[];
+  /** 07k (0055): la viva (con su revisión y el estado del cálculo) y su foto de referencia de `k'`; `viva = null` antes del paso de los datos. */
+  proyeccion_compras: {
+    /** `updated_at` cubre los cambios de la fila de la viva que no mueven `revision` (nombre, `parametros.umbral_cola_larga`): sin él, la caché del Flujo quedaría con el origen y «Sin decidir» viejos. */
+    viva: { id: string; anio_en_curso: number; revision: number; updated_at: string | null; calculando: boolean; calculo_incompleto: boolean } | null;
+    foto_referencia: { id: string } | null;
+  };
   compras: { eventos: number; ultimo: string | null; revision: number; actualizada: string | null };
   parametros: string | null;
   repartos: { vigentes: number; ultima: string | null };

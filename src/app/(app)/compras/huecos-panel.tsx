@@ -14,6 +14,7 @@ import { Field, Select } from "@/components/ui/form";
 import { AvisoLlegadasVencidas } from "@/components/compras/aviso-llegadas";
 import { puedeCerrarLlegadas } from "@/components/compras/agrupadores/vista-agrupadores";
 import { AvisosFlujo } from "@/components/compras/avisos-flujo";
+import { BandasOrigenProyeccion, LineaOrigenProyeccion } from "@/components/compras/origen-proyeccion";
 import { mesLargo } from "@/components/compras/formato";
 import { TarjetaHueco } from "@/components/compras/tarjeta-hueco";
 import {
@@ -87,7 +88,13 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
             Qué filas necesitan compra, cuáles tienen de más y qué viene en camino. El estado es la peor señal de los próximos meses; el medidor es el IMI (meses de inventario) al
             cierre del último mes publicado, con el rango objetivo marcado. El sistema propone y avisa: tú decides qué hueco atacar.
           </p>
-          {datos && (
+          {datos && datos.proyeccion && (
+            // 07k §4.4: la línea de origen de la demanda; el enlace a Proyección, solo para quien la puede abrir.
+            <LineaOrigenProyeccion origen={datos.proyeccion} planifica={veTodo(rol)}>
+              {` · stock de ${mesLargo(datos.k_prima)} · IMI objetivo ${datos.parametros.imi_min}–${datos.parametros.imi_max}`}
+            </LineaOrigenProyeccion>
+          )}
+          {datos && !datos.proyeccion && (
             <p className="mt-1 text-xs text-tinta-suave">
               Datos hasta {mesLargo(datos.k_prima)} · proyección cerrada «{datos.cerrada.nombre}» · IMI objetivo {datos.parametros.imi_min}–{datos.parametros.imi_max}
             </p>
@@ -118,6 +125,7 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
         </Alert>
       )}
 
+      {datos?.proyeccion && <BandasOrigenProyeccion origen={datos.proyeccion} planifica={veTodo(rol)} />}
       {datos && <AvisosFlujo datos={datos} enlaceProyeccion={veTodo(rol)} />}
       {/* 08e §5.1: llegadas vencidas sin cerrar ni reprogramar (admin y planner); reemplaza al aviso «Por confirmar». */}
       {puedeCerrarLlegadas(rol) && <AvisoLlegadasVencidas />}
@@ -214,7 +222,7 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
               <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {mostradas.map((t) => (
                   <li key={t.clave}>
-                    <TarjetaHueco tarjeta={t} imiMin={huecos.datos!.datos.parametros.imi_min} imiMax={huecos.datos!.datos.parametros.imi_max} periodos={huecos.datos!.datos.periodos} meses={meses} kPrima={huecos.datos!.datos.k_prima} />
+                    <TarjetaHueco tarjeta={t} imiMin={huecos.datos!.datos.parametros.imi_min} imiMax={huecos.datos!.datos.parametros.imi_max} periodos={huecos.datos!.datos.periodos} meses={meses} kPrima={huecos.datos!.datos.k_prima} fotoReferencia={huecos.datos!.datos.proyeccion?.foto_referencia ?? null} fuente={huecos.datos!.datos.proyeccion?.fuente ?? null} />
                   </li>
                 ))}
               </ul>

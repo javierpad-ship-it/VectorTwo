@@ -1,3 +1,4 @@
+import type { OrigenProyeccionFlujoApi } from "@/lib/proyeccion/tipos-viva";
 /**
  * Contrato JSON del flujo de M8 (docs/modulos/08-flujo-y-compras.md, §0.5, §0.6, §0.9, §0.10 y sección 7; `0.13.0`). ARCHIVO
  * AUTOCONTENIDO: lo importa también la pantalla, así que no importa de `@supabase/*` ni de módulos de servidor (solo tipos de
@@ -273,6 +274,10 @@ export type FilaFlujoApi = {
   subflujos_resumen: { marca: string; senal: Senal; imi_k: number | null; rango: [number, number] }[];
   resumen: ResumenFilaApi;
   avisos: AvisoFila[];
+  /** 07k §3.3: Δ de la demanda del horizonte frente a la foto de referencia de la viva (0 si no cambió o no hay foto). */
+  cambio_vs_foto_u?: number;
+  /** 07k §3.3: su registro base vigente es una propuesta que hoy bloquearía el cierre («Sin decidir»). */
+  sin_decidir?: boolean;
 };
 
 /**
@@ -542,6 +547,10 @@ export type TarjetaHuecoApi = {
   resumen: ResumenTarjetaApi;
   detalle: DetalleTarjetaApi;
   subflujos_resumen?: FilaFlujoApi["subflujos_resumen"];
+  /** 07k §3.3: solo si no es 0 (Δ de la demanda del horizonte frente a la foto de referencia). */
+  cambio_vs_foto_u?: number;
+  /** 07k §3.3: solo si es `true`. */
+  sin_decidir?: true;
 };
 
 /** Una agrupación de marca del catálogo de Huecos (el id sirve para el enlace a la fila). */
@@ -622,6 +631,9 @@ export type ParametrosFlujoCuerpo = Omit<ParametrosFlujoApi, "usuario_nombre" | 
 // ─── Lista de flujo ───
 
 export type DatosFlujoApi = {
+  /** 07k §3.3: la proyección de la que sale la demanda (la viva, su foto con un cálculo en curso o, antes del paso, la cerrada). */
+  proyeccion: OrigenProyeccionFlujoApi;
+  /** La proyección leída (nombre heredado de antes de 07k; con viva es la viva o su foto). */
   cerrada: { id: string; nombre: string; hasta_periodo: Mes; anio_en_curso: number; version_metodo: number; periodo_referencia: { desde: Mes; hasta: Mes } | null };
   /** `hasta_periodo` de la cerrada. */
   k: Mes;
@@ -705,10 +717,10 @@ export type FiltrosConciliacion = Omit<FiltrosFlujo, "solo" | "meses" | "agrupac
 
 // ─── Errores ───
 
-export type CodigoErrorFlujo = "sin_cerrada" | "sin_mes" | "sugerencia_vencida" | "tipo_no_disponible" | "fila_no_encontrada";
+export type CodigoErrorFlujo = "sin_proyeccion" | "sin_mes" | "sugerencia_vencida" | "tipo_no_disponible" | "fila_no_encontrada";
 
 export const ESTADO_HTTP_ERROR_FLUJO: Record<CodigoErrorFlujo, number> = {
-  sin_cerrada: 404,
+  sin_proyeccion: 404,
   sin_mes: 404,
   sugerencia_vencida: 409,
   tipo_no_disponible: 409,
@@ -716,7 +728,8 @@ export const ESTADO_HTTP_ERROR_FLUJO: Record<CodigoErrorFlujo, number> = {
 };
 
 export const MENSAJE_ERROR_FLUJO: Record<CodigoErrorFlujo, string> = {
-  sin_cerrada: "Todavía no hay una proyección cerrada que alimente el flujo. Cierra una en Proyección.",
+  // Neutro (vale con viva y antes del paso); el servicio del Flujo manda el texto preciso con `mensajeSinProyeccion`.
+  sin_proyeccion: "No hay una proyección que alimente el flujo para estos meses. Revísalo en Proyección.",
   sin_mes: "Ese mes no está publicado en Venta y stock.",
   sugerencia_vencida: "La conciliación cambió: recarga.",
   tipo_no_disponible: "Esta sugerencia es de un lote que toca varias filas: confirma el ingreso desde la compra.",

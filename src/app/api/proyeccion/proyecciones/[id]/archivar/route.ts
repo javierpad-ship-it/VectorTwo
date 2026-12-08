@@ -10,6 +10,9 @@ type Params = { params: Promise<{ id: string }> };
  * Archiva una proyección en trabajo o cerrada (`requirePlanner`, `POST`): queda de solo lectura. Cuerpo opcional
  * `{ confirmar_sin_cerrada?: boolean }`: archivar la cerrada de un año deja a Presupuesto (M8) sin proyección, así que sin
  * `true` responde `409 ultima_cerrada` con el aviso.
+ *
+ * 07k §3.2 (R7) · decisión de construcción: 410 solo con viva. Con la proyección viva responde `410 retirada` (archivar la viva la dejaría como
+ * una archivada sin foto y Compras se quedaría sin proyección); antes del paso a la viva archiva como siempre. La regla vive en `archivarProyeccion`.
  */
 export async function POST(request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();

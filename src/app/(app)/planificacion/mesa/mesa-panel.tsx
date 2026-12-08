@@ -530,7 +530,7 @@ export function MesaPanel() {
       {o && filtros.pestana === "corridas" && <PestanaCorridas opciones={o} ocupado={accionCorrida.ocupado} onRecalcular={(p) => void recalcular(p)} />}
 
       {o && filtros.pestana === "mesa" && m && (
-        <BarraEscritura proyeccion={destino} aprobadasSinEscribir={aprobadasSinEscribir} onEscribirTodas={() => setEscribir({ tipo: "pendientes" })} onHistorial={() => setHistorial(true)} />
+        <BarraEscritura proyeccion={destino} anio={anio} aprobadasSinEscribir={aprobadasSinEscribir} onEscribirTodas={() => setEscribir({ tipo: "pendientes" })} onHistorial={() => setHistorial(true)} />
       )}
 
       {o && filtros.pestana === "mesa" && (

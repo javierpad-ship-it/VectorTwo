@@ -37,6 +37,7 @@ import {
   leerTiendasProyeccion,
   leerVentaTanda,
   listarProyeccionesDb,
+  marcarCalculoIncompleto,
   soltarCalculo,
   tomarCalculo,
   upsertAnios,
@@ -126,6 +127,8 @@ import {
 } from "./servicio-base";
 import type { CrearProyeccionCuerpo, EditarProyeccionCuerpo } from "./esquemas";
 import { tendenciaUltimoAnioPct } from "./tendencia";
+import { ACTOR_SISTEMA, asegurarFotoReferencia, leerViva, proyeccionDeCompras, registrarEvento, rolDeEvento } from "./viva";
+import { conSellosDeViva, MENSAJES_VIVA, rechazoAvanzarCorte, rechazoFoto, type FuenteCompras, type MotivoFoto } from "./viva-reglas";
 import { filtrarUniverso } from "./universo";
 import {
   FORMULA_FACTOR_RELATIVO,
@@ -486,6 +489,12 @@ function errorConCodigoExtra(mensaje: string, status: number, codigo: string, ex
 
 export async function crearProyeccion(cuerpo: CrearProyeccionCuerpo, actor: Actor): Promise<Salida<ProyeccionApi>> {
   const d = db();
+  // 07k (§3.2): con una proyección viva no se crea otra (la viva es la única que se trabaja; un momento se conserva con una foto).
+  const viva = await leerViva(d);
+  if (viva.respuesta) return falla(viva.respuesta);
+  if (viva.data) return fallaMensaje(MENSAJES_VIVA.una_sola_viva, 409, "una_sola_viva");
+  // Sin viva (modo de transición, antes del paso) se crea como siempre, SIN marcarla viva: la viva solo nace del paso (`pasar_a_proyeccion_viva`),
+  // que es una acción del dueño y nunca un efecto lateral de crear.
   // Antes de leer nada pesado: si ya hay un cálculo en el sistema, no se empieza otro.
   const libre = await rechazoCalculoSimultaneo(d, null);
   if (libre.respuesta) return falla(libre.respuesta);
@@ -565,6 +574,8 @@ export async function editarProyeccion(id: string, cuerpo: EditarProyeccionCuerp
   const pR = await proyeccionOr404(d, id);
   if (pR.respuesta) return falla(pR.respuesta);
   const p = pR.data;
+  const foto = rechazoFoto(p);
+  if (foto) return fallaRegla(foto);
   const rechazo = motivoRechazoEdicion({ estado: p.estado === "cerrada" ? "cerrada" : p.estado === "archivada" ? "archivada" : "en_trabajo", calculandoDesde: p.calculando_desde, ahora: sello() });
   if (rechazo) return fallaRegla(rechazo);
 
@@ -647,6 +658,18 @@ export async function editarProyeccion(id: string, cuerpo: EditarProyeccionCuerp
   const r = await cambiarEstadoProyeccion(d, id, "en_trabajo", cambio, { sinCalculoDesde: limiteCalculoVivo(sello()), updatedAt: p.updated_at });
   if (r.error) return fallaDb(r.error, "proyección: editar");
   if (!r.data) return fallaMensaje("La proyección cambió mientras se editaba (se cerró o empezó a calcularse). Vuelve a cargar.", 409, "estado_cambiado");
+  // 07k (§3.2): el evento `parametros` (nombre, nota, «datos hasta» o parámetros), después de escribir: no lleva `evento_id` en ningún registro.
+  const ev = await registrarEvento(
+    d,
+    {
+      proyeccionId: id,
+      tipo: "parametros",
+      actor: { id: actor.id, nombre: actor.nombre, rol: rolDeEvento(actor.rol) },
+      resumen: { campos: Object.keys(cambio), hasta_antes: p.hasta_periodo.slice(0, 7), hasta_despues: cuerpo.hasta_periodo ?? p.hasta_periodo.slice(0, 7), recalcular },
+    },
+    r.data
+  );
+  if (ev.respuesta) return falla(ev.respuesta);
   return leerProyeccion(id);
 }
 
@@ -655,6 +678,8 @@ export async function eliminarProyeccion(id: string): Promise<Salida<{ id: strin
   const pR = await proyeccionOr404(d, id);
   if (pR.respuesta) return falla(pR.respuesta);
   const p = pR.data;
+  // 07k (R7): ni la viva ni las fotos se eliminan.
+  if (p.es_viva || p.foto_motivo) return fallaMensaje(MENSAJES_VIVA.no_se_elimina, 409, "no_se_elimina");
   const estado = p.estado === "cerrada" ? "cerrada" : p.estado === "archivada" ? "archivada" : "en_trabajo";
   if (estado === "en_trabajo" && calculoEnCurso(p.calculando_desde, sello())) return fallaMensaje(MENSAJE_CALCULO_EN_CURSO_PROYECCION, 409, "calculo_en_curso");
   // ¿Alguna decisión? (registros decididos o total decidido de una tienda).
@@ -676,19 +701,107 @@ export async function eliminarProyeccion(id: string): Promise<Salida<{ id: strin
 
 // ─── Calcular ───
 
-export async function calcularServicio(id: string): Promise<Salida<ProyeccionApi>> {
+export async function calcularServicio(id: string, actor?: Actor): Promise<Salida<ProyeccionApi>> {
   const d = db();
   const pR = await proyeccionOr404(d, id);
   if (pR.respuesta) return falla(pR.respuesta);
   const p = pR.data;
+  const foto = rechazoFoto(p);
+  if (foto) return fallaRegla(foto);
   if (p.estado === "cerrada") return fallaMensaje("La proyección está cerrada: es solo lectura. Cópiala para seguir trabajando.", 409, "cerrada");
   if (p.estado === "archivada") return fallaMensaje("La proyección está archivada: es solo lectura.", 409, "archivada");
   if (calculoEnCurso(p.calculando_desde, sello())) return fallaMensaje(MENSAJE_CALCULO_EN_CURSO_PROYECCION, 409, "calculo_en_curso");
   const libre = await rechazoCalculoSimultaneo(d, p.id);
   if (libre.respuesta) return falla(libre.respuesta);
+  const previa = await fotoAntesDeCalcular(d, p, actor);
+  if (previa.respuesta) return falla(previa.respuesta);
   const ctxR = await cargarContextoCalculo(d);
   if (ctxR.respuesta) return falla(ctxR.respuesta);
-  return ejecutarCalculo(d, p, ctxR.data, { previasDe: null });
+  const r = await ejecutarCalculo(d, p, ctxR.data, { previasDe: null });
+  if (r.respuesta || !p.es_viva) return r;
+  return conEventoDeCalculo(d, p, r.data, "recalcular", actor);
+}
+
+/**
+ * 07k (R11): en la viva, la foto de referencia de `k'` ANTES de tomar el candado (la guardia no la toma mientras se calcula). Si no se puede porque
+ * el cálculo anterior quedó incompleto (`409 calculo_en_curso`), se sigue sin ella: el cálculo es justamente lo que lo repara.
+ */
+async function fotoAntesDeCalcular(d: Db, p: ProyeccionDb, actor: Actor | undefined): Promise<Salida<null>> {
+  if (!p.es_viva) return listo(null);
+  const f = await asegurarFotoReferencia(d, actor ? { id: actor.id, nombre: actor.nombre, rol: rolDeEvento(actor.rol) } : null);
+  if (f.respuesta && f.respuesta.status !== 409) return falla(f.respuesta);
+  return listo(null);
+}
+
+/** Δ u por año y bloque entre dos `resumen.totales` (para el evento de un recálculo o de un avance del corte). */
+function deltaDeTotales(antes: unknown, despues: unknown): Record<string, Record<string, number>> {
+  const t = (r: unknown): Record<string, Record<string, number>> => {
+    const x = r !== null && typeof r === "object" ? (r as { totales?: unknown }).totales : null;
+    return x !== null && typeof x === "object" ? (x as Record<string, Record<string, number>>) : {};
+  };
+  const a = t(antes);
+  const b = t(despues);
+  const salida: Record<string, Record<string, number>> = {};
+  for (const anio of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const fila: Record<string, number> = {};
+    for (const bloque of new Set([...Object.keys(a[anio] ?? {}), ...Object.keys(b[anio] ?? {})])) {
+      fila[bloque] = Math.round(Number(b[anio]?.[bloque] ?? 0) - Number(a[anio]?.[bloque] ?? 0));
+    }
+    salida[anio] = fila;
+  }
+  return salida;
+}
+
+/** El evento de un cálculo de la viva (`recalcular` o `avanzar_corte`), con el corte antes y después y el Δ por año y bloque. */
+async function conEventoDeCalculo(d: Db, antes: ProyeccionDb, despues: ProyeccionApi, tipo: "recalcular" | "avanzar_corte", actor: Actor | undefined): Promise<Salida<ProyeccionApi>> {
+  const ev = await registrarEvento(d, {
+    proyeccionId: antes.id,
+    tipo,
+    actor: actor ? { id: actor.id, nombre: actor.nombre, rol: rolDeEvento(actor.rol) } : ACTOR_SISTEMA,
+    resumen: { hasta_antes: antes.hasta_periodo.slice(0, 7), hasta_despues: despues.hasta_periodo, delta_por_anio_y_bloque: deltaDeTotales(antes.resumen, despues.resumen) },
+  });
+  if (ev.respuesta) return falla(ev.respuesta);
+  return listo(despues);
+}
+
+// ─── Avanzar el corte (07k §5.3, decisión 342) ───
+
+/**
+ * `POST …/[id]/avanzar-corte`: «Actualizar con la venta hasta *m*». Solo la viva. Pide antes la foto de referencia (R11) y recalcula con el corte
+ * nuevo (por defecto `k'`): los meses pasan a reales, lo no decidido recalcula su propuesta y lo decidido no cambia (R9). Evento `avanzar_corte`.
+ * `409 no_es_viva`, `409 ya_al_dia`, `409 calculo_en_curso`, `409 hasta_periodo_sin_cargar`, `409 prerrequisitos`, `409 datos_cambiaron`.
+ *
+ * El corte se mueve TODO O NADA: `hasta_periodo` NO se escribe antes del cálculo (como hacía el `PATCH` previo) sino en el MISMO `update` final que
+ * guarda el resumen y apaga `calculo_incompleto` (`guardarResultadoCalculo`). Así:
+ *   - si el cálculo se retira antes de escribir (prerrequisitos, otro cálculo, la proyección cambió), la viva queda exactamente como estaba: corte,
+ *     parámetros y bandera (no hay `recalculo_pendiente` ni corte movido con los números del corte anterior);
+ *   - si falla después de empezar a escribir, `calculo_incompleto` queda encendida (Compras lee la foto de referencia) y el corte sigue en el
+ *     anterior: «Recalcular» la repara con ese corte y «Avanzar el corte» se puede reintentar.
+ * El bloqueo optimista que antes daba el `update` condicional del `PATCH` lo da ahora el candado: se toma solo si `updated_at` sigue siendo el leído
+ * (`tomarCalculo` con `updatedAtLeido`); si no, `409 datos_cambiaron`. La foto previa se copia a otra fila y no mueve el `updated_at` de la viva.
+ */
+export async function avanzarCorte(id: string, cuerpo: { hasta_periodo?: string }, actor: Actor): Promise<Salida<ProyeccionApi>> {
+  const d = db();
+  const pR = await proyeccionOr404(d, id);
+  if (pR.respuesta) return falla(pR.respuesta);
+  const p = pR.data;
+  const foto = rechazoFoto(p);
+  if (foto) return fallaRegla(foto);
+  if (calculoEnCurso(p.calculando_desde, sello())) return fallaMensaje(MENSAJE_CALCULO_EN_CURSO_PROYECCION, 409, "calculo_en_curso");
+  const ctxR = await cargarContextoCalculo(d);
+  if (ctxR.respuesta) return falla(ctxR.respuesta);
+  const ctx = ctxR.data;
+  const rechazo = rechazoAvanzarCorte({ esViva: p.es_viva === true && p.estado === "en_trabajo", hastaActual: p.hasta_periodo, hastaPedido: cuerpo.hasta_periodo ?? null, kPrima: ctx.hastaDefecto, anioEnCurso: p.anio_en_curso });
+  if (rechazo) return fallaRegla(rechazo);
+  const hasta = cuerpo.hasta_periodo ?? (ctx.hastaDefecto as string);
+  if (!(hasta in ctx.cargas)) return fallaMensaje(`El mes ${hasta} no está publicado en Venta y stock.`, 409, "hasta_periodo_sin_cargar");
+  const libre = await rechazoCalculoSimultaneo(d, p.id);
+  if (libre.respuesta) return falla(libre.respuesta);
+  const previa = await fotoAntesDeCalcular(d, p, actor);
+  if (previa.respuesta) return falla(previa.respuesta);
+  const r = await ejecutarCalculo(d, p, ctx, { previasDe: null, corte: { hasta: periodoADate(hasta), updatedAtLeido: p.updated_at } });
+  if (r.respuesta) return r;
+  return conEventoDeCalculo(d, p, r.data, "avanzar_corte", actor);
 }
 
 /** Quién entra al detalle de `por_tienda`: nuevas y cierres, referentes, las que salen de `M(Y+1)` y, sin referente, las de las mismas. */
@@ -746,8 +859,11 @@ async function leerPlanAnterior(d: Db, anio: number): Promise<Salida<PlanAnterio
   return listo({ nombre: cerrada.data.nombre, totales });
 }
 
-/** `previasDe`: proyección de la que se copian las decisiones (al crear con `copiar_de`). */
-type OpcionesCalculo = { previasDe: ProyeccionDb | null };
+/**
+ * `previasDe`: proyección de la que se copian las decisiones (al crear con `copiar_de`). `corte` (solo «Avanzar el corte»): el `hasta_periodo` con
+ * que se calcula, que se escribe recién en el guardado final (todo o nada), y el `updated_at` leído, que el candado exige.
+ */
+type OpcionesCalculo = { previasDe: ProyeccionDb | null; corte?: { hasta: string; updatedAtLeido: string } };
 type Autores = ReturnType<typeof autoresDecisionDe>;
 
 /**
@@ -768,6 +884,10 @@ export async function rechazoCalculoSimultaneo(d: Db, exceptoId: string | null):
  * Pone `calculando_desde`, comprueba que nadie más calcula, lee la venta por tandas, calcula, guarda (sin tocar las decisiones)
  * y libera. Si algo falla libera el candado y responde con el motivo; nada de lo escrito se deshace (sin transacción: repetir
  * el cálculo lo repara). Si dos instancias toman el candado a la vez, sigue la más antigua y la otra se retira (409).
+ *
+ * 07k (R11): `calculo_incompleto` se enciende recién antes de la primera escritura (`marcarCalculoIncompleto`, en `calcularYGuardar`) y solo la
+ * apaga el guardado final. Toda salida anterior (candado tomado por otro, otro cálculo que pasa antes, mes sin cargar, prerrequisitos, lectura de
+ * venta fallida) no escribe nada y deja la bandera como estaba: no bloquea las fotos, la aprobación de M14 ni las revisiones de 07i.
  */
 export async function ejecutarCalculo(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo, o: OpcionesCalculo): Promise<Salida<ProyeccionApi>> {
   const ahora = sello();
@@ -776,10 +896,12 @@ export async function ejecutarCalculo(d: Db, proy: ProyeccionDb, ctx: ContextoCa
   calculoLocal = true;
   let valorTomado: string | null = null;
   try {
-    const t = await tomarCalculo(d, proy.id, proy.calculando_desde, ahora);
+    const t = await tomarCalculo(d, proy.id, proy.calculando_desde, ahora, o.corte?.updatedAtLeido);
     if (t.error) return fallaDb(t.error, "proyección: iniciar cálculo");
+    if (!t.data && o.corte) return fallaMensaje("La proyección cambió mientras se preparaba el avance (otra persona la editó o empezó a calcularla). Vuelve a cargar.", 409, "datos_cambiaron");
     if (!t.data) return fallaMensaje(MENSAJE_CALCULO_EN_CURSO_PROYECCION, 409, "calculo_en_curso");
-    const tomado = { data: t.data };
+    // «Avanzar el corte»: se calcula con el corte nuevo, que la base recibe recién en el guardado final (todo o nada).
+    const tomado = { data: o.corte ? { ...t.data, hasta_periodo: o.corte.hasta } : t.data };
     valorTomado = t.data.calculando_desde ?? ahora;
 
     const otros = await leerCalculosActivos(d, proy.id, limiteCalculoVivo(ahora));
@@ -903,10 +1025,11 @@ async function calcularYGuardar(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo,
   });
 
   // ── Guardar: filas, registros por año y tiendas; nunca las decisiones ──
-  // Antes de escribir: la proyección debe seguir en trabajo y con el candado que se tomó (si se cerró, archivó o eliminó, se aborta).
-  const vigente = await leerProyeccionDb(d, proy.id);
-  if (vigente.error) return fallaDb(vigente.error, "proyección: comprobar estado");
-  if (!vigente.data || vigente.data.estado !== "en_trabajo" || !vigente.data.calculando_desde || Date.parse(vigente.data.calculando_desde) !== Date.parse(valorTomado)) return cambioDuranteCalculo();
+  // Antes de escribir: la proyección debe seguir en trabajo y con el candado que se tomó (si se cerró, archivó o eliminó, se aborta). La misma
+  // escritura condicional enciende `calculo_incompleto` (07k, R11): desde aquí lo guardado puede quedar a medias y el Flujo lee la foto de referencia.
+  const marcada = await marcarCalculoIncompleto(d, proy.id, valorTomado);
+  if (marcada.error) return fallaDb(marcada.error, "proyección: comprobar estado");
+  if (!marcada.data) return cambioDuranteCalculo();
   const guardado = await guardarCalculo(d, proy.id, salida, propias.data, tiendasPropias.data, !!o.previasDe, trazasIa, autores);
   if (guardado.respuesta) return falla(guardado.respuesta);
   // 0.12.1: la foto de lo aplicado (`proyeccion_crecimientos`) se reescribe con los GM vigentes que usó este cálculo. Dentro del mismo candado; si falla, el
@@ -947,6 +1070,10 @@ async function calcularYGuardar(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo,
     resumen: resumen as unknown as TablesInsert<"proyecciones">["resumen"],
     calculado_at: ahora,
     calculando_desde: null,
+    // 07k (R11): solo un cálculo que termina bien apaga `calculo_incompleto`.
+    calculo_incompleto: false,
+    // «Avanzar el corte»: el corte nuevo se escribe aquí, con el resultado que se calculó con él (todo o nada).
+    ...(o.corte ? { hasta_periodo: o.corte.hasta } : {}),
     // M12: con qué configuración de 02b se calculó (`config_cambiada` si cambia después).
     huella_flujo: ctx.huellaFlujo,
   });
@@ -1046,6 +1173,17 @@ async function guardarCalculo(
 /** 07j E2 (§5.7 «Efectos en M7»): aviso de Cerrar y Archivar «N láminas aprobadas no están escritas en esta proyección». Aviso, nunca bloqueo. */
 export type AvisoMesaProyeccion = { laminas_sin_escribir: number; mensaje: string } | null;
 
+/**
+ * 07k §3.2 (R7) · decisión de construcción: 410 solo con viva. Cerrar y archivar responden `410 retirada` SOLO cuando existe la proyección viva
+ * (la ficha lo justifica con «Compras se quedaría sin proyección», que solo vale con viva). Antes del paso a la viva (que espera el «sí» de
+ * Javier) funcionan como siempre: E1 tiene que dejar todo igual hasta el paso. `null` = no hay viva y se sigue con la regla de siempre.
+ */
+async function retiradaSiHayViva(d: Db): Promise<Salida<never> | null> {
+  const viva = await leerViva(d);
+  if (viva.respuesta) return falla(viva.respuesta);
+  return viva.data ? fallaMensaje(MENSAJES_VIVA.retirada, 410, "retirada") : null;
+}
+
 export async function cerrarProyeccion(
   id: string,
   nota: string | null | undefined,
@@ -1053,6 +1191,9 @@ export async function cerrarProyeccion(
   actor: Actor
 ): Promise<Salida<ProyeccionApi & { archivada_id: string | null; aviso_mesa: AvisoMesaProyeccion }>> {
   const d = db();
+  // Decisión de construcción: 410 solo con viva (antes del paso, se cierra como siempre).
+  const retirada = await retiradaSiHayViva(d);
+  if (retirada) return retirada;
   const pR = await proyeccionOr404(d, id);
   if (pR.respuesta) return falla(pR.respuesta);
   const p = pR.data;
@@ -1280,6 +1421,9 @@ async function pendientesDeCierre(d: Db, p: ProyeccionDb, umbralColaLarga: numbe
 /** Archivar la `cerrada` de un año deja a M8 sin proyección: exige `confirmar_sin_cerrada` (si no, `409 ultima_cerrada`). */
 export async function archivarProyeccion(id: string, confirmarSinCerrada = false): Promise<Salida<ProyeccionApi & { aviso_mesa: AvisoMesaProyeccion }>> {
   const d = db();
+  // Decisión de construcción: 410 solo con viva (archivar la viva la dejaría sin foto y a Compras sin proyección; antes del paso, como siempre).
+  const retirada = await retiradaSiHayViva(d);
+  if (retirada) return retirada;
   const pR = await proyeccionOr404(d, id);
   if (pR.respuesta) return falla(pR.respuesta);
   if (pR.data.estado === "archivada") return fallaMensaje("La proyección ya está archivada.", 409, "archivada");
@@ -1437,15 +1581,16 @@ export async function sincronizarFactores(): Promise<Salida<FactorApi[]>> {
 // ─── Contrato de M8: GET /api/proyeccion/cerrada ───
 
 /**
- * `leerProyeccionCerrada(anio)`: la `cerrada` más reciente que cubra el año — primero la de `anio_en_curso = anio`; si no hay,
- * la de `anio − 1` (su año siguiente es `anio`). `404 sin_cerrada` si ninguna. M8 nunca recalcula ni reparte: esto es lo
- * guardado. Devuelve las filas del año pedido por género · mundo · línea · equivalencia · agrupación de marca · bloque · tienda.
+ * `leerProyeccionCerrada(anio)`: la proyección que lee Compras para el año (07k §3.1, `proyeccionDeCompras`): la viva (o su foto de referencia con
+ * un cálculo en curso o incompleto) o, sin viva, la cerrada que cubre el año. `404 sin_proyeccion` si ninguna. Mismo nombre y contrato (M12) más
+ * `fuente`. M8 nunca recalcula ni reparte: esto es lo guardado. Devuelve las filas del año pedido por género · mundo · línea · equivalencia ·
+ * agrupación de marca · bloque · tienda.
  */
-export async function leerProyeccionCerrada(anio: number): Promise<Salida<RespuestaCerradaApi>> {
+export async function leerProyeccionCerrada(anio: number): Promise<Salida<RespuestaCerradaApi & { fuente: FuenteCompras }>> {
   const d = db();
-  const c = await buscarCerrada(d, anio);
+  const c = await proyeccionDeCompras(d, anio);
   if (c.respuesta) return falla(c.respuesta);
-  const { cerrada, cubre } = c.data;
+  const { proyeccion: cerrada, cubre, fuente } = c.data;
 
   const catalogo = await cargarContextoCatalogo(d);
   if (catalogo.respuesta) return falla(catalogo.respuesta);
@@ -1460,14 +1605,16 @@ export async function leerProyeccionCerrada(anio: number): Promise<Salida<Respue
     proyeccion: aProyeccionApi(cerrada, [], sello()),
     anio_pedido: anio,
     cubre,
+    fuente,
     bloques: parametros.bloques,
     filas: armarFilasCerradas(planas, [anio]),
   });
 }
 
 /**
- * Lo que M8 lee de la cerrada en UNA sola pasada (ficha 08, §0.2 #1): las filas de todos los años que necesita el horizonte, la huella
- * de la configuración de marcas con que se cerró (`proyecciones.huella_flujo`) y el periodo de referencia de las participaciones.
+ * Lo que M8 lee de la proyección de Compras en UNA sola pasada (ficha 08, §0.2 #1; 07k §3.3): las filas de todos los años que necesita el
+ * horizonte, la huella de la configuración de marcas con que se calculó (`proyecciones.huella_flujo`), el periodo de referencia de las
+ * participaciones y, desde 07k, de dónde sale (`fuente`), la revisión de la viva y su foto de referencia (para los sellos del Flujo).
  */
 export type CerradaParaFlujo = {
   proyeccion: ProyeccionApi;
@@ -1481,30 +1628,71 @@ export type CerradaParaFlujo = {
   /** Del primer registro base con participaciones; `null` si ninguno la trae (`cerrada_sin_periodo`). */
   periodo_referencia: { desde: string; hasta: string } | null;
   filas: FilaCerradaApi[];
+  /** 07k: `viva`, `foto_referencia` (cálculo en curso o incompleto) o `cerrada_transicion` (sin viva). */
+  fuente: FuenteCompras;
+  motivo_foto: MotivoFoto;
+  /** Revisión de la viva y cuándo cambió; `null` sin viva. */
+  revision: number | null;
+  revision_at: string | null;
+  /** La foto de referencia de `(año de la viva, k')` (para el sello «Cambió desde la foto»); `null` si no hay o si es la que se lee. */
+  foto_referencia: { id: string; nombre: string; periodo: string } | null;
 };
 
 /**
- * `leerCerradaParaFlujo(anio)`: lo mismo que `leerProyeccionCerrada(anio)` + `leerProyeccionCerrada(anio + 1)` sobre LA MISMA cerrada,
- * pero leyendo las filas una sola vez (aditivo: `leerProyeccionCerrada` y su ruta no cambian). `anio` = año de `k'+1`; con
- * `cubre = "en_curso"` se piden `[anio, anio + 1]`; con `"siguiente"` (la cerrada del año anterior), solo `anio`. `404 sin_cerrada`
- * si ninguna cubre el año. Solo lectura.
+ * Las filas de una proyección para el Flujo, sin armar nada más. Con `conSellos` (la viva o su foto de referencia: `conSellosDeViva`) llevan los
+ * sellos de 07k (`sin_decidir`, `descuadrada`); sin ellos (antes del paso, la cerrada; o las filas de una foto, que solo se usan para «Cambió»),
+ * las filas de siempre.
+ */
+async function filasParaFlujo(d: Db, p: ProyeccionDb, anios: readonly number[], conSellos: boolean): Promise<Salida<FilaCerradaApi[]>> {
+  const catalogo = await cargarContextoCatalogo(d);
+  if (catalogo.respuesta) return falla(catalogo.respuesta);
+  const filas = await leerFilasConAnios(d, p.id, { columnas: "cerrada", soloActivas: true });
+  if (filas.error) return fallaDb(filas.error, "proyección: leer las filas para el flujo");
+  const k = kDe(p);
+  const planas = filas.data
+    .map((f) => aFilaPlana(f, catalogo.data, k, p.anio_en_curso, true))
+    .filter((f): f is NonNullable<typeof f> => f !== null);
+  return listo(armarFilasCerradas(planas, anios, conSellos ? parametrosDe(p.parametros).umbral_cola_larga : undefined));
+}
+
+/** Las filas de una FOTO para el sello del Flujo: una foto no cambia nunca, así que se guardan por `(id, años)` sin caducidad (las dos últimas). */
+const filasDeFoto = new Map<string, FilaCerradaApi[]>();
+const MAX_FOTOS_EN_MEMORIA = 2;
+
+/** Solo para pruebas. */
+export const vaciarFilasDeFoto = (): void => filasDeFoto.clear();
+
+/** Las filas de la foto de referencia para el sello «Cambió» (cacheadas para siempre por id: una foto es inmutable). */
+export async function leerFilasDeFotoParaFlujo(id: string, anios: readonly number[]): Promise<Salida<FilaCerradaApi[] | null>> {
+  const clave = `${id}|${anios.join(",")}`;
+  const previa = filasDeFoto.get(clave);
+  if (previa) return listo(previa);
+  const d = db();
+  const p = await leerProyeccionDb(d, id);
+  if (p.error) return fallaDb(p.error, "proyección: leer la foto de referencia");
+  if (!p.data || !p.data.foto_motivo) return listo(null);
+  const filas = await filasParaFlujo(d, p.data, anios, false);
+  if (filas.respuesta) return falla(filas.respuesta);
+  if (filasDeFoto.size >= MAX_FOTOS_EN_MEMORIA) filasDeFoto.delete(filasDeFoto.keys().next().value as string);
+  filasDeFoto.set(clave, filas.data);
+  return listo(filas.data);
+}
+
+/**
+ * `leerCerradaParaFlujo(anio)`: la proyección que lee Compras (`proyeccionDeCompras`) con las filas de todos los años del horizonte leídas una
+ * sola vez. `anio` = año de `k'+1`; con `cubre = "en_curso"` se piden `[anio, anio + 1]`; con `"siguiente"`, solo `anio`. `404 sin_proyeccion` si
+ * ninguna cubre el año. Solo lectura.
  */
 export async function leerCerradaParaFlujo(anio: number): Promise<Salida<CerradaParaFlujo>> {
   const d = db();
-  const c = await buscarCerrada(d, anio);
+  const c = await proyeccionDeCompras(d, anio);
   if (c.respuesta) return falla(c.respuesta);
-  const { cerrada, cubre } = c.data;
+  const { proyeccion: cerrada, cubre } = c.data;
   const anios = cubre === "en_curso" ? [anio, anio + 1] : [anio];
 
-  const catalogo = await cargarContextoCatalogo(d);
-  if (catalogo.respuesta) return falla(catalogo.respuesta);
-  const filas = await leerFilasConAnios(d, cerrada.id, { columnas: "cerrada", soloActivas: true });
-  if (filas.error) return fallaDb(filas.error, "proyección: leer las filas para el flujo");
-  const k = kDe(cerrada);
-  const planas = filas.data
-    .map((f) => aFilaPlana(f, catalogo.data, k, cerrada.anio_en_curso, true))
-    .filter((f): f is NonNullable<typeof f> => f !== null);
-  const filasCerradas = armarFilasCerradas(planas, anios);
+  const filasR = await filasParaFlujo(d, cerrada, anios, conSellosDeViva(c.data.fuente));
+  if (filasR.respuesta) return falla(filasR.respuesta);
+  const filasCerradas = filasR.data;
 
   let periodo: { desde: string; hasta: string } | null = null;
   for (const f of filasCerradas) {
@@ -1515,6 +1703,7 @@ export async function leerCerradaParaFlujo(anio: number): Promise<Salida<Cerrada
     }
   }
   const resumen = cerrada.resumen as { version_metodo?: unknown } | null;
+  const foto = c.data.foto_referencia;
   return listo({
     proyeccion: aProyeccionApi(cerrada, [], sello()),
     anio_pedido: anio,
@@ -1524,21 +1713,12 @@ export async function leerCerradaParaFlujo(anio: number): Promise<Salida<Cerrada
     version_metodo: typeof resumen?.version_metodo === "number" ? resumen.version_metodo : 0,
     periodo_referencia: periodo,
     filas: filasCerradas,
+    fuente: c.data.fuente,
+    motivo_foto: c.data.motivo_foto,
+    revision: c.data.revision,
+    revision_at: c.data.revision_at,
+    foto_referencia: foto && c.data.k_prima ? { id: foto.id, nombre: foto.nombre, periodo: c.data.k_prima } : null,
   });
-}
-
-/** La `cerrada` que cubre `anio` (la de ese año o, si no hay, la del anterior) y cómo lo cubre; `404 sin_cerrada` si ninguna. */
-export async function buscarCerrada(d: Db, anio: number): Promise<Salida<{ cerrada: ProyeccionDb; cubre: "en_curso" | "siguiente" }>> {
-  let cubre: "en_curso" | "siguiente" = "en_curso";
-  let r = await leerCerradaDeAnio(d, anio);
-  if (r.error) return fallaDb(r.error, "proyección: leer la cerrada");
-  if (!r.data) {
-    cubre = "siguiente";
-    r = await leerCerradaDeAnio(d, anio - 1);
-    if (r.error) return fallaDb(r.error, "proyección: leer la cerrada");
-  }
-  if (!r.data) return fallaMensaje(`No hay una proyección cerrada que cubra ${anio}.`, 404, "sin_cerrada");
-  return listo({ cerrada: r.data, cubre });
 }
 
 /** Las participaciones de una fila base de la cerrada (lectura ligera de M13, sin armar la respuesta completa de M8). */
@@ -1550,16 +1730,16 @@ export type ParticipacionesBaseCerrada = {
 };
 
 /**
- * Lectura LIGERA de la cerrada para decidir `aplicable` en M13: misma cerrada y mismas filas base con participaciones que entrega
- * `leerProyeccionCerrada` (mismo criterio: fila activa, de ese año, sin tienda), pero sin catálogo, sin años ni columnas de más,
- * paginada de a 1 000 y sin filas de tienda. `404 sin_cerrada` si ninguna cubre el año. Solo lectura.
+ * Lectura LIGERA de la proyección de Compras (`proyeccionDeCompras`) para decidir `aplicable` en M13: mismas filas base con participaciones que
+ * entrega `leerProyeccionCerrada` (fila activa, de ese año, sin tienda), sin catálogo, sin años ni columnas de más, paginada de a 1 000 y sin
+ * filas de tienda. `404 sin_proyeccion` si ninguna cubre el año. Solo lectura.
  */
 export async function leerParticipacionesDeCerrada(anio: number): Promise<Salida<ParticipacionesBaseCerrada>> {
   const d = db();
-  const c = await buscarCerrada(d, anio);
+  const c = await proyeccionDeCompras(d, anio);
   if (c.respuesta) return falla(c.respuesta);
-  const filas = await leerParticipacionesBase(d, c.data.cerrada.id);
-  if (filas.error) return fallaDb(filas.error, "proyección: leer las participaciones de la cerrada");
+  const filas = await leerParticipacionesBase(d, c.data.proyeccion.id);
+  if (filas.error) return fallaDb(filas.error, "proyección: leer las participaciones de la proyección de Compras");
   const salida: ParticipacionesBaseCerrada["filas"] = [];
   for (const f of filas.data) {
     if (!f.proyeccion_fila_anios.some((a) => a.activo && a.anio === anio)) continue;

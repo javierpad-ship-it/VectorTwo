@@ -8,6 +8,7 @@ import { SELECT_CARGA, aCargaApi, type CargaLeida } from "@/lib/ventas/consultas
 import { publicarSchema } from "@/lib/ventas/esquemas";
 import { argumentosPublicar, errorConCodigo, leerResultadoPublicar } from "@/lib/ventas/http";
 import type { PublicarRespuesta } from "@/lib/ventas/tipos-api";
+import { asegurarFotoReferencia, rolDeEvento } from "@/lib/proyeccion/viva";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -19,10 +20,11 @@ const NO_ENCONTRADA = "Carga no encontrada.";
  * el cliente dice haber enviado y, si cuadra, pasa la carga anterior del mes a
  * `reemplazada` y esta a `publicada` con sus totales medidos. Si no cuadra, la
  * carga queda `fallida`, el mes anterior sigue intacto y responde `409` con
- * `{ esperado, medido, diferencias }`. `409` también si ya no estaba `en_curso`.
+ * `{ esperado, medido, diferencias }`. `409` también si ya no estaba `en_curso`. 07k: al publicar, toma la foto de referencia
+ * de la proyección viva para el último mes terminado (si falla, no deshace la publicación).
  */
 export async function POST(request: NextRequest, { params }: Params) {
-  const { response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const { id, respuesta: respuestaId } = await idDeRuta(params, NO_ENCONTRADA);
@@ -57,6 +59,15 @@ export async function POST(request: NextRequest, { params }: Params) {
       medido: r.medido,
       diferencias: diferenciasMedidas(esperado, r.medido),
     });
+  }
+
+  // 07k §3.1: la foto de referencia de `(año de la viva, k')` («lo que Compras leía al publicarse el mes»). Nunca deshace la publicación: si falla
+  // (p. ej. la viva se está calculando), la toma la siguiente escritura en la viva o el siguiente cálculo.
+  try {
+    const foto = await asegurarFotoReferencia(db, { id: perfil.id, nombre: perfil.nombre, rol: rolDeEvento(rol) });
+    if (foto.respuesta) console.error(`[proyeccion] foto de referencia al publicar: ${foto.respuesta.status}`);
+  } catch (e) {
+    console.error(`[proyeccion] foto de referencia al publicar: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   const { data: carga, error: errCarga } = await db.from("cargas_venta_stock").select(SELECT_CARGA).eq("id", id).single();

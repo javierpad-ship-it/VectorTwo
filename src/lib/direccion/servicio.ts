@@ -11,7 +11,7 @@ import { resumenParaTablero } from "@/lib/seguimiento/servicio";
 import { hoyLima } from "@/lib/tiendas/estado";
 import { aAprobacionApi, aBreve, armarResumen, diferenciaConAprobada, estadoBreve, estadoDeProyeccion } from "./aprobacion";
 import { CacheDireccion, claveCanonica } from "./cache";
-import { proyeccionQueUsaCompras } from "./por-defecto";
+import { enTrabajoPorDefecto, MENSAJE_FOTO_SOLO_LECTURA, proyeccionQueUsaComprasDeLista } from "@/lib/proyeccion/viva-reglas";
 import { MENSAJE_COLA_LLENA, MENSAJE_COLA_LLENA_APROBAR, PLAZO_COLA_VENTA_MS, respuestaColaLlena, semaforoVenta } from "./semaforo";
 import {
   leerAprobacionesDeProyeccion,
@@ -21,6 +21,7 @@ import {
   leerTableroVenta,
   leerTendenciaVenta,
   leerUltimaAprobada,
+  aprobarConFoto,
   registrarAprobacion,
 } from "./consultas";
 import { leerMaestros, leerNinoDeHoy, type MaestrosDireccion } from "./contexto";
@@ -47,6 +48,7 @@ import {
   type FilaAprobacionSql,
   type FiltrosTableroApi,
   type OpcionesTableroApi,
+  type ParamsRegistrarAprobacionSql,
   type ParamsTableroProyeccionSql,
   type ParamsTableroVentaSql,
   type TableroApi,
@@ -70,6 +72,7 @@ export const MENSAJE_SIN_CALCULAR = "Calcula la proyección para verla en el tab
 export const MENSAJE_SIN_PROYECCION = "Todavía no hay ninguna proyección para mostrar: crea y calcula una en Proyección de unidades.";
 export const MENSAJE_HUELLA_DISTINTA = "La proyección cambió mientras la mirabas: vuelve a cargar el tablero.";
 export const MENSAJE_ARCHIVADA = "La proyección está archivada: no se puede aprobar.";
+export const MENSAJE_VIVA_CAMBIO = "La proyección viva cambió mientras la mirabas: vuelve a cargar el tablero.";
 export const MENSAJE_MARCA_FUERA = "La marca elegida no es de ninguna de las agrupaciones de marca elegidas.";
 
 // ─── Cachés (por contenido; ver `cache.ts`) ───
@@ -79,7 +82,7 @@ const cacheVenta = new CacheDireccion<TableroVentaSql>();
 const cacheTendencia = new CacheDireccion<TableroVentaTendenciaSql>();
 
 /** El semáforo de las lecturas de venta y la respuesta `503` viven en `semaforo.ts` (los comparte el seguimiento, 07i); se reexportan aquí. */
-export { proyeccionQueUsaCompras, respuestaColaLlena, semaforoVenta };
+export { respuestaColaLlena, semaforoVenta };
 
 /** Marca de «la cola no dejó entrar a tiempo» (no es un error de la base). */
 const COLA_LLENA = { cola_llena: true } as const;
@@ -118,6 +121,9 @@ function aProyeccion(p: ProyeccionDb, usaComprasId: string | null): ProyeccionDe
     cerrada_at: p.cerrada_at,
     cerrada_por_nombre: p.cerrada_por_nombre,
     usa_compras: p.id === usaComprasId,
+    es_viva: p.es_viva === true,
+    foto_motivo: p.foto_motivo ?? null,
+    foto_tomada_at: p.foto_tomada_at ?? null,
     bloques: parametros.bloques,
     objetivo_pct: typeof parametros.crecimiento_objetivo_pct === "number" ? parametros.crecimiento_objetivo_pct : null,
     desvio_prueba_anterior_pct: typeof resumen?.desvio_prueba_anterior_pct === "number" ? resumen.desvio_prueba_anterior_pct : null,
@@ -136,6 +142,10 @@ const aApi = (p: ProyeccionDeTablero) => ({
   cerrada_at: p.cerrada_at,
   cerrada_por_nombre: p.cerrada_por_nombre,
   usa_compras: p.usa_compras,
+  // 07k: para que el tablero rotule la viva y las fotos (el selector «Comparar con» las agrupa aparte).
+  es_viva: p.es_viva ?? false,
+  foto_motivo: p.foto_motivo ?? null,
+  foto_tomada_at: p.foto_tomada_at ?? null,
 });
 
 type Panorama = {
@@ -161,8 +171,10 @@ async function leerPanorama(d: Db): Promise<Salida<Panorama>> {
   if (cargas.error) return fallaDb(cargas.error, "dirección: leer los meses publicados");
   const proyecciones = lista.data.filter((p) => p.activo !== false);
   const hoy = hoyLima();
-  const { ultimoPublicado, usaCompras } = proyeccionQueUsaCompras(proyecciones, Object.keys(cargas.data), hoy);
-  const enTrabajo = proyecciones.find((p) => p.estado === "en_trabajo") ?? null;
+  // 07k: la que usa Compras es la viva (sin viva, la cerrada de siempre) y la «en trabajo» por defecto, la viva (sin viva, la más reciente).
+  // Las fotos son archivadas: nunca son la por defecto.
+  const { ultimoPublicado, usaCompras } = proyeccionQueUsaComprasDeLista(proyecciones, Object.keys(cargas.data), hoy);
+  const enTrabajo = enTrabajoPorDefecto(proyecciones);
   const porDefecto: Panorama["porDefecto"] = usaCompras ? { proyeccion: usaCompras, motivo: "usa_compras" } : enTrabajo ? { proyeccion: enTrabajo, motivo: "en_trabajo_mas_reciente" } : null;
   return listo({ proyecciones, cargas: cargas.data, ultimoPublicado, hoy, usaCompras, porDefecto });
 }
@@ -355,6 +367,20 @@ function proyeccionDe(panorama: Panorama, id: string): ProyeccionDb | null {
   return panorama.proyecciones.find((p) => p.id === id) ?? null;
 }
 
+/**
+ * 07k (decisión 142): con qué se compara por defecto: la foto `aprobacion` de la última aprobación no rechazada (lo que dirección aprobó tal cual),
+ * o su proyección si no tiene foto (las anteriores a la 0055) o la foto ya no está en la lista.
+ */
+function idComparadaDe(a: { proyeccion_id: string; foto_id?: string | null }, panorama: Panorama): string {
+  return a.foto_id && proyeccionDe(panorama, a.foto_id) ? a.foto_id : a.proyeccion_id;
+}
+
+function compararPorDefecto(a: { id: string; proyeccion_id: string; foto_id?: string | null } | null, mostradaId: string | null, panorama: Panorama): { proyeccion_id: string; aprobacion_id: string } | null {
+  if (!a) return null;
+  const id = idComparadaDe(a, panorama);
+  return id === mostradaId ? null : { proyeccion_id: id, aprobacion_id: a.id };
+}
+
 function rechazoParaVer(p: ProyeccionDb): Salida<never> | null {
   if (p.resumen === null) return fallaMensaje(MENSAJE_SIN_CALCULAR, 409, "sin_calcular");
   if (calculoEnCurso(p.calculando_desde, sello())) return fallaMensaje(MENSAJE_CALCULO_EN_CURSO_PROYECCION, 409, "calculo_en_curso");
@@ -387,7 +413,7 @@ export async function leerOpciones(): Promise<Salida<OpcionesTableroApi>> {
   return listo({
     proyecciones: panorama.proyecciones.map((p) => ({ ...aApi(aProyeccion(p, usaId)), estado_direccion: estadoBreve(ultimaDe.get(p.id) ?? null, huellaDe.get(p.id) ?? null) })),
     por_defecto: porDefecto ? { proyeccion_id: porDefecto.proyeccion.id, motivo: porDefecto.motivo } : null,
-    comparar_por_defecto: ultimaAprobada && ultimaAprobada.proyeccion_id !== porDefecto?.proyeccion.id ? { proyeccion_id: ultimaAprobada.proyeccion_id, aprobacion_id: ultimaAprobada.id } : null,
+    comparar_por_defecto: compararPorDefecto(ultimaAprobada, porDefecto?.proyeccion.id ?? null, panorama),
     generos: m.generos,
     mundos: m.mundos,
     lineas: m.nodos.filter((n) => n.activo).map((n) => ({ id: n.id, nombre: n.nombre, genero_id: n.genero_id, mundo_id: n.mundo_id })),
@@ -437,9 +463,9 @@ export async function leerTablero(f: FiltrosTableroApi, esAdmin: boolean): Promi
     comparadaDb = proyeccionDe(panorama, f.comparar_id);
     if (!comparadaDb) return fallaMensaje(MENSAJE_COMPARADA_NO_ENCONTRADA, 404, "proyeccion_no_encontrada");
     if (comparadaDb.resumen === null) return fallaMensaje("La proyección para comparar todavía no está calculada.", 409, "sin_calcular");
-    motivoComparada = ultimaAprobada?.proyeccion_id === comparadaDb.id ? "aprobada" : "elegida";
-  } else if (f.comparar_id === undefined && ultimaAprobada && ultimaAprobada.proyeccion_id !== p.id) {
-    const candidata = proyeccionDe(panorama, ultimaAprobada.proyeccion_id);
+    motivoComparada = ultimaAprobada && (ultimaAprobada.proyeccion_id === comparadaDb.id || ultimaAprobada.foto_id === comparadaDb.id) ? "aprobada" : "elegida";
+  } else if (f.comparar_id === undefined && ultimaAprobada && idComparadaDe(ultimaAprobada, panorama) !== p.id) {
+    const candidata = proyeccionDe(panorama, idComparadaDe(ultimaAprobada, panorama));
     if (candidata && candidata.resumen !== null) {
       comparadaDb = candidata;
       motivoComparada = "aprobada";
@@ -558,7 +584,7 @@ export async function aprobar(cuerpo: AprobarCuerpoApi, actor: ActorAprobacion):
   const panorama = panoramaR.data;
   const p = proyeccionDe(panorama, cuerpo.proyeccion_id);
   if (!p) return fallaMensaje(MENSAJE_NO_ENCONTRADA, 404, "proyeccion_no_encontrada");
-  if (p.estado === "archivada") return fallaMensaje(MENSAJE_ARCHIVADA, 409, "archivada");
+  if (p.estado === "archivada") return fallaMensaje(p.foto_motivo ? MENSAJE_FOTO_SOLO_LECTURA : MENSAJE_ARCHIVADA, 409, "archivada");
   if (calculoEnCurso(p.calculando_desde, sello())) return fallaMensaje(MENSAJE_CALCULO_EN_CURSO_PROYECCION, 409, "calculo_en_curso");
   if (p.resumen === null) return fallaMensaje("Calcula la proyección antes de aprobarla.", 409, "sin_calcular");
 
@@ -583,7 +609,7 @@ export async function aprobar(cuerpo: AprobarCuerpoApi, actor: ActorAprobacion):
   });
   if (Buffer.byteLength(JSON.stringify(resumen), "utf8") > MAX_BYTES_RESUMEN) return fallaMensaje("El resumen de la aprobación es demasiado grande para guardarse. Avisa al administrador.", 500);
 
-  const r = await registrarAprobacion(d, {
+  const params: ParamsRegistrarAprobacionSql = {
     proyeccion_id: p.id,
     huella_vista: cuerpo.huella_vista,
     resultado: cuerpo.resultado,
@@ -593,12 +619,18 @@ export async function aprobar(cuerpo: AprobarCuerpoApi, actor: ActorAprobacion):
     perfil_id: actor.id,
     usuario_nombre: actor.nombre,
     rol: "admin",
-  });
+  };
+  // 07k §3.6: sobre la viva, la aprobación queda atada a su foto `aprobacion` en la misma transacción; una cerrada vieja sigue por la ruta de siempre.
+  const r = p.es_viva === true ? await aprobarConFoto(d, params) : await registrarAprobacion(d, params);
   if (r.error) return fallaDb(r.error, "dirección: registrar la aprobación");
   const fila = r.data;
   if (fila === null) return fallaMensaje("No se pudo registrar la aprobación. Vuelve a intentarlo.", 500);
   if ("error" in fila) {
     switch (fila.error) {
+      case "sin_viva":
+      case "no_es_viva":
+        // La viva cambió de manos entre la lectura y la escritura (paso a la viva, cambio de año): el tablero lo resuelve al recargar.
+        return fallaMensaje(MENSAJE_VIVA_CAMBIO, 409, fila.error);
       case "no_encontrada":
         return fallaMensaje(MENSAJE_NO_ENCONTRADA, 404, "proyeccion_no_encontrada");
       case "archivada":

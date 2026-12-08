@@ -18,14 +18,14 @@ export const maxDuration = 60;
  * evalúa en las tandas siguientes de una confirmación que ya aplicó filas (H3).
  */
 export async function POST(request: NextRequest, { params }: Params) {
-  const { perfil, response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const { id, respuesta: respuestaId } = await idDeRuta(params, "Proyección no encontrada.");
   if (respuestaId) return respuestaId;
   const { datos, respuesta } = await leerCuerpo(request, loteSchema);
   if (respuesta) return respuesta;
-  const r = await aplicarLote(id, datos, { id: perfil.id, nombre: perfil.nombre });
+  const r = await aplicarLote(id, datos, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data, r.data.simulado || r.data.repetido ? 200 : 201);
 }

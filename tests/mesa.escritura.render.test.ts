@@ -125,13 +125,18 @@ describe("la lámina aprobada (§4.7)", () => {
 
 describe("barra de escritura", () => {
   it("con destino: «Escribir todas las aprobadas pendientes» e «Historial de escrituras», a lo ancho en el teléfono", () => {
-    const s = html(createElement(BarraEscritura, { proyeccion: { id: ID.PROY, nombre: "Proyección 2026 en trabajo" }, aprobadasSinEscribir: 1, onEscribirTodas: noop, onHistorial: noop }));
+    const s = html(createElement(BarraEscritura, { proyeccion: { id: ID.PROY, nombre: "Proyección 2026 en trabajo" }, anio: 2026, aprobadasSinEscribir: 1, onEscribirTodas: noop, onHistorial: noop }));
     expect(s).toContain("Destino: Proyección 2026 en trabajo · 1 aprobada sin escribir en este grupo");
     expect(s).toMatch(/<button[^>]*h-11[^>]*flex-1[^>]*>Escribir todas las aprobadas pendientes<\/button>/);
     expect(s).toContain("Historial de escrituras");
   });
+  it("07k §4.6: con la viva, sin selector: «Escribe en: Proyección 2026–2027»", () => {
+    const s = html(createElement(BarraEscritura, { proyeccion: { id: ID.PROY, nombre: "Lo que sea", anio_en_curso: 2026, es_viva: true }, anio: 2026, aprobadasSinEscribir: 2, onEscribirTodas: noop, onHistorial: noop }));
+    expect(s).toContain("Escribe en: Proyección 2026–2027 · 2 aprobadas sin escribir en este grupo");
+    expect(s).not.toContain("Destino:");
+  });
   it("sin proyección en trabajo: lo dice y no ofrece escribir", () => {
-    const s = html(createElement(BarraEscritura, { proyeccion: null, aprobadasSinEscribir: 0, onEscribirTodas: noop, onHistorial: noop }));
+    const s = html(createElement(BarraEscritura, { proyeccion: null, anio: 2026, aprobadasSinEscribir: 0, onEscribirTodas: noop, onHistorial: noop }));
     expect(s).toContain("No hay proyección en trabajo del año: no se puede escribir.");
     expect(s).not.toContain("Escribir todas");
   });

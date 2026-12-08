@@ -5,7 +5,7 @@ import { cuerpoDeFuncion, limpiar, primeraSentencia } from "./api.guards.analiza
 
 /**
  * Pruebas estáticas de M15 (docs/modulos/15-precios-objetivo.md): R19 (sin escritura directa: solo `.rpc(`), R17 (los derivados no se
- * guardan), R18 (guard de cada handler), datos solo con `supabaseAdmin()` en las rutas, y `buscarCerrada` exportada y usada por Flujo y por
+ * guardan), R18 (guard de cada handler), datos solo con `supabaseAdmin()` en las rutas, y `proyeccionDeCompras` exportada y usada por Flujo y por
  * «Del plan» (I3).
  */
 
@@ -94,14 +94,15 @@ describe("R18 · cada handler abre con su guard: requireUser para leer, requireP
   });
 });
 
-describe("I3 · «Del plan» usa la misma búsqueda de cerrada que Flujo", () => {
-  it("buscarCerrada se exporta y la usan leerCerradaParaFlujo y paresDelPlan (con plan.anio)", () => {
+describe("I3 · «Del plan» usa la misma búsqueda de proyección que Flujo (07k: `proyeccionDeCompras`)", () => {
+  it("proyeccionDeCompras se exporta y la usan leerCerradaParaFlujo y paresDelPlan (con plan.anio)", () => {
+    const viva = fuente("src/lib/proyeccion/viva.ts");
+    expect(viva).toMatch(/export async function proyeccionDeCompras\(d: Db, anio: number\)/);
     const proyeccion = fuente("src/lib/proyeccion/servicio.ts");
-    expect(proyeccion).toMatch(/export async function buscarCerrada\(d: Db, anio: number\)/);
-    expect(cuerpoDeFuncion(proyeccion, "leerCerradaParaFlujo")).toContain("buscarCerrada(d, anio)");
+    expect(cuerpoDeFuncion(proyeccion, "leerCerradaParaFlujo")).toContain("proyeccionDeCompras(d, anio)");
     const consultas = fuente("src/lib/precios-objetivo/consultas.ts");
     const cuerpo = cuerpoDeFuncion(consultas, "paresDelPlan") ?? "";
-    for (const pieza of ["leerHuellaBase(d)", "hastaPorDefecto(", "planHorizonte(", "buscarCerrada(d, plan.anio)", "plan.anios_a_leer", "plan.horizonte"]) expect(cuerpo).toContain(pieza);
+    for (const pieza of ["leerHuellaBase(d)", "hastaPorDefecto(", "planHorizonte(", "aniosDeCompras(", "proyeccionDeCompras(d, plan.anio)", "plan.anios_a_leer", "plan.horizonte"]) expect(cuerpo).toContain(pieza);
     expect(consultas).not.toContain("obtenerFlujo");
   });
 });

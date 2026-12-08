@@ -12,14 +12,14 @@ type Params = { params: Promise<{ id: string }> };
  * decidido no cambia. `409 cerrada`: una cerrada nunca se vuelve a repartir.
  */
 export async function POST(request: NextRequest, { params }: Params) {
-  const { response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const { id, respuesta: respuestaId } = await idDeRuta(params, "Proyección no encontrada.");
   if (respuestaId) return respuestaId;
   const { datos, respuesta } = await leerCuerpo(request, aplicarCurvaSchema);
   if (respuesta) return respuesta;
-  const r = await aplicarCurva(id, datos);
+  const r = await aplicarCurva(id, datos, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data);
 }

@@ -312,7 +312,8 @@ describe("5 · crear, copiar, cerrar y archivar: «Cancelar» pasa a «Cerrar» 
       expect(src, archivo).toMatch(/onFalloTrasCerrar\?\.\(textoFalloTrasCerrar\(/);
     }
     const panel = leer("src/app/(app)/planificacion/proyeccion/proyeccion-panel.tsx");
-    expect(panel.match(/onFalloTrasCerrar=\{falloTrasCerrar\}/g)).toHaveLength(4);
+    // Crear, parámetros, cerrar y archivar (antes del paso a la viva) y, de 07k, avanzar el corte y guardar foto.
+    expect(panel.match(/onFalloTrasCerrar=\{falloTrasCerrar\}/g)).toHaveLength(6);
   });
 });
 

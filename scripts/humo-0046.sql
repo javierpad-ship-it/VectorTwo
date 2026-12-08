@@ -89,14 +89,14 @@ insert into r (caso, ok) values
        from unnest(array['public.aplicar_decision_mesa(jsonb)', 'public.respuesta_decision_mesa(uuid, boolean)', 'public.tablero_proyeccion(uuid, jsonb)']) f)
     and not exists (select 1 from pg_proc p cross join lateral aclexplode(p.proacl) x
                      where p.proname in ('aplicar_decision_mesa', 'respuesta_decision_mesa', 'tablero_proyeccion') and x.grantee = 0)),
-  ('la lista fija de columnas de aplicar_decision_mesa es la de aplicar_lote_proyeccion (26 columnas de registro, mismas asignaciones) mas 7 de total de tienda',
+  ('la lista fija de columnas de aplicar_decision_mesa es la de aplicar_lote_proyeccion (26 columnas de registro, mismas asignaciones) mas 7 de total de tienda (desde la 0055 la tabla tiene evento_id, que no va en la lista fija: este humo reaplica la 0046, cuyo cuerpo no lo escribe)',
     (select (length(p.prosrc) - length(replace(p.prosrc, ' then v_x.', ''))) / length(' then v_x.')
        from pg_proc p where p.proname = 'aplicar_decision_mesa') = 26
     and (select (length(p.prosrc) - length(replace(p.prosrc, ' then v_tx.', ''))) / length(' then v_tx.')
        from pg_proc p where p.proname = 'aplicar_decision_mesa') = 7
     and not exists (select 1 from information_schema.columns c, pg_proc p
                      where c.table_schema = 'public' and c.table_name = 'proyeccion_fila_anios'
-                       and c.column_name not in ('id', 'fila_id', 'anio', 'activo', 'created_at', 'updated_at')
+                       and c.column_name not in ('id', 'fila_id', 'anio', 'activo', 'created_at', 'updated_at', 'evento_id')
                        and p.proname = 'aplicar_decision_mesa'
                        and p.prosrc not like '%' || c.column_name || ' = case when v_set ? ''' || c.column_name || '''%')),
   ('aplicar_decision_mesa lanza los doce codigos MD001..MD012 (MD012 tras row_count, imposible de provocar con el registro bloqueado)',

@@ -8,6 +8,7 @@ import { esMetodoVigente } from "@/lib/proyeccion/servicio";
 import { refrescarResumen } from "@/lib/proyeccion/servicio-edicion";
 import { falla, fallaDb, fallaMensaje, fallaRegla, kDe, listo, nombreDeFilaPorClave, sello, type Actor, type Salida } from "@/lib/proyeccion/servicio-base";
 import type { FilaModelo } from "@/lib/proyeccion/tipos";
+import { registrarEvento, rolDeEvento } from "@/lib/proyeccion/viva";
 import {
   anteriorDeJson,
   clasificarColaLarga,
@@ -257,7 +258,22 @@ function filasPayload(ev: Evaluacion): FilaColaLargaPayload[] {
 }
 
 /** Escribe con la función hermana, traduce sus errores, rehace el resumen de la proyección y arma la respuesta con lo que de verdad quedó guardado. */
-async function escribir(e: Escenario, payload: PayloadColaLarga, ev: Evaluacion, pendientes: PendientesCierreApi): Promise<Salida<ResultadoLoteApi>> {
+async function escribir(e: Escenario, cuerpo: PayloadColaLarga, ev: Evaluacion, pendientes: PendientesCierreApi, actor: Actor): Promise<Salida<ResultadoLoteApi>> {
+  // 07k (R8): el evento del lote justo antes de escribir; la función lo deja en cada registro. En una foto o una archivada no hay evento.
+  const evento = await registrarEvento(
+    e.d,
+    {
+      proyeccionId: e.p.id,
+      tipo: cuerpo.lote.tipo === "revertir_cola_larga" ? "deshacer" : "lote_cola_larga",
+      actor: { id: actor.id, nombre: actor.nombre, rol: rolDeEvento(actor.rol) },
+      resumen: { tipo_lote: cuerpo.lote.tipo, anio: cuerpo.lote.anio, filas: ev.plan.filter((f) => f.resultado === "aplicada").length },
+      nota: cuerpo.lote.nota ?? null,
+      loteId: cuerpo.lote.id,
+    },
+    e.p
+  );
+  if (evento.respuesta) return falla(evento.respuesta);
+  const payload: PayloadColaLarga = evento.data ? { ...cuerpo, evento_id: evento.data } : cuerpo;
   const r = await devolverColaLargaDb(e.d, payload);
   if (r.error) return traducirErrorColaLarga(r.error);
   const resp = r.data;
@@ -441,7 +457,7 @@ export async function devolverColaLarga(id: string, cuerpo: DevolverColaLargaCue
     },
     filas: filasPayload(ev),
   };
-  const r = await escribir(e, payload, ev, pendientes);
+  const r = await escribir(e, payload, ev, pendientes, actor);
   return r.respuesta ? falla(r.respuesta) : listo({ ...r.data, cola_larga: null });
 }
 
@@ -536,7 +552,7 @@ export async function deshacerColaLarga(e: Escenario, lote: LoteDb, o: Parametro
     },
     filas: filasPayload(ev),
   };
-  const escrito = await escribir(e, payload, ev, pendientes);
+  const escrito = await escribir(e, payload, ev, pendientes, actor);
   return escrito.respuesta ? escrito : listo(conAutorBorrado(escrito.data, ev.autorBorrado));
 }
 

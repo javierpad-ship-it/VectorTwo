@@ -1,5 +1,6 @@
 import { colorAnio } from "@/lib/reportes/histograma";
 import { plural } from "@/lib/formato";
+import { etiquetaTipoFoto } from "@/lib/proyeccion/viva-vista";
 import {
   BLOQUES_TABLERO,
   DESGLOSES_TABLERO,
@@ -339,15 +340,33 @@ export function gruposDeTiendas(tiendas: OpcionesTableroApi["tiendas"], situacio
 
 const ESTADO_PROYECCION: Record<ProyeccionTableroApi["estado"], string> = { en_trabajo: "en trabajo", cerrada: "cerrada", archivada: "archivada" };
 
-/** «Proyección 2026–2027 · cerrada el 07 nov 2026 por Planner P. · datos hasta set 2026 · la que usa Compras». */
+/** «Proyección 2026–2027 · cerrada el 07 nov 2026 por Planner P. · datos hasta set 2026 · la que usa Compras». 07k: «viva» y, en una foto, su tipo. */
 export function textoCabecera(p: ProyeccionTableroApi): string {
-  const estado = p.estado === "cerrada" ? `cerrada${p.cerrada_at ? ` el ${fechaCorta(p.cerrada_at)}` : ""}${p.cerrada_por_nombre ? ` por ${p.cerrada_por_nombre}` : ""}` : ESTADO_PROYECCION[p.estado];
+  if (p.foto_motivo) return [`Foto «${p.nombre}»`, (etiquetaTipoFoto(p.foto_motivo) ?? "foto").toLowerCase(), `datos hasta ${mesAnio(p.hasta_periodo)}`, "solo lectura"].join(" · ");
+  const estado =
+    p.estado === "cerrada"
+      ? `cerrada${p.cerrada_at ? ` el ${fechaCorta(p.cerrada_at)}` : ""}${p.cerrada_por_nombre ? ` por ${p.cerrada_por_nombre}` : ""}`
+      : p.es_viva && p.estado === "en_trabajo"
+        ? "viva"
+        : ESTADO_PROYECCION[p.estado];
   return [p.nombre, estado, `datos hasta ${mesAnio(p.hasta_periodo)}`, ...(p.usa_compras ? ["la que usa Compras"] : [])].join(" · ");
 }
 
-/** Texto de cada proyección en el selector. */
+/** Texto de cada proyección en el selector. 07k: la viva dice «viva» y una foto, su tipo y su mes. */
 export function etiquetaProyeccion(p: ProyeccionTableroApi): string {
-  return [p.nombre, ESTADO_PROYECCION[p.estado], ...(p.usa_compras ? ["usa Compras"] : [])].join(" · ");
+  if (p.foto_motivo) return [p.nombre, etiquetaTipoFoto(p.foto_motivo) ?? "Foto", `datos hasta ${mesAnio(p.hasta_periodo)}`].join(" · ");
+  const estado = p.es_viva && p.estado === "en_trabajo" ? "viva" : ESTADO_PROYECCION[p.estado];
+  return [p.nombre, estado, ...(p.usa_compras ? ["usa Compras"] : [])].join(" · ");
+}
+
+/**
+ * 07k (decisión 142): las opciones de «Comparar con», partidas en proyecciones y fotos (la foto de la última aprobación es la por defecto). Sin la
+ * mostrada. Las fotos, de la más nueva a la más vieja.
+ */
+export function gruposComparar<P extends ProyeccionTableroApi>(proyecciones: readonly P[], idMostrada: string): { proyecciones: P[]; fotos: P[] } {
+  const otras = proyecciones.filter((p) => p.id !== idMostrada);
+  const fotos = otras.filter((p) => p.foto_motivo).sort((a, b) => (b.foto_tomada_at ?? "").localeCompare(a.foto_tomada_at ?? ""));
+  return { proyecciones: otras.filter((p) => !p.foto_motivo), fotos };
 }
 
 /**
@@ -402,7 +421,17 @@ export type VistaBloqueos =
   | { estado: "no_aplica" }
   | { estado: "cargando" }
   | { estado: "error"; mensaje: string }
-  | { estado: "listo"; duros: ItemBloqueo[]; forzables: ItemBloqueo[]; titulo: string };
+  | {
+      estado: "listo";
+      duros: ItemBloqueo[];
+      forzables: ItemBloqueo[];
+      titulo: string;
+      /** 07k §3.6 y §5.7: en la viva, «Bloqueos» = la salud (los cinco chips, con el `enlace` del servidor); `null` fuera de la viva. */
+      salud: SaludDireccionApi[] | null;
+    };
+
+/** Un chip de salud tal como lo trae `GET /api/direccion/bloqueos` en la viva. */
+export type SaludDireccionApi = NonNullable<Extract<BloqueosCierreApi, { aplica: true }>["salud"]>[number];
 
 const textoDe = (v: unknown): string | null => {
   if (typeof v === "string" && v.trim() !== "") return v;
@@ -441,8 +470,14 @@ export function vistaBloqueos(args: { enTrabajo: boolean; datos: BloqueosCierreA
   };
   const duros = b.bloqueos.filter((x) => !x.forzable).map(item);
   const forzables = b.bloqueos.filter((x) => x.forzable).map(item);
+  const salud = b.salud ?? null;
+  if (salud !== null) {
+    // En la viva no hay cierre: lo que antes lo bloqueaba es la salud, que no bloquea nada (decisión 338).
+    const titulo = salud.length === 0 ? "Salud de la proyección: nada pendiente" : `Salud de la proyección: ${plural(salud.length, "pendiente", "pendientes")}`;
+    return { estado: "listo", duros, forzables, titulo, salud };
+  }
   const titulo = duros.length > 0 ? `${plural(duros.length, "causa bloquearía", "causas bloquearían")} el cierre` : forzables.length > 0 ? "Nada bloquea el cierre; está desactualizada" : "Nada bloquea el cierre";
-  return { estado: "listo", duros, forzables, titulo };
+  return { estado: "listo", duros, forzables, titulo, salud: null };
 }
 
 /** Lo que completa la pantalla con `/bloqueos` en la 5.ª línea del resumen (§4.3), en minúscula para ir tras un «;». `null` si no aplica. */
@@ -455,6 +490,7 @@ export function fraseBloqueos(v: VistaBloqueos): string | null {
     case "error":
       return "no se pudo comprobar qué bloquearía el cierre";
     case "listo":
+      if (v.salud !== null) return v.salud.length === 0 ? "nada pendiente en la salud" : `pendiente en la salud: ${v.salud.map((s) => s.texto.toLowerCase()).join(", ")}`;
       if (v.duros.length > 0) return `${plural(v.duros.length, "causa bloquearía", "causas bloquearían")} el cierre`;
       return v.forzables.length > 0 ? "está desactualizada, pero se puede cerrar igual" : "nada bloquea el cierre";
   }
@@ -1307,6 +1343,8 @@ export const OPCIONES_RESULTADO: readonly { id: ResultadoAprobacion; etiqueta: s
 
 export const TEXTO_CONFIRMO = "Revisé las alertas y las cifras de toda la proyección";
 export const TEXTO_EN_TRABAJO_AL_DECIDIR = "Si se cierra sin cambiar cifras, tu aprobación sigue vigente; si cambia una cifra, queda invalidada.";
+/** 07k §4.6: sobre la viva, la aprobación guarda una foto de las cifras (una sola transacción) y queda vigente mientras no cambie una cifra. */
+export const TEXTO_VIVA_AL_DECIDIR = "Se guarda una foto de estas cifras con la decisión. Tu aprobación sigue vigente mientras no cambie una cifra de la proyección viva.";
 export const TEXTO_HUELLA_DISTINTA = "La proyección cambió mientras la mirabas (alguien decidió o recalculó). Vuelve a cargar el tablero y revisa de nuevo. No se registró nada.";
 
 /** Largo como lo cuenta el servidor (y Postgres): por caracteres, tras quitar los espacios de los extremos. */

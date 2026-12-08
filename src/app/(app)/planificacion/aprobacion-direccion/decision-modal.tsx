@@ -19,6 +19,7 @@ import {
   RUTA_API_DIRECCION,
   TEXTO_CONFIRMO,
   TEXTO_EN_TRABAJO_AL_DECIDIR,
+  TEXTO_VIVA_AL_DECIDIR,
   TEXTO_HUELLA_DISTINTA,
   type FiltrosVista,
   type FormularioDecision,
@@ -83,7 +84,7 @@ export function ContenidoDecision({ tablero, bloqueos, formulario, onFormulario,
       )}
       <ListaAlertas alertas={tablero.alertas.filter((a) => a.nivel === "importante")} alcance="proyeccion" vacio="Sin alertas importantes." />
 
-      {p.estado === "en_trabajo" && <Alert tono="info">{TEXTO_EN_TRABAJO_AL_DECIDIR}</Alert>}
+      {p.estado === "en_trabajo" && <Alert tono="info">{p.es_viva ? TEXTO_VIVA_AL_DECIDIR : TEXTO_EN_TRABAJO_AL_DECIDIR}</Alert>}
 
       <div role="radiogroup" aria-label="Decisión" className="grid gap-2 sm:grid-cols-3">
         {OPCIONES_RESULTADO.map((o) => {

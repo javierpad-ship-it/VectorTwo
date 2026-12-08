@@ -1,6 +1,7 @@
 import type { TonoBadge } from "@/components/ui/badge";
 import { fechaCorta, mesAnio, porcentaje, rangoMeses, unidades, unidadesConSigno } from "@/components/direccion/formato";
 import { formatearNumero, plural } from "@/lib/formato";
+import { etiquetaTipoFoto, nombreMesLargo } from "@/lib/proyeccion/viva-vista";
 import { MAX_NOTA, MIN_NOTA_CONFIRMAR } from "@/lib/seguimiento/reglas";
 import type { RevisarCuerpo } from "@/lib/seguimiento/esquemas";
 import {
@@ -287,12 +288,24 @@ export function textoSensibilidad(s: SeguimientoApi["sensibilidad"]): string | n
   return [cabeza, ...resto.map((x) => `con ${formatearNumero(x.volumen_min_gml)} u, ${formatearNumero(x.alertas_gml)}`)].join("; ") + ".";
 }
 
-/** «Plan: «Cierre sep 2026» (cerrado el 05 oct 2026 por Ana, datos hasta set 2026) · comparado con la venta publicada de oct–nov 2026». */
+/**
+ * «Plan: «Cierre sep 2026» (cerrado el 05 oct 2026 por Ana, datos hasta set 2026) · comparado con la venta publicada de oct–nov 2026». 07k §4.6: contra
+ * una foto, «Comparar contra: Foto de nov-26 (lo que Compras leía al publicarse noviembre)»; contra la viva (todavía sin foto de ese mes), que no
+ * cambió desde entonces y que al revisar se guarda su foto.
+ */
 export function textoContexto(s: Pick<SeguimientoApi, "referencia" | "ventana">): string {
   const r = s.referencia;
+  const ventana = s.ventana.meses.length > 0 ? ` · comparado con la venta publicada de ${textoMeses(s.ventana.meses)}` : " · sin meses publicados después del corte";
+  if (r.es_viva) {
+    return `Comparar contra: la proyección viva «${r.nombre}» (datos hasta ${mesAnio(r.hasta_periodo)}; sin cambios desde que se publicó ${nombreMesLargo(s.ventana.k_prima)}: al revisar se guarda su foto)${ventana}`;
+  }
+  if (r.foto_motivo) {
+    const tipo = etiquetaTipoFoto(r.foto_motivo) ?? "foto";
+    const queEs = r.es_por_defecto ? `lo que Compras leía al publicarse ${nombreMesLargo(s.ventana.k_prima)}` : `${tipo.toLowerCase()}, datos hasta ${mesAnio(r.hasta_periodo)}`;
+    return `Comparar contra: «${r.nombre}» (${queEs})${ventana}`;
+  }
   const cierre = [r.cerrada_at ? `cerrado el ${fechaCorta(r.cerrada_at)}` : "cerrado", r.cerrada_por_nombre ? `por ${r.cerrada_por_nombre}` : null].filter(Boolean).join(" ");
-  const base = `Plan: «${r.nombre}» (${cierre}, datos hasta ${mesAnio(r.hasta_periodo)})`;
-  return s.ventana.meses.length > 0 ? `${base} · comparado con la venta publicada de ${textoMeses(s.ventana.meses)}` : `${base} · sin meses publicados después del corte`;
+  return `Plan: «${r.nombre}» (${cierre}, datos hasta ${mesAnio(r.hasta_periodo)})${ventana}`;
 }
 
 export const TEXTO_OTRA_REFERENCIA = "Estás viendo otro plan: las cifras sirven para comparar, pero las alertas que hay que revisar son las del plan que usa Compras.";
@@ -301,14 +314,24 @@ export const textoAnioTerminado = (anio: number): string => `El año ${anio} ter
 
 export type OpcionReferencia = { id: string; etiqueta: string; porDefecto: boolean };
 
-/** El selector «Plan de referencia»: la por defecto primero y marcada «la que usa Compras»; las demás con estado, «datos hasta» y fecha de cierre. */
+/**
+ * El selector «Plan de referencia»: la por defecto primero y marcada «la que usa Compras»; las demás con estado, «datos hasta» y fecha de cierre.
+ * 07k: una foto dice su tipo y cuándo se tomó (la por defecto es la foto del último mes publicado: «lo que leía Compras»); la viva, que es la viva.
+ */
 export function opcionesReferencia(op: OpcionesSeguimientoApi): OpcionReferencia[] {
   const defecto = op.por_defecto?.proyeccion_id ?? null;
-  const opciones = op.elegibles.map((e) => ({
-    id: e.id,
-    porDefecto: e.id === defecto,
-    etiqueta: `${e.nombre} · ${e.estado === "cerrada" ? "cerrada" : "archivada"} · datos hasta ${mesAnio(e.hasta_periodo)}${e.cerrada_at ? ` · cerrada el ${fechaCorta(e.cerrada_at)}` : ""}${e.id === defecto ? " · la que usa Compras" : ""}`,
-  }));
+  const opciones = op.elegibles.map((e) => {
+    const porDefecto = e.id === defecto;
+    let etiqueta: string;
+    if (e.es_viva) etiqueta = `${e.nombre} · proyección viva · datos hasta ${mesAnio(e.hasta_periodo)}${porDefecto ? " · la que usa Compras" : ""}`;
+    else if (e.foto_motivo) {
+      const cuando = e.foto_tomada_at ? ` · tomada el ${fechaCorta(e.foto_tomada_at)}` : "";
+      etiqueta = `${e.nombre} · ${etiquetaTipoFoto(e.foto_motivo) ?? "foto"} · datos hasta ${mesAnio(e.hasta_periodo)}${cuando}${porDefecto ? " · lo que leía Compras" : ""}`;
+    } else {
+      etiqueta = `${e.nombre} · ${e.estado === "cerrada" ? "cerrada" : "archivada"} · datos hasta ${mesAnio(e.hasta_periodo)}${e.cerrada_at ? ` · cerrada el ${fechaCorta(e.cerrada_at)}` : ""}${porDefecto ? " · la que usa Compras" : ""}`;
+    }
+    return { id: e.id, porDefecto, etiqueta };
+  });
   return [...opciones.filter((o) => o.porDefecto), ...opciones.filter((o) => !o.porDefecto)];
 }
 

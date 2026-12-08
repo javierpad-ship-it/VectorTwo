@@ -100,7 +100,9 @@ export const NAV_SECTIONS: NavSection[] = [
     title: SECCION_PROYECCION,
     roles: PLANIFICACION,
     links: [
-      // M7: proyección anual de unidades (año en curso y año siguiente); Por línea queda para corregir filas sueltas.
+      // M7: proyección anual de unidades (año en curso y año siguiente); Por línea queda para corregir filas sueltas. 07k: con la proyección viva
+      // es una sola pantalla; su subruta /planificacion/proyeccion/fotos (las fotos y el archivo anterior) hereda el permiso por prefijo y se abre
+      // desde el botón «Fotos» de la cabecera, sin item propio en el menú.
       { href: "/planificacion/proyeccion", label: "Proyección de unidades", ancho: "amplio" },
       // 06d: el crecimiento por género × mundo vive en la página de curvas (pestaña propia) y tiene entrada propia en el menú. Informe de UX (A6):
       // la etiqueta escribe en palabras lo que antes era la sigla «GM», que queda en la ayuda.

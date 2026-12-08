@@ -20,7 +20,7 @@ import {
   type ParteSinFilaLlegadas,
 } from "./llegadas";
 import { aFilaDetalleApi, filaParaLlegadas, rutaDe, type RegistrosCompras } from "./modelo";
-import { combinacionesDe, conMia, conRevisionDeFila, esDelNodo, obtenerFlujo, ordenarFilas, pasaArbol, pasaSolo, respuestaDeErrorFlujo, type FlujoCalculado } from "./servicio";
+import { combinacionesDe, conMia, conRevisionDeFila, esDelNodo, sellosDe, obtenerFlujo, ordenarFilas, pasaArbol, pasaSolo, respuestaDeErrorFlujo, type FlujoCalculado } from "./servicio";
 import type { FilaFlujoDetalleApi, LlegadasApi } from "./tipos-api";
 
 /**
@@ -255,5 +255,5 @@ export async function leerFilaDetalle(d: Db, usuario: UsuarioLlegadas, q: FilaQu
     });
   }
   const detalle = aFilaDetalleApi(fila, f.resultado, f.configuracion.nombres, { ...llegadas, ocultas });
-  return listo({ ...detalle, conciliacion: conRevisionDeFila(f, detalle.conciliacion) });
+  return listo({ ...detalle, ...sellosDe(f, fila.clave), conciliacion: conRevisionDeFila(f, detalle.conciliacion) });
 }

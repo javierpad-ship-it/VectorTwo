@@ -16,14 +16,14 @@ type Params = { params: Promise<{ id: string; filaId: string; anio: string }> };
  * (solo se mueve lo modificado) y la respuesta trae `tienda: { anio, decidido, suma_filas }`. Sin total decidido solo se fija la fila.
  */
 export async function PUT(request: NextRequest, { params }: Params) {
-  const { perfil, response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const s = await leerSegmentos(params, ["id", "filaId"], "Fila no encontrada.", { anio: true });
   if (s.respuesta) return s.respuesta;
   const { datos, respuesta } = await leerCuerpo(request, decisionSchema);
   if (respuesta) return respuesta;
-  const r = await decidirFila(s.valores.id, s.valores.filaId, s.anio, datos, { id: perfil.id, nombre: perfil.nombre });
+  const r = await decidirFila(s.valores.id, s.valores.filaId, s.anio, datos, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data);
 }

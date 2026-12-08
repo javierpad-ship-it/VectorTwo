@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { ListaLotes, TablaLaminasPlan } from "../src/app/(app)/planificacion/mesa/escritura-mesa";
 import { agruparEscrituras, leerVistaPreviaDeshacer, puedeDeshacer, textoConfirmarDeshacer, textoVistaPreviaDeshacer } from "../src/app/(app)/planificacion/mesa/vista-escritura";
 import { BloqueDecision } from "../src/app/(app)/planificacion/proyeccion/bloque-decision";
-import { planDeshacerEscritura, proyeccionesDestino, sumarResumenes } from "../src/lib/mesa/escritura";
+import { planDeshacerEscritura, sumarResumenes } from "../src/lib/mesa/escritura";
+import { destinosDeEscritura } from "../src/lib/proyeccion/viva-reglas";
 import type { LoteMesaApi } from "../src/lib/mesa/tipos-api";
 import { esNotaMesa, notaParaEditar, notaTrasEdicionManual, PREFIJO_NOTA_MESA } from "../src/lib/proyeccion/nota-mesa";
 import { laminaPlan, lotes } from "./mesa.escritura.pantalla.fixture";
@@ -124,8 +125,8 @@ describe("la proyección destino por defecto: la misma en la mesa y en Inicio", 
   const p = (id: string, anio: number, updated_at: string, extra: Partial<{ activo: boolean; estado: string }> = {}) => ({ id, anio_en_curso: anio, updated_at, activo: true, estado: "en_trabajo", ...extra });
   it("del año de k', en trabajo y activa, la modificada más recientemente primero (una de un año mayor no cuenta)", () => {
     const todas = [p("a", 2026, "2026-12-01T10:00:00Z"), p("b", 2027, "2026-12-02T10:00:00Z"), p("c", 2026, "2026-12-01T12:00:00Z"), p("d", 2026, "2026-12-02T12:00:00Z", { estado: "cerrada" }), p("e", 2026, "2026-12-03T12:00:00Z", { activo: false })];
-    expect(proyeccionesDestino(todas, 2026).map((x) => x.id)).toEqual(["c", "a"]);
-    expect(proyeccionesDestino(todas, 2025)).toEqual([]);
+    expect(destinosDeEscritura(todas, 2026).map((x) => x.id)).toEqual(["c", "a"]);
+    expect(destinosDeEscritura(todas, 2025)).toEqual([]);
   });
 });
 

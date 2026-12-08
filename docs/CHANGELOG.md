@@ -48,16 +48,48 @@ Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué 
 - Pedido de Javier: el diálogo se abre solo tras aprobar JPA.
 
 **Despliegue.**
-1. Avisar que no se emitan OC durante unos minutos. Aplicar la `0054` en Vector2, registrarla en `migraciones_aplicadas` y publicar el código enseguida: con la migración y el código viejo, «Confirmar» de un borrador migrado falla.
+1. Requiere la `0.27.0 · M7 p` publicada antes (con su `0055` aplicada). Avisar que no se emitan OC durante unos minutos. Aplicar la `0054` en Vector2 (después de la `0055`: no comparten tablas ni funciones, así que el orden no altera el resultado), registrarla en `migraciones_aplicadas` y publicar el código enseguida: con la migración y el código viejo, «Confirmar» de un borrador migrado falla.
 2. Como admin, designar a JPA por su usuario y a SA como externo.
 3. **Variables nuevas, todas opcionales** (sin ellas el envío queda apagado y todo lo demás funciona): `CORREO_ENVIO` (vacío = apagado; `resend` lo enciende), `RESEND_API_KEY`, `CORREO_REMITENTE` y `URL_PUBLICA` (`https://…`). **La clave va solo en Railway**, como variable secreta, nunca en un chat ni en el repo. En el panel de Resend hay que **verificar el dominio** (registros DKIM y de rebote; no toca el SPF de Microsoft 365) y **apagar el rastreo de clics y de aperturas**. `CORREO_ENVIO=resend` se pone al final, cuando lo demás esté listo.
 
 **Lo que queda.**
 - Los botones Aprobar y Devolver dentro del correo, con un enlace firmado, quedan para una segunda etapa con su ficha.
 - Las respuestas de Javier a las preguntas de la ficha (§11 y §12.13) siguen abiertas; rige la respuesta por defecto de cada una.
-- `VERSION_METODO_FLUJO` sube a 6 en esta rama (la caché del Flujo guarda la etapa). La 07k también usa el 6, así que al mezclar las dos ramas pasa a 7.
+- `VERSION_METODO_FLUJO` sube a 7 (la caché del Flujo guarda la etapa): las dos ramas la habían subido a 6 por separado; al mezclar, el 6 queda para la 07k (`0.27.0 · M7 p`) y esta versión toma el 7, así que el primer Flujo después de publicar se recalcula entero otra vez.
 
-**Pruebas.** 10 101 pruebas en verde y 2 omitidas, en 455 archivos. Archivos nuevos: `tests/compras.etapas.test.ts` (reglas de las etapas), `tests/compras.etapas.pantalla.test.ts`, `tests/compras.etapas-correo.test.ts`, `tests/compras.correo-sa.test.ts` (el correo SA-1, destinatarios, `mailto:` y HTML escapado), `tests/compras.correo-sa.handlers.test.ts`, `tests/compras.correo-sa.pantalla.test.ts`, `tests/correo.transporte.test.ts` y `tests/correo.estatico.test.ts` (la clave solo en `transporte-resend.ts`). Humo `scripts/humo-0054.sql` con 265 comprobaciones en dos pasadas. Integración contra Postgres con la `0054`, incluida la carrera real de dos envíos con dos conexiones. Ninguna prueba sale a la red: el servicio de correo se reemplaza por uno falso. El hito es la sección AE (segunda parte) de `docs/pruebas/cowork-checklist.md`.
+**Pruebas.** 10 101 pruebas en verde y 2 omitidas, en 455 archivos, en la rama; tras mezclar la `0.27.0 · M7 p`, 10 224 en verde y 2 omitidas, en 463 archivos, y 176 de integración contra una base local con la `0054` y la `0055` (en los dos órdenes de aplicación). Archivos nuevos: `tests/compras.etapas.test.ts` (reglas de las etapas), `tests/compras.etapas.pantalla.test.ts`, `tests/compras.etapas-correo.test.ts`, `tests/compras.correo-sa.test.ts` (el correo SA-1, destinatarios, `mailto:` y HTML escapado), `tests/compras.correo-sa.handlers.test.ts`, `tests/compras.correo-sa.pantalla.test.ts`, `tests/correo.transporte.test.ts` y `tests/correo.estatico.test.ts` (la clave solo en `transporte-resend.ts`). Humo `scripts/humo-0054.sql` con 265 comprobaciones en dos pasadas. Integración contra Postgres con la `0054`, incluida la carrera real de dos envíos con dos conexiones. Ninguna prueba sale a la red: el servicio de correo se reemplaza por uno falso. El hito es la sección AE (segunda parte) de `docs/pruebas/cowork-checklist.md`.
+
+## 0.27.0 · M7 p — 2026-12-08
+
+**Una sola proyección viva, primera entrega (E1 de la ficha `docs/modulos/07k-proyeccion-continua.md`).** Prepara el cambio que pidió Javier el 2026-12-07: que exista una sola proyección en trabajo, la que leen Compras, Huecos, la Mesa, el Seguimiento y la Aprobación de dirección, y que se corrija mes a mes en el lugar, sin copiar ni cerrar. Lo que hoy da una cerrada (cifras fijas para comparar) lo dan **fotos** que no cambian nunca. Migración **`0055`**. Decisiones 334 a 348 (las de la ficha) y 373 a 379 (las de la construcción) de `DECISIONES.md`.
+
+**Esta versión trae el código, pero no hace el paso.** Mientras no se ejecute `pasar_a_proyeccion_viva`, no existe ninguna proyección viva y la app funciona en «modo de transición»: lee y escribe como antes. **El paso no se ejecuta hasta que Javier diga «sí» de forma explícita**, después de revisar el reporte de solo lectura (`scripts/t0-0055.sql`) con las huellas y los totales de las dos proyecciones del año. Si cambia algo entre el reporte y el paso, la función se niega y hay que rehacer el reporte. Tiene su vuelta atrás probada (`revertir_paso_a_viva`).
+
+**Qué cambia antes del paso (casi nada).**
+- Proyección se ve igual: selector, «Nueva proyección», «Copiar», «Cerrar», «Archivar» y «Eliminar» siguen donde estaban y funcionan como siempre.
+- El Flujo y Huecos leen la cerrada de siempre, sin sellos nuevos ni línea de salud. El primer Flujo después de publicar se recalcula entero porque cambia la versión del método (`VERSION_METODO_FLUJO` pasa de 5 a 6).
+- Mensajes nuevos: si no hay proyección que leer, el Flujo dice «sin proyección» con la salida que corresponde (cerrar la del año, mientras no haya viva); los errores de la proyección viva («una sola viva», «no se elimina», «ya al día», «retirada») ya existen pero no pueden salir todavía.
+- Inicio no muestra la línea de salud: solo aparece con la viva.
+- Por dentro, cada decisión de la proyección ya registra su evento (quién, qué y cuánto), aunque el historial solo empieza a guardar cambios con la viva.
+
+**Qué cambia después del paso.**
+- **Proyección: una sola pantalla, sin selector.** Abre la viva con una cabecera que dice que Compras, Huecos y la Mesa la leen, los datos hasta qué mes, los cambios desde la foto de referencia y el último cambio. Desaparecen «Nueva proyección», «Copiar», «Cerrar», «Archivar» y «Eliminar»; cerrar y archivar responden «retirada» con la sugerencia de guardar una foto.
+- **«Actualizar con la venta hasta *mes*»** (avanzar el corte): los meses publicados pasan a reales, lo no decidido recalcula su propuesta y lo decidido no cambia. Pide confirmar, muestra el progreso y un resumen por año. Es todo o nada: si falla antes de escribir, la viva queda como estaba.
+- **Cinco chips de salud** en vez del modal de Cerrar: «Filas sin decidir», «Meses que no suman», «Crecimientos o factor sin aprobar», «Láminas sin escribir» y «Al día». Cada uno lleva a la pestaña o la pantalla donde se resuelve; ninguno bloquea nada.
+- **«Guardar foto»** (nombre y nota) y la pantalla **Fotos** (`/planificacion/proyeccion/fotos`): tipo, mes de referencia, datos hasta, quién la tomó, totales y diferencia con la viva, «Abrir» en solo lectura con «Volver a la viva» y el archivo anterior plegado. Cada mes publicado deja su foto automática (se reutiliza si nada cambió).
+- **Flujo y Huecos:** línea de origen («Proyección … · datos hasta … · actualizada …»), con enlace para quien planifica; banda ámbar si un recálculo está en curso o no terminó (se lee la foto del mes); banda de meses que no suman (el comprador ve solo «Planificación tiene pendientes»); insignias «Cambió ±N u» y «Sin decidir» por fila, también en el detalle, y el filtro «Solo lo que cambió».
+- **Aprobación de dirección:** abre la viva; «Comparar con» separa proyecciones y fotos, y por defecto compara con la foto de la última aprobación; aprobar guarda una foto de esas cifras en la misma operación. La pestaña «Bloqueos» muestra los cinco chips.
+- **Seguimiento:** compara contra la foto del mes («lo que Compras leía al publicarse …») o la viva; las fotos son elegibles como referencia.
+- **Mesa:** «Escribe en: Proyección …» y, al terminar, «Listo: el Flujo y las compras ya leen estas cifras.».
+- **Inicio:** una línea con la salud de la viva para admin, planner y gerente de compras.
+
+**Despliegue.** Primero la `0055` en Vector2 (aditiva e inocua para la `0.26.2`: sin viva ni fotos, nada cambia de comportamiento), después el código. El paso, aparte y solo con el «sí» de Javier. Sin variables nuevas.
+
+**Revisión.** QA: apta; el hallazgo importante (la bandera de cálculo incompleto se encendía al tomar el candado y dejaba bloqueadas fotos, Aprobación de dirección y Seguimiento tras una salida temprana) quedó corregido en `c3cfcbe`. Seguridad: apta, sin hallazgos críticos, altos ni medios; la poscondición de la `0055` falla si `anon` o `authenticated` pueden ejecutar alguna de sus funciones o si `service_role` puede ejecutar el paso o su vuelta.
+
+**Lo que queda.** E2 (Historial, Deshacer, Comparar fotos con Excel y «Plan vivo» en el Seguimiento) y E3 (cambio de año, **publicada antes de que se publique enero de 2027**). Los códigos de la Mesa para una viva de otro año (`sin_viva_del_anio`) van con E3.
+
+**Pruebas.** 10 021 pruebas en verde y 2 omitidas, en 455 archivos; lint, tipos y build en verde. Archivos nuevos `tests/proyeccion.viva*.test.ts` (resolutor, rutas, pantalla, pendientes, cálculo incompleto y estática: R8, R13 y que ningún código llame al paso), `tests/proyeccion.salud.test.ts` e integración contra Postgres con la `0055` (`tests/integracion/proyeccion-viva.int.test.ts`). Validación local de la `0055`: cadena completa dos veces, `scripts/humo-0055.sql` (97 comprobaciones) y siete humos anteriores ajustados. El hito es la sección AH de `docs/pruebas/cowork-checklist.md`, en dos partes: antes del paso y, con autorización de Javier, después.
 
 ## 0.26.2 · UX 1 — 2026-12-08
 

@@ -243,3 +243,28 @@ export type CrearProyeccionCuerpo = z.infer<typeof crearSchema>;
 export type EditarProyeccionCuerpo = z.infer<typeof editarSchema>;
 export type DecisionCuerpo = z.infer<typeof decisionSchema>;
 export type DecisionTiendaCuerpo = z.infer<typeof decisionTiendaSchema>;
+
+// ─── 07k: proyección viva (E1) ───
+
+/** `POST …/[id]/avanzar-corte`: `hasta_periodo` opcional (por defecto `k'`, el último mes publicado y terminado). */
+export const avanzarCorteSchema = z.object({ hasta_periodo: mes.optional() });
+
+export const MAX_NOMBRE_FOTO = 60;
+export const MAX_NOTA_FOTO = 300;
+
+/** `POST /api/proyeccion/fotos` (foto manual): nombre de 1 a 60 caracteres (sin espacios en los bordes) y nota opcional de hasta 300. */
+export const guardarFotoSchema = z.object({
+  nombre: z
+    .string("El nombre de la foto debe ser texto.")
+    .trim()
+    .min(1, "Ponle un nombre a la foto.")
+    .max(MAX_NOMBRE_FOTO, `El nombre de la foto no puede superar ${MAX_NOMBRE_FOTO} caracteres.`),
+  nota: notaOpcional(MAX_NOTA_FOTO),
+});
+
+/** `GET /api/proyeccion/fotos?anio&motivo&cursor`. `motivo` es uno de los cuatro tipos que se ven («mensual» incluye la cerrada anterior). */
+export const fotosQuerySchema = z.object({
+  anio: z.coerce.number("El año debe ser un número.").int("El año debe ser un entero.").min(2024, "Año fuera de rango.").max(2100, "Año fuera de rango.").optional(),
+  motivo: z.enum(["mensual", "manual", "aprobacion", "cierre_anio"], "El tipo de foto no es válido.").optional(),
+  cursor: z.string("El cursor debe ser texto.").max(120, "El cursor no es válido.").optional(),
+});

@@ -283,9 +283,13 @@ describe("Cerrar y Archivar: aviso de la mesa (no bloquea)", () => {
       const boton = c.split("\n").filter((l) => l.includes("<Button") && l.includes("disabled="));
       for (const l of boton) expect(l, f).not.toMatch(/[Mm]esa|pendientes/);
     }
+    // 07k (E1): antes del paso a la viva el panel sigue montando «Cerrar» y «Archivar» con su aviso de la mesa (decisión de construcción: 410 solo
+    // con viva); con viva, las láminas sin escribir van al chip de salud «Láminas sin escribir».
     const panel = fuente("src/app/(app)/planificacion/proyeccion/proyeccion-panel.tsx");
     expect(panel.match(/setAvisoMesa\(avisoMesaDe\(/g)).toHaveLength(3);
     expect(panel).toContain("leerAvisoPrevioMesa(proyeccion.id)");
     expect(panel).toMatch(/<Alert tono="aviso" onCerrar=\{\(\) => setAvisoMesa\(null\)\}>/);
+    expect(panel).toMatch(/dialogo\?\.tipo === "archivar" && viva === null && proyeccion && \(\s*<ArchivarModal/);
+    expect(panel).toMatch(/dialogo\?\.tipo === "cerrar" && viva === null && proyeccion && \(\s*<CerrarModal/);
   });
 });

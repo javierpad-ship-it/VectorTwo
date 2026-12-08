@@ -16,14 +16,15 @@ const archivos = readdirSync(CARPETA)
 const nombres = archivos.map((f) => f.replace(/\.sql$/, ""));
 
 describe("archivos de supabase/migrations/ (no necesita base)", () => {
-  it("nombres con cuatro digitos y snake_case, numeracion sin repetidos y creciente (los huecos 0026, 0028 y 0047 estan reservados)", () => {
+  it("nombres con cuatro digitos y snake_case, numeracion sin repetidos y creciente (los huecos 0026, 0028, 0047 y 0054 estan reservados)", () => {
     for (const f of archivos) expect(f, `nombre de archivo ${f}`).toMatch(/^\d{4}_[a-z0-9_]+\.sql$/);
     const numeros = archivos.map((f) => Number(f.slice(0, 4)));
     expect(new Set(numeros).size).toBe(numeros.length);
     expect(numeros).toEqual([...numeros].sort((a, b) => a - b));
     const huecos = Array.from({ length: numeros[numeros.length - 1] + 1 }, (_, i) => i).filter((i) => !numeros.includes(i));
     // 0047: reservada para E3a de 07j; la 0048 (08f) se aplico antes (docs/modulos/08f-tarjetas-de-embarques.md, cabecera).
-    expect(huecos.filter((h) => ![26, 28, 47].includes(h)), "numeros que faltan sin estar reservados").toEqual([]);
+    // 0054: de 08h T1, escrita en paralelo en otra rama; la 0055 (07k) se construyo a la vez. Al juntar las ramas el hueco desaparece.
+    expect(huecos.filter((h) => ![26, 28, 47, 54].includes(h)), "numeros que faltan sin estar reservados").toEqual([]);
   });
 
   it("desde la 0035, cada migracion se registra a si misma en migraciones_aplicadas (convencion de la 0035)", () => {

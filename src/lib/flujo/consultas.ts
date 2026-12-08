@@ -60,6 +60,9 @@ export function comoHuellaBase(json: unknown): HuellaBaseJson {
   const repartos = esObjeto(o.repartos) ? o.repartos : {};
   const reglas = esObjeto(o.reglas) ? o.reglas : {};
   const config = esObjeto(o.config) ? o.config : {};
+  const pc = esObjeto(o.proyeccion_compras) ? o.proyeccion_compras : {};
+  const viva = esObjeto(pc.viva) ? pc.viva : null;
+  const foto = esObjeto(pc.foto_referencia) ? pc.foto_referencia : null;
   return {
     cargas: lista(o.cargas)
       .filter(esObjeto)
@@ -67,6 +70,12 @@ export function comoHuellaBase(json: unknown): HuellaBaseJson {
     cerradas: lista(o.cerradas)
       .filter(esObjeto)
       .map((c) => ({ id: String(c.id ?? ""), anio_en_curso: numero(c.anio_en_curso), updated_at: String(c.updated_at ?? "") })),
+    proyeccion_compras: {
+      viva: viva
+        ? { id: String(viva.id ?? ""), anio_en_curso: numero(viva.anio_en_curso), revision: numero(viva.revision), updated_at: texto(viva.updated_at), calculando: viva.calculando === true, calculo_incompleto: viva.calculo_incompleto === true }
+        : null,
+      foto_referencia: foto ? { id: String(foto.id ?? "") } : null,
+    },
     compras: { eventos: numero(compras.eventos), ultimo: texto(compras.ultimo), revision: numero(compras.revision), actualizada: texto(compras.actualizada) },
     parametros: texto(o.parametros),
     repartos: { vigentes: numero(repartos.vigentes), ultima: texto(repartos.ultima) },

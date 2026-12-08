@@ -9,15 +9,16 @@ type Params = { params: Promise<{ id: string }> };
  * Recalcula la proyección (`requirePlanner`, `POST`: escribe). Pone `calculando_desde`, lee la venta por tandas de nodos
  * (a lo sumo tres a la vez; si las `cargas` difieren entre tandas, `409 datos_cambiaron` y no escribe nada), calcula y guarda
  * filas, registros y tiendas por `upsert` SIN tocar `decidido`, `origen`, `nota` ni `propuesta_al_decidir`. Libera el candado
- * también si falla. `409 cerrada` / `409 prerrequisitos` / `409 calculo_en_curso`.
+ * también si falla. `409 cerrada` / `409 prerrequisitos` / `409 calculo_en_curso`. En la viva (07k), además: pide antes la foto de
+ * referencia, marca `calculo_incompleto` mientras corre y registra el evento `recalcular`.
  */
 export async function POST(_request: NextRequest, { params }: Params) {
-  const { response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const { id, respuesta } = await idDeRuta(params, "Proyección no encontrada.");
   if (respuesta) return respuesta;
-  const r = await calcularServicio(id);
+  const r = await calcularServicio(id, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data, 201);
 }

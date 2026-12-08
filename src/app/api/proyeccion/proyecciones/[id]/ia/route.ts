@@ -10,12 +10,12 @@ type Params = { params: Promise<{ id: string }> };
  * género y mundo y la estimación de los pendientes. Nunca escribe ni llama al proveedor. `404` si la proyección no existe.
  */
 export async function GET(_request: NextRequest, { params }: Params) {
-  const { perfil, response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const { id, respuesta } = await idDeRuta(params, "Proyección no encontrada.");
   if (respuesta) return respuesta;
-  const r = await leerEstadoIa(id, { id: perfil.id, nombre: perfil.nombre });
+  const r = await leerEstadoIa(id, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data);
 }

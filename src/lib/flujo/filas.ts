@@ -209,7 +209,7 @@ export type PlanHorizonte = {
 /**
  * Regla 33: `anio` = año de `k'+1`. Con una cerrada de ese año (`anio_en_curso = anio`) → `en_curso`, horizonte hasta diciembre de
  * `anio + 1`; si no, con la del año anterior → `siguiente`, hasta diciembre de `anio` (aviso `horizonte_corto`); sin ninguna → `null`
- * (`404 sin_cerrada`). El horizonte nunca pasa de `MAX_MESES_HORIZONTE` meses.
+ * (`404 sin_proyeccion`). El horizonte nunca pasa de `MAX_MESES_HORIZONTE` meses.
  */
 export function planHorizonte(kPrima: Mes, aniosEnCurso: readonly number[]): PlanHorizonte | null {
   const desde = sumarMes(kPrima, 1);

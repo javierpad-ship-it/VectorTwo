@@ -17,14 +17,14 @@ export const maxDuration = 300;
  * `404` confirmación no encontrada; `400` si faltan identificadores de tanda; `409`: los de revertir un lote.
  */
 export async function POST(request: NextRequest, { params }: Params) {
-  const { perfil, response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const s = await leerSegmentos(params, ["id", "confirmacionId"], "Confirmación no encontrada.");
   if (s.respuesta) return s.respuesta;
   const { datos, respuesta } = await leerCuerpo(request, revertirConfirmacionSchema);
   if (respuesta) return respuesta;
-  const r = await revertirConfirmacion(s.valores.id, s.valores.confirmacionId, datos, { id: perfil.id, nombre: perfil.nombre });
+  const r = await revertirConfirmacion(s.valores.id, s.valores.confirmacionId, datos, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data, datos.simular || r.data.every((x) => x.repetido) ? 200 : 201);
 }

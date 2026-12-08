@@ -1024,6 +1024,14 @@ export type ProyeccionApi = {
   crecimientos_sin_aprobar?: CrecimientosSinAprobarApi | null;
   /** `0.14.0` (06e §3.3): lo que impide cerrar sin forzar por el Niño; solo en trabajo, `null` si nada. */
   cierre_bloqueado_por?: { codigo: CodigoCierreBloqueadoNino; mensaje: string }[] | null;
+  /** 07k: es la proyección viva (la que leen Compras, Flujo, Huecos y la Mesa). */
+  es_viva?: boolean;
+  /** 07k: con valor, es una FOTO (solo lectura): `mensual`, `manual`, `aprobacion`, `cierre_anio` o `cerrada_anterior`. */
+  foto_motivo?: string | null;
+  foto_tomada_at?: string | null;
+  foto_por_nombre?: string | null;
+  /** 07k (R11): el último cálculo no terminó (mientras tanto el Flujo lee la foto de referencia). */
+  calculo_incompleto?: boolean;
 };
 
 export const CODIGOS_CIERRE_BLOQUEADO_NINO = [
@@ -1227,6 +1235,10 @@ export type FilaCerradaApi = {
   curva_origen_usada: CurvaOrigen[];
   participaciones_historicas: Participaciones | null;
   avisos: AvisoFila[];
+  /** 07k (§3.3): solo en la lectura del Flujo. Registro base que hoy bloquearía el cierre (propuesta sobre el umbral o en revisión de cola larga). */
+  sin_decidir?: boolean;
+  /** 07k (§3.3): solo en la lectura del Flujo. Sus meses no suman su total vigente (`mesesDescuadrados`). */
+  descuadrada?: boolean;
 };
 
 export type RespuestaCerradaApi = {

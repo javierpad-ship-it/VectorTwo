@@ -50,7 +50,11 @@ export const fallaDb = (e: Parameters<typeof traducirErrorDb>[0], contexto: stri
 export const fallaMensaje = (mensaje: string, status: number, codigo?: string): Salida<never> =>
   falla(codigo ? errorConCodigo(mensaje, status, codigo) : error(mensaje, status));
 
-export type Actor = { id: string; nombre: string | null };
+/**
+ * Quién hace el acto. `rol` (07k) firma el evento de la proyección (`proyeccion_eventos.rol`); sin él, `planner`. `evento_id` (07k, R8) lo pone el
+ * servicio después de insertar el evento: las escrituras de decisión lo copian a cada registro que escriben.
+ */
+export type Actor = { id: string; nombre: string | null; rol?: string; evento_id?: string | null };
 
 export const NO_ENCONTRADA = "Proyección no encontrada.";
 
@@ -149,6 +153,11 @@ export function aProyeccionApi(
     bloques: parametros.bloques,
     ...(sinAprobar !== undefined && p.estado === "en_trabajo" ? { crecimientos_sin_aprobar: sinAprobar } : {}),
     ...(cierreBloqueadoPor !== undefined && p.estado === "en_trabajo" ? { cierre_bloqueado_por: cierreBloqueadoPor } : {}),
+    es_viva: p.es_viva === true,
+    foto_motivo: p.foto_motivo ?? null,
+    foto_tomada_at: p.foto_tomada_at ?? null,
+    foto_por_nombre: p.foto_por_nombre ?? null,
+    calculo_incompleto: p.calculo_incompleto === true,
   };
 }
 

@@ -16,12 +16,12 @@ import { GET as leerTabla } from "@/app/api/precios-objetivo/route";
 import { hastaPorDefecto } from "@/lib/curvas/anios";
 import { planHorizonte } from "@/lib/flujo/filas";
 import { paresDelPlan } from "@/lib/precios-objetivo/consultas";
-import { buscarCerrada } from "@/lib/proyeccion/servicio";
+import { proyeccionDeCompras } from "@/lib/proyeccion/viva";
 import type { TablaPreciosObjetivoApi } from "@/lib/precios-objetivo/tipos-api";
 
 /**
  * I3 / R13 · «Del plan»: la MISMA cerrada y el MISMO horizonte que Flujo (`flujo_huella_base` → `hastaPorDefecto` → `planHorizonte` →
- * `buscarCerrada(plan.anio)`, la búsqueda de `leerCerradaParaFlujo`), y unidades > 0 en algún mes del horizonte.
+ * `proyeccionDeCompras(plan.anio)`, el resolutor de `leerCerradaParaFlujo` desde 07k), y unidades > 0 en algún mes del horizonte.
  */
 
 const db = () => clienteFalso() as unknown as SupabaseClient<Database>;
@@ -87,9 +87,9 @@ describe("paresDelPlan: misma cerrada y horizonte que Flujo", () => {
     // Lo mismo que calcula Flujo con esa huella y ese día.
     const kPrima = hastaPorDefecto(periodos, "2026-12-07") as string;
     const flujo = planHorizonte(kPrima, cerradas.map((c) => c.anio_en_curso));
-    const cerradaFlujo = await buscarCerrada(db(), flujo?.anio ?? 0);
+    const cerradaFlujo = await proyeccionDeCompras(db(), flujo?.anio ?? 0);
     expect(kPrima).toBe("2026-11");
-    expect(r.data?.plan).toEqual({ proyeccion_id: cerradaFlujo.data?.cerrada.id, anio: 2026, horizonte: flujo?.horizonte });
+    expect(r.data?.plan).toEqual({ proyeccion_id: cerradaFlujo.data?.proyeccion.id, anio: 2026, horizonte: flujo?.horizonte });
     expect(r.data?.plan).toEqual({ proyeccion_id: IDS.cerrada2026, anio: 2026, horizonte: { desde: "2026-12", hasta: "2027-12" } });
     expect([...(r.data?.pares ?? [])].sort()).toEqual(
       [par(IDS.gmlDenim, IDS.reconocido), par(IDS.gmlBlusas, IDS.ultraLow), par(IDS.gmlPolos, IDS.reconocido)].sort()
@@ -158,11 +158,11 @@ describe("GET /api/precios-objetivo con plan", () => {
     expect(r.data.totales).toMatchObject({ combinaciones: 4, en_plan_sin_definir: 2 });
   });
 
-  it("si falla la lectura «del plan» (huella, buscarCerrada o filas de la cerrada), la tabla sale igual con plan nulo y lo registra en consola", async () => {
+  it("si falla la lectura «del plan» (huella, proyeccionDeCompras o filas de la proyección), la tabla sale igual con plan nulo y lo registra en consola", async () => {
     const crudo = "relation secreta no existe";
     const casos: [string, () => void][] = [
       ["huella", () => (bd.falloRpc = (n) => (n === "flujo_huella_base" ? { code: "XX000", message: crudo, details: null, hint: null } : null))],
-      ["buscarCerrada", () => (bd.falloTabla = (t) => (t === "proyecciones" ? { code: "XX000", message: crudo, details: null, hint: null } : null))],
+      ["proyeccionDeCompras", () => (bd.falloTabla = (t) => (t === "proyecciones" ? { code: "XX000", message: crudo, details: null, hint: null } : null))],
       ["filas de la cerrada", () => (bd.falloTabla = (t) => (t === "proyeccion_filas" ? { code: "XX000", message: crudo, details: null, hint: null } : null))],
       [
         "excepción",

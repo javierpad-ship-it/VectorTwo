@@ -283,6 +283,27 @@ export const textoProgreso = (hechas: number, total: number): string => `Tanda $
 export const laminasPendientes = (t: readonly TandaEscritura[], desde: number): string[] => [...new Set(t.slice(desde).flatMap((x) => x.titulos))];
 
 export const TEXTO_FLUJO = "El flujo y las compras cambian cuando cierres esta proyección en Proyección.";
+/** 07k §4.6: tras escribir en la proyección VIVA, el Flujo y las compras ya leen las cifras (no hay que cerrar nada). */
+export const TEXTO_FLUJO_VIVA = "Listo: el Flujo y las compras ya leen estas cifras.";
+
+/** Destino de la escritura de la mesa, como lo trae `GET /api/mesa` (`es_viva` y `anio_en_curso` son aditivos de 07k). */
+export type DestinoEscrituraMesa = { id: string; nombre: string; anio_en_curso?: number; es_viva?: boolean };
+
+/** Lo que dice la mesa al terminar de escribir: con la viva, que el Flujo ya lee las cifras; antes del paso, que cambian al cerrar. */
+export const textoFlujoTrasEscribir = (destino: Pick<DestinoEscrituraMesa, "es_viva">): string => (destino.es_viva ? TEXTO_FLUJO_VIVA : TEXTO_FLUJO);
+
+/**
+ * La línea del destino en la barra de escritura (§4.6). Con la viva, sin selector: «Escribe en: Proyección 2026–2027» (`anio` = el de la mesa si
+ * la API no trae el de la proyección). Antes del paso, lo de siempre: «Destino: <nombre>».
+ */
+export function textoDestinoEscritura(destino: DestinoEscrituraMesa, anio: number, aprobadasSinEscribir: number): string {
+  const sinEscribir = `${plural(aprobadasSinEscribir, "aprobada sin escribir", "aprobadas sin escribir")} en este grupo`;
+  if (destino.es_viva) {
+    const y = destino.anio_en_curso ?? anio;
+    return `Escribe en: Proyección ${y}–${y + 1} · ${sinEscribir}`;
+  }
+  return `Destino: ${destino.nombre} · ${sinEscribir}`;
+}
 export const TEXTO_REVISE = "Revisé el antes y el después";
 
 // ─── Adopción (§5.9) ───

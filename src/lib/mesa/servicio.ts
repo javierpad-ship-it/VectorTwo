@@ -105,7 +105,7 @@ import {
   type VentaCubetas,
 } from "./motor";
 import { candadoTomado, conCandadoMesa, liberarCandados, ocupado, siCandadoLibre } from "./candado";
-import { proyeccionesDestino } from "./escritura";
+import { destinosDeEscritura } from "@/lib/proyeccion/viva-reglas";
 import { estadosPorLamina, leerEscrituras } from "./servicio-escritura";
 import { asegurarGmlEnLaminas, type EntradaOtras } from "./servicio-otras";
 import { cargarEstadoArbol, type EstadoArbol } from "@/lib/arbol/consultas";
@@ -252,12 +252,12 @@ export async function leerCtx(anioPedido: number | undefined): Promise<Salida<Ct
     corridas: corridas.data,
     vigente,
     referencia: vigente ?? motor[0] ?? null,
-    proyecciones: proyeccionesDestino(proyecciones.data, anio),
+    proyecciones: destinosDeEscritura(proyecciones.data, anio),
     texto: { anio, apertura: t.aperturas[0] ? `${t.aperturas[0].codigo} ${t.aperturas[0].nombre}` : null },
   });
 }
 
-/** La proyección mirada: la pedida (debe estar en trabajo y ser del año) o la más reciente en trabajo; `null` si no hay ninguna. */
+/** La proyección mirada: la pedida (debe ser un destino del año) o el destino por defecto (07k: la viva; sin viva, la más reciente en trabajo); `null` si no hay. */
 export async function proyeccionMirada(ctx: Ctx, pedida: string | null | undefined): Promise<Salida<ProyeccionDb | null>> {
   if (!pedida) return listo(ctx.proyecciones[0] ?? null);
   const en = ctx.proyecciones.find((p) => p.id === pedida);
@@ -864,7 +864,10 @@ export async function leerMesa(q: MesaQuery): Promise<Salida<MesaApi>> {
     laminas: ordenarLista(filtradas),
     mundos: [...mundos].map(([id, nombre]) => ({ id, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre, "es")),
     corrida: ctx.referencia ? { id: ctx.referencia.id, k_prima: kDe(ctx.referencia), vigente: ctx.referencia.id === ctx.vigente?.id, origen: "motor" } : null,
-    proyeccion: proy.data ? { id: proy.data.id, nombre: proy.data.nombre, calculado_at: proy.data.calculado_at } : null,
+    // 07k §4.6 (aditivo): si el destino es la viva, la pantalla dice «Escribe en: Proyección …» y, al terminar, que el Flujo ya lee las cifras.
+    proyeccion: proy.data
+      ? { id: proy.data.id, nombre: proy.data.nombre, calculado_at: proy.data.calculado_at, anio_en_curso: proy.data.anio_en_curso, es_viva: proy.data.es_viva === true }
+      : null,
   });
 }
 

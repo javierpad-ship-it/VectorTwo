@@ -14,14 +14,14 @@ type Params = { params: Promise<{ id: string; filaId: string }> };
  * `ia_desactualizada`, `ia_no_vigente`, `ia_fila_ajena`, `fila_no_libre`, `ia_sin_valor`, `ia_valor_cambio` y los de la decisión.
  */
 export async function POST(request: NextRequest, { params }: Params) {
-  const { perfil, response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const s = await leerSegmentos(params, ["id", "filaId"], "Fila no encontrada.");
   if (s.respuesta) return s.respuesta;
   const { datos, respuesta } = await leerCuerpo(request, aceptarIaSchema);
   if (respuesta) return respuesta;
-  const r = await aceptarIaFila(s.valores.id, s.valores.filaId, datos, { id: perfil.id, nombre: perfil.nombre });
+  const r = await aceptarIaFila(s.valores.id, s.valores.filaId, datos, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data);
 }

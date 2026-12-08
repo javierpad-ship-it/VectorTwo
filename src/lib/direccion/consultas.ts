@@ -8,6 +8,7 @@ import type {
   ParamsTableroProyeccionSql,
   ParamsTableroVentaSql,
   ResultadoAprobacion,
+  ResultadoAprobarConFotoSql,
   ResultadoRegistrarAprobacionSql,
   TableroProyeccionSql,
   TableroVentaSql,
@@ -16,9 +17,10 @@ import type {
 
 /**
  * Entrada y salida de datos del tablero de dirección (ficha 14, §3). ÚNICO archivo de `src/` que nombra las funciones `tablero_venta`,
- * `tablero_proyeccion`, `huella_proyeccion` y `registrar_aprobacion_direccion` y la tabla `aprobaciones_direccion` (prueba estática). Solo servidor.
+ * `tablero_proyeccion`, `huella_proyeccion`, `registrar_aprobacion_direccion` y `aprobar_direccion_con_foto` (07k) y la tabla `aprobaciones_direccion`
+ * (prueba estática). Solo servidor.
  *
- * Todo es lectura salvo `registrarAprobacion`, que llama a la única función que escribe (`registrar_aprobacion_direccion`): aquí no hay
+ * Todo es lectura salvo `registrarAprobacion` y `aprobarConFoto`, que llaman a las funciones que escriben: aquí no hay
  * `insert`, `update`, `upsert` ni `delete`.
  */
 
@@ -77,6 +79,17 @@ export async function registrarAprobacion(db: Db, p: ParamsRegistrarAprobacionSq
   return { data: esObjeto(data) ? (data as unknown as ResultadoRegistrarAprobacionSql) : null, error: null };
 }
 
+/**
+ * 07k §3.6: la aprobación sobre la proyección VIVA. `aprobar_direccion_con_foto` (0055) toma (o reutiliza) la foto `aprobacion` y registra la
+ * aprobación atada a ella en UNA transacción (ni fotos huérfanas ni aprobaciones sin foto). Mismos parámetros que `registrarAprobacion`; los
+ * rechazos de regla también vuelven dentro de `data`, más `sin_viva` y `no_es_viva`. SIN plazo de cliente.
+ */
+export async function aprobarConFoto(db: Db, p: ParamsRegistrarAprobacionSql): Promise<Resultado<ResultadoAprobarConFotoSql | null>> {
+  const { data, error } = await db.rpc("aprobar_direccion_con_foto", { p });
+  if (error) return { data: null, error };
+  return { data: esObjeto(data) ? (data as unknown as ResultadoAprobarConFotoSql) : null, error: null };
+}
+
 // ─── Tabla de aprobaciones (solo lectura) ───
 
 const numero = (v: unknown): number => Number(v);
@@ -110,7 +123,7 @@ export async function leerUltimaAprobada(db: Db): Promise<Resultado<FilaAprobaci
   return { data: data && data.length > 0 ? aFila(data[0]) : null, error };
 }
 
-export type AprobacionLigera = { id: string; proyeccion_id: string; huella: string; resultado: ResultadoAprobacion; created_at: string };
+export type AprobacionLigera = { id: string; proyeccion_id: string; huella: string; resultado: ResultadoAprobacion; created_at: string; foto_id: string | null };
 
 /**
  * Lo mínimo de TODAS las aprobaciones (sin `resumen`), de la más reciente a la más antigua: para el estado de dirección de cada proyección de la
@@ -118,7 +131,7 @@ export type AprobacionLigera = { id: string; proyeccion_id: string; huella: stri
  */
 export async function leerAprobacionesLigeras(db: Db): Promise<Resultado<AprobacionLigera[]>> {
   const r = await leerTodo((d, h) =>
-    db.from("aprobaciones_direccion").select("id, proyeccion_id, huella, resultado, created_at").order("created_at", { ascending: false }).order("id", { ascending: false }).range(d, h)
+    db.from("aprobaciones_direccion").select("id, proyeccion_id, huella, resultado, created_at, foto_id").order("created_at", { ascending: false }).order("id", { ascending: false }).range(d, h)
   );
   // `resultado` es `string` en los tipos generados; el `check` de la tabla lo limita a los tres valores de `ResultadoAprobacion`.
   return { data: r.data.map((f) => ({ ...f, resultado: f.resultado as ResultadoAprobacion })), error: r.error };

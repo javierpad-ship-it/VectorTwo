@@ -1,5 +1,8 @@
 "use client";
 
+// 07k (E1): se monta solo ANTES del paso a la proyección viva (decisión de construcción: 410 solo con viva). Con viva, la API de «Cerrar»
+// responde `410 retirada` y el panel no lo ofrece.
+
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api-client";

@@ -48,7 +48,14 @@ insert into funcs values
 
 -- Huella del esquema que toca la 0053: checks de las cuatro tablas con `rol`, las cuatro funciones (definición completa, comentario y
 -- ACL) y el registro. Si una segunda pasada cambiara algo, la huella cambia.
-create or replace function pg_temp.huella_esquema() returns text language sql as $f$
+-- Desde la 0055 (07k), `aplicar_decision_mesa` la reemplaza una migración POSTERIOR (suma `evento_id`): volver a aplicar la 0053
+-- encima la devuelve, dentro de este rollback, a su cuerpo de la 0053, así que la huella de ANTES se compara sin las funciones que una
+-- migración posterior ya reemplazó (`p_excluir`); entre la primera y la segunda pasada la comparación sigue siendo completa.
+create temp table reemplazadas_despues (f text primary key);
+insert into reemplazadas_despues
+select 'aplicar_decision_mesa' where exists (select 1 from public.migraciones_aplicadas where nombre = '0055_proyeccion_viva');
+
+create or replace function pg_temp.huella_esquema(p_excluir text[] default '{}') returns text language sql as $f$
   select md5(string_agg(x, '|' order by x)) from (
     select 'c:' || c.conrelid::regclass::text || ':' || c.conname || ':' || pg_get_constraintdef(c.oid) || ':' || c.convalidated::text
       from pg_constraint c
@@ -59,7 +66,7 @@ create or replace function pg_temp.huella_esquema() returns text language sql as
     select 'f:' || p.oid::regprocedure::text || ':' || md5(pg_get_functiondef(p.oid)) || ':' || coalesce(obj_description(p.oid, 'pg_proc'), '')
            || ':' || coalesce(p.proacl::text, '')
       from pg_proc p join funcs f on f.f = p.proname
-     where p.pronamespace = 'public'::regnamespace
+     where p.pronamespace = 'public'::regnamespace and f.f <> all (p_excluir)
     union all
     select 'm:' || count(*)::text || ':' || coalesce(max(nota), '') from public.migraciones_aplicadas where nombre = '0053_rol_gerente_compras'
     union all
@@ -68,10 +75,12 @@ create or replace function pg_temp.huella_esquema() returns text language sql as
   ) s(x) $f$;
 
 insert into tx values ('huella_0', pg_temp.huella_esquema());
+insert into tx values ('huella_0x', pg_temp.huella_esquema((select coalesce(array_agg(f), '{}') from reemplazadas_despues)));
 \o /dev/null
 \i supabase/migrations/0053_rol_gerente_compras.sql
 \o
 insert into tx values ('huella_1', pg_temp.huella_esquema());
+insert into tx values ('huella_1x', pg_temp.huella_esquema((select coalesce(array_agg(f), '{}') from reemplazadas_despues)));
 \o /dev/null
 \i supabase/migrations/0053_rol_gerente_compras.sql
 \o
@@ -142,7 +151,8 @@ $f$;
 -- ---------------------------------------------------------------------------------------------------------------------
 insert into r (caso, ok) values
   ('idempotencia: la huella del esquema tocado (checks, funciones, comentarios, ACL, registro, default) es la misma antes, entre y despues de aplicar la 0053 dos veces mas',
-    pg_temp.tk('huella_0') is not null and pg_temp.tk('huella_0') = pg_temp.tk('huella_1') and pg_temp.tk('huella_1') = pg_temp.tk('huella_2')),
+    pg_temp.tk('huella_0x') is not null and pg_temp.tk('huella_0x') = pg_temp.tk('huella_1x') and pg_temp.tk('huella_1') = pg_temp.tk('huella_2')
+    and (pg_temp.tk('huella_0') = pg_temp.tk('huella_1') or exists (select 1 from reemplazadas_despues))),
   ('registro: un solo 0053_rol_gerente_compras en migraciones_aplicadas, con la nota de M0 00b T1',
     (select count(*) from public.migraciones_aplicadas where nombre = '0053_rol_gerente_compras' and nota like 'M0 00b T1:%') = 1);
 
