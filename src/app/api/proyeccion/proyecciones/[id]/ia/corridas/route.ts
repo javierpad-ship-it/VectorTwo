@@ -13,14 +13,14 @@ type Params = { params: Promise<{ id: string }> };
  * `corrida_en_curso`, `tope_corrida`, `tope_mensual`, `tope_dia`.
  */
 export async function POST(request: NextRequest, { params }: Params) {
-  const { perfil, response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const { id, respuesta: respuestaId } = await idDeRuta(params, "Proyección no encontrada.");
   if (respuestaId) return respuestaId;
   const { datos, respuesta } = await leerCuerpo(request, iniciarCorridaSchema);
   if (respuesta) return respuesta;
-  const r = await iniciarCorrida(id, datos, { id: perfil.id, nombre: perfil.nombre });
+  const r = await iniciarCorrida(id, datos, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data, 201);
 }

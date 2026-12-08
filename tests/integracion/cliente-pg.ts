@@ -7,7 +7,8 @@ import type { Client } from "pg";
  * `proyeccion_filas`, `decisiones_lamina(...)` de `proyeccion_lote_filas`), filtros `eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`in`/`is`/`not is`, un filtro
  * sobre el embebido (`eq("proyeccion_fila_anios.anio", …)`, que filtra los hijos y no la fila, como PostgREST), `order`, `range`, `limit`,
  * `maybeSingle`, `single`, `returns` y `abortSignal` (sin efecto), y `rpc` con argumentos con nombre. Las escrituras directas (`insert`, `update`…)
- * fallan a propósito: la mesa escribe solo por `aplicar_decision_mesa`. Excepción explícita (`conexion.escrituras = true`, recheck de QA H1):
+ * fallan a propósito: la mesa escribe solo por `aplicar_decision_mesa` (más el `insert` de su evento en `proyeccion_eventos`, 07k R8, siempre
+ * admitido). Excepción explícita (`conexion.escrituras = true`, recheck de QA H1):
  * `crearProyeccion({ copiar_de })` de M7, que escribe la proyección copiada con `insert`/`upsert` (`onConflict`)/`update`/borrado filtrados y
  * `select` de vuelta (devuelve la fila entera, un superconjunto de lo pedido); solo mientras dura esa llamada.
  *
@@ -191,7 +192,9 @@ class Consulta implements PromiseLike<Respuesta> {
     if (!conexion.escrituras) throw new Error("cliente-pg: la prueba no admite escrituras directas");
   }
   insert(filas: Record<string, unknown> | Record<string, unknown>[]): this {
-    this.permitir();
+    // 07k (R8): el evento de cada acto sobre la proyección se inserta directo (`registrarEvento`) justo antes de la función SQL que escribe; es
+    // la única escritura directa que admite siempre (solo `insert` en `proyeccion_eventos`, que no tiene `update` ni `delete` desde la API).
+    if (this.tabla !== "proyeccion_eventos") this.permitir();
     this.escritura = { tipo: "insert", filas: Array.isArray(filas) ? filas : [filas], onConflict: null };
     return this;
   }

@@ -10,7 +10,7 @@ import { leerConsulta } from "@/lib/intercompany/rutas";
  * `GET /api/flujo` (`requireUser`: los tres roles; solo lectura). El flujo de inventarios con el IMI mes a mes: lista en columnas
  * (`serie`), nombres una sola vez (`catalogo`), totales que siguen al filtro y «mis combinaciones» (los repartos y las reglas ya no viajan aquí). Entrega
  * UNIDADES, nunca `venta_soles` ni costo vendido de M5. Filtros en el servidor: `?genero_id&mundo_id&linea_id&agrupacion_marca_id&solo&mio=1&meses=`.
- * Caché en memoria por huella (`flujo_huella_base()`); `404 sin_cerrada` si no hay proyección cerrada; `404 sin_mes` si no hay meses publicados.
+ * Caché en memoria por huella (`flujo_huella_base()`); `404 sin_proyeccion` si no hay proyección que alimente Compras (la viva o, antes del paso, la cerrada); `404 sin_mes` si no hay meses publicados.
  */
 export async function GET(request: NextRequest) {
   const { perfil, response } = await requireUser();

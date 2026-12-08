@@ -9,13 +9,13 @@ import { crearProyeccion } from "@/lib/proyeccion/servicio";
  * `409 prerrequisitos` (con `meses_faltantes`), `409 nombre_repetido`, `409 datos_cambiaron` y `409 calculo_en_curso`.
  */
 export async function POST(request: NextRequest) {
-  const { perfil, response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const { datos, respuesta } = await leerCuerpo(request, crearSchema);
   if (respuesta) return respuesta;
 
-  const r = await crearProyeccion(datos, { id: perfil.id, nombre: perfil.nombre });
+  const r = await crearProyeccion(datos, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data, 201);
 }

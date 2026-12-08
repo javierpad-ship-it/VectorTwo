@@ -18,7 +18,7 @@ import type {
 /**
  * Lecturas y acciones de las pantallas de flujo de M8 (ficha 08, §7). Reutilizan `useLectura` y `useAccion` de M7 (descarte de
  * respuestas fuera de orden, estado tocado solo dentro de promesas y el código de negocio de los `409`): no se vuelven a escribir. Nunca
- * se habla con Supabase desde aquí: todo va por `/api/flujo/**` (T3b). Los errores de las lecturas (`404 sin_cerrada`, `404 sin_mes`, `404
+ * se habla con Supabase desde aquí: todo va por `/api/flujo/**` (T3b). Los errores de las lecturas (`404 sin_proyeccion`, `404 sin_mes`, `404
  * fila_no_encontrada`) llegan como mensaje en `error`; los de las escrituras, con su `codigo` en `useAccion`.
  */
 export { useAccion };

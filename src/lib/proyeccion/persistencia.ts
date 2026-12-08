@@ -229,7 +229,9 @@ export function payloadAnioDecision(
   r: RegistroModelo,
   decididoPorId: string | null | undefined,
   decisionIaFilaId?: string | null,
-  decisionLoteId?: string | null
+  decisionLoteId?: string | null,
+  /** 07k (R8): el evento del acto; `undefined` no escribe la columna (la guardia la anula si la decisión cambia sin evento nuevo). */
+  eventoId?: string | null
 ): TablesInsert<"proyeccion_fila_anios"> {
   const trazaValida = r.decidido !== null && r.origen === "manual";
   return {
@@ -245,6 +247,7 @@ export function payloadAnioDecision(
     decidido_por_nombre: r.decidido_por_nombre,
     ...(decisionIaFilaId === undefined ? {} : { decision_ia_fila_id: trazaValida ? decisionIaFilaId : null }),
     ...(decisionLoteId === undefined ? {} : { decision_lote_id: r.decidido !== null ? decisionLoteId : null }),
+    ...(eventoId === undefined ? {} : { evento_id: eventoId }),
   };
 }
 

@@ -19,14 +19,14 @@ const consultaSchema = z.strictObject({
  * `404` proyección no encontrada; `409 anio_no_admitido`.
  */
 export async function GET(request: NextRequest, { params }: Params) {
-  const { perfil, response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const { id, respuesta: respuestaId } = await idDeRuta(params, "Proyección no encontrada.");
   if (respuestaId) return respuestaId;
   const q = leerConsulta(request, consultaSchema);
   if (q.respuesta) return q.respuesta;
-  const r = await leerAprobacion(id, q.datos, { id: perfil.id, nombre: perfil.nombre });
+  const r = await leerAprobacion(id, q.datos, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data);
 }

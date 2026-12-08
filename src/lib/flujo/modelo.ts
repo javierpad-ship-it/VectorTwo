@@ -772,7 +772,13 @@ function tarjetaCompacta(fila: FilaCalculada, resumen: ResumenFilaApi, detalle: 
  * próximos `n` meses. El catálogo trae solo lo que aparece en las tarjetas; `generos`, `mundos`, `lineas`, `nodos` y `agrupaciones`
  * se llenan en el orden de aparición, así que la salida es determinista.
  */
-export function armarHuecosApi(filas: readonly FilaCalculada[], nombres: NombresFlujo, n: number): { catalogo: CatalogoHuecosApi; tarjetas: TarjetaHuecoApi[] } {
+export function armarHuecosApi(
+  filas: readonly FilaCalculada[],
+  nombres: NombresFlujo,
+  n: number,
+  /** 07k §3.3: los sellos de cada fila («Cambió» y «Sin decidir»); sin él, las tarjetas no los llevan. */
+  sellos?: (clave: string) => { cambio_vs_foto_u: number; sin_decidir: boolean }
+): { catalogo: CatalogoHuecosApi; tarjetas: TarjetaHuecoApi[] } {
   const items = filas.map((fila) => {
     const nodo = nodoDe(nombres, fila);
     const { resumen, detalle } = resumenTarjeta(fila, n);
@@ -821,7 +827,11 @@ export function armarHuecosApi(filas: readonly FilaCalculada[], nombres: Nombres
       iAgr = agrupaciones.length - 1;
       indice.agrupaciones.set(fila.agrupacion_marca_id, iAgr);
     }
-    return tarjetaCompacta(fila, resumen, detalle, nombres, iNodo, iAgr);
+    const tarjeta = tarjetaCompacta(fila, resumen, detalle, nombres, iNodo, iAgr);
+    const s = sellos?.(fila.clave);
+    if (s && s.cambio_vs_foto_u !== 0) tarjeta.cambio_vs_foto_u = s.cambio_vs_foto_u;
+    if (s?.sin_decidir) tarjeta.sin_decidir = true;
+    return tarjeta;
   });
   return { catalogo: { generos, mundos, lineas, nodos: nodosCat, agrupaciones, responsables }, tarjetas };
 }

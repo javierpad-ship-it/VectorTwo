@@ -288,6 +288,15 @@ describe("§3.3 · referencia elegible, nota y ancestros", () => {
     expect(referenciaElegible({ ...base, hastaPeriodo: "2026-11-01" }, { anioDefecto: 2026, kPrima: "2027-02" })).toBe(true);
   });
 
+  it("07k: una foto (archivada con `foto_motivo`) es elegible aunque nunca se haya cerrado; la viva no", () => {
+    expect(referenciaElegible({ ...base, cerrada_at: null, foto_motivo: "mensual" }, a)).toBe(true);
+    expect(referenciaElegible({ ...base, cerrada_at: null, foto_motivo: "aprobacion" }, a)).toBe(true);
+    expect(referenciaElegible({ ...base, cerrada_at: null, foto_motivo: null }, a)).toBe(false);
+    expect(referenciaElegible({ ...base, estado: "en_trabajo", cerrada_at: null, foto_motivo: null }, a)).toBe(false);
+    // La ventana de una foto sigue la misma regla: corte en k' o después, no elegible.
+    expect(referenciaElegible({ ...base, cerrada_at: null, foto_motivo: "mensual", hastaPeriodo: "2026-11-01" }, a)).toBe(false);
+  });
+
   it("confirmar exige 10 caracteres sin contar los bordes; ajustar no", () => {
     expect(notaSuficiente("confirmar", "  123456789  ")).toBe(false);
     expect(notaSuficiente("confirmar", " 1234567890 ")).toBe(true);

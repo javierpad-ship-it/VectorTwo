@@ -6,9 +6,9 @@ import { leerConsulta } from "@/lib/proyeccion/rutas";
 import { leerProyeccionCerrada } from "@/lib/proyeccion/servicio";
 
 /**
- * Contrato de M8 (`requirePlanner`, solo lectura): la proyección `cerrada` más reciente que cubra `?anio=`: primero la que
- * tiene `anio_en_curso = anio`; si no hay, la de `anio − 1` (su año siguiente es `anio`; `cubre = "siguiente"`). `404 sin_cerrada`
- * si ninguna. Trae, del año pedido, una fila por género · mundo · línea · equivalencia · agrupación de marca · bloque · tienda con
+ * Contrato de M8 (`requirePlanner`, solo lectura; mismo nombre desde 07k): la proyección que usa Compras para `?anio=` según
+ * `proyeccionDeCompras` (la viva; su foto de referencia mientras calcula o quedó incompleta; antes del paso a la viva, la cerrada con la regla
+ * de siempre). Suma `fuente` (`viva` | `foto_referencia` | `cerrada_transicion`). `404 sin_proyeccion` si ninguna cubre el año. Trae, del año pedido, una fila por género · mundo · línea · equivalencia · agrupación de marca · bloque · tienda con
  * `meses[12]`, `origen_meses[12]` y `participaciones_historicas`. M8 nunca recalcula ni reparte.
  */
 export async function GET(request: NextRequest) {

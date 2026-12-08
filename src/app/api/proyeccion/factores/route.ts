@@ -19,12 +19,12 @@ export async function GET() {
  * Las proyecciones en trabajo quedan desactualizadas (`factores_cambiados`) hasta recalcular.
  */
 export async function PUT(request: NextRequest) {
-  const { perfil, response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const { datos, respuesta } = await leerCuerpo(request, factoresPutSchema);
   if (respuesta) return respuesta;
-  const r = await guardarFactores(datos, { id: perfil.id, nombre: perfil.nombre });
+  const r = await guardarFactores(datos, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data);
 }

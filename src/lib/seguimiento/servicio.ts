@@ -7,7 +7,6 @@ import { huellaCargas } from "@/lib/curvas/huellas";
 import { CacheDireccion } from "@/lib/direccion/cache";
 import { leerHuella } from "@/lib/direccion/consultas";
 import { leerMaestros, type MaestrosDireccion } from "@/lib/direccion/contexto";
-import { proyeccionQueUsaCompras } from "@/lib/direccion/por-defecto";
 import { PLAZO_COLA_VENTA_MS, respuestaColaLlena, semaforoVenta } from "@/lib/direccion/semaforo";
 import { leerFilasConAnios, leerTiendasSeguimiento, listarProyeccionesDb, type ProyeccionDb } from "@/lib/proyeccion/consultas";
 import { UNOS } from "@/lib/proyeccion/nino";
@@ -15,6 +14,8 @@ import { falla, fallaDb, fallaMensaje, listo, parametrosDe, type Db, type Salida
 import type { Json } from "@/lib/supabase/database.types";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { hoyLima } from "@/lib/tiendas/estado";
+import { asegurarFotoReferencia, leerFotoReferencia, rolDeEvento } from "@/lib/proyeccion/viva";
+import { enTrabajoPorDefecto, proyeccionQueUsaComprasDeLista } from "@/lib/proyeccion/viva-reglas";
 import { agregarNodos, porAgrupacion, porMes, porTienda, resumenDe, sensibilidadDe, type ContextoArbol } from "./arbol";
 import { avisosSeguimiento } from "./avisos";
 import { insertarRevision, leerHistorialRevisiones, leerRevisionesDeVentana, leerVentaSeguimiento, type FiltroNodoRevision, type RevisionDb } from "./consultas";
@@ -137,25 +138,29 @@ async function leerContexto(d: Db): Promise<Salida<Contexto>> {
   if (cargas.error) return fallaDb(cargas.error, "seguimiento: leer los meses publicados");
   if (maestros.respuesta) return falla(maestros.respuesta);
   const proyecciones = lista.data.filter((p) => p.activo !== false);
-  const { ultimoPublicado, usaCompras } = proyeccionQueUsaCompras(proyecciones, Object.keys(cargas.data), hoyLima());
+  const elegida = proyeccionQueUsaComprasDeLista(proyecciones, Object.keys(cargas.data), hoyLima());
+  const ultimoPublicado = elegida.ultimoPublicado;
+  let usaCompras = elegida.usaCompras;
+  // 07k §3.5: con viva, la referencia por defecto es la foto de referencia de `(año de la viva, k')`; si todavía no existe, la viva (R6: no cambió
+  // desde entonces; la revisión se ata a la foto al guardarse).
+  if (usaCompras?.es_viva === true && ultimoPublicado !== null) {
+    const foto = await leerFotoReferencia(d, usaCompras.anio_en_curso, ultimoPublicado);
+    if (foto.respuesta) return falla(foto.respuesta);
+    if (foto.data) usaCompras = proyecciones.find((p) => p.id === foto.data?.id) ?? foto.data;
+  }
   return listo({ proyecciones, cargas: cargas.data, publicados: new Set(Object.keys(cargas.data)), kPrima: ultimoPublicado, usaCompras, maestros: maestros.data });
 }
 
 const kDe = (p: ProyeccionDb): number => Number(p.hasta_periodo.slice(5, 7));
 const estadoRef = (p: ProyeccionDb): "cerrada" | "archivada" => (p.estado === "archivada" ? "archivada" : "cerrada");
 
-/** La proyección en trabajo del año más reciente (por `updated_at`), o `null` (M4). */
+/** La que «Ajustar» abre (M4; 07k R13): la viva si es de ese año; sin viva, la en trabajo más reciente del año. `null` si ninguna. */
 function enTrabajoDe(ctx: Contexto, anio: number): ProyeccionDb | null {
-  let mejor: ProyeccionDb | null = null;
-  for (const p of ctx.proyecciones) {
-    if (p.estado !== "en_trabajo" || p.anio_en_curso !== anio) continue;
-    if (mejor === null || p.updated_at > mejor.updated_at || (p.updated_at === mejor.updated_at && p.id > mejor.id)) mejor = p;
-  }
-  return mejor;
+  return enTrabajoPorDefecto(ctx.proyecciones, anio);
 }
 
 const esElegible = (p: ProyeccionDb, ctx: Contexto & { kPrima: string }): boolean =>
-  referenciaElegible({ estado: p.estado, cerrada_at: p.cerrada_at, activo: p.activo, anio: p.anio_en_curso, hastaPeriodo: p.hasta_periodo }, { anioDefecto: ctx.usaCompras?.anio_en_curso ?? null, kPrima: ctx.kPrima });
+  referenciaElegible({ estado: p.estado, cerrada_at: p.cerrada_at, foto_motivo: p.foto_motivo, activo: p.activo, anio: p.anio_en_curso, hastaPeriodo: p.hasta_periodo }, { anioDefecto: ctx.usaCompras?.anio_en_curso ?? null, kPrima: ctx.kPrima });
 
 // ─── Referencia y ventana ───
 
@@ -210,6 +215,9 @@ function referenciaApi(r: Referencia): ReferenciaSeguimientoApi {
     cerrada_por_nombre: r.p.cerrada_por_nombre,
     usa_compras: r.esPorDefecto,
     es_por_defecto: r.esPorDefecto,
+    es_viva: r.p.es_viva === true,
+    foto_motivo: r.p.foto_motivo,
+    foto_tomada_at: r.p.foto_tomada_at,
   };
 }
 
@@ -801,9 +809,19 @@ export async function revisar(cuerpo: RevisarCuerpo, actor: ActorRevision): Prom
   const enTrabajo = enTrabajoDe(ctx, r.anio);
   if (cuerpo.accion === "ajustar" && enTrabajo === null) return fallaMensaje(mensajeSinEnTrabajo(r.anio), 409, "sin_proyeccion_en_trabajo");
 
+  // 07k §3.5: la revisión se ata a una foto, nunca a la viva. Si la referencia es la viva (todavía sin foto de `(año, k')`), se toma ahora: copia la
+  // viva tal como se acaba de leer (o la reutiliza si la huella no cambió).
+  let proyeccionRevision = p.id;
+  if (p.es_viva === true) {
+    const fotoRef = await asegurarFotoReferencia(d, { id: actor.id, nombre: actor.nombre, rol: rolDeEvento(actor.rol) });
+    if (fotoRef.respuesta) return falla(fotoRef.respuesta);
+    if (fotoRef.data.foto_id === null) return fallaMensaje(MENSAJE_SIN_MES, 409, "sin_mes");
+    proyeccionRevision = fotoRef.data.foto_id;
+  }
+
   const foto: FotoRevisionApi = { ...cifrasDeNodo(nodo), meses: r.ventana.meses, k_prima: r.kPrima, hasta_periodo: p.hasta_periodo.slice(0, 7), parametros: parametrosApi() };
   const insertado = await insertarRevision(d, {
-    proyeccion_id: p.id,
+    proyeccion_id: proyeccionRevision,
     anio: r.anio,
     hasta_ventana: `${r.ventana.hastaVentana}-01`,
     huella_cargas: r.huellaVentana,

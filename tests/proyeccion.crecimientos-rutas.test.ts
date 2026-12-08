@@ -36,9 +36,8 @@ import { GET as lineas } from "@/app/api/proyeccion/proyecciones/[id]/lineas/rou
 import { GET as matriz } from "@/app/api/proyeccion/proyecciones/[id]/matriz/route";
 import { PUT as decidirFila } from "@/app/api/proyeccion/proyecciones/[id]/filas/[filaId]/anios/[anio]/route";
 import { PUT as decidirTienda } from "@/app/api/proyeccion/proyecciones/[id]/tiendas/[tiendaId]/anios/[anio]/route";
-import { POST as cerrar } from "@/app/api/proyeccion/proyecciones/[id]/cerrar/route";
+import { archivar, cerrar } from "./proyeccion.cerrar-legado";
 import { GET as tiendas } from "@/app/api/proyeccion/proyecciones/[id]/tiendas/route";
-import { POST as archivar } from "@/app/api/proyeccion/proyecciones/[id]/archivar/route";
 import { construirVenta, GEN, LIN, MUN, AM, N, tiendas as tiendasFixture } from "./proyeccion.fixture";
 import { VERSION_METODO } from "@/lib/proyeccion/tipos-api";
 import type { ProyeccionApi, ResumenCrecimientosProyeccionApi, RespuestaLineasApi, RespuestaMatrizApi, RespuestaTiendasApi } from "@/lib/proyeccion/tipos-api";

@@ -41,7 +41,8 @@ export type CabeceraLotePayload = {
   usuario_nombre: string | null;
 };
 
-export type PayloadLote = { lote: CabeceraLotePayload; grupos: GrupoLote[] };
+/** `evento_id` (07k, R8): el evento `lote_aprobacion` o `deshacer` de la viva; la función lo escribe en cada registro (o `null` si no viene). */
+export type PayloadLote = { lote: CabeceraLotePayload; grupos: GrupoLote[]; evento_id?: string };
 
 /** Una fila de la respuesta de la función (`respuesta_lote_proyeccion`): lo que de verdad quedó guardado. */
 export type FilaRespuestaLote = {
@@ -170,7 +171,8 @@ export type FilaColaLargaPayload = {
   registros?: RegistroAEscribir[];
 };
 
-export type PayloadColaLarga = { lote: CabeceraColaLargaPayload; filas: FilaColaLargaPayload[] };
+/** `evento_id` (07k, R8): el evento `lote_cola_larga` o `deshacer` de la viva. */
+export type PayloadColaLarga = { lote: CabeceraColaLargaPayload; filas: FilaColaLargaPayload[]; evento_id?: string };
 
 /**
  * `devolver_cola_larga(p)`: UNA llamada, UNA transacción. Sus errores (SQLSTATE `DC001` a `DC009`, `40P01`, `55P03`, `57014`) llegan en `error.code` y los traduce

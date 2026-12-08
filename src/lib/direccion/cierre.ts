@@ -7,6 +7,8 @@ import { bloqueosNinoDeCierre, calculoEnCurso, filaBloqueaCierre, motivoRechazoC
 import { bloqueosNinoDe, crecimientosDeHoy, descuadresDeMeses, desactualizadaDe, esMetodoVigente, ninoDeFilas } from "@/lib/proyeccion/servicio";
 import { fallaDb, fallaMensaje, falla, listo, parametrosDe, proyeccionOr404, sello, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { UMBRAL_COLA_LARGA, type Motivo } from "@/lib/proyeccion/tipos-api";
+import { avisoMesaDeProyeccion } from "@/lib/mesa/servicio-pendientes";
+import { armarSalud, type SaludApi } from "@/lib/proyeccion/salud";
 import { CacheDireccion } from "./cache";
 import { leerHuella } from "./consultas";
 import type { BloqueoCierreApi, BloqueosCierreApi } from "./tipos-api";
@@ -107,11 +109,14 @@ export function armarBloqueos(args: ArgsCerrar, motivos: readonly Motivo[]): Blo
   };
 }
 
+/** Los argumentos del cierre, más lo que la salud de 07k suma: registros bajo lo vendido y `k'`. */
+export type ArgumentosDeCierre = { args: ArgsCerrar; motivos: Motivo[]; filasBajoVendido: number; kPrima: string | null };
+
 /**
  * Los argumentos de `motivoRechazoCerrar` armados COMO LOS ARMA `cerrarProyeccion` (`src/lib/proyeccion/servicio.ts`): las mismas lecturas y las
  * mismas funciones exportadas de M7, en el mismo orden. Si `cerrarProyeccion` cambia sus argumentos, R23 (`tests/direccion.cierre.test.ts`) falla.
  */
-export async function argumentosDeCierre(d: Db, p: ProyeccionDb): Promise<Salida<{ args: ArgsCerrar; motivos: Motivo[] }>> {
+export async function argumentosDeCierre(d: Db, p: ProyeccionDb): Promise<Salida<ArgumentosDeCierre>> {
   const ctxR = await cargarContextoCalculo(d, { conEat: false, conFlujo: true });
   if (ctxR.respuesta) return falla(ctxR.respuesta);
   const ctx = ctxR.data;
@@ -150,7 +155,26 @@ export async function argumentosDeCierre(d: Db, p: ProyeccionDb): Promise<Salida
     bloqueosNino: bloqueosNinoDe(p, ctx, des.data),
     mesesDescuadrados: descuadres.data,
   };
-  return listo({ args, motivos: des.data });
+  // 07k (§3.2, chip «Filas sin decidir» → `filas_bajo_vendido`): registros base decididos del año en curso por debajo de lo ya vendido (se avisan, no se rechazan).
+  let filasBajoVendido = 0;
+  for (const f of filas.data) {
+    for (const a of f.proyeccion_fila_anios) if (a.activo && a.anio === p.anio_en_curso && a.decidido !== null && a.decidido < a.vendido) filasBajoVendido += 1;
+  }
+  return listo({ args, motivos: des.data, filasBajoVendido, kPrima: ctx.hastaDefecto });
+}
+
+/**
+ * 07k §3.2: la salud de la viva con los mismos argumentos que el cierre (decisión 141). `laminasSinEscribir` lo pone quien llama (07j); `null` si no
+ * se pudo leer. La usan `GET /api/proyeccion/viva` y `GET /api/direccion/bloqueos`.
+ */
+export function saludDeCierre(p: Pick<ProyeccionDb, "calculo_incompleto" | "hasta_periodo">, a: ArgumentosDeCierre, laminasSinEscribir: number | null): SaludApi[] {
+  return armarSalud(causasDeCierre(a.args, a.motivos), {
+    calculoIncompleto: p.calculo_incompleto === true,
+    filasBajoVendido: a.filasBajoVendido,
+    laminasSinEscribir,
+    kPrima: a.kPrima,
+    hastaPeriodo: p.hasta_periodo,
+  });
 }
 
 /** 60 s por `(proyeccion_id, huella, calculado_at)`: carga el contexto de cálculo de M7 y no debe repetirse en cada recarga del tablero. */
@@ -183,7 +207,11 @@ export async function leerBloqueos(proyeccionId: string): Promise<Salida<Bloqueo
       respuesta = falla(a.respuesta);
       return { data: null, error: "falla" };
     }
-    return { data: armarBloqueos(a.data.args, a.data.motivos), error: null };
+    const bloqueos = armarBloqueos(a.data.args, a.data.motivos);
+    // 07k §3.6: en la viva, además, la salud (los cinco chips que reemplazan el modal de Cerrar).
+    if (p.es_viva !== true || !bloqueos.aplica) return { data: bloqueos, error: null };
+    const aviso = await avisoMesaDeProyeccion(d, p);
+    return { data: { ...bloqueos, salud: saludDeCierre(p, a.data, aviso?.laminas_sin_escribir ?? null) }, error: null };
   });
   if (respuesta) return respuesta;
   if (r.data === null) return fallaMensaje("No se pudo comprobar qué bloquearía el cierre. Vuelve a intentarlo.", 500);

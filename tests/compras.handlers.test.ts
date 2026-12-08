@@ -204,11 +204,11 @@ describe("permisos: sesión (401), comprador solo lee (403 en toda escritura)", 
     expect(texto).not.toMatch(/venta_soles|costo_vendido/);
   });
 
-  it("sin cerrada: 404 sin_cerrada; sin meses publicados: 404 sin_mes; las compras siguen funcionando sin el flujo", async () => {
+  it("sin proyección: 404 sin_proyeccion; sin meses publicados: 404 sin_mes; las compras siguen funcionando sin el flujo", async () => {
     escenario.sinCerrada = true;
     const r = await flujo(get("/flujo"));
     expect(r.status).toBe(404);
-    expect((await leer(r)).codigo).toBe("sin_cerrada");
+    expect((await leer(r)).codigo).toBe("sin_proyeccion");
     const lista = await listaCompras(get("/compras"));
     expect(lista.status).toBe(200);
     const compras = (await leer<CompraApi[]>(lista)).data;

@@ -776,20 +776,7 @@ export function sumarResumenes(resumenes: readonly unknown[]): Record<string, nu
   return suma;
 }
 
-// ─── Proyección destino por defecto (la mesa y el acceso de Inicio) ───
-
-type ProyeccionCandidata = { activo: boolean | null; estado: string; anio_en_curso: number; updated_at: string };
-
-/**
- * Las proyecciones a las que la mesa del año `anio` (el de `k'`) puede escribir, en el orden en que las ofrece: activas, en trabajo, de ese año, la
- * modificada más recientemente primero. La primera es el destino por defecto de la mesa y la que mira Inicio («Mesa de decisión: n pendientes»):
- * así las dos cuentan lo mismo.
- */
-export function proyeccionesDestino<T extends ProyeccionCandidata>(proyecciones: readonly T[], anio: number): T[] {
-  return proyecciones
-    .filter((p) => p.activo !== false && p.estado === "en_trabajo" && p.anio_en_curso === anio)
-    .sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0));
-}
+// 07k: la proyección destino de la mesa la elige `destinosDeEscritura` (`src/lib/proyeccion/viva-reglas.ts`): la viva; sin viva, la regla de antes.
 
 // ─── Aprobadas sin escribir (Inicio, Cerrar y Archivar de M7) ───
 

@@ -1,30 +1,14 @@
-import type { NextRequest } from "next/server";
 import { requirePlanner } from "@/lib/auth/guard";
-import { idDeRuta, leerCuerpo, ok } from "@/lib/api/respuestas";
-import { archivarSchema } from "@/lib/proyeccion/esquemas";
-import { archivarProyeccion } from "@/lib/proyeccion/servicio";
-
-type Params = { params: Promise<{ id: string }> };
+import { errorConCodigo } from "@/lib/api/respuestas";
+import { MENSAJES_VIVA } from "@/lib/proyeccion/viva-reglas";
 
 /**
- * Archiva una proyección en trabajo o cerrada (`requirePlanner`, `POST`): queda de solo lectura. Cuerpo opcional
- * `{ confirmar_sin_cerrada?: boolean }`: archivar la cerrada de un año deja a Presupuesto (M8) sin proyección, así que sin
- * `true` responde `409 ultima_cerrada` con el aviso.
+ * 07k §3.2 (R7): «Archivar» se retiró (`requirePlanner`, `POST`): archivar la viva la dejaría como una archivada sin foto y Compras se quedaría
+ * sin proyección. Responde siempre `410 retirada`.
  */
-export async function POST(request: NextRequest, { params }: Params) {
+export async function POST() {
   const { response } = await requirePlanner();
   if (response) return response;
 
-  const { id, respuesta } = await idDeRuta(params, "Proyección no encontrada.");
-  if (respuesta) return respuesta;
-  // El cuerpo es opcional: una petición sin contenido (`content-length: 0`) equivale a `{}`.
-  let confirmar = false;
-  if (request.headers.get("content-length") !== "0") {
-    const { datos, respuesta: respuestaCuerpo } = await leerCuerpo(request, archivarSchema);
-    if (respuestaCuerpo) return respuestaCuerpo;
-    confirmar = datos.confirmar_sin_cerrada === true;
-  }
-  const r = await archivarProyeccion(id, confirmar);
-  if (r.respuesta) return r.respuesta;
-  return ok(r.data);
+  return errorConCodigo(MENSAJES_VIVA.retirada, 410, "retirada");
 }

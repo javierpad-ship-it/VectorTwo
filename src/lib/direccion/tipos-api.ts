@@ -352,6 +352,15 @@ export type BloqueosCierreApi =
       bloqueos: BloqueoCierreApi[];
       /** Conteo con `filaBloqueaCierre`. */
       filas: { anio: number; n: number; u: number; por_motivo: { umbral: number; revision_cola_larga: number } }[];
+      /** 07k §3.6: solo en la viva, la salud (la misma forma que `SaludApi` de `src/lib/proyeccion/salud.ts`; aquí sin imports). */
+      salud?: {
+        grupo: "sin_decidir" | "meses" | "aprobaciones" | "mesa" | "al_dia";
+        gravedad: "critico" | "aviso";
+        texto: string;
+        cuantas: number | null;
+        enlace: string | null;
+        codigos: string[];
+      }[];
     };
 
 // ─── Desglose y datos de apoyo ───
@@ -423,6 +432,8 @@ export type AprobacionApi = {
   /** `version_huella`: `resumen.huella_version` ≠ `VERSION_HUELLA` (§2.3 a). `null` si no está invalidada. */
   invalidada_por: "cifras" | "version_huella" | null;
   resumen: ResumenAprobacionApi;
+  /** 07k: la foto `aprobacion` de la viva que respalda la aprobación (`null` en las anteriores o sobre una cerrada vieja). */
+  foto_id?: string | null;
 };
 
 /** `GET /api/direccion/aprobaciones?proyeccion_id=`: `historial` de la más reciente a la más antigua. */
@@ -901,3 +912,6 @@ export type ErrorRegistrarAprobacionSql =
 
 /** Éxito = la fila (trae `id` y no trae `error`). */
 export type ResultadoRegistrarAprobacionSql = FilaAprobacionSql | ErrorRegistrarAprobacionSql;
+
+/** 07k: `aprobar_direccion_con_foto(p)`: los errores de `registrar_aprobacion_direccion` más `sin_viva` y `no_es_viva`; el éxito suma `foto_reutilizada`. */
+export type ResultadoAprobarConFotoSql = (FilaAprobacionSql & { foto_reutilizada: boolean }) | ErrorRegistrarAprobacionSql | { error: "sin_viva" | "no_es_viva" };

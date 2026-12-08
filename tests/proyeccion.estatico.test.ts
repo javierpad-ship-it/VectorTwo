@@ -220,6 +220,10 @@ describe("M7: rutas", () => {
       [`${B}proyecciones/[id]/mensual/route.ts`]: ["GET"],
       [`${B}proyecciones/[id]/cerrar/route.ts`]: ["POST"],
       [`${B}proyecciones/[id]/archivar/route.ts`]: ["POST"],
+      // 07k (E1): la viva, «Avanzar el corte» y las fotos.
+      [`${B}viva/route.ts`]: ["GET"],
+      [`${B}proyecciones/[id]/avanzar-corte/route.ts`]: ["POST"],
+      [`${B}fotos/route.ts`]: ["GET", "POST"],
       [`${B}factores/route.ts`]: ["GET", "PUT"],
       [`${B}factores/sincronizar/route.ts`]: ["POST"],
       [`${B}cerrada/route.ts`]: ["GET"],
@@ -371,7 +375,7 @@ describe("07e R24: M7 no depende de la IA (ni en el código ni en las lecturas d
     expect(calculo.length).toBeGreaterThan(100);
     expect(calculo).not.toContain("decision_ia_fila_id");
     const put = sinComentarios(fuente("src/app/api/proyeccion/proyecciones/[id]/filas/[filaId]/anios/[anio]/route.ts"));
-    expect(put).toMatch(/decidirFila\(s\.valores\.id, s\.valores\.filaId, s\.anio, datos, \{ id: perfil\.id, nombre: perfil\.nombre \}\)/);
+    expect(put).toMatch(/decidirFila\(s\.valores\.id, s\.valores\.filaId, s\.anio, datos, \{ id: perfil\.id, nombre: perfil\.nombre, rol \}\)/);
     expect(put).not.toContain("decision_ia");
     // La firma de la ficha (contrato con Backend A).
     expect(sin(`${LIB}servicio-edicion.ts`)).toMatch(/export async function decidirFila\(\s*id: string,\s*filaId: string,\s*anio: number,\s*cuerpo: DecisionCuerpo,\s*actor: Actor,\s*opciones\?: \{ decision_ia_fila_id\?: string \}\s*\)/);

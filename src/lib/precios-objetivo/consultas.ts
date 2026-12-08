@@ -6,7 +6,8 @@ import { hastaPorDefecto } from "@/lib/curvas/anios";
 import { leerHuellaBase } from "@/lib/flujo/consultas";
 import { planHorizonte } from "@/lib/flujo/filas";
 import { leerFilasConAnios } from "@/lib/proyeccion/consultas";
-import { buscarCerrada } from "@/lib/proyeccion/servicio";
+import { proyeccionDeCompras } from "@/lib/proyeccion/viva";
+import { aniosDeCompras } from "@/lib/flujo/huella";
 import { falla, fallaDb, listo, type Salida } from "@/lib/proyeccion/servicio-base";
 import type { CursorHistorial } from "./esquemas";
 import type { FilaRpcImportacion } from "./importar";
@@ -140,8 +141,8 @@ const SIN_PLAN: PlanDePrecios = { plan: null, pares: new Set() };
 
 /**
  * Pares `<gml>|<agrupación>` «del plan», con la MISMA cerrada y el MISMO horizonte que Flujo (`obtenerFlujo` de M8): `flujo_huella_base()`,
- * `k' = hastaPorDefecto(meses publicados, hoy)`, `planHorizonte(k', años con cerrada)` y la cerrada de `buscarCerrada(plan.anio)` (la misma
- * búsqueda que `leerCerradaParaFlujo`). Un par está en el plan si suma unidades > 0 en algún mes del horizonte. Sin mes publicado o sin
+ * `k' = hastaPorDefecto(meses publicados, hoy)`, `planHorizonte(k', aniosDeCompras(huella))` y la proyección de `proyeccionDeCompras(d, plan.anio)`
+ * (la misma búsqueda que `leerCerradaParaFlujo`; 07k: la viva o, antes del paso, la cerrada). Un par está en el plan si suma unidades > 0 en algún mes del horizonte. Sin mes publicado o sin
  * cerrada, `plan` es nulo y no hay pares. No llama a `obtenerFlujo` ni guarda nada.
  */
 export async function paresDelPlan(d: Db, hoy: string): Promise<Salida<PlanDePrecios>> {
@@ -153,15 +154,12 @@ export async function paresDelPlan(d: Db, hoy: string): Promise<Salida<PlanDePre
     hoy
   );
   if (kPrima === null) return listo(SIN_PLAN);
-  const plan = planHorizonte(
-    kPrima,
-    huella.data.cerradas.map((c) => c.anio_en_curso)
-  );
+  const plan = planHorizonte(kPrima, aniosDeCompras(huella.data));
   if (plan === null) return listo(SIN_PLAN);
 
-  const c = await buscarCerrada(d, plan.anio);
+  const c = await proyeccionDeCompras(d, plan.anio);
   if (c.respuesta) return c.respuesta.status === 404 ? listo(SIN_PLAN) : falla(c.respuesta);
-  const cerrada = c.data.cerrada;
+  const cerrada = c.data.proyeccion;
 
   const filas = await leerFilasPlan(d, cerrada.id, plan.anios_a_leer);
   if (filas.error) return fallaDb(filas.error, "precios objetivo: leer las filas de la cerrada");

@@ -237,16 +237,17 @@ export function revisionVigente<R extends RevisionComparable>(
 // ─── Referencia elegible y revisión (§3.3) ───
 
 /**
- * §3.3 `GET /opciones`: una referencia distinta de la por defecto es elegible si está cerrada o archivada, se cerró (`cerrada_at` no nulo), está activa,
+ * §3.3 `GET /opciones`: una referencia distinta de la por defecto es elegible si está cerrada o archivada, se cerró (`cerrada_at` no nulo) o es una
+ * foto (07k: `foto_motivo` no nulo), está activa,
  * es del año de la por defecto (sin por defecto, el año de `k'`) y su ventana no está vacía (`hasta_periodo < min(k', diciembre de su año)`). La por
  * defecto no pasa por aquí: siempre es elegible.
  */
 export function referenciaElegible(
-  p: { estado: string; cerrada_at: string | null; activo: boolean | null; anio: number; hastaPeriodo: string },
+  p: { estado: string; cerrada_at: string | null; foto_motivo?: string | null; activo: boolean | null; anio: number; hastaPeriodo: string },
   a: { anioDefecto: number | null; kPrima: string }
 ): boolean {
   if (p.estado !== "cerrada" && p.estado !== "archivada") return false;
-  if (p.cerrada_at === null || p.activo === false) return false;
+  if ((p.cerrada_at === null && (p.foto_motivo ?? null) === null) || p.activo === false) return false;
   if (p.anio !== (a.anioDefecto ?? Number(a.kPrima.slice(0, 4)))) return false;
   const dic = mesTexto(p.anio, 12);
   const limite = a.kPrima < dic ? a.kPrima : dic;

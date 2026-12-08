@@ -54,6 +54,25 @@ export function listarProyeccionesDb(db: Db) {
   );
 }
 
+/** 07k: la proyección viva (a lo sumo una: `proyecciones_viva_uniq`); `null` antes del paso a la viva. */
+export async function leerVivaDb(db: Db) {
+  const { data, error } = await db.from("proyecciones").select("*").eq("es_viva", true).maybeSingle();
+  return { data, error };
+}
+
+/**
+ * 07k: una página de fotos (`foto_motivo` no nulo), de la más reciente a la más antigua (`foto_tomada_at`, `id`), con `limite` filas. `motivos`
+ * filtra por tipo; `despuesDe` es el cursor (`foto_tomada_at` e `id` de la última fila de la página anterior).
+ */
+export async function leerFotosDb(db: Db, q: { anio?: number; motivos?: readonly string[]; despuesDe?: { tomada: string; id: string }; limite: number }) {
+  let c = db.from("proyecciones").select("*").not("foto_motivo", "is", null);
+  if (q.anio !== undefined) c = c.eq("anio_en_curso", q.anio);
+  if (q.motivos) c = c.in("foto_motivo", [...q.motivos]);
+  if (q.despuesDe) c = c.or(`foto_tomada_at.lt.${q.despuesDe.tomada},and(foto_tomada_at.eq.${q.despuesDe.tomada},id.lt.${q.despuesDe.id})`);
+  const { data, error } = await c.order("foto_tomada_at", { ascending: false }).order("id", { ascending: false }).limit(q.limite);
+  return { data: data ?? [], error };
+}
+
 export async function leerCerradaDeAnio(db: Db, anioEnCurso: number) {
   const { data, error } = await db.from("proyecciones").select("*").eq("anio_en_curso", anioEnCurso).eq("estado", "cerrada").maybeSingle();
   return { data, error };
@@ -84,7 +103,9 @@ export async function eliminarProyeccionDb(db: Db, id: string) {
  * la lectura y esta escritura no se toca nada y `data` es `null` (el handler responde `409 calculo_en_curso`).
  */
 export async function tomarCalculo(db: Db, id: string, valorLeido: string | null, ahora: string, updatedAtLeido?: string) {
-  let consulta = db.from("proyecciones").update({ calculando_desde: ahora }).eq("id", id).eq("estado", "en_trabajo");
+  // 07k (R11): `calculo_incompleto` se enciende al tomar el candado y solo lo apaga el guardado final (`guardarResultadoCalculo`): mientras tanto
+  // el Flujo lee la foto de referencia de la viva.
+  let consulta = db.from("proyecciones").update({ calculando_desde: ahora, calculo_incompleto: true }).eq("id", id).eq("estado", "en_trabajo");
   consulta = valorLeido === null ? consulta.is("calculando_desde", null) : consulta.eq("calculando_desde", valorLeido);
   // `0.10.8` (07c): con `updatedAtLeido` la proyección tampoco debe haber cambiado entre la lectura y el candado (`PUT …/crecimientos`).
   if (updatedAtLeido !== undefined) consulta = consulta.eq("updated_at", updatedAtLeido);

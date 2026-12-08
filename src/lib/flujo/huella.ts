@@ -32,7 +32,8 @@ export function huellaCalculoFlujo(huellaBase: HuellaBaseJson, mesLima: Mes): st
  * lecturas y se recalcula; el resto sale de la caché. `cargas` incluye todas las cargas publicadas (publicar un mes cambia solo esa).
  */
 export type ClavesCache = {
-  cerradas: string;
+  /** 07k §5.8: la proyección que lee Compras (la viva con su revisión, su cálculo y su foto de referencia; sin viva, las cerradas). */
+  proyeccion: string;
   cargas: string;
   compras: string;
   parametros: string;
@@ -48,7 +49,7 @@ export type ClavesCache = {
 
 export function clavesCache(huellaBase: HuellaBaseJson): ClavesCache {
   return {
-    cerradas: sha(jsonCanonico(huellaBase.cerradas)),
+    proyeccion: sha(jsonCanonico(huellaBase.proyeccion_compras.viva ? huellaBase.proyeccion_compras : huellaBase.cerradas)),
     cargas: sha(jsonCanonico(huellaBase.cargas)),
     compras: sha(jsonCanonico(huellaBase.compras)),
     parametros: sha(jsonCanonico(huellaBase.parametros)),
@@ -57,4 +58,13 @@ export function clavesCache(huellaBase: HuellaBaseJson): ClavesCache {
     config: sha(jsonCanonico(huellaBase.config)),
     stock: sha(jsonCanonico({ tiendas: huellaBase.config.tiendas, marcas: huellaBase.config.marcas })),
   };
+}
+
+/**
+ * 07k §5.8: los años de la proyección que lee Compras, para `planHorizonte`: el de la viva o, sin viva (antes del paso de los datos), los de las
+ * cerradas (la regla de hoy).
+ */
+export function aniosDeCompras(huellaBase: HuellaBaseJson): number[] {
+  const viva = huellaBase.proyeccion_compras.viva;
+  return viva ? [viva.anio_en_curso] : huellaBase.cerradas.map((c) => c.anio_en_curso);
 }

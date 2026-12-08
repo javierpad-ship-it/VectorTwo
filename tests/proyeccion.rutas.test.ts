@@ -42,8 +42,7 @@ import { PUT as decidirTienda } from "@/app/api/proyeccion/proyecciones/[id]/tie
 import { GET as filasDeTienda } from "@/app/api/proyeccion/proyecciones/[id]/tiendas/[tiendaId]/filas/route";
 import { GET as matriz } from "@/app/api/proyeccion/proyecciones/[id]/matriz/route";
 import { GET as mensual } from "@/app/api/proyeccion/proyecciones/[id]/mensual/route";
-import { POST as cerrar } from "@/app/api/proyeccion/proyecciones/[id]/cerrar/route";
-import { POST as archivar } from "@/app/api/proyeccion/proyecciones/[id]/archivar/route";
+import { archivar, cerrar } from "./proyeccion.cerrar-legado";
 import { GET as leerFactores, PUT as guardarFactores } from "@/app/api/proyeccion/factores/route";
 import { POST as sincronizar } from "@/app/api/proyeccion/factores/sincronizar/route";
 import { GET as cerrada } from "@/app/api/proyeccion/cerrada/route";
@@ -823,12 +822,12 @@ describe("cerrar, archivar y el contrato de M8 (casos 14 y 17)", () => {
     expect((await archivar(enviar("POST", "/x", {}), ctx(b.id as string))).status).toBe(409);
   });
 
-  it("GET /cerrada: la del año, o la del año anterior con cubre = siguiente; 404 sin_cerrada; participaciones solo en las filas base", async () => {
+  it("GET /cerrada: la del año, o la del año anterior con cubre = siguiente; 404 sin_proyeccion; participaciones solo en las filas base", async () => {
     const { id } = await nueva();
     await decidirTodo(id as string);
     const sin = await cerrada(get("/cerrada", "?anio=2026"));
     expect(sin.status).toBe(404);
-    expect((await leer(sin)).codigo).toBe("sin_cerrada");
+    expect((await leer(sin)).codigo).toBe("sin_proyeccion");
     await cerrar(enviar("POST", "/x", {}), ctx(id as string));
 
     const c26 = await leer<RespuestaCerradaApi>(await cerrada(get("/cerrada", "?anio=2026")));

@@ -7,7 +7,8 @@ import { construirConfigFlujo, type ConfigFlujo } from "@/lib/marcas/gml/flujo";
 import { huellaFlujo } from "@/lib/marcas-barrer/huellas";
 import { leerRepartosVigentes } from "@/lib/marcas-barrer/servicio";
 import { temporadasDeVersion } from "@/lib/marcas-barrer/reglas";
-import { leerCerradaParaFlujo, type CerradaParaFlujo } from "@/lib/proyeccion/servicio";
+import { leerCerradaParaFlujo, leerFilasDeFotoParaFlujo, type CerradaParaFlujo } from "@/lib/proyeccion/servicio";
+import type { OrigenProyeccionFlujoApi } from "@/lib/proyeccion/tipos-viva";
 import { falla, fallaDb, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { hoyLima } from "@/lib/tiendas/estado";
 import type { CompraRegistro, DestinoCompra, EntregaRegistro, LineaRegistro, Mes, RecepcionRegistro, RepartoRegistro, TipoLinea } from "@/lib/compras/tipos";
@@ -25,7 +26,8 @@ import {
 } from "./consultas";
 import type { ParametrosFlujo, ConciliacionQuery, FlujoQuery } from "./esquemas";
 import { claveDeFila, mesesEntre, planHorizonte, sumarMes, type ClaveFila, type PlanHorizonte } from "./filas";
-import { clavesCache, huellaCalculoFlujo, type ClavesCache } from "./huella";
+import { aniosDeCompras, clavesCache, huellaCalculoFlujo, type ClavesCache } from "./huella";
+import { cambioVsFotoPorAnio, cambiosVsFotoPorClave, clavesSinDecidir, saludBarata } from "./origen";
 import { extenderDemanda, fueraDeRango, imi, vpm } from "./imi";
 import type { ResolverMarcas } from "./ingresos";
 import {
@@ -258,6 +260,12 @@ export type FlujoCalculado = {
   revision_por_compra: Map<string, number>;
   /** `entrega_id →` la sugerencia de la conciliación (mes X y unidades). */
   sugerencias: Map<string, { periodo: Mes; unidades: number }>;
+  /** 07k §3.3: de dónde sale la demanda (la viva, su foto o la cerrada), sus cambios frente a la foto de referencia y la salud barata. */
+  origen: OrigenProyeccionFlujoApi;
+  /** 07k §3.3: por clave de fila, el Δ de la demanda del horizonte frente a la foto de referencia (solo las que cambiaron). */
+  cambio_vs_foto: Map<string, number>;
+  /** 07k §3.3: claves con algún registro base sin decidir que hoy bloquearía el cierre. */
+  sin_decidir: Set<string>;
 };
 
 /** Texto de la clave del stock de filas: depende de las cargas publicadas, de la configuración de marcas y de `k'`. */
@@ -311,15 +319,15 @@ async function calcular(d: Db, huellaBase: HuellaBaseJson, huella: string, hoy: 
   const publicados = huellaBase.cargas.map((c) => c.periodo);
   const kPrima = hastaPorDefecto(publicados, hoy);
   if (kPrima === null) return errorFlujo("sin_mes", "Todavía no hay meses publicados en Venta y stock.");
-  const plan = planHorizonte(kPrima, huellaBase.cerradas.map((c) => c.anio_en_curso));
-  if (plan === null) return errorFlujo("sin_cerrada");
+  const plan = planHorizonte(kPrima, aniosDeCompras(huellaBase));
+  if (plan === null) return errorFlujo("sin_proyeccion");
 
   const meses13 = mesesEntre(sumarMes(kPrima, -12), kPrima);
   const cargaDe = new Map(huellaBase.cargas.map((c) => [c.periodo, c.carga_id]));
   const conCarga = meses13.filter((m) => cargaDe.has(m));
 
   const [cerrada, configuracion, compras, reglas, repartos, parametros, stockCrudo] = await Promise.all([
-    lecturaCacheada<CerradaParaFlujo>("cerrada", `${claves.cerradas}|${plan.anio}`, async () => {
+    lecturaCacheada<CerradaParaFlujo>("cerrada", `${claves.proyeccion}|${plan.anio}`, async () => {
       contar("cerrada");
       return leerCerradaParaFlujo(plan.anio);
     }),
@@ -397,6 +405,14 @@ async function calcular(d: Db, huellaBase: HuellaBaseJson, huella: string, hoy: 
   if (stock.respuesta) return falla(stock.respuesta);
 
   const cerradaData = cerrada.data as CerradaParaFlujo;
+  // 07k §3.3: las filas de la foto de referencia, para el sello «Cambió» (una foto no cambia: se leen una vez por id). Si es la que se lee (cálculo
+  // en curso) o no hay, no hay sello. Si su lectura falla, el Flujo sigue sin sellos: son informativos.
+  const fotoRef = cerradaData.fuente === "viva" ? cerradaData.foto_referencia : null;
+  let filasFoto: CerradaParaFlujo["filas"] | null = null;
+  if (fotoRef) {
+    const f = await leerFilasDeFotoParaFlujo(fotoRef.id, cerradaData.anios);
+    filasFoto = f.respuesta ? null : f.data;
+  }
   const parametrosApi = parametros.data as ParametrosFlujoApi;
   const repartosApi = (repartos.data as RepartoFlujoApi[]).map((x) => ({ ...x, marca: cfg.nombre_marca.get(x.marca_id) ?? x.marca_id }));
   const reglasApi = reglas.data as ReglaFlujoApi[];
@@ -419,6 +435,19 @@ async function calcular(d: Db, huellaBase: HuellaBaseJson, huella: string, hoy: 
   };
   contar("calculos");
   const resultado = calcularFlujo(entrada);
+  const origen: OrigenProyeccionFlujoApi = {
+    id: cerradaData.proyeccion.id,
+    nombre: cerradaData.proyeccion.nombre,
+    fuente: cerradaData.fuente,
+    motivo_foto: cerradaData.motivo_foto,
+    cubre: cerradaData.cubre,
+    revision: cerradaData.revision,
+    actualizada_at: cerradaData.revision_at ?? cerradaData.proyeccion.updated_at,
+    hasta_periodo: cerradaData.proyeccion.hasta_periodo,
+    foto_referencia: cerradaData.foto_referencia,
+    cambio_vs_foto_u: cambioVsFotoPorAnio(cerradaData.filas, filasFoto),
+    salud_barata: saludBarata(cerradaData.filas, cerradaData.proyeccion.hasta_periodo, kPrima),
+  };
 
   return listo({
     huella,
@@ -434,6 +463,9 @@ async function calcular(d: Db, huellaBase: HuellaBaseJson, huella: string, hoy: 
     por_clave: new Map(resultado.filas.map((f) => [f.clave, f])),
     revision_por_compra: new Map(registros.compras.map((c) => [c.id, c.revision])),
     sugerencias: sugerenciasPorEntrega(resultado.filas),
+    origen,
+    cambio_vs_foto: cambiosVsFotoPorClave(cerradaData.filas, filasFoto, resultado.periodos.slice(1)),
+    sin_decidir: clavesSinDecidir(cerradaData.filas),
   });
 }
 
@@ -564,6 +596,7 @@ function datosDe(f: FlujoCalculado): DatosFlujoApi {
   const r = f.resultado;
   const c = f.cerrada;
   return {
+    proyeccion: f.origen,
     cerrada: {
       id: c.proyeccion.id,
       nombre: c.proyeccion.nombre,
@@ -592,6 +625,11 @@ function conRevision(f: FlujoCalculado, fila: ConciliacionFilaApi): Conciliacion
   return { ...fila, sugerencias: fila.sugerencias.map((s): SugerenciaApi => ({ ...s, revision: f.revision_por_compra.get(s.compra_id) })) };
 }
 
+/** 07k §3.3: los sellos de una fila («Cambió» y «Sin decidir»). */
+export function sellosDe(f: FlujoCalculado, clave: string): { cambio_vs_foto_u: number; sin_decidir: boolean } {
+  return { cambio_vs_foto_u: f.cambio_vs_foto.get(clave) ?? 0, sin_decidir: f.sin_decidir.has(clave) };
+}
+
 // ─── GET /api/flujo ───
 
 export async function leerFlujo(d: Db, perfilId: string, q: FlujoQuery): Promise<Salida<FlujoApi>> {
@@ -606,7 +644,7 @@ export async function leerFlujo(d: Db, perfilId: string, q: FlujoQuery): Promise
   return listo({
     datos: datosDe(f),
     catalogo: catalogoDe(f, elegidas),
-    filas: elegidas.map((x) => aFilaListaApi(x, f.configuracion.nombres, meses)),
+    filas: elegidas.map((x) => ({ ...aFilaListaApi(x, f.configuracion.nombres, meses), ...sellosDe(f, x.clave) })),
     totales: aTotalesApi(totalesDeFilas(elegidas, n, f.resultado.parametros)),
     mis_combinaciones: combos,
   });
@@ -621,7 +659,7 @@ export async function leerHuecos(d: Db, perfilId: string, q: FlujoQuery): Promis
   const combos = combinacionesDe(f, perfilId);
   const meses = q.meses ?? f.parametros.meses_tarjeta;
   const filas = f.resultado.filas.map((x) => conMia(f, x, combos)).filter((x) => pasaArbol(f, x, q) && pasaSolo(x, q.solo, meses));
-  const { catalogo, tarjetas } = armarHuecosApi(filas, f.configuracion.nombres, meses);
+  const { catalogo, tarjetas } = armarHuecosApi(filas, f.configuracion.nombres, meses, (clave) => sellosDe(f, clave));
   return listo({ datos: datosDe(f), meses, catalogo, tarjetas, mis_combinaciones: combos });
 }
 
@@ -799,15 +837,15 @@ export async function excedeTopeDeLineas(d: Db, lineas: readonly LineaHipotetica
  * fila afectada que sube (envoltura de `excedeTopeDeLineas`). Solo informa: la carga inicial no pide justificación (son compras ya hechas).
  */
 /**
- * `true` si la falla del flujo es por falta de datos (`404 sin_cerrada`: no hay proyección cerrada; `404 sin_mes`: no hay meses publicados)
+ * `true` si la falla del flujo es por falta de datos (`404 sin_proyeccion`: no hay proyección que alimente Compras; `404 sin_mes`: no hay meses publicados)
  * y no un error: entonces el exceso no se puede evaluar y quien confirma una compra sigue con el aviso `exceso_no_evaluado` (08g, R13).
  * Cualquier otra falla (base caída al leer la huella o la cerrada, …) da `false`: hay que responder el error, no confirmar a ciegas.
  */
 export async function flujoSinDatosParaExceso(respuesta: Response): Promise<boolean> {
-  if (respuesta.status !== ESTADO_HTTP_ERROR_FLUJO.sin_cerrada) return false;
+  if (respuesta.status !== ESTADO_HTTP_ERROR_FLUJO.sin_proyeccion) return false;
   const cuerpo: unknown = await respuesta.clone().json().catch(() => null);
   const codigo = cuerpo !== null && typeof cuerpo === "object" && "codigo" in cuerpo ? (cuerpo as { codigo: unknown }).codigo : null;
-  return codigo === "sin_cerrada" || codigo === "sin_mes";
+  return codigo === "sin_proyeccion" || codigo === "sin_mes";
 }
 
 export async function excesoDeLineasNuevas(d: Db, lineas: readonly LineaHipotetica[]): Promise<Salida<Map<number, string>>> {

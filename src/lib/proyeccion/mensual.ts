@@ -1,4 +1,5 @@
 import { compararAgrupacionMarca, filasVisibles, type AnioPlano, type FilaPlana } from "./matriz";
+import { filaBloqueaCierre, mesesDescuadrados } from "./reglas";
 import type {
   AvisoFila,
   Bloque,
@@ -139,7 +140,7 @@ export function armarMensual(
  * puede asumir: `Σ meses = total` cuando `meses` no es nulo; los tres bloques son disjuntos y su suma por fila es el
  * total del año; `participaciones_historicas` solo en las filas base (en las de tienda, `null`).
  */
-export function armarFilasCerradas(filas: readonly FilaPlana[], anios: readonly number[]): FilaCerradaApi[] {
+export function armarFilasCerradas(filas: readonly FilaPlana[], anios: readonly number[], umbralColaLarga?: number): FilaCerradaApi[] {
   const salida: FilaCerradaApi[] = [];
   const comparar = (a: string, b: string) => a.localeCompare(b, "es");
   const activas = filas.filter((f) => f.activo);
@@ -179,6 +180,13 @@ export function armarFilasCerradas(filas: readonly FilaPlana[], anios: readonly 
         curva_origen_usada: a.curva_origen_usada ?? [],
         participaciones_historicas: participaciones,
         avisos,
+        // 07k (§3.3): con el umbral, los sellos del Flujo sobre la viva («Sin decidir» y los meses que no suman, con las reglas de M7).
+        ...(umbralColaLarga === undefined
+          ? {}
+          : {
+              sin_decidir: f.tienda_id === null && filaBloqueaCierre({ propuesto: a.propuesto, decidido: a.decidido, avisos: a.avisos }, umbralColaLarga) !== null,
+              descuadrada: mesesDescuadrados({ anio: a.anio, meses: a.meses, decidido: a.decidido, propuesto: a.propuesto }),
+            }),
       });
     }
   }

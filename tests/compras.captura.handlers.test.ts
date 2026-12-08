@@ -50,7 +50,7 @@ vi.mock("@/lib/proyeccion/contexto", async () => ({
   cargarContextoCalculo: async () => ({ data: { nodos: [], vigentes: [], agrupaciones: [], periodosClase: [], factores: [], hastaDefecto: "2026-09" }, respuesta: null }),
 }));
 // El exceso (R13) se controla desde la prueba: `real` usa el cálculo del flujo con la base falsa; los demás modos lo fijan.
-const exceso = vi.hoisted(() => ({ modo: "real" as "real" | "ninguno" | "uno" | "sin_cerrada" | "sin_mes" | "falla_db", llamadas: 0 }));
+const exceso = vi.hoisted(() => ({ modo: "real" as "real" | "ninguno" | "uno" | "sin_proyeccion" | "sin_mes" | "falla_db", llamadas: 0 }));
 vi.mock("@/lib/flujo/servicio", async (original) => {
   const real = await original<typeof import("@/lib/flujo/servicio")>();
   const { fallaDb } = await import("@/lib/proyeccion/servicio-base");
@@ -60,7 +60,7 @@ vi.mock("@/lib/flujo/servicio", async (original) => {
     excedeTopeDeLineas: async (...args: Parameters<typeof real.excedeTopeDeLineas>) => {
       exceso.llamadas += 1;
       if (exceso.modo === "real") return real.excedeTopeDeLineas(...args);
-      if (exceso.modo === "sin_cerrada" || exceso.modo === "sin_mes") return { data: null, respuesta: real.respuestaDeErrorFlujo(exceso.modo) };
+      if (exceso.modo === "sin_proyeccion" || exceso.modo === "sin_mes") return { data: null, respuesta: real.respuestaDeErrorFlujo(exceso.modo) };
       // La base no responde al leer la huella del flujo (lo que haría `obtenerFlujo` con un error de PostgREST).
       if (exceso.modo === "falla_db") return fallaDb(new PostgrestError({ code: "57014", message: "canceling statement due to statement timeout", details: "", hint: "" }), "flujo: leer la huella");
       if (exceso.modo === "ninguno") return { data: [], respuesta: null };
@@ -422,7 +422,7 @@ describe("POST /api/compras/[id]/confirmar: solo planner y admin; exceso (R13) y
   });
 
   it("sin proyección cerrada o sin meses publicados: confirma igual (no evaluado; la vista previa lo dice)", async () => {
-    for (const modo of ["sin_cerrada", "sin_mes"] as const) {
+    for (const modo of ["sin_proyeccion", "sin_mes"] as const) {
       exceso.modo = modo;
       const b = sembrarBorrador(C1);
       como("planner");

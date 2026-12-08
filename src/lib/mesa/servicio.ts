@@ -105,7 +105,7 @@ import {
   type VentaCubetas,
 } from "./motor";
 import { candadoTomado, conCandadoMesa, liberarCandados, ocupado, siCandadoLibre } from "./candado";
-import { proyeccionesDestino } from "./escritura";
+import { destinosDeEscritura } from "@/lib/proyeccion/viva-reglas";
 import { estadosPorLamina, leerEscrituras } from "./servicio-escritura";
 import { asegurarGmlEnLaminas, type EntradaOtras } from "./servicio-otras";
 import { cargarEstadoArbol, type EstadoArbol } from "@/lib/arbol/consultas";
@@ -252,12 +252,12 @@ export async function leerCtx(anioPedido: number | undefined): Promise<Salida<Ct
     corridas: corridas.data,
     vigente,
     referencia: vigente ?? motor[0] ?? null,
-    proyecciones: proyeccionesDestino(proyecciones.data, anio),
+    proyecciones: destinosDeEscritura(proyecciones.data, anio),
     texto: { anio, apertura: t.aperturas[0] ? `${t.aperturas[0].codigo} ${t.aperturas[0].nombre}` : null },
   });
 }
 
-/** La proyección mirada: la pedida (debe estar en trabajo y ser del año) o la más reciente en trabajo; `null` si no hay ninguna. */
+/** La proyección mirada: la pedida (debe ser un destino del año) o el destino por defecto (07k: la viva; sin viva, la más reciente en trabajo); `null` si no hay. */
 export async function proyeccionMirada(ctx: Ctx, pedida: string | null | undefined): Promise<Salida<ProyeccionDb | null>> {
   if (!pedida) return listo(ctx.proyecciones[0] ?? null);
   const en = ctx.proyecciones.find((p) => p.id === pedida);

@@ -10,6 +10,7 @@ const base = (): HuellaBaseJson => ({
     { periodo: "2026-09-01", carga_id: "c-set", publicada_at: "2026-10-02T10:00:00Z" },
   ],
   cerradas: [{ id: "p-1", anio_en_curso: 2026, updated_at: "2026-10-05T10:00:00Z" }],
+  proyeccion_compras: { viva: null, foto_referencia: null },
   compras: { eventos: 12, ultimo: "2026-10-20T10:00:00Z", revision: 30, actualizada: "2026-10-20T10:00:00Z" },
   parametros: "2026-10-01T09:00:00Z",
   repartos: { vigentes: 2, ultima: "2026-10-10T10:00:00Z" },
@@ -30,7 +31,7 @@ const huella = (b: HuellaBaseJson, mes = "2026-10") => huellaCalculoFlujo(b, mes
 describe("huellaCalculoFlujo (regla 8)", () => {
   it("es estable: el mismo insumo da la misma huella, aunque cambie el orden de las claves", () => {
     const b = base();
-    const reordenada = JSON.parse(JSON.stringify({ config: b.config, reglas: b.reglas, repartos: b.repartos, parametros: b.parametros, compras: b.compras, cerradas: b.cerradas, cargas: b.cargas })) as HuellaBaseJson;
+    const reordenada = JSON.parse(JSON.stringify({ config: b.config, reglas: b.reglas, repartos: b.repartos, parametros: b.parametros, compras: b.compras, cerradas: b.cerradas, proyeccion_compras: b.proyeccion_compras, cargas: b.cargas })) as HuellaBaseJson;
     expect(huella(b)).toBe(huella(base()));
     expect(huella(reordenada)).toBe(huella(b));
     expect(huella(b)).toMatch(/^[0-9a-f]{64}$/);
@@ -78,7 +79,7 @@ describe("clavesCache (regla 24)", () => {
     b0.compras.revision += 1;
     const b = clavesCache(b0);
     expect(b.compras).not.toBe(a.compras);
-    expect(b.cerradas).toBe(a.cerradas);
+    expect(b.proyeccion).toBe(a.proyeccion);
     expect(b.cargas).toBe(a.cargas);
     expect(b.config).toBe(a.config);
     expect(b.reglas).toBe(a.reglas);

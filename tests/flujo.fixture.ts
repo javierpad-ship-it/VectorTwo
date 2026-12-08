@@ -789,6 +789,19 @@ export function construirFlujo(op: OpcionesFlujo): FlujoApi {
   const totales = serieDeLista(rTotal, { venta_real: sumas.venta_k, ingreso_inferido: Math.round(sumas.venta_k * 0.1) }, false, false);
 
   const datos: DatosFlujoApi = {
+    proyeccion: {
+      id: idDe("8", 1),
+      nombre: "Proyección 2026–2027",
+      fuente: "cerrada_transicion",
+      motivo_foto: null,
+      cubre: "en_curso",
+      revision: null,
+      actualizada_at: null,
+      hasta_periodo: "2026-09",
+      foto_referencia: null,
+      cambio_vs_foto_u: [],
+      salud_barata: { meses_descuadrados: 0, sin_decidir: 0, corte_atrasado: false },
+    },
     cerrada: { id: idDe("8", 1), nombre: "Proyección 2026–2027", hasta_periodo: "2026-09", anio_en_curso: 2026, version_metodo: VERSION_METODO_MIN_M8, periodo_referencia: { desde: "2025-10", hasta: "2026-09" } },
     k: "2026-09",
     k_prima: kPrima,

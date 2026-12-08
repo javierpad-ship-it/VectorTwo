@@ -66,6 +66,8 @@ export type EstadoFalso = {
   falloDeEscritura: ((tabla: string, modo: "insert" | "update" | "delete" | "upsert", carga: Fila | Fila[]) => ErrorFalso | null) | null;
   /** Observador: se avisa de cada operación que se arma (`select`, `insert`, `update`, `upsert`, `delete`) para comprobar el orden de lecturas y escrituras. */
   alOperar: ((tabla: string, operacion: "select" | "insert" | "update" | "upsert" | "delete") => void) | null;
+  /** 07k: respuesta de las funciones de la viva (`tomar_foto_proyeccion`, `aprobar_direccion_con_foto`); sin gancho, `rpc inesperado`. */
+  rpcViva: ((nombre: string, args: Record<string, unknown>) => { data: unknown; error: ErrorFalso | null }) | null;
 };
 
 export const estado: EstadoFalso = {
@@ -79,6 +81,7 @@ export const estado: EstadoFalso = {
   errorVentaTienda: null,
   falloDeEscritura: null,
   alOperar: null,
+  rpcViva: null,
 };
 
 export function reiniciar() {
@@ -92,6 +95,7 @@ export function reiniciar() {
   estado.errorVentaTienda = null;
   estado.falloDeEscritura = null;
   estado.alOperar = null;
+  estado.rpcViva = null;
 }
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -491,6 +495,7 @@ export function clienteFalso() {
           : { data: estado.ventaTienda(pedido, estado.llamadasVentaTienda.length), error: null };
         return abortable(Promise.resolve(resultado));
       }
+      if (estado.rpcViva && (nombre === "tomar_foto_proyeccion" || nombre === "aprobar_direccion_con_foto")) return abortable(Promise.resolve(estado.rpcViva(nombre, args)));
       if (nombre !== "venta_proyeccion") throw new Error(`rpc inesperado: ${nombre}`);
       estado.llamadasVenta += 1;
       if (estado.errorVenta) return abortable(Promise.resolve({ data: null, error: { ...estado.errorVenta, details: null, hint: null } }));

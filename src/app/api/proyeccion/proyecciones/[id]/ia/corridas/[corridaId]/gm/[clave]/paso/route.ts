@@ -17,7 +17,7 @@ export const maxDuration = 300;
  * `tope_mensual`, `tope_dia`, `limite_proveedor`, `cerrada`, `ia_no_disponible`.
  */
 export async function POST(request: NextRequest, { params }: Params) {
-  const { perfil, response } = await requirePlanner();
+  const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
   const s = await leerSegmentos(params, ["id", "corridaId"], "Corrida no encontrada.");
@@ -26,7 +26,7 @@ export async function POST(request: NextRequest, { params }: Params) {
   if (typeof clave !== "string" || clave.length > 80) return error("Género y mundo no encontrado.", 404);
   const { respuesta } = await leerCuerpo(request, pasoVacioSchema);
   if (respuesta) return respuesta;
-  const r = await pasoGM(s.valores.id, s.valores.corridaId, clave, { id: perfil.id, nombre: perfil.nombre });
+  const r = await pasoGM(s.valores.id, s.valores.corridaId, clave, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data);
 }

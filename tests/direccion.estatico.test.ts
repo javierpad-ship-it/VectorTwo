@@ -88,16 +88,18 @@ describe("un solo archivo nombra las funciones y la tabla de la 0041", () => {
 describe("R24 · solo lectura", () => {
   const todos = [...lib, ...api];
 
-  it("solo `consultas.ts` accede a la base (`.from(\"…\")` o `.rpc(`), y sus `rpc` son los cuatro de la 0041", () => {
+  it("solo `consultas.ts` accede a la base (`.from(\"…\")` o `.rpc(`), y sus `rpc` son los cuatro de la 0041 más `aprobar_direccion_con_foto` (07k)", () => {
     const conAcceso = todos.filter((f) => /\.from\(\s*["'`]|\.rpc\(/.test(f.texto)).map((f) => f.ruta);
     expect(conAcceso).toEqual([CONSULTAS]);
     const consultas = lib.find((f) => f.ruta === CONSULTAS)?.texto ?? "";
     const llamados = [...consultas.matchAll(/\.rpc\(\s*"([a-z_]+)"/g)].map((m) => m[1]).sort();
-    expect([...new Set(llamados)]).toEqual(["huella_proyeccion", "registrar_aprobacion_direccion", "tablero_proyeccion", "tablero_venta"]);
-    // El único que escribe es el de registro, y va sin plazo de cliente (abortar una escritura dejaría el resultado ambiguo).
-    const registro = consultas.match(/\.rpc\(\s*"registrar_aprobacion_direccion"[^;]*;/)?.[0] ?? "";
-    expect(registro).not.toBe("");
-    expect(registro).not.toMatch(/abortSignal/);
+    expect([...new Set(llamados)]).toEqual(["aprobar_direccion_con_foto", "huella_proyeccion", "registrar_aprobacion_direccion", "tablero_proyeccion", "tablero_venta"]);
+    // Los únicos que escriben son los de registro, y van sin plazo de cliente (abortar una escritura dejaría el resultado ambiguo).
+    for (const fn of ["registrar_aprobacion_direccion", "aprobar_direccion_con_foto"]) {
+      const registro = consultas.match(new RegExp(`\\.rpc\\(\\s*"${fn}"[^;]*;`))?.[0] ?? "";
+      expect(registro, fn).not.toBe("");
+      expect(registro, fn).not.toMatch(/abortSignal/);
+    }
   });
 
   it("ningún `insert`, `update`, `upsert` ni `delete` sobre tablas", () => {
