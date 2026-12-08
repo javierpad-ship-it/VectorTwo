@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select } from "@/components/ui/form";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { BadgeAgrupacion } from "@/components/estacionalidad/badge-agrupacion";
 import { BadgeTemporada, OPCIONES_TEMPORADA, esTemporada } from "@/components/estacionalidad/temporada";
 import { GraficoCurvas } from "@/components/curvas/grafico-curvas";
@@ -126,6 +127,7 @@ export function DetalleAgrupacion({
   const [aviso, setAviso] = useState<string | null>(null);
   const [redAbierta, setRedAbierta] = useState(false);
   const [foto, setFoto] = useState<VersionAgrupacionApi | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const { datos, parametros } = t;
   const calculo = datos?.calculo ?? null;
@@ -256,7 +258,7 @@ export function DetalleAgrupacion({
           ? { valores: valoresUsuario, eatEnMuestra: evaluacion.eat_en_muestra, parcialEnMuestra: evaluacion.eat_parcial_en_muestra, partida: borrador.partida, igualA: evaluacion.igual_a }
           : undefined,
     });
-    if (!confirm(texto)) return;
+    if (!(await confirmar({ titulo: `Aprobar la curva de ${datos.agrupacion.nombre}`, mensaje: texto, confirmar: "Aprobar", peligro: false }))) return;
     setOcupado(true);
     try {
       const r = await api.put<AprobarCurvaRespuesta>(`/api/curvas/agrupaciones/${agrupacionId}`, cuerpo);
@@ -286,7 +288,7 @@ export function DetalleAgrupacion({
 
   async function retirar() {
     if (!vigente || !datos) return;
-    if (!confirm(`¿Retirar la curva vigente de ${datos.agrupacion.nombre} (v${vigente.version}, ${modeloConNombre(vigente.modelo)})? La agrupación quedará sin curva hasta que apruebes otra.`)) return;
+    if (!(await confirmar({ titulo: "Retirar la curva vigente", mensaje: `¿Retirar la curva vigente de ${datos.agrupacion.nombre} (v${vigente.version}, ${modeloConNombre(vigente.modelo)})? La agrupación quedará sin curva hasta que apruebes otra.`, confirmar: "Retirar curva" }))) return;
     setOcupado(true);
     setErrorAccion(null);
     setAviso(null);
@@ -319,9 +321,9 @@ export function DetalleAgrupacion({
   const sinAprobar = hayCambiosSinAprobar({ nota, hasta: t.hasta, parametros, iniciales: t.iniciales });
 
   /** Cambia de agrupación; con cambios sin aprobar (parámetros, «Calcular hasta» o una nota) pide confirmación antes de perderlos. */
-  function irA(id: string) {
+  async function irA(id: string) {
     if (ocupado || foto) return;
-    if (sinAprobar && !confirm("Tienes cambios sin aprobar en esta agrupación (parámetros o nota). Si cambias de agrupación se pierden. ¿Cambiar de todos modos?")) return;
+    if (sinAprobar && !(await confirmar({ titulo: "Cambios sin aprobar", mensaje: "Tienes cambios sin aprobar en esta agrupación (parámetros o nota). Si cambias de agrupación se pierden. ¿Cambiar de todos modos?", confirmar: "Cambiar de agrupación" }))) return;
     onIrA(id);
   }
 
@@ -337,7 +339,7 @@ export function DetalleAgrupacion({
       const destino = e.key === "ArrowLeft" ? anteriorId : siguienteId;
       if (destino) {
         e.preventDefault();
-        irA(destino);
+        void irA(destino);
       }
     }
     window.addEventListener("keydown", alPulsar);
@@ -356,7 +358,7 @@ export function DetalleAgrupacion({
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           {volver}
-          {vecinos && <NavegarAgrupaciones vecinos={vecinos} porDefecto={ordenPorDefecto} deshabilitado={false} onIr={irA} />}
+          {vecinos && <NavegarAgrupaciones vecinos={vecinos} porDefecto={ordenPorDefecto} deshabilitado={false} onIr={(id) => void irA(id)} />}
         </div>
         {t.error && (
           <AlertaAccion
@@ -370,6 +372,7 @@ export function DetalleAgrupacion({
             Leyendo la venta de {nombreInicial ?? "la agrupación"}…
           </p>
         )}
+        {dialogoConfirmar}
       </div>
     );
   }
@@ -402,7 +405,7 @@ export function DetalleAgrupacion({
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
           {volver}
-          {vecinos && <NavegarAgrupaciones vecinos={vecinos} porDefecto={ordenPorDefecto} deshabilitado={ocupado} onIr={irA} />}
+          {vecinos && <NavegarAgrupaciones vecinos={vecinos} porDefecto={ordenPorDefecto} deshabilitado={ocupado} onIr={(id) => void irA(id)} />}
           <BadgeAgrupacion agrupacion={agrupacion} colores={colores} />
           {agrupacion.generos.length > 0 && (
             <ul className="flex flex-wrap gap-1" aria-label="Géneros">
@@ -601,6 +604,7 @@ export function DetalleAgrupacion({
       <VersionesPanel versiones={versiones} ocupado={ocupado} puedeRetirar={vigente !== null} onVerFoto={setFoto} onRetirar={() => void retirar()} />
 
       {foto && <FotoModal agrupacionId={agrupacionId} version={foto} versionModeloActual={datos.version_modelo} onCerrar={() => setFoto(null)} />}
+      {dialogoConfirmar}
     </div>
   );
 }

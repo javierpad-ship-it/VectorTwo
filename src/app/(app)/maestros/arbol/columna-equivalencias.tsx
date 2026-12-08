@@ -13,6 +13,7 @@ import { DataTable, type Columna as ColumnaTabla } from "@/components/ui/data-ta
 import { EmptyState } from "@/components/ui/empty-state";
 import { BadgeAgrupacion, useMapaColores } from "@/components/estacionalidad/badge-agrupacion";
 import { Punto } from "@/components/ui/punto";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { Columna, VistaPreviaNombre, mensajeError } from "./comunes";
 
 type Props = {
@@ -43,6 +44,7 @@ export function ColumnaEquivalencias({
   const [creando, setCreando] = useState(false);
   const [edicion, setEdicion] = useState<Edicion | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const tieneGenerica = nodo.equivalencias.some((e) => e.es_generica);
   const ruta = `${genero.nombre} / ${mundo.nombre} / ${nodo.nombre}`;
@@ -66,13 +68,13 @@ export function ColumnaEquivalencias({
     }
   }
 
-  function alternarActivo(eq: EquivalenciaArbol) {
-    if (eq.activo && !confirm(`¿Desactivar la equivalencia ${eq.nombre} en ${ruta}?`)) return;
+  async function alternarActivo(eq: EquivalenciaArbol) {
+    if (eq.activo && !(await confirmar({ titulo: "Desactivar equivalencia", mensaje: `¿Desactivar la equivalencia ${eq.nombre} en ${ruta}?`, confirmar: "Desactivar" }))) return;
     void ejecutar(() => api.patch<EquivalenciaFila>(`/api/equivalencias/${eq.id}`, { activo: !eq.activo }));
   }
 
-  function eliminar(eq: EquivalenciaArbol) {
-    if (!confirm(`¿Eliminar definitivamente la equivalencia ${eq.nombre} de ${ruta}? Esta acción no se puede deshacer.`)) return;
+  async function eliminar(eq: EquivalenciaArbol) {
+    if (!(await confirmar({ titulo: "Eliminar equivalencia", mensaje: `¿Eliminar definitivamente la equivalencia ${eq.nombre} de ${ruta}? Esta acción no se puede deshacer.`, confirmar: "Eliminar" }))) return;
     void ejecutar(() => api.delete(`/api/equivalencias/${eq.id}`));
   }
 
@@ -223,10 +225,10 @@ export function ColumnaEquivalencias({
             >
               Renombrar
             </Button>
-            <Button variante="fantasma" tamano="sm" disabled={ocupado} onClick={() => alternarActivo(eq)}>
+            <Button variante="fantasma" tamano="sm" disabled={ocupado} onClick={() => void alternarActivo(eq)}>
               {eq.activo ? "Desactivar" : "Reactivar"}
             </Button>
-            <Button variante="peligro" tamano="sm" disabled={ocupado} onClick={() => eliminar(eq)}>
+            <Button variante="peligro" tamano="sm" disabled={ocupado} onClick={() => void eliminar(eq)}>
               Eliminar
             </Button>
           </div>
@@ -272,6 +274,7 @@ export function ColumnaEquivalencias({
       ) : (
         <DataTable columnas={columnas} filas={nodo.equivalencias} claveFila={(e) => e.id} />
       )}
+      {dialogoConfirmar}
     </Columna>
   );
 }

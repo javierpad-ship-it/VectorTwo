@@ -64,10 +64,10 @@ describe("estructura de la pantalla /planificacion/marcas-barrer", () => {
 
   it("los cambios de modalidad, los ajustes descartados y los parámetros con ajustes pendientes piden confirmación; los errores de la API se muestran con Alert", () => {
     const cab = fuente(`${DIR}cabecera-marca.tsx`);
-    expect(cab).toMatch(/confirm\(textoConfirmarModalidad\(/);
+    expect(cab).toMatch(/await confirmar\(\{[^}]*mensaje: textoConfirmarModalidad\(/);
     expect(cab).toContain("<Alert");
-    expect(fuente(`${DIR}bloque-reparto.tsx`)).toMatch(/confirm\("¿Descartar los ajustes/);
-    expect(fuente(`${DIR}detalle-marca.tsx`)).toMatch(/confirm\("Esto recalcula el análisis y descarta los ajustes/);
+    expect(fuente(`${DIR}bloque-reparto.tsx`)).toMatch(/await confirmar\(\{[^}]*mensaje: "¿Descartar los ajustes/);
+    expect(fuente(`${DIR}detalle-marca.tsx`)).toMatch(/await confirmar\(\{[^}]*mensaje: "Esto recalcula el análisis y descarta los ajustes/);
     for (const f of ["detalle-marca.tsx", "bloque-reparto.tsx", "lista-marcas.tsx", "versiones-reparto.tsx"]) expect(fuente(`${DIR}${f}`), f).toContain("<Alert");
   });
 

@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Field, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { formatearNumero, mensajeError, plural } from "@/lib/formato";
 import type { ResultadoInforme } from "@/lib/ventas/informe";
 import { ETIQUETAS_MOTIVO } from "@/lib/ventas/tipos";
@@ -57,6 +58,7 @@ export function AsignarMapeo({ origenes, reasignadasAntes, bloqueadosAntes, reca
   const [repetido, setRepetido] = useState(false);
   const [resultado, setResultado] = useState<string | null>(null);
   const [limite, setLimite] = useState(FILAS_VISIBLES);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const excede = origenes.length > MAX_ORIGENES_ASIGNAR;
   const primero = origenes[0];
@@ -180,7 +182,7 @@ export function AsignarMapeo({ origenes, reasignadasAntes, bloqueadosAntes, reca
     ]
       .filter(Boolean)
       .join("\n\n");
-    if (!confirm(texto)) return;
+    if (!(await confirmar({ titulo: "Asignar el mapeo", mensaje: texto, confirmar: "Asignar", peligro: false }))) return;
     setOcupado("guardando");
     setError(null);
     setRepetido(false);
@@ -292,6 +294,7 @@ export function AsignarMapeo({ origenes, reasignadasAntes, bloqueadosAntes, reca
           <Alert tono="info">Alguno de estos orígenes ya tiene otro destino. Si quieres cambiarlo, usa «Reemplazar el destino anterior y recalcular».</Alert>
         )}
       </div>
+      {dialogoConfirmar}
     </Modal>
   );
 }

@@ -58,12 +58,12 @@ describe("estructura de la pantalla /maestros/intercompany", () => {
 
   it("eliminar pide confirmación, el formulario se deshabilita mientras envía y los errores de la API se muestran con Alert", () => {
     const h = fuente(`${DIR}pestana-historial.tsx`);
-    expect(h).toMatch(/confirm\(textoConfirmarEliminar\(/);
+    expect(h).toMatch(/await confirmar\(\{[^}]*mensaje: textoConfirmarEliminar\(/);
     expect(h).toContain("<Alert");
     const d = fuente(`${DIR}dialogo-regla.tsx`);
     expect(d).toContain("disabled={accion.ocupado}");
     expect(d).toContain("<Alert");
-    expect(d).toMatch(/confirm\(`\$\{TEXTO_AVISO_SIN_CLAVE\}/);
+    expect(d).toMatch(/await confirmar\(\{[^}]*mensaje: `\$\{TEXTO_AVISO_SIN_CLAVE\}/);
     expect(d).toContain("cerrable={!accion.ocupado}");
   });
 

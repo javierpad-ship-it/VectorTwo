@@ -14,6 +14,7 @@ import { Alert } from "@/components/ui/alert";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState } from "@/components/ui/empty-state";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { BadgeTemporada, Columna, FilaColumna, VistaPreviaNombre, estadoNodo, mensajeError } from "./comunes";
 
 type Props = {
@@ -59,6 +60,7 @@ export function ColumnaLineas({
   const [marcados, setMarcados] = useState<Set<string>>(() => new Set());
   const [agregando, setAgregando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const consulta = normalizarNombre(filtro);
   const lineas = mundo.lineas
@@ -86,23 +88,23 @@ export function ColumnaLineas({
     }
   }
 
-  function alternarActivo(l: LineaArbol) {
-    if (l.activo_nodo && !confirm(`¿Desactivar ${l.nombre} en ${genero.nombre} / ${mundo.nombre}? Sus equivalencias dejarán de verse en el árbol.`)) return;
+  async function alternarActivo(l: LineaArbol) {
+    if (l.activo_nodo && !(await confirmar({ titulo: "Desactivar línea", mensaje: `¿Desactivar ${l.nombre} en ${genero.nombre} / ${mundo.nombre}? Sus equivalencias dejarán de verse en el árbol.`, confirmar: "Desactivar" }))) return;
     void ejecutar(() => api.patch<NodoFila>(`/api/arbol/nodos/${l.nodo_id}`, { activo: !l.activo_nodo }));
   }
 
-  function eliminar(l: LineaArbol) {
-    if (!confirm(`¿Eliminar definitivamente ${l.nombre} de ${genero.nombre} / ${mundo.nombre}? La línea sigue en el catálogo.`)) return;
+  async function eliminar(l: LineaArbol) {
+    if (!(await confirmar({ titulo: "Eliminar línea del árbol", mensaje: `¿Eliminar definitivamente ${l.nombre} de ${genero.nombre} / ${mundo.nombre}? La línea sigue en el catálogo.`, confirmar: "Eliminar" }))) return;
     void ejecutar(async () => {
       await api.delete(`/api/arbol/nodos/${l.nodo_id}`);
       if (nodoSelId === l.nodo_id) onSeleccionar(null);
     });
   }
 
-  function mover(l: LineaArbol, mundoDestinoId: string) {
+  async function mover(l: LineaArbol, mundoDestinoId: string) {
     const destino = genero.mundos.find((m) => m.id === mundoDestinoId);
     if (!destino) return;
-    if (!confirm(`¿Mover ${l.nombre} de ${mundo.nombre} a ${destino.nombre} en ${genero.nombre}? Se lleva sus equivalencias.`)) return;
+    if (!(await confirmar({ titulo: "Mover línea", mensaje: `¿Mover ${l.nombre} de ${mundo.nombre} a ${destino.nombre} en ${genero.nombre}? Se lleva sus equivalencias.`, confirmar: "Mover", peligro: false }))) return;
     void ejecutar(async () => {
       await api.patch<NodoFila>(`/api/arbol/nodos/${l.nodo_id}`, { mundo_id: mundoDestinoId });
       onMovido(mundoDestinoId, l.nodo_id);
@@ -290,7 +292,7 @@ export function ColumnaLineas({
 
               {seleccionada && puedeEditar && (
                 <div className="mt-1 mb-2 flex flex-wrap items-center gap-1 rounded-md bg-fondo px-2 py-1.5">
-                  <Button variante="fantasma" tamano="sm" disabled={ocupado} onClick={() => alternarActivo(l)}>
+                  <Button variante="fantasma" tamano="sm" disabled={ocupado} onClick={() => void alternarActivo(l)}>
                     {l.activo_nodo ? "Desactivar" : "Reactivar"}
                   </Button>
                   <Button
@@ -298,7 +300,7 @@ export function ColumnaLineas({
                     tamano="sm"
                     disabled={ocupado || l.equivalencias.length > 0}
                     title={l.equivalencias.length > 0 ? "Tiene equivalencias: desactívalo en vez de eliminarlo." : undefined}
-                    onClick={() => eliminar(l)}
+                    onClick={() => void eliminar(l)}
                   >
                     Eliminar
                   </Button>
@@ -316,7 +318,9 @@ export function ColumnaLineas({
                       value=""
                       disabled={ocupado}
                       aria-label={`Mover ${l.nombre} a otro mundo`}
-                      onChange={(e) => e.target.value && mover(l, e.target.value)}
+                      onChange={(e) => {
+                        if (e.target.value) void mover(l, e.target.value);
+                      }}
                     >
                       <option value="">Mover a…</option>
                       {mundosDestino.map((m) => (
@@ -332,6 +336,7 @@ export function ColumnaLineas({
           );
         })}
       </ul>
+      {dialogoConfirmar}
     </Columna>
   );
 }

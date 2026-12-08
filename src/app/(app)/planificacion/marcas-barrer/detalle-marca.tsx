@@ -6,6 +6,7 @@ import type { AprobarRepartoCuerpo, ModalidadEfectiva, RepartoApi } from "@/lib/
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { alcanceParaCuerpo, filasAjustables, filasParaAprobar, hayEdiciones, SIN_AJUSTES, temporadasDe, type EstadoAjuste, type FuenteReparto } from "./ajuste";
 import { BloqueEstacionalidad } from "./bloque-estacionalidad";
 import { BloqueParteBarrer } from "./bloque-parte-barrer";
@@ -43,6 +44,7 @@ export function DetalleMarca({
   const [exito, setExito] = useState<string | null>(null);
   const [huellaVista, setHuellaVista] = useState<string | null>(null);
   const [errorExcel, setErrorExcel] = useState<string | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   // Un análisis con otra huella (otros parámetros, datos nuevos, otra aprobación) descarta lo que se estaba editando.
   if (analisis && analisis.huella !== huellaVista) {
@@ -54,8 +56,8 @@ export function DetalleMarca({
   const fuente: FuenteReparto = analisis?.parametros.fuente_disponible.includes(fuenteElegida) ? fuenteElegida : "historico";
   const releyendo = lectura.cargando;
 
-  function conAvisoDeAjustes(accion: () => void) {
-    if (hayEdiciones(ajuste) && !confirm("Esto recalcula el análisis y descarta los ajustes que todavía no aprobaste. ¿Seguir?")) return;
+  async function conAvisoDeAjustes(accion: () => void) {
+    if (hayEdiciones(ajuste) && !(await confirmar({ titulo: "Descartar los ajustes", mensaje: "Esto recalcula el análisis y descarta los ajustes que todavía no aprobaste. ¿Seguir?", confirmar: "Seguir" }))) return;
     accion();
   }
 
@@ -116,7 +118,7 @@ export function DetalleMarca({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button variante="fantasma" onClick={() => conAvisoDeAjustes(() => onVolver())}>
+        <Button variante="fantasma" onClick={() => void conAvisoDeAjustes(() => onVolver())}>
           ← Marcas al barrer
         </Button>
         <div className="flex items-center gap-2">
@@ -150,14 +152,14 @@ export function DetalleMarca({
             analisis={analisis}
             parametros={parametros}
             ocupado={releyendo}
-            onParametros={(c) => conAvisoDeAjustes(() => onParametros(c))}
+            onParametros={(c) => void conAvisoDeAjustes(() => onParametros(c))}
             onModalidadCambiada={modalidadCambiada}
           />
           <BloqueReparto
             analisis={analisis}
             fuente={fuente}
             onFuente={(f) =>
-              conAvisoDeAjustes(() => {
+              void conAvisoDeAjustes(() => {
                 setFuenteElegida(f);
                 setAjuste(SIN_AJUSTES);
               })
@@ -174,6 +176,7 @@ export function DetalleMarca({
           <VersionesReparto analisis={analisis} repartos={repartos.datos} cargando={repartos.cargando} error={repartos.error} />
         </>
       )}
+      {dialogoConfirmar}
     </div>
   );
 }

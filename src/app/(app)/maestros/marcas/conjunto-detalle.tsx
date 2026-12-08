@@ -16,6 +16,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Input, Select } from "@/components/ui/form";
 import { EmptyState } from "@/components/ui/empty-state";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { MAX_NOTA } from "./editar-marca-dialogo";
 
 export type ConjuntoVista = ConjuntoFila & {
@@ -53,12 +54,13 @@ export function ConjuntoDetalle({
   const [busqueda, setBusqueda] = useState("");
   const [seleccionNuevas, setSeleccionNuevas] = useState<Set<string>>(() => new Set());
   const [nota, setNota] = useState<string | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   // ─── Cabecera ───
   const notaActual = marcaCabeza?.nota_tratamiento ?? "";
   const notaEditada = nota ?? notaActual;
 
-  function cambiarCasilla(v: boolean) {
+  async function cambiarCasilla(v: boolean) {
     if (!marcaCabeza) return;
     if (!v) {
       const partes: string[] = [];
@@ -67,18 +69,18 @@ export function ConjuntoDetalle({
         partes.push(`Sus ${marcaCabeza.gml_asignados} GML relevantes se conservan, pero quedarán ignorados hasta que vuelvas a marcarla.`);
       }
       partes.push(`El conjunto entero dejará de tratarse aparte: ${cabeza.nombre} manda en el flujo.`);
-      if (!confirm(`¿Quitar el tratamiento especial de ${cabeza.nombre}?\n${partes.join("\n")}`)) return;
+      if (!(await confirmar({ titulo: "Quitar el tratamiento especial", mensaje: `¿Quitar el tratamiento especial de ${cabeza.nombre}?\n${partes.join("\n")}`, confirmar: "Quitar tratamiento" }))) return;
     }
     void mutar(() => api.patch(`/api/marcas/${cabeza.id}`, { tratamiento_especial: v } satisfies EditarMarcaCuerpoM2b));
   }
 
-  function cambiarModalidad(valor: string) {
+  async function cambiarModalidad(valor: string) {
     if (!marcaCabeza || !MODALIDADES_ELEGIBLES.includes(valor as ModalidadEfectiva)) return;
     const nueva = valor as ModalidadEfectiva;
     if (nueva === marcaCabeza.modalidad_efectiva && !sinModalidadGuardada(marcaCabeza)) return;
     const de: ModalidadEfectiva = marcaCabeza.modalidad_efectiva ?? "barrido";
     const cambian = de === "mixta" ? marcaCabeza.gml_vigentes : marcaCabeza.gml_asignados;
-    if (!confirm(textoConfirmarModalidad({ nombre: cabeza.nombre, de, a: nueva, gml: cambian, tieneReparto: null }))) return;
+    if (!(await confirmar({ titulo: "Cambiar la modalidad", mensaje: textoConfirmarModalidad({ nombre: cabeza.nombre, de, a: nueva, gml: cambian, tieneReparto: null }), confirmar: "Cambiar modalidad", peligro: false }))) return;
     void mutar(() => api.patch(`/api/marcas/${cabeza.id}`, cuerpoModalidad(nueva)));
   }
 
@@ -104,7 +106,7 @@ export function ConjuntoDetalle({
 
   async function quitar(ids: string[], texto: string) {
     if (ids.length === 0) return;
-    if (!confirm(texto)) return;
+    if (!(await confirmar({ titulo: "Quitar del conjunto", mensaje: texto, confirmar: "Quitar" }))) return;
     const cuerpo: MiembrosCuerpo = { cabeza_marca_id: cabeza.id, accion: "quitar", marca_ids: ids };
     let respuesta: MiembrosRespuesta | null = null;
     const ok = await mutar(async () => {
@@ -122,7 +124,7 @@ export function ConjuntoDetalle({
     const texto =
       `¿Pasar ${plural(desalineados.length, "marca", "marcas")} a la agrupación ${cabeza.agrupacion_marca.nombre}?\n` +
       `Cambia el maestro de marcas (cada marca queda en la agrupación de ${cabeza.nombre}); no toca la venta cargada.`;
-    if (!confirm(texto)) return;
+    if (!(await confirmar({ titulo: "Alinear la agrupación", mensaje: texto, confirmar: "Alinear", peligro: false }))) return;
     const fallos: string[] = [];
     const ok = await mutar(async () => {
       for (const m of desalineados) {
@@ -239,12 +241,12 @@ export function ConjuntoDetalle({
     if (elegidas.length === 0) return;
     if (enOtro.length > 0) {
       const lista = enOtro.map((m) => `${m.nombre} (de ${m.conjunto?.nombre})`).join(", ");
-      if (!confirm(`Estas marcas cambiarán de conjunto: ${lista}.\n¿Agregar ${plural(elegidas.length, "marca", "marcas")} a ${cabeza.nombre}?`)) return;
+      if (!(await confirmar({ titulo: "Cambiar de conjunto", mensaje: `Estas marcas cambiarán de conjunto: ${lista}.\n¿Agregar ${plural(elegidas.length, "marca", "marcas")} a ${cabeza.nombre}?`, confirmar: "Agregar", peligro: false }))) return;
     }
     const propias = elegidas.filter((m) => m.tratamiento_especial || m.gml_asignados > 0);
     if (propias.length > 0 && enOtro.length === 0) {
       const lista = propias.map((m) => m.nombre).join(", ");
-      if (!confirm(`${lista} tiene tratamiento especial o GML propios: quedarán ignorados mientras pertenezca${propias.length === 1 ? "" : "n"} a ${cabeza.nombre}.\n¿Continuar?`)) return;
+      if (!(await confirmar({ titulo: "Configuración propia ignorada", mensaje: `${lista} tiene tratamiento especial o GML propios: quedarán ignorados mientras pertenezca${propias.length === 1 ? "" : "n"} a ${cabeza.nombre}.\n¿Continuar?`, confirmar: "Continuar", peligro: false }))) return;
     }
     const cuerpo: MiembrosCuerpo = { cabeza_marca_id: cabeza.id, accion: "asignar", marca_ids: elegidas.map((m) => m.id) };
     let respuesta: MiembrosRespuesta | null = null;
@@ -299,7 +301,7 @@ export function ConjuntoDetalle({
                 <Checkbox
                   checked={cabeza.tratamiento_especial}
                   disabled={ocupado || !marcaCabeza}
-                  onChange={cambiarCasilla}
+                  onChange={(v) => void cambiarCasilla(v)}
                   label={`Tratamiento especial de ${cabeza.nombre}`}
                 />
                 Se trata aparte
@@ -311,7 +313,7 @@ export function ConjuntoDetalle({
               {cabeza.tratamiento_especial ? (
                 <Select
                   value={marcaCabeza && !sinModalidadGuardada(marcaCabeza) ? (marcaCabeza.modalidad_efectiva ?? "") : ""}
-                  onChange={(e) => cambiarModalidad(e.target.value)}
+                  onChange={(e) => void cambiarModalidad(e.target.value)}
                   disabled={ocupado || !marcaCabeza}
                   className="h-8"
                   aria-label={`Modalidad de ${cabeza.nombre}`}
@@ -471,6 +473,7 @@ export function ConjuntoDetalle({
           </div>
         )}
       </Card>
+      {dialogoConfirmar}
     </div>
   );
 }

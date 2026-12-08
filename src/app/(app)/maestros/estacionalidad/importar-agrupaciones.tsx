@@ -117,6 +117,7 @@ export function ImportarAgrupaciones({ onAplicado }: { onAplicado: () => void })
   return (
     <div className="space-y-6">
       {imp.error && <Alert onCerrar={() => imp.setError(null)}>{imp.error}</Alert>}
+      {imp.dialogoConfirmar}
 
       <Alert tono="info">
         Formato: una fila por agrupación con NOMBRE y GENEROS (obligatorias) y, opcionales, CODIGO (vacío = se deriva del nombre), TEMPORADA (Invierno,

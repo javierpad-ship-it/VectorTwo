@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { mensajeError } from "@/lib/formato";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { detectarMapeo, mapeoCompleto as mapeoEstaCompleto, mapeoVacio } from "@/components/importador/mapeo";
 import type { Mapeo } from "@/components/importador/tipos";
 import { Acumulador } from "@/lib/ventas/acumulador";
@@ -85,6 +86,7 @@ function nombresMarcasNuevas(r: ResultadoInforme): string[] {
  * conservan (solo el acumulador, que se descarta al terminar el reporte).
  *
  * El estado solo se toca dentro de handlers y promesas (react-hooks/set-state-in-effect).
+ * Antes de cargar pide confirmación con el diálogo del kit (`useConfirmar`): la pestaña pinta `dialogoConfirmar`.
  */
 export function useCargaVentas({ onPublicado }: { onPublicado: () => void }) {
   const [archivo, setArchivo] = useState<File | null>(null);
@@ -111,6 +113,7 @@ export function useCargaVentas({ onPublicado }: { onPublicado: () => void }) {
   /** Hay acumulador en memoria (espejo de `acumRef` para poder leerlo al pintar). */
   const [acumVivo, setAcumVivo] = useState(false);
   const [recalculando, setRecalculando] = useState(false);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const abortar = useRef<AbortController | null>(null);
   const abortarCarga = useRef<AbortController | null>(null);
@@ -465,7 +468,8 @@ export function useCargaVentas({ onPublicado }: { onPublicado: () => void }) {
     if (!p || cargando || leyendo) return;
     const plan = planificarCarga(p.resultado.informe, opciones);
     if (plan.cargar.length === 0) return;
-    if (!confirm(confirmarTexto(plan))) return;
+    const reemplaza = plan.cargar.some((m) => m.publicada !== null);
+    if (!(await confirmar({ titulo: "Cargar la venta", mensaje: confirmarTexto(plan), confirmar: "Cargar", peligro: reemplaza }))) return;
     setError(null);
 
     const meses: AvanceMes[] = p.resultado.informe.meses.map((m) => {
@@ -561,5 +565,7 @@ export function useCargaVentas({ onPublicado }: { onPublicado: () => void }) {
     cargar,
     cancelarLaCarga,
     reintentarConError,
+    /** Diálogo de confirmación de «Cargar»: la pestaña lo pinta en su árbol. */
+    dialogoConfirmar,
   };
 }

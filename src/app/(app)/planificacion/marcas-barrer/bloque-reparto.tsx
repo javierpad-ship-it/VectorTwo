@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Chips } from "@/components/ui/chips";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import {
   claveTemporada,
   editarCelda,
@@ -86,6 +87,7 @@ export function BloqueReparto({
   const temporada: ClaveTemporada = temporadas.includes(temporadaElegida) ? temporadaElegida : (temporadas[0] ?? "anual");
   const [abiertos, setAbiertos] = useState<Set<string>>(() => new Set());
   const [avisoRenormalizar, setAvisoRenormalizar] = useState<string | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const anios = useMemo(() => aniosDeFilas(analisis.filas), [analisis.filas]);
   const aprob = useMemo(
@@ -133,8 +135,8 @@ export function BloqueReparto({
     onAjuste(estado);
   }
 
-  function volverACalculado() {
-    if (hayEdit && !confirm("¿Descartar los ajustes y volver a lo calculado?")) return;
+  async function volverACalculado() {
+    if (hayEdit && !(await confirmar({ titulo: "Descartar los ajustes", mensaje: "¿Descartar los ajustes y volver a lo calculado?", confirmar: "Descartar" }))) return;
     setAvisoRenormalizar(null);
     onAjuste(SIN_AJUSTES);
   }
@@ -364,7 +366,7 @@ export function BloqueReparto({
               <Button variante="secundario" tamano="sm" onClick={renormalizar} disabled={accion.ocupado || Object.values(ajuste.editadas).every((m) => !m || Object.keys(m).length === 0)}>
                 Renormalizar el resto
               </Button>
-              <Button variante="fantasma" tamano="sm" onClick={volverACalculado} disabled={accion.ocupado || !hayEdit}>
+              <Button variante="fantasma" tamano="sm" onClick={() => void volverACalculado()} disabled={accion.ocupado || !hayEdit}>
                 Volver a lo calculado
               </Button>
             </div>
@@ -425,6 +427,7 @@ export function BloqueReparto({
           </div>
         )}
       </div>
+      {dialogoConfirmar}
     </Card>
   );
 }

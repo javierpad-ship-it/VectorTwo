@@ -97,6 +97,7 @@ export function ImportarEstacionalidad({ onAplicado }: { onAplicado: () => void 
   return (
     <div className="space-y-6">
       {imp.error && <Alert onCerrar={() => imp.setError(null)}>{imp.error}</Alert>}
+      {imp.dialogoConfirmar}
 
       <Alert tono="info">
         Formato: las cuatro columnas del árbol más AGRUPACION (descárgalo listo desde Faltantes, en CSV o Excel) y, opcional, TEMPORADA (Invierno, Verano o Toda temporada; vacía = Toda temporada): la TEMPORADA solo se aplica a las agrupaciones nuevas que crea el archivo; nunca cambia la de una agrupación que ya existe (se cambia en la pestaña Agrupaciones). Equivalencia vacía = la genérica del nodo; «-»

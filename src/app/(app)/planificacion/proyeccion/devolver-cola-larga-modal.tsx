@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { plural } from "@/lib/formato";
 import type { CandidataColaLargaApi, NoSeTocaColaLargaApi } from "@/lib/aprobacion/tipos-api";
 import { NUM } from "./comunes";
@@ -134,6 +135,7 @@ export type VistaDevolucionProps = {
 /** El cuerpo y el pie del modal según la fase, sin hooks. */
 export function VistaDevolucion(p: VistaDevolucionProps) {
   const { estado } = p;
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const hechas = Object.values(estado.hechas);
   const nHechas = hechas.length;
   const total = estado.sim ? totalTandas(estado.sim) : 0;
@@ -227,8 +229,8 @@ export function VistaDevolucion(p: VistaDevolucionProps) {
           <Button
             variante="peligro"
             disabled={n === 0}
-            onClick={() => {
-              if (confirm(textoConfirmarDevolver(sim))) p.onAplicar();
+            onClick={async () => {
+              if (await confirmar({ titulo: "Devolver la cola larga a la propuesta", mensaje: textoConfirmarDevolver(sim), confirmar: `Devolver ${plural(n, "registro", "registros")}` })) p.onAplicar();
             }}
           >
             Devolver {plural(n, "registro", "registros")}
@@ -248,6 +250,7 @@ export function VistaDevolucion(p: VistaDevolucionProps) {
       pie={pie}
     >
       {cuerpo}
+      {dialogoConfirmar}
     </Modal>
   );
 }

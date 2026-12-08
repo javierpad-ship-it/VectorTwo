@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Chips, type ChipItem } from "@/components/ui/chips";
 import { DataTable, type Columna } from "@/components/ui/data-table";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import type { DescartarCargaRespuesta, LimpiarRespuesta, MesCarga } from "@/lib/ventas/tipos-api";
 import { DetalleCarga } from "./detalle-carga";
 import type { useCargas } from "./use-cargas";
@@ -60,6 +61,7 @@ export function CargasTab({ cargas, onCambio }: { cargas: ReturnType<typeof useC
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [detalle, setDetalle] = useState<{ id: string; periodo: string } | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const meses = useMemo(() => cargas.datos?.meses ?? [], [cargas.datos]);
   const meta = cargas.datos?.meta;
@@ -93,16 +95,18 @@ export function CargasTab({ cargas, onCambio }: { cargas: ReturnType<typeof useC
     }
   }
 
-  function retirar(m: MesCarga) {
+  async function retirar(m: MesCarga) {
     if (!m.carga) return;
+    const id = m.carga.id;
     const filas = m.carga.filas !== null ? ` (${formatearNumero(m.carga.filas)} filas)` : "";
     if (
-      !confirm(
-        `¿Retirar la carga de ${nombrePeriodo(m.periodo)}${filas}?\n\nEl mes dejará de verse en toda la herramienta y quedará como "Sin cargar" hasta que lo vuelvas a cargar. Las filas se borran después con la limpieza.`
-      )
+      !(await confirmar({
+        titulo: "Retirar la carga",
+        mensaje: `¿Retirar la carga de ${nombrePeriodo(m.periodo)}${filas}?\n\nEl mes dejará de verse en toda la herramienta y quedará como "Sin cargar" hasta que lo vuelvas a cargar. Las filas se borran después con la limpieza.`,
+        confirmar: "Retirar",
+      }))
     )
       return;
-    const id = m.carga.id;
     void accion(`retirar-${m.periodo}`, async () => {
       await api.delete<DescartarCargaRespuesta>(`/api/ventas/cargas/${id}`);
       setDetalle(null);
@@ -111,13 +115,13 @@ export function CargasTab({ cargas, onCambio }: { cargas: ReturnType<typeof useC
     });
   }
 
-  function abandonar(m: MesCarga) {
+  async function abandonar(m: MesCarga) {
     const e = m.en_curso;
     if (!e) return;
     const motivo = e.caducada
       ? "Lleva más de 30 minutos sin actividad."
       : `Si ${e.usuario_nombre ?? "otra persona"} todavía está cargando, su carga se cancelará y tendrá que empezar de nuevo.`;
-    if (!confirm(`¿Abandonar la carga en curso de ${nombrePeriodo(m.periodo)}?\n\n${motivo}\nEl mes que ya estaba publicado, si lo hay, no cambia.`)) return;
+    if (!(await confirmar({ titulo: "Abandonar la carga en curso", mensaje: `¿Abandonar la carga en curso de ${nombrePeriodo(m.periodo)}?\n\n${motivo}\nEl mes que ya estaba publicado, si lo hay, no cambia.`, confirmar: "Abandonar", cancelar: "Volver" }))) return;
     void accion(`abandonar-${m.periodo}`, async () => {
       await api.delete<DescartarCargaRespuesta>(`/api/ventas/cargas/${e.id}`);
       setAviso(`Se abandonó la carga en curso de ${nombrePeriodo(m.periodo)}.`);
@@ -164,12 +168,12 @@ export function CargasTab({ cargas, onCambio }: { cargas: ReturnType<typeof useC
             </Button>
           )}
           {m.estado === "cargado" && m.carga && (
-            <Button variante="peligro" tamano="sm" disabled={ocupado !== null} onClick={() => retirar(m)}>
+            <Button variante="peligro" tamano="sm" disabled={ocupado !== null} onClick={() => void retirar(m)}>
               {ocupado === `retirar-${m.periodo}` ? "Retirando…" : "Retirar"}
             </Button>
           )}
           {m.en_curso && (
-            <Button variante="secundario" tamano="sm" disabled={ocupado !== null} onClick={() => abandonar(m)}>
+            <Button variante="secundario" tamano="sm" disabled={ocupado !== null} onClick={() => void abandonar(m)}>
               {ocupado === `abandonar-${m.periodo}` ? "Abandonando…" : "Abandonar"}
             </Button>
           )}
@@ -253,6 +257,7 @@ export function CargasTab({ cargas, onCambio }: { cargas: ReturnType<typeof useC
       </Card>
 
       {detalle && <DetalleCarga key={detalle.id} id={detalle.id} periodo={detalle.periodo} onCerrar={() => setDetalle(null)} />}
+      {dialogoConfirmar}
     </div>
   );
 }

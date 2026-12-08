@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import type { EstimacionApi, ServicioIaApi } from "@/lib/ia/tipos-api";
 import { AlertaError, BotonEnlace } from "./comunes";
 import {
@@ -124,6 +125,7 @@ export function GenerarIaModal({
   const [seleccion, setSeleccion] = useState<SeleccionGms>(seleccionInicial);
   const [regenerar, setRegenerar] = useState(false);
   const [estimacionServidor, setEstimacionServidor] = useState<EstimacionApi | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const gms = useMemo(() => ordenarGms(estado.gms), [estado.gms]);
   const nombres = useMemo(() => new Map(gms.map((g) => [g.gm_clave, nombreGm(g)] as const)), [gms]);
 
@@ -165,13 +167,13 @@ export function GenerarIaModal({
     setEstimacionServidor(null);
   }
 
-  function detener() {
-    if (!confirm("¿Detener la generación? Termina el paso en curso y cancela la corrida; los GM ya generados se conservan.")) return;
+  async function detener() {
+    if (!(await confirmar({ titulo: "Detener la generación", mensaje: "¿Detener la generación? Termina el paso en curso y cancela la corrida; los GM ya generados se conservan.", confirmar: "Detener", cancelar: "Volver" }))) return;
     gen.detener();
   }
 
   const pie = corriendo ? (
-    <Button variante="peligro" disabled={gen.estado.deteniendo} onClick={detener}>
+    <Button variante="peligro" disabled={gen.estado.deteniendo} onClick={() => void detener()}>
       {gen.estado.deteniendo ? "Deteniendo…" : "Detener"}
     </Button>
   ) : terminada ? (
@@ -239,6 +241,7 @@ export function GenerarIaModal({
         {terminada && !gen.estado.error && gen.estado.resumen && <Alert tono="exito">{gen.estado.resumen}</Alert>}
         {terminada && gen.estado.error && gen.estado.resumen && <p className="text-sm text-tinta-suave">{gen.estado.resumen}</p>}
       </div>
+      {dialogoConfirmar}
     </Modal>
   );
 }

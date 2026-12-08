@@ -85,6 +85,7 @@ export function ImportarNivel({ arbol, onAplicado }: { arbol: ArbolRespuesta | n
   return (
     <div className="space-y-6">
       {imp.error && <Alert onCerrar={() => imp.setError(null)}>{imp.error}</Alert>}
+      {imp.dialogoConfirmar}
 
       <Card
         titulo="Niveles de planificación actuales"

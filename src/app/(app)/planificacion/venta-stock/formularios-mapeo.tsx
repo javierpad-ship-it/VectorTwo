@@ -5,6 +5,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { mensajeError } from "@/lib/formato";
 import { EQUIVALENCIA_GENERICA, esEquivalenciaGenerica, esEquivalenciaIgualALinea, normalizarNombre } from "@/lib/arbol/normalizar";
 import { COMODIN_EQUIVALENCIA, type MapeoApi, type OrigenMapeo } from "@/lib/ventas/tipos-mapeo";
@@ -26,6 +27,7 @@ export function EditarMapeo({ mapeo, modo, onCerrar, onGuardado }: { mapeo: Mape
   const [nota, setNota] = useState(mapeo.nota ?? "");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const destinoNuevo = ctx.porEquivalencia.get(equivalenciaId) ?? null;
   const cambiaDestino = equivalenciaId !== mapeo.destino.equivalencia_id;
@@ -36,9 +38,12 @@ export function EditarMapeo({ mapeo, modo, onCerrar, onGuardado }: { mapeo: Mape
   async function guardar() {
     if (!puedeGuardar) return;
     if (modo === "destino" && destinoNuevo) {
-      const ok = confirm(
-        `¿Cambiar el destino de ${textoOrigen(mapeo.origen)} a ${textoDestino(destinoNuevo.nodo, destinoNuevo.eq.nombre)}?\n\nLos meses ya publicados no cambian: para que reflejen el nuevo destino hay que recargarlos.`
-      );
+      const ok = await confirmar({
+        titulo: "Cambiar el destino",
+        mensaje: `¿Cambiar el destino de ${textoOrigen(mapeo.origen)} a ${textoDestino(destinoNuevo.nodo, destinoNuevo.eq.nombre)}?\n\nLos meses ya publicados no cambian: para que reflejen el nuevo destino hay que recargarlos.`,
+        confirmar: "Cambiar destino",
+        peligro: false,
+      });
       if (!ok) return;
     }
     setEnviando(true);
@@ -88,6 +93,7 @@ export function EditarMapeo({ mapeo, modo, onCerrar, onGuardado }: { mapeo: Mape
         )}
         {error && <Alert onCerrar={() => setError(null)}>{error}</Alert>}
       </div>
+      {dialogoConfirmar}
     </Modal>
   );
 }
@@ -126,6 +132,7 @@ export function NuevoMapeo({ onCerrar, onGuardado }: { onCerrar: () => void; onG
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [repetido, setRepetido] = useState(false);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const origen = origenDesdeTexto(genero, mundo, linea, equivalencia);
   const destino = ctx.porEquivalencia.get(equivalenciaId) ?? null;
@@ -134,9 +141,12 @@ export function NuevoMapeo({ onCerrar, onGuardado }: { onCerrar: () => void; onG
 
   async function guardar(reemplazar: boolean) {
     if (!("origen" in origen) || !destino) return;
-    const ok = confirm(
-      `¿Crear el mapeo ${textoOrigen(origen.origen)} → ${textoDestino(destino.nodo, destino.eq.nombre)}?${reemplazar ? "\n\nSi el origen ya tenía otro destino, pasará a este." : ""}\n\nSe aplicará en las próximas lecturas de archivos. Los meses ya publicados no cambian hasta recargarlos.`
-    );
+    const ok = await confirmar({
+      titulo: "Crear mapeo",
+      mensaje: `¿Crear el mapeo ${textoOrigen(origen.origen)} → ${textoDestino(destino.nodo, destino.eq.nombre)}?${reemplazar ? "\n\nSi el origen ya tenía otro destino, pasará a este." : ""}\n\nSe aplicará en las próximas lecturas de archivos. Los meses ya publicados no cambian hasta recargarlos.`,
+      confirmar: "Crear mapeo",
+      peligro: false,
+    });
     if (!ok) return;
     setEnviando(true);
     setError(null);
@@ -210,6 +220,7 @@ export function NuevoMapeo({ onCerrar, onGuardado }: { onCerrar: () => void; onG
         {error && <Alert onCerrar={() => setError(null)}>{error}</Alert>}
         {repetido && <Alert tono="info">Ese origen ya tiene otro destino. Si quieres cambiarlo, usa «Reemplazar el destino anterior» (o «Cambiar destino» en la tabla).</Alert>}
       </div>
+      {dialogoConfirmar}
     </Modal>
   );
 }

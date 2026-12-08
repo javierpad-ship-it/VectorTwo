@@ -7,6 +7,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Columna } from "@/components/ui/data-table";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { hojasPropuestaIa } from "@/lib/ia/excel";
 import type { CorridaApi, GMIaDetalleApi, GMIaResumenApi, ServicioIaApi } from "@/lib/ia/tipos-api";
 import type { IndiceLineaApi, ProyeccionApi } from "@/lib/proyeccion/tipos-api";
@@ -367,6 +368,7 @@ export function PropuestaIaTab({
   const [dialogo, setDialogo] = useState<{ seleccion: SeleccionGms } | null>(null);
   const excel = useAccion();
   const cancelar = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   // Si la proyección se recalcula, el estado de la IA (prerrequisitos, metas) se lee de nuevo.
   const recargarLectura = lectura.recargar;
@@ -394,7 +396,7 @@ export function PropuestaIaTab({
   }
 
   async function cancelarCorrida(c: CorridaApi) {
-    if (!confirm("¿Cancelar la corrida en curso? Los GM ya generados se conservan; los pendientes no se generan.")) return;
+    if (!(await confirmar({ titulo: "Cancelar la corrida", mensaje: "¿Cancelar la corrida en curso? Los GM ya generados se conservan; los pendientes no se generan.", confirmar: "Cancelar corrida", cancelar: "Volver" }))) return;
     const r = await cancelar.ejecutar(() => api.post<CorridaApi>(`${rutaIa(proyeccion.id)}/corridas/${c.id}/terminar`, { cancelar: true }));
     if (r.ok) await lectura.recargar();
   }
@@ -441,6 +443,7 @@ export function PropuestaIaTab({
           onTermino={() => void lectura.recargar()}
         />
       )}
+      {dialogoConfirmar}
     </div>
   );
 }

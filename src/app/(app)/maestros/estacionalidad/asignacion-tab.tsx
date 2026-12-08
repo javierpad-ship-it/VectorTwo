@@ -106,6 +106,7 @@ export function AsignacionTab({
           onIrAAgrupaciones={onIrAAgrupaciones}
         />
       )}
+      {asignacion.dialogoConfirmar}
     </div>
   );
 }

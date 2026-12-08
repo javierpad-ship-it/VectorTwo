@@ -21,6 +21,7 @@ import {
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Chips, type ChipItem } from "@/components/ui/chips";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { GmlPorMarca } from "./gml-por-marca";
 import { GmlPorGml } from "./gml-por-gml";
 import { GmlSugerencias } from "./gml-sugerencias";
@@ -81,6 +82,7 @@ export function GmlTab({
   const [resultado, setResultado] = useState<{ tono: "exito" | "info"; contenido: React.ReactNode } | null>(null);
   /** M12: la pregunta «¿Por GML o Mixta?» pendiente; `resolver(null)` la cancela. */
   const [pregunta, setPregunta] = useState<{ marcas: MarcaConGml[]; resolver: (destino: ModalidadDestino | null) => void } | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const estado = gml.datos;
   const resumen = estado?.resumen;
@@ -135,9 +137,15 @@ export function GmlTab({
             "?",
         ];
         if (cambios.length > 0) partes.push(...cambios.map((c) => `· ${c}`));
-        if (!confirm(partes.join("\n"))) return false;
+        if (!(await confirmar({ titulo: "Hacer relevantes", mensaje: partes.join("\n"), confirmar: "Hacer relevantes", peligro: false }))) return false;
       }
-    } else if (!confirm(`¿Quitar ${plural(pares, "par marca-GML", "pares marca-GML")}? Las marcas conservan su modalidad (si se quedan sin GML quedan pendientes).`)) {
+    } else if (
+      !(await confirmar({
+        titulo: "Quitar pares marca-GML",
+        mensaje: `¿Quitar ${plural(pares, "par marca-GML", "pares marca-GML")}? Las marcas conservan su modalidad (si se quedan sin GML quedan pendientes).`,
+        confirmar: "Quitar",
+      }))
+    ) {
       return false;
     }
     let respuesta: AsignarGmlRespuesta | null = null;
@@ -272,6 +280,7 @@ export function GmlTab({
           }}
         />
       )}
+      {dialogoConfirmar}
     </div>
   );
 }

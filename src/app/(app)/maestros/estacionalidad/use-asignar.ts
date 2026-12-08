@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api } from "@/lib/api-client";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { formatearNumero, mensajeError, plural } from "@/lib/formato";
 import { avisoNoPermitidas } from "@/lib/estacionalidad/generos";
 import type { AsignarCuerpo, AsignarRespuesta, EquivalenciaPlana } from "@/lib/estacionalidad/tipos-api";
@@ -13,7 +14,8 @@ export type DestinoAsignacion = { id: string; nombre: string } | null;
 
 /**
  * Asignación en bloque (`POST /api/estacionalidad/asignar`) compartida por
- * las pestañas Asignación y Faltantes: `confirm` con los conteos, bloqueo de
+ * las pestañas Asignación y Faltantes: confirmación con los conteos (diálogo
+ * del kit, `useConfirmar`: la pestaña pinta `dialogoConfirmar`), bloqueo de
  * dobles envíos, `Alert` de éxito/error y recarga de la lista.
  */
 export function useAsignar(onCambio: () => Promise<void>) {
@@ -22,6 +24,7 @@ export function useAsignar(onCambio: () => Promise<void>) {
   const [aviso, setAviso] = useState<string | null>(null);
   /** Aviso en tono alerta: equivalencias que no se asignaron porque la agrupación no incluye su género. */
   const [advertencia, setAdvertencia] = useState<string | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   /** Devuelve `true` si se aplicó (para que quien llama limpie la selección). */
   async function asignar(destino: DestinoAsignacion, filas: EquivalenciaPlana[]): Promise<boolean> {
@@ -30,9 +33,9 @@ export function useAsignar(onCambio: () => Promise<void>) {
     if (destino) {
       const cambian = filas.filter((f) => f.agrupacion !== null && f.agrupacion.id !== destino.id).length;
       const detalle = cambian > 0 ? ` ${formatearNumero(cambian)} de ellas ya ${cambian === 1 ? "tiene" : "tienen"} otra agrupación y ${cambian === 1 ? "cambiará" : "cambiarán"}.` : "";
-      if (!confirm(`¿Asignar ${plural(n, "equivalencia", "equivalencias")} a ${destino.nombre}?${detalle}`)) return false;
+      if (!(await confirmar({ titulo: "Asignar agrupación", mensaje: `¿Asignar ${plural(n, "equivalencia", "equivalencias")} a ${destino.nombre}?${detalle}`, confirmar: "Asignar", peligro: false }))) return false;
     } else {
-      if (!confirm(`¿Quitar la agrupación a ${plural(n, "equivalencia", "equivalencias")}? Quedarán como faltantes hasta que las reasignes.`)) return false;
+      if (!(await confirmar({ titulo: "Quitar la agrupación", mensaje: `¿Quitar la agrupación a ${plural(n, "equivalencia", "equivalencias")}? Quedarán como faltantes hasta que las reasignes.`, confirmar: "Quitar agrupación" }))) return false;
     }
 
     setOcupado(true);
@@ -73,5 +76,5 @@ export function useAsignar(onCambio: () => Promise<void>) {
     }
   }
 
-  return { ocupado, error, setError, aviso, setAviso, advertencia, setAdvertencia, asignar };
+  return { ocupado, error, setError, aviso, setAviso, advertencia, setAdvertencia, asignar, dialogoConfirmar };
 }

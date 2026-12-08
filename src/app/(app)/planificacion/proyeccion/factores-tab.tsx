@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/form";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import type { FactorApi } from "@/lib/proyeccion/tipos-api";
 import { AlertaError, Cargando } from "./comunes";
 import {
@@ -230,6 +231,7 @@ export function FactoresTab({ puedeEditar, onCambio }: { puedeEditar: boolean; o
   const lectura = useLectura<FactorApi[]>("/api/proyeccion/factores");
   const accion = useAccion();
   const [aviso, setAviso] = useState<string | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const filas = lectura.datos ?? [];
 
   async function guardar(f: FactorApi, aplicado: number | null, nota: string | null): Promise<boolean> {
@@ -247,9 +249,13 @@ export function FactoresTab({ puedeEditar, onCambio }: { puedeEditar: boolean; o
 
   async function sincronizar() {
     if (
-      !confirm(
-        "Sincronizar vuelve a calcular el factor relativo de cada año atípico y temporada con la venta cargada. Lo que tú escribiste no cambia, pero tendrás que volver a confirmar los factores parciales y las proyecciones en trabajo quedarán desactualizadas. ¿Sincronizar?"
-      )
+      !(await confirmar({
+        titulo: "Sincronizar los factores",
+        mensaje:
+          "Sincronizar vuelve a calcular el factor relativo de cada año atípico y temporada con la venta cargada. Lo que tú escribiste no cambia, pero tendrás que volver a confirmar los factores parciales y las proyecciones en trabajo quedarán desactualizadas. ¿Sincronizar?",
+        confirmar: "Sincronizar",
+        peligro: false,
+      }))
     )
       return;
     setAviso(null);
@@ -287,6 +293,7 @@ export function FactoresTab({ puedeEditar, onCambio }: { puedeEditar: boolean; o
           crecimiento ni cerrar. Toda temporada nunca se ajusta.
         </p>
       </div>
+      {dialogoConfirmar}
     </Card>
   );
 }

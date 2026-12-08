@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { api } from "@/lib/api-client";
 import { formatearNumero, mensajeError } from "@/lib/formato";
 import { leerArchivoTabular, type TablaLeida } from "@/lib/arbol/leer-archivo";
@@ -16,7 +17,9 @@ export const MAX_FILAS_IMPORTACION = 10_000;
  * tiene por qué traer `modo`: el hook sabe en cuál llamó).
  *
  * Aplicar solo se habilita con una previsualización vigente: la firma del
- * archivo, la hoja y el mapeo no cambiaron desde que se previsualizó.
+ * archivo, la hoja y el mapeo no cambiaron desde que se previsualizó. Antes
+ * de aplicar pide confirmación con el diálogo del kit (`useConfirmar`): la
+ * pantalla pinta `dialogoConfirmar`.
  */
 export function useImportador<C extends string, R extends object>({
   campos,
@@ -26,7 +29,7 @@ export function useImportador<C extends string, R extends object>({
 }: {
   campos: CampoImportador<C>[];
   url: string;
-  /** Texto del `confirm` antes de aplicar; recibe el nombre del archivo y el reporte de la previsualización. */
+  /** Texto de la confirmación antes de aplicar; recibe el nombre del archivo y el reporte de la previsualización. */
   confirmarAplicar: (nombreArchivo: string, reporte: R) => string;
   maxFilas?: number;
 }) {
@@ -38,6 +41,7 @@ export function useImportador<C extends string, R extends object>({
   const [enviando, setEnviando] = useState<ModoImportacion | null>(null);
   const [previa, setPrevia] = useState<{ firma: string; reporte: R } | null>(null);
   const [final, setFinal] = useState<R | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const completo = mapeoCompleto(mapeo, campos);
   const firmaActual = firmaImportacion(archivo, mapeo);
@@ -93,7 +97,7 @@ export function useImportador<C extends string, R extends object>({
     if (!archivo || !completo) return;
     if (modo === "aplicar") {
       if (!previaVigente) return;
-      if (!confirm(confirmarAplicar(archivo.nombre, previaVigente.reporte))) return;
+      if (!(await confirmar({ titulo: "Aplicar la importación", mensaje: confirmarAplicar(archivo.nombre, previaVigente.reporte), confirmar: "Aplicar", peligro: false }))) return;
     }
     setEnviando(modo);
     setError(null);
@@ -129,5 +133,7 @@ export function useImportador<C extends string, R extends object>({
     elegirArchivo,
     cambiarHoja,
     enviar,
+    /** Diálogo de confirmación de «Aplicar»: la pantalla lo pinta en su árbol. */
+    dialogoConfirmar,
   };
 }
