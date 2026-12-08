@@ -36,6 +36,25 @@ const ERRORES_ETAPA_COMPRA: ReadonlyArray<readonly [string, DescripcionErrorDb]>
   ["alta_sin_borrador", { status: 409, codigo: "alta_sin_borrador", mensaje: "Una compra nueva nace en negociación: solo la carga inicial de compras ya hechas entra con la OC emitida." }],
   ["etapa_incoherente", { status: 409, codigo: "etapa_incoherente", mensaje: "La etapa de la compra no coincide con su estado: recarga la pantalla e inténtalo de nuevo." }],
 ];
+/**
+ * Rechazo del trigger `compra_aprobadores_externo` de la `0054` (agregado §12, decisión 369): el mensaje es el motivo. `email_de_usuario`: el
+ * correo de un aprobador externo es el de un perfil (activo o no); `externo_solo_sa`: un externo fuera del paso SA. El backend comprueba antes
+ * el paso (zod), pero el correo de un perfil lo frena la base: esta traducción es la que ve el admin.
+ */
+export const CODIGO_APROBADOR_EXTERNO = "ET002";
+
+/** Traducción de los motivos del trigger de aprobadores externos (`ET002`). */
+const ERRORES_APROBADOR_EXTERNO: ReadonlyArray<readonly [string, DescripcionErrorDb]> = [
+  ["email_de_usuario", { status: 409, codigo: "email_de_usuario", mensaje: "Ese correo es de un usuario de Vector2: desígnalo como usuario." }],
+  ["externo_solo_sa", { status: 400, codigo: "externo_solo_sa", mensaje: "Los aprobadores externos (sin usuario) solo se designan para SA." }],
+];
+
+/** Índices únicos cuyo choque la pantalla distingue por código (no solo por texto). */
+const UNICOS_CON_CODIGO: ReadonlyArray<readonly [string, DescripcionErrorDb]> = [
+  // 08h §12 (0054): el mismo correo dos veces como SA externo.
+  ["compra_aprobadores_paso_email_uniq", { status: 409, codigo: "externo_repetido", mensaje: "Ese correo ya está designado como aprobador SA externo." }],
+];
+
 export const MENSAJE_CALCULO_EN_CURSO = "Hay otro cálculo de curvas en curso. Espera a que termine y vuelve a intentarlo.";
 
 /** `codigo` solo viene en los errores que la pantalla debe distinguir sin leer el texto (`lectura_lenta`). */
@@ -490,7 +509,14 @@ export function describirErrorDb(
     return e ? e[1] : { status: 409, codigo: "etapa_incoherente", mensaje: "La etapa de la compra no coincide con su estado: recarga la pantalla e inténtalo de nuevo." };
   }
 
+  if (code === CODIGO_APROBADOR_EXTERNO) {
+    const e = ERRORES_APROBADOR_EXTERNO.find(([motivo]) => message.includes(motivo));
+    return e ? e[1] : { status: 409, codigo: "email_de_usuario", mensaje: "No se pudo designar al aprobador externo: revisa el correo." };
+  }
+
   if (code === CODIGO_UNICO) {
+    const conCodigo = UNICOS_CON_CODIGO.find(([nombre]) => texto.includes(nombre));
+    if (conCodigo) return conCodigo[1];
     return { status: 409, mensaje: buscar(MENSAJES_UNICO, texto) ?? "Ya existe un registro con esos datos." };
   }
   if (code === CODIGO_FK) {

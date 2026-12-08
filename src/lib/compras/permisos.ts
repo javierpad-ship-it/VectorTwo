@@ -1,5 +1,6 @@
 import { esAdmin, puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import { estaEnAprobacion, etapaDeCompra, puedeEtapa, type AprobadorDesignado } from "./etapas";
+import { puedeCorreoSa } from "./etapas-correo";
 import { transicion } from "./reglas";
 import type { EstadoCompra, EtapaCompra } from "./tipos";
 import type { CompraApi } from "./tipos-api";
@@ -68,6 +69,7 @@ export const puedeConfirmarCompra = (rol: Rol): boolean => esPlanner(rol);
  *  - `aplicar_reparto` solo si la compra está `confirmada` (hay entregas por repartir) y el rol es de gestión.
  *  - `proponer`, `aprobar`, `aprobar_en_sustitucion`, `devolver`, `desestimar` y `mover_llegada`: `puedeEtapa` (§3.1). Sin `aprobacion`, nadie
  *    está designado.
+ *  - `enviar_sa_correo` y `registrar_sa_correo` (08h §12): `puedeCorreoSa` (gestores, en Aprobación JPA, con algún SA externo).
  * Sin `compra.etapa` (filas anteriores a la `0054`), la etapa se deriva de `estado` (`etapaDeCompra`).
  */
 export function puede(
@@ -85,7 +87,8 @@ export function puede(
   opciones: {
     fase?: FaseEscritura;
     disponibles?: FuncionesDisponibles;
-    aprobacion?: { aprobadores: readonly AprobadorDesignado[]; ultima_aprobacion_jpa: string | null };
+    /** `sa_externo` (08h §12): hay algún SA externo activo designado (habilita `enviar_sa_correo` y `registrar_sa_correo`). */
+    aprobacion?: { aprobadores: readonly AprobadorDesignado[]; ultima_aprobacion_jpa: string | null; sa_externo?: boolean };
   } = {},
 ): CompraApi["puede"] {
   const fase = opciones.fase ?? "m8";
@@ -100,6 +103,7 @@ export function puede(
     { id: usuario.id ?? "", rol: usuario.rol },
     opciones.aprobacion ?? { aprobadores: [], ultima_aprobacion_jpa: null },
   );
+  const correo = puedeCorreoSa({ estado: compra.estado, etapa }, usuario, opciones.aprobacion?.sa_externo === true);
   const emitir = puedeConfirmarCompra(usuario.rol) && disp.confirmar && admite("confirmar") && pe.emitir_oc;
   return {
     editar: edita && disp.editar && admite("editar") && !estaEnAprobacion(etapa),
@@ -114,6 +118,8 @@ export function puede(
     devolver: pe.devolver,
     desestimar: pe.desestimar,
     mover_llegada: pe.mover_llegada,
+    enviar_sa_correo: correo.enviar_sa_correo,
+    registrar_sa_correo: correo.registrar_sa_correo,
   };
 }
 

@@ -364,6 +364,58 @@ export const guardarAprobadoresSchema = z.strictObject(
 );
 export type GuardarAprobadores = z.infer<typeof guardarAprobadoresSchema>;
 
+// ─── Aprobación de SA por correo (08h §12.4.3) ───
+
+/** Nombre de un aprobador externo: recortado, de 2 a 120 (la base exige `nombre = btrim(nombre)`). */
+const MAX_NOMBRE_EXTERNO = 120;
+/** Correo de un aprobador externo: recortado y en minúsculas ANTES de validar (la base exige `email = lower(btrim(email))`). */
+const MAX_EMAIL_EXTERNO = 254;
+
+/** `POST /api/compras/aprobadores/externos` (solo admin): un SA externo (sin usuario). Solo el paso `sa` (decisión 363). */
+export const externoSaSchema = z.strictObject(
+  {
+    paso: z.literal("sa", "Los aprobadores externos (sin usuario) solo se designan para SA."),
+    nombre: z
+      .string("El nombre debe ser texto.")
+      .transform((v) => v.replace(/\s+/g, " ").trim())
+      .pipe(z.string().min(2, "El nombre debe tener al menos 2 caracteres.").max(MAX_NOMBRE_EXTERNO, `El nombre no puede superar ${MAX_NOMBRE_EXTERNO} caracteres.`)),
+    email: z
+      .string("El correo debe ser texto.")
+      .transform((v) => v.trim().toLowerCase())
+      .pipe(z.email("Escribe un correo válido (por ejemplo nombre@empresa.pe).").min(6, "Escribe un correo válido (por ejemplo nombre@empresa.pe).").max(MAX_EMAIL_EXTERNO, `El correo no puede superar ${MAX_EMAIL_EXTERNO} caracteres.`)),
+  },
+  { error: MENSAJE_CLAVE_CAPTURA },
+);
+export type ExternoSa = z.infer<typeof externoSaSchema>;
+
+/** `POST /api/compras/[id]/correo-sa/enviar` («Enviar ahora» / «Reenviar a SA» por el servicio). */
+export const enviarCorreoSaSchema = z.strictObject({ revision }, { error: MENSAJE_CLAVE_CAPTURA });
+export type EnviarCorreoSa = z.infer<typeof enviarCorreoSaSchema>;
+
+/** `POST /api/compras/[id]/correo-sa` («Ya lo envié» desde el correo propio o con el texto copiado). */
+export const declararEnvioSaSchema = z.strictObject(
+  { revision, via: z.enum(["mailto", "copiar"], "via debe ser mailto o copiar.") },
+  { error: MENSAJE_CLAVE_CAPTURA },
+);
+export type DeclararEnvioSa = z.infer<typeof declararEnvioSaSchema>;
+
+/** `POST /api/compras/[id]/etapa/sa-correo`: la respuesta de un SA externo por correo, anotada por un gestor. */
+export const respuestaSaSchema = z.strictObject(
+  {
+    revision,
+    respuesta: z.enum(["aprobar", "devolver"], "La respuesta debe ser aprobar o devolver."),
+    aprobador_id: uuid("El aprobador"),
+    respuesta_at: z.iso.datetime({ offset: true, message: "Indica la fecha y hora del correo de SA (con su zona horaria)." }),
+    nota: z
+      .string("Escribe la nota.")
+      .trim()
+      .min(1, "Escribe la nota (la evidencia del OK o lo que SA pidió cambiar).")
+      .max(MAX_MOTIVO_EVENTO, `La nota no puede superar ${MAX_MOTIVO_EVENTO} caracteres.`),
+  },
+  { error: MENSAJE_CLAVE_CAPTURA },
+);
+export type RespuestaSa = z.infer<typeof respuestaSaSchema>;
+
 // ─── Importador de carga inicial (§0.13, 4.7) ───
 
 const celda = (campo: string) => celdaTexto(campo).default("");

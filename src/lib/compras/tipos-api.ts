@@ -94,7 +94,20 @@ export type CodigoErrorCompra =
   | "en_aprobacion"
   | "usar_desestimar"
   | "sin_aprobacion"
-  | "oc_requerida";
+  | "oc_requerida"
+  // 08h §12 (agregado «Aprobación de SA por correo»): envío, respuesta y aprobadores externos.
+  | "no_espera_sa"
+  | "sin_sa_externo"
+  | "sin_envio_sa"
+  | "fecha_respuesta_invalida"
+  | "externo_con_cuenta"
+  | "correo_no_configurado"
+  | "reenvio_muy_seguido"
+  | "email_de_usuario"
+  | "externo_repetido"
+  | "externo_solo_sa"
+  | "tope_aprobadores"
+  | "aprobador_no_encontrado";
 
 /** Los que una función de escritura devuelve como `motivo` coinciden con el código de la API. */
 export const ESTADO_HTTP_ERROR_COMPRA: Record<CodigoErrorCompra, number> = {
@@ -138,6 +151,18 @@ export const ESTADO_HTTP_ERROR_COMPRA: Record<CodigoErrorCompra, number> = {
   usar_desestimar: 409,
   sin_aprobacion: 409,
   oc_requerida: 400,
+  no_espera_sa: 409,
+  sin_sa_externo: 409,
+  sin_envio_sa: 409,
+  fecha_respuesta_invalida: 400,
+  externo_con_cuenta: 409,
+  correo_no_configurado: 409,
+  reenvio_muy_seguido: 429,
+  email_de_usuario: 409,
+  externo_repetido: 409,
+  externo_solo_sa: 400,
+  tope_aprobadores: 409,
+  aprobador_no_encontrado: 404,
 };
 
 export const MENSAJE_ERROR_COMPRA: Record<CodigoErrorCompra, string> = {
@@ -181,6 +206,18 @@ export const MENSAJE_ERROR_COMPRA: Record<CodigoErrorCompra, string> = {
   usar_desestimar: "Esta compra todavía no tiene OC emitida: para descartarla, desestímala (con motivo).",
   sin_aprobacion: "La compra todavía no tiene la aprobación de SA: la OC se emite solo desde «Aprobación SA».",
   oc_requerida: "Escribe el número de OC para emitirla.",
+  no_espera_sa: "La compra ya no está en «Aprobación JPA»: ya no espera la aprobación de SA. Recarga la pantalla.",
+  sin_sa_externo: "No hay un aprobador SA externo designado: un administrador lo agrega en Administración › Aprobadores de compras.",
+  sin_envio_sa: "No hay un correo a SA registrado en esta ronda: envíalo (o registra que lo enviaste desde tu correo) antes de anotar la respuesta.",
+  fecha_respuesta_invalida: "La fecha de la respuesta de SA no es válida: no puede ser posterior a ahora ni anterior al envío a SA de esta ronda.",
+  externo_con_cuenta: "El aprobador SA externo ya tiene usuario en Vector2: que apruebe desde su usuario (un administrador lo designa y quita el externo).",
+  correo_no_configurado: "El envío automático de correos está apagado: envíalo desde tu correo con «Abrir en mi correo» o «Copiar todo».",
+  reenvio_muy_seguido: "Ya se envió hace menos de 10 minutos: espera unos minutos antes de reenviarlo.",
+  email_de_usuario: "Ese correo es de un usuario de Vector2: desígnalo como usuario.",
+  externo_repetido: "Ese correo ya está designado como aprobador SA externo.",
+  externo_solo_sa: "Los aprobadores externos (sin usuario) solo se designan para SA.",
+  tope_aprobadores: "Un paso admite hasta 10 aprobadores (usuarios y externos): quita alguno antes de agregar otro.",
+  aprobador_no_encontrado: "No encontramos ese aprobador externo: recarga la pantalla.",
 };
 
 /** `motivo` de `editar_oc_compra` → código de la API (el mismo texto; `no_editable` ya existe). */
@@ -385,7 +422,16 @@ export type CompraApi = {
     devolver?: boolean;
     desestimar?: boolean;
     mover_llegada?: boolean;
+    /** 08h §12: «Enviar a SA por correo…» / «Reenviar a SA…» (gestores, en Aprobación JPA, con algún SA externo). */
+    enviar_sa_correo?: boolean;
+    /** 08h §12: «Registrar aprobación / devolución de SA (por correo)…» (los mismos; el comprador nunca, R-36). */
+    registrar_sa_correo?: boolean;
   };
+  /**
+   * 08h §12.3.5: el correo a SA de la ronda vigente. Solo en «Aprobación JPA» con algún SA externo; `null` en el resto. `envios = 0` es «Correo a
+   * SA: sin enviar». Nunca trae correos. Opcional en el tipo por los fixtures anteriores; la API lo manda siempre.
+   */
+  correo_sa?: CorreoSaCompraApi | null;
   /** Cambios de etapa (08h §2.4), del más antiguo al más reciente. Solo en el detalle (`GET /api/compras/[id]` y escrituras); en la lista, `[]`. */
   etapas?: EtapaCambioApi[];
   /** Solo en el detalle; en la lista va `[]`. */
@@ -426,24 +472,122 @@ export type EtapaCambioApi = {
   /** Rol del actor en ese momento (foto; `sistema` en la migración). */
   rol: string;
   created_at: string;
+  /**
+   * 08h §12.3.3: la respuesta la dio un SA EXTERNO por correo y la anotó quien figura en `usuario_nombre`/`rol` (`aprobador_nombre` es quien
+   * aprobó o devolvió; `respuesta_at`, la hora declarada de su correo). Opcionales en el tipo por los fixtures; la API los manda siempre.
+   */
+  por_correo?: boolean;
+  aprobador_nombre?: string | null;
+  respuesta_at?: string | null;
 };
 
-/** Un aprobador designado (`compra_aprobadores`). `activo` es el del PERFIL: un aprobador desactivado no aprueba y la pantalla lo marca. */
-/** Un aprobador designado. `email` solo viaja al admin (seguridad B1, mínimo privilegio); el resto de roles ve solo el nombre. */
-export type AprobadorApi = { perfil_id: string; nombre: string | null; email?: string; activo: boolean };
+/**
+ * Un aprobador designado con usuario (`compra_aprobadores` con `perfil_id`). `activo` es el del PERFIL: un aprobador desactivado no aprueba y
+ * la pantalla lo marca. `email` solo viaja al admin (seguridad B1, mínimo privilegio); el resto de roles ve solo el nombre.
+ */
+export type AprobadorApi = { id: string; externo: false; perfil_id: string; nombre: string | null; email?: string; activo: boolean };
+
+/**
+ * 08h §12.3.2: un aprobador SA EXTERNO (sin usuario: aprueba por correo). `email` y `externo_con_cuenta` (algún perfil, activo o no, ya tiene
+ * ese correo: que se lo designe como usuario y se quite el externo) solo viajan al admin.
+ */
+export type AprobadorExternoApi = { id: string; externo: true; perfil_id: null; nombre: string; email?: string; activo: boolean; externo_con_cuenta?: boolean };
 
 /** Un perfil activo que el admin puede designar. */
 export type PerfilBreveApi = { id: string; nombre: string | null; email: string; rol: string };
 
 /** `GET`/`PUT /api/compras/aprobadores`. `candidatos` (perfiles activos) y el `email` de cada aprobador solo para el admin; el resto recibe `candidatos = []` y aprobadores sin `email` (mínimo privilegio). */
-export type AprobadoresApi = { jpa: AprobadorApi[]; sa: AprobadorApi[]; candidatos: PerfilBreveApi[] };
+export type AprobadoresApi = {
+  jpa: AprobadorApi[];
+  sa: AprobadorApi[];
+  candidatos: PerfilBreveApi[];
+  /** 08h §12: los SA externos (los ven todos los roles, sin correo salvo el admin). `jpa`/`sa` siguen siendo solo usuarios. */
+  externos_sa: AprobadorExternoApi[];
+  /** 08h §12.6: estado del envío automático; solo para el admin (los demás no lo reciben). */
+  envio_automatico?: { encendido: boolean; remitente: string | null };
+};
 
 /**
  * `GET /api/compras/aprobaciones/resumen` (R-18): `mias` = compras que esperan MI aprobación (en propuesta si soy JPA válido; en aprobación JPA
  * si soy SA válido y no aprobé su JPA); `por_emitir` = compras en aprobación SA para quien emite la OC (0 para el resto); `por_etapa` cuenta
  * todas.
  */
-export type ResumenAprobacionesApi = { mias: { jpa: number; sa: number }; por_emitir: number; por_etapa: Record<EtapaCompra, number> };
+export type ResumenAprobacionesApi = {
+  mias: { jpa: number; sa: number };
+  por_emitir: number;
+  por_etapa: Record<EtapaCompra, number>;
+  /**
+   * 08h §12.4.3: compras en «Aprobación JPA» con SA externo (`esperando`), sin correo en la ronda (`sin_enviar`) o con el último correo
+   * fallido (`fallidos`). Solo gestores; 0 para el resto. Opcional en el tipo por los fixtures; la API lo manda siempre.
+   */
+  sa_por_correo?: { esperando: number; sin_enviar: number; fallidos: number };
+};
+
+// ─── Correo a SA (08h §12.4) ───
+//
+//   POST   /api/compras/[id]/etapa                          → RespuestaEtapaApi (CompraApi + `envio_correo_sa` solo al aprobar JPA)
+//   GET    /api/compras/[id]/correo-sa                      → CorreoSaApi (requirePlanner: vista previa y respaldo mailto:)
+//   POST   /api/compras/[id]/correo-sa                      → CompraApi (requirePlanner: «Ya lo envié», `{ revision, via }`)
+//   POST   /api/compras/[id]/correo-sa/enviar               → RespuestaEtapaApi (requirePlanner: «Enviar ahora» / «Reenviar a SA», `{ revision }`)
+//   POST   /api/compras/[id]/etapa/sa-correo                → CompraApi (requirePlanner: respuesta de SA por correo)
+//   POST   /api/compras/aprobadores/externos                → AprobadoresApi (requireAdmin: `{ paso: "sa", nombre, email }`)
+//   DELETE /api/compras/aprobadores/externos/[aprobadorId]  → AprobadoresApi (requireAdmin)
+
+export type CanalEnvioSa = "automatico" | "reenvio" | "mailto" | "copiar";
+export type ResultadoEnvioSa = "enviado" | "fallido" | "declarado";
+
+/** `CompraApi.correo_sa`: el último envío de la ronda vigente (nulos si todavía no hubo ninguno: «sin enviar») y cuántos hubo. */
+export type CorreoSaCompraApi = { at: string | null; por: string | null; revision: number | null; canal: CanalEnvioSa | null; resultado: ResultadoEnvioSa | null; envios: number };
+
+/**
+ * El resultado del envío por el servicio (automático al aprobar JPA o «Enviar ahora»). Un fallo NUNCA es un error de la ruta: la aprobación
+ * ya quedó. `para` y `cc` con NOMBRES; `mensaje` es una frase para la pantalla (en `fallido`, el motivo corto).
+ */
+export type EnvioCorreoSaApi = {
+  resultado: "enviado" | "fallido" | "no_configurado" | "sin_sa_externo";
+  para: string[];
+  cc: string[];
+  mensaje: string;
+};
+
+/** `POST …/etapa` (con `envio_correo_sa` solo en `aprobar_jpa`) y `POST …/correo-sa/enviar` (siempre con `envio_correo_sa`). */
+export type RespuestaEtapaApi = CompraApi & { envio_correo_sa?: EnvioCorreoSaApi };
+
+export type AvisoCorreoSaApi = "creador_sin_usuario" | "lineas_sin_costo" | "lote_sin_reparto";
+
+/** `GET /api/compras/[id]/correo-sa` (solo gestores, solo en «Aprobación JPA» con SA externo): lo que muestra el diálogo «Enviar a SA». */
+export type CorreoSaApi = {
+  formato: "SA-1";
+  /** La que hay que devolver al enviar o declarar (`409 compra_cambio` si cambió). */
+  revision: number;
+  /** `false` → solo «Abrir en mi correo» y «Copiar todo». */
+  servicio_configurado: boolean;
+  para: { nombre: string; email: string }[];
+  cc: { nombre: string; email: string }[];
+  asunto: string;
+  /** Versión texto (la del `mailto:` y la del portapapeles). */
+  texto: string;
+  /** Versión HTML, para la vista previa en un `iframe` con `sandbox` vacío (`srcdoc`). */
+  html: string;
+  /** Ya codificado: con el texto completo si cabe; si no, con el cuerpo «Pega aquí…». */
+  mailto: string;
+  /** `mailto:` completo ≤ 1800 caracteres. */
+  cabe_en_enlace: boolean;
+  /** «Para: … / CC: … / Asunto: … / (línea en blanco) / texto». */
+  texto_para_copiar: string;
+  avisos: AvisoCorreoSaApi[];
+  /** El último envío de la ronda vigente, si lo hubo. */
+  ultimo_envio: { at: string; por: string | null; revision: number | null; canal: CanalEnvioSa; resultado: ResultadoEnvioSa } | null;
+};
+
+/** Cuerpo de `POST /api/compras/[id]/correo-sa` («Ya lo envié»). */
+export type DeclararEnvioSaCuerpo = { revision: number; via: "mailto" | "copiar" };
+/** Cuerpo de `POST /api/compras/[id]/correo-sa/enviar`. */
+export type EnviarCorreoSaCuerpo = { revision: number };
+/** Cuerpo de `POST /api/compras/[id]/etapa/sa-correo`. `respuesta_at` ISO con zona; `nota` de 1 a 300. */
+export type RespuestaSaCuerpo = { revision: number; respuesta: "aprobar" | "devolver"; aprobador_id: string; respuesta_at: string; nota: string };
+/** Cuerpo de `POST /api/compras/aprobadores/externos`. */
+export type ExternoSaCuerpo = { paso: "sa"; nombre: string; email: string };
 
 /** Cuerpo de `POST /api/compras/[id]/etapa` (el esquema es `cambiarEtapaSchema`). */
 export type CambiarEtapaCuerpo = { revision: number; accion: AccionEtapa; motivo?: string | null; sustitucion?: boolean };
@@ -772,4 +916,5 @@ export const ETIQUETA_ACCION_EVENTO: Record<AccionEvento, string> = {
   deshacer_cierre: "Deshizo un cierre sin mover stock",
   reprogramar_suelta: "Reprogramó la llegada sin embarque",
   cambiar_etapa: "Cambió la etapa de la compra",
+  enviar_sa_correo: "Correo a SA",
 };

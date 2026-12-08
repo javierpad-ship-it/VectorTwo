@@ -1,5 +1,8 @@
 import "server-only";
+import { createHash, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
+import { leerEstadoCorreo, type ContextoCorreo } from "@/lib/correo/configuracion";
+import { recortarDetalle, type MensajeCorreo, type ResultadoEnvio, type TransporteCorreo } from "@/lib/correo/transporte";
 import type { IndiceNodos } from "@/lib/arbol/nivel/indice";
 import { esAdmin, esRestringidoEnCompras, type Rol } from "@/lib/auth/roles";
 import { describirErrorDb, registrarErrorDb } from "@/lib/api/errores-db";
@@ -60,7 +63,15 @@ import {
   reemplazarAprobadores,
   rpcCambiarEtapaCompra,
   type AprobadorConPerfilDb,
+  type AprobadorExternoDb,
+  type AprobadoresDb,
   type EtapaCambioDb,
+  borrarAprobadorExterno,
+  insertarAprobadorExterno,
+  leerCorreosDePerfiles,
+  leerEnviosSa,
+  rpcRegistrarEnvioSa,
+  rpcRegistrarRespuestaSa,
   leerComprasConOc,
   rpcCancelarCompra,
   rpcConfirmarCompra,
@@ -97,11 +108,51 @@ import {
 import type { AgrupadorImportacionCompraApi, ViajeResumenApi } from "./agrupadores/tipos-api";
 import { CAUSAS_FECHA, type MotivoOmisionCompraAgrupador } from "./agrupadores/tipos";
 import type { ImportarComprasConAgrupadores } from "./agrupadores/esquemas";
-import type { CambiarEtapa, Cancelar, ComprasQuery, Confirmar, CrearCompra, EditarCompra, EditarOc, GuardarAprobadores, GuardarLinea, ImportarCompras, QuitarLinea, Recibir } from "./esquemas";
+import type {
+  CambiarEtapa,
+  Cancelar,
+  ComprasQuery,
+  Confirmar,
+  CrearCompra,
+  DeclararEnvioSa,
+  EditarCompra,
+  EditarOc,
+  EnviarCorreoSa,
+  ExternoSa,
+  GuardarAprobadores,
+  GuardarLinea,
+  ImportarCompras,
+  QuitarLinea,
+  Recibir,
+  RespuestaSa,
+} from "./esquemas";
+import { armarCorreoSa, destinatariosSa, FORMATO_SA, mailtoDe, textoParaCopiar, type CorreoSaArmado, type DestinatariosSa, type OrigenCorreoSa, type PerfilCorreo } from "./correo-sa";
+import {
+  argsRegistrarEnvioSa,
+  argsRegistrarRespuestaSa,
+  correoSaDeCompra,
+  envioCorreoSaApi,
+  envioDeEvento,
+  enviosDeRonda,
+  errorDeCorreoSa,
+  interpretarResultadoEnvioSa,
+  interpretarResultadoRespuestaSa,
+  notaValida,
+  primerEnvioCorrecto,
+  reenvioMuySeguido,
+  resumenSaPorCorreo,
+  validarEnvioSa,
+  validarFechaRespuesta,
+  type ActorCorreoSa,
+  type DetalleEnvioSa,
+  type EnvioSaRegistrado,
+  type ErrorCorreoSa,
+} from "./etapas-correo";
 import {
   argsCambiarEtapa,
   errorDeEtapa,
   esEtapa,
+  esGestorDeCompras,
   esPreviaOc,
   etapaDeCompra,
   interpretarResultadoEtapa,
@@ -155,6 +206,7 @@ import {
   ACCIONES_HISTORIAL_ETAPA,
   ESTADOS_COMPRA,
   ESTADOS_QUE_CUENTAN,
+  MAX_APROBADORES_POR_PASO,
   MONEDAS,
   PASOS_APROBACION,
   MOTIVOS_FUNCION_COMPRA,
@@ -165,6 +217,7 @@ import {
   TIPOS_LINEA,
   type ActorCompra,
   type ActorImportarCompra,
+  type EtapaCompra,
   type Mes,
   type MotivoFuncionCompra,
   type TipoLinea,
@@ -187,8 +240,14 @@ import {
   type ReporteImportacionComprasApi,
   type RespuestaEditarOcApi,
   type AprobadorApi,
+  type AprobadorExternoApi,
   type AprobadoresApi,
+  type AvisoCorreoSaApi,
+  type CodigoErrorCompra,
+  type CorreoSaApi,
+  type EnvioCorreoSaApi,
   type EtapaCambioApi,
+  type RespuestaEtapaApi,
   type ResumenAprobacionesApi,
 } from "./tipos-api";
 
@@ -337,6 +396,10 @@ type ContextoLectura = {
   aprobadores: AprobadorDesignado[];
   /** 08h: compra → quién aprobó como JPA la ronda vigente (cuatro ojos en SA); solo de las compras en «Aprobación JPA». */
   ultimasJpa: ReadonlyMap<string, string>;
+  /** 08h §12: hay algún SA externo activo (habilita `enviar_sa_correo` / `registrar_sa_correo` y `correo_sa`). */
+  sa_externo: boolean;
+  /** 08h §12: compra → sus envíos del correo a SA (eventos `enviar_sa_correo`); solo de las compras en «Aprobación JPA». */
+  enviosSa: ReadonlyMap<string, EnvioSaRegistrado[]>;
 };
 
 type AgrupadoresIndexados = {
@@ -369,6 +432,19 @@ const designacionesDe = (filas: readonly AprobadorConPerfilDb[]): AprobadorDesig
     return paso ? [{ paso, perfil_id: a.perfil_id, perfil_activo: a.activo }] : [];
   });
 
+/** 08h §12: los SA externos ACTIVOS (los que reciben el correo y cuyo OK se puede anotar). */
+const externosSaActivos = (a: AprobadoresDb): AprobadorExternoDb[] => a.externos.filter((x) => x.paso === "sa" && x.activo);
+
+/** Eventos `enviar_sa_correo` → envíos por compra (los que no se entienden se ignoran). */
+function enviosPorCompra(eventos: readonly Pick<EventoDb, "compra_id" | "created_at" | "usuario_nombre" | "despues">[]): Map<string, EnvioSaRegistrado[]> {
+  const m = new Map<string, EnvioSaRegistrado[]>();
+  for (const e of eventos) {
+    const x = envioDeEvento(e);
+    if (x) m.set(e.compra_id, [...(m.get(e.compra_id) ?? []), x]);
+  }
+  return m;
+}
+
 async function armarContexto(
   d: Db,
   usuario: UsuarioCompras,
@@ -376,7 +452,7 @@ async function armarContexto(
   marcasDeLotes: readonly string[],
   comprasEnJpa: readonly string[] = [],
 ): Promise<Salida<ContextoLectura>> {
-  const [catalogo, k, temporadas, vigentes, agrupadores, aprobadores, jpa] = await Promise.all([
+  const [catalogo, k, temporadas, vigentes, agrupadores, aprobadores, jpa, envios] = await Promise.all([
     catalogoDeLectura(d),
     flujo ? Promise.resolve(listo<Mes | null>(flujo.k_prima)) : kPrimaDe(d),
     leerTemporadasConfiguradas(d),
@@ -384,6 +460,7 @@ async function armarContexto(
     leerAgrupadoresDeCompras(d),
     leerAprobadores(d),
     comprasEnJpa.length === 0 ? Promise.resolve({ data: [], error: null }) : leerAprobacionesJpa(d, comprasEnJpa),
+    comprasEnJpa.length === 0 ? Promise.resolve({ data: [], error: null }) : leerEnviosSa(d, comprasEnJpa),
   ]);
   if (catalogo.respuesta) return falla(catalogo.respuesta);
   if (k.respuesta) return falla(k.respuesta);
@@ -392,8 +469,11 @@ async function armarContexto(
   if (agrupadores.error) return fallaDb(agrupadores.error, "compras: leer los agrupadores");
   if (aprobadores.error) return fallaDb(aprobadores.error, "compras: leer los aprobadores");
   if (jpa.error) return fallaDb(jpa.error, "compras: leer las aprobaciones JPA");
+  if (envios.error) return fallaDb(envios.error, "compras: leer los envíos del correo a SA");
   return listo({
-    aprobadores: designacionesDe(aprobadores.data),
+    aprobadores: designacionesDe(aprobadores.data.perfiles),
+    sa_externo: externosSaActivos(aprobadores.data).length > 0,
+    enviosSa: enviosPorCompra(envios.data),
     ultimasJpa: ultimasAprobacionesJpa(jpa.data),
     agrupadores: indexarAgrupadores(agrupadores.data),
     catalogo: catalogo.data,
@@ -592,6 +672,9 @@ export const aEtapaCambioApi = (e: EtapaCambioDb): EtapaCambioApi => ({
   usuario_nombre: e.usuario_nombre,
   rol: e.rol,
   created_at: e.created_at,
+  por_correo: e.por_correo === true,
+  aprobador_nombre: e.aprobador_nombre ?? null,
+  respuesta_at: e.respuesta_at ?? null,
 });
 
 type PartesCompra = {
@@ -666,9 +749,10 @@ export function armarCompraApi(p: PartesCompra, ctx: ContextoLectura): CompraApi
       {
         fase: "m8",
         disponibles: { ...FUNCIONES_DISPONIBLES_0_13_1, aplicar_reparto: false },
-        aprobacion: { aprobadores: ctx.aprobadores, ultima_aprobacion_jpa: ctx.ultimasJpa.get(compra.id) ?? null },
+        aprobacion: { aprobadores: ctx.aprobadores, ultima_aprobacion_jpa: ctx.ultimasJpa.get(compra.id) ?? null, sa_externo: ctx.sa_externo },
       }
     ),
+    correo_sa: correoSaDeCompra({ estado, etapa, etapa_desde: compra.etapa_desde ?? compra.created_at }, ctx.sa_externo, ctx.enviosSa.get(compra.id) ?? []),
     etapas: (p.etapas ?? []).map(aEtapaCambioApi),
     historial: eventos ?? [],
     avisos: [...new Set(lineas.flatMap((l) => l.avisos))],
@@ -791,6 +875,8 @@ async function armarDeDatos(d: Db, usuario: UsuarioCompras, datos: DatosDeCompra
   if (ctx.respuesta) return falla(ctx.respuesta);
   // El detalle trae su historial de etapas entero: de ahí sale quién aprobó JPA la ronda vigente (sin otra lectura).
   ctx.data.ultimasJpa = ultimasAprobacionesJpa(etapas.filter((e) => e.accion === "aprobar_jpa"));
+  // Y sus envíos del correo a SA, del historial ya leído (08h §12).
+  if (eventos) ctx.data.enviosSa = enviosPorCompra(eventos.filter((e) => e.accion === "enviar_sa_correo"));
   // El detalle muestra fecha original y reprogramaciones de cada hito: el resumen se pide SOLO de los embarques de esta compra, en una llamada.
   const agr = ctx.data.agrupadores;
   if (agr) {
@@ -1727,14 +1813,27 @@ async function avisarOcGuardada(respuesta: NextResponse, numeroOc: string): Prom
 // ─── Etapas (08h): cambiar de etapa, resumen de aprobaciones y aprobadores ───
 
 const fallaEtapa = (e: ErrorEtapa): Salida<never> => falla(errorConCodigo(e.mensaje, e.status, e.codigo));
+const fallaCorreoSa = (e: ErrorCorreoSa): Salida<never> => falla(e.detalle ? errorConDetalle(e.mensaje, e.status, e.codigo, e.detalle) : errorConCodigo(e.mensaje, e.status, e.codigo));
+const fallaCodigo = (codigo: CodigoErrorCompra): Salida<never> => fallaMensaje(MENSAJE_ERROR_COMPRA[codigo], ESTADO_HTTP_ERROR_COMPRA[codigo], codigo);
 
 /**
  * `POST /api/compras/[id]/etapa` (`cambiar_etapa_compra`): proponer, aprobar JPA/SA, devolver o desestimar ANTES de la OC (emitir la OC es
  * `confirmar`). El servicio decide primero con `puedeCambiarEtapa` (mismo orden que la función: revisión, transición, permisos, motivo,
  * líneas, llegada vencida) para responder sin escribir; la función lo repite bajo candado con el perfil leído de `perfiles` y es la que vale.
  * Responde la compra releída (con `etapas` y `puede`).
+ *
+ * 08h §12.4.1 (decisión 364): después de un `aprobar_jpa` EXITOSO, y fuera de la transacción de la base, envía el correo a SA por el
+ * `correo.transporte` (si hay SA externo y el envío está configurado), registra el intento con `registrar_envio_correo_sa` y devuelve el
+ * resultado en `envio_correo_sa`. Un fallo del correo nunca revierte la aprobación ni es un error de la ruta.
  */
-export async function cambiarEtapa(d: Db, usuario: UsuarioCompras, id: string, cuerpo: CambiarEtapa, flujo?: ProveedorDeFlujo): Promise<Salida<CompraApi>> {
+export async function cambiarEtapa(
+  d: Db,
+  usuario: UsuarioCompras,
+  id: string,
+  cuerpo: CambiarEtapa,
+  flujo?: ProveedorDeFlujo,
+  correo?: ContextoCorreo | null,
+): Promise<Salida<RespuestaEtapaApi>> {
   const [previa, k, aprob] = await Promise.all([cargarParaEscribir(d, id), kPrimaDe(d), leerAprobadores(d)]);
   if (previa.respuesta) return falla(previa.respuesta);
   if (k.respuesta) return falla(k.respuesta);
@@ -1742,7 +1841,7 @@ export async function cambiarEtapa(d: Db, usuario: UsuarioCompras, id: string, c
   const { compra, lineas, entregas } = previa.data;
   const estado = estadoDe(compra);
   const etapa = etapaDeCompra({ estado, etapa: compra.etapa, confirmada_at: compra.confirmada_at, origen: compra.origen });
-  const aprobadores = designacionesDe(aprob.data);
+  const aprobadores = designacionesDe(aprob.data.perfiles);
 
   let ultimaJpa: string | null = null;
   if (cuerpo.accion === "aprobar_sa" && etapa === "aprobacion_jpa") {
@@ -1777,6 +1876,270 @@ export async function cambiarEtapa(d: Db, usuario: UsuarioCompras, id: string, c
     const porAprobador = r.motivo === "sin_permiso" && cuerpo.accion === "desestimar" && aprobadores.some((a) => a.perfil_id === usuario.id);
     return fallaEtapa(errorDeEtapa(r.motivo, ctxError(r.detalle, porAprobador)));
   }
+  // La aprobación ya quedó en la base: el correo va DESPUÉS y fuera de su transacción (R-40). Las demás acciones nunca envían.
+  const envio = cuerpo.accion === "aprobar_jpa" ? await envioAutomaticoSa(d, usuario, id, r.revision, externosSaActivos(aprob.data), correo ?? null) : undefined;
+  const releida = await leerCompra(d, usuario, id, flujo);
+  if (releida.respuesta) return falla(releida.respuesta);
+  return listo(envio ? { ...releida.data, envio_correo_sa: envio } : releida.data);
+}
+
+// ─── Correo a SA (08h §12): armar, enviar, declarar y registrar la respuesta ───
+
+/** Una compra con lo que necesita el correo: sus filas, el historial (eventos y etapas), la `CompraApi` armada y los aprobadores. */
+type CompraCorreoCargada = { datos: DatosDeCompra; eventos: EventoDb[]; etapas: EtapaCambioDb[]; api: CompraApi; aprob: AprobadoresDb };
+
+async function cargarCompraCorreo(d: Db, usuario: UsuarioCompras, id: string, flujo?: ProveedorDeFlujo): Promise<Salida<CompraCorreoCargada>> {
+  const datos = await leerDatosDeCompra(d, id);
+  if (datos.error) return fallaDb(datos.error, "compras: leer la compra");
+  if (!datos.data) return noEncontrada();
+  const [eventos, etapas, aprob] = await Promise.all([leerEventosDeCompra(d, id), leerEtapasDeCompra(d, id), leerAprobadores(d)]);
+  if (eventos.error) return fallaDb(eventos.error, "compras: leer el historial");
+  if (etapas.error) return fallaDb(etapas.error, "compras: leer el historial de etapas");
+  if (aprob.error) return fallaDb(aprob.error, "compras: leer los aprobadores");
+  const api = await armarDeDatos(d, usuario, datos.data, eventos.data, etapas.data, flujo);
+  if (api.respuesta) return falla(api.respuesta);
+  return listo({ datos: datos.data, eventos: eventos.data, etapas: etapas.data, api: api.data, aprob: aprob.data });
+}
+
+/** La última fila `aprobar_jpa` (mayor revisión; a igual, la más reciente): quien aprobó JPA en la ronda vigente (CC, Responder a y actor). */
+function ultimaFilaJpa(etapas: readonly EtapaCambioDb[]): EtapaCambioDb | null {
+  let mejor: EtapaCambioDb | null = null;
+  for (const e of etapas) {
+    if (e.accion !== "aprobar_jpa") continue;
+    if (!mejor || e.revision > mejor.revision || (e.revision === mejor.revision && e.created_at > mejor.created_at)) mejor = e;
+  }
+  return mejor;
+}
+
+const enviosDeCompra = (c: CompraCorreoCargada): EnvioSaRegistrado[] => enviosPorCompra(c.eventos.filter((e) => e.accion === "enviar_sa_correo")).get(c.api.id) ?? [];
+const etapaDesdeDe = (c: CompraDb): string => c.etapa_desde ?? c.created_at;
+
+type CorreoSaPreparado = { armado: CorreoSaArmado; dest: DestinatariosSa; avisos: AvisoCorreoSaApi[] };
+
+/** Destinatarios (Para = SA externos; CC = creador y aprobador JPA, sin repetir; Responder a = aprobador JPA) y el correo SA-1 armado. */
+async function prepararCorreoSa(d: Db, c: CompraCorreoCargada, origen: OrigenCorreoSa, urlPublica: string): Promise<Salida<CorreoSaPreparado>> {
+  const externos = externosSaActivos(c.aprob);
+  const jpa = ultimaFilaJpa(c.etapas);
+  const ids = [c.datos.compra.perfil_id, jpa?.perfil_id ?? null].filter((x): x is string => typeof x === "string");
+  const perfiles = ids.length === 0 ? { data: [], error: null } : await leerPerfilesPorId(d, ids);
+  if (perfiles.error) return fallaDb(perfiles.error, "compras: leer los destinatarios del correo a SA");
+  const porId = new Map(perfiles.data.map((p) => [p.id, p]));
+  const perfil = (pid: string | null | undefined): PerfilCorreo | null => {
+    const p = pid ? porId.get(pid) : undefined;
+    return p ? { id: p.id, nombre: p.nombre, email: p.email, activo: p.activo } : null;
+  };
+  const dest = destinatariosSa({ externos, creador: perfil(c.datos.compra.perfil_id), aprobador_jpa: perfil(jpa?.perfil_id) });
+  const armado = armarCorreoSa({
+    compra: c.api,
+    para: dest.para.map((p) => p.nombre),
+    cc: dest.cc.map((p) => p.nombre),
+    comprador: c.datos.compra.usuario_nombre ?? c.api.creada_por.nombre ?? "—",
+    aprobacion_jpa: jpa ? { nombre: jpa.usuario_nombre, at: jpa.created_at, en_sustitucion: jpa.en_sustitucion } : { nombre: "—", at: etapaDesdeDe(c.datos.compra), en_sustitucion: false },
+    url_publica: urlPublica,
+    origen,
+  });
+  return listo({ armado, dest, avisos: [...new Set<AvisoCorreoSaApi>([...dest.avisos, ...armado.avisos])] });
+}
+
+/** sha256 del asunto y el texto (la `huella` del evento: identifica lo que salió sin guardar el cuerpo). */
+const huellaCorreo = (a: { asunto: string; texto: string }): string => createHash("sha256").update(`${a.asunto}\n${a.texto}`).digest("hex");
+
+const totalDeCompra = (api: CompraApi) => ({ unidades: api.totales.unidades, costo: api.totales.costo, moneda: api.moneda });
+
+/**
+ * Envía el correo por el servicio (un intento, tope de 10 s en el transporte, `Idempotency-Key` por intento) y deja el evento con
+ * `registrar_envio_correo_sa`. Si el registro falla, queda en el registro del servidor y la respuesta no cambia (el correo ya salió o no).
+ */
+async function enviarPorServicio(
+  d: Db,
+  c: CompraCorreoCargada,
+  prep: CorreoSaPreparado,
+  envio: { transporte: TransporteCorreo; remitente: string },
+  canal: "automatico" | "reenvio",
+  actor: ActorCorreoSa,
+  revision: number,
+): Promise<EnvioCorreoSaApi> {
+  const { armado, dest } = prep;
+  const mensaje: MensajeCorreo = {
+    de: envio.remitente,
+    para: dest.para.map((p) => p.email),
+    cc: dest.cc.map((p) => p.email),
+    responder_a: dest.responder_a.map((p) => p.email),
+    asunto: armado.asunto,
+    html: armado.html,
+    texto: armado.texto,
+    idempotencia: `sa-${c.api.id}-${revision}-${randomUUID()}`,
+  };
+  let r: ResultadoEnvio;
+  try {
+    r = await envio.transporte.enviar(mensaje);
+  } catch (e) {
+    r = { ok: false, codigo: "red", detalle: recortarDetalle(e instanceof Error ? e.message : String(e)) };
+  }
+  const para = dest.para.map((p) => p.nombre);
+  const cc = dest.cc.map((p) => p.nombre);
+  const detalle: DetalleEnvioSa = {
+    canal,
+    resultado: r.ok ? "enviado" : "fallido",
+    formato: FORMATO_SA,
+    para,
+    cc,
+    ...(r.ok ? { mensaje_id: r.mensaje_id } : { error: { codigo: r.codigo, detalle: r.detalle } }),
+    lineas: c.api.lineas.length,
+    total: totalDeCompra(c.api),
+    huella: huellaCorreo(armado),
+  };
+  const reg = await rpcRegistrarEnvioSa(d, argsRegistrarEnvioSa(c.api.id, revision, detalle, actor));
+  if (reg.error) registrarErrorDb(reg.error, "compras: registrar el envío del correo a SA");
+  else {
+    const i = interpretarResultadoEnvioSa(reg.data);
+    if (!i.ok) console.error(`[correo] registrar_envio_correo_sa no registró el envío de ${c.api.numero}: ${i.motivo}`);
+  }
+  return envioCorreoSaApi(r.ok ? { resultado: "enviado" } : { resultado: "fallido", codigo: r.codigo }, para, cc);
+}
+
+/** El envío automático tras `aprobar_jpa` (R-40). Sin SA externo o sin servicio configurado no se envía ni se registra nada. */
+async function envioAutomaticoSa(d: Db, usuario: UsuarioCompras, id: string, revision: number, externos: readonly AprobadorExternoDb[], correo: ContextoCorreo | null): Promise<EnvioCorreoSaApi> {
+  if (externos.length === 0) return envioCorreoSaApi({ resultado: "sin_sa_externo" }, [], []);
+  if (!correo || correo.transporte === null || correo.remitente === null) return envioCorreoSaApi({ resultado: "no_configurado" }, externos.map((x) => x.nombre), []);
+  const transporte = correo.transporte;
+  const remitente = correo.remitente;
+  try {
+    const c = await cargarCompraCorreo(d, usuario, id);
+    if (c.respuesta) throw new Error(`no se pudo leer la compra (HTTP ${c.respuesta.status})`);
+    const prep = await prepararCorreoSa(d, c.data, { tipo: "automatico" }, correo.url_publica);
+    if (prep.respuesta) throw new Error(`no se pudieron leer los destinatarios (HTTP ${prep.respuesta.status})`);
+    return await enviarPorServicio(d, c.data, prep.data, { transporte, remitente }, "automatico", { perfil_id: usuario.id, nombre: usuario.nombre }, revision);
+  } catch (e) {
+    // La aprobación ya quedó: el fallo al preparar el correo se registra en el servidor y la pantalla ofrece «Reenviar a SA».
+    console.error(`[correo] no se pudo preparar el correo a SA de la compra ${id}: ${e instanceof Error ? e.message : String(e)}`);
+    return envioCorreoSaApi({ resultado: "fallido", codigo: "red" }, externos.map((x) => x.nombre), []);
+  }
+}
+
+const etapaApi = (api: CompraApi): EtapaCompra => api.etapa ?? etapaDeCompra({ estado: api.estado, etapa: null });
+
+/**
+ * `GET /api/compras/[id]/correo-sa` (gestores; la ruta es `requirePlanner`): la vista previa del correo SA-1 (asunto, texto, HTML), Para y CC con
+ * sus correos (el respaldo `mailto:` los necesita; B1: solo gestores y solo en «Aprobación JPA»), el `mailto:` ya codificado, el texto para
+ * copiar, los avisos y el último envío de la ronda. `409 no_espera_sa` fuera de «Aprobación JPA»; `409 sin_sa_externo` sin externo.
+ */
+export async function vistaCorreoSa(d: Db, usuario: UsuarioCompras, id: string, correo: ContextoCorreo): Promise<Salida<CorreoSaApi>> {
+  const c = await cargarCompraCorreo(d, usuario, id);
+  if (c.respuesta) return falla(c.respuesta);
+  const api = c.data.api;
+  const etapa = etapaApi(api);
+  if (api.estado !== "borrador" || etapa !== "aprobacion_jpa") return fallaCorreoSa(errorDeCorreoSa("no_espera_sa", { etapa }));
+  if (externosSaActivos(c.data.aprob).length === 0) return fallaCorreoSa(errorDeCorreoSa("sin_sa_externo"));
+  const prep = await prepararCorreoSa(d, c.data, { tipo: "preparado", por: usuario.nombre, at: new Date().toISOString() }, correo.url_publica);
+  if (prep.respuesta) return falla(prep.respuesta);
+  const { armado, dest } = prep.data;
+  const para = dest.para.map((p) => p.email);
+  const cc = dest.cc.map((p) => p.email);
+  const enlace = mailtoDe({ para, cc, asunto: armado.asunto, texto: armado.texto });
+  const ronda = enviosDeRonda(enviosDeCompra(c.data), etapaDesdeDe(c.data.datos.compra));
+  const ultimo = ronda[ronda.length - 1] ?? null;
+  return listo({
+    formato: FORMATO_SA,
+    revision: api.revision,
+    servicio_configurado: correo.transporte !== null && correo.remitente !== null,
+    para: dest.para,
+    cc: dest.cc,
+    asunto: armado.asunto,
+    texto: armado.texto,
+    html: armado.html,
+    mailto: enlace.mailto,
+    cabe_en_enlace: enlace.cabe_en_enlace,
+    texto_para_copiar: textoParaCopiar({ para, cc, asunto: armado.asunto, texto: armado.texto }),
+    avisos: prep.data.avisos,
+    ultimo_envio: ultimo ? { at: ultimo.at, por: ultimo.por, revision: ultimo.revision, canal: ultimo.canal, resultado: ultimo.resultado } : null,
+  });
+}
+
+/**
+ * `POST /api/compras/[id]/correo-sa/enviar` («Enviar ahora» / «Reenviar a SA», gestores): por el servicio, con la revisión vigente. `409
+ * compra_cambio`, `no_espera_sa`, `sin_sa_externo`, `correo_no_configurado` (la pantalla cae al `mailto:`); `429 reenvio_muy_seguido` si
+ * hubo un envío correcto por el servicio hace menos de 10 minutos. Un fallo del proveedor responde `200` con `envio_correo_sa.resultado =
+ * "fallido"` y deja su evento.
+ */
+export async function enviarCorreoSa(d: Db, usuario: UsuarioCompras, id: string, cuerpo: EnviarCorreoSa, correo: ContextoCorreo, flujo?: ProveedorDeFlujo): Promise<Salida<RespuestaEtapaApi>> {
+  const c = await cargarCompraCorreo(d, usuario, id);
+  if (c.respuesta) return falla(c.respuesta);
+  const api = c.data.api;
+  const etapa = etapaApi(api);
+  const motivo = validarEnvioSa({ revision: api.revision, estado: api.estado, etapa }, cuerpo.revision, externosSaActivos(c.data.aprob).length > 0);
+  if (motivo) return fallaCorreoSa(errorDeCorreoSa(motivo, { que: "enviar", etapa }));
+  if (correo.transporte === null || correo.remitente === null) return fallaCorreoSa(errorDeCorreoSa("correo_no_configurado"));
+  if (reenvioMuySeguido(enviosDeCompra(c.data), Date.now())) return fallaCorreoSa(errorDeCorreoSa("reenvio_muy_seguido"));
+  const prep = await prepararCorreoSa(d, c.data, { tipo: "preparado", por: usuario.nombre, at: new Date().toISOString() }, correo.url_publica);
+  if (prep.respuesta) return falla(prep.respuesta);
+  const envio = await enviarPorServicio(d, c.data, prep.data, { transporte: correo.transporte, remitente: correo.remitente }, "reenvio", { perfil_id: usuario.id, nombre: usuario.nombre }, api.revision);
+  const releida = await leerCompra(d, usuario, id, flujo);
+  if (releida.respuesta) return falla(releida.respuesta);
+  return listo({ ...releida.data, envio_correo_sa: envio });
+}
+
+/**
+ * `POST /api/compras/[id]/correo-sa` («Ya lo envié», gestores): registra un envío DECLARADO (`mailto` o `copiar`) con la revisión vigente.
+ * Deja un evento `resultado = declarado` y nada más (R-35): no sube la revisión ni cambia la etapa. Responde la compra releída.
+ */
+export async function declararEnvioSa(d: Db, usuario: UsuarioCompras, id: string, cuerpo: DeclararEnvioSa, flujo?: ProveedorDeFlujo): Promise<Salida<CompraApi>> {
+  const c = await cargarCompraCorreo(d, usuario, id);
+  if (c.respuesta) return falla(c.respuesta);
+  const api = c.data.api;
+  const etapa = etapaApi(api);
+  const motivo = validarEnvioSa({ revision: api.revision, estado: api.estado, etapa }, cuerpo.revision, externosSaActivos(c.data.aprob).length > 0);
+  if (motivo) return fallaCorreoSa(errorDeCorreoSa(motivo, { que: "enviar", etapa }));
+  if (!esGestorDeCompras(usuario.rol)) return fallaCorreoSa(errorDeCorreoSa("sin_permiso", { que: "enviar" }));
+  const prep = await prepararCorreoSa(d, c.data, { tipo: "preparado", por: usuario.nombre, at: new Date().toISOString() }, "");
+  if (prep.respuesta) return falla(prep.respuesta);
+  const detalle: DetalleEnvioSa = {
+    canal: cuerpo.via,
+    resultado: "declarado",
+    formato: FORMATO_SA,
+    para: prep.data.dest.para.map((p) => p.nombre),
+    cc: prep.data.dest.cc.map((p) => p.nombre),
+    lineas: api.lineas.length,
+    total: totalDeCompra(api),
+  };
+  const rpc = await rpcRegistrarEnvioSa(d, argsRegistrarEnvioSa(id, cuerpo.revision, detalle, { perfil_id: usuario.id, nombre: usuario.nombre }));
+  if (rpc.error) return fallaDb(rpc.error, "compras: registrar el envío declarado a SA");
+  const r = interpretarResultadoEnvioSa(rpc.data);
+  if (!r.ok) return fallaCorreoSa(errorDeCorreoSa(r.motivo, { que: "enviar", etapa: r.etapa }));
+  return leerCompra(d, usuario, id, flujo);
+}
+
+/**
+ * `POST /api/compras/[id]/etapa/sa-correo` (admin, planner y gerente de compras; también quien aprobó JPA; el comprador nunca): anota la
+ * respuesta de un SA externo por correo (`aprobar` → «Aprobación SA»; `devolver` → «Negociación»). Decide antes con el mismo orden que
+ * `registrar_respuesta_sa_correo` (revisión, transición, permiso, aprobador, nota, envío de la ronda, fecha) y la función manda bajo candado.
+ */
+export async function registrarRespuestaSa(d: Db, usuario: UsuarioCompras, id: string, cuerpo: RespuestaSa, flujo?: ProveedorDeFlujo): Promise<Salida<CompraApi>> {
+  const [previa, eventos, aprob] = await Promise.all([cargarParaEscribir(d, id), leerEventosDeCompra(d, id), leerAprobadores(d)]);
+  if (previa.respuesta) return falla(previa.respuesta);
+  if (eventos.error) return fallaDb(eventos.error, "compras: leer el historial");
+  if (aprob.error) return fallaDb(aprob.error, "compras: leer los aprobadores");
+  const { compra } = previa.data;
+  const estado = estadoDe(compra);
+  const etapa = etapaDeCompra({ estado, etapa: compra.etapa, confirmada_at: compra.confirmada_at, origen: compra.origen });
+  const que = "registrar" as const;
+  if (compra.revision !== cuerpo.revision) return fallaCorreoSa(errorDeCorreoSa("compra_cambio", { que }));
+  if (estado !== "borrador" || etapa !== "aprobacion_jpa") return fallaCorreoSa(errorDeCorreoSa("transicion_invalida", { que, etapa }));
+  if (!esGestorDeCompras(usuario.rol)) return fallaCorreoSa(errorDeCorreoSa("sin_permiso", { que }));
+  const externo = aprob.data.externos.find((x) => x.id === cuerpo.aprobador_id && x.paso === "sa");
+  if (!externo) return fallaCorreoSa(errorDeCorreoSa("no_es_aprobador", { que }));
+  if (!externo.activo) return fallaCorreoSa(errorDeCorreoSa("aprobador_inactivo", { que }));
+  if (!notaValida(cuerpo.nota)) return fallaCorreoSa(errorDeCorreoSa("motivo_requerido", { que }));
+  const ronda = enviosDeRonda(enviosPorCompra(eventos.data.filter((e) => e.accion === "enviar_sa_correo")).get(id) ?? [], etapaDesdeDe(compra));
+  const primer = primerEnvioCorrecto(ronda);
+  if (primer === null) return fallaCorreoSa(errorDeCorreoSa("sin_envio_sa", { que }));
+  const fecha = validarFechaRespuesta(cuerpo.respuesta_at, { ahora_ms: Date.now(), etapa_desde: etapaDesdeDe(compra), primer_envio: primer });
+  if (fecha) return fallaCorreoSa(errorDeCorreoSa("fecha_respuesta_invalida", { que, fecha }));
+
+  const rpc = await rpcRegistrarRespuestaSa(d, argsRegistrarRespuestaSa(id, cuerpo, { perfil_id: usuario.id, nombre: usuario.nombre }));
+  if (rpc.error) return fallaDb(rpc.error, "compras: registrar la respuesta de SA");
+  const r = interpretarResultadoRespuestaSa(rpc.data);
+  if (!r.ok) return fallaCorreoSa(errorDeCorreoSa(r.motivo, { que, etapa: r.etapa, fecha: r.fecha }));
   return leerCompra(d, usuario, id, flujo);
 }
 
@@ -1787,52 +2150,109 @@ export async function resumenAprobaciones(d: Db, usuario: UsuarioCompras): Promi
   if (aprob.error) return fallaDb(aprob.error, "compras: leer los aprobadores");
   const filas = compras.data.map((c) => {
     const estado = elegir(ESTADOS_COMPRA, c.estado, "confirmada");
-    return { id: c.id, estado, etapa: etapaDeCompra({ estado, etapa: c.etapa, confirmada_at: c.confirmada_at, origen: c.origen }) };
+    return { id: c.id, estado, etapa: etapaDeCompra({ estado, etapa: c.etapa, confirmada_at: c.confirmada_at, origen: c.origen }), etapa_desde: c.etapa_desde ?? "" };
   });
-  const enJpa = filas.filter((c) => c.estado === "borrador" && c.etapa === "aprobacion_jpa").map((c) => c.id);
-  const jpa = enJpa.length === 0 ? { data: [], error: null } : await leerAprobacionesJpa(d, enJpa);
+  const enJpa = filas.filter((c) => c.estado === "borrador" && c.etapa === "aprobacion_jpa");
+  const ids = enJpa.map((c) => c.id);
+  const [jpa, envios] = await Promise.all([
+    ids.length === 0 ? Promise.resolve({ data: [], error: null }) : leerAprobacionesJpa(d, ids),
+    ids.length === 0 ? Promise.resolve({ data: [], error: null }) : leerEnviosSa(d, ids),
+  ]);
   if (jpa.error) return fallaDb(jpa.error, "compras: leer las aprobaciones JPA");
-  return listo(calcularResumenAprobaciones(filas, { id: usuario.id, rol: usuario.rol }, designacionesDe(aprob.data), ultimasAprobacionesJpa(jpa.data)));
+  if (envios.error) return fallaDb(envios.error, "compras: leer los envíos del correo a SA");
+  const base = calcularResumenAprobaciones(filas, { id: usuario.id, rol: usuario.rol }, designacionesDe(aprob.data.perfiles), ultimasAprobacionesJpa(jpa.data));
+  const porCompra = enviosPorCompra(envios.data);
+  const saPorCorreo = resumenSaPorCorreo(
+    enJpa.map((c) => ({ ...c, envios: porCompra.get(c.id) ?? [] })),
+    externosSaActivos(aprob.data).length > 0,
+    esGestorDeCompras(usuario.rol),
+  );
+  return listo({ ...base, sa_por_correo: saPorCorreo });
 }
 
 /** El aprobador para la API: el `email` solo al admin (seguridad B1); los demás roles reciben el nombre. */
 const aAprobadorApi = (a: AprobadorConPerfilDb, conEmail: boolean): AprobadorApi =>
-  conEmail ? { perfil_id: a.perfil_id, nombre: a.nombre, email: a.email, activo: a.activo } : { perfil_id: a.perfil_id, nombre: a.nombre, activo: a.activo };
+  conEmail
+    ? { id: a.id, externo: false, perfil_id: a.perfil_id, nombre: a.nombre, email: a.email, activo: a.activo }
+    : { id: a.id, externo: false, perfil_id: a.perfil_id, nombre: a.nombre, activo: a.activo };
+
+/** Un SA externo para la API: el `email` y `externo_con_cuenta` solo al admin (B1). */
+const aExternoApi = (x: AprobadorExternoDb, admin: boolean, correosDePerfiles: ReadonlySet<string>): AprobadorExternoApi =>
+  admin
+    ? { id: x.id, externo: true, perfil_id: null, nombre: x.nombre, email: x.email, activo: x.activo, externo_con_cuenta: correosDePerfiles.has(x.email) }
+    : { id: x.id, externo: true, perfil_id: null, nombre: x.nombre, activo: x.activo };
 
 /**
  * `GET /api/compras/aprobadores`: los designados de cada paso (todos los roles los ven: necesitan saber quién aprueba). `candidatos` (los
  * perfiles activos que se pueden designar) y el `email` de cada aprobador solo para el admin; el resto recibe `candidatos = []` y solo el
- * nombre (mínimo privilegio, como `compradores` en M1b; seguridad B1).
+ * nombre (mínimo privilegio, como `compradores` en M1b; seguridad B1). 08h §12: `externos_sa` (los SA externos; el correo y
+ * `externo_con_cuenta` solo al admin) y, solo para el admin, `envio_automatico` (si el envío está configurado y el remitente).
  */
 export async function listarAprobadores(d: Db, usuario: UsuarioCompras): Promise<Salida<AprobadoresApi>> {
   const admin = esAdmin(usuario.rol);
-  const [aprob, perfiles] = await Promise.all([leerAprobadores(d), admin ? leerPerfilesActivos(d) : Promise.resolve({ data: [], error: null })]);
+  const [aprob, perfiles, correos] = await Promise.all([
+    leerAprobadores(d),
+    admin ? leerPerfilesActivos(d) : Promise.resolve({ data: [], error: null }),
+    admin ? leerCorreosDePerfiles(d) : Promise.resolve({ data: [] as string[], error: null }),
+  ]);
   if (aprob.error) return fallaDb(aprob.error, "compras: leer los aprobadores");
   if (perfiles.error) return fallaDb(perfiles.error, "compras: leer los usuarios");
+  if (correos.error) return fallaDb(correos.error, "compras: leer los usuarios");
+  const conCuenta = new Set(correos.data);
+  const estado = admin ? leerEstadoCorreo() : null;
   return listo({
-    jpa: aprob.data.filter((a) => a.paso === "jpa").map((a) => aAprobadorApi(a, admin)),
-    sa: aprob.data.filter((a) => a.paso === "sa").map((a) => aAprobadorApi(a, admin)),
+    jpa: aprob.data.perfiles.filter((a) => a.paso === "jpa").map((a) => aAprobadorApi(a, admin)),
+    sa: aprob.data.perfiles.filter((a) => a.paso === "sa").map((a) => aAprobadorApi(a, admin)),
     candidatos: perfiles.data.map((p) => ({ id: p.id, nombre: p.nombre, email: p.email, rol: p.rol })),
+    externos_sa: aprob.data.externos.filter((x) => x.paso === "sa").map((x) => aExternoApi(x, admin, conCuenta)),
+    ...(estado ? { envio_automatico: { encendido: estado.configurado, remitente: estado.remitente } } : {}),
   });
 }
 
 /**
- * `PUT /api/compras/aprobadores` (solo admin): reemplaza el conjunto de un paso. Antes de escribir: un perfil que no existe → `404`; uno
- * desactivado → `409` (los que ya estaban designados y se desactivaron después se pueden mantener: no se vuelven a validar). Responde como el GET.
+ * `PUT /api/compras/aprobadores` (solo admin): reemplaza el conjunto de USUARIOS de un paso (los SA externos no se tocan, R-30). Antes de
+ * escribir: un perfil que no existe → `404`; uno desactivado → `409` (los que ya estaban designados y se desactivaron después se pueden
+ * mantener: no se vuelven a validar); más de 10 entre usuarios y externos del paso → `409 tope_aprobadores`. Responde como el GET.
  */
 export async function guardarAprobadores(d: Db, usuario: UsuarioCompras, cuerpo: GuardarAprobadores): Promise<Salida<AprobadoresApi>> {
   const [perfiles, actuales] = await Promise.all([leerPerfilesPorId(d, cuerpo.perfil_ids), leerAprobadores(d)]);
   if (perfiles.error) return fallaDb(perfiles.error, "compras: leer los usuarios");
   if (actuales.error) return fallaDb(actuales.error, "compras: leer los aprobadores");
   const porId = new Map(perfiles.data.map((p) => [p.id, p]));
-  const yaEstaban = new Set(actuales.data.filter((a) => a.paso === cuerpo.paso).map((a) => a.perfil_id));
+  const yaEstaban = new Set(actuales.data.perfiles.filter((a) => a.paso === cuerpo.paso).map((a) => a.perfil_id));
   if (cuerpo.perfil_ids.some((id) => !porId.has(id))) return fallaMensaje("Alguno de los usuarios elegidos no existe. Recarga la pantalla y vuelve a elegir.", 404, "perfil_no_encontrado");
   const inactivos = cuerpo.perfil_ids.filter((id) => !yaEstaban.has(id) && porId.get(id)?.activo !== true);
   if (inactivos.length > 0) {
     const nombres = inactivos.map((id) => porId.get(id)?.nombre ?? porId.get(id)?.email ?? id).join(", ");
     return fallaMensaje(`No se puede designar a un usuario desactivado (${nombres}). Actívalo primero en Usuarios.`, 409, "perfil_inactivo");
   }
+  const externosDelPaso = actuales.data.externos.filter((x) => x.paso === cuerpo.paso).length;
+  if (cuerpo.perfil_ids.length + externosDelPaso > MAX_APROBADORES_POR_PASO) return fallaCodigo("tope_aprobadores");
   const r = await reemplazarAprobadores(d, cuerpo.paso, cuerpo.perfil_ids);
   if (r.error) return fallaDb(r.error, "compras: guardar los aprobadores");
+  return listarAprobadores(d, usuario);
+}
+
+/**
+ * `POST /api/compras/aprobadores/externos` (solo admin): designa un SA EXTERNO (sin usuario; nombre recortado, correo en minúsculas, solo el
+ * paso `sa`). `409 externo_repetido` si el correo ya está en el paso; `409 tope_aprobadores` con 10 filas en el paso; `409 email_de_usuario`
+ * si es el correo de un perfil, activo o no (lo frena el trigger ET002 y lo traduce `describirErrorDb`). Responde como el GET.
+ */
+export async function agregarExternoSa(d: Db, usuario: UsuarioCompras, cuerpo: ExternoSa): Promise<Salida<AprobadoresApi>> {
+  const aprob = await leerAprobadores(d);
+  if (aprob.error) return fallaDb(aprob.error, "compras: leer los aprobadores");
+  const delPaso = aprob.data.externos.filter((x) => x.paso === cuerpo.paso);
+  if (delPaso.some((x) => x.email === cuerpo.email)) return fallaCodigo("externo_repetido");
+  if (aprob.data.perfiles.filter((a) => a.paso === cuerpo.paso).length + delPaso.length >= MAX_APROBADORES_POR_PASO) return fallaCodigo("tope_aprobadores");
+  const r = await insertarAprobadorExterno(d, { paso: cuerpo.paso, nombre: cuerpo.nombre, email: cuerpo.email });
+  if (r.error) return fallaDb(r.error, "compras: agregar un aprobador externo");
+  return listarAprobadores(d, usuario);
+}
+
+/** `DELETE /api/compras/aprobadores/externos/[aprobadorId]` (solo admin): quita un SA externo (borra la fila). `404 aprobador_no_encontrado`. */
+export async function quitarExternoSa(d: Db, usuario: UsuarioCompras, aprobadorId: string): Promise<Salida<AprobadoresApi>> {
+  const r = await borrarAprobadorExterno(d, aprobadorId);
+  if (r.error) return fallaDb(r.error, "compras: quitar un aprobador externo");
+  if (r.borradas === 0) return fallaCodigo("aprobador_no_encontrado");
   return listarAprobadores(d, usuario);
 }

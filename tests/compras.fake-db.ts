@@ -291,6 +291,13 @@ export function guardFalso() {
       if (r.rol === "comprador") return rechazo("Tu rol es de solo lectura.", 403);
       return r;
     },
+    // 08h §12: altas y bajas de SA externos (solo admin).
+    requireAdmin: async () => {
+      const r = await requireUser();
+      if (r.response) return r;
+      if (r.rol !== "admin") return rechazo("Solo el administrador puede hacer esto.", 403);
+      return r;
+    },
   };
 }
 
@@ -412,7 +419,7 @@ class Consulta implements PromiseLike<Resultado> {
   private desde = 0;
   private hasta = Infinity;
   private carga: Fila | null = null;
-  private modo: "select" | "upsert" = "select";
+  private modo: "select" | "upsert" | "insert" | "delete" = "select";
   /** Recursos embebidos (`compras(count)`, `proveedor_contactos(cols)`) que pide el `select`, y sus filtros (`neq("compras.estado", …)`). */
   private embebidos: { tabla: string; cuenta: boolean }[] = [];
   private filtrosEmbebidos: Array<{ tabla: string; pasa: (f: Fila) => boolean }> = [];
@@ -423,6 +430,17 @@ class Consulta implements PromiseLike<Resultado> {
   }
   is(c: string, v: null) {
     this.filtros.push((f) => (f[c] ?? null) === v);
+    return this;
+  }
+  /** 08h §12: alta de un SA externo en `compra_aprobadores` (con el trigger ET002 y el único `(paso, email)` de la `0054`). */
+  insert(f: Fila) {
+    this.modo = "insert";
+    this.carga = { ...f };
+    return this;
+  }
+  /** `delete()` con sus filtros; con `.select()` devuelve las filas borradas (la baja de un SA externo, 08h §12). */
+  delete() {
+    this.modo = "delete";
     return this;
   }
   upsert(f: Fila, o?: { onConflict?: string }) {
@@ -447,6 +465,11 @@ class Consulta implements PromiseLike<Resultado> {
   not(c: string, op: string, v: unknown) {
     // Solo `is null` / `is not null`: lo que usa la lectura de OC vivas.
     if (op === "is") this.filtros.push((f) => (v === null ? f[c] != null : f[c] !== v));
+    // `not in (a,b)`: el `delete` de `reemplazarAprobadores` (08h).
+    if (op === "in" && typeof v === "string") {
+      const lista = v.replace(/^\(|\)$/g, "").split(",").filter((x) => x !== "");
+      this.filtros.push((f) => !lista.includes(String(f[c])));
+    }
     return this;
   }
   in(c: string, v: unknown[]) {
@@ -485,6 +508,26 @@ class Consulta implements PromiseLike<Resultado> {
   }
   private ejecutar(): Resultado {
     const filas = tabla(this.nombre);
+    if (this.modo === "insert" && this.carga) {
+      const nueva = this.carga;
+      if (this.nombre === "compra_aprobadores") {
+        if (nueva.perfil_id == null && nueva.paso !== "sa") return { data: null, error: err("ET002", "externo_solo_sa") };
+        const email = typeof nueva.email === "string" ? nueva.email : null;
+        if (email !== null && tabla("perfiles").some((p) => String(p.email).toLowerCase() === email)) return { data: null, error: err("ET002", "email_de_usuario") };
+        if (email !== null && filas.some((x) => x.paso === nueva.paso && x.email === email)) {
+          return { data: null, error: err("23505", 'duplicate key value violates unique constraint "compra_aprobadores_paso_email_uniq"') };
+        }
+      }
+      const ahora = sello();
+      const fila: Fila = { id: nuevoId(), activo: true, perfil_id: null, created_at: ahora, updated_at: ahora, ...nueva };
+      filas.push(fila);
+      return { data: null, error: null };
+    }
+    if (this.modo === "delete") {
+      const borradas = filas.filter((f) => this.filtros.every((p) => p(f)));
+      for (const b of borradas) filas.splice(filas.indexOf(b), 1);
+      return { data: borradas.map((b) => ({ ...b })), error: null };
+    }
     if (this.modo === "upsert" && this.carga) {
       const { __conflicto, ...datos } = this.carga as Fila & { __conflicto: string };
       const clave = String(__conflicto);

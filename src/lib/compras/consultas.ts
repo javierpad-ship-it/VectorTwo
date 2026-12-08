@@ -10,6 +10,7 @@ import { leerTiendas } from "@/lib/tiendas/consultas";
 import type { ArgsCancelarCompra } from "./cancelar";
 import type { ArgsConfirmarCompra, ArgsCrearCompra, ArgsEditarCompra, ArgsGuardarLinea, ArgsQuitarLinea } from "./captura";
 import type { ArgsCambiarEtapa } from "./etapas";
+import type { ArgsRegistrarEnvioSa, ArgsRegistrarRespuestaSa } from "./etapas-correo";
 import type { ArgsEditarOc } from "./oc";
 import type { PayloadImportarCompra } from "./importar";
 import type { ArgsQuitarRecepcion, ArgsRegistrarRecepciones } from "./recepciones";
@@ -231,11 +232,11 @@ export function leerTodasLasEtapas(db: Db): Promise<Resultado<EtapaCambioDb[]>> 
   return leerTodo<EtapaCambioDb>((d, h) => db.from("compra_etapa_cambios").select("*").order("compra_id").order("created_at").order("id").range(d, h));
 }
 
-export type CompraEtapaDb = Pick<CompraDb, "id" | "estado" | "etapa" | "confirmada_at" | "origen">;
+export type CompraEtapaDb = Pick<CompraDb, "id" | "estado" | "etapa" | "confirmada_at" | "origen" | "etapa_desde">;
 
 /** Lo mínimo de TODAS las compras para el resumen de aprobaciones (R-18), con orden estable. */
 export function leerEtapasDeCompras(db: Db): Promise<Resultado<CompraEtapaDb[]>> {
-  return leerTodo<CompraEtapaDb>((d, h) => db.from("compras").select("id, estado, etapa, confirmada_at, origen").order("id").range(d, h));
+  return leerTodo<CompraEtapaDb>((d, h) => db.from("compras").select("id, estado, etapa, confirmada_at, origen, etapa_desde").order("id").range(d, h));
 }
 
 export type AprobacionJpaDb = Pick<EtapaCambioDb, "compra_id" | "perfil_id" | "revision" | "created_at" | "id">;
@@ -254,28 +255,42 @@ export async function leerAprobacionesJpa(db: Db, compraIds: readonly string[]):
 }
 
 /** Un aprobador designado con lo que muestra la pantalla de su perfil (`activo` es el del PERFIL). */
-export type AprobadorConPerfilDb = { paso: string; perfil_id: string; nombre: string | null; email: string; activo: boolean; rol: string };
+export type AprobadorConPerfilDb = { id: string; paso: string; perfil_id: string; nombre: string | null; email: string; activo: boolean; rol: string };
 
-/** Las designaciones de `compra_aprobadores` con el nombre, el correo, el rol y si el perfil está activo (orden estable por paso y nombre). */
-export async function leerAprobadores(db: Db): Promise<Resultado<AprobadorConPerfilDb[]>> {
-  const filasA = await leerTodo<Pick<Tables<"compra_aprobadores">, "id" | "paso" | "perfil_id">>((d, h) => db.from("compra_aprobadores").select("id, paso, perfil_id").order("paso").order("id").range(d, h));
-  if (filasA.error) return { data: [], error: filasA.error };
-  // Las designaciones de perfil. Los aprobadores SA externos (`perfil_id` nulo, agregado §12 de la 0054) se leerán aparte (backend §12).
+/** Un aprobador EXTERNO (agregado §12 de la 0054: `perfil_id` nulo, con nombre y correo en minúsculas; solo el paso `sa`). */
+export type AprobadorExternoDb = { id: string; paso: string; nombre: string; email: string; activo: boolean };
+
+export type AprobadoresDb = { perfiles: AprobadorConPerfilDb[]; externos: AprobadorExternoDb[] };
+
+/**
+ * Las designaciones de `compra_aprobadores` (orden estable por paso e id): las de PERFIL con el nombre, el correo, el rol y si el perfil está
+ * activo; y aparte las EXTERNAS (`perfil_id` nulo) con su `id`, `nombre`, `email` y `activo`. Un externo nunca cuenta como designado para
+ * aprobar desde la app (R-31): por eso viaja aparte.
+ */
+export async function leerAprobadores(db: Db): Promise<Resultado<AprobadoresDb>> {
+  const vacio: AprobadoresDb = { perfiles: [], externos: [] };
+  const filasA = await leerTodo<Pick<Tables<"compra_aprobadores">, "id" | "paso" | "perfil_id" | "nombre" | "email" | "activo">>((d, h) =>
+    db.from("compra_aprobadores").select("id, paso, perfil_id, nombre, email, activo").order("paso").order("id").range(d, h)
+  );
+  if (filasA.error) return { data: vacio, error: filasA.error };
   const designaciones = filasA.data.filter((a): a is typeof a & { perfil_id: string } => a.perfil_id !== null);
+  const externos: AprobadorExternoDb[] = filasA.data.flatMap((a) =>
+    a.perfil_id === null && a.nombre !== null && a.email !== null ? [{ id: a.id, paso: a.paso, nombre: a.nombre, email: a.email, activo: a.activo }] : []
+  );
   const ids = [...new Set(designaciones.map((a) => a.perfil_id))];
   const perfiles = new Map<string, Pick<Tables<"perfiles">, "id" | "nombre" | "email" | "activo" | "rol">>();
   for (const tanda of enTandas(ids, TANDA_IN)) {
     const r = await db.from("perfiles").select("id, nombre, email, activo, rol").in("id", tanda);
-    if (r.error) return { data: [], error: r.error };
+    if (r.error) return { data: vacio, error: r.error };
     for (const p of r.data ?? []) perfiles.set(p.id, p);
   }
   const salida: AprobadorConPerfilDb[] = [];
   for (const a of designaciones) {
     const p = perfiles.get(a.perfil_id);
     // Sin perfil (no debería: la FK borra la designación en cascada) no hay a quién mostrar ni quién apruebe.
-    if (p) salida.push({ paso: a.paso, perfil_id: a.perfil_id, nombre: p.nombre, email: p.email, activo: p.activo, rol: p.rol });
+    if (p) salida.push({ id: a.id, paso: a.paso, perfil_id: a.perfil_id, nombre: p.nombre, email: p.email, activo: p.activo, rol: p.rol });
   }
-  return { data: salida, error: null };
+  return { data: { perfiles: salida, externos }, error: null };
 }
 
 export type PerfilBreveDb = Pick<Tables<"perfiles">, "id" | "nombre" | "email" | "rol" | "activo">;
@@ -302,7 +317,8 @@ export function leerPerfilesActivos(db: Db): Promise<Resultado<PerfilBreveDb[]>>
  * M1b. Dos pasos sin transacción: si el segundo falla, el paso queda con menos aprobadores y la pantalla lo muestra al recargar.
  */
 export async function reemplazarAprobadores(db: Db, paso: PasoAprobacion, perfilIds: readonly string[]): Promise<{ error: PostgrestError | null }> {
-  const borrar = db.from("compra_aprobadores").delete().eq("paso", paso);
+  // Agregado §12 (R-30): solo las designaciones de PERFIL; los SA externos (`perfil_id` nulo) se dan de alta y de baja con sus rutas propias.
+  const borrar = db.from("compra_aprobadores").delete().eq("paso", paso).not("perfil_id", "is", null);
   const borrado = perfilIds.length === 0 ? await borrar : await borrar.not("perfil_id", "in", `(${perfilIds.join(",")})`);
   if (borrado.error) return { error: borrado.error };
   if (perfilIds.length === 0) return { error: null };
@@ -310,6 +326,39 @@ export async function reemplazarAprobadores(db: Db, paso: PasoAprobacion, perfil
     .from("compra_aprobadores")
     .upsert(perfilIds.map((perfil_id) => ({ paso, perfil_id })), { onConflict: "paso,perfil_id", ignoreDuplicates: true });
   return { error: alta.error };
+}
+
+/** Alta de un SA externo (agregado §12): `nombre` ya recortado y `email` en minúsculas. El trigger ET002 frena `externo_solo_sa` y `email_de_usuario`. */
+export async function insertarAprobadorExterno(db: Db, a: { paso: PasoAprobacion; nombre: string; email: string }): Promise<{ error: PostgrestError | null }> {
+  const r = await db.from("compra_aprobadores").insert({ paso: a.paso, nombre: a.nombre, email: a.email });
+  return { error: r.error };
+}
+
+/** Baja de un SA externo: borra la fila SOLO si es externa (`perfil_id` nulo). Devuelve cuántas borró (0 = no existía o era de un perfil). */
+export async function borrarAprobadorExterno(db: Db, id: string): Promise<{ borradas: number; error: PostgrestError | null }> {
+  const r = await db.from("compra_aprobadores").delete().eq("id", id).is("perfil_id", null).select("id");
+  return { borradas: Array.isArray(r.data) ? r.data.length : 0, error: r.error };
+}
+
+/** Los correos de TODOS los perfiles, activos o no (para `externo_con_cuenta` en la vista del admin), con orden estable. */
+export async function leerCorreosDePerfiles(db: Db): Promise<Resultado<string[]>> {
+  const r = await leerTodo<{ id: string; email: string }>((d, h) => db.from("perfiles").select("id, email").order("id").range(d, h));
+  return { data: r.data.map((p) => p.email.trim().toLowerCase()), error: r.error };
+}
+
+export type EnvioSaDb = Pick<EventoDb, "id" | "compra_id" | "created_at" | "usuario_nombre" | "despues">;
+
+/** Los eventos `enviar_sa_correo` de esas compras (por tandas; orden estable): de ahí salen `correo_sa`, el freno de reenvío y el resumen. */
+export async function leerEnviosSa(db: Db, compraIds: readonly string[]): Promise<Resultado<EnvioSaDb[]>> {
+  const salida: EnvioSaDb[] = [];
+  for (const tanda of enTandas([...new Set(compraIds)], TANDA_IN)) {
+    const r = await leerTodo<EnvioSaDb>((d, h) =>
+      db.from("compra_eventos").select("id, compra_id, created_at, usuario_nombre, despues").eq("accion", "enviar_sa_correo").in("compra_id", tanda).order("created_at").order("id").range(d, h)
+    );
+    if (r.error) return { data: [], error: r.error };
+    salida.push(...r.data);
+  }
+  return { data: salida, error: null };
 }
 
 // ─── Escritura: SOLO las funciones de `0025`, `0038` y `0049` (una transacción por llamada) ───
@@ -370,6 +419,16 @@ export function rpcQuitarLinea(db: Db, a: ArgsQuitarLinea): Promise<RespuestaRpc
 /** `cambiar_etapa_compra` (08h, `0054`): proponer, aprobar (JPA o SA), devolver o desestimar; permisos leídos de `perfiles` bajo candado. */
 export function rpcCambiarEtapaCompra(db: Db, a: ArgsCambiarEtapa): Promise<RespuestaRpc> {
   return Promise.resolve(db.rpc("cambiar_etapa_compra", { ...a, p_motivo: a.p_motivo as string, p_actor: comoJson(a.p_actor) }));
+}
+
+/** `registrar_envio_correo_sa` (08h §12, `0054` §7.9.1): UN evento `enviar_sa_correo` por intento; no sube la revisión ni toca `compras`. */
+export function rpcRegistrarEnvioSa(db: Db, a: ArgsRegistrarEnvioSa): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("registrar_envio_correo_sa", { ...a, p_detalle: comoJson(a.p_detalle), p_actor: comoJson(a.p_actor) }));
+}
+
+/** `registrar_respuesta_sa_correo` (08h §12, `0054` §7.9.2): la respuesta de un SA externo por correo, anotada por un gestor. */
+export function rpcRegistrarRespuestaSa(db: Db, a: ArgsRegistrarRespuestaSa): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("registrar_respuesta_sa_correo", { ...a, p_actor: comoJson(a.p_actor) }));
 }
 
 /** `confirmar_compra`: borrador → confirmada, con los repartos de hoy de sus lotes y la foto del exceso. */

@@ -69,6 +69,14 @@ const ESPERADAS: Esperada[] = [
   { ruta: "compras/aprobaciones/resumen/route.ts", metodo: "GET", guard: "requireUser" },
   { ruta: "compras/aprobadores/route.ts", metodo: "GET", guard: "requireUser" },
   { ruta: "compras/aprobadores/route.ts", metodo: "PUT", guard: "requireAdmin" },
+  // 08h §12 (§12.4.3): el correo a SA (vista previa con correos, «Ya lo envié», «Enviar ahora») y la respuesta por correo son de gestores
+  // (`requirePlanner`: el comprador nunca); designar o quitar aprobadores SA externos, solo del admin.
+  { ruta: "compras/[id]/correo-sa/route.ts", metodo: "GET", guard: "requirePlanner" },
+  { ruta: "compras/[id]/correo-sa/route.ts", metodo: "POST", guard: "requirePlanner" },
+  { ruta: "compras/[id]/correo-sa/enviar/route.ts", metodo: "POST", guard: "requirePlanner" },
+  { ruta: "compras/[id]/etapa/sa-correo/route.ts", metodo: "POST", guard: "requirePlanner" },
+  { ruta: "compras/aprobadores/externos/route.ts", metodo: "POST", guard: "requireAdmin" },
+  { ruta: "compras/aprobadores/externos/[aprobadorId]/route.ts", metodo: "DELETE", guard: "requireAdmin" },
 ];
 /** Escrituras abiertas a los tres roles (el rol o la propiedad se deciden dentro). */
 const ESCRITURAS_REQUIRE_USER = new Set([
@@ -82,8 +90,12 @@ const ESCRITURAS_REQUIRE_USER = new Set([
   "compras/llegadas/reprogramar/route.ts POST", // 08e, decisión 252
   "compras/[id]/etapa/route.ts POST", // 08h: el permiso fino (dueño, designado, gestor) lo decide el servicio y la función
 ]);
-/** 08h: la única escritura de M8 con `requireAdmin` (designar aprobadores, decisión 286). */
-const ESCRITURAS_REQUIRE_ADMIN = new Set(["compras/aprobadores/route.ts PUT"]);
+/** 08h: las escrituras de M8 con `requireAdmin`: designar aprobadores (decisión 286) y los aprobadores SA externos (§12). */
+const ESCRITURAS_REQUIRE_ADMIN = new Set([
+  "compras/aprobadores/route.ts PUT",
+  "compras/aprobadores/externos/route.ts POST",
+  "compras/aprobadores/externos/[aprobadorId]/route.ts DELETE",
+]);
 const METODOS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const API = path.join(RAIZ, "src", "app", "api");
 // Las rutas de los agrupadores (viajes, embarques, paquetes, agrupadores, viaje-activo; ficha 08b) tienen su propia prueba
@@ -95,7 +107,7 @@ const esDe08c = (ruta: string) =>
 const rutasM8 = [...rutasDeApi(path.join(API, "flujo")), ...rutasDeApi(path.join(API, "compras"))].filter((r) => !esDeAgrupadores(r) && !esDe08c(r));
 
 describe("rutas de M8: guards de la ficha (sección 7)", () => {
-  it("son exactamente las 30 de 0.13.0, 08b-1b, 08g, 08e, 08h T3b y 08h T2 (sin DELETE de compras: se cancelan; sin «Aceptar sugerencia»; las de proveedores y fotos son de 08c)", () => {
+  it("son exactamente las 36 de 0.13.0, 08b-1b, 08g, 08e, 08h T3b, 08h T2 y 08h §12 (sin DELETE de compras: se cancelan; sin «Aceptar sugerencia»; las de proveedores y fotos son de 08c)", () => {
     const encontradas: string[] = [];
     for (const r of rutasM8) {
       const limpio = limpiar(readFileSync(r, "utf8"));
@@ -112,7 +124,7 @@ describe("rutas de M8: guards de la ficha (sección 7)", () => {
     }
   });
 
-  it("en M8 ninguna escritura usa requireUser (salvo importar, que decide el rol con `puedeImportar`, la OC, decisión 121, la captura de 08g, D-08g-1, reprogramar lo vencido de 08e y cambiar de etapa, 08h) y solo designar aprobadores usa requireAdmin", () => {
+  it("en M8 ninguna escritura usa requireUser (salvo importar, que decide el rol con `puedeImportar`, la OC, decisión 121, la captura de 08g, D-08g-1, reprogramar lo vencido de 08e y cambiar de etapa, 08h) y solo los aprobadores (designar y externos SA) usan requireAdmin", () => {
     for (const e of ESPERADAS.filter((x) => x.metodo !== "GET" && !ESCRITURAS_REQUIRE_USER.has(`${x.ruta} ${x.metodo}`) && !ESCRITURAS_REQUIRE_ADMIN.has(`${x.ruta} ${x.metodo}`))) {
       const limpio = limpiar(readFileSync(path.join(API, e.ruta), "utf8"));
       const cuerpo = cuerpoDeFuncion(limpio, e.metodo) ?? "";

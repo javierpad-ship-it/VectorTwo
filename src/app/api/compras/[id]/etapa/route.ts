@@ -5,6 +5,7 @@ import { idDeRuta, leerCuerpo, ok } from "@/lib/api/respuestas";
 import { cambiarEtapaSchema } from "@/lib/compras/esquemas";
 import { cambiarEtapa } from "@/lib/compras/servicio";
 import { contextoParaCompras } from "@/lib/flujo/servicio";
+import { contextoCorreo } from "@/lib/correo/configuracion";
 
 /**
  * `POST /api/compras/[id]/etapa` (ficha 08h §3.2; `requireUser`: el permiso fino lo decide `puedeCambiarEtapa` en el servicio y otra vez
@@ -12,6 +13,9 @@ import { contextoParaCompras } from "@/lib/flujo/servicio";
  * `aprobar_jpa`, `aprobar_sa`, `devolver`, `desestimar` (emitir la OC es `POST …/confirmar`). Responde la `CompraApi` releída.
  * `400` zod, `datos_invalidos`, `motivo_requerido`; `403 sin_permiso`, `solo_compra_propia`, `no_es_aprobador`; `404 compra_no_encontrada`;
  * `409 compra_cambio`, `transicion_invalida`, `sin_lineas`, `llegada_vencida`, `mismo_aprobador`, `aprobador_inactivo`.
+ *
+ * 08h §12.4.1: con `aprobar_jpa` la respuesta suma `envio_correo_sa = { resultado: enviado | fallido | no_configurado | sin_sa_externo, para,
+ * cc, mensaje }` (nombres, nunca correos). El correo sale DESPUÉS de confirmar la aprobación: un fallo del correo nunca es un error de la ruta.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { perfil, rol, response } = await requireUser();
@@ -22,7 +26,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { datos, respuesta } = await leerCuerpo(request, cambiarEtapaSchema);
   if (respuesta) return respuesta;
   const d = supabaseAdmin();
-  const r = await cambiarEtapa(d, { id: perfil.id, nombre: perfil.nombre ?? perfil.email, rol }, t.id, datos, () => contextoParaCompras(d));
+  const r = await cambiarEtapa(d, { id: perfil.id, nombre: perfil.nombre ?? perfil.email, rol }, t.id, datos, () => contextoParaCompras(d), contextoCorreo(request.nextUrl.origin));
   if (r.respuesta) return r.respuesta;
   return ok(r.data);
 }

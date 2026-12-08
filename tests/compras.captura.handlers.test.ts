@@ -606,13 +606,17 @@ describe("08h · POST /api/compras/[id]/etapa: decide antes de escribir; la func
   it("GET /api/compras/aprobadores: el correo de los aprobadores solo lo recibe el admin; los demás roles, solo el nombre (seguridad B1)", async () => {
     designar("jpa", { ...C2, rol: "comprador" });
     designar("sa", { ...PERFILES.planner, rol: "planner" });
+    // 08h §12: un SA externo (sin usuario). Su correo, como el de los usuarios, solo lo ve el admin.
+    tablaDe("compra_aprobadores").push({ id: "ap-ext-1", paso: "sa", perfil_id: null, nombre: "Rosa Externa", email: "rosa@externo.pe", activo: true });
     for (const quien of ["comprador1", "planner"] as const) {
       como(quien);
       const r = await aprobadoresRuta();
       expect(r.status, quien).toBe(200);
       const a = (await leer<AprobadoresApi>(r)).data;
-      expect(a.jpa, quien).toEqual([{ perfil_id: C2.id, nombre: C2.nombre, activo: true }]);
-      expect(a.sa, quien).toEqual([{ perfil_id: PERFILES.planner.id, nombre: PERFILES.planner.nombre, activo: true }]);
+      expect(a.jpa, quien).toEqual([{ id: `ap-jpa-${C2.id}`, externo: false, perfil_id: C2.id, nombre: C2.nombre, activo: true }]);
+      expect(a.sa, quien).toEqual([{ id: `ap-sa-${PERFILES.planner.id}`, externo: false, perfil_id: PERFILES.planner.id, nombre: PERFILES.planner.nombre, activo: true }]);
+      expect(a.externos_sa, quien).toEqual([{ id: "ap-ext-1", externo: true, perfil_id: null, nombre: "Rosa Externa", activo: true }]);
+      expect(a.envio_automatico, quien).toBeUndefined();
       expect(a.candidatos, quien).toEqual([]);
       expect(JSON.stringify(a), quien).not.toContain("@");
     }
@@ -620,8 +624,10 @@ describe("08h · POST /api/compras/[id]/etapa: decide antes de escribir; la func
     expect(JSON.stringify((await leer<AprobadoresApi>(await aprobadoresRuta())).data)).not.toContain("@");
     escenario.usuario = { rol: "admin", perfil: PERFILES.planner };
     const admin = (await leer<AprobadoresApi>(await aprobadoresRuta())).data;
-    expect(admin.jpa).toEqual([{ perfil_id: C2.id, nombre: C2.nombre, email: C2.email, activo: true }]);
+    expect(admin.jpa).toEqual([{ id: `ap-jpa-${C2.id}`, externo: false, perfil_id: C2.id, nombre: C2.nombre, email: C2.email, activo: true }]);
     expect(admin.sa[0].email).toBe(PERFILES.planner.email);
+    expect(admin.externos_sa).toEqual([{ id: "ap-ext-1", externo: true, perfil_id: null, nombre: "Rosa Externa", email: "rosa@externo.pe", activo: true, externo_con_cuenta: false }]);
+    expect(admin.envio_automatico?.encendido).toBe(false);
   });
 
   it("el dueño propone: 200 con la compra releída (etapa, paso pendiente e historial); la función recibe el actor sin rol y el motivo nulo", async () => {

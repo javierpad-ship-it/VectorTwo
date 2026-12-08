@@ -1,8 +1,9 @@
-// Se ejecuta antes de cada archivo de pruebas (ver vitest.config.ts): bloquea cualquier `fetch` a `openai.com` o `anthropic.com` (ficha 07e, §5.7 y §11.3).
-// Las pruebas de la IA usan `tests/ia.proveedor-falso.ts`; si algo intenta llamar al proveedor real, la prueba falla en vez de gastar.
+// Se ejecuta antes de cada archivo de pruebas (ver vitest.config.ts): bloquea cualquier `fetch` a `openai.com`, `anthropic.com` (ficha 07e,
+// §5.7 y §11.3) o `resend.com` (ficha 08h §12.4.2, R-43). Las pruebas de la IA usan `tests/ia.proveedor-falso.ts` y las del correo a SA
+// `tests/transporte-falso.ts`; si algo intenta llamar al proveedor real, la prueba falla en vez de gastar o de enviar un correo.
 
-const DOMINIOS_BLOQUEADOS = /(^|\.)(openai|anthropic)\.com$/i;
-const DOMINIOS_EN_TEXTO = /(openai|anthropic)\.com/i;
+const DOMINIOS_BLOQUEADOS = /(^|\.)(openai|anthropic|resend)\.com$/i;
+const DOMINIOS_EN_TEXTO = /(openai|anthropic|resend)\.com/i;
 
 export function urlBloqueada(entrada: unknown): boolean {
   let texto: string;
@@ -20,6 +21,6 @@ export function urlBloqueada(entrada: unknown): boolean {
 const original = globalThis.fetch;
 
 globalThis.fetch = ((entrada: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-  if (urlBloqueada(entrada)) throw new Error("Las pruebas no pueden llamar a openai.com ni a anthropic.com: usa tests/ia.proveedor-falso.ts.");
+  if (urlBloqueada(entrada)) throw new Error("Las pruebas no pueden llamar a openai.com, anthropic.com ni resend.com: usa tests/ia.proveedor-falso.ts o tests/transporte-falso.ts.");
   return original(entrada, init);
 }) as typeof fetch;

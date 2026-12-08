@@ -53,6 +53,8 @@ describe("puede: el estado y el rol, nunca quién creó la compra", () => {
       devolver: false,
       desestimar: false,
       mover_llegada: false,
+      enviar_sa_correo: false,
+      registrar_sa_correo: false,
     });
     const recibida = puede({ estado: "recibida", cancelada_at: null }, { rol: "planner" }, { disponibles: FUNCIONES_DISPONIBLES_0_13_1 });
     expect(recibida).toMatchObject({ editar: true, recibir: false, cancelar: false });

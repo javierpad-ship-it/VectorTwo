@@ -149,7 +149,7 @@ describe("datos: solo `.rpc(` para escribir (R16) y solo en consultas.ts", () =>
     expect(conBase.map((f) => f.ruta).sort()).toEqual(["src/lib/compras/agrupadores/consultas.ts", "src/lib/compras/consultas.ts"]);
     // 08h: `compra_aprobadores` (quiénes son JPA y SA) no es una tabla de compras ni tiene función SQL: se escribe directo, como los
     // responsables de M1b (la `0054` le da `insert, delete` a `service_role`). Es la única excepción.
-    const sinAprobadores = (t: string) => t.replace(/\.from\("compra_aprobadores"\)\s*\.(delete|upsert)\s*\(/g, "");
+    const sinAprobadores = (t: string) => t.replace(/\.from\("compra_aprobadores"\)\s*\.(delete|upsert|insert)\s*\(/g, "");
     const ofensores = conBase.filter((f) => /\.(insert|update|upsert|delete)\s*\(/.test(sinAprobadores(sinComentarios(f.texto)))).map((f) => f.ruta);
     expect(ofensores).toEqual([]);
   });

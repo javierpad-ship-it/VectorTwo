@@ -87,7 +87,7 @@ async function llamar({ ruta, metodo }: Caso) {
     method: metodo,
     ...(metodo === "DELETE" ? {} : { body: "{}", headers: { "content-type": "application/json" } }),
   });
-  const ctx = { params: Promise.resolve({ id: UUID, agrupacionId: UUID, recepcionId: UUID, lineaId: UUID }) };
+  const ctx = { params: Promise.resolve({ id: UUID, agrupacionId: UUID, recepcionId: UUID, lineaId: UUID, aprobadorId: UUID }) };
   return handler(peticion, ctx);
 }
 
@@ -159,6 +159,12 @@ describe("M8: las escrituras de /api/flujo y /api/compras exigen rol de escritur
         "POST compras/[id]/confirmar",
         "POST compras/[id]/etapa",
         "PUT compras/aprobadores",
+        // 08h §12: correo a SA (requirePlanner) y aprobadores externos (requireAdmin).
+        "POST compras/[id]/correo-sa",
+        "POST compras/[id]/correo-sa/enviar",
+        "POST compras/[id]/etapa/sa-correo",
+        "POST compras/aprobadores/externos",
+        "DELETE compras/aprobadores/externos/[aprobadorId]",
       ].sort()
     );
     expect(m8.filter((c) => !c.exigeRol).map(nombre).sort()).toEqual(
@@ -221,6 +227,41 @@ describe("M8: las escrituras de /api/flujo y /api/compras exigen rol de escritur
       }
       estado.rol = "admin";
       expect((await llamar(caso)).status).toBe(400);
+      expect(estado.tablasTocadas).toEqual([]);
+    });
+
+    it("08h §12: el correo a SA y la respuesta por correo son de gestores (requirePlanner: el comprador 403; planner, gerente y admin se frenan en el cuerpo); los externos, solo del admin", async () => {
+      estado.user = { id: "u1", email: "c@ejemplo.pe" };
+      for (const r of ["compras/[id]/correo-sa/route.ts", "compras/[id]/correo-sa/enviar/route.ts", "compras/[id]/etapa/sa-correo/route.ts"]) {
+        const caso = casoDe(r, "POST");
+        expect(caso.exigeRol, r).toBe(true);
+        estado.rol = "comprador";
+        expect((await llamar(caso)).status, r).toBe(403);
+        for (const rol of ["planner", "gerente_compras", "admin"]) {
+          estado.rol = rol;
+          expect((await llamar(caso)).status, `${r} ${rol}`).toBe(400);
+        }
+      }
+      const externos = casoDe("compras/aprobadores/externos/route.ts", "POST");
+      for (const rol of ["comprador", "planner", "gerente_compras"]) {
+        estado.rol = rol;
+        expect((await llamar(externos)).status, rol).toBe(403);
+        expect((await llamar(casoDe("compras/aprobadores/externos/[aprobadorId]/route.ts", "DELETE"))).status, rol).toBe(403);
+      }
+      estado.rol = "admin";
+      expect((await llamar(externos)).status).toBe(400);
+      expect(estado.tablasTocadas).toEqual([]);
+    });
+
+    it("GET compras/[id]/correo-sa (vista previa con los correos de Para y CC): sin sesión 401 y el comprador 403, sin tocar tablas (B1, R-34)", async () => {
+      const modulo = (await import(/* @vite-ignore */ path.join(API, "compras/[id]/correo-sa/route.ts"))) as { GET: (r: Request, c: { params: Promise<{ id: string }> }) => Promise<Response> };
+      const ctx = { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000001" }) };
+      const pedido = new Request("http://localhost/api/compras/x/correo-sa");
+      estado.user = null;
+      expect((await modulo.GET(pedido, ctx)).status).toBe(401);
+      estado.user = { id: "u1", email: "c@ejemplo.pe" };
+      estado.rol = "comprador";
+      expect((await modulo.GET(pedido, ctx)).status).toBe(403);
       expect(estado.tablasTocadas).toEqual([]);
     });
 

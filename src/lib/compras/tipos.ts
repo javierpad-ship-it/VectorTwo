@@ -98,6 +98,8 @@ export const ACCIONES_EVENTO = [
   "reprogramar_suelta",
   // Ficha 08h (§2.7): proponer, aprobar (JPA o SA), devolver a negociación o desestimar (`cambiar_etapa_compra`).
   "cambiar_etapa",
+  // Ficha 08h §12.3.5 (decisión 367): un intento de envío del correo a SA (`registrar_envio_correo_sa`); no cambia la etapa ni la revisión.
+  "enviar_sa_correo",
 ] as const;
 export type AccionEvento = (typeof ACCIONES_EVENTO)[number];
 

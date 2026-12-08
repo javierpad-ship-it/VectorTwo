@@ -78,11 +78,12 @@ const APROBO_JPA = cambio({ accion: "aprobar_jpa", desde: "propuesta", hacia: "a
 
 function aprobadores(extra: Partial<AprobadoresApi> = {}): AprobadoresApi {
   return {
-    jpa: [{ perfil_id: "p-jpa", nombre: "Jefa JPA", email: "jpa@ejemplo.test", activo: true }],
+    jpa: [{ id: "a-jpa", externo: false, perfil_id: "p-jpa", nombre: "Jefa JPA", email: "jpa@ejemplo.test", activo: true }],
     sa: [
-      { perfil_id: "p-sa", nombre: "Sub SA", email: "sa@ejemplo.test", activo: true },
-      { perfil_id: "p-sa2", nombre: null, email: "sa2@ejemplo.test", activo: false },
+      { id: "a-sa", externo: false, perfil_id: "p-sa", nombre: "Sub SA", email: "sa@ejemplo.test", activo: true },
+      { id: "a-sa2", externo: false, perfil_id: "p-sa2", nombre: null, email: "sa2@ejemplo.test", activo: false },
     ],
+    externos_sa: [],
     candidatos: [
       { id: "p-sa", nombre: "Sub SA", email: "sa@ejemplo.test", rol: "planner" },
       { id: "p-z", nombre: "Zoila", email: "z@ejemplo.test", rol: "comprador" },
@@ -402,7 +403,7 @@ describe("Administración → Aprobadores de compras (§4.3)", () => {
     expect(gerente).not.toContain("Quitar");
     expect(gerente).not.toContain("Agregar aprobador");
     // El gerente recibe la lista sin correos (la API no se los manda): ve el nombre y, sin nombre, «Usuario sin nombre».
-    const sinCorreos = aprobadores({ sa: aprobadores().sa.map((x) => ({ perfil_id: x.perfil_id, nombre: x.nombre, activo: x.activo })) });
+    const sinCorreos = aprobadores({ sa: aprobadores().sa.map((x) => ({ id: x.id, externo: false as const, perfil_id: x.perfil_id, nombre: x.nombre, activo: x.activo })) });
     const gerenteApi = html(createElement(PasoAprobadores, { ...props, datos: sinCorreos, soloLectura: true }));
     expect(gerenteApi).toContain("Sub SA");
     expect(gerenteApi).toContain("Usuario sin nombre");
