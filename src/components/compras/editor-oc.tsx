@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/form";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import type { AvisoOcApi, CompraApi } from "@/lib/compras/tipos-api";
 import { editarOc, useAccion } from "@/lib/compras/use-compras";
 import { CODIGOS_OC_QUE_RELEEN, accionDeOc, exigeMotivoEnPantalla, textoBotonOc, textoConfirmarQuitarOc, textoConflictoOc, textoErrorOc, textoOcGuardada, textoPistaMotivoOc, validarEdicionOc } from "./vista-oc";
@@ -34,6 +35,7 @@ export function EditorOc({
   onLimpiarMensaje?: () => void;
 }) {
   const accion = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const idOc = useId();
   const idMotivo = useId();
   const [editando, setEditando] = useState(false);
@@ -78,7 +80,7 @@ export function EditorOc({
       setFaltaMotivo(motivoObligatorio && motivo.trim() === "");
       return setError(v.error);
     }
-    if (v.accion === "quitar" && !confirm(textoConfirmarQuitarOc(compra.numero, antesVisto))) return;
+    if (v.accion === "quitar" && !(await confirmar({ titulo: "Quitar la OC", mensaje: textoConfirmarQuitarOc(compra.numero, antesVisto), confirmar: "Quitar OC" }))) return;
     const r = await accion.ejecutar(() => editarOc(compra.id, v.cuerpo));
     if (!r.ok) {
       const codigo = r.error.codigo;
@@ -188,6 +190,7 @@ export function EditorOc({
           </div>
         </form>
       )}
+      {dialogoConfirmar}
     </div>
   );
 }

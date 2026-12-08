@@ -3,15 +3,16 @@ import { Badge } from "@/components/ui/badge";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { AYUDA_SIN_DECIDIR, selloCambio } from "@/lib/proyeccion/viva-vista";
 import type { ParametrosFlujoApi } from "@/lib/flujo/tipos-api";
-import { imi, unidades } from "./formato";
+import { unidades } from "./formato";
 import { EncabezadoPosibles } from "./posibles";
-import { SelloSenal } from "./senal";
+import { CifraImi, SelloSenal } from "./senal";
 import { ETIQUETA_CORTA_AVISO_FILA, TEXTO_AVISO_FILA, type ClaveOrden, type FilaDeLista, type OrdenLista } from "./vista-flujo";
 
 /**
  * Lista de filas del flujo (ficha 08 §4.3): una fila por unidad de planificación × agrupación de marca, con el estado, el IMI al cierre
  * del último mes publicado, el saldo por comprar de los próximos meses, lo que viene en camino y el stock de la cadena. Abrir una fila
- * lleva a su flujo mes a mes. La tabla está dentro de `DataTable`, que hace el scroll horizontal en pantallas angostas.
+ * lleva a su flujo mes a mes. La tabla está dentro de `DataTable`, que hace el scroll horizontal en pantallas angostas; la columna Fila
+ * queda fija a la izquierda para no perder el nombre al desplazar (informe de UX, M3).
  */
 export function ListaFilas({
   filas,
@@ -37,6 +38,7 @@ export function ListaFilas({
       clave: "fila",
       titulo: "Fila",
       ordenable: true,
+      fija: true,
       render: (f) => (
         <div className="min-w-48">
           <Link href={enlace(f)} className="font-medium text-marca-oscura underline-offset-2 hover:underline">
@@ -60,26 +62,32 @@ export function ListaFilas({
     {
       clave: "imi",
       titulo: "IMI",
+      unidad: "meses",
       ordenable: true,
       className: "text-right",
-      render: (f) => {
-        const v = f.fila.resumen.imi_k;
-        const fuera = v !== null && (v < parametros.imi_min || v > parametros.imi_max);
-        return <span className={`font-mono tabular-nums ${fuera ? "font-semibold text-alerta" : ""}`}>{imi(v)}</span>;
-      },
+      render: (f) => <CifraImi valor={f.fila.resumen.imi_k} min={parametros.imi_min} max={parametros.imi_max} />,
     },
-    { clave: "saldo", titulo: `Saldo ${parametros.meses_tarjeta} m`, ordenable: true, className: "text-right", render: (f) => <span className="font-mono tabular-nums">{unidades(f.fila.resumen.saldo_n_meses)}</span> },
-    { clave: "camino", titulo: "En camino", ordenable: true, className: "text-right", render: (f) => <span className="font-mono tabular-nums">{unidades(f.fila.resumen.en_camino)}</span> },
+    {
+      clave: "saldo",
+      titulo: "Saldo por comprar",
+      unidad: `u · próx. ${parametros.meses_tarjeta} meses`,
+      ordenable: true,
+      className: "text-right",
+      render: (f) => <span className="font-mono tabular-nums">{unidades(f.fila.resumen.saldo_n_meses)}</span>,
+    },
+    { clave: "camino", titulo: "En camino", unidad: "u", ordenable: true, className: "text-right", render: (f) => <span className="font-mono tabular-nums">{unidades(f.fila.resumen.en_camino)}</span> },
     {
       clave: "posibles",
       titulo: "Posibles",
       encabezado: <EncabezadoPosibles />,
+      unidad: "u",
       className: "text-right",
       render: (f) => <span className="font-mono tabular-nums text-tinta-suave">{f.fila.resumen.posibles ? unidades(f.fila.resumen.posibles) : "—"}</span>,
     },
     {
       clave: "stock",
       titulo: "Stock cadena",
+      unidad: "u",
       ordenable: true,
       className: "text-right",
       render: (f) => (
@@ -92,6 +100,7 @@ export function ListaFilas({
     {
       clave: "confirmar",
       titulo: "Por confirmar",
+      unidad: "u",
       className: "text-right",
       render: (f) =>
         f.fila.resumen.por_confirmar > 0 ? (
@@ -111,6 +120,7 @@ export function ListaFilas({
       claveFila={(f) => f.clave}
       cargando={cargando}
       vacio="Ninguna fila con estos filtros."
+      etiqueta="Filas del flujo"
       ordenActual={{ clave: orden.clave, dir: orden.dir }}
       onOrdenar={(c) => onOrdenar(c as ClaveOrden)}
     />

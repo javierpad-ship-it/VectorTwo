@@ -173,7 +173,7 @@ export function ListaMarcas({
   return (
     <div className="space-y-4">
       <Card
-        titulo="Marcas al barrer por GML"
+        titulo="Marcas al barrer por línea (GML)"
         descripcion={
           datos?.datos.hasta_periodo
             ? `Datos hasta ${periodoCorto(datos.datos.hasta_periodo)} · ${formatearNumero(datos.datos.cargas)} ${datos.datos.cargas === 1 ? "carga publicada" : "cargas publicadas"}`
@@ -280,7 +280,7 @@ export function ListaMarcas({
           {!lista.cargando && marcas.length === 0 && !lista.error ? (
             <EmptyState
               titulo="Todavía no hay marcas al barrer ni mixtas"
-              detalle="Marca una marca con tratamiento especial y modalidad «Al barrer» o «Mixta» en Agrupaciones y marcas para analizarla aquí."
+              detalle="Marca una marca con tratamiento especial y modalidad «Al barrer» o «Mixta» en Marcas y agrupaciones para analizarla aquí."
             />
           ) : (
             <DataTable

@@ -5,6 +5,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { ETIQUETA_AVISO_AGRUPADOR, type MovimientoApi, type PlanMovimientoApi, type RespuestaMovimientoApi, type UbicacionMovimientoApi } from "@/lib/compras/agrupadores/tipos-api";
 import { esPlan, useAccion, type ResultadoMovimiento } from "@/lib/compras/agrupadores/use-agrupadores";
 import { plural } from "@/lib/formato";
@@ -106,7 +107,7 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
   /** Relee la pantalla cuando lo que la persona veía ya no vale. */
   onRecargar?: () => void | Promise<void>;
   textoAplicar?: string;
-  /** Texto de un `confirm` antes de escribir (acciones que conviene reconfirmar). */
+  /** Texto de una confirmación (`useConfirmar`) antes de escribir (acciones que conviene reconfirmar). */
   confirmar?: (plan: PlanMovimientoApi) => string;
   /** `true` = «Aplicar» también vale sin vista previa (el movimiento no cambia de mes; con ella, igual se manda su huella). */
   previaOpcional?: boolean;
@@ -120,6 +121,7 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
   children: ReactNode;
 }) {
   const accion = useAccion();
+  const { confirmar: pedirConfirmacion, dialogo: dialogoConfirmar } = useConfirmar();
   const [guardado, setGuardado] = useState<{ firma: string; plan: PlanMovimientoApi } | null>(null);
   const firma = cuerpo === null ? null : JSON.stringify(cuerpo);
   const planVigente = guardado !== null && guardado.firma === firma ? guardado.plan : null;
@@ -136,7 +138,7 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
 
   async function aplicar() {
     if (cuerpo === null || (planVigente === null && !previaOpcional)) return;
-    if (confirmar && planVigente !== null && !confirm(confirmar(planVigente))) return;
+    if (confirmar && planVigente !== null && !(await pedirConfirmacion({ titulo, mensaje: confirmar(planVigente), confirmar: textoAplicar, peligro: false }))) return;
     const r = await accion.ejecutar(() => llamar(planVigente === null ? cuerpo : { ...cuerpo, huella_plan: planVigente.huella_plan }, false));
     if (!r.ok) {
       if (pideRelectura(r.error.codigo)) {
@@ -176,6 +178,7 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
         {guardado !== null && planVigente === null && cuerpo !== null && <Alert tono="info">Cambiaste algo: vuelve a mirar la vista previa antes de aplicar.</Alert>}
         {planVigente && <VistaPreviaPlan plan={planVigente} extra={vistaExtra?.(planVigente)} />}
       </div>
+      {dialogoConfirmar}
     </Modal>
   );
 }

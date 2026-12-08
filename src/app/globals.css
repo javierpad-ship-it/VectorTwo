@@ -3,6 +3,17 @@
 /*
  * Tema Vector2. Tokens primero, Tailwind los expone como utilidades
  * (bg-marca, text-tinta, border-borde, …) vía @theme.
+ *
+ * Contraste (WCAG AA, 4,5:1 para texto normal; calculado con la fórmula de
+ * luminancia relativa, informe UX 2026-12-07 · M12):
+ * - `marca` #0069c2: blanco encima 5,53:1 (antes #008cff, 3,39:1); como texto
+ *   sobre blanco 5,53:1, sobre `fondo` 5,03:1 y sobre `neutro-suave` 4,84:1.
+ * - `marca-oscura` #00539b (hover y texto sobre `marca-suave`): 6,86:1 (antes
+ *   #0069c2, 4,89:1).
+ * - `exito` #157a41 sobre `exito-suave`: 4,82:1 (antes #1f9d55, 3,12:1);
+ *   blanco encima 5,40:1.
+ * - `alerta` #b93c0a sobre `alerta-suave`: 4,89:1 (antes #c2410c, 4,48:1).
+ * Los colores de gráficos (`lib/reportes/histograma.ts`, `lib/estacionalidad/colores.ts`) son paletas propias y no pasan por aquí.
  */
 :root {
   --fondo: #f6f4ef;
@@ -10,12 +21,12 @@
   --tinta: #1b1f24;
   --tinta-suave: #5c6470;
   --borde: #e3dfd6;
-  --marca: #008cff;
-  --marca-oscura: #0069c2;
+  --marca: #0069c2;
+  --marca-oscura: #00539b;
   --marca-suave: #e5f3ff;
-  --exito: #1f9d55;
+  --exito: #157a41;
   --exito-suave: #e6f6ec;
-  --alerta: #c2410c;
+  --alerta: #b93c0a;
   --alerta-suave: #fdebe3;
   --aviso: #b45309;
   --aviso-suave: #fef3c7;

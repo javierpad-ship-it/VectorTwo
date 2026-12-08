@@ -131,7 +131,7 @@ describe("estructura de la pantalla /maestros/precios-objetivo", () => {
 });
 
 describe("menú y acceso por rol", () => {
-  it("«Precios objetivo» está en Maestros después de «Agrupaciones y marcas», sin roles ni pendiente", () => {
+  it("«Precios objetivo» está en Maestros después de «Marcas y agrupaciones», sin roles ni pendiente", () => {
     const maestros = NAV_SECTIONS.find((s) => s.title === "Maestros");
     const hrefs = maestros?.links.map((l) => l.href) ?? [];
     expect(hrefs.indexOf("/maestros/precios-objetivo")).toBe(hrefs.indexOf("/maestros/marcas") + 1);

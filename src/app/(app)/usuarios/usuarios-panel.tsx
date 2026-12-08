@@ -15,6 +15,8 @@ import { Field, Input, Select } from "@/components/ui/form";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
+import { useConfirmar } from "@/components/ui/use-confirmar";
+import { DialogoClave } from "./dialogo-clave";
 
 /** `responsabilidades` (M1b): combinaciones género-mundo asignadas al usuario, vigentes o no. */
 type Perfil = Tables<"perfiles"> & { responsabilidades?: number };
@@ -32,6 +34,9 @@ export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: strin
   const [form, setForm] = useState(FORM_INICIAL);
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
+  /** Usuario al que se le cambia la contraseña (diálogo abierto), o `null`. */
+  const [cambiandoClave, setCambiandoClave] = useState<Perfil | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   function fallo(e: unknown) {
     setError(e instanceof Error ? e.message : "Error inesperado");
@@ -58,7 +63,7 @@ export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: strin
     // nunca se bloquea. De comprador a gerente (o al revés) sigue siendo asignable: no avisa.
     if (puedeSerResponsableGm(normalizarRol(p.rol)) && !puedeSerResponsableGm(rol)) {
       const advertencia = avisoResponsabilidades("cambiar_rol", p.responsabilidades ?? 0, nombreVisible(p));
-      if (advertencia && !confirm(advertencia)) return;
+      if (advertencia && !(await confirmar({ titulo: "Cambiar el rol", mensaje: advertencia, confirmar: "Cambiar el rol", peligro: false }))) return;
     }
     setError(null);
     try {
@@ -72,7 +77,8 @@ export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: strin
   async function alternarActivo(p: Perfil) {
     const accion = p.activo ? "desactivar" : "reactivar";
     const advertencia = p.activo ? avisoResponsabilidades("desactivar", p.responsabilidades ?? 0, nombreVisible(p)) : null;
-    if (!confirm(advertencia ?? `¿${accion.charAt(0).toUpperCase() + accion.slice(1)} a ${p.email}?`)) return;
+    const verbo = accion.charAt(0).toUpperCase() + accion.slice(1);
+    if (!(await confirmar({ titulo: `${verbo} usuario`, mensaje: advertencia ?? `¿${verbo} a ${p.email}?`, confirmar: verbo, peligro: p.activo }))) return;
     setError(null);
     try {
       await api.patch(`/api/usuarios/${p.id}`, { activo: !p.activo });
@@ -82,22 +88,18 @@ export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: strin
     }
   }
 
-  async function resetearClave(p: Perfil) {
-    const nueva = prompt(`Nueva contraseña para ${p.email} (mínimo 8 caracteres):`);
-    if (!nueva) return;
+  /** Lo llama `DialogoClave`; si la API falla, el error se muestra dentro del diálogo, que sigue abierto. */
+  async function guardarClave(p: Perfil, nueva: string) {
     setError(null);
-    try {
-      await api.patch(`/api/usuarios/${p.id}`, { password: nueva });
-      setAviso(`Contraseña de ${p.email} actualizada.`);
-    } catch (err) {
-      fallo(err);
-    }
+    await api.patch(`/api/usuarios/${p.id}`, { password: nueva });
+    setCambiandoClave(null);
+    setAviso(`Contraseña de ${p.email} actualizada.`);
   }
 
   async function eliminar(p: Perfil) {
     const advertencia = avisoResponsabilidades("eliminar", p.responsabilidades ?? 0, nombreVisible(p));
     const base = `¿Eliminar definitivamente a ${p.email}? Esta acción no se puede deshacer.`;
-    if (!confirm(advertencia ? `Esta acción no se puede deshacer.\n\n${advertencia}` : base)) return;
+    if (!(await confirmar({ titulo: "Eliminar usuario", mensaje: advertencia ? `Esta acción no se puede deshacer.\n\n${advertencia}` : base, confirmar: "Eliminar" }))) return;
     setError(null);
     try {
       const r = await api.delete<EliminarUsuarioRespuesta>(`/api/usuarios/${p.id}`);
@@ -178,7 +180,7 @@ export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: strin
       className: "text-right",
       render: (p) => (
         <div className="flex justify-end gap-1">
-          <Button variante="fantasma" tamano="sm" onClick={() => resetearClave(p)}>
+          <Button variante="fantasma" tamano="sm" onClick={() => setCambiandoClave(p)}>
             Clave
           </Button>
           <Button variante="fantasma" tamano="sm" onClick={() => alternarActivo(p)} disabled={p.id === actorId}>
@@ -253,6 +255,8 @@ export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: strin
           El sistema conserva siempre al menos un administrador activo y nadie puede desactivarse o eliminarse a sí mismo.
         </p>
       </Card>
+      {cambiandoClave && <DialogoClave email={cambiandoClave.email} onGuardar={(clave) => guardarClave(cambiandoClave, clave)} onCerrar={() => setCambiandoClave(null)} />}
+      {dialogoConfirmar}
     </div>
   );
 }

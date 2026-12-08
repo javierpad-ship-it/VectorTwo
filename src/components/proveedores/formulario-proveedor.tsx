@@ -5,6 +5,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { api, codigoDeError, ErrorApi } from "@/lib/api-client";
 import { INCOTERMS } from "@/lib/proveedores/constantes";
 import type { ProveedorFichaApi } from "@/lib/proveedores/tipos-api";
@@ -55,6 +56,7 @@ export function FormularioProveedor({
   const [conflicto, setConflicto] = useState<Conflicto | null>(null);
   const [desactualizada, setDesactualizada] = useState(false);
   const [enviando, setEnviando] = useState(false);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const campo = <K extends keyof BorradorProveedor>(k: K, v: BorradorProveedor[K]) => setBorrador((b) => ({ ...b, [k]: v }));
 
   async function enviar(e: React.FormEvent) {
@@ -94,7 +96,15 @@ export function FormularioProveedor({
 
   async function recargarFicha() {
     if (!ficha) return;
-    if (!confirm("Se recarga la ficha con lo último que guardó la otra persona y se pierden los cambios que escribiste aquí. ¿Continuar?")) return;
+    if (
+      !(await confirmar({
+        titulo: "Recargar la ficha",
+        mensaje: "Se recarga la ficha con lo último que guardó la otra persona y se pierden los cambios que escribiste aquí. ¿Continuar?",
+        confirmar: "Recargar y perder mis cambios",
+        cancelar: "Seguir editando",
+      }))
+    )
+      return;
     setEnviando(true);
     try {
       const nueva = await api.get<ProveedorFichaApi>(`${URL_PROVEEDORES}/${ficha.id}`);
@@ -255,6 +265,7 @@ export function FormularioProveedor({
           <p className="text-xs text-tinta-suave">Si no marcas un contacto principal, el primero lo será.</p>
         </section>
       </form>
+      {dialogoConfirmar}
     </Modal>
   );
 }

@@ -129,6 +129,7 @@ export function PestanaImportar({
           <ReporteImportacionAgrupadores titulo="4. Resultado" reporte={final} nombreArchivo={archivo.nombre} enlaceCreado={enlaceCreado} />
         </>
       )}
+      {imp.dialogoConfirmar}
     </div>
   );
 }

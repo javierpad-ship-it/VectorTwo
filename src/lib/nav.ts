@@ -13,6 +13,13 @@ export type NavLink = {
   pestana?: string;
   /** Pestañas que pertenecen a OTRO item de la misma página: con ellas este item no se marca activo. */
   sinPestanas?: string[];
+  /** Ayuda del item (`title` en el menú): p. ej. la sigla de siempre cuando la etiqueta la escribe en palabras. */
+  ayuda?: string;
+  /**
+   * Pantalla de tablas anchas (informe de UX, A1): el contenido usa todo el ancho, con tope de 1800 px, en vez de la columna de lectura de
+   * 1152 px. Lo heredan sus subrutas.
+   */
+  ancho?: "amplio";
 };
 
 export type NavSection = {
@@ -58,10 +65,10 @@ export const NAV_SECTIONS: NavSection[] = [
     roles: TODOS,
     links: [
       { href: "/compras", label: "Huecos", exact: true },
-      { href: "/compras/flujo", label: "Flujo mensual" },
-      { href: "/compras/registro", label: "Compras" },
+      { href: "/compras/flujo", label: "Flujo mensual", ancho: "amplio" },
+      { href: "/compras/registro", label: "Registro de compras", ancho: "amplio" },
       // 08b: viajes, embarques y paquetes de las compras. Los tres roles leen y escriben (decisión 92); cerrar, reabrir y cancelar se ocultan por rol.
-      { href: "/compras/agrupadores", label: "Viajes y embarques" },
+      { href: "/compras/agrupadores", label: "Viajes y embarques", ancho: "amplio" },
       // 08c: fotos de las líneas, pensada para el celular. Los tres roles ven y escriben (fotos, descripción y modelo); limpiar huérfanas es del
       // admin dentro de la pantalla y la API lo exige con requireAdmin. Sin `roles`: `puedeVerRuta` autoriza por prefijo (ficha 08c §4.1).
       { href: "/compras/fotos", label: "Fotos" },
@@ -81,12 +88,12 @@ export const NAV_SECTIONS: NavSection[] = [
     links: [
       // 07j: mesa de decisión del objetivo anual por lámina (Claudio, Vector2 y Luis; ajustes, mix, aprobación con versiones y escritura en la
       // proyección). Encabeza «Decidir». Recalcular con otros parámetros y sobrescribir cifras fijadas a mano por otra persona son del admin.
-      { href: "/planificacion/mesa", label: "Mesa de decisión anual" },
+      { href: "/planificacion/mesa", label: "Mesa de decisión anual", ancho: "amplio" },
       // 07i: seguimiento mensual del año en curso contra la proyección cerrada que usa Compras, con alertas de desvío que se revisan.
-      { href: "/planificacion/seguimiento", label: "Seguimiento mensual" },
+      { href: "/planificacion/seguimiento", label: "Seguimiento mensual", ancho: "amplio" },
       // M14: tablero con el que dirección aprueba la proyección (solo lectura salvo la decisión). Admin, planner y gerente lo ven; solo el admin
       // decide (el botón se oculta a los demás y la API lo exige con requireAdmin; decisión 280). El comprador no entra (decisión 113).
-      { href: "/planificacion/aprobacion-direccion", label: "Aprobación de dirección" },
+      { href: "/planificacion/aprobacion-direccion", label: "Aprobación de dirección", ancho: "amplio" },
     ],
   },
   {
@@ -96,11 +103,12 @@ export const NAV_SECTIONS: NavSection[] = [
       // M7: proyección anual de unidades (año en curso y año siguiente); Por línea queda para corregir filas sueltas. 07k: con la proyección viva
       // es una sola pantalla; su subruta /planificacion/proyeccion/fotos (las fotos y el archivo anterior) hereda el permiso por prefijo y se abre
       // desde el botón «Fotos» de la cabecera, sin item propio en el menú.
-      { href: "/planificacion/proyeccion", label: "Proyección de unidades" },
-      // 06d: el crecimiento por género × mundo vive en la página de curvas (pestaña propia) y tiene entrada propia en el menú.
-      { href: "/planificacion/curvas-estacionalidad", label: "Crecimiento por GM", pestana: "genero-mundo" },
-      // M12: análisis de las marcas al barrer por GML y reparto aprobado de una compra de la marca.
-      { href: "/planificacion/marcas-barrer", label: "Marcas al barrer por GML" },
+      { href: "/planificacion/proyeccion", label: "Proyección de unidades", ancho: "amplio" },
+      // 06d: el crecimiento por género × mundo vive en la página de curvas (pestaña propia) y tiene entrada propia en el menú. Informe de UX (A6):
+      // la etiqueta escribe en palabras lo que antes era la sigla «GM», que queda en la ayuda.
+      { href: "/planificacion/curvas-estacionalidad", label: "Crecimiento por género y mundo", ayuda: "Crecimiento por GM (género × mundo)", pestana: "genero-mundo" },
+      // M12: análisis de las marcas al barrer por GML y reparto aprobado de una compra de la marca. «Por línea» = por GML, como en el Flujo.
+      { href: "/planificacion/marcas-barrer", label: "Marcas al barrer por línea", ayuda: "Marcas al barrer por GML (género · mundo · línea)" },
     ],
   },
   {
@@ -123,13 +131,14 @@ export const NAV_SECTIONS: NavSection[] = [
       // M1b: quién responde por cada género-mundo. Sin restricción de rol: el
       // comprador ve todo (el responsable es un filtro, no un permiso).
       { href: "/maestros/responsables", label: "Responsables género-mundo" },
-      { href: "/maestros/marcas", label: "Agrupaciones y marcas", roles: PLANIFICACION },
+      // Informe de UX (A6): tres entradas empezaban por «Agrupación…»; cada una empieza ahora por lo que la distingue.
+      { href: "/maestros/marcas", label: "Marcas y agrupaciones", ayuda: "Agrupaciones de marca y marcas con tratamiento especial", roles: PLANIFICACION },
       // M15: PVP máximo y mínimo y marcaje por GML × agrupación de marca, con el objetivo de compra en cinco orígenes. Sin `roles`: el comprador
       // lo consulta para negociar (decisión 270); definir, importar y guardar parámetros se le ocultan y la API los exige con requirePlanner.
       { href: "/maestros/precios-objetivo", label: "Precios objetivo" },
       { href: "/maestros/estacionalidad", label: "Agrupaciones de estacionalidad", roles: PLANIFICACION },
       // M11: revisión (solo lectura) de cómo quedó la agrupación por nivel GML/GMLE.
-      { href: "/maestros/agrupacion-gmle", label: "Reporte agrupación GMLE", roles: PLANIFICACION },
+      { href: "/maestros/agrupacion-gmle", label: "Revisión de estacionalidad por línea", ayuda: "Reporte de agrupación GMLE (género · mundo · línea · equivalencia)", roles: PLANIFICACION },
       { href: "/maestros/tiendas", label: "Tiendas y aperturas", roles: PLANIFICACION },
       // M13: reglas de intercompany (rango IMI y % directo por marca × GML). El comprador ve el efecto en el flujo (M8), no la tabla.
       { href: "/maestros/intercompany", label: "Intercompany", roles: PLANIFICACION },
@@ -175,6 +184,23 @@ export function esActivo(pathname: string, link: NavLink, pestana: string | null
   if (link.pestana) return efectiva === link.pestana;
   if (link.sinPestanas && efectiva && link.sinPestanas.includes(efectiva)) return false;
   return true;
+}
+
+/** Todos los items del menú, sin filtrar por rol. */
+const TODOS_LOS_LINKS: NavLink[] = NAV_SECTIONS.flatMap((s) => s.links);
+
+/**
+ * Ancho del contenido para una ruta (informe de UX, A1): `"amplio"` si el item del menú que la cubre (el de prefijo más largo, para que una
+ * subruta herede el ancho de su pantalla) lo pide; `"normal"` en el resto, incluido el inicio.
+ */
+export function anchoDeRuta(pathname: string): "amplio" | "normal" {
+  let mejor: NavLink | null = null;
+  for (const l of TODOS_LOS_LINKS) {
+    if (l.href === "/") continue;
+    if (pathname !== l.href && !pathname.startsWith(`${l.href}/`)) continue;
+    if (mejor === null || l.href.length > mejor.href.length) mejor = l;
+  }
+  return mejor?.ancho === "amplio" ? "amplio" : "normal";
 }
 
 /** ¿Este rol puede abrir esta ruta? Por prefijo: las subrutas heredan el permiso. */

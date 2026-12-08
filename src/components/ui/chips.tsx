@@ -10,7 +10,7 @@ export type ChipItem<T extends string> = {
 /**
  * Fila de chips excluyentes (un filtro activo a la vez), controlada desde
  * fuera. Mismo contrato que `Tabs`, pero en forma de píldoras: sirve para
- * filtrar una lista por categoría mostrando cuántos hay en cada una.
+ * filtrar una lista por categoría mostrando cuántos hay en cada una. En el celular y en pantallas táctiles cada chip mide 44 px de alto (`tactil:`).
  */
 export function Chips<T extends string>({
   items,
@@ -36,7 +36,7 @@ export function Chips<T extends string>({
             type="button"
             aria-pressed={seleccionado}
             onClick={() => onCambiar(c.id)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11 tactil:px-3.5 ${
               seleccionado
                 ? "border-marca bg-marca text-white"
                 : "border-borde bg-superficie text-tinta-suave hover:bg-neutro-suave hover:text-tinta"
@@ -44,7 +44,7 @@ export function Chips<T extends string>({
           >
             {c.label}
             {c.conteo !== undefined && (
-              <span className={`rounded-full px-1.5 font-mono text-[11px] ${seleccionado ? "bg-white/20" : "bg-neutro-suave text-tinta"}`}>
+              <span className={`rounded-full px-1.5 font-mono text-xs ${seleccionado ? "bg-white/20" : "bg-neutro-suave text-tinta"}`}>
                 {c.conteo}
               </span>
             )}

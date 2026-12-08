@@ -150,7 +150,13 @@ describe("Flujo mensual: la tabla de una fila (DENIM × RECONOCIDO, caso 1)", ()
     expect(celda(filas, "vpm", "2026-10").texto).toBe("158.3");
     expect(celda(filas, "imi", "2026-09").texto).toBe("4.4");
     expect(celda(filas, "imi", "2026-10")).toMatchObject({ texto: "3.5", tono: "alerta" });
-    expect(celda(filas, "saldo", "2026-10")).toMatchObject({ texto: "83", tono: "alerta" });
+    // Informe de UX (A4): el saldo va en tinta normal (el color queda en el punto del renglón); el IMI bajo el mínimo, en rojo y con ▼.
+    expect(celda(filas, "saldo", "2026-10")).toMatchObject({ texto: "83" });
+    expect(celda(filas, "saldo", "2026-10").tono).toBeUndefined();
+    expect(filas.find((f) => f.clave === "saldo")?.punto).toBe("alerta");
+    expect(celda(filas, "imi", "2026-10").indicador).toEqual({ simbolo: "▼", lectura: "bajo el mínimo (4)" });
+    expect(celda(filas, "senal", "2026-10").senal).toBe("falta");
+    expect(filas[0].clave).toBe("senal");
     expect(celda(filas, "saldo", "2026-11").texto).toBe("0");
     expect(celda(filas, "senal", "2026-10").texto).toBe("falta");
   });
@@ -218,7 +224,7 @@ describe("Flujo mensual: la tabla de una fila (DENIM × RECONOCIDO, caso 1)", ()
     const flujo = flujoEjemplo();
     const cols = columnasTotales(flujo.datos.periodos);
     const filas = filasMatrizTotales(flujo.totales, cols, ctx);
-    expect(filas.map((f) => f.clave)).toEqual(["demanda", "ingresos", "stock", "imi", "saldo", "exceso", "senal"]);
+    expect(filas.map((f) => f.clave)).toEqual(["senal", "demanda", "ingresos", "stock", "imi", "saldo", "exceso"]);
     expect(filasMatrizTotales({ ...flujo.totales, reposicion: flujo.totales.demanda }, cols, ctx).some((f) => f.clave === "reposicion")).toBe(true);
     expect(cols[0].fase).toBe("k");
   });
@@ -230,7 +236,7 @@ describe("Flujo mensual: la lista de filas", () => {
   const h = html(createElement(ListaFilas, { filas, parametros: RANGO, orden: ORDEN_INICIAL, onOrdenar: noop, enlace: (f) => `/compras/flujo?gml=${f.fila.gml_id}` }));
 
   it("columnas de la ficha con orden por columna, el CD como detalle y un enlace por fila", () => {
-    for (const t of ["Fila", "Estado", "IMI", "Saldo 6 m", "En camino", "Stock cadena", "Por confirmar", "HOMBRE · URBANO · DENIM", "RECONOCIDO", "CD 300"]) expect(h, t).toContain(t);
+    for (const t of ["Fila", "Estado", "IMI", "meses", "Saldo por comprar", "u · próx. 6 meses", "En camino", "Stock cadena", "Por confirmar", "HOMBRE · URBANO · DENIM", "RECONOCIDO", "CD 300"]) expect(h, t).toContain(t);
     expect(h).toContain('aria-sort="descending"');
     expect(h).toContain("overflow-x-auto");
     expect(h.match(/href="\/compras\/flujo\?gml=/g)?.length).toBe(flujo.filas.length);
@@ -405,7 +411,7 @@ describe("Flujo mensual: totales por género, mundo y línea", () => {
   it("la tabla trae las columnas de la ficha, empieza por género y ofrece mundo y línea", () => {
     const flujo = flujoEjemplo();
     const h = html(createElement(TotalesGrupo, { filas: filasDeLista(flujo.filas, flujo.catalogo), rango: { imi_min: 4, imi_max: 8 }, meses: 6 }));
-    for (const t of ["Totales por género, mundo y línea", "Por género", "Por mundo", "Por línea", "Stock cadena", "Saldo 6 m", "En camino", "En falta", "En exceso", "Por confirmar", "HOMBRE"]) expect(h, t).toContain(t);
+    for (const t of ["Totales por género, mundo y línea", "Por género", "Por mundo", "Por línea", "Stock cadena", "Saldo por comprar", "u · próx. 6 meses", "En camino", "En falta", "En exceso", "Por confirmar", "HOMBRE"]) expect(h, t).toContain(t);
     expect(h).toContain("overflow-x-auto");
   });
 });

@@ -77,13 +77,13 @@ export function TarjetaHueco({
         <span className="shrink-0 text-xs text-tinta-suave">IMI a {nombreMes(kPrima)}</span>
         <b className="shrink-0 font-mono text-sm tabular-nums text-tinta">{imi(t.imi_k)} m</b>
         <MedidorImi valor={t.imi_k} min={imiMin} max={imiMax} etiqueta={`IMI de ${t.linea} ${t.agrupacion_marca} al cierre de ${kPrima}`} />
-        <span className="shrink-0 text-[11px] text-tinta-suave">
+        <span className="shrink-0 text-xs text-tinta-suave">
           ({imiMin} · {imiMax})
         </span>
       </div>
 
       {t.subflujos.length > 0 && (
-        <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-tinta-suave">
+        <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-tinta-suave">
           {t.subflujos.map((s) => (
             <li key={s.marca} title={`Subflujo intercompany de ${s.marca}, con su propio rango`}>
               <span className={`font-semibold ${CLASE_TEXTO_TONO[TONO_SENAL[s.senal]]}`}>{s.marca}</span> {imi(s.imi_k)} m · rango {s.rango[0]}–{s.rango[1]}
@@ -102,20 +102,20 @@ export function TarjetaHueco({
 
       <dl className="grid grid-cols-3 gap-2 text-sm">
         <div className="min-w-0">
-          <dt className="text-[10px] font-bold uppercase tracking-wide text-tinta-suave">{rotuloSaldo(periodos, meses)}</dt>
+          <dt className="text-[11px] font-bold uppercase tracking-wide text-tinta-suave">{rotuloSaldo(periodos, meses)}</dt>
           <dd className={`font-mono font-bold tabular-nums ${hayFalta ? "text-alerta" : "text-tinta"}`}>{unidades(t.saldo_n_meses)} u</dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-[10px] font-bold uppercase tracking-wide text-tinta-suave">Stock cadena</dt>
+          <dt className="text-[11px] font-bold uppercase tracking-wide text-tinta-suave">Stock cadena</dt>
           <dd className="font-mono font-bold tabular-nums text-tinta">
-            {unidades(t.stock_total)} u<span className="block text-[11px] font-normal text-tinta-suave">CD {unidades(t.stock_cd)}</span>
+            {unidades(t.stock_total)} u<span className="block text-xs font-normal text-tinta-suave">CD {unidades(t.stock_cd)}</span>
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-[10px] font-bold uppercase tracking-wide text-tinta-suave">En camino</dt>
+          <dt className="text-[11px] font-bold uppercase tracking-wide text-tinta-suave">En camino</dt>
           <dd className="font-mono font-bold tabular-nums text-tinta">
             {camino.cifra}
-            {camino.detalle && <span className="block text-[11px] font-normal text-tinta-suave">({camino.detalle})</span>}
+            {camino.detalle && <span className="block text-xs font-normal text-tinta-suave">({camino.detalle})</span>}
           </dd>
         </div>
       </dl>
@@ -126,7 +126,7 @@ export function TarjetaHueco({
           Ver flujo
         </span>
       </div>
-      {t.responsable && <p className="mt-2 text-[11px] text-tinta-suave">Responsable: {t.responsable.nombre}</p>}
+      {t.responsable && <p className="mt-2 text-xs text-tinta-suave">Responsable: {t.responsable.nombre}</p>}
     </article>
   );
 }

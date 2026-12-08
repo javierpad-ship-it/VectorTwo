@@ -74,7 +74,7 @@ export function MarcasPanel({
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Agrupaciones y marcas</h1>
+          <h1 className="text-2xl font-semibold">Marcas y agrupaciones</h1>
           <p className="mt-1 text-sm text-tinta-suave">
             Cada marca pertenece a una agrupación de marca y puede llevar tratamiento especial: por GML, al barrer o mixta (compras específicas en algunos GML y el resto al barrer). Varias marcas pueden formar un
             conjunto que el flujo ve como una sola. Las agrupaciones las mantiene el administrador; las marcas, planificación.

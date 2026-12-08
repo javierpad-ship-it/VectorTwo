@@ -3,7 +3,7 @@ import { NAV_SECTIONS, esActivo, hrefDe, puedeVerRuta } from "@/lib/nav";
 
 const links = NAV_SECTIONS.flatMap((s) => s.links);
 const curvas = links.find((l) => l.label === "Curvas de estacionalidad")!;
-const crecimiento = links.find((l) => l.label === "Crecimiento por GM")!;
+const crecimiento = links.find((l) => l.label === "Crecimiento por género y mundo")!;
 const RUTA = "/planificacion/curvas-estacionalidad";
 
 describe("menú: Crecimiento por GM", () => {

@@ -6,6 +6,7 @@ import { leerArchivoTabular, type TablaLeida } from "@/lib/arbol/leer-archivo";
 import { MAX_FILAS_IMPORTAR_AGRUPADORES } from "@/lib/compras/agrupadores/tipos";
 import type { ReporteImportacionAgrupadoresApi } from "@/lib/compras/agrupadores/tipos-api";
 import { importarAgrupadores } from "@/lib/compras/agrupadores/use-agrupadores";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { formatearNumero, mensajeError } from "@/lib/formato";
 import { detectarMapeo, firmaImportacion, mapeoCompleto, mapeoVacio } from "@/components/importador/mapeo";
 import type { ArchivoImportacion, Mapeo, ModoImportacion } from "@/components/importador/tipos";
@@ -20,7 +21,8 @@ export function textoErrorImportarAgrupadores(e: unknown): string {
  * Flujo de cuatro pasos (archivo → mapeo → previsualizar → aplicar) del importador de agrupadores (ficha 08b §3.11). Es hermano de
  * `useImportador` y de `useImportarCompras`: el endpoint recibe además `archivo_nombre` y un número de `fila` por fila (la fila de la hoja:
  * la cabecera es la 1), que el hook compartido no manda; el importador compartido no se modifica. Las filas totalmente vacías no se envían.
- * Aplicar solo se habilita con una previsualización vigente (mismo archivo, hoja y mapeo) y pide un `confirm`. Si alguien creó una de las
+ * Aplicar solo se habilita con una previsualización vigente (mismo archivo, hoja y mapeo) y pide confirmación con el diálogo del kit
+ * (`useConfirmar`; la pantalla pinta `dialogoConfirmar`). Si alguien creó una de las
  * claves entre previsualizar y aplicar (`409 vuelve_a_previsualizar`), la previsualización se descarta para obligar a repetirla.
  */
 export function useImportarAgrupadores({ alAplicar }: { alAplicar?: (r: ReporteImportacionAgrupadoresApi) => void } = {}) {
@@ -32,6 +34,7 @@ export function useImportarAgrupadores({ alAplicar }: { alAplicar?: (r: ReporteI
   const [enviando, setEnviando] = useState<ModoImportacion | null>(null);
   const [previa, setPrevia] = useState<{ firma: string; reporte: ReporteImportacionAgrupadoresApi } | null>(null);
   const [final, setFinal] = useState<ReporteImportacionAgrupadoresApi | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const completo = mapeoCompleto(mapeo, CAMPOS_AGRUPADORES);
   const firmaActual = firmaImportacion(archivo, mapeo);
@@ -80,7 +83,7 @@ export function useImportarAgrupadores({ alAplicar }: { alAplicar?: (r: ReporteI
     if (!archivo || !completo) return;
     if (modo === "aplicar") {
       if (!previaVigente) return;
-      if (!confirm(confirmarAplicarAgrupadores(archivo.nombre, previaVigente.reporte))) return;
+      if (!(await confirmar({ titulo: "Aplicar la importación", mensaje: confirmarAplicarAgrupadores(archivo.nombre, previaVigente.reporte), confirmar: "Aplicar", peligro: false }))) return;
     }
     setEnviando(modo);
     setError(null);
@@ -102,5 +105,5 @@ export function useImportarAgrupadores({ alAplicar }: { alAplicar?: (r: ReporteI
     }
   }
 
-  return { archivo, leyendo, mapeo, setMapeo, error, setError, enviando, previa, previaVigente, final, mapeoCompleto: completo, elegirArchivo, cambiarHoja, enviar };
+  return { archivo, leyendo, mapeo, setMapeo, error, setError, enviando, previa, previaVigente, final, mapeoCompleto: completo, elegirArchivo, cambiarHoja, enviar, dialogoConfirmar };
 }

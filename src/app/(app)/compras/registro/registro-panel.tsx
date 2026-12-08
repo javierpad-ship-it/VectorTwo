@@ -15,6 +15,7 @@ import { useHuecos } from "@/lib/flujo/use-flujo";
 import { plural } from "@/lib/formato";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { BarraViajeActiva } from "@/components/compras/agrupadores/barra-viaje-activo";
 import { DialogoAsignar } from "@/components/compras/agrupadores/dialogo-asignar";
 import { mensajeDeMovimiento } from "@/components/compras/agrupadores/detalle-embarque";
@@ -65,6 +66,9 @@ type Dialogo =
   | null;
 type Mensaje = { tono: "exito" | "info" | "alerta"; texto: string; avisos?: string[] };
 
+/** Compras que se pintan de una vez; «Mostrar más» suma otras tantas (informe de UX, M10). La API devuelve la lista entera. */
+const PAGINA = 60;
+
 const textoAvisos = (avisos: readonly AvisoDetalleApi[]) => avisos.map((a) => textoAvisoDetalle(a, ETIQUETA_AVISO_AGRUPADOR));
 
 /**
@@ -111,6 +115,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   // La cabecera de Huecos trae el último mes publicado y el resumen «Por confirmar» oficial (con el respaldo del inventario).
   const cabecera = useHuecos(1);
   const accion = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   // Catálogos del formulario de compra (08g): en «Nueva compra» y en el detalle de una compra que se puede editar.
   const captura = useCatalogoCaptura({ activo: parametros.nueva || (parametros.compra !== null && (detalle.datos?.puede.editar ?? false)), esPlanner: puedeEscribir });
 
@@ -119,6 +124,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   const [dialogo, setDialogo] = useState<Dialogo>(null);
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   const [exportando, setExportando] = useState(false);
+  const [paginado, setPaginado] = useState<{ clave: string; limite: number }>({ clave: "", limite: PAGINA });
 
   const irA = (siguiente: ParametrosCompras, modo: "push" | "replace") => {
     const q = consultaCompras(siguiente);
@@ -134,6 +140,9 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
 
   // Texto libre, estados (si se eligen varios) y orden por columna se aplican aquí: la API devuelve la lista entera, sin paginar.
   const visibles = comprasVisibles(compras.datos, parametros);
+  // Cambiar un filtro, el orden o el viaje activo vuelve a la primera tanda; abrir una compra y volver, no.
+  const claveLista = `${consultaCompras({ ...parametros, compra: null })}|${activo.valor ?? ""}`;
+  const limite = paginado.clave === claveLista ? paginado.limite : PAGINA;
   const verMasColumnas = mostrarMasColumnas(parametros);
   const datosFlujo = cabecera.datos?.datos ?? null;
   const errorCarga = compras.error ?? detalle.error ?? proveedores.error ?? cabecera.error ?? arbol.error ?? marcas.error ?? viajes.error ?? opcionesAgrupadores.error ?? captura.error;
@@ -147,6 +156,10 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
     arbol.setError(null);
     marcas.setError(null);
     captura.limpiarError();
+  };
+  const reintentar = () => {
+    limpiarErrores();
+    void Promise.all([recargarTodo(), proveedores.recargar(), arbol.recargar(), marcas.recargar(), viajes.recargar(), opcionesAgrupadores.recargar(), captura.recargar()]);
   };
 
   const nodos = useMemo(() => nodosDeArbol(arbol.arbol), [arbol.arbol]);
@@ -173,7 +186,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
 
   async function quitar(compra: CompraApi, linea: LineaCompraApi, numero: number, r: RecepcionLineaApi) {
     setMensaje(null);
-    if (!confirm(textoConfirmarQuitar(compra, numero, r))) return;
+    if (!(await confirmar({ titulo: "Quitar el ingreso", mensaje: textoConfirmarQuitar(compra, numero, r), confirmar: "Quitar ingreso", peligro: true }))) return;
     const res = await accion.ejecutar(() => quitarIngreso(compra.id, r.id, compra.revision));
     if (!res.ok) {
       if (res.error.codigo === "compra_cambio") await recargarTodo();
@@ -208,7 +221,11 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
     const listo = captura.listo && viajeActivoListo && (opcionesAgrupadores.datos !== null || opcionesAgrupadores.error !== null);
     return (
       <div className="space-y-5">
-        {errorCarga && <Alert onCerrar={limpiarErrores}>{errorCarga}</Alert>}
+        {errorCarga && (
+          <Alert onCerrar={limpiarErrores} onReintentar={reintentar}>
+            {errorCarga}
+          </Alert>
+        )}
         {!listo ? (
           !errorCarga && <p className="py-10 text-center text-sm text-tinta-suave">Cargando…</p>
         ) : (
@@ -262,7 +279,11 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
           ← Volver a la lista
         </Link>
         {mensaje && <AlertaMensaje mensaje={mensaje} onCerrar={() => setMensaje(null)} />}
-        {errorCarga && <Alert onCerrar={limpiarErrores}>{errorCarga}</Alert>}
+        {errorCarga && (
+          <Alert onCerrar={limpiarErrores} onReintentar={reintentar}>
+            {errorCarga}
+          </Alert>
+        )}
         {accion.error && <Alert onCerrar={accion.limpiar}>{accion.error.mensaje}</Alert>}
         {detalle.cargando && !compraAbierta && <p className="py-8 text-center text-sm text-tinta-suave">Cargando la compra…</p>}
         {compraAbierta && (
@@ -396,6 +417,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             }}
           />
         )}
+        {dialogoConfirmar}
       </div>
     );
   }
@@ -405,7 +427,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
-          <h1 className="text-2xl font-semibold">Compras</h1>
+          <h1 className="text-2xl font-semibold">Registro de compras</h1>
           <p className="mt-1 text-sm text-tinta-suave">
             Las compras registradas, con su cronograma de entregas, los ingresos que alguien confirmó y su historial. Cuando una entrega llega, confirma su ingreso para que el flujo deje de
             esperarla. El costo de las compras es visible para todos.
@@ -433,7 +455,11 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
       </div>
 
       {mensaje && <AlertaMensaje mensaje={mensaje} onCerrar={() => setMensaje(null)} />}
-      {errorCarga && <Alert onCerrar={limpiarErrores}>{errorCarga}</Alert>}
+      {errorCarga && (
+        <Alert onCerrar={limpiarErrores} onReintentar={reintentar}>
+          {errorCarga}
+        </Alert>
+      )}
       {accion.error && <Alert onCerrar={accion.limpiar}>{accion.error.mensaje}</Alert>}
 
       <BarraViajeActiva
@@ -492,7 +518,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
       </div>
 
       <ListaCompras
-        compras={visibles}
+        compras={visibles.slice(0, limite)}
         enlace={(c) => href({ compra: c.id })}
         cargando={(compras.cargando || !viajeActivoListo) && compras.datos.length === 0}
         vacio={textoVacio}
@@ -501,6 +527,13 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
         onOrdenar={(clave) => cambiar({ orden: siguienteOrdenCompras(parametros.orden, clave) })}
         masColumnas={verMasColumnas}
       />
+      {visibles.length > limite && (
+        <div className="flex justify-center">
+          <Button variante="secundario" onClick={() => setPaginado({ clave: claveLista, limite: limite + PAGINA })}>
+            Mostrar más ({visibles.length - limite} restantes)
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

@@ -30,7 +30,7 @@ const MODULOS: Modulo[] = [
     estado: "listo",
     href: "/maestros/responsables",
   },
-  { id: "M2", nombre: "Agrupaciones y marcas", detalle: "Agrupaciones de marca administrables y marcas con tratamiento especial.", estado: "listo", href: "/maestros/marcas" },
+  { id: "M2", nombre: "Marcas y agrupaciones", detalle: "Agrupaciones de marca administrables y marcas con tratamiento especial.", estado: "listo", href: "/maestros/marcas" },
   {
     id: "M3",
     nombre: "Agrupaciones de estacionalidad",

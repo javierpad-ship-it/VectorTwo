@@ -5,16 +5,30 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Chips, type ChipItem } from "@/components/ui/chips";
 import { DataTable, type Columna } from "@/components/ui/data-table";
-import { imi, unidades } from "./formato";
+import { unidades } from "./formato";
 import { EncabezadoPosibles } from "./posibles";
-import { ETIQUETA_NIVEL_GRUPO, NIVELES_GRUPO, totalesPorGrupo, type FilaDeLista, type GrupoTotales, type NivelGrupo } from "./vista-flujo";
+import { CifraImi } from "./senal";
+import {
+  ETIQUETA_NIVEL_GRUPO,
+  NIVELES_GRUPO,
+  ORDEN_GRUPOS_INICIAL,
+  ordenarGrupos,
+  siguienteOrden,
+  totalesPorGrupo,
+  type ClaveOrdenGrupo,
+  type FilaDeLista,
+  type GrupoTotales,
+  type NivelGrupo,
+  type OrdenGrupos,
+} from "./vista-flujo";
 
 /** Grupos que se pintan de una vez en «Por línea», que puede tener un centenar. */
 const PAGINA = 12;
 
 /**
  * Totales por género, mundo o línea (ficha 08 §4.3) de las filas que la lista trae con los filtros del servidor. No pide nada más a la
- * API: suma el resumen de cada fila. Dentro de `DataTable`, que desplaza en horizontal en el celular.
+ * API: suma el resumen de cada fila. Dentro de `DataTable`, que desplaza en horizontal en el celular, con la columna Grupo fija; todas las
+ * columnas se ordenan con un clic en su encabezado (informe de UX, M3).
  */
 export function TotalesGrupo({
   filas,
@@ -33,7 +47,8 @@ export function TotalesGrupo({
 }) {
   const [nivel, setNivel] = useState<NivelGrupo>("genero");
   const [limite, setLimite] = useState<{ nivel: NivelGrupo; n: number }>({ nivel: "genero", n: PAGINA });
-  const grupos = totalesPorGrupo(filas, nivel);
+  const [orden, setOrden] = useState<OrdenGrupos>(ORDEN_GRUPOS_INICIAL);
+  const grupos = ordenarGrupos(totalesPorGrupo(filas, nivel), orden);
   const n = limite.nivel === nivel ? limite.n : PAGINA;
   const items: ChipItem<NivelGrupo>[] = NIVELES_GRUPO.map((id) => ({ id, label: ETIQUETA_NIVEL_GRUPO[id] }));
 
@@ -41,6 +56,8 @@ export function TotalesGrupo({
     {
       clave: "grupo",
       titulo: "Grupo",
+      ordenable: true,
+      fija: true,
       render: (g) =>
         onElegir && g.grupoLlegadas ? (
           <button
@@ -56,10 +73,12 @@ export function TotalesGrupo({
           <span className="block min-w-40 font-medium">{g.nombre}</span>
         ),
     },
-    { clave: "filas", titulo: "Filas", className: "text-right", render: (g) => <span className="font-mono tabular-nums">{unidades(g.filas)}</span> },
+    { clave: "filas", titulo: "Filas", ordenable: true, className: "text-right", render: (g) => <span className="font-mono tabular-nums">{unidades(g.filas)}</span> },
     {
       clave: "stock",
       titulo: "Stock cadena",
+      unidad: "u",
+      ordenable: true,
       className: "text-right",
       render: (g) => (
         <span className="inline-flex flex-col items-end leading-tight">
@@ -71,26 +90,28 @@ export function TotalesGrupo({
     {
       clave: "imi",
       titulo: "IMI",
+      unidad: "meses",
+      ordenable: true,
       className: "text-right",
-      render: (g) => {
-        const fuera = g.imi !== null && (g.imi < rango.imi_min || g.imi > rango.imi_max);
-        return <span className={`font-mono tabular-nums ${fuera ? "font-semibold text-alerta" : ""}`}>{imi(g.imi)}</span>;
-      },
+      render: (g) => <CifraImi valor={g.imi} min={rango.imi_min} max={rango.imi_max} />,
     },
-    { clave: "saldo", titulo: `Saldo ${meses} m`, className: "text-right", render: (g) => <span className="font-mono tabular-nums">{unidades(g.saldo)}</span> },
-    { clave: "camino", titulo: "En camino", className: "text-right", render: (g) => <span className="font-mono tabular-nums">{unidades(g.enCamino)}</span> },
+    { clave: "saldo", titulo: "Saldo por comprar", unidad: `u · próx. ${meses} meses`, ordenable: true, className: "text-right", render: (g) => <span className="font-mono tabular-nums">{unidades(g.saldo)}</span> },
+    { clave: "camino", titulo: "En camino", unidad: "u", ordenable: true, className: "text-right", render: (g) => <span className="font-mono tabular-nums">{unidades(g.enCamino)}</span> },
     {
       clave: "posibles",
       titulo: "Posibles",
       encabezado: <EncabezadoPosibles />,
+      unidad: "u",
       className: "text-right",
       render: (g) => <span className="font-mono tabular-nums text-tinta-suave">{g.posibles > 0 ? unidades(g.posibles) : "—"}</span>,
     },
-    { clave: "falta", titulo: "En falta", className: "text-right", render: (g) => <span className={`font-mono tabular-nums ${g.enFalta > 0 ? "text-alerta" : "text-tinta-suave"}`}>{g.enFalta}</span> },
-    { clave: "exceso", titulo: "En exceso", className: "text-right", render: (g) => <span className={`font-mono tabular-nums ${g.enExceso > 0 ? "text-marca-oscura" : "text-tinta-suave"}`}>{g.enExceso}</span> },
+    { clave: "falta", titulo: "En falta", unidad: "filas", ordenable: true, className: "text-right", render: (g) => <span className={`font-mono tabular-nums ${g.enFalta > 0 ? "text-alerta" : "text-tinta-suave"}`}>{g.enFalta}</span> },
+    { clave: "exceso", titulo: "En exceso", unidad: "filas", ordenable: true, className: "text-right", render: (g) => <span className={`font-mono tabular-nums ${g.enExceso > 0 ? "text-marca-oscura" : "text-tinta-suave"}`}>{g.enExceso}</span> },
     {
       clave: "confirmar",
       titulo: "Por confirmar",
+      unidad: "u",
+      ordenable: true,
       className: "text-right",
       render: (g) => (g.porConfirmar > 0 ? <span className="font-mono tabular-nums text-alerta">{unidades(g.porConfirmar)}</span> : <span className="text-tinta-suave">—</span>),
     },
@@ -108,6 +129,9 @@ export function TotalesGrupo({
           filas={grupos.slice(0, n)}
           claveFila={(g) => g.clave}
           vacio="No hay filas para totalizar."
+          etiqueta="Totales por grupo"
+          ordenActual={orden}
+          onOrdenar={(c) => setOrden((o) => siguienteOrden(o, c as ClaveOrdenGrupo))}
           filaActual={(g) => elegido !== null && g.grupoLlegadas === elegido}
           claseFila={(g) => (elegido !== null && g.grupoLlegadas === elegido ? "bg-marca-suave/60" : undefined)}
         />

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -23,6 +24,16 @@ export function Sidebar({
   const enDetalleGm = params.has("gm");
   const secciones = seccionesVisibles(perfil.rol);
 
+  // Con el menú abierto en el celular, Esc lo cierra (como el fondo oscuro).
+  useEffect(() => {
+    if (!abierto) return;
+    const alPulsar = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCerrar();
+    };
+    document.addEventListener("keydown", alPulsar);
+    return () => document.removeEventListener("keydown", alPulsar);
+  }, [abierto, onCerrar]);
+
   return (
     <>
       {abierto && (
@@ -34,8 +45,10 @@ export function Sidebar({
         />
       )}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-borde bg-superficie transition-transform lg:static lg:translate-x-0 ${
-          abierto ? "translate-x-0" : "-translate-x-full"
+        // Cerrado en el celular, además de salir de la vista queda `invisible`: el teclado y el lector de pantalla no entran en un menú que no se ve.
+        // `visibility` se anima con el desplazamiento, así que el menú desaparece al terminar de salir. En escritorio (`lg:`) siempre está visible.
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-borde bg-superficie transition-[translate,visibility] lg:visible lg:static lg:translate-x-0 ${
+          abierto ? "visible translate-x-0" : "invisible -translate-x-full"
         }`}
       >
         <div className="flex h-14 items-center border-b border-borde px-4">
@@ -51,7 +64,7 @@ export function Sidebar({
           </Link>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4">
+        <nav aria-label="Menú principal" className="flex-1 overflow-y-auto px-3 py-4">
           {secciones.map((s) => (
             <div key={s.title} className="mb-5">
               <div className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-tinta-suave">
@@ -78,7 +91,9 @@ export function Sidebar({
                       <Link
                         href={hrefDe(l)}
                         onClick={onCerrar}
-                        className={`block rounded-md px-2 py-1.5 text-sm transition-colors ${
+                        title={l.ayuda}
+                        aria-current={activo ? "page" : undefined}
+                        className={`flex items-center rounded-md px-2 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-marca tactil:min-h-11 ${
                           activo
                             ? "bg-marca-suave font-medium text-marca-oscura"
                             : "text-tinta hover:bg-neutro-suave"

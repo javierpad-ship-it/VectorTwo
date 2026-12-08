@@ -43,7 +43,7 @@ export function DestinoModalidadDialogo({ marcas, onElegir }: { marcas: readonly
         </p>
         <p>
           <span className="font-medium">Mixta:</span> esos GML son sus compras específicas (entran directo al flujo del GML) y el resto de su venta sigue yendo al flujo al barrer, con el reparto
-          estadístico de Marcas al barrer por GML.
+          estadístico de Marcas al barrer por línea.
         </p>
         <p className="text-xs text-tinta-suave">
           Se aplica a {marcas.length === 1 ? "esta marca" : "todas las marcas de la lista"}. Su reparto vigente, si lo tiene, quedará obsoleto (configuración cambiada) y las proyecciones de M7 en trabajo quedarán

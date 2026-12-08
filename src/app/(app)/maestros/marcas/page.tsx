@@ -4,7 +4,7 @@ import { puedeEditarMaestros } from "@/lib/auth/roles";
 import { MarcasPanel } from "./marcas-panel";
 import { esPestanaMarcas } from "./pestanas";
 
-export const metadata = { title: "Agrupaciones y marcas" };
+export const metadata = { title: "Marcas y agrupaciones" };
 
 type Parametro = string | string[] | undefined;
 

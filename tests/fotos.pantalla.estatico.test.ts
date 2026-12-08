@@ -73,9 +73,14 @@ describe("estructura", () => {
     expect(quitar).toMatch(/<DialogoConfirmar[\s\S]*¿Quitar esta foto\? Quedará registrado que la quitaste\./);
     expect(quitar).not.toMatch(/\bconfirm\(/);
     const d = fuente("src/components/proveedores/detalle-proveedor.tsx");
-    expect(d).toMatch(/confirm\(aviso\)/);
-    expect(d).toMatch(/confirm\(`¿Eliminar «\$\{ficha\.nombre\}»\?/);
-    expect(fuente("src/components/proveedores/formulario-proveedor.tsx")).toContain("confirm(");
+    // Desactivar, eliminar y recargar la ficha, también con el diálogo del kit (`useConfirmar`, informe UX · A7).
+    expect(d).toMatch(/await confirmar\(\{[^]*?mensaje: aviso,/);
+    expect(d).toMatch(/mensaje: `¿Eliminar «\$\{ficha\.nombre\}»\?/);
+    expect(d).toContain("{dialogoConfirmar}");
+    expect(d).not.toMatch(/(?<![\w.])confirm\(/);
+    const formulario = fuente("src/components/proveedores/formulario-proveedor.tsx");
+    expect(formulario).toMatch(/await confirmar\(\{[^]*?titulo: "Recargar la ficha"/);
+    expect(formulario).toContain("{dialogoConfirmar}");
   });
 
   it("los errores de la API se muestran con Alert, nunca se tragan", () => {

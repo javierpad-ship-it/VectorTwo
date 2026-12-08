@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs } from "@/components/ui/tabs";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { fechaHora } from "@/components/compras/formato";
 import { useAccion, useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
 import { api } from "@/lib/api-client";
@@ -37,12 +38,13 @@ export function DetalleProveedor({
 }) {
   const lectura = useLectura<ProveedorDetalleApi>(`/api/compras/proveedores/${id}`);
   const accion = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const [pestana, setPestana] = useState<PestanaProveedor>("ficha");
   const p = lectura.datos;
 
   async function alternarActivo(ficha: ProveedorDetalleApi) {
     const aviso = ficha.activo ? `¿Desactivar «${ficha.nombre}»? Dejará de salir en el autocompletado; sus compras y su historial se conservan.` : `¿Reactivar «${ficha.nombre}»?`;
-    if (!confirm(aviso)) return;
+    if (!(await confirmar({ titulo: `${ficha.activo ? "Desactivar" : "Reactivar"} proveedor`, mensaje: aviso, confirmar: ficha.activo ? "Desactivar" : "Reactivar", peligro: ficha.activo }))) return;
     const r = await accion.ejecutar(() => api.post<ProveedorFichaApi>(`/api/compras/proveedores/${ficha.id}/activo`, { activo: !ficha.activo }));
     if (!r.ok) return;
     await lectura.recargar();
@@ -50,7 +52,14 @@ export function DetalleProveedor({
   }
 
   async function eliminar(ficha: ProveedorDetalleApi) {
-    if (!confirm(`¿Eliminar «${ficha.nombre}»? Si tiene compras no se borra: queda desactivado. Los datos del proveedor y sus contactos no se pueden recuperar.`)) return;
+    if (
+      !(await confirmar({
+        titulo: "Eliminar proveedor",
+        mensaje: `¿Eliminar «${ficha.nombre}»? Si tiene compras no se borra: queda desactivado. Los datos del proveedor y sus contactos no se pueden recuperar.`,
+        confirmar: "Eliminar",
+      }))
+    )
+      return;
     const r = await accion.ejecutar(() => api.delete<RespuestaEliminarProveedorApi>(`/api/compras/proveedores/${ficha.id}`));
     if (!r.ok) return;
     if (r.valor.accion === "borrado") {
@@ -121,6 +130,7 @@ export function DetalleProveedor({
           {pestana === "ficha" ? <FichaProveedor p={p} /> : <HistorialProveedor key={`${p.revision}-${p.activo}`} proveedorId={p.id} />}
         </>
       )}
+      {dialogoConfirmar}
     </div>
   );
 }

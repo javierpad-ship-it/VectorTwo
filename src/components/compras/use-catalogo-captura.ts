@@ -52,6 +52,8 @@ export function useCatalogoCaptura({ activo, esPlanner }: { activo: boolean; esP
     tiendas.setError(null);
     proveedores.setError(null);
   };
+  /** «Reintentar» tras un error de carga: vuelve a pedir los catálogos (sin esto, «Nueva compra» se queda en «Cargando…»). */
+  const recargar = () => Promise.all([arbol.recargar(), marcas.recargar(), agrupaciones.recargar(), tiendas.recargar(), proveedores.recargar(), repartos.recargar()]);
   const listo = activo && arbol.datos !== null && marcas.datos !== null && agrupaciones.datos !== null && tiendas.datos !== null && proveedores.datos !== null;
-  return { catalogo, proveedores: listaProveedores, recargarProveedores: proveedores.recargar, error, limpiarError, listo };
+  return { catalogo, proveedores: listaProveedores, recargarProveedores: proveedores.recargar, recargar, error, limpiarError, listo };
 }

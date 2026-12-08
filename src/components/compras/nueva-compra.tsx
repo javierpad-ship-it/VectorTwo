@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DialogoConfirmar } from "@/components/ui/dialogo-confirmar";
 import { EmptyState } from "@/components/ui/empty-state";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import type { OpcionViajeApi } from "@/lib/compras/agrupadores/tipos-api";
 import type { LineaCapturaCuerpo } from "@/lib/compras/esquemas";
 import { MAX_LINEAS_COMPRA } from "@/lib/compras/tipos";
@@ -50,6 +51,7 @@ export function NuevaCompra({
   onSalir: () => void;
 }) {
   const accion = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const [cabecera, setCabecera] = useState<BorradorCabecera>(() => cabeceraVacia(hoy, viajeInicial));
   const [lineas, setLineas] = useState<LineaLista[]>([]);
   /** El formulario abierto: `indice` de la línea que se edita, o `null` para una nueva. */
@@ -93,8 +95,8 @@ export function NuevaCompra({
     }
   }
 
-  function quitar(i: number) {
-    if (!confirm(`¿Quitar la línea ${i + 1} de esta compra nueva? Todavía no se guardó.`)) return;
+  async function quitar(i: number) {
+    if (!(await confirmar({ titulo: "Quitar línea", mensaje: `¿Quitar la línea ${i + 1} de esta compra nueva? Todavía no se guardó.`, confirmar: "Quitar línea" }))) return;
     setLineas((ls) => ls.filter((_, j) => j !== i));
     setLineaConError(null);
     accion.limpiar();
@@ -153,7 +155,7 @@ export function NuevaCompra({
                       <Button variante="secundario" tamano="sm" onClick={() => setDialogo({ indice: i })} disabled={accion.ocupado}>
                         Editar
                       </Button>
-                      <Button variante="peligro" tamano="sm" onClick={() => quitar(i)} disabled={accion.ocupado}>
+                      <Button variante="peligro" tamano="sm" onClick={() => void quitar(i)} disabled={accion.ocupado}>
                         Quitar
                       </Button>
                     </div>
@@ -216,6 +218,7 @@ export function NuevaCompra({
           }}
         />
       )}
+      {dialogoConfirmar}
     </div>
   );
 }
