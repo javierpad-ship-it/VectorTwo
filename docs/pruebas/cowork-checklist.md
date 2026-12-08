@@ -795,7 +795,7 @@ Además, en cada paso de AD: la versión del pie del menú es **0.26.0 · M0 b**
 
 ## AE (primera parte). Llegadas del Flujo (hito de `0.26.1 · M8 h1`, T3b adelantada de la ficha `docs/modulos/08h-etapas-de-compra.md`, §4.5 y la nota «T3b construida»)
 
-Contexto: debajo de los totales de Compras › Flujo hay una sección «Llegadas de …» con una fila por cada llegada de mercadería del grupo: marca, proveedor, fecha de llegada, estado, unidades, compra y embarque. Mientras no existan las etapas de compra, «posible» es una compra en borrador: se ve aparte, en gris, y no suma. El resto de la sección AE (las etapas, la migración `0054`) se agrega cuando cierren T1 a T3 de 08h.
+Contexto: debajo de los totales de Compras › Flujo hay una sección «Llegadas de …» con una fila por cada llegada de mercadería del grupo: marca, proveedor, fecha de llegada, estado, unidades, compra y embarque. Mientras no existan las etapas de compra, «posible» es una compra en borrador: se ve aparte, en gris, y no suma. El resto de la sección AE (las etapas, la migración `0054` y la aprobación de SA por correo) está en «AE (segunda parte)», más abajo.
 
 **Solo lectura**, salvo el paso 9, que es opcional y está marcado **(escribe)**.
 
@@ -823,6 +823,61 @@ Contexto: debajo de los totales de Compras › Flujo hay una sección «Llegadas
 13. **Mesa sin láminas.** Planificación → Mesa de decisión, en un grupo sin láminas: en vez de quedar en blanco, explica que faltan y ofrece ir a la pestaña Láminas (con el admin, «Créalas una sola vez con «Crear láminas desde Vector2»…»; con el planner, que un admin tiene que crearlas).
 
 Además, en cada paso: la versión del pie del menú es **0.26.1 · M8 h1** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** que la sección es el «detalle del GML» que pidió, que el estado de cada llegada es el correcto y que basta con que el comprador vea solo sus GM en estas tablas (pregunta 14 de 08h).
+
+## AE (segunda parte). Etapas de la compra y aprobación de SA por correo (hito de `0.28.0 · M8 h`, ficha `docs/modulos/08h-etapas-de-compra.md`, §6, §12.8 y la nota «T1 a T3 y el agregado §12 construidos»)
+
+Contexto: una compra pasa por Negociación → Propuesta → Aprobación JPA → Aprobación SA → OC emitida, y antes de la OC se puede desestimar. Solo la OC emitida suma en el Flujo y en «Por recibir». JPA aprueba en Vector2; SA es un **externo sin usuario** que aprueba por correo, y alguien del equipo (nunca el comprador) anota su respuesta. El envío automático del correo se publica **apagado**.
+
+**Escribe en producción.** Todas las compras se crean con la nota `PRUEBA 08h` y se desestiman al terminar. Para SA se usa primero un **externo de prueba** con un buzón propio de prueba, no el de Samuel.
+
+**Prerrequisitos.**
+1. La `0054` aplicada en Vector2 y registrada en `migraciones_aplicadas`, y la `0.28.0 · M8 h` publicada enseguida.
+2. Antes de aplicar, anotar cuántas compras cuentan en Flujo y en «Por recibir», cuántos borradores y cuántas confirmadas hay, y la fecha de «Último cambio» de dos o tres compras.
+3. Usuarios: admin A (quien hará de JPA, J1), comprador C1 y C2, planner P y gerente de compras G.
+
+**Migración.**
+1. Las cifras del Flujo y de «Por recibir» son las mismas que antes. Los borradores aparecen como Negociación y las confirmadas como OC emitida con el sello «Sin aprobación». «Último cambio» muestra la misma fecha que antes (no la de hoy).
+2. La mesa de decisión muestra el mismo «estimado» que antes.
+
+**Aprobadores.**
+3. (escribe) Como A, en Administración → «Aprobadores de compras», designar a J1 como JPA por su usuario. En la tarjeta SA, agregar un **SA externo de prueba** con nombre y un correo de prueba propio. Probar a agregar el correo de un usuario existente: responde «Ese correo es de un usuario de Vector2». La pantalla dice «Envío automático: apagado».
+4. Como G: la misma pantalla sin botones y sin correos. Como P: la entrada no aparece en el menú.
+
+**Etapas.**
+5. (escribe) Como C1: crear una compra (nace en Negociación); no se guarda sin llegada esperada en cada línea. Editarla y «Enviar a aprobación» (Propuesta). Ya no puede editar líneas; sí asignarla a un embarque y subir una foto.
+6. Como C2: no puede enviar a aprobación ni desestimar la compra de C1, ni emitir OC.
+7. Como J1: ve en Inicio «Tienes 1 compra esperando tu aprobación como JPA» y el chip «Por aprobar por mí (1)».
+8. (escribe) **Diálogo tras aprobar.** J1 aprueba como JPA. El aviso dice que el envío automático está apagado y **se abre solo el diálogo «Enviar a SA»**, sin abrir el programa de correo. «Aprobar como SA» no le aparece a J1.
+9. En el diálogo: Para es el externo de prueba; **Copia, C1 y J1**; la vista previa HTML y la pestaña «Texto» traen proveedor, comprador, «Aprobó JPA», total, llegada esperada, detalle por línea y la frase «Responde OK para aprobar, o indica qué cambiar». Con una compra de una línea, «Abrir en mi correo» abre el correo completo; con tres o más, abre «Pega aquí…» y Ctrl+V pega el texto completo.
+10. (escribe) Enviar el correo desde el propio buzón y responder «Sí, registrar envío». La lista muestra «Correo a SA: enviado hace 0 días».
+11. Como C1: no ve los botones de SA. En la lista ve «Correo a SA: …».
+12. (escribe) **Registrar la respuesta.** J1, que aprobó JPA, usa «Registrar aprobación de SA (por correo)…» con la fecha y hora de la respuesta y una nota. La compra queda en Aprobación SA y la línea de pasos dice «{externo} (por correo) · registró J1». Sin nota, o con una hora futura, no deja registrar.
+13. En otra compra que J1 aprobó como JPA, «Aprobar en sustitución…» como SA responde que la aprobación de SA tiene que darla otra persona.
+14. (escribe) **Devolver.** En una segunda compra en Aprobación JPA, P usa «Registrar devolución de SA (por correo)…» con lo que SA pidió cambiar: vuelve a Negociación y C1 ve el motivo en la línea de pasos. C1 corrige y la reenvía; J1 aprueba otra vez y el diálogo vuelve a abrirse.
+15. Como P: Inicio dice «N compras esperan la respuesta de SA por correo…».
+16. (escribe) **Emitir OC.** Como P (o G): «Emitir OC» pide el número de OC y, si excede el tope, la justificación. Tras emitir, la compra aparece en Flujo y en «Por recibir» y la tarjeta del embarque la suma.
+17. (escribe) **Desestimar.** Desde Aprobación JPA, con motivo: queda Desestimada, no se puede mover, sale de «Sin OC emitida» en la tarjeta del embarque y su número de OC queda libre.
+18. (escribe) **Mover la llegada.** En una compra en Aprobación JPA, «Mover llegada esperada…» lleva una entrega suelta a un mes posterior al último publicado: la etapa no cambia y el historial dice el motivo. Una entrega entera en un embarque no se ofrece.
+19. Si J1 fuera comprador (o con otro comprador designado JPA de prueba): en una compra ajena en Propuesta ve «Aprobar como JPA» y «Devolver», y no «Desestimar».
+
+**Carga inicial e importador.**
+20. Como P o G, la casilla «Carga inicial» no aparece en Importar. Como A, sin motivo no deja importar; con motivo, una compra de prueba entra como OC emitida con «Sin aprobación» y el motivo en su historial.
+21. Importar un archivo que agrega una línea a una compra con OC emitida: la vista previa la omite con «Agrégala desde el detalle de la compra, con motivo».
+
+**Flujo y Excel.**
+22. La compra de prueba en Negociación aparece en «Posibles» de su fila y en la tabla de llegadas, sin cambiar el stock proyectado, el IMI ni «En camino». Tras emitir la OC pasa a firme y entonces sí cambian. Encender «Desestimadas y canceladas» muestra la desestimada.
+23. Excel de Compras con la etapa y la hoja `ETAPAS`, que trae `POR_CORREO`, `APROBADOR` y `RESPUESTA_AT`.
+
+**Después de configurar el envío** (Javier, en el panel de Resend y en Railway: dominio verificado, rastreo de clics y aperturas apagado; `RESEND_API_KEY` solo en Railway, `CORREO_REMITENTE`, `URL_PUBLICA` con `https://` y, al final, `CORREO_ENVIO=resend`).
+24. Administración dice «Envío automático: encendido».
+25. (escribe) J1 aprueba como JPA otra compra de prueba: el aviso dice «Se envió el correo a SA…» y no se abre ningún diálogo. El correo llega al buzón de prueba en HTML, con copia a C1 y a J1, «Responder a» J1 y **sin enlaces reescritos** por el servicio. El historial dice «Correo a SA enviado al aprobar JPA…».
+26. (escribe) «Reenviar a SA…» → «Enviar ahora» lo vuelve a enviar. Un segundo intento antes de 10 minutos dice «Ya se envió hace menos de 10 minutos».
+27. (escribe, opcional y controlado) Con `RESEND_API_KEY` cambiada a una inválida: la aprobación JPA queda igual, el aviso dice que el correo no salió, el diálogo se abre en el respaldo y la lista dice «Correo a SA: falló». Restaurar la clave.
+
+**Cierre.**
+28. (escribe) Quitar al externo de prueba, designar a Samuel como SA externo con su correo real y desestimar las compras de prueba.
+
+Además, en cada paso: la versión del pie del menú es **0.28.0 · M8 h** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** las respuestas de §11 y §12.13 de la ficha (en especial el formato SA-1, quién anota el OK y que la carga inicial quede solo para el admin), y que el camino de las etapas es el que se recorre en Lukers.
 
 ## AG. Tanda 1 de UX: ancho, colores del Flujo, menú, red, confirmaciones y celular (hito de `0.26.2 · UX 1`, informe `docs/ux/informe-ux-2026-12-07.md`, bloque «Estado»)
 

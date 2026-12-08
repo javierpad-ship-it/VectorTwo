@@ -18,6 +18,19 @@
 > - Las canceladas se leen solo a pedido, acotadas a los GML pedidos y al horizonte, y con un tope de 200 compras (las más recientes); la API marca `canceladas_incompletas` si había más, aunque la pantalla aún no lo muestra.
 > - Embarques, paquetes y asignaciones se guardan en caché por la huella del flujo y el marcador de `compra_agrupador_eventos`, para no releerlos al abrir cada sección (riesgo de §8 sobre la lectura del Flujo).
 
+> **T1 a T3 y el agregado §12 construidos (2026-12-08) como `0.28.0 · M8 h`, con la migración `0054` escrita, probada en local y pendiente de aplicar en Vector2** (se aplica en la misma ventana que el código, T5). Commits `49aa0fa`, `d5a5a4c`, `eb2c5f0` y `7811cf8` (etapas) y `a89ab10`, `d775f44`, `cab68f9`, `2977274` y `a1e65d1` (SA por correo). QA y seguridad revisaron las dos partes y sus hallazgos están corregidos. Las decisiones de §10 y §12.9 quedaron registradas con su número (283 a 295 y 298; 363 a 372); las de la construcción son la 380 a la 387. Las preguntas de §11 y §12.13 siguen sin respuesta de Javier: rige la respuesta por defecto. Hito: sección AE (segunda parte) de `docs/pruebas/cowork-checklist.md`. La versión no es la `0.27.0` prevista porque la tomó 07k E1 (decisión 298).
+>
+> **Cambios respecto a la especificación** (decisiones 380 a 387; los menores, en la cabecera de la `0054`, desvíos (a) a (h)):
+> - `compras.sin_aprobacion` es una columna de la compra, además de la marca del historial, para el sello y el filtro de la lista (380).
+> - Emitir OC guarda primero la OC con `editar_oc_compra` y después llama a `confirmar_compra`, que conserva su firma; no es atómico y, si falla tras guardar la OC, el error trae `oc_guardada` (381).
+> - `VERSION_METODO_FLUJO` pasa a 6, no a 5 (el 5 lo tomó la T3b). Al mezclar con 07k, que también usa el 6, pasa a 7.
+> - Anotar el OK de SA no exige un envío registrado en la ronda: la pantalla solo avisa (382).
+> - Quien aprobó JPA puede anotar el OK de SA: riesgo aceptado a pedido de Javier, con la traza de quién registró (383).
+> - `URL_PUBLICA` es obligatoria y `https` para enviar por el servicio; sin ella, el envío cuenta como apagado y el correo va sin enlace (384).
+> - Reserva atómica de cada envío en `compra_correo_sa_intentos` con `reservar_envio_correo_sa`: freno de 10 minutos bajo candado y tope de 5 fallidos por hora (385).
+> - La base también frena externos fuera de SA y correos de usuario (trigger `ET002`), y el límite inferior de la fecha de respuesta es la aprobación JPA de la ronda, no el último «Enviar a aprobación» (386).
+> - Tras aprobar JPA, si el correo no salió solo, se abre el diálogo de envío (387, §12.6 punto 8).
+
 ## 0. Punto de partida (verificado en el árbol el 2026-12-07, HEAD `8975def`, `0.25.0 · M15`; los puntos de la revisión, otra vez en HEAD `2a15634`, `0.25.1 · M8`)
 
 **Pedido de Javier (textual).** «Las compras tienen estados: negociación, propuesta, aprobación JPA, aprobación SA, OC emitida y luego ya las que teníamos con los embarques. También podría ser que en alguno de estos puntos antes de emitir la OC pase a ser desestimada.»
@@ -494,7 +507,9 @@ Con Javier, en producción y con compras de prueba rotuladas «PRUEBA 08h» (des
 4. **T4 · `qa` → `seguridad` (sonnet) → `pruebas` (haiku)**: guardas por rol y por designación, concurrencia de dos aprobaciones, humo, VERDE antes de publicar.
 5. **T5 · ventana de publicación**: aplicar `00H1` en `vector-two` con el MCP, registrar en `migraciones_aplicadas`, publicar el código enseguida, comprobar las cifras del flujo; `documentador` actualiza PLAN §3 y §5, DECISIONES (283 a 298), el checklist (AE) y la ficha 08 §3 («Compra» y sus estados).
 
-## 10. Decisiones propuestas (provisionales; se registran al construir)
+## 10. Decisiones propuestas (registradas el 2026-12-08 con la `0.28.0 · M8 h`)
+
+> Todas conservan su número en `docs/DECISIONES.md`. La 296 y la 297 se registraron antes, con la `0.26.1 · M8 h1`. Cambios al registrar: la 291 sube `VERSION_METODO_FLUJO` a 6 (no a 5); la 298 toma la `0.28.0` (no la `0.27.0`); la 368 tiene el límite de la fecha de la 386. Las de la construcción son la 380 a la 387.
 
 - **283 · Las etapas van en una columna nueva, `compras.etapa`; `estado` no cambia.** *Por qué:* hay más de 50 comparaciones con los valores de `estado` en SQL y TS, el flujo y la mesa leen `estado`, y las cuatro etapas pre-OC se comportan exactamente como un borrador. *Descartado:* ampliar `estado` con los valores nuevos (reescribir y volver a probar todas esas funciones, con el riesgo de que algo deje de contar o cuente de más).
 - **284 · Seis etapas con correspondencia fija a `estado`** (§2.1); «Aprobación JPA» y «Aprobación SA» son hitos alcanzados. La coherencia la garantiza un trigger reemplazable, no un `check`. *Descartado:* `check` de pareja (pide `DROP CONSTRAINT` para ampliar); etapa nula con lectura derivada (dos representaciones de lo mismo).
@@ -513,16 +528,16 @@ Con Javier, en producción y con compras de prueba rotuladas «PRUEBA 08h» (des
 - **297 · En las tablas de llegadas el comprador ve solo las de sus GM; gerente de compras, planner y admin ven todo** (Javier). El servicio filtra (también el alias `entregas` de `/api/flujo/fila`) y el cuadre usa las mismas filas. **Es una regla de presentación, no de seguridad:** el comprador sigue pudiendo ver esas compras por `/api/compras`, `/api/compras/llegadas`, las tarjetas de embarques y la lista del Flujo; «el responsable es un filtro, no un permiso» (M1b, decisión 28) sigue valiendo como principio. Pendiente de que Javier confirme que basta (pregunta 14).
 - **298 · Migración `00H1` y versión menor siguiente con `· M8 h`**, publicadas en la misma ventana; se construye después de 00b.
 - **363 a 372 · Agregado §12 (aprobación de SA por correo):**
-  - SA externo en `compra_aprobadores`.
-  - Envío automático al aprobar JPA, fuera de la transacción.
-  - Resend tras `TransporteCorreo`, con el interruptor `CORREO_ENVIO`.
-  - Formato SA-1 en HTML y texto, con respaldo `mailto:`.
-  - Evento `enviar_sa_correo` con canal y resultado.
-  - Quién registra la respuesta de SA.
-  - Cuatro ojos con un externo.
-  - Enmienda de la `0054`.
-  - CC fijo: comprador y aprobador JPA.
-  - Botones Aprobar y Devolver dentro del correo, para la segunda etapa.
+  - **363** · SA externo en `compra_aprobadores`.
+  - **364** · Envío automático al aprobar JPA, fuera de la transacción.
+  - **365** · Resend tras `TransporteCorreo`, con el interruptor `CORREO_ENVIO`.
+  - **366** · Formato SA-1 en HTML y texto, con respaldo `mailto:`.
+  - **367** · Evento `enviar_sa_correo` con canal y resultado.
+  - **368** · Quién registra la respuesta de SA.
+  - **369** · Cuatro ojos con un externo.
+  - **370** · Enmienda de la `0054`.
+  - **371** · CC fijo: comprador y aprobador JPA.
+  - **372** · Botones Aprobar y Devolver dentro del correo, para la segunda etapa.
 
   Texto completo en §12.9.
 
@@ -549,7 +564,9 @@ Con Javier, en producción y con compras de prueba rotuladas «PRUEBA 08h» (des
 >
 > Contrastada con el árbol de `claude/m8h` (HEAD `eb2c5f0`, con T1 a T3 hechos y correcciones de QA sin commit): `0054_etapas_compra.sql` (escrita, humo de 187 comprobaciones, auditada por QA y seguridad, **sin aplicar**), `src/lib/compras/etapas.ts`, `servicio.ts`, `permisos.ts`, `consultas.ts` (`leerAprobadores`, `reemplazarAprobadores`), `src/components/compras/vista-etapas.ts` y `dialogo-etapa.tsx`. Hoy la app no envía correos: no tiene proveedor ni dependencia.
 >
-> Numeración: reglas **R-30 a R-43** (§12.7), sección **AE** del checklist (§12.8), decisiones provisionales **363 a 372** (§12.9; la última registrada en `docs/DECISIONES.md` es la 362).
+> Numeración: reglas **R-30 a R-43** (§12.7), sección **AE** del checklist (§12.8; en el checklist, «AE (segunda parte)»), decisiones **363 a 372** (§12.9), registradas con ese número el 2026-12-08; las de la construcción son la **380 a la 387**.
+>
+> **Construido el 2026-12-08 con la `0.28.0 · M8 h`** (commits `d775f44`, `cab68f9`, `2977274` y `a1e65d1`; cambios respecto a lo escrito aquí, en la nota del principio de la ficha y en las líneas «Al construir»). El envío automático se publica apagado.
 >
 > Para SA, reemplaza la primera viñeta de §7 («Notificaciones por correo»): Vector2 envía el correo a SA solo, al aprobar JPA. Los botones Aprobar y Devolver dentro del correo siguen fuera de alcance (§12.10).
 
@@ -965,6 +982,8 @@ La versión HTML lleva lo mismo en tablas (§12.5.3). Si este correo saliera por
 | `no_configurado` | Info: «C-000123 quedó en Aprobación JPA. El envío automático está apagado: usa «Enviar a SA por correo…»» (gestores) |
 | `sin_sa_externo` | Lo de hoy («espera la aprobación de SA») |
 
+8. **Al construir (punto 8 de las correcciones de `a1e65d1`, pedido de Javier; decisión 387):** con `no_configurado` se abre solo el diálogo «Enviar a SA» y con `fallido` se abre en el respaldo, solo para quien puede enviarlo; nunca se abre el `mailto:` sin un clic.
+
 **Compras → detalle, en «Aprobación JPA»** (según `puede`):
 
 | Botón | Quién lo ve | Qué hace |
@@ -1116,7 +1135,9 @@ Los botones de hoy siguen igual (decisión 292).
 - [ ] Excel: la hoja `ETAPAS` tiene `POR_CORREO`, `APROBADOR` y `RESPUESTA_AT`.
 - [ ] **Al terminar:** quitar al externo de prueba, designar a Samuel con su correo real y desestimar las compras de prueba.
 
-### 12.9 Decisiones propuestas (provisionales; se registran al construir, corridas a la siguiente libre si otra ficha cierra antes)
+### 12.9 Decisiones propuestas (registradas el 2026-12-08 con su número, 363 a 372)
+
+> Ajustes al construir, registrados aparte: la 368 no exige un envío previo (382) y su límite de fecha es la aprobación JPA de la ronda (386); el riesgo de que quien aprobó JPA anote el OK quedó como aceptado (383); la 365 exige `URL_PUBLICA` `https` (384); el freno de R-41 es atómico y suma un tope de fallidos (385); el diálogo se abre solo tras aprobar JPA (387).
 
 - **363 · El SA que no usa Vector2 es un aprobador externo en `compra_aprobadores`**: `perfil_id` nulo con `nombre` y `email` (en minúsculas), un `check` de modo, un único por paso y correo, solo en el paso SA y designado solo por el admin. Quitarlo borra la fila. No inicia sesión ni cuenta como designado para aprobar desde la app. *Descartado:* un perfil activo sin uso (una cuenta con acceso que nadie vigila); una tabla aparte de externos (sin beneficio con una sola persona); texto libre (la 286 ya lo descartó).
 - **364 · Al aprobar JPA, el servidor envía el correo a SA por el servicio transaccional, después de confirmar la aprobación en la base y fuera de su transacción.** Espera el envío dentro de la misma petición, con tope de 10 s y sin reintentos automáticos. Un fallo nunca revierte la aprobación ni es un error de la ruta: se registra y se reintenta con «Reenviar a SA» o con el `mailto:`. El correo de Samuel lo usa el servidor. Fuera del admin, solo lo ven los gestores dentro del respaldo `mailto:` (B1). *Descartado:* `after()` (quien aprueba no se entera del fallo); enviar desde la base; una cola con reintentos.

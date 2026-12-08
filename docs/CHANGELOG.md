@@ -2,6 +2,63 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.28.0 · M8 h — 2026-12-08
+
+**Etapas de la compra y aprobación de SA por correo** (ficha `docs/modulos/08h-etapas-de-compra.md`, T1 a T3 y el agregado §12). Una compra recorre ahora en Vector2 el mismo camino que ya recorre en Lukers antes de entrar al flujo: **Negociación → Propuesta → Aprobación JPA → Aprobación SA → OC emitida**, y antes de la OC se puede **desestimar**. JPA aprueba desde Vector2; SA, que no usa Vector2, aprueba por correo, y alguien del equipo anota su respuesta. **Migración `0054`, pendiente de aplicar en Vector2**: se aplica en la misma ventana que el código (ver «Despliegue»). Decisiones 283 a 295 y 298, 363 a 372 y 380 a 387 de `DECISIONES.md`. La T3b de la ficha (llegadas del Flujo) ya había salido como `0.26.1 · M8 h1`.
+
+**Las etapas.** «Aprobación JPA» quiere decir que JPA ya aprobó y la compra espera a SA; «Aprobación SA», que SA ya aprobó y la compra está lista para emitir la OC. El estado de siempre (borrador, confirmada, recibida, cancelada) no cambia: las cuatro etapas antes de la OC siguen siendo un borrador para todo lo que ya existía, así que el Flujo, Huecos, el IMI, «Por recibir» y la mesa de decisión dan las mismas cifras antes y después. Solo la OC emitida suma; lo de antes de la OC sigue apareciendo como «posible», en gris y sin sumar, en Compras › Flujo.
+
+**Quién mueve cada paso.**
+- El comprador crea, edita en Negociación, envía a aprobación, devuelve, desestima y mueve la llegada esperada de **sus** compras. El gerente de compras, el planner y el admin lo hacen con cualquiera.
+- **Aprueban JPA y SA las personas que el admin designa** en Administración → «Aprobadores de compras» (una o más por paso). Quien aprobó JPA no puede aprobar SA en la misma ronda. El admin no designado puede «Aprobar en sustitución…» con motivo.
+- El aprobador designado, por serlo, aprueba y devuelve, pero no desestima: si cree que la compra no va, la devuelve con el motivo.
+- **Emitir la OC** (antes «Confirmar compra») es del gerente, el planner y el admin, solo en Aprobación SA, y pide el número de OC.
+
+**Lo aprobado es lo que se compra.** En Propuesta y en las aprobaciones el contenido no se edita: para cambiar algo hay que devolverla a Negociación, y se pierden las aprobaciones de esa ronda. La OC, el viaje, el embarque, las fotos y la llegada esperada (con «Mover llegada esperada…», sin perder las aprobaciones) siguen abiertos.
+
+**Carga inicial, solo del admin.** Importar compras ya hechas es ahora solo del admin, con motivo obligatorio, y esas compras entran como OC emitida con el sello «Sin aprobación». El importador normal ya no agrega líneas a una compra con OC emitida: se agregan desde el detalle, con motivo.
+
+**Las compras que ya existen.** Al aplicar la `0054`, los borradores pasan a Negociación y las confirmadas o recibidas a OC emitida con «Sin aprobación». «Último cambio» de cada compra sigue mostrando su fecha real, no la de la migración.
+
+**En pantalla.**
+- **Lista de compras:** un rótulo por etapa con «hace N días», chips Antes de la OC · Por aprobar por mí · OC emitida · Recibidas · Cerradas, selector «Etapa», y el Excel con la etapa y una hoja `ETAPAS` con el historial.
+- **Detalle:** una línea de pasos con quién movió cada uno y cuándo, los botones que corresponden a cada persona y los diálogos con motivo.
+- **Inicio:** «Tienes N compras esperando tu aprobación como JPA» y, para quien emite, «N compras aprobadas por SA esperan su OC».
+- **Viajes y embarques:** lo de antes de la OC se llama «Sin OC emitida» y sigue sin sumar.
+
+**SA aprueba por correo.** SA (Samuel) no entra a Vector2. El admin lo designa como **SA externo**, con nombre y correo y sin cuenta, en la tarjeta SA de «Aprobadores de compras». Su correo solo lo usa el servidor; fuera del admin, solo lo ven el planner y el gerente dentro del diálogo de envío, y el comprador nunca.
+
+**El correo a SA, con formato fijo «SA-1».** Sale en HTML y en texto, con saludo, la instrucción «Responde OK para aprobar, o indica qué cambiar», proveedor, comprador, quién aprobó JPA y cuándo, total, llegada esperada, resumen por GML, detalle por línea con costos y llegada por entrega, y el enlace a la compra en Vector2. **Para:** SA. **Copia:** el comprador que creó la compra y quien aprobó JPA, siempre (pedido de Javier: «Y copia a mi»). **Responder a:** quien aprobó JPA. Con «responder a todos», la respuesta de SA les llega a los dos.
+
+**Cómo sale el correo.**
+- **Con el envío automático encendido** (cuando Javier configure Resend), el correo sale solo en el momento en que JPA aprueba. Si el servicio falla, la aprobación queda igual y el aviso lo dice.
+- **Se publica apagado.** Entonces, al aprobar JPA, se abre solo el diálogo «Enviar a SA» con la vista previa, «Abrir en mi correo» (arma el correo en tu programa de correo) y «Copiar todo»; si el envío automático falló, el diálogo se abre directo en esa parte. Vector2 nunca abre el correo sin un clic. Después, «¿Ya lo enviaste?» deja anotado el envío.
+- **«Reenviar a SA…»** vuelve a mandarlo por el servicio. Para no duplicar, no deja reenviar si hubo un envío correcto o hay uno en curso hace menos de 10 minutos, ni más de 5 intentos fallidos por hora.
+
+**Anotar la respuesta de SA.** «Registrar aprobación de SA (por correo)…» y «Registrar devolución de SA (por correo)…» los usa **cualquiera menos el comprador**: admin, planner, gerente de compras y también quien aprobó JPA. Piden la fecha y hora del correo de SA y una nota. El historial dice que aprobó SA y quién lo anotó, por ejemplo «Aprobó SA: {nombre} (por correo) · registró: {quien}». Si no hay un envío anotado en la ronda, la pantalla avisa pero deja registrar: el correo pudo salir por fuera de Vector2.
+
+**Avisos.** En la lista, debajo de «Aprobación JPA»: «Correo a SA: enviado hace N días», «falló» o «sin enviar». En Inicio, para gestores: «N compras esperan la respuesta de SA por correo», con cuántas tienen el correo fallido o sin enviar.
+
+**Revisión.** QA y seguridad sobre T1 a T3 (commit `7811cf8`) y sobre §12 (commit `a1e65d1`).
+- Anotar el OK ya no exige un envío registrado.
+- El envío por el servicio exige `URL_PUBLICA` con `https`, para que un correo de Vector2 nunca lleve un enlace armado con el origen de la petición.
+- La reserva del envío es atómica: de dos «Enviar ahora» a la vez sale un solo correo.
+- El correo de los aprobadores solo llega al admin.
+- Los textos de la hoja `ETAPAS` pasan por el filtro de celdas seguras.
+- Pedido de Javier: el diálogo se abre solo tras aprobar JPA.
+
+**Despliegue.**
+1. Avisar que no se emitan OC durante unos minutos. Aplicar la `0054` en Vector2, registrarla en `migraciones_aplicadas` y publicar el código enseguida: con la migración y el código viejo, «Confirmar» de un borrador migrado falla.
+2. Como admin, designar a JPA por su usuario y a SA como externo.
+3. **Variables nuevas, todas opcionales** (sin ellas el envío queda apagado y todo lo demás funciona): `CORREO_ENVIO` (vacío = apagado; `resend` lo enciende), `RESEND_API_KEY`, `CORREO_REMITENTE` y `URL_PUBLICA` (`https://…`). **La clave va solo en Railway**, como variable secreta, nunca en un chat ni en el repo. En el panel de Resend hay que **verificar el dominio** (registros DKIM y de rebote; no toca el SPF de Microsoft 365) y **apagar el rastreo de clics y de aperturas**. `CORREO_ENVIO=resend` se pone al final, cuando lo demás esté listo.
+
+**Lo que queda.**
+- Los botones Aprobar y Devolver dentro del correo, con un enlace firmado, quedan para una segunda etapa con su ficha.
+- Las respuestas de Javier a las preguntas de la ficha (§11 y §12.13) siguen abiertas; rige la respuesta por defecto de cada una.
+- `VERSION_METODO_FLUJO` sube a 6 en esta rama (la caché del Flujo guarda la etapa). La 07k también usa el 6, así que al mezclar las dos ramas pasa a 7.
+
+**Pruebas.** 10 101 pruebas en verde y 2 omitidas, en 455 archivos. Archivos nuevos: `tests/compras.etapas.test.ts` (reglas de las etapas), `tests/compras.etapas.pantalla.test.ts`, `tests/compras.etapas-correo.test.ts`, `tests/compras.correo-sa.test.ts` (el correo SA-1, destinatarios, `mailto:` y HTML escapado), `tests/compras.correo-sa.handlers.test.ts`, `tests/compras.correo-sa.pantalla.test.ts`, `tests/correo.transporte.test.ts` y `tests/correo.estatico.test.ts` (la clave solo en `transporte-resend.ts`). Humo `scripts/humo-0054.sql` con 265 comprobaciones en dos pasadas. Integración contra Postgres con la `0054`, incluida la carrera real de dos envíos con dos conexiones. Ninguna prueba sale a la red: el servicio de correo se reemplaza por uno falso. El hito es la sección AE (segunda parte) de `docs/pruebas/cowork-checklist.md`.
+
 ## 0.26.2 · UX 1 — 2026-12-08
 
 **Primera tanda del informe de UX** (`docs/ux/informe-ux-2026-12-07.md`): los arreglos rápidos 1 a 14 salvo el 12, más el kit y la accesibilidad de la tanda 4 y las correcciones de QA. No cambia ninguna ruta, ninguna API ni la base de datos: es la misma app, más fácil de leer y de usar. **Sin migración.** Decisiones 357 a 362 de `DECISIONES.md`.
