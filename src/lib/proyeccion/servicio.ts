@@ -28,6 +28,7 @@ import {
   escribirFotoCrecimientos,
   leerProyeccionDb,
   leerCerradaDeAnio,
+  leerCierreAnioDb,
   leerFactoresDb,
   leerFilasConAnios,
   leerColaLargaDeFilas,
@@ -130,6 +131,7 @@ import { tendenciaUltimoAnioPct } from "./tendencia";
 import { ACTOR_SISTEMA, asegurarFotoReferencia, leerViva, proyeccionDeCompras, registrarEvento, rolDeEvento } from "./viva";
 import { conSellosDeViva, MENSAJES_VIVA, rechazoAvanzarCorte, rechazoFoto, type FuenteCompras, type MotivoFoto } from "./viva-reglas";
 import { filtrarUniverso } from "./universo";
+import { fuentePlanAnterior, nombreEnPreparacion, parametrosDeHerencia, previasDeHerencia } from "./cambio-de-anio-reglas";
 import {
   FORMULA_FACTOR_RELATIVO,
   PARALELO,
@@ -564,6 +566,79 @@ export async function crearProyeccion(cuerpo: CrearProyeccionCuerpo, actor: Acto
   return calculada;
 }
 
+/**
+ * 07k E3 (§5.6.2, D1): crea la proyección del año nuevo (`anio_en_curso` = el de la viva + 1, en trabajo, SIN `es_viva`) con `copiada_de_id` = la
+ * viva y `hasta_periodo` = `k'`, y la calcula heredando las decisiones del año siguiente de la viva (`herencia`). Es el ÚNICO camino que copia de
+ * otro año: `crearProyeccion` (la ruta pública) sigue rechazando `copia_otro_anio`. Si el cálculo falla, la retira: nada cambia para Compras.
+ * `ctx` es el contexto completo del cálculo y `ctx.hastaDefecto` (`k'`) debe ser del año nuevo (lo comprueba quien llama).
+ * `23505` al insertar (otra persona la creó a la vez: `proyecciones_en_trabajo_anio_uniq` o el nombre) → `409 en_preparacion`.
+ */
+export async function crearEnPreparacion(d: Db, viva: ProyeccionDb, ctx: ContextoCalculo, actor: Actor, mensajeEnPreparacion: string): Promise<Salida<ProyeccionDb>> {
+  const anio = viva.anio_en_curso + 1;
+  const hasta = ctx.hastaDefecto;
+  if (hasta === null || Number(hasta.slice(0, 4)) !== anio) return fallaMensaje(`El último mes publicado no es de ${anio}.`, 409, "anio_no_disponible");
+  const nueva: TablesInsert<"proyecciones"> = {
+    anio_en_curso: anio,
+    nombre: nombreEnPreparacion(anio),
+    estado: "en_trabajo",
+    hasta_periodo: periodoADate(hasta),
+    parametros: parametrosDeHerencia(parametrosDe(viva.parametros)) as unknown as TablesInsert<"proyecciones">["parametros"],
+    perfil_id: actor.id,
+    usuario_nombre: actor.nombre,
+    copiada_de_id: viva.id,
+  };
+  const ins = await insertarProyeccionDb(d, nueva);
+  if (ins.error?.code === "23505") return fallaMensaje(mensajeEnPreparacion, 409, "en_preparacion");
+  if (ins.error) return fallaDb(ins.error, "proyección: crear la del año nuevo");
+  // Una excepción del motor también la retira (y sigue su camino): una en preparación sin calcular no debe quedar.
+  const calculada = await ejecutarCalculo(d, ins.data, ctx, { previasDe: viva, herencia: true }).catch(async (e: unknown) => {
+    await eliminarProyeccionDb(d, ins.data.id);
+    throw e;
+  });
+  if (calculada.respuesta) {
+    await eliminarProyeccionDb(d, ins.data.id);
+    return falla(calculada.respuesta);
+  }
+  const leida = await leerProyeccionDb(d, ins.data.id);
+  if (leida.error) return fallaDb(leida.error, "proyección: leer la del año nuevo");
+  if (!leida.data) return fallaMensaje("La proyección del año nuevo desapareció mientras se calculaba. Vuelve a intentarlo.", 409, "datos_cambiaron");
+  return listo(leida.data);
+}
+
+/**
+ * 07k E3: recalcula la proyección en preparación heredando otra vez de la viva (la viva cambió, se publicó otro mes o el cálculo anterior no
+ * terminó). Con `k'` distinto de su corte, lo mueve en el mismo guardado final (todo o nada, como «Avanzar el corte»). Si falla, la retira
+ * (salvo que otro cálculo la tenga tomada: `409 calculo_en_curso` sin tocarla).
+ */
+export async function recalcularEnPreparacion(d: Db, nueva: ProyeccionDb, viva: ProyeccionDb, ctx: ContextoCalculo): Promise<Salida<ProyeccionDb>> {
+  const hasta = ctx.hastaDefecto;
+  if (hasta === null || Number(hasta.slice(0, 4)) !== nueva.anio_en_curso) return fallaMensaje(`El último mes publicado no es de ${nueva.anio_en_curso}.`, 409, "anio_no_disponible");
+  if (calculoEnCurso(nueva.calculando_desde, sello())) return fallaMensaje(MENSAJE_CALCULO_EN_CURSO_PROYECCION, 409, "calculo_en_curso");
+  const corte = hasta !== nueva.hasta_periodo.slice(0, 7) ? { hasta: periodoADate(hasta), updatedAtLeido: nueva.updated_at } : undefined;
+  const r = await ejecutarCalculo(d, nueva, ctx, { previasDe: viva, herencia: true, ...(corte ? { corte } : {}) }).catch(async (e: unknown) => {
+    await eliminarProyeccionDb(d, nueva.id);
+    throw e;
+  });
+  if (r.respuesta) {
+    if (r.respuesta.status !== 409 || !(await esCalculoAjeno(r.respuesta))) await eliminarProyeccionDb(d, nueva.id);
+    return falla(r.respuesta);
+  }
+  const leida = await leerProyeccionDb(d, nueva.id);
+  if (leida.error) return fallaDb(leida.error, "proyección: leer la del año nuevo");
+  if (!leida.data) return fallaMensaje("La proyección del año nuevo desapareció mientras se calculaba. Vuelve a intentarlo.", 409, "datos_cambiaron");
+  return listo(leida.data);
+}
+
+/** `true` si el `409` es de un cálculo que no es este (`calculo_en_curso`): la proyección no se tocó y no hay que retirarla. */
+async function esCalculoAjeno(r: NextResponse): Promise<boolean> {
+  try {
+    const cuerpo = (await r.clone().json()) as { codigo?: string };
+    return cuerpo.codigo === "calculo_en_curso";
+  } catch {
+    return false;
+  }
+}
+
 // ─── Editar / eliminar ───
 
 /** Parámetros editables por `PATCH` (los demás los fija el cálculo). */
@@ -844,11 +919,24 @@ async function enParalelo<T, R>(items: readonly T[], n: number, f: (t: T) => Pro
   return salida;
 }
 
+/**
+ * I4: el «plan anterior» de un cálculo del año `anio` (lo que la proyección de `anio − 1` planeaba para `anio`). 07k E3 (§5.6.2): la viva de `anio − 1`
+ * mientras se prepara el año nuevo y, después del pase, su foto `cierre_anio`; sin ninguna (antes del paso a la viva o en años viejos), la cerrada de
+ * `anio − 1`, como siempre (`fuentePlanAnterior`).
+ */
 async function leerPlanAnterior(d: Db, anio: number): Promise<Salida<PlanAnterior | null>> {
-  const cerrada = await leerCerradaDeAnio(d, anio - 1);
-  if (cerrada.error) return fallaDb(cerrada.error, "proyección: plan anterior");
-  if (!cerrada.data) return listo(null);
-  const filas = await leerFilasConAnios(d, cerrada.data.id, { columnas: "ligeras", tiendaId: null, soloActivas: true });
+  const [viva, cierre] = await Promise.all([leerViva(d), leerCierreAnioDb(d, anio - 1)]);
+  if (viva.respuesta) return falla(viva.respuesta);
+  if (cierre.error) return fallaDb(cierre.error, "proyección: plan anterior");
+  let cerradaAnterior: ProyeccionDb | null = null;
+  if (!(viva.data && viva.data.anio_en_curso === anio - 1) && !cierre.data) {
+    const cerrada = await leerCerradaDeAnio(d, anio - 1);
+    if (cerrada.error) return fallaDb(cerrada.error, "proyección: plan anterior");
+    cerradaAnterior = cerrada.data ?? null;
+  }
+  const fuente = fuentePlanAnterior(anio, { viva: viva.data, cierreAnio: cierre.data, cerrada: cerradaAnterior });
+  if (!fuente) return listo(null);
+  const filas = await leerFilasConAnios(d, fuente.id, { columnas: "ligeras", tiendaId: null, soloActivas: true });
   if (filas.error) return fallaDb(filas.error, "proyección: plan anterior");
   const totales = new Map<string, number>();
   for (const f of filas.data) {
@@ -856,14 +944,15 @@ async function leerPlanAnterior(d: Db, anio: number): Promise<Salida<PlanAnterio
     const vigente = a ? (a.decidido ?? a.propuesto) : null;
     if (vigente !== null && vigente !== undefined) totales.set(claveFila(null, f.gml_id, f.equivalencia_id, f.agrupacion_marca_id), vigente);
   }
-  return listo({ nombre: cerrada.data.nombre, totales });
+  return listo({ nombre: fuente.nombre, totales });
 }
 
 /**
  * `previasDe`: proyección de la que se copian las decisiones (al crear con `copiar_de`). `corte` (solo «Avanzar el corte»): el `hasta_periodo` con
- * que se calcula, que se escribe recién en el guardado final (todo o nada), y el `updated_at` leído, que el candado exige.
+ * que se calcula, que se escribe recién en el guardado final (todo o nada), y el `updated_at` leído, que el candado exige. `herencia` (07k E3, D1):
+ * `previasDe` es la viva del año ANTERIOR y solo pasan sus decisiones del año en curso de la proyección que se calcula (`previasDeHerencia`).
  */
-type OpcionesCalculo = { previasDe: ProyeccionDb | null; corte?: { hasta: string; updatedAtLeido: string } };
+type OpcionesCalculo = { previasDe: ProyeccionDb | null; corte?: { hasta: string; updatedAtLeido: string }; herencia?: boolean };
 type Autores = ReturnType<typeof autoresDecisionDe>;
 
 /**
@@ -984,7 +1073,8 @@ async function calcularYGuardar(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo,
     const f = await leerFilasConAnios(d, o.previasDe.id, { columnas: "previas" });
     const t = await leerTiendasProyeccion(d, o.previasDe.id);
     if (f.error ?? t.error) return fallaDb((f.error ?? t.error) as NonNullable<typeof f.error>, "proyección: leer la proyección de origen");
-    previas = aPrevias(f.data, t.data);
+    // 07k E3 (D1): en el cambio de año las claves `clave#anio` del año siguiente de la saliente son las del año en curso de la nueva.
+    previas = o.herencia ? previasDeHerencia(aPrevias(f.data, t.data), Y) : aPrevias(f.data, t.data);
     trazasIa = trazasIaDe(f.data);
     autores = autoresDecisionDe(f.data, t.data);
   }

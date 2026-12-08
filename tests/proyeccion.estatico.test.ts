@@ -224,6 +224,8 @@ describe("M7: rutas", () => {
       [`${B}viva/route.ts`]: ["GET"],
       [`${B}proyecciones/[id]/avanzar-corte/route.ts`]: ["POST"],
       [`${B}fotos/route.ts`]: ["GET", "POST"],
+      // 07k (E3): el cambio de año (vista previa y abrir).
+      [`${B}cambio-de-anio/route.ts`]: ["POST"],
       [`${B}factores/route.ts`]: ["GET", "PUT"],
       [`${B}factores/sincronizar/route.ts`]: ["POST"],
       [`${B}cerrada/route.ts`]: ["GET"],

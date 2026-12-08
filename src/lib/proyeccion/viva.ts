@@ -350,6 +350,23 @@ export async function leerUltimoEvento(d: Db, proyeccionId: string): Promise<Sal
   return listo(data && data.length > 0 ? data[0] : null);
 }
 
+/**
+ * 07k E3: los eventos `cambio_de_anio` de una proyección (herencias y pase), del más nuevo al más viejo. Pocos: uno por vista previa del cambio de
+ * año. Aquí y no en `consultas.ts`: `proyeccion_eventos` se toca solo desde este archivo.
+ */
+export async function leerEventosCambioDeAnio(d: Db, proyeccionId: string): Promise<Salida<{ id: string; resumen: Json; created_at: string }[]>> {
+  const { data, error } = await d
+    .from("proyeccion_eventos")
+    .select("id, resumen, created_at")
+    .eq("proyeccion_id", proyeccionId)
+    .eq("tipo", "cambio_de_anio")
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(50);
+  if (error) return fallaDb(error, "proyección: leer las herencias del cambio de año");
+  return listo(data ?? []);
+}
+
 /** Todas las referencias activas de un año (para Seguimiento y la lista de fotos). Pocas filas (una por mes publicado). */
 export async function leerReferenciasDeAnio(d: Db, anio: number): Promise<Salida<ReferenciaDb[]>> {
   const r = await leerTodo<ReferenciaDb>((desde, hasta) =>

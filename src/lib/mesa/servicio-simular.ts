@@ -5,6 +5,8 @@ import { PLAZO_COLA_VENTA_MS, respuestaColaLlena, Semaforo } from "@/lib/direcci
 import { leerFilasConAnios, type ProyeccionDb } from "@/lib/proyeccion/consultas";
 import type { AnioDb, FilaConAnios } from "@/lib/proyeccion/persistencia";
 import { falla, listo, parametrosDe, proyeccionOr404, type Salida } from "@/lib/proyeccion/servicio-base";
+import { leerKPrima, leerViva } from "@/lib/proyeccion/viva";
+import { rechazoDestinoMesa } from "@/lib/proyeccion/viva-reglas";
 import {
   aplicarDecisionMesa,
   leerEstadoLaminas,
@@ -127,6 +129,19 @@ export async function proyeccionEditable(id: string): Promise<Salida<ProyeccionD
   const p = await proyeccionOr404(db(), id);
   if (p.respuesta) return p;
   if (p.data.estado !== "en_trabajo" || p.data.activo === false) return falla(errorConCodigo(MENSAJES_ESCRITURA.proyeccion_no_editable, 409, "proyeccion_no_editable"));
+  // 07k §3.4 (E3): con viva, la mesa escribe solo en la viva y solo si es del año de la mesa (el de `k'`).
+  const viva = await leerViva(db());
+  if (viva.respuesta) return viva;
+  if (viva.data) {
+    let anioMesa: number | null = null;
+    if (viva.data.id === id) {
+      const k = await leerKPrima(db());
+      if (k.respuesta) return k;
+      anioMesa = k.data === null ? null : Number(k.data.slice(0, 4));
+    }
+    const rechazo = rechazoDestinoMesa({ proyeccionId: id, viva: viva.data, anioMesa });
+    if (rechazo) return falla(errorConCodigo(rechazo.mensaje, rechazo.status, rechazo.codigo));
+  }
   if (!p.data.calculado_at) return falla(errorConCodigo("La proyección todavía no se calculó: calcúlala antes de escribir la mesa.", 409, "datos_cambiaron"));
   return p;
 }
