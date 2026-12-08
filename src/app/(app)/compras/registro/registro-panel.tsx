@@ -2,9 +2,9 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useArbol } from "@/lib/arbol/use-arbol";
-import { esAdmin, puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
+import { esAdmin, limitaComprarASusGm, puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import { ETIQUETA_AVISO_AGRUPADOR, type AvisoDetalleApi, type EntregaSinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
 import { useOpciones, useViajes } from "@/lib/compras/agrupadores/use-agrupadores";
 import { puedeImportar } from "@/lib/compras/permisos";
@@ -16,7 +16,7 @@ import { NOMBRE_ARCHIVO_COMPRAS } from "@/lib/flujo/excel";
 import { useHuecos } from "@/lib/flujo/use-flujo";
 import { plural } from "@/lib/formato";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, clasesBoton } from "@/components/ui/button";
 import { useConfirmar } from "@/components/ui/use-confirmar";
 import { BarraViajeActiva } from "@/components/compras/agrupadores/barra-viaje-activo";
 import { DialogoAsignar } from "@/components/compras/agrupadores/dialogo-asignar";
@@ -41,6 +41,7 @@ import { DialogoCabecera } from "@/components/compras/formulario-cabecera";
 import { NuevaCompra } from "@/components/compras/nueva-compra";
 import { useCatalogoCaptura } from "@/components/compras/use-catalogo-captura";
 import { textoAvisoCaptura, textoCompraCreada, textosRespuestaEdicion } from "@/components/compras/vista-captura";
+import { destinoVolver, normalizarContexto, TEXTO_HUECO_NO_CAMBIA } from "@/components/compras/vista-hueco-compra";
 import { DialogoCancelar } from "@/components/compras/dialogo-cancelar";
 import { DialogoIngreso } from "@/components/compras/dialogo-ingreso";
 import { DialogoViajeCompra } from "@/components/compras/dialogo-viaje-compra";
@@ -80,7 +81,8 @@ type Dialogo =
   | { tipo: "respuestaSa"; modo: RespuestaSa }
   | null;
 /** `acciones`: botones dentro del aviso (08h §12.6: «Reenviar a SA…» o «Enviar a SA por correo…» tras aprobar como JPA). */
-type Mensaje = { tono: "exito" | "info" | "alerta" | "aviso"; texto: string; avisos?: string[]; acciones?: { id: AccionAvisoSa; texto: string }[] };
+/** `volver`: 08i §4.5, el enlace «Volver al hueco» dentro del aviso de la compra creada desde un hueco. */
+type Mensaje = { tono: "exito" | "info" | "alerta" | "aviso"; texto: string; avisos?: string[]; acciones?: { id: AccionAvisoSa; texto: string }[]; volver?: string };
 
 /** Compras que se pintan de una vez; «Mostrar más» suma otras tantas (informe de UX, M10). La API devuelve la lista entera. */
 const PAGINA = 60;
@@ -106,6 +108,7 @@ const textoAvisos = (avisos: readonly AvisoDetalleApi[]) => avisos.map((a) => te
 export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol; perfilId: string; viajeActivoInicial: string | null }) {
   const search = useSearchParams();
   const pathname = usePathname();
+  const router = useRouter();
   const parametros = leerParametrosCompras((k) => search.get(k));
   const puedeEscribir = puedeEditarMaestros(rol);
   const puedeImportarCompras = puedeImportar(rol, false);
@@ -186,6 +189,8 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   };
 
   const nodos = useMemo(() => nodosDeArbol(arbol.arbol), [arbol.arbol]);
+  // 08i §4.5: a dónde lleva «Volver al hueco» (`volver`; sin él, la fila; sin agrupación, Huecos). Cambiar de página va con Link o router.push.
+  const huecoVolver = parametros.hueco ? destinoVolver(captura.catalogo.nodos.length > 0 ? normalizarContexto(parametros.hueco, captura.catalogo) : parametros.hueco) : null;
   const opciones = opcionesArbol(nodos, parametros);
   const opcionesProveedor = useMemo(() => proveedores.datos.map((p) => ({ id: p.id, nombre: p.nombre })), [proveedores.datos]);
   const opcionesMarca = useMemo(() => (marcas.datos ?? []).filter((m) => m.activo).map((m) => ({ id: m.id, nombre: m.nombre })), [marcas.datos]);
@@ -266,9 +271,18 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             viajes={opcionesAgrupadores.datos?.viajes ?? null}
             viajeInicial={activo.valor === VIAJE_TODOS || activo.valor === VIAJE_SIN_VIAJE ? "" : activo.valor}
             hoy={hoyFecha}
-            onSalir={() => irA({ ...parametros, nueva: false }, "push")}
+            hueco={parametros.hueco ? { contexto: parametros.hueco, mesesTarjeta: datosFlujo?.parametros.meses_tarjeta ?? 6, rolLimitado: limitaComprarASusGm(rol) } : null}
+            huecoInvalido={parametros.huecoInvalido}
+            onSalir={() => (huecoVolver ? router.push(huecoVolver) : irA({ ...parametros, nueva: false, hueco: null }, "push"))}
             onCreada={async (r) => {
-              setMensaje({ tono: r.avisos.length > 0 ? "info" : "exito", texto: textoCompraCreada(r.compra.numero), avisos: r.avisos.map(textoAvisoCaptura) });
+              const texto = textoCompraCreada(r.compra.numero);
+              setMensaje({
+                tono: r.avisos.length > 0 ? "info" : "exito",
+                texto: huecoVolver ? `${texto} ${TEXTO_HUECO_NO_CAMBIA}` : texto,
+                avisos: r.avisos.map(textoAvisoCaptura),
+                volver: huecoVolver ?? undefined,
+              });
+              // 08i (decisión 353): guardar es la ÚNICA transición que conserva el contexto del hueco (sobrevive a una recarga).
               irA({ ...parametros, nueva: false, compra: r.compra.id }, "replace");
               await compras.recargar();
             }}
@@ -282,7 +296,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   if (parametros.importar && puedeImportarCompras) {
     return (
       <div className="space-y-5">
-        <Link href={href({ importar: false })} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
+        <Link href={href({ importar: false, hueco: null })} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
           ← Volver a Compras
         </Link>
         <div className="max-w-3xl">
@@ -295,7 +309,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
         <ImportarCompras
           puedeCargaInicial={puedeImportar(rol, true)}
           onImportado={() => void recargarTodo()}
-          onAplicado={() => irA({ ...parametros, importar: false }, "push")}
+          onAplicado={() => irA({ ...parametros, importar: false, hueco: null }, "push")}
         />
       </div>
     );
@@ -305,9 +319,16 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   if (parametros.compra) {
     return (
       <div className="space-y-5">
-        <Link href={href({ compra: null })} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
-          ← Volver a la lista
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href={href({ compra: null, hueco: null })} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
+            ← Volver a la lista
+          </Link>
+          {huecoVolver && (
+            <Link href={huecoVolver} className="inline-flex h-8 items-center rounded-md border border-marca/40 bg-marca-suave px-3 text-sm font-medium text-marca-oscura hover:bg-marca-suave/70">
+              ← Volver al hueco
+            </Link>
+          )}
+        </div>
         {mensaje && <AlertaMensaje mensaje={mensaje} onCerrar={() => setMensaje(null)} onAccion={(id) => setDialogo({ tipo: "correoSa", modo: id === "respaldo_sa" ? "respaldo" : "normal" })} />}
         {errorCarga && (
           <Alert onCerrar={limpiarErrores} onReintentar={reintentar}>
@@ -545,12 +566,12 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             {exportando ? "Preparando Excel…" : "Excel"}
           </Button>
           {puedeImportarCompras && (
-            <Button onClick={() => irA({ ...parametros, importar: true, compra: null }, "push")} variante="secundario">
+            <Button onClick={() => irA({ ...parametros, importar: true, compra: null, hueco: null }, "push")} variante="secundario">
               Importar compras
             </Button>
           )}
           {/* 08g: los tres roles registran compras a mano (quedan en borrador). En el celular, de ancho completo arriba de la lista. */}
-          <Button className="order-first w-full sm:order-none sm:w-auto" onClick={() => irA({ ...parametros, nueva: true, compra: null, importar: false }, "push")}>
+          <Button className="order-first w-full sm:order-none sm:w-auto" onClick={() => irA({ ...parametros, nueva: true, compra: null, importar: false, hueco: null }, "push")}>
             Nueva compra
           </Button>
         </div>
@@ -623,7 +644,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
 
       <ListaCompras
         compras={visibles.slice(0, limite)}
-        enlace={(c) => href({ compra: c.id })}
+        enlace={(c) => href({ compra: c.id, hueco: null })}
         cargando={(compras.cargando || !viajeActivoListo) && compras.datos.length === 0}
         vacio={textoVacio}
         hoy={hoyFecha}
@@ -654,6 +675,13 @@ function AlertaMensaje({ mensaje, onCerrar, onAccion }: { mensaje: Mensaje; onCe
               {a.texto}
             </Button>
           ))}
+        </span>
+      )}
+      {mensaje.volver && (
+        <span className="mt-2 flex flex-wrap gap-2">
+          <Link href={mensaje.volver} className={clasesBoton({ tamano: "sm" })}>
+            Volver al hueco
+          </Link>
         </span>
       )}
       {mensaje.avisos && mensaje.avisos.length > 0 && (

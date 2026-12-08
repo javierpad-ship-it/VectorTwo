@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { limitaComprarASusGm, ROLES, veSoloSusGmEnLlegadas } from "../src/lib/auth/roles";
 
 /**
  * 00b R-8: sin comparaciones de rol a mano. Prueba estática sobre TODO `src/` (sin `database.types.ts`), fuera de `src/lib/auth/roles.ts` y
@@ -106,5 +107,20 @@ describe("00b R-8: sin comparaciones de rol a mano en src/", () => {
     expect(LITERAL_FUERTE.test('switch (rol) { case "planner":')).toBe(true);
     expect(LITERAL_COMPRADOR_CON_ROL.test('const ROL_RESPONSABLE: Rol = "comprador";')).toBe(false);
     expect(LITERAL_COMPRADOR_CON_ROL.test('if (u.rol == "comprador")')).toBe(true);
+  });
+});
+
+describe("08i R-3: el predicado de «Comprar» vive en roles.ts", () => {
+  it("`limitaComprarASusGm`: true solo para el comprador; es un predicado propio, no el de las llegadas (297)", () => {
+    expect(Object.fromEntries(ROLES.map((r) => [r, limitaComprarASusGm(r)]))).toEqual({ admin: false, planner: false, comprador: true, gerente_compras: false });
+    expect(limitaComprarASusGm).not.toBe(veSoloSusGmEnLlegadas);
+    const fuente = readFileSync(path.join(RAIZ, "src/lib/auth/roles.ts"), "utf8");
+    expect(fuente).toContain("export function limitaComprarASusGm(rol: Rol): boolean");
+  });
+
+  it("fuera de roles.ts nadie decide el tono de «Comprar» con un literal: lo usa `vista-hueco-compra.ts`", () => {
+    const usos = lista.filter((f) => readFileSync(path.join(RAIZ, f), "utf8").includes("limitaComprarASusGm("));
+    expect(usos).toContain("src/components/compras/vista-hueco-compra.ts");
+    expect(usos.every((f) => !lineas.some((l) => l.archivo === f && LITERAL_FUERTE.test(l.texto)))).toBe(true);
   });
 });

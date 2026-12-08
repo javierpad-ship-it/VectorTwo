@@ -36,6 +36,7 @@ import { PestanaConciliacion } from "@/components/compras/pestana-conciliacion";
 import { TablaMatriz } from "@/components/compras/tabla-matriz";
 import { TotalesGrupo } from "@/components/compras/totales-grupo";
 import { LlegadasGrupo } from "@/components/compras/llegadas-grupo";
+import { botonComprar, hrefComprar } from "@/components/compras/vista-hueco-compra";
 import {
   consultaFlujo,
   filasDeLista,
@@ -126,6 +127,22 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
   // 08h §4.5: las llegadas del grupo elegido en los totales (`?llegadas=`) o del que dejan los filtros (se abre sola).
   const llegadasAbiertas = grupoLlegadasAbierto(parametros, filasLista);
   const hrefLlegadasGml = detalle.datos ? `${pathname}?${consultaFlujo(parametrosLlegadasGml(parametros, detalle.datos, nodos))}` : undefined;
+
+  // 08i: «Comprar» de la cabecera de la fila, con el saldo que calculó el servidor con `meses_tarjeta` (no una suma en el navegador) y
+  // «Volver al hueco» a esta misma URL (la fila abierta). Espera a la cabecera para no armar el enlace con unos meses por defecto.
+  const consultaActual = consultaFlujo(parametros);
+  const comprar =
+    detalle.datos && datos
+      ? {
+          href: hrefComprar(detalle.datos, {
+            meses: datos.parametros.meses_tarjeta,
+            saldo: detalle.datos.resumen.saldo_n_meses,
+            mes: detalle.datos.resumen.primer_mes_falta,
+            volver: consultaActual === "" ? pathname : `${pathname}?${consultaActual}`,
+          }),
+          tono: botonComprar(rol, detalle.datos.mia, detalle.datos.resumen.senal).tono,
+        }
+      : null;
 
   const enlaceFila = (f: FilaDeLista) => `${pathname}?${consultaFlujo({ ...parametros, fila: { gml_id: f.fila.gml_id, equivalencia_id: f.fila.equivalencia_id, agrupacion_marca_id: f.fila.agrupacion_marca_id } })}`;
 
@@ -368,6 +385,8 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
               hrefLlegadasGml={hrefLlegadasGml}
               fotoReferencia={datos?.proyeccion?.foto_referencia ?? null}
               fuente={datos?.proyeccion?.fuente ?? null}
+              hrefComprar={comprar?.href}
+              tonoComprar={comprar?.tono}
             />
           )}
         </div>

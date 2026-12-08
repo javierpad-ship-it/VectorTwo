@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
+import { clasesBoton } from "@/components/ui/button";
 import { AYUDA_SIN_DECIDIR, selloCambio } from "@/lib/proyeccion/viva-vista";
 import { conSellosDeViva, type FuenteCompras } from "@/lib/proyeccion/viva-reglas";
 import { CLASE_TEXTO_TONO, imi, nombreMes, TONO_SENAL, unidades } from "./formato";
@@ -9,8 +10,9 @@ import { enlaceFila, fraseTarjeta, rotuloSaldo, textoEnCamino, type TarjetaVista
 /**
  * Tarjeta de hueco (ficha 08 §4.2), a la manera de la tarjeta de necesidad de la referencia: género · mundo, línea, agrupación, sello
  * de estado, medidor de IMI con las marcas del rango, línea perforada y tres cifras (saldo por comprar de los próximos N meses, stock de
- * la cadena con el CD como detalle y lo que viene en camino). Toda la tarjeta abre el flujo de la fila; en `0.13.0` no hay «Comprar»
- * (llega con `0.13.1`): todos ven «Ver flujo».
+ * la cadena con el CD como detalle y lo que viene en camino). Toda la tarjeta abre el flujo de la fila («Ver flujo»). Ficha 08i: con `hrefComprar`,
+ * abajo a la derecha va «Comprar» (un enlace con aspecto de botón, por encima del enlace de toda la tarjeta), que abre «Nueva compra» con el
+ * contexto del hueco; su tono lo decide `botonComprar` (destacado en falta o quiebre; para el comprador, solo en sus GM).
  */
 export function TarjetaHueco({
   tarjeta: t,
@@ -21,7 +23,12 @@ export function TarjetaHueco({
   kPrima,
   fotoReferencia = null,
   fuente = null,
+  hrefComprar,
+  tonoComprar = "secundario",
 }: {
+  /** 08i: el enlace de «Comprar» (`hrefComprar` de `vista-hueco-compra`); sin él, no hay botón. */
+  hrefComprar?: string;
+  tonoComprar?: "primario" | "secundario";
   tarjeta: TarjetaVista;
   imiMin: number;
   imiMax: number;
@@ -127,8 +134,19 @@ export function TarjetaHueco({
 
       <div className="mt-auto flex flex-wrap items-end justify-between gap-2 pt-3">
         <p className={`min-w-0 flex-1 text-xs font-medium ${CLASE_TEXTO_TONO[tonoFrase]}`}>{fraseTarjeta(t, meses)}</p>
-        <span aria-hidden className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta">
-          Ver flujo
+        <span className="flex shrink-0 items-center gap-2">
+          <span aria-hidden className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta">
+            Ver flujo
+          </span>
+          {hrefComprar && (
+            <Link
+              href={hrefComprar}
+              className={clasesBoton({ variante: tonoComprar, tamano: "sm", className: "relative z-20" })}
+              aria-label={`Comprar para ${t.genero} ${t.mundo} ${t.linea}${t.equivalencia ? ` ${t.equivalencia}` : ""}, ${t.agrupacion_marca}`}
+            >
+              Comprar
+            </Link>
+          )}
         </span>
       </div>
       {t.responsable && <p className="mt-2 text-xs text-tinta-suave">Responsable: {t.responsable.nombre}</p>}

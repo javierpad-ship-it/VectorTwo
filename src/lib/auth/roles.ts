@@ -113,6 +113,15 @@ export function veSoloSusGmEnLlegadas(rol: Rol): boolean {
   return rol === "comprador";
 }
 
+/**
+ * «Comprar» desde un hueco (ficha 08i, decisión 350): para el comprador el botón va DESTACADO solo en las filas de sus GM (en las demás, discreto);
+ * admin, planner y gerente de compras lo ven destacado en toda fila con falta o quiebre. Predicado propio, separado de `veSoloSusGmEnLlegadas`
+ * (la 297 y esta regla pueden separarse). Es una regla de PRESENTACIÓN: «Nueva compra» sigue abierta a cualquier GML (decisión 109).
+ */
+export function limitaComprarASusGm(rol: Rol): boolean {
+  return rol === "comprador";
+}
+
 /** Perfil tal como lo devuelve `/api/auth/me` y lo recibe el AppShell. */
 export type PerfilCliente = {
   id: string;

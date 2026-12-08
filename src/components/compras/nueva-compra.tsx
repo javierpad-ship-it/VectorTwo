@@ -13,12 +13,14 @@ import type { LineaCapturaCuerpo } from "@/lib/compras/esquemas";
 import { MAX_LINEAS_COMPRA } from "@/lib/compras/tipos";
 import type { RespuestaCrearCompraApi } from "@/lib/compras/tipos-api";
 import { crearCompra, useAccion } from "@/lib/compras/use-compras";
+import { useFilaFlujo } from "@/lib/flujo/use-flujo";
 import type { ProveedorFichaApi } from "@/lib/proveedores/tipos-api";
 import { dinero, mesLargo, unidades } from "./formato";
 import { AlertaErrorCompra } from "./alerta-error-compra";
 import { useGuardiaSalida } from "./use-guardia-salida";
 import { CamposCabecera, type ProveedorCaptura } from "./formulario-cabecera";
-import { DialogoLinea } from "./formulario-linea";
+import { DialogoLinea, type ReferenciaLinea } from "./formulario-linea";
+import { RecuadroHueco } from "./recuadro-hueco";
 import {
   cabeceraVacia,
   lineaDelError,
@@ -26,12 +28,34 @@ import {
   mesesLlegada,
   mesInicialLinea,
   resumenLinea,
+  TEXTO_CUANDO_CUENTA,
   totalesCaptura,
   validarNuevaCompra,
   type BorradorCabecera,
   type BorradorLinea,
   type CatalogoCaptura,
 } from "./vista-captura";
+import {
+  agrupacionDelHueco,
+  aporteAlHueco,
+  aporteConPosibles,
+  claveDeContexto,
+  entregasComoSaldo,
+  estadoReferencia,
+  lineaPropuesta,
+  normalizarContexto,
+  referenciaHueco,
+  resumenPropuesta,
+  TEXTO_ENLACE_INVALIDO,
+  textoReferenciaLinea,
+  type ContextoHueco,
+} from "./vista-hueco-compra";
+
+/**
+ * Ficha 08i (§4.2): la compra nueva que nace desde «Comprar» en un hueco. `contexto` viene de la URL (ya validado); `mesesTarjeta`, los `N`
+ * meses por defecto si el enlace no los trae; `rolLimitado`, si quien mira es el comprador (para «Responsable: …»).
+ */
+export type HuecoCaptura = { contexto: ContextoHueco; mesesTarjeta: number; rolLimitado: boolean };
 
 type LineaLista = { borrador: BorradorLinea; cuerpo: LineaCapturaCuerpo };
 
@@ -52,7 +76,13 @@ export function NuevaCompra({
   hoy,
   onCreada,
   onSalir,
+  hueco = null,
+  huecoInvalido = false,
 }: {
+  /** Ficha 08i: contexto del hueco de «Comprar» (recuadro de referencia, línea propuesta y «Volver al hueco»). */
+  hueco?: HuecoCaptura | null;
+  /** El enlace traía un hueco que no se pudo leer: abre en blanco con un aviso. */
+  huecoInvalido?: boolean;
   catalogo: CatalogoCaptura;
   proveedores: readonly ProveedorCaptura[];
   onProveedorCreado?: (ficha: ProveedorFichaApi) => void | Promise<void>;
@@ -67,10 +97,13 @@ export function NuevaCompra({
   const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const [cabecera, setCabecera] = useState<BorradorCabecera>(() => cabeceraVacia(hoy, viajeInicial));
   const [lineas, setLineas] = useState<LineaLista[]>([]);
-  /** 08h (§2.9): «Llegada esperada (todas las líneas)»: solo prellena la entrega única de cada línea nueva; no se guarda aparte. */
-  const [llegadaComun, setLlegadaComun] = useState("");
-  /** El formulario abierto: `indice` de la línea que se edita, o `null` para una nueva. */
-  const [dialogo, setDialogo] = useState<{ indice: number | null } | null>(null);
+  /**
+   * 08h (§2.9): «Llegada esperada (todas las líneas)»: solo prellena la entrega única de cada línea nueva; no se guarda aparte. `null` = la
+   * persona no lo tocó: con un hueco (08i §8) vale el mes propuesto de la línea; si no, vacío.
+   */
+  const [llegadaElegida, setLlegadaComun] = useState<string | null>(null);
+  /** El formulario abierto: `indice` de la línea que se edita, o `null` para una nueva; `propuesta`, la línea propuesta desde el hueco. */
+  const [dialogo, setDialogo] = useState<{ indice: number | null; propuesta?: boolean } | null>(null);
   const [lineaConError, setLineaConError] = useState<number | null>(null);
   const [intento, setIntento] = useState(false);
   const [saliendo, setSaliendo] = useState(false);
@@ -82,6 +115,34 @@ export function NuevaCompra({
     lineas.map((l) => l.cuerpo),
   );
   const totales = totalesCaptura(lineas.map((l) => l.borrador));
+
+  // ── 08i: contexto del hueco (la referencia se lee SIEMPRE del servidor; el contexto no viaja en el cuerpo) ──
+  const ctx = hueco ? normalizarContexto(hueco.contexto, catalogo) : null;
+  const agrHueco = ctx ? agrupacionDelHueco(ctx, catalogo) : null;
+  // Sin agrupación válida (B1) no se pide la fila.
+  const claveFila = ctx && agrHueco ? claveDeContexto(ctx) : null;
+  const fila = useFilaFlujo(claveFila);
+  const mesesTramo = ctx?.meses ?? hueco?.mesesTarjeta ?? 6;
+  const estado = ctx ? estadoReferencia({ conAgrupacion: claveFila !== null, datos: fila.datos, cargando: fila.cargando, error: fila.error, codigo: fila.codigo }) : null;
+  const detalleFila = estado?.tipo === "lista" ? estado.detalle : null;
+  const referencia = detalleFila ? referenciaHueco(detalleFila, mesesTramo) : null;
+  const borradores = lineas.map((l) => l.borrador);
+  const aporte = referencia && ctx ? aporteAlHueco(referencia, borradores, ctx, catalogo) : null;
+  const conPosibles = referencia && aporte ? aporteConPosibles(referencia, aporte) : null;
+  const propuesta = ctx ? lineaPropuesta(ctx, referencia, catalogo, cabecera.fecha) : null;
+  const conCifras = referencia !== null && !referencia.sinEstimacion;
+  const referenciaLinea: ReferenciaLinea | undefined = propuesta
+    ? {
+        texto: conCifras ? textoReferenciaLinea(referencia) : null,
+        saldoTramo: conCifras ? referencia.saldoTramo : null,
+        entregas: conCifras ? entregasComoSaldo(referencia, cabecera.fecha) : [],
+        agrupacion: agrHueco,
+        mes: propuesta.borrador.mes,
+      }
+    : undefined;
+  const mesHueco = propuesta?.borrador.mes ?? "";
+  // 08i §8: con un hueco, «Llegada esperada (todas las líneas)» nace con el mes propuesto (solo si la persona no lo tocó).
+  const llegadaComun = llegadaElegida ?? (mesHueco !== "" && mesesLlegada(cabecera.fecha).includes(mesHueco) ? mesHueco : "");
 
   const guardia = useGuardiaSalida(hayCambios);
 
@@ -123,15 +184,31 @@ export function NuevaCompra({
   return (
     <div className="space-y-5">
       <Button variante="secundario" tamano="sm" onClick={() => (hayCambios ? setSaliendo(true) : void volver())} disabled={accion.ocupado}>
-        ← Volver a Compras
+        {hueco ? "← Volver al hueco" : "← Volver a Compras"}
       </Button>
       <div className="max-w-3xl">
         <h1 className="text-2xl font-semibold">Nueva compra</h1>
         <p className="mt-1 text-sm text-tinta-suave">
-          Nace en Negociación: no cuenta en el flujo hasta que se envíe a aprobación, la aprueben JPA y SA y se emita su OC. Mientras esté en negociación podrás corregirla; en
-          cualquier etapa, asignarla a un embarque y agregar fotos desde su detalle.
+          Nace en Negociación. {TEXTO_CUANDO_CUENTA}. Mientras esté en negociación podrás corregirla; en cualquier etapa, asignarla a un embarque y agregar fotos desde su
+          detalle.
         </p>
       </div>
+      {huecoInvalido && <Alert tono="aviso">{TEXTO_ENLACE_INVALIDO}</Alert>}
+      {ctx && estado && hueco && (
+        <RecuadroHueco
+          estado={estado}
+          contexto={ctx}
+          referencia={referencia}
+          aporte={aporte}
+          conPosibles={conPosibles}
+          hayLineas={lineas.length > 0}
+          rolLimitado={hueco.rolLimitado}
+          onActualizar={() => {
+            fila.setError(null);
+            void fila.recargar();
+          }}
+        />
+      )}
 
       {accion.error && !errorEnDialogo && <AlertaErrorCompra error={accion.error} onCerrar={accion.limpiar} />}
       {intento && validacion.errores.general && <Alert>{validacion.errores.general}</Alert>}
@@ -163,7 +240,21 @@ export function NuevaCompra({
         }
       >
         <div className="space-y-3">
-          {lineas.length === 0 ? (
+          {lineas.length === 0 && propuesta ? (
+            // 08i (decisión 351): la línea propuesta NO se agrega sola; se completa en el formulario.
+            <div className="rounded-lg border border-dashed border-marca/40 bg-marca-suave/40 px-3 py-3">
+              <p className="text-sm font-medium text-tinta">Línea propuesta desde el hueco</p>
+              <p className="mt-0.5 break-words text-xs text-tinta-suave">{resumenPropuesta(propuesta.borrador, catalogo, agrHueco)}</p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button className="w-full sm:w-auto" onClick={() => setDialogo({ indice: null, propuesta: true })} disabled={accion.ocupado}>
+                  Completar la línea
+                </Button>
+                <Button variante="fantasma" tamano="sm" className="w-full sm:w-auto" onClick={() => setDialogo({ indice: null })} disabled={accion.ocupado}>
+                  o agrega otra línea
+                </Button>
+              </div>
+            </div>
+          ) : lineas.length === 0 ? (
             <EmptyState titulo="Todavía no hay líneas" detalle="Cada línea es un producto con sus unidades y su llegada esperada.">
               <Button onClick={() => setDialogo({ indice: null })}>+ Agregar línea</Button>
             </EmptyState>
@@ -212,9 +303,10 @@ export function NuevaCompra({
 
       {dialogo && (
         <DialogoLinea
-          key={abierta ?? "nueva"}
-          titulo={abierta === null ? "Agregar línea" : `Editar línea ${abierta + 1}`}
-          inicial={abierta === null ? lineaVacia(mesInicialLinea(cabecera.fecha, llegadaComun)) : lineas[abierta].borrador}
+          key={abierta ?? (dialogo.propuesta ? "propuesta" : "nueva")}
+          titulo={abierta === null ? (dialogo.propuesta && propuesta ? "Completar la línea propuesta" : "Agregar línea") : `Editar línea ${abierta + 1}`}
+          inicial={abierta === null ? (dialogo.propuesta && propuesta ? propuesta.borrador : lineaVacia(mesInicialLinea(cabecera.fecha, llegadaComun))) : lineas[abierta].borrador}
+          referencia={referenciaLinea && dialogo.propuesta && propuesta ? { ...referenciaLinea, avisos: propuesta.avisos.map((a) => a.texto) } : referenciaLinea}
           catalogo={catalogo}
           moneda={cabecera.moneda}
           fechaCompra={cabecera.fecha}

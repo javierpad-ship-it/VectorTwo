@@ -30,6 +30,7 @@ import {
   type LimitesLinea,
   type TipoCaptura,
 } from "./vista-captura";
+import { avisoMarcaFueraDelHueco, opcionesMarcaHueco, repartirComoSaldo, usarSaldo } from "./vista-hueco-compra";
 
 /** Controles de 44 px en el celular (ficha §4.3) y de 40 px desde `sm`. */
 const ALTO = "h-11 sm:h-10";
@@ -49,6 +50,22 @@ const QUIEN: { id: "marca" | "agrupacion"; label: string }[] = [
 ];
 
 /**
+ * Ficha 08i (§4.2): la referencia del hueco dentro del formulario de línea, cuando la compra nace desde «Comprar». `texto` es el renglón fijo
+ * («Hueco: saldo ene–jun 1 200 u …»); `saldoTramo` y `entregas`, los de «Usar el saldo» y «Repartir como el saldo» (nulos o vacíos mientras la
+ * fila no llegó o si no hay saldo); `agrupacion`, la del hueco (marcas destacadas y el aviso «esta línea no cuenta»); `avisos`, los de la línea
+ * propuesta. Nada de esto bloquea ni cambia lo que se guarda.
+ */
+export type ReferenciaLinea = {
+  texto: string | null;
+  saldoTramo: number | null;
+  entregas: { periodo: string; unidades: number }[];
+  agrupacion: { id: string; nombre: string } | null;
+  /** El mes propuesto (para «Usar el saldo» si la línea aún no tiene mes). */
+  mes: string;
+  avisos?: string[];
+};
+
+/**
  * Los campos de una línea de compra (ficha 08g §4.3), controlados desde fuera: tipo (específica o lote al barrer de una marca), producto en
  * cascada con su equivalencia si el nodo es GMLE, marca o agrupación (exactamente una), alcance opcional del lote, tallas, unidades, costo en
  * la moneda de la compra, llegada esperada (08h §2.9: el mes de la entrega) o «Partir en varias entregas» con la suma en vivo, destino y nota; en una línea nueva, descripción y
@@ -64,7 +81,10 @@ export function FormularioLinea({
   limites,
   errores,
   original,
+  referencia,
 }: {
+  /** Ficha 08i: la referencia del hueco (solo en la compra nueva desde «Comprar»). */
+  referencia?: ReferenciaLinea;
   /** El producto que ya tiene la línea guardada: se ofrece aunque ya no esté vigente («(no vigente)»), para no obligar a cambiarlo. */
   original?: { nodo: string; equivalencia: string };
   valor: BorradorLinea;
@@ -104,11 +124,31 @@ export function FormularioLinea({
     return { generos: items(generos), mundos: items(mundos), lineas: items(lineas) };
   }, [catalogo.nodos]);
   const hayAlcance = b.alcanceGeneros.length + b.alcanceMundos.length + b.alcanceLineas.length > 0;
+  const agrupacionHueco = referencia?.agrupacion ?? null;
+  const gruposMarca = opcionesMarcaHueco(marcasActivas, catalogo.marcas, agrupacionHueco?.id ?? null);
+  const fueraDelHueco = referencia ? avisoMarcaFueraDelHueco(b, catalogo, agrupacionHueco) : null;
+  const opcionMarca = (m: { id: string; nombre: string }) => (
+    <option key={m.id} value={m.id}>
+      {m.nombre}
+    </option>
+  );
 
   const cambiarEntrega = (i: number, c: Partial<BorradorEntrega>) => set({ entregas: b.entregas.map((e, j) => (j === i ? { ...e, ...c } : e)) });
 
   return (
     <div className="space-y-4">
+      {referencia?.texto && <p className="rounded-md bg-marca-suave px-3 py-2 text-sm text-marca-oscura">{referencia.texto}</p>}
+      {referencia?.avisos && referencia.avisos.length > 0 && (
+        <Alert tono="aviso">
+          <span className="block space-y-0.5">
+            {referencia.avisos.map((a) => (
+              <span key={a} className="block">
+                {a}
+              </span>
+            ))}
+          </span>
+        </Alert>
+      )}
       <div className="space-y-1.5">
         <span className="block text-sm font-medium text-tinta">Tipo</span>
         <Chips etiqueta="Tipo de línea" items={TIPOS} activo={b.tipo} onCambiar={(tipo) => set({ tipo })} />
@@ -167,11 +207,14 @@ export function FormularioLinea({
               <Field label="Marca" error={errores.marca}>
                 <Select className={ALTO} value={b.marca} onChange={(e) => set({ marca: e.target.value })}>
                   <option value="">Elige…</option>
-                  {marcasActivas.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.nombre}
-                    </option>
-                  ))}
+                  {agrupacionHueco && gruposMarca.destacadas.length > 0 ? (
+                    <>
+                      <optgroup label={`Marcas de ${agrupacionHueco.nombre}`}>{gruposMarca.destacadas.map(opcionMarca)}</optgroup>
+                      {gruposMarca.otras.length > 0 && <optgroup label="Otras marcas">{gruposMarca.otras.map(opcionMarca)}</optgroup>}
+                    </>
+                  ) : (
+                    marcasActivas.map(opcionMarca)
+                  )}
                 </Select>
               </Field>
             ) : (
@@ -186,6 +229,7 @@ export function FormularioLinea({
                 </Select>
               </Field>
             )}
+            {fueraDelHueco && <Alert tono="aviso">{fueraDelHueco}</Alert>}
           </div>
         </>
       ) : (
@@ -242,6 +286,20 @@ export function FormularioLinea({
           <Input className={ALTO} inputMode="decimal" autoComplete="off" value={b.costo} onChange={(e) => set({ costo: e.target.value })} />
         </Field>
       </div>
+      {referencia && !saldoCerrado && ((referencia.saldoTramo ?? 0) > 0 || referencia.entregas.length > 0) && (
+        <div className="-mt-2 flex flex-wrap gap-2">
+          {referencia.saldoTramo !== null && referencia.saldoTramo > 0 && (
+            <Button variante="secundario" tamano="sm" onClick={() => onCambiar(usarSaldo(b, referencia.saldoTramo ?? 0, referencia.mes))}>
+              {`Usar el saldo (${unidades(referencia.saldoTramo)} u)`}
+            </Button>
+          )}
+          {referencia.entregas.length > 0 && (
+            <Button variante="fantasma" tamano="sm" onClick={() => onCambiar(repartirComoSaldo(b, referencia.entregas))}>
+              Repartir como el saldo
+            </Button>
+          )}
+        </div>
+      )}
 
       {!b.partir ? (
         <div className="space-y-1.5">
@@ -394,9 +452,12 @@ export function DialogoLinea({
   ocupado = false,
   error,
   textoGuardar = "Guardar línea",
+  referencia,
   onGuardar,
   onCerrar,
 }: {
+  /** Ficha 08i: la referencia del hueco (compra nueva desde «Comprar»). */
+  referencia?: ReferenciaLinea;
   titulo: string;
   inicial: BorradorLinea;
   catalogo: CatalogoCaptura;
@@ -450,7 +511,7 @@ export function DialogoLinea({
       <form id={idForm} onSubmit={enviar} className="space-y-4" noValidate>
         {error}
         {intento && validacion.errores.general && <Alert>{validacion.errores.general}</Alert>}
-        <FormularioLinea original={{ nodo: inicial.nodo, equivalencia: inicial.equivalencia }} valor={borrador} onCambiar={setBorrador} catalogo={catalogo} moneda={moneda} fechaCompra={fechaCompra} nueva={nueva} limites={limites} errores={intento ? validacion.errores : {}} />
+        <FormularioLinea original={{ nodo: inicial.nodo, equivalencia: inicial.equivalencia }} valor={borrador} onCambiar={setBorrador} catalogo={catalogo} moneda={moneda} fechaCompra={fechaCompra} nueva={nueva} limites={limites} errores={intento ? validacion.errores : {}} referencia={referencia} />
         {pideMotivo && (
           <Field label="Motivo*" hint={`La compra ya está confirmada: queda en el historial (hasta ${MAX_MOTIVO_EVENTO} caracteres).`} error={intento ? (errorDeMotivo ?? undefined) : undefined}>
             <Input className={ALTO} value={motivo} maxLength={MAX_MOTIVO_EVENTO} onChange={(e) => setMotivo(e.target.value)} />

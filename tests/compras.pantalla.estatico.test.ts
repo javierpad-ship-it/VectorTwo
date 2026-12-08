@@ -66,10 +66,88 @@ describe("estructura de las tres pantallas", () => {
     expect(fuente("src/components/compras/pestana-conciliacion.tsx")).not.toContain("puedeEscribir");
   });
 
-  it("el rol llega al panel de Huecos solo para decidir «Mis líneas»: es un filtro, nunca un permiso", () => {
+  it("el rol llega al panel de Huecos solo para decidir «Mis líneas» y el tono de «Comprar»: es un filtro, nunca un permiso", () => {
     const c = fuente("src/components/compras/vista-huecos.ts");
     // 00b (decisión 279): «Mis líneas» por defecto para quien puede tener GM (comprador o gerente de compras).
     expect(c).toContain('puedeSerResponsableGm(rol) && combinaciones > 0 ? "mias" : "todas"');
+    // 08i (decisiones 350 y 356, R-3): «Comprar» va en TODAS las tarjetas; el rol solo decide su tono.
+    const panel = sinComentarios(fuente("src/app/(app)/compras/huecos-panel.tsx"));
+    expect(panel).toContain("hrefComprar={hrefComprar(t, { meses, saldo: t.saldo_n_meses, mes: t.primer_mes_falta, volver })}");
+    expect(panel).toContain("tonoComprar={botonComprar(rol, t.mia, t.senal).tono}");
+    expect(panel).not.toMatch(/botonComprar\([^)]*\)\.visible/);
+  });
+});
+
+describe("08i · recorrido «hueco → compra»", () => {
+  const HUECO_TS = "src/components/compras/vista-hueco-compra.ts";
+
+  it("R-1: ningún archivo manda `hueco_` a una ruta de la API (ni la API ni los hooks lo conocen)", () => {
+    const deLaApi = [...archivosDe("src/app/api"), ...archivosDe("src/lib")];
+    for (const f of deLaApi) expect(fuente(f), f).not.toMatch(/hueco_|volver=/);
+    for (const f of ARCHIVOS.filter((x) => /hueco_/.test(fuente(x)))) {
+      const c = sinComentarios(fuente(f));
+      expect(c, f).not.toMatch(/\bapi\.(get|post|put|patch|delete)\b|["'`]\/api\//);
+    }
+    // El cuerpo de «Guardar compra» sale de `validarNuevaCompra(cabecera, líneas)`: el contexto no entra.
+    expect(sinComentarios(fuente("src/components/compras/nueva-compra.tsx"))).toMatch(/validarNuevaCompra\(\s*cabecera,\s*lineas\.map\(\(l\) => l\.cuerpo\),?\s*\)/);
+  });
+
+  it("R-3: `vista-hueco-compra.ts` no compara roles con literales ni reutiliza el predicado de las llegadas (297)", () => {
+    const c = sinComentarios(fuente(HUECO_TS));
+    expect(c).toContain("limitaComprarASusGm(rol)");
+    expect(c).not.toContain("veSoloSusGmEnLlegadas");
+    expect(c).not.toMatch(/["'](?:admin|planner|comprador|gerente_compras)["']/);
+  });
+
+  it("R-10: nada del recuadro deshabilita «Guardar compra» (solo se deshabilita mientras envía)", () => {
+    const nueva = sinComentarios(fuente("src/components/compras/nueva-compra.tsx"));
+    expect(nueva).toMatch(/onClick=\{\(\) => void guardar\(\)\} disabled=\{accion\.ocupado\}/);
+    expect(sinComentarios(fuente("src/components/compras/recuadro-hueco.tsx"))).not.toMatch(/disabled=/);
+  });
+
+  it("R-11: «Comprar» y «Volver al hueco» cambian de página con Link o router.push, nunca con `irA` del panel; el contexto se limpia explícitamente", () => {
+    for (const f of ["src/components/compras/tarjeta-hueco.tsx", "src/components/compras/detalle-fila.tsx"]) {
+      const c = sinComentarios(fuente(f));
+      expect(c, f).toMatch(/<Link\s+href=\{hrefComprar\}/);
+      expect(c, f).not.toContain("irA(");
+    }
+    const registro = sinComentarios(fuente("src/app/(app)/compras/registro/registro-panel.tsx"));
+    expect(registro).toContain("router.push(huecoVolver)");
+    expect(registro).toContain("<Link href={huecoVolver}");
+    expect(registro).toContain("<Link href={mensaje.volver}");
+    expect(registro).not.toMatch(/irA\([^)]*huecoVolver/);
+    // Toda transición que no es guardar lleva `hueco: null`; guardar lo conserva.
+    for (const t of [
+      "href({ compra: null, hueco: null })",
+      "href({ importar: false, hueco: null })",
+      "href({ compra: c.id, hueco: null })",
+      "irA({ ...parametros, importar: true, compra: null, hueco: null }",
+      "irA({ ...parametros, nueva: true, compra: null, importar: false, hueco: null }",
+      "irA({ ...parametros, nueva: false, hueco: null }",
+      "irA({ ...parametros, importar: false, hueco: null }",
+    ])
+      expect(registro, t).toContain(t);
+    expect(registro).toContain("irA({ ...parametros, nueva: false, compra: r.compra.id }, \"replace\")");
+    expect(sinComentarios(fuente("src/components/compras/vista-compras.ts"))).toContain("if (p.hueco && (p.nueva || p.compra))");
+  });
+
+  it("R-13: «cuándo cuenta» es una sola constante (`TEXTO_CUANDO_CUENTA`) que usan la ayuda, el mensaje de compra creada y el recuadro", async () => {
+    const { TEXTO_CUANDO_CUENTA, textoCompraCreada } = await import("../src/components/compras/vista-captura");
+    const cuerpo = TEXTO_CUANDO_CUENTA.slice(TEXTO_CUANDO_CUENTA.indexOf("hasta que"));
+    for (const f of archivosDe("src/components/compras").filter((x) => !x.endsWith("vista-captura.ts"))) {
+      const c = fuente(f);
+      expect(c, f).not.toContain(cuerpo);
+      expect(c, f).not.toMatch(/hasta que la confirme|hasta que se emita la OC/);
+    }
+    expect(fuente("src/components/compras/vista-captura.ts").split(cuerpo)).toHaveLength(2);
+    expect(textoCompraCreada("C-1")).toContain(cuerpo);
+    expect(sinComentarios(fuente("src/components/compras/nueva-compra.tsx"))).toContain("{TEXTO_CUANDO_CUENTA}");
+    expect(sinComentarios(fuente("src/components/compras/recuadro-hueco.tsx"))).toContain("{TEXTO_CUANDO_CUENTA}");
+  });
+
+  it("R-14: sin base de datos ni rutas nuevas (nada en `supabase/migrations` ni en `src/app/api` habla del hueco de «Comprar»)", () => {
+    for (const f of readdirSync(path.join(RAIZ, "supabase/migrations"))) expect(readFileSync(path.join(RAIZ, "supabase/migrations", f), "utf8"), f).not.toMatch(/hueco_origen|hueco_gml/);
+    for (const f of archivosDe("src/app/api")) expect(f, f).not.toMatch(/hueco[-_]?compra|comprar|desde-hueco/i);
   });
 });
 

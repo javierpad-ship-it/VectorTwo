@@ -34,6 +34,25 @@ import {
   comprasApiEjemplo,
   reporteImportacionEjemplo,
 } from "./compras.fixture";
+import { FormularioLinea } from "../src/components/compras/formulario-linea";
+import { NuevaCompra } from "../src/components/compras/nueva-compra";
+import { RecuadroHueco } from "../src/components/compras/recuadro-hueco";
+import { TEXTO_CUANDO_CUENTA } from "../src/components/compras/vista-captura";
+import {
+  aporteAlHueco,
+  aporteConPosibles,
+  botonComprar,
+  hrefComprar,
+  lineaPropuesta,
+  referenciaHueco,
+  TEXTO_CALCULANDO,
+  TEXTO_ENLACE_INVALIDO,
+  TEXTO_FILA_NO_EXISTE,
+  TEXTO_SIN_AGRUPACION,
+  type EstadoReferencia,
+} from "../src/components/compras/vista-hueco-compra";
+import { catalogoHueco, contextoDenim, detalleHueco, FECHA_COMPRA, HUECO, lineaHueco, llegadaPosible } from "./compras.hueco-compra.fixture";
+import { MARCA_M8, PROVEEDOR } from "./compras.fixture";
 import { conciliacionEjemplo, filaCamisaJhEjemplo, filaDenimEjemplo, flujoEjemplo, huecosEjemplo, parametrosEjemplo } from "./flujo.fixture";
 
 /** Humo de render con los fixtures de T0: ningún componente de presentación de M8 debe lanzar y los textos y cifras clave deben salir. */
@@ -444,5 +463,140 @@ describe("Importar compras: errores de la API", () => {
     expect(textoErrorImportar(new ErrorApi("Tu rol es de solo lectura.", 403))).toContain("administración y planeamiento");
     expect(textoErrorImportar(new ErrorApi("Por ahora solo se pueden importar compras ya hechas: marca la casilla.", 400, "carga_inicial_requerida"))).toContain("marca la casilla");
     expect(textoErrorImportar(new Error("sin red"))).toBe("sin red");
+  });
+});
+
+describe("08i · «Comprar» desde el hueco", () => {
+  const huecos = huecosEjemplo();
+  const planas = aplanarTarjetas(huecos);
+  const denim = planas.find((t) => t.linea === "DENIM")!;
+  const props = { imiMin: 4, imiMax: 8, periodos: huecos.datos.periodos, meses: 6, kPrima: huecos.datos.k_prima };
+  const href = hrefComprar(denim, { meses: 6, saldo: denim.saldo_n_meses, mes: denim.primer_mes_falta, volver: "/compras?estado=falta" });
+
+  it("la tarjeta lleva «Comprar» por encima del enlace de toda la tarjeta, con su etiqueta accesible y su tono; sin enlace no hay botón", () => {
+    const h = html(createElement(TarjetaHueco, { ...props, tarjeta: denim, hrefComprar: href, tonoComprar: botonComprar("admin", false, denim.senal).tono }));
+    expect(h).toContain(">Comprar</a>");
+    expect(h).toContain(`href="${href.replace(/&/g, "&amp;")}"`);
+    expect(h).toContain(`aria-label="Comprar para HOMBRE URBANO DENIM, RECONOCIDO"`);
+    expect(h).toMatch(/class="[^"]*bg-marca[^"]*relative z-20[^"]*"[^>]*>Comprar/);
+    // Tocar el resto de la tarjeta sigue abriendo el flujo.
+    expect(h).toMatch(/href="\/compras\/flujo\?gml=/);
+    const discreto = html(createElement(TarjetaHueco, { ...props, tarjeta: denim, hrefComprar: href, tonoComprar: botonComprar("comprador", false, denim.senal).tono }));
+    expect(discreto).toMatch(/class="[^"]*border-borde bg-superficie[^"]*relative z-20[^"]*"[^>]*>Comprar/);
+    expect(html(createElement(TarjetaHueco, { ...props, tarjeta: denim }))).not.toContain(">Comprar<");
+  });
+
+  it("el detalle de una fila lleva «Comprar» en la cabecera, junto al sello", () => {
+    const d = filaDenimEjemplo();
+    const h = html(createElement(DetalleFila, { detalle: d, parametros: RANGO, historia: 3, onHistoria: noop, hrefComprar: href, tonoComprar: "primario" }));
+    expect(h).toContain(">Comprar</a>");
+    expect(h).toContain(`aria-label="Comprar para HOMBRE · URBANO · DENIM, RECONOCIDO"`);
+    expect(html(createElement(DetalleFila, { detalle: d, parametros: RANGO, historia: 3, onHistoria: noop }))).not.toContain(">Comprar<");
+  });
+
+  describe("recuadro de referencia del hueco", () => {
+    const cat = catalogoHueco();
+    const recuadro = (estado: EstadoReferencia, op: { lineas?: ReturnType<typeof lineaHueco>[]; contexto?: ReturnType<typeof contextoDenim>; rolLimitado?: boolean } = {}) => {
+      const contexto = op.contexto ?? contextoDenim();
+      const r = estado.tipo === "lista" ? referenciaHueco(estado.detalle, 6) : null;
+      const aporte = r ? aporteAlHueco(r, op.lineas ?? [], contexto, cat) : null;
+      return html(createElement(RecuadroHueco, { estado, contexto, referencia: r, aporte, conPosibles: r && aporte ? aporteConPosibles(r, aporte) : null, hayLineas: (op.lineas ?? []).length > 0, rolLimitado: op.rolLimitado ?? false, onActualizar: noop }));
+    };
+
+    it("sin agrupación, cargando, fila inexistente y flujo no disponible: cada uno con su texto y el aviso fijo", () => {
+      expect(recuadro({ tipo: "sin_agrupacion" })).toContain(TEXTO_SIN_AGRUPACION);
+      expect(recuadro({ tipo: "cargando" })).toContain(TEXTO_CALCULANDO);
+      expect(recuadro({ tipo: "no_existe" })).toContain(TEXTO_FILA_NO_EXISTE);
+      const b3 = recuadro({ tipo: "sin_flujo", mensaje: "No hay una proyección que alimente el flujo para estos meses. Revísalo en Proyección." });
+      expect(b3).toContain("No hay una proyección que alimente el flujo para estos meses. Revísalo en Proyección.");
+      expect(b3).toContain("Reintentar");
+      for (const e of [{ tipo: "sin_agrupacion" }, { tipo: "cargando" }, { tipo: "no_existe" }] as const) expect(recuadro(e)).toContain(TEXTO_CUANDO_CUENTA);
+    });
+
+    it("con la fila: título, sello, mes de necesidad, saldo por mes, lo de después, en camino, compras sin confirmar enlazadas, estimación y frescura", () => {
+      const detalle = detalleHueco({ posibles: { "2027-01": 400 }, llegadas: [llegadaPosible(HUECO.compraPosible1, "C-000081", "2027-01", 400)] });
+      const h = recuadro({ tipo: "lista", detalle }, { lineas: [lineaHueco({ unidades: "800", mes: "2027-01" }), lineaHueco({ marca: MARCA_M8.alfa, unidades: "50", mes: "2027-01" })] });
+      for (const t of [
+        "HOMBRE · URBANO · DENIM",
+        "VALOR",
+        "Falta",
+        `Hueco: ${unidades(1200)} u desde ene-27`,
+        "Hace falta desde ene-27",
+        "Saldo por comprar ene–jun: ",
+        `${unidades(1200)} u`,
+        "(ya descuenta lo firme en camino)",
+        "ene 300 · feb 200 · abr 700",
+        "Después de jun: 900 u más",
+        "En camino (firme): 300 u, ya restado del saldo.",
+        "Compras sin confirmar para esta fila (posibles, no suman):",
+        `href="/compras/registro?compra=${HUECO.compraPosible1}"`,
+        "C-000081",
+        "Con esta compra (estimado)",
+        "Esta compra aporta 800 u: en los próximos 6 meses quedaría un saldo de 400 u, desde abr-27.",
+        "Después del tramo quedaría 900 u, desde ago-27.",
+        "Línea 2 (ALFA · RECONOCIDO): es de otra fila",
+        "Si también se confirmaran las compras sin confirmar (400 u), quedaría 0 u en los próximos 6 meses: revisa que no estés duplicando.",
+        TEXTO_CUANDO_CUENTA,
+        "Flujo con datos hasta dic-26",
+        "Actualizar",
+      ])
+        expect(h.replace(/<!-- -->/g, ""), t).toContain(t);
+      expect(h).toContain('aria-expanded="false"');
+      expect(h).not.toContain("El saldo cambió");
+    });
+
+    it("el saldo que cambió se avisa; el comprador fuera de sus GM ve el responsable y solo el total de compras sin confirmar", () => {
+      const detalle = detalleHueco({ mia: false, ocultas: true, posibles: { "2027-01": 600 } });
+      const h = recuadro({ tipo: "lista", detalle }, { contexto: contextoDenim({ saldoVisto: 1500 }), rolLimitado: true }).replace(/<!-- -->/g, "");
+      expect(h).toContain(`El saldo cambió desde que lo viste: era ${unidades(1500)} u, ahora ${unidades(1200)} u.`);
+      expect(h).toContain("Responsable: C2");
+      expect(h).toContain("600 u en compras sin confirmar.");
+      expect(h).not.toContain("/compras/registro?compra=");
+    });
+  });
+
+  describe("«Nueva compra» con contexto de hueco", () => {
+    const cat = catalogoHueco();
+    const base = { catalogo: cat, proveedores: [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", moneda: "USD" as const }], viajes: [], viajeInicial: "", hoy: FECHA_COMPRA, onCreada: noop, onSalir: noop };
+
+    it("«← Volver al hueco», la referencia calculándose (la captura ya se usa), la línea propuesta sin agregar y «Guardar compra» habilitado", () => {
+      const h = html(createElement(NuevaCompra, { ...base, hueco: { contexto: contextoDenim(), mesesTarjeta: 6, rolLimitado: false } })).replace(/<!-- -->/g, "");
+      for (const t of ["← Volver al hueco", TEXTO_CALCULANDO, "Línea propuesta desde el hueco", "Específica · HOMBRE · URBANO · DENIM · marca de VALOR por elegir · llega ene-27 · faltan las unidades", "Completar la línea", "o agrega otra línea", "Líneas (0)", TEXTO_CUANDO_CUENTA])
+        expect(h, t).toContain(t);
+      expect(h).not.toContain("← Volver a Compras");
+      expect(h).not.toContain("Todavía no hay líneas");
+      expect(h).toMatch(/<button[^>]*>Guardar compra<\/button>/);
+      expect(h).not.toMatch(/<button[^>]*disabled=""[^>]*>Guardar compra/);
+      // 08h §2.9 con 08i §8: «Llegada esperada (todas las líneas)» nace con el mes propuesto.
+      expect(h).toMatch(/<option value="2027-01" selected="">/);
+    });
+
+    it("sin agrupación (B1): sin recuadro de saldo, con su texto; un enlace inválido abre en blanco con aviso", () => {
+      const b1 = html(createElement(NuevaCompra, { ...base, hueco: { contexto: contextoDenim({ agr: null }), mesesTarjeta: 6, rolLimitado: false } }));
+      expect(b1).toContain(TEXTO_SIN_AGRUPACION);
+      expect(b1).not.toContain(TEXTO_CALCULANDO);
+      expect(b1).toContain("marca por elegir");
+      const invalido = html(createElement(NuevaCompra, { ...base, huecoInvalido: true }));
+      expect(invalido).toContain(TEXTO_ENLACE_INVALIDO);
+      expect(invalido).toContain("← Volver a Compras");
+      expect(invalido).toContain("Todavía no hay líneas");
+    });
+
+    it("el formulario de la línea propuesta: renglón del hueco, «Marcas de VALOR» primero, «Usar el saldo», «Repartir como el saldo» y el aviso de otra agrupación", () => {
+      const r = referenciaHueco(detalleHueco(), 6);
+      const { borrador } = lineaPropuesta(contextoDenim(), r, cat, FECHA_COMPRA);
+      const referencia = { texto: `Hueco: saldo ene–jun ${unidades(1200)} u (con lo firme en camino ya descontado) · hace falta desde ene-27`, saldoTramo: 1200, entregas: [{ periodo: "2027-01", unidades: 300 }, { periodo: "2027-02", unidades: 200 }], agrupacion: { id: borrador.agrupacion, nombre: "VALOR" }, mes: "2027-01" };
+      const props = { onCambiar: noop, catalogo: cat, moneda: "PEN" as const, fechaCompra: FECHA_COMPRA, nueva: true, errores: {}, referencia };
+      const h = html(createElement(FormularioLinea, { ...props, valor: borrador }));
+      expect(h).toContain(referencia.texto);
+      expect(h).toMatch(/<optgroup label="Marcas de VALOR"><option value="[^"]+">BETA<\/option><option value="[^"]+">GAMA<\/option><option value="[^"]+">MIEMBRO<\/option><\/optgroup><optgroup label="Otras marcas"><option value="[^"]+">ALFA<\/option><\/optgroup>/);
+      expect(h).toContain(`Usar el saldo (${unidades(1200)} u)`);
+      expect(h).toContain("Repartir como el saldo");
+      expect(h).not.toContain("no cuenta para el hueco");
+      expect(html(createElement(FormularioLinea, { ...props, valor: { ...borrador, marca: MARCA_M8.alfa } }))).toContain("ALFA es RECONOCIDO: esta línea no cuenta para el hueco de VALOR.");
+      // Sin referencia (la captura de siempre), nada de esto.
+      const normal = html(createElement(FormularioLinea, { ...props, referencia: undefined, valor: borrador }));
+      expect(normal).not.toMatch(/optgroup|Usar el saldo|Repartir como el saldo/);
+    });
   });
 });

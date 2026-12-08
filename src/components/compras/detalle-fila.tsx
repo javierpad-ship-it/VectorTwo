@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Chips, type ChipItem } from "@/components/ui/chips";
 import { Alert } from "@/components/ui/alert";
+import { clasesBoton } from "@/components/ui/button";
 import type { FilaFlujoDetalleApi, ParametrosFlujoApi, SubflujoApi } from "@/lib/flujo/tipos-api";
 import { urlLlegadas, useLlegadas } from "@/lib/flujo/use-flujo";
 import { mesCorto, mesLargo, porcentaje, unidades, unidadesU } from "./formato";
@@ -20,7 +21,8 @@ import { INCLUIR_VACIO, listaIncluir, TEXTO_FILA_DE_OTRO, textoCabeceraFila, typ
  * Flujo mes a mes de UNA fila (ficha 08 §4.3): la tabla con la historia, el mes publicado y el horizonte (con la fila gris de llegadas
  * posibles, 08h); las llegadas de la fila con su estado y su cuadre (08h §4.5); y, cuando hay una regla de intercompany, el subflujo de cada marca con su rango propio, su reposición directa y
  * el % directo observado frente al de la regla, más el resto de la fila. En la fila completa la reposición directa suma al stock
- * (§0.9): por eso su stock baja la demanda menos esa reposición, no la demanda entera.
+ * (§0.9): por eso su stock baja la demanda menos esa reposición, no la demanda entera. Ficha 08i: con `hrefComprar`, «Comprar» en la cabecera,
+ * a la izquierda del sello (abre «Nueva compra» con el contexto de esta fila).
  */
 export function DetalleFila({
   detalle,
@@ -30,7 +32,12 @@ export function DetalleFila({
   hrefLlegadasGml,
   fotoReferencia = null,
   fuente = null,
+  hrefComprar,
+  tonoComprar = "secundario",
 }: {
+  /** 08i: el enlace de «Comprar» (`hrefComprar` de `vista-hueco-compra`, armado por el panel, que tiene el rol); sin él, no hay botón. */
+  hrefComprar?: string;
+  tonoComprar?: "primario" | "secundario";
   detalle: FilaFlujoDetalleApi;
   /** 07k §4.4: de dónde sale la demanda; «Sin decidir» solo con la viva o su foto. */
   fuente?: FuenteCompras | null;
@@ -65,7 +72,14 @@ export function DetalleFila({
           {/* 07k §3.3 y §4.4: los mismos sellos que la fila en la lista («Cambió ±N u» y «Sin decidir»), sin enlaces. */}
           <SellosProyeccion fila={{ fila: detalle }} fotoReferencia={fotoReferencia} fuente={fuente} />
         </div>
-        <SelloSenal senal={detalle.resumen.senal} />
+        <div className="flex shrink-0 items-center gap-2">
+          {hrefComprar && (
+            <Link href={hrefComprar} className={clasesBoton({ variante: tonoComprar, tamano: "sm" })} aria-label={`Comprar para ${ruta}, ${detalle.agrupacion_marca}`}>
+              Comprar
+            </Link>
+          )}
+          <SelloSenal senal={detalle.resumen.senal} />
+        </div>
       </div>
 
       {detalle.avisos.length > 0 && (

@@ -17,6 +17,7 @@ import { AvisosFlujo } from "@/components/compras/avisos-flujo";
 import { BandasOrigenProyeccion, LineaOrigenProyeccion } from "@/components/compras/origen-proyeccion";
 import { mesLargo } from "@/components/compras/formato";
 import { TarjetaHueco } from "@/components/compras/tarjeta-hueco";
+import { botonComprar, hrefComprar } from "@/components/compras/vista-hueco-compra";
 import {
   alcanceEfectivo,
   aplanarTarjetas,
@@ -67,6 +68,9 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
   const opciones = useMemo(() => opcionesHuecos(tarjetas, parametros), [tarjetas, parametros]);
 
   const claveFiltros = consultaHuecos({ ...parametros, alcance });
+  // 08i: «Volver al hueco» lleva a esta misma pantalla con sus filtros (los de la URL, por nombre).
+  const consultaActual = consultaHuecos(parametros);
+  const volver = consultaActual === "" ? pathname : `${pathname}?${consultaActual}`;
   const limite = paginado.clave === claveFiltros ? paginado.limite : PAGINA;
   const mostradas = visibles.slice(0, limite);
 
@@ -222,7 +226,11 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
               <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {mostradas.map((t) => (
                   <li key={t.clave}>
-                    <TarjetaHueco tarjeta={t} imiMin={huecos.datos!.datos.parametros.imi_min} imiMax={huecos.datos!.datos.parametros.imi_max} periodos={huecos.datos!.datos.periodos} meses={meses} kPrima={huecos.datos!.datos.k_prima} fotoReferencia={huecos.datos!.datos.proyeccion?.foto_referencia ?? null} fuente={huecos.datos!.datos.proyeccion?.fuente ?? null} />
+                    <TarjetaHueco
+                      // 08i (decisiones 350 y 356): «Comprar» en todas; el rol solo decide el tono (filtro de presentación, nunca un permiso).
+                      hrefComprar={hrefComprar(t, { meses, saldo: t.saldo_n_meses, mes: t.primer_mes_falta, volver })}
+                      tonoComprar={botonComprar(rol, t.mia, t.senal).tono}
+                      tarjeta={t} imiMin={huecos.datos!.datos.parametros.imi_min} imiMax={huecos.datos!.datos.parametros.imi_max} periodos={huecos.datos!.datos.periodos} meses={meses} kPrima={huecos.datos!.datos.k_prima} fotoReferencia={huecos.datos!.datos.proyeccion?.foto_referencia ?? null} fuente={huecos.datos!.datos.proyeccion?.fuente ?? null} />
                   </li>
                 ))}
               </ul>

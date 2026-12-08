@@ -590,9 +590,18 @@ export function lineaDelError(detalle: Record<string, unknown> | null | undefine
   return null;
 }
 
-/** «C-000123 quedó en borrador. No cuenta en el flujo hasta que el planner la confirme.» */
-export const textoCompraCreada = (numero: string): string =>
-  `${numero} quedó en Negociación. Cuando esté lista, envíala a aprobación: no cuenta en el flujo hasta que JPA y SA la aprueben y se emita su OC.`;
+/**
+ * Cuándo una compra empieza a contar en el flujo (ficha 08i §3.4): UNA sola constante, que usan `textoCompraCreada`, la ayuda de «Nueva compra» y
+ * el aviso fijo del recuadro del hueco. Con las etapas de 08h, al emitir la OC (antes, al confirmarla un planner). Ningún otro archivo de
+ * `src/components/compras` escribe este texto (R-13).
+ */
+export const TEXTO_CUANDO_CUENTA = "No cuenta en el flujo hasta que JPA y SA la aprueben y se emita su OC";
+
+/** `TEXTO_CUANDO_CUENTA` en mitad de una frase (con minúscula inicial). */
+export const textoCuandoCuentaEnFrase = (): string => `${TEXTO_CUANDO_CUENTA.charAt(0).toLowerCase()}${TEXTO_CUANDO_CUENTA.slice(1)}`;
+
+/** «C-000123 quedó en Negociación. Cuando esté lista, envíala a aprobación: no cuenta en el flujo hasta que …» */
+export const textoCompraCreada = (numero: string): string => `${numero} quedó en Negociación. Cuando esté lista, envíala a aprobación: ${textoCuandoCuentaEnFrase()}.`;
 
 // ─── Confirmar ───
 

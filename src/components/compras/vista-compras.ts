@@ -13,6 +13,7 @@ import { MONEDAS, ORIGENES_COMPRA } from "@/lib/compras/tipos";
 import type { FiltrosCompras } from "@/lib/compras/use-compras";
 import { dinero, mesCorto, mesLargo, sumarMes, ultimoDiaDelMes, unidades } from "./formato";
 import { embarquesDeCompra } from "./vista-agrupadores-compras";
+import { consultaContextoHueco, leerContextoHueco, type ContextoHueco } from "./vista-hueco-compra";
 import { enGrupoEtapa, etapaDeCompraApi, GRUPOS_ETAPA, grupoDeEstadoViejo, normalizarEtapas, ORDEN_ROTULO, rotuloCompra, type GrupoEtapa } from "./vista-etapas";
 
 /**
@@ -65,6 +66,14 @@ export type ParametrosCompras = {
   orden: OrdenCompras | null;
   /** `?mas_columnas=1`: muestra las columnas que la tabla oculta por defecto (`COLUMNAS_OCULTAS_COMPRAS`). */
   masColumnas: boolean;
+  /**
+   * Ficha 08i (§3.1): el contexto del hueco de «Comprar» (`hueco_*` y `volver`). Solo se lee con `nueva=1` o `compra=<id>` y solo se escribe con
+   * ellos; en la lista se ignora. Es ayuda de pantalla: nunca un permiso ni un dato que viaje a la API. Toda transición que no sea «guardar la
+   * compra nueva» lo limpia EXPLÍCITAMENTE (`hueco: null`).
+   */
+  hueco: ContextoHueco | null;
+  /** El enlace traía `hueco_*` pero sin un `hueco_gml` válido: «Nueva compra» abre en blanco con un aviso. No se escribe en la URL. */
+  huecoInvalido: boolean;
 };
 
 export const PARAMETROS_COMPRAS_VACIOS: ParametrosCompras = {
@@ -89,6 +98,8 @@ export const PARAMETROS_COMPRAS_VACIOS: ParametrosCompras = {
   todosLosViajes: false,
   orden: null,
   masColumnas: false,
+  hueco: null,
+  huecoInvalido: false,
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -106,8 +117,11 @@ export function leerParametrosCompras(get: (clave: string) => string | null): Pa
   };
   const desde = mesONulo("desde");
   const hasta = mesONulo("hasta");
+  const nueva = get("nueva") === "1";
+  const compra = uuidONulo("compra");
+  const hueco = nueva || compra !== null ? leerContextoHueco(get) : { contexto: null, invalido: false };
   return {
-    compra: uuidONulo("compra"),
+    compra,
     etapas: normalizarEtapas((get("etapa") ?? "").split(",")),
     grupo: leerGrupo(get("grupo")) ?? grupoDeEstadoViejo(get("estado")),
     sinAprobacion: get("sin_aprobacion") === "1",
@@ -125,10 +139,12 @@ export function leerParametrosCompras(get: (clave: string) => string | null): Pa
     hitosVencidos: get("hitos_vencidos") === "1",
     q: get("q") ?? "",
     importar: get("importar") === "1",
-    nueva: get("nueva") === "1",
+    nueva,
     todosLosViajes: get("viaje") === "todos",
     orden: leerOrdenCompras(get("orden"), get("dir")),
     masColumnas: get("mas_columnas") === "1",
+    hueco: hueco.contexto,
+    huecoInvalido: hueco.invalido,
   };
 }
 
@@ -158,6 +174,7 @@ export function consultaCompras(p: ParametrosCompras): string {
     if (p.orden.dir === "desc") q.set("dir", "desc");
   }
   if (p.masColumnas) q.set("mas_columnas", "1");
+  if (p.hueco && (p.nueva || p.compra)) for (const [k, v] of consultaContextoHueco(p.hueco)) q.set(k, v);
   return q.toString();
 }
 
