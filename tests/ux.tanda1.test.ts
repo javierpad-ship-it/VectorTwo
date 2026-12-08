@@ -23,7 +23,8 @@ import { DataTable } from "../src/components/ui/data-table";
 import { api, CODIGO_SIN_CONEXION, ErrorApi, MENSAJE_SIN_CONEXION, mensajePorEstado } from "../src/lib/api-client";
 import { esFalloDeRed, mensajeError } from "../src/lib/formato";
 import { anchoDeRuta, NAV_SECTIONS } from "../src/lib/nav";
-import { estadoTextoInicial, sincronizarTextoDiferido } from "../src/lib/use-texto-diferido";
+import { readFileSync } from "node:fs";
+import { crearConfirmacionDiferida, esValorPropio, estadoTextoInicial, sincronizarTextoDiferido } from "../src/lib/use-texto-diferido";
 import { flujoEjemplo } from "./flujo.fixture";
 
 /** Tanda 1 del informe de UX (2026-12-07): lógica pura y humo de render de los arreglos rápidos 1 a 9. */
@@ -335,5 +336,79 @@ describe("M10 · búsqueda con espera", () => {
   it("sin cambio externo devuelve el mismo estado (no provoca otro render)", () => {
     const e = { texto: "de", visto: "", propio: null };
     expect(sincronizarTextoDiferido(e, "")).toBe(e);
+  });
+
+  it("un valor propio de solo espacios no vacía el campo cuando la URL vuelve sin `q`", () => {
+    expect(esValorPropio("  ", "")).toBe(true);
+    expect(esValorPropio("ab", "")).toBe(false);
+    expect(esValorPropio(null, "")).toBe(false);
+    const e = { texto: "  ", visto: "denim", propio: "  " };
+    expect(sincronizarTextoDiferido(e, "").texto).toBe("  ");
+  });
+});
+
+describe("M10 · confirmación con espera (relojes falsos)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("confirma solo lo último escrito, tras la espera", () => {
+    vi.useFakeTimers();
+    const confirmados: string[] = [];
+    const d = crearConfirmacionDiferida("", 250);
+    d.programar("d", (v) => confirmados.push(v));
+    vi.advanceTimersByTime(100);
+    d.programar("de", (v) => confirmados.push(v));
+    vi.advanceTimersByTime(249);
+    expect(confirmados).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(confirmados).toEqual(["de"]);
+  });
+
+  it("un cambio externo ajeno (Quitar filtros, Atrás) descarta lo pendiente: no reescribe el texto viejo", () => {
+    vi.useFakeTimers();
+    const confirmados: string[] = [];
+    const d = crearConfirmacionDiferida("denim", 250);
+    d.programar("denimx", (v) => confirmados.push(v));
+    d.externoCambio("");
+    vi.advanceTimersByTime(1000);
+    expect(confirmados).toEqual([]);
+  });
+
+  it("su propio valor de vuelta por la URL no cancela lo que se sigue escribiendo", () => {
+    vi.useFakeTimers();
+    const confirmados: string[] = [];
+    const d = crearConfirmacionDiferida("", 250);
+    d.programar("de", (v) => confirmados.push(v));
+    vi.advanceTimersByTime(250);
+    d.programar("den", (v) => confirmados.push(v));
+    d.externoCambio("de"); // llega la confirmación anterior
+    vi.advanceTimersByTime(250);
+    expect(confirmados).toEqual(["de", "den"]);
+  });
+
+  it("descartar cancela lo pendiente (al desmontar)", () => {
+    vi.useFakeTimers();
+    const confirmados: string[] = [];
+    const d = crearConfirmacionDiferida("", 250);
+    d.programar("x", (v) => confirmados.push(v));
+    d.descartar();
+    vi.advanceTimersByTime(1000);
+    expect(confirmados).toEqual([]);
+  });
+});
+
+describe("QA de la tanda 1", () => {
+  const fuente = (f: string) => readFileSync(f, "utf8");
+
+  it("«Reintentar» de Registro de compras vuelve a pedir también los catálogos de la captura (si no, «Nueva compra» se queda en «Cargando…»)", () => {
+    const captura = fuente("src/components/compras/use-catalogo-captura.ts");
+    expect(captura).toMatch(/const recargar = \(\) => Promise\.all\(\[arbol\.recargar\(\), marcas\.recargar\(\), agrupaciones\.recargar\(\), tiendas\.recargar\(\), proveedores\.recargar\(\), repartos\.recargar\(\)\]\)/);
+    expect(captura).toMatch(/return \{[^}]*\brecargar,/);
+    expect(fuente("src/app/(app)/compras/registro/registro-panel.tsx")).toMatch(/const reintentar = \(\) => \{[^]*?captura\.recargar\(\)[^]*?\};/);
+  });
+
+  it("el inicio nombra el módulo M2 como el menú", () => {
+    expect(fuente("src/app/(app)/page.tsx")).toContain('nombre: "Marcas y agrupaciones"');
   });
 });

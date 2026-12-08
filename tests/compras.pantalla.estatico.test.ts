@@ -140,8 +140,11 @@ describe("datos, kit de UI y errores", () => {
     }
   });
 
-  it("lo destructivo pide confirm: quitar un ingreso, cancelar y aplicar la importación (estos dos, con el diálogo del kit)", () => {
-    expect(fuente("src/app/(app)/compras/registro/registro-panel.tsx")).toMatch(/confirm\(textoConfirmarQuitar\(/);
+  it("lo destructivo pide confirmación con el diálogo del kit: quitar un ingreso, cancelar y aplicar la importación", () => {
+    const registro = fuente("src/app/(app)/compras/registro/registro-panel.tsx");
+    expect(registro).toMatch(/await confirmar\(\{[^]*?mensaje: textoConfirmarQuitar\(compra, numero, r\)[^]*?peligro: true/);
+    expect(registro).toContain("{dialogoConfirmar}");
+    expect(sinComentarios(registro)).not.toMatch(/(?<![\w.])confirm\(/);
     expect(fuente("src/components/compras/dialogo-cancelar.tsx")).toMatch(/await confirmar\(\{[^]*?mensaje: textoConfirmarCancelar\(compra\)/);
     expect(fuente("src/components/compras/dialogo-cancelar.tsx")).toContain("{dialogoConfirmar}");
     expect(fuente("src/components/compras/use-importar-compras.ts")).toMatch(/await confirmar\(\{[^]*?mensaje: confirmarAplicar\(/);

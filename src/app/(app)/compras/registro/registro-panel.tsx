@@ -15,6 +15,7 @@ import { useHuecos } from "@/lib/flujo/use-flujo";
 import { plural } from "@/lib/formato";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { BarraViajeActiva } from "@/components/compras/agrupadores/barra-viaje-activo";
 import { DialogoAsignar } from "@/components/compras/agrupadores/dialogo-asignar";
 import { mensajeDeMovimiento } from "@/components/compras/agrupadores/detalle-embarque";
@@ -114,6 +115,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   // La cabecera de Huecos trae el último mes publicado y el resumen «Por confirmar» oficial (con el respaldo del inventario).
   const cabecera = useHuecos(1);
   const accion = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   // Catálogos del formulario de compra (08g): en «Nueva compra» y en el detalle de una compra que se puede editar.
   const captura = useCatalogoCaptura({ activo: parametros.nueva || (parametros.compra !== null && (detalle.datos?.puede.editar ?? false)), esPlanner: puedeEscribir });
 
@@ -157,7 +159,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   };
   const reintentar = () => {
     limpiarErrores();
-    void Promise.all([recargarTodo(), proveedores.recargar(), arbol.recargar(), marcas.recargar(), viajes.recargar(), opcionesAgrupadores.recargar()]);
+    void Promise.all([recargarTodo(), proveedores.recargar(), arbol.recargar(), marcas.recargar(), viajes.recargar(), opcionesAgrupadores.recargar(), captura.recargar()]);
   };
 
   const nodos = useMemo(() => nodosDeArbol(arbol.arbol), [arbol.arbol]);
@@ -184,7 +186,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
 
   async function quitar(compra: CompraApi, linea: LineaCompraApi, numero: number, r: RecepcionLineaApi) {
     setMensaje(null);
-    if (!confirm(textoConfirmarQuitar(compra, numero, r))) return;
+    if (!(await confirmar({ titulo: "Quitar el ingreso", mensaje: textoConfirmarQuitar(compra, numero, r), confirmar: "Quitar ingreso", peligro: true }))) return;
     const res = await accion.ejecutar(() => quitarIngreso(compra.id, r.id, compra.revision));
     if (!res.ok) {
       if (res.error.codigo === "compra_cambio") await recargarTodo();
@@ -415,6 +417,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             }}
           />
         )}
+        {dialogoConfirmar}
       </div>
     );
   }

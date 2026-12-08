@@ -106,8 +106,8 @@ describe("useConfirmar y DialogoConfirmar", () => {
     expect(sinComentarios(fuente("src/components/ui/modal.tsx"))).toMatch(/onCancel=\{\(e\) => \{\s*if \(e\.target !== e\.currentTarget\) return;/);
   });
 
-  it("Compras, Viajes y embarques y Proveedores ya no usan el confirm() nativo (salvo registro-panel, que se deja para otra rama)", () => {
-    const pendientes = ["src/app/(app)/compras/registro/registro-panel.tsx"];
+  it("Compras, Viajes y embarques y Proveedores ya no usan el confirm() nativo (registro-panel tampoco desde la tanda 1 de UX)", () => {
+    const pendientes: string[] = [];
     const revisados = [...archivos("src/components/compras"), ...archivos("src/app/(app)/compras"), ...archivos("src/components/proveedores"), "src/app/(app)/usuarios/usuarios-panel.tsx"];
     const conConfirm = revisados.filter((f) => CONFIRM_NATIVO.test(sinComentarios(fuente(f))));
     expect(conConfirm).toEqual(pendientes);

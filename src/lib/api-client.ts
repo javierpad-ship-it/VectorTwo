@@ -46,6 +46,16 @@ export function mensajePorEstado(status: number): string {
   return `La solicitud no se pudo completar (error ${status}).`;
 }
 
+const MENSAJES_POR_ESTADO = new Set([401, 403, 404, 408, 413, 429, 500].map(mensajePorEstado));
+
+/**
+ * ¿El mensaje es el genérico que pone este cliente porque la respuesta no traía `{ error }` (o el antiguo «Error 409»)? Quien tiene un texto
+ * propio para el `codigo` lo usa en su lugar.
+ */
+export function esMensajeSinTextoPropio(mensaje: string): boolean {
+  return /^Error \d+$/.test(mensaje) || MENSAJES_POR_ESTADO.has(mensaje) || /^La solicitud no se pudo completar \(error \d+\)\.$/.test(mensaje);
+}
+
 /** Un aborto pedido por quien llama (`AbortController`) no es un fallo de red: se deja pasar tal cual. */
 const esAborto = (e: unknown): boolean => typeof e === "object" && e !== null && "name" in e && ((e as { name?: unknown }).name === "AbortError" || (e as { name?: unknown }).name === "TimeoutError");
 
