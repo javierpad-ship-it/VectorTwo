@@ -2,6 +2,39 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.28.1 · M8 i — 2026-12-08
+
+**Comprar desde el hueco** (ficha `docs/modulos/08i-hueco-a-compra.md`; hallazgo A2 del informe de UX, el que faltaba de la tanda 2). Hasta ahora, de una tarjeta de Huecos solo se podía ir al flujo; para comprar había que abrir «Nueva compra» y volver a elegir género, mundo, línea y agrupación de memoria. Ahora se pasa del hueco a la compra en un toque, con la línea ya armada y el saldo a la vista mientras se captura. **Sin migración y sin rutas nuevas:** el hueco viaja en la dirección de la página como ayuda de pantalla, el saldo se lee siempre fresco del servidor y la compra se guarda con la misma validación de siempre. Decisiones 349 a 356 y 388 a 391 de `DECISIONES.md`. Se construyó con las respuestas por defecto de la §11 de la ficha: Javier todavía no contestó las 12 preguntas.
+
+**El botón «Comprar».**
+- Va en **cada tarjeta de Huecos** (abajo, junto a «Ver flujo») y en la **cabecera del detalle de una fila** en Compras › Flujo mensual, junto al sello. Tocar el resto de la tarjeta sigue abriendo el flujo.
+- Destacado (azul) cuando la fila tiene falta o quiebre; discreto en las demás señales, porque también se compra para reponer una fila al día.
+- Para el **comprador**, destacado **solo en sus GM** con falta o quiebre; en las filas de otros GM lo ve discreto y puede comprar igual (las compras cruzadas siguen abiertas, decisión 109). Un comprador sin GM asignados lo ve discreto en todas.
+
+**«Nueva compra» con la línea propuesta.**
+- Arriba, **«← Volver al hueco»** en lugar de «← Volver a Compras», con el «¿Salir sin guardar?» de siempre.
+- En lugar de la lista vacía de líneas, una tarjeta **«Línea propuesta desde el hueco»** con su resumen y el botón «Completar la línea». La línea viene específica, con el género, mundo y línea del hueco (y la equivalencia si la fila es por equivalencia), con «Marca» elegido y vacío (las marcas de la agrupación del hueco salen primero) y la llegada en el mes en que hace falta, o en el primero permitido si ese ya pasó. Las unidades van vacías. La línea no se agrega sola: hay que completarla y guardarla.
+- En el formulario de la línea, **«Usar el saldo»** escribe el saldo del hueco en Unidades y **«Repartir como el saldo»** arma una entrega por cada mes con saldo. Si se elige una marca o una agrupación que no es la del hueco, un aviso dice que esa línea no cuenta para el hueco (no bloquea).
+- Si la cabecera trae «Llegada esperada (todas las líneas)», nace con el mismo mes propuesto, solo si la persona no la tocó.
+
+**El recuadro del hueco.** Arriba de la captura, leído del flujo de hoy:
+- El **saldo por comprar** de los mismos meses que mostraba la tarjeta, con lo firme en camino ya descontado, el mes desde el que hace falta, el saldo mes a mes y lo que falta después de ese tramo.
+- Lo que ya viene: lo firme en camino y las **compras sin confirmar** de esa fila (las que todavía no tienen OC emitida), cada una con su enlace (al comprador, en una fila que no es de sus GM, solo el total).
+- **Con esta compra (estimado):** cuánto aporta la compra que se está armando y cuánto saldo quedaría en el tramo y después, o si lo cubre y cuánto sobra. Una línea que llega tarde no cubre los primeros meses; una de otra agrupación o un lote al barrer salen como «no cuenta», con el motivo. La cuenta es la misma del flujo, también en filas con subflujo de intercompany.
+- Si las compras sin confirmar ya cubren el saldo, avisa de un posible duplicado. Si el saldo cambió desde que se vio la tarjeta, lo dice («era 1 500 u, ahora 1 200 u»). «Actualizar» lo vuelve a leer.
+- En el celular se pliega en una línea («Hueco: 1 200 u desde ene-27 ▾»); si el saldo cambió, la línea termina en «· cambió» y el aviso se ve sin desplegar.
+- Nada del recuadro bloquea «Guardar borrador». Si la fila ya no está en el flujo, si no hay flujo o si falla la red, el recuadro lo dice y la compra sigue.
+
+**Cuándo cuenta la compra.** La ayuda de «Nueva compra», el aviso del recuadro, el mensaje al guardar y el importador dicen lo mismo, desde un solo texto: «No cuenta en el flujo hasta que JPA y SA la aprueben y se emita su OC». Al guardar se agrega «Mientras tanto el hueco no cambia: la verás entre las compras sin confirmar de su fila».
+
+**Al guardar.** Se queda en el detalle de la compra creada (para ver los avisos y asignar embarque o fotos), con el botón **«Volver al hueco»**, que sobrevive a una recarga y devuelve a Huecos con los mismos filtros o al detalle de la fila del Flujo. Al ir a la lista, abrir otra compra o el importador, el botón desaparece. «Mostrar más» de Huecos y la posición del scroll no se conservan al volver (límite conocido, tanda 3 del informe de UX).
+
+**Seguridad.** La dirección del hueco no da permisos ni llega a la API: cada dato se valida por separado y el que no sirve se descarta; «Volver al hueco» solo acepta `/compras` y `/compras/flujo`, así que no sirve para mandar a otro sitio. QA, seguridad y las pruebas integrales pasaron; las integrales vuelven a marcar que la CSP completa sigue solo en modo de reporte (pendiente S-04, sin cambio en esta versión).
+
+**Despliegue.** Sin migración. Se publica después de la `0.28.0 · M8 h` (con su `0054` aplicada), que es la base de esta versión.
+
+**Pruebas.** 10 290 en verde y 2 omitidas, en 464 archivos. Archivo nuevo `tests/compras.hueco-compra.test.ts` (reglas R-1 a R-12, con la prueba de que la estimación da lo mismo que el cálculo del flujo en casos fijos y en 200 series al azar de semilla fija) y casos nuevos en las pruebas estáticas (R-13, un solo texto de «cuándo cuenta»), de render y de roles. El hito es la sección AF de `docs/pruebas/cowork-checklist.md`.
+
 ## 0.28.0 · M8 h — 2026-12-08
 
 **Etapas de la compra y aprobación de SA por correo** (ficha `docs/modulos/08h-etapas-de-compra.md`, T1 a T3 y el agregado §12). Una compra recorre ahora en Vector2 el mismo camino que ya recorre en Lukers antes de entrar al flujo: **Negociación → Propuesta → Aprobación JPA → Aprobación SA → OC emitida**, y antes de la OC se puede **desestimar**. JPA aprueba desde Vector2; SA, que no usa Vector2, aprueba por correo, y alguien del equipo anota su respuesta. **Migración `0054`, pendiente de aplicar en Vector2**: se aplica en la misma ventana que el código (ver «Despliegue»). Decisiones 283 a 295 y 298, 363 a 372 y 380 a 387 de `DECISIONES.md`. La T3b de la ficha (llegadas del Flujo) ya había salido como `0.26.1 · M8 h1`.

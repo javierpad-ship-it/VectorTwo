@@ -1,8 +1,9 @@
 # Informe de UX de Vector2 · 2026-12-07
 
-> **Estado (0.26.2 · UX 1, 2026-12-08).** La tanda 1 y el kit de la tanda 4 están construidos (detalle en `docs/CHANGELOG.md`, entrada 0.26.2; decisiones 357 a 362). El resto del informe se conserva tal como se escribió el 2026-12-07: los números de línea citados son de entonces.
+> **Estado (0.28.1 · M8 i, 2026-12-08).** La tanda 1 y el kit de la tanda 4 están construidos (detalle en `docs/CHANGELOG.md`, entrada 0.26.2; decisiones 357 a 362), y la tanda 2 también: A3 en la `0.26.1 · M8 h1` y A2 en la `0.28.1 · M8 i`. El resto del informe se conserva tal como se escribió el 2026-12-07: los números de línea citados son de entonces.
 >
 > **Resueltos:**
+> - **A2** hueco → compra en `0.28.1 · M8 i` (ficha `docs/modulos/08i-hueco-a-compra.md`, decisiones 349 a 356 y 388 a 391). Con A3, la tanda 2 queda construida.
 > - **A1** ancho completo en las siete pantallas de tabla (`ancho: "amplio"` por entrada del menú).
 > - **A3** llegadas del Flujo con marca, proveedor, fecha y embarque, en `0.26.1 · M8 h1`.
 > - **A4, parcial (la versión S):** saldo y exceso en tinta normal con un punto de color en el renglón, «Señal» como franja por mes con leyenda única. Falta resaltar solo las celdas que crucen un umbral.
@@ -14,7 +15,7 @@
 > - **B1, parcial:** 12 px en los datos de la tarjeta de hueco y 11 px en sus rótulos y el sello; el resto de la app sigue igual.
 > - **B4, parcial:** `aria-current`, nombre del menú, `scope="col"`, `role` de `Alert` y foco visible. Faltan las flechas del teclado en `Tabs` y `SelectMultiple`.
 >
-> **Pendientes:** A2 (hueco → compra, con ficha `docs/modulos/08i-hueco-a-compra.md`), A8 y el arreglo rápido 12, M1, M2, M4, M7, M9, B2, B3, B5 y B6, más las partes que faltan de los parciales de arriba.
+> **Pendientes:** A8 y el arreglo rápido 12, M1, M2, M4, M7, M9, B2, B3, B5 y B6, más las partes que faltan de los parciales de arriba.
 
 Para: Javier. Versión revisada: `0.25.1 · M8` (`src/lib/version.ts:6`).
 

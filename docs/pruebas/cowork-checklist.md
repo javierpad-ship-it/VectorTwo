@@ -879,9 +879,34 @@ Contexto: una compra pasa por Negociación → Propuesta → Aprobación JPA →
 
 Además, en cada paso: la versión del pie del menú es **0.28.0 · M8 h** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** las respuestas de §11 y §12.13 de la ficha (en especial el formato SA-1, quién anota el OK y que la carga inicial quede solo para el admin), y que el camino de las etapas es el que se recorre en Lukers.
 
+## AF. Comprar desde el hueco (hito de `0.28.1 · M8 i`, ficha `docs/modulos/08i-hueco-a-compra.md`, §6 y «Cambios respecto a la especificación»)
+
+Contexto: de una tarjeta de Huecos o del detalle de una fila del Flujo se pasa a «Nueva compra» en un toque, con la línea propuesta y el saldo del hueco a la vista. No cambia ninguna ruta ni la base de datos: la dirección de la página solo lleva el hueco como ayuda y el servidor valida la compra como siempre. Se construyó con las respuestas por defecto de la §11 de la ficha; Javier las confirma o corrige al terminar.
+
+**Solo lectura**, salvo los pasos marcados **(escribe)**, que se hacen con compras rotuladas `PRUEBA 08i` que al final se **desestiman**.
+
+**Prerrequisitos.** La `0.28.0 · M8 h` publicada con su `0054` aplicada, y encima la `0.28.1 · M8 i` (sin migración). Sesiones de admin (o planner o gerente de compras), de un planner para el paso 8, de un comprador C1 responsable de un género · mundo con huecos en falta y, si existe, de un comprador C3 sin GM asignados. Para el paso 8, un JPA y un SA designados que puedan aprobar una compra de prueba (o el admin aprobando en sustitución, con motivo). Una fila con subflujo de intercompany si se quiere probar el paso 4 completo.
+
+1. **«Comprar» en las tarjetas.** En Compras › Huecos, como admin (o planner, o gerente), cada tarjeta tiene «Comprar» junto a «Ver flujo»: destacado (azul) en las que tienen falta o quiebre, discreto en las demás. Tocar el resto de la tarjeta sigue abriendo el flujo de la fila.
+2. **La captura con el hueco.** «Comprar» en una tarjeta en falta: se ve «Calculando la referencia del hueco…» un momento y luego el recuadro con el saldo de los mismos meses que la tarjeta (con la nota de que ya descuenta lo firme en camino), desde qué mes hace falta, el saldo por mes, lo que falta después del tramo y «Compras sin confirmar para esta fila» (las que aún no tienen OC emitida), cada una con su enlace. Arriba dice «← Volver al hueco» y, en lugar de la lista vacía, la tarjeta «Línea propuesta desde el hueco» con el género, mundo, línea y la llegada en el mes de necesidad.
+3. **(escribe) Completar la línea.** «Completar la línea»: «Marca» viene elegido y vacío, con las marcas de la agrupación del hueco primero; al cambiar a «Agrupación de marcas» viene la del hueco. «Usar el saldo» pone el saldo en Unidades; «Repartir como el saldo» arma una entrega por cada mes con saldo. Elegir una marca de otra agrupación, o otra agrupación, muestra el aviso «… esta línea no cuenta para el hueco de …» sin bloquear.
+4. **(escribe) La estimación.** Mientras se agregan líneas, el recuadro dice cuánto quedaría en los próximos meses y después, o que lo cubre y cuánto sobra. Una línea que llega tarde no cubre los primeros meses; una de otra agrupación o un lote al barrer salen como «no cuenta», con el motivo. En una fila con subflujo, una línea de esa marca baja su parte y una por agrupación baja el resto.
+5. **(escribe) Guardar y volver.** «Guardar borrador» con el rótulo `PRUEBA 08i`: se ve el detalle de la compra con el mensaje (que dice «No cuenta en el flujo hasta que JPA y SA la aprueben y se emita su OC» y que el hueco no cambia mientras tanto) y «Volver al hueco». Recargar la página: el botón sigue. «Volver al hueco» deja en Huecos con los mismos filtros, y la tarjeta tiene el mismo saldo. Abrir otra compra desde la lista: el botón ya no está.
+6. **Desde el Flujo.** En Compras › Flujo mensual, en el detalle de esa fila, la compra aparece como posible (en gris, sin sumar). «Comprar» de la cabecera, junto al sello, abre la captura con la misma fila, y «Volver al hueco» devuelve a ese detalle.
+7. **Como comprador.** C1 ve «Comprar» destacado solo en sus tarjetas en falta o quiebre; en una de otro género · mundo está discreto, puede comprar, ve «Responsable: …» y de las compras sin confirmar solo el total. C3, sin GM, lo ve discreto en todas.
+8. **(escribe) El saldo cambió.** Abrir «Comprar» en una tarjeta y dejar la pestaña abierta. En otra pestaña, como planner, llevar hasta la OC emitida una compra de prueba que cubra parte de ese hueco (Propuesta, Aprobación JPA, Aprobación SA y «Emitir OC»). Volver a la primera y tocar «Actualizar»: el saldo baja. Volver a abrir «Comprar» desde la tarjeta vieja (sin recargar Huecos): «El saldo cambió desde que lo viste: era …, ahora …».
+9. **(escribe) Posible duplicado.** Con dos compras de prueba en Negociación para la misma fila que ya suman más que el saldo, el recuadro avisa que las compras sin confirmar de esta fila ya cubren el saldo y pide revisar que no se esté duplicando.
+10. **Dirección cambiada a mano.** Sin `hueco_agr`: la línea viene sin agrupación, no hay recuadro de saldo («El saldo se mide por agrupación de marca…») y «Volver» va a Huecos. Con un `hueco_gml` inventado: «Nueva compra» en blanco con el aviso «El enlace del hueco no es válido…». Con `volver=https://…`: «Volver al hueco» lleva a la fila, nunca a otro sitio.
+11. **Salir sin guardar.** Con algo escrito, «← Volver al hueco» pide «¿Salir sin guardar?».
+12. **Celular a 390 px.** Todo lo anterior en un teléfono: el recuadro nace plegado en una línea («Hueco: … u desde … ▾»), «Comprar» se toca sin errar y nada queda fuera de pantalla. Con el saldo cambiado (paso 8), la línea plegada termina en «· cambió» y el aviso se ve sin desplegar.
+
+**Cierre.** (escribe) Desestimar las compras `PRUEBA 08i`, con motivo «prueba».
+
+Además, en cada paso: la versión del pie del menú es **0.28.1 · M8 i** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** las 12 preguntas de la §11 de la ficha, en especial si el comprador ve «Comprar» en todas las filas o solo en las suyas (1), si va en todas las señales (2), si la línea propuesta va por marca (3) y si al guardar prefiere quedarse en el detalle o volver directo al hueco (12).
+
 ## AG. Tanda 1 de UX: ancho, colores del Flujo, menú, red, confirmaciones y celular (hito de `0.26.2 · UX 1`, informe `docs/ux/informe-ux-2026-12-07.md`, bloque «Estado»)
 
-Contexto: la misma app, más fácil de leer y de tocar. No cambia ninguna ruta ni la base de datos. La sección AF queda reservada para la ficha 08i (hueco → compra).
+Contexto: la misma app, más fácil de leer y de tocar. No cambia ninguna ruta ni la base de datos. La sección AF, de la ficha 08i (hueco → compra), va antes de esta.
 
 **Solo lectura**, salvo los pasos 8 y 9, marcados **(escribe)**, que se hacen con datos de prueba.
 
@@ -902,7 +927,7 @@ Además, en cada paso: la versión del pie del menú es **0.26.2 · UX 1** o pos
 
 ## AH. 07k E1: proyección viva (hito de `0.27.0 · M7 p`, ficha `docs/modulos/07k-proyeccion-continua.md`, §6 «Hito con Javier (E1)» y «Cambios respecto a la especificación (E1)»)
 
-Contexto: esta versión trae una sola proyección viva, la que leerán Compras, Huecos, la Mesa, el Seguimiento y la Aprobación de dirección, corregida en el lugar y con fotos que no cambian. Pero **la viva no existe hasta que se ejecuta el paso** (`pasar_a_proyeccion_viva`), y el paso **no se hace hasta que Javier diga «sí» de forma explícita**, después de revisar el reporte `scripts/t0-0055.sql`. Por eso la sección tiene dos partes: la primera se recorre en cuanto se publica; la segunda, solo después del paso autorizado. La sección AF sigue reservada para la ficha 08i.
+Contexto: esta versión trae una sola proyección viva, la que leerán Compras, Huecos, la Mesa, el Seguimiento y la Aprobación de dirección, corregida en el lugar y con fotos que no cambian. Pero **la viva no existe hasta que se ejecuta el paso** (`pasar_a_proyeccion_viva`), y el paso **no se hace hasta que Javier diga «sí» de forma explícita**, después de revisar el reporte `scripts/t0-0055.sql`. Por eso la sección tiene dos partes: la primera se recorre en cuanto se publica; la segunda, solo después del paso autorizado. La sección AF es la de la ficha 08i.
 
 **Prerrequisitos.** La `0055` aplicada en Vector2 y la `0.27.0 · M7 p` publicada. Sesión de admin o planner y, para los pasos marcados, un comprador.
 
