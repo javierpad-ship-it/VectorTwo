@@ -60,6 +60,7 @@ export function DataTable<T>({
               return (
                 <th
                   key={c.clave}
+                  scope="col"
                   className={`px-3 py-2 font-medium ${c.fija ? `${CLASE_FIJA} bg-neutro-suave` : ""} ${c.className ?? ""}`}
                   aria-sort={activa ? (ordenActual?.dir === "asc" ? "ascending" : "descending") : ordenable ? "none" : undefined}
                 >
@@ -67,7 +68,7 @@ export function DataTable<T>({
                     <button
                       type="button"
                       onClick={() => onOrdenar?.(c.clave)}
-                      className="inline-flex items-center gap-1 uppercase tracking-wide hover:text-tinta"
+                      className="inline-flex items-center gap-1 rounded-sm uppercase tracking-wide hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca"
                       title={`Ordenar por ${c.titulo.toLowerCase()}`}
                     >
                       {c.titulo}

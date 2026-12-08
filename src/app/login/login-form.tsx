@@ -110,7 +110,7 @@ export function LoginForm() {
         </div>
       </Field>
 
-      <label className="flex cursor-pointer items-center gap-2 text-sm text-tinta">
+      <label className="flex cursor-pointer items-center gap-2 text-sm text-tinta tactil:min-h-11">
         <input
           type="checkbox"
           checked={recordar}
