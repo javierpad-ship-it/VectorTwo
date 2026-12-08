@@ -4,11 +4,17 @@ export function Alert({
   tono = "alerta",
   children,
   onCerrar,
+  onReintentar,
+  reintentando = false,
 }: {
   /** `aviso`: advertencia que no es un error ni un rechazo (ámbar: tokens `aviso` y `aviso-suave`, texto en tinta); `alerta`: error o rechazo. */
   tono?: "alerta" | "aviso" | "exito" | "info" | "neutro";
   children: ReactNode;
   onCerrar?: () => void;
+  /** Botón «Reintentar» (p. ej. en un error de carga o de red): vuelve a pedir lo que falló. */
+  onReintentar?: () => void;
+  /** Deshabilita «Reintentar» mientras se vuelve a pedir. */
+  reintentando?: boolean;
 }) {
   const estilos = {
     alerta: "border-alerta/30 bg-alerta-suave text-alerta",
@@ -21,10 +27,24 @@ export function Alert({
   return (
     <div role="alert" className={`flex items-start justify-between gap-3 rounded-md border px-3 py-2 text-sm ${estilos}`}>
       <span>{children}</span>
-      {onCerrar && (
-        <button type="button" onClick={onCerrar} aria-label="Cerrar" className="font-bold opacity-70 hover:opacity-100">
-          ×
-        </button>
+      {(onReintentar || onCerrar) && (
+        <span className="flex shrink-0 items-center gap-2">
+          {onReintentar && (
+            <button
+              type="button"
+              onClick={onReintentar}
+              disabled={reintentando}
+              className="rounded-md border border-current/30 px-2 py-0.5 text-xs font-medium hover:bg-superficie/60 disabled:opacity-50"
+            >
+              {reintentando ? "Reintentando…" : "Reintentar"}
+            </button>
+          )}
+          {onCerrar && (
+            <button type="button" onClick={onCerrar} aria-label="Cerrar" className="font-bold opacity-70 hover:opacity-100">
+              ×
+            </button>
+          )}
+        </span>
       )}
     </div>
   );

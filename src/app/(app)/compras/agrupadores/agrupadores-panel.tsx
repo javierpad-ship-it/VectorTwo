@@ -127,7 +127,17 @@ export function AgrupadoresPanel({ rol, perfilId, viajeActivoInicial }: { rol: R
           )}
         </Alert>
       )}
-      {errorBase && <Alert onCerrar={limpiarErrores}>{errorBase}</Alert>}
+      {errorBase && (
+        <Alert
+          onCerrar={limpiarErrores}
+          onReintentar={() => {
+            limpiarErrores();
+            void recargarBase();
+          }}
+        >
+          {errorBase}
+        </Alert>
+      )}
 
       {parametros.pestana === "embarques" && <PanelEmbarques ctx={contexto} />}
       {parametros.pestana === "por-cerrar" && <PanelPorCerrar ctx={contexto} lectura={puedeCerrarLlegadas(rol) ? null : llegadasComprador} onCambio={() => resumenLlegadas.recargar()} />}

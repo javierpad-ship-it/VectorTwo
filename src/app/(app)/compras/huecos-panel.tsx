@@ -99,7 +99,13 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
       </div>
 
       {huecos.error && (
-        <Alert onCerrar={() => huecos.setError(null)}>
+        <Alert
+          onCerrar={() => huecos.setError(null)}
+          onReintentar={() => {
+            huecos.setError(null);
+            void huecos.recargar();
+          }}
+        >
           {huecos.error}
           {veTodo(rol) && (
             <>
