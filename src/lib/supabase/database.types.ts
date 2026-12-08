@@ -15,6 +15,11 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
+ * Actualizados A MANO el 2026-12-08 con la 0056 (07k E3, cambio de anio de la proyeccion viva), sin el generador (validada solo en la
+ * base local; NO aplicada en `Vector2`, cuyo generador aun no la ve). Solo agrega 2 funciones `(p) -> Json`: `registrar_herencia_anio` y
+ * `pasar_viva` (execute para service_role). Ninguna tabla ni columna cambia. Lo comprueba `tests/integracion/deriva-tipos.int.test.ts`
+ * contra la base local migrada con la 0056.
+ *
  * Actualizados A MANO el 2026-12-08 con la 0055 (07k E1, una sola proyeccion viva), sin el generador (validada en la base local; NO
  * aplicada en `Vector2`, cuyo generador aun no la ve). Los bloques se generaron desde `information_schema` de la base local migrada,
  * con el mismo formato. Hay 4 tablas nuevas: `proyeccion_eventos` (de solo insercion; `lote_id` SIN FK, a proposito), `proyeccion_cambios` (de
@@ -6592,6 +6597,18 @@ export type Database = {
         Returns: Json;
       };
       revertir_paso_a_viva: {
+        Args: {
+          p: Json;
+        };
+        Returns: Json;
+      };
+      registrar_herencia_anio: {
+        Args: {
+          p: Json;
+        };
+        Returns: Json;
+      };
+      pasar_viva: {
         Args: {
           p: Json;
         };

@@ -276,6 +276,19 @@ Escrita por `datos` en `supabase/migrations/0055_proyeccion_viva.sql` y validada
 
 Peso: el histórico multiplica por 7 el de las filas (636 kB sin él, 4,5 MB con él; +204 % sobre filas y registros). Con esta muestra, la P3 se queda en **sin histórico**; T0 lo confirma con los datos reales. `proyeccion_cambios` ocupa unos 1,6 kB por cambio, con índices incluidos.
 
+### 2.11 Construcción de la `0056` (E3 T1, 2026-12-08): desvíos
+
+Escrita por `datos` en `supabase/migrations/0056_cambio_de_anio.sql` (marcador `07K3`) y validada solo en local (cadena completa dos veces, `scripts/humo-0056.sql` y `tests/integracion/cambio-de-anio.int.test.ts` con dos conexiones). **No está aplicada en Vector2.** Solo crea dos funciones: ninguna tabla, columna, índice ni `check` cambia (el `check` de `foto_motivo` ya admitía `cierre_anio`, el tipo de evento `cambio_de_anio` ya existía y `copiada_de_id` no tiene regla de año en la base). El detalle está en la cabecera del SQL (D1 a D8):
+
+1. **La copia la hace el cálculo, no SQL.** Copiar en SQL solo la decisión dejaría mal el reparto en meses (Σ meses = vigente, con enero real) y la propuesta de Y+2 que sale de Y+1 (B2). La nueva se calcula con `copiar_de = saliente` (las claves `clave#anio` de la Y+1 de la saliente son las de la Y de la nueva: basta quitar la regla «mismo año» en `crearProyeccion` para este caso). `registrar_herencia_anio` verifica por clave (R21), anota la revisión y devuelve heredadas, no heredadas con motivo y bajo lo vendido.
+2. **La revisión se anota en un evento** `cambio_de_anio` (`accion = 'heredar'`) de la nueva, no en una columna. El servidor lee la revisión de la saliente antes de leer sus decisiones y la pasa; la herencia ya responde PV005 si cambió. `pasar_viva` recibe el id de ese evento (`herencia_evento_id`) y es idempotente (`repetida`).
+3. **Códigos:** PV001 `payload_invalido`, PV002 `anio_no_disponible`, PV003 `datos_cambiaron`, PV004 `calculo_en_curso`, PV005 `viva_cambio` y PV006 `poscondicion` (este último no estaba). La herencia usa HA001 a HA003 y PV005.
+4. **El pase bloquea las escrituras un instante** (`share row exclusive` en las cuatro tablas hijas): sin eso, una decisión que pasó la guardia con la saliente aún viva terminaba escrita en la foto `cierre_anio` (lo muestra la integración quitando el candado).
+5. **Referencia de la saliente:** si la de (año saliente, `k'`) falta, el pase la crea apuntando a la foto `cierre_anio`.
+6. **Nombres:** «Cierre 2026–2027» y «Proyección 2027–2028» (con cuatro caracteres del id si chocan).
+7. **La nueva tampoco puede cambiar entre la herencia y el pase** (PV003); se repite la herencia, como con PV005.
+8. **`revertir_paso_a_viva`** se niega (RV001) en cuanto hay un evento `cambio_de_anio`, también el de una herencia sin pase.
+
 ## 3. Contratos de API
 
 Convenciones de M7: `ok` / `error` / `leerCuerpo` / `idDeRuta` de `src/lib/api/respuestas.ts`, `errorConCodigo` para los `409` con código, `traducirErrorDb`. Ninguna mutación va por `GET`. Guards de `src/lib/auth`: `requirePlanner` (admin, planner y gerente de compras, decisión 275), `requireAdmin`, `requireUser`. Errores comunes: `401`, `403`, `400` (zod), `404`, `409`, `500`. Las rutas marcadas **E2** o **E3** van en esa entrega.
