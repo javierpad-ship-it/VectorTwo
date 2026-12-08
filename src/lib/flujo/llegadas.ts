@@ -1,6 +1,6 @@
 import { veSoloSusGmEnLlegadas, type Rol } from "@/lib/auth/roles";
 import { pendientesPorEntrega } from "@/lib/compras/pendientes";
-import type { EntregaRegistro, EstadoCompra, LineaRegistro, Mes, RecepcionRegistro } from "@/lib/compras/tipos";
+import type { EntregaRegistro, EstadoCompra, EtapaCompra, LineaRegistro, Mes, RecepcionRegistro } from "@/lib/compras/tipos";
 import { repartirEntero } from "@/lib/proyeccion/reparto";
 import { claveDeFila, sumarMes, type ClaveFila } from "./filas";
 import type { EntregaCandidata, ParteSinFila, RecibidaCandidata } from "./ingresos";
@@ -81,6 +81,8 @@ export type NombresLlegadas = {
   gml(fila: ClaveFila): string;
   equivalencia(fila: ClaveFila): string | null;
   numeroOc(compraId: string): string | null;
+  /** 08h: la etapa de la compra (`etapaDeCompra`); opcional para los dobles de prueba anteriores a 08h (sin ella, `null`). */
+  etapa?(compraId: string): EtapaCompra | null;
 };
 
 export type EntradaLlegadas = {
@@ -98,7 +100,8 @@ export type EntradaLlegadas = {
    * no se pudo acotar al filtro pedido (ver `sinFilaEnAlcance`); se cuenta igual y se rotula aparte.
    */
   sin_fila: readonly ParteSinFilaLlegadas[];
-  incluir: { recibidas: boolean; canceladas: boolean };
+  /** `canceladas`: con OC emitida; `desestimadas` (08h): antes de la OC. Sin `desestimadas`, vale lo que diga `canceladas`. */
+  incluir: { recibidas: boolean; canceladas: boolean; desestimadas?: boolean };
   nombres: NombresLlegadas;
 };
 
@@ -108,6 +111,8 @@ export type ResultadoLlegadas = { llegadas: LlegadaApi[]; totales: TotalesLlegad
 
 export type EntradaEstadoLlegada = {
   estado_compra: EstadoCompra;
+  /** 08h: la etapa de la compra. Ausente o nula: un borrador se lee como `negociacion` y una cancelada como `cancelada`. */
+  etapa?: EtapaCompra | null;
   /** Pendiente de la parte (0 en una recibida). */
   pendiente: number;
   /** Mes de la entrega `≤ k'`. */
@@ -119,14 +124,18 @@ export type EntradaEstadoLlegada = {
 };
 
 /**
- * El estado de una llegada, con la precedencia de §2.10: cancelada > posible (antes de la OC; hoy `borrador`) > recibida (pendiente 0) > vencida
+ * El estado de una llegada, con la precedencia de §2.10: cancelada (desestimada si se canceló antes de la OC) > posible (antes de la OC: la
+ * etapa de la compra, de negociación a aprobación SA) > recibida (pendiente 0) > vencida
  * por cerrar (mes `≤ k'` con pendiente) > en un embarque (retrasado si su Ingreso CD ya pasó, decisión 232 y la misma regla que la insignia de
  * 08f; si no, embarque planificado o en tránsito) > OC emitida sin embarque. Un embarque cancelado no da estado (no debería tener asignaciones
  * activas): la parte se lee como sin embarque.
  */
 export function estadoLlegada(x: EntradaEstadoLlegada): EstadoLlegada {
-  if (x.estado_compra === "cancelada") return "cancelada";
-  if (ESTADOS_COMPRA_POSIBLES.includes(x.estado_compra)) return "borrador";
+  if (x.estado_compra === "cancelada") return x.etapa === "desestimada" ? "desestimada" : "cancelada";
+  if (ESTADOS_COMPRA_POSIBLES.includes(x.estado_compra)) {
+    const e = x.etapa;
+    return e === "propuesta" || e === "aprobacion_jpa" || e === "aprobacion_sa" ? e : "negociacion";
+  }
   if (x.pendiente <= 0) return "recibida";
   if (x.vencida) return "vencida_por_cerrar";
   if (x.embarque && x.embarque.estado !== "cancelado") {
@@ -376,7 +385,7 @@ export function armarLlegadas(e: EntradaLlegadas): ResultadoLlegadas {
       numero: c.compra_numero,
       numero_oc: e.nombres.numeroOc(c.compra_id),
       proveedor: c.proveedor_nombre,
-      etapa: null,
+      etapa: e.nombres.etapa?.(c.compra_id) ?? null,
       linea_id: c.linea_id,
       entrega_id: c.entrega_id,
       tipo: c.tipo,
@@ -397,7 +406,7 @@ export function armarLlegadas(e: EntradaLlegadas): ResultadoLlegadas {
         const unidadesFila = clase === "cancelada" ? c.unidades : c.pendiente;
         for (const { parte, unidades } of repartirEnPartes(unidadesFila, partesDe(c.linea_id, c.entrega_id))) {
           const u = ubicacion(parte, c.periodo);
-          const estado = estadoLlegada({ estado_compra: c.estado, pendiente: clase === "cancelada" ? 0 : unidades, vencida: c.vencida, embarque: u.emb, hoy: e.hoy });
+          const estado = estadoLlegada({ estado_compra: c.estado, etapa: e.nombres.etapa?.(c.compra_id) ?? null, pendiente: clase === "cancelada" ? 0 : unidades, vencida: c.vencida, embarque: u.emb, hoy: e.hoy });
           const ll: LlegadaApi = {
             id: `${clase}|${c.entrega_id}|${clave}|${c.marca_original_id ?? ""}|${parte.asignacion_id ?? "suelta"}`,
             ...base(c),
@@ -424,7 +433,7 @@ export function armarLlegadas(e: EntradaLlegadas): ResultadoLlegadas {
             if (fuera) totales.fuera_horizonte.posibles += unidades;
             else totales.posibles += unidades;
           }
-          agregar(ll, clase !== "cancelada" || e.incluir.canceladas);
+          agregar(ll, clase !== "cancelada" || (estado === "desestimada" ? (e.incluir.desestimadas ?? e.incluir.canceladas) : e.incluir.canceladas));
         }
       }
     };
@@ -448,7 +457,7 @@ export function armarLlegadas(e: EntradaLlegadas): ResultadoLlegadas {
         unidades: r.unidades,
         pendiente: 0,
         firme: !ESTADOS_COMPRA_POSIBLES.includes(r.estado) && r.estado !== "cancelada",
-        estado: estadoLlegada({ estado_compra: r.estado, pendiente: 0, vencida: false, embarque: null, hoy: e.hoy }),
+        estado: estadoLlegada({ estado_compra: r.estado, etapa: e.nombres.etapa?.(r.compra_id) ?? null, pendiente: 0, vencida: false, embarque: null, hoy: e.hoy }),
         embarque: emb ? { id: emb.id, codigo: emb.codigo, estado: emb.estado } : null,
         paquete: paq ? { id: paq.id, codigo: paq.codigo } : null,
         vencida: false,

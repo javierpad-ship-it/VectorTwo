@@ -25,10 +25,13 @@ import type { FotoLineaApi } from "@/lib/fotos/tipos-api";
 import type { AgrupadorImportacionCompraApi, MotivoOmisionCompraAgrupador, ProximoHitoApi, TramoLineaTiempoApi, ViajeResumenApi } from "./agrupadores/tipos-api";
 import type { CausaFecha } from "./agrupadores/tipos";
 import type {
+  AccionEtapa,
   AccionEvento,
+  AccionHistorialEtapa,
   AvisoOc,
   DestinoCompra,
   EstadoCompra,
+  EtapaCompra,
   Mes,
   Moneda,
   MotivoFuncionCompra,
@@ -36,10 +39,12 @@ import type {
   OrigenCompra,
   OrigenEntrega,
   OrigenRecepcion,
+  PasoAprobacion,
   TallasCompra,
   TipoLinea,
 } from "./tipos";
 
+export type { AccionEtapa, AccionHistorialEtapa, EtapaCompra, PasoAprobacion };
 export type { AccionEvento, AvisoOc, DestinoCompra, MotivoFuncionOc, EstadoCompra, Mes, Moneda, OrigenCompra, OrigenEntrega, OrigenRecepcion, TallasCompra, TipoLinea };
 
 // ─── Códigos de error ───
@@ -84,7 +89,12 @@ export type CodigoErrorCompra =
   // 08e (`0.24.0`): cierre sin mover stock de las llegadas vencidas.
   | "recepcion_de_cierre"
   | "mes_cerrado_usar_cierre"
-  | "entrega_con_cierre";
+  | "entrega_con_cierre"
+  // 08h (`0054`): etapas de una compra.
+  | "en_aprobacion"
+  | "usar_desestimar"
+  | "sin_aprobacion"
+  | "oc_requerida";
 
 /** Los que una función de escritura devuelve como `motivo` coinciden con el código de la API. */
 export const ESTADO_HTTP_ERROR_COMPRA: Record<CodigoErrorCompra, number> = {
@@ -124,6 +134,10 @@ export const ESTADO_HTTP_ERROR_COMPRA: Record<CodigoErrorCompra, number> = {
   recepcion_de_cierre: 409,
   mes_cerrado_usar_cierre: 409,
   entrega_con_cierre: 409,
+  en_aprobacion: 409,
+  usar_desestimar: 409,
+  sin_aprobacion: 409,
+  oc_requerida: 400,
 };
 
 export const MENSAJE_ERROR_COMPRA: Record<CodigoErrorCompra, string> = {
@@ -163,6 +177,10 @@ export const MENSAJE_ERROR_COMPRA: Record<CodigoErrorCompra, string> = {
   recepcion_de_cierre: "Ese ingreso es de un cierre sin mover stock: no se quita suelto. Deshaz el cierre desde Viajes y embarques › Por cerrar.",
   mes_cerrado_usar_cierre: "Ese mes ya está cerrado: ciérralo en Viajes y embarques › Por cerrar, por embarque o por compra.",
   entrega_con_cierre: "Esa entrega tiene unidades cerradas sin mover stock: deshaz el cierre antes.",
+  en_aprobacion: "La compra está en aprobación y su contenido no se edita: para cambiar algo, devuélvela a negociación (se pierden las aprobaciones).",
+  usar_desestimar: "Esta compra todavía no tiene OC emitida: para descartarla, desestímala (con motivo).",
+  sin_aprobacion: "La compra todavía no tiene la aprobación de SA: la OC se emite solo desde «Aprobación SA».",
+  oc_requerida: "Escribe el número de OC para emitirla.",
 };
 
 /** `motivo` de `editar_oc_compra` → código de la API (el mismo texto; `no_editable` ya existe). */
@@ -338,7 +356,38 @@ export type CompraApi = {
   mia: boolean;
   /** Versión para la concurrencia: toda escritura la lleva y recibe `409 compra_cambio` si ya no es la vigente. */
   revision: number;
-  puede: { editar: boolean; confirmar: boolean; recibir: boolean; cancelar: boolean; aplicar_reparto: boolean };
+  /**
+   * Etapa comercial (08h §2.1). Siempre presente en las respuestas de la API; opcional en el tipo solo por los fixtures anteriores a 08h (quien
+   * la lea sin valor la deriva de `estado` con `etapaDeCompra`).
+   */
+  etapa?: EtapaCompra;
+  /** Instante ISO en que entró a la etapa actual («hace 3 días», solo en etapas pre-OC). */
+  etapa_desde?: string;
+  /** Llegó a OC emitida sin pasar por JPA ni SA (carga inicial o compra ya confirmada antes de 08h): sello «Sin aprobación». */
+  sin_aprobacion?: boolean;
+  /** Quién mueve el siguiente paso: `jpa` en propuesta, `sa` en aprobación JPA, `oc` en aprobación SA; `null` en el resto. */
+  paso_pendiente?: "jpa" | "sa" | "oc" | null;
+  /**
+   * Qué puede hacer quien pregunta. `confirmar` queda como ALIAS de `emitir_oc` durante la ventana de despliegue (08h §3.2); `editar` es falso
+   * en propuesta y aprobaciones (R-5); `cancelar` solo con la OC emitida (antes, `desestimar`). Los de etapas son opcionales en el tipo por los
+   * fixtures anteriores a 08h; la API los manda siempre.
+   */
+  puede: {
+    editar: boolean;
+    confirmar: boolean;
+    recibir: boolean;
+    cancelar: boolean;
+    aplicar_reparto: boolean;
+    proponer?: boolean;
+    aprobar?: boolean;
+    aprobar_en_sustitucion?: boolean;
+    emitir_oc?: boolean;
+    devolver?: boolean;
+    desestimar?: boolean;
+    mover_llegada?: boolean;
+  };
+  /** Cambios de etapa (08h §2.4), del más antiguo al más reciente. Solo en el detalle (`GET /api/compras/[id]` y escrituras); en la lista, `[]`. */
+  etapas?: EtapaCambioApi[];
   /** Solo en el detalle; en la lista va `[]`. */
   historial: EventoCompraApi[];
   /** Avisos de sus líneas, sin repetir. */
@@ -355,6 +404,48 @@ export type CompraApi = {
   /** El hito más urgente de la compra (§3.3); nulo si todos sus tramos están completos. */
   proximo_hito: ProximoHitoCompraApi | null;
 };
+
+// ─── Etapas (08h §2.4, §3.2) ───
+//
+//   POST /api/compras/[id]/etapa                 → CompraApi (cuerpo `cambiarEtapaSchema`)
+//   GET  /api/compras/aprobaciones/resumen       → ResumenAprobacionesApi
+//   GET  /api/compras/aprobadores                → AprobadoresApi
+//   PUT  /api/compras/aprobadores                → AprobadoresApi (solo admin; cuerpo `guardarAprobadoresSchema`)
+
+/** Una fila del historial de etapas (`compra_etapa_cambios`). `desde` nulo en `crear`, `importar` y `migracion`. */
+export type EtapaCambioApi = {
+  id: string;
+  accion: AccionHistorialEtapa;
+  desde: EtapaCompra | null;
+  hacia: EtapaCompra;
+  motivo: string | null;
+  en_sustitucion: boolean;
+  sin_aprobacion: boolean;
+  revision: number;
+  usuario_nombre: string;
+  /** Rol del actor en ese momento (foto; `sistema` en la migración). */
+  rol: string;
+  created_at: string;
+};
+
+/** Un aprobador designado (`compra_aprobadores`). `activo` es el del PERFIL: un aprobador desactivado no aprueba y la pantalla lo marca. */
+export type AprobadorApi = { perfil_id: string; nombre: string | null; email: string; activo: boolean };
+
+/** Un perfil activo que el admin puede designar. */
+export type PerfilBreveApi = { id: string; nombre: string | null; email: string; rol: string };
+
+/** `GET`/`PUT /api/compras/aprobadores`. `candidatos` (perfiles activos) solo para el admin; `[]` para el resto (mínimo privilegio). */
+export type AprobadoresApi = { jpa: AprobadorApi[]; sa: AprobadorApi[]; candidatos: PerfilBreveApi[] };
+
+/**
+ * `GET /api/compras/aprobaciones/resumen` (R-18): `mias` = compras que esperan MI aprobación (en propuesta si soy JPA válido; en aprobación JPA
+ * si soy SA válido y no aprobé su JPA); `por_emitir` = compras en aprobación SA para quien emite la OC (0 para el resto); `por_etapa` cuenta
+ * todas.
+ */
+export type ResumenAprobacionesApi = { mias: { jpa: number; sa: number }; por_emitir: number; por_etapa: Record<EtapaCompra, number> };
+
+/** Cuerpo de `POST /api/compras/[id]/etapa` (el esquema es `cambiarEtapaSchema`). */
+export type CambiarEtapaCuerpo = { revision: number; accion: AccionEtapa; motivo?: string | null; sustitucion?: boolean };
 
 /** `ProximoHitoApi` más el embarque del tramo y cuántos tramos más tiene la compra («+1 tramo»). */
 export type ProximoHitoCompraApi = ProximoHitoApi & { embarque_codigo: string | null; tramos_mas: number };
@@ -421,6 +512,12 @@ export type VistaPreviaConfirmarApi = {
   /** Unidades y meses que entran al flujo al confirmar (para «entra al flujo: 1 200 u entre nov-2026 y ene-2027»). */
   unidades: number;
   llegadas: { desde: Mes; hasta: Mes } | null;
+  /** 08h: `true` si la compra no está en «Aprobación SA» (emitir respondería `409 sin_aprobacion`). Opcional en el tipo por los fixtures. */
+  sin_aprobacion?: boolean;
+  /** 08h: `true` si la compra no tiene OC guardada ni la trae el cuerpo (emitir respondería `400 oc_requerida`). */
+  oc_requerida?: boolean;
+  /** 08h: la OC con la que se emitiría (la del cuerpo o la guardada; `null` si no hay). */
+  numero_oc?: string | null;
 };
 
 /** Avisos de una edición (08 §7 y 08g §3.2). `clave_otro_proveedor`: se cambió el proveedor de una compra con líneas importadas. */
@@ -512,6 +609,9 @@ export type MotivoOmisionCompra =
   | "sin_reparto"
   | "mezcla_sin_filas"
   | "mezcla_no_suma_100"
+  // 08h (R-26 c): el importador solo agrega líneas a una compra en negociación.
+  | "compra_con_oc"
+  | "compra_en_aprobacion"
   // Columnas VIAJE, EMBARQUE y PAQUETE (ficha 08b, §3.9): el importador no crea agrupadores.
   | MotivoOmisionCompraAgrupador;
 
@@ -562,7 +662,13 @@ export type CompraImportacionApi = {
 };
 
 export type AplicadaImportacionApi = { clave: string; compra_id: string; numero: string; lineas: number };
-export type NoAplicadaImportacionApi = { clave: string; proveedor: string; referencia: string; motivo: MotivoFuncionCompra | "saldo_cerrado" | "compra_no_borrador" | "error"; mensaje: string };
+export type NoAplicadaImportacionApi = {
+  clave: string;
+  proveedor: string;
+  referencia: string;
+  motivo: MotivoFuncionCompra | "saldo_cerrado" | "compra_no_borrador" | "compra_con_oc" | "compra_en_aprobacion" | "error";
+  mensaje: string;
+};
 
 /** Qué pasó con la OC de una compra del archivo (columna `OC`, 08b-1b §3.7). */
 export type AccionOcImportacion = "registrada" | "cambiada" | "sin_cambio" | "omitida";
@@ -664,4 +770,5 @@ export const ETIQUETA_ACCION_EVENTO: Record<AccionEvento, string> = {
   cerrar_llegada: "Cerró sin mover stock",
   deshacer_cierre: "Deshizo un cierre sin mover stock",
   reprogramar_suelta: "Reprogramó la llegada sin embarque",
+  cambiar_etapa: "Cambió la etapa de la compra",
 };

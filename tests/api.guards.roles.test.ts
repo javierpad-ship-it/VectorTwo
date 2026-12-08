@@ -138,7 +138,7 @@ const nombreDe = (c: Caso) => `${c.metodo} ${c.ruta.replace(/\/route\.ts$/, "")}
 describe("M8: las escrituras de /api/flujo y /api/compras exigen rol de escritura (el comprador recibe 403)", () => {
   const m8 = CASOS.filter((c) => /^(flujo|compras)\//.test(c.ruta) && !esDeAgrupadores(c.ruta) && !esDe08c(c.ruta));
 
-  it("están las quince escrituras de 0.13.0, 08b-1b, 08g y 08e (sin «Aceptar sugerencia», R-23); todas exigen rol salvo importar (decide el rol dentro), la OC (decisión 121), las cinco de captura y edición (D-08g-1) y reprogramar lo vencido (08e, R-25); confirmar, cerrar y deshacer un cierre exigen rol", () => {
+  it("están las diecisiete escrituras de 0.13.0, 08b-1b, 08g, 08e y 08h (sin «Aceptar sugerencia», R-23); todas exigen rol salvo importar (decide el rol dentro), la OC (decisión 121), las cinco de captura y edición (D-08g-1), reprogramar lo vencido (08e, R-25) y cambiar de etapa (08h); confirmar, cerrar, deshacer un cierre y designar aprobadores exigen rol", () => {
     const nombre = (c: Caso) => `${c.metodo} ${c.ruta.replace(/\/route\.ts$/, "")}`;
     expect(m8.map(nombre).sort()).toEqual(
       [
@@ -157,6 +157,8 @@ describe("M8: las escrituras de /api/flujo y /api/compras exigen rol de escritur
         "PATCH compras/[id]/lineas/[lineaId]",
         "DELETE compras/[id]/lineas/[lineaId]",
         "POST compras/[id]/confirmar",
+        "POST compras/[id]/etapa",
+        "PUT compras/aprobadores",
       ].sort()
     );
     expect(m8.filter((c) => !c.exigeRol).map(nombre).sort()).toEqual(
@@ -169,9 +171,11 @@ describe("M8: las escrituras de /api/flujo y /api/compras exigen rol de escritur
         "PATCH compras/[id]/lineas/[lineaId]",
         "DELETE compras/[id]/lineas/[lineaId]",
         "POST compras/llegadas/reprogramar",
+        "POST compras/[id]/etapa",
       ].sort()
     );
     expect(m8.find((c) => c.ruta === "compras/[id]/confirmar/route.ts")?.exigeRol).toBe(true);
+    expect(m8.find((c) => c.ruta === "compras/aprobadores/route.ts" && c.metodo === "PUT")?.exigeRol).toBe(true);
     expect(m8.find((c) => c.ruta === "compras/llegadas/cerrar/route.ts")?.exigeRol).toBe(true);
     expect(m8.find((c) => c.ruta === "compras/llegadas/cierres/[id]/deshacer/route.ts")?.exigeRol).toBe(true);
   });
@@ -184,6 +188,48 @@ describe("M8: las escrituras de /api/flujo y /api/compras exigen rol de escritur
       estado.user = { id: "u1", email: "c@ejemplo.pe" };
       estado.rol = "comprador";
       expect((await modulo.GET()).status).toBe(403);
+      expect(estado.tablasTocadas).toEqual([]);
+    });
+  });
+
+  describe("08h: etapas y aprobadores", () => {
+    const casoDe = (ruta: string, metodo: string) => {
+      const c = CASOS.find((x) => x.ruta === ruta && x.metodo === metodo);
+      if (!c) throw new Error(`no está ${metodo} ${ruta}`);
+      return c;
+    };
+
+    it("POST compras/[id]/etapa: sin sesión 401; los cuatro roles pasan el guard y se frenan en el cuerpo (400) sin tocar datos", async () => {
+      const caso = casoDe("compras/[id]/etapa/route.ts", "POST");
+      estado.user = null;
+      expect((await llamar(caso)).status).toBe(401);
+      estado.user = { id: "u1", email: "c@ejemplo.pe" };
+      for (const rol of ["comprador", "gerente_compras", "planner", "admin"]) {
+        estado.rol = rol;
+        expect((await llamar(caso)).status, rol).toBe(400);
+        expect(estado.tablasTocadas, rol).toEqual([]);
+      }
+    });
+
+    it("PUT compras/aprobadores: solo el admin (comprador, planner y gerente de compras 403, sin tocar tablas); el admin se frena en el cuerpo", async () => {
+      const caso = casoDe("compras/aprobadores/route.ts", "PUT");
+      estado.user = { id: "u1", email: "c@ejemplo.pe" };
+      for (const rol of ["comprador", "planner", "gerente_compras"]) {
+        estado.rol = rol;
+        expect((await llamar(caso)).status, rol).toBe(403);
+        expect(estado.tablasTocadas, rol).toEqual([]);
+      }
+      estado.rol = "admin";
+      expect((await llamar(caso)).status).toBe(400);
+      expect(estado.tablasTocadas).toEqual([]);
+    });
+
+    it("GET compras/aprobadores y GET compras/aprobaciones/resumen: sin sesión 401", async () => {
+      estado.user = null;
+      for (const r of ["compras/aprobadores/route.ts", "compras/aprobaciones/resumen/route.ts"]) {
+        const modulo = (await import(/* @vite-ignore */ path.join(API, r))) as { GET: () => Promise<Response> };
+        expect((await modulo.GET()).status, r).toBe(401);
+      }
       expect(estado.tablasTocadas).toEqual([]);
     });
   });

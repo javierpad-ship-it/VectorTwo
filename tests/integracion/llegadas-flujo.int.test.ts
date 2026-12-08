@@ -46,7 +46,7 @@ describe.skipIf(!HAY_BASE)("08h T3b · lecturas de llegadas contra Postgres", ()
     const conPosibles = await leerRegistrosCompras(db(), { estados: ESTADOS_LECTURA_FLUJO_CON_POSIBLES });
     expect(conPosibles.error).toBeNull();
     const compraB = conPosibles.data?.compras.find((x) => x.id === borrador.compra);
-    expect(compraB).toMatchObject({ estado: "borrador", numero_oc: null });
+    expect(compraB).toMatchObject({ estado: "borrador", numero_oc: null, etapa: "negociacion" });
     expect(conPosibles.data?.entregas.some((e) => e.linea_id === borrador.linea)).toBe(true);
 
     const ag = await leerAgrupadoresParaLlegadas(db());
@@ -75,7 +75,7 @@ describe.skipIf(!HAY_BASE)("08h T3b · lecturas de llegadas contra Postgres", ()
     ]);
     expect(estadoLlegada({ estado_compra: "confirmada", pendiente: 60, vencida: false, embarque: emb, hoy: "2026-11-01" })).toBe(emb.estado === "planificado" ? "embarque_planificado" : "en_transito");
     expect(estadoLlegada({ estado_compra: "confirmada", pendiente: 60, vencida: false, embarque: emb, hoy: "2026-11-16" })).toBe("retrasado");
-    expect(estadoLlegada({ estado_compra: "borrador", pendiente: 70, vencida: false, embarque: null, hoy: "2026-11-01" })).toBe("borrador");
+    expect(estadoLlegada({ estado_compra: "borrador", etapa: compraB?.etapa === "propuesta" ? "propuesta" : null, pendiente: 70, vencida: false, embarque: null, hoy: "2026-11-01" })).toBe("negociacion");
   });
 
   it("las canceladas se leen acotadas al GML y al horizonte; el marcador de agrupadores cambia con un embarque nuevo", async () => {

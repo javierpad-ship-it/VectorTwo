@@ -317,6 +317,12 @@ export function leerLineasPorClave(db: Db, claves: readonly string[]): Promise<R
   return porIds(claves, (t) => leerTodo<LineaLigeraDb>((d, h) => db.from("compra_lineas").select(COLUMNAS_LINEA).in("clave_importacion", t).order("id").range(d, h)));
 }
 
+/** 08h: dueño y etapa de UNA compra (la regla del borrador propio al mover la llegada antes de la OC); `null` si no existe. */
+export async function leerDuenoDeCompra(db: Db, id: string): Promise<Resultado<Pick<Tables<"compras">, "id" | "perfil_id" | "estado" | "etapa"> | null>> {
+  const r = await db.from("compras").select("id, perfil_id, estado, etapa").eq("id", id).maybeSingle();
+  return { data: r.data ?? null, error: r.error };
+}
+
 /** Compras por id (con su `viaje_id` y su `revision` vigentes). */
 export function leerComprasPorId(db: Db, ids: readonly string[]): Promise<Resultado<CompraLigeraDb[]>> {
   return porIds(ids, (t) => leerTodo<CompraLigeraDb>((d, h) => db.from("compras").select(COLUMNAS_COMPRA).in("id", t).order("id").range(d, h)));

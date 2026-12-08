@@ -204,16 +204,16 @@ describe("idempotencia por clave natural (regla 18, caso 28)", () => {
     expect(resp.no_aplicadas).toHaveLength(2);
   });
 
-  it("una compra existente (sin cancelar) recibe solo las líneas nuevas y se informa", () => {
+  it("una compra existente en negociación recibe solo las líneas nuevas y se informa", () => {
     const estado = conExistentes({
-      compras: [{ id: COMPRA.c12, numero: "C-000012", proveedor_id: PROVEEDOR.norte, referencia: "PO-2211", estado: "confirmada", cancelada_at: null }],
+      compras: [{ id: COMPRA.c12, numero: "C-000012", proveedor_id: PROVEEDOR.norte, referencia: "PO-2211", estado: "borrador", cancelada_at: null }],
     });
     const r = previsualizar([...filasImportacionEjemplo(), fila({ linea_ordinal: "9", llegada: "2026-12", unidades: "50" })], estado);
     expect(r.reporte.compras_a_crear[0]).toMatchObject({ referencia: "PO-2211", lineas_nuevas: 1, existente: { compra_id: COMPRA.c12, numero: "C-000012" } });
   });
 
   it("una línea nueva con otra fecha u otra moneda que la compra existente → cabecera_inconsistente; con la misma, entra", () => {
-    const existente = { id: COMPRA.c12, numero: "C-000012", proveedor_id: PROVEEDOR.norte, referencia: "PO-2211", estado: "confirmada" as const, cancelada_at: null, fecha_compra: "2026-10-14", moneda: "PEN" as const };
+    const existente = { id: COMPRA.c12, numero: "C-000012", proveedor_id: PROVEEDOR.norte, referencia: "PO-2211", estado: "borrador" as const, cancelada_at: null, fecha_compra: "2026-10-14", moneda: "PEN" as const };
     const con = (p: Partial<FilaImportacionCompra>, compra: typeof existente | Record<string, unknown> = existente) =>
       previsualizar([fila({ linea_ordinal: "9", llegada: "2026-12", unidades: "50", ...p })], conExistentes({ compras: [compra as typeof existente] }));
     const misma = con({});
@@ -238,6 +238,27 @@ describe("idempotencia por clave natural (regla 18, caso 28)", () => {
     expect(motivos(r)).toEqual(["cabecera_inconsistente"]);
     expect(r.compras).toEqual([]);
   });
+
+  it("08h (R-26c): a una compra con la OC emitida no se le agregan líneas por archivo (`compra_con_oc`, todos los roles y también en la carga inicial)", () => {
+    const conOc = { id: COMPRA.c12, numero: "C-000012", proveedor_id: PROVEEDOR.norte, referencia: "PO-2211", estado: "confirmada" as const, cancelada_at: null, etapa: "oc_emitida" };
+    for (const opciones of [undefined, { carga_inicial: true, k_prima: "2026-09" as const, comprador: null, motivo: "Carga de prueba" }]) {
+      const r = previsualizar([fila({ linea_ordinal: "9", llegada: "2026-12", unidades: "50" })], conExistentes({ compras: [conOc] }), opciones);
+      expect(motivos(r)).toEqual(["compra_con_oc"]);
+      expect(r.reporte.omitidas[0].detalle).toContain("C-000012");
+      expect(r.compras).toEqual([]);
+    }
+    // sin la columna `etapa` (dobles de prueba), una confirmada se lee como OC emitida
+    expect(motivos(previsualizar([fila({ linea_ordinal: "9", llegada: "2026-12", unidades: "50" })], conExistentes({ compras: [{ ...conOc, etapa: undefined }] })))).toEqual(["compra_con_oc"]);
+  });
+
+  it("08h (R-26c): en propuesta o en las aprobaciones tampoco (`compra_en_aprobacion`, con la etapa en el detalle)", () => {
+    for (const [etapa, rotulo] of [["propuesta", "Propuesta"], ["aprobacion_jpa", "Aprobación JPA"], ["aprobacion_sa", "Aprobación SA"]] as const) {
+      const compra = { id: COMPRA.c12, numero: "C-000012", proveedor_id: PROVEEDOR.norte, referencia: "PO-2211", estado: "borrador" as const, cancelada_at: null, etapa };
+      const r = previsualizar([fila({ linea_ordinal: "9", llegada: "2026-12", unidades: "50" })], conExistentes({ compras: [compra] }));
+      expect(motivos(r), etapa).toEqual(["compra_en_aprobacion"]);
+      expect(r.reporte.omitidas[0].detalle, etapa).toContain(rotulo);
+    }
+  });
 });
 
 describe("el comprador solo agrega líneas a su propio borrador (0034, A1/A2)", () => {
@@ -259,16 +280,20 @@ describe("el comprador solo agrega líneas a su propio borrador (0034, A1/A2)", 
   const con = (compra: ReturnType<typeof existente>, opciones: OpcionesImportacion) =>
     previsualizar([fila({ linea_ordinal: "9", llegada: "2026-12", unidades: "50" })], { ...estadoImportacionBase(), compras: [compra] }, opciones);
 
-  it("compra existente confirmada de carga inicial → la fila se omite con compra_no_borrador y no queda nada en el plan", () => {
+  it("compra existente confirmada de carga inicial → 08h: la fila se omite con compra_con_oc (antes que la regla del borrador propio) y no queda nada en el plan", () => {
     const r = con(existente({ estado: "confirmada", perfil_id: OTRO }), OPC_COMPRADOR(YO));
-    expect(motivos(r)).toEqual(["compra_no_borrador"]);
-    expect(un(r).detalle).toBe("La compra C-000012 ya está confirmada o es de otra persona; usa otra referencia o agrégale líneas desde la compra (0.13.1).");
+    expect(motivos(r)).toEqual(["compra_con_oc"]);
     expect(r.compras).toEqual([]);
     expect(r.reporte.totales).toMatchObject({ nuevas: 0, procesadas: 0, omitidas: 1 });
   });
 
-  it("una confirmada que es suya también se omite: solo cuenta el borrador", () => {
-    expect(motivos(con(existente({ estado: "confirmada" }), OPC_COMPRADOR(YO)))).toEqual(["compra_no_borrador"]);
+  it("borrador ajeno en negociación → compra_no_borrador con su texto", () => {
+    const r = con(existente({ perfil_id: OTRO }), OPC_COMPRADOR(YO));
+    expect(un(r).detalle).toBe("La compra C-000012 ya está confirmada o es de otra persona; usa otra referencia o agrégale líneas desde la compra (0.13.1).");
+  });
+
+  it("una confirmada que es suya también se omite (08h: compra_con_oc): solo cuenta el borrador en negociación", () => {
+    expect(motivos(con(existente({ estado: "confirmada" }), OPC_COMPRADOR(YO)))).toEqual(["compra_con_oc"]);
   });
 
   it("borrador de otra persona, o sin dueño → se omite", () => {
@@ -287,8 +312,9 @@ describe("el comprador solo agrega líneas a su propio borrador (0034, A1/A2)", 
     expect(motivos(con(existente({ estado: "cancelada", perfil_id: OTRO }), OPC_COMPRADOR(YO)))).toEqual([]);
   });
 
-  it("admin y planner (sin `comprador`) conservan su comportamiento: agregan a cualquier compra viva", () => {
-    for (const compra of [existente({ estado: "confirmada", perfil_id: OTRO }), existente({ perfil_id: OTRO }), existente({ perfil_id: null })]) {
+  it("admin y planner (sin `comprador`) agregan a cualquier compra en negociación (08h: no a una con OC)", () => {
+    expect(motivos(con(existente({ estado: "confirmada", perfil_id: OTRO }), OPC_COMPRADOR(null)))).toEqual(["compra_con_oc"]);
+    for (const compra of [existente({ perfil_id: OTRO }), existente({ perfil_id: null })]) {
       const r = con(compra, OPC_COMPRADOR(null));
       expect(motivos(r)).toEqual([]);
       expect(r.reporte.compras_a_crear[0]).toMatchObject({ lineas_nuevas: 1, existente: { numero: "C-000012" } });
@@ -891,9 +917,9 @@ describe("08b-1b · F31 y F32: la columna OC del importador de compras", () => {
     expect(r.reporte.oc?.[0].detalle).toContain("C-000201");
     expect(r.ocs).toEqual([]);
     expect(r.reporte.totales.iguales).toBe(2);
-    // Una línea nueva sobre esa compra ajena la omite la regla de la 109 (`compra_no_borrador`), sin tocar la OC.
+    // Una línea nueva sobre esa compra con OC la omite 08h (`compra_con_oc`, antes que la regla de la 109), sin tocar la OC.
     const nueva = reimportar([n1("1", "4500012345"), n1("2", "4500012345"), n1("3", "4500012345")], estadoBase(), comoComprador);
-    expect(nueva.reporte.omitidas.map((o) => o.motivo)).toEqual(["compra_no_borrador"]);
+    expect(nueva.reporte.omitidas.map((o) => o.motivo)).toEqual(["compra_con_oc"]);
     expect(nueva.reporte.oc?.[0].motivo).toBe("oc_no_editable");
   });
 

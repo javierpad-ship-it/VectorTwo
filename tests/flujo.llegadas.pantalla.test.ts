@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ESTADOS_LLEGADA, type CuadreLlegadasApi, type EstadoLlegada, type LlegadaApi, type TotalesLlegadasApi } from "../src/lib/flujo/tipos-api";
+import { ESTADOS_LLEGADA, ESTADOS_LLEGADA_POSIBLES, type CuadreLlegadasApi, type EstadoLlegada, type LlegadaApi, type TotalesLlegadasApi } from "../src/lib/flujo/tipos-api";
 import { urlLlegadas } from "../src/lib/flujo/use-flujo";
 import { DetalleFila } from "../src/components/compras/detalle-fila";
 import { ListaFilas } from "../src/components/compras/lista-filas";
@@ -83,7 +83,7 @@ function llegada(p: Partial<LlegadaApi> = {}): LlegadaApi {
     fecha_llegada_dia: null,
     unidades: 100,
     pendiente: estado === "recibida" || estado === "cancelada" ? 0 : (p.unidades ?? 100),
-    firme: estado !== "borrador" && estado !== "cancelada",
+    firme: !ESTADOS_LLEGADA_POSIBLES.includes(estado) && estado !== "cancelada" && estado !== "desestimada",
     estado,
     embarque: null,
     paquete: null,
@@ -100,7 +100,7 @@ function totalesDe(ll: readonly LlegadaApi[], extra: Partial<TotalesLlegadasApi>
   const dentro = ll.filter((l) => !l.fuera_horizonte);
   const firme_pendiente = dentro.filter((l) => l.firme && l.pendiente > 0).reduce((a, l) => a + l.unidades, 0);
   const recibidas_sin_publicar = dentro.filter((l) => l.recibida?.mes_sin_publicar).reduce((a, l) => a + l.unidades, 0);
-  const posibles = dentro.filter((l) => l.estado === "borrador").reduce((a, l) => a + l.unidades, 0);
+  const posibles = dentro.filter((l) => ESTADOS_LLEGADA_POSIBLES.includes(l.estado)).reduce((a, l) => a + l.unidades, 0);
   const por_confirmar = dentro.filter((l) => l.estado === "vencida_por_cerrar").reduce((a, l) => a + l.unidades, 0);
   return {
     por_estado,
@@ -119,7 +119,7 @@ const cuadreDe = (t: TotalesLlegadasApi, cuadra = true): CuadreLlegadasApi => ({
 
 describe("Llegadas: orden por columna", () => {
   const a = llegada({ fecha_llegada: "2026-12", estado: "en_transito", numero: "C-000003", proveedor: "Beta", unidades: 50 });
-  const b = llegada({ fecha_llegada: "2026-11", estado: "borrador", numero: "C-000002", proveedor: "Alfa", unidades: 300 });
+  const b = llegada({ fecha_llegada: "2026-11", estado: "negociacion", numero: "C-000002", proveedor: "Alfa", unidades: 300 });
   const c = llegada({ fecha_llegada: "2026-11", estado: "oc_sin_embarque", numero: "C-000001", proveedor: "Gamma", unidades: 120, embarque: { id: "e1", codigo: "261101", estado: "planificado" } });
 
   it("por defecto, fecha de llegada ascendente y, a igual mes, el orden del recorrido (borrador antes que OC emitida)", () => {
@@ -135,7 +135,7 @@ describe("Llegadas: orden por columna", () => {
     expect(o.dir).toBe("desc");
     expect(ordenarLlegadasVista([a, b, c], o).map((x) => x.unidades)).toEqual([300, 120, 50]);
     expect(ordenarLlegadasVista([a, b, c], { clave: "proveedor", dir: "asc" }).map((x) => x.proveedor)).toEqual(["Alfa", "Beta", "Gamma"]);
-    expect(ordenarLlegadasVista([a, b, c], { clave: "estado", dir: "asc" }).map((x) => x.estado)).toEqual(["borrador", "oc_sin_embarque", "en_transito"]);
+    expect(ordenarLlegadasVista([a, b, c], { clave: "estado", dir: "asc" }).map((x) => x.estado)).toEqual(["negociacion", "oc_sin_embarque", "en_transito"]);
     // Sin embarque va al final en ascendente.
     expect(ordenarLlegadasVista([a, b, c], { clave: "embarque", dir: "asc" })[0].id).toBe(c.id);
     const iguales = [llegada({ numero: "C-000009", unidades: 10 }), llegada({ numero: "C-000008", unidades: 10 })];
@@ -153,7 +153,7 @@ describe("Llegadas: orden por columna", () => {
 
 describe("Llegadas: chips por estado, fuera del horizonte y sin fila", () => {
   const ll = [
-    llegada({ estado: "borrador", unidades: 800 }),
+    llegada({ estado: "negociacion", unidades: 800 }),
     llegada({ estado: "oc_sin_embarque", unidades: 300 }),
     llegada({ estado: "en_transito", unidades: 200 }),
     llegada({ estado: "vencida_por_cerrar", unidades: 40, vencida: true }),
@@ -173,7 +173,7 @@ describe("Llegadas: chips por estado, fuera del horizonte y sin fila", () => {
   });
 
   it("el número de cada chip es la suma de las filas que filtra, también con un borrador posterior al horizonte", () => {
-    const tarde = llegada({ estado: "borrador", unidades: 250, fecha_llegada: "2027-12", llegada_esperada: "2027-12", fuera_horizonte: true });
+    const tarde = llegada({ estado: "negociacion", unidades: 250, fecha_llegada: "2027-12", llegada_esperada: "2027-12", fuera_horizonte: true });
     const todas = [...ll, tarde];
     const chips = chipsEstado(todas, "todas");
     for (const c of chips) expect(c.unidades, c.id).toBe(filtrarLlegadas(todas, c.id).reduce((a, l) => a + l.unidades, 0));
@@ -190,7 +190,7 @@ describe("Llegadas: chips por estado, fuera del horizonte y sin fila", () => {
   it("los chips filtran: un estado, los posibles o los de fuera del horizonte", () => {
     expect(filtrarLlegadas(ll, "todas")).toHaveLength(5);
     expect(filtrarLlegadas(ll, "oc_sin_embarque")).toHaveLength(2);
-    expect(filtrarLlegadas(ll, "posibles").map((l) => l.estado)).toEqual(["borrador"]);
+    expect(filtrarLlegadas(ll, "posibles").map((l) => l.estado)).toEqual(["negociacion"]);
     expect(filtrarLlegadas(ll, "fuera_horizonte").map((l) => l.unidades)).toEqual([70]);
   });
 
@@ -209,7 +209,7 @@ describe("Llegadas: chips por estado, fuera del horizonte y sin fila", () => {
   it("agrupar por estado: subtotales en el orden del recorrido", () => {
     const g = agruparPorEstado(ordenarLlegadasVista(ll, ORDEN_LLEGADAS_INICIAL));
     expect(g.map((x) => [x.estado, x.unidades])).toEqual([
-      ["borrador", 800],
+      ["negociacion", 800],
       ["oc_sin_embarque", 370],
       ["en_transito", 200],
       ["vencida_por_cerrar", 40],
@@ -337,7 +337,7 @@ describe("Llegadas: apertura de la sección (decisión 296)", () => {
 
 describe("Llegadas: humo de render", () => {
   const ll = [
-    llegada({ estado: "borrador", unidades: 800, marca: "BETA" }),
+    llegada({ estado: "negociacion", unidades: 800, marca: "BETA" }),
     llegada({ estado: "en_transito", unidades: 200, numero_oc: "OC-77", embarque: { id: "e-9", codigo: "261105", estado: "en_transito" }, paquete: { id: "p-1", codigo: "261105-A" } }),
     llegada({ estado: "vencida_por_cerrar", unidades: 40, vencida: true, tipo: "barrer_marca" }),
   ];
@@ -346,7 +346,7 @@ describe("Llegadas: humo de render", () => {
 
   it("la tabla trae las columnas, los chips, el cuadre, los enlaces a la compra y al embarque y las tarjetas del celular", () => {
     const h = renderToStaticMarkup(createElement(TablaLlegadas, { ...props, contexto: "grupo" }));
-    for (const x of ["Marca", "Proveedor", "Fecha de llegada", "Estado", "Unidades", "Compra", "Embarque / paquete", "Borrador", "posible", "Posibles (no suman)", "Canceladas", "Recibidas", "En camino", "vencida", "OC OC-77", "Embarque 261105", "P 261105-A", "Lote de una marca"]) expect(h, x).toContain(x);
+    for (const x of ["Marca", "Proveedor", "Fecha de llegada", "Estado", "Unidades", "Compra", "Embarque / paquete", "Negociación", "posible", "Posibles (no suman)", "Canceladas", "Recibidas", "En camino", "vencida", "OC OC-77", "Embarque 261105", "P 261105-A", "Lote de una marca"]) expect(h, x).toContain(x);
     expect(h).toContain("/compras/registro?compra=");
     expect(h).toContain("/compras/agrupadores?embarque=e-9");
     expect(h).toContain("md:hidden");

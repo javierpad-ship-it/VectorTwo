@@ -460,7 +460,7 @@ describe("GET /api/flujo/llegadas (T3b de 08h)", () => {
     expect(suma(pDespues)).toBeGreaterThan(suma(pAntes));
     const posibles = llegDespues.llegadas.filter((l) => l.numero === "C-000099");
     expect(posibles.length).toBeGreaterThan(0);
-    expect(posibles.every((l) => l.estado === "borrador" && !l.firme && l.etapa === null)).toBe(true);
+    expect(posibles.every((l) => l.estado === "negociacion" && !l.firme && l.etapa === "negociacion")).toBe(true);
     expect(llegDespues.totales.en_camino).toBe(llegAntes.totales.en_camino);
     expect(llegDespues.totales.posibles).toBeGreaterThan(llegAntes.totales.posibles);
     expect(llegDespues.cuadre.cuadra).toBe(true);
@@ -751,8 +751,10 @@ describe("GET /api/compras y detalle", () => {
     expect(data).toMatchObject({ numero: "C-000012", revision: 3, historial: [], puede: { editar: true, confirmar: false, recibir: true, cancelar: true, aplicar_reparto: false } });
     comoComprador();
     const c = (await leer<CompraApi>(await unaCompra(get(`/compras/${C12}`), ctx(C12)))).data;
-    expect(c.puede).toEqual({ editar: false, confirmar: false, recibir: false, cancelar: false, aplicar_reparto: false });
+    expect(c.puede).toMatchObject({ editar: false, confirmar: false, recibir: false, cancelar: false, aplicar_reparto: false, proponer: false, desestimar: false });
     expect(c.mia).toBe(true);
+    // 08h: la confirmada (sin la columna en el doble) se lee como OC emitida, sin paso pendiente y con su historial de etapas (vacío aquí)
+    expect(c).toMatchObject({ etapa: "oc_emitida", paso_pendiente: null, sin_aprobacion: false, etapas: [] });
   });
 
   it("una compra que no existe o un id mal formado: 404 con mensaje en castellano", async () => {
@@ -995,7 +997,7 @@ describe("POST /api/compras/[id]/cancelar (regla 31, caso 26)", () => {
     const c = await cancelarCon(C12, { motivo: "  El proveedor desistió  ", revision: 3 });
     expect(c.r.status).toBe(200);
     expect(c.cuerpo.data).toMatchObject({ estado: "cancelada", saldo_cerrado: false, revision: 4, cancelada_por: { nombre: "Planner Uno", motivo: "El proveedor desistió" } });
-    expect(c.cuerpo.data.puede).toEqual({ editar: false, confirmar: false, recibir: false, cancelar: false, aplicar_reparto: false });
+    expect(c.cuerpo.data.puede).toMatchObject({ editar: false, confirmar: false, recibir: false, cancelar: false, aplicar_reparto: false, desestimar: false });
     expect(unico(llamadasA("cancelar_compra"), "llamada").args.p_motivo).toBe("El proveedor desistió");
     expect(denim((await leerFlujoHttp()).cuerpo.data).resumen.en_camino).toBe(0);
     const otra = await cancelarCon(C12, { motivo: "otra vez", revision: 4 });
@@ -1048,8 +1050,12 @@ describe("POST /api/compras/[id]/cancelar (regla 31, caso 26)", () => {
 
 describe("auditoría inmutable (regla 17b)", () => {
   it("importar, confirmar un ingreso, quitarlo, volver a confirmarlo y cancelar dejan cinco eventos en orden, cada `despues` es el `antes` del siguiente", async () => {
-    const filas = filasImportacionEjemplo().filter((f) => f.proveedor === "Proveedor Norte" && f.linea_ordinal === "1");
-    const imp = await importar(enviar("POST", "/compras/importar", { modo: "aplicar", carga_inicial: true, filas }));
+    // 08h: una referencia nueva (agregar líneas a la C-000012 con OC sería `compra_con_oc`), así la carga inicial crea la compra.
+    const filas = filasImportacionEjemplo()
+      .filter((f) => f.proveedor === "Proveedor Norte" && f.linea_ordinal === "1")
+      .map((f) => ({ ...f, referencia: "PO-AUDITORIA" }));
+    escenario.usuario = { rol: "admin", perfil: PERFILES.planner };
+    const imp = await importar(enviar("POST", "/compras/importar", { modo: "aplicar", carga_inicial: true, motivo: "Carga inicial de prueba", filas }));
     const reporte = (await leer<ReporteImportacionComprasApi>(imp)).data;
     expect(imp.status).toBe(200);
     const compraId = unico(reporte.aplicadas, "compra aplicada").compra_id;
@@ -1194,9 +1200,14 @@ describe("POST /api/compras/importar", () => {
     // «Feria Sur» es un proveedor nuevo en el caso 13
     reiniciarEscenario({ sembrar: false });
     escenario.tablas.proveedores = tablaDe("proveedores").filter((p) => p.id === PROVEEDOR.norte);
+    // 08h (R-26): la carga inicial es solo del admin, con motivo.
+    escenario.usuario = { rol: "admin", perfil: PERFILES.planner };
   };
+  beforeEach(() => {
+    escenario.usuario = { rol: "admin", perfil: PERFILES.planner };
+  });
   const importarCon = async (modo: "previsualizar" | "aplicar", filas = filasImportacionEjemplo(), extra: Record<string, unknown> = {}) => {
-    const r = await importar(enviar("POST", "/compras/importar", { modo, carga_inicial: true, filas, ...extra }));
+    const r = await importar(enviar("POST", "/compras/importar", { modo, carga_inicial: true, motivo: "Carga inicial de prueba", filas, ...extra }));
     return { r, cuerpo: await leer<ReporteImportacionComprasApi>(r) };
   };
 
@@ -1207,7 +1218,7 @@ describe("POST /api/compras/importar", () => {
     for (const modo of ["previsualizar", "aplicar"] as const) {
       const r = await importarCon(modo);
       expect(r.r.status).toBe(403);
-      expect(r.cuerpo.error).toBe("La carga inicial de compras ya hechas solo la hacen el planner, el gerente de compras o el administrador.");
+      expect(r.cuerpo.error).toBe("La carga inicial de compras ya hechas solo la hace el administrador.");
     }
     expect(escrituras()).toEqual([]);
     expect(tablaDe("compras")).toEqual([]);
@@ -1232,14 +1243,26 @@ describe("POST /api/compras/importar", () => {
     expect(compras.every((c) => c.usuario_nombre === PERFILES.comprador1.nombre)).toBe(true);
   });
 
-  it("admin y planner también usan el importador normal; con carga inicial siguen pudiendo", async () => {
+  it("admin, planner y gerente usan el importador normal; 08h: la carga inicial solo el admin y con motivo (R-26)", async () => {
     sinFeria();
     escenario.usuario = { rol: "admin", perfil: PERFILES.comprador1 };
     expect((await importarCon("previsualizar", filasImportacionEjemplo(), { carga_inicial: false })).r.status).toBe(200);
     expect((await importarCon("previsualizar", filasImportacionEjemplo(), { carga_inicial: true })).r.status).toBe(200);
-    escenario.usuario = { rol: "planner", perfil: PERFILES.comprador1 };
-    expect((await importarCon("previsualizar", filasImportacionEjemplo(), { carga_inicial: false })).r.status).toBe(200);
-    expect((await importarCon("previsualizar", filasImportacionEjemplo(), { carga_inicial: true })).r.status).toBe(200);
+    const sinMotivo = await importarCon("previsualizar", filasImportacionEjemplo(), { carga_inicial: true, motivo: undefined });
+    expect(sinMotivo.r.status).toBe(400);
+    expect(sinMotivo.cuerpo.codigo).toBe("motivo_requerido");
+    expect((await importarCon("previsualizar", filasImportacionEjemplo(), { carga_inicial: true, motivo: "   " })).r.status).toBe(400);
+    for (const rol of ["planner", "gerente_compras"] as const) {
+      escenario.usuario = { rol, perfil: PERFILES.comprador1 };
+      expect((await importarCon("previsualizar", filasImportacionEjemplo(), { carga_inicial: false })).r.status, rol).toBe(200);
+      // sin ser admin, 403 aunque falte el motivo (el rol se dice primero)
+      for (const motivo of ["Carga", undefined]) {
+        const r = await importarCon("previsualizar", filasImportacionEjemplo(), { carga_inicial: true, motivo });
+        expect(r.r.status, rol).toBe(403);
+        expect(r.cuerpo.codigo).toBe("solo_admin");
+      }
+    }
+    expect(escrituras()).toEqual([]);
   });
 
   it("previsualizar (caso 13): 3 líneas nuevas en 2 compras, proveedor nuevo y 3 omitidas con su motivo; no escribe nada", async () => {
@@ -1266,7 +1289,9 @@ describe("POST /api/compras/importar", () => {
     expect(aviso?.fila).toBe(3);
     expect(aviso?.detalle).toMatch(/IMI .* exceso .* u/);
     expect(cuerpo.data.lineas.find((l) => l.fila === 3)?.avisos).toContain("exceso");
-    expect(cuerpo.data.lineas.find((l) => l.fila === 1)?.avisos).not.toContain("exceso");
+    // 08h: la fila 1 va a la C-000012 sembrada, que tiene la OC emitida: se omite (`compra_con_oc`) y no lleva aviso.
+    expect(cuerpo.data.lineas.find((l) => l.fila === 1)?.avisos ?? []).not.toContain("exceso");
+    expect(cuerpo.data.omitidas.find((o) => o.fila === 1)?.motivo).toBe("compra_con_oc");
   });
 
   it("aplicar: una función por compra, todo o nada por compra; crea el proveedor, deja el evento importar y confirma la compra", async () => {
@@ -1292,7 +1317,7 @@ describe("POST /api/compras/importar", () => {
     expect(lista.map((c) => c.numero).sort()).toEqual(["C-000100", "C-000101"]);
   });
 
-  it("es idempotente: reimportar el mismo archivo da 0 nuevas (todas iguales) y no llama a la base; insertar una fila arriba solo agrega esa", async () => {
+  it("es idempotente: reimportar el mismo archivo da 0 nuevas (todas iguales) y no llama a la base; 08h: una fila nueva de una compra con OC se omite (compra_con_oc)", async () => {
     sinFeria();
     await importarCon("aplicar");
     const llamadas = llamadasA("importar_compra").length;
@@ -1306,10 +1331,11 @@ describe("POST /api/compras/importar", () => {
     const filas = filasImportacionEjemplo();
     const nueva = { ...filas[0], linea_ordinal: "9", unidades: "100", entregas: "2026-11:100", llegada: "" };
     const con = (await importarCon("aplicar", [nueva, ...filas])).cuerpo.data;
-    expect(con.totales).toMatchObject({ nuevas: 1, iguales: 3 });
-    expect(con.compras_a_crear[0]).toMatchObject({ referencia: "PO-2211", lineas_nuevas: 1, existente: { numero: "C-000100" } });
+    expect(con.totales).toMatchObject({ nuevas: 0, iguales: 3 });
+    expect(con.omitidas.filter((o) => o.motivo === "compra_con_oc").map((o) => o.fila)).toEqual([1]);
+    expect(con.compras_a_crear).toEqual([]);
     expect(tablaDe("compras")).toHaveLength(2);
-    expect(tablaDe("compra_lineas").filter((l) => l.compra_id === compraDe(idCompra("C-000100"))?.id)).toHaveLength(3);
+    expect(tablaDe("compra_lineas").filter((l) => l.compra_id === compraDe(idCompra("C-000100"))?.id)).toHaveLength(2);
   });
 
   it("una línea con otro contenido se omite con `cambiada_requiere_edicion` y dice qué cambió (en 0.13.0 no hay edición)", async () => {
@@ -1359,9 +1385,8 @@ describe("POST /api/compras/importar", () => {
     const lineasDe = (numero: string) => tablaDe("compra_lineas").filter((l) => l.compra_id === idCompra(numero));
     const actoresEnviados = () => llamadasA("importar_compra").map((l) => l.args.p_actor as Record<string, unknown>);
 
-    it("comprador + compra existente confirmada de carga inicial: la fila se omite con compra_no_borrador y no se escribe nada", async () => {
+    it("comprador + compra existente confirmada de carga inicial: 08h, la fila se omite con compra_con_oc y no se escribe nada", async () => {
       sinFeria();
-      escenario.usuario = { rol: "planner", perfil: PERFILES.planner };
       await importarCon("aplicar", una());
       expect(compraDe(idCompra("C-000100"))?.estado).toBe("confirmada");
       const antes = { llamadas: llamadasA("importar_compra").length, lineas: tablaDe("compra_lineas").length, eventos: tablaDe("compra_eventos").length, revision: revisionDe(idCompra("C-000100")) };
@@ -1370,7 +1395,7 @@ describe("POST /api/compras/importar", () => {
       for (const modo of ["previsualizar", "aplicar"] as const) {
         const { r, cuerpo } = await importarCon(modo, masUna(), { carga_inicial: false });
         expect(r.status, JSON.stringify(cuerpo)).toBe(200);
-        expect(cuerpo.data.omitidas).toEqual([expect.objectContaining({ motivo: "compra_no_borrador", referencia: "PO-2211", detalle: expect.stringContaining("C-000100 ya está confirmada o es de otra persona") })]);
+        expect(cuerpo.data.omitidas).toEqual([expect.objectContaining({ motivo: "compra_con_oc", referencia: "PO-2211", detalle: expect.stringContaining("C-000100") })]);
         expect(cuerpo.data.compras_a_crear).toEqual([]);
         expect(cuerpo.data.aplicadas).toEqual([]);
       }
@@ -1401,7 +1426,7 @@ describe("POST /api/compras/importar", () => {
       expect(tablaDe("compras")).toHaveLength(1);
     });
 
-    it("admin y planner agregan a cualquier compra viva (confirmada o borrador ajeno) y no mandan `restringido`", async () => {
+    it("admin y planner agregan a cualquier compra en negociación (borrador ajeno) y no mandan `restringido`; 08h: a una con OC, ni el admin en la carga inicial", async () => {
       sinFeria();
       comoComprador("comprador1");
       await importarCon("aplicar", una(), { carga_inicial: false });
@@ -1417,9 +1442,15 @@ describe("POST /api/compras/importar", () => {
       expect((await importarCon("aplicar", otra, { carga_inicial: true })).cuerpo.data.aplicadas.map((a) => a.numero)).toEqual(["C-000100"]);
       expect(lineasDe("C-000100")).toHaveLength(3);
       expect(actoresEnviados()[2]).not.toHaveProperty("restringido");
+      // con la OC emitida (la carga inicial crea la compra así), ni el admin le agrega líneas por archivo
+      const c = compraDe(idCompra("C-000100"));
+      if (c) Object.assign(c, { estado: "confirmada", etapa: "oc_emitida" });
+      const conOc = [{ ...una()[0], linea_ordinal: "11", unidades: "10", entregas: "2026-11:10", llegada: "" }];
+      expect((await importarCon("aplicar", conOc, { carga_inicial: true })).cuerpo.data.omitidas.map((o) => o.motivo)).toEqual(["compra_con_oc"]);
+      expect(lineasDe("C-000100")).toHaveLength(3);
     });
 
-    it("si la compra deja de ser su borrador entre previsualizar y aplicar, la base la rechaza (compra_no_borrador): queda sin aplicar y no se escribe nada", async () => {
+    it("si la compra deja de ser su borrador entre previsualizar y aplicar, la base la rechaza (08h: compra_con_oc si ya tiene la OC): queda sin aplicar y no se escribe nada", async () => {
       sinFeria();
       comoComprador("comprador1");
       await importarCon("aplicar", una(), { carga_inicial: false });
@@ -1430,7 +1461,8 @@ describe("POST /api/compras/importar", () => {
       };
       const { r, cuerpo } = await importarCon("aplicar", masUna(), { carga_inicial: false });
       expect(r.status).toBe(200);
-      expect(cuerpo.data.no_aplicadas).toEqual([expect.objectContaining({ referencia: "PO-2211", motivo: "compra_no_borrador", mensaje: expect.stringContaining("confirmada o es de otra persona") })]);
+      expect(cuerpo.data.no_aplicadas).toEqual([expect.objectContaining({ referencia: "PO-2211", motivo: "compra_con_oc" })]);
+      expect(cuerpo.data.no_aplicadas[0].mensaje).toBeTruthy();
       expect(cuerpo.data.aplicadas).toEqual([]);
       expect(lineasDe("C-000100")).toHaveLength(1);
     });
@@ -1438,7 +1470,7 @@ describe("POST /api/compras/importar", () => {
     it("la base se restringe sola: un perfil comprador sin la clave `restringido` también recibe compra_no_borrador", async () => {
       sinFeria();
       escenario.usuario = { rol: "planner", perfil: PERFILES.planner };
-      await importarCon("aplicar", una());
+      await importarCon("aplicar", una(), { carga_inicial: false });
       const plan = previsualizarImportacionCompras(masUna(), [], estadoImportacionBase(), { carga_inicial: false, k_prima: "2026-09" }).compras[0];
       const db = clienteFalso();
       const r = await db.rpc("importar_compra", { p_compra: payloadImportarCompra({ ...plan, proveedor_id: PROVEEDOR.norte }), p_actor: { perfil_id: PERFILES.comprador1.id, nombre: "C1" } });

@@ -234,8 +234,9 @@ export async function leerRegistrosCompras(db: Db, opciones?: { estados?: readon
   return { data: { compras: registrosCompra, lineas: registrosLinea, entregas: registrosEntrega, repartos: registrosReparto, recepciones: registrosRecepcion }, error: null };
 }
 
-type CompraLeida = Pick<Tables<"compras">, "id" | "numero" | "proveedor_id" | "origen" | "estado" | "fecha_compra" | "moneda" | "cancelada_at" | "revision" | "numero_oc">;
-const COLUMNAS_COMPRA_FLUJO = "id, numero, proveedor_id, origen, estado, fecha_compra, moneda, cancelada_at, revision, numero_oc";
+type CompraLeida = Pick<Tables<"compras">, "id" | "numero" | "proveedor_id" | "origen" | "estado" | "fecha_compra" | "moneda" | "cancelada_at" | "revision" | "numero_oc" | "etapa">;
+/** 08h: `etapa` solo para el estado de las llegadas (nunca para las cifras; la caché la renueva con el evento de cada cambio de etapa). */
+const COLUMNAS_COMPRA_FLUJO = "id, numero, proveedor_id, origen, estado, fecha_compra, moneda, cancelada_at, revision, numero_oc, etapa";
 
 function aCompraRegistro(c: CompraLeida, nombreProveedor: ReadonlyMap<string, string>): CompraRegistro {
   return {
@@ -250,6 +251,7 @@ function aCompraRegistro(c: CompraLeida, nombreProveedor: ReadonlyMap<string, st
     cancelada_at: c.cancelada_at,
     revision: c.revision,
     numero_oc: c.numero_oc,
+    etapa: c.etapa,
   };
 }
 

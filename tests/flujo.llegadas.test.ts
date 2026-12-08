@@ -199,7 +199,13 @@ describe("estadoLlegada: un caso por estado y la precedencia de §2.10 (R-22)", 
   const pasado = { estado: "en_transito", fecha_llegada_estimada: "2026-10-01" };
 
   it("cada estado", () => {
-    expect(estadoLlegada({ ...base, estado_compra: "borrador" })).toBe("borrador");
+    expect(estadoLlegada({ ...base, estado_compra: "borrador" })).toBe("negociacion");
+    expect(estadoLlegada({ ...base, estado_compra: "borrador", etapa: "negociacion" })).toBe("negociacion");
+    expect(estadoLlegada({ ...base, estado_compra: "borrador", etapa: "propuesta" })).toBe("propuesta");
+    expect(estadoLlegada({ ...base, estado_compra: "borrador", etapa: "aprobacion_jpa" })).toBe("aprobacion_jpa");
+    expect(estadoLlegada({ ...base, estado_compra: "borrador", etapa: "aprobacion_sa" })).toBe("aprobacion_sa");
+    expect(estadoLlegada({ ...base, estado_compra: "cancelada", etapa: "desestimada" })).toBe("desestimada");
+    expect(estadoLlegada({ ...base, estado_compra: "cancelada", etapa: "oc_emitida" })).toBe("cancelada");
     expect(estadoLlegada(base)).toBe("oc_sin_embarque");
     expect(estadoLlegada({ ...base, embarque: planificado })).toBe("embarque_planificado");
     expect(estadoLlegada({ ...base, embarque: enTransito })).toBe("en_transito");
@@ -211,7 +217,9 @@ describe("estadoLlegada: un caso por estado y la precedencia de §2.10 (R-22)", 
 
   it("precedencia: cancelada > posible > recibida > vencida > embarque (retrasado > planificado / en tránsito) > sin embarque", () => {
     expect(estadoLlegada({ ...base, estado_compra: "cancelada", vencida: true, embarque: pasado, pendiente: 0 })).toBe("cancelada");
-    expect(estadoLlegada({ ...base, estado_compra: "borrador", vencida: true, embarque: pasado })).toBe("borrador");
+    expect(estadoLlegada({ ...base, estado_compra: "borrador", vencida: true, embarque: pasado })).toBe("negociacion");
+    expect(estadoLlegada({ ...base, estado_compra: "borrador", etapa: "aprobacion_sa", vencida: true, embarque: pasado, pendiente: 0 })).toBe("aprobacion_sa");
+    expect(estadoLlegada({ ...base, estado_compra: "cancelada", etapa: "desestimada", vencida: true, embarque: pasado })).toBe("desestimada");
     expect(estadoLlegada({ ...base, pendiente: 0, vencida: true, embarque: pasado })).toBe("recibida");
     expect(estadoLlegada({ ...base, vencida: true, embarque: pasado })).toBe("vencida_por_cerrar");
     expect(estadoLlegada({ ...base, embarque: { estado: "planificado", fecha_llegada_estimada: "2026-10-14" } })).toBe("retrasado");
@@ -220,9 +228,22 @@ describe("estadoLlegada: un caso por estado y la precedencia de §2.10 (R-22)", 
     expect(estadoLlegada({ ...base, estado_compra: "recibida", embarque: enTransito })).toBe("en_transito");
   });
 
-  it("el catálogo está en el orden del recorrido y lo posible es solo `borrador` hasta 08h", () => {
-    expect([...ESTADOS_LLEGADA]).toEqual(["borrador", "oc_sin_embarque", "embarque_planificado", "en_transito", "retrasado", "vencida_por_cerrar", "recibida", "cancelada"]);
-    expect([...ESTADOS_LLEGADA_POSIBLES]).toEqual(["borrador"]);
+  it("el catálogo está en el orden del recorrido y lo posible son las cuatro etapas previas a la OC (08h)", () => {
+    expect([...ESTADOS_LLEGADA]).toEqual([
+      "negociacion",
+      "propuesta",
+      "aprobacion_jpa",
+      "aprobacion_sa",
+      "oc_sin_embarque",
+      "embarque_planificado",
+      "en_transito",
+      "retrasado",
+      "vencida_por_cerrar",
+      "recibida",
+      "cancelada",
+      "desestimada",
+    ]);
+    expect([...ESTADOS_LLEGADA_POSIBLES]).toEqual(["negociacion", "propuesta", "aprobacion_jpa", "aprobacion_sa"]);
     const orden = [...ESTADOS_LLEGADA].sort((a, b) => ORDEN_ESTADO_LLEGADA[a] - ORDEN_ESTADO_LLEGADA[b]);
     expect(orden).toEqual([...ESTADOS_LLEGADA]);
   });
@@ -335,7 +356,7 @@ describe("cuadre R-21: dentro del horizonte y sobre las mismas filas; fuera del 
     expect(r.totales.fuera_horizonte).toEqual({ firmes: 50, posibles: 30 });
     const c3 = deCompra(r.llegadas, 3)[0];
     expect(c3).toMatchObject({ fuera_horizonte: true, estado: "oc_sin_embarque", unidades: 50 });
-    expect(deCompra(r.llegadas, 11)[0]).toMatchObject({ fuera_horizonte: true, estado: "borrador", firme: false });
+    expect(deCompra(r.llegadas, 11)[0]).toMatchObject({ fuera_horizonte: true, estado: "negociacion", firme: false });
   });
 
   it("sin fila: la parte del lote con una marca sin agrupación (firme), el lote borrador sin reparto y el posible de una fila que el flujo no tiene", () => {
@@ -518,7 +539,7 @@ describe("orden por defecto: fecha de llegada ascendente, luego el orden del rec
     const desordenadas = [
       ll("2026-12", "oc_sin_embarque", "C-2"),
       ll("2026-11", "en_transito", "C-9"),
-      ll("2026-11", "borrador", "C-5"),
+      ll("2026-11", "negociacion", "C-5"),
       ll("2026-11", "en_transito", "C-1"),
       ll("2026-10", "recibida", "C-3"),
       ll("2026-11", "en_transito", "C-1", "b"),
@@ -583,12 +604,12 @@ describe("sin fila: lotes sin GML según quién pregunta y qué filtró (hallazg
 describe("llegadasVacias: un objeto nuevo en cada llamada (hallazgo de qa: el vacío compartido se podía mutar)", () => {
   it("mutar uno no cambia el siguiente", () => {
     const a = llegadasVacias();
-    a.totales.por_estado.borrador = 99;
+    a.totales.por_estado.negociacion = 99;
     a.totales.sin_fila.firmes = 5;
     a.llegadas.push({} as LlegadaApi);
     const b = llegadasVacias();
     expect(b.llegadas).toEqual([]);
-    expect(b.totales.por_estado.borrador).toBe(0);
+    expect(b.totales.por_estado.negociacion).toBe(0);
     expect(b.totales.sin_fila).toEqual({ firmes: 0, posibles: 0, lotes: 0 });
     expect(b.cuadre).toEqual({ en_camino_totales: 0, por_confirmar_totales: 0, posibles_totales: 0, cuadra: true });
   });

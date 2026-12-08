@@ -147,7 +147,10 @@ describe("datos: solo `.rpc(` para escribir (R16) y solo en consultas.ts", () =>
     // Un `.update(` de un hash o un `.delete(` de un Map no son escrituras: se miran los archivos que hablan con la base (`.from(` o `.rpc(`).
     const conBase = [...enDir("src/lib/compras/"), ...enDir("src/app/api/compras/")].filter((f) => /\.(from|rpc)\s*\(/.test(sinComentarios(f.texto)));
     expect(conBase.map((f) => f.ruta).sort()).toEqual(["src/lib/compras/agrupadores/consultas.ts", "src/lib/compras/consultas.ts"]);
-    const ofensores = conBase.filter((f) => /\.(insert|update|upsert|delete)\s*\(/.test(sinComentarios(f.texto))).map((f) => f.ruta);
+    // 08h: `compra_aprobadores` (quiénes son JPA y SA) no es una tabla de compras ni tiene función SQL: se escribe directo, como los
+    // responsables de M1b (la `0054` le da `insert, delete` a `service_role`). Es la única excepción.
+    const sinAprobadores = (t: string) => t.replace(/\.from\("compra_aprobadores"\)\s*\.(delete|upsert)\s*\(/g, "");
+    const ofensores = conBase.filter((f) => /\.(insert|update|upsert|delete)\s*\(/.test(sinAprobadores(sinComentarios(f.texto)))).map((f) => f.ruta);
     expect(ofensores).toEqual([]);
   });
 

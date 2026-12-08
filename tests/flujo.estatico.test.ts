@@ -33,7 +33,7 @@ const importaciones = (texto: string) => [...sinComentarios(texto).matchAll(/(?:
 
 // ─── Rutas ───
 
-type Esperada = { ruta: string; metodo: string; guard: "requireUser" | "requirePlanner" };
+type Esperada = { ruta: string; metodo: string; guard: "requireUser" | "requirePlanner" | "requireAdmin" };
 const ESPERADAS: Esperada[] = [
   { ruta: "flujo/route.ts", metodo: "GET", guard: "requireUser" },
   { ruta: "flujo/fila/route.ts", metodo: "GET", guard: "requireUser" },
@@ -63,6 +63,12 @@ const ESPERADAS: Esperada[] = [
   { ruta: "compras/llegadas/cerrar/route.ts", metodo: "POST", guard: "requirePlanner" },
   { ruta: "compras/llegadas/cierres/[id]/deshacer/route.ts", metodo: "POST", guard: "requirePlanner" },
   { ruta: "compras/llegadas/reprogramar/route.ts", metodo: "POST", guard: "requireUser" },
+  // 08h (§3.2): cambiar de etapa lo decide el servicio (`puedeCambiarEtapa`) y otra vez la función; el resumen y los aprobadores los leen
+  // todos; designar aprobadores es solo del admin (la única ruta de M8 con `requireAdmin`).
+  { ruta: "compras/[id]/etapa/route.ts", metodo: "POST", guard: "requireUser" },
+  { ruta: "compras/aprobaciones/resumen/route.ts", metodo: "GET", guard: "requireUser" },
+  { ruta: "compras/aprobadores/route.ts", metodo: "GET", guard: "requireUser" },
+  { ruta: "compras/aprobadores/route.ts", metodo: "PUT", guard: "requireAdmin" },
 ];
 /** Escrituras abiertas a los tres roles (el rol o la propiedad se deciden dentro). */
 const ESCRITURAS_REQUIRE_USER = new Set([
@@ -74,7 +80,10 @@ const ESCRITURAS_REQUIRE_USER = new Set([
   "compras/[id]/lineas/[lineaId]/route.ts PATCH",
   "compras/[id]/lineas/[lineaId]/route.ts DELETE",
   "compras/llegadas/reprogramar/route.ts POST", // 08e, decisión 252
+  "compras/[id]/etapa/route.ts POST", // 08h: el permiso fino (dueño, designado, gestor) lo decide el servicio y la función
 ]);
+/** 08h: la única escritura de M8 con `requireAdmin` (designar aprobadores, decisión 286). */
+const ESCRITURAS_REQUIRE_ADMIN = new Set(["compras/aprobadores/route.ts PUT"]);
 const METODOS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const API = path.join(RAIZ, "src", "app", "api");
 // Las rutas de los agrupadores (viajes, embarques, paquetes, agrupadores, viaje-activo; ficha 08b) tienen su propia prueba
@@ -86,7 +95,7 @@ const esDe08c = (ruta: string) =>
 const rutasM8 = [...rutasDeApi(path.join(API, "flujo")), ...rutasDeApi(path.join(API, "compras"))].filter((r) => !esDeAgrupadores(r) && !esDe08c(r));
 
 describe("rutas de M8: guards de la ficha (sección 7)", () => {
-  it("son exactamente las 26 de 0.13.0, 08b-1b, 08g, 08e y 08h T3b (sin DELETE de compras: se cancelan; sin «Aceptar sugerencia»; las de proveedores y fotos son de 08c)", () => {
+  it("son exactamente las 30 de 0.13.0, 08b-1b, 08g, 08e, 08h T3b y 08h T2 (sin DELETE de compras: se cancelan; sin «Aceptar sugerencia»; las de proveedores y fotos son de 08c)", () => {
     const encontradas: string[] = [];
     for (const r of rutasM8) {
       const limpio = limpiar(readFileSync(r, "utf8"));
@@ -103,13 +112,16 @@ describe("rutas de M8: guards de la ficha (sección 7)", () => {
     }
   });
 
-  it("en M8 ninguna escritura usa requireUser (salvo importar, que decide el rol con `puedeImportar`, la OC, decisión 121, la captura de 08g, D-08g-1, y reprogramar lo vencido de 08e) y las rutas no usan requireAdmin", () => {
-    for (const e of ESPERADAS.filter((x) => x.metodo !== "GET" && !ESCRITURAS_REQUIRE_USER.has(`${x.ruta} ${x.metodo}`))) {
+  it("en M8 ninguna escritura usa requireUser (salvo importar, que decide el rol con `puedeImportar`, la OC, decisión 121, la captura de 08g, D-08g-1, reprogramar lo vencido de 08e y cambiar de etapa, 08h) y solo designar aprobadores usa requireAdmin", () => {
+    for (const e of ESPERADAS.filter((x) => x.metodo !== "GET" && !ESCRITURAS_REQUIRE_USER.has(`${x.ruta} ${x.metodo}`) && !ESCRITURAS_REQUIRE_ADMIN.has(`${x.ruta} ${x.metodo}`))) {
       const limpio = limpiar(readFileSync(path.join(API, e.ruta), "utf8"));
       const cuerpo = cuerpoDeFuncion(limpio, e.metodo) ?? "";
       expect(cuerpo, `${e.ruta} ${e.metodo}`).not.toMatch(/requireUser|requireAdmin/);
     }
-    for (const r of rutasM8) expect(sinComentarios(readFileSync(r, "utf8")), rel(r)).not.toMatch(/requireAdmin/);
+    for (const e of ESPERADAS) {
+      const cuerpo = cuerpoDeFuncion(limpiar(readFileSync(path.join(API, e.ruta), "utf8")), e.metodo) ?? "";
+      if (!ESCRITURAS_REQUIRE_ADMIN.has(`${e.ruta} ${e.metodo}`)) expect(cuerpo, `${e.ruta} ${e.metodo}`).not.toMatch(/requireAdmin/);
+    }
   });
 
   it("los handlers no hablan con la base: ni .from( ni .rpc( ni escrituras; solo llaman a los servicios (supabaseAdmin() se pasa a ellos)", () => {

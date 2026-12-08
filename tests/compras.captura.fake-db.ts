@@ -38,15 +38,22 @@ const no = (motivo: string, extra: Record<string, unknown> = {}) => ({ ok: false
 const motivoVacio = (m: unknown) => typeof m !== "string" || m.trim() === "";
 
 /** Una compra en borrador de `perfil`, con una línea específica ALFA · DENIM de 100 u en dic-2026 (para sembrar en las pruebas). */
-export function sembrarBorrador(perfil: { id: string; nombre: string }, op: { numero?: string; estado?: EstadoCompra; revision?: number } = {}): { compra: string; linea: string } {
+export function sembrarBorrador(
+  perfil: { id: string; nombre: string },
+  op: { numero?: string; estado?: EstadoCompra; revision?: number; etapa?: string; numero_oc?: string | null } = {},
+): { compra: string; linea: string } {
   const compra = id();
   const linea = id();
   const sello = ahora();
-  tablaDe("compras").push(filaCompra({ id: compra, numero: op.numero ?? `C-${String(escenario.contadorNumero++).padStart(6, "0")}`, proveedor_id: PROVEEDOR.norte, estado: op.estado ?? "borrador", fecha_compra: "2026-10-10", moneda: "PEN", referencia: null, nota: null, numero_oc: null, perfil_id: perfil.id, usuario_nombre: perfil.nombre, revision: op.revision ?? 0, origen: "comprador", created_at: sello }));
+  tablaDe("compras").push(filaCompra({ id: compra, numero: op.numero ?? `C-${String(escenario.contadorNumero++).padStart(6, "0")}`, proveedor_id: PROVEEDOR.norte, estado: op.estado ?? "borrador", fecha_compra: "2026-10-10", moneda: "PEN", referencia: null, nota: null, numero_oc: op.numero_oc ?? null, perfil_id: perfil.id, usuario_nombre: perfil.nombre, revision: op.revision ?? 0, origen: "comprador", created_at: sello, ...(op.etapa === undefined ? {} : { etapa: op.etapa, etapa_desde: sello }) }));
   tablaDe("compra_lineas").push(filaLinea(compra, linea, { tipo: "especifica", genero_mundo_linea_id: NODO_M8.urbano, equivalencia_id: null, marca_id: MARCA_M8.alfa, agrupacion_marca_id: null, tallas: "ambas", unidades: 100, costo_unitario: 30, destino: "cd", tienda_id: null, alcance: {}, nota: null, avisos: [], entregas: [{ periodo: "2026-12-01", unidades: 100 }], repartos: [] }, sello));
   tablaDe("compra_linea_entregas").push({ id: id(), linea_id: linea, periodo: "2026-12-01", unidades: 100, origen: "manual", activo: true, created_at: sello, updated_at: sello });
   return { compra, linea };
 }
+
+/** 08h: un borrador listo para emitir la OC (en «Aprobación SA» y con número de OC guardado). */
+export const sembrarParaEmitir = (perfil: { id: string; nombre: string }, op: { numero?: string; revision?: number; numero_oc?: string | null } = {}) =>
+  sembrarBorrador(perfil, { numero_oc: "OC-100", ...op, etapa: "aprobacion_sa" });
 
 function filaCompra(c: Fila): Fila {
   return {
@@ -168,6 +175,8 @@ function abrir(a: Record<string, unknown>, opciones: { confirmar?: boolean } = {
     if (compra.estado !== "borrador" || actor.perfil_id === null || compra.perfil_id !== actor.perfil_id) return { rechazo: no("solo_borrador_propio") };
   }
   if (Number(compra.revision) !== Number(a.p_revision)) return { rechazo: no("compra_cambio") };
+  // 08h (0054): en propuesta o aprobaciones no se edita el contenido.
+  if (!opciones.confirmar && ["propuesta", "aprobacion_jpa", "aprobacion_sa"].includes(String(compra.etapa))) return { rechazo: no("en_aprobacion", { detalle: { etapa: compra.etapa } }) };
   if (!opciones.confirmar && compra.estado !== "borrador" && motivoVacio(a.p_motivo)) return { rechazo: no("motivo_requerido") };
   return { compra, actor };
 }
@@ -296,6 +305,9 @@ function confirmarCompra(a: Record<string, unknown>): unknown {
   if ("rechazo" in abierto) return abierto.rechazo;
   const { compra, actor } = abierto;
   if (compra.estado !== "borrador") return no("ya_confirmada");
+  // 08h (0054): emitir la OC exige «Aprobación SA» y el número de OC ya guardado.
+  if (compra.etapa !== "aprobacion_sa") return no("sin_aprobacion", { detalle: { etapa: compra.etapa ?? "negociacion" } });
+  if (compra.numero_oc === null || compra.numero_oc === undefined) return no("oc_requerida");
   const activas = tablaDe("compra_lineas").filter((x) => x.compra_id === compra.id && x.activo === true);
   if (activas.length === 0) return no("sin_lineas");
   const repartos = (a.p_repartos ?? []) as (Reparto & { linea_id: string })[];
@@ -320,6 +332,8 @@ function confirmarCompra(a: Record<string, unknown>): unknown {
   compra.confirmada_por_nombre = actor.nombre;
   compra.justificacion_exceso = typeof a.p_justificacion === "string" ? a.p_justificacion : null;
   compra.excede_tope_al_confirmar = a.p_excede_tope ?? [];
+  compra.etapa = "oc_emitida";
+  compra.etapa_desde = sello;
   const r = cerrar(compra, actor, { accion: "confirmar", motivo: a.p_justificacion, resumen: a.p_resumen }, "confirmada");
   return resultado(compra, r);
 }

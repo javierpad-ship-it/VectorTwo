@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { causaFechaSchema, fechaIsoSchema, huellaPlanSchema, opcionesEstrictas, revisionSchema, uuidSchema } from "./esquemas";
 import { MAX_GRUPOS_CIERRE, MAX_MOTIVO_CIERRE, MAX_NOTA_CIERRE } from "./tipos";
+import { MAX_ENTREGAS } from "@/lib/compras/tipos";
 
 /**
  * Esquemas zod de «Por cerrar» (ficha 08e, §4.1): cerrar llegadas vencidas sin mover stock, deshacer un cierre y reprogramar lo vencido.
@@ -82,7 +83,24 @@ export const reprogramarLlegadaSchema = z.discriminatedUnion(
   [
     z.strictObject({ tipo: z.literal("embarque"), embarque_id: uuidSchema("El embarque"), revision: revisionSchema("La revisión del embarque"), fecha_ingreso_stock: fechaIsoSchema, ...base }, opcionesEstrictas),
     z.strictObject({ tipo: z.literal("paquete"), paquete_id: uuidSchema("El paquete"), revision_embarque: revisionSchema("La revisión del embarque"), fecha_ingreso_stock: fechaIsoSchema, ...base }, opcionesEstrictas),
-    z.strictObject({ tipo: z.literal("compra"), compra_id: uuidSchema("La compra"), revision: revisionSchema("La revisión de la compra"), periodo: mes, ...base }, opcionesEstrictas),
+    z.strictObject(
+      {
+        tipo: z.literal("compra"),
+        compra_id: uuidSchema("La compra"),
+        revision: revisionSchema("La revisión de la compra"),
+        periodo: mes,
+        // 08h (§2.9, R-28): con `entregas`, modo «previa a la OC»: mueve la parte suelta ENTERA de esas entregas (vencidas o no) de una compra
+        // antes de la OC. Sin `entregas`, exactamente lo de 08e (solo lo vencido de una confirmada).
+        entregas: z
+          .array(uuidSchema("La entrega"), "Elige las llegadas que mueves.")
+          .min(1, "Elige al menos una llegada.")
+          .max(MAX_ENTREGAS, `Se mueven hasta ${MAX_ENTREGAS} llegadas por vez.`)
+          .refine((xs) => new Set(xs).size === xs.length, "Hay llegadas repetidas.")
+          .optional(),
+        ...base,
+      },
+      opcionesEstrictas,
+    ),
   ],
   "Indica si reprogramas un embarque, un paquete o una compra.",
 );

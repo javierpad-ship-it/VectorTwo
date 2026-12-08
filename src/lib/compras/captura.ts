@@ -1,5 +1,6 @@
 import { reglaIntercompany } from "@/lib/intercompany/reglas";
 import { resumenCambios, sonIguales } from "./eventos";
+import { estaEnAprobacion, etapaDeCompra } from "./etapas";
 import type { EstadoImportacionCompras, RepartoVigenteParaImportar } from "./importar";
 import { puedeEditarCompra } from "./permisos";
 import { repartirLinea, type FilaRepartoGuardar, type NodoAlcance } from "./reparto";
@@ -193,6 +194,10 @@ export const MOTIVOS_CAPTURA = [
   "ya_confirmada",
   "sin_reparto",
   "exceso_sin_justificar",
+  // 08h (0054): el contenido no se edita en propuesta ni en las aprobaciones (R-5); emitir la OC exige «Aprobación SA» y el número de OC.
+  "en_aprobacion",
+  "sin_aprobacion",
+  "oc_requerida",
   // Defensa en profundidad de la `0049` (zod y la regla 15 ya los frenan antes; si llegan, son `400`/`409` con texto propio).
   "max_lineas",
   "oc_invalida",
@@ -320,8 +325,8 @@ export function mensajeDeRechazo(r: Extract<ResultadoCaptura, { ok: false }>, nu
 
 // ─── R15, R5, R4: quién y cuándo ───
 
-/** Lo mínimo de la compra para decidir el acceso. */
-export type CompraParaAcceso = { estado: EstadoCompra; revision: number; perfil_id: string | null };
+/** Lo mínimo de la compra para decidir el acceso. `etapa` (08h): sin ella se deriva de `estado` (`etapaDeCompra`). */
+export type CompraParaAcceso = { estado: EstadoCompra; revision: number; perfil_id: string | null; etapa?: string | null };
 
 /** Texto de `409 compra_cambio` cuando el comprador edita SU compra y ya no es borrador (la confirmaron mientras la tenía abierta). */
 export const MENSAJE_YA_NO_ES_BORRADOR = "La compra cambió (ya fue confirmada): recarga para ver la versión actual.";
@@ -341,6 +346,8 @@ export function validarAcceso(compra: CompraParaAcceso, usuario: { rol: Rol; id:
     return esSuya(compra, usuario) ? { motivo: "compra_cambio", mensaje: MENSAJE_YA_NO_ES_BORRADOR } : { motivo: "solo_borrador_propio" };
   }
   if (compra.revision !== revision) return { motivo: "compra_cambio" };
+  // 08h (R-5): en propuesta y en las aprobaciones lo que se aprueba es lo que se ve; para cambiar algo, se devuelve a negociación.
+  if (estaEnAprobacion(etapaDeCompra(compra))) return { motivo: "en_aprobacion" };
   return null;
 }
 

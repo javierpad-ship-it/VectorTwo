@@ -86,10 +86,10 @@ describe("el comprador solo escribe lo decidido (requireUser en escrituras y lec
     expect(violaciones, `Aperturas al comprador sin registrar o listas obsoletas:\n${describirViolaciones(violaciones)}\n`).toEqual([]);
   });
 
-  it("las 32 escrituras abiertas (decisiones 28, 88, 92, 100, 103, 104, 108, 109 y 121; 08g D-08g-1; 08e decisión 252) son exactamente las de compras: viajes, embarques, paquetes, agrupadores, viaje activo, importar, la OC, proveedores, fotos de línea, la captura manual (crear compra y editar sus borradores) y reprogramar lo vencido", () => {
-    expect(ESCRITURAS_ABIERTAS_A_COMPRADOR.size).toBe(32);
+  it("las 33 escrituras abiertas (decisiones 28, 88, 92, 100, 103, 104, 108, 109 y 121; 08g D-08g-1; 08e decisión 252; 08h decisiones 286 y 292) son exactamente las de compras: viajes, embarques, paquetes, agrupadores, viaje activo, importar, la OC, proveedores, fotos de línea, la captura manual (crear compra y editar sus borradores), reprogramar lo vencido y cambiar de etapa", () => {
+    expect(ESCRITURAS_ABIERTAS_A_COMPRADOR.size).toBe(33);
     for (const clave of ESCRITURAS_ABIERTAS_A_COMPRADOR) {
-      expect(clave, clave).toMatch(/^src\/app\/api\/compras\/(?:route\.ts#|\[id\]\/route\.ts#|llegadas\/reprogramar\/route\.ts#|(?:agrupadores|embarques|paquetes|viajes|viaje-activo|importar|proveedores|\[id\]\/(?:oc|lineas))(?:\/|\/route\.ts))/);
+      expect(clave, clave).toMatch(/^src\/app\/api\/compras\/(?:route\.ts#|\[id\]\/route\.ts#|llegadas\/reprogramar\/route\.ts#|(?:agrupadores|embarques|paquetes|viajes|viaje-activo|importar|proveedores|\[id\]\/(?:oc|lineas|etapa))(?:\/|\/route\.ts))/);
       expect(clave, clave).toMatch(/#(?:POST|PUT|PATCH|DELETE)$/);
     }
   });

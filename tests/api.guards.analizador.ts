@@ -295,6 +295,7 @@ export const METODOS_DE_ESCRITURA = ["POST", "PUT", "PATCH", "DELETE"] as const;
  * con `requirePlanner` y no figuran aquí.
  */
 export const ESCRITURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
+  "src/app/api/compras/[id]/etapa/route.ts#POST", // 08h §3.1, decisiones 286 y 292 (el comprador propone, devuelve y desestima SUS compras y aprueba si está designado; lo decide el servicio y la función)
   "src/app/api/compras/[id]/oc/route.ts#PUT", // decisión 121 (los tres roles editan la OC de una compra no cancelada, una a una; por archivo rige la 109)
   "src/app/api/compras/agrupadores/importar/route.ts#POST", // decisión 92
   "src/app/api/compras/embarques/route.ts#POST", // decisión 92
@@ -349,6 +350,8 @@ export const LECTURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
   "src/app/api/compras/fotos/route.ts#GET", // 08c: Compras → Fotos (solo lectura; los tres roles)
   "src/app/api/compras/fotos/[fotoId]/route.ts#GET", // 08c: la foto grande firmada a demanda
   "src/app/api/compras/fotos/[fotoId]/miniatura/route.ts#GET", // 08c: la miniatura servida por la API
+  "src/app/api/compras/aprobaciones/resumen/route.ts#GET", // 08h R-18: sus propios pendientes de aprobación y el conteo por etapa
+  "src/app/api/compras/aprobadores/route.ts#GET", // 08h §3.2: todos saben quién aprueba; `candidatos` solo para el admin
   "src/app/api/compras/llegadas/route.ts#GET", // 08e: la pestaña «Por cerrar» la ven los tres roles (decisión 252); el resumen de la alerta exige rol
   "src/app/api/compras/proveedores/route.ts#GET",
   "src/app/api/compras/proveedores/[id]/route.ts#GET", // 08c

@@ -247,7 +247,8 @@ describe("T4: importador de compras con VIAJE, EMBARQUE y PAQUETE", () => {
   it("la pantalla pregunta a `puedeImportar` y nunca ofrece la carga inicial a quien no puede hacerla", () => {
     expect(puedeImportar("comprador", false)).toBe(true);
     expect(puedeImportar("comprador", true)).toBe(false);
-    expect(puedeImportar("planner", true)).toBe(true);
+    expect(puedeImportar("planner", true)).toBe(false); // 08h: la carga inicial es solo del admin
+    expect(puedeImportar("admin", true)).toBe(true);
     expect(puedeImportar("admin", false)).toBe(true);
     const panel = fuente("src/app/(app)/compras/registro/registro-panel.tsx");
     expect(panel).toContain("puedeImportar(rol, false)");

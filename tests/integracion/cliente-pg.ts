@@ -84,7 +84,7 @@ async function correrUna(sql: string, params: unknown[]): Promise<{ filas: Recor
   }
 }
 
-type Escritura = { tipo: "insert"; filas: Record<string, unknown>[]; onConflict: string | null } | { tipo: "update"; valores: Record<string, unknown> } | { tipo: "borrar" };
+type Escritura = { tipo: "insert"; filas: Record<string, unknown>[]; onConflict: string | null; ignorar?: boolean } | { tipo: "update"; valores: Record<string, unknown> } | { tipo: "borrar" };
 
 class Consulta implements PromiseLike<Respuesta> {
   private escritura: Escritura | null = null;
@@ -134,6 +134,11 @@ class Consulta implements PromiseLike<Respuesta> {
     return this.filtro(col, (c) => `${c} is ${v === null ? "null" : v ? "true" : "false"}`);
   }
   not(col: string, op: string, v: unknown): this {
+    // 08h: `not(col, "in", "(a,b)")` (la forma de PostgREST) para `reemplazarAprobadores`.
+    if (op === "in" && typeof v === "string" && /^\(.*\)$/.test(v)) {
+      const lista = v.slice(1, -1).split(",").map((x) => x.trim()).filter((x) => x !== "");
+      return this.filtro(col, (c, p) => `${c} <> all(${p(lista)})`);
+    }
     if (op !== "is" || v !== null) throw new Error(`cliente-pg: not(${op}) no admitido`);
     return this.filtro(col, (c) => `${c} is not null`);
   }
@@ -195,9 +200,9 @@ class Consulta implements PromiseLike<Respuesta> {
     this.escritura = { tipo: "insert", filas: Array.isArray(filas) ? filas : [filas], onConflict: null };
     return this;
   }
-  upsert(filas: Record<string, unknown> | Record<string, unknown>[], o: { onConflict?: string } = {}): this {
+  upsert(filas: Record<string, unknown> | Record<string, unknown>[], o: { onConflict?: string; ignoreDuplicates?: boolean } = {}): this {
     this.permitir();
-    this.escritura = { tipo: "insert", filas: Array.isArray(filas) ? filas : [filas], onConflict: o.onConflict ?? null };
+    this.escritura = { tipo: "insert", filas: Array.isArray(filas) ? filas : [filas], onConflict: o.onConflict ?? null, ignorar: o.ignoreDuplicates === true };
     return this;
   }
   update(valores: Record<string, unknown>): this {
@@ -224,9 +229,8 @@ class Consulta implements PromiseLike<Respuesta> {
     if (w.tipo === "insert") {
       const cols = [...new Set(w.filas.flatMap((f) => Object.keys(f)))].map(ident);
       const datos = p(JSON.stringify(w.filas));
-      const conflicto = w.onConflict
-        ? ` on conflict (${w.onConflict.split(",").map((x) => ident(x.trim())).join(", ")}) do update set ${cols.map((c) => `${c} = excluded.${c}`).join(", ")}`
-        : "";
+      const destino = w.onConflict ? `(${w.onConflict.split(",").map((x) => ident(x.trim())).join(", ")})` : "";
+      const conflicto = !w.onConflict ? "" : w.ignorar ? ` on conflict ${destino} do nothing` : ` on conflict ${destino} do update set ${cols.map((c) => `${c} = excluded.${c}`).join(", ")}`;
       cuerpo = `insert into ${t} as t (${cols.join(", ")}) select ${cols.join(", ")} from json_populate_recordset(null::${t}, ${datos}::json)${conflicto} returning t.*`;
     } else if (w.tipo === "update") {
       const cols = Object.keys(w.valores).map(ident);

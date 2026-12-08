@@ -25,22 +25,35 @@ describe("puede: el estado y el rol, nunca quién creó la compra", () => {
   });
 
   it("en 0.13.0 una confirmada se puede recibir y cancelar (editar, confirmar y repartir no existen todavía)", () => {
-    expect(puede(confirmada, { rol: "planner" })).toEqual({ editar: false, confirmar: false, recibir: true, cancelar: true, aplicar_reparto: false });
+    expect(puede(confirmada, { rol: "planner" })).toMatchObject({ editar: false, confirmar: false, recibir: true, cancelar: true, aplicar_reparto: false });
   });
 
   it("el comprador en M8 no puede nada (el guard de la ruta daría 403)", () => {
-    expect(puede(confirmada, { rol: "comprador" })).toEqual({ editar: false, confirmar: false, recibir: false, cancelar: false, aplicar_reparto: false });
+    expect(puede(confirmada, { rol: "comprador" })).toMatchObject({ editar: false, confirmar: false, recibir: false, cancelar: false, aplicar_reparto: false });
   });
 
   it("en M9a el comprador recibe y cancela cualquier compra, pero no aplica reparto", () => {
     const p = puede(confirmada, { rol: "comprador" }, { fase: "m9a", disponibles: FUNCIONES_DISPONIBLES_0_13_1 });
-    expect(p).toEqual({ editar: true, confirmar: false, recibir: true, cancelar: true, aplicar_reparto: false });
+    expect(p).toMatchObject({ editar: true, confirmar: false, recibir: true, cancelar: true, aplicar_reparto: false });
     expect(puede(confirmada, { rol: "planner" }, { fase: "m9a", disponibles: FUNCIONES_DISPONIBLES_0_13_1 }).aplicar_reparto).toBe(true);
   });
 
   it("una cancelada no admite nada; una recibida normal solo se edita (0.13.1)", () => {
     const cancelada = puede({ estado: "cancelada", cancelada_at: "x" }, { rol: "planner" }, { disponibles: FUNCIONES_DISPONIBLES_0_13_1 });
-    expect(cancelada).toEqual({ editar: false, confirmar: false, recibir: false, cancelar: false, aplicar_reparto: false });
+    expect(cancelada).toEqual({
+      editar: false,
+      confirmar: false,
+      recibir: false,
+      cancelar: false,
+      aplicar_reparto: false,
+      proponer: false,
+      aprobar: false,
+      aprobar_en_sustitucion: false,
+      emitir_oc: false,
+      devolver: false,
+      desestimar: false,
+      mover_llegada: false,
+    });
     const recibida = puede({ estado: "recibida", cancelada_at: null }, { rol: "planner" }, { disponibles: FUNCIONES_DISPONIBLES_0_13_1 });
     expect(recibida).toMatchObject({ editar: true, recibir: false, cancelar: false });
   });
@@ -49,10 +62,22 @@ describe("puede: el estado y el rol, nunca quién creó la compra", () => {
     expect(puede({ estado: "recibida", cancelada_at: "2026-10-25T16:00:00Z" }, { rol: "planner" })).toMatchObject({ recibir: true, cancelar: false });
   });
 
-  it("un borrador se confirma (0.13.1) si tiene líneas, no recibe y se puede cancelar", () => {
+  it("08h: un borrador se emite (confirma) solo en «Aprobación SA» y con líneas; no recibe y no se cancela (se desestima)", () => {
     const b = { estado: "borrador" as const, cancelada_at: null, lineas_activas: 2 };
-    expect(puede(b, { rol: "planner" }, { disponibles: FUNCIONES_DISPONIBLES_0_13_1 })).toMatchObject({ confirmar: true, recibir: false, cancelar: true });
-    expect(puede({ ...b, lineas_activas: 0 }, { rol: "planner" }, { disponibles: FUNCIONES_DISPONIBLES_0_13_1 }).confirmar).toBe(false);
+    const op = { disponibles: FUNCIONES_DISPONIBLES_0_13_1 };
+    expect(puede(b, { rol: "planner" }, op)).toMatchObject({ confirmar: false, emitir_oc: false, recibir: false, cancelar: false, desestimar: true, proponer: true });
+    expect(puede({ ...b, etapa: "aprobacion_sa" }, { rol: "planner" }, op)).toMatchObject({ confirmar: true, emitir_oc: true, recibir: false, cancelar: false, editar: false });
+    expect(puede({ ...b, etapa: "aprobacion_sa", lineas_activas: 0 }, { rol: "planner" }, op).confirmar).toBe(false);
+    expect(puede({ ...b, etapa: "aprobacion_sa" }, { rol: "gerente_compras" }, op).emitir_oc).toBe(true);
+    expect(puede({ ...b, etapa: "aprobacion_sa" }, { rol: "comprador" }, op).emitir_oc).toBe(false);
+  });
+
+  it("08h: en propuesta y en las aprobaciones el contenido no se edita (se devuelve a negociación)", () => {
+    const op = { disponibles: FUNCIONES_DISPONIBLES_0_13_1 };
+    for (const etapa of ["propuesta", "aprobacion_jpa", "aprobacion_sa"] as const) {
+      expect(puede({ estado: "borrador", cancelada_at: null, lineas_activas: 1, etapa }, { rol: "admin" }, op).editar, etapa).toBe(false);
+    }
+    expect(puede({ estado: "borrador", cancelada_at: null, lineas_activas: 1, etapa: "negociacion" }, { rol: "admin" }, op).editar).toBe(true);
   });
 });
 
@@ -88,19 +113,22 @@ describe("08g §3.1: editar y confirmar (D-08g-1, extensión de la decisión 109
   it("CompraApi.puede con 0.13.1 en M8: el comprador ve editar en su borrador y nada en el ajeno; nunca confirmar", () => {
     const b = { estado: "borrador" as const, cancelada_at: null, lineas_activas: 1, perfil_id: YO };
     const op = { fase: "m8" as const, disponibles: FUNCIONES_DISPONIBLES_0_13_1 };
-    expect(puede(b, { rol: "comprador", id: YO }, op)).toEqual({ editar: true, confirmar: false, recibir: false, cancelar: false, aplicar_reparto: false });
-    expect(puede(b, { rol: "comprador", id: OTRO }, op).editar).toBe(false);
+    expect(puede(b, { rol: "comprador", id: YO }, op)).toMatchObject({ editar: true, confirmar: false, recibir: false, cancelar: false, aplicar_reparto: false, proponer: true, desestimar: true, mover_llegada: true });
+    expect(puede(b, { rol: "comprador", id: OTRO }, op)).toMatchObject({ editar: false, proponer: false, desestimar: false, mover_llegada: false });
     expect(puede({ ...confirmada, perfil_id: YO }, { rol: "comprador", id: YO }, op).editar).toBe(false);
-    expect(puede(b, { rol: "planner", id: OTRO }, op)).toMatchObject({ editar: true, confirmar: true });
+    expect(puede(b, { rol: "planner", id: OTRO }, op)).toMatchObject({ editar: true, confirmar: false });
+    expect(puede({ ...b, etapa: "aprobacion_sa" }, { rol: "planner", id: OTRO }, op)).toMatchObject({ editar: false, confirmar: true });
     expect(puede({ ...confirmada, perfil_id: YO }, { rol: "planner", id: OTRO }, op)).toMatchObject({ editar: true, confirmar: false });
   });
 });
 
 describe("importar y planner", () => {
-  it("la carga inicial es de planner o admin siempre; el importador normal es de los tres roles", () => {
-    expect(puedeImportar("planner", true)).toBe(true);
+  it("08h: la carga inicial es solo del admin; el importador normal es de todos los roles", () => {
+    expect(puedeImportar("planner", true)).toBe(false);
+    expect(puedeImportar("gerente_compras", true)).toBe(false);
     expect(puedeImportar("admin", true)).toBe(true);
     expect(puedeImportar("comprador", true)).toBe(false);
+    expect(puedeImportar("gerente_compras", false)).toBe(true);
     expect(puedeImportar("planner", false)).toBe(true);
     expect(puedeImportar("admin", false)).toBe(true);
     expect(puedeImportar("comprador", false)).toBe(true);

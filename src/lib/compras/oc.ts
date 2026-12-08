@@ -68,3 +68,22 @@ export function errorDeOc(r: Extract<ResultadoEditarOc, { ok: false }>, numeroOc
 /** Los avisos de una OC guardada, con el texto para mostrar. */
 export const avisosDeOc = (numeroOc: string | null, avisos: Extract<ResultadoEditarOc, { ok: true }>["avisos"]): AvisoOcApi[] =>
   numeroOc === null ? [] : avisos.map((a) => ({ aviso: a.codigo, detalle: mensajeOcDeOtroProveedor(numeroOc, a.compra, a.proveedor) }));
+
+/** El motivo que acompaña un cambio de OC hecho desde «Emitir OC» (la OC guardada difería de la del diálogo). */
+export const MOTIVO_OC_AL_EMITIR = "Cambiada al emitir la OC";
+
+/**
+ * 08h (desvío c de la `0054`): qué hacer con la OC al emitir. `confirmar_compra` exige la OC ya guardada; si el cuerpo trae un número
+ * distinto del guardado, se guarda antes con `editar_oc_compra` (`guardar`, con motivo automático si reemplaza una). `falta` = no hay OC
+ * guardada ni viene en el cuerpo (la emisión respondería `400 oc_requerida`). Compara valores normalizados.
+ */
+export function ocAlEmitir(
+  guardada: string | null,
+  delCuerpo: string | null | undefined,
+): { falta: boolean; guardar: { antes: string | null; numero_oc: string; motivo: string | null } | null } {
+  const antes = normalizarOc(guardada);
+  const nueva = normalizarOc(delCuerpo ?? null);
+  if (nueva === null) return { falta: antes === null, guardar: null };
+  if (nueva === antes) return { falta: false, guardar: null };
+  return { falta: false, guardar: { antes, numero_oc: nueva, motivo: antes === null ? null : MOTIVO_OC_AL_EMITIR } };
+}

@@ -23,6 +23,34 @@ export type EstadoCompra = (typeof ESTADOS_COMPRA)[number];
 /** Solo las compras en estos estados cuentan en el flujo (un borrador y una cancelada sin recepciones aportan 0). */
 export const ESTADOS_QUE_CUENTAN: readonly EstadoCompra[] = ["confirmada", "recibida"];
 
+/**
+ * Etapas comerciales de una compra (ficha 08h §2.1, decisiones 283 y 284; columna `compras.etapa` de la `0054`, validada por zod, sin `check`).
+ * Van AL LADO de `estado`, que no cambia de valores: las cuatro primeras son un `borrador`; `oc_emitida` es `confirmada`, `recibida` o
+ * `cancelada` (cancelada después de la OC); `desestimada` es `cancelada`. «Aprobación JPA» y «Aprobación SA» son HITOS ALCANZADOS (JPA ya
+ * aprobó; espera a SA), no «esperando a».
+ */
+export const ETAPAS_COMPRA = ["negociacion", "propuesta", "aprobacion_jpa", "aprobacion_sa", "oc_emitida", "desestimada"] as const;
+export type EtapaCompra = (typeof ETAPAS_COMPRA)[number];
+/** Las cuatro etapas antes de la OC (todas son `borrador`; se ven como llegadas «posibles» y nunca suman). */
+export const ETAPAS_PREVIAS_A_OC = ["negociacion", "propuesta", "aprobacion_jpa", "aprobacion_sa"] as const satisfies readonly EtapaCompra[];
+export type EtapaPreviaOc = (typeof ETAPAS_PREVIAS_A_OC)[number];
+/** En estas etapas el contenido de la compra está congelado (R-5: lo que se aprueba es lo que se ve). */
+export const ETAPAS_EN_APROBACION = ["propuesta", "aprobacion_jpa", "aprobacion_sa"] as const satisfies readonly EtapaCompra[];
+
+/** Acciones de `POST /api/compras/[id]/etapa` (`cambiar_etapa_compra`). Emitir la OC es el «Confirmar» de 08g (decisión 287). */
+export const ACCIONES_ETAPA = ["proponer", "aprobar_jpa", "aprobar_sa", "devolver", "desestimar"] as const;
+export type AccionEtapa = (typeof ACCIONES_ETAPA)[number];
+
+/** `compra_etapa_cambios.accion`: las de la ruta más las que escriben otras funciones (crear, importar, emitir la OC) y la migración. */
+export const ACCIONES_HISTORIAL_ETAPA = ["crear", "importar", ...ACCIONES_ETAPA, "emitir_oc", "migracion"] as const;
+export type AccionHistorialEtapa = (typeof ACCIONES_HISTORIAL_ETAPA)[number];
+
+/** Pasos de aprobación (`compra_aprobadores.paso`). */
+export const PASOS_APROBACION = ["jpa", "sa"] as const;
+export type PasoAprobacion = (typeof PASOS_APROBACION)[number];
+/** Aprobadores designados por paso (titular y suplentes): el `PUT` admite de 0 a 10. */
+export const MAX_APROBADORES_POR_PASO = 10;
+
 export const MONEDAS = ["PEN", "USD"] as const;
 export type Moneda = (typeof MONEDAS)[number];
 
@@ -68,6 +96,8 @@ export const ACCIONES_EVENTO = [
   "cerrar_llegada",
   "deshacer_cierre",
   "reprogramar_suelta",
+  // Ficha 08h (§2.7): proponer, aprobar (JPA o SA), devolver a negociación o desestimar (`cambiar_etapa_compra`).
+  "cambiar_etapa",
 ] as const;
 export type AccionEvento = (typeof ACCIONES_EVENTO)[number];
 
@@ -129,6 +159,11 @@ export type CompraRegistro = {
   revision: number;
   /** Número de OC (08b-1b); ausente o nulo = sin registrar. Solo lo muestra la lista de asignaciones de un embarque. */
   numero_oc?: string | null;
+  /**
+   * Etapa comercial (08h, `0054`); ausente o nula antes de la migración: quien la lea la deriva de `estado` (`etapaDeCompra` en `etapas.ts`).
+   * El flujo la usa solo para el estado de las llegadas posibles (Negociación … Aprobación SA); nunca para sus cifras.
+   */
+  etapa?: string | null;
 };
 
 export type LineaRegistro = {

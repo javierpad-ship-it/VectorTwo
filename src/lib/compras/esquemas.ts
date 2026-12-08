@@ -3,8 +3,13 @@ import { celdaTexto, MAX_CELDA_NOTA } from "@/lib/api/celdas";
 import { mesSchema } from "@/lib/intercompany/esquemas";
 import { MAX_DESCRIPCION_LINEA, MAX_MODELO_LINEA } from "@/lib/fotos/esquemas";
 import {
+  ACCIONES_ETAPA,
   DESTINOS_COMPRA,
   ESTADOS_COMPRA,
+  ETAPAS_COMPRA,
+  MAX_APROBADORES_POR_PASO,
+  PASOS_APROBACION,
+  type EtapaCompra,
   MAX_ENTREGAS,
   MAX_JUSTIFICACION_EXCESO,
   MAX_LINEAS_COMPRA,
@@ -311,8 +316,15 @@ export const quitarLineaSchema = z.strictObject({
 });
 export type QuitarLinea = z.infer<typeof quitarLineaSchema>;
 
-/** `POST /api/compras/[id]/confirmar` (con o sin `?previsualizar=1`). La justificación se exige solo si la compra sube el exceso. */
-export const confirmarSchema = z.strictObject({ revision, justificacion_exceso: textoOpcional("La justificación", MAX_JUSTIFICACION_EXCESO) }, { error: MENSAJE_CLAVE_CAPTURA });
+/**
+ * `POST /api/compras/[id]/confirmar` = EMITIR LA OC (con o sin `?previsualizar=1`). La justificación se exige solo si la compra sube el exceso.
+ * 08h: `numero_oc` opcional (el patrón de `PUT …/oc`); si viene y difiere de la guardada, el servicio la guarda ANTES con `editar_oc_compra`
+ * (que responde `oc_repetida`) y después confirma; sin OC guardada ni enviada, `400 oc_requerida` (pregunta 5 de la ficha).
+ */
+export const confirmarSchema = z.strictObject(
+  { revision, justificacion_exceso: textoOpcional("La justificación", MAX_JUSTIFICACION_EXCESO), numero_oc: ocOpcional },
+  { error: MENSAJE_CLAVE_CAPTURA },
+);
 export type Confirmar = z.infer<typeof confirmarSchema>;
 export type ConfirmarCuerpo = z.input<typeof confirmarSchema>;
 
@@ -320,6 +332,37 @@ export type ConfirmarCuerpo = z.input<typeof confirmarSchema>;
 export const previsualizarQuerySchema = z.object({
   previsualizar: z.enum(["1", "0", "true", "false"], "previsualizar debe ser 1 o 0.").optional().transform((v) => v === "1" || v === "true"),
 });
+
+// ─── Etapas de una compra (08h §3.2) ───
+
+/**
+ * `POST /api/compras/[id]/etapa`. `motivo` es obligatorio en `devolver`, `desestimar` y toda sustitución (lo decide el servicio y otra vez la
+ * función SQL: `400 motivo_requerido`); `sustitucion` solo la usa el admin para aprobar sin estar designado (cualquier otro rol: `403`).
+ */
+export const cambiarEtapaSchema = z.strictObject(
+  {
+    revision,
+    accion: z.enum(ACCIONES_ETAPA, "La acción debe ser proponer, aprobar_jpa, aprobar_sa, devolver o desestimar."),
+    motivo: textoOpcional("El motivo", MAX_MOTIVO_EVENTO),
+    sustitucion: z.boolean("sustitucion debe ser verdadero o falso.").default(false),
+  },
+  { error: MENSAJE_CLAVE_CAPTURA },
+);
+export type CambiarEtapa = z.infer<typeof cambiarEtapaSchema>;
+export type CambiarEtapaCuerpoEntrada = z.input<typeof cambiarEtapaSchema>;
+
+/** `PUT /api/compras/aprobadores` (solo admin): REEMPLAZA el conjunto de aprobadores del paso. */
+export const guardarAprobadoresSchema = z.strictObject(
+  {
+    paso: z.enum(PASOS_APROBACION, "El paso debe ser jpa o sa."),
+    perfil_ids: z
+      .array(uuid("El usuario"), "Indica la lista de usuarios.")
+      .max(MAX_APROBADORES_POR_PASO, `Un paso admite hasta ${MAX_APROBADORES_POR_PASO} aprobadores.`)
+      .refine((xs) => new Set(xs).size === xs.length, "Hay usuarios repetidos en la lista."),
+  },
+  { error: MENSAJE_CLAVE_CAPTURA },
+);
+export type GuardarAprobadores = z.infer<typeof guardarAprobadoresSchema>;
 
 // ─── Importador de carga inicial (§0.13, 4.7) ───
 
@@ -389,6 +432,11 @@ export const importarComprasSchema = z.object({
     .default([]),
   /** Nombre del archivo que se importa: solo para el motivo «Importado de <archivo>» del cambio de OC (§3.7). Opcional. */
   archivo_nombre: z.string("El nombre del archivo debe ser texto.").trim().max(120, "El nombre del archivo no puede superar 120 caracteres.").optional(),
+  /**
+   * 08h (decisión 293, R-26): por qué se cargan compras ya hechas sin pasar por JPA ni SA. Obligatorio (1 a 300) con `carga_inicial = true`: lo
+   * exige el servicio DESPUÉS del rol (un planner recibe `403`, no `400`) y otra vez `importar_compra`. Sin carga inicial se ignora.
+   */
+  motivo: textoOpcional("El motivo", MAX_MOTIVO_EVENTO),
 });
 export type ImportarCompras = z.infer<typeof importarComprasSchema>;
 
@@ -405,6 +453,19 @@ const bandera = (campo: string) =>
       ctx.addIssue({ code: "custom", message: `${campo} debe ser 1 o 0.` });
       return false;
     });
+
+/** `?etapa=a,b,c`: cada valor del catálogo de §2.1 (sin repetir); otro valor, `400`. */
+const etapasConsulta = z
+  .string()
+  .transform((v, ctx): EtapaCompra[] => {
+    const valores = [...new Set(v.split(",").map((x) => x.trim()).filter((x) => x !== ""))];
+    const malas = valores.filter((x) => !(ETAPAS_COMPRA as readonly string[]).includes(x));
+    if (valores.length === 0 || malas.length > 0) {
+      ctx.addIssue({ code: "custom", message: `La etapa debe ser ${ETAPAS_COMPRA.join(", ")} (separadas por comas).` });
+      return [];
+    }
+    return valores as EtapaCompra[];
+  });
 
 /**
  * `GET /api/compras?estado&proveedor_id&origen&llegada_desde&llegada_hasta&genero_id&mundo_id&linea_id&marca_id&mio=1&por_confirmar=1&q=`
@@ -430,6 +491,14 @@ export const comprasQuerySchema = z
     proximo_hito: z.literal("vencido", "proximo_hito solo admite «vencido».").optional(),
     /** Busca en código X (`numero`), `numero_oc` y `referencia` (08b-1b). */
     q: z.string().trim().max(100, "La búsqueda no puede superar 100 caracteres.").optional(),
+    /** 08h: una o varias etapas separadas por comas (`?etapa=negociacion,propuesta`). */
+    etapa: etapasConsulta.optional(),
+    /** 08h: `mias` = las que puedo aprobar ahora (designado en el paso pendiente o, el admin, en sustitución). */
+    por_aprobar: z.literal("mias", "por_aprobar solo admite «mias».").optional(),
+    /** 08h: solo las que llegaron a OC emitida sin JPA ni SA (carga inicial o anteriores a las etapas). */
+    sin_aprobacion: bandera("sin_aprobacion"),
+    /** 08h: trae `etapas` (historial de etapas) de cada compra, para la hoja `ETAPAS` del Excel; sin ella, `etapas` va vacío. */
+    con_etapas: bandera("con_etapas"),
   })
   .refine((v) => v.llegada_desde === undefined || v.llegada_hasta === undefined || v.llegada_desde <= v.llegada_hasta, {
     message: "«llegada_desde» no puede ser posterior a «llegada_hasta».",

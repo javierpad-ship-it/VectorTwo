@@ -287,10 +287,10 @@ describe("Importador de compras (T4) como comprador, con VIAJE, EMBARQUE y PAQUE
     expect((await leer(r)).error).toMatch(/carga inicial/i);
   });
 
-  it("el planner sigue importando la carga inicial con las mismas columnas", async () => {
+  it("el admin sigue importando la carga inicial con las mismas columnas (08h: con motivo)", async () => {
     escenario.contadorNumero = 200;
     entrarComo("a");
-    const r = await importarCompras(enviar("POST", "/api/compras/importar", { modo: "previsualizar", carga_inicial: true, filas: [gamma("1", { viaje: "261001", embarque: "261201" })] }));
+    const r = await importarCompras(enviar("POST", "/api/compras/importar", { modo: "previsualizar", carga_inicial: true, motivo: "Carga inicial", filas: [gamma("1", { viaje: "261001", embarque: "261201" })] }));
     expect(r.status).toBe(200);
     expect((await leer<ReporteImportacionComprasApi>(r)).data.agrupadores?.[0]).toMatchObject({ resultado: "asignado" });
   });

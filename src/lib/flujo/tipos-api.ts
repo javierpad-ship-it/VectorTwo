@@ -19,7 +19,7 @@
  * Errores: `{ error, codigo }` con `CodigoErrorFlujo`, su estado en `ESTADO_HTTP_ERROR_FLUJO` y su
  * texto en `MENSAJE_ERROR_FLUJO`.
  */
-import type { Mes, TipoLinea } from "@/lib/compras/tipos";
+import type { EtapaCompra, Mes, TipoLinea } from "@/lib/compras/tipos";
 import type { PctDirectoObservado } from "@/lib/intercompany/tipos-api";
 import type { Temporada, TemporadasConfig } from "@/lib/marcas-barrer/tipos-api";
 
@@ -335,12 +335,14 @@ export type FilaFlujoDetalleApi = FilaFlujoApi & {
 
 /**
  * Estado de una llegada (`estadoLlegada` de `llegadas.ts`), EN EL ORDEN DEL RECORRIDO: es el orden de «agrupar por estado» y el desempate del
- * orden por defecto. ANTES DE 08H (no existe `compras.etapa`): lo posible es un único `borrador`. 08h reemplaza `borrador` por `negociacion`,
- * `propuesta`, `aprobacion_jpa` y `aprobacion_sa` (al principio, en ese orden) y suma `desestimada` (al final, con `cancelada`); lo demás no
- * cambia. Quien use `ORDEN_ESTADO_LLEGADA`, `ESTADOS_LLEGADA_POSIBLES` y `ETIQUETA_ESTADO_LLEGADA` no tiene que tocar nada más.
+ * orden por defecto. 08h (T2): lo posible ya no es un único `borrador` sino la etapa de la compra (`negociacion`, `propuesta`,
+ * `aprobacion_jpa`, `aprobacion_sa`, al principio y en ese orden) y suma `desestimada` (al final, con `cancelada`); lo demás no cambia.
  */
 export const ESTADOS_LLEGADA = [
-  "borrador",
+  "negociacion",
+  "propuesta",
+  "aprobacion_jpa",
+  "aprobacion_sa",
   "oc_sin_embarque",
   "embarque_planificado",
   "en_transito",
@@ -348,20 +350,24 @@ export const ESTADOS_LLEGADA = [
   "vencida_por_cerrar",
   "recibida",
   "cancelada",
+  "desestimada",
 ] as const;
 export type EstadoLlegada = (typeof ESTADOS_LLEGADA)[number];
 
 /** Los estados POSIBLES (antes de la OC): sello «posible», no suman (R-20). */
-export const ESTADOS_LLEGADA_POSIBLES: readonly EstadoLlegada[] = ["borrador"];
+export const ESTADOS_LLEGADA_POSIBLES: readonly EstadoLlegada[] = ["negociacion", "propuesta", "aprobacion_jpa", "aprobacion_sa"];
 /** Ocultos por defecto en las tablas (se piden con `incluir`). */
-export const ESTADOS_LLEGADA_OCULTOS: readonly EstadoLlegada[] = ["cancelada"];
+export const ESTADOS_LLEGADA_OCULTOS: readonly EstadoLlegada[] = ["cancelada", "desestimada"];
 
 /** Posición de cada estado en el recorrido (0 = el primero). */
 export const ORDEN_ESTADO_LLEGADA: Record<EstadoLlegada, number> = Object.fromEntries(ESTADOS_LLEGADA.map((e, i) => [e, i])) as Record<EstadoLlegada, number>;
 
 /** Rótulos (siempre texto, nunca solo color). «Vencida · por cerrar» es el término de 08e y reemplaza «Vencida · por confirmar». */
 export const ETIQUETA_ESTADO_LLEGADA: Record<EstadoLlegada, string> = {
-  borrador: "Borrador",
+  negociacion: "Negociación",
+  propuesta: "Propuesta",
+  aprobacion_jpa: "Aprobación JPA",
+  aprobacion_sa: "Aprobación SA",
   oc_sin_embarque: "OC emitida · sin embarque",
   embarque_planificado: "Embarque planificado",
   en_transito: "En tránsito",
@@ -369,6 +375,7 @@ export const ETIQUETA_ESTADO_LLEGADA: Record<EstadoLlegada, string> = {
   vencida_por_cerrar: "Vencida · por cerrar",
   recibida: "Recibida",
   cancelada: "Cancelada",
+  desestimada: "Desestimada",
 };
 
 /** Sello de las llegadas posibles. */
@@ -387,8 +394,8 @@ export type LlegadaApi = {
   numero: string;
   numero_oc: string | null;
   proveedor: string;
-  /** Etapa de la compra (08h). SIEMPRE `null` hasta que 08h cree `compras.etapa`; entonces trae `EtapaCompra`. */
-  etapa: string | null;
+  /** Etapa de la compra (08h); `null` solo si no se pudo leer la compra. */
+  etapa: EtapaCompra | null;
   linea_id: string;
   entrega_id: string;
   tipo: TipoLinea;

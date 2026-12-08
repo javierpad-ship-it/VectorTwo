@@ -9,10 +9,11 @@ import { leerFotosEnCancelada } from "@/lib/fotos/consultas";
 import { leerTiendas } from "@/lib/tiendas/consultas";
 import type { ArgsCancelarCompra } from "./cancelar";
 import type { ArgsConfirmarCompra, ArgsCrearCompra, ArgsEditarCompra, ArgsGuardarLinea, ArgsQuitarLinea } from "./captura";
+import type { ArgsCambiarEtapa } from "./etapas";
 import type { ArgsEditarOc } from "./oc";
 import type { PayloadImportarCompra } from "./importar";
 import type { ArgsQuitarRecepcion, ArgsRegistrarRecepciones } from "./recepciones";
-import type { ActorImportarCompra } from "./tipos";
+import type { ActorImportarCompra, PasoAprobacion } from "./tipos";
 
 /**
  * Acceso a datos de las compras de M8 (solo servidor). ÚNICO archivo de `src/lib/compras/` que habla con Supabase (ficha 08, regla 21).
@@ -33,6 +34,7 @@ export type RepartoDb = Tables<"compra_linea_repartos">;
 export type RecepcionDb = Tables<"compra_linea_recepciones">;
 export type EventoDb = Tables<"compra_eventos">;
 export type ProveedorDb = Tables<"proveedores">;
+export type EtapaCambioDb = Tables<"compra_etapa_cambios">;
 
 export type DatosCompras = {
   compras: CompraDb[];
@@ -217,6 +219,97 @@ export async function leerAgrupadoresDeCompras(db: Db): Promise<Resultado<DatosA
   return { data: { viajes: viajes.data, embarques: embarques.data, paquetes: paquetes.data, asignaciones: asignaciones.data }, error: null };
 }
 
+// ─── Etapas (08h, `0054`): historial y aprobadores ───
+
+/** El historial de etapas de una compra, del más antiguo al más reciente (`created_at` y, a igual instante, `id`). */
+export function leerEtapasDeCompra(db: Db, compraId: string): Promise<Resultado<EtapaCambioDb[]>> {
+  return leerTodo<EtapaCambioDb>((d, h) => db.from("compra_etapa_cambios").select("*").eq("compra_id", compraId).order("created_at").order("id").range(d, h));
+}
+
+/** Todas las filas del historial de etapas (la hoja `ETAPAS` del Excel de la lista), con orden estable. */
+export function leerTodasLasEtapas(db: Db): Promise<Resultado<EtapaCambioDb[]>> {
+  return leerTodo<EtapaCambioDb>((d, h) => db.from("compra_etapa_cambios").select("*").order("compra_id").order("created_at").order("id").range(d, h));
+}
+
+export type CompraEtapaDb = Pick<CompraDb, "id" | "estado" | "etapa" | "confirmada_at" | "origen">;
+
+/** Lo mínimo de TODAS las compras para el resumen de aprobaciones (R-18), con orden estable. */
+export function leerEtapasDeCompras(db: Db): Promise<Resultado<CompraEtapaDb[]>> {
+  return leerTodo<CompraEtapaDb>((d, h) => db.from("compras").select("id, estado, etapa, confirmada_at, origen").order("id").range(d, h));
+}
+
+export type AprobacionJpaDb = Pick<EtapaCambioDb, "compra_id" | "perfil_id" | "revision" | "created_at" | "id">;
+
+/** Las filas `aprobar_jpa` de esas compras (por tandas: los ids viajan en la URL): de ahí sale quién aprobó JPA en la ronda vigente (cuatro ojos). */
+export async function leerAprobacionesJpa(db: Db, compraIds: readonly string[]): Promise<Resultado<AprobacionJpaDb[]>> {
+  const salida: AprobacionJpaDb[] = [];
+  for (const tanda of enTandas([...new Set(compraIds)], TANDA_IN)) {
+    const r = await leerTodo<AprobacionJpaDb>((d, h) =>
+      db.from("compra_etapa_cambios").select("id, compra_id, perfil_id, revision, created_at").eq("accion", "aprobar_jpa").in("compra_id", tanda).order("id").range(d, h)
+    );
+    if (r.error) return { data: [], error: r.error };
+    salida.push(...r.data);
+  }
+  return { data: salida, error: null };
+}
+
+/** Un aprobador designado con lo que muestra la pantalla de su perfil (`activo` es el del PERFIL). */
+export type AprobadorConPerfilDb = { paso: string; perfil_id: string; nombre: string | null; email: string; activo: boolean; rol: string };
+
+/** Las designaciones de `compra_aprobadores` con el nombre, el correo, el rol y si el perfil está activo (orden estable por paso y nombre). */
+export async function leerAprobadores(db: Db): Promise<Resultado<AprobadorConPerfilDb[]>> {
+  const filasA = await leerTodo<Pick<Tables<"compra_aprobadores">, "id" | "paso" | "perfil_id">>((d, h) => db.from("compra_aprobadores").select("id, paso, perfil_id").order("paso").order("id").range(d, h));
+  if (filasA.error) return { data: [], error: filasA.error };
+  const ids = [...new Set(filasA.data.map((a) => a.perfil_id))];
+  const perfiles = new Map<string, Pick<Tables<"perfiles">, "id" | "nombre" | "email" | "activo" | "rol">>();
+  for (const tanda of enTandas(ids, TANDA_IN)) {
+    const r = await db.from("perfiles").select("id, nombre, email, activo, rol").in("id", tanda);
+    if (r.error) return { data: [], error: r.error };
+    for (const p of r.data ?? []) perfiles.set(p.id, p);
+  }
+  const salida: AprobadorConPerfilDb[] = [];
+  for (const a of filasA.data) {
+    const p = perfiles.get(a.perfil_id);
+    // Sin perfil (no debería: la FK borra la designación en cascada) no hay a quién mostrar ni quién apruebe.
+    if (p) salida.push({ paso: a.paso, perfil_id: a.perfil_id, nombre: p.nombre, email: p.email, activo: p.activo, rol: p.rol });
+  }
+  return { data: salida, error: null };
+}
+
+export type PerfilBreveDb = Pick<Tables<"perfiles">, "id" | "nombre" | "email" | "rol" | "activo">;
+
+/** Perfiles por id (para validar un `PUT` de aprobadores: existe y está activo). */
+export async function leerPerfilesPorId(db: Db, ids: readonly string[]): Promise<Resultado<PerfilBreveDb[]>> {
+  const salida: PerfilBreveDb[] = [];
+  for (const tanda of enTandas([...new Set(ids)], TANDA_IN)) {
+    const r = await db.from("perfiles").select("id, nombre, email, rol, activo").in("id", tanda);
+    if (r.error) return { data: [], error: r.error };
+    salida.push(...(r.data ?? []));
+  }
+  return { data: salida, error: null };
+}
+
+/** Perfiles activos (los candidatos que el admin puede designar), con orden estable. */
+export function leerPerfilesActivos(db: Db): Promise<Resultado<PerfilBreveDb[]>> {
+  return leerTodo<PerfilBreveDb>((d, h) => db.from("perfiles").select("id, nombre, email, rol, activo").eq("activo", true).order("email").order("id").range(d, h));
+}
+
+/**
+ * Reemplaza el conjunto de aprobadores de un paso: borra las designaciones que ya no están y agrega las nuevas (las que ya estaban no se
+ * tocan). `compra_aprobadores` NO es una tabla de compras (no tiene función SQL de escritura): se escribe directo, como los responsables de
+ * M1b. Dos pasos sin transacción: si el segundo falla, el paso queda con menos aprobadores y la pantalla lo muestra al recargar.
+ */
+export async function reemplazarAprobadores(db: Db, paso: PasoAprobacion, perfilIds: readonly string[]): Promise<{ error: PostgrestError | null }> {
+  const borrar = db.from("compra_aprobadores").delete().eq("paso", paso);
+  const borrado = perfilIds.length === 0 ? await borrar : await borrar.not("perfil_id", "in", `(${perfilIds.join(",")})`);
+  if (borrado.error) return { error: borrado.error };
+  if (perfilIds.length === 0) return { error: null };
+  const alta = await db
+    .from("compra_aprobadores")
+    .upsert(perfilIds.map((perfil_id) => ({ paso, perfil_id })), { onConflict: "paso,perfil_id", ignoreDuplicates: true });
+  return { error: alta.error };
+}
+
 // ─── Escritura: SOLO las funciones de `0025`, `0038` y `0049` (una transacción por llamada) ───
 
 /** Lo que devuelve una llamada `rpc`: el `jsonb` de la función o el error de Postgres (una excepción de la función deshace todo). */
@@ -270,6 +363,11 @@ export function rpcGuardarLinea(db: Db, a: ArgsGuardarLinea): Promise<RespuestaR
 /** `quitar_linea`: desactiva una línea (nunca la borra). */
 export function rpcQuitarLinea(db: Db, a: ArgsQuitarLinea): Promise<RespuestaRpc> {
   return Promise.resolve(db.rpc("quitar_linea", { ...a }));
+}
+
+/** `cambiar_etapa_compra` (08h, `0054`): proponer, aprobar (JPA o SA), devolver o desestimar; permisos leídos de `perfiles` bajo candado. */
+export function rpcCambiarEtapaCompra(db: Db, a: ArgsCambiarEtapa): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("cambiar_etapa_compra", { ...a, p_motivo: a.p_motivo as string, p_actor: comoJson(a.p_actor) }));
 }
 
 /** `confirmar_compra`: borrador → confirmada, con los repartos de hoy de sus lotes y la foto del exceso. */

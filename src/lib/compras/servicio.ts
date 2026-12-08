@@ -1,6 +1,6 @@
 import "server-only";
 import type { IndiceNodos } from "@/lib/arbol/nivel/indice";
-import { esRestringidoEnCompras, type Rol } from "@/lib/auth/roles";
+import { esAdmin, esRestringidoEnCompras, type Rol } from "@/lib/auth/roles";
 import { describirErrorDb, registrarErrorDb } from "@/lib/api/errores-db";
 import { errorConCodigo, errorConDetalle } from "@/lib/api/respuestas";
 import { hastaPorDefecto } from "@/lib/curvas/anios";
@@ -49,6 +49,17 @@ import {
 } from "./captura";
 import {
   leerAgrupadoresDeCompras,
+  leerAprobacionesJpa,
+  leerAprobadores,
+  leerEtapasDeCompra,
+  leerEtapasDeCompras,
+  leerPerfilesActivos,
+  leerPerfilesPorId,
+  leerTodasLasEtapas,
+  reemplazarAprobadores,
+  rpcCambiarEtapaCompra,
+  type AprobadorConPerfilDb,
+  type EtapaCambioDb,
   leerComprasConOc,
   rpcCancelarCompra,
   rpcConfirmarCompra,
@@ -85,8 +96,23 @@ import {
 import type { AgrupadorImportacionCompraApi, ViajeResumenApi } from "./agrupadores/tipos-api";
 import { CAUSAS_FECHA, type MotivoOmisionCompraAgrupador } from "./agrupadores/tipos";
 import type { ImportarComprasConAgrupadores } from "./agrupadores/esquemas";
-import type { Cancelar, ComprasQuery, Confirmar, CrearCompra, EditarCompra, EditarOc, GuardarLinea, ImportarCompras, QuitarLinea, Recibir } from "./esquemas";
-import { argsEditarOc, avisosDeOc, ERROR_MOTIVO_OC, errorDeOc, exigeMotivoOc, interpretarResultadoOc, normalizarOc } from "./oc";
+import type { CambiarEtapa, Cancelar, ComprasQuery, Confirmar, CrearCompra, EditarCompra, EditarOc, GuardarAprobadores, GuardarLinea, ImportarCompras, QuitarLinea, Recibir } from "./esquemas";
+import {
+  argsCambiarEtapa,
+  errorDeEtapa,
+  esEtapa,
+  esPreviaOc,
+  etapaDeCompra,
+  interpretarResultadoEtapa,
+  pasoPendiente,
+  puedeCambiarEtapa,
+  resumenAprobaciones as calcularResumenAprobaciones,
+  ultimasAprobacionesJpa,
+  type AprobadorDesignado,
+  type DetalleRechazoEtapa,
+  type ErrorEtapa,
+} from "./etapas";
+import { argsEditarOc, avisosDeOc, ERROR_MOTIVO_OC, errorDeOc, exigeMotivoOc, interpretarResultadoOc, normalizarOc, ocAlEmitir } from "./oc";
 import { historial as ordenarHistorial } from "./eventos";
 import { embarquesDeEntregas, indexarLineaTiempo, tiempoDeCompra, type IndiceLineaTiempo } from "./linea-tiempo";
 import { leerResumenHitos } from "./agrupadores/consultas";
@@ -125,9 +151,11 @@ import {
 } from "./reglas";
 import {
   DESTINOS_COMPRA,
+  ACCIONES_HISTORIAL_ETAPA,
   ESTADOS_COMPRA,
   ESTADOS_QUE_CUENTAN,
   MONEDAS,
+  PASOS_APROBACION,
   MOTIVOS_FUNCION_COMPRA,
   ORIGENES_COMPRA,
   ORIGENES_ENTREGA,
@@ -157,6 +185,10 @@ import {
   type RepartoLineaApi,
   type ReporteImportacionComprasApi,
   type RespuestaEditarOcApi,
+  type AprobadorApi,
+  type AprobadoresApi,
+  type EtapaCambioApi,
+  type ResumenAprobacionesApi,
 } from "./tipos-api";
 
 /**
@@ -300,6 +332,10 @@ type ContextoLectura = {
   combinaciones: { genero_id: string; mundo_id: string }[];
   /** Viajes, embarques, paquetes y asignaciones (ficha 08b) para el viaje de la compra y los chips de cada entrega; sin ellos, no se muestran. */
   agrupadores?: AgrupadoresIndexados;
+  /** 08h: los aprobadores designados (con el estado del perfil), para `puede.aprobar` y `puede.devolver`. */
+  aprobadores: AprobadorDesignado[];
+  /** 08h: compra → quién aprobó como JPA la ronda vigente (cuatro ojos en SA); solo de las compras en «Aprobación JPA». */
+  ultimasJpa: ReadonlyMap<string, string>;
 };
 
 type AgrupadoresIndexados = {
@@ -325,20 +361,39 @@ function indexarAgrupadores(a: DatosAgrupadoresCompras): AgrupadoresIndexados {
   };
 }
 
-async function armarContexto(d: Db, usuario: UsuarioCompras, flujo: ContextoFlujo | undefined, marcasDeLotes: readonly string[]): Promise<Salida<ContextoLectura>> {
-  const [catalogo, k, temporadas, vigentes, agrupadores] = await Promise.all([
+/** `AprobadorConPerfilDb` → la designación que usan las reglas puras (pasos fuera del catálogo se ignoran). */
+const designacionesDe = (filas: readonly AprobadorConPerfilDb[]): AprobadorDesignado[] =>
+  filas.flatMap((a) => {
+    const paso = PASOS_APROBACION.find((p) => p === a.paso);
+    return paso ? [{ paso, perfil_id: a.perfil_id, perfil_activo: a.activo }] : [];
+  });
+
+async function armarContexto(
+  d: Db,
+  usuario: UsuarioCompras,
+  flujo: ContextoFlujo | undefined,
+  marcasDeLotes: readonly string[],
+  comprasEnJpa: readonly string[] = [],
+): Promise<Salida<ContextoLectura>> {
+  const [catalogo, k, temporadas, vigentes, agrupadores, aprobadores, jpa] = await Promise.all([
     catalogoDeLectura(d),
     flujo ? Promise.resolve(listo<Mes | null>(flujo.k_prima)) : kPrimaDe(d),
     leerTemporadasConfiguradas(d),
     marcasDeLotes.length === 0 ? Promise.resolve(listo({ repartos: [], sin_reparto: [] as string[] })) : leerRepartosVigentes(d, [...new Set(marcasDeLotes)]),
     leerAgrupadoresDeCompras(d),
+    leerAprobadores(d),
+    comprasEnJpa.length === 0 ? Promise.resolve({ data: [], error: null }) : leerAprobacionesJpa(d, comprasEnJpa),
   ]);
   if (catalogo.respuesta) return falla(catalogo.respuesta);
   if (k.respuesta) return falla(k.respuesta);
   if (temporadas.error) return fallaDb(temporadas.error, "compras: leer las temporadas");
   if (vigentes.respuesta) return falla(vigentes.respuesta);
   if (agrupadores.error) return fallaDb(agrupadores.error, "compras: leer los agrupadores");
+  if (aprobadores.error) return fallaDb(aprobadores.error, "compras: leer los aprobadores");
+  if (jpa.error) return fallaDb(jpa.error, "compras: leer las aprobaciones JPA");
   return listo({
+    aprobadores: designacionesDe(aprobadores.data),
+    ultimasJpa: ultimasAprobacionesJpa(jpa.data),
     agrupadores: indexarAgrupadores(agrupadores.data),
     catalogo: catalogo.data,
     k_prima: k.data ?? "0000-00",
@@ -523,6 +578,21 @@ const aEventoApi = (e: EventoDb): EventoCompraApi => ({
   created_at: e.created_at,
 });
 
+/** Una fila de `compra_etapa_cambios` en la forma de la API (catálogos fuera de zod se leen como `migracion` / `negociacion`). */
+export const aEtapaCambioApi = (e: EtapaCambioDb): EtapaCambioApi => ({
+  id: e.id,
+  accion: ACCIONES_HISTORIAL_ETAPA.find((a) => a === e.accion) ?? "migracion",
+  desde: esEtapa(e.desde) ? e.desde : null,
+  hacia: esEtapa(e.hacia) ? e.hacia : "negociacion",
+  motivo: e.motivo,
+  en_sustitucion: e.en_sustitucion,
+  sin_aprobacion: e.sin_aprobacion,
+  revision: e.revision,
+  usuario_nombre: e.usuario_nombre,
+  rol: e.rol,
+  created_at: e.created_at,
+});
+
 type PartesCompra = {
   compra: CompraDb;
   proveedor: Pick<ProveedorDb, "id" | "nombre" | "es_intercompany"> | null;
@@ -535,6 +605,8 @@ type PartesCompra = {
   fotos?: ReadonlyMap<string, FotoLineaDb[]>;
   /** Línea → fotos que «Traer» copiaría de la versión cancelada (08c, decisión 104). Solo el detalle las cuenta. */
   fotos_en_cancelada?: ReadonlyMap<string, number>;
+  /** 08h: historial de etapas (solo el detalle; en la lista `etapas` va `[]`). */
+  etapas?: EtapaCambioDb[] | null;
 };
 
 export function armarCompraApi(p: PartesCompra, ctx: ContextoLectura): CompraApi {
@@ -558,6 +630,7 @@ export function armarCompraApi(p: PartesCompra, ctx: ContextoLectura): CompraApi
   // Una compra cancelada conserva su línea de tiempo pero ya no espera nada: sin próximo hito (y fuera de «Con hitos vencidos»).
   const tiempo = tiempoDeCompra({ fecha_compra: compra.fecha_compra, entregas: lineas.flatMap((l) => l.entregas) }, ctx.agrupadores?.tiempo ?? INDICE_VACIO, ctx.hoy);
   const tiempoCompra = estado === "cancelada" ? { ...tiempo, proximo_hito: null } : tiempo;
+  const etapa = etapaDeCompra({ estado, etapa: compra.etapa, confirmada_at: compra.confirmada_at, origen: compra.origen });
   return {
     id: compra.id,
     numero: compra.numero,
@@ -580,12 +653,22 @@ export function armarCompraApi(p: PartesCompra, ctx: ContextoLectura): CompraApi
     llegadas: periodos.length > 0 ? { desde: periodos[0], hasta: periodos[periodos.length - 1], entregas: periodos.length } : null,
     mia,
     revision: compra.revision,
+    etapa,
+    // Filas anteriores a la `0054` (o dobles de prueba) sin `etapa_desde`: la fecha de alta.
+    etapa_desde: compra.etapa_desde ?? compra.created_at,
+    sin_aprobacion: compra.sin_aprobacion === true,
+    paso_pendiente: pasoPendiente(etapa),
     puede: puede(
-      { estado, cancelada_at: compra.cancelada_at, unidades_recibidas: recibidas, lineas_activas: activas.length, perfil_id: compra.perfil_id },
+      { estado, cancelada_at: compra.cancelada_at, unidades_recibidas: recibidas, lineas_activas: activas.length, perfil_id: compra.perfil_id, etapa },
       { rol: ctx.rol, id: ctx.perfil_id },
       // `aplicar_reparto` queda fuera de la 08g (§7: no hay ruta todavía), así que se apaga aunque `0_13_1` lo traiga en `true`.
-      { fase: "m8", disponibles: { ...FUNCIONES_DISPONIBLES_0_13_1, aplicar_reparto: false } }
+      {
+        fase: "m8",
+        disponibles: { ...FUNCIONES_DISPONIBLES_0_13_1, aplicar_reparto: false },
+        aprobacion: { aprobadores: ctx.aprobadores, ultima_aprobacion_jpa: ctx.ultimasJpa.get(compra.id) ?? null },
+      }
     ),
+    etapas: (p.etapas ?? []).map(aEtapaCambioApi),
     historial: eventos ?? [],
     avisos: [...new Set(lineas.flatMap((l) => l.avisos))],
     ...(ctx.agrupadores ? { viaje: compra.viaje_id ? (ctx.agrupadores.viajes.get(compra.viaje_id) ?? null) : null } : {}),
@@ -615,8 +698,16 @@ export async function listarCompras(d: Db, usuario: UsuarioCompras, q: ComprasQu
   if (datos.error) return fallaDb(datos.error, "compras: leer la lista");
   const flujoListo = await resolverFlujo(flujo);
   const marcasLote = datos.data.lineas.filter((l) => l.tipo !== "especifica" && l.marca_id !== null).map((l) => l.marca_id as string);
-  const ctx = await armarContexto(d, usuario, flujoListo, marcasLote);
+  const enJpa = datos.data.compras.filter((c) => etapaDeCompra({ estado: estadoDe(c), etapa: c.etapa }) === "aprobacion_jpa").map((c) => c.id);
+  const ctx = await armarContexto(d, usuario, flujoListo, marcasLote, enJpa);
   if (ctx.respuesta) return falla(ctx.respuesta);
+
+  let etapasDe: ReadonlyMap<string, EtapaCambioDb[]> = new Map();
+  if (q.con_etapas) {
+    const etapas = await leerTodasLasEtapas(d);
+    if (etapas.error) return fallaDb(etapas.error, "compras: leer el historial de etapas");
+    etapasDe = agrupar(etapas.data, (e) => e.compra_id);
+  }
 
   const lineasDe = agrupar(datos.data.lineas, (l) => l.compra_id);
   const entregas = agrupar(datos.data.entregas, (e) => e.linea_id);
@@ -629,7 +720,7 @@ export async function listarCompras(d: Db, usuario: UsuarioCompras, q: ComprasQu
     if (q.estado !== undefined && compra.estado !== q.estado) continue;
     if (q.proveedor_id !== undefined && compra.proveedor_id !== q.proveedor_id) continue;
     if (q.origen !== undefined && compra.origen !== q.origen) continue;
-    const api = armarCompraApi({ compra, proveedor: proveedores.get(compra.proveedor_id) ?? null, lineas: lineasDe.get(compra.id) ?? [], entregas, recepciones, repartos, eventos: null }, ctx.data);
+    const api = armarCompraApi({ compra, proveedor: proveedores.get(compra.proveedor_id) ?? null, lineas: lineasDe.get(compra.id) ?? [], entregas, recepciones, repartos, eventos: null, etapas: etapasDe.get(compra.id) ?? null }, ctx.data);
     if (!cumpleFiltros(api, datos.data, q, ctx.data)) continue;
     salida.push(api);
   }
@@ -666,6 +757,10 @@ function cumpleFiltros(api: CompraApi, datos: DatosCompras, q: ComprasQuery, ctx
   }
   if (q.embarque_id !== undefined && !api.lineas.some((l) => l.entregas.some((e) => e.asignaciones?.some((a) => a.embarque.id === q.embarque_id)))) return false;
   if (q.mio && !api.mia) return false;
+  // 08h: etapas (lista separada por comas), «Sin aprobación» y «Por aprobar por mí» (designado en el paso pendiente o, el admin, en sustitución).
+  if (q.etapa !== undefined && q.etapa.length > 0 && !(api.etapa !== undefined && q.etapa.includes(api.etapa))) return false;
+  if (q.sin_aprobacion && !api.sin_aprobacion) return false;
+  if (q.por_aprobar === "mias" && !(api.puede.aprobar || api.puede.aprobar_en_sustitucion)) return false;
   if (q.por_confirmar && !api.lineas.some((l) => l.entregas.some((e) => e.vencida))) return false;
   // 08b-1b: `vencido` = algún hito vencido; un ingreso «por confirmar» no cuenta (§3.2).
   if (q.proximo_hito === "vencido" && (api.estado === "cancelada" || !tramosConHitoVencido(api.linea_de_tiempo))) return false;
@@ -683,15 +778,18 @@ export async function leerCompra(d: Db, usuario: UsuarioCompras, id: string, flu
   const datos = await leerDatosDeCompra(d, id);
   if (datos.error) return fallaDb(datos.error, "compras: leer la compra");
   if (!datos.data) return noEncontrada();
-  const eventos = await leerEventosDeCompra(d, id);
+  const [eventos, etapas] = await Promise.all([leerEventosDeCompra(d, id), leerEtapasDeCompra(d, id)]);
   if (eventos.error) return fallaDb(eventos.error, "compras: leer el historial");
-  return armarDeDatos(d, usuario, datos.data, eventos.data, flujo);
+  if (etapas.error) return fallaDb(etapas.error, "compras: leer el historial de etapas");
+  return armarDeDatos(d, usuario, datos.data, eventos.data, etapas.data, flujo);
 }
 
-async function armarDeDatos(d: Db, usuario: UsuarioCompras, datos: DatosDeCompra, eventos: EventoDb[] | null, flujo?: ProveedorDeFlujo): Promise<Salida<CompraApi>> {
+async function armarDeDatos(d: Db, usuario: UsuarioCompras, datos: DatosDeCompra, eventos: EventoDb[] | null, etapas: EtapaCambioDb[], flujo?: ProveedorDeFlujo): Promise<Salida<CompraApi>> {
   const marcasLote = datos.lineas.filter((l) => l.tipo !== "especifica" && l.marca_id !== null).map((l) => l.marca_id as string);
   const ctx = await armarContexto(d, usuario, await resolverFlujo(flujo), marcasLote);
   if (ctx.respuesta) return falla(ctx.respuesta);
+  // El detalle trae su historial de etapas entero: de ahí sale quién aprobó JPA la ronda vigente (sin otra lectura).
+  ctx.data.ultimasJpa = ultimasAprobacionesJpa(etapas.filter((e) => e.accion === "aprobar_jpa"));
   // El detalle muestra fecha original y reprogramaciones de cada hito: el resumen se pide SOLO de los embarques de esta compra, en una llamada.
   const agr = ctx.data.agrupadores;
   if (agr) {
@@ -709,7 +807,7 @@ async function armarDeDatos(d: Db, usuario: UsuarioCompras, datos: DatosDeCompra
   }
   return listo(
     armarCompraApi(
-      { compra: datos.compra, proveedor: datos.proveedor, lineas: datos.lineas, entregas: agrupar(datos.entregas, (e) => e.linea_id), recepciones: agrupar(datos.recepciones, (r) => r.linea_id), repartos: agrupar(datos.repartos, (r) => r.linea_id), eventos, fotos: agrupar(datos.fotos, (f) => f.linea_id), fotos_en_cancelada: datos.fotos_en_cancelada },
+      { compra: datos.compra, proveedor: datos.proveedor, lineas: datos.lineas, entregas: agrupar(datos.entregas, (e) => e.linea_id), recepciones: agrupar(datos.recepciones, (r) => r.linea_id), repartos: agrupar(datos.repartos, (r) => r.linea_id), eventos, fotos: agrupar(datos.fotos, (f) => f.linea_id), fotos_en_cancelada: datos.fotos_en_cancelada, etapas },
       ctx.data
     )
   );
@@ -831,6 +929,8 @@ export async function cancelarCompra(d: Db, usuario: UsuarioCompras, id: string,
   if (previa.respuesta) return falla(previa.respuesta);
   const rechazo = validarCancelacion(modeloDeDatos(previa.data), cuerpo.revision, cuerpo.motivo);
   if (rechazo) return respuestaDeError(errorDeMotivo(rechazo));
+  // 08h (§2.7): antes de la OC no se cancela, se desestima (otros permisos y otra fila de historial). La base lo repite (`usar_desestimar`).
+  if (esPreviaOc(etapaDeCompra({ estado: estadoDe(previa.data.compra), etapa: previa.data.compra.etapa }))) return respuestaDeError(errorDeMotivo("usar_desestimar"));
 
   const r = resultadoDeRpc(await rpcCancelarCompra(d, argsCancelarCompra({ compra_id: id, revision: cuerpo.revision, motivo: cuerpo.motivo, actor: actorDe(usuario) })), "compras: cancelar la compra");
   if (r.respuesta) return falla(r.respuesta);
@@ -1010,6 +1110,9 @@ async function estadoImportacion(d: Db): Promise<Salida<EstadoImportacionCompras
     fecha_compra: c.fecha_compra,
     moneda: elegir(MONEDAS, c.moneda, "PEN"),
     numero_oc: c.numero_oc ?? null,
+    etapa: c.etapa,
+    confirmada_at: c.confirmada_at,
+    origen: c.origen,
   }));
   const nombreProveedor = new Map(datos.data.proveedores.map((p) => [p.id, p.nombre]));
   const ocsVivas: OcViva[] = conOc.data.flatMap((c) =>
@@ -1051,8 +1154,11 @@ export type GanchosAgrupadoresCompras = {
   aplicar(evaluacion: EvaluacionAgrupadoresCompras, comprasImportadas: ReadonlyMap<string, string>): Promise<AgrupadorImportacionCompraApi[]>;
 };
 
+/** 08h: la carga inicial exige motivo (1 a 300; R-26). Se comprueba DESPUÉS del rol: a quien no puede hacerla se le dice eso primero. */
+const MENSAJE_MOTIVO_CARGA_INICIAL = "Escribe el motivo de la carga inicial (hasta 300 caracteres): queda en el historial de cada compra.";
+
 /**
- * `POST /api/compras/importar` (importador normal para los tres roles; carga inicial solo planner y admin). `previsualizar` clasifica cada línea (`nueva`, `igual`, `cambiada`) y
+ * `POST /api/compras/importar` (importador normal para los cuatro roles; carga inicial solo el admin, con motivo, 08h). `previsualizar` clasifica cada línea (`nueva`, `igual`, `cambiada`) y
  * dice qué se omite y por qué; `aplicar` hace lo mismo y llama a `importar_compra` UNA vez por compra (todo o nada por compra): un
  * corte deja las compras ya aplicadas completas y las demás sin aplicar, y reimportar completa lo que falta (las aplicadas dan `igual`).
  * El aviso `exceso` lo calcula `calcularExceso` (con el flujo) si se pasa; sin él, no hay aviso.
@@ -1064,8 +1170,10 @@ export async function importarCompras(
   calcularExceso?: CalculoExceso,
   agrupadores?: GanchosAgrupadoresCompras,
 ): Promise<Salida<ReporteImportacionComprasApi>> {
-  // La decisión de rol es de `puedeImportar`: el importador normal es de los tres roles; la carga inicial, solo de planner y admin.
-  if (!puedeImportar(usuario.rol, cuerpo.carga_inicial)) return fallaMensaje(MENSAJE_IMPORTAR_SIN_PERMISO, 403);
+  // La decisión de rol es de `puedeImportar`: el importador normal es de todos los roles; la carga inicial, solo del admin (08h).
+  if (!puedeImportar(usuario.rol, cuerpo.carga_inicial)) return fallaMensaje(MENSAJE_IMPORTAR_SIN_PERMISO, 403, "solo_admin");
+  const motivoCarga = (cuerpo.motivo ?? "").trim();
+  if (cuerpo.carga_inicial && motivoCarga.length === 0) return fallaMensaje(MENSAJE_MOTIVO_CARGA_INICIAL, 400, "motivo_requerido");
 
   const [estado, k] = await Promise.all([estadoImportacion(d), kPrimaDe(d)]);
   if (estado.respuesta) return falla(estado.respuesta);
@@ -1074,7 +1182,13 @@ export async function importarCompras(
   // El comprador solo agrega líneas a su propio borrador (A1/A2): la previsualización omite las filas hacia otra compra existente y
   // `importar_compra` lo vuelve a comprobar bajo candado (`restringido` en `p_actor`).
   const comprador = esRestringidoEnCompras(usuario.rol) ? { perfil_id: usuario.id } : null;
-  let resultado = previsualizarImportacionCompras(cuerpo.filas, cuerpo.mezcla, estado.data, { carga_inicial: cuerpo.carga_inicial, k_prima: k.data, comprador, archivo_nombre: cuerpo.archivo_nombre });
+  let resultado = previsualizarImportacionCompras(cuerpo.filas, cuerpo.mezcla, estado.data, {
+    carga_inicial: cuerpo.carga_inicial,
+    k_prima: k.data,
+    comprador,
+    archivo_nombre: cuerpo.archivo_nombre,
+    motivo: cuerpo.carga_inicial ? motivoCarga : undefined,
+  });
   // Columnas VIAJE, EMBARQUE y PAQUETE: la fila se clasifica primero como en M8 (con la huella de lo que dice el archivo) y después se
   // evalúan; las que se omiten salen del plan antes de calcular el exceso y de aplicar nada.
   let evaluacion: EvaluacionAgrupadoresCompras | null = null;
@@ -1109,8 +1223,12 @@ export async function importarCompras(
       importadas.set(compra.clave, i.compra_id);
       respuestas.push({ clave: compra.clave, ok: true, compra_id: i.compra_id, numero: typeof i.datos.numero === "string" ? i.datos.numero : "" });
     } else {
-      // `compra_no_borrador` (la compra cambió entre la lectura y el candado) y `saldo_cerrado` se informan con su motivo; nada se escribió.
-      const motivo = esMotivoDeFuncion(i.motivo) || i.motivo === "compra_no_borrador" || i.motivo === "saldo_cerrado" ? i.motivo : "error";
+      // `compra_no_borrador` (la compra cambió entre la lectura y el candado), `saldo_cerrado`, `compra_con_oc` y `compra_en_aprobacion`
+      // (08h: la etapa cambió entre la vista previa y el candado) se informan con su motivo; nada se escribió.
+      const motivo =
+        esMotivoDeFuncion(i.motivo) || i.motivo === "compra_no_borrador" || i.motivo === "saldo_cerrado" || i.motivo === "compra_con_oc" || i.motivo === "compra_en_aprobacion"
+          ? i.motivo
+          : "error";
       respuestas.push({ clave: compra.clave, ok: false, motivo, mensaje: errorDeMotivo(i.motivo).mensaje });
     }
   }
@@ -1294,7 +1412,7 @@ export async function editarCompra(d: Db, usuario: UsuarioCompras, id: string, c
   if (previa.respuesta) return falla(previa.respuesta);
   const { compra: c } = previa.data;
   const estado = estadoDe(c);
-  const acceso = validarAcceso({ estado, revision: c.revision, perfil_id: c.perfil_id }, usuario, cuerpo.revision);
+  const acceso = validarAcceso({ estado, revision: c.revision, perfil_id: c.perfil_id, etapa: c.etapa }, usuario, cuerpo.revision);
   if (acceso) return respuestaDeError(errorDeAcceso(acceso));
 
   let proveedores: { id: string; nombre: string; activo: boolean }[] = previa.data.proveedor ? [previa.data.proveedor] : [];
@@ -1350,7 +1468,7 @@ export async function guardarLinea(
   if (previa.respuesta) return falla(previa.respuesta);
   const { compra: c } = previa.data;
   const estado = estadoDe(c);
-  const acceso = validarAcceso({ estado, revision: c.revision, perfil_id: c.perfil_id }, usuario, cuerpo.revision);
+  const acceso = validarAcceso({ estado, revision: c.revision, perfil_id: c.perfil_id, etapa: c.etapa }, usuario, cuerpo.revision);
   if (acceso) return respuestaDeError(errorDeAcceso(acceso));
 
   let actual: LineaActual | null = null;
@@ -1423,7 +1541,7 @@ export async function quitarLinea(d: Db, usuario: UsuarioCompras, id: string, li
   if (previa.respuesta) return falla(previa.respuesta);
   const { compra: c } = previa.data;
   const estado = estadoDe(c);
-  const acceso = validarAcceso({ estado, revision: c.revision, perfil_id: c.perfil_id }, usuario, cuerpo.revision);
+  const acceso = validarAcceso({ estado, revision: c.revision, perfil_id: c.perfil_id, etapa: c.etapa }, usuario, cuerpo.revision);
   if (acceso) return respuestaDeError(errorDeAcceso(acceso));
   const l = previa.data.lineas.find((x) => x.id === lineaId);
   if (!l) return respuestaDeError(errorDeMotivo("no_pertenece"));
@@ -1444,6 +1562,8 @@ export async function quitarLinea(d: Db, usuario: UsuarioCompras, id: string, li
 
 type PlanConfirmar = {
   compra: CompraDb;
+  /** 08h: la OC que hay que guardar antes de emitir (`editar_oc_compra`), si el cuerpo trae una distinta de la guardada. */
+  oc: ReturnType<typeof ocAlEmitir>;
   vista: VistaPreviaConfirmarApi;
   repartos: ReturnType<typeof repartosParaConfirmar>["repartos"];
   exceso: ExcesoCalculado;
@@ -1454,7 +1574,15 @@ type PlanConfirmar = {
  * (`compra_cambio`), ser borrador (`ya_confirmada`) con al menos una línea activa (`sin_lineas`); solo planner o admin (`403 sin_permiso`, la
  * ruta ya usa `requirePlanner`). Reparte TODOS los lotes con el reparto vigente de hoy (R9) y calcula el exceso con el flujo (R13, inyectado).
  */
-async function planConfirmar(d: Db, usuario: UsuarioCompras, id: string, revision: number, calcularExceso?: CalculoExcesoConfirmar): Promise<Salida<PlanConfirmar>> {
+async function planConfirmar(
+  d: Db,
+  usuario: UsuarioCompras,
+  id: string,
+  cuerpo: Confirmar,
+  modo: "previa" | "emitir",
+  calcularExceso?: CalculoExcesoConfirmar,
+): Promise<Salida<PlanConfirmar>> {
+  const { revision } = cuerpo;
   if (!puedeConfirmarCompra(usuario.rol)) return fallaCaptura("sin_permiso");
   const previa = await cargarParaEscribir(d, id);
   if (previa.respuesta) return falla(previa.respuesta);
@@ -1463,6 +1591,12 @@ async function planConfirmar(d: Db, usuario: UsuarioCompras, id: string, revisio
   if (estado === "cancelada") return fallaCaptura("no_editable");
   if (c.revision !== revision) return fallaCaptura("compra_cambio");
   if (estado !== "borrador") return fallaCaptura("ya_confirmada");
+  // 08h: emitir la OC exige «Aprobación SA» y un número de OC (guardado o en el cuerpo), en el orden de `confirmar_compra`. La vista previa
+  // no falla por eso: lo informa en `sin_aprobacion` / `oc_requerida` para que el diálogo lo diga.
+  const sinAprobacion = etapaDeCompra({ estado, etapa: c.etapa }) !== "aprobacion_sa";
+  const oc = ocAlEmitir(c.numero_oc, cuerpo.numero_oc);
+  if (modo === "emitir" && sinAprobacion) return fallaCaptura("sin_aprobacion");
+  if (modo === "emitir" && oc.falta) return fallaCaptura("oc_requerida");
   const activas = previa.data.lineas.filter((l) => l.activo).sort((a, b) => ordinalDe(a) - ordinalDe(b) || comparar(a.created_at, b.created_at) || comparar(a.id, b.id));
   if (activas.length === 0) return fallaCaptura("sin_lineas");
 
@@ -1505,9 +1639,13 @@ async function planConfirmar(d: Db, usuario: UsuarioCompras, id: string, revisio
     : [{ aviso: "exceso_no_evaluado", linea: null, detalle: "No pudimos calcular el exceso: no hay proyección cerrada para el flujo. Se confirma igual." }];
   return listo({
     compra: c,
+    oc,
     repartos: rep.repartos,
     exceso,
     vista: {
+      sin_aprobacion: sinAprobacion,
+      oc_requerida: oc.falta,
+      numero_oc: oc.guardar?.numero_oc ?? normalizarOc(c.numero_oc),
       excede_tope: exceso.filas,
       exceso_evaluado: exceso.evaluado,
       sin_reparto: rep.sin_reparto,
@@ -1521,7 +1659,7 @@ async function planConfirmar(d: Db, usuario: UsuarioCompras, id: string, revisio
 
 /** `POST /api/compras/[id]/confirmar?previsualizar=1`: qué pasaría al confirmar (exceso, lotes sin reparto, reparto que cambia), sin escribir. */
 export async function vistaPreviaConfirmar(d: Db, usuario: UsuarioCompras, id: string, cuerpo: Confirmar, calcularExceso?: CalculoExcesoConfirmar): Promise<Salida<VistaPreviaConfirmarApi>> {
-  const plan = await planConfirmar(d, usuario, id, cuerpo.revision, calcularExceso);
+  const plan = await planConfirmar(d, usuario, id, cuerpo, "previa", calcularExceso);
   if (plan.respuesta) return falla(plan.respuesta);
   return listo(plan.data.vista);
 }
@@ -1540,7 +1678,7 @@ export async function confirmarCompra(
   calcularExceso?: CalculoExcesoConfirmar,
   flujo?: ProveedorDeFlujo,
 ): Promise<Salida<CompraApi>> {
-  const plan = await planConfirmar(d, usuario, id, cuerpo.revision, calcularExceso);
+  const plan = await planConfirmar(d, usuario, id, cuerpo, "emitir", calcularExceso);
   if (plan.respuesta) return falla(plan.respuesta);
   const { vista } = plan.data;
   if (vista.sin_reparto.length > 0) {
@@ -1552,10 +1690,130 @@ export async function confirmarCompra(
     const e = errorDeCaptura("exceso_sin_justificar");
     return falla(errorConDetalle(e.mensaje, e.status, e.codigo, { excede_tope: decision.excede_tope }));
   }
+  // 08h (desvío c): la OC del diálogo se guarda ANTES de emitir (`editar_oc_compra` no sube `revision`; `oc_repetida` frena aquí sin emitir).
+  if (plan.data.oc.guardar) {
+    const g = plan.data.oc.guardar;
+    const rpcOc = await rpcEditarOcCompra(d, argsEditarOc({ compra_id: id, antes: g.antes, numero_oc: g.numero_oc, motivo: g.motivo, actor: actorDe(usuario) }));
+    if (rpcOc.error) return fallaDb(rpcOc.error, "compras: guardar la OC antes de emitir");
+    const rOc = interpretarResultadoOc(rpcOc.data);
+    if (rOc === null) return respuestaDeError(errorDeMotivo("desconocido"));
+    if (!rOc.ok) return respuestaDeError(errorDeOc(rOc, g.numero_oc));
+  }
   const versiones = vista.reparto_actualizado.map((x) => `v${x.de ?? "—"} → v${x.a}`);
-  const resumen = `Confirmó la compra: ${vista.unidades} u${versiones.length > 0 ? `; reparto ${versiones.join(", ")}` : ""}${decision.excede.length > 0 ? `; ${decision.excede.length} mes(es) sobre el tope, justificado` : ""}`;
+  const numeroOc = plan.data.oc.guardar?.numero_oc ?? normalizarOc(plan.data.compra.numero_oc);
+  const resumen = `OC ${numeroOc ?? "—"} emitida: ${vista.unidades} u${versiones.length > 0 ? `; reparto ${versiones.join(", ")}` : ""}${decision.excede.length > 0 ? `; ${decision.excede.length} mes(es) sobre el tope, justificado` : ""}`;
   const args = argsConfirmarCompra(id, cuerpo.revision, plan.data.repartos, decision.justificacion, decision.excede, actorCaptura(usuario), resumen);
   const r = leerRpcCaptura(await rpcConfirmarCompra(d, args), "compras: confirmar la compra");
   if (r.respuesta) return falla(r.respuesta);
   return releer(d, usuario, id, flujo);
+}
+
+// ─── Etapas (08h): cambiar de etapa, resumen de aprobaciones y aprobadores ───
+
+const fallaEtapa = (e: ErrorEtapa): Salida<never> => falla(errorConCodigo(e.mensaje, e.status, e.codigo));
+
+/**
+ * `POST /api/compras/[id]/etapa` (`cambiar_etapa_compra`): proponer, aprobar JPA/SA, devolver o desestimar ANTES de la OC (emitir la OC es
+ * `confirmar`). El servicio decide primero con `puedeCambiarEtapa` (mismo orden que la función: revisión, transición, permisos, motivo,
+ * líneas, llegada vencida) para responder sin escribir; la función lo repite bajo candado con el perfil leído de `perfiles` y es la que vale.
+ * Responde la compra releída (con `etapas` y `puede`).
+ */
+export async function cambiarEtapa(d: Db, usuario: UsuarioCompras, id: string, cuerpo: CambiarEtapa, flujo?: ProveedorDeFlujo): Promise<Salida<CompraApi>> {
+  const [previa, k, aprob] = await Promise.all([cargarParaEscribir(d, id), kPrimaDe(d), leerAprobadores(d)]);
+  if (previa.respuesta) return falla(previa.respuesta);
+  if (k.respuesta) return falla(k.respuesta);
+  if (aprob.error) return fallaDb(aprob.error, "compras: leer los aprobadores");
+  const { compra, lineas, entregas } = previa.data;
+  const estado = estadoDe(compra);
+  const etapa = etapaDeCompra({ estado, etapa: compra.etapa, confirmada_at: compra.confirmada_at, origen: compra.origen });
+  const aprobadores = designacionesDe(aprob.data);
+
+  let ultimaJpa: string | null = null;
+  if (cuerpo.accion === "aprobar_sa" && etapa === "aprobacion_jpa") {
+    const jpa = await leerAprobacionesJpa(d, [id]);
+    if (jpa.error) return fallaDb(jpa.error, "compras: leer las aprobaciones JPA");
+    ultimaJpa = ultimasAprobacionesJpa(jpa.data).get(id) ?? null;
+  }
+
+  const activas = new Set(lineas.filter((l) => l.activo).map((l) => l.id));
+  const pedido = { accion: cuerpo.accion, revision: cuerpo.revision, motivo: cuerpo.motivo ?? null, sustitucion: cuerpo.sustitucion };
+  const ctxError = (detalle?: DetalleRechazoEtapa, porAprobador?: boolean) => ({ accion: cuerpo.accion, detalle, por_aprobador: porAprobador, sustitucion: cuerpo.sustitucion });
+  const decision = puedeCambiarEtapa(
+    {
+      estado,
+      etapa,
+      perfil_id: compra.perfil_id,
+      revision: compra.revision,
+      lineas_activas: activas.size,
+      entregas: entregas.filter((e) => e.activo && activas.has(e.linea_id)).map((e) => ({ linea_id: e.linea_id, periodo: mesDe(e.periodo) })),
+    },
+    { id: usuario.id, rol: usuario.rol },
+    pedido,
+    { aprobadores, ultima_aprobacion_jpa: ultimaJpa, k_prima: k.data },
+  );
+  if (!decision.ok) return fallaEtapa(errorDeEtapa(decision.motivo, ctxError(decision.detalle, decision.por_aprobador)));
+
+  const rpc = await rpcCambiarEtapaCompra(d, argsCambiarEtapa(id, pedido, { perfil_id: usuario.id, nombre: usuario.nombre }));
+  if (rpc.error) return fallaDb(rpc.error, "compras: cambiar la etapa");
+  const r = interpretarResultadoEtapa(rpc.data);
+  if (!r.ok) {
+    // La función no dice si el `sin_permiso` de un desestimar es por ser aprobador (R-29): se deduce de la designación leída.
+    const porAprobador = r.motivo === "sin_permiso" && cuerpo.accion === "desestimar" && aprobadores.some((a) => a.perfil_id === usuario.id);
+    return fallaEtapa(errorDeEtapa(r.motivo, ctxError(r.detalle, porAprobador)));
+  }
+  return leerCompra(d, usuario, id, flujo);
+}
+
+/** `GET /api/compras/aprobaciones/resumen` (R-18): lo que espera MI aprobación, lo que espera su OC (gestores) y el conteo por etapa. */
+export async function resumenAprobaciones(d: Db, usuario: UsuarioCompras): Promise<Salida<ResumenAprobacionesApi>> {
+  const [compras, aprob] = await Promise.all([leerEtapasDeCompras(d), leerAprobadores(d)]);
+  if (compras.error) return fallaDb(compras.error, "compras: leer las etapas");
+  if (aprob.error) return fallaDb(aprob.error, "compras: leer los aprobadores");
+  const filas = compras.data.map((c) => {
+    const estado = elegir(ESTADOS_COMPRA, c.estado, "confirmada");
+    return { id: c.id, estado, etapa: etapaDeCompra({ estado, etapa: c.etapa, confirmada_at: c.confirmada_at, origen: c.origen }) };
+  });
+  const enJpa = filas.filter((c) => c.estado === "borrador" && c.etapa === "aprobacion_jpa").map((c) => c.id);
+  const jpa = enJpa.length === 0 ? { data: [], error: null } : await leerAprobacionesJpa(d, enJpa);
+  if (jpa.error) return fallaDb(jpa.error, "compras: leer las aprobaciones JPA");
+  return listo(calcularResumenAprobaciones(filas, { id: usuario.id, rol: usuario.rol }, designacionesDe(aprob.data), ultimasAprobacionesJpa(jpa.data)));
+}
+
+const aAprobadorApi = (a: AprobadorConPerfilDb): AprobadorApi => ({ perfil_id: a.perfil_id, nombre: a.nombre, email: a.email, activo: a.activo });
+
+/**
+ * `GET /api/compras/aprobadores`: los designados de cada paso (todos los roles los ven: necesitan saber quién aprueba). `candidatos` (los
+ * perfiles activos que se pueden designar) solo para el admin; `[]` para el resto (mínimo privilegio, como `compradores` en M1b).
+ */
+export async function listarAprobadores(d: Db, usuario: UsuarioCompras): Promise<Salida<AprobadoresApi>> {
+  const admin = esAdmin(usuario.rol);
+  const [aprob, perfiles] = await Promise.all([leerAprobadores(d), admin ? leerPerfilesActivos(d) : Promise.resolve({ data: [], error: null })]);
+  if (aprob.error) return fallaDb(aprob.error, "compras: leer los aprobadores");
+  if (perfiles.error) return fallaDb(perfiles.error, "compras: leer los usuarios");
+  return listo({
+    jpa: aprob.data.filter((a) => a.paso === "jpa").map(aAprobadorApi),
+    sa: aprob.data.filter((a) => a.paso === "sa").map(aAprobadorApi),
+    candidatos: perfiles.data.map((p) => ({ id: p.id, nombre: p.nombre, email: p.email, rol: p.rol })),
+  });
+}
+
+/**
+ * `PUT /api/compras/aprobadores` (solo admin): reemplaza el conjunto de un paso. Antes de escribir: un perfil que no existe → `404`; uno
+ * desactivado → `409` (los que ya estaban designados y se desactivaron después se pueden mantener: no se vuelven a validar). Responde como el GET.
+ */
+export async function guardarAprobadores(d: Db, usuario: UsuarioCompras, cuerpo: GuardarAprobadores): Promise<Salida<AprobadoresApi>> {
+  const [perfiles, actuales] = await Promise.all([leerPerfilesPorId(d, cuerpo.perfil_ids), leerAprobadores(d)]);
+  if (perfiles.error) return fallaDb(perfiles.error, "compras: leer los usuarios");
+  if (actuales.error) return fallaDb(actuales.error, "compras: leer los aprobadores");
+  const porId = new Map(perfiles.data.map((p) => [p.id, p]));
+  const yaEstaban = new Set(actuales.data.filter((a) => a.paso === cuerpo.paso).map((a) => a.perfil_id));
+  if (cuerpo.perfil_ids.some((id) => !porId.has(id))) return fallaMensaje("Alguno de los usuarios elegidos no existe. Recarga la pantalla y vuelve a elegir.", 404, "perfil_no_encontrado");
+  const inactivos = cuerpo.perfil_ids.filter((id) => !yaEstaban.has(id) && porId.get(id)?.activo !== true);
+  if (inactivos.length > 0) {
+    const nombres = inactivos.map((id) => porId.get(id)?.nombre ?? porId.get(id)?.email ?? id).join(", ");
+    return fallaMensaje(`No se puede designar a un usuario desactivado (${nombres}). Actívalo primero en Usuarios.`, 409, "perfil_inactivo");
+  }
+  const r = await reemplazarAprobadores(d, cuerpo.paso, cuerpo.perfil_ids);
+  if (r.error) return fallaDb(r.error, "compras: guardar los aprobadores");
+  return listarAprobadores(d, usuario);
 }

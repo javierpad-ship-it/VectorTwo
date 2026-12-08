@@ -1033,8 +1033,9 @@ describe("cambios aditivos de M8: GET /api/compras con viaje y embarque, y las c
   /** Las filas del importador de compras: una línea de GAMMA con una sola entrega en diciembre (la que cabe en el embarque 261201). */
   const gamma = (ordinal: string, extra: Record<string, string> = {}) => ({ ...filasImportacionEjemplo()[1], linea_ordinal: ordinal, llegada: "2026-12", recibidas: "", ...extra });
   const importarCompras_ = async (modo: "previsualizar" | "aplicar", filas: Record<string, string>[]) => {
-    escenario.usuario = { rol: "planner", perfil: PERFILES.planner };
-    const r = await importarCompras(enviar("POST", "/compras/importar", { modo, carga_inicial: true, filas }));
+    // 08h (R-26): la carga inicial es solo del admin y con motivo.
+    escenario.usuario = { rol: "admin", perfil: PERFILES.planner };
+    const r = await importarCompras(enviar("POST", "/compras/importar", { modo, carga_inicial: true, motivo: "Carga inicial de prueba", filas }));
     return { r, cuerpo: await leer<ReporteImportacionComprasApi>(r) };
   };
   const calls = () => escenario.llamadas.map((l) => l.nombre).filter((n) => ["importar_compra", "asignar_viaje_compras", "aplicar_movimiento_agrupador"].includes(n));

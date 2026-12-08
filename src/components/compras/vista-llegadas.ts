@@ -196,7 +196,10 @@ export function textoFechaLlegada(l: Pick<LlegadaApi, "fecha_llegada" | "fecha_l
 export type TonoEstadoLlegada = "marca" | "exito" | "alerta" | "aviso" | "neutro";
 
 export const TONO_ESTADO_LLEGADA: Record<EstadoLlegada, TonoEstadoLlegada> = {
-  borrador: "neutro",
+  negociacion: "neutro",
+  propuesta: "neutro",
+  aprobacion_jpa: "marca",
+  aprobacion_sa: "marca",
   oc_sin_embarque: "marca",
   embarque_planificado: "marca",
   en_transito: "marca",
@@ -204,6 +207,7 @@ export const TONO_ESTADO_LLEGADA: Record<EstadoLlegada, TonoEstadoLlegada> = {
   vencida_por_cerrar: "alerta",
   recibida: "exito",
   cancelada: "neutro",
+  desestimada: "alerta",
 };
 
 export const hrefCompraLlegada = (id: string): string => `/compras/registro?compra=${encodeURIComponent(id)}`;

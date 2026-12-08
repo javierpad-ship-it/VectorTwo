@@ -233,6 +233,10 @@ export const MOTIVOS_FUNCION_AGRUPADOR = [
   "conflicto_reintentar",
   // 08e (revisión de diseño, B1): lo detecta TS (`planCerrar`) antes de llamar a la base, que respondería `recepcion_antes_de_compra`.
   "fecha_compra_posterior",
+  // 08h (§2.9, R-28): `reprogramar_compra_suelta` en modo `previa_oc` (mover la llegada esperada antes de la OC).
+  "no_previa_oc",
+  "sin_suelto",
+  "solo_compra_propia",
 ] as const;
 export type MotivoFuncionAgrupador = (typeof MOTIVOS_FUNCION_AGRUPADOR)[number];
 

@@ -1,6 +1,6 @@
 import "server-only";
 import { veSoloSusGmEnLlegadas, type Rol } from "@/lib/auth/roles";
-import type { CompraRegistro } from "@/lib/compras/tipos";
+import { ETAPAS_COMPRA, type CompraRegistro, type EtapaCompra } from "@/lib/compras/tipos";
 import { falla, fallaDb, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { hoyLima } from "@/lib/tiendas/estado";
 import { cacheAgrupadoresLlegadas, contar, type CacheLectura } from "./cache";
@@ -37,10 +37,18 @@ export type UsuarioLlegadas = { id: string; rol: Rol };
 
 const errorFila = (): Salida<never> => falla(respuestaDeErrorFlujo("fila_no_encontrada"));
 
+/**
+ * La etapa de una compra leída (08h). Desde la `0054` siempre viene; sin ella (dobles de prueba) se deduce de `estado` como la migración: un
+ * borrador está en negociación y una cancelada se lee como cancelada con OC (el flujo no importa `etapas.ts`, por la independencia §0.8).
+ */
+const etapaLeida = (c: CompraRegistro): EtapaCompra =>
+  ETAPAS_COMPRA.find((e) => e === c.etapa) ?? (c.estado === "borrador" ? "negociacion" : "oc_emitida");
+
 /** Los nombres que muestran las llegadas, del catálogo del flujo y de las compras leídas. */
 function nombresDe(f: FlujoCalculado, compras: readonly CompraRegistro[]): NombresLlegadas {
   const n = f.configuracion.nombres;
   const oc = new Map(compras.map((c) => [c.id, c.numero_oc ?? null]));
+  const etapas = new Map(compras.map((c) => [c.id, etapaLeida(c)]));
   const nodo = (fila: ClaveFila) => n.nodos[fila.equivalencia_id ?? fila.gml_id] ?? n.nodos[fila.gml_id];
   return {
     marca: (id) => (id === null ? null : (n.marcas[id] ?? null)),
@@ -51,6 +59,7 @@ function nombresDe(f: FlujoCalculado, compras: readonly CompraRegistro[]): Nombr
     },
     equivalencia: (fila) => nodo(fila)?.equivalencia ?? null,
     numeroOc: (id) => oc.get(id) ?? null,
+    etapa: (id) => etapas.get(id) ?? null,
   };
 }
 
@@ -194,7 +203,7 @@ export async function leerLlegadas(d: Db, usuario: UsuarioLlegadas, q: LlegadasQ
     registros: unir(f.entrada.compras, cancel?.registros ?? null),
     agrupadores: agrupadores.data,
     sin_fila: sinFila,
-    incluir: { recibidas: q.incluir.includes("recibidas"), canceladas: incluirCanceladas },
+    incluir: { recibidas: q.incluir.includes("recibidas"), canceladas: q.incluir.includes("canceladas"), desestimadas: q.incluir.includes("desestimadas") },
     nombres: nombresDe(f, [...f.entrada.compras.compras, ...(cancel?.registros.compras ?? [])]),
   });
   return listo({

@@ -94,13 +94,14 @@ describe("R-2 tabla de verdad de los predicados (rol × permiso)", () => {
 describe("R-3 (servicio): el gerente escribe como el planner y no se le aplica la regla del borrador propio", () => {
   const ajeno = { estado: "borrador" as const, perfil_id: "otro" };
 
-  it("compras: escribe en las dos fases, confirma, edita borradores ajenos y confirmadas, aplica reparto e importa la carga inicial", () => {
+  it("compras: escribe en las dos fases, confirma, edita borradores ajenos y confirmadas y aplica reparto; 08h: la carga inicial es solo del admin", () => {
     expect(puedeEscribirCompras("gerente_compras", "m8")).toBe(true);
     expect(puedeConfirmarCompra("gerente_compras")).toBe(true);
     expect(puedeEditarCompra("gerente_compras", ajeno, "g1")).toBe(true);
     expect(puedeEditarCompra("gerente_compras", { estado: "confirmada", perfil_id: "otro" }, "g1")).toBe(true);
     expect(puedeEditarCompra("gerente_compras", { estado: "cancelada", perfil_id: "g1" }, "g1")).toBe(false);
-    expect(puedeImportar("gerente_compras", true)).toBe(true);
+    expect(puedeImportar("gerente_compras", true)).toBe(false);
+    expect(puedeImportar("gerente_compras", false)).toBe(true);
     const compra = { estado: "confirmada" as const, cancelada_at: null, perfil_id: "otro" };
     const disp = { editar: true, confirmar: true, aplicar_reparto: true };
     expect(puede(compra, { rol: "gerente_compras", id: "g1" }, { disponibles: disp })).toEqual(puede(compra, { rol: "planner", id: "p1" }, { disponibles: disp }));

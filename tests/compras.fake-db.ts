@@ -735,6 +735,7 @@ type PayloadCompra = {
   nota: string | null;
   origen: string;
   estado: string;
+  motivo?: string;
   lineas: PayloadLinea[];
 };
 
@@ -756,7 +757,14 @@ function rpcImportar(a: Record<string, unknown>): { data: unknown; error: ErrorR
     const existente = tabla("proveedores").find((x) => String(x.nombre).toUpperCase() === String(p.proveedor_nombre).toUpperCase());
     if (existente) proveedorId = existente.id as string;
   }
+  // 08h (0054): la carga inicial exige motivo (el rol `solo_admin` ya lo frena el servicio antes de llamar).
+  if (p.estado === "confirmada" && !(typeof p.motivo === "string" && p.motivo.trim() !== "")) return { data: { ok: false, motivo: "motivo_requerido" }, error: null };
   let compra = proveedorId === null ? undefined : tabla("compras").find((c) => c.proveedor_id === proveedorId && String(c.referencia).toUpperCase() === p.referencia.toUpperCase() && c.estado !== "cancelada");
+  // 08h (0054): solo se agregan líneas a una compra en negociación (antes que la regla del borrador propio).
+  if (compra && compra.estado !== "borrador") return { data: { ok: false, motivo: "compra_con_oc", compra: compra.numero }, error: null };
+  if (compra && compra.etapa !== undefined && compra.etapa !== null && compra.etapa !== "negociacion") {
+    return { data: { ok: false, motivo: "compra_en_aprobacion", compra: compra.numero, detalle: { etapa: compra.etapa } }, error: null };
+  }
   if (compra && restringido && (compra.estado !== "borrador" || actor.perfil_id === null || compra.perfil_id !== actor.perfil_id)) {
     return { data: { ok: false, motivo: "compra_no_borrador" }, error: null };
   }
@@ -778,6 +786,9 @@ function rpcImportar(a: Record<string, unknown>): { data: unknown; error: ErrorR
       moneda: p.moneda,
       nota: p.nota,
       confirmada_at: p.estado === "borrador" ? null : ahora,
+      etapa: p.estado === "borrador" ? "negociacion" : "oc_emitida",
+      etapa_desde: ahora,
+      sin_aprobacion: p.estado !== "borrador",
       confirmada_por_id: actor.perfil_id,
       confirmada_por_nombre: actor.nombre,
       cancelada_at: null,

@@ -1,6 +1,7 @@
-import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
+import { esAdmin, puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
+import { estaEnAprobacion, etapaDeCompra, puedeEtapa, type AprobadorDesignado } from "./etapas";
 import { transicion } from "./reglas";
-import type { EstadoCompra } from "./tipos";
+import type { EstadoCompra, EtapaCompra } from "./tipos";
 import type { CompraApi } from "./tipos-api";
 
 /**
@@ -26,16 +27,17 @@ export function puedeEscribirCompras(rol: Rol, fase: FaseEscritura = "m8"): bool
 export const esPlanner = (rol: Rol): boolean => puedeEditarMaestros(rol);
 
 /**
- * `POST /api/compras/importar` (decisión de Javier, 2026-11-04): el importador normal (`carga_inicial = false`: compras en borrador, origen
- * `comprador`) lo usan los tres roles; la CARGA INICIAL (`carga_inicial = true`: compras ya hechas, confirmadas, con recibidas) sigue siendo
- * solo de planner y admin. No depende de la fase: es independiente del resto de escrituras de compras (que siguen con `puedeEscribirCompras`).
+ * `POST /api/compras/importar` (decisión de Javier, 2026-11-04): el importador normal (`carga_inicial = false`: compras en negociación, origen
+ * `comprador`) lo usan todos los roles. La CARGA INICIAL (`carga_inicial = true`: compras ya hechas, que nacen con la OC emitida SIN pasar por
+ * JPA ni SA) es, desde 08h (decisión 293, R-26), SOLO del admin y con motivo; `importar_compra` lo vuelve a exigir leyendo `perfiles`
+ * (`solo_admin`). No depende de la fase.
  */
 export function puedeImportar(rol: Rol, cargaInicial: boolean): boolean {
-  return cargaInicial ? esPlanner(rol) : true;
+  return cargaInicial ? esAdmin(rol) : true;
 }
 
-/** Mensaje de `403` de `POST /api/compras/importar` cuando `puedeImportar` da `false` (hoy solo: comprador con carga inicial). */
-export const MENSAJE_IMPORTAR_SIN_PERMISO = "La carga inicial de compras ya hechas solo la hacen el planner, el gerente de compras o el administrador.";
+/** Mensaje de `403` de `POST /api/compras/importar` cuando `puedeImportar` da `false` (la carga inicial sin ser admin). */
+export const MENSAJE_IMPORTAR_SIN_PERMISO = "La carga inicial de compras ya hechas solo la hace el administrador.";
 
 /** Funciones de escritura que ya existen: en `0.13.0` solo recibir y cancelar (editar, confirmar y reparto llegan en `0.13.1`). */
 export type FuncionesDisponibles = { editar: boolean; confirmar: boolean; aplicar_reparto: boolean };
@@ -57,16 +59,34 @@ export function puedeEditarCompra(rol: Rol, compra: { estado: EstadoCompra; perf
 export const puedeConfirmarCompra = (rol: Rol): boolean => esPlanner(rol);
 
 /**
- * Qué puede hacer `usuario` sobre una compra (`CompraApi.puede`): el estado manda (`transicion`) y el rol y la fase lo limitan.
- *  - `editar` (desde `0.13.1`): en M8, `puedeEditarCompra` (admin y planner cualquiera no cancelada; el comprador, sus borradores: hace
- *    falta `compra.perfil_id` y `usuario.id`); en M9a, cualquiera con escritura.
- *  - `confirmar` (desde `0.13.1`): solo planner o admin, y un borrador con líneas.
- *  - `aplicar_reparto` solo si la compra está `confirmada` (hay entregas por repartir) y el rol es planner o admin.
+ * Qué puede hacer `usuario` sobre una compra (`CompraApi.puede`): el estado y la ETAPA mandan (`transicion`, `transicionEtapa`) y el rol, la
+ * propiedad, la designación de aprobador y la fase lo limitan.
+ *  - `editar` (desde `0.13.1`): en M8, `puedeEditarCompra` (gestores cualquiera no cancelada; el comprador, sus borradores); en M9a,
+ *    cualquiera con escritura. 08h (R-5): nunca en propuesta ni en las aprobaciones (el contenido está congelado).
+ *  - `emitir_oc` (08h, = confirmar de 08g): gestores, una compra en «Aprobación SA» con líneas. `confirmar` es su ALIAS (ventana de despliegue).
+ *  - `cancelar`: solo con la OC emitida; antes de la OC se DESESTIMA (`desestimar`).
+ *  - `aplicar_reparto` solo si la compra está `confirmada` (hay entregas por repartir) y el rol es de gestión.
+ *  - `proponer`, `aprobar`, `aprobar_en_sustitucion`, `devolver`, `desestimar` y `mover_llegada`: `puedeEtapa` (§3.1). Sin `aprobacion`, nadie
+ *    está designado.
+ * Sin `compra.etapa` (filas anteriores a la `0054`), la etapa se deriva de `estado` (`etapaDeCompra`).
  */
 export function puede(
-  compra: { estado: EstadoCompra; cancelada_at: string | null; unidades_recibidas?: number; lineas_activas?: number; perfil_id?: string | null },
+  compra: {
+    estado: EstadoCompra;
+    cancelada_at: string | null;
+    unidades_recibidas?: number;
+    lineas_activas?: number;
+    perfil_id?: string | null;
+    etapa?: EtapaCompra | string | null;
+    confirmada_at?: string | null;
+    origen?: string | null;
+  },
   usuario: { rol: Rol; id?: string | null },
-  opciones: { fase?: FaseEscritura; disponibles?: FuncionesDisponibles } = {},
+  opciones: {
+    fase?: FaseEscritura;
+    disponibles?: FuncionesDisponibles;
+    aprobacion?: { aprobadores: readonly AprobadorDesignado[]; ultima_aprobacion_jpa: string | null };
+  } = {},
 ): CompraApi["puede"] {
   const fase = opciones.fase ?? "m8";
   const escribe = puedeEscribirCompras(usuario.rol, fase);
@@ -74,12 +94,26 @@ export function puede(
   const ctx = { lineas_activas: compra.lineas_activas ?? 1, unidades_recibidas: compra.unidades_recibidas ?? 0 };
   const admite = (accion: Parameters<typeof transicion>[1]) => transicion(compra, accion, ctx).ok;
   const edita = fase === "m9a" ? escribe : puedeEditarCompra(usuario.rol, compra, usuario.id);
+  const etapa = etapaDeCompra(compra);
+  const pe = puedeEtapa(
+    { estado: compra.estado, etapa, perfil_id: compra.perfil_id ?? null, lineas_activas: ctx.lineas_activas },
+    { id: usuario.id ?? "", rol: usuario.rol },
+    opciones.aprobacion ?? { aprobadores: [], ultima_aprobacion_jpa: null },
+  );
+  const emitir = puedeConfirmarCompra(usuario.rol) && disp.confirmar && admite("confirmar") && pe.emitir_oc;
   return {
-    editar: edita && disp.editar && admite("editar"),
-    confirmar: puedeConfirmarCompra(usuario.rol) && disp.confirmar && admite("confirmar"),
+    editar: edita && disp.editar && admite("editar") && !estaEnAprobacion(etapa),
+    confirmar: emitir,
     recibir: escribe && admite("recibir"),
-    cancelar: escribe && admite("cancelar"),
+    cancelar: escribe && admite("cancelar") && etapa === "oc_emitida",
     aplicar_reparto: esPlanner(usuario.rol) && disp.aplicar_reparto && compra.estado === "confirmada",
+    proponer: pe.proponer,
+    aprobar: pe.aprobar,
+    aprobar_en_sustitucion: pe.aprobar_en_sustitucion,
+    emitir_oc: emitir,
+    devolver: pe.devolver,
+    desestimar: pe.desestimar,
+    mover_llegada: pe.mover_llegada,
   };
 }
 

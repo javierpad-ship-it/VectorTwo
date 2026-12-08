@@ -9,14 +9,16 @@ import { excesoDeLineasNuevas } from "@/lib/flujo/servicio";
 
 /**
  * `POST /api/compras/importar` (`requireUser`; el rol lo decide `puedeImportar` en el servicio: el importador normal, `carga_inicial = false`,
- * es de admin, planner y comprador; con `carga_inicial = true` el comprador recibe `403`).
+ * es de todos los roles; con `carga_inicial = true`, desde 08h, solo el admin, con `motivo` obligatorio: `403 solo_admin` para los demás y
+ * `400 motivo_requerido` sin motivo). La previsualización omite las filas que agregarían líneas a una compra con OC (`compra_con_oc`) o en
+ * aprobación (`compra_en_aprobacion`); la función lo repite bajo candado.
  * `modo = "previsualizar"` clasifica cada línea (`nueva`, `igual`, `cambiada`) por su CLAVE NATURAL (proveedor + referencia + línea) y dice
  * qué se omite y por qué; `modo = "aplicar"` llama a `importar_compra` UNA vez por compra (todo o nada por compra) y devuelve cuáles se
  * aplicaron. Idempotente: reimportar el mismo archivo da 0 nuevas. El aviso informativo `exceso` lo calcula el flujo (si no hay cerrada, no hay aviso).
  * Ficha 08b (§3.9, aditivo): las columnas `VIAJE`, `EMBARQUE` y `PAQUETE` (códigos de agrupadores que ya existen; el importador no los crea) se
  * evalúan tras clasificar cada fila como en M8 y se aplican DESPUÉS de `importar_compra`, en dos transacciones más por compra
  * (`asignar_viaje_compras` y `aplicar_movimiento_agrupador`); el reporte trae `agrupadores` con lo que hizo cada fila. El guard sigue siendo
- * `requireUser` y, dentro, `puedeImportar`: la carga inicial es solo de admin y planner. Las columnas de agrupador no cambian de rol: el
+ * `requireUser` y, dentro, `puedeImportar`: la carga inicial es solo del admin (08h). Las columnas de agrupador no cambian de rol: el
  * comprador ya asigna viajes y embarques (decisión 92).
  */
 export async function POST(request: NextRequest) {

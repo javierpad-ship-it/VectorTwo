@@ -728,9 +728,45 @@ export function sigueVencidaTras(
 /** Las partes sueltas vencidas de una compra sin embarque, con todo su pendiente (lo que mueve `reprogramar_compra_suelta`). */
 export const partesReprogramarCompra = (g: LlegadaCompra): ParteSueltaAMover[] => g.entregas.map((x) => ({ linea_id: x.linea_id, entrega_id: x.entrega_id, unidades: x.pendiente }));
 
-/** Huella SHA-256 (64 hex, el formato de los planes de movimiento y de `reprogramarLlegadaSchema`) del plan de reprogramar una compra. */
-export function huellaReprogramarCompra(p: { compra_id: string; revision: number; periodo: Mes; movimientos: readonly ParteSueltaAMover[]; entregas: readonly { linea_id: string; periodo: Mes; unidades: number }[] }): string {
+/** Una entrega de la compra con su parte suelta (lo no asignado a un embarque ni cerrado), para el modo previa a la OC. */
+export type EntregaSueltaPreviaOc = { entrega_id: string; linea_id: string; periodo: Mes; suelto: number };
+
+export type ResultadoPartesPreviaOc =
+  | { ok: true; partes: ParteSueltaAMover[]; meses: Mes[]; unidades: number }
+  | { ok: false; motivo: "no_pertenece" | "sin_suelto"; detalle?: string };
+
+/**
+ * 08h (§2.9, R-28, desvío f de la `0054`): las partes que mueve el modo previa a la OC. Cada entrega pedida mueve su parte suelta ENTERA (lo
+ * asignado a un embarque o paquete no se toca); una entrega que no es de la compra → `no_pertenece`; una sin parte suelta (entera en un
+ * embarque) → `sin_suelto`, nombrando el mes. Las partes salen en el orden de las entregas pedidas.
+ */
+export function partesPreviaOc(pedidas: readonly string[], entregas: readonly EntregaSueltaPreviaOc[]): ResultadoPartesPreviaOc {
+  const porId = new Map(entregas.map((e) => [e.entrega_id, e]));
+  const partes: ParteSueltaAMover[] = [];
+  const meses = new Set<Mes>();
+  for (const id of pedidas) {
+    const e = porId.get(id);
+    if (!e) return { ok: false, motivo: "no_pertenece", detalle: "Esa llegada no es de esta compra." };
+    if (e.suelto <= 0) return { ok: false, motivo: "sin_suelto", detalle: `La llegada de ${etiquetaMesCorta(e.periodo)} está entera en un embarque.` };
+    partes.push({ linea_id: e.linea_id, entrega_id: e.entrega_id, unidades: e.suelto });
+    meses.add(e.periodo);
+  }
+  return { ok: true, partes, meses: [...meses].sort(), unidades: partes.reduce((s, p) => s + p.unidades, 0) };
+}
+
+/**
+ * Huella SHA-256 (64 hex, el formato de los planes de movimiento y de `reprogramarLlegadaSchema`) del plan de reprogramar una compra. El modo
+ * previa a la OC (08h) entra en la huella; sin modo, la huella es la misma de 08e.
+ */
+export function huellaReprogramarCompra(p: {
+  compra_id: string;
+  revision: number;
+  periodo: Mes;
+  movimientos: readonly ParteSueltaAMover[];
+  entregas: readonly { linea_id: string; periodo: Mes; unidades: number }[];
+  modo?: "previa_oc";
+}): string {
   const movimientos = [...p.movimientos].sort((a, b) => comparar(a.linea_id, b.linea_id) || comparar(a.entrega_id, b.entrega_id));
   const entregas = [...p.entregas].sort((a, b) => comparar(a.linea_id, b.linea_id) || comparar(a.periodo, b.periodo));
-  return sha256Hex(JSON.stringify({ compra_id: p.compra_id, revision: p.revision, periodo: p.periodo, movimientos, entregas }));
+  return sha256Hex(JSON.stringify({ compra_id: p.compra_id, revision: p.revision, periodo: p.periodo, movimientos, entregas, ...(p.modo ? { modo: p.modo } : {}) }));
 }

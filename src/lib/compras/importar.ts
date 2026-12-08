@@ -8,6 +8,7 @@ import type { AgrupacionMarcaEstado } from "@/lib/marcas/importar";
 import { FECHA_INVALIDA, aIso, esDiaReal, leerFecha } from "@/lib/tiendas/fechas";
 import type { FilaImportacionCompra, FilaMezclaImportacion } from "./esquemas";
 import { resumenCambios } from "./eventos";
+import { ETIQUETA_ETAPA, estaEnAprobacion, etapaDeCompra } from "./etapas";
 import { pendientesPorEntrega, esEntregaVencida } from "./pendientes";
 import { buscarProveedor, claveProveedor, type ProveedorRegistro } from "./proveedores";
 import {
@@ -132,6 +133,10 @@ export type CompraExistente = {
   moneda?: Moneda;
   /** Número de OC guardado (08b-1b §3.7): el `antes` de `editar_oc_compra`. Ausente = sin OC. */
   numero_oc?: string | null;
+  /** Etapa (08h). Ausente: se deriva de `estado` (`etapaDeCompra`). Solo se agregan líneas a una compra en negociación (R-26 c). */
+  etapa?: string | null;
+  confirmada_at?: string | null;
+  origen?: string | null;
 };
 
 /** Una compra viva (no cancelada) que tiene una OC igual a alguna del archivo: para `oc_repetida` (mismo proveedor) y `oc_de_otro_proveedor`. */
@@ -178,6 +183,8 @@ export type OpcionesImportacion = {
   comprador?: { perfil_id: string } | null;
   /** Nombre del archivo, para el motivo «Importado de <archivo>» del cambio de OC. */
   archivo_nombre?: string;
+  /** 08h (decisión 293): el motivo de la carga inicial; viaja en `p_compra.motivo` de cada compra (solo con `carga_inicial`). */
+  motivo?: string | null;
 };
 
 /** Una línea de `p_compra.lineas` de `importar_compra`. */
@@ -214,6 +221,8 @@ export type PayloadImportarCompra = {
   nota: string | null;
   origen: "carga_inicial" | "comprador";
   estado: "confirmada" | "borrador";
+  /** 08h: obligatorio en la carga inicial (1 a 300; `importar_compra` responde `motivo_requerido` sin él); ausente en el importador normal. */
+  motivo?: string;
   lineas: PayloadLineaImportar[];
 };
 
@@ -230,6 +239,8 @@ export type PlanCompraImportar = {
   proveedor_es_nuevo: boolean;
   origen: PayloadImportarCompra["origen"];
   estado: PayloadImportarCompra["estado"];
+  /** 08h: el motivo de la carga inicial (nulo en el importador normal). */
+  motivo: string | null;
   lineas: LineaPlanImportar[];
 };
 
@@ -455,6 +466,14 @@ type DatosFila = {
 export const esBorradorPropio = (compra: Pick<CompraExistente, "estado" | "perfil_id">, perfilId: string): boolean =>
   compra.estado === "borrador" && compra.perfil_id != null && compra.perfil_id === perfilId;
 
+/** Texto de la omisión `compra_con_oc` (08h): también lo usa el servicio cuando la base la rechaza bajo candado. */
+export const detalleCompraConOc = (numero: string): string =>
+  `La compra ${numero} ya tiene la OC emitida: agrégale la línea desde el detalle de la compra, con motivo.`;
+
+/** Texto de la omisión `compra_en_aprobacion` (08h). */
+export const detalleCompraEnAprobacion = (numero: string, etapa?: string): string =>
+  `La compra ${numero} está en ${etapa ? `«${etapa}»` : "aprobación"}: su contenido no se edita. Devuélvela a negociación para agregarle líneas.`;
+
 /** Texto de la omisión `compra_no_borrador` (también lo usa el servicio cuando la base la rechaza bajo candado). */
 export const detalleCompraNoBorrador = (numero: string): string =>
   `La compra ${numero} ya está confirmada o es de otra persona; usa otra referencia o agrégale líneas desde la compra (0.13.1).`;
@@ -639,6 +658,22 @@ export function previsualizarImportacionCompras(
       return omitir({ motivo: "cabecera_inconsistente", detalle: `La compra ${compraExistente.numero} ya cerró su saldo: no admite líneas nuevas.` });
     }
 
+    // 08h (R-26 c): solo se agregan líneas a una compra en NEGOCIACIÓN, para todos los roles y también en la carga inicial (el mismo orden que
+    // `importar_compra`: saldo cerrado, OC emitida, en aprobación, borrador ajeno del comprador).
+    if (clasificacion === "nueva" && compraExistente) {
+      const etapa = etapaDeCompra(compraExistente);
+      if (etapa === "oc_emitida") {
+        vistos.delete(d.clave);
+        if (!cab) cabeceras.delete(d.compra_clave);
+        return omitir({ motivo: "compra_con_oc", detalle: detalleCompraConOc(compraExistente.numero) });
+      }
+      if (estaEnAprobacion(etapa)) {
+        vistos.delete(d.clave);
+        if (!cab) cabeceras.delete(d.compra_clave);
+        return omitir({ motivo: "compra_en_aprobacion", detalle: detalleCompraEnAprobacion(compraExistente.numero, ETIQUETA_ETAPA[etapa]) });
+      }
+    }
+
     // El comprador solo agrega líneas a su propio borrador (misma regla que `importar_compra`, que vuelve a comprobarla bajo candado).
     if (clasificacion === "nueva" && compraExistente && opciones.comprador && !esBorradorPropio(compraExistente, opciones.comprador.perfil_id)) {
       vistos.delete(d.clave);
@@ -740,6 +775,7 @@ export function previsualizarImportacionCompras(
       proveedor_es_nuevo: esNuevo,
       origen: opciones.carga_inicial ? "carga_inicial" : "comprador",
       estado: opciones.carga_inicial ? "confirmada" : "borrador",
+      motivo: opciones.carga_inicial ? (opciones.motivo ?? null) : null,
       lineas: g.nuevas,
     });
     comprasApi.push({
@@ -1222,6 +1258,7 @@ export function payloadImportarCompra(plan: PlanCompraImportar): PayloadImportar
     nota: null,
     origen: plan.origen,
     estado: plan.estado,
+    ...(plan.motivo ? { motivo: plan.motivo } : {}),
     lineas: plan.lineas.map((l) => l.linea),
   };
 }
@@ -1360,7 +1397,7 @@ export function reporteOcAplicada(
 
 export type ResultadoAplicacionCompra =
   | { clave: string; ok: true; compra_id: string; numero: string }
-  | { clave: string; ok: false; motivo: MotivoFuncionCompra | "saldo_cerrado" | "compra_no_borrador" | "error"; mensaje: string };
+  | { clave: string; ok: false; motivo: MotivoFuncionCompra | "saldo_cerrado" | "compra_no_borrador" | "compra_con_oc" | "compra_en_aprobacion" | "error"; mensaje: string };
 
 /**
  * Pasa el reporte a `modo = "aplicar"` con lo que respondió cada `importar_compra`: `aplicadas` (con el número de compra y las

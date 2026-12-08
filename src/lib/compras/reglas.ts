@@ -77,6 +77,14 @@ export const MOTIVOS_FUNCION_EXTRA = [
   "recepcion_de_cierre",
   // 08e (0050): `registrar_recepciones` rechaza un ingreso sin cierre en un mes `<= k'` (defensa en SQL del 409 de «Confirmar ingreso»).
   "mes_cerrado_usar_cierre",
+  // 08h (0054): `cancelar_compra` con una compra antes de la OC (se desestima: otros permisos y otra fila de historial).
+  "usar_desestimar",
+  // 08h (0054): `importar_compra` solo agrega líneas a una compra en negociación; la carga inicial es del admin con motivo.
+  "compra_con_oc",
+  "compra_en_aprobacion",
+  "solo_admin",
+  "datos_invalidos",
+  "alta_sin_borrador",
 ] as const;
 export type MotivoFuncionExtra = (typeof MOTIVOS_FUNCION_EXTRA)[number];
 export type MotivoRpcCompra = MotivoFuncionCompra | MotivoFuncionExtra;
@@ -121,6 +129,12 @@ const ERRORES_EXTRA: Record<MotivoFuncionExtra, ErrorDeMotivo> = {
   saldo_cerrado: { status: 409, codigo: "saldo_cerrado", mensaje: "Esa compra ya cerró su saldo: no admite líneas nuevas." },
   recepcion_de_cierre: { status: 409, codigo: "recepcion_de_cierre", mensaje: MENSAJE_ERROR_COMPRA.recepcion_de_cierre },
   mes_cerrado_usar_cierre: { status: ESTADO_HTTP_ERROR_COMPRA.mes_cerrado_usar_cierre, codigo: "mes_cerrado_usar_cierre", mensaje: MENSAJE_ERROR_COMPRA.mes_cerrado_usar_cierre },
+  usar_desestimar: { status: ESTADO_HTTP_ERROR_COMPRA.usar_desestimar, codigo: "usar_desestimar", mensaje: MENSAJE_ERROR_COMPRA.usar_desestimar },
+  compra_con_oc: { status: 409, codigo: "compra_con_oc", mensaje: "Esa compra ya tiene la OC emitida: agrégale líneas desde el detalle de la compra, con motivo." },
+  compra_en_aprobacion: { status: 409, codigo: "compra_en_aprobacion", mensaje: "Esa compra está en aprobación: devuélvela a negociación para agregarle líneas." },
+  solo_admin: { status: 403, codigo: "solo_admin", mensaje: "La carga inicial de compras ya hechas solo la hace el administrador." },
+  datos_invalidos: { status: 400, codigo: "datos_invalidos", mensaje: "La importación no dice si las compras son borradores o carga inicial: vuelve a previsualizar." },
+  alta_sin_borrador: { status: 409, codigo: "alta_sin_borrador", mensaje: "Una compra nueva nace en negociación: solo la carga inicial de compras ya hechas entra con la OC emitida." },
   compra_no_borrador: {
     status: 409,
     codigo: "compra_no_borrador",

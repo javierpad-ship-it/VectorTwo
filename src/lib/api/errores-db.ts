@@ -23,6 +23,19 @@ export const CODIGO_FK = "23503";
 export const CODIGO_CHECK = "23514";
 /** `lock_not_available`: el lock de aviso del cálculo de M6 (`calculo_en_curso`). */
 export const CODIGO_BLOQUEO = "55P03";
+/**
+ * Rechazo del trigger `compras_etapa_coherente` de la `0054` (ficha 08h §2.5): el mensaje es el motivo (`etapa_sin_aprobar`, `alta_sin_borrador`
+ * o `etapa_incoherente`). Con el código vigente no se llega aquí (las funciones responden antes `sin_aprobacion` o `alta_sin_borrador`); es la
+ * última barrera si una versión vieja de la API o una llamada directa intenta confirmar sin pasar por SA.
+ */
+export const CODIGO_ETAPA_COMPRA = "ET001";
+
+/** Traducción de los motivos del trigger de etapas (`ET001`). */
+const ERRORES_ETAPA_COMPRA: ReadonlyArray<readonly [string, DescripcionErrorDb]> = [
+  ["etapa_sin_aprobar", { status: 409, codigo: "sin_aprobacion", mensaje: "La compra todavía no tiene la aprobación de SA: la OC se emite solo desde «Aprobación SA»." }],
+  ["alta_sin_borrador", { status: 409, codigo: "alta_sin_borrador", mensaje: "Una compra nueva nace en negociación: solo la carga inicial de compras ya hechas entra con la OC emitida." }],
+  ["etapa_incoherente", { status: 409, codigo: "etapa_incoherente", mensaje: "La etapa de la compra no coincide con su estado: recarga la pantalla e inténtalo de nuevo." }],
+];
 export const MENSAJE_CALCULO_EN_CURSO = "Hay otro cálculo de curvas en curso. Espera a que termine y vuelve a intentarlo.";
 
 /** `codigo` solo viene en los errores que la pantalla debe distinguir sin leer el texto (`lectura_lenta`). */
@@ -32,6 +45,8 @@ export const MENSAJE_DB_INESPERADO = "Error inesperado en la base de datos.";
 
 /** Qué dice cada índice único cuando se viola. Se busca por prefijo del nombre del índice. */
 const MENSAJES_UNICO: ReadonlyArray<readonly [string, string]> = [
+  // 08h (0054): una persona se designa una sola vez por paso de aprobación.
+  ["compra_aprobadores_paso_perfil_uniq", "Esa persona ya está designada para ese paso de aprobación."],
   ["generos_codigo", "Ya existe un género con ese código."],
   ["generos_nombre", "Ya existe un género con ese nombre."],
   ["mundos_codigo", "Ya existe un mundo con ese código."],
@@ -401,6 +416,14 @@ const MENSAJES_FK: ReadonlyArray<readonly [string, { eliminar: string; asignar: 
       asignar: { status: 404, mensaje: "Carga no encontrada." },
     },
   ],
+  // 08h (0054): designar como aprobador a un usuario que no existe (o que se acaba de eliminar).
+  [
+    "compra_aprobadores_perfil_id_fkey",
+    {
+      eliminar: "No se puede eliminar el usuario: está designado como aprobador de compras.",
+      asignar: { status: 404, mensaje: "No encontramos ese usuario: recarga la lista y vuelve a elegirlo." },
+    },
+  ],
   // Agrupadores de compras (0032): nada se borra (se cancela); esto es la red de seguridad.
   [
     "compras_viaje_id_fkey",
@@ -460,6 +483,11 @@ export function describirErrorDb(
 
   if (esLecturaLenta(code, message)) {
     return { status: 503, mensaje: mensajeLecturaLenta(details), codigo: CODIGO_LECTURA_LENTA };
+  }
+
+  if (code === CODIGO_ETAPA_COMPRA) {
+    const e = ERRORES_ETAPA_COMPRA.find(([motivo]) => message.includes(motivo));
+    return e ? e[1] : { status: 409, codigo: "etapa_incoherente", mensaje: "La etapa de la compra no coincide con su estado: recarga la pantalla e inténtalo de nuevo." };
   }
 
   if (code === CODIGO_UNICO) {

@@ -623,3 +623,63 @@ describe("08e §5.5: el detalle del embarque trae el cierre vigente del embarque
     expect(despues.paquetes.every((p) => p.cierre === null)).toBe(true);
   });
 });
+
+// ─── 08h (§2.9, R-28): mover la llegada esperada antes de la OC (`entregas` en el cuerpo) ───
+
+describe("08h · POST /api/compras/llegadas/reprogramar con entregas: modo previa a la OC", () => {
+  const base = { motivo: "El proveedor confirmó otra fecha", causa: "produccion", k_prima: "2026-11" };
+  const cuerpoC103 = (extra: Record<string, unknown> = {}) => ({
+    tipo: "compra",
+    compra_id: COMPRA_AGR.c103,
+    revision: fila("compras", COMPRA_AGR.c103)!.revision,
+    periodo: "2027-02",
+    entregas: [ENTREGA_AGR.c103Nov],
+    ...base,
+    ...extra,
+  });
+
+  it("el planner mueve la llegada de un borrador: vista con huella (sin escribir) y al confirmar el plan va con modo previa_oc", async () => {
+    const v = await reprogramar(cuerpoC103(), true);
+    expect(v.status).toBe(200);
+    const vista = (await leer<VistaReprogramarCompraApi>(v)).data;
+    expect(vista).toMatchObject({ desde: ["2026-11"], hacia: "2027-02", unidades: 120, texto: "C-000103 · nov-2026 → feb-2027 · 120 u" });
+    expect(escriturasAgr()).toEqual([]);
+    const r = await reprogramar({ ...cuerpoC103(), huella_plan: vista.huella_plan });
+    expect(r.status).toBe(200);
+    expect((await leer<RespuestaReprogramarLlegadaApi>(r)).data).toMatchObject({ tipo: "compra", objeto_id: COMPRA_AGR.c103, hacia: "2027-02", unidades: 120 });
+    const plan = llamadasRpc("reprogramar_compra_suelta")[0].args.p_plan as Record<string, unknown>;
+    expect(plan).toMatchObject({ modo: "previa_oc", compra_id: COMPRA_AGR.c103, periodo: "2027-02", movimientos: [{ linea_id: LINEA_AGR.l103, entrega_id: ENTREGA_AGR.c103Nov, unidades: 120 }] });
+  });
+
+  it("la huella del modo previa a la OC no sirve para el modo de 08e (y al revés): sin entregas el borrador ni siquiera entra (R-1 de 08e)", async () => {
+    const vista = (await leer<VistaReprogramarCompraApi>(await reprogramar(cuerpoC103(), true))).data;
+    const { entregas: _sinEntregas, ...sin } = cuerpoC103();
+    void _sinEntregas;
+    const r = await reprogramar({ ...sin, huella_plan: vista.huella_plan });
+    expect(r.status).toBeGreaterThanOrEqual(400);
+    expect(llamadasRpc("reprogramar_compra_suelta")).toEqual([]);
+  });
+
+  it("una compra con OC → 409 no_previa_oc; un comprador con un borrador ajeno → 403 solo_compra_propia; una entrega ajena → 404 no_pertenece; a un mes ≤ k' → 409 sigue_vencida", async () => {
+    const conOc = await reprogramar({ ...cuerpoC103(), compra_id: COMPRA_AGR.c102, revision: fila("compras", COMPRA_AGR.c102)!.revision, entregas: [ENTREGA_AGR.c102Nov] }, true);
+    expect(conOc.status).toBe(409);
+    expect((await leer(conOc)).codigo).toBe("no_previa_oc");
+
+    fila("compras", COMPRA_AGR.c103)!.perfil_id = PERFIL_AGR.c2;
+    entrarComo("c1");
+    const ajena = await reprogramar(cuerpoC103(), true);
+    expect(ajena.status).toBe(403);
+    expect((await leer(ajena)).codigo).toBe("solo_compra_propia");
+    entrarComo("c2");
+    expect((await reprogramar(cuerpoC103(), true)).status).toBe(200);
+
+    entrarComo("pl");
+    const otra = await reprogramar(cuerpoC103({ entregas: [ENTREGA_AGR.c102Nov] }), true);
+    expect(otra.status).toBe(404);
+    expect((await leer(otra)).codigo).toBe("no_pertenece");
+    const vencida = await reprogramar(cuerpoC103({ periodo: "2026-11" }), true);
+    expect(vencida.status).toBe(409);
+    expect((await leer(vencida)).codigo).toBe("sigue_vencida");
+    expect(escriturasAgr()).toEqual([]);
+  });
+});

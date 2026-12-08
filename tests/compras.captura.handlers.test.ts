@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { PERFILES, escenario, eventosDe, llamadasA, tablaDe } from "./compras.fake-db";
-import { capturaEscenario, reiniciarCaptura, sembrarBorrador, FUNCIONES_CAPTURA } from "./compras.captura.fake-db";
+import { capturaEscenario, reiniciarCaptura, sembrarBorrador, sembrarParaEmitir, FUNCIONES_CAPTURA } from "./compras.captura.fake-db";
 
 // Mismo montaje que `compras.handlers.test.ts`, con la base en memoria + las cinco funciones de la `0049` (`compras.captura.fake-db.ts`).
 vi.mock("server-only", () => ({}));
@@ -74,6 +74,8 @@ import { PATCH as editarCabecera } from "@/app/api/compras/[id]/route";
 import { POST as agregarLinea } from "@/app/api/compras/[id]/lineas/route";
 import { DELETE as quitarLinea, PATCH as editarLinea } from "@/app/api/compras/[id]/lineas/[lineaId]/route";
 import { POST as confirmar } from "@/app/api/compras/[id]/confirmar/route";
+import { POST as cambiarEtapaRuta } from "@/app/api/compras/[id]/etapa/route";
+import { POST as cancelar } from "@/app/api/compras/[id]/cancelar/route";
 import { reiniciarCaches } from "@/lib/flujo/cache";
 import { reiniciarCacheCatalogo } from "@/lib/compras/servicio";
 import type { CompraApi, RespuestaCrearCompraApi, RespuestaEdicionApi, VistaPreviaConfirmarApi } from "@/lib/compras/tipos-api";
@@ -388,7 +390,7 @@ describe("líneas: agregar, editar y quitar", () => {
 
 describe("POST /api/compras/[id]/confirmar: solo planner y admin; exceso (R13) y reparto (R9)", () => {
   it("el comprador → 403 (guard) sin tocar la base", async () => {
-    const b = sembrarBorrador(C1);
+    const b = sembrarParaEmitir(C1);
     como("comprador1");
     expect((await confirmar(enviar("POST", `/compras/${b.compra}/confirmar`, { revision: 0 }), ctx(b.compra))).status).toBe(403);
     expect(escrituras()).toEqual([]);
@@ -396,7 +398,7 @@ describe("POST /api/compras/[id]/confirmar: solo planner y admin; exceso (R13) y
 
   it("sin exceso: confirma, guarda foto vacía y el evento confirmar; la compra pasa a confirmada", async () => {
     exceso.modo = "ninguno";
-    const b = sembrarBorrador(C1);
+    const b = sembrarParaEmitir(C1);
     como("planner");
     const r = await confirmar(enviar("POST", `/compras/${b.compra}/confirmar`, { revision: 0, justificacion_exceso: "por si acaso" }), ctx(b.compra));
     expect(r.status).toBe(200);
@@ -407,7 +409,7 @@ describe("POST /api/compras/[id]/confirmar: solo planner y admin; exceso (R13) y
 
   it("con exceso y sin justificación → 409 exceso_sin_justificar con excede_tope; con justificación confirma y guarda la foto", async () => {
     exceso.modo = "uno";
-    const b = sembrarBorrador(C1);
+    const b = sembrarParaEmitir(C1);
     como("planner");
     const r = await confirmar(enviar("POST", `/compras/${b.compra}/confirmar`, { revision: 0 }), ctx(b.compra));
     expect(r.status).toBe(409);
@@ -424,7 +426,7 @@ describe("POST /api/compras/[id]/confirmar: solo planner y admin; exceso (R13) y
   it("sin proyección cerrada o sin meses publicados: confirma igual (no evaluado; la vista previa lo dice)", async () => {
     for (const modo of ["sin_cerrada", "sin_mes"] as const) {
       exceso.modo = modo;
-      const b = sembrarBorrador(C1);
+      const b = sembrarParaEmitir(C1);
       como("planner");
       const vista = (await leer<VistaPreviaConfirmarApi>(await confirmar(enviar("POST", `/compras/${b.compra}/confirmar?previsualizar=1`, { revision: 0 }), ctx(b.compra)))).data;
       expect(vista, modo).toMatchObject({ exceso_evaluado: false, excede_tope: [] });
@@ -436,7 +438,7 @@ describe("POST /api/compras/[id]/confirmar: solo planner y admin; exceso (R13) y
 
   it("decisión 26: si el flujo falla por la base (no por falta de datos), responde el error y NO confirma, aunque la compra exceda", async () => {
     exceso.modo = "falla_db";
-    const b = sembrarBorrador(C1);
+    const b = sembrarParaEmitir(C1);
     como("planner");
     const r = await confirmar(enviar("POST", `/compras/${b.compra}/confirmar`, { revision: 0, justificacion_exceso: null }), ctx(b.compra));
     expect(r.status).toBeGreaterThanOrEqual(500);
@@ -456,26 +458,35 @@ describe("POST /api/compras/[id]/confirmar: solo planner y admin; exceso (R13) y
     const creada = await crear(enviar("POST", "/compras", { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [lineaAlfa(), loteBeta(MARCA_M8.delta)] }));
     const { data } = await leer<RespuestaCrearCompraApi>(creada);
     const id = data.compra.id;
+    Object.assign(compraDe(id) ?? {}, { etapa: "aprobacion_sa" });
     const vista = await confirmar(enviar("POST", `/compras/${id}/confirmar?previsualizar=1`, { revision: 0 }), ctx(id));
     expect(vista.status).toBe(200);
     const v = (await leer<VistaPreviaConfirmarApi>(vista)).data;
     expect(v.sin_reparto).toEqual([expect.objectContaining({ marca: "DELTA" })]);
     expect(v).toMatchObject({ exceso_evaluado: true, excede_tope: [], unidades: 500, llegadas: { desde: "2026-12", hasta: "2026-12" } });
     expect(llamadasA("confirmar_compra")).toEqual([]);
-    const r = await confirmar(enviar("POST", `/compras/${id}/confirmar`, { revision: 0, justificacion_exceso: null }), ctx(id));
+    const r = await confirmar(enviar("POST", `/compras/${id}/confirmar`, { revision: 0, justificacion_exceso: null, numero_oc: "OC-555" }), ctx(id));
     expect(r.status).toBe(409);
     const b = await leer(r);
     expect(b.codigo).toBe("sin_reparto");
     expect(b.sin_reparto).toEqual([expect.objectContaining({ marca: "DELTA" })]);
     expect(compraDe(id)?.estado).toBe("borrador");
+    // 08h: la OC del diálogo se guarda solo cuando todo lo demás pasó
+    expect(llamadasA("editar_oc_compra")).toEqual([]);
+    expect(compraDe(id)?.numero_oc).toBeNull();
   });
 
   it("al confirmar, el lote se reparte con el vigente de hoy y los repartos viajan planos con linea_id", async () => {
     exceso.modo = "ninguno";
     como("planner");
     const { data } = await leer<RespuestaCrearCompraApi>(await crear(enviar("POST", "/compras", { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [loteBeta()] })));
-    const r = await confirmar(enviar("POST", `/compras/${data.compra.id}/confirmar`, { revision: 0 }), ctx(data.compra.id));
+    Object.assign(compraDe(data.compra.id) ?? {}, { etapa: "aprobacion_sa" });
+    const r = await confirmar(enviar("POST", `/compras/${data.compra.id}/confirmar`, { revision: 0, numero_oc: " OC-7788 " }), ctx(data.compra.id));
     expect(r.status).toBe(200);
+    // 08h (desvío c): la OC del cuerpo se guardó ANTES con editar_oc_compra (sin motivo: no había una) y después se emitió
+    expect(escenario.llamadas.filter((l) => l.nombre === "editar_oc_compra" || l.nombre === "confirmar_compra").map((l) => l.nombre)).toEqual(["editar_oc_compra", "confirmar_compra"]);
+    expect(llamadasA("editar_oc_compra")[0].args).toMatchObject({ p_antes: null, p_numero_oc: "OC-7788", p_motivo: null });
+    expect(compraDe(data.compra.id)).toMatchObject({ numero_oc: "OC-7788", estado: "confirmada", etapa: "oc_emitida" });
     const args = llamadasA("confirmar_compra")[0].args as { p_repartos: { linea_id: string; unidades: number }[]; p_excede_tope: unknown[] };
     expect(args.p_repartos.reduce((a, x) => a + x.unidades, 0)).toBe(400);
     expect(new Set(args.p_repartos.map((x) => x.linea_id)).size).toBe(1);
@@ -490,6 +501,50 @@ describe("POST /api/compras/[id]/confirmar: solo planner y admin; exceso (R13) y
     expect((await confirmar(enviar("POST", `/compras/${b.compra}/confirmar?previsualizar=si`, { revision: 0 }), ctx(b.compra))).status).toBe(400);
   });
 
+  it("08h: emitir exige «Aprobación SA» (409 sin_aprobacion) y la OC (400 oc_requerida); la vista previa lo dice sin fallar", async () => {
+    exceso.modo = "ninguno";
+    como("planner");
+    const b = sembrarBorrador(C1);
+    const v = (await leer<VistaPreviaConfirmarApi>(await confirmar(enviar("POST", `/compras/${b.compra}/confirmar?previsualizar=1`, { revision: 0 }), ctx(b.compra)))).data;
+    expect(v).toMatchObject({ sin_aprobacion: true, oc_requerida: true, numero_oc: null });
+    const sinAprob = await confirmar(enviar("POST", `/compras/${b.compra}/confirmar`, { revision: 0, numero_oc: "OC-1" }), ctx(b.compra));
+    expect(sinAprob.status).toBe(409);
+    expect((await leer(sinAprob)).codigo).toBe("sin_aprobacion");
+
+    const sinOc = sembrarParaEmitir(C1, { numero_oc: null });
+    const v2 = (await leer<VistaPreviaConfirmarApi>(await confirmar(enviar("POST", `/compras/${sinOc.compra}/confirmar?previsualizar=1`, { revision: 0 }), ctx(sinOc.compra)))).data;
+    expect(v2).toMatchObject({ sin_aprobacion: false, oc_requerida: true });
+    const v3 = (await leer<VistaPreviaConfirmarApi>(await confirmar(enviar("POST", `/compras/${sinOc.compra}/confirmar?previsualizar=1`, { revision: 0, numero_oc: "OC-9" }), ctx(sinOc.compra)))).data;
+    expect(v3).toMatchObject({ oc_requerida: false, numero_oc: "OC-9" });
+    const r = await confirmar(enviar("POST", `/compras/${sinOc.compra}/confirmar`, { revision: 0 }), ctx(sinOc.compra));
+    expect(r.status).toBe(400);
+    expect((await leer(r)).codigo).toBe("oc_requerida");
+    expect(llamadasA("confirmar_compra")).toEqual([]);
+    expect(llamadasA("editar_oc_compra")).toEqual([]);
+  });
+
+  it("08h: una OC distinta de la guardada se reemplaza con motivo automático; una OC repetida del proveedor frena sin emitir (409 oc_repetida)", async () => {
+    exceso.modo = "ninguno";
+    como("planner");
+    const otra = sembrarParaEmitir(C1, { numero_oc: "OC-DUP" });
+    const b = sembrarParaEmitir(C1, { numero_oc: "OC-VIEJA" });
+    const rep = await confirmar(enviar("POST", `/compras/${b.compra}/confirmar`, { revision: 0, numero_oc: "OC-DUP" }), ctx(b.compra));
+    expect(rep.status).toBe(409);
+    expect((await leer(rep)).codigo).toBe("oc_repetida");
+    expect(llamadasA("confirmar_compra")).toEqual([]);
+    expect(compraDe(b.compra)).toMatchObject({ estado: "borrador", numero_oc: "OC-VIEJA" });
+    const ok = await confirmar(enviar("POST", `/compras/${b.compra}/confirmar`, { revision: 0, numero_oc: "OC-NUEVA" }), ctx(b.compra));
+    expect(ok.status).toBe(200);
+    expect(llamadasA("editar_oc_compra").at(-1)?.args).toMatchObject({ p_antes: "OC-VIEJA", p_numero_oc: "OC-NUEVA", p_motivo: "Cambiada al emitir la OC" });
+    expect(compraDe(b.compra)).toMatchObject({ estado: "confirmada", numero_oc: "OC-NUEVA" });
+    // la misma OC guardada no se vuelve a escribir
+    const igual = sembrarParaEmitir(C1, { numero_oc: "OC-IGUAL" });
+    const llamadas = llamadasA("editar_oc_compra").length;
+    expect((await confirmar(enviar("POST", `/compras/${igual.compra}/confirmar`, { revision: 0, numero_oc: " OC-IGUAL " }), ctx(igual.compra))).status).toBe(200);
+    expect(llamadasA("editar_oc_compra").length).toBe(llamadas);
+    expect(compraDe(otra.compra)?.estado).toBe("borrador");
+  });
+
   it("con el cálculo real del flujo, el exceso se evalúa en el servidor (nunca lo dice el navegador)", async () => {
     const b = sembrarBorrador(C1);
     como("planner");
@@ -499,5 +554,106 @@ describe("POST /api/compras/[id]/confirmar: solo planner y admin; exceso (R13) y
     const v = (await leer<VistaPreviaConfirmarApi>(vista)).data;
     expect(typeof v.exceso_evaluado).toBe("boolean");
     for (const f of v.excede_tope) expect(f.linea_id).toBe(b.linea);
+  });
+});
+
+// ─── 08h: POST /api/compras/[id]/etapa ───
+
+describe("08h · POST /api/compras/[id]/etapa: decide antes de escribir; la función manda bajo candado", () => {
+  /** El doble de `cambiar_etapa_compra`: mueve la etapa, sube la revisión y deja la fila del historial (lo que hace la `0054`). */
+  const funcionEtapa = (hacia: string) => (a: Record<string, unknown>) => {
+    const c = compraDe(String(a.p_compra));
+    if (!c) return { ok: false, motivo: "no_encontrada" };
+    const desde = c.etapa as string;
+    c.etapa = hacia;
+    c.revision = Number(c.revision) + 1;
+    const actor = a.p_actor as { perfil_id: string; nombre: string };
+    tablaDe("compra_etapa_cambios").push({ id: `ec-${tablaDe("compra_etapa_cambios").length + 1}`, compra_id: c.id, compra_evento_id: null, accion: a.p_accion, desde, hacia, motivo: a.p_motivo, en_sustitucion: a.p_sustitucion === true, sin_aprobacion: false, revision: c.revision, perfil_id: actor.perfil_id, usuario_nombre: actor.nombre, rol: "comprador", created_at: "2026-10-15T15:00:00.000Z" });
+    return { ok: true, compra_id: c.id, revision: c.revision, etapa: hacia, etapa_anterior: desde, en_sustitucion: a.p_sustitucion === true };
+  };
+  const designar = (paso: "jpa" | "sa", p: { id: string; nombre: string; email: string; rol: string }) => {
+    tablaDe("compra_aprobadores").push({ id: `ap-${paso}-${p.id}`, paso, perfil_id: p.id, activo: true });
+    if (!tablaDe("perfiles").some((x) => x.id === p.id)) tablaDe("perfiles").push({ id: p.id, nombre: p.nombre, email: p.email, rol: p.rol, activo: true });
+  };
+
+  it("el dueño propone: 200 con la compra releída (etapa, paso pendiente e historial); la función recibe el actor sin rol y el motivo nulo", async () => {
+    como("comprador1");
+    escenario.rpcForzadas.cambiar_etapa_compra = funcionEtapa("propuesta");
+    const b = sembrarBorrador(C1, { etapa: "negociacion" });
+    const r = await cambiarEtapaRuta(enviar("POST", `/compras/${b.compra}/etapa`, { revision: 0, accion: "proponer", motivo: "  " }), ctx(b.compra));
+    expect(r.status).toBe(200);
+    const c = (await leer<CompraApi>(r)).data;
+    expect(c).toMatchObject({ id: b.compra, etapa: "propuesta", paso_pendiente: "jpa", revision: 1 });
+    expect((c.etapas ?? []).map((e) => [e.accion, e.desde, e.hacia])).toEqual([["proponer", "negociacion", "propuesta"]]);
+    expect(c.puede).toMatchObject({ proponer: false, desestimar: true, devolver: true });
+    expect(llamadasA("cambiar_etapa_compra").map((l) => l.args)).toEqual([
+      { p_compra: b.compra, p_revision: 0, p_accion: "proponer", p_motivo: null, p_sustitucion: false, p_actor: { perfil_id: C1.id, nombre: C1.nombre } },
+    ]);
+  });
+
+  it("un comprador con una compra ajena → 403 solo_compra_propia; aprobar sin estar designado → 403 no_es_aprobador; sin llamar a la función", async () => {
+    escenario.rpcForzadas.cambiar_etapa_compra = funcionEtapa("propuesta");
+    const b = sembrarBorrador(C1, { etapa: "negociacion" });
+    como("comprador2");
+    const ajena = await cambiarEtapaRuta(enviar("POST", `/compras/${b.compra}/etapa`, { revision: 0, accion: "proponer" }), ctx(b.compra));
+    expect(ajena.status).toBe(403);
+    expect((await leer(ajena)).codigo).toBe("solo_compra_propia");
+    const p = sembrarBorrador(C1, { etapa: "propuesta" });
+    como("planner");
+    const noDesignado = await cambiarEtapaRuta(enviar("POST", `/compras/${p.compra}/etapa`, { revision: 0, accion: "aprobar_jpa" }), ctx(p.compra));
+    expect(noDesignado.status).toBe(403);
+    expect(await leer(noDesignado)).toMatchObject({ codigo: "no_es_aprobador", error: expect.stringContaining("aprobador JPA") });
+    expect(llamadasA("cambiar_etapa_compra")).toEqual([]);
+  });
+
+  it("el designado JPA aprueba (200); como aprobador no desestima una ajena (403 con el mensaje de R-29); sin motivo al devolver → 400", async () => {
+    designar("jpa", { ...C2, rol: "comprador" });
+    escenario.rpcForzadas.cambiar_etapa_compra = funcionEtapa("aprobacion_jpa");
+    const p = sembrarBorrador(C1, { etapa: "propuesta" });
+    como("comprador2");
+    const r29 = await cambiarEtapaRuta(enviar("POST", `/compras/${p.compra}/etapa`, { revision: 0, accion: "desestimar", motivo: "No va" }), ctx(p.compra));
+    expect(r29.status).toBe(403);
+    expect((await leer(r29)).error).toContain("no desestimarla");
+    const sinMotivo = await cambiarEtapaRuta(enviar("POST", `/compras/${p.compra}/etapa`, { revision: 0, accion: "devolver" }), ctx(p.compra));
+    expect(sinMotivo.status).toBe(400);
+    expect((await leer(sinMotivo)).codigo).toBe("motivo_requerido");
+    const ok = await cambiarEtapaRuta(enviar("POST", `/compras/${p.compra}/etapa`, { revision: 0, accion: "aprobar_jpa" }), ctx(p.compra));
+    expect(ok.status).toBe(200);
+    expect((await leer<CompraApi>(ok)).data).toMatchObject({ etapa: "aprobacion_jpa", paso_pendiente: "sa" });
+    expect(llamadasA("cambiar_etapa_compra")).toHaveLength(1);
+  });
+
+  it("carrera: el servicio lo ve válido y la función, bajo candado, responde compra_cambio → 409; revisión vieja → 409 sin llamar", async () => {
+    como("comprador1");
+    escenario.rpcForzadas.cambiar_etapa_compra = () => ({ ok: false, motivo: "compra_cambio" });
+    const b = sembrarBorrador(C1, { etapa: "negociacion" });
+    const carrera = await cambiarEtapaRuta(enviar("POST", `/compras/${b.compra}/etapa`, { revision: 0, accion: "proponer" }), ctx(b.compra));
+    expect(carrera.status).toBe(409);
+    expect((await leer(carrera)).codigo).toBe("compra_cambio");
+    const vieja = await cambiarEtapaRuta(enviar("POST", `/compras/${b.compra}/etapa`, { revision: 7, accion: "proponer" }), ctx(b.compra));
+    expect(vieja.status).toBe(409);
+    expect(llamadasA("cambiar_etapa_compra")).toHaveLength(1);
+  });
+
+  it("cuerpo inválido → 400; compra inexistente → 404; una compra con OC no cambia de etapa (409 transicion_invalida)", async () => {
+    como("planner");
+    const b = sembrarBorrador(C1, { etapa: "negociacion" });
+    expect((await cambiarEtapaRuta(enviar("POST", `/compras/${b.compra}/etapa`, { revision: 0, accion: "emitir_oc" }), ctx(b.compra))).status).toBe(400);
+    const nada = "f9999999-0000-4000-8000-000000000000";
+    expect((await cambiarEtapaRuta(enviar("POST", `/compras/${nada}/etapa`, { revision: 0, accion: "proponer" }), ctx(nada))).status).toBe(404);
+    const conOc = sembrarBorrador(C1, { estado: "confirmada", etapa: "oc_emitida", numero_oc: "OC-5" });
+    const r = await cambiarEtapaRuta(enviar("POST", `/compras/${conOc.compra}/etapa`, { revision: 0, accion: "desestimar", motivo: "x" }), ctx(conOc.compra));
+    expect(r.status).toBe(409);
+    expect(await leer(r)).toMatchObject({ codigo: "transicion_invalida", error: expect.stringContaining("«OC emitida»") });
+    expect(llamadasA("cambiar_etapa_compra")).toEqual([]);
+  });
+
+  it("cancelar una compra antes de la OC → 409 usar_desestimar (se desestima), sin llamar a cancelar_compra", async () => {
+    como("planner");
+    const b = sembrarBorrador(C1, { etapa: "propuesta" });
+    const r = await cancelar(enviar("POST", `/compras/${b.compra}/cancelar`, { revision: 0, motivo: "No va" }), ctx(b.compra));
+    expect(r.status).toBe(409);
+    expect((await leer(r)).codigo).toBe("usar_desestimar");
+    expect(llamadasA("cancelar_compra")).toEqual([]);
   });
 });

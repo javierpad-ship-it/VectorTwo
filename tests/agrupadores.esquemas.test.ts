@@ -489,10 +489,13 @@ describe("catálogos y contrato de errores", () => {
     }
     for (const m of Object.values(MENSAJE_ERROR_AGRUPADOR)) expect(m.length).toBeGreaterThan(10);
   });
-  it("solo no_encontrado y no_pertenece son 404 (R23: IDOR); demasiados_grupos de 08e es 400 (zod ya lo frena); el resto, 409", () => {
+  it("solo no_encontrado y no_pertenece son 404 (R23: IDOR); demasiados_grupos de 08e es 400 (zod ya lo frena); solo_compra_propia de 08h es 403; el resto, 409", () => {
     const no409 = Object.entries(ESTADO_HTTP_ERROR_AGRUPADOR).filter(([, s]) => s !== 409).map(([c]) => c);
-    expect(no409.sort()).toEqual(["demasiados_grupos", "no_encontrado", "no_pertenece"]);
+    expect(no409.sort()).toEqual(["demasiados_grupos", "no_encontrado", "no_pertenece", "solo_compra_propia"]);
     expect(ESTADO_HTTP_ERROR_AGRUPADOR.demasiados_grupos).toBe(400);
+    expect(ESTADO_HTTP_ERROR_AGRUPADOR.solo_compra_propia).toBe(403);
+    expect(ESTADO_HTTP_ERROR_AGRUPADOR.no_previa_oc).toBe(409);
+    expect(ESTADO_HTTP_ERROR_AGRUPADOR.sin_suelto).toBe(409);
   });
   it("etiquetas completas de acciones de evento y avisos", () => {
     for (const a of ACCIONES_AGRUPADOR_EVENTO) expect(ETIQUETA_ACCION_AGRUPADOR_EVENTO[a]).toBeTruthy();

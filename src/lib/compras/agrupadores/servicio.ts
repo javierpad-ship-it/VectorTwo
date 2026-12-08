@@ -1,6 +1,6 @@
 import "server-only";
 import type { NextResponse } from "next/server";
-import { normalizarRol, puedeSerResponsableViaje } from "@/lib/auth/roles";
+import { esRestringidoEnCompras, normalizarRol, puedeSerResponsableViaje } from "@/lib/auth/roles";
 import { errorConCodigo } from "@/lib/api/respuestas";
 import { CODIGO_CHECK } from "@/lib/api/errores-db";
 import { leerRepartosPorId } from "@/lib/marcas-barrer/servicio";
@@ -31,6 +31,7 @@ import {
   leerCierresRecientes,
   leerCierresVigentesDeEmbarque,
   leerComprasPorId,
+  leerDuenoDeCompra,
   leerEmbarquePorId,
   leerEntregasDeLineas,
   leerEventosAgrupador,
@@ -109,6 +110,7 @@ import {
   llegadasVencidas,
   vencidoSinEmbarque,
   partesReprogramarCompra,
+  partesPreviaOc,
   planCerrar,
   primerDiaAbierto,
   recortarCierres,
@@ -2038,6 +2040,7 @@ async function reprogramarCompraSuelta(
   cuerpo: Extract<ReprogramarLlegada, { tipo: "compra" }>,
   opciones: { previsualizar: boolean },
 ): Promise<Salida<VistaReprogramarCompraApi | RespuestaReprogramarLlegadaApi>> {
+  if (cuerpo.entregas !== undefined) return moverLlegadaPreviaOc(d, usuario, { ...cuerpo, entregas: cuerpo.entregas }, opciones);
   const c = await contextoDe(d, { compras: [cuerpo.compra_id] });
   if (c.respuesta) return falla(c.respuesta);
   const { ix, ctx } = c.data;
@@ -2076,6 +2079,71 @@ async function reprogramarCompraSuelta(
   const x = leido.data;
   const desde = Array.isArray(x.desde) ? x.desde.filter((m): m is string => typeof m === "string") : g.meses;
   return listo({ tipo: "compra" as const, objeto_id: compra.id, desde, hacia: typeof x.hacia === "string" ? mesDe(x.hacia) : cuerpo.periodo, unidades: Number(x.unidades ?? g.vencido) });
+}
+
+/**
+ * 08h (§2.9, decisión 294, R-28): «Mover llegada esperada…» de una compra ANTES de la OC (modo `previa_oc` de `reprogramar_compra_suelta`).
+ * Mueve la parte suelta ENTERA de las entregas pedidas (vencidas o no) al mes nuevo `> k'`, fusionando con la entrega de ese mes y
+ * repartiendo los lotes; NO cambia la etapa (las aprobaciones siguen valiendo). En orden: `404` compra; `409 no_previa_oc` (ya no es borrador);
+ * `403 solo_compra_propia` (comprador con una ajena); `409 periodo_cambio`, `compra_cambio`, `sigue_vencida`, `llegada_antes_de_compra`;
+ * `404 no_pertenece` / `409 sin_suelto` por entrega; después, lo de `planMoverSueltas`. La función lo repite todo bajo candado.
+ */
+async function moverLlegadaPreviaOc(
+  d: Db,
+  usuario: UsuarioAgrupadores,
+  cuerpo: Extract<ReprogramarLlegada, { tipo: "compra" }> & { entregas: string[] },
+  opciones: { previsualizar: boolean },
+): Promise<Salida<VistaReprogramarCompraApi | RespuestaReprogramarLlegadaApi>> {
+  const dueno = await leerDuenoDeCompra(d, cuerpo.compra_id);
+  if (dueno.error) return fallaDb(dueno.error, "llegadas: leer la compra");
+  if (!dueno.data) return noEncontrado();
+  if (dueno.data.estado !== "borrador") return fallaMotivo("no_previa_oc");
+  if (esRestringidoEnCompras(usuario.rol) && dueno.data.perfil_id !== usuario.id) return fallaMotivo("solo_compra_propia");
+
+  const c = await contextoDe(d, { compras: [cuerpo.compra_id] });
+  if (c.respuesta) return falla(c.respuesta);
+  const { ix, ctx } = c.data;
+  const k = ctx.k_prima;
+  if (k === null || k !== cuerpo.k_prima) return fallaMotivo("periodo_cambio");
+  const compra = ix.compra.get(cuerpo.compra_id);
+  if (!compra) return noEncontrado();
+  if (compra.estado !== "borrador") return fallaMotivo("no_previa_oc");
+  if (compra.revision !== cuerpo.revision) return fallaMotivo("compra_cambio");
+  if (cuerpo.periodo <= k) return falla(errorConCodigo(`${MENSAJE_ERROR_AGRUPADOR.sigue_vencida} Elige ${etiquetaMesCorta(mesSiguiente(k))} o después.`, ESTADO_HTTP_ERROR_AGRUPADOR.sigue_vencida, "sigue_vencida"));
+  if (cuerpo.periodo < mesDe(compra.fecha_compra)) return fallaMotivo("llegada_antes_de_compra");
+
+  const lineasActivas = new Set(ctx.lineas.filter((l) => l.compra_id === compra.id && l.activo).map((l) => l.id));
+  const entregas = ctx.entregas
+    .filter((e) => lineasActivas.has(e.linea_id))
+    .map((e) => ({ entrega_id: e.id, linea_id: e.linea_id, periodo: mesDe(e.periodo), suelto: ix.pendSuelta.get(e.id)?.pendiente ?? 0 }));
+  const sel = partesPreviaOc(cuerpo.entregas, entregas);
+  if (!sel.ok) return fallaMotivo(sel.motivo, sel.detalle);
+  const mov = planMoverSueltas(ctx, compra.id, cuerpo.periodo, sel.partes);
+  if (!mov.ok) return falla(respuestaDeMotivo(mov.motivo, mov.detalle));
+  const huella = huellaReprogramarCompra({ compra_id: compra.id, revision: compra.revision, periodo: cuerpo.periodo, movimientos: sel.partes, entregas: mov.entregas, modo: "previa_oc" });
+  const texto = `${compra.numero} · ${listaMeses(sel.meses)} → ${etiquetaMesCorta(cuerpo.periodo)} · ${sel.unidades} u`;
+  if (opciones.previsualizar) return listo({ huella_plan: huella, desde: sel.meses, hacia: cuerpo.periodo, unidades: sel.unidades, avisos: mov.avisos, texto });
+  if (!puedeReintentar(cuerpo.huella_plan, huella)) return fallaMotivo("plan_cambio");
+
+  const plan = {
+    modo: "previa_oc",
+    compra_id: compra.id,
+    revision: compra.revision,
+    periodo: cuerpo.periodo,
+    motivo: cuerpo.motivo,
+    causa: cuerpo.causa,
+    k_prima: k,
+    resumen: `Llegada esperada: ${listaMeses(sel.meses)} → ${etiquetaMesCorta(cuerpo.periodo)} (${sel.unidades} u)`,
+    movimientos: sel.partes.map((x) => ({ linea_id: x.linea_id, entrega_id: x.entrega_id, unidades: x.unidades })),
+    repartos: mov.repartos,
+    entregas: mov.entregas,
+  };
+  const r = await rpcReprogramarCompraSuelta(d, { plan, actor: actorDe(usuario) });
+  const leido = leerRpcLlegadas(r, "llegadas: mover la llegada esperada antes de la OC", MENSAJES_REPROGRAMAR);
+  if (leido.respuesta) return falla(leido.respuesta);
+  const x = leido.data;
+  const desde = Array.isArray(x.desde) ? x.desde.filter((m): m is string => typeof m === "string") : sel.meses;
+  return listo({ tipo: "compra" as const, objeto_id: compra.id, desde, hacia: typeof x.hacia === "string" ? mesDe(x.hacia) : cuerpo.periodo, unidades: Number(x.unidades ?? sel.unidades) });
 }
 
 // ─── Importador de agrupadores (§3.11) ───

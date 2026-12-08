@@ -80,7 +80,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-15T15:00:00.000Z"));
   iniciarAgrupadores();
-  entrarComo("pl");
+  // 08h (R-26): la carga inicial es solo del admin (y con motivo, que pone `importar`).
+  entrarComo("a");
   reiniciarCaches();
   reiniciarCacheCatalogo();
   escenario.contadorNumero = 201;
@@ -117,7 +118,7 @@ const archivoF14 = (oc: { norte?: string; sur?: string } = {}): Fila[] => [
 ];
 
 const importar = async (modo: "previsualizar" | "aplicar", filas: Fila[], extra: Record<string, unknown> = {}) => {
-  const r = await importarCompras(enviar("POST", "/compras/importar", { modo, carga_inicial: true, filas, archivo_nombre: "planilla.xlsx", ...extra }));
+  const r = await importarCompras(enviar("POST", "/compras/importar", { modo, carga_inicial: true, motivo: "Carga inicial de prueba", filas, archivo_nombre: "planilla.xlsx", ...extra }));
   return { r, rep: (await leer<ReporteImportacionComprasApi>(r)).data };
 };
 const aplicarF14 = async () => {
@@ -316,7 +317,7 @@ describe("F31: la columna OC del importador de compras (cuarta llamada, `editar_
 });
 
 describe("F32: el comprador y la OC por archivo (decisión 109)", () => {
-  it("una compra confirmada ajena: sus líneas nuevas se omiten (`compra_no_borrador`) y la OC `oc_no_editable`; en una compra nueva suya, la OC se registra", async () => {
+  it("una compra confirmada ajena: sus líneas nuevas se omiten (08h: `compra_con_oc`) y la OC `oc_no_editable`; en una compra nueva suya, la OC se registra", async () => {
     await aplicarF14(); // C-000201 y C-000202 confirmadas, de la carga inicial (de otra persona)
     entrarComo("c1");
     const igualesAjenas = archivoF14({ norte: "4500012345" }).slice(0, 2).map((f) => ({ ...f, viaje: "" }));
@@ -324,7 +325,7 @@ describe("F32: el comprador y la OC por archivo (decisión 109)", () => {
     const prop = filaCotv("Taller Lima Centro", "TL-1", "1", "100", "2026-10-14", { oc: "TL-0001", viaje: "" });
     const { r, rep } = await importar("aplicar", [...igualesAjenas, nuevaAjena, prop], { carga_inicial: false });
     expect(r.status, JSON.stringify(rep)).toBe(200);
-    expect(rep.omitidas.map((o) => [o.fila, o.motivo])).toEqual([[3, "compra_no_borrador"]]);
+    expect(rep.omitidas.map((o) => [o.fila, o.motivo])).toEqual([[3, "compra_con_oc"]]); // 08h: la OC emitida va antes que la regla del borrador propio
     expect(rep.oc?.map((o) => [o.referencia, o.accion, o.motivo ?? null])).toEqual([[NORTE, "omitida", "oc_no_editable"], ["TL-1", "registrada", null]]);
     expect(compraPorNumero("C-000201").numero_oc ?? null).toBeNull();
     expect(compraPorNumero("C-000203").numero_oc).toBe("TL-0001");
