@@ -501,25 +501,31 @@ export type Database = {
         Row: {
           activo: boolean;
           created_at: string;
+          email: string | null;
           id: string;
+          nombre: string | null;
           paso: string;
-          perfil_id: string;
+          perfil_id: string | null;
           updated_at: string;
         };
         Insert: {
           activo?: boolean;
           created_at?: string;
+          email?: string | null;
           id?: string;
+          nombre?: string | null;
           paso: string;
-          perfil_id: string;
+          perfil_id?: string | null;
           updated_at?: string;
         };
         Update: {
           activo?: boolean;
           created_at?: string;
+          email?: string | null;
           id?: string;
+          nombre?: string | null;
           paso?: string;
-          perfil_id?: string;
+          perfil_id?: string | null;
           updated_at?: string;
         };
         Relationships: [
@@ -928,6 +934,7 @@ export type Database = {
       compra_etapa_cambios: {
         Row: {
           accion: string;
+          aprobador_nombre: string | null;
           compra_evento_id: string | null;
           compra_id: string;
           created_at: string;
@@ -937,6 +944,8 @@ export type Database = {
           id: string;
           motivo: string | null;
           perfil_id: string | null;
+          por_correo: boolean;
+          respuesta_at: string | null;
           revision: number;
           rol: string;
           sin_aprobacion: boolean;
@@ -944,6 +953,7 @@ export type Database = {
         };
         Insert: {
           accion: string;
+          aprobador_nombre?: string | null;
           compra_evento_id?: string | null;
           compra_id: string;
           created_at?: string;
@@ -953,6 +963,8 @@ export type Database = {
           id?: string;
           motivo?: string | null;
           perfil_id?: string | null;
+          por_correo?: boolean;
+          respuesta_at?: string | null;
           revision: number;
           rol: string;
           sin_aprobacion?: boolean;
@@ -960,6 +972,7 @@ export type Database = {
         };
         Update: {
           accion?: string;
+          aprobador_nombre?: string | null;
           compra_evento_id?: string | null;
           compra_id?: string;
           created_at?: string;
@@ -969,6 +982,8 @@ export type Database = {
           id?: string;
           motivo?: string | null;
           perfil_id?: string | null;
+          por_correo?: boolean;
+          respuesta_at?: string | null;
           revision?: number;
           rol?: string;
           sin_aprobacion?: boolean;
@@ -6694,15 +6709,39 @@ export type Database = {
         Args: {
           p_accion: string;
           p_actor: Json;
+          p_aprobador_nombre?: string | null;
           p_compra: string;
           p_desde: string | null;
           p_en_sustitucion: boolean;
           p_evento: string | null;
           p_hacia: string;
           p_motivo: string | null;
+          p_por_correo?: boolean;
+          p_respuesta_at?: string | null;
           p_sin_aprobacion: boolean;
         };
         Returns: string;
+      };
+      registrar_envio_correo_sa: {
+        Args: {
+          p_actor: Json;
+          p_compra: string;
+          p_detalle: Json;
+          p_revision: number;
+        };
+        Returns: Json;
+      };
+      registrar_respuesta_sa_correo: {
+        Args: {
+          p_actor: Json;
+          p_aprobador: string;
+          p_compra: string;
+          p_nota: string;
+          p_respuesta: string;
+          p_respuesta_at: string;
+          p_revision: number;
+        };
+        Returns: Json;
       };
       compras_migrar_etapas: {
         Args: Record<PropertyKey, never>;

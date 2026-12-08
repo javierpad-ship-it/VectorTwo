@@ -260,7 +260,9 @@ export type AprobadorConPerfilDb = { paso: string; perfil_id: string; nombre: st
 export async function leerAprobadores(db: Db): Promise<Resultado<AprobadorConPerfilDb[]>> {
   const filasA = await leerTodo<Pick<Tables<"compra_aprobadores">, "id" | "paso" | "perfil_id">>((d, h) => db.from("compra_aprobadores").select("id, paso, perfil_id").order("paso").order("id").range(d, h));
   if (filasA.error) return { data: [], error: filasA.error };
-  const ids = [...new Set(filasA.data.map((a) => a.perfil_id))];
+  // Las designaciones de perfil. Los aprobadores SA externos (`perfil_id` nulo, agregado §12 de la 0054) se leerán aparte (backend §12).
+  const designaciones = filasA.data.filter((a): a is typeof a & { perfil_id: string } => a.perfil_id !== null);
+  const ids = [...new Set(designaciones.map((a) => a.perfil_id))];
   const perfiles = new Map<string, Pick<Tables<"perfiles">, "id" | "nombre" | "email" | "activo" | "rol">>();
   for (const tanda of enTandas(ids, TANDA_IN)) {
     const r = await db.from("perfiles").select("id, nombre, email, activo, rol").in("id", tanda);
@@ -268,7 +270,7 @@ export async function leerAprobadores(db: Db): Promise<Resultado<AprobadorConPer
     for (const p of r.data ?? []) perfiles.set(p.id, p);
   }
   const salida: AprobadorConPerfilDb[] = [];
-  for (const a of filasA.data) {
+  for (const a of designaciones) {
     const p = perfiles.get(a.perfil_id);
     // Sin perfil (no debería: la FK borra la designación en cascada) no hay a quién mostrar ni quién apruebe.
     if (p) salida.push({ paso: a.paso, perfil_id: a.perfil_id, nombre: p.nombre, email: p.email, activo: p.activo, rol: p.rol });

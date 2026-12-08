@@ -17,7 +17,13 @@
 --   * `importar_compra` (R-26: datos_invalidos, alta_sin_borrador, solo_admin, motivo_requerido, carga inicial sin aprobación,
 --     compra_con_oc, compra_en_aprobacion);
 --   * `reprogramar_compra_suelta` en modo `previa_oc` (R-28);
---   * `compra_foto` con la etapa (R-27) y el historial inmutable (R-12), incluida la cascada `set null` al borrar un usuario.
+--   * `compra_foto` con la etapa (R-27) y el historial inmutable (R-12), incluida la cascada `set null` al borrar un usuario;
+--   * AGREGADO §12 (SA por correo, desvío (h) de la migración): estructura nueva (columnas, checks, único parcial, trigger ET002, una sola
+--     firma de `compra_registrar_etapa`), la POSCONDICIÓN literal (pasa, y falla si se rompe un privilegio, aparece la firma vieja o hay un
+--     externo fuera de SA), R-30 (designar externos), R-31, `registrar_envio_correo_sa` (R-35, R-40, R-41: canales, resultados, permisos,
+--     el automático por un comprador que aprobó JPA, sin correos ni cuerpo en el evento, sin tocar la compra) y
+--     `registrar_respuesta_sa_correo` (R-36 a R-38 y los casos borde: otra revisión, fecha futura o anterior a JPA o al envío, ronda
+--     anterior, concurrencia, externo quitado o desactivado, externo con cuenta).
 --
 -- CÓMO CORRERLO (solo en una base LOCAL de pruebas, nunca contra un proyecto Supabase), DESDE LA RAÍZ DEL REPO (el humo incluye la
 -- migración con `\i` y lee su precondición con `sed`):
@@ -29,10 +35,11 @@
 -- Al final imprime la lista de comprobaciones (`ok = t`) y el resumen `comprobaciones | fallos | sin_resultado` (esperado: fallos = 0).
 -- Todo va dentro de UNA transacción que termina en `rollback`. Datos inventados: proveedores «Proveedor Norte H54» y «Taller Lima Centro
 -- H54»; comprador C1 y C2, planner P, gerente de compras G, admin A; aprobador JPA J1, aprobador SA S1 (ambos compradores), D (planner,
--- designado en los dos pasos), X (designado JPA, desactivado).
+-- designado en los dos pasos), X (designado JPA, desactivado); SA externo «Samuel H54» (samuel.h54@example.invalid, sin perfil).
 \set ON_ERROR_STOP off
 \pset pager off
 \set precondicion `sed -n '/^-- PRECONDICION-INICIO$/,/^-- PRECONDICION-FIN$/p' supabase/migrations/0054_etapas_compra.sql | grep -v '^--'`
+\set poscondicion `sed -n '/^-- POSCONDICION-INICIO$/,/^-- POSCONDICION-FIN$/p' supabase/migrations/0054_etapas_compra.sql | grep -v '^--'`
 begin;
 
 -- Sobre una base SIN la 0054, los ayudantes que nombran `compras.etapa` o `compra_etapa_cambios` no se validan al crearlos (se usan
@@ -110,6 +117,34 @@ exception when others then
   return sqlstate || ' ' || sqlerrm;
 end
 $f$;
+
+-- Agregado 12. `sin_efecto(prep, q)`: ejecuta `prep` (puede ser nulo) y la consulta `q` (que devuelve un texto) y DESHACE todo (relanza
+-- un error propio y lo atrapa); devuelve el texto de `q`, o `ERR <sqlstate> <mensaje>` si algo falló. `ejecuta(q)`: corre un bloque y
+-- devuelve 'ok' o el error (para la poscondición).
+create or replace function pg_temp.sin_efecto(prep text, q text) returns text language plpgsql as $f$
+declare v text;
+begin
+  begin
+    if prep is not null then
+      execute prep;
+    end if;
+    execute q into v;
+    raise exception '%', coalesce(v, '<nulo>') using errcode = 'HU055';
+  end;
+exception
+  when sqlstate 'HU055' then
+    return sqlerrm;
+  when others then
+    reset role;
+    return 'ERR ' || sqlstate || ' ' || sqlerrm;
+end $f$;
+create or replace function pg_temp.ejecuta(q text) returns text language plpgsql as $f$
+begin
+  execute q;
+  return 'ok';
+exception when others then
+  return sqlstate || ' ' || sqlerrm;
+end $f$;
 
 -- Llamadas con el rol de la API (service_role). Devuelven el jsonb de la función o { error, msg } si lanzó (y deshacen lo que hizo).
 create or replace function pg_temp.r_cc(p jsonb, a jsonb) returns jsonb language plpgsql as $f$
@@ -388,9 +423,10 @@ insert into r (caso, ok) values
   ('compras: indice compras_etapa_idx y ningun check sobre etapa (catalogo en zod, criterio I9)',
     to_regclass('public.compras_etapa_idx') is not null
     and not exists (select 1 from pg_constraint where conrelid = 'public.compras'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%etapa%')),
-  ('compra_aprobadores: columnas de la convencion, FK cascade a perfiles, unico (paso, perfil_id), indice perfil_id, trigger set_updated_at',
-    (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'compra_aprobadores'
-      and column_name in ('id', 'paso', 'perfil_id', 'activo', 'created_at', 'updated_at')) = 6
+  ('compra_aprobadores: columnas de la convencion mas nombre y email (agregado 12), FK cascade a perfiles, unico (paso, perfil_id), indice perfil_id, trigger set_updated_at',
+    (select array_agg(column_name::text order by column_name::text) from information_schema.columns
+      where table_schema = 'public' and table_name = 'compra_aprobadores')
+      = array['activo', 'created_at', 'email', 'id', 'nombre', 'paso', 'perfil_id', 'updated_at']
     and (select confdeltype = 'c' from pg_constraint where conname = 'compra_aprobadores_perfil_id_fkey')
     and (select indisunique from pg_index where indexrelid = 'public.compra_aprobadores_paso_perfil_uniq'::regclass)
     and to_regclass('public.compra_aprobadores_perfil_id_idx') is not null
@@ -398,8 +434,8 @@ insert into r (caso, ok) values
   ('compra_etapa_cambios: columnas de la ficha, sin activo ni updated_at; FK compra restrict, evento restrict, perfil set null; checks de motivo y nombre',
     (select array_agg(column_name::text order by column_name::text) from information_schema.columns
       where table_schema = 'public' and table_name = 'compra_etapa_cambios')
-      = array['accion', 'compra_evento_id', 'compra_id', 'created_at', 'desde', 'en_sustitucion', 'hacia', 'id', 'motivo', 'perfil_id',
-              'revision', 'rol', 'sin_aprobacion', 'usuario_nombre']
+      = array['accion', 'aprobador_nombre', 'compra_evento_id', 'compra_id', 'created_at', 'desde', 'en_sustitucion', 'hacia', 'id', 'motivo',
+              'perfil_id', 'por_correo', 'respuesta_at', 'revision', 'rol', 'sin_aprobacion', 'usuario_nombre']
     and (select confdeltype = 'r' from pg_constraint where conname = 'compra_etapa_cambios_compra_id_fkey')
     and (select confdeltype = 'r' from pg_constraint where conname = 'compra_etapa_cambios_compra_evento_id_fkey')
     and (select confdeltype = 'n' from pg_constraint where conname = 'compra_etapa_cambios_perfil_id_fkey')
@@ -408,6 +444,25 @@ insert into r (caso, ok) values
     and to_regclass('public.compra_etapa_cambios_compra_evento_id_idx') is not null
     and exists (select 1 from pg_constraint where conname = 'compra_etapa_cambios_motivo_len_check')
     and exists (select 1 from pg_constraint where conname = 'compra_etapa_cambios_usuario_nombre_len_check')),
+  ('agregado 12: compra_aprobadores.perfil_id nullable; nombre y email text nullable; checks de modo, nombre y email; unico parcial (paso, email) where email is not null; trigger compra_aprobadores_externo (before insert or update of paso, perfil_id, email)',
+    (select is_nullable = 'YES' from information_schema.columns where table_schema = 'public' and table_name = 'compra_aprobadores' and column_name = 'perfil_id')
+    and (select bool_and(data_type = 'text' and is_nullable = 'YES') from information_schema.columns
+          where table_schema = 'public' and table_name = 'compra_aprobadores' and column_name in ('nombre', 'email'))
+    and (select count(*) from pg_constraint where conrelid = 'public.compra_aprobadores'::regclass and contype = 'c'
+          and conname in ('compra_aprobadores_perfil_o_externo_check', 'compra_aprobadores_nombre_check', 'compra_aprobadores_email_check')) = 3
+    and (select i.indisunique and pg_get_indexdef(i.indexrelid) like '%(paso, email) WHERE (email IS NOT NULL)%'
+           from pg_index i where i.indexrelid = 'public.compra_aprobadores_paso_email_uniq'::regclass)
+    and (select tgenabled = 'O' and pg_get_triggerdef(oid) like '%BEFORE INSERT OR UPDATE OF paso, perfil_id, email ON public.compra_aprobadores FOR EACH ROW%'
+           from pg_trigger where tgrelid = 'public.compra_aprobadores'::regclass and tgname = 'compra_aprobadores_externo')),
+  ('agregado 12: compra_etapa_cambios.por_correo boolean not null default false; aprobador_nombre text (1 a 200); respuesta_at timestamptz; check por_correo',
+    (select data_type = 'boolean' and is_nullable = 'NO' and column_default = 'false' from information_schema.columns
+      where table_schema = 'public' and table_name = 'compra_etapa_cambios' and column_name = 'por_correo')
+    and (select data_type = 'text' and is_nullable = 'YES' from information_schema.columns
+      where table_schema = 'public' and table_name = 'compra_etapa_cambios' and column_name = 'aprobador_nombre')
+    and (select data_type = 'timestamp with time zone' and is_nullable = 'YES' from information_schema.columns
+      where table_schema = 'public' and table_name = 'compra_etapa_cambios' and column_name = 'respuesta_at')
+    and exists (select 1 from pg_constraint where conname = 'compra_etapa_cambios_por_correo_check')
+    and exists (select 1 from pg_constraint where conname = 'compra_etapa_cambios_aprobador_nombre_len_check')),
   ('RLS activo y sin politicas en las dos tablas nuevas',
     (select bool_and(relrowsecurity) from pg_class where oid in ('public.compra_aprobadores'::regclass, 'public.compra_etapa_cambios'::regclass))
     and not exists (select 1 from pg_policies where schemaname = 'public' and tablename in ('compra_aprobadores', 'compra_etapa_cambios'))),
@@ -432,7 +487,10 @@ insert into r (caso, ok) values
 create temp table funcs (f regprocedure primary key);
 insert into funcs values
   ('public.cambiar_etapa_compra(uuid, integer, text, text, boolean, jsonb)'),
-  ('public.compra_registrar_etapa(uuid, uuid, text, text, text, text, boolean, boolean, jsonb)'),
+  ('public.compra_registrar_etapa(uuid, uuid, text, text, text, text, boolean, boolean, jsonb, boolean, text, timestamptz)'),
+  ('public.tg_compra_aprobadores_externo()'),
+  ('public.registrar_envio_correo_sa(uuid, integer, jsonb, jsonb)'),
+  ('public.registrar_respuesta_sa_correo(uuid, integer, text, uuid, timestamptz, text, jsonb)'),
   ('public.compras_migrar_etapas()'),
   ('public.tg_compras_etapa_coherente()'),
   ('public.tg_compra_etapa_cambios_inmutable()'),
@@ -455,13 +513,45 @@ select 'funcion ' || f::text || ': security invoker, search_path vacio, cuerpo s
      from pg_proc p where p.oid = f)
 from funcs;
 insert into r (caso, ok) values
-  ('una sola sobrecarga de cada funcion reemplazada (misma firma: no quedan versiones paralelas)',
+  ('una sola sobrecarga de cada funcion reemplazada (misma firma: no quedan versiones paralelas); compra_registrar_etapa con UNA sola firma, la de doce argumentos (agregado 12)',
     (select count(*) from pg_proc where pronamespace = 'public'::regnamespace
       and proname in ('cambiar_etapa_compra', 'compra_foto', 'cancelar_compra', 'confirmar_compra', 'editar_compra', 'guardar_linea',
-                      'quitar_linea', 'crear_compra', 'importar_compra', 'reprogramar_compra_suelta')) = 10),
+                      'quitar_linea', 'crear_compra', 'importar_compra', 'reprogramar_compra_suelta', 'compra_registrar_etapa',
+                      'registrar_envio_correo_sa', 'registrar_respuesta_sa_correo', 'tg_compra_aprobadores_externo')) = 14
+    and (select pronargs = 12 and pronargdefaults = 3 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'compra_registrar_etapa')),
   ('anon y authenticated no ejecutan cambiar_etapa_compra (42501)',
     pg_temp.estado($q$select public.cambiar_etapa_compra(gen_random_uuid(), 0, 'proponer', null, false, '{}')$q$, 'anon') = '42501'
-    and pg_temp.estado($q$select public.cambiar_etapa_compra(gen_random_uuid(), 0, 'proponer', null, false, '{}')$q$, 'authenticated') = '42501');
+    and pg_temp.estado($q$select public.cambiar_etapa_compra(gen_random_uuid(), 0, 'proponer', null, false, '{}')$q$, 'authenticated') = '42501'),
+  ('agregado 12: anon y authenticated no ejecutan registrar_envio_correo_sa ni registrar_respuesta_sa_correo (42501)',
+    pg_temp.estado($q$select public.registrar_envio_correo_sa(gen_random_uuid(), 0, '{}', '{}')$q$, 'anon') = '42501'
+    and pg_temp.estado($q$select public.registrar_envio_correo_sa(gen_random_uuid(), 0, '{}', '{}')$q$, 'authenticated') = '42501'
+    and pg_temp.estado($q$select public.registrar_respuesta_sa_correo(gen_random_uuid(), 0, 'aprobar', gen_random_uuid(), now(), 'x', '{}')$q$, 'anon') = '42501'
+    and pg_temp.estado($q$select public.registrar_respuesta_sa_correo(gen_random_uuid(), 0, 'aprobar', gen_random_uuid(), now(), 'x', '{}')$q$, 'authenticated') = '42501');
+
+-- Agregado 12: la poscondición (bloque literal de la migración, entre POSCONDICION-INICIO y POSCONDICION-FIN) pasa con la base como queda y
+-- FALLA si se rompe un privilegio de función o de tabla, si aparece una segunda firma de compra_registrar_etapa o si hay un externo fuera
+-- del paso sa. Cada intento se hace y se deshace dentro de pg_temp.sin_efecto.
+insert into r (caso, ok) values
+  ('poscondicion (bloque literal): pasa con la base recien migrada',
+    pg_temp.sin_efecto(null, format('select pg_temp.ejecuta(%L)', :'poscondicion')) = 'ok'),
+  ('poscondicion: falla si authenticated puede ejecutar registrar_respuesta_sa_correo, o public registrar_envio_correo_sa (privilegios de execute)',
+    pg_temp.sin_efecto('grant execute on function public.registrar_respuesta_sa_correo(uuid, integer, text, uuid, timestamptz, text, jsonb) to authenticated',
+                       format('select pg_temp.ejecuta(%L)', :'poscondicion')) like '%privilegios de execute incorrectos en public.registrar_respuesta_sa_correo%'
+    and pg_temp.sin_efecto('grant execute on function public.registrar_envio_correo_sa(uuid, integer, jsonb, jsonb) to public',
+                       format('select pg_temp.ejecuta(%L)', :'poscondicion')) like '%privilegios de execute incorrectos en public.registrar_envio_correo_sa%'),
+  ('poscondicion: falla si anon recibe select en compra_aprobadores o service_role update en compra_etapa_cambios (privilegios de tabla)',
+    pg_temp.sin_efecto('grant select on public.compra_aprobadores to anon', format('select pg_temp.ejecuta(%L)', :'poscondicion'))
+      like '%privilegios de tabla incorrectos%'
+    and pg_temp.sin_efecto('grant update on public.compra_etapa_cambios to service_role', format('select pg_temp.ejecuta(%L)', :'poscondicion'))
+      like '%privilegios de tabla incorrectos%'),
+  ('poscondicion: falla si queda la firma vieja de nueve argumentos de compra_registrar_etapa junto a la nueva',
+    pg_temp.sin_efecto('create function public.compra_registrar_etapa(uuid, uuid, text, text, text, text, boolean, boolean, jsonb) returns uuid language sql as $b$ select null::uuid $b$',
+                       format('select pg_temp.ejecuta(%L)', :'poscondicion')) like '%compra_registrar_etapa debe tener una sola firma%'),
+  ('poscondicion: falla si hay un aprobador externo fuera del paso sa (trigger apagado para sembrarlo)',
+    pg_temp.sin_efecto('alter table public.compra_aprobadores disable trigger compra_aprobadores_externo; '
+                       || 'insert into public.compra_aprobadores (paso, nombre, email) values (''jpa'', ''Externo JPA'', ''externo.jpa@example.invalid''); '
+                       || 'alter table public.compra_aprobadores enable trigger compra_aprobadores_externo',
+                       format('select pg_temp.ejecuta(%L)', :'poscondicion')) like '%aprobador(es) externo(s) fuera del paso sa%');
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 3. Backfill (R-16)
@@ -1079,6 +1169,397 @@ insert into r (caso, ok) values
   ('R-28: modo previa_oc con una compra con OC emitida -> no_previa_oc', pg_temp.mot('rp_oc') = 'no_previa_oc');
 
 -- ---------------------------------------------------------------------------------------------------------------------
+-- 12b. Agregado §12: aprobación de SA por correo (R-30, R-31, R-35 a R-38, R-40 y R-41 en lo que es de base, y los casos borde)
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Todo el humo corre en UNA transacción: now() es el mismo en cada llamada, así que etapa_desde, el created_at de los envíos y el de las
+-- aprobaciones coinciden. Los casos que necesitan tiempos distintos (la ronda empezó antes que el envío, o un envío de una ronda anterior)
+-- mueven etapa_desde o siembran un evento con created_at en el pasado, como fixture y directamente como dueño.
+-- Externo: «Samuel H54» (samuel.h54@example.invalid), SA sin perfil.
+create or replace function pg_temp.r_env(c uuid, det jsonb, a jsonb, rev integer default null) returns jsonb language plpgsql as $f$
+declare v jsonb;
+begin
+  set local role service_role;
+  v := public.registrar_envio_correo_sa(c, coalesce(rev, (select revision from public.compras where id = c)), det, a);
+  reset role;
+  return v;
+exception when others then
+  reset role;
+  return jsonb_build_object('error', sqlstate, 'msg', sqlerrm);
+end $f$;
+create or replace function pg_temp.r_rsa(c uuid, resp text, apr uuid, cuando timestamptz, nota text, a jsonb, rev integer default null)
+returns jsonb language plpgsql as $f$
+declare v jsonb;
+begin
+  set local role service_role;
+  v := public.registrar_respuesta_sa_correo(c, coalesce(rev, (select revision from public.compras where id = c)), resp, apr, cuando, nota, a);
+  reset role;
+  return v;
+exception when others then
+  reset role;
+  return jsonb_build_object('error', sqlstate, 'msg', sqlerrm);
+end $f$;
+-- Detalle de envío típico: para Samuel, copia al comprador C1 y al aprobador J1; `mensaje_id` si enviado, `error` si fallido; `extra` pisa.
+create or replace function pg_temp.det(canal text, resultado text, extra jsonb default '{}'::jsonb) returns jsonb language sql as $f$
+  select jsonb_build_object('canal', canal, 'resultado', resultado, 'formato', 'SA-1', 'para', jsonb_build_array('Samuel H54'),
+                            'cc', jsonb_build_array('Humo 54 C1', 'Humo 54 J1'))
+         || case resultado when 'enviado' then '{"mensaje_id": "re_h54_0001"}'::jsonb
+                           when 'fallido' then '{"error": {"codigo": "tiempo_agotado"}}'::jsonb
+                           else '{}'::jsonb end
+         || extra $f$;
+create or replace function pg_temp.ev(n text) returns public.compra_eventos language sql as $f$
+  select * from public.compra_eventos where id = (pg_temp.rk(n) ->> 'evento_id')::uuid $f$;
+create or replace function pg_temp.ahora_min() returns timestamptz language sql stable as $f$ select date_trunc('minute', now()) $f$;
+create or replace function pg_temp.lima(t timestamptz) returns text language sql stable as $f$
+  select to_char(t at time zone 'America/Lima', 'DD/MM/YYYY HH24:MI') $f$;
+create or replace function pg_temp.fila_ec(c uuid) returns text language sql as $f$
+  select x.xmin::text || '|' || (to_jsonb(x) - 'xmin')::text from (select xmin, * from public.compras where id = c) x $f$;
+create or replace function pg_temp.ins_ec(por boolean, nombre text, cuando timestamptz, motivo text, sust boolean) returns text language sql as $f$
+  select pg_temp.mensaje(format(
+    'insert into public.compra_etapa_cambios (compra_id, accion, desde, hacia, revision, usuario_nombre, rol, por_correo, aprobador_nombre, respuesta_at, motivo, en_sustitucion) '
+    || 'values (%L, ''aprobar_sa'', ''aprobacion_jpa'', ''aprobacion_sa'', 0, ''Humo'', ''planner'', %L, %L, %L, %L, %L)',
+    pg_temp.kk('K1'), por, nombre, cuando, motivo, sust)) $f$;
+
+-- R-30: designar externos (la base: modo, formato, único, solo SA, correo de ningún usuario).
+insert into public.compra_aprobadores (paso, nombre, email) values ('sa', 'Samuel H54', 'samuel.h54@example.invalid');
+insert into k select 'SAM', id from public.compra_aprobadores where email = 'samuel.h54@example.invalid';
+insert into k select 'S1A', id from public.compra_aprobadores where paso = 'sa' and perfil_id = pg_temp.id(7);
+insert into k select 'J1A', id from public.compra_aprobadores where paso = 'jpa' and perfil_id = pg_temp.id(6);
+insert into r (caso, ok) values
+  ('R-30: un SA externo (sin perfil, con nombre y correo en minusculas) entra; un segundo externo en el mismo paso tambien (varios SA externos)',
+    pg_temp.kk('SAM') is not null
+    and pg_temp.sin_efecto($q$insert into public.compra_aprobadores (paso, nombre, email) values ('sa', 'Suplente H54', 'suplente.h54@example.invalid')$q$,
+                           $q$select count(*)::text from public.compra_aprobadores where paso = 'sa' and perfil_id is null$q$) = '2'),
+  ('R-30: un externo en el paso jpa -> ET002 externo_solo_sa (insert y update, tambien con service_role)',
+    pg_temp.mensaje($q$insert into public.compra_aprobadores (paso, nombre, email) values ('jpa', 'Otro H54', 'otro.h54@example.invalid')$q$, 'service_role')
+      = 'ET002 externo_solo_sa'
+    and pg_temp.mensaje($q$update public.compra_aprobadores set paso = 'jpa' where email = 'samuel.h54@example.invalid'$q$, 'service_role')
+      = 'ET002 externo_solo_sa'),
+  ('R-30 / cuatro ojos al designar: el correo de un perfil activo o desactivado -> ET002 email_de_usuario, tambien al cambiarlo por update',
+    pg_temp.mensaje($q$insert into public.compra_aprobadores (paso, nombre, email) values ('sa', 'Planner H54', 'h54-2@example.invalid')$q$, 'service_role')
+      = 'ET002 email_de_usuario'
+    and pg_temp.mensaje($q$insert into public.compra_aprobadores (paso, nombre, email) values ('sa', 'Inactivo H54', 'h54-8@example.invalid')$q$, 'service_role')
+      = 'ET002 email_de_usuario'
+    and pg_temp.mensaje($q$update public.compra_aprobadores set email = 'h54-6@example.invalid' where email = 'samuel.h54@example.invalid'$q$, 'service_role')
+      = 'ET002 email_de_usuario'),
+  ('R-30: el mismo correo dos veces en el paso -> 23505 en compra_aprobadores_paso_email_uniq (el backend: externo_repetido)',
+    pg_temp.mensaje($q$insert into public.compra_aprobadores (paso, nombre, email) values ('sa', 'Samuel Dos', 'samuel.h54@example.invalid')$q$, 'service_role')
+      like '23505 %compra_aprobadores_paso_email_uniq%'),
+  ('R-30: la base rechaza perfil y correo juntos, ni perfil ni correo, nombre sin correo y correo sin nombre (23514 perfil_o_externo)',
+    pg_temp.mensaje($q$insert into public.compra_aprobadores (paso, perfil_id, nombre, email) values ('sa', '00000000-0000-4000-8054-000000000005', 'C2', 'c2.h54@example.invalid')$q$)
+      like '23514 %perfil_o_externo%'
+    and pg_temp.mensaje($q$insert into public.compra_aprobadores (paso) values ('sa')$q$) like '23514 %perfil_o_externo%'
+    and pg_temp.mensaje($q$insert into public.compra_aprobadores (paso, nombre) values ('sa', 'Sin Correo')$q$) like '23514 %perfil_o_externo%'
+    and pg_temp.mensaje($q$insert into public.compra_aprobadores (paso, email) values ('sa', 'sin.nombre@example.invalid')$q$) like '23514 %perfil_o_externo%'),
+  ('R-30: formato: correo con mayusculas, con espacios o sin punto en el dominio, y nombre de 1 caracter o sin recortar -> 23514',
+    pg_temp.mensaje($q$insert into public.compra_aprobadores (paso, nombre, email) values ('sa', 'May H54', 'May.H54@example.invalid')$q$) like '23514 %email_check%'
+    and pg_temp.mensaje($q$insert into public.compra_aprobadores (paso, nombre, email) values ('sa', 'Esp H54', ' esp.h54@example.invalid')$q$) like '23514 %email_check%'
+    and pg_temp.mensaje($q$insert into public.compra_aprobadores (paso, nombre, email) values ('sa', 'Dom H54', 'dom@h54')$q$) like '23514 %email_check%'
+    and pg_temp.mensaje($q$insert into public.compra_aprobadores (paso, nombre, email) values ('sa', 'X', 'x.h54@example.invalid')$q$) like '23514 %nombre_check%'
+    and pg_temp.mensaje($q$insert into public.compra_aprobadores (paso, nombre, email) values ('sa', ' Xy H54', 'xy.h54@example.invalid')$q$) like '23514 %nombre_check%'),
+  ('R-30 (para el backend): borrar las designaciones de PERFIL del paso con el filtro perfil_id is not null deja al externo; el delete de reemplazarAprobadores sin ese filtro (perfil_ids = []) lo borraria',
+    pg_temp.sin_efecto($q$delete from public.compra_aprobadores where paso = 'sa' and perfil_id is not null$q$,
+                       $q$select count(*)::text from public.compra_aprobadores where paso = 'sa' and perfil_id is null$q$) = '1'
+    and pg_temp.sin_efecto($q$delete from public.compra_aprobadores where paso = 'sa'$q$,
+                       $q$select count(*)::text from public.compra_aprobadores where paso = 'sa' and perfil_id is null$q$) = '0');
+
+-- R-31: el externo no cuenta como designado en cambiar_etapa_compra.
+insert into k values ('E0', pg_temp.mk(4, 'aprobacion_jpa'));
+insert into r (caso, ok) values
+  ('R-31: con un SA externo designado, aprobar_sa sigue siendo de un PERFIL designado: el planner no designado -> no_es_aprobador; S1 si',
+    pg_temp.r_ce(pg_temp.kk('E0'), 'aprobar_sa', pg_temp.act(2)) ->> 'motivo' = 'no_es_aprobador'
+    and (pg_temp.r_ce(pg_temp.kk('E0'), 'aprobar_sa', pg_temp.act(7)) ->> 'ok')::boolean);
+
+-- R-35, R-40, R-41: registrar envíos. E1 (de C1) propuesta y aprobada como JPA por J1 (comprador designado).
+insert into k values ('E1', pg_temp.mk(4, 'propuesta'));
+insert into res values ('e1_jpa', pg_temp.r_ce(pg_temp.kk('E1'), 'aprobar_jpa', pg_temp.act(6)));
+insert into snap values
+  ('e1_rev', pg_temp.crev(pg_temp.kk('E1'))::text),
+  ('e1_fila', pg_temp.fila_ec(pg_temp.kk('E1'))),
+  ('e1_nec', pg_temp.nec(pg_temp.kk('E1'))::text);
+insert into res values
+  ('env_auto', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado',
+     jsonb_build_object('cuerpo', 'Hola Samuel: responde OK', 'para_email', jsonb_build_array('samuel.h54@example.invalid'), 'lineas', 1,
+                        'total', jsonb_build_object('unidades', 100, 'costo', 1000, 'moneda', 'PEN', 'otro', 1), 'huella', repeat('ab', 32))),
+     pg_temp.act(6))),
+  ('env_auto_p', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado'), pg_temp.act(2))),
+  ('env_auto_rev', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado'), pg_temp.act(6), pg_temp.sn('e1_rev')::integer - 1)),
+  ('env_fallo', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'fallido',
+     '{"error": {"codigo": "tiempo_agotado", "detalle": "timeout enviando a samuel.h54@example.invalid (10 s)"}, "mensaje_id": "re_no"}'), pg_temp.act(6))),
+  ('env_sin_error', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'fallido', '{"error": null}'), pg_temp.act(6))),
+  ('env_error_malo', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'fallido', '{"error": {"codigo": "Tiempo Agotado"}}'), pg_temp.act(6))),
+  ('env_sin_msgid', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado', '{"mensaje_id": null}'), pg_temp.act(6))),
+  ('env_para_correo', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado', '{"para": ["samuel.h54@example.invalid"]}'), pg_temp.act(6))),
+  ('env_cc_correo', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado', '{"cc": ["Humo <h54-4@example.invalid>"]}'), pg_temp.act(6))),
+  ('env_para_vacio', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado', '{"para": []}'), pg_temp.act(6))),
+  ('env_para_texto', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado', '{"para": "Samuel H54"}'), pg_temp.act(6))),
+  ('env_cc_objeto', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado', '{"cc": {"nombre": "C1"}}'), pg_temp.act(6))),
+  ('env_para_num', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado', '{"para": [7]}'), pg_temp.act(6))),
+  ('env_lineas_dec', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado', '{"lineas": 2.5}'), pg_temp.act(6))),
+  ('env_canal_malo', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('enlace', 'enviado'), pg_temp.act(6))),
+  ('env_mailto_env', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('mailto', 'enviado'), pg_temp.act(2))),
+  ('env_auto_decl', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'declarado'), pg_temp.act(6))),
+  ('env_huella', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado', '{"huella": "xyz"}'), pg_temp.act(6))),
+  ('env_lineas', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado', '{"lineas": -1}'), pg_temp.act(6))),
+  ('env_total', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado', '{"total": {"unidades": "cien"}}'), pg_temp.act(6))),
+  ('env_formato', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado', '{"formato": null}'), pg_temp.act(6))),
+  ('env_detalle_null', pg_temp.r_env(pg_temp.kk('E1'), null, pg_temp.act(6))),
+  ('env_no_compra', pg_temp.r_env(gen_random_uuid(), pg_temp.det('mailto', 'declarado'), pg_temp.act(2), 0)),
+  ('env_reenvio_c1', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('reenvio', 'enviado'), pg_temp.act(4))),
+  ('env_reenvio_g', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('reenvio', 'enviado'), pg_temp.act(3))),
+  ('env_reenvio_vieja', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('reenvio', 'fallido'), pg_temp.act(2), pg_temp.sn('e1_rev')::integer - 1)),
+  ('env_reenvio_futura', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('reenvio', 'enviado'), pg_temp.act(2), pg_temp.sn('e1_rev')::integer + 1)),
+  ('env_mailto_p', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('mailto', 'declarado'), pg_temp.act(2))),
+  ('env_copiar_a', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('copiar', 'declarado', '{"cc": []}'), pg_temp.act(1))),
+  ('env_mailto_vieja', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('mailto', 'declarado'), pg_temp.act(2), pg_temp.sn('e1_rev')::integer - 1)),
+  ('env_mailto_c1', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('mailto', 'declarado'), pg_temp.act(4))),
+  ('env_mailto_neg', pg_temp.r_env(pg_temp.mk(4), pg_temp.det('mailto', 'declarado'), pg_temp.act(2))),
+  ('env_copiar_sa', pg_temp.r_env(pg_temp.mk(4, 'aprobacion_sa'), pg_temp.det('copiar', 'declarado'), pg_temp.act(2)));
+insert into r (caso, ok) values
+  ('R-40: el envio automatico lo registra quien aprobo JPA aunque sea COMPRADOR (J1): ok, con la revision vigente y la enviada',
+    pg_temp.good('env_auto') and (pg_temp.rk('env_auto') ->> 'revision_enviada')::integer = pg_temp.sn('e1_rev')::integer
+    and (pg_temp.rk('env_auto') ->> 'revision')::integer = pg_temp.sn('e1_rev')::integer
+    and pg_temp.rk('env_auto') ->> 'canal' = 'automatico' and pg_temp.rk('env_auto') ->> 'resultado' = 'enviado'),
+  ('R-40: evento enviar_sa_correo: antes nulo, quien y resumen «Correo a SA enviado al aprobar JPA: a …, copia a … y … · rev. N»',
+    (select e.accion = 'enviar_sa_correo' and e.antes is null and e.perfil_id = pg_temp.id(6) and e.usuario_nombre = 'Humo 54 6' and e.motivo is null
+            and e.linea_id is null
+            and e.resumen = 'Correo a SA enviado al aprobar JPA: a Samuel H54, copia a Humo 54 C1 y Humo 54 J1 · rev. ' || pg_temp.sn('e1_rev')
+       from pg_temp.ev('env_auto') e)),
+  ('R-34/R-40: despues lleva SOLO las claves conocidas (cuerpo y para_email descartados), nombres y no correos, total sin claves extra',
+    (select (select array_agg(x order by x) from jsonb_object_keys(e.despues) x)
+              = array['canal', 'cc', 'formato', 'huella', 'lineas', 'mensaje_id', 'para', 'resultado', 'revision', 'total']
+            and e.despues -> 'para' = '["Samuel H54"]'::jsonb and e.despues -> 'cc' = '["Humo 54 C1", "Humo 54 J1"]'::jsonb
+            and e.despues -> 'total' = '{"unidades": 100, "costo": 1000, "moneda": "PEN"}'::jsonb
+            and e.despues ->> 'mensaje_id' = 're_h54_0001' and e.despues ->> 'formato' = 'SA-1' and (e.despues ->> 'revision')::integer = pg_temp.sn('e1_rev')::integer
+            and e.despues::text not like '%@%' and e.despues::text not like '%Hola Samuel%'
+       from pg_temp.ev('env_auto') e)),
+  ('R-40: automatico de quien no hizo la ultima aprobar_jpa (el planner) o con otra revision que la de esa aprobacion -> sin_permiso',
+    pg_temp.mot('env_auto_p') = 'sin_permiso' and pg_temp.mot('env_auto_rev') = 'sin_permiso'),
+  ('R-40: fallido: guarda el codigo y el detalle con el correo TACHADO, sin mensaje_id; resumen «Correo a SA NO enviado (tiempo agotado): usa Reenviar a SA · rev. N»',
+    pg_temp.good('env_fallo')
+    and (select e.despues -> 'error' = '{"codigo": "tiempo_agotado", "detalle": "timeout enviando a [correo] (10 s)"}'::jsonb
+            and not e.despues ? 'mensaje_id' and e.despues::text not like '%@%'
+            and e.resumen = 'Correo a SA NO enviado (tiempo agotado): usa Reenviar a SA · rev. ' || pg_temp.sn('e1_rev')
+       from pg_temp.ev('env_fallo') e)),
+  ('datos_invalidos: fallido sin error o con codigo fuera de formato, enviado sin mensaje_id, para o cc con un correo, para vacio, canal fuera de catalogo, resultado que no corresponde al canal, huella, lineas, total o formato mal formados, para o cc que no son listas de textos, detalle nulo (nunca un error de SQL)',
+    pg_temp.mot('env_sin_error') = 'datos_invalidos' and pg_temp.mot('env_error_malo') = 'datos_invalidos'
+    and pg_temp.mot('env_sin_msgid') = 'datos_invalidos' and pg_temp.mot('env_para_correo') = 'datos_invalidos'
+    and pg_temp.mot('env_cc_correo') = 'datos_invalidos' and pg_temp.mot('env_para_vacio') = 'datos_invalidos'
+    and pg_temp.mot('env_canal_malo') = 'datos_invalidos' and pg_temp.mot('env_mailto_env') = 'datos_invalidos'
+    and pg_temp.mot('env_auto_decl') = 'datos_invalidos' and pg_temp.mot('env_huella') = 'datos_invalidos'
+    and pg_temp.mot('env_lineas') = 'datos_invalidos' and pg_temp.mot('env_total') = 'datos_invalidos'
+    and pg_temp.mot('env_formato') = 'datos_invalidos' and pg_temp.mot('env_detalle_null') = 'datos_invalidos'
+    and pg_temp.mot('env_para_texto') = 'datos_invalidos' and pg_temp.mot('env_cc_objeto') = 'datos_invalidos'
+    and pg_temp.mot('env_para_num') = 'datos_invalidos' and pg_temp.mot('env_lineas_dec') = 'datos_invalidos'),
+  ('envio sobre una compra inexistente -> no_encontrada',
+    pg_temp.mot('env_no_compra') = 'no_encontrada'),
+  ('R-41: reenvio: el comprador -> sin_permiso; el gerente G -> ok, resumen «Correo a SA reenviado por …: a …, copia a … · rev. N»',
+    pg_temp.mot('env_reenvio_c1') = 'sin_permiso' and pg_temp.good('env_reenvio_g')
+    and (pg_temp.ev('env_reenvio_g')).resumen = 'Correo a SA reenviado por Humo 54 3: a Samuel H54, copia a Humo 54 C1 y Humo 54 J1 · rev. ' || pg_temp.sn('e1_rev')),
+  ('R-41: un reenvio es un hecho ya ocurrido: con una revision anterior se registra tal cual (revision enviada = la anterior); con una revision que no existio -> datos_invalidos',
+    pg_temp.good('env_reenvio_vieja') and ((pg_temp.ev('env_reenvio_vieja')).despues ->> 'revision')::integer = pg_temp.sn('e1_rev')::integer - 1
+    and (pg_temp.ev('env_reenvio_vieja')).resumen = 'Correo a SA NO reenviado por Humo 54 2 (tiempo agotado): usa Reenviar a SA o tu correo · rev. ' || (pg_temp.sn('e1_rev')::integer - 1)
+    and pg_temp.mot('env_reenvio_futura') = 'datos_invalidos'),
+  ('R-35: declarados mailto (planner) y copiar (admin, sin cc): ok, resultado declarado, resumen «… desde su correo (declarado) · rev. N»',
+    pg_temp.good('env_mailto_p') and pg_temp.good('env_copiar_a')
+    and (pg_temp.ev('env_mailto_p')).resumen = 'Correo a SA enviado por Humo 54 2 desde su correo (declarado) · rev. ' || pg_temp.sn('e1_rev')
+    and (pg_temp.ev('env_copiar_a')).resumen like 'Correo a SA enviado por Humo 54 1 desde su correo, con el texto copiado de Vector2 (declarado) · rev. %'
+    and (pg_temp.ev('env_copiar_a')).despues ->> 'resultado' = 'declarado' and (pg_temp.ev('env_copiar_a')).despues -> 'cc' = '[]'::jsonb),
+  ('R-35: declarado con una revision vieja -> compra_cambio; por el comprador -> sin_permiso; en negociacion o en aprobacion_sa -> no_espera_sa con detalle.etapa',
+    pg_temp.mot('env_mailto_vieja') = 'compra_cambio' and pg_temp.mot('env_mailto_c1') = 'sin_permiso'
+    and pg_temp.mot('env_mailto_neg') = 'no_espera_sa' and pg_temp.rk('env_mailto_neg') -> 'detalle' ->> 'etapa' = 'negociacion'
+    and pg_temp.mot('env_copiar_sa') = 'no_espera_sa' and pg_temp.rk('env_copiar_sa') -> 'detalle' ->> 'etapa' = 'aprobacion_sa'),
+  ('R-35: sin SA externo activo (desactivado o quitado) un declarado -> sin_sa_externo; un reenvio (hecho del servicio) se registra igual',
+    pg_temp.sin_efecto($q$update public.compra_aprobadores set activo = false where perfil_id is null$q$,
+      format('select pg_temp.r_env(%L, pg_temp.det(''mailto'', ''declarado''), pg_temp.act(2)) ->> ''motivo''', pg_temp.kk('E1'))) = 'sin_sa_externo'
+    and pg_temp.sin_efecto($q$delete from public.compra_aprobadores where perfil_id is null$q$,
+      format('select pg_temp.r_env(%L, pg_temp.det(''copiar'', ''declarado''), pg_temp.act(2)) ->> ''motivo''', pg_temp.kk('E1'))) = 'sin_sa_externo'
+    and pg_temp.sin_efecto($q$delete from public.compra_aprobadores where perfil_id is null$q$,
+      format('select pg_temp.r_env(%L, pg_temp.det(''reenvio'', ''enviado''), pg_temp.act(2)) ->> ''ok''', pg_temp.kk('E1'))) = 'true'),
+  ('R-35/R-40: los envios no tocan la compra (ni revision, ni updated_at, ni etapa: misma fila y mismo xmin) ni escriben compra_etapa_cambios; un evento por intento registrado',
+    pg_temp.fila_ec(pg_temp.kk('E1')) = pg_temp.sn('e1_fila') and pg_temp.nec(pg_temp.kk('E1'))::text = pg_temp.sn('e1_nec')
+    and pg_temp.nev(pg_temp.kk('E1'), 'enviar_sa_correo') = 6),
+  ('B1: ningun evento de E1 lleva un correo (despues, resumen ni motivo)',
+    not exists (select 1 from public.compra_eventos e where e.compra_id = pg_temp.kk('E1')
+                 and (coalesce(e.despues::text, '') || coalesce(e.resumen, '') || coalesce(e.motivo, '')) like '%@%'));
+
+-- R-36 a R-38: registrar la respuesta de SA por correo en E1 (aprobacion_jpa, con envíos correctos de la ronda).
+insert into res values
+  ('rsa_c1', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', pg_temp.act(4))),
+  ('rsa_j1', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', pg_temp.act(6))),
+  ('rsa_s1', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', pg_temp.act(7))),
+  ('rsa_x', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', pg_temp.act(8))),
+  ('rsa_anon', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', '{"nombre": "anonimo"}')),
+  ('rsa_resp', pg_temp.r_rsa(pg_temp.kk('E1'), 'ok', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', pg_temp.act(2))),
+  ('rsa_sin_apr', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', null, pg_temp.ahora_min(), 'OK', pg_temp.act(2))),
+  ('rsa_sin_fecha', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('SAM'), null, 'OK', pg_temp.act(2))),
+  ('rsa_no_compra', pg_temp.r_rsa(gen_random_uuid(), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', pg_temp.act(2), 0)),
+  ('rsa_rev', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', pg_temp.act(2), pg_temp.sn('e1_rev')::integer - 1)),
+  ('rsa_perfil_sa', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('S1A'), pg_temp.ahora_min(), 'OK', pg_temp.act(2))),
+  ('rsa_perfil_jpa', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('J1A'), pg_temp.ahora_min(), 'OK', pg_temp.act(2))),
+  ('rsa_apr_x', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', gen_random_uuid(), pg_temp.ahora_min(), 'OK', pg_temp.act(2))),
+  ('rsa_nota_null', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), null, pg_temp.act(2))),
+  ('rsa_nota_blanca', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), '   ', pg_temp.act(2))),
+  ('rsa_nota_larga', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), repeat('n', 301), pg_temp.act(2))),
+  ('rsa_futura', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('SAM'), now() + interval '10 minutes', 'OK', pg_temp.act(2))),
+  ('rsa_antes_jpa', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('SAM'), now() - interval '1 day', 'OK', pg_temp.act(2))),
+  ('rsa_prop', pg_temp.r_rsa(pg_temp.mk(4, 'propuesta'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', pg_temp.act(2)));
+insert into r (caso, ok) values
+  ('R-36: el comprador NUNCA registra la respuesta de SA (creador C1, aprobador JPA J1, SA designado S1, desactivado X): sin_permiso; actor sin perfil tambien',
+    pg_temp.mot('rsa_c1') = 'sin_permiso' and pg_temp.mot('rsa_j1') = 'sin_permiso' and pg_temp.mot('rsa_s1') = 'sin_permiso'
+    and pg_temp.mot('rsa_x') = 'sin_permiso' and pg_temp.mot('rsa_anon') = 'sin_permiso'),
+  ('R-36: un gestor desactivado (planner P) -> sin_permiso',
+    pg_temp.sin_efecto(format('update public.perfiles set activo = false where id = %L', pg_temp.id(2)),
+      format('select pg_temp.r_rsa(%L, ''aprobar'', %L, pg_temp.ahora_min(), ''OK'', pg_temp.act(2)) ->> ''motivo''', pg_temp.kk('E1'), pg_temp.kk('SAM')))
+      = 'sin_permiso'),
+  ('respuesta fuera de catalogo, sin aprobador o sin fecha -> datos_invalidos; compra inexistente -> no_encontrada',
+    pg_temp.mot('rsa_resp') = 'datos_invalidos' and pg_temp.mot('rsa_sin_apr') = 'datos_invalidos' and pg_temp.mot('rsa_sin_fecha') = 'datos_invalidos'
+    and pg_temp.mot('rsa_no_compra') = 'no_encontrada'),
+  ('caso borde: otra revision que la vigente -> compra_cambio',
+    pg_temp.mot('rsa_rev') = 'compra_cambio'),
+  ('R-36: no_es_aprobador si el aprobador es una designacion de PERFIL (SA o JPA) o no existe',
+    pg_temp.mot('rsa_perfil_sa') = 'no_es_aprobador' and pg_temp.mot('rsa_perfil_jpa') = 'no_es_aprobador' and pg_temp.mot('rsa_apr_x') = 'no_es_aprobador'),
+  ('caso borde: un externo quitado -> no_es_aprobador; desactivado -> aprobador_inactivo',
+    pg_temp.sin_efecto(format('delete from public.compra_aprobadores where id = %L', pg_temp.kk('SAM')),
+      format('select pg_temp.r_rsa(%L, ''aprobar'', %L, pg_temp.ahora_min(), ''OK'', pg_temp.act(2)) ->> ''motivo''', pg_temp.kk('E1'), pg_temp.kk('SAM')))
+      = 'no_es_aprobador'
+    and pg_temp.sin_efecto(format('update public.compra_aprobadores set activo = false where id = %L', pg_temp.kk('SAM')),
+      format('select pg_temp.r_rsa(%L, ''aprobar'', %L, pg_temp.ahora_min(), ''OK'', pg_temp.act(2)) ->> ''motivo''', pg_temp.kk('E1'), pg_temp.kk('SAM')))
+      = 'aprobador_inactivo'),
+  ('R-37 cuatro ojos al registrar: si un perfil (aunque desactivado y con otras mayusculas) tiene el correo del externo -> externo_con_cuenta',
+    pg_temp.sin_efecto(format('insert into auth.users (id, email) values (%L, ''samuel.h54@example.invalid''); '
+                              || 'insert into public.perfiles (id, email, nombre, rol, activo) values (%L, ''Samuel.H54@example.invalid'', ''Samuel con cuenta'', ''comprador'', false)',
+                              pg_temp.id(11), pg_temp.id(11)),
+      format('select pg_temp.r_rsa(%L, ''aprobar'', %L, pg_temp.ahora_min(), ''OK'', pg_temp.act(2)) ->> ''motivo''', pg_temp.kk('E1'), pg_temp.kk('SAM')))
+      = 'externo_con_cuenta'),
+  ('R-36: nota nula, en blanco o de mas de 300 -> motivo_requerido',
+    pg_temp.mot('rsa_nota_null') = 'motivo_requerido' and pg_temp.mot('rsa_nota_blanca') = 'motivo_requerido' and pg_temp.mot('rsa_nota_larga') = 'motivo_requerido'),
+  ('caso borde: respuesta_at a mas de 5 min en el futuro -> fecha_respuesta_invalida causa futura con detalle.maximo; a 4 min vale',
+    pg_temp.mot('rsa_futura') = 'fecha_respuesta_invalida' and pg_temp.rk('rsa_futura') -> 'detalle' ->> 'causa' = 'futura'
+    and (pg_temp.rk('rsa_futura') -> 'detalle' ->> 'maximo')::timestamptz = now() + interval '5 minutes'
+    and pg_temp.sin_efecto(null, format('select pg_temp.r_rsa(%L, ''aprobar'', %L, now() + interval ''4 minutes'', ''OK'', pg_temp.act(2)) ->> ''ok''',
+                                        pg_temp.kk('E1'), pg_temp.kk('SAM'))) = 'true'),
+  ('caso borde: respuesta_at anterior a la aprobacion JPA de la ronda -> fecha_respuesta_invalida causa anterior_a_jpa con detalle.minimo (al minuto)',
+    pg_temp.mot('rsa_antes_jpa') = 'fecha_respuesta_invalida' and pg_temp.rk('rsa_antes_jpa') -> 'detalle' ->> 'causa' = 'anterior_a_jpa'
+    and (pg_temp.rk('rsa_antes_jpa') -> 'detalle' ->> 'minimo')::timestamptz = pg_temp.ahora_min()),
+  ('R-36: fuera de aprobacion_jpa (propuesta) -> transicion_invalida con detalle.etapa y detalle.respuesta',
+    pg_temp.mot('rsa_prop') = 'transicion_invalida' and pg_temp.rk('rsa_prop') -> 'detalle' = '{"etapa": "propuesta", "respuesta": "aprobar"}'::jsonb),
+  ('ningun rechazo escribio: E1 sigue en aprobacion_jpa con la misma revision y sin filas por_correo',
+    pg_temp.cet(pg_temp.kk('E1')) = 'aprobacion_jpa' and pg_temp.crev(pg_temp.kk('E1'))::text = pg_temp.sn('e1_rev')
+    and not exists (select 1 from public.compra_etapa_cambios where compra_id = pg_temp.kk('E1') and por_correo));
+
+-- R-38 concurrencia: dos registros con la misma revision. Gana el primero (P aprueba); el segundo (G devuelve) -> compra_cambio.
+insert into res values ('rsa_ok', pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK de Samuel por correo',
+                                                pg_temp.act(2), pg_temp.sn('e1_rev')::integer));
+insert into res values ('rsa_2', pg_temp.r_rsa(pg_temp.kk('E1'), 'devolver', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'Que baje el precio',
+                                               pg_temp.act(3), pg_temp.sn('e1_rev')::integer));
+insert into r (caso, ok) values
+  ('R-36: aprobar por correo (planner P): ok, aprobacion_sa, revision + 1, respuesta con por_correo, aprobador_nombre, respuesta_at y revision_enviada',
+    pg_temp.good('rsa_ok') and pg_temp.cet(pg_temp.kk('E1')) = 'aprobacion_sa'
+    and pg_temp.crev(pg_temp.kk('E1')) = pg_temp.sn('e1_rev')::integer + 1
+    and pg_temp.rk('rsa_ok') ->> 'etapa' = 'aprobacion_sa' and pg_temp.rk('rsa_ok') ->> 'etapa_anterior' = 'aprobacion_jpa'
+    and (pg_temp.rk('rsa_ok') ->> 'por_correo')::boolean and not (pg_temp.rk('rsa_ok') ->> 'en_sustitucion')::boolean
+    and pg_temp.rk('rsa_ok') ->> 'aprobador_nombre' = 'Samuel H54'
+    and (pg_temp.rk('rsa_ok') ->> 'respuesta_at')::timestamptz = pg_temp.ahora_min()
+    and (pg_temp.rk('rsa_ok') ->> 'revision_enviada')::integer = pg_temp.sn('e1_rev')::integer
+    and (pg_temp.rk('rsa_ok') ->> 'revision')::integer = pg_temp.sn('e1_rev')::integer + 1),
+  ('R-36: la fila es aprobar_sa con por_correo, aprobador_nombre del externo, respuesta_at, motivo = la nota, sin sustitucion, y QUIEN REGISTRO en perfil_id, usuario_nombre y rol',
+    (select x.accion = 'aprobar_sa' and x.desde = 'aprobacion_jpa' and x.hacia = 'aprobacion_sa' and x.por_correo
+            and x.aprobador_nombre = 'Samuel H54' and x.respuesta_at = pg_temp.ahora_min() and x.motivo = 'OK de Samuel por correo'
+            and not x.en_sustitucion and not x.sin_aprobacion and x.perfil_id = pg_temp.id(2) and x.rol = 'planner' and x.usuario_nombre = 'Humo 54 2'
+            and x.revision = pg_temp.crev(pg_temp.kk('E1')) and x.compra_evento_id = (pg_temp.ultev(pg_temp.kk('E1'))).id
+       from pg_temp.ultec(pg_temp.kk('E1')) x)),
+  ('R-36: el evento cambiar_etapa: «Aprobó SA: {externo} (por correo, dd/mm/aaaa hh:mi) · registró: {quien}», motivo = nota, fotos con la etapa',
+    (select e.accion = 'cambiar_etapa' and e.motivo = 'OK de Samuel por correo' and e.perfil_id = pg_temp.id(2)
+            and e.resumen = 'Aprobó SA: Samuel H54 (por correo, ' || pg_temp.lima(pg_temp.ahora_min()) || ') · registró: Humo 54 2'
+            and e.antes ->> 'etapa' = 'aprobacion_jpa' and e.despues ->> 'etapa' = 'aprobacion_sa'
+       from pg_temp.ultev(pg_temp.kk('E1')) e)),
+  ('R-38: dos registros con la misma revision: el segundo -> compra_cambio; una sola fila por_correo',
+    pg_temp.mot('rsa_2') = 'compra_cambio'
+    and (select count(*) from public.compra_etapa_cambios where compra_id = pg_temp.kk('E1') and por_correo) = 1),
+  ('R-36: ya en aprobacion_sa, otro registro -> transicion_invalida; y la OC se emite desde ahi (planner, con OC)',
+    pg_temp.r_rsa(pg_temp.kk('E1'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', pg_temp.act(2)) ->> 'motivo' = 'transicion_invalida'
+    and (pg_temp.r_oc(pg_temp.kk('E1'), 'OC-H54-E1', pg_temp.act(2)) ->> 'ok')::boolean
+    and (pg_temp.r_cf(pg_temp.kk('E1'), pg_temp.act(2)) ->> 'ok')::boolean
+    and pg_temp.cet(pg_temp.kk('E1')) = 'oc_emitida');
+
+-- Caso borde: respuesta anterior al envío. E2: D (planner, designado JPA) aprueba JPA; fixture: la ronda empezó hace 2 horas y el envío
+-- (declarado por D) es de ahora. Además: quien aprobó JPA registra la respuesta de SA sin `mismo_aprobador` (R-37).
+insert into k values ('E2', pg_temp.mk(4, 'propuesta'));
+insert into res values ('e2_jpa', pg_temp.r_ce(pg_temp.kk('E2'), 'aprobar_jpa', pg_temp.act(9)));
+update public.compras set etapa_desde = now() - interval '2 hours' where id = pg_temp.kk('E2');
+insert into res values ('e2_env', pg_temp.r_env(pg_temp.kk('E2'), pg_temp.det('mailto', 'declarado'), pg_temp.act(9)));
+insert into res values
+  ('e2_antes_env', pg_temp.r_rsa(pg_temp.kk('E2'), 'aprobar', pg_temp.kk('SAM'), now() - interval '1 hour', 'OK', pg_temp.act(9))),
+  ('e2_antes_jpa', pg_temp.r_rsa(pg_temp.kk('E2'), 'aprobar', pg_temp.kk('SAM'), now() - interval '3 hours', 'OK', pg_temp.act(9)));
+insert into res values ('e2_ok', pg_temp.r_rsa(pg_temp.kk('E2'), 'aprobar', pg_temp.kk('SAM'), now() - interval '4 minutes', 'OK de Samuel', pg_temp.act(9)));
+insert into r (caso, ok) values
+  ('caso borde: respuesta_at posterior a la aprobacion JPA pero anterior al primer envio correcto de la ronda (menos 5 min) -> fecha_respuesta_invalida causa anterior_al_envio',
+    pg_temp.good('e2_jpa') and pg_temp.good('e2_env')
+    and pg_temp.mot('e2_antes_env') = 'fecha_respuesta_invalida' and pg_temp.rk('e2_antes_env') -> 'detalle' ->> 'causa' = 'anterior_al_envio'
+    and (pg_temp.rk('e2_antes_env') -> 'detalle' ->> 'minimo')::timestamptz = pg_temp.ahora_min() - interval '5 minutes'),
+  ('caso borde: anterior a la aprobacion JPA de la ronda (que empezo hace 2 h) -> causa anterior_a_jpa, minimo = etapa_desde al minuto',
+    pg_temp.rk('e2_antes_jpa') -> 'detalle' ->> 'causa' = 'anterior_a_jpa'
+    and (pg_temp.rk('e2_antes_jpa') -> 'detalle' ->> 'minimo')::timestamptz = date_trunc('minute', now() - interval '2 hours')),
+  ('R-37: dentro de la tolerancia (4 min antes del envio) vale, y quien aprobo JPA (D) registra la aprobacion de SA por correo: ok, sin mismo_aprobador',
+    pg_temp.good('e2_ok') and pg_temp.cet(pg_temp.kk('E2')) = 'aprobacion_sa'
+    and (select x.por_correo and x.perfil_id = pg_temp.id(9) and x.aprobador_nombre = 'Samuel H54' and x.respuesta_at = now() - interval '4 minutes'
+       from pg_temp.ultec(pg_temp.kk('E2')) x));
+
+-- R-37: el admin que aprobó JPA en sustitución no aprueba SA en sustitución (mismo_aprobador), pero sí registra la respuesta de Samuel.
+insert into k values ('E5', pg_temp.mk(4, 'propuesta'));
+insert into res values ('e5_jpa', pg_temp.r_ce(pg_temp.kk('E5'), 'aprobar_jpa', pg_temp.act(1), 'JPA de viaje', true));
+insert into res values ('e5_sust', pg_temp.r_ce(pg_temp.kk('E5'), 'aprobar_sa', pg_temp.act(1), 'SA no responde', true));
+insert into res values ('e5_env', pg_temp.r_env(pg_temp.kk('E5'), pg_temp.det('copiar', 'declarado'), pg_temp.act(1)));
+insert into res values ('e5_ok', pg_temp.r_rsa(pg_temp.kk('E5'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK de Samuel', pg_temp.act(1)));
+insert into r (caso, ok) values
+  ('R-37: el admin que aprobo JPA: SA en sustitucion -> mismo_aprobador; registrar la respuesta del externo -> ok (en_sustitucion false)',
+    pg_temp.good('e5_jpa') and pg_temp.mot('e5_sust') = 'mismo_aprobador' and pg_temp.good('e5_env') and pg_temp.good('e5_ok')
+    and (select x.accion = 'aprobar_sa' and x.por_correo and not x.en_sustitucion and x.perfil_id = pg_temp.id(1) and x.rol = 'admin'
+       from pg_temp.ultec(pg_temp.kk('E5')) x));
+
+-- Caso borde: la ronda manda. E3 en aprobacion_jpa; fixture: la ronda empezó hace 1 hora y hay un envío correcto de una ronda ANTERIOR
+-- (hace 3 días) que ya no cuenta. Sin envíos de la ronda, o solo con uno fallido -> sin_envio_sa. Con un declarado, G devuelve.
+insert into k values ('E3', pg_temp.mk(4, 'aprobacion_jpa'));
+update public.compras set etapa_desde = now() - interval '1 hour' where id = pg_temp.kk('E3');
+insert into public.compra_eventos (compra_id, accion, despues, resumen, created_at)
+  values (pg_temp.kk('E3'), 'enviar_sa_correo', '{"revision": 0, "formato": "SA-1", "canal": "automatico", "resultado": "enviado"}',
+          'Correo a SA enviado (ronda anterior)', now() - interval '3 days');
+insert into res values ('e3_sin', pg_temp.r_rsa(pg_temp.kk('E3'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', pg_temp.act(2)));
+insert into res values ('e3_fallo', pg_temp.r_env(pg_temp.kk('E3'), pg_temp.det('reenvio', 'fallido'), pg_temp.act(2)));
+insert into res values ('e3_sin2', pg_temp.r_rsa(pg_temp.kk('E3'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', pg_temp.act(2)));
+insert into res values ('e3_env', pg_temp.r_env(pg_temp.kk('E3'), pg_temp.det('mailto', 'declarado'), pg_temp.act(3)));
+insert into res values ('e3_dev', pg_temp.r_rsa(pg_temp.kk('E3'), 'devolver', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'Pide bajar el costo unitario', pg_temp.act(3)));
+insert into r (caso, ok) values
+  ('caso borde: sin envio correcto en la ronda vigente (solo uno de una ronda anterior, o uno fallido) -> sin_envio_sa',
+    pg_temp.mot('e3_sin') = 'sin_envio_sa' and pg_temp.good('e3_fallo') and pg_temp.mot('e3_sin2') = 'sin_envio_sa'),
+  ('R-36: devolver por correo (gerente G): negociacion, fila devolver por_correo con la nota; resumen «Devolvió SA: … · registró: …: nota»',
+    pg_temp.good('e3_env') and pg_temp.good('e3_dev') and pg_temp.cet(pg_temp.kk('E3')) = 'negociacion'
+    and (select x.accion = 'devolver' and x.desde = 'aprobacion_jpa' and x.hacia = 'negociacion' and x.por_correo and x.rol = 'gerente_compras'
+            and x.motivo = 'Pide bajar el costo unitario' and x.aprobador_nombre = 'Samuel H54' from pg_temp.ultec(pg_temp.kk('E3')) x)
+    and (pg_temp.ultev(pg_temp.kk('E3'))).resumen
+        = 'Devolvió SA: Samuel H54 (por correo, ' || pg_temp.lima(pg_temp.ahora_min()) || ') · registró: Humo 54 3: Pide bajar el costo unitario'),
+  ('R-39: devuelta, un declarado ya no corresponde (no_espera_sa) y el registro de respuesta tampoco (transicion_invalida)',
+    pg_temp.r_env(pg_temp.kk('E3'), pg_temp.det('mailto', 'declarado'), pg_temp.act(2)) ->> 'motivo' = 'no_espera_sa'
+    and pg_temp.r_rsa(pg_temp.kk('E3'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', pg_temp.act(2)) ->> 'motivo' = 'transicion_invalida');
+
+-- R-38 integridad: el check por_correo de compra_etapa_cambios (inserts directos como dueño).
+insert into r (caso, ok) values
+  ('R-38: la base rechaza una fila por_correo sin aprobador_nombre, sin respuesta_at, sin motivo o en sustitucion (23514 por_correo_check)',
+    pg_temp.ins_ec(true, null, now(), 'nota', false) like '23514 %por_correo_check%'
+    and pg_temp.ins_ec(true, 'Samuel', null, 'nota', false) like '23514 %por_correo_check%'
+    and pg_temp.ins_ec(true, 'Samuel', now(), null, false) like '23514 %por_correo_check%'
+    and pg_temp.ins_ec(true, 'Samuel', now(), 'nota', true) like '23514 %por_correo_check%'),
+  ('R-38: y una fila normal con aprobador_nombre o respuesta_at (23514); la fila por_correo completa si entra',
+    pg_temp.ins_ec(false, 'Samuel', null, null, false) like '23514 %por_correo_check%'
+    and pg_temp.ins_ec(false, null, now(), null, false) like '23514 %por_correo_check%'
+    and pg_temp.sin_efecto(null, format('select pg_temp.ins_ec(true, ''Samuel'', now(), ''nota'', false)')) = 'ok'),
+  ('compra_registrar_etapa con sus nueve argumentos de siempre sigue funcionando (los valores por defecto dejan una fila normal)',
+    pg_temp.sin_efecto(format('select public.compra_registrar_etapa(%L, null, ''proponer'', ''negociacion'', ''propuesta'', null, false, false, %L)',
+                              pg_temp.kk('K1'), pg_temp.act(2)),
+      format('select (not por_correo and aprobador_nombre is null and respuesta_at is null)::text from public.compra_etapa_cambios where compra_id = %L order by created_at desc, ctid desc limit 1',
+             pg_temp.kk('K1'))) = 'true');
+
+-- ---------------------------------------------------------------------------------------------------------------------
 -- 13. Historial inmutable (R-12) y cascada set null
 -- ---------------------------------------------------------------------------------------------------------------------
 insert into r (caso, ok) values
@@ -1113,6 +1594,18 @@ insert into r (caso, ok) values
   ('al final: toda fila del historial que no es migracion apunta a un evento de su misma compra',
     not exists (select 1 from public.compra_etapa_cambios x left join public.compra_eventos e on e.id = x.compra_evento_id
                 where x.accion <> 'migracion' and (e.id is null or e.compra_id <> x.compra_id))),
+  ('agregado 12, al final: toda fila por_correo es aprobar_sa o devolver desde aprobacion_jpa, sin sustitucion, con evento y con el nombre del externo',
+    not exists (select 1 from public.compra_etapa_cambios
+                 where por_correo and (accion not in ('aprobar_sa', 'devolver') or desde <> 'aprobacion_jpa' or en_sustitucion
+                                       or compra_evento_id is null or aprobador_nombre <> 'Samuel H54'))
+    and (select count(*) from public.compra_etapa_cambios where por_correo) = 4),
+  ('agregado 12, al final (B1): ningun evento ni fila del historial lleva el correo del externo; ningun evento enviar_sa_correo lleva un correo',
+    not exists (select 1 from public.compra_eventos e
+                 where (coalesce(e.antes::text, '') || coalesce(e.despues::text, '') || coalesce(e.resumen, '') || coalesce(e.motivo, '')) like '%samuel.h54@%')
+    and not exists (select 1 from public.compra_etapa_cambios x
+                     where (coalesce(x.aprobador_nombre, '') || coalesce(x.motivo, '') || x.usuario_nombre) like '%@%')
+    and not exists (select 1 from public.compra_eventos e where e.accion = 'enviar_sa_correo'
+                     and (coalesce(e.despues::text, '') || coalesce(e.resumen, '')) like '%@%')),
   ('al final: ninguna fila emitir_oc con sin_aprobacion; sin_aprobacion de compras solo en compras con OC emitida',
     not exists (select 1 from public.compra_etapa_cambios where accion = 'emitir_oc' and sin_aprobacion)
     and not exists (select 1 from public.compras where sin_aprobacion and etapa <> 'oc_emitida'));
