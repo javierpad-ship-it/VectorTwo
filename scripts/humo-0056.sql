@@ -193,6 +193,12 @@ insert into r (caso, ok) values
       where c.conrelid = 'public.proyecciones'::regclass and c.conname = 'proyecciones_foto_motivo_check')
     and (select pg_get_constraintdef(c.oid) like '%cambio_de_anio%' from pg_constraint c
       where c.conrelid = 'public.proyeccion_eventos'::regclass and c.conname = 'proyeccion_eventos_tipo_check')),
+  ('D4: pasar_viva bloquea primero las dos proyecciones (for no key update, sin for update) y despues las cuatro hijas (share row exclusive)',
+    (select strpos(p.prosrc, 'order by id for no key update') > 0
+            and strpos(p.prosrc, 'order by id for no key update') < strpos(p.prosrc, 'lock table public.proyeccion_filas')
+            and p.prosrc like '%in share row exclusive mode%'
+            and p.prosrc !~* 'for update'
+       from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'pasar_viva')),
   ('authenticated no puede llamar a pasar_viva ni a registrar_herencia_anio (42501)',
     (select pg_temp.como_rol('authenticated', 'select public.pasar_viva(''{}''::jsonb)')) = '42501'
     and (select pg_temp.como_rol('authenticated', 'select public.registrar_herencia_anio(''{}''::jsonb)')) = '42501');
@@ -549,6 +555,10 @@ insert into r (caso, ok) values
     and (select v @> '{"referencia_saliente_creada": false}' from res where k = 'pase')
     and (select foto_id from proyeccion_fotos_referencia where anio_en_curso = 2026 and periodo = date '2027-01-01' and activo)::text
         = (select v ->> 'referencia_saliente_foto_id' from res where k = 'pase')),
+  ('pase: la foto de referencia (2027, ene-27) lleva la nota «Estado de partida de la Proyección 2027–2028 (cambio de año)»',
+    (select f.nota = 'Estado de partida de la Proyección 2027–2028 (cambio de año)'
+       from proyeccion_fotos_referencia x join proyecciones f on f.id = x.foto_id
+      where x.anio_en_curso = 2027 and x.periodo = date '2027-01-01' and x.activo)),
   ('pase: respuesta completa (viva, foto de cierre, anio 2027, periodo 2027-01-01, herencia, 6 heredadas, repetida false)',
     (select v @> jsonb_build_object('viva_id', pg_temp.id(56402), 'foto_cierre_id', pg_temp.id(56401), 'anio_nuevo', 2027,
                                     'periodo_referencia', '2027-01-01', 'nombre_viva', 'Proyección 2027–2028', 'nombre_foto', 'Cierre 2026–2027',

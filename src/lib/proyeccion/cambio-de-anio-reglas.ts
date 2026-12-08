@@ -17,6 +17,9 @@ export const MENSAJES_CAMBIO_DE_ANIO = {
     "Alguien cambió la proyección viva mientras se abría el año nuevo. No cambió nada: vuelve a intentarlo para que el año nuevo herede también ese cambio.",
   payload_invalido: "No se pudo preparar el cambio de año (faltan datos en la petición interna). No cambió nada: vuelve a intentarlo.",
   poscondicion: "El cambio de año no quedó completo y la base lo deshizo: Compras sigue con la proyección de siempre. Avisa al equipo.",
+  operacion_cruzada: "Otra operación sobre la proyección viva se cruzó con el cambio de año. No cambió nada: vuelve a intentarlo.",
+  en_preparacion_solo_lectura:
+    "Esta es la proyección del año nuevo en preparación: es de solo lectura hasta que abras el año desde la proyección viva («Abrir el año nuevo»). Lo que decidas hoy, decídelo en la viva: el año nuevo lo hereda.",
   confirmacion: "Para abrir el año nuevo marca «Entiendo que Compras pasará a la proyección nueva».",
 } as const;
 
@@ -73,10 +76,14 @@ export function kPrimaDeDatos(datos: { meses_publicados: readonly string[]; ulti
   return mejor;
 }
 
+/** `deadlock_detected` y `lock_not_available`: el pase se cruzó con otra escritura de la viva (D4 de la 0056). Nada cambió. */
+const esCruceDeCandados = (codigoSql: string | undefined): boolean => codigoSql === "40P01" || codigoSql === "55P03";
+
 /**
  * SQLSTATE de `registrar_herencia_anio` (HA001 a HA003, PV005) y de `pasar_viva` (PV001 a PV006) → la respuesta que ve la pantalla. `null` = otro
  * error (lo traduce `traducirErrorDb`). HA002 trae dos casos que se distinguen por el texto: `anio_no_disponible` y `no_es_cambio_de_anio` (la viva
- * dejó de serlo o la nueva ya no es su preparación: otra persona se adelantó).
+ * dejó de serlo o la nueva ya no es su preparación: otra persona se adelantó). 40P01 / 55P03 (un cruce de candados con otra escritura de la viva,
+ * D4) → `409 operacion_cruzada`: la transacción se deshizo entera.
  */
 export function rechazoCambioDeAnio(codigoSql: string | undefined, mensajeSql = ""): RechazoCambioDeAnio | null {
   const M = MENSAJES_CAMBIO_DE_ANIO;
@@ -98,12 +105,33 @@ export function rechazoCambioDeAnio(codigoSql: string | undefined, mensajeSql = 
     case "PV006":
       return { status: 500, codigo: "poscondicion", mensaje: M.poscondicion };
     default:
+      if (esCruceDeCandados(codigoSql)) return { status: 409, codigo: "operacion_cruzada", mensaje: M.operacion_cruzada };
       return null;
   }
 }
 
-/** Los rechazos tras los que vale la pena recalcular la nueva y repetir herencia y pase una vez (la migración: «se repite la herencia»). */
-export const esReintentable = (codigoSql: string | undefined): boolean => codigoSql === "PV005" || codigoSql === "PV003";
+/**
+ * Los rechazos tras los que vale la pena repetir (UNA vez por petición, en total) la preparación, la herencia y el pase: PV005 y PV003 (alguien
+ * cambió la viva o la nueva: «se repite la herencia») y el cruce de candados (40P01 / 55P03), que deshizo todo sin cambiar nada.
+ */
+export const esReintentable = (codigoSql: string | undefined): boolean => codigoSql === "PV005" || codigoSql === "PV003" || esCruceDeCandados(codigoSql);
+
+/** Tras cuáles de esos rechazos el reintento recalcula la nueva aunque su herencia parezca valer (PV005 y PV003; tras un cruce, lo decide `motivoRecalcular`). */
+export const pideRecalcular = (codigoSql: string | undefined): boolean => codigoSql === "PV005" || codigoSql === "PV003";
+
+/**
+ * §5.6 (QA de E3): ¿es `p` la proyección del año nuevo en preparación? En trabajo, sin `es_viva` ni foto, copiada de la viva (`origen`) y del año
+ * siguiente al suyo. Es de solo lectura para todas las rutas de escritura de proyección: solo la escribe el servicio del cambio de año (que llama
+ * al cálculo y a las funciones SQL directamente, no por esas rutas). `origen` es la proyección de `p.copiada_de_id` (o `null` si no tiene).
+ */
+export function esEnPreparacionDeCambioDeAnio(
+  p: { estado: string; es_viva: boolean | null; foto_motivo: string | null; anio_en_curso: number; copiada_de_id: string | null },
+  origen: { id: string; es_viva: boolean | null; anio_en_curso: number } | null
+): boolean {
+  const copiadaDe = p.copiada_de_id ?? null;
+  if (p.estado !== "en_trabajo" || p.es_viva === true || (p.foto_motivo ?? null) !== null || copiadaDe === null) return false;
+  return origen !== null && origen.id === copiadaDe && origen.es_viva === true && origen.anio_en_curso === p.anio_en_curso - 1;
+}
 
 /**
  * D1: las decisiones previas que el cálculo de la nueva (`anio_en_curso = anioNuevo`) toma de la viva saliente. Las claves `clave#anio` del año
@@ -166,8 +194,10 @@ export function ultimaHerenciaDe(eventos: readonly { id: string; resumen: unknow
 
 /**
  * ¿Hay que (re)calcular la proyección en preparación antes de heredar? Se reutiliza tal cual (sin recalcular) solo si está calculada hasta `k'`, sin
- * cálculo incompleto, y su última herencia sigue valiendo: es de esta saliente, la saliente no cambió desde entonces (misma revisión) y la nueva
- * tampoco. Devuelve el motivo (para la traza) o `null` si sirve.
+ * cálculo incompleto, al día con lo que el cálculo usó (`desactualizada`: los códigos de `motivosDesactualizada` de la nueva, la misma regla de la
+ * marca «desactualizada» de la pantalla: venta publicada después de calcular, crecimientos o factores del Niño aprobados o cambiados, curvas,
+ * tiendas, niveles, configuración de 02b, periodos atípicos, método…) y su última herencia sigue valiendo: es de esta saliente, la saliente no
+ * cambió desde entonces (misma revisión) y la nueva tampoco. Devuelve el motivo (para la traza) o `null` si sirve.
  */
 export function motivoRecalcular(a: {
   nueva: { hasta_periodo: string; calculado_at: string | null; calculo_incompleto: boolean | null };
@@ -176,9 +206,12 @@ export function motivoRecalcular(a: {
   herencia: HerenciaAnotada | null;
   revisionSaliente: number;
   revisionNueva: number;
-}): "sin_calcular" | "corte" | "sin_herencia" | "viva_cambio" | "nueva_cambio" | null {
+  /** Códigos de `motivosDesactualizada` de la nueva (vacío = al día). */
+  desactualizada: readonly string[];
+}): "sin_calcular" | "corte" | "desactualizada" | "sin_herencia" | "viva_cambio" | "nueva_cambio" | null {
   if (!a.nueva.calculado_at || a.nueva.calculo_incompleto === true) return "sin_calcular";
   if (a.nueva.hasta_periodo.slice(0, 7) !== a.kPrima) return "corte";
+  if (a.desactualizada.length > 0) return "desactualizada";
   if (!a.herencia || a.herencia.saliente_id !== a.salienteId) return "sin_herencia";
   if (a.herencia.revision_saliente !== a.revisionSaliente) return "viva_cambio";
   if (a.herencia.revision_nueva !== a.revisionNueva) return "nueva_cambio";

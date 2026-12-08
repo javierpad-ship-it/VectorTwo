@@ -3,6 +3,7 @@ import { requirePlanner } from "@/lib/auth/guard";
 import { idDeRuta, leerCuerpo, ok } from "@/lib/api/respuestas";
 import { avanzarCorteSchema } from "@/lib/proyeccion/esquemas";
 import { avanzarCorte } from "@/lib/proyeccion/servicio";
+import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -19,6 +20,8 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   const { id, respuesta: respuestaId } = await idDeRuta(params, "Proyección no encontrada.");
   if (respuestaId) return respuestaId;
+  const enPreparacion = await rechazoEnPreparacion(id);
+  if (enPreparacion) return enPreparacion;
   // El cuerpo es opcional: una petición sin contenido equivale a `{}` (avanzar hasta k').
   let hasta: string | undefined;
   if (request.headers.get("content-length") !== "0") {

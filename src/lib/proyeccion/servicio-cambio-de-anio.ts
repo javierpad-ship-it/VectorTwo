@@ -5,7 +5,7 @@ import { leerEnTrabajoDeAnioDb, type ProyeccionDb } from "./consultas";
 import { cargarContextoCalculo, leerVentaTiendaMeses, type ContextoCalculo } from "./contexto";
 import { dudasDeRed, prerrequisitos } from "./desactualizado";
 import { calculoEnCurso } from "./reglas";
-import { crearEnPreparacion, recalcularEnPreparacion } from "./servicio";
+import { bloqueos, crearEnPreparacion, desactualizadaDe, recalcularEnPreparacion } from "./servicio";
 import { falla, fallaDb, fallaMensaje, listo, nombreDeFilaPorClave, sello, type Actor, type Db, type Salida } from "./servicio-base";
 import { vivaParaApi } from "./servicio-viva";
 import type { CambioDeAnioConfirmadoApi, CambioDeAnioCuerpo, SimulacionCambioDeAnioApi } from "./tipos-viva";
@@ -18,6 +18,7 @@ import {
   esReintentable,
   herenciaApi,
   motivoRecalcular,
+  pideRecalcular,
   rechazoCambioDeAnio,
   ultimaHerenciaDe,
   type ResultadoHerenciaSql,
@@ -32,11 +33,16 @@ import {
  *
  * Vista previa (`simular: true`): deja la proyección en preparación calculada (sin `es_viva`; Compras sigue leyendo la viva y ninguna lectura la
  * elige, R13) y su herencia anotada. No se borra al cancelar: al confirmar se REUTILIZA sin recalcular si sigue valiendo (calculada hasta `k'`,
- * completa, y ni la viva ni ella cambiaron desde su última herencia, `motivoRecalcular`); si no, se recalcula. Una vista previa repetida también la
- * reutiliza. Se retira (se borra con sus eventos, por la cascada que la 0055 admite) solo si su cálculo falla: nada cambia para Compras.
+ * completa, al día con la venta, los crecimientos y los factores que usó el cálculo, y ni la viva ni ella cambiaron desde su última herencia,
+ * `motivoRecalcular`); si no, se recalcula. Al reutilizar se vuelven a mirar los prerrequisitos que bloquean el cálculo (`409 prerrequisitos`, como
+ * al calcular). Una vista previa repetida también la reutiliza. Se retira (se borra con sus eventos, por la cascada que la 0055 admite) solo si su
+ * cálculo falla: nada cambia para Compras. Mientras existe es de solo lectura para las rutas de escritura de proyección (`409 en_preparacion`,
+ * `en-preparacion.ts`): solo la escribe este servicio.
  *
- * Confirmar (`simular: false, confirmacion: true`): lo mismo y el pase. Si la viva o la nueva cambiaron entre la herencia y el pase (PV005, PV003),
- * se recalcula la nueva y se repiten herencia y pase UNA vez; si vuelve a pasar, `409 viva_cambio` / `409 datos_cambiaron` y nada cambió.
+ * UN SOLO REINTENTO POR PETICIÓN, en total: si la herencia o el pase responden PV005 / PV003 (alguien cambió la viva o la nueva) o el pase se cruza
+ * con otra escritura de la viva (40P01 / 55P03, D4 de la 0056), se repiten UNA vez preparación (recalculando si hace falta), herencia y pase; si
+ * vuelve a pasar, el `409` de ese rechazo (`viva_cambio`, `datos_cambiaron`, `operacion_cruzada`) y nada cambió. Así una petición calcula a lo
+ * sumo dos veces.
  */
 
 const db = (): Db => supabaseAdmin();
@@ -49,9 +55,9 @@ function fallaSql(e: PostgrestError, contexto: string): Salida<never> {
   return r ? fallaMensaje(r.mensaje, r.status, r.codigo) : fallaDb(e, contexto);
 }
 
-/** Lo que firma las funciones SQL. */
+/** Lo que firma las funciones SQL. El nombre se corta a 200 caracteres (el límite de `usuario_nombre` en la 0056). */
 function firma(actor: Actor): Record<string, Json> {
-  const p: Record<string, Json> = { usuario_nombre: (actor.nombre ?? "").trim() || "Usuario", rol: rolDeEvento(actor.rol) };
+  const p: Record<string, Json> = { usuario_nombre: ((actor.nombre ?? "").trim() || "Usuario").slice(0, 200), rol: rolDeEvento(actor.rol) };
   if (actor.id) p.perfil_id = actor.id;
   return p;
 }
@@ -116,8 +122,25 @@ async function preparar(d: Db, actor: Actor, forzar: boolean): Promise<Salida<Pr
     if (revNueva.respuesta) return falla(revNueva.respuesta);
     if (eventos.respuesta) return falla(eventos.respuesta);
     const herencia = ultimaHerenciaDe(eventos.data);
-    const motivo = forzar ? "forzado" : motivoRecalcular({ nueva, kPrima, salienteId: viva.id, herencia, revisionSaliente: revSal.data.revision, revisionNueva: revNueva.data.revision });
+    let motivo: string | null = "forzado";
+    if (!forzar) {
+      // La huella de entrada del cálculo: la misma regla que marca «desactualizada» en la pantalla (venta publicada, crecimientos, factores…).
+      const des = await desactualizadaDe(d, nueva, ctx);
+      if (des.respuesta) return falla(des.respuesta);
+      motivo = motivoRecalcular({
+        nueva,
+        kPrima,
+        salienteId: viva.id,
+        herencia,
+        revisionSaliente: revSal.data.revision,
+        revisionNueva: revNueva.data.revision,
+        desactualizada: des.data.map((m) => m.codigo),
+      });
+    }
     if (motivo === null && herencia) {
+      // Reutilizar no pasa por el cálculo: se vuelven a mirar aquí los prerrequisitos que lo bloquearían (`409 prerrequisitos`).
+      const bloquea = await bloqueos(d, ctx, nueva.anio_en_curso, kPrima);
+      if (bloquea.respuesta) return falla(bloquea.respuesta);
       reutilizada = true;
       revisionHerencia = herencia.revision_saliente;
     } else {
@@ -132,10 +155,10 @@ async function preparar(d: Db, actor: Actor, forzar: boolean): Promise<Salida<Pr
   return listo({ viva, nueva, herencia: h.r.data, reutilizada, ctx });
 }
 
-/** `preparar` con un reintento si la saliente cambió durante el cálculo (PV005 en la herencia): se recalcula y se hereda otra vez. */
-async function prepararConReintento(d: Db, actor: Actor, forzar: boolean): Promise<Salida<Preparada>> {
-  const r = await preparar(d, actor, forzar);
-  if (r.respuesta && esReintentable(r.codigoSql)) return preparar(d, actor, true);
+/** Vista previa: `preparar` con el único reintento de la petición si la saliente cambió durante el cálculo (PV005 en la herencia). */
+async function prepararConReintento(d: Db, actor: Actor): Promise<Salida<Preparada>> {
+  const r = await preparar(d, actor, false);
+  if (r.respuesta && esReintentable(r.codigoSql)) return preparar(d, actor, pideRecalcular(r.codigoSql));
   return r;
 }
 
@@ -151,7 +174,7 @@ async function prerrequisitosDe(d: Db, ctx: ContextoCalculo, anio: number, hasta
 /** `simular: true`: la vista previa del modal «Abrir Y–Y+1» (§4.5). `200 SimulacionCambioDeAnioApi`. */
 export async function simularCambioDeAnio(actor: Actor): Promise<Salida<SimulacionCambioDeAnioApi>> {
   const d = db();
-  const r = await prepararConReintento(d, actor, false);
+  const r = await prepararConReintento(d, actor);
   if (r.respuesta) return falla(r.respuesta);
   const { viva, nueva, herencia, reutilizada, ctx } = r.data;
   const pre = await prerrequisitosDe(d, ctx, nueva.anio_en_curso, nueva.hasta_periodo.slice(0, 7));
@@ -169,15 +192,23 @@ export async function simularCambioDeAnio(actor: Actor): Promise<Salida<Simulaci
 export async function confirmarCambioDeAnio(actor: Actor): Promise<Salida<CambioDeAnioConfirmadoApi>> {
   const d = db();
   let forzar = false;
+  // Un solo reintento en total (herencia o pase): el segundo intento devuelve su rechazo tal cual.
   for (let intento = 0; intento < 2; intento++) {
-    const r = await prepararConReintento(d, actor, forzar);
-    if (r.respuesta) return falla(r.respuesta);
+    const quedaReintento = intento === 0;
+    const r = await preparar(d, actor, forzar);
+    if (r.respuesta) {
+      if (quedaReintento && esReintentable(r.codigoSql)) {
+        forzar = pideRecalcular(r.codigoSql);
+        continue;
+      }
+      return falla(r.respuesta);
+    }
     const { viva, nueva, herencia, ctx } = r.data;
     const p: Record<string, Json> = { saliente_id: viva.id, nueva_id: nueva.id, herencia_evento_id: herencia.herencia_evento_id, ...firma(actor) };
     const { data, error } = await d.rpc("pasar_viva", { p });
     if (error) {
-      if (intento === 0 && esReintentable(error.code)) {
-        forzar = true;
+      if (quedaReintento && esReintentable(error.code)) {
+        forzar = pideRecalcular(error.code);
         continue;
       }
       return fallaSql(error, "proyección: pasar la viva al año nuevo");

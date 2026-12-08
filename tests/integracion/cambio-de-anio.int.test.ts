@@ -1,10 +1,15 @@
+import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HAY_BASE, abrir, escalar, esperarBloqueo, filas, pidDe, rpcEnTransaccion, sembrarBase, uid } from "./ayudas";
+import { HAY_BASE, abrir, errorDe, escalar, esperarBloqueo, filas, pidDe, rpcEnTransaccion, sembrarBase, uid, type Json } from "./ayudas";
+import { iso } from "./fixture-proyeccion";
 
 /**
  * 07k E3 (0056): el cambio de año con DOS conexiones contra el Postgres real (la carrera de PV005 que el humo, de una sola sesión, no puede
- * mostrar). `pasar_viva` toma `share row exclusive` en las cuatro tablas hijas antes de bloquear las proyecciones:
+ * mostrar). `pasar_viva` bloquea primero las dos proyecciones (`for no key update`) y después las cuatro tablas hijas (`share row exclusive`),
+ * el orden de los demás escritores (D4):
+ *   0. un lote (`aplicar_lote_proyeccion`) que ya tiene la fila de la saliente y todavía no escribió hace esperar al pase EN LA FILA; el lote
+ *      escribe sin interbloqueo (con el orden anterior, hijas → fila, era un 40P01) y el pase, al seguir, responde PV005;
  *   1. una decisión sobre la saliente en curso hace ESPERAR al pase, que después ve la revisión cambiada y responde PV005 (nada cambia);
  *   2. un pase en curso hace esperar a una decisión sobre la saliente, que después choca con la foto `cierre_anio` (23001, foto_inmutable);
  *   3. el reintento del pase confirmado devuelve lo mismo con `repetida`.
@@ -26,6 +31,7 @@ describe.skipIf(!HAY_BASE)("07k E3: cambio de año con dos conexiones (Postgres 
   let cargaInsertada: string | null = null;
   let herencia = "";
   let planner = "";
+  let adminPerfil = "";
 
   const revision = async (id: string) => Number(await escalar(admin, "select coalesce((select revision from public.proyeccion_revision where proyeccion_id = $1), 0)", [id]));
   const pHerencia = async () => ({ saliente_id: saliente, nueva_id: nueva, revision_saliente: await revision(saliente), perfil_id: planner, usuario_nombre: "IT Planner", rol: "planner" });
@@ -46,6 +52,7 @@ describe.skipIf(!HAY_BASE)("07k E3: cambio de año con dos conexiones (Postgres 
     admin = await abrir();
     const b = await sembrarBase(admin, NS);
     planner = b.planner;
+    adminPerfil = b.admin;
     const otraViva = await escalar<number>(admin, "select count(*) from public.proyecciones where es_viva");
     if (Number(otraViva) > 0) throw new Error("La base clonada ya tiene una proyección viva: esta prueba necesita crear la suya.");
 
@@ -121,6 +128,79 @@ describe.skipIf(!HAY_BASE)("07k E3: cambio de año con dos conexiones (Postgres 
       await admin.query("set session_replication_role = origin");
       await admin.end();
     }
+  });
+
+  it("D4, lote ↔ pase: el lote con la fila de la saliente tomada hace esperar al pase en la fila; escribe sin 40P01 y el pase responde PV005", async () => {
+    const cA = await nueva_conexion();
+    const cB = await nueva_conexion();
+    const monitor = await nueva_conexion();
+    const anioSal = anioNuevo - 1;
+    // El registro de F3 en el año que se cierra (sin decidir): aprobarlo no toca la herencia (las decisiones de anioNuevo).
+    const [reg] = await filas<{ id: string; fila_id: string; iso: string }>(
+      admin,
+      `select a.id, a.fila_id, ${iso("a.updated_at")} as iso from public.proyeccion_fila_anios a join public.proyeccion_filas f on f.id = a.fila_id where f.proyeccion_id = $1 and f.clave = $2 and a.anio = $3`,
+      [saliente, clave(3), anioSal]
+    );
+    const calculado = await escalar<string>(admin, `select ${iso("calculado_at")} from public.proyecciones where id = $1`, [saliente]);
+    const loteId = randomUUID();
+    const lote: Json = {
+      lote: {
+        id: loteId, confirmacion_id: randomUUID(), proyeccion_id: saliente, tipo: "aprobar", anio: anioSal, huella_cuerpo: "c".repeat(64),
+        calculado_at_esperado: calculado, filtro: {}, efecto_gm_previsto: [], revision_confirmada: true, propuestas_gm: [], nota: "it 07k E3",
+        perfil_id: adminPerfil, usuario_nombre: "IT Admin",
+      },
+      grupos: [
+        {
+          tipo: "metodo", gm_clave: "GM-UNO", registros_lectura: [],
+          filas: [
+            {
+              fila_id: reg.fila_id, fila_clave: clave(3), anio: anioSal, fuente: "metodo", valor: 450, valor_esperado: 450,
+              registros: [
+                {
+                  id: reg.id, updated_at_esperado: reg.iso, objetivo: true,
+                  set: {
+                    decidido: 450, origen: "propuesta", propuesta_al_decidir: 450, nota: null, decidido_at: new Date().toISOString(),
+                    decidido_por_id: adminPerfil, decidido_por_nombre: "IT Admin", decision_ia_fila_id: null, decision_lote_id: loteId,
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const revAntes = await revision(saliente);
+
+    // A: el primer paso del lote (la fila de la saliente, `for no key update`) y la pausa antes de escribir en las hijas.
+    await cA.query("begin");
+    await cA.query("set local role service_role");
+    await cA.query("select 1 from public.proyecciones where id = $1 for no key update", [saliente]);
+    // B: el pase. Con el orden común espera la fila sin haber tomado las hijas.
+    const pidB = await pidDe(cB);
+    const paseB = rpcEnTransaccion(cB, "pasar_viva", [pPase()], ["jsonb"]);
+    await esperarBloqueo(monitor, pidB);
+    const [espera] = await filas<{ locktype: string; relacion: string | null }>(
+      monitor,
+      "select l.locktype, l.relation::regclass::text as relacion from pg_locks l where l.pid = $1 and not l.granted",
+      [pidB]
+    );
+    expect(espera.locktype).not.toBe("relation");
+    // A: el lote escribe (fila → hijas). Con el orden anterior (hijas → fila) esto era el ciclo: A esperaba las hijas de B y B la fila de A.
+    const rA = await cA.query<{ r: Record<string, unknown> }>("select public.aplicar_lote_proyeccion($1::jsonb) as r", [lote]).then(
+      (x) => ({ data: x.rows[0].r, error: null }),
+      (e: unknown) => ({ data: null, error: errorDe(e) })
+    );
+    expect(rA.error).toBeNull();
+    expect(rA.data).toMatchObject({ repetido: false });
+    await cA.query("commit");
+
+    const r = await paseB;
+    expect(r.error?.codigo).not.toBe("40P01");
+    expect(r.error?.codigo).toBe("PV005");
+    expect(await revision(saliente)).toBeGreaterThan(revAntes);
+    const [s] = await filas<{ es_viva: boolean; foto_motivo: string | null }>(admin, "select es_viva, foto_motivo from public.proyecciones where id = $1", [saliente]);
+    expect(s).toEqual({ es_viva: true, foto_motivo: null });
+    expect(Number(await escalar(admin, "select a.decidido from public.proyeccion_fila_anios a where a.id = $1", [reg.id]))).toBe(450);
   });
 
   it("PV005: una decisión sobre la saliente en curso hace esperar al pase; al confirmarse, el pase se niega y nada cambia", async () => {

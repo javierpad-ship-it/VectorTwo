@@ -15,6 +15,7 @@ import {
   etiquetaAbrirAnio,
   nombreFotoCierre,
   pideRecargarCambioDeAnio,
+  proyeccionDeUrl,
   textoBajoVendido,
   textoBarraAnioNuevo,
   textoCasillaCambioDeAnio,
@@ -119,9 +120,10 @@ describe("textos del cambio de año (con los años del contrato, no fijos)", () 
     expect(textoExitoCambioDeAnio({ anioNuevo: 2027, fotoCierre: "Cierre 2026–2027", repetida: true })).toContain("ya estaba abierta: no cambió nada");
   });
 
-  it("«Reintentar» solo para viva_cambio y datos_cambiaron; «Actualizar pantalla» para los que piden volver a leer", () => {
+  it("«Reintentar» para viva_cambio, datos_cambiaron y operacion_cruzada; «Actualizar pantalla» para los que piden volver a leer", () => {
     expect(esReintentableCambioDeAnio("viva_cambio")).toBe(true);
     expect(esReintentableCambioDeAnio("datos_cambiaron")).toBe(true);
+    expect(esReintentableCambioDeAnio("operacion_cruzada")).toBe(true);
     for (const c of ["anio_no_disponible", "calculo_en_curso", "prerrequisitos", "poscondicion", null]) expect(esReintentableCambioDeAnio(c)).toBe(false);
     for (const c of ["anio_no_disponible", "en_preparacion", "sin_viva"]) expect(pideRecargarCambioDeAnio(c)).toBe(true);
     expect(pideRecargarCambioDeAnio("viva_cambio")).toBe(false);
@@ -211,19 +213,49 @@ describe("modal «Abrir 2027–2028» (§4.5)", () => {
     expect(s).not.toContain("por debajo de lo ya vendido");
   });
 
+  it("si llegara algo que bloquea: se muestra como alerta y «Abrir» queda deshabilitado", () => {
+    const s = html(createElement(VistaPrevia, { vista: simulacion({ prerrequisitos: { bloquea: [{ codigo: "meses_faltantes", mensaje: "Faltan meses publicados: 2026-06." }], avisa: [] } }), anioSaliente: 2026 }));
+    expect(s).toContain("Esto impide calcular la proyección nueva");
+    expect(s).toContain("Faltan meses publicados: 2026-06.");
+    const m = fuente("src/app/(app)/planificacion/proyeccion/abrir-anio-modal.tsx");
+    expect(m).toContain("disabled={ocupado || !entiendo || vista.prerrequisitos.bloquea.length > 0}");
+  });
+
   it("estático: ocupado no se puede cerrar ni reenviar; abrir exige la casilla; Reintentar repite el paso; los años salen del contrato", () => {
     const m = fuente("src/app/(app)/planificacion/proyeccion/abrir-anio-modal.tsx");
     expect(m).toContain("cerrable={!ocupado}");
     expect(m).toMatch(/<Button variante="fantasma" onClick=\{onCerrar\} disabled=\{ocupado\}>/);
-    expect(m).toContain("if (ocupado) return;");
+    // Doble envío: la marca síncrona `enCurso` (useRef) además de `ocupado`, que llega un render tarde.
+    expect(m).toContain("const enCurso = useRef(false);");
+    expect(m).toContain("if (enCurso.current || ocupado) return;");
+    expect(m).toMatch(/enCurso\.current = true;\s*try \{\s*await enviarPaso\(p\);\s*\} finally \{\s*enCurso\.current = false;/);
     expect(m).toContain('if (p === "abrir" && !entiendo) return;');
-    expect(m).toContain("disabled={ocupado || !entiendo}");
     expect(m).toContain("onReintentar={reintentable && fallo ? () => void ejecutar(fallo.paso) : undefined}");
     expect(m).toContain("<Checkbox checked={entiendo}");
     const sinComentarios = m.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
     expect(sinComentarios).not.toMatch(/20(26|27|28)/);
     expect(m).toContain("api.post<");
     expect(m).not.toMatch(/supabase/i);
+  });
+
+  it("con viva, ?proyeccion= no abre la del año nuevo en preparación (vuelve a la viva); sí la viva o una del archivo; sin viva, cualquiera", () => {
+    const lista = [
+      { id: "viva", estado: "en_trabajo", es_viva: true },
+      { id: "prep", estado: "en_trabajo", es_viva: false },
+      { id: "archivo", estado: "archivada", es_viva: false },
+      { id: "cerrada", estado: "cerrada", es_viva: false },
+    ];
+    const v = { id: "viva" };
+    expect(proyeccionDeUrl("prep", lista, v)).toBeNull();
+    expect(proyeccionDeUrl("viva", lista, v)).toBe("viva");
+    expect(proyeccionDeUrl("archivo", lista, v)).toBe("archivo");
+    expect(proyeccionDeUrl("cerrada", lista, v)).toBe("cerrada");
+    expect(proyeccionDeUrl("otra", lista, v)).toBeNull();
+    expect(proyeccionDeUrl(null, lista, v)).toBeNull();
+    expect(proyeccionDeUrl("prep", lista, null)).toBe("prep");
+    const p = fuente("src/app/(app)/planificacion/proyeccion/proyeccion-panel.tsx");
+    expect(p).toContain("proyeccionDeUrl(idUrl, lista, viva)");
+    expect(p).toContain("const editable = puedeEditar(proyeccion, calculandoLocal) && !conVivaDeFondo;");
   });
 
   it("estático: el panel muestra la barra con disponible, abre el modal con ?accion=abrir_anio y al abrir vuelve a la viva y recarga", () => {

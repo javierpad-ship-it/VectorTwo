@@ -47,6 +47,12 @@ export async function leerProyeccionDb(db: Db, id: string) {
   return { data, error };
 }
 
+/** 07k E3: lo justo para saber si una proyección es la del año nuevo en preparación (`en-preparacion.ts`): su estado y de cuál se copió. */
+export async function leerEstadoCopiaDb(db: Db, id: string) {
+  const { data, error } = await db.from("proyecciones").select("id, estado, es_viva, foto_motivo, anio_en_curso, copiada_de_id").eq("id", id).maybeSingle();
+  return { data, error };
+}
+
 /** Todas las proyecciones, las más recientes primero. */
 export function listarProyeccionesDb(db: Db) {
   return leerTodo<ProyeccionDb>((d, h) =>

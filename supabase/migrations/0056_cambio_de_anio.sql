@@ -34,12 +34,25 @@
 --   D3. CÓDIGOS. La ficha nombra PV001 a PV005 y solo define PV005. Quedan: PV001 `payload_invalido`, PV002 `anio_no_disponible`, PV003
 --       `datos_cambiaron`, PV004 `calculo_en_curso`, PV005 `viva_cambio` (son los `409` de §3.2) y, además, PV006 `poscondicion` (no está en
 --       la ficha; patrón de PA006 y RV003 de la 0055). La herencia usa HA001 a HA003 y PV005.
---   D4. EL PASE BLOQUEA LAS ESCRITURAS UN INSTANTE. `pasar_viva` toma `share row exclusive` en las cuatro tablas hijas antes de bloquear las
---       dos proyecciones. Sin eso hay una carrera: una decisión sobre la saliente que pasó la guardia (la saliente aún era la viva) y espera
---       la fila de `proyeccion_revision` terminaría escribiendo en la foto `cierre_anio` cuando el pase confirma. Con el candado: una
---       escritura en curso hace esperar al pase, que después ve la revisión cambiada (PV005); una escritura que llega después espera al pase
---       y la guardia, que relee la proyección, la rechaza (`foto_inmutable`). `share row exclusive` choca consigo mismo: dos pases a la vez se
---       ordenan sin bloqueo mutuo. Dura lo que dura el pase (una copia, unos 250 ms con 4 524 filas).
+--   D4. EL PASE BLOQUEA LAS ESCRITURAS UN INSTANTE, CON EL ORDEN DE CANDADOS DE LOS DEMÁS ESCRITORES: PRIMERO LA FILA, DESPUÉS LAS HIJAS.
+--       `pasar_viva` bloquea las dos proyecciones (por id, `for no key update`) y DESPUÉS toma `share row exclusive` en las cuatro tablas
+--       hijas. Es el orden que ya siguen todos los escritores que tocan la fila de `proyecciones`: las funciones de la 0055
+--       (`aplicar_lote_proyeccion`, `devolver_cola_larga`, `aplicar_decision_mesa`, `tomar_foto_proyeccion`, `aprobar_direccion_con_foto`,
+--       `pasar_a_proyeccion_viva`, `revertir_paso_a_viva`) y `registrar_herencia_anio` bloquean la fila antes de escribir en las hijas. Las
+--       escrituras directas de TypeScript son una sentencia por transacción (PostgREST): toman `row exclusive` en una tabla hija y el trigger
+--       de guardia solo lee la fila de `proyecciones` (sin bloquearla) y sube la de `proyeccion_revision`; un `insert` hijo toma además
+--       `for key share` en la fila por la FK, que no choca con `for no key update` (por eso el pase ya no usa `for update`: no cambia ninguna
+--       columna clave). La primera versión tomaba las hijas antes que la fila y se cruzaba con los lotes (fila → hijas): 40P01.
+--       La carrera que el candado cierra sigue cerrada (una decisión sobre la saliente que pasó la guardia con la saliente aún viva terminaría
+--       escrita en la foto `cierre_anio`): (a) una escritura en curso (con `row exclusive`) hace esperar al pase en las hijas y, al seguir, el
+--       pase relee la revisión y responde PV005; (b) un lote con la fila tomada hace esperar al pase en la fila, con el mismo final; (c) una
+--       escritura que llega con el pase en curso espera (en las hijas o en la fila) y, al seguir, la guardia o la función relee la proyección y
+--       la rechaza (`foto_inmutable`, o el estado). Dos pases a la vez se ordenan en la fila: el segundo espera y sale `repetida`.
+--       QUEDA UN CICLO RARO: si falta la referencia (año saliente, k') —la publicación de enero la toma—, la guardia de la primera escritura en
+--       la viva toma la foto mensual con `tomar_foto_proyeccion`, que pide la fila cuando la escritura ya tiene `row exclusive`. Si esa
+--       escritura cae justo entre los dos candados del pase, el detector de interbloqueos aborta a uno (normalmente el pase, que esperaba
+--       antes; 40P01, nada cambia). La ruta reintenta una vez y, si vuelve, responde `409 operacion_cruzada`. Dura lo que dura el pase (una
+--       copia, unos 250 ms con 4 524 filas).
 --   D5. REFERENCIA DE LA SALIENTE. La ficha da por hecho que la referencia (año saliente, k') la tomó la publicación de enero. Si falta, el
 --       pase la crea apuntando a la propia foto `cierre_anio` (lo que Compras leía hasta el pase; sin una segunda copia de 8 a 10 MB).
 --   D6. NOMBRES. La saliente pasa a «Cierre 2026–2027» (§4.5) y la nueva a «Proyección 2027–2028»; si el nombre ya existe en su año, se le
@@ -252,7 +265,8 @@ comment on function public.registrar_herencia_anio(jsonb) is
 -- ENTRADA: { saliente_id, nueva_id, herencia_evento_id (el que devolvió `registrar_herencia_anio`), perfil_id?, usuario_nombre,
 --            rol? (por defecto 'sistema'), nota? (<= 300) }
 -- PASOS:
---   0. Valida el cuerpo (PV001). Toma `share row exclusive` en las cuatro tablas hijas (D4) y bloquea las dos proyecciones `for update`.
+--   0. Valida el cuerpo (PV001). Bloquea las dos proyecciones (por id, `for no key update`) y DESPUÉS toma `share row exclusive` en las
+--      cuatro tablas hijas (D4: el orden de los demás escritores, fila → hijas).
 --   1. REINTENTO: si ya existe el evento `cambio_de_anio` (accion `pasar`) de esa herencia, devuelve la misma respuesta con
 --      `repetida: true` y no hace nada más (un reintento de red, o dos pases a la vez: el segundo espera al primero y sale repetido).
 --   2. PRECONDICIONES (raise, nada cambia):
@@ -324,9 +338,9 @@ begin
     raise exception 'payload_invalido: usuario_nombre (1 a 200), nota (<= 300) o rol' using errcode = 'PV001';
   end if;
 
+  perform 1 from public.proyecciones where id in (v_sal_id, v_nueva_id) order by id for no key update;
   lock table public.proyeccion_filas, public.proyeccion_fila_anios, public.proyeccion_tiendas, public.proyeccion_crecimientos
     in share row exclusive mode;
-  perform 1 from public.proyecciones where id in (v_sal_id, v_nueva_id) order by id for update;
 
   select e.* into v_prev
     from public.proyeccion_eventos e
@@ -449,7 +463,8 @@ begin
   v_foto := public.tomar_foto_proyeccion(jsonb_build_object(
     'proyeccion_id', v_nueva_id, 'motivo', 'mensual', 'anio', v_nueva.anio_en_curso, 'periodo', to_char(v_k, 'YYYY-MM-DD'),
     'perfil_id', v_perfil, 'usuario_nombre', v_usuario, 'rol', v_rol,
-    'nota', 'Estado de partida de la proyeccion ' || v_nombre_viva || ' (cambio de anio)'));
+    'nota', 'Estado de partida de la Proyección ' || v_nueva.anio_en_curso::text || '–' || (v_nueva.anio_en_curso + 1)::text
+            || ' (cambio de año)'));
 
   v_res := jsonb_build_object(
     'viva_id', v_nueva_id, 'foto_cierre_id', v_sal_id, 'foto_referencia_id', v_foto ->> 'foto_id',
@@ -497,7 +512,7 @@ $$;
 revoke execute on function public.pasar_viva(jsonb) from public, anon, authenticated;
 grant execute on function public.pasar_viva(jsonb) to service_role;
 comment on function public.pasar_viva(jsonb) is
-  'M7 07k E3 (0056): el cambio de anio, atomico. Bloquea las cuatro tablas hijas (share row exclusive) y las dos proyecciones; reintento idempotente por herencia_evento_id (repetida). PV001 payload_invalido, PV002 anio_no_disponible, PV003 datos_cambiaron (herencia ajena o vieja, nueva no calculada hasta k prima o cambiada tras la herencia), PV004 calculo_en_curso, PV005 viva_cambio (la saliente cambio desde la herencia), PV006 poscondicion. La saliente pasa a archivada + cierre_anio sin es_viva (con su historico; referencia de su anio y k prima si faltaba), la nueva a es_viva y toma su referencia (anio nuevo, k prima) con tomar_foto_proyeccion; evento cambio_de_anio (accion pasar). Solo service_role.';
+  'M7 07k E3 (0056): el cambio de anio, atomico. Bloquea las dos proyecciones (for no key update) y despues las cuatro tablas hijas (share row exclusive), el orden de los demas escritores (fila y luego hijas); reintento idempotente por herencia_evento_id (repetida). PV001 payload_invalido, PV002 anio_no_disponible, PV003 datos_cambiaron (herencia ajena o vieja, nueva no calculada hasta k prima o cambiada tras la herencia), PV004 calculo_en_curso, PV005 viva_cambio (la saliente cambio desde la herencia), PV006 poscondicion. La saliente pasa a archivada + cierre_anio sin es_viva (con su historico; referencia de su anio y k prima si faltaba), la nueva a es_viva y toma su referencia (anio nuevo, k prima) con tomar_foto_proyeccion; evento cambio_de_anio (accion pasar). Solo service_role.';
 
 -- ===========================================================================================================================================
 -- 3. Registro de esta migración (convención de la 0035: la última sentencia)

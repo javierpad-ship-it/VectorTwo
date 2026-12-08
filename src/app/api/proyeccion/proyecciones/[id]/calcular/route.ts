@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { requirePlanner } from "@/lib/auth/guard";
 import { idDeRuta, ok } from "@/lib/api/respuestas";
 import { calcularServicio } from "@/lib/proyeccion/servicio";
+import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -18,6 +19,8 @@ export async function POST(_request: NextRequest, { params }: Params) {
 
   const { id, respuesta } = await idDeRuta(params, "Proyección no encontrada.");
   if (respuesta) return respuesta;
+  const enPreparacion = await rechazoEnPreparacion(id);
+  if (enPreparacion) return enPreparacion;
   const r = await calcularServicio(id, { id: perfil.id, nombre: perfil.nombre, rol });
   if (r.respuesta) return r.respuesta;
   return ok(r.data, 201);

@@ -5,6 +5,7 @@ import {
   comoHerencia,
   comoPase,
   disponibilidadCambioDeAnio,
+  esEnPreparacionDeCambioDeAnio,
   esReintentable,
   fuentePlanAnterior,
   herenciaApi,
@@ -13,6 +14,7 @@ import {
   motivoRecalcular,
   nombreEnPreparacion,
   parametrosDeHerencia,
+  pideRecalcular,
   previasDeHerencia,
   rechazoCambioDeAnio,
   ultimaHerenciaDe,
@@ -96,8 +98,19 @@ describe("errores de la 0056 → respuesta", () => {
     expect(rechazoCambioDeAnio("23505")).toBeNull();
     expect(rechazoCambioDeAnio(undefined)).toBeNull();
   });
-  it("solo PV005 y PV003 se reintentan", () => {
-    expect(["PV005", "PV003", "PV004", "PV002", "HA003", undefined].map(esReintentable)).toEqual([true, true, false, false, false, false]);
+  it("el cruce de candados con otra escritura de la viva (40P01, 55P03): 409 operacion_cruzada con su texto", () => {
+    for (const c of ["40P01", "55P03"]) {
+      expect(rechazoCambioDeAnio(c, "deadlock detected")).toEqual({
+        status: 409,
+        codigo: "operacion_cruzada",
+        mensaje: "Otra operación sobre la proyección viva se cruzó con el cambio de año. No cambió nada: vuelve a intentarlo.",
+      });
+    }
+  });
+  it("se reintentan PV005, PV003 y el cruce de candados; solo PV005 y PV003 obligan a recalcular", () => {
+    const codigos = ["PV005", "PV003", "40P01", "55P03", "PV004", "PV002", "HA003", undefined];
+    expect(codigos.map(esReintentable)).toEqual([true, true, true, true, false, false, false, false]);
+    expect(codigos.map(pideRecalcular)).toEqual([true, true, false, false, false, false, false, false]);
   });
 });
 
@@ -164,8 +177,11 @@ describe("la proyección en preparación", () => {
   it("cuándo se recalcula antes de heredar", () => {
     const nueva = { hasta_periodo: "2027-01-01", calculado_at: "2027-02-15T10:00:00Z", calculo_incompleto: false };
     const herencia = { evento_id: "h", revision_saliente: 4, revision_nueva: 9, saliente_id: "s" };
-    const base = { nueva, kPrima: "2027-01", salienteId: "s", herencia, revisionSaliente: 4, revisionNueva: 9 };
+    const base = { nueva, kPrima: "2027-01", salienteId: "s", herencia, revisionSaliente: 4, revisionNueva: 9, desactualizada: [] as string[] };
     expect(motivoRecalcular(base)).toBeNull();
+    // La huella de entrada del cálculo: venta publicada, crecimientos o factores cambiados después de calcular → se recalcula.
+    expect(motivoRecalcular({ ...base, desactualizada: ["cargas_nuevas"] })).toBe("desactualizada");
+    expect(motivoRecalcular({ ...base, desactualizada: ["crecimientos_cambiados", "factores_cambiados"] })).toBe("desactualizada");
     expect(motivoRecalcular({ ...base, nueva: { ...nueva, calculado_at: null } })).toBe("sin_calcular");
     expect(motivoRecalcular({ ...base, nueva: { ...nueva, calculo_incompleto: true } })).toBe("sin_calcular");
     expect(motivoRecalcular({ ...base, kPrima: "2027-02" })).toBe("corte");
@@ -173,6 +189,23 @@ describe("la proyección en preparación", () => {
     expect(motivoRecalcular({ ...base, salienteId: "otra" })).toBe("sin_herencia");
     expect(motivoRecalcular({ ...base, revisionSaliente: 5 })).toBe("viva_cambio");
     expect(motivoRecalcular({ ...base, revisionNueva: 10 })).toBe("nueva_cambio");
+  });
+});
+
+describe("la en preparación es de solo lectura para las rutas de escritura", () => {
+  const viva = { id: "v", es_viva: true, anio_en_curso: 2026 };
+  const prep = { estado: "en_trabajo", es_viva: false, foto_motivo: null, anio_en_curso: 2027, copiada_de_id: "v" };
+  it("en trabajo, sin es_viva ni foto, copiada de la viva y del año siguiente: sí", () => {
+    expect(esEnPreparacionDeCambioDeAnio(prep, viva)).toBe(true);
+  });
+  it("la viva, una foto, una copia del mismo año, una copia de algo que no es la viva o una sin copia: no", () => {
+    expect(esEnPreparacionDeCambioDeAnio({ ...prep, es_viva: true }, viva)).toBe(false);
+    expect(esEnPreparacionDeCambioDeAnio({ ...prep, estado: "archivada", foto_motivo: "cierre_anio" }, viva)).toBe(false);
+    expect(esEnPreparacionDeCambioDeAnio({ ...prep, anio_en_curso: 2026 }, viva)).toBe(false);
+    expect(esEnPreparacionDeCambioDeAnio(prep, { ...viva, es_viva: false })).toBe(false);
+    expect(esEnPreparacionDeCambioDeAnio(prep, { ...viva, id: "otra" })).toBe(false);
+    expect(esEnPreparacionDeCambioDeAnio({ ...prep, copiada_de_id: null }, null)).toBe(false);
+    expect(esEnPreparacionDeCambioDeAnio(prep, null)).toBe(false);
   });
 });
 
@@ -289,7 +322,36 @@ describe("estáticas del cambio de año", () => {
     expect(rev).toBeLessThan(cuerpo.indexOf("recalcularEnPreparacion("));
     expect(cuerpo.indexOf("heredar(")).toBeGreaterThan(cuerpo.indexOf("recalcularEnPreparacion("));
     const confirmar = t.slice(t.indexOf("export async function confirmarCambioDeAnio("));
-    expect(confirmar.indexOf("prepararConReintento(")).toBeLessThan(confirmar.indexOf('rpc("pasar_viva"'));
+    expect(confirmar.indexOf("preparar(d, actor, forzar)")).toBeGreaterThan(-1);
+    expect(confirmar.indexOf("preparar(d, actor, forzar)")).toBeLessThan(confirmar.indexOf('rpc("pasar_viva"'));
+  });
+
+  it("un solo reintento por petición: confirmar no encadena prepararConReintento y repite a lo sumo una vez", () => {
+    const t = sinComentarios(fuente("src/lib/proyeccion/servicio-cambio-de-anio.ts"));
+    const confirmar = t.slice(t.indexOf("export async function confirmarCambioDeAnio("), t.indexOf("export async function cambiarDeAnio("));
+    expect(confirmar).not.toContain("prepararConReintento(");
+    expect(confirmar).toContain("intento < 2");
+    expect(fuente("src/app/api/proyeccion/cambio-de-anio/route.ts")).toMatch(/export const maxDuration = 300;/);
+  });
+
+  it("cada ruta de escritura bajo /api/proyeccion/proyecciones/[id] rechaza la en preparación (después del guard)", () => {
+    const dir = join(RAIZ, "src/app/api/proyeccion/proyecciones/[id]");
+    const rutas = archivos(dir).filter((f) => f.endsWith("route.ts"));
+    const sinCheck: string[] = [];
+    let conEscritura = 0;
+    for (const r of rutas) {
+      const t = sinComentarios(fuente(r));
+      for (const m of t.matchAll(/export async function (POST|PUT|PATCH|DELETE)\(([^)]*)\)\s*\{([\s\S]*?)\n\}/g)) {
+        if (!m[2].includes("params")) continue; // sin id (p. ej. el 410 de crecimientos)
+        conEscritura++;
+        const cuerpo = m[3];
+        const guard = cuerpo.search(/require(Planner|User|Admin)\(/);
+        const check = cuerpo.indexOf("rechazoEnPreparacion(");
+        if (guard < 0 || check < 0 || check < guard) sinCheck.push(`${r} ${m[1]}`);
+      }
+    }
+    expect(conEscritura).toBeGreaterThanOrEqual(17);
+    expect(sinCheck).toEqual([]);
   });
 
   it("crear desde la ruta pública sigue sin copiar de otro año; el único camino de año + 1 es crearEnPreparacion, con herencia", () => {

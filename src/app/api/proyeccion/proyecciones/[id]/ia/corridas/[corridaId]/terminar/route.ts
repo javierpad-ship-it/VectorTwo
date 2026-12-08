@@ -4,6 +4,7 @@ import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { terminarCorridaSchema } from "@/lib/ia/esquemas";
 import { terminarCorrida } from "@/lib/ia/servicio";
 import { leerSegmentos } from "@/lib/proyeccion/rutas";
+import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
 
 type Params = { params: Promise<{ id: string; corridaId: string }> };
 
@@ -14,6 +15,8 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   const s = await leerSegmentos(params, ["id", "corridaId"], "Corrida no encontrada.");
   if (s.respuesta) return s.respuesta;
+  const enPreparacion = await rechazoEnPreparacion(s.valores.id);
+  if (enPreparacion) return enPreparacion;
   const { datos, respuesta } = await leerCuerpo(request, terminarCorridaSchema);
   if (respuesta) return respuesta;
   const r = await terminarCorrida(s.valores.id, s.valores.corridaId, datos);

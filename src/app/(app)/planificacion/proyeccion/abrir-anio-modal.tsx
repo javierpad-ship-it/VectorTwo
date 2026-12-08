@@ -84,11 +84,22 @@ export function AbrirAnioModal({
   const ocupado = accion.ocupado;
   /** El cuerpo del modal: tras la vista previa el foco pasa a la casilla (el botón que se pulsó se deshabilitó mientras calculaba). */
   const cuerpo = useRef<HTMLDivElement>(null);
+  /** Doble clic o Enter repetido antes de que `ocupado` llegue al render: el segundo envío se descarta aquí (el estado aún no cambió). */
+  const enCurso = useRef(false);
   const rangoNuevo = rangoAnios(anios.nuevo);
 
   async function ejecutar(p: Paso) {
-    if (ocupado) return;
+    if (enCurso.current || ocupado) return;
     if (p === "abrir" && !entiendo) return;
+    enCurso.current = true;
+    try {
+      await enviarPaso(p);
+    } finally {
+      enCurso.current = false;
+    }
+  }
+
+  async function enviarPaso(p: Paso) {
     setPaso(p);
     setFallo(null);
     operacion.empezar();
@@ -163,7 +174,7 @@ export function AbrirAnioModal({
               {ocupado ? "Calculando…" : "Ver qué pasa"}
             </Button>
           ) : (
-            <Button onClick={() => void ejecutar("abrir")} disabled={ocupado || !entiendo} aria-busy={ocupado} className="h-11! px-5!">
+            <Button onClick={() => void ejecutar("abrir")} disabled={ocupado || !entiendo || vista.prerrequisitos.bloquea.length > 0} aria-busy={ocupado} className="h-11! px-5!">
               {ocupado && paso === "abrir" ? "Abriendo…" : etiquetaAbrirAnio(anios.nuevo)}
             </Button>
           )}
@@ -281,6 +292,17 @@ export function VistaPrevia({ vista, anioSaliente }: { vista: SimulacionCambioDe
               ))}
             </ul>
           </details>
+        </Alert>
+      )}
+
+      {vista.prerrequisitos.bloquea.length > 0 && (
+        <Alert tono="alerta">
+          <span className="block font-medium">Esto impide calcular la proyección nueva; resuélvelo antes de abrir:</span>
+          <ul className="mt-1 list-disc pl-5">
+            {vista.prerrequisitos.bloquea.map((m) => (
+              <li key={m.codigo}>{m.mensaje}</li>
+            ))}
+          </ul>
         </Alert>
       )}
 

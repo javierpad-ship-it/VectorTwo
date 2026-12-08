@@ -468,8 +468,8 @@ export async function leerProyeccion(id: string): Promise<Salida<ProyeccionApi>>
   );
 }
 
-/** Prerrequisitos que bloquean el cálculo (lo que `crear` y `calcular` comprueban antes de leer venta). */
-async function bloqueos(d: Db, ctx: ContextoCalculo, anio: number, hasta: string): Promise<Salida<null>> {
+/** Prerrequisitos que bloquean el cálculo (lo que `crear` y `calcular` comprueban antes de leer venta; el cambio de año, también al reutilizar la en preparación). */
+export async function bloqueos(d: Db, ctx: ContextoCalculo, anio: number, hasta: string): Promise<Salida<null>> {
   const venta = await leerVentaTiendaMeses(d);
   if (venta.respuesta) return falla(venta.respuesta);
   const conVenta: DatosPrerrequisitos["tiendasConVenta"] = new Set(venta.data.filter((v) => v.unidades > 0).map((v) => v.tienda_id));

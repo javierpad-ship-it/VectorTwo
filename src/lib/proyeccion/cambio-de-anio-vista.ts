@@ -102,7 +102,7 @@ export function textoExitoCambioDeAnio(r: { anioNuevo: number; fotoCierre: strin
 }
 
 /** Códigos con «Reintentar» (alguien cambió algo durante el cálculo: repetir hereda también ese cambio). */
-export const esReintentableCambioDeAnio = (codigo: string | null): boolean => codigo === "viva_cambio" || codigo === "datos_cambiaron";
+export const esReintentableCambioDeAnio = (codigo: string | null): boolean => codigo === "viva_cambio" || codigo === "datos_cambiaron" || codigo === "operacion_cruzada";
 
 /** Códigos tras los que conviene volver a leer la pantalla (el año ya no está disponible, otra persona lo está abriendo o no hay viva). */
 export const pideRecargarCambioDeAnio = (codigo: string | null): boolean => codigo === "anio_no_disponible" || codigo === "en_preparacion" || codigo === "sin_viva";
@@ -112,4 +112,22 @@ export function textoCalculandoCambioDeAnio(paso: "simular" | "abrir", segundos:
   const que = paso === "simular" ? "Preparando la vista previa de la proyección nueva…" : "Abriendo el año nuevo…";
   const s = Math.max(0, Math.floor(segundos));
   return `${que} Lleva ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}. Suele tardar más de un minuto; no cierres la ventana.`;
+}
+
+/**
+ * QA de E3: qué abre `?proyeccion=<id>`. Sin viva (antes del paso), cualquiera de la lista, como siempre. Con viva, solo la viva o una del archivo
+ * anterior (cerrada o archivada): la del año nuevo en preparación (en trabajo y sin `es_viva`) NO se abre por URL y la pantalla vuelve a la viva.
+ * Es de solo lectura (las rutas de escritura la rechazan con `409 en_preparacion`) y lo que hay que ver de ella está en la vista previa del modal
+ * «Abrir …»; así la pantalla nunca ofrece decidir ni recalcular sobre ella. `null` = la URL no elige (se abre la de siempre).
+ */
+export function proyeccionDeUrl(
+  idUrl: string | null,
+  lista: readonly { id: string; estado: string; es_viva?: boolean | null }[],
+  viva: { id: string } | null
+): string | null {
+  if (idUrl === null) return null;
+  const p = lista.find((x) => x.id === idUrl);
+  if (!p) return null;
+  if (viva === null || p.id === viva.id) return p.id;
+  return p.estado === "en_trabajo" ? null : p.id;
 }

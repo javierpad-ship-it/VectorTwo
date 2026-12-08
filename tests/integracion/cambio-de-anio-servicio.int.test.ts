@@ -40,6 +40,7 @@ type Salida = ReturnType<typeof import("@/lib/proyeccion/calculo").calcularProye
 const MOTOR: { plantilla: import("@/lib/proyeccion/tipos").FilaModelo[]; entradas: Entrada[]; romper: boolean } = { plantilla: [], entradas: [], romper: false };
 vi.mock("@/lib/proyeccion/calculo", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/proyeccion/calculo")>();
+  const { bloquesDeAnio, clavesPertenencia } = await import("@/lib/proyeccion/bloques");
   return {
     ...real,
     calcularProyeccion: (e: Entrada): Salida => {
@@ -70,7 +71,11 @@ vi.mock("@/lib/proyeccion/calculo", async (importOriginal) => {
           };
         }),
       }));
-      return { filas, tiendas: [], bloques: {}, resumen: {} } as unknown as Salida;
+      // Los bloques de tiendas como los arma el motor de verdad: sin ellos la proyección quedaría «desactualizada» (tiendas_cambiadas) y la vista
+      // previa no se reutilizaría nunca.
+      const claves = clavesPertenencia(e.tiendas, e.anio);
+      const bloques = { [e.anio]: bloquesDeAnio(e.tiendas, e.anio, claves), [e.anio + 1]: bloquesDeAnio(e.tiendas, e.anio + 1, claves) };
+      return { filas, tiendas: [], bloques, resumen: {} } as unknown as Salida;
     },
   };
 });

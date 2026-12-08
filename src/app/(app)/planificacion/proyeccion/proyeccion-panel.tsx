@@ -10,7 +10,7 @@ import type { AgrupacionMarcaFila } from "@/lib/marcas/tipos-api";
 import type { IndiceLineaApi, NodoMatrizApi, ProyeccionApi, RespuestaLineasApi } from "@/lib/proyeccion/tipos-api";
 import type { RespuestaProyeccionConVivaApi } from "@/lib/proyeccion/tipos-viva";
 import { ACCION_URL_AVANZAR_CORTE } from "@/lib/proyeccion/salud-destino";
-import { ACCION_URL_ABRIR_ANIO, anioNuevoDisponible } from "@/lib/proyeccion/cambio-de-anio-vista";
+import { ACCION_URL_ABRIR_ANIO, anioNuevoDisponible, proyeccionDeUrl } from "@/lib/proyeccion/cambio-de-anio-vista";
 import { BarraAnioNuevo } from "@/components/proyeccion/barra-anio-nuevo";
 import { fechaLima, mesCorto, type DestinoChip } from "@/lib/proyeccion/viva-vista";
 import { leerAvisoPrevioMesa } from "@/components/mesa/lectura-pendientes";
@@ -98,8 +98,9 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
   const estado = useLectura<RespuestaProyeccionConVivaApi>("/api/proyeccion");
   const lista = useMemo(() => estado.datos?.proyecciones ?? [], [estado.datos]);
   // 07k: la viva (null antes del paso). Con viva se abre siempre ella, salvo una foto (`?foto=`) o una del archivo anterior (`?proyeccion=`).
+  // E3 (QA): con viva, `?proyeccion=` no abre la del año nuevo en preparación (en trabajo, sin es_viva): es de solo lectura y se ve en «Abrir …».
   const viva = estado.datos?.viva ?? null;
-  const idElegido = fotoUrl ?? (idUrl && lista.some((p) => p.id === idUrl) ? idUrl : (viva?.id ?? proyeccionPorDefecto(lista)?.id ?? null));
+  const idElegido = fotoUrl ?? proyeccionDeUrl(idUrl, lista, viva) ?? viva?.id ?? proyeccionPorDefecto(lista)?.id ?? null;
   const actual = useLectura<ProyeccionApi>(idElegido ? rutaProyeccion(idElegido) : null);
   const lineas = useLectura<RespuestaLineasApi>(idElegido ? `${rutaProyeccion(idElegido)}/lineas` : null);
   const estacionalidad = useColeccion<AgrupacionEstacionalidadFila>("/api/agrupaciones-estacionalidad");
@@ -136,7 +137,8 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
   const sinProyeccion = estado.datos !== null && idElegido === null;
   const pestanaVisible: Pestana = sinProyeccion ? "factores" : pestana;
   const indice = lineas.datos?.indice_lineas ?? SIN_INDICE;
-  const editable = puedeEditar(proyeccion, calculandoLocal);
+  // Con la viva de fondo (una foto o el archivo anterior) nada se edita, aunque llegara una en trabajo: solo la viva se escribe.
+  const editable = puedeEditar(proyeccion, calculandoLocal) && !conVivaDeFondo;
   const optsEstacionalidad = useMemo(() => estacionalidad.datos.filter((a) => a.activo).map((a) => ({ id: a.id, nombre: a.nombre })), [estacionalidad.datos]);
   const optsMarca = useMemo(() => marcas.datos.filter((a) => a.activo).map((a) => ({ id: a.id, nombre: a.nombre })), [marcas.datos]);
   const nombresAgrupacion = useMemo(() => new Map(estacionalidad.datos.map((a) => [a.id, a.nombre] as const)), [estacionalidad.datos]);

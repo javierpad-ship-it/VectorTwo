@@ -4,6 +4,7 @@ import { error, leerCuerpo, ok } from "@/lib/api/respuestas";
 import { pasoVacioSchema } from "@/lib/ia/esquemas";
 import { pasoGM } from "@/lib/ia/servicio-pasos";
 import { leerSegmentos } from "@/lib/proyeccion/rutas";
+import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
 
 type Params = { params: Promise<{ id: string; corridaId: string; clave: string }> };
 
@@ -22,6 +23,8 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   const s = await leerSegmentos(params, ["id", "corridaId"], "Corrida no encontrada.");
   if (s.respuesta) return s.respuesta;
+  const enPreparacion = await rechazoEnPreparacion(s.valores.id);
+  if (enPreparacion) return enPreparacion;
   const clave = (await params).clave;
   if (typeof clave !== "string" || clave.length > 80) return error("Género y mundo no encontrado.", 404);
   const { respuesta } = await leerCuerpo(request, pasoVacioSchema);

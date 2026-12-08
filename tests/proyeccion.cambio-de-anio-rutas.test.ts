@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { estadoFalso } from "./curvas.fake-db";
+import { PERFIL_FALSO, estadoFalso } from "./curvas.fake-db";
 import { estado as base, reiniciar, sembrar, type ErrorFalso, type Fila } from "./proyeccion.fake-db";
 import { aprobarCrecimientosFalsos, contexto, reiniciarContexto } from "./proyeccion.contexto-falso";
 import type { EntradaCalculo } from "@/lib/proyeccion/tipos";
@@ -44,6 +44,8 @@ import { GET as estadoInicial } from "@/app/api/proyeccion/route";
 import { POST as cambioDeAnio } from "@/app/api/proyeccion/cambio-de-anio/route";
 import { POST as crear } from "@/app/api/proyeccion/proyecciones/route";
 import { PUT as decidirFila } from "@/app/api/proyeccion/proyecciones/[id]/filas/[filaId]/anios/[anio]/route";
+import { POST as calcular } from "@/app/api/proyeccion/proyecciones/[id]/calcular/route";
+import { DELETE as eliminar, PATCH as editar } from "@/app/api/proyeccion/proyecciones/[id]/route";
 import { construirVenta, AM, N, meses, tiendas as tiendasFixture } from "./proyeccion.fixture";
 import { vaciarCacheSalud } from "@/lib/proyeccion/servicio-viva";
 import { MENSAJES_CAMBIO_DE_ANIO } from "@/lib/proyeccion/cambio-de-anio-reglas";
@@ -283,6 +285,60 @@ describe("vista previa (simular)", () => {
     expect(llamadasRpc.at(-1)?.p.revision_saliente).toBe(3);
   });
 
+  it("si cambió la huella de entrada del cálculo (la marca «desactualizada»: aquí la configuración de 02b), la siguiente recalcula", async () => {
+    await vivaConDecision();
+    publicarEnero();
+    await simular();
+    const n = CALCULOS.length;
+    contexto.huellaFlujo = "otra-configuracion";
+    const r = await simular();
+    expect(r.status).toBe(200);
+    expect((await leer<SimulacionCambioDeAnioApi>(r)).data.en_preparacion.reutilizada).toBe(false);
+    expect(CALCULOS.length).toBe(n + 1);
+  });
+
+  it("al reutilizar se vuelven a mirar los prerrequisitos: si algo bloquea, 409 prerrequisitos (como al calcular) y sin recalcular", async () => {
+    await vivaConDecision();
+    publicarEnero();
+    await simular();
+    const n = CALCULOS.length;
+    llamadasRpc.length = 0;
+    // Se despublica un mes de los últimos doce (meses_faltantes bloquea el cálculo; no marca desactualizada).
+    contexto.mesesPublicados = contexto.mesesPublicados.filter((m) => !m.startsWith("2026-06"));
+    for (const r of [await simular(), await confirmar()]) {
+      expect(r.status).toBe(409);
+      const cuerpo = await leer(r);
+      expect(cuerpo.codigo).toBe("prerrequisitos");
+      expect(cuerpo.bloquea).toEqual([expect.objectContaining({ codigo: "meses_faltantes", detalle: ["2026-06"] })]);
+    }
+    expect(CALCULOS.length).toBe(n);
+    expect(llamadasRpc).toEqual([]);
+  });
+
+  it("la en preparación es de solo lectura por las rutas de escritura: 409 en_preparacion (decidir, recalcular, editar, borrar)", async () => {
+    const viva = await vivaConDecision();
+    publicarEnero();
+    await simular();
+    const [nueva] = delAnioNuevo();
+    const n = CALCULOS.length;
+    const fila = filaDe(nueva.id as string, DENIM_REC).id as string;
+    const respuestas = [
+      await decidirFila(enviar("PUT", "/x", { decidido: 1, origen: "manual" }), ctx(nueva.id as string, { filaId: fila, anio: "2027" })),
+      await calcular(enviar("POST", "/x"), ctx(nueva.id as string)),
+      await editar(enviar("PATCH", "/x", { nota: "x" }), ctx(nueva.id as string)),
+      await eliminar(enviar("DELETE", "/x"), ctx(nueva.id as string)),
+    ];
+    for (const r of respuestas) {
+      expect(r.status).toBe(409);
+      expect(await leer(r)).toMatchObject({ codigo: "en_preparacion", error: MENSAJES_CAMBIO_DE_ANIO.en_preparacion_solo_lectura });
+    }
+    expect(CALCULOS.length).toBe(n);
+    expect(delAnioNuevo()).toHaveLength(1);
+    // La viva sigue escribiéndose como siempre.
+    const d = await decidirFila(enviar("PUT", "/x", { decidido: 5100, origen: "manual" }), ctx(viva, { filaId: filaDe(viva, DENIM_REC).id as string, anio: "2027" }));
+    expect(d.status).toBe(200);
+  });
+
   it("si el cálculo falla, la en preparación se retira y nada cambia para Compras", async () => {
     const viva = await vivaConDecision();
     publicarEnero();
@@ -392,6 +448,56 @@ describe("abrir el año (confirmar)", () => {
     expect(r.status).toBe(409);
     expect(await leer(r)).toMatchObject({ codigo: "viva_cambio", error: MENSAJES_CAMBIO_DE_ANIO.viva_cambio });
     expect(proyecciones().find((p) => p.id === viva)).toMatchObject({ es_viva: true, estado: "en_trabajo" });
+  });
+
+  it("un solo reintento por petición: PV005 en la herencia y luego en el pase → 409 viva_cambio, a lo sumo dos cálculos", async () => {
+    const viva = await vivaConDecision();
+    publicarEnero();
+    fallosRpc.registrar_herencia_anio = ["PV005"];
+    fallosRpc.pasar_viva = ["PV005"];
+    const n = CALCULOS.length;
+    const r = await confirmar();
+    expect(r.status).toBe(409);
+    expect((await leer(r)).codigo).toBe("viva_cambio");
+    expect(llamadasRpc.map((l) => l.rpc)).toEqual(["registrar_herencia_anio", "registrar_herencia_anio", "pasar_viva"]);
+    expect(CALCULOS.length).toBeLessThanOrEqual(n + 2);
+    expect(proyecciones().find((p) => p.id === viva)).toMatchObject({ es_viva: true, estado: "en_trabajo" });
+  });
+
+  it("cruce de candados en el pase (40P01): se reintenta una vez sin recalcular si nada cambió; dos veces → 409 operacion_cruzada", async () => {
+    await vivaConDecision();
+    publicarEnero();
+    await simular();
+    const n = CALCULOS.length;
+    llamadasRpc.length = 0;
+    fallosRpc.pasar_viva = ["40P01"];
+    const una = await confirmar();
+    expect(una.status).toBe(201);
+    expect(llamadasRpc.map((l) => l.rpc)).toEqual(["registrar_herencia_anio", "pasar_viva", "registrar_herencia_anio", "pasar_viva"]);
+    expect(CALCULOS.length).toBe(n);
+  });
+
+  it("cruce de candados dos veces (40P01 y 55P03): 409 operacion_cruzada con su texto; la viva sigue siendo la viva", async () => {
+    const viva = await vivaConDecision();
+    publicarEnero();
+    fallosRpc.pasar_viva = ["40P01", "55P03"];
+    const r = await confirmar();
+    expect(r.status).toBe(409);
+    expect(await leer(r)).toMatchObject({ codigo: "operacion_cruzada", error: MENSAJES_CAMBIO_DE_ANIO.operacion_cruzada });
+    expect(proyecciones().find((p) => p.id === viva)).toMatchObject({ es_viva: true, estado: "en_trabajo" });
+  });
+
+  it("la firma corta el nombre a 200 caracteres (el límite de usuario_nombre en la 0056)", async () => {
+    await vivaConDecision();
+    publicarEnero();
+    const nombre = PERFIL_FALSO.nombre;
+    PERFIL_FALSO.nombre = "N".repeat(250);
+    try {
+      expect((await confirmar()).status).toBe(201);
+    } finally {
+      PERFIL_FALSO.nombre = nombre;
+    }
+    expect(llamadasRpc.map((l) => String(l.p.usuario_nombre).length)).toEqual([200, 200]);
   });
 
   it("errores del pase con código: PV004 → 409 calculo_en_curso; PV002 → 409 anio_no_disponible; PV006 → 500 poscondicion", async () => {

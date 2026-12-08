@@ -4,6 +4,7 @@ import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { decisionSchema } from "@/lib/proyeccion/esquemas";
 import { leerSegmentos } from "@/lib/proyeccion/rutas";
 import { decidirFila } from "@/lib/proyeccion/servicio-edicion";
+import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
 
 type Params = { params: Promise<{ id: string; filaId: string; anio: string }> };
 
@@ -21,6 +22,8 @@ export async function PUT(request: NextRequest, { params }: Params) {
 
   const s = await leerSegmentos(params, ["id", "filaId"], "Fila no encontrada.", { anio: true });
   if (s.respuesta) return s.respuesta;
+  const enPreparacion = await rechazoEnPreparacion(s.valores.id);
+  if (enPreparacion) return enPreparacion;
   const { datos, respuesta } = await leerCuerpo(request, decisionSchema);
   if (respuesta) return respuesta;
   const r = await decidirFila(s.valores.id, s.valores.filaId, s.anio, datos, { id: perfil.id, nombre: perfil.nombre, rol });

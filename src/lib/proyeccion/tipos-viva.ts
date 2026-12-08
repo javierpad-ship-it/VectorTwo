@@ -123,7 +123,8 @@ export type CodigoCambioDeAnio =
   | "datos_cambiaron"
   | "viva_cambio"
   | "payload_invalido"
-  | "poscondicion";
+  | "poscondicion"
+  | "operacion_cruzada";
 
 /** Una foto en la lista (`GET /api/proyeccion/fotos`) y la respuesta de «Guardar foto». */
 export type FotoApi = {
