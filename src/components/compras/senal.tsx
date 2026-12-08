@@ -18,7 +18,7 @@ export function SelloSenal({ senal, className = "" }: { senal: Senal; className?
   return (
     <span
       title={AYUDA_SENAL[senal]}
-      className={`inline-block shrink-0 -rotate-2 rounded-sm border-2 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${CLASES_SELLO[TONO_SENAL[senal]]} ${className}`}
+      className={`inline-block shrink-0 -rotate-2 rounded-sm border-2 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${CLASES_SELLO[TONO_SENAL[senal]]} ${className}`}
     >
       {ETIQUETA_SENAL[senal]}
     </span>
