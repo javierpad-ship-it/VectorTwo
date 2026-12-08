@@ -86,6 +86,8 @@ JPA y SA se modelan como **personas designadas**, no como roles (decisión 286):
 
 Único `compra_aprobadores_paso_perfil_uniq on (paso, perfil_id)`; índice `compra_aprobadores_perfil_id_idx on (perfil_id)`. RLS activo sin políticas; `revoke all` a `public, anon, authenticated` y `grant select, insert, update, delete` a `service_role`. Sin semilla: los designa el admin (§4.5). **Aprobador válido** = fila del paso con perfil `activo`; se calcula, no se guarda (un aprobador desactivado no aprueba y la pantalla lo marca, como el responsable desactivado de M1b). Puede haber más de uno por paso (titular y suplente); basta con que apruebe uno.
 
+> **Agregado §12 (2026-12-08):** `perfil_id` pasa a nullable y se suman `nombre` y `email` para el **SA externo sin cuenta** (Samuel). Lleva un `check` «perfil o externo» y un único parcial `(paso, email)`; solo en el paso SA y solo lo designa el admin (§12.3.1 y §12.3.2, decisión 363). Un externo no inicia sesión ni cuenta como designado para aprobar desde la app.
+
 ### 2.4 `compra_etapa_cambios` (historial inmutable de etapas)
 
 Una fila por cambio de etapa. Es un índice estructurado de los eventos de etapa (como `compra_embarque_validaciones` frente a `compra_agrupador_eventos`, decisión 234): sirve para preguntar «quién aprobó como JPA esta ronda» o «cuántos días tardó SA» sin parsear `jsonb`. Las fotos antes y después no se duplican: viven en el evento de `compra_eventos` al que apunta.
@@ -108,6 +110,8 @@ Una fila por cambio de etapa. Es un índice estructurado de los eventos de etapa
 | `created_at` | `timestamptz not null default now()` | sin `updated_at` ni `activo`: registro inmutable (excepción de la convención, como `compra_eventos`, decisión 60) |
 
 Índices: `(compra_id, created_at)` para el historial y la última aprobación de la ronda; `(perfil_id)` y `(compra_evento_id)` por las FK. Trigger `tg_compra_etapa_cambios_inmutable`: rechaza `update`, `delete` y `truncate` también para `service_role`, salvo el `update` que solo pone `perfil_id` en nulo (cascada `set null` al borrar un usuario), igual que `tg_compra_agrupador_inmutable` (0032). Privilegios de `service_role`: `select, insert` y el `update` que necesita el `set null`; nada más.
+
+> **Agregado §12:** suma `por_correo`, `aprobador_nombre` y `respuesta_at`, con su `check`, para la respuesta de SA registrada por otra persona (§12.3.3). Las acciones siguen siendo `aprobar_sa` y `devolver`.
 
 ### 2.5 Coherencia entre `estado` y `etapa`: trigger, no `check`
 
@@ -165,6 +169,8 @@ Todas siguen los pasos comunes de 08g §2.1: bloquean la compra (`for update`), 
 | `reprogramar_compra_suelta` | **`create or replace`, misma firma** que la 0050 | Suma el **modo `previa_oc`** (`p_plan ->> 'modo'`, §2.9): con él acepta una compra `borrador` en etapa previa a la OC (además de la `confirmada` de hoy, que sigue igual y sin modo), mueve las partes sueltas de las entregas que trae el plan aunque no estén vencidas, exige destino `> k'` como hoy (`sigue_vencida`), aplica la regla del borrador propio al comprador (`solo_compra_propia`, como `restringido` en 0049) y no toca la etapa (las aprobaciones siguen valiendo). Sin modo y con un borrador: `no_editable`, como hoy. Con modo y una compra con OC: `no_previa_oc` | los de hoy más `no_previa_oc`, `solo_compra_propia` |
 | `compra_foto` | **`create or replace`, misma firma** que la 0050:303 | Suma la clave `etapa` a la foto (las demás claves conservan nombre y forma), así el `antes`/`despues` de cada evento dice en qué etapa estaba la compra | — |
 | `compras_migrar_etapas()` | **nueva, de un solo uso** | §2.6 (sin entrega de respaldo: la precondición falla y lista los casos) | — |
+
+> **Agregado §12:** `compra_registrar_etapa` suma tres parámetros con valor por defecto al final (`p_por_correo`, `p_aprobador_nombre`, `p_respuesta_at`). Hay dos funciones nuevas en el bloque «7.9» de la `0054`: `registrar_envio_correo_sa` (registra cada intento de envío con su canal y su resultado, sin cambio de etapa ni de revisión) y `registrar_respuesta_sa_correo` (aprobar o devolver como SA por correo). `cambiar_etapa_compra` no cambia: el correo a SA lo envía el servidor por un servicio transaccional **después** de que `aprobar_jpa` queda confirmado, fuera de la transacción (§12.3.5, §12.3.6 y §12.4.1). Se enmienda la `0054`, no una migración nueva (§12.2, decisión 370).
 
 **Quién compara las fotos de `compra_foto`.** En TS nadie: el historial muestra el `resumen` del evento y `resumenCambios` (`compras/eventos.ts`) trabaja sobre la cabecera y la línea legibles de 08g, no sobre la foto. Las comparan los humos (continuidad «`despues` de un evento = `antes` del siguiente», humo-0032 caso 1, y las claves de humo-0050). En la frontera de la migración el `despues` del último evento viejo no tiene `etapa` y el `antes` del primero nuevo sí: el humo 00H1 compara la continuidad **sin** la clave `etapa` en ese par, como se hizo al sumar `entrega_id` en la 0050.
 
@@ -261,6 +267,10 @@ Handlers en `src/app/api/compras/`; cada uno abre con su guard; zod con `leerCue
 | Cancelar una OC emitida | no (sin cambios) | sí | sí | sí | — |
 | Carga inicial de compras ya hechas (nacen en OC emitida, sin aprobación) | no | **no** | **no** | **sí, con motivo** (decisión 293, pendiente de confirmar por Javier) | — |
 | Designar aprobadores | no | no (ve la pantalla en solo lectura) | no | sí | — |
+| Designar o quitar un SA externo, sin cuenta (§12) | no | no | no | sí | — |
+| Correo a SA al aprobar JPA: lo envía el servidor solo (§12) | — | — | — | — | lo dispara quien aprueba JPA, con cualquier rol |
+| Reenviar a SA o enviar por `mailto:`, en Aprobación JPA (§12) | no (va en copia) | sí | sí | sí | — |
+| Registrar la aprobación o devolución de SA por correo (§12) | **no, nunca** | sí | sí | sí, **también quien aprobó JPA** (quien aprueba es el externo) | no por serlo |
 
 «Las suyas» = `compras.perfil_id = yo` (la regla del borrador propio de la decisión 109 y 237, `restringido` en SQL). «Gerente de compras» tiene los permisos del planner en Compras por la ficha 00b; si 00b no se construyera antes, esa columna no existe y todo lo demás vale igual. Un aprobador designado puede tener cualquier rol; su designación le da **solo** aprobar y devolver a negociación en su paso, nada más. **Desestimar no**: un aprobador que sea comprador podría, si no, descartar compras ajenas, cosa que su rol no le permite; si cree que la compra no va, la devuelve con el motivo y la desestima el dueño de la compra, el gerente, el planner o el admin (decisión 292). Si el aprobador tiene además un rol que desestima (gerente, planner, admin), desestima por su rol.
 
@@ -299,6 +309,8 @@ export const cambiarEtapaSchema = z.strictObject({
 
 `CompraApi` suma: `etapa: EtapaCompra`, `etapa_desde: string`, `sin_aprobacion: boolean` (llegó a OC emitida sin JPA ni SA: carga inicial o compra migrada ya confirmada), `paso_pendiente: "jpa" | "sa" | "oc" | null` (`null` en negociación, OC emitida y desestimada) y en `puede`: `proponer`, `aprobar` (el paso que toque), `aprobar_en_sustitucion`, `emitir_oc` (reemplaza a `confirmar`, que queda como alias un tiempo para no romper la pantalla en la ventana de despliegue), `devolver`, `desestimar`, `mover_llegada`. `EtapaCambioApi = { accion, desde, hacia, motivo, en_sustitucion, sin_aprobacion, usuario_nombre, rol, created_at }`. `AprobadorApi = { perfil_id, nombre, email, activo }`. `LlegadaApi = { compra_id, numero, numero_oc, proveedor, etapa, linea_id, entrega_id, tipo, marca, agrupacion_marca, gml: string /* «HOMBRE · URBANO · DENIM» */, equivalencia, tallas, llegada_esperada /* mes de la entrega */, fecha_llegada /* §2.10 */, fecha_llegada_dia: string | null, unidades /* §2.10 */, pendiente, firme: boolean, estado: EstadoLlegada, embarque: { id, codigo, estado } | null, paquete: { id, codigo } | null, vencida: boolean }`; sin costos (la tabla la ven todos los roles).
 
+> **Agregado §12:** `POST …/etapa` con `aprobar_jpa` envía el correo a SA y suma `envio_correo_sa` a la respuesta; un fallo del correo nunca es un error de la ruta. Rutas nuevas: `GET` y `POST /api/compras/[id]/correo-sa`, `POST /api/compras/[id]/correo-sa/enviar` y `POST /api/compras/[id]/etapa/sa-correo` (todas `requirePlanner`), y `POST /api/compras/aprobadores/externos` y `DELETE …/externos/[aprobadorId]` (`requireAdmin`). Cambian `AprobadorApi`, `EtapaCambioApi`, `CompraApi` (`correo_sa` y dos `puede`) y el resumen de aprobaciones. Servicio Resend tras `TransporteCorreo`, con el interruptor `CORREO_ENVIO` apagado al publicar (§12.4). El correo de un aprobador sigue llegando solo al admin (B1), salvo dentro de `CorreoSaApi`, para el respaldo `mailto:` de los gestores.
+
 **Servicio.** `src/lib/compras/etapas.ts` (puro, nuevo): `ETAPA_DE_ESTADO`, `transicionEtapa(etapa, accion)`, `puedeCambiarEtapa(compra, usuario, aprobadores, ultimaAprobacionJpa)`, `pasoPendiente(etapa)`, `rotuloEtapa(compra)` y `resumenEtapa(...)`; `servicio.ts` suma `cambiarEtapa` y `resumenAprobaciones`. `puede(...)` de `permisos.ts` deja de mirar solo el estado: mira la etapa para `editar` y para `emitir_oc`.
 
 ## 4. Pantallas
@@ -323,6 +335,7 @@ Kit de Vector2 (`Alert`, `Badge`, `Chips`, `Modal`, `Field`, `Card`, `EmptyState
 - **Diálogos:** Enviar a aprobación: resumen (líneas, unidades, costo por moneda) y aviso «mientras esté en aprobación no se puede editar». Aprobar: el mismo resumen, quién propuso y cuándo; botón «Aprobar». Devolver y Desestimar: motivo obligatorio (1–300); Desestimar avisa «no se puede deshacer». Emitir OC: el diálogo de «Confirmar» de 08g (vista previa con reparto y exceso, justificación si excede) más el campo **Número de OC** prellenado si ya existe y obligatorio si falta.
 - **Edición:** en Propuesta y en las aprobaciones, los botones de editar cabecera y líneas se ocultan y una nota dice «Para cambiar algo, devuélvela a negociación (se pierden las aprobaciones)». OC, viaje, embarque, fotos, descripción y modelo siguen editables.
 - **Historial:** los eventos `cambiar_etapa` se leen en castellano («Aprobada como JPA por J1», «Devuelta a negociación por S1: precio fuera de objetivo»).
+- **Agregado §12:** al aprobar como JPA, el aviso dice si el correo a SA salió. En Aprobación JPA aparecen «Reenviar a SA…» (o «Enviar a SA por correo…»), «Registrar aprobación de SA (por correo)…» y «Registrar devolución de SA (por correo)…». En la lista, «Correo a SA: enviado hace N días», «falló» o «sin enviar». En Inicio, el aviso para gestores. Diálogos y textos en §12.6.
 
 ### 4.3 Otras pantallas
 
@@ -334,7 +347,7 @@ Kit de Vector2 (`Alert`, `Badge`, `Chips`, `Modal`, `Field`, `Card`, `EmptyState
 | Huecos, «Por recibir» | Sin cambios de cifras (solo cuenta la OC emitida). El rótulo «confirmadas» de la ayuda pasa a «con OC emitida» |
 | Compras › Flujo | Ver §4.5: fila informativa de posibles, columna «Posibles», tabla de llegadas con todos los estados y detalle por GML. Las cifras firmes no cambian |
 | Mesa de decisión (07j) | Sin cambios de cifras: las cuatro etapas pre-OC siguen entrando como «estimado» (pregunta 7). El detalle de «estimado» muestra la etapa |
-| Administración → «Aprobadores de compras» (nueva; el admin la edita, el gerente de compras la ve en solo lectura, como Usuarios en 00b) | Dos listas (JPA y SA); para el admin, con `Select` de perfiles activos para agregar y un botón para quitar; para el gerente, las mismas listas sin controles y un `Alert` «Solo un administrador designa aprobadores»; aviso si un paso no tiene aprobador válido («Nadie puede aprobar como SA: las compras se quedarán en Aprobación JPA»). Los demás roles ven quién aprueba en el detalle de cada compra y en la ayuda de la lista |
+| Administración → «Aprobadores de compras» (nueva; el admin la edita, el gerente de compras la ve en solo lectura, como Usuarios en 00b) | Dos listas (JPA y SA); para el admin, con `Select` de perfiles activos para agregar y un botón para quitar; para el gerente, las mismas listas sin controles y un `Alert` «Solo un administrador designa aprobadores»; aviso si un paso no tiene aprobador válido («Nadie puede aprobar como SA: las compras se quedarán en Aprobación JPA»). Los demás roles ven quién aprueba en el detalle de cada compra y en la ayuda de la lista. **Agregado §12:** bloque «Externos (sin usuario: aprueban por correo)» en la tarjeta SA, con alta (nombre y correo) y baja solo para el admin |
 
 ### 4.4 Qué ve cada rol
 
@@ -406,6 +419,8 @@ El detalle de una fila (arriba) muestra la misma tabla para esa sola fila, con l
 28. **R-28 Mover la llegada antes de la OC.** En propuesta y aprobaciones, el modo previa a la OC mueve la parte suelta entera de las entregas elegidas a un mes `> k'` sin cambiar la etapa ni las unidades de la línea, fusiona con la entrega del mes destino si existe y reparte los lotes; responde `sin_suelto` si la entrega está entera en un embarque, `no_previa_oc` con una compra con OC, `sigue_vencida` con un mes `≤ k'`, `solo_compra_propia` a un comprador con una compra ajena; sin `entregas`, la ruta hace exactamente lo de hoy (solo lo vencido de una confirmada).
 29. **R-29 El aprobador no desestima.** Un comprador designado JPA o SA puede `aprobar_*` y `devolver` una compra ajena en su paso, y `desestimar` le responde `sin_permiso`; el dueño de la compra, el gerente, el planner y el admin sí desestiman.
 
+> **Agregado §12:** **R-30 a R-43** (§12.7), para el SA externo, el envío automático del correo y la aprobación por correo. R-7 y R-8 se leen con §12.3.4: en una respuesta por correo, el aprobador es el externo designado y no quien registra; la regla de cuatro ojos compara al externo con quien aprobó JPA (por correo, que no puede ser el de ningún perfil), y quien registra puede ser quien aprobó JPA.
+
 ## 6. Criterios de aceptación / hito de prueba (sección AE del checklist)
 
 Automáticos (`qa`): `npm run lint`, `npx tsc --noEmit`, `npx vitest run`, `npm run build`; humo `scripts/humo-00H1.sql` en dos pasadas; `tests/api.guards.roles.test.ts` con la ruta nueva `POST compras/[id]/etapa` (abierta con `requireUser`, frena en el servicio) y `PUT compras/aprobadores` (`requireAdmin`).
@@ -434,6 +449,8 @@ Con Javier, en producción y con compras de prueba rotuladas «PRUEBA 08h» (des
 - [ ] Compras › Flujo filtrado a HOMBRE: debajo de los totales se abre sola «Llegadas de HOMBRE», una fila por llegada de todas sus agrupaciones, ordenada por fecha de llegada ascendente; los totales por estado cuadran con «En camino» y «Por confirmar» de la fila de totales. Sin filtro, un clic en una fila de «Por línea» la abre para ese GML.
 - [ ] Ordenar por proveedor y por estado; encender «Desestimadas y canceladas» muestra la compra desestimada de la prueba.
 - [ ] Como comprador C1: la sección dice «Solo tus GM» y no muestra llegadas de filas de otros; el cuadre coincide con la suma de sus filas. Como gerente G y como admin: ven todas.
+
+> **Agregado §12:** los criterios automáticos y el recorrido con Javier del SA por correo están en §12.8: primero con el envío apagado y después con el servicio configurado. Se suman a esta sección AE.
 
 ## 7. Fuera de alcance
 
@@ -495,6 +512,19 @@ Con Javier, en producción y con compras de prueba rotuladas «PRUEBA 08h» (des
 - **296 · Llegadas con su estado en Compras › Flujo** (Javier): una sección «Llegadas de …» debajo de los totales, que se abre sola cuando los filtros dejan un único género, género · mundo o GML, y con un clic en una fila de los totales; una fila por llegada con marca, proveedor, fecha de llegada (la del embarque o la esperada), estado, unidades, compra y embarque o paquete; orden por fecha ascendente y por columna; totales por estado que cuadran con «En camino» y «Por confirmar»; desestimadas y canceladas ocultas por defecto. El detalle de una fila muestra la misma tabla. *Descartado:* solo con clic; página aparte; matriz con IMI del grupo.
 - **297 · En las tablas de llegadas el comprador ve solo las de sus GM; gerente de compras, planner y admin ven todo** (Javier). El servicio filtra (también el alias `entregas` de `/api/flujo/fila`) y el cuadre usa las mismas filas. **Es una regla de presentación, no de seguridad:** el comprador sigue pudiendo ver esas compras por `/api/compras`, `/api/compras/llegadas`, las tarjetas de embarques y la lista del Flujo; «el responsable es un filtro, no un permiso» (M1b, decisión 28) sigue valiendo como principio. Pendiente de que Javier confirme que basta (pregunta 14).
 - **298 · Migración `00H1` y versión menor siguiente con `· M8 h`**, publicadas en la misma ventana; se construye después de 00b.
+- **363 a 372 · Agregado §12 (aprobación de SA por correo):**
+  - SA externo en `compra_aprobadores`.
+  - Envío automático al aprobar JPA, fuera de la transacción.
+  - Resend tras `TransporteCorreo`, con el interruptor `CORREO_ENVIO`.
+  - Formato SA-1 en HTML y texto, con respaldo `mailto:`.
+  - Evento `enviar_sa_correo` con canal y resultado.
+  - Quién registra la respuesta de SA.
+  - Cuatro ojos con un externo.
+  - Enmienda de la `0054`.
+  - CC fijo: comprador y aprobador JPA.
+  - Botones Aprobar y Devolver dentro del correo, para la segunda etapa.
+
+  Texto completo en §12.9.
 
 ## 11. Preguntas abiertas para Javier (con la respuesta por defecto con que se construiría)
 
@@ -512,3 +542,672 @@ Con Javier, en producción y con compras de prueba rotuladas «PRUEBA 08h» (des
 12. **¿La carga inicial de compras ya hechas sigue abierta después de 08h?** Hoy la hacen planner y admin sin motivo y entra directo en OC emitida, sin JPA ni SA. *Por defecto: sí, pero solo el admin, con motivo obligatorio y marcada «Sin aprobación» (decisión 293).*
 13. **¿Un aprobador designado puede desestimar la compra que está aprobando?** *Por defecto: no; solo la devuelve a negociación con motivo, y desestiman el dueño de la compra, el gerente de compras, el planner o el admin (decisión 292).*
 14. **¿Basta con que «el comprador ve solo sus GM» (297) sea una regla de presentación de las tablas de llegadas?** El comprador seguiría viendo esas compras en la lista de Compras, en «Por cerrar» y en las tarjetas de embarques. *Por defecto: sí, basta.*
+
+## 12. Agregado: aprobación de SA por correo (2026-12-08)
+
+> **Estado: especificación del `arquitecto` (opus), 2026-12-08, con dos ajustes de Javier del mismo día y sin respuestas a las preguntas de §12.13.** Ajustes: «Cuando yo pongo ok se envía automático el correo» y «Y copia a mi».
+>
+> Contrastada con el árbol de `claude/m8h` (HEAD `eb2c5f0`, con T1 a T3 hechos y correcciones de QA sin commit): `0054_etapas_compra.sql` (escrita, humo de 187 comprobaciones, auditada por QA y seguridad, **sin aplicar**), `src/lib/compras/etapas.ts`, `servicio.ts`, `permisos.ts`, `consultas.ts` (`leerAprobadores`, `reemplazarAprobadores`), `src/components/compras/vista-etapas.ts` y `dialogo-etapa.tsx`. Hoy la app no envía correos: no tiene proveedor ni dependencia.
+>
+> Numeración: reglas **R-30 a R-43** (§12.7), sección **AE** del checklist (§12.8), decisiones provisionales **363 a 372** (§12.9; la última registrada en `docs/DECISIONES.md` es la 362).
+>
+> Para SA, reemplaza la primera viñeta de §7 («Notificaciones por correo»): Vector2 envía el correo a SA solo, al aprobar JPA. Los botones Aprobar y Devolver dentro del correo siguen fuera de alcance (§12.10).
+
+### 12.1 Pedido y alcance
+
+**Pedido de Javier (2026-12-08, textual):**
+
+- JPA es Javier (perfil admin). SA es Samuel: «Samuel no va a entrar a V2; usualmente le enviamos un correo y él aprueba por ahí... ¿podríamos enviar un correo automático?».
+- Ante las opciones: «En una primera etapa hagamos que mande el correo con copia al comprador y cuando ponga ok lo aprobamos. Vamos a definir un formato para enviar».
+- Quién registra la aprobación: «Cualquiera menos el comprador»: admin, planner y gerente de compras.
+- Ajustes: «Cuando yo pongo ok se envía automático el correo» y «Y copia a mi».
+
+**Por qué el código actual no alcanza.**
+
+- Hoy aprueba SA un perfil designado en `compra_aprobadores` (`perfil_id not null`, 0054 §3.1): entra a Vector2 y pulsa «Aprobar como SA» (`cambiar_etapa_compra`, 0054 §7.8). O el admin, en sustitución.
+- Con Samuel fuera de Vector2, quedaría solo la sustitución, y **Javier no puede usarla**: aprobó JPA, y la regla de cuatro ojos responde `mismo_aprobador` también en sustitución (R-8).
+- Publicado sin este agregado, 08h dejaría toda compra en «Aprobación JPA» hasta que el otro admin aprobara en sustitución, con un motivo cada vez. Por eso el agregado va **en la misma ventana** que las etapas (§12.2).
+
+**Primera etapa (esta ficha):**
+
+1. **SA externo.** El admin designa a Samuel como aprobador SA **sin cuenta**, con nombre y correo. Su correo vive en la base y solo lo usa el servidor (§12.3).
+2. **Envío automático al aprobar JPA.**
+   - Cuando `aprobar_jpa` termina bien, el servidor envía, sin otro clic, el correo de formato fijo «SA-1» en HTML y texto (§12.5).
+   - Para: el SA externo. CC fijo: el comprador que creó la compra y quien aprobó JPA (Javier).
+   - Sale por un **servicio de correo transaccional** (Resend por defecto, §12.4.2), **fuera de la transacción de la base**: si el correo falla, la aprobación no se revierte.
+   - El historial registra el evento `enviar_sa_correo` con el resultado (enviado o fallido), sin el cuerpo.
+3. **«Reenviar a SA».** Sirve para reintentar o reenviar. Si el servicio no está configurado o falla, el botón cae al **`mailto:` con el mismo formato** (o a «Copiar todo»), y quien lo usa confirma «Ya lo envié».
+4. **Se publica apagado.** Un interruptor por variable de entorno (`CORREO_ENVIO`) enciende el envío. Hasta que Javier configure el servicio y el dominio, funciona solo el camino `mailto:`.
+5. **La respuesta de Samuel** (sin cambios respecto del pedido). Admin, planner o gerente de compras, nunca el comprador, registra «Aprobación de SA (por correo)» o «Devolución de SA (por correo)» con la fecha y hora del OK y una nota. El historial guarda que **aprobó Samuel** y **quién lo registró**.
+
+### 12.2 Migración: se enmienda la `0054` (no una `0056`)
+
+**Elegido: enmendar la `0054` antes de aplicarla** (decisión 370). Motivos:
+
+- **Ningún entorno compartido la tiene aplicada**: no está en producción y la ventana T5 todavía no ocurrió. Las bases locales de `datos` se recrean para el humo.
+- **Los cambios recaen en objetos que crea la propia `0054`.** `compra_aprobadores.perfil_id` pasa a nullable con un `check` nuevo. `compra_etapa_cambios` suma tres columnas con su `check`. `compra_registrar_etapa` cambia de firma.
+- **Una `0056` sería peor.** Pediría `alter column … drop not null` y `add constraint` sobre tablas recién creadas. Y `compra_registrar_etapa` quedaría con dos firmas, salvo un `drop function`, que las migraciones evitan (decisión del 2026-10-05).
+- **Publicar 0054 sin el agregado deja a Lukers sin SA** (§12.1).
+- **Una sola ventana T5 y un solo humo.**
+
+**El envío del correo no toca la base**, salvo el evento que lo registra. El servicio y sus variables de entorno no necesitan migración.
+
+**Costo y cómo se acota.** Se repite el humo completo (187 comprobaciones más los casos de §12.8). Los cambios van agrupados para que QA y seguridad auditen solo el diff:
+
+- (a) Las columnas y `check` nuevos van dentro de los `create table` de §3.1 y §3.2.
+- (b) La firma nueva de `compra_registrar_etapa` lleva **parámetros con valor por defecto al final**, así sus cuatro llamadas actuales no cambian.
+- (c) Las dos funciones nuevas van en un bloque propio, **«7.9 Agregado SA por correo»**, antes de §8.
+- (d) La poscondición suma sus comprobaciones.
+- (e) La cabecera suma el desvío **(h)**.
+
+*Descartado:* una `0056`. Su única ventaja, publicar las etapas antes, no sirve sin SA.
+
+### 12.3 Modelo de datos
+
+#### 12.3.1 Cómo se modela a Samuel, que no tiene ni tendrá cuenta (decisión 363)
+
+| Opción | Qué es | Veredicto |
+|---|---|---|
+| (a) Perfil activo sin uso | Un usuario de Supabase Auth para Samuel (`perfiles.id → auth.users`), designado SA, por quien otros aprueban | **Descartada.** Una cuenta con clave o enlace mágico que nadie usa es una puerta: quien controle ese buzón, o reciba un reenvío, entra con un rol real (`perfiles.rol` no admite «sin rol»). Y aprobar «como él» desde otra sesión rompe la regla de que `perfil_id` es quien actuó (R-12) |
+| **(b) Aprobador externo en `compra_aprobadores`** | La misma tabla de designaciones, con `perfil_id` nulo y `nombre` + `email`. Un `check` exige uno de los dos modos | **Elegida.** Una sola tabla de «quién aprueba», un solo lugar para designar y la misma regla de vigencia (quitar = borrar la fila, decisión 286). La regla de cuatro ojos se resuelve por correo (§12.3.4). No da acceso a nada |
+| (c) Tabla aparte `aprobadores_externos` con FK desde `compra_aprobadores` | Catálogo de externos con `activo` | Descartada por ahora. Normaliza mejor si un externo aprobara en varios pasos o módulos, pero hoy hay **una** persona en **un** paso. Si eso cambia, se migra sin perder historial, porque el historial copia el nombre |
+| (c') Texto libre al registrar | Sin designación | Descartada: la decisión 286 ya descartó el texto libre |
+
+**Solo en el paso SA en esta etapa.** JPA es Javier, con cuenta. Lo limitan zod (`paso: z.literal("sa")` en el alta) y las funciones, no un `check` de la base (criterio I9). Ampliarlo a JPA es un cambio de zod y de función, sin DDL (pregunta 12-7).
+
+#### 12.3.2 `compra_aprobadores` (cambios dentro del `create table` de la `0054` §3.1)
+
+| Columna | Antes | Ahora | Notas |
+|---|---|---|---|
+| `perfil_id` | `uuid not null → perfiles(id) on delete cascade` | `uuid null →` igual | Nulo = aprobador externo |
+| `nombre` | — | `text null`, `check (nombre is null or char_length(btrim(nombre)) between 2 and 120)` | Nombre del externo para el historial y el saludo del correo. Nulo en una designación de perfil (el nombre sale de `perfiles`) |
+| `email` | — | `text null`, `check (email is null or (email = lower(btrim(email)) and char_length(email) between 6 and 254 and email like '%_@_%._%'))` | Se guarda en minúsculas, para que el único y la comparación con `perfiles.email` sean simples. El formato fino lo valida zod (`z.email()`) |
+
+- **`check` de modo:** `compra_aprobadores_perfil_o_externo_check check ((perfil_id is not null and nombre is null and email is null) or (perfil_id is null and nombre is not null and email is not null))`.
+- **Único parcial nuevo:** `compra_aprobadores_paso_email_uniq on (paso, email) where email is not null`.
+- **`activo`** sigue sin uso. **Aprobador externo válido** = fila del paso `sa` con `perfil_id` nulo. Quitarlo borra la fila.
+- **Comentario de la tabla:** se actualiza.
+- **El correo de Samuel lo usa solo el servidor:** para enviar, para armar el `mailto:` de respaldo y para mostrárselo al admin. Lo detalla §12.4.4.
+
+**Código que asume `perfil_id` no nulo.** La SQL vigente no cambia: `a.perfil_id = v_perfil` da falso con un nulo, así que un externo nunca cuenta como «designado» al aprobar desde la app. Hay que tocar:
+
+- `consultas.ts` → `leerAprobadores`: hoy descarta las filas sin perfil. Tiene que leer también `id`, `nombre` y `email`.
+- **`reemplazarAprobadores` tiene que ignorar las filas externas.** Hoy, con `perfil_ids = []`, hace `delete … where paso = ?` y **borraría también a Samuel**. Debe filtrar `perfil_id is not null` (R-30).
+- `designacionesDe` y `AprobadorDesignado` siguen siendo **solo perfiles**: un externo no es «designado» para `puedeEtapa`, `resumenAprobaciones` ni «Por aprobar por mí». Los externos viajan aparte (`externos_sa`).
+
+#### 12.3.3 `compra_etapa_cambios` (cambios dentro del `create table` de la `0054` §3.2)
+
+| Columna | Tipo | Notas |
+|---|---|---|
+| `por_correo` | `boolean not null default false` | La respuesta la dio un aprobador externo por correo y la anotó otra persona |
+| `aprobador_nombre` | `text null`, 1–200 | **Quién aprobó o devolvió**, copiado del externo (sobrevive a que se lo quite). Nulo en las filas normales |
+| `respuesta_at` | `timestamptz null` | Fecha y hora del correo de respuesta de SA, declarada por quien registra |
+
+- **`check`:** `compra_etapa_cambios_por_correo_check check ((not por_correo and aprobador_nombre is null and respuesta_at is null) or (por_correo and aprobador_nombre is not null and respuesta_at is not null and motivo is not null and not en_sustitucion))`.
+- **Qué guardan las columnas de siempre en una fila `por_correo`:** `perfil_id`, `usuario_nombre` y `rol` son **quien registró**. `motivo` es la nota o evidencia, o lo que SA pidió cambiar.
+- **Acciones sin cambios:** se reutilizan `aprobar_sa` y `devolver`, así `ultimasAprobacionesJpa`, R-6, R-18, `lineaDePasos` y la hoja `ETAPAS` siguen igual.
+- **Inmutabilidad:** el trigger no cambia.
+- **Sin FK al externo y sin su correo**, porque el historial lo ven todos los roles (B1).
+
+#### 12.3.4 Cuatro ojos con un aprobador externo (decisión 369)
+
+1. **Al designar:** un correo que coincide con el de **cualquier** perfil, activo o no (`lower(perfiles.email)`, ya único), se rechaza con `409 email_de_usuario`. Así nadie se designa a sí mismo como externo.
+2. **Al registrar** (bajo candado): si para entonces existe un perfil con ese correo, `409 externo_con_cuenta` (Samuel recibió una cuenta: que apruebe desde Vector2). Con 1 y 2, el SA externo **nunca** es quien aprobó JPA.
+3. **Quien registra puede ser quien aprobó JPA** (Javier): la aprobación es de Samuel, y la fila guarda a Javier como quien la registró. No es una sustitución (`en_sustitucion = false`, lo exige el `check`).
+4. **La sustitución sigue igual:** Javier, que aprobó JPA, recibe `mismo_aprobador` si intenta «Aprobar en sustitución» como SA.
+
+#### 12.3.5 El envío: evento `enviar_sa_correo` con su resultado (decisión 367)
+
+- **Dónde:** en `compra_eventos` (`accion = 'enviar_sa_correo'`, nueva en el catálogo zod `ACCIONES_EVENTO`; la columna no tiene `check`). **No** va en `compra_etapa_cambios`, porque el envío no cambia la etapa.
+- **No sube `revision`, no toca `compras`** (ni `updated_at` ni «Modificado por») y no cambia la etapa. Mismo criterio que `editar_oc_compra`.
+- **Una fila por intento.** `antes = null`. `despues` lleva, **sin cuerpo ni correos**:
+  - `revision`: la que se envió.
+  - `formato`: `"SA-1"`.
+  - `canal`: `automatico` (al aprobar JPA), `reenvio` (por el servicio), `mailto` o `copiar` (declarado por una persona).
+  - `resultado`: `enviado` (el servicio lo aceptó), `fallido` (el servicio lo rechazó o se agotó el tiempo) o `declarado` (`mailto` y `copiar`).
+  - `error`: código y mensaje corto del proveedor, recortado a 200, sin datos del mensaje. Solo si falló.
+  - `mensaje_id`: el id del proveedor, para rastrearlo en su panel. Solo si se envió.
+  - `para` y `cc`: **nombres**, no correos.
+  - `lineas`, `total: { unidades, costo, moneda }` y `huella` (sha256 del asunto y el texto).
+- **`resumen`**, por ejemplo:
+  - «Correo a SA enviado al aprobar JPA: a Sofía Aranda, copia a Carla Quispe y Jorge Paredes · rev. 8».
+  - «Correo a SA NO enviado (tiempo agotado): usa Reenviar a SA · rev. 8».
+  - «Correo a SA enviado por Pablo Ríos desde su correo (declarado) · rev. 8».
+- El humo de continuidad de fotos lo excluye, como a `editar_oc`.
+- **`correo_sa` de la compra**, sin columna nueva: el último evento con `created_at ≥ compras.etapa_desde` mientras la compra está en `aprobacion_jpa` (todo envío posterior a `etapa_desde` es de la ronda vigente). Se lee solo para las compras en esa etapa, como `leerAprobacionesJpa`. *Descartado:* una columna en `compras`, que movería «Modificado por».
+
+#### 12.3.6 Funciones (bloque «7.9» de la `0054`; plpgsql, `security invoker`, `search_path` vacío, solo `service_role`, `returns jsonb`)
+
+| Función | Qué hace | Motivos de rechazo, en orden |
+|---|---|---|
+| `compra_registrar_etapa(…, p_por_correo boolean default false, p_aprobador_nombre text default null, p_respuesta_at timestamptz default null)` | **Firma ampliada**, con los tres parámetros al final y valor por defecto. Las cuatro llamadas actuales no cambian. Hay que actualizar `revoke`, `grant` y `comment` a la firma nueva | — |
+| `registrar_envio_correo_sa(p_compra uuid, p_revision int, p_detalle jsonb, p_actor jsonb)` | Deja **un** evento `enviar_sa_correo` con `despues` = las claves de §12.3.5 (las desconocidas se descartan). **Canales `automatico` y `reenvio`:** registra un hecho ya ocurrido (el servicio ya envió o falló), así que **no** compara la revisión ni la etapa; `p_revision` es la que se envió. **Canales `mailto` y `copiar`:** exige `revision` vigente (`compra_cambio`) y etapa `aprobacion_jpa` con `borrador` (`no_espera_sa`) | `datos_invalidos` (canal o resultado fuera de catálogo, o faltan claves), `no_encontrada`, `compra_cambio` y `no_espera_sa` (solo los declarados), `sin_permiso`. Quién puede: canal `automatico`, el perfil de la última fila `aprobar_jpa` de la compra (quien acaba de aprobar, sea cual sea su rol); demás canales, admin, planner o gerente de compras activos, leídos de `perfiles` |
+| `registrar_respuesta_sa_correo(p_compra uuid, p_revision int, p_respuesta text, p_aprobador uuid, p_respuesta_at timestamptz, p_nota text, p_actor jsonb)` | `aprobar` (aprobación JPA → aprobación SA) o `devolver` (aprobación JPA → negociación). `p_aprobador` = `compra_aprobadores.id` del externo. Pasos comunes de §2.7: candado, revisión, sube `revision` y `updated_by_*` = quien registra, `etapa_desde = now()`. Deja un evento `cambiar_etapa` con un resumen como «Aprobó SA: Sofía Aranda (por correo, 08/12/2026 10:32) · registró: Jorge Paredes» (al devolver, «Devolvió SA: …: {nota}»). Escribe la fila `aprobar_sa` / `devolver` con `por_correo = true`, `aprobador_nombre` y `respuesta_at` | `datos_invalidos`, `no_encontrada`, `compra_cambio`, `transicion_invalida` (con `detalle.etapa`), `sin_permiso` (inactivo o no gestor; **el comprador siempre**), `no_es_aprobador` (`p_aprobador` no es un externo del paso `sa`), `externo_con_cuenta`, `motivo_requerido` (nota vacía o de más de 300), `fecha_respuesta_invalida` (posterior a `now() + 5 min`, o anterior al último `proponer` de la ronda: lo que se aprueba es el contenido congelado desde entonces) |
+
+`cambiar_etapa_compra`, `confirmar_compra` y el trigger de coherencia **no cambian**. El envío automático lo hace el servidor **después** de que `cambiar_etapa_compra` confirma la aprobación (§12.4.1). Ninguna función SQL llama a la red.
+
+### 12.4 Envío, servicio y contratos de API
+
+#### 12.4.1 El envío automático, paso a paso (decisión 364)
+
+1. `POST /api/compras/[id]/etapa` con `accion: "aprobar_jpa"` → `cambiarEtapa` → `rpc("cambiar_etapa_compra")`. **La aprobación se confirma en la base y no depende del correo.**
+2. Si la respuesta es `ok`, hay al menos un SA externo y el servicio está configurado (§12.4.2), el servicio de Compras arma el correo con la **revisión nueva** (`armarCorreoSa`, §12.5) y lo envía por el `TransporteCorreo` inyectado:
+   - Tope de **10 s** (`AbortController`). Un solo intento, sin reintentos automáticos.
+   - `Idempotency-Key` = `sa-{compra_id}-{revision}-{intento_id}`, para que un reintento de red del mismo intento no duplique.
+3. Con el resultado, enviado o fallido, llama a `registrar_envio_correo_sa` con `canal = 'automatico'` y el actor = quien aprobó JPA. **Si falla el registro**, se escribe en el registro del servidor y no se cambia la respuesta: la aprobación ya está.
+4. La respuesta de la ruta es la `CompraApi` de siempre más `envio_correo_sa`:
+
+   ```ts
+   envio_correo_sa: {
+     resultado: "enviado" | "fallido" | "no_configurado" | "sin_sa_externo";
+     para: string[];  // nombres
+     cc: string[];    // nombres
+     mensaje: string;
+   }
+   ```
+
+   La pantalla lo dice (§12.6).
+
+**Sin servicio configurado** (`no_configurado`) o **sin SA externo** (`sin_sa_externo`) no se envía nada y no se registra evento. Lo esperado sale por el detalle: «Enviar a SA por correo…» con el `mailto:`, y el chip «Correo a SA: sin enviar».
+
+*Por qué esperar el envío dentro de la petición y no con `after()`:* `after()` funciona con `next start`, pero quien aprueba no sabría si salió hasta recargar, y un redespliegue durante el envío podría cortarlo. El servicio responde en menos de un segundo, y el tope de 10 s acota el peor caso.
+
+*Descartado:* enviar desde la base (`pg_net` o un trigger), que mete la red en la transacción y la clave en la base. También, una cola con reintentos: con un aprobador y pocas compras al día no hace falta, y «Reenviar a SA» cubre el reintento.
+
+#### 12.4.2 Servicio de correo transaccional (decisión 365)
+
+**Propuesto: Resend**, por la **API REST con `fetch`** y **sin dependencia nueva**: un `POST https://api.resend.com/emails` con `from`, `to`, `cc`, `reply_to`, `subject`, `html`, `text` y cabeceras. Detrás de una interfaz:
+
+```ts
+// src/lib/correo/transporte.ts
+export type MensajeCorreo = { de: string; para: string[]; cc: string[]; responder_a: string[]; asunto: string; html: string; texto: string; idempotencia: string };
+export type ResultadoEnvio = { ok: true; mensaje_id: string } | { ok: false; codigo: "tiempo_agotado" | "rechazado" | "red" | "configuracion"; detalle: string };
+export interface TransporteCorreo { enviar(m: MensajeCorreo): Promise<ResultadoEnvio> }
+// transporte-resend.ts (el único archivo que conoce la URL y la clave) · transporte-apagado.ts · y en tests/: transporte-falso.ts
+```
+
+**Por qué Resend con un dominio en Microsoft 365:**
+
+- **Convive con M365 sin tocar su configuración.** Resend firma con DKIM propio (registro `resend._domainkey`, que no choca con los `selector1`/`selector2` de M365) y usa un subdominio de rebote (`send.<dominio>`, con su MX y su SPF). **No hay que modificar el SPF de la raíz**, que es el de M365.
+- **DMARC pasa** por el alineamiento de DKIM con el dominio del remitente.
+- Lo configura Javier en el DNS (3 o 4 registros que muestra el panel de Resend). Se puede elegir la región de São Paulo.
+- **Rastreo de aperturas y de clics apagado** (en el dominio y por mensaje): no reescribe el enlace a Vector2 ni agrega píxeles.
+
+**Alternativa que vale considerar: Microsoft Graph `sendMail`** desde un buzón real de M365 (p. ej. compras@…). Ventajas: el correo queda en «Enviados» de ese buzón, las respuestas llegan a un buzón real sin otro tercero, y no hay registros DNS nuevos. Costo:
+
+- Un registro de aplicación en Entra ID con el permiso `Mail.Send` de aplicación.
+- **Una política de acceso** (`New-ApplicationAccessPolicy`), sin la cual esa aplicación podría enviar como cualquier buzón de la empresa.
+- Un secreto que caduca (24 meses como máximo).
+- Lo tiene que hacer quien administre M365 en Lukers.
+
+Como el envío va detrás de `TransporteCorreo`, cambiar a Graph es agregar un `transporte-graph.ts`, sin tocar el resto (pregunta 12-1). *Descartado:* SMTP con usuario y clave contra M365, porque Microsoft retira la autenticación básica de SMTP AUTH en Exchange Online.
+
+**Variables de entorno (en Railway; nunca en el repo ni en `.env` versionado):**
+
+| Variable | Ejemplo | Secreta | Para qué |
+|---|---|---|---|
+| `CORREO_ENVIO` | `resend` | no | **Interruptor.** Cualquier otro valor, o ausente, = apagado: no hay envío automático ni «Enviar ahora», solo `mailto:`. Se publica **sin** esta variable |
+| `RESEND_API_KEY` | `re_…` | **sí** | La lee solo `transporte-resend.ts`. Nunca va en respuestas, eventos ni registros |
+| `CORREO_REMITENTE` | `Vector2 Compras <compras@dominio-de-lukers>` | no | `from`. Tiene que ser del dominio verificado. **Conviene que sea un buzón real** o compartido de M365, para que una respuesta sin «Responder a» no se pierda |
+| `URL_PUBLICA` | `https://vector2.up.railway.app` | no | Enlace a la compra dentro del correo. Si falta, se usa `request.nextUrl.origin` y queda un aviso en el registro una vez por arranque |
+
+- **«Configurado»** = `CORREO_ENVIO=resend`, con `RESEND_API_KEY` y `CORREO_REMITENTE` no vacíos. Si se encendió el interruptor pero falta la clave o el remitente, cuenta como apagado y queda un aviso en el registro.
+- **«Responder a»** (`reply_to`): quien aprobó JPA (Javier). Con «Responder a todos», la respuesta de Samuel le llega a Javier y, por el CC, al comprador (pregunta 12-3).
+
+**Pruebas sin red.** El servicio recibe el transporte como parámetro, como ya recibe `flujo?: ProveedorDeFlujo`. Las pruebas usan `transporte-falso.ts`, que guarda los mensajes en memoria y permite simular `ok`, `rechazado` o `tiempo_agotado`.
+
+- Una prueba estática exige que `api.resend.com` y `RESEND_API_KEY` aparezcan **solo** en `transporte-resend.ts`.
+- Otra prueba reemplaza `fetch` global por uno que falla, para comprobar que ninguna prueba de compras sale a la red (R-43).
+
+#### 12.4.3 Rutas
+
+Handlers en `src/app/api/compras/`. Cada uno empieza con su guard, usa zod con `leerCuerpo` y responde `ok(data)`. Solo `.rpc(` para escribir compras. Las altas y bajas de `compra_aprobadores` siguen con `.from()`, como hoy. Los motivos nuevos van en `errorDeEtapa` / `ESTADO_HTTP_ERROR_COMPRA` / `MENSAJE_ERROR_COMPRA`.
+
+| Ruta | Método | Guard | Cuerpo (zod) | Respuesta `{ data }` | Errores |
+|---|---|---|---|---|---|
+| `/api/compras/[id]/etapa` | POST | sin cambios (`requireUser`) | sin cambios | `CompraApi` + `envio_correo_sa` solo cuando `accion = "aprobar_jpa"` (§12.4.1) | sin cambios: **un fallo del correo nunca es un error de la ruta** |
+| `/api/compras/[id]/correo-sa` | GET | `requirePlanner` (admin, planner, gerente de compras) | — | `CorreoSaApi` (abajo): vista previa y respaldo `mailto:` | `403` guard; `404 compra_no_encontrada`; `409 no_espera_sa`, `sin_sa_externo` |
+| `/api/compras/[id]/correo-sa/enviar` | POST | `requirePlanner` | `z.strictObject({ revision })` | `CompraApi` + `envio_correo_sa` («Reenviar a SA» o «Enviar ahora» por el servicio) | `400`; `404`; `409 compra_cambio` (hay que volver a cargar la vista previa), `no_espera_sa`, `sin_sa_externo`, `correo_no_configurado` (la pantalla cae al `mailto:`); `429 reenvio_muy_seguido` (hubo un envío correcto por el servicio hace menos de 10 min). Un fallo del proveedor responde `200` con `resultado: "fallido"`, y la pantalla ofrece el `mailto:` |
+| `/api/compras/[id]/correo-sa` | POST | `requirePlanner` | `z.strictObject({ revision, via: z.enum(["mailto", "copiar"]) })`: «Ya lo envié» | `CompraApi` | `400`; `403 sin_permiso`; `404`; `409 compra_cambio`, `no_espera_sa`, `sin_sa_externo` |
+| `/api/compras/[id]/etapa/sa-correo` | POST | `requirePlanner` | `z.strictObject({ revision, respuesta: z.enum(["aprobar", "devolver"]), aprobador_id: uuid("El aprobador"), respuesta_at: z.iso.datetime({ offset: true }), nota })` | `CompraApi` | `400` zod, `motivo_requerido`, `fecha_respuesta_invalida`; `403 sin_permiso`; `404`; `409 compra_cambio`, `transicion_invalida`, `no_es_aprobador`, `externo_con_cuenta` |
+| `/api/compras/aprobadores/externos` | POST | `requireAdmin` | `z.strictObject({ paso: z.literal("sa"), nombre: texto 2–120, email: z.email().max(254) })` (se normaliza a minúsculas) | `AprobadoresApi` | `400`; `409 email_de_usuario`, `externo_repetido`, `tope_aprobadores` (más de 10 filas en el paso) |
+| `/api/compras/aprobadores/externos/[aprobadorId]` | DELETE | `requireAdmin` | — | `AprobadoresApi` | `404 aprobador_no_encontrado` |
+| `/api/compras/aprobadores` | GET / PUT | sin cambios | sin cambios | `AprobadorApi` suma `id` y `externo: boolean`. **El `email` sigue llegando solo al admin** (B1), también el de los externos. El admin recibe además `externo_con_cuenta` | El PUT **no toca las filas externas** |
+| `/api/compras/aprobaciones/resumen` | GET | sin cambios | — | suma `sa_por_correo: { esperando, sin_enviar, fallidos }` (compras en `aprobacion_jpa` con SA externo; solo gestores, 0 para el resto) | — |
+| `/api/compras`, `/api/compras/[id]` | GET | sin cambios | — | `CompraApi` suma `correo_sa: { at, por, revision, canal, resultado, envios } \| null` (solo en `aprobacion_jpa`) y, en `puede`, `enviar_sa_correo` y `registrar_sa_correo`. `EtapaCambioApi` suma `por_correo`, `aprobador_nombre` y `respuesta_at` | — |
+| Excel de Compras | — | sin cambios | — | la hoja `ETAPAS` suma `POR_CORREO`, `APROBADOR` (el `aprobador_nombre` o quien actuó) y `RESPUESTA_AT` | — |
+
+En la tabla, `nota` es texto recortado de 1 a `MAX_MOTIVO_EVENTO` (300), como `textoOpcional` pero obligatorio.
+
+```ts
+// src/lib/compras/tipos-api.ts
+export type CorreoSaApi = {
+  formato: "SA-1";
+  revision: number;                       // la que hay que devolver al enviar o declarar
+  servicio_configurado: boolean;          // false → solo mailto / copiar
+  para: { nombre: string; email: string }[];   // SA externos
+  cc: { nombre: string; email: string }[];     // §12.5.1
+  asunto: string;
+  texto: string;                          // versión texto (la del mailto y la del portapapeles)
+  html: string;                           // versión HTML, para la vista previa en un iframe sandbox sin scripts
+  mailto: string;                         // ya codificado: con el texto completo si cabe; si no, «Pega aquí…»
+  cabe_en_enlace: boolean;                // mailto completo ≤ MAX_MAILTO
+  texto_para_copiar: string;              // «Para: … / CC: … / Asunto: … / (línea en blanco) / texto»
+  avisos: ("creador_sin_usuario" | "lineas_sin_costo" | "lote_sin_reparto")[];
+  ultimo_envio: { at: string; por: string; revision: number; canal: string; resultado: string } | null;
+};
+```
+
+#### 12.4.4 Quién ve el correo de Samuel (B1; decisión 364)
+
+- **El servidor:** para enviar. Con el servicio encendido, **nadie más lo necesita**.
+- **El admin:** en Administración, como hoy (B1).
+- **Planner y gerente:** solo dentro de `CorreoSaApi`, porque el `mailto:` de respaldo y «Copiar todo» lo necesitan. Es una ruta `requirePlanner` y solo para compras en «Aprobación JPA».
+- **El comprador:** en ningún lado.
+- **El historial, el evento, el Excel y `GET /api/compras/aprobadores`** para quien no es admin: nunca.
+
+### 12.5 El correo: formato fijo «SA-1» (borrador para que Javier lo apruebe)
+
+#### 12.5.1 Destinatarios (decisión 371, con «Y copia a mi»)
+
+- **Para:** todos los SA **externos** designados (Samuel y, si existe, su suplente externo). Un SA con usuario no recibe este correo, porque aprueba en Vector2; tiene el aviso de Inicio.
+- **CC fijo, no opcional**, igual en el envío automático, en «Reenviar a SA» y en el `mailto:`:
+  1. **Quien creó la compra** (`compras.perfil_id`, el comprador).
+  2. **Quien aprobó JPA** en la ronda (Javier; también si fue en sustitución).
+  - Si una misma persona cumple los dos papeles, va **una vez**. Quien reenvía o abre el `mailto:` **no** se quita (Javier lo quiere en copia aunque envíe él).
+  - Solo perfiles activos con correo. Un creador inactivo o eliminado no va, y aparece el aviso `creador_sin_usuario`.
+- **Responder a:** quien aprobó JPA (§12.4.2).
+- En el `mailto:` van **solo direcciones**, cada una con `encodeURIComponent` y separadas por `,`.
+
+#### 12.5.2 Plantilla: versión texto (literal)
+
+**Asunto:**
+
+```
+Vector2 · Aprobación SA · {numero} · {proveedor} · {total en moneda}
+```
+
+**Cuerpo de texto** (la parte `text/plain` del correo, el `mailto:` y el portapapeles; una línea por dato con « · », sin columnas alineadas):
+
+```
+Hola, {nombre del SA}:                         ← con dos o más SA externos: «Hola:»
+
+Te enviamos para tu aprobación la compra {numero}, que JPA ya aprobó.
+Responde OK para aprobar, o indica qué cambiar (responde a todos: así le llega a {comprador} y a {aprobador JPA}).
+
+COMPRA {numero} · rev. {revision}
+Proveedor: {proveedor}
+Comprador: {comprador}
+Aprobó JPA: {aprobador JPA} · {dd/mm/aaaa hh:mm}           ← « · en sustitución» si lo fue
+Total: {unidades} u · {total}                              ← « (sin costo en N líneas)» si las hay
+Llegada esperada: {mes} a {mes} ({n} entregas)             ← un solo mes: «{mes} ({n} entregas)»
+
+RESUMEN POR GML ({n})                                      ← solo con 2 o más GML
+- {GÉNERO · MUNDO · LÍNEA}: {u} u · {costo}
+
+DETALLE POR LÍNEA ({n})
+{i}. {MARCA} · {GÉNERO · MUNDO · LÍNEA} · {agrupación de marca}
+   {u} u × {costo unitario} = {total de la línea} · llega {mes} {u} u, {mes} {u} u
+
+Total de la compra: {unidades} u · {total}
+
+Ver en Vector2 (para el equipo; pide usuario): {URL_PUBLICA}/compras/registro?compra={id}
+
+Ref. Vector2: {numero} · rev. {revision} · formato SA-1 · {enviado automáticamente al aprobar JPA | preparado por {quien}} el {dd/mm/aaaa hh:mm}
+```
+
+#### 12.5.3 Plantilla: versión HTML
+
+**Mismo contenido, mismo orden y mismas cifras** que el texto (R-42), con este armado:
+
+- Un solo `<table>` de 640 px de ancho máximo, con estilos **en línea** (los clientes de correo ignoran `<style>` y CSS externo). Tipografía del sistema, texto `#1f2937` sobre blanco.
+- **Arriba:** el saludo y, en un recuadro destacado, la instrucción en negrita: «Responde **OK** para aprobar, o indica qué cambiar». Debajo, en chico: «Responde a todos: así le llega a {comprador} y a {aprobador JPA}».
+- **«Compra {numero} · rev. {revision}»:** tabla de dos columnas (Proveedor, Comprador, Aprobó JPA, Total, Llegada esperada).
+- **«Resumen por GML»** (con dos o más): tabla GML | Unidades | Costo, con los números alineados a la derecha.
+- **«Detalle por línea»:** tabla # | Marca | GML | Agrupación | Unidades | Costo u. | Total | Llegada (las entregas una por renglón dentro de la celda). Fila final en negrita «Total de la compra».
+- **Pie:** el enlace «Ver en Vector2 (para el equipo; pide usuario)» y la referencia en gris.
+
+**Reglas de seguridad del HTML:**
+
+- **Todo valor que venga de la base se escapa** (`& < > " '`) con una función pura `escaparHtml`. Proveedor, marcas, nombres y notas nunca se interpolan sin escapar.
+- Sin imágenes, sin recursos externos, sin scripts y sin formularios. El único enlace es el de Vector2, y su `href` sale de `URL_PUBLICA` (`https:`), no de datos de la compra.
+- Se arma con plantillas de texto en `src/lib/compras/correo-sa.ts`, sin dependencia nueva (se descartó React Email: suma paquetes para un solo correo).
+
+#### 12.5.4 Reglas del formato (`armarCorreoSa`, pura y determinista: misma compra, revisión y destinatarios dan el mismo asunto, texto y HTML)
+
+- **Formatos:** montos con `dinero(moneda, n)` (`S/ 12,000.00`, `USD 18,450.00`), unidades con `unidades(n)`, meses con `mesCorto` (`nov-26`). Fechas y horas en hora de Lima, `dd/mm/aaaa hh:mm`.
+- **Línea específica:** marca (o agrupación de marca si la línea es por agrupación) · `ruta` del GML · agrupación de marca.
+- **Lote:** `{MARCA} · lote en {k} GML ({GML 1} {u} u; {GML 2} {u} u) · {agrupación}`, a partir del reparto guardado. Un lote sin reparto dice «lote sin reparto» y suma el aviso `lote_sin_reparto`.
+- **Costo nulo:** `{u} u × costo sin definir`. La línea no suma al total de dinero; el total dice «(sin costo en N líneas)» y suma el aviso `lineas_sin_costo`.
+- **Resumen por GML:** unidades de las específicas y, en los lotes, del reparto. El costo del lote se reparte en proporción a las unidades.
+- **Totales:** el total es `totales` de `CompraApi`. Si el resumen por GML difiere en un céntimo por redondeo, manda el total.
+- **Lo que no lleva:** tallas, descripción, modelo, fotos, embarques ni números de OC. Los costos sí, porque Samuel aprueba un gasto.
+
+#### 12.5.5 El respaldo `mailto:` y su largo
+
+**Medición** (versión texto con datos como los del ejemplo de §12.5.6; `encodeURIComponent`, saltos `%0D%0A`):
+
+| Líneas | Texto | `mailto:` codificado |
+|---|---|---|
+| 0 (solo cabecera, resumen por GML y pie) | 742 car. | 1 425 car. |
+| 1 | 883 car. | 1 689 car. |
+| 2 | 1 001 car. | 1 909 car. |
+| 3 | 1 119 car. | 2 129 car. |
+| 8 | 1 709 car. | 3 229 car. |
+
+- **Por qué crece tanto:** cada tilde se codifica como 6 caracteres (`%C3%B3`) y cada espacio o salto como 3, así que el texto crece **1,9 veces**.
+- **Cuánto cabe:** con un límite práctico de unos 2 000 caracteres (Outlook de escritorio y el manejador de enlaces de Windows recortan cerca de 2 048), **solo cabe una compra de una línea**. Resumir por GML tampoco alcanza: sin ninguna línea ya van 1 425.
+
+**Elegido (decisión 366):**
+
+- `MAX_MAILTO = 1800`.
+- **Si el `mailto:` completo cabe:** abre el correo con Para, CC, Asunto y el texto.
+- **Si no cabe:** el mismo clic **copia el texto completo al portapapeles** y abre el correo con el cuerpo `Pega aquí el detalle de la compra (Ctrl+V o Cmd+V): Vector2 lo copió al abrir este correo.`
+- **«Copiar todo»** siempre está disponible, para el correo web sin cliente registrado.
+- Si el portapapeles falla, se muestra el texto en un área para seleccionarlo a mano.
+- *Descartado:* recortar a un resumen por GML (no cabe igual y pierde el detalle) y HTML o adjuntos en el `mailto:` (no los admite).
+
+#### 12.5.6 Ejemplo con datos inventados (versión texto)
+
+Lo envía el servicio al aprobar JPA. Jorge Paredes aprobó como JPA, Carla Quispe creó la compra y Sofía Aranda es la SA externa.
+
+- **De:** `Vector2 Compras <compras@ejemplo.pe>`
+- **Responder a:** `jorge.paredes@ejemplo.pe`
+- **Para:** `sofia.aranda@ejemplo.pe`
+- **CC:** `carla.quispe@ejemplo.pe`, `jorge.paredes@ejemplo.pe`
+- **Asunto:** `Vector2 · Aprobación SA · C-000123 · Proveedor Norte · USD 18,630.00`
+
+```
+Hola, Sofía Aranda:
+
+Te enviamos para tu aprobación la compra C-000123, que JPA ya aprobó.
+Responde OK para aprobar, o indica qué cambiar (responde a todos: así le llega a Carla Quispe y a Jorge Paredes).
+
+COMPRA C-000123 · rev. 8
+Proveedor: Proveedor Norte
+Comprador: Carla Quispe
+Aprobó JPA: Jorge Paredes · 08/12/2026 09:40
+Total: 3,150 u · USD 18,630.00
+Llegada esperada: nov-26 a ene-27 (4 entregas)
+
+RESUMEN POR GML (2)
+- HOMBRE · URBANO · DENIM: 1,800 u · USD 10,800.00
+- MUJER · URBANO · POLOS: 1,350 u · USD 7,830.00
+
+DETALLE POR LÍNEA (3)
+1. ALFA · HOMBRE · URBANO · DENIM · Centrales
+   1,200 u × USD 6.00 = USD 7,200.00 · llega nov-26 800 u, dic-26 400 u
+2. BETA · HOMBRE · URBANO · DENIM · Centrales
+   600 u × USD 6.00 = USD 3,600.00 · llega dic-26 600 u
+3. GAMA · MUJER · URBANO · POLOS · Juveniles
+   1,350 u × USD 5.80 = USD 7,830.00 · llega ene-27 1,350 u
+
+Total de la compra: 3,150 u · USD 18,630.00
+
+Ver en Vector2 (para el equipo; pide usuario): https://vector2.up.railway.app/compras/registro?compra=3f2b1c9e-8a7d-4e21-9b3c-5d6e7f8a9b0c
+
+Ref. Vector2: C-000123 · rev. 8 · formato SA-1 · enviado automáticamente al aprobar JPA el 08/12/2026 09:40
+```
+
+La versión HTML lleva lo mismo en tablas (§12.5.3). Si este correo saliera por el `mailto:` de respaldo, no cabría en el enlace (3 líneas, unos 2 130 caracteres) y se pegaría desde el portapapeles.
+
+### 12.6 Pantallas
+
+**Al aprobar como JPA** (`dialogo-etapa.tsx`, con `envio_correo_sa` de la respuesta):
+
+| Resultado | Aviso |
+|---|---|
+| `enviado` | Éxito: «C-000123 quedó en Aprobación JPA. Se envió el correo a SA (Sofía Aranda) con copia a Carla Quispe y Jorge Paredes» |
+| `fallido` | Aviso (no error: la aprobación quedó): «C-000123 quedó en Aprobación JPA, pero el correo a SA no salió ({mensaje}). Usa «Reenviar a SA» en el detalle». Si quien aprobó no es gestor: «…avisa al planner o al gerente de compras para que lo reenvíe» |
+| `no_configurado` | Info: «C-000123 quedó en Aprobación JPA. El envío automático está apagado: usa «Enviar a SA por correo…»» (gestores) |
+| `sin_sa_externo` | Lo de hoy («espera la aprobación de SA») |
+
+**Compras → detalle, en «Aprobación JPA»** (según `puede`):
+
+| Botón | Quién lo ve | Qué hace |
+|---|---|---|
+| **«Reenviar a SA…»** si ya hubo un envío en la ronda; **«Enviar a SA por correo…»** si no | `puede.enviar_sa_correo`: admin, planner y gerente de compras, con al menos un SA externo | Abre el diálogo de envío |
+| **«Registrar aprobación de SA (por correo)…»** (primario) | `puede.registrar_sa_correo`: los mismos, **también quien aprobó JPA**; el comprador nunca | Diálogo de respuesta en modo aprobar |
+| **«Registrar devolución de SA (por correo)…»** | igual | Diálogo de respuesta en modo devolver |
+
+Los botones de hoy siguen igual (decisión 292).
+
+**Diálogo «Enviar {numero} a SA»** (`dialogo-correo-sa.tsx`, nuevo; carga `GET …/correo-sa`):
+
+1. **Encabezado:** Para y CC (nombre y correo, cada uno con «Copiar») y Asunto. Debajo, la **vista previa en HTML** dentro de un `iframe` con `sandbox` vacío, sin scripts ni red (`srcdoc`), y una pestaña «Texto».
+2. **Último envío de la ronda**, si lo hubo: «Enviado automáticamente al aprobar JPA el 08/12 09:40 (rev. 8)», o «Falló el 08/12 09:40: tiempo agotado». Si cambió la revisión: «La compra cambió desde ese correo (rev. 8 → 9): conviene reenviarlo».
+3. **Avisos** (no bloquean): `creador_sin_usuario`, `lineas_sin_costo`, `lote_sin_reparto`.
+4. **Botones con el servicio configurado:** **«Enviar ahora»** (primario, `POST …/correo-sa/enviar`). Si responde `fallido` o `correo_no_configurado`, el diálogo muestra «No se pudo enviar por el servicio ({mensaje}). Envíalo desde tu correo:» y los botones del respaldo. Con `429`: «Ya se envió hace menos de 10 minutos».
+5. **Botones sin servicio** (o tras un fallo): **«Abrir en mi correo»** y **«Copiar todo»**. Si el texto no cabe en el enlace, la nota previa dice «Vector2 copiará el texto al abrir tu correo: pégalo en el cuerpo». Después del clic aparece el segundo paso, «¿Ya lo enviaste?», con «Sí, registrar envío» (`POST …/correo-sa` con `via`) y «Todavía no».
+6. **`409 compra_cambio`:** «La compra cambió: vuelve a abrir el diálogo», con «Recargar».
+
+**Diálogo «Registrar aprobación / devolución de SA (por correo)»** (`dialogo-respuesta-sa.tsx`, nuevo):
+
+| Campo | Validación (también en API y SQL) |
+|---|---|
+| **Aprobador SA** | `Select` con los SA externos (solo nombre; preseleccionado si hay uno). Obligatorio |
+| **Fecha y hora del correo de SA** | `datetime-local` en hora de Lima, **sin valor por defecto**. Obligatoria. No futura («La fecha no puede ser posterior a ahora»). No anterior al envío a aprobación de esta ronda («Es anterior a que la compra se enviara a aprobación ({fecha}): ese OK no corresponde a esta versión») |
+| **Nota o evidencia** (aprobar) / **Qué pidió cambiar** (devolver) | Obligatoria, 1 a 300. Ejemplo: «OK de Samuel por correo del 8/12 10:32, asunto "Vector2 · Aprobación SA · C-000123"» |
+
+- **Vista previa:** «Quedará: Aprobó SA: Sofía Aranda (por correo, 08/12/2026 10:32) · registró: tú».
+- **Avisos** (no bloquean):
+  - Sin envío en la ronda: «No hay registro de un correo a SA en esta ronda; si se envió por fuera, dilo en la nota».
+  - Último envío `fallido`: «El último correo automático falló: comprueba que Samuel respondió a esta compra».
+  - Revisión distinta de la del último envío: «La compra cambió después del último correo (rev. 8 → 9)».
+- **Devolver** avisa «Se pierden las aprobaciones de esta ronda».
+
+**Línea de pasos e historial:**
+
+- El paso «Aprobación SA» dice «Sofía Aranda (por correo) · registró Jorge Paredes · 08/12/2026 10:32».
+- El historial dice «Aprobó SA: Sofía Aranda (por correo) · registró: Jorge Paredes: {nota}».
+- Los envíos se leen con su `resumen` de §12.3.5.
+
+**Compras → lista:** en «Aprobación JPA», debajo de «hace N días», una segunda línea con texto, nunca solo color: **«Correo a SA: enviado hace 2 días»**, **«Correo a SA: falló»** (alerta) o **«Correo a SA: sin enviar»**. Solo aparece si hay SA externo. La ven todos los roles.
+
+**Inicio** (gestores): «3 compras esperan la respuesta de SA por correo (1 con el correo fallido, 1 sin enviar)», con enlace a `etapa=aprobacion_jpa`.
+
+**Administración → Aprobadores de compras:**
+
+- **Admin:** en la tarjeta SA, el bloque **«Externos (sin usuario: aprueban por correo)»**, con nombre, correo y «Quitar» (`useConfirmar`). Debajo, el formulario Nombre (2 a 120) + Correo (válido, se guarda en minúsculas) con «Agregar externo».
+- **Errores del alta:** `email_de_usuario` («Ese correo es de un usuario de Vector2: desígnalo como usuario»), `externo_repetido` y `tope_aprobadores`.
+- **Externo que ya tiene usuario:** `Badge` «Ya tiene usuario: designa su usuario y quita el externo» si `externo_con_cuenta`.
+- **Estado del servicio**, solo para el admin: «Envío automático: encendido (remitente compras@…)» o «apagado: se usa el correo de cada persona».
+- **Gerente:** la misma lista, sin correos ni controles.
+- **Aviso de paso sin aprobador:** «Nadie puede aprobar como SA» **no** aparece si hay un externo; en su lugar, «SA aprueba por correo: Sofía Aranda».
+- **Nota del detalle** (`notaEtapa`): «JPA ya aprobó: espera la aprobación de SA (Sofía Aranda, por correo)…».
+
+### 12.7 Reglas de negocio (vitest; las de SQL también en el humo)
+
+30. **R-30 Designar un SA externo.**
+    - Solo el admin (`403` a los demás) y solo en el paso `sa` (`400` con `jpa`).
+    - Nombre de 2 a 120. Correo válido, guardado en minúsculas.
+    - `externo_repetido` si el correo ya está en el paso. `email_de_usuario` si es el de un perfil, activo o no.
+    - La base rechaza una fila con perfil y correo, o sin ninguno de los dos.
+    - **`PUT /api/compras/aprobadores` con `perfil_ids = []` no borra a los externos.**
+31. **R-31 El externo no es un usuario designado.**
+    - No lo cuentan `puedeEtapa`, `puedeCambiarEtapa`, `resumenAprobaciones` (`mias`), el chip «Por aprobar por mí» ni `cambiar_etapa_compra`.
+    - `avisosSinAprobador` sí lo cuenta.
+    - Sin SA externo, los dos `puede` nuevos son falsos y no hay envío.
+32. **R-32 El correo SA-1.**
+    - `armarCorreoSa` es determinista y siempre contiene: número, proveedor, comprador, aprobador JPA con fecha, una entrada por línea activa (marca, GML o reparto, agrupación, unidades, costo unitario y total), llegada por entrega, total, enlace, revisión y la instrucción «Responde OK para aprobar, o indica qué cambiar».
+    - **Destinatarios:** Para, solo los SA externos. **CC = {creador, aprobador JPA de la ronda}, sin repetir si es la misma persona y sin quitar a quien envía.** Solo perfiles activos. Responder a: el aprobador JPA.
+    - Casos: lote repartido, lote sin reparto, línea sin costo, un solo mes, JPA en sustitución, creador = aprobador JPA, dos SA externos («Hola:»).
+33. **R-33 `mailto:`.**
+    - `cabe_en_enlace` es verdadero sí y solo sí el `mailto:` completo mide ≤ 1800. Si no cabe, el cuerpo es «Pega aquí…» y el enlace mide < 1800 con 3 SA y 2 CC.
+    - Todo pasa por `encodeURIComponent` (saltos `%0D%0A`). Un `&`, `?`, `#`, `%` o salto de línea en un nombre no rompe los parámetros.
+    - Casos con 1, 3 y 50 líneas.
+34. **R-34 B1 y el correo de Samuel.**
+    - `GET …/correo-sa` y `POST …/enviar` responden `403` al comprador.
+    - `GET /api/compras/aprobadores` no trae `email` para quien no es admin.
+    - Ninguna respuesta de `GET /api/compras`, `/api/compras/[id]`, historial, Excel ni `envio_correo_sa`, y ningún evento, contiene correos de externos.
+35. **R-35 Registrar un envío declarado** (`mailto`, `copiar`).
+    - Solo en `aprobacion_jpa` con `borrador` (`no_espera_sa`), solo gestores (`sin_permiso`), con SA externo (`sin_sa_externo`) y con la revisión vigente (`compra_cambio`).
+    - Deja un evento `resultado = declarado` y nada más: no sube la revisión, no cambia la etapa ni `updated_at`, no escribe `compra_etapa_cambios`.
+36. **R-36 Registrar la respuesta de SA.**
+    - Admin, planner y gerente de compras, **también quien aprobó JPA**. El comprador recibe `403` siempre.
+    - `aprobar`: aprobación JPA → aprobación SA. `devolver`: aprobación JPA → negociación. Otra etapa: `transicion_invalida`.
+    - La fila es `aprobar_sa` / `devolver` con `por_correo = true`, `aprobador_nombre`, `respuesta_at`, quien registró en `perfil_id` / `usuario_nombre` / `rol`, `motivo` = nota y `en_sustitucion = false`. Hay un evento `cambiar_etapa` y la revisión sube en 1.
+    - `motivo_requerido` sin nota o con más de 300. `fecha_respuesta_invalida` si es futura (más de 5 min) o anterior al último `proponer`. `no_es_aprobador` si `aprobador_id` no es un externo del paso `sa`.
+37. **R-37 Cuatro ojos con externo.**
+    - `externo_con_cuenta` si un perfil tiene el correo del externo.
+    - Que quien registra sea el aprobador JPA **no** responde `mismo_aprobador`.
+    - La sustitución SA por quien aprobó JPA sigue respondiendo `mismo_aprobador`.
+38. **R-38 Integridad y concurrencia.**
+    - La base rechaza una fila `por_correo` sin `aprobador_nombre`, `respuesta_at` o `motivo`, o con `en_sustitucion`. Rechaza una fila normal con esas columnas.
+    - Dos registros a la vez: uno gana y el otro recibe `compra_cambio`.
+39. **R-39 La ronda manda.**
+    - Una devolución (por correo o no) reinicia la ronda, y los envíos previos dejan de contar (`correo_sa = null`, «sin enviar»).
+    - Al volver a aprobar JPA, se envía otra vez solo.
+    - `avisoCorreoDesactualizado` (puro) avisa si la revisión del último envío ≠ la de la compra. No bloquea.
+40. **R-40 Envío automático al aprobar JPA.**
+    - Con el transporte falso en `ok`, `aprobar_jpa` envía **un** mensaje (asunto, texto, HTML, Para y CC de R-32) y deja **un** evento `canal = automatico`, `resultado = enviado` con `mensaje_id`.
+    - Con el transporte en `rechazado` o `tiempo_agotado`, **la compra igual queda en «Aprobación JPA»**: la ruta responde 200 con `envio_correo_sa.resultado = "fallido"` y el evento `fallido` lleva el código del error y no el cuerpo.
+    - Con el interruptor apagado o sin SA externo: el transporte no se llama, no hay evento y el resultado es `no_configurado` / `sin_sa_externo`.
+    - Si falla `registrar_envio_correo_sa`, la ruta responde igual.
+    - Las demás acciones (`proponer`, `aprobar_sa`, `devolver`, `desestimar`) nunca envían.
+    - El actor del evento automático es quien aprobó JPA, **también si es comprador**.
+41. **R-41 Reenviar a SA.**
+    - Solo gestores, solo en `aprobacion_jpa` con SA externo y con la revisión vigente.
+    - `correo_no_configurado` con el interruptor apagado.
+    - `reenvio_muy_seguido` (429) si hubo un `enviado` por el servicio (automático o reenvío) hace menos de 10 minutos. Un `fallido` no frena el reintento.
+    - Un fallo responde 200 `fallido` y deja su evento.
+42. **R-42 El HTML es seguro y dice lo mismo que el texto.**
+    - Un proveedor llamado `<b>X</b> & "Y"` sale escapado en el HTML.
+    - El HTML no contiene `<script`, `<img`, `<link`, `<style`, `url(` ni más `href` que el de `URL_PUBLICA`.
+    - Texto y HTML contienen las mismas cifras (unidades, costos y totales por línea y de la compra) y la instrucción.
+43. **R-43 Secretos y red.**
+    - `RESEND_API_KEY` y `api.resend.com` aparecen solo en `src/lib/correo/transporte-resend.ts` (prueba estática).
+    - La clave nunca aparece en respuestas, eventos ni mensajes de error.
+    - Con `fetch` global reemplazado por uno que falla, toda la suite de compras pasa: nada sale a la red en vitest.
+    - «Configurado» exige las tres variables (`CORREO_ENVIO=resend`, clave y remitente).
+
+### 12.8 Criterios de aceptación (se suman a la sección AE del checklist)
+
+**Automáticos (`qa`):**
+
+- `npm run lint`, `npx tsc --noEmit`, `npx vitest run` (R-30 a R-43, sin red) y `npm run build`.
+- `scripts/humo-0054.sql` completo en dos pasadas con los casos nuevos (R-30, R-35 a R-38, envíos automáticos registrados con actor comprador, y la poscondición «`compra_registrar_etapa` tiene una sola firma»).
+- `tests/api.guards.roles.test.ts` con `GET/POST compras/[id]/correo-sa`, `POST compras/[id]/correo-sa/enviar`, `POST compras/[id]/etapa/sa-correo` (`requirePlanner`) y `POST/DELETE compras/aprobadores/externos` (`requireAdmin`).
+- Luego, `seguridad` (sonnet) sobre el diff (clave, HTML, B1) y `pruebas` (haiku).
+
+**Con Javier, en producción, con compras «PRUEBA 08h». Primero con el envío apagado (como se publica):**
+
+- [ ] Como admin, agregar como SA externo a una persona de prueba con un correo de prueba propio. El correo de un usuario existente responde «Ese correo es de un usuario de Vector2». Administración dice «Envío automático: apagado».
+- [ ] Como gerente G: la lista muestra al externo sin correo y sin botones.
+- [ ] Javier aprueba como JPA una compra de prueba: «El envío automático está apagado». Como planner, «Enviar a SA por correo…» muestra Para (el externo), **CC el comprador y Javier**, y la vista previa HTML y texto. «Abrir en mi correo» con una compra de una línea abre el correo completo; con tres o más, abre «Pega aquí…» y Ctrl+V pega el texto completo. «Ya lo envié» deja el evento y la lista muestra «Correo a SA: enviado hace 0 días».
+- [ ] Como comprador C1: no ve los botones de SA y `GET …/correo-sa` responde 403. En la lista ve «Correo a SA: …».
+
+**Después de que Javier configure el DNS y las variables** (`CORREO_ENVIO=resend`, `RESEND_API_KEY`, `CORREO_REMITENTE`):
+
+- [ ] El panel del proveedor muestra el dominio verificado (DKIM y rebote). Administración dice «Envío automático: encendido».
+- [ ] Javier aprueba como JPA otra compra de prueba: el aviso dice «Se envió el correo a SA…». El correo llega al buzón de prueba en HTML (y en texto en un cliente que solo muestre texto), con CC al comprador y a Javier, «Responder a» Javier, y **sin** enlaces reescritos por el proveedor. El historial dice «Correo a SA enviado al aprobar JPA…».
+- [ ] «Reenviar a SA…» → «Enviar ahora» vuelve a enviarlo. Un segundo intento antes de 10 minutos dice «Ya se envió hace menos de 10 minutos».
+- [ ] Con `RESEND_API_KEY` cambiada a una inválida (prueba controlada): la aprobación JPA queda igual, el aviso dice que el correo no salió, la lista dice «Correo a SA: falló», y «Reenviar a SA» ofrece el `mailto:`. Restaurar la clave.
+
+**La respuesta de SA:**
+
+- [ ] Javier, que aprobó JPA, usa «Registrar aprobación de SA (por correo)» con fecha, hora y nota: la compra queda en Aprobación SA y la línea de pasos dice «{externo} (por correo) · registró Javier». «Aprobar en sustitución» como SA en otra compra que aprobó como JPA sigue respondiendo que la aprobación SA tiene que darla otra persona.
+- [ ] Sin nota, o con una hora futura, no deja registrar.
+- [ ] «Registrar devolución de SA (por correo)» la devuelve a Negociación. Al volver a aprobar JPA, el correo sale otra vez solo.
+- [ ] Inicio (como planner): «N compras esperan la respuesta de SA por correo…».
+- [ ] Excel: la hoja `ETAPAS` tiene `POR_CORREO`, `APROBADOR` y `RESPUESTA_AT`.
+- [ ] **Al terminar:** quitar al externo de prueba, designar a Samuel con su correo real y desestimar las compras de prueba.
+
+### 12.9 Decisiones propuestas (provisionales; se registran al construir, corridas a la siguiente libre si otra ficha cierra antes)
+
+- **363 · El SA que no usa Vector2 es un aprobador externo en `compra_aprobadores`**: `perfil_id` nulo con `nombre` y `email` (en minúsculas), un `check` de modo, un único por paso y correo, solo en el paso SA y designado solo por el admin. Quitarlo borra la fila. No inicia sesión ni cuenta como designado para aprobar desde la app. *Descartado:* un perfil activo sin uso (una cuenta con acceso que nadie vigila); una tabla aparte de externos (sin beneficio con una sola persona); texto libre (la 286 ya lo descartó).
+- **364 · Al aprobar JPA, el servidor envía el correo a SA por el servicio transaccional, después de confirmar la aprobación en la base y fuera de su transacción.** Espera el envío dentro de la misma petición, con tope de 10 s y sin reintentos automáticos. Un fallo nunca revierte la aprobación ni es un error de la ruta: se registra y se reintenta con «Reenviar a SA» o con el `mailto:`. El correo de Samuel lo usa el servidor. Fuera del admin, solo lo ven los gestores dentro del respaldo `mailto:` (B1). *Descartado:* `after()` (quien aprueba no se entera del fallo); enviar desde la base; una cola con reintentos.
+- **365 · Servicio: Resend por su API REST, sin dependencia nueva, detrás de `TransporteCorreo`**, con el rastreo de aperturas y clics apagado. Variables en Railway: `CORREO_ENVIO` (interruptor, apagado por defecto), `RESEND_API_KEY` (secreta), `CORREO_REMITENTE` y `URL_PUBLICA`. Se publica apagado. Las pruebas usan un transporte falso y nada sale a la red. *Alternativa abierta:* Microsoft Graph desde un buzón de M365, que es solo un transporte más (pregunta 12-1). *Descartado:* SMTP con autenticación básica contra M365, que Microsoft retira.
+- **366 · Formato fijo «SA-1» en HTML y en texto, con el mismo contenido**: saludo, la instrucción «Responde OK para aprobar, o indica qué cambiar», cabecera, resumen por GML (con dos o más), detalle por línea con llegada por entrega, total, enlace y referencia con número, revisión y formato. El HTML va en tablas con estilos en línea, valores escapados, sin imágenes ni recursos externos. El respaldo `mailto:` usa el texto: va en el enlace solo si cabe (`MAX_MAILTO = 1800`, en la práctica una línea); si no, se copia al portapapeles con el mismo clic. «Copiar todo» siempre está disponible.
+- **367 · Cada intento de envío es un evento `enviar_sa_correo`** con `canal` (automático, reenvío, mailto, copiar) y `resultado` (enviado, fallido, declarado). Sin cuerpo y sin correos, sin subir la revisión y sin tocar `compras`. «Correo a SA: …» sale del último evento de la ronda (`created_at ≥ etapa_desde`). Los declarados exigen la revisión vigente; los del servicio registran el hecho tal como ocurrió.
+- **368 · La respuesta de SA por correo la registran admin, planner y gerente de compras, nunca el comprador**, también quien aprobó JPA. Pide el aprobador externo, la fecha y hora de la respuesta (no futura y no anterior al envío a aprobación de la ronda) y una nota obligatoria. Usa las acciones `aprobar_sa` y `devolver` con `por_correo`, `aprobador_nombre` y `respuesta_at`, mediante una función nueva (`registrar_respuesta_sa_correo`), sin tocar `cambiar_etapa_compra`.
+- **369 · Cuatro ojos con un externo**: su correo no puede ser el de ningún perfil, ni al designar (`email_de_usuario`) ni al registrar (`externo_con_cuenta`). La sustitución sigue con R-8.
+- **370 · El agregado enmienda la `0054` antes de aplicarla**, no una `0056`. Las funciones nuevas van en el bloque «7.9», y se repiten el humo completo y la auditoría del diff.
+- **371 · Destinatarios fijos** (Javier: «Y copia a mi»): Para, los SA externos; **CC, quien creó la compra y quien aprobó JPA en la ronda, sin repetir si son la misma persona y sin quitar a quien envía**; Responder a, quien aprobó JPA. Igual en el envío automático, en «Reenviar a SA» y en el `mailto:`.
+- **372 · Los botones Aprobar y Devolver dentro del correo, con enlace firmado, quedan para una segunda etapa** con ficha propia (§12.10).
+
+### 12.10 Fuera de alcance y siguiente etapa
+
+**Segunda etapa: Aprobar y Devolver desde el correo (solo un esbozo; no se construye ahora).** Con el servicio de la primera etapa ya funcionando:
+
+- **Tabla `compra_aprobacion_tokens`** `(id, compra_id, revision, aprobador_id, token_hash, expira_at, usado_at, anulado_at, …)`:
+  - Token aleatorio de 256 bits. Se guarda **solo su sha256**.
+  - Atado a la compra, la **revisión** y el aprobador externo. Caduca a los 7 días.
+  - Se anula si cambia la revisión, si la compra se devuelve o desestima, o con un envío nuevo.
+- **Página pública `/aprobar/[token]`**, sin sesión y fuera del middleware de autenticación:
+  - Muestra el mismo contenido del correo y los botones **Aprobar** y **Devolver** (con motivo).
+  - **La acción es un POST tras pulsar el botón, nunca el GET del enlace**: los antivirus de correo (Safe Links, Mimecast) abren los enlaces y aprobarían solos.
+  - Queda registrado como `canal = enlace` en la fila de etapa (una variante más de §12.3.3), con la IP y el agente de usuario en el evento.
+  - Límite de intentos y CSP propia.
+- **Riesgos:**
+  - **Correo reenviado:** quien lo reciba puede aprobar. Se mitiga con un solo uso, caducidad corta y, opcionalmente, un código de 6 dígitos al correo del aprobador.
+  - Los antivirus que abren enlaces (por eso el POST).
+  - Suplantación de la página (dominio propio y HTTPS).
+  - Costos de Lukers en una página pública (solo con el token vigente).
+  - Más superficie que revisar para `seguridad`.
+- *Descartado:* leer el «OK» de las respuestas automáticamente (correo entrante con análisis de texto: frágil y fácil de falsificar).
+
+**Otros fuera de alcance de este agregado:**
+
+- Aprobadores externos en JPA.
+- Recordatorios automáticos a SA (p. ej. a los 3 días sin respuesta).
+- Correos a otros pasos o a otros roles (proponer, emitir OC).
+- Cola con reintentos.
+- Panel de entregas y rebotes dentro de Vector2 (se mira en el panel del proveedor).
+- Enviar a SA varias compras en un correo.
+- Avisar en Usuarios al crear un usuario con el correo de un externo (lo cubre `externo_con_cuenta`).
+
+### 12.11 Riesgos
+
+| Riesgo | Mitigación |
+|---|---|
+| Un gestor registra un OK que Samuel no dio (evidencia declarada) | Queda quién registró, cuándo, la hora declarada y la nota, en un historial inmutable. El comprador y Javier van en copia y ven la respuesta real. La segunda etapa (enlace firmado) elimina la declaración |
+| El correo automático no llega (spam, cuarentena de M365) aunque el servicio lo aceptó | Dominio verificado con DKIM y DMARC alineado. Remitente de un buzón real. Javier en copia ve si llegó. «Reenviar a SA» y el `mailto:` desde el buzón propio |
+| La clave se filtra | Solo en Railway y solo la lee `transporte-resend.ts` (R-43). Se rota en el panel del proveedor. Clave con permiso de solo envío |
+| El servicio está caído o lento cuando Javier aprueba | Tope de 10 s; la aprobación ya quedó. Evento `fallido`, lista «Correo a SA: falló» y reintento |
+| Doble envío (aprobación y reenvío casi a la vez, o dos reenvíos) | Freno de 10 minutos tras un envío correcto. Clave de idempotencia por intento. Un duplicado ocasional no hace daño |
+| El correo enviado no coincide con lo vigente (se movió una llegada después) | La revisión va en el correo y en el evento. El diálogo de registro avisa si cambió. El contenido no cambia en aprobación (R-5) |
+| Inyección de HTML con nombres de la base | `escaparHtml` en todo valor, y R-42 |
+| El correo de Samuel queda a la vista de planner y gerente | Solo en el respaldo `mailto:` de la ruta `requirePlanner`; con el servicio encendido no hace falta. El comprador nunca lo ve |
+| Samuel recibe después una cuenta y se aprueba «por él» | `externo_con_cuenta` y el aviso en Administración |
+| Costos de Lukers en un tercero (Resend) | Es lo mismo que hoy se manda por correo, ahora por un proveedor. Si Lukers no lo acepta, Graph desde M365 (pregunta 12-1) |
+
+### 12.12 Reparto de trabajo por agente
+
+1. **`datos` (opus): enmienda de la `0054`.**
+   - `compra_aprobadores`: `perfil_id` nullable, `nombre`, `email`, `check` de modo y formato, único parcial y comentario.
+   - `compra_etapa_cambios`: `por_correo`, `aprobador_nombre`, `respuesta_at` y su `check`.
+   - `compra_registrar_etapa`: tres parámetros con valor por defecto, con su `revoke`, `grant` y `comment` en la firma nueva.
+   - Bloque «7.9» con `registrar_envio_correo_sa` (canales y permisos de §12.3.6) y `registrar_respuesta_sa_correo`.
+   - Poscondición y desvío (h).
+   - Humo con los casos de §12.8 en dos pasadas sobre base recreada. Regenerar `database.types.ts`.
+2. **`backend` (opus).**
+   - `src/lib/correo/`: `transporte.ts` (la interfaz), `transporte-resend.ts` (`fetch`, tope de 10 s, idempotencia, rastreo apagado), `transporte-apagado.ts` y `configuracion.ts` (lee las variables y dice si está configurado).
+   - `src/lib/compras/correo-sa.ts`, puro: `armarCorreoSa` (texto y HTML), `escaparHtml`, destinatarios con el CC fijo, `mailtoDe`, `MAX_MAILTO`, `avisoCorreoDesactualizado`.
+   - `consultas.ts`: `leerAprobadores` con externos, `reemplazarAprobadores` sin tocar externos, alta y baja de externos, últimos envíos de la ronda.
+   - `etapas.ts`: `puedeEtapa` ampliado y `puedeRegistrarRespuestaSa`.
+   - Servicio: en `cambiarEtapa`, el envío tras `aprobar_jpa`; además `vistaCorreoSa`, `enviarCorreoSa`, `declararEnvioSa`, `registrarRespuestaSa` y los externos. Todos reciben el transporte como parámetro.
+   - Rutas: las cinco nuevas, más `envio_correo_sa` en `…/etapa`.
+   - Catálogos y tipos (`enviar_sa_correo`, `AprobadorApi`, `EtapaCambioApi`, `CompraApi.correo_sa`, `CorreoSaApi`, el resumen), motivos y mensajes, hoja `ETAPAS`.
+   - Pruebas R-30 a R-43 con `tests/transporte-falso.ts`, la prueba estática de la clave, la prueba sin red y las guardas.
+   - **No agrega dependencias.**
+3. **`frontend` (opus).**
+   - Avisos del resultado en `dialogo-etapa.tsx`.
+   - `dialogo-correo-sa.tsx`: vista previa HTML en `iframe sandbox`, «Enviar ahora», respaldo `mailto:` / «Copiar todo» y «Ya lo envié».
+   - `dialogo-respuesta-sa.tsx`.
+   - Botones en `botonesEtapa` y `accionDeBoton`; `lineaDePasos`, `textoCambioEtapa` y `notaEtapa` con «por correo».
+   - Línea «Correo a SA: …» de la lista y aviso de Inicio.
+   - Administración: bloque de externos y estado del servicio; `avisosSinAprobador` y `textoAprobadores` con externos.
+   - Pruebas de pantalla.
+4. **`qa` → `seguridad` (sonnet) → `pruebas` (haiku)** sobre el diff completo. Después, `documentador`: DECISIONES 363 a 372, la sección AE, PLAN §3 (`compra_aprobadores` con externos) y las variables de entorno nuevas donde PLAN lista las de Railway.
+5. **Javier (configuración, fuera del código).** Elegir el servicio. Crear la cuenta. Verificar el dominio en el DNS (DKIM y subdominio de rebote; no toca el SPF de M365). Definir el remitente. Cargar `RESEND_API_KEY`, `CORREO_REMITENTE`, `URL_PUBLICA` y, al final, `CORREO_ENVIO=resend` en Railway.
+
+### 12.13 Preguntas para Javier (con la respuesta por defecto con que se construiría)
+
+1. **¿Qué servicio de correo?** Resend (lo más simple; pide 3 o 4 registros DNS) o Microsoft Graph desde un buzón de M365 (sin terceros, pero pide a quien administre M365 un registro de aplicación y una política de acceso). *Por defecto: Resend.*
+2. **¿Qué dominio y qué remitente?** Por ejemplo «Vector2 Compras <compras@…>». *Por defecto: un buzón real o compartido de M365 en el dominio de Lukers, para que no se pierda ninguna respuesta.*
+3. **¿A quién responde Samuel?** *Por defecto: «Responder a» Javier, con copia al comprador (responder a todos).*
+4. **¿Apruebas el formato SA-1** (§12.5.2, §12.5.3 y el ejemplo de §12.5.6)? ¿Cambiarías el asunto, el saludo, qué datos van o la frase «Responde OK para aprobar, o indica qué cambiar»? *Por defecto: tal cual.*
+5. **Si un planner o gerente creó la compra, ¿puede registrar el OK de Samuel?** *Por defecto: sí; queda quién registró.*
+6. **¿Samuel tiene un suplente que también aprueba por correo?** *Por defecto: se admiten varios externos (hasta 10 aprobadores por paso); todos van en «Para».*
+7. **¿JPA podría ser alguna vez una persona sin usuario?** *Por defecto: no; los externos solo existen para SA.*
