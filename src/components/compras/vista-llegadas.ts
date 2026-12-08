@@ -232,13 +232,16 @@ export function agruparPorEstado(llegadas: readonly LlegadaApi[]): GrupoEstadoLl
 
 // ─── Lo que se pide a la API ───
 
-/** Las opciones de los chips apagados por defecto: canceladas (se piden a la API) y recibidas de meses ya publicados. */
+/**
+ * Las opciones de los chips apagados por defecto: «Desestimadas y canceladas» (se piden a la API; 08h: las desestimadas antes de la OC y las
+ * canceladas después, en un solo chip, §4.5) y recibidas de meses ya publicados.
+ */
 export type IncluirVista = { canceladas: boolean; recibidas: boolean };
 export const INCLUIR_VACIO: IncluirVista = { canceladas: false, recibidas: false };
 
 export function listaIncluir(i: IncluirVista): IncluirLlegadas[] {
   const xs: IncluirLlegadas[] = [];
-  if (i.canceladas) xs.push("canceladas");
+  if (i.canceladas) xs.push("desestimadas", "canceladas");
   if (i.recibidas) xs.push("recibidas");
   return xs;
 }

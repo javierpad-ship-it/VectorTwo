@@ -5,7 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import type { CompraDeViajeApi, CompraSinViajeApi, EntregaSinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
-import { ETIQUETA_ESTADO_COMPRA, ETIQUETA_ORIGEN_COMPRA } from "@/lib/compras/tipos-api";
+import { ETIQUETA_ORIGEN_COMPRA } from "@/lib/compras/tipos-api";
+import { ETIQUETA_ESTADO_SEGUN_OC } from "../vista-etapas";
 import { mesCorto, unidades } from "../formato";
 import { textoCostoMonedas, textoLinea } from "./vista-agrupadores";
 
@@ -39,7 +40,7 @@ export function TablaEntregasSinEmbarque({
     { clave: "proveedor", titulo: "Proveedor", render: (e) => <span className="text-xs">{e.compra.proveedor.nombre}</span> },
     { clave: "linea", titulo: "Línea", render: (e) => <span className="whitespace-nowrap text-xs">{textoLinea(e.linea)}</span> },
     { clave: "mes", titulo: "Mes", render: (e) => <span className="whitespace-nowrap text-xs">{mesCorto(e.periodo)}</span> },
-    { clave: "estado", titulo: "Compra en", render: (e) => <Badge tono={e.compra.estado === "borrador" ? "neutro" : "marca"}>{ETIQUETA_ESTADO_COMPRA[e.compra.estado]}</Badge> },
+    { clave: "estado", titulo: "Compra en", render: (e) => <Badge tono={e.compra.estado === "borrador" ? "neutro" : "marca"}>{ETIQUETA_ESTADO_SEGUN_OC[e.compra.estado]}</Badge> },
     { clave: "unidades", titulo: "Unidades", className: "text-right", render: (e) => <span className="font-mono tabular-nums">{unidades(e.unidades)}</span> },
     { clave: "sin", titulo: "Sin asignar", className: "text-right", render: (e) => <span className="font-mono font-medium tabular-nums">{unidades(e.sin_asignar)}</span> },
   ];
@@ -78,7 +79,7 @@ export function TablaCompras({
           } satisfies Columna<CompraFila>,
         ]
       : []),
-    { clave: "estado", titulo: "Estado", render: (c) => <Badge tono={c.estado === "borrador" ? "neutro" : c.estado === "confirmada" ? "marca" : "exito"}>{ETIQUETA_ESTADO_COMPRA[c.estado]}</Badge> },
+    { clave: "estado", titulo: "Estado", render: (c) => <Badge tono={c.estado === "borrador" ? "neutro" : c.estado === "confirmada" ? "marca" : "exito"}>{ETIQUETA_ESTADO_SEGUN_OC[c.estado]}</Badge> },
     { clave: "unidades", titulo: "Unidades", className: "text-right", render: (c) => <span className="font-mono tabular-nums">{unidades(c.unidades)}</span> },
     { clave: "costo", titulo: "Costo", className: "text-right", render: (c) => <span className="whitespace-nowrap font-mono text-xs tabular-nums">{textoCostoMonedas(c.costo)}</span> },
     { clave: "sin", titulo: "Sin embarque", className: "text-right", render: (c) => <span className="font-mono tabular-nums">{unidades(c.unidades_sin_embarque)}</span> },

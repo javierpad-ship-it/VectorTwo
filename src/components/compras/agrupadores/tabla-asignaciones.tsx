@@ -85,7 +85,7 @@ export function TablaAsignaciones({
               <Badge tono="alerta">Desalineada</Badge>
             </span>
           )}
-          {!a.historica && a.compra.estado === "borrador" && <Badge tono="neutro">Borrador</Badge>}
+          {!a.historica && a.compra.estado === "borrador" && <Badge tono="neutro">Sin OC emitida</Badge>}
         </span>
       ),
     },

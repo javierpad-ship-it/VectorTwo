@@ -225,7 +225,9 @@ describe("Llegadas: chips por estado, fuera del horizonte y sin fila", () => {
 
   it("los chips apagados se piden a la API con `incluir`", () => {
     expect(listaIncluir(INCLUIR_VACIO)).toEqual([]);
-    expect(listaIncluir({ canceladas: true, recibidas: true })).toEqual(["canceladas", "recibidas"]);
+    // 08h: el chip «Desestimadas y canceladas» pide las dos.
+    expect(listaIncluir({ canceladas: true, recibidas: true })).toEqual(["desestimadas", "canceladas", "recibidas"]);
+    expect(listaIncluir({ canceladas: true, recibidas: false })).toEqual(["desestimadas", "canceladas"]);
     expect(urlLlegadas({ fila: { gml_id: GML, equivalencia_id: null, agrupacion_marca_id: AGR }, incluir: ["canceladas"] })).toBe(`/api/flujo/llegadas?agrupacion_marca_id=${AGR}&gml_id=${GML}&incluir=canceladas`);
     const u = urlLlegadas({ filtros: { genero_id: G, mio: true }, grupo: `mundo:${G}|${M}` });
     expect(u).toContain(`genero_id=${G}`);
@@ -346,7 +348,7 @@ describe("Llegadas: humo de render", () => {
 
   it("la tabla trae las columnas, los chips, el cuadre, los enlaces a la compra y al embarque y las tarjetas del celular", () => {
     const h = renderToStaticMarkup(createElement(TablaLlegadas, { ...props, contexto: "grupo" }));
-    for (const x of ["Marca", "Proveedor", "Fecha de llegada", "Estado", "Unidades", "Compra", "Embarque / paquete", "Negociación", "posible", "Posibles (no suman)", "Canceladas", "Recibidas", "En camino", "vencida", "OC OC-77", "Embarque 261105", "P 261105-A", "Lote de una marca"]) expect(h, x).toContain(x);
+    for (const x of ["Marca", "Proveedor", "Fecha de llegada", "Estado", "Unidades", "Compra", "Embarque / paquete", "Negociación", "posible", "Posibles (no suman)", "Desestimadas y canceladas", "Recibidas", "En camino", "vencida", "OC OC-77", "Embarque 261105", "P 261105-A", "Lote de una marca"]) expect(h, x).toContain(x);
     expect(h).toContain("/compras/registro?compra=");
     expect(h).toContain("/compras/agrupadores?embarque=e-9");
     expect(h).toContain("md:hidden");

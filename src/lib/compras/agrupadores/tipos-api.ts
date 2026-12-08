@@ -910,7 +910,7 @@ export type RespuestaDeshacerCierreApi = {
 export type ReprogramarLlegadaCuerpo = (
   | { tipo: "embarque"; embarque_id: string; revision: number; fecha_ingreso_stock: string }
   | { tipo: "paquete"; paquete_id: string; revision_embarque: number; fecha_ingreso_stock: string }
-  | { tipo: "compra"; compra_id: string; revision: number; periodo: Mes }
+  | { tipo: "compra"; compra_id: string; revision: number; periodo: Mes; /** 08h: modo «previa a la OC» (mover la llegada esperada). */ entregas?: string[] }
 ) & { motivo: string; causa: CausaFecha; k_prima: Mes; huella_plan?: string };
 
 /** `?previsualizar=1` de reprogramar una compra sin embarque. */

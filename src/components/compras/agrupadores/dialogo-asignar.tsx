@@ -131,7 +131,7 @@ export function DialogoAsignar({
   const titulo = modo.tipo === "embarque" ? `Agregar compras · Embarque ${modo.embarque.codigo}` : "Asignar a embarque";
   const descripcion =
     modo.tipo === "embarque"
-      ? "Las entregas sin embarque de compras en borrador o confirmadas. Si su mes no es el de llegada del embarque, pasan al mes del embarque."
+      ? "Las entregas sin embarque de compras antes de la OC o con OC emitida. Si su mes no es el de llegada del embarque, pasan al mes del embarque."
       : "Elige el embarque y, si quieres, el paquete. Las entregas que no estén en el mes de llegada pasan a ese mes.";
 
   return (

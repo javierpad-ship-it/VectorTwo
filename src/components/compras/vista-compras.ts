@@ -1,19 +1,19 @@
 import {
-  ETIQUETA_ESTADO_COMPRA,
   ETIQUETA_ORIGEN_COMPRA,
   type AvisoLineaCompra,
   type AvisoRecepcion,
   type CompraApi,
   type EntregaLineaApi,
-  type EstadoCompra,
+  type EtapaCompra,
   type LineaCompraApi,
   type OrigenCompra,
   type RecepcionLineaApi,
 } from "@/lib/compras/tipos-api";
-import { ESTADOS_COMPRA, MONEDAS, ORIGENES_COMPRA } from "@/lib/compras/tipos";
+import { MONEDAS, ORIGENES_COMPRA } from "@/lib/compras/tipos";
 import type { FiltrosCompras } from "@/lib/compras/use-compras";
 import { dinero, mesCorto, mesLargo, sumarMes, ultimoDiaDelMes, unidades } from "./formato";
 import { embarquesDeCompra } from "./vista-agrupadores-compras";
+import { enGrupoEtapa, etapaDeCompraApi, GRUPOS_ETAPA, grupoDeEstadoViejo, normalizarEtapas, ORDEN_ROTULO, rotuloCompra, type GrupoEtapa } from "./vista-etapas";
 
 /**
  * Lógica de la pantalla Compras (`/compras/registro`, ficha 08 §4.4 y §4.7): parámetros de la URL, filtros, textos y valores por defecto
@@ -26,11 +26,17 @@ export type ParametrosCompras = {
   /** La compra abierta (detalle), o `null` para la lista. */
   compra: string | null;
   /**
-   * Estados elegidos en el filtro «Estado» (vacío = todos), siempre en el orden del catálogo `ESTADOS_COMPRA`. En la URL viajan separados por
-   * coma (`?estado=borrador,confirmada`; un solo estado sigue siendo `?estado=confirmada`). Con uno solo se filtra en el servidor; con varios,
-   * en el navegador (`filtrarPorEstados`), porque `GET /api/compras` admite un único `estado`.
+   * 08h: etapas elegidas en el selector «Etapa» (vacío = todas), en el orden del catálogo `ETAPAS_COMPRA`. En la URL viajan separadas por coma
+   * (`?etapa=negociacion,propuesta`). Se filtran en el navegador (la API devuelve la lista entera), así los chips cuentan sobre lo mismo.
    */
-  estados: EstadoCompra[];
+  etapas: EtapaCompra[];
+  /**
+   * 08h: el chip de etapa elegido (`?grupo=antes_oc`): Antes de la OC, Por aprobar por mí, OC emitida, Recibidas o Cerradas; `null` = todas.
+   * El viejo `?estado=borrador` se lee como «Antes de la OC» (y cada estado suelto, como su grupo).
+   */
+  grupo: GrupoEtapa | null;
+  /** 08h: `?sin_aprobacion=1`, solo las que llegaron a OC emitida sin JPA ni SA (carga inicial o anteriores a las etapas). */
+  sinAprobacion: boolean;
   proveedor: string | null;
   origen: OrigenCompra | null;
   /** Mes de entrega (`aaaa-mm`): compras con alguna entrega entre `desde` y `hasta`, ambos incluidos. */
@@ -63,7 +69,9 @@ export type ParametrosCompras = {
 
 export const PARAMETROS_COMPRAS_VACIOS: ParametrosCompras = {
   compra: null,
-  estados: [],
+  etapas: [],
+  grupo: null,
+  sinAprobacion: false,
   proveedor: null,
   origen: null,
   desde: null,
@@ -100,7 +108,9 @@ export function leerParametrosCompras(get: (clave: string) => string | null): Pa
   const hasta = mesONulo("hasta");
   return {
     compra: uuidONulo("compra"),
-    estados: normalizarEstados((get("estado") ?? "").split(",")),
+    etapas: normalizarEtapas((get("etapa") ?? "").split(",")),
+    grupo: leerGrupo(get("grupo")) ?? grupoDeEstadoViejo(get("estado")),
+    sinAprobacion: get("sin_aprobacion") === "1",
     proveedor: uuidONulo("proveedor"),
     origen: (ORIGENES_COMPRA as readonly string[]).includes(origen ?? "") ? (origen as OrigenCompra) : null,
     // Un rango al revés (`desde` después de `hasta`) se ignora entero: la API lo rechazaría con 400.
@@ -125,7 +135,9 @@ export function leerParametrosCompras(get: (clave: string) => string | null): Pa
 export function consultaCompras(p: ParametrosCompras): string {
   const q = new URLSearchParams();
   if (p.compra) q.set("compra", p.compra);
-  if (p.estados.length > 0) q.set("estado", p.estados.join(","));
+  if (p.etapas.length > 0) q.set("etapa", p.etapas.join(","));
+  if (p.grupo) q.set("grupo", p.grupo);
+  if (p.sinAprobacion) q.set("sin_aprobacion", "1");
   if (p.proveedor) q.set("proveedor", p.proveedor);
   if (p.origen) q.set("origen", p.origen);
   if (p.desde) q.set("desde", p.desde);
@@ -149,11 +161,12 @@ export function consultaCompras(p: ParametrosCompras): string {
   return q.toString();
 }
 
-/** Lo que viaja al servidor; el texto libre se aplica en el navegador (`filtrarCompras`). */
+/**
+ * Lo que viaja al servidor; el texto libre, la etapa, el chip de etapa y «Sin aprobación» se aplican en el navegador (`comprasVisibles`), para
+ * que los conteos de los chips salgan de la misma lista que se ve.
+ */
 export function filtrosCompras(p: ParametrosCompras): FiltrosCompras {
   return {
-    // La API admite un solo estado: con varios, la lista llega completa y se filtra en el navegador (`filtrarPorEstados`).
-    estado: p.estados.length === 1 ? p.estados[0] : undefined,
     proveedor_id: p.proveedor ?? undefined,
     origen: p.origen ?? undefined,
     llegada_desde: p.desde ?? undefined,
@@ -169,7 +182,9 @@ export function filtrosCompras(p: ParametrosCompras): FiltrosCompras {
 }
 
 export const hayFiltrosCompras = (p: ParametrosCompras): boolean =>
-  p.estados.length > 0 ||
+  p.etapas.length > 0 ||
+  p.grupo !== null ||
+  p.sinAprobacion ||
   p.proveedor !== null ||
   p.origen !== null ||
   p.desde !== null ||
@@ -196,26 +211,23 @@ export function filtrarCompras(compras: readonly CompraApi[], q: string): Compra
   });
 }
 
-// ─── Filtro de estado ───
+// ─── Filtro de etapa (08h §4.1) ───
 
-/**
- * Los estados válidos de una lista cualquiera (la URL, el selector), sin repetir y en el orden del catálogo `ESTADOS_COMPRA`. Lo que no es un
- * estado se descarta en silencio, como el resto de los parámetros de la URL.
- */
-export function normalizarEstados(valores: readonly string[]): EstadoCompra[] {
-  return ESTADOS_COMPRA.filter((e) => valores.includes(e));
+const leerGrupo = (v: string | null): GrupoEtapa | null => ((GRUPOS_ETAPA as readonly string[]).includes(v ?? "") ? (v as GrupoEtapa) : null);
+
+/** Las compras en alguna de las etapas elegidas (sin ninguna, todas). La etapa la da la API; sin ella se deriva de `estado`. */
+export function filtrarPorEtapas<T extends Parameters<typeof etapaDeCompraApi>[0]>(compras: readonly T[], etapas: readonly EtapaCompra[]): T[] {
+  if (etapas.length === 0) return [...compras];
+  return compras.filter((c) => etapas.includes(etapaDeCompraApi(c)));
 }
 
 /**
- * Opciones del filtro «Estado», armadas del catálogo (`ESTADOS_COMPRA` + `ETIQUETA_ESTADO_COMPRA`): cuando lleguen los estados previos de la
- * ficha 08h (negociación, propuesta, aprobaciones, OC emitida, desestimada) aparecen solos, en el orden del catálogo.
+ * Lo que filtra todo menos el chip de etapa: texto libre, selector «Etapa» y «Sin aprobación». Los conteos de los chips se calculan sobre esto
+ * (así «Antes de la OC (3)» dice cuántas verías al pulsarlo).
  */
-export const opcionesEstadoCompra = (): { id: EstadoCompra; nombre: string }[] => ESTADOS_COMPRA.map((e) => ({ id: e, nombre: ETIQUETA_ESTADO_COMPRA[e] }));
-
-/** Las compras en alguno de los estados elegidos (sin ninguno, todas). Una recibida con saldo cerrado es `recibida`. */
-export function filtrarPorEstados<T extends Pick<CompraApi, "estado">>(compras: readonly T[], estados: readonly EstadoCompra[]): T[] {
-  if (estados.length === 0) return [...compras];
-  return compras.filter((c) => estados.includes(c.estado));
+export function comprasParaChips(compras: readonly CompraApi[], p: Pick<ParametrosCompras, "q" | "etapas" | "sinAprobacion">): CompraApi[] {
+  const xs = filtrarPorEtapas(filtrarCompras(compras, p.q), p.etapas);
+  return p.sinAprobacion ? xs.filter((c) => c.sin_aprobacion === true) : xs;
 }
 
 // ─── Orden por columna ───
@@ -280,8 +292,8 @@ function valorOrden(c: CompraApi, clave: ClaveOrdenCompras): ValorOrden {
     case "recibidas":
       return c.totales.recibidas;
     case "estado":
-      // En el orden del ciclo de vida del catálogo (borrador → confirmada → recibida → cancelada), no alfabético.
-      return ESTADOS_COMPRA.indexOf(c.estado);
+      // En el orden del recorrido (Negociación → … → OC emitida → Recibida → Cancelada → Desestimada), no alfabético.
+      return ORDEN_ROTULO.indexOf(rotuloCompra(c).codigo);
     case "cambio":
       return c.modificada_por?.at ?? null;
   }
@@ -308,25 +320,16 @@ export function ordenarCompras(compras: readonly CompraApi[], orden: OrdenCompra
   });
 }
 
-/** Lo que muestra la tabla: el texto libre y el filtro de estado (en el navegador) y el orden elegido, sobre la lista que devolvió la API. */
-export function comprasVisibles(compras: readonly CompraApi[], p: Pick<ParametrosCompras, "q" | "estados" | "orden">): CompraApi[] {
-  return ordenarCompras(filtrarPorEstados(filtrarCompras(compras, p.q), p.estados), p.orden);
+/** Lo que muestra la tabla: texto libre, etapa, chip de etapa y «Sin aprobación» (en el navegador) y el orden elegido, sobre la lista de la API. */
+export function comprasVisibles(compras: readonly CompraApi[], p: Pick<ParametrosCompras, "q" | "etapas" | "grupo" | "sinAprobacion" | "orden">): CompraApi[] {
+  const base = comprasParaChips(compras, p);
+  const grupo = p.grupo;
+  return ordenarCompras(grupo === null ? base : base.filter((c) => enGrupoEtapa(c, grupo)), p.orden);
 }
 
 // ─── Estado y totales ───
 
 export type TonoEstado = "marca" | "exito" | "alerta" | "neutro";
-
-/** Tono de la insignia de cada estado (el texto sale de `ETIQUETA_ESTADO_COMPRA`): un estado nuevo en el catálogo obliga a darle tono aquí. */
-export const TONO_ESTADO_COMPRA: Record<EstadoCompra, TonoEstado> = { borrador: "neutro", confirmada: "marca", recibida: "exito", cancelada: "alerta" };
-
-export function estadoCompra(c: Pick<CompraApi, "estado" | "saldo_cerrado" | "lineas">): { texto: string; tono: TonoEstado } {
-  if (c.saldo_cerrado) {
-    const canceladas = c.lineas.reduce((a, l) => a + l.unidades_canceladas, 0);
-    return { texto: `Recibida · saldo cancelado (${unidades(canceladas)} u)`, tono: "exito" };
-  }
-  return { texto: ETIQUETA_ESTADO_COMPRA[c.estado], tono: TONO_ESTADO_COMPRA[c.estado] };
-}
 
 export const textoCosto = (c: Pick<CompraApi, "moneda" | "totales">): string => dinero(c.moneda, c.totales.costo);
 

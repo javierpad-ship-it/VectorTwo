@@ -9,26 +9,26 @@ import {
   CLAVES_ORDEN_COMPRAS,
   comprasVisibles,
   consultaCompras,
-  estadoCompra,
-  filtrarPorEstados,
+  comprasParaChips,
+  filtrarPorEtapas,
   filtrosCompras,
   hayFiltrosCompras,
   leerOrdenCompras,
   leerParametrosCompras,
   mostrarMasColumnas,
-  normalizarEstados,
-  opcionesEstadoCompra,
   ordenarCompras,
   PARAMETROS_COMPRAS_VACIOS,
   siguienteOrdenCompras,
   type OrdenCompras,
 } from "../src/components/compras/vista-compras";
-import { ESTADOS_COMPRA } from "../src/lib/compras/tipos";
-import { ETIQUETA_ESTADO_COMPRA, type CompraApi } from "../src/lib/compras/tipos-api";
+import { conteosGrupoEtapa, normalizarEtapas, opcionesEtapa, rotuloCompra } from "../src/components/compras/vista-etapas";
+import { ETIQUETA_ETAPA } from "../src/lib/compras/etapas";
+import { ETAPAS_COMPRA, ESTADOS_COMPRA, type EtapaCompra } from "../src/lib/compras/tipos";
+import { type CompraApi } from "../src/lib/compras/tipos-api";
 import { urlCompras } from "../src/lib/compras/use-compras";
 
 /**
- * Lista de compras (`/compras/registro`): orden por columna (en el navegador; la API no pagina), filtro de estado de selección múltiple y
+ * Lista de compras (`/compras/registro`): orden por columna (en el navegador; la API no pagina), filtro de etapa de selección múltiple, chips de etapa (08h) y
  * columnas ocultas con «Más columnas». Todo en funciones puras de `vista-compras.ts`; el render solo comprueba lo que ve la persona.
  */
 
@@ -153,63 +153,112 @@ describe("Compras: orden por columna", () => {
   });
 });
 
-describe("Compras: filtro de estado", () => {
-  it("las opciones salen del catálogo de estados, con sus etiquetas y en su orden", () => {
-    expect(opcionesEstadoCompra()).toEqual(ESTADOS_COMPRA.map((e) => ({ id: e, nombre: ETIQUETA_ESTADO_COMPRA[e] })));
+describe("Compras: filtro de etapa (08h §4.1)", () => {
+  it("las opciones salen del catálogo de etapas, con sus rótulos y en su orden", () => {
+    expect(opcionesEtapa()).toEqual(ETAPAS_COMPRA.map((e) => ({ id: e, nombre: ETIQUETA_ETAPA[e] })));
   });
 
-  it("varios estados viven en la URL separados por coma, en el orden del catálogo y sin repetir; uno solo sigue como antes", () => {
-    const p = leerParametrosCompras(lector("estado=recibida,borrador,recibida,otro"));
-    expect(p.estados).toEqual(["borrador", "recibida"]);
-    expect(consultaCompras(p)).toBe("estado=borrador%2Crecibida");
+  it("varias etapas viven en la URL separadas por coma, en el orden del catálogo y sin repetir; el chip y «Sin aprobación» también", () => {
+    const p = leerParametrosCompras(lector("etapa=aprobacion_sa,negociacion,aprobacion_sa,otra&grupo=antes_oc&sin_aprobacion=1"));
+    expect(p.etapas).toEqual(["negociacion", "aprobacion_sa"]);
+    expect(p.grupo).toBe("antes_oc");
+    expect(p.sinAprobacion).toBe(true);
+    expect(consultaCompras(p)).toBe("etapa=negociacion%2Caprobacion_sa&grupo=antes_oc&sin_aprobacion=1");
     expect(leerParametrosCompras(lector(consultaCompras(p)))).toEqual(p);
-    expect(leerParametrosCompras(lector("estado=confirmada")).estados).toEqual(["confirmada"]);
-    expect(leerParametrosCompras(lector("estado=")).estados).toEqual([]);
-    expect(normalizarEstados(["cancelada", "x", "borrador"])).toEqual(["borrador", "cancelada"]);
+    expect(leerParametrosCompras(lector("etapa=")).etapas).toEqual([]);
+    expect(leerParametrosCompras(lector("grupo=otro")).grupo).toBeNull();
+    expect(normalizarEtapas(["desestimada", "x", "negociacion"])).toEqual(["negociacion", "desestimada"]);
     expect(hayFiltrosCompras(p)).toBe(true);
+    expect(hayFiltrosCompras({ ...PARAMETROS_COMPRAS_VACIOS, grupo: "cerradas" })).toBe(true);
+    expect(hayFiltrosCompras({ ...PARAMETROS_COMPRAS_VACIOS, sinAprobacion: true })).toBe(true);
   });
 
-  it("con un estado filtra el servidor; con varios, la API trae todo y se filtra en el navegador", () => {
-    expect(filtrosCompras({ ...PARAMETROS_COMPRAS_VACIOS, estados: ["confirmada"] }).estado).toBe("confirmada");
-    expect(filtrosCompras({ ...PARAMETROS_COMPRAS_VACIOS, estados: ["borrador", "confirmada"] }).estado).toBeUndefined();
-    const cs = [compra("C-1", { estado: "borrador" }), compra("C-2", { estado: "confirmada" }), compra("C-3", { estado: "cancelada" }), compra("C-4", { estado: "recibida", saldo_cerrado: true })];
-    expect(numeros(filtrarPorEstados(cs, ["borrador", "confirmada"]))).toEqual(["C-1", "C-2"]);
-    // Una recibida con saldo cerrado es `recibida` aunque la insignia diga «saldo cancelado».
-    expect(numeros(filtrarPorEstados(cs, ["recibida"]))).toEqual(["C-4"]);
-    expect(filtrarPorEstados(cs, [])).toHaveLength(4);
+  it("el viejo `?estado=` se lee como su chip: borrador = «Antes de la OC»", () => {
+    expect(leerParametrosCompras(lector("estado=borrador")).grupo).toBe("antes_oc");
+    expect(leerParametrosCompras(lector("estado=confirmada")).grupo).toBe("oc_emitida");
+    expect(leerParametrosCompras(lector("estado=recibida")).grupo).toBe("recibidas");
+    expect(leerParametrosCompras(lector("estado=cancelada")).grupo).toBe("cerradas");
+    expect(leerParametrosCompras(lector("estado=borrador,confirmada")).grupo).toBeNull();
+    // `grupo` manda sobre el viejo `estado`.
+    expect(leerParametrosCompras(lector("estado=borrador&grupo=cerradas")).grupo).toBe("cerradas");
   });
 
-  it("lo visible combina texto libre, estados y orden", () => {
-    const cs = [compra("C-3", { estado: "borrador", referencia: "norte" }), compra("C-1", { estado: "confirmada", referencia: "norte" }), compra("C-2", { estado: "cancelada", referencia: "norte" })];
-    expect(numeros(comprasVisibles(cs, { q: "", estados: ["borrador", "confirmada"], orden: asc("numero") }))).toEqual(["C-1", "C-3"]);
-    expect(numeros(comprasVisibles(cs, { q: "zzz", estados: [], orden: null }))).toEqual([]);
+  it("la etapa, el chip y «Sin aprobación» se filtran en el navegador: no viajan al servidor", () => {
+    const f = filtrosCompras({ ...PARAMETROS_COMPRAS_VACIOS, etapas: ["negociacion"], grupo: "antes_oc", sinAprobacion: true });
+    expect(f).not.toHaveProperty("estado");
+    expect(urlCompras(f)).not.toMatch(/etapa|grupo|sin_aprobacion|estado/);
+    const cs = [
+      compra("C-1", { estado: "borrador", etapa: "negociacion" }),
+      compra("C-2", { estado: "borrador", etapa: "aprobacion_jpa" }),
+      compra("C-3", { estado: "cancelada", etapa: "desestimada" }),
+      compra("C-4", { estado: "recibida", etapa: "oc_emitida", saldo_cerrado: true }),
+      // Sin `etapa` (antes de la 0054): se deriva de `estado`.
+      compra("C-5", { estado: "borrador", etapa: undefined }),
+    ];
+    expect(numeros(filtrarPorEtapas(cs, ["negociacion"]))).toEqual(["C-1", "C-5"]);
+    expect(numeros(filtrarPorEtapas(cs, ["oc_emitida", "desestimada"]))).toEqual(["C-3", "C-4"]);
+    expect(filtrarPorEtapas(cs, [])).toHaveLength(5);
   });
 
-  it("la insignia de estado usa la etiqueta del catálogo", () => {
-    for (const e of ESTADOS_COMPRA) expect(estadoCompra({ estado: e, saldo_cerrado: false, lineas: [] }).texto).toBe(ETIQUETA_ESTADO_COMPRA[e]);
+  it("lo visible combina texto libre, etapa, chip, «Sin aprobación» y orden; los conteos de los chips no dependen del chip elegido", () => {
+    const cs = [
+      compra("C-3", { estado: "borrador", etapa: "negociacion", referencia: "xqnorte" }),
+      compra("C-1", { estado: "confirmada", etapa: "oc_emitida", referencia: "xqnorte", sin_aprobacion: true }),
+      compra("C-2", { estado: "cancelada", etapa: "desestimada", referencia: "xqnorte" }),
+      compra("C-4", { estado: "borrador", etapa: "propuesta", referencia: "xqsur" }),
+    ];
+    const base = { q: "", etapas: [] as EtapaCompra[], grupo: null, sinAprobacion: false, orden: asc("numero") };
+    expect(numeros(comprasVisibles(cs, { ...base, etapas: ["negociacion", "oc_emitida"] }))).toEqual(["C-1", "C-3"]);
+    expect(numeros(comprasVisibles(cs, { ...base, grupo: "antes_oc" }))).toEqual(["C-3", "C-4"]);
+    expect(numeros(comprasVisibles(cs, { ...base, grupo: "cerradas" }))).toEqual(["C-2"]);
+    expect(numeros(comprasVisibles(cs, { ...base, sinAprobacion: true }))).toEqual(["C-1"]);
+    expect(numeros(comprasVisibles(cs, { ...base, q: "zzz" }))).toEqual([]);
+    const paraChips = comprasParaChips(cs, { q: "xqnorte", etapas: [], sinAprobacion: false });
+    expect(numeros(paraChips)).toEqual(["C-3", "C-1", "C-2"]);
+    expect(conteosGrupoEtapa(paraChips)).toEqual({ antes_oc: 1, por_aprobar: 0, oc_emitida: 1, recibidas: 0, cerradas: 1 });
+  });
+
+  it("la insignia usa el rótulo de la etapa, y después de la OC el de la recepción", () => {
+    for (const e of ["negociacion", "propuesta", "aprobacion_jpa", "aprobacion_sa"] as const) {
+      expect(rotuloCompra({ ...compraApiC12(), estado: "borrador", etapa: e, saldo_cerrado: false }).texto).toBe(ETIQUETA_ETAPA[e]);
+    }
+    expect(rotuloCompra({ ...compraApiC12(), estado: "confirmada", etapa: "oc_emitida", saldo_cerrado: false }).texto).toBe("OC emitida");
+    expect(rotuloCompra({ ...compraApiC12(), estado: "cancelada", etapa: "desestimada", saldo_cerrado: false }).texto).toBe("Desestimada");
   });
 
   const props = { parametros: PARAMETROS_COMPRAS_VACIOS, proveedores: [], generos: [], mundos: [], lineas: [], marcas: [], onCambiar: noop };
+  const conteos = { todas: 9, antes_oc: 3, por_aprobar: 2, oc_emitida: 2, recibidas: 1, cerradas: 1 };
 
-  it("la barra trae el selector «Estado» con todas las opciones y ya no los chips sueltos de estado", () => {
+  it("la barra trae el selector «Etapa» con las seis etapas y ya no el de estado", () => {
     const h = html(createElement(BarraFiltrosCompras, props));
-    expect(h).toContain(">Estado<");
-    for (const e of ESTADOS_COMPRA) expect(h).toContain(ETIQUETA_ESTADO_COMPRA[e]);
+    expect(h).toContain(">Etapa<");
+    expect(h).not.toContain(">Estado<");
+    for (const e of ETAPAS_COMPRA) expect(h).toContain(ETIQUETA_ETAPA[e]);
     expect(h).toContain('type="checkbox"');
-    // Los chips excluyentes de estado («Todas», «Borrador»…) ya no están: el único grupo de chips es el de seguimiento.
-    expect(h).not.toContain('aria-label="Estado"');
-    expect(h).not.toContain("aria-pressed");
-    // Las casillas de seguimiento siguen.
+    // Sin conteos no hay chips de etapa; las casillas de seguimiento siguen, con «Sin aprobación».
+    expect(h).not.toContain('aria-label="Etapa de la compra"');
     expect(h).toContain("Por confirmar");
     expect(h).toContain("Con hitos vencidos");
+    expect(h).toContain("Sin aprobación");
+  });
+
+  it("con conteos salen los chips de etapa; «Por aprobar por mí» solo para quien aprueba (o si ya viene en la URL)", () => {
+    const sin = html(createElement(BarraFiltrosCompras, { ...props, conteos }));
+    expect(sin).toContain('aria-label="Etapa de la compra"');
+    for (const t of ["Todas", "Antes de la OC", "OC emitida", "Recibidas", "Cerradas"]) expect(sin).toContain(t);
+    expect(sin).not.toContain("Por aprobar por mí");
+    const con = html(createElement(BarraFiltrosCompras, { ...props, conteos, ofrecerPorAprobar: true }));
+    expect(con).toContain("Por aprobar por mí");
+    const url = html(createElement(BarraFiltrosCompras, { ...props, conteos, parametros: { ...PARAMETROS_COMPRAS_VACIOS, grupo: "por_aprobar" } }));
+    expect(url).toContain("Por aprobar por mí");
   });
 
   it("el resumen del selector dice lo elegido y aparece «Quitar filtros»", () => {
-    const dos = html(createElement(BarraFiltrosCompras, { ...props, parametros: { ...PARAMETROS_COMPRAS_VACIOS, estados: ["borrador", "confirmada"] } }));
-    expect(dos).toContain("Borrador, Confirmada");
+    const dos = html(createElement(BarraFiltrosCompras, { ...props, parametros: { ...PARAMETROS_COMPRAS_VACIOS, etapas: ["negociacion", "propuesta"] } }));
+    expect(dos).toContain("Negociación, Propuesta");
     expect(dos).toContain("Quitar filtros");
-    const tres = html(createElement(BarraFiltrosCompras, { ...props, parametros: { ...PARAMETROS_COMPRAS_VACIOS, estados: ["borrador", "confirmada", "recibida"] } }));
-    expect(tres).toContain("3 estados");
+    const tres = html(createElement(BarraFiltrosCompras, { ...props, parametros: { ...PARAMETROS_COMPRAS_VACIOS, etapas: ["negociacion", "propuesta", "oc_emitida"] } }));
+    expect(tres).toContain("3 etapas");
   });
 });
 

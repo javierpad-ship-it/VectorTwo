@@ -202,8 +202,8 @@ export function desgloseMarca(i: Pick<IngresoEmbarqueApi, "por_marca">, max = 3)
   return [...visibles.map((m) => `${m.etiqueta} · ${unidades(m.unidades)} u`), ...(resto > 0 ? [`otras ${unidades(resto)} u`] : [])];
 }
 
-/** «+ 2,000 u en borrador (no cuentan)»; `null` sin borradores. */
-export const textoBorrador = (i: Pick<IngresoEmbarqueApi, "borrador">): string | null => (i.borrador > 0 ? `+ ${unidades(i.borrador)} u en borrador (no cuentan)` : null);
+/** «+ 2,000 u sin OC emitida (no cuentan)» (08h §4.3: compras antes de la OC, en cualquier etapa); `null` si no hay. */
+export const textoBorrador = (i: Pick<IngresoEmbarqueApi, "borrador">): string | null => (i.borrador > 0 ? `+ ${unidades(i.borrador)} u sin OC emitida (no cuentan)` : null);
 
 // ─── Mini línea de tiempo (§5.1): sin etiquetas de vencido ───
 

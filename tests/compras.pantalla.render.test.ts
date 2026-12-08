@@ -381,10 +381,10 @@ describe("diálogos", () => {
 });
 
 describe("Importar compras", () => {
-  it("empieza con la plantilla, la casilla de carga inicial marcada y el paso del archivo", () => {
+  it("empieza con la plantilla, la casilla de carga inicial sin marcar (08h) y el paso del archivo", () => {
     const h = html(createElement(ImportarCompras, { onAplicado: noop }));
-    for (const t of ["Descargar plantilla (Excel)", "Carga inicial de compras ya hechas", "1. Archivo"]) expect(h, t).toContain(t);
-    expect(h).toMatch(/type="checkbox"[^>]*checked/);
+    for (const t of ["Descargar plantilla (Excel)", "Carga inicial de compras ya hechas", "1. Archivo", "entran en Negociación"]) expect(h, t).toContain(t);
+    expect(h).not.toMatch(/type="checkbox"[^>]*checked/);
   });
 
   it("la previsualización muestra proveedores a crear, compras, líneas con su clasificación, avisos y las omitidas con su motivo", () => {

@@ -17,6 +17,7 @@ import {
   equivalenciasOfrecidas,
   errorMotivo,
   marcaAdmiteLote,
+  AYUDA_LLEGADA_ESPERADA,
   mesesLlegada,
   partirEntregas,
   unidadDeMarca,
@@ -50,7 +51,7 @@ const QUIEN: { id: "marca" | "agrupacion"; label: string }[] = [
 /**
  * Los campos de una línea de compra (ficha 08g §4.3), controlados desde fuera: tipo (específica o lote al barrer de una marca), producto en
  * cascada con su equivalencia si el nodo es GMLE, marca o agrupación (exactamente una), alcance opcional del lote, tallas, unidades, costo en
- * la moneda de la compra, mes de llegada o «Partir en varias entregas» con la suma en vivo, destino y nota; en una línea nueva, descripción y
+ * la moneda de la compra, llegada esperada (08h §2.9: el mes de la entrega) o «Partir en varias entregas» con la suma en vivo, destino y nota; en una línea nueva, descripción y
  * modelo. Una entrega que ya viaja en un embarque muestra su chip y su mes queda fijo («Para moverla, usa el embarque»).
  */
 export function FormularioLinea({
@@ -244,7 +245,7 @@ export function FormularioLinea({
 
       {!b.partir ? (
         <div className="space-y-1.5">
-          <Field label="Mes de llegada*" error={errores.mes}>
+          <Field label="Llegada esperada*" hint={AYUDA_LLEGADA_ESPERADA} error={errores.mes}>
             <Select className={ALTO} value={b.mes} disabled={saldoCerrado} onChange={(e) => set({ mes: e.target.value })}>
               <option value="">Elige…</option>
               {meses.map((m) => (
@@ -262,7 +263,7 @@ export function FormularioLinea({
         </div>
       ) : (
         <fieldset className="space-y-2 rounded-md border border-borde px-3 py-3">
-          <legend className="px-1 text-sm font-medium text-tinta">Entregas</legend>
+          <legend className="px-1 text-sm font-medium text-tinta">Llegada esperada por entrega</legend>
           <ul className="space-y-2">
             {b.entregas.map((e, i) => {
               const fija = e.asignadas > 0;

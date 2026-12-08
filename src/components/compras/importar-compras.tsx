@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable, type Columna } from "@/components/ui/data-table";
+import { Field, Textarea } from "@/components/ui/form";
+import { MAX_MOTIVO_EVENTO } from "@/lib/compras/tipos";
 import { descargarExcel } from "@/components/importador/excel";
 import { PasoArchivo } from "@/components/importador/paso-archivo";
 import { BotonesImportar, PasoMapeo } from "@/components/importador/paso-mapeo";
@@ -122,12 +124,14 @@ function resumen(r: ReporteImportacionComprasApi): string {
 function mensajeConfirmarAplicar(nombre: string, r: ReporteImportacionComprasApi, cargaInicial: boolean, esComprador: boolean): string {
   const partes = [`¿Aplicar ${cargaInicial ? "la carga inicial de" : "la importación de"} ${nombre}? ${resumen({ ...r, modo: "previsualizar" })}`];
   if (cargaInicial) {
-    partes.push("Las compras entran como ya hechas (confirmadas, origen carga inicial) y, desde ahora, cuentan en el flujo. Se aplican una por una: si algo se corta, reimporta el archivo y se completará lo que falte.");
+    partes.push(
+      "Las compras entran como OC emitida sin pasar por JPA ni SA, quedan marcadas «Sin aprobación» con tu motivo y, desde ahora, cuentan en el flujo. Se aplican una por una: si algo se corta, reimporta el archivo y se completará lo que falte.",
+    );
   } else {
     partes.push(
       esComprador
-        ? "Las compras nuevas entran en borrador, a tu nombre: no cuentan en el flujo hasta que se confirmen. Si la referencia ya existe y es un borrador tuyo, se le agregan las líneas nuevas; si ya está confirmada o es de otra persona, esas filas se omiten. Se aplican una por una: si algo se corta, reimporta el archivo y se completará lo que falte."
-        : "Las compras nuevas entran en borrador, a tu nombre: no cuentan en el flujo hasta que se confirmen. Si la referencia ya existe, las líneas nuevas se agregan a esa compra tal como esté (si está confirmada, esas líneas sí cuentan en el flujo). Se aplican una por una: si algo se corta, reimporta el archivo y se completará lo que falte.",
+        ? "Las compras nuevas entran en Negociación, a tu nombre: no cuentan en el flujo hasta que se aprueben y se emita su OC. Si la referencia ya existe y es una compra tuya en negociación, se le agregan las líneas nuevas; si está en aprobación, tiene la OC emitida o es de otra persona, esas filas se omiten. Se aplican una por una: si algo se corta, reimporta el archivo y se completará lo que falte."
+        : "Las compras nuevas entran en Negociación, a tu nombre: no cuentan en el flujo hasta que se aprueben y se emita su OC. Si la referencia ya existe y está en negociación, se le agregan las líneas nuevas; si está en aprobación o tiene la OC emitida, esas filas se omiten. Se aplican una por una: si algo se corta, reimporta el archivo y se completará lo que falte.",
     );
   }
   const ag = totalesAgrupadores(r.agrupadores ?? []);
@@ -142,19 +146,21 @@ function mensajeConfirmarAplicar(nombre: string, r: ReporteImportacionComprasApi
 /**
  * Importar compras (ficha 08 §4.7 y ficha 08b §3.9): las compras desde una plantilla Excel o CSV, en cuatro pasos (archivo, mapeo,
  * previsualizar, aplicar). Dos modos:
- *  - **Carga inicial de compras ya hechas** (casilla; solo admin y planner, `puedeCargaInicial`): origen `carga_inicial`, confirmadas,
- *    con `RECIBIDAS`. Arranca marcada, como siempre fue.
- *  - **Importador normal** (sin la casilla; lo usan también los compradores): compras en `borrador` a nombre de quien importa, sin
- *    `RECIBIDAS`. Al comprador no se le ofrece la casilla.
+ *  - **Carga inicial de compras ya hechas** (casilla; desde 08h solo el admin, `puedeCargaInicial`, decisión 293): origen `carga_inicial`,
+ *    con `RECIBIDAS`; entran como OC emitida SIN pasar por JPA ni SA, marcadas «Sin aprobación», y piden **Motivo** (1 a 300). Arranca
+ *    desmarcada: saltarse las aprobaciones tiene que ser una elección a propósito.
+ *  - **Importador normal** (sin la casilla; lo usan todos los roles): compras en Negociación a nombre de quien importa, sin `RECIBIDAS`.
+ *    Solo agrega líneas a una compra en negociación (R-26 c).
  * Idempotente por la clave proveedor + referencia + línea: reimportar el mismo archivo no duplica nada, insertar o corregir filas solo
  * afecta a esas filas, y las líneas cambiadas se omiten (para corregirlas se cancela la compra y se reimporta). Crea proveedores nuevos;
  * nunca marcas, árbol de producto ni agrupadores: las columnas VIAJE, EMBARQUE y PAQUETE solo asignan los que ya existen.
  */
 export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = true }: { onAplicado: () => void; onImportado?: () => void; puedeCargaInicial?: boolean }) {
-  // La casilla arranca marcada para quien puede (así era el único modo); quien no puede nunca manda `carga_inicial`.
-  const [marcada, setMarcada] = useState(true);
+  // 08h: la casilla arranca desmarcada (la carga inicial se salta JPA y SA); quien no puede nunca manda `carga_inicial`.
+  const [marcada, setMarcada] = useState(false);
+  const [motivo, setMotivo] = useState("");
   const cargaInicial = puedeCargaInicial && marcada;
-  const imp = useImportarCompras({ campos: CAMPOS, cargaInicial, confirmarAplicar: (nombre, r) => mensajeConfirmarAplicar(nombre, r, cargaInicial, !puedeCargaInicial), alAplicar: onImportado });
+  const imp = useImportarCompras({ campos: CAMPOS, cargaInicial, motivo, confirmarAplicar: (nombre, r) => mensajeConfirmarAplicar(nombre, r, cargaInicial, !puedeCargaInicial), alAplicar: onImportado });
   const { archivo, previa, previaVigente, final } = imp;
   const plantilla = plantillaCompras(cargaInicial);
 
@@ -176,16 +182,24 @@ export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = t
             <label className="flex items-start gap-2 text-sm">
               <Checkbox checked={marcada} onChange={setMarcada} label="Carga inicial de compras ya hechas" className="mt-0.5" />
               <span>
-                <strong>Carga inicial de compras ya hechas.</strong> Entran confirmadas y a nombre de quien importa; con las unidades que ya recibieron (RECIBIDAS), cuentan en el flujo desde ahora. Sin marcar, es el
-                importador normal: las compras nuevas entran en borrador.
+                <strong>Carga inicial de compras ya hechas.</strong> Solo para compras que ya se hicieron fuera de Vector2: entran a nombre de quien importa, con las unidades que ya
+                recibieron (RECIBIDAS), y cuentan en el flujo desde ahora. Sin marcar, es el importador normal: las compras nuevas entran en Negociación.
               </span>
             </label>
           ) : null}
+          {cargaInicial && (
+            <>
+              <Alert tono="aviso">Estas compras entran como OC emitida sin pasar por JPA ni SA y quedan marcadas «Sin aprobación».</Alert>
+              <Field label="Motivo de la carga inicial*" hint={`Obligatorio; queda en el historial de cada compra (hasta ${MAX_MOTIVO_EVENTO} caracteres).`}>
+                <Textarea rows={2} value={motivo} maxLength={MAX_MOTIVO_EVENTO} onChange={(e) => setMotivo(e.target.value)} aria-required />
+              </Field>
+            </>
+          )}
           {!cargaInicial && (
             <Alert tono="info">
               {puedeCargaInicial
-                ? "Las compras nuevas entran en borrador, a tu nombre y con origen comprador: no cuentan en el flujo hasta que se confirmen. Si la referencia ya existe, las líneas nuevas se agregan a esa compra tal como esté (si está confirmada, esas líneas sí cuentan en el flujo). La columna RECIBIDAS no aplica: solo es de la carga inicial."
-                : "Las compras nuevas entran en borrador, a tu nombre y con origen comprador: no cuentan en el flujo hasta que se confirmen. Si la referencia ya existe y es un borrador tuyo, se le agregan las líneas nuevas; si ya está confirmada o es de otra persona, esas filas se omiten (usa otra referencia o agrégale líneas desde la compra). La columna RECIBIDAS no aplica (solo es de la carga inicial, que hacen administración y planeamiento)."}
+                ? "Las compras nuevas entran en Negociación, a tu nombre y con origen comprador: no cuentan en el flujo hasta que se aprueben y se emita su OC. Si la referencia ya existe y está en negociación, se le agregan las líneas nuevas; si está en aprobación o tiene la OC emitida, esas filas se omiten (agrégale líneas desde la compra). La columna RECIBIDAS no aplica: solo es de la carga inicial."
+                : "Las compras nuevas entran en Negociación, a tu nombre y con origen comprador: no cuentan en el flujo hasta que se aprueben y se emita su OC. Si la referencia ya existe y es una compra tuya en negociación, se le agregan las líneas nuevas; si está en aprobación, tiene la OC emitida o es de otra persona, esas filas se omiten (usa otra referencia o agrégale líneas desde la compra). La columna RECIBIDAS no aplica (solo es de la carga inicial, que hace el administrador)."}
             </Alert>
           )}
         </div>

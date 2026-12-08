@@ -238,8 +238,8 @@ describe("pestaña «Por cerrar» (§5.2): pestaña, URL, filtros y cabecera", (
     expect(listaMeses(["2026-09", "2026-10", "2026-11"])).toBe("set-2026, oct-2026 y nov-2026");
     expect(avisosLlegada(grupo261102())).toHaveLength(1);
     // I2: un borrador asignado no se cierra y, mientras siga en el embarque, este no pasa a Recibido.
-    expect(avisosLlegada(grupo261101())).toEqual(["1 compra en borrador: no se cierra y, mientras siga en el embarque, este no pasa a Recibido."]);
-    expect(avisosLlegada({ estimado: false, desalineadas: 0, borradores_excluidos: 2 })).toEqual(["2 compras en borrador: no se cierran y, mientras sigan en el embarque, este no pasa a Recibido."]);
+    expect(avisosLlegada(grupo261101())).toEqual(["1 compra sin OC emitida: no se cierra y, mientras siga en el embarque, este no pasa a Recibido (desestimarla la libera)."]);
+    expect(avisosLlegada({ estimado: false, desalineadas: 0, borradores_excluidos: 2 })).toEqual(["2 compras sin OC emitida: no se cierran y, mientras sigan en el embarque, este no pasa a Recibido (desestimarlas las libera)."]);
   });
 
   it("08f §2 cumplido: la tarjeta «Sin embarque» dice cuántas compras tienen ingreso vencido (el número de la API, no las unidades)", () => {
@@ -303,7 +303,7 @@ describe("cerrar: selección, cuerpos y vista previa (§5.3)", () => {
 
   it("el diálogo muestra la vista previa, la nota opcional y «Cerrar sin mover stock»", () => {
     const h = html(createElement(DialogoCerrarLlegadas, { grupos: [], vista: vistaCerrarBloque(), onCerrado: noop, onCerrar: noop, onDatosCambiaron: noop, onRecargar: noop }));
-    for (const t of ["Cerrar 3 llegadas · 850 u, a tu nombre.", "<strong>No mueve stock</strong>", "pasa a Recibido", "sigue En tránsito (T2, 200 u, llega en ene-2027 y no se cierra)", "Nota (opcional)", "Cerrar sin mover stock", "1 compra en borrador", "Si algo no llegó, cancela y reprográmalo antes"]) expect(h, t).toContain(t);
+    for (const t of ["Cerrar 3 llegadas · 850 u, a tu nombre.", "<strong>No mueve stock</strong>", "pasa a Recibido", "sigue En tránsito (T2, 200 u, llega en ene-2027 y no se cierra)", "Nota (opcional)", "Cerrar sin mover stock", "1 compra sin OC emitida", "Si algo no llegó, cancela y reprográmalo antes"]) expect(h, t).toContain(t);
     const t1 = html(createElement(DialogoCerrarLlegadas, { grupos: [], vista: vistaCerrarT1(), onCerrado: noop, onCerrar: noop, onDatosCambiaron: noop, onRecargar: noop }));
     expect(t1).toContain("queda con ingreso propio el 20-nov-2026");
   });

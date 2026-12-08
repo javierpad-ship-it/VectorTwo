@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { AvisoSeguimiento } from "@/components/seguimiento/aviso-seguimiento";
 import { AccesoMesa } from "@/components/mesa/aviso-mesa";
 import { AvisoLlegadasVencidas } from "@/components/compras/aviso-llegadas";
+import { AvisoAprobaciones } from "@/components/compras/aviso-aprobaciones";
 import { puedeCerrarLlegadas } from "@/components/compras/agrupadores/vista-agrupadores";
 
 type Modulo = {
@@ -108,6 +109,9 @@ export default async function InicioPage() {
           Entraste como <strong>{rol}</strong>. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.
         </p>
       </div>
+
+      {/* 08h (§4.3): compras que esperan mi aprobación como JPA o SA y, para quien emite, las que esperan su OC. Sin pendientes no pinta nada. */}
+      {r.estado === "ok" && <AvisoAprobaciones />}
 
       {/* 07i (§4.3): desvíos del plan sin revisar en el seguimiento mensual, solo para quien puede abrirlo (admin y planner). */}
       {r.estado === "ok" && puedeVerRuta(r.rol, "/planificacion/seguimiento") && <AvisoSeguimiento />}

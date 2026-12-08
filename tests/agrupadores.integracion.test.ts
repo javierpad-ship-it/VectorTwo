@@ -232,14 +232,17 @@ describe("T4: importador de compras con VIAJE, EMBARQUE y PAQUETE", () => {
     expect(ci.fila.slice(i, i + 3)).toEqual(["", "", ""]);
   });
 
-  it("el administrador y el planner empiezan con la casilla de carga inicial marcada; el comprador no la ve y trabaja en borrador", () => {
-    const planner = html(createElement(ImportarCompras, { onAplicado: noop, puedeCargaInicial: true }));
-    expect(planner).toContain("Carga inicial de compras ya hechas");
-    expect(planner).toMatch(/type="checkbox"[^>]*checked/);
+  it("quien puede hacer la carga inicial (08h: solo el admin) ve la casilla SIN marcar; quien no, no la ve y trabaja en Negociación", () => {
+    const admin = html(createElement(ImportarCompras, { onAplicado: noop, puedeCargaInicial: true }));
+    expect(admin).toContain("Carga inicial de compras ya hechas");
+    expect(admin).toContain('type="checkbox"');
+    expect(admin).not.toMatch(/type="checkbox"[^>]*checked/);
+    // Sin marcar, todavía no pide el motivo.
+    expect(admin).not.toContain("Motivo de la carga inicial");
     const comprador = html(createElement(ImportarCompras, { onAplicado: noop, puedeCargaInicial: false }));
     expect(comprador).not.toContain("Carga inicial de compras ya hechas");
     expect(comprador).not.toContain('type="checkbox"');
-    expect(comprador).toContain("entran en borrador");
+    expect(comprador).toContain("entran en Negociación");
     expect(comprador).toContain("Descargar plantilla (Excel)");
     expect(comprador).toContain("1. Archivo");
   });
@@ -316,7 +319,7 @@ describe("T4: estructura de la integración", () => {
   it("el panel filtra la lista con `viaje_id` explícito, espera a saber el viaje activo y muestra la barra", () => {
     const p = sinComentarios(fuente("src/app/(app)/compras/registro/registro-panel.tsx"));
     expect(p).toContain("viaje_id: usaAgrupadores ? viajeParaApi(activo.valor) : undefined");
-    expect(p).toContain("viajeActivoListo ? {");
+    expect(p).toContain("useCompras(viajeActivoListo ? filtrosConViaje : null)");
     expect(p).toContain("<BarraViajeActiva");
     expect(p).toContain("DialogoViajeCompra");
     expect(p).toContain("DialogoAsignar");

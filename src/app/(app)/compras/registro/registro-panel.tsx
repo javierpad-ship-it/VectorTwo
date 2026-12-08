@@ -9,7 +9,9 @@ import { ETIQUETA_AVISO_AGRUPADOR, type AvisoDetalleApi, type EntregaSinEmbarque
 import { useOpciones, useViajes } from "@/lib/compras/agrupadores/use-agrupadores";
 import { puedeImportar } from "@/lib/compras/permisos";
 import type { CompraApi, EntregaLineaApi, LineaCompraApi, RecepcionLineaApi, RespuestaEdicionApi } from "@/lib/compras/tipos-api";
-import { quitarIngreso, useAccion, useCompra, useCompras, useMarcas, useProveedores } from "@/lib/compras/use-compras";
+import { quitarIngreso, urlCompras, useAccion, useAprobadores, useCompra, useCompras, useMarcas, useProveedores } from "@/lib/compras/use-compras";
+import { api } from "@/lib/api-client";
+import type { AccionEtapa } from "@/lib/compras/tipos";
 import { NOMBRE_ARCHIVO_COMPRAS } from "@/lib/flujo/excel";
 import { useHuecos } from "@/lib/flujo/use-flujo";
 import { plural } from "@/lib/formato";
@@ -27,6 +29,10 @@ import { BarraFiltrosCompras } from "@/components/compras/barra-filtros-compras"
 import { descargarCompras } from "@/components/compras/descarga";
 import { DetalleCompra } from "@/components/compras/detalle-compra";
 import { DialogoConfirmarCompra } from "@/components/compras/dialogo-confirmar-compra";
+import { DialogoEtapa } from "@/components/compras/dialogo-etapa";
+import { DialogoMoverLlegada } from "@/components/compras/dialogo-mover-llegada";
+import { accionDeBoton, conteosGrupoEtapa, esAprobadorDesignado, etapaDeCompraApi, textoEtapaHecha, textoLlegadaMovida } from "@/components/compras/vista-etapas";
+import { pasoPendiente } from "@/lib/compras/etapas";
 import { DialogoLineaCompra, DialogoQuitarLinea } from "@/components/compras/dialogos-linea-compra";
 import { DialogoCabecera } from "@/components/compras/formulario-cabecera";
 import { NuevaCompra } from "@/components/compras/nueva-compra";
@@ -41,6 +47,7 @@ import { ListaCompras } from "@/components/compras/lista-compras";
 import {
   alternarMasColumnas,
   COLUMNAS_OCULTAS_COMPRAS,
+  comprasParaChips,
   comprasVisibles,
   consultaCompras,
   filtrosCompras,
@@ -63,6 +70,8 @@ type Dialogo =
   | { tipo: "linea"; linea: LineaCompraApi | null; numero: number }
   | { tipo: "quitarLinea"; linea: LineaCompraApi; numero: number }
   | { tipo: "confirmar" }
+  | { tipo: "etapa"; accion: AccionEtapa; sustitucion: boolean }
+  | { tipo: "mover" }
   | null;
 type Mensaje = { tono: "exito" | "info" | "alerta"; texto: string; avisos?: string[] };
 
@@ -105,9 +114,8 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   // Con `?viaje=todos` (p. ej. «Ver sus compras» de un proveedor) la lista no espera ni usa el viaje activo.
   const ignoraViajeActivo = parametros.todosLosViajes;
   const viajeActivoListo = activo.listo || viajes.error !== null || !usaAgrupadores || ignoraViajeActivo;
-  const compras = useCompras(
-    viajeActivoListo ? { ...filtrosCompras(parametros), viaje_id: usaAgrupadores ? viajeParaApi(activo.valor) : undefined, ...(ignoraViajeActivo && { viaje_id: undefined }) } : null,
-  );
+  const filtrosConViaje = { ...filtrosCompras(parametros), viaje_id: usaAgrupadores ? viajeParaApi(activo.valor) : undefined, ...(ignoraViajeActivo && { viaje_id: undefined }) };
+  const compras = useCompras(viajeActivoListo ? filtrosConViaje : null);
   const detalle = useCompra(parametros.compra);
   const proveedores = useProveedores();
   const arbol = useArbol(false);
@@ -115,6 +123,8 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   // La cabecera de Huecos trae el último mes publicado y el resumen «Por confirmar» oficial (con el respaldo del inventario).
   const cabecera = useHuecos(1);
   const accion = useAccion();
+  // 08h: quién aprueba (nota de la etapa en el detalle y chip «Por aprobar por mí» de la lista). Todos los roles lo leen.
+  const aprobadores = useAprobadores(!parametros.importar && !parametros.nueva);
   const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   // Catálogos del formulario de compra (08g): en «Nueva compra» y en el detalle de una compra que se puede editar.
   const captura = useCatalogoCaptura({ activo: parametros.nueva || (parametros.compra !== null && (detalle.datos?.puede.editar ?? false)), esPlanner: puedeEscribir });
@@ -138,15 +148,21 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
     return q === "" ? pathname : `${pathname}?${q}`;
   };
 
-  // Texto libre, estados (si se eligen varios) y orden por columna se aplican aquí: la API devuelve la lista entera, sin paginar.
+  // Texto libre, etapa, chip de etapa, «Sin aprobación» y orden por columna se aplican aquí: la API devuelve la lista entera, sin paginar.
   const visibles = comprasVisibles(compras.datos, parametros);
+  // 08h: los chips de etapa cuentan sobre la lista con todos los demás filtros (lo que verías al pulsarlos).
+  const paraChips = comprasParaChips(compras.datos, parametros);
+  const conteosEtapa = { ...conteosGrupoEtapa(paraChips), todas: paraChips.length };
+  const ofrecerPorAprobar = esAdmin(rol) || esAprobadorDesignado(aprobadores.datos, perfilId);
   // Cambiar un filtro, el orden o el viaje activo vuelve a la primera tanda; abrir una compra y volver, no.
   const claveLista = `${consultaCompras({ ...parametros, compra: null })}|${activo.valor ?? ""}`;
   const limite = paginado.clave === claveLista ? paginado.limite : PAGINA;
   const verMasColumnas = mostrarMasColumnas(parametros);
   const datosFlujo = cabecera.datos?.datos ?? null;
-  const errorCarga = compras.error ?? detalle.error ?? proveedores.error ?? cabecera.error ?? arbol.error ?? marcas.error ?? viajes.error ?? opcionesAgrupadores.error ?? captura.error;
+  const errorCarga =
+    compras.error ?? detalle.error ?? proveedores.error ?? cabecera.error ?? arbol.error ?? marcas.error ?? viajes.error ?? opcionesAgrupadores.error ?? captura.error ?? aprobadores.error;
   const limpiarErrores = () => {
+    aprobadores.setError(null);
     viajes.setError(null);
     opcionesAgrupadores.setError(null);
     compras.setError(null);
@@ -159,7 +175,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   };
   const reintentar = () => {
     limpiarErrores();
-    void Promise.all([recargarTodo(), proveedores.recargar(), arbol.recargar(), marcas.recargar(), viajes.recargar(), opcionesAgrupadores.recargar(), captura.recargar()]);
+    void Promise.all([recargarTodo(), proveedores.recargar(), arbol.recargar(), marcas.recargar(), viajes.recargar(), opcionesAgrupadores.recargar(), captura.recargar(), aprobadores.recargar()]);
   };
 
   const nodos = useMemo(() => nodosDeArbol(arbol.arbol), [arbol.arbol]);
@@ -196,12 +212,19 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
     await recargarTodo();
   }
 
-  /** Excel (ficha 08 §4.4): `COMPRAS`, `ENTREGAS`, `POR_PROVEEDOR` y `COSTO` de las compras que ves en la lista, con los filtros aplicados. */
+  /**
+   * Excel (ficha 08 §4.4): `COMPRAS`, `ENTREGAS`, `POR_PROVEEDOR`, `COSTO`, `LINEA_DE_TIEMPO` y, desde 08h, `ETAPAS` de las compras que ves en
+   * la lista, con los filtros aplicados. La lista no trae el historial de etapas: se pide una vez más con `con_etapas=1` al exportar.
+   */
   async function exportar() {
     setMensaje(null);
     accion.limpiar();
     setExportando(true);
-    const r = await accion.ejecutar(() => descargarCompras(visibles));
+    const r = await accion.ejecutar(async () => {
+      const conEtapas = await api.get<CompraApi[]>(urlCompras({ ...filtrosConViaje, con_etapas: true }));
+      const etapas = new Map(conEtapas.map((c) => [c.id, c.etapas ?? []]));
+      await descargarCompras(visibles.map((c) => ({ ...c, etapas: etapas.get(c.id) ?? c.etapas ?? [] })));
+    });
     setExportando(false);
     if (r.ok) setMensaje({ tono: "exito", texto: `Excel descargado (${NOMBRE_ARCHIVO_COMPRAS}): ${plural(visibles.length, "compra", "compras")} con los filtros que ves.` });
   }
@@ -316,6 +339,40 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
                 : undefined
             }
             onConfirmarCompra={puedeEscribir ? () => setDialogo({ tipo: "confirmar" }) : undefined}
+            aprobadores={aprobadores.datos}
+            onEtapa={(boton) => {
+              setMensaje(null);
+              if (boton === "mover_llegada") return setDialogo({ tipo: "mover" });
+              const a = accionDeBoton(boton, compraAbierta.paso_pendiente ?? pasoPendiente(etapaDeCompraApi(compraAbierta)));
+              if (a) setDialogo({ tipo: "etapa", ...a });
+            }}
+          />
+        )}
+        {compraAbierta && dialogo?.tipo === "etapa" && (
+          <DialogoEtapa
+            compra={compraAbierta}
+            accion={dialogo.accion}
+            sustitucion={dialogo.sustitucion}
+            onRecargar={recargarTodo}
+            onCerrar={() => setDialogo(null)}
+            onHecho={async (c, hecha) => {
+              setDialogo(null);
+              setMensaje({ tono: "exito", texto: textoEtapaHecha(c.numero, hecha) });
+              await recargarTodo();
+            }}
+          />
+        )}
+        {compraAbierta && dialogo?.tipo === "mover" && (
+          <DialogoMoverLlegada
+            compra={compraAbierta}
+            kPrima={datosFlujo?.k_prima ?? null}
+            onRecargar={recargarTodo}
+            onCerrar={() => setDialogo(null)}
+            onMovida={async (r) => {
+              setDialogo(null);
+              setMensaje({ tono: "exito", texto: textoLlegadaMovida(compraAbierta.numero, r) });
+              await recargarTodo();
+            }}
           />
         )}
         {compraAbierta && dialogo?.tipo === "cabecera" && (
@@ -356,7 +413,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             onCerrar={() => setDialogo(null)}
             onConfirmada={async (c) => {
               setDialogo(null);
-              setMensaje({ tono: "exito", texto: `${c.numero} confirmada: ya cuenta en el flujo y en Huecos. Queda en el historial.` });
+              setMensaje({ tono: "exito", texto: `OC emitida para ${c.numero}: ya cuenta en el flujo y en Huecos. Queda en el historial.` });
               await recargarTodo();
             }}
           />
@@ -496,6 +553,8 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
           lineas={opciones.lineas}
           marcas={opcionesMarca}
           embarques={opcionesEmbarque}
+          conteos={conteosEtapa}
+          ofrecerPorAprobar={ofrecerPorAprobar}
           onCambiar={cambiar}
         />
         <div className="flex flex-wrap items-center justify-between gap-2">

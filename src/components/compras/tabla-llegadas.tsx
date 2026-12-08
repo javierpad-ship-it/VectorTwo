@@ -260,7 +260,7 @@ export function TablaLlegadas({
 
       <div className="flex flex-wrap items-center gap-2">
         <ChipFiltro grande={false} activo={incluir.canceladas} onCambiar={(v) => onIncluir({ ...incluir, canceladas: v })}>
-          Canceladas
+          Desestimadas y canceladas
         </ChipFiltro>
         <ChipFiltro grande={false} activo={incluir.recibidas} onCambiar={(v) => onIncluir({ ...incluir, recibidas: v })}>
           Recibidas
@@ -271,7 +271,7 @@ export function TablaLlegadas({
           </ChipFiltro>
         )}
         <span className="text-xs text-tinta-suave">
-          Canceladas y recibidas de meses ya publicados van ocultas; las recibidas en un mes sin publicar se ven siempre (suman en «En camino»).{cargando ? " Actualizando…" : ""}
+          Desestimadas, canceladas y recibidas de meses ya publicados van ocultas; las recibidas en un mes sin publicar se ven siempre (suman en «En camino»).{cargando ? " Actualizando…" : ""}
         </span>
       </div>
 

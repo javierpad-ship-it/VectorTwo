@@ -145,7 +145,7 @@ describe("cabecera y textos de la tarjeta", () => {
     expect(desgloseMes(e2.ingreso)).toEqual(["mar-2027 · 10,000 u", "abr-2027 · 2,400 u (paquete T2)"]);
     const marcas = ingreso({ por_marca: [{ etiqueta: "ALFA", unidades: 500 }, { etiqueta: "BETA", unidades: 400 }, { etiqueta: "GAMA", unidades: 300 }, { etiqueta: "DELTA", unidades: 200 }, { etiqueta: "Otras", unidades: 100 }] });
     expect(desgloseMarca(marcas)).toEqual(["ALFA · 500 u", "BETA · 400 u", "GAMA · 300 u", "otras 300 u"]);
-    expect(textoBorrador(ingreso({ borrador: 2000 }))).toBe("+ 2,000 u en borrador (no cuentan)");
+    expect(textoBorrador(ingreso({ borrador: 2000 }))).toBe("+ 2,000 u sin OC emitida (no cuentan)");
     expect(textoBorrador(ingreso())).toBeNull();
   });
 

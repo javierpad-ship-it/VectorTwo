@@ -13,6 +13,7 @@ import {
   type LineaCompraApi,
   type OrigenRecepcion,
   type RecepcionLineaApi,
+  type AprobadoresApi,
 } from "@/lib/compras/tipos-api";
 import { ETIQUETA_CAUSA_FECHA, type EntregaSinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
 import type { AvisoOcApi } from "@/lib/compras/tipos-api";
@@ -20,6 +21,8 @@ import { FichaLinea } from "@/components/fotos/ficha-linea";
 import { FotosLinea } from "@/components/fotos/fotos-linea";
 import { EditorOc } from "./editor-oc";
 import { LineaDeTiempoCompra } from "./linea-tiempo-compra";
+import { LineaDePasos } from "./linea-pasos";
+import { AYUDA_SIN_APROBACION, botonesEtapa, notaEtapa, rotuloCompra, type BotonEtapa } from "./vista-etapas";
 import { textoOc } from "./vista-oc";
 import { dinero, fechaHora, mesCorto, mesLargo, unidades } from "./formato";
 import {
@@ -35,7 +38,7 @@ import {
   textoViajeCompra,
   unidadesSinEmbarque,
 } from "./vista-agrupadores-compras";
-import { descripcionLinea, estadoCompra, estadoEntrega, TEXTO_AVISO_LINEA, TEXTO_AVISO_RECEPCION, unidadesConfirmables } from "./vista-compras";
+import { descripcionLinea, estadoEntrega, TEXTO_AVISO_LINEA, TEXTO_AVISO_RECEPCION, unidadesConfirmables } from "./vista-compras";
 import { razonNoQuitar } from "./vista-captura";
 
 /**
@@ -80,6 +83,8 @@ export function DetalleCompra({
   fotos,
   captura,
   onConfirmarCompra,
+  onEtapa,
+  aprobadores = null,
   kPrima = null,
 }: {
   compra: CompraApi;
@@ -91,8 +96,19 @@ export function DetalleCompra({
   puedeEscribir: boolean;
   /** Ficha 08g: editar cabecera y líneas (sin él, solo lectura). Los botones dependen además de `compra.puede.editar`. */
   captura?: AccionesCaptura;
-  /** Ficha 08g: abre «Confirmar compra» (admin y planner, sobre un borrador con líneas: `compra.puede.confirmar`). */
+  /**
+   * Abre «Emitir OC» (08h: el «Confirmar compra» de 08g; gestores, sobre una compra en «Aprobación SA»: `compra.puede.emitir_oc`, con
+   * `confirmar` como alias).
+   */
   onConfirmarCompra?: () => void;
+  /**
+   * 08h (§4.2): los botones de etapa (enviar a aprobación, aprobar, aprobar en sustitución, devolver, desestimar, mover la llegada esperada).
+   * Se muestran solo los que diga `compra.puede`; sin la prop, ninguno (fixtures y pantallas que solo leen). «Emitir OC» va por
+   * `onConfirmarCompra`.
+   */
+  onEtapa?: (boton: Exclude<BotonEtapa, "emitir_oc">) => void;
+  /** 08h: quién aprueba como JPA y como SA, para la nota de la etapa («espera la aprobación de JPA (Ana)»). */
+  aprobadores?: AprobadoresApi | null;
   ocupado?: boolean;
   /** Ficha 08b-1b: se llama tras guardar la OC (los tres roles pueden). Sin él no hay botón «Registrar OC» / «Cambiar OC». */
   onOcGuardada?: (texto: string, avisos: AvisoOcApi[]) => void | Promise<void>;
@@ -116,14 +132,17 @@ export function DetalleCompra({
   onQuitarIngreso: (linea: LineaCompraApi, numeroLinea: number, recepcion: RecepcionLineaApi) => void;
   onCancelar: () => void;
 }) {
-  const estado = estadoCompra(compra);
+  const estado = rotuloCompra(compra);
   const puedeRecibir = puedeEscribir && compra.puede.recibir;
   const puedeQuitar = puedeEscribir && compra.estado !== "cancelada";
   const cancelada = compra.cancelada_por;
   const edita = captura !== undefined && compra.puede.editar ? captura : undefined;
-  const puedeConfirmar = puedeEscribir && compra.puede.confirmar && onConfirmarCompra !== undefined;
+  // 08h: los botones de etapa salen de `puede` (la API decide). «Emitir OC» reemplaza a «Confirmar compra» y sigue pidiendo rol de gestión.
+  const botones = botonesEtapa(compra).filter((b) => (b.boton === "emitir_oc" ? puedeEscribir && onConfirmarCompra !== undefined : onEtapa !== undefined));
+  const nota = notaEtapa(compra, aprobadores);
   return (
     <div className="space-y-5">
+      <LineaDePasos compra={compra} />
       <section className="rounded-xl border border-borde bg-superficie p-4 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -149,11 +168,22 @@ export function DetalleCompra({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Badge tono={estado.tono}>{estado.texto}</Badge>
-            {puedeConfirmar && (
-              <Button tamano="sm" onClick={onConfirmarCompra} disabled={ocupado}>
-                Confirmar compra
-              </Button>
+            {compra.sin_aprobacion && (
+              <span title={AYUDA_SIN_APROBACION}>
+                <Badge tono="aviso">Sin aprobación</Badge>
+              </span>
             )}
+            {botones.map((b) => (
+              <Button
+                key={b.boton}
+                tamano="sm"
+                variante={b.variante}
+                onClick={() => (b.boton === "emitir_oc" ? onConfirmarCompra?.() : onEtapa?.(b.boton))}
+                disabled={ocupado}
+              >
+                {b.texto}
+              </Button>
+            ))}
             {edita && (
               <Button variante="secundario" tamano="sm" onClick={edita.onEditarCabecera} disabled={ocupado}>
                 Editar cabecera
@@ -186,15 +216,7 @@ export function DetalleCompra({
             {compra.saldo_cerrado && " Los ingresos confirmados siguen valiendo y el saldo ya no se espera en el flujo."}
           </p>
         )}
-        {compra.estado === "borrador" && (
-          <p className="mt-4 rounded-md bg-neutro-suave px-3 py-2 text-sm text-tinta-suave">
-            {puedeEscribir
-              ? compra.puede.confirmar
-                ? "Borrador: no cuenta en el flujo hasta que lo confirmes."
-                : "Borrador: agrega al menos una línea para poder confirmarlo."
-              : "Borrador: no cuenta en el flujo. Pide al planner que la confirme."}
-          </p>
-        )}
+        {nota && <p className="mt-4 rounded-md bg-neutro-suave px-3 py-2 text-sm text-tinta-suave">{nota}</p>}
         {compra.justificacion_exceso && (
           <p className="mt-3 rounded-md bg-marca-suave px-3 py-2 text-sm text-marca-oscura">Justificación del exceso al confirmar: {compra.justificacion_exceso}</p>
         )}
@@ -326,7 +348,7 @@ function BloqueLinea({
   const confirmables = unidadesConfirmables(l);
   const razonQuitar = edita ? razonNoQuitar(l, compra) : null;
   const columnasEntregas: Columna<EntregaLineaApi>[] = [
-    { clave: "mes", titulo: "Llega", render: (e) => <span className="whitespace-nowrap">{mesCorto(e.periodo)}</span> },
+    { clave: "mes", titulo: "Llegada esperada", render: (e) => <span className="whitespace-nowrap">{mesCorto(e.periodo)}</span> },
     { clave: "unidades", titulo: "Unidades", className: "text-right", render: (e) => <span className="font-mono tabular-nums">{unidades(e.unidades)}</span> },
     { clave: "asignadas", titulo: "Recibidas", className: "text-right", render: (e) => <span className="font-mono tabular-nums">{unidades(e.asignadas)}</span> },
     { clave: "pendiente", titulo: "Pendiente", className: "text-right", render: (e) => <span className="font-mono tabular-nums">{unidades(e.pendiente)}</span> },

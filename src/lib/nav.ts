@@ -148,6 +148,9 @@ export const NAV_SECTIONS: NavSection[] = [
     links: [
       // 00b: el gerente de compras ve Usuarios en solo lectura (decisión 277); gestionar sigue siendo del admin (la API, con requireAdmin).
       { href: "/usuarios", label: "Usuarios" },
+      // 08h: quién aprueba las compras como JPA y como SA. El admin designa; el gerente de compras la ve en solo lectura (como Usuarios); el
+      // planner no la tiene en el menú (ve quién aprueba en el detalle de cada compra). La API: GET con requireUser, PUT con requireAdmin.
+      { href: "/administracion/aprobadores", label: "Aprobadores de compras", ayuda: "Quién aprueba las compras como JPA y como SA" },
       // M7 (07e): configuración, evaluaciones (backtest) y uso del motor de IA. Solo admin (decisión 281).
       { href: "/administracion/ia", label: "Motor de IA", roles: SOLO_ADMIN },
       // 07j E1c: migración de las decisiones del prototipo a la mesa (una vez; el catálogo de láminas sale de Vector2). Solo admin (`requireAdmin`).

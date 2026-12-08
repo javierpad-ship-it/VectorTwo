@@ -265,7 +265,7 @@ export function validarLinea(b: BorradorLinea, cat: CatalogoCaptura, op: { nueva
   else if (costo !== null && costo > 1_000_000) errores.costo = "El costo es demasiado alto.";
 
   if (!b.partir) {
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(b.mes)) errores.mes = "Elige el mes de llegada.";
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(b.mes)) errores.mes = "Elige la llegada esperada.";
   } else {
     const vacia = b.entregas.findIndex((e) => !/^\d{4}-(0[1-9]|1[0-2])$/.test(e.mes) || (entero(e.unidades) ?? 0) < 1);
     const cuadre = cuadreEntregas(b);
@@ -531,6 +531,17 @@ export function mesesLlegada(fechaCompra: string, extra: readonly string[] = [])
 /** El mes de llegada por defecto de una línea nueva: el mes siguiente al de la compra. */
 export const mesPorDefecto = (fechaCompra: string): string => (FECHA.test(fechaCompra) ? sumarMes(fechaCompra.slice(0, 7), 1) : "");
 
+/** 08h (§2.9): la ayuda del campo «Llegada esperada» de la línea. */
+export const AYUDA_LLEGADA_ESPERADA = "Obligatoria desde la negociación: el mes en que se espera que llegue. Se puede repartir en varios meses.";
+
+/**
+ * 08h (§2.9): el mes con que nace la única entrega de una línea nueva. Si la cabecera de «Nueva compra» tiene «Llegada esperada (todas las
+ * líneas)» y es un mes que el formulario ofrece, ese; si no, el mes siguiente al de la compra. No se guarda aparte: solo prellena.
+ */
+export function mesInicialLinea(fechaCompra: string, llegadaComun: string): string {
+  return llegadaComun !== "" && mesesLlegada(fechaCompra).includes(llegadaComun) ? llegadaComun : mesPorDefecto(fechaCompra);
+}
+
 // ─── Avisos y errores de la API ───
 
 const ETIQUETA_AVISO_CAPTURA: Record<CodigoAvisoCaptura, string> = {
@@ -580,7 +591,8 @@ export function lineaDelError(detalle: Record<string, unknown> | null | undefine
 }
 
 /** «C-000123 quedó en borrador. No cuenta en el flujo hasta que el planner la confirme.» */
-export const textoCompraCreada = (numero: string): string => `${numero} quedó en borrador. No cuenta en el flujo hasta que el planner la confirme.`;
+export const textoCompraCreada = (numero: string): string =>
+  `${numero} quedó en Negociación. Cuando esté lista, envíala a aprobación: no cuenta en el flujo hasta que JPA y SA la aprueben y se emita su OC.`;
 
 // ─── Confirmar ───
 

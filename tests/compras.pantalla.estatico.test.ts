@@ -128,7 +128,7 @@ describe("datos, kit de UI y errores", () => {
     expect(descarga).toContain("hojasCompras(");
     expect(descarga).toContain("descargarLibro");
     expect(sinComentarios(fuente("src/app/(app)/compras/flujo/flujo-panel.tsx"))).toContain("descargarFlujo(");
-    expect(sinComentarios(fuente("src/app/(app)/compras/registro/registro-panel.tsx"))).toContain("descargarCompras(visibles)");
+    expect(sinComentarios(fuente("src/app/(app)/compras/registro/registro-panel.tsx"))).toContain("descargarCompras(visibles.map(");
   });
 
   it("los tipos de la API se importan de los contratos del módulo y no se duplican", () => {

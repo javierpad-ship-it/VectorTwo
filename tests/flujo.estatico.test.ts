@@ -269,12 +269,12 @@ describe("independencia compras ↔ flujo (ficha 08, §0.8)", () => {
     expect(ofensores).toEqual([]);
   });
 
-  it("src/lib/flujo/** solo importa de src/lib/compras/ pendientes.ts, los tipos*.ts y la hoja pura LINEA_DE_TIEMPO (agrupadores/excel.ts)", () => {
+  it("src/lib/flujo/** solo importa de src/lib/compras/ pendientes.ts, los tipos*.ts y las hojas puras LINEA_DE_TIEMPO (agrupadores/excel.ts) y ETAPAS (excel-etapas.ts)", () => {
     const ofensores: string[] = [];
     for (const f of libFlujo) {
       for (const o of importaciones(f.texto)) {
         if (!/^@\/lib\/compras\//.test(o) && !/^\.\.\/compras\//.test(o)) continue;
-        if (!/^@\/lib\/compras\/(pendientes|tipos|tipos-api|agrupadores\/excel)$/.test(o)) ofensores.push(`${f.ruta} importa ${o}`);
+        if (!/^@\/lib\/compras\/(pendientes|tipos|tipos-api|agrupadores\/excel|excel-etapas)$/.test(o)) ofensores.push(`${f.ruta} importa ${o}`);
       }
     }
     expect(ofensores).toEqual([]);

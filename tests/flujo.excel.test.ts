@@ -8,6 +8,7 @@ import {
   hojasFlujo,
   filasVisibles,
 } from "@/lib/flujo/excel";
+import type { CompraApi } from "@/lib/compras/tipos-api";
 import { comprasApiEjemplo, compraApiC12, compraApiCancelada } from "./compras.fixture";
 import { conciliacionEjemplo, construirFlujo, flujoEjemplo } from "./flujo.fixture";
 
@@ -110,14 +111,43 @@ describe("hojasCompras", () => {
     expect(hojas.COMPRAS).toHaveLength(1 + compras.length);
     const c12 = hojas.COMPRAS.find((f) => f[0] === "C-000012")!;
     expect(c12.slice(0, 6)).toEqual(["C-000012", null, "2026-10-14", "Proveedor Norte", "comprador", "confirmada"]);
-    expect(c12[10]).toBe(500);
-    expect(c12[11]).toBe(19000);
+    // 08h: ETAPA, ETAPA DESDE y SIN APROBACIÓN van después de ESTADO.
+    expect(hojas.COMPRAS[0].slice(5, 9)).toEqual(["ESTADO", "ETAPA", "ETAPA DESDE", "SIN APROBACIÓN"]);
+    expect(c12.slice(6, 9)).toEqual(["OC emitida", null, "No"]);
+    expect(c12[13]).toBe(500);
+    expect(c12[14]).toBe(19000);
+  });
+
+  it("COMPRAS (08h): la etapa de la API con su fecha en hora de Lima; sin ella, la que deriva de `estado`", () => {
+    const base = compraApiC12();
+    const [, enSa, sinEtapa, cargada] = hojasCompras([
+      { ...base, estado: "borrador", etapa: "aprobacion_sa", etapa_desde: "2026-12-04T15:02:00Z" },
+      { ...base, estado: "borrador", etapa: undefined, etapa_desde: undefined },
+      { ...base, etapa: "oc_emitida", sin_aprobacion: true },
+    ]).COMPRAS;
+    expect(enSa.slice(6, 9)).toEqual(["Aprobación SA", "2026-12-04 10:02", "No"]);
+    expect(sinEtapa.slice(6, 9)).toEqual(["Negociación", null, "No"]);
+    expect(cargada.slice(6, 9)).toEqual(["OC emitida", null, "Sí"]);
+  });
+
+  it("ETAPAS (08h §3.2): una fila por cambio de etapa, con motivo, sustitución, usuario y rol; sin historial, solo la cabecera", () => {
+    expect(hojas.ETAPAS).toEqual([["NÚMERO", "OC", "PROVEEDOR", "FECHA", "ACCIÓN", "DESDE", "HACIA", "MOTIVO", "EN SUSTITUCIÓN", "SIN APROBACIÓN", "USUARIO", "ROL"]]);
+    const cambio = (x: Partial<NonNullable<CompraApi["etapas"]>[number]>): NonNullable<CompraApi["etapas"]>[number] => ({
+      id: "e-1", accion: "crear", desde: null, hacia: "negociacion", motivo: null, en_sustitucion: false, sin_aprobacion: false, revision: 1, usuario_nombre: "Comprador Uno", rol: "comprador", created_at: "2026-12-01T14:00:00Z", ...x,
+    });
+    const c = { ...compraApiC12(), numero_oc: "OC-9", etapas: [cambio({}), cambio({ id: "e-2", accion: "proponer", desde: "negociacion", hacia: "propuesta" }), cambio({ id: "e-3", accion: "aprobar_jpa", desde: "propuesta", hacia: "aprobacion_jpa", motivo: "JPA de vacaciones", en_sustitucion: true, usuario_nombre: "Admin", rol: "admin" })] };
+    const h = hojasCompras([c]).ETAPAS;
+    expect(h).toHaveLength(4);
+    expect(h[1]).toEqual(["C-000012", "OC-9", "Proveedor Norte", "2026-12-01 09:00", "Creada", null, "Negociación", null, "No", "No", "Comprador Uno", "comprador"]);
+    expect(h[2].slice(4, 7)).toEqual(["Enviada a aprobación", "Negociación", "Propuesta"]);
+    expect(h[3].slice(4, 12)).toEqual(["Aprobada como JPA", "Propuesta", "Aprobación JPA", "JPA de vacaciones", "Sí", "No", "Admin", "admin"]);
   });
 
   it("ENTREGAS: una fila por entrega con lo asignado, lo cancelado y lo pendiente", () => {
     const totalEntregas = compras.reduce((a, c) => a + c.lineas.reduce((b, l) => b + l.entregas.length, 0), 0);
     expect(hojas.ENTREGAS).toHaveLength(1 + totalEntregas);
     const e = hojas.ENTREGAS.find((f) => f[0] === "C-000012")!;
+    expect(hojas.ENTREGAS[0][7]).toBe("LLEGADA ESPERADA");
     expect(e[7]).toBe("2026-11");
     expect(e[8]).toBe(500);
     expect(e[11]).toBe(500);

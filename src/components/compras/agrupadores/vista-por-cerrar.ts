@@ -192,7 +192,7 @@ export function avisosLlegada(g: { estimado: boolean; desalineadas: number; borr
   const borradores = g.borradores_excluidos ?? 0;
   if (borradores > 0) {
     const n = borradores === 1 ? "" : "n";
-    xs.push(`${plural(borradores, "compra en borrador", "compras en borrador")}: no se cierra${n} y, mientras siga${n} en el embarque, este no pasa a Recibido.`);
+    xs.push(`${plural(borradores, "compra sin OC emitida", "compras sin OC emitida")}: no se cierra${n} y, mientras siga${n} en el embarque, este no pasa a Recibido (${borradores === 1 ? "desestimarla la libera" : "desestimarlas las libera"}).`);
   }
   return xs;
 }

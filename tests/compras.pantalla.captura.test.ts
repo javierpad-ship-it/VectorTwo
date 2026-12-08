@@ -128,7 +128,7 @@ describe("validar una línea (R2, R3)", () => {
   it("campos obligatorios: producto, marca, unidades enteras y mes; en un nodo GMLE, la equivalencia", () => {
     const vacia = validarLinea(lineaVacia(""), cat, { nueva: true });
     expect(vacia.cuerpo).toBeNull();
-    expect(vacia.errores).toMatchObject({ nodo: "Elige el género, el mundo y la línea.", marca: "Elige la marca.", mes: "Elige el mes de llegada." });
+    expect(vacia.errores).toMatchObject({ nodo: "Elige el género, el mundo y la línea.", marca: "Elige la marca.", mes: "Elige la llegada esperada." });
     expect(vacia.errores.unidades).toContain("número entero");
     const camisa = validarLinea(lineaAlfa({ mundo: MUN.formal, nodo: NODO_M8.camisa }), cat, { nueva: true });
     expect(camisa.errores.equivalencia).toBe("CAMISA se planifica por equivalencia: elige una.");
@@ -278,7 +278,7 @@ describe("avisos, errores y confirmar", () => {
   const c = borradorC12();
 
   it("mensajes de la compra creada y de los avisos (con el número de línea desde 1)", () => {
-    expect(textoCompraCreada("C-000123")).toBe("C-000123 quedó en borrador. No cuenta en el flujo hasta que el planner la confirme.");
+    expect(textoCompraCreada("C-000123")).toBe("C-000123 quedó en Negociación. Cuando esté lista, envíala a aprobación: no cuenta en el flujo hasta que JPA y SA la aprueben y se emita su OC.");
     expect(textoAvisoCaptura({ aviso: "sin_reparto", linea: 1, detalle: "DELTA no tiene reparto aprobado." })).toBe("Línea 2: DELTA no tiene reparto aprobado.");
     expect(textoAvisoCaptura({ aviso: "viaje_no_asignado", linea: null })).toContain("asígnalo desde el detalle");
     expect(lineaDelError({ error: "x", codigo: "gml_inactivo", detalle: { linea: 2 } })).toBe(2);
@@ -319,19 +319,31 @@ describe("avisos, errores y confirmar", () => {
 describe("render", () => {
   const acciones = { onEditarCabecera: noop, onAgregarLinea: noop, onEditarLinea: noop, onQuitarLinea: noop };
   const detalle = (compra: ReturnType<typeof borradorC12>, puedeEscribir: boolean) =>
-    html(createElement(DetalleCompra, { compra, puedeEscribir, captura: acciones, onConfirmarCompra: puedeEscribir ? noop : undefined, onConfirmarIngreso: noop, onQuitarIngreso: noop, onCancelar: noop }));
+    html(createElement(DetalleCompra, { compra, puedeEscribir, captura: acciones, onConfirmarCompra: puedeEscribir ? noop : undefined, onEtapa: noop, onConfirmarIngreso: noop, onQuitarIngreso: noop, onCancelar: noop }));
 
-  it("planner en un borrador: «Confirmar compra», «Editar cabecera», «+ Agregar línea», «Editar» y «Quitar»", () => {
-    const h = detalle(borradorC12(), true);
-    for (const t of ["Confirmar compra", "Editar cabecera", "+ Agregar línea", "Editar", "Quitar", "Borrador: no cuenta en el flujo hasta que lo confirmes."]) expect(h, t).toContain(t);
+  it("planner en Negociación (08h): «Enviar a aprobación», «Editar cabecera», «+ Agregar línea», «Editar» y «Quitar»; ya no «Confirmar compra»", () => {
+    const h = detalle(borradorC12({ confirmar: false, emitir_oc: false, proponer: true, desestimar: true, mover_llegada: true }), true);
+    for (const t of ["Enviar a aprobación", "Desestimar", "Mover llegada esperada…", "Editar cabecera", "+ Agregar línea", "Editar", "Quitar", "Negociación: no cuenta en el flujo. Cuando esté lista, envíala a aprobación."]) expect(h, t).toContain(t);
+    expect(h).not.toContain("Confirmar compra");
+    expect(h).not.toContain("Emitir OC");
   });
 
-  it("comprador en su borrador: edita, sin «Confirmar»: «Pide al planner que la confirme»", () => {
-    const h = detalle(borradorC12({ confirmar: false }), false);
+  it("en Aprobación SA el gestor ve «Emitir OC» (con `confirmar` como alias en la ventana de despliegue)", () => {
+    const sa = { ...borradorC12({ editar: false, confirmar: true }), etapa: "aprobacion_sa" as const };
+    expect(detalle(sa, true)).toContain("Emitir OC");
+    // Sin `puedeEscribir` (o sin `onConfirmarCompra`), no.
+    expect(detalle(sa, false)).not.toContain("Emitir OC");
+    // `confirmar` en una compra que todavía está en Negociación no ofrece «Emitir OC».
+    expect(detalle(borradorC12({ confirmar: true }), true)).not.toContain("Emitir OC");
+  });
+
+  it("comprador en un borrador ajeno: edita, sin enviar a aprobación: dice quién la envía", () => {
+    const h = detalle(borradorC12({ confirmar: false, proponer: false }), false);
     expect(h).toContain("Editar cabecera");
     expect(h).toContain("+ Agregar línea");
     expect(h).not.toContain("Confirmar compra");
-    expect(h).toContain("Pide al planner que la confirme");
+    expect(h).not.toContain("Enviar a aprobación");
+    expect(h).toContain("La envía a aprobación quien la creó, el gerente de compras, el planner o el administrador.");
   });
 
   it("comprador en el borrador de otro o en una confirmada, y cualquiera en una cancelada: nada nuevo", () => {
@@ -350,16 +362,16 @@ describe("render", () => {
     expect(h).toMatch(/<button[^>]*disabled=""[^>]*title="Tiene ingresos registrados: no se puede quitar\."[^>]*>Quitar<\/button>/);
   });
 
-  it("Nueva compra: cabecera, líneas vacías con «+ Agregar línea», total y «Guardar borrador»", () => {
+  it("Nueva compra: cabecera con «Llegada esperada», líneas vacías con «+ Agregar línea», total y «Guardar compra»", () => {
     const h = html(createElement(NuevaCompra, { catalogo: cat, proveedores: [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", moneda: "USD" }], viajes: [{ id: "v-1", codigo: "261101", nombre: "Feria Sur", estado: "abierto", fecha_inicio: "2026-11-01" }], viajeInicial: "v-1", hoy: "2026-12-04", onCreada: noop, onSalir: noop }));
-    for (const t of ["Nueva compra", "← Volver a Compras", "Proveedor*", "Fecha de compra*", "Moneda*", "OC", "Referencia", "Viaje", "Sin viaje", "261101 · Feria Sur", "Todavía no hay líneas", "+ Agregar línea", "Total:", "0 u", "Guardar borrador", 'value="2026-12-04"'])
+    for (const t of ["Nueva compra", "← Volver a Compras", "Proveedor*", "Fecha de compra*", "Moneda*", "OC", "Referencia", "Viaje", "Sin viaje", "261101 · Feria Sur", "Todavía no hay líneas", "+ Agregar línea", "Total:", "0 u", "Guardar compra", "Llegada esperada (todas las líneas)", 'value="2026-12-04"'])
       expect(h, t).toContain(t);
   });
 
-  it("formulario de línea: tipo, cascada, marca o agrupación, tallas, mes de llegada y «Partir en varias entregas»; descripción y modelo solo si es nueva", () => {
+  it("formulario de línea: tipo, cascada, marca o agrupación, tallas, llegada esperada y «Partir en varias entregas»; descripción y modelo solo si es nueva", () => {
     const props = { valor: lineaAlfa(), onCambiar: noop, catalogo: cat, moneda: "PEN" as const, fechaCompra: "2026-10-14", errores: {} };
     const h = html(createElement(FormularioLinea, { ...props, nueva: true }));
-    for (const t of ["Específica", "Lote al barrer de una marca", "Género*", "Mundo*", "Línea*", "Marca o agrupación*", "Agrupación de marcas", "Centrales", "Extremas", "Ambas", "Unidades*", "Costo unitario (S/)", "Mes de llegada*", "nov-2026", "Partir en varias entregas", "Destino", "Intercompany directo", "Descripción", "Modelo", "Guarda la compra para agregar fotos."])
+    for (const t of ["Específica", "Lote al barrer de una marca", "Género*", "Mundo*", "Línea*", "Marca o agrupación*", "Agrupación de marcas", "Centrales", "Extremas", "Ambas", "Unidades*", "Costo unitario (S/)", "Llegada esperada*", "nov-2026", "Partir en varias entregas", "Destino", "Intercompany directo", "Descripción", "Modelo", "Guarda la compra para agregar fotos."])
       expect(h, t).toContain(t);
     expect(h).toContain('inputMode="numeric"');
     expect(h).toContain('inputMode="decimal"');
@@ -382,7 +394,7 @@ describe("render", () => {
     const b = borradorDeLinea(c12ConEmbarque().lineas[0], cat.nodos);
     if (!b) throw new Error("la línea se edita");
     const h = html(createElement(FormularioLinea, { valor: { ...b, entregas: [...b.entregas, { mes: "2026-12", unidades: "", asignadas: 0, embarques: [] }] }, onCambiar: noop, catalogo: cat, moneda: "PEN", fechaCompra: "2026-10-14", nueva: false, limites: { recibidas: 200, saldoCerrado: false }, errores: {} }));
-    for (const t of ["Entregas", "Asignadas 500 de 500", "Embarque 261101", "300 u en embarque: el mes no cambia y no puede bajar de eso. Para moverla, usa el embarque.", "+ Entrega", "200 u ya recibidas: no puede quedar por debajo."]) expect(h, t).toContain(t);
+    for (const t of ["Llegada esperada por entrega", "Asignadas 500 de 500", "Embarque 261101", "300 u en embarque: el mes no cambia y no puede bajar de eso. Para moverla, usa el embarque.", "+ Entrega", "200 u ya recibidas: no puede quedar por debajo."]) expect(h, t).toContain(t);
     expect(h).not.toContain("Una sola entrega");
   });
 

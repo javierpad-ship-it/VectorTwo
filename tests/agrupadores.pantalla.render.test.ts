@@ -285,7 +285,7 @@ describe("sin agrupador", () => {
   it("las tablas: entregas por mes con lo que queda sin asignar, y compras con su origen", () => {
     const d = sinAgrupadorApi();
     const e = html(createElement(TablaEntregasSinEmbarque, { entregas: d.entregas, seleccion: new Set<string>(), onAlternar: noop }));
-    for (const t of ["C-000102", "Proveedor Norte", "HOMBRE · CASUAL · POLO · ALFA", "nov-26", "Confirmada", "Sin asignar"]) expect(e, t).toContain(t);
+    for (const t of ["C-000102", "Proveedor Norte", "HOMBRE · CASUAL · POLO · ALFA", "nov-26", "OC emitida", "Compra en", "Sin asignar"]) expect(e, t).toContain(t);
     const c = html(createElement(TablaCompras, { compras: d.compras_sin_viaje, seleccion: new Set([COMPRA_AGR.c102]), onAlternar: noop, conOrigen: true }));
     for (const t of ["C-000102", "Origen", "Sin embarque", "checked"]) expect(c, t).toContain(t);
   });

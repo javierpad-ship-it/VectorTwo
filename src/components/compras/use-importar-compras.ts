@@ -61,11 +61,14 @@ export function textoErrorImportar(e: unknown): string {
 export function useImportarCompras({
   campos,
   cargaInicial,
+  motivo = "",
   confirmarAplicar,
   alAplicar,
 }: {
   campos: CampoImportador<CampoCompra>[];
   cargaInicial: boolean;
+  /** 08h (decisión 293, R-26): por qué se cargan compras sin JPA ni SA. Obligatorio (1 a 300) con la carga inicial; sin ella no viaja. */
+  motivo?: string;
   confirmarAplicar: (nombreArchivo: string, reporte: ReporteImportacionComprasApi) => string;
   /** Se llama cuando la API terminó de aplicar (con o sin compras sin aplicar): la pantalla relee su lista. */
   alAplicar?: () => void;
@@ -126,6 +129,11 @@ export function useImportarCompras({
 
   async function enviar(modo: ModoImportacion) {
     if (!archivo || !completo) return;
+    const motivoCarga = motivo.trim();
+    if (cargaInicial && motivoCarga === "") {
+      setError("Escribe el motivo de la carga inicial: estas compras entran como OC emitida sin pasar por JPA ni SA.");
+      return;
+    }
     if (modo === "aplicar") {
       if (!previaVigente) return;
       if (!(await confirmar({ titulo: "Aplicar la importación", mensaje: confirmarAplicar(archivo.nombre, previaVigente.reporte), confirmar: "Aplicar", peligro: false }))) return;
@@ -133,7 +141,13 @@ export function useImportarCompras({
     setEnviando(modo);
     setError(null);
     try {
-      const reporte = await importarCompras({ modo, carga_inicial: cargaInicial, filas: filasMapeadas(archivo, mapeo, campos), archivo_nombre: archivo.nombre.slice(0, 120) });
+      const reporte = await importarCompras({
+        modo,
+        carga_inicial: cargaInicial,
+        filas: filasMapeadas(archivo, mapeo, campos),
+        archivo_nombre: archivo.nombre.slice(0, 120),
+        ...(cargaInicial ? { motivo: motivoCarga } : {}),
+      });
       if (modo === "previsualizar") {
         setPrevia({ firma: firmaActual, reporte });
         setFinal(null);

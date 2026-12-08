@@ -4,7 +4,18 @@ import type { ErrorAccion } from "@/app/(app)/planificacion/proyeccion/use-proye
 import { Alert } from "@/components/ui/alert";
 
 /** Códigos que significan «lo que ves ya no es lo que hay»: el aviso ofrece «Recargar» (R4, ficha 08g §4.2). */
-export const CODIGOS_CAPTURA_QUE_RELEEN: ReadonlySet<string> = new Set(["compra_cambio", "linea_inactiva", "no_pertenece", "no_editable", "ya_confirmada"]);
+export const CODIGOS_CAPTURA_QUE_RELEEN: ReadonlySet<string> = new Set([
+  "compra_cambio",
+  "linea_inactiva",
+  "no_pertenece",
+  "no_editable",
+  "ya_confirmada",
+  // 08h: la compra ya no está en la etapa que se veía (otra persona la movió).
+  "transicion_invalida",
+  "en_aprobacion",
+  "sin_aprobacion",
+  "usar_desestimar",
+]);
 
 /**
  * El error de una escritura de la captura: el texto de la API tal cual (`error`) y, si otra persona cambió la compra mientras editabas

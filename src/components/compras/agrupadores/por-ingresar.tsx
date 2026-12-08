@@ -15,7 +15,7 @@ export function PorIngresar({ embarque }: { embarque: EmbarqueDetalleApi }) {
   return (
     <Card
       titulo="Por ingresar"
-      descripcion="Lo que falta entrar al stock según «Por recibir», por paquete y por OC. Los borradores no cuentan."
+      descripcion="Lo que falta entrar al stock según «Por recibir», por paquete y por OC. Solo cuentan las compras con OC emitida."
     >
       <div className="space-y-4">
         <EstadoTarjetaBadge ingreso={embarque.ingreso} />

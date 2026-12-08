@@ -167,15 +167,16 @@ describe("R-7: menú del gerente", () => {
   const titulos = (rol: Rol) => seccionesVisibles(rol).map((s) => s.title);
   const enlaces = (rol: Rol, titulo: string) => seccionesVisibles(rol).find((s) => s.title === titulo)?.links.map((l) => l.href) ?? [];
 
-  it("General, Compras, las tres de Planificación, Maestros completos y Administración solo con Usuarios", () => {
+  it("General, Compras, las tres de Planificación, Maestros completos y Administración con Usuarios y Aprobadores de compras (08h)", () => {
     expect(titulos("gerente_compras")).toEqual(titulos("admin"));
     const maestrosAdmin = NAV_SECTIONS.find((s) => s.title === "Maestros")?.links.map((l) => l.href);
     expect(enlaces("gerente_compras", "Maestros")).toEqual(maestrosAdmin);
-    expect(enlaces("gerente_compras", "Administración")).toEqual(["/usuarios"]);
+    expect(enlaces("gerente_compras", "Administración")).toEqual(["/usuarios", "/administracion/aprobadores"]);
   });
 
   it("/usuarios sí, Motor de IA y Migración del prototipo no (ni por URL)", () => {
     expect(puedeVerRuta("gerente_compras", "/usuarios")).toBe(true);
+    expect(puedeVerRuta("gerente_compras", "/administracion/aprobadores")).toBe(true);
     expect(puedeVerRuta("gerente_compras", "/administracion/ia")).toBe(false);
     expect(puedeVerRuta("gerente_compras", "/administracion/ia/evaluaciones")).toBe(false);
     expect(puedeVerRuta("gerente_compras", "/administracion/mesa-importar")).toBe(false);
@@ -184,8 +185,10 @@ describe("R-7: menú del gerente", () => {
     expect(puedeVerRuta("gerente_compras", "/maestros/intercompany")).toBe(true);
   });
 
-  it("los demás roles ven exactamente lo de antes", () => {
-    expect(enlaces("admin", "Administración")).toEqual(["/usuarios", "/administracion/ia", "/administracion/mesa-importar"]);
+  it("los demás roles ven lo de antes (más Aprobadores de compras para el admin, 08h)", () => {
+    expect(enlaces("admin", "Administración")).toEqual(["/usuarios", "/administracion/aprobadores", "/administracion/ia", "/administracion/mesa-importar"]);
+    expect(puedeVerRuta("planner", "/administracion/aprobadores")).toBe(false);
+    expect(puedeVerRuta("comprador", "/administracion/aprobadores")).toBe(false);
     expect(titulos("planner")).not.toContain("Administración");
     expect(titulos("comprador")).toEqual(["General", "Compras", "Maestros"]);
     expect(enlaces("comprador", "Maestros")).toEqual(["/maestros/arbol", "/maestros/responsables", "/maestros/precios-objetivo"]);

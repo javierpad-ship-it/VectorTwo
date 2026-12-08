@@ -1,4 +1,5 @@
 import { hojaLineaDeTiempo } from "@/lib/compras/agrupadores/excel";
+import { etiquetaEtapaExcel, fechaHoraLima, hojaEtapas } from "@/lib/compras/excel-etapas";
 import type { CompraApi } from "@/lib/compras/tipos-api";
 import type { Hoja } from "@/lib/proyeccion/excel";
 import { ETIQUETA_SENAL, senalDeCaracter, type ConciliacionApi, type FlujoApi, type FiltrosFlujo } from "./tipos-api";
@@ -9,7 +10,7 @@ import { ETIQUETA_SENAL, senalDeCaracter, type ConciliacionApi, type FlujoApi, t
  * van como las muestra la pantalla (unidades enteras, IMI con un decimal; los porcentajes en puntos 0–100).
  *
  * Hojas del flujo: `FLUJO`, `SALDO`, `CONCILIACION`, `PARAMETROS` (y `FILTROS`); hojas de compras: `COMPRAS`, `ENTREGAS`,
- * `POR_PROVEEDOR`, `COSTO`.
+ * `POR_PROVEEDOR`, `COSTO`, `ETAPAS` (08h, de `lib/compras/excel-etapas.ts`) y `LINEA_DE_TIEMPO` (de `lib/compras/agrupadores/excel.ts`).
  */
 
 export type { Hoja };
@@ -227,10 +228,32 @@ const ruta = (l: CompraApi["lineas"][number]) => l.ruta ?? (l.tipo === "barrer_m
 const marcaOAgrupacion = (l: CompraApi["lineas"][number]) => l.marca ?? l.agrupacion_marca ?? null;
 const sinCancelar = (c: CompraApi) => c.estado !== "cancelada";
 
-/** Hoja `COMPRAS`: una fila por compra, con sus totales y quién la creó y la modificó. */
+/** Hoja `COMPRAS`: una fila por compra, con sus totales, su etapa (08h) y quién la creó y la modificó. */
 export function hojaCompras(compras: readonly CompraApi[]): Hoja {
   const hoja: Hoja = [
-    ["NÚMERO", "OC", "FECHA", "PROVEEDOR", "ORIGEN", "ESTADO", "SALDO CERRADO", "REFERENCIA", "MONEDA", "LÍNEAS", "UNIDADES", "COSTO", "RECIBIDAS", "PRIMERA ENTREGA", "ÚLTIMA ENTREGA", "CREADA POR", "ÚLTIMO CAMBIO", "AVISOS"],
+    [
+      "NÚMERO",
+      "OC",
+      "FECHA",
+      "PROVEEDOR",
+      "ORIGEN",
+      "ESTADO",
+      "ETAPA",
+      "ETAPA DESDE",
+      "SIN APROBACIÓN",
+      "SALDO CERRADO",
+      "REFERENCIA",
+      "MONEDA",
+      "LÍNEAS",
+      "UNIDADES",
+      "COSTO",
+      "RECIBIDAS",
+      "PRIMERA ENTREGA",
+      "ÚLTIMA ENTREGA",
+      "CREADA POR",
+      "ÚLTIMO CAMBIO",
+      "AVISOS",
+    ],
   ];
   for (const c of compras) {
     hoja.push([
@@ -240,6 +263,9 @@ export function hojaCompras(compras: readonly CompraApi[]): Hoja {
       c.proveedor.nombre,
       c.origen,
       c.estado,
+      etiquetaEtapaExcel(c),
+      c.etapa_desde ? fechaHoraLima(c.etapa_desde) : null,
+      si(c.sin_aprobacion === true),
       si(c.saldo_cerrado),
       c.referencia,
       c.moneda,
@@ -257,9 +283,9 @@ export function hojaCompras(compras: readonly CompraApi[]): Hoja {
   return hoja;
 }
 
-/** Hoja `ENTREGAS`: una fila por entrega, con lo asignado por FIFO, lo cancelado y lo pendiente. */
+/** Hoja `ENTREGAS`: una fila por entrega (su mes es la llegada esperada, 08h §2.9), con lo asignado por FIFO, lo cancelado y lo pendiente. */
 export function hojaEntregas(compras: readonly CompraApi[]): Hoja {
-  const hoja: Hoja = [["NÚMERO", "PROVEEDOR", "LÍNEA", "TIPO", "RUTA", "MARCA / AGRUPACIÓN", "TALLAS", "PERIODO", "UNIDADES", "RECIBIDAS", "CANCELADAS", "PENDIENTE", "VENCIDA", "ESTADO"]];
+  const hoja: Hoja = [["NÚMERO", "PROVEEDOR", "LÍNEA", "TIPO", "RUTA", "MARCA / AGRUPACIÓN", "TALLAS", "LLEGADA ESPERADA", "UNIDADES", "RECIBIDAS", "CANCELADAS", "PENDIENTE", "VENCIDA", "ESTADO"]];
   for (const c of compras) {
     c.lineas.forEach((l, i) => {
       for (const e of l.entregas) {
@@ -312,10 +338,11 @@ export function hojaLineaDeTiempoCompras(compras: readonly CompraApi[]): Hoja {
 }
 
 /** Las hojas de compras. */
-export function hojasCompras(compras: readonly CompraApi[]): { COMPRAS: Hoja; ENTREGAS: Hoja; POR_PROVEEDOR: Hoja; COSTO: Hoja; LINEA_DE_TIEMPO: Hoja } {
+export function hojasCompras(compras: readonly CompraApi[]): { COMPRAS: Hoja; ENTREGAS: Hoja; ETAPAS: Hoja; POR_PROVEEDOR: Hoja; COSTO: Hoja; LINEA_DE_TIEMPO: Hoja } {
   return {
     COMPRAS: hojaCompras(compras),
     ENTREGAS: hojaEntregas(compras),
+    ETAPAS: hojaEtapas(compras),
     POR_PROVEEDOR: hojaPorProveedor(compras),
     COSTO: hojaCosto(compras),
     LINEA_DE_TIEMPO: hojaLineaDeTiempoCompras(compras),

@@ -10,6 +10,8 @@ import type { ProveedorListadoApi } from "@/lib/proveedores/tipos-api";
 import type { TiendaFila } from "@/lib/tiendas/tipos-api";
 import type { ConfirmarCuerpo, CrearCompraCuerpo, EditarCompraCuerpo, GuardarLineaCuerpo } from "./esquemas";
 import type {
+  AprobadoresApi,
+  CambiarEtapaCuerpo,
   CancelarCuerpo,
   CompraApi,
   EditarOcCuerpo,
@@ -23,6 +25,7 @@ import type {
   RespuestaEdicionApi,
   RespuestaEditarOcApi,
   ReporteImportacionComprasApi,
+  ResumenAprobacionesApi,
   VistaPreviaConfirmarApi,
 } from "./tipos-api";
 
@@ -57,6 +60,8 @@ export type FiltrosCompras = {
   viaje_id?: string;
   /** Ficha 08b: compras con alguna entrega asignada a ese embarque. */
   embarque_id?: string;
+  /** 08h: trae el historial de etapas de cada compra (la hoja `ETAPAS` del Excel); sin él, `etapas` va vacío. */
+  con_etapas?: boolean;
 };
 
 export function urlCompras(f: FiltrosCompras = {}): string {
@@ -118,7 +123,7 @@ export const editarOc = (compraId: string, cuerpo: EditarOcCuerpo) => api.put<Re
 export const leerHistorial = (compraId: string) => api.get<EventoCompraApi[]>(`${urlCompra(compraId)}/historial`);
 
 /** `POST /api/compras/importar` (`archivo_nombre` da el motivo «Importado de <archivo>» al cambio de OC, 08b-1b §3.7): en `0.13.0` solo con `carga_inicial` (sin ella, `400 carga_inicial_requerida`). */
-export const importarCompras = (cuerpo: { modo: "previsualizar" | "aplicar"; carga_inicial: boolean; filas: Record<string, string>[]; archivo_nombre?: string }) =>
+export const importarCompras = (cuerpo: { modo: "previsualizar" | "aplicar"; carga_inicial: boolean; filas: Record<string, string>[]; archivo_nombre?: string; motivo?: string }) =>
   api.post<ReporteImportacionComprasApi>(URL_IMPORTAR_COMPRAS, cuerpo);
 
 // ─── Captura manual, edición y confirmación (ficha 08g, `0.13.1`) ───
@@ -190,4 +195,28 @@ export function useVistaPreviaConfirmar(compraId: string, revision: number) {
   }, [pedir]);
   const vigente = estado?.clave === clave ? estado : null;
   return { datos: vigente?.datos ?? null, error: vigente?.error ?? null, cargando: vigente === null, recargar: pedir };
+}
+
+// ─── Etapas de una compra (ficha 08h §3.2) ───
+
+export const URL_APROBADORES = "/api/compras/aprobadores";
+export const URL_RESUMEN_APROBACIONES = "/api/compras/aprobaciones/resumen";
+
+/**
+ * Enviar a aprobación, aprobar (JPA o SA, también en sustitución), devolver a negociación o desestimar (`POST /api/compras/[id]/etapa`). La
+ * API decide el permiso fino y responde la compra releída; emitir la OC es `confirmarCompra`.
+ */
+export const cambiarEtapa = (compraId: string, cuerpo: CambiarEtapaCuerpo) => api.post<CompraApi>(`${urlCompra(compraId)}/etapa`, cuerpo);
+
+/** Quién aprueba como JPA y como SA (`GET /api/compras/aprobadores`, todos los roles); `candidatos` solo le llega al admin. */
+export function useAprobadores(activo = true) {
+  return useLectura<AprobadoresApi>(activo ? URL_APROBADORES : null);
+}
+
+/** Reemplaza los aprobadores de un paso (`PUT /api/compras/aprobadores`, solo admin). */
+export const guardarAprobadores = (cuerpo: { paso: "jpa" | "sa"; perfil_ids: string[] }) => api.put<AprobadoresApi>(URL_APROBADORES, cuerpo);
+
+/** Las compras que esperan mi aprobación y las que esperan su OC (`GET /api/compras/aprobaciones/resumen`, R-18). */
+export function useResumenAprobaciones(activo = true) {
+  return useLectura<ResumenAprobacionesApi>(activo ? URL_RESUMEN_APROBACIONES : null);
 }

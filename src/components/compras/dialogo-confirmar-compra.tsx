@@ -3,16 +3,21 @@
 import { useState, type ReactNode } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Field, Textarea } from "@/components/ui/form";
+import { Field, Input, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
-import { MAX_JUSTIFICACION_EXCESO } from "@/lib/compras/tipos";
+import { MAX_JUSTIFICACION_EXCESO, MAX_NUMERO_OC } from "@/lib/compras/tipos";
 import type { CompraApi, VistaPreviaConfirmarApi } from "@/lib/compras/tipos-api";
 import { confirmarCompra, useAccion, useVistaPreviaConfirmar } from "@/lib/compras/use-compras";
 import { AlertaErrorCompra } from "./alerta-error-compra";
 import { estadoConfirmar, textoAvisoCaptura, textoEntraAlFlujo, textoExcesoFila, textoRepartoActualizado, textoSinReparto } from "./vista-captura";
+import { errorOcEmitir, ocParaEmitir } from "./vista-oc";
 
 /**
- * «Confirmar compra» (ficha 08g §4.2; solo admin y planner): al abrir pide la vista previa (`?previsualizar=1`, no escribe) y muestra cuánto
+ * «Emitir OC» (ficha 08h §4.2, decisión 287: es el «Confirmar compra» de 08g, con la misma ruta; admin, planner y gerente de compras, sobre
+ * una compra en «Aprobación SA»). Suma el campo **Número de OC**, prellenado si ya existe y obligatorio si falta (R-14): si cambia, la API lo
+ * guarda antes de emitir (`409 oc_repetida` si ya lo usa otra compra del proveedor). Si la vista previa dice `sin_aprobacion`, no deja emitir.
+ *
+ * De 08g: al abrir pide la vista previa (`?previsualizar=1`, no escribe) y muestra cuánto
  * entra al flujo, el exceso por fila y mes (con él, **Justificación*** de 1 a 300: sin ella no se habilita confirmar; decisión 26), si no se
  * pudo evaluar el exceso (se confirma igual), los lotes sin reparto aprobado (botón deshabilitado) y los repartos que cambian de versión. El
  * servidor vuelve a calcular todo al confirmar: si entretanto aparece exceso (`409 exceso_sin_justificar`), la vista se actualiza con lo que
@@ -32,13 +37,20 @@ export function DialogoConfirmarCompra({
   const previa = useVistaPreviaConfirmar(compra.id, compra.revision);
   const accion = useAccion();
   const [justificacion, setJustificacion] = useState("");
+  const [oc, setOc] = useState(compra.numero_oc ?? "");
+  const [intento, setIntento] = useState(false);
   const vista = vistaConRechazo(previa.datos, accion.error?.codigo ?? null, accion.error?.detalle ?? null);
   const estado = estadoConfirmar(vista, justificacion);
+  const errorOc = errorOcEmitir(oc);
+  const sinAprobacion = vista?.sin_aprobacion === true;
+  const habilitado = estado.habilitado && errorOc === null && !sinAprobacion;
 
   async function confirmar() {
-    if (!estado.habilitado || accion.ocupado) return;
+    setIntento(true);
+    if (!habilitado || accion.ocupado) return;
     const t = justificacion.trim();
-    const r = await accion.ejecutar(() => confirmarCompra(compra.id, { revision: compra.revision, ...(t !== "" ? { justificacion_exceso: t } : {}) }));
+    const numero = ocParaEmitir(compra.numero_oc, oc);
+    const r = await accion.ejecutar(() => confirmarCompra(compra.id, { revision: compra.revision, ...(t !== "" ? { justificacion_exceso: t } : {}), ...(numero !== null ? { numero_oc: numero } : {}) }));
     if (r.ok) await onConfirmada(r.valor);
   }
 
@@ -49,7 +61,7 @@ export function DialogoConfirmarCompra({
 
   return (
     <Modal
-      titulo={`Confirmar ${compra.numero}`}
+      titulo={`Emitir la OC de ${compra.numero}`}
       onCerrar={onCerrar}
       cerrable={!accion.ocupado}
       ancho="max-w-2xl"
@@ -58,13 +70,21 @@ export function DialogoConfirmarCompra({
           <Button variante="secundario" className="h-11! sm:h-10!" onClick={onCerrar} disabled={accion.ocupado}>
             Cancelar
           </Button>
-          <Button className="h-11! sm:h-10!" onClick={() => void confirmar()} disabled={accion.ocupado || !estado.habilitado}>
-            {accion.ocupado ? "Confirmando…" : "Confirmar compra"}
+          <Button className="h-11! sm:h-10!" onClick={() => void confirmar()} disabled={accion.ocupado || !estado.habilitado || sinAprobacion}>
+            {accion.ocupado ? "Emitiendo…" : "Emitir OC"}
           </Button>
         </>
       }
     >
       <CuerpoConfirmar compra={compra} vista={vista} cargando={previa.cargando}>
+        {sinAprobacion && <Alert>La compra todavía no tiene la aprobación de SA: la OC se emite solo desde «Aprobación SA». Recarga para ver su etapa.</Alert>}
+        <Field
+          label="Número de OC*"
+          hint={compra.numero_oc ? "La OC registrada; si la cambias, se guarda al emitir y queda en el historial." : "Obligatorio para emitir la OC."}
+          error={intento || (oc !== "" && errorOc !== null) ? (errorOc ?? undefined) : undefined}
+        >
+          <Input value={oc} maxLength={MAX_NUMERO_OC} autoComplete="off" onChange={(e) => setOc(e.target.value)} aria-required />
+        </Field>
         {previa.error && <AlertaErrorCompra error={previa.error} onRecargar={recargar} />}
         {previa.error && previa.error.codigo === null && (
           <Button variante="secundario" tamano="sm" onClick={() => void previa.recargar()}>

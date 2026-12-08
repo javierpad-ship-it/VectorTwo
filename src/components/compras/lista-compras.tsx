@@ -6,9 +6,9 @@ import { fechaHora, unidades } from "./formato";
 import { textoOc } from "./vista-oc";
 import { textoProximoHito } from "./vista-linea-tiempo";
 import { hrefEmbarque, hrefViaje, embarquesDeCompra, textoSinEmbarque, textoViajeCompra, unidadesSinEmbarque } from "./vista-agrupadores-compras";
+import { AYUDA_SIN_APROBACION, rotuloCompra, textoDiasEnEtapa } from "./vista-etapas";
 import {
   COLUMNAS_OCULTAS_COMPRAS,
-  estadoCompra,
   ETIQUETA_CORTA_AVISO_LINEA,
   TEXTO_AVISO_LINEA,
   textoCosto,
@@ -92,9 +92,24 @@ export function ListaCompras({
       clave: "estado",
       titulo: "Estado",
       ordenable: true,
+      className: "min-w-32",
+      // 08h (§4.1): un solo rótulo con etapa y estado, el sello «Sin aprobación» y, antes de la OC, cuánto lleva en la etapa. Siempre texto.
       render: (c) => {
-        const e = estadoCompra(c);
-        return <Badge tono={e.tono}>{e.texto}</Badge>;
+        const e = rotuloCompra(c);
+        const dias = textoDiasEnEtapa(c, hoy);
+        return (
+          <div className="space-y-0.5">
+            <p className="flex flex-wrap items-center gap-1">
+              <Badge tono={e.tono}>{e.texto}</Badge>
+              {c.sin_aprobacion && (
+                <span title={AYUDA_SIN_APROBACION}>
+                  <Badge tono="aviso">Sin aprobación</Badge>
+                </span>
+              )}
+            </p>
+            {dias && <p className="whitespace-nowrap text-xs text-tinta-suave">{dias}</p>}
+          </div>
+        );
       },
     },
     {

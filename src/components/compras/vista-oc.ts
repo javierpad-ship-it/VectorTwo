@@ -84,3 +84,19 @@ export function textoErrorOc(codigo: string | null, mensajeApi: string): string 
   if (codigo === "motivo_requerido") return "Escribe el motivo para cambiar o quitar la OC que ya tenía esta compra.";
   return mensajeApi;
 }
+
+/**
+ * 08h (R-14): el número de OC del diálogo «Emitir OC». Obligatorio y con el formato de siempre; `null` si está bien. Lo vuelve a validar la API
+ * (`400 oc_requerida`, `409 oc_repetida` si otra compra del proveedor ya la usa).
+ */
+export function errorOcEmitir(valor: string): string | null {
+  const oc = normalizarOc(valor);
+  if (oc === null) return "Escribe el número de OC para emitirla.";
+  return PATRON_NUMERO_OC.test(oc) ? null : MENSAJE_OC_INVALIDA;
+}
+
+/** La OC que viaja al emitir: solo si cambia respecto de la registrada (si no, la API usa la guardada). */
+export function ocParaEmitir(registrada: string | null, valor: string): string | null {
+  const nueva = normalizarOc(valor);
+  return nueva !== null && nueva !== normalizarOc(registrada) ? nueva : null;
+}

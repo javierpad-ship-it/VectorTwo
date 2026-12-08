@@ -73,6 +73,16 @@ export function puedeGestionarUsuarios(rol: Rol): boolean {
   return esAdmin(rol);
 }
 
+/** Entra a Administración → Aprobadores de compras (08h §4.3): el admin la edita; el gerente de compras la ve en solo lectura. */
+export function puedeVerAprobadores(rol: Rol): boolean {
+  return rol === "admin" || rol === "gerente_compras";
+}
+
+/** Designa y quita aprobadores JPA y SA (`PUT /api/compras/aprobadores`, `requireAdmin`): solo el admin. */
+export function puedeDesignarAprobadores(rol: Rol): boolean {
+  return esAdmin(rol);
+}
+
 /** Roles que pueden ser responsables de combinaciones género × mundo (M1b). */
 export type RolResponsableGm = Extract<Rol, "comprador" | "gerente_compras">;
 

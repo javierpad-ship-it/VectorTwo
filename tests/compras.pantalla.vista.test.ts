@@ -33,7 +33,6 @@ import {
 } from "../src/components/compras/vista-flujo";
 import {
   consultaCompras,
-  estadoCompra,
   fechaPorDefectoIngreso,
   filtrarCompras,
   filtrosCompras,
@@ -48,6 +47,7 @@ import {
   unidadesConfirmables,
   unidadesPorConfirmar,
 } from "../src/components/compras/vista-compras";
+import { rotuloCompra } from "../src/components/compras/vista-etapas";
 import { urlCompra, urlCompras } from "../src/lib/compras/use-compras";
 import { urlConciliacion, urlFila, urlFlujo, urlHuecos } from "../src/lib/flujo/use-flujo";
 
@@ -328,12 +328,13 @@ describe("Flujo: totales por género, mundo y línea y Excel", () => {
 
 describe("Compras: parámetros, estado y valores por defecto de Confirmar ingreso", () => {
   it("la URL guarda la compra abierta, los filtros y el modo importar; el texto libre no viaja al servidor", () => {
-    const q = `compra=${UUID}&estado=confirmada&proveedor=${UUID2}&origen=carga_inicial&por_confirmar=1&q=norte&importar=1`;
+    const q = `compra=${UUID}&etapa=oc_emitida&grupo=recibidas&proveedor=${UUID2}&origen=carga_inicial&por_confirmar=1&q=norte&importar=1`;
     const p = leerParametrosCompras(lector(q));
-    expect(p).toEqual({ ...PARAMETROS_COMPRAS_VACIOS, compra: UUID, estados: ["confirmada"], proveedor: UUID2, origen: "carga_inicial", porConfirmar: true, q: "norte", importar: true });
+    expect(p).toEqual({ ...PARAMETROS_COMPRAS_VACIOS, compra: UUID, etapas: ["oc_emitida"], grupo: "recibidas", proveedor: UUID2, origen: "carga_inicial", porConfirmar: true, q: "norte", importar: true });
     expect(leerParametrosCompras(lector(consultaCompras(p)))).toEqual(p);
-    expect(filtrosCompras(p)).toEqual({ estado: "confirmada", proveedor_id: UUID2, origen: "carga_inicial", por_confirmar: true });
-    expect(leerParametrosCompras(lector("compra=x&estado=otro&origen=z"))).toMatchObject({ compra: null, estados: [], origen: null });
+    // 08h: la etapa y el chip se filtran en el navegador, como el texto libre.
+    expect(filtrosCompras(p)).toEqual({ proveedor_id: UUID2, origen: "carga_inicial", por_confirmar: true });
+    expect(leerParametrosCompras(lector("compra=x&estado=otro&origen=z"))).toMatchObject({ compra: null, etapas: [], grupo: null, origen: null });
   });
 
   it("mes de entrega, género, mundo, línea y marca viajan al servidor con los nombres de la API y vuelven de la URL", () => {
@@ -364,9 +365,9 @@ describe("Compras: parámetros, estado y valores por defecto de Confirmar ingres
     expect(filtrarCompras(todas, "zzz")).toHaveLength(0);
   });
 
-  it("el estado distingue el saldo cerrado y el total por confirmar cuenta solo compras confirmadas", () => {
-    expect(estadoCompra(compraApiC12SaldoCerrado())).toEqual({ texto: "Recibida · saldo cancelado (200 u)", tono: "exito" });
-    expect(estadoCompra(compraApiC12())).toEqual({ texto: "Confirmada", tono: "marca" });
+  it("el rótulo distingue el saldo cerrado y el total por confirmar cuenta solo compras con OC emitida", () => {
+    expect(rotuloCompra(compraApiC12SaldoCerrado())).toEqual({ codigo: "saldo_cerrado", texto: "Recibida · saldo cancelado (200 u)", tono: "exito" });
+    expect(rotuloCompra(compraApiC12())).toEqual({ codigo: "oc_emitida", texto: "OC emitida", tono: "marca" });
     expect(unidadesPorConfirmar(compraApiC09Vencida())).toBe(500);
     expect(unidadesPorConfirmar(compraApiC12())).toBe(0);
     expect(unidadesPorConfirmar({ ...compraApiC09Vencida(), estado: "cancelada" })).toBe(0);
