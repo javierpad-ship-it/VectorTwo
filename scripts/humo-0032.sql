@@ -867,16 +867,17 @@ insert into r (caso, ok) values
     and pg_temp.foto() = (select v from fotos where k = 'rev'));
 
 -- Estados: compra no asignable, saldo cerrado, embarque no editable, motivo requerido, salida > llegada nueva.
+-- (Desde la 0054 el trigger de etapas exige que estado y etapa coincidan: los cambios de estado escritos a mano llevan su etapa.)
 insert into fotos values ('est', pg_temp.foto());
 update compras set estado = 'cancelada', cancelada_at = now() where id = pg_temp.kk('cC');
 insert into res values
   ('cna', pg_temp.r_ap(pg_temp.pl('asignar', pg_temp.eb(array[pg_temp.kk('E1')]), pg_temp.cda(array[pg_temp.kk('E1')], array[pg_temp.kk('cC')]),
       jsonb_build_array(pg_temp.mv(null, pg_temp.eid(pg_temp.kk('l4'), '2026-11'), pg_temp.kk('l4'), pg_temp.kk('cC'), 10, '2026-11', pg_temp.kk('E1'), null))), 2));
-update compras set estado = 'recibida', cancelada_at = now() where id = pg_temp.kk('cC');
+update compras set estado = 'recibida', etapa = 'oc_emitida', cancelada_at = now() where id = pg_temp.kk('cC');
 insert into res values
   ('sc', pg_temp.r_ap(pg_temp.pl('asignar', pg_temp.eb(array[pg_temp.kk('E1')]), pg_temp.cda(array[pg_temp.kk('E1')], array[pg_temp.kk('cC')]),
       jsonb_build_array(pg_temp.mv(null, pg_temp.eid(pg_temp.kk('l4'), '2026-11'), pg_temp.kk('l4'), pg_temp.kk('cC'), 10, '2026-11', pg_temp.kk('E1'), null))), 2));
-update compras set estado = 'borrador', cancelada_at = null where id = pg_temp.kk('cC');
+update compras set estado = 'borrador', etapa = 'negociacion', cancelada_at = null where id = pg_temp.kk('cC');
 update compra_embarques set estado = 'cancelado' where id = pg_temp.kk('E4');
 insert into res values
   ('end1', pg_temp.r_ap(pg_temp.pl('asignar', pg_temp.eb(array[pg_temp.kk('E4')]), pg_temp.cda(array[pg_temp.kk('E4')], array[pg_temp.kk('cD')]),
@@ -1163,7 +1164,9 @@ insert into r (caso, ok) values
   ('como postgres (dueño): update, delete y truncate de compra_eventos tambien (el truncate es el trigger nuevo, M-3)',
     pg_temp.falla($t$update public.compra_eventos set resumen = 'x'$t$, '%inmutable%')
     and pg_temp.falla($t$delete from public.compra_eventos$t$, '%inmutable%')
-    and pg_temp.falla($t$truncate public.compra_eventos$t$, '%inmutable%'));
+    and pg_temp.falla($t$truncate public.compra_eventos cascade$t$, '%inmutable%'));
+-- (Desde la 0054 `compra_etapa_cambios` referencia `compra_eventos`: un `truncate` sin `cascade` lo frena antes la FK; con `cascade`
+-- lo frena el trigger de vaciado, el de compra_eventos o el de compra_etapa_cambios, ambos inmutables.)
 do $$
 declare
   v_ok boolean := false;

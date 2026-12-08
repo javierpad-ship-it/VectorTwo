@@ -1096,9 +1096,9 @@ insert into r (caso, ok) values
     pg_temp.good('oc_quitar') and (select numero_oc is null from compras where id = pg_temp.kk('cC'))
     and exists (select 1 from compra_eventos where compra_id = pg_temp.kk('cC') and accion = 'editar_oc' and resumen = 'OC: 7000 → —' and motivo = 'se anula la orden'
                   and antes = '{"numero_oc": "7000"}'::jsonb and despues = '{"numero_oc": null}'::jsonb)),
-  ('F30 (indice): como postgres, dos compras vivas de Norte con la misma OC chocan (23505); una cancelada con la misma OC no; el check de formato rechaza espacios al borde, vacio y mas de 40',
+  ('F30 (indice): como postgres, dos compras vivas de Norte con la misma OC chocan (23505); una cancelada con la misma OC no (de carga inicial: desde la 0054 solo ella nace no borrador); el check de formato rechaza espacios al borde, vacio y mas de 40',
     pg_temp.falla('insert into public.compras (proveedor_id, origen, estado, fecha_compra, numero_oc) select norte, ''comprador'', ''borrador'', current_date, ''4500012345'' from ctx', '23505')
-    and not pg_temp.falla('insert into public.compras (proveedor_id, origen, estado, fecha_compra, numero_oc, cancelada_at, motivo_cancelacion) select norte, ''comprador'', ''cancelada'', current_date, ''4500012345'', now(), ''humo'' from ctx')
+    and not pg_temp.falla('insert into public.compras (proveedor_id, origen, estado, fecha_compra, numero_oc, cancelada_at, motivo_cancelacion) select norte, ''carga_inicial'', ''cancelada'', current_date, ''4500012345'', now(), ''humo'' from ctx')
     and pg_temp.falla('update public.compras set numero_oc = '' X1'' where id = ''' || pg_temp.kk('cC') || '''', '23514')
     and pg_temp.falla('update public.compras set numero_oc = '''' where id = ''' || pg_temp.kk('cC') || '''', '23514')
     and pg_temp.falla('update public.compras set numero_oc = repeat(''9'', 41) where id = ''' || pg_temp.kk('cC') || '''', '23514'));

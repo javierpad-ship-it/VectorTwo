@@ -8,7 +8,7 @@ import { sembrarProyeccion, type Escenario } from "./fixture-proyeccion";
  * rechazan UPDATE, DELETE y TRUNCATE tambien para el dueño y para `service_role`. TRUNCATE no se puede probar dentro del mismo `insert
  * ... select`, pero si dentro de una transaccion con savepoint (aqui).
  *
- * Dos barreras: el PERMISO (desde la 0035 service_role solo tiene select e insert en las 8 tablas) y el TRIGGER (la unica que vale para
+ * Dos barreras: el PERMISO (desde la 0035 service_role solo tiene select e insert en las 8 tablas; la 0054 suma `compra_etapa_cambios`) y el TRIGGER (la unica que vale para
  * el dueño). La prueba comprueba las dos: como llegan hoy los roles y, devolviendole todos los privilegios a service_role dentro de
  * la transaccion, que el trigger solo basta.
  */
@@ -23,7 +23,11 @@ type Caso = {
 };
 
 const CASOS: Caso[] = [
-  { tabla: "compra_eventos", update: "update public.compra_eventos set resumen = 'x'", delete: "delete from public.compra_eventos", truncate: "truncate table public.compra_eventos" },
+  // Desde la 0054 `compra_etapa_cambios` referencia a `compra_eventos`: sin `cascade` Postgres frena el TRUNCATE por la FK (0A000) antes
+  // de llegar al trigger; con `cascade` lo que se prueba es el trigger (de las dos tablas, ambas inmutables).
+  { tabla: "compra_eventos", update: "update public.compra_eventos set resumen = 'x'", delete: "delete from public.compra_eventos", truncate: "truncate table public.compra_eventos cascade" },
+  // 0054 (08h): historial de etapas de una compra; la fila `importar` la deja el propio importador al crear la compra.
+  { tabla: "compra_etapa_cambios", update: "update public.compra_etapa_cambios set motivo = 'x'", delete: "delete from public.compra_etapa_cambios", truncate: "truncate table public.compra_etapa_cambios" },
   { tabla: "compra_agrupador_eventos", update: "update public.compra_agrupador_eventos set resumen = 'x'", delete: "delete from public.compra_agrupador_eventos", truncate: "truncate table public.compra_agrupador_eventos" },
   { tabla: "proyeccion_lotes", update: "update public.proyeccion_lotes set nota = 'x'", delete: "delete from public.proyeccion_lotes", truncate: "truncate table public.proyeccion_lotes cascade" },
   { tabla: "proyeccion_lote_filas", update: "update public.proyeccion_lote_filas set gm_clave = 'x'", delete: "delete from public.proyeccion_lote_filas", truncate: "truncate table public.proyeccion_lote_filas" },
@@ -120,6 +124,9 @@ describe.skipIf(!HAY_BASE)("inmutabilidad (Postgres real)", () => {
     await c.query("delete from auth.users where id = $1", [b.admin]);
     expect(await contar(c, "compra_eventos", "perfil_id = $1", [b.admin])).toBe(0);
     expect(await contar(c, "compra_eventos", "perfil_id is null")).toBeGreaterThanOrEqual(eventos);
+    // 0054: el historial de etapas igual (FK `on delete set null`; el nombre copiado se conserva).
+    expect(await contar(c, "compra_etapa_cambios", "perfil_id = $1", [b.admin])).toBe(0);
+    expect(await contar(c, "compra_etapa_cambios", "perfil_id is null and usuario_nombre = 'Admin'")).toBeGreaterThan(0);
   });
 
   it("modificar cualquier otra columna de un evento (resumen) sigue prohibido incluso poniendo perfil_id en NULL a la vez", async () => {

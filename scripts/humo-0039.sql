@@ -788,7 +788,9 @@ insert into r (caso, ok) values
     and pg_temp.nact(pg_temp.id(2001)) = 3);
 
 -- Compra cancelada: se siembra una foto en C3 (cuando estaba viva) y se cancela la compra.
-update public.compras set estado = 'confirmada', cancelada_at = null where id = pg_temp.id(1003);
+-- (Desde la 0054 el trigger de etapas exige estado y etapa coherentes: C3 nació cancelada, es decir desestimada; para «revivirla»
+-- a confirmada se le pone también la etapa oc_emitida, y al volver a cancelarla la conserva.)
+update public.compras set estado = 'confirmada', etapa = 'oc_emitida', cancelada_at = null where id = pg_temp.id(1003);
 insert into res values
   ('c3a', pg_temp.r_af(pg_temp.id(1003), pg_temp.id(2005), pg_temp.foto(3501), pg_temp.act(9003, 'comprador'))),
   ('c3b', pg_temp.r_af(pg_temp.id(1003), pg_temp.id(2005), pg_temp.foto(3502), pg_temp.act(9003, 'comprador')));
@@ -811,7 +813,7 @@ insert into r (caso, ok) values
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Origen: L5 (compra C3 cancelada, clave PA|H39-3|1) con la foto 3502 activa (la 3501 se quitó). Se le agrega una más, antigua, para
 -- ordenar: la 3502 es del instante anterior. Destino: L8 (compra C6 viva, misma clave y proveedor).
-update public.compras set estado = 'confirmada', cancelada_at = null where id = pg_temp.id(1003);
+update public.compras set estado = 'confirmada', etapa = 'oc_emitida', cancelada_at = null where id = pg_temp.id(1003);
 insert into res values ('o3', pg_temp.r_af(pg_temp.id(1003), pg_temp.id(2005), pg_temp.foto(3503), pg_temp.act(9003, 'comprador')));
 insert into res values ('o4', pg_temp.r_af(pg_temp.id(1003), pg_temp.id(2005), pg_temp.foto(3504), pg_temp.act(9003, 'comprador')));
 update public.compras set estado = 'cancelada', cancelada_at = now() where id = pg_temp.id(1003);
@@ -887,7 +889,7 @@ insert into r (caso, ok) values
     and jsonb_array_length(pg_temp.rk('t11') -> 'descartadas') = 2);
 
 -- Cupo parcial y max_fotos: un destino sin vinculos con 2 propias recibe solo 1; con 3 propias, max_fotos.
-update public.compras set estado = 'confirmada', cancelada_at = null where id = pg_temp.id(1003);
+update public.compras set estado = 'confirmada', etapa = 'oc_emitida', cancelada_at = null where id = pg_temp.id(1003);
 update public.compra_lineas set clave_importacion = 'PA|H39-3|1' where id = pg_temp.id(2009);
 update public.compras set estado = 'cancelada', cancelada_at = now() where id = pg_temp.id(1003);
 insert into res values

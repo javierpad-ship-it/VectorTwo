@@ -205,8 +205,9 @@ select pg_temp.id(v.n), c.p1, v.origen, v.estado, date '2026-09-10', v.ref, case
   from ctx c,
   (values (8001, 'carga_inicial', 'confirmada', 'R-CONF', pg_temp.id(1)), (8002, 'comprador', 'borrador', 'R-C1', pg_temp.id(3)),
           (8003, 'comprador', 'borrador', 'R-C2', pg_temp.id(4)), (8004, 'comprador', 'borrador', 'R-HUER', null::uuid),
-          (8005, 'comprador', 'borrador', 'R-PLAN', pg_temp.id(2)), (8006, 'comprador', 'cancelada', 'R-CANC', pg_temp.id(3)),
-          (8007, 'carga_inicial', 'recibida', 'R-SALDO', pg_temp.id(1)), (8008, 'comprador', 'cancelada', 'R-CANC2', pg_temp.id(3))) as v(n, origen, estado, ref, perfil);
+          (8005, 'comprador', 'borrador', 'R-PLAN', pg_temp.id(2)), (8006, 'carga_inicial', 'cancelada', 'R-CANC', pg_temp.id(3)),
+          (8007, 'carga_inicial', 'recibida', 'R-SALDO', pg_temp.id(1)), (8008, 'carga_inicial', 'cancelada', 'R-CANC2', pg_temp.id(3))) as v(n, origen, estado, ref, perfil);
+-- (Desde la 0054 una compra nueva nace en borrador salvo la carga inicial: las canceladas del fixture llevan origen carga_inicial.)
 insert into compra_lineas (id, compra_id, tipo, genero_mundo_linea_id, unidades, llegada_periodo, costo_unitario)
 select pg_temp.id(8100 + (n - 8000)), pg_temp.id(n), 'especifica', c.gml, 100, date '2026-11-01', 10 from ctx c, generate_series(8001, 8008) n;
 insert into compra_linea_entregas (linea_id, periodo, unidades, origen)
@@ -247,20 +248,21 @@ insert into res values ('ic_sin_perfil', pg_temp.r_ic(pg_temp.imp('R-C1', 'H34-0
 insert into fotos values ('f7', pg_temp.foto());
 
 insert into r (caso, ok) values
-  ('A1: comprador (restringido) + compra confirmada de carga inicial: ok = false, motivo compra_no_borrador, forma { ok, motivo }',
-    not pg_temp.good('ic_conf') and pg_temp.mot('ic_conf') = 'compra_no_borrador' and pg_temp.rk('ic_conf') = '{"ok": false, "motivo": "compra_no_borrador"}'::jsonb),
+  ('A1: comprador (restringido) + compra confirmada de carga inicial: ok = false; desde la 0054 el motivo es compra_con_oc (R-26 c de 08h, para todos los roles), forma { ok, motivo, compra }',
+    not pg_temp.good('ic_conf') and pg_temp.mot('ic_conf') = 'compra_con_oc'
+    and pg_temp.rk('ic_conf') = jsonb_build_object('ok', false, 'motivo', 'compra_con_oc', 'compra', (select numero from compras where id = pg_temp.kk('c1')))),
   ('A1: ... y no escribio nada (compras, lineas, entregas, eventos, proveedores, revisiones iguales)',
     (select v from fotos where k = 'f1') = (select v from fotos where k = 'f0')),
   ('A2: comprador + borrador de otro comprador: compra_no_borrador y nada escrito',
     pg_temp.mot('ic_ajeno') = 'compra_no_borrador' and (select v from fotos where k = 'f2') = (select v from fotos where k = 'f1')),
-  ('defensa en profundidad: comprador sin la clave restringido tambien recibe compra_no_borrador (rol del perfil) y nada escrito',
-    pg_temp.mot('ic_sin_clave') = 'compra_no_borrador' and (select v from fotos where k = 'f3') = (select v from fotos where k = 'f2')),
+  ('defensa en profundidad: comprador sin la clave restringido sobre la confirmada: compra_con_oc desde la 0054 y nada escrito',
+    pg_temp.mot('ic_sin_clave') = 'compra_con_oc' and (select v from fotos where k = 'f3') = (select v from fotos where k = 'f2')),
   ('comprador con restringido = false sigue restringido (la clave solo anade restriccion)',
     pg_temp.mot('ic_falso') = 'compra_no_borrador' and (select v from fotos where k = 'f4') = (select v from fotos where k = 'f3')),
   ('comprador + borrador sin dueño (perfil_id nulo): compra_no_borrador',
     pg_temp.mot('ic_huerfano') = 'compra_no_borrador' and (select v from fotos where k = 'f5') = (select v from fotos where k = 'f4')),
-  ('restringido = true con perfil admin tambien restringe: confirmada ajena rechazada',
-    pg_temp.mot('ic_admin_restr') = 'compra_no_borrador' and (select v from fotos where k = 'f6') = (select v from fotos where k = 'f5')),
+  ('restringido = true con perfil admin sobre la confirmada ajena: rechazada (compra_con_oc desde la 0054)',
+    pg_temp.mot('ic_admin_restr') = 'compra_con_oc' and (select v from fotos where k = 'f6') = (select v from fotos where k = 'f5')),
   ('actor restringido sin perfil_id: ni siquiera su borrador (no es dueño de nada)',
     pg_temp.mot('ic_sin_perfil') = 'compra_no_borrador' and (select v from fotos where k = 'f7') = (select v from fotos where k = 'f6'));
 
@@ -282,7 +284,8 @@ insert into r (caso, ok) values
     pg_temp.good('ic_nueva') and (pg_temp.rk('ic_nueva') ->> 'creada')::boolean
     and (select estado = 'borrador' and perfil_id = pg_temp.id(3) from compras where id = (pg_temp.rk('ic_nueva') ->> 'compra_id')::uuid));
 
--- 2.10 Admin y planner (sin la clave): agregan a CUALQUIER compra viva, como hoy.
+-- 2.10 Admin y planner (sin la clave): agregan a cualquier borrador en negociacion; desde la 0054 NO a una compra con la OC emitida
+-- (compra_con_oc, R-26 c de 08h: se agrega desde la captura, con motivo).
 insert into snap values ('revConf0', pg_temp.crev(pg_temp.kk('c1'))), ('revAjeno0', pg_temp.crev(pg_temp.kk('c3'))), ('revPlan0', pg_temp.crev(pg_temp.kk('c5')));
 insert into res values
   ('ic_adm_conf', pg_temp.r_ic(pg_temp.imp('R-CONF', 'H34-020'), pg_temp.act(1))),
@@ -291,14 +294,14 @@ insert into res values
   ('ic_pla_ajeno', pg_temp.r_ic(pg_temp.imp('R-C1', 'H34-023'), pg_temp.act(2))),
   ('ic_adm_huer', pg_temp.r_ic(pg_temp.imp('R-HUER', 'H34-024'), pg_temp.act(1)));
 insert into r (caso, ok) values
-  ('admin agrega a una compra confirmada de carga inicial y a un borrador ajeno (sin restriccion)',
-    pg_temp.good('ic_adm_conf') and not (pg_temp.rk('ic_adm_conf') ->> 'creada')::boolean and pg_temp.good('ic_adm_ajeno')
+  ('admin: compra confirmada de carga inicial -> compra_con_oc (0054); agrega a un borrador ajeno (sin restriccion)',
+    pg_temp.mot('ic_adm_conf') = 'compra_con_oc' and pg_temp.good('ic_adm_ajeno')
     and not (pg_temp.rk('ic_adm_ajeno') ->> 'creada')::boolean and pg_temp.good('ic_adm_huer')),
-  ('planner agrega a una confirmada y a un borrador ajeno (sin restriccion)',
-    pg_temp.good('ic_pla_conf') and not (pg_temp.rk('ic_pla_conf') ->> 'creada')::boolean and pg_temp.good('ic_pla_ajeno')
+  ('planner: confirmada -> compra_con_oc (0054); agrega a un borrador ajeno (sin restriccion)',
+    pg_temp.mot('ic_pla_conf') = 'compra_con_oc' and pg_temp.good('ic_pla_ajeno')
     and not (pg_temp.rk('ic_pla_ajeno') ->> 'creada')::boolean),
-  ('admin y planner: la confirmada sube su revision en 2 (dos importaciones) y suma 2 lineas; el borrador de C2 sube 1',
-    pg_temp.crev(pg_temp.kk('c1')) = pg_temp.sn('revConf0') + 2 and pg_temp.nlin(pg_temp.kk('c1')) = 3
+  ('admin y planner: la confirmada no cambia (revision y 1 linea, 0054); el borrador de C2 sube 1',
+    pg_temp.crev(pg_temp.kk('c1')) = pg_temp.sn('revConf0') and pg_temp.nlin(pg_temp.kk('c1')) = 1
     and pg_temp.crev(pg_temp.kk('c3')) = pg_temp.sn('revAjeno0') + 1);
 
 -- 2.11 Compra cancelada: se ignora (no se agrega) y se crea una nueva, tambien con el actor restringido.
@@ -326,8 +329,9 @@ insert into r (caso, ok) values
 insert into res values ('e_m1', pg_temp.r_ge(jsonb_build_object('nombre', 'Embarque M1', 'tipo', 'importacion', 'fecha_llegada_estimada', '2026-11-15'), null, 1));
 insert into k select 'E', (pg_temp.rk('e_m1') ->> 'embarque_id')::uuid;
 
+-- (Desde la 0054 solo la carga inicial nace confirmada: origen carga_inicial.)
 insert into compras (id, proveedor_id, origen, estado, fecha_compra, referencia, confirmada_at, perfil_id)
-select pg_temp.id(20000 + g), c.p1, 'comprador', 'confirmada', date '2026-09-20', 'M1-' || g, now(), pg_temp.id(3) from ctx c, generate_series(1, 200) g;
+select pg_temp.id(20000 + g), c.p1, 'carga_inicial', 'confirmada', date '2026-09-20', 'M1-' || g, now(), pg_temp.id(3) from ctx c, generate_series(1, 200) g;
 insert into compra_lineas (id, compra_id, tipo, genero_mundo_linea_id, unidades, llegada_periodo, costo_unitario)
 select pg_temp.id(30000 + g), pg_temp.id(20000 + g), 'especifica', c.gml, 100, date '2026-11-01', 10 from ctx c, generate_series(1, 200) g;
 insert into compra_lineas (id, compra_id, tipo, genero_mundo_linea_id, unidades, llegada_periodo, costo_unitario)

@@ -35,12 +35,15 @@ describe.skipIf(!HAY_BASE)("importar_compra (Postgres real)", () => {
     await cerrarConRollback(c);
   });
 
-  it("comprador restringido + compra confirmada ajena: compra_no_borrador y no escribe nada", async () => {
-    await sembrarCompra(c, b, { n: 1, referencia: "R-CONF", estado: "confirmada", perfil: b.admin });
+  // Desde la 0054 (08h, R-26 c) una compra con OC emitida no admite lineas importadas para NINGUN rol: `compra_con_oc` (con el numero)
+  // va antes que la restriccion del comprador.
+  it("comprador restringido + compra confirmada ajena: compra_con_oc y no escribe nada", async () => {
+    const conf = await sembrarCompra(c, b, { n: 1, referencia: "R-CONF", estado: "confirmada", perfil: b.admin });
+    const numero = await escalar<string>(c, "select numero from public.compras where id = $1", [conf.compra]);
     const antes = await foto(c);
     const r = await rpc(c, "importar_compra", [cargaImportar(b, "R-CONF", "IT-001"), actor(b.comprador1, "C1", true)], TIPOS);
     expect(r.error).toBeNull();
-    expect(r.data).toEqual({ ok: false, motivo: "compra_no_borrador" });
+    expect(r.data).toEqual({ ok: false, motivo: "compra_con_oc", compra: numero });
     expect(await foto(c)).toBe(antes);
   });
 
@@ -73,13 +76,16 @@ describe.skipIf(!HAY_BASE)("importar_compra (Postgres real)", () => {
     expect(await contar(c, "compra_eventos", "compra_id = $1 and accion = 'importar'", [compra])).toBe(1);
   });
 
-  it("admin y planner agregan a cualquier compra viva (confirmada o de otro): sin restriccion", async () => {
+  it("admin y planner agregan a cualquier borrador en negociacion (aunque sea de otro); con OC emitida, compra_con_oc tambien para ellos (0054)", async () => {
     const conf = await sembrarCompra(c, b, { n: 1, referencia: "R-CONF", estado: "confirmada", perfil: b.admin });
     const ajeno = await sembrarCompra(c, b, { n: 2, referencia: "R-C2", estado: "borrador", perfil: b.comprador2 });
-    const a = await rpc(c, "importar_compra", [cargaImportar(b, "R-CONF", "IT-020"), actor(b.admin, "Admin")], TIPOS);
+    const a = await rpc(c, "importar_compra", [cargaImportar(b, "R-C2", "IT-020"), actor(b.admin, "Admin")], TIPOS);
     const p = await rpc(c, "importar_compra", [cargaImportar(b, "R-C2", "IT-021"), actor(b.planner, "Planner", false)], TIPOS);
-    expect(a.data).toMatchObject({ ok: true, creada: false, compra_id: conf.compra });
+    const conOc = await rpc(c, "importar_compra", [cargaImportar(b, "R-CONF", "IT-022"), actor(b.admin, "Admin")], TIPOS);
+    expect(a.data).toMatchObject({ ok: true, creada: false, compra_id: ajeno.compra });
     expect(p.data).toMatchObject({ ok: true, creada: false, compra_id: ajeno.compra });
+    expect(conOc.data).toMatchObject({ ok: false, motivo: "compra_con_oc" });
+    expect(await contar(c, "compra_lineas", "compra_id = $1", [conf.compra])).toBe(1);
   });
 
   it("saldo cerrado va antes que compra_no_borrador, y una compra cancelada se ignora (se crea una nueva)", async () => {
@@ -123,7 +129,8 @@ describe.skipIf(!HAY_BASE)("importar_compra (Postgres real)", () => {
 
   it("validaciones previas devuelven motivo sin tocar nada: sin_lineas, entregas_no_cuadran, proveedor_requerido, proveedor_inexistente", async () => {
     const antes = await foto(c);
-    const sinLineas = await rpc(c, "importar_compra", [{ proveedor_nombre: b.proveedorNombre, lineas: [] }, actor(b.admin, "A")], TIPOS);
+    // Con `estado` y `origen`: desde la 0054 sin ellos responde `datos_invalidos` antes de mirar las lineas (R-26 b).
+    const sinLineas = await rpc(c, "importar_compra", [{ proveedor_nombre: b.proveedorNombre, estado: "borrador", origen: "comprador", lineas: [] }, actor(b.admin, "A")], TIPOS);
     const cuadran = cargaImportar(b, "R-X", "IT-060") as { lineas: { unidades: number }[] } & Record<string, unknown>;
     cuadran.lineas[0].unidades = 11;
     const noCuadran = await rpc(c, "importar_compra", [cuadran, actor(b.admin, "A")], TIPOS);

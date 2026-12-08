@@ -61,7 +61,10 @@ create or replace function pg_temp.nev(c uuid, acc text default null) returns in
   select count(*)::integer from public.compra_eventos where compra_id = c and (acc is null or accion = acc) $f$;
 create or replace function pg_temp.nevtot() returns integer language sql as $f$ select count(*)::integer from public.compra_eventos $f$;
 create or replace function pg_temp.ultev(c uuid) returns public.compra_eventos language sql as $f$
-  select * from public.compra_eventos where compra_id = c order by ctid desc limit 1 $f$;
+  select * from public.compra_eventos where compra_id = c
+   order by coalesce((despues ->> 'revision')::integer, -1) desc, ctid desc limit 1 $f$;
+-- (Último evento = el de revisión más alta; `created_at` es el mismo en toda la transacción y el `ctid` solo no basta: una fila nueva
+-- puede ocupar el hueco de una insertada por una subtransacción deshecha. Se ajustó con la 0054, cuando el tamaño de las fotos cambió.)
 create or replace function pg_temp.ents(l uuid) returns text language sql as $f$
   select coalesce(string_agg(to_char(periodo, 'YYYY-MM') || ':' || unidades, ',' order by periodo), '') from public.compra_linea_entregas where linea_id = l $f$;
 create or replace function pg_temp.nrep(l uuid) returns integer language sql as $f$
@@ -138,6 +141,17 @@ declare v jsonb;
 begin
   set local role service_role;
   v := public.confirmar_compra(c, rev, rep, just, exc, a);
+  reset role;
+  return v;
+exception when others then
+  reset role;
+  return jsonb_build_object('error', sqlstate, 'msg', sqlerrm);
+end $f$;
+create or replace function pg_temp.r_desest(c uuid, rev integer, motivo text, a jsonb) returns jsonb language plpgsql as $f$
+declare v jsonb;
+begin
+  set local role service_role;
+  v := public.cambiar_etapa_compra(c, rev, 'desestimar', motivo, false, a);
   reset role;
   return v;
 exception when others then
@@ -346,7 +360,8 @@ insert into r (caso, ok) values ('crear: la misma OC en OTRO proveedor no choca'
 
 -- Una compra cancelada libera su OC (R12).
 insert into res values ('c_oc_x', pg_temp.r_cc(pg_temp.cab('norte', jsonb_build_array(pg_temp.lalfa(1, jsonb_build_array(pg_temp.ent('2026-11', 1)))), '{"numero_oc":"OC-CAN"}'), pg_temp.act(2)));
-insert into res values ('c_oc_x_can', pg_temp.r_cancel(pg_temp.cid('c_oc_x'), 0, 'humo', pg_temp.act(2)));
+-- (Desde la 0054 un borrador no se cancela: se desestima con cambiar_etapa_compra, que también libera la OC; R-3 de 08h.)
+insert into res values ('c_oc_x_can', pg_temp.r_desest(pg_temp.cid('c_oc_x'), 0, 'humo', pg_temp.act(2)));
 insert into res values ('c_oc_x2', pg_temp.r_cc(pg_temp.cab('norte', jsonb_build_array(pg_temp.lalfa(1, jsonb_build_array(pg_temp.ent('2026-11', 1)))), '{"numero_oc":"OC-CAN"}'), pg_temp.act(2)));
 insert into r (caso, ok) values
   ('crear: una compra cancelada no bloquea su OC', pg_temp.good('c_oc_x') and pg_temp.good('c_oc_x_can') and pg_temp.good('c_oc_x2'));
@@ -593,7 +608,8 @@ insert into r (caso, ok) values
   ('quitar y guardar sobre una linea inactiva -> linea_inactiva', pg_temp.mot('q_otra') = 'linea_inactiva' and pg_temp.mot('g_inact') = 'linea_inactiva');
 
 -- ultima_linea: compra confirmada de una sola línea.
-insert into public.compras (id, proveedor_id, origen, estado, fecha_compra, confirmada_at) values (pg_temp.id(5002), pg_temp.kk('norte'), 'comprador', 'confirmada', date '2026-10-01', now());
+-- (Desde la 0054 solo la carga inicial nace confirmada: las compras confirmadas sembradas directo llevan origen carga_inicial.)
+insert into public.compras (id, proveedor_id, origen, estado, fecha_compra, confirmada_at) values (pg_temp.id(5002), pg_temp.kk('norte'), 'carga_inicial', 'confirmada', date '2026-10-01', now());
 insert into public.compra_lineas (id, compra_id, tipo, genero_mundo_linea_id, marca_id, unidades, llegada_periodo) values (pg_temp.id(5201), pg_temp.id(5002), 'especifica', pg_temp.kk('gml'), pg_temp.kk('alfa'), 50, date '2026-11-01');
 insert into public.compra_linea_entregas (linea_id, periodo, unidades) values (pg_temp.id(5201), date '2026-11-01', 50);
 insert into res values ('q_ultima', pg_temp.r_ql(pg_temp.id(5002), pg_temp.id(5201), 0, 'm', pg_temp.act(2)));
@@ -604,7 +620,7 @@ insert into r (caso, ok) values
     and (select count(*) from public.compra_lineas where compra_id = pg_temp.kk('cB2') and activo) = 0);
 
 -- Saldo cerrado y recibida: compra con dos líneas, una 100/100 recibida y otra 100 sin recibir; se cierra el saldo.
-insert into public.compras (id, proveedor_id, origen, estado, fecha_compra, confirmada_at) values (pg_temp.id(5003), pg_temp.kk('norte'), 'comprador', 'confirmada', date '2026-09-01', now());
+insert into public.compras (id, proveedor_id, origen, estado, fecha_compra, confirmada_at) values (pg_temp.id(5003), pg_temp.kk('norte'), 'carga_inicial', 'confirmada', date '2026-09-01', now());
 insert into public.compra_lineas (id, compra_id, tipo, genero_mundo_linea_id, marca_id, unidades, llegada_periodo) values
   (pg_temp.id(5301), pg_temp.id(5003), 'especifica', pg_temp.kk('gml'), pg_temp.kk('alfa'), 100, date '2026-10-01'),
   (pg_temp.id(5302), pg_temp.id(5003), 'especifica', pg_temp.kk('gml'), pg_temp.kk('alfa'), 100, date '2026-10-01');
@@ -625,7 +641,7 @@ insert into r (caso, ok) values
     and (select costo_unitario from public.compra_lineas where id = pg_temp.id(5301)) = 9);
 
 -- R8: una recibida (todo llegó) vuelve a confirmada si se suben unidades.
-insert into public.compras (id, proveedor_id, origen, estado, fecha_compra, confirmada_at) values (pg_temp.id(5004), pg_temp.kk('norte'), 'comprador', 'confirmada', date '2026-09-01', now());
+insert into public.compras (id, proveedor_id, origen, estado, fecha_compra, confirmada_at) values (pg_temp.id(5004), pg_temp.kk('norte'), 'carga_inicial', 'confirmada', date '2026-09-01', now());
 insert into public.compra_lineas (id, compra_id, tipo, genero_mundo_linea_id, marca_id, unidades, llegada_periodo) values (pg_temp.id(5401), pg_temp.id(5004), 'especifica', pg_temp.kk('gml'), pg_temp.kk('alfa'), 100, date '2026-10-01');
 insert into public.compra_linea_entregas (linea_id, periodo, unidades) values (pg_temp.id(5401), date '2026-10-01', 100);
 insert into public.compra_linea_recepciones (linea_id, recibida_periodo, unidades, fecha_recepcion) values (pg_temp.id(5401), date '2026-10-01', 100, date '2026-10-10');
@@ -641,6 +657,10 @@ insert into r (caso, ok) values
 -- 5. confirmar_compra (caso (a) -> (c) y (f))
 -- ---------------------------------------------------------------------------------------------------------------------
 -- cA: borrador revision 0, lA1 ALFA 600 nov, lA2 BETA 1 000 (nov 600, dic 400) con reparto solo de nov (versión 2).
+-- Desde la 0054 el trigger de etapas solo deja confirmar un borrador en aprobacion_sa (R-4 de 08h). Este humo prueba la confirmación de
+-- la 0049 (que reaplica arriba), no el recorrido de etapas (humo-0054): los borradores que se confirman se ponen en aprobacion_sa
+-- directo, sin tocar su revision.
+update public.compras set etapa = 'aprobacion_sa' where id in (pg_temp.kk('cA'), pg_temp.kk('cB2'), pg_temp.kk('cIC'));
 insert into res values
   ('f_c1', pg_temp.r_cf(pg_temp.kk('cA'), 0, '[]', null, '[]', pg_temp.act(3))),
   ('f_c1b', pg_temp.r_cf(pg_temp.kk('cA'), 0, '[]', null, '[]', pg_temp.act(1, '{"restringido":true}'))),

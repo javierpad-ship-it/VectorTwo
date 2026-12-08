@@ -21,6 +21,12 @@
 --
 -- TODO va dentro de UNA transacción que termina en `rollback`: no deja nada escrito. Los casos que DEBEN fallar se prueban dentro
 -- de un bloque `do` con `exception` (es un script de prueba local, no una migración).
+-- Adaptado a la 0054 (M8 08h, etapas): desde ahí `importar_compra` exige `estado` y `origen` (sin valores por defecto) y la carga
+-- inicial solo la hace un admin con motivo; por eso el perfil del humo es admin y las llamadas a `importar_compra` pasan por
+-- `pg_temp.pc`, que agrega `estado = confirmada`, `origen = carga_inicial` y un motivo cuando el payload no los trae (lo que antes
+-- suponía la función). El trigger de etapas rechaza dar de alta una compra no borrador fuera de la carga inicial: el fixture directo
+-- lleva `origen = carga_inicial`, y el caso 14 prueba los catálogos sin check con `origen` y `moneda` (un `estado` fuera de catálogo
+-- lo frena desde la 0054 el trigger de coherencia con la etapa).
 -- Nota local: el rol `service_role` del clúster local no tiene BYPASSRLS; para probar al backend de verdad, la sección 10 le
 -- concede BYPASSRLS dentro de la transacción (se deshace con el `rollback`) y ejecuta las funciones con `set local role`.
 \set ON_ERROR_STOP off
@@ -44,7 +50,7 @@ from lineas l, generos g, mundos mu
 where l.codigo = 'H25L1' and g.codigo = 'H25H' and mu.codigo = 'H25U';
 
 insert into auth.users (id, email) values ('00000000-0000-4000-8000-0000000000d1', 'humo25@example.invalid');
-insert into perfiles (id, email, nombre, rol) values ('00000000-0000-4000-8000-0000000000d1', 'humo25@example.invalid', 'Humo 25', 'planner');
+insert into perfiles (id, email, nombre, rol) values ('00000000-0000-4000-8000-0000000000d1', 'humo25@example.invalid', 'Humo 25', 'admin');
 
 insert into equivalencias (genero_mundo_linea_id, codigo, nombre)
 select n.id, v.codigo, v.nombre
@@ -113,6 +119,11 @@ create or replace function pg_temp.p(t text) returns jsonb language sql as $f$
   from ids
 $f$;
 
+-- Payload de `importar_compra` con los valores que la función suponía antes de la 0054 (los del payload mandan).
+create or replace function pg_temp.pc(t text) returns jsonb language sql as $f$
+  select jsonb_build_object('estado', 'confirmada', 'origen', 'carga_inicial', 'motivo', 'Carga inicial del humo 0025') || pg_temp.p(t)
+$f$;
+
 -- Resultado de cada llamada a las funciones, por etiqueta.
 create temp table salida (k text primary key, j jsonb);
 
@@ -120,8 +131,8 @@ create temp table salida (k text primary key, j jsonb);
 -- 1. Estructura: checks, únicos, FK, defaults (cada caso intenta una sentencia y compara lo ocurrido con lo esperado)
 -- ---------------------------------------------------------------------------------------------------------------------
 insert into proveedores (nombre) values ('PROVEEDOR BASE H25');
-insert into compras (proveedor_id, fecha_compra, estado)
-select id, date '2026-09-10', 'confirmada' from proveedores where nombre = 'PROVEEDOR BASE H25';
+insert into compras (proveedor_id, fecha_compra, estado, origen)
+select id, date '2026-09-10', 'confirmada', 'carga_inicial' from proveedores where nombre = 'PROVEEDOR BASE H25';
 insert into compra_lineas (compra_id, unidades, llegada_periodo, genero_mundo_linea_id, marca_id)
 select c.id, 100, date '2026-11-01', i.gml, i.marca from compras c, ids i;
 insert into compra_linea_entregas (linea_id, periodo, unidades) select id, date '2026-11-01', 60 from compra_lineas;
@@ -152,7 +163,7 @@ insert into casos (n, caso, esperado_ok, sentencia) values
   (11, 'revision negativa', false, $q$ insert into public.compras (proveedor_id, fecha_compra, revision) select prov, date '2026-09-11', -1 from b $q$),
   (12, 'referencia de 81 caracteres', false, $q$ insert into public.compras (proveedor_id, fecha_compra, referencia) select prov, date '2026-09-11', repeat('r', 81) from b $q$),
   (13, 'motivo_cancelacion de 201 caracteres', false, $q$ insert into public.compras (proveedor_id, fecha_compra, motivo_cancelacion) select prov, date '2026-09-11', repeat('m', 201) from b $q$),
-  (14, 'estado, origen y moneda fuera de catalogo (sin check: los valida zod)', true, $q$ insert into public.compras (proveedor_id, fecha_compra, estado, origen, moneda) select prov, date '2026-09-11', 'zzz', 'zzz', 'EUR' from b $q$),
+  (14, 'origen y moneda fuera de catalogo (sin check: los valida zod; un estado fuera de catalogo lo frena desde la 0054 el trigger de etapas)', true, $q$ insert into public.compras (proveedor_id, fecha_compra, origen, moneda) select prov, date '2026-09-11', 'zzz', 'EUR' from b $q$),
   (15, 'excede_tope_al_confirmar como objeto (debe ser arreglo)', false, $q$ insert into public.compras (proveedor_id, fecha_compra, excede_tope_al_confirmar) select prov, date '2026-09-11', '{}'::jsonb from b $q$),
   (16, 'numero repetido', false, $q$ insert into public.compras (proveedor_id, fecha_compra, numero) select prov, date '2026-09-11', numero from b $q$),
   (17, 'proveedor_id inexistente (FK)', false, $q$ insert into public.compras (proveedor_id, fecha_compra) values (gen_random_uuid(), date '2026-09-11') $q$),
@@ -556,7 +567,7 @@ select 'los eventos no cambiaron tras los intentos de update y delete',
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Compra H25-A: dos líneas. L1 específica de 500 (nov 300 y dic 200) con 100 ya recibidas en octubre; L2 lote de una marca de 100
 -- (nov 100) con su reparto por entrega.
-insert into salida select 'imp_a', public.importar_compra(pg_temp.p($j$
+insert into salida select 'imp_a', public.importar_compra(pg_temp.pc($j$
   { "proveedor_nombre": "PROVEEDOR NORTE H25", "proveedor_es_intercompany": false, "referencia": "REF-A", "fecha_compra": "2026-09-10",
     "moneda": "PEN", "nota": "carga inicial de prueba", "origen": "carga_inicial",
     "lineas": [
@@ -609,7 +620,7 @@ select 'importar_compra: deja exactamente un evento importar, sin antes, con el 
 create temp table cuenta0 as
 select (select count(*) from compras) as compras, (select count(*) from compra_lineas) as lineas, (select count(*) from compra_eventos) as eventos,
        (select count(*) from proveedores) as proveedores;
-insert into salida select 'imp_dup', public.importar_compra(pg_temp.p($j$
+insert into salida select 'imp_dup', public.importar_compra(pg_temp.pc($j$
   { "proveedor_nombre": "proveedor norte h25", "referencia": "REF-A", "fecha_compra": "2026-09-10",
     "lineas": [ { "clave_importacion": "PROVEEDOR NORTE H25|REF-A|1", "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 10,
                   "entregas": [ { "periodo": "2026-11-01", "unidades": 10 } ] } ] }
@@ -620,49 +631,63 @@ select 'importar_compra: una clave existente (otra capitalizacion del proveedor)
   and (select compras = (select count(*) from compras) and lineas = (select count(*) from compra_lineas)
           and eventos = (select count(*) from compra_eventos) and proveedores = (select count(*) from proveedores) from cuenta0);
 
--- Agregar una línea nueva a la compra existente (mismo proveedor y referencia): sube la revisión.
-insert into salida select 'imp_a2', public.importar_compra(pg_temp.p($j$
+-- Agregar una línea nueva a la compra existente (mismo proveedor y referencia). Desde la 0054 la compra A tiene la OC emitida (carga
+-- inicial) y el importador ya no le agrega líneas (`compra_con_oc`, R-26 c de 08h: se agregan desde la captura, con motivo); antes las
+-- agregaba y subía la revisión. Se comprueba el rechazo sin escritura y la tercera línea se siembra directo (como la dejaba antes el
+-- importador: clave REF-A|3, 40 u en dic, revisión 1), para que el resto del humo siga probando lo mismo.
+create temp table cuenta_a2 as
+select (select count(*) from compra_lineas) as lineas, (select count(*) from compra_eventos) as eventos,
+       (select revision from compras where id = (select (j ->> 'compra_id')::uuid from salida where k = 'imp_a')) as rev;
+insert into salida select 'imp_a2', public.importar_compra(pg_temp.pc($j$
   { "proveedor_nombre": "Proveedor Norte H25", "referencia": "ref-a", "fecha_compra": "2026-09-10",
     "lineas": [ { "clave_importacion": "PROVEEDOR NORTE H25|REF-A|3", "tipo": "especifica", "genero_mundo_linea_id": "@G", "equivalencia_id": "@E2",
                   "marca_id": "@M", "unidades": 40, "entregas": [ { "periodo": "2026-12-01", "unidades": 40 } ] } ] }
 $j$), pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}'));
 insert into r (caso, ok)
-select 'importar_compra sobre una compra existente: la encuentra por proveedor y referencia, agrega la linea y sube revision a 1',
-  (select (j ->> 'ok')::boolean and not (j ->> 'creada')::boolean and not (j ->> 'proveedor_creado')::boolean and (j ->> 'revision')::int = 1
-      and (j ->> 'compra_id') = (select j ->> 'compra_id' from salida where k = 'imp_a')
-     from salida where k = 'imp_a2')
-  and (select count(*) from compra_lineas where compra_id = (select (j ->> 'compra_id')::uuid from salida where k = 'imp_a')) = 3
-  and (select count(*) from proveedores where upper(nombre) = 'PROVEEDOR NORTE H25') = 1;
+select 'importar_compra sobre una compra existente con OC emitida: la encuentra por proveedor y referencia y responde compra_con_oc con su numero (0054)',
+  (select not (j ->> 'ok')::boolean and j ->> 'motivo' = 'compra_con_oc'
+      and j ->> 'compra' = (select j2 ->> 'numero' from (select j as j2 from salida where k = 'imp_a') x)
+     from salida where k = 'imp_a2');
 insert into r (caso, ok)
-select 'importar_compra sobre una existente: segundo evento importar con antes = foto previa y despues = foto nueva',
-  (select count(*) = 2 and bool_or(antes is not null and (antes -> 'revision')::int = 0 and (despues -> 'revision')::int = 1)
-     from compra_eventos where compra_id = (select (j ->> 'compra_id')::uuid from salida where k = 'imp_a') and accion = 'importar');
+select 'importar_compra con compra_con_oc no escribe nada (ni linea, ni evento, ni revision)',
+  (select lineas = (select count(*) from compra_lineas) and eventos = (select count(*) from compra_eventos)
+          and rev = (select revision from compras where id = (select (j ->> 'compra_id')::uuid from salida where k = 'imp_a'))
+     from cuenta_a2);
+with l as (
+  insert into compra_lineas (compra_id, tipo, genero_mundo_linea_id, equivalencia_id, marca_id, unidades, llegada_periodo, clave_importacion)
+  select (j ->> 'compra_id')::uuid, 'especifica', (select gml from ids), (select eq2 from ids), (select marca from ids), 40, date '2026-12-01',
+         'PROVEEDOR NORTE H25|REF-A|3'
+    from salida where k = 'imp_a'
+  returning id
+)
+insert into compra_linea_entregas (linea_id, periodo, unidades, origen) select id, date '2026-12-01', 40, 'importada' from l;
+update compras set revision = 1 where id = (select (j ->> 'compra_id')::uuid from salida where k = 'imp_a');
 
 -- Validaciones que no escriben.
 create temp table cuenta1 as
 select (select count(*) from compras) as compras, (select count(*) from compra_lineas) as lineas, (select count(*) from compra_eventos) as eventos,
        (select count(*) from proveedores) as proveedores, (select count(*) from compra_linea_entregas) as entregas;
-insert into salida select 'imp_no_cuadra', public.importar_compra(pg_temp.p($j$
+insert into salida select 'imp_no_cuadra', public.importar_compra(pg_temp.pc($j$
   { "proveedor_nombre": "PROVEEDOR NUEVO NOCUADRA H25", "referencia": "REF-X", "fecha_compra": "2026-09-10",
     "lineas": [ { "clave_importacion": "K-NOCUADRA", "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 600,
                   "entregas": [ { "periodo": "2026-11-01", "unidades": 300 }, { "periodo": "2026-12-01", "unidades": 200 } ] } ] }
 $j$), pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}'));
-insert into salida select 'imp_excede', public.importar_compra(pg_temp.p($j$
+insert into salida select 'imp_excede', public.importar_compra(pg_temp.pc($j$
   { "proveedor_nombre": "PROVEEDOR NUEVO EXCEDE H25", "referencia": "REF-X", "fecha_compra": "2026-09-10",
     "lineas": [ { "clave_importacion": "K-EXCEDE", "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 100,
                   "entregas": [ { "periodo": "2026-11-01", "unidades": 100 } ],
                   "recepciones": [ { "recibida_periodo": "2026-10-01", "unidades": 101, "fecha_recepcion": "2026-10-20" } ] } ] }
 $j$), pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}'));
-insert into salida select 'imp_sin_lineas', public.importar_compra(pg_temp.p('{"proveedor_nombre":"PROVEEDOR NUEVO SIN LINEAS H25","fecha_compra":"2026-09-10","lineas":[]}'), pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}'));
-insert into salida select 'imp_sin_prov', public.importar_compra(pg_temp.p($j$
+insert into salida select 'imp_sin_lineas', public.importar_compra(pg_temp.pc('{"proveedor_nombre":"PROVEEDOR NUEVO SIN LINEAS H25","fecha_compra":"2026-09-10","lineas":[]}'), pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}'));
+insert into salida select 'imp_sin_prov', public.importar_compra(pg_temp.pc($j$
   { "fecha_compra": "2026-09-10", "lineas": [ { "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 1, "entregas": [ { "periodo": "2026-11-01", "unidades": 1 } ] } ] }
 $j$), pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}'));
-insert into salida select 'imp_clave_repetida', public.importar_compra(pg_temp.p($j$
+insert into salida select 'imp_clave_repetida', public.importar_compra(pg_temp.pc($j$
   { "proveedor_nombre": "PROVEEDOR NUEVO REPETIDA H25", "referencia": "REF-Y", "fecha_compra": "2026-09-10",
     "lineas": [ { "clave_importacion": "K-REP", "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 1, "entregas": [ { "periodo": "2026-11-01", "unidades": 1 } ] },
                 { "clave_importacion": "K-REP", "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 1, "entregas": [ { "periodo": "2026-11-01", "unidades": 1 } ] } ] }
 $j$), pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}'));
-insert into salida select 'imp_prov_inexistente', public.importar_compra(pg_temp.p($j$
+insert into salida select 'imp_prov_inexistente', public.importar_compra(pg_temp.pc($j$
   { "proveedor_id": "00000000-0000-4000-8000-00000000ffff", "fecha_compra": "2026-09-10",
     "lineas": [ { "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 1, "entregas": [ { "periodo": "2026-11-01", "unidades": 1 } ] } ] }
 $j$), pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}'));
@@ -684,7 +709,7 @@ select 'importar_compra: ninguna validacion que falla deja compra, linea, entreg
 
 -- Proveedor inactivo.
 update proveedores set activo = false where upper(nombre) = 'PROVEEDOR NORTE H25';
-insert into salida select 'imp_inactivo', public.importar_compra(pg_temp.p($j$
+insert into salida select 'imp_inactivo', public.importar_compra(pg_temp.pc($j$
   { "proveedor_nombre": "PROVEEDOR NORTE H25", "referencia": "REF-NUEVA", "fecha_compra": "2026-09-10",
     "lineas": [ { "clave_importacion": "K-INACTIVO", "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 1, "entregas": [ { "periodo": "2026-11-01", "unidades": 1 } ] } ] }
 $j$), pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}'));
@@ -701,7 +726,7 @@ declare
   v_sqlstate text;
 begin
   begin
-    perform public.importar_compra(pg_temp.p($j$
+    perform public.importar_compra(pg_temp.pc($j$
       { "proveedor_nombre": "PROVEEDOR ATOMICO H25", "referencia": "REF-ATOMICA", "fecha_compra": "2026-09-10",
         "lineas": [
           { "clave_importacion": "K-ATOM-1", "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 10,
@@ -728,7 +753,7 @@ declare
   v_fallo boolean := false;
 begin
   begin
-    perform public.importar_compra(pg_temp.p($j$
+    perform public.importar_compra(pg_temp.pc($j$
       { "proveedor_nombre": "PROVEEDOR ATOMICO2 H25", "referencia": "REF-ATOMICA2", "fecha_compra": "2026-09-10",
         "lineas": [ { "clave_importacion": "K-ATOM-3", "tipo": "barrer_marca", "marca_id": "@M", "unidades": 10,
                       "entregas": [ { "periodo": "2026-11-01", "unidades": 10 } ],
@@ -749,7 +774,7 @@ $$;
 -- 8. `registrar_recepciones` y `quitar_recepcion`
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Compra B (para probar `no_pertenece` con ids de otra compra y para cancelar sin recepciones).
-insert into salida select 'imp_b', public.importar_compra(pg_temp.p($j$
+insert into salida select 'imp_b', public.importar_compra(pg_temp.pc($j$
   { "proveedor_nombre": "PROVEEDOR FERIA H25", "referencia": "REF-B", "fecha_compra": "2026-09-12",
     "lineas": [ { "clave_importacion": "PROVEEDOR FERIA H25|REF-B|1", "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 80,
                   "entregas": [ { "periodo": "2026-11-01", "unidades": 80 } ] } ] }
@@ -847,11 +872,10 @@ select 'registrar_recepciones: evento recibir con linea_id, motivo, resumen, upd
      from compra_eventos where compra_id = (select a from w) and accion = 'recibir')
   and (select updated_by_nombre from compras where id = (select a from w)) = 'Humo 25';
 insert into r (caso, ok)
-select 'auditoria coherente: el despues del evento importar (sin la lista importado) es el antes del evento recibir',
-  (select e2.antes = (e1.despues - 'importado')
-     from compra_eventos e1, compra_eventos e2
-    where e1.compra_id = (select a from w) and e1.accion = 'importar' and (e1.despues ->> 'revision')::int = 1
-      and e2.compra_id = (select a from w) and e2.accion = 'recibir');
+select 'auditoria coherente: el antes del evento recibir es la compra con la revision 1, sus 3 lineas y la etapa oc_emitida (0054: la tercera linea ya no la agrega el importador, se siembra directo)',
+  (select (e2.antes ->> 'revision')::int = 1 and jsonb_array_length(e2.antes -> 'lineas') = 3 and e2.antes ->> 'etapa' = 'oc_emitida'
+     from compra_eventos e2
+    where e2.compra_id = (select a from w) and e2.accion = 'recibir');
 insert into r (caso, ok)
 select 'registrar_recepciones: la misma revision otra vez (ya vieja) => compra_cambio',
   (public.registrar_recepciones((select a from w), 1, pg_temp.p('[{"linea_id":"' || (select a1 from w) || '","recibida_periodo":"2026-11-01","unidades":1,"fecha_recepcion":"2026-11-05"}]'), pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}'), null) ->> 'motivo') = 'compra_cambio';
@@ -933,7 +957,7 @@ select 'una compra cancelada es inmutable: cancelar otra vez, recibir y quitar r
   and (public.registrar_recepciones((select b from w), 1, pg_temp.p('[{"linea_id":"' || (select b1 from w) || '","recibida_periodo":"2026-11-01","unidades":1,"fecha_recepcion":"2026-11-05"}]'), pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}'), null) ->> 'motivo') = 'no_editable'
   and (public.quitar_recepcion((select b from w), gen_random_uuid(), 1, pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}')) ->> 'motivo') = 'no_editable';
 -- La clave de una compra cancelada se libera: la misma fila se reimporta como compra nueva.
-insert into salida select 'imp_b2', public.importar_compra(pg_temp.p($j$
+insert into salida select 'imp_b2', public.importar_compra(pg_temp.pc($j$
   { "proveedor_nombre": "PROVEEDOR FERIA H25", "referencia": "REF-B", "fecha_compra": "2026-09-12",
     "lineas": [ { "clave_importacion": "PROVEEDOR FERIA H25|REF-B|1", "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 80,
                   "entregas": [ { "periodo": "2026-11-01", "unidades": 80 } ] } ] }
@@ -944,7 +968,7 @@ select 'importar_compra: la clave de una compra cancelada se libera; la reimport
   and (select count(*) from compra_lineas where clave_importacion = 'PROVEEDOR FERIA H25|REF-B|1') = 2;
 
 -- 9.2 Todo recibido => recibida. Compra C: una linea de 50 totalmente recibida.
-insert into salida select 'imp_c', public.importar_compra(pg_temp.p($j$
+insert into salida select 'imp_c', public.importar_compra(pg_temp.pc($j$
   { "proveedor_nombre": "PROVEEDOR NORTE H25", "referencia": "REF-C", "fecha_compra": "2026-09-15",
     "lineas": [ { "clave_importacion": "PROVEEDOR NORTE H25|REF-C|1", "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 50,
                   "entregas": [ { "periodo": "2026-10-01", "unidades": 50 } ],
@@ -960,7 +984,7 @@ select 'cancelar_compra sobre una compra con todo recibido => recibida (no hay s
   and (select count(*) from compra_eventos where compra_id = (select (j ->> 'compra_id')::uuid from salida where k = 'imp_c')) = 1;
 
 -- 9.3 Con recepciones => saldo cerrado (regla 31): compra de 500 (oct 300, nov 200), con 100 en ago y 200 en oct.
-insert into salida select 'imp_d', public.importar_compra(pg_temp.p($j$
+insert into salida select 'imp_d', public.importar_compra(pg_temp.pc($j$
   { "proveedor_nombre": "PROVEEDOR NORTE H25", "referencia": "REF-D", "fecha_compra": "2026-07-05",
     "lineas": [ { "clave_importacion": "PROVEEDOR NORTE H25|REF-D|1", "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 500,
                   "entregas": [ { "periodo": "2026-10-01", "unidades": 300 }, { "periodo": "2026-11-01", "unidades": 200 } ],
@@ -1025,14 +1049,14 @@ select 'la compra D dejo 7 eventos en orden (importar, recibir, cancelar, recibi
   and (select updated_by_nombre from compras where id = (select compra from dd)) = 'Humo 25';
 
 -- 9.6 Importar una linea nueva a una compra con saldo cerrado => saldo_cerrado (no se deja una linea ya cancelada). Compra E.
-insert into salida select 'imp_e', public.importar_compra(pg_temp.p($j$
+insert into salida select 'imp_e', public.importar_compra(pg_temp.pc($j$
   { "proveedor_nombre": "PROVEEDOR NORTE H25", "referencia": "REF-E", "fecha_compra": "2026-09-20",
     "lineas": [ { "clave_importacion": "PROVEEDOR NORTE H25|REF-E|1", "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 100,
                   "entregas": [ { "periodo": "2026-11-01", "unidades": 100 } ],
                   "recepciones": [ { "recibida_periodo": "2026-10-01", "unidades": 30, "fecha_recepcion": "2026-10-05" } ] } ] }
 $j$), pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}'));
 insert into salida select 'e_cancelar', public.cancelar_compra((select (j ->> 'compra_id')::uuid from salida where k = 'imp_e'), 0, 'cierre de saldo', pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}'));
-insert into salida select 'imp_e2', public.importar_compra(pg_temp.p($j$
+insert into salida select 'imp_e2', public.importar_compra(pg_temp.pc($j$
   { "proveedor_nombre": "PROVEEDOR NORTE H25", "referencia": "REF-E", "fecha_compra": "2026-09-20",
     "lineas": [ { "clave_importacion": "PROVEEDOR NORTE H25|REF-E|2", "genero_mundo_linea_id": "@G", "marca_id": "@M", "unidades": 10,
                   "entregas": [ { "periodo": "2026-11-01", "unidades": 10 } ] } ] }
@@ -1050,7 +1074,7 @@ select 'importar_compra sobre una compra con saldo cerrado => saldo_cerrado y no
 -- final lo deshace) para que las tablas con RLS y sin políticas se vean como las ve el backend.
 alter role service_role bypassrls;
 create temp table pre_sr as
-select pg_temp.p('{"proveedor_nombre":"PROVEEDOR SR H25","referencia":"REF-SR","fecha_compra":"2026-09-10","lineas":[{"clave_importacion":"SR|REF-SR|1","genero_mundo_linea_id":"@G","marca_id":"@M","unidades":100,"entregas":[{"periodo":"2026-11-01","unidades":100}]}]}') as imp,
+select pg_temp.pc('{"proveedor_nombre":"PROVEEDOR SR H25","referencia":"REF-SR","fecha_compra":"2026-09-10","lineas":[{"clave_importacion":"SR|REF-SR|1","genero_mundo_linea_id":"@G","marca_id":"@M","unidades":100,"entregas":[{"periodo":"2026-11-01","unidades":100}]}]}') as imp,
        pg_temp.p('{"perfil_id":"@P","nombre":"Humo 25"}') as actor,
        (select id from cargas_venta_stock where periodo = date '2025-09-01') as carga;
 grant select on pre_sr to service_role;

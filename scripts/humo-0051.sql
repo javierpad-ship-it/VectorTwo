@@ -150,6 +150,7 @@ insert into k
   union all select 'alfa', id from public.marcas where codigo = 'H51ALFA'
   union all select 'sur', id from public.proveedores where nombre = 'PROVEEDOR SUR H51';
 
+-- (Desde la 0054 solo la carga inicial nace confirmada: la compra del caso lleva origen carga_inicial.)
 -- Un caso = embarque H51<s> (Ingreso CD el 20 de k', vencido) con el paquete H51<s>P sin ingreso propio, y la compra C<s> confirmada
 -- con una línea L<s> de 300 en k': entrega e<s> de 300 = 200 directas en el embarque (a<s>d) + 100 en el paquete (a<s>p).
 -- `hito` no nulo = hito confirmado (zarpe), con su fecha de salida.
@@ -160,7 +161,7 @@ begin
   values ('H51' || s, 'Embarque H51' || s, case when hito is not null then pg_temp.d(0, 2) end, pg_temp.d(0, 20), estado, hito)
   returning id into v_e;
   insert into public.compra_paquetes (embarque_id, codigo, nombre) values (v_e, 'H51' || s || 'P', 'Paquete H51' || s || 'P') returning id into v_p;
-  insert into public.compras (proveedor_id, fecha_compra, estado) values (pg_temp.kk('sur'), pg_temp.d(-3, 5), 'confirmada') returning id into v_c;
+  insert into public.compras (proveedor_id, fecha_compra, estado, origen) values (pg_temp.kk('sur'), pg_temp.d(-3, 5), 'confirmada', 'carga_inicial') returning id into v_c;
   insert into public.compra_lineas (compra_id, tipo, genero_mundo_linea_id, marca_id, unidades, llegada_periodo)
   values (v_c, 'especifica', pg_temp.kk('gml'), pg_temp.kk('alfa'), 300, pg_temp.m(0)) returning id into v_l;
   insert into public.compra_linea_entregas (linea_id, periodo, unidades) values (v_l, pg_temp.m(0), 300) returning id into v_en;

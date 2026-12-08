@@ -15,6 +15,16 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
+ * Actualizados A MANO el 2026-12-08 con la 0054 (M8 08h T1, etapas de una compra), sin el generador (validada en la base local; se
+ * aplica en `Vector2` al publicar): `compras.etapa` (text not null SIN default: la pone el trigger `compras_etapa_coherente`, pero el
+ * generador la marca obligatoria en Insert; nadie inserta compras desde TypeScript, solo las funciones), `compras.etapa_desde`
+ * (timestamptz, default now()) y `compras.sin_aprobacion` (boolean, default false); 2 tablas nuevas (`compra_aprobadores`, con FK a
+ * `perfiles`; `compra_etapa_cambios`, de solo insercion, con FK a `compras`, `compra_eventos` y `perfiles`; ambas en `Relationships`) y 3
+ * funciones: `cambiar_etapa_compra(p_compra, p_revision, p_accion, p_motivo, p_sustitucion, p_actor) -> Json`,
+ * `compra_registrar_etapa(...) -> string` (ayudante interno) y `compras_migrar_etapas() -> Json` (backfill). Las demas funciones que
+ * reemplaza la 0054 conservan firma y retorno. `p_motivo`, `p_desde` y `p_evento` son `T | null` (diferencia deliberada (b)).
+ * Comprobado con `tests/integracion/deriva-tipos.int.test.ts` contra la base local migrada.
+ *
  * Revisados A MANO el 2026-12-07 con la 0053 (M0 00b T1, rol `gerente_compras`), sin el generador (validada en la base local; la aplica
  * el coordinador en `Vector2`): NO cambian. La 0053 solo amplia tres `check` (`perfiles_rol_check`, `revisiones_seguimiento_rol_check`,
  * `decisiones_lamina_rol_check`), que el generador no refleja (`rol` sigue siendo `string` en `perfiles`, `revisiones_seguimiento`,
@@ -487,6 +497,41 @@ export type Database = {
           },
         ];
       };
+      compra_aprobadores: {
+        Row: {
+          activo: boolean;
+          created_at: string;
+          id: string;
+          paso: string;
+          perfil_id: string;
+          updated_at: string;
+        };
+        Insert: {
+          activo?: boolean;
+          created_at?: string;
+          id?: string;
+          paso: string;
+          perfil_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          activo?: boolean;
+          created_at?: string;
+          id?: string;
+          paso?: string;
+          perfil_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "compra_aprobadores_perfil_id_fkey";
+            columns: ["perfil_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       compra_cierres_llegada: {
         Row: {
           activo: boolean;
@@ -874,6 +919,79 @@ export type Database = {
           {
             foreignKeyName: "compra_entrega_asignaciones_updated_by_id_fkey";
             columns: ["updated_by_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      compra_etapa_cambios: {
+        Row: {
+          accion: string;
+          compra_evento_id: string | null;
+          compra_id: string;
+          created_at: string;
+          desde: string | null;
+          en_sustitucion: boolean;
+          hacia: string;
+          id: string;
+          motivo: string | null;
+          perfil_id: string | null;
+          revision: number;
+          rol: string;
+          sin_aprobacion: boolean;
+          usuario_nombre: string;
+        };
+        Insert: {
+          accion: string;
+          compra_evento_id?: string | null;
+          compra_id: string;
+          created_at?: string;
+          desde?: string | null;
+          en_sustitucion?: boolean;
+          hacia: string;
+          id?: string;
+          motivo?: string | null;
+          perfil_id?: string | null;
+          revision: number;
+          rol: string;
+          sin_aprobacion?: boolean;
+          usuario_nombre: string;
+        };
+        Update: {
+          accion?: string;
+          compra_evento_id?: string | null;
+          compra_id?: string;
+          created_at?: string;
+          desde?: string | null;
+          en_sustitucion?: boolean;
+          hacia?: string;
+          id?: string;
+          motivo?: string | null;
+          perfil_id?: string | null;
+          revision?: number;
+          rol?: string;
+          sin_aprobacion?: boolean;
+          usuario_nombre?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "compra_etapa_cambios_compra_evento_id_fkey";
+            columns: ["compra_evento_id"];
+            isOneToOne: false;
+            referencedRelation: "compra_eventos";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "compra_etapa_cambios_compra_id_fkey";
+            columns: ["compra_id"];
+            isOneToOne: false;
+            referencedRelation: "compras";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "compra_etapa_cambios_perfil_id_fkey";
+            columns: ["perfil_id"];
             isOneToOne: false;
             referencedRelation: "perfiles";
             referencedColumns: ["id"];
@@ -1595,6 +1713,8 @@ export type Database = {
           confirmada_por_nombre: string | null;
           created_at: string;
           estado: string;
+          etapa: string;
+          etapa_desde: string;
           excede_tope_al_confirmar: Json;
           fecha_compra: string;
           id: string;
@@ -1608,6 +1728,7 @@ export type Database = {
           proveedor_id: string;
           referencia: string | null;
           revision: number;
+          sin_aprobacion: boolean;
           updated_at: string;
           updated_by_id: string | null;
           updated_by_nombre: string | null;
@@ -1625,6 +1746,8 @@ export type Database = {
           confirmada_por_nombre?: string | null;
           created_at?: string;
           estado?: string;
+          etapa: string;
+          etapa_desde?: string;
           excede_tope_al_confirmar?: Json;
           fecha_compra: string;
           id?: string;
@@ -1638,6 +1761,7 @@ export type Database = {
           proveedor_id: string;
           referencia?: string | null;
           revision?: number;
+          sin_aprobacion?: boolean;
           updated_at?: string;
           updated_by_id?: string | null;
           updated_by_nombre?: string | null;
@@ -1655,6 +1779,8 @@ export type Database = {
           confirmada_por_nombre?: string | null;
           created_at?: string;
           estado?: string;
+          etapa?: string;
+          etapa_desde?: string;
           excede_tope_al_confirmar?: Json;
           fecha_compra?: string;
           id?: string;
@@ -1668,6 +1794,7 @@ export type Database = {
           proveedor_id?: string;
           referencia?: string | null;
           revision?: number;
+          sin_aprobacion?: boolean;
           updated_at?: string;
           updated_by_id?: string | null;
           updated_by_nombre?: string | null;
@@ -6550,6 +6677,35 @@ export type Database = {
           p_base_version: number;
           p_parametros: Json;
         };
+        Returns: Json;
+      };
+      cambiar_etapa_compra: {
+        Args: {
+          p_accion: string;
+          p_actor: Json;
+          p_compra: string;
+          p_motivo: string | null;
+          p_revision: number;
+          p_sustitucion: boolean;
+        };
+        Returns: Json;
+      };
+      compra_registrar_etapa: {
+        Args: {
+          p_accion: string;
+          p_actor: Json;
+          p_compra: string;
+          p_desde: string | null;
+          p_en_sustitucion: boolean;
+          p_evento: string | null;
+          p_hacia: string;
+          p_motivo: string | null;
+          p_sin_aprobacion: boolean;
+        };
+        Returns: string;
+      };
+      compras_migrar_etapas: {
+        Args: Record<PropertyKey, never>;
         Returns: Json;
       };
     };

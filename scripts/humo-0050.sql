@@ -243,8 +243,10 @@ create or replace function pg_temp.mk_emb(n text, cd date, estado text default '
 create or replace function pg_temp.mk_paq(n text, e text, ingreso date default null) returns void language sql as $f$
   insert into public.compra_paquetes (embarque_id, codigo, nombre, fecha_ingreso_estimada) values (pg_temp.kk(e), n, 'Paquete ' || n, ingreso);
   insert into k select n, id from public.compra_paquetes where codigo = n $f$;
+-- (Desde la 0054 solo la carga inicial nace no borrador: las compras confirmadas del fixture llevan origen carga_inicial.)
 create or replace function pg_temp.mk_compra(n text, fecha date, estado text default 'confirmada', prov text default 'norte', oc text default null) returns void language sql as $f$
-  with c as (insert into public.compras (proveedor_id, fecha_compra, estado, numero_oc) values (pg_temp.kk(prov), fecha, estado, oc) returning id)
+  with c as (insert into public.compras (proveedor_id, fecha_compra, estado, numero_oc, origen)
+             values (pg_temp.kk(prov), fecha, estado, oc, case when estado = 'borrador' then 'comprador' else 'carga_inicial' end) returning id)
   insert into k (n, v) select n, c.id from c $f$;
 create or replace function pg_temp.mk_linea(n text, c text, u integer, primera date, tipo text default 'especifica') returns void language sql as $f$
   with l as (
