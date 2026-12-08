@@ -132,7 +132,7 @@ export type VistaDevolucionProps = {
   onRecalcular: () => void;
 };
 
-/** El cuerpo y el pie del modal según la fase, sin hooks. */
+/** El cuerpo y el pie del modal según la fase; su único hook es `useConfirmar()`. */
 export function VistaDevolucion(p: VistaDevolucionProps) {
   const { estado } = p;
   const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();

@@ -134,7 +134,13 @@ describe("Sin confirm() nativo en toda la app (informe UX · A7, cambio de fondo
   it("todo componente que llama a useConfirmar() pinta su diálogo", () => {
     const componentes = todos.filter((f) => f.endsWith(".tsx") && !f.startsWith("src/components/ui/") && sinComentarios(fuente(f)).includes("useConfirmar()"));
     expect(componentes.length).toBeGreaterThan(40);
-    for (const f of componentes) expect(sinComentarios(fuente(f)), f).toMatch(/\{(dialogoConfirmar|dialogo)\}/);
+    for (const f of componentes) {
+      const c = sinComentarios(fuente(f));
+      // Por componente, no solo por archivo: cada llamada a useConfirmar() necesita su diálogo pintado.
+      const llamadas = (c.match(/useConfirmar\(\)/g) ?? []).length;
+      const pintados = (c.match(/\{(dialogoConfirmar|dialogo)\}/g) ?? []).length;
+      expect(pintados, f).toBeGreaterThanOrEqual(llamadas);
+    }
   });
 
   it("los hooks que confirman devuelven `dialogoConfirmar` y la pantalla que los usa lo pinta", () => {

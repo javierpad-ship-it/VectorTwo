@@ -82,7 +82,7 @@ export function UbicacionesTab({
   }
 
   async function quitar(u: UbicacionIgnoradaApi) {
-    if (!(await confirmar({ titulo: "Quitar de las ubicaciones ignoradas", mensaje: `«${u.nombre}» volverá a salir como tienda desconocida en la próxima lectura. ¿Quitarla de la lista?`, confirmar: "Quitar" }))) return;
+    if (!(await confirmar({ titulo: "Quitar de las ubicaciones ignoradas", mensaje: `«${u.nombre}» volverá a salir como tienda desconocida en la próxima lectura. ¿Quitarla de la lista?`, confirmar: "Quitar", peligro: false }))) return;
     setOcupado(true);
     setError(null);
     setAviso(null);

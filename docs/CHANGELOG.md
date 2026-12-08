@@ -2,6 +2,18 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.28.2 · UX 4 — 2026-12-08
+
+**Confirmaciones de la app en todas las pantallas** (cambio de fondo 8 del informe de UX, hallazgo A7; parte de la tanda 4). Los 62 avisos del navegador (`confirm()`) que quedaban en Planificación, Maestros y Administración pasan al diálogo de la app (`useConfirmar()`), como ya estaban Compras, Viajes y embarques, Proveedores y Usuarios. Cada uno conserva la condición, el texto y la acción de antes, y suma un título y un botón con nombre («Eliminar», «Retirar curva», «Aprobar vN»…). Va en rojo lo que borra o no tiene vuelta (eliminar, desactivar, retirar, descartar, revertir, detener, aplicar una curva que pisa el reparto) y en azul lo demás; «Cargar» la venta va en rojo solo si reemplaza un mes ya publicado. Donde «Cancelar» se confundía con la acción (cancelar una corrida, detener la IA, abandonar una carga), el botón de salida dice «Volver».
+
+**Un detalle de comportamiento.** El aviso del navegador congelaba la página; el diálogo no. Al pulsar «Detener» en una corrida de IA, la corrida sigue mientras decides; si termina antes de que respondas, confirmar no hace nada o muestra el aviso con «Recargar».
+
+**Seguridad (S-04).** La política de contenido en modo de observación (`Content-Security-Policy-Report-Only`) suma `script-src-attr 'none'`: avisa de cualquier manejador escrito dentro del HTML (`onclick="…"`), la forma más común de inyectar código. La app no usa ninguno. Sigue sin bloquear nada y sin mandar informes a terceros; se pasa a modo estricto después de revisar la consola en el recorrido del hito. El nonce para los scripts de Next queda para la etapa 2.
+
+**Pruebas.** 10 295 en verde y 2 omitidas, en 464 archivos. Prueba estática nueva: ningún archivo de `src/` llama a `confirm()` del navegador, y cada componente que usa `useConfirmar()` pinta su diálogo. QA apta (cuatro menores: tres corregidos, el de «Detener» aceptado y descrito arriba); `/login` en Chromium sin errores ni avisos de la política.
+
+**Despliegue.** Sin migración ni rutas nuevas.
+
 ## 0.28.1 · M8 i — 2026-12-08
 
 **Comprar desde el hueco** (ficha `docs/modulos/08i-hueco-a-compra.md`; hallazgo A2 del informe de UX, el que faltaba de la tanda 2). Hasta ahora, de una tarjeta de Huecos solo se podía ir al flujo; para comprar había que abrir «Nueva compra» y volver a elegir género, mundo, línea y agrupación de memoria. Ahora se pasa del hueco a la compra en un toque, con la línea ya armada y el saldo a la vista mientras se captura. **Sin migración y sin rutas nuevas:** el hueco viaja en la dirección de la página como ayuda de pantalla, el saldo se lee siempre fresco del servidor y la compra se guarda con la misma validación de siempre. Decisiones 349 a 356 y 388 a 391 de `DECISIONES.md`. Se construyó con las respuestas por defecto de la §11 de la ficha: Javier todavía no contestó las 12 preguntas.
