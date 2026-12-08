@@ -38,9 +38,9 @@ export function CabeceraProyeccion({
   onRecalcular: () => void;
   onParametros: () => void;
   /**
-   * 07k: las acciones del ciclo de antes son opcionales y su botón solo sale si se pasan. «Cerrar» y «Archivar» se retiraron (la API responde
-   * `410 retirada`) y el panel ya no los pasa; con la proyección viva tampoco «Eliminar» ni «Copiar» (la viva y las fotos no se eliminan ni se
-   * copian: se guarda una foto). Antes del paso a la viva, el panel sigue pasando «Eliminar» (en trabajo) y «Copiar para seguir».
+   * 07k: las acciones del ciclo de antes son opcionales y su botón solo sale si se pasan. Antes del paso a la viva el panel pasa «Cerrar»,
+   * «Archivar», «Eliminar» (en trabajo) y «Copiar para seguir», como siempre; con la proyección viva, ninguno (decisión de construcción: 410
+   * solo con viva; la viva y las fotos no se cierran, archivan, eliminan ni copian: se guarda una foto).
    */
   onCerrar?: () => void;
   onArchivar?: () => void;

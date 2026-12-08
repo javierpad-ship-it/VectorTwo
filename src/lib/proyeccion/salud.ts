@@ -4,7 +4,9 @@
  * agrupan, nunca se reescribe una regla. Puro.
  */
 
-export type SaludGrupo = "sin_decidir" | "meses" | "aprobaciones" | "mesa" | "al_dia";
+import { enlaceChipSalud, type GrupoSaludDestino } from "./salud-destino";
+
+export type SaludGrupo = GrupoSaludDestino;
 export type SaludGravedad = "critico" | "aviso";
 
 export type SaludApi = {
@@ -13,7 +15,7 @@ export type SaludApi = {
   texto: string;
   /** Cuántas cosas lo componen (filas, tiendas, láminas…); `null` si no es un conteo. */
   cuantas: number | null;
-  /** A dónde lleva el chip (sin enlace para quien no puede verlo). */
+  /** A dónde lleva el chip (sin enlace para quien no puede verlo). Sale de `enlaceChipSalud` (salud-destino.ts), la misma regla que usa la pantalla. */
   enlace: string | null;
   /** Los códigos de M7 que lo componen. */
   codigos: string[];
@@ -43,14 +45,6 @@ const TEXTO: Record<SaludGrupo, string> = {
   mesa: "Láminas sin escribir",
   al_dia: "Al día",
 };
-const ENLACE: Record<SaludGrupo, string> = {
-  sin_decidir: "/planificacion/proyeccion?pestana=por-linea&solo=sin_decidir",
-  meses: "/planificacion/proyeccion?pestana=por-linea&solo=meses_descuadrados",
-  aprobaciones: "/planificacion/curvas",
-  mesa: "/planificacion/mesa",
-  al_dia: "/planificacion/proyeccion",
-};
-
 /** Códigos del Niño que `motivoRechazoCerrar` devuelve (06e): van al chip de aprobaciones como `bloqueos_nino`. */
 const CODIGOS_NINO = new Set(["anio_siguiente_atipico", "factor_faltante", "factor_desfasado", "factor_sin_confirmar", "factores_cambiados", "temporada_cambiada"]);
 
@@ -120,13 +114,14 @@ export function armarSalud(causas: readonly CausaSalud[], extras: ExtrasSalud, c
   for (const grupo of ORDEN) {
     const g = porGrupo.get(grupo);
     if (!g) continue;
+    const codigos = [...g.codigos];
     salida.push({
       grupo,
       gravedad: GRAVEDAD[grupo],
       texto: TEXTO[grupo],
       cuantas: g.hayConteo ? g.cuantas : null,
-      enlace: conEnlaces ? ENLACE[grupo] : null,
-      codigos: [...g.codigos],
+      enlace: conEnlaces ? enlaceChipSalud({ grupo, codigos }) : null,
+      codigos,
     });
   }
   return salida;

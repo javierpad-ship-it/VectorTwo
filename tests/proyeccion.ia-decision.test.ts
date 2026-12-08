@@ -40,7 +40,7 @@ import { PUT as decidirFilaRuta } from "@/app/api/proyeccion/proyecciones/[id]/f
 import { PUT as decidirTienda } from "@/app/api/proyeccion/proyecciones/[id]/tiendas/[tiendaId]/anios/[anio]/route";
 import { GET as matriz } from "@/app/api/proyeccion/proyecciones/[id]/matriz/route";
 import { GET as mensual } from "@/app/api/proyeccion/proyecciones/[id]/mensual/route";
-import { cerrar } from "./proyeccion.cerrar-legado";
+import { POST as cerrar } from "@/app/api/proyeccion/proyecciones/[id]/cerrar/route";
 import { GET as cerrada } from "@/app/api/proyeccion/cerrada/route";
 import { decidirFila } from "@/lib/proyeccion/servicio-edicion";
 import { construirVenta, GEN, LIN, MUN, N, AM, tiendas as tiendasFixture } from "./proyeccion.fixture";

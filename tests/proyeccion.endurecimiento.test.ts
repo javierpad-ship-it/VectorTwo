@@ -37,7 +37,8 @@ import { POST as aplicarCurva } from "@/app/api/proyeccion/proyecciones/[id]/apl
 import { GET as tiendas } from "@/app/api/proyeccion/proyecciones/[id]/tiendas/route";
 import { PUT as decidirTienda } from "@/app/api/proyeccion/proyecciones/[id]/tiendas/[tiendaId]/anios/[anio]/route";
 import { GET as filasDeTienda } from "@/app/api/proyeccion/proyecciones/[id]/tiendas/[tiendaId]/filas/route";
-import { archivar, cerrar } from "./proyeccion.cerrar-legado";
+import { POST as archivar } from "@/app/api/proyeccion/proyecciones/[id]/archivar/route";
+import { POST as cerrar } from "@/app/api/proyeccion/proyecciones/[id]/cerrar/route";
 import { PUT as guardarFactores } from "@/app/api/proyeccion/factores/route";
 import { GET as cerrada } from "@/app/api/proyeccion/cerrada/route";
 import { construirVenta, AM, N, tiendas as tiendasFixture } from "./proyeccion.fixture";

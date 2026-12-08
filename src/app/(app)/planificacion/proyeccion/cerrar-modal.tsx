@@ -1,7 +1,7 @@
 "use client";
 
-// 07k (E1): RETIRADO. La API de «Cerrar» responde `410 retirada` y el panel ya no monta este modal; queda hasta la limpieza de E2 (sus
-// pruebas de render documentan el comportamiento de antes). No volver a montarlo.
+// 07k (E1): se monta solo ANTES del paso a la proyección viva (decisión de construcción: 410 solo con viva). Con viva, la API de «Cerrar»
+// responde `410 retirada` y el panel no lo ofrece.
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";

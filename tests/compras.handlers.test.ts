@@ -372,6 +372,16 @@ describe("GET /api/flujo/fila", () => {
     expect(data.avisos).toEqual(expect.arrayContaining(["entregas_vencidas", "posible_doble_conteo"]));
   });
 
+  it("07k §3.3: el detalle trae los mismos sellos que la fila en la lista («Cambió» y «Sin decidir»), con el mismo cálculo", async () => {
+    const lista = await leer<FlujoApi>(await flujo(get("/flujo")));
+    const enLista = lista.data.filas.find((f) => f.gml_id === NODO_M8.polo && f.agrupacion_marca_id === AGR_M8.premium);
+    expect(enLista).toBeDefined();
+    const { data } = await leer<FilaFlujoDetalleApi>(await filaDetalle(get("/flujo/fila", `?gml_id=${NODO_M8.polo}&agrupacion_marca_id=${AGR_M8.premium}`)));
+    expect(typeof data.cambio_vs_foto_u).toBe("number");
+    expect(typeof data.sin_decidir).toBe("boolean");
+    expect({ cambio_vs_foto_u: data.cambio_vs_foto_u, sin_decidir: data.sin_decidir }).toEqual({ cambio_vs_foto_u: enLista?.cambio_vs_foto_u, sin_decidir: enLista?.sin_decidir });
+  });
+
   it("una fila que no existe: 404 fila_no_encontrada; faltan datos: 400", async () => {
     const r = await filaDetalle(get("/flujo/fila", `?gml_id=${INEXISTENTE}&agrupacion_marca_id=${AGR_M8.premium}`));
     expect(r.status).toBe(404);

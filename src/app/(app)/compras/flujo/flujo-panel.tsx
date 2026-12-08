@@ -365,6 +365,7 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
               historia={parametros.historia}
               onHistoria={(n) => cambiar({ historia: n })}
               hrefLlegadasGml={hrefLlegadasGml}
+              fotoReferencia={lista.datos?.datos.proyeccion?.foto_referencia ?? null}
             />
           )}
         </div>

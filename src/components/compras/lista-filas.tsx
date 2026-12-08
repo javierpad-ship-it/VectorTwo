@@ -129,9 +129,10 @@ export function ListaFilas({
 
 /**
  * 07k §4.4: las insignias de la fila sobre la proyección viva: «Cambió ±N u» (Δ de la demanda del horizonte frente a la foto de referencia) y
- * «Sin decidir» (su registro vigente todavía es una propuesta). Solo números, sin enlaces: también las ve el comprador (decisión 113).
+ * «Sin decidir» (su registro vigente todavía es una propuesta). Solo números, sin enlaces: también las ve el comprador (decisión 113). La usan la
+ * lista y el detalle de la fila (`GET /api/flujo/fila` trae los mismos sellos, con el mismo `sellosDe` que la lista).
  */
-export function SellosProyeccion({ fila, fotoReferencia }: { fila: Pick<FilaDeLista, "fila">; fotoReferencia: { periodo: string } | null }) {
+export function SellosProyeccion({ fila, fotoReferencia }: { fila: { fila: { cambio_vs_foto_u?: number; sin_decidir?: boolean } }; fotoReferencia: { periodo: string } | null }) {
   const cambio = selloCambio(fila.fila.cambio_vs_foto_u, fotoReferencia);
   if (!cambio && !fila.fila.sin_decidir) return null;
   return (

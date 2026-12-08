@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { armarSalud, grupoDeCausa, type ExtrasSalud } from "@/lib/proyeccion/salud";
+import { armarSalud, grupoDeCausa, type CausaSalud, type ExtrasSalud } from "@/lib/proyeccion/salud";
+import { destinoChipSalud, enlaceDeDestino } from "@/lib/proyeccion/salud-destino";
 
 /** 07k §3.2 (decisión 338): las causas del cierre agrupadas en cinco chips que no bloquean nada. */
 
@@ -46,6 +47,30 @@ describe("armarSalud", () => {
     expect(de.mesa).toMatchObject({ cuantas: 2, codigos: ["laminas_sin_escribir"], enlace: "/planificacion/mesa" });
     expect(de.al_dia).toMatchObject({ codigos: ["desactualizada", "corte_atrasado"] });
     expect(salud.every((s) => s.enlace !== null)).toBe(true);
+    // Los destinos reales (pestañas y acciones que existen), no `pestana=por-linea&solo=…`.
+    expect(de.meses.enlace).toBe("/planificacion/proyeccion"); // con el cálculo incompleto, recalcular (la cabecera ofrece «Recalcular»)
+    expect(de.aprobaciones.enlace).toBe("/planificacion/proyeccion?pestana=factores");
+    expect(de.sin_decidir.enlace).toBe("/planificacion/proyeccion?pestana=aprobacion");
+    expect(de.al_dia.enlace).toBe("/planificacion/proyeccion?accion=avanzar_corte");
+  });
+
+  it("el enlace de cada chip sale de la misma regla que usa la pantalla (salud-destino.ts): una sola verdad", () => {
+    const casos: [CausaSalud[], Partial<ExtrasSalud>, string, string][] = [
+      [[{ codigo: "filas_sin_decidir", mensaje: "", detalle: { total_filas_sin_decidir: 1 } }], {}, "sin_decidir", "/planificacion/proyeccion?pestana=aprobacion"],
+      [[{ codigo: "meses_descuadrados", mensaje: "", detalle: { meses_descuadrados: [{ anio: 2026, filas: 1 }] } }], {}, "meses", "/planificacion/proyeccion?pestana=mensual"],
+      [[{ codigo: "crecimientos_sin_aprobar", mensaje: "" }], {}, "aprobaciones", "/planificacion/proyeccion?pestana=crecimientos"],
+      [[{ codigo: "version_metodo", mensaje: "" }], {}, "aprobaciones", "/planificacion/proyeccion"],
+      [[], { laminasSinEscribir: 3 }, "mesa", "/planificacion/mesa"],
+      [[{ codigo: "desactualizada", mensaje: "" }], {}, "al_dia", "/planificacion/proyeccion"],
+    ];
+    for (const [causas, extras, grupo, enlace] of casos) {
+      const [chip] = armarSalud(causas, { ...sinExtras, ...extras });
+      expect(chip.grupo).toBe(grupo);
+      expect(chip.enlace, grupo).toBe(enlace);
+      expect(chip.enlace).toBe(enlaceDeDestino(destinoChipSalud(chip)));
+    }
+    const todo = JSON.stringify(armarSalud([{ codigo: "filas_sin_decidir", mensaje: "", detalle: { total_filas_sin_decidir: 1 } }], sinExtras));
+    expect(todo).not.toMatch(/por-linea|solo=/);
   });
 
   it("sin enlaces para quien no puede verlos", () => {

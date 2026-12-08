@@ -5,17 +5,15 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { ProyeccionApi } from "@/lib/proyeccion/tipos-api";
-import type { ProyeccionVivaApi, SaludApi } from "@/lib/proyeccion/tipos-viva";
+import type { ProyeccionVivaApi } from "@/lib/proyeccion/tipos-viva";
+import { ChipsSalud } from "@/components/proyeccion/chips-salud";
 import {
-  ayudaChipSalud,
-  destinoChipSalud,
   esFoto,
   etiquetaAvanzarCorte,
   etiquetaTipoFoto,
   mesCorto,
   momentoCorto,
   textoCambiosDesdeFoto,
-  textoChipSalud,
   tituloViva,
   type DestinoChip,
 } from "@/lib/proyeccion/viva-vista";
@@ -34,54 +32,6 @@ const TIPO_EVENTO: Record<string, string> = {
   deshacer: "deshacer",
   foto: "foto",
 };
-
-const CLASE_CHIP: Record<SaludApi["gravedad"], string> = {
-  critico: "border-alerta/40 bg-alerta-suave text-alerta hover:bg-alerta/15",
-  aviso: "border-aviso/50 bg-aviso-suave text-tinta hover:bg-aviso/20",
-};
-
-/**
- * 07k §4.1: los cinco chips de salud de la viva, solo los que tienen algo. Reemplazan al modal de «Cerrar»: no bloquean nada, dicen qué falta y
- * llevan a donde se arregla (pestaña, mesa, avanzar el corte o recalcular). Cada chip es un blanco de toque de 44 px en el celular.
- */
-export function ChipsSalud({ salud, calculando, onDestino }: { salud: readonly SaludApi[]; calculando: boolean; onDestino: (d: DestinoChip) => void }) {
-  if (calculando) return <p className="text-xs text-tinta-suave">Salud: se revisa al terminar el cálculo.</p>;
-  if (salud.length === 0) {
-    return (
-      <p className="text-xs text-exito" role="status">
-        Salud: nada pendiente.
-      </p>
-    );
-  }
-  return (
-    <ul className="flex flex-wrap gap-1.5" aria-label="Salud de la proyección">
-      {salud.map((s) => {
-        const destino = destinoChipSalud(s);
-        const clase = `inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11 tactil:px-3 ${CLASE_CHIP[s.gravedad]}`;
-        const ayuda = ayudaChipSalud(s);
-        const contenido = (
-          <>
-            <span aria-hidden>{s.gravedad === "critico" ? "●" : "○"}</span>
-            {textoChipSalud(s)}
-          </>
-        );
-        return (
-          <li key={s.grupo}>
-            {destino.tipo === "enlace" ? (
-              <Link href={destino.href} className={clase} title={ayuda} aria-label={`${textoChipSalud(s)}: ${ayuda}`}>
-                {contenido}
-              </Link>
-            ) : (
-              <button type="button" className={clase} title={ayuda} aria-label={`${textoChipSalud(s)}: ${ayuda}`} onClick={() => onDestino(destino)}>
-                {contenido}
-              </button>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
 
 /**
  * Cabecera de la proyección viva (07k §4.1), sobre la cabecera de siempre: qué es («Compras, Huecos y la Mesa leen esta proyección»), el botón

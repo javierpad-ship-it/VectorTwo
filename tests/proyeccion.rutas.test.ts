@@ -42,7 +42,8 @@ import { PUT as decidirTienda } from "@/app/api/proyeccion/proyecciones/[id]/tie
 import { GET as filasDeTienda } from "@/app/api/proyeccion/proyecciones/[id]/tiendas/[tiendaId]/filas/route";
 import { GET as matriz } from "@/app/api/proyeccion/proyecciones/[id]/matriz/route";
 import { GET as mensual } from "@/app/api/proyeccion/proyecciones/[id]/mensual/route";
-import { archivar, cerrar } from "./proyeccion.cerrar-legado";
+import { POST as archivar } from "@/app/api/proyeccion/proyecciones/[id]/archivar/route";
+import { POST as cerrar } from "@/app/api/proyeccion/proyecciones/[id]/cerrar/route";
 import { GET as leerFactores, PUT as guardarFactores } from "@/app/api/proyeccion/factores/route";
 import { POST as sincronizar } from "@/app/api/proyeccion/factores/sincronizar/route";
 import { GET as cerrada } from "@/app/api/proyeccion/cerrada/route";

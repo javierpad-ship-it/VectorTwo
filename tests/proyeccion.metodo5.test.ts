@@ -35,7 +35,7 @@ import { GET as leerUna, PATCH as editar } from "@/app/api/proyeccion/proyeccion
 import { POST as calcular } from "@/app/api/proyeccion/proyecciones/[id]/calcular/route";
 import { PUT as decidirFila } from "@/app/api/proyeccion/proyecciones/[id]/filas/[filaId]/anios/[anio]/route";
 import { PUT as decidirTienda } from "@/app/api/proyeccion/proyecciones/[id]/tiendas/[tiendaId]/anios/[anio]/route";
-import { cerrar } from "./proyeccion.cerrar-legado";
+import { POST as cerrar } from "@/app/api/proyeccion/proyecciones/[id]/cerrar/route";
 import { GET as leerFactores, PUT as guardarFactores } from "@/app/api/proyeccion/factores/route";
 import { POST as sincronizar } from "@/app/api/proyeccion/factores/sincronizar/route";
 import { GET as cerrada } from "@/app/api/proyeccion/cerrada/route";

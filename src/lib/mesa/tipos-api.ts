@@ -413,7 +413,8 @@ export type MesaApi = {
   /** Mundos de las láminas del grupo (para el filtro). */
   mundos: { id: string; nombre: string }[];
   corrida: { id: string; k_prima: string; vigente: boolean; origen: OrigenCorrida } | null;
-  proyeccion: { id: string; nombre: string; calculado_at: string | null } | null;
+  /** 07k §4.6: `es_viva` (aditivo) = el destino es la proyección viva («Escribe en: Proyección …» y «Listo: el Flujo y las compras ya leen…»). */
+  proyeccion: { id: string; nombre: string; calculado_at: string | null; anio_en_curso?: number; es_viva?: boolean } | null;
 };
 
 // ─── Exportar (§3.1 `GET /api/mesa/exportar`, §8 Excel) ───

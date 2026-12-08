@@ -31,7 +31,7 @@ vi.mock("@/lib/curvas/lectura", async (original) => {
 import { GET as bloqueos } from "@/app/api/direccion/bloqueos/route";
 import { POST as crear } from "@/app/api/proyeccion/proyecciones/route";
 import { POST as calcular } from "@/app/api/proyeccion/proyecciones/[id]/calcular/route";
-import { cerrar } from "./proyeccion.cerrar-legado";
+import { POST as cerrar } from "@/app/api/proyeccion/proyecciones/[id]/cerrar/route";
 import { PUT as decidirFila } from "@/app/api/proyeccion/proyecciones/[id]/filas/[filaId]/anios/[anio]/route";
 import { PUT as decidirTienda } from "@/app/api/proyeccion/proyecciones/[id]/tiendas/[tiendaId]/anios/[anio]/route";
 import { armarBloqueos, causasDeCierre, contarFilasQueBloquean, vaciarCacheBloqueos } from "@/lib/direccion/cierre";

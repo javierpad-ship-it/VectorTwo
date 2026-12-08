@@ -864,7 +864,10 @@ export async function leerMesa(q: MesaQuery): Promise<Salida<MesaApi>> {
     laminas: ordenarLista(filtradas),
     mundos: [...mundos].map(([id, nombre]) => ({ id, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre, "es")),
     corrida: ctx.referencia ? { id: ctx.referencia.id, k_prima: kDe(ctx.referencia), vigente: ctx.referencia.id === ctx.vigente?.id, origen: "motor" } : null,
-    proyeccion: proy.data ? { id: proy.data.id, nombre: proy.data.nombre, calculado_at: proy.data.calculado_at } : null,
+    // 07k §4.6 (aditivo): si el destino es la viva, la pantalla dice «Escribe en: Proyección …» y, al terminar, que el Flujo ya lee las cifras.
+    proyeccion: proy.data
+      ? { id: proy.data.id, nombre: proy.data.nombre, calculado_at: proy.data.calculado_at, anio_en_curso: proy.data.anio_en_curso, es_viva: proy.data.es_viva === true }
+      : null,
   });
 }
 

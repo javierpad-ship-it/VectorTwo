@@ -39,7 +39,6 @@ import {
   TEXTO_DERIVA_AJENA,
   TEXTO_DESHECHA_EN_PARTE,
   TEXTO_ESCRITA_PARCIAL,
-  TEXTO_FLUJO,
   TEXTO_LAMINA_DESACTUALIZADA,
   TEXTO_OMITIDA_AJENO,
   TEXTO_REVISE,
@@ -60,6 +59,8 @@ import {
   textoRechazo,
   textoTandas,
   textoResumen,
+  textoDestinoEscritura,
+  textoFlujoTrasEscribir,
   textoVersiones,
   textoVistaPreviaDeshacer,
   tituloDialogo,
@@ -69,6 +70,7 @@ import {
   urlDeshacer,
   urlEscrituras,
   type AlcanceEscritura,
+  type DestinoEscrituraMesa,
   type EscrituraHistorial,
   type TandaEscritura,
   type VistaPreviaDeshacer,
@@ -82,11 +84,15 @@ const nuevoId = (): string => crypto.randomUUID();
  */
 export function BarraEscritura({
   proyeccion,
+  anio,
   aprobadasSinEscribir,
   onEscribirTodas,
   onHistorial,
 }: {
-  proyeccion: { id: string; nombre: string } | null;
+  /** 07k: con la viva (`es_viva`), «Escribe en: Proyección …». */
+  proyeccion: DestinoEscrituraMesa | null;
+  /** Año de la mesa (rótulo de la viva si la API no trae el de la proyección). */
+  anio: number;
   /** Aprobadas del grupo que no están escritas ni adoptadas en esta proyección. */
   aprobadasSinEscribir: number;
   onEscribirTodas: () => void;
@@ -98,9 +104,7 @@ export function BarraEscritura({
         <div className="min-w-0 flex-1 text-sm">
           <p className="font-medium text-tinta">Escritura en Vector2</p>
           <p className="break-words text-tinta-suave">
-            {proyeccion
-              ? `Destino: ${proyeccion.nombre} · ${plural(aprobadasSinEscribir, "aprobada sin escribir", "aprobadas sin escribir")} en este grupo`
-              : "No hay proyección en trabajo del año: no se puede escribir."}
+            {proyeccion ? textoDestinoEscritura(proyeccion, anio, aprobadasSinEscribir) : "No hay proyección en trabajo del año: no se puede escribir."}
           </p>
         </div>
         {proyeccion && (
@@ -384,7 +388,7 @@ export function DialogoEscritura({
   onCerrar,
   onCambio,
 }: {
-  proyeccion: { id: string; nombre: string };
+  proyeccion: DestinoEscrituraMesa;
   alcance: AlcanceEscritura;
   tiendas: Readonly<Record<string, string>>;
   onCerrar: () => void;
@@ -552,7 +556,7 @@ export function DialogoEscritura({
               <Alert tono="exito">
                 <span className="block">{textoEscrituraTerminada(corrida.respuestas)}</span>
                 <span className="mt-1 block">
-                  {TEXTO_FLUJO}{" "}
+                  {textoFlujoTrasEscribir(proyeccion)}{" "}
                   <Link className="font-medium text-marca underline" href={enlaceProyeccion(proyeccion.id)}>
                     Ir a Proyección
                   </Link>

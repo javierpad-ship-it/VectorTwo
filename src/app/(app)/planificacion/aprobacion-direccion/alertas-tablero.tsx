@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { ChipsSalud } from "@/components/proyeccion/chips-salud";
 import type { AlertaApi } from "@/lib/direccion/tipos-api";
 import { alertasDe, esEnlaceInterno, ROTULO_NIVEL, textoVerInformativas, type ItemBloqueo, type NivelVisual, type VistaBloqueos } from "./vista-tablero";
 
@@ -49,7 +50,11 @@ const itemBloqueo = (nivel: NivelVisual) =>
     return <ItemAlerta key={`${b.codigo}-${i}`} nivel={nivel} titulo={b.mensaje} detalles={b.detalles} codigo={b.codigo} />;
   };
 
-/** Lo que bloquearía el cierre (solo en trabajo), con el código y el mensaje del cierre tal cual; «desactualizada» va aparte, como aviso. */
+/**
+ * Lo que bloquearía el cierre (solo en trabajo), con el código y el mensaje del cierre tal cual; «desactualizada» va aparte, como aviso.
+ * 07k (§3.6, §5.7): en la viva no hay cierre y «Bloqueos» = la salud: los cinco chips (cada uno con el `enlace` del servidor, la misma regla que la
+ * pantalla de Proyección) y, plegado, el detalle con los mensajes de M7.
+ */
 export function BloqueosCierre({ bloqueos, onReintentar }: { bloqueos: VistaBloqueos; onReintentar?: () => void }) {
   if (bloqueos.estado === "no_aplica") return null;
   if (bloqueos.estado === "cargando") {
@@ -74,12 +79,32 @@ export function BloqueosCierre({ bloqueos, onReintentar }: { bloqueos: VistaBloq
       </Alert>
     );
   }
+  const hayDetalle = bloqueos.duros.length > 0 || bloqueos.forzables.length > 0;
+  if (bloqueos.salud !== null) {
+    return (
+      <div className="space-y-2">
+        <p className="text-sm font-medium text-tinta" aria-live="polite">
+          {bloqueos.titulo}
+        </p>
+        <ChipsSalud salud={bloqueos.salud} etiqueta="Salud de la proyección viva" />
+        {hayDetalle && (
+          <details className="rounded-lg border border-borde">
+            <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium text-marca-oscura">Ver el detalle</summary>
+            <ul className="space-y-2 px-3 pb-3">
+              {bloqueos.duros.map(itemBloqueo("bloquea"))}
+              {bloqueos.forzables.map(itemBloqueo("forzable"))}
+            </ul>
+          </details>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium text-tinta" aria-live="polite">
         {bloqueos.titulo}
       </p>
-      {(bloqueos.duros.length > 0 || bloqueos.forzables.length > 0) && (
+      {hayDetalle && (
         <ul className="space-y-2">
           {bloqueos.duros.map(itemBloqueo("bloquea"))}
           {bloqueos.forzables.map(itemBloqueo("forzable"))}

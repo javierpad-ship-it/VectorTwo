@@ -119,11 +119,15 @@ describe("rutas de 07k: el guard es la primera línea", () => {
     }
   });
 
-  it("cerrar y archivar no llaman a ningún servicio: responden 410", () => {
-    for (const ruta of ["src/app/api/proyeccion/proyecciones/[id]/cerrar/route.ts", "src/app/api/proyeccion/proyecciones/[id]/archivar/route.ts"]) {
-      const t = sinComentarios(fuente(ruta));
-      expect(t, ruta).toContain('errorConCodigo(MENSAJES_VIVA.retirada, 410, "retirada")');
-      expect(t, ruta).not.toMatch(/cerrarProyeccion|archivarProyeccion|supabaseAdmin/);
+  it("cerrar y archivar: decisión de construcción, 410 solo con viva (la regla vive en el servicio, antes de leer la proyección)", () => {
+    const servicio = sinComentarios(fuente("src/lib/proyeccion/servicio.ts"));
+    expect(servicio).toMatch(/async function retiradaSiHayViva\(d: Db\)[\s\S]*?leerViva\(d\)[\s\S]*?fallaMensaje\(MENSAJES_VIVA\.retirada, 410, "retirada"\)/);
+    for (const nombre of ["cerrarProyeccion", "archivarProyeccion"]) {
+      const i = servicio.indexOf(`export async function ${nombre}(`);
+      const cuerpo = servicio.slice(i, servicio.indexOf("proyeccionOr404", i));
+      expect(cuerpo, nombre).toContain("await retiradaSiHayViva(d)");
     }
+    expect(fuente("src/app/api/proyeccion/proyecciones/[id]/cerrar/route.ts")).toContain("decisión de construcción: 410 solo con viva");
+    expect(fuente("src/app/api/proyeccion/proyecciones/[id]/archivar/route.ts")).toContain("decisión de construcción: 410 solo con viva");
   });
 });

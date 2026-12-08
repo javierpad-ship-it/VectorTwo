@@ -20,6 +20,7 @@ vi.mock("@/lib/supabase/admin", async () => {
 
 const { proyeccionDeCompras, asegurarFotoReferencia, tomarFotoManual, listarFotos, registrarEvento, leerViva } = await import("@/lib/proyeccion/viva");
 const { aprobarConFoto } = await import("@/lib/direccion/consultas");
+const { archivarProyeccion, cerrarProyeccion } = await import("@/lib/proyeccion/servicio");
 const { clienteSupabasePg } = await import("./cliente-pg");
 
 type Db = Parameters<typeof proyeccionDeCompras>[0];
@@ -184,5 +185,23 @@ describe.skipIf(!HAY_BASE)("07k E1: la proyección viva por los servicios (Postg
     // Pedir aprobar otra que no es la viva: no_es_viva.
     const otra = await aprobarConFoto(db() as never, { ...params, proyeccion_id: e.proyB });
     expect(otra.data).toMatchObject({ error: "no_es_viva" });
+  });
+
+  it("decisión de construcción, 410 solo con viva: con viva, cerrar y archivar responden 410 retirada; sin viva, archivar sigue con las reglas de siempre", async () => {
+    const actor = { id: "00000000-0000-4000-8000-000000000000", nombre: "Prueba" };
+    const conViva = [await cerrarProyeccion(e.proy, null, true, actor), await archivarProyeccion(e.proyB)];
+    for (const r of conViva) {
+      expect(r.respuesta?.status).toBe(410);
+      expect(((await r.respuesta?.json()) as { codigo: string }).codigo).toBe("retirada");
+    }
+    expect(await escalar<string>(c, "select estado from public.proyecciones where id = $1", [e.proyB])).not.toBe("archivada");
+
+    // Sin viva (antes del paso): archivar pasa a las reglas de siempre. Sobre una ya archivada responde el `409 archivada` de M7 (no 410): así se
+    // prueba el camino sin escrituras directas (el cliente de prueba no las admite; el archivado completo lo prueban los handlers con la base falsa).
+    await c.query("update public.proyecciones set es_viva = false where id = $1", [e.proy]);
+    await c.query("update public.proyecciones set estado = 'archivada' where id = $1", [e.proyB]);
+    const sinViva = await archivarProyeccion(e.proyB);
+    expect(sinViva.respuesta?.status).toBe(409);
+    expect(((await sinViva.respuesta?.json()) as { codigo: string }).codigo).toBe("archivada");
   });
 });

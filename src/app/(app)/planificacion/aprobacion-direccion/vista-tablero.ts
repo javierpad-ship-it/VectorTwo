@@ -421,7 +421,17 @@ export type VistaBloqueos =
   | { estado: "no_aplica" }
   | { estado: "cargando" }
   | { estado: "error"; mensaje: string }
-  | { estado: "listo"; duros: ItemBloqueo[]; forzables: ItemBloqueo[]; titulo: string };
+  | {
+      estado: "listo";
+      duros: ItemBloqueo[];
+      forzables: ItemBloqueo[];
+      titulo: string;
+      /** 07k §3.6 y §5.7: en la viva, «Bloqueos» = la salud (los cinco chips, con el `enlace` del servidor); `null` fuera de la viva. */
+      salud: SaludDireccionApi[] | null;
+    };
+
+/** Un chip de salud tal como lo trae `GET /api/direccion/bloqueos` en la viva. */
+export type SaludDireccionApi = NonNullable<Extract<BloqueosCierreApi, { aplica: true }>["salud"]>[number];
 
 const textoDe = (v: unknown): string | null => {
   if (typeof v === "string" && v.trim() !== "") return v;
@@ -460,8 +470,14 @@ export function vistaBloqueos(args: { enTrabajo: boolean; datos: BloqueosCierreA
   };
   const duros = b.bloqueos.filter((x) => !x.forzable).map(item);
   const forzables = b.bloqueos.filter((x) => x.forzable).map(item);
+  const salud = b.salud ?? null;
+  if (salud !== null) {
+    // En la viva no hay cierre: lo que antes lo bloqueaba es la salud, que no bloquea nada (decisión 338).
+    const titulo = salud.length === 0 ? "Salud de la proyección: nada pendiente" : `Salud de la proyección: ${plural(salud.length, "pendiente", "pendientes")}`;
+    return { estado: "listo", duros, forzables, titulo, salud };
+  }
   const titulo = duros.length > 0 ? `${plural(duros.length, "causa bloquearía", "causas bloquearían")} el cierre` : forzables.length > 0 ? "Nada bloquea el cierre; está desactualizada" : "Nada bloquea el cierre";
-  return { estado: "listo", duros, forzables, titulo };
+  return { estado: "listo", duros, forzables, titulo, salud: null };
 }
 
 /** Lo que completa la pantalla con `/bloqueos` en la 5.ª línea del resumen (§4.3), en minúscula para ir tras un «;». `null` si no aplica. */
@@ -474,6 +490,7 @@ export function fraseBloqueos(v: VistaBloqueos): string | null {
     case "error":
       return "no se pudo comprobar qué bloquearía el cierre";
     case "listo":
+      if (v.salud !== null) return v.salud.length === 0 ? "nada pendiente en la salud" : `pendiente en la salud: ${v.salud.map((s) => s.texto.toLowerCase()).join(", ")}`;
       if (v.duros.length > 0) return `${plural(v.duros.length, "causa bloquearía", "causas bloquearían")} el cierre`;
       return v.forzables.length > 0 ? "está desactualizada, pero se puede cerrar igual" : "nada bloquea el cierre";
   }

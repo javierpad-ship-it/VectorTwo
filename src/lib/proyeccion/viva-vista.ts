@@ -140,30 +140,10 @@ export const NOTA_CERRADA_ANTERIOR = "Era la proyección cerrada que usaba Compr
 // ─── Salud (cinco chips) ───
 
 /**
- * A dónde lleva cada chip de salud desde la pantalla de Proyección. Se resuelve aquí (no con el `enlace` del servidor) para quedarse en la misma
- * pantalla, con la pestaña que corresponde, o lanzar la acción que lo arregla (avanzar el corte o recalcular).
+ * A dónde lleva cada chip de salud: la regla única vive en `salud-destino.ts` (el servidor arma con ella el `enlace` de la API). La pantalla de
+ * Proyección usa el destino para quedarse en la misma página; las demás pantallas, el `enlace` que ya trae la API.
  */
-export type DestinoChip =
-  | { tipo: "pestana"; pestana: "aprobacion" | "mensual" | "crecimientos" | "factores" }
-  | { tipo: "enlace"; href: string }
-  | { tipo: "accion"; accion: "avanzar_corte" | "recalcular" };
-
-export function destinoChipSalud(s: Pick<SaludApi, "grupo" | "codigos">): DestinoChip {
-  switch (s.grupo) {
-    case "sin_decidir":
-      return { tipo: "pestana", pestana: "aprobacion" };
-    case "meses":
-      return s.codigos.includes("calculo_incompleto") ? { tipo: "accion", accion: "recalcular" } : { tipo: "pestana", pestana: "mensual" };
-    case "aprobaciones":
-      if (s.codigos.includes("bloqueos_nino")) return { tipo: "pestana", pestana: "factores" };
-      if (s.codigos.includes("metodo_viejo") && !s.codigos.some((c) => c.startsWith("crecimientos_"))) return { tipo: "accion", accion: "recalcular" };
-      return { tipo: "pestana", pestana: "crecimientos" };
-    case "mesa":
-      return { tipo: "enlace", href: "/planificacion/mesa" };
-    case "al_dia":
-      return s.codigos.includes("corte_atrasado") ? { tipo: "accion", accion: "avanzar_corte" } : { tipo: "accion", accion: "recalcular" };
-  }
-}
+export { destinoChipSalud, enlaceDeDestino, type DestinoChip } from "./salud-destino";
 
 const AYUDA_CODIGO: Record<string, string> = {
   filas_sin_decidir: "filas con propuesta sin decidir",

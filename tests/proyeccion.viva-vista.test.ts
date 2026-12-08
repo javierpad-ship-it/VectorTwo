@@ -35,7 +35,8 @@ import {
   tituloViva,
   totalesPorAnio,
 } from "../src/lib/proyeccion/viva-vista";
-import { BandaSoloLectura, CabeceraViva, ChipsSalud } from "../src/app/(app)/planificacion/proyeccion/cabecera-viva";
+import { BandaSoloLectura, CabeceraViva } from "../src/app/(app)/planificacion/proyeccion/cabecera-viva";
+import { ChipsSalud } from "../src/components/proyeccion/chips-salud";
 import { AlertaError } from "../src/app/(app)/planificacion/proyeccion/comunes";
 import { SellosProyeccion } from "../src/components/compras/lista-filas";
 import { soloLasQueCambiaron, type FilaDeLista } from "../src/components/compras/vista-flujo";
@@ -186,7 +187,7 @@ describe("viva y fotos", () => {
 });
 
 describe("salud en cinco chips", () => {
-  it("cada chip lleva a donde se arregla (no al enlace del servidor)", () => {
+  it("cada chip lleva a donde se arregla (la misma regla con la que el servidor arma su enlace)", () => {
     expect(destinoChipSalud(salud("sin_decidir", ["filas_sin_decidir"]))).toEqual({ tipo: "pestana", pestana: "aprobacion" });
     expect(destinoChipSalud(salud("meses", ["meses_descuadrados"]))).toEqual({ tipo: "pestana", pestana: "mensual" });
     expect(destinoChipSalud(salud("meses", ["meses_descuadrados", "calculo_incompleto"]))).toEqual({ tipo: "accion", accion: "recalcular" });
@@ -212,6 +213,26 @@ describe("salud en cinco chips", () => {
     expect(s).toContain("tactil:min-h-11");
     expect(html(createElement(ChipsSalud, { salud: [], calculando: false, onDestino: noop }))).toContain("Salud: nada pendiente.");
     expect(html(createElement(ChipsSalud, { salud: [salud("meses", ["x"])], calculando: true, onDestino: noop }))).toContain("se revisa al terminar el cálculo");
+  });
+
+  it("fuera de Proyección (sin onDestino): cada chip es un enlace al `enlace` de la API; sin enlace, solo texto", () => {
+    const s = html(
+      createElement(ChipsSalud, {
+        salud: [salud("sin_decidir", ["filas_sin_decidir"], { cuantas: 4, enlace: "/planificacion/proyeccion?pestana=aprobacion" }), salud("al_dia", ["corte_atrasado"])],
+      })
+    );
+    expect(s).toMatch(/<a [^>]*href="\/planificacion\/proyeccion\?pestana=aprobacion"[^>]*>.*Filas sin decidir · 4/);
+    expect(s).not.toContain("<button");
+    expect(s).toMatch(/<span [^>]*>.*Al día<\/span>/);
+  });
+
+  it("una sola verdad: viva-vista reexporta el destino de salud-destino.ts y no tiene copia propia", () => {
+    const v = fuente("src/lib/proyeccion/viva-vista.ts");
+    expect(v).toContain('export { destinoChipSalud, enlaceDeDestino, type DestinoChip } from "./salud-destino";');
+    expect(v).not.toMatch(/function destinoChipSalud/);
+    const srv = fuente("src/lib/proyeccion/salud.ts");
+    expect(srv).toContain("enlaceChipSalud({ grupo, codigos })");
+    expect(srv).not.toMatch(/por-linea|ENLACE/);
   });
 });
 
@@ -370,13 +391,17 @@ describe("estático: el frontend de 07k", () => {
     expect(panel).toContain("/api/proyeccion/fotos");
   });
 
-  it("el panel: con viva, sin «Nueva proyección» ni selector; «Eliminar» y «Copiar» solo sin viva; la foto se abre con ?foto=", () => {
+  it("el panel: con viva, sin «Nueva proyección» ni selector; «Cerrar», «Archivar», «Eliminar» y «Copiar» solo sin viva; la foto se abre con ?foto=", () => {
     const p = fuente("src/app/(app)/planificacion/proyeccion/proyeccion-panel.tsx");
     expect(p).toContain('params.get("foto")');
     expect(p).toMatch(/estado\.datos && viva === null && \(\s*<Button/);
     expect(p).toContain("estado.datos && viva === null && ordenadas.length > 0");
     expect(p).toMatch(/onEliminar=\{viva === null && !proyeccion\.es_viva && !proyeccion\.foto_motivo/);
     expect(p).toMatch(/onCopiar=\{viva === null && !proyeccion\.foto_motivo/);
-    expect(p).not.toMatch(/tipo: "cerrar"|tipo: "archivar"|onArchivar=/);
+    // Decisión de construcción: 410 solo con viva. Antes del paso, cerrar y archivar se ofrecen y sus modales se montan; con viva, no.
+    expect(p).toMatch(/onCerrar=\{viva === null && !proyeccion\.foto_motivo/);
+    expect(p).toMatch(/onArchivar=\{viva === null && !proyeccion\.foto_motivo/);
+    expect(p).toMatch(/dialogo\?\.tipo === "cerrar" && viva === null/);
+    expect(p).toMatch(/dialogo\?\.tipo === "archivar" && viva === null/);
   });
 });

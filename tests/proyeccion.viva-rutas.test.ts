@@ -33,8 +33,8 @@ import { GET as listarFotos, POST as guardarFoto } from "@/app/api/proyeccion/fo
 import { POST as crear } from "@/app/api/proyeccion/proyecciones/route";
 import { DELETE as eliminar, PATCH as editar } from "@/app/api/proyeccion/proyecciones/[id]/route";
 import { POST as avanzarCorte } from "@/app/api/proyeccion/proyecciones/[id]/avanzar-corte/route";
-import { POST as cerrarRetirada } from "@/app/api/proyeccion/proyecciones/[id]/cerrar/route";
-import { POST as archivarRetirada } from "@/app/api/proyeccion/proyecciones/[id]/archivar/route";
+import { POST as cerrar } from "@/app/api/proyeccion/proyecciones/[id]/cerrar/route";
+import { POST as archivar } from "@/app/api/proyeccion/proyecciones/[id]/archivar/route";
 import { PUT as decidirFila } from "@/app/api/proyeccion/proyecciones/[id]/filas/[filaId]/anios/[anio]/route";
 import { GET as cerrada } from "@/app/api/proyeccion/cerrada/route";
 import { construirVenta, AM, N, tiendas as tiendasFixture } from "./proyeccion.fixture";
@@ -44,7 +44,7 @@ import type { ProyeccionApi } from "@/lib/proyeccion/tipos-api";
 import type { FotoApi, ListaFotosApi, ProyeccionVivaApi, RespuestaProyeccionConVivaApi } from "@/lib/proyeccion/tipos-viva";
 
 /**
- * 07k (E1): las rutas nuevas y las que cambian con la proyección viva (§3.2): guard primero, `410 retirada` en cerrar y archivar, la viva con su
+ * 07k (E1): las rutas nuevas y las que cambian con la proyección viva (§3.2): guard primero, `410 retirada` en cerrar y archivar solo con viva, la viva con su
  * salud, las fotos (lista y manual), «Avanzar el corte», una sola viva, la viva y las fotos no se eliminan, una foto es de solo lectura y cada
  * decisión deja su evento. Base falsa en memoria; las funciones SQL de la 0055 se prueban contra Postgres en `tests/integracion/`.
  */
@@ -104,22 +104,41 @@ describe("permisos: el guard es lo primero", () => {
       expect((await listarFotos(get("/fotos"))).status).toBe(esperado);
       expect((await guardarFoto(enviar("POST", "/fotos", { nombre: "x" }))).status).toBe(esperado);
       expect((await avanzarCorte(enviar("POST", "/x", {}), ctx(INEXISTENTE))).status).toBe(esperado);
-      expect((await cerrarRetirada()).status).toBe(esperado);
-      expect((await archivarRetirada()).status).toBe(esperado);
+      expect((await cerrar(enviar("POST", "/x/cerrar", {}), ctx(INEXISTENTE))).status).toBe(esperado);
+      expect((await archivar(enviar("POST", "/x/archivar", {}), ctx(INEXISTENTE))).status).toBe(esperado);
     }
     expect(proyecciones()).toHaveLength(0);
   });
 });
 
-describe("cerrar y archivar se retiraron (R7)", () => {
-  it("410 retirada con el texto de la ficha, aunque la proyección exista", async () => {
-    const { cuerpo } = await nueva();
-    for (const r of [await cerrarRetirada(), await archivarRetirada()]) {
+describe("cerrar y archivar: decisión de construcción, 410 solo con viva (R7)", () => {
+  it("con viva: 410 retirada con el texto de la ficha, sobre la viva o cualquier otra, sin tocar nada", async () => {
+    const id = await conViva();
+    for (const r of [await cerrar(enviar("POST", `/proyecciones/${id}/cerrar`, {}), ctx(id)), await archivar(enviar("POST", `/proyecciones/${id}/archivar`, {}), ctx(id))]) {
       expect(r.status).toBe(410);
       expect(await leer(r)).toMatchObject({ codigo: "retirada", error: MENSAJES_VIVA.retirada });
       expect(r.headers.get("Cache-Control")).toBe("no-store");
     }
-    expect(proyecciones().find((p) => p.id === cuerpo.data.id)?.estado).toBe("en_trabajo");
+    // También sobre un id que no es la viva: con viva, el ciclo de antes está retirado para todas.
+    expect((await archivar(enviar("POST", "/x/archivar", {}), ctx(INEXISTENTE))).status).toBe(410);
+    const viva = proyecciones().find((p) => p.id === id) as Fila;
+    expect(viva.estado).toBe("en_trabajo");
+    expect(viva.es_viva).toBe(true);
+  });
+
+  it("sin viva (antes del paso): cerrar y archivar funcionan como siempre", async () => {
+    const { cuerpo } = await nueva();
+    const id = cuerpo.data.id;
+    // Cerrar llega a las reglas de siempre (no a 410): responde 200 o un 409 de M7, nunca `retirada`.
+    const rc = await cerrar(enviar("POST", `/proyecciones/${id}/cerrar?forzar=1`, {}), ctx(id));
+    expect(rc.status).not.toBe(410);
+    expect((await leer(rc)).codigo).not.toBe("retirada");
+    // Archivar la en trabajo: queda archivada (200).
+    const ra = await archivar(enviar("POST", `/proyecciones/${id}/archivar`, {}), ctx(id));
+    expect(ra.status).toBe(200);
+    expect(proyecciones().find((p) => p.id === id)?.estado).toBe("archivada");
+    // Un id inexistente sin viva: el 404 de siempre.
+    expect((await archivar(enviar("POST", "/x/archivar", {}), ctx(INEXISTENTE))).status).toBe(404);
   });
 });
 

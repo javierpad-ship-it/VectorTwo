@@ -33,7 +33,7 @@ import { GET as estadoRuta } from "@/app/api/direccion/estado/route";
 import { GET as tablero } from "@/app/api/direccion/tablero/route";
 import { GET as cerrada } from "@/app/api/proyeccion/cerrada/route";
 import { POST as crear } from "@/app/api/proyeccion/proyecciones/route";
-import { cerrar } from "./proyeccion.cerrar-legado";
+import { POST as cerrar } from "@/app/api/proyeccion/proyecciones/[id]/cerrar/route";
 import { PUT as decidirFila } from "@/app/api/proyeccion/proyecciones/[id]/filas/[filaId]/anios/[anio]/route";
 import { GET as matriz } from "@/app/api/proyeccion/proyecciones/[id]/matriz/route";
 import { GET as mensual } from "@/app/api/proyeccion/proyecciones/[id]/mensual/route";

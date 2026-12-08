@@ -64,10 +64,13 @@ describe("estructura de la pantalla /planificacion/proyeccion", () => {
 
   it("las acciones destructivas piden confirmación y los errores de la API se muestran", () => {
     const p = fuente(`${DIR}proyeccion-panel.tsx`);
-    // 07k: la confirmación es el diálogo del kit (`useConfirmar`), nunca `confirm()`; «Cerrar» y «Archivar» se retiraron (la API responde 410).
+    // 07k: la confirmación es el diálogo del kit (`useConfirmar`), nunca `confirm()`. «Archivar» sigue antes del paso a la viva (decisión de
+    // construcción: 410 solo con viva).
     expect(p).toMatch(/await confirmar\(\{[\s\S]*¿Eliminar[\s\S]*api\.delete/);
+    expect(p).toMatch(/await confirmar\(\{[\s\S]*¿Archivar[\s\S]*\/archivar`/);
     expect(p).not.toMatch(/(^|[^.\w])confirm\(/m);
-    expect(p).not.toMatch(/\/archivar`|\/cerrar`|<ArchivarModal|<CerrarModal/);
+    expect(p).toMatch(/onCerrar=\{viva === null && !proyeccion\.foto_motivo \?/);
+    expect(p).toMatch(/onArchivar=\{viva === null && !proyeccion\.foto_motivo \?/);
     expect(p).toContain("<AlertaError");
     expect(fuente(`${DIR}linea-tab.tsx`)).toMatch(/confirm\(`Se copiará el reparto con la curva nueva/);
     expect(fuente(`${DIR}factores-tab.tsx`)).toMatch(/confirm\(\s*"Sincronizar vuelve a calcular el factor relativo/);

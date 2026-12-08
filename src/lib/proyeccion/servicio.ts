@@ -1163,6 +1163,17 @@ async function guardarCalculo(
 /** 07j E2 (§5.7 «Efectos en M7»): aviso de Cerrar y Archivar «N láminas aprobadas no están escritas en esta proyección». Aviso, nunca bloqueo. */
 export type AvisoMesaProyeccion = { laminas_sin_escribir: number; mensaje: string } | null;
 
+/**
+ * 07k §3.2 (R7) · decisión de construcción: 410 solo con viva. Cerrar y archivar responden `410 retirada` SOLO cuando existe la proyección viva
+ * (la ficha lo justifica con «Compras se quedaría sin proyección», que solo vale con viva). Antes del paso a la viva (que espera el «sí» de
+ * Javier) funcionan como siempre: E1 tiene que dejar todo igual hasta el paso. `null` = no hay viva y se sigue con la regla de siempre.
+ */
+async function retiradaSiHayViva(d: Db): Promise<Salida<never> | null> {
+  const viva = await leerViva(d);
+  if (viva.respuesta) return falla(viva.respuesta);
+  return viva.data ? fallaMensaje(MENSAJES_VIVA.retirada, 410, "retirada") : null;
+}
+
 export async function cerrarProyeccion(
   id: string,
   nota: string | null | undefined,
@@ -1170,6 +1181,9 @@ export async function cerrarProyeccion(
   actor: Actor
 ): Promise<Salida<ProyeccionApi & { archivada_id: string | null; aviso_mesa: AvisoMesaProyeccion }>> {
   const d = db();
+  // Decisión de construcción: 410 solo con viva (antes del paso, se cierra como siempre).
+  const retirada = await retiradaSiHayViva(d);
+  if (retirada) return retirada;
   const pR = await proyeccionOr404(d, id);
   if (pR.respuesta) return falla(pR.respuesta);
   const p = pR.data;
@@ -1397,6 +1411,9 @@ async function pendientesDeCierre(d: Db, p: ProyeccionDb, umbralColaLarga: numbe
 /** Archivar la `cerrada` de un año deja a M8 sin proyección: exige `confirmar_sin_cerrada` (si no, `409 ultima_cerrada`). */
 export async function archivarProyeccion(id: string, confirmarSinCerrada = false): Promise<Salida<ProyeccionApi & { aviso_mesa: AvisoMesaProyeccion }>> {
   const d = db();
+  // Decisión de construcción: 410 solo con viva (archivar la viva la dejaría sin foto y a Compras sin proyección; antes del paso, como siempre).
+  const retirada = await retiradaSiHayViva(d);
+  if (retirada) return retirada;
   const pR = await proyeccionOr404(d, id);
   if (pR.respuesta) return falla(pR.respuesta);
   if (pR.data.estado === "archivada") return fallaMensaje("La proyección ya está archivada.", 409, "archivada");

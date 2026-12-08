@@ -8,6 +8,7 @@ import type { FilaFlujoDetalleApi, ParametrosFlujoApi, SubflujoApi } from "@/lib
 import { urlLlegadas, useLlegadas } from "@/lib/flujo/use-flujo";
 import { mesCorto, mesLargo, porcentaje, unidades, unidadesU } from "./formato";
 import { columnasDesdeK, columnasDetalle, filasMatrizDetalle, filasMatrizResto, filasMatrizSubflujo, OPCIONES_HISTORIA, type MesesHistoria } from "./matriz";
+import { SellosProyeccion } from "./lista-filas";
 import { CifraImi, SelloSenal } from "./senal";
 import { TablaLlegadas, type DatosLlegadas } from "./tabla-llegadas";
 import { TablaMatriz } from "./tabla-matriz";
@@ -26,8 +27,11 @@ export function DetalleFila({
   historia,
   onHistoria,
   hrefLlegadasGml,
+  fotoReferencia = null,
 }: {
   detalle: FilaFlujoDetalleApi;
+  /** 07k §4.4: la foto de referencia de la proyección (de `datos.proyeccion` de la lista), para la ayuda de «Cambió ±N u». */
+  fotoReferencia?: { periodo: string } | null;
   parametros: Pick<ParametrosFlujoApi, "imi_min" | "imi_max">;
   historia: MesesHistoria;
   onHistoria: (n: MesesHistoria) => void;
@@ -54,6 +58,8 @@ export function DetalleFila({
             {detalle.subflujos.length > 0 ? detalle.subflujos.map((s) => s.marca).join(", ") : "—"}
             {detalle.responsable ? ` · responsable: ${detalle.responsable.nombre}` : ""}
           </p>
+          {/* 07k §3.3 y §4.4: los mismos sellos que la fila en la lista («Cambió ±N u» y «Sin decidir»), sin enlaces. */}
+          <SellosProyeccion fila={{ fila: detalle }} fotoReferencia={fotoReferencia} />
         </div>
         <SelloSenal senal={detalle.resumen.senal} />
       </div>

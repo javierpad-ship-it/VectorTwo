@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { AvisoSeguimiento } from "@/components/seguimiento/aviso-seguimiento";
 import { AccesoMesa } from "@/components/mesa/aviso-mesa";
+import { SaludVivaInicio } from "@/components/proyeccion/salud-inicio";
 import { AvisoLlegadasVencidas } from "@/components/compras/aviso-llegadas";
 import { puedeCerrarLlegadas } from "@/components/compras/agrupadores/vista-agrupadores";
 
@@ -108,6 +109,9 @@ export default async function InicioPage() {
           Entraste como <strong>{rol}</strong>. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.
         </p>
       </div>
+
+      {/* 07k (§4.6): la salud de la proyección viva, solo para quien planifica (admin, planner y gerente); el comprador no ve el detalle (113). */}
+      {r.estado === "ok" && puedeVerRuta(r.rol, "/planificacion/proyeccion") && <SaludVivaInicio />}
 
       {/* 07i (§4.3): desvíos del plan sin revisar en el seguimiento mensual, solo para quien puede abrirlo (admin y planner). */}
       {r.estado === "ok" && puedeVerRuta(r.rol, "/planificacion/seguimiento") && <AvisoSeguimiento />}
