@@ -824,6 +824,27 @@ Contexto: debajo de los totales de Compras › Flujo hay una sección «Llegadas
 
 Además, en cada paso: la versión del pie del menú es **0.26.1 · M8 h1** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** que la sección es el «detalle del GML» que pidió, que el estado de cada llegada es el correcto y que basta con que el comprador vea solo sus GM en estas tablas (pregunta 14 de 08h).
 
+## AG. Tanda 1 de UX: ancho, colores del Flujo, menú, red, confirmaciones y celular (hito de `0.26.2 · UX 1`, informe `docs/ux/informe-ux-2026-12-07.md`, bloque «Estado»)
+
+Contexto: la misma app, más fácil de leer y de tocar. No cambia ninguna ruta ni la base de datos. La sección AF queda reservada para la ficha 08i (hueco → compra).
+
+**Solo lectura**, salvo los pasos 8 y 9, marcados **(escribe)**, que se hacen con datos de prueba.
+
+**Prerrequisitos.** La `0.26.2 · UX 1` publicada (sin migración); sesión de admin; una compra de prueba en borrador rotulada `PRUEBA UX1` y un usuario de prueba para el paso 9.
+
+1. **Ancho.** En un monitor de oficina, Compras › Flujo mensual y Compras › Registro de compras ocupan casi todo el ancho y la tabla de compras se ve hasta «Último cambio» sin desplazar de lado. Huecos y cualquier maestro siguen en la columna angosta.
+2. **IMI rojo o azul con flecha.** En la lista del flujo y en los totales por grupo, un IMI bajo el mínimo va en rojo con ▼ y uno sobre el máximo en azul con ▲; dentro del rango, sin color. Pasar el ratón por la cifra dice «bajo el mínimo» o «sobre el máximo».
+3. **Franja de Señal.** Abrir el detalle de una fila: arriba de la matriz está la leyenda «Señal del mes» y el primer renglón es una franja de color por mes (trama en quiebre), sin la palabra repetida. Saldo y exceso van en tinta normal con un punto de color al inicio; el stock negativo y lo vencido siguen en rojo. Los encabezados muestran la unidad en gris («u», «meses», «filas»).
+4. **Orden y búsqueda.** En la lista del flujo, ordenar por una columna y buscar un texto; abrir una fila y volver con «← Volver a la lista»: el orden y el texto siguen ahí. Recargar la página da lo mismo.
+5. **Nombres del menú.** Se lee «Registro de compras», «Crecimiento por género y mundo», «Marcas al barrer por línea», «Marcas y agrupaciones» y «Revisión de estacionalidad por línea». Pasar el ratón muestra la sigla vieja. Cada entrada abre la misma página que antes.
+6. **Reintentar.** Con el Flujo o el Registro de compras abiertos, cortar el wifi y recargar los datos (cambiar un filtro): el aviso dice «No se pudo conectar con el servidor…» en español y trae «Reintentar». Volver a conectar y pulsarlo carga la pantalla.
+7. **Mostrar más.** En el Registro de compras, si hay más de 60 compras, al pie aparece «Mostrar más»; cambiar un filtro vuelve a las primeras 60.
+8. **(escribe) Confirmaciones nuevas.** Con la compra `PRUEBA UX1`: «Cancelar compra» abre el diálogo de la app (no la ventana gris del navegador) con el botón «Cancelar compra» en rojo; «Volver» no hace nada. En una compra confirmada con un ingreso de prueba, «Quitar ingreso» pide lo mismo. En Viajes y embarques, cerrar o reabrir un viaje de prueba también usa el diálogo, con el botón en azul porque no destruye nada; Esc cierra solo el diálogo, no la ventana de detrás. Al terminar, la compra de prueba queda cancelada.
+9. **(escribe) Cambiar la contraseña.** En Administración › Usuarios, «Clave» en el usuario de prueba abre «Cambiar contraseña» con dos campos ocultos; una contraseña corta o dos distintas muestran el error sin enviar; una válida se guarda y el usuario de prueba entra con ella.
+10. **Celular a 390 px.** En un teléfono (o el navegador a 390 px): botones, chips, pestañas y enlaces del menú se tocan sin errar (unos 44 px); Esc o el fondo oscuro cierran el menú. Se anota si el botón ☰ se siente chico (conocido, unos 30 px).
+
+Además, en cada paso: la versión del pie del menú es **0.26.2 · UX 1** o posterior, los botones azules se leen bien (azul más oscuro que antes) y no hay errores en la consola del navegador. **Validación de negocio (Javier):** que los nombres nuevos del menú se entienden y que el rojo o azul del IMI se lee de un vistazo.
+
 ## Informe (al terminar cualquier sección)
 
 Entrega: lista de pasos con ✔ / ✘, capturas de cada ✘, tiempos lentos y errores de consola. Marca como **bloqueante** cualquier cosa que impida usar la pantalla o muestre cifras distintas de las esperadas.
