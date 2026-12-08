@@ -959,6 +959,38 @@ Contexto: esta versión trae una sola proyección viva, la que leerán Compras, 
 
 Además, en cada paso: la versión del pie del menú es **0.27.0 · M7 p** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** autorizar el paso con el reporte de T0 delante; después, que la viva es «la» proyección que quiere trabajar, que los chips muestran lo que antes estaba detrás de «Cerrar» y que confirma los defaults P1 a P6 de la §11 de la ficha.
 
+## AI. 07k E3: abrir el año nuevo de la proyección viva (hito de `0.29.0 · M7 q`, ficha `docs/modulos/07k-proyeccion-continua.md`, §4.5, §5.6, §6 «Hito E3» y «Cambios respecto a la especificación (E3)»)
+
+Contexto: cuando se publique enero de 2027, Vector2 ofrece abrir la proyección 2027–2028. Calcula la nueva con enero ya real, hereda las decisiones de 2027 de la viva de hoy y, al confirmar, la nueva pasa a ser la que lee Compras; la de hoy queda como foto «Cierre 2026–2027». Como el paso cambia lo que lee Compras, **la prueba completa se hace en un entorno de pruebas con una carga de enero inventada, antes de la real**. En producción solo se comprueba que hoy no se ofrece nada.
+
+**Prerrequisitos.** La `0056` aplicada en Vector2 y la `0.29.0 · M7 q` publicada. Para la parte 2: un entorno de pruebas aparte de producción (proyecto Supabase de pruebas o rama de base, N5 de `docs/pruebas/plan-integral.md`; **lo decide Javier y todavía no existe**) con la `0000` a la `0056`, la `0.29.0` publicada contra él, una viva 2026–2027 hecha con el paso (`pasar_a_proyeccion_viva`) y algunas decisiones de 2027 en ella. **La parte 2 solo se puede hacer desde el 1 de febrero de 2027:** Venta y stock publica meses terminados, así que enero no cuenta antes. La ventana es del 1 de febrero a la publicación real de enero (previsiblemente a mediados de febrero). Sesiones de admin, planner, gerente de compras y comprador.
+
+### Parte 1. En producción, en cuanto se publique: no se ofrece nada
+
+**Solo lectura.**
+
+1. **Sin barra.** Como admin, planner y gerente de compras: Planificación → Proyección e Inicio no muestran la barra «Año nuevo». La cabecera de la viva, los chips y Fotos se ven como en la sección AH.
+2. **Enlace a mano.** Abrir `/planificacion/proyeccion?accion=abrir_anio`: si aparece el modal «Abrir 2027–2028», dice «La proyección 2027–2028 se abre cuando se publique enero de 2027.» y «Ver qué pasa» está deshabilitado. Cerrarlo sin tocar nada.
+
+### Parte 2. En el entorno de pruebas, con enero de 2027 inventado
+
+**Escribe solo en el entorno de pruebas**: los pasos marcados **(escribe)** nunca se hacen en producción.
+
+3. **(escribe) Publicar enero inventado.** En el entorno de pruebas, Venta y stock: cargar y publicar una carga de enero de 2027 con cifras inventadas.
+4. **La barra aparece.** Proyección e Inicio muestran «Ya se publicó enero de 2027: abre la proyección 2027–2028.», la aclaración de que Compras, Huecos y la Mesa siguen con la 2026–2027 y el botón «Abrir 2027–2028». El comprador no la ve. En Inicio, el botón lleva a Proyección con el modal abierto.
+5. **(escribe) «Ver qué pasa».** El pie dice que está preparando la vista previa y cuánto lleva; el modal no se cierra mientras calcula (puede pasar de un minuto). Al terminar: cuántas decisiones de 2027 se heredan con la misma cifra, las que no agrupadas por motivo en palabras, las que quedan bajo lo vendido en enero (aviso, no bloqueo), los avisos del cálculo y que la viva pasará a la foto «Cierre 2026–2027». Comparar dos o tres heredadas con su cifra en la viva.
+6. **Compras no cambia todavía.** Cerrar el modal sin abrir. Compras › Flujo y Huecos siguen leyendo la 2026–2027 (línea de origen); Proyección sigue abriendo la viva y la proyección en preparación no aparece para editar.
+7. **(escribe) Una decisión en el medio.** En la viva, cambiar una fila de 2027 de prueba. Volver a «Abrir 2027–2028» → «Ver qué pasa»: la vista previa se recalcula y la fila cambiada se hereda con la cifra nueva.
+8. **La casilla manda.** «Abrir» está deshabilitado hasta marcar «Entiendo que Compras pasará a la proyección nueva (2027–2028)».
+9. **(escribe) Abrir.** Marcar la casilla y «Abrir»: «Listo: la proyección 2027–2028 es la viva y Compras ya la lee. La anterior quedó en Fotos como «Cierre 2026–2027».». Proyección abre la 2027–2028; la barra ya no está.
+10. **Después del pase.** Fotos lista «Cierre 2026–2027» y abre en solo lectura. El Flujo dice «Proyección 2027–2028 · datos hasta ene-27…». Una decisión heredada tiene en la nueva la misma cifra que tenía en la foto de cierre. El Seguimiento y la Aprobación de dirección abren sin errores.
+11. **Mesa.** La Mesa dice «Escribe en: Proyección 2027–2028». (Escribir una lámina solo si Javier lo autoriza, también en pruebas.)
+12. **Repetir.** Volver a `/planificacion/proyeccion?accion=abrir_anio`: el modal dice que la 2027–2028 ya está abierta y no ofrece abrir nada.
+
+**Al terminar.** El entorno de pruebas queda con la 2027–2028 viva; no se deshace. En producción no se hizo nada.
+
+Además, en cada paso: la versión del pie del menú es **0.29.0 · M7 q** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** que la vista previa le dice lo suficiente para decidir (en especial las no heredadas y las que quedan bajo lo vendido), que el nombre «Cierre 2026–2027» le sirve, y la fecha en que abrirá el año real, después de publicar enero.
+
 ## Informe (al terminar cualquier sección)
 
 Entrega: lista de pasos con ✔ / ✘, capturas de cada ✘, tiempos lentos y errores de consola. Marca como **bloqueante** cualquier cosa que impida usar la pantalla o muestre cifras distintas de las esperadas.
