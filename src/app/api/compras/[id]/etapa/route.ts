@@ -26,7 +26,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { datos, respuesta } = await leerCuerpo(request, cambiarEtapaSchema);
   if (respuesta) return respuesta;
   const d = supabaseAdmin();
-  const r = await cambiarEtapa(d, { id: perfil.id, nombre: perfil.nombre ?? perfil.email, rol }, t.id, datos, () => contextoParaCompras(d), contextoCorreo(request.nextUrl.origin));
+  const r = await cambiarEtapa(d, { id: perfil.id, nombre: perfil.nombre ?? perfil.email, rol }, t.id, datos, () => contextoParaCompras(d), contextoCorreo());
   if (r.respuesta) return r.respuesta;
   return ok(r.data);
 }

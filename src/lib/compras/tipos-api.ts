@@ -98,11 +98,11 @@ export type CodigoErrorCompra =
   // 08h §12 (agregado «Aprobación de SA por correo»): envío, respuesta y aprobadores externos.
   | "no_espera_sa"
   | "sin_sa_externo"
-  | "sin_envio_sa"
   | "fecha_respuesta_invalida"
   | "externo_con_cuenta"
   | "correo_no_configurado"
   | "reenvio_muy_seguido"
+  | "demasiados_fallos"
   | "email_de_usuario"
   | "externo_repetido"
   | "externo_solo_sa"
@@ -153,11 +153,11 @@ export const ESTADO_HTTP_ERROR_COMPRA: Record<CodigoErrorCompra, number> = {
   oc_requerida: 400,
   no_espera_sa: 409,
   sin_sa_externo: 409,
-  sin_envio_sa: 409,
   fecha_respuesta_invalida: 400,
   externo_con_cuenta: 409,
   correo_no_configurado: 409,
   reenvio_muy_seguido: 429,
+  demasiados_fallos: 429,
   email_de_usuario: 409,
   externo_repetido: 409,
   externo_solo_sa: 400,
@@ -208,11 +208,11 @@ export const MENSAJE_ERROR_COMPRA: Record<CodigoErrorCompra, string> = {
   oc_requerida: "Escribe el número de OC para emitirla.",
   no_espera_sa: "La compra ya no está en «Aprobación JPA»: ya no espera la aprobación de SA. Recarga la pantalla.",
   sin_sa_externo: "No hay un aprobador SA externo designado: un administrador lo agrega en Administración › Aprobadores de compras.",
-  sin_envio_sa: "No hay un correo a SA registrado en esta ronda: envíalo (o registra que lo enviaste desde tu correo) antes de anotar la respuesta.",
-  fecha_respuesta_invalida: "La fecha de la respuesta de SA no es válida: no puede ser posterior a ahora ni anterior al envío a SA de esta ronda.",
+  fecha_respuesta_invalida: "La fecha de la respuesta de SA no es válida: no puede ser posterior a ahora ni anterior a la aprobación JPA de esta ronda.",
   externo_con_cuenta: "El aprobador SA externo ya tiene usuario en Vector2: que apruebe desde su usuario (un administrador lo designa y quita el externo).",
-  correo_no_configurado: "El envío automático de correos está apagado: envíalo desde tu correo con «Abrir en mi correo» o «Copiar todo».",
+  correo_no_configurado: "El envío automático de correos está apagado o le falta configuración: envíalo desde tu correo con «Abrir en mi correo» o «Copiar todo».",
   reenvio_muy_seguido: "Ya se envió hace menos de 10 minutos: espera unos minutos antes de reenviarlo.",
+  demasiados_fallos: "El servicio de correo falló varias veces con esta compra en la última hora: envíalo desde tu correo con «Abrir en mi correo» o «Copiar todo», o inténtalo más tarde.",
   email_de_usuario: "Ese correo es de un usuario de Vector2: desígnalo como usuario.",
   externo_repetido: "Ese correo ya está designado como aprobador SA externo.",
   externo_solo_sa: "Los aprobadores externos (sin usuario) solo se designan para SA.",

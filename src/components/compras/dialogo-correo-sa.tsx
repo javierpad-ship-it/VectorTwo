@@ -9,7 +9,7 @@ import type { CompraApi, CorreoSaApi } from "@/lib/compras/tipos-api";
 import { declararEnvioSa, enviarCorreoSa, useAccion, useCorreoSa } from "@/lib/compras/use-compras";
 import { AlertaErrorCompra } from "./alerta-error-compra";
 import { copiarTexto } from "./portapapeles";
-import { avisoRevisionDistinta, TEXTO_AVISO_CORREO_SA, textoDestinatario, textoEnvioDeclarado, textoEnvioHecho, textoTrasRespaldo, textoUltimoEnvio } from "./vista-correo-sa";
+import { avisoRevisionDistinta, htmlVistaPrevia, TEXTO_AVISO_CORREO_SA, textoDestinatario, textoEnvioDeclarado, textoEnvioHecho, textoTrasRespaldo, textoUltimoEnvio } from "./vista-correo-sa";
 
 type Pestana = "html" | "texto";
 
@@ -19,7 +19,8 @@ type Pestana = "html" | "texto";
  * otra pestaña.
  *
  *  - Con el servicio configurado, **«Enviar ahora»** (`POST …/correo-sa/enviar`). Si el proveedor falla (`200` con `resultado: "fallido"`) o el
- *    servicio está apagado (`409 correo_no_configurado`), el diálogo lo dice y pasa al respaldo. Un `429 reenvio_muy_seguido` se muestra tal cual.
+ *    servicio está apagado (`409 correo_no_configurado`) o falló demasiadas veces (`429 demasiados_fallos`), el diálogo lo dice y pasa al
+ *    respaldo. Un `429 reenvio_muy_seguido` se muestra tal cual.
  *  - El respaldo, siempre disponible: **«Abrir en mi correo»** (el `mailto:` ya armado por la API) y **«Copiar todo»**. Si el texto no cabe
  *    en el enlace, el MISMO clic que abre el correo copia el texto completo al portapapeles (el navegador solo lo permite dentro del gesto) y
  *    el diálogo avisa que se pegue. Después, «¿Ya lo enviaste?» → **«Sí, registrar envío»** (`POST …/correo-sa` con la vía usada).
@@ -68,7 +69,7 @@ export function DialogoCorreoSa({
       await onActualizar();
       return;
     }
-    if (r.error.codigo === "correo_no_configurado") {
+    if (r.error.codigo === "correo_no_configurado" || r.error.codigo === "demasiados_fallos") {
       envio.limpiar();
       setFallo(`No se pudo enviar por el servicio: ${r.error.mensaje}`);
       setRespaldo(true);
@@ -85,8 +86,12 @@ export function DialogoCorreoSa({
       setPaso2({ via: "mailto", texto: textoTrasRespaldo("mailto", true, false), tono: "info" });
       return;
     }
-    // EN EL MISMO CLIC: el enlace abre el correo con «Pega aquí…» y el texto completo queda en el portapapeles.
-    void copiarTexto(datos.texto_para_copiar).then((ok) => setPaso2({ via: "mailto", texto: textoTrasRespaldo("mailto", false, ok), tono: ok ? "info" : "aviso" }));
+    // EN EL MISMO CLIC: el enlace abre el correo con «Pega aquí…» y el texto completo queda en el portapapeles. Si el navegador no deja
+    // copiar, se pasa a la pestaña «Texto» para seleccionarlo a mano (como «Copiar todo»).
+    void copiarTexto(datos.texto_para_copiar).then((ok) => {
+      setPaso2({ via: "mailto", texto: textoTrasRespaldo("mailto", false, ok), tono: ok ? "info" : "aviso" });
+      if (!ok) setPestana("texto");
+    });
   }
 
   function copiarTodo() {
@@ -237,8 +242,9 @@ export function VistaCorreoSa({
           onCambiar={onPestana}
         />
         {pestana === "html" ? (
-          // `sandbox` vacío: sin scripts, sin formularios, sin ventanas nuevas y con origen opaco. `srcDoc`: no se pide nada a la red.
-          <iframe title={`Vista previa del correo: ${datos.asunto}`} sandbox="" srcDoc={datos.html} referrerPolicy="no-referrer" className="mt-2 h-80 w-full rounded-md border border-borde bg-superficie sm:h-96" />
+          // `sandbox` vacío: sin scripts, sin formularios, sin ventanas nuevas y con origen opaco. `srcDoc`: no se pide nada a la red. El HTML
+          // ya viene escapado del servidor; `htmlVistaPrevia` solo le suma una hoja de estilo constante para que quepa a 390 px.
+          <iframe title={`Vista previa del correo: ${datos.asunto}`} sandbox="" srcDoc={htmlVistaPrevia(datos.html)} referrerPolicy="no-referrer" className="mt-2 h-80 w-full rounded-md border border-borde bg-superficie sm:h-96" />
         ) : (
           <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-borde bg-neutro-suave p-3 font-sans text-xs text-tinta sm:max-h-96">{datos.texto}</pre>
         )}

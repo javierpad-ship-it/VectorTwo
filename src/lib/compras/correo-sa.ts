@@ -134,8 +134,12 @@ export type DatosCorreoSa = {
   /** Nombre de quien creó la compra (`compras.usuario_nombre`). */
   comprador: string;
   aprobacion_jpa: { nombre: string; at: string; en_sustitucion: boolean };
-  /** Base del enlace (`URL_PUBLICA` o el origen de la petición), sin barra final. */
-  url_publica: string;
+  /**
+   * Base del enlace «Ver en Vector2»: `URL_PUBLICA` (https, validada en `configuracion.ts`). `null` = sin `URL_PUBLICA`: el correo va SIN
+   * el enlace (nunca con el origen de la petición; hallazgo M1 de seguridad). El envío por el servicio la exige; la vista previa y el
+   * respaldo `mailto:` pueden ir sin ella.
+   */
+  url_publica: string | null;
   /** Automático al aprobar JPA (la fecha es la de la aprobación) o preparado por alguien (reenvío, `mailto:`, copiar). */
   origen: OrigenCorreoSa;
 };
@@ -160,7 +164,7 @@ type Contenido = {
   resumen: { ruta: string; unidades: number; costo: number | null }[];
   lineas: LineaArmada[];
   total: string;
-  enlace: string;
+  enlace: string | null;
   referencia: string;
   avisos: AvisoCorreoSa[];
 };
@@ -236,7 +240,7 @@ function contenido(d: DatosCorreoSa): Contenido {
     resumen: [...resumen].map(([ruta, r]) => ({ ruta, unidades: r.unidades, costo: r.costo })),
     lineas,
     total,
-    enlace: `${d.url_publica.replace(/\/+$/, "")}/compras/registro?compra=${encodeURIComponent(c.id)}`,
+    enlace: d.url_publica ? `${d.url_publica.replace(/\/+$/, "")}/compras/registro?compra=${encodeURIComponent(c.id)}` : null,
     referencia: `Ref. Vector2: ${unaLinea(c.numero)} · rev. ${c.revision} · formato ${FORMATO_SA} · ${origen}`,
     avisos: [...avisos],
   };
@@ -267,7 +271,7 @@ function armarTexto(k: Contenido, numero: string, moneda: Moneda): string {
   }
   t.push("");
   t.push(`Total de la compra: ${k.total}`, "");
-  t.push(`Ver en Vector2 (para el equipo; pide usuario): ${k.enlace}`, "");
+  if (k.enlace !== null) t.push(`Ver en Vector2 (para el equipo; pide usuario): ${k.enlace}`, "");
   t.push(k.referencia);
   return t.join("\n");
 }
@@ -313,8 +317,8 @@ function armarHtml(k: Contenido, numero: string, moneda: Moneda): string {
   }
   h.push(`<tr><td ${TD} colspan="6"><strong>Total de la compra: ${e(k.total)}</strong></td></tr>`);
   h.push("</table>");
-  h.push(`<p style="margin:20px 0 8px 0"><a href="${e(k.enlace)}" style="color:#1d4ed8">Ver en Vector2 (para el equipo; pide usuario)</a></p>`);
-  h.push(`<p style="margin:0;font-size:12px;color:#6b7280">${e(k.referencia)}</p>`);
+  if (k.enlace !== null) h.push(`<p style="margin:20px 0 8px 0"><a href="${e(k.enlace)}" style="color:#1d4ed8">Ver en Vector2 (para el equipo; pide usuario)</a></p>`);
+  h.push(`<p style="margin:${k.enlace !== null ? "0" : "20px 0 0 0"};font-size:12px;color:#6b7280">${e(k.referencia)}</p>`);
   h.push("</td></tr></table></body></html>");
   return h.join("");
 }

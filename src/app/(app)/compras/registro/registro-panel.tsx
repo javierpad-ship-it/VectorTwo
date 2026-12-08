@@ -33,7 +33,7 @@ import { DialogoEtapa } from "@/components/compras/dialogo-etapa";
 import { DialogoMoverLlegada } from "@/components/compras/dialogo-mover-llegada";
 import { DialogoCorreoSa } from "@/components/compras/dialogo-correo-sa";
 import { DialogoRespuestaSa } from "@/components/compras/dialogo-respuesta-sa";
-import { avisoAprobacionJpa, textoRespuestaHecha, type AccionAvisoSa, type RespuestaSa } from "@/components/compras/vista-correo-sa";
+import { avisoAprobacionJpa, dialogoTrasAprobarJpa, textoRespuestaHecha, type AccionAvisoSa, type RespuestaSa } from "@/components/compras/vista-correo-sa";
 import { accionDeBoton, conteosGrupoEtapa, esAprobadorDesignado, etapaDeCompraApi, textoEtapaHecha, textoLlegadaMovida } from "@/components/compras/vista-etapas";
 import { pasoPendiente } from "@/lib/compras/etapas";
 import { DialogoLineaCompra, DialogoQuitarLinea } from "@/components/compras/dialogos-linea-compra";
@@ -365,12 +365,16 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             onRecargar={recargarTodo}
             onCerrar={() => setDialogo(null)}
             onHecho={async (c, hecha) => {
-              setDialogo(null);
               if (hecha === "aprobar_jpa") {
                 // 08h §12.6: el aviso dice si el correo a SA salió (o cómo enviarlo). Los botones del aviso solo para quien puede enviarlo.
                 const a = avisoAprobacionJpa(c.numero, c.envio_correo_sa, c.puede.enviar_sa_correo === true);
                 setMensaje({ tono: a.tono, texto: a.texto, acciones: a.acciones });
-              } else setMensaje({ tono: "exito", texto: textoEtapaHecha(c.numero, hecha) });
+                // Pedido de Javier: si el correo no salió solo (apagado o fallido), se abre el diálogo de envío (nunca el mailto: solo).
+                setDialogo(dialogoTrasAprobarJpa(c));
+              } else {
+                setDialogo(null);
+                setMensaje({ tono: "exito", texto: textoEtapaHecha(c.numero, hecha) });
+              }
               await recargarTodo();
             }}
           />

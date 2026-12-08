@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { leerEstadoCorreo, type ContextoCorreo } from "@/lib/correo/configuracion";
 import { recortarDetalle, type MensajeCorreo, type ResultadoEnvio, type TransporteCorreo } from "@/lib/correo/transporte";
@@ -71,6 +71,7 @@ import {
   leerCorreosDePerfiles,
   leerEnviosSa,
   rpcRegistrarEnvioSa,
+  rpcReservarEnvioSa,
   rpcRegistrarRespuestaSa,
   leerComprasConOc,
   rpcCancelarCompra,
@@ -130,23 +131,26 @@ import { armarCorreoSa, destinatariosSa, FORMATO_SA, mailtoDe, textoParaCopiar, 
 import {
   argsRegistrarEnvioSa,
   argsRegistrarRespuestaSa,
+  argsReservarEnvioSa,
   correoSaDeCompra,
   envioCorreoSaApi,
   envioDeEvento,
   enviosDeRonda,
   errorDeCorreoSa,
   interpretarResultadoEnvioSa,
+  interpretarResultadoReservaSa,
   interpretarResultadoRespuestaSa,
   notaValida,
-  primerEnvioCorrecto,
   reenvioMuySeguido,
   resumenSaPorCorreo,
   validarEnvioSa,
   validarFechaRespuesta,
   type ActorCorreoSa,
+  type CodigoFalloSa,
   type DetalleEnvioSa,
   type EnvioSaRegistrado,
   type ErrorCorreoSa,
+  type MotivoReservaSa,
 } from "./etapas-correo";
 import {
   argsCambiarEtapa,
@@ -1877,7 +1881,7 @@ export async function cambiarEtapa(
     return fallaEtapa(errorDeEtapa(r.motivo, ctxError(r.detalle, porAprobador)));
   }
   // La aprobación ya quedó en la base: el correo va DESPUÉS y fuera de su transacción (R-40). Las demás acciones nunca envían.
-  const envio = cuerpo.accion === "aprobar_jpa" ? await envioAutomaticoSa(d, usuario, id, r.revision, externosSaActivos(aprob.data), correo ?? null) : undefined;
+  const envio = cuerpo.accion === "aprobar_jpa" ? await envioAutomaticoSa(d, usuario, id, compra.numero, r.revision, externosSaActivos(aprob.data), correo ?? null) : undefined;
   const releida = await leerCompra(d, usuario, id, flujo);
   if (releida.respuesta) return falla(releida.respuesta);
   return listo(envio ? { ...releida.data, envio_correo_sa: envio } : releida.data);
@@ -1917,7 +1921,7 @@ const etapaDesdeDe = (c: CompraDb): string => c.etapa_desde ?? c.created_at;
 type CorreoSaPreparado = { armado: CorreoSaArmado; dest: DestinatariosSa; avisos: AvisoCorreoSaApi[] };
 
 /** Destinatarios (Para = SA externos; CC = creador y aprobador JPA, sin repetir; Responder a = aprobador JPA) y el correo SA-1 armado. */
-async function prepararCorreoSa(d: Db, c: CompraCorreoCargada, origen: OrigenCorreoSa, urlPublica: string): Promise<Salida<CorreoSaPreparado>> {
+async function prepararCorreoSa(d: Db, c: CompraCorreoCargada, origen: OrigenCorreoSa, urlPublica: string | null): Promise<Salida<CorreoSaPreparado>> {
   const externos = externosSaActivos(c.aprob);
   const jpa = ultimaFilaJpa(c.etapas);
   const ids = [c.datos.compra.perfil_id, jpa?.perfil_id ?? null].filter((x): x is string => typeof x === "string");
@@ -1947,73 +1951,140 @@ const huellaCorreo = (a: { asunto: string; texto: string }): string => createHas
 const totalDeCompra = (api: CompraApi) => ({ unidades: api.totales.unidades, costo: api.totales.costo, moneda: api.moneda });
 
 /**
- * Envía el correo por el servicio (un intento, tope de 10 s en el transporte, `Idempotency-Key` por intento) y deja el evento con
- * `registrar_envio_correo_sa`. Si el registro falla, queda en el registro del servidor y la respuesta no cambia (el correo ya salió o no).
+ * Lo que necesita el envío por el servicio: el transporte, el remitente y la base del enlace. `null` si falta cualquiera de los tres: sin
+ * `URL_PUBLICA` https no se envía (el enlace de un correo saliente nunca sale del origen de la petición; hallazgo M1 de seguridad).
  */
-async function enviarPorServicio(
+type ServicioCorreo = { transporte: TransporteCorreo; remitente: string; url_publica: string };
+const servicioListo = (correo: ContextoCorreo | null | undefined): ServicioCorreo | null =>
+  correo && correo.transporte !== null && correo.remitente !== null && correo.url_publica !== null
+    ? { transporte: correo.transporte, remitente: correo.remitente, url_publica: correo.url_publica }
+    : null;
+
+/** Qué se intenta enviar: la compra, el canal, quién (el actor de la reserva y del evento), la revisión y los nombres de los SA (Para). */
+type IntentoSa = { compra_id: string; numero: string; canal: "automatico" | "reenvio"; actor: ActorCorreoSa; revision: number; para: string[] };
+
+type SalidaIntentoSa =
+  | { tipo: "hecho"; envio: EnvioCorreoSaApi }
+  | { tipo: "rechazo"; motivo: MotivoReservaSa | "desconocido"; etapa: EtapaCompra | null }
+  | { tipo: "error_db"; error: NonNullable<RespuestaRpc["error"]> };
+
+/** Deja el evento del intento con `registrar_envio_correo_sa` (cierra la reserva). Si el registro falla, solo queda en el registro del servidor. */
+async function registrarIntentoSa(d: Db, intento: IntentoSa, detalle: DetalleEnvioSa): Promise<void> {
+  const reg = await rpcRegistrarEnvioSa(d, argsRegistrarEnvioSa(intento.compra_id, intento.revision, detalle, intento.actor));
+  if (reg.error) registrarErrorDb(reg.error, "compras: registrar el envío del correo a SA");
+  else {
+    const i = interpretarResultadoEnvioSa(reg.data);
+    if (!i.ok) console.error(`[correo] registrar_envio_correo_sa no registró el envío de ${intento.numero}: ${i.motivo}`);
+  }
+}
+
+/**
+ * Un intento de envío por el servicio (R-40, R-41; hallazgos B1 de seguridad y n.º 2 y n.º 4 de QA), en este orden:
+ *   1. `reservar_envio_correo_sa`: la reserva ATÓMICA (candado por compra en la base; freno de 10 minutos con otro intento en curso o
+ *      enviado, tope de fallos por hora). Si la base no reserva, NO se envía.
+ *   2. `preparar()`: lee la compra y los destinatarios y arma el correo. Si falla (o lanza), se registra igual un intento `fallido` con el
+ *      código `preparacion`, así la lista dice «falló» y no «sin enviar».
+ *   3. El envío por el transporte (un intento, tope de 10 s, `Idempotency-Key` por intento), FUERA de toda transacción de la base.
+ *   4. `registrar_envio_correo_sa` con el resultado y el `intento`, que cierra la reserva.
+ */
+async function intentarEnvioSa(
   d: Db,
-  c: CompraCorreoCargada,
-  prep: CorreoSaPreparado,
-  envio: { transporte: TransporteCorreo; remitente: string },
-  canal: "automatico" | "reenvio",
-  actor: ActorCorreoSa,
-  revision: number,
-): Promise<EnvioCorreoSaApi> {
+  intento: IntentoSa,
+  servicio: ServicioCorreo,
+  preparar: () => Promise<Salida<{ c: CompraCorreoCargada; prep: CorreoSaPreparado }>>,
+): Promise<SalidaIntentoSa> {
+  const reserva = await rpcReservarEnvioSa(d, argsReservarEnvioSa(intento.compra_id, intento.revision, intento.canal, intento.actor));
+  if (reserva.error) return { tipo: "error_db", error: reserva.error };
+  const res = interpretarResultadoReservaSa(reserva.data);
+  if (!res.ok) return { tipo: "rechazo", motivo: res.motivo, etapa: res.etapa };
+
+  let listoParaEnviar: { c: CompraCorreoCargada; prep: CorreoSaPreparado } | null = null;
+  let porQue = "";
+  try {
+    const p = await preparar();
+    if (p.respuesta) porQue = `no se pudo leer la compra o sus destinatarios (HTTP ${p.respuesta.status})`;
+    else listoParaEnviar = p.data;
+  } catch (e) {
+    porQue = e instanceof Error ? e.message : String(e);
+  }
+  if (!listoParaEnviar) {
+    console.error(`[correo] no se pudo preparar el correo a SA de ${intento.numero}: ${porQue}`);
+    await registrarIntentoSa(d, intento, {
+      canal: intento.canal,
+      resultado: "fallido",
+      formato: FORMATO_SA,
+      para: intento.para,
+      cc: [],
+      error: { codigo: "preparacion", detalle: recortarDetalle(porQue) },
+      intento: res.intento_id,
+    });
+    return { tipo: "hecho", envio: envioCorreoSaApi({ resultado: "fallido", codigo: "preparacion" }, intento.para, []) };
+  }
+
+  const { c, prep } = listoParaEnviar;
   const { armado, dest } = prep;
   const mensaje: MensajeCorreo = {
-    de: envio.remitente,
+    de: servicio.remitente,
     para: dest.para.map((p) => p.email),
     cc: dest.cc.map((p) => p.email),
     responder_a: dest.responder_a.map((p) => p.email),
     asunto: armado.asunto,
     html: armado.html,
     texto: armado.texto,
-    idempotencia: `sa-${c.api.id}-${revision}-${randomUUID()}`,
+    idempotencia: `sa-${c.api.id}-${intento.revision}-${res.intento_id}`,
   };
   let r: ResultadoEnvio;
   try {
-    r = await envio.transporte.enviar(mensaje);
+    r = await servicio.transporte.enviar(mensaje);
   } catch (e) {
     r = { ok: false, codigo: "red", detalle: recortarDetalle(e instanceof Error ? e.message : String(e)) };
   }
   const para = dest.para.map((p) => p.nombre);
   const cc = dest.cc.map((p) => p.nombre);
-  const detalle: DetalleEnvioSa = {
-    canal,
+  await registrarIntentoSa(d, intento, {
+    canal: intento.canal,
     resultado: r.ok ? "enviado" : "fallido",
     formato: FORMATO_SA,
     para,
     cc,
     ...(r.ok ? { mensaje_id: r.mensaje_id } : { error: { codigo: r.codigo, detalle: r.detalle } }),
+    intento: res.intento_id,
     lineas: c.api.lineas.length,
     total: totalDeCompra(c.api),
     huella: huellaCorreo(armado),
-  };
-  const reg = await rpcRegistrarEnvioSa(d, argsRegistrarEnvioSa(c.api.id, revision, detalle, actor));
-  if (reg.error) registrarErrorDb(reg.error, "compras: registrar el envío del correo a SA");
-  else {
-    const i = interpretarResultadoEnvioSa(reg.data);
-    if (!i.ok) console.error(`[correo] registrar_envio_correo_sa no registró el envío de ${c.api.numero}: ${i.motivo}`);
-  }
-  return envioCorreoSaApi(r.ok ? { resultado: "enviado" } : { resultado: "fallido", codigo: r.codigo }, para, cc);
+  });
+  return { tipo: "hecho", envio: envioCorreoSaApi(r.ok ? { resultado: "enviado" } : { resultado: "fallido", codigo: r.codigo }, para, cc) };
 }
 
-/** El envío automático tras `aprobar_jpa` (R-40). Sin SA externo o sin servicio configurado no se envía ni se registra nada. */
-async function envioAutomaticoSa(d: Db, usuario: UsuarioCompras, id: string, revision: number, externos: readonly AprobadorExternoDb[], correo: ContextoCorreo | null): Promise<EnvioCorreoSaApi> {
+/** Un rechazo de la reserva del AUTOMÁTICO como razón para la pantalla (la aprobación ya quedó: nunca es un error de la ruta). */
+const falloDeReservaAutomatica = (motivo: MotivoReservaSa | "desconocido"): CodigoFalloSa =>
+  motivo === "reenvio_muy_seguido" ? "muy_seguido" : motivo === "demasiados_fallos" ? "demasiados_fallos" : "reserva";
+
+/**
+ * El envío automático tras `aprobar_jpa` (R-40). Sin SA externo, o sin el servicio completo (transporte, remitente y `URL_PUBLICA` https),
+ * no se envía ni se registra nada. Todo lo demás termina en `enviado` o `fallido`, nunca en un error de la ruta.
+ */
+async function envioAutomaticoSa(d: Db, usuario: UsuarioCompras, id: string, numero: string, revision: number, externos: readonly AprobadorExternoDb[], correo: ContextoCorreo | null): Promise<EnvioCorreoSaApi> {
+  const nombres = externos.map((x) => x.nombre);
   if (externos.length === 0) return envioCorreoSaApi({ resultado: "sin_sa_externo" }, [], []);
-  if (!correo || correo.transporte === null || correo.remitente === null) return envioCorreoSaApi({ resultado: "no_configurado" }, externos.map((x) => x.nombre), []);
-  const transporte = correo.transporte;
-  const remitente = correo.remitente;
+  const servicio = servicioListo(correo);
+  if (!servicio) return envioCorreoSaApi({ resultado: "no_configurado" }, nombres, []);
   try {
-    const c = await cargarCompraCorreo(d, usuario, id);
-    if (c.respuesta) throw new Error(`no se pudo leer la compra (HTTP ${c.respuesta.status})`);
-    const prep = await prepararCorreoSa(d, c.data, { tipo: "automatico" }, correo.url_publica);
-    if (prep.respuesta) throw new Error(`no se pudieron leer los destinatarios (HTTP ${prep.respuesta.status})`);
-    return await enviarPorServicio(d, c.data, prep.data, { transporte, remitente }, "automatico", { perfil_id: usuario.id, nombre: usuario.nombre }, revision);
+    const intento: IntentoSa = { compra_id: id, numero, canal: "automatico", actor: { perfil_id: usuario.id, nombre: usuario.nombre }, revision, para: nombres };
+    const s = await intentarEnvioSa(d, intento, servicio, async () => {
+      const c = await cargarCompraCorreo(d, usuario, id);
+      if (c.respuesta) return falla(c.respuesta);
+      const prep = await prepararCorreoSa(d, c.data, { tipo: "automatico" }, servicio.url_publica);
+      if (prep.respuesta) return falla(prep.respuesta);
+      return listo({ c: c.data, prep: prep.data });
+    });
+    if (s.tipo === "hecho") return s.envio;
+    if (s.tipo === "error_db") registrarErrorDb(s.error, "compras: reservar el envío automático del correo a SA");
+    else console.error(`[correo] reservar_envio_correo_sa no reservó el envío automático de la compra ${id}: ${s.motivo}`);
+    return envioCorreoSaApi({ resultado: "fallido", codigo: s.tipo === "rechazo" ? falloDeReservaAutomatica(s.motivo) : "reserva" }, nombres, []);
   } catch (e) {
-    // La aprobación ya quedó: el fallo al preparar el correo se registra en el servidor y la pantalla ofrece «Reenviar a SA».
-    console.error(`[correo] no se pudo preparar el correo a SA de la compra ${id}: ${e instanceof Error ? e.message : String(e)}`);
-    return envioCorreoSaApi({ resultado: "fallido", codigo: "red" }, externos.map((x) => x.nombre), []);
+    console.error(`[correo] no se pudo enviar el correo a SA de la compra ${id}: ${e instanceof Error ? e.message : String(e)}`);
+    return envioCorreoSaApi({ resultado: "fallido", codigo: "reserva" }, nombres, []);
   }
 }
 
@@ -2031,6 +2102,7 @@ export async function vistaCorreoSa(d: Db, usuario: UsuarioCompras, id: string, 
   const etapa = etapaApi(api);
   if (api.estado !== "borrador" || etapa !== "aprobacion_jpa") return fallaCorreoSa(errorDeCorreoSa("no_espera_sa", { etapa }));
   if (externosSaActivos(c.data.aprob).length === 0) return fallaCorreoSa(errorDeCorreoSa("sin_sa_externo"));
+  // La vista previa y el `mailto:` llevan el enlace solo con `URL_PUBLICA`; sin ella van sin enlace (nunca el origen de la petición).
   const prep = await prepararCorreoSa(d, c.data, { tipo: "preparado", por: usuario.nombre, at: new Date().toISOString() }, correo.url_publica);
   if (prep.respuesta) return falla(prep.respuesta);
   const { armado, dest } = prep.data;
@@ -2042,7 +2114,7 @@ export async function vistaCorreoSa(d: Db, usuario: UsuarioCompras, id: string, 
   return listo({
     formato: FORMATO_SA,
     revision: api.revision,
-    servicio_configurado: correo.transporte !== null && correo.remitente !== null,
+    servicio_configurado: servicioListo(correo) !== null,
     para: dest.para,
     cc: dest.cc,
     asunto: armado.asunto,
@@ -2058,9 +2130,10 @@ export async function vistaCorreoSa(d: Db, usuario: UsuarioCompras, id: string, 
 
 /**
  * `POST /api/compras/[id]/correo-sa/enviar` («Enviar ahora» / «Reenviar a SA», gestores): por el servicio, con la revisión vigente. `409
- * compra_cambio`, `no_espera_sa`, `sin_sa_externo`, `correo_no_configurado` (la pantalla cae al `mailto:`); `429 reenvio_muy_seguido` si
- * hubo un envío correcto por el servicio hace menos de 10 minutos. Un fallo del proveedor responde `200` con `envio_correo_sa.resultado =
- * "fallido"` y deja su evento.
+ * compra_cambio`, `no_espera_sa`, `sin_sa_externo`, `correo_no_configurado` (sin transporte, remitente o `URL_PUBLICA` https: la pantalla cae
+ * al `mailto:`); `429 reenvio_muy_seguido` si hubo un envío correcto (o hay uno en curso) por el servicio hace menos de 10 minutos y `429
+ * demasiados_fallos` tras 5 fallos de la compra en la última hora; los dos los decide la reserva ATÓMICA de la base. Un fallo del proveedor
+ * (o al preparar el correo) responde `200` con `envio_correo_sa.resultado = "fallido"` y deja su evento.
  */
 export async function enviarCorreoSa(d: Db, usuario: UsuarioCompras, id: string, cuerpo: EnviarCorreoSa, correo: ContextoCorreo, flujo?: ProveedorDeFlujo): Promise<Salida<RespuestaEtapaApi>> {
   const c = await cargarCompraCorreo(d, usuario, id);
@@ -2069,14 +2142,24 @@ export async function enviarCorreoSa(d: Db, usuario: UsuarioCompras, id: string,
   const etapa = etapaApi(api);
   const motivo = validarEnvioSa({ revision: api.revision, estado: api.estado, etapa }, cuerpo.revision, externosSaActivos(c.data.aprob).length > 0);
   if (motivo) return fallaCorreoSa(errorDeCorreoSa(motivo, { que: "enviar", etapa }));
-  if (correo.transporte === null || correo.remitente === null) return fallaCorreoSa(errorDeCorreoSa("correo_no_configurado"));
+  const servicio = servicioListo(correo);
+  if (!servicio) return fallaCorreoSa(errorDeCorreoSa("correo_no_configurado"));
+  // Aviso previo sin escribir (lo que ya se ve en el historial); el freno que manda es el de la reserva, bajo candado.
   if (reenvioMuySeguido(enviosDeCompra(c.data), Date.now())) return fallaCorreoSa(errorDeCorreoSa("reenvio_muy_seguido"));
-  const prep = await prepararCorreoSa(d, c.data, { tipo: "preparado", por: usuario.nombre, at: new Date().toISOString() }, correo.url_publica);
-  if (prep.respuesta) return falla(prep.respuesta);
-  const envio = await enviarPorServicio(d, c.data, prep.data, { transporte: correo.transporte, remitente: correo.remitente }, "reenvio", { perfil_id: usuario.id, nombre: usuario.nombre }, api.revision);
+  const intento: IntentoSa = {
+    compra_id: id,
+    numero: api.numero,
+    canal: "reenvio",
+    actor: { perfil_id: usuario.id, nombre: usuario.nombre },
+    revision: api.revision,
+    para: externosSaActivos(c.data.aprob).map((x) => x.nombre),
+  };
+  const s = await intentarEnvioSa(d, intento, servicio, () => prepararCorreoSa(d, c.data, { tipo: "preparado", por: usuario.nombre, at: new Date().toISOString() }, servicio.url_publica).then((p) => (p.respuesta ? falla(p.respuesta) : listo({ c: c.data, prep: p.data }))));
+  if (s.tipo === "error_db") return fallaDb(s.error, "compras: reservar el envío del correo a SA");
+  if (s.tipo === "rechazo") return fallaCorreoSa(errorDeCorreoSa(s.motivo, { que: "enviar", etapa: s.etapa }));
   const releida = await leerCompra(d, usuario, id, flujo);
   if (releida.respuesta) return falla(releida.respuesta);
-  return listo({ ...releida.data, envio_correo_sa: envio });
+  return listo({ ...releida.data, envio_correo_sa: s.envio });
 }
 
 /**
@@ -2091,7 +2174,7 @@ export async function declararEnvioSa(d: Db, usuario: UsuarioCompras, id: string
   const motivo = validarEnvioSa({ revision: api.revision, estado: api.estado, etapa }, cuerpo.revision, externosSaActivos(c.data.aprob).length > 0);
   if (motivo) return fallaCorreoSa(errorDeCorreoSa(motivo, { que: "enviar", etapa }));
   if (!esGestorDeCompras(usuario.rol)) return fallaCorreoSa(errorDeCorreoSa("sin_permiso", { que: "enviar" }));
-  const prep = await prepararCorreoSa(d, c.data, { tipo: "preparado", por: usuario.nombre, at: new Date().toISOString() }, "");
+  const prep = await prepararCorreoSa(d, c.data, { tipo: "preparado", por: usuario.nombre, at: new Date().toISOString() }, null);
   if (prep.respuesta) return falla(prep.respuesta);
   const detalle: DetalleEnvioSa = {
     canal: cuerpo.via,
@@ -2112,7 +2195,8 @@ export async function declararEnvioSa(d: Db, usuario: UsuarioCompras, id: string
 /**
  * `POST /api/compras/[id]/etapa/sa-correo` (admin, planner y gerente de compras; también quien aprobó JPA; el comprador nunca): anota la
  * respuesta de un SA externo por correo (`aprobar` → «Aprobación SA»; `devolver` → «Negociación»). Decide antes con el mismo orden que
- * `registrar_respuesta_sa_correo` (revisión, transición, permiso, aprobador, nota, envío de la ronda, fecha) y la función manda bajo candado.
+ * `registrar_respuesta_sa_correo` (revisión, transición, permiso, aprobador, nota, fecha) y la función manda bajo candado. NO exige un envío
+ * registrado en la ronda (QA n.º 1): el correo pudo salir por fuera de Vector2; la pantalla lo avisa sin bloquear.
  */
 export async function registrarRespuestaSa(d: Db, usuario: UsuarioCompras, id: string, cuerpo: RespuestaSa, flujo?: ProveedorDeFlujo): Promise<Salida<CompraApi>> {
   const [previa, eventos, aprob] = await Promise.all([cargarParaEscribir(d, id), leerEventosDeCompra(d, id), leerAprobadores(d)]);
@@ -2130,10 +2214,7 @@ export async function registrarRespuestaSa(d: Db, usuario: UsuarioCompras, id: s
   if (!externo) return fallaCorreoSa(errorDeCorreoSa("no_es_aprobador", { que }));
   if (!externo.activo) return fallaCorreoSa(errorDeCorreoSa("aprobador_inactivo", { que }));
   if (!notaValida(cuerpo.nota)) return fallaCorreoSa(errorDeCorreoSa("motivo_requerido", { que }));
-  const ronda = enviosDeRonda(enviosPorCompra(eventos.data.filter((e) => e.accion === "enviar_sa_correo")).get(id) ?? [], etapaDesdeDe(compra));
-  const primer = primerEnvioCorrecto(ronda);
-  if (primer === null) return fallaCorreoSa(errorDeCorreoSa("sin_envio_sa", { que }));
-  const fecha = validarFechaRespuesta(cuerpo.respuesta_at, { ahora_ms: Date.now(), etapa_desde: etapaDesdeDe(compra), primer_envio: primer });
+  const fecha = validarFechaRespuesta(cuerpo.respuesta_at, { ahora_ms: Date.now(), etapa_desde: etapaDesdeDe(compra) });
   if (fecha) return fallaCorreoSa(errorDeCorreoSa("fecha_respuesta_invalida", { que, fecha }));
 
   const rpc = await rpcRegistrarRespuestaSa(d, argsRegistrarRespuestaSa(id, cuerpo, { perfil_id: usuario.id, nombre: usuario.nombre }));

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { PERFILES, escenario, eventosDe, llamadasA, tablaDe } from "./compras.fake-db";
@@ -6,12 +7,23 @@ import { crearTransporteFalso } from "./transporte-falso";
 import type { TransporteCorreo } from "@/lib/correo/transporte";
 
 // Mismo montaje que `compras.captura.handlers.test.ts`; además, el contexto de correo devuelve el transporte FALSO (nunca la red, R-43).
-const correo = vi.hoisted(() => ({ transporte: null as TransporteCorreo | null, remitente: "Vector2 Compras <compras@ejemplo.pe>" as string | null }));
+const correo = vi.hoisted(() => ({ transporte: null as TransporteCorreo | null, remitente: "Vector2 Compras <compras@ejemplo.pe>" as string | null, url: "https://vector2.ejemplo.pe" as string | null }));
 vi.mock("@/lib/correo/configuracion", async (original) => {
   const real = await original<typeof import("@/lib/correo/configuracion")>();
   return {
     ...real,
-    contextoCorreo: () => ({ transporte: correo.transporte, remitente: correo.remitente, url_publica: "https://vector2.ejemplo.pe" }),
+    contextoCorreo: () => ({ transporte: correo.transporte, remitente: correo.remitente, url_publica: correo.url }),
+  };
+});
+// QA n.º 4: la lectura de los destinatarios (tras reservar el envío) puede fallar a pedido de la prueba.
+const fallas = vi.hoisted(() => ({ perfiles: false }));
+vi.mock("@/lib/compras/consultas", async (original) => {
+  const real = await original<typeof import("@/lib/compras/consultas")>();
+  const { PostgrestError } = await import("@supabase/supabase-js");
+  return {
+    ...real,
+    leerPerfilesPorId: async (...a: Parameters<typeof real.leerPerfilesPorId>) =>
+      fallas.perfiles ? { data: [], error: new PostgrestError({ code: "57014", message: "canceling statement due to statement timeout", details: "", hint: "" }) } : real.leerPerfilesPorId(...a),
   };
 });
 vi.mock("server-only", () => ({}));
@@ -133,11 +145,36 @@ const funcionEtapa = (hacia: string) => (a: Record<string, unknown>) => {
   return { ok: true, compra_id: c.id, revision: c.revision, etapa: hacia, etapa_anterior: desde, en_sustitucion: false };
 };
 
-/** El doble de `registrar_envio_correo_sa`: deja el evento `enviar_sa_correo` (sin tocar la compra) como la `0054` §7.9.1. */
+/**
+ * El doble de `reservar_envio_correo_sa` (`0054` §7.9.0): la reserva del intento con el freno de 10 minutos (otro intento en curso o
+ * enviado de la ronda) y el tope de 5 fallos por hora. Síncrono, como el candado: la segunda de dos llamadas ve la reserva de la primera.
+ */
+const funcionReserva = (a: Record<string, unknown>) => {
+  const c = compraDe(String(a.p_compra));
+  if (!c) return { ok: false, motivo: "no_encontrada" };
+  if (c.etapa !== "aprobacion_jpa") return { ok: false, motivo: "no_espera_sa", detalle: { etapa: c.etapa } };
+  const ahora = Date.now();
+  const desde = Date.parse(String(c.etapa_desde ?? ""));
+  const intentos = tablaDe("compra_correo_sa_intentos").filter((i) => i.compra_id === c.id);
+  const t = (i: Record<string, unknown>) => Date.parse(String(i.created_at));
+  if (intentos.some((i) => (i.estado === "enviando" || i.estado === "enviado") && (Number.isNaN(desde) || t(i) >= desde) && ahora - t(i) < 10 * 60_000)) return { ok: false, motivo: "reenvio_muy_seguido" };
+  if (intentos.filter((i) => i.estado === "fallido" && ahora - t(i) < 60 * 60_000).length >= 5) return { ok: false, motivo: "demasiados_fallos" };
+  const id = randomUUID();
+  tablaDe("compra_correo_sa_intentos").push({ id, compra_id: c.id, canal: a.p_canal, revision: a.p_revision, estado: "enviando", perfil_id: (a.p_actor as { perfil_id: string }).perfil_id, created_at: new Date(ahora).toISOString() });
+  return { ok: true, intento_id: id, compra_id: c.id, revision: c.revision, canal: a.p_canal };
+};
+
+/** El doble de `registrar_envio_correo_sa`: deja el evento `enviar_sa_correo` (sin tocar la compra) y cierra la reserva, como la `0054` §7.9.1. */
 const funcionEnvio = (a: Record<string, unknown>) => {
   const c = compraDe(String(a.p_compra));
   if (!c) return { ok: false, motivo: "no_encontrada" };
   const actor = a.p_actor as { perfil_id: string; nombre: string };
+  const det = a.p_detalle as { canal: string; resultado: string; intento?: string };
+  if (det.canal === "automatico" || det.canal === "reenvio") {
+    const intento = tablaDe("compra_correo_sa_intentos").find((i) => i.id === det.intento);
+    if (!intento || intento.estado !== "enviando") return { ok: false, motivo: "intento_invalido" };
+    intento.estado = det.resultado;
+  }
   const id = `ev-sa-${tablaDe("compra_eventos").length + 1}`;
   tablaDe("compra_eventos").push({ id, compra_id: c.id, linea_id: null, accion: "enviar_sa_correo", antes: null, despues: { ...(a.p_detalle as object), revision: a.p_revision }, motivo: null, resumen: "Correo a SA", perfil_id: actor.perfil_id, usuario_nombre: actor.nombre, created_at: new Date().toISOString() });
   return { ok: true, compra_id: c.id, numero: c.numero, evento_id: id, revision: c.revision, revision_enviada: a.p_revision };
@@ -187,8 +224,11 @@ beforeEach(() => {
   transporte.reiniciar();
   correo.transporte = transporte;
   correo.remitente = "Vector2 Compras <compras@ejemplo.pe>";
+  correo.url = "https://vector2.ejemplo.pe";
+  fallas.perfiles = false;
   for (const p of Object.values(PERFILES)) if (!tablaDe("perfiles").some((x) => x.id === p.id)) tablaDe("perfiles").push({ id: p.id, nombre: p.nombre, email: p.email, rol: p.rol, activo: true });
   escenario.rpcForzadas.cambiar_etapa_compra = funcionEtapa("aprobacion_jpa");
+  escenario.rpcForzadas.reservar_envio_correo_sa = funcionReserva;
   escenario.rpcForzadas.registrar_envio_correo_sa = funcionEnvio;
   escenario.rpcForzadas.registrar_respuesta_sa_correo = funcionRespuesta;
 });
@@ -213,6 +253,13 @@ describe("R-40 · envío automático tras aprobar JPA (fuera de la transacción;
     const [reg] = llamadasA("registrar_envio_correo_sa");
     expect(reg.args).toMatchObject({ p_compra: b.compra, p_revision: 1, p_actor: { perfil_id: C2.id, nombre: C2.nombre } });
     expect(reg.args.p_detalle).toMatchObject({ canal: "automatico", resultado: "enviado", formato: "SA-1", para: [EXTERNO.nombre], cc: [C1.nombre, C2.nombre], mensaje_id: "msg-1" });
+    // Antes de enviar, la reserva atómica (actor JPA, revisión de la aprobación); el registro la cierra y la idempotencia la lleva.
+    const [res] = llamadasA("reservar_envio_correo_sa");
+    expect(res.args).toMatchObject({ p_compra: b.compra, p_revision: 1, p_canal: "automatico", p_actor: { perfil_id: C2.id } });
+    const intento = (reg.args.p_detalle as { intento: string }).intento;
+    expect(tablaDe("compra_correo_sa_intentos")).toEqual([expect.objectContaining({ id: intento, estado: "enviado", canal: "automatico" })]);
+    expect(m.idempotencia).toBe(`sa-${b.compra}-1-${intento}`);
+    expect(escenario.llamadas.findIndex((l) => l.nombre === "reservar_envio_correo_sa")).toBeLessThan(escenario.llamadas.findIndex((l) => l.nombre === "registrar_envio_correo_sa"));
     expect((reg.args.p_detalle as { huella: string }).huella).toMatch(/^[0-9a-f]{64}$/);
     // Sin correos en el registro ni en la respuesta (B1): solo nombres.
     expect(JSON.stringify(reg.args.p_detalle)).not.toContain("@");
@@ -273,6 +320,46 @@ describe("R-40 · envío automático tras aprobar JPA (fuera de la transacción;
     expect((await leer<RespuestaEtapaApi>(r)).data.envio_correo_sa).toBeUndefined();
     expect(transporte.enviados).toEqual([]);
   });
+
+  it("hallazgo M1: sin URL_PUBLICA https el automático responde no_configurado y no envía ni reserva nada (nunca usa el origen de la petición)", async () => {
+    correo.url = null;
+    const b = escenarioJpa();
+    const d = await aprobarJpa(b.compra);
+    expect(d.envio_correo_sa).toMatchObject({ resultado: "no_configurado", para: [EXTERNO.nombre] });
+    expect(transporte.enviados).toEqual([]);
+    expect(llamadasA("reservar_envio_correo_sa")).toEqual([]);
+    expect(llamadasA("registrar_envio_correo_sa")).toEqual([]);
+  });
+
+  it("si la base no reserva el envío automático (freno o tope), no se llama al proveedor ni se registra; la aprobación queda y la respuesta dice «fallido»", async () => {
+    const espia = vi.spyOn(console, "error").mockImplementation(() => {});
+    escenario.rpcForzadas.reservar_envio_correo_sa = () => ({ ok: false, motivo: "demasiados_fallos", detalle: { fallos: 5 } });
+    const b = escenarioJpa();
+    const d = await aprobarJpa(b.compra);
+    expect(compraDe(b.compra)?.etapa).toBe("aprobacion_jpa");
+    expect(d.envio_correo_sa).toMatchObject({ resultado: "fallido", mensaje: expect.stringContaining("última hora") });
+    expect(transporte.enviados).toEqual([]);
+    expect(llamadasA("registrar_envio_correo_sa")).toEqual([]);
+    espia.mockRestore();
+  });
+
+  it("QA n.º 4: si falla la lectura de los destinatarios tras reservar, queda un evento FALLIDO (código preparacion) y la lista dice «falló», no «sin enviar»", async () => {
+    const espia = vi.spyOn(console, "error").mockImplementation(() => {});
+    const b = escenarioJpa();
+    fallas.perfiles = true;
+    const d = await aprobarJpa(b.compra);
+    fallas.perfiles = false;
+    expect(compraDe(b.compra)?.etapa).toBe("aprobacion_jpa");
+    expect(d.envio_correo_sa).toMatchObject({ resultado: "fallido", para: [EXTERNO.nombre], cc: [], mensaje: "no se pudo preparar el correo" });
+    expect(transporte.enviados).toEqual([]);
+    const [reg] = llamadasA("registrar_envio_correo_sa");
+    expect(reg.args).toMatchObject({ p_compra: b.compra, p_revision: 1, p_actor: { perfil_id: C2.id } });
+    expect(reg.args.p_detalle).toMatchObject({ canal: "automatico", resultado: "fallido", para: [EXTERNO.nombre], cc: [], error: { codigo: "preparacion" } });
+    expect((reg.args.p_detalle as { intento?: string }).intento).toBe(tablaDe("compra_correo_sa_intentos")[0].id);
+    expect(tablaDe("compra_correo_sa_intentos")[0].estado).toBe("fallido");
+    expect(d.correo_sa).toMatchObject({ envios: 1, resultado: "fallido" });
+    espia.mockRestore();
+  });
 });
 
 describe("R-41 · «Reenviar a SA» por el servicio (gestores, freno de 10 minutos tras un envío correcto)", () => {
@@ -322,6 +409,76 @@ describe("R-41 · «Reenviar a SA» por el servicio (gestores, freno de 10 minut
     const sin = await enviarRuta(enviar("POST", `/compras/${b.compra}/correo-sa/enviar`, { revision: 1 }), ctx(b.compra));
     expect([sin.status, (await leer(sin)).codigo]).toEqual([409, "sin_sa_externo"]);
     expect(transporte.enviados).toEqual([]);
+  });
+});
+
+describe("R-41 · freno ATÓMICO y tope de fallos (hallazgos B1 de seguridad y n.º 2 de QA)", () => {
+  it("dos «Enviar ahora» a la vez: la reserva deja pasar uno; el otro recibe 429 reenvio_muy_seguido y sale UN solo correo", async () => {
+    correo.transporte = null;
+    const b = escenarioJpa();
+    await aprobarJpa(b.compra);
+    correo.transporte = transporte;
+    como("planner");
+    const [r1, r2] = await Promise.all([
+      enviarRuta(enviar("POST", `/compras/${b.compra}/correo-sa/enviar`, { revision: 1 }), ctx(b.compra)),
+      enviarRuta(enviar("POST", `/compras/${b.compra}/correo-sa/enviar`, { revision: 1 }), ctx(b.compra)),
+    ]);
+    expect([r1.status, r2.status].sort()).toEqual([200, 429]);
+    const rechazada = r1.status === 429 ? r1 : r2;
+    expect((await leer(rechazada)).codigo).toBe("reenvio_muy_seguido");
+    expect(transporte.enviados).toHaveLength(1);
+    expect(llamadasA("reservar_envio_correo_sa")).toHaveLength(2);
+    expect(llamadasA("registrar_envio_correo_sa")).toHaveLength(1);
+  });
+
+  it("con un intento EN CURSO (reservado, sin registrar todavía: p. ej. el automático de otra petición) el reenvío recibe 429 sin enviar", async () => {
+    correo.transporte = null;
+    const b = escenarioJpa();
+    await aprobarJpa(b.compra);
+    correo.transporte = transporte;
+    funcionReserva({ p_compra: b.compra, p_revision: 1, p_canal: "automatico", p_actor: { perfil_id: C2.id } });
+    como("planner");
+    const r = await enviarRuta(enviar("POST", `/compras/${b.compra}/correo-sa/enviar`, { revision: 1 }), ctx(b.compra));
+    expect([r.status, (await leer(r)).codigo]).toEqual([429, "reenvio_muy_seguido"]);
+    expect(transporte.enviados).toEqual([]);
+  });
+
+  it("tras 5 fallos de la compra en la última hora → 429 demasiados_fallos (la pantalla cae al respaldo); pasada la hora se reintenta", async () => {
+    transporte.modo = "rechazado";
+    correo.transporte = null;
+    const b = escenarioJpa();
+    await aprobarJpa(b.compra);
+    correo.transporte = transporte;
+    comoRol("gerente_compras");
+    for (let i = 0; i < 5; i++) {
+      const r = await enviarRuta(enviar("POST", `/compras/${b.compra}/correo-sa/enviar`, { revision: 1 }), ctx(b.compra));
+      expect((await leer<RespuestaEtapaApi>(r)).data.envio_correo_sa?.resultado).toBe("fallido");
+    }
+    const tope = await enviarRuta(enviar("POST", `/compras/${b.compra}/correo-sa/enviar`, { revision: 1 }), ctx(b.compra));
+    expect(tope.status).toBe(429);
+    expect(await leer(tope)).toMatchObject({ codigo: "demasiados_fallos", error: expect.stringContaining("desde tu correo") });
+    expect(transporte.enviados).toHaveLength(5);
+    vi.setSystemTime(new Date("2026-10-15T16:01:00.000Z"));
+    transporte.modo = "ok";
+    const r = await enviarRuta(enviar("POST", `/compras/${b.compra}/correo-sa/enviar`, { revision: 1 }), ctx(b.compra));
+    expect((await leer<RespuestaEtapaApi>(r)).data.envio_correo_sa?.resultado).toBe("enviado");
+  });
+
+  it("hallazgo M1: sin URL_PUBLICA, «Enviar ahora» → 409 correo_no_configurado; la vista previa dice servicio apagado y va SIN enlace", async () => {
+    correo.transporte = null;
+    const b = escenarioJpa();
+    await aprobarJpa(b.compra);
+    correo.transporte = transporte;
+    correo.url = null;
+    como("planner");
+    const r = await enviarRuta(enviar("POST", `/compras/${b.compra}/correo-sa/enviar`, { revision: 1 }), ctx(b.compra));
+    expect([r.status, (await leer(r)).codigo]).toEqual([409, "correo_no_configurado"]);
+    expect(transporte.enviados).toEqual([]);
+    const v = (await leer<CorreoSaApi>(await vistaRuta(pedir(`/compras/${b.compra}/correo-sa`), ctx(b.compra)))).data;
+    expect(v.servicio_configurado).toBe(false);
+    expect(v.html).not.toMatch(/href=/);
+    expect(v.texto).not.toContain("Ver en Vector2");
+    expect(v.texto).not.toContain("localhost");
   });
 });
 
@@ -404,17 +561,13 @@ describe("R-35 · «Ya lo envié» (envío declarado: un evento y nada más)", (
 describe("R-36 · anotar la respuesta de SA por correo (gestores; el comprador nunca)", () => {
   const ok = (revision = 1, extra: Record<string, unknown> = {}) => ({ revision, respuesta: "aprobar", aprobador_id: EXTERNO.id, respuesta_at: "2026-10-15T15:20:00-05:00", nota: "  OK por correo del 15/10  ", ...extra });
 
-  it("sin un envío correcto en la ronda → 409 sin_envio_sa; después del envío, el planner anota el OK y la compra pasa a «Aprobación SA»", async () => {
+  it("QA n.º 1: SIN ningún envío registrado en la ronda (el correo salió desde el Outlook de Javier) el planner anota el OK con la hora real y la compra pasa a «Aprobación SA»", async () => {
     correo.transporte = null;
     const b = escenarioJpa();
     await aprobarJpa(b.compra);
     vi.setSystemTime(new Date("2026-10-15T20:30:00.000Z"));
     como("planner");
-    const sinEnvio = await respuestaRuta(enviar("POST", `/compras/${b.compra}/etapa/sa-correo`, ok()), ctx(b.compra));
-    expect([sinEnvio.status, (await leer(sinEnvio)).codigo]).toEqual([409, "sin_envio_sa"]);
-    vi.setSystemTime(new Date("2026-10-15T15:05:00.000Z"));
-    expect((await declararRuta(enviar("POST", `/compras/${b.compra}/correo-sa`, { revision: 1, via: "mailto" }), ctx(b.compra))).status).toBe(200);
-    vi.setSystemTime(new Date("2026-10-15T20:30:00.000Z"));
+    expect(enviosDe(b.compra)).toEqual([]);
     const r = await respuestaRuta(enviar("POST", `/compras/${b.compra}/etapa/sa-correo`, ok()), ctx(b.compra));
     expect(r.status).toBe(200);
     const c = (await leer<CompraApi>(r)).data;

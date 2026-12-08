@@ -10,7 +10,7 @@ import { leerTiendas } from "@/lib/tiendas/consultas";
 import type { ArgsCancelarCompra } from "./cancelar";
 import type { ArgsConfirmarCompra, ArgsCrearCompra, ArgsEditarCompra, ArgsGuardarLinea, ArgsQuitarLinea } from "./captura";
 import type { ArgsCambiarEtapa } from "./etapas";
-import type { ArgsRegistrarEnvioSa, ArgsRegistrarRespuestaSa } from "./etapas-correo";
+import type { ArgsRegistrarEnvioSa, ArgsRegistrarRespuestaSa, ArgsReservarEnvioSa } from "./etapas-correo";
 import type { ArgsEditarOc } from "./oc";
 import type { PayloadImportarCompra } from "./importar";
 import type { ArgsQuitarRecepcion, ArgsRegistrarRecepciones } from "./recepciones";
@@ -419,6 +419,14 @@ export function rpcQuitarLinea(db: Db, a: ArgsQuitarLinea): Promise<RespuestaRpc
 /** `cambiar_etapa_compra` (08h, `0054`): proponer, aprobar (JPA o SA), devolver o desestimar; permisos leídos de `perfiles` bajo candado. */
 export function rpcCambiarEtapaCompra(db: Db, a: ArgsCambiarEtapa): Promise<RespuestaRpc> {
   return Promise.resolve(db.rpc("cambiar_etapa_compra", { ...a, p_motivo: a.p_motivo as string, p_actor: comoJson(a.p_actor) }));
+}
+
+/**
+ * `reservar_envio_correo_sa` (08h §12, `0054` §7.9.0): reserva UN intento de envío por el servicio bajo candado por compra (freno de 10 min y
+ * tope de fallos) ANTES de llamar al proveedor. Sin `ok` no se envía.
+ */
+export function rpcReservarEnvioSa(db: Db, a: ArgsReservarEnvioSa): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("reservar_envio_correo_sa", { ...a, p_actor: comoJson(a.p_actor) }));
 }
 
 /** `registrar_envio_correo_sa` (08h §12, `0054` §7.9.1): UN evento `enviar_sa_correo` por intento; no sube la revisión ni toca `compras`. */

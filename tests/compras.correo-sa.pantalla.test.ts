@@ -23,6 +23,10 @@ import {
   isoALimaLocal,
   limaLocalAIso,
   textoBotonEnviarSa,
+  dialogoTrasAprobarJpa,
+  ESTILO_VISTA_PREVIA,
+  fechaHoraCortaLima,
+  htmlVistaPrevia,
   textoConfirmarQuitarExterno,
   textoCorreoSaDetalle,
   textoEnvioAutomatico,
@@ -228,7 +232,7 @@ describe("diálogo «Enviar a SA»", () => {
     expect(h).toMatch(/<iframe[^>]*sandbox=""/);
     expect(h).toContain("srcDoc=");
     expect(h).not.toMatch(/allow-scripts|allow-same-origin/);
-    for (const t of ["Sofía Aranda &lt;sofia@ejemplo.test&gt;", "Carla Quispe &lt;carla@ejemplo.test&gt;", "Javier JPA &lt;jpa@ejemplo.test&gt;", "Vector2 · Aprobación SA · C-000012", "El envío automático falló el 2026-12-08 09:41 (rev. 7).", "(rev. 7 → 8)", "Hay líneas sin costo unitario", "Copiar"]) expect(h, t).toContain(t);
+    for (const t of ["Sofía Aranda &lt;sofia@ejemplo.test&gt;", "Carla Quispe &lt;carla@ejemplo.test&gt;", "Javier JPA &lt;jpa@ejemplo.test&gt;", "Vector2 · Aprobación SA · C-000012", "El envío automático falló el 08/12 09:41 (rev. 7).", "(rev. 7 → 8)", "Hay líneas sin costo unitario", "Copiar"]) expect(h, t).toContain(t);
     const texto = html(createElement(VistaCorreoSa, { datos: CORREO_API, pestana: "texto", onPestana: noop }));
     expect(texto).toContain("Responde OK para aprobar, o indica qué cambiar.");
     expect(texto).not.toContain("<iframe");
@@ -236,10 +240,14 @@ describe("diálogo «Enviar a SA»", () => {
 
   it("los textos del último envío y del respaldo", () => {
     expect(textoUltimoEnvio(null)).toBeNull();
-    expect(textoUltimoEnvio({ at: "2026-12-08T14:41:00Z", por: "J", revision: 8, canal: "automatico", resultado: "enviado" })).toBe("Enviado automáticamente al aprobar JPA el 2026-12-08 09:41 (rev. 8).");
-    expect(textoUltimoEnvio({ at: "2026-12-08T14:41:00Z", por: "Pablo", revision: 8, canal: "mailto", resultado: "declarado" })).toBe("Enviado por Pablo desde su correo (declarado) el 2026-12-08 09:41 (rev. 8).");
+    // QA n.º 7: «dd/MM HH:mm» en hora de Lima, como la ficha (§12.6).
+    expect(textoUltimoEnvio({ at: "2026-12-08T14:41:00Z", por: "J", revision: 8, canal: "automatico", resultado: "enviado" })).toBe("Enviado automáticamente al aprobar JPA el 08/12 09:41 (rev. 8).");
+    expect(textoUltimoEnvio({ at: "2026-12-08T14:41:00Z", por: "Pablo", revision: 8, canal: "mailto", resultado: "declarado" })).toBe("Enviado por Pablo desde su correo (declarado) el 08/12 09:41 (rev. 8).");
+    expect(textoUltimoEnvio({ at: "2027-01-01T03:05:00Z", por: null, revision: null, canal: "reenvio", resultado: "fallido" })).toBe("El reenvío falló el 31/12 22:05.");
+    expect(fechaHoraCortaLima("no es fecha")).toBe("no es fecha");
     expect(textoTrasRespaldo("mailto", false, true)).toContain("pégalo en el cuerpo (Ctrl+V)");
     expect(textoTrasRespaldo("mailto", false, false)).toContain("no dejó copiar");
+    expect(textoTrasRespaldo("mailto", false, false)).toContain("pestaña «Texto»");
     expect(textoTrasRespaldo("mailto", true, false)).toContain("mensaje armado");
     expect(textoTrasRespaldo("copiar", true, true)).toMatch(/^Copiado/);
   });
@@ -249,10 +257,54 @@ describe("diálogo «Enviar a SA»", () => {
     expect(f).toContain("href={datos.mailto}");
     expect(f).toContain("onClick={abrirCorreo}");
     expect(f).toMatch(/function abrirCorreo[\s\S]*copiarTexto\(datos\.texto_para_copiar\)/);
+    // QA n.º 5: si el portapapeles falla al abrir un correo largo, el diálogo pasa a la pestaña «Texto» (como «Copiar todo»).
+    expect(f).toMatch(/function abrirCorreo[\s\S]*if \(!ok\) setPestana\("texto"\)[\s\S]*function copiarTodo/);
+    // QA n.º 6: la vista previa usa el HTML con la hoja de estilo del iframe, sin abrir el sandbox.
+    expect(f).toContain("srcDoc={htmlVistaPrevia(datos.html)}");
+    expect(f).toContain('sandbox=""');
     expect(f).not.toContain("dangerouslySetInnerHTML");
     for (const archivo of ["src/components/compras/dialogo-correo-sa.tsx", "src/components/compras/dialogo-respuesta-sa.tsx", "src/app/(app)/administracion/aprobadores/aprobadores-panel.tsx"]) {
       expect(readFileSync(archivo, "utf8"), archivo).not.toMatch(/\b(window\.)?(confirm|prompt|alert)\(/);
     }
+  });
+});
+
+describe("vista previa a 390 px (QA n.º 6) y diálogo tras aprobar JPA (pedido de Javier)", () => {
+  it("la hoja de estilo va solo en el srcDoc del iframe: antes de </head>, sin tocar el contenido escapado ni abrir el sandbox", () => {
+    const doc = '<!doctype html><html><head><meta charset="utf-8"></head><body><table><tr><td>Proveedor &amp; Cía &lt;script&gt;</td></tr></table></body></html>';
+    const v = htmlVistaPrevia(doc);
+    expect(v).toContain(`${ESTILO_VISTA_PREVIA}</head>`);
+    expect(v.replace(ESTILO_VISTA_PREVIA, "")).toBe(doc);
+    expect(v).toContain("Proveedor &amp; Cía &lt;script&gt;");
+    expect(v).not.toMatch(/<script/i);
+    expect(ESTILO_VISTA_PREVIA).toContain("overflow-x:hidden");
+    expect(ESTILO_VISTA_PREVIA).toContain("@media (max-width:480px)");
+    expect(ESTILO_VISTA_PREVIA).not.toMatch(/url\(|@import|<script/i);
+    // Sin <head> (no debería pasar), la hoja va al principio.
+    expect(htmlVistaPrevia("<p>x</p>")).toBe(`${ESTILO_VISTA_PREVIA}<p>x</p>`);
+    const h = html(createElement(VistaCorreoSa, { datos: CORREO_API, pestana: "html", onPestana: noop }));
+    expect(h).toMatch(/<iframe[^>]*sandbox=""/);
+    expect(h).toContain("overflow-x:hidden");
+    expect(h).toContain("Proveedor &amp;amp; Cía &amp;lt;b&amp;gt;");
+  });
+
+  it("tras aprobar JPA: apagado → diálogo normal; fallido → respaldo; enviado, sin SA o sin permiso → nada", () => {
+    const env = (resultado: EnvioCorreoSaApi["resultado"]): EnvioCorreoSaApi => ({ resultado, para: [], cc: [], mensaje: "x" });
+    expect(dialogoTrasAprobarJpa({ envio_correo_sa: env("no_configurado"), puede: { enviar_sa_correo: true } })).toEqual({ tipo: "correoSa", modo: "normal" });
+    expect(dialogoTrasAprobarJpa({ envio_correo_sa: env("fallido"), puede: { enviar_sa_correo: true } })).toEqual({ tipo: "correoSa", modo: "respaldo" });
+    expect(dialogoTrasAprobarJpa({ envio_correo_sa: env("enviado"), puede: { enviar_sa_correo: true } })).toBeNull();
+    expect(dialogoTrasAprobarJpa({ envio_correo_sa: env("sin_sa_externo"), puede: { enviar_sa_correo: true } })).toBeNull();
+    expect(dialogoTrasAprobarJpa({ envio_correo_sa: env("no_configurado"), puede: { enviar_sa_correo: false } })).toBeNull();
+    expect(dialogoTrasAprobarJpa({ envio_correo_sa: env("fallido"), puede: {} })).toBeNull();
+    expect(dialogoTrasAprobarJpa({ puede: { enviar_sa_correo: true } })).toBeNull();
+  });
+
+  it("el registro abre ese diálogo tras aprobar JPA, mantiene el aviso y nunca dispara el mailto: solo", () => {
+    const f = readFileSync("src/app/(app)/compras/registro/registro-panel.tsx", "utf8");
+    expect(f).toMatch(/hecha === "aprobar_jpa"[\s\S]*avisoAprobacionJpa\([\s\S]*setMensaje\([\s\S]*setDialogo\(dialogoTrasAprobarJpa\(c\)\)/);
+    expect(f).toMatch(/dialogo\?\.tipo === "correoSa"[\s\S]*modoInicial=\{dialogo\.modo\}/);
+    expect(f).not.toMatch(/location(\.href)?\s*=|location\.assign|window\.open\(/);
+    expect(f).not.toMatch(/["'`]mailto:|\.mailto\b/);
   });
 });
 
@@ -282,9 +334,8 @@ describe("diálogo «Registrar aprobación / devolución de SA (por correo)»", 
   it("los rechazos de fecha de la API marcan el campo con su límite en hora de Lima", () => {
     expect(errorFechaDeApi("compra_cambio", { causa: "futura" })).toBeNull();
     expect(errorFechaDeApi("fecha_respuesta_invalida", { causa: "futura", limite: "2026-12-08T16:05:00Z" })).toBe("No puede ser posterior al 2026-12-08 11:05 (hora de Lima).");
-    expect(errorFechaDeApi("fecha_respuesta_invalida", { causa: "anterior_al_envio", limite: "2026-12-08T14:36:00Z" })).toBe(
-      "Tiene que ser desde el 2026-12-08 09:36 (hora de Lima): antes de eso no había el envío del correo a SA de esta ronda.",
-    );
+    expect(errorFechaDeApi("fecha_respuesta_invalida", { causa: "anterior_a_jpa", limite: "2026-12-08T14:36:00Z" })).toBe("Tiene que ser desde el 2026-12-08 09:36 (hora de Lima): es cuando JPA aprobó esta ronda.");
+    expect(errorFechaDeApi("fecha_respuesta_invalida", { causa: "anterior_a_jpa", limite: "2026-12-08T14:36:00Z" })).not.toContain("no había");
     expect(errorFechaDeApi("fecha_respuesta_invalida", { causa: "anterior_a_jpa", limite: null })).toBe("Es anterior a la aprobación JPA de esta ronda.");
     expect(errorFechaDeApi("fecha_respuesta_invalida", null)).toBe("La fecha no puede ser posterior a ahora.");
   });
@@ -292,7 +343,11 @@ describe("diálogo «Registrar aprobación / devolución de SA (por correo)»", 
   it("vista previa del historial y avisos (sin envío, fallido, compra cambiada)", () => {
     expect(vistaPreviaRespuestaSa("aprobar", "Sofía Aranda", "2026-12-08T10:32")).toBe("Quedará: Aprobó SA: Sofía Aranda (por correo, 08/12/2026 10:32) · registró: tú");
     expect(vistaPreviaRespuestaSa("devolver", null, "")).toBe("Quedará: Devolvió SA: … (por correo) · registró: tú");
-    expect(avisosRespuestaSa(enJpa({ correo_sa: correo({ envios: 0, resultado: null, at: null }) })).sinEnvio).toBe(true);
+    // QA n.º 1: sin envío en la ronda es un AVISO (no bloquea), con el texto de la ficha §12.6.
+    expect(avisosRespuestaSa(enJpa({ correo_sa: correo({ envios: 0, resultado: null, at: null }) }))).toEqual({
+      sinEnvio: true,
+      textos: ["No hay registro de un correo a SA en esta ronda; si se envió por fuera, dilo en la nota."],
+    });
     expect(avisosRespuestaSa(enJpa({ correo_sa: correo({ resultado: "fallido" }) })).textos).toEqual(["El último correo a SA falló: comprueba que SA respondió a esta compra."]);
     expect(avisosRespuestaSa(enJpa({ revision: 9 })).textos).toEqual(["La compra cambió después del último correo (rev. 8 → 9)."]);
     expect(avisosRespuestaSa(enJpa())).toEqual({ sinEnvio: false, textos: [] });

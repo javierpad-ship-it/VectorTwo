@@ -40,6 +40,13 @@ export function isoALimaLocal(iso: string | number | Date): string {
   return `${v("year")}-${v("month")}-${v("day")}T${v("hour")}:${v("minute")}`;
 }
 
+/** «08/12 09:40»: día/mes y hora en hora de Lima (el último envío, §12.6). El texto tal cual si no es una fecha. */
+export function fechaHoraCortaLima(iso: string): string {
+  const local = isoALimaLocal(iso);
+  if (local === "") return iso;
+  return `${local.slice(8, 10)}/${local.slice(5, 7)} ${local.slice(11, 16)}`;
+}
+
 // ─── Estado «Correo a SA: …» (lista y detalle) ───
 
 export type EstadoCorreoSa = { codigo: "sin_enviar" | "fallido" | "enviado"; texto: string; tono: "alerta" | "neutro" };
@@ -83,7 +90,7 @@ export function textoCorreoSaDetalle(c: CorreoSaCompraApi | null | undefined, ho
   const rev = c.revision !== null ? ` · rev. ${c.revision}` : "";
   const cambio = avisoRevisionDistinta(c.revision, revisionActual);
   const sufijo = cambio ? ` ${cambio}` : "";
-  if (e.codigo === "fallido") return { texto: `Correo a SA: último envío fallido (${quien}${como}, ${fechaHora(c.at ?? "")}${rev}). Reenvíalo o envíalo desde tu correo.${sufijo}`, tono: "alerta" };
+  if (e.codigo === "fallido") return { texto: `Correo a SA: último envío fallido (${quien}${como}, ${fechaHoraCortaLima(c.at ?? "")}${rev}). Reenvíalo o envíalo desde tu correo.${sufijo}`, tono: "alerta" };
   return { texto: `Correo a SA: enviado${haceDias(c.at ?? "", hoy)} (${quien}${como}${rev}).${sufijo}`, tono: cambio ? "aviso" : "neutro" };
 }
 
@@ -105,11 +112,11 @@ export const TEXTO_AVISO_CORREO_SA: Record<AvisoCorreoSaApi, string> = {
   lote_sin_reparto: "Hay lotes sin reparto: el correo los muestra sin el detalle por GML.",
 };
 
-/** «Enviado automáticamente al aprobar JPA el 2026-12-08 09:40 (rev. 8)» o «Falló el …»: el último envío de la ronda, para el diálogo. */
+/** «Enviado automáticamente al aprobar JPA el 08/12 09:40 (rev. 8)» o «… falló el …»: el último envío de la ronda, en hora de Lima. */
 export function textoUltimoEnvio(u: CorreoSaApi["ultimo_envio"]): string | null {
   if (!u) return null;
   const rev = u.revision !== null ? ` (rev. ${u.revision})` : "";
-  const cuando = fechaHora(u.at);
+  const cuando = fechaHoraCortaLima(u.at);
   if (u.resultado === "fallido") return `${u.canal === "automatico" ? "El envío automático" : "El reenvío"} falló el ${cuando}${rev}.`;
   switch (u.canal) {
     case "automatico":
@@ -131,7 +138,7 @@ export function textoTrasRespaldo(via: "mailto" | "copiar", cabe: boolean, copia
   if (cabe) return "Se abrió tu correo con el mensaje armado: revísalo y envíalo.";
   return copiado
     ? "Se abrió tu correo y Vector2 copió el texto completo: pégalo en el cuerpo (Ctrl+V) en lugar de «Pega aquí…» y envíalo."
-    : "Se abrió tu correo, pero tu navegador no dejó copiar el texto: usa «Copiar todo» o cópialo de la pestaña «Texto».";
+    : "Se abrió tu correo, pero tu navegador no dejó copiar el texto: selecciónalo en la pestaña «Texto» y cópialo a mano.";
 }
 
 // ─── Aviso al aprobar como JPA (§12.6) ───
@@ -167,6 +174,34 @@ export function avisoAprobacionJpa(numero: string, envio: EnvioCorreoSaApi | und
     default:
       return { tono: "exito", texto: `${quedo}: espera la aprobación de SA. Queda en el historial.`, acciones: [] };
   }
+}
+
+/**
+ * Pedido de Javier («cuando yo pongo ok se envía automático el correo»): después de aprobar como JPA, el diálogo de envío que se abre solo
+ * para quien puede enviarlo. Envío automático apagado (`no_configurado`) → el diálogo normal (vista previa y «Abrir en mi correo»); fallido
+ * → directo en el respaldo («envíalo desde tu correo»). Enviado, sin SA externo o sin permiso → nada (el aviso basta). Nunca abre el
+ * `mailto:` por su cuenta: eso lo decide la persona con un clic.
+ */
+export function dialogoTrasAprobarJpa(c: { envio_correo_sa?: EnvioCorreoSaApi; puede: { enviar_sa_correo?: boolean } }): { tipo: "correoSa"; modo: "normal" | "respaldo" } | null {
+  if (c.puede.enviar_sa_correo !== true) return null;
+  if (c.envio_correo_sa?.resultado === "no_configurado") return { tipo: "correoSa", modo: "normal" };
+  if (c.envio_correo_sa?.resultado === "fallido") return { tipo: "correoSa", modo: "respaldo" };
+  return null;
+}
+
+/**
+ * El `srcDoc` de la vista previa (QA n.º 6): el HTML del correo, tal cual lo arma (y escapa) el servidor, más una hoja de estilo SOLO para
+ * el iframe, para que a 390 px no obligue a desplazar en horizontal: tablas al 100 % del ancho, celdas que envuelven y letra algo menor en
+ * pantallas angostas. El correo que sale no la lleva (R-42: sin `<style>`); el texto es constante (nada de la compra entra aquí) y el
+ * iframe sigue con `sandbox` vacío.
+ */
+export const ESTILO_VISTA_PREVIA =
+  "<style>html,body{max-width:100%;overflow-x:hidden}table{width:100%!important;max-width:100%!important}td,th{white-space:normal!important;overflow-wrap:anywhere}" +
+  "@media (max-width:480px){body{font-size:12px}td,th{padding:4px!important;font-size:11px!important}h2{font-size:14px!important}}</style>";
+
+export function htmlVistaPrevia(html: string): string {
+  const i = html.indexOf("</head>");
+  return i >= 0 ? `${html.slice(0, i)}${ESTILO_VISTA_PREVIA}${html.slice(i)}` : `${ESTILO_VISTA_PREVIA}${html}`;
 }
 
 /** El aviso tras «Enviar ahora» en el diálogo: éxito con el mensaje; un fallo no cierra el diálogo (lo dice el propio diálogo). */
@@ -213,15 +248,14 @@ export function cuerpoRespuestaSa(
 
 /**
  * El error del campo de fecha a partir del rechazo `fecha_respuesta_invalida` de la API (`causa` y `limite` en el cuerpo): «Tiene que ser
- * desde el 2026-12-08 09:40 (hora de Lima)» o «No puede ser posterior al …». `null` si el rechazo no es de fecha.
+ * desde el 2026-12-08 09:40 (hora de Lima): es cuando JPA aprobó esta ronda» o «No puede ser posterior al …». `null` si no es de fecha.
  */
 export function errorFechaDeApi(codigo: string | null, detalle: Record<string, unknown> | null | undefined): string | null {
   if (codigo !== "fecha_respuesta_invalida") return null;
   const causa = typeof detalle?.causa === "string" ? detalle.causa : "futura";
   const limite = typeof detalle?.limite === "string" ? detalle.limite : null;
   if (causa === "futura") return limite ? `No puede ser posterior al ${fechaHora(limite)} (hora de Lima).` : "La fecha no puede ser posterior a ahora.";
-  const motivo = causa === "anterior_al_envio" ? "el envío del correo a SA de esta ronda" : "la aprobación JPA de esta ronda";
-  return limite ? `Tiene que ser desde el ${fechaHora(limite)} (hora de Lima): antes de eso no había ${motivo}.` : `Es anterior a ${motivo}.`;
+  return limite ? `Tiene que ser desde el ${fechaHora(limite)} (hora de Lima): es cuando JPA aprobó esta ronda.` : "Es anterior a la aprobación JPA de esta ronda.";
 }
 
 /** «Quedará: Aprobó SA: Sofía Aranda (por correo, 08/12/2026 10:32) · registró: tú» (lo que dirá el historial). */
@@ -232,13 +266,13 @@ export function vistaPreviaRespuestaSa(respuesta: RespuestaSa, aprobador: string
 }
 
 /**
- * Los avisos del diálogo de respuesta (no bloquean, salvo que la API exige un envío en la ronda: `sinEnvio` hace que el diálogo ofrezca
- * «Enviar a SA por correo…» antes): sin envío, último envío fallido y revisión distinta de la del último correo.
+ * Los avisos del diálogo de respuesta. NINGUNO bloquea (QA n.º 1: el correo pudo salir por fuera de Vector2): sin envío en la ronda (el
+ * diálogo ofrece además «Enviar a SA por correo…», opcional), último envío fallido y revisión distinta de la del último correo.
  */
 export function avisosRespuestaSa(c: Pick<CompraApi, "correo_sa" | "revision">): { sinEnvio: boolean; textos: string[] } {
   const k = c.correo_sa;
   if (!k || k.envios === 0 || k.resultado === null) {
-    return { sinEnvio: true, textos: ["No hay registro de un correo a SA en esta ronda. Envíalo (o registra que lo enviaste desde tu correo) antes de anotar su respuesta."] };
+    return { sinEnvio: true, textos: ["No hay registro de un correo a SA en esta ronda; si se envió por fuera, dilo en la nota."] };
   }
   const textos: string[] = [];
   if (k.resultado === "fallido") textos.push("El último correo a SA falló: comprueba que SA respondió a esta compra.");

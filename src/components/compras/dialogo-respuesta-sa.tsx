@@ -21,8 +21,8 @@ import { avisosRespuestaSa, cuerpoRespuestaSa, errorFechaDeApi, externosElegible
  *  - **Fecha y hora del correo de SA:** `datetime-local` en hora de Lima, sin segundos y sin valor por defecto; viaja como ISO con `-05:00`.
  *  - **Nota o evidencia** (al aprobar) o **qué pidió cambiar** (al devolver): obligatoria, 1 a 300.
  *
- * Muestra lo que quedará en el historial y los avisos (sin correo en la ronda, último correo fallido, compra cambiada). La API manda: un
- * `fecha_respuesta_invalida` marca el campo con su límite; un `409 sin_envio_sa` ofrece «Enviar a SA por correo…» antes de anotar.
+ * Muestra lo que quedará en el historial y los avisos, que NO bloquean (sin correo en la ronda —el correo pudo salir por fuera: se dice en
+ * la nota—, último correo fallido, compra cambiada). La API manda: un `fecha_respuesta_invalida` marca el campo con su límite.
  */
 export function DialogoRespuestaSa({
   compra,
@@ -169,11 +169,6 @@ export function DialogoRespuestaSa({
 
         {peticion.error && (
           <AlertaErrorCompra error={peticion.error} onCerrar={peticion.limpiar} onRecargar={recargar} />
-        )}
-        {peticion.error?.codigo === "sin_envio_sa" && onEnviarCorreo && (
-          <Button variante="secundario" className="h-11! px-5! sm:h-10!" onClick={onEnviarCorreo}>
-            Enviar a SA por correo…
-          </Button>
         )}
       </div>
     </Modal>

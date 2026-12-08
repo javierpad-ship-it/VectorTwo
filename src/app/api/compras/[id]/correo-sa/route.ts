@@ -19,7 +19,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const t = await idDeRuta(params, "No encontramos esa compra.");
   if (t.respuesta) return t.respuesta;
-  const r = await vistaCorreoSa(supabaseAdmin(), { id: perfil.id, nombre: perfil.nombre ?? perfil.email, rol }, t.id, contextoCorreo(request.nextUrl.origin));
+  const r = await vistaCorreoSa(supabaseAdmin(), { id: perfil.id, nombre: perfil.nombre ?? perfil.email, rol }, t.id, contextoCorreo());
   if (r.respuesta) return r.respuesta;
   return ok(r.data);
 }

@@ -10,9 +10,9 @@ import { contextoParaCompras } from "@/lib/flujo/servicio";
  * `POST /api/compras/[id]/etapa/sa-correo` (ficha 08h §12.4.3; `requirePlanner`: admin, planner y gerente de compras, también quien aprobó
  * JPA; el comprador recibe `403` siempre, R-36). Anota la respuesta de un SA EXTERNO por correo. Cuerpo `respuestaSaSchema = { revision,
  * respuesta: "aprobar" | "devolver", aprobador_id, respuesta_at (ISO con zona), nota (1 a 300) }`. Responde la `CompraApi` releída.
- * `400` zod, `motivo_requerido`, `fecha_respuesta_invalida` (con `causa`: futura, anterior_a_jpa, anterior_al_envio, y `limite`);
- * `403 sin_permiso`; `404`; `409 compra_cambio`, `transicion_invalida`, `no_es_aprobador`, `aprobador_inactivo`, `externo_con_cuenta`,
- * `sin_envio_sa` (no hay un correo correcto registrado en la ronda).
+ * `400` zod, `motivo_requerido`, `fecha_respuesta_invalida` (con `causa`: futura o anterior_a_jpa, y `limite`); `403 sin_permiso`; `404`;
+ * `409 compra_cambio`, `transicion_invalida`, `no_es_aprobador`, `aprobador_inactivo`, `externo_con_cuenta`. No exige un correo registrado
+ * en la ronda (el correo pudo salir por fuera de Vector2).
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { perfil, rol, response } = await requirePlanner();

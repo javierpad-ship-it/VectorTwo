@@ -23,7 +23,9 @@
  * funciones: `cambiar_etapa_compra(p_compra, p_revision, p_accion, p_motivo, p_sustitucion, p_actor) -> Json`,
  * `compra_registrar_etapa(...) -> string` (ayudante interno) y `compras_migrar_etapas() -> Json` (backfill). Las demas funciones que
  * reemplaza la 0054 conservan firma y retorno. `p_motivo`, `p_desde` y `p_evento` son `T | null` (diferencia deliberada (b)).
- * Comprobado con `tests/integracion/deriva-tipos.int.test.ts` contra la base local migrada.
+ * Comprobado con `tests/integracion/deriva-tipos.int.test.ts` contra la base local migrada. Agregado 12 de la 0054 (correccion del
+ * 2026-12-08, freno atomico): tabla `compra_correo_sa_intentos` (FK a `compras`, `compra_eventos` y `perfiles`) y la funcion
+ * `reservar_envio_correo_sa(p_compra, p_revision, p_canal, p_actor) -> Json`.
  *
  * Revisados A MANO el 2026-12-07 con la 0053 (M0 00b T1, rol `gerente_compras`), sin el generador (validada en la base local; la aplica
  * el coordinador en `Vector2`): NO cambian. La 0053 solo amplia tres `check` (`perfiles_rol_check`, `revisiones_seguimiento_rol_check`,
@@ -722,6 +724,64 @@ export type Database = {
           {
             foreignKeyName: "compra_embarque_validaciones_validado_por_id_fkey";
             columns: ["validado_por_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      compra_correo_sa_intentos: {
+        Row: {
+          canal: string;
+          cerrado_at: string | null;
+          compra_id: string;
+          created_at: string;
+          estado: string;
+          evento_id: string | null;
+          id: string;
+          perfil_id: string | null;
+          revision: number;
+        };
+        Insert: {
+          canal: string;
+          cerrado_at?: string | null;
+          compra_id: string;
+          created_at?: string;
+          estado?: string;
+          evento_id?: string | null;
+          id?: string;
+          perfil_id?: string | null;
+          revision: number;
+        };
+        Update: {
+          canal?: string;
+          cerrado_at?: string | null;
+          compra_id?: string;
+          created_at?: string;
+          estado?: string;
+          evento_id?: string | null;
+          id?: string;
+          perfil_id?: string | null;
+          revision?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "compra_correo_sa_intentos_compra_id_fkey";
+            columns: ["compra_id"];
+            isOneToOne: false;
+            referencedRelation: "compras";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "compra_correo_sa_intentos_evento_id_fkey";
+            columns: ["evento_id"];
+            isOneToOne: false;
+            referencedRelation: "compra_eventos";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "compra_correo_sa_intentos_perfil_id_fkey";
+            columns: ["perfil_id"];
             isOneToOne: false;
             referencedRelation: "perfiles";
             referencedColumns: ["id"];
@@ -6721,6 +6781,15 @@ export type Database = {
           p_sin_aprobacion: boolean;
         };
         Returns: string;
+      };
+      reservar_envio_correo_sa: {
+        Args: {
+          p_actor: Json;
+          p_canal: string;
+          p_compra: string;
+          p_revision: number;
+        };
+        Returns: Json;
       };
       registrar_envio_correo_sa: {
         Args: {

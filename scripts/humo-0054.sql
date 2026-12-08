@@ -22,8 +22,11 @@
 --     firma de `compra_registrar_etapa`), la POSCONDICIÓN literal (pasa, y falla si se rompe un privilegio, aparece la firma vieja o hay un
 --     externo fuera de SA), R-30 (designar externos), R-31, `registrar_envio_correo_sa` (R-35, R-40, R-41: canales, resultados, permisos,
 --     el automático por un comprador que aprobó JPA, sin correos ni cuerpo en el evento, sin tocar la compra) y
---     `registrar_respuesta_sa_correo` (R-36 a R-38 y los casos borde: otra revisión, fecha futura o anterior a JPA o al envío, ronda
---     anterior, concurrencia, externo quitado o desactivado, externo con cuenta).
+--     `registrar_respuesta_sa_correo` (R-36 a R-38 y los casos borde: otra revisión, fecha futura o anterior a JPA, OK sin envío
+--     registrado o anterior al envío declarado (QA n.º 1: se anota), ronda anterior, concurrencia, externo quitado o desactivado, externo
+--     con cuenta), y la reserva atómica del envío (`compra_correo_sa_intentos`, `reservar_envio_correo_sa`: freno de 10 minutos con un
+--     intento en curso o enviado, tope de 5 fallos por hora, permisos, el intento que exige y cierra `registrar_envio_correo_sa`, y el
+--     error `preparacion` de QA n.º 4). La concurrencia REAL de dos reservas se prueba en tests/integracion/correo-sa.int.test.ts.
 --
 -- CÓMO CORRERLO (solo en una base LOCAL de pruebas, nunca contra un proyecto Supabase), DESDE LA RAÍZ DEL REPO (el humo incluye la
 -- migración con `\i` y lee su precondición con `sed`):
@@ -477,6 +480,24 @@ insert into r (caso, ok) values
     and not exists (select 1 from unnest(array['anon', 'authenticated']) ro, unnest(array['select', 'insert', 'update', 'delete', 'truncate']) p,
                     unnest(array['public.compra_aprobadores', 'public.compra_etapa_cambios']) t
                     where has_table_privilege(ro, t, p))),
+  ('agregado 12 (freno atomico): compra_correo_sa_intentos con RLS sin politicas, check de cierre, indices por compra, perfil y evento; service_role select/insert/update (sin delete ni truncate); anon y authenticated nada',
+    (select relrowsecurity from pg_class where oid = 'public.compra_correo_sa_intentos'::regclass)
+    and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'compra_correo_sa_intentos')
+    and exists (select 1 from pg_constraint where conname = 'compra_correo_sa_intentos_cierre_check')
+    and to_regclass('public.compra_correo_sa_intentos_compra_created_idx') is not null
+    and to_regclass('public.compra_correo_sa_intentos_perfil_id_idx') is not null
+    and to_regclass('public.compra_correo_sa_intentos_evento_id_idx') is not null
+    and (select column_default = '''enviando''::text' and is_nullable = 'NO' from information_schema.columns
+          where table_schema = 'public' and table_name = 'compra_correo_sa_intentos' and column_name = 'estado')
+    and has_table_privilege('service_role', 'public.compra_correo_sa_intentos', 'select')
+    and has_table_privilege('service_role', 'public.compra_correo_sa_intentos', 'insert')
+    and has_table_privilege('service_role', 'public.compra_correo_sa_intentos', 'update')
+    and not has_table_privilege('service_role', 'public.compra_correo_sa_intentos', 'delete')
+    and not has_table_privilege('service_role', 'public.compra_correo_sa_intentos', 'truncate')
+    and not exists (select 1 from unnest(array['anon', 'authenticated']) ro, unnest(array['select', 'insert', 'update', 'delete', 'truncate']) p
+                    where has_table_privilege(ro, 'public.compra_correo_sa_intentos', p))
+    and not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'compra_correo_sa_intentos'
+                     and column_name in ('email', 'para', 'cc', 'cuerpo'))),
   ('triggers: compras_etapa_coherente (before insert or update of estado, etapa) y set_updated_at habilitados; inmutabilidad del historial (fila y vaciado)',
     (select tgenabled = 'O' and pg_get_triggerdef(oid) like '%BEFORE INSERT OR UPDATE OF estado, etapa ON public.compras FOR EACH ROW%'
        from pg_trigger where tgrelid = 'public.compras'::regclass and tgname = 'compras_etapa_coherente')
@@ -489,6 +510,7 @@ insert into funcs values
   ('public.cambiar_etapa_compra(uuid, integer, text, text, boolean, jsonb)'),
   ('public.compra_registrar_etapa(uuid, uuid, text, text, text, text, boolean, boolean, jsonb, boolean, text, timestamptz)'),
   ('public.tg_compra_aprobadores_externo()'),
+  ('public.reservar_envio_correo_sa(uuid, integer, text, jsonb)'),
   ('public.registrar_envio_correo_sa(uuid, integer, jsonb, jsonb)'),
   ('public.registrar_respuesta_sa_correo(uuid, integer, text, uuid, timestamptz, text, jsonb)'),
   ('public.compras_migrar_etapas()'),
@@ -517,7 +539,8 @@ insert into r (caso, ok) values
     (select count(*) from pg_proc where pronamespace = 'public'::regnamespace
       and proname in ('cambiar_etapa_compra', 'compra_foto', 'cancelar_compra', 'confirmar_compra', 'editar_compra', 'guardar_linea',
                       'quitar_linea', 'crear_compra', 'importar_compra', 'reprogramar_compra_suelta', 'compra_registrar_etapa',
-                      'registrar_envio_correo_sa', 'registrar_respuesta_sa_correo', 'tg_compra_aprobadores_externo')) = 14
+                      'registrar_envio_correo_sa', 'registrar_respuesta_sa_correo', 'tg_compra_aprobadores_externo',
+                      'reservar_envio_correo_sa')) = 15
     and (select pronargs = 12 and pronargdefaults = 3 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'compra_registrar_etapa')),
   ('anon y authenticated no ejecutan cambiar_etapa_compra (42501)',
     pg_temp.estado($q$select public.cambiar_etapa_compra(gen_random_uuid(), 0, 'proponer', null, false, '{}')$q$, 'anon') = '42501'
@@ -526,7 +549,12 @@ insert into r (caso, ok) values
     pg_temp.estado($q$select public.registrar_envio_correo_sa(gen_random_uuid(), 0, '{}', '{}')$q$, 'anon') = '42501'
     and pg_temp.estado($q$select public.registrar_envio_correo_sa(gen_random_uuid(), 0, '{}', '{}')$q$, 'authenticated') = '42501'
     and pg_temp.estado($q$select public.registrar_respuesta_sa_correo(gen_random_uuid(), 0, 'aprobar', gen_random_uuid(), now(), 'x', '{}')$q$, 'anon') = '42501'
-    and pg_temp.estado($q$select public.registrar_respuesta_sa_correo(gen_random_uuid(), 0, 'aprobar', gen_random_uuid(), now(), 'x', '{}')$q$, 'authenticated') = '42501');
+    and pg_temp.estado($q$select public.registrar_respuesta_sa_correo(gen_random_uuid(), 0, 'aprobar', gen_random_uuid(), now(), 'x', '{}')$q$, 'authenticated') = '42501'),
+  ('agregado 12: anon y authenticated no ejecutan reservar_envio_correo_sa (42501); su cuerpo toma pg_advisory_xact_lock por compra antes de leerla',
+    pg_temp.estado($q$select public.reservar_envio_correo_sa(gen_random_uuid(), 0, 'reenvio', '{}')$q$, 'anon') = '42501'
+    and pg_temp.estado($q$select public.reservar_envio_correo_sa(gen_random_uuid(), 0, 'reenvio', '{}')$q$, 'authenticated') = '42501'
+    and (select position('pg_advisory_xact_lock(hashtextextended(''vector2:correo_sa:''' in p.prosrc) between 1 and position('from public.compras' in p.prosrc)
+           from pg_proc p where p.oid = 'public.reservar_envio_correo_sa(uuid, integer, text, jsonb)'::regprocedure));
 
 -- Agregado 12: la poscondición (bloque literal de la migración, entre POSCONDICION-INICIO y POSCONDICION-FIN) pasa con la base como queda y
 -- FALLA si se rompe un privilegio de función o de tabla, si aparece una segunda firma de compra_registrar_etapa o si hay un externo fuera
@@ -539,9 +567,13 @@ insert into r (caso, ok) values
                        format('select pg_temp.ejecuta(%L)', :'poscondicion')) like '%privilegios de execute incorrectos en public.registrar_respuesta_sa_correo%'
     and pg_temp.sin_efecto('grant execute on function public.registrar_envio_correo_sa(uuid, integer, jsonb, jsonb) to public',
                        format('select pg_temp.ejecuta(%L)', :'poscondicion')) like '%privilegios de execute incorrectos en public.registrar_envio_correo_sa%'),
-  ('poscondicion: falla si anon recibe select en compra_aprobadores o service_role update en compra_etapa_cambios (privilegios de tabla)',
+  ('poscondicion: falla si anon recibe select en compra_aprobadores o service_role update en compra_etapa_cambios o delete en compra_correo_sa_intentos (privilegios de tabla), o si reservar_envio_correo_sa es ejecutable por authenticated',
     pg_temp.sin_efecto('grant select on public.compra_aprobadores to anon', format('select pg_temp.ejecuta(%L)', :'poscondicion'))
       like '%privilegios de tabla incorrectos%'
+    and pg_temp.sin_efecto('grant delete on public.compra_correo_sa_intentos to service_role', format('select pg_temp.ejecuta(%L)', :'poscondicion'))
+      like '%privilegios de tabla incorrectos%'
+    and pg_temp.sin_efecto('grant execute on function public.reservar_envio_correo_sa(uuid, integer, text, jsonb) to authenticated',
+                       format('select pg_temp.ejecuta(%L)', :'poscondicion')) like '%privilegios de execute incorrectos en public.reservar_envio_correo_sa%'
     and pg_temp.sin_efecto('grant update on public.compra_etapa_cambios to service_role', format('select pg_temp.ejecuta(%L)', :'poscondicion'))
       like '%privilegios de tabla incorrectos%'),
   ('poscondicion: falla si queda la firma vieja de nueve argumentos de compra_registrar_etapa junto a la nueva',
@@ -1175,11 +1207,31 @@ insert into r (caso, ok) values
 -- aprobaciones coinciden. Los casos que necesitan tiempos distintos (la ronda empezó antes que el envío, o un envío de una ronda anterior)
 -- mueven etapa_desde o siembran un evento con created_at en el pasado, como fixture y directamente como dueño.
 -- Externo: «Samuel H54» (samuel.h54@example.invalid), SA sin perfil.
+-- Los envíos del servicio (automatico, reenvio) exigen la reserva de `reservar_envio_correo_sa`: si el detalle no trae `intento`, el
+-- ayudante inserta una reserva `enviando` DIRECTA (como dueño, sin el freno: aquí se prueba la validación del registro, el freno se prueba
+-- aparte con `r_res`) con la compra, el canal, la revisión y el perfil de la llamada.
 create or replace function pg_temp.r_env(c uuid, det jsonb, a jsonb, rev integer default null) returns jsonb language plpgsql as $f$
+declare v jsonb; r integer := coalesce(rev, (select revision from public.compras where id = c)); d jsonb := det; i uuid;
+begin
+  if jsonb_typeof(d) = 'object' and d ->> 'canal' in ('automatico', 'reenvio') and not d ? 'intento'
+     and exists (select 1 from public.compras where id = c) then
+    insert into public.compra_correo_sa_intentos (compra_id, canal, revision, perfil_id)
+      values (c, d ->> 'canal', r, nullif(a ->> 'perfil_id', '')::uuid) returning id into i;
+    d := d || jsonb_build_object('intento', i);
+  end if;
+  set local role service_role;
+  v := public.registrar_envio_correo_sa(c, r, d, a);
+  reset role;
+  return v;
+exception when others then
+  reset role;
+  return jsonb_build_object('error', sqlstate, 'msg', sqlerrm);
+end $f$;
+create or replace function pg_temp.r_res(c uuid, canal text, a jsonb, rev integer default null) returns jsonb language plpgsql as $f$
 declare v jsonb;
 begin
   set local role service_role;
-  v := public.registrar_envio_correo_sa(c, coalesce(rev, (select revision from public.compras where id = c)), det, a);
+  v := public.reservar_envio_correo_sa(c, coalesce(rev, (select revision from public.compras where id = c)), canal, a);
   reset role;
   return v;
 exception when others then
@@ -1326,7 +1378,7 @@ insert into r (caso, ok) values
        from pg_temp.ev('env_auto') e)),
   ('R-34/R-40: despues lleva SOLO las claves conocidas (cuerpo y para_email descartados), nombres y no correos, total sin claves extra',
     (select (select array_agg(x order by x) from jsonb_object_keys(e.despues) x)
-              = array['canal', 'cc', 'formato', 'huella', 'lineas', 'mensaje_id', 'para', 'resultado', 'revision', 'total']
+              = array['canal', 'cc', 'formato', 'huella', 'intento', 'lineas', 'mensaje_id', 'para', 'resultado', 'revision', 'total']
             and e.despues -> 'para' = '["Samuel H54"]'::jsonb and e.despues -> 'cc' = '["Humo 54 C1", "Humo 54 J1"]'::jsonb
             and e.despues -> 'total' = '{"unidades": 100, "costo": 1000, "moneda": "PEN"}'::jsonb
             and e.despues ->> 'mensaje_id' = 're_h54_0001' and e.despues ->> 'formato' = 'SA-1' and (e.despues ->> 'revision')::integer = pg_temp.sn('e1_rev')::integer
@@ -1381,6 +1433,101 @@ insert into r (caso, ok) values
   ('B1: ningun evento de E1 lleva un correo (despues, resumen ni motivo)',
     not exists (select 1 from public.compra_eventos e where e.compra_id = pg_temp.kk('E1')
                  and (coalesce(e.despues::text, '') || coalesce(e.resumen, '') || coalesce(e.motivo, '')) like '%@%'));
+
+-- Agregado 12 (hallazgos B1 de seguridad y n.º 2 de QA): la reserva del envío por el servicio. Los envíos del servicio exigen un intento
+-- `enviando` y lo cierran; `reservar_envio_correo_sa` frena 10 minutos tras un intento `enviando` o `enviado` de la ronda y tras 5 fallos
+-- de la compra en la última hora. E1 ya tiene sus intentos (los insertó pg_temp.r_env).
+insert into res values
+  ('int_sin', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('reenvio', 'enviado', '{"intento": null}'), pg_temp.act(2))),
+  ('int_malo', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('reenvio', 'enviado', '{"intento": "no-es-uuid"}'), pg_temp.act(2))),
+  ('int_cerrado', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('automatico', 'enviado',
+     jsonb_build_object('intento', (pg_temp.ev('env_auto')).despues ->> 'intento')), pg_temp.act(6))),
+  ('int_otro', pg_temp.r_env(pg_temp.kk('E1'), pg_temp.det('reenvio', 'enviado',
+     jsonb_build_object('intento', gen_random_uuid())), pg_temp.act(2)));
+insert into k values ('E6', pg_temp.mk(4, 'propuesta'));
+insert into res values ('e6_jpa', pg_temp.r_ce(pg_temp.kk('E6'), 'aprobar_jpa', pg_temp.act(6)));
+insert into res values
+  ('res_canal', pg_temp.r_res(pg_temp.kk('E6'), 'mailto', pg_temp.act(2))),
+  ('res_nula', pg_temp.r_res(null, 'reenvio', pg_temp.act(2), 0)),
+  ('res_no_compra', pg_temp.r_res(gen_random_uuid(), 'reenvio', pg_temp.act(2), 0)),
+  ('res_neg', pg_temp.r_res(pg_temp.mk(4), 'reenvio', pg_temp.act(2))),
+  ('res_rev', pg_temp.r_res(pg_temp.kk('E6'), 'reenvio', pg_temp.act(2), pg_temp.crev(pg_temp.kk('E6')) - 1)),
+  ('res_c1', pg_temp.r_res(pg_temp.kk('E6'), 'reenvio', pg_temp.act(4))),
+  ('res_auto_p', pg_temp.r_res(pg_temp.kk('E6'), 'automatico', pg_temp.act(2))),
+  ('res_auto_rev', pg_temp.r_res(pg_temp.kk('E6'), 'automatico', pg_temp.act(6), pg_temp.crev(pg_temp.kk('E6')) - 1));
+insert into res values ('res_auto', pg_temp.r_res(pg_temp.kk('E6'), 'automatico', pg_temp.act(6)));
+insert into snap select 'res_auto_fila',
+  (i.estado = 'enviando' and i.cerrado_at is null and i.evento_id is null and i.canal = 'automatico' and i.perfil_id = pg_temp.id(6)
+   and i.revision = pg_temp.crev(pg_temp.kk('E6')) and i.compra_id = pg_temp.kk('E6'))::text
+  from public.compra_correo_sa_intentos i where i.id = (pg_temp.rk('res_auto') ->> 'intento_id')::uuid;
+insert into res values ('res_seguido', pg_temp.r_res(pg_temp.kk('E6'), 'reenvio', pg_temp.act(2)));
+insert into res values ('res_cierra_f', pg_temp.r_env(pg_temp.kk('E6'), pg_temp.det('automatico', 'fallido', jsonb_build_object('intento', pg_temp.rk('res_auto') ->> 'intento_id')), pg_temp.act(6)));
+insert into res values ('res_tras_fallo', pg_temp.r_res(pg_temp.kk('E6'), 'reenvio', pg_temp.act(3)));
+insert into res values ('res_cierra_e', pg_temp.r_env(pg_temp.kk('E6'), pg_temp.det('reenvio', 'enviado', jsonb_build_object('intento', pg_temp.rk('res_tras_fallo') ->> 'intento_id')), pg_temp.act(3)));
+insert into res values ('res_tras_envio', pg_temp.r_res(pg_temp.kk('E6'), 'reenvio', pg_temp.act(2)));
+insert into r (caso, ok) values
+  ('agregado 12: un envio del servicio sin intento (nulo o que no es un uuid) -> datos_invalidos; con un intento ya cerrado o de nadie -> intento_invalido',
+    pg_temp.mot('int_sin') = 'datos_invalidos' and pg_temp.mot('int_malo') = 'datos_invalidos'
+    and pg_temp.mot('int_cerrado') = 'intento_invalido' and pg_temp.mot('int_otro') = 'intento_invalido'),
+  ('agregado 12: registrar_envio_correo_sa CIERRA el intento con el resultado, cerrado_at y el evento (enviado en env_auto, fallido en env_fallo)',
+    (select i.estado = 'enviado' and i.cerrado_at is not null and i.evento_id = (pg_temp.rk('env_auto') ->> 'evento_id')::uuid
+            and i.canal = 'automatico' and i.perfil_id = pg_temp.id(6)
+       from public.compra_correo_sa_intentos i where i.id = ((pg_temp.ev('env_auto')).despues ->> 'intento')::uuid)
+    and (select i.estado = 'fallido' and i.evento_id = (pg_temp.rk('env_fallo') ->> 'evento_id')::uuid
+       from public.compra_correo_sa_intentos i where i.id = ((pg_temp.ev('env_fallo')).despues ->> 'intento')::uuid)),
+  ('reservar: canal fuera de catalogo o compra nula -> datos_invalidos; compra inexistente -> no_encontrada; en negociacion -> no_espera_sa con detalle.etapa; reenvio con revision vieja -> compra_cambio',
+    pg_temp.mot('res_canal') = 'datos_invalidos' and pg_temp.mot('res_nula') = 'datos_invalidos' and pg_temp.mot('res_no_compra') = 'no_encontrada'
+    and pg_temp.mot('res_neg') = 'no_espera_sa' and pg_temp.rk('res_neg') -> 'detalle' ->> 'etapa' = 'negociacion'
+    and pg_temp.mot('res_rev') = 'compra_cambio'),
+  ('reservar: reenvio por el comprador -> sin_permiso; automatico de quien no hizo la ultima aprobar_jpa o con otra revision -> sin_permiso',
+    pg_temp.mot('res_c1') = 'sin_permiso' and pg_temp.mot('res_auto_p') = 'sin_permiso' and pg_temp.mot('res_auto_rev') = 'sin_permiso'),
+  ('reservar: el automatico de quien aprobo JPA (J1, comprador) -> ok con intento_id: una fila enviando con la compra, el canal, la revision y el perfil',
+    pg_temp.good('res_auto') and pg_temp.sn('res_auto_fila') = 'true'),
+  ('reservar (freno atomico): con un intento EN CURSO (enviando) otro reenvio -> reenvio_muy_seguido con detalle.desde y hasta (+10 min), sin fila nueva',
+    pg_temp.mot('res_seguido') = 'reenvio_muy_seguido'
+    and (pg_temp.rk('res_seguido') -> 'detalle' ->> 'hasta')::timestamptz = (pg_temp.rk('res_seguido') -> 'detalle' ->> 'desde')::timestamptz + interval '10 minutes'),
+  ('reservar: tras cerrar el intento como fallido se puede reservar enseguida (un fallido no frena); tras un enviado -> reenvio_muy_seguido',
+    pg_temp.good('res_cierra_f') and pg_temp.good('res_tras_fallo') and pg_temp.good('res_cierra_e')
+    and pg_temp.mot('res_tras_envio') = 'reenvio_muy_seguido'),
+  ('reservar: pasados 10 minutos del ultimo envio correcto, o en una RONDA NUEVA (intentos anteriores a etapa_desde), se reserva otra vez',
+    pg_temp.sin_efecto(format('update public.compra_correo_sa_intentos set created_at = now() - interval ''11 minutes'' where compra_id = %L', pg_temp.kk('E6')),
+      format('select pg_temp.r_res(%L, ''reenvio'', pg_temp.act(2)) ->> ''ok''', pg_temp.kk('E6'))) = 'true'
+    and pg_temp.sin_efecto(format('update public.compra_correo_sa_intentos set created_at = now() - interval ''1 minute'' where compra_id = %L; '
+                                  || 'update public.compras set etapa_desde = now() - interval ''30 seconds'' where id = %L', pg_temp.kk('E6'), pg_temp.kk('E6')),
+      format('select pg_temp.r_res(%L, ''reenvio'', pg_temp.act(2)) ->> ''ok''', pg_temp.kk('E6'))) = 'true'),
+  ('reservar: sin SA externo activo -> sin_sa_externo',
+    pg_temp.sin_efecto($q$update public.compra_aprobadores set activo = false where perfil_id is null$q$,
+      format('select pg_temp.r_res(%L, ''reenvio'', pg_temp.act(2)) ->> ''motivo''', pg_temp.kk('E6'))) = 'sin_sa_externo'),
+  ('reservar no toca la compra (misma revision y etapa) ni deja eventos',
+    pg_temp.cet(pg_temp.kk('E6')) = 'aprobacion_jpa' and pg_temp.nev(pg_temp.kk('E6'), 'enviar_sa_correo') = 2);
+
+-- Tope de fallos: E7 con 5 intentos fallidos en la última hora -> el sexto, demasiados_fallos (aunque no haya freno de 10 minutos).
+insert into k values ('E7', pg_temp.mk(4, 'propuesta'));
+insert into res values ('e7_jpa', pg_temp.r_ce(pg_temp.kk('E7'), 'aprobar_jpa', pg_temp.act(6)));
+insert into res values ('e7_r1', pg_temp.r_res(pg_temp.kk('E7'), 'reenvio', pg_temp.act(2)));
+insert into res values ('e7_f1', pg_temp.r_env(pg_temp.kk('E7'), pg_temp.det('reenvio', 'fallido', jsonb_build_object('intento', pg_temp.rk('e7_r1') ->> 'intento_id')), pg_temp.act(2)));
+insert into res values ('e7_r2', pg_temp.r_res(pg_temp.kk('E7'), 'reenvio', pg_temp.act(2)));
+insert into res values ('e7_f2', pg_temp.r_env(pg_temp.kk('E7'), pg_temp.det('reenvio', 'fallido', jsonb_build_object('intento', pg_temp.rk('e7_r2') ->> 'intento_id')), pg_temp.act(2)));
+insert into res values ('e7_r3', pg_temp.r_res(pg_temp.kk('E7'), 'reenvio', pg_temp.act(2)));
+insert into res values ('e7_f3', pg_temp.r_env(pg_temp.kk('E7'), pg_temp.det('reenvio', 'fallido', jsonb_build_object('intento', pg_temp.rk('e7_r3') ->> 'intento_id')), pg_temp.act(2)));
+insert into res values ('e7_r4', pg_temp.r_res(pg_temp.kk('E7'), 'reenvio', pg_temp.act(2)));
+insert into res values ('e7_f4', pg_temp.r_env(pg_temp.kk('E7'), pg_temp.det('reenvio', 'fallido', jsonb_build_object('intento', pg_temp.rk('e7_r4') ->> 'intento_id')), pg_temp.act(2)));
+insert into res values ('e7_r5', pg_temp.r_res(pg_temp.kk('E7'), 'reenvio', pg_temp.act(2)));
+insert into res values ('e7_f5', pg_temp.r_env(pg_temp.kk('E7'), pg_temp.det('reenvio', 'fallido',
+  jsonb_build_object('intento', pg_temp.rk('e7_r5') ->> 'intento_id', 'error', jsonb_build_object('codigo', 'preparacion', 'detalle', 'no se pudo leer la compra'))), pg_temp.act(2)));
+insert into res values ('e7_tope', pg_temp.r_res(pg_temp.kk('E7'), 'reenvio', pg_temp.act(2)));
+insert into r (caso, ok) values
+  ('reservar: 5 intentos fallidos de la compra en la ultima hora -> el sexto demasiados_fallos con detalle.fallos = 5 y hasta (+1 h del primero)',
+    pg_temp.good('e7_r1') and pg_temp.good('e7_f1') and pg_temp.good('e7_r2') and pg_temp.good('e7_f2') and pg_temp.good('e7_r3') and pg_temp.good('e7_f3')
+    and pg_temp.good('e7_r4') and pg_temp.good('e7_f4') and pg_temp.good('e7_r5') and pg_temp.good('e7_f5')
+    and pg_temp.mot('e7_tope') = 'demasiados_fallos' and (pg_temp.rk('e7_tope') -> 'detalle' ->> 'fallos')::integer = 5
+    and (pg_temp.rk('e7_tope') -> 'detalle' ->> 'hasta')::timestamptz = now() + interval '1 hour'),
+  ('reservar: pasada la hora de los fallos se puede volver a intentar',
+    pg_temp.sin_efecto(format('update public.compra_correo_sa_intentos set created_at = now() - interval ''61 minutes'' where compra_id = %L', pg_temp.kk('E7')),
+      format('select pg_temp.r_res(%L, ''reenvio'', pg_temp.act(2)) ->> ''ok''', pg_temp.kk('E7'))) = 'true'),
+  ('QA n.º 4: un fallo al PREPARAR el correo se registra como fallido con el codigo preparacion: resumen «Correo a SA NO reenviado por … (no se pudo preparar el correo)…»',
+    (select e.despues -> 'error' ->> 'codigo' = 'preparacion' and e.resumen like 'Correo a SA NO reenviado por Humo 54 2 (no se pudo preparar el correo)%'
+       from pg_temp.ev('e7_f5') e));
 
 -- R-36 a R-38: registrar la respuesta de SA por correo en E1 (aprobacion_jpa, con envíos correctos de la ronda).
 insert into res values
@@ -1482,27 +1629,26 @@ insert into r (caso, ok) values
     and (pg_temp.r_cf(pg_temp.kk('E1'), pg_temp.act(2)) ->> 'ok')::boolean
     and pg_temp.cet(pg_temp.kk('E1')) = 'oc_emitida');
 
--- Caso borde: respuesta anterior al envío. E2: D (planner, designado JPA) aprueba JPA; fixture: la ronda empezó hace 2 horas y el envío
--- (declarado por D) es de ahora. Además: quien aprobó JPA registra la respuesta de SA sin `mismo_aprobador` (R-37).
+-- Caso borde (QA n.º 1): respuesta ANTERIOR al envío registrado. E2: D (planner, designado JPA) aprueba JPA; fixture: la ronda empezó hace 2
+-- horas y el envío (declarado por D, tarde) es de ahora; el OK de SA fue hace 1 hora: vale (el correo salió por fuera y se declaró
+-- después). Además: quien aprobó JPA registra la respuesta de SA sin `mismo_aprobador` (R-37).
 insert into k values ('E2', pg_temp.mk(4, 'propuesta'));
 insert into res values ('e2_jpa', pg_temp.r_ce(pg_temp.kk('E2'), 'aprobar_jpa', pg_temp.act(9)));
 update public.compras set etapa_desde = now() - interval '2 hours' where id = pg_temp.kk('E2');
 insert into res values ('e2_env', pg_temp.r_env(pg_temp.kk('E2'), pg_temp.det('mailto', 'declarado'), pg_temp.act(9)));
 insert into res values
-  ('e2_antes_env', pg_temp.r_rsa(pg_temp.kk('E2'), 'aprobar', pg_temp.kk('SAM'), now() - interval '1 hour', 'OK', pg_temp.act(9))),
   ('e2_antes_jpa', pg_temp.r_rsa(pg_temp.kk('E2'), 'aprobar', pg_temp.kk('SAM'), now() - interval '3 hours', 'OK', pg_temp.act(9)));
-insert into res values ('e2_ok', pg_temp.r_rsa(pg_temp.kk('E2'), 'aprobar', pg_temp.kk('SAM'), now() - interval '4 minutes', 'OK de Samuel', pg_temp.act(9)));
+insert into res values ('e2_ok', pg_temp.r_rsa(pg_temp.kk('E2'), 'aprobar', pg_temp.kk('SAM'), now() - interval '1 hour', 'OK de Samuel (correo enviado desde Outlook)', pg_temp.act(9)));
 insert into r (caso, ok) values
-  ('caso borde: respuesta_at posterior a la aprobacion JPA pero anterior al primer envio correcto de la ronda (menos 5 min) -> fecha_respuesta_invalida causa anterior_al_envio',
-    pg_temp.good('e2_jpa') and pg_temp.good('e2_env')
-    and pg_temp.mot('e2_antes_env') = 'fecha_respuesta_invalida' and pg_temp.rk('e2_antes_env') -> 'detalle' ->> 'causa' = 'anterior_al_envio'
-    and (pg_temp.rk('e2_antes_env') -> 'detalle' ->> 'minimo')::timestamptz = pg_temp.ahora_min() - interval '5 minutes'),
+  ('QA n.º 1: respuesta_at posterior a la aprobacion JPA pero ANTERIOR al envio registrado (declarado tarde) -> se anota (ya no hay anterior_al_envio)',
+    pg_temp.good('e2_jpa') and pg_temp.good('e2_env') and pg_temp.good('e2_ok')
+    and (pg_temp.rk('e2_ok') ->> 'respuesta_at')::timestamptz = now() - interval '1 hour'),
   ('caso borde: anterior a la aprobacion JPA de la ronda (que empezo hace 2 h) -> causa anterior_a_jpa, minimo = etapa_desde al minuto',
     pg_temp.rk('e2_antes_jpa') -> 'detalle' ->> 'causa' = 'anterior_a_jpa'
     and (pg_temp.rk('e2_antes_jpa') -> 'detalle' ->> 'minimo')::timestamptz = date_trunc('minute', now() - interval '2 hours')),
-  ('R-37: dentro de la tolerancia (4 min antes del envio) vale, y quien aprobo JPA (D) registra la aprobacion de SA por correo: ok, sin mismo_aprobador',
+  ('R-37: quien aprobo JPA (D) registra la aprobacion de SA por correo: ok, sin mismo_aprobador, con la hora declarada',
     pg_temp.good('e2_ok') and pg_temp.cet(pg_temp.kk('E2')) = 'aprobacion_sa'
-    and (select x.por_correo and x.perfil_id = pg_temp.id(9) and x.aprobador_nombre = 'Samuel H54' and x.respuesta_at = now() - interval '4 minutes'
+    and (select x.por_correo and x.perfil_id = pg_temp.id(9) and x.aprobador_nombre = 'Samuel H54' and x.respuesta_at = now() - interval '1 hour'
        from pg_temp.ultec(pg_temp.kk('E2')) x));
 
 -- R-37: el admin que aprobó JPA en sustitución no aprueba SA en sustitución (mismo_aprobador), pero sí registra la respuesta de Samuel.
@@ -1517,21 +1663,31 @@ insert into r (caso, ok) values
     and (select x.accion = 'aprobar_sa' and x.por_correo and not x.en_sustitucion and x.perfil_id = pg_temp.id(1) and x.rol = 'admin'
        from pg_temp.ultec(pg_temp.kk('E5')) x));
 
--- Caso borde: la ronda manda. E3 en aprobacion_jpa; fixture: la ronda empezó hace 1 hora y hay un envío correcto de una ronda ANTERIOR
--- (hace 3 días) que ya no cuenta. Sin envíos de la ronda, o solo con uno fallido -> sin_envio_sa. Con un declarado, G devuelve.
+-- Caso borde (QA n.º 1): sin envío registrado en la ronda. E3 en aprobacion_jpa; fixture: la ronda empezó hace 1 hora y hay un envío
+-- correcto de una ronda ANTERIOR (hace 3 días). Sin envíos de la ronda, o solo con uno fallido, el OK se anota igual (el correo pudo salir
+-- por fuera; la pantalla avisa) y `revision_enviada` es nulo; un OK de la ronda anterior queda fuera por la fecha. Con un declarado, G devuelve.
 insert into k values ('E3', pg_temp.mk(4, 'aprobacion_jpa'));
 update public.compras set etapa_desde = now() - interval '1 hour' where id = pg_temp.kk('E3');
 insert into public.compra_eventos (compra_id, accion, despues, resumen, created_at)
   values (pg_temp.kk('E3'), 'enviar_sa_correo', '{"revision": 0, "formato": "SA-1", "canal": "automatico", "resultado": "enviado"}',
           'Correo a SA enviado (ronda anterior)', now() - interval '3 days');
-insert into res values ('e3_sin', pg_temp.r_rsa(pg_temp.kk('E3'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', pg_temp.act(2)));
+insert into snap values
+  ('e3_sin', pg_temp.sin_efecto(null, format('select pg_temp.r_rsa(%L, ''aprobar'', %L, pg_temp.ahora_min(), ''OK enviado por fuera'', pg_temp.act(2))::text',
+                                             pg_temp.kk('E3'), pg_temp.kk('SAM')))),
+  ('e3_vieja', pg_temp.sin_efecto(null, format('select pg_temp.r_rsa(%L, ''aprobar'', %L, now() - interval ''2 days'', ''OK viejo'', pg_temp.act(2)) -> ''detalle'' ->> ''causa''',
+                                               pg_temp.kk('E3'), pg_temp.kk('SAM'))));
 insert into res values ('e3_fallo', pg_temp.r_env(pg_temp.kk('E3'), pg_temp.det('reenvio', 'fallido'), pg_temp.act(2)));
-insert into res values ('e3_sin2', pg_temp.r_rsa(pg_temp.kk('E3'), 'aprobar', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'OK', pg_temp.act(2)));
+insert into snap values
+  ('e3_sin2', pg_temp.sin_efecto(null, format('select pg_temp.r_rsa(%L, ''aprobar'', %L, pg_temp.ahora_min(), ''OK'', pg_temp.act(2))::text',
+                                              pg_temp.kk('E3'), pg_temp.kk('SAM'))));
 insert into res values ('e3_env', pg_temp.r_env(pg_temp.kk('E3'), pg_temp.det('mailto', 'declarado'), pg_temp.act(3)));
 insert into res values ('e3_dev', pg_temp.r_rsa(pg_temp.kk('E3'), 'devolver', pg_temp.kk('SAM'), pg_temp.ahora_min(), 'Pide bajar el costo unitario', pg_temp.act(3)));
 insert into r (caso, ok) values
-  ('caso borde: sin envio correcto en la ronda vigente (solo uno de una ronda anterior, o uno fallido) -> sin_envio_sa',
-    pg_temp.mot('e3_sin') = 'sin_envio_sa' and pg_temp.good('e3_fallo') and pg_temp.mot('e3_sin2') = 'sin_envio_sa'),
+  ('QA n.º 1: sin envio correcto en la ronda vigente (solo uno de una ronda anterior, o uno fallido) el OK se anota igual (ok, aprobacion_sa, revision_enviada nula); un OK de la ronda anterior -> anterior_a_jpa',
+    (pg_temp.sn('e3_sin')::jsonb ->> 'ok')::boolean and pg_temp.sn('e3_sin')::jsonb ->> 'etapa' = 'aprobacion_sa'
+    and pg_temp.sn('e3_sin')::jsonb -> 'revision_enviada' = 'null'::jsonb
+    and pg_temp.good('e3_fallo') and (pg_temp.sn('e3_sin2')::jsonb ->> 'ok')::boolean
+    and pg_temp.sn('e3_vieja') = 'anterior_a_jpa'),
   ('R-36: devolver por correo (gerente G): negociacion, fila devolver por_correo con la nota; resumen «Devolvió SA: … · registró: …: nota»',
     pg_temp.good('e3_env') and pg_temp.good('e3_dev') and pg_temp.cet(pg_temp.kk('E3')) = 'negociacion'
     and (select x.accion = 'devolver' and x.desde = 'aprobacion_jpa' and x.hacia = 'negociacion' and x.por_correo and x.rol = 'gerente_compras'

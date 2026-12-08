@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import type { MensajeCorreo } from "@/lib/correo/transporte";
 
 vi.mock("server-only", () => ({}));
@@ -151,9 +152,9 @@ describe("configuración del envío (§12.4.2)", () => {
   });
   afterEach(() => aviso.mockRestore());
 
-  it("configurado solo con interruptor, clave y remitente; cualquiera que falte lo deja apagado con aviso (sin la clave en el aviso)", () => {
+  it("configurado solo con interruptor, clave, remitente y URL_PUBLICA https; cualquiera que falte lo deja apagado con aviso (sin la clave en el aviso)", () => {
     expect(leerEstadoCorreo(completo)).toEqual({ encendido: true, configurado: true, remitente: completo.CORREO_REMITENTE, url_publica: "https://vector2.ejemplo.pe", avisos: [] });
-    for (const falta of ["CORREO_ENVIO", "RESEND_API_KEY", "CORREO_REMITENTE"] as const) {
+    for (const falta of ["CORREO_ENVIO", "RESEND_API_KEY", "CORREO_REMITENTE", "URL_PUBLICA"] as const) {
       const e = leerEstadoCorreo({ ...completo, [falta]: "" });
       expect(e.configurado, falta).toBe(false);
       expect(JSON.stringify(e)).not.toContain(CLAVE);
@@ -162,6 +163,11 @@ describe("configuración del envío (§12.4.2)", () => {
     expect(leerEstadoCorreo({ ...completo, CORREO_ENVIO: "smtp" }).encendido).toBe(false);
     expect(leerEstadoCorreo({ ...completo, RESEND_API_KEY: "" }).avisos.join(" ")).toContain("sin la clave");
     expect(leerEstadoCorreo({ ...completo, CORREO_REMITENTE: "A\r\nBcc: x@y.pe" }).remitente).toBe("A Bcc: x@y.pe");
+    // Hallazgo M1: una URL_PUBLICA que no es https deja el envío apagado (nunca se cae al origen de la petición).
+    const http = leerEstadoCorreo({ ...completo, URL_PUBLICA: "http://vector2.ejemplo.pe" });
+    expect(http).toMatchObject({ encendido: true, configurado: false, url_publica: null });
+    expect(http.avisos.join(" ")).toContain("el envío queda apagado");
+    expect(leerEstadoCorreo({ ...completo, URL_PUBLICA: "" }).avisos.join(" ")).toContain("Falta URL_PUBLICA");
   });
 
   it("URL_PUBLICA solo https, sin credenciales, query ni hash; sin barra final", () => {
@@ -173,13 +179,24 @@ describe("configuración del envío (§12.4.2)", () => {
     expect(normalizarUrlPublica(undefined)).toBeNull();
   });
 
-  it("contextoCorreo: transporte solo si está configurado; sin URL_PUBLICA usa el origen de la petición; avisa una sola vez", () => {
-    const c = contextoCorreo("http://localhost:3000/", completo);
+  it("contextoCorreo: solo del entorno (no recibe ningún origen); transporte solo si está configurado; sin URL_PUBLICA, url_publica nula y sin transporte; avisa una sola vez", () => {
+    expect(contextoCorreo.length).toBe(0);
+    const c = contextoCorreo(completo);
     expect(c.transporte).not.toBeNull();
     expect(c).toMatchObject({ remitente: completo.CORREO_REMITENTE, url_publica: "https://vector2.ejemplo.pe" });
-    const apagado = contextoCorreo("http://localhost:3000/", {});
-    expect(apagado).toEqual({ transporte: null, remitente: null, url_publica: "http://localhost:3000" });
-    contextoCorreo("http://localhost:3000", {});
+    const apagado = contextoCorreo({});
+    expect(apagado).toEqual({ transporte: null, remitente: null, url_publica: null });
+    const sinUrl = contextoCorreo({ ...completo, URL_PUBLICA: "http://host-ajeno.example" });
+    expect(sinUrl).toMatchObject({ transporte: null, url_publica: null });
+    contextoCorreo({});
     expect(aviso).toHaveBeenCalledTimes(1);
+  });
+
+  it("las rutas del correo a SA no usan el origen de la petición (hallazgo M1)", () => {
+    for (const ruta of ["src/app/api/compras/[id]/etapa/route.ts", "src/app/api/compras/[id]/correo-sa/route.ts", "src/app/api/compras/[id]/correo-sa/enviar/route.ts"]) {
+      const f = readFileSync(ruta, "utf8");
+      expect(f, ruta).toContain("contextoCorreo()");
+      expect(f, ruta).not.toMatch(/nextUrl\.origin|headers\.get\(["']host/);
+    }
   });
 });

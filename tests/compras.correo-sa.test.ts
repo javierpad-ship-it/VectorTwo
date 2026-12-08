@@ -196,6 +196,18 @@ describe("armarCorreoSa (§12.5.2 a §12.5.4, R-32, R-33)", () => {
     expect(a.texto.split("\n").filter((l) => l.startsWith("Proveedor: "))).toHaveLength(1);
   });
 
+  it("hallazgo M1: sin URL_PUBLICA (url_publica nula) el correo va SIN enlace, en texto y en HTML; el resto igual", () => {
+    const d = datos(compra([especifica()]));
+    const con = armarCorreoSa(d);
+    const sin = armarCorreoSa({ ...d, url_publica: null });
+    expect(sin.html).not.toMatch(/<a |href=/);
+    expect(sin.texto).not.toContain("Ver en Vector2");
+    expect(sin.html).not.toContain("Ver en Vector2");
+    expect(sin.texto).toContain("Ref. Vector2:");
+    expect(sin.asunto).toBe(con.asunto);
+    expect(con.texto.replace(/Ver en Vector2[^\n]*\n\n/, "")).toBe(sin.texto);
+  });
+
   it("es determinista: los mismos datos dan el mismo correo", () => {
     const d = datos(compra([especifica(), lote()]));
     expect(armarCorreoSa(d)).toEqual(armarCorreoSa(d));

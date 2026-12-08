@@ -1,14 +1,35 @@
 import type { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { HAY_BASE, abrirConTransaccion, cerrarConRollback, contar, escalar, filas, revisionCompra, rpc, sembrarBase, sembrarCompra, type Base, type Json } from "./ayudas";
+import {
+  HAY_BASE,
+  abrir,
+  abrirConTransaccion,
+  cerrarConRollback,
+  contar,
+  escalar,
+  esperarBloqueo,
+  filas,
+  pendiente,
+  pidDe,
+  revisionCompra,
+  rpc,
+  rpcEnTransaccion,
+  sembrarBase,
+  sembrarCompra,
+  type Base,
+  type Json,
+} from "./ayudas";
 import { clienteSupabasePg, conexion } from "./cliente-pg";
 import { argsCambiarEtapa, interpretarResultadoEtapa } from "@/lib/compras/etapas";
 import {
   argsRegistrarEnvioSa,
   argsRegistrarRespuestaSa,
+  argsReservarEnvioSa,
   errorDeCorreoSa,
   interpretarResultadoEnvioSa,
+  interpretarResultadoReservaSa,
   interpretarResultadoRespuestaSa,
+  TOPE_FALLOS_POR_HORA,
   validarFechaRespuesta,
   type DetalleEnvioSa,
 } from "@/lib/compras/etapas-correo";
@@ -23,15 +44,20 @@ import type { Db } from "@/lib/proyeccion/servicio-base";
  *     traducidos por `describirErrorDb` (`externo_repetido`).
  *   * `argsRegistrarEnvioSa` → `registrar_envio_correo_sa` → `interpretarResultadoEnvioSa`: el automático con el actor = aprobador JPA
  *     (comprador) y la revisión de la aprobación; declarados; `sin_sa_externo`, `no_espera_sa`, `sin_permiso` y «@» rechazado.
- *   * `argsRegistrarRespuestaSa` → `registrar_respuesta_sa_correo` → `interpretarResultadoRespuestaSa`: `sin_envio_sa`, fecha futura y
- *     anterior a JPA (con `validarFechaRespuesta` diciendo lo mismo), `externo_con_cuenta`, comprador `sin_permiso`, y la fila `por_correo`.
- * Cada prueba hace `rollback`. Datos inventados.
+ *     Los canales del servicio exigen un intento reservado (`intento_invalido` si no cuadra) y lo cierran con el evento.
+ *   * `argsReservarEnvioSa` → `reservar_envio_correo_sa` → `interpretarResultadoReservaSa`: permisos, freno de 10 minutos por ronda
+ *     (en vuelo, tras un enviado, no tras un fallido) y tope de fallos por hora; y la carrera REAL de dos «Enviar ahora» (dos conexiones).
+ *   * `argsRegistrarRespuestaSa` → `registrar_respuesta_sa_correo` → `interpretarResultadoRespuestaSa`: sin envío registrado se acepta
+ *     (QA n.º 1: es un aviso en pantalla, `revision_enviada` nula), fecha futura y anterior a JPA (con `validarFechaRespuesta` diciendo
+ *     lo mismo), `externo_con_cuenta`, comprador `sin_permiso`, y la fila `por_correo`.
+ * Cada prueba hace `rollback`, salvo la de la carrera (datos confirmados en la base clonada, con su propio `ns`). Datos inventados.
  */
 
 const NS = 1812;
 const TIPOS_ETAPA = ["uuid", "integer", "text", "text", "boolean", "jsonb"];
 const TIPOS_ENVIO = ["uuid", "integer", "jsonb", "jsonb"];
 const TIPOS_RESPUESTA = ["uuid", "integer", "text", "uuid", "timestamptz", "text", "jsonb"];
+const TIPOS_RESERVA = ["uuid", "integer", "text", "jsonb"];
 const EXTERNO = { nombre: "Rosa Externa IT", email: "rosa.it@externo.invalid" };
 
 type Persona = { id: string; nombre: string };
@@ -99,7 +125,22 @@ describe.skipIf(!HAY_BASE)("08h §12 · correo a SA contra Postgres", () => {
     ...o,
   });
 
-  async function registrarEnvio(compra: string, revision: number, d: DetalleEnvioSa, quien: Persona) {
+  /** Un intento «enviando» puesto a mano (como dueño), para probar el registro sin pasar por la reserva. */
+  async function intentoDirecto(compra: string, revision: number, canal: "automatico" | "reenvio", perfil: string): Promise<string> {
+    return escalar<string>(c, "insert into public.compra_correo_sa_intentos (compra_id, canal, revision, perfil_id) values ($1, $2, $3, $4) returning id", [compra, canal, revision, perfil]);
+  }
+
+  async function reservar(compra: string, revision: number, canal: "automatico" | "reenvio", quien: Persona) {
+    const a = argsReservarEnvioSa(compra, revision, canal, { perfil_id: quien.id, nombre: quien.nombre });
+    const r = await rpc(c, "reservar_envio_correo_sa", [a.p_compra, a.p_revision, a.p_canal, a.p_actor as Json], TIPOS_RESERVA);
+    expect(r.error).toBeNull();
+    return { raw: r.data as Record<string, unknown>, r: interpretarResultadoReservaSa(r.data) };
+  }
+
+  /** Registra un envío; en los canales del servicio, si el detalle no trae intento, pone uno «enviando» que cuadre. */
+  async function registrarEnvio(compra: string, revision: number, d0: DetalleEnvioSa, quien: Persona) {
+    const servicio = d0.canal === "automatico" || d0.canal === "reenvio";
+    const d = servicio && d0.intento === undefined ? { ...d0, intento: await intentoDirecto(compra, revision, d0.canal as "automatico" | "reenvio", quien.id) } : d0;
     const a = argsRegistrarEnvioSa(compra, revision, d, { perfil_id: quien.id, nombre: quien.nombre });
     const r = await rpc(c, "registrar_envio_correo_sa", [a.p_compra, a.p_revision, a.p_detalle as unknown as Json, a.p_actor as Json], TIPOS_ENVIO);
     expect(r.error).toBeNull();
@@ -195,7 +236,8 @@ describe.skipIf(!HAY_BASE)("08h §12 · correo a SA contra Postgres", () => {
     // Un fallido con su error.
     expect(await registrarEnvio(s.compra, s.revision, detalle({ resultado: "fallido", mensaje_id: undefined, error: { codigo: "tiempo_agotado", detalle: "no respondió" } }), gente.c2)).toMatchObject({ ok: true });
     // La base rechaza un «@» en para/cc (lo evita `nombreParaRegistro`, aquí se salta a propósito).
-    const crudo = await rpc(c, "registrar_envio_correo_sa", [s.compra, s.revision, { ...detalle(), para: [EXTERNO.email] } as unknown as Json, { perfil_id: b.comprador2, nombre: "IT Comprador 2" }], TIPOS_ENVIO);
+    const intentoCrudo = await intentoDirecto(s.compra, s.revision, "automatico", b.comprador2);
+    const crudo = await rpc(c, "registrar_envio_correo_sa", [s.compra, s.revision, { ...detalle(), para: [EXTERNO.email], intento: intentoCrudo } as unknown as Json, { perfil_id: b.comprador2, nombre: "IT Comprador 2" }], TIPOS_ENVIO);
     expect(crudo.data).toMatchObject({ ok: false, motivo: "datos_invalidos" });
     // Con argsRegistrarEnvioSa el mismo correo llega como nombre.
     expect(await registrarEnvio(s.compra, s.revision, detalle({ para: [EXTERNO.email] }), gente.c2)).toMatchObject({ ok: true });
@@ -215,19 +257,14 @@ describe.skipIf(!HAY_BASE)("08h §12 · correo a SA contra Postgres", () => {
     expect(await registrarEnvio(s.compra, s.revision, decl, gente.planner)).toMatchObject({ ok: false, motivo: "sin_sa_externo" });
   });
 
-  it("registrar_respuesta_sa_correo: sin envío → sin_envio_sa; comprador → sin_permiso; fecha futura y anterior a JPA (TS dice lo mismo); externo con cuenta; el planner aprueba con fila por_correo", async () => {
+  it("registrar_respuesta_sa_correo: comprador → sin_permiso; fecha futura y anterior a JPA (TS dice lo mismo); externo con cuenta; el planner aprueba con fila por_correo", async () => {
     const s = await enJpa(4);
-    expect((await registrarRespuesta(s.compra, gente.planner)).r).toMatchObject({ ok: false, motivo: "sin_envio_sa" });
     expect(await registrarEnvio(s.compra, s.revision, detalle(), gente.c2)).toMatchObject({ ok: true });
     expect((await registrarRespuesta(s.compra, gente.c2)).r).toMatchObject({ ok: false, motivo: "sin_permiso" });
 
-    const [cp] = await filas<{ etapa_desde: string; ahora: string; envio: string }>(
-      c,
-      "select (select etapa_desde from public.compras where id = $1)::text as etapa_desde, now()::text as ahora, (select min(created_at) from public.compra_eventos where compra_id = $1 and accion = 'enviar_sa_correo')::text as envio",
-      [s.compra],
-    );
+    const [cp] = await filas<{ etapa_desde: string; ahora: string }>(c, "select (select etapa_desde from public.compras where id = $1)::text as etapa_desde, now()::text as ahora", [s.compra]);
     const ahora = Date.parse(cp.ahora);
-    const ctx = { ahora_ms: ahora, etapa_desde: cp.etapa_desde, primer_envio: cp.envio };
+    const ctx = { ahora_ms: ahora, etapa_desde: cp.etapa_desde };
     const futura = new Date(ahora + 10 * 60_000).toISOString();
     expect(validarFechaRespuesta(futura, ctx)?.causa).toBe("futura");
     expect((await registrarRespuesta(s.compra, gente.planner, { at: futura })).r).toMatchObject({ ok: false, motivo: "fecha_respuesta_invalida", fecha: { causa: "futura" } });
@@ -272,6 +309,145 @@ describe.skipIf(!HAY_BASE)("08h §12 · correo a SA contra Postgres", () => {
     // En la transacción de la prueba `now()` no avanza (el envío y la nueva ronda tendrían el mismo instante; `compra_eventos` es
     // inmutable): la nueva ronda se fecha un minuto después, como pasaría en la vida real.
     await c.query("update public.compras set etapa_desde = now() + interval '1 minute' where id = $1", [s.compra]);
-    expect((await registrarRespuesta(s.compra, gente.planner)).r).toMatchObject({ ok: false, motivo: "sin_envio_sa" });
+    // Sin envío en esta ronda el OK se anota igual (QA n.º 1), sin revisión enviada; antes de la nueva aprobación JPA, no.
+    const despues = await escalar<string>(c, "select to_char((now() + interval '2 minutes') at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')");
+    expect((await registrarRespuesta(s.compra, gente.planner)).r).toMatchObject({ ok: false, motivo: "fecha_respuesta_invalida", fecha: { causa: "anterior_a_jpa" } });
+    expect((await registrarRespuesta(s.compra, gente.planner, { at: despues })).r).toMatchObject({ ok: true, etapa: "aprobacion_sa", revision_enviada: null });
+  });
+
+  it("QA n.º 1: el OK sin ningún envío registrado se acepta (la pantalla avisa); revision_enviada nula y la fila por_correo", async () => {
+    const s = await enJpa(6);
+    expect(await contar(c, "compra_eventos", "compra_id = $1 and accion = 'enviar_sa_correo'", [s.compra])).toBe(0);
+    const ok = await registrarRespuesta(s.compra, gente.planner, { nota: "Lo mandé desde el celular" });
+    expect(ok.r).toMatchObject({ ok: true, etapa: "aprobacion_sa", revision: s.revision + 1, revision_enviada: null });
+    expect(JSON.stringify(ok.raw)).not.toMatch(/sin_envio_sa|anterior_al_envio/);
+  });
+
+  it("registrar_envio_correo_sa del servicio: sin intento → datos_invalidos; intento de otra compra, canal, revisión, perfil o ya cerrado → intento_invalido; el ok lo cierra con su evento", async () => {
+    const s = await enJpa(7);
+    const otra = await enJpa(8);
+    const sinIntento = argsRegistrarEnvioSa(s.compra, s.revision, detalle(), { perfil_id: b.comprador2, nombre: "IT Comprador 2" });
+    const r0 = await rpc(c, "registrar_envio_correo_sa", [sinIntento.p_compra, sinIntento.p_revision, sinIntento.p_detalle as unknown as Json, sinIntento.p_actor as Json], TIPOS_ENVIO);
+    expect(r0.data).toMatchObject({ ok: false, motivo: "datos_invalidos" });
+    for (const malo of [
+      await intentoDirecto(otra.compra, otra.revision, "automatico", b.comprador2),
+      await intentoDirecto(s.compra, s.revision, "reenvio", b.comprador2),
+      await intentoDirecto(s.compra, s.revision + 1, "automatico", b.comprador2),
+      await intentoDirecto(s.compra, s.revision, "automatico", b.planner),
+      "00000000-0000-4000-8000-00000000dead",
+    ]) {
+      const r = await registrarEnvio(s.compra, s.revision, detalle({ intento: malo }), gente.c2);
+      expect(r, malo).toMatchObject({ ok: false, motivo: "intento_invalido" });
+      expect(errorDeCorreoSa("intento_invalido").status).toBe(500);
+    }
+    const bueno = await intentoDirecto(s.compra, s.revision, "automatico", b.comprador2);
+    const ok = await registrarEnvio(s.compra, s.revision, detalle({ intento: bueno }), gente.c2);
+    expect(ok).toMatchObject({ ok: true });
+    const [fila] = await filas<{ estado: string; evento_id: string | null; cerrado: boolean }>(c, "select estado, evento_id, cerrado_at is not null as cerrado from public.compra_correo_sa_intentos where id = $1", [bueno]);
+    expect(fila).toMatchObject({ estado: "enviado", cerrado: true, evento_id: ok.ok ? ok.evento_id : "x" });
+    const [ev] = await filas<{ despues: Record<string, unknown> }>(c, "select despues from public.compra_eventos where id = $1", [fila.evento_id]);
+    expect(ev.despues).toMatchObject({ intento: bueno, canal: "automatico", resultado: "enviado" });
+    // Ya cerrado: no sirve otra vez.
+    expect(await registrarEnvio(s.compra, s.revision, detalle({ intento: bueno }), gente.c2)).toMatchObject({ ok: false, motivo: "intento_invalido" });
+    // «No se pudo preparar el correo» queda como fallido con su texto.
+    const prep = await intentoDirecto(s.compra, s.revision, "automatico", b.comprador2);
+    expect(await registrarEnvio(s.compra, s.revision, detalle({ intento: prep, resultado: "fallido", mensaje_id: undefined, error: { codigo: "preparacion", detalle: "x" } }), gente.c2)).toMatchObject({ ok: true });
+    expect(await escalar<string>(c, "select estado from public.compra_correo_sa_intentos where id = $1", [prep])).toBe("fallido");
+  });
+
+  it("reservar_envio_correo_sa: permisos como el registro; freno de 10 minutos por ronda (en vuelo y tras enviado, no tras fallido); tope de fallos por hora", async () => {
+    const s = await enJpa(9);
+    // Automático: solo el aprobador JPA con la revisión de su aprobación; reenvío: gestores activos con la revisión vigente.
+    expect((await reservar(s.compra, s.revision, "automatico", gente.c1)).r).toMatchObject({ ok: false, motivo: "sin_permiso" });
+    expect((await reservar(s.compra, s.revision, "reenvio", gente.c2)).r).toMatchObject({ ok: false, motivo: "sin_permiso" });
+    expect((await reservar(s.compra, s.revision - 1, "reenvio", gente.planner)).r).toMatchObject({ ok: false, motivo: "compra_cambio" });
+    const neg = await sembrarCompra(c, b, { n: 19, referencia: "SA-19", estado: "borrador", perfil: b.comprador1, periodo: await periodoFuturo() });
+    expect((await reservar(neg.compra, await revisionCompra(c, neg.compra), "reenvio", gente.planner)).r).toMatchObject({ ok: false, motivo: "no_espera_sa", etapa: "negociacion" });
+
+    // La primera reserva sale; mientras está en vuelo, otra (cualquier canal) se frena.
+    const r1 = await reservar(s.compra, s.revision, "automatico", gente.c2);
+    expect(r1.r.ok).toBe(true);
+    expect(r1.raw).toMatchObject({ compra_id: s.compra, revision: s.revision, canal: "automatico" });
+    const id1 = r1.r.ok ? r1.r.intento_id : "";
+    expect(await escalar<string>(c, "select estado from public.compra_correo_sa_intentos where id = $1", [id1])).toBe("enviando");
+    const frenada = await reservar(s.compra, s.revision, "reenvio", gente.planner);
+    expect(frenada.r).toMatchObject({ ok: false, motivo: "reenvio_muy_seguido" });
+    expect(frenada.raw).toMatchObject({ detalle: { hasta: expect.any(String) } });
+    // Tras un fallido se puede reintentar enseguida…
+    expect(await registrarEnvio(s.compra, s.revision, detalle({ intento: id1, resultado: "fallido", mensaje_id: undefined, error: { codigo: "tiempo_agotado", detalle: "x" } }), gente.c2)).toMatchObject({ ok: true });
+    const r2 = await reservar(s.compra, s.revision, "reenvio", gente.planner);
+    expect(r2.r.ok).toBe(true);
+    // …tras un enviado, no hasta pasados 10 minutos.
+    expect(await registrarEnvio(s.compra, s.revision, detalle({ canal: "reenvio", intento: r2.r.ok ? r2.r.intento_id : "" }), gente.planner)).toMatchObject({ ok: true });
+    expect((await reservar(s.compra, s.revision, "reenvio", gente.admin)).r).toMatchObject({ ok: false, motivo: "reenvio_muy_seguido" });
+    await c.query("update public.compra_correo_sa_intentos set created_at = now() - interval '11 minutes' where compra_id = $1", [s.compra]);
+    const r3 = await reservar(s.compra, s.revision, "reenvio", gente.admin);
+    expect(r3.r.ok).toBe(true);
+
+    // Tope: con 5 fallidos en la última hora, no se reserva más hasta que el primero cumpla la hora.
+    await c.query("update public.compra_correo_sa_intentos set created_at = now() - interval '2 hours' where compra_id = $1", [s.compra]);
+    await c.query("delete from public.compra_correo_sa_intentos where id = $1", [r3.r.ok ? r3.r.intento_id : ""]);
+    for (let i = 0; i < TOPE_FALLOS_POR_HORA; i++) {
+      const r = await reservar(s.compra, s.revision, "reenvio", gente.planner);
+      expect(r.r.ok, `intento ${i + 1}`).toBe(true);
+      expect(await registrarEnvio(s.compra, s.revision, detalle({ canal: "reenvio", intento: r.r.ok ? r.r.intento_id : "", resultado: "fallido", mensaje_id: undefined, error: { codigo: "rechazado", detalle: "x" } }), gente.planner)).toMatchObject({ ok: true });
+    }
+    const tope = await reservar(s.compra, s.revision, "reenvio", gente.planner);
+    expect(tope.r).toMatchObject({ ok: false, motivo: "demasiados_fallos" });
+    expect(tope.raw).toMatchObject({ detalle: { fallos: TOPE_FALLOS_POR_HORA, hasta: expect.any(String) } });
+    expect(errorDeCorreoSa("demasiados_fallos").status).toBe(429);
+    await c.query("update public.compra_correo_sa_intentos set created_at = now() - interval '61 minutes' where compra_id = $1 and estado = 'fallido'", [s.compra]);
+    expect((await reservar(s.compra, s.revision, "reenvio", gente.planner)).r.ok).toBe(true);
+
+    // Sin SA externo no hay a quién enviar.
+    await c.query("delete from public.compra_aprobadores where id = $1", [externoId]);
+    await c.query("update public.compra_correo_sa_intentos set created_at = now() - interval '2 hours' where compra_id = $1", [s.compra]);
+    expect((await reservar(s.compra, s.revision, "reenvio", gente.planner)).r).toMatchObject({ ok: false, motivo: "sin_sa_externo" });
+  });
+});
+
+/**
+ * La carrera de dos «Enviar ahora» (Seg B1 + QA n.º 2) con dos conexiones y datos CONFIRMADOS: A reserva y deja su transacción abierta;
+ * B espera el candado de la compra (se comprueba en `pg_stat_activity`); al confirmar A, B ve la reserva y recibe `reenvio_muy_seguido`.
+ * Así solo una de las dos llega a llamar a Resend. El externo de SA se borra al final (los aprobadores son globales).
+ */
+describe.skipIf(!HAY_BASE)("08h §12 · reserva del correo a SA con dos conexiones", () => {
+  it("dos reservas a la vez de la MISMA compra: una sale, la otra espera el candado y se frena; una sola fila de intento", async () => {
+    const S = await abrir();
+    const A = await abrir();
+    const B = await abrir();
+    const M = await abrir();
+    const ns = 1813;
+    let externo: string | null = null;
+    try {
+      await S.query("begin");
+      const base = await sembrarBase(S, ns);
+      const s = await sembrarCompra(S, base, { n: 1, referencia: "SA-CARRERA", estado: "borrador", perfil: base.comprador1 });
+      await S.query("update public.compras set etapa = 'aprobacion_jpa', etapa_desde = now() - interval '1 minute' where id = $1", [s.compra]);
+      externo = await escalar<string>(S, "insert into public.compra_aprobadores (paso, nombre, email) values ('sa', 'Externa Carrera', $1) returning id", [`carrera${ns}@externo.invalid`]);
+      await S.query("commit");
+      const revision = await revisionCompra(S, s.compra);
+      const args = (perfil: string, nombre: string) => {
+        const a = argsReservarEnvioSa(s.compra, revision, "reenvio", { perfil_id: perfil, nombre });
+        return [a.p_compra, a.p_revision, a.p_canal, a.p_actor as Json];
+      };
+
+      const pidB = await pidDe(B);
+      const rA = await rpcEnTransaccion(A, "reservar_envio_correo_sa", args(base.planner, "IT Planner"), TIPOS_RESERVA, false);
+      expect(interpretarResultadoReservaSa(rA.data).ok).toBe(true);
+      const pB = rpcEnTransaccion(B, "reservar_envio_correo_sa", args(base.admin, "IT Admin"), TIPOS_RESERVA);
+      const estadoB = pendiente(pB);
+      await esperarBloqueo(M, pidB);
+      expect(estadoB.esPendiente()).toBe(true);
+      await A.query("commit");
+      const rB = await pB;
+      expect(rB.error).toBeNull();
+      expect(interpretarResultadoReservaSa(rB.data)).toMatchObject({ ok: false, motivo: "reenvio_muy_seguido" });
+      expect(await contar(S, "compra_correo_sa_intentos", "compra_id = $1", [s.compra])).toBe(1);
+    } finally {
+      for (const x of [A, B]) await x.query("rollback").catch(() => undefined);
+      if (externo) await S.query("delete from public.compra_aprobadores where id = $1", [externo]).catch(() => undefined);
+      for (const x of [S, A, B, M]) await x.end().catch(() => undefined);
+    }
   });
 });

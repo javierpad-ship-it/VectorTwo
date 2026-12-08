@@ -26,7 +26,8 @@
 --   8. RLS activo sin políticas y privilegios de las tablas nuevas.
 --   9. POSCONDICIÓN (`do $$`) y registro en `migraciones_aplicadas` (convención de la 0035: la última sentencia).
 --   Agregado §12 (desvío (h)): aprobador SA externo sin cuenta en `compra_aprobadores`, respuesta por correo en `compra_etapa_cambios`
---   y, en el bloque 7.9, `registrar_envio_correo_sa` y `registrar_respuesta_sa_correo`.
+--   la reserva de envíos `compra_correo_sa_intentos` y, en el bloque 7.9, `reservar_envio_correo_sa`, `registrar_envio_correo_sa` y
+--   `registrar_respuesta_sa_correo`.
 --
 -- `estado` NO cambia de valores (decisión 283): `borrador`, `confirmada`, `recibida`, `cancelada`. Las cuatro etapas antes de la OC son
 -- un `borrador`; «OC emitida» es el `confirmar` de 08g; «Desestimada» es una cancelación antes de la OC. Ninguna de las más de 50
@@ -65,10 +66,17 @@
 --           ojos) sin cerrar el catálogo con un `check` (ampliarlo a JPA sigue siendo un `create or replace function`).
 --         · §3.2 `compra_etapa_cambios`: `por_correo`, `aprobador_nombre`, `respuesta_at` y el check `por_correo`.
 --         · §4.1 `compra_registrar_etapa`: tres parámetros al final con valor por defecto (nueva firma de doce argumentos).
---         · §7.9 (nuevo): `registrar_envio_correo_sa` y `registrar_respuesta_sa_correo`. Añadidos a la ficha: `sin_sa_externo` también
---           en la base para los envíos declarados; `sin_envio_sa` (no se anota un OK sin un envío correcto de la ronda vigente);
---           `aprobador_inactivo` si el externo tiene `activo = false`; el límite inferior de la fecha de respuesta es la aprobación
---           JPA de la ronda y el primer envío (la ficha decía «el último proponer», que es anterior y por eso más laxo).
+--         · §3.3 (nuevo, añadido a la ficha por los hallazgos B1 de seguridad y n.º 2 de QA): `compra_correo_sa_intentos`, la reserva de
+--           cada envío por el servicio, para que el freno de 10 minutos sea ATÓMICO (dos «Enviar ahora» a la vez o el automático cruzado
+--           con un reenvío no sacan dos correos) y para un tope de 5 fallos por compra y hora.
+--         · §7.9 (nuevo): `reservar_envio_correo_sa` (añadida a la ficha: reserva bajo `pg_advisory_xact_lock` por compra ANTES de
+--           llamar al proveedor; `reenvio_muy_seguido`, `demasiados_fallos`), `registrar_envio_correo_sa` (los envíos del servicio exigen
+--           y cierran la reserva: `intento_invalido`; error `preparacion` si el servidor no pudo armar el correo) y
+--           `registrar_respuesta_sa_correo`. Añadidos a la ficha: `sin_sa_externo` también en la base para los envíos declarados;
+--           `aprobador_inactivo` si el externo tiene `activo = false`; el límite inferior de la fecha de respuesta es la aprobación JPA
+--           de la ronda (la ficha decía «el último proponer», que es anterior y por eso más laxo). Anotar el OK NO exige un envío
+--           registrado en la ronda ni compara la fecha con el envío (QA n.º 1: el correo pudo salir por fuera de Vector2 y declararse
+--           tarde, o no declararse); la falta de envío es un aviso de la pantalla, no un rechazo.
 --         · §9 poscondición: una sola firma de `compra_registrar_etapa`, checks y trigger nuevos, y los privilegios de cada función y
 --           de las dos tablas.
 --       La base NO protege a los externos de un `delete` del backend (la baja legítima usa la misma sentencia): `reemplazarAprobadores`
@@ -319,6 +327,47 @@ create or replace trigger compra_etapa_cambios_sin_vaciado
 
 comment on table public.compra_etapa_cambios is
   'M8 08h (0054): historial inmutable de etapas, una fila por cambio, enlazada al evento de compra_eventos de la misma transaccion (nulo solo en las filas migracion). Solo insercion. Agregado 12: por_correo, aprobador_nombre y respuesta_at para la respuesta de un SA externo registrada por otra persona (perfil_id, usuario_nombre y rol = quien registro; motivo = la nota).';
+
+-- 3.3 `compra_correo_sa_intentos` (agregado §12, desvío (h); freno ATÓMICO del envío por el servicio). Una fila por intento de enviar el
+-- correo a SA por el servicio (canales `automatico` y `reenvio`), RESERVADA antes de llamar al proveedor y CERRADA después:
+--   * `reservar_envio_correo_sa` (§7.9.0) la crea en `enviando` bajo `pg_advisory_xact_lock` por compra, después de comprobar el freno
+--     (otro intento `enviando` o `enviado` de la ronda en los últimos 10 minutos -> `reenvio_muy_seguido`) y el tope de fallos (5 `fallido`
+--     de la compra en la última hora -> `demasiados_fallos`). Así dos «Enviar ahora» a la vez, o el automático cruzado con un reenvío, no
+--     sacan dos correos: el segundo espera el candado y ve la reserva del primero.
+--   * `registrar_envio_correo_sa` (§7.9.1) la cierra (`enviado` o `fallido`, `cerrado_at`, `evento_id` del evento que deja), en la misma
+--     transacción que el evento.
+-- El envío al proveedor queda FUERA de ambas transacciones (§12.4.1). Un intento que nunca se cierra (el servidor cayó a mitad) sigue en
+-- `enviando` y frena 10 minutos, como un envío correcto: es lo prudente si el correo pudo salir. `canal` y `estado` son catálogos de las
+-- funciones (criterio I9: sin `check` de catálogo); el check de cierre solo ata `enviando` a «sin cerrar y sin evento». No es auditoría
+-- (la auditoría es el evento `enviar_sa_correo`): se actualiza una vez, sin `activo` ni `updated_at`, y nadie la borra (sin privilegio).
+create table if not exists public.compra_correo_sa_intentos (
+  id uuid primary key default gen_random_uuid(),
+  compra_id uuid not null
+    constraint compra_correo_sa_intentos_compra_id_fkey
+      references public.compras(id) on delete restrict,
+  canal text not null,
+  revision integer not null
+    constraint compra_correo_sa_intentos_revision_check check (revision >= 0),
+  estado text not null default 'enviando',
+  perfil_id uuid
+    constraint compra_correo_sa_intentos_perfil_id_fkey
+      references public.perfiles(id) on delete set null,
+  evento_id uuid
+    constraint compra_correo_sa_intentos_evento_id_fkey
+      references public.compra_eventos(id) on delete restrict,
+  created_at timestamptz not null default now(),
+  cerrado_at timestamptz,
+  constraint compra_correo_sa_intentos_cierre_check
+    check ((estado = 'enviando' and cerrado_at is null and evento_id is null)
+        or (estado <> 'enviando' and cerrado_at is not null and evento_id is not null))
+);
+
+create index if not exists compra_correo_sa_intentos_compra_created_idx on public.compra_correo_sa_intentos (compra_id, created_at);
+create index if not exists compra_correo_sa_intentos_perfil_id_idx on public.compra_correo_sa_intentos (perfil_id);
+create index if not exists compra_correo_sa_intentos_evento_id_idx on public.compra_correo_sa_intentos (evento_id);
+
+comment on table public.compra_correo_sa_intentos is
+  'M8 08h (0054, agregado 12): intentos de envio del correo a SA por el servicio (automatico, reenvio). reservar_envio_correo_sa los crea en enviando bajo candado por compra (freno de 10 min y tope de 5 fallos por hora) ANTES de llamar al proveedor; registrar_envio_correo_sa los cierra (enviado o fallido, evento_id). Sin politicas: solo service_role (select, insert, update).';
 
 -- ===========================================================================================================================================
 -- 4. Ayudantes
@@ -2674,6 +2723,125 @@ comment on function public.cambiar_etapa_compra(uuid, integer, text, text, boole
 -- servidor por el servicio transaccional DESPUÉS de que `cambiar_etapa_compra` confirmó `aprobar_jpa`, fuera de esta transacción
 -- (§12.4.1). `cambiar_etapa_compra`, `confirmar_compra` y el trigger de coherencia no cambian.
 -- ===========================================================================================================================================
+-- 7.9.0 `reservar_envio_correo_sa(p_compra, p_revision, p_canal, p_actor)` (agregado §12, desvío (h); R-40, R-41; hallazgos B1 de
+-- seguridad y n.º 2 de QA). FRENO ATÓMICO del envío por el servicio: el servidor la llama ANTES de entregar el correo al proveedor y solo
+-- envía si responde `ok`; con el resultado, `registrar_envio_correo_sa` cierra la reserva (`p_detalle.intento`). El envío queda fuera de
+-- las dos transacciones.
+--   Candado: `pg_advisory_xact_lock(hashtextextended('vector2:correo_sa:' || compra, 0))`, por compra. Dos reservas a la vez (dos «Enviar
+--   ahora», o el automático cruzado con un reenvío) se ponen en fila: la segunda entra cuando la primera confirmó y ve su fila `enviando`.
+--   Además `for share` de la compra (no la escribe): una reserva no se cruza con un cambio de etapa a medias.
+--   p_canal    `automatico` (al aprobar JPA) o `reenvio` («Enviar ahora» / «Reenviar a SA»). Los declarados (mailto, copiar) no reservan.
+--   Comprobaciones, en orden (las mismas reglas de quién que `registrar_envio_correo_sa`):
+--     `datos_invalidos` (canal fuera de catálogo, compra o revisión nulas), `no_encontrada`, `no_espera_sa` (la compra no está en
+--     `aprobacion_jpa` con `borrador`; `detalle.etapa`), `compra_cambio` (solo reenvío: la revisión no es la vigente), `sin_permiso`
+--     (automático: el perfil de la ÚLTIMA fila `aprobar_jpa` y con su revisión, sea cual sea su rol; reenvío: admin, planner o gerente de
+--     compras ACTIVOS, leídos de `perfiles`), `sin_sa_externo` (ningún SA externo activo: no hay a quién escribir),
+--     `reenvio_muy_seguido` (otro intento `enviando` o `enviado` de la RONDA VIGENTE, `created_at ≥ etapa_desde`, en los últimos 10
+--     minutos; `detalle.desde` y `detalle.hasta`; un `fallido` no frena, R-41) y `demasiados_fallos` (5 o más intentos `fallido` de la
+--     compra en la última hora, de cualquier ronda: no se martilla al proveedor; `detalle.fallos` y `detalle.hasta`).
+--   Respuesta: `{ ok, intento_id, compra_id, numero, revision (la vigente), canal }`.
+create or replace function public.reservar_envio_correo_sa(
+  p_compra uuid,
+  p_revision integer,
+  p_canal text,
+  p_actor jsonb
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_perfil uuid := nullif(p_actor ->> 'perfil_id', '')::uuid;
+  v_canal text := nullif(btrim(p_canal), '');
+  v_c public.compras%rowtype;
+  v_pf public.perfiles%rowtype;
+  v_jpa_perfil uuid;
+  v_jpa_revision integer;
+  v_ultimo timestamptz;
+  v_fallos integer;
+  v_desde_fallos timestamptz;
+  v_id uuid;
+begin
+  if p_compra is null or p_revision is null or p_revision < 0 or v_canal is null or v_canal not in ('automatico', 'reenvio') then
+    return jsonb_build_object('ok', false, 'motivo', 'datos_invalidos');
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('vector2:correo_sa:' || p_compra::text, 0));
+
+  select * into v_c from public.compras where id = p_compra for share;
+  if not found then
+    return jsonb_build_object('ok', false, 'motivo', 'no_encontrada');
+  end if;
+  if v_c.etapa is distinct from 'aprobacion_jpa' or v_c.estado is distinct from 'borrador' then
+    return jsonb_build_object('ok', false, 'motivo', 'no_espera_sa', 'detalle', jsonb_build_object('etapa', v_c.etapa));
+  end if;
+  if v_canal = 'reenvio' and v_c.revision is distinct from p_revision then
+    return jsonb_build_object('ok', false, 'motivo', 'compra_cambio');
+  end if;
+
+  if v_perfil is not null then
+    select * into v_pf from public.perfiles where id = v_perfil;
+  end if;
+  if v_canal = 'automatico' then
+    select x.perfil_id, x.revision into v_jpa_perfil, v_jpa_revision
+      from public.compra_etapa_cambios x
+     where x.compra_id = p_compra and x.accion = 'aprobar_jpa'
+     order by x.revision desc, x.created_at desc
+     limit 1;
+    if v_pf.id is null or v_jpa_perfil is distinct from v_pf.id or v_jpa_revision is distinct from p_revision then
+      return jsonb_build_object('ok', false, 'motivo', 'sin_permiso');
+    end if;
+  elsif v_pf.id is null or not v_pf.activo or v_pf.rol not in ('admin', 'planner', 'gerente_compras') then
+    return jsonb_build_object('ok', false, 'motivo', 'sin_permiso');
+  end if;
+
+  if not exists (select 1 from public.compra_aprobadores a where a.paso = 'sa' and a.perfil_id is null and a.activo) then
+    return jsonb_build_object('ok', false, 'motivo', 'sin_sa_externo');
+  end if;
+
+  select max(i.created_at) into v_ultimo
+    from public.compra_correo_sa_intentos i
+   where i.compra_id = p_compra
+     and i.estado in ('enviando', 'enviado')
+     and i.created_at >= v_c.etapa_desde
+     and i.created_at > now() - interval '10 minutes';
+  if v_ultimo is not null then
+    return jsonb_build_object('ok', false, 'motivo', 'reenvio_muy_seguido',
+      'detalle', jsonb_build_object('desde', v_ultimo, 'hasta', v_ultimo + interval '10 minutes'));
+  end if;
+
+  select count(*), min(i.created_at) into v_fallos, v_desde_fallos
+    from public.compra_correo_sa_intentos i
+   where i.compra_id = p_compra
+     and i.estado = 'fallido'
+     and i.created_at > now() - interval '1 hour';
+  if v_fallos >= 5 then
+    return jsonb_build_object('ok', false, 'motivo', 'demasiados_fallos',
+      'detalle', jsonb_build_object('fallos', v_fallos, 'hasta', v_desde_fallos + interval '1 hour'));
+  end if;
+
+  insert into public.compra_correo_sa_intentos (compra_id, canal, revision, perfil_id)
+  values (p_compra, v_canal, p_revision, v_perfil)
+  returning id into v_id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'intento_id', v_id,
+    'compra_id', p_compra,
+    'numero', v_c.numero,
+    'revision', v_c.revision,
+    'canal', v_canal
+  );
+end;
+$$;
+
+revoke execute on function public.reservar_envio_correo_sa(uuid, integer, text, jsonb) from public, anon, authenticated;
+grant execute on function public.reservar_envio_correo_sa(uuid, integer, text, jsonb) to service_role;
+
+comment on function public.reservar_envio_correo_sa(uuid, integer, text, jsonb) is
+  'M8 08h (0054, agregado 12): reserva UN intento de envio del correo a SA por el servicio (automatico o reenvio) ANTES de llamar al proveedor, bajo pg_advisory_xact_lock por compra: freno de 10 minutos (otro intento enviando o enviado de la ronda) y tope de 5 fallidos por compra y hora. Mismas reglas de quien que registrar_envio_correo_sa. Motivos: datos_invalidos, no_encontrada, no_espera_sa (detalle.etapa), compra_cambio (reenvio), sin_permiso, sin_sa_externo, reenvio_muy_seguido (detalle.desde, hasta), demasiados_fallos (detalle.fallos, hasta). Responde intento_id, que registrar_envio_correo_sa exige y cierra. Solo service_role.';
+
 -- 7.9.1 `registrar_envio_correo_sa(p_compra, p_revision, p_detalle, p_actor)` (§12.3.5 y §12.3.6, decisión 367, R-35, R-40, R-41). Deja
 -- UN evento `enviar_sa_correo` en `compra_eventos` por intento. NO sube `revision`, NO toca `compras` (ni `updated_at` ni «Modificado
 -- por») y no cambia la etapa ni escribe `compra_etapa_cambios`: mismo criterio que `editar_oc_compra`. `antes` = nulo.
@@ -2687,6 +2855,10 @@ comment on function public.cambiar_etapa_compra(uuid, integer, text, text, boole
 --     mensaje_id id del proveedor (1 a 200): obligatorio si enviado, descartado si no
 --     lineas     entero ≥ 0; total { unidades: número, costo: número o nulo, moneda: texto de 1 a 10 o nulo }; huella (sha256 en hex,
 --                64 caracteres). Opcionales
+--     intento    id de la reserva de `reservar_envio_correo_sa` (§7.9.0): OBLIGATORIO en `automatico` y `reenvio` (`datos_invalidos` si
+--                falta o no es un uuid), descartado en los declarados. Tiene que ser un intento `enviando` de ESTA compra, con el mismo
+--                canal, la misma revisión y el mismo perfil (si no -> `intento_invalido`); la función lo CIERRA (`enviado` o `fallido`,
+--                `cerrado_at`, `evento_id`) en la misma transacción que el evento, y lo guarda en `despues.intento`.
 --   SIN CUERPO NI CORREOS EN EL REGISTRO (B1): `para` y `cc` rechazan cualquier texto con «@» (`datos_invalidos`), y del `detalle` del
 --   error del proveedor se tacha todo lo que parezca un correo («[correo]») antes de cortarlo a 200. No hay ninguna clave de texto libre
 --   más. El `resumen` lo arma la función (nunca viene del cuerpo).
@@ -2701,7 +2873,8 @@ comment on function public.cambiar_etapa_compra(uuid, integer, text, text, boole
 --   Candado: `for share` de la compra (la función no la escribe). Basta para que un declarado no se cruce con un cambio de etapa: espera
 --   a que la otra transacción termine y entonces compara la revisión y la etapa ya confirmadas; dos envíos no se bloquean entre sí.
 --   Motivos, en orden: `datos_invalidos`, `no_encontrada`, `compra_cambio` y `no_espera_sa` (solo declarados), `sin_permiso`,
---   `sin_sa_externo` (solo declarados). Respuesta: `{ ok, compra_id, numero, evento_id, revision (la vigente), revision_enviada, canal,
+--   `sin_sa_externo` (solo declarados), `intento_invalido` (solo los del servicio). Error codigo `preparacion` (agregado): el servidor no
+--   pudo armar el correo tras reservar (lectura de la compra o de los destinatarios) y lo registra igual como `fallido`. Respuesta: `{ ok, compra_id, numero, evento_id, revision (la vigente), revision_enviada, canal,
 --   resultado }`.
 create or replace function public.registrar_envio_correo_sa(
   p_compra uuid,
@@ -2728,6 +2901,8 @@ declare
   v_lineas jsonb;
   v_total jsonb;
   v_huella text;
+  v_intento uuid;
+  v_int public.compra_correo_sa_intentos%rowtype;
   v_declarado boolean;
   v_c public.compras%rowtype;
   v_pf public.perfiles%rowtype;
@@ -2756,6 +2931,13 @@ begin
     return jsonb_build_object('ok', false, 'motivo', 'datos_invalidos');
   end if;
   v_declarado := v_canal in ('mailto', 'copiar');
+  if not v_declarado then
+    if jsonb_typeof(p_detalle -> 'intento') is distinct from 'string'
+       or (p_detalle ->> 'intento') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+      return jsonb_build_object('ok', false, 'motivo', 'datos_invalidos');
+    end if;
+    v_intento := (p_detalle ->> 'intento')::uuid;
+  end if;
 
   v_para := p_detalle -> 'para';
   v_cc := coalesce(nullif(p_detalle -> 'cc', 'null'::jsonb), '[]'::jsonb);
@@ -2857,8 +3039,18 @@ begin
     return jsonb_build_object('ok', false, 'motivo', 'sin_sa_externo');
   end if;
 
+  if not v_declarado then
+    select * into v_int from public.compra_correo_sa_intentos where id = v_intento for update;
+    if v_int.id is null or v_int.compra_id is distinct from p_compra or v_int.canal is distinct from v_canal
+       or v_int.estado is distinct from 'enviando' or v_int.revision is distinct from p_revision
+       or v_int.perfil_id is distinct from v_perfil then
+      return jsonb_build_object('ok', false, 'motivo', 'intento_invalido');
+    end if;
+  end if;
+
   v_despues := jsonb_build_object('revision', p_revision, 'formato', v_formato, 'canal', v_canal, 'resultado', v_resultado,
                                   'para', v_para, 'cc', v_cc)
+    || case when v_intento is not null then jsonb_build_object('intento', v_intento) else '{}'::jsonb end
     || case when v_error is not null then jsonb_build_object('error', v_error) else '{}'::jsonb end
     || case when v_mensaje_id is not null then jsonb_build_object('mensaje_id', v_mensaje_id) else '{}'::jsonb end
     || case when v_lineas is not null then jsonb_build_object('lineas', v_lineas) else '{}'::jsonb end
@@ -2875,6 +3067,7 @@ begin
     when 'rechazado' then 'rechazado por el servicio'
     when 'red' then 'error de red'
     when 'configuracion' then 'servicio mal configurado'
+    when 'preparacion' then 'no se pudo preparar el correo'
     else v_error ->> 'codigo'
   end;
   v_resumen := case
@@ -2899,6 +3092,12 @@ begin
   values (p_compra, null, 'enviar_sa_correo', null, v_despues, null, left(v_resumen, 300), v_perfil, v_nombre)
   returning id into v_evento;
 
+  if v_intento is not null then
+    update public.compra_correo_sa_intentos
+       set estado = v_resultado, cerrado_at = now(), evento_id = v_evento
+     where id = v_intento;
+  end if;
+
   return jsonb_build_object(
     'ok', true,
     'compra_id', p_compra,
@@ -2916,7 +3115,7 @@ revoke execute on function public.registrar_envio_correo_sa(uuid, integer, jsonb
 grant execute on function public.registrar_envio_correo_sa(uuid, integer, jsonb, jsonb) to service_role;
 
 comment on function public.registrar_envio_correo_sa(uuid, integer, jsonb, jsonb) is
-  'M8 08h (0054, agregado 12): registra UN intento de envio del correo a SA como evento enviar_sa_correo (antes nulo; despues = revision, formato, canal, resultado, para y cc con NOMBRES, error, mensaje_id, lineas, total, huella; sin cuerpo ni correos). No sube revision ni toca compras. Canales automatico y reenvio (hecho ya ocurrido: sin comparar revision ni etapa; automatico solo por quien hizo la ultima aprobar_jpa y con su revision, sea cual sea su rol) y mailto y copiar (declarados: revision vigente, etapa aprobacion_jpa, SA externo activo). Reenvio y declarados: admin, planner o gerente de compras activos. Motivos: datos_invalidos, no_encontrada, compra_cambio, no_espera_sa (detalle.etapa), sin_permiso, sin_sa_externo. Solo service_role.';
+  'M8 08h (0054, agregado 12): registra UN intento de envio del correo a SA como evento enviar_sa_correo (antes nulo; despues = revision, formato, canal, resultado, para y cc con NOMBRES, error, mensaje_id, lineas, total, huella; sin cuerpo ni correos). No sube revision ni toca compras. Canales automatico y reenvio (hecho ya ocurrido: sin comparar revision ni etapa; automatico solo por quien hizo la ultima aprobar_jpa y con su revision, sea cual sea su rol) y mailto y copiar (declarados: revision vigente, etapa aprobacion_jpa, SA externo activo). Reenvio y declarados: admin, planner o gerente de compras activos. Los del servicio exigen detalle.intento (la reserva de reservar_envio_correo_sa, enviando, misma compra, canal, revision y perfil) y la cierran con el resultado. Motivos: datos_invalidos, no_encontrada, compra_cambio, no_espera_sa (detalle.etapa), sin_permiso, sin_sa_externo, intento_invalido. Solo service_role.';
 
 -- 7.9.2 `registrar_respuesta_sa_correo(p_compra, p_revision, p_respuesta, p_aprobador, p_respuesta_at, p_nota, p_actor)` (§12.3.3,
 -- §12.3.4 y §12.3.6, decisiones 368 y 369, R-36 a R-38). Un gestor anota la respuesta que el SA externo dio por correo:
@@ -2931,19 +3130,19 @@ comment on function public.registrar_envio_correo_sa(uuid, integer, jsonb, jsonb
 -- registró; por eso aquí no hay `mismo_aprobador` (la sustitución SA por quien aprobó JPA sigue respondiendo `mismo_aprobador` en
 -- `cambiar_etapa_compra`, R-37).
 -- CASOS BORDE (cada uno con su respuesta):
---   * Otra revisión que la enviada / compra devuelta y vuelta a proponer: `p_revision` tiene que ser la VIGENTE (`compra_cambio`), la
---     compra tiene que estar en `aprobacion_jpa` (`transicion_invalida`) y tiene que haber al menos un envío CORRECTO (`enviado` o
---     `declarado`) de la RONDA VIGENTE, o sea con `created_at ≥ compras.etapa_desde` (`sin_envio_sa`): un OK a un correo de una ronda
---     anterior no se puede anotar en la nueva hasta que se le envíe la nueva, y su fecha queda antes del envío vigente (abajo). Dentro de
---     la ronda la revisión puede haber subido sin cambiar el contenido (viajes, embarques, OC, fechas: logística abierta en toda etapa
---     pre-OC; el contenido está congelado desde `proponer`, R-5): no se rechaza, y la respuesta devuelve `revision_enviada` (la del
---     último envío correcto de la ronda) para que la pantalla avise si difiere (`avisoCorreoDesactualizado`, R-39).
+--   * Otra revisión que la enviada / compra devuelta y vuelta a proponer: `p_revision` tiene que ser la VIGENTE (`compra_cambio`) y la
+--     compra tiene que estar en `aprobacion_jpa` (`transicion_invalida`). NO exige un envío registrado en la ronda (QA n.º 1): el correo
+--     pudo salir por fuera de Vector2 (Javier lo manda desde su Outlook sin el diálogo) y el OK se anota igual; la pantalla avisa «No hay
+--     registro de un correo a SA en esta ronda; si se envió por fuera, dilo en la nota» (§12.6). Un OK de una ronda ANTERIOR queda fuera
+--     por la fecha (`anterior_a_jpa`, abajo). Dentro de la ronda la revisión puede haber subido sin cambiar el contenido (viajes,
+--     embarques, OC, fechas: logística abierta en toda etapa pre-OC; el contenido está congelado desde `proponer`, R-5): no se rechaza, y
+--     la respuesta devuelve `revision_enviada` (la del último envío correcto de la ronda, o nulo si no hay) para que la pantalla avise si
+--     difiere (`avisoCorreoDesactualizado`, R-39).
 --   * `respuesta_at` futura: más de 5 minutos después de `now()` (tolerancia por relojes) -> `fecha_respuesta_invalida` con
 --     `detalle = { causa: 'futura', maximo }`.
---   * `respuesta_at` anterior a la aprobación JPA de la ronda (`etapa_desde`) -> `{ causa: 'anterior_a_jpa', minimo }`; o anterior al
---     PRIMER envío correcto de la ronda con 5 minutos de tolerancia -> `{ causa: 'anterior_al_envio', minimo }`. Ambos límites se
---     truncan al minuto, porque la pantalla pide la hora sin segundos (un OK leído a las 10:32 de un correo de las 10:32:40 vale). Un
---     envío declarado vale desde que se declaró: quien envía desde su correo declara en el mismo diálogo.
+--   * `respuesta_at` anterior a la aprobación JPA de la ronda (`etapa_desde`, truncada al minuto, porque la pantalla pide la hora sin
+--     segundos) -> `{ causa: 'anterior_a_jpa', minimo }`. No hay límite por el envío: un envío registrado (o declarado) DESPUÉS del OK es
+--     normal cuando el correo salió por fuera y se declara tarde.
 --   * Dos registros a la vez: el `for update` los pone en fila y el segundo, con la revisión ya subida, recibe `compra_cambio` (R-38).
 --   * El externo quitado (fila borrada), de otro paso, o que es una designación de perfil -> `no_es_aprobador`; con `activo = false`
 --     -> `aprobador_inactivo`. La fila del externo se lee `for share`: un admin que lo quita a la vez espera a que termine el registro, o
@@ -2952,7 +3151,7 @@ comment on function public.registrar_envio_correo_sa(uuid, integer, jsonb, jsonb
 --     apruebe desde Vector2). Con el trigger `email_de_usuario` al designar, el SA externo nunca es quien aprobó JPA.
 -- Motivos, en orden: `datos_invalidos` (respuesta fuera de catálogo, sin aprobador o sin fecha), `no_encontrada`, `compra_cambio`,
 -- `transicion_invalida` (`detalle = { etapa, respuesta }`), `sin_permiso`, `no_es_aprobador`, `aprobador_inactivo`, `externo_con_cuenta`,
--- `motivo_requerido` (nota vacía o de más de 300), `sin_envio_sa`, `fecha_respuesta_invalida`. Respuesta: `{ ok, compra_id, numero,
+-- `motivo_requerido` (nota vacía o de más de 300), `fecha_respuesta_invalida`. Respuesta: `{ ok, compra_id, numero,
 -- revision, etapa, etapa_anterior, estado, en_sustitucion: false, por_correo: true, aprobador_nombre, respuesta_at, revision_enviada }`.
 create or replace function public.registrar_respuesta_sa_correo(
   p_compra uuid,
@@ -2978,10 +3177,8 @@ declare
   v_a public.compra_aprobadores%rowtype;
   v_accion text;
   v_hacia text;
-  v_primer_envio timestamptz;
   v_rev_enviada integer;
   v_min_jpa timestamptz;
-  v_min_envio timestamptz;
   v_maximo timestamptz;
   v_antes jsonb;
   v_revision integer;
@@ -3030,21 +3227,16 @@ begin
     return jsonb_build_object('ok', false, 'motivo', 'motivo_requerido');
   end if;
 
-  select min(e.created_at),
-         (array_agg((e.despues ->> 'revision')::integer order by e.created_at desc, e.id desc))[1]
-    into v_primer_envio, v_rev_enviada
+  select (array_agg((e.despues ->> 'revision')::integer order by e.created_at desc, e.id desc))[1]
+    into v_rev_enviada
     from public.compra_eventos e
    where e.compra_id = p_compra
      and e.accion = 'enviar_sa_correo'
      and e.created_at >= v_c.etapa_desde
      and e.despues ->> 'resultado' in ('enviado', 'declarado');
-  if v_primer_envio is null then
-    return jsonb_build_object('ok', false, 'motivo', 'sin_envio_sa');
-  end if;
 
   v_maximo := now() + interval '5 minutes';
   v_min_jpa := date_trunc('minute', v_c.etapa_desde);
-  v_min_envio := greatest(v_min_jpa, date_trunc('minute', v_primer_envio) - interval '5 minutes');
   if p_respuesta_at > v_maximo then
     return jsonb_build_object('ok', false, 'motivo', 'fecha_respuesta_invalida',
       'detalle', jsonb_build_object('causa', 'futura', 'maximo', v_maximo));
@@ -3052,10 +3244,6 @@ begin
   if p_respuesta_at < v_min_jpa then
     return jsonb_build_object('ok', false, 'motivo', 'fecha_respuesta_invalida',
       'detalle', jsonb_build_object('causa', 'anterior_a_jpa', 'minimo', v_min_jpa));
-  end if;
-  if p_respuesta_at < v_min_envio then
-    return jsonb_build_object('ok', false, 'motivo', 'fecha_respuesta_invalida',
-      'detalle', jsonb_build_object('causa', 'anterior_al_envio', 'minimo', v_min_envio));
   end if;
 
   v_antes := public.compra_foto(p_compra) || public.compra_foto_entregas(p_compra);
@@ -3115,13 +3303,14 @@ revoke execute on function public.registrar_respuesta_sa_correo(uuid, integer, t
 grant execute on function public.registrar_respuesta_sa_correo(uuid, integer, text, uuid, timestamptz, text, jsonb) to service_role;
 
 comment on function public.registrar_respuesta_sa_correo(uuid, integer, text, uuid, timestamptz, text, jsonb) is
-  'M8 08h (0054, agregado 12): un gestor (admin, planner o gerente de compras activo; nunca el comprador; tambien quien aprobo JPA) registra la respuesta de un SA EXTERNO por correo: aprobar (aprobacion_jpa -> aprobacion_sa) o devolver (-> negociacion). Candado for update, revision vigente, sube revision, evento cambiar_etapa y fila aprobar_sa / devolver con por_correo, aprobador_nombre, respuesta_at y la nota como motivo. Exige un envio correcto de la ronda vigente y una fecha de respuesta no futura (5 min) ni anterior a la aprobacion JPA o al primer envio de la ronda. Motivos: datos_invalidos, no_encontrada, compra_cambio, transicion_invalida (detalle.etapa), sin_permiso, no_es_aprobador, aprobador_inactivo, externo_con_cuenta, motivo_requerido, sin_envio_sa, fecha_respuesta_invalida (detalle.causa, minimo o maximo). Solo service_role.';
+  'M8 08h (0054, agregado 12): un gestor (admin, planner o gerente de compras activo; nunca el comprador; tambien quien aprobo JPA) registra la respuesta de un SA EXTERNO por correo: aprobar (aprobacion_jpa -> aprobacion_sa) o devolver (-> negociacion). Candado for update, revision vigente, sube revision, evento cambiar_etapa y fila aprobar_sa / devolver con por_correo, aprobador_nombre, respuesta_at y la nota como motivo. No exige un envio registrado (el correo pudo salir por fuera): pide una fecha de respuesta no futura (5 min) ni anterior a la aprobacion JPA de la ronda. Motivos: datos_invalidos, no_encontrada, compra_cambio, transicion_invalida (detalle.etapa), sin_permiso, no_es_aprobador, aprobador_inactivo, externo_con_cuenta, motivo_requerido, fecha_respuesta_invalida (detalle.causa futura o anterior_a_jpa, minimo o maximo). Solo service_role.';
 
 -- ===========================================================================================================================================
 -- 8. RLS (sin políticas: solo el backend con service_role) y privilegios
 -- ===========================================================================================================================================
 alter table public.compra_aprobadores enable row level security;
 alter table public.compra_etapa_cambios enable row level security;
+alter table public.compra_correo_sa_intentos enable row level security;
 
 -- `revoke all` primero: los privilegios por defecto de Supabase (y de la 0013) dan `all` a anon, authenticated y service_role.
 --   compra_aprobadores: select, insert, update, delete (el admin reemplaza el conjunto de un paso borrando y agregando filas).
@@ -3132,17 +3321,22 @@ grant select, insert, update, delete on public.compra_aprobadores to service_rol
 revoke all on public.compra_etapa_cambios from public, anon, authenticated, service_role;
 grant select, insert on public.compra_etapa_cambios to service_role;
 
+--   compra_correo_sa_intentos (agregado §12): select, insert, update (la reserva y su cierre); sin delete ni truncate.
+revoke all on public.compra_correo_sa_intentos from public, anon, authenticated, service_role;
+grant select, insert, update on public.compra_correo_sa_intentos to service_role;
+
 -- ===========================================================================================================================================
 -- 9. Poscondición (`do $$`: falla en voz alta dentro de la misma transacción y revierte todo, registro incluido)
 -- ===========================================================================================================================================
 -- Comprueba: ninguna compra con etapa nula; ninguna combinación estado/etapa incoherente; toda compra con al menos una fila de historial
 -- y ninguna con más de una fila `migracion`; `sin_aprobacion` de cada fila `migracion` = (hacia = oc_emitida) y `compras.sin_aprobacion`
 -- verdadero en toda compra cuya fila `migracion` lo es; el trigger `set_updated_at` de `compras` habilitado (`tgenabled = 'O'`); el
--- trigger de coherencia presente y habilitado; RLS activo en las dos tablas nuevas.
+-- trigger de coherencia presente y habilitado; RLS activo en las tablas nuevas.
 -- Agregado §12 (desvío (h)): `compra_registrar_etapa` con UNA sola sobrecarga (la de doce argumentos); los checks, el único parcial y el
 -- trigger de externos presentes; ninguna fila de `compra_aprobadores` que viole las reglas de externos; y los PRIVILEGIOS: cada función de
--- esta migración ejecutable por service_role y por nadie más (ni public, ni anon, ni authenticated), y las dos tablas nuevas con
--- exactamente los privilegios de §8 (anon y authenticated sin ninguno). El humo lee este bloque entre las marcas y comprueba que falla
+-- esta migración ejecutable por service_role y por nadie más (ni public, ni anon, ni authenticated), y las tablas nuevas
+-- (`compra_aprobadores`, `compra_etapa_cambios`, `compra_correo_sa_intentos` con su check de cierre) con exactamente los privilegios de
+-- §8 (anon y authenticated sin ninguno). El humo lee este bloque entre las marcas y comprueba que falla
 -- cuando se rompe cada una de esas reglas.
 -- POSCONDICION-INICIO
 do $$
@@ -3203,7 +3397,7 @@ begin
 
   if exists (
     select 1 from pg_class
-     where oid in ('public.compra_aprobadores'::regclass, 'public.compra_etapa_cambios'::regclass)
+     where oid in ('public.compra_aprobadores'::regclass, 'public.compra_etapa_cambios'::regclass, 'public.compra_correo_sa_intentos'::regclass)
        and not relrowsecurity
   ) then
     raise exception '0054 poscondicion: RLS inactivo en una tabla nueva';
@@ -3217,11 +3411,12 @@ begin
 
   if (select count(*) from pg_constraint
        where conname in ('compra_aprobadores_perfil_o_externo_check', 'compra_aprobadores_nombre_check', 'compra_aprobadores_email_check',
-                         'compra_etapa_cambios_por_correo_check', 'compra_etapa_cambios_aprobador_nombre_len_check')) <> 5
+                         'compra_etapa_cambios_por_correo_check', 'compra_etapa_cambios_aprobador_nombre_len_check',
+                         'compra_correo_sa_intentos_cierre_check')) <> 6
      or to_regclass('public.compra_aprobadores_paso_email_uniq') is null
      or not exists (select 1 from pg_trigger
                      where tgrelid = 'public.compra_aprobadores'::regclass and tgname = 'compra_aprobadores_externo' and tgenabled = 'O') then
-    raise exception '0054 poscondicion: faltan checks, el unico (paso, email) o el trigger de externos de compra_aprobadores';
+    raise exception '0054 poscondicion: faltan checks, el unico (paso, email) o el trigger de externos de compra_aprobadores (o el check de cierre de compra_correo_sa_intentos)';
   end if;
 
   select count(*) into v_n
@@ -3248,6 +3443,7 @@ begin
     'public.importar_compra(jsonb, jsonb)',
     'public.reprogramar_compra_suelta(jsonb, jsonb)',
     'public.cambiar_etapa_compra(uuid, integer, text, text, boolean, jsonb)',
+    'public.reservar_envio_correo_sa(uuid, integer, text, jsonb)',
     'public.registrar_envio_correo_sa(uuid, integer, jsonb, jsonb)',
     'public.registrar_respuesta_sa_correo(uuid, integer, text, uuid, timestamptz, text, jsonb)'
   ] loop
@@ -3272,13 +3468,18 @@ begin
           and has_table_privilege('service_role', 'public.compra_etapa_cambios', 'insert')
           and not has_table_privilege('service_role', 'public.compra_etapa_cambios', 'update')
           and not has_table_privilege('service_role', 'public.compra_etapa_cambios', 'delete')
-          and not has_table_privilege('service_role', 'public.compra_etapa_cambios', 'truncate'))
+          and not has_table_privilege('service_role', 'public.compra_etapa_cambios', 'truncate')
+          and has_table_privilege('service_role', 'public.compra_correo_sa_intentos', 'select')
+          and has_table_privilege('service_role', 'public.compra_correo_sa_intentos', 'insert')
+          and has_table_privilege('service_role', 'public.compra_correo_sa_intentos', 'update')
+          and not has_table_privilege('service_role', 'public.compra_correo_sa_intentos', 'delete')
+          and not has_table_privilege('service_role', 'public.compra_correo_sa_intentos', 'truncate'))
      or exists (select 1
                   from unnest(array['anon', 'authenticated']) ro,
                        unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) pr,
-                       unnest(array['public.compra_aprobadores', 'public.compra_etapa_cambios']) t
+                       unnest(array['public.compra_aprobadores', 'public.compra_etapa_cambios', 'public.compra_correo_sa_intentos']) t
                  where has_table_privilege(ro, t, pr)) then
-    raise exception '0054 poscondicion: privilegios de tabla incorrectos en compra_aprobadores o compra_etapa_cambios';
+    raise exception '0054 poscondicion: privilegios de tabla incorrectos en compra_aprobadores, compra_etapa_cambios o compra_correo_sa_intentos';
   end if;
 end
 $$;
@@ -3288,5 +3489,5 @@ $$;
 -- 10. Registro de esta migración (convención de la 0035: la última sentencia)
 -- ===========================================================================================================================================
 insert into public.migraciones_aplicadas (nombre, nota)
-values ('0054_etapas_compra', 'M8 08h T1: compras.etapa/etapa_desde/sin_aprobacion, compra_aprobadores, compra_etapa_cambios inmutable, trigger de coherencia, backfill (borrador -> negociacion; con OC -> oc_emitida sin aprobacion), cambiar_etapa_compra, R-5, emitir OC con numero, modo previa_oc y compra_foto con etapa. Agregado 12: SA externo por correo (registrar_envio_correo_sa, registrar_respuesta_sa_correo)')
+values ('0054_etapas_compra', 'M8 08h T1: compras.etapa/etapa_desde/sin_aprobacion, compra_aprobadores, compra_etapa_cambios inmutable, trigger de coherencia, backfill (borrador -> negociacion; con OC -> oc_emitida sin aprobacion), cambiar_etapa_compra, R-5, emitir OC con numero, modo previa_oc y compra_foto con etapa. Agregado 12: SA externo por correo (compra_correo_sa_intentos, reservar_envio_correo_sa, registrar_envio_correo_sa, registrar_respuesta_sa_correo)')
 on conflict (nombre) do nothing;
