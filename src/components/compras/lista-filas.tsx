@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { Badge } from "@/components/ui/badge";
 import { DataTable, type Columna } from "@/components/ui/data-table";
+import { AYUDA_SIN_DECIDIR, selloCambio } from "@/lib/proyeccion/viva-vista";
 import type { ParametrosFlujoApi } from "@/lib/flujo/tipos-api";
 import { imi, unidades } from "./formato";
 import { EncabezadoPosibles } from "./posibles";
@@ -18,6 +20,7 @@ export function ListaFilas({
   onOrdenar,
   enlace,
   cargando = false,
+  fotoReferencia = null,
 }: {
   filas: readonly FilaDeLista[];
   parametros: Pick<ParametrosFlujoApi, "imi_min" | "imi_max" | "meses_tarjeta">;
@@ -26,6 +29,8 @@ export function ListaFilas({
   /** URL del detalle de una fila. */
   enlace: (f: FilaDeLista) => string;
   cargando?: boolean;
+  /** 07k §4.4: la foto de referencia de la viva, para la ayuda de la insignia «Cambió». */
+  fotoReferencia?: { periodo: string } | null;
 }) {
   const columnas: Columna<FilaDeLista>[] = [
     {
@@ -38,6 +43,7 @@ export function ListaFilas({
             {f.ruta}
           </Link>
           <p className="text-xs text-tinta-suave">{f.agrupacion}</p>
+          <SellosProyeccion fila={f} fotoReferencia={fotoReferencia} />
           {f.fila.avisos.length > 0 && (
             <p className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-alerta">
               {f.fila.avisos.map((a) => (
@@ -108,5 +114,28 @@ export function ListaFilas({
       ordenActual={{ clave: orden.clave, dir: orden.dir }}
       onOrdenar={(c) => onOrdenar(c as ClaveOrden)}
     />
+  );
+}
+
+/**
+ * 07k §4.4: las insignias de la fila sobre la proyección viva: «Cambió ±N u» (Δ de la demanda del horizonte frente a la foto de referencia) y
+ * «Sin decidir» (su registro vigente todavía es una propuesta). Solo números, sin enlaces: también las ve el comprador (decisión 113).
+ */
+export function SellosProyeccion({ fila, fotoReferencia }: { fila: Pick<FilaDeLista, "fila">; fotoReferencia: { periodo: string } | null }) {
+  const cambio = selloCambio(fila.fila.cambio_vs_foto_u, fotoReferencia);
+  if (!cambio && !fila.fila.sin_decidir) return null;
+  return (
+    <p className="mt-0.5 flex flex-wrap gap-1">
+      {cambio && (
+        <span title={cambio.ayuda}>
+          <Badge tono="marca">{cambio.texto}</Badge>
+        </span>
+      )}
+      {fila.fila.sin_decidir && (
+        <span title={AYUDA_SIN_DECIDIR}>
+          <Badge tono="aviso">Sin decidir</Badge>
+        </span>
+      )}
+    </p>
   );
 }

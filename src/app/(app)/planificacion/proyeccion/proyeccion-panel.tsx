@@ -7,20 +7,20 @@ import { useColeccion } from "@/lib/use-coleccion";
 import type { CurvaVigenteApi } from "@/lib/curvas/tipos-api";
 import type { AgrupacionEstacionalidadFila } from "@/lib/estacionalidad/tipos-api";
 import type { AgrupacionMarcaFila } from "@/lib/marcas/tipos-api";
-import type { IndiceLineaApi, NodoMatrizApi, ProyeccionApi, RespuestaLineasApi, RespuestaProyeccionApi } from "@/lib/proyeccion/tipos-api";
+import type { IndiceLineaApi, NodoMatrizApi, ProyeccionApi, RespuestaLineasApi } from "@/lib/proyeccion/tipos-api";
+import type { RespuestaProyeccionConVivaApi } from "@/lib/proyeccion/tipos-viva";
+import { fechaLima, mesCorto, type DestinoChip } from "@/lib/proyeccion/viva-vista";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Select } from "@/components/ui/form";
 import { Tabs } from "@/components/ui/tabs";
-import { leerAvisoPrevioMesa } from "@/components/mesa/lectura-pendientes";
-import { avisoMesaDe, type AvisoMesaProyeccionApi } from "@/components/mesa/vista-pendientes";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { AntesDeProyectar } from "./antes-de-proyectar";
 import { AprobacionTab } from "./aprobacion-tab";
 import { leerParametrosAprobacion } from "./aprobacion-vista";
 import { CabeceraProyeccion } from "./cabecera-proyeccion";
-import { ArchivarModal } from "./archivar-modal";
-import { CerrarModal } from "./cerrar-modal";
+import { BandaSoloLectura, CabeceraViva } from "./cabecera-viva";
 import { CrecimientosTab } from "./crecimientos-tab";
 import { AlertaError, Cargando } from "./comunes";
 import { FactoresTab } from "./factores-tab";
@@ -34,15 +34,19 @@ import type { DestinoLinea } from "./gm-ia-detalle";
 import { TiendasTab } from "./tiendas-tab";
 import { rutaProyeccion, useAccion, useLectura, useSondeo } from "./use-proyeccion";
 import { clavePorTiendaValida } from "./venta-por-tienda-vista";
+import { AvanzarCorteModal, GuardarFotoModal } from "./viva-modales";
 import { aplicarCambiosUrl, CLAVES_FILTRO, leerFiltro, pestanaVisibleDe, pestanasVisibles, PROPUESTA_IA_VISIBLE, puedeEditar, type FiltroVista, type Pestana } from "./vista";
 
 const SIN_INDICE: IndiceLineaApi[] = [];
 const ID = /^[0-9A-Za-z-]{1,64}$/;
 const idONulo = (v: string | null) => (v !== null && ID.test(v) ? v : null);
 
-type Dialogo = { tipo: "nueva"; copiarDe?: string } | { tipo: "parametros" } | { tipo: "cerrar" } | { tipo: "archivar" } | null;
+type Dialogo = { tipo: "nueva"; copiarDe?: string } | { tipo: "parametros" } | { tipo: "avanzar_corte" } | { tipo: "foto" } | null;
 
-/** La proyección que se abre sola: la que está en trabajo (la más reciente) o, si no hay, la cerrada más reciente. */
+/**
+ * La proyección que se abre sola ANTES del paso a la proyección viva (modo de transición): la que está en trabajo (la más reciente) o, si no hay,
+ * la cerrada más reciente. Con viva no se usa: se abre siempre la viva (07k §4.1).
+ */
 function proyeccionPorDefecto(lista: readonly ProyeccionApi[]): ProyeccionApi | null {
   const masReciente = (xs: readonly ProyeccionApi[]) => [...xs].sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0] ?? null;
   return masReciente(lista.filter((p) => p.estado === "en_trabajo")) ?? masReciente(lista.filter((p) => p.estado === "cerrada")) ?? masReciente(lista) ?? null;
@@ -55,11 +59,18 @@ function proyeccionPorDefecto(lista: readonly ProyeccionApi[]): ProyeccionApi | 
  * (`?proyeccion=&pestana=&genero=&mundo=&linea=&temporada=&agrupacion_estacionalidad=&agrupacion_marca=&solo=&fila=&tienda=`):
  * recargar o compartir el enlace reabre la misma vista y cambiar de pestaña conserva el recorte. Admin y planner tienen las
  * mismas acciones; el comprador no entra (menú y página). En bloque solo se aprueba desde «Aprobación» (07g): por línea se decide una cifra a la vez.
+ *
+ * 07k (E1): con la proyección VIVA (`GET /api/proyeccion` → `viva`) hay una sola pantalla, sin selector: abre siempre la viva, con su cabecera
+ * (avanzar el corte, cambios desde la foto, salud en cinco chips, «Guardar foto» y «Fotos») y sin «Nueva proyección», «Copiar», «Cerrar»,
+ * «Archivar» ni «Eliminar». `?foto=<id>` abre una foto en solo lectura (y `?proyeccion=<id>`, una del archivo anterior), con «Volver a la viva».
+ * Antes del paso (`viva = null`) la pantalla es la de siempre, salvo «Cerrar» y «Archivar», que la API ya no admite (`410 retirada`).
  */
 export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {}) {
   const params = useSearchParams();
   const pathname = usePathname();
   const idUrl = idONulo(params.get("proyeccion"));
+  // 07k: una foto abierta en solo lectura (las fotos no vienen en la lista: se leen por id).
+  const fotoUrl = idONulo(params.get("foto"));
   const pestanaUrl = params.get("pestana");
   // «Propuesta IA» oculta (`PROPUESTA_IA_VISIBLE`): un enlace viejo con `pestana=ia` abre «Por línea».
   const pestana: Pestana = pestanaVisibleDe(pestanaUrl);
@@ -75,9 +86,11 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
   const porTiendaUrl = params.get("por_tienda");
   const porTienda = clavePorTiendaValida(porTiendaUrl) ? porTiendaUrl : null;
 
-  const estado = useLectura<RespuestaProyeccionApi>("/api/proyeccion");
+  const estado = useLectura<RespuestaProyeccionConVivaApi>("/api/proyeccion");
   const lista = useMemo(() => estado.datos?.proyecciones ?? [], [estado.datos]);
-  const idElegido = idUrl && lista.some((p) => p.id === idUrl) ? idUrl : (proyeccionPorDefecto(lista)?.id ?? null);
+  // 07k: la viva (null antes del paso). Con viva se abre siempre ella, salvo una foto (`?foto=`) o una del archivo anterior (`?proyeccion=`).
+  const viva = estado.datos?.viva ?? null;
+  const idElegido = fotoUrl ?? (idUrl && lista.some((p) => p.id === idUrl) ? idUrl : (viva?.id ?? proyeccionPorDefecto(lista)?.id ?? null));
   const actual = useLectura<ProyeccionApi>(idElegido ? rutaProyeccion(idElegido) : null);
   const lineas = useLectura<RespuestaLineasApi>(idElegido ? `${rutaProyeccion(idElegido)}/lineas` : null);
   const estacionalidad = useColeccion<AgrupacionEstacionalidadFila>("/api/agrupaciones-estacionalidad");
@@ -90,10 +103,14 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
   const [calculandoLocal, setCalculandoLocal] = useState(false);
   const [dialogo, setDialogo] = useState<Dialogo>(null);
   const [aviso, setAviso] = useState<string | null>(null);
-  // 07j E2: «N láminas aprobadas no están escritas en esta proyección» tras Cerrar o Archivar (aviso, no bloqueo; ámbar y aparte del éxito).
-  const [avisoMesa, setAvisoMesa] = useState<string | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
+  // La fecha de Lima para «hoy 20:12» (una vez por montaje: la pantalla no se queda abierta de un día para otro sin recargar).
+  const [hoy] = useState(() => fechaLima(new Date()));
 
   const proyeccion = actual.datos;
+  // 07k: mirando la viva (su cabecera y sus chips) o algo de solo lectura con la viva de fondo (una foto o el archivo anterior).
+  const enLaViva = viva !== null && idElegido === viva.id;
+  const conVivaDeFondo = viva !== null && !enLaViva;
   // La pestaña de la URL se respeta desde el primer render (sin parpadeo de otra pestaña); solo si ya se supo que no hay
   // ninguna proyección se cae a Factores del Niño, la única que no la necesita.
   const sinProyeccion = estado.datos !== null && idElegido === null;
@@ -124,7 +141,19 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
   );
 
   function elegirProyeccion(id: string) {
-    cambiarUrl({ proyeccion: id, fila: null, tienda: null, gm_ia: null, por_tienda: null });
+    cambiarUrl({ proyeccion: id, foto: null, fila: null, tienda: null, gm_ia: null, por_tienda: null });
+  }
+
+  /** 07k: deja la foto o la proyección del archivo anterior y vuelve a la viva (o, sin viva, a la que se abre sola). */
+  function volverALaViva() {
+    cambiarUrl({ proyeccion: null, foto: null, fila: null, tienda: null, gm_ia: null, por_tienda: null });
+  }
+
+  /** 07k: a dónde lleva un chip de salud (pestaña de la misma pantalla, avanzar el corte o recalcular; la mesa es un enlace). */
+  function irADestinoChip(d: DestinoChip) {
+    if (d.tipo === "pestana") cambiarPestana(d.pestana);
+    else if (d.tipo === "accion" && d.accion === "avanzar_corte") setDialogo({ tipo: "avanzar_corte" });
+    else if (d.tipo === "accion") void recalcular();
   }
 
   function cambiarPestana(p: Pestana) {
@@ -182,35 +211,19 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
     await recargarTodo();
   }
 
-  async function archivar() {
-    if (!proyeccion) return;
-    // La cerrada es la única de su año: archivarla deja a M8 sin entrada, así que pide un diálogo propio y claro.
-    if (proyeccion.estado === "cerrada") {
-      setDialogo({ tipo: "archivar" });
-      return;
-    }
-    // 07j E2: antes de confirmar, si quedan láminas aprobadas en la mesa sin escribir (aviso: si la lectura falla, se confirma sin él).
-    const previo = await leerAvisoPrevioMesa(proyeccion.id);
-    const textoMesa = previo ? `\n\nAviso: ${previo.texto}${previo.laminas ? ` (${previo.laminas})` : ""}` : "";
-    if (!confirm(`¿Archivar «${proyeccion.nombre}»? Quedará en solo lectura y dejará de ser una proyección de trabajo.${textoMesa}`)) return;
-    setAviso(null);
-    setAvisoMesa(null);
-    const r = await accion.ejecutar(() => api.post<ProyeccionApi & { aviso_mesa?: AvisoMesaProyeccionApi }>(`${rutaProyeccion(proyeccion.id)}/archivar`, {}));
-    if (r.ok) {
-      setAviso(`«${proyeccion.nombre}» quedó archivada.`);
-      setAvisoMesa(avisoMesaDe(r.valor)?.mensaje ?? null);
-    }
-    await recargarTodo();
-  }
-
   async function eliminar() {
     if (!proyeccion) return;
-    if (!confirm(`¿Eliminar «${proyeccion.nombre}»? Solo se puede si no tiene decisiones ni aprobaciones de dirección; si las tiene, hay que archivarla. Esta acción no se puede deshacer.`)) return;
+    const ok = await confirmar({
+      titulo: `Eliminar ${proyeccion.nombre}`,
+      mensaje: `¿Eliminar «${proyeccion.nombre}»? Solo se puede si no tiene decisiones ni aprobaciones de dirección. Esta acción no se puede deshacer.`,
+      confirmar: "Eliminar",
+    });
+    if (!ok) return;
     setAviso(null);
     const r = await accion.ejecutar(() => api.delete(rutaProyeccion(proyeccion.id)));
     if (r.ok) {
       setAviso(`«${proyeccion.nombre}» se eliminó.`);
-      cambiarUrl({ proyeccion: null, fila: null, tienda: null, por_tienda: null });
+      cambiarUrl({ proyeccion: null, foto: null, fila: null, tienda: null, por_tienda: null });
     }
     await recargarTodo();
   }
@@ -221,7 +234,7 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
   async function guardada(p: ProyeccionApi, mensaje: string) {
     setAviso(mensaje);
     await estado.recargar();
-    cambiarUrl({ proyeccion: p.id, fila: null, tienda: null, por_tienda: null });
+    cambiarUrl({ proyeccion: p.id, foto: null, fila: null, tienda: null, por_tienda: null });
     await Promise.all([actual.recargar(), lineas.recargar()]);
   }
 
@@ -247,21 +260,28 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
             antes que las líneas porque alimentan la base del año siguiente.
           </p>
         </div>
-        <Button disabled={!estado.datos || bloqueos > 0} title={bloqueos > 0 ? "Hay bloqueos en «Antes de proyectar»" : undefined} onClick={() => setDialogo({ tipo: "nueva" })}>
-          Nueva proyección
-        </Button>
+        {/* 07k: con la proyección viva no se crea otra (la API responde `409 una_sola_viva`): un momento se conserva con «Guardar foto». */}
+        {estado.datos && viva === null && (
+          <Button disabled={bloqueos > 0} title={bloqueos > 0 ? "Hay bloqueos en «Antes de proyectar»" : undefined} onClick={() => setDialogo({ tipo: "nueva" })}>
+            Nueva proyección
+          </Button>
+        )}
       </div>
 
       {estado.error && <AlertaError error={estado.error} onCerrar={() => estado.setError(null)} onRecargar={() => void estado.recargar()} />}
-      {accion.error && <AlertaError error={accion.error} onCerrar={accion.limpiar} onRecalcular={() => void recalcular()} onRecargar={() => void recargarTodo()} />}
+      {accion.error && (
+        <AlertaError
+          error={accion.error}
+          onCerrar={accion.limpiar}
+          onRecalcular={() => void recalcular()}
+          onRecargar={() => void recargarTodo()}
+          onVolverALaViva={conVivaDeFondo ? volverALaViva : undefined}
+          onGuardarFoto={viva ? () => setDialogo({ tipo: "foto" }) : undefined}
+        />
+      )}
       {aviso && (
         <Alert tono="exito" onCerrar={() => setAviso(null)}>
           {aviso}
-        </Alert>
-      )}
-      {avisoMesa && (
-        <Alert tono="aviso" onCerrar={() => setAvisoMesa(null)}>
-          {avisoMesa}
         </Alert>
       )}
       {estado.cargando && !estado.datos && <Cargando />}
@@ -270,7 +290,7 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
         <AntesDeProyectar datos={estado.datos.datos} prerrequisitos={estado.datos.prerrequisitos} abierta={ordenadas.length === 0 ? true : undefined} curvasUsuario={curvasUsuario} />
       )}
 
-      {estado.datos && ordenadas.length > 0 && (
+      {estado.datos && viva === null && ordenadas.length > 0 && (
         <div className="max-w-xl">
           <Field label="Proyección">
             <Select value={idElegido ?? ""} onChange={(e) => elegirProyeccion(e.target.value)}>
@@ -292,7 +312,29 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
         </EmptyState>
       )}
 
-      {actual.error && <AlertaError error={actual.error} onCerrar={() => actual.setError(null)} onRecargar={() => void actual.recargar()} />}
+      {actual.error && (
+        <>
+          <AlertaError error={actual.error} onCerrar={() => actual.setError(null)} onRecargar={() => void actual.recargar()} />
+          {(fotoUrl || conVivaDeFondo) && (
+            <Button variante="secundario" onClick={volverALaViva}>
+              Volver a la viva
+            </Button>
+          )}
+        </>
+      )}
+      {/* 07k: la viva, con su cabecera propia; una foto o el archivo anterior, con la banda gris de solo lectura. */}
+      {enLaViva && viva && (
+        <CabeceraViva
+          viva={viva}
+          calculando={Boolean(proyeccion?.calculando) || calculandoLocal}
+          ocupado={accion.ocupado}
+          hoy={hoy}
+          onAvanzarCorte={() => setDialogo({ tipo: "avanzar_corte" })}
+          onGuardarFoto={() => setDialogo({ tipo: "foto" })}
+          onDestinoChip={irADestinoChip}
+        />
+      )}
+      {proyeccion && (conVivaDeFondo || (fotoUrl !== null && proyeccion.foto_motivo)) && <BandaSoloLectura proyeccion={proyeccion} onVolver={volverALaViva} />}
       {proyeccion && (
         <CabeceraProyeccion
           proyeccion={proyeccion}
@@ -300,10 +342,10 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
           ocupado={accion.ocupado}
           onRecalcular={() => void recalcular()}
           onParametros={() => setDialogo({ tipo: "parametros" })}
-          onCerrar={() => setDialogo({ tipo: "cerrar" })}
-          onArchivar={() => void archivar()}
-          onEliminar={() => void eliminar()}
-          onCopiar={() => setDialogo({ tipo: "nueva", copiarDe: proyeccion.id })}
+          // 07k: «Cerrar» y «Archivar» se retiraron (410). Sin viva siguen «Eliminar» (en trabajo) y «Copiar para seguir»; con viva, ninguno.
+          onEliminar={viva === null && !proyeccion.es_viva && !proyeccion.foto_motivo ? () => void eliminar() : undefined}
+          onCopiar={viva === null && !proyeccion.foto_motivo ? () => setDialogo({ tipo: "nueva", copiarDe: proyeccion.id }) : undefined}
+          conSalud={enLaViva}
           factores={estado.datos?.factores}
         />
       )}
@@ -422,34 +464,27 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
           }}
         />
       )}
-      {dialogo?.tipo === "archivar" && proyeccion && (
-        <ArchivarModal
-          proyeccion={proyeccion}
+      {dialogo?.tipo === "avanzar_corte" && viva && (
+        <AvanzarCorteModal
+          viva={viva}
           onCerrar={() => setDialogo(null)}
           onFalloTrasCerrar={falloTrasCerrar}
-          onArchivada={async (p) => {
-            setAviso(`«${p.nombre}» quedó archivada. El año ${p.anio_en_curso} no tiene proyección cerrada.`);
-            setAvisoMesa(avisoMesaDe(p)?.mensaje ?? null);
+          onEnCurso={setCalculandoLocal}
+          onAvanzada={async (p) => {
+            setAviso(`La proyección ya tiene los datos hasta ${mesCorto(p.hasta_periodo)}. Lo decidido no cambió.`);
             await recargarTodo();
           }}
         />
       )}
-      {dialogo?.tipo === "cerrar" && proyeccion && (
-        <CerrarModal
-          proyeccion={proyeccion}
+      {dialogo?.tipo === "foto" && viva && (
+        <GuardarFotoModal
+          hoy={hoy}
           onCerrar={() => setDialogo(null)}
           onFalloTrasCerrar={falloTrasCerrar}
-          onCerrada={async (p) => {
-            setAviso(`«${p.nombre}» quedó cerrada. Es solo lectura: M8 la leerá como único insumo de volumen.`);
-            setAvisoMesa(avisoMesaDe(p)?.mensaje ?? null);
-            await recargarTodo();
-          }}
-          onRecalcular={() => {
-            setDialogo(null);
-            void recalcular();
-          }}
+          onGuardada={(f) => setAviso(`La foto «${f.nombre}» quedó guardada. Está en Fotos, en solo lectura.`)}
         />
       )}
+      {dialogoConfirmar}
     </div>
   );
 }

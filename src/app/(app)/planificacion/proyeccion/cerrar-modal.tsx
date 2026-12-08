@@ -1,5 +1,8 @@
 "use client";
 
+// 07k (E1): RETIRADO. La API de «Cerrar» responde `410 retirada` y el panel ya no monta este modal; queda hasta la limpieza de E2 (sus
+// pruebas de render documentan el comportamiento de antes). No volver a montarlo.
+
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api-client";

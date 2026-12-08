@@ -17,10 +17,12 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ChipFiltro } from "@/components/ui/chip-filtro";
 import { Input } from "@/components/ui/form";
 import { Tabs } from "@/components/ui/tabs";
 import { AvisoLlegadasVencidas } from "@/components/compras/aviso-llegadas";
 import { AvisosFlujo } from "@/components/compras/avisos-flujo";
+import { BandasOrigenProyeccion, LineaOrigenProyeccion } from "@/components/compras/origen-proyeccion";
 import { AvisoDireccion } from "@/components/direccion/aviso-direccion";
 import { BarraFiltrosFlujo } from "@/components/compras/barra-filtros-flujo";
 import { descargarFlujo } from "@/components/compras/descarga";
@@ -49,6 +51,7 @@ import {
   ordenarLista,
   ORDEN_INICIAL,
   parametrosLlegadasGml,
+  soloLasQueCambiaron,
   type ClaveOrden,
   type FilaDeLista,
   type OrdenLista,
@@ -107,8 +110,12 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
   const opcionesAgrupacion = useMemo(() => agrupaciones.datos.filter((a) => a.activo).map((a) => ({ id: a.id, nombre: a.nombre })), [agrupaciones.datos]);
 
   const filasLista = useMemo<FilaDeLista[]>(() => (lista.datos ? filasDeLista(lista.datos.filas, lista.datos.catalogo) : []), [lista.datos]);
-  const visibles = useMemo(() => ordenarLista(filtrarPorTexto(filasLista, texto), orden), [filasLista, texto, orden]);
-  const claveFiltros = `${consultaFlujo(parametros)}|${texto}|${orden.clave}${orden.dir}`;
+  // 07k §4.4: «Solo lo que cambió» desde la foto de referencia (filtro de la pantalla sobre la lista ya leída; solo con la viva y algo que cambió).
+  const [soloCambio, setSoloCambio] = useState(false);
+  const hayCambios = useMemo(() => filasLista.some((f) => (f.fila.cambio_vs_foto_u ?? 0) !== 0), [filasLista]);
+  const filtrarCambio = soloCambio && hayCambios;
+  const visibles = useMemo(() => ordenarLista(filtrarPorTexto(filtrarCambio ? soloLasQueCambiaron(filasLista) : filasLista, texto), orden), [filasLista, texto, orden, filtrarCambio]);
+  const claveFiltros = `${consultaFlujo(parametros)}|${texto}|${orden.clave}${orden.dir}|${filtrarCambio ? "c" : ""}`;
   const limite = paginado.clave === claveFiltros ? paginado.limite : PAGINA;
 
   // 08h §4.5: las llegadas del grupo elegido en los totales (`?llegadas=`) o del que dejan los filtros (se abre sola).
@@ -193,7 +200,13 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
             Para cada fila, mes a mes: la demanda proyectada, lo que llega, el stock de la cadena y el IMI (meses de inventario) resultante, con el saldo que debe llegar para no bajar del mínimo y el
             exceso sobre el máximo. El sistema calcula y avisa; qué comprar, cuánto y cuándo lo decides tú.
           </p>
-          {datos && (
+          {datos && datos.proyeccion && (
+            // 07k §4.4: la línea de origen (de qué proyección sale la demanda), con enlace a Proyección solo para quien planifica.
+            <LineaOrigenProyeccion origen={datos.proyeccion} planifica={puedeEscribir}>
+              {` · stock de ${mesLargo(datos.k_prima)} · horizonte hasta ${mesLargo(datos.horizonte.hasta)} · IMI objetivo ${datos.parametros.imi_min}–${datos.parametros.imi_max}`}
+            </LineaOrigenProyeccion>
+          )}
+          {datos && !datos.proyeccion && (
             <p className="mt-1 text-xs text-tinta-suave">
               Proyección cerrada «{datos.cerrada.nombre}» · datos hasta {mesLargo(datos.k_prima)} (el stock es el de ese mes) · horizonte hasta {mesLargo(datos.horizonte.hasta)} · IMI objetivo{" "}
               {datos.parametros.imi_min}–{datos.parametros.imi_max}
@@ -239,6 +252,7 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
       )}
       {accion.error && <Alert onCerrar={accion.limpiar}>{accion.error.mensaje}</Alert>}
 
+      {datos?.proyeccion && <BandasOrigenProyeccion origen={datos.proyeccion} planifica={puedeEscribir} />}
       {datos && <AvisosFlujo datos={datos} enlaceProyeccion={puedeEscribir} />}
       {/* M14 (§4.11): aprobación de dirección de la cerrada que usa el flujo. Solo admin y planner (el comprador no ve datos de aprobación); no cambia lo que el flujo calcula ni lo que muestra. */}
       {puedeEscribir && datos && <AvisoDireccion paraCompras contexto="flujo" />}
@@ -292,6 +306,11 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
                   </label>
                   <Input id="buscar-fila" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Género, mundo, línea o agrupación" />
                 </div>
+                {hayCambios && (
+                  <ChipFiltro activo={soloCambio} onCambiar={setSoloCambio}>
+                    Solo lo que cambió
+                  </ChipFiltro>
+                )}
                 <p className="text-xs text-tinta-suave" aria-live="polite">
                   {plural(visibles.length, "fila", "filas")}
                   {visibles.length !== filasLista.length ? ` de ${filasLista.length}` : ""} · el saldo es el de los próximos {rango.meses_tarjeta} meses{lista.cargando ? " · actualizando…" : ""}
@@ -301,7 +320,15 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
                 <EmptyState titulo="Ninguna fila con estos filtros" detalle="Prueba quitando algún filtro." />
               ) : (
                 <>
-                  <ListaFilas filas={visibles.slice(0, limite)} parametros={rango} orden={orden} onOrdenar={ordenar} enlace={enlaceFila} cargando={lista.cargando && !lista.datos} />
+                  <ListaFilas
+                    filas={visibles.slice(0, limite)}
+                    parametros={rango}
+                    orden={orden}
+                    onOrdenar={ordenar}
+                    enlace={enlaceFila}
+                    cargando={lista.cargando && !lista.datos}
+                    fotoReferencia={lista.datos.datos.proyeccion?.foto_referencia ?? null}
+                  />
                   {visibles.length > limite && (
                     <div className="flex justify-center">
                       <Button variante="secundario" onClick={() => setPaginado({ clave: claveFiltros, limite: limite + PAGINA })}>

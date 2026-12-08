@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/form";
 import type { OpcionesTableroApi, TableroApi } from "@/lib/direccion/tipos-api";
 import { enlaceTablero, textoEstadoDireccion, tonoEstadoDireccion } from "@/components/direccion/formato";
-import { etiquetaProyeccion, textoCabecera, textoComparando, textoCompararPorDefecto, textoDatosMasNuevos, type FiltrosVista } from "./vista-tablero";
+import { etiquetaProyeccion, gruposComparar, textoCabecera, textoComparando, textoCompararPorDefecto, textoDatosMasNuevos, type FiltrosVista } from "./vista-tablero";
 
 /** El estado de dirección de la proyección mostrada, en texto (nunca solo un color). */
 export function EstadoDireccion({ tablero }: { tablero: Pick<TableroApi, "decidir"> }) {
@@ -42,6 +42,7 @@ export function BarraDecision({ opciones, tablero, filtros, esAdmin, cargando, e
   const proyecciones = opciones?.proyecciones ?? [];
   // La comparada por defecto es la de la proyección MOSTRADA (`tablero.comparada`), no `opciones.comparar_por_defecto` (relativa a la por defecto).
   const comparando = textoComparando(tablero);
+  const grupos = gruposComparar(proyecciones, idMostrada);
   return (
     <>
       {/* Solo esta franja queda pegada arriba en escritorio (qué se mira, su estado y «Decidir»): los selectores van debajo, sin robar alto a lo que hay que leer. */}
@@ -87,13 +88,25 @@ export function BarraDecision({ opciones, tablero, filtros, esAdmin, cargando, e
             <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-tinta-suave">Comparar con</span>
             <Select aria-label="Comparar con" value={filtros.comparar ?? ""} onChange={(e) => onComparar(e.target.value || null)} disabled={opciones === null}>
               <option value="">{textoCompararPorDefecto(filtros, tablero)}</option>
-              {proyecciones
-                .filter((p) => p.id !== idMostrada)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {etiquetaProyeccion(p)}
-                  </option>
-                ))}
+              {/* 07k: las fotos (mensuales, a mano, de aprobación, de cierre de año) van aparte de las proyecciones. */}
+              {grupos.proyecciones.length > 0 && (
+                <optgroup label="Proyecciones">
+                  {grupos.proyecciones.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {etiquetaProyeccion(p)}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {grupos.fotos.length > 0 && (
+                <optgroup label="Fotos">
+                  {grupos.fotos.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {etiquetaProyeccion(p)}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
               <option value="ninguna">Sin comparar</option>
             </Select>
           </label>
@@ -112,7 +125,10 @@ export function AvisosCabecera({ tablero, opciones }: { tablero: TableroApi; opc
   if (p.estado === "cerrada" && !masNuevos) return null;
   return (
     <div className="space-y-2">
-      {p.estado === "en_trabajo" && (
+      {p.estado === "en_trabajo" && p.es_viva && (
+        <Alert tono="info">Proyección viva: es la que usa Compras y sus cifras cambian con cada decisión. Al aprobar se guarda una foto de estas cifras con la decisión.</Alert>
+      )}
+      {p.estado === "en_trabajo" && !p.es_viva && (
         <Alert tono="alerta">
           En trabajo: las cifras pueden cambiar
           {usaCompras ? (
@@ -130,7 +146,8 @@ export function AvisosCabecera({ tablero, opciones }: { tablero: TableroApi; opc
           )}
         </Alert>
       )}
-      {p.estado === "archivada" && <Alert tono="neutro">Archivada: solo lectura. Una proyección archivada se puede mirar, pero no se aprueba.</Alert>}
+      {p.estado === "archivada" && !p.foto_motivo && <Alert tono="neutro">Archivada: solo lectura. Una proyección archivada se puede mirar, pero no se aprueba.</Alert>}
+      {p.estado === "archivada" && p.foto_motivo && <Alert tono="neutro">Foto: solo lectura. Una foto se puede mirar y comparar, pero no se aprueba.</Alert>}
       {masNuevos && <Alert tono="info">{masNuevos}</Alert>}
     </div>
   );

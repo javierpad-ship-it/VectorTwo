@@ -1,5 +1,8 @@
 "use client";
 
+// 07k (E1): RETIRADO. La API de «Archivar» responde `410 retirada` y el panel ya no monta este modal; queda hasta la limpieza de E2 (sus
+// pruebas de render documentan el comportamiento de antes). No volver a montarlo.
+
 import { api } from "@/lib/api-client";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";

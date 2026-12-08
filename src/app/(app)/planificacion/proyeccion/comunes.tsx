@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AYUDA_CERRAR_EN_CURSO, etiquetaBotonSecundario, textoOperacionEnCurso, type OperacionLarga } from "./operacion-larga-vista";
 import type { AvisoFila, EstadoLinea, ProyeccionApi } from "@/lib/proyeccion/tipos-api";
+import { accionDeCodigoViva, ETIQUETA_ACCION_VIVA } from "@/lib/proyeccion/viva-vista";
 import type { ErrorAccion } from "./use-proyeccion";
 import { accionParaCodigo, ETIQUETA_ACCION, ETIQUETA_ESTADO_LINEA, textoAviso, TONO_ESTADO_LINEA, tonoAviso } from "./vista";
 
@@ -19,24 +20,39 @@ export function AlertaError({
   onCerrar,
   onRecalcular,
   onRecargar,
+  onVolverALaViva,
+  onGuardarFoto,
   tono = "alerta",
 }: {
   error: ErrorAccion | string;
   onCerrar: () => void;
   onRecalcular?: () => void;
   onRecargar?: () => void;
+  /** 07k: los códigos de la proyección viva (`no_se_elimina`, `no_es_viva`) ofrecen volver a la viva… */
+  onVolverALaViva?: () => void;
+  /** …y los del ciclo retirado (`410 retirada`, `409 una_sola_viva`), guardar una foto. */
+  onGuardarFoto?: () => void;
   tono?: "alerta" | "info";
 }) {
   const e: ErrorAccion = typeof error === "string" ? { mensaje: error, codigo: null } : error;
   const accion = accionParaCodigo(e.codigo);
   const manejador = accion === "recalcular" ? onRecalcular : accion === "recargar" ? onRecargar : undefined;
+  const viva = accion ? null : accionDeCodigoViva(e.codigo);
+  const manejadorViva = viva === "volver_a_la_viva" ? onVolverALaViva : viva === "guardar_foto" ? onGuardarFoto : viva === "recargar" ? onRecargar : undefined;
   return (
     <Alert tono={tono} onCerrar={onCerrar}>
       <span className="block">{e.mensaje}</span>
       {accion && manejador && (
         <span className="mt-1 block">
-          <button type="button" onClick={manejador} className="font-medium underline underline-offset-2">
+          <button type="button" onClick={manejador} className="font-medium underline underline-offset-2 tactil:min-h-11">
             {ETIQUETA_ACCION[accion]}
+          </button>
+        </span>
+      )}
+      {viva && manejadorViva && (
+        <span className="mt-1 block">
+          <button type="button" onClick={manejadorViva} className="font-medium underline underline-offset-2 tactil:min-h-11">
+            {ETIQUETA_ACCION_VIVA[viva]}
           </button>
         </span>
       )}
@@ -73,7 +89,10 @@ export function BadgeEstadoLinea({ estado }: { estado: EstadoLinea }) {
   return <Badge tono={TONO_ESTADO_LINEA[estado]}>{ETIQUETA_ESTADO_LINEA[estado]}</Badge>;
 }
 
-export function BadgeEstadoProyeccion({ estado }: { estado: ProyeccionApi["estado"] }) {
+/** 07k: la viva se rotula «Viva» y una foto, «Foto» (las dos siguen siendo `en_trabajo` y `archivada` en la base). */
+export function BadgeEstadoProyeccion({ estado, esViva = false, foto = false }: { estado: ProyeccionApi["estado"]; esViva?: boolean; foto?: boolean }) {
+  if (foto) return <Badge tono="neutro">Foto · solo lectura</Badge>;
+  if (estado === "en_trabajo" && esViva) return <Badge tono="marca">Viva</Badge>;
   if (estado === "en_trabajo") return <Badge tono="marca">En trabajo</Badge>;
   if (estado === "cerrada") return <Badge tono="exito">Cerrada</Badge>;
   return <Badge tono="neutro">Archivada</Badge>;

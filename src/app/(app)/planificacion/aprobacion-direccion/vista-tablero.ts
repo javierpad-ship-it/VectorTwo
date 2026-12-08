@@ -1,5 +1,6 @@
 import { colorAnio } from "@/lib/reportes/histograma";
 import { plural } from "@/lib/formato";
+import { etiquetaTipoFoto } from "@/lib/proyeccion/viva-vista";
 import {
   BLOQUES_TABLERO,
   DESGLOSES_TABLERO,
@@ -339,15 +340,33 @@ export function gruposDeTiendas(tiendas: OpcionesTableroApi["tiendas"], situacio
 
 const ESTADO_PROYECCION: Record<ProyeccionTableroApi["estado"], string> = { en_trabajo: "en trabajo", cerrada: "cerrada", archivada: "archivada" };
 
-/** «Proyección 2026–2027 · cerrada el 07 nov 2026 por Planner P. · datos hasta set 2026 · la que usa Compras». */
+/** «Proyección 2026–2027 · cerrada el 07 nov 2026 por Planner P. · datos hasta set 2026 · la que usa Compras». 07k: «viva» y, en una foto, su tipo. */
 export function textoCabecera(p: ProyeccionTableroApi): string {
-  const estado = p.estado === "cerrada" ? `cerrada${p.cerrada_at ? ` el ${fechaCorta(p.cerrada_at)}` : ""}${p.cerrada_por_nombre ? ` por ${p.cerrada_por_nombre}` : ""}` : ESTADO_PROYECCION[p.estado];
+  if (p.foto_motivo) return [`Foto «${p.nombre}»`, (etiquetaTipoFoto(p.foto_motivo) ?? "foto").toLowerCase(), `datos hasta ${mesAnio(p.hasta_periodo)}`, "solo lectura"].join(" · ");
+  const estado =
+    p.estado === "cerrada"
+      ? `cerrada${p.cerrada_at ? ` el ${fechaCorta(p.cerrada_at)}` : ""}${p.cerrada_por_nombre ? ` por ${p.cerrada_por_nombre}` : ""}`
+      : p.es_viva && p.estado === "en_trabajo"
+        ? "viva"
+        : ESTADO_PROYECCION[p.estado];
   return [p.nombre, estado, `datos hasta ${mesAnio(p.hasta_periodo)}`, ...(p.usa_compras ? ["la que usa Compras"] : [])].join(" · ");
 }
 
-/** Texto de cada proyección en el selector. */
+/** Texto de cada proyección en el selector. 07k: la viva dice «viva» y una foto, su tipo y su mes. */
 export function etiquetaProyeccion(p: ProyeccionTableroApi): string {
-  return [p.nombre, ESTADO_PROYECCION[p.estado], ...(p.usa_compras ? ["usa Compras"] : [])].join(" · ");
+  if (p.foto_motivo) return [p.nombre, etiquetaTipoFoto(p.foto_motivo) ?? "Foto", `datos hasta ${mesAnio(p.hasta_periodo)}`].join(" · ");
+  const estado = p.es_viva && p.estado === "en_trabajo" ? "viva" : ESTADO_PROYECCION[p.estado];
+  return [p.nombre, estado, ...(p.usa_compras ? ["usa Compras"] : [])].join(" · ");
+}
+
+/**
+ * 07k (decisión 142): las opciones de «Comparar con», partidas en proyecciones y fotos (la foto de la última aprobación es la por defecto). Sin la
+ * mostrada. Las fotos, de la más nueva a la más vieja.
+ */
+export function gruposComparar<P extends ProyeccionTableroApi>(proyecciones: readonly P[], idMostrada: string): { proyecciones: P[]; fotos: P[] } {
+  const otras = proyecciones.filter((p) => p.id !== idMostrada);
+  const fotos = otras.filter((p) => p.foto_motivo).sort((a, b) => (b.foto_tomada_at ?? "").localeCompare(a.foto_tomada_at ?? ""));
+  return { proyecciones: otras.filter((p) => !p.foto_motivo), fotos };
 }
 
 /**
@@ -1307,6 +1326,8 @@ export const OPCIONES_RESULTADO: readonly { id: ResultadoAprobacion; etiqueta: s
 
 export const TEXTO_CONFIRMO = "Revisé las alertas y las cifras de toda la proyección";
 export const TEXTO_EN_TRABAJO_AL_DECIDIR = "Si se cierra sin cambiar cifras, tu aprobación sigue vigente; si cambia una cifra, queda invalidada.";
+/** 07k §4.6: sobre la viva, la aprobación guarda una foto de las cifras (una sola transacción) y queda vigente mientras no cambie una cifra. */
+export const TEXTO_VIVA_AL_DECIDIR = "Se guarda una foto de estas cifras con la decisión. Tu aprobación sigue vigente mientras no cambie una cifra de la proyección viva.";
 export const TEXTO_HUELLA_DISTINTA = "La proyección cambió mientras la mirabas (alguien decidió o recalculó). Vuelve a cargar el tablero y revisa de nuevo. No se registró nada.";
 
 /** Largo como lo cuenta el servidor (y Postgres): por caracteres, tras quitar los espacios de los extremos. */

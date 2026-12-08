@@ -524,8 +524,24 @@ export async function leerOpciones(): Promise<Salida<OpcionesSeguimientoApi>> {
   const defecto = c.usaCompras;
   const elegibles = c.proyecciones
     .filter((p) => p.id === defecto?.id || esElegible(p, c))
-    .map((p) => ({ id: p.id, nombre: p.nombre, estado: estadoRef(p), hasta_periodo: p.hasta_periodo.slice(0, 7), cerrada_at: p.cerrada_at ?? "", usa_compras: p.id === defecto?.id }))
-    .sort((a, b) => Number(b.usa_compras) - Number(a.usa_compras) || (a.cerrada_at < b.cerrada_at ? 1 : a.cerrada_at > b.cerrada_at ? -1 : 0) || (a.id < b.id ? -1 : 1));
+    .map((p) => ({
+      id: p.id,
+      nombre: p.nombre,
+      estado: estadoRef(p),
+      hasta_periodo: p.hasta_periodo.slice(0, 7),
+      cerrada_at: p.cerrada_at ?? "",
+      usa_compras: p.id === defecto?.id,
+      // 07k: para que el selector rotule la viva y las fotos (por tipo y fecha).
+      es_viva: p.es_viva === true,
+      foto_motivo: p.foto_motivo ?? null,
+      foto_tomada_at: p.foto_tomada_at ?? null,
+    }))
+    // Las fotos no tienen `cerrada_at`: se ordenan por cuándo se tomaron.
+    .sort((a, b) => {
+      const fa = a.cerrada_at || a.foto_tomada_at || "";
+      const fb = b.cerrada_at || b.foto_tomada_at || "";
+      return Number(b.usa_compras) - Number(a.usa_compras) || (fa < fb ? 1 : fa > fb ? -1 : 0) || (a.id < b.id ? -1 : 1);
+    });
   return listo({ k_prima: c.kPrima, por_defecto: defecto ? { proyeccion_id: defecto.id, motivo: "usa_compras" } : null, elegibles });
 }
 

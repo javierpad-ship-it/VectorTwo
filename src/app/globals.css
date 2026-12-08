@@ -42,6 +42,16 @@
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
+/*
+ * `tactil:` para los objetivos de toque de 44 px (informe UX 2026-12-07 · M11): aplica en pantallas angostas (celular, menos de 768 px) y en
+ * cualquier pantalla cuyo puntero principal sea el dedo (tablet). En escritorio con ratón no cambia nada.
+ */
+@custom-variant tactil {
+  @media (width < 48rem), (pointer: coarse) {
+    @slot;
+  }
+}
+
 html,
 body {
   height: 100%;

@@ -238,7 +238,19 @@ export type ResumenSeguimientoApi =
 export type OpcionesSeguimientoApi = {
   k_prima: string;
   por_defecto: { proyeccion_id: string; motivo: "usa_compras" } | null;
-  elegibles: { id: string; nombre: string; estado: "cerrada" | "archivada"; hasta_periodo: string; cerrada_at: string; usa_compras: boolean }[];
+  elegibles: {
+    id: string;
+    nombre: string;
+    estado: "cerrada" | "archivada";
+    hasta_periodo: string;
+    cerrada_at: string;
+    usa_compras: boolean;
+    /** 07k: la referencia por defecto es la viva (todavía sin foto de `(año, k')`). */
+    es_viva?: boolean;
+    /** 07k: con valor, es una foto (`mensual`, `manual`, `aprobacion`, `cierre_anio` o `cerrada_anterior`). */
+    foto_motivo?: string | null;
+    foto_tomada_at?: string | null;
+  }[];
 };
 
 /** `enlace_ajustar` y su motivo solo con `ajustar` (con `confirmar`, los dos null). */

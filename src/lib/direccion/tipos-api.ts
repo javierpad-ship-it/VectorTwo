@@ -478,6 +478,11 @@ export type ProyeccionTableroApi = {
   cerrada_at: string | null;
   cerrada_por_nombre: string | null;
   usa_compras: boolean;
+  /** 07k: es la proyección viva (la que se aprueba con una foto). Ausente en respuestas de antes. */
+  es_viva?: boolean;
+  /** 07k: con valor, es una FOTO de solo lectura (`mensual`, `manual`, `aprobacion`, `cierre_anio` o `cerrada_anterior`); se puede comparar, no aprobar. */
+  foto_motivo?: string | null;
+  foto_tomada_at?: string | null;
 };
 
 /**

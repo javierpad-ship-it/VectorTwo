@@ -240,6 +240,11 @@ export function filasDeLista(filas: readonly FilaFlujoListaApi[], catalogo: Cata
   });
 }
 
+/** 07k §4.4, «Solo lo que cambió»: las filas cuya demanda del horizonte cambió frente a la foto de referencia de la viva. */
+export function soloLasQueCambiaron(filas: readonly FilaDeLista[]): FilaDeLista[] {
+  return filas.filter((f) => Math.round(f.fila.cambio_vs_foto_u ?? 0) !== 0);
+}
+
 // ─── Totales por género, mundo y línea (ficha 08 §4.3) ───
 
 export type NivelGrupo = "genero" | "mundo" | "linea";

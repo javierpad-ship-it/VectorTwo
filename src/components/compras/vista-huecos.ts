@@ -105,6 +105,10 @@ export type TarjetaVista = {
   en_camino_primer_mes: { periodo: string; unidades: number } | null;
   falta_desde: string | null;
   subflujos: NonNullable<TarjetaHuecoApi["subflujos_resumen"]>;
+  /** 07k §4.4: Δ de la demanda del horizonte frente a la foto de referencia de la viva (ausente o 0 si no cambió). */
+  cambio_vs_foto_u?: number;
+  /** 07k §4.4: su registro vigente todavía es una propuesta sin decidir. */
+  sin_decidir?: boolean;
 };
 
 const claveDe = (gml: string, eq: string | null, agr: string): string => `${gml}|${eq ?? ""}|${agr}`;
@@ -144,6 +148,8 @@ export function aplanarTarjetas(h: Pick<HuecosApi, "catalogo" | "tarjetas">): Ta
       en_camino_primer_mes: d.en_camino_primer_mes ?? null,
       falta_desde: d.falta_desde ?? null,
       subflujos: t.subflujos_resumen ?? [],
+      cambio_vs_foto_u: t.cambio_vs_foto_u ?? 0,
+      sin_decidir: t.sin_decidir === true,
     };
   });
 }

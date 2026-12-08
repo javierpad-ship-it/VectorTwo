@@ -29,6 +29,7 @@ export function CabeceraProyeccion({
   onArchivar,
   onEliminar,
   onCopiar,
+  conSalud = false,
   factores = [],
 }: {
   proyeccion: ProyeccionApi;
@@ -36,10 +37,17 @@ export function CabeceraProyeccion({
   ocupado: boolean;
   onRecalcular: () => void;
   onParametros: () => void;
-  onCerrar: () => void;
-  onArchivar: () => void;
-  onEliminar: () => void;
-  onCopiar: () => void;
+  /**
+   * 07k: las acciones del ciclo de antes son opcionales y su botón solo sale si se pasan. «Cerrar» y «Archivar» se retiraron (la API responde
+   * `410 retirada`) y el panel ya no los pasa; con la proyección viva tampoco «Eliminar» ni «Copiar» (la viva y las fotos no se eliminan ni se
+   * copian: se guarda una foto). Antes del paso a la viva, el panel sigue pasando «Eliminar» (en trabajo) y «Copiar para seguir».
+   */
+  onCerrar?: () => void;
+  onArchivar?: () => void;
+  onEliminar?: () => void;
+  onCopiar?: () => void;
+  /** 07k: la salud de la viva va en chips (`CabeceraViva`); aquí no se repiten los «no se puede cerrar». */
+  conSalud?: boolean;
   /** Los factores del Niño (de `GET /api/proyeccion`): avisa `factor_aplicado_lejos` de los del año en curso (07h §8.1 e). */
   factores?: readonly FactorApi[];
 }) {
@@ -59,9 +67,9 @@ export function CabeceraProyeccion({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <BadgeEstadoProyeccion estado={proyeccion.estado} />
+            <BadgeEstadoProyeccion estado={proyeccion.estado} esViva={proyeccion.es_viva === true} foto={Boolean(proyeccion.foto_motivo)} />
             {proyeccion.estado === "cerrada" && <span className="text-xs text-tinta-suave">Cerrada el {formatearMomento(proyeccion.cerrada_at)}{proyeccion.cerrada_por_nombre ? ` por ${proyeccion.cerrada_por_nombre}` : ""} · solo lectura</span>}
-            {proyeccion.estado === "archivada" && <span className="text-xs text-tinta-suave">Solo lectura</span>}
+            {proyeccion.estado === "archivada" && !proyeccion.foto_motivo && <span className="text-xs text-tinta-suave">Solo lectura</span>}
             {proyeccion.calculado_at && <span className="text-xs text-tinta-suave">Calculada el {formatearMomento(proyeccion.calculado_at)}</span>}
           </div>
           <p className="text-sm leading-relaxed text-tinta">{piezas.join(" · ")}</p>
@@ -76,23 +84,29 @@ export function CabeceraProyeccion({
               <Button variante="secundario" tamano="sm" disabled={ocupado || calculando} onClick={onParametros}>
                 Parámetros
               </Button>
-              <Button tamano="sm" disabled={ocupado || calculando || sinAprobar !== null || motivosNino.length > 0} title={tituloCerrar} onClick={onCerrar}>
-                Cerrar proyección
-              </Button>
-              <Button variante="fantasma" tamano="sm" disabled={ocupado || calculando} onClick={onArchivar}>
-                Archivar
-              </Button>
-              <Button variante="peligro" tamano="sm" disabled={ocupado || calculando} onClick={onEliminar}>
-                Eliminar
-              </Button>
+              {onCerrar && (
+                <Button tamano="sm" disabled={ocupado || calculando || sinAprobar !== null || motivosNino.length > 0} title={tituloCerrar} onClick={onCerrar}>
+                  Cerrar proyección
+                </Button>
+              )}
+              {onArchivar && (
+                <Button variante="fantasma" tamano="sm" disabled={ocupado || calculando} onClick={onArchivar}>
+                  Archivar
+                </Button>
+              )}
+              {onEliminar && (
+                <Button variante="peligro" tamano="sm" disabled={ocupado || calculando} onClick={onEliminar}>
+                  Eliminar
+                </Button>
+              )}
             </>
           )}
-          {!enTrabajo && (
+          {!enTrabajo && onCopiar && (
             <Button variante="secundario" tamano="sm" disabled={ocupado} onClick={onCopiar}>
               Copiar para seguir
             </Button>
           )}
-          {proyeccion.estado === "cerrada" && (
+          {proyeccion.estado === "cerrada" && onArchivar && (
             <Button variante="fantasma" tamano="sm" disabled={ocupado} onClick={onArchivar}>
               Archivar
             </Button>
@@ -100,7 +114,7 @@ export function CabeceraProyeccion({
         </div>
       </div>
 
-      {enTrabajo && motivoSinAprobar && (
+      {enTrabajo && !conSalud && motivoSinAprobar && (
         <p className="text-xs text-alerta">
           {motivoSinAprobar}{" "}
           <Link href={enlaceCrecimientoGeneroMundo(proyeccion.anio_siguiente, proyeccion.id)} className="font-medium underline underline-offset-2">
@@ -109,7 +123,7 @@ export function CabeceraProyeccion({
         </p>
       )}
 
-      {enTrabajo && motivosNino.length > 0 && (
+      {enTrabajo && !conSalud && motivosNino.length > 0 && (
         <ul className="space-y-1 text-xs text-alerta">
           {motivosNino.map((m) => (
             <li key={m.codigo}>

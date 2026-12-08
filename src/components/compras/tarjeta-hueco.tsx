@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Badge } from "@/components/ui/badge";
+import { AYUDA_SIN_DECIDIR, selloCambio } from "@/lib/proyeccion/viva-vista";
 import { CLASE_TEXTO_TONO, imi, nombreMes, TONO_SENAL, unidades } from "./formato";
 import { MedidorImi, SelloSenal } from "./senal";
 import { enlaceFila, fraseTarjeta, rotuloSaldo, textoEnCamino, type TarjetaVista } from "./vista-huecos";
@@ -16,6 +18,7 @@ export function TarjetaHueco({
   periodos,
   meses,
   kPrima,
+  fotoReferencia = null,
 }: {
   tarjeta: TarjetaVista;
   imiMin: number;
@@ -25,7 +28,10 @@ export function TarjetaHueco({
   /** Los próximos N meses del saldo. */
   meses: number;
   kPrima: string;
+  /** 07k §4.4: la foto de referencia de la viva, para la ayuda de la insignia «Cambió». */
+  fotoReferencia?: { periodo: string } | null;
 }) {
+  const cambio = selloCambio(t.cambio_vs_foto_u, fotoReferencia);
   const camino = textoEnCamino(t);
   const hayFalta = t.senal === "falta" || t.senal === "quiebre";
   const tonoFrase = TONO_SENAL[t.senal];
@@ -47,6 +53,20 @@ export function TarjetaHueco({
             </Link>
           </h3>
           <p className="text-sm font-semibold uppercase tracking-wide text-tinta-suave">{t.agrupacion_marca}</p>
+          {(cambio || t.sin_decidir) && (
+            <p className="relative z-20 mt-1 flex flex-wrap gap-1">
+              {cambio && (
+                <span title={cambio.ayuda}>
+                  <Badge tono="marca">{cambio.texto}</Badge>
+                </span>
+              )}
+              {t.sin_decidir && (
+                <span title={AYUDA_SIN_DECIDIR}>
+                  <Badge tono="aviso">Sin decidir</Badge>
+                </span>
+              )}
+            </p>
+          )}
         </div>
         <span className="relative z-20">
           <SelloSenal senal={t.senal} />

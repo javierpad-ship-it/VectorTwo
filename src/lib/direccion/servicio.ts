@@ -121,6 +121,9 @@ function aProyeccion(p: ProyeccionDb, usaComprasId: string | null): ProyeccionDe
     cerrada_at: p.cerrada_at,
     cerrada_por_nombre: p.cerrada_por_nombre,
     usa_compras: p.id === usaComprasId,
+    es_viva: p.es_viva === true,
+    foto_motivo: p.foto_motivo ?? null,
+    foto_tomada_at: p.foto_tomada_at ?? null,
     bloques: parametros.bloques,
     objetivo_pct: typeof parametros.crecimiento_objetivo_pct === "number" ? parametros.crecimiento_objetivo_pct : null,
     desvio_prueba_anterior_pct: typeof resumen?.desvio_prueba_anterior_pct === "number" ? resumen.desvio_prueba_anterior_pct : null,
@@ -139,6 +142,10 @@ const aApi = (p: ProyeccionDeTablero) => ({
   cerrada_at: p.cerrada_at,
   cerrada_por_nombre: p.cerrada_por_nombre,
   usa_compras: p.usa_compras,
+  // 07k: para que el tablero rotule la viva y las fotos (el selector «Comparar con» las agrupa aparte).
+  es_viva: p.es_viva ?? false,
+  foto_motivo: p.foto_motivo ?? null,
+  foto_tomada_at: p.foto_tomada_at ?? null,
 });
 
 type Panorama = {

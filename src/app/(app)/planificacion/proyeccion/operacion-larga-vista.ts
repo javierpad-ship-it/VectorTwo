@@ -3,7 +3,7 @@
  * la petición sigue hasta terminar aunque se cierre la ventana. Por eso, mientras corre, el botón del pie deja de ser «Cancelar» (que se veía
  * deshabilitado y parecía un fallo) y pasa a «Cerrar», que solo cierra la ventana; el texto del pie lo dice y cuenta el tiempo transcurrido.
  */
-export type OperacionLarga = "crear" | "copiar" | "parametros" | "cerrar" | "archivar";
+export type OperacionLarga = "crear" | "copiar" | "parametros" | "cerrar" | "archivar" | "avanzar_corte" | "foto";
 
 /** `42` → «0:42»; `75` → «1:15». */
 export function formatearDuracion(segundos: number): string {
@@ -37,6 +37,17 @@ const EN_CURSO: Record<OperacionLarga, { haciendo: string; suele: string; sigue:
     suele: "",
     sigue: "Si cierras la ventana, el archivado sigue en el servidor (no se puede cancelar).",
   },
+  // 07k: avanzar el corte de la viva (foto previa + recálculo) y guardar una foto a mano (una copia completa de la viva).
+  avanzar_corte: {
+    haciendo: "Actualizando la proyección con la venta nueva…",
+    suele: "Suele tardar más de un minuto.",
+    sigue: "Si cierras la ventana, la actualización sigue en el servidor (no se puede cancelar); la pantalla la muestra al terminar.",
+  },
+  foto: {
+    haciendo: "Guardando la foto…",
+    suele: "Puede tardar unos segundos.",
+    sigue: "Si cierras la ventana, la foto se sigue guardando en el servidor (no se puede cancelar).",
+  },
 };
 
 /** El texto del pie mientras la operación corre: qué hace, cuánto lleva y qué pasa si se cierra la ventana. */
@@ -61,6 +72,8 @@ export function textoFalloTrasCerrar(op: OperacionLarga, mensaje: string): strin
     parametros: "No se pudieron guardar los parámetros",
     cerrar: "No se pudo cerrar la proyección",
     archivar: "No se pudo archivar la proyección",
+    avanzar_corte: "No se pudo actualizar la proyección con la venta nueva",
+    foto: "No se pudo guardar la foto",
   };
   return `${que[op]}: ${mensaje}`;
 }
