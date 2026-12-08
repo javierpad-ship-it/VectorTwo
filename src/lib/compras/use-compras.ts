@@ -14,7 +14,13 @@ import type {
   CambiarEtapaCuerpo,
   CancelarCuerpo,
   CompraApi,
+  CorreoSaApi,
+  DeclararEnvioSaCuerpo,
   EditarOcCuerpo,
+  EnviarCorreoSaCuerpo,
+  ExternoSaCuerpo,
+  RespuestaEtapaApi,
+  RespuestaSaCuerpo,
   EstadoCompra,
   EventoCompraApi,
   Mes,
@@ -206,7 +212,7 @@ export const URL_RESUMEN_APROBACIONES = "/api/compras/aprobaciones/resumen";
  * Enviar a aprobación, aprobar (JPA o SA, también en sustitución), devolver a negociación o desestimar (`POST /api/compras/[id]/etapa`). La
  * API decide el permiso fino y responde la compra releída; emitir la OC es `confirmarCompra`.
  */
-export const cambiarEtapa = (compraId: string, cuerpo: CambiarEtapaCuerpo) => api.post<CompraApi>(`${urlCompra(compraId)}/etapa`, cuerpo);
+export const cambiarEtapa = (compraId: string, cuerpo: CambiarEtapaCuerpo) => api.post<RespuestaEtapaApi>(`${urlCompra(compraId)}/etapa`, cuerpo);
 
 /** Quién aprueba como JPA y como SA (`GET /api/compras/aprobadores`, todos los roles); `candidatos` solo le llega al admin. */
 export function useAprobadores(activo = true) {
@@ -220,3 +226,27 @@ export const guardarAprobadores = (cuerpo: { paso: "jpa" | "sa"; perfil_ids: str
 export function useResumenAprobaciones(activo = true) {
   return useLectura<ResumenAprobacionesApi>(activo ? URL_RESUMEN_APROBACIONES : null);
 }
+
+// ─── Aprobación de SA por correo (ficha 08h §12.4) ───
+
+export const urlCorreoSa = (compraId: string): string => `${urlCompra(compraId)}/correo-sa`;
+
+/** La vista previa del correo a SA y su respaldo `mailto:` (`GET …/correo-sa`, solo gestores). Con `null` no lee. */
+export function useCorreoSa(compraId: string | null) {
+  return useLectura<CorreoSaApi>(compraId === null ? null : urlCorreoSa(compraId));
+}
+
+/** «Enviar ahora» / «Reenviar a SA» por el servicio (`POST …/correo-sa/enviar`): un fallo del proveedor responde 200 con `resultado: "fallido"`. */
+export const enviarCorreoSa = (compraId: string, cuerpo: EnviarCorreoSaCuerpo) => api.post<RespuestaEtapaApi>(`${urlCorreoSa(compraId)}/enviar`, cuerpo);
+
+/** «Ya lo envié» desde mi correo (`POST …/correo-sa`, `via` = `mailto` o `copiar`). */
+export const declararEnvioSa = (compraId: string, cuerpo: DeclararEnvioSaCuerpo) => api.post<CompraApi>(urlCorreoSa(compraId), cuerpo);
+
+/** Anotar la respuesta de SA por correo (`POST …/etapa/sa-correo`): aprobar → «Aprobación SA»; devolver → «Negociación». */
+export const registrarRespuestaSa = (compraId: string, cuerpo: RespuestaSaCuerpo) => api.post<CompraApi>(`${urlCompra(compraId)}/etapa/sa-correo`, cuerpo);
+
+/** Alta de un SA externo (`POST /api/compras/aprobadores/externos`, solo admin). */
+export const agregarExternoSa = (cuerpo: ExternoSaCuerpo) => api.post<AprobadoresApi>(`${URL_APROBADORES}/externos`, cuerpo);
+
+/** Baja de un SA externo (`DELETE /api/compras/aprobadores/externos/[aprobadorId]`, solo admin). */
+export const quitarExternoSa = (aprobadorId: string) => api.delete<AprobadoresApi>(`${URL_APROBADORES}/externos/${encodeURIComponent(aprobadorId)}`);

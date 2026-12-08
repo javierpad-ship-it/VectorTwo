@@ -7,6 +7,7 @@ import { textoOc } from "./vista-oc";
 import { textoProximoHito } from "./vista-linea-tiempo";
 import { hrefEmbarque, hrefViaje, embarquesDeCompra, textoSinEmbarque, textoViajeCompra, unidadesSinEmbarque } from "./vista-agrupadores-compras";
 import { AYUDA_SIN_APROBACION, rotuloCompra, textoDiasEnEtapa } from "./vista-etapas";
+import { estadoCorreoSa } from "./vista-correo-sa";
 import {
   COLUMNAS_OCULTAS_COMPRAS,
   ETIQUETA_CORTA_AVISO_LINEA,
@@ -97,6 +98,8 @@ export function ListaCompras({
       render: (c) => {
         const e = rotuloCompra(c);
         const dias = textoDiasEnEtapa(c, hoy);
+        // 08h §12.6: en «Aprobación JPA» con SA externo, una segunda línea en texto (nunca solo color): enviado hace N días, falló o sin enviar.
+        const correo = estadoCorreoSa(c.correo_sa, hoy);
         return (
           <div className="space-y-0.5">
             <p className="flex flex-wrap items-center gap-1">
@@ -108,6 +111,7 @@ export function ListaCompras({
               )}
             </p>
             {dias && <p className="whitespace-nowrap text-xs text-tinta-suave">{dias}</p>}
+            {correo && <p className={`whitespace-nowrap text-xs ${correo.tono === "alerta" ? "font-medium text-alerta" : "text-tinta-suave"}`}>{correo.texto}</p>}
           </div>
         );
       },

@@ -7,7 +7,7 @@ import { Field, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { useConfirmar } from "@/components/ui/use-confirmar";
 import { MAX_MOTIVO_EVENTO, type AccionEtapa } from "@/lib/compras/tipos";
-import type { CompraApi } from "@/lib/compras/tipos-api";
+import type { CompraApi, RespuestaEtapaApi } from "@/lib/compras/tipos-api";
 import { cambiarEtapa, useAccion } from "@/lib/compras/use-compras";
 import { AlertaErrorCompra } from "./alerta-error-compra";
 import { errorMotivoEtapa, resumenParaAprobar, textoPropuestaPor, textosDialogoEtapa } from "./vista-etapas";
@@ -29,7 +29,8 @@ export function DialogoEtapa({
   compra: CompraApi;
   accion: AccionEtapa;
   sustitucion?: boolean;
-  onHecho: (compra: CompraApi, accion: AccionEtapa) => void | Promise<void>;
+  /** La compra releída; al aprobar como JPA trae además `envio_correo_sa` (08h §12.4.1) para el aviso del panel. */
+  onHecho: (compra: RespuestaEtapaApi, accion: AccionEtapa) => void | Promise<void>;
   onRecargar: () => void | Promise<void>;
   onCerrar: () => void;
 }) {

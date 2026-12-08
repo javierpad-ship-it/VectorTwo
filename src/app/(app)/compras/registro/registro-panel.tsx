@@ -31,6 +31,9 @@ import { DetalleCompra } from "@/components/compras/detalle-compra";
 import { DialogoConfirmarCompra } from "@/components/compras/dialogo-confirmar-compra";
 import { DialogoEtapa } from "@/components/compras/dialogo-etapa";
 import { DialogoMoverLlegada } from "@/components/compras/dialogo-mover-llegada";
+import { DialogoCorreoSa } from "@/components/compras/dialogo-correo-sa";
+import { DialogoRespuestaSa } from "@/components/compras/dialogo-respuesta-sa";
+import { avisoAprobacionJpa, textoRespuestaHecha, type AccionAvisoSa, type RespuestaSa } from "@/components/compras/vista-correo-sa";
 import { accionDeBoton, conteosGrupoEtapa, esAprobadorDesignado, etapaDeCompraApi, textoEtapaHecha, textoLlegadaMovida } from "@/components/compras/vista-etapas";
 import { pasoPendiente } from "@/lib/compras/etapas";
 import { DialogoLineaCompra, DialogoQuitarLinea } from "@/components/compras/dialogos-linea-compra";
@@ -72,8 +75,12 @@ type Dialogo =
   | { tipo: "confirmar" }
   | { tipo: "etapa"; accion: AccionEtapa; sustitucion: boolean }
   | { tipo: "mover" }
+  // 08h §12.6: el correo a SA (`respaldo` = directo a «envíalo desde tu correo») y la respuesta de SA anotada por correo.
+  | { tipo: "correoSa"; modo: "normal" | "respaldo" }
+  | { tipo: "respuestaSa"; modo: RespuestaSa }
   | null;
-type Mensaje = { tono: "exito" | "info" | "alerta"; texto: string; avisos?: string[] };
+/** `acciones`: botones dentro del aviso (08h §12.6: «Reenviar a SA…» o «Enviar a SA por correo…» tras aprobar como JPA). */
+type Mensaje = { tono: "exito" | "info" | "alerta" | "aviso"; texto: string; avisos?: string[]; acciones?: { id: AccionAvisoSa; texto: string }[] };
 
 /** Compras que se pintan de una vez; «Mostrar más» suma otras tantas (informe de UX, M10). La API devuelve la lista entera. */
 const PAGINA = 60;
@@ -301,7 +308,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
         <Link href={href({ compra: null })} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
           ← Volver a la lista
         </Link>
-        {mensaje && <AlertaMensaje mensaje={mensaje} onCerrar={() => setMensaje(null)} />}
+        {mensaje && <AlertaMensaje mensaje={mensaje} onCerrar={() => setMensaje(null)} onAccion={(id) => setDialogo({ tipo: "correoSa", modo: id === "respaldo_sa" ? "respaldo" : "normal" })} />}
         {errorCarga && (
           <Alert onCerrar={limpiarErrores} onReintentar={reintentar}>
             {errorCarga}
@@ -343,6 +350,8 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             onEtapa={(boton) => {
               setMensaje(null);
               if (boton === "mover_llegada") return setDialogo({ tipo: "mover" });
+              if (boton === "enviar_sa_correo") return setDialogo({ tipo: "correoSa", modo: "normal" });
+              if (boton === "registrar_sa_aprobar" || boton === "registrar_sa_devolver") return setDialogo({ tipo: "respuestaSa", modo: boton === "registrar_sa_aprobar" ? "aprobar" : "devolver" });
               const a = accionDeBoton(boton, compraAbierta.paso_pendiente ?? pasoPendiente(etapaDeCompraApi(compraAbierta)));
               if (a) setDialogo({ tipo: "etapa", ...a });
             }}
@@ -357,7 +366,39 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             onCerrar={() => setDialogo(null)}
             onHecho={async (c, hecha) => {
               setDialogo(null);
-              setMensaje({ tono: "exito", texto: textoEtapaHecha(c.numero, hecha) });
+              if (hecha === "aprobar_jpa") {
+                // 08h §12.6: el aviso dice si el correo a SA salió (o cómo enviarlo). Los botones del aviso solo para quien puede enviarlo.
+                const a = avisoAprobacionJpa(c.numero, c.envio_correo_sa, c.puede.enviar_sa_correo === true);
+                setMensaje({ tono: a.tono, texto: a.texto, acciones: a.acciones });
+              } else setMensaje({ tono: "exito", texto: textoEtapaHecha(c.numero, hecha) });
+              await recargarTodo();
+            }}
+          />
+        )}
+        {compraAbierta && dialogo?.tipo === "correoSa" && (
+          <DialogoCorreoSa
+            compra={compraAbierta}
+            modoInicial={dialogo.modo}
+            onActualizar={recargarTodo}
+            onCerrar={() => setDialogo(null)}
+            onHecho={async (texto) => {
+              setDialogo(null);
+              setMensaje({ tono: "exito", texto });
+              await recargarTodo();
+            }}
+          />
+        )}
+        {compraAbierta && dialogo?.tipo === "respuestaSa" && (
+          <DialogoRespuestaSa
+            compra={compraAbierta}
+            modo={dialogo.modo}
+            externos={aprobadores.datos?.externos_sa}
+            onRecargar={recargarTodo}
+            onCerrar={() => setDialogo(null)}
+            onEnviarCorreo={compraAbierta.puede.enviar_sa_correo ? () => setDialogo({ tipo: "correoSa", modo: "normal" }) : undefined}
+            onHecho={async (c, respuesta, nombre) => {
+              setDialogo(null);
+              setMensaje({ tono: "exito", texto: textoRespuestaHecha(c.numero, respuesta, nombre) });
               await recargarTodo();
             }}
           />
@@ -598,10 +639,19 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
 }
 
 /** El aviso de lo último que se hizo; los avisos de la API (ninguno bloquea) se listan debajo. */
-function AlertaMensaje({ mensaje, onCerrar }: { mensaje: Mensaje; onCerrar: () => void }) {
+function AlertaMensaje({ mensaje, onCerrar, onAccion }: { mensaje: Mensaje; onCerrar: () => void; onAccion?: (id: AccionAvisoSa) => void }) {
   return (
     <Alert tono={mensaje.tono} onCerrar={onCerrar}>
       {mensaje.texto}
+      {onAccion && mensaje.acciones && mensaje.acciones.length > 0 && (
+        <span className="mt-2 flex flex-wrap gap-2">
+          {mensaje.acciones.map((a, i) => (
+            <Button key={a.id} tamano="sm" variante={i === 0 ? "primario" : "secundario"} onClick={() => onAccion(a.id)}>
+              {a.texto}
+            </Button>
+          ))}
+        </span>
+      )}
       {mensaje.avisos && mensaje.avisos.length > 0 && (
         <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">
           {mensaje.avisos.map((a, i) => (

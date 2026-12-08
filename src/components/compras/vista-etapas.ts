@@ -7,6 +7,7 @@ import { MAX_MOTIVO_CIERRE } from "@/lib/compras/agrupadores/tipos";
 import { plural } from "@/lib/formato";
 import type { TonoBadge } from "@/components/ui/badge";
 import { dinero, fechaHora, fechaLima, mesCorto, mesLargo, sumarMes, unidades } from "./formato";
+import { externosElegibles, HREF_SA_POR_CORREO, textoBotonEnviarSa, textoSaPorCorreoInicio } from "./vista-correo-sa";
 
 /**
  * Etapas de una compra en pantalla (ficha 08h §4.1, §4.2 y §4.3). Puro: rótulo único con su tono, «hace N días» en la etapa, los grupos de
@@ -157,6 +158,13 @@ export type LineaPasos = {
 
 const quienYCuando = (c: Pick<EtapaCambioApi, "usuario_nombre" | "created_at">): string => `${c.usuario_nombre} · ${fechaHora(c.created_at)}`;
 
+/**
+ * 08h §12.6: una respuesta de SA anotada por correo dice quién respondió y quién la registró: «Sofía Aranda (por correo) · registró Jorge
+ * Paredes · 2026-12-08 10:32» (la hora es la del correo de SA, `respuesta_at`). Sin `por_correo`, `quienYCuando`.
+ */
+const quienYCuandoPaso = (c: Pick<EtapaCambioApi, "usuario_nombre" | "created_at" | "por_correo" | "aprobador_nombre" | "respuesta_at">): string =>
+  c.por_correo && c.aprobador_nombre ? `${c.aprobador_nombre} (por correo) · registró ${c.usuario_nombre} · ${fechaHora(c.respuesta_at ?? c.created_at)}` : quienYCuando(c);
+
 /** Texto del sello «Sin aprobación» según cómo llegó a OC emitida (fila `importar` de la carga inicial o fila `migracion`). */
 export function textoSinAprobacion(c: Pick<CompraApi, "origen" | "etapas">): { texto: string; motivo: string | null } {
   const cambios = c.etapas ?? [];
@@ -204,7 +212,7 @@ export function lineaDePasos(c: CompraEtapa & Pick<CompraApi, "etapas" | "sin_ap
               ? "actual"
               : "pendiente";
     const conRegistro = estado === "hecho" || estado === "actual";
-    let quien = conRegistro && hito ? `${hito === devueltaAhora ? "Devuelta por " : ""}${quienYCuando(hito)}` : null;
+    let quien = conRegistro && hito ? `${hito === devueltaAhora ? "Devuelta por " : ""}${quienYCuandoPaso(hito)}` : null;
     if (p === "oc_emitida" && conRegistro && !hito && c.confirmada_por) quien = `${c.confirmada_por.nombre ?? "—"} · ${fechaHora(c.confirmada_por.at)}`;
     const nota =
       estado === "sin_aprobacion" ? (p === "propuesta" ? null : sinAprobacion?.texto ?? null) : conRegistro && hito?.en_sustitucion ? `En sustitución${hito.motivo ? `: ${hito.motivo}` : ""}` : null;
@@ -218,7 +226,12 @@ export function lineaDePasos(c: CompraEtapa & Pick<CompraApi, "etapas" | "sin_ap
       etapa === "desestimada"
         ? { texto: desestimacion ? `Desestimada por ${quienYCuando(desestimacion)}${desestimacion.desde ? `, desde ${ETIQUETA_ETAPA[desestimacion.desde]}` : ""}` : "Desestimada", motivo: desestimacion?.motivo ?? c.cancelada_por?.motivo ?? null }
         : null,
-    devuelta: devolucion ? { texto: `Devuelta a negociación por ${quienYCuando(devolucion)}${devolucion.desde ? `, desde ${ETIQUETA_ETAPA[devolucion.desde]}` : ""}`, motivo: devolucion.motivo } : null,
+    devuelta: devolucion
+      ? {
+          texto: `Devuelta a negociación por ${devolucion.por_correo && devolucion.aprobador_nombre ? `SA, ${quienYCuandoPaso(devolucion)}` : quienYCuando(devolucion)}${devolucion.desde ? `, desde ${ETIQUETA_ETAPA[devolucion.desde]}` : ""}`,
+          motivo: devolucion.motivo,
+        }
+      : null,
     sinAprobacion,
   };
 }
@@ -236,8 +249,17 @@ export const ETIQUETA_ACCION_ETAPA: Record<AccionHistorialEtapa, string> = {
   migracion: "Etapa asignada al pasar a las etapas",
 };
 
-/** «Aprobada como JPA por J1», «Devuelta a negociación por S1: precio fuera de objetivo» (§4.2, historial). */
-export function textoCambioEtapa(x: Pick<EtapaCambioApi, "accion" | "usuario_nombre" | "motivo" | "en_sustitucion" | "sin_aprobacion" | "hacia">): string {
+/**
+ * «Aprobada como JPA por J1», «Devuelta a negociación por S1: precio fuera de objetivo» (§4.2, historial). 08h §12.6: una respuesta de SA por
+ * correo dice «Aprobó SA: Sofía Aranda (por correo) · registró: Jorge Paredes: {nota}» (o «Devolvió SA: …»).
+ */
+export function textoCambioEtapa(
+  x: Pick<EtapaCambioApi, "accion" | "usuario_nombre" | "motivo" | "en_sustitucion" | "sin_aprobacion" | "hacia"> & Partial<Pick<EtapaCambioApi, "por_correo" | "aprobador_nombre">>,
+): string {
+  if (x.por_correo && x.aprobador_nombre) {
+    const verbo = x.accion === "devolver" ? "Devolvió" : "Aprobó";
+    return `${verbo} SA: ${x.aprobador_nombre} (por correo) · registró: ${x.usuario_nombre}${x.motivo ? `: ${x.motivo}` : ""}`;
+  }
   const base = x.accion === "importar" ? (x.sin_aprobacion ? "Carga inicial sin aprobación" : `Importada en ${ETIQUETA_ETAPA[x.hacia]}`) : ETIQUETA_ACCION_ETAPA[x.accion];
   const sust = x.en_sustitucion ? " (en sustitución)" : "";
   const motivo = x.motivo ? `: ${x.motivo}` : "";
@@ -246,7 +268,18 @@ export function textoCambioEtapa(x: Pick<EtapaCambioApi, "accion" | "usuario_nom
 
 // ─── Botones del detalle (§4.2) ───
 
-export type BotonEtapa = "proponer" | "aprobar" | "aprobar_sustitucion" | "emitir_oc" | "devolver" | "desestimar" | "mover_llegada";
+export type BotonEtapa =
+  | "proponer"
+  | "aprobar"
+  | "aprobar_sustitucion"
+  | "emitir_oc"
+  | "devolver"
+  | "desestimar"
+  | "mover_llegada"
+  // 08h §12.6: el correo a SA y su respuesta anotada (gestores, en «Aprobación JPA», con algún SA externo).
+  | "enviar_sa_correo"
+  | "registrar_sa_aprobar"
+  | "registrar_sa_devolver";
 
 export type OpcionBotonEtapa = { boton: BotonEtapa; texto: string; variante: "primario" | "secundario" | "peligro" };
 
@@ -255,7 +288,7 @@ export type OpcionBotonEtapa = { boton: BotonEtapa; texto: string; variante: "pr
  * aprobador designado ve «Aprobar» y «Devolver», nunca «Desestimar» por serlo (decisión 292: eso ya viene en `puede.desestimar`).
  * «Emitir OC» reemplaza a «Confirmar compra»; `puede.confirmar` es su alias en la ventana de despliegue.
  */
-export function botonesEtapa(c: CompraEtapa & Pick<CompraApi, "puede" | "paso_pendiente">): OpcionBotonEtapa[] {
+export function botonesEtapa(c: CompraEtapa & Pick<CompraApi, "puede" | "paso_pendiente" | "correo_sa">): OpcionBotonEtapa[] {
   const p = c.puede;
   const etapa = etapaDeCompraApi(c);
   const paso = c.paso_pendiente ?? pasoPendiente(etapa);
@@ -263,6 +296,10 @@ export function botonesEtapa(c: CompraEtapa & Pick<CompraApi, "puede" | "paso_pe
   if (p.proponer) xs.push({ boton: "proponer", texto: "Enviar a aprobación", variante: "primario" });
   if (p.aprobar && (paso === "jpa" || paso === "sa")) xs.push({ boton: "aprobar", texto: paso === "jpa" ? "Aprobar como JPA" : "Aprobar como SA", variante: "primario" });
   if (p.aprobar_en_sustitucion && (paso === "jpa" || paso === "sa")) xs.push({ boton: "aprobar_sustitucion", texto: "Aprobar en sustitución…", variante: "secundario" });
+  // 08h §12.6: SA aprueba por correo. Registrar su OK es la acción principal; enviar (o reenviar) el correo y registrar su devolución, al lado.
+  if (p.registrar_sa_correo) xs.push({ boton: "registrar_sa_aprobar", texto: "Registrar aprobación de SA (por correo)…", variante: "primario" });
+  if (p.enviar_sa_correo) xs.push({ boton: "enviar_sa_correo", texto: textoBotonEnviarSa(c), variante: "secundario" });
+  if (p.registrar_sa_correo) xs.push({ boton: "registrar_sa_devolver", texto: "Registrar devolución de SA (por correo)…", variante: "secundario" });
   if (p.emitir_oc ?? (p.confirmar && etapa === "aprobacion_sa")) xs.push({ boton: "emitir_oc", texto: "Emitir OC", variante: "primario" });
   if (p.mover_llegada) xs.push({ boton: "mover_llegada", texto: "Mover llegada esperada…", variante: "secundario" });
   if (p.devolver) xs.push({ boton: "devolver", texto: "Devolver a negociación", variante: "secundario" });
@@ -287,11 +324,22 @@ export const nombreDeAprobador = (a: Pick<AprobadorApi, "nombre" | "email">): st
 
 const nombreAprobador = (a: AprobadorApi): string => `${nombreDeAprobador(a)}${a.activo ? "" : " (desactivado)"}`;
 
+const unirConY = (xs: readonly string[]): string | null => (xs.length === 0 ? null : xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(", ")} y ${xs[xs.length - 1]}`);
+
 /** «Ana Pérez y Luis Soto» (los aprobadores válidos de un paso); `null` si no hay ninguno activo. */
 export function textoAprobadores(xs: readonly AprobadorApi[]): string | null {
-  const activos = xs.filter((a) => a.activo).map(nombreAprobador);
-  if (activos.length === 0) return null;
-  return activos.length === 1 ? activos[0] : `${activos.slice(0, -1).join(", ")} y ${activos[activos.length - 1]}`;
+  return unirConY(xs.filter((a) => a.activo).map(nombreAprobador));
+}
+
+/**
+ * 08h §12.6: quién aprueba SA contando a los externos: «Sub SA», «Sofía Aranda, por correo» o «Sub SA; o Sofía Aranda, por correo». `null`
+ * si no hay nadie activo.
+ */
+export function textoAprobadoresSa(a: Pick<AprobadoresApi, "sa"> & Partial<Pick<AprobadoresApi, "externos_sa">>): string | null {
+  const usuarios = textoAprobadores(a.sa);
+  const externos = unirConY(externosElegibles(a.externos_sa).map((x) => x.nombre));
+  if (usuarios && externos) return `${usuarios}; o ${externos}, por correo`;
+  return usuarios ?? (externos ? `${externos}, por correo` : null);
 }
 
 /**
@@ -300,7 +348,8 @@ export function textoAprobadores(xs: readonly AprobadorApi[]): string | null {
  */
 export function notaEtapa(c: CompraEtapa & Pick<CompraApi, "puede" | "lineas">, aprobadores: AprobadoresApi | null): string | null {
   const etapa = etapaDeCompraApi(c);
-  const quienes = (paso: "jpa" | "sa") => (aprobadores ? (textoAprobadores(aprobadores[paso]) ?? "nadie designado: un administrador puede aprobar en sustitución") : null);
+  const quienes = (paso: "jpa" | "sa") =>
+    aprobadores ? ((paso === "sa" ? textoAprobadoresSa(aprobadores) : textoAprobadores(aprobadores.jpa)) ?? "nadie designado: un administrador puede aprobar en sustitución") : null;
   const congelada = " Mientras esté en aprobación, sus líneas y su cabecera no se editan: para cambiar algo, devuélvela a negociación (se pierden las aprobaciones). La OC, el viaje, el embarque, las fotos, la descripción y el modelo sí.";
   switch (etapa) {
     case "negociacion":
@@ -432,15 +481,28 @@ export function avisosAprobacion(r: ResumenAprobacionesApi | null | undefined): 
   if (r.mias.jpa > 0) xs.push({ texto: espera(r.mias.jpa, "JPA"), enlace: HREF_POR_APROBAR });
   if (r.mias.sa > 0) xs.push({ texto: espera(r.mias.sa, "SA"), enlace: HREF_POR_APROBAR });
   if (r.por_emitir > 0) xs.push({ texto: `${plural(r.por_emitir, "compra aprobada", "compras aprobadas")} por SA ${r.por_emitir === 1 ? "espera" : "esperan"} su OC`, enlace: HREF_POR_EMITIR });
+  // 08h §12.6: para gestores, las que esperan la respuesta de SA por correo (la API manda 0 al resto).
+  const porCorreo = textoSaPorCorreoInicio(r);
+  if (porCorreo) xs.push({ texto: porCorreo, enlace: HREF_SA_POR_CORREO });
   return xs;
 }
 
-/** «Nadie puede aprobar como SA: las compras se quedarán en Aprobación JPA» si un paso no tiene ningún aprobador activo (§4.3). */
-export function avisosSinAprobador(a: Pick<AprobadoresApi, "jpa" | "sa">): string[] {
+/**
+ * «Nadie puede aprobar como SA: las compras se quedarán en Aprobación JPA» si un paso no tiene ningún aprobador activo (§4.3). 08h §12.6: un
+ * SA externo cuenta (aprueba por correo): entonces no hay aviso de SA y en su lugar va `textoSaPorCorreo`.
+ */
+export function avisosSinAprobador(a: Pick<AprobadoresApi, "jpa" | "sa"> & Partial<Pick<AprobadoresApi, "externos_sa">>): string[] {
   const xs: string[] = [];
   if (!a.jpa.some((x) => x.activo)) xs.push("Nadie puede aprobar como JPA: las compras se quedarán en Propuesta (el administrador puede aprobar en sustitución).");
-  if (!a.sa.some((x) => x.activo)) xs.push("Nadie puede aprobar como SA: las compras se quedarán en Aprobación JPA (el administrador puede aprobar en sustitución).");
+  if (!a.sa.some((x) => x.activo) && externosElegibles(a.externos_sa).length === 0)
+    xs.push("Nadie puede aprobar como SA: las compras se quedarán en Aprobación JPA (el administrador puede aprobar en sustitución).");
   return xs;
+}
+
+/** «SA aprueba por correo: Sofía Aranda.» si hay algún SA externo activo; `null` si no. */
+export function textoSaPorCorreo(a: Partial<Pick<AprobadoresApi, "externos_sa">>): string | null {
+  const nombres = unirConY(externosElegibles(a.externos_sa).map((x) => x.nombre));
+  return nombres ? `SA aprueba por correo: ${nombres}. Al aprobar JPA, el correo a SA sale con copia al comprador y a quien aprobó JPA.` : null;
 }
 
 /** ¿Este perfil está designado en algún paso? (el chip «Por aprobar por mí» se ofrece a los aprobadores y al admin). */

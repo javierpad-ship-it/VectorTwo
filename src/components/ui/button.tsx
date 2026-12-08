@@ -23,6 +23,14 @@ const tamanos: Record<Tamano, string> = {
   md: "h-10 px-4 text-sm",
 };
 
+/**
+ * Las clases de un botón del kit, para un elemento que no es `<button>` pero se ve y se toca igual (p. ej. un enlace `mailto:` que tiene que
+ * ser `<a>` para que el navegador abra el programa de correo).
+ */
+export function clasesBoton({ variante = "primario", tamano = "md", className = "" }: { variante?: Variante; tamano?: Tamano; className?: string } = {}): string {
+  return `${base} ${variantes[variante]} ${tamanos[tamano]} ${className}`;
+}
+
 export function Button({
   variante = "primario",
   tamano = "md",
@@ -30,11 +38,5 @@ export function Button({
   type = "button",
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variante?: Variante; tamano?: Tamano }) {
-  return (
-    <button
-      type={type}
-      className={`${base} ${variantes[variante]} ${tamanos[tamano]} ${className}`}
-      {...props}
-    />
-  );
+  return <button type={type} className={clasesBoton({ variante, tamano, className })} {...props} />;
 }

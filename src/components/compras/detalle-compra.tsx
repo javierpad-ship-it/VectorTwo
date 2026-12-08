@@ -24,6 +24,7 @@ import { LineaDeTiempoCompra } from "./linea-tiempo-compra";
 import { LineaDePasos } from "./linea-pasos";
 import { AYUDA_SIN_APROBACION, botonesEtapa, notaEtapa, rotuloCompra, type BotonEtapa } from "./vista-etapas";
 import { textoOc } from "./vista-oc";
+import { textoCorreoSaDetalle } from "./vista-correo-sa";
 import { dinero, fechaHora, mesCorto, mesLargo, unidades } from "./formato";
 import {
   admiteAsignarAgrupador,
@@ -140,6 +141,8 @@ export function DetalleCompra({
   // 08h: los botones de etapa salen de `puede` (la API decide). «Emitir OC» reemplaza a «Confirmar compra» y sigue pidiendo rol de gestión.
   const botones = botonesEtapa(compra).filter((b) => (b.boton === "emitir_oc" ? puedeEscribir && onConfirmarCompra !== undefined : onEtapa !== undefined));
   const nota = notaEtapa(compra, aprobadores);
+  // 08h §12.6: «Correo a SA: enviado hace N días…», «último envío fallido» o «sin enviar» (solo en «Aprobación JPA» con algún SA externo).
+  const correoSa = textoCorreoSaDetalle(compra.correo_sa, hoy, compra.revision);
   return (
     <div className="space-y-5">
       <LineaDePasos compra={compra} />
@@ -217,6 +220,14 @@ export function DetalleCompra({
           </p>
         )}
         {nota && <p className="mt-4 rounded-md bg-neutro-suave px-3 py-2 text-sm text-tinta-suave">{nota}</p>}
+        {correoSa && (
+          <p
+            data-correo-sa=""
+            className={`mt-3 rounded-md px-3 py-2 text-sm ${correoSa.tono === "alerta" ? "bg-alerta-suave text-alerta" : correoSa.tono === "aviso" ? "border-l-4 border-l-aviso bg-aviso-suave text-tinta" : "bg-neutro-suave text-tinta-suave"}`}
+          >
+            {correoSa.texto}
+          </p>
+        )}
         {compra.justificacion_exceso && (
           <p className="mt-3 rounded-md bg-marca-suave px-3 py-2 text-sm text-marca-oscura">Justificación del exceso al confirmar: {compra.justificacion_exceso}</p>
         )}
