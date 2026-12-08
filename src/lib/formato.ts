@@ -4,7 +4,16 @@ export function formatearNumero(n: number): string {
   return n.toLocaleString("es-PE");
 }
 
+/** Lo que se muestra cuando el navegador no llega al servidor (sin conexión, corte, DNS). */
+export const MENSAJE_SIN_CONEXION = "No se pudo conectar con el servidor. Revisa tu conexión y vuelve a intentar.";
+
+/** ¿Es el error en inglés que lanza `fetch` cuando no hay red? (Chrome, Firefox y Safari lo escriben distinto.) */
+export function esFalloDeRed(e: unknown): boolean {
+  return e instanceof TypeError && /failed to fetch|networkerror|load failed|network request failed/i.test(e.message);
+}
+
 export function mensajeError(e: unknown): string {
+  if (esFalloDeRed(e)) return MENSAJE_SIN_CONEXION;
   return e instanceof Error ? e.message : "Error inesperado";
 }
 

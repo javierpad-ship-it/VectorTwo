@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import type { PerfilCliente } from "@/lib/auth/roles";
-import { puedeVerRuta } from "@/lib/nav";
+import { anchoDeRuta, puedeVerRuta } from "@/lib/nav";
 import { Sidebar } from "./sidebar";
 
 export function AppShell({ perfil, children }: { perfil: PerfilCliente; children: ReactNode }) {
@@ -38,8 +38,9 @@ export function AppShell({ perfil, children }: { perfil: PerfilCliente; children
           </button>
           <Image src="/marca/logo-horizontal.png" alt="Vector Two" width={1200} height={340} className="h-7 w-auto" />
         </header>
-        <main className="flex-1 px-4 py-6 lg:px-8">
-          <div className="mx-auto w-full max-w-6xl">{children}</div>
+        <main className="min-w-0 flex-1 px-4 py-6 lg:px-8">
+          {/* Informe de UX (A1): las pantallas de tablas (`ancho: "amplio"` en nav.ts) usan todo el ancho con tope de 1800 px; el resto, la columna de 1152 px. */}
+          <div className={`mx-auto w-full ${anchoDeRuta(pathname) === "amplio" ? "max-w-[1800px]" : "max-w-6xl"}`}>{children}</div>
         </main>
       </div>
     </div>

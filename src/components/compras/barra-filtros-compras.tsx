@@ -6,6 +6,7 @@ import { Field, Input, Select } from "@/components/ui/form";
 import { SelectMultiple } from "@/components/ui/select-multiple";
 import { ORIGENES_COMPRA } from "@/lib/compras/tipos";
 import { ETIQUETA_ORIGEN_COMPRA } from "@/lib/compras/tipos-api";
+import { useTextoDiferido } from "@/lib/use-texto-diferido";
 import { hayFiltrosCompras, normalizarEstados, opcionesEstadoCompra, PARAMETROS_COMPRAS_VACIOS, type ParametrosCompras } from "./vista-compras";
 import type { OpcionId } from "./vista-flujo";
 
@@ -14,7 +15,8 @@ import type { OpcionId } from "./vista-flujo";
  * estado (varios a la vez; las opciones salen del catálogo de estados de compra), origen, mes de entrega (desde y hasta), género, mundo y línea
  * (en cascada), marca y, desde la ficha 08b, embarque (el viaje lo filtra la barra del viaje activo). Todos viajan al servidor salvo el texto
  * y el estado cuando se eligen varios, que se aplican en el navegador. Controlado desde fuera: el panel guarda todo en la URL. «Quitar
- * filtros» los suelta todos y conserva el orden y las columnas visibles de la tabla.
+ * filtros» los suelta todos y conserva el orden y las columnas visibles de la tabla. «Buscar» espera a que se deje de teclear para reescribir la
+ * URL y filtrar (informe de UX, M10).
  */
 export function BarraFiltrosCompras({
   parametros,
@@ -37,6 +39,7 @@ export function BarraFiltrosCompras({
   onCambiar: (cambios: Partial<ParametrosCompras>) => void;
 }) {
   // Un mes «desde» posterior al «hasta» (o al revés) lo rechaza la API: se arrastra el otro extremo para que el rango siempre sea válido.
+  const [textoBuscado, buscar] = useTextoDiferido(parametros.q, (q) => onCambiar({ q }));
   const cambiarDesde = (v: string) => onCambiar({ desde: v || null, hasta: v && parametros.hasta && v > parametros.hasta ? v : parametros.hasta });
   const cambiarHasta = (v: string) => onCambiar({ hasta: v || null, desde: v && parametros.desde && v < parametros.desde ? v : parametros.desde });
   const opciones = (xs: readonly OpcionId[]) =>
@@ -61,7 +64,7 @@ export function BarraFiltrosCompras({
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
         <Field label="Buscar" className="col-span-2 md:col-span-1">
-          <Input value={parametros.q} onChange={(e) => onCambiar({ q: e.target.value })} placeholder="Compra, OC, referencia o proveedor" />
+          <Input type="search" value={textoBuscado} onChange={(e) => buscar(e.target.value)} placeholder="Compra, OC, referencia o proveedor" />
         </Field>
         <Field label="Proveedor">
           <Select value={parametros.proveedor ?? ""} onChange={(e) => onCambiar({ proveedor: e.target.value || null })}>

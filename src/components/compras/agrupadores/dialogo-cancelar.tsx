@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Field, Textarea } from "@/components/ui/form";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import type { CambiarEstado } from "@/lib/compras/agrupadores/esquemas";
 import { MAX_MOTIVO_ESTADO } from "@/lib/compras/agrupadores/tipos";
 import { useAccion } from "@/lib/compras/agrupadores/use-agrupadores";
@@ -17,7 +18,7 @@ const ADVERTENCIA: Record<"Viaje" | "Embarque" | "Paquete", string> = {
 
 /**
  * Cancelar un viaje, un embarque o un paquete (ficha 08b §0.3, R13): es **irreversible** y solo lo hacen admin y planner (la pantalla oculta
- * el botón al comprador y la API responde `403`). Pide el motivo y un `confirm` final. Los agrupadores nunca se borran: se cancelan.
+ * el botón al comprador y la API responde `403`). Pide el motivo y una confirmación final (`useConfirmar`, en rojo). Los agrupadores nunca se borran: se cancelan.
  */
 export function DialogoCancelarAgrupador({
   tipo,
@@ -38,6 +39,7 @@ export function DialogoCancelarAgrupador({
   onRecargar?: () => void | Promise<void>;
 }) {
   const accion = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const [motivo, setMotivo] = useState("");
   const [aviso, setAviso] = useState<string | null>(null);
 
@@ -46,7 +48,15 @@ export function DialogoCancelarAgrupador({
       setAviso("Escribe el motivo de la cancelación.");
       return;
     }
-    if (!confirm(`¿Cancelar el ${tipo.toLowerCase()} ${codigo}? Es irreversible.`)) return;
+    if (
+      !(await confirmar({
+        titulo: `Cancelar ${tipo.toLowerCase()} ${codigo}`,
+        mensaje: `¿Cancelar el ${tipo.toLowerCase()} ${codigo}? Es irreversible.`,
+        confirmar: `Cancelar ${tipo.toLowerCase()}`,
+        cancelar: "Volver",
+      }))
+    )
+      return;
     const r = await accion.ejecutar(() => llamar({ revision, accion: "cancelar", motivo: motivo.trim() }));
     if (!r.ok) {
       if (pideRelectura(r.error.codigo)) await onRecargar?.();
@@ -85,6 +95,7 @@ export function DialogoCancelarAgrupador({
           aria-required
         />
       </Field>
+      {dialogoConfirmar}
     </ModalFormulario>
   );
 }

@@ -125,8 +125,8 @@ describe("estructura de la pantalla /planificacion/marcas-barrer", () => {
 describe("menú y acceso por rol", () => {
   const link = NAV_SECTIONS.flatMap((s) => s.links).find((l) => l.href === "/planificacion/marcas-barrer");
 
-  it("«Marcas al barrer por GML» está en Planificación · Proyección en detalle (07j §4.8), sin pendiente", () => {
-    expect(link?.label).toBe("Marcas al barrer por GML");
+  it("«Marcas al barrer por línea» está en Planificación · Proyección en detalle (07j §4.8), sin pendiente", () => {
+    expect(link?.label).toBe("Marcas al barrer por línea");
     expect(link?.pendiente).toBeUndefined();
     expect(NAV_SECTIONS.find((s) => s.links.includes(link!))?.title).toBe("Planificación · Proyección en detalle");
   });

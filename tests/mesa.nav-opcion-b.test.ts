@@ -19,7 +19,7 @@ describe("menú de la opción B (07j §4.8)", () => {
   it("tres grupos en el orden de la ficha, cada uno con sus ítems y sus etiquetas de siempre", () => {
     const grupo = (t: string) => NAV_SECTIONS.find((s) => s.title === t)?.links.map((l) => l.label);
     expect(grupo(SECCION_DECIDIR)).toEqual(["Mesa de decisión anual", "Seguimiento mensual", "Aprobación de dirección"]);
-    expect(grupo(SECCION_PROYECCION)).toEqual(["Proyección de unidades", "Crecimiento por GM", "Marcas al barrer por GML"]);
+    expect(grupo(SECCION_PROYECCION)).toEqual(["Proyección de unidades", "Crecimiento por género y mundo", "Marcas al barrer por línea"]);
     expect(grupo(SECCION_DATOS)).toEqual(["Carga de venta y stock", "Curvas de estacionalidad"]);
   });
 
@@ -36,7 +36,7 @@ describe("menú de la opción B (07j §4.8)", () => {
     expect(links).toHaveLength(8);
     expect(new Set(links.map((l) => l.href))).toEqual(new Set(RUTAS_PLANIFICACION));
     expect(links.every((l) => !l.pendiente)).toBe(true);
-    expect(links.find((l) => l.label === "Crecimiento por GM")?.pestana).toBe("genero-mundo");
+    expect(links.find((l) => l.label === "Crecimiento por género y mundo")?.pestana).toBe("genero-mundo");
     expect(links.find((l) => l.label === "Curvas de estacionalidad")?.sinPestanas).toEqual(["genero-mundo"]);
   });
 
@@ -54,7 +54,7 @@ describe("menú de la opción B (07j §4.8)", () => {
   it("la página de curvas marca un solo ítem activo según la pestaña, aunque ahora vivan en grupos distintos", () => {
     const links = NAV_SECTIONS.flatMap((s) => s.links);
     const curvas = links.find((l) => l.label === "Curvas de estacionalidad")!;
-    const gm = links.find((l) => l.label === "Crecimiento por GM")!;
+    const gm = links.find((l) => l.label === "Crecimiento por género y mundo")!;
     expect(esActivo("/planificacion/curvas-estacionalidad", curvas, null)).toBe(true);
     expect(esActivo("/planificacion/curvas-estacionalidad", gm, null)).toBe(false);
     expect(esActivo("/planificacion/curvas-estacionalidad", curvas, "genero-mundo")).toBe(false);

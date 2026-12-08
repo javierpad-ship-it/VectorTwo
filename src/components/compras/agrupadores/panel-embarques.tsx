@@ -62,6 +62,10 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
     lista.setError(null);
     detalle.setError(null);
   };
+  const reintentar = () => {
+    limpiarErrores();
+    void recargarTodo();
+  };
   async function recargarTodo() {
     await Promise.all([lista.recargar(), detalle.recargar(), ctx.recargarBase()]);
   }
@@ -82,7 +86,11 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
         <Link href={ctx.href({ embarque: null })} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
           ← Volver a los embarques
         </Link>
-        {errorCarga && <Alert onCerrar={limpiarErrores}>{errorCarga}</Alert>}
+        {errorCarga && (
+          <Alert onCerrar={limpiarErrores} onReintentar={reintentar}>
+            {errorCarga}
+          </Alert>
+        )}
         {detalle.cargando && !detalle.datos && <p className="py-8 text-center text-sm text-tinta-suave">Cargando el embarque…</p>}
         {detalle.datos && (
           <DetalleEmbarque
@@ -135,7 +143,11 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
         </div>
       </div>
 
-      {errorCarga && <Alert onCerrar={limpiarErrores}>{errorCarga}</Alert>}
+      {errorCarga && (
+        <Alert onCerrar={limpiarErrores} onReintentar={reintentar}>
+          {errorCarga}
+        </Alert>
+      )}
       {accion.error && <Alert onCerrar={accion.limpiar}>{textoErrorAccion(accion.error)}</Alert>}
 
       <FiltrosEmbarques parametros={parametros} mio={mio} onCambiar={ctx.cambiar} meses={meses} conteos={lista.datos ? conteos : undefined} />

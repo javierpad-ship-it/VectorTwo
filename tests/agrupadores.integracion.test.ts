@@ -331,9 +331,11 @@ describe("T4: estructura de la integración", () => {
     expect(franja).not.toContain("puedeEscribir");
   });
 
-  it("quitar el viaje pide confirm y los errores de la API se muestran con Alert", () => {
+  it("quitar el viaje pide confirmación (diálogo del kit) y los errores de la API se muestran con Alert", () => {
     const d = sinComentarios(fuente("src/components/compras/dialogo-viaje-compra.tsx"));
-    expect(d).toMatch(/confirm\(`¿Quitar el viaje/);
+    expect(d).toMatch(/await confirmar\(\{ titulo: "Quitar el viaje", mensaje: `¿Quitar el viaje/);
+    expect(d).toContain("{dialogoConfirmar}");
+    expect(d).not.toMatch(/(?<![\w.])confirm\(/);
     expect(d).toContain("pideRelectura(");
     expect(d).toContain("error={aviso ?? (accion.error ? textoErrorAccion(accion.error) : null)}");
     expect(d).toContain("asignarComprasViaje(");

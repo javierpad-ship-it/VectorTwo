@@ -27,7 +27,7 @@ export function ComoExportar() {
         <div>
           <p className="font-medium">Antes de cargar la venta, en este orden</p>
           <ol className="mt-1 list-decimal space-y-1 pl-5 text-tinta-suave">
-            <li>Marcas con su agrupación y tratamiento especial (Agrupaciones y marcas → Importar).</li>
+            <li>Marcas con su agrupación y tratamiento especial (Marcas y agrupaciones → Importar).</li>
             <li>Tiendas (con el centro de distribución) y, desactivadas, las que no deben cargarse (la central y las oficinas).</li>
             <li>Combinaciones nuevas del árbol (descárgalas del reporte previo en formato árbol).</li>
             <li>Un mes de prueba y, después, el resto del histórico, un archivo por año.</li>

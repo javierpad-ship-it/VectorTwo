@@ -11,7 +11,8 @@ export type ChipMultipleItem = {
 /**
  * Selector múltiple en forma de chips (casillas con aspecto de píldora),
  * controlado desde fuera. Hermano de `Chips`, que es excluyente: aquí se
- * marcan varios a la vez, p. ej. los géneros de una agrupación.
+ * marcan varios a la vez, p. ej. los géneros de una agrupación. En el celular
+ * y en pantallas táctiles cada chip mide 44 px de alto (`tactil:`).
  */
 export function ChipsMultiples({
   items,
@@ -42,7 +43,7 @@ export function ChipsMultiples({
             disabled={disabled || c.disabled}
             title={c.title}
             onClick={() => onCambiar(marcado ? valor.filter((v) => v !== c.id) : [...valor, c.id])}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca disabled:cursor-not-allowed disabled:opacity-50 ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca disabled:cursor-not-allowed disabled:opacity-50 tactil:min-h-11 tactil:px-3.5 ${
               marcado
                 ? "border-marca bg-marca-suave text-marca-oscura"
                 : "border-borde bg-superficie text-tinta-suave hover:bg-neutro-suave hover:text-tinta"

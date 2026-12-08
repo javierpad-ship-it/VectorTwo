@@ -5,7 +5,7 @@ import { perfilActual } from "@/lib/auth/guard";
 import { COOKIE_VIAJE_ACTIVO, parsearViajeActivo } from "@/components/compras/agrupadores/vista-agrupadores";
 import { RegistroPanel } from "./registro-panel";
 
-export const metadata = { title: "Compras" };
+export const metadata = { title: "Registro de compras" };
 
 export default async function RegistroPage() {
   const r = await perfilActual();

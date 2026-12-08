@@ -1,3 +1,7 @@
+import { MENSAJE_SIN_CONEXION } from "./formato";
+
+export { MENSAJE_SIN_CONEXION };
+
 /**
  * Error de la API: el mensaje es el `error` de la respuesta, listo para mostrar.
  * Además guarda el `status` HTTP y el `codigo` de negocio (`{ error, codigo }`,
@@ -24,28 +28,70 @@ export function codigoDeError(e: unknown): string | null {
   return e instanceof ErrorApi ? e.codigo : null;
 }
 
+/** `codigo` del error cuando el navegador no llega al servidor (sin conexión, DNS, corte): `fetch` lanza un error en inglés. */
+export const CODIGO_SIN_CONEXION = "sin_conexion";
+
+/**
+ * Texto para una respuesta de error que no trae `{ error }` (p. ej. un tiempo de espera agotado del proxy o una página de error en HTML).
+ * Los errores de la API sí traen su mensaje en español y se muestran tal cual.
+ */
+export function mensajePorEstado(status: number): string {
+  if (status === 401) return "Tu sesión venció. Vuelve a entrar para continuar.";
+  if (status === 403) return "Tu rol no tiene permiso para hacer esto.";
+  if (status === 404) return "No se encontró lo que pediste. Puede que se haya borrado o movido.";
+  if (status === 408 || status === 504) return "El servidor tardó demasiado en responder. Vuelve a intentar en un momento.";
+  if (status === 413) return "El archivo o los datos enviados son demasiado grandes.";
+  if (status === 429) return "Demasiadas solicitudes seguidas. Espera un momento y vuelve a intentar.";
+  if (status >= 500) return "El servidor tuvo un problema y no pudo responder. Vuelve a intentar en un momento.";
+  return `La solicitud no se pudo completar (error ${status}).`;
+}
+
+const MENSAJES_POR_ESTADO = new Set([401, 403, 404, 408, 413, 429, 500].map(mensajePorEstado));
+
+/**
+ * ¿El mensaje es el genérico que pone este cliente porque la respuesta no traía `{ error }` (o el antiguo «Error 409»)? Quien tiene un texto
+ * propio para el `codigo` lo usa en su lugar.
+ */
+export function esMensajeSinTextoPropio(mensaje: string): boolean {
+  return /^Error \d+$/.test(mensaje) || MENSAJES_POR_ESTADO.has(mensaje) || /^La solicitud no se pudo completar \(error \d+\)\.$/.test(mensaje);
+}
+
+/** Un aborto pedido por quien llama (`AbortController`) no es un fallo de red: se deja pasar tal cual. */
+const esAborto = (e: unknown): boolean => typeof e === "object" && e !== null && "name" in e && ((e as { name?: unknown }).name === "AbortError" || (e as { name?: unknown }).name === "TimeoutError");
+
 /**
  * Envoltorio de fetch para hablar con /api desde el navegador. Toda respuesta
  * de la API es `{ data }` o `{ error }`; acá se desempaqueta y los errores se
- * lanzan como `ErrorApi` con el mensaje listo para mostrar.
+ * lanzan como `ErrorApi` con el mensaje listo para mostrar. Si no hay conexión,
+ * el error lleva `status` 0 y `codigo` `sin_conexion`; si el servidor responde
+ * sin mensaje, uno en español según el estado (`mensajePorEstado`).
  */
 async function llamar<T>(url: string, init?: RequestInit, esJson = true): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    // En un envío multipart NO se fija `Content-Type`: el navegador lo arma con el `boundary` de las partes.
-    headers: { ...(esJson ? { "Content-Type": "application/json" } : {}), ...(init?.headers ?? {}) },
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...init,
+      // En un envío multipart NO se fija `Content-Type`: el navegador lo arma con el `boundary` de las partes.
+      headers: { ...(esJson ? { "Content-Type": "application/json" } : {}), ...(init?.headers ?? {}) },
+      cache: "no-store",
+    });
+  } catch (e) {
+    if (esAborto(e)) throw e;
+    throw new ErrorApi(MENSAJE_SIN_CONEXION, 0, CODIGO_SIN_CONEXION);
+  }
 
   let cuerpo: { data?: T; error?: string; codigo?: string; [extra: string]: unknown } = {};
   try {
-    cuerpo = await res.json();
-  } catch {
-    // sin cuerpo
+    const leido: unknown = await res.json();
+    if (typeof leido === "object" && leido !== null) cuerpo = leido as typeof cuerpo;
+  } catch (e) {
+    // Sin cuerpo o no es JSON: el error, si lo hay, se describe por el estado.
+    if (esAborto(e)) throw e;
   }
 
   if (!res.ok) {
-    throw new ErrorApi(cuerpo.error ?? `Error ${res.status}`, res.status, cuerpo.codigo ?? null, cuerpo);
+    const mensaje = typeof cuerpo.error === "string" && cuerpo.error.trim() !== "" ? cuerpo.error : mensajePorEstado(res.status);
+    throw new ErrorApi(mensaje, res.status, typeof cuerpo.codigo === "string" ? cuerpo.codigo : null, cuerpo);
   }
   return cuerpo.data as T;
 }

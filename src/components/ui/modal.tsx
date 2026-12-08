@@ -58,6 +58,8 @@ export function Modal({
       aria-labelledby={idTitulo}
       aria-describedby={descripcion ? idDescripcion : undefined}
       onCancel={(e) => {
+        // React propaga `onCancel` por el árbol: el Esc de un diálogo apilado dentro de este (p. ej. el de `useConfirmar`) no lo cierra.
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         if (cerrable) onCerrar();
       }}
@@ -91,7 +93,7 @@ export function Modal({
             onClick={onCerrar}
             disabled={!cerrable}
             aria-label="Cerrar"
-            className="rounded-md px-2 text-lg font-bold leading-none text-tinta-suave hover:bg-neutro-suave hover:text-tinta disabled:cursor-not-allowed disabled:opacity-50"
+            className="-mr-1 inline-flex h-8 min-w-8 items-center justify-center rounded-md px-2 text-lg font-bold leading-none text-tinta-suave hover:bg-neutro-suave hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca disabled:cursor-not-allowed disabled:opacity-50 tactil:-my-1.5 tactil:h-11 tactil:min-w-11"
           >
             ×
           </button>

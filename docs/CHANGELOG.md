@@ -2,6 +2,61 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.26.2 · UX 1 — 2026-12-08
+
+**Primera tanda del informe de UX** (`docs/ux/informe-ux-2026-12-07.md`): los arreglos rápidos 1 a 14 salvo el 12, más el kit y la accesibilidad de la tanda 4 y las correcciones de QA. No cambia ninguna ruta, ninguna API ni la base de datos: es la misma app, más fácil de leer y de usar. **Sin migración.** Decisiones 357 a 362 de `DECISIONES.md`.
+
+**Ancho de la pantalla.** Flujo mensual, Registro de compras, Viajes y embarques, Proyección, Mesa, Seguimiento y Aprobación de dirección usan ahora todo el ancho, con tope de 1800 px; las tablas ya no se cortan en un monitor de oficina. Las demás pantallas (formularios y lectura) siguen en la columna de 1152 px. Lo decide cada entrada del menú y lo heredan sus subrutas (hallazgo A1).
+
+**Colores del Flujo.**
+- **El IMI tiene una sola regla en todo Compras: rojo y ▼ por debajo del mínimo, azul y ▲ por encima del máximo, sin color dentro del rango.** Antes era rojo en los dos casos. La flecha sirve a quien no distingue colores, y el lector de pantalla dice «bajo el mínimo» o «sobre el máximo». Vale en la lista del flujo, los totales por grupo, las matrices y el resumen del subflujo (A5).
+- **El color queda para lo excepcional.** El saldo por comprar y el exceso van en tinta normal, con un punto rojo o azul al inicio del renglón. Siguen en rojo el stock negativo, las entregas vencidas y lo que no está registrado (A4).
+- **«Señal» es una franja de color por mes**, primera en la matriz, con trama en quiebre y una sola leyenda arriba de la tabla («Señal del mes: falta · quiebre · exceso · sin color: al día»). La palabra repetida mes a mes desaparece de la vista y queda para el lector de pantalla.
+
+**Menú sin siglas.** Ninguna ruta cambia; la sigla queda en el globo de ayuda de la entrada. Los títulos de página y las referencias en el texto (también en Inicio) usan el nombre nuevo (A6).
+
+| Antes | Ahora |
+|---|---|
+| Compras (dentro de la sección Compras) | Registro de compras |
+| Crecimiento por GM | Crecimiento por género y mundo |
+| Marcas al barrer por GML | Marcas al barrer por línea |
+| Agrupaciones y marcas | Marcas y agrupaciones |
+| Reporte agrupación GMLE | Revisión de estacionalidad por línea |
+
+**Orden y búsqueda que no se pierden.** El orden de la lista del flujo y lo buscado viajan en la dirección (`?orden=`, `?dir=`, `?q=`): volver del detalle de una fila o recargar los conserva, y «Mostrar más» no se reinicia al abrir una fila. La búsqueda del Flujo y la de Compras esperan 250 ms sin teclear antes de buscar, y no borran lo escrito cuando la dirección se actualiza (M6). Los «Totales por género, mundo y línea» se ordenan por cualquier columna con la columna Grupo fija, y la columna Fila de la lista del flujo queda fija al desplazar (M3).
+
+**Unidades en los encabezados.** Un segundo renglón gris dice en qué se mide cada columna: «Saldo por comprar · u · próx. N meses», «IMI · meses», «En falta / En exceso · filas» y «u» en el resto. En la matriz, «Ingresos» va corto con la aclaración en la ayuda, «IMI en meses» y la unidad bajo «Magnitud» (M5).
+
+**Mensajes de red y «Reintentar».** Sin conexión, la app dice «No se pudo conectar…» en español en vez del «Failed to fetch» del navegador, y los errores sin texto propio se explican por su causa (la sesión venció, tu rol no puede, el archivo es muy grande, el servidor tardó). Los errores de carga de Flujo, Registro de compras, Huecos y Viajes y embarques traen un botón «Reintentar»; en Nueva compra también vuelve a pedir los catálogos, que antes se quedaban en «Cargando…» (M8).
+
+**«Mostrar más» en el Registro de compras**, de 60 en 60. Un filtro, el orden o el viaje activo vuelven a la primera tanda; abrir una compra y volver, no (M10).
+
+**Contraste AA con el azul de marca más oscuro.** El azul de marca pasa a `#0069c2` (botones primarios y chips activos: el blanco encima sube de 3,4 a 5,5 a 1), el azul oscuro a `#00539b`, el verde de éxito a `#157a41` y el naranja de alerta a `#b93c0a`; todos llegan a 4,5 a 1, lo mínimo recomendado para texto normal. El texto de ejemplo de los campos ya no es translúcido y el anillo de foco se ve más (M12). En la tarjeta de hueco, los datos pasan de 11 a 12 px y los rótulos y el sello de 10 a 11 px (B1, parcial).
+
+**Confirmaciones propias de la app en Compras, Viajes y embarques, Proveedores y Usuarios.** Ya no aparece la ventana gris del navegador: el diálogo de la app pone en rojo lo irreversible y respeta los saltos de línea. Cubre nueva compra, OC, importar compras, viaje de una compra, parámetros del flujo, cancelar compra, quitar ingreso, cancelar viaje, embarque o paquete, cerrar y reabrir viaje, quitar compras del viaje, quitar validación, movimientos, importar agrupadores, proveedor (desactivar, eliminar, recargar ficha) y usuarios (A7, parcial).
+
+**Cambiar la contraseña de un usuario** («Clave» en Usuarios) abre un diálogo con dos campos ocultos y el mismo mínimo que la API, en vez de la ventana del navegador que la dejaba a la vista.
+
+**Táctil: 44 px.** En el celular (menos de 768 px) y en pantallas de puntero grueso, botones, chips, pestañas, campos, enlaces del menú, la × de los avisos y la de los diálogos llegan a 44 px de alto; las casillas tienen un área de toque de 44 px sin cambiar su dibujo. En escritorio con ratón nada cambia de tamaño (M11, parcial).
+
+**Accesibilidad.** El menú se anuncia como «Menú principal» y marca la página activa; Esc cierra el menú del celular, y cerrado ya no recibe el foco del teclado. Las tablas declaran sus encabezados de columna. Los avisos solo se anuncian como urgentes si son errores. El foco se ve en la × de los avisos, en el orden de las tablas, en las pestañas y en el menú (B4, parcial).
+
+**Por dentro.** Gancho `useConfirmar()` (`src/components/ui/use-confirmar.tsx`, con la lógica pura en `confirmador.ts`); regla única del IMI `tonoImi` y `CifraImi` en `src/components/compras/formato.ts`; `ancho: "amplio"` y `ayuda` en las entradas de `src/lib/nav.ts`, con `anchoDeRuta()`; `unidad` en las columnas de `DataTable`; `onReintentar` en `Alert`; variante CSS `tactil:` en `globals.css`; `useTextoDiferido` (`src/lib/use-texto-diferido.ts`); `api-client` lanza `ErrorApi` con código `sin_conexion` y traduce por estado.
+
+**Revisión.** QA: cuatro hallazgos corregidos en el commit `93cdaef` («Reintentar» en Nueva compra, confirmación propia de «Quitar ingreso», errores traducidos por código cuando el mensaje es el genérico, y la búsqueda con espera, que ya no reescribe un texto viejo tras «Quitar filtros» o «Atrás»).
+
+**Lo que queda.**
+- **63 `confirm()` nativos** en Planificación, Maestros y Administración (Proyección, Venta y stock, Marcas, Curvas, Tiendas y otros). Se cambian con `useConfirmar()`, una línea por sitio.
+- **El botón ☰ del celular** (`app-shell.tsx`) sigue en unos 30 px: no entró en los 44 px del kit.
+- **Flechas del teclado** en `Tabs` y `SelectMultiple`: sin cambios.
+- **Orden y búsqueda del Flujo se pierden al pasar a la pestaña Conciliación.** Aceptado: es otra lista, con otras columnas.
+- **Las paletas de los gráficos** (Curvas, Proyección, Dirección) no cambiaron con el azul nuevo.
+- El arreglo rápido 12 (mismo orden de «Mis… / Todos» y un solo «Quitar filtros») queda para la tanda 3 con la barra de filtros única; el hueco → compra (A2) tiene su ficha, `docs/modulos/08i-hueco-a-compra.md`.
+
+**Despliegue.** Sin migración ni variables nuevas.
+
+**Pruebas.** 9 898 pruebas en verde y 2 omitidas, en 447 archivos. Archivos nuevos `tests/ux.tanda1.test.ts` (tono del IMI, ancho por ruta, menú, orden y texto en la URL, orden de los totales, unidades, mensajes de red, Reintentar y búsqueda con espera) y `tests/ui.kit-ux.test.ts` (contraste, variante táctil, accesibilidad del kit y que Compras, Viajes y embarques, Proveedores y Usuarios no usen `confirm()`). El hito es la sección AG de `docs/pruebas/cowork-checklist.md`.
+
 ## 0.26.1 · M8 h1 — 2026-12-07
 
 **Llegadas del Flujo: qué compras llegan, cuándo y en qué estado, debajo de los totales de Compras › Flujo.** Es la tanda T3b de la ficha `docs/modulos/08h-etapas-de-compra.md` (§2.10 y §4.5), adelantada antes que las etapas de compra. Como las etapas todavía no existen, «posible» quiere decir hoy **compra en borrador**; cuando lleguen las etapas, serán las compras antes de la OC. Responde al pedido de Javier de ver «el detalle del GML» debajo de los totales. Decisiones 296 y 297 (vigentes en esta forma) y 329 a 333 (ajustes al construir) de `DECISIONES.md`. **Sin migración.**

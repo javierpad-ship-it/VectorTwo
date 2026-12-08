@@ -37,6 +37,7 @@ import {
 } from "../src/components/compras/agrupadores/vista-importar-agrupadores";
 import { hojaAgrupadores, hojaAsignaciones, hojaEmbarques, hojaPaquetes, hojaViajes } from "../src/components/compras/agrupadores/hojas-agrupadores";
 import { pideRelectura, textoErrorAccion } from "../src/components/compras/agrupadores/vista-errores";
+import { mensajePorEstado } from "../src/lib/api-client";
 import {
   archivoAgrupadores19b,
   embarqueApi261101,
@@ -262,6 +263,14 @@ describe("errores de la API", () => {
     expect(textoErrorAccion({ mensaje: "Ya existe uno con ese código.", codigo: "codigo_duplicado" })).toBe("Ya existe uno con ese código.");
     expect(textoErrorAccion({ mensaje: "Error 409", codigo: "local_con_viaje" })).toBe("Un embarque local no lleva viaje.");
     expect(textoErrorAccion({ mensaje: "Error 500", codigo: null })).toBe("Error 500");
+  });
+
+  it("api-client ya no genera «Error 409»: su mensaje genérico por estado también cede al texto del código", () => {
+    expect(textoErrorAccion({ mensaje: mensajePorEstado(409), codigo: "local_con_viaje" })).toBe("Un embarque local no lleva viaje.");
+    expect(textoErrorAccion({ mensaje: mensajePorEstado(403), codigo: "local_con_viaje" })).toBe("Un embarque local no lleva viaje.");
+    expect(textoErrorAccion({ mensaje: mensajePorEstado(504), codigo: null })).toBe(mensajePorEstado(504));
+    // Un mensaje propio del servidor no se pisa aunque el código tenga texto.
+    expect(textoErrorAccion({ mensaje: "El embarque local no admite viaje (EMB-7).", codigo: "local_con_viaje" })).toBe("El embarque local no admite viaje (EMB-7).");
   });
 
   it("agrupador_cambio, compra_cambio y plan_cambio piden releer antes de reintentar", () => {

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import type { Rol } from "@/lib/auth/roles";
 import type { AsignableApi, AvisoDetalleApi, EntregaSinEmbarqueApi, OpcionesAgrupadoresApi, ViajeApi, ViajeDetalleApi } from "@/lib/compras/agrupadores/tipos-api";
 import { ETIQUETA_AVISO_AGRUPADOR } from "@/lib/compras/agrupadores/tipos-api";
@@ -76,6 +77,7 @@ export function DetalleViaje({
 }) {
   const { viaje, compras, embarques } = detalle;
   const accion = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const [dialogo, setDialogo] = useState<Dialogo>(null);
   const [marcadasCompras, setMarcadasCompras] = useState<ReadonlySet<string>>(new Set());
   const [marcadasEntregas, setMarcadasEntregas] = useState<ReadonlySet<string>>(new Set());
@@ -103,7 +105,8 @@ export function DetalleViaje({
 
   async function cambiarEstado(accionEstado: "cerrar" | "reabrir") {
     const texto = accionEstado === "cerrar" ? `¿Cerrar el viaje ${viaje.codigo}? Sigue aceptando compras y embarques, pero deja de ser el viaje activo por defecto y pasa al final de los selectores.` : `¿Reabrir el viaje ${viaje.codigo}?`;
-    if (!confirm(texto)) return;
+    const cerrar = accionEstado === "cerrar";
+    if (!(await confirmar({ titulo: `${cerrar ? "Cerrar" : "Reabrir"} el viaje ${viaje.codigo}`, mensaje: texto, confirmar: cerrar ? "Cerrar viaje" : "Reabrir viaje", peligro: false }))) return;
     onMensaje(null);
     const r = await accion.ejecutar(() => cambiarEstadoViaje(viaje.id, { revision: viaje.revision, accion: accionEstado }));
     if (!r.ok) {
@@ -312,6 +315,7 @@ export function DetalleViaje({
           onCancelado={() => tras(`Viaje ${viaje.codigo} cancelado.`)}
         />
       )}
+      {dialogoConfirmar}
     </div>
   );
 }

@@ -45,7 +45,7 @@ export function MarcasNuevas({
   onAgrupacionPorMarca: (cambiar: (actual: AgrupacionesPorMarca) => AgrupacionesPorMarca) => void;
 }) {
   if (marcas.length === 0) {
-    return <p className="text-sm text-tinta-suave">Todas las marcas del archivo ya existen en Agrupaciones y marcas.</p>;
+    return <p className="text-sm text-tinta-suave">Todas las marcas del archivo ya existen en Marcas y agrupaciones.</p>;
   }
   const elegida = agrupaciones.find((a) => a.id === agrupacionId);
   const opcionPorDefecto = `Por defecto (${elegida?.nombre ?? "sin elegir"})`;
@@ -118,7 +118,7 @@ export function MarcasNuevas({
         <strong>{plural(marcas.length, "marca nueva", "marcas nuevas")}:</strong> cada una quedará en la agrupación que indica su fila
         {reparto.length > 0 && <> ({reparto.map((r) => `${formatearNumero(r.marcas)} en ${r.agrupacion}`).join(", ")})</>} hasta que las muevas desde{" "}
         <Link href="/maestros/marcas" className="underline underline-offset-2">
-          Agrupaciones y marcas
+          Marcas y agrupaciones
         </Link>
         {comodines.length > 0 && <> (VARIOS, OTROS y SIN MARCA van siempre a {AGRUPACION_COMODINES})</>}. Si ya tienes la lista con su agrupación, cárgala primero con el importador de marcas
         y vuelve a leer: así nacen en su nivel. No se crea nada hasta que confirmes la carga.

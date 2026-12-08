@@ -1,5 +1,21 @@
 # Informe de UX de Vector2 · 2026-12-07
 
+> **Estado (0.26.2 · UX 1, 2026-12-08).** La tanda 1 y el kit de la tanda 4 están construidos (detalle en `docs/CHANGELOG.md`, entrada 0.26.2; decisiones 357 a 362). El resto del informe se conserva tal como se escribió el 2026-12-07: los números de línea citados son de entonces.
+>
+> **Resueltos:**
+> - **A1** ancho completo en las siete pantallas de tabla (`ancho: "amplio"` por entrada del menú).
+> - **A3** llegadas del Flujo con marca, proveedor, fecha y embarque, en `0.26.1 · M8 h1`.
+> - **A4, parcial (la versión S):** saldo y exceso en tinta normal con un punto de color en el renglón, «Señal» como franja por mes con leyenda única. Falta resaltar solo las celdas que crucen un umbral.
+> - **A5** regla única del IMI: rojo y ▼ bajo el mínimo, azul y ▲ sobre el máximo.
+> - **A6, solo el renombre:** cinco entradas sin siglas, con la sigla en la ayuda. Falta plegar secciones, reordenar Planificación y Maestros, y sacar «Migración del prototipo» del menú.
+> - **A7, parcial:** `useConfirmar()` en Compras, Viajes y embarques, Proveedores y Usuarios, y la contraseña en un diálogo propio. Quedan 63 `confirm()` en Planificación, Maestros y Administración.
+> - **M3, parcial:** Totales por grupo ordenables con la columna Grupo fija y la columna Fila del flujo fija. Falta Proyección (matriz y tabla de filas).
+> - **M5** unidades en los encabezados. **M6** orden y búsqueda del flujo en la URL (se pierden al pasar a Conciliación; aceptado). **M8** mensajes de red en español y «Reintentar». **M10** «Mostrar más» en Compras y búsqueda con espera (la caché de catálogos queda pendiente). **M11** 44 px en el kit táctil (falta el botón ☰ del celular, la columna fija de 120 px y las tarjetas de Compras en el celular). **M12** contraste AA con el azul de marca `#0069c2`.
+> - **B1, parcial:** 12 px en los datos de la tarjeta de hueco y 11 px en sus rótulos y el sello; el resto de la app sigue igual.
+> - **B4, parcial:** `aria-current`, nombre del menú, `scope="col"`, `role` de `Alert` y foco visible. Faltan las flechas del teclado en `Tabs` y `SelectMultiple`.
+>
+> **Pendientes:** A2 (hueco → compra, con ficha `docs/modulos/08i-hueco-a-compra.md`), A8 y el arreglo rápido 12, M1, M2, M4, M7, M9, B2, B3, B5 y B6, más las partes que faltan de los parciales de arriba.
+
 Para: Javier. Versión revisada: `0.25.1 · M8` (`src/lib/version.ts:6`).
 
 **Cómo se hizo.** Revisión del código (pantallas, kit de UI, menú, fichas) y de las cuatro capturas que mandaste. No se levantó la app ni se entró con sesión: lo que no se pudo comprobar está al final. No se tocó ningún archivo fuera de este informe. El informe no copia cifras de las capturas (son datos reales).

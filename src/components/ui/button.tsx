@@ -3,8 +3,13 @@ import type { ButtonHTMLAttributes } from "react";
 type Variante = "primario" | "secundario" | "peligro" | "fantasma";
 type Tamano = "sm" | "md";
 
+/**
+ * `tactil:min-h-11 tactil:min-w-11`: en el celular y en pantallas táctiles el botón mide al menos 44 px (objetivo de toque, informe UX · M11);
+ * con ratón en escritorio se queda en su alto (`sm` 32 px, `md` 40 px). Es `min-h`, no `h`: también sube los botones a los que quien los usa les
+ * pone un alto menor.
+ */
 const base =
-  "inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
+  "inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11 tactil:min-w-11";
 
 const variantes: Record<Variante, string> = {
   primario: "bg-marca text-white hover:bg-marca-oscura",

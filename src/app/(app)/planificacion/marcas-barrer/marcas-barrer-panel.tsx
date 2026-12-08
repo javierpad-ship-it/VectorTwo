@@ -42,7 +42,7 @@ export function MarcasBarrerPanel() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">Marcas al barrer por GML</h1>
+        <h1 className="text-2xl font-semibold">Marcas al barrer por línea</h1>
         <p className="mt-1 text-sm text-tinta-suave">
           Las marcas al barrer se compran por marca, no por GML. Aquí ves cuánto pesa cada una en cada GML, qué tan estable ha sido su mezcla de un año a otro y apruebas
           el reparto con el que se repartirá una compra de la marca entre los GML. El sistema calcula y propone; el reparto lo aprueba una persona y queda versionado con quién y cuándo.

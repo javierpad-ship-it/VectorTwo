@@ -5,13 +5,14 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { cancelarSchema } from "@/lib/compras/esquemas";
 import type { CompraApi } from "@/lib/compras/tipos-api";
 import { cancelarCompra, useAccion } from "@/lib/compras/use-compras";
 import { textoConfirmarCancelar } from "./vista-compras";
 
 /**
- * Cancelar una compra (ficha 08 §0.11; solo admin y planner). Pide el motivo (1 a 200 caracteres) y un `confirm` que dice qué va a pasar:
+ * Cancelar una compra (ficha 08 §0.11; solo admin y planner). Pide el motivo (1 a 200 caracteres) y una confirmación (`useConfirmar`) que dice qué va a pasar:
  * sin ingresos la compra queda cancelada y deja de contar; con ingresos se cierra el saldo y la compra queda como recibida parcialmente
  * (sus ingresos siguen valiendo). Todo queda en el historial con el motivo.
  */
@@ -19,13 +20,14 @@ export function DialogoCancelar({ compra, onCancelada, onRecargar, onCerrar }: {
   const [motivo, setMotivo] = useState("");
   const [intento, setIntento] = useState(false);
   const accion = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const validacion = cancelarSchema.safeParse({ motivo, revision: compra.revision });
   const error = validacion.success ? null : (validacion.error.issues[0]?.message ?? "Revisa el motivo.");
 
   async function cancelar() {
     setIntento(true);
     if (!validacion.success) return;
-    if (!confirm(textoConfirmarCancelar(compra))) return;
+    if (!(await confirmar({ titulo: `Cancelar ${compra.numero}`, mensaje: textoConfirmarCancelar(compra), confirmar: "Cancelar compra", cancelar: "Volver" }))) return;
     const r = await accion.ejecutar(() => cancelarCompra(compra.id, { motivo: validacion.data.motivo, revision: compra.revision }));
     if (r.ok) onCancelada(r.valor);
   }
@@ -74,6 +76,7 @@ export function DialogoCancelar({ compra, onCancelada, onRecargar, onCerrar }: {
           </Alert>
         )}
       </div>
+      {dialogoConfirmar}
     </Modal>
   );
 }

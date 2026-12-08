@@ -406,6 +406,6 @@ describe("Llegadas: humo de render", () => {
     const cols = columnasTotales(flujo.datos.periodos);
     expect(filasMatrizTotales(flujo.totales, cols, { imiMin: 4, imiMax: 8 }).map((f) => f.clave)).not.toContain("posibles");
     const conPosibles = { ...flujo.totales, posibles: flujo.datos.periodos.map((_, i) => (i === 2 ? 50 : 0)) };
-    expect(filasMatrizTotales(conPosibles, cols, { imiMin: 4, imiMax: 8 }).map((f) => f.clave)).toEqual(["demanda", "ingresos", "posibles", "stock", "imi", "saldo", "exceso", "senal"]);
+    expect(filasMatrizTotales(conPosibles, cols, { imiMin: 4, imiMax: 8 }).map((f) => f.clave)).toEqual(["senal", "demanda", "ingresos", "posibles", "stock", "imi", "saldo", "exceso"]);
   });
 });
