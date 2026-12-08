@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Switch } from "@/components/ui/switch";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { parametrosFlujoSchema } from "@/lib/flujo/esquemas";
 import type { ParametrosFlujoApi, ParametrosFlujoCuerpo } from "@/lib/flujo/tipos-api";
 import { guardarParametros, useAccion } from "@/lib/flujo/use-flujo";
@@ -89,6 +90,7 @@ function SelectorMes({ etiqueta, valor, onChange }: { etiqueta: string; valor: s
 export function DialogoParametros({ parametros, onGuardado, onCerrar }: { parametros: ParametrosFlujoApi; onGuardado: (p: ParametrosFlujoApi) => void; onCerrar: () => void }) {
   const [v, setV] = useState<Valores>(() => valoresDeParametros(parametros));
   const accion = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const [intento, setIntento] = useState(false);
   const campo = <K extends keyof Valores>(k: K) => (valor: Valores[K]) => setV((x) => ({ ...x, [k]: valor }));
   const error = errorDeValores(v);
@@ -101,7 +103,16 @@ export function DialogoParametros({ parametros, onGuardado, onCerrar }: { parame
   async function guardar() {
     setIntento(true);
     if (error) return;
-    if (cambioTemporadas && !confirm("Cambiar las fechas de temporada deja obsoletos los repartos de las marcas al barrer: habrá que aprobar una versión nueva en Marcas al barrer. Los lotes ya registrados conservan su reparto hasta que se aplique. ¿Guardar?")) return;
+    if (
+      cambioTemporadas &&
+      !(await confirmar({
+        titulo: "Cambiar las fechas de temporada",
+        mensaje: "Cambiar las fechas de temporada deja obsoletos los repartos de las marcas al barrer: habrá que aprobar una versión nueva en Marcas al barrer. Los lotes ya registrados conservan su reparto hasta que se aplique. ¿Guardar?",
+        confirmar: "Guardar",
+        peligro: false,
+      }))
+    )
+      return;
     const r = await accion.ejecutar(() => guardarParametros(cuerpoDeValores(v)));
     if (r.ok) onGuardado(r.valor);
   }
@@ -169,6 +180,7 @@ export function DialogoParametros({ parametros, onGuardado, onCerrar }: { parame
           </p>
         )}
       </div>
+      {dialogoConfirmar}
     </Modal>
   );
 }

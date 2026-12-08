@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Chips, type ChipItem } from "@/components/ui/chips";
 import { Field, Input } from "@/components/ui/form";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { ESTADOS_VIAJE } from "@/lib/compras/agrupadores/tipos";
 import { ETIQUETA_ESTADO_VIAJE, type ViajeApi } from "@/lib/compras/agrupadores/tipos-api";
 import { cambiarEstadoViaje, useAccion, useViaje } from "@/lib/compras/agrupadores/use-agrupadores";
@@ -28,6 +29,7 @@ export function PanelViajes({ ctx }: { ctx: ContextoAgrupadores }) {
   const { parametros, rol, perfilId } = ctx;
   const detalle = useViaje(parametros.viaje);
   const accion = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const [creando, setCreando] = useState(false);
   const [cancelando, setCancelando] = useState<ViajeApi | null>(null);
   const [exportando, setExportando] = useState(false);
@@ -45,7 +47,8 @@ export function PanelViajes({ ctx }: { ctx: ContextoAgrupadores }) {
 
   async function cambiarEstado(v: ViajeApi, que: "cerrar" | "reabrir") {
     const texto = que === "cerrar" ? `¿Cerrar el viaje ${v.codigo}? Sigue aceptando compras y embarques, pero deja de ser el viaje activo por defecto y pasa al final de los selectores.` : `¿Reabrir el viaje ${v.codigo}?`;
-    if (!confirm(texto)) return;
+    const cerrar = que === "cerrar";
+    if (!(await confirmar({ titulo: `${cerrar ? "Cerrar" : "Reabrir"} el viaje ${v.codigo}`, mensaje: texto, confirmar: cerrar ? "Cerrar viaje" : "Reabrir viaje", peligro: false }))) return;
     ctx.setMensaje(null);
     const r = await accion.ejecutar(() => cambiarEstadoViaje(v.id, { revision: v.revision, accion: que }));
     if (!r.ok) {
@@ -182,6 +185,7 @@ export function PanelViajes({ ctx }: { ctx: ContextoAgrupadores }) {
           }}
         />
       )}
+      {dialogoConfirmar}
     </div>
   );
 }

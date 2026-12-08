@@ -6,6 +6,7 @@ import { Modal } from "./modal";
 /**
  * Confirmación propia del kit para acciones destructivas, en lugar del `confirm()` nativo (que en el celular se ve como una ventana del
  * navegador, sin el estilo de la app y sin forma de poner el botón en rojo). Se monta cuando hay algo que confirmar y se desmonta al cerrar.
+ * Para usarlo como un `confirm()` de una línea (con promesa), ver `useConfirmar()` en `use-confirmar.tsx`. El mensaje respeta los saltos de línea.
  * Mientras `ocupado`, no se puede cerrar ni volver a confirmar. El foco inicial lo pone `Modal` en la ✕ (que cancela): confirmar exige un toque a propósito.
  */
 export function DialogoConfirmar({
@@ -45,7 +46,7 @@ export function DialogoConfirmar({
         </>
       }
     >
-      <p className="text-sm text-tinta">{mensaje}</p>
+      <p className="whitespace-pre-line text-sm text-tinta">{mensaje}</p>
     </Modal>
   );
 }

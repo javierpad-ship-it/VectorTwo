@@ -235,6 +235,7 @@ export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = t
           <ReporteImportacionCompras titulo="4. Resultado" reporte={final} nombreArchivo={archivo.nombre} />
         </>
       )}
+      {imp.dialogoConfirmar}
     </div>
   );
 }

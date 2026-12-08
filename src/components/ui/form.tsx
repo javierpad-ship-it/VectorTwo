@@ -1,7 +1,12 @@
 import { Children, cloneElement, isValidElement, useId, type InputHTMLAttributes, type ReactElement, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 
+/**
+ * Forma y color comunes de `Input`, `Select` y `Textarea`. `tactil:min-h-11`: en el celular y en pantallas táctiles el control mide al menos
+ * 44 px (objetivo de toque, informe UX · M11); con ratón en escritorio conserva su alto. `placeholder` sin opacidad y anillo de foco al 40 %
+ * (contraste, M12 y B4).
+ */
 const COLOR_Y_FORMA =
-  "rounded-md border border-borde bg-superficie px-3 text-sm text-tinta placeholder:text-tinta-suave/70 focus:border-marca focus:outline-none focus:ring-2 focus:ring-marca/20 disabled:bg-neutro-suave";
+  "rounded-md border border-borde bg-superficie px-3 text-sm text-tinta placeholder:text-tinta-suave focus:border-marca focus:outline-none focus:ring-2 focus:ring-marca/40 disabled:bg-neutro-suave tactil:min-h-11";
 
 /** Una clase de ancho (`w-44`, `w-[4.75rem]`, `w-auto!`) o de alto (`h-8`, `h-9!`), con variantes (`md:w-1/2`) permitidas. */
 const TRAE_ANCHO = /(^|\s)(?:[\w-]+:)*!?w-/;

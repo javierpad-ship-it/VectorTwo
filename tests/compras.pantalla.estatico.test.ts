@@ -140,10 +140,12 @@ describe("datos, kit de UI y errores", () => {
     }
   });
 
-  it("lo destructivo pide confirm: quitar un ingreso, cancelar y aplicar la importación", () => {
+  it("lo destructivo pide confirm: quitar un ingreso, cancelar y aplicar la importación (estos dos, con el diálogo del kit)", () => {
     expect(fuente("src/app/(app)/compras/registro/registro-panel.tsx")).toMatch(/confirm\(textoConfirmarQuitar\(/);
-    expect(fuente("src/components/compras/dialogo-cancelar.tsx")).toMatch(/confirm\(textoConfirmarCancelar\(/);
-    expect(fuente("src/components/compras/use-importar-compras.ts")).toMatch(/confirm\(confirmarAplicar\(/);
+    expect(fuente("src/components/compras/dialogo-cancelar.tsx")).toMatch(/await confirmar\(\{[^]*?mensaje: textoConfirmarCancelar\(compra\)/);
+    expect(fuente("src/components/compras/dialogo-cancelar.tsx")).toContain("{dialogoConfirmar}");
+    expect(fuente("src/components/compras/use-importar-compras.ts")).toMatch(/await confirmar\(\{[^]*?mensaje: confirmarAplicar\(/);
+    expect(fuente("src/components/compras/importar-compras.tsx")).toContain("{imp.dialogoConfirmar}");
   });
 
   it("los formularios se deshabilitan mientras envían, los errores de la API se muestran con Alert y las escrituras recargan", () => {
