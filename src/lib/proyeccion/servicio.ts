@@ -37,6 +37,7 @@ import {
   leerTiendasProyeccion,
   leerVentaTanda,
   listarProyeccionesDb,
+  marcarCalculoIncompleto,
   soltarCalculo,
   tomarCalculo,
   upsertAnios,
@@ -127,7 +128,7 @@ import {
 import type { CrearProyeccionCuerpo, EditarProyeccionCuerpo } from "./esquemas";
 import { tendenciaUltimoAnioPct } from "./tendencia";
 import { ACTOR_SISTEMA, asegurarFotoReferencia, leerViva, proyeccionDeCompras, registrarEvento, rolDeEvento } from "./viva";
-import { MENSAJES_VIVA, rechazoAvanzarCorte, rechazoFoto, type FuenteCompras, type MotivoFoto } from "./viva-reglas";
+import { conSellosDeViva, MENSAJES_VIVA, rechazoAvanzarCorte, rechazoFoto, type FuenteCompras, type MotivoFoto } from "./viva-reglas";
 import { filtrarUniverso } from "./universo";
 import {
   FORMULA_FACTOR_RELATIVO,
@@ -766,10 +767,18 @@ async function conEventoDeCalculo(d: Db, antes: ProyeccionDb, despues: Proyeccio
 // ─── Avanzar el corte (07k §5.3, decisión 342) ───
 
 /**
- * `POST …/[id]/avanzar-corte`: «Actualizar con la venta hasta *m*». Solo la viva. Pide antes la foto de referencia (R11), mueve `hasta_periodo`
- * (por defecto `k'`) con un `update` condicional y recalcula: los meses pasan a reales, lo no decidido recalcula su propuesta y lo decidido no
- * cambia (R9). Evento `avanzar_corte`. `409 no_es_viva`, `409 ya_al_dia`, `409 calculo_en_curso`, `409 hasta_periodo_sin_cargar`,
- * `409 prerrequisitos`, `409 datos_cambiaron`.
+ * `POST …/[id]/avanzar-corte`: «Actualizar con la venta hasta *m*». Solo la viva. Pide antes la foto de referencia (R11) y recalcula con el corte
+ * nuevo (por defecto `k'`): los meses pasan a reales, lo no decidido recalcula su propuesta y lo decidido no cambia (R9). Evento `avanzar_corte`.
+ * `409 no_es_viva`, `409 ya_al_dia`, `409 calculo_en_curso`, `409 hasta_periodo_sin_cargar`, `409 prerrequisitos`, `409 datos_cambiaron`.
+ *
+ * El corte se mueve TODO O NADA: `hasta_periodo` NO se escribe antes del cálculo (como hacía el `PATCH` previo) sino en el MISMO `update` final que
+ * guarda el resumen y apaga `calculo_incompleto` (`guardarResultadoCalculo`). Así:
+ *   - si el cálculo se retira antes de escribir (prerrequisitos, otro cálculo, la proyección cambió), la viva queda exactamente como estaba: corte,
+ *     parámetros y bandera (no hay `recalculo_pendiente` ni corte movido con los números del corte anterior);
+ *   - si falla después de empezar a escribir, `calculo_incompleto` queda encendida (Compras lee la foto de referencia) y el corte sigue en el
+ *     anterior: «Recalcular» la repara con ese corte y «Avanzar el corte» se puede reintentar.
+ * El bloqueo optimista que antes daba el `update` condicional del `PATCH` lo da ahora el candado: se toma solo si `updated_at` sigue siendo el leído
+ * (`tomarCalculo` con `updatedAtLeido`); si no, `409 datos_cambiaron`. La foto previa se copia a otra fila y no mueve el `updated_at` de la viva.
  */
 export async function avanzarCorte(id: string, cuerpo: { hasta_periodo?: string }, actor: Actor): Promise<Salida<ProyeccionApi>> {
   const d = db();
@@ -790,18 +799,7 @@ export async function avanzarCorte(id: string, cuerpo: { hasta_periodo?: string 
   if (libre.respuesta) return falla(libre.respuesta);
   const previa = await fotoAntesDeCalcular(d, p, actor);
   if (previa.respuesta) return falla(previa.respuesta);
-  // La foto se copia a otra fila (no mueve el `updated_at` de la viva): el `update` condicional exige el `updated_at` leído (nadie la movió entretanto).
-  const parametros = { ...parametrosDe(p.parametros), recalculo_pendiente: true };
-  const movida = await cambiarEstadoProyeccion(
-    d,
-    id,
-    "en_trabajo",
-    { hasta_periodo: periodoADate(hasta), parametros: parametros as unknown as TablesInsert<"proyecciones">["parametros"] },
-    { sinCalculoDesde: limiteCalculoVivo(sello()), updatedAt: p.updated_at }
-  );
-  if (movida.error) return fallaDb(movida.error, "proyección: avanzar el corte");
-  if (!movida.data) return fallaMensaje("La proyección cambió mientras se preparaba el avance (otra persona la editó o empezó a calcularla). Vuelve a cargar.", 409, "datos_cambiaron");
-  const r = await ejecutarCalculo(d, movida.data, ctx, { previasDe: null });
+  const r = await ejecutarCalculo(d, p, ctx, { previasDe: null, corte: { hasta: periodoADate(hasta), updatedAtLeido: p.updated_at } });
   if (r.respuesta) return r;
   return conEventoDeCalculo(d, p, r.data, "avanzar_corte", actor);
 }
@@ -861,8 +859,11 @@ async function leerPlanAnterior(d: Db, anio: number): Promise<Salida<PlanAnterio
   return listo({ nombre: cerrada.data.nombre, totales });
 }
 
-/** `previasDe`: proyección de la que se copian las decisiones (al crear con `copiar_de`). */
-type OpcionesCalculo = { previasDe: ProyeccionDb | null };
+/**
+ * `previasDe`: proyección de la que se copian las decisiones (al crear con `copiar_de`). `corte` (solo «Avanzar el corte»): el `hasta_periodo` con
+ * que se calcula, que se escribe recién en el guardado final (todo o nada), y el `updated_at` leído, que el candado exige.
+ */
+type OpcionesCalculo = { previasDe: ProyeccionDb | null; corte?: { hasta: string; updatedAtLeido: string } };
 type Autores = ReturnType<typeof autoresDecisionDe>;
 
 /**
@@ -883,6 +884,10 @@ export async function rechazoCalculoSimultaneo(d: Db, exceptoId: string | null):
  * Pone `calculando_desde`, comprueba que nadie más calcula, lee la venta por tandas, calcula, guarda (sin tocar las decisiones)
  * y libera. Si algo falla libera el candado y responde con el motivo; nada de lo escrito se deshace (sin transacción: repetir
  * el cálculo lo repara). Si dos instancias toman el candado a la vez, sigue la más antigua y la otra se retira (409).
+ *
+ * 07k (R11): `calculo_incompleto` se enciende recién antes de la primera escritura (`marcarCalculoIncompleto`, en `calcularYGuardar`) y solo la
+ * apaga el guardado final. Toda salida anterior (candado tomado por otro, otro cálculo que pasa antes, mes sin cargar, prerrequisitos, lectura de
+ * venta fallida) no escribe nada y deja la bandera como estaba: no bloquea las fotos, la aprobación de M14 ni las revisiones de 07i.
  */
 export async function ejecutarCalculo(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo, o: OpcionesCalculo): Promise<Salida<ProyeccionApi>> {
   const ahora = sello();
@@ -891,10 +896,12 @@ export async function ejecutarCalculo(d: Db, proy: ProyeccionDb, ctx: ContextoCa
   calculoLocal = true;
   let valorTomado: string | null = null;
   try {
-    const t = await tomarCalculo(d, proy.id, proy.calculando_desde, ahora);
+    const t = await tomarCalculo(d, proy.id, proy.calculando_desde, ahora, o.corte?.updatedAtLeido);
     if (t.error) return fallaDb(t.error, "proyección: iniciar cálculo");
+    if (!t.data && o.corte) return fallaMensaje("La proyección cambió mientras se preparaba el avance (otra persona la editó o empezó a calcularla). Vuelve a cargar.", 409, "datos_cambiaron");
     if (!t.data) return fallaMensaje(MENSAJE_CALCULO_EN_CURSO_PROYECCION, 409, "calculo_en_curso");
-    const tomado = { data: t.data };
+    // «Avanzar el corte»: se calcula con el corte nuevo, que la base recibe recién en el guardado final (todo o nada).
+    const tomado = { data: o.corte ? { ...t.data, hasta_periodo: o.corte.hasta } : t.data };
     valorTomado = t.data.calculando_desde ?? ahora;
 
     const otros = await leerCalculosActivos(d, proy.id, limiteCalculoVivo(ahora));
@@ -1018,10 +1025,11 @@ async function calcularYGuardar(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo,
   });
 
   // ── Guardar: filas, registros por año y tiendas; nunca las decisiones ──
-  // Antes de escribir: la proyección debe seguir en trabajo y con el candado que se tomó (si se cerró, archivó o eliminó, se aborta).
-  const vigente = await leerProyeccionDb(d, proy.id);
-  if (vigente.error) return fallaDb(vigente.error, "proyección: comprobar estado");
-  if (!vigente.data || vigente.data.estado !== "en_trabajo" || !vigente.data.calculando_desde || Date.parse(vigente.data.calculando_desde) !== Date.parse(valorTomado)) return cambioDuranteCalculo();
+  // Antes de escribir: la proyección debe seguir en trabajo y con el candado que se tomó (si se cerró, archivó o eliminó, se aborta). La misma
+  // escritura condicional enciende `calculo_incompleto` (07k, R11): desde aquí lo guardado puede quedar a medias y el Flujo lee la foto de referencia.
+  const marcada = await marcarCalculoIncompleto(d, proy.id, valorTomado);
+  if (marcada.error) return fallaDb(marcada.error, "proyección: comprobar estado");
+  if (!marcada.data) return cambioDuranteCalculo();
   const guardado = await guardarCalculo(d, proy.id, salida, propias.data, tiendasPropias.data, !!o.previasDe, trazasIa, autores);
   if (guardado.respuesta) return falla(guardado.respuesta);
   // 0.12.1: la foto de lo aplicado (`proyeccion_crecimientos`) se reescribe con los GM vigentes que usó este cálculo. Dentro del mismo candado; si falla, el
@@ -1064,6 +1072,8 @@ async function calcularYGuardar(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo,
     calculando_desde: null,
     // 07k (R11): solo un cálculo que termina bien apaga `calculo_incompleto`.
     calculo_incompleto: false,
+    // «Avanzar el corte»: el corte nuevo se escribe aquí, con el resultado que se calculó con él (todo o nada).
+    ...(o.corte ? { hasta_periodo: o.corte.hasta } : {}),
     // M12: con qué configuración de 02b se calculó (`config_cambiada` si cambia después).
     huella_flujo: ctx.huellaFlujo,
   });
@@ -1628,8 +1638,12 @@ export type CerradaParaFlujo = {
   foto_referencia: { id: string; nombre: string; periodo: string } | null;
 };
 
-/** Las filas de una proyección para el Flujo (`FilaCerradaApi` con los sellos de 07k), sin armar nada más. */
-async function filasParaFlujo(d: Db, p: ProyeccionDb, anios: readonly number[]): Promise<Salida<FilaCerradaApi[]>> {
+/**
+ * Las filas de una proyección para el Flujo, sin armar nada más. Con `conSellos` (la viva o su foto de referencia: `conSellosDeViva`) llevan los
+ * sellos de 07k (`sin_decidir`, `descuadrada`); sin ellos (antes del paso, la cerrada; o las filas de una foto, que solo se usan para «Cambió»),
+ * las filas de siempre.
+ */
+async function filasParaFlujo(d: Db, p: ProyeccionDb, anios: readonly number[], conSellos: boolean): Promise<Salida<FilaCerradaApi[]>> {
   const catalogo = await cargarContextoCatalogo(d);
   if (catalogo.respuesta) return falla(catalogo.respuesta);
   const filas = await leerFilasConAnios(d, p.id, { columnas: "cerrada", soloActivas: true });
@@ -1638,7 +1652,7 @@ async function filasParaFlujo(d: Db, p: ProyeccionDb, anios: readonly number[]):
   const planas = filas.data
     .map((f) => aFilaPlana(f, catalogo.data, k, p.anio_en_curso, true))
     .filter((f): f is NonNullable<typeof f> => f !== null);
-  return listo(armarFilasCerradas(planas, anios, parametrosDe(p.parametros).umbral_cola_larga));
+  return listo(armarFilasCerradas(planas, anios, conSellos ? parametrosDe(p.parametros).umbral_cola_larga : undefined));
 }
 
 /** Las filas de una FOTO para el sello del Flujo: una foto no cambia nunca, así que se guardan por `(id, años)` sin caducidad (las dos últimas). */
@@ -1657,7 +1671,7 @@ export async function leerFilasDeFotoParaFlujo(id: string, anios: readonly numbe
   const p = await leerProyeccionDb(d, id);
   if (p.error) return fallaDb(p.error, "proyección: leer la foto de referencia");
   if (!p.data || !p.data.foto_motivo) return listo(null);
-  const filas = await filasParaFlujo(d, p.data, anios);
+  const filas = await filasParaFlujo(d, p.data, anios, false);
   if (filas.respuesta) return falla(filas.respuesta);
   if (filasDeFoto.size >= MAX_FOTOS_EN_MEMORIA) filasDeFoto.delete(filasDeFoto.keys().next().value as string);
   filasDeFoto.set(clave, filas.data);
@@ -1676,7 +1690,7 @@ export async function leerCerradaParaFlujo(anio: number): Promise<Salida<Cerrada
   const { proyeccion: cerrada, cubre } = c.data;
   const anios = cubre === "en_curso" ? [anio, anio + 1] : [anio];
 
-  const filasR = await filasParaFlujo(d, cerrada, anios);
+  const filasR = await filasParaFlujo(d, cerrada, anios, conSellosDeViva(c.data.fuente));
   if (filasR.respuesta) return falla(filasR.respuesta);
   const filasCerradas = filasR.data;
 

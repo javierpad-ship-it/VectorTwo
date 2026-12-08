@@ -20,7 +20,8 @@ vi.mock("@/lib/supabase/admin", async () => {
 
 const { proyeccionDeCompras, asegurarFotoReferencia, tomarFotoManual, listarFotos, registrarEvento, leerViva } = await import("@/lib/proyeccion/viva");
 const { aprobarConFoto } = await import("@/lib/direccion/consultas");
-const { archivarProyeccion, cerrarProyeccion } = await import("@/lib/proyeccion/servicio");
+const { archivarProyeccion, cerrarProyeccion, ejecutarCalculo } = await import("@/lib/proyeccion/servicio");
+const { marcarCalculoIncompleto, tomarCalculo } = await import("@/lib/proyeccion/consultas");
 const { clienteSupabasePg } = await import("./cliente-pg");
 
 type Db = Parameters<typeof proyeccionDeCompras>[0];
@@ -52,6 +53,7 @@ describe.skipIf(!HAY_BASE)("07k E1: la proyección viva por los servicios (Postg
 
   afterEach(async () => {
     conexion.c = null;
+    conexion.escrituras = false;
     await cerrarConRollback(c);
   });
 
@@ -203,5 +205,29 @@ describe.skipIf(!HAY_BASE)("07k E1: la proyección viva por los servicios (Postg
     const sinViva = await archivarProyeccion(e.proyB);
     expect(sinViva.respuesta?.status).toBe(409);
     expect(((await sinViva.respuesta?.json()) as { codigo: string }).codigo).toBe("archivada");
+  });
+  it("R11 (QA E1): un cálculo que se retira antes de escribir no enciende calculo_incompleto; la bandera solo la enciende la escritura condicional con el candado", async () => {
+    type Ctx = Parameters<typeof ejecutarCalculo>[2];
+    type Proy = Parameters<typeof ejecutarCalculo>[1];
+    conexion.escrituras = true;
+    const [viva] = await filas<Proy>(c, "select * from public.proyecciones where id = $1", [e.proy]);
+    // Sin el mes del corte publicado (`cargas` vacío): `calcularYGuardar` se retira con 409 hasta_periodo_sin_cargar antes de escribir.
+    const r = await ejecutarCalculo(db(), viva, { cargas: {} } as unknown as Ctx, { previasDe: null });
+    expect(r.respuesta?.status).toBe(409);
+    expect(((await r.respuesta?.json()) as { codigo: string }).codigo).toBe("hasta_periodo_sin_cargar");
+    const [tras] = await filas<{ calculo_incompleto: boolean; calculando_desde: string | null }>(c, "select calculo_incompleto, calculando_desde from public.proyecciones where id = $1", [e.proy]);
+    expect(tras).toEqual({ calculo_incompleto: false, calculando_desde: null });
+    // Y la foto se sigue pudiendo tomar (tomar_foto_proyeccion no responde FT001).
+    const foto = await tomarFotoManual(db(), { nombre: "Tras el rechazo" }, { id: e.b.planner, nombre: "IT Planner", rol: "planner" });
+    expect(foto.respuesta).toBeNull();
+
+    // La escritura condicional: con otro candado no toca nada; con el tomado (el texto que devolvió la base) enciende la bandera.
+    const t = await tomarCalculo(db(), e.proy, null, new Date().toISOString());
+    const tomado = t.data?.calculando_desde as string;
+    expect(tomado).toBeTruthy();
+    expect(t.data?.calculo_incompleto).toBe(false);
+    expect((await marcarCalculoIncompleto(db(), e.proy, "2000-01-01T00:00:00Z")).data).toBeNull();
+    expect(await escalar<boolean>(c, "select calculo_incompleto from public.proyecciones where id = $1", [e.proy])).toBe(false);
+    expect((await marcarCalculoIncompleto(db(), e.proy, tomado)).data?.calculo_incompleto).toBe(true);
   });
 });

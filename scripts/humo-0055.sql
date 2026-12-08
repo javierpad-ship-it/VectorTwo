@@ -448,7 +448,8 @@ insert into r (caso, ok) values
     pg_temp.estado($q$select public.pasar_a_proyeccion_viva(pg_temp.p_paso())$q$) = 'PA002'),
   ('flujo_huella_base tras el paso: viva = la en trabajo (su revision, sin calculo), foto_referencia = la ex-cerrada, cerradas vacia',
     public.flujo_huella_base() -> 'proyeccion_compras' = jsonb_build_object(
-      'viva', jsonb_build_object('id', pg_temp.id(55402), 'anio_en_curso', 2026, 'revision', pg_temp.rev(pg_temp.id(55402)), 'calculando', false, 'calculo_incompleto', false),
+      'viva', jsonb_build_object('id', pg_temp.id(55402), 'anio_en_curso', 2026, 'revision', pg_temp.rev(pg_temp.id(55402)),
+                                 'updated_at', (select x.updated_at from public.proyecciones x where x.id = pg_temp.id(55402)), 'calculando', false, 'calculo_incompleto', false),
       'foto_referencia', jsonb_build_object('id', pg_temp.id(55401)))
     and public.flujo_huella_base() -> 'cerradas' = '[]'::jsonb),
   ('la ex-cerrada es inmutable (foto) y la viva no se elimina',

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { AYUDA_SIN_DECIDIR, selloCambio } from "@/lib/proyeccion/viva-vista";
+import { conSellosDeViva, type FuenteCompras } from "@/lib/proyeccion/viva-reglas";
 import { CLASE_TEXTO_TONO, imi, nombreMes, TONO_SENAL, unidades } from "./formato";
 import { MedidorImi, SelloSenal } from "./senal";
 import { enlaceFila, fraseTarjeta, rotuloSaldo, textoEnCamino, type TarjetaVista } from "./vista-huecos";
@@ -19,6 +20,7 @@ export function TarjetaHueco({
   meses,
   kPrima,
   fotoReferencia = null,
+  fuente = null,
 }: {
   tarjeta: TarjetaVista;
   imiMin: number;
@@ -30,8 +32,11 @@ export function TarjetaHueco({
   kPrima: string;
   /** 07k §4.4: la foto de referencia de la viva, para la ayuda de la insignia «Cambió». */
   fotoReferencia?: { periodo: string } | null;
+  /** 07k §4.4: de dónde sale la demanda; «Sin decidir» solo con la viva o su foto (antes del paso, la tarjeta de siempre). */
+  fuente?: FuenteCompras | null;
 }) {
   const cambio = selloCambio(t.cambio_vs_foto_u, fotoReferencia);
+  const sinDecidir = t.sin_decidir === true && conSellosDeViva(fuente);
   const camino = textoEnCamino(t);
   const hayFalta = t.senal === "falta" || t.senal === "quiebre";
   const tonoFrase = TONO_SENAL[t.senal];
@@ -53,14 +58,14 @@ export function TarjetaHueco({
             </Link>
           </h3>
           <p className="text-sm font-semibold uppercase tracking-wide text-tinta-suave">{t.agrupacion_marca}</p>
-          {(cambio || t.sin_decidir) && (
+          {(cambio || sinDecidir) && (
             <p className="relative z-20 mt-1 flex flex-wrap gap-1">
               {cambio && (
                 <span title={cambio.ayuda}>
                   <Badge tono="marca">{cambio.texto}</Badge>
                 </span>
               )}
-              {t.sin_decidir && (
+              {sinDecidir && (
                 <span title={AYUDA_SIN_DECIDIR}>
                   <Badge tono="aviso">Sin decidir</Badge>
                 </span>

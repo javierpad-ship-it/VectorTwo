@@ -120,6 +120,11 @@ type Escenario = {
   resumenHitos: Fila[];
   /** Respuesta forzada de una función `rpc` (p. ej. una carrera: `registrar_recepciones` → `{ ok: false, motivo }`); se limpia al reiniciar. */
   rpcForzadas: Record<string, (args: Record<string, unknown>) => unknown>;
+  /**
+   * 07k §3.3: de dónde dice M7 que sale la demanda (`fuente` de `leerCerradaParaFlujo`) y, con ello, filas con los sellos de M7 (`sin_decidir` y
+   * `descuadrada` en todas las filas base). `null`: la cerrada de siempre, sin `fuente` ni sellos.
+   */
+  fuenteCerrada: "viva" | "foto_referencia" | "cerrada_transicion" | null;
 };
 
 export const escenario: Escenario = {
@@ -140,6 +145,7 @@ export const escenario: Escenario = {
   tiendasInactivas: false,
   resumenHitos: [],
   rpcForzadas: {},
+  fuenteCerrada: null,
 };
 
 const mesesDe = (desde: string, hasta: string): string[] => {
@@ -255,6 +261,7 @@ export function reiniciarEscenario(opciones: { sembrar?: boolean } = {}): void {
   escenario.tiendasInactivas = false;
   escenario.resumenHitos = [];
   escenario.rpcForzadas = {};
+  escenario.fuenteCerrada = null;
   escenario.asignaciones = [{ genero_id: estadoImportacionBase().nodos[0].genero_id, mundo_id: estadoImportacionBase().nodos[0].mundo_id, perfil_id: PERFIL.comprador1, activo: true }];
   escenario.fallarImportacion = null;
   escenario.claveExistente = null;
@@ -368,7 +375,8 @@ export function cerradaFalsa(anio: number) {
     huella_flujo: huellaFlujoDeCierre(),
     version_metodo: VERSION_METODO_MIN_M8,
     periodo_referencia: { desde: "2025-10", hasta: "2026-09" },
-    filas: filasCerrada(),
+    filas: escenario.fuenteCerrada === null ? filasCerrada() : filasCerrada().map((f) => (f.tienda_id === null ? { ...f, sin_decidir: true, descuadrada: true } : f)),
+    ...(escenario.fuenteCerrada === null ? {} : { fuente: escenario.fuenteCerrada, motivo_foto: null, revision: null, revision_at: null, foto_referencia: null }),
   };
 }
 

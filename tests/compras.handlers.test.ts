@@ -86,6 +86,7 @@ import { obtenerFlujo, totalesDeFilas } from "@/lib/flujo/servicio";
 import { TAMANO_FLUJO_TIPICO, TAMANO_HUECOS_MAXIMO } from "@/lib/flujo/tipos";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { ConciliacionApi, FilaFlujoDetalleApi, FlujoApi, HuecosApi, LlegadasApi, ParametrosFlujoApi } from "@/lib/flujo/tipos-api";
+import { MENSAJES_VIVA } from "@/lib/proyeccion/viva-reglas";
 import type { CompraApi, EventoCompraApi, ProveedorApi, ReporteImportacionComprasApi } from "@/lib/compras/tipos-api";
 import { AGR_M8, COMPRA, EQ, GEN, LIN, LINEA, MARCA_M8, MUN, NODO_M8, PROVEEDOR, filasImportacionEjemplo } from "./compras.fixture";
 import { estadoImportacionBase } from "./compras.estado.fixture";
@@ -208,7 +209,11 @@ describe("permisos: sesión (401), comprador solo lee (403 en toda escritura)", 
     escenario.sinCerrada = true;
     const r = await flujo(get("/flujo"));
     expect(r.status).toBe(404);
-    expect((await leer(r)).codigo).toBe("sin_proyeccion");
+    const cuerpo = await leer(r);
+    expect(cuerpo.codigo).toBe("sin_proyeccion");
+    // 07k: sin viva (antes del paso) lo que falta es cerrar la proyección del año, no «abrirla».
+    expect(cuerpo.error).toBe(MENSAJES_VIVA.sin_proyeccion);
+    expect(cuerpo.error).toContain("Cierra");
     const lista = await listaCompras(get("/compras"));
     expect(lista.status).toBe(200);
     const compras = (await leer<CompraApi[]>(lista)).data;
@@ -370,6 +375,19 @@ describe("GET /api/flujo/fila", () => {
     expect(data.entregas[0]).toMatchObject({ pendiente: 500, vencida: true, estado: "confirmada", periodo: "2026-09" });
     expect(data.entregas.slice(1).every((e) => !e.vencida && e.tipo === "barrer_marca")).toBe(true);
     expect(data.avisos).toEqual(expect.arrayContaining(["entregas_vencidas", "posible_doble_conteo"]));
+  });
+
+  it("07k §3.3: «Sin decidir» y la salud barata solo con la viva o su foto; antes del paso (cerrada_transicion) el Flujo es el de siempre", async () => {
+    for (const fuente of ["cerrada_transicion", "viva", "foto_referencia"] as const) {
+      reiniciarCaches();
+      escenario.fuenteCerrada = fuente;
+      const { data } = await leer<FlujoApi>(await flujo(get("/flujo")));
+      const conSellos = fuente !== "cerrada_transicion";
+      expect(data.filas.some((f) => f.sin_decidir === true), fuente).toBe(conSellos);
+      expect(data.datos.proyeccion.salud_barata.sin_decidir > 0, fuente).toBe(conSellos);
+      expect(data.datos.proyeccion.salud_barata.meses_descuadrados > 0, fuente).toBe(conSellos);
+      if (!conSellos) expect(data.datos.proyeccion.salud_barata).toEqual({ meses_descuadrados: 0, sin_decidir: 0, corte_atrasado: false });
+    }
   });
 
   it("07k §3.3: el detalle trae los mismos sellos que la fila en la lista («Cambió» y «Sin decidir»), con el mismo cálculo", async () => {

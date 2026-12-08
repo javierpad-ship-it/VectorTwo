@@ -72,6 +72,17 @@ describe("huellaCalculoFlujo (regla 8)", () => {
 });
 
 describe("clavesCache (regla 24)", () => {
+  it("07k: con viva, un cambio de su fila que no mueve la revisión (nombre, umbral_cola_larga: su updated_at) cambia la clave de la proyección", () => {
+    const conViva = (updatedAt: string): HuellaBaseJson => ({
+      ...base(),
+      proyeccion_compras: { viva: { id: "v", anio_en_curso: 2026, revision: 7, updated_at: updatedAt, calculando: false, calculo_incompleto: false }, foto_referencia: null },
+    });
+    const a = clavesCache(conViva("2026-12-01T10:00:00Z"));
+    const b = clavesCache(conViva("2026-12-01T10:05:00Z"));
+    expect(b.proyeccion).not.toBe(a.proyeccion);
+    expect({ ...b, proyeccion: a.proyeccion }).toEqual(a);
+  });
+
   it("una escritura de compras cambia solo la parte de compras: no hay que releer la cerrada ni el stock", () => {
     const a = clavesCache(base());
     const b0 = base();

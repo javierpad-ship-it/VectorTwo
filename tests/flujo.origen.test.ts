@@ -52,12 +52,18 @@ describe("clavesSinDecidir y saludBarata", () => {
   const filas = [fila({ sin_decidir: true }), fila({ gml_id: "g2", tienda_id: "t1", sin_decidir: true }), fila({ gml_id: "g3", descuadrada: true }), fila({ gml_id: "g4" })];
 
   it("solo las filas base sin decidir marcan su clave", () => {
-    expect([...clavesSinDecidir(filas)]).toEqual(["g1||a1"]);
+    expect([...clavesSinDecidir(filas, "viva")]).toEqual(["g1||a1"]);
+    expect([...clavesSinDecidir(filas, "foto_referencia")]).toEqual(["g1||a1"]);
+  });
+
+  it("antes del paso (cerrada_transicion) no hay sellos ni salud barata: el Flujo se ve como siempre", () => {
+    expect([...clavesSinDecidir(filas, "cerrada_transicion")]).toEqual([]);
+    expect(saludBarata(filas, "2026-09", "2026-11", "cerrada_transicion")).toEqual({ meses_descuadrados: 0, sin_decidir: 0, corte_atrasado: false });
   });
 
   it("cuenta descuadradas y sin decidir (base) y dice si k' pasó el corte", () => {
-    expect(saludBarata(filas, "2026-09", "2026-11")).toEqual({ meses_descuadrados: 1, sin_decidir: 1, corte_atrasado: true });
-    expect(saludBarata(filas, "2026-11", "2026-11").corte_atrasado).toBe(false);
-    expect(saludBarata([], "2026-11", null)).toEqual({ meses_descuadrados: 0, sin_decidir: 0, corte_atrasado: false });
+    expect(saludBarata(filas, "2026-09", "2026-11", "viva")).toEqual({ meses_descuadrados: 1, sin_decidir: 1, corte_atrasado: true });
+    expect(saludBarata(filas, "2026-11", "2026-11", "viva").corte_atrasado).toBe(false);
+    expect(saludBarata([], "2026-11", null, "viva")).toEqual({ meses_descuadrados: 0, sin_decidir: 0, corte_atrasado: false });
   });
 });

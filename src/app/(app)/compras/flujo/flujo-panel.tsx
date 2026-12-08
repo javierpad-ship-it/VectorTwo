@@ -337,6 +337,7 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
                     enlace={enlaceFila}
                     cargando={lista.cargando && !lista.datos}
                     fotoReferencia={lista.datos.datos.proyeccion?.foto_referencia ?? null}
+                    fuente={lista.datos.datos.proyeccion?.fuente ?? null}
                   />
                   {visibles.length > limite && (
                     <div className="flex justify-center">
@@ -365,7 +366,8 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
               historia={parametros.historia}
               onHistoria={(n) => cambiar({ historia: n })}
               hrefLlegadasGml={hrefLlegadasGml}
-              fotoReferencia={lista.datos?.datos.proyeccion?.foto_referencia ?? null}
+              fotoReferencia={datos?.proyeccion?.foto_referencia ?? null}
+              fuente={datos?.proyeccion?.fuente ?? null}
             />
           )}
         </div>

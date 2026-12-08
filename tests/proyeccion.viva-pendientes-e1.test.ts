@@ -129,14 +129,34 @@ describe("M14 «Bloqueos» = la salud en la viva (§3.6, §5.7)", () => {
 
 describe("Flujo: los sellos en el detalle de la fila (§3.3, §4.4)", () => {
   it("el detalle muestra «Cambió ±N u» y «Sin decidir» con el mismo componente que la lista", () => {
-    const s = html(createElement(SellosProyeccion, { fila: { fila: { cambio_vs_foto_u: 250, sin_decidir: true } }, fotoReferencia: { periodo: "2026-11" } }));
+    const s = html(createElement(SellosProyeccion, { fila: { fila: { cambio_vs_foto_u: 250, sin_decidir: true } }, fotoReferencia: { periodo: "2026-11" }, fuente: "viva" }));
     expect(s).toContain("Cambió +250 u");
     expect(s).toContain("Sin decidir");
     expect(html(createElement(SellosProyeccion, { fila: { fila: { cambio_vs_foto_u: 0, sin_decidir: false } }, fotoReferencia: null }))).toBe("");
     const detalle = fuente("src/components/compras/detalle-fila.tsx");
-    expect(detalle).toContain("<SellosProyeccion fila={{ fila: detalle }} fotoReferencia={fotoReferencia} />");
-    expect(fuente("src/app/(app)/compras/flujo/flujo-panel.tsx")).toContain("fotoReferencia={lista.datos?.datos.proyeccion?.foto_referencia ?? null}");
+    expect(detalle).toContain("<SellosProyeccion fila={{ fila: detalle }} fotoReferencia={fotoReferencia} fuente={fuente} />");
+    // En el detalle, la foto y la fuente salen de la cabecera que se ve (la lista o, fuera de ella, Huecos).
+    expect(fuente("src/app/(app)/compras/flujo/flujo-panel.tsx")).toContain("fotoReferencia={datos?.proyeccion?.foto_referencia ?? null}");
+    expect(fuente("src/app/(app)/compras/flujo/flujo-panel.tsx")).toContain("fuente={datos?.proyeccion?.fuente ?? null}");
     // El servidor: `/api/flujo/fila` usa el MISMO `sellosDe` que la lista.
     expect(fuente("src/lib/flujo/servicio-llegadas.ts")).toContain("...sellosDe(f, fila.clave)");
+  });
+
+  it("antes del paso (cerrada_transicion) o sin fuente, «Sin decidir» no se pinta aunque llegue: el Flujo se ve como siempre", () => {
+    for (const f of ["cerrada_transicion", null] as const) {
+      const s = html(createElement(SellosProyeccion, { fila: { fila: { cambio_vs_foto_u: 0, sin_decidir: true } }, fotoReferencia: null, fuente: f }));
+      expect(s, String(f)).toBe("");
+    }
+    expect(html(createElement(SellosProyeccion, { fila: { fila: { sin_decidir: true } }, fotoReferencia: null, fuente: "foto_referencia" }))).toContain("Sin decidir");
+    const tarjeta = fuente("src/components/compras/tarjeta-hueco.tsx");
+    expect(tarjeta).toContain("const sinDecidir = t.sin_decidir === true && conSellosDeViva(fuente);");
+    expect(tarjeta).not.toMatch(/\{t\.sin_decidir &&/);
+    expect(fuente("src/app/(app)/compras/huecos-panel.tsx")).toContain("fuente={huecos.datos!.datos.proyeccion?.fuente ?? null}");
+  });
+
+  it("los enlaces de la línea de origen y de la banda miden 44 px en el celular (variante `tactil`)", () => {
+    const origen = fuente("src/components/compras/origen-proyeccion.tsx");
+    expect(origen.match(/<Link [^>]*tactil:inline-flex tactil:min-h-11 tactil:items-center/g)).toHaveLength(2);
+    expect(origen.match(/<Link /g)).toHaveLength(2);
   });
 });

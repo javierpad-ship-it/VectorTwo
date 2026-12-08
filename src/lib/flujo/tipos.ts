@@ -82,7 +82,8 @@ export type HuellaBaseJson = {
   cerradas: { id: string; anio_en_curso: number; updated_at: string }[];
   /** 07k (0055): la viva (con su revisión y el estado del cálculo) y su foto de referencia de `k'`; `viva = null` antes del paso de los datos. */
   proyeccion_compras: {
-    viva: { id: string; anio_en_curso: number; revision: number; calculando: boolean; calculo_incompleto: boolean } | null;
+    /** `updated_at` cubre los cambios de la fila de la viva que no mueven `revision` (nombre, `parametros.umbral_cola_larga`): sin él, la caché del Flujo quedaría con el origen y «Sin decidir» viejos. */
+    viva: { id: string; anio_en_curso: number; revision: number; updated_at: string | null; calculando: boolean; calculo_incompleto: boolean } | null;
     foto_referencia: { id: string } | null;
   };
   compras: { eventos: number; ultimo: string | null; revision: number; actualizada: string | null };

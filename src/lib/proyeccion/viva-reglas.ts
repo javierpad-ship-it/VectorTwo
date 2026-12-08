@@ -23,6 +23,16 @@ export type FuenteCompras = "viva" | "foto_referencia" | "cerrada_transicion";
 export type MotivoFoto = "calculando" | "calculo_incompleto" | null;
 export type Cubre = "en_curso" | "siguiente";
 
+/**
+ * 07k §3.3 y §4.4: los sellos del Flujo sobre la proyección viva («Sin decidir» por fila y la salud barata: meses que no suman, filas sin decidir,
+ * corte atrasado) solo existen cuando Compras lee la viva o su foto de referencia (un cálculo en curso o incompleto de la viva). Antes del paso
+ * (`cerrada_transicion`) el Flujo se ve exactamente como siempre: la cerrada ya pasó su cierre y no lleva sellos. La misma regla que
+ * `bandaMesesNoSuman` y `bandaFotoEnUso` en pantalla.
+ */
+export function conSellosDeViva(fuente: FuenteCompras | null | undefined): boolean {
+  return fuente === "viva" || fuente === "foto_referencia";
+}
+
 /** Cómo cubre una proyección del año `anioProyeccion` el año pedido (regla 33 de M8, `planHorizonte`): el suyo o el siguiente; `null` si ninguno. */
 export function cubreDe(anioProyeccion: number, anio: number): Cubre | null {
   if (anioProyeccion === anio) return "en_curso";
@@ -143,7 +153,8 @@ export function rechazoFoto(p: { foto_motivo?: string | null }): RechazoRegla | 
 // ─── Mensajes y códigos ───
 
 export const MENSAJES_VIVA = {
-  sin_proyeccion: "Todavía no hay una proyección que alimente Compras. Ábrela en Proyección.",
+  /** Solo sin viva (antes del paso): Compras lee la cerrada del año, así que lo que falta es cerrar una. Con viva, `mensajeSinProyeccion`. */
+  sin_proyeccion: "Todavía no hay una proyección cerrada que alimente Compras. Cierra la del año en Proyección.",
   sin_viva: "Todavía no hay una proyección viva: el paso a la proyección viva no se hizo.",
   no_es_viva: "Esa proyección no es la viva: solo la viva se actualiza, se fotografía y se aprueba.",
   calculo_en_curso: "La proyección se está recalculando (o el último cálculo no terminó): espera a que termine y vuelve a intentarlo.",
@@ -157,6 +168,17 @@ export const MENSAJES_VIVA = {
 } as const;
 
 export type CodigoViva = keyof typeof MENSAJES_VIVA;
+
+/**
+ * El texto del `404 sin_proyeccion` (Flujo, Huecos, Compras y `GET /api/proyeccion/cerrada`) según haya viva: sin viva (antes del paso) falta
+ * cerrar la proyección del año; con viva, la viva no cubre los meses que mira Compras (p. ej. un cambio de año pendiente).
+ */
+export function mensajeSinProyeccion(viva: { anio_en_curso: number } | null, anio?: number): string {
+  if (!viva) return MENSAJES_VIVA.sin_proyeccion;
+  return anio === undefined
+    ? `La proyección viva (${viva.anio_en_curso}) no cubre los meses que mira Compras. Revísala en Proyección.`
+    : `La proyección viva (${viva.anio_en_curso}) no cubre ${anio}. Revísala en Proyección.`;
+}
 
 /**
  * SQLSTATE de `tomar_foto_proyeccion` (`FT001` a `FT004`) → la respuesta que ve la pantalla. `null` = otro error (lo traduce `traducirErrorDb`).

@@ -13,6 +13,7 @@ import {
   etiquetaTipoFoto,
   mesCorto,
   momentoCorto,
+  textoCalculoIncompleto,
   textoCambiosDesdeFoto,
   tituloViva,
   type DestinoChip,
@@ -95,7 +96,7 @@ export function CabeceraViva({
       </div>
       <ChipsSalud salud={viva.salud} calculando={calculando} onDestino={onDestinoChip} />
       {viva.calculo_incompleto && !calculando && (
-        <Alert tono="aviso">El último cálculo no terminó: mientras tanto Compras lee la foto de {mesCorto(viva.foto_referencia?.periodo ?? viva.hasta_periodo)}. Recalcula para completarlo.</Alert>
+        <Alert tono="aviso">{textoCalculoIncompleto(viva.foto_referencia)}</Alert>
       )}
     </section>
   );

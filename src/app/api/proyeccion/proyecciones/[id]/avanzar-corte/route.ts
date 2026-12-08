@@ -10,7 +10,8 @@ type Params = { params: Promise<{ id: string }> };
  * 07k §3.5, «Avanzar el corte» (`requirePlanner`, `POST`): mueve `hasta_periodo` de la viva a `k'` (o al mes pedido, del año en curso y no
  * posterior a `k'`) y recalcula conservando las decisiones. Cuerpo `{ hasta_periodo?: "aaaa-mm" }` (vacío = `k'`). Responde la proyección
  * recalculada (`201`). `409 no_es_viva`, `409 sin_mes`, `409 ya_al_dia`, `409 hasta_periodo_sin_cargar`, `409 hasta_fuera_de_rango`,
- * `409 calculo_en_curso`, `409 prerrequisitos`, `409 datos_cambiaron` si otro la cambió a la vez.
+ * `409 calculo_en_curso`, `409 prerrequisitos`, `409 datos_cambiaron` si otro la cambió a la vez. Todo o nada: si el cálculo no termina, el corte
+ * no se mueve (se escribe en el mismo guardado final del cálculo; ver `avanzarCorte`).
  */
 export async function POST(request: NextRequest, { params }: Params) {
   const { perfil, rol, response } = await requirePlanner();

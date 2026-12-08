@@ -1,4 +1,5 @@
 import type { Mes } from "@/lib/compras/tipos";
+import { conSellosDeViva, type FuenteCompras } from "@/lib/proyeccion/viva-reglas";
 import { claveDeFila, type FilaCerradaFlujo } from "./filas";
 
 /**
@@ -54,15 +55,27 @@ export function cambioVsFotoPorAnio(viva: readonly FilaCerradaFlujo[], foto: rea
   return [...new Set([...a.keys(), ...b.keys()])].sort((x, y) => x - y).map((anio) => ({ anio, delta_u: Math.round((a.get(anio) ?? 0) - (b.get(anio) ?? 0)) }));
 }
 
-/** Claves del Flujo con algún registro base sin decidir que bloquearía el cierre. */
-export function clavesSinDecidir(filas: readonly FilaParaSellos[]): Set<string> {
+/** Claves del Flujo con algún registro base sin decidir que bloquearía el cierre. Vacío antes del paso (`cerrada_transicion`: `conSellosDeViva`). */
+export function clavesSinDecidir(filas: readonly FilaParaSellos[], fuente: FuenteCompras): Set<string> {
   const salida = new Set<string>();
+  if (!conSellosDeViva(fuente)) return salida;
   for (const f of filas) if (f.tienda_id === null && f.sin_decidir === true) salida.add(claveDeFila(f));
   return salida;
 }
 
-/** §3.3, `salud_barata`: cuántos registros no suman sus meses, cuántas filas base están sin decidir y si `k'` pasó el corte. */
-export function saludBarata(filas: readonly FilaParaSellos[], hastaPeriodo: Mes, kPrima: Mes | null): { meses_descuadrados: number; sin_decidir: number; corte_atrasado: boolean } {
+export const SALUD_BARATA_VACIA = { meses_descuadrados: 0, sin_decidir: 0, corte_atrasado: false } as const;
+
+/**
+ * §3.3, `salud_barata`: cuántos registros no suman sus meses, cuántas filas base están sin decidir y si `k'` pasó el corte. Todo en cero antes del
+ * paso (`cerrada_transicion`: `conSellosDeViva`), como el Flujo de siempre.
+ */
+export function saludBarata(
+  filas: readonly FilaParaSellos[],
+  hastaPeriodo: Mes,
+  kPrima: Mes | null,
+  fuente: FuenteCompras
+): { meses_descuadrados: number; sin_decidir: number; corte_atrasado: boolean } {
+  if (!conSellosDeViva(fuente)) return { ...SALUD_BARATA_VACIA };
   let descuadrados = 0;
   let sinDecidir = 0;
   for (const f of filas) {

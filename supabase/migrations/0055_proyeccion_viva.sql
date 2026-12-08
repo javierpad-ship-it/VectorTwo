@@ -2790,8 +2790,10 @@ comment on function public.aplicar_decision_mesa(jsonb) is
 
 -- 9.4 `flujo_huella_base()` (`create or replace`, misma firma; §2.7, §5.8 R22). Cuerpo de la 0025 VERBATIM con un solo añadido: la clave
 -- `proyeccion_compras` después de `cerradas`, que se CONSERVA (la lee la 0.26.1):
---   { viva: { id, anio_en_curso, revision, calculando, calculo_incompleto } | null, foto_referencia: { id } | null }
--- `revision` sube con cada transacción que escribe en la viva; `calculando` (menos de 15 minutos) y `calculo_incompleto` marcan el inicio
+--   { viva: { id, anio_en_curso, revision, updated_at, calculando, calculo_incompleto } | null, foto_referencia: { id } | null }
+-- `revision` sube con cada transacción que escribe en las tablas hijas de la viva; `updated_at` cubre lo que cambia en su propia fila y no mueve
+-- la revisión (un PATCH de nombre o de parámetros como `umbral_cola_larga`, que deciden el origen y «Sin decidir» del Flujo; como `cerradas`, que
+-- también lleva su `updated_at`); `calculando` (menos de 15 minutos) y `calculo_incompleto` marcan el inicio
 -- y el fin de un cálculo; `foto_referencia` es la de (año de la viva, `flujo_k_prima()`). Una foto manual, una aprobación o una referencia
 -- reutilizada no la cambian (la reutilizada apunta al mismo id). Para el código viejo solo cambia la huella (una recarga de caché).
 create or replace function public.flujo_huella_base()
@@ -2821,6 +2823,7 @@ as $$
                         'id', v.id,
                         'anio_en_curso', v.anio_en_curso,
                         'revision', coalesce(r.revision, 0),
+                        'updated_at', v.updated_at,
                         'calculando', coalesce(v.calculando_desde > now() - interval '15 minutes', false),
                         'calculo_incompleto', v.calculo_incompleto)
                  from public.proyecciones v
@@ -2862,7 +2865,7 @@ $$;
 revoke execute on function public.flujo_huella_base() from public, anon, authenticated;
 grant execute on function public.flujo_huella_base() to service_role;
 comment on function public.flujo_huella_base() is
-  'M8 0.13.0: marcadores baratos de todo lo que usa el flujo (cargas publicadas, proyecciones cerradas, compras, parametros, repartos vigentes, reglas intercompany, configuracion). M8 los combina con el mes de hoy y la version del metodo para formar la huella del calculo. Solo lectura. Solo service_role. 07k (0055): conserva cerradas y agrega proyeccion_compras { viva: { id, anio_en_curso, revision, calculando, calculo_incompleto } | null, foto_referencia: { id } | null }.';
+  'M8 0.13.0: marcadores baratos de todo lo que usa el flujo (cargas publicadas, proyecciones cerradas, compras, parametros, repartos vigentes, reglas intercompany, configuracion). M8 los combina con el mes de hoy y la version del metodo para formar la huella del calculo. Solo lectura. Solo service_role. 07k (0055): conserva cerradas y agrega proyeccion_compras { viva: { id, anio_en_curso, revision, updated_at, calculando, calculo_incompleto } | null, foto_referencia: { id } | null }.';
 
 -- 9.5 `pasar_a_proyeccion_viva(p jsonb) returns jsonb` (§2.9): EL PASO DE LOS DATOS. SE CREA AQUÍ Y NO SE INVOCA AQUÍ. Lo invoca el
 -- coordinador (no hay ruta: `execute` solo para el dueño, ni siquiera `service_role`), con el código nuevo publicado y el «sí» de Javier.
@@ -3412,6 +3415,31 @@ begin
        where p.pronamespace = 'public'::regnamespace
          and p.proname in ('tomar_foto_proyeccion', 'aprobar_direccion_con_foto', 'pasar_a_proyeccion_viva', 'revertir_paso_a_viva')) <> 4 then
     raise exception '0055 poscondicion: faltan funciones nuevas';
+  end if;
+
+  -- Privilegios de las funciones que crea o reescribe esta migración (seguridad, BAJO-2): ninguna la ejecutan anon ni authenticated (ni por
+  -- PUBLIC), y el paso y su vuelta no los ejecuta ni service_role (solo el dueño, sin ruta). Se miran solo si los roles existen.
+  select string_agg(r.rolname || ':' || p.proname, ', ' order by r.rolname, p.proname) into v_falta
+    from pg_catalog.pg_proc p
+    cross join pg_catalog.pg_roles r
+   where p.pronamespace = 'public'::regnamespace
+     and p.proname in ('tg_proyeccion_foto_inmutable', 'tg_proyeccion_hija_guardia', 'tg_proyeccion_cambios',
+                       'tg_proyeccion_historial_inmutable', 'tg_proyeccion_fotos_sin_vaciado', 'tomar_foto_proyeccion',
+                       'aprobar_direccion_con_foto', 'aplicar_lote_proyeccion', 'devolver_cola_larga', 'aplicar_decision_mesa',
+                       'flujo_huella_base', 'pasar_a_proyeccion_viva', 'revertir_paso_a_viva')
+     and r.rolname in ('anon', 'authenticated')
+     and pg_catalog.has_function_privilege(r.oid, p.oid, 'EXECUTE');
+  if v_falta is not null then
+    raise exception '0055 poscondicion: anon o authenticated pueden ejecutar funciones de la 0055: %', v_falta;
+  end if;
+  select string_agg(p.proname, ', ' order by p.proname) into v_falta
+    from pg_catalog.pg_proc p
+    join pg_catalog.pg_roles r on r.rolname = 'service_role'
+   where p.pronamespace = 'public'::regnamespace
+     and p.proname in ('pasar_a_proyeccion_viva', 'revertir_paso_a_viva')
+     and pg_catalog.has_function_privilege(r.oid, p.oid, 'EXECUTE');
+  if v_falta is not null then
+    raise exception '0055 poscondicion: service_role puede ejecutar el paso o su vuelta (solo el dueño): %', v_falta;
   end if;
 
   if not exists (select 1 from public.proyeccion_eventos e where e.tipo = 'paso_a_viva')

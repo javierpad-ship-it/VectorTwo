@@ -12,6 +12,7 @@ import {
   comoResultadoFoto,
   elegirProyeccionDeCompras,
   MENSAJES_VIVA,
+  mensajeSinProyeccion,
   rechazoDeFoto,
   tipoFotoDe,
   totalesDeResumen,
@@ -136,7 +137,7 @@ export async function proyeccionDeCompras(d: Db, anio: number): Promise<Salida<P
     fotoReferencia: foto,
     cerradas,
   });
-  if (!eleccion) return fallaMensaje(viva ? `La proyección viva no cubre ${anio}.` : MENSAJES_VIVA.sin_proyeccion, 404, "sin_proyeccion");
+  if (!eleccion) return fallaMensaje(mensajeSinProyeccion(viva, anio), 404, "sin_proyeccion");
   return listo({
     proyeccion: eleccion.proyeccion,
     fuente: eleccion.fuente,
@@ -234,7 +235,13 @@ export function aFotoApi(p: ProyeccionDb, referencias: readonly ReferenciaDb[]):
 
 export const TAMANO_PAGINA_FOTOS = 50;
 
-/** Cursor de la lista de fotos: `foto_tomada_at|id` de la última de la página. */
+/**
+ * Cursor de la lista de fotos: `foto_tomada_at|id` de la última de la página.
+ *
+ * SEGURIDAD: NO relajar esta expresión. Sus dos partes se interpolan tal cual dentro del filtro `.or()` de PostgREST (`leerFotosDb`), que no las
+ * escapa: una coma, un paréntesis, un punto o un espacio de más permitirían inyectar condiciones al filtro (p. ej. leer filas que no son fotos).
+ * Solo dígitos, `-`, `:`, `.`, `T`, `Z`, `+` en la fecha y hexadecimal con guiones en el id; ancla `^…$` obligatoria.
+ */
 const CURSOR = /^(\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)\|([0-9a-f-]{36})$/i;
 
 /**

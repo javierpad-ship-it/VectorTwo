@@ -68,6 +68,7 @@ export async function leerFotosDb(db: Db, q: { anio?: number; motivos?: readonly
   let c = db.from("proyecciones").select("*").not("foto_motivo", "is", null);
   if (q.anio !== undefined) c = c.eq("anio_en_curso", q.anio);
   if (q.motivos) c = c.in("foto_motivo", [...q.motivos]);
+  // `despuesDe` llega validado por `CURSOR` (viva.ts): se interpola sin escapar en el `.or()`, así que esa expresión no se relaja.
   if (q.despuesDe) c = c.or(`foto_tomada_at.lt.${q.despuesDe.tomada},and(foto_tomada_at.eq.${q.despuesDe.tomada},id.lt.${q.despuesDe.id})`);
   const { data, error } = await c.order("foto_tomada_at", { ascending: false }).order("id", { ascending: false }).limit(q.limite);
   return { data: data ?? [], error };
@@ -103,13 +104,32 @@ export async function eliminarProyeccionDb(db: Db, id: string) {
  * la lectura y esta escritura no se toca nada y `data` es `null` (el handler responde `409 calculo_en_curso`).
  */
 export async function tomarCalculo(db: Db, id: string, valorLeido: string | null, ahora: string, updatedAtLeido?: string) {
-  // 07k (R11): `calculo_incompleto` se enciende al tomar el candado y solo lo apaga el guardado final (`guardarResultadoCalculo`): mientras tanto
-  // el Flujo lee la foto de referencia de la viva.
-  let consulta = db.from("proyecciones").update({ calculando_desde: ahora, calculo_incompleto: true }).eq("id", id).eq("estado", "en_trabajo");
+  // 07k (R11): el candado NO enciende `calculo_incompleto`: lo hace `marcarCalculoIncompleto` justo antes de la primera escritura. Un cálculo que se
+  // retira antes de escribir (mes sin cargar, prerrequisitos, otro cálculo que pasa antes) deja la bandera como estaba. Mientras el candado está
+  // vivo el Flujo ya lee la foto de referencia (`calculando`), así que no hace falta la bandera para eso.
+  let consulta = db.from("proyecciones").update({ calculando_desde: ahora }).eq("id", id).eq("estado", "en_trabajo");
   consulta = valorLeido === null ? consulta.is("calculando_desde", null) : consulta.eq("calculando_desde", valorLeido);
   // `0.10.8` (07c): con `updatedAtLeido` la proyección tampoco debe haber cambiado entre la lectura y el candado (`PUT …/crecimientos`).
   if (updatedAtLeido !== undefined) consulta = consulta.eq("updated_at", updatedAtLeido);
   const { data, error } = await consulta.select("*").maybeSingle();
+  return { data, error };
+}
+
+/**
+ * 07k (R11): enciende `calculo_incompleto` JUSTO antes de la primera escritura del cálculo, y solo si la proyección sigue `en_trabajo` y con el
+ * candado que se tomó (si no, `data` es `null` y no escribe: se cerró, se archivó, se eliminó o el candado caducó y lo tomó otro). Es a la vez la
+ * comprobación «antes de escribir» del cálculo. Solo la apaga el guardado final (`guardarResultadoCalculo`): si algo falla después, la bandera
+ * queda encendida porque lo guardado puede estar a medias, y el Flujo lee la foto de referencia hasta que un cálculo termine bien.
+ */
+export async function marcarCalculoIncompleto(db: Db, id: string, valorTomado: string) {
+  const { data, error } = await db
+    .from("proyecciones")
+    .update({ calculo_incompleto: true })
+    .eq("id", id)
+    .eq("estado", "en_trabajo")
+    .eq("calculando_desde", valorTomado)
+    .select("*")
+    .maybeSingle();
   return { data, error };
 }
 

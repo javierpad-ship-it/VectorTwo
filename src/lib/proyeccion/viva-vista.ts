@@ -62,6 +62,16 @@ export function textoCambiosDesdeFoto(foto: { periodo: string; es_la_viva: boole
   return `Desde la foto de ${mes}: ${conCambio.map((c) => `${c.anio} ${conSigno(c.delta_u)} u`).join(" · ")}`;
 }
 
+/**
+ * El aviso de la cabecera cuando el último cálculo de la viva no terminó (`calculo_incompleto`). Con foto de referencia de `k'`, Compras lee esa
+ * foto (R14). Sin ella (`es_la_viva` o sin meses publicados) no hay foto que leer y Compras sigue con la viva tal como quedó (R6): hay que decirlo,
+ * porque lo que ve puede estar a medio guardar.
+ */
+export function textoCalculoIncompleto(foto: { periodo: string; es_la_viva: boolean } | null): string {
+  if (foto && !foto.es_la_viva) return `El último cálculo no terminó: mientras tanto Compras lee la foto de ${mesCorto(foto.periodo)}. Recalcula para completarlo.`;
+  return "El último cálculo no terminó y no hay foto de referencia: Compras sigue leyendo esta proyección, que puede estar a medio guardar. Recalcula para completarlo.";
+}
+
 /** Los meses que pasan a reales al avanzar el corte: los posteriores a `hasta` hasta `kPrima`, en orden (`aaaa-mm`). Vacío si no hay atraso. */
 export function mesesQuePasanAReales(hasta: string, kPrima: string | null): string[] {
   if (kPrima === null || !corteAtrasado(hasta, kPrima)) return [];

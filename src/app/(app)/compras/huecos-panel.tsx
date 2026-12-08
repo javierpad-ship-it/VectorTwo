@@ -222,7 +222,7 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
               <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {mostradas.map((t) => (
                   <li key={t.clave}>
-                    <TarjetaHueco tarjeta={t} imiMin={huecos.datos!.datos.parametros.imi_min} imiMax={huecos.datos!.datos.parametros.imi_max} periodos={huecos.datos!.datos.periodos} meses={meses} kPrima={huecos.datos!.datos.k_prima} fotoReferencia={huecos.datos!.datos.proyeccion?.foto_referencia ?? null} />
+                    <TarjetaHueco tarjeta={t} imiMin={huecos.datos!.datos.parametros.imi_min} imiMax={huecos.datos!.datos.parametros.imi_max} periodos={huecos.datos!.datos.periodos} meses={meses} kPrima={huecos.datos!.datos.k_prima} fotoReferencia={huecos.datos!.datos.proyeccion?.foto_referencia ?? null} fuente={huecos.datos!.datos.proyeccion?.fuente ?? null} />
                   </li>
                 ))}
               </ul>

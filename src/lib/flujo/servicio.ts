@@ -9,6 +9,7 @@ import { leerRepartosVigentes } from "@/lib/marcas-barrer/servicio";
 import { temporadasDeVersion } from "@/lib/marcas-barrer/reglas";
 import { leerCerradaParaFlujo, leerFilasDeFotoParaFlujo, type CerradaParaFlujo } from "@/lib/proyeccion/servicio";
 import type { OrigenProyeccionFlujoApi } from "@/lib/proyeccion/tipos-viva";
+import { mensajeSinProyeccion } from "@/lib/proyeccion/viva-reglas";
 import { falla, fallaDb, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { hoyLima } from "@/lib/tiendas/estado";
 import type { CompraRegistro, DestinoCompra, EntregaRegistro, LineaRegistro, Mes, RecepcionRegistro, RepartoRegistro, TipoLinea } from "@/lib/compras/tipos";
@@ -320,7 +321,7 @@ async function calcular(d: Db, huellaBase: HuellaBaseJson, huella: string, hoy: 
   const kPrima = hastaPorDefecto(publicados, hoy);
   if (kPrima === null) return errorFlujo("sin_mes", "Todavía no hay meses publicados en Venta y stock.");
   const plan = planHorizonte(kPrima, aniosDeCompras(huellaBase));
-  if (plan === null) return errorFlujo("sin_proyeccion");
+  if (plan === null) return errorFlujo("sin_proyeccion", mensajeSinProyeccion(huellaBase.proyeccion_compras.viva));
 
   const meses13 = mesesEntre(sumarMes(kPrima, -12), kPrima);
   const cargaDe = new Map(huellaBase.cargas.map((c) => [c.periodo, c.carga_id]));
@@ -446,7 +447,7 @@ async function calcular(d: Db, huellaBase: HuellaBaseJson, huella: string, hoy: 
     hasta_periodo: cerradaData.proyeccion.hasta_periodo,
     foto_referencia: cerradaData.foto_referencia,
     cambio_vs_foto_u: cambioVsFotoPorAnio(cerradaData.filas, filasFoto),
-    salud_barata: saludBarata(cerradaData.filas, cerradaData.proyeccion.hasta_periodo, kPrima),
+    salud_barata: saludBarata(cerradaData.filas, cerradaData.proyeccion.hasta_periodo, kPrima, cerradaData.fuente),
   };
 
   return listo({
@@ -465,7 +466,7 @@ async function calcular(d: Db, huellaBase: HuellaBaseJson, huella: string, hoy: 
     sugerencias: sugerenciasPorEntrega(resultado.filas),
     origen,
     cambio_vs_foto: cambiosVsFotoPorClave(cerradaData.filas, filasFoto, resultado.periodos.slice(1)),
-    sin_decidir: clavesSinDecidir(cerradaData.filas),
+    sin_decidir: clavesSinDecidir(cerradaData.filas, cerradaData.fuente),
   });
 }
 

@@ -72,7 +72,7 @@ export function comoHuellaBase(json: unknown): HuellaBaseJson {
       .map((c) => ({ id: String(c.id ?? ""), anio_en_curso: numero(c.anio_en_curso), updated_at: String(c.updated_at ?? "") })),
     proyeccion_compras: {
       viva: viva
-        ? { id: String(viva.id ?? ""), anio_en_curso: numero(viva.anio_en_curso), revision: numero(viva.revision), calculando: viva.calculando === true, calculo_incompleto: viva.calculo_incompleto === true }
+        ? { id: String(viva.id ?? ""), anio_en_curso: numero(viva.anio_en_curso), revision: numero(viva.revision), updated_at: texto(viva.updated_at), calculando: viva.calculando === true, calculo_incompleto: viva.calculo_incompleto === true }
         : null,
       foto_referencia: foto ? { id: String(foto.id ?? "") } : null,
     },

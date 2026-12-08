@@ -255,6 +255,14 @@ describe("cabecera de la viva y banda de solo lectura", () => {
     expect(s).toContain("El último cálculo no terminó: mientras tanto Compras lee la foto de nov-26.");
   });
 
+  it("con el cálculo incompleto y SIN foto de referencia (es_la_viva, R6) no dice que Compras lee una foto: sigue leyendo la viva", () => {
+    for (const foto of [{ id: "v", nombre: "Viva", periodo: "2026-11", es_la_viva: true }, null]) {
+      const s = html(createElement(CabeceraViva, { viva: viva({ calculo_incompleto: true, foto_referencia: foto }), calculando: false, ocupado: false, hoy: "2026-12-07", onAvanzarCorte: noop, onGuardarFoto: noop, onDestinoChip: noop }));
+      expect(s).not.toContain("lee la foto");
+      expect(s).toContain("Compras sigue leyendo esta proyección");
+    }
+  });
+
   it("banda gris: una foto dice su tipo; una del archivo anterior, que es archivada; las dos con «Volver a la viva»", () => {
     const foto = html(createElement(BandaSoloLectura, { proyeccion: proyeccion({ estado: "archivada", nombre: "Foto nov-26", foto_motivo: "mensual", hasta_periodo: "2026-09-01" }), onVolver: noop }));
     expect(foto).toContain("Foto nov-26 · Mensual · datos hasta set-26 · solo lectura");
@@ -306,7 +314,7 @@ describe("Flujo, Huecos y Compras: origen, bandas y sellos", () => {
     expect(selloCambio(undefined, null)).toBeNull();
     expect(selloCambio(-300, { periodo: "2026-11" })).toEqual({ texto: "Cambió −300 u", ayuda: "La demanda del horizonte cambió −300 u desde la foto de nov-26." });
     const fila = (cambio: number | undefined, sinDecidir?: boolean) => ({ clave: String(cambio), fila: { cambio_vs_foto_u: cambio, sin_decidir: sinDecidir } }) as unknown as FilaDeLista;
-    const s = html(createElement(SellosProyeccion, { fila: fila(250, true), fotoReferencia: { periodo: "2026-11" } }));
+    const s = html(createElement(SellosProyeccion, { fila: fila(250, true), fotoReferencia: { periodo: "2026-11" }, fuente: "viva" }));
     expect(s).toContain("Cambió +250 u");
     expect(s).toContain("Sin decidir");
     expect(s).not.toContain("<a ");

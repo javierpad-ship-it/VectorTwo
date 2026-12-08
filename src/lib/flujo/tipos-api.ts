@@ -721,7 +721,8 @@ export const ESTADO_HTTP_ERROR_FLUJO: Record<CodigoErrorFlujo, number> = {
 };
 
 export const MENSAJE_ERROR_FLUJO: Record<CodigoErrorFlujo, string> = {
-  sin_proyeccion: "Todavía no hay una proyección que alimente el flujo. Ábrela en Proyección.",
+  // Neutro (vale con viva y antes del paso); el servicio del Flujo manda el texto preciso con `mensajeSinProyeccion`.
+  sin_proyeccion: "No hay una proyección que alimente el flujo para estos meses. Revísalo en Proyección.",
   sin_mes: "Ese mes no está publicado en Venta y stock.",
   sugerencia_vencida: "La conciliación cambió: recarga.",
   tipo_no_disponible: "Esta sugerencia es de un lote que toca varias filas: confirma el ingreso desde la compra.",

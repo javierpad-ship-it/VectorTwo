@@ -9,6 +9,8 @@ import {
   enTrabajoPorDefecto,
   MENSAJE_FOTO_SOLO_LECTURA,
   MENSAJES_VIVA,
+  conSellosDeViva,
+  mensajeSinProyeccion,
   proyeccionQueUsaComprasDeLista,
   rechazoAvanzarCorte,
   rechazoDeFoto,
@@ -209,5 +211,23 @@ describe("totales y cambios desde la foto", () => {
       { anio: 2026, delta_u: 16717 },
       { anio: 2027, delta_u: 64440 },
     ]);
+  });
+});
+
+describe("404 sin_proyeccion y sellos del Flujo según haya viva", () => {
+  it("sin viva pide cerrar la proyección del año; con viva dice que la viva no cubre los meses", () => {
+    expect(mensajeSinProyeccion(null)).toBe(MENSAJES_VIVA.sin_proyeccion);
+    expect(mensajeSinProyeccion(null, 2027)).toContain("Cierra la del año");
+    expect(mensajeSinProyeccion({ anio_en_curso: 2026 })).toBe("La proyección viva (2026) no cubre los meses que mira Compras. Revísala en Proyección.");
+    expect(mensajeSinProyeccion({ anio_en_curso: 2026 }, 2028)).toBe("La proyección viva (2026) no cubre 2028. Revísala en Proyección.");
+    expect(mensajeSinProyeccion({ anio_en_curso: 2026 })).not.toContain("Cierra");
+  });
+
+  it("los sellos existen con la viva o su foto; no antes del paso ni sin fuente", () => {
+    expect(conSellosDeViva("viva")).toBe(true);
+    expect(conSellosDeViva("foto_referencia")).toBe(true);
+    expect(conSellosDeViva("cerrada_transicion")).toBe(false);
+    expect(conSellosDeViva(null)).toBe(false);
+    expect(conSellosDeViva(undefined)).toBe(false);
   });
 });

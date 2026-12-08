@@ -8,6 +8,7 @@ import type { FilaFlujoDetalleApi, ParametrosFlujoApi, SubflujoApi } from "@/lib
 import { urlLlegadas, useLlegadas } from "@/lib/flujo/use-flujo";
 import { mesCorto, mesLargo, porcentaje, unidades, unidadesU } from "./formato";
 import { columnasDesdeK, columnasDetalle, filasMatrizDetalle, filasMatrizResto, filasMatrizSubflujo, OPCIONES_HISTORIA, type MesesHistoria } from "./matriz";
+import type { FuenteCompras } from "@/lib/proyeccion/viva-reglas";
 import { SellosProyeccion } from "./lista-filas";
 import { CifraImi, SelloSenal } from "./senal";
 import { TablaLlegadas, type DatosLlegadas } from "./tabla-llegadas";
@@ -28,8 +29,11 @@ export function DetalleFila({
   onHistoria,
   hrefLlegadasGml,
   fotoReferencia = null,
+  fuente = null,
 }: {
   detalle: FilaFlujoDetalleApi;
+  /** 07k §4.4: de dónde sale la demanda; «Sin decidir» solo con la viva o su foto. */
+  fuente?: FuenteCompras | null;
   /** 07k §4.4: la foto de referencia de la proyección (de `datos.proyeccion` de la lista), para la ayuda de «Cambió ±N u». */
   fotoReferencia?: { periodo: string } | null;
   parametros: Pick<ParametrosFlujoApi, "imi_min" | "imi_max">;
@@ -59,7 +63,7 @@ export function DetalleFila({
             {detalle.responsable ? ` · responsable: ${detalle.responsable.nombre}` : ""}
           </p>
           {/* 07k §3.3 y §4.4: los mismos sellos que la fila en la lista («Cambió ±N u» y «Sin decidir»), sin enlaces. */}
-          <SellosProyeccion fila={{ fila: detalle }} fotoReferencia={fotoReferencia} />
+          <SellosProyeccion fila={{ fila: detalle }} fotoReferencia={fotoReferencia} fuente={fuente} />
         </div>
         <SelloSenal senal={detalle.resumen.senal} />
       </div>
