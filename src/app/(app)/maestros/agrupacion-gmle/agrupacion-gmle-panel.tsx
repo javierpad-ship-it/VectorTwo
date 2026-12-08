@@ -61,7 +61,7 @@ export function AgrupacionGmlePanel() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Reporte agrupación GMLE</h1>
+          <h1 className="text-2xl font-semibold">Revisión de estacionalidad por línea</h1>
           <p className="mt-1 max-w-3xl text-sm text-tinta-suave">
             Cómo quedó la agrupación de estacionalidad de cada equivalencia y qué nivel de planificación tiene su nodo: en un nodo GML, M7 lee
             todas las equivalencias como una unidad; en un GMLE, cada una por separado. Solo lectura: lo que encuentres se corrige en

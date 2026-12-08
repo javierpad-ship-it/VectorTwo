@@ -4,7 +4,7 @@ import { perfilActual } from "@/lib/auth/guard";
 import { puedeEditarMaestros } from "@/lib/auth/roles";
 import { MarcasBarrerPanel } from "./marcas-barrer-panel";
 
-export const metadata = { title: "Marcas al barrer por GML" };
+export const metadata = { title: "Marcas al barrer por línea" };
 
 export default async function MarcasBarrerPage() {
   const r = await perfilActual();

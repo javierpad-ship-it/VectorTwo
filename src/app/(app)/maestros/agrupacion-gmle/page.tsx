@@ -3,7 +3,7 @@ import { perfilActual } from "@/lib/auth/guard";
 import { puedeEditarMaestros } from "@/lib/auth/roles";
 import { AgrupacionGmlePanel } from "./agrupacion-gmle-panel";
 
-export const metadata = { title: "Reporte agrupación GMLE" };
+export const metadata = { title: "Revisión de estacionalidad por línea" };
 
 export default async function AgrupacionGmlePage() {
   const r = await perfilActual();

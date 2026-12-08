@@ -78,6 +78,7 @@ export function Sidebar({
                       <Link
                         href={hrefDe(l)}
                         onClick={onCerrar}
+                        title={l.ayuda}
                         className={`block rounded-md px-2 py-1.5 text-sm transition-colors ${
                           activo
                             ? "bg-marca-suave font-medium text-marca-oscura"

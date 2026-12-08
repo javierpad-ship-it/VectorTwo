@@ -190,7 +190,7 @@ export function IntercompanyPanel() {
       <p className="text-xs text-tinta-suave">
         ¿La marca no aparece al crear una regla? Revisa que esté cargada y vigente en{" "}
         <Link href={RUTA_MARCAS} className="underline underline-offset-2">
-          Agrupaciones y marcas
+          Marcas y agrupaciones
         </Link>
         .
       </p>

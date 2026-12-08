@@ -220,7 +220,7 @@ describe("menú y acceso por rol", () => {
     expect(compras?.links.map((l) => [l.href, l.label])).toEqual([
       ["/compras", "Huecos"],
       ["/compras/flujo", "Flujo mensual"],
-      ["/compras/registro", "Compras"],
+      ["/compras/registro", "Registro de compras"],
       ["/compras/agrupadores", "Viajes y embarques"],
       ["/compras/fotos", "Fotos"],
       ["/compras/proveedores", "Proveedores"],
