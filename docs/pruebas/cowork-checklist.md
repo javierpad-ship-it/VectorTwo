@@ -845,6 +845,40 @@ Contexto: la misma app, más fácil de leer y de tocar. No cambia ninguna ruta n
 
 Además, en cada paso: la versión del pie del menú es **0.26.2 · UX 1** o posterior, los botones azules se leen bien (azul más oscuro que antes) y no hay errores en la consola del navegador. **Validación de negocio (Javier):** que los nombres nuevos del menú se entienden y que el rojo o azul del IMI se lee de un vistazo.
 
+## AH. 07k E1: proyección viva (hito de `0.27.0 · M7 p`, ficha `docs/modulos/07k-proyeccion-continua.md`, §6 «Hito con Javier (E1)» y «Cambios respecto a la especificación (E1)»)
+
+Contexto: esta versión trae una sola proyección viva, la que leerán Compras, Huecos, la Mesa, el Seguimiento y la Aprobación de dirección, corregida en el lugar y con fotos que no cambian. Pero **la viva no existe hasta que se ejecuta el paso** (`pasar_a_proyeccion_viva`), y el paso **no se hace hasta que Javier diga «sí» de forma explícita**, después de revisar el reporte `scripts/t0-0055.sql`. Por eso la sección tiene dos partes: la primera se recorre en cuanto se publica; la segunda, solo después del paso autorizado. La sección AF sigue reservada para la ficha 08i.
+
+**Prerrequisitos.** La `0055` aplicada en Vector2 y la `0.27.0 · M7 p` publicada. Sesión de admin o planner y, para los pasos marcados, un comprador.
+
+### Parte 1. Antes del paso: todo se ve igual
+
+**Solo lectura**, salvo el paso 4, marcado **(escribe)**.
+
+1. **Proyección como siempre.** Planificación → Proyección muestra el selector, «Nueva proyección», «Copiar» y, según el estado, «Cerrar», «Archivar» y «Eliminar». No aparecen la cabecera de la viva, «Guardar foto» ni «Fotos».
+2. **Flujo sin sellos.** Compras › Flujo: las cifras son las de la cerrada de siempre (el primer Flujo después de publicar tarda más: se recalcula entero). No aparecen la línea de origen, las insignias «Cambió» ni «Sin decidir», el filtro «Solo lo que cambió» ni la banda de meses que no suman. Huecos, igual.
+3. **Inicio sin línea de salud** de la proyección, con cualquier rol.
+4. **(escribe) Cerrar y archivar funcionan.** Solo con una proyección de prueba que se pueda cerrar o archivar sin afectar a Compras (si no hay, se salta y se anota): «Cerrar» abre su modal con los motivos de siempre y «Archivar» pide confirmar con el diálogo de la app. Ninguno responde «retirada».
+5. **Aprobación de dirección, Seguimiento y Mesa** abren y comparan como en la `0.26.2`: no aparecen «Escribe en: …» en la Mesa ni fotos en «Comparar con».
+
+### Parte 2. Después del paso (solo cuando Javier lo autorice)
+
+**Solo lectura**, salvo los pasos 7, 8 y 12, marcados **(escribe)**. Antes de empezar, el coordinador confirma que el paso se ejecutó y que hay una sola viva.
+
+6. **Cabecera de la viva.** Planificación → Proyección abre una sola proyección, sin selector, con «Compras, Huecos y la Mesa leen esta proyección.», los datos hasta qué mes, los cambios desde la foto de referencia y el último cambio. No están «Nueva proyección», «Copiar», «Cerrar», «Archivar» ni «Eliminar».
+7. **(escribe) «Guardar foto».** Guardar una foto con el nombre `PRUEBA AH` y una nota. Un nombre repetido da error con su explicación.
+8. **(escribe) «Avanzar el corte».** Si hay un mes publicado posterior a «datos hasta», el botón «Actualizar con la venta hasta …» está visible; el modal explica qué pasa, pide confirmar, muestra el progreso y termina con un resumen por año. Lo decidido no cambia. Si ya está al día, el botón no aparece.
+9. **Los cinco chips.** Solo se ven los que tienen algo: «Filas sin decidir», «Meses que no suman», «Crecimientos o factor sin aprobar», «Láminas sin escribir» y «Al día». Cada uno lleva a su lugar (Aprobación, Mensual, Crecimientos o Factores, la Mesa, o abre «Actualizar con la venta» pidiendo confirmar); ninguno recalcula solo.
+10. **«Fotos».** La pantalla lista la cerrada anterior como «Mensual» (con su nota), la foto `PRUEBA AH` como «Guardada a mano» y la foto automática del mes, si ya se tomó. «Abrir» la muestra en solo lectura con la banda «Foto … · solo lectura» y «Volver a la viva»; no hay controles de decisión.
+11. **Flujo con origen y sellos.** Compras › Flujo muestra la línea de origen («Proyección … · datos hasta … · actualizada …»), con enlace para el planner y sin enlace para el comprador. Las filas que cambiaron frente a la foto llevan «Cambió ±N u» y las propuestas sin decidir «Sin decidir», también en el detalle de la fila; «Solo lo que cambió» las filtra. Si hay meses que no suman, el planner ve la banda roja y el comprador solo «Planificación tiene pendientes en la proyección». Huecos, igual.
+12. **(escribe) Una decisión llega al Flujo.** Cambiar la cifra de una fila de prueba en Proyección y recargar el Flujo: la fila refleja el cambio y lleva «Cambió». Al terminar, devolverla a su valor.
+13. **Aprobación de dirección «Comparar con».** El selector separa proyecciones y fotos y, si hubo una aprobación, por defecto compara con su foto. La pestaña «Bloqueos» muestra los cinco chips. (Aprobar solo con autorización de Javier: crea una foto «Aprobación de dirección» en Fotos.)
+14. **Seguimiento con referencia en una foto.** Compara contra «lo que Compras leía al publicarse …» (la foto del mes) o la viva; las fotos aparecen entre las referencias elegibles; «Ajustar» abre la viva.
+15. **Mesa «Escribe en».** La Mesa dice «Escribe en: Proyección …», sin selector de destino. (Escribir una lámina solo con autorización, como manda 07j; al terminar dice «Listo: el Flujo y las compras ya leen estas cifras.».)
+16. **Inicio con la línea de salud.** Admin, planner y gerente de compras ven en Inicio una línea con la salud de la viva; el comprador no la ve.
+
+Además, en cada paso: la versión del pie del menú es **0.27.0 · M7 p** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** autorizar el paso con el reporte de T0 delante; después, que la viva es «la» proyección que quiere trabajar, que los chips muestran lo que antes estaba detrás de «Cerrar» y que confirma los defaults P1 a P6 de la §11 de la ficha.
+
 ## Informe (al terminar cualquier sección)
 
 Entrega: lista de pasos con ✔ / ✘, capturas de cada ✘, tiempos lentos y errores de consola. Marca como **bloqueante** cualquier cosa que impida usar la pantalla o muestre cifras distintas de las esperadas.

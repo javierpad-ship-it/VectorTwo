@@ -2,6 +2,38 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.27.0 · M7 p — 2026-12-08
+
+**Una sola proyección viva, primera entrega (E1 de la ficha `docs/modulos/07k-proyeccion-continua.md`).** Prepara el cambio que pidió Javier el 2026-12-07: que exista una sola proyección en trabajo, la que leen Compras, Huecos, la Mesa, el Seguimiento y la Aprobación de dirección, y que se corrija mes a mes en el lugar, sin copiar ni cerrar. Lo que hoy da una cerrada (cifras fijas para comparar) lo dan **fotos** que no cambian nunca. Migración **`0055`**. Decisiones 334 a 348 (las de la ficha) y 373 a 379 (las de la construcción) de `DECISIONES.md`.
+
+**Esta versión trae el código, pero no hace el paso.** Mientras no se ejecute `pasar_a_proyeccion_viva`, no existe ninguna proyección viva y la app funciona en «modo de transición»: lee y escribe como antes. **El paso no se ejecuta hasta que Javier diga «sí» de forma explícita**, después de revisar el reporte de solo lectura (`scripts/t0-0055.sql`) con las huellas y los totales de las dos proyecciones del año. Si cambia algo entre el reporte y el paso, la función se niega y hay que rehacer el reporte. Tiene su vuelta atrás probada (`revertir_paso_a_viva`).
+
+**Qué cambia antes del paso (casi nada).**
+- Proyección se ve igual: selector, «Nueva proyección», «Copiar», «Cerrar», «Archivar» y «Eliminar» siguen donde estaban y funcionan como siempre.
+- El Flujo y Huecos leen la cerrada de siempre, sin sellos nuevos ni línea de salud. El primer Flujo después de publicar se recalcula entero porque cambia la versión del método (`VERSION_METODO_FLUJO` pasa de 5 a 6).
+- Mensajes nuevos: si no hay proyección que leer, el Flujo dice «sin proyección» con la salida que corresponde (cerrar la del año, mientras no haya viva); los errores de la proyección viva («una sola viva», «no se elimina», «ya al día», «retirada») ya existen pero no pueden salir todavía.
+- Inicio no muestra la línea de salud: solo aparece con la viva.
+- Por dentro, cada decisión de la proyección ya registra su evento (quién, qué y cuánto), aunque el historial solo empieza a guardar cambios con la viva.
+
+**Qué cambia después del paso.**
+- **Proyección: una sola pantalla, sin selector.** Abre la viva con una cabecera que dice que Compras, Huecos y la Mesa la leen, los datos hasta qué mes, los cambios desde la foto de referencia y el último cambio. Desaparecen «Nueva proyección», «Copiar», «Cerrar», «Archivar» y «Eliminar»; cerrar y archivar responden «retirada» con la sugerencia de guardar una foto.
+- **«Actualizar con la venta hasta *mes*»** (avanzar el corte): los meses publicados pasan a reales, lo no decidido recalcula su propuesta y lo decidido no cambia. Pide confirmar, muestra el progreso y un resumen por año. Es todo o nada: si falla antes de escribir, la viva queda como estaba.
+- **Cinco chips de salud** en vez del modal de Cerrar: «Filas sin decidir», «Meses que no suman», «Crecimientos o factor sin aprobar», «Láminas sin escribir» y «Al día». Cada uno lleva a la pestaña o la pantalla donde se resuelve; ninguno bloquea nada.
+- **«Guardar foto»** (nombre y nota) y la pantalla **Fotos** (`/planificacion/proyeccion/fotos`): tipo, mes de referencia, datos hasta, quién la tomó, totales y diferencia con la viva, «Abrir» en solo lectura con «Volver a la viva» y el archivo anterior plegado. Cada mes publicado deja su foto automática (se reutiliza si nada cambió).
+- **Flujo y Huecos:** línea de origen («Proyección … · datos hasta … · actualizada …»), con enlace para quien planifica; banda ámbar si un recálculo está en curso o no terminó (se lee la foto del mes); banda de meses que no suman (el comprador ve solo «Planificación tiene pendientes»); insignias «Cambió ±N u» y «Sin decidir» por fila, también en el detalle, y el filtro «Solo lo que cambió».
+- **Aprobación de dirección:** abre la viva; «Comparar con» separa proyecciones y fotos, y por defecto compara con la foto de la última aprobación; aprobar guarda una foto de esas cifras en la misma operación. La pestaña «Bloqueos» muestra los cinco chips.
+- **Seguimiento:** compara contra la foto del mes («lo que Compras leía al publicarse …») o la viva; las fotos son elegibles como referencia.
+- **Mesa:** «Escribe en: Proyección …» y, al terminar, «Listo: el Flujo y las compras ya leen estas cifras.».
+- **Inicio:** una línea con la salud de la viva para admin, planner y gerente de compras.
+
+**Despliegue.** Primero la `0055` en Vector2 (aditiva e inocua para la `0.26.2`: sin viva ni fotos, nada cambia de comportamiento), después el código. El paso, aparte y solo con el «sí» de Javier. Sin variables nuevas.
+
+**Revisión.** QA: apta; el hallazgo importante (la bandera de cálculo incompleto se encendía al tomar el candado y dejaba bloqueadas fotos, Aprobación de dirección y Seguimiento tras una salida temprana) quedó corregido en `c3cfcbe`. Seguridad: apta, sin hallazgos críticos, altos ni medios; la poscondición de la `0055` falla si `anon` o `authenticated` pueden ejecutar alguna de sus funciones o si `service_role` puede ejecutar el paso o su vuelta.
+
+**Lo que queda.** E2 (Historial, Deshacer, Comparar fotos con Excel y «Plan vivo» en el Seguimiento) y E3 (cambio de año, **publicada antes de que se publique enero de 2027**). Los códigos de la Mesa para una viva de otro año (`sin_viva_del_anio`) van con E3.
+
+**Pruebas.** 10 021 pruebas en verde y 2 omitidas, en 455 archivos; lint, tipos y build en verde. Archivos nuevos `tests/proyeccion.viva*.test.ts` (resolutor, rutas, pantalla, pendientes, cálculo incompleto y estática: R8, R13 y que ningún código llame al paso), `tests/proyeccion.salud.test.ts` e integración contra Postgres con la `0055` (`tests/integracion/proyeccion-viva.int.test.ts`). Validación local de la `0055`: cadena completa dos veces, `scripts/humo-0055.sql` (97 comprobaciones) y siete humos anteriores ajustados. El hito es la sección AH de `docs/pruebas/cowork-checklist.md`, en dos partes: antes del paso y, con autorización de Javier, después.
+
 ## 0.26.2 · UX 1 — 2026-12-08
 
 **Primera tanda del informe de UX** (`docs/ux/informe-ux-2026-12-07.md`): los arreglos rápidos 1 a 14 salvo el 12, más el kit y la accesibilidad de la tanda 4 y las correcciones de QA. No cambia ninguna ruta, ninguna API ni la base de datos: es la misma app, más fácil de leer y de usar. **Sin migración.** Decisiones 357 a 362 de `DECISIONES.md`.

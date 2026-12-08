@@ -1,10 +1,24 @@
 # 07k · Una sola proyección viva (proyección continua)
 
-> **Estado:** especificada el 2026-12-07 y **ajustada el 2026-12-08 con la revisión del `arquitecto-revisor`**. Sin construir. Pedido de Javier del 2026-12-07: «el flujo es un trabajo que nunca se cierra… se va actualizando mes a mes… esto tenemos que mejorarlo como flujo y dinámica de trabajo. Solo hay un flujo en proceso constante.»
+> **Estado (2026-12-08): E1 construida, `0.27.0 · M7 p`.** Migración `0055` validada en local (humo-0055) y enmendada con las correcciones de QA y seguridad; **se aplica en Vector2 antes de publicar**. QA apta (el hallazgo importante de `calculo_incompleto` quedó corregido en `c3cfcbe`) y seguridad apta sin hallazgos críticos, altos ni medios. **El paso `pasar_a_proyeccion_viva` no se ejecuta hasta el «sí» explícito de Javier** sobre el reporte `scripts/t0-0055.sql`; hasta entonces la app funciona como antes (modo de transición). Decisiones 334 a 348 (§10.1) y 373 a 379 (construcción) registradas en `docs/DECISIONES.md`. Hito: sección AH de `docs/pruebas/cowork-checklist.md`, en dos partes (antes y después del paso). Siguen E2 y E3. Los desvíos de la construcción están marcados en el texto («Construido») y resumidos en «Cambios respecto a la especificación (E1)», más abajo.
+>
+> **Estado de diseño:** especificada el 2026-12-07 y **ajustada el 2026-12-08 con la revisión del `arquitecto-revisor`**. Pedido de Javier del 2026-12-07: «el flujo es un trabajo que nunca se cierra… se va actualizando mes a mes… esto tenemos que mejorarlo como flujo y dinámica de trabajo. Solo hay un flujo en proceso constante.»
 > - **Migración:** una sola, con marcador `07K1` (decisión 48), que toma **la siguiente libre al construir**: es la **`0055_proyeccion_viva.sql`** (escrita y validada en local el 2026-12-08; la `0054` es de 08h T1 y la T3 condicional de M16 pasa a la siguiente libre). Humo `scripts/humo-0055.sql` y reporte de solo lectura `scripts/t0-0055.sql`; desvíos de la construcción en §2.10. Es aditiva e inocua para el código vigente. **El paso de los datos no es una migración**: es la función `pasar_a_proyeccion_viva` que crea la `07K1` y se invoca después, con el código nuevo publicado y el «sí» de Javier (§2.9).
 > - **Entregas:** E1 (la viva y todo lo que Compras necesita, con el historial capturando desde el primer día), E2 (pantallas de Historial, Deshacer, Comparar y «Plan vivo») y E3 (cambio de año, **publicado antes de que se publique enero de 2027**). Ver §9. Cada una toma la siguiente versión libre al cerrar, con la letra siguiente de M7 que esté libre en ese momento (la `· M7 o` la tiene reservada E3a de 07j; decisión 196).
-> - **Decisiones propuestas: 334 a 348, provisionales** (§10). Se registran al construir, corridas a la siguiente libre si otra ficha cierra antes (la ficha 16 tiene la 299 a la 316 y la `0.26.1` usó la 329 a la 333). **Esta ficha cambia decisiones registradas**: la lista, con su número y su porqué, está en §10.2 y en la entrada de `docs/DECISIONES.md` del 2026-12-07.
-> - **Checklist:** una sección nueva por entrega en `docs/pruebas/cowork-checklist.md` (la siguiente libre al construir; hoy AD es de 00b y AF la reserva M16).
+> - **Decisiones 334 a 348** (§10), **registradas con su número al construir E1** (2026-12-08); las de la construcción son la 373 a la 379. **Esta ficha cambia decisiones registradas**: la lista, con su número y su porqué, está en §10.2 y en la entrada de `docs/DECISIONES.md` del 2026-12-07.
+> - **Checklist:** una sección nueva por entrega en `docs/pruebas/cowork-checklist.md` (la siguiente libre al construir). E1 tomó la **AH** (AE es de 08h, AF está reservada para 08i y AG es de UX 1).
+
+### Cambios respecto a la especificación (E1, 2026-12-08)
+
+- **Cerrar y archivar** responden `410 retirada` solo si existe la viva; antes del paso funcionan como siempre (decisión 373; §3.2 y R7).
+- **Crear sin viva** no marca `es_viva`: la viva solo nace del paso (decisión 374; §3.2).
+- **`calculo_incompleto`** se enciende con un `update` condicional justo antes de la primera escritura del cálculo, no al empezar (decisión 375; §2.2 y R11).
+- **Avanzar el corte** es todo o nada, sin `PATCH` previo: `hasta_periodo` va en el guardado final y el bloqueo optimista pasa al candado (decisión 376; §2.10 punto 11, §3.2, R11 y §5.3).
+- **Sellos «Sin decidir» y salud barata** solo con la viva o su foto de referencia; antes del paso el Flujo se ve como siempre (decisión 377; §3.3).
+- **`flujo_huella_base`** lleva el `updated_at` de la viva además de la revisión (decisión 378; §2.7).
+- **Chips de salud** con un solo destino por chip, en `src/lib/proyeccion/salud-destino.ts` (decisión 379; §3.2).
+- **Mesa con viva de otro año:** los códigos `409 sin_viva_del_anio` y `proyeccion_no_editable` de §3.4 no se construyeron; quedan para E3, que es cuando puede pasar.
+- **Pendientes de E1 sin hacer:** ninguno grave. Los mensajes de la Mesa del punto anterior, y la medición de peso con datos reales (P3), que hace T0 antes del paso.
 
 ### Cambios tras la revisión (2026-12-08)
 
@@ -90,7 +104,7 @@ Convenciones de `docs/PLAN.md` §3: español, `id uuid`, `activo`, `created_at`/
 | `foto_de_id` | `uuid` → `proyecciones(id)` `on delete restrict` | sí | De qué viva sale. Nula en `cerrada_anterior`. Índice. |
 | `foto_huella` | `text` `check (foto_huella ~ '^[0-9a-f]{32}$')` | sí | `huella_proyeccion` en el instante de la foto. Con ella se reutiliza una foto (§2.3). Índice `(foto_de_id, foto_huella)`. |
 | `foto_tomada_at`, `foto_por_id` (→ `perfiles` `on delete set null`, índice), `foto_por_nombre` (1-200) | | sí | Obligatorias con `foto_motivo` salvo `foto_por_id` (nulo en las automáticas, con nombre «Automática»). |
-| `calculo_incompleto` | `boolean not null default false` | no | `calcular` lo pone en `true` al empezar y en `false` solo si termina bien. Mientras está en `true`, el Flujo lee la foto de referencia (§5.4). Es dato de la API, nunca `update` en la migración. `calcular` ya toca `proyecciones` (`calculando_desde`, `resumen`), así que no cambia nada de `updated_at` que no cambie hoy. |
+| `calculo_incompleto` | `boolean not null default false` | no | **Construido (decisión 375):** `calcular` lo pone en `true` con un `update` condicional (estado `en_trabajo` y el mismo candado) **justo antes de la primera escritura**, no al empezar, y en `false` solo si termina bien. Las salidas tempranas (mes sin cargar, `409 prerrequisitos`, carrera con otro cálculo) la dejan como estaba. Mientras está en `true`, el Flujo lee la foto de referencia (§5.4). Es dato de la API, nunca `update` en la migración. `calcular` ya toca `proyecciones` (`calculando_desde`, `resumen`), así que no cambia nada de `updated_at` que no cambie hoy. |
 
 Nombres: el índice `(anio_en_curso, upper(nombre))` de la `0018` vale también para las fotos. Las automáticas llevan fecha y hora («Foto nov-26 · 2026-12-07 20:15»). Una manual repetida da `409 nombre_repetido`.
 
@@ -175,7 +189,7 @@ Postgres no admite tablas de transición en un trigger con más de un evento («
 | `pasar_viva(p jsonb) returns jsonb` (nueva, E3) | Cambio de año, en una transacción (§5.6, `PV001` a `PV005`). |
 | `pasar_a_proyeccion_viva(p jsonb)` y `revertir_paso_a_viva(p jsonb)` (nuevas) | El paso de los datos y su vuelta (§2.9). |
 | `aplicar_lote_proyeccion`, `devolver_cola_larga`, `aplicar_decision_mesa` (`create or replace`, misma firma) | **Siguen aceptando solo `en_trabajo`** (así rechazan las fotos sin tocar su lógica). Lo único nuevo es que escriben `evento_id` de `p` en cada registro que escriben y su condición. La de la mesa parte de la versión de la `0053`. |
-| `flujo_huella_base()` (`create or replace`) | **Conserva** `cerradas` (la lee la `0.26.1`) y **añade** `proyeccion_compras: { viva: { id, anio_en_curso, revision, calculando, calculo_incompleto } \| null, foto_referencia: { id } \| null }`. Para el código viejo solo cambia la huella (una recarga de caché). |
+| `flujo_huella_base()` (`create or replace`) | **Conserva** `cerradas` (la lee la `0.26.1`) y **añade** `proyeccion_compras: { viva: { id, anio_en_curso, revision, updated_at, calculando, calculo_incompleto } \| null, foto_referencia: { id } \| null }`. **Construido (decisión 378):** `updated_at` se agregó en las correcciones de QA, porque la revisión no cubre los cambios en la propia fila de la proyección (corte, parámetros, bandera). Para el código viejo solo cambia la huella (una recarga de caché). |
 
 **`aprobaciones_direccion.foto_id`** (columna nueva): `uuid null → proyecciones(id) on delete restrict`, con índice. Es la foto de las cifras aprobadas. El trigger de inmutabilidad de la tabla no cambia (no se actualiza después de insertar). El `check` de `estado_proyeccion` **no cambia**.
 
@@ -239,7 +253,7 @@ Escrita por `datos` en `supabase/migrations/0055_proyeccion_viva.sql` y validada
 8. **PA003 relajada.** Bloquea el paso si ya hay una viva, una foto `cerrada_anterior` o `cierre_anio`, o una referencia activa del mes. Las fotos mensuales, manuales o de aprobación que dejó un paso revertido no lo impiden. Con «ninguna foto», volver a pasar tras una vuelta sería imposible.
 9. **Reutilización de la foto de aprobación.** M14 solo reutiliza una foto `aprobacion` con la misma huella, nunca una mensual ni una manual. La foto manual siempre copia; la mensual reutiliza la más reciente si la huella no cambió.
 10. **Índice de una en trabajo por año.** `proyecciones_en_trabajo_anio_uniq` lo crea el paso y queda después de una vuelta. Es inofensivo: a lo sumo hay una en trabajo por año.
-11. **Avanzar el corte no lleva SQL.** Es el PATCH de `hasta_periodo` más «calcular» en TypeScript.
+11. **Avanzar el corte no lleva SQL.** Se hace en TypeScript. **Construido (decisión 376):** no es un `PATCH` de `hasta_periodo` más «calcular», sino un solo cálculo que escribe `hasta_periodo` en el guardado final; el bloqueo optimista lo da el candado.
 12. **Guardias de vaciado.** Hay triggers por sentencia contra `truncate` mientras existan fotos (proyecciones y sus cuatro hijas) y en las tres tablas de historial.
 13. **Humos anteriores ajustados.** `humo-0025`: clave `proyeccion_compras`. `humo-0031`, `0042`, `0043` y `0046`: `evento_id` fuera de la lista fija R14; el truncate de lotes nombra `proyeccion_cambios`. `humo-0035`: las cuatro tablas nuevas en las listas de privilegios. `humo-0053`: la huella de antes se compara sin `aplicar_decision_mesa`, que la `0055` reemplaza después.
 
@@ -292,13 +306,13 @@ export function asegurarFotoReferencia(d: Db, actor: ActorFoto | null): Promise<
 |---|---|---|---|---|
 | `/api/proyeccion` | GET | `requirePlanner` | — | Lo de hoy más `viva: ProyeccionVivaApi \| null` y (E3) `cambio_de_anio: { disponible, anio_nuevo, motivo }` |
 | `/api/proyeccion/viva` | GET | `requirePlanner` | — | `ProyeccionVivaApi`; `404 sin_viva` |
-| `…/[id]/avanzar-corte` | POST | `requirePlanner` | `{ hasta_periodo?: mes }` (por defecto `k'`) | `201 ProyeccionApi`. Pide antes la foto de referencia; `PATCH hasta_periodo` + `calcular` con el evento `avanzar_corte` (corte antes y después, Δ u por año y bloque, filas bajo lo vendido). `409 no_es_viva`, `409 ya_al_dia`, `409 calculo_en_curso`, `409 hasta_periodo_sin_cargar`, `409 prerrequisitos`, `409 datos_cambiaron` |
+| `…/[id]/avanzar-corte` | POST | `requirePlanner` | `{ hasta_periodo?: mes }` (por defecto `k'`) | `201 ProyeccionApi`. Pide antes la foto de referencia y calcula con el corte nuevo, todo o nada (**construido, decisión 376:** sin `PATCH` previo; `hasta_periodo` se escribe en el guardado final que apaga `calculo_incompleto`), con el evento `avanzar_corte` (corte antes y después, Δ u por año y bloque, filas bajo lo vendido). `409 no_es_viva`, `409 ya_al_dia`, `409 calculo_en_curso`, `409 hasta_periodo_sin_cargar`, `409 prerrequisitos`, `409 datos_cambiaron` |
 | `…/[id]/calcular` | POST | `requirePlanner` | `{}` | Como hoy; en la viva, además: foto previa, `calculo_incompleto` y el evento `recalcular` |
 | `…/[id]` | PATCH | `requirePlanner` | `editarSchema` | Como hoy, más el evento `parametros` |
 | `…/[id]` | DELETE | `requirePlanner` | — | De la viva o de una foto: **`409 no_se_elimina`** |
 | decisiones (`filas/…/anios/…`, `tiendas/…/anios/…`), `aplicar-curva`, `aprobacion/*`, `aprobacion/devolver-cola-larga`, `ia/filas/[filaId]/aceptar`, `ia/gm/[clave]` | PUT / POST | como hoy | como hoy | Como hoy; cada una inserta su evento (`decision`, `decision_tienda`, `aplicar_curva`, `lote_aprobacion`, `lote_cola_larga`, `ia`) y pasa `evento_id`. Sobre una foto responden el `409 archivada` de hoy, con el texto «Es una foto: solo lectura» |
 | `…/[id]/cerrar` y `…/[id]/archivar` | POST | `requirePlanner` | — | **`410 retirada`** («Ya no se cierra ni se archiva: la proyección viva es la que usa Compras. Guarda una foto si quieres conservar este momento.»). *Por qué también archivar:* archivar la viva la dejaría como una archivada sin foto y Compras se quedaría sin proyección. **Decisión de construcción (2026-12-08): 410 solo con viva.** El `410` sale solo cuando existe una viva; antes del paso (que espera el «sí» de Javier) cerrar y archivar funcionan como siempre y la pantalla los ofrece, porque el argumento de arriba solo vale con viva y E1 deja todo igual hasta el paso |
-| `/api/proyeccion/proyecciones` | POST | `requirePlanner` | `crearSchema` | **`409 una_sola_viva`** si hay viva. Sin viva (instalación nueva), la crea marcada `es_viva`. `copiar_de` deja de ofrecerse en pantalla |
+| `/api/proyeccion/proyecciones` | POST | `requirePlanner` | `crearSchema` | **`409 una_sola_viva`** si hay viva. ~~Sin viva (instalación nueva), la crea marcada `es_viva`.~~ **Construido (decisión 374):** sin viva se crea como siempre, **sin** marcar `es_viva`; la viva solo nace del paso. Con viva, la pantalla no ofrece crear ni copiar |
 | `/api/proyeccion/fotos` | GET | `requirePlanner` | `?anio&motivo&cursor` | `{ fotos: FotoApi[], archivadas: ProyeccionApi[], siguiente }`; `FotoApi = { id, nombre, motivo, meses_referencia: string[], foto_tomada_at, foto_por_nombre, hasta_periodo, anio_en_curso, totales: { anio, total }[] }` |
 | `/api/proyeccion/fotos` | POST | `requirePlanner` | `{ nombre: 1-60 (trim), nota?: ≤ 300 }` | `201 FotoApi` (`manual`); `409 sin_viva`, `409 calculo_en_curso`, `409 nombre_repetido` |
 | `/api/proyeccion/fotos/comparar` (**E2**) | GET | `requirePlanner` | `?a&b&anio&nivel=total\|genero\|genero_mundo\|gml\|fila&genero_id&mundo_id&gml_id&solo_cambios=1` (por defecto, `a` = foto de referencia y `b` = viva) | `{ a, b, anio, nivel, filas: { clave_nivel, nombre, total_a, total_b, delta_u, delta_pct, meses_a?, meses_b? }[], totales }`. Suma lo guardado, no recalcula. El Excel se arma en el navegador |
@@ -331,7 +345,7 @@ export type ProyeccionVivaApi = ProyeccionApi & {
 | «Láminas sin escribir» | `laminas_sin_escribir` | aviso |
 | «Al día» | `desactualizada`, `corte_atrasado` (`k'` > `hasta_periodo`) | aviso |
 
-La salud completa necesita el contexto de cálculo de M7 (es cara). Se pide en `GET /api/proyeccion/viva` y en `GET /api/direccion/bloqueos`, que pasa a llamar al mismo servicio, y se cachea por `revision` + huella de cargas + crecimientos vigentes. **El Flujo solo calcula los códigos baratos**, con las filas que ya lee (§3.3).
+**Construido (decisión 379):** el destino de cada chip sale de una sola regla pura, `src/lib/proyeccion/salud-destino.ts`, que usan el servidor (`enlace`) y la pantalla; un enlace nunca recalcula solo. La salud completa necesita el contexto de cálculo de M7 (es cara). Se pide en `GET /api/proyeccion/viva` y en `GET /api/direccion/bloqueos`, que pasa a llamar al mismo servicio, y se cachea por `revision` + huella de cargas + crecimientos vigentes. **El Flujo solo calcula los códigos baratos**, con las filas que ya lee (§3.3).
 
 ### 3.3 Flujo, Huecos y Compras (M8)
 
@@ -339,7 +353,7 @@ La salud completa necesita el contexto de cálculo de M7 (es cara). Se pide en `
 - **`proyeccion`:** `{ id, nombre, fuente, motivo_foto, revision, actualizada_at, hasta_periodo, foto_referencia: { id, nombre, periodo } | null, cambio_vs_foto_u: { anio, delta_u }[], salud_barata: { meses_descuadrados: n, sin_decidir: n, corte_atrasado: boolean } }`;
 - **en cada fila:** `cambio_vs_foto_u` (Δ de la demanda del horizonte frente a la foto de referencia) y `sin_decidir` (su registro vigente es una propuesta de una fila que hoy bloquearía el cierre).
 
-Todo lo de `salud_barata` sale de las filas que el Flujo ya leyó y de la foto (cacheada para siempre por id). El comprador recibe los números, sin enlaces (decisión 113). `404 sin_cerrada` pasa a `404 sin_proyeccion`. Fórmulas sin cambios.
+Todo lo de `salud_barata` sale de las filas que el Flujo ya leyó y de la foto (cacheada para siempre por id). **Construido (decisión 377):** los sellos «Sin decidir» y la salud barata salen solo con la viva o su foto de referencia; antes del paso el Flujo se ve como siempre. El comprador recibe los números, sin enlaces (decisión 113). `404 sin_cerrada` pasa a `404 sin_proyeccion`. Fórmulas sin cambios.
 
 **`flujo_parametros` no cambia** (hoy tiene 0 filas): el interruptor «Compras lee la foto» de la primera versión se retira.
 
@@ -347,7 +361,7 @@ Todo lo de `salud_barata` sale de las filas que el Flujo ya leyó y de la foto (
 
 | Ruta | Cambio |
 |---|---|
-| `POST /api/mesa/escritura/simular`, `/escritura`, `/escritura/adoptar` | Destino: **la viva**, si es del año de la mesa. `proyeccion` en el cuerpo pasa a opcional; si llega y no es la viva, `409 proyeccion_no_editable`. Sin viva del año: `409 sin_viva_del_anio` («Abre *año*–*año+1* en Proyección»). Inserta el evento `lote_mesa` y pasa `evento_id` |
+| `POST /api/mesa/escritura/simular`, `/escritura`, `/escritura/adoptar` | Destino: **la viva**, si es del año de la mesa. `proyeccion` en el cuerpo pasa a opcional; si llega y no es la viva, `409 proyeccion_no_editable`. Sin viva del año: `409 sin_viva_del_anio` («Abre *año*–*año+1* en Proyección»). Inserta el evento `lote_mesa` y pasa `evento_id`. **Construido en E1:** destino único y evento; la regla `destinosDeEscritura` no ofrece ningún destino con una viva de otro año, pero **los dos códigos de esta fila no se construyeron**: quedan para E3, que es cuando puede haber una viva de otro año |
 | `GET /api/mesa/pendientes` | Por defecto, la viva |
 | `POST /api/mesa/lotes/[loteId]/deshacer` | Como hoy, más el evento `deshacer` con `lote_id` |
 
@@ -449,13 +463,13 @@ No hay paso «cerrar».
 - **R4.** Hay una sola referencia por `(año, mes)`. Pedirla dos veces devuelve la misma. Si la huella no cambió desde la última foto de la viva, no se copia (`reutilizada`). Dos pedidos simultáneos dan una sola.
 - **R5.** **Copia al escribir:** tras cambiar `k'`, la primera escritura en la viva encuentra su referencia ya tomada. Consecuencia que se prueba: la referencia de `(año, k')` es el estado de la viva en el instante en que `k'` pasó a ser el último mes publicado.
 - **R6.** Si la referencia de `k'` no existe, la viva no cambió desde entonces (R5) y los lectores la usan como tal (`es_la_viva`).
-- **R7.** Ni la viva ni las fotos se eliminan. `cerrar` y `archivar` responden `410`.
+- **R7.** Ni la viva ni las fotos se eliminan. `cerrar` y `archivar` responden `410` **solo si existe la viva** (construido, decisión 373); antes del paso funcionan como siempre.
 - **R8.** Cada escritura de una decisión en la viva lleva el `evento_id` de un evento de su tipo, y cada registro decidido que cambió (no `escalada`) deja exactamente una fila en `proyeccion_cambios`.
   - **Prueba estática:** todo handler de mutación bajo `src/app/api/proyeccion/` (también `ia/*`) y `src/app/api/mesa/escritura*` pasa por el servicio que inserta el evento, y todo `payloadAnioDecision` recibe `eventoId`.
   - **Humo:** un caso por camino (fila, tienda, aplicar curva, IA, lote 07g, cola larga, mesa, deshacer).
 - **R9.** Un recálculo o un avance del corte no cambia ninguna decisión de las filas con `origen` en (`propuesta`,`manual`) ni ningún total de tienda, y **no genera filas en `proyeccion_cambios`**. Las filas `escalada` sí cambian (las reescala el cálculo) y quedan fuera del historial a propósito. El evento lleva el Δ por año.
 - **R10.** La revisión de una proyección en trabajo sube **una vez por transacción** que escribe en sus tablas hijas, nunca en una foto, y nunca cambia `proyecciones.updated_at`. Prueba: una tanda de la mesa con 300 `UPDATE` sube la revisión en 1, y el `PATCH` condicional por `updated_at` sigue funcionando después de una decisión.
-- **R11.** `calcular` y `avanzar-corte` piden la foto de referencia **antes** de poner `calculando_desde`, ponen `calculo_incompleto = true` al empezar y `false` solo si terminan bien.
+- **R11.** `calcular` y `avanzar-corte` piden la foto de referencia **antes** de poner `calculando_desde`, ponen `calculo_incompleto = true` **justo antes de la primera escritura** (construido, decisión 375; la ficha decía «al empezar») y `false` solo si terminan bien. `avanzar-corte` mueve `hasta_periodo` en ese mismo guardado final (decisión 376).
 - **R12.** Todo registro activo de la viva cumple `Σ meses = vigente` (regla 49 de M7) tras cualquier operación, también tras deshacer. El paso de los datos no toca las tablas de venta (prueba estática sobre la función).
 - **R13.** Ninguna lectura elige «la que usa Compras» o «la en trabajo» por su cuenta.
   - **Prueba estática:** fuera de `src/lib/proyeccion/viva.ts` y de una lista corta de archivos de visualización histórica, no aparecen `buscarCerrada`, `leerCerradaDeAnio`, `proyeccionQueUsaCompras`, `proyeccionesDestino`, ni comparaciones con `"cerrada"` (`===`, `!==`, `.eq("estado"`, `.in("estado"`). En SQL nuevo no aparece `estado = 'cerrada'` ni `estado <> 'cerrada'`.
@@ -464,7 +478,7 @@ No hay paso «cerrar».
 
 ### 5.3 Avanzar el corte
 
-`PATCH hasta_periodo` + `calcular`, sobre la viva, con los mismos prerrequisitos de hoy. Las filas decididas que quedan bajo lo vendido se avisan en la salud («Filas sin decidir» → `filas_bajo_vendido`) y no se rechazan. Las fijadas a mano no se mueven solas.
+Un cálculo con el corte nuevo, sobre la viva, con los mismos prerrequisitos de hoy. **Construido (decisión 376):** todo o nada; `hasta_periodo` se escribe en el guardado final, no en un `PATCH` previo. Las filas decididas que quedan bajo lo vendido se avisan en la salud («Filas sin decidir» → `filas_bajo_vendido`) y no se rechazan. Las fijadas a mano no se mueven solas.
 
 ### 5.4 Qué lee Compras: la tensión «no comprar contra cifras a medio decidir»
 
@@ -547,22 +561,22 @@ Lo que bloqueaba el cierre pasa a **salud** (§3.2) y no frena a Compras. (R15, 
 
 Caso sintético `tests/viva.fixture.ts` (cifras inventadas): viva 2026–2027 con 6 filas base, una tienda nueva con filas escaladas y una apertura; dos cargas publicadas el mismo día; una cerrada anterior; una en preparación de 2027–2028 para E3.
 
-**QA de E1:**
-- [ ] R1 a R16 y R22 con su prueba. Humo de `07K1` (`scripts/humo-0055.sql`) en dos pasadas, detrás de la `0054`.
-- [ ] Paso y vuelta en el humo: precondiciones (también la huella de T0) que fallan sin cambiar nada; poscondiciones; `revertir_paso_a_viva` deja todo como antes y se niega con `RV001` cuando corresponde.
-- [ ] Foto: misma huella; dos meses publicados juntos comparten una foto; dos pedidos simultáneos dan una; `tomando_foto` vuelve a `'0'` (una escritura posterior en la misma transacción pasa la guardia).
-- [ ] Guardia: con `k'` nuevo y sin referencia, el primer `PUT` deja primero la foto con el valor anterior.
-- [ ] Revisión: 300 `UPDATE` en una transacción suben 1; `proyecciones.updated_at` no cambia con una decisión; el `PATCH` condicional sigue funcionando.
-- [ ] Recálculo: no deja filas en `proyeccion_cambios`, aunque reescale las tiendas.
-- [ ] Cálculo cortado a mitad: el Flujo lee la foto hasta un cálculo completo.
-- [ ] M14: aprobar crea foto y aprobación en una transacción; con la huella cambiada no queda ninguna de las dos; aprobar dos veces sin cambios reutiliza la foto.
-- [ ] Mesa, 07i, M14, Inicio y M16 eligen la viva aunque exista una en preparación (R13).
+**QA de E1** (apta el 2026-12-08, con el hallazgo de `calculo_incompleto` corregido en `c3cfcbe`):
+- [x] R1 a R16 y R22 con su prueba (R7 en su forma construida, decisión 373). Humo de `07K1` (`scripts/humo-0055.sql`) en dos pasadas, detrás de la `0054`.
+- [x] Paso y vuelta en el humo: precondiciones (también la huella de T0) que fallan sin cambiar nada; poscondiciones; `revertir_paso_a_viva` deja todo como antes y se niega con `RV001` cuando corresponde.
+- [x] Foto: misma huella; dos meses publicados juntos comparten una foto; dos pedidos simultáneos dan una; `tomando_foto` vuelve a `'0'` (una escritura posterior en la misma transacción pasa la guardia).
+- [x] Guardia: con `k'` nuevo y sin referencia, el primer `PUT` deja primero la foto con el valor anterior.
+- [x] Revisión: 300 `UPDATE` en una transacción suben 1; `proyecciones.updated_at` no cambia con una decisión; el `PATCH` condicional sigue funcionando.
+- [x] Recálculo: no deja filas en `proyeccion_cambios`, aunque reescale las tiendas.
+- [x] Cálculo cortado a mitad: el Flujo lee la foto hasta un cálculo completo.
+- [x] M14: aprobar crea foto y aprobación en una transacción; con la huella cambiada no queda ninguna de las dos; aprobar dos veces sin cambios reutiliza la foto.
+- [x] Mesa, 07i, M14 e Inicio eligen la viva aunque exista una en preparación (R13). M16 no está construida: lo prueba su ficha.
 
 **QA de E2:** R17 a R20, también el deshacer de una decisión de tienda (restaura el total y reescala) y los no restaurables por motivo. Comparar suma lo guardado.
 
 **QA de E3:** herencia por clave, `PV005` con una decisión entre herencia y pase, referencia de la nueva tomada en el pase, I4 desde la `cierre_anio`, fallo inyectado sin efecto.
 
-**Hito con Javier (E1):**
+**Hito con Javier (E1):** pendiente (sección AH del checklist; los pasos 2 a 9 solo después del paso autorizado).
 1. Revisar el reporte de T0 y autorizar el paso.
 2. Proyección: una sola proyección, sin selector; dice que Compras la lee; los chips muestran lo que antes estaba detrás de «Cerrar».
 3. Flujo: la línea de origen; 2026 en 787 829 u y 2027 en 1 010 895 u; sello «Cambió» en las filas movidas.
