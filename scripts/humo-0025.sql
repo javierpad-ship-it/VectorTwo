@@ -463,8 +463,8 @@ select 'stock_flujo es determinista: dos llamadas dan el mismo documento',
 -- ---------------------------------------------------------------------------------------------------------------------
 insert into salida select 'huella_0', public.flujo_huella_base();
 insert into r (caso, ok)
-select 'flujo_huella_base devuelve todas sus claves (cargas, cerradas, compras, parametros, repartos, reglas, config)',
-  (select (select array_agg(k order by k) from jsonb_object_keys(j) k) = array['cargas', 'cerradas', 'compras', 'config', 'parametros', 'reglas', 'repartos']
+select 'flujo_huella_base devuelve todas sus claves (cargas, cerradas, compras, parametros, repartos, reglas, config y, desde la 0055, proyeccion_compras)',
+  (select (select array_agg(k order by k) from jsonb_object_keys(j) k) = array['cargas', 'cerradas', 'compras', 'config', 'parametros', 'proyeccion_compras', 'reglas', 'repartos']
      from salida where k = 'huella_0');
 insert into r (caso, ok)
 select 'flujo_huella_base: compras trae eventos, ultimo, revision y actualizada; config trae las 7 entradas como [n, max]',

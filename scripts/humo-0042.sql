@@ -102,14 +102,15 @@ insert into r (caso, ok) values
                      where p.proname = 'devolver_cola_larga' and x.grantee = 0)),
   ('el cuerpo de devolver_cola_larga no tiene comentarios -- (el SQL Editor los parsea mal)',
     (select prosrc not like '%--%' from pg_proc where proname = 'devolver_cola_larga')),
-  ('la lista fija de columnas de devolver_cola_larga es la misma que la de aplicar_lote_proyeccion (26 columnas, mismas asignaciones)',
+  ('la lista fija de columnas de devolver_cola_larga es la misma que la de aplicar_lote_proyeccion (26 columnas, mismas asignaciones; desde la 0055, evento_id va aparte con v_evento)',
     (select (length(p.prosrc) - length(replace(p.prosrc, ' = case when v_set ? ''', ''))) / length(' = case when v_set ? ''')
        from pg_proc p where p.proname = 'devolver_cola_larga') = 26
     and not exists (select 1 from information_schema.columns c, pg_proc p
                      where c.table_schema = 'public' and c.table_name = 'proyeccion_fila_anios'
-                       and c.column_name not in ('id', 'fila_id', 'anio', 'activo', 'created_at', 'updated_at')
+                       and c.column_name not in ('id', 'fila_id', 'anio', 'activo', 'created_at', 'updated_at', 'evento_id')
                        and p.proname = 'devolver_cola_larga'
                        and p.prosrc not like '%' || c.column_name || ' = case when v_set ? ''' || c.column_name || '''%')
+    and (select p.prosrc like '%evento_id = v_evento%' from pg_proc p where p.proname = 'devolver_cola_larga')
     and not exists (select 1 from pg_proc p where p.proname = 'devolver_cola_larga'
                      and p.prosrc ~ '(^|[^_a-z])(id|fila_id|anio|activo|created_at|updated_at) = case when')),
   ('aplicar_lote_proyeccion no cambio: sigue admitiendo solo aprobar, reaprobar y revertir',

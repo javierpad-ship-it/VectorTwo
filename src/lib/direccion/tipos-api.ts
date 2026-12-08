@@ -890,6 +890,8 @@ export type FilaAprobacionSql = {
   activo: boolean;
   created_at: string;
   updated_at: string;
+  /** 07k (0055): la foto `aprobacion` de la viva que respalda la aprobación; `null` en las anteriores a la 0055 o registradas sin foto. */
+  foto_id: string | null;
 };
 
 /** Códigos que `registrar_aprobacion_direccion` devuelve DENTRO del `jsonb` (sin `raise`): el handler los traduce a `404` o `409`. */

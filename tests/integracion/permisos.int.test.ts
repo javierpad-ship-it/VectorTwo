@@ -47,7 +47,14 @@ describe.skipIf(!HAY_BASE)("permisos (Postgres real)", () => {
     );
     const abiertas = f.filter((x) => x.anon || x.auth || x.publico).map((x) => `${x.proname}(${x.firma})`);
     expect(abiertas, `Funciones ejecutables por anon/authenticated/PUBLIC:\n${abiertas.join("\n")}`).toEqual([]);
-    const sinService = f.filter((x) => !x.sr).map((x) => `${x.proname}(${x.firma})`);
+    // Excepcion deliberada (0055, 07k §2.9): el paso de los datos y su vuelta solo los invoca el DUEÑO, con el «sí» de Javier; no hay ruta
+    // y service_role tampoco puede ejecutarlas.
+    const SOLO_DUENO = new Set(["pasar_a_proyeccion_viva(p jsonb)", "revertir_paso_a_viva(p jsonb)"]);
+    const sinService = f.filter((x) => !x.sr && !SOLO_DUENO.has(`${x.proname}(${x.firma})`)).map((x) => `${x.proname}(${x.firma})`);
+    expect(
+      f.filter((x) => SOLO_DUENO.has(`${x.proname}(${x.firma})`) && x.sr).map((x) => x.proname),
+      "las funciones del paso no deben ser ejecutables por service_role"
+    ).toEqual([]);
     expect(sinService, `Funciones que service_role no puede ejecutar:\n${sinService.join("\n")}`).toEqual([]);
   });
 

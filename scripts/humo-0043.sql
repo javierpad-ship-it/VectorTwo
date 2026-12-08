@@ -189,12 +189,12 @@ insert into r (caso, ok) values
             and prosrc like '%v_tipo not in (''devolver_cola_larga'', ''revertir_cola_larga'')%' and prosrc !~ '''RA0'
             and prosrc like '%DC001%' and prosrc like '%DC004%' and prosrc like '%DC007%'
        from pg_proc where proname = 'devolver_cola_larga')),
-  ('la lista fija de columnas de devolver_cola_larga es la de 07g (26 columnas, mismas asignaciones)',
+  ('la lista fija de columnas de devolver_cola_larga es la de 07g (26 columnas, mismas asignaciones; desde la 0055 la tabla tiene evento_id, que no va en la lista fija: este humo reaplica la 0043, cuyo cuerpo no lo escribe)',
     (select (length(p.prosrc) - length(replace(p.prosrc, ' = case when v_set ? ''', ''))) / length(' = case when v_set ? ''') = 26
        from pg_proc p where p.proname = 'devolver_cola_larga')
     and not exists (select 1 from information_schema.columns c, pg_proc p
                      where c.table_schema = 'public' and c.table_name = 'proyeccion_fila_anios'
-                       and c.column_name not in ('id', 'fila_id', 'anio', 'activo', 'created_at', 'updated_at')
+                       and c.column_name not in ('id', 'fila_id', 'anio', 'activo', 'created_at', 'updated_at', 'evento_id')
                        and p.proname = 'devolver_cola_larga'
                        and p.prosrc not like '%' || c.column_name || ' = case when v_set ? ''' || c.column_name || '''%')),
   ('aplicar_lote_proyeccion no cambio: sigue admitiendo solo aprobar, reaprobar y revertir',

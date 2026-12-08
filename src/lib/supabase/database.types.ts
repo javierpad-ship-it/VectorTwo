@@ -15,6 +15,17 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
+ * Actualizados A MANO el 2026-12-08 con la 0055 (07k E1, una sola proyeccion viva), sin el generador (validada en la base local; NO
+ * aplicada en `Vector2`, cuyo generador aun no la ve). Los bloques se generaron desde `information_schema` de la base local migrada,
+ * con el mismo formato. Hay 4 tablas nuevas: `proyeccion_eventos` (de solo insercion; `lote_id` SIN FK, a proposito), `proyeccion_cambios` (de
+ * solo insercion), `proyeccion_fotos_referencia` y `proyeccion_revision`. Hay columnas nuevas en `proyecciones` (`es_viva`, `foto_motivo`,
+ * `foto_de_id`, `foto_huella`, `foto_tomada_at`, `foto_por_id`, `foto_por_nombre` y `calculo_incompleto`), `evento_id` en
+ * `proyeccion_fila_anios` y `proyeccion_tiendas`, y `foto_id` en `aprobaciones_direccion` (opcional al insertar: su default lee una
+ * bandera de la transaccion). Hay 4 funciones `(p) -> Json`: `tomar_foto_proyeccion`, `aprobar_direccion_con_foto`,
+ * `pasar_a_proyeccion_viva` y `revertir_paso_a_viva` (estas dos sin `execute` para service_role: solo las invoca el dueño). Las que
+ * reemplaza (`aplicar_lote_proyeccion`, `devolver_cola_larga`, `aplicar_decision_mesa` y `flujo_huella_base`) mantienen firma y
+ * retorno. Lo comprueba `tests/integracion/deriva-tipos.int.test.ts` contra la base local migrada con la 0055.
+ *
  * Revisados A MANO el 2026-12-07 con la 0053 (M0 00b T1, rol `gerente_compras`), sin el generador (validada en la base local; la aplica
  * el coordinador en `Vector2`): NO cambian. La 0053 solo amplia tres `check` (`perfiles_rol_check`, `revisiones_seguimiento_rol_check`,
  * `decisiones_lamina_rol_check`), que el generador no refleja (`rol` sigue siendo `string` en `perfiles`, `revisiones_seguimiento`,
@@ -277,6 +288,7 @@ export type Database = {
           comentario: string | null;
           created_at: string;
           estado_proyeccion: string;
+          foto_id: string | null;
           huella: string;
           id: string;
           motivo: string | null;
@@ -294,6 +306,7 @@ export type Database = {
           comentario?: string | null;
           created_at?: string;
           estado_proyeccion: string;
+          foto_id?: string | null;
           huella: string;
           id?: string;
           motivo?: string | null;
@@ -311,6 +324,7 @@ export type Database = {
           comentario?: string | null;
           created_at?: string;
           estado_proyeccion?: string;
+          foto_id?: string | null;
           huella?: string;
           id?: string;
           motivo?: string | null;
@@ -323,6 +337,13 @@ export type Database = {
           usuario_nombre?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "aprobaciones_direccion_foto_id_fkey";
+            columns: ["foto_id"];
+            isOneToOne: false;
+            referencedRelation: "proyecciones";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "aprobaciones_direccion_perfil_id_fkey";
             columns: ["perfil_id"];
@@ -4414,6 +4435,86 @@ export type Database = {
           },
         ];
       };
+      proyeccion_cambios: {
+        Row: {
+          activo: boolean;
+          anio: number;
+          antes: Json;
+          clave: string | null;
+          created_at: string;
+          despues: Json;
+          evento_id: string | null;
+          fila_anio_id: string | null;
+          id: string;
+          objetivo: string;
+          proyeccion_id: string;
+          proyeccion_tienda_id: string | null;
+          tienda_id: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          activo?: boolean;
+          anio: number;
+          antes: Json;
+          clave?: string | null;
+          created_at?: string;
+          despues: Json;
+          evento_id?: string | null;
+          fila_anio_id?: string | null;
+          id?: string;
+          objetivo: string;
+          proyeccion_id: string;
+          proyeccion_tienda_id?: string | null;
+          tienda_id?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          activo?: boolean;
+          anio?: number;
+          antes?: Json;
+          clave?: string | null;
+          created_at?: string;
+          despues?: Json;
+          evento_id?: string | null;
+          fila_anio_id?: string | null;
+          id?: string;
+          objetivo?: string;
+          proyeccion_id?: string;
+          proyeccion_tienda_id?: string | null;
+          tienda_id?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "proyeccion_cambios_evento_id_fkey";
+            columns: ["evento_id"];
+            isOneToOne: false;
+            referencedRelation: "proyeccion_eventos";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "proyeccion_cambios_fila_anio_id_fkey";
+            columns: ["fila_anio_id"];
+            isOneToOne: false;
+            referencedRelation: "proyeccion_fila_anios";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "proyeccion_cambios_proyeccion_id_fkey";
+            columns: ["proyeccion_id"];
+            isOneToOne: false;
+            referencedRelation: "proyecciones";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "proyeccion_cambios_proyeccion_tienda_id_fkey";
+            columns: ["proyeccion_tienda_id"];
+            isOneToOne: false;
+            referencedRelation: "proyeccion_tiendas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       proyeccion_crecimientos: {
         Row: {
           activo: boolean;
@@ -4501,6 +4602,86 @@ export type Database = {
           },
         ];
       };
+      proyeccion_eventos: {
+        Row: {
+          activo: boolean;
+          created_at: string;
+          deshace_evento_id: string | null;
+          foto_id: string | null;
+          id: string;
+          lote_id: string | null;
+          nota: string | null;
+          perfil_id: string | null;
+          proyeccion_id: string;
+          resumen: Json;
+          rol: string;
+          tipo: string;
+          updated_at: string;
+          usuario_nombre: string;
+        };
+        Insert: {
+          activo?: boolean;
+          created_at?: string;
+          deshace_evento_id?: string | null;
+          foto_id?: string | null;
+          id?: string;
+          lote_id?: string | null;
+          nota?: string | null;
+          perfil_id?: string | null;
+          proyeccion_id: string;
+          resumen?: Json;
+          rol: string;
+          tipo: string;
+          updated_at?: string;
+          usuario_nombre: string;
+        };
+        Update: {
+          activo?: boolean;
+          created_at?: string;
+          deshace_evento_id?: string | null;
+          foto_id?: string | null;
+          id?: string;
+          lote_id?: string | null;
+          nota?: string | null;
+          perfil_id?: string | null;
+          proyeccion_id?: string;
+          resumen?: Json;
+          rol?: string;
+          tipo?: string;
+          updated_at?: string;
+          usuario_nombre?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "proyeccion_eventos_deshace_evento_id_fkey";
+            columns: ["deshace_evento_id"];
+            isOneToOne: false;
+            referencedRelation: "proyeccion_eventos";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "proyeccion_eventos_foto_id_fkey";
+            columns: ["foto_id"];
+            isOneToOne: false;
+            referencedRelation: "proyecciones";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "proyeccion_eventos_perfil_id_fkey";
+            columns: ["perfil_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "proyeccion_eventos_proyeccion_id_fkey";
+            columns: ["proyeccion_id"];
+            isOneToOne: false;
+            referencedRelation: "proyecciones";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       proyeccion_fila_anios: {
         Row: {
           activo: boolean;
@@ -4519,6 +4700,7 @@ export type Database = {
           decidido_por_nombre: string | null;
           decision_ia_fila_id: string | null;
           decision_lote_id: string | null;
+          evento_id: string | null;
           explicacion: string;
           fila_id: string;
           id: string;
@@ -4553,6 +4735,7 @@ export type Database = {
           decidido_por_nombre?: string | null;
           decision_ia_fila_id?: string | null;
           decision_lote_id?: string | null;
+          evento_id?: string | null;
           explicacion?: string;
           fila_id: string;
           id?: string;
@@ -4587,6 +4770,7 @@ export type Database = {
           decidido_por_nombre?: string | null;
           decision_ia_fila_id?: string | null;
           decision_lote_id?: string | null;
+          evento_id?: string | null;
           explicacion?: string;
           fila_id?: string;
           id?: string;
@@ -4624,6 +4808,13 @@ export type Database = {
             columns: ["decision_lote_id"];
             isOneToOne: false;
             referencedRelation: "proyeccion_lotes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "proyeccion_fila_anios_evento_id_fkey";
+            columns: ["evento_id"];
+            isOneToOne: false;
+            referencedRelation: "proyeccion_eventos";
             referencedColumns: ["id"];
           },
           {
@@ -4743,6 +4934,44 @@ export type Database = {
             columns: ["tienda_id"];
             isOneToOne: false;
             referencedRelation: "tiendas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      proyeccion_fotos_referencia: {
+        Row: {
+          activo: boolean;
+          anio_en_curso: number;
+          created_at: string;
+          foto_id: string;
+          id: string;
+          periodo: string;
+          updated_at: string;
+        };
+        Insert: {
+          activo?: boolean;
+          anio_en_curso: number;
+          created_at?: string;
+          foto_id: string;
+          id?: string;
+          periodo: string;
+          updated_at?: string;
+        };
+        Update: {
+          activo?: boolean;
+          anio_en_curso?: number;
+          created_at?: string;
+          foto_id?: string;
+          id?: string;
+          periodo?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "proyeccion_fotos_referencia_foto_id_fkey";
+            columns: ["foto_id"];
+            isOneToOne: false;
+            referencedRelation: "proyecciones";
             referencedColumns: ["id"];
           },
         ];
@@ -4938,6 +5167,41 @@ export type Database = {
           },
         ];
       };
+      proyeccion_revision: {
+        Row: {
+          cambiada_at: string | null;
+          created_at: string;
+          id: string;
+          proyeccion_id: string;
+          revision: number;
+          updated_at: string;
+        };
+        Insert: {
+          cambiada_at?: string | null;
+          created_at?: string;
+          id?: string;
+          proyeccion_id: string;
+          revision?: number;
+          updated_at?: string;
+        };
+        Update: {
+          cambiada_at?: string | null;
+          created_at?: string;
+          id?: string;
+          proyeccion_id?: string;
+          revision?: number;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "proyeccion_revision_proyeccion_id_fkey";
+            columns: ["proyeccion_id"];
+            isOneToOne: true;
+            referencedRelation: "proyecciones";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       proyeccion_tiendas: {
         Row: {
           activo: boolean;
@@ -4949,6 +5213,7 @@ export type Database = {
           decidido_at: string | null;
           decidido_por_id: string | null;
           decidido_por_nombre: string | null;
+          evento_id: string | null;
           explicacion: string;
           fecha_usada: string;
           id: string;
@@ -4980,6 +5245,7 @@ export type Database = {
           decidido_at?: string | null;
           decidido_por_id?: string | null;
           decidido_por_nombre?: string | null;
+          evento_id?: string | null;
           explicacion?: string;
           fecha_usada: string;
           id?: string;
@@ -5011,6 +5277,7 @@ export type Database = {
           decidido_at?: string | null;
           decidido_por_id?: string | null;
           decidido_por_nombre?: string | null;
+          evento_id?: string | null;
           explicacion?: string;
           fecha_usada?: string;
           id?: string;
@@ -5041,6 +5308,13 @@ export type Database = {
             referencedColumns: ["id"];
           },
           {
+            foreignKeyName: "proyeccion_tiendas_evento_id_fkey";
+            columns: ["evento_id"];
+            isOneToOne: false;
+            referencedRelation: "proyeccion_eventos";
+            referencedColumns: ["id"];
+          },
+          {
             foreignKeyName: "proyeccion_tiendas_proyeccion_id_fkey";
             columns: ["proyeccion_id"];
             isOneToOne: false;
@@ -5062,12 +5336,20 @@ export type Database = {
           anio_en_curso: number;
           calculado_at: string | null;
           calculando_desde: string | null;
+          calculo_incompleto: boolean;
           cerrada_at: string | null;
           cerrada_por_id: string | null;
           cerrada_por_nombre: string | null;
           copiada_de_id: string | null;
           created_at: string;
+          es_viva: boolean;
           estado: string;
+          foto_de_id: string | null;
+          foto_huella: string | null;
+          foto_motivo: string | null;
+          foto_por_id: string | null;
+          foto_por_nombre: string | null;
+          foto_tomada_at: string | null;
           hasta_periodo: string;
           huella_flujo: string | null;
           id: string;
@@ -5084,12 +5366,20 @@ export type Database = {
           anio_en_curso: number;
           calculado_at?: string | null;
           calculando_desde?: string | null;
+          calculo_incompleto?: boolean;
           cerrada_at?: string | null;
           cerrada_por_id?: string | null;
           cerrada_por_nombre?: string | null;
           copiada_de_id?: string | null;
           created_at?: string;
+          es_viva?: boolean;
           estado?: string;
+          foto_de_id?: string | null;
+          foto_huella?: string | null;
+          foto_motivo?: string | null;
+          foto_por_id?: string | null;
+          foto_por_nombre?: string | null;
+          foto_tomada_at?: string | null;
           hasta_periodo: string;
           huella_flujo?: string | null;
           id?: string;
@@ -5106,12 +5396,20 @@ export type Database = {
           anio_en_curso?: number;
           calculado_at?: string | null;
           calculando_desde?: string | null;
+          calculo_incompleto?: boolean;
           cerrada_at?: string | null;
           cerrada_por_id?: string | null;
           cerrada_por_nombre?: string | null;
           copiada_de_id?: string | null;
           created_at?: string;
+          es_viva?: boolean;
           estado?: string;
+          foto_de_id?: string | null;
+          foto_huella?: string | null;
+          foto_motivo?: string | null;
+          foto_por_id?: string | null;
+          foto_por_nombre?: string | null;
+          foto_tomada_at?: string | null;
           hasta_periodo?: string;
           huella_flujo?: string | null;
           id?: string;
@@ -5136,6 +5434,20 @@ export type Database = {
             columns: ["copiada_de_id"];
             isOneToOne: false;
             referencedRelation: "proyecciones";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "proyecciones_foto_de_id_fkey";
+            columns: ["foto_de_id"];
+            isOneToOne: false;
+            referencedRelation: "proyecciones";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "proyecciones_foto_por_id_fkey";
+            columns: ["foto_por_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
             referencedColumns: ["id"];
           },
           {
@@ -6055,6 +6367,30 @@ export type Database = {
       };
       flujo_huella_base: {
         Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      tomar_foto_proyeccion: {
+        Args: {
+          p: Json;
+        };
+        Returns: Json;
+      };
+      aprobar_direccion_con_foto: {
+        Args: {
+          p: Json;
+        };
+        Returns: Json;
+      };
+      pasar_a_proyeccion_viva: {
+        Args: {
+          p: Json;
+        };
+        Returns: Json;
+      };
+      revertir_paso_a_viva: {
+        Args: {
+          p: Json;
+        };
         Returns: Json;
       };
       compra_foto: {

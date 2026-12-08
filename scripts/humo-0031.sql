@@ -155,12 +155,13 @@ insert into r (caso, ok) values
       where not t.tgisinternal and t.tgrelid in (select ('public.' || n)::regclass from tablas_lote)
         and t.tgname in ('proyeccion_lotes_sin_vaciado', 'proyeccion_lote_filas_sin_vaciado') and (t.tgtype & 1) = 0
         and (t.tgtype & 32) = 32 and (t.tgtype & 2) = 2) = 2),
-  ('lista fija de columnas (R14): cada columna de proyeccion_fila_anios salvo id, fila_id, anio, activo, created_at y updated_at se asigna con la clausula de set, y esas 6 nunca',
+  ('lista fija de columnas (R14): cada columna de proyeccion_fila_anios salvo id, fila_id, anio, activo, created_at y updated_at se asigna con la clausula de set, y esas 6 nunca (desde la 0055, evento_id tampoco: se asigna siempre con v_evento, fuera de la lista)',
     not exists (select 1 from information_schema.columns c, pg_proc p
                  where c.table_schema = 'public' and c.table_name = 'proyeccion_fila_anios'
-                   and c.column_name not in ('id', 'fila_id', 'anio', 'activo', 'created_at', 'updated_at')
+                   and c.column_name not in ('id', 'fila_id', 'anio', 'activo', 'created_at', 'updated_at', 'evento_id')
                    and p.proname = 'aplicar_lote_proyeccion'
                    and p.prosrc not like '%' || c.column_name || ' = case when v_set ? ''' || c.column_name || '''%')
+    and (select p.prosrc like '%evento_id = v_evento%' from pg_proc p where p.proname = 'aplicar_lote_proyeccion')
     and not exists (select 1 from pg_proc p
                      where p.proname = 'aplicar_lote_proyeccion'
                        and p.prosrc ~ '(^|[^_a-z])(id|fila_id|anio|activo|created_at|updated_at) = case when'))
@@ -1235,8 +1236,8 @@ insert into r (caso, ok) values
     pg_temp.falla(format('delete from public.proyeccion_lote_filas where lote_id = %L', pg_temp.id(3101)), '%inmutable%')),
   ('postgres: truncate de proyeccion_lote_filas rechazado por el trigger por sentencia',
     pg_temp.falla('truncate table public.proyeccion_lote_filas', '%inmutable%')),
-  ('postgres: truncate de proyeccion_lotes (con sus tablas referentes) rechazado por el trigger por sentencia',
-    pg_temp.falla('truncate table public.proyeccion_lotes, public.proyeccion_lote_filas, public.proyeccion_fila_anios', '%inmutable%')),
+  ('postgres: truncate de proyeccion_lotes (con sus tablas referentes; desde la 0055 tambien proyeccion_cambios, que referencia a fila_anios) rechazado por el trigger por sentencia',
+    pg_temp.falla('truncate table public.proyeccion_lotes, public.proyeccion_lote_filas, public.proyeccion_fila_anios, public.proyeccion_cambios', '%inmutable%')),
   ('postgres: update que pone perfil_id en un perfil distinto (no NULL) rechazado',
     pg_temp.falla(format('update public.proyeccion_lotes set perfil_id = %L where id = %L', (select perfil_b from ids), pg_temp.id(3101)), '%solo se admite poner%')),
   ('postgres: update que pone perfil_id en NULL es aceptado (la unica excepcion, la de la FK set null)',

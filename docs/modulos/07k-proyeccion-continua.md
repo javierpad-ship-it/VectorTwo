@@ -1,7 +1,7 @@
 # 07k · Una sola proyección viva (proyección continua)
 
 > **Estado:** especificada el 2026-12-07 y **ajustada el 2026-12-08 con la revisión del `arquitecto-revisor`**. Sin construir. Pedido de Javier del 2026-12-07: «el flujo es un trabajo que nunca se cierra… se va actualizando mes a mes… esto tenemos que mejorarlo como flujo y dinámica de trabajo. Solo hay un flujo en proceso constante.»
-> - **Migración:** una sola, con marcador `07K1` (decisión 48), que toma **la siguiente libre al construir**, hoy la `0056` (la `0054` es de 08h T1 y la `0055`, condicional, de M16). Es aditiva e inocua para el código vigente. **El paso de los datos no es una migración**: es la función `pasar_a_proyeccion_viva` que crea la `07K1` y se invoca después, con el código nuevo publicado y el «sí» de Javier (§2.9).
+> - **Migración:** una sola, con marcador `07K1` (decisión 48), que toma **la siguiente libre al construir**: es la **`0055_proyeccion_viva.sql`** (escrita y validada en local el 2026-12-08; la `0054` es de 08h T1 y la T3 condicional de M16 pasa a la siguiente libre). Humo `scripts/humo-0055.sql` y reporte de solo lectura `scripts/t0-0055.sql`; desvíos de la construcción en §2.10. Es aditiva e inocua para el código vigente. **El paso de los datos no es una migración**: es la función `pasar_a_proyeccion_viva` que crea la `07K1` y se invoca después, con el código nuevo publicado y el «sí» de Javier (§2.9).
 > - **Entregas:** E1 (la viva y todo lo que Compras necesita, con el historial capturando desde el primer día), E2 (pantallas de Historial, Deshacer, Comparar y «Plan vivo») y E3 (cambio de año, **publicado antes de que se publique enero de 2027**). Ver §9. Cada una toma la siguiente versión libre al cerrar, con la letra siguiente de M7 que esté libre en ese momento (la `· M7 o` la tiene reservada E3a de 07j; decisión 196).
 > - **Decisiones propuestas: 334 a 348, provisionales** (§10). Se registran al construir, corridas a la siguiente libre si otra ficha cierra antes (la ficha 16 tiene la 299 a la 316 y la `0.26.1` usó la 329 a la 333). **Esta ficha cambia decisiones registradas**: la lista, con su número y su porqué, está en §10.2 y en la entrada de `docs/DECISIONES.md` del 2026-12-07.
 > - **Checklist:** una sección nueva por entrega en `docs/pruebas/cowork-checklist.md` (la siguiente libre al construir; hoy AD es de 00b y AF la reserva M16).
@@ -224,6 +224,41 @@ Cambio de año (E3): en_trabajo 2027–2028 (hereda las decisiones de 2027) ─�
 **Efecto el mismo día:** el Flujo pasa a la viva. En 2026 son 787 829 u en vez de 771 112 (+16 717 u) y en 2027, 1 010 895 en vez de 946 455 (+64 440 u, +6,8 %). Huecos y sugerencias cambian en consecuencia. T0 entrega antes el comparativo por género × mundo.
 
 ---
+
+### 2.10 Construcción de la `0055` (2026-12-08): desvíos y mediciones
+
+Escrita por `datos` en `supabase/migrations/0055_proyeccion_viva.sql` y validada solo en local (cadena completa dos veces, 31 humos en verde). **No está aplicada en Vector2.** Lo que se aparta de §2.2 a §2.9:
+
+1. **Número.** `0055`, no `0056`: la T3 condicional de M16 toma la siguiente libre.
+2. **`proyeccion_eventos.lote_id` sin FK.** El evento se inserta antes del lote que crea la RPC (el lote aún no existe). Las RPC validan que `evento_id` sea del tipo correcto y de la misma proyección, y que su `lote_id` sea nulo o el del lote (LP007, DC007, MD011).
+3. **Referencias sin `DELETE`.** `proyeccion_fotos_referencia` tiene un único parcial `(anio_en_curso, periodo) where activo`, y la vuelta del paso desactiva la referencia (`activo = false`, con su bandera).
+4. **`proyeccion_revision`.** Lleva `id` como pk y un único sobre `proyeccion_id`, según la convención de la casa.
+5. **Historial más amplio.** El trigger de cambios también registra los cambios de `nota` y de `crecimiento_pct` en registros sin decidir de la viva. Ignora `origen = 'escalada'` en los dos lados.
+6. **`evento_id` vencido.** Si un registro cambia de decisión sin un evento nuevo, la guardia pone en `null` el `evento_id` anterior.
+7. **`aprobaciones_direccion.foto_id`.** Se llena con un default que lee la bandera `vector2.aprobacion_foto_id` de la transacción. Así `registrar_aprobacion_direccion` no cambia: `aprobar_direccion_con_foto` la llama tal cual.
+8. **PA003 relajada.** Bloquea el paso si ya hay una viva, una foto `cerrada_anterior` o `cierre_anio`, o una referencia activa del mes. Las fotos mensuales, manuales o de aprobación que dejó un paso revertido no lo impiden. Con «ninguna foto», volver a pasar tras una vuelta sería imposible.
+9. **Reutilización de la foto de aprobación.** M14 solo reutiliza una foto `aprobacion` con la misma huella, nunca una mensual ni una manual. La foto manual siempre copia; la mensual reutiliza la más reciente si la huella no cambió.
+10. **Índice de una en trabajo por año.** `proyecciones_en_trabajo_anio_uniq` lo crea el paso y queda después de una vuelta. Es inofensivo: a lo sumo hay una en trabajo por año.
+11. **Avanzar el corte no lleva SQL.** Es el PATCH de `hasta_periodo` más «calcular» en TypeScript.
+12. **Guardias de vaciado.** Hay triggers por sentencia contra `truncate` mientras existan fotos (proyecciones y sus cuatro hijas) y en las tres tablas de historial.
+13. **Humos anteriores ajustados.** `humo-0025`: clave `proyeccion_compras`. `humo-0031`, `0042`, `0043` y `0046`: `evento_id` fuera de la lista fija R14; el truncate de lotes nombra `proyeccion_cambios`. `humo-0035`: las cuatro tablas nuevas en las listas de privilegios. `humo-0053`: la huella de antes se compara sin `aplicar_decision_mesa`, que la `0055` reemplaza después.
+
+**Medido en local** (PG 16, 4 524 filas y 6 130 registros por proyección, histórico inventado de unos 900 B por fila):
+
+| Operación | Tiempo |
+|---|---|
+| `huella_proyeccion` | 13 a 26 ms |
+| Paso | 167 ms |
+| Foto copiada sin histórico | 245 a 275 ms |
+| Foto copiada con histórico | 271 ms |
+| Foto reutilizada en la primera escritura del mes | 23 ms |
+| Primera escritura del mes con copia de la foto mensual | 240 ms |
+| Escritura de un registro | 1,8 a 3,7 ms (0,7 ms sin los triggers de 07k) |
+| 1 840 updates de un registro en una transacción | 444 ms (182 ms sin triggers): una revisión y 1 840 cambios |
+| Un update de 1 840 registros | 138 ms (48 ms sin triggers) |
+| Recálculo de los 6 130 registros | 133 ms (105 ms sin triggers): 0 cambios |
+
+Peso: el histórico multiplica por 7 el de las filas (636 kB sin él, 4,5 MB con él; +204 % sobre filas y registros). Con esta muestra, la P3 se queda en **sin histórico**; T0 lo confirma con los datos reales. `proyeccion_cambios` ocupa unos 1,6 kB por cambio, con índices incluidos.
 
 ## 3. Contratos de API
 
@@ -513,7 +548,7 @@ Lo que bloqueaba el cierre pasa a **salud** (§3.2) y no frena a Compras. (R15, 
 Caso sintético `tests/viva.fixture.ts` (cifras inventadas): viva 2026–2027 con 6 filas base, una tienda nueva con filas escaladas y una apertura; dos cargas publicadas el mismo día; una cerrada anterior; una en preparación de 2027–2028 para E3.
 
 **QA de E1:**
-- [ ] R1 a R16 y R22 con su prueba. Humo de `07K1` en dos pasadas, detrás de la `0054` y de la `0055`.
+- [ ] R1 a R16 y R22 con su prueba. Humo de `07K1` (`scripts/humo-0055.sql`) en dos pasadas, detrás de la `0054`.
 - [ ] Paso y vuelta en el humo: precondiciones (también la huella de T0) que fallan sin cambiar nada; poscondiciones; `revertir_paso_a_viva` deja todo como antes y se niega con `RV001` cuando corresponde.
 - [ ] Foto: misma huella; dos meses publicados juntos comparten una foto; dos pedidos simultáneos dan una; `tomando_foto` vuelve a `'0'` (una escritura posterior en la misma transacción pasa la guardia).
 - [ ] Guardia: con `k'` nuevo y sin referencia, el primer `PUT` deja primero la foto con el valor anterior.
@@ -608,7 +643,7 @@ Caso sintético `tests/viva.fixture.ts` (cifras inventadas): viva 2026–2027 co
 - **345 · La aprobación de dirección se registra sobre la viva con `foto_id`, en una sola función** (`aprobar_direccion_con_foto`). Sin fotos huérfanas y sin tocar el `check` de `estado_proyeccion`.
 - **346 · La Mesa escribe solo en la viva**; el aviso de láminas sin escribir va a la salud y a Inicio.
 - **347 · El paso de los datos es una función creada en `07K1`** (`pasar_a_proyeccion_viva`), invocada con la huella y los totales que Javier vio en T0, con su vuelta probada (`revertir_paso_a_viva`). La en trabajo pasa a viva sin recalcular y la cerrada del 7-nov, a referencia de nov-26.
-- **348 · Una sola migración `07K1`** (la siguiente libre, hoy la `0056`), `VERSION_METODO_FLUJO` 6 y tres entregas (E1, E2, E3).
+- **348 · Una sola migración `07K1`** (la siguiente libre: la `0055`), `VERSION_METODO_FLUJO` 6 y tres entregas (E1, E2, E3).
 
 ### 10.2 Decisiones registradas que esta ficha cambia
 
