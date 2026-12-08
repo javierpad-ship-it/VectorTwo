@@ -12,6 +12,7 @@ import type { ConciliacionApi, FlujoApi } from "@/lib/flujo/tipos-api";
 import { urlConciliacion, urlFlujo, useAccion, useConciliacion, useFilaFlujo, useFlujo, useHuecos } from "@/lib/flujo/use-flujo";
 import type { AgrupacionMarcaFila } from "@/lib/marcas/tipos-api";
 import { useColeccion } from "@/lib/use-coleccion";
+import { useTextoDiferido } from "@/lib/use-texto-diferido";
 import { mensajeError, plural } from "@/lib/formato";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -49,9 +50,9 @@ import {
   ordenarLista,
   ORDEN_INICIAL,
   parametrosLlegadasGml,
+  siguienteOrden,
   type ClaveOrden,
   type FilaDeLista,
-  type OrdenLista,
   type ParametrosFlujo,
   type Pestana,
 } from "@/components/compras/vista-flujo";
@@ -64,8 +65,8 @@ type Mensaje = { tono: "exito" | "info" | "alerta"; texto: string };
  * Pantalla /compras/flujo (Flujo mensual, M8; ficha 08 §4.3 y §4.3b). Dos pestañas: **Flujo** (la lista de filas con sus totales y, al
  * abrir una, su flujo mes a mes con IMI, saldo por comprar y exceso) y **Conciliación** (los ingresos de los meses cerrados frente a las
  * recepciones registradas, de solo lectura desde 08e: lo vencido se cierra o reprograma en Viajes y embarques › Por cerrar). La pestaña,
- * los filtros, la fila abierta y el mes conciliado viven en la URL. Todos los roles leen; los Parámetros son de admin y planner (la API los
- * exige con `requirePlanner`), igual que la alerta de llegadas vencidas. El sistema calcula y avisa; qué comprar lo decide la persona.
+ * los filtros, la fila abierta, el mes conciliado y, en la lista, el orden y el texto buscado (informe de UX, M6) viven en la URL. Todos
+ * los roles leen; los Parámetros son de admin y planner (la API los exige con `requirePlanner`), igual que la alerta de llegadas vencidas. El sistema calcula y avisa; qué comprar lo decide la persona.
  */
 export function FlujoPanel({ rol }: { rol: Rol }) {
   const search = useSearchParams();
@@ -83,8 +84,6 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
   const agrupaciones = useColeccion<AgrupacionMarcaFila>("/api/agrupaciones-marca");
   const accion = useAccion();
 
-  const [orden, setOrden] = useState<OrdenLista>(ORDEN_INICIAL);
-  const [texto, setTexto] = useState("");
   const [paginado, setPaginado] = useState<{ clave: string; limite: number }>({ clave: "", limite: PAGINA });
   const [dialogoParametros, setDialogoParametros] = useState(false);
   const [exportando, setExportando] = useState(false);
@@ -98,6 +97,8 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
   };
   const cambiar = (c: Partial<ParametrosFlujo>) => irA({ ...parametros, ...c }, "replace");
   const cambiarPestana = (p: Pestana) => irA({ ...parametros, pestana: p, fila: null }, "push");
+  // El texto se ve al instante y llega a la URL (y al filtro) tras una pausa al teclear (informe de UX, M10).
+  const [textoBuscado, buscar] = useTextoDiferido(parametros.q, (q) => cambiar({ q }));
 
   const datos = (enLista ? lista.datos?.datos : cabecera.datos?.datos) ?? null;
   const rango = { imi_min: datos?.parametros.imi_min ?? IMI_MIN, imi_max: datos?.parametros.imi_max ?? IMI_MAX, meses_tarjeta: datos?.parametros.meses_tarjeta ?? 6 };
@@ -107,8 +108,12 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
   const opcionesAgrupacion = useMemo(() => agrupaciones.datos.filter((a) => a.activo).map((a) => ({ id: a.id, nombre: a.nombre })), [agrupaciones.datos]);
 
   const filasLista = useMemo<FilaDeLista[]>(() => (lista.datos ? filasDeLista(lista.datos.filas, lista.datos.catalogo) : []), [lista.datos]);
+  const { q: texto, orden } = parametros;
   const visibles = useMemo(() => ordenarLista(filtrarPorTexto(filasLista, texto), orden), [filasLista, texto, orden]);
-  const claveFiltros = `${consultaFlujo(parametros)}|${texto}|${orden.clave}${orden.dir}`;
+  // Lo que deja la lista igual: abrir una fila, cambiar la historia del detalle o elegir llegadas no reinicia «Mostrar más».
+  const claveFiltros = consultaFlujo({ ...parametros, fila: null, historia: 3, llegadas: null });
+  // Los filtros que van al servidor (sin texto ni orden): la sección de llegadas no se vuelve a pedir al buscar u ordenar.
+  const claveServidor = consultaFlujo({ ...parametros, fila: null, historia: 3, llegadas: null, q: "", orden: ORDEN_INICIAL });
   const limite = paginado.clave === claveFiltros ? paginado.limite : PAGINA;
 
   // 08h §4.5: las llegadas del grupo elegido en los totales (`?llegadas=`) o del que dejan los filtros (se abre sola).
@@ -120,7 +125,7 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
   const consultaLista = consultaFlujo({ ...parametros, fila: null });
   const hrefLista = consultaLista === "" ? pathname : `${pathname}?${consultaLista}`;
 
-  const ordenar = (clave: ClaveOrden) => setOrden((o) => (o.clave === clave ? { clave, dir: o.dir === "asc" ? "desc" : "asc" } : { clave, dir: clave === "fila" || clave === "estado" ? "asc" : "desc" }));
+  const ordenar = (clave: ClaveOrden) => cambiar({ orden: siguienteOrden(orden, clave) });
 
   const errorCarga = (enLista ? lista.error : cabecera.error) ?? detalle.error ?? conciliacion.error ?? arbol.error ?? agrupaciones.error;
   const limpiarErrores = () => {
@@ -130,6 +135,10 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
     conciliacion.setError(null);
     arbol.setError(null);
     agrupaciones.setError(null);
+  };
+  const reintentar = () => {
+    limpiarErrores();
+    void Promise.all([recargarTodo(), arbol.recargar(), agrupaciones.recargar()]);
   };
 
   const periodoConciliado = parametros.periodo ?? conciliacion.datos?.periodo ?? datos?.k_prima ?? "";
@@ -225,7 +234,7 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
         </Alert>
       )}
       {errorCarga && (
-        <Alert onCerrar={limpiarErrores}>
+        <Alert onCerrar={limpiarErrores} onReintentar={reintentar}>
           {errorCarga}
           {sinCerrada && puedeEscribir && (
             <>
@@ -277,7 +286,7 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
               />
               {llegadasAbiertas && (
                 <LlegadasGrupo
-                  key={`${llegadasAbiertas.grupo}|${consultaFlujo({ ...parametros, llegadas: null })}`}
+                  key={`${llegadasAbiertas.grupo}|${claveServidor}`}
                   grupo={llegadasAbiertas.grupo}
                   nombre={llegadasAbiertas.nombre}
                   filtros={filtrosFlujo(parametros)}
@@ -290,7 +299,7 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
                   <label className="mb-1 block text-sm font-medium text-tinta" htmlFor="buscar-fila">
                     Buscar fila
                   </label>
-                  <Input id="buscar-fila" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Género, mundo, línea o agrupación" />
+                  <Input id="buscar-fila" type="search" value={textoBuscado} onChange={(e) => buscar(e.target.value)} placeholder="Género, mundo, línea o agrupación" />
                 </div>
                 <p className="text-xs text-tinta-suave" aria-live="polite">
                   {plural(visibles.length, "fila", "filas")}

@@ -6,9 +6,9 @@ import { Chips, type ChipItem } from "@/components/ui/chips";
 import { Alert } from "@/components/ui/alert";
 import type { FilaFlujoDetalleApi, ParametrosFlujoApi, SubflujoApi } from "@/lib/flujo/tipos-api";
 import { urlLlegadas, useLlegadas } from "@/lib/flujo/use-flujo";
-import { imi, mesCorto, mesLargo, porcentaje, unidades, unidadesU } from "./formato";
+import { mesCorto, mesLargo, porcentaje, unidades, unidadesU } from "./formato";
 import { columnasDesdeK, columnasDetalle, filasMatrizDetalle, filasMatrizResto, filasMatrizSubflujo, OPCIONES_HISTORIA, type MesesHistoria } from "./matriz";
-import { SelloSenal } from "./senal";
+import { CifraImi, SelloSenal } from "./senal";
 import { TablaLlegadas, type DatosLlegadas } from "./tabla-llegadas";
 import { TablaMatriz } from "./tabla-matriz";
 import { TEXTO_AVISO_FILA } from "./vista-flujo";
@@ -117,7 +117,7 @@ function BloqueSubflujo({ s, columnas }: { s: SubflujoApi; columnas: ReturnType<
   return (
     <details open className="rounded-lg border border-borde bg-superficie">
       <summary className="cursor-pointer px-4 py-2 text-sm font-medium">
-        {s.marca} · rango {s.imi_min}–{s.imi_max} · {porcentaje(s.pct_directo)} directo · <span className="text-tinta-suave">{s.resumen.imi_k === null ? "sin IMI" : `IMI ${imi(s.resumen.imi_k)}`}</span>{" "}
+        {s.marca} · rango {s.imi_min}–{s.imi_max} · {porcentaje(s.pct_directo)} directo · <span className="text-tinta-suave">{s.resumen.imi_k === null ? "sin IMI" : <>IMI <CifraImi valor={s.resumen.imi_k} min={s.imi_min} max={s.imi_max} /></>}</span>{" "}
         <SelloSenal senal={s.resumen.senal} />
       </summary>
       <div className="space-y-2 px-4 pb-4">

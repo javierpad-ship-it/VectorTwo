@@ -34,6 +34,9 @@ export type ParametrosFlujo = {
    * `linea:<id>`), elegido con un clic en los totales; `"no"` = cerrada a mano (no se abre sola); `null` = la que se abre sola por los filtros.
    */
   llegadas: string | null;
+  /** Lista de filas (informe de UX, M6): el texto buscado y el orden por columna, para que volver del detalle o recargar no los pierda. */
+  q: string;
+  orden: OrdenLista;
 };
 
 export const PARAMETROS_FLUJO_VACIOS: ParametrosFlujo = {
@@ -49,6 +52,8 @@ export const PARAMETROS_FLUJO_VACIOS: ParametrosFlujo = {
   historia: 3,
   periodo: null,
   llegadas: null,
+  q: "",
+  orden: { clave: "saldo", dir: "desc" },
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -80,7 +85,16 @@ export function leerParametrosFlujo(get: (clave: string) => string | null): Para
     historia: (OPCIONES_HISTORIA as readonly number[]).includes(historia) ? (historia as MesesHistoria) : 3,
     periodo: esMes(get("periodo")) ? get("periodo") : null,
     llegadas: pestana === "flujo" ? leerLlegadasUrl(get("llegadas")) : null,
+    q: pestana === "flujo" ? (get("q") ?? "").slice(0, 200) : "",
+    orden: pestana === "flujo" ? leerOrdenLista(get("orden"), get("dir")) : ORDEN_INICIAL,
   };
+}
+
+/** `?orden=` y `?dir=` de la lista; una clave desconocida vuelve al orden inicial (saldo de mayor a menor). */
+export function leerOrdenLista(clave: string | null, dir: string | null): OrdenLista {
+  if (clave === null || !(CLAVES_ORDEN as readonly string[]).includes(clave)) return ORDEN_INICIAL;
+  const c = clave as ClaveOrden;
+  return { clave: c, dir: dir === "asc" || dir === "desc" ? dir : direccionInicial(c) };
 }
 
 /** Valor de `?llegadas=`: «cerrada» o un grupo bien formado; cualquier otra cosa se ignora. */
@@ -120,6 +134,14 @@ export function consultaFlujo(p: ParametrosFlujo): string {
   if (p.historia !== 3) q.set("historia", String(p.historia));
   if (p.periodo && p.pestana === "conciliacion") q.set("periodo", p.periodo);
   if (p.llegadas && p.pestana === "flujo") q.set("llegadas", p.llegadas);
+  if (p.pestana === "flujo") {
+    // Sin recortar: el campo de búsqueda compara lo que confirmó con lo que vuelve de la URL (un espacio al final no se pierde al teclear).
+    if (p.q.trim() !== "") q.set("q", p.q);
+    if (p.orden.clave !== ORDEN_INICIAL.clave || p.orden.dir !== ORDEN_INICIAL.dir) {
+      q.set("orden", p.orden.clave);
+      q.set("dir", p.orden.dir);
+    }
+  }
   return q.toString();
 }
 
@@ -302,6 +324,51 @@ export function totalesPorGrupo(filas: readonly FilaDeLista[], nivel: NivelGrupo
     .sort((a, b) => b.saldo - a.saldo || a.nombre.localeCompare(b.nombre, "es"));
 }
 
+export const CLAVES_ORDEN_GRUPO = ["grupo", "filas", "stock", "imi", "saldo", "camino", "posibles", "falta", "exceso", "confirmar"] as const;
+export type ClaveOrdenGrupo = (typeof CLAVES_ORDEN_GRUPO)[number];
+export type OrdenGrupos = { clave: ClaveOrdenGrupo; dir: "asc" | "desc" };
+/** El orden con que llegan de `totalesPorGrupo`: saldo de mayor a menor. */
+export const ORDEN_GRUPOS_INICIAL: OrdenGrupos = { clave: "saldo", dir: "desc" };
+
+/**
+ * Ordena los totales por una columna (informe de UX, M3), en el navegador. Sin IMI va siempre al final, sea cual sea el sentido; el empate
+ * se resuelve por nombre de la A a la Z.
+ */
+export function ordenarGrupos(grupos: readonly GrupoTotales[], orden: OrdenGrupos): GrupoTotales[] {
+  const signo = orden.dir === "asc" ? 1 : -1;
+  const valor = (g: GrupoTotales): number | string | null => {
+    switch (orden.clave) {
+      case "grupo":
+        return g.nombre;
+      case "filas":
+        return g.filas;
+      case "stock":
+        return g.stock;
+      case "imi":
+        return g.imi;
+      case "saldo":
+        return g.saldo;
+      case "camino":
+        return g.enCamino;
+      case "posibles":
+        return g.posibles;
+      case "falta":
+        return g.enFalta;
+      case "exceso":
+        return g.enExceso;
+      case "confirmar":
+        return g.porConfirmar;
+    }
+  };
+  return [...grupos].sort((a, b) => {
+    const va = valor(a);
+    const vb = valor(b);
+    if (va === null || vb === null) return va === vb ? a.nombre.localeCompare(b.nombre, "es") : va === null ? 1 : -1;
+    const c = typeof va === "string" && typeof vb === "string" ? va.localeCompare(vb, "es") : Number(va) - Number(vb);
+    return c * signo || a.nombre.localeCompare(b.nombre, "es");
+  });
+}
+
 /**
  * El grupo de una fila en cada nivel. «Por línea» es el GML (género · mundo · línea): una misma línea del árbol en dos géneros o mundos son dos
  * grupos. `grupoLlegadas` necesita los ids del catálogo.
@@ -380,12 +447,22 @@ export function parametrosLlegadasGml(
 ): ParametrosFlujo {
   const n = nodos.find((x) => x.genero === d.genero && x.mundo === d.mundo && x.linea === d.linea);
   if (!n) return { ...p, fila: null, llegadas: `linea:${d.gml_id}` };
-  return { ...p, fila: null, genero: n.generoId, mundo: n.mundoId, linea: n.lineaId, agrupacion: null, solo: null, llegadas: `linea:${n.generoId}|${n.mundoId}|${n.lineaId}` };
+  return { ...p, fila: null, genero: n.generoId, mundo: n.mundoId, linea: n.lineaId, agrupacion: null, solo: null, q: "", llegadas: `linea:${n.generoId}|${n.mundoId}|${n.lineaId}` };
 }
 
-export type ClaveOrden = "fila" | "estado" | "imi" | "saldo" | "stock" | "camino";
+const CLAVES_ORDEN = ["fila", "estado", "imi", "saldo", "stock", "camino"] as const;
+export type ClaveOrden = (typeof CLAVES_ORDEN)[number];
 export type OrdenLista = { clave: ClaveOrden; dir: "asc" | "desc" };
 export const ORDEN_INICIAL: OrdenLista = { clave: "saldo", dir: "desc" };
+
+/** Primer clic en una columna: texto (fila, estado) de la A a la Z; cifras de mayor a menor. */
+const direccionInicial = (clave: string): "asc" | "desc" => (clave === "fila" || clave === "estado" || clave === "grupo" ? "asc" : "desc");
+
+/** Clic en un encabezado: la misma columna invierte el sentido; otra empieza por su sentido natural (`direccionInicial`). */
+export function siguienteOrden<C extends string>(actual: { clave: C; dir: "asc" | "desc" } | null, clave: C): { clave: C; dir: "asc" | "desc" } {
+  if (actual?.clave === clave) return { clave, dir: actual.dir === "asc" ? "desc" : "asc" };
+  return { clave, dir: direccionInicial(clave) };
+}
 
 const PESO_ESTADO = { quiebre: 0, falta: 1, exceso: 2, al_dia: 3, sin_demanda: 4, sin_curva: 5 } as const;
 

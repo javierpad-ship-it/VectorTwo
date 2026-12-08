@@ -7,7 +7,7 @@ import {
   type Senal,
   type SubflujoApi,
 } from "@/lib/flujo/tipos-api";
-import { imi as textoImi, porcentaje, TONO_SENAL, unidades, mesCorto } from "./formato";
+import { imi as textoImi, porcentaje, tonoImi, unidades, mesCorto } from "./formato";
 
 /**
  * Modelo de la tabla de flujo mensual de UNA fila (ficha 08 §4.3): meses en columnas y magnitudes en filas, con la historia a la
@@ -17,7 +17,15 @@ import { imi as textoImi, porcentaje, TONO_SENAL, unidades, mesCorto } from "./f
  */
 
 export type TonoCelda = "normal" | "alerta" | "marca" | "exito" | "suave";
-export type CeldaMatriz = { texto: string; tono?: TonoCelda; ayuda?: string };
+export type CeldaMatriz = {
+  texto: string;
+  tono?: TonoCelda;
+  ayuda?: string;
+  /** Flecha del IMI fuera de rango (▼ bajo el mínimo, ▲ sobre el máximo) y su lectura para el lector de pantalla (informe de UX, A5). */
+  indicador?: { simbolo: "▼" | "▲"; lectura: string };
+  /** Celda del renglón «Señal»: se pinta como una franja de color y `texto` queda solo para el lector de pantalla (informe de UX, A4). */
+  senal?: Senal;
+};
 export type ColumnaMatriz = { periodo: string; fase: "historia" | "k" | "horizonte" };
 export type FilaMatriz = {
   clave: string;
@@ -25,6 +33,11 @@ export type FilaMatriz = {
   ayuda?: string;
   /** Fila principal (más peso visual). */
   fuerte?: boolean;
+  /**
+   * Punto de color junto al nombre del renglón (rojo: saldo por comprar; azul: exceso). Sustituye a pintar todas sus cifras: el color queda
+   * para lo excepcional (stock negativo, entregas vencidas).
+   */
+  punto?: "alerta" | "marca";
   celdas: CeldaMatriz[];
 };
 
@@ -57,12 +70,17 @@ export function columnasDesdeK(meses: readonly Pick<MesFlujoApi, "periodo">[]): 
 
 export type ContextoMatriz = { imiMin: number; imiMax: number };
 
-const celdaSenal = (s: Senal, k: boolean): CeldaMatriz => {
-  if (k) return VACIA;
-  if (s === "al_dia") return { texto: "—", tono: "suave" };
-  const tono = TONO_SENAL[s];
-  return { texto: ETIQUETA_SENAL[s].toLowerCase(), tono: tono === "neutro" ? "suave" : tono === "exito" ? "exito" : tono };
-};
+/** Celda del renglón «Señal»: una franja de color por mes (sin la palabra repetida); el texto es para el lector de pantalla. */
+const celdaSenal = (s: Senal, k: boolean): CeldaMatriz => (k ? VACIA : { texto: ETIQUETA_SENAL[s].toLowerCase(), senal: s });
+
+/** Celda de IMI con la regla única de Compras (`tonoImi`): rojo y ▼ bajo el mínimo, azul y ▲ sobre el máximo, sin color en rango. */
+function celdaImi(valor: number, rango: { min: number; max: number }, fueraDeRango: boolean | undefined, nota?: string): CeldaMatriz {
+  const t = tonoImi(valor, rango, fueraDeRango);
+  if (t.tono === null) return { texto: textoImi(valor), tono: nota ? "alerta" : undefined, ayuda: nota };
+  return { texto: textoImi(valor), tono: t.tono, indicador: { simbolo: t.flecha!, lectura: t.lectura! }, ayuda: nota ?? `IMI ${t.lectura}.` };
+}
+
+const ayudaImi = (min: number, max: number) => `En rojo y con ▼ bajo el mínimo (${min}); en azul y con ▲ sobre el máximo (${max}).`;
 
 /** Las filas de la tabla principal de una fila del flujo (la «fila completa», con subflujos incluidos como en §0.9). */
 export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly ColumnaMatriz[], ctx: ContextoMatriz): FilaMatriz[] {
@@ -201,15 +219,15 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
 
   filas.push({
     clave: "imi",
-    etiqueta: "IMI sin compras sugeridas",
-    ayuda: `Meses de inventario: stock ÷ venta promedio mensual. En rojo cuando sale del rango ${ctx.imiMin}–${ctx.imiMax}.`,
+    etiqueta: "IMI sin compras sugeridas (meses)",
+    ayuda: `Meses de inventario: stock ÷ venta promedio mensual. ${ayudaImi(ctx.imiMin, ctx.imiMax)}`,
     fuerte: true,
     celdas: porColumna((c) => {
       const m = meses.get(c.periodo);
       if (c.fase === "historia" || !m) return VACIA;
       const tocado = inflado && c.fase === "horizonte" && primerMes !== undefined && c.periodo > primerMes;
       if (m.imi === null) return { texto: sinCurva ? "sin curva" : "—", tono: "suave" };
-      return { texto: textoImi(m.imi), tono: m.fuera_de_rango || tocado ? "alerta" : undefined, ayuda: tocado ? nota : m.fuera_de_rango ? `Fuera del rango ${ctx.imiMin}–${ctx.imiMax}.` : undefined };
+      return celdaImi(m.imi, { min: ctx.imiMin, max: ctx.imiMax }, m.fuera_de_rango, tocado ? nota : undefined);
     }),
   });
   filas.push({
@@ -217,7 +235,8 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
     etiqueta: "Saldo por comprar (debe llegar)",
     ayuda: "Lo que tiene que llegar en ese mes para cerrarlo con el IMI mínimo, contando lo ya sugerido en meses anteriores.",
     fuerte: true,
-    celdas: porColumna((c) => (c.fase === "horizonte" ? num(meses.get(c.periodo)?.saldo ?? 0, (meses.get(c.periodo)?.saldo ?? 0) > 0 ? "alerta" : "suave") : VACIA)),
+    punto: "alerta",
+    celdas: porColumna((c) => (c.fase === "horizonte" ? num(meses.get(c.periodo)?.saldo ?? 0, (meses.get(c.periodo)?.saldo ?? 0) > 0 ? undefined : "suave") : VACIA)),
   });
   filas.push({
     clave: "exceso",
@@ -228,9 +247,11 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
       d.subflujos.length > 0
         ? "Suma del exceso de cada parte de la fila (el resto y cada marca con reposición directa), cada una sobre su propio tope y con el stock sin sugerencias. No se compensa con la parte en quiebre: puede haber exceso aunque el stock de la fila sea negativo."
         : "Unidades por encima del tope (IMI máximo × venta promedio mensual), con el stock sin sugerencias.",
-    celdas: porColumna((c) => (c.fase === "horizonte" ? num(meses.get(c.periodo)?.exceso ?? 0, (meses.get(c.periodo)?.exceso ?? 0) > 0 ? "marca" : "suave") : VACIA)),
+    punto: "marca",
+    celdas: porColumna((c) => (c.fase === "horizonte" ? num(meses.get(c.periodo)?.exceso ?? 0, (meses.get(c.periodo)?.exceso ?? 0) > 0 ? undefined : "suave") : VACIA)),
   });
-  filas.push({
+  // La señal va primera, como una franja bajo el encabezado de cada mes (informe de UX, A4).
+  filas.unshift({
     clave: "senal",
     etiqueta: `Señal (IMI fuera de ${ctx.imiMin}–${ctx.imiMax})`,
     celdas: porColumna((c) => {
@@ -247,6 +268,7 @@ export function filasMatrizSubflujo(s: SubflujoApi, columnas: readonly ColumnaMa
   const f = (c: ColumnaMatriz) => meses.get(c.periodo);
   const hor = (g: (m: SubflujoApi["meses"][number]) => CeldaMatriz) => columnas.map((c) => (c.fase === "horizonte" && f(c) ? g(f(c)!) : VACIA));
   return [
+    { clave: "senal", etiqueta: "señal", celdas: hor((m) => celdaSenal(m.senal, false)) },
     { clave: "demanda", etiqueta: `demanda ${s.marca} (${porcentaje(Math.round(s.part * 1000) / 10)})`, celdas: columnas.map((c) => (f(c) ? num(f(c)!.demanda) : VACIA)) },
     { clave: "reposicion", etiqueta: `reposición directa esperada (${porcentaje(s.pct_directo)})`, celdas: hor((m) => num(m.reposicion_esperada)) },
     { clave: "entregas", etiqueta: `entregas de ${s.marca} (compras)`, celdas: hor((m) => num(m.ingresos)) },
@@ -257,11 +279,10 @@ export function filasMatrizSubflujo(s: SubflujoApi, columnas: readonly ColumnaMa
       celdas: columnas.map((c) => {
         const m = f(c);
         if (!m) return VACIA;
-        return m.imi === null ? { texto: "—", tono: "suave" as const } : { texto: textoImi(m.imi), tono: m.fuera_de_rango ? ("alerta" as const) : undefined };
+        return m.imi === null ? { texto: "—", tono: "suave" as const } : celdaImi(m.imi, { min: s.imi_min, max: s.imi_max }, m.fuera_de_rango);
       }),
     },
-    { clave: "saldo", etiqueta: `saldo ${s.marca} (debe llegar)`, celdas: hor((m) => num(m.saldo, m.saldo > 0 ? "alerta" : "suave")) },
-    { clave: "senal", etiqueta: "señal", celdas: hor((m) => celdaSenal(m.senal, false)) },
+    { clave: "saldo", etiqueta: `saldo ${s.marca} (debe llegar)`, punto: "alerta", celdas: hor((m) => num(m.saldo, m.saldo > 0 ? undefined : "suave")) },
   ];
 }
 
@@ -275,8 +296,8 @@ export function filasMatrizResto(meses: readonly MesFlujoApi[], columnas: readon
   return [
     { clave: "demanda", etiqueta: "demanda del resto", celdas: columnas.map((c) => cel(c, (m) => num(m.demanda))) },
     { clave: "stock", etiqueta: "stock del resto", celdas: columnas.map((c) => cel(c, (m) => num(m.stock_fin, m.stock_fin < 0 ? "alerta" : undefined))) },
-    { clave: "imi", etiqueta: `IMI del resto (rango ${ctx.imiMin}–${ctx.imiMax})`, celdas: columnas.map((c) => cel(c, (m) => (m.imi === null ? { texto: "—", tono: "suave" as const } : { texto: textoImi(m.imi), tono: m.fuera_de_rango ? ("alerta" as const) : undefined }))) },
-    { clave: "saldo", etiqueta: "saldo del resto (debe llegar)", celdas: columnas.map((c) => (c.fase === "horizonte" ? cel(c, (m) => num(m.saldo, m.saldo > 0 ? "alerta" : "suave")) : VACIA)) },
+    { clave: "imi", etiqueta: `IMI del resto (rango ${ctx.imiMin}–${ctx.imiMax})`, celdas: columnas.map((c) => cel(c, (m) => (m.imi === null ? { texto: "—", tono: "suave" as const } : celdaImi(m.imi, { min: ctx.imiMin, max: ctx.imiMax }, m.fuera_de_rango)))) },
+    { clave: "saldo", etiqueta: "saldo del resto (debe llegar)", punto: "alerta", celdas: columnas.map((c) => (c.fase === "horizonte" ? cel(c, (m) => num(m.saldo, m.saldo > 0 ? undefined : "suave")) : VACIA)) },
   ];
 }
 
@@ -288,8 +309,15 @@ export function columnasTotales(periodos: readonly string[]): ColumnaMatriz[] {
 export function filasMatrizTotales(s: SerieFlujoApi, columnas: readonly ColumnaMatriz[], ctx: ContextoMatriz): FilaMatriz[] {
   const horizonte = (g: (i: number) => CeldaMatriz) => columnas.map((c, i) => (c.fase === "horizonte" ? g(i) : VACIA));
   const filas: FilaMatriz[] = [
+    // La señal va primera, como una franja bajo el encabezado de cada mes (informe de UX, A4).
+    { clave: "senal", etiqueta: "Señal", celdas: horizonte((i) => { const sn = senalDeCaracter(s.senal[i] ?? ""); return sn ? celdaSenal(sn, false) : VACIA; }) },
     { clave: "demanda", etiqueta: "Venta real / demanda proyectada", fuerte: true, celdas: columnas.map((_, i) => num(s.demanda[i] ?? 0)) },
-    { clave: "ingresos", etiqueta: "Ingresos (inventario en el último mes; entregas programadas después)", celdas: columnas.map((_, i) => num(s.ingresos[i] ?? 0)) },
+    {
+      clave: "ingresos",
+      etiqueta: "Ingresos",
+      ayuda: "En el último mes publicado, lo que entró según el inventario; después, las entregas programadas de las compras confirmadas.",
+      celdas: columnas.map((_, i) => num(s.ingresos[i] ?? 0)),
+    },
   ];
   // 08h T3b: solo si hay algo posible, en gris y fuera del stock y del IMI.
   if (s.posibles && s.posibles.some((v) => v > 0)) {
@@ -306,23 +334,23 @@ export function filasMatrizTotales(s: SerieFlujoApi, columnas: readonly ColumnaM
     { clave: "stock", etiqueta: "Stock fin de mes (cadena)", fuerte: true, celdas: columnas.map((_, i) => num(s.stock[i] ?? 0, (s.stock[i] ?? 0) < 0 ? "alerta" : undefined)) },
     {
       clave: "imi",
-      etiqueta: "IMI (sin las filas sin curva)",
-      ayuda: `Meses de inventario del conjunto mostrado. En rojo cuando sale del rango ${ctx.imiMin}–${ctx.imiMax}.`,
+      etiqueta: "IMI en meses (sin las filas sin curva)",
+      ayuda: `Meses de inventario del conjunto mostrado. ${ayudaImi(ctx.imiMin, ctx.imiMax)}`,
       celdas: columnas.map((_, i) => {
         const v = s.imi[i];
         if (v === null || v === undefined) return { texto: "—", tono: "suave" as const };
-        return { texto: textoImi(v), tono: s.fuera_de_rango[i] === "1" ? ("alerta" as const) : undefined };
+        return celdaImi(v, { min: ctx.imiMin, max: ctx.imiMax }, s.fuera_de_rango[i] === "1");
       }),
     },
-    { clave: "saldo", etiqueta: "Saldo por comprar (suma de las filas)", fuerte: true, celdas: horizonte((i) => num(s.saldo[i] ?? 0, (s.saldo[i] ?? 0) > 0 ? "alerta" : "suave")) },
+    { clave: "saldo", etiqueta: "Saldo por comprar (suma de las filas)", fuerte: true, punto: "alerta", celdas: horizonte((i) => num(s.saldo[i] ?? 0, (s.saldo[i] ?? 0) > 0 ? undefined : "suave")) },
     {
       clave: "exceso",
       // Como el saldo, es la suma de las filas: el exceso de unas NO se compensa con el quiebre de otras, así que puede haber exceso con el stock del conjunto en negativo.
       etiqueta: `Exceso (suma de las filas, sobre ${ctx.imiMax} meses)`,
       ayuda: "Suma del exceso de cada fila sobre su propio tope. No se compensa con las filas en quiebre: puede haber exceso aunque el stock del conjunto sea negativo.",
-      celdas: horizonte((i) => num(s.exceso[i] ?? 0, (s.exceso[i] ?? 0) > 0 ? "marca" : "suave")),
+      punto: "marca",
+      celdas: horizonte((i) => num(s.exceso[i] ?? 0, (s.exceso[i] ?? 0) > 0 ? undefined : "suave")),
     },
-    { clave: "senal", etiqueta: "Señal", celdas: horizonte((i) => { const sn = senalDeCaracter(s.senal[i] ?? ""); return sn ? celdaSenal(sn, false) : VACIA; }) },
   );
   return filas;
 }

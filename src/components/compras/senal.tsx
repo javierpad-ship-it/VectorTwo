@@ -1,5 +1,5 @@
 import { ETIQUETA_SENAL, type Senal } from "@/lib/flujo/tipos-api";
-import { AYUDA_SENAL, imi as textoImi, TONO_SENAL, type TonoSenal } from "./formato";
+import { AYUDA_SENAL, imi as textoImi, TONO_SENAL, tonoImi, type TonoSenal } from "./formato";
 
 /**
  * Piezas visuales compartidas por Huecos y Flujo mensual. La tarjeta de la referencia (COTBV2) usa un sello de inspección y un
@@ -52,5 +52,25 @@ export function MedidorImi({ valor, min, max, etiqueta, pequeno = false }: { val
       <span aria-hidden className="absolute top-0 h-full w-px bg-tinta/60" style={{ left: pct(min) }} />
       <span aria-hidden className="absolute top-0 h-full w-px bg-tinta/60" style={{ left: pct(max) }} />
     </div>
+  );
+}
+
+/**
+ * Cifra de IMI con la regla única de Compras (`tonoImi`): rojo y ▼ bajo el mínimo, azul y ▲ sobre el máximo, sin color en rango. La flecha
+ * es decorativa; el lado se dice en texto para el lector de pantalla.
+ */
+export function CifraImi({ valor, min, max, fueraDeRango, className = "" }: { valor: number | null | undefined; min: number; max: number; fueraDeRango?: boolean; className?: string }) {
+  const t = tonoImi(valor, { min, max }, fueraDeRango);
+  return (
+    // `relative`: ancla el `sr-only` (absoluto) a la cifra para que no se salga del contenedor que desplaza en horizontal.
+    <span className={`relative font-mono tabular-nums ${t.clase} ${className}`} title={t.lectura ? `IMI ${t.lectura}` : undefined}>
+      {textoImi(valor)}
+      {t.flecha && (
+        <span aria-hidden className="ml-0.5 text-[0.7em]">
+          {t.flecha}
+        </span>
+      )}
+      {t.lectura && <span className="sr-only">, {t.lectura}</span>}
+    </span>
   );
 }

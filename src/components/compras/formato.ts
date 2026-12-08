@@ -123,3 +123,37 @@ export const CLASE_TEXTO_TONO: Record<TonoSenal, string> = {
   alerta: "text-alerta",
   neutro: "text-tinta-suave",
 };
+
+// ─── IMI frente al rango ───
+
+/** Dónde queda un IMI frente al rango objetivo: bajo el mínimo (pide comprar), sobre el máximo (frena) o dentro. */
+export type PosicionImi = "bajo" | "en_rango" | "sobre" | "sin_dato";
+
+export type TonoImi = {
+  posicion: PosicionImi;
+  /** Tono del tema: rojo (alerta) bajo el mínimo, azul (marca) sobre el máximo, sin color en rango o sin dato. */
+  tono: "alerta" | "marca" | null;
+  /** Clases de la cifra (solo tokens del tema); vacía en rango. */
+  clase: string;
+  /** Flecha para quien no distingue colores: ▼ bajo el mínimo, ▲ sobre el máximo. */
+  flecha: "▼" | "▲" | null;
+  /** Lo mismo en palabras, para el lector de pantalla y el `title`. */
+  lectura: string | null;
+};
+
+const TONO_IMI_EN_RANGO: Omit<TonoImi, "posicion"> = { tono: null, clase: "", flecha: null, lectura: null };
+
+/**
+ * Regla única del IMI en todo Compras (informe de UX, A5): rojo y ▼ por debajo del mínimo, azul y ▲ por encima del máximo, sin color dentro
+ * del rango. `fueraDeRango` es la marca que ya calculó el servidor (cuando la trae): manda sobre la comparación, que solo decide el lado. Un
+ * valor marcado fuera de rango que cae justo en el borde se asigna al lado más cercano.
+ */
+export function tonoImi(valor: number | null | undefined, rango: { min: number; max: number }, fueraDeRango?: boolean): TonoImi {
+  if (valor === null || valor === undefined || Number.isNaN(valor)) return { posicion: "sin_dato", ...TONO_IMI_EN_RANGO };
+  const fuera = fueraDeRango ?? (valor < rango.min || valor > rango.max);
+  if (!fuera) return { posicion: "en_rango", ...TONO_IMI_EN_RANGO };
+  const bajo = valor < rango.min || (valor <= rango.max && valor - rango.min < rango.max - valor);
+  return bajo
+    ? { posicion: "bajo", tono: "alerta", clase: "font-semibold text-alerta", flecha: "▼", lectura: `bajo el mínimo (${rango.min})` }
+    : { posicion: "sobre", tono: "marca", clase: "font-semibold text-marca-oscura", flecha: "▲", lectura: `sobre el máximo (${rango.max})` };
+}
