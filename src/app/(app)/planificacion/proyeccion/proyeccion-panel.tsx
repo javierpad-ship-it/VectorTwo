@@ -10,6 +10,8 @@ import type { AgrupacionMarcaFila } from "@/lib/marcas/tipos-api";
 import type { IndiceLineaApi, NodoMatrizApi, ProyeccionApi, RespuestaLineasApi } from "@/lib/proyeccion/tipos-api";
 import type { RespuestaProyeccionConVivaApi } from "@/lib/proyeccion/tipos-viva";
 import { ACCION_URL_AVANZAR_CORTE } from "@/lib/proyeccion/salud-destino";
+import { ACCION_URL_ABRIR_ANIO, anioNuevoDisponible } from "@/lib/proyeccion/cambio-de-anio-vista";
+import { BarraAnioNuevo } from "@/components/proyeccion/barra-anio-nuevo";
 import { fechaLima, mesCorto, type DestinoChip } from "@/lib/proyeccion/viva-vista";
 import { leerAvisoPrevioMesa } from "@/components/mesa/lectura-pendientes";
 import { avisoMesaDe, type AvisoMesaProyeccionApi } from "@/components/mesa/vista-pendientes";
@@ -19,6 +21,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Select } from "@/components/ui/form";
 import { Tabs } from "@/components/ui/tabs";
 import { useConfirmar } from "@/components/ui/use-confirmar";
+import { AbrirAnioModal } from "./abrir-anio-modal";
 import { AntesDeProyectar } from "./antes-de-proyectar";
 import { AprobacionTab } from "./aprobacion-tab";
 import { ArchivarModal } from "./archivar-modal";
@@ -46,7 +49,7 @@ const SIN_INDICE: IndiceLineaApi[] = [];
 const ID = /^[0-9A-Za-z-]{1,64}$/;
 const idONulo = (v: string | null) => (v !== null && ID.test(v) ? v : null);
 
-type Dialogo = { tipo: "nueva"; copiarDe?: string } | { tipo: "parametros" } | { tipo: "cerrar" } | { tipo: "archivar" } | { tipo: "avanzar_corte" } | { tipo: "foto" } | null;
+type Dialogo = { tipo: "nueva"; copiarDe?: string } | { tipo: "parametros" } | { tipo: "cerrar" } | { tipo: "archivar" } | { tipo: "avanzar_corte" } | { tipo: "foto" } | { tipo: "abrir_anio" } | null;
 
 /**
  * La proyección que se abre sola ANTES del paso a la proyección viva (modo de transición): la que está en trabajo (la más reciente) o, si no hay,
@@ -109,7 +112,11 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
   const [calculandoLocal, setCalculandoLocal] = useState(false);
   // 07k: `?accion=avanzar_corte` (el `enlace` del chip «Al día» desde Inicio o M14) abre «Actualizar con la venta hasta …» al entrar; el modal
   // pide confirmar, así que el enlace nunca escribe solo. Se lee una vez, al montar (sin efecto).
-  const [dialogo, setDialogo] = useState<Dialogo>(() => (params.get("accion") === ACCION_URL_AVANZAR_CORTE ? { tipo: "avanzar_corte" } : null));
+  // 07k E3: `?accion=abrir_anio` (la barra «Año nuevo» de Inicio) abre «Abrir Y–Y+1»; el modal pide la vista previa y la casilla antes de abrir.
+  const [dialogo, setDialogo] = useState<Dialogo>(() => {
+    const a = params.get("accion");
+    return a === ACCION_URL_AVANZAR_CORTE ? { tipo: "avanzar_corte" } : a === ACCION_URL_ABRIR_ANIO ? { tipo: "abrir_anio" } : null;
+  });
   const [aviso, setAviso] = useState<string | null>(null);
   // 07j E2: «N láminas aprobadas no están escritas en esta proyección» tras Cerrar o Archivar (aviso, no bloqueo; ámbar y aparte del éxito).
   const [avisoMesa, setAvisoMesa] = useState<string | null>(null);
@@ -121,6 +128,9 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
   // 07k: mirando la viva (su cabecera y sus chips) o algo de solo lectura con la viva de fondo (una foto o el archivo anterior).
   const enLaViva = viva !== null && idElegido === viva.id;
   const conVivaDeFondo = viva !== null && !enLaViva;
+  // 07k E3: el año nuevo que ya se puede abrir (enero publicado), o null. La barra se ve con la viva o con una foto abierta.
+  const cambioDeAnio = estado.datos?.cambio_de_anio ?? null;
+  const anioNuevo = viva ? anioNuevoDisponible(cambioDeAnio) : null;
   // La pestaña de la URL se respeta desde el primer render (sin parpadeo de otra pestaña); solo si ya se supo que no hay
   // ninguna proyección se cae a Factores del Niño, la única que no la necesita.
   const sinProyeccion = estado.datos !== null && idElegido === null;
@@ -364,6 +374,8 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
           )}
         </>
       )}
+      {/* 07k E3 (§4.1): «Ya se publicó enero de Y+1: abre la proyección Y+1–Y+2» con «Abrir Y+1–Y+2». */}
+      {anioNuevo !== null && <BarraAnioNuevo anioNuevo={anioNuevo} onAbrir={() => setDialogo({ tipo: "abrir_anio" })} deshabilitado={accion.ocupado || calculandoLocal} />}
       {/* 07k: la viva, con su cabecera propia; una foto o el archivo anterior, con la banda gris de solo lectura. */}
       {enLaViva && viva && (
         <CabeceraViva
@@ -559,6 +571,30 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
           onCerrar={() => setDialogo(null)}
           onFalloTrasCerrar={falloTrasCerrar}
           onGuardada={(f) => setAviso(`La foto «${f.nombre}» quedó guardada. Está en Fotos, en solo lectura.`)}
+        />
+      )}
+      {dialogo?.tipo === "abrir_anio" && viva && (
+        <AbrirAnioModal
+          anioViva={viva.anio_en_curso}
+          anioNuevo={cambioDeAnio?.anio_nuevo ?? viva.anio_en_curso + 1}
+          disponible={cambioDeAnio?.disponible === true}
+          motivo={cambioDeAnio?.motivo ?? null}
+          hayVistaPrevia={Boolean(cambioDeAnio?.en_preparacion_id)}
+          onCerrar={() => {
+            setDialogo(null);
+            if (params.get("accion") !== null) cambiarUrl({ accion: null }, "replace");
+          }}
+          onRecargar={() => {
+            setDialogo(null);
+            if (params.get("accion") !== null) cambiarUrl({ accion: null }, "replace");
+            void recargarTodo();
+          }}
+          onAbierto={async (_r, mensaje) => {
+            // La viva cambió de id: se deja cualquier foto o fila abierta y se vuelve a leer todo (la nueva viva y su cabecera).
+            setAviso(mensaje);
+            cambiarUrl({ proyeccion: null, foto: null, fila: null, tienda: null, gm_ia: null, por_tienda: null, accion: null }, "replace");
+            await recargarTodo();
+          }}
         />
       )}
       {dialogoConfirmar}

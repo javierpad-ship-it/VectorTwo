@@ -79,7 +79,7 @@ describe("Inicio: la línea de salud de la viva (§4.6)", () => {
 
   it("solo para quien planifica (el comprador no ve el detalle) y nada antes del paso (404 sin_viva)", () => {
     const inicio = fuente("src/app/(app)/page.tsx");
-    expect(inicio).toMatch(/puedeVerRuta\(r\.rol, "\/planificacion\/proyeccion"\) && <SaludVivaInicio \/>/);
+    expect(inicio).toMatch(/puedeVerRuta\(r\.rol, "\/planificacion\/proyeccion"\) && <SaludVivaInicio puedeAbrirAnio=\{puedeEditarMaestros\(r\.rol\)\} \/>/);
     const c = fuente("src/components/proyeccion/salud-inicio.tsx");
     expect(c).toContain('if (lectura.codigo === "sin_viva") return null;');
     expect(c).toMatch(/<Alert tono="neutro" onReintentar=/);
@@ -87,7 +87,8 @@ describe("Inicio: la línea de salud de la viva (§4.6)", () => {
 
   it("?accion=avanzar_corte abre «Actualizar con la venta hasta …» al entrar (el modal pide confirmar) y se limpia al cerrarlo", () => {
     const p = fuente("src/app/(app)/planificacion/proyeccion/proyeccion-panel.tsx");
-    expect(p).toMatch(/useState<Dialogo>\(\(\) => \(params\.get\("accion"\) === ACCION_URL_AVANZAR_CORTE \? \{ tipo: "avanzar_corte" \} : null\)\)/);
+    // E3 suma `?accion=abrir_anio` al mismo inicializador (sin efecto).
+    expect(p).toMatch(/useState<Dialogo>\(\(\) => \{\s*const a = params\.get\("accion"\);\s*return a === ACCION_URL_AVANZAR_CORTE \? \{ tipo: "avanzar_corte" \} : a === ACCION_URL_ABRIR_ANIO \? \{ tipo: "abrir_anio" \} : null;\s*\}\)/);
     expect(p).toContain('cambiarUrl({ accion: null }, "replace")');
   });
 });
