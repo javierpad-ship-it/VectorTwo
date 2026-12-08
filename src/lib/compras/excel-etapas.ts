@@ -1,4 +1,5 @@
 import type { Hoja } from "@/lib/proyeccion/excel";
+import { celdaSegura } from "@/lib/mesa/excel";
 import { ETIQUETA_ETAPA, etapaDeCompra } from "./etapas";
 import type { EtapaCompra } from "./tipos";
 import type { CompraApi } from "./tipos-api";
@@ -39,7 +40,9 @@ const ETIQUETA_ACCION_ETAPA_EXCEL: Record<NonNullable<CompraApi["etapas"]>[numbe
 
 /**
  * Hoja `ETAPAS` (08h §3.2): una fila por cambio de etapa de cada compra (`compra_etapa_cambios`), del más antiguo al más reciente. Necesita
- * las compras leídas con `con_etapas=1`; sin historial queda solo la cabecera.
+ * las compras leídas con `con_etapas=1`; sin historial queda solo la cabecera. Los textos libres (proveedor, motivo, usuario) van con
+ * `celdaSegura` (un texto que empieza por `=`, `+`, `-` o `@` lleva un apóstrofo delante; seguridad B4); las demás celdas son rótulos fijos,
+ * fechas o números de la app y no se tocan.
  */
 export function hojaEtapas(compras: readonly CompraApi[]): Hoja {
   const hoja: Hoja = [["NÚMERO", "OC", "PROVEEDOR", "FECHA", "ACCIÓN", "DESDE", "HACIA", "MOTIVO", "EN SUSTITUCIÓN", "SIN APROBACIÓN", "USUARIO", "ROL"]];
@@ -48,15 +51,15 @@ export function hojaEtapas(compras: readonly CompraApi[]): Hoja {
       hoja.push([
         c.numero,
         c.numero_oc,
-        c.proveedor.nombre,
+        celdaSegura(c.proveedor.nombre),
         fechaHoraLima(x.created_at),
         ETIQUETA_ACCION_ETAPA_EXCEL[x.accion] ?? x.accion,
         x.desde ? ETIQUETA_ETAPA[x.desde] : null,
         ETIQUETA_ETAPA[x.hacia],
-        x.motivo,
+        celdaSegura(x.motivo),
         si(x.en_sustitucion),
         si(x.sin_aprobacion),
-        x.usuario_nombre,
+        celdaSegura(x.usuario_nombre),
         x.rol,
       ]);
     }

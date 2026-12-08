@@ -429,12 +429,13 @@ export type EtapaCambioApi = {
 };
 
 /** Un aprobador designado (`compra_aprobadores`). `activo` es el del PERFIL: un aprobador desactivado no aprueba y la pantalla lo marca. */
-export type AprobadorApi = { perfil_id: string; nombre: string | null; email: string; activo: boolean };
+/** Un aprobador designado. `email` solo viaja al admin (seguridad B1, mínimo privilegio); el resto de roles ve solo el nombre. */
+export type AprobadorApi = { perfil_id: string; nombre: string | null; email?: string; activo: boolean };
 
 /** Un perfil activo que el admin puede designar. */
 export type PerfilBreveApi = { id: string; nombre: string | null; email: string; rol: string };
 
-/** `GET`/`PUT /api/compras/aprobadores`. `candidatos` (perfiles activos) solo para el admin; `[]` para el resto (mínimo privilegio). */
+/** `GET`/`PUT /api/compras/aprobadores`. `candidatos` (perfiles activos) y el `email` de cada aprobador solo para el admin; el resto recibe `candidatos = []` y aprobadores sin `email` (mínimo privilegio). */
 export type AprobadoresApi = { jpa: AprobadorApi[]; sa: AprobadorApi[]; candidatos: PerfilBreveApi[] };
 
 /**

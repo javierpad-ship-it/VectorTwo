@@ -32,6 +32,7 @@ import {
   resumenParaAprobar,
   rotuloCompra,
   textoCambioEtapa,
+  textoAprobadores,
   textoConfirmarQuitarAprobador,
   textoDiasEnEtapa,
   textoEtapaHecha,
@@ -139,6 +140,7 @@ describe("línea de pasos (§4.2)", () => {
     const l = lineaDePasos(enEtapa("aprobacion_jpa", { etapas: [cambio({}), PROPUESTA, APROBO_JPA] }));
     expect(l.pasos.map((p) => p.estado)).toEqual(["hecho", "hecho", "actual", "pendiente", "pendiente"]);
     expect(l.pasos[2].quien).toMatch(/^Jefa JPA · /);
+    expect(l.pasos[0].quien).toMatch(/^Comprador Uno · /);
     expect(l.desestimada).toBeNull();
     expect(l.devuelta).toBeNull();
   });
@@ -148,8 +150,18 @@ describe("línea de pasos (§4.2)", () => {
     const l = lineaDePasos(enEtapa("negociacion", { etapas }));
     expect(l.pasos.map((p) => p.estado)).toEqual(["actual", "pendiente", "pendiente", "pendiente", "pendiente"]);
     expect(l.pasos[2].quien).toBeNull();
+    expect(l.pasos[0].quien).toMatch(/^Devuelta por Sub SA · /);
     expect(l.devuelta?.texto).toMatch(/^Devuelta a negociación por Sub SA · .*, desde Aprobación JPA$/);
     expect(l.devuelta?.motivo).toBe("Precio alto");
+  });
+
+  it("si la compra ya avanzó tras una devolución, Negociación vuelve a mostrar quién la creó (no quién la devolvió)", () => {
+    const devolvio = cambio({ accion: "devolver", desde: "aprobacion_jpa", hacia: "negociacion", motivo: "Precio alto", usuario_nombre: "Sub SA" });
+    const etapas = [cambio({}), PROPUESTA, APROBO_JPA, devolvio, PROPUESTA, APROBO_JPA];
+    const l = lineaDePasos(enEtapa("aprobacion_jpa", { etapas }));
+    expect(l.pasos[0].quien).toMatch(/^Comprador Uno · /);
+    expect(l.pasos[0].quien).not.toContain("Devuelta");
+    expect(l.devuelta).toBeNull();
   });
 
   it("una desestimada tacha lo que no hizo y lleva su motivo; la sustitución queda anotada", () => {
@@ -389,6 +401,13 @@ describe("Administración → Aprobadores de compras (§4.3)", () => {
     expect(gerente).toContain("Sub SA");
     expect(gerente).not.toContain("Quitar");
     expect(gerente).not.toContain("Agregar aprobador");
+    // El gerente recibe la lista sin correos (la API no se los manda): ve el nombre y, sin nombre, «Usuario sin nombre».
+    const sinCorreos = aprobadores({ sa: aprobadores().sa.map((x) => ({ perfil_id: x.perfil_id, nombre: x.nombre, activo: x.activo })) });
+    const gerenteApi = html(createElement(PasoAprobadores, { ...props, datos: sinCorreos, soloLectura: true }));
+    expect(gerenteApi).toContain("Sub SA");
+    expect(gerenteApi).toContain("Usuario sin nombre");
+    expect(gerenteApi).not.toContain("@ejemplo.test");
+    expect(textoAprobadores(sinCorreos.sa)).toBe("Sub SA");
     const vacio = html(createElement(PasoAprobadores, { ...props, datos: aprobadores({ sa: [] }), soloLectura: true }));
     expect(vacio).toContain("Nadie designado");
   });

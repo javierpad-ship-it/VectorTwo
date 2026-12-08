@@ -1,4 +1,5 @@
 import "server-only";
+import { NextResponse } from "next/server";
 import type { IndiceNodos } from "@/lib/arbol/nivel/indice";
 import { esAdmin, esRestringidoEnCompras, type Rol } from "@/lib/auth/roles";
 import { describirErrorDb, registrarErrorDb } from "@/lib/api/errores-db";
@@ -112,7 +113,7 @@ import {
   type DetalleRechazoEtapa,
   type ErrorEtapa,
 } from "./etapas";
-import { argsEditarOc, avisosDeOc, ERROR_MOTIVO_OC, errorDeOc, exigeMotivoOc, interpretarResultadoOc, normalizarOc, ocAlEmitir } from "./oc";
+import { argsEditarOc, avisosDeOc, ERROR_MOTIVO_OC, errorDeOc, exigeMotivoOc, interpretarResultadoOc, mensajeOcGuardadaSinEmitir, normalizarOc, ocAlEmitir } from "./oc";
 import { historial as ordenarHistorial } from "./eventos";
 import { embarquesDeEntregas, indexarLineaTiempo, tiempoDeCompra, type IndiceLineaTiempo } from "./linea-tiempo";
 import { leerResumenHitos } from "./agrupadores/consultas";
@@ -1229,7 +1230,9 @@ export async function importarCompras(
         esMotivoDeFuncion(i.motivo) || i.motivo === "compra_no_borrador" || i.motivo === "saldo_cerrado" || i.motivo === "compra_con_oc" || i.motivo === "compra_en_aprobacion"
           ? i.motivo
           : "error";
-      respuestas.push({ clave: compra.clave, ok: false, motivo, mensaje: errorDeMotivo(i.motivo).mensaje });
+      // `motivo_requerido` en la importación solo puede ser el de la carga inicial (el texto genérico habla de cancelaciones).
+      const mensaje = i.motivo === "motivo_requerido" ? MENSAJE_MOTIVO_CARGA_INICIAL : errorDeMotivo(i.motivo).mensaje;
+      respuestas.push({ clave: compra.clave, ok: false, motivo, mensaje });
     }
   }
   // Las otras dos transacciones de §3.9: un corte deja la compra sin agrupador y el reporte lo dice; reimportar lo completa.
@@ -1691,6 +1694,9 @@ export async function confirmarCompra(
     return falla(errorConDetalle(e.mensaje, e.status, e.codigo, { excede_tope: decision.excede_tope }));
   }
   // 08h (desvío c): la OC del diálogo se guarda ANTES de emitir (`editar_oc_compra` no sube `revision`; `oc_repetida` frena aquí sin emitir).
+  // No es atómico: son dos transacciones. Si `confirmar_compra` falla después (carrera de etapa o revisión, sin líneas, fallo de la base),
+  // la compra queda en borrador CON la OC nueva y su evento; no se deshace. El error lo dice (`mensajeOcGuardadaSinEmitir`) y reintentar
+  // con la misma OC ya no la vuelve a escribir (`ocAlEmitir` la ve igual a la guardada).
   if (plan.data.oc.guardar) {
     const g = plan.data.oc.guardar;
     const rpcOc = await rpcEditarOcCompra(d, argsEditarOc({ compra_id: id, antes: g.antes, numero_oc: g.numero_oc, motivo: g.motivo, actor: actorDe(usuario) }));
@@ -1704,8 +1710,18 @@ export async function confirmarCompra(
   const resumen = `OC ${numeroOc ?? "—"} emitida: ${vista.unidades} u${versiones.length > 0 ? `; reparto ${versiones.join(", ")}` : ""}${decision.excede.length > 0 ? `; ${decision.excede.length} mes(es) sobre el tope, justificado` : ""}`;
   const args = argsConfirmarCompra(id, cuerpo.revision, plan.data.repartos, decision.justificacion, decision.excede, actorCaptura(usuario), resumen);
   const r = leerRpcCaptura(await rpcConfirmarCompra(d, args), "compras: confirmar la compra");
-  if (r.respuesta) return falla(r.respuesta);
+  if (r.respuesta) return falla(plan.data.oc.guardar ? await avisarOcGuardada(r.respuesta, plan.data.oc.guardar.numero_oc) : r.respuesta);
   return releer(d, usuario, id, flujo);
+}
+
+/** El mismo error de la emisión (status, código, detalle), con el texto que avisa que la OC ya quedó guardada y `oc_guardada`. */
+async function avisarOcGuardada(respuesta: NextResponse, numeroOc: string): Promise<NextResponse> {
+  const leido: unknown = await respuesta.clone().json().catch(() => null);
+  const cuerpo = leido !== null && typeof leido === "object" && !Array.isArray(leido) ? (leido as Record<string, unknown>) : {};
+  const previo = typeof cuerpo.error === "string" ? cuerpo.error : null;
+  const headers = new Headers(respuesta.headers);
+  headers.delete("content-length");
+  return NextResponse.json({ ...cuerpo, error: mensajeOcGuardadaSinEmitir(numeroOc, previo), oc_guardada: numeroOc }, { status: respuesta.status, headers });
 }
 
 // ─── Etapas (08h): cambiar de etapa, resumen de aprobaciones y aprobadores ───
@@ -1779,11 +1795,14 @@ export async function resumenAprobaciones(d: Db, usuario: UsuarioCompras): Promi
   return listo(calcularResumenAprobaciones(filas, { id: usuario.id, rol: usuario.rol }, designacionesDe(aprob.data), ultimasAprobacionesJpa(jpa.data)));
 }
 
-const aAprobadorApi = (a: AprobadorConPerfilDb): AprobadorApi => ({ perfil_id: a.perfil_id, nombre: a.nombre, email: a.email, activo: a.activo });
+/** El aprobador para la API: el `email` solo al admin (seguridad B1); los demás roles reciben el nombre. */
+const aAprobadorApi = (a: AprobadorConPerfilDb, conEmail: boolean): AprobadorApi =>
+  conEmail ? { perfil_id: a.perfil_id, nombre: a.nombre, email: a.email, activo: a.activo } : { perfil_id: a.perfil_id, nombre: a.nombre, activo: a.activo };
 
 /**
  * `GET /api/compras/aprobadores`: los designados de cada paso (todos los roles los ven: necesitan saber quién aprueba). `candidatos` (los
- * perfiles activos que se pueden designar) solo para el admin; `[]` para el resto (mínimo privilegio, como `compradores` en M1b).
+ * perfiles activos que se pueden designar) y el `email` de cada aprobador solo para el admin; el resto recibe `candidatos = []` y solo el
+ * nombre (mínimo privilegio, como `compradores` en M1b; seguridad B1).
  */
 export async function listarAprobadores(d: Db, usuario: UsuarioCompras): Promise<Salida<AprobadoresApi>> {
   const admin = esAdmin(usuario.rol);
@@ -1791,8 +1810,8 @@ export async function listarAprobadores(d: Db, usuario: UsuarioCompras): Promise
   if (aprob.error) return fallaDb(aprob.error, "compras: leer los aprobadores");
   if (perfiles.error) return fallaDb(perfiles.error, "compras: leer los usuarios");
   return listo({
-    jpa: aprob.data.filter((a) => a.paso === "jpa").map(aAprobadorApi),
-    sa: aprob.data.filter((a) => a.paso === "sa").map(aAprobadorApi),
+    jpa: aprob.data.filter((a) => a.paso === "jpa").map((a) => aAprobadorApi(a, admin)),
+    sa: aprob.data.filter((a) => a.paso === "sa").map((a) => aAprobadorApi(a, admin)),
     candidatos: perfiles.data.map((p) => ({ id: p.id, nombre: p.nombre, email: p.email, rol: p.rol })),
   });
 }

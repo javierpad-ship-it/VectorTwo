@@ -118,7 +118,7 @@ export function CuerpoConfirmar({ compra, vista, cargando, children }: { compra:
   const avisos = (vista?.avisos ?? []).filter((a) => a.aviso !== "exceso_no_evaluado");
   return (
     <div className="space-y-3">
-      {cargando && !vista && <p className="py-4 text-center text-sm text-tinta-suave">Calculando qué pasa al confirmar…</p>}
+      {cargando && !vista && <p className="py-4 text-center text-sm text-tinta-suave">Calculando qué pasa al emitir la OC…</p>}
       {vista && (
         <>
           <p className="text-sm text-tinta">{textoEntraAlFlujo(compra.numero, vista)}</p>

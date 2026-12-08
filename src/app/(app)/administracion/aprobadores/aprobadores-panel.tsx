@@ -11,7 +11,7 @@ import { useConfirmar } from "@/components/ui/use-confirmar";
 import { ETIQUETA_ROL, normalizarRol } from "@/lib/auth/roles";
 import type { AprobadorApi, AprobadoresApi } from "@/lib/compras/tipos-api";
 import { guardarAprobadores, useAccion, useAprobadores } from "@/lib/compras/use-compras";
-import { avisosSinAprobador, candidatosDePaso, ETIQUETA_PASO, idsDePaso, textoConfirmarQuitarAprobador } from "@/components/compras/vista-etapas";
+import { avisosSinAprobador, candidatosDePaso, ETIQUETA_PASO, idsDePaso, nombreDeAprobador, textoConfirmarQuitarAprobador } from "@/components/compras/vista-etapas";
 
 const DESCRIPCION_PASO: Record<"jpa" | "sa", string> = {
   jpa: "Aprueban las compras en Propuesta. Con su aprobación la compra pasa a «Aprobación JPA».",
@@ -20,7 +20,7 @@ const DESCRIPCION_PASO: Record<"jpa" | "sa", string> = {
 
 /**
  * Administración → Aprobadores de compras (ficha 08h §4.3, decisión 286). Dos listas, JPA y SA: el admin agrega con un `Select` de perfiles
- * activos y quita con confirmación; el gerente de compras ve las mismas listas sin controles. Avisa si un paso no tiene ningún aprobador activo
+ * activos y quita con confirmación; el gerente de compras ve las mismas listas sin controles y sin correos (la API no se los manda). Avisa si un paso no tiene ningún aprobador activo
  * (las compras se quedarían esperando). Cada cambio reemplaza el conjunto del paso (`PUT /api/compras/aprobadores`) y la pantalla muestra lo
  * que devuelve la API.
  */
@@ -43,7 +43,7 @@ export function AprobadoresPanel({ soloLectura }: { soloLectura: boolean }) {
 
   async function quitar(a: AprobadoresApi, paso: "jpa" | "sa", x: AprobadorApi) {
     if (!(await confirmar({ titulo: `Quitar aprobador ${ETIQUETA_PASO[paso]}`, mensaje: textoConfirmarQuitarAprobador(a, paso, x), confirmar: "Quitar" }))) return;
-    await guardar(paso, idsDePaso(a, paso, { quitar: x.perfil_id }), `${x.nombre ?? x.email} ya no aprueba como ${ETIQUETA_PASO[paso]}.`);
+    await guardar(paso, idsDePaso(a, paso, { quitar: x.perfil_id }), `${nombreDeAprobador(x)} ya no aprueba como ${ETIQUETA_PASO[paso]}.`);
   }
 
   return (
@@ -117,14 +117,15 @@ export function PasoAprobadores({
               <li key={x.perfil_id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                 <div className="min-w-0">
                   <p className="break-words text-sm font-medium text-tinta">
-                    {x.nombre ?? x.email}{" "}
+                    {nombreDeAprobador(x)}{" "}
                     {!x.activo && (
                       <span title="Un usuario desactivado no aprueba: reactívalo en Usuarios o quítalo de aquí.">
                         <Badge tono="alerta">Desactivado: no aprueba</Badge>
                       </span>
                     )}
                   </p>
-                  {x.nombre && <p className="break-all text-xs text-tinta-suave">{x.email}</p>}
+                  {/* El correo solo llega al admin (seguridad B1): el gerente ve la lista sin correos. */}
+                  {x.nombre && x.email && <p className="break-all text-xs text-tinta-suave">{x.email}</p>}
                 </div>
                 {!soloLectura && (
                   <Button variante="peligro" tamano="sm" className="tactil:min-h-11" onClick={() => onQuitar(x)} disabled={ocupado}>

@@ -424,7 +424,7 @@ describe("render", () => {
     expect(otra).toContain("No pudimos calcular el exceso: no hay proyección cerrada para el flujo. Se confirma igual.");
     expect(otra).toContain("La línea 1 (BETA al barrer) no tiene reparto aprobado en Marcas al barrer");
     expect(otra).toContain("La línea 1 se repartirá con la versión 3 (el borrador tenía la 2).");
-    expect(html(createElement(CuerpoConfirmar, { compra: c, vista: null, cargando: true }))).toContain("Calculando qué pasa al confirmar…");
+    expect(html(createElement(CuerpoConfirmar, { compra: c, vista: null, cargando: true }))).toContain("Calculando qué pasa al emitir la OC…");
   });
 
   it("quitar y editar cabecera piden «Motivo*» en una confirmada y no en un borrador", () => {

@@ -21,7 +21,7 @@ import {
   type PedidoEtapa,
 } from "@/lib/compras/etapas";
 import { ETAPAS_COMPRA, type AccionEtapa, type EtapaCompra } from "@/lib/compras/tipos";
-import { MOTIVO_OC_AL_EMITIR, ocAlEmitir } from "@/lib/compras/oc";
+import { MOTIVO_OC_AL_EMITIR, mensajeOcGuardadaSinEmitir, ocAlEmitir } from "@/lib/compras/oc";
 import { partesPreviaOc } from "@/lib/compras/agrupadores/llegadas";
 import { describirErrorDb } from "@/lib/api/errores-db";
 import { cambiarEtapaSchema, comprasQuerySchema, guardarAprobadoresSchema } from "@/lib/compras/esquemas";
@@ -331,6 +331,12 @@ describe("08h · argumentos, interpretación y mensajes", () => {
 });
 
 describe("08h · la OC al emitir (desvío c) y el modo previa a la OC (R-28)", () => {
+  it("mensajeOcGuardadaSinEmitir: avisa que la OC quedó guardada y suma el motivo del rechazo si lo hay", () => {
+    expect(mensajeOcGuardadaSinEmitir("OC-9", "La compra cambió.")).toBe("La OC quedó guardada como OC-9 pero la compra no se emitió: La compra cambió.");
+    expect(mensajeOcGuardadaSinEmitir("OC-9", null)).toBe("La OC quedó guardada como OC-9 pero la compra no se emitió.");
+    expect(mensajeOcGuardadaSinEmitir("OC-9", "  ")).toBe("La OC quedó guardada como OC-9 pero la compra no se emitió.");
+  });
+
   it("ocAlEmitir: falta si no hay ninguna; guarda la del diálogo si es nueva o distinta (con motivo automático solo si reemplaza)", () => {
     expect(ocAlEmitir(null, null)).toEqual({ falta: true, guardar: null });
     expect(ocAlEmitir(null, "   ")).toEqual({ falta: true, guardar: null });

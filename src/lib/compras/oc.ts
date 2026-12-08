@@ -87,3 +87,14 @@ export function ocAlEmitir(
   if (nueva === antes) return { falta: false, guardar: null };
   return { falta: false, guardar: { antes, numero_oc: nueva, motivo: antes === null ? null : MOTIVO_OC_AL_EMITIR } };
 }
+
+/**
+ * 08h: «Emitir OC» no es atómico (`editar_oc_compra` y `confirmar_compra` son dos transacciones). Si la OC del diálogo ya se guardó y la
+ * emisión falla después, el error lo dice: la compra sigue en borrador, pero con la OC nueva. `previo` es el texto del rechazo de la
+ * emisión (o `null` si no se pudo leer).
+ */
+export function mensajeOcGuardadaSinEmitir(numeroOc: string, previo: string | null): string {
+  const base = `La OC quedó guardada como ${numeroOc} pero la compra no se emitió`;
+  const motivo = (previo ?? "").trim();
+  return motivo === "" ? `${base}.` : `${base}: ${motivo}`;
+}

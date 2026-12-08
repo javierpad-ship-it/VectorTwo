@@ -365,7 +365,11 @@ describe.skipIf(!HAY_BASE)("08h T2 · etapas de compra contra Postgres", () => {
 
     const vistaPlanner = await listarAprobadores(d, planner);
     expect(vistaPlanner.data?.candidatos).toEqual([]);
+    // seguridad B1: el correo de los aprobadores solo viaja al admin
+    expect(vistaPlanner.data?.jpa.length).toBe(2);
+    expect(vistaPlanner.data?.jpa.every((a) => !("email" in a) && typeof a.nombre === "string")).toBe(true);
     const vistaAdmin = await listarAprobadores(d, admin);
+    expect(vistaAdmin.data?.jpa.every((a) => typeof a.email === "string" && a.email.includes("@"))).toBe(true);
     expect(vistaAdmin.data?.candidatos.some((p) => p.id === b.admin)).toBe(true);
     expect(vistaAdmin.data?.candidatos.some((p) => p.id === b.comprador2)).toBe(false); // desactivado
 

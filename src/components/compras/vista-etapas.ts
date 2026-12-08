@@ -184,8 +184,13 @@ export function lineaDePasos(c: CompraEtapa & Pick<CompraApi, "etapas" | "sin_ap
   const posicion = (PASOS_ETAPA as readonly EtapaCompra[]).indexOf(alcanzado);
   const sinAprobacion = c.sin_aprobacion === true ? textoSinAprobacion(c) : null;
 
+  // Negociación muestra quién creó (o importó) la compra; solo si la compra está hoy en negociación tras una devolución, quién la devolvió
+  // («Devuelta por …»). Una devolución vieja no se cuela en el paso cuando la compra ya avanzó.
+  const creacion = cambios.find((x) => x.hacia === "negociacion" && x.accion !== "devolver") ?? null;
+  const devueltaAhora = etapa === "negociacion" && idxDevolucion >= 0 ? cambios[idxDevolucion] : null;
+
   const pasos: PasoEtapa[] = PASOS_ETAPA.map((p, i) => {
-    const hito = p === "negociacion" ? ultimo(cambios, p) : ultimo(ronda, p);
+    const hito = p === "negociacion" ? (devueltaAhora ?? creacion) : ultimo(ronda, p);
     const estado: EstadoPaso =
       sinAprobacion && (p === "aprobacion_jpa" || p === "aprobacion_sa" || p === "propuesta")
         ? "sin_aprobacion"
@@ -199,14 +204,14 @@ export function lineaDePasos(c: CompraEtapa & Pick<CompraApi, "etapas" | "sin_ap
               ? "actual"
               : "pendiente";
     const conRegistro = estado === "hecho" || estado === "actual";
-    let quien = conRegistro && hito ? quienYCuando(hito) : null;
+    let quien = conRegistro && hito ? `${hito === devueltaAhora ? "Devuelta por " : ""}${quienYCuando(hito)}` : null;
     if (p === "oc_emitida" && conRegistro && !hito && c.confirmada_por) quien = `${c.confirmada_por.nombre ?? "—"} · ${fechaHora(c.confirmada_por.at)}`;
     const nota =
       estado === "sin_aprobacion" ? (p === "propuesta" ? null : sinAprobacion?.texto ?? null) : conRegistro && hito?.en_sustitucion ? `En sustitución${hito.motivo ? `: ${hito.motivo}` : ""}` : null;
     return { etapa: p, rotulo: ETIQUETA_ETAPA[p], estado, quien, nota };
   });
 
-  const devolucion = etapa === "negociacion" && idxDevolucion >= 0 ? cambios[idxDevolucion] : null;
+  const devolucion = devueltaAhora;
   return {
     pasos,
     desestimada:
@@ -277,7 +282,10 @@ export function accionDeBoton(b: BotonEtapa, paso: CompraApi["paso_pendiente"]):
 
 // ─── Notas del detalle ───
 
-const nombreAprobador = (a: AprobadorApi): string => `${a.nombre ?? a.email}${a.activo ? "" : " (desactivado)"}`;
+/** El nombre visible de un aprobador: su nombre o, sin él, el correo (solo lo recibe el admin); si no hay ninguno, «Usuario sin nombre». */
+export const nombreDeAprobador = (a: Pick<AprobadorApi, "nombre" | "email">): string => a.nombre ?? a.email ?? "Usuario sin nombre";
+
+const nombreAprobador = (a: AprobadorApi): string => `${nombreDeAprobador(a)}${a.activo ? "" : " (desactivado)"}`;
 
 /** «Ana Pérez y Luis Soto» (los aprobadores válidos de un paso); `null` si no hay ninguno activo. */
 export function textoAprobadores(xs: readonly AprobadorApi[]): string | null {
@@ -534,7 +542,7 @@ export function idsDePaso(a: AprobadoresApi, paso: "jpa" | "sa", cambio: { agreg
 /** El texto de la confirmación de quitar a un aprobador (y el aviso si se queda el paso sin nadie que apruebe). */
 export function textoConfirmarQuitarAprobador(a: AprobadoresApi, paso: "jpa" | "sa", x: AprobadorApi): string {
   const quedan = a[paso].filter((y) => y.perfil_id !== x.perfil_id && y.activo).length;
-  const base = `${x.nombre ?? x.email} deja de aprobar como ${ETIQUETA_PASO[paso]}. Las aprobaciones que ya dio siguen en el historial.`;
+  const base = `${nombreDeAprobador(x)} deja de aprobar como ${ETIQUETA_PASO[paso]}. Las aprobaciones que ya dio siguen en el historial.`;
   return quedan > 0 ? base : `${base}\n\nNo queda nadie más en ${ETIQUETA_PASO[paso]}: las compras se quedarán esperando hasta que designes a otra persona (o apruebes en sustitución).`;
 }
 

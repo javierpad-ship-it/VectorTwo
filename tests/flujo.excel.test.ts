@@ -141,6 +141,16 @@ describe("hojasCompras", () => {
     expect(h[1]).toEqual(["C-000012", "OC-9", "Proveedor Norte", "2026-12-01 09:00", "Creada", null, "Negociación", null, "No", "No", "Comprador Uno", "comprador"]);
     expect(h[2].slice(4, 7)).toEqual(["Enviada a aprobación", "Negociación", "Propuesta"]);
     expect(h[3].slice(4, 12)).toEqual(["Aprobada como JPA", "Propuesta", "Aprobación JPA", "JPA de vacaciones", "Sí", "No", "Admin", "admin"]);
+    // Seguridad B4: los textos libres que empiezan por =, +, - o @ llevan un apóstrofo; las fechas y los rótulos no se tocan.
+    const peligrosa = {
+      ...compraApiC12(),
+      proveedor: { ...compraApiC12().proveedor, nombre: "@Proveedor" },
+      etapas: [cambio({ accion: "devolver", desde: "propuesta", hacia: "negociacion", motivo: "=HYPERLINK(\"x\")", usuario_nombre: "-Ana" }), cambio({ id: "e-4", motivo: "+1 precio", usuario_nombre: "Luis" })],
+    };
+    const hp = hojasCompras([peligrosa]).ETAPAS;
+    expect([hp[1][2], hp[1][7], hp[1][10]]).toEqual(["'@Proveedor", "'=HYPERLINK(\"x\")", "'-Ana"]);
+    expect([hp[2][7], hp[2][10]]).toEqual(["'+1 precio", "Luis"]);
+    expect(hp[1][3]).toBe("2026-12-01 09:00");
   });
 
   it("ENTREGAS: una fila por entrega con lo asignado, lo cancelado y lo pendiente", () => {

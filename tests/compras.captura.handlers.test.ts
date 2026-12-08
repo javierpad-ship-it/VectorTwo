@@ -75,10 +75,11 @@ import { POST as agregarLinea } from "@/app/api/compras/[id]/lineas/route";
 import { DELETE as quitarLinea, PATCH as editarLinea } from "@/app/api/compras/[id]/lineas/[lineaId]/route";
 import { POST as confirmar } from "@/app/api/compras/[id]/confirmar/route";
 import { POST as cambiarEtapaRuta } from "@/app/api/compras/[id]/etapa/route";
+import { GET as aprobadoresRuta } from "@/app/api/compras/aprobadores/route";
 import { POST as cancelar } from "@/app/api/compras/[id]/cancelar/route";
 import { reiniciarCaches } from "@/lib/flujo/cache";
 import { reiniciarCacheCatalogo } from "@/lib/compras/servicio";
-import type { CompraApi, RespuestaCrearCompraApi, RespuestaEdicionApi, VistaPreviaConfirmarApi } from "@/lib/compras/tipos-api";
+import type { AprobadoresApi, CompraApi, RespuestaCrearCompraApi, RespuestaEdicionApi, VistaPreviaConfirmarApi } from "@/lib/compras/tipos-api";
 import { COMPRA, LINEA, MARCA_M8, NODO_M8, PROVEEDOR } from "./compras.fixture";
 import { reiniciarEscenario } from "./compras.fake-db";
 
@@ -545,6 +546,32 @@ describe("POST /api/compras/[id]/confirmar: solo planner y admin; exceso (R13) y
     expect(compraDe(otra.compra)?.estado).toBe("borrador");
   });
 
+  it("08h: si la OC del diálogo se guardó y la emisión falla después, el error dice que la OC quedó guardada y la compra sigue en borrador", async () => {
+    exceso.modo = "ninguno";
+    como("planner");
+    const b = sembrarParaEmitir(C1, { numero_oc: "OC-VIEJA" });
+    // Otra persona la devuelve a negociación entre `editar_oc_compra` y el candado de `confirmar_compra`.
+    capturaEscenario.antes = (nombre) => {
+      if (nombre === "confirmar_compra") Object.assign(compraDe(b.compra) ?? {}, { etapa: "negociacion" });
+    };
+    const r = await confirmar(enviar("POST", `/compras/${b.compra}/confirmar`, { revision: 0, numero_oc: "OC-NUEVA" }), ctx(b.compra));
+    expect(r.status).toBe(409);
+    const cuerpo = await leer(r);
+    expect(cuerpo.codigo).toBe("sin_aprobacion");
+    expect(cuerpo.oc_guardada).toBe("OC-NUEVA");
+    expect(cuerpo.error).toMatch(/^La OC quedó guardada como OC-NUEVA pero la compra no se emitió: ./);
+    expect(compraDe(b.compra)).toMatchObject({ estado: "borrador", numero_oc: "OC-NUEVA" });
+    // Sin OC nueva que guardar, el mismo rechazo sale tal cual.
+    const igual = sembrarParaEmitir(C1, { numero_oc: "OC-IGUAL" });
+    capturaEscenario.antes = (nombre) => {
+      if (nombre === "confirmar_compra") Object.assign(compraDe(igual.compra) ?? {}, { etapa: "negociacion" });
+    };
+    const sinOcNueva = await leer(await confirmar(enviar("POST", `/compras/${igual.compra}/confirmar`, { revision: 0, numero_oc: "OC-IGUAL" }), ctx(igual.compra)));
+    expect(sinOcNueva.codigo).toBe("sin_aprobacion");
+    expect(sinOcNueva.oc_guardada).toBeUndefined();
+    expect(String(sinOcNueva.error)).not.toContain("quedó guardada");
+  });
+
   it("con el cálculo real del flujo, el exceso se evalúa en el servidor (nunca lo dice el navegador)", async () => {
     const b = sembrarBorrador(C1);
     como("planner");
@@ -575,6 +602,27 @@ describe("08h · POST /api/compras/[id]/etapa: decide antes de escribir; la func
     tablaDe("compra_aprobadores").push({ id: `ap-${paso}-${p.id}`, paso, perfil_id: p.id, activo: true });
     if (!tablaDe("perfiles").some((x) => x.id === p.id)) tablaDe("perfiles").push({ id: p.id, nombre: p.nombre, email: p.email, rol: p.rol, activo: true });
   };
+
+  it("GET /api/compras/aprobadores: el correo de los aprobadores solo lo recibe el admin; los demás roles, solo el nombre (seguridad B1)", async () => {
+    designar("jpa", { ...C2, rol: "comprador" });
+    designar("sa", { ...PERFILES.planner, rol: "planner" });
+    for (const quien of ["comprador1", "planner"] as const) {
+      como(quien);
+      const r = await aprobadoresRuta();
+      expect(r.status, quien).toBe(200);
+      const a = (await leer<AprobadoresApi>(r)).data;
+      expect(a.jpa, quien).toEqual([{ perfil_id: C2.id, nombre: C2.nombre, activo: true }]);
+      expect(a.sa, quien).toEqual([{ perfil_id: PERFILES.planner.id, nombre: PERFILES.planner.nombre, activo: true }]);
+      expect(a.candidatos, quien).toEqual([]);
+      expect(JSON.stringify(a), quien).not.toContain("@");
+    }
+    escenario.usuario = { rol: "gerente_compras", perfil: PERFILES.planner };
+    expect(JSON.stringify((await leer<AprobadoresApi>(await aprobadoresRuta())).data)).not.toContain("@");
+    escenario.usuario = { rol: "admin", perfil: PERFILES.planner };
+    const admin = (await leer<AprobadoresApi>(await aprobadoresRuta())).data;
+    expect(admin.jpa).toEqual([{ perfil_id: C2.id, nombre: C2.nombre, email: C2.email, activo: true }]);
+    expect(admin.sa[0].email).toBe(PERFILES.planner.email);
+  });
 
   it("el dueño propone: 200 con la compra releída (etapa, paso pendiente e historial); la función recibe el actor sin rol y el motivo nulo", async () => {
     como("comprador1");

@@ -1379,6 +1379,15 @@ describe("POST /api/compras/importar", () => {
     expect(cuerpo.data.aplicadas.map((a) => a.clave)).toEqual(["FERIA SUR|FS-001"]);
   });
 
+  it("si importar_compra responde motivo_requerido, el mensaje es el de la carga inicial (no el de cancelar)", async () => {
+    sinFeria();
+    escenario.rechazoImportacion = (referencia) => (referencia === "PO-2211" ? "motivo_requerido" : null);
+    const { cuerpo } = await importarCon("aplicar");
+    expect(cuerpo.data.no_aplicadas).toEqual([expect.objectContaining({ referencia: "PO-2211" })]);
+    expect(cuerpo.data.no_aplicadas[0].mensaje).toContain("motivo de la carga inicial");
+    expect(cuerpo.data.no_aplicadas[0].mensaje).not.toContain("cancelación");
+  });
+
   describe("el comprador solo agrega líneas a su propio borrador (0034, A1/A2)", () => {
     const una = () => filasImportacionEjemplo().filter((f) => f.proveedor === "Proveedor Norte" && f.linea_ordinal === "1");
     const masUna = () => [{ ...una()[0], linea_ordinal: "9", unidades: "100", entregas: "2026-11:100", llegada: "" }];

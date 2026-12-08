@@ -7,7 +7,8 @@ import { guardarAprobadores, listarAprobadores } from "@/lib/compras/servicio";
 
 /**
  * `GET /api/compras/aprobadores` (ficha 08h §3.2; `requireUser`: todos necesitan saber quién aprueba): `AprobadoresApi = { jpa, sa,
- * candidatos }`. `candidatos` (perfiles activos que se pueden designar) solo para el admin; `[]` para el resto.
+ * candidatos }`. `candidatos` (perfiles activos que se pueden designar) y el `email` de cada aprobador solo para el admin; el resto recibe
+ * `candidatos = []` y solo el nombre de cada aprobador (seguridad B1).
  */
 export async function GET() {
   const { perfil, rol, response } = await requireUser();

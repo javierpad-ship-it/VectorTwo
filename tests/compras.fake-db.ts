@@ -107,6 +107,8 @@ type Escenario = {
   fallarImportacion: number | null;
   /** Devuelve `true` para que `importar_compra` de esa compra responda `clave_existente` (carrera con otra importación). */
   claveExistente: ((referencia: string) => boolean) | null;
+  /** Fuerza el `motivo` con que `importar_compra` rechaza esa compra (simula un rechazo de la función que el servicio no anticipó). */
+  rechazoImportacion: ((referencia: string) => string | null) | null;
   contadorId: number;
   contadorNumero: number;
   reloj: number;
@@ -132,6 +134,7 @@ export const escenario: Escenario = {
   asignaciones: [],
   fallarImportacion: null,
   claveExistente: null,
+  rechazoImportacion: null,
   contadorId: 1,
   contadorNumero: 100,
   reloj: 0,
@@ -258,6 +261,7 @@ export function reiniciarEscenario(opciones: { sembrar?: boolean } = {}): void {
   escenario.asignaciones = [{ genero_id: estadoImportacionBase().nodos[0].genero_id, mundo_id: estadoImportacionBase().nodos[0].mundo_id, perfil_id: PERFIL.comprador1, activo: true }];
   escenario.fallarImportacion = null;
   escenario.claveExistente = null;
+  escenario.rechazoImportacion = null;
   escenario.contadorId = 1;
   escenario.contadorNumero = 100;
   escenario.reloj = 0;
@@ -746,6 +750,8 @@ function rpcImportar(a: Record<string, unknown>): { data: unknown; error: ErrorR
   const p = a.p_compra as PayloadCompra;
   const actor = a.p_actor as Actor;
   if (escenario.claveExistente?.(p.referencia)) return { data: { ok: false, motivo: "clave_existente" }, error: null };
+  const forzado = escenario.rechazoImportacion?.(p.referencia) ?? null;
+  if (forzado) return { data: { ok: false, motivo: forzado }, error: null };
   const claves = new Set(tabla("compra_lineas").filter((l) => tabla("compras").find((c) => c.id === l.compra_id)?.estado !== "cancelada").map((l) => l.clave_importacion));
   if (p.lineas.some((l) => claves.has(l.clave_importacion))) return { data: { ok: false, motivo: "clave_existente" }, error: null };
 

@@ -25,9 +25,10 @@ export const UMBRAL_CONCILIACION_PCT = 20;
 /**
  * Se suma a `huellaCalculoFlujo`: súbela si cambia la aritmética o la forma del resultado guardado del flujo. 4 = recepciones dirigidas (08e,
  * `pendientesPorEntrega` v4). 5 = llegadas posibles (08h T3b): el resultado gana `posibles` por fila y en los totales, las recepciones y lo
- * «sin fila» por parte, y la lectura de compras suma los borradores. Las cifras firmes no cambian (R-20).
+ * «sin fila» por parte, y la lectura de compras suma los borradores. Las cifras firmes no cambian (R-20). 6 = etapas de compra (08h):
+ * `entrada.compras[].etapa` es nueva en la entrada guardada.
  */
-export const VERSION_METODO_FLUJO = 5;
+export const VERSION_METODO_FLUJO = 6;
 
 /**
  * Estados de compra cuyas entregas son LLEGADAS POSIBLES (08h §2.10, decisión 295): se ven en Compras › Flujo pero nunca suman a `S_m`, `C_m`,
