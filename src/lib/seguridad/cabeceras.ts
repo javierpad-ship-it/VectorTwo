@@ -6,11 +6,24 @@
  * CSP etapa 1 (auditoría de seguridad, S-04): SIN nonce y en modo
  * `Content-Security-Policy-Report-Only`. Limita adónde puede enviar datos una
  * inyección (`connect-src`, `img-src`) y bloquea `object`, `base`, `form-action`
- * e iframes, pero NO frena un script en línea (`'unsafe-inline'`): eso es la
- * etapa 2, con nonce en `src/proxy.ts` y `/login` dinámica. Se mantiene en
+ * e iframes, y cierra los manejadores en atributo (`script-src-attr 'none'`), pero
+ * NO frena un `<script>` en línea (`'unsafe-inline'`): Next mete sus propios
+ * `<script>` en línea (carga de RSC) y sin nonce no hay forma de distinguirlos;
+ * el nonce exige render dinámico en todas las páginas (`/login` hoy es estática)
+ * y es la etapa 2, con nonce en `src/proxy.ts`. Se mantiene en
  * Report-Only hasta revisar la consola del navegador en el recorrido del hito
  * y entonces se pasa a `Content-Security-Policy`. Sin `report-uri`: no se
- * manda nada a ningún tercero; las violaciones solo se ven en la consola.
+ * manda nada a ningún tercero; las violaciones solo se ven en la consola. Un
+ * receptor propio (`/api/csp-report`) sería la primera ruta de la API sin guard
+ * (el navegador no manda sesión) y una puerta anónima para llenar los logs; no
+ * compensa mientras la revisión se haga en la consola del recorrido del hito.
+ *
+ * Supabase: `connect-src` lleva el origen `https://` del proyecto; la app no usa
+ * Realtime (ningún `.channel(`), y aun así en CSP3 un origen `https://` también
+ * admite `wss://` del mismo host. Las fuentes son de `next/font/google`, que las
+ * sirve desde el propio origen (`font-src 'self'`). El `<iframe srcdoc sandbox>`
+ * de la vista previa del correo a SA no pasa por `frame-src` (no se descarga) y
+ * hereda esta política: su `<style>` en línea entra por `style-src`.
  *
  * Guía de Next: node_modules/next/dist/docs/01-app/02-guides/content-security-policy.md
  * («Without Nonces»). No se usa `upgrade-insecure-requests` (rompe subrecursos
@@ -46,6 +59,9 @@ export function construirCsp({ isDev, supabaseUrl }: OpcionesCabeceras): string 
   const directivas = [
     "default-src 'self'",
     `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+    // Los manejadores en atributo (`onclick="…"`) no los usa ni React ni Next (React engancha con addEventListener):
+    // cerrarlos frena el XSS más típico aunque `script-src` aún admita `<script>` en línea hasta la etapa 2.
+    "script-src-attr 'none'",
     "style-src 'self' 'unsafe-inline'",
     `img-src ${img.join(" ")}`,
     "font-src 'self'",
