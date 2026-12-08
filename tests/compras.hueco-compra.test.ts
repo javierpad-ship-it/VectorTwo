@@ -18,6 +18,7 @@ import {
   hrefComprar,
   leerContextoHueco,
   lineaPropuesta,
+  mensajeEnRecorrido,
   mesPropuesto,
   normalizarContexto,
   opcionesMarcaHueco,
@@ -476,6 +477,41 @@ describe("R-11 · «Volver al hueco» y limpieza del contexto", () => {
     // Aunque alguien olvide limpiar, en la lista el contexto ni se escribe ni se lee.
     expect(consultaCompras({ ...desde, compra: null })).not.toMatch(/hueco_/);
     expect(leerParametrosCompras(lector(`hueco_gml=${ID.gml}`)).hueco).toBeNull();
+  });
+
+  it("el aviso de la compra creada pierde «Volver al hueco» al salir del recorrido (estado del mensaje, no solo la URL)", () => {
+    const destino = destinoVolver(hueco);
+    const creado = { tono: "exito" as const, texto: "C-000099 quedó en Negociación.", volver: destino };
+    /** Lo que pinta el panel: el contexto sale de la URL (como `huecoVolver`) y el aviso pasa por `mensajeEnRecorrido`. */
+    const pintado = (p: typeof PARAMETROS_COMPRAS_VACIOS, m: typeof creado | null = creado) => {
+      const leido = leerParametrosCompras(lector(consultaCompras(p)));
+      return mensajeEnRecorrido(m, leido.hueco ? destinoVolver(leido.hueco) : null);
+    };
+    // Recién guardada (la única transición que conserva el contexto): el botón está y lleva al hueco; sin cambios, el mismo objeto.
+    const enDetalle = { ...PARAMETROS_COMPRAS_VACIOS, compra, hueco };
+    expect(pintado(enDetalle)).toBe(creado);
+    expect(pintado(enDetalle)?.volver).toBe(destino);
+    // «← Volver a la lista», abrir otra compra, el importador, «Nueva compra» o el atrás del navegador a la lista: el aviso queda, el botón no.
+    for (const siguiente of [
+      { ...enDetalle, compra: null, hueco: null },
+      { ...enDetalle, compra: "40000000-0000-4000-8000-000000000124", hueco: null },
+      { ...enDetalle, importar: true, compra: null, hueco: null },
+      { ...enDetalle, nueva: true, compra: null, importar: false, hueco: null },
+      { ...enDetalle, compra: null },
+    ]) {
+      const m = pintado(siguiente);
+      expect(m?.texto).toBe(creado.texto);
+      expect(m?.volver).toBeUndefined();
+    }
+    // Defensa en profundidad: soltarlo en la transición (`mensajeEnRecorrido(m, null)`) deja el estado sin `volver`; volver a entrar no lo revive.
+    const soltado = mensajeEnRecorrido(creado, null);
+    expect(soltado).toEqual({ ...creado, volver: undefined });
+    expect(pintado(enDetalle, soltado)?.volver).toBeUndefined();
+    // Los avisos sin `volver` y la ausencia de aviso pasan tal cual.
+    const otro: { tono: "exito"; texto: string; volver?: string } = { tono: "exito", texto: "Ingreso confirmado." };
+    expect(mensajeEnRecorrido(otro, null)).toBe(otro);
+    expect(mensajeEnRecorrido(otro, destino)).toBe(otro);
+    expect(mensajeEnRecorrido(null, destino)).toBeNull();
   });
 
   it("destino: `volver` tal cual; sin él (o inválido, que se descarta al leer), la fila; sin agrupación, Huecos", () => {

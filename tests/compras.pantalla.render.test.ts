@@ -553,6 +553,19 @@ describe("08i · «Comprar» desde el hueco", () => {
       expect(h).toContain("600 u en compras sin confirmar.");
       expect(h).not.toContain("/compras/registro?compra=");
     });
+
+    it("a 390 px el saldo cambiado se ve sin desplegar: la línea plegada dice «· cambió» y el aviso queda fuera del contenido plegable", () => {
+      const detalle = detalleHueco({});
+      const h = recuadro({ tipo: "lista", detalle }, { contexto: contextoDenim({ saldoVisto: 1500 }) }).replace(/<!-- -->/g, "");
+      expect(h).toContain('aria-expanded="false"');
+      expect(h).toContain(`Hueco: ${unidades(1200)} u desde ene-27 · cambió`);
+      const aviso = h.indexOf("El saldo cambió desde que lo viste");
+      const plegable = h.indexOf('class="hidden mt-3 space-y-3 sm:block"');
+      expect(aviso).toBeGreaterThan(h.indexOf('aria-expanded="false"'));
+      expect(plegable).toBeGreaterThan(aviso);
+      // Sin cambio, la línea plegada no lo dice.
+      expect(recuadro({ tipo: "lista", detalle })).not.toContain("· cambió");
+    });
   });
 
   describe("«Nueva compra» con contexto de hueco", () => {

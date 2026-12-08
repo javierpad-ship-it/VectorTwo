@@ -31,6 +31,7 @@ import { formatearNumero, plural } from "@/lib/formato";
 import { mesCorto, unidades } from "./formato";
 import { ReporteAgrupadoresCompras } from "./reporte-agrupadores-compras";
 import { useImportarCompras, type CampoCompra } from "./use-importar-compras";
+import { textoCuandoCuentanEnFrase } from "./vista-captura";
 import { totalesAgrupadores } from "./vista-agrupadores-compras";
 import { ETIQUETA_ACCION_OC, ETIQUETA_MOTIVO_OC, ETIQUETA_MOTIVO_OMISION_COMPRA, totalesOc } from "./vista-importar";
 
@@ -130,8 +131,8 @@ function mensajeConfirmarAplicar(nombre: string, r: ReporteImportacionComprasApi
   } else {
     partes.push(
       esComprador
-        ? "Las compras nuevas entran en Negociación, a tu nombre: no cuentan en el flujo hasta que se aprueben y se emita su OC. Si la referencia ya existe y es una compra tuya en negociación, se le agregan las líneas nuevas; si está en aprobación, tiene la OC emitida o es de otra persona, esas filas se omiten. Se aplican una por una: si algo se corta, reimporta el archivo y se completará lo que falte."
-        : "Las compras nuevas entran en Negociación, a tu nombre: no cuentan en el flujo hasta que se aprueben y se emita su OC. Si la referencia ya existe y está en negociación, se le agregan las líneas nuevas; si está en aprobación o tiene la OC emitida, esas filas se omiten. Se aplican una por una: si algo se corta, reimporta el archivo y se completará lo que falte.",
+        ? `Las compras nuevas entran en Negociación, a tu nombre: ${textoCuandoCuentanEnFrase()}. Si la referencia ya existe y es una compra tuya en negociación, se le agregan las líneas nuevas; si está en aprobación, tiene la OC emitida o es de otra persona, esas filas se omiten. Se aplican una por una: si algo se corta, reimporta el archivo y se completará lo que falte.`
+        : `Las compras nuevas entran en Negociación, a tu nombre: ${textoCuandoCuentanEnFrase()}. Si la referencia ya existe y está en negociación, se le agregan las líneas nuevas; si está en aprobación o tiene la OC emitida, esas filas se omiten. Se aplican una por una: si algo se corta, reimporta el archivo y se completará lo que falte.`,
     );
   }
   const ag = totalesAgrupadores(r.agrupadores ?? []);
@@ -198,8 +199,8 @@ export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = t
           {!cargaInicial && (
             <Alert tono="info">
               {puedeCargaInicial
-                ? "Las compras nuevas entran en Negociación, a tu nombre y con origen comprador: no cuentan en el flujo hasta que se aprueben y se emita su OC. Si la referencia ya existe y está en negociación, se le agregan las líneas nuevas; si está en aprobación o tiene la OC emitida, esas filas se omiten (agrégale líneas desde la compra). La columna RECIBIDAS no aplica: solo es de la carga inicial."
-                : "Las compras nuevas entran en Negociación, a tu nombre y con origen comprador: no cuentan en el flujo hasta que se aprueben y se emita su OC. Si la referencia ya existe y es una compra tuya en negociación, se le agregan las líneas nuevas; si está en aprobación, tiene la OC emitida o es de otra persona, esas filas se omiten (usa otra referencia o agrégale líneas desde la compra). La columna RECIBIDAS no aplica (solo es de la carga inicial, que hace el administrador)."}
+                ? `Las compras nuevas entran en Negociación, a tu nombre y con origen comprador: ${textoCuandoCuentanEnFrase()}. Si la referencia ya existe y está en negociación, se le agregan las líneas nuevas; si está en aprobación o tiene la OC emitida, esas filas se omiten (agrégale líneas desde la compra). La columna RECIBIDAS no aplica: solo es de la carga inicial.`
+                : `Las compras nuevas entran en Negociación, a tu nombre y con origen comprador: ${textoCuandoCuentanEnFrase()}. Si la referencia ya existe y es una compra tuya en negociación, se le agregan las líneas nuevas; si está en aprobación, tiene la OC emitida o es de otra persona, esas filas se omiten (usa otra referencia o agrégale líneas desde la compra). La columna RECIBIDAS no aplica (solo es de la carga inicial, que hace el administrador).`}
             </Alert>
           )}
         </div>

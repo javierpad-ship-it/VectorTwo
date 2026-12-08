@@ -116,6 +116,12 @@ describe("08i · recorrido «hueco → compra»", () => {
     expect(registro).toContain("<Link href={huecoVolver}");
     expect(registro).toContain("<Link href={mensaje.volver}");
     expect(registro).not.toMatch(/irA\([^)]*huecoVolver/);
+    // El aviso con «Volver al hueco» solo se pinta con el contexto vigente (los dos sitios usan `mensajeVisible`) y salir del recorrido lo suelta.
+    expect(registro).toContain("const mensajeVisible = mensajeEnRecorrido(mensaje, huecoVolver);");
+    expect(registro.match(/\{mensajeVisible && <AlertaMensaje mensaje=\{mensajeVisible\}/g)).toHaveLength(2);
+    expect(registro).not.toMatch(/<AlertaMensaje mensaje=\{mensaje\}/);
+    expect(registro).toContain("if (siguiente.hueco === null) soltarVolver();");
+    for (const t of ["href({ compra: null, hueco: null })} onClick={soltarVolver}", "href({ importar: false, hueco: null })} onClick={soltarVolver}"]) expect(registro, t).toContain(t);
     // Toda transición que no es guardar lleva `hueco: null`; guardar lo conserva.
     for (const t of [
       "href({ compra: null, hueco: null })",
@@ -131,16 +137,24 @@ describe("08i · recorrido «hueco → compra»", () => {
     expect(sinComentarios(fuente("src/components/compras/vista-compras.ts"))).toContain("if (p.hueco && (p.nueva || p.compra))");
   });
 
-  it("R-13: «cuándo cuenta» es una sola constante (`TEXTO_CUANDO_CUENTA`) que usan la ayuda, el mensaje de compra creada y el recuadro", async () => {
-    const { TEXTO_CUANDO_CUENTA, textoCompraCreada } = await import("../src/components/compras/vista-captura");
+  it("R-13: «cuándo cuenta» es una sola constante (`TEXTO_CUANDO_CUENTA`) que usan la ayuda, el mensaje de compra creada, el recuadro y el importador", async () => {
+    const { TEXTO_CUANDO_CUENTA, TEXTO_CUANDO_CUENTAN, textoCompraCreada } = await import("../src/components/compras/vista-captura");
     const cuerpo = TEXTO_CUANDO_CUENTA.slice(TEXTO_CUANDO_CUENTA.indexOf("hasta que"));
+    const cuerpoPlural = TEXTO_CUANDO_CUENTAN.slice(TEXTO_CUANDO_CUENTAN.indexOf("hasta que"));
+    // Cualquier forma escrita del «cuándo cuenta»: la de antes de 08h, la de la ficha y la vigente («… y se emita su OC»).
+    const formas = /hasta que la confirme|hasta que se emita|se emita (?:su|la) OC|hasta que se aprueben/;
     for (const f of archivosDe("src/components/compras").filter((x) => !x.endsWith("vista-captura.ts"))) {
       const c = fuente(f);
       expect(c, f).not.toContain(cuerpo);
-      expect(c, f).not.toMatch(/hasta que la confirme|hasta que se emita la OC/);
+      expect(c, f).not.toContain(cuerpoPlural);
+      expect(c, f).not.toMatch(formas);
     }
-    expect(fuente("src/components/compras/vista-captura.ts").split(cuerpo)).toHaveLength(2);
+    // En `vista-captura.ts` la frase se escribe una sola vez (singular y plural salen de la misma plantilla).
+    expect(sinComentarios(fuente("src/components/compras/vista-captura.ts")).match(new RegExp(formas.source, "g"))).toHaveLength(1);
+    expect(TEXTO_CUANDO_CUENTA).toBe("No cuenta en el flujo hasta que JPA y SA la aprueben y se emita su OC");
+    expect(TEXTO_CUANDO_CUENTAN).toBe("No cuentan en el flujo hasta que JPA y SA las aprueben y se emita su OC");
     expect(textoCompraCreada("C-1")).toContain(cuerpo);
+    expect(sinComentarios(fuente("src/components/compras/importar-compras.tsx")).match(/\$\{textoCuandoCuentanEnFrase\(\)\}/g)).toHaveLength(4);
     expect(sinComentarios(fuente("src/components/compras/nueva-compra.tsx"))).toContain("{TEXTO_CUANDO_CUENTA}");
     expect(sinComentarios(fuente("src/components/compras/recuadro-hueco.tsx"))).toContain("{TEXTO_CUANDO_CUENTA}");
   });

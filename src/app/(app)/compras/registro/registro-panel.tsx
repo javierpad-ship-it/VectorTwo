@@ -41,7 +41,7 @@ import { DialogoCabecera } from "@/components/compras/formulario-cabecera";
 import { NuevaCompra } from "@/components/compras/nueva-compra";
 import { useCatalogoCaptura } from "@/components/compras/use-catalogo-captura";
 import { textoAvisoCaptura, textoCompraCreada, textosRespuestaEdicion } from "@/components/compras/vista-captura";
-import { destinoVolver, normalizarContexto, TEXTO_HUECO_NO_CAMBIA } from "@/components/compras/vista-hueco-compra";
+import { destinoVolver, mensajeEnRecorrido, normalizarContexto, TEXTO_HUECO_NO_CAMBIA } from "@/components/compras/vista-hueco-compra";
 import { DialogoCancelar } from "@/components/compras/dialogo-cancelar";
 import { DialogoIngreso } from "@/components/compras/dialogo-ingreso";
 import { DialogoViajeCompra } from "@/components/compras/dialogo-viaje-compra";
@@ -146,7 +146,10 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   const [exportando, setExportando] = useState(false);
   const [paginado, setPaginado] = useState<{ clave: string; limite: number }>({ clave: "", limite: PAGINA });
 
+  // 08i §6 y R-11: salir del recorrido del hueco suelta el «Volver al hueco» del aviso vigente (además, al pintar se exige que el contexto siga).
+  const soltarVolver = () => setMensaje((m) => mensajeEnRecorrido(m, null));
   const irA = (siguiente: ParametrosCompras, modo: "push" | "replace") => {
+    if (siguiente.hueco === null) soltarVolver();
     const q = consultaCompras(siguiente);
     const url = q === "" ? pathname : `${pathname}?${q}`;
     if (modo === "push") window.history.pushState(null, "", url);
@@ -191,6 +194,8 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   const nodos = useMemo(() => nodosDeArbol(arbol.arbol), [arbol.arbol]);
   // 08i §4.5: a dónde lleva «Volver al hueco» (`volver`; sin él, la fila; sin agrupación, Huecos). Cambiar de página va con Link o router.push.
   const huecoVolver = parametros.hueco ? destinoVolver(captura.catalogo.nodos.length > 0 ? normalizarContexto(parametros.hueco, captura.catalogo) : parametros.hueco) : null;
+  // El aviso solo lleva «Volver al hueco» mientras el contexto sigue en la URL (atrás del navegador, enlaces de la lista, etc.).
+  const mensajeVisible = mensajeEnRecorrido(mensaje, huecoVolver);
   const opciones = opcionesArbol(nodos, parametros);
   const opcionesProveedor = useMemo(() => proveedores.datos.map((p) => ({ id: p.id, nombre: p.nombre })), [proveedores.datos]);
   const opcionesMarca = useMemo(() => (marcas.datos ?? []).filter((m) => m.activo).map((m) => ({ id: m.id, nombre: m.nombre })), [marcas.datos]);
@@ -296,7 +301,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   if (parametros.importar && puedeImportarCompras) {
     return (
       <div className="space-y-5">
-        <Link href={href({ importar: false, hueco: null })} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
+        <Link href={href({ importar: false, hueco: null })} onClick={soltarVolver} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
           ← Volver a Compras
         </Link>
         <div className="max-w-3xl">
@@ -320,7 +325,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
     return (
       <div className="space-y-5">
         <div className="flex flex-wrap gap-2">
-          <Link href={href({ compra: null, hueco: null })} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
+          <Link href={href({ compra: null, hueco: null })} onClick={soltarVolver} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
             ← Volver a la lista
           </Link>
           {huecoVolver && (
@@ -329,7 +334,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             </Link>
           )}
         </div>
-        {mensaje && <AlertaMensaje mensaje={mensaje} onCerrar={() => setMensaje(null)} onAccion={(id) => setDialogo({ tipo: "correoSa", modo: id === "respaldo_sa" ? "respaldo" : "normal" })} />}
+        {mensajeVisible && <AlertaMensaje mensaje={mensajeVisible} onCerrar={() => setMensaje(null)} onAccion={(id) => setDialogo({ tipo: "correoSa", modo: id === "respaldo_sa" ? "respaldo" : "normal" })} />}
         {errorCarga && (
           <Alert onCerrar={limpiarErrores} onReintentar={reintentar}>
             {errorCarga}
@@ -577,7 +582,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
         </div>
       </div>
 
-      {mensaje && <AlertaMensaje mensaje={mensaje} onCerrar={() => setMensaje(null)} />}
+      {mensajeVisible && <AlertaMensaje mensaje={mensajeVisible} onCerrar={() => setMensaje(null)} />}
       {errorCarga && (
         <Alert onCerrar={limpiarErrores} onReintentar={reintentar}>
           {errorCarga}

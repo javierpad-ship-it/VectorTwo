@@ -142,6 +142,17 @@ export function destinoVolver(c: ContextoHueco): string {
   return clave === null ? "/compras" : enlaceFila(clave);
 }
 
+/**
+ * El aviso a pintar según si el recorrido del hueco sigue vigente (08i §6 y R-11): el «Volver al hueco» de un aviso (`volver`) solo vale mientras
+ * la URL conserva el contexto (`huecoVolver`, el destino vigente). Fuera del recorrido (volver a la lista, abrir otra compra…) se suelta; si sigue,
+ * apunta al destino vigente. Devuelve el mismo objeto cuando no hay nada que cambiar (sin renders de más al usarla con `setState`).
+ */
+export function mensajeEnRecorrido<M extends { volver?: string }>(mensaje: M | null, huecoVolver: string | null): M | null {
+  if (!mensaje?.volver) return mensaje;
+  if (huecoVolver === null) return { ...mensaje, volver: undefined };
+  return mensaje.volver === huecoVolver ? mensaje : { ...mensaje, volver: huecoVolver };
+}
+
 // ─── «Comprar» (§4.1) ───
 
 export type TonoComprar = "primario" | "secundario";
@@ -380,11 +391,15 @@ export function textoNecesidad(r: Pick<ReferenciaHueco, "mesNecesidad" | "saldoT
   return `Hace falta desde ${mesCorto(r.mesNecesidad)}`;
 }
 
-/** «Hueco: 1 200 u desde ene-27» (la línea del recuadro plegado en el celular). */
-export function textoPlegado(r: ReferenciaHueco): string {
-  if (r.sinEstimacion) return `Hueco: ${r.senal === "sin_curva" ? "sin curva" : "sin demanda"}`;
-  if (r.saldoTramo > 0 && r.mesNecesidad) return `Hueco: ${unidades(r.saldoTramo)} u desde ${mesCorto(r.mesNecesidad)}`;
-  return `Hueco: sin saldo en ${r.n} meses`;
+/**
+ * «Hueco: 1 200 u desde ene-27» (la línea del recuadro plegado en el celular). Con `cambio` (el saldo cambió desde que lo viste, C1) termina en
+ * «· cambió», para que se note sin desplegar.
+ */
+export function textoPlegado(r: ReferenciaHueco, cambio = false): string {
+  const fin = cambio ? " · cambió" : "";
+  if (r.sinEstimacion) return `Hueco: ${r.senal === "sin_curva" ? "sin curva" : "sin demanda"}${fin}`;
+  if (r.saldoTramo > 0 && r.mesNecesidad) return `Hueco: ${unidades(r.saldoTramo)} u desde ${mesCorto(r.mesNecesidad)}${fin}`;
+  return `Hueco: sin saldo en ${r.n} meses${fin}`;
 }
 
 /** El aviso «cambió desde que lo viste»: `null` si no venía el saldo visto o la diferencia cabe en un redondeo por mes (`n`). */

@@ -29,7 +29,7 @@ import {
  * Recuadro de referencia del hueco en «Nueva compra» (ficha 08i §4.3): cuánto falta comprar y desde qué mes (con lo firme en camino ya
  * descontado), lo de después del tramo, lo que ya viene, las compras sin confirmar de la fila (cada una enlazada a su detalle; al comprador en
  * una fila que no es de sus GM, solo el total, decisión 297) y lo que dejaría la compra que se está armando. Todo sale de `GET /api/flujo/fila`
- * (nunca de la URL) y NADA bloquea la captura: es información. En el celular se pliega a una línea («Hueco: 1 200 u desde ene-27 ▾»).
+ * (nunca de la URL) y NADA bloquea la captura: es información. En el celular se pliega a una línea («Hueco: 1 200 u desde ene-27 ▾»; «… · cambió ▾» con el aviso del saldo cambiado a la vista).
  */
 export function RecuadroHueco({
   estado,
@@ -55,6 +55,8 @@ export function RecuadroHueco({
 }) {
   const [abierto, setAbierto] = useState(false);
   const r = estado.tipo === "lista" ? referencia : null;
+  // C1 va FUERA del contenido plegable: en el celular se ve sin desplegar (y la línea plegada termina en «· cambió»).
+  const cambio = r ? saldoCambio(contexto.saldoVisto, r.saldoTramo, r.n) : null;
 
   return (
     <section aria-label="Referencia del hueco" className="min-w-0 rounded-xl border border-marca/30 bg-superficie p-4 shadow-sm">
@@ -75,11 +77,18 @@ export function RecuadroHueco({
             aria-expanded={abierto}
             onClick={() => setAbierto((a) => !a)}
           >
-            <span className="min-w-0 truncate">{textoPlegado(r)}</span>
+            <span className="min-w-0 truncate">{textoPlegado(r, cambio !== null)}</span>
             <span aria-hidden>{abierto ? "▴" : "▾"}</span>
           </button>
+          {cambio && (
+            <div className="mt-3">
+              <Alert tono="info">
+                El saldo cambió desde que lo viste: era {unidades(cambio.antes)} u, ahora {unidades(cambio.ahora)} u.
+              </Alert>
+            </div>
+          )}
           <div className={`${abierto ? "block" : "hidden"} mt-3 space-y-3 sm:block`}>
-            <ContenidoReferencia r={r} contexto={contexto} aporte={aporte} conPosibles={conPosibles} hayLineas={hayLineas} onActualizar={onActualizar} />
+            <ContenidoReferencia r={r} aporte={aporte} conPosibles={conPosibles} hayLineas={hayLineas} onActualizar={onActualizar} />
           </div>
         </>
       ) : (
@@ -106,20 +115,17 @@ export function RecuadroHueco({
 
 function ContenidoReferencia({
   r,
-  contexto,
   aporte,
   conPosibles,
   hayLineas,
   onActualizar,
 }: {
   r: ReferenciaHueco;
-  contexto: ContextoHueco;
   aporte: AporteHueco | null;
   conPosibles: AporteConPosibles | null;
   hayLineas: boolean;
   onActualizar: () => void;
 }) {
-  const cambio = saldoCambio(contexto.saldoVisto, r.saldoTramo, r.n);
   const tramo = rotuloTramo(r);
   const ultimo = ultimoMesDelTramo(r);
   const conSaldo = r.porMes.filter((m) => m.saldo > 0);
@@ -128,12 +134,6 @@ function ContenidoReferencia({
 
   return (
     <>
-      {cambio && (
-        <Alert tono="info">
-          El saldo cambió desde que lo viste: era {unidades(cambio.antes)} u, ahora {unidades(cambio.ahora)} u.
-        </Alert>
-      )}
-
       {r.sinEstimacion ? (
         <p className="text-sm text-tinta-suave">
           {r.senal === "sin_curva" ? "Venta anual proyectada sin repartir por mes: no se calcula el IMI." : "Sin venta proyectada en el horizonte."} No se estima lo que aporta la compra.
