@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api-client";
 import { claveCelda } from "./pantalla";
 import type { CeldaResponsable, MatrizResponsables } from "./tipos-api";
+import { descartarMisCombinaciones } from "./use-mis-combinaciones";
 
 /**
  * Carga `GET /api/responsables` (con o sin inactivos) y expone recarga, error
@@ -50,6 +51,8 @@ export function useResponsables(incluirInactivos: boolean) {
 
   const recargar = useCallback(() => {
     setRecargando(true);
+    // La pantalla recarga tras cada asignación: quien se asignó a sí mismo (gerente) ve sus «Mis…» al día en Flujo y Registro.
+    descartarMisCombinaciones();
     return cargar();
   }, [cargar]);
 

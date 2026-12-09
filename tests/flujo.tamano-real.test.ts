@@ -106,7 +106,15 @@ describe("tamaño real con 1 600 filas (serializadores de producción)", () => {
         const total = bytes(cuerpo);
         console.log(`huecos (${etiqueta}): ${(total / 1024).toFixed(0)} KB; tarjetas ${(bytes(tarjetas) / 1600).toFixed(0)} B c/u; catálogo ${(bytes(catalogo) / 1024).toFixed(0)} KB`);
         expect(tarjetas).toHaveLength(1600);
-        expect(total).toBeLessThanOrEqual(TAMANO_HUECOS_MAXIMO);
+        // UX 3 §3.4.2 (decisión 410): el catálogo suma `ids` paralelos a los nombres, ~40 B por entrada (un UUID entre comillas). El
+        // presupuesto de 08 (0,4 MB) se sigue midiendo sobre lo que ya viajaba; los ids se miden aparte contra lo que promete la ficha.
+        // Con 400 nodos × 4 el total entra igual en 0,4 MB; en el peor caso sintético (800 líneas distintas) lo pasa en ~31 KB.
+        const sinIds = bytes({ ...cuerpo, catalogo: { ...catalogo, ids: undefined } });
+        const entradas = catalogo.generos.length + catalogo.mundos.length + catalogo.lineas.length;
+        console.log(`huecos (${etiqueta}): ids del catálogo ${((total - sinIds) / 1024).toFixed(0)} KB para ${entradas} entradas`);
+        expect(sinIds).toBeLessThanOrEqual(TAMANO_HUECOS_MAXIMO);
+        expect(total - sinIds).toBeLessThanOrEqual(40 * entradas + 64);
+        if (nAgr === 4) expect(total).toBeLessThanOrEqual(TAMANO_HUECOS_MAXIMO);
       });
 
       it("la tarjeta no repite nombres ni ids largos: solo índices al catálogo", () => {

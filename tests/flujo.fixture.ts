@@ -847,11 +847,13 @@ export const flujoEjemplo = (): FlujoApi => construirFlujo({ filas: 12, horizont
  */
 export function huecosDesdeFlujo(flujo: FlujoApi, meses = flujo.datos.parametros.meses_tarjeta): HuecosApi {
   const periodos = flujo.datos.periodos;
-  const catalogo: CatalogoHuecosApi = { generos: [], mundos: [], lineas: [], nodos: [], agrupaciones: [], responsables: {} };
-  const posicion = (lista: string[], nombre: string): number => {
+  const catalogo: CatalogoHuecosApi = { generos: [], mundos: [], lineas: [], ids: { generos: [], mundos: [], lineas: [] }, nodos: [], agrupaciones: [], responsables: {} };
+  // UX 3 §3.4.2: el id de cada nombre va al mismo índice del arreglo paralelo (`null` para el «—» sin id).
+  const posicion = (lista: string[], ids: (string | null)[], nombre: string, id: string | undefined): number => {
     const i = lista.indexOf(nombre);
     if (i >= 0) return i;
     lista.push(nombre);
+    ids.push(nombre === "—" ? null : (id ?? null));
     return lista.length - 1;
   };
   const posicionAgrupacion = (id: string): number => {
@@ -891,9 +893,9 @@ export function huecosDesdeFlujo(flujo: FlujoApi, meses = flujo.datos.parametros
       catalogo.nodos.push({
         gml_id: f.gml_id,
         ...(f.equivalencia_id === null ? {} : { equivalencia_id: f.equivalencia_id }),
-        genero: posicion(catalogo.generos, nodo.genero),
-        mundo: posicion(catalogo.mundos, nodo.mundo),
-        linea: posicion(catalogo.lineas, nodo.linea),
+        genero: posicion(catalogo.generos, catalogo.ids.generos, nodo.genero, nodo.genero_id),
+        mundo: posicion(catalogo.mundos, catalogo.ids.mundos, nodo.mundo, nodo.mundo_id),
+        linea: posicion(catalogo.lineas, catalogo.ids.lineas, nodo.linea, nodo.linea_id),
         ...(nodo.equivalencia === null ? {} : { equivalencia: nodo.equivalencia }),
       });
       iNodo = catalogo.nodos.length - 1;

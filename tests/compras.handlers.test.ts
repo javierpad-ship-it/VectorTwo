@@ -1575,3 +1575,100 @@ describe("orden de ConciliacionApi.filas", () => {
     expect(c.totales.ingreso_inferido).toBe(c.filas.filter((f) => f.marca_id === null).reduce((a, f) => a + (f.ingreso_inferido ?? 0), 0));
   });
 });
+
+// ─── UX 3 (tanda 3, T4): «Mis…» es un filtro, nunca un permiso (R-16, servidor) y los ids del catálogo de Huecos por HTTP (R-15) ───
+
+describe("UX 3 · R-16 (servidor): con y sin mio=1 el comprador nunca recibe filas que no lea ya sin filtro", () => {
+  const claveFila = (f: { gml_id: string; equivalencia_id: string | null; agrupacion_marca_id: string }) => `${f.gml_id}|${f.equivalencia_id ?? ""}|${f.agrupacion_marca_id}`;
+  const clavesFlujo = async (consulta = "") => {
+    const { r, cuerpo } = await leerFlujoHttp(consulta);
+    expect(r.status, consulta).toBe(200);
+    return { claves: cuerpo.data.filas.map(claveFila).sort(), cuerpo: cuerpo.data };
+  };
+  const listaHttp = async (consulta = "") => {
+    const r = await listaCompras(get("/compras", consulta));
+    expect(r.status, consulta).toBe(200);
+    return (await leer<CompraApi[]>(r)).data;
+  };
+  const ids = (cs: CompraApi[]) => cs.map((c) => c.id).sort();
+  const subconjunto = (parte: readonly string[], todo: readonly string[]) => expect(parte.filter((x) => !todo.includes(x))).toEqual([]);
+
+  it("GET /api/flujo: mio=1 ⊆ sin filtro (y todas `mia`), mio=0 = sin filtro, para C1, C2 y el planner; una asignación inactiva no cuenta como mía", async () => {
+    // C1 también tiene HOMBRE · CASUAL (POLO), pero inactiva: ni sale en «Mis líneas» ni en `mis_combinaciones` (misma condición que la ruta nueva).
+    escenario.asignaciones.push({ genero_id: GEN.hombre, mundo_id: MUN.casual, perfil_id: PERFILES.comprador1.id, activo: false });
+    for (const quien of ["comprador1", "comprador2", "planner"] as const) {
+      escenario.usuario = quien === "planner" ? { rol: "planner", perfil: PERFILES.planner } : { rol: "comprador", perfil: PERFILES[quien] };
+      const base = await clavesFlujo();
+      const mias = await clavesFlujo("?mio=1");
+      const todas = await clavesFlujo("?mio=0");
+      subconjunto(mias.claves, base.claves);
+      expect(mias.cuerpo.filas.every((f) => f.mia), quien).toBe(true);
+      expect(todas.claves, quien).toEqual(base.claves);
+      if (quien === "comprador1") {
+        expect(mias.claves.length).toBeGreaterThan(0);
+        expect(base.cuerpo.mis_combinaciones).toEqual([{ genero_id: GEN.hombre, mundo_id: MUN.urbano }]);
+        expect(mias.cuerpo.filas.some((f) => f.gml_id === NODO_M8.polo)).toBe(false);
+      } else {
+        expect(mias.claves, quien).toEqual([]);
+      }
+    }
+  });
+
+  it("GET /api/flujo: un GM que no es suyo con mio=1 da vacío; sin mio, solo filas que ya leía", async () => {
+    comoComprador("comprador1");
+    const base = await clavesFlujo();
+    const ajeno = await clavesFlujo(`?mio=1&genero_id=${GEN.mujer}&mundo_id=${MUN.casual}`);
+    expect(ajeno.claves).toEqual([]);
+    const sinMio = await clavesFlujo(`?genero_id=${GEN.mujer}&mundo_id=${MUN.casual}`);
+    expect(sinMio.claves.length).toBeGreaterThan(0);
+    subconjunto(sinMio.claves, base.claves);
+  });
+
+  it("GET /api/compras: mio=1 ⊆ sin filtro (y todas `mia`), mio=0 = sin filtro, para C1, C2 y el planner", async () => {
+    for (const quien of ["comprador1", "comprador2", "planner"] as const) {
+      escenario.usuario = quien === "planner" ? { rol: "planner", perfil: PERFILES.planner } : { rol: "comprador", perfil: PERFILES[quien] };
+      const base = await listaHttp();
+      const mias = await listaHttp("?mio=1");
+      const todas = await listaHttp("?mio=0");
+      subconjunto(ids(mias), ids(base));
+      expect(mias.every((c) => c.mia), quien).toBe(true);
+      expect(ids(todas), quien).toEqual(ids(base));
+      expect(base.length, quien).toBeGreaterThan(0);
+      if (quien === "comprador1") expect(mias.length).toBeGreaterThan(0);
+      else expect(mias, quien).toEqual([]);
+    }
+  });
+
+  it("GET /api/compras: con un GM ajeno y mio=1, el comprador no recibe nada fuera de lo que ya leía sin filtro", async () => {
+    comoComprador("comprador1");
+    const base = ids(await listaHttp());
+    for (const q of [`?mio=1&genero_id=${GEN.mujer}`, `?genero_id=${GEN.mujer}`, `?mio=1&linea_id=${LIN.polo}`, `?mio=0&linea_id=${LIN.polo}`]) {
+      subconjunto(ids(await listaHttp(q)), base);
+    }
+  });
+});
+
+describe("UX 3 · R-15: GET /api/flujo/huecos trae los ids del catálogo, paralelos a sus nombres", () => {
+  it("mismo largo que los nombres y el id de cada índice es el del nombre (índice único por nombre)", async () => {
+    const r = await huecos(get("/flujo/huecos"));
+    expect(r.status).toBe(200);
+    const { catalogo } = (await leer<HuecosApi>(r)).data;
+    expect(catalogo.ids.generos).toHaveLength(catalogo.generos.length);
+    expect(catalogo.ids.mundos).toHaveLength(catalogo.mundos.length);
+    expect(catalogo.ids.lineas).toHaveLength(catalogo.lineas.length);
+    const generos = Object.fromEntries(catalogo.generos.map((n, i) => [n, catalogo.ids.generos[i]]));
+    const mundos = Object.fromEntries(catalogo.mundos.map((n, i) => [n, catalogo.ids.mundos[i]]));
+    const lineas = Object.fromEntries(catalogo.lineas.map((n, i) => [n, catalogo.ids.lineas[i]]));
+    expect(generos.HOMBRE).toBe(GEN.hombre);
+    expect(mundos.URBANO).toBe(MUN.urbano);
+    expect(lineas.DENIM).toBe(LIN.denim);
+    expect(lineas.POLO).toBe(LIN.polo);
+    for (const [nombres, lista] of [
+      [catalogo.generos, catalogo.ids.generos],
+      [catalogo.mundos, catalogo.ids.mundos],
+      [catalogo.lineas, catalogo.ids.lineas],
+    ] as const) {
+      nombres.forEach((n, i) => expect(lista[i] === null, n).toBe(n === "—"));
+    }
+  });
+});

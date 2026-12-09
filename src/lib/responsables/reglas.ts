@@ -277,3 +277,26 @@ export function avisoResponsabilidades(
       return `${inicio} Solo los compradores y los gerentes de compras pueden serlo: ${seguiran.toLowerCase()} como Faltante${una ? "" : "s"} (ya no puede tener GM) hasta que el rol vuelva a comprador o gerente de compras, o ${reasignar}. ¿Cambiar el rol?`;
   }
 }
+
+// ─── Mis combinaciones (UX 3, §3.4.1) ───
+
+/** Lo mínimo de una fila de `responsables_genero_mundo` para decidir si es una combinación propia y activa. */
+export type AsignacionPropia = Pick<Tables<"responsables_genero_mundo">, "genero_id" | "mundo_id" | "perfil_id" | "activo">;
+
+/**
+ * Las combinaciones género × mundo de `perfilId` con `activo = true`, sin repetir y ordenadas por `genero_id, mundo_id` (salida
+ * determinista). Es la misma condición con la que el flujo arma `combinacionesDe` y `mia` (`leerConfiguracion` descarta las inactivas).
+ * Las filas de otro perfil se descartan aunque lleguen: la consulta ya filtra por `perfil_id`, esto es la segunda barrera.
+ */
+export function combinacionesActivasDe(filas: readonly AsignacionPropia[], perfilId: string): Combinacion[] {
+  const vistas = new Set<string>();
+  const salida: Combinacion[] = [];
+  for (const f of filas) {
+    if (f.perfil_id !== perfilId || f.activo !== true) continue;
+    const k = `${f.genero_id}|${f.mundo_id}`;
+    if (vistas.has(k)) continue;
+    vistas.add(k);
+    salida.push({ genero_id: f.genero_id, mundo_id: f.mundo_id });
+  }
+  return salida.sort((a, b) => (a.genero_id < b.genero_id ? -1 : a.genero_id > b.genero_id ? 1 : a.mundo_id < b.mundo_id ? -1 : a.mundo_id > b.mundo_id ? 1 : 0));
+}

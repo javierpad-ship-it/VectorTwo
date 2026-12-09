@@ -47,6 +47,23 @@ export function leerAsignaciones(db: Db) {
   );
 }
 
+/**
+ * Las asignaciones ACTIVAS de un solo perfil (`GET /api/responsables/mias`): filtra por `perfil_id` y `activo = true` en la base. El
+ * índice único `(genero_id, mundo_id)` acota el resultado a géneros × mundos (decenas); igual se lee con `leerTodo` y orden estable.
+ */
+export function leerAsignacionesActivasDe(db: Db, perfilId: string) {
+  return leerTodo<Pick<AsignacionFila, "genero_id" | "mundo_id" | "perfil_id" | "activo">>((d, h) =>
+    db
+      .from("responsables_genero_mundo")
+      .select("genero_id, mundo_id, perfil_id, activo")
+      .eq("perfil_id", perfilId)
+      .eq("activo", true)
+      .order("genero_id")
+      .order("mundo_id")
+      .range(d, h)
+  );
+}
+
 /** Los nodos de una sola pareja género-mundo (para devolver la celda sin leer todo el árbol). */
 export function leerNodosDePareja(db: Db, generoId: string, mundoId: string) {
   return leerTodo<NodoEntrada>((d, h) =>

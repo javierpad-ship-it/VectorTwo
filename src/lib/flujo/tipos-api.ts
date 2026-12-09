@@ -570,14 +570,26 @@ export type NodoHuecosApi = {
 };
 
 /**
+ * Los ids de género, mundo y línea del catálogo de Huecos (UX 3 §3.4.2, decisión 410), en arreglos PARALELOS a `generos`, `mundos` y
+ * `lineas` (mismo índice, mismo largo). `null` donde el nombre es el de reemplazo `"—"` de un nodo sin nombre, que no tiene id: el filtro
+ * por id lo ignora. La equivalencia uno a uno entre nombre e id la da el índice único por `nombre` de las tres tablas.
+ */
+export type IdsCatalogoHuecosApi = {
+  generos: (string | null)[];
+  mundos: (string | null)[];
+  lineas: (string | null)[];
+};
+
+/**
  * Los nombres de `GET /api/flujo/huecos`, una sola vez y solo de lo que aparece en las tarjetas devueltas. `generos`, `mundos` y
- * `lineas` son listas de NOMBRES sin repetir (la pantalla filtra por nombre; no hay ids). `responsables` se indexa por
- * `"<índice de género>|<índice de mundo>"` (p. ej. `"0|3"`), no por ids.
+ * `lineas` son listas de NOMBRES sin repetir; `ids` trae, en paralelo, el id de cada nombre (UX 3: la pantalla filtra por id).
+ * `responsables` se indexa por `"<índice de género>|<índice de mundo>"` (p. ej. `"0|3"`), no por ids.
  */
 export type CatalogoHuecosApi = {
   generos: string[];
   mundos: string[];
   lineas: string[];
+  ids: IdsCatalogoHuecosApi;
   nodos: NodoHuecosApi[];
   agrupaciones: EntradaCatalogoHuecosApi[];
   responsables: Record<string, { perfil_id: string; nombre: string }>;

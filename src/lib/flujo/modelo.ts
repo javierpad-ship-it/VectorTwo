@@ -46,6 +46,7 @@ import {
   type FilaFlujoApi,
   type FilaFlujoDetalleApi,
   type FilaFlujoListaApi,
+  type IdsCatalogoHuecosApi,
   type MesFlujoApi,
   type NodoHuecosApi,
   type ParametrosFlujoApi,
@@ -581,6 +582,9 @@ export function resumenTarjeta(fila: FilaCalculada, n: number): { resumen: Resum
 /** Nombres que el servicio arma una sola vez: nodos por `equivalencia_id ?? gml_id`, agrupaciones, marcas y responsables. */
 export type NombresFlujo = CatalogoFlujoApi & { marcas: Record<string, string> };
 
+/** El nombre de reemplazo de un nodo que no está en el catálogo (sin nombre y sin id; en Huecos su id viaja como `null`). */
+export const SIN_NOMBRE = "—";
+
 const nodoDe = (nombres: NombresFlujo, f: ClaveFila) => nombres.nodos[f.equivalencia_id ?? f.gml_id] ?? nombres.nodos[f.gml_id];
 
 /** «HOMBRE · FORMAL · CAMISA › MANGA LARGA» (la ruta de un nodo, con la equivalencia si la hay). */
@@ -791,14 +795,22 @@ export function armarHuecosApi(
   const generos: string[] = [];
   const mundos: string[] = [];
   const lineas: string[] = [];
+  const ids: IdsCatalogoHuecosApi = { generos: [], mundos: [], lineas: [] };
   const nodosCat: NodoHuecosApi[] = [];
   const agrupaciones: EntradaCatalogoHuecosApi[] = [];
   const responsables: CatalogoHuecosApi["responsables"] = {};
   const indice = { nodos: new Map<string, number>(), agrupaciones: new Map<string, number>() };
-  const posicion = (lista: string[], nombre: string): number => {
+  /** Índice del nombre en `lista`; al añadirlo, su id va al mismo índice de `listaIds` (`null` para el `"—"` sin nombre ni id). */
+  const posicion = (lista: string[], listaIds: (string | null)[], nombre: string, id: string | undefined): number => {
+    const conId = nombre === SIN_NOMBRE || id === undefined ? null : id;
     const i = lista.indexOf(nombre);
-    if (i >= 0) return i;
+    if (i >= 0) {
+      // Un nodo anterior con el mismo nombre pudo llegar sin `linea_id` (es opcional en el catálogo del flujo): se completa.
+      if (listaIds[i] === null && conId !== null) listaIds[i] = conId;
+      return i;
+    }
     lista.push(nombre);
+    listaIds.push(conId);
     return lista.length - 1;
   };
 
@@ -806,14 +818,14 @@ export function armarHuecosApi(
     const claveNodo = `${fila.gml_id}|${fila.equivalencia_id ?? ""}`;
     let iNodo = indice.nodos.get(claveNodo);
     if (iNodo === undefined) {
-      const iGenero = posicion(generos, nodo?.genero ?? "—");
-      const iMundo = posicion(mundos, nodo?.mundo ?? "—");
+      const iGenero = posicion(generos, ids.generos, nodo?.genero ?? SIN_NOMBRE, nodo?.genero_id);
+      const iMundo = posicion(mundos, ids.mundos, nodo?.mundo ?? SIN_NOMBRE, nodo?.mundo_id);
       nodosCat.push({
         gml_id: fila.gml_id,
         ...(fila.equivalencia_id === null ? {} : { equivalencia_id: fila.equivalencia_id }),
         genero: iGenero,
         mundo: iMundo,
-        linea: posicion(lineas, nodo?.linea ?? "—"),
+        linea: posicion(lineas, ids.lineas, nodo?.linea ?? SIN_NOMBRE, nodo?.linea_id),
         ...(nodo?.equivalencia ? { equivalencia: nodo.equivalencia } : {}),
       });
       iNodo = nodosCat.length - 1;
@@ -833,7 +845,7 @@ export function armarHuecosApi(
     if (s?.sin_decidir) tarjeta.sin_decidir = true;
     return tarjeta;
   });
-  return { catalogo: { generos, mundos, lineas, nodos: nodosCat, agrupaciones, responsables }, tarjetas };
+  return { catalogo: { generos, mundos, lineas, ids, nodos: nodosCat, agrupaciones, responsables }, tarjetas };
 }
 
 function filaConciliacionApi(base: { gml_id: string; equivalencia_id: string | null; agrupacion_marca_id: string; ruta: string; agrupacion_marca: string; mia: boolean }, m: MesConciliado, marca: { id: string; nombre: string; pct_regla: number; pct_observado: number | null } | null): ConciliacionFilaApi {

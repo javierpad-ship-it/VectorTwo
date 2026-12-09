@@ -71,6 +71,12 @@ export type MatrizResponsables = {
   resumen: ResumenResponsables;
 };
 
+/**
+ * `GET /api/responsables/mias` (UX 3, §3.4.1): las combinaciones género × mundo ACTIVAS de quien llama, sin repetir, ordenadas por
+ * `genero_id, mundo_id`. `[]` para un rol que no puede tener GM. Nunca trae combinaciones de otro perfil.
+ */
+export type MisCombinacionesApi = { combinaciones: { genero_id: string; mundo_id: string }[] };
+
 // ─── Cuerpos y respuestas de escritura ───
 
 /** `PUT /api/responsables` (responde la `CeldaResponsable` resultante). */
