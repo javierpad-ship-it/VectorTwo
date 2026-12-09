@@ -13,6 +13,7 @@ import { MONEDAS, ORIGENES_COMPRA } from "@/lib/compras/tipos";
 import type { FiltrosCompras } from "@/lib/compras/use-compras";
 import { dinero, mesCorto, mesLargo, sumarMes, ultimoDiaDelMes, unidades } from "./formato";
 import { embarquesDeCompra } from "./vista-agrupadores-compras";
+import { UUID } from "./filtros-compartidos";
 import { consultaContextoHueco, leerContextoHueco, type ContextoHueco } from "./vista-hueco-compra";
 import { enGrupoEtapa, etapaDeCompraApi, GRUPOS_ETAPA, grupoDeEstadoViejo, normalizarEtapas, ORDEN_ROTULO, rotuloCompra, type GrupoEtapa } from "./vista-etapas";
 
@@ -102,7 +103,6 @@ export const PARAMETROS_COMPRAS_VACIOS: ParametrosCompras = {
   huecoInvalido: false,
 };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 export function leerParametrosCompras(get: (clave: string) => string | null): ParametrosCompras {
