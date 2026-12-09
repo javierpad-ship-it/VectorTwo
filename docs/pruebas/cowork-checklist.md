@@ -10,7 +10,7 @@ Objetivo: recorrer las pantallas nuevas con un navegador real, que es lo único 
 2. La base es la de producción (no hay otra). No pulses **Retirar**, **Aprobar esta curva**, **Aprobar** un crecimiento, **Reaprobar**, **Desactivar**, **Eliminar**, **Cerrar proyección**, **Cancelar** una compra, **Confirmar ingreso**, **Cambiar fechas** de un embarque, **Programar lo al barrer**, **Registrar OC** o **Cambiar OC**, **Quitar** una foto, **Eliminar** un proveedor, **Limpiar fotos huérfanas**, **Traer fotos**, **Aceptar sugerencia**, **Aplicar** una importación (de compras o de agrupadores), **Cancelar** o **Cerrar** un viaje, embarque o paquete, **Generar propuesta IA**, **Regenerar**, **Aceptar IA**, **Aprobar** o **Reaprobar** en la pestaña Aprobación, **Deshacer esta aprobación**, **Decidir** en Aprobación de dirección, **Guardar borrador** de una compra nueva, **Editar cabecera**, **Editar**, **Quitar** o **Agregar línea** en una compra, **Confirmar compra**, **Cerrar**, **Cerrar seleccionados**, **Cerrar paquete**, **Marcar como recibidos**, **Reprogramar** o **Deshacer** en «Por cerrar», **Definir**, **Editar**, **Quitar** o **Guardar nueva versión** en Precios objetivo ni **Nueva evaluación** (esta última cuesta dinero, como **Decidir**) en ningún sitio, salvo en un paso ✍️ que Javier haya autorizado. No edites maestros, tiendas, marcas ni agrupaciones fuera de lo que diga un paso ✍️.
 3. Los únicos pasos que escriben datos son los marcados con ✍️ (crear periodos atípicos, aprobar curvas, aprobar y reaprobar crecimientos, sincronizar y confirmar factores del Niño, importar, crear, editar, confirmar y mover compras, cerrar, reprogramar y deshacer llegadas vencidas, definir, editar, quitar e importar precios objetivo y guardar parámetros teóricos, subir fotos de líneas y completar fichas de proveedores y de líneas, cambiar un parámetro, y en dos pasos tocar un maestro y revertirlo). En la sección AD esos pasos van marcados **(escribe)** y también incluyen dar el rol de gerente de compras y escribir con él. Antes de cada ✍️, pide confirmación a Javier y espera su "sí" **en ese paso**; una autorización general no vale. Si Javier no lo autoriza, salta el paso, anótalo como "no ejecutado" y sigue.
 4. En cada paso: captura de pantalla, qué esperabas, qué viste, y si hubo errores en la consola del navegador. Si algo se ve lento (más de 3 s), anótalo con el tiempo.
-5. Anota la versión que aparece al pie del menú: debe ser la que Javier diga para la sección que vas a recorrer (**0.9.7 · M6** para la D, **0.12.1 · M6** o posterior para la I, **0.13.0 · M8** o posterior para la J, **0.14.0 · M6** o posterior para la K, **0.15.0 · M7** o posterior para la L, **0.15.0 · M7 c** o posterior para la N, **0.16.0 · M8 b** o posterior para la O, **0.16.1 · M7 d** o posterior para la P, **0.17.0 · M8 b** o posterior para la Q, **0.18.0 · M8 c** o posterior para la R, **0.19.0 · M14** o posterior para la S, **0.19.1 · M7 g** o posterior para la T, **0.20.0 · M7 i** o posterior para la U, **0.21.0 · M7 j** o posterior para la V, **0.22.0 · M7 k** o posterior para la W, **0.22.2 · M7 m** o posterior para la X, **0.22.3 · M7 n** o posterior para la Y, **0.22.4 · M8 f** o posterior para la Z, **0.23.0 · M8 g** o posterior para la AA, **0.24.0 · M8 e** o posterior para la AB, **0.25.0 · M15** o posterior para la AC, **0.26.0 · M0 b** o posterior para la AD). Si es otra, detente y avisa.
+5. Anota la versión que aparece al pie del menú: debe ser la que Javier diga para la sección que vas a recorrer (**0.9.7 · M6** para la D, **0.12.1 · M6** o posterior para la I, **0.13.0 · M8** o posterior para la J, **0.14.0 · M6** o posterior para la K, **0.15.0 · M7** o posterior para la L, **0.15.0 · M7 c** o posterior para la N, **0.16.0 · M8 b** o posterior para la O, **0.16.1 · M7 d** o posterior para la P, **0.17.0 · M8 b** o posterior para la Q, **0.18.0 · M8 c** o posterior para la R, **0.19.0 · M14** o posterior para la S, **0.19.1 · M7 g** o posterior para la T, **0.20.0 · M7 i** o posterior para la U, **0.21.0 · M7 j** o posterior para la V, **0.22.0 · M7 k** o posterior para la W, **0.22.2 · M7 m** o posterior para la X, **0.22.3 · M7 n** o posterior para la Y, **0.22.4 · M8 f** o posterior para la Z, **0.23.0 · M8 g** o posterior para la AA, **0.24.0 · M8 e** o posterior para la AB, **0.25.0 · M15** o posterior para la AC, **0.26.0 · M0 b** o posterior para la AD, **0.26.1 · M8 h1** o posterior para la primera parte de la AE y **0.28.0 · M8 h** o posterior para la segunda, **0.28.1 · M8 i** o posterior para la AF, **0.26.2 · UX 1** o posterior para la AG, **0.27.0 · M7 p** o posterior para la AH, **0.29.0 · M7 q** o posterior para la AI, **0.30.0 · UX 3** o posterior para la AJ). Si es otra, detente y avisa.
 6. Los números de este documento van con punto decimal (0.66), como los muestra la pantalla; si ves una coma como separador decimal en algún texto de la pantalla, anótalo como hallazgo.
 
 ## A. Roles y seguridad (comprador)
@@ -990,6 +990,52 @@ Contexto: cuando se publique enero de 2027, Vector2 ofrece abrir la proyección 
 **Al terminar.** El entorno de pruebas queda con la 2027–2028 viva; no se deshace. En producción no se hizo nada.
 
 Además, en cada paso: la versión del pie del menú es **0.29.0 · M7 q** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** que la vista previa le dice lo suficiente para decidir (en especial las no heredadas y las que quedan bajo lo vendido), que el nombre «Cierre 2026–2027» le sirve, y la fecha en que abrirá el año real, después de publicar enero.
+
+## AJ. Tanda 3 de UX: filtros que viajan en Compras y menú por rol (hito de `0.30.0 · UX 3`, ficha `docs/modulos/ux3-filtros-y-menu.md`, §14 y §16 «Cambios respecto a la especificación»)
+
+Contexto: los filtros de Huecos, Flujo y Registro de compras son los mismos y te acompañan de una pantalla a otra. El Registro muestra lo esencial y guarda el resto en «Más filtros». El menú se pliega por bloques. Sin migración. **Solo lectura.**
+
+**Prerrequisitos.** La `0.30.0 · UX 3` publicada (sin migración); usuarios de prueba: comprador C1 responsable de una combinación género × mundo, comprador C3 sin combinaciones, gerente G con una combinación, planner P y tu admin A.
+
+### AJ-A. Menú (pasos 1 a 6)
+
+1. **Menú del admin.** Entrando como A por primera vez en este navegador:
+   - Inicio sin título; Compras y Planificación abiertas; Maestros y Administración plegadas, con su número al lado.
+   - Planificación tiene los subtítulos «Decidir», «Proyección» y «Datos».
+   - No está «Migración del prototipo».
+   - Plegar Compras y recargar: sigue plegada.
+2. **Menú del resto.**
+   - Como P: Planificación abierta, Compras plegada, sin Administración.
+   - Como G: Compras abierta, Planificación y Maestros plegadas, Administración con Usuarios y Aprobadores de compras.
+   - Como C1: Inicio, Compras abierta y Maestros plegado con Árbol, Responsables y Precios objetivo, sin subtítulo.
+   - Cerrar sesión como C1 y entrar como P en la misma pestaña: P ve su propio menú, no el de C1.
+3. **Se abre donde estás.** Como A, con Maestros plegado, abrir por URL `/maestros/tiendas`: Maestros se despliega y «Tiendas y aperturas» queda marcada.
+4. **Teclado.** Con Tab se llega a los títulos de bloque; Enter y Espacio los pliegan y despliegan; plegado, Tab salta sus entradas.
+5. **Migración del prototipo.** Como A, en Mesa de decisión anual › Láminas está el enlace «Migración del prototipo (una vez)» y abre la pantalla de siempre, sin desplegar ningún bloque del menú. Como G o P, el enlace no está y la URL `/administracion/mesa-importar` los devuelve a Inicio.
+6. **Mismo orden y mismo texto.** «Mis…» va primero en Huecos, Flujo, Registro, Viajes, Embarques, Por cerrar y Responsables. En Aprobación de dirección, Mesa, Seguimiento y Revisión de estacionalidad por línea el botón dice «Quitar filtros».
+
+### AJ-B. Filtros (pasos 7 a 16)
+
+7. **Huecos → Flujo con filtros.** Como C1, Huecos abre en «Mis líneas» (primero a la izquierda). Elegir un género, un mundo y «Falta», sin tocar «Próximos meses». Pulsar «Flujo mensual»: el Flujo abre con «Mis líneas», ese género, ese mundo y «Mostrar solo: Falta». Volver con «Huecos»: los mismos filtros.
+8. **Otros meses.** En Huecos, poner «Próximos meses» en un valor distinto del de Parámetros y «Falta»: junto a «Flujo mensual» aparece el aviso de que en el Flujo «Falta» se mide a N meses. Pulsarlo: el Flujo abre con género y mundo, pero sin «Mostrar solo: Falta».
+9. **Por el menú.** Con filtros en el Flujo, pulsar «Registro de compras» en el menú: abre con «Mis compras», el género y el mundo (como etiquetas encima de la tabla). Pulsar «Viajes y embarques»: abre sin esos filtros. Pulsar «Flujo mensual» estando en el Flujo: abre limpio.
+10. **Un filtro sin filas no se pierde.** En el Registro, elegir una línea que no tenga tarjetas en Huecos y pulsar «Huecos» en el menú: Huecos dice «Ninguna tarjeta con ese filtro» y el selector muestra «(sin filas en esta pantalla)», sin decir que el filtro no existe. Volver por el menú al Registro: la línea sigue puesta.
+11. **Ver flujo y volver.** En Huecos filtrado, «Ver flujo» de una tarjeta abre la fila; «← Volver a la lista» vuelve a la lista del Flujo con los mismos filtros.
+12. **Registro compacto.** Como A, en Registro de compras:
+    - Sobre la tabla solo hay los chips de etapa, Buscar, Proveedor, Viaje activo (con «?» que explica qué es) y «Más filtros».
+    - Abrir «Más filtros», elegir una marca y «Por confirmar», y plegar: el botón dice «Más filtros (2)» y encima de la tabla están «Marca: … ×» y «Por confirmar ×».
+    - La «×» de la marca la quita sola.
+    - La primera compra se ve sin bajar en una laptop.
+13. **Mis compras.**
+    - Como C1, el Registro abre en «Mis compras» y solo muestra compras con líneas de su combinación; el conteo dice «… · solo mías». «Todas» muestra el resto.
+    - Como C3 y como A no aparecen esos chips.
+    - Como C1, abrir desde Viajes y embarques › Por cerrar una compra que no sea de su combinación y cerrar el detalle: la lista queda en «Todas» y la compra está.
+    - En la misma pestaña, cerrar sesión como C1 y entrar como C3: el Flujo y el Registro abren sin chips de alcance y muestran todo.
+14. **Quitar filtros.** En cualquiera de las tres pantallas, con filtros puestos y «Mis…» elegido, «Quitar filtros» suelta todo menos «Mis…». En el Registro, además, conserva el orden de la tabla y el viaje, también si estaba «todos los viajes». En Viajes y embarques «Quitar filtros» funciona como antes.
+15. **Enlace viejo.** Abrir un enlace guardado de Huecos con el género por nombre (p. ej. `/compras?genero=MUJER&alcance=todas`): abre filtrado y la URL pasa a la forma nueva.
+16. **Por aprobar por mí** (solo si hay un aprobador designado con GM; hoy no lo hay, se anota «no aplica»). Con ese usuario, el chip del Registro muestra el mismo número que Inicio, con «, de todas».
+
+Además, en cada paso: la versión del pie del menú es **0.30.0 · UX 3** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** que el menú de cada rol abre lo que esa persona usa, y que pasar de Huecos al Flujo y al Registro ya no obliga a volver a filtrar.
 
 ## Informe (al terminar cualquier sección)
 

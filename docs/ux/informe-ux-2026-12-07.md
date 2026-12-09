@@ -1,6 +1,6 @@
 # Informe de UX de Vector2 · 2026-12-07
 
-> **Estado (0.28.2 · UX 4, 2026-12-08).** La tanda 1 y el kit de la tanda 4 están construidos (detalle en `docs/CHANGELOG.md`, entrada 0.26.2; decisiones 357 a 362), y la tanda 2 también: A3 en la `0.26.1 · M8 h1` y A2 en la `0.28.1 · M8 i`. El resto del informe se conserva tal como se escribió el 2026-12-07: los números de línea citados son de entonces.
+> **Estado (0.30.0 · UX 3, 2026-12-09).** La tanda 1 y el kit de la tanda 4 están construidos (detalle en `docs/CHANGELOG.md`, entrada 0.26.2; decisiones 357 a 362), y la tanda 2 también: A3 en la `0.26.1 · M8 h1` y A2 en la `0.28.1 · M8 i`. La tanda 3 (filtros y menú) salió en la `0.30.0 · UX 3` (ficha `docs/modulos/ux3-filtros-y-menu.md`, decisiones 404 a 424). El resto del informe se conserva tal como se escribió el 2026-12-07: los números de línea citados son de entonces.
 >
 > **Resueltos:**
 > - **A2** hueco → compra en `0.28.1 · M8 i` (ficha `docs/modulos/08i-hueco-a-compra.md`, decisiones 349 a 356 y 388 a 391). Con A3, la tanda 2 queda construida.
@@ -8,14 +8,17 @@
 > - **A3** llegadas del Flujo con marca, proveedor, fecha y embarque, en `0.26.1 · M8 h1`.
 > - **A4, parcial (la versión S):** saldo y exceso en tinta normal con un punto de color en el renglón, «Señal» como franja por mes con leyenda única. Falta resaltar solo las celdas que crucen un umbral.
 > - **A5** regla única del IMI: rojo y ▼ bajo el mínimo, azul y ▲ sobre el máximo.
-> - **A6, solo el renombre:** cinco entradas sin siglas, con la sigla en la ayuda. Falta plegar secciones, reordenar Planificación y Maestros, y sacar «Migración del prototipo» del menú.
+> - **A6** en dos pasos: el renombre sin siglas en `0.26.2 · UX 1`, y en `0.30.0 · UX 3` el menú por rol con bloques plegables (abre lo que cada rol usa y recuerda el estado), Planificación bajo un título con tres subtítulos, Maestros en «Consulta» y «Configuración» y «Migración del prototipo» fuera del menú. «Crecimiento por género y mundo» y «Curvas de estacionalidad» siguen separadas (pregunta 10 de la ficha).
+> - **A8** filtros que viajan en `0.30.0 · UX 3`: una barra común en Huecos, Flujo y Registro de compras, filtros por id en la URL que pasan de una pantalla a otra (botones, «Ver flujo», «Volver al hueco» y menú), la misma regla de inicio «Mis…» en las tres y «Mis compras» nuevo.
+> - **M2** Registro de compras compacto en `0.30.0 · UX 3`: a la vista lo esencial, el resto en «Más filtros (n)», con etiquetas «×» de lo aplicado.
+> - **Arreglo rápido 12** en `0.30.0 · UX 3`: «Mis…» primero en todos los grupos de alcance y «Quitar filtros» como único texto.
 > - **A7** en dos pasos: `useConfirmar()` en Compras, Viajes y embarques, Proveedores y Usuarios (`0.26.2 · UX 1`), y los 62 `confirm()` restantes de Planificación, Maestros y Administración en `0.28.2 · UX 4` (cambio de fondo 8), con una prueba estática que impide que vuelvan.
 > - **M3, parcial:** Totales por grupo ordenables con la columna Grupo fija y la columna Fila del flujo fija. Falta Proyección (matriz y tabla de filas).
 > - **M5** unidades en los encabezados. **M6** orden y búsqueda del flujo en la URL (se pierden al pasar a Conciliación; aceptado). **M8** mensajes de red en español y «Reintentar». **M10** «Mostrar más» en Compras y búsqueda con espera (la caché de catálogos queda pendiente). **M11** 44 px en el kit táctil (falta el botón ☰ del celular, la columna fija de 120 px y las tarjetas de Compras en el celular). **M12** contraste AA con el azul de marca `#0069c2`.
 > - **B1, parcial:** 12 px en los datos de la tarjeta de hueco y 11 px en sus rótulos y el sello; el resto de la app sigue igual.
 > - **B4, parcial:** `aria-current`, nombre del menú, `scope="col"`, `role` de `Alert` y foco visible. Faltan las flechas del teclado en `Tabs` y `SelectMultiple`.
 >
-> **Pendientes:** A8 y el arreglo rápido 12, M1, M2, M4, M7, M9, B2, B3, B5 y B6, más las partes que faltan de los parciales de arriba.
+> **Pendientes:** M1, M4, M7, M9, B2, B3, B5 y B6, más las partes que faltan de los parciales de arriba.
 
 Para: Javier. Versión revisada: `0.25.1 · M8` (`src/lib/version.ts:6`).
 

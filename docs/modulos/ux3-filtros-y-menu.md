@@ -1,6 +1,8 @@
 # UX 3 · Filtros que viajan en Compras y menú por rol con secciones plegables
 
-> **Estado: especificación del `arquitecto` (opus), 2026-12-08; ajustada el 2026-12-09 con la revisión independiente del `arquitecto-revisor` (opus); la respuesta punto por punto está en §15. Sin construir y sin respuestas de Javier: se construye con los valores por defecto de §11 mientras Javier no conteste.** Responde a la **tanda 3** del informe `docs/ux/informe-ux-2026-12-07.md` (§5: «Filtros y menú, junto con el rol de gerente de compras»). Cubre los cambios de fondo **3** y **4** y los arreglos rápidos **11** (lo que quede) y **12** (mismo orden de «Mis… / Todos» y un solo «Quitar filtros»):
+> **Estado: construida como `0.30.0 · UX 3`, 2026-12-09. Sin migración. QA apta en las dos puertas (T3 y T10), con sus arreglos corregidos (`f885885`, `dc6ab04` y `3b1aad9`); seguridad apta. Decisiones 404 a 424 en `docs/DECISIONES.md`. Javier todavía no contestó la §11: se construyó con sus valores por defecto. Falta el hito con Javier, sección AJ del checklist. Lo que se apartó de la especificación está en §16.**
+>
+> Historia: especificación del `arquitecto` (opus), 2026-12-08; ajustada el 2026-12-09 con la revisión independiente del `arquitecto-revisor` (opus); la respuesta punto por punto está en §15. Responde a la **tanda 3** del informe `docs/ux/informe-ux-2026-12-07.md` (§5: «Filtros y menú, junto con el rol de gerente de compras»). Cubre los cambios de fondo **3** y **4** y los arreglos rápidos **11** (lo que quede) y **12** (mismo orden de «Mis… / Todos» y un solo «Quitar filtros»):
 >
 > - Cambio de fondo **3**: barra de filtros única para Compras, filtros que viajan entre Huecos, Flujo y Compras (**A8**) y versión compacta con «Más filtros» (**M2**).
 > - Cambio de fondo **4**: menú por rol con secciones plegables y el gerente de compras incluido (**A6**, lo que falta).
@@ -527,7 +529,7 @@ T5 es puro y no toca los archivos del bloque A, así que puede empezar en parale
 |---|---|---|---|---|---|
 | **T1** | A | `frontend` | Menú: modelo de §5.1 en `nav.ts` (`bloque`, `subtitulo`, `enMenu`, `BLOQUES_MENU`, «Maestros · Configuración»), `menuDe`, `bloqueDeRuta`, `bloquesAbiertosPorDefecto`, `estadoMenu`, `leerPlegado`. Sidebar con plegado y `localStorage` (§5.3), accesibilidad (§5.4) y enlace a la migración en la Mesa › Láminas. Ajuste de `tests/nav.test.ts`, `tests/agrupadores.pantalla.estatico.test.ts`, `tests/auth.roles.gerente.test.ts` y de las que cuentan entradas | R-10, R-11, R-12 y la parte de menú de R-18 | — |
 | **T2** | A | `frontend` | Arreglo 12 fuera de las tres pantallas: Por cerrar «Mis embarques · Todos», Responsables «Mis combinaciones» primero y los siete «Limpiar filtros» → «Quitar filtros» con sus comentarios. Prueba estática del arreglo 11 | R-13 (Huecos, Embarques, Viajes, Por cerrar, Responsables) y R-14 | — |
-| **T3** | A | `qa` | Puerta del bloque A: los cuatro roles con A, P, G, C1 y C3 contra §5.2 y los pasos 1 a 5 y 12 de AJ; R-10 contra la `0.29.0` | Informe de QA apto | T1, T2 |
+| **T3** | A | `qa` | Puerta del bloque A: los cuatro roles con A, P, G, C1 y C3 contra §5.2 y los pasos 1 a 6 de AJ; R-10 contra la `0.29.0` | Informe de QA apto | T1, T2 |
 | **T4** | B | `backend` | `GET /api/responsables/mias` (`activo = true`, `[]` sin consulta para quien no puede tener GM) con su prueba de guard y su entrada en `tests/api.guards.analizador.ts`. `ids` aditivos (con `null`) en el catálogo de `GET /api/flujo/huecos` (`tipos-api.ts` y servicio). Hook `useMisCombinaciones` con caché por perfil | R-15 y la parte de servidor de R-16 | T3 |
 | **T5** | B | `frontend` | `src/components/compras/filtros-compartidos.ts` completo (§3.3) con sus pruebas puras. `vista-huecos.ts`, `vista-flujo.ts` y `vista-compras.ts` delegan en él (`ParametrosHuecos.mio`, `ParametrosFlujo.mio` de tres estados), sin cambiar todavía ninguna pantalla | R-1 a R-6, R-8 (funciones), R-17 y la parte estática de R-16 | — (se integra tras T3) |
 | **T6** | B | `frontend` | Piezas de `barra-filtros.tsx` (§4.1), con la opción provisional de §3.1.4 | Render de las piezas (chips con «Mis…» primero, etiquetas con `aria-label`, «Quitar filtros» solo si hay algo) | T5 |
@@ -710,3 +712,25 @@ La revisión no encontró nada bloqueante. Se incorporaron sus 8 puntos importan
 - la medida de 768 px;
 - `useSearchParams` del menú tras `replaceState` (el código actual ya depende de él);
 - el caso del gerente, con un perfil `gerente_compras` de prueba, porque hoy no hay ninguno en la base.
+
+## 16. Cambios respecto a la especificación (construcción, 2026-12-09)
+
+Lo construido sigue la ficha salvo en estos puntos, sacados de los commits y de los informes de QA. Ninguno cambia un permiso ni una ruta.
+
+- **Plegado del menú con `useSyncExternalStore`** (`src/components/layout/menu-plegado.ts`) en lugar de un efecto tras montar. La foto del servidor es `null`, así que el primer pintado y la hidratación usan el defecto del rol, como pedía §5.3, y el invariante «nunca se escribe antes de leer» se mantiene. En la puerta T3 se corrigió además la clave de navegación (`navegacionDelMenu`): la pestaña solo cuenta en las curvas; antes, plegar Planificación en la Mesa y pasar a Láminas la volvía a abrir.
+- **`porNombre` es un registro por campo** (`Partial<Record<campo, string>>`) y no una lista, y la lectura suma `alcanceViejo`. Para resolver un nombre contra el catálogo hay que saber si era un género, un mundo o una línea.
+- **Piezas extra en `barra-filtros.tsx`:** `SelectFiltroId` (selector por id con la opción provisional de §3.1.4), `ConteoFiltros` («N compras de M · solo mías») y `AvisosFiltros` (avisos con `Alert tono="info"`). `resolverUrlHuecos` y `resolverUrlFlujo` reciben `ofreceAlcance`: un planner que abre `?alcance=mias` ya no termina con `?mio=1` en la URL.
+- **El Flujo también espera con `mio=1` en la URL**, no solo sin `mio`. Al servidor solo llega `mio=1` si la pantalla ofrece el alcance, y eso no se sabe hasta tener las combinaciones. `necesitaCombinaciones` quedó como dice §3.3; la condición extra vive en el panel del Flujo.
+- **«, de todas» va dentro de la píldora del conteo** del chip «Por aprobar por mí» («7, de todas»). El rótulo completo de §4.2, «Por aprobar por mí (7, de todas)», queda en la ayuda del chip.
+- **Foco y estados vacíos.** El «Quitar filtros» de los estados vacíos de Huecos, Flujo y Registro lleva el foco al primer control de la barra (`BotonQuitarFiltros` con `idBarra`). El vacío del Registro dice «Ninguna compra con esos filtros.» (o «… en el viaje activo.») y ofrece «Quitar filtros» si hay filtros aparte del alcance. En el Flujo, el valor «…» de un selector solo se ve mientras cargan el árbol o las agrupaciones; tras un error se muestra «(sin filas en esta pantalla)».
+- **Compactación para 768 px de alto.** 12 px entre bloques, 8 px entre las filas de la barra y «Más columnas» con el tamaño nuevo **`xs`** del kit (24 px con ratón, el mínimo de WCAG 2.5.8; en táctil sigue en 44). El «?» y el error del viaje activo compacto salen de su celda, así «Más filtros» queda a la altura de los selectores y no salta al abrir el «?». La primera compra queda a 255 px en una pantalla de 1366 × 768 (tercio: 256), sin filtros; con `viaje=todos` o con el aviso de llegadas vencidas queda más abajo, aceptado (decisión 423).
+- **Un sexto enlace con `mio=0`:** el enlace a cada compra en Viajes y embarques › Por cerrar (`hrefCompra`) lleva `mio=0` y `viaje=todos`, además de los cinco enlaces de §0, para que la compra abierta esté en la lista.
+- **«Quitar filtros» del Registro** no cierra el detalle, el importador, «Nueva compra» ni el contexto del hueco (decisión 422).
+- **Tamaño del catálogo de Huecos:** el tope de 0,4 MB se mide sin los ids, que se miden aparte (decisión 421).
+- **R-16 estática** con el analizador de TypeScript (decisión 424).
+
+**Pendientes fuera de alcance** (se suman a §12):
+
+- Al pasar por `/login` (sesión vencida o un enlace abierto sin sesión) se pierden los filtros y el `?compra=` del enlace: `next` guarda solo la ruta, no la consulta.
+- Revisar con Javier el tamaño del catálogo de Huecos en el peor caso sintético, que pasa el tope en unos 31 KB (decisión 421).
+- Retirar la compatibilidad de Huecos por nombre y por `alcance=` en la versión siguiente a esta (§3.1.3).

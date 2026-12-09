@@ -2,6 +2,39 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.30.0 · UX 3 — 2026-12-09
+
+**Filtros que viajan en Compras y menú por rol con bloques plegables** (tanda 3 del informe de UX: cambios de fondo 3 y 4 y arreglo rápido 12; ficha `docs/modulos/ux3-filtros-y-menu.md`). Se filtra una vez en Huecos y los filtros acompañan al Flujo y al Registro de compras; el Registro deja de ocupar media pantalla en filtros; el menú se agrupa en bloques que se pliegan y abren lo que cada rol usa. Ninguna ruta ni permiso cambia para nadie. Versión menor porque suma una ruta de solo lectura, `GET /api/responsables/mias`. **Sin migración.** Decisiones 404 a 424 de `DECISIONES.md`. Se construyó con los valores por defecto de la §11 de la ficha: Javier todavía no contestó las 13 preguntas.
+
+**El menú, por rol.** Mismo orden para todos (Inicio, Compras, Planificación, Maestros, Administración). Planificación va bajo un solo título con los subtítulos «Decidir», «Proyección» y «Datos»; Maestros se parte en «Consulta» (Árbol, Responsables, Precios objetivo) y «Configuración». Un bloque plegado muestra cuántas entradas tiene. La primera vez abre:
+- **Admin:** Compras y Planificación; Maestros y Administración plegadas. «Migración del prototipo (una vez)» sale del menú y se abre desde Mesa de decisión anual › Láminas (solo el admin); la URL sigue funcionando.
+- **Planner:** Planificación; Compras y Maestros plegadas.
+- **Gerente de compras:** Compras; Planificación, Maestros y Administración plegadas.
+- **Comprador:** Compras; Maestros plegado, sin subtítulo.
+
+Después, cada bloque queda como la persona lo dejó (en este navegador, por usuario), y el bloque de la pantalla en que se está siempre se abre.
+
+**Compras: los filtros viajan.**
+- Huecos, Flujo y Registro usan los mismos filtros (alcance, género, mundo, línea y, entre Huecos y Flujo, agrupación y señal) y la misma barra, con «Mis…» primero.
+- **Comprador y gerente con GM asignados** abren las tres pantallas en «Mis…»: Huecos como antes, el Flujo en «Mis líneas» (nuevo) y el Registro en **«Mis compras»** (nuevo: compras con alguna línea en sus género-mundo). Admin, planner y quien no tiene GM no ven esos chips y ven todo, como siempre.
+- Los filtros pasan por «Flujo mensual» de Huecos, el botón nuevo «Huecos» del Flujo, «Ver flujo» de cada tarjeta, «Volver al hueco» y las entradas del menú entre las tres pantallas. La entrada de la pantalla en que se está abre limpia.
+- Si Huecos mide otros meses que los de Parámetros, «Falta» y «Exceso» no pasan al Flujo, y un aviso junto a «Flujo mensual» lo explica.
+- Un filtro que no tiene filas en la pantalla de destino no se borra: la lista sale vacía y el selector lo muestra «(sin filas en esta pantalla)».
+- Los enlaces guardados de Huecos con el género por nombre siguen sirviendo y la URL pasa a la forma nueva.
+- «Quitar filtros» ya no suelta «Mis…» en Huecos ni «todos los viajes» en el Registro. En Viajes y embarques funciona como antes.
+
+**Registro de compras compacto.** A la vista: alcance, chips de etapa, Buscar, Proveedor y Viaje activo (con un «?» que explica qué es). El resto va en «Más filtros (n)», y lo aplicado se ve como etiquetas «×» encima de la tabla. El conteo dice «N compras de M · solo mías» con «Mis compras». «Por aprobar por mí» cuenta siempre sobre todas, con «de todas» en su conteo cuando está «Mis compras», para cuadrar con Inicio. Al cerrar una compra abierta desde un enlace que no es de tus género-mundo, la lista pasa a «Todas». En una laptop de 768 px de alto la primera compra aparece en el primer tercio.
+
+**Mismo orden y mismo texto en el resto.** Por cerrar dice «Mis embarques · Todos»; Responsables pone «Mis combinaciones» primero. Aprobación de dirección, Mesa, Seguimiento y Revisión de estacionalidad por línea dicen «Quitar filtros» en vez de «Limpiar filtros».
+
+**Seguridad.** Los filtros de la URL nunca dan permisos: el servidor filtra por rol como antes, y una prueba estática comprueba que ningún guard ni botón de escritura depende de ellos. La ruta nueva exige sesión y devuelve solo las combinaciones activas de quien llama, sin aceptar otro perfil. Auditoría de `seguridad` apta.
+
+**Pruebas.** 10 641 en verde y 2 omitidas, en 480 archivos. QA apta en las dos puertas (menú y filtros), con sus arreglos corregidos. El hito es la sección AJ de `docs/pruebas/cowork-checklist.md` (AJ-A menú, AJ-B filtros).
+
+**Pendientes.** Al pasar por el inicio de sesión se pierden los filtros y el `?compra=` del enlace. El catálogo de Huecos, en un peor caso inventado de 800 líneas, pasaría el tope de tamaño en unos 31 KB; con el tamaño real cabe (decisión 421, a revisar con Javier). La lectura de enlaces viejos por nombre se retira en la versión siguiente.
+
+**Despliegue.** Sin migración ni variables nuevas: solo publicar.
+
 ## 0.29.0 · M7 q — 2026-12-08
 
 **Abrir el año nuevo de la proyección viva** (E3 de la ficha `docs/modulos/07k-proyeccion-continua.md`, cambio de año). La viva es de dos años (hoy 2026–2027). Cuando se publique enero de 2027, Vector2 ofrece abrir la **2027–2028**: la calcula con enero ya real, le pasa las decisiones de 2027 que Javier tomó en la viva de hoy y, cuando él confirma, la nueva pasa a ser la que leen Compras, Huecos y la Mesa, y la de hoy queda como foto de solo lectura «Cierre 2026–2027». No se estira la viva a un tercer año: se pasa la posta. Versión menor porque suma una ruta, `POST /api/proyeccion/cambio-de-anio`. Migración **`0056`**. Decisiones 392 a 403 de `DECISIONES.md`.
