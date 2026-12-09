@@ -25,7 +25,7 @@ export type Columna<T> = {
   /**
    * Columna fija a la izquierda al desplazar en horizontal (va primera en `columnas`). Lleva fondo opaco y una línea a la derecha para que
    * lo que pasa por debajo no asome; el resaltado de fila de `claseFila` no la pinta. Con `encabezadoFijo`, su contenido mide como máximo
-   * 176 px (`ANCHO_COLUMNA_FIJA_TABLA`) y el contenedor reserva ese ancho al llevar el foco (`scroll-pl-44`).
+   * 176 px (`ANCHO_COLUMNA_FIJA_TABLA`) y el contenedor reserva ese ancho más el `px-3` de la celda al llevar el foco (`scroll-pl-52`, 208 px).
    */
   fija?: boolean;
   /** Unidad de la columna («u», «meses», «filas»…): va en un segundo renglón gris bajo el título, sin mayúsculas. */

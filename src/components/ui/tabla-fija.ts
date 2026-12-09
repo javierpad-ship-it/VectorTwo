@@ -17,7 +17,7 @@
  * - Con `border-collapse` (el de Tailwind) un borde no viaja con la celda fija: las líneas van como sombra interior.
  * - **Foco no tapado (WCAG 2.4.11):** cada contenedor fijo suma `scroll-padding` arriba y abajo (alto del encabezado y del pie, con `md:`)
  *   y a la izquierda (ancho de la columna fija, sin `md:`). Los valores dependen de cada tabla y se escriben enteros donde se usan
- *   (`md:scroll-pt-12`, `md:scroll-pb-12`, `scroll-pl-44`…).
+ *   (`md:scroll-pt-12`, `md:scroll-pb-12`, `scroll-pl-52`…).
  * - Encabezado y pie fijos **solo desde 768 px** (`md:`): en el celular, un desplazamiento dentro de otro atrapa el dedo. La columna fija
  *   queda fija a cualquier ancho.
  */
@@ -75,8 +75,8 @@ export const LINEA_IZQUIERDA_Y_BAJO = "shadow-[inset_1px_0_0_var(--color-borde),
  */
 export const ANCHO_COLUMNA_FIJA_TABLA = "max-w-44";
 
-/** `scroll-padding` izquierdo del contenedor de `DataTable` con columna fija: el ancho de `ANCHO_COLUMNA_FIJA_TABLA`. Sin `md:`. */
-export const SCROLL_COLUMNA_FIJA_TABLA = "scroll-pl-44";
+/** `scroll-padding` izquierdo del contenedor de `DataTable` con columna fija: 208 px, que cubre los 176 px de `ANCHO_COLUMNA_FIJA_TABLA` más el `px-3` de la celda (200 px). Sin `md:`. */
+export const SCROLL_COLUMNA_FIJA_TABLA = "scroll-pl-52";
 
 /** Props del contenedor fijo: región con nombre que recibe el foco (para desplazarla con el teclado, WCAG 2.1.1). */
 export type PropsContenedorFijo = { role: "region"; "aria-label": string; tabIndex: 0 };

@@ -97,7 +97,7 @@ describe("tabla-fija.ts: constantes del kit", () => {
     expect(LINEA_IZQUIERDA).toBe("shadow-[inset_1px_0_0_var(--color-borde)]");
     expect(LINEA_IZQUIERDA_Y_BAJO).toBe("shadow-[inset_1px_0_0_var(--color-borde),inset_0_-1px_0_var(--color-borde)]");
     expect(ANCHO_COLUMNA_FIJA_TABLA).toBe("max-w-44");
-    expect(SCROLL_COLUMNA_FIJA_TABLA).toBe("scroll-pl-44");
+    expect(SCROLL_COLUMNA_FIJA_TABLA).toBe("scroll-pl-52");
   });
 
   it("propsContenedorFijo: región que recibe el foco, con nombre distinto del de la tabla", () => {
@@ -135,7 +135,7 @@ describe("R-5 · DataTable", () => {
     for (const c of ["md:max-h-", "focus-visible:outline-2", "md:scroll-pt-12"]) expect(contenedor, c).toContain(c);
     expect(contenedor).not.toContain("@container");
     expect(contenedor).not.toContain("overflow-x-auto");
-    // Sin columna fija ni pie: sin `scroll-pl-44` ni `scroll-pb`.
+    // Sin columna fija ni pie: sin `scroll-pl-52` ni `scroll-pb`.
     expect(contenedor).not.toContain(SCROLL_COLUMNA_FIJA_TABLA);
     expect(contenedor).not.toContain("scroll-pb");
     expect(claseDe(h, /<thead class="([^"]*)"/)).toContain("md:sticky md:top-0");
@@ -148,7 +148,7 @@ describe("R-5 · DataTable", () => {
     expect(sombrasPorCelda(h)).toEqual([]);
   });
 
-  it("con una columna fija: scroll-pl-44, esquina del encabezado (no la línea suelta) y el contenido en un div de max-w-44 en encabezado, cuerpo y pie", () => {
+  it("con una columna fija: scroll-pl-52, esquina del encabezado (no la línea suelta) y el contenido en un div de max-w-44 en encabezado, cuerpo y pie", () => {
     const h = tabla({ ...base, columnas: columnas({ fija: true, pie: true }), encabezadoFijo: true, etiqueta: "Compras" });
     expect(claseDe(h, /^<div[^>]*class="([^"]*)"/)).toContain(SCROLL_COLUMNA_FIJA_TABLA);
     const thFija = claseDe(h, /<th scope="col"[^>]*class="([^"]*)"[^>]*><div class="max-w-44">/);
