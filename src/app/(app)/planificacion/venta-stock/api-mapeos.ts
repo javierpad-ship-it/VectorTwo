@@ -1,3 +1,4 @@
+import { notificarEscritura } from "@/lib/api-client";
 import { ErrorApiVentas } from "@/lib/ventas/cliente-api";
 import type {
   CrearMapeosPeticion,
@@ -38,6 +39,8 @@ export async function llamar<T>(metodo: "GET" | "POST" | "PATCH" | "DELETE", url
   if (!res.ok) {
     throw new ErrorApiVentas(typeof cuerpo.error === "string" ? cuerpo.error : `Error ${res.status}`, res.status, cuerpo);
   }
+  // Una escritura correcta avisa a la caché de catálogos (ficha UX 6 §3.3.1); los mapeos no tocan ninguno, pero la tabla lo decide.
+  if (metodo !== "GET") notificarEscritura(metodo, url);
   return cuerpo.data as T;
 }
 

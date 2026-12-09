@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { vaciarCatalogos } from "@/lib/catalogos/instancia";
 import { Button } from "@/components/ui/button";
 
 export function BotonSalir({
@@ -17,6 +18,8 @@ export function BotonSalir({
 
   async function salir() {
     setSaliendo(true);
+    // La caché de catálogos vive en la memoria de la pestaña y salir no recarga: se vacía antes de cerrar la sesión (ficha UX 6, §3.3.2).
+    vaciarCatalogos();
     await supabaseBrowser().auth.signOut();
     router.replace("/login");
     router.refresh();
