@@ -320,6 +320,96 @@ describe("R-12: render del menú (§5.4)", () => {
   });
 });
 
+describe("R-5 (parte del menú, T9): las entradas de Huecos, Flujo y Registro llevan los filtros compartidos validados", () => {
+  const G = "11111111-1111-4111-8111-111111111111";
+  const M = "33333333-3333-4333-8333-333333333333";
+  const L = "55555555-5555-4555-8555-555555555555";
+  const A = "77777777-7777-4777-8777-777777777777";
+  const LLENA = `mio=1&genero=${G}&mundo=${M}&linea=${L}&agrupacion=${A}&estado=falta&solo=falta&meses=12&q=x&orden=saldo&dir=asc&gml=${L}&compra=${A}&viaje=todos&marca=${A}&pestana=conciliacion`;
+  const render = (rol: Rol, pathname: string, busqueda = "") => {
+    nav.pathname = pathname;
+    nav.busqueda = busqueda;
+    return renderToStaticMarkup(createElement(Sidebar, { perfil: perfil(`p-${rol}`, rol), abierto: false, onCerrar: () => {} }));
+  };
+  /** `href` (sin escapar) y `aria-current` de cada enlace del menú, por etiqueta. */
+  const enlaces = (html: string) =>
+    new Map(
+      [...html.matchAll(/<a ([^>]*)>([^<]*)<\/a>/g)].map((m) => [
+        m[2],
+        { href: (m[1].match(/href="([^"]*)"/)?.[1] ?? "").replaceAll("&amp;", "&"), actual: m[1].includes('aria-current="page"') },
+      ])
+    );
+  const COMPARTIDOS_FLUJO = `mio=1&genero=${G}&mundo=${M}&linea=${L}&agrupacion=${A}`;
+  const COMPARTIDOS_REGISTRO = `mio=1&genero=${G}&mundo=${M}&linea=${L}`;
+
+  for (const rol of ROLES) {
+    it(`${rol}: en Huecos, Flujo y Registro llevan los compartidos (agrupación solo entre Huecos y Flujo) y la pantalla actual va limpia`, () => {
+      const huecos = enlaces(render(rol, "/compras", LLENA));
+      expect(huecos.get("Huecos")).toEqual({ href: "/compras", actual: true });
+      expect(huecos.get("Flujo mensual")).toEqual({ href: `/compras/flujo?${COMPARTIDOS_FLUJO}`, actual: false });
+      expect(huecos.get("Registro de compras")).toEqual({ href: `/compras/registro?${COMPARTIDOS_REGISTRO}`, actual: false });
+
+      const flujo = enlaces(render(rol, "/compras/flujo", LLENA));
+      expect(flujo.get("Flujo mensual")).toEqual({ href: "/compras/flujo", actual: true });
+      expect(flujo.get("Huecos")).toEqual({ href: `/compras?${COMPARTIDOS_FLUJO}`, actual: false });
+      expect(flujo.get("Registro de compras")?.href).toBe(`/compras/registro?${COMPARTIDOS_REGISTRO}`);
+
+      const registro = enlaces(render(rol, "/compras/registro", LLENA));
+      expect(registro.get("Registro de compras")).toEqual({ href: "/compras/registro", actual: true });
+      expect(registro.get("Huecos")?.href).toBe(`/compras?${COMPARTIDOS_REGISTRO}`);
+      expect(registro.get("Flujo mensual")?.href).toBe(`/compras/flujo?${COMPARTIDOS_REGISTRO}`);
+
+      // El resto de entradas no cambia, y nunca viaja la señal ni nada propio.
+      for (const mapa of [huecos, flujo, registro]) {
+        for (const [etiqueta, { href }] of mapa) {
+          const consulta = new URLSearchParams(href.split("?")[1] ?? "");
+          for (const k of consulta.keys()) expect(["mio", "genero", "mundo", "linea", "agrupacion", "pestana"], `${etiqueta}: ${k}`).toContain(k);
+          if (!["Huecos", "Flujo mensual", "Registro de compras"].includes(etiqueta)) {
+            const l = NAV_SECTIONS.flatMap((x) => x.links).find((x) => x.label === etiqueta)!;
+            expect(href, etiqueta).toBe(l.pestana ? `${l.href}?pestana=${l.pestana}` : l.href);
+          }
+        }
+      }
+    });
+  }
+
+  it("con valores no validados en la URL (id que no es UUID, mio=2, texto con & o /) no copia nada", () => {
+    const sucia = `genero=hombre&mundo=${encodeURIComponent("a&b/c")}&linea=${encodeURIComponent(`${L}/x`)}&agrupacion=${A.slice(0, 30)}&mio=2`;
+    for (const desde of ["/compras", "/compras/flujo", "/compras/registro"]) {
+      const h = render("comprador", desde, sucia);
+      const e = enlaces(h);
+      expect(e.get("Huecos")?.href, desde).toBe("/compras");
+      expect(e.get("Flujo mensual")?.href, desde).toBe("/compras/flujo");
+      expect(e.get("Registro de compras")?.href, desde).toBe("/compras/registro");
+      expect(h, desde).not.toContain("hombre");
+      expect(h, desde).not.toMatch(/a%26b|a&amp;b/);
+    }
+    // Copia lo válido y suelta lo inválido, campo a campo.
+    const mixta = enlaces(render("comprador", "/compras", `genero=${G}&mundo=no-es-uuid&mio=2`));
+    expect(mixta.get("Flujo mensual")?.href).toBe(`/compras/flujo?genero=${G}`);
+  });
+
+  it("fuera de las tres pantallas los enlaces son los de siempre, aunque la URL traiga filtros", () => {
+    for (const desde of ["/", "/compras/embarques", "/compras/proveedores", "/maestros/arbol", "/compras/flujo/otra"]) {
+      const e = enlaces(render("admin", desde, LLENA));
+      expect(e.get("Huecos")?.href, desde).toBe("/compras");
+      expect(e.get("Flujo mensual")?.href, desde).toBe("/compras/flujo");
+      expect(e.get("Registro de compras")?.href, desde).toBe("/compras/registro");
+    }
+  });
+
+  it("aria-current y el bloque abierto no cambian con o sin filtros", () => {
+    for (const desde of ["/compras", "/compras/flujo", "/compras/registro"]) {
+      const limpio = render("comprador", desde);
+      const conFiltros = render("comprador", desde, LLENA);
+      const actuales = (h: string) => [...enlaces(h)].filter(([, v]) => v.actual).map(([k]) => k);
+      expect(actuales(conFiltros), desde).toEqual(actuales(limpio));
+      expect(actuales(conFiltros), desde).toHaveLength(1);
+      expect(botonDe(conFiltros, "compras"), desde).toContain('aria-expanded="true"');
+    }
+  });
+});
+
 describe("§5.3: la pestaña solo cuenta como navegación del menú en curvas (arreglo de QA del bloque A)", () => {
   it("navegacionDelMenu: en la Mesa y en el Flujo la pestaña no cambia la clave; en curvas sí, también el `gm`", () => {
     expect(navegacionDelMenu("/planificacion/mesa", "laminas")).toBe(navegacionDelMenu("/planificacion/mesa", null));
