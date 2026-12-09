@@ -359,7 +359,8 @@ describe("R-6 · totales puros", () => {
     expect(claseDe(pie, /<th scope="row" class="([^"]*)"/)).toContain(CLASE_ESQUINA_PIE);
     expect(pie).toContain('<div class="max-w-44">');
     expect(claseDe(h, /<tfoot class="([^"]*)"/)).toContain("md:sticky md:bottom-0");
-    expect(claseDe(h, /^<div[^>]*class="([^"]*)"/)).toContain("md:scroll-pb-12");
+    // UX 5 · T8 (§3.9): la tabla va dentro de `hidden md:block`; el contenedor fijo es la región que desplaza.
+    expect(claseDe(h, /<div class="([^"]*)" role="region"/)).toContain("md:scroll-pb-12");
     expect(sombrasPorCelda(h)).toEqual([]);
 
     // Sin borradores, canceladas ni compras sin costo: ninguna nota.

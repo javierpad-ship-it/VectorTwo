@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { compraApiC12, comprasApiEjemplo } from "./compras.fixture";
 import { BarraFiltrosCompras } from "../src/components/compras/barra-filtros-compras";
 import { ListaCompras } from "../src/components/compras/lista-compras";
+import { vistaTabla } from "./registro.soporte";
 import {
   alternarMasColumnas,
   CLAVES_ORDEN_COMPRAS,
@@ -140,14 +141,15 @@ describe("Compras: orden por columna", () => {
   });
 
   it("todas las claves de orden son columnas ordenables de la lista", () => {
-    const h = html(createElement(ListaCompras, { compras: comprasApiEjemplo(), enlace: () => "#", orden: null, onOrdenar: noop, masColumnas: true }));
+    // UX 5 · T8: la tabla y las tarjetas van las dos en el HTML; se cuenta dentro de la tabla.
+    const h = vistaTabla(html(createElement(ListaCompras, { compras: comprasApiEjemplo(), enlace: () => "#", orden: null, onOrdenar: noop, masColumnas: true })));
     const botones = h.match(/title="Ordenar por [^"]+"/g) ?? [];
     expect(botones).toHaveLength(CLAVES_ORDEN_COMPRAS.length);
     for (const t of ["compra", "fecha", "proveedor", "viaje", "origen", "líneas", "unidades", "costo", "entregas", "recibidas", "estado", "último cambio"]) expect(h, t).toMatch(new RegExp(`title="Ordenar por ${t}"`, "i"));
   });
 
   it("la columna ordenada lleva aria-sort y su flecha", () => {
-    const h = html(createElement(ListaCompras, { compras: comprasApiEjemplo(), enlace: () => "#", orden: desc("costo"), onOrdenar: noop }));
+    const h = vistaTabla(html(createElement(ListaCompras, { compras: comprasApiEjemplo(), enlace: () => "#", orden: desc("costo"), onOrdenar: noop })));
     expect(h).toMatch(/aria-sort="descending"[^>]*>(?:(?!<\/th>)[\s\S])*Costo/);
     expect(h).toContain("▼");
   });
@@ -272,10 +274,11 @@ describe("Compras: tabla más compacta", () => {
   });
 
   it("«Creada por» y «Último cambio» van ocultas por defecto, juntas en una columna, y se muestran con «Más columnas»", () => {
+    // UX 5 · T8: cada vista por separado (la tarjeta también muestra «Creada por» con «Más columnas»).
     const corta = html(createElement(ListaCompras, { compras: comprasApiEjemplo(), enlace: () => "#" }));
     expect(corta).not.toContain("Último cambio");
     expect(corta).not.toContain("Creada por");
-    const larga = html(createElement(ListaCompras, { compras: comprasApiEjemplo(), enlace: () => "#", masColumnas: true }));
+    const larga = vistaTabla(html(createElement(ListaCompras, { compras: comprasApiEjemplo(), enlace: () => "#", masColumnas: true })));
     expect(larga).toContain("Último cambio");
     expect(larga).toContain("Creada por");
     expect(larga).not.toContain(">Creada por</th>");

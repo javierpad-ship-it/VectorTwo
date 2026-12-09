@@ -8,6 +8,7 @@ import { formatoDeColumnaLineaDeTiempo, lineaDeTiempoConFechasDeExcel, serieDeFe
 import { CAMPOS_COMPRAS, plantillaCompras, ReporteImportacionCompras, ReporteOcCompras } from "../src/components/compras/importar-compras";
 import { LineaDeTiempoCompra } from "../src/components/compras/linea-tiempo-compra";
 import { ListaCompras } from "../src/components/compras/lista-compras";
+import { vistaTabla, vistaTarjetas } from "./registro.soporte";
 import { detectarMapeo } from "../src/components/importador/mapeo";
 import {
   consultaCompras,
@@ -254,9 +255,14 @@ describe("lista de Compras: OC, próximo hito y filtro «Con hitos vencidos»", 
   const sinOc = (): CompraApi => ({ ...compraApiC12(), id: "otra", numero: "C-000013", numero_oc: null, proximo_hito: null });
 
   it("la OC va bajo el código X (y nada si no tiene) y el próximo hito con su estado en texto", () => {
-    const h = html(createElement(ListaCompras, { compras: [conHito(), sinOc()], enlace: () => "/x", hoy: "2026-11-06" }));
+    const todo = html(createElement(ListaCompras, { compras: [conHito(), sinOc()], enlace: () => "/x", hoy: "2026-11-06" }));
+    // UX 5 · T8: la tabla y las tarjetas van las dos en el HTML; cada vista muestra la OC una vez y el hito con su estado.
+    const h = vistaTabla(todo);
     for (const t of ["Próximo hito", "C-000012", "OC 4500012345", "Arribo", "01-nov", "Vencido (hace 5 días)", "+1 tramo", "Embarque 261102", "Sin hitos pendientes"]) expect(h, t).toContain(t);
-    expect(h.match(/OC sin registrar/g)).toBeNull();
+    const tarjetas = vistaTarjetas(todo);
+    for (const t of ["C-000012", "Arribo", "01-nov", "Vencido (hace 5 días)", "+1 tramo", "Embarque 261102", "Sin hitos pendientes"]) expect(tarjetas, t).toContain(t);
+    for (const v of [h, tarjetas]) expect(v.match(/OC 4500012345/g)).toHaveLength(1);
+    expect(todo.match(/OC sin registrar/g)).toBeNull();
   });
 
   it("una compra cancelada no tiene próximo hito: «—»", () => {

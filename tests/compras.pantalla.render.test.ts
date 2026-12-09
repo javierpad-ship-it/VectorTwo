@@ -15,6 +15,7 @@ import { textoErrorImportar } from "../src/components/compras/use-importar-compr
 import { ErrorApi } from "../src/lib/api-client";
 import { PARAMETROS_COMPRAS_VACIOS } from "../src/components/compras/vista-compras";
 import { ListaCompras } from "../src/components/compras/lista-compras";
+import { vistaTabla } from "./registro.soporte";
 import { ListaFilas } from "../src/components/compras/lista-filas";
 import { PestanaConciliacion } from "../src/components/compras/pestana-conciliacion";
 import { MedidorImi, SelloSenal } from "../src/components/compras/senal";
@@ -297,7 +298,8 @@ describe("Conciliación (caso 9b), de solo lectura desde 08e", () => {
 
 describe("Compras: lista y detalle", () => {
   it("la lista trae las columnas de la ficha, el estado (con saldo cancelado) y el aviso de entregas por confirmar", () => {
-    const h = html(createElement(ListaCompras, { compras: comprasApiEjemplo(), enlace: (c) => `/compras/registro?compra=${c.id}`, masColumnas: true }));
+    // UX 5 · T8: la tabla y las tarjetas van las dos en el HTML; se mira la tabla (las columnas de la ficha).
+    const h = vistaTabla(html(createElement(ListaCompras, { compras: comprasApiEjemplo(), enlace: (c) => `/compras/registro?compra=${c.id}`, masColumnas: true })));
     for (const t of ["Compra", "Fecha", "Proveedor", "Origen", "Líneas", "Unidades", "Costo", "Entregas", "Recibidas", "Estado", "Creada por", "Último cambio", "Avisos", "C-000012", "Proveedor Norte", "Feria Sur", "Carga inicial", "Cancelada", "Recibida · saldo cancelado (200 u)", "500 u por confirmar", "S/ 19,000.00"]) expect(h, t).toContain(t);
     expect(html(createElement(ListaCompras, { compras: [], enlace: () => "" }))).toContain("Ninguna compra con esos filtros.");
   });

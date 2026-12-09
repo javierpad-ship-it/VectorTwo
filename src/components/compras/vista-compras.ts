@@ -296,6 +296,23 @@ export function siguienteOrdenCompras(actual: OrdenCompras | null, clave: ClaveO
   return { clave, dir: "asc" };
 }
 
+/** Una opción del selector «Ordenar por» de las tarjetas del Registro en el celular (UX 5 §3.9). */
+export type OpcionOrdenCompras = { clave: ClaveOrdenCompras; titulo: string };
+
+/**
+ * UX 5 (§3.9): las opciones de «Ordenar por» en el celular, sacadas de **las mismas definiciones de columna** que pinta la tabla (ya filtradas
+ * por «Más columnas»): las ordenables, en el orden de la tabla. Solo las que son clave de orden válida, así el selector y los encabezados no
+ * se pueden desalinear.
+ */
+export function opcionesOrden(columnas: readonly { clave: string; titulo: string; ordenable?: boolean }[]): OpcionOrdenCompras[] {
+  return columnas
+    .filter((c) => c.ordenable && (CLAVES_ORDEN_COMPRAS as readonly string[]).includes(c.clave))
+    .map((c) => ({ clave: c.clave as ClaveOrdenCompras, titulo: c.titulo }));
+}
+
+/** Texto del botón que invierte el orden en el celular: el sentido vigente («▲ Ascendente» / «▼ Descendente»); sin orden, «▲ Ascendente». */
+export const textoSentidoOrden = (orden: OrdenCompras | null): string => (orden?.dir === "desc" ? "▼ Descendente" : "▲ Ascendente");
+
 /** ¿Se muestran las columnas ocultas? Sí si se pidieron o si la lista está ordenada por una de ellas (para que se vea por qué ese orden). */
 export const mostrarMasColumnas = (p: Pick<ParametrosCompras, "masColumnas" | "orden">): boolean =>
   p.masColumnas || (p.orden !== null && COLUMNAS_OCULTAS_COMPRAS.includes(p.orden.clave));
@@ -474,6 +491,16 @@ export function textoCostoTotales(t: Pick<TotalesCompras, "costo" | "sinCosto">)
   const partes = t.costo.map((c) => dinero(c.moneda, c.costo));
   if (t.sinCosto > 0) partes.push(`${unidades(t.sinCosto)} sin costo`);
   return partes.length > 0 ? partes.join(" · ") : "—";
+}
+
+/**
+ * UX 5 (§3.9): la línea de totales encima de las tarjetas del Registro en el celular, con los mismos textos que el pie de la tabla:
+ * «Total · 71 compras · 12 400 u · 3 100 recibidas · S/ 4 500,00 · US$ 12 300,00 · 2 sin costo». El costo se omite si no hay nada que decir
+ * («—»). Las notas («de ellas 5 en borrador», «sin 3 canceladas») van aparte, con `notasTotalesCompras`.
+ */
+export function textoTotalesTarjetas(t: TotalesCompras): string {
+  const costo = textoCostoTotales(t);
+  return [textoTotalCompras(t), `${unidades(t.unidades)} u`, `${unidades(t.recibidas)} recibidas`, ...(costo === "—" ? [] : [costo])].join(" · ");
 }
 
 export function textoEntregas(c: Pick<CompraApi, "llegadas">): string {
