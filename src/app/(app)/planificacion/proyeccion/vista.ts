@@ -2001,6 +2001,22 @@ export function textoDeltaDeshacer(delta: ResumenDeshacerApi["delta_por_anio"]):
 /** La frase con cero restaurables (§12.5.3, paso 4); el botón queda deshabilitado. */
 export const TEXTO_NADA_QUE_DESHACER = "Nada que deshacer: todo cambió después.";
 
+/**
+ * QA E2b N2: el aviso cuando, al confirmar, llega `nada_que_deshacer` y el modal vuelve a simular solo. El mensaje del servidor es el mismo que el
+ * cuerpo (`TEXTO_NADA_QUE_DESHACER`) y saldría dos veces: en su lugar se dice que la proyección cambió.
+ */
+export function textoCambioMientrasMirabas(esRehacer: boolean): string {
+  return `La proyección cambió mientras mirabas: esto es lo que se puede ${esRehacer ? "rehacer" : "deshacer"} ahora.`;
+}
+
+/**
+ * El aviso al volver a simular sola tras un error al confirmar (`vista_previa_vieja`, `datos_cambiaron`, `nada_que_deshacer`): el mensaje del
+ * servidor, salvo que repita la frase de «nada que deshacer» (QA E2b N2).
+ */
+export function avisoTrasResimularDeshacer(codigo: string | null, mensaje: string, esRehacer: boolean): string {
+  return codigo === "nada_que_deshacer" || mensaje.trim() === TEXTO_NADA_QUE_DESHACER ? textoCambioMientrasMirabas(esRehacer) : mensaje;
+}
+
 /** Seguridad H3: la vista previa de un cambio que pasa de los topes de la función (`demasiado_grande`). */
 export const TEXTO_DEMASIADO_GRANDE = "Este cambio es demasiado grande para deshacerlo de una vez. Corrige las cifras a mano o pide ayuda a soporte.";
 

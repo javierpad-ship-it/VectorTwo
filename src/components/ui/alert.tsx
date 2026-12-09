@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 export type TonoAlert = "alerta" | "aviso" | "exito" | "info" | "neutro";
 
@@ -16,6 +16,8 @@ export function Alert({
   onCerrar,
   onReintentar,
   reintentando = false,
+  ref,
+  tabIndex,
 }: {
   /** `aviso`: advertencia que no es un error ni un rechazo (ámbar: tokens `aviso` y `aviso-suave`, texto en tinta); `alerta`: error o rechazo. */
   tono?: TonoAlert;
@@ -25,6 +27,10 @@ export function Alert({
   onReintentar?: () => void;
   /** Deshabilita «Reintentar» mientras se vuelve a pedir. */
   reintentando?: boolean;
+  /** Para enfocarlo por código (p. ej. tras un error al enviar, para que el foco no caiga en `<body>`); va con `tabIndex={-1}`. */
+  ref?: Ref<HTMLDivElement>;
+  /** `-1`: enfocable por código, fuera del orden del tabulador. */
+  tabIndex?: number;
 }) {
   const estilos = {
     alerta: "border-alerta/30 bg-alerta-suave text-alerta",
@@ -35,7 +41,12 @@ export function Alert({
   }[tono];
 
   return (
-    <div role={rolAlert(tono)} className={`flex items-start justify-between gap-3 rounded-md border px-3 py-2 text-sm ${estilos}`}>
+    <div
+      ref={ref}
+      tabIndex={tabIndex}
+      role={rolAlert(tono)}
+      className={`flex items-start justify-between gap-3 rounded-md border px-3 py-2 text-sm ${estilos}${tabIndex !== undefined ? " outline-none" : ""}`}
+    >
       <span>{children}</span>
       {(onReintentar || onCerrar) && (
         <span className="flex shrink-0 items-center gap-2">

@@ -14,6 +14,7 @@ import { etiquetaTipoEvento, momentoCorto } from "@/lib/proyeccion/viva-vista";
 import type { ErrorAccion } from "./use-proyeccion";
 import {
   accionErrorDeshacer,
+  avisoTrasResimularDeshacer,
   cuerpoDeshacer,
   decisionesQueSeRestauran,
   enlaceLoteDeError,
@@ -130,8 +131,10 @@ export function DeshacerModal({
       const r = accionErrorDeshacer(err.codigo, true);
       if (r.auto) {
         // La vista previa ya no es la de ahora: se vuelve a simular y se explica; Javier confirma otra vez lo que ve (sin reintento automático).
-        setEstado((s) => ({ ...s, enviando: false, simulando: true, error: null, aviso: err.mensaje }));
-        void pedirSimulacion(err.mensaje);
+        // Con `nada_que_deshacer` el mensaje del servidor es el del cuerpo: el aviso dice otra cosa para no repetirlo (QA E2b N2).
+        const aviso = avisoTrasResimularDeshacer(err.codigo, err.mensaje, sim.es_rehacer);
+        setEstado((s) => ({ ...s, enviando: false, simulando: true, error: null, aviso }));
+        void pedirSimulacion(aviso);
       } else {
         setEstado((s) => ({ ...s, enviando: false, error: { de: "confirmar", e: err } }));
         if (r.refrescar) await onCambio();
@@ -198,6 +201,31 @@ export function VistaDeshacerModal({
   useEffect(() => {
     if (hayResultado) avisoListo.current?.focus();
   }, [hayResultado]);
+  // QA E2b N1: un error al confirmar quita «Deshaciendo…» (que tenía el foco): el foco pasa a la alerta del error.
+  const alertaError = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error?.de === "confirmar") alertaError.current?.focus();
+  }, [error]);
+  // QA E2b N1: al volver a simular (sola tras `vista_previa_vieja`/`datos_cambiaron`/`nada_que_deshacer`, o con «Volver a simular») el elemento con
+  // el foco desaparece: mientras simula, el foco va a «Mirando qué se puede…»; al llegar la nueva vista previa, al aviso de por qué se volvió a
+  // simular, o a la alerta del error, o al contenido. La simulación de la apertura no mueve el foco (lo pone el Modal).
+  const avisoSimulando = useRef<HTMLParagraphElement>(null);
+  const avisoResimulo = useRef<HTMLDivElement>(null);
+  const contenido = useRef<HTMLDivElement>(null);
+  const simulabaAntes = useRef(simulando);
+  const tomarFocoAlSimular = useRef(false);
+  useEffect(() => {
+    if (simulando === simulabaAntes.current) return;
+    simulabaAntes.current = simulando;
+    if (simulando) {
+      tomarFocoAlSimular.current = true;
+      avisoSimulando.current?.focus();
+      return;
+    }
+    if (!tomarFocoAlSimular.current) return;
+    tomarFocoAlSimular.current = false;
+    (avisoResimulo.current ?? alertaError.current ?? contenido.current)?.focus();
+  }, [simulando]);
 
   if (resultado) {
     return (
@@ -251,9 +279,9 @@ export function VistaDeshacerModal({
         </>
       }
     >
-      <div className="min-w-0 space-y-4">
+      <div ref={contenido} tabIndex={-1} className="min-w-0 space-y-4 outline-none">
         {simulando && (
-          <p role="status" className="py-6 text-center text-sm text-tinta-suave">
+          <p ref={avisoSimulando} tabIndex={-1} role="status" className="py-6 text-center text-sm text-tinta-suave outline-none">
             Mirando qué se puede {verbo.toLowerCase()}…
           </p>
         )}
@@ -265,7 +293,7 @@ export function VistaDeshacerModal({
         )}
 
         {aviso && !simulando && (
-          <Alert tono="aviso">
+          <Alert ref={avisoResimulo} tabIndex={-1} tono="aviso">
             <span className="block">{aviso}</span>
             <Button variante="secundario" tamano="sm" className="mt-2" onClick={onVolverASimular}>
               Volver a simular
@@ -274,7 +302,7 @@ export function VistaDeshacerModal({
         )}
 
         {error && accionError && (
-          <Alert tono={informativo ? "info" : "alerta"}>
+          <Alert ref={alertaError} tabIndex={-1} tono={informativo ? "info" : "alerta"}>
             <span className="block">{error.de === "simular" && !informativo ? `No se pudo ver qué se puede ${verbo.toLowerCase()}: ${error.e.mensaje}` : error.e.mensaje}</span>
             {accionError.accion === "resimular" && (
               <Button variante="secundario" tamano="sm" className="mt-2" onClick={onVolverASimular}>

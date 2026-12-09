@@ -10,6 +10,7 @@ import { HistorialFilaVista } from "../src/app/(app)/planificacion/proyeccion/de
 import { esEnlaceInterno } from "../src/lib/seguridad/enlaces";
 import {
   accionErrorDeshacer,
+  avisoTrasResimularDeshacer,
   botonDeshacerEvento,
   cambiosConDeshacer,
   cuerpoDeshacer,
@@ -24,6 +25,7 @@ import {
   quienCuandoNoRestaurable,
   TEXTO_DEMASIADO_GRANDE,
   TEXTO_NADA_QUE_DESHACER,
+  textoCambioMientrasMirabas,
   textoDeltaDeshacer,
   textoDeshechoPor,
   textoEstadoDeshacer,
@@ -556,5 +558,48 @@ describe("QA E2b y Seguridad: arreglos del modal", () => {
     expect(conLote(`/planificacion/proyeccion?pestana=aprobacion&lote=${LOTE}`)).toContain("Ir a su deshacer");
     // El modal tampoco: sin enlace interno, sin «Ir a su deshacer».
     for (const e of malos) expect(modal(errorConfirmar("usar_deshacer_del_lote", "x", { enlace: e }))).not.toContain("Ir a su deshacer");
+  });
+});
+
+describe("QA E2b, segunda revisión: foco tras un error y aviso sin repetir", () => {
+  const src = () => fuente("src/app/(app)/planificacion/proyeccion/deshacer-modal.tsx");
+  const sinRestaurables = () => simulacion({ restaurables: [], resumen: { registros: 0, tiendas: 0, delta_por_anio: [] } });
+
+  it("N1: la alerta de un error al confirmar es enfocable (tabindex=-1) y el modal la enfoca", () => {
+    for (const c of ["operacion_cruzada", "ya_deshecho", "perfil_no_valido", null]) {
+      expect(modal(errorConfirmar(c, "Mensaje")), String(c)).toMatch(/<div tabindex="-1" role="alert" class="[^"]*outline-none[^"]*">/);
+    }
+    // También la informativa de simular (el foco cae ahí si una nueva simulación falla).
+    expect(modal({ error: { de: "simular", e: { mensaje: "m", codigo: "nada_que_deshacer" } } })).toMatch(/<div tabindex="-1" role="status"/);
+    expect(src()).toContain('if (error?.de === "confirmar") alertaError.current?.focus();');
+    expect(src()).toContain("<Alert ref={alertaError} tabIndex={-1}");
+  });
+
+  it("N1: al volver a simular sola, el foco pasa por «Mirando qué se puede…» y luego al aviso (o al error, o al contenido)", () => {
+    expect(modal({ simulando: true })).toMatch(/<p tabindex="-1" role="status"[^>]*>Mirando qué se puede deshacer…/);
+    const aviso = textoCambioMientrasMirabas(false);
+    expect(modal({ sim: simulacion(), aviso })).toMatch(new RegExp(`<div tabindex="-1" role="status"[^>]*><span><span class="block">${aviso}`));
+    expect(modal({ sim: simulacion() })).toMatch(/<div tabindex="-1" class="min-w-0 space-y-4 outline-none">/);
+    const s = src();
+    expect(s).toContain("avisoSimulando.current?.focus();");
+    expect(s).toContain("(avisoResimulo.current ?? alertaError.current ?? contenido.current)?.focus();");
+    expect(s).toContain("<Alert ref={avisoResimulo} tabIndex={-1} tono=\"aviso\">");
+    // La simulación al abrir no mueve el foco: solo una transición de «no simula» a «simula» lo toma.
+    expect(s).toContain("const simulabaAntes = useRef(simulando);");
+  });
+
+  it("N2: nada_que_deshacer al confirmar → el aviso no repite «Nada que deshacer», que sale una sola vez", () => {
+    expect(avisoTrasResimularDeshacer("nada_que_deshacer", TEXTO_NADA_QUE_DESHACER, false)).toBe("La proyección cambió mientras mirabas: esto es lo que se puede deshacer ahora.");
+    expect(avisoTrasResimularDeshacer("nada_que_deshacer", TEXTO_NADA_QUE_DESHACER, true)).toBe("La proyección cambió mientras mirabas: esto es lo que se puede rehacer ahora.");
+    // El mismo texto con otro código tampoco se repite; los demás mensajes del servidor pasan tal cual.
+    expect(avisoTrasResimularDeshacer("datos_cambiaron", TEXTO_NADA_QUE_DESHACER, false)).toBe(textoCambioMientrasMirabas(false));
+    const vieja = "La vista previa ya no es la de ahora: vuelve a mirarla y confirma.";
+    expect(avisoTrasResimularDeshacer("vista_previa_vieja", vieja, false)).toBe(vieja);
+    expect(avisoTrasResimularDeshacer("datos_cambiaron", "Otra cosa", false)).toBe("Otra cosa");
+    // El modal tras volver a simular sin restaurables: el aviso y la frase del cuerpo, cada una una vez.
+    const s = modal({ sim: sinRestaurables(), aviso: avisoTrasResimularDeshacer("nada_que_deshacer", TEXTO_NADA_QUE_DESHACER, false) });
+    expect(s.split(TEXTO_NADA_QUE_DESHACER)).toHaveLength(2);
+    expect(s.split(textoCambioMientrasMirabas(false))).toHaveLength(2);
+    expect(src()).toContain("const aviso = avisoTrasResimularDeshacer(err.codigo, err.mensaje, sim.es_rehacer);");
   });
 });

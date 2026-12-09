@@ -35,7 +35,7 @@ import { POST as deshacerRuta } from "@/app/api/proyeccion/eventos/[eventoId]/de
 import { construirVenta, AM, N, tiendas as tiendasFixture } from "./proyeccion.fixture";
 import type { ProyeccionApi } from "@/lib/proyeccion/tipos-api";
 import type { ListaEventosApi, ResultadoDeshacerApi, SimulacionDeshacerApi } from "@/lib/proyeccion/tipos-viva";
-import { COLUMNAS_SET_REGISTRO, COLUMNAS_SET_TIENDA } from "@/lib/proyeccion/deshacer-reglas";
+import { COLUMNAS_SET_REGISTRO, COLUMNAS_SET_TIENDA, TOPE_REGISTROS_DESHACER, TOPE_RESUMEN_BYTES } from "@/lib/proyeccion/deshacer-reglas";
 
 /**
  * 07k E2b por las rutas, con la base falsa en memoria: `POST /api/proyeccion/eventos/[eventoId]/deshacer`. La base falsa no tiene triggers: la prueba
@@ -732,5 +732,48 @@ describe("Seguridad H3 por la ruta", () => {
     expect(c.error).toContain("Este cambio es demasiado grande para deshacerlo de una vez");
     expect(errores.mock.calls.filter((x) => String(x[0]).includes("deshacer"))).toHaveLength(0);
     expect(registro(DENIM_REC, 2027).decidido).toBe(5000);
+  });
+
+  it("QA E2b N3: un plan por encima del tope del resumen → la vista previa dice demasiado_grande y confirmar responde 409 sin llamar a la función", async () => {
+    const id = await nuevaViva();
+    // La base falsa solo tiene 5 filas base: se clonan las de DENIM_REC (otra clave cada una) hasta pasar del tope del resumen (~10 000 bytes de
+    // `unidades`, unos 74 registros base), muy por debajo del de registros: así se prueba `excedeTopes` por la ruta sin armar 2 000 registros.
+    const original = filasDe("proyeccion_filas").find((f) => f.clave === DENIM_REC && f.activo) as Fila;
+    const anioOriginal = registro(DENIM_REC, 2027);
+    const CLONES = 90;
+    const sinId = (f: Fila): Fila => Object.fromEntries(Object.entries(f).filter(([k]) => k !== "id"));
+    for (let i = 0; i < CLONES; i++) {
+      const [clon] = sembrar("proyeccion_filas", [{ ...sinId(original), clave: `${DENIM_REC}#${i}` }]);
+      sembrar("proyeccion_fila_anios", [{ ...sinId(anioOriginal), fila_id: clon.id }]);
+    }
+    expect(CLONES * 2).toBeLessThan(TOPE_REGISTROS_DESHACER);
+    // Un solo evento «decision» que fijó a mano todas las clonadas (los cambios, como los dejaría el trigger).
+    const reg = foto("proyeccion_fila_anios");
+    const tot = foto("proyeccion_tiendas");
+    const [ev] = sembrar("proyeccion_eventos", [
+      { proyeccion_id: id, tipo: "decision", usuario_nombre: "Javier", rol: "planner", nota: null, lote_id: null, deshace_evento_id: null, foto_id: null, resumen: {} },
+    ]);
+    const clonadas = new Set(filasDe("proyeccion_filas").filter((f) => String(f.clave).startsWith(`${DENIM_REC}#`)).map((f) => f.id));
+    for (const a of filasDe("proyeccion_fila_anios").filter((x) => clonadas.has(x.fila_id))) {
+      Object.assign(a, { decidido: 1200, origen: "manual", meses: Array.from({ length: 12 }, () => 100), decidido_por_nombre: "Javier", updated_at: instante() });
+    }
+    expect(historial(reg, tot, id, ev.id as string)).toHaveLength(CLONES);
+
+    const sim = await simular(ev.id as string);
+    expect(sim.restaurables).toHaveLength(CLONES);
+    expect(sim.demasiado_grande).toBe(true);
+    const unidades = sim.restaurables.map((u) => ({ forma: u.forma, anio: u.anio, clave: u.clave, tienda_id: u.tienda_id }));
+    expect(Buffer.byteLength(JSON.stringify(unidades), "utf8")).toBeGreaterThan(TOPE_RESUMEN_BYTES);
+
+    const llamadasFuncion = vi.fn(espejoDeshacer);
+    base.rpcViva = llamadasFuncion;
+    const r = await deshacer(ev.id as string, { simular: false, huella: sim.huella });
+    expect(r.status).toBe(409);
+    const c = await leer(r);
+    expect(c.codigo).toBe("demasiado_grande");
+    expect(c.error).toContain("Este cambio es demasiado grande para deshacerlo de una vez");
+    expect(llamadasFuncion).not.toHaveBeenCalled();
+    expect(llamadas).toHaveLength(0);
+    for (const a of filasDe("proyeccion_fila_anios").filter((x) => clonadas.has(x.fila_id))) expect(a).toMatchObject({ decidido: 1200, origen: "manual" });
   });
 });
