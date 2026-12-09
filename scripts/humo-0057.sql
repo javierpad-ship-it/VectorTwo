@@ -9,7 +9,13 @@
 --   * A → B → A rechazado (M2), `updated_at` cambiado sin cambio de decisión («aplicar curva», B1), decisión cambiada, `calculado_at` y
 --     `hasta_periodo` cambiados, una fila G fijada entre el plan y la función (I6), bajo lo vendido al restaurar una cifra y NO al volver a
 --     «sin decidir» (M4), autor de «antes» borrado → firma nula con su nombre (M3), la revisión sube 1, `proyecciones.updated_at` no
---     cambia (R26) y el cambio del deshacer lleva su `evento_id`.
+--     cambia (R26) y el cambio del deshacer lleva su `evento_id`;
+--   * QA H1: `meses_propuestos` y `curva_origen_propuesta` en el `set` (en null las deja en null; un tipo malo es DE001);
+--   * QA H8: los cambios con `activo = false` no cuentan ni como cambio del evento ni como cambio posterior;
+--   * QA H2: una unidad con finales de distinta forma en años distintos de la misma tienda («mover» en 2026, «fila_tienda» o
+--     «reescalar» en 2027) pasa, y el final de 2027 se comprueba;
+--   * Seguridad H3: los topes (2 000 registros, 200 tiendas, 12 KB de resumen) dan DE001 `payload_invalido: demasiado_grande: …` con
+--     DETAIL `demasiado_grande`.
 --
 -- TIEMPO DENTRO DE UNA TRANSACCIÓN: el humo es UNA transacción, así que `now()` (el `created_at` de los cambios y el `updated_at` de
 -- `tg_set_updated_at`) es el mismo en todas las escrituras. Para simular «otra transacción, más tarde» se usan dos recursos explícitos:
@@ -205,6 +211,23 @@ $f$;
 
 create or replace function pg_temp.cod(x jsonb) returns text language sql as $f$ select x ->> 'sqlstate' $f$;
 
+-- `sqlstate|DETAIL` del error de la función (en un subbloque que se revierte); null si no falla.
+create or replace function pg_temp.detalle(p jsonb) returns text language plpgsql as $f$
+declare d text;
+begin
+  begin
+    set local role service_role;
+    perform public.deshacer_evento_proyeccion(p);
+    reset role;
+    return null;
+  exception when others then
+    reset role;
+    get stacked diagnostics d = pg_exception_detail;
+    return sqlstate || '|' || coalesce(d, '');
+  end;
+end
+$f$;
+
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 1. Estructura  [solo lectura]
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -243,7 +266,7 @@ insert into r (caso, ok) values
 -- 2. Fixture (cifras inventadas). V = viva 2026 (hasta 2026-09). Perfiles: admin 57901, planner P 57902, planner Q 57903 (el autor de los
 --    eventos), comprador 57904, planner inactivo 57905, planner X 57906 (se borra después: autor de «antes» borrado).
 --    Filas base B1 a B6 (2026 y 2027); tienda T (57321): T-1 fijada, T-2 y T-3 escaladas, con total; tienda U (57322): U-1 fijada, U-2 y
---    U-3 escaladas, con total. Solo 2026 en las tiendas.
+--    U-3 escaladas, con total. T solo en 2026; U también en 2027 (sin decidir y sin total: el caso de QA H2).
 -- ---------------------------------------------------------------------------------------------------------------------
 insert into generos (codigo, nombre) values ('H57G', 'GENERO H57');
 insert into mundos (codigo, nombre) values ('H57M', 'MUNDO H57');
@@ -296,7 +319,10 @@ select f.id, v.anio, v.bloque, v.sub, v.vend, v.prop, 'avance', v.base, pg_temp.
     ('H57-T-3', 2026, 'nuevas', 'aperturas', 0, 330, null, 350, 'escalada', null, null),
     ('H57-U-1', 2026, 'nuevas', 'aperturas', 0, 190, null, 200, 'manual', 57902, 'Planner P'),
     ('H57-U-2', 2026, 'nuevas', 'aperturas', 0, 290, null, 300, 'escalada', null, null),
-    ('H57-U-3', 2026, 'nuevas', 'aperturas', 0, 480, null, 500, 'escalada', null, null)
+    ('H57-U-3', 2026, 'nuevas', 'aperturas', 0, 480, null, 500, 'escalada', null, null),
+    ('H57-U-1', 2027, 'nuevas', 'aperturas', 0, 210, null, null, null, null, null),
+    ('H57-U-2', 2027, 'nuevas', 'aperturas', 0, 300, null, null, null, null, null),
+    ('H57-U-3', 2027, 'nuevas', 'aperturas', 0, 500, null, null, null, null, null)
   ) as v(clave, anio, bloque, sub, vend, prop, base, dec, ori, por, nom)
     on f.proyeccion_id = pg_temp.id(57401) and f.clave = v.clave;
 
@@ -485,6 +511,58 @@ insert into r (caso, ok) values
     pg_temp.cod(pg_temp.ensayo(null, pg_temp.p_b3(645))) = 'DE007'),
   ('DE009 (I6): el estado final de la tienda no es el del plan (vigente 901 en lugar de 900)',
     pg_temp.cod(pg_temp.ensayo(null, pg_temp.p_t(901))) = 'DE009'),
+  ('Seguridad H3: mas de 2000 registros, mas de 200 tiendas o resumen de mas de 12 KB dan DE001 demasiado_grande (mensaje y DETAIL)',
+    (pg_temp.ensayo(null, jsonb_set(pg_temp.p_b1(), '{registros}',
+       (select jsonb_agg(jsonb_build_object('id', gen_random_uuid(), 'restaura', false, 'esperado', jsonb_build_object('updated_at', now()), 'set', '{}'::jsonb))
+          from generate_series(1, 2001)))) ->> 'msg') like 'payload_invalido: demasiado_grande: %'
+    and pg_temp.detalle(jsonb_set(pg_temp.p_b1(), '{tiendas}',
+       (select jsonb_agg(jsonb_build_object('id', gen_random_uuid(), 'restaura', false, 'esperado', jsonb_build_object('updated_at', now()), 'set', '{}'::jsonb))
+          from generate_series(1, 201)))) = 'DE001|demasiado_grande'
+    and (pg_temp.ensayo(null, jsonb_set(pg_temp.p_b1(), '{evento,resumen,relleno}', to_jsonb(repeat('x', 13000)))) ->> 'msg')
+          like 'payload_invalido: demasiado_grande: %'
+    and pg_temp.detalle(jsonb_set(pg_temp.p_b1(), '{evento,resumen,relleno}', to_jsonb(repeat('x', 13000)))) = 'DE001|demasiado_grande'),
+  ('Seguridad H3: un payload mal armado (no demasiado grande) es DE001 sin demasiado_grande',
+    (pg_temp.ensayo(null, jsonb_set(pg_temp.p_b1(), '{registros,0,set,decidido}', '"mil"')) ->> 'msg') not like '%demasiado_grande%'
+    and pg_temp.detalle(jsonb_set(pg_temp.p_b1(), '{registros,0,set,decidido}', '"mil"')) = 'DE001|'),
+  ('QA H1: meses_propuestos con tipo malo (texto, arreglo de textos, numero) es DE001',
+    pg_temp.cod(pg_temp.ensayo(null, jsonb_set(pg_temp.p_b3(), '{registros,0,set,meses_propuestos}', '"mil"'))) = 'DE001'
+    and pg_temp.cod(pg_temp.ensayo(null, jsonb_set(pg_temp.p_b3(), '{registros,0,set,meses_propuestos}', '["a", "b"]'))) = 'DE001'
+    and pg_temp.cod(pg_temp.ensayo(null, jsonb_set(pg_temp.p_b3(), '{registros,0,set,meses_propuestos}', '5'))) = 'DE001'
+    and (pg_temp.ensayo(null, jsonb_set(pg_temp.p_b3(), '{registros,0,set,meses_propuestos}', '"mil"')) ->> 'msg') like '%tipo incorrecto%'),
+  ('QA H1: meses_propuestos y curva_origen_propuesta en null estan en la lista fija (el plan de B3 con las dos pasa)',
+    (pg_temp.ensayo(null, jsonb_set(jsonb_set(pg_temp.p_b3(), '{registros,0,set,meses_propuestos}', 'null'),
+                                    '{registros,0,set,curva_origen_propuesta}', 'null')) ->> 'ok')::boolean),
+  ('QA H8: un cambio posterior INACTIVO de otro camino no bloquea (ok); el mismo cambio activo da DE006 (cambio despues del evento)',
+    (pg_temp.ensayo(format('insert into public.proyeccion_cambios (proyeccion_id, evento_id, objetivo, fila_anio_id, clave, anio, antes, despues, activo, created_at) values (%L, null, ''registro'', %L, ''H57-B5'', 2026, ''{"decidido": 60, "origen": "manual"}''::jsonb, ''{"decidido": 50, "origen": "manual"}''::jsonb, false, now() + interval ''1 second'')',
+        pg_temp.id(57401), (pg_temp.a('H57-B5', 2026)).id),
+      pg_temp.pl(pg_temp.e('E7'), jsonb_build_array(pg_temp.r('H57-B5', 2026, true, pg_temp.s(null, null, null, null, null, 400), pg_temp.e('E7'))))) ->> 'ok')::boolean
+    and (select x ->> 'sqlstate' = 'DE006' and x ->> 'msg' like '%cambio despues del evento%'
+           from pg_temp.ensayo(format('insert into public.proyeccion_cambios (proyeccion_id, evento_id, objetivo, fila_anio_id, clave, anio, antes, despues, activo, created_at) values (%L, null, ''registro'', %L, ''H57-B5'', 2026, ''{"decidido": 60, "origen": "manual"}''::jsonb, ''{"decidido": 50, "origen": "manual"}''::jsonb, true, now() + interval ''1 second'')',
+               pg_temp.id(57401), (pg_temp.a('H57-B5', 2026)).id),
+             pg_temp.pl(pg_temp.e('E7'), jsonb_build_array(pg_temp.r('H57-B5', 2026, true, pg_temp.s(null, null, null, null, null, 400), pg_temp.e('E7'))))) x)),
+  ('QA H8: un cambio INACTIVO del evento no cuenta como cambio del evento (DE006 sin cambios del evento)',
+    (select x ->> 'sqlstate' = 'DE006' and x ->> 'msg' like '%no tiene cambios del evento%'
+       from pg_temp.ensayo(format('insert into public.proyeccion_cambios (proyeccion_id, evento_id, objetivo, fila_anio_id, clave, anio, antes, despues, activo) values (%L, %L, ''registro'', %L, ''H57-B3'', 2026, ''{}''::jsonb, ''{}''::jsonb, false)',
+           pg_temp.id(57401), pg_temp.e('E2'), (pg_temp.a('H57-B3', 2026)).id),
+         jsonb_set(pg_temp.p_b3(), '{evento,deshace_evento_id}', to_jsonb(pg_temp.e('E2')))) x)),
+  ('QA H2: unidad mover en 2026 con final mover y el de 2027 de la misma tienda como fila_tienda o reescalar: pasa (1 registro y 1 total)',
+    (select (x ->> 'ok')::boolean and x -> 'r' ->> 'registros' = '1' and x -> 'r' ->> 'tiendas' = '1'
+       from pg_temp.ensayo(null, jsonb_set(
+         pg_temp.p_u(jsonb_build_array(pg_temp.fin(57322, 2026, 'mover', 1000, 200, 1000), pg_temp.fin(57322, 2027, 'fila_tienda', null, 0, 1010))),
+         '{registros}', (pg_temp.p_u() -> 'registros') || jsonb_build_array(
+           pg_temp.r('H57-U-1', 2027, false, '{}'::jsonb, null), pg_temp.r('H57-U-2', 2027, false, '{}'::jsonb, null),
+           pg_temp.r('H57-U-3', 2027, false, '{}'::jsonb, null)))) x)
+    and (pg_temp.ensayo(null, jsonb_set(
+         pg_temp.p_u(jsonb_build_array(pg_temp.fin(57322, 2026, 'mover', 1000, 200, 1000), pg_temp.fin(57322, 2027, 'reescalar', null, 0, 1010))),
+         '{registros}', (pg_temp.p_u() -> 'registros') || jsonb_build_array(
+           pg_temp.r('H57-U-1', 2027, false, '{}'::jsonb, null), pg_temp.r('H57-U-2', 2027, false, '{}'::jsonb, null),
+           pg_temp.r('H57-U-3', 2027, false, '{}'::jsonb, null)))) ->> 'ok')::boolean),
+  ('QA H2: el final de 2027 de esa unidad se comprueba (vigente 1011 en lugar de 1010 da DE009)',
+    pg_temp.cod(pg_temp.ensayo(null, jsonb_set(
+         pg_temp.p_u(jsonb_build_array(pg_temp.fin(57322, 2026, 'mover', 1000, 200, 1000), pg_temp.fin(57322, 2027, 'fila_tienda', null, 0, 1011))),
+         '{registros}', (pg_temp.p_u() -> 'registros') || jsonb_build_array(
+           pg_temp.r('H57-U-1', 2027, false, '{}'::jsonb, null), pg_temp.r('H57-U-2', 2027, false, '{}'::jsonb, null),
+           pg_temp.r('H57-U-3', 2027, false, '{}'::jsonb, null))))) = 'DE009'),
   ('nada de lo anterior escribio: ni eventos, ni cambios, ni registros, ni totales',
     pg_temp.sin_cambios());
 
@@ -592,6 +670,26 @@ insert into r (caso, ok) values
     (select a.decidido = 800 and a.decidido_por_id is null and a.decidido_por_nombre = 'Autor Borrado H57' from pg_temp.a('H57-B6', 2026) a));
 
 -- ---------------------------------------------------------------------------------------------------------------------
+-- 6b. QA H1: B3 tiene un reparto pendiente (meses_propuestos y curva_origen_propuesta, como los deja un cálculo con curva nueva sobre
+--     un registro decidido). El deshacer de E5 reescribe `meses` y manda las dos en null: quedan en null (y no 'null'::jsonb), para que
+--     «Aplicar curva» no copie a `meses` un reparto de 700 sobre un registro que vuelve a 640.
+-- ---------------------------------------------------------------------------------------------------------------------
+update proyeccion_fila_anios
+   set meses_propuestos = pg_temp.meses_s(700), curva_origen_propuesta = '{"curva": "vieja H57"}'::jsonb
+ where id = (pg_temp.a('H57-B3', 2026)).id;
+insert into r (caso, ok) values
+  ('QA H1 (control): B3 tiene reparto pendiente antes del deshacer',
+    (select a.meses_propuestos is not null and a.curva_origen_propuesta is not null from pg_temp.a('H57-B3', 2026) a));
+insert into res (k, v) select 'D3', pg_temp.des(jsonb_set(jsonb_set(pg_temp.p_b3(), '{registros,0,set,meses_propuestos}', 'null'),
+                                                          '{registros,0,set,curva_origen_propuesta}', 'null'));
+insert into r (caso, ok) values
+  ('QA H1: el set con meses_propuestos y curva_origen_propuesta en null las deja en null (SQL NULL); B3 vuelve a sin decidir con meses 640',
+    (select (v ->> 'repetida')::boolean = false and v ->> 'registros' = '1' from res where k = 'D3')
+    and (select a.meses_propuestos is null and a.curva_origen_propuesta is null and a.decidido is null
+                and (select sum(x) from unnest(a.meses) x) = 640
+           from pg_temp.a('H57-B3', 2026) a));
+
+-- ---------------------------------------------------------------------------------------------------------------------
 -- 7. Idempotencia con datos: tercera pasada de la migración
 -- ---------------------------------------------------------------------------------------------------------------------
 set constraints all immediate;
@@ -602,7 +700,7 @@ insert into r (caso, ok) values
   ('tercera pasada de la 0057 con deshacer escritos: sin error, registrada una vez, los datos intactos',
     (select count(*) from public.migraciones_aplicadas where nombre = '0057_deshacer_evento') = 1
     and (pg_temp.a('H57-B1', 2026)).decidido = 1200
-    and (select count(*) from proyeccion_eventos where tipo = 'deshacer' and deshace_evento_id is not null) = 5);
+    and (select count(*) from proyeccion_eventos where tipo = 'deshacer' and deshace_evento_id is not null) = 6);
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Resultado
