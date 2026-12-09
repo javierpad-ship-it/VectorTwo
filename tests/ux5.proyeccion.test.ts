@@ -65,7 +65,7 @@ describe("R-7 · Matriz de Proyección", () => {
   it("el contenedor es una región fija que desplaza, con scroll-padding arriba y a la izquierda y nombre distinto del de la tabla", () => {
     const c = contenedor(s);
     expect(claseDe(c)).toContain(CLASE_CONTENEDOR_FIJO);
-    expect(claseDe(c).split(/\s+/)).toEqual(expect.arrayContaining(["md:scroll-pt-28", "scroll-pl-80"]));
+    expect(claseDe(c).split(/\s+/)).toEqual(expect.arrayContaining(["md:scroll-pt-44", "scroll-pl-80"]));
     expect(claseDe(c)).not.toContain("@container");
     expect(c).toContain('aria-label="Matriz de la proyección (desplazable)"');
     expect(c).toContain('tabindex="0"');
@@ -195,7 +195,7 @@ describe("R-7 · Por línea (TablaFilas)", () => {
   it("el contenedor es una región fija con @container y scroll-padding arriba, abajo y a la izquierda", () => {
     const c = contenedor(s);
     expect(claseDe(c)).toContain(CLASE_CONTENEDOR_FIJO);
-    expect(claseDe(c).split(/\s+/)).toEqual(expect.arrayContaining(["@container", "md:scroll-pt-12", "md:scroll-pb-32", "scroll-pl-72"]));
+    expect(claseDe(c).split(/\s+/)).toEqual(expect.arrayContaining(["@container", "md:scroll-pt-16", "md:scroll-pb-36", "scroll-pl-72"]));
     expect(c).toContain('aria-label="Filas de la línea (desplazable)"');
     expect(c).toContain('tabindex="0"');
     expect(s).toContain('aria-label="Filas de la línea"');

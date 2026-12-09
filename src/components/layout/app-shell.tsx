@@ -59,7 +59,7 @@ export function AppShell({ perfil, children }: { perfil: PerfilCliente; children
       {/* Con el menú abierto, la columna de contenido (cabecera y página) queda inerte: el tabulador no se escapa detrás del menú y el lector
           no lee lo tapado. El fondo «Cerrar menú» y el <aside> son hermanos de esta columna, así que siguen activos. */}
       <div className="flex min-w-0 flex-1 flex-col" inert={menuAbierto}>
-        <header className="flex h-14 items-center gap-3 border-b border-borde bg-superficie px-4 lg:hidden">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-borde bg-superficie px-4 lg:hidden">
           <BotonMenu ref={botonMenu} abierto={menuAbierto} onAbrir={() => setMenuAbierto(true)} />
           <Image src="/marca/logo-horizontal.png" alt="Vector Two" width={1200} height={340} className="h-7 w-auto" />
         </header>

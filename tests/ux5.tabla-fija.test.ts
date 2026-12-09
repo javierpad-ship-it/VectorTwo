@@ -175,7 +175,8 @@ describe("R-5 · DataTable", () => {
     expect(cuenta(pie, "<tr")).toBe(1);
     expect(claseDe(pie, /<tfoot class="([^"]*)"/)).toContain("md:sticky md:bottom-0");
     expect(claseDe(pie, /<tfoot class="([^"]*)"/)).toContain("bg-neutro-suave");
-    expect(claseDe(conFija, /^<div[^>]*class="([^"]*)"/)).toContain("md:scroll-pb-12");
+    // Valor de antes de hidratar (QA: el pie del Registro con dos notas mide hasta 76 px); luego `useContenedorFijo` lo mide.
+    expect(claseDe(conFija, /^<div[^>]*class="([^"]*)"/)).toContain("md:scroll-pb-20");
     const primera = claseDe(pie, /<th scope="row" class="([^"]*)"/);
     expect(primera).toContain(CLASE_ESQUINA_PIE);
     expect(primera).toContain("bg-neutro-suave");
@@ -360,7 +361,10 @@ describe("R-6 · totales puros", () => {
     expect(pie).toContain('<div class="max-w-44">');
     expect(claseDe(h, /<tfoot class="([^"]*)"/)).toContain("md:sticky md:bottom-0");
     // UX 5 · T8 (§3.9): la tabla va dentro de `hidden md:block`; el contenedor fijo es la región que desplaza.
-    expect(claseDe(h, /<div class="([^"]*)" role="region"/)).toContain("md:scroll-pb-12");
+    expect(claseDe(h, /<div class="([^"]*)" role="region"/)).toContain("md:scroll-pb-20");
+    // UX 5 *(QA)*: el total y las notas no se parten (si no, el pie crecía a cuatro renglones dentro de la columna Compra).
+    expect(pie).toContain('<span class="whitespace-nowrap">Total · 2 compras</span>');
+    for (const n of ["de ellas 1 en borrador", "sin 1 cancelada"]) expect(pie, n).toMatch(new RegExp(`<span class="block whitespace-nowrap[^"]*">${n}</span>`));
     expect(sombrasPorCelda(h)).toEqual([]);
 
     // Sin borradores, canceladas ni compras sin costo: ninguna nota.

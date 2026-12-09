@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { compraApiC12 } from "./compras.fixture";
+import { vistaTabla, vistaTarjetas } from "./registro.soporte";
 import { ExternosSa, PasoAprobadores } from "../src/app/(app)/administracion/aprobadores/aprobadores-panel";
 import { AvisoAprobacionesVista } from "../src/components/compras/aviso-aprobaciones";
 import { DetalleCompra } from "../src/components/compras/detalle-compra";
@@ -142,7 +143,8 @@ describe("«Correo a SA: …» en la lista y el detalle", () => {
 
   it("la lista muestra la segunda línea en texto, debajo del rótulo", () => {
     const h = html(createElement(ListaCompras, { compras: [enJpa({ correo_sa: correo({ resultado: "fallido" }) })], enlace: () => "#", hoy: "2026-12-10" }));
-    expect(h).toContain("Correo a SA: falló");
+    // UX 5 (§3.9): la tabla y las tarjetas van las dos en el HTML; el estado del correo sale en cada una.
+    for (const [vista, s] of [["tabla", vistaTabla(h)], ["tarjetas", vistaTarjetas(h)]] as const) expect(s, vista).toContain("Correo a SA: falló");
   });
 
   it("el detalle pinta el estado del correo y los botones de SA por correo según `puede`", () => {

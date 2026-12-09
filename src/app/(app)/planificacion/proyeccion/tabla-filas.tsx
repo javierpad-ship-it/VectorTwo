@@ -14,6 +14,7 @@ import {
   LINEA_SOBRE_PIE_GRUESA,
   propsContenedorFijo,
 } from "@/components/ui/tabla-fija";
+import { useContenedorFijo } from "@/components/ui/use-contenedor-fijo";
 import { formatearNumero } from "@/lib/formato";
 import type { IaFilaApi } from "@/lib/ia/tipos-api";
 import type { AnioFilaApi, AvisoFila, FilaApi, RespuestaLineasApi } from "@/lib/proyeccion/tipos-api";
@@ -194,6 +195,8 @@ export function TablaFilas({
       else sig.add(id);
       return sig;
     });
+  // UX 5 *(QA)*: el contenedor mide el encabezado (y el pie) y ajusta su `scroll-padding`; la clase es el valor de antes de hidratar.
+  const { ref: refFijo, onFocus: alEnfocarFijo } = useContenedorFijo<HTMLDivElement>();
   const totalIa = conIa && iaFilas ? totalesIa(base.flatMap((f) => iaFilas.get(f.id) ?? [])) : null;
 
   return (
@@ -206,7 +209,12 @@ export function TablaFilas({
           CSV
         </Button>
       </div>
-      <div className={`${CLASE_CONTENEDOR_FIJO} @container md:scroll-pt-12 md:scroll-pb-32 scroll-pl-72`} {...propsContenedorFijo(ETIQUETA_TABLA_FILAS)}>
+      <div
+        ref={refFijo}
+        onFocus={alEnfocarFijo}
+        className={`${CLASE_CONTENEDOR_FIJO} @container md:scroll-pt-16 md:scroll-pb-36 scroll-pl-72`}
+        {...propsContenedorFijo(ETIQUETA_TABLA_FILAS)}
+      >
         <table className="w-full text-sm" aria-label={ETIQUETA_TABLA_FILAS}>
           <thead className={`${CLASE_ENCABEZADO_FIJO} bg-neutro-suave text-left text-xs uppercase tracking-wide text-tinta-suave`}>
             <tr>
