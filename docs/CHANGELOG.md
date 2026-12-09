@@ -28,7 +28,7 @@ Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué 
 
 **Seguridad.** No toca datos, rutas, guards ni permisos; sin HTML inyectado y compatible con la CSP en observación. Auditoría de `seguridad` apta.
 
-**Pruebas.** 10 831 en verde y 2 omitidas, en 488 archivos (ocho nuevos de UX 5, `tests/ux5.*`). QA apta con arreglos, corregidos en `8750e76` (medida del `scroll-padding`, foco sin saltos en las celdas fijas, pie del Registro en un renglón y cabecera del celular que se encogía). El hito es la sección AL de `docs/pruebas/cowork-checklist.md`.
+**Pruebas.** 10 831 en verde y 2 omitidas, en 488 archivos (ocho nuevos de UX 5, `tests/ux5.*`). QA apta con arreglos, corregidos en `8750e76` (medida del `scroll-padding`, foco sin saltos en las celdas fijas, pie del Registro en un renglón y cabecera del celular que se encogía); una segunda pasada de QA confirmó 0 paradas tapadas a 800 px o más y dejó la primera columna de Por línea más angosta en el celular (`9fdb630`). Seguridad apta. Pruebas integrales ÁMBAR sin bloqueantes (sin producción ni usuarios de prueba; 21 archivos y 187 pruebas de integración contra Postgres local; 33 humos bien y 1 omitido). El hito es la sección AL de `docs/pruebas/cowork-checklist.md`.
 
 **Pendientes para el hito con dispositivo real.** Safari y WebKit (encabezado y pie fijos, filas «meses» a la vista), el iPad (doble desplazamiento), el iPhone, VoiceOver (la fila Compañía dentro del encabezado), la app con sesión y los tres roles, y la primera fila del Registro a 255 px o menos en una laptop de 768 px de alto. Queda fuera A4 (resaltar celdas por umbral, decisión 449) y el resto de M7.
 

@@ -631,7 +631,9 @@ Y una para más adelante, fuera de esta tanda: **¿abrimos el parche de A4 con �
 - **Seguridad**: la ficha decía que no hacía falta (§7); se lanzó igual.
 - Prueba nueva **R-12** (`tests/ux5.contenedor-fijo.test.ts`) para las funciones puras del hook. Tres pruebas del Registro comprueban la tabla y las tarjetas por separado.
 
-**QA (T9): apta con arreglos**, todos corregidos en `8750e76`: el `scroll-padding` que no cubría el alto real (y su medida), los saltos del foco en celdas fijas, el pie del Registro en cuatro renglones y la cabecera del celular encogida. QA midió en Chromium.
+**QA (T9): apta con arreglos**, todos corregidos en `8750e76`: el `scroll-padding` que no cubría el alto real (y su medida), los saltos del foco en celdas fijas, el pie del Registro en cuatro renglones y la cabecera del celular encogida. QA midió en Chromium. En la segunda pasada (antes/después con el mismo script) quedaron 0 paradas tapadas en Matriz, Por línea y Registro a 1366, 1024 y 800 px, sin saltos al enfocar celdas fijas ni bucles de medida; a 390 px Por línea seguía con paradas tapadas a medias por el ancho de la columna fija, que pasó a `w-40` en el celular (`9fdb630`, *QA 2*).
+
+**Pruebas integrales (T10): ÁMBAR sin bloqueantes** sobre `9fdb630`: N1, N2, N3 y N6 en verde (10 831 pruebas, 54 migraciones dos veces, 33 humos bien y 1 omitido, 187 pruebas de integración, 29 páginas y 295 pedidos de API sin sesión bien cerrados); N4 (producción) y N5 (con sesión) no se corrieron.
 
 **Seguridad: apta.** No hay datos, rutas, guards ni permisos nuevos; sin HTML inyectado y compatible con la CSP en observación.
 
