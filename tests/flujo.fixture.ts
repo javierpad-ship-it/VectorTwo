@@ -647,6 +647,19 @@ export type OpcionesFlujo = {
 
 const GENEROS = ["HOMBRE", "MUJER", "NIÑO"];
 const MUNDOS = ["URBANO", "CASUAL", "FORMAL", "RI", "DEPORTE", "ACCESORIOS"];
+/** El id de la línea genérica `k` («LINEA 00k»). */
+const idLinea = (k: number) => idDe("c", 100 + k);
+
+/**
+ * Los ids del catálogo del flujo de ejemplo, uno por nombre (UX 3 §3.4.2): el género `i` de `GENEROS` es `a…(i+1)`, el mundo `i` de `MUNDOS`
+ * es `b…(i+1)` y las líneas de los ejemplos, DENIM y CAMISA, son `c…1` y `c…2` (las genéricas, `c…(100+k)`). Para que las pruebas de pantalla
+ * filtren y armen árboles con los mismos ids que trae el fixture, sin reasignarlos por nombre.
+ */
+export const ID_CATALOGO = {
+  generos: Object.fromEntries(GENEROS.map((g, i) => [g, idDe("a", 1 + i)])) as Record<string, string>,
+  mundos: Object.fromEntries(MUNDOS.map((m, i) => [m, idDe("b", 1 + i)])) as Record<string, string>,
+  lineas: { DENIM: idDe("c", 1), CAMISA: idDe("c", 2) } as Record<string, string>,
+};
 const AGRUPACIONES = ["RECONOCIDO", "PREMIUM", "VALOR", "JUVENIL", "BASICO", "OUTLET", "IMPORTADO", "LICENCIA", "OTRAS"];
 const TOTAL_NODOS = 170;
 
@@ -667,7 +680,16 @@ export function construirFlujo(op: OpcionesFlujo): FlujoApi {
     const gml = idDe("d", 100 + k);
     const generoId = idDe("a", 1 + (k % GENEROS.length));
     const mundoId = idDe("b", 1 + (Math.floor(k / GENEROS.length) % MUNDOS.length));
-    const base = { genero_id: generoId, mundo_id: mundoId, genero: GENEROS[k % GENEROS.length], mundo: MUNDOS[Math.floor(k / GENEROS.length) % MUNDOS.length], linea: `LINEA ${String(k).padStart(3, "0")}` };
+    // Ids coherentes con los nombres (UX 3 §3.4.2): cada género, mundo y línea tiene UN id, el de su posición en GENEROS, MUNDOS o la
+    // línea `k` (ver `ID_CATALOGO`), y los ejemplos de abajo usan los mismos.
+    const base = {
+      genero_id: generoId,
+      mundo_id: mundoId,
+      linea_id: idLinea(k),
+      genero: GENEROS[k % GENEROS.length],
+      mundo: MUNDOS[Math.floor(k / GENEROS.length) % MUNDOS.length],
+      linea: `LINEA ${String(k).padStart(3, "0")}`,
+    };
     if (k % 6 === 0) {
       for (const [j, nombre] of ["MANGA LARGA", "MANGA CORTA"].entries()) {
         const eq = idDe("e", 100 + k * 2 + j);
@@ -822,11 +844,12 @@ export function construirFlujo(op: OpcionesFlujo): FlujoApi {
   };
 
   if (ejemplos) {
-    catalogo.nodos[NODO_M8.urbano] = { genero_id: idDe("a", 1), mundo_id: idDe("b", 4), genero: "HOMBRE", mundo: "URBANO", linea: "DENIM", equivalencia: null, nivel: "GML" };
-    catalogo.nodos[EQ.larga] = { genero_id: idDe("a", 1), mundo_id: idDe("b", 1), genero: "HOMBRE", mundo: "FORMAL", linea: "CAMISA", equivalencia: "MANGA LARGA", nivel: "GMLE" };
+    const { generos: G, mundos: M, lineas: L } = ID_CATALOGO;
+    catalogo.nodos[NODO_M8.urbano] = { genero_id: G.HOMBRE, mundo_id: M.URBANO, linea_id: L.DENIM, genero: "HOMBRE", mundo: "URBANO", linea: "DENIM", equivalencia: null, nivel: "GML" };
+    catalogo.nodos[EQ.larga] = { genero_id: G.HOMBRE, mundo_id: M.FORMAL, linea_id: L.CAMISA, genero: "HOMBRE", mundo: "FORMAL", linea: "CAMISA", equivalencia: "MANGA LARGA", nivel: "GMLE" };
     catalogo.agrupaciones[AGR_M8.reconocido] = "RECONOCIDO";
-    catalogo.responsables[`${idDe("a", 1)}|${idDe("b", 4)}`] = { perfil_id: PERFIL.comprador1, nombre: "Comprador Uno" };
-    catalogo.responsables[`${idDe("a", 1)}|${idDe("b", 1)}`] = { perfil_id: PERFIL.comprador2, nombre: "Comprador Dos" };
+    catalogo.responsables[`${G.HOMBRE}|${M.URBANO}`] = { perfil_id: PERFIL.comprador1, nombre: "Comprador Uno" };
+    catalogo.responsables[`${G.HOMBRE}|${M.FORMAL}`] = { perfil_id: PERFIL.comprador2, nombre: "Comprador Dos" };
   }
 
   return {
@@ -834,7 +857,8 @@ export function construirFlujo(op: OpcionesFlujo): FlujoApi {
     catalogo,
     filas,
     totales,
-    mis_combinaciones: [{ genero_id: idDe("a", 1), mundo_id: idDe("b", 4) }],
+    // Las de «Comprador Uno» (el de DENIM): HOMBRE · URBANO.
+    mis_combinaciones: [{ genero_id: ID_CATALOGO.generos.HOMBRE, mundo_id: ID_CATALOGO.mundos.URBANO }],
   };
 }
 

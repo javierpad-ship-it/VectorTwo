@@ -4,7 +4,7 @@ import { VERSION_METODO_MIN_M8 } from "@/lib/proyeccion/tipos-api";
 import { AGR_M8, EQ, NODO_M8 } from "./compras.fixture";
 import { GEN, LIN, MUN } from "./intercompany.fixture";
 import { DEMANDA_CASO1, cerradaDeFila, entrada } from "./flujo.soporte";
-import { flujoEjemplo, huecosDesdeFlujo } from "./flujo.fixture";
+import { flujoEjemplo, huecosDesdeFlujo, ID_CATALOGO } from "./flujo.fixture";
 
 /**
  * UX 3 · R-15 (último punto) y §3.4.2, decisión 410: el catálogo de `GET /api/flujo/huecos` suma `ids.generos`, `ids.mundos` e
@@ -95,10 +95,66 @@ describe("R-15 · ids del catálogo de Huecos", () => {
     expect(solo.ids.lineas[solo.lineas.indexOf("CAMISA")]).toBe(LIN.camisa);
   });
 
-  it("el fixture de pantallas (escrito aparte) arma los mismos ids paralelos", () => {
+  it("el fixture de pantallas (escrito aparte) arma los mismos ids paralelos: mismo largo y sin nulos (todos sus nodos tienen nombre)", () => {
     const h = huecosDesdeFlujo(flujoEjemplo());
-    expect(h.catalogo.ids.generos).toHaveLength(h.catalogo.generos.length);
-    expect(h.catalogo.ids.lineas).toHaveLength(h.catalogo.lineas.length);
-    expect(h.catalogo.ids.generos.every((id) => typeof id === "string")).toBe(true);
+    for (const [nombres, ids] of [
+      [h.catalogo.generos, h.catalogo.ids.generos],
+      [h.catalogo.mundos, h.catalogo.ids.mundos],
+      [h.catalogo.lineas, h.catalogo.ids.lineas],
+    ] as const) {
+      expect(ids).toHaveLength(nombres.length);
+      expect(ids.every((id) => typeof id === "string")).toBe(true);
+    }
+  });
+
+  it("el fixture de pantallas: cada nombre tiene UN id, el de sus nodos, y nombres distintos tienen ids distintos (nombre ↔ id)", () => {
+    const flujo = flujoEjemplo();
+    const h = huecosDesdeFlujo(flujo);
+    const nodos = Object.values(flujo.catalogo.nodos);
+    for (const [campo, campoId, nombres, ids] of [
+      ["genero", "genero_id", h.catalogo.generos, h.catalogo.ids.generos],
+      ["mundo", "mundo_id", h.catalogo.mundos, h.catalogo.ids.mundos],
+      ["linea", "linea_id", h.catalogo.lineas, h.catalogo.ids.lineas],
+    ] as const) {
+      // Biyección en el catálogo de Huecos: sin ids repetidos entre nombres distintos.
+      expect(new Set(ids).size, campo).toBe(nombres.length);
+      // Y en el catálogo del flujo del que sale: todos los nodos con ese nombre llevan ese id, y ese id no lo lleva otro nombre.
+      const idPorNombre = new Map<string, string | undefined>();
+      const nombrePorId = new Map<string | undefined, string>();
+      for (const n of nodos) {
+        const nombre = n[campo];
+        const id = n[campoId];
+        expect(id, `${campo} ${nombre} sin id`).toBeTruthy();
+        if (idPorNombre.has(nombre)) expect(id, `${campo} ${nombre}`).toBe(idPorNombre.get(nombre));
+        else idPorNombre.set(nombre, id);
+        if (nombrePorId.has(id)) expect(nombre, `${campo} ${id}`).toBe(nombrePorId.get(id));
+        else nombrePorId.set(id, nombre);
+      }
+      nombres.forEach((nombre, i) => expect(ids[i], `${campo} ${nombre}`).toBe(idPorNombre.get(nombre)));
+    }
+    // Los casos que estaban cruzados: URBANO y FORMAL, y MUJER y NIÑO, cada uno con el suyo.
+    const id = (nombres: string[], ids: (string | null)[], nombre: string) => ids[nombres.indexOf(nombre)];
+    expect(id(h.catalogo.mundos, h.catalogo.ids.mundos, "URBANO")).toBe(ID_CATALOGO.mundos.URBANO);
+    expect(id(h.catalogo.mundos, h.catalogo.ids.mundos, "FORMAL")).toBe(ID_CATALOGO.mundos.FORMAL);
+    expect(ID_CATALOGO.mundos.URBANO).not.toBe(ID_CATALOGO.mundos.FORMAL);
+    expect(id(h.catalogo.generos, h.catalogo.ids.generos, "MUJER")).toBe(ID_CATALOGO.generos.MUJER);
+    expect(id(h.catalogo.generos, h.catalogo.ids.generos, "NIÑO")).toBe(ID_CATALOGO.generos.NIÑO);
+    expect(id(h.catalogo.lineas, h.catalogo.ids.lineas, "DENIM")).toBe(ID_CATALOGO.lineas.DENIM);
+    expect(id(h.catalogo.lineas, h.catalogo.ids.lineas, "CAMISA")).toBe(ID_CATALOGO.lineas.CAMISA);
+  });
+
+  it("el fixture de pantallas: `mis_combinaciones` es HOMBRE · URBANO, la de «Comprador Uno» (DENIM)", () => {
+    const flujo = flujoEjemplo();
+    const h = huecosDesdeFlujo(flujo);
+    expect(flujo.mis_combinaciones).toEqual([{ genero_id: ID_CATALOGO.generos.HOMBRE, mundo_id: ID_CATALOGO.mundos.URBANO }]);
+    expect(h.mis_combinaciones).toEqual(flujo.mis_combinaciones);
+    const [mia] = h.mis_combinaciones;
+    const gi = h.catalogo.ids.generos.indexOf(mia.genero_id);
+    const mi = h.catalogo.ids.mundos.indexOf(mia.mundo_id);
+    expect([h.catalogo.generos[gi], h.catalogo.mundos[mi]]).toEqual(["HOMBRE", "URBANO"]);
+    expect(h.catalogo.responsables[`${gi}|${mi}`]?.nombre).toBe("Comprador Uno");
+    // La fila de DENIM (la primera del ejemplo) es de esa combinación.
+    const denim = flujo.catalogo.nodos[flujo.filas[0].gml_id];
+    expect([denim.linea, denim.genero_id, denim.mundo_id]).toEqual(["DENIM", mia.genero_id, mia.mundo_id]);
   });
 });

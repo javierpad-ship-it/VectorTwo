@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compraApiC09Vencida, compraApiC12, compraApiC12Parcial, compraApiC12SaldoCerrado, comprasApiEjemplo } from "./compras.fixture";
-import { flujoEjemplo, huecosEjemplo, resolverTarjeta } from "./flujo.fixture";
+import { flujoEjemplo, huecosEjemplo, ID_CATALOGO, resolverTarjeta } from "./flujo.fixture";
 import { fechaHora, fechaLima, imi, mesActualLima, mesCorto, mesesEntre, mesLargo, sumarMes, ultimoDiaDelMes, unidades } from "../src/components/compras/formato";
 import {
   alcanceEfectivo,
@@ -101,16 +101,8 @@ describe("URLs de las lecturas (contratos de T0)", () => {
 });
 
 describe("Huecos: parámetros, filtros y textos", () => {
-  const ejemplo = huecosEjemplo();
-  // UX 3: los filtros van por id. El fixture trae ids de línea nulos y dos mundos con el mismo id: aquí cada nombre lleva un id propio.
-  const idDe = (pre: string, i: number) => `${pre}0000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`;
-  const huecos = {
-    ...ejemplo,
-    catalogo: {
-      ...ejemplo.catalogo,
-      ids: { generos: ejemplo.catalogo.generos.map((_, i) => idDe("a", i)), mundos: ejemplo.catalogo.mundos.map((_, i) => idDe("b", i)), lineas: ejemplo.catalogo.lineas.map((_, i) => idDe("c", i)) },
-    },
-  };
+  // UX 3: los filtros van por id; el fixture ya trae un id por nombre (lo comprueba ux3.huecos-ids.test.ts).
+  const huecos = huecosEjemplo();
   const ts = aplanarTarjetas(huecos);
 
   it("el catálogo se resuelve una vez: cada tarjeta plana coincide con `resolverTarjeta` y lo ausente vale 0 o null", () => {
@@ -129,7 +121,7 @@ describe("Huecos: parámetros, filtros y textos", () => {
   });
 
   it("la URL se lee y se escribe sin perder nada, por id y con los compartidos primero; lo desconocido se ignora (UX 3 §3.1)", () => {
-    const [G, M, L, A] = [idDe("a", 0), idDe("b", 1), idDe("c", 4), UUID2];
+    const [G, M, L, A] = [ID_CATALOGO.generos.HOMBRE, ID_CATALOGO.mundos.CASUAL, ID_CATALOGO.lineas.DENIM, UUID2];
     const p = leerParametrosHuecos(lector(`meses=9&estado=falta&agrupacion=${A}&linea=${L}&mundo=${M}&genero=${G}&mio=1`));
     expect(p).toEqual({ mio: true, estado: "falta", meses: 9, genero: G, mundo: M, linea: L, agrupacion: A });
     expect(consultaHuecos(p)).toBe(`mio=1&genero=${G}&mundo=${M}&linea=${L}&agrupacion=${A}&estado=falta&meses=9`);

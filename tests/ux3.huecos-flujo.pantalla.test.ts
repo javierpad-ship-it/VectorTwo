@@ -34,22 +34,10 @@ import { flujoEjemplo, huecosEjemplo } from "./flujo.fixture";
  * `hrefHuecosDesdeFlujo`) y R-13 del Flujo, más el render de las dos pantallas (servidor, sin red: los hooks de lectura se sustituyen).
  */
 
-// ─── Datos de prueba: el fixture de Huecos con un id propio por nombre (el fixture trae ids de línea nulos) ───
+// ─── Datos de prueba: el fixture de Huecos, que ya trae un id por nombre y «Mis…» = HOMBRE · URBANO (ux3.huecos-ids.test.ts) ───
 
-const idDe = (pre: string, i: number) => `${pre}0000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`;
 const SIN_FILAS = "e0000000-0000-4000-8000-0000000000ff";
-
-function huecosConIds(): HuecosApi {
-  const h = huecosEjemplo();
-  const ids = { generos: h.catalogo.generos.map((_, i) => idDe("a", i)), mundos: h.catalogo.mundos.map((_, i) => idDe("b", i)), lineas: h.catalogo.lineas.map((_, i) => idDe("c", i)) };
-  const id = (lista: string[], de: string[], nombre: string) => de[lista.indexOf(nombre)];
-  return {
-    ...h,
-    catalogo: { ...h.catalogo, ids },
-    mis_combinaciones: [{ genero_id: id(h.catalogo.generos, ids.generos, "HOMBRE"), mundo_id: id(h.catalogo.mundos, ids.mundos, "URBANO") }],
-  };
-}
-const HUECOS = huecosConIds();
+const HUECOS = huecosEjemplo();
 const cat = HUECOS.catalogo;
 const ID = {
   hombre: cat.ids.generos[cat.generos.indexOf("HOMBRE")]!,
