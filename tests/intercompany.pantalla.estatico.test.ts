@@ -106,11 +106,15 @@ describe("estructura de la pantalla /maestros/intercompany", () => {
 });
 
 describe("menú y acceso por rol", () => {
-  it("Intercompany está en Maestros, sin pendiente, para admin, planner y gerente de compras (00b)", () => {
-    const l = NAV_SECTIONS.flatMap((s) => s.links).find((x) => x.href === "/maestros/intercompany");
+  it("Intercompany está en Maestros (grupo «Configuración» desde UX 3), sin pendiente, para admin, planner y gerente de compras (00b)", () => {
+    // UX 3 (§5.1): el rol lo da la sección «Maestros · Configuración» en vez de la entrada; el resultado por rol es el mismo.
+    const seccion = NAV_SECTIONS.find((s) => s.links.some((x) => x.href === "/maestros/intercompany"));
+    const l = seccion?.links.find((x) => x.href === "/maestros/intercompany");
+    expect(seccion?.title).toBe("Maestros · Configuración");
+    expect(seccion?.bloque).toBe("maestros");
     expect(l?.label).toBe("Intercompany");
     expect(l?.pendiente).toBeUndefined();
-    expect(l?.roles).toEqual(["admin", "planner", "gerente_compras"]);
+    expect(l?.roles ?? seccion?.roles).toEqual(["admin", "planner", "gerente_compras"]);
     expect(seccionesVisibles("admin").flatMap((s) => s.links).some((x) => x.href === "/maestros/intercompany")).toBe(true);
     expect(seccionesVisibles("planner").flatMap((s) => s.links).some((x) => x.href === "/maestros/intercompany")).toBe(true);
   });

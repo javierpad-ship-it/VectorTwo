@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, clasesBoton } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/data-table";
 import type { LaminaResumenApi, OpcionesMesaApi } from "@/lib/mesa/tipos-api";
@@ -17,6 +18,9 @@ import { bloqueoCatalogo, esIncompleta, TEXTO_INCOMPLETA } from "./vista-composi
  *
  * E1c (§4.1): el admin (`puede_cambiar_parametros`) ve «Crear láminas desde Vector2» y «Deshacer catálogo»; sin corrida vigente o en un año de
  * solo lectura salen deshabilitados con «Recalcula Claudio primero». El planner no los ve (y la API le responde 403).
+ *
+ * UX 3 (§5.2, decisión 416): «Migración del prototipo (una vez)» salió del menú y se abre desde aquí, junto a «Crear láminas desde Vector2», solo
+ * para el admin (`verMigracion`, que la página calcula con `esAdmin`). Es un enlace, nunca deshabilitado: la pantalla tiene sus propios requisitos.
  */
 export function PestanaLaminas({
   laminas,
@@ -24,6 +28,7 @@ export function PestanaLaminas({
   opciones,
   onAbrir,
   onCatalogoCambiado,
+  verMigracion = false,
 }: {
   laminas: readonly LaminaResumenApi[];
   sinLamina: OpcionesMesaApi["gml_sin_lamina"];
@@ -31,6 +36,8 @@ export function PestanaLaminas({
   onAbrir: (id: string) => void;
   /** Tras crear o deshacer: recargar la mesa y las opciones. */
   onCatalogoCambiado: () => Promise<void> | void;
+  /** Solo el admin: enlace a la migración del prototipo (`/administracion/mesa-importar`). */
+  verMigracion?: boolean;
 }) {
   const [dialogo, setDialogo] = useState<"crear" | "deshacer" | null>(null);
   const [resultado, setResultado] = useState<string | null>(null);
@@ -42,18 +49,36 @@ export function PestanaLaminas({
   };
   return (
     <div className="space-y-4">
-      {opciones.puede_cambiar_parametros && (
+      {(opciones.puede_cambiar_parametros || verMigracion) && (
         <Card titulo="Catálogo desde Vector2" descripcion="Crea una lámina propia para cada GML que vendió el umbral (o creció hasta él) y manda el resto a «Otras líneas menores» de su género. Solo admin." nivel={3}>
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <Button className="h-11! px-5!" disabled={bloqueo !== null} onClick={() => setDialogo("crear")}>
-                Crear láminas desde Vector2
-              </Button>
-              <Button variante="secundario" className="h-11! px-5!" disabled={bloqueo !== null} onClick={() => setDialogo("deshacer")}>
-                Deshacer catálogo
-              </Button>
-              {bloqueo && <span className="text-sm text-tinta-suave">{bloqueo}</span>}
+              {opciones.puede_cambiar_parametros && (
+                <>
+                  <Button className="h-11! px-5!" disabled={bloqueo !== null} onClick={() => setDialogo("crear")}>
+                    Crear láminas desde Vector2
+                  </Button>
+                  <Button variante="secundario" className="h-11! px-5!" disabled={bloqueo !== null} onClick={() => setDialogo("deshacer")}>
+                    Deshacer catálogo
+                  </Button>
+                </>
+              )}
+              {verMigracion && (
+                <Link
+                  href="/administracion/mesa-importar"
+                  aria-describedby="ayuda-migracion-prototipo"
+                  className={clasesBoton({ variante: "secundario", className: "h-11! px-5!" })}
+                >
+                  Migración del prototipo (una vez)
+                </Link>
+              )}
+              {bloqueo && opciones.puede_cambiar_parametros && <span className="text-sm text-tinta-suave">{bloqueo}</span>}
             </div>
+            {verMigracion && (
+              <p id="ayuda-migracion-prototipo" className="text-xs text-tinta-suave">
+                Importa las decisiones del prototipo a la mesa. Se usa una sola vez.
+              </p>
+            )}
             {resultado && (
               <Alert tono="exito" onCerrar={() => setResultado(null)}>
                 {resultado}

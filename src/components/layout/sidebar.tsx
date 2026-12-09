@@ -5,9 +5,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ETIQUETA_ROL, type PerfilCliente } from "@/lib/auth/roles";
-import { esActivo, hrefDe, seccionesVisibles } from "@/lib/nav";
+import { bloqueDeRuta, esActivo, hrefDe, menuDe, type BloqueMenu, type BloquePlegable, type GrupoMenu } from "@/lib/nav";
 import { APP_VERSION } from "@/lib/version";
 import { BotonSalir } from "./boton-salir";
+import { useMenuPlegado } from "./menu-plegado";
 
 export function Sidebar({
   perfil,
@@ -22,7 +23,10 @@ export function Sidebar({
   const params = useSearchParams();
   const pestana = params.get("pestana");
   const enDetalleGm = params.has("gm");
-  const secciones = seccionesVisibles(perfil.rol);
+  // UX 3 (§5): bloques plegables por rol. El menú solo esconde; el guard de rutas sigue siendo `puedeVerRuta` (app-shell) y la API.
+  const bloques = menuDe(perfil.rol);
+  const bloqueActivo = bloqueDeRuta(perfil.rol, pathname, pestana, enDetalleGm);
+  const { abiertos, alternar } = useMenuPlegado(perfil.rol, perfil.id, bloqueActivo, `${pathname}|${pestana ?? ""}|${enDetalleGm ? "gm" : ""}`);
 
   // Con el menú abierto en el celular, Esc lo cierra (como el fondo oscuro).
   useEffect(() => {
@@ -65,48 +69,51 @@ export function Sidebar({
         </div>
 
         <nav aria-label="Menú principal" className="flex-1 overflow-y-auto px-3 py-4">
-          {secciones.map((s) => (
-            <div key={s.title} className="mb-5">
-              <div className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-tinta-suave">
-                {s.title}
+          {bloques.map((b) => {
+            const grupos = b.grupos.map((g) => (
+              <GrupoDelMenu
+                key={g.title}
+                bloque={b.id}
+                grupo={g}
+                etiquetadoPor={b.titulo ? `menu-titulo-${b.id}` : undefined}
+                pathname={pathname}
+                pestana={pestana}
+                enDetalleGm={enDetalleGm}
+                onCerrar={onCerrar}
+              />
+            ));
+            // General (Inicio) no tiene título ni se pliega.
+            if (!b.plegable || !b.titulo || b.id === "general") {
+              return (
+                <div key={b.id} className="mb-4">
+                  {grupos}
+                </div>
+              );
+            }
+            const abierto = abiertos[b.id];
+            // UX 3 (§5.4): el título es un botón sin encabezado (no mete cinco <h2> antes del <h1> de la página); la lista plegada lleva `hidden`,
+            // así ni el teclado ni el lector de pantalla entran en lo que no se ve.
+            return (
+              <div key={b.id} className="mb-3">
+                <button
+                  type="button"
+                  aria-expanded={abierto}
+                  aria-controls={`menu-bloque-${b.id}`}
+                  onClick={() => alternar(b.id as BloquePlegable)}
+                  className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11px] font-semibold uppercase tracking-wider text-tinta-suave transition-colors hover:bg-neutro-suave focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-marca tactil:min-h-11"
+                >
+                  <span aria-hidden="true" className="w-3 shrink-0 text-center">
+                    {abierto ? "▾" : "▸"}
+                  </span>
+                  <span id={`menu-titulo-${b.id}`}>{b.titulo}</span>
+                  {!abierto && <span className="font-normal normal-case tracking-normal text-tinta-suave/80">· {b.total}</span>}
+                </button>
+                <div id={`menu-bloque-${b.id}`} hidden={!abierto} className="mt-1 space-y-3">
+                  {grupos}
+                </div>
               </div>
-              <ul className="space-y-0.5">
-                {s.links.map((l) => {
-                  const activo = esActivo(pathname, l, pestana, enDetalleGm);
-                  if (l.pendiente) {
-                    return (
-                      <li key={hrefDe(l)}>
-                        <span
-                          className="flex items-center justify-between rounded-md px-2 py-1.5 text-sm text-tinta-suave/60"
-                          title={`Se construye en el módulo ${l.pendiente}`}
-                        >
-                          {l.label}
-                          <span className="rounded bg-neutro-suave px-1.5 text-[10px] font-medium">{l.pendiente}</span>
-                        </span>
-                      </li>
-                    );
-                  }
-                  return (
-                    <li key={hrefDe(l)}>
-                      <Link
-                        href={hrefDe(l)}
-                        onClick={onCerrar}
-                        title={l.ayuda}
-                        aria-current={activo ? "page" : undefined}
-                        className={`flex items-center rounded-md px-2 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-marca tactil:min-h-11 ${
-                          activo
-                            ? "bg-marca-suave font-medium text-marca-oscura"
-                            : "text-tinta hover:bg-neutro-suave"
-                        }`}
-                      >
-                        {l.label}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
+            );
+          })}
         </nav>
 
         <div className="border-t border-borde px-4 py-3">
@@ -122,4 +129,77 @@ export function Sidebar({
       </aside>
     </>
   );
+}
+
+/** Un grupo de un bloque: su subtítulo (si el bloque tiene varios grupos visibles) y sus entradas. */
+function GrupoDelMenu({
+  bloque,
+  grupo,
+  etiquetadoPor,
+  pathname,
+  pestana,
+  enDetalleGm,
+  onCerrar,
+}: {
+  bloque: BloqueMenu;
+  grupo: GrupoMenu;
+  /** id del título del bloque, para etiquetar la lista cuando el grupo no tiene subtítulo. */
+  etiquetadoPor: string | undefined;
+  pathname: string;
+  pestana: string | null;
+  enDetalleGm: boolean;
+  onCerrar: () => void;
+}) {
+  const idSubtitulo = grupo.subtitulo ? `menu-grupo-${bloque}-${slug(grupo.subtitulo)}` : undefined;
+  return (
+    <div>
+      {grupo.subtitulo && (
+        <p id={idSubtitulo} className="mb-0.5 px-2 pl-6 text-[11px] font-medium text-tinta-suave">
+          {grupo.subtitulo}
+        </p>
+      )}
+      <ul className="space-y-0.5" aria-labelledby={idSubtitulo ?? etiquetadoPor}>
+        {grupo.links.map((l) => {
+          const activo = esActivo(pathname, l, pestana, enDetalleGm);
+          if (l.pendiente) {
+            return (
+              <li key={hrefDe(l)}>
+                <span
+                  className="flex items-center justify-between rounded-md px-2 py-1.5 text-sm text-tinta-suave/60"
+                  title={`Se construye en el módulo ${l.pendiente}`}
+                >
+                  {l.label}
+                  <span className="rounded bg-neutro-suave px-1.5 text-[10px] font-medium">{l.pendiente}</span>
+                </span>
+              </li>
+            );
+          }
+          return (
+            <li key={hrefDe(l)}>
+              <Link
+                href={hrefDe(l)}
+                onClick={onCerrar}
+                title={l.ayuda}
+                aria-current={activo ? "page" : undefined}
+                className={`flex items-center rounded-md px-2 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-marca tactil:min-h-11 ${
+                  activo ? "bg-marca-suave font-medium text-marca-oscura" : "text-tinta hover:bg-neutro-suave"
+                }`}
+              >
+                {l.label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** «Proyección» → «proyeccion»: id estable y sin tildes para el subtítulo. */
+function slug(texto: string): string {
+  return texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-");
 }

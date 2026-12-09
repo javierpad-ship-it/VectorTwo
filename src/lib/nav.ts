@@ -20,13 +20,38 @@ export type NavLink = {
    * 1152 px. Lo heredan sus subrutas.
    */
   ancho?: "amplio";
+  /**
+   * UX 3 (§5.1, decisión 416): `false` = la entrada cuenta para `puedeVerRuta` (se abre por URL o desde un enlace de una pantalla) pero no se
+   * pinta en el menú. El menú no es seguridad: sacarla de aquí no la abre ni la cierra a nadie.
+   */
+  enMenu?: false;
 };
 
+/** Bloques del menú (UX 3, §5.1). General no tiene título ni se pliega; el resto se pliega. */
+export type BloqueMenu = "general" | "compras" | "planificacion" | "maestros" | "administracion";
+export type BloquePlegable = Exclude<BloqueMenu, "general">;
+
 export type NavSection = {
+  /** Identidad interna de la sección: clave de React y lo que leen las pruebas. En pantalla manda el bloque y, si hay, el subtítulo. */
   title: string;
   roles: Rol[];
   links: NavLink[];
+  /** Bloque plegable al que pertenece (UX 3, §5.1). */
+  bloque: BloqueMenu;
+  /** Rótulo corto del grupo dentro del bloque; solo se pinta si el bloque tiene dos o más grupos visibles para el rol. */
+  subtitulo?: string;
 };
+
+/** Orden, título visible y si se pliega cada bloque (UX 3, §5.1). El orden es el de Javier del 2026-11-02 y es igual para todos los roles. */
+export const BLOQUES_MENU: readonly { id: BloqueMenu; titulo: string | null; plegable: boolean }[] = [
+  { id: "general", titulo: null, plegable: false },
+  { id: "compras", titulo: "Compras", plegable: true },
+  { id: "planificacion", titulo: "Planificación", plegable: true },
+  { id: "maestros", titulo: "Maestros", plegable: true },
+  { id: "administracion", titulo: "Administración", plegable: true },
+];
+
+export const BLOQUES_PLEGABLES: readonly BloquePlegable[] = ["compras", "planificacion", "maestros", "administracion"];
 
 // Única lista de roles permitida fuera de `roles.ts` (00b §3.1, R-8). El gerente de compras ve todo (decisión 275) salvo las herramientas
 // del admin: Motor de IA y Migración del prototipo; Usuarios lo ve en solo lectura (decisión 277).
@@ -40,6 +65,8 @@ export const SECCION_DECIDIR = "Planificación · Decidir";
 export const SECCION_PROYECCION = "Planificación · Proyección en detalle";
 export const SECCION_DATOS = "Planificación · Datos";
 export const SECCIONES_PLANIFICACION = [SECCION_DECIDIR, SECCION_PROYECCION, SECCION_DATOS] as const;
+/** UX 3 (§5.1, decisión 415): los maestros que se configuran de vez en cuando, aparte de los de consulta. */
+export const SECCION_MAESTROS_CONFIGURACION = "Maestros · Configuración";
 
 /**
  * Única fuente de verdad del menú. De acá salen los links del sidebar y el
@@ -54,6 +81,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     title: "General",
     roles: TODOS,
+    bloque: "general",
     links: [{ href: "/", label: "Inicio", exact: true }],
   },
   {
@@ -63,6 +91,7 @@ export const NAV_SECTIONS: NavSection[] = [
     // los exige con `requirePlanner`. `/compras/agrupadores` (08b) es la excepción: los tres roles escriben agrupadores.
     title: "Compras",
     roles: TODOS,
+    bloque: "compras",
     links: [
       { href: "/compras", label: "Huecos", exact: true },
       { href: "/compras/flujo", label: "Flujo mensual", ancho: "amplio" },
@@ -82,9 +111,13 @@ export const NAV_SECTIONS: NavSection[] = [
   // 07j E2 (opción B, ficha 07j §4.8 [D1]): la sección se parte en tres grupos con el mismo rol y en este orden. Ninguna ruta cambia ni se quita:
   // `puedeVerRuta` autoriza exactamente lo mismo que con la sección única y el orden de Javier (Inicio, Compras, Planificación, Maestros,
   // Administración) se respeta: los tres grupos van juntos donde estaba Planificación.
+  // UX 3 (§5.1, decisión 414): los tres grupos se pintan bajo un solo título «Planificación», con los subtítulos «Decidir», «Proyección» y
+  // «Datos». Contenido, orden, rol y título interno no cambian.
   {
     title: SECCION_DECIDIR,
     roles: PLANIFICACION,
+    bloque: "planificacion",
+    subtitulo: "Decidir",
     links: [
       // 07j: mesa de decisión del objetivo anual por lámina (Claudio, Vector2 y Luis; ajustes, mix, aprobación con versiones y escritura en la
       // proyección). Encabeza «Decidir». Recalcular con otros parámetros y sobrescribir cifras fijadas a mano por otra persona son del admin.
@@ -99,6 +132,8 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     title: SECCION_PROYECCION,
     roles: PLANIFICACION,
+    bloque: "planificacion",
+    subtitulo: "Proyección",
     links: [
       // M7: proyección anual de unidades (año en curso y año siguiente); Por línea queda para corregir filas sueltas. 07k: con la proyección viva
       // es una sola pantalla; su subruta /planificacion/proyeccion/fotos (las fotos y el archivo anterior) hereda el permiso por prefijo y se abre
@@ -114,6 +149,8 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     title: SECCION_DATOS,
     roles: PLANIFICACION,
+    bloque: "planificacion",
+    subtitulo: "Datos",
     links: [
       { href: "/planificacion/venta-stock", label: "Carga de venta y stock" },
       { href: "/planificacion/curvas-estacionalidad", label: "Curvas de estacionalidad", sinPestanas: ["genero-mundo"] },
@@ -122,31 +159,44 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     // La sección la ven todos porque el árbol de producto es el vocabulario
     // común con los compradores (solo lectura para ellos; M1), y la matriz de
-    // responsables también (M1b). El resto de maestros sigue siendo de
-    // planificación.
+    // responsables también (M1b). UX 3 (§5.1, decisión 415): Maestros se parte en «Consulta» (esta sección, de todos) y «Configuración»
+    // (la siguiente, de planificación); el comprador ve solo esta y sin subtítulo.
     title: "Maestros",
     roles: TODOS,
+    bloque: "maestros",
+    subtitulo: "Consulta",
     links: [
       { href: "/maestros/arbol", label: "Árbol de producto" },
       // M1b: quién responde por cada género-mundo. Sin restricción de rol: el
       // comprador ve todo (el responsable es un filtro, no un permiso).
       { href: "/maestros/responsables", label: "Responsables género-mundo" },
-      // Informe de UX (A6): tres entradas empezaban por «Agrupación…»; cada una empieza ahora por lo que la distingue.
-      { href: "/maestros/marcas", label: "Marcas y agrupaciones", ayuda: "Agrupaciones de marca y marcas con tratamiento especial", roles: PLANIFICACION },
       // M15: PVP máximo y mínimo y marcaje por GML × agrupación de marca, con el objetivo de compra en cinco orígenes. Sin `roles`: el comprador
       // lo consulta para negociar (decisión 270); definir, importar y guardar parámetros se le ocultan y la API los exige con requirePlanner.
       { href: "/maestros/precios-objetivo", label: "Precios objetivo" },
-      { href: "/maestros/estacionalidad", label: "Agrupaciones de estacionalidad", roles: PLANIFICACION },
+    ],
+  },
+  {
+    // UX 3: las cinco entradas de configuración. El rol lo da la sección (antes, `roles: PLANIFICACION` en cada entrada): el resultado por rol es
+    // idéntico, y `puedeVerRuta` autoriza lo mismo que en la 0.29.0 (R-10).
+    title: SECCION_MAESTROS_CONFIGURACION,
+    roles: PLANIFICACION,
+    bloque: "maestros",
+    subtitulo: "Configuración",
+    links: [
+      // Informe de UX (A6): tres entradas empezaban por «Agrupación…»; cada una empieza ahora por lo que la distingue.
+      { href: "/maestros/marcas", label: "Marcas y agrupaciones", ayuda: "Agrupaciones de marca y marcas con tratamiento especial" },
+      { href: "/maestros/estacionalidad", label: "Agrupaciones de estacionalidad" },
       // M11: revisión (solo lectura) de cómo quedó la agrupación por nivel GML/GMLE.
-      { href: "/maestros/agrupacion-gmle", label: "Revisión de estacionalidad por línea", ayuda: "Reporte de agrupación GMLE (género · mundo · línea · equivalencia)", roles: PLANIFICACION },
-      { href: "/maestros/tiendas", label: "Tiendas y aperturas", roles: PLANIFICACION },
+      { href: "/maestros/agrupacion-gmle", label: "Revisión de estacionalidad por línea", ayuda: "Reporte de agrupación GMLE (género · mundo · línea · equivalencia)" },
+      { href: "/maestros/tiendas", label: "Tiendas y aperturas" },
       // M13: reglas de intercompany (rango IMI y % directo por marca × GML). El comprador ve el efecto en el flujo (M8), no la tabla.
-      { href: "/maestros/intercompany", label: "Intercompany", roles: PLANIFICACION },
+      { href: "/maestros/intercompany", label: "Intercompany" },
     ],
   },
   {
     title: "Administración",
     roles: ADMINISTRACION,
+    bloque: "administracion",
     links: [
       // 00b: el gerente de compras ve Usuarios en solo lectura (decisión 277); gestionar sigue siendo del admin (la API, con requireAdmin).
       { href: "/usuarios", label: "Usuarios" },
@@ -157,7 +207,9 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/administracion/ia", label: "Motor de IA", roles: SOLO_ADMIN },
       // 07j E1c: migración de las decisiones del prototipo a la mesa (una vez; el catálogo de láminas sale de Vector2). Solo admin (`requireAdmin`).
       // Se retira en la entrega siguiente a publicar enero de Y+1 (el importador responde `anio_solo_lectura`).
-      { href: "/administracion/mesa-importar", label: "Migración del prototipo (una vez)", roles: SOLO_ADMIN },
+      // UX 3 (§5.2, decisión 416): fuera del menú (`enMenu: false`) pero dentro del guard; se abre desde la Mesa de decisión anual › Láminas,
+      // con un enlace que solo ve el admin.
+      { href: "/administracion/mesa-importar", label: "Migración del prototipo (una vez)", roles: SOLO_ADMIN, enMenu: false },
     ],
   },
 ];
@@ -215,4 +267,135 @@ export function puedeVerRuta(rol: Rol, pathname: string): boolean {
     .map((l) => l.href)
     .filter((href) => href !== "/");
   return permitidas.some((href) => pathname === href || pathname.startsWith(`${href}/`));
+}
+
+// ─── Menú por bloques plegables (UX 3, §5) ───────────────────────────────────────────────────────────────────────────────────────────────
+// Todo lo de abajo es presentación: qué se pinta y qué bloque está abierto. El guard sigue siendo `puedeVerRuta`, que no mira nada de esto.
+
+export type GrupoMenu = {
+  /** `title` interno de la sección (clave de React). */
+  title: string;
+  /** Subtítulo a pintar, o null si el bloque tiene un solo grupo visible para el rol. */
+  subtitulo: string | null;
+  links: NavLink[];
+};
+
+export type BloqueVisible = {
+  id: BloqueMenu;
+  titulo: string | null;
+  plegable: boolean;
+  grupos: GrupoMenu[];
+  /** Entradas que se pintan en el bloque (lo que dice el título plegado: «Maestros · 8»). */
+  total: number;
+};
+
+/**
+ * Lo que se pinta para un rol: los bloques de `BLOQUES_MENU` con sus grupos, sin las entradas `enMenu: false` ni los grupos o bloques que quedan
+ * vacíos. El subtítulo de un grupo solo se pinta si el bloque tiene dos o más grupos visibles (el comprador ve Maestros sin «Consulta»).
+ */
+export function menuDe(rol: Rol): BloqueVisible[] {
+  const secciones = seccionesVisibles(rol)
+    .map((s) => ({ ...s, links: s.links.filter((l) => l.enMenu !== false) }))
+    .filter((s) => s.links.length > 0);
+  return BLOQUES_MENU.map((b) => {
+    const propias = secciones.filter((s) => s.bloque === b.id);
+    const conSubtitulos = propias.length >= 2;
+    return {
+      id: b.id,
+      titulo: b.titulo,
+      plegable: b.plegable,
+      grupos: propias.map((s) => ({ title: s.title, subtitulo: conSubtitulos ? (s.subtitulo ?? null) : null, links: s.links })),
+      total: propias.reduce((n, s) => n + s.links.length, 0),
+    };
+  }).filter((b) => b.grupos.length > 0);
+}
+
+/**
+ * Bloque de la entrada activa del menú (con la misma regla de `esActivo`), o null si ninguna entrada pintada está activa. Una ruta que solo
+ * corresponde a una entrada `enMenu: false` (la migración del prototipo) da null: abrirla no despliega ni marca nada.
+ */
+export function bloqueDeRuta(rol: Rol, pathname: string, pestana: string | null = null, enDetalleGm = false): BloqueMenu | null {
+  let mejor: { href: string; bloque: BloqueMenu } | null = null;
+  for (const b of menuDe(rol)) {
+    for (const g of b.grupos) {
+      for (const l of g.links) {
+        if (l.pendiente || !esActivo(pathname, l, pestana, enDetalleGm)) continue;
+        if (mejor === null || l.href.length > mejor.href.length) mejor = { href: l.href, bloque: b.id };
+      }
+    }
+  }
+  return mejor?.bloque ?? null;
+}
+
+// Pregunta 1 de la ficha, con su valor por defecto mientras Javier no conteste.
+const ABIERTOS_POR_DEFECTO: Record<Rol, readonly BloquePlegable[]> = {
+  admin: ["compras", "planificacion"],
+  planner: ["planificacion"],
+  comprador: ["compras"],
+  gerente_compras: ["compras"],
+};
+
+/** Bloques abiertos la primera vez, sin nada guardado (§5.3). General no se pliega nunca y no figura. */
+export function bloquesAbiertosPorDefecto(rol: Rol): BloquePlegable[] {
+  return [...ABIERTOS_POR_DEFECTO[rol]];
+}
+
+/** Lo guardado en el navegador: `true` = abierto. Las claves que faltan siguen el defecto del rol. */
+export type PlegadoGuardado = Partial<Record<BloquePlegable, boolean>>;
+export type EstadoMenu = Record<BloquePlegable, boolean>;
+
+const esBloquePlegable = (x: string): x is BloquePlegable => (BLOQUES_PLEGABLES as readonly string[]).includes(x);
+
+/**
+ * Qué bloques están abiertos: el defecto del rol, encima lo guardado y encima el bloque activo (si se pasa), que siempre queda abierto.
+ * `bloqueActivo` null (o General) no abre nada.
+ */
+export function estadoMenu(rol: Rol, guardado: PlegadoGuardado, bloqueActivo: BloqueMenu | null): EstadoMenu {
+  const defecto = ABIERTOS_POR_DEFECTO[rol];
+  const estado = {} as EstadoMenu;
+  for (const b of BLOQUES_PLEGABLES) estado[b] = guardado[b] ?? defecto.includes(b);
+  if (bloqueActivo && esBloquePlegable(bloqueActivo)) estado[bloqueActivo] = true;
+  return estado;
+}
+
+/** Clave de `localStorage` del plegado, por perfil: dos personas que comparten navegador no se pisan (§5.3). */
+export const PREFIJO_CLAVE_MENU = "vector2.menu.bloques.v1.";
+export function claveMenu(perfilId: string): string {
+  return `${PREFIJO_CLAVE_MENU}${perfilId}`;
+}
+
+/**
+ * Lectura tolerante de lo guardado (§5.3): JSON roto, `null` o algo que no es un objeto → `{}`; claves que no son bloques plegables y valores que
+ * no son booleanos se ignoran. Nunca lanza.
+ */
+export function leerPlegado(texto: string | null | undefined): PlegadoGuardado {
+  if (!texto) return {};
+  let crudo: unknown;
+  try {
+    crudo = JSON.parse(texto);
+  } catch {
+    return {};
+  }
+  if (crudo === null || typeof crudo !== "object" || Array.isArray(crudo)) return {};
+  const fuera: PlegadoGuardado = {};
+  for (const [k, v] of Object.entries(crudo as Record<string, unknown>)) {
+    if (esBloquePlegable(k) && typeof v === "boolean") fuera[k] = v;
+  }
+  return fuera;
+}
+
+/**
+ * Al navegar (§5.3): si el bloque de la ruta activa está plegado según lo guardado, devuelve el estado a guardar con ese bloque abierto; si ya está
+ * abierto, o la ruta no tiene bloque plegable, null (no se escribe nada). Quien la llama garantiza que `guardado` ya se leyó del navegador.
+ */
+export function aperturaAlNavegar(rol: Rol, guardado: PlegadoGuardado, bloqueActivo: BloqueMenu | null): EstadoMenu | null {
+  if (!bloqueActivo || !esBloquePlegable(bloqueActivo)) return null;
+  const actual = estadoMenu(rol, guardado, null);
+  if (actual[bloqueActivo]) return null;
+  return { ...actual, [bloqueActivo]: true };
+}
+
+/** Plegar o desplegar a mano: parte de lo que se ve (`visible`) y cambia solo ese bloque. */
+export function alternarBloque(visible: EstadoMenu, bloque: BloquePlegable): EstadoMenu {
+  return { ...visible, [bloque]: !visible[bloque] };
 }

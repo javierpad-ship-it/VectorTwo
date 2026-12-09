@@ -179,7 +179,7 @@ function BarraSuperior({
  * navegador al escribir. Año, grupo, filtros, lámina, proyección y pestaña viven en la URL. Admin y planner ajustan, aprueban y retiran; recalcular con
  * otros parámetros es solo del admin [D8]. Stock, llegadas con su ventana flotante y «Descargar Excel» del grupo (E1b, §5.6 y §8).
  */
-export function MesaPanel() {
+export function MesaPanel({ esAdmin = false }: { esAdmin?: boolean } = {}) {
   const params = useSearchParams();
   const pathname = usePathname();
   const filtros = useMemo(() => leerFiltrosUrl(params), [params]);
@@ -524,7 +524,7 @@ export function MesaPanel() {
       )}
 
       {o && filtros.pestana === "laminas" && (
-        <PestanaLaminas laminas={m?.laminas ?? []} sinLamina={o.gml_sin_lamina} opciones={o} onAbrir={(id) => navegar({ lamina: id, pestana: "mesa" })} onCatalogoCambiado={() => recargarTodo()} />
+        <PestanaLaminas laminas={m?.laminas ?? []} sinLamina={o.gml_sin_lamina} opciones={o} verMigracion={esAdmin} onAbrir={(id) => navegar({ lamina: id, pestana: "mesa" })} onCatalogoCambiado={() => recargarTodo()} />
       )}
 
       {o && filtros.pestana === "corridas" && <PestanaCorridas opciones={o} ocupado={accionCorrida.ocupado} onRecalcular={(p) => void recalcular(p)} />}

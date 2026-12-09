@@ -82,15 +82,16 @@ describe("seccionesVisibles", () => {
     const maestros = seccionesVisibles("comprador").find((s) => s.title === "Maestros");
     expect(maestros?.links.map((l) => l.href)).toEqual(["/maestros/arbol", "/maestros/responsables", "/maestros/precios-objetivo"]);
   });
-  it("el planner y el admin ven los ocho maestros (Intercompany de M13 al final y Precios objetivo de M15 tras las marcas), con los responsables justo después del árbol y el reporte GMLE tras la estacionalidad", () => {
+  it("el planner y el admin ven los ocho maestros, desde UX 3 en dos secciones: «Consulta» (árbol, responsables y precios objetivo) y «Configuración» (las cinco de planificación, con el reporte GMLE tras la estacionalidad e Intercompany al final)", () => {
     for (const rol of ["planner", "admin"] as const) {
-      const maestros = seccionesVisibles(rol).find((s) => s.title === "Maestros");
-      expect(maestros?.links).toHaveLength(8);
-      expect(maestros?.links.map((l) => l.href)).toContain("/maestros/precios-objetivo");
-      expect(maestros?.links.map((l) => l.href)).toContain("/maestros/intercompany");
-      const hrefs = maestros?.links.map((l) => l.href) ?? [];
+      const maestros = seccionesVisibles(rol).filter((s) => s.bloque === "maestros");
+      expect(maestros.map((s) => s.title)).toEqual(["Maestros", "Maestros · Configuración"]);
+      const hrefs = maestros.flatMap((s) => s.links.map((l) => l.href));
+      expect(hrefs).toHaveLength(8);
+      expect(maestros[0].links.map((l) => l.href)).toEqual(["/maestros/arbol", "/maestros/responsables", "/maestros/precios-objetivo"]);
+      expect(maestros[1].links.map((l) => l.href)).toEqual(["/maestros/marcas", "/maestros/estacionalidad", "/maestros/agrupacion-gmle", "/maestros/tiendas", "/maestros/intercompany"]);
       expect(hrefs.indexOf("/maestros/agrupacion-gmle")).toBe(hrefs.indexOf("/maestros/estacionalidad") + 1);
-      expect(maestros?.links.slice(0, 2).map((l) => l.label)).toEqual(["Árbol de producto", "Responsables género-mundo"]);
+      expect(maestros[0].links.slice(0, 2).map((l) => l.label)).toEqual(["Árbol de producto", "Responsables género-mundo"]);
     }
   });
   it("la entrada de responsables no tiene restricción de rol ni está pendiente", () => {

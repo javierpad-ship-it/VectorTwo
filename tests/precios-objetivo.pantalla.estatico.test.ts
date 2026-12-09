@@ -131,10 +131,11 @@ describe("estructura de la pantalla /maestros/precios-objetivo", () => {
 });
 
 describe("menú y acceso por rol", () => {
-  it("«Precios objetivo» está en Maestros después de «Marcas y agrupaciones», sin roles ni pendiente", () => {
+  it("«Precios objetivo» está en Maestros, grupo «Consulta», después de los responsables (UX 3, §5.1), sin roles ni pendiente", () => {
     const maestros = NAV_SECTIONS.find((s) => s.title === "Maestros");
     const hrefs = maestros?.links.map((l) => l.href) ?? [];
-    expect(hrefs.indexOf("/maestros/precios-objetivo")).toBe(hrefs.indexOf("/maestros/marcas") + 1);
+    expect(maestros?.subtitulo).toBe("Consulta");
+    expect(hrefs.indexOf("/maestros/precios-objetivo")).toBe(hrefs.indexOf("/maestros/responsables") + 1);
     const l = maestros?.links.find((x) => x.href === "/maestros/precios-objetivo");
     expect(l?.label).toBe("Precios objetivo");
     expect(l?.roles).toBeUndefined();

@@ -169,8 +169,12 @@ describe("R-7: menú del gerente", () => {
 
   it("General, Compras, las tres de Planificación, Maestros completos y Administración con Usuarios y Aprobadores de compras (08h)", () => {
     expect(titulos("gerente_compras")).toEqual(titulos("admin"));
-    const maestrosAdmin = NAV_SECTIONS.find((s) => s.title === "Maestros")?.links.map((l) => l.href);
-    expect(enlaces("gerente_compras", "Maestros")).toEqual(maestrosAdmin);
+    // UX 3 (§5.1): los maestros completos están en dos secciones, «Maestros» (consulta) y «Maestros · Configuración».
+    for (const t of ["Maestros", "Maestros · Configuración"]) {
+      const maestrosAdmin = NAV_SECTIONS.find((s) => s.title === t)?.links.map((l) => l.href);
+      expect(enlaces("gerente_compras", t), t).toEqual(maestrosAdmin);
+    }
+    expect(["Maestros", "Maestros · Configuración"].flatMap((t) => enlaces("gerente_compras", t))).toHaveLength(8);
     expect(enlaces("gerente_compras", "Administración")).toEqual(["/usuarios", "/administracion/aprobadores"]);
   });
 

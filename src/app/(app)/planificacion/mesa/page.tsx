@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { perfilActual } from "@/lib/auth/guard";
-import { puedeEditarMaestros } from "@/lib/auth/roles";
+import { esAdmin, puedeEditarMaestros } from "@/lib/auth/roles";
 import { MesaPanel } from "./mesa-panel";
 
 export const metadata = { title: "Mesa de decisión anual" };
@@ -13,7 +13,8 @@ export default async function MesaPage() {
   // Año, grupo, filtros, lámina, proyección y pestaña viven en la URL: useSearchParams pide Suspense.
   return (
     <Suspense fallback={<p className="py-10 text-center text-sm text-tinta-suave">Cargando…</p>}>
-      <MesaPanel />
+      {/* UX 3 (§5.2, decisión 416): el enlace a «Migración del prototipo» de la pestaña Láminas, solo para el admin. La pantalla sigue con su guard. */}
+      <MesaPanel esAdmin={esAdmin(r.rol)} />
     </Suspense>
   );
 }

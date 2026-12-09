@@ -318,6 +318,20 @@ describe("pestaña Láminas: botones de admin (§4.1, R52)", () => {
     expect(planner).not.toContain("Crear láminas desde Vector2");
     expect(planner).not.toContain("Deshacer catálogo");
   });
+  it("UX 3 (§5.2, decisión 416): el admin ve el enlace «Migración del prototipo (una vez)» a /administracion/mesa-importar, nunca deshabilitado; el planner, el gerente o sin `verMigracion`, no", () => {
+    const admin = html(createElement(PestanaLaminas, { ...props({ puede_cambiar_parametros: true, corrida_vigente: null }), verMigracion: true }));
+    expect(admin).toMatch(/<a[^>]*href="\/administracion\/mesa-importar"[^>]*>Migración del prototipo \(una vez\)<\/a>/);
+    expect(admin).toContain("Importa las decisiones del prototipo a la mesa. Se usa una sola vez");
+    expect(admin).toContain('aria-describedby="ayuda-migracion-prototipo"');
+    for (const otro of [html(createElement(PestanaLaminas, props({ puede_cambiar_parametros: false }))), html(createElement(PestanaLaminas, { ...props({ puede_cambiar_parametros: true }), verMigracion: false }))]) {
+      expect(otro).not.toContain("mesa-importar");
+      expect(otro).not.toContain("Migración del prototipo");
+    }
+    // La página calcula `verMigracion` con `esAdmin` en el servidor; el guard de /administracion/mesa-importar no cambia.
+    const pagina = readFileSync(path.join(process.cwd(), "src/app/(app)/planificacion/mesa/page.tsx"), "utf8");
+    expect(pagina).toContain("<MesaPanel esAdmin={esAdmin(r.rol)} />");
+    expect(readFileSync(path.join(process.cwd(), "src/app/(app)/planificacion/mesa/mesa-panel.tsx"), "utf8")).toContain("verMigracion={esAdmin}");
+  });
   it("sin corrida vigente, deshabilitados con «Recalcula Claudio primero»", () => {
     const s = html(createElement(PestanaLaminas, props({ puede_cambiar_parametros: true, corrida_vigente: null })));
     expect(s).toContain("Recalcula Claudio primero");
