@@ -432,17 +432,18 @@ describe("R-13 · «Mis compras» primero, y la barra compacta", () => {
   });
 
   it("el viaje activo compacto: «?» con `aria-expanded` y `aria-controls` hacia la explicación, plegada", () => {
+    // UX 5 (T3): el «?» es la `Ayuda` del kit; la explicación va en su recuadro (`popover`), oculto hasta abrirse.
     const h = html(createElement(BarraViajeActiva, { compacta: true, valor: "todos", viajes: [], onCambiar: () => {} }));
-    const controla = h.match(/aria-label="Qué es el viaje activo" aria-expanded="false" aria-controls="([^"]+)"/);
+    const controla = h.match(/aria-controls="([^"]+)" aria-expanded="false" aria-label="Qué es: Viaje activo"/);
     expect(controla).not.toBeNull();
-    expect(h).toMatch(new RegExp(`<p id="${controla![1]}" hidden=""[^>]*>Las listas de Compras y de Viajes y embarques muestran solo este viaje`));
+    expect(h).toMatch(new RegExp(`<div id="${controla![1]}" popover="auto" class="hidden [^"]*">[\\s\\S]*Las listas de Compras y de Viajes y embarques muestran solo este viaje`));
     expect(h).toMatch(/<label for="([^"]+)"[^>]*>Viaje activo<\/label>/);
     const idSelect = h.match(/<label for="([^"]+)"/)![1];
     expect(h).toMatch(new RegExp(`<select [^>]*id="${idSelect}"`));
     // La franja de Viajes y embarques no cambia.
     const franja = html(createElement(BarraViajeActiva, { valor: "todos", viajes: [], onCambiar: () => {} }));
     expect(franja).toContain('id="ayuda-viaje-activo"');
-    expect(franja).not.toContain("Qué es el viaje activo");
+    expect(franja).not.toContain("Qué es: Viaje activo");
   });
 
   it("el panel pasa el viaje compacto a la barra, con el aviso de todos los viajes en el pie", () => {
@@ -503,15 +504,18 @@ describe("QA tanda 3 · Registro en el primer tercio de una laptop de 768 px (pu
 });
 
 describe("QA tanda 3 · «Más filtros» y el viaje activo alineados (punto 5)", () => {
-  it("la explicación y el error del viaje activo van fuera de la celda, a todo el ancho y después de los campos: abrir el «?» no mueve nada", () => {
+  it("el error del viaje activo va fuera de la celda, a todo el ancho y después de los campos; la explicación flota: abrir el «?» no mueve nada", () => {
     const h = html(createElement(BarraViajeActiva, { compacta: true, valor: "todos", viajes: [], onCambiar: () => {}, error: "No se pudo guardar." }));
-    expect(h).toMatch(/<\/select><\/div><p id="[^"]+" hidden="" class="order-last col-span-full text-xs text-tinta-suave">/);
+    // UX 5 (T3): la explicación ya no es una fila de la rejilla, sino el recuadro `popover` de la `Ayuda`, dentro de la celda junto al «?».
+    expect(h).toMatch(/<\/select><\/div><div class="order-last col-span-full">/);
+    expect(h).not.toContain("<p id=");
+    expect(h).toMatch(/<\/button><div id="[^"]+" popover="auto"/);
     expect(h).toMatch(/<div class="order-last col-span-full"><div[^>]*>[\s\S]*No se pudo guardar\./);
   });
 
   it("el «?» conserva sus 44 px en táctil y la etiqueta baja al pie de su fila; la rejilla del Registro alinea por abajo", () => {
     const h = html(createElement(BarraViajeActiva, { compacta: true, valor: "todos", viajes: [], onCambiar: () => {} }));
-    expect(h).toMatch(/aria-label="Qué es el viaje activo"[^>]*class="[^"]*h-5 w-5[^"]*tactil:h-11 tactil:w-11/);
+    expect(h).toMatch(/aria-label="Qué es: Viaje activo"[^>]*class="[^"]*h-5 w-5[^"]*tactil:h-11 tactil:w-11/);
     expect(arbolBarra(propsBase()).props.clasesCampos).toBe("grid grid-cols-2 items-end gap-3 md:grid-cols-4");
   });
 });
