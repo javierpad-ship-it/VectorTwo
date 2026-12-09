@@ -117,6 +117,19 @@ export async function leerClaveEnProyeccionesDb(db: Db, proyeccionIds: readonly 
   return { data: data ?? [], error };
 }
 
+/** 07k E2a (Comparar): la foto más reciente tomada de una proyección (`foto_de_id`), o `null`. */
+export async function leerFotoMasRecienteDeDb(db: Db, proyeccionId: string) {
+  const { data, error } = await db
+    .from("proyecciones")
+    .select("*")
+    .eq("foto_de_id", proyeccionId)
+    .not("foto_motivo", "is", null)
+    .order("foto_tomada_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1);
+  return { data: data?.[0] ?? null, error };
+}
+
 /** 07k: la proyección viva (a lo sumo una: `proyecciones_viva_uniq`); `null` antes del paso a la viva. */
 export async function leerVivaDb(db: Db) {
   const { data, error } = await db.from("proyecciones").select("*").eq("es_viva", true).maybeSingle();
@@ -287,7 +300,7 @@ export async function eliminarProyeccionCondicional(db: Db, id: string, limiteIs
  * escriben (la aprobación en bloque con las filas de `Y+1`, que no recalculan nada desde el histórico): el registro completo con su `updated_at`, `decision_lote_id`
  * y `decision_ia_fila_id`.
  */
-export type ColumnasFilas = "ligeras" | "cerrada" | "previas" | "completas" | "decision" | "decision_historico" | "seguimiento";
+export type ColumnasFilas = "ligeras" | "cerrada" | "previas" | "completas" | "decision" | "decision_historico" | "seguimiento" | "comparar";
 
 /** Sin `historico`: lo que leen `matriz`, `mensual` y el contrato de M8. */
 export const COLUMNAS_FILA_LIGERA =
@@ -313,6 +326,8 @@ const COLUMNAS_FILA: Record<ColumnasFilas, string> = {
   decision_historico: `${COLUMNAS_FILA_DECISION}, ${COLUMNAS_HISTORICO_DECISION}`,
   // 07i: lo justo para el plan de la ventana y el ritmo (curva y φ de la fila; meses, origen y método del registro). Sin `historico` ni `participaciones`.
   seguimiento: "id, clave, tienda_id, gml_id, equivalencia_id, agrupacion_marca_id, nivel_proyectado, temporada, curva, factores_mes, activo",
+  // 07k E2a: Comparar, el chip «Cambió desde …» de Por línea y el plan vivo de Seguimiento suman lo guardado: identidad de la fila y vigente y meses del registro.
+  comparar: "id, clave, tienda_id, gml_id, equivalencia_id, agrupacion_marca_id, activo",
 };
 const COLUMNAS_ANIO: Record<ColumnasFilas, string> = {
   ligeras: COLUMNAS_ANIO_LIGERA,
@@ -322,6 +337,7 @@ const COLUMNAS_ANIO: Record<ColumnasFilas, string> = {
   decision: "*",
   decision_historico: "*",
   seguimiento: "id, fila_id, anio, bloque, subbloque, vendido, propuesto, decidido, metodo, meses, origen_meses, activo",
+  comparar: "id, fila_id, anio, decidido, propuesto, meses, activo",
 };
 
 export type OpcionesFilas = {
@@ -696,6 +712,11 @@ export async function leerTiendaPorId(db: Db, id: string) {
 
 export function leerNombresAgrupacionesMarca(db: Db) {
   return leerTodo<{ id: string; nombre: string; orden: number }>((d, h) => db.from("agrupaciones_marca").select("id, nombre, orden").order("orden").order("id").range(d, h));
+}
+
+/** 07k E2a (Comparar): las agrupaciones de marca con su nombre y si están activas (todas: una foto vieja puede tener una que hoy no lo está). */
+export function leerAgrupacionesMarcaTodas(db: Db) {
+  return leerTodo<{ id: string; nombre: string; activo: boolean }>((d, h) => db.from("agrupaciones_marca").select("id, nombre, activo").order("id").range(d, h));
 }
 
 export function leerAgrupacionesEstacionalidadTodas(db: Db) {

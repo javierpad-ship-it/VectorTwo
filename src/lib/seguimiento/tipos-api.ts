@@ -99,6 +99,13 @@ export type NodoSeguimientoApi = CifrasSeguimiento & {
   por_segmento: PorSegmentoApi[];
   /** La vigente propia o heredada (§5.5) o null. */
   revision: RevisionBreveApi | null;
+  /**
+   * 07k E2a (§12.3.6), columna «Plan vivo»: Σ `meses[1..12]` del año de la referencia de los registros activos de la VIVA en el nodo, con la misma regla de
+   * segmento que el plan (`tienda_id` de la fila de la viva, o «mismas»). `null` si la referencia es la viva, si la viva es de otro año o si no hay viva.
+   */
+  plan_vivo: number | null;
+  /** `plan_vivo − plan_anual` (lo que cambió la viva desde la referencia); `null` cuando `plan_vivo` lo es. */
+  delta_vivo_u: number | null;
 };
 
 export type TipoSegmento = "red" | "mismas" | "nueva" | "cierre";

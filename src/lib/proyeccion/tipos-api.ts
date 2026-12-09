@@ -670,6 +670,12 @@ export type AnioFilaApi = {
    * trae `decision_lote` (no es una aprobación en bloque). Ausente donde tampoco viene `decision_lote`. Solo se lee para mostrar.
    */
   decision_mesa?: DecisionMesaApi | null;
+  /**
+   * 07k E2a (chip «Cambió desde …» de Por línea): el vigente de la misma clave y año en la foto de referencia de la viva (`foto_comparacion` de la
+   * respuesta). Solo en `GET …/lineas` de la viva con foto de referencia (que no sea la viva): `null` = la clave no estaba en la foto («Nueva desde …»).
+   * Ausente en todas las demás lecturas, y en `/lineas` sin foto (no se agrega nada).
+   */
+  vigente_foto?: number | null;
 };
 
 /** 07j E2: la escritura de la mesa que decidió un registro. `lamina_titulo`/`version` nulos si no se encontró la aprobación (no debería pasar). */
@@ -1138,7 +1144,15 @@ export type RespuestaLineasApi = {
   prueba_anterior: { propuesto: number; real: number; desvio_pct: number | null; eat_m6: number | null; eat_m6_cobertura: number } | null;
   avisos_linea: "tienda_nueva_sin_decidir"[];
   indice_lineas: IndiceLineaApi[];
+  /**
+   * 07k E2a: la foto contra la que se mide el chip «Cambió desde …» (la de referencia de `(año de la viva, k')`; `periodo` = `aaaa-mm`). Solo cuando la
+   * proyección es la viva, hay línea elegida y su foto de referencia existe y no es la viva; si no, `null` y los registros no traen `vigente_foto`.
+   */
+  foto_comparacion: FotoComparacionApi | null;
 };
+
+/** 07k E2a: la foto del chip «Cambió desde …» de Por línea. */
+export type FotoComparacionApi = { id: string; nombre: string; periodo: string };
 
 /**
  * `0.10.7` (07b): respuesta de `PUT …/filas/[filaId]/anios/[anio]`. Al decidir una fila de tienda, el total de la tienda pasa a `D + Δ`

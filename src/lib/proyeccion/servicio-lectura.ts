@@ -27,8 +27,10 @@ import { aTiendaApi, cargarMatriz, crecimientoParaApi, falla, fallaDb, fallaMens
 import { fraccionDeTienda } from "./decision";
 import type { CrecimientoDeApi } from "./persistencia";
 import type { ProyeccionDb } from "./consultas";
-import type { DecisionIaApi, FiltroMatrizApi, HistoricoFila, FilaDetalleApi, MarcasDeFilaApi, OrigenComposicion, RespuestaLineasApi, TiendaLineaApi, TiendaLineaBaseApi, RespuestaMatrizApi, RespuestaMensualApi, RespuestaFilasTiendaApi, RespuestaTiendasApi, ResumenProyeccion } from "./tipos";
+import type { DecisionIaApi, FotoComparacionApi, FiltroMatrizApi, HistoricoFila, FilaDetalleApi, MarcasDeFilaApi, OrigenComposicion, RespuestaLineasApi, TiendaLineaApi, TiendaLineaBaseApi, RespuestaMatrizApi, RespuestaMensualApi, RespuestaFilasTiendaApi, RespuestaTiendasApi, ResumenProyeccion } from "./tipos";
 import { UMBRAL_COLA_LARGA } from "./tipos";
+import { conVigenteFoto, vigentesDeFoto, type FilaParaComparar } from "./comparar";
+import { leerFotoReferencia, leerKPrima } from "./viva";
 
 /**
  * Lecturas de una proyección (Parte 1, detalle de fila, matriz, mensual y tiendas). Solo servidor; ninguna escribe. La matriz
@@ -111,6 +113,20 @@ const sinAcentos = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toL
 
 const MAX_LINEAS_CON_FILAS = 40;
 
+/**
+ * 07k E2a (§12.3.6): la foto del chip «Cambió desde …»: la de referencia de `(año de la viva, k')`, solo si `p` es la viva y la foto existe y no es la
+ * viva (R6). `null` en cualquier otro caso (y entonces no se agrega nada a la respuesta).
+ */
+async function fotoDelChip(d: Db, p: ProyeccionDb): Promise<Salida<{ foto: ProyeccionDb; periodo: string } | null>> {
+  if (p.es_viva !== true) return listo(null);
+  const k = await leerKPrima(d);
+  if (k.respuesta) return falla(k.respuesta);
+  if (k.data === null) return listo(null);
+  const f = await leerFotoReferencia(d, p.anio_en_curso, k.data);
+  if (f.respuesta) return falla(f.respuesta);
+  return listo(f.data && f.data.id !== p.id ? { foto: f.data, periodo: k.data } : null);
+}
+
 export async function leerLineas(id: string, f: { genero_id?: string; mundo_id?: string; linea_id?: string; q?: string }): Promise<Salida<RespuestaLineasApi>> {
   const d = db();
   const bR = await base(d, id);
@@ -170,6 +186,7 @@ export async function leerLineas(id: string, f: { genero_id?: string; mundo_id?:
     prueba_anterior: null,
     avisos_linea: [],
     indice_lineas: indice,
+    foto_comparacion: null,
   };
   if (!hayFiltro || nodos.length === 0 || nodos.length > MAX_LINEAS_CON_FILAS) return listo(vacia);
 
@@ -306,12 +323,28 @@ export async function leerLineas(id: string, f: { genero_id?: string; mundo_id?:
     return !!r && r.bloque === "nuevas" && !(decididaPorTienda.get(`${x.tienda_id}#${Y}`) ?? false) && (r.propuesto ?? 0) > 0;
   });
 
+  // 07k E2a: el chip «Cambió desde …»: una lectura de las filas de la foto de referencia para estas GML (`proyeccion_filas_gml_idx`).
+  const chip = await fotoDelChip(d, b.p);
+  if (chip.respuesta) return falla(chip.respuesta);
+  let fotoComparacion: FotoComparacionApi | null = null;
+  let filasConFoto = filasApi;
+  let filasTiendaConFoto = filasTienda;
+  if (chip.data) {
+    const deFoto = await leerFilasConAnios(d, chip.data.foto.id, { columnas: "comparar", gmlIds: nodos, soloActivas: true });
+    if (deFoto.error) return fallaDb(deFoto.error, "proyección: leer la línea en la foto");
+    const vigentes = vigentesDeFoto(deFoto.data as unknown as FilaParaComparar[]);
+    filasConFoto = conVigenteFoto(filasApi, vigentes);
+    filasTiendaConFoto = conVigenteFoto(filasTienda, vigentes);
+    fotoComparacion = { id: chip.data.foto.id, nombre: chip.data.foto.nombre, periodo: chip.data.periodo };
+  }
+
   return listo({
     ...vacia,
-    filas: filasApi,
+    filas: filasConFoto,
     historico_linea: historicoLinea,
     tiendas_linea: tiendasLinea,
-    filas_tienda: filasTienda,
+    filas_tienda: filasTiendaConFoto,
+    foto_comparacion: fotoComparacion,
     marcas,
     prueba_anterior: prueba,
     avisos_linea: sinDecidir ? ["tienda_nueva_sin_decidir"] : [],

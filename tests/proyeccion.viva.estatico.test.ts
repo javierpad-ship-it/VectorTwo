@@ -110,6 +110,7 @@ describe("rutas de 07k: el guard es la primera línea", () => {
     // E2a (R31, rutas de lectura).
     "src/app/api/proyeccion/proyecciones/[id]/eventos/route.ts": ["GET"],
     "src/app/api/proyeccion/proyecciones/[id]/filas/[filaId]/historial/route.ts": ["GET"],
+    "src/app/api/proyeccion/fotos/comparar/route.ts": ["GET"],
   };
   it("cada handler abre con requirePlanner y responde su error antes de nada", () => {
     for (const [ruta, metodos] of Object.entries(RUTAS)) {
@@ -136,10 +137,15 @@ describe("rutas de 07k: el guard es la primera línea", () => {
   });
 });
 
-describe("07k E2a: el Historial es de solo lectura y no importa el motor de cálculo (R20, R31)", () => {
-  const LECTORES = ["src/lib/proyeccion/servicio-historial.ts", "src/lib/proyeccion/historial-reglas.ts"];
+describe("07k E2a: el Historial y Comparar son de solo lectura y no importan el motor de cálculo (R20, R31)", () => {
+  const LECTORES = [
+    "src/lib/proyeccion/servicio-historial.ts",
+    "src/lib/proyeccion/historial-reglas.ts",
+    "src/lib/proyeccion/servicio-comparar.ts",
+    "src/lib/proyeccion/comparar.ts",
+  ];
 
-  it("R20: servicio-historial.ts y sus reglas no importan el cálculo, la venta ni el contexto del modelo", () => {
+  it("R20: servicio-historial.ts, servicio-comparar.ts y sus reglas no importan el cálculo, la venta ni el contexto del modelo", () => {
     for (const ruta of LECTORES) {
       const t = sinComentarios(fuente(ruta));
       expect(t, ruta).not.toMatch(/from\s+["'][^"']*\/calculo["']/);
@@ -149,7 +155,7 @@ describe("07k E2a: el Historial es de solo lectura y no importa el motor de cál
     }
   });
 
-  it("R31: nada escribe en las rutas de lectura del Historial ni inserta un deshacer con deshace_evento_id", () => {
+  it("R31: nada escribe en las rutas de lectura del Historial y de Comparar ni inserta un deshacer con deshace_evento_id", () => {
     for (const ruta of LECTORES) {
       const t = sinComentarios(fuente(ruta));
       expect(t, ruta).not.toMatch(/\.(insert|update|upsert|delete)\(/);

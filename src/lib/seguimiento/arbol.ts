@@ -170,9 +170,44 @@ export function agregarNodos(filas: readonly FilaSeguimiento[], catalogo: Catalo
       bajo_minimo_u: bajoMinimoU,
       por_segmento: porSegmento.get(k) ?? [],
       revision: null,
+      // 07k E2a: el plan vivo se une después (`conPlanVivo`), fuera de la caché del árbol.
+      plan_vivo: null,
+      delta_vivo_u: null,
     });
   }
   return ordenarNodos(salida);
+}
+
+// ─── 07k E2a: plan vivo (§12.3.6) ───
+
+/** Una fila de la viva para el plan vivo: su GML, su segmento (`tienda_id ?? "mismas"`) y Σ `meses[1..12]` de su registro activo del año. */
+export type FilaVivo = { gml_id: string; segmento: "mismas" | string; anual: number };
+
+/**
+ * `ambito|clave` → Σ del plan vivo de las filas del segmento en ese nodo (GML, GM, género y total), con la misma identidad que el árbol del plan. Las filas
+ * cuyo GML no está en el catálogo no suman (como en el plan).
+ */
+export function planVivoPorNodo(filas: readonly FilaVivo[], catalogo: CatalogoNodos, segmento: "red" | "mismas" | string): Map<string, number> {
+  const salida = new Map<string, number>();
+  for (const f of filas) {
+    if (segmento !== "red" && f.segmento !== segmento) continue;
+    const ids = identidadesDe(f.gml_id, catalogo);
+    if (!ids) continue;
+    for (const id of ids) {
+      const k = llave(id.ambito, id.clave);
+      salida.set(k, (salida.get(k) ?? 0) + f.anual);
+    }
+  }
+  return salida;
+}
+
+/** Une el plan vivo a los nodos (copias: los del árbol están congelados en la caché). Sin `vivo` (no aplica), los deja en `null`. */
+export function conPlanVivo(nodos: readonly NodoSeguimientoApi[], vivo: ReadonlyMap<string, number> | null): NodoSeguimientoApi[] {
+  if (vivo === null) return nodos.map((n) => ({ ...n, plan_vivo: null, delta_vivo_u: null }));
+  return nodos.map((n) => {
+    const plan = vivo.get(llave(n.ambito, n.clave)) ?? 0;
+    return { ...n, plan_vivo: plan, delta_vivo_u: plan - n.plan_anual };
+  });
 }
 
 /** §5.7: `|desvio_u|` de mayor a menor, luego nombre (`es`), luego clave. Determinista. */

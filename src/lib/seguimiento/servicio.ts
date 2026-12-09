@@ -14,9 +14,10 @@ import { falla, fallaDb, fallaMensaje, listo, parametrosDe, type Db, type Salida
 import type { Json } from "@/lib/supabase/database.types";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { hoyLima } from "@/lib/tiendas/estado";
-import { asegurarFotoReferencia, leerFotoReferencia, rolDeEvento } from "@/lib/proyeccion/viva";
+import { asegurarFotoReferencia, leerFotoReferencia, leerRevision, rolDeEvento } from "@/lib/proyeccion/viva";
+import { mesesDe } from "@/lib/proyeccion/comparar";
 import { enTrabajoPorDefecto, proyeccionQueUsaComprasDeLista } from "@/lib/proyeccion/viva-reglas";
-import { agregarNodos, porAgrupacion, porMes, porTienda, resumenDe, sensibilidadDe, type ContextoArbol } from "./arbol";
+import { agregarNodos, conPlanVivo, planVivoPorNodo, porAgrupacion, porMes, porTienda, resumenDe, sensibilidadDe, type ContextoArbol, type FilaVivo } from "./arbol";
 import { avisosSeguimiento } from "./avisos";
 import { insertarRevision, leerHistorialRevisiones, leerRevisionesDeVentana, leerVentaSeguimiento, type FiltroNodoRevision, type RevisionDb } from "./consultas";
 import { enlaceAjustar, motivoSinEnlaceAjustar } from "./enlaces";
@@ -99,6 +100,8 @@ type ArbolCacheado = {
 const cachePlan = new CacheDireccion<ReferenciaPlan>();
 const cacheVenta = new CacheDireccion<VentaSeguimiento>();
 const cacheNodos = new CacheDireccion<ArbolCacheado>();
+/** 07k E2a: las filas de la viva para el plan vivo, por `vivo|id|revision|updated_at|año` (la guardia sube la revisión en cada escritura de la viva). */
+const cacheVivo = new CacheDireccion<FilaVivo[]>();
 /**
  * §3.4, tablero: `referencia | huella de las cargas de la ventana | hasta_ventana | huella de maestros` → la clave del árbol por defecto en «red». Lo
  * escribe cada lectura de ese árbol; `resumenParaTablero` lo usa para mirar la caché sin leer el plan ni la venta (el árbol caduca con su TTL).
@@ -110,6 +113,7 @@ export function vaciarCachesSeguimiento(): void {
   cachePlan.vaciar();
   cacheVenta.vaciar();
   cacheNodos.vaciar();
+  cacheVivo.vaciar();
   registroPorDefecto.clear();
 }
 
@@ -412,6 +416,35 @@ async function calcularArbol(d: Db, ctx: Contexto, r: Referencia, segmento: stri
 
 const prefijoPorDefecto = (id: string, huellaVentana: string, hastaVentana: string | null, huellaMaestros: string): string => `${id}|${huellaVentana}|${hastaVentana ?? "-"}|${huellaMaestros}`;
 
+// ─── 07k E2a: plan vivo (§12.3.6) ───
+
+/**
+ * `ambito|clave` → plan vivo del segmento, o `null` si no aplica: la referencia es la viva, la viva es de otro año o no hay viva. La lectura de la viva
+ * (solo el año de la referencia, columnas mínimas) se cachea por `vivo|id|revision|updated_at|año`; la suma por nodo se hace en cada pedido.
+ */
+async function planVivoDe(d: Db, ctx: Contexto, r: Referencia, segmento: string): Promise<Salida<Map<string, number> | null>> {
+  const viva = ctx.proyecciones.find((p) => p.es_viva === true) ?? null;
+  if (!viva || r.p.es_viva === true || r.p.id === viva.id || viva.anio_en_curso !== r.anio) return listo(null);
+  const rev = await leerRevision(d, viva.id);
+  if (rev.respuesta) return falla(rev.respuesta);
+  const clave = `vivo|${viva.id}|${rev.data.revision}|${viva.updated_at}|${r.anio}`;
+  const leido = await cacheVivo.obtener<PostgrestError>(clave, async () => {
+    const filas = await leerFilasConAnios(d, viva.id, { columnas: "comparar", soloAnio: r.anio, soloActivas: true });
+    if (filas.error) return { data: null, error: filas.error };
+    const salida: FilaVivo[] = [];
+    for (const f of filas.data) {
+      if (f.activo === false) continue;
+      const a = f.proyeccion_fila_anios.find((x) => x.anio === r.anio && x.activo !== false);
+      if (!a) continue;
+      salida.push({ gml_id: f.gml_id, segmento: f.tienda_id ?? "mismas", anual: mesesDe(a.meses).reduce((s, m) => s + m, 0) });
+    }
+    return { data: salida, error: null };
+  });
+  if (leido.error) return fallaDb(leido.error, "seguimiento: leer la proyección viva");
+  if (!leido.data) return fallaMensaje(MENSAJE_PLAN_NO_LEIDO, 500);
+  return listo(planVivoPorNodo(leido.data, catalogoDe(ctx.maestros), segmento));
+}
+
 // ─── Revisiones (sin caché) ───
 
 type RevisionLeida = {
@@ -590,6 +623,9 @@ export async function leerSeguimiento(q: SeguimientoQuery): Promise<Salida<Segui
     if (revs.respuesta) return falla(revs.respuesta);
     nodos = unirRevisiones(arbol.nodos, revs.data, r, catalogoDe(ctx.maestros));
   }
+  const vivo = await planVivoDe(d, ctx, r, q.segmento);
+  if (vivo.respuesta) return falla(vivo.respuesta);
+  nodos = conPlanVivo(nodos, vivo.data);
   return listo({
     referencia: referenciaApi(r),
     ventana: { meses: r.ventana.meses, k_prima: r.kPrima, hasta_ventana: r.ventana.hastaVentana, huella_cargas: r.huellaVentana, meses_faltantes: r.ventana.faltantes, anio_terminado: r.ventana.anioTerminado },

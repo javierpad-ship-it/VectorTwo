@@ -323,6 +323,7 @@ export function respuestaLineas(extra: Partial<RespuestaLineasApi> = {}): Respue
     prueba_anterior: { propuesto: 16210, real: 16480, desvio_pct: -1.6, eat_m6: 9.8, eat_m6_cobertura: 1 },
     avisos_linea: ["tienda_nueva_sin_decidir"],
     indice_lineas: INDICE,
+    foto_comparacion: null,
     ...extra,
   };
 }
