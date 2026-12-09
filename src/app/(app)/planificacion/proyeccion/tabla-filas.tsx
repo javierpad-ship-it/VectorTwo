@@ -3,6 +3,17 @@
 import { Fragment, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  CLASE_COLUMNA_FIJA,
+  CLASE_CONTENEDOR_FIJO,
+  CLASE_ENCABEZADO_FIJO,
+  CLASE_ESQUINA_ENCABEZADO,
+  CLASE_ESQUINA_PIE_GRUESA,
+  CLASE_PIE_FIJO,
+  LINEA_BAJO_ENCABEZADO,
+  LINEA_SOBRE_PIE_GRUESA,
+  propsContenedorFijo,
+} from "@/components/ui/tabla-fija";
 import { formatearNumero } from "@/lib/formato";
 import type { IaFilaApi } from "@/lib/ia/tipos-api";
 import type { AnioFilaApi, AvisoFila, FilaApi, RespuestaLineasApi } from "@/lib/proyeccion/tipos-api";
@@ -30,7 +41,36 @@ import {
   type SeccionApertura,
 } from "./vista";
 
-const TH = "px-3 py-2 font-medium";
+/** Encabezado: fondo opaco porque el `<thead>` queda fijo (UX 5, §3.2.2). */
+const TH = "bg-neutro-suave px-3 py-2 font-medium";
+
+/** Encabezado de una cifra: línea inferior como sombra (con `border-collapse` el borde no viaja con el encabezado fijo). */
+const TH_CIFRA = `${TH} text-right ${LINEA_BAJO_ENCABEZADO}`;
+
+/** Nombre accesible de la tabla de Por línea; la región que la desplaza se llama «… (desplazable)». */
+export const ETIQUETA_TABLA_FILAS = "Filas de la línea";
+
+/**
+ * Primera columna de las filas (base y de tiendas nuevas): `th` fija con ancho definido (288 px). Con `table-layout: auto` un `max-w-*` en la
+ * celda no la limita: lo hace el `div` interior con `max-w-72` (`CLASE_NOMBRE_FILA`), y así el `scroll-pl-72` del contenedor la cubre siempre.
+ * El fondo (opaco) lo pone cada fila.
+ */
+const CLASE_TH_FILA = `${CLASE_COLUMNA_FIJA} w-72 min-w-72 px-3 py-2 text-left align-middle font-normal`;
+
+/**
+ * El `div` de la primera celda: nombre, avisos, texto de cola larga (`basis-full`), «meses» y «¿por qué?» en un `flex-wrap` de 288 px como
+ * máximo. Admite un elemento más sin cambiar el ancho (el chip «Cambió desde…» de 07k E2, contrato §8.1 de la ficha de UX 5).
+ */
+const CLASE_NOMBRE_FILA = "flex max-w-72 flex-wrap items-center gap-2";
+
+/**
+ * Contenido de una fila a todo el ancho (título de sección, «meses», «¿por qué?»): queda a la vista al desplazar en horizontal. `100cqw` es el
+ * ancho visible del contenedor (`@container`).
+ */
+const CLASE_ANCHO_VISIBLE = "sticky left-0 w-[100cqw] max-w-full";
+
+/** Celdas del pie: fondo opaco (el `<tfoot>` queda fijo). */
+const TD_PIE = "bg-neutro-suave px-3 py-2";
 
 /** Los avisos que se ven en la tabla (el resto, en el detalle de la fila). */
 const AVISOS_EN_TABLA: ReadonlySet<AvisoFila> = new Set<AvisoFila>(["curva_cambio", "propuesta_cambio", "sin_curva", "avance_bajo", "plan_anterior", "cola_larga", "revision_cola_larga", "cola_larga_con_quiebres", "disponibilidad_bajo_minimo"]);
@@ -166,26 +206,26 @@ export function TablaFilas({
           CSV
         </Button>
       </div>
-      <div className="overflow-x-auto rounded-lg border border-borde">
-        <table className="w-full text-sm">
-          <thead className="bg-neutro-suave text-left text-xs uppercase tracking-wide text-tinta-suave">
+      <div className={`${CLASE_CONTENEDOR_FIJO} @container md:scroll-pt-12 md:scroll-pb-32 scroll-pl-72`} {...propsContenedorFijo(ETIQUETA_TABLA_FILAS)}>
+        <table className="w-full text-sm" aria-label={ETIQUETA_TABLA_FILAS}>
+          <thead className={`${CLASE_ENCABEZADO_FIJO} bg-neutro-suave text-left text-xs uppercase tracking-wide text-tinta-suave`}>
             <tr>
-              <th className={TH}>Agrup. marca</th>
+              <th className={`${TH} ${CLASE_ESQUINA_ENCABEZADO}`}>Agrup. marca</th>
               {historicos.map((h) => (
-                <th key={h} className={`${TH} text-right`}>
+                <th key={h} className={TH_CIFRA}>
                   {h}
                 </th>
               ))}
-              <th className={`${TH} text-right`}>{y} vendido</th>
-              <th className={`${TH} text-right`}>Avance</th>
-              <th className={`${TH} text-right`}>{y} propuesto</th>
-              <th className={`${TH} text-right`}>{y} decidido</th>
-              <th className={`${TH} text-right`} title={`% de ${y + 1} sobre la venta de ${y} corregida del Niño de la fila. Vacío = el aprobado de la combinación género · mundo (o el Resto aprobado).`}>
+              <th className={TH_CIFRA}>{y} vendido</th>
+              <th className={TH_CIFRA}>Avance</th>
+              <th className={TH_CIFRA}>{y} propuesto</th>
+              <th className={TH_CIFRA}>{y} decidido</th>
+              <th className={TH_CIFRA} title={`% de ${y + 1} sobre la venta de ${y} corregida del Niño de la fila. Vacío = el aprobado de la combinación género · mundo (o el Resto aprobado).`}>
                 Crec.
               </th>
-              <th className={`${TH} text-right`}>{y + 1} propuesto</th>
-              {conIa && <EncabezadosIa y={y} />}
-              <th className={`${TH} text-right`}>{y + 1} decidido</th>
+              <th className={TH_CIFRA}>{y + 1} propuesto</th>
+              {conIa && <EncabezadosIa y={y} claseCelda={`bg-neutro-suave ${LINEA_BAJO_ENCABEZADO}`} />}
+              <th className={TH_CIFRA}>{y + 1} decidido</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-borde">
@@ -206,8 +246,8 @@ export function TablaFilas({
               return (
                 <Fragment key={f.id}>
                   <tr className={seleccionada ? "bg-marca-suave/60" : "hover:bg-fondo/60"}>
-                    <td className="px-3 py-2 align-middle">
-                      <div className="flex flex-wrap items-center gap-2">
+                    <th scope="row" className={`${CLASE_TH_FILA} ${seleccionada ? "bg-marca-suave" : "bg-superficie"}`}>
+                      <div className={CLASE_NOMBRE_FILA}>
                         <button type="button" onClick={() => onSeleccionar(f.id)} aria-pressed={seleccionada} title="Abrir el detalle de la fila" className="text-left font-medium text-marca-oscura underline-offset-2 hover:underline">
                           {nombre}
                         </button>
@@ -226,7 +266,7 @@ export function TablaFilas({
                           </button>
                         )}
                       </div>
-                    </td>
+                    </th>
                     {historicos.map((h) => (
                       <td key={h} className={`px-3 py-2 ${NUM}`}>
                         {unidades(historicoDe(f, h))}
@@ -287,15 +327,17 @@ export function TablaFilas({
                   </tr>
                   {iaF && porques.has(f.id) && (
                     <tr className="bg-marca-suave/30">
-                      <td colSpan={columnas} className="px-3 py-3">
-                        <PorQueIa ia={iaF} />
+                      <td colSpan={columnas} className="p-0">
+                        <div className={`${CLASE_ANCHO_VISIBLE} px-3 py-3`}>
+                          <PorQueIa ia={iaF} />
+                        </div>
                       </td>
                     </tr>
                   )}
                   {abiertas.has(f.id) && (
                     <tr className="bg-fondo/60">
-                      <td colSpan={columnas} className="px-3 py-3">
-                        <div className="grid gap-3 lg:grid-cols-2">
+                      <td colSpan={columnas} className="p-0">
+                        <div className={`${CLASE_ANCHO_VISIBLE} grid gap-3 px-3 py-3 lg:grid-cols-2`}>
                           <MesesDeRegistro registro={rY} titulo={`${y} · real hasta el último mes cerrado, proyectado en cursiva`} />
                           <MesesDeRegistro registro={rS} titulo={`${y + 1} · proyectado con la curva vigente`} />
                         </div>
@@ -308,8 +350,8 @@ export function TablaFilas({
             {secciones.map((s) => (
               <Fragment key={s.clave}>
                 <tr className="bg-neutro-suave/60">
-                  <th colSpan={columnas} scope="colgroup" className="px-3 py-2 text-left text-xs font-normal">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <th colSpan={columnas} scope="colgroup" className="p-0 text-left text-xs font-normal">
+                    <div className={`${CLASE_ANCHO_VISIBLE} flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2`}>
                       <span className="font-semibold text-tinta">{tituloSeccionApertura(s)}</span>
                       <span className="text-tinta-suave">{textoTotalTienda(s.total_tienda)}</span>
                       <span className="text-tinta-suave">en esta línea: {unidades(s.vigente_en_linea)}</span>
@@ -323,7 +365,9 @@ export function TablaFilas({
                   if (!fila || !r) {
                     return (
                       <tr key={`${s.clave}-${x.clave}`}>
-                        <td className="px-3 py-2 pl-6 text-tinta-suave">{x.nombre}</td>
+                        <th scope="row" className={`${CLASE_TH_FILA} bg-superficie pl-6 text-tinta-suave`}>
+                          <div className={CLASE_NOMBRE_FILA}>{x.nombre}</div>
+                        </th>
                         <td colSpan={columnas - 1} className="px-3 py-2 text-xs italic text-tinta-suave">
                           Sin fila de apertura: el referente no vende esta agrupación.
                         </td>
@@ -354,14 +398,16 @@ export function TablaFilas({
                   );
                   return (
                     <tr key={`${s.clave}-${x.clave}`} className="hover:bg-fondo/60">
-                      <td className="px-3 py-2 pl-6 align-middle">
-                        <span className="font-medium">{x.nombre}</span>
-                        <span className="ml-2 text-xs text-tinta-suave">
-                          {s.codigo} · {s.anio}
-                        </span>
-                        {r.origen === "escalada" && <span className="ml-2 text-xs text-tinta-suave">escalada</span>}
-                        <Avisos avisos={r.avisos.filter((a) => AVISOS_EN_TABLA.has(a))} />
-                      </td>
+                      <th scope="row" className={`${CLASE_TH_FILA} bg-superficie pl-6`}>
+                        <div className="max-w-72">
+                          <span className="font-medium">{x.nombre}</span>
+                          <span className="ml-2 text-xs text-tinta-suave">
+                            {s.codigo} · {s.anio}
+                          </span>
+                          {r.origen === "escalada" && <span className="ml-2 text-xs text-tinta-suave">escalada</span>}
+                          <Avisos avisos={r.avisos.filter((a) => AVISOS_EN_TABLA.has(a))} />
+                        </div>
+                      </th>
                       {esY ? (
                         <>
                           {sinDato(3)}
@@ -386,25 +432,27 @@ export function TablaFilas({
             ))}
           </tbody>
           {(base.length > 0 || hayApertura) && (
-            <tfoot className="border-t-2 border-borde bg-neutro-suave/60 font-medium">
+            <tfoot className={`${CLASE_PIE_FIJO} bg-neutro-suave font-medium`}>
               {base.length > 0 && (
                 <tr>
-                  <td className="px-3 py-2">Línea (mismas tiendas)</td>
+                  <th scope="row" className={`${CLASE_ESQUINA_PIE_GRUESA} ${TD_PIE} text-left font-medium`}>
+                    Línea (mismas tiendas)
+                  </th>
                   {historicos.map((h) => (
-                    <td key={h} className={`px-3 py-2 ${NUM}`}>
+                    <td key={h} className={`${TD_PIE} ${LINEA_SOBRE_PIE_GRUESA} ${NUM}`}>
                       {unidades(lineas.historico_linea.find((x) => x.anio === h)?.unidades)}
                     </td>
                   ))}
-                  <td className={`px-3 py-2 ${NUM}`}>{unidades(tY.vendido)}</td>
-                  <td className="px-3 py-2" />
-                  <td className={`px-3 py-2 ${NUM}`}>{unidades(tY.propuesto)}</td>
-                  <td className={`px-3 py-2 ${NUM}`}>
+                  <td className={`${TD_PIE} ${LINEA_SOBRE_PIE_GRUESA} ${NUM}`}>{unidades(tY.vendido)}</td>
+                  <td className={`${TD_PIE} ${LINEA_SOBRE_PIE_GRUESA}`} />
+                  <td className={`${TD_PIE} ${LINEA_SOBRE_PIE_GRUESA} ${NUM}`}>{unidades(tY.propuesto)}</td>
+                  <td className={`${TD_PIE} ${LINEA_SOBRE_PIE_GRUESA} ${NUM}`}>
                     {unidades(tY.vigente)}
                     <span className="ml-1 font-sans text-xs font-normal text-tinta-suave">
                       vigente · {tY.decididas} de {tY.filas}
                     </span>
                   </td>
-                  <td className={`px-3 py-2 ${NUM}`} title={pieCrecimiento ?? undefined}>
+                  <td className={`${TD_PIE} ${LINEA_SOBRE_PIE_GRUESA} ${NUM}`} title={pieCrecimiento ?? undefined}>
                     {pieCrecimiento ? (
                       <>
                         <span className="block">{formatearPct((vigenteConBase / (conNino && baseCorregida ? baseCorregida : (baseSiguiente ?? 1)) - 1) * 100)}</span>
@@ -416,9 +464,9 @@ export function TablaFilas({
                       ""
                     )}
                   </td>
-                  <td className={`px-3 py-2 ${NUM}`}>{unidades(tS.propuesto)}</td>
-                  {conIa && <CeldasTotalIa totales={totalIa} />}
-                  <td className={`px-3 py-2 ${NUM}`}>
+                  <td className={`${TD_PIE} ${LINEA_SOBRE_PIE_GRUESA} ${NUM}`}>{unidades(tS.propuesto)}</td>
+                  {conIa && <CeldasTotalIa totales={totalIa} claseCelda={`bg-neutro-suave ${LINEA_SOBRE_PIE_GRUESA}`} />}
+                  <td className={`${TD_PIE} ${LINEA_SOBRE_PIE_GRUESA} ${NUM}`}>
                     {unidades(tS.vigente)}
                     <span className="ml-1 font-sans text-xs font-normal text-tinta-suave">
                       vigente · {tS.decididas} de {tS.filas}
@@ -428,20 +476,14 @@ export function TablaFilas({
               )}
               {hayApertura && (
                 <>
-                  <tr>
-                    <td className="px-3 py-2">Tiendas nuevas</td>
-                    <td colSpan={6} />
-                    <td className={`px-3 py-2 ${NUM}`}>{unidades(sumaApertura(lineas, y))}</td>
-                    <td colSpan={2 + colIa} />
-                    <td className={`px-3 py-2 ${NUM}`}>{unidades(sumaApertura(lineas, y + 1))}</td>
-                  </tr>
-                  <tr>
-                    <td className="px-3 py-2">Total línea</td>
-                    <td colSpan={6} />
-                    <td className={`px-3 py-2 ${NUM}`}>{unidades(totalLinea(lineas, y))}</td>
-                    <td colSpan={2 + colIa} />
-                    <td className={`px-3 py-2 ${NUM}`}>{unidades(totalLinea(lineas, y + 1))}</td>
-                  </tr>
+                  <FilaPieApertura
+                    titulo="Tiendas nuevas"
+                    valorY={unidades(sumaApertura(lineas, y))}
+                    valorS={unidades(sumaApertura(lineas, y + 1))}
+                    colIa={colIa}
+                    primera={base.length === 0}
+                  />
+                  <FilaPieApertura titulo="Total línea" valorY={unidades(totalLinea(lineas, y))} valorS={unidades(totalLinea(lineas, y + 1))} colIa={colIa} primera={false} />
                 </>
               )}
             </tfoot>
@@ -455,5 +497,25 @@ export function TablaFilas({
       )}
       {conIa && textoPieIa(totalIa) && <p className="text-xs text-tinta-suave">{textoPieIa(totalIa)}</p>}
     </div>
+  );
+}
+
+/**
+ * Un renglón del pie de las tiendas nuevas («Tiendas nuevas», «Total línea»): el nombre en `th` fija y las dos cifras bajo «{y} decidido» y
+ * «{y+1} decidido». El primer renglón que se pinta del pie lleva la línea gruesa arriba (`primera`): la esquina combinada en la `th` y la línea
+ * en las demás celdas; los siguientes, la columna fija sin línea. Una sola clase `shadow-` por celda.
+ */
+function FilaPieApertura({ titulo, valorY, valorS, colIa, primera }: { titulo: string; valorY: string; valorS: string; colIa: number; primera: boolean }) {
+  const linea = primera ? ` ${LINEA_SOBRE_PIE_GRUESA}` : "";
+  return (
+    <tr>
+      <th scope="row" className={`${primera ? CLASE_ESQUINA_PIE_GRUESA : CLASE_COLUMNA_FIJA} ${TD_PIE} text-left font-medium`}>
+        {titulo}
+      </th>
+      <td colSpan={6} className={`${TD_PIE}${linea}`} />
+      <td className={`${TD_PIE}${linea} ${NUM}`}>{valorY}</td>
+      <td colSpan={2 + colIa} className={`${TD_PIE}${linea}`} />
+      <td className={`${TD_PIE}${linea} ${NUM}`}>{valorS}</td>
+    </tr>
   );
 }

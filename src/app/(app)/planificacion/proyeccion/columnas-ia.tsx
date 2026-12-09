@@ -175,8 +175,12 @@ export function textoPieIa(t: TotalesIa | null): string | null {
 
 const TD = "px-3 py-2";
 
-export function EncabezadosIa({ y }: { y: number }) {
-  const TH = "px-3 py-2 font-medium text-right";
+/**
+ * Los cuatro encabezados IA. `claseCelda` se suma a cada `th` (UX 5: fondo opaco y línea inferior del encabezado fijo de Por línea, una sola
+ * clase `shadow-` por celda); sin ella, el marcado es el de siempre.
+ */
+export function EncabezadosIa({ y, claseCelda }: { y: number; claseCelda?: string }) {
+  const TH = claseCelda ? `px-3 py-2 font-medium text-right ${claseCelda}` : "px-3 py-2 font-medium text-right";
   return (
     <>
       <th className={TH} title={`Proyección de ${y + 1} que la IA hizo sin conocer la meta`}>
@@ -248,9 +252,13 @@ export function CeldasIa({ ia }: { ia: IaFilaApi | undefined }) {
   );
 }
 
-/** Los totales de la línea bajo las cuatro columnas (en el pie de la tabla). */
-export function CeldasTotalIa({ totales }: { totales: TotalesIa | null }) {
-  const vacia = <td className={TD} />;
+/**
+ * Los totales de la línea bajo las cuatro columnas (en el pie de la tabla). `claseCelda` se suma a cada `td` (UX 5: la línea gruesa sobre el pie
+ * fijo de Por línea); sin ella, el marcado es el de siempre.
+ */
+export function CeldasTotalIa({ totales, claseCelda }: { totales: TotalesIa | null; claseCelda?: string }) {
+  const claseTd = claseCelda ? `${TD} ${claseCelda}` : TD;
+  const vacia = <td className={claseTd} />;
   if (!totales) {
     return (
       <>
@@ -263,10 +271,10 @@ export function CeldasTotalIa({ totales }: { totales: TotalesIa | null }) {
   }
   return (
     <>
-      <td className={`${TD} ${NUM}`}>{unidades(totales.natural)}</td>
-      <td className={`${TD} ${NUM}`}>{unidades(totales.conMeta)}</td>
-      <td className={`${TD} ${NUM}`}>{textoUPct(totales.absorbido, null)}</td>
-      <td className={`${TD} ${NUM}`}>{textoUPct(totales.brecha_u, totales.brecha_pct)}</td>
+      <td className={`${claseTd} ${NUM}`}>{unidades(totales.natural)}</td>
+      <td className={`${claseTd} ${NUM}`}>{unidades(totales.conMeta)}</td>
+      <td className={`${claseTd} ${NUM}`}>{textoUPct(totales.absorbido, null)}</td>
+      <td className={`${claseTd} ${NUM}`}>{textoUPct(totales.brecha_u, totales.brecha_pct)}</td>
     </>
   );
 }

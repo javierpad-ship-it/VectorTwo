@@ -5,6 +5,17 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
+import {
+  CLASE_COLUMNA_FIJA,
+  CLASE_CONTENEDOR_FIJO,
+  CLASE_ENCABEZADO_FIJO,
+  CLASE_ESQUINA_ENCABEZADO,
+  CLASE_ESQUINA_SUPERIOR,
+  LINEA_BAJO_ENCABEZADO,
+  LINEA_IZQUIERDA,
+  LINEA_IZQUIERDA_Y_BAJO,
+  propsContenedorFijo,
+} from "@/components/ui/tabla-fija";
 import { hojasMatriz } from "@/lib/proyeccion/excel";
 import type { IndiceLineaApi, MetaSiguienteApi, NodoMatrizApi, ProyeccionApi, RespuestaMatrizApi } from "@/lib/proyeccion/tipos-api";
 import { textoUPct } from "./columnas-ia";
@@ -33,7 +44,33 @@ import {
   textoColumnasVariacion,
 } from "./vista";
 
-const TH = "px-2 py-2 text-right font-medium";
+/** Encabezado de una cifra: fondo opaco porque el `<thead>` queda fijo (UX 5, §3.2.1). */
+const TH = "bg-neutro-suave px-2 py-2 text-right font-medium";
+
+/** Nombre accesible de la tabla de la Matriz; la región que la desplaza se llama «… (desplazable)». */
+export const ETIQUETA_TABLA_MATRIZ = "Matriz de la proyección";
+
+/**
+ * Fondo opaco de cada nivel de la Matriz, para la fila y para su celda fija (por la celda fija pasa el resto de la fila al desplazar, así que
+ * nunca es translúcido). Cubre los cinco niveles de `NodoMatrizApi.nivel`. Pura.
+ */
+export function fondoNivel(nivel: NodoMatrizApi["nivel"]): string {
+  switch (nivel) {
+    case "compania":
+      return "bg-neutro-suave";
+    case "genero":
+      return "bg-fondo";
+    case "mundo":
+    case "linea":
+    case "agrupacion_marca":
+      return "bg-superficie";
+  }
+}
+
+/** Peso de la letra de cada nivel (el `th` no hereda el de la fila: lo fija aparte). */
+function pesoNivel(nivel: NodoMatrizApi["nivel"]): string {
+  return nivel === "compania" || nivel === "genero" ? "font-semibold" : nivel === "mundo" ? "font-medium" : "font-normal";
+}
 
 /** 07e §4.4: el desvío se pinta en alerta cuando pasa de ±1 % de la meta. */
 export const UMBRAL_DESVIO_META_PCT = 1;
@@ -58,34 +95,34 @@ export function desvioAlto(m: Pick<MetaSiguienteApi, "desvio_pct">): boolean {
  * Las dos celdas de meta de un nodo. Solo el nodo del GM (mundo dentro de género) trae `meta_siguiente`: `null` = ese GM no tiene meta («—»);
  * ausente = otro nivel (celda vacía).
  */
-function CeldasMeta({ meta }: { meta: MetaSiguienteApi | null | undefined }) {
+function CeldasMeta({ meta, clase = "" }: { meta: MetaSiguienteApi | null | undefined; clase?: string }) {
   if (meta === undefined) {
     return (
       <>
-        <td className="px-2 py-2" />
-        <td className="px-2 py-2" />
+        <td className={`px-2 py-2 ${clase}`} />
+        <td className={`px-2 py-2 ${clase}`} />
       </>
     );
   }
   if (meta === null) {
     return (
       <>
-        <td className={`px-2 py-2 ${NUM} text-tinta-suave`} title="Este género · mundo no tiene meta aprobada">
+        <td className={`px-2 py-2 ${NUM} text-tinta-suave ${clase}`} title="Este género · mundo no tiene meta aprobada">
           —
         </td>
-        <td className={`px-2 py-2 ${NUM} text-tinta-suave`}>—</td>
+        <td className={`px-2 py-2 ${NUM} text-tinta-suave ${clase}`}>—</td>
       </>
     );
   }
   return (
     <>
-      <td className={`px-2 py-2 ${NUM}`} title={`Meta aprobada: Σ de lo que el método propondría con el % del ${ETIQUETA_FUENTE_META[meta.fuente]}`}>
+      <td className={`px-2 py-2 ${NUM} ${clase}`} title={`Meta aprobada: Σ de lo que el método propondría con el % del ${ETIQUETA_FUENTE_META[meta.fuente]}`}>
         {unidades(meta.meta_gm)}
         {meta.fuente !== "gm" && (
           <span className={`block font-sans text-[11px] font-normal ${meta.fuente === "resto_provisional" ? "text-alerta" : "text-tinta-suave"}`}>{ETIQUETA_FUENTE_META[meta.fuente]}</span>
         )}
       </td>
-      <td className={`px-2 py-2 ${NUM} ${desvioAlto(meta) ? "font-semibold text-alerta" : ""}`} title={TITULO_DESVIO_META}>
+      <td className={`px-2 py-2 ${NUM} ${desvioAlto(meta) ? "font-semibold text-alerta" : ""} ${clase}`} title={TITULO_DESVIO_META}>
         {textoDesvioMeta(meta)}
       </td>
     </>
@@ -259,128 +296,123 @@ export function TablaMatriz({
   const bY = resumenBloquesAnio(proyeccion.bloques[y]);
   const bS = resumenBloquesAnio(proyeccion.bloques[y + 1]);
   const codigosY = (ts: { codigo: string }[]) => (ts.length === 0 ? "" : `(${ts.map((t) => t.codigo).join(", ")})`);
+  // UX 5 (§3.2.1): la fila Compañía (el total, que existe siempre) va en el `<thead>` como su tercer renglón y queda fija con él; el cuerpo es el
+  // resto, y el vacío se decide sobre el cuerpo. Con `nodos: []` no hay tercer renglón.
+  const compania = datos.nodos.find((n) => n.nivel === "compania");
+  const cuerpo = visibles.filter((n) => n.nivel !== "compania");
+  // La línea bajo el encabezado la pone su último renglón: la fila Compañía o, si no la hay, el segundo renglón (una sola `shadow-` por celda).
+  const bajo = compania === undefined;
+  const thAnio = `${TH} ${bajo ? LINEA_IZQUIERDA_Y_BAJO : LINEA_IZQUIERDA}`;
+  const thCifra = bajo ? `${TH} ${LINEA_BAJO_ENCABEZADO}` : TH;
+  const thRenglones = bajo ? `bg-neutro-suave px-3 py-2 text-left font-medium ${LINEA_BAJO_ENCABEZADO}` : "bg-neutro-suave px-3 py-2 text-left font-medium";
   return (
     <>
-            <div className="overflow-x-auto rounded-lg border border-borde">
-              <table className="w-full text-sm">
-                <thead className="bg-neutro-suave text-xs uppercase tracking-wide text-tinta-suave">
+            <div className={`${CLASE_CONTENEDOR_FIJO} md:scroll-pt-28 scroll-pl-80`} {...propsContenedorFijo(ETIQUETA_TABLA_MATRIZ)}>
+              <table className="w-full text-sm" aria-label={ETIQUETA_TABLA_MATRIZ}>
+                <thead className={`${CLASE_ENCABEZADO_FIJO} bg-neutro-suave text-xs uppercase tracking-wide text-tinta-suave`}>
                   <tr>
-                    <th rowSpan={2} className="px-3 py-2 text-left font-medium">
+                    <th rowSpan={2} className={`${bajo ? CLASE_ESQUINA_ENCABEZADO : CLASE_ESQUINA_SUPERIOR} bg-neutro-suave px-3 py-2 text-left font-medium`}>
                       {porMarca ? "Género · agrupación de marca" : "Género · mundo · línea"}
                     </th>
-                    <th colSpan={5 + (conCierresY ? 1 : 0)} className="border-l border-borde px-2 py-1 text-center font-medium">
+                    <th colSpan={5 + (conCierresY ? 1 : 0)} className={`${LINEA_IZQUIERDA} bg-neutro-suave px-2 py-1 text-center font-medium`}>
                       {y}
                     </th>
-                    <th colSpan={7 + (conCierresS ? 1 : 0) + colMeta} className="border-l border-borde px-2 py-1 text-center font-medium">
+                    <th colSpan={7 + (conCierresS ? 1 : 0) + colMeta} className={`${LINEA_IZQUIERDA} bg-neutro-suave px-2 py-1 text-center font-medium`}>
                       {y + 1}
                     </th>
-                    <th rowSpan={2} className="px-3 py-2 text-left font-medium">
+                    <th rowSpan={2} className={thRenglones}>
                       Estado
                     </th>
                   </tr>
                   <tr>
-                    <th className={`${TH} border-l border-borde`} title="Unidades reales de enero al último mes cerrado, todas las tiendas (sin el CD)">
+                    <th className={thAnio} title="Unidades reales de enero al último mes cerrado, todas las tiendas (sin el CD)">
                       Venta a la fecha
                     </th>
-                    <th className={TH}>Mismas tiendas</th>
-                    <th className={TH}>
+                    <th className={thCifra}>Mismas tiendas</th>
+                    <th className={thCifra}>
                       Nuevas año ant. <span className="block font-mono normal-case">{codigosY(bY.anterior)}</span>
                     </th>
-                    <th className={TH}>
+                    <th className={thCifra}>
                       Aperturas <span className="block font-mono normal-case">{codigosY(bY.aperturas)}</span>
                     </th>
-                    {conCierresY && <th className={TH}>Cierres</th>}
-                    <th className={TH}>Total {y}</th>
-                    <th className={`${TH} border-l border-borde`}>Mismas tiendas</th>
-                    <th className={TH}>
+                    {conCierresY && <th className={thCifra}>Cierres</th>}
+                    <th className={thCifra}>Total {y}</th>
+                    <th className={thAnio}>Mismas tiendas</th>
+                    <th className={thCifra}>
                       Nuevas año ant. <span className="block font-mono normal-case">{codigosY(bS.anterior)}</span>
                     </th>
-                    <th className={TH}>
+                    <th className={thCifra}>
                       Aperturas <span className="block font-mono normal-case">{codigosY(bS.aperturas)}</span>
                     </th>
-                    {conCierresS && <th className={TH}>Cierres</th>}
-                    <th className={TH}>Total {y + 1}</th>
-                    <th className={TH} title={titulos.var}>
+                    {conCierresS && <th className={thCifra}>Cierres</th>}
+                    <th className={thCifra}>Total {y + 1}</th>
+                    <th className={thCifra} title={titulos.var}>
                       Var.
                     </th>
-                    <th className={TH} title={titulos.crec}>
+                    <th className={thCifra} title={titulos.crec}>
                       Crec. sobre {y} corregido
                     </th>
-                    <th className={TH} title={titulos.real}>
+                    <th className={thCifra} title={titulos.real}>
                       Crec. sobre {y} real
                     </th>
                     {conMeta && (
                       <>
-                        <th className={TH} title="Meta aprobada de género · mundo: Σ de lo que el método propondría con el % aprobado">
+                        <th className={thCifra} title="Meta aprobada de género · mundo: Σ de lo que el método propondría con el % aprobado">
                           Meta {y + 1}
                         </th>
-                        <th className={TH} title={TITULO_DESVIO_META}>
+                        <th className={thCifra} title={TITULO_DESVIO_META}>
                           Desvío frente a la meta
                         </th>
                       </>
                     )}
                   </tr>
+                  {compania && (
+                    <tr className={`${fondoNivel("compania")} text-sm font-semibold normal-case tracking-normal text-tinta`}>
+                      <th scope="row" className={`${CLASE_ESQUINA_ENCABEZADO} ${fondoNivel("compania")} min-w-48 px-3 py-2 text-left font-semibold`}>
+                        <NombreNodo n={compania} plegados={plegados} onAlternar={onAlternar} onIrALinea={onIrALinea} />
+                      </th>
+                      <CeldasNodo
+                        n={compania}
+                        y={y}
+                        titulos={titulos}
+                        conCierresY={conCierresY}
+                        conCierresS={conCierresS}
+                        conMeta={conMeta}
+                        onIrATiendas={onIrATiendas}
+                        clase={`${fondoNivel("compania")} ${LINEA_BAJO_ENCABEZADO}`}
+                        claseInicioAnio={`${fondoNivel("compania")} ${LINEA_IZQUIERDA_Y_BAJO}`}
+                      />
+                    </tr>
+                  )}
                 </thead>
                 <tbody className="divide-y divide-borde">
-                  {visibles.length === 0 && (
+                  {cuerpo.length === 0 && (
                     <tr>
                       <td colSpan={14 + (conCierresY ? 1 : 0) + (conCierresS ? 1 : 0) + colMeta} className="px-3 py-6 text-center text-tinta-suave">
                         Ninguna línea coincide con los filtros.
                       </td>
                     </tr>
                   )}
-                  {visibles.map((n) => {
-                    const sangria = n.nivel === "compania" ? 0 : n.nivel === "genero" ? 0 : n.nivel === "mundo" ? 1 : n.nivel === "linea" ? 2 : 1;
-                    const clase = n.nivel === "compania" ? "bg-neutro-suave font-semibold" : n.nivel === "genero" ? "bg-fondo font-semibold" : n.nivel === "mundo" ? "font-medium" : "";
-                    const clave = n.nivel === "genero" ? claveGenero(n) : n.nivel === "mundo" ? claveMundo(n) : "";
-                    const plegado = clave !== "" && plegados.has(clave);
+                  {cuerpo.map((n) => {
+                    const sangria = n.nivel === "genero" ? 0 : n.nivel === "mundo" ? 1 : n.nivel === "linea" ? 2 : 1;
+                    const fondo = fondoNivel(n.nivel);
+                    const peso = pesoNivel(n.nivel);
                     return (
-                      <tr key={claveNodo(n)} className={clase}>
-                        <td className="px-3 py-2" style={{ paddingLeft: `${0.75 + sangria * 1.25}rem` }}>
-                          <span className="inline-flex items-center gap-1.5">
-                            {esPlegable(n) && (
-                              <button type="button" onClick={() => onAlternar(clave)} aria-expanded={!plegado} aria-label={`${plegado ? "Desplegar" : "Plegar"} ${n.nombre}`} className="text-tinta-suave hover:text-tinta">
-                                {plegado ? "▸" : "▾"}
-                              </button>
-                            )}
-                            {n.nivel === "linea" ? (
-                              <button type="button" onClick={() => onIrALinea(n.ids)} title="Abrir esta línea en Por línea" className="text-left text-marca-oscura underline-offset-2 hover:underline">
-                                {n.nombre}
-                              </button>
-                            ) : (
-                              n.nombre
-                            )}
-                          </span>
-                        </td>
-                        <td className={`px-2 py-2 border-l border-borde ${NUM}`}>{unidades(n.en_curso.venta_a_la_fecha)}</td>
-                        <td className={`px-2 py-2 ${NUM}`}>{unidades(n.en_curso.mismas)}</td>
-                        <CeldaTiendas valor={n.en_curso.nuevas_anterior} onClick={onIrATiendas} />
-                        <CeldaTiendas valor={n.en_curso.aperturas} onClick={onIrATiendas} />
-                        {conCierresY && <td className={`px-2 py-2 ${NUM}`}>{unidades(n.en_curso.cierres)}</td>}
-                        <td className={`px-2 py-2 ${NUM} font-semibold`}>{unidades(n.en_curso.total)}</td>
-                        <td className={`px-2 py-2 border-l border-borde ${NUM}`}>{unidades(n.siguiente.mismas)}</td>
-                        <CeldaTiendas valor={n.siguiente.nuevas_anterior} onClick={onIrATiendas} />
-                        <CeldaTiendas valor={n.siguiente.aperturas} onClick={onIrATiendas} />
-                        {conCierresS && <td className={`px-2 py-2 ${NUM}`}>{unidades(n.siguiente.cierres)}</td>}
-                        <td className={`px-2 py-2 ${NUM} font-semibold`}>{unidades(n.siguiente.total)}</td>
-                        <td className={`px-2 py-2 ${NUM}`}>{formatearPct(n.variacion_pct)}</td>
-                        <td className={`px-2 py-2 ${NUM}`} title={textoBasesNodo(n.siguiente) ?? titulos.crec}>
-                          {formatearPct(n.siguiente.crec_corregida_pct)}
-                        </td>
-                        <td className={`px-2 py-2 ${NUM}`} title={titulos.real}>
-                          {formatearPct(n.siguiente.crec_mismas_pct)}
-                        </td>
-                        {conMeta && <CeldasMeta meta={n.meta_siguiente} />}
-                        <td className="px-3 py-2">
-                          <span className="inline-flex flex-wrap items-center gap-1.5">
-                            <BadgeEstadoLinea estado={n.estado} />
-                            {n.estado === "parcial" && (
-                              <span className="font-mono text-xs text-tinta-suave" title={`Filas decididas: ${y} y ${y + 1}`}>
-                                {n.en_curso.decididas}/{n.en_curso.filas} · {n.siguiente.decididas}/{n.siguiente.filas}
-                              </span>
-                            )}
-                          </span>
-                        </td>
+                      <tr key={claveNodo(n)} className={`${fondo} ${peso}`}>
+                        <th scope="row" className={`${CLASE_COLUMNA_FIJA} ${fondo} ${peso} min-w-48 px-3 py-2 text-left`} style={{ paddingLeft: `${0.75 + sangria * 1.25}rem` }}>
+                          <NombreNodo n={n} plegados={plegados} onAlternar={onAlternar} onIrALinea={onIrALinea} />
+                        </th>
+                        <CeldasNodo
+                          n={n}
+                          y={y}
+                          titulos={titulos}
+                          conCierresY={conCierresY}
+                          conCierresS={conCierresS}
+                          conMeta={conMeta}
+                          onIrATiendas={onIrATiendas}
+                          clase=""
+                          claseInicioAnio="border-l border-borde"
+                        />
                       </tr>
                     );
                   })}
@@ -389,6 +421,94 @@ export function TablaMatriz({
             </div>
             <p className="mt-2 text-xs text-tinta-suave">{titulos.nota}</p>
             {conMeta && <p className="mt-1 text-xs text-tinta-suave">Desvío frente a la meta ({y + 1}): {TITULO_DESVIO_META}</p>}
+    </>
+  );
+}
+
+/**
+ * Contenido de la celda fija del nombre: el botón de plegar (género y mundo), el enlace a la línea o el nombre. Va en un `div` con `max-w-80`,
+ * que es lo que de verdad limita el ancho de la columna (un `max-w-*` en la celda no limita con `table-layout: auto`) y lo que cubre el
+ * `scroll-pl-80` del contenedor.
+ */
+function NombreNodo({ n, plegados, onAlternar, onIrALinea }: { n: NodoMatrizApi; plegados: ReadonlySet<string>; onAlternar: (clave: string) => void; onIrALinea: (ids: NodoMatrizApi["ids"]) => void }) {
+  const clave = n.nivel === "genero" ? claveGenero(n) : n.nivel === "mundo" ? claveMundo(n) : "";
+  const plegado = clave !== "" && plegados.has(clave);
+  return (
+    <div className="max-w-80">
+      <span className="inline-flex items-center gap-1.5">
+        {esPlegable(n) && (
+          <button type="button" onClick={() => onAlternar(clave)} aria-expanded={!plegado} aria-label={`${plegado ? "Desplegar" : "Plegar"} ${n.nombre}`} className="text-tinta-suave hover:text-tinta">
+            {plegado ? "▸" : "▾"}
+          </button>
+        )}
+        {n.nivel === "linea" ? (
+          <button type="button" onClick={() => onIrALinea(n.ids)} title="Abrir esta línea en Por línea" className="text-left text-marca-oscura underline-offset-2 hover:underline">
+            {n.nombre}
+          </button>
+        ) : (
+          n.nombre
+        )}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Las cifras y el estado de un nodo. `clase` se suma a cada celda y `claseInicioAnio` a la primera de cada año (la línea entre años): en el
+ * cuerpo, `border-l`; en la fila Compañía del encabezado, fondo opaco y una sola sombra con las líneas que tocan.
+ */
+function CeldasNodo({
+  n,
+  y,
+  titulos,
+  conCierresY,
+  conCierresS,
+  conMeta,
+  onIrATiendas,
+  clase,
+  claseInicioAnio,
+}: {
+  n: NodoMatrizApi;
+  y: number;
+  titulos: ReturnType<typeof textoColumnasVariacion>;
+  conCierresY: boolean;
+  conCierresS: boolean;
+  conMeta: boolean;
+  onIrATiendas: () => void;
+  clase: string;
+  claseInicioAnio: string;
+}) {
+  return (
+    <>
+      <td className={`px-2 py-2 ${claseInicioAnio} ${NUM}`}>{unidades(n.en_curso.venta_a_la_fecha)}</td>
+      <td className={`px-2 py-2 ${NUM} ${clase}`}>{unidades(n.en_curso.mismas)}</td>
+      <CeldaTiendas valor={n.en_curso.nuevas_anterior} onClick={onIrATiendas} clase={clase} />
+      <CeldaTiendas valor={n.en_curso.aperturas} onClick={onIrATiendas} clase={clase} />
+      {conCierresY && <td className={`px-2 py-2 ${NUM} ${clase}`}>{unidades(n.en_curso.cierres)}</td>}
+      <td className={`px-2 py-2 ${NUM} font-semibold ${clase}`}>{unidades(n.en_curso.total)}</td>
+      <td className={`px-2 py-2 ${claseInicioAnio} ${NUM}`}>{unidades(n.siguiente.mismas)}</td>
+      <CeldaTiendas valor={n.siguiente.nuevas_anterior} onClick={onIrATiendas} clase={clase} />
+      <CeldaTiendas valor={n.siguiente.aperturas} onClick={onIrATiendas} clase={clase} />
+      {conCierresS && <td className={`px-2 py-2 ${NUM} ${clase}`}>{unidades(n.siguiente.cierres)}</td>}
+      <td className={`px-2 py-2 ${NUM} font-semibold ${clase}`}>{unidades(n.siguiente.total)}</td>
+      <td className={`px-2 py-2 ${NUM} ${clase}`}>{formatearPct(n.variacion_pct)}</td>
+      <td className={`px-2 py-2 ${NUM} ${clase}`} title={textoBasesNodo(n.siguiente) ?? titulos.crec}>
+        {formatearPct(n.siguiente.crec_corregida_pct)}
+      </td>
+      <td className={`px-2 py-2 ${NUM} ${clase}`} title={titulos.real}>
+        {formatearPct(n.siguiente.crec_mismas_pct)}
+      </td>
+      {conMeta && <CeldasMeta meta={n.meta_siguiente} clase={clase} />}
+      <td className={`px-3 py-2 ${clase}`}>
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          <BadgeEstadoLinea estado={n.estado} />
+          {n.estado === "parcial" && (
+            <span className="font-mono text-xs text-tinta-suave" title={`Filas decididas: ${y} y ${y + 1}`}>
+              {n.en_curso.decididas}/{n.en_curso.filas} · {n.siguiente.decididas}/{n.siguiente.filas}
+            </span>
+          )}
+        </span>
+      </td>
     </>
   );
 }
@@ -408,10 +528,10 @@ export function PieMatriz({ resumen, anioEnCurso, solo, onVerRevision }: { resum
   );
 }
 
-function CeldaTiendas({ valor, onClick }: { valor: number; onClick: () => void }) {
-  if (valor === 0) return <td className={`px-2 py-2 ${NUM} text-tinta-suave`}>—</td>;
+function CeldaTiendas({ valor, onClick, clase = "" }: { valor: number; onClick: () => void; clase?: string }) {
+  if (valor === 0) return <td className={`px-2 py-2 ${NUM} text-tinta-suave ${clase}`}>—</td>;
   return (
-    <td className={`px-2 py-2 ${NUM}`}>
+    <td className={`px-2 py-2 ${NUM} ${clase}`}>
       <button type="button" onClick={onClick} title="Ver las tiendas nuevas" className="font-mono tabular-nums underline-offset-2 hover:text-marca-oscura hover:underline">
         {unidades(valor)}
       </button>
