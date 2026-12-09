@@ -49,8 +49,6 @@ export function AppShell({ perfil, children }: { perfil: PerfilCliente; children
     if (!permitida) router.replace("/");
   }, [permitida, router]);
 
-  if (!permitida) return null;
-
   return (
     <div className="flex min-h-full flex-1">
       <Suspense fallback={null}>
@@ -65,9 +63,22 @@ export function AppShell({ perfil, children }: { perfil: PerfilCliente; children
         </header>
         <main className="min-w-0 flex-1 px-4 py-6 lg:px-8">
           {/* Informe de UX (A1): las pantallas de tablas (`ancho: "amplio"` en nav.ts) usan todo el ancho con tope de 1800 px; el resto, la columna de 1152 px. */}
-          <div className={`mx-auto w-full ${anchoDeRuta(pathname) === "amplio" ? "max-w-[1800px]" : "max-w-6xl"}`}>{children}</div>
+          <div className={`mx-auto w-full ${anchoDeRuta(pathname) === "amplio" ? "max-w-[1800px]" : "max-w-6xl"}`}>
+            {/* UX 6 (§3.2.2): en una ruta que el rol no ve, un aviso breve hasta que el efecto de arriba lleva a Inicio (antes, la columna en
+                blanco). Sigue sin pintar la página. */}
+            {permitida ? children : <AvisoRutaNoPermitida />}
+          </div>
         </main>
       </div>
     </div>
+  );
+}
+
+/** UX 6 (§3.2.2): lo que se ve, en vez de la página, en una ruta que el rol no puede ver, mientras se vuelve al inicio. */
+export function AvisoRutaNoPermitida() {
+  return (
+    <p role="status" className="py-10 text-center text-sm text-tinta-suave">
+      Esta pantalla no está disponible para tu rol. Volviendo al inicio…
+    </p>
   );
 }

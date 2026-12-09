@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import type { NextResponse } from "next/server";
 import type { User } from "@supabase/supabase-js";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -76,26 +77,32 @@ export async function requireAdmin(): Promise<Resultado<"admin">> {
 /**
  * Versión para Server Components (layouts/páginas), donde no se devuelve
  * una respuesta HTTP sino que se decide qué renderizar.
+ *
+ * UX 6 (§3.2.3, decisión 454): envuelta en `cache()` de React, así el layout de `(app)` y la página comparten **una** lectura (`getUser` y
+ * `perfiles`) por petición en vez de dos. `cache()` vive dentro de una sola pasada de pintado: no se comparte entre peticiones ni entre
+ * usuarios. Si la consulta a `perfiles` falla, **lanza** (sin datos del usuario en el texto): así sale la pantalla de error con «Reintentar»
+ * en vez de «Tu usuario no está dado de alta», que sería falso. Los guards de la API (`requireUser` y los demás) no se envuelven.
  */
-export async function perfilActual(): Promise<
+export const perfilActual = cache(async (): Promise<
   | { estado: "sin_sesion" }
   | { estado: "sin_perfil"; email: string }
   | { estado: "inactivo"; email: string }
   | { estado: "ok"; perfil: Tables<"perfiles">; rol: Rol }
-> {
+> => {
   const supabase = await supabaseServer();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { estado: "sin_sesion" };
 
-  const { data: perfil } = await supabaseAdmin()
+  const { data: perfil, error: errorPerfil } = await supabaseAdmin()
     .from("perfiles")
     .select("*")
     .eq("id", user.id)
     .maybeSingle();
 
+  if (errorPerfil) throw new Error("No se pudo leer el perfil");
   if (!perfil) return { estado: "sin_perfil", email: user.email ?? "" };
   if (!perfil.activo) return { estado: "inactivo", email: perfil.email };
   return { estado: "ok", perfil, rol: normalizarRol(perfil.rol) };
-}
+});
