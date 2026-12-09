@@ -7,6 +7,7 @@ import { MAX_ENTREGAS } from "@/lib/compras/tipos";
 import { mesCorto, nombreMes, unidades } from "./formato";
 import { entregasDeBorrador, lineaVacia, mesPorDefecto, unidadDeMarca, type BorradorLinea, type CatalogoCaptura } from "./vista-captura";
 import { enlaceFila } from "./vista-huecos";
+import { MAX_VOLVER, RUTA_VOLVER } from "./filtros-compartidos";
 
 /**
  * Recorrido «hueco → compra» (ficha 08i). Lógica PURA, sin React: el contrato de URL de la compra nueva con contexto de hueco (§3.1), el tono
@@ -20,9 +21,8 @@ import { enlaceFila } from "./vista-huecos";
 
 // ─── Contrato de URL (§3.1) ───
 
-/** Solo Huecos (`/compras`) y Flujo mensual (`/compras/flujo`), relativas, sin fragmento ni barra invertida. */
-export const RUTA_VOLVER = /^\/compras(\/flujo)?(\?[^\s#\\]*)?$/;
-export const MAX_VOLVER = 600;
+/** Solo Huecos (`/compras`) y Flujo mensual (`/compras/flujo`), relativas, sin fragmento ni barra invertida. Viven en `filtros-compartidos.ts` (UX 3). */
+export { MAX_VOLVER, RUTA_VOLVER };
 
 const volverSchema = z
   .string()

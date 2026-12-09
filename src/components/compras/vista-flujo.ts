@@ -5,6 +5,7 @@ import type { ArbolRespuesta } from "@/lib/arbol/tipos-api";
 import type { FiltroExcelFlujo } from "@/lib/flujo/excel";
 import { OPCIONES_HISTORIA, type MesesHistoria } from "./matriz";
 import { sumarMes, unidades } from "./formato";
+import { esUuid, UUID } from "./filtros-compartidos";
 
 /**
  * Lógica de la pantalla Flujo mensual (`/compras/flujo`, ficha 08 §4.3 y §4.3b): parámetros de la URL, filtros que viajan al servidor,
@@ -56,8 +57,6 @@ export const PARAMETROS_FLUJO_VACIOS: ParametrosFlujo = {
   orden: { clave: "saldo", dir: "desc" },
 };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const esUuid = (v: string | null): v is string => v !== null && UUID.test(v);
 const esMes = (v: string | null): v is string => v !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 
 export function leerParametrosFlujo(get: (clave: string) => string | null): ParametrosFlujo {

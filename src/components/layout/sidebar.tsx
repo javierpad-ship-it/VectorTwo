@@ -5,7 +5,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ETIQUETA_ROL, type PerfilCliente } from "@/lib/auth/roles";
-import { bloqueDeRuta, esActivo, hrefDe, menuDe, type BloqueMenu, type BloquePlegable, type GrupoMenu } from "@/lib/nav";
+import { hrefConFiltros } from "@/components/compras/filtros-compartidos";
+import { esActivo, hrefDe, menuDe, type BloqueMenu, type BloquePlegable, type GrupoMenu } from "@/lib/nav";
 import { APP_VERSION } from "@/lib/version";
 import { BotonSalir } from "./boton-salir";
 import { useMenuPlegado } from "./menu-plegado";
@@ -25,8 +26,10 @@ export function Sidebar({
   const enDetalleGm = params.has("gm");
   // UX 3 (§5): bloques plegables por rol. El menú solo esconde; el guard de rutas sigue siendo `puedeVerRuta` (app-shell) y la API.
   const bloques = menuDe(perfil.rol);
-  const bloqueActivo = bloqueDeRuta(perfil.rol, pathname, pestana, enDetalleGm);
-  const { abiertos, alternar } = useMenuPlegado(perfil.rol, perfil.id, bloqueActivo, `${pathname}|${pestana ?? ""}|${enDetalleGm ? "gm" : ""}`);
+  // El bloque activo y la clave de navegación (§5.3: la pestaña solo cuenta en curvas) los calcula el hook.
+  const { abiertos, alternar } = useMenuPlegado(perfil.rol, perfil.id, pathname, pestana, enDetalleGm);
+  // UX 3 T9 (§3.2.2 punto 4): estando en Huecos, Flujo o Registro, las entradas de las otras dos llevan los filtros compartidos ya validados.
+  const leerParametro = (clave: string) => params.get(clave);
 
   // Con el menú abierto en el celular, Esc lo cierra (como el fondo oscuro).
   useEffect(() => {
@@ -79,6 +82,7 @@ export function Sidebar({
                 pathname={pathname}
                 pestana={pestana}
                 enDetalleGm={enDetalleGm}
+                leerParametro={leerParametro}
                 onCerrar={onCerrar}
               />
             ));
@@ -139,6 +143,7 @@ function GrupoDelMenu({
   pathname,
   pestana,
   enDetalleGm,
+  leerParametro,
   onCerrar,
 }: {
   bloque: BloqueMenu;
@@ -148,6 +153,8 @@ function GrupoDelMenu({
   pathname: string;
   pestana: string | null;
   enDetalleGm: boolean;
+  /** Lee la URL actual; solo lo usa `hrefConFiltros`, que valida cada valor antes de copiarlo (M-12). */
+  leerParametro: (clave: string) => string | null;
   onCerrar: () => void;
 }) {
   const idSubtitulo = grupo.subtitulo ? `menu-grupo-${bloque}-${slug(grupo.subtitulo)}` : undefined;
@@ -160,6 +167,7 @@ function GrupoDelMenu({
       )}
       <ul className="space-y-0.5" aria-labelledby={idSubtitulo ?? etiquetadoPor}>
         {grupo.links.map((l) => {
+          // `esActivo` mira la entrada, no el `href` con filtros: el aria-current no cambia por los filtros de la URL.
           const activo = esActivo(pathname, l, pestana, enDetalleGm);
           if (l.pendiente) {
             return (
@@ -177,7 +185,7 @@ function GrupoDelMenu({
           return (
             <li key={hrefDe(l)}>
               <Link
-                href={hrefDe(l)}
+                href={hrefConFiltros(l, pathname, leerParametro)}
                 onClick={onCerrar}
                 title={l.ayuda}
                 aria-current={activo ? "page" : undefined}
