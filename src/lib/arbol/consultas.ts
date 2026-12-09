@@ -29,6 +29,48 @@ export async function leerTodo<T>(
   }
 }
 
+/** Páginas que `leerTodoEnParalelo` pide a la vez (no satura el pool de PostgREST con una lectura grande). */
+export const PAGINAS_SIMULTANEAS = 6;
+
+/**
+ * Como `leerTodo`, pero sin ir de a una página (QA 07k E2a H2): pide la cuenta (`contar`, un `count: "exact", head: true` con los MISMOS
+ * filtros) junto con la primera página; si hay más, pide las demás en tandas de `simultaneas` en paralelo y las une en su orden (el `order`
+ * estable de `pagina` se conserva). Si la última página llega llena (entraron filas después de contar), sigue en serie como `leerTodo`.
+ * El caso común (una sola página) cuesta una ronda, igual que `leerTodo`.
+ */
+export async function leerTodoEnParalelo<T>(
+  contar: () => PromiseLike<{ count: number | null; error: PostgrestError | null }>,
+  pagina: (desde: number, hasta: number) => PromiseLike<Pagina<T>>,
+  simultaneas = PAGINAS_SIMULTANEAS
+): Promise<{ data: T[]; error: PostgrestError | null }> {
+  const [cuenta, primera] = await Promise.all([contar(), pagina(0, TAMANO_PAGINA - 1)]);
+  if (primera.error) return { data: [], error: primera.error };
+  const todo: T[] = [...(primera.data ?? [])];
+  if (todo.length < TAMANO_PAGINA) return { data: todo, error: null };
+  if (cuenta.error) return { data: todo, error: cuenta.error };
+  const paginas = Math.max(1, Math.ceil((cuenta.count ?? 0) / TAMANO_PAGINA));
+  const desdes = Array.from({ length: paginas - 1 }, (_, i) => (i + 1) * TAMANO_PAGINA);
+  let ultimaLlena = true;
+  for (let i = 0; i < desdes.length; i += Math.max(1, simultaneas)) {
+    const tanda = desdes.slice(i, i + Math.max(1, simultaneas));
+    const leidas = await Promise.all(tanda.map((desde) => pagina(desde, desde + TAMANO_PAGINA - 1)));
+    for (const { data, error } of leidas) {
+      if (error) return { data: todo, error };
+      const filas = data ?? [];
+      todo.push(...filas);
+      ultimaLlena = filas.length === TAMANO_PAGINA;
+    }
+  }
+  for (let desde = paginas * TAMANO_PAGINA; ultimaLlena; desde += TAMANO_PAGINA) {
+    const { data, error } = await pagina(desde, desde + TAMANO_PAGINA - 1);
+    if (error) return { data: todo, error };
+    const filas = data ?? [];
+    todo.push(...filas);
+    ultimaLlena = filas.length === TAMANO_PAGINA;
+  }
+  return { data: todo, error: null };
+}
+
 export type EstadoArbol = {
   generos: Tables<"generos">[];
   mundos: Tables<"mundos">[];

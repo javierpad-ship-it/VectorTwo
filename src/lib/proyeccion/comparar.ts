@@ -290,7 +290,14 @@ export function compararAgregados(e: EntradaComparar): Pick<ComparacionApi, "rut
 type IdentidadFila = Pick<FilaParaComparar, "tienda_id" | "gml_id" | "equivalencia_id" | "agrupacion_marca_id">;
 const claveDeIdentidad = (f: IdentidadFila): string => claveFila(f.tienda_id ?? null, f.gml_id, f.equivalencia_id ?? null, f.agrupacion_marca_id);
 
-/** `clave#anio` → vigente de la foto (solo filas y registros activos; un registro sin cifra vale `null`). La clave sale de la identidad de la fila. */
+/**
+ * `clave#anio` → vigente de la foto (solo filas y registros activos; un registro sin cifra vale `null`). La clave sale de la identidad de la fila.
+ *
+ * Límite conocido (QA E2a H6, pendiente de documentar): una fila que la foto SÍ tenía pero inactiva, o con el registro inactivo o sin cifra, llega como
+ * `null`, igual que una clave que no estaba; el chip dice entonces «Nueva desde …». Distinguirla («Sin cifra en …») no cabe limpio en el contrato:
+ * `foto_comparacion` es solo `{ id, nombre, periodo }` y `vigente_foto` es `number | null`; haría falta un tercer estado por registro en `AnioFilaApi`
+ * (p. ej. `en_foto: "no_estaba" | "sin_cifra" | "con_cifra"`) y que `chipCambioFila` lo lea. Se deja así a propósito.
+ */
 export function vigentesDeFoto(filas: readonly FilaParaComparar[]): Map<string, number | null> {
   const salida = new Map<string, number | null>();
   for (const f of filas) {

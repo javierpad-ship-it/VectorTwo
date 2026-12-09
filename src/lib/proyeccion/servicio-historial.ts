@@ -1,8 +1,7 @@
-import type { PostgrestError } from "@supabase/supabase-js";
-import { leerTodo } from "@/lib/arbol/consultas";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { cargarCatalogo } from "./contexto";
 import {
+  leerCambiosMinimosDeEventosDb,
   leerClaveEnProyeccionesDb,
   leerFilaConRegistrosDb,
   leerFotosManualesBreveDb,
@@ -96,18 +95,9 @@ async function nombresPara(d: Db, p: ProyeccionDb, eventos: readonly EventoFila[
   });
 }
 
-/** Cuenta y Δ por año de los eventos que no son de lote, con `leerTodo` (un evento puede tener miles de cambios: PostgREST corta en 1 000). */
+/** Cuenta y Δ por año de los eventos que no son de lote: solo las columnas que cuentan y suman, con la cuenta primero y las páginas en paralelo. */
 async function cambiosDeEventos(d: Db, ids: readonly string[]): Promise<Salida<CambioMinimo[]>> {
-  if (ids.length === 0) return listo([]);
-  const r = await leerTodo<CambioMinimo>(
-    (desde, hasta) =>
-      d
-        .from("proyeccion_cambios")
-        .select("evento_id, anio, antes_vigente:antes->vigente, despues_vigente:despues->vigente")
-        .in("evento_id", [...ids])
-        .order("id")
-        .range(desde, hasta) as unknown as PromiseLike<{ data: CambioMinimo[] | null; error: PostgrestError | null }>
-  );
+  const r = await leerCambiosMinimosDeEventosDb(d, ids);
   if (r.error) return fallaDb(r.error, "proyección: contar los cambios de los eventos");
   return listo(r.data);
 }
@@ -148,7 +138,7 @@ function aEventoApi(
 
 /**
  * `GET …/[id]/eventos`: página de 50 del más nuevo al más viejo. `400` con un cursor que no casa con `CURSOR_EVENTOS`; `404` si la proyección no existe.
- * Los lotes y los deshacer de lote toman `cambios` de su resumen y `delta_por_anio = null` (I4); el resto suma `proyeccion_cambios` con `leerTodo`.
+ * Los lotes y los deshacer de lote toman `cambios` de su resumen y `delta_por_anio = null` (I4); el resto suma `proyeccion_cambios` (`leerCambiosMinimosDeEventosDb`).
  */
 export async function listarEventos(d: Db, id: string, q: EventosQuery): Promise<Salida<ListaEventosApi>> {
   const cursor = q.cursor !== undefined ? leerCursorEventos(q.cursor) : null;

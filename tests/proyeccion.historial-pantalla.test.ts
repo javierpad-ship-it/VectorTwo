@@ -16,6 +16,7 @@ import {
   enlaceVerCambios,
   FILTROS_HISTORIAL,
   leerLoteUrl,
+  textoEnlaceLote,
   textoEstadoCambio,
   textoMovimientoEvento,
   urlEventos,
@@ -124,7 +125,7 @@ describe("R32: panel Historial (lista)", () => {
   const contexto = { foto: null, proyeccion: null };
 
   it("una línea por evento: cuándo, quién, tipo, descripción y Δ por año", () => {
-    const s = html(createElement(ListaEventos, { eventos: [evento()], hoy: HOY, contexto }));
+    const s = html(createElement(ListaEventos, { eventos: [evento()], hoy: HOY, contexto, viva: true }));
     expect(s).toContain("hoy 20:12");
     expect(s).toContain("Javier");
     expect(s).toContain(">decisión<");
@@ -134,7 +135,7 @@ describe("R32: panel Historial (lista)", () => {
 
   it("sin botones de deshacer en E2a, aunque un evento llegara deshacible (ni en una foto)", () => {
     for (const ctx of [contexto, { foto: "f1", proyeccion: null }]) {
-      const s = html(createElement(ListaEventos, { eventos: [evento({ deshacible: true }), evento({ id: "ev-2", tipo: "deshacer", deshacible: true, es_rehacer: true })], hoy: HOY, contexto: ctx }));
+      const s = html(createElement(ListaEventos, { eventos: [evento({ deshacible: true }), evento({ id: "ev-2", tipo: "deshacer", deshacible: true, es_rehacer: true })], hoy: HOY, contexto: ctx, viva: ctx.foto === null }));
       expect(s).not.toMatch(/Deshacer<|Rehacer<|<button/);
     }
     expect(fuente("src/app/(app)/planificacion/proyeccion/historial-panel.tsx")).not.toMatch(/\.deshacible|es_rehacer|confirm\(/);
@@ -153,12 +154,32 @@ describe("R32: panel Historial (lista)", () => {
       texto_no_deshacible: "Se deshace desde su historial de lotes.",
     });
     const mesa = evento({ id: "ev-m", tipo: "lote_mesa", grupo: "lotes", delta_por_anio: null, cambios: 12, lote: { id: LOTE, tipo: "mesa", enlace: `/planificacion/mesa?pestana=mesa&escritura=${LOTE}` } });
-    const s = html(createElement(ListaEventos, { eventos: [lote, mesa], hoy: HOY, contexto }));
+    const s = html(createElement(ListaEventos, { eventos: [lote, mesa], hoy: HOY, contexto, viva: true }));
     expect(s).toContain(`href="/planificacion/proyeccion?pestana=aprobacion&amp;lote=${LOTE}"`);
     expect(s).toContain(`href="/planificacion/mesa?pestana=mesa&amp;escritura=${LOTE}"`);
     expect(s.match(/Ir a su deshacer/g)).toHaveLength(2);
     expect(s).toContain("1,840 filas · se ve en su lote");
     expect(s).toContain("Se deshace desde su historial de lotes.");
+  });
+
+  it("QA E2a H4: en el Historial de una foto (`viva = false`) un lote dice «Ver su lote», no «Ir a su deshacer»; el enlace es el mismo", () => {
+    const lote = evento({
+      id: "ev-l",
+      tipo: "lote_aprobacion",
+      grupo: "lotes",
+      delta_por_anio: null,
+      cambios: 10,
+      lote: { id: LOTE, tipo: "aprobacion", enlace: `/planificacion/proyeccion?pestana=aprobacion&lote=${LOTE}` },
+      motivo_no_deshacible: "no_es_viva",
+      texto_no_deshacible: "Es de una foto: solo lectura.",
+    });
+    const s = html(createElement(ListaEventos, { eventos: [lote], hoy: HOY, contexto: { foto: "f1", proyeccion: null }, viva: false }));
+    expect(s).toContain("Ver su lote");
+    expect(s).not.toContain("Ir a su deshacer");
+    expect(s).toContain(`href="/planificacion/proyeccion?pestana=aprobacion&amp;lote=${LOTE}&amp;foto=f1"`);
+    expect(textoEnlaceLote(true)).toBe("Ir a su deshacer");
+    expect(textoEnlaceLote(false)).toBe("Ver su lote");
+    expect(fuente("src/app/(app)/planificacion/proyeccion/historial-panel.tsx")).toContain("viva={primera.datos.viva}");
   });
 
   it("con una foto abierta, el enlace a Proyección conserva la foto; el de la Mesa no cambia", () => {
@@ -185,6 +206,7 @@ describe("R32: panel Historial (lista)", () => {
         ],
         hoy: HOY,
         contexto,
+        viva: true,
       })
     );
     expect(s).toContain("Rampa 0.7 · 0.85 · 1 → 1 · 1 · 1");
@@ -194,7 +216,7 @@ describe("R32: panel Historial (lista)", () => {
   });
 
   it("vacío: «Todavía no hay cambios registrados en esta proyección.»", () => {
-    expect(html(createElement(ListaEventos, { eventos: [], hoy: HOY, contexto }))).toContain("Todavía no hay cambios registrados en esta proyección.");
+    expect(html(createElement(ListaEventos, { eventos: [], hoy: HOY, contexto, viva: true }))).toContain("Todavía no hay cambios registrados en esta proyección.");
   });
 
   it("filtro Todos · Decisiones · Lotes · Cálculo · Fotos y las URL de la API (grupo y cursor)", () => {

@@ -176,6 +176,12 @@ describe("R-4 · Ayuda: estática del archivo", () => {
     // En node no hay `HTMLElement`: no hay `popover`.
     expect(soportaPopover()).toBe(false);
   });
+
+  it("QA E2a H1: el recuadro parte el texto aunque su celda lleve `whitespace-nowrap`, y no pasa del ancho ni del alto de la ventana", () => {
+    const h = html(createElement("table", null, createElement("thead", null, createElement("tr", null, createElement("th", { className: "whitespace-nowrap font-mono" }, createElement(Ayuda, { titulo: "Plan vivo", disparador: createElement("span", null, "Plan vivo") }, TEXTO))))));
+    const clases = atributos(h, "div").class.split(" ");
+    for (const c of ["whitespace-normal", "wrap-break-word", "font-sans", "normal-nums", "max-w-[min(20rem,calc(100vw-1rem))]", "max-h-[calc(100vh-1rem)]", "overflow-y-auto"]) expect(clases, c).toContain(c);
+  });
 });
 
 describe("R-4 · posicionAyuda", () => {

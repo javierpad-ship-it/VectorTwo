@@ -13,7 +13,7 @@ import type { EventoApi, ListaEventosApi } from "@/lib/proyeccion/tipos-viva";
 import { etiquetaTipoEvento, momentoCorto, textoRampaEvento } from "@/lib/proyeccion/viva-vista";
 import { Cargando } from "./comunes";
 import { useLectura } from "./use-proyeccion";
-import { enlaceLoteEnContexto, FILTROS_HISTORIAL, TEXTO_HISTORIAL_VACIO, textoMovimientoEvento, urlEventos, type FiltroHistorial } from "./vista";
+import { enlaceLoteEnContexto, FILTROS_HISTORIAL, TEXTO_HISTORIAL_VACIO, textoEnlaceLote, textoMovimientoEvento, urlEventos, type FiltroHistorial } from "./vista";
 
 /** Dónde está abierto el Historial: la viva (los dos `null`), una foto (`foto`) o una proyección del archivo anterior (`proyeccion`). */
 export type ContextoHistorial = { foto: string | null; proyeccion: string | null };
@@ -95,7 +95,7 @@ export function HistorialPanel({
           </Alert>
         )}
         {primera.cargando && !primera.datos && !primera.error && <Cargando texto="Leyendo el historial…" />}
-        {primera.datos && <ListaEventos eventos={eventos} hoy={hoy} contexto={contexto} onIrALote={onCerrar} />}
+        {primera.datos && <ListaEventos eventos={eventos} hoy={hoy} contexto={contexto} viva={primera.datos.viva} onIrALote={onCerrar} />}
         {fallaMas && (
           <Alert tono="alerta">
             <span className="block">No se pudieron leer más eventos: {fallaMas}</span>
@@ -118,10 +118,23 @@ export function HistorialPanel({
 
 /**
  * La lista del Historial (presentacional; la prueba R32 la pinta): una entrada por evento con cuándo, quién, el tipo y la descripción del servidor; el Δ
- * por año (o «n filas · se ve en su lote»), la rampa de una decisión de tienda (decisión 438), la nota, «Ir a su deshacer» en los lotes y, en gris, por
+ * por año (o «n filas · se ve en su lote»), la rampa de una decisión de tienda (decisión 438), la nota, «Ir a su deshacer» en los lotes («Ver su lote» en una foto) y, en gris, por
  * qué no se deshace. En E2a nunca hay botones de deshacer, aunque un evento llegara `deshacible`.
  */
-export function ListaEventos({ eventos, hoy, contexto, onIrALote }: { eventos: readonly EventoApi[]; hoy: string; contexto: ContextoHistorial; onIrALote?: () => void }) {
+export function ListaEventos({
+  eventos,
+  hoy,
+  contexto,
+  viva,
+  onIrALote,
+}: {
+  eventos: readonly EventoApi[];
+  hoy: string;
+  contexto: ContextoHistorial;
+  /** `viva` de la respuesta: en una foto (`false`) el enlace de un lote dice «Ver su lote» en vez de «Ir a su deshacer». */
+  viva: boolean;
+  onIrALote?: () => void;
+}) {
   if (eventos.length === 0) return <p className="py-6 text-center text-sm text-tinta-suave">{TEXTO_HISTORIAL_VACIO}</p>;
   return (
     <ol className="divide-y divide-borde rounded-lg border border-borde" aria-label="Eventos de la proyección">
@@ -155,7 +168,7 @@ export function ListaEventos({ eventos, hoy, contexto, onIrALote }: { eventos: r
                     onClick={onIrALote}
                     className="inline-flex items-center font-medium text-marca-oscura underline underline-offset-2 hover:text-marca tactil:min-h-11"
                   >
-                    Ir a su deshacer
+                    {textoEnlaceLote(viva)}
                   </Link>
                 )}
               </p>

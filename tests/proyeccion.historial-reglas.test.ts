@@ -12,6 +12,7 @@ import {
   leerCursorEventos,
   loteDeEvento,
   marcarUltimos,
+  cambioLaRampa,
   rampaDeEvento,
   rampasDelResumen,
   resumenCambiosPorEvento,
@@ -61,6 +62,26 @@ describe("R19: qué es deshacible a nivel de evento (§12.4.1)", () => {
     const conAntes = deshacibleEvento(ev("decision_tienda", { resumen: { rampa: true, rampa_antes: [0.7, 0.85, 1], rampa_despues: [1, 1, 1] } }), { ...base, deshacerDisponible: false });
     expect(conAntes.motivo).toBe("rampa");
     expect(conAntes.texto).toContain("0.7 · 0.85 · 1");
+  });
+
+  it("QA E2a H3: con `rampa_antes` en el resumen, `rampa` solo si `rampa_despues` no es null (una rampa reenviada igual no bloquea); sin esas claves (E1), `rampa: true`", () => {
+    const igual = ev("decision_tienda", { resumen: { rampa: true, rampa_antes: [1, 1, 1], rampa_despues: null } });
+    expect(cambioLaRampa(igual)).toBe(false);
+    expect(deshacibleEvento(igual, base)).toEqual({ deshacible: true, es_rehacer: false, motivo: null, texto: null });
+    expect(deshacibleEvento(igual, { ...base, cambios: 0 }).motivo).toBe("sin_cambios");
+    expect(deshacibleEvento(igual, { ...base, deshacerDisponible: false })).toEqual({ deshacible: false, es_rehacer: false, motivo: null, texto: null });
+    const sinAntes = ev("decision_tienda", { resumen: { rampa: true, rampa_antes: null, rampa_despues: [0.5, 1] } });
+    expect(cambioLaRampa(sinAntes)).toBe(true);
+    expect(deshacibleEvento(sinAntes, base).motivo).toBe("rampa");
+    expect(cambioLaRampa(ev("decision_tienda", { resumen: { rampa: true } }))).toBe(true);
+    expect(cambioLaRampa(ev("decision_tienda", { resumen: { rampa: false } }))).toBe(false);
+    expect(cambioLaRampa(ev("decision", { resumen: { rampa: true, rampa_antes: [1], rampa_despues: [0.5] } }))).toBe(false);
+    expect(describirEvento(ev("decision_tienda", { resumen: { tienda_id: "t1", anio: 2027, solo_rampa: true, rampa: true, rampa_antes: [1, 1], rampa_despues: null } }), nombres)).toBe(
+      "Tienda R511 2027: rampa sin cambio"
+    );
+    expect(describirEvento(ev("decision_tienda", { resumen: { tienda_id: "t1", anio: 2027, solo_rampa: true, rampa: true, rampa_antes: [1, 1], rampa_despues: [0.5, 1] } }), nombres)).toBe(
+      "Tienda R511 2027: cambió la rampa"
+    );
   });
 
   it("deshacer con deshace_evento_id (E2b): es Rehacer", () => {

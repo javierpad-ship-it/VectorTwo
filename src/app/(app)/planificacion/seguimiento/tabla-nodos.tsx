@@ -9,6 +9,8 @@ import type { Diagnostico, NodoSeguimientoApi, RevisionBreveApi, SeguimientoApi,
 import { insignia, puedeRevisar, rotuloSemaforo, textoRevision, type FilaNodo, type OrdenNodos } from "./vista";
 
 const NUM = "whitespace-nowrap text-right font-mono tabular-nums";
+/** Rótulo-botón de la Ayuda de «Plan vivo»: como el botón de ordenar de los demás encabezados (`!` gana a `text-left` y `underline` del kit). */
+export const CLASE_ROTULO_PLAN_VIVO = "text-right! no-underline! uppercase tracking-wide hover:text-tinta";
 
 /** El semáforo con icono y palabra (nunca solo color). */
 export function SemaforoBadge({ semaforo }: { semaforo: Semaforo }) {
@@ -207,9 +209,10 @@ export function TablaNodos({
             clave: "plan_vivo",
             titulo: "Plan vivo",
             // Con `Ayuda` en el rótulo (UX 5 §8.1: definiciones con clic o toque, sin `title`); por eso no se ordena: el botón de ordenar y el de la
-            // ayuda no caben uno dentro del otro.
+            // ayuda no caben uno dentro del otro. El rótulo se ve como los demás encabezados (mayúsculas, a la derecha, sin subrayado: un botón no
+            // hereda `uppercase` del `thead`), y sigue siendo el botón de la Ayuda con su nombre accesible (QA E2a H1).
             encabezado: (
-              <Ayuda titulo="Plan vivo" disparador={<span>Plan vivo</span>}>
+              <Ayuda titulo="Plan vivo" disparador={<span>Plan vivo</span>} className={CLASE_ROTULO_PLAN_VIVO}>
                 Lo que dice hoy la proyección viva para el año, con la misma regla de tiendas que el plan. Debajo, cuánto cambió frente al plan anual de la referencia.
               </Ayuda>
             ),
