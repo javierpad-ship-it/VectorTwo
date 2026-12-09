@@ -560,6 +560,25 @@ export async function leerLotesDeDecision(db: Db, ids: readonly string[]): Promi
   return { data: salida, error: null };
 }
 
+/**
+ * 07k E2b (§12.4.4): de unos lotes (los `decision_lote_id` que el deshacer repondría), los que ya se revirtieron (07g y cola larga, `revierte_lote_id`)
+ * o se deshicieron (la mesa, `deshace_lote_id`): su traza no vuelve. Solo lectura.
+ */
+export async function leerLotesRevertidos(db: Db, ids: readonly string[]): Promise<Resultado<Set<string>>> {
+  const salida = new Set<string>();
+  for (const tanda of enTandas([...ids], TANDA_IN)) {
+    const [rev, des] = await Promise.all([
+      db.from("proyeccion_lotes").select("revierte_lote_id").in("revierte_lote_id", tanda).limit(1000),
+      db.from("proyeccion_lotes").select("deshace_lote_id").in("deshace_lote_id", tanda).limit(1000),
+    ]);
+    if (rev.error) return { data: salida, error: rev.error };
+    if (des.error) return { data: salida, error: des.error };
+    for (const l of rev.data ?? []) if (l.revierte_lote_id) salida.add(l.revierte_lote_id);
+    for (const l of des.data ?? []) if (l.deshace_lote_id) salida.add(l.deshace_lote_id);
+  }
+  return { data: salida, error: null };
+}
+
 /** Lo que M7 lee de una línea aplicada de un lote: su `fuente` y, en los lotes de la mesa (07j E2), la aprobación de la lámina escrita. */
 export type LineaDeLote = { fuente: string; decision_lamina_id: string | null };
 

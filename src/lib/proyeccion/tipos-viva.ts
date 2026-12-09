@@ -349,3 +349,87 @@ export type ComparacionApi = {
   totales: Omit<FilaComparacionApi, "clave_nivel" | "nombre" | "inactiva" | "solo_en">;
   anios_comunes: number[];
 };
+
+// ─── E2b: Deshacer y Rehacer (§12.3.4, §12.4) ───
+
+/** §12.4.2: cómo se rehace una unidad. Viaja en `resumen.unidades[].forma` del deshacer, para que un rehacer use la misma. */
+export type FormaUnidad = "base" | "fila_tienda" | "mover" | "reescalar";
+
+/** Un registro que se restaura: cómo está ahora y cómo queda. `vuelve_a.decidido = null` es «sin decidir» (su `vigente` es la propuesta de hoy). */
+export type RegistroDeshacerApi = { fila_anio_id: string; nombre: string; ahora: EstadoDecisionApi; vuelve_a: EstadoDecisionApi };
+
+/** Una unidad restaurable (se restaura entera). `nombre`: el registro base («HOMBRE · URBANO · DENIM · RECONOCIDO · 2027») o «Tienda COD · 2027». */
+export type UnidadDeshacerApi = {
+  forma: FormaUnidad;
+  /** Registro base: la clave de su fila; unidad de tienda: `null`. */
+  clave: string | null;
+  /** Unidad de tienda: la tienda; registro base: `null`. */
+  tienda_id: string | null;
+  anio: number;
+  nombre: string;
+  registros: RegistroDeshacerApi[];
+  /** `mover` y `reescalar`: el total de la tienda; `null` en `base` y `fila_tienda`. */
+  total_tienda: { ahora: EstadoDecisionApi; vuelve_a: EstadoDecisionApi } | null;
+  /** Escaladas de la tienda que se reescalan en el año de la unidad (no se listan una por una); 0 en `mover` y en `base`. */
+  reescala_filas: number;
+};
+
+/** Una unidad que no se puede restaurar, con el motivo de su primera pieza que falla. `por` y `cuando`: quién y cuándo lo cambió después. */
+export type NoRestaurableApi = {
+  objetivo: "registro" | "total_tienda";
+  clave: string | null;
+  tienda_id: string | null;
+  anio: number;
+  nombre: string;
+  motivo: MotivoNoRestaurable;
+  /** La frase para la pantalla. */
+  texto: string;
+  por: string | null;
+  cuando: string | null;
+};
+
+/** Lo que se escribe (o se escribió): registros y totales de tienda restaurados y Δ por año de lo vigente de los registros. */
+export type ResumenDeshacerApi = { registros: number; tiendas: number; delta_por_anio: { anio: number; delta_u: number }[] };
+
+/** `POST /api/proyeccion/eventos/[eventoId]/deshacer` con `simular: true` → `200`. */
+export type SimulacionDeshacerApi = {
+  /** El evento que se deshace. */
+  evento: EventoApi;
+  /** El evento es un deshacer: la pantalla dice «Rehacer». */
+  es_rehacer: boolean;
+  restaurables: UnidadDeshacerApi[];
+  no_restaurables: NoRestaurableApi[];
+  resumen: ResumenDeshacerApi;
+  /** sha-256 del plan (unidades, ids, `updated_at` y estados esperados, `calculado_at` y `hasta_periodo`): se manda de vuelta al confirmar. */
+  huella: string;
+};
+
+/** `POST …/deshacer` con `simular: false` → `201`. `repetida`: el mismo usuario ya lo había deshecho con esa huella (reintento); no se escribió nada nuevo. */
+export type ResultadoDeshacerApi = {
+  /** El evento `deshacer` (nuevo, o el que ya existía si `repetida`). */
+  evento: EventoApi;
+  /** El evento original, ya con `deshecho_por`. */
+  deshecho: EventoApi;
+  resumen: ResumenDeshacerApi;
+  repetida: boolean;
+};
+
+/** Cuerpo de `POST …/deshacer`. Con `simular: false`, `huella` (la de la vista previa) es obligatoria. */
+export type DeshacerCuerpo = { simular: boolean; huella?: string; nota?: string | null };
+
+/** Los códigos de error (`{ error, codigo }`) de `POST …/deshacer`. `no_deshacible` lleva además `motivo`; `usar_deshacer_del_lote`, `enlace`. */
+export type CodigoDeshacer =
+  | "evento_no_encontrado"
+  | "perfil_no_valido"
+  | "no_es_viva"
+  | "no_deshacible"
+  | "usar_deshacer_del_lote"
+  | "ya_deshecho"
+  | "nada_que_deshacer"
+  | "calculo_en_curso"
+  | "vista_previa_vieja"
+  | "datos_cambiaron"
+  | "operacion_cruzada"
+  | "payload_invalido"
+  | "meses_descuadrados"
+  | "tienda_descuadrada";

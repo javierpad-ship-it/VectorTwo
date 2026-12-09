@@ -71,8 +71,15 @@ async function planas(d: Db, b: Base, columnas: "ligeras" | "cerrada" = "ligeras
 export async function leerDecisionesIa(d: Db, filas: readonly FilaConAnios[]): Promise<Salida<Map<string, DecisionIaApi>>> {
   const ids = propuestasFilaDeTrazas(filas);
   if (ids.length === 0) return listo(new Map<string, DecisionIaApi>());
+  const porPropuestaFila = await leerPropuestasIa(d, ids);
+  if (porPropuestaFila.respuesta) return falla(porPropuestaFila.respuesta);
+  return listo(decisionesIaDeFilas(filas, porPropuestaFila.data));
+}
+
+/** Las propuestas de IA por fila (`ia_propuestas_filas`) con su corrida, por id; las que no existen no vienen. */
+async function leerPropuestasIa(d: Db, ids: readonly string[]): Promise<Salida<Map<string, DecisionIaApi>>> {
   const porPropuestaFila = new Map<string, DecisionIaApi>();
-  for (const tanda of enTandas(ids, TANDA_IN)) {
+  for (const tanda of enTandas([...ids], TANDA_IN)) {
     const r = await d.from("ia_propuestas_filas").select("id, ia_propuestas_gm(proveedor, modelo, version_prompt, created_at)").in("id", tanda);
     if (r.error) return fallaDb(r.error, "proyección: leer la propuesta de IA aceptada");
     for (const x of r.data ?? []) {
@@ -81,7 +88,15 @@ export async function leerDecisionesIa(d: Db, filas: readonly FilaConAnios[]): P
       porPropuestaFila.set(x.id, { propuesta_fila_id: x.id, proveedor: gm.proveedor, modelo: gm.modelo, version_prompt: gm.version_prompt, generada_at: gm.created_at });
     }
   }
-  return listo(decisionesIaDeFilas(filas, porPropuestaFila));
+  return listo(porPropuestaFila);
+}
+
+/** 07k E2b: de unas propuestas de IA (las trazas que quitó un deshacer), las que siguen existiendo: un rehacer solo repone esas (§12.4.4). */
+export async function propuestasIaExistentes(d: Db, ids: readonly string[]): Promise<Salida<Set<string>>> {
+  if (ids.length === 0) return listo(new Set<string>());
+  const r = await leerPropuestasIa(d, ids);
+  if (r.respuesta) return falla(r.respuesta);
+  return listo(new Set(r.data.keys()));
 }
 
 /**

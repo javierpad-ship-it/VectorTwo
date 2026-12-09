@@ -229,6 +229,8 @@ describe("M7: rutas", () => {
       [`${B}proyecciones/[id]/filas/[filaId]/historial/route.ts`]: ["GET"],
       // 07k (E2a): Comparar.
       [`${B}fotos/comparar/route.ts`]: ["GET"],
+      // 07k (E2b): deshacer (y rehacer) un evento de decisiones.
+      [`${B}eventos/[eventoId]/deshacer/route.ts`]: ["POST"],
       // 07k (E3): el cambio de año (vista previa y abrir).
       [`${B}cambio-de-anio/route.ts`]: ["POST"],
       [`${B}factores/route.ts`]: ["GET", "PUT"],
@@ -389,7 +391,8 @@ describe("07e R24: M7 no depende de la IA (ni en el código ni en las lecturas d
     // Quien nombra la columna: persistencia (payload y lectura de trazas), servicio-edicion (decidir) y, desde 07g, consultas (la pide en las columnas ligeras para que la IA
     // distinga `libre_en_bloque`; solo la selecciona). `copiar_de` (servicio.ts) la copia solo por `trazasIaDe` + `payloadAnioDecision`.
     const escriben = delModulo.filter((f) => /decision_ia_fila_id/.test(sinComentarios(f.texto))).map((f) => f.ruta).sort();
-    expect(escriben).toEqual([CONSULTAS, `${LIB}persistencia.ts`, `${LIB}servicio-edicion.ts`]);
+    // 07k E2b: el plan del deshacer la repone (o la quita) en el `set` que escribe la función SQL `deshacer_evento_proyeccion`.
+    expect(escriben).toEqual([CONSULTAS, `${LIB}deshacer-reglas.ts`, `${LIB}persistencia.ts`, `${LIB}servicio-edicion.ts`]);
     const servicio = sin(`${LIB}servicio.ts`);
     expect(servicio).toMatch(/trazasIa = trazasIaDe\(f\.data\)/);
     expect(servicio).toMatch(/payloadAnioDecision\(filaId, r, autor, traza\)/);
@@ -480,7 +483,8 @@ describe("07g: M7 y la aprobación en bloque", () => {
     expect(calculo.length).toBeGreaterThan(100);
     expect(calculo).not.toContain("decision_lote_id");
     const escriben = delModulo.filter((f) => /decision_lote_id/.test(sinComentarios(f.texto))).map((f) => f.ruta).sort();
-    expect(escriben).toEqual([CONSULTAS, `${LIB}persistencia.ts`, `${LIB}servicio-edicion.ts`, `${LIB}servicio-lectura.ts`].sort());
+    // 07k E2b: el plan del deshacer la repone si su lote no se revirtió (§12.4.4); la escribe la función SQL `deshacer_evento_proyeccion`.
+    expect(escriben).toEqual([CONSULTAS, `${LIB}deshacer-reglas.ts`, `${LIB}persistencia.ts`, `${LIB}servicio-edicion.ts`, `${LIB}servicio-lectura.ts`].sort());
     // `copiar_de` (servicio.ts) escribe la decisión con `payloadAnioDecision(filaId, r, autor, traza)` (la firma del origen, 07j E2 H1): sin quinto parámetro, la columna no se escribe y queda `null`.
     expect(sin(`${LIB}servicio.ts`)).toMatch(/payloadAnioDecision\(filaId, r, autor, traza\)/);
     // Toda decisión individual la pasa en `null` (salvo el crecimiento propio, que no toca la decisión).

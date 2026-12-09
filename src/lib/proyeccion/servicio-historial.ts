@@ -41,7 +41,7 @@ import {
 import type { Catalogo } from "./persistencia";
 import { falla, fallaDb, fallaMensaje, listo, nombreDeFilaPorClave, parametrosDe, proyeccionOr404, type Db, type Salida } from "./servicio-base";
 import type { CambioApi, EventoApi, HistorialFilaApi, ListaEventosApi } from "./tipos-viva";
-import { leerEventosPorId, leerPaginaEventos, leerReferenciasDeAnio } from "./viva";
+import { leerDeshaceresDe, leerEventosPorId, leerPaginaEventos, leerReferenciasDeAnio } from "./viva";
 import { tipoFotoDe } from "./viva-reglas";
 
 /**
@@ -51,8 +51,8 @@ import { tipoFotoDe } from "./viva-reglas";
  * puras (`historial-reglas.ts`). Solo servidor: los datos con `supabaseAdmin()`.
  */
 
-/** E2a: el deshacer todavía no existe. E2b la pone en `true` y suma `ya_deshecho` y `deshecho_por` reales (§12.3.1). */
-export const DESHACER_DISPONIBLE = false;
+/** E2b: el deshacer existe (en E2a era `false`); `ya_deshecho`, `deshecho_por` y `deshace` son reales (§12.3.1). */
+export const DESHACER_DISPONIBLE = true;
 export const TAMANO_PAGINA_EVENTOS = 50;
 export const MAX_CAMBIOS_FILA = 100;
 export const MAX_CAMBIOS_TIENDA = 50;
@@ -62,10 +62,10 @@ export const MAX_FOTOS_MANUALES = 50;
 const MENSAJE_CURSOR = "El cursor de la lista de eventos no es válido: vuelve a cargar.";
 const MENSAJE_FILA = "Fila no encontrada.";
 
-const esViva = (p: Pick<ProyeccionDb, "es_viva" | "estado" | "foto_motivo">): boolean => p.es_viva === true && p.estado === "en_trabajo" && !p.foto_motivo;
+export const esViva = (p: Pick<ProyeccionDb, "es_viva" | "estado" | "foto_motivo">): boolean => p.es_viva === true && p.estado === "en_trabajo" && !p.foto_motivo;
 
 /** Los códigos de tienda de la proyección (sus bloques de cada año); sin código, los ocho primeros caracteres del id. */
-function codigosDeTiendas(p: ProyeccionDb): Map<string, string> {
+export function codigosDeTiendas(p: Pick<ProyeccionDb, "parametros">): Map<string, string> {
   const salida = new Map<string, string>();
   for (const bl of Object.values(parametrosDe(p.parametros).bloques)) for (const lista of [bl.mismas, bl.nuevas, bl.cierres, bl.fuera]) for (const t of lista ?? []) salida.set(t.tienda_id, t.codigo);
   return salida;
@@ -112,14 +112,18 @@ async function cambiosDeEventos(d: Db, ids: readonly string[]): Promise<Salida<C
   return listo(r.data);
 }
 
+/** Lo que `aEventoApi` sabe de los deshacer: quién deshizo el evento y, si es un deshacer de E2, el evento que deshace. */
+type EnlacesDeshacer = { deshecho: EventoFila | null; deshace: EventoFila | null };
+
 /** Un evento de la página en la API. */
 function aEventoApi(
   e: EventoFila,
-  o: { viva: boolean; nombres: NombresHistorial; resumen: { cambios: number; delta_por_anio: { anio: number; delta_u: number }[] } | null }
+  o: { viva: boolean; nombres: NombresHistorial; resumen: { cambios: number; delta_por_anio: { anio: number; delta_u: number }[] } | null } & EnlacesDeshacer
 ): EventoApi {
   const deLote = esDeLote(e);
   const cambios = deLote ? cambiosDeResumen(e) : (o.resumen?.cambios ?? 0);
-  const d = deshacibleEvento(e, { viva: o.viva, deshecho: null, cambios, deshacerDisponible: DESHACER_DISPONIBLE });
+  const deshecho = o.deshecho ? { usuario_nombre: nombreDeQuien(o.deshecho), created_at: o.deshecho.created_at } : null;
+  const d = deshacibleEvento(e, { viva: o.viva, deshecho, cambios, deshacerDisponible: DESHACER_DISPONIBLE });
   const tipo = esTipoEvento(e.tipo) ? e.tipo : "parametros";
   return {
     id: e.id,
@@ -136,14 +140,65 @@ function aEventoApi(
     rampa: rampaDeEvento(e),
     lote: loteDeEvento(e),
     foto: e.foto_id && (e.tipo === "foto" || e.tipo === "cambio_de_anio") ? { id: e.foto_id, nombre: o.nombres.foto(e.foto_id) ?? "Foto" } : null,
-    // E2b: el evento que deshace y quién lo deshizo (en E2a no hay deshaceres de E2).
-    deshace: null,
-    deshecho_por: null,
+    // E2b: el evento que deshace (un deshacer de E2) y quién lo deshizo.
+    deshace: o.deshace ? { id: o.deshace.id, tipo: esTipoEvento(o.deshace.tipo) ? o.deshace.tipo : "parametros", descripcion: describirEvento(o.deshace, o.nombres) } : null,
+    deshecho_por: o.deshecho ? { id: o.deshecho.id, usuario_nombre: nombreDeQuien(o.deshecho), created_at: o.deshecho.created_at } : null,
     deshacible: d.deshacible,
     es_rehacer: d.es_rehacer,
     motivo_no_deshacible: d.motivo,
     texto_no_deshacible: d.texto,
   };
+}
+
+/** Los deshacer de E2 de unos eventos, por el id del evento deshecho. Los de lote no se miran (se deshacen en su módulo). */
+async function deshaceresPorEvento(d: Db, eventos: readonly EventoFila[]): Promise<Salida<Map<string, EventoFila>>> {
+  const ids = eventos.filter((e) => !esDeLote(e)).map((e) => e.id);
+  const r = await leerDeshaceresDe(d, ids);
+  if (r.respuesta) return falla(r.respuesta);
+  const m = new Map<string, EventoFila>();
+  for (const x of r.data) if (x.deshace_evento_id) m.set(x.deshace_evento_id, x);
+  return listo(m);
+}
+
+/**
+ * Unos eventos en la API (la página de la lista y la respuesta del deshacer): cuenta y Δ de sus cambios (I4), quién los deshizo, el evento que deshace
+ * cada deshacer de E2 y los nombres de su línea.
+ */
+async function armarEventosApi(d: Db, p: ProyeccionDb, eventos: readonly EventoFila[]): Promise<Salida<EventoApi[]>> {
+  const idsOriginales = [...new Set(eventos.map((e) => e.deshace_evento_id).filter((x): x is string => x !== null))];
+  const [cambiosR, deshechosR, originalesR] = await Promise.all([
+    cambiosDeEventos(d, eventos.filter((e) => !esDeLote(e)).map((e) => e.id)),
+    deshaceresPorEvento(d, eventos),
+    leerEventosPorId(d, idsOriginales),
+  ]);
+  if (cambiosR.respuesta) return falla(cambiosR.respuesta);
+  if (deshechosR.respuesta) return falla(deshechosR.respuesta);
+  if (originalesR.respuesta) return falla(originalesR.respuesta);
+  const originales = new Map(originalesR.data.map((e) => [e.id, e]));
+  const nombresR = await nombresPara(d, p, [...eventos, ...originalesR.data]);
+  if (nombresR.respuesta) return falla(nombresR.respuesta);
+  const porEvento = resumenCambiosPorEvento(cambiosR.data);
+  const viva = esViva(p);
+  return listo(
+    eventos.map((e) =>
+      aEventoApi(e, {
+        viva,
+        nombres: nombresR.data,
+        resumen: porEvento.get(e.id) ?? null,
+        deshecho: deshechosR.data.get(e.id) ?? null,
+        deshace: e.deshace_evento_id ? (originales.get(e.deshace_evento_id) ?? null) : null,
+      })
+    )
+  );
+}
+
+/** E2b: unos eventos (por id) de la proyección `p` en la API, en el orden de `ids` (la respuesta del deshacer: el nuevo y el deshecho). */
+export async function eventosApi(d: Db, p: ProyeccionDb, ids: readonly string[]): Promise<Salida<EventoApi[]>> {
+  const r = await leerEventosPorId(d, ids);
+  if (r.respuesta) return falla(r.respuesta);
+  const porId = new Map(r.data.filter((e) => e.proyeccion_id === p.id).map((e) => [e.id, e]));
+  const lista = ids.map((id) => porId.get(id)).filter((e): e is EventoFila => e !== undefined);
+  return armarEventosApi(d, p, lista);
 }
 
 /**
@@ -160,16 +215,13 @@ export async function listarEventos(d: Db, id: string, q: EventosQuery): Promise
   const leidos = await leerPaginaEventos(d, id, { ...f, desde: q.desde ? instanteDesde(q.desde) : null, limite: TAMANO_PAGINA_EVENTOS + 1 });
   if (leidos.respuesta) return falla(leidos.respuesta);
   const pagina = leidos.data.slice(0, TAMANO_PAGINA_EVENTOS);
-  const [cambiosR, nombresR] = await Promise.all([cambiosDeEventos(d, pagina.filter((e) => !esDeLote(e)).map((e) => e.id)), nombresPara(d, p, pagina)]);
-  if (cambiosR.respuesta) return falla(cambiosR.respuesta);
-  if (nombresR.respuesta) return falla(nombresR.respuesta);
-  const porEvento = resumenCambiosPorEvento(cambiosR.data);
-  const viva = esViva(p);
+  const eventos = await armarEventosApi(d, p, pagina);
+  if (eventos.respuesta) return falla(eventos.respuesta);
   const ultima = pagina[pagina.length - 1];
   return listo({
-    eventos: pagina.map((e) => aEventoApi(e, { viva, nombres: nombresR.data, resumen: porEvento.get(e.id) ?? null })),
+    eventos: eventos.data,
     siguiente: leidos.data.length > TAMANO_PAGINA_EVENTOS && ultima ? cursorDeEvento(ultima) : null,
-    viva,
+    viva: esViva(p),
   });
 }
 
@@ -237,17 +289,20 @@ export async function historialDeFila(d: Db, id: string, filaId: string): Promis
   if (refs.respuesta) return falla(refs.respuesta);
   if (manuales.error) return fallaDb(manuales.error, "proyección: leer las fotos manuales");
 
-  // Los eventos de los cambios: tipo, quién y si se pueden deshacer (a nivel de evento; E2a: nunca).
+  // Los eventos de los cambios: tipo, quién y si se pueden deshacer (a nivel de evento, con quién los deshizo).
   const eventoIds = [...new Set([...deFila.data, ...deTienda.data].map((c) => c.evento_id).filter((x): x is string => x !== null))];
   const evR = await leerEventosPorId(d, eventoIds);
   if (evR.respuesta) return falla(evR.respuesta);
+  const deshechosR = await deshaceresPorEvento(d, evR.data);
+  if (deshechosR.respuesta) return falla(deshechosR.respuesta);
   const viva = esViva(p);
   const eventos = new Map(evR.data.map((e) => [e.id, e]));
   const eventoDe = (c: CambioFila): CambioApi["evento"] => {
     const e = c.evento_id ? eventos.get(c.evento_id) : undefined;
     if (!e) return null;
+    const x = deshechosR.data.get(e.id);
     // `cambios: 1`: el evento dejó al menos este cambio (no hace falta contarlos para decidir a nivel de evento).
-    const dz = deshacibleEvento(e, { viva, deshecho: null, cambios: 1, deshacerDisponible: DESHACER_DISPONIBLE });
+    const dz = deshacibleEvento(e, { viva, deshecho: x ? { usuario_nombre: nombreDeQuien(x), created_at: x.created_at } : null, cambios: 1, deshacerDisponible: DESHACER_DISPONIBLE });
     return { id: e.id, tipo: esTipoEvento(e.tipo) ? e.tipo : "parametros", usuario_nombre: nombreDeQuien(e), deshacible: dz.deshacible, es_rehacer: dz.es_rehacer };
   };
   const aApi = (lista: readonly CambioFila[]): CambioApi[] => {

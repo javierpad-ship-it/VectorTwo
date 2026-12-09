@@ -203,7 +203,7 @@ describe("R27: GET …/eventos (rutas)", () => {
     expect(vistos.find((e) => e.tipo === "deshacer")).toMatchObject({ cambios: 3, texto_no_deshacible: "Es el deshacer de un lote: se gestiona en su historial." });
   });
 
-  it("una decisión: su línea con el nombre del catálogo, sus cambios y su Δ por año; en E2a nada es deshacible ni lleva frase", async () => {
+  it("una decisión: su línea con el nombre del catálogo, sus cambios y su Δ por año; en E2b es deshacible (sin frase) y nadie la deshizo", async () => {
     const { id } = await vivaConEventos(5);
     const { cuerpo } = await eventos(id, "?grupo=decisiones");
     expect(cuerpo.data.eventos).toHaveLength(1);
@@ -221,7 +221,7 @@ describe("R27: GET …/eventos (rutas)", () => {
       lote: null,
       deshace: null,
       deshecho_por: null,
-      deshacible: false,
+      deshacible: true,
       es_rehacer: false,
       motivo_no_deshacible: null,
       texto_no_deshacible: null,
@@ -278,7 +278,7 @@ describe("GET …/filas/[filaId]/historial (rutas)", () => {
       ["lote_aprobacion", true, 4700],
       ["decision", false, 4650],
     ]);
-    expect(h.cambios[1]).toMatchObject({ objetivo: "registro", anio: 2027, evento: { usuario_nombre: "Ana", deshacible: false, es_rehacer: false }, antes: { decidido: null, origen: null, vigente: 4300 } });
+    expect(h.cambios[1]).toMatchObject({ objetivo: "registro", anio: 2027, evento: { usuario_nombre: "Ana", deshacible: true, es_rehacer: false }, antes: { decidido: null, origen: null, vigente: 4300 } });
     expect(h.cambios_tienda).toEqual([]);
     expect(h.en_fotos.map((f) => [f.nombre, f.tipo, f.meses_referencia, f.por_anio.length])).toEqual([
       ["Antes de la reunión", "manual", [], 0],

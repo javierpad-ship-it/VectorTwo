@@ -343,5 +343,27 @@ export const compararQuerySchema = z
   })
   .refine((q) => q.nivel !== "fila" || q.gml_id !== undefined, { message: "Para ver las filas elige una línea (gml_id).", path: ["gml_id"] });
 
+// ─── 07k: Deshacer (E2b, §12.3.4) ───
+
+/** La huella de la vista previa del deshacer (sha-256 hexadecimal en minúscula). */
+export const HUELLA_DESHACER = /^[0-9a-f]{64}$/;
+
+/**
+ * `POST /api/proyeccion/eventos/[eventoId]/deshacer`: `{ simular, huella?, nota? }`. `simular: true` devuelve la vista previa; `simular: false` deshace y
+ * exige la `huella` de esa vista previa (si el plan cambió, `409 vista_previa_vieja`). La nota (≤ 300) queda en el evento del deshacer.
+ */
+export const deshacerSchema = z
+  .strictObject({
+    simular: z.boolean("Indica si es una vista previa (simular: true) o si se deshace (simular: false)."),
+    huella: z.string("La huella debe ser texto.").regex(HUELLA_DESHACER, "La huella de la vista previa no es válida: vuelve a abrir el deshacer.").optional(),
+    nota: notaOpcional(MAX_NOTA_DECISION),
+  })
+  .refine((c) => c.simular || c.huella !== undefined, {
+    message: "Falta la huella de la vista previa: vuelve a abrir el deshacer.",
+    path: ["huella"],
+  });
+
+export type DeshacerQuery = z.infer<typeof deshacerSchema>;
+
 export type EventosQuery = z.infer<typeof eventosQuerySchema>;
 export type CompararQuery = z.infer<typeof compararQuerySchema>;

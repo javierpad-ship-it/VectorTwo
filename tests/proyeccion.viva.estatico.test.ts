@@ -111,6 +111,8 @@ describe("rutas de 07k: el guard es la primera línea", () => {
     "src/app/api/proyeccion/proyecciones/[id]/eventos/route.ts": ["GET"],
     "src/app/api/proyeccion/proyecciones/[id]/filas/[filaId]/historial/route.ts": ["GET"],
     "src/app/api/proyeccion/fotos/comparar/route.ts": ["GET"],
+    // E2b (R31, deshacer).
+    "src/app/api/proyeccion/eventos/[eventoId]/deshacer/route.ts": ["POST"],
   };
   it("cada handler abre con requirePlanner y responde su error antes de nada", () => {
     for (const [ruta, metodos] of Object.entries(RUTAS)) {
@@ -161,6 +163,37 @@ describe("07k E2a: el Historial y Comparar son de solo lectura y no importan el 
       expect(t, ruta).not.toMatch(/\.(insert|update|upsert|delete)\(/);
       expect(t, ruta).not.toMatch(/\.rpc\(/);
     }
-    expect(conPatron(/deshace_evento_id\s*:/)).toEqual([]);
+    // E2b: solo el payload de la función SQL lleva `deshace_evento_id:` (lo inserta `deshacer_evento_proyeccion`, nunca TypeScript).
+    expect(conPatron(/deshace_evento_id\s*:/)).toEqual(["src/lib/proyeccion/deshacer-reglas.ts"]);
+  });
+});
+
+describe("07k E2b: el deshacer (R31, R8)", () => {
+  const RUTA = "src/app/api/proyeccion/eventos/[eventoId]/deshacer/route.ts";
+  const SERVICIO = "src/lib/proyeccion/servicio-deshacer.ts";
+
+  it("R31 (M8): la ruta abre con requirePlanner, no toca datos y el servicio responde no_es_viva antes de planificar", () => {
+    const ruta = sinComentarios(fuente(RUTA));
+    expect(ruta).not.toMatch(/supabaseAdmin|\.from\(|\.rpc\(/);
+    const s = sinComentarios(fuente(SERVICIO));
+    const i = s.indexOf("export async function deshacerEvento(");
+    const cuerpo = s.slice(i, s.indexOf("\n}\n", i));
+    const viva = cuerpo.indexOf('"no_es_viva"');
+    expect(viva).toBeGreaterThan(-1);
+    for (const despues of ["leerDeshaceresDe(", "cambiosDelEvento(", "planificar(", "asegurarFotoReferencia(", ".rpc("]) {
+      expect(cuerpo.indexOf(despues), despues).toBeGreaterThan(viva);
+    }
+    // La huella se compara antes de tomar la foto y de llamar a la función (vista_previa_vieja no escribe nada).
+    expect(cuerpo.indexOf('"vista_previa_vieja"')).toBeLessThan(cuerpo.indexOf("asegurarFotoReferencia("));
+  });
+
+  it("R8: el deshacer escribe solo por deshacer_evento_proyeccion (que inserta su evento) y no escribe tablas desde TypeScript", () => {
+    const s = sinComentarios(fuente(SERVICIO));
+    expect(s.match(/\.rpc\(\s*"([a-z_]+)"/g)).toEqual(['.rpc("deshacer_evento_proyeccion"']);
+    expect(s).not.toMatch(/\.(insert|update|upsert|delete)\(/);
+    expect(s).not.toContain("registrarEvento(");
+    expect(s).toContain("refrescarResumen(d, p)");
+    const reglas = sinComentarios(fuente("src/lib/proyeccion/deshacer-reglas.ts"));
+    expect(reglas).not.toMatch(/supabaseAdmin|\.from\(|\.rpc\(/);
   });
 });

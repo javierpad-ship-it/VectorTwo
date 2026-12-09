@@ -402,6 +402,32 @@ export async function leerPaginaEventos(
   return listo(data ?? []);
 }
 
+/** E2b: un evento con su autor (`perfil_id`): la idempotencia del deshacer compara autor y huella (I3). */
+export type EventoConAutor = EventoFila & { perfil_id: string | null };
+const COLUMNAS_EVENTO_AUTOR = `${COLUMNAS_EVENTO}, perfil_id`;
+
+/** E2b: un evento por id (el que se deshace), de cualquier proyección; `null` si no existe. */
+export async function leerEventoConAutor(d: Db, id: string): Promise<Salida<EventoConAutor | null>> {
+  const { data, error } = await d.from("proyeccion_eventos").select(COLUMNAS_EVENTO_AUTOR).eq("id", id).maybeSingle();
+  if (error) return fallaDb(error, "proyección: leer el evento");
+  return listo(data ?? null);
+}
+
+/**
+ * E2b: los deshacer de E2 de unos eventos (por `deshace_evento_id`; el índice único deja a lo sumo uno por evento). Lo usan el deshacer (¿ya está
+ * deshecho?) y el Historial (`deshecho_por`). Tandas de 100 ids (la página del Historial es de 50).
+ */
+export async function leerDeshaceresDe(d: Db, ids: readonly string[]): Promise<Salida<EventoConAutor[]>> {
+  const salida: EventoConAutor[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const tanda = ids.slice(i, i + 100);
+    const { data, error } = await d.from("proyeccion_eventos").select(COLUMNAS_EVENTO_AUTOR).in("deshace_evento_id", tanda).order("id").limit(1000);
+    if (error) return fallaDb(error, "proyección: leer los deshacer de los eventos");
+    salida.push(...(data ?? []));
+  }
+  return listo(salida);
+}
+
 /** Unos eventos por id (los de los cambios del historial de una fila; a lo sumo 150), de cualquier proyección. */
 export async function leerEventosPorId(d: Db, ids: readonly string[]): Promise<Salida<EventoFila[]>> {
   if (ids.length === 0) return listo([]);

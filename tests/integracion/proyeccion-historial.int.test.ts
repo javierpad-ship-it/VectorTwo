@@ -131,7 +131,8 @@ describe.skipIf(!HAY_BASE)("07k E2a: Historial por los servicios (Postgres real)
     const ultimos = h.data!.cambios.filter((x) => x.es_ultimo);
     expect(new Set(ultimos.map((x) => x.anio))).toEqual(new Set([2026, 2027]));
     expect(ultimos).toHaveLength(2);
-    expect(h.data!.cambios[0].evento).toMatchObject({ tipo: "decision", usuario_nombre: "Javier", deshacible: false });
+    // E2b: con el deshacer disponible, una decisión de la viva que nadie deshizo es deshacible.
+    expect(h.data!.cambios[0].evento).toMatchObject({ tipo: "decision", usuario_nombre: "Javier", deshacible: true });
   });
 
   it("MEDICIÓN (§12.2.3): GET …/eventos con 5 000 eventos, primera página (con la tienda grande), lotes con cursor y decisiones; historial de fila", async () => {
