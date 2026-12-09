@@ -22,9 +22,14 @@ import {
   listaRegistro,
   PARAMETROS_COMPRAS_VACIOS,
   quitarFiltrosCompras,
+  TEXTO_VACIO_FILTROS,
+  TEXTO_VACIO_FILTROS_VIAJE,
   TEXTO_VACIO_MIS_COMPRAS,
   type ParametrosCompras,
 } from "@/components/compras/vista-compras";
+import { hrefCompra as hrefCompraPorCerrar } from "@/components/compras/agrupadores/vista-por-cerrar";
+import { ListaCompras } from "@/components/compras/lista-compras";
+import { clasesBoton } from "@/components/ui/button";
 import { HREF_SA_POR_CORREO } from "@/components/compras/vista-correo-sa";
 import { HREF_POR_APROBAR, HREF_POR_EMITIR } from "@/components/compras/vista-etapas";
 import { hrefCompraDeFoto } from "@/components/fotos/vista-fotos";
@@ -445,5 +450,112 @@ describe("R-13 · «Mis compras» primero, y la barra compacta", () => {
     expect(panel).toMatch(/viaje=\{\s*<BarraViajeActiva\s+compacta/);
     expect(panel).toContain("Mostrando las compras de todos los viajes, no solo las del viaje activo.");
     expect(panel).toContain("Compras registradas con su cronograma, ingresos confirmados e historial.");
+  });
+});
+
+// ─── Arreglos de QA de la tanda 3 (puntos 1, 5, 7 y 9) ───
+
+describe("QA tanda 3 · Registro en el primer tercio de una laptop de 768 px (punto 1, §4.3)", () => {
+  // Medido en Chromium a 1366 × 768 con el menú lateral (admin y comprador con «Mis compras»): la primera fila de la tabla pasó de 307 px a
+  // 255 px (tercio: 256). Estas son las piezas de ese presupuesto; si alguna crece, la primera compra vuelve a caer bajo el tercio.
+  const panel = fuente(PANEL);
+  const lista = panel.slice(panel.indexOf("// ── Lista ──"));
+
+  it("la lista va con 12 px entre bloques y el párrafo pegado al título (sin quitar el párrafo de la ficha)", () => {
+    expect(lista).toMatch(/return \(\s*<div className="space-y-3">/);
+    expect(lista).toContain('<p className="text-sm text-tinta-suave">Compras registradas con su cronograma, ingresos confirmados e historial.</p>');
+  });
+
+  it("la barra: 8 px entre filas y la celda del viaje activo del mismo alto que un `Field` (sin el margen del párrafo plegado)", () => {
+    const barra = fuente("src/components/compras/barra-filtros.tsx");
+    expect(barra).toContain('<div className="space-y-2">\n        {avisos}');
+    const h = html(createElement(BarraViajeActiva, { compacta: true, valor: "todos", viajes: [], onCambiar: () => {} }));
+    // La celda: etiqueta (20 px) + 4 px + selector, como `Field` (`mb-1`). Nada de `space-y` que deje margen bajo el selector.
+    expect(h).toMatch(/^<div class="min-w-0"><div class="mb-1 flex items-end justify-between gap-2"><label/);
+    expect(h).not.toContain("space-y");
+  });
+
+  it("«Más columnas» es un botón `xs` (24 px) con `-my-1`: la línea del conteo mide 16 px; en táctil sigue con 44 px", () => {
+    expect(lista).toMatch(/variante="fantasma"\s+tamano="xs"\s+className="-my-1 ml-auto"\s+aria-pressed=\{verMasColumnas\}/);
+    const clases = clasesBoton({ variante: "fantasma", tamano: "xs" });
+    expect(clases).toContain("h-6");
+    expect(clases).toContain("text-xs");
+    expect(clases).toContain("tactil:min-h-11");
+  });
+
+  it("el presupuesto suma ≤ 256 px", () => {
+    const px = {
+      main: 24, // `py-6` del AppShell
+      titulo: 32, // `text-2xl`
+      parrafo: 20, // `text-sm`
+      separacionLista: 12, // `space-y-3`
+      chips: 26, // `text-xs` + `py-1` + borde
+      separacionBarra: 8, // `space-y-2`
+      campos: 20 + 4 + 40, // etiqueta + `mb-1` + `h-10`
+      separacionBarra2: 8,
+      pie: 16, // conteo `text-xs`; «Más columnas» 24 − 8
+      separacionTabla: 12,
+      bordeTabla: 1,
+      encabezado: 32,
+    };
+    expect(Object.values(px).reduce((a, b) => a + b, 0)).toBe(255);
+  });
+});
+
+describe("QA tanda 3 · «Más filtros» y el viaje activo alineados (punto 5)", () => {
+  it("la explicación y el error del viaje activo van fuera de la celda, a todo el ancho y después de los campos: abrir el «?» no mueve nada", () => {
+    const h = html(createElement(BarraViajeActiva, { compacta: true, valor: "todos", viajes: [], onCambiar: () => {}, error: "No se pudo guardar." }));
+    expect(h).toMatch(/<\/select><\/div><p id="[^"]+" hidden="" class="order-last col-span-full text-xs text-tinta-suave">/);
+    expect(h).toMatch(/<div class="order-last col-span-full"><div[^>]*>[\s\S]*No se pudo guardar\./);
+  });
+
+  it("el «?» conserva sus 44 px en táctil y la etiqueta baja al pie de su fila; la rejilla del Registro alinea por abajo", () => {
+    const h = html(createElement(BarraViajeActiva, { compacta: true, valor: "todos", viajes: [], onCambiar: () => {} }));
+    expect(h).toMatch(/aria-label="Qué es el viaje activo"[^>]*class="[^"]*h-5 w-5[^"]*tactil:h-11 tactil:w-11/);
+    expect(arbolBarra(propsBase()).props.clasesCampos).toBe("grid grid-cols-2 items-end gap-3 md:grid-cols-4");
+  });
+});
+
+describe("QA tanda 3 · vacío del Registro (punto 7, §3.1.4)", () => {
+  it("el texto es «Ninguna compra con esos filtros.» (también con el viaje activo) y es el de la lista por defecto", () => {
+    expect(TEXTO_VACIO_FILTROS).toBe("Ninguna compra con esos filtros.");
+    expect(TEXTO_VACIO_FILTROS_VIAJE).toBe("Ninguna compra con esos filtros en el viaje activo.");
+    expect(html(createElement(ListaCompras, { compras: [], enlace: () => "" }))).toContain(">Ninguna compra con esos filtros.<");
+  });
+
+  it("con filtros aparte del alcance el vacío trae «Quitar filtros» (el de la barra, con el foco a su primer control); sin ellos, no", () => {
+    const panel = fuente(PANEL);
+    expect(panel).toMatch(/const quitarEnVacio = hayFiltros \? \(/);
+    expect(panel).toContain("<BotonQuitarFiltros hay onQuitar={() => cambiar(quitarFiltrosCompras(parametros))} idBarra={ID_BARRA_COMPRAS} />");
+    // En los tres vacíos con filtros posibles: «Mis compras», con el viaje activo y sin él.
+    expect(panel.match(/\{quitarEnVacio\}/g)).toHaveLength(2);
+    expect(panel).toMatch(/\{viajeActivoFiltra \? TEXTO_VACIO_FILTROS_VIAJE : TEXTO_VACIO_FILTROS\}\s*\{quitarEnVacio\}/);
+    expect(panel).toMatch(/Ver todas\s*<\/button>\s*\{quitarEnVacio\}/);
+    // Y se pinta en la tabla vacía.
+    const vacio = createElement("span", null, TEXTO_VACIO_FILTROS, createElement(BotonQuitarFiltros, { hay: true, onQuitar: () => {}, idBarra: "filtros-compras" }));
+    expect(html(createElement(ListaCompras, { compras: [], enlace: () => "", vacio }))).toMatch(/Ninguna compra con esos filtros\.<button[^>]*>Quitar filtros<\/button>/);
+    expect(hayFiltrosCompras({ ...PARAMETROS_COMPRAS_VACIOS, mio: true, todosLosViajes: true })).toBe(false);
+  });
+});
+
+describe("QA tanda 3 · Por cerrar abre la compra en «Todas» y con todos los viajes (punto 9, AJ paso 13)", () => {
+  const href = hrefCompraPorCerrar(COMPRA);
+
+  it("`hrefCompra` lleva `mio=0` y `viaje=todos`, como los otros enlaces globales al Registro", () => {
+    expect(href).toBe(`/compras/registro?mio=0&compra=${COMPRA}&viaje=todos`);
+    const p = deUrl(href);
+    expect(p).toMatchObject({ mio: false, compra: COMPRA, todosLosViajes: true });
+    expect(`/compras/registro?${consultaCompras(p)}`).toBe(href);
+  });
+
+  it("al cerrar el detalle la lista queda en «Todas», con todos los viajes, y la compra (de otro GM) sigue en la lista", () => {
+    const p = deUrl(href);
+    const mio = alcanceTrasCerrarDetalle(p.mio, alcanceInicial("comprador", 2, p.mio).alcance, false);
+    expect(mio).toBe(false);
+    const lista = { ...p, compra: null, mio };
+    expect(lista.todosLosViajes).toBe(true);
+    expect(filtrosCompras(lista).viaje_id).toBeUndefined();
+    const { visibles } = listaRegistro(COMPRAS, lista, alcanceInicial("comprador", 2, lista.mio).alcance);
+    expect(visibles.map((c) => c.id)).toContain(COMPRAS[3].id);
   });
 });

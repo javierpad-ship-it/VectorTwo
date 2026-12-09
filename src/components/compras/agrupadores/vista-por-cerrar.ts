@@ -203,8 +203,12 @@ export function avisosLlegada(g: { estimado: boolean; desalineadas: number; borr
  */
 export const sePuedeCerrar = (g: { bloqueo_cierre?: BloqueoCierreApi | null }): boolean => !g.bloqueo_cierre;
 
-/** El enlace a una compra en Registro (donde está «Editar cabecera»). */
-export const hrefCompra = (id: string): string => `/compras/registro?compra=${encodeURIComponent(id)}`;
+/**
+ * El enlace a una compra en Registro (donde está «Editar cabecera»). Con `mio=0` y `viaje=todos` (UX 3 §3.2.2 punto 5 y AJ paso 13, como los
+ * otros enlaces globales al Registro): al cerrar el detalle la lista queda en «Todas» y con todos los viajes, y la compra sigue a la vista
+ * aunque no sea de las combinaciones de quien mira ni del viaje activo.
+ */
+export const hrefCompra = (id: string): string => `/compras/registro?mio=0&compra=${encodeURIComponent(id)}&viaje=todos`;
 
 /** La línea de una compra sin embarque: «Taller Lima Centro · sin embarque · oct-2026 y nov-2026 · 300 u». */
 export const subtituloCompraLlegada = (g: GrupoCompraLlegadaApi): string =>

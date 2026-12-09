@@ -17,7 +17,8 @@ export const TEXTO_AYUDA_VIAJE_ACTIVO =
  *
  * UX 3 (§4.3, punto 4, y §5.5; decisión 413): la variante `compacta` es un selector más de la fila de campos del Registro de compras, con la
  * etiqueta «Viaje activo» y a su lado un botón «?» (`aria-expanded`, `aria-controls`) que despliega debajo la explicación de siempre. Su único
- * estado propio es esa explicación abierta o plegada (nace plegada). Viajes y embarques sigue con la franja.
+ * estado propio es esa explicación abierta o plegada (nace plegada). Viajes y embarques sigue con la franja. La variante compacta va DENTRO
+ * de una rejilla (la fila de campos de `BarraFiltros`): pinta la celda y, como hermanos, la explicación y el error a todo el ancho.
  */
 export function BarraViajeActiva({
   valor,
@@ -55,29 +56,39 @@ export function BarraViajeActiva({
   if (compacta) {
     const idEtiqueta = `viaje-activo-${generado}`;
     const idAyuda = `ayuda-viaje-activo-${generado}`;
+    // La celda mide lo mismo que un `Field` (etiqueta de 20 px + 4 px + control): la explicación y el error NO van dentro, sino como hermanos
+    // con `order-last col-span-full`, en una fila propia debajo de la rejilla de campos. Así abrir el «?» no mueve los demás controles. En
+    // táctil el «?» mide 44 px y la etiqueta baja al pie de su fila (`items-end`): con la rejilla en `items-end`, «Viaje activo» y su selector
+    // quedan a la altura de «Proveedor» y el suyo.
     return (
-      <div className="min-w-0 space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <label htmlFor={idEtiqueta} className="block text-sm font-medium text-tinta">
-            Viaje activo
-          </label>
-          <button
-            type="button"
-            aria-label="Qué es el viaje activo"
-            aria-expanded={ayudaAbierta}
-            aria-controls={idAyuda}
-            onClick={() => setAyudaAbierta((a) => !a)}
-            className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-borde text-xs font-semibold text-tinta-suave hover:bg-neutro-suave hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:h-11 tactil:w-11"
-          >
-            ?
-          </button>
+      <>
+        <div className="min-w-0">
+          <div className="mb-1 flex items-end justify-between gap-2">
+            <label htmlFor={idEtiqueta} className="block text-sm font-medium text-tinta">
+              Viaje activo
+            </label>
+            <button
+              type="button"
+              aria-label="Qué es el viaje activo"
+              aria-expanded={ayudaAbierta}
+              aria-controls={idAyuda}
+              onClick={() => setAyudaAbierta((a) => !a)}
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-borde text-xs font-semibold text-tinta-suave hover:bg-neutro-suave hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:h-11 tactil:w-11"
+            >
+              ?
+            </button>
+          </div>
+          {selector(idAyuda, idEtiqueta)}
         </div>
-        {selector(idAyuda, idEtiqueta)}
-        <p id={idAyuda} hidden={!ayudaAbierta} className="text-xs text-tinta-suave">
+        <p id={idAyuda} hidden={!ayudaAbierta} className="order-last col-span-full text-xs text-tinta-suave">
           {TEXTO_AYUDA_VIAJE_ACTIVO}
         </p>
-        {error && <Alert onCerrar={onCerrarError}>{error}</Alert>}
-      </div>
+        {error && (
+          <div className="order-last col-span-full">
+            <Alert onCerrar={onCerrarError}>{error}</Alert>
+          </div>
+        )}
+      </>
     );
   }
 

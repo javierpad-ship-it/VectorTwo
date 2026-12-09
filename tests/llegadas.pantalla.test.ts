@@ -439,7 +439,7 @@ describe("B1: una llegada con compra de fecha posterior al mes en que llegó no 
     if (g.tipo !== "embarque") throw new Error("embarque");
     const h = html(createElement(PieEmbarque, { g, puedeCerrar: true, marcado: false, onMarcar: noop, abierto: true, onAbrir: noop, ocupado: false, pidiendo: null, onCerrar: noop, onReprogramar: noop }));
     expect(h).toContain(TEXTO);
-    expect(h).toContain(`href="/compras/registro?compra=${ID_LLEGADAS.c31}"`);
+    expect(h).toContain(`href="/compras/registro?mio=0&amp;compra=${ID_LLEGADAS.c31}&amp;viaje=todos"`);
     expect(h).toContain("Abrir C-000031");
     expect(h).not.toContain(">Cerrar<");
     expect(h).not.toContain("Cerrar paquete");

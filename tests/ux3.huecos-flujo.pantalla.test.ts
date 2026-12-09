@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -255,6 +256,7 @@ const estado: {
   huecos: Lectura<HuecosApi>;
   flujo: Lectura<ReturnType<typeof flujoEjemplo>>;
   arbol: ArbolRespuesta | null;
+  errorArbol: string | null;
   mis: { combinaciones: { genero_id: string; mundo_id: string }[]; cargando: boolean };
   pedidas: { flujo: { filtros: FiltrosFlujo; activo: boolean }[]; conciliacion: { filtros: FiltrosConciliacion; activo: boolean }[] };
 } = {
@@ -263,6 +265,7 @@ const estado: {
   huecos: lectura<HuecosApi>(null),
   flujo: lectura<ReturnType<typeof flujoEjemplo>>(null),
   arbol: null,
+  errorArbol: null,
   mis: { combinaciones: [], cargando: false },
   pedidas: { flujo: [], conciliacion: [] },
 };
@@ -291,7 +294,7 @@ vi.mock("@/lib/flujo/use-flujo", async (original) => {
   };
 });
 vi.mock("@/lib/arbol/use-arbol", () => ({
-  useArbol: () => ({ arbol: estado.arbol, cargando: false, error: null, setError: () => {}, recargar: () => Promise.resolve() }),
+  useArbol: () => ({ arbol: estado.arbol, cargando: false, error: estado.errorArbol, setError: () => {}, recargar: () => Promise.resolve() }),
 }));
 vi.mock("@/lib/use-coleccion", () => ({
   useColeccion: () => ({ datos: AGRUPACIONES.map((a) => ({ ...a, activo: true })), cargando: false, error: null, setError: () => {}, recargar: () => Promise.resolve() }),
@@ -329,6 +332,7 @@ beforeEach(() => {
   estado.huecos = lectura(HUECOS);
   estado.flujo = lectura(flujoEjemplo());
   estado.arbol = ARBOL;
+  estado.errorArbol = null;
   estado.mis = { combinaciones: [], cargando: false };
   estado.pedidas = { flujo: [], conciliacion: [] };
 });
@@ -475,5 +479,71 @@ describe("Flujo en pantalla", () => {
     const h = flujoHtml("comprador", `genero=${ID.mujer}&mundo=${ID.casual}`);
     expect(h).toContain(textoGmAjeno("MUJER", "CASUAL"));
     expect(h).toContain(">Ver todas<");
+  });
+});
+
+// ─── Arreglos de QA de la tanda 3 (puntos 4, 6 y 8) ───
+
+describe("QA tanda 3 · la URL reescrita lleva `mio` solo si la pantalla ofrece el alcance (punto 4)", () => {
+  it("Huecos: un planner con `?alcance=mias` termina sin `mio`; un comprador con GM, con `mio=1`", () => {
+    const sin = resolverUrlHuecos(lector("alcance=mias&genero=MUJER"), CATALOGO_HUECOS, { ofreceAlcance: false });
+    expect(sin.reescribir).toBe(`genero=${ID.mujer}`);
+    expect(sin.reescribir).not.toContain("mio");
+    expect(resolverUrlHuecos(lector("alcance=mias"), CATALOGO_HUECOS, { ofreceAlcance: false }).reescribir).toBe("");
+    expect(resolverUrlHuecos(lector("alcance=mias&genero=MUJER"), CATALOGO_HUECOS, { ofreceAlcance: true }).reescribir).toBe(`mio=1&genero=${ID.mujer}`);
+  });
+
+  it("Flujo: la línea fuera de cascada se quita sin escribir `mio` si el alcance no se ofrece", () => {
+    const q = `genero=${ID.mujer}&linea=${ID.denim}&mio=1`;
+    expect(resolverUrlFlujo(lector(q), CATALOGO_FLUJO, { ofreceAlcance: false }).reescribir).toBe(`genero=${ID.mujer}`);
+    expect(resolverUrlFlujo(lector(q), CATALOGO_FLUJO, { ofreceAlcance: true }).reescribir).toBe(`mio=1&genero=${ID.mujer}`);
+  });
+
+  it("los paneles pasan si se ofrece el alcance (Huecos: rol y GM; Flujo: rol y GM, o todavía cargando)", () => {
+    const huecos = readFileSync("src/app/(app)/compras/huecos-panel.tsx", "utf8");
+    expect(huecos).toContain("resolverUrlHuecos((k) => search.get(k), catalogo, { ofreceAlcance: alcanceInicial(rol, combinaciones.length, null).ofrece })");
+    const flujo = readFileSync("src/app/(app)/compras/flujo/flujo-panel.tsx", "utf8");
+    expect(flujo).toContain("resolverUrlFlujo((k) => search.get(k), catalogo, { ofreceAlcance: puedeSerResponsableGm(rol) && (mis.cargando || mis.combinaciones.length > 0) })");
+  });
+});
+
+describe("QA tanda 3 · el «Quitar filtros» del estado vacío lleva el foco a la barra (punto 6)", () => {
+  it("Huecos: el vacío usa `BotonQuitarFiltros` con el id de su barra, y la barra tiene esa fila de campos", () => {
+    const h = huecosHtml("admin", `linea=${SIN_FILAS}`);
+    expect(h).toContain("Ninguna tarjeta con ese filtro");
+    expect(h).toContain('id="filtros-huecos-campos"');
+    // Dos «Quitar filtros»: el del pie de la barra y el del vacío.
+    expect(h.match(/>Quitar filtros</g)).toHaveLength(2);
+    const fuente = readFileSync("src/app/(app)/compras/huecos-panel.tsx", "utf8");
+    expect(fuente).toContain("<BotonQuitarFiltros hay={hayFiltros} onQuitar={quitar} idBarra={ID_BARRA_HUECOS} />");
+    expect(fuente).toContain("id={ID_BARRA_HUECOS}");
+  });
+
+  it("Flujo: igual, con el id de la barra del Flujo", () => {
+    estado.flujo = lectura({ ...flujoEjemplo(), filas: [] });
+    const h = flujoHtml("admin", `agrupacion=${SIN_FILAS}`);
+    expect(h).toContain('id="filtros-flujo-campos"');
+    expect(h.match(/>Quitar filtros</g)).toHaveLength(2);
+    const fuente = readFileSync("src/app/(app)/compras/flujo/flujo-panel.tsx", "utf8");
+    expect(fuente).toContain("<BotonQuitarFiltros hay={hayFiltrosBarra} onQuitar={quitar} idBarra={ID_BARRA_FLUJO} />");
+    expect(fuente).not.toMatch(/<Button[^>]*onClick=\{quitar\}/);
+  });
+});
+
+describe("QA tanda 3 · Flujo: «…» solo mientras el árbol carga; tras un error, «(sin filas en esta pantalla)» (punto 8)", () => {
+  const ultimaLista = () => estado.pedidas.flujo.at(-1)!;
+  it("cargando el árbol, un id ausente se muestra como «…»", () => {
+    estado.arbol = null;
+    const h = flujoHtml("admin", `genero=${SIN_FILAS}`);
+    expect(elegida(h, "Género")).toBe("…");
+  });
+
+  it("con el árbol en error, ya no se espera: «(sin filas en esta pantalla)», y el id se conserva", () => {
+    estado.arbol = null;
+    estado.errorArbol = "No se pudo leer el árbol.";
+    const h = flujoHtml("admin", `genero=${SIN_FILAS}&agrupacion=${SIN_FILAS}`);
+    expect(elegida(h, "Género")).toBe("(sin filas en esta pantalla)");
+    expect(elegida(h, "Agrupación de marca")).toBe("(sin filas en esta pantalla)");
+    expect(ultimaLista().filtros.genero_id).toBe(SIN_FILAS);
   });
 });

@@ -297,7 +297,7 @@ describe("Compras: lista y detalle", () => {
   it("la lista trae las columnas de la ficha, el estado (con saldo cancelado) y el aviso de entregas por confirmar", () => {
     const h = html(createElement(ListaCompras, { compras: comprasApiEjemplo(), enlace: (c) => `/compras/registro?compra=${c.id}`, masColumnas: true }));
     for (const t of ["Compra", "Fecha", "Proveedor", "Origen", "Líneas", "Unidades", "Costo", "Entregas", "Recibidas", "Estado", "Creada por", "Último cambio", "Avisos", "C-000012", "Proveedor Norte", "Feria Sur", "Carga inicial", "Cancelada", "Recibida · saldo cancelado (200 u)", "500 u por confirmar", "S/ 19,000.00"]) expect(h, t).toContain(t);
-    expect(html(createElement(ListaCompras, { compras: [], enlace: () => "" }))).toContain("Ninguna compra con estos filtros");
+    expect(html(createElement(ListaCompras, { compras: [], enlace: () => "" }))).toContain("Ninguna compra con esos filtros.");
   });
 
   const detalle = (c = compraApiC12Parcial(), puedeEscribir = true) => html(createElement(DetalleCompra, { compra: c, puedeEscribir, onConfirmarIngreso: noop, onQuitarIngreso: noop, onCancelar: noop }));

@@ -49,6 +49,9 @@ import {
 /** Tarjetas que se pintan de una vez; el resto se pide con «Mostrar más» (la lista puede tener más de mil filas). */
 const PAGINA = 48;
 
+/** El id de la barra de Huecos: el «Quitar filtros» del estado vacío devuelve el foco a su primer control. */
+const ID_BARRA_HUECOS = "filtros-huecos";
+
 /**
  * Pantalla /compras (Huecos, M8; ficha 08 §4.2), pensada primero para el celular: una tarjeta por fila del flujo con el estado, el IMI,
  * el saldo por comprar, el stock de la cadena y lo que viene en camino. Los chips de alcance («Mis líneas» o «Todas») y de estado, y los
@@ -68,11 +71,12 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
   // §3.1.4 (405): el catálogo solo cuenta leído con éxito; mientras carga o tras un error es `null` y no se normaliza nada.
   const { datos: respuesta, error: errorLectura } = huecos;
   const catalogo = useMemo(() => catalogoHuecosLeido({ datos: respuesta, error: errorLectura }), [respuesta, errorLectura]);
-  const resuelta = resolverUrlHuecos((k) => search.get(k), catalogo);
+  const combinaciones = useMemo(() => huecos.datos?.mis_combinaciones ?? [], [huecos.datos]);
+  // Si se ofrece el alcance no depende de `mio` (solo del rol y de tener GM): la URL reescrita lleva `mio` solo si se ofrece.
+  const resuelta = resolverUrlHuecos((k) => search.get(k), catalogo, { ofreceAlcance: alcanceInicial(rol, combinaciones.length, null).ofrece });
   const { parametros } = resuelta;
 
   const datos = huecos.datos?.datos ?? null;
-  const combinaciones = useMemo(() => huecos.datos?.mis_combinaciones ?? [], [huecos.datos]);
   const { alcance, ofrece } = alcanceInicial(rol, combinaciones.length, parametros.mio);
   const meses = huecos.datos?.meses ?? resuelta.parametros.meses ?? 6;
   const mesesTarjeta = datos?.parametros.meses_tarjeta ?? null;
@@ -187,6 +191,7 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
       {huecos.datos && (
         <>
           <BarraFiltros
+            id={ID_BARRA_HUECOS}
             avisos={<AvisosFiltros avisos={avisos.textos} onCerrar={(a) => setAvisos((v) => ({ ...v, textos: v.textos.filter((x) => x !== a) }))} />}
             chips={
               <>
@@ -227,11 +232,8 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
                   Ver todas
                 </Button>
               )}
-              {hayFiltros && (
-                <Button variante="fantasma" tamano="sm" onClick={quitar}>
-                  Quitar filtros
-                </Button>
-              )}
+              {/* El botón desaparece al quitar: el foco va al primer control de la barra, como hace el «Quitar filtros» del pie. */}
+              <BotonQuitarFiltros hay={hayFiltros} onQuitar={quitar} idBarra={ID_BARRA_HUECOS} />
             </EmptyState>
           ) : (
             <>

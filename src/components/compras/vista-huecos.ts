@@ -99,13 +99,18 @@ export type UrlHuecosResuelta = { parametros: ParametrosHuecos; avisos: string[]
 /**
  * Lee la URL de Huecos y la normaliza con el catálogo leído (§3.1.3 y §3.1.4): `alcance=` pasa a `mio`, un nombre conocido se cambia por su
  * id y uno desconocido se quita con aviso; un UUID bien formado se conserva siempre (sin cascada: el catálogo de Huecos es parcial). Con
- * `catalogo` `null` devuelve los ids de la URL tal cual, sin avisos y sin reescribir. `reescribir` ya no lleva nombres ni `alcance`.
+ * `catalogo` `null` devuelve los ids de la URL tal cual, sin avisos y sin reescribir. `reescribir` ya no lleva nombres ni `alcance`, y lleva
+ * `mio` solo con `ofreceAlcance` (como `consultaHuecos`): un planner con `?alcance=mias` termina sin `mio`, no con `?mio=1`.
  */
-export function resolverUrlHuecos(get: (clave: string) => string | null, catalogo: CatalogoFiltros | null): UrlHuecosResuelta {
+export function resolverUrlHuecos(
+  get: (clave: string) => string | null,
+  catalogo: CatalogoFiltros | null,
+  { ofreceAlcance = true }: { ofreceAlcance?: boolean } = {},
+): UrlHuecosResuelta {
   const { lectura, propios } = leerLecturaHuecos(get);
   const n = normalizarCascada(lectura, catalogo, { cascada: false });
   const parametros: ParametrosHuecos = { mio: n.f.mio, genero: n.f.genero, mundo: n.f.mundo, linea: n.f.linea, agrupacion: n.f.agrupacion, ...propios };
-  return { parametros, avisos: n.avisos, reescribir: n.cambio ? consultaHuecos(parametros) : null };
+  return { parametros, avisos: n.avisos, reescribir: n.cambio ? consultaHuecos(parametros, { ofreceAlcance }) : null };
 }
 
 /**

@@ -26,8 +26,8 @@ import { useViajeActivo } from "@/components/compras/agrupadores/use-viaje-activ
 import { textoAvisoDetalle, VIAJE_SIN_VIAJE, VIAJE_TODOS, viajeParaApi } from "@/components/compras/agrupadores/vista-agrupadores";
 import { textoErrorAccion } from "@/components/compras/agrupadores/vista-errores";
 import { AvisoLlegadasVencidas } from "@/components/compras/aviso-llegadas";
-import { AvisosFiltros, ConteoFiltros } from "@/components/compras/barra-filtros";
-import { BarraFiltrosCompras } from "@/components/compras/barra-filtros-compras";
+import { AvisosFiltros, BotonQuitarFiltros, ConteoFiltros } from "@/components/compras/barra-filtros";
+import { BarraFiltrosCompras, ID_BARRA_COMPRAS } from "@/components/compras/barra-filtros-compras";
 import { alcanceInicial, alcanceTrasCerrarDetalle, catalogoDeArbol, necesitaCombinaciones, normalizarCascada } from "@/components/compras/filtros-compartidos";
 import { descargarCompras } from "@/components/compras/descarga";
 import { DetalleCompra } from "@/components/compras/detalle-compra";
@@ -60,7 +60,10 @@ import {
   leerParametrosCompras,
   listaRegistro,
   mostrarMasColumnas,
+  quitarFiltrosCompras,
   siguienteOrdenCompras,
+  TEXTO_VACIO_FILTROS,
+  TEXTO_VACIO_FILTROS_VIAJE,
   TEXTO_VACIO_MIS_COMPRAS,
   textoConfirmarQuitar,
   type ParametrosCompras,
@@ -281,18 +284,29 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   // quien no tiene el alcance. Sin la compra cargada no se sabe si es mía, y no se toca.
   const mioAlCerrar = alcanceTrasCerrarDetalle(parametros.mio, esperaAlcance ? "mias" : alcance.alcance, compraAbierta?.mia ?? true);
   const viajeActivoFiltra = usaAgrupadores && !ignoraViajeActivo && activo.valor !== "todos";
+  const hayFiltros = hayFiltrosCompras(parametros);
+  // UX 3 (§3.1.4 y §4.4): con filtros aparte del alcance, el vacío ofrece «Quitar filtros»; al desaparecer, el foco va al primer control de la barra.
+  const quitarEnVacio = hayFiltros ? (
+    <span className="mt-2 flex justify-center">
+      <BotonQuitarFiltros hay onQuitar={() => cambiar(quitarFiltrosCompras(parametros))} idBarra={ID_BARRA_COMPRAS} />
+    </span>
+  ) : null;
   const textoVacio = soloMias ? (
     <>
       {TEXTO_VACIO_MIS_COMPRAS}{" "}
       <button type="button" onClick={() => cambiar({ mio: false })} className="font-medium text-marca-oscura underline underline-offset-2">
         Ver todas
       </button>
+      {quitarEnVacio}
     </>
-  ) : viajeActivoFiltra && compras.datos.length === 0 && !hayFiltrosCompras(parametros) ? (
+  ) : viajeActivoFiltra && compras.datos.length === 0 && !hayFiltros ? (
     "Ninguna compra en el viaje activo. Cambia el viaje arriba o elige «Todos los viajes»."
-  ) : viajeActivoFiltra ? (
-    "Ninguna compra con estos filtros en el viaje activo."
-  ) : undefined;
+  ) : (
+    <>
+      {viajeActivoFiltra ? TEXTO_VACIO_FILTROS_VIAJE : TEXTO_VACIO_FILTROS}
+      {quitarEnVacio}
+    </>
+  );
 
   // ── Nueva compra (08g) ──
   if (parametros.nueva) {
@@ -590,12 +604,15 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   }
 
   // ── Lista ──
+  // UX 3 (§4.3): en una laptop de 768 px de alto la primera compra tiene que verse en el primer tercio (≤ 256 px desde arriba). Por eso la
+  // lista va más junta que el resto de las pantallas (12 px entre bloques, el párrafo pegado al título) y «Más columnas» es un botón `xs`
+  // que no hace más alta la línea del conteo.
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
           <h1 className="text-2xl font-semibold">Registro de compras</h1>
-          <p className="mt-1 text-sm text-tinta-suave">Compras registradas con su cronograma, ingresos confirmados e historial.</p>
+          <p className="text-sm text-tinta-suave">Compras registradas con su cronograma, ingresos confirmados e historial.</p>
         </div>
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <Button
@@ -682,8 +699,8 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
           <>
             <Button
               variante="fantasma"
-              tamano="sm"
-              className="ml-auto"
+              tamano="xs"
+              className="-my-1 ml-auto"
               aria-pressed={verMasColumnas}
               onClick={() => cambiar(alternarMasColumnas(parametros))}
               title={verMasColumnas ? "Oculta la columna de quién creó la compra y su último cambio" : "Muestra quién creó cada compra y su último cambio"}

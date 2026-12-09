@@ -251,12 +251,17 @@ export type UrlFlujoResuelta = { parametros: ParametrosFlujo; avisos: string[]; 
 /**
  * Lee la URL del Flujo y la normaliza con el árbol leído (§3.1.4): solo se quita la línea que no cuelga del género y el mundo elegidos (con
  * aviso). Un UUID bien formado que el árbol no tiene se conserva y un mundo nunca se quita por el género. Con `catalogo` `null`, tal cual.
+ * `reescribir` lleva `mio` solo con `ofreceAlcance` (como `consultaFlujo`): quien no tiene el alcance no termina con `?mio=1` en la URL.
  */
-export function resolverUrlFlujo(get: (clave: string) => string | null, catalogo: CatalogoFiltros | null): UrlFlujoResuelta {
+export function resolverUrlFlujo(
+  get: (clave: string) => string | null,
+  catalogo: CatalogoFiltros | null,
+  { ofreceAlcance = true }: { ofreceAlcance?: boolean } = {},
+): UrlFlujoResuelta {
   const p = leerParametrosFlujo(get);
   const n = normalizarCascada({ mio: p.mio, genero: p.genero, mundo: p.mundo, linea: p.linea, agrupacion: p.agrupacion, porNombre: {}, alcanceViejo: false }, catalogo, { cascada: true });
   const parametros: ParametrosFlujo = { ...p, linea: n.f.linea };
-  return { parametros, avisos: n.avisos, reescribir: n.cambio ? consultaFlujo(parametros) : null };
+  return { parametros, avisos: n.avisos, reescribir: n.cambio ? consultaFlujo(parametros, { ofreceAlcance }) : null };
 }
 
 /** Botón «Huecos» de la cabecera (§3.2.2 punto 2): los compartidos y la señal (`quiebre` → `falta`); desde Conciliación, ni su `solo` ni la agrupación. */

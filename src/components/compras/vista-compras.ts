@@ -373,6 +373,10 @@ export function comprasVisibles(compras: readonly CompraApi[], p: Pick<Parametro
 // ─── «Mis compras» y la lista que se ve (UX 3 §4.2, decisiones 407 y 408) ───
 
 /** Estado vacío con «Mis compras» (§4.2): el único texto; va con «Ver todas». */
+/** El vacío del Registro con filtros (UX 3 §3.1.4): «Ninguna compra con esos filtros.», con «Quitar filtros» si hay algo aparte del alcance. */
+export const TEXTO_VACIO_FILTROS = "Ninguna compra con esos filtros.";
+/** El mismo, con el viaje activo filtrando la lista (08b). */
+export const TEXTO_VACIO_FILTROS_VIAJE = "Ninguna compra con esos filtros en el viaje activo.";
 export const TEXTO_VACIO_MIS_COMPRAS = "Ninguna compra con líneas en tus género-mundo con estos filtros.";
 
 /** «Mis compras» = las compras con alguna línea en mis género-mundo (`mia`, que calcula el servidor con `compraEsMia`). */

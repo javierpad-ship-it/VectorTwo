@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api-client";
 import { useArbol } from "@/lib/arbol/use-arbol";
-import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
+import { puedeEditarMaestros, puedeSerResponsableGm, type Rol } from "@/lib/auth/roles";
 import { NOMBRE_ARCHIVO_FLUJO } from "@/lib/flujo/excel";
 import { IMI_MAX, IMI_MIN } from "@/lib/flujo/tipos";
 import type { ConciliacionApi, FlujoApi } from "@/lib/flujo/tipos-api";
@@ -26,8 +26,8 @@ import { AvisoLlegadasVencidas } from "@/components/compras/aviso-llegadas";
 import { AvisosFlujo } from "@/components/compras/avisos-flujo";
 import { BandasOrigenProyeccion, LineaOrigenProyeccion } from "@/components/compras/origen-proyeccion";
 import { AvisoDireccion } from "@/components/direccion/aviso-direccion";
-import { BarraFiltrosFlujo } from "@/components/compras/barra-filtros-flujo";
-import { AvisosFiltros } from "@/components/compras/barra-filtros";
+import { BarraFiltrosFlujo, ID_BARRA_FLUJO } from "@/components/compras/barra-filtros-flujo";
+import { AvisosFiltros, BotonQuitarFiltros } from "@/components/compras/barra-filtros";
 import {
   acortarVolver,
   alcanceInicial,
@@ -105,12 +105,15 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
   // solo se quita la línea que no cuelga del género y el mundo elegidos; un id que el árbol no tiene se conserva.
   const { arbol: arbolLeido, error: errorArbol } = arbol;
   const catalogo = useMemo(() => catalogoFlujoLeido(arbolLeido, errorArbol, opcionesAgrupacion), [arbolLeido, errorArbol, opcionesAgrupacion]);
-  const resuelta = resolverUrlFlujo((k) => search.get(k), catalogo);
-  const { parametros } = resuelta;
+  // «…» solo mientras se espera la lectura: tras un error, un id ausente se muestra como «(sin filas en esta pantalla)» (§3.1.4).
+  const cargandoCatalogos = { arbol: arbolLeido === null && errorArbol === null, agrupaciones: agrupaciones.cargando && agrupaciones.error === null };
 
   // §4.2: «Mis líneas» para comprador y gerente con GM (pregunta 3). Sin `mio` en la URL (o con `mio=1`) se espera a sus combinaciones antes
   // de pedir la lista, para no leer dos veces el flujo, que es la lectura más pesada de Compras. Admin y planner nunca esperan.
   const mis = useMisCombinaciones({ id: perfilId, rol });
+  // La URL reescrita (línea fuera de cascada) lleva `mio` solo si la pantalla ofrece el alcance (o todavía no se sabe): como `irA`.
+  const resuelta = resolverUrlFlujo((k) => search.get(k), catalogo, { ofreceAlcance: puedeSerResponsableGm(rol) && (mis.cargando || mis.combinaciones.length > 0) });
+  const { parametros } = resuelta;
   const esperando = mis.cargando && (necesitaCombinaciones(rol, parametros.mio) || parametros.mio === true);
   const { alcance, ofrece } = alcanceInicial(rol, mis.combinaciones.length, parametros.mio);
 
@@ -368,7 +371,7 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
             mundos={opciones.mundos}
             lineas={opciones.lineas}
             agrupaciones={opcionesAgrupacion}
-            cargando={catalogo === null || agrupaciones.cargando}
+            cargando={cargandoCatalogos}
             onCambiar={(c) => cambiar({ ...c, llegadas: null })}
           />
           {enLista && esperando && <p className="py-8 text-center text-sm text-tinta-suave">Cargando…</p>}
@@ -423,11 +426,8 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
                       Ver todas
                     </Button>
                   )}
-                  {hayFiltrosBarra && (
-                    <Button variante="fantasma" tamano="sm" onClick={quitar}>
-                      Quitar filtros
-                    </Button>
-                  )}
+                  {/* El botón desaparece al quitar: el foco va al primer control de la barra, como hace el «Quitar filtros» del pie. */}
+                  <BotonQuitarFiltros hay={hayFiltrosBarra} onQuitar={quitar} idBarra={ID_BARRA_FLUJO} />
                 </EmptyState>
               ) : (
                 <>
@@ -487,7 +487,7 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
             mundos={opciones.mundos}
             lineas={opciones.lineas}
             agrupaciones={opcionesAgrupacion}
-            cargando={catalogo === null}
+            cargando={cargandoCatalogos}
             onCambiar={cambiar}
           />
           <PestanaConciliacion

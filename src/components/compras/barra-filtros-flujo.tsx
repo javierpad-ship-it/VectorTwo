@@ -6,6 +6,9 @@ import { BarraFiltros, BotonQuitarFiltros, FiltroAlcance, FiltrosArbol, SelectFi
 import { quitarFiltros, type Alcance } from "./filtros-compartidos";
 import { ETIQUETA_SOLO_CONCILIACION, ETIQUETA_SOLO_FLUJO, hayFiltros, type OpcionId, type ParametrosFlujo } from "./vista-flujo";
 
+/** El id de la barra del Flujo: el «Quitar filtros» del estado vacío devuelve el foco a su primer control. */
+export const ID_BARRA_FLUJO = "filtros-flujo";
+
 /**
  * Filtros de las dos pestañas de Flujo mensual (ficha 08 §4.3) con la barra común de Compras (UX 3 §4.1): en la primera fila el alcance
  * «Mis líneas · Todas» (solo si se ofrece, `alcanceInicial`) y el chip «Mostrar solo» de cada pestaña; en la segunda, género, mundo, línea y
@@ -20,7 +23,7 @@ export function BarraFiltrosFlujo({
   mundos,
   lineas,
   agrupaciones,
-  cargando = false,
+  cargando,
   onCambiar,
 }: {
   parametros: ParametrosFlujo;
@@ -31,8 +34,11 @@ export function BarraFiltrosFlujo({
   mundos: readonly OpcionId[];
   lineas: readonly OpcionId[];
   agrupaciones: readonly OpcionId[];
-  /** El árbol o las agrupaciones todavía no llegaron: un id que no está se muestra como «…». */
-  cargando?: boolean;
+  /**
+   * El árbol o las agrupaciones todavía no llegaron: un id que no está se muestra como «…». Tras un error de lectura ya no se espera nada y
+   * el id se muestra como «(sin filas en esta pantalla)» (§3.1.4), así que quien la usa pasa `false` también con error.
+   */
+  cargando?: { arbol?: boolean; agrupaciones?: boolean };
   onCambiar: (cambios: Partial<ParametrosFlujo>) => void;
 }) {
   const enFlujo = parametros.pestana === "flujo";
@@ -43,6 +49,7 @@ export function BarraFiltrosFlujo({
   ];
   return (
     <BarraFiltros
+      id={ID_BARRA_FLUJO}
       chips={
         <>
           <FiltroAlcance ofrece={ofrece} alcance={alcance} etiquetaMias="Mis líneas" etiquetaTodas="Todas" onCambiar={(mio) => onCambiar({ mio })} />
@@ -57,9 +64,9 @@ export function BarraFiltrosFlujo({
       clasesCampos={`grid grid-cols-2 gap-3 ${enFlujo ? "md:grid-cols-4" : "md:grid-cols-3"}`}
       campos={
         <>
-          <FiltrosArbol valor={parametros} opciones={{ generos, mundos, lineas }} cargando={cargando} onCambiar={onCambiar} />
+          <FiltrosArbol valor={parametros} opciones={{ generos, mundos, lineas }} cargando={cargando?.arbol} onCambiar={onCambiar} />
           {enFlujo && (
-            <SelectFiltroId etiqueta="Agrupación de marca" valor={parametros.agrupacion} opciones={agrupaciones} textoTodos="Todas" cargando={cargando} onCambiar={(agrupacion) => onCambiar({ agrupacion })} />
+            <SelectFiltroId etiqueta="Agrupación de marca" valor={parametros.agrupacion} opciones={agrupaciones} textoTodos="Todas" cargando={cargando?.agrupaciones} onCambiar={(agrupacion) => onCambiar({ agrupacion })} />
           )}
         </>
       }

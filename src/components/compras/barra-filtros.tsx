@@ -151,7 +151,7 @@ export function BarraFiltros({
 }) {
   const generado = useId();
   const base = id ?? `barra-filtros-${generado.replace(/[^\w-]/g, "")}`;
-  const idCampos = `${base}-campos`;
+  const idCampos = idCamposDeBarra(base);
   const idBoton = `${base}-mas-filtros`;
   const idPanel = `${base}-mas-filtros-panel`;
   const [abierto, setAbierto] = useState(masFiltros?.abiertoInicial ?? false);
@@ -159,7 +159,7 @@ export function BarraFiltros({
 
   return (
     <BarraContexto.Provider value={{ idCampos, idBotonMasFiltros: masFiltros ? idBoton : null }}>
-      <div className="space-y-3">
+      <div className="space-y-2">
         {avisos}
         {chips && <div className="flex flex-wrap items-center gap-x-6 gap-y-2 empty:hidden">{chips}</div>}
         {(campos || masFiltros) && (
@@ -343,12 +343,16 @@ export function EtiquetasFiltros({ etiquetas, idFocoFinal }: { etiquetas: readon
 
 // ─── BotonQuitarFiltros ───
 
+/** El id de la fila de campos de la `BarraFiltros` con ese `id` (la que recibe el foco tras «Quitar filtros»). */
+export const idCamposDeBarra = (idBarra: string): string => `${idBarra}-campos`;
+
 /**
  * «Quitar filtros» (§4.4, decisión 412): el único texto de la app, `variante="fantasma"`, y solo si `hay` (de `hayFiltrosAparteDelAlcance`).
  * Quien lo usa suelta los filtros con `quitarFiltros` (que no toca el alcance, el orden, las columnas, la pestaña, el viaje ni los meses). El
- * foco vuelve al primer control de la fila 2 de la barra (o a `idFoco`), porque el botón desaparece.
+ * foco vuelve al primer control de la fila 2 de la barra (o a `idFoco`), porque el botón desaparece. Fuera de la barra (p. ej. en el estado
+ * vacío de la lista), `idBarra` dice de qué `BarraFiltros` es el primer control que recibe el foco.
  */
-export function BotonQuitarFiltros({ hay, onQuitar, idFoco }: { hay: boolean; onQuitar: () => void; idFoco?: string }) {
+export function BotonQuitarFiltros({ hay, onQuitar, idFoco, idBarra }: { hay: boolean; onQuitar: () => void; idFoco?: string; idBarra?: string }) {
   const barra = useContext(BarraContexto);
   if (!hay) return null;
   return (
@@ -357,7 +361,7 @@ export function BotonQuitarFiltros({ hay, onQuitar, idFoco }: { hay: boolean; on
       tamano="sm"
       onClick={() => {
         onQuitar();
-        if (!enfocar(idFoco)) enfocarPrimerControl(barra?.idCampos);
+        if (!enfocar(idFoco)) enfocarPrimerControl(barra?.idCampos ?? (idBarra ? idCamposDeBarra(idBarra) : undefined));
       }}
     >
       Quitar filtros

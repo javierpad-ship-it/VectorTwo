@@ -89,6 +89,9 @@ export function rotuloPorAprobar(conteo: number, deTodas: boolean): string {
   return `${ETIQUETA_GRUPO_ETAPA.por_aprobar} (${conteo}${deTodas ? ", de todas" : ""})`;
 }
 
+/** El id de la barra del Registro: el «Quitar filtros» del estado vacío devuelve el foco a su primer control. */
+export const ID_BARRA_COMPRAS = "filtros-compras";
+
 /**
  * Filtros del Registro de compras (ficha 08 §4.4, 08b, 08h), compactos desde UX 3 (§4.1 y §4.3, decisión 413) sobre las piezas comunes de
  * `barra-filtros.tsx`:
@@ -175,7 +178,9 @@ export function BarraFiltrosCompras({
 
   return (
     <BarraFiltros
-      id="filtros-compras"
+      id={ID_BARRA_COMPRAS}
+      // `items-end`: en táctil el «?» del viaje activo hace más alta su fila de etiqueta; los controles quedan alineados por abajo.
+      clasesCampos="grid grid-cols-2 items-end gap-3 md:grid-cols-4"
       chips={
         <>
           <FiltroAlcance ofrece={alcance.ofrece} alcance={alcance.alcance} etiquetaMias="Mis compras" onCambiar={(mio) => onCambiar({ mio })} />
