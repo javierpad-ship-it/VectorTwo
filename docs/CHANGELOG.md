@@ -2,6 +2,38 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.30.1 · UX 5 — 2026-12-09
+
+**Lo que quedaba del kit y la accesibilidad** (tanda 4 del informe de UX: M3, M4, B4, M11 y el componente de M7; ficha `docs/modulos/ux4-kit-y-accesibilidad.md`). Las tablas grandes dejan de perder el nombre de la fila y de la columna al desplazarse, el teclado sirve en pestañas y filtros, las definiciones se abren con un toque y el Registro de compras se puede usar en el celular. Es un parche: no suma rutas, campos ni permisos, y nadie ve datos que no viera antes. **Sin migración.** Decisiones 440 a 450 de `DECISIONES.md` (las 425 a 439 quedan reservadas para la E2 de 07k). La E2a de 07k (`0.31.0 · M7 r`) se construye sobre esta versión y adopta el kit (§8.1 de la ficha).
+
+**Tablas con encabezado y totales fijos.** Desde 768 px de ancho, la tabla desplaza por dentro y su encabezado queda arriba; los totales, abajo. Las celdas fijas tienen fondo opaco y la tabla es una región que se puede recorrer con el teclado, con contorno visible.
+- **Proyección › Matriz:** el encabezado de dos renglones y la fila **Compañía** (el total) quedan arriba al bajar, y la columna del nombre a la izquierda al desplazar.
+- **Proyección › Por línea:** encabezado arriba, «Agrup. marca» a la izquierda y los totales (línea, tiendas nuevas y total) abajo; el contenido de «meses» y «¿por qué?» de una fila desplegada sigue a la vista al desplazar.
+- **Compras:** la lista del Flujo y «Totales por género, mundo y línea» dejan su encabezado arriba. Al tabular, ninguna celda queda tapada: la app mide el alto real del encabezado y del pie (crece con los códigos de tienda o las columnas IA) y desplaza lo justo.
+
+**Totales al pie.**
+- **Totales por grupo:** «Total · N grupos» con la suma de todos los grupos del nivel, no solo los que se ven. El IMI no se suma («—»): el total está en la tabla de arriba.
+- **Registro de compras:** «Total · N compras» con unidades, recibidas y costo **por moneda** («USD … · PEN …»), sobre toda la lista filtrada (no cambia con «Mostrar más»). Las canceladas no suman y se dicen («sin N canceladas»); los borradores sí suman y se dicen («de ellas N en borrador»); una compra sin ningún costo no cuenta como 0: se dice «N sin costo».
+
+**Teclado.**
+- **Pestañas** en las 19 pantallas que las usan: una sola parada del tabulador, ← y → para recorrerlas, Inicio y Fin, y Enter o Espacio para abrir (las flechas no abren, así no se dispara una carga por cada pestaña que se cruza). Cada barra tiene nombre y su panel queda enlazado para el lector de pantalla.
+- **Etapa** en «Más filtros» del Registro: ↓ abre y recorre las casillas, Esc vuelve al resumen, «Limpiar selección» devuelve el foco al resumen y la lista se cierra al pasar a otro control (no al tocar una etiqueta en el iPad).
+
+**Ayuda con clic o toque.** Componente nuevo del kit: un «?» (o el propio rótulo, subrayado con puntos) que abre un recuadro con la definición; se cierra con Esc, tocando fuera o al desplazar. No se abre al pasar el ratón. Primeros usos: «Viaje activo» en el Registro (ya no empuja los filtros al abrirse) y los rótulos de la matriz de una fila del Flujo.
+
+**Celular.**
+- **Botón ☰ de 44 px**, con el foco en el menú al abrirlo y de vuelta en el ☰ al cerrarlo con Esc o con el fondo; mientras está abierto, la página de detrás no recibe el foco.
+- **Matriz de una fila del Flujo:** la columna de rótulos baja de 176 a 120 px, con rótulos cortos («Ingresos», «Posibles (sin OC)», «Venta prom. 12 m»…); el rótulo completo y su definición, a un toque. Los meses ganan casi 60 px en un celular de 390.
+- **Registro de compras en tarjetas:** número (enlace), OC y referencia, proveedor, estado, próximo hito, unidades, recibidas y costo, fecha, número de líneas, viaje, entregas, embarques y avisos. «Ordenar por» y un botón «▲ Ascendente» / «▼ Descendente» reemplazan los encabezados para ordenar, y encima va la misma línea de totales que el pie.
+
+**Seguridad.** No toca datos, rutas, guards ni permisos; sin HTML inyectado y compatible con la CSP en observación. Auditoría de `seguridad` apta.
+
+**Pruebas.** 10 831 en verde y 2 omitidas, en 488 archivos (ocho nuevos de UX 5, `tests/ux5.*`). QA apta con arreglos, corregidos en `8750e76` (medida del `scroll-padding`, foco sin saltos en las celdas fijas, pie del Registro en un renglón y cabecera del celular que se encogía). El hito es la sección AL de `docs/pruebas/cowork-checklist.md`.
+
+**Pendientes para el hito con dispositivo real.** Safari y WebKit (encabezado y pie fijos, filas «meses» a la vista), el iPad (doble desplazamiento), el iPhone, VoiceOver (la fila Compañía dentro del encabezado), la app con sesión y los tres roles, y la primera fila del Registro a 255 px o menos en una laptop de 768 px de alto. Queda fuera A4 (resaltar celdas por umbral, decisión 449) y el resto de M7.
+
+**Despliegue.** Sin migración ni variables nuevas: solo publicar.
+
 ## 0.30.0 · UX 3 — 2026-12-09
 
 **Filtros que viajan en Compras y menú por rol con bloques plegables** (tanda 3 del informe de UX: cambios de fondo 3 y 4 y arreglo rápido 12; ficha `docs/modulos/ux3-filtros-y-menu.md`). Se filtra una vez en Huecos y los filtros acompañan al Flujo y al Registro de compras; el Registro deja de ocupar media pantalla en filtros; el menú se agrupa en bloques que se pliegan y abren lo que cada rol usa. Ninguna ruta ni permiso cambia para nadie. Versión menor porque suma una ruta de solo lectura, `GET /api/responsables/mias`. **Sin migración.** Decisiones 404 a 424 de `DECISIONES.md`. Se construyó con los valores por defecto de la §11 de la ficha: Javier todavía no contestó las 13 preguntas.

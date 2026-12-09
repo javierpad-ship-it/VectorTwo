@@ -1,6 +1,8 @@
 # UX 5 · Lo que queda del kit y la accesibilidad (tanda 4 del informe de UX)
 
-> **Estado: especificación del `arquitecto` (opus), 2026-12-09, ajustada el mismo día con la segunda opinión del `arquitecto-revisor` (opus) y las respuestas a las preguntas de §11. Sin construir.** Lo que cambió con la revisión va marcado *(rev.)*. Responde a lo que falta de la **tanda 4** del informe `docs/ux/informe-ux-2026-12-07.md` (§5: «Kit y accesibilidad») y a los parciales chicos afines del bloque «Estado» del informe:
+> **Estado: construida como `0.30.1 · UX 5`, 2026-12-09, pendiente del hito AL de Javier.** Sin migración ni rutas. QA: apta con arreglos, corregidos en `8750e76`; seguridad: apta. Decisiones 440 a 450 en `docs/DECISIONES.md`. Lo que queda para el hito con dispositivo real (Safari/WebKit, iPad, iPhone, VoiceOver, la app con sesión y los tres roles, y la primera fila del Registro a 255 px o menos en el panel real) está en §16. La E2a de 07k (`0.31.0 · M7 r`) se construye sobre UX 5.
+>
+> Historia: especificación del `arquitecto` (opus), 2026-12-09, ajustada el mismo día con la segunda opinión del `arquitecto-revisor` (opus) y las respuestas a las preguntas de §11. Lo que cambió con la revisión va marcado *(rev.)* y lo que cambió tras QA, *(QA)*. Responde a lo que falta de la **tanda 4** del informe `docs/ux/informe-ux-2026-12-07.md` (§5: «Kit y accesibilidad») y a los parciales chicos afines del bloque «Estado» del informe:
 >
 > - **M3, lo que falta:** Proyección (Matriz y Por línea) con encabezado fijo, columna fija y totales a la vista.
 > - **M4** (es de la tanda 4 y sigue entero): `DataTable` con encabezado fijo y fila de totales al pie. Es la base de M3 y se usa también en Compras.
@@ -12,8 +14,8 @@
 > - **Lo que ya está hecho y no se rediseña:** arreglos rápidos 10, 13 y 14 de la tanda 4 (en la `0.26.2 · UX 1`, decisiones 357 a 362), el resto de los `confirm()` (en la `0.28.2 · UX 4`), la variante `tactil:` (357), `scope="col"` y `aria-sort` de `DataTable`, la columna `fija` de `DataTable`, el «?» local del viaje activo (UX 3, 413) y la barra de filtros de UX 3.
 > - **Base de datos: ninguna migración.** **API: ninguna ruta ni campo nuevo.** Todo es presentación sobre datos que la pantalla ya recibe.
 > - **Versión: `0.30.1 · UX 5`, como parche** (decisión 450). **Secuencia decidida el 2026-12-09:** UX 5 se construye y se publica **antes** que la E2a de 07k, para que la E2a (Historial, Comparar fotos, chip «Cambió desde…» en Por línea, «Plan vivo» en Seguimiento) adopte el kit ya hecho: `encabezadoFijo` y `pie`, `Ayuda` y `Tabs` con `idBase` (contrato en §8.1). La etiqueta es `UX 5` y no `UX 4` porque la `0.28.2` ya usó `· UX 4`. Commits con prefijo `UX:`. Hito: sección **AL** de `docs/pruebas/cowork-checklist.md` (la AK queda para 07k E2); la escribe el `documentador` al cerrar (§14).
-> - **Decisiones propuestas: 440 a 450, provisionales** (§10). `docs/DECISIONES.md` llega hoy a la 424; **las 425 a 439 quedan reservadas para 07k E2** aunque UX 5 se publique antes. Se registran al construir; si alguna de 440 a 450 estuviera tomada, se corre a la siguiente libre.
-> - **Seguridad:** no toca datos, rutas, guards ni permisos (§7). Por eso no pasa por el agente `seguridad`.
+> - **Decisiones 440 a 450, registradas** en `docs/DECISIONES.md` con su número (la 440, tal como quedó tras QA). **Las 425 a 439 siguen reservadas para 07k E2** aunque UX 5 se publique antes.
+> - **Seguridad:** no toca datos, rutas, guards ni permisos (§7). La ficha preveía no pasar por el agente `seguridad`; se lanzó igual al cerrar y salió apta.
 > - Sin datos reales en pruebas: comprador C1, planner P, admin A; línea DENIM; agrupación VALOR; marca ALFA; proveedor «Proveedor Norte»; monedas USD y PEN.
 
 ## 0. Punto de partida (verificado en el árbol el 2026-12-09, `0.30.0 · UX 3`, commit `4d6d7f2`)
@@ -520,7 +522,7 @@ Sin `datos` ni `backend`: no hay migración ni API. Sin `seguridad` (§7). La re
 
 Nada de esto toca rutas ni la carga de Next. Si una tarea tuviera que tocar algo de Next (navegación, `loading.tsx`), primero se lee la guía de `node_modules/next/dist/docs/` (AGENTS.md).
 
-## 10. Decisiones propuestas (provisionales; se registran al construir)
+## 10. Decisiones (registradas en `docs/DECISIONES.md` con este número)
 
 Dentro de 440 a 450. Las 425 a 439 quedan reservadas para 07k E2.
 
@@ -613,3 +615,33 @@ Ninguna bloquea la construcción: las nueve de §11 están respondidas. Quedan d
 2. **Doble desplazamiento en el iPad** (paso 12 de §14). Si le incomoda, el encabezado fijo pasa a empezar en 1024 px en vez de 768 px (tres clases de `tabla-fija.ts`).
 
 Y una para más adelante, fuera de esta tanda: **¿abrimos el parche de A4 con «primer mes con Stock fin de mes menor que cero»?** (§3.10).
+
+## 16. Cierre: lo construido, QA, seguridad y lo que queda para el hito
+
+**Construida el 2026-12-09 como `0.30.1 · UX 5`**, en las dos olas de §9: `5abd612` (T1), `a6032be` (T3), `8c03076` (T4), `caa8e6d` (T7), `d4fc85e` (T2), `d597597` y `e2ae35e` (T5), `9ce71dd` (T6), `6c8fe26` y `6a0582e` (T8), y los arreglos de QA en `8750e76`. Sin migración ni rutas. El hito es la sección **AL** de `docs/pruebas/cowork-checklist.md`.
+
+**Cambios respecto a la especificación.** Todos van marcados en el texto con *(QA)* o en la nota de la tarea; aquí, el resumen:
+
+- **`scroll-padding` medido** (`useContenedorFijo`, §3.1.1, decisión 440 reescrita). Los valores fijos de la ficha no alcanzaban con datos que crecen (códigos de tienda en la Matriz, columnas IA en Por línea, notas en el pie del Registro), y Chromium ni desplaza al enfocar algo que ya se ve en parte ni se porta bien al enfocar dentro de una celda `sticky`. Las clases quedan como valor de antes de hidratar, subidas: `md:scroll-pt-44` en la Matriz, `md:scroll-pt-16 md:scroll-pb-36` en Por línea y `md:scroll-pb-20` en `DataTable` con pie.
+- **Columna fija de `DataTable`: `scroll-pl-52` (208 px)**, no 176 px, porque al contenido se suma el `px-3` de la celda (`e2ae35e`).
+- **Pie del Registro** con «Total · N compras» y sus notas en un solo renglón (`whitespace-nowrap`): partido, crecía a cuatro renglones.
+- **Cabecera del celular con `shrink-0`**: en las páginas largas se encogía a 45 px y el ☰ de 44 px quedaba justo.
+- **Botón de sentido de las tarjetas**: el texto visible es «▲ Ascendente» o «▼ Descendente» y su nombre accesible empieza por ese texto (WCAG 2.5.3, `6a0582e`).
+- **R-2 sin excepciones de `idBase`.** Las 19 barras lo pasan. Aprobación y Árbol entregan la pestaña activa al panel por otro componente y quedan anotadas en la prueba como equivalentes.
+- **Seguridad**: la ficha decía que no hacía falta (§7); se lanzó igual.
+- Prueba nueva **R-12** (`tests/ux5.contenedor-fijo.test.ts`) para las funciones puras del hook. Tres pruebas del Registro comprueban la tabla y las tarjetas por separado.
+
+**QA (T9): apta con arreglos**, todos corregidos en `8750e76`: el `scroll-padding` que no cubría el alto real (y su medida), los saltos del foco en celdas fijas, el pie del Registro en cuatro renglones y la cabecera del celular encogida. QA midió en Chromium.
+
+**Seguridad: apta.** No hay datos, rutas, guards ni permisos nuevos; sin HTML inyectado y compatible con la CSP en observación.
+
+**Lo que queda para el hito con dispositivo real** (QA no pudo comprobarlo: trabajó en Chromium y sin sesión en la app real):
+
+1. **Safari y WebKit:** `sticky` en `<thead>` y `<tfoot>`, `container-type` junto con `sticky` (las filas «meses» y «¿por qué?» de Por línea), el apilamiento de las celdas fijas y que el `scroll-padding` se respete al tabular.
+2. **iPad:** el doble desplazamiento desde 768 px (la tabla se mueve por dentro y, al llegar al borde, sigue la página) y que la lista de Etapa no se cierre al tocar etiquetas seguidas.
+3. **iPhone:** el ☰, la matriz de una fila del Flujo con 120 px y rótulos tocables, y el Registro en tarjetas.
+4. **VoiceOver:** cómo anuncia la fila Compañía dentro del `<thead>` y que la región y la tabla del Registro suenen con nombres distintos.
+5. **La app con sesión y los tres roles** (comprador, planner y admin), con datos de verdad en la Matriz, Por línea y el Registro.
+6. **Primera fila del Registro a 255 px o menos** del borde superior en el panel real (la medida de la decisión 423, en una laptop de 1366 × 768): el pie y el encabezado fijos no deben empujarla.
+
+Las dos preguntas de §15 (alto de la matriz del Flujo en el celular y doble desplazamiento en el iPad) se contestan en ese recorrido.
