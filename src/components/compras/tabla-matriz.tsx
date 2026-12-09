@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { Ayuda } from "@/components/ui/ayuda";
 import { ETIQUETA_SENAL, type Senal } from "@/lib/flujo/tipos-api";
 import { AYUDA_SENAL } from "./formato";
 import { encabezadoColumna, type CeldaMatriz, type ColumnaMatriz, type FilaMatriz, type TonoCelda } from "./matriz";
@@ -26,6 +28,51 @@ const CLASE_FRANJA: Record<Senal, string> = {
 const LEYENDA: readonly Senal[] = ["falta", "quiebre", "exceso"];
 
 const CLASE_PUNTO = { alerta: "bg-alerta", marca: "bg-marca" } as const;
+
+/**
+ * Ancho y relleno de la columna fija (UX 5, ficha `ux4-kit-y-accesibilidad.md` §3.8; decisión 446): 120 px con `px-2` en el celular, para que
+ * la columna no se coma medio teléfono; desde 768 px, como antes (256 a 288 px con `px-3`). La misma clase va en el encabezado y en cada fila.
+ */
+export const CLASE_COLUMNA_MAGNITUD = "w-30 min-w-30 max-w-30 px-2 md:w-64 md:min-w-64 md:max-w-72 md:px-3";
+
+/**
+ * Rótulo de un renglón. Con `ayuda` o con `etiquetaCorta`, el rótulo es el disparador de una `Ayuda` (§3.6.2): el recuadro lleva el rótulo
+ * completo como título y la definición como texto, y se abre con clic o toque (sustituye al `title=` de antes, que no existe en táctil). Con
+ * corta, la corta se ve por debajo de 768 px y la completa desde ahí. Sin una ni otra, el rótulo queda como texto.
+ */
+function RotuloFila({ fila }: { fila: FilaMatriz }) {
+  const punto = fila.punto && <span aria-hidden className={`mr-1.5 inline-block h-2 w-2 rounded-full align-middle ${CLASE_PUNTO[fila.punto]}`} />;
+  if (fila.ayuda === undefined && fila.etiquetaCorta === undefined) {
+    return (
+      <>
+        {punto}
+        {fila.etiqueta}
+      </>
+    );
+  }
+  const texto: ReactNode =
+    fila.etiquetaCorta === undefined ? (
+      fila.etiqueta
+    ) : (
+      <>
+        <span className="md:hidden">{fila.etiquetaCorta}</span>
+        <span className="hidden md:inline">{fila.etiqueta}</span>
+      </>
+    );
+  return (
+    <Ayuda
+      titulo={fila.etiqueta}
+      disparador={
+        <>
+          {punto}
+          {texto}
+        </>
+      }
+    >
+      {fila.ayuda}
+    </Ayuda>
+  );
+}
 
 /** Leyenda única de la franja de señal, arriba de la tabla. */
 function LeyendaSenal() {
@@ -88,9 +135,10 @@ export function TablaMatriz({ columnas, filas, titulo }: { columnas: readonly Co
           <caption className="sr-only">{titulo}</caption>
           <thead className="text-xs text-tinta-suave">
             <tr>
-              <th scope="col" className="sticky left-0 z-10 w-44 min-w-44 max-w-52 border-b border-borde bg-neutro-suave px-3 py-2 text-left font-medium md:w-64 md:min-w-64 md:max-w-72">
+              <th scope="col" className={`sticky left-0 z-10 border-b border-borde bg-neutro-suave py-2 text-left font-medium ${CLASE_COLUMNA_MAGNITUD}`}>
                 <span className="uppercase tracking-wide">Magnitud</span>
-                <span className="block text-[11px] font-normal">en unidades, salvo el IMI (meses)</span>
+                <span className="block text-[11px] font-normal md:hidden">u · IMI en meses</span>
+                <span className="hidden text-[11px] font-normal md:block">en unidades, salvo el IMI (meses)</span>
               </th>
               {columnas.map((c) => (
                 <th key={c.periodo} scope="col" className={`whitespace-nowrap border-b border-borde px-3 py-2 text-right font-medium ${esCerrado(c) ? "bg-neutro-suave" : "bg-neutro-suave/40"} ${c.fase === "k" ? "border-r-2" : ""}`}>
@@ -107,11 +155,9 @@ export function TablaMatriz({ columnas, filas, titulo }: { columnas: readonly Co
                 <tr key={f.clave} className={f.fuerte ? "bg-superficie" : "bg-superficie/60"}>
                   <th
                     scope="row"
-                    title={f.ayuda}
-                    className={`sticky left-0 z-10 w-44 min-w-44 max-w-52 border-r border-borde bg-superficie px-3 text-left text-xs leading-snug md:w-64 md:min-w-64 md:max-w-72 ${franja ? "py-1" : "py-1.5"} ${f.fuerte ? "font-semibold text-tinta" : "font-normal text-tinta-suave"}`}
+                    className={`sticky left-0 z-10 break-words border-r border-borde bg-superficie text-left text-xs leading-snug ${CLASE_COLUMNA_MAGNITUD} ${franja ? "py-1" : "py-1.5"} ${f.fuerte ? "font-semibold text-tinta" : "font-normal text-tinta-suave"}`}
                   >
-                    {f.punto && <span aria-hidden className={`mr-1.5 inline-block h-2 w-2 rounded-full align-middle ${CLASE_PUNTO[f.punto]}`} />}
-                    {f.etiqueta}
+                    <RotuloFila fila={f} />
                   </th>
                   {f.celdas.map((c, i) => (
                     <td key={columnas[i]?.periodo ?? i} className={`whitespace-nowrap px-3 text-right font-mono tabular-nums ${franja ? "py-1 align-middle" : "py-1.5"} ${claseColumna(columnas[i])}`}>

@@ -30,6 +30,12 @@ export type ColumnaMatriz = { periodo: string; fase: "historia" | "k" | "horizon
 export type FilaMatriz = {
   clave: string;
   etiqueta: string;
+  /**
+   * Rótulo corto para el celular (UX 5, ficha `ux4-kit-y-accesibilidad.md` §3.8; decisión 446): se ve por debajo de 768 px, donde la columna
+   * fija mide 120 px, y el completo queda en el título de la `Ayuda` del rótulo. Toda fila cuyo rótulo pase de `LARGO_ETIQUETA_CORTA` caracteres
+   * la lleva, de ese largo como máximo sin contar el nombre de la marca. Sin ella, el rótulo completo se ve en todos los anchos.
+   */
+  etiquetaCorta?: string;
   ayuda?: string;
   /** Fila principal (más peso visual). */
   fuerte?: boolean;
@@ -40,6 +46,9 @@ export type FilaMatriz = {
   punto?: "alerta" | "marca";
   celdas: CeldaMatriz[];
 };
+
+/** Largo máximo de un rótulo sin corta y de cada `etiquetaCorta` (sin contar la marca), §3.8. */
+export const LARGO_ETIQUETA_CORTA = 20;
 
 const VACIA: CeldaMatriz = { texto: "" };
 const num = (n: number, tono?: TonoCelda): CeldaMatriz => ({ texto: unidades(n), tono });
@@ -101,6 +110,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
   filas.push({
     clave: "demanda",
     etiqueta: "Venta real / demanda proyectada",
+    etiquetaCorta: "Venta / demanda",
     ayuda: "Hasta el último mes publicado, la venta real en unidades; después, la demanda de la proyección cerrada (completa: no se le descuenta nada).",
     fuerte: true,
     celdas: porColumna((c) => {
@@ -119,6 +129,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
     filas.push({
       clave: `barrer-${marcaId}`,
       etiqueta: `de la cual al barrer (${marca}${pct})`,
+      etiquetaCorta: `al barrer ${marca}`,
       ayuda: "Parte de la demanda que corresponde a una marca al barrer: informativa, no se resta.",
       celdas: porColumna((c) => (c.fase === "horizonte" ? num(barrer.get(c.periodo)?.marcas.find((m) => m.marca_id === marcaId)?.unidades ?? 0, "suave") : VACIA)),
     });
@@ -127,6 +138,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
   filas.push({
     clave: "ingreso_inferido",
     etiqueta: "Ingresos (inventario, meses cerrados)",
+    etiquetaCorta: "Ingresos",
     ayuda: "Lo que realmente llegó: stock de fin de mes − stock del mes anterior + venta. Sale del inventario publicado, no de las compras.",
     celdas: porColumna((c) => {
       if (c.fase === "horizonte") return VACIA;
@@ -137,6 +149,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
   filas.push({
     clave: "recepciones",
     etiqueta: "recepciones registradas",
+    etiquetaCorta: "recepciones",
     ayuda: "Ingresos de compras que alguien confirmó en ese mes. La diferencia con el ingreso del inventario es la conciliación.",
     celdas: porColumna((c) => {
       if (c.fase === "horizonte") return VACIA;
@@ -151,6 +164,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
   filas.push({
     clave: "entregas",
     etiqueta: "Entregas programadas (compras confirmadas)",
+    etiquetaCorta: "Entregas",
     ayuda: "Lo que falta recibir de las compras confirmadas, en el mes en que llega, más los ingresos confirmados de meses sin publicar. Una entrega vencida se sigue esperando en el primer mes hasta que alguien confirme su ingreso.",
     celdas: porColumna((c) => {
       if (c.fase !== "horizonte") return VACIA;
@@ -166,6 +180,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
   filas.push({
     clave: "posibles",
     etiqueta: "Llegadas posibles (sin OC) · no suman al stock ni al IMI",
+    etiquetaCorta: "Posibles (sin OC)",
     ayuda: "Compras antes de la OC que esperan llegar ese mes: informativas. No entran en el stock, el IMI, el saldo ni «En camino».",
     celdas: porColumna((c) => (c.fase === "horizonte" ? num(posibles.get(c.periodo) ?? 0, "suave") : VACIA)),
   });
@@ -175,6 +190,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
     filas.push({
       clave: "reposicion",
       etiqueta: `Reposición directa esperada (${etiqueta})`,
+      etiquetaCorta: "Reposición directa",
       ayuda: "Lo que llega directo del intercompany sin pasar por una compra: el porcentaje directo de la regla × la demanda de la marca. Cuenta como ingreso esperado y el stock de la fila lo incluye.",
       celdas: porColumna((c) => {
         if (c.fase !== "horizonte") return VACIA;
@@ -186,6 +202,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
   filas.push({
     clave: "stock",
     etiqueta: "Stock fin de mes (cadena)",
+    etiquetaCorta: "Stock fin de mes",
     ayuda: "Tiendas + CD. Proyectado: stock anterior + ingresos + reposición directa − demanda; puede ser negativo (quiebre).",
     fuerte: true,
     celdas: porColumna((c) => {
@@ -203,6 +220,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
   filas.push({
     clave: "vpm",
     etiqueta: "Venta promedio mensual (12 meses siguientes)",
+    etiquetaCorta: "Venta prom. 12 m",
     ayuda: "Promedio de la demanda proyectada de los doce meses siguientes: es el denominador del IMI.",
     celdas: porColumna((c) => {
       const m = meses.get(c.periodo);
@@ -213,6 +231,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
   filas.push({
     clave: "vpm_real",
     etiqueta: "Venta promedio real (últimos 12 meses)",
+    etiquetaCorta: "Venta prom. real",
     ayuda: "Para comparar con el VPM proyectado en el último mes publicado.",
     celdas: porColumna((c) => (c.fase === "k" && d.resumen.vpm_real_k !== null ? { texto: textoImi(d.resumen.vpm_real_k), tono: "suave" } : VACIA)),
   });
@@ -220,6 +239,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
   filas.push({
     clave: "imi",
     etiqueta: "IMI sin compras sugeridas (meses)",
+    etiquetaCorta: "IMI (meses)",
     ayuda: `Meses de inventario: stock ÷ venta promedio mensual. ${ayudaImi(ctx.imiMin, ctx.imiMax)}`,
     fuerte: true,
     celdas: porColumna((c) => {
@@ -233,6 +253,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
   filas.push({
     clave: "saldo",
     etiqueta: "Saldo por comprar (debe llegar)",
+    etiquetaCorta: "Saldo por comprar",
     ayuda: "Lo que tiene que llegar en ese mes para cerrarlo con el IMI mínimo, contando lo ya sugerido en meses anteriores.",
     fuerte: true,
     punto: "alerta",
@@ -243,6 +264,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
     // Con marcas aparte (subflujos), el exceso de la fila es la SUMA del de cada parte (resto + cada marca): una parte puede estar sobre su tope
     // mientras otra está en quiebre, y entonces se ve exceso con el stock de la fila en negativo. El rótulo lo dice para que no parezca un error.
     etiqueta: d.subflujos.length > 0 ? `Exceso (suma de las partes, sobre ${ctx.imiMax} meses)` : `Exceso (sobre ${ctx.imiMax} meses)`,
+    etiquetaCorta: "Exceso",
     ayuda:
       d.subflujos.length > 0
         ? "Suma del exceso de cada parte de la fila (el resto y cada marca con reposición directa), cada una sobre su propio tope y con el stock sin sugerencias. No se compensa con la parte en quiebre: puede haber exceso aunque el stock de la fila sea negativo."
@@ -254,6 +276,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
   filas.unshift({
     clave: "senal",
     etiqueta: `Señal (IMI fuera de ${ctx.imiMin}–${ctx.imiMax})`,
+    etiquetaCorta: "Señal",
     celdas: porColumna((c) => {
       const m = meses.get(c.periodo);
       return c.fase === "horizonte" && m ? celdaSenal(m.senal, false) : VACIA;
@@ -269,20 +292,21 @@ export function filasMatrizSubflujo(s: SubflujoApi, columnas: readonly ColumnaMa
   const hor = (g: (m: SubflujoApi["meses"][number]) => CeldaMatriz) => columnas.map((c) => (c.fase === "horizonte" && f(c) ? g(f(c)!) : VACIA));
   return [
     { clave: "senal", etiqueta: "señal", celdas: hor((m) => celdaSenal(m.senal, false)) },
-    { clave: "demanda", etiqueta: `demanda ${s.marca} (${porcentaje(Math.round(s.part * 1000) / 10)})`, celdas: columnas.map((c) => (f(c) ? num(f(c)!.demanda) : VACIA)) },
-    { clave: "reposicion", etiqueta: `reposición directa esperada (${porcentaje(s.pct_directo)})`, celdas: hor((m) => num(m.reposicion_esperada)) },
-    { clave: "entregas", etiqueta: `entregas de ${s.marca} (compras)`, celdas: hor((m) => num(m.ingresos)) },
+    { clave: "demanda", etiqueta: `demanda ${s.marca} (${porcentaje(Math.round(s.part * 1000) / 10)})`, etiquetaCorta: `demanda ${s.marca}`, celdas: columnas.map((c) => (f(c) ? num(f(c)!.demanda) : VACIA)) },
+    { clave: "reposicion", etiqueta: `reposición directa esperada (${porcentaje(s.pct_directo)})`, etiquetaCorta: "reposición directa", celdas: hor((m) => num(m.reposicion_esperada)) },
+    { clave: "entregas", etiqueta: `entregas de ${s.marca} (compras)`, etiquetaCorta: `entregas ${s.marca}`, celdas: hor((m) => num(m.ingresos)) },
     { clave: "stock", etiqueta: `stock ${s.marca}`, celdas: columnas.map((c) => (f(c) ? num(f(c)!.stock_fin, f(c)!.stock_fin < 0 ? "alerta" : undefined) : VACIA)) },
     {
       clave: "imi",
       etiqueta: `IMI ${s.marca} (rango ${s.imi_min}–${s.imi_max})`,
+      etiquetaCorta: `IMI ${s.marca}`,
       celdas: columnas.map((c) => {
         const m = f(c);
         if (!m) return VACIA;
         return m.imi === null ? { texto: "—", tono: "suave" as const } : celdaImi(m.imi, { min: s.imi_min, max: s.imi_max }, m.fuera_de_rango);
       }),
     },
-    { clave: "saldo", etiqueta: `saldo ${s.marca} (debe llegar)`, punto: "alerta", celdas: hor((m) => num(m.saldo, m.saldo > 0 ? undefined : "suave")) },
+    { clave: "saldo", etiqueta: `saldo ${s.marca} (debe llegar)`, etiquetaCorta: `saldo ${s.marca}`, punto: "alerta", celdas: hor((m) => num(m.saldo, m.saldo > 0 ? undefined : "suave")) },
   ];
 }
 
@@ -294,10 +318,10 @@ export function filasMatrizResto(meses: readonly MesFlujoApi[], columnas: readon
     return m ? g(m) : VACIA;
   };
   return [
-    { clave: "demanda", etiqueta: "demanda del resto", celdas: columnas.map((c) => cel(c, (m) => num(m.demanda))) },
-    { clave: "stock", etiqueta: "stock del resto", celdas: columnas.map((c) => cel(c, (m) => num(m.stock_fin, m.stock_fin < 0 ? "alerta" : undefined))) },
-    { clave: "imi", etiqueta: `IMI del resto (rango ${ctx.imiMin}–${ctx.imiMax})`, celdas: columnas.map((c) => cel(c, (m) => (m.imi === null ? { texto: "—", tono: "suave" as const } : celdaImi(m.imi, { min: ctx.imiMin, max: ctx.imiMax }, m.fuera_de_rango)))) },
-    { clave: "saldo", etiqueta: "saldo del resto (debe llegar)", punto: "alerta", celdas: columnas.map((c) => (c.fase === "horizonte" ? cel(c, (m) => num(m.saldo, m.saldo > 0 ? undefined : "suave")) : VACIA)) },
+    { clave: "demanda", etiqueta: "demanda del resto", etiquetaCorta: "demanda resto", celdas: columnas.map((c) => cel(c, (m) => num(m.demanda))) },
+    { clave: "stock", etiqueta: "stock del resto", etiquetaCorta: "stock resto", celdas: columnas.map((c) => cel(c, (m) => num(m.stock_fin, m.stock_fin < 0 ? "alerta" : undefined))) },
+    { clave: "imi", etiqueta: `IMI del resto (rango ${ctx.imiMin}–${ctx.imiMax})`, etiquetaCorta: "IMI resto", celdas: columnas.map((c) => cel(c, (m) => (m.imi === null ? { texto: "—", tono: "suave" as const } : celdaImi(m.imi, { min: ctx.imiMin, max: ctx.imiMax }, m.fuera_de_rango)))) },
+    { clave: "saldo", etiqueta: "saldo del resto (debe llegar)", etiquetaCorta: "saldo resto", punto: "alerta", celdas: columnas.map((c) => (c.fase === "horizonte" ? cel(c, (m) => num(m.saldo, m.saldo > 0 ? undefined : "suave")) : VACIA)) },
   ];
 }
 
@@ -311,7 +335,7 @@ export function filasMatrizTotales(s: SerieFlujoApi, columnas: readonly ColumnaM
   const filas: FilaMatriz[] = [
     // La señal va primera, como una franja bajo el encabezado de cada mes (informe de UX, A4).
     { clave: "senal", etiqueta: "Señal", celdas: horizonte((i) => { const sn = senalDeCaracter(s.senal[i] ?? ""); return sn ? celdaSenal(sn, false) : VACIA; }) },
-    { clave: "demanda", etiqueta: "Venta real / demanda proyectada", fuerte: true, celdas: columnas.map((_, i) => num(s.demanda[i] ?? 0)) },
+    { clave: "demanda", etiqueta: "Venta real / demanda proyectada", etiquetaCorta: "Venta / demanda", fuerte: true, celdas: columnas.map((_, i) => num(s.demanda[i] ?? 0)) },
     {
       clave: "ingresos",
       etiqueta: "Ingresos",
@@ -325,16 +349,18 @@ export function filasMatrizTotales(s: SerieFlujoApi, columnas: readonly ColumnaM
     filas.push({
       clave: "posibles",
       etiqueta: "Llegadas posibles (sin OC) · no suman al stock ni al IMI",
+      etiquetaCorta: "Posibles (sin OC)",
       ayuda: "Compras antes de la OC que esperan llegar ese mes: informativas. No entran en el stock, el IMI, el saldo ni «En camino».",
       celdas: horizonte((i) => num(p[i] ?? 0, "suave")),
     });
   }
-  if (s.reposicion) filas.push({ clave: "reposicion", etiqueta: "Reposición directa esperada", celdas: horizonte((i) => num(s.reposicion![i] ?? 0)) });
+  if (s.reposicion) filas.push({ clave: "reposicion", etiqueta: "Reposición directa esperada", etiquetaCorta: "Reposición directa", celdas: horizonte((i) => num(s.reposicion![i] ?? 0)) });
   filas.push(
-    { clave: "stock", etiqueta: "Stock fin de mes (cadena)", fuerte: true, celdas: columnas.map((_, i) => num(s.stock[i] ?? 0, (s.stock[i] ?? 0) < 0 ? "alerta" : undefined)) },
+    { clave: "stock", etiqueta: "Stock fin de mes (cadena)", etiquetaCorta: "Stock fin de mes", fuerte: true, celdas: columnas.map((_, i) => num(s.stock[i] ?? 0, (s.stock[i] ?? 0) < 0 ? "alerta" : undefined)) },
     {
       clave: "imi",
       etiqueta: "IMI en meses (sin las filas sin curva)",
+      etiquetaCorta: "IMI (meses)",
       ayuda: `Meses de inventario del conjunto mostrado. ${ayudaImi(ctx.imiMin, ctx.imiMax)}`,
       celdas: columnas.map((_, i) => {
         const v = s.imi[i];
@@ -342,11 +368,12 @@ export function filasMatrizTotales(s: SerieFlujoApi, columnas: readonly ColumnaM
         return celdaImi(v, { min: ctx.imiMin, max: ctx.imiMax }, s.fuera_de_rango[i] === "1");
       }),
     },
-    { clave: "saldo", etiqueta: "Saldo por comprar (suma de las filas)", fuerte: true, punto: "alerta", celdas: horizonte((i) => num(s.saldo[i] ?? 0, (s.saldo[i] ?? 0) > 0 ? undefined : "suave")) },
+    { clave: "saldo", etiqueta: "Saldo por comprar (suma de las filas)", etiquetaCorta: "Saldo por comprar", fuerte: true, punto: "alerta", celdas: horizonte((i) => num(s.saldo[i] ?? 0, (s.saldo[i] ?? 0) > 0 ? undefined : "suave")) },
     {
       clave: "exceso",
       // Como el saldo, es la suma de las filas: el exceso de unas NO se compensa con el quiebre de otras, así que puede haber exceso con el stock del conjunto en negativo.
       etiqueta: `Exceso (suma de las filas, sobre ${ctx.imiMax} meses)`,
+      etiquetaCorta: "Exceso",
       ayuda: "Suma del exceso de cada fila sobre su propio tope. No se compensa con las filas en quiebre: puede haber exceso aunque el stock del conjunto sea negativo.",
       punto: "marca",
       celdas: horizonte((i) => num(s.exceso[i] ?? 0, (s.exceso[i] ?? 0) > 0 ? undefined : "suave")),
