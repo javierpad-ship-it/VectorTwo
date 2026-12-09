@@ -445,6 +445,8 @@ export function AprobacionTab({
   indice,
   agrupacionesMarca,
   parametros,
+  loteUrl = null,
+  onCerrarLote,
   bloqueada,
   onFiltro,
   onParametros,
@@ -461,6 +463,10 @@ export function AprobacionTab({
   indice: readonly IndiceLineaApi[];
   agrupacionesMarca: readonly OpcionMarca[];
   parametros: ParametrosAprobacion;
+  /** 07k E2a (decisión 439): el lote de `?lote=` que se abre en «Ver lote» del historial (lo pide «Ir a su deshacer» del Historial). */
+  loteUrl?: string | null;
+  /** Se cerró el lote abierto desde la URL: la pantalla quita `lote` de la URL. */
+  onCerrarLote?: () => void;
   bloqueada: boolean;
   onFiltro: (cambios: Partial<FiltroVista>) => void;
   /** Cambios de los parámetros propios de la pestaña (van a la URL con `parametrosAUrl`). */
@@ -565,6 +571,8 @@ export function AprobacionTab({
         editable={puedeRevertir}
         nombres={nombresActuales}
         onRecargar={() => void lotes.recargar()}
+        loteUrl={loteUrl}
+        onCerrarLote={onCerrarLote}
         onCambio={recargarTodo}
         onIrACrecimientos={onIrACrecimientos}
       />

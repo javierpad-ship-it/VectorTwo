@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useState } from "react";
+import { Ayuda } from "@/components/ui/ayuda";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,7 +18,7 @@ import {
 import { useContenedorFijo } from "@/components/ui/use-contenedor-fijo";
 import { formatearNumero } from "@/lib/formato";
 import type { IaFilaApi } from "@/lib/ia/tipos-api";
-import type { AnioFilaApi, AvisoFila, FilaApi, RespuestaLineasApi } from "@/lib/proyeccion/tipos-api";
+import type { AnioFilaApi, AvisoFila, FilaApi, FotoComparacionApi, RespuestaLineasApi } from "@/lib/proyeccion/tipos-api";
 import { CeldaCrecimiento, CeldaDecision, type DecisionFila } from "./celda-decision";
 import { aceptarIaDe, CeldasIa, CeldasTotalIa, COLUMNAS_IA, EncabezadosIa, PorQueIa, textoPieIa, tieneExplicacionIa, totalesIa } from "./columnas-ia";
 import { Avisos, BotonEnlace, NUM } from "./comunes";
@@ -26,6 +27,7 @@ import type { CampoCelda, EstadoGuardadoCelda } from "./guardado-celda-vista";
 import {
   aniosHistoricos,
   avisosDeFila,
+  chipCambioFila,
   formatearPct,
   formatearAvance,
   historicoDe,
@@ -75,6 +77,29 @@ const TD_PIE = "bg-neutro-suave px-3 py-2";
 
 /** Los avisos que se ven en la tabla (el resto, en el detalle de la fila). */
 const AVISOS_EN_TABLA: ReadonlySet<AvisoFila> = new Set<AvisoFila>(["curva_cambio", "propuesta_cambio", "sin_curva", "avance_bajo", "plan_anterior", "cola_larga", "revision_cola_larga", "cola_larga_con_quiebres", "disponibilidad_bajo_minimo"]);
+
+/**
+ * 07k E2a (§12.5.4, decisión 435): el chip «Cambió desde nov-26» / «Nueva desde nov-26» de una fila frente a la foto de referencia. Contrato §8.1 de la
+ * ficha de UX 5: va dentro de la `th` fija, como un hijo más del `flex-wrap`, y su antes y después se abre con `Ayuda` (el chip es el disparador) por
+ * clic o toque, sin pasar el ratón ni `title`. Sin foto, con la foto = la viva o sin cambios, no pinta nada.
+ */
+export function ChipCambio({ registros, foto }: { registros: readonly AnioFilaApi[]; foto: Pick<FotoComparacionApi, "periodo"> | null | undefined }) {
+  const chip = chipCambioFila(registros, foto ?? null);
+  if (chip === null) return null;
+  return (
+    <Ayuda
+      titulo={chip.texto}
+      className="inline-flex! w-auto! shrink-0"
+      disparador={<Badge tono={chip.tipo === "nueva" ? "marca" : "aviso"}>{chip.texto}</Badge>}
+    >
+      {chip.lineas.map((l) => (
+        <span key={l} className="block font-mono text-xs tabular-nums">
+          {l}
+        </span>
+      ))}
+    </Ayuda>
+  );
+}
 
 /** Los doce meses de un registro: real en gris y redonda, proyectado en cursiva (solo para ver). */
 export function MesesDeRegistro({ registro, titulo }: { registro: AnioFilaApi | undefined; titulo: string }) {
@@ -134,7 +159,8 @@ export function TablaFilas({
   estadoCelda,
 }: {
   filas: readonly FilaApi[];
-  lineas: Pick<RespuestaLineasApi, "filas" | "historico_linea" | "totales_por_anio" | "filas_tienda">;
+  /** `foto_comparacion` (07k E2a): la foto del chip «Cambió desde …»; sin ella (o `null`), no hay chip. */
+  lineas: Pick<RespuestaLineasApi, "filas" | "historico_linea" | "totales_por_anio" | "filas_tienda"> & Partial<Pick<RespuestaLineasApi, "foto_comparacion">>;
   secciones: readonly SeccionApertura[];
   anioEnCurso: number;
   bloqueada: boolean;
@@ -159,6 +185,7 @@ export function TablaFilas({
   estadoCelda?: (filaId: string, anio: number, campo: CampoCelda) => EstadoGuardadoCelda | null;
 }) {
   const y = anioEnCurso;
+  const fotoChip = lineas.foto_comparacion ?? null;
   const conIa = verIa === true;
   const colIa = conIa ? COLUMNAS_IA : 0;
   const columnas = 11 + colIa;
@@ -260,6 +287,7 @@ export function TablaFilas({
                           {nombre}
                         </button>
                         <Avisos avisos={avisos} />
+                        <ChipCambio registros={f.anios} foto={fotoChip} />
                         {resumenColaLarga(rY?.cola_larga) && (
                           <span className="basis-full text-xs text-alerta" title="Validación de disponibilidad de la cola larga">
                             {resumenColaLarga(rY?.cola_larga)}
@@ -414,6 +442,12 @@ export function TablaFilas({
                           </span>
                           {r.origen === "escalada" && <span className="ml-2 text-xs text-tinta-suave">escalada</span>}
                           <Avisos avisos={r.avisos.filter((a) => AVISOS_EN_TABLA.has(a))} />
+                          {/* Un `div` (no un `span`): el recuadro de `Ayuda` es un `div`. */}
+                          {chipCambioFila([r], fotoChip) && (
+                            <div className="mt-1 flex">
+                              <ChipCambio registros={[r]} foto={fotoChip} />
+                            </div>
+                          )}
                         </div>
                       </th>
                       {esY ? (

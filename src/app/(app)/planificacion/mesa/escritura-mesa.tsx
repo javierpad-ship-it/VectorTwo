@@ -602,11 +602,14 @@ export function DialogoEscritura({
 export function DialogoHistorial({
   proyeccion,
   titulos,
+  resaltada = null,
   onCerrar,
   onCambio,
 }: {
   proyeccion: { id: string; nombre: string };
   titulos: Readonly<Record<string, string>>;
+  /** 07k E2a (decisión 439): el lote (`?escritura=`) cuya escritura se resalta; un id que no esté en el historial se ignora en silencio. */
+  resaltada?: string | null;
   onCerrar: () => void;
   onCambio: () => void;
 }) {
@@ -669,7 +672,7 @@ export function DialogoHistorial({
           )}
           {l.cargando && !l.datos && <p className="py-4 text-center text-sm text-tinta-suave">Cargando el historial…</p>}
           {l.datos && l.datos.lotes.length === 0 && <p className="py-4 text-center text-sm text-tinta-suave">Todavía no se escribió nada de la mesa en esta proyección.</p>}
-          {l.datos && l.datos.lotes.length > 0 && <ListaLotes lotes={l.datos.lotes} titulos={titulos} ocupado={accion.ocupado} onDeshacer={pedirDeshacer} />}
+          {l.datos && l.datos.lotes.length > 0 && <ListaLotes lotes={l.datos.lotes} titulos={titulos} ocupado={accion.ocupado} onDeshacer={pedirDeshacer} resaltada={resaltada} />}
         </div>
       </Modal>
       {aDeshacer && (
@@ -695,15 +698,41 @@ export function textoPreviaDeshacer(p: Pick<EstadoPreviaDeshacer, "vista" | "err
   return p.vista ? textoVistaPreviaDeshacer(p.vista) : "";
 }
 
-/** El historial, una entrada por escritura (sus tandas agrupadas por `confirmacion_id`) con un solo «Deshacer» (presentacional). */
-export function ListaLotes({ lotes, titulos, ocupado, onDeshacer }: { lotes: readonly LoteMesaApi[]; titulos: Readonly<Record<string, string>>; ocupado: boolean; onDeshacer: (e: EscrituraHistorial) => void }) {
+/**
+ * El historial, una entrada por escritura (sus tandas agrupadas por `confirmacion_id`) con un solo «Deshacer» (presentacional). 07k E2a: la escritura
+ * que contiene el lote `resaltada` (cualquiera de sus tandas) va marcada, con `aria-current`, y se desplaza a la vista al abrir.
+ */
+export function ListaLotes({
+  lotes,
+  titulos,
+  ocupado,
+  onDeshacer,
+  resaltada = null,
+}: {
+  lotes: readonly LoteMesaApi[];
+  titulos: Readonly<Record<string, string>>;
+  ocupado: boolean;
+  onDeshacer: (e: EscrituraHistorial) => void;
+  resaltada?: string | null;
+}) {
+  // Referencia estable: desplaza solo al montar la entrada resaltada, no en cada render.
+  const alMontarResaltada = useCallback((el: HTMLLIElement | null) => {
+    el?.scrollIntoView?.({ block: "nearest" });
+  }, []);
   return (
     <ol className="space-y-3">
       {agruparEscrituras(lotes).map((x) => {
         const resumen = textoResumen(x.resumen);
+        const esResaltada = esEscrituraResaltada(x, resaltada);
         return (
-          <li key={x.clave} className="min-w-0 rounded-lg border border-borde p-3 text-sm">
+          <li
+            key={x.clave}
+            ref={esResaltada ? alMontarResaltada : undefined}
+            aria-current={esResaltada ? "true" : undefined}
+            className={`min-w-0 rounded-lg border p-3 text-sm ${esResaltada ? "border-marca bg-marca-suave/40 ring-2 ring-marca/40" : "border-borde"}`}
+          >
             <div className="flex flex-wrap items-center gap-2">
+              {esResaltada && <Badge tono="marca">La que buscabas</Badge>}
               <Badge tono={x.tipo === "mesa" ? "marca" : "neutro"}>{ETIQUETA_TIPO_LOTE[x.tipo]}</Badge>
               {x.tandas > 1 && <Badge tono="neutro">{textoTandas(x.tandas)}</Badge>}
               {x.deshecho && <Badge tono="aviso">deshecho</Badge>}
@@ -735,4 +764,12 @@ export function ListaLotes({ lotes, titulos, ocupado, onDeshacer }: { lotes: rea
       })}
     </ol>
   );
+}
+
+/**
+ * 07k E2a: ¿es la escritura del lote `loteId` (una de sus tandas; un deshacer de la mesa es su propia entrada, con su propio lote)? `null` no resalta
+ * nada.
+ */
+export function esEscrituraResaltada(x: Pick<EscrituraHistorial, "lotes">, loteId: string | null): boolean {
+  return loteId !== null && x.lotes.some((l) => l.id === loteId);
 }

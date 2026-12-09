@@ -693,7 +693,19 @@ export function MesaPanel({ esAdmin = false }: { esAdmin?: boolean } = {}) {
       {destino && escribir && (
         <DialogoEscritura proyeccion={destino} alcance={escribir} tiendas={tiendasEscritura} onCerrar={() => setEscribir(null)} onCambio={() => void recargarMesa()} />
       )}
-      {destino && historial && <DialogoHistorial proyeccion={destino} titulos={titulos} onCerrar={() => setHistorial(false)} onCambio={() => void recargarMesa()} />}
+      {/* 07k E2a (decisión 439): `?escritura=<lote>` («Ir a su deshacer» del Historial de Proyección) abre el historial con esa escritura resaltada. */}
+      {destino && (historial || filtros.escritura !== null) && (
+        <DialogoHistorial
+          proyeccion={destino}
+          titulos={titulos}
+          resaltada={filtros.escritura}
+          onCerrar={() => {
+            setHistorial(false);
+            if (filtros.escritura !== null) cambiar({ escritura: null });
+          }}
+          onCambio={() => void recargarMesa()}
+        />
+      )}
       {pendiente && (
         <DialogoConfirmar
           titulo="Hay cambios sin guardar"

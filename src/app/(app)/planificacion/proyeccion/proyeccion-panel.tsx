@@ -43,13 +43,14 @@ import { TiendasTab } from "./tiendas-tab";
 import { rutaProyeccion, useAccion, useLectura, useSondeo } from "./use-proyeccion";
 import { clavePorTiendaValida } from "./venta-por-tienda-vista";
 import { AvanzarCorteModal, GuardarFotoModal } from "./viva-modales";
-import { aplicarCambiosUrl, CLAVES_FILTRO, leerFiltro, pestanaVisibleDe, pestanasVisibles, PROPUESTA_IA_VISIBLE, puedeEditar, type FiltroVista, type Pestana } from "./vista";
+import { HistorialPanel } from "./historial-panel";
+import { aplicarCambiosUrl, CLAVES_FILTRO, leerFiltro, leerLoteUrl, pestanaVisibleDe, pestanasVisibles, PROPUESTA_IA_VISIBLE, puedeEditar, type FiltroVista, type Pestana } from "./vista";
 
 const SIN_INDICE: IndiceLineaApi[] = [];
 const ID = /^[0-9A-Za-z-]{1,64}$/;
 const idONulo = (v: string | null) => (v !== null && ID.test(v) ? v : null);
 
-type Dialogo = { tipo: "nueva"; copiarDe?: string } | { tipo: "parametros" } | { tipo: "cerrar" } | { tipo: "archivar" } | { tipo: "avanzar_corte" } | { tipo: "foto" } | { tipo: "abrir_anio" } | null;
+type Dialogo = { tipo: "nueva"; copiarDe?: string } | { tipo: "parametros" } | { tipo: "cerrar" } | { tipo: "archivar" } | { tipo: "avanzar_corte" } | { tipo: "foto" } | { tipo: "abrir_anio" } | { tipo: "historial" } | null;
 
 /**
  * La proyección que se abre sola ANTES del paso a la proyección viva (modo de transición): la que está en trabajo (la más reciente) o, si no hay,
@@ -73,6 +74,9 @@ function proyeccionPorDefecto(lista: readonly ProyeccionApi[]): ProyeccionApi | 
  * «Archivar» ni «Eliminar». `?foto=<id>` abre una foto en solo lectura (y `?proyeccion=<id>`, una del archivo anterior), con «Volver a la viva».
  * Antes del paso (`viva = null`) la pantalla es la de siempre, con «Cerrar» y «Archivar» (decisión de construcción: 410 solo con viva; la API los
  * rechaza con `410 retirada` solo cuando ya hay viva).
+ *
+ * 07k E2a: «Historial» en la cabecera de la viva (y en la banda de una foto) abre el panel de eventos de solo lectura; `?lote=<id>` (con
+ * `pestana=aprobacion`) abre ese lote en «Ver lote» de Aprobación, que es a donde lleva «Ir a su deshacer» (decisión 439).
  */
 export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {}) {
   const params = useSearchParams();
@@ -94,6 +98,8 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
   // 07f: el conjunto abierto en «Ver por tienda» de Crecimientos (`<genero_id>.<mundo_id>` o `resto`); se borra al cambiar de pestaña o de proyección.
   const porTiendaUrl = params.get("por_tienda");
   const porTienda = clavePorTiendaValida(porTiendaUrl) ? porTiendaUrl : null;
+  // 07k E2a (decisión 439): el lote que «Ir a su deshacer» del Historial abre en «Ver lote» de Aprobación (`?lote=`; un id que no exista se ignora).
+  const loteUrl = leerLoteUrl(params);
 
   const estado = useLectura<RespuestaProyeccionConVivaApi>("/api/proyeccion");
   const lista = useMemo(() => estado.datos?.proyecciones ?? [], [estado.datos]);
@@ -179,7 +185,7 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
   }
 
   function cambiarPestana(p: Pestana) {
-    cambiarUrl({ pestana: p, fila: null, tienda: null, por_tienda: null });
+    cambiarUrl({ pestana: p, fila: null, tienda: null, por_tienda: null, lote: null });
   }
 
   const cambiarFiltro = useCallback(
@@ -387,10 +393,11 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
           hoy={hoy}
           onAvanzarCorte={() => setDialogo({ tipo: "avanzar_corte" })}
           onGuardarFoto={() => setDialogo({ tipo: "foto" })}
+          onHistorial={() => setDialogo({ tipo: "historial" })}
           onDestinoChip={irADestinoChip}
         />
       )}
-      {proyeccion && (conVivaDeFondo || (fotoUrl !== null && proyeccion.foto_motivo)) && <BandaSoloLectura proyeccion={proyeccion} onVolver={volverALaViva} />}
+      {proyeccion && (conVivaDeFondo || (fotoUrl !== null && proyeccion.foto_motivo)) && <BandaSoloLectura proyeccion={proyeccion} onVolver={volverALaViva} onHistorial={proyeccion.foto_motivo ? () => setDialogo({ tipo: "historial" }) : undefined} />}
       {proyeccion && (
         <CabeceraProyeccion
           proyeccion={proyeccion}
@@ -467,6 +474,8 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
             indice={indice}
             agrupacionesMarca={optsMarca}
             parametros={parametrosAprobacion}
+            loteUrl={loteUrl}
+            onCerrarLote={() => cambiarUrl({ lote: null }, "replace")}
             bloqueada={!editable}
             onFiltro={cambiarFiltro}
             onParametros={cambiarParametrosAprobacion}
@@ -601,6 +610,17 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
             cambiarUrl({ proyeccion: null, foto: null, fila: null, tienda: null, gm_ia: null, por_tienda: null, accion: null }, "replace");
             await recargarTodo();
           }}
+        />
+      )}
+      {/* 07k E2a (§12.5.2): el Historial de lo que se mira (la viva o una foto), de solo lectura. */}
+      {dialogo?.tipo === "historial" && proyeccion && (enLaViva || proyeccion.foto_motivo) && (
+        <HistorialPanel
+          proyeccionId={proyeccion.id}
+          nombre={proyeccion.nombre}
+          esFoto={Boolean(proyeccion.foto_motivo)}
+          contexto={{ foto: enLaViva ? null : proyeccion.id, proyeccion: null }}
+          hoy={hoy}
+          onCerrar={() => setDialogo(null)}
         />
       )}
       {dialogoConfirmar}

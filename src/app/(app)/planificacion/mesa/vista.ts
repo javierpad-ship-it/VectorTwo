@@ -68,12 +68,17 @@ export type FiltrosMesa = {
   gml: string | null;
   /** E1c (§4.4): `lamina-propia` abre directamente el diálogo «Darle lámina propia» del GML de `gml`. */
   accion: AccionUrlMesa | null;
+  /**
+   * 07k E2a (decisión 439): `escritura=<lote_id>` abre el historial de escrituras con esa escritura resaltada (es a donde lleva «Ir a su deshacer» del
+   * Historial de Proyección). Solo un uuid; un id que no esté en el historial se ignora en silencio.
+   */
+  escritura: string | null;
 };
 
 export const ACCIONES_URL = ["lamina-propia"] as const;
 export type AccionUrlMesa = (typeof ACCIONES_URL)[number];
 
-export const FILTROS_DEFECTO: FiltrosMesa = { anio: null, grupo: "hombre", estado: "todas", mundo: null, q: "", lamina: null, proyeccion: null, pestana: "mesa", gml: null, accion: null };
+export const FILTROS_DEFECTO: FiltrosMesa = { anio: null, grupo: "hombre", estado: "todas", mundo: null, q: "", lamina: null, proyeccion: null, pestana: "mesa", gml: null, accion: null, escritura: null };
 
 const esUno = <T extends string>(lista: readonly T[], v: string | null): v is T => v !== null && (lista as readonly string[]).includes(v);
 
@@ -92,6 +97,7 @@ export function leerFiltrosUrl(params: { get: (k: string) => string | null }): F
   const proyeccion = params.get("proyeccion");
   const gml = params.get("gml");
   const accion = params.get("accion");
+  const escritura = params.get("escritura");
   const gmlValido = lamina !== null && gml !== null && UUID.test(gml) ? gml : null;
   return {
     anio: anioDe(params.get("anio")),
@@ -104,6 +110,7 @@ export function leerFiltrosUrl(params: { get: (k: string) => string | null }): F
     pestana: esUno(PESTANAS, pestana) ? pestana : "mesa",
     gml: gmlValido,
     accion: gmlValido !== null && esUno(ACCIONES_URL, accion) ? accion : null,
+    escritura: escritura !== null && UUID.test(escritura) ? escritura : null,
   };
 }
 
@@ -122,6 +129,7 @@ export function consultaPagina(f: FiltrosMesa): string {
     q.set("gml", f.gml);
     if (f.accion) q.set("accion", f.accion);
   }
+  if (f.escritura) q.set("escritura", f.escritura);
   return q.toString();
 }
 

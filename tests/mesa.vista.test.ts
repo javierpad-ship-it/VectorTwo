@@ -88,7 +88,7 @@ describe("filtros en la URL (§4.1)", () => {
   it("ida y vuelta con todos los parámetros, en orden fijo", () => {
     const q = `anio=2025&grupo=mujer&estado=pendientes&mundo=${ID.MUNDO_URB}&q=polo&lamina=m-urbano-polos&proyeccion=${ID.PROY}&pestana=corridas`;
     const f = leerFiltrosUrl(new URLSearchParams(q));
-    expect(f).toEqual({ anio: 2025, grupo: "mujer", estado: "pendientes", mundo: ID.MUNDO_URB, q: "polo", lamina: "m-urbano-polos", proyeccion: ID.PROY, pestana: "corridas", gml: null, accion: null });
+    expect(f).toEqual({ anio: 2025, grupo: "mujer", estado: "pendientes", mundo: ID.MUNDO_URB, q: "polo", lamina: "m-urbano-polos", proyeccion: ID.PROY, pestana: "corridas", gml: null, accion: null, escritura: null });
     expect(consultaPagina(f)).toBe(q);
   });
   it("valores inválidos vuelven al defecto (grupo, estado, lámina que no es slug, proyección que no es uuid, año fuera de rango)", () => {
