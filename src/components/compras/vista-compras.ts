@@ -18,6 +18,7 @@ import { embarquesDeCompra } from "./vista-agrupadores-compras";
 import { escribirFiltrosCompartidos, esUuid, hayFiltrosAparteDelAlcance, leerFiltrosCompartidos, quitarFiltros, type Alcance } from "./filtros-compartidos";
 import { consultaContextoHueco, leerContextoHueco, type ContextoHueco } from "./vista-hueco-compra";
 import { conteosGrupoEtapa, enGrupoEtapa, etapaDeCompraApi, GRUPOS_ETAPA, grupoDeEstadoViejo, normalizarEtapas, ORDEN_ROTULO, rotuloCompra, type GrupoEtapa } from "./vista-etapas";
+import { opcionesOrden as opcionesOrdenKit, textoSentidoOrden, type OpcionOrden } from "@/components/ui/orden-tarjetas-vista";
 
 /**
  * Lógica de la pantalla Compras (`/compras/registro`, ficha 08 §4.4 y §4.7): parámetros de la URL, filtros, textos y valores por defecto
@@ -297,21 +298,18 @@ export function siguienteOrdenCompras(actual: OrdenCompras | null, clave: ClaveO
 }
 
 /** Una opción del selector «Ordenar por» de las tarjetas del Registro en el celular (UX 5 §3.9). */
-export type OpcionOrdenCompras = { clave: ClaveOrdenCompras; titulo: string };
+export type OpcionOrdenCompras = OpcionOrden<ClaveOrdenCompras>;
 
 /**
  * UX 5 (§3.9): las opciones de «Ordenar por» en el celular, sacadas de **las mismas definiciones de columna** que pinta la tabla (ya filtradas
  * por «Más columnas»): las ordenables, en el orden de la tabla. Solo las que son clave de orden válida, así el selector y los encabezados no
- * se pueden desalinear.
+ * se pueden desalinear. El puro vive en el kit (UX 6 §3.4.0); aquí se fija a las claves del Registro.
  */
-export function opcionesOrden(columnas: readonly { clave: string; titulo: string; ordenable?: boolean }[]): OpcionOrdenCompras[] {
-  return columnas
-    .filter((c) => c.ordenable && (CLAVES_ORDEN_COMPRAS as readonly string[]).includes(c.clave))
-    .map((c) => ({ clave: c.clave as ClaveOrdenCompras, titulo: c.titulo }));
-}
+export const opcionesOrden = (columnas: readonly { clave: string; titulo: string; ordenable?: boolean }[]): OpcionOrdenCompras[] =>
+  opcionesOrdenKit(columnas, CLAVES_ORDEN_COMPRAS);
 
-/** Texto del botón que invierte el orden en el celular: el sentido vigente («▲ Ascendente» / «▼ Descendente»); sin orden, «▲ Ascendente». */
-export const textoSentidoOrden = (orden: OrdenCompras | null): string => (orden?.dir === "desc" ? "▼ Descendente" : "▲ Ascendente");
+/** Texto del botón que invierte el orden en el celular (reexportado del kit, UX 6 §3.4.0). */
+export { textoSentidoOrden };
 
 /** ¿Se muestran las columnas ocultas? Sí si se pidieron o si la lista está ordenada por una de ellas (para que se vea por qué ese orden). */
 export const mostrarMasColumnas = (p: Pick<ParametrosCompras, "masColumnas" | "orden">): boolean =>

@@ -154,8 +154,11 @@ describe("R-10 · orden en el celular", () => {
 
   it("el selector y el botón llaman al mismo `onOrdenar` que los encabezados (estática)", () => {
     const f = fuente("src/components/compras/lista-compras.tsx");
-    expect(f).toContain("onChange={(e) => onOrdenar(e.target.value as ClaveOrdenCompras)}");
-    expect(f).toMatch(/if \(claveVigente !== ""\) onOrdenar\(claveVigente\);/);
+    // UX 6 §3.4.0: el selector y el botón viven en el kit (`OrdenTarjetas`), que recibe el mismo `onOrdenar`.
+    expect(f).toContain("<OrdenTarjetas opciones={opcionesOrden(columnas)} orden={orden ?? null} onOrdenar={onOrdenar} />");
+    const kit = fuente("src/components/ui/orden-tarjetas.tsx");
+    expect(kit).toContain("onChange={(e) => onOrdenar(e.target.value as C)}");
+    expect(kit).toMatch(/if \(claveVigente !== ""\) onOrdenar\(claveVigente\);/);
     // El estado de la compra es un solo componente para la columna y la tarjeta.
     expect(cuenta(f, "<EstadoCompra compra={c} hoy={hoy} />")).toBe(2);
   });

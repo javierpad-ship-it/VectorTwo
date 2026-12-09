@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { EsqueletoTabla, EsqueletoTarjetas } from "@/components/ui/esqueleto";
-import { Field, Select } from "@/components/ui/form";
+import { OrdenTarjetas } from "@/components/ui/orden-tarjetas";
 import { plural } from "@/lib/formato";
 import { ETIQUETA_ORIGEN_COMPRA, type CompraApi } from "@/lib/compras/tipos-api";
 import { fechaHora, unidades } from "./formato";
@@ -23,7 +22,6 @@ import {
   textoCosto,
   textoCostoTotales,
   textoEntregas,
-  textoSentidoOrden,
   textoTotalCompras,
   textoTotalesTarjetas,
   unidadesPorConfirmar,
@@ -372,8 +370,6 @@ export function ListaCompras({
   if (compras.length === 0) {
     return <div className="rounded-lg border border-borde px-3 py-6 text-center text-sm text-tinta-suave">{vacio}</div>;
   }
-  const opciones = opcionesOrden(columnas);
-  const claveVigente = orden && opciones.some((o) => o.clave === orden.clave) ? orden.clave : "";
   return (
     <>
       {/* Desde 768 px, la tabla; debajo, las tarjetas (UX 5 §3.9). Las dos van en el HTML y una se oculta con CSS: sin desajuste al hidratar. */}
@@ -390,34 +386,7 @@ export function ListaCompras({
         />
       </div>
       <div className="space-y-2 md:hidden">
-        {onOrdenar && (
-          <div className="flex items-end gap-2">
-            <Field label="Ordenar por" className="min-w-0 flex-1">
-              <Select value={claveVigente} onChange={(e) => onOrdenar(e.target.value as ClaveOrdenCompras)}>
-                <option value="" disabled>
-                  Orden de la lista
-                </option>
-                {opciones.map((o) => (
-                  <option key={o.clave} value={o.clave}>
-                    {o.titulo}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Button
-              variante="secundario"
-              className="shrink-0"
-              aria-label={`${textoSentidoOrden(claveVigente === "" ? null : orden).slice(2)}: invertir el orden`}
-              title={claveVigente === "" ? "Elige primero por qué ordenar" : undefined}
-              disabled={claveVigente === ""}
-              onClick={() => {
-                if (claveVigente !== "") onOrdenar(claveVigente);
-              }}
-            >
-              {textoSentidoOrden(claveVigente === "" ? null : orden)}
-            </Button>
-          </div>
-        )}
+        {onOrdenar && <OrdenTarjetas opciones={opcionesOrden(columnas)} orden={orden ?? null} onOrdenar={onOrdenar} />}
         {totales && (
           <p className="text-xs font-medium text-tinta">
             {textoTotalesTarjetas(totales)}
