@@ -1,5 +1,7 @@
 # 07k · Una sola proyección viva (proyección continua)
 
+> **Estado de E2 (2026-12-09): plan de construcción listo, sin construir.** Revisado contra el código de `main` `4d6d7f2` (`0.30.0 · UX 3`), con E1 y E3 publicadas: ver **§12 «Plan de construcción de E2»**, que manda sobre §3 a §5 donde no coincidan. Una migración, marcador `07K2`, la siguiente libre al cerrar (hoy la `0057`), solo con la función atómica `deshacer_evento_proyeccion`; versión prevista `0.31.0 · M7 r`; decisiones provisionales 425 a 436; preguntas nuevas P7 a P13 (§11) con sus defaults; hito en la sección **AK** del checklist. Hallazgo que cambia R17: una decisión de tienda pisa el `evento_id` de todas las filas de la tienda, así que deshacer decide por estado y no por `evento_id` (§12.1, decisión 425).
+>
 > **Estado de E3 (2026-12-08): construida, `0.29.0 · M7 q`**, antes de la fecha límite (publicarla antes de que se publique enero de 2027). Migración `0056` (marcador `07K3`, solo las funciones `registrar_herencia_anio` y `pasar_viva`) validada en local y enmendada en el lugar con el orden de candados de QA; **aplicada en Vector2 el 2026-12-09** (en dos partes, cada una una función; md5 de las dos funciones idéntico al de la base local, permisos solo para `service_role`, huella de las proyecciones sin cambios), antes de publicar el código. Ruta nueva `POST /api/proyeccion/cambio-de-anio` (vista previa y confirmación), `cambio_de_anio` en `GET /api/proyeccion`, barra «Año nuevo» en Proyección e Inicio y modal «Abrir *Y+1*–*Y+2*» en dos pasos. QA apta (un importante y cinco menores, corregidos en `7b2ea3b`) y seguridad apta (cuatro bajos: B2 corregido, B4 confirmado, B1 y B3 aceptados). Hoy (diciembre de 2026) no se ofrece nada: aparece cuando se publique enero de 2027. Decisiones 392 a 403 en `docs/DECISIONES.md`. Hito: sección **AI** de `docs/pruebas/cowork-checklist.md`. Los desvíos están en §2.11 y resumidos en «Cambios respecto a la especificación (E3)», más abajo. Queda E2.
 >
 > **Estado (2026-12-08): E1 construida, `0.27.0 · M7 p`.** Migración `0055` validada en local (humo-0055) y enmendada con las correcciones de QA y seguridad; **aplicada en Vector2 el 2026-12-08**. QA apta (el hallazgo importante de `calculo_incompleto` quedó corregido en `c3cfcbe`) y seguridad apta sin hallazgos críticos, altos ni medios. **El paso a la viva se hizo el 2026-12-08** con el «sí» de Javier (`pasar_a_proyeccion_viva`, referencia 2026-11-01): la viva es «Proyección 2026–2027» y la cerrada quedó como foto «Cerrada del 7-nov (hasta sep-26)»; los conteos de filas y registros no cambiaron. Se puede deshacer como dueño con `revertir_paso_a_viva`. Decisiones 334 a 348 (§10.1) y 373 a 379 (construcción) registradas en `docs/DECISIONES.md`. Hito: sección AH de `docs/pruebas/cowork-checklist.md`, en dos partes (antes y después del paso). Siguen E2 y E3. Los desvíos de la construcción están marcados en el texto («Construido») y resumidos en «Cambios respecto a la especificación (E1)», más abajo.
@@ -526,7 +528,7 @@ Lo que bloqueaba el cierre pasa a **salud** (§3.2) y no frena a Compras. (R15, 
 
 ### 5.5 Historial y deshacer (E2; las tablas capturan desde E1)
 
-- **R17.** **Deshacibles:** `decision`, `ia` y `decision_tienda` y su propio `deshacer` (rehacer).
+- **R17.** **Deshacibles:** `decision`, `ia` y `decision_tienda` y su propio `deshacer` (rehacer). **Ajustada en §12.4 (2026-12-09):** la condición «no cambió después» es de estado, no `evento_id = X` (decisión 425), y se aplica por unidades en una función SQL atómica (decisiones 426 y 427).
   - Para `decision` e `ia`: por cada cambio del evento, `update … set (antes) where id = $registro and evento_id = $evento and activo and coalesce(antes.decidido, propuesto) >= vendido`. **La condición va en el `WHERE`**: lo que no cumple queda como no restaurable, con su motivo (`cambiado_despues`, `inactivo`, `bajo_vendido`). Los `meses` se rehacen con `aplicarDecision`, y B2 cuando corresponde.
   - Para `decision_tienda`: se restaura **solo el total de la tienda** (con la misma condición sobre `proyeccion_tiendas.evento_id`) y sus filas se reescalan como en un `PUT` de tienda. Las escaladas nunca se restauran una por una.
 - **R18.** El deshacer es un evento (`deshace_evento_id`) y se deshace una sola vez. Deshacerlo es rehacer.
@@ -601,7 +603,7 @@ Caso sintético `tests/viva.fixture.ts` (cifras inventadas): viva 2026–2027 co
 - [x] M14: aprobar crea foto y aprobación en una transacción; con la huella cambiada no queda ninguna de las dos; aprobar dos veces sin cambios reutiliza la foto.
 - [x] Mesa, 07i, M14 e Inicio eligen la viva aunque exista una en preparación (R13). M16 no está construida: lo prueba su ficha.
 
-**QA de E2:** R17 a R20, también el deshacer de una decisión de tienda (restaura el total y reescala) y los no restaurables por motivo. Comparar suma lo guardado.
+**QA de E2:** R17 a R20, también el deshacer de una decisión de tienda (restaura el total y reescala) y los no restaurables por motivo. Comparar suma lo guardado. **Forma construible (2026-12-09):** R17 a R20 reescritas y R23 a R33 en §12.6; humo `humo-0057` e integración con dos conexiones (§12.2.2).
 
 **QA de E3** (apta el 2026-12-08; un hallazgo importante y cinco menores, corregidos en `7b2ea3b`): herencia por clave, `PV005` con una decisión entre herencia y pase, referencia de la nueva tomada en el pase, I4 desde la `cierre_anio`, fallo inyectado sin efecto. Además: el lote cruzado con el pase sin interbloqueo (integración con dos conexiones), un solo reintento, reutilización de la vista previa y la en preparación de solo lectura.
 
@@ -655,7 +657,7 @@ Caso sintético `tests/viva.fixture.ts` (cifras inventadas): viva 2026–2027 co
 | Entrega | Contenido |
 |---|---|
 | **E1 · La viva** | `07K1` completa (también las tablas y triggers del historial, que capturan desde el primer día); el resolutor y todos los lectores; fotos mensual, manual y de aprobación (con reutilización); la salud (cinco chips; barata en el Flujo); avanzar el corte; la Mesa, 07i y M14 con su destino o referencia; sellos del Flujo; retiro de cerrar, archivar y crear; `VERSION_METODO_FLUJO` 6; el paso y su vuelta |
-| **E2 · Historial y comparar** | Pantallas y rutas de Historial, Deshacer y Rehacer, Comparar y Excel, chip «Cambió» en Por línea, «Plan vivo» en 07i |
+| **E2 · Historial y comparar** | Pantallas y rutas de Historial, Deshacer y Rehacer, Comparar y Excel, chip «Cambió» en Por línea, «Plan vivo» en 07i. **Plan de construcción en §12** (2026-12-09): migración `07K2` con `deshacer_evento_proyeccion`, tareas T0 a T7 (§12.7), `0.31.0 · M7 r` |
 | **E3 · Cambio de año** | Herencia, `pasar_viva`, modal y barras. **Publicada antes de que se publique enero de 2027**; puede ir antes que E2. **Construida como `0.29.0 · M7 q` (2026-12-08)**, antes que E2; migración `0056` aplicada en Vector2 el 2026-12-09; commits `5808cb6` (T1), `4144dca` (T2), `811adcc` (T2') y `7b2ea3b` (QA y seguridad) |
 
 | Tanda | Agente | Qué |
@@ -713,3 +715,467 @@ Caso sintético `tests/viva.fixture.ts` (cifras inventadas): viva 2026–2027 co
 4. **P4 · Año nuevo: ¿un clic con enero publicado, heredando lo decidido de 2027?** Default: **sí**.
 5. **P5 · ¿Las filas sin decidir alimentan Compras con su propuesta, marcadas «Sin decidir»?** Default: **sí**.
 6. **P6 · ¿El paso deja la «(seguimiento sep)» como viva, tal como la viste en el reporte, y la cerrada del 7-nov como foto?** Default: **sí**; avanzar a nov-26 lo haces tú con el botón.
+
+**Preguntas de E2** (2026-12-09; P1 a P6 no tocan E2 y siguen con sus defaults). Se construye con el default mientras no contestes. **[cambia el diseño]** = si la respuesta no es el default, hay que rehacer parte de §12 antes de construir.
+
+7. **P7 · Al deshacer, ¿la cifra que vuelve conserva la firma de quien la había decidido?** Default: **sí** (quien deshizo queda en el historial; la fecha es la del deshacer). Si prefieres que firme quien deshace, es un cambio de una línea.
+8. **P8 · ¿Se puede deshacer una decisión vieja, de hace semanas, si nadie tocó después esas filas?** Default: **sí, sin límite de tiempo**; si alguien las tocó, se dice quién y cuándo y no se restauran.
+9. **P9 · ¿Comparar deja cruzar años, por ejemplo «Cierre 2026–2027» contra la viva 2027–2028, en el año que comparten (2027)?** Default: **sí**, solo en el año común.
+10. **P10 · «Plan vivo» en Seguimiento, ¿el plan del año entero o solo el de los meses de la ventana?** Default: **el año entero**, al lado de «Plan anual» (cambia una suma, no el diseño).
+11. **P11 · ¿Hace falta deshacer también un cambio de rampa de una tienda?** Default: **no**; se corrige a mano en Tiendas. **[cambia el diseño]**: exigiría guardar la rampa en el historial (cambio del trigger de la `0055`).
+12. **P12 · ¿Deshacer un lote (aprobación en bloque, cola larga, mesa) directamente desde el Historial?** Default: **no**: el Historial lleva a su propio deshacer (decisiones 207 a 210). **[cambia el diseño]**: unificar los tres deshaceres de lote con el de E2.
+13. **P13 · ¿Un enlace «Ver qué cambió desde lo aprobado» en Aprobación de dirección, que abra Comparar?** Default: **sí** (solo el enlace; M14 no cambia).
+
+---
+
+## 12. Plan de construcción de E2 (2026-12-09, contra el árbol de `main` 4d6d7f2, `0.30.0 · UX 3`)
+
+> Escrito por el `arquitecto` antes de construir, leyendo el código de E1 y E3 tal como está publicado (no lo que se suponía en §3 a §5). Donde este plan y las secciones anteriores no coinciden, **manda este plan**; las decisiones nuevas son la **425 a la 436** (§12.10, provisionales hasta construir). Versión prevista: **`0.31.0 · M7 r`** (§12.9). Migración: **sí, una, marcador `07K2`**, la siguiente libre al cerrar (hoy, la **`0057`**; §12.2). Hito: sección **AK** de `docs/pruebas/cowork-checklist.md` (la escribe `documentador` en T7; aquí solo se referencia).
+
+### 12.1 Qué cambió desde que se especificó E2
+
+| # | Qué hay hoy en el código | Consecuencia para E2 |
+|---|---|---|
+| 1 | **E3 está construida y publicada** (`0.29.0 · M7 q`, `0056`). Puede convivir una proyección **en preparación** del año siguiente (en trabajo, sin `es_viva`), de solo lectura para las 17 rutas de escritura (`rechazoEnPreparacion`, decisión 402). Tras el pase, la viva saliente es la foto `cierre_anio` **con todos sus eventos y cambios** (los eventos cuelgan de la proyección, que conserva su id) | Deshacer solo actúa sobre eventos **de la viva de ahora** (`409 no_es_viva` para los de una foto, de la `cierre_anio` o de la en preparación). El historial de una foto se puede **leer** (`GET …/[id]/eventos` acepta cualquier proyección), nunca deshacer. Comparar rechaza la en preparación (`409 en_preparacion`) |
+| 2 | Eventos que ya existen y que la ficha no listaba como tales: `cambio_de_anio` con `resumen.accion = 'heredar'` (herencias de E3, en la nueva), `paso_a_viva`, y **`deshacer` con `lote_id` y sin `deshace_evento_id`**: así registran hoy su vuelta atrás los lotes de 07g (`revertir`), la cola larga (`revertir_cola_larga`) y la Mesa (`revertir_mesa`) | El historial muestra los `deshacer` de lote como «Deshacer de lote» con **Ir a su deshacer**; no son rehacibles desde aquí (R19). Solo un `deshacer` con `deshace_evento_id` (los que nacen en E2) es un «Rehacer» posible |
+| 3 | `TipoEvento` de `src/lib/proyeccion/viva.ts` tiene 11 tipos; la base admite 14 (`foto`, `cambio_de_anio` y `paso_a_viva` los inserta SQL). Las etiquetas de los tipos están **dentro del componente** `cabecera-viva.tsx` (`TIPO_EVENTO`) | `EventoApi.tipo` usa los 14. Las etiquetas pasan a una sola tabla pura en `viva-vista.ts`, que usan la cabecera, el panel de Historial y el detalle de fila |
+| 4 | **Hallazgo (decisión 425):** `propagarTienda` (`servicio-edicion.ts`) reescribe con `payloadAnioDecision(…, actor.evento_id)` **todas** las filas de la tienda en los años que toca (también las escaladas y las fijadas que no cambiaron). El trigger `historial_cambios` no se dispara (su `when` no mira `evento_id`) y la guardia no anula el `evento_id` (la decisión no cambió). Resultado: **una decisión de tienda pisa el `evento_id` de todas las demás filas de esa tienda** | La condición `evento_id = X` de R17 **no sirve** para saber si un registro «no cambió después»: marcaría como `cambiado_despues` filas que nadie tocó. Se reemplaza por una condición de **estado** (§12.4.3). No se toca `propagarTienda` en E2 (cambiarlo movería el `evento_id` de todos los caminos de tienda y su prueba R8) |
+| 5 | `aplicarDecision` con `origen = 'propuesta'` toma la propuesta **de hoy** (`registro.propuesto`), no un número dado | Restaurar una «propuesta aceptada» no puede ir por `aplicarDecision` tal cual: el planificador pide los meses con la cifra exacta de `antes` (§12.4.4) |
+| 6 | `cabecera-viva.tsx` ya muestra el último evento, los cambios desde la foto y «Guardar foto» / «Fotos». `fotos-panel.tsx` dice «Comparar es de E2». La pantalla de fotos (`/planificacion/proyeccion/fotos`) hereda el permiso del menú por prefijo (comentario de `src/lib/nav.ts`) | «Historial» y «Ver cambios» se suman a la cabecera; Comparar es la subruta `/planificacion/proyeccion/fotos/comparar`, que también hereda el permiso: **sin cambios en el menú** |
+| 7 | **UX 3** (`0.30.0`): menú en bloques plegables con subtítulos en Planificación; «Quitar filtros» como único texto; el panel de Seguimiento ya usa la barra común de su tanda. **UX 4** (`0.28.2`): no queda ningún `confirm()`; las confirmaciones van por `useConfirmar` / `dialogo-confirmar.tsx` (la prueba R-14 de UX 3 lo vigila). **UX 1**: objetivos táctiles de 44 px, mensajes de red con «Reintentar», «Mostrar más» | El Deshacer abre un `Modal` del kit con la vista previa (no un `confirm()`); la lista de eventos pagina con «Mostrar más»; los errores de red, con «Reintentar» |
+| 8 | Seguimiento (07i) ya compara contra la foto de `(año, k')` o la viva (`ReferenciaSeguimientoApi.es_viva`, `foto_motivo`); su tabla define columnas con `{ clave, titulo, render }` en `tabla-nodos.tsx` | «Plan vivo» es una columna más de esa lista y dos campos aditivos por nodo (§12.3.6) |
+| 9 | M14 ya compara por defecto con la foto de la última aprobación (`idComparadaDe`, `foto_id`) | E2 solo agrega el enlace **Ver qué cambió desde lo aprobado** a Comparar (§12.6.7). Ninguna regla de M14 cambia |
+| 10 | E3 dejó el patrón de los cruces raros (`409 operacion_cruzada` tras 40P01/55P03) y el orden de candados **fila de `proyecciones` → hijas** de la `0056` | La función de deshacer sigue ese orden; antes de llamarla, el servidor asegura la foto de referencia (§12.4.6) |
+| 11 | PLAN §5: la `0055` y la `0056` aplicadas; la siguiente libre es la `0057`; la letra `· M7 o` sigue reservada para E3a de 07j; `· M7 p` y `· M7 q` son de E1 y E3 | Versión `0.31.0 · M7 r`; migración `0057` si nada cierra antes (§12.9) |
+
+**Las preguntas abiertas de §11 (P1 a P6) no tocan E2**: son de E1 y E3 y siguen con sus defaults. Las de E2 son nuevas, de la P7 a la P13 (§11), cada una con su default, con el que se construye mientras Javier no conteste; las marcadas **[cambia el diseño]** obligan a rehacer parte de este plan si la respuesta no es el default.
+
+### 12.2 Migración `07K2` (la siguiente libre al cerrar; hoy, la `0057_deshacer_evento.sql`)
+
+**Hace falta una, y solo para una función.** Las lecturas de E2 (eventos, historial de fila, comparar, plan vivo, chip «Cambió») se resuelven en TypeScript con los índices que ya creó la `0055` (§12.2.3). Lo que no se puede hacer bien sin SQL es el **deshacer**, por tres razones:
+
+1. **El evento y la escritura tienen que ser una sola transacción.** `proyeccion_eventos_deshace_uniq` (único parcial sobre `deshace_evento_id`, de la `0055`) es lo que garantiza R18 («se deshace una sola vez»). Con el patrón de hoy (TypeScript inserta el evento y después escribe, `registrarEvento`), si la escritura fallara después del `insert`, quedaría un `deshacer` sin cambios que **bloquearía para siempre** el deshacer de ese evento (el índice no deja insertar otro y la tabla es inmutable). Para los otros tipos un evento huérfano es inofensivo; para este no.
+2. **La condición tiene que comprobarse bajo candado.** Restaurar solo si el registro sigue como lo dejó el evento (§12.4.3) exige leer y escribir con el registro bloqueado, en el orden de los demás escritores.
+3. **Todo o nada.** Una unidad de tienda escribe el total, varias filas y la base del año siguiente: a medias rompería `Σ fijadas ≤ D` y `Σ meses = vigente` (R12).
+
+#### 12.2.1 `deshacer_evento_proyeccion(p jsonb) returns jsonb` (nueva)
+
+Patrón de `aplicar_decision_mesa` (0046/0053/0055): el servidor calcula con el motor de TypeScript **qué** escribir y la función lo aplica de una vez, con las comprobaciones bajo candado.
+
+**Entrada** (la arma solo el servidor; nunca viene del navegador):
+
+```
+p = {
+  evento: { id uuid (lo genera el servidor; idempotencia), proyeccion_id, deshace_evento_id, resumen jsonb (≤ 12 KB), nota?, perfil_id, usuario_nombre (1-200), rol },
+  registros: [ { id (proyeccion_fila_anios.id), restaura: boolean,
+                 esperado: { decidido, origen, nota, crecimiento_pct }   -- si restaura: el `despues` de su cambio en el evento
+                         | { updated_at },                               -- si no restaura (derivado): el que se leyó al planificar
+                 set: { …columnas de la lista fija… } } ],
+  tiendas:   [ { id (proyeccion_tiendas.id), restaura: boolean, esperado: (igual), set: { … } } ]
+}
+```
+
+**Lista fija de columnas** de `set` (la de 07g/la mesa, sin `activo`, `fila_id`, `anio`, `bloque` ni ids): en registros, `vendido`, `propuesto`, `meses`, `origen_meses`, `curva_origen_usada`, `base_siguiente`, `base_normalizada`, `avisos`, `explicacion`, `metodo`, `crecimiento_pct`, `decidido`, `origen`, `propuesta_al_decidir`, `nota`, `decidido_at`, `decidido_por_id`, `decidido_por_nombre`, `decision_ia_fila_id`, `decision_lote_id`; en tiendas, `vendido`, `propuesto`, `decidido`, `origen`, `propuesta_al_decidir`, `nota`, `decidido_at`, `decidido_por_id`, `decidido_por_nombre`. Una clave fuera de la lista → `DE001`.
+
+**Pasos, en este orden:**
+
+1. Valida la forma (`DE001 payload_invalido`): ids `uuid`, `restaura` booleano, `esperado` de la forma que toca, a lo sumo 2 000 registros y 200 tiendas, sin ids repetidos, al menos un `restaura = true`.
+2. **Candado de la fila:** `select … from proyecciones where id = p.evento.proyeccion_id for no key update`. Es el primer candado, como en la `0055` y la `0056`.
+3. **Idempotencia:** si ya existe un evento con `p.evento.id`: si es de esta proyección, tipo `deshacer` y el mismo `deshace_evento_id`, devuelve `{ repetida: true, … }` sin escribir; si no, `DE001`.
+4. Estado, ya con el candado: la proyección es la viva (`es_viva`, `en_trabajo`, sin `foto_motivo`), si no `DE002 no_es_viva`; sin cálculo vivo (`calculando_desde` dentro de la misma ventana de 15 minutos que usan la guardia y `limiteCalculoVivo`) ni `calculo_incompleto`, si no `DE003 calculo_en_curso`.
+5. El evento a deshacer (`deshace_evento_id`): existe, es de esta proyección y es deshacible por su tipo (`decision`, `ia`, `decision_tienda`, o `deshacer` **con** `deshace_evento_id`; un `decision_tienda` con `resumen.rampa = true` no lo es), si no `DE004 no_deshacible`. Si ya hay un evento que lo deshace, `DE005 ya_deshecho`.
+6. **Candados de las hijas**, en el orden de `aplicar_decision_mesa` (pasada 1): `proyeccion_fila_anios` `for update` ordenados por `(fila_id, anio)` y después `proyeccion_tiendas` `for update` por `(tienda_id, anio)`. Todas deben ser de esta proyección (registros, por su fila) y estar activas (registro y fila), si no `DE006 datos_cambiaron`.
+7. **Condiciones, en el `WHERE` de la pasada 1** (cualquiera que falle → `DE006 datos_cambiaron`, y nada se escribe):
+   - `restaura = true`: el registro tiene un cambio de **ese** evento (`proyeccion_cambios.evento_id = deshace_evento_id` y el mismo `fila_anio_id` / `proyeccion_tienda_id`); sus `decidido`, `origen`, `nota` y `crecimiento_pct` de hoy son **iguales** (`is not distinct from`) a `esperado`; y **no hay ningún cambio de otro evento** sobre ese registro con `created_at` mayor o igual que el de su cambio en el evento (cierra el caso A → B → A). Si el registro es del año en curso y queda decidido, `decidido ≥ vendido` (si no, también `DE006`: se vendió más mientras tanto).
+   - `restaura = false` (derivados: escaladas que se reescalan, la base de `Y+1` de B2, `vendido`/`propuesto` de la tienda): `updated_at` igual a `esperado.updated_at` (el patrón MD007).
+8. Inserta el evento `deshacer` (`deshace_evento_id`, `resumen`, `nota`, firma). Si el índice único salta (otra transacción lo deshizo en el mismo instante), `DE005 ya_deshecho`.
+9. **Pasada 2:** `update` con la lista fija. Las filas `restaura = true` llevan además `evento_id` = el evento nuevo; las derivadas **no tocan `evento_id`** (la guardia lo anula en una escalada si su decisión cambia, que es lo correcto). `row_count = 1` por sentencia, si no `DE006`.
+10. **Poscondición por registro escrito:** registro activo con `meses` ⇒ `Σ meses = coalesce(decidido, propuesto)` (regla 49 de M7, R12), si no `DE007 meses_descuadrados` (es un error del planificador: `500`).
+11. Devuelve `{ evento_id, repetida: false, registros: n, tiendas: m }`.
+
+Los triggers de la `0055` hacen el resto solos: la guardia toma la foto de referencia si faltara (con el candado de la fila ya tomado: es la misma transacción) y sube la revisión una vez; `historial_cambios` escribe los cambios del deshacer con su `evento_id`, que es lo que permite **rehacer** con la misma función.
+
+**Códigos:** `DE001 payload_invalido` (500), `DE002 no_es_viva` (409), `DE003 calculo_en_curso` (409), `DE004 no_deshacible` (409), `DE005 ya_deshecho` (409), `DE006 datos_cambiaron` (409), `DE007 meses_descuadrados` (500). Patrón de PV001 a PV006 (decisión 394).
+
+**Reglas de la casa, como la `0055` y la `0056`:** `create or replace function`, `language plpgsql`, `volatile`, **`security invoker`**, **`set search_path = ''`**, todo calificado con `public.`, cuerpo sin comentarios `--` (el editor de Supabase los parsea mal dentro de `$$`), `revoke execute … from public, anon, authenticated` y `grant execute … to service_role` (solo `service_role`), `comment on function`. **Idempotente:** solo `create or replace`, `revoke`/`grant`/`comment` repetibles, la poscondición que solo lee y el registro en `migraciones_aplicadas` con `on conflict do nothing`. Sin tablas, columnas, índices, `check`, triggers, `drop`, `delete`, `truncate` ni `update` a nivel de migración.
+
+**Poscondición** (bloque `do $$ … $$` que falla en voz alta, como la sección 12 de la `0055`): la función existe con `security invoker` y `search_path` vacío; `anon` y `authenticated` no la ejecutan y `service_role` sí; las tablas y los triggers de la `0055` siguen como estaban (conteo de triggers `guardia_proyeccion`, `historial_cambios` y `historial_inmutable`).
+
+**Inocua para la `0.30.0`:** solo crea una función que nadie llama. Se aplica **antes** del código, con `apply_migration` (una transacción), como la `0056`.
+
+#### 12.2.2 Validación local (T1)
+
+- `scripts/humo-0057.sql` (dos pasadas detrás de la `0056`, con `validar-migraciones-local.sh`): un caso por código DE001 a DE007; restaurar un registro base y rehacerlo; unidad de tienda (total + fila fijada + escaladas reescaladas); A → B → A rechazado; `repetida`; la revisión sube 1; el cambio del deshacer lleva su `evento_id`; privilegios y `search_path`.
+- `tests/integracion/deshacer.int.test.ts` con **dos conexiones** (patrón de `cambio-de-anio.int.test.ts`): dos deshacer simultáneos del mismo evento (uno gana, el otro `DE005`); deshacer frente a `aplicar_lote_proyeccion` sobre los mismos registros (sin 40P01); deshacer frente a `pasar_viva` (se ordenan por la fila; si gana el pase, `DE002`; si gana el deshacer, el pase da `PV005`); deshacer con `calculando_desde` puesto (`DE003`); una escritura de TypeScript entre el plan y la función (`DE006`, nada escrito, ningún evento).
+
+#### 12.2.3 Índices: ninguno nuevo
+
+| Lectura | Índice que ya existe (0055) |
+|---|---|
+| Eventos de una proyección, por fecha, con cursor | `proyeccion_eventos_proyeccion_created_idx (proyeccion_id, created_at desc)`; se filtra por tipo sobre pocas miles de filas al año |
+| ¿Está deshecho? / ¿quién lo deshizo? | `proyeccion_eventos_deshace_uniq` |
+| Cambios de un evento | `proyeccion_cambios_evento_id_idx` |
+| Historial de un registro / «hay un cambio posterior» | `proyeccion_cambios_fila_anio_id_idx`, `proyeccion_cambios_proyeccion_tienda_id_idx` (pocas filas por registro) |
+| La fila de una clave en una foto | `proyeccion_filas_proyeccion_clave_key (proyeccion_id, clave)` |
+| Lote de un evento y si se revirtió | `proyeccion_eventos_lote_id_idx`; `proyeccion_lotes` por `revierte_lote_id` / `deshace_lote_id` (índices de la 0031 y la 0042) |
+
+Si la medición de T4 diera más de 300 ms en `GET …/eventos` con 5 000 eventos, se agrega `(proyeccion_id, tipo, created_at desc)` en la misma migración antes de aplicarla (no después).
+
+### 12.3 Contratos de API exactos (E2)
+
+Convenciones de §3: `ok` / `error` / `errorConCodigo` / `leerCuerpo` / `idDeRuta` / `leerSegmentos`, `traducirErrorDb`, datos con `supabaseAdmin()`. **Todas con `requirePlanner`** (admin, planner y gerente de compras; el comprador recibe `403`, decisión 113). Tipos nuevos en `src/lib/proyeccion/tipos-viva.ts` (compartidos por servidor y navegador); esquemas zod en `src/lib/proyeccion/esquemas.ts`.
+
+#### 12.3.1 Tipos comunes
+
+```ts
+export type TipoEventoApi =
+  | "decision" | "decision_tienda" | "ia" | "aplicar_curva" | "parametros" | "recalcular" | "avanzar_corte"
+  | "lote_aprobacion" | "lote_cola_larga" | "lote_mesa" | "deshacer" | "foto" | "cambio_de_anio" | "paso_a_viva";
+export type GrupoEventoApi = "decisiones" | "lotes" | "calculo" | "fotos";   // decisiones: decision, decision_tienda, ia, deshacer sin lote_id
+                                                                            // lotes: lote_*, deshacer con lote_id; calculo: recalcular, avanzar_corte, aplicar_curva, parametros
+                                                                            // fotos: foto, cambio_de_anio, paso_a_viva
+export type MotivoNoDeshacible =
+  | "tipo"          // recalcular, avanzar_corte, aplicar_curva, parametros, foto, cambio_de_anio, paso_a_viva (R19)
+  | "lote"          // lote_* o deshacer de lote: se deshace en su módulo
+  | "no_es_viva"    // evento de una foto, de la cierre_anio o de la en preparación
+  | "ya_deshecho"
+  | "rampa"         // decision_tienda que cambió la rampa (decisión 428)
+  | "sin_cambios";  // no dejó ningún cambio (p. ej. anterior al paso, o solo rampa)
+export type MotivoNoRestaurable = "cambiado_despues" | "inactivo" | "bajo_vendido" | "regla";
+
+export type EventoApi = {
+  id: string;
+  proyeccion_id: string;
+  tipo: TipoEventoApi;
+  grupo: GrupoEventoApi;
+  created_at: string;
+  usuario_nombre: string;              // «Automática» para rol sistema
+  rol: "admin" | "planner" | "gerente_compras" | "sistema";
+  nota: string | null;
+  descripcion: string;                 // una línea armada en el servidor: «DENIM HO × RECONOCIDO 2027: 4 300 → 4 650»
+  cambios: number;                     // filas de proyeccion_cambios con este evento
+  delta_por_anio: { anio: number; delta_u: number }[];   // Σ (despues.vigente − antes.vigente) de sus cambios; [] si no tiene
+  lote: { id: string; tipo: string; enlace: string } | null;      // lotes y deshacer de lote
+  foto: { id: string; nombre: string } | null;                    // foto, cambio_de_anio
+  deshace: { id: string; tipo: TipoEventoApi; descripcion: string } | null;   // si es un deshacer de E2
+  deshecho_por: { id: string; usuario_nombre: string; created_at: string } | null;
+  deshacible: boolean;
+  es_rehacer: boolean;                 // deshacible y tipo = deshacer: la pantalla dice «Rehacer»
+  motivo_no_deshacible: MotivoNoDeshacible | null;
+  texto_no_deshacible: string | null;  // la frase para la pantalla
+};
+
+export type CambioApi = {
+  id: string;
+  evento: { id: string; tipo: TipoEventoApi; usuario_nombre: string; deshacible: boolean; es_rehacer: boolean } | null;  // null: camino sin evento
+  objetivo: "registro" | "total_tienda";
+  anio: number;
+  created_at: string;
+  antes: EstadoDecisionApi;
+  despues: EstadoDecisionApi;
+  es_ultimo: boolean;                  // no hay un cambio posterior sobre este registro
+};
+export type EstadoDecisionApi = { decidido: number | null; origen: "propuesta" | "manual" | "escalada" | null; vigente: number | null; nota: string | null; crecimiento_pct: number | null; decidido_por_nombre: string | null };
+```
+
+`deshacible` en la lista es **a nivel de evento** (tipo, viva, no deshecho, con cambios, sin rampa): barato, una consulta por página. Qué se puede restaurar registro por registro lo dice la vista previa (§12.3.4), nunca la lista.
+
+#### 12.3.2 `GET /api/proyeccion/proyecciones/[id]/eventos`
+
+- Consulta (zod): `grupo?: GrupoEventoApi`, `tipo?: TipoEventoApi`, `desde?: aaaa-mm-dd`, `cursor?: string`. `grupo` y `tipo` no van juntos (`400`).
+- Página de **50**, del más nuevo al más viejo (`created_at desc, id desc`). Cursor `created_at|id` con **la misma expresión estricta y anclada que el de fotos** (`CURSOR` de `viva.ts`, con su nota de seguridad: va dentro de un `.or()` de PostgREST); un cursor que no casa → `400`.
+- Respuesta `200 { eventos: EventoApi[], siguiente: string | null, viva: boolean }` (`viva`: la proyección es la viva; si no, ningún evento es deshacible).
+- Errores: `404` proyección no encontrada; `400` consulta.
+- `descripcion` sale de una regla pura (`describirEvento` en `historial-reglas.ts`) con el catálogo (`cargarCatalogo`) y las tiendas de la proyección. Debe tolerar los `resumen` de E1 a los que les falte una clave («decisión · 2027» si no hay nombre).
+
+#### 12.3.3 `GET /api/proyeccion/proyecciones/[id]/filas/[filaId]/historial`
+
+- Respuesta `200 HistorialFilaApi`:
+
+```ts
+export type HistorialFilaApi = {
+  fila: { id: string; clave: string; nombre: string; tienda: { id: string; codigo: string } | null };
+  cambios: CambioApi[];                // de sus registros (los dos años), del más nuevo al más viejo, hasta 100
+  cambios_tienda: CambioApi[];         // solo filas de tienda: los del total de su tienda (mismos años), hasta 50
+  en_fotos: { foto_id: string; nombre: string; tipo: TipoFotoApi; meses_referencia: string[]; foto_tomada_at: string;
+              por_anio: { anio: number; vigente: number | null; decidido: number | null; origen: string | null }[] }[];
+};
+```
+
+- `en_fotos`: las **6 referencias más recientes** del año de la proyección (sin repetir foto) y las fotos **manuales** del año, de la más reciente a la más vieja; la fila se busca por `clave` en cada foto con una sola consulta (`in (fotos)` + `clave`). Una foto sin esa clave sale con `por_anio = []` («no estaba»).
+- Nunca recalcula (R20): solo lee `proyeccion_cambios`, `proyeccion_eventos` y las filas de las fotos.
+- Errores: `404` proyección o fila.
+
+#### 12.3.4 `POST /api/proyeccion/eventos/[eventoId]/deshacer`
+
+- Cuerpo (zod, `.strict()`): `{ simular: boolean, huella?: string /^[0-9a-f]{64}$/, nota?: string (trim, ≤ 300) }`; con `simular = false`, `huella` es obligatoria (`400`).
+- **Simular** → `200 SimulacionDeshacerApi`:
+
+```ts
+export type UnidadDeshacerApi = {
+  clave: string | null; tienda_id: string | null; anio: number; nombre: string;     // registro base, o «Tienda COD · 2027»
+  registros: { fila_anio_id: string; nombre: string; ahora: EstadoDecisionApi; vuelve_a: EstadoDecisionApi }[];
+  total_tienda: { ahora: EstadoDecisionApi; vuelve_a: EstadoDecisionApi } | null;
+  reescala_filas: number;              // escaladas de la tienda que se reescalan (no se listan una por una)
+};
+export type NoRestaurableApi = {
+  objetivo: "registro" | "total_tienda"; clave: string | null; tienda_id: string | null; anio: number; nombre: string;
+  motivo: MotivoNoRestaurable; texto: string; por: string | null; cuando: string | null;   // quién y cuándo lo cambió después (cambiado_despues)
+};
+export type SimulacionDeshacerApi = {
+  evento: EventoApi;                   // el que se deshace
+  es_rehacer: boolean;
+  restaurables: UnidadDeshacerApi[];
+  no_restaurables: NoRestaurableApi[];
+  resumen: { registros: number; tiendas: number; delta_por_anio: { anio: number; delta_u: number }[] };
+  huella: string;                      // sha-256 del plan: unidades, ids y estados esperados
+};
+```
+
+- **Escribir** → `201 { evento: EventoApi (el deshacer nuevo), deshecho: EventoApi (el original, con deshecho_por), resumen }`. El servidor **vuelve a planificar** con los datos de ese momento; si la huella del plan nuevo no es la del cuerpo → `409 vista_previa_vieja` y nada se escribe (la pantalla vuelve a simular sola).
+- Errores: `404 evento_no_encontrado`; `409 no_es_viva`, `409 no_deshacible` (con `motivo` en el cuerpo del error), `409 usar_deshacer_del_lote` (con `enlace`), `409 ya_deshecho`, `409 nada_que_deshacer` (cero unidades restaurables, o `sin_cambios`), `409 calculo_en_curso`, `409 vista_previa_vieja`, `409 datos_cambiaron` (`DE006`), `409 operacion_cruzada` (40P01/55P03, sin reintento); `500` para `DE001` y `DE007`.
+- `maxDuration` por defecto (son milisegundos: sin venta ni cálculo).
+
+#### 12.3.5 `GET /api/proyeccion/fotos/comparar`
+
+- Consulta (zod): `a?: uuid`, `b?: uuid`, `anio?: entero`, `nivel: "total" | "genero" | "genero_mundo" | "gml" | "fila"` (por defecto `total`), `genero_id?`, `mundo_id?`, `gml_id?` (uuid), `solo_cambios?: "1"`. `nivel = fila` exige `gml_id` (`400`).
+- Defaults: `b` = la viva; `a` = la foto de referencia de `(año de la viva, k')`; si no existe (R6, `es_la_viva`), la foto más reciente de la viva; si no hay ninguna, `409 sin_fotos`. `anio` = el año en curso de la viva (o de `b`).
+- `a` y `b` pueden ser la viva, cualquier foto o una archivada o cerrada de antes; **no** la en preparación (`409 en_preparacion`, regla `esEnPreparacionDeCambioDeAnio`). `anio` tiene que estar en los dos (`{Y, Y+1}` de cada una), si no `400 anio_no_comun` (así se compara la `cierre_anio` 2026–2027 con la viva 2027–2028 en 2027).
+- Respuesta `200 ComparacionApi`:
+
+```ts
+export type LadoComparacionApi = { id: string; nombre: string; tipo: "viva" | TipoFotoApi | "archivo"; anio_en_curso: number; hasta_periodo: string; foto_tomada_at: string | null };
+export type FilaComparacionApi = { clave_nivel: string; nombre: string; total_a: number; total_b: number; delta_u: number; delta_pct: number | null; meses_a: number[]; meses_b: number[]; solo_en: "a" | "b" | null };
+export type ComparacionApi = {
+  a: LadoComparacionApi; b: LadoComparacionApi; anio: number; nivel: NivelComparacion;
+  ruta: { genero: { id: string; nombre: string } | null; mundo: { id: string; nombre: string } | null; gml: { id: string; nombre: string } | null };
+  filas: FilaComparacionApi[];
+  totales: Omit<FilaComparacionApi, "clave_nivel" | "nombre" | "solo_en">;
+  anios_comunes: number[];
+};
+```
+
+- **Suma lo guardado, no recalcula** (R20): por registro activo del año, `vigente = coalesce(decidido, propuesto)` y `meses` tal cual (R12 garantiza que suman). `delta_pct = null` si `total_a = 0`. `solo_cambios`: filas con `Δ u` redondeado distinto de 0 **o** algún mes distinto (un cambio de curva mueve meses sin mover el total). `nivel = fila`: cada clave de la GML (base y filas de tienda), con nombre «Agrupación de marca · Equivalencia» o «… · Tienda COD».
+- Caché en memoria del agregado por proyección (no de la respuesta): una foto **sin caducidad** (es inmutable), con tope de 6 entradas; la viva por `id|revision|updated_at`; una archivada por `id|updated_at`.
+- Errores: `404` proyección; `400` consulta o `anio_no_comun`; `409 sin_viva` (sin `b` y sin viva), `409 sin_fotos`, `409 en_preparacion`.
+- El Excel se arma en el navegador con lo ya cargado (sin ruta nueva; patrón de `src/lib/proyeccion/excel.ts`).
+
+#### 12.3.6 Cambios aditivos a rutas que ya existen
+
+| Ruta | Qué gana | Regla |
+|---|---|---|
+| `GET /api/proyeccion/proyecciones/[id]/lineas` (Por línea, con línea elegida) | `foto_comparacion: { id, nombre, periodo } \| null` y, en cada registro de cada fila (base y de tienda), `vigente_foto: number \| null` | Solo si `[id]` es la viva y su foto de referencia existe y no es la viva (R6); si no, `foto_comparacion = null` y no se agrega nada. `vigente_foto = null` con foto: la clave no estaba en la foto («Nueva desde …»). Una lectura de las filas de la foto para esa GML (`proyeccion_filas_gml_idx`) |
+| `GET /api/seguimiento` | En cada `NodoSeguimientoApi`: `plan_vivo: number \| null` y `delta_vivo_u: number \| null` | `plan_vivo` = Σ `meses[1..12]` del año `Y` de los registros activos de **la viva** del nodo, con la misma regla de segmento que el plan (por el bloque de la propia viva). `delta_vivo_u = plan_vivo − plan_anual`. Los dos `null` si la referencia **es** la viva (`es_viva`), si la viva es de otro año que la referencia, o sin viva. Lectura de la viva cacheada por `id\|revision\|updated_at`, como el plan de la referencia (`plan\|id\|huella`) |
+| `GET /api/proyeccion/viva` | Nada | La cabecera ya trae `foto_referencia` y `cambios_desde_foto` para «Ver cambios» |
+
+Ninguna otra ruta cambia. El Flujo no cambia (`VERSION_METODO_FLUJO` sigue en 7).
+
+### 12.4 Reglas de Deshacer
+
+#### 12.4.1 Qué es deshacible (a nivel de evento)
+
+| Evento | ¿Deshacible? | Si no, `motivo_no_deshacible` y frase |
+|---|---|---|
+| `decision`, `ia` | Sí | — |
+| `decision_tienda` | Sí, salvo que haya cambiado la rampa (`resumen.rampa = true`) | `rampa`: «Cambió la rampa de la tienda: se corrige a mano en Tiendas.» |
+| `deshacer` con `deshace_evento_id` (nacido en E2) | Sí: es **Rehacer** | — |
+| `deshacer` con `lote_id` (07g, cola larga, mesa) | No | `lote`: «Es el deshacer de un lote: se gestiona en su historial.» + **Ir a su deshacer** |
+| `lote_aprobacion`, `lote_cola_larga`, `lote_mesa` | No | `lote`: «Se deshace desde su historial de lotes.» + **Ir a su deshacer** (decisiones 207 a 210) |
+| `recalcular`, `avanzar_corte`, `aplicar_curva`, `parametros`, `foto`, `cambio_de_anio`, `paso_a_viva` | No (R19) | `tipo`: «No se deshace: no cambia decisiones» (recalcular, avanzar, curva, parámetros) o «Es un registro del sistema» (foto, año, paso) |
+| Cualquiera de una proyección que no es la viva | No | `no_es_viva`: «Es de una foto: solo lectura.» |
+| Ya deshecho | No | `ya_deshecho`: «Ya se deshizo el … por …» |
+| Sin cambios | No | `sin_cambios`: «No cambió ninguna decisión.» |
+
+En una cadena deshacer → rehacer → deshacer…, **solo el último eslabón** es deshacible (los anteriores quedan `ya_deshecho`).
+
+`Ir a su deshacer`: para `lote_aprobacion` y 07g, `/planificacion/proyeccion?pestana=aprobacion` (historial de lotes, `historial-lotes.tsx`); para `lote_cola_larga`, la misma pestaña; para `lote_mesa`, `/planificacion/mesa` con su historial de escrituras abierto. El enlace sale de una regla pura (`enlaceDeshacerLote(tipoLote)`) y el servidor lo pone en `EventoApi.lote.enlace`.
+
+#### 12.4.2 Unidades de restauración
+
+Los cambios del evento se agrupan en **unidades**, que se restauran enteras o no se restauran:
+
+- **Registro base** (`tienda_id` nulo): una unidad por registro.
+- **Tienda y año**: todos los cambios del evento de esa `(tienda_id, anio)`, es decir, su total (`objetivo = 'total_tienda'`) y sus filas fijadas. Si una pieza no se puede restaurar, ninguna de la unidad (con el motivo de la primera).
+
+Así se cubren los tres casos de tienda que hoy existen: una decisión de fila de tienda **sin** total decidido (solo la fila), una decisión de fila de tienda que **mueve** el total («solo se mueve lo modificado», 0.10.7: fila + total) y una decisión de tienda (total, que reescala las demás). Las escaladas **nunca** se restauran una por una (§5.5): se reescalan.
+
+#### 12.4.3 Cuándo se puede restaurar una pieza (motivos de no)
+
+Por cada cambio de la unidad, contra el registro de hoy (en este orden; el primero que falle es el motivo):
+
+1. **`inactivo`**: el registro, su fila o el total de tienda están inactivos (los desactivó un recálculo).
+2. **`cambiado_despues`**: sus `decidido`, `origen`, `nota` o `crecimiento_pct` ya no son los de `despues`, **o** hay un cambio de otro evento sobre ese registro posterior al de este evento (aunque haya vuelto al mismo valor). `por` y `cuando` salen de ese cambio posterior (su evento). *Por qué así y no `evento_id = X`:* el hallazgo 4 de §12.1 (decisión 425).
+3. **`bajo_vendido`**: del año en curso y la cifra a la que volvería (`antes.decidido`, o la propuesta de hoy si vuelve a «sin decidir») queda por debajo de lo ya vendido (meses que pasaron a reales con «Actualizar con la venta»). En un total de tienda, contra lo vendido de la tienda.
+4. **`regla`**: cualquier otro rechazo de las reglas de decisión de M7 (`motivoRechazoDecision` / `motivoRechazoTotalTienda`, nunca una copia; decisión 141), con su texto.
+
+La vista previa y la escritura usan **la misma función pura** (`planDeshacer` en `deshacer-reglas.ts`), y la función SQL vuelve a comprobar 2 y 3 bajo candado (§12.2.1, paso 7).
+
+#### 12.4.4 Qué se escribe al restaurar
+
+- **Registro base:** `decidido`, `origen`, `nota`, `crecimiento_pct` y `propuesta_al_decidir` de `antes`, **con la cifra exacta de `antes`** aunque hoy la propuesta sea otra (una «propuesta aceptada» se restaura con el número que tenía; la vista previa lo dice). Los meses se rehacen con `aplicarDecision` pidiendo esa cifra (como `manual`) y después se repone el `origen` de `antes`. Si es del año en curso, la base de `Y+1` se recalcula con B2 como derivada (`recalcularBaseSiguiente`, `update` condicional por `updated_at`, sin columnas de decisión), igual que `guardarDecisionBase`.
+- **Tienda y año:** el total vuelve a `antes` (si es parte de la unidad); cada fila fijada de la unidad vuelve a `antes` si `antes.origen` era `manual` o `propuesta`, o queda **suelta** (para reescalar) si era `escalada` o nula; después, las demás filas de la tienda se reescalan con el total restaurado y se rehace el año siguiente de la tienda (D2) y la base de `Y+1` de sus GML-AM (B2), **con la misma lógica de `propagarTienda`**, extraída a una función pura que usan los dos caminos (§12.8, riesgo 1).
+- **Firma** del valor restaurado: `decidido_por_id` y `decidido_por_nombre` de `antes` (quien decidió esa cifra), `decidido_at` = el momento del deshacer. Quién deshizo queda en el evento. Si `antes.decidido` es nulo, la firma va en nulo (la base lo exige). *(P7.)*
+- **Trazas:** `decision_lote_id` vuelve al de `antes` **solo si ese lote no se revirtió** después (no hay un lote con `revierte_lote_id` o `deshace_lote_id` igual a él); si se revirtió, va en nulo (cuenta como «a mano»). `decision_ia_fila_id` va en nulo al deshacer (como toda decisión que no es «Aceptar IA») y el deshacer guarda en su `resumen.trazas` las que quitó; un **rehacer** las repone si siguen siendo válidas (la fila de IA existe y el registro vuelve a `manual`).
+- Una unidad de restauración **no** cambia la rampa, la composición ni las unidades maduras de la tienda.
+
+#### 12.4.5 Todo o nada, vista previa e idempotencia
+
+- La escritura aplica **todas** las unidades restaurables del plan o **ninguna** (una función, una transacción). Las no restaurables de la vista previa nunca se intentan.
+- La huella del plan viaja de la vista previa a la confirmación: si al confirmar el plan es otro, `409 vista_previa_vieja` (la pantalla vuelve a simular y lo explica). Si algo cambia entre el plan del servidor y la función (milisegundos), `409 datos_cambiaron` y nada se escribe. **Sin reintento automático**: un reintento cambiaría en silencio lo que Javier vio.
+- El `evento.id` lo genera el servidor por petición; un reintento de red con el mismo id devuelve `repetida` (paso 3 de la función).
+- Después de escribir, `refrescarResumen` (como los lotes) y se vacía nada más: la salud y el Flujo se renuevan solos por la revisión (R22).
+
+#### 12.4.6 Concurrencia
+
+| Con | Qué pasa | Por qué |
+|---|---|---|
+| **El cálculo** (`calcular`, «Actualizar con la venta») | Si el cálculo empezó antes, el deshacer responde `409 calculo_en_curso` (la función lo mira con el candado de la fila). Si el deshacer tiene la fila, el `update` condicional con que `calcular` pone `calculando_desde` espera a que termine. Con `calculo_incompleto` también `409` | Mismo candado (`for no key update` frente al `update` de la fila) y misma ventana de 15 minutos que la guardia |
+| **El cambio de año** (`registrar_herencia_anio`, `pasar_viva`) | Se ordenan por la fila de la viva. Si gana el pase, la viva ya es la foto `cierre_anio` y el deshacer responde `409 no_es_viva`. Si gana el deshacer, la revisión de la saliente cambió y el pase responde `PV005`, que su único reintento resuelve (decisión 400). Durante la preparación, deshacer en la viva está permitido | Mismo orden de candados que la `0056`: **primero la fila de `proyecciones`, después las hijas** (decisión 395) |
+| **Lotes y mesa** (`aplicar_lote_proyeccion`, `devolver_cola_larga`, `aplicar_decision_mesa`) | Se ordenan por la fila; registros en `(fila_id, anio)` y tiendas en `(tienda_id, anio)`, como la mesa. Sin interbloqueo (la integración lo prueba) | Mismo orden |
+| **Decisiones de TypeScript** (una sentencia por transacción) | Una que escribió antes de la función hace fallar la condición (`409 datos_cambiaron`); una que escribe después es simplemente un cambio posterior (y deja ese evento como «cambiado después» si se intentara otra vez) | Igual que hoy entre dos decisiones |
+| **La guardia de la foto** (ciclo raro de §2.11.4) | Antes de llamar a la función, el servidor llama a `asegurarFotoReferencia` (como `calcular`), así que otra escritura no necesita tomar la foto en el mismo instante. Si aun así Postgres aborta uno (40P01/55P03), `409 operacion_cruzada` («Otra operación se cruzó con el deshacer. No cambió nada: vuelve a intentarlo.»), sin reintento | Mismo patrón que E3, con el caso aún más raro (la foto ya existe) |
+| **Otro deshacer del mismo evento** | Uno gana; el otro `409 ya_deshecho` (índice único) | R18 |
+
+### 12.5 Pantallas
+
+#### 12.5.1 Proyección (`/planificacion/proyeccion`), cabecera de la viva
+
+| Elemento | Quién | Qué hace |
+|---|---|---|
+| **Historial** (botón, junto a «Guardar foto» y «Fotos») | admin, planner, gerente | Abre el panel de §12.5.2 |
+| **Ver cambios** (al lado de «Desde la foto de nov-26: …») | los mismos | Abre Comparar con `a` = foto de referencia, `b` = viva, `nivel = total`, `solo_cambios = 1`. No aparece si la foto de referencia es la viva (R6) |
+| «Último cambio: …» | los mismos | Igual que hoy; la etiqueta del tipo sale de la tabla pura común |
+
+Con una foto abierta (`?foto=`) solo se ve **Historial** en solo lectura (sus eventos, sin botones de deshacer).
+
+#### 12.5.2 Panel «Historial» (`Modal` del kit, ancho `max-w-3xl`)
+
+*Construcción:* el «panel lateral» de §4.3 se hace con el `Modal` del kit, sin variante nueva (el kit no tiene panel lateral y no se inventa uno).
+
+- **Filtro** con chips del kit: Todos · Decisiones · Lotes · Cálculo · Fotos y año (`grupo`).
+- **Lista**, del más nuevo al más viejo, una línea por evento: «hoy 20:12 · Javier · decisión · DENIM HO × RECONOCIDO 2027: 4 300 → 4 650» o «3-dic · Automática · Foto de nov-26». Con Δ por año si lo hay. Un evento deshecho lleva la insignia «Deshecho por Ana el 5-dic».
+- **Acciones por evento:** **Deshacer** (o **Rehacer**) si es deshacible; **Ir a su deshacer** en lotes; en los demás, la frase del porqué (`texto_no_deshacible`), en gris.
+- **Mostrar más** (cursor). Error de red: `Alert` con **Reintentar**. Vacío: «Todavía no hay cambios registrados en esta proyección.»
+- Comprador: no llega (la página ya lo excluye).
+
+#### 12.5.3 Modal «Deshacer» (y «Rehacer»)
+
+1. Al abrir, simula. Mientras: «Mirando qué se puede deshacer…».
+2. Muestra: «Se restauran *n* decisiones» con la lista (nombre, año, **ahora → vuelve a**, con «sin decidir (propuesta de hoy: 4 100)» cuando corresponde) y, por tienda, «y se reescalan *m* filas de la tienda»; «No se pueden restaurar *k*» con su motivo en castellano y quién y cuándo lo cambió después; el Δ por año.
+3. Nota opcional (≤ 300).
+4. Botones **Deshacer** (deshabilitado con cero restaurables, con la frase «Nada que deshacer: todo cambió después») y **Cancelar**. Mientras envía, el modal no se cierra (`cerrable = false`) y el botón evita el doble envío.
+5. Tras escribir: «Listo: se deshizo. El Flujo y las compras ya leen estas cifras.» y se recargan la viva, la pestaña y el historial.
+6. `409 vista_previa_vieja` o `datos_cambiaron`: «La proyección cambió mientras mirabas: esta es la vista previa de ahora.» y vuelve a simular. `409 operacion_cruzada`: mensaje y **Reintentar**.
+
+#### 12.5.4 Por línea: chip «Cambió desde nov-26» y detalle de fila
+
+- En cada registro de la tabla (`tabla-filas.tsx`), si `vigente_foto` existe y difiere (redondeado) del vigente de hoy: chip **«Cambió desde nov-26»**, con el antes y el después al pasar el cursor o al enfocarlo («nov-26: 4 300 → hoy 4 650»). Si la foto existe y la clave no estaba: **«Nueva desde nov-26»**. Sin foto (o la foto es la viva): nada.
+- En el **detalle de la fila** (`detalle-fila.tsx`), sección **Historial**:
+  - los cambios de sus registros (y, en una fila de tienda, los del total de su tienda, aparte), cada uno con cuándo, quién, tipo, **antes → después** (vigente y cómo: «Propuesta aceptada», «A mano», «Escalada», «Sin decidir») y nota;
+  - **Deshacer** solo en el **último cambio** (`es_ultimo`) cuyo evento es deshacible; abre el mismo modal de §12.5.3 (deshace el evento entero, que casi siempre es este registro);
+  - «En las fotos»: tabla foto × año con vigente y cómo; «no estaba» si la foto no tiene la clave.
+
+#### 12.5.5 Fotos (`/planificacion/proyeccion/fotos`)
+
+- Por foto, **Comparar con la viva** (abre Comparar con `a` = la foto, `b` = la viva).
+- Casilla por foto y botón **Comparar dos fotos** (activo con exactamente dos marcadas; `a` = la más vieja).
+- En el «Archivo anterior», **Comparar con la viva** también (si tiene un año en común).
+- Se quita el texto «Comparar es de E2».
+
+#### 12.5.6 Comparar (`/planificacion/proyeccion/fotos/comparar`, página nueva; admin, planner, gerente)
+
+- Encabezado: «A: Foto de nov-26 (Mensual, 3-dic) · B: Proyección 2026–2027 (viva)», con selectores de A y B (la viva, las fotos y el archivo) y del año (solo los comunes).
+- Migas: Total › Género › Género × mundo › Línea › Fila; clic en una fila baja un nivel.
+- Tabla: Nombre, A, B, Δ u, Δ % (ordenable; por defecto por |Δ u| descendente), con las filas que solo están en un lado marcadas («solo en B»).
+- Interruptor **Solo lo que cambió**.
+- Al elegir una fila: la **serie de doce meses** de A y B (gráfico del kit de la pantalla, `grafico-barras.tsx`, y tabla de meses).
+- **Descargar Excel**: una hoja «Comparar» con el nivel y los filtros a la vista (A, B, Δ u, Δ % y los 24 meses), armada en el navegador.
+- Todo en la URL (`a`, `b`, `anio`, `nivel`, `genero_id`, `mundo_id`, `gml_id`, `solo_cambios`), para compartir el enlace. Solo lectura.
+
+#### 12.5.7 Seguimiento (07i)
+
+- Columna **Plan vivo** a la derecha de «Plan anual»: la cifra y debajo el Δ («+120 desde la referencia»), con el título «Lo que dice hoy la proyección viva para el año». No aparece cuando la referencia es la viva (no hay diferencia que mostrar).
+
+#### 12.5.8 Aprobación de dirección (M14)
+
+- Si la comparada es la foto de la última aprobación (`foto_id`), enlace **Ver qué cambió desde lo aprobado** → Comparar (`a` = esa foto, `b` = la viva). Solo el enlace: ninguna regla de M14 cambia. *(P13.)*
+
+### 12.6 Pruebas (R-*)
+
+Continúan la numeración de §5 (la última era R22). R17 a R20 se reescriben con la forma construida.
+
+| # | Qué se prueba | Dónde |
+|---|---|---|
+| **R17** (forma de E2) | Deshacer `decision` / `ia` de una fila base restaura `antes` exacto (también una «propuesta aceptada» con propuesta distinta hoy), rehace los meses (Σ = vigente) y la base de `Y+1` (B2); `decision_tienda` restaura el total y reescala; una decisión de fila de tienda que movió el total restaura los dos | `tests/proyeccion.deshacer.test.ts` (regla pura) + humo |
+| **R18** | Se deshace una sola vez; rehacer = deshacer el deshacer; en la cadena solo el último es deshacible; dos deshacer simultáneos → uno `ya_deshecho` | integración dos conexiones |
+| **R19** | Tabla de §12.4.1 completa (cada tipo, lotes con su enlace, `rampa`, `no_es_viva` para foto, `cierre_anio` y en preparación, `sin_cambios`) | regla pura + rutas |
+| **R20** | Historial de fila y Comparar no importan el motor de cálculo (estática sobre `servicio-historial.ts` y `servicio-comparar.ts`: ni `calculo`, ni `venta_proyeccion`, ni `contextoModelo`) | estática |
+| **R23** | Motivos por pieza y por unidad: `inactivo`, `cambiado_despues` (también A → B → A y el `evento_id` pisado por otra decisión de la tienda **sin** cambio de valor, que **sí** se restaura: el hallazgo 425), `bajo_vendido` tras avanzar el corte, `regla` | regla pura con `tests/viva.fixture.ts` |
+| **R24** | Todo o nada: un cambio entre el plan y la función (`DE006`) no deja ni escrituras ni evento; `vista_previa_vieja` con la huella cambiada; `repetida` con el mismo `evento.id` | integración + rutas |
+| **R25** | Concurrencia: deshacer frente a `aplicar_lote_proyeccion` (sin 40P01), frente a `pasar_viva` (orden por la fila; `no_es_viva` o `PV005`), frente a `calcular` (`calculo_en_curso`) | integración dos conexiones |
+| **R26** | El deshacer deja sus cambios en `proyeccion_cambios` con su `evento_id`, sube la revisión 1 vez y no cambia `proyecciones.updated_at` (R10) | humo |
+| **R27** | `GET …/eventos`: orden, página de 50, cursor estricto (rechaza `,`, `(`, `.` de más y cadenas sin ancla), `grupo` y `tipo` excluyentes, `descripcion` con resúmenes de E1 incompletos, `deshecho_por`, `viva = false` en una foto | rutas |
+| **R28** | Comparar: Σ de los nodos = total en cada nivel; `a = b` → Δ 0; una foto contra la viva en el instante de la copia → Δ 0 (R3); `anio_no_comun`; `en_preparacion`; `solo_cambios` incluye un cambio solo de meses; la foto se lee una vez (caché) | regla pura + rutas |
+| **R29** | Plan vivo: `null` con la referencia viva o de otro año; tras una decisión en la viva, `delta_vivo_u` del nodo = Δ de los meses de ese registro | `tests/seguimiento.plan-vivo.test.ts` |
+| **R30** | Chip «Cambió»: `vigente_foto` por registro, `null` + `foto_comparacion` para una clave nueva, sin foto o con foto = viva no se agrega nada | rutas + vista |
+| **R31** | Estática: las rutas nuevas empiezan con `requirePlanner`; ningún archivo de TypeScript inserta en `proyeccion_eventos` con `deshace_evento_id` (solo la función SQL); R8 suma la ruta de deshacer (pasa por `deshacer_evento_proyeccion`); R13 sigue en verde; sin `confirm()` (R-14 de UX 3) | `tests/proyeccion.viva.estatico.test.ts` |
+| **R32** | Pantallas: el Historial no muestra botones de deshacer con una foto abierta; el modal no se cierra mientras envía; Excel de Comparar con las columnas de §12.5.6 | `tests/proyeccion.historial-pantalla.test.ts`, `tests/proyeccion.comparar-excel.test.ts` |
+| **R33** | `decidirTienda` y `decidirFila` (tienda) dan exactamente lo mismo que antes de extraer la función pura de `propagarTienda` (comparación con el resultado guardado de la versión anterior sobre el fixture) | `tests/proyeccion.tienda-plan.test.ts` |
+
+`humo-0057` y la integración corren con la suite de humos (`scripts/humo-*.sql`) y no tocan los humos anteriores salvo `humo-0035` si su lista de funciones de solo `service_role` lo exige.
+
+### 12.7 Tareas
+
+| T | Agente (modelo) | Qué | Depende de |
+|---|---|---|---|
+| **T0** (opcional, lectura) | coordinador | En Vector2, solo lectura: conteo de eventos por tipo y de cambios; cuántos registros de tienda tienen un `evento_id` de un evento que no les dejó cambio (mide el hallazgo 425); tamaño de `proyeccion_cambios`. Ninguna escritura | — |
+| **T1** | `datos` (opus) | Migración `07K2` con la siguiente libre (hoy `0057_deshacer_evento.sql`): `deshacer_evento_proyeccion` (§12.2.1), poscondición y registro; `scripts/humo-0057.sql`; `tests/integracion/deshacer.int.test.ts` (dos conexiones); fila nueva en el registro de migraciones de PLAN §5; tipos de la RPC en `database.types.ts`. Validación local dos veces detrás de la `0056` | — |
+| **T2a** | `backend` (opus) | Tipos de §12.3 en `tipos-viva.ts`, esquemas zod, la tabla pura de etiquetas de tipos y `historial-reglas.ts` (`describirEvento`, `deshacibleEvento`, `enlaceDeshacerLote`, grupos). Primer commit, para que `frontend` arranque | — |
+| **T2b** | `backend` (opus) | `servicio-historial.ts` y las rutas `GET …/eventos` y `GET …/filas/[filaId]/historial` (cursor estricto, `en_fotos`) | T2a |
+| **T2c** | `backend` (opus) | Extraer la parte pura de `propagarTienda` (R33) a una función común; `deshacer-reglas.ts` (`planDeshacer`, unidades, motivos, huella, payload) y `servicio-deshacer.ts` (lee, `asegurarFotoReferencia`, RPC, traducción DE001 a DE007 y 40P01/55P03, `refrescarResumen`); ruta `POST /api/proyeccion/eventos/[eventoId]/deshacer` | T1, T2a |
+| **T2d** | `backend` (opus) | `comparar.ts` (agregado puro por nivel) y `servicio-comparar.ts` con su caché; ruta `GET /api/proyeccion/fotos/comparar`; `vigente_foto` y `foto_comparacion` en `lineas`; `plan_vivo` y `delta_vivo_u` en Seguimiento | T2a |
+| **T3a** | `frontend` (opus) | Cabecera (Historial, Ver cambios), panel Historial, modal Deshacer/Rehacer, sección Historial en el detalle de fila, chip «Cambió desde …» en Por línea | T2a (tipos); se integra con T2b y T2c |
+| **T3b** | `frontend` (opus) | Página Comparar con Excel, acciones de Fotos, columna Plan vivo en Seguimiento, enlace de M14 | T2a; se integra con T2d |
+| **T4** | `qa` | R17 a R20 y R23 a R33, humo e integración; medición de `GET …/eventos` con 5 000 eventos (§12.2.3) y de Comparar con dos proyecciones de tamaño real | T1 a T3 |
+| **T5** | `seguridad` (sonnet) | Guards de las rutas nuevas, comprador sin acceso, cursor, privilegios y `search_path` de la función, que la ruta no deje elegir filas ajenas (el payload lo arma el servidor), ningún evento huérfano | T4 |
+| **T6** | `pruebas` (haiku) | Pruebas integrales según `docs/pruebas/plan-integral.md`; informe VERDE/ÁMBAR/ROJO | T5 |
+| **T7** | `documentador` | PLAN (versión, registro de la migración, estado de 07k), DECISIONES 425 a 436, CHANGELOG, checklist **AK** (hito E2 de §6), `APP_VERSION = "0.31.0 · M7 r"`, «Cambios respecto a la especificación (E2)» en esta ficha | T6 |
+| **Publicación** | coordinador | Aplicar la `07K2` en Vector2 antes del código (inocua; md5 de la función igual al local, solo `service_role`), publicar el código, verificar | T7 |
+
+T2b, T2c y T2d van en paralelo después de T2a; T3a y T3b, en paralelo con ellas sobre los tipos.
+
+### 12.8 Riesgos principales
+
+| # | Riesgo | Mitigación |
+|---|---|---|
+| 1 | **El deshacer de tienda diverge de `decidirTienda`** (reescalado, D2, B2, `Σ fijadas ≤ D`) | Una sola función pura extraída de `propagarTienda`, usada por los dos caminos, con R33 como prueba de que `decidirTienda` no cambió; `DE007` como red en SQL |
+| 2 | **`evento_id` no dice «quién tocó por última vez»** en filas de tienda (hallazgo 425) | Condición de estado + «sin cambio posterior de otro evento», comprobada en TypeScript y otra vez bajo candado en SQL |
+| 3 | Interbloqueo con lotes, mesa o el pase | Orden fila → hijas de la `0056`; registros y tiendas en el orden de la mesa; `asegurarFotoReferencia` antes; integración con dos conexiones; `409 operacion_cruzada` como último recurso |
+| 4 | Javier confirma una vista previa vieja | Huella del plan; `409 vista_previa_vieja` y nueva simulación automática |
+| 5 | «Deshacer» devuelve a «sin decidir» con una propuesta distinta de la que había | La vista previa muestra la propuesta de hoy; se avisa en el texto |
+| 6 | Peso de Comparar (dos lecturas de ~4 500 filas y ~6 000 registros) | Caché por foto sin caducidad (inmutable) y por revisión en la viva; `nivel = fila` acotado a una GML; medición en T4 |
+| 7 | Seguimiento más lento por leer la viva | Caché por `id\|revision\|updated_at`; solo si la referencia no es la viva |
+| 8 | Eventos de E1 con `resumen` incompleto o sin cambios (anteriores al paso) | `describirEvento` tolerante; `sin_cambios` explícito |
+| 9 | Una rampa cambiada no se puede deshacer | Se dice en la pantalla; P11 por si Javier lo pide (cambia el diseño) |
+
+### 12.9 Versión y numeración
+
+- **Versión:** `0.31.0 · M7 r`. Menor porque suma rutas y una migración (regla de PLAN §5, como E3); letra `r`, la siguiente libre de M7 (`o` reservada para E3a de 07j, `p` y `q` de E1 y E3). Si antes cierra otra versión, toma la siguiente menor libre con la misma letra.
+- **Migración:** `07K2`, la siguiente libre al cerrar (decisión 48); hoy, la `0057`. La decisión 348 («una sola migración») ya se amplió con la `0056` de E3; E2 suma la tercera.
+- **Commits:** `M7:`.
+- **Hito:** sección **AK** del checklist (AH es de E1, AI de E3, AJ de UX 3).
+
+### 12.10 Decisiones nuevas (provisionales, 425 a 436; se registran con su número al construir)
+
+- **425 · El deshacer decide «no cambió después» por estado, no por `evento_id`:** un registro se restaura si su decisión de hoy es la que dejó el evento y no hay un cambio posterior de otro evento sobre él. *Por qué:* `propagarTienda` reescribe el `evento_id` de todas las filas de la tienda en cada decisión de tienda sin cambiarles la decisión (§12.1, punto 4); con `evento_id = X` se negarían restauraciones válidas. *Descartado:* cambiar `propagarTienda` para que escriba `evento_id` solo en lo que cambia (toca todos los caminos de tienda y R8 sin ganancia para E2; queda como mejora posible).
+- **426 · El deshacer es una función SQL atómica, `deshacer_evento_proyeccion` (`07K2`):** inserta el evento y escribe en una transacción, con las condiciones bajo candado y en el orden fila → hijas. *Por qué:* un evento `deshacer` huérfano bloquearía para siempre ese deshacer (índice único e inmutabilidad), y una unidad de tienda a medias rompería R12. *Descartado:* el patrón de TypeScript de hoy (evento y después escrituras) y una transacción en TypeScript (no la hay con PostgREST).
+- **427 · Unidades de restauración:** un registro base, o una tienda y año con su total y sus filas fijadas, que se restauran enteras o no se restauran; las escaladas se reescalan, nunca se restauran una por una.
+- **428 · No se deshace una decisión de tienda que cambió la rampa** (`motivo = rampa`). *Por qué:* la rampa no está en `proyeccion_cambios` (la `0055` registra decisión, origen y nota) y restaurar el total sin ella dejaría la tienda a medias. *(P11, cambia el diseño.)*
+- **429 · Qué se escribe al restaurar:** la cifra exacta de `antes` (también una propuesta aceptada), meses rehechos, B2 y D2 como derivados con `update` condicional; firma de quien decidió esa cifra con la fecha del deshacer; `decision_lote_id` solo si el lote no se revirtió; `decision_ia_fila_id` en nulo, con rehacer que la repone desde el `resumen`.
+- **430 · Todo o nada con huella de vista previa y sin reintento automático** (`409 vista_previa_vieja`, `409 datos_cambiaron`). *Por qué:* lo que se escribe tiene que ser lo que Javier vio.
+- **431 · El deshacer solo actúa sobre la viva;** el historial de una foto (también la `cierre_anio`) se lee pero no se deshace.
+- **432 · Historial:** lista paginada de 50 con cursor estricto, `descripcion` armada en el servidor, `deshacible` a nivel de evento en la lista y por registro solo en la vista previa; panel con el `Modal` del kit (sin variante lateral nueva).
+- **433 · Comparar suma lo guardado en TypeScript**, entre dos proyecciones cualesquiera (no la en preparación) en un año común, con caché por foto sin caducidad y por revisión en la viva; Excel en el navegador. *Descartado:* una función SQL de agregado (sin necesidad medida) y `tablero_proyeccion` (su forma es la de M14, no la de dos lados).
+- **434 · «Plan vivo» del Seguimiento = plan anual de la viva por nodo**, con la misma regla de segmento, y su Δ frente al plan anual de la referencia; nulo si la referencia es la viva o de otro año. *(P10.)*
+- **435 · Chip «Cambió desde …» en Por línea contra la foto de referencia de `(año, k')`**, con «Nueva desde …» para claves que no estaban; nada si la foto es la viva (R6).
+- **436 · E2 toma la `0.31.0 · M7 r` y la `07K2`** (la siguiente libre al cerrar; hoy la `0057`), sin índices nuevos salvo que la medición de T4 lo pida antes de aplicar.
