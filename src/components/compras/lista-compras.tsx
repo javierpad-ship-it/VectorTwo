@@ -390,7 +390,7 @@ export function ListaCompras({
             <Button
               variante="secundario"
               className="shrink-0"
-              aria-label="Invertir el orden"
+              aria-label={`${textoSentidoOrden(claveVigente === "" ? null : orden).slice(2)}: invertir el orden`}
               title={claveVigente === "" ? "Elige primero por qué ordenar" : undefined}
               disabled={claveVigente === ""}
               onClick={() => {

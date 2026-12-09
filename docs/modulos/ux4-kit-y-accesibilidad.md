@@ -345,7 +345,7 @@ Lo que **no** se cambia en esta tanda: los `title=` de las celdas (avisos de «v
 
 - un `Select` «Ordenar por» con las columnas ordenables, en el orden de la tabla (las de «Más columnas» solo si se ven). Sale de una función pura `opcionesOrden(columnas)` que lee las mismas definiciones de columna que la tabla, así las claves no se pueden desalinear. Sin orden elegido, muestra «Orden de la lista» (deshabilitada).
   - Elegir una columna llama a `onOrdenar(clave)`, que hoy ordena ascendente (`siguienteOrdenCompras`).
-- Un `Button` secundario «▲ Ascendente» o «▼ Descendente», con `aria-label="Invertir el orden"`, que llama a `onOrdenar(clave actual)` (invierte el sentido). Deshabilitado sin orden.
+- Un `Button` secundario «▲ Ascendente» o «▼ Descendente», con `aria-label` «Ascendente: invertir el orden» o «Descendente: invertir el orden» (el nombre accesible empieza por el texto visible, WCAG 2.5.3; ajustado al juntar T8), que llama a `onOrdenar(clave actual)` (invierte el sentido). Deshabilitado sin orden.
 
 **Totales en el celular.** Si llega `totales` (§3.3), una línea encima de las tarjetas: «71 compras · 12 400 u · 3 100 recibidas · USD 12 300 · PEN 4 500», con «de ellas 5 en borrador», «sin 3 canceladas» y «2 sin costo» si corresponde *(rev.)*.
 

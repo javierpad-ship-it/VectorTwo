@@ -129,7 +129,8 @@ describe("R-10 · orden en el celular", () => {
   it("sin orden: «Orden de la lista» elegida (deshabilitada) e «Invertir el orden» deshabilitado", () => {
     const h = vistaTarjetas(html(createElement(ListaCompras, { compras: TRES(), enlace, onOrdenar: noop, orden: null })));
     expect(h).toContain('<option value="" disabled="" selected="">Orden de la lista</option>');
-    expect(h).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Invertir el orden"|<button[^>]*aria-label="Invertir el orden"[^>]*disabled=""/);
+    // WCAG 2.5.3: el nombre accesible empieza por el texto visible.
+    expect(h).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Ascendente: invertir el orden"|<button[^>]*aria-label="Ascendente: invertir el orden"[^>]*disabled=""/);
     expect(h).toContain(">▲ Ascendente</button>");
   });
 
@@ -137,7 +138,7 @@ describe("R-10 · orden en el celular", () => {
     const orden: OrdenCompras = { clave: "fecha", dir: "desc" };
     const h = vistaTarjetas(html(createElement(ListaCompras, { compras: TRES(), enlace, onOrdenar: noop, orden })));
     expect(h).toContain('<option value="fecha" selected="">Fecha</option>');
-    const boton = h.match(/<button[^>]*aria-label="Invertir el orden"[^>]*>[^<]*<\/button>/)?.[0] ?? "";
+    const boton = h.match(/<button[^>]*aria-label="Descendente: invertir el orden"[^>]*>[^<]*<\/button>/)?.[0] ?? "";
     expect(boton).toContain(">▼ Descendente</button>");
     expect(boton).not.toContain('disabled=""');
     expect(textoSentidoOrden({ clave: "fecha", dir: "asc" })).toBe("▲ Ascendente");
@@ -147,7 +148,7 @@ describe("R-10 · orden en el celular", () => {
   it("sin `onOrdenar`, ni selector ni «Invertir el orden»", () => {
     const h = html(createElement(ListaCompras, { compras: TRES(), enlace }));
     expect(h).not.toContain("Ordenar por");
-    expect(h).not.toContain("Invertir el orden");
+    expect(h).not.toContain("invertir el orden");
     expect(h).not.toContain("<select");
   });
 
