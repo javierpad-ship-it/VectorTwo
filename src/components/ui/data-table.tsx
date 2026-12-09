@@ -12,6 +12,10 @@ import {
   SCROLL_COLUMNA_FIJA_TABLA,
 } from "./tabla-fija";
 import { ContenedorFijo } from "./contenedor-fijo";
+import { Esqueleto } from "./esqueleto";
+
+/** Anchos de los bloques de los renglones de carga, en un patrón fijo (sin azar: el HTML del servidor y del cliente es el mismo). */
+const ANCHOS_CARGA = ["w-16", "w-24", "w-12", "w-20"] as const;
 
 export type Columna<T> = {
   clave: string;
@@ -141,14 +145,20 @@ export function DataTable<T>({
           })}
         </tr>
       </thead>
-      <tbody className="divide-y divide-borde">
-        {cargando && (
-          <tr>
-            <td colSpan={columnas.length} className="px-3 py-6 text-center text-tinta-suave">
-              Cargando…
-            </td>
-          </tr>
-        )}
+      <tbody className="divide-y divide-borde" aria-busy={cargando ? "true" : undefined}>
+        {/* UX 6 (§3.2.1): mientras carga, tres renglones de bloques con el `className` de cada columna (los números quedan a la derecha). El
+            primero lleva «Cargando…» oculto en su primera celda; los otros dos, `aria-hidden`. */}
+        {cargando &&
+          [0, 1, 2].map((r) => (
+            <tr key={`cargando-${r}`} aria-hidden={r > 0 ? "true" : undefined}>
+              {columnas.map((c, i) => (
+                <td key={c.clave} className={`px-3 py-3 align-middle ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-superficie` : ""} ${c.className ?? ""}`}>
+                  {r === 0 && i === 0 && <span className="sr-only">Cargando…</span>}
+                  <Esqueleto className={`inline-block h-3.5 align-middle ${ANCHOS_CARGA[(r + i) % ANCHOS_CARGA.length]}`} />
+                </td>
+              ))}
+            </tr>
+          ))}
         {!cargando && filas.length === 0 && (
           <tr>
             <td colSpan={columnas.length} className="px-3 py-6 text-center text-tinta-suave">
