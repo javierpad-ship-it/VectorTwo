@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useArbol } from "@/lib/arbol/use-arbol";
@@ -15,6 +15,7 @@ import type { AccionEtapa } from "@/lib/compras/tipos";
 import { NOMBRE_ARCHIVO_COMPRAS } from "@/lib/flujo/excel";
 import { useHuecos } from "@/lib/flujo/use-flujo";
 import { plural } from "@/lib/formato";
+import { useMisCombinaciones } from "@/lib/responsables/use-mis-combinaciones";
 import { Alert } from "@/components/ui/alert";
 import { Button, clasesBoton } from "@/components/ui/button";
 import { useConfirmar } from "@/components/ui/use-confirmar";
@@ -25,7 +26,9 @@ import { useViajeActivo } from "@/components/compras/agrupadores/use-viaje-activ
 import { textoAvisoDetalle, VIAJE_SIN_VIAJE, VIAJE_TODOS, viajeParaApi } from "@/components/compras/agrupadores/vista-agrupadores";
 import { textoErrorAccion } from "@/components/compras/agrupadores/vista-errores";
 import { AvisoLlegadasVencidas } from "@/components/compras/aviso-llegadas";
+import { AvisosFiltros, ConteoFiltros } from "@/components/compras/barra-filtros";
 import { BarraFiltrosCompras } from "@/components/compras/barra-filtros-compras";
+import { alcanceInicial, alcanceTrasCerrarDetalle, catalogoDeArbol, necesitaCombinaciones, normalizarCascada } from "@/components/compras/filtros-compartidos";
 import { descargarCompras } from "@/components/compras/descarga";
 import { DetalleCompra } from "@/components/compras/detalle-compra";
 import { DialogoConfirmarCompra } from "@/components/compras/dialogo-confirmar-compra";
@@ -34,7 +37,7 @@ import { DialogoMoverLlegada } from "@/components/compras/dialogo-mover-llegada"
 import { DialogoCorreoSa } from "@/components/compras/dialogo-correo-sa";
 import { DialogoRespuestaSa } from "@/components/compras/dialogo-respuesta-sa";
 import { avisoAprobacionJpa, dialogoTrasAprobarJpa, textoRespuestaHecha, type AccionAvisoSa, type RespuestaSa } from "@/components/compras/vista-correo-sa";
-import { accionDeBoton, conteosGrupoEtapa, esAprobadorDesignado, etapaDeCompraApi, textoEtapaHecha, textoLlegadaMovida } from "@/components/compras/vista-etapas";
+import { accionDeBoton, esAprobadorDesignado, etapaDeCompraApi, textoEtapaHecha, textoLlegadaMovida } from "@/components/compras/vista-etapas";
 import { pasoPendiente } from "@/lib/compras/etapas";
 import { DialogoLineaCompra, DialogoQuitarLinea } from "@/components/compras/dialogos-linea-compra";
 import { DialogoCabecera } from "@/components/compras/formulario-cabecera";
@@ -51,14 +54,14 @@ import { ListaCompras } from "@/components/compras/lista-compras";
 import {
   alternarMasColumnas,
   COLUMNAS_OCULTAS_COMPRAS,
-  comprasParaChips,
-  comprasVisibles,
   consultaCompras,
   filtrosCompras,
   hayFiltrosCompras,
   leerParametrosCompras,
+  listaRegistro,
   mostrarMasColumnas,
   siguienteOrdenCompras,
+  TEXTO_VACIO_MIS_COMPRAS,
   textoConfirmarQuitar,
   type ParametrosCompras,
 } from "@/components/compras/vista-compras";
@@ -104,6 +107,11 @@ const textoAvisos = (avisos: readonly AvisoDetalleApi[]) => avisos.map((a) => te
  * Ficha 08g (captura manual, `0.13.1`): **Nueva compra** (`?nueva=1`, los tres roles) registra una compra a mano en borrador; el detalle
  * suma «Editar cabecera», «Editar» y «Quitar» por línea y «+ Agregar línea» (según `compra.puede.editar`: el comprador, solo sus borradores) y
  * **Confirmar compra** con la vista previa del exceso (admin y planner).
+ *
+ * UX 3 (§4.2 y §4.3, decisiones 406 a 408, 412 y 413): la barra compacta común. «Mis compras · Todas» para quien tiene GM asignados
+ * (`useMisCombinaciones`; mientras responde y la URL no trae `mio`, la tabla dice «Cargando…» y el Excel espera), filtrado en el navegador
+ * con `mia`; «Por aprobar por mí» sobre todas; el viaje activo como selector de la fila de campos; «Más filtros (n)» con etiquetas de lo
+ * aplicado; «Quitar filtros» que conserva alcance, viaje, orden y columnas; y al cerrar el detalle de una compra que no es mía, «Todas».
  */
 export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol; perfilId: string; viajeActivoInicial: string | null }) {
   const search = useSearchParams();
@@ -130,6 +138,10 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   const proveedores = useProveedores();
   const arbol = useArbol(false);
   const marcas = useMarcas(enLista);
+  // UX 3 (§3.4.1, M-1): «Mis…» sale de la ruta propia, no del cálculo del flujo de `useHuecos(1)`. Admin y planner no piden ni esperan nada.
+  const mis = useMisCombinaciones({ id: perfilId, rol });
+  const alcance = alcanceInicial(rol, mis.combinaciones.length, parametros.mio);
+  const esperaAlcance = necesitaCombinaciones(rol, parametros.mio) && mis.cargando;
   // La cabecera de Huecos trae el último mes publicado y el resumen «Por confirmar» oficial (con el respaldo del inventario).
   const cabecera = useHuecos(1);
   const accion = useAccion();
@@ -161,11 +173,10 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
     return q === "" ? pathname : `${pathname}?${q}`;
   };
 
-  // Texto libre, etapa, chip de etapa, «Sin aprobación» y orden por columna se aplican aquí: la API devuelve la lista entera, sin paginar.
-  const visibles = comprasVisibles(compras.datos, parametros);
-  // 08h: los chips de etapa cuentan sobre la lista con todos los demás filtros (lo que verías al pulsarlos).
-  const paraChips = comprasParaChips(compras.datos, parametros);
-  const conteosEtapa = { ...conteosGrupoEtapa(paraChips), todas: paraChips.length };
+  // «Mis compras», texto libre, etapa, chip de etapa, «Sin aprobación» y orden por columna se aplican aquí: la API devuelve la lista entera,
+  // sin paginar. 08h: los chips de etapa cuentan sobre la lista con todos los demás filtros (lo que verías al pulsarlos), ya con el alcance;
+  // «Por aprobar por mí», sobre todas (UX 3, decisión 408).
+  const { visibles, conteos: conteosEtapa, soloMias, deTodas } = listaRegistro(compras.datos, parametros, alcance.alcance);
   const ofrecerPorAprobar = esAdmin(rol) || esAprobadorDesignado(aprobadores.datos, perfilId);
   // Cambiar un filtro, el orden o el viaje activo vuelve a la primera tanda; abrir una compra y volver, no.
   const claveLista = `${consultaCompras({ ...parametros, compra: null })}|${activo.valor ?? ""}`;
@@ -192,6 +203,22 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   };
 
   const nodos = useMemo(() => nodosDeArbol(arbol.arbol), [arbol.arbol]);
+  const catalogoArbol = useMemo(() => catalogoDeArbol(nodos), [nodos]);
+  const catalogo = arbol.arbol ? catalogoArbol : null;
+  // UX 3 (§3.1.4): con el árbol ya leído (nunca mientras carga ni tras un error), la línea que no cuelga del género y el mundo elegidos se
+  // quita, una vez, con `replaceState` y un aviso. Un id que no está en el árbol se conserva (405).
+  const normalizada =
+    enLista && catalogo !== null && !arbol.cargando && arbol.error === null
+      ? normalizarCascada({ mio: parametros.mio, genero: parametros.genero, mundo: parametros.mundo, linea: parametros.linea, agrupacion: null, porNombre: {}, alcanceViejo: false }, catalogo, { cascada: true })
+      : null;
+  const consultaNormalizada = normalizada?.cambio ? consultaCompras({ ...parametros, linea: normalizada.f.linea }) : null;
+  const [avisosFiltros, setAvisosFiltros] = useState<readonly string[]>([]);
+  // Ajuste de estado durante el render (no en el efecto): el aviso queda aunque la URL ya no traiga la línea.
+  if (normalizada?.cambio && normalizada.avisos.some((a) => !avisosFiltros.includes(a))) setAvisosFiltros([...new Set([...avisosFiltros, ...normalizada.avisos])]);
+  useEffect(() => {
+    if (consultaNormalizada === null) return;
+    window.history.replaceState(null, "", consultaNormalizada === "" ? pathname : `${pathname}?${consultaNormalizada}`);
+  }, [consultaNormalizada, pathname]);
   // 08i §4.5: a dónde lleva «Volver al hueco» (`volver`; sin él, la fila; sin agrupación, Huecos). Cambiar de página va con Link o router.push.
   const huecoVolver = parametros.hueco ? destinoVolver(captura.catalogo.nodos.length > 0 ? normalizarContexto(parametros.hueco, captura.catalogo) : parametros.hueco) : null;
   // El aviso solo lleva «Volver al hueco» mientras el contexto sigue en la URL (atrás del navegador, enlaces de la lista, etc.).
@@ -200,6 +227,8 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   const opcionesProveedor = useMemo(() => proveedores.datos.map((p) => ({ id: p.id, nombre: p.nombre })), [proveedores.datos]);
   const opcionesMarca = useMemo(() => (marcas.datos ?? []).filter((m) => m.activo).map((m) => ({ id: m.id, nombre: m.nombre })), [marcas.datos]);
   const opcionesEmbarque = opcionesEmbarqueFiltro(opcionesAgrupadores.datos?.embarques ?? [], parametros.embarque);
+  const codigosEmbarque = useMemo(() => (opcionesAgrupadores.datos?.embarques ?? []).map((e) => ({ id: e.id, nombre: e.codigo })), [opcionesAgrupadores.datos]);
+  const opcionesCatalogo = (xs: readonly { id: string | null; nombre: string }[]) => xs.flatMap((x) => (x.id === null ? [] : [{ id: x.id, nombre: x.nombre }]));
 
   async function recargarTodo() {
     await Promise.all([compras.recargar(), detalle.recargar(), cabecera.recargar()]);
@@ -247,13 +276,23 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   }
 
   const compraAbierta = detalle.datos;
+  // UX 3 (§3.2.2 punto 7, M-10): al cerrar el detalle de una compra que no es mía, sin `mio` en la URL y con «Mis compras» efectivo, la
+  // lista pasa a «Todas» para que se vea esa compra. Mientras «Mis…» todavía responde se supone «mias»: un `mio=0` de más no cambia nada a
+  // quien no tiene el alcance. Sin la compra cargada no se sabe si es mía, y no se toca.
+  const mioAlCerrar = alcanceTrasCerrarDetalle(parametros.mio, esperaAlcance ? "mias" : alcance.alcance, compraAbierta?.mia ?? true);
   const viajeActivoFiltra = usaAgrupadores && !ignoraViajeActivo && activo.valor !== "todos";
-  const textoVacio =
-    viajeActivoFiltra && compras.datos.length === 0 && !hayFiltrosCompras(parametros)
-      ? "Ninguna compra en el viaje activo. Cambia el viaje arriba o elige «Todos los viajes»."
-      : viajeActivoFiltra
-        ? "Ninguna compra con estos filtros en el viaje activo."
-        : undefined;
+  const textoVacio = soloMias ? (
+    <>
+      {TEXTO_VACIO_MIS_COMPRAS}{" "}
+      <button type="button" onClick={() => cambiar({ mio: false })} className="font-medium text-marca-oscura underline underline-offset-2">
+        Ver todas
+      </button>
+    </>
+  ) : viajeActivoFiltra && compras.datos.length === 0 && !hayFiltrosCompras(parametros) ? (
+    "Ninguna compra en el viaje activo. Cambia el viaje arriba o elige «Todos los viajes»."
+  ) : viajeActivoFiltra ? (
+    "Ninguna compra con estos filtros en el viaje activo."
+  ) : undefined;
 
   // ── Nueva compra (08g) ──
   if (parametros.nueva) {
@@ -325,7 +364,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
     return (
       <div className="space-y-5">
         <div className="flex flex-wrap gap-2">
-          <Link href={href({ compra: null, hueco: null })} onClick={soltarVolver} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
+          <Link href={href({ compra: null, hueco: null, mio: mioAlCerrar })} onClick={soltarVolver} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
             ← Volver a la lista
           </Link>
           {huecoVolver && (
@@ -556,16 +595,13 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
           <h1 className="text-2xl font-semibold">Registro de compras</h1>
-          <p className="mt-1 text-sm text-tinta-suave">
-            Las compras registradas, con su cronograma de entregas, los ingresos que alguien confirmó y su historial. Cuando una entrega llega, confirma su ingreso para que el flujo deje de
-            esperarla. El costo de las compras es visible para todos.
-          </p>
+          <p className="mt-1 text-sm text-tinta-suave">Compras registradas con su cronograma, ingresos confirmados e historial.</p>
         </div>
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <Button
             variante="secundario"
             onClick={() => void exportar()}
-            disabled={exportando || compras.cargando || visibles.length === 0}
+            disabled={exportando || compras.cargando || esperaAlcance || visibles.length === 0}
             title="Descarga las compras de la lista, con sus líneas y entregas, en Excel"
           >
             {exportando ? "Preparando Excel…" : "Excel"}
@@ -589,68 +625,90 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
         </Alert>
       )}
       {accion.error && <Alert onCerrar={accion.limpiar}>{accion.error.mensaje}</Alert>}
-
-      <BarraViajeActiva
-        valor={activo.valor}
-        viajes={opcionesAgrupadores.datos?.viajes ?? viajes.datos?.viajes ?? []}
-        onCambiar={(id) => {
-          // Elegir un viaje en la barra es pedir que filtre: se suelta el «todos los viajes» de la URL.
-          if (ignoraViajeActivo) cambiar({ todosLosViajes: false });
-          void activo.cambiar(id);
-        }}
-        ocupado={activo.ocupado}
-        error={activo.error ? textoErrorAccion(activo.error) : null}
-        onCerrarError={activo.limpiarError}
-      />
-
-      {ignoraViajeActivo && (
-        <Alert tono="info">
-          Mostrando las compras de todos los viajes, no solo las del viaje activo.{" "}
-          <button type="button" onClick={() => cambiar({ todosLosViajes: false })} className="font-medium underline underline-offset-2">
-            Volver al viaje activo
-          </button>
-        </Alert>
-      )}
+      <AvisosFiltros avisos={avisosFiltros} onCerrar={(a) => setAvisosFiltros((xs) => xs.filter((x) => x !== a))} />
 
       {/* 08e §5.1: llegadas vencidas sin cerrar ni reprogramar (admin y planner); reemplaza al aviso «Por confirmar». */}
       {puedeEscribir && <AvisoLlegadasVencidas />}
 
-      <div className="space-y-3">
-        <BarraFiltrosCompras
-          parametros={parametros}
-          proveedores={opcionesProveedor}
-          generos={opciones.generos}
-          mundos={opciones.mundos}
-          lineas={opciones.lineas}
-          marcas={opcionesMarca}
-          embarques={opcionesEmbarque}
-          conteos={conteosEtapa}
-          ofrecerPorAprobar={ofrecerPorAprobar}
-          onCambiar={cambiar}
-        />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-tinta-suave" aria-live="polite">
-            {plural(visibles.length, "compra", "compras")}
-            {visibles.length !== compras.datos.length ? ` de ${compras.datos.length}` : ""}
-            {compras.cargando && compras.datos.length > 0 ? " · actualizando…" : ""}
-            {parametros.orden ? "" : " · clic en un encabezado para ordenar"}
-          </p>
-          <Button
-            variante="fantasma"
-            tamano="sm"
-            aria-pressed={verMasColumnas}
-            onClick={() => cambiar(alternarMasColumnas(parametros))}
-            title={verMasColumnas ? "Oculta la columna de quién creó la compra y su último cambio" : "Muestra quién creó cada compra y su último cambio"}
-          >
-            {verMasColumnas ? "Menos columnas" : `Más columnas (+${COLUMNAS_OCULTAS_COMPRAS.length})`}
-          </Button>
-        </div>
-      </div>
+      <BarraFiltrosCompras
+        parametros={parametros}
+        proveedores={opcionesProveedor}
+        generos={opciones.generos}
+        mundos={opciones.mundos}
+        lineas={opciones.lineas}
+        marcas={opcionesMarca}
+        embarques={opcionesEmbarque}
+        conteos={conteosEtapa}
+        ofrecerPorAprobar={ofrecerPorAprobar}
+        alcance={alcance}
+        deTodas={deTodas}
+        nombres={{
+          generos: opcionesCatalogo(catalogoArbol.generos),
+          mundos: opcionesCatalogo(catalogoArbol.mundos),
+          lineas: opcionesCatalogo(catalogoArbol.lineas),
+          marcas: opcionesMarca,
+          embarques: codigosEmbarque,
+          cargando: { arbol: arbol.arbol === null && arbol.error === null, marcas: marcas.datos === null && marcas.error === null, embarques: opcionesAgrupadores.datos === null && opcionesAgrupadores.error === null },
+        }}
+        cargando={{
+          arbol: arbol.arbol === null && arbol.error === null,
+          proveedores: proveedores.cargando && proveedores.datos.length === 0,
+          marcas: marcas.datos === null && marcas.error === null,
+          embarques: opcionesAgrupadores.datos === null && opcionesAgrupadores.error === null,
+        }}
+        viaje={
+          <BarraViajeActiva
+            compacta
+            valor={activo.valor}
+            viajes={opcionesAgrupadores.datos?.viajes ?? viajes.datos?.viajes ?? []}
+            onCambiar={(id) => {
+              // Elegir un viaje es pedir que filtre: se suelta el «todos los viajes» de la URL.
+              if (ignoraViajeActivo) cambiar({ todosLosViajes: false });
+              void activo.cambiar(id);
+            }}
+            ocupado={activo.ocupado}
+            error={activo.error ? textoErrorAccion(activo.error) : null}
+            onCerrarError={activo.limpiarError}
+          />
+        }
+        conteo={
+          !esperaAlcance && (
+            <ConteoFiltros visibles={visibles.length} total={compras.datos.length} singular="compra" pluralTxt="compras" soloMias={soloMias} actualizando={compras.cargando && compras.datos.length > 0}>
+              {parametros.orden ? "" : " · clic en un encabezado para ordenar"}
+            </ConteoFiltros>
+          )
+        }
+        pie={
+          <>
+            <Button
+              variante="fantasma"
+              tamano="sm"
+              className="ml-auto"
+              aria-pressed={verMasColumnas}
+              onClick={() => cambiar(alternarMasColumnas(parametros))}
+              title={verMasColumnas ? "Oculta la columna de quién creó la compra y su último cambio" : "Muestra quién creó cada compra y su último cambio"}
+            >
+              {verMasColumnas ? "Menos columnas" : `Más columnas (+${COLUMNAS_OCULTAS_COMPRAS.length})`}
+            </Button>
+            {ignoraViajeActivo && (
+              <div className="basis-full">
+                <Alert tono="info">
+                  Mostrando las compras de todos los viajes, no solo las del viaje activo.{" "}
+                  <button type="button" onClick={() => cambiar({ todosLosViajes: false })} className="font-medium underline underline-offset-2">
+                    Volver al viaje activo
+                  </button>
+                </Alert>
+              </div>
+            )}
+          </>
+        }
+        onCambiar={cambiar}
+      />
 
       <ListaCompras
         compras={visibles.slice(0, limite)}
         enlace={(c) => href({ compra: c.id, hueco: null })}
-        cargando={(compras.cargando || !viajeActivoListo) && compras.datos.length === 0}
+        cargando={esperaAlcance || ((compras.cargando || !viajeActivoListo) && compras.datos.length === 0)}
         vacio={textoVacio}
         hoy={hoyFecha}
         orden={parametros.orden}

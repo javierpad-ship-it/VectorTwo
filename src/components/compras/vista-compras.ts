@@ -13,9 +13,9 @@ import { MONEDAS, ORIGENES_COMPRA } from "@/lib/compras/tipos";
 import type { FiltrosCompras } from "@/lib/compras/use-compras";
 import { dinero, mesCorto, mesLargo, sumarMes, ultimoDiaDelMes, unidades } from "./formato";
 import { embarquesDeCompra } from "./vista-agrupadores-compras";
-import { UUID } from "./filtros-compartidos";
+import { escribirFiltrosCompartidos, esUuid, hayFiltrosAparteDelAlcance, leerFiltrosCompartidos, quitarFiltros, type Alcance } from "./filtros-compartidos";
 import { consultaContextoHueco, leerContextoHueco, type ContextoHueco } from "./vista-hueco-compra";
-import { enGrupoEtapa, etapaDeCompraApi, GRUPOS_ETAPA, grupoDeEstadoViejo, normalizarEtapas, ORDEN_ROTULO, rotuloCompra, type GrupoEtapa } from "./vista-etapas";
+import { conteosGrupoEtapa, enGrupoEtapa, etapaDeCompraApi, GRUPOS_ETAPA, grupoDeEstadoViejo, normalizarEtapas, ORDEN_ROTULO, rotuloCompra, type GrupoEtapa } from "./vista-etapas";
 
 /**
  * Lógica de la pantalla Compras (`/compras/registro`, ficha 08 §4.4 y §4.7): parámetros de la URL, filtros, textos y valores por defecto
@@ -25,6 +25,12 @@ import { enGrupoEtapa, etapaDeCompraApi, GRUPOS_ETAPA, grupoDeEstadoViejo, norma
  */
 
 export type ParametrosCompras = {
+  /**
+   * UX 3 (§3.1.1 y §4.2, decisiones 406 y 407): «Mis compras» (`mio=1`), «Todas» elegido a mano (`mio=0`) o sin elegir (`null`, rige
+   * `alcanceInicial`). Se lee y se escribe con `filtros-compartidos.ts`. Es un filtro de presentación que se aplica en el navegador con `mia`
+   * (`listaRegistro`): nunca viaja a `GET /api/compras` ni da permisos. Para quien no tiene el alcance se ignora, sin reescribir la URL.
+   */
+  mio: boolean | null;
   /** La compra abierta (detalle), o `null` para la lista. */
   compra: string | null;
   /**
@@ -44,7 +50,7 @@ export type ParametrosCompras = {
   /** Mes de entrega (`aaaa-mm`): compras con alguna entrega entre `desde` y `hasta`, ambos incluidos. */
   desde: string | null;
   hasta: string | null;
-  /** Ids del árbol de producto y de la marca (viajan al servidor). */
+  /** Ids del árbol de producto (compartidos con Huecos y Flujo, UX 3 §3.1) y de la marca; viajan al servidor. */
   genero: string | null;
   mundo: string | null;
   linea: string | null;
@@ -78,6 +84,7 @@ export type ParametrosCompras = {
 };
 
 export const PARAMETROS_COMPRAS_VACIOS: ParametrosCompras = {
+  mio: null,
   compra: null,
   etapas: [],
   grupo: null,
@@ -109,8 +116,10 @@ export function leerParametrosCompras(get: (clave: string) => string | null): Pa
   const origen = get("origen");
   const uuidONulo = (k: string) => {
     const v = get(k);
-    return v !== null && UUID.test(v) ? v : null;
+    return esUuid(v) ? v : null;
   };
+  // UX 3 (§3.1): `mio`, `genero`, `mundo` y `linea` con el contrato común (en el Registro no hay `agrupacion`: filtra por marca).
+  const compartidos = leerFiltrosCompartidos(get, "registro");
   const mesONulo = (k: string) => {
     const v = get(k);
     return v !== null && MES.test(v) ? v : null;
@@ -121,6 +130,7 @@ export function leerParametrosCompras(get: (clave: string) => string | null): Pa
   const compra = uuidONulo("compra");
   const hueco = nueva || compra !== null ? leerContextoHueco(get) : { contexto: null, invalido: false };
   return {
+    mio: compartidos.mio,
     compra,
     etapas: normalizarEtapas((get("etapa") ?? "").split(",")),
     grupo: leerGrupo(get("grupo")) ?? grupoDeEstadoViejo(get("estado")),
@@ -130,9 +140,9 @@ export function leerParametrosCompras(get: (clave: string) => string | null): Pa
     // Un rango al revés (`desde` después de `hasta`) se ignora entero: la API lo rechazaría con 400.
     desde: desde !== null && hasta !== null && desde > hasta ? null : desde,
     hasta: desde !== null && hasta !== null && desde > hasta ? null : hasta,
-    genero: uuidONulo("genero"),
-    mundo: uuidONulo("mundo"),
-    linea: uuidONulo("linea"),
+    genero: compartidos.genero,
+    mundo: compartidos.mundo,
+    linea: compartidos.linea,
     marca: uuidONulo("marca"),
     embarque: uuidONulo("embarque"),
     porConfirmar: get("por_confirmar") === "1",
@@ -148,8 +158,13 @@ export function leerParametrosCompras(get: (clave: string) => string | null): Pa
   };
 }
 
+/**
+ * La consulta de la URL del Registro. Los compartidos van primero (UX 3 §3.1.1): `mio` tal como llegó o se eligió (si quien mira no tiene el
+ * alcance se ignora al leer, pero no se reescribe la URL), y `genero`, `mundo` y `linea`.
+ */
 export function consultaCompras(p: ParametrosCompras): string {
   const q = new URLSearchParams();
+  escribirFiltrosCompartidos(q, { mio: p.mio, genero: p.genero, mundo: p.mundo, linea: p.linea, agrupacion: null }, { ofreceAlcance: true });
   if (p.compra) q.set("compra", p.compra);
   if (p.etapas.length > 0) q.set("etapa", p.etapas.join(","));
   if (p.grupo) q.set("grupo", p.grupo);
@@ -158,9 +173,6 @@ export function consultaCompras(p: ParametrosCompras): string {
   if (p.origen) q.set("origen", p.origen);
   if (p.desde) q.set("desde", p.desde);
   if (p.hasta) q.set("hasta", p.hasta);
-  if (p.genero) q.set("genero", p.genero);
-  if (p.mundo) q.set("mundo", p.mundo);
-  if (p.linea) q.set("linea", p.linea);
   if (p.marca) q.set("marca", p.marca);
   if (p.embarque) q.set("embarque", p.embarque);
   if (p.porConfirmar) q.set("por_confirmar", "1");
@@ -198,22 +210,36 @@ export function filtrosCompras(p: ParametrosCompras): FiltrosCompras {
   };
 }
 
-export const hayFiltrosCompras = (p: ParametrosCompras): boolean =>
-  p.etapas.length > 0 ||
-  p.grupo !== null ||
-  p.sinAprobacion ||
-  p.proveedor !== null ||
-  p.origen !== null ||
-  p.desde !== null ||
-  p.hasta !== null ||
-  p.genero !== null ||
-  p.mundo !== null ||
-  p.linea !== null ||
-  p.marca !== null ||
-  p.embarque !== null ||
-  p.porConfirmar ||
-  p.hitosVencidos ||
-  p.q.trim() !== "";
+/** Lo que habilita «Quitar filtros» (UX 3 §4.4): algún filtro de la barra aparte del alcance; ni el viaje, ni el orden, ni las columnas cuentan. */
+export const hayFiltrosCompras = (p: ParametrosCompras): boolean => hayFiltrosAparteDelAlcance("registro", p);
+
+/**
+ * «Quitar filtros» del Registro (UX 3 §4.4, decisión 412): suelta los filtros de la barra y conserva TAL CUAL el alcance (`mio`), el viaje
+ * (`viaje=todos` o el activo), el orden y las columnas. La barra solo se pinta en la lista, donde `compra`, `nueva`, `importar` y el contexto
+ * del hueco ya están vacíos, así que tampoco se nombran.
+ */
+export const quitarFiltrosCompras = (p: ParametrosCompras): ParametrosCompras => quitarFiltros("registro", p);
+
+/**
+ * Cuántos filtros de «Más filtros» están aplicados (UX 3 §4.3, punto 5): cada chip de seguimiento cuenta uno; la Etapa con algo elegido, uno;
+ * Entrega desde y hasta juntas, uno; cada selector (Origen, Marca, Embarque, Género, Mundo, Línea), uno. Buscar, Proveedor y el chip de etapa
+ * están a la vista y no cuentan.
+ */
+export function aplicadosMasFiltros(p: ParametrosCompras): number {
+  return [
+    p.porConfirmar,
+    p.hitosVencidos,
+    p.sinAprobacion,
+    p.etapas.length > 0,
+    p.desde !== null || p.hasta !== null,
+    p.origen !== null,
+    p.marca !== null,
+    p.embarque !== null,
+    p.genero !== null,
+    p.mundo !== null,
+    p.linea !== null,
+  ].filter(Boolean).length;
+}
 
 /** Código X, número de OC, proveedor, referencia, nota y, desde la ficha 08b, viaje (código y nombre) y códigos de embarque; sin distinguir mayúsculas ni acentos. */
 export function filtrarCompras(compras: readonly CompraApi[], q: string): CompraApi[] {
@@ -342,6 +368,38 @@ export function comprasVisibles(compras: readonly CompraApi[], p: Pick<Parametro
   const base = comprasParaChips(compras, p);
   const grupo = p.grupo;
   return ordenarCompras(grupo === null ? base : base.filter((c) => enGrupoEtapa(c, grupo)), p.orden);
+}
+
+// ─── «Mis compras» y la lista que se ve (UX 3 §4.2, decisiones 407 y 408) ───
+
+/** Estado vacío con «Mis compras» (§4.2): el único texto; va con «Ver todas». */
+export const TEXTO_VACIO_MIS_COMPRAS = "Ninguna compra con líneas en tus género-mundo con estos filtros.";
+
+/** «Mis compras» = las compras con alguna línea en mis género-mundo (`mia`, que calcula el servidor con `compraEsMia`). */
+export const filtrarPorAlcance = <T extends Pick<CompraApi, "mia">>(compras: readonly T[], alcance: Alcance): T[] =>
+  alcance === "mias" ? compras.filter((c) => c.mia === true) : [...compras];
+
+/**
+ * La lista del Registro con el alcance efectivo, sobre la respuesta de la API:
+ * - «Mis compras» se filtra antes que todo, así los chips de etapa cuentan sobre lo que se ve (§4.2);
+ * - excepción, «Por aprobar por mí» (decisión 408): cuenta y filtra siempre sobre la lista SIN alcance, porque sale de la designación como
+ *   aprobador y tiene que cuadrar con Inicio. Con ese chip elegido la lista no es «solo mías»;
+ * - `deTodas`: el rótulo del chip añade «, de todas» mientras el alcance efectivo es «mias».
+ */
+export function listaRegistro(
+  compras: readonly CompraApi[],
+  p: Pick<ParametrosCompras, "q" | "etapas" | "grupo" | "sinAprobacion" | "orden">,
+  alcance: Alcance,
+): { visibles: CompraApi[]; conteos: Record<GrupoEtapa | "todas", number>; soloMias: boolean; deTodas: boolean } {
+  const delAlcance = filtrarPorAlcance(compras, alcance);
+  const porAprobar = p.grupo === "por_aprobar";
+  const paraChips = comprasParaChips(delAlcance, p);
+  const conteos = {
+    ...conteosGrupoEtapa(paraChips),
+    por_aprobar: comprasParaChips(compras, p).filter((c) => enGrupoEtapa(c, "por_aprobar")).length,
+    todas: paraChips.length,
+  };
+  return { visibles: comprasVisibles(porAprobar ? compras : delAlcance, p), conteos, soloMias: alcance === "mias" && !porAprobar, deTodas: alcance === "mias" };
 }
 
 // ─── Estado y totales ───

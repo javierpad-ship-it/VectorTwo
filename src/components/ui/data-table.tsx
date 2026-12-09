@@ -38,7 +38,8 @@ export function DataTable<T>({
   columnas: Columna<T>[];
   filas: T[];
   claveFila: (fila: T) => string;
-  vacio?: string;
+  /** Texto (o contenido, p. ej. con un botón «Ver todas») cuando no hay filas. */
+  vacio?: ReactNode;
   cargando?: boolean;
   /** Clase extra por fila (p. ej. para resaltar las que hay que corregir). */
   claseFila?: (fila: T) => string | undefined;
