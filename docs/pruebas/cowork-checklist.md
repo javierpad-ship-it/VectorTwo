@@ -1166,6 +1166,46 @@ Contexto: desde la `0.31.0` el Historial cuenta cada cambio de la viva; ahora un
 
 Además, en cada paso: la versión del pie del menú es **0.32.0 · M7 s** o posterior y no hay errores en la consola del navegador. Si en algún momento sale «La proyección cambió mientras se deshacía. No cambió nada», anótalo con la hora: la vista previa se repite sola y no es un fallo, salvo que se repita sin que nadie más esté trabajando. Tras deshacer, la pestaña abierta se recarga y se pierde la búsqueda de Por línea; es conocido. **Validación de negocio (Javier):** que la vista previa te deja claro qué vuelve, qué no y por qué antes de confirmar, y que deshacer una decisión equivocada te ahorra rehacerla a mano.
 
+## AN. UX 6: carga y errores, Compras en el celular y pestañas en la URL (hito de `0.32.2 · UX 6`, ficha `docs/modulos/ux6-carga-celular-maestros.md`, §6.3 y «Cambios respecto a la especificación»)
+
+Contexto: al cambiar de pantalla se ve al instante la forma de lo que viene, también dentro de la misma sección; tablas y tarjetas cargan con esqueleto; si algo falla al pintar hay una pantalla propia con «Reintentar»; una URL que no existe tiene su página; las pantallas no vuelven a esperar el árbol, las marcas ni las tiendas que acaban de leer; en el celular, la lista del Flujo y las entregas de una compra se ven en tarjetas; en Maestros y otras pantallas, la pestaña queda en la URL. Sin migración ni rutas. **Solo lectura:** ningún paso guarda nada.
+
+**Prerrequisitos.** La `0.32.2 · UX 6` publicada; usuarios de prueba: comprador C1 (con GM asignados), planner P y tu admin A. Dispositivos: una laptop con Chrome (y Safari si se puede) y un iPhone. Datos de ejemplo: línea DENIM, agrupación VALOR, marca ALFA, proveedor «Proveedor Norte» (o el que tengas de prueba).
+
+### AN-A. Carga y errores (laptop, pasos 1 a 6)
+
+1. **Cambiar de pantalla.** Como P, desde el menú ir de Inicio a Registro de compras y, **dentro de Compras**, del Registro al Flujo mensual y a Viajes y embarques; después a Proyección y, dentro de Maestros, de Árbol de producto a Catálogos: al hacer clic, la pantalla muestra al instante su forma en gris (título, barra y tabla o tarjetas) y luego los datos, sin que la página salte. Anota si alguna se queda en gris más de 3 s o si en algún cambio la pantalla vieja se queda quieta sin señal.
+2. **Misma pantalla, otro elemento.** En el Registro, abre una compra y vuelve; en el Flujo, abre una fila y vuelve; en Tiendas y aperturas, cambia de pestaña: **no** aparece la forma en gris de toda la pantalla.
+3. **Primera carga de una tabla.** Al entrar por primera vez al Registro, la tabla muestra renglones grises mientras llegan las compras. Al filtrar después, conserva las filas y avisa «actualizando», como antes.
+4. **Página que no existe.** Abre `/compras/no-existe`: «No encontramos esta página» con «Volver al inicio», que lleva a Inicio.
+5. **Pantalla de otro rol.** Como C1, pega en la barra `/maestros/agrupacion-gmle`: un aviso breve, «Esta pantalla no está disponible para tu rol. Volviendo al inicio…», con el menú a la vista, y luego Inicio. Nunca una pantalla en blanco.
+6. **Pantalla de error.** No se puede forzar en producción (QA la probó). Si durante el hito aparece «Algo falló al mostrar esta pantalla», anota el «Código» si lo muestra, pulsa «Reintentar» y di si se recuperó. Nunca debe verse un texto técnico en inglés.
+
+### AN-B. Catálogos sin esperar (laptop, pasos 7 y 8)
+
+7. **Ida y vuelta.** Como C1, abre el Registro, pasa al Flujo y vuelve al Registro en menos de dos minutos: los filtros de género, mundo, línea y marca están listos al instante, sin «…».
+8. **Cambio de usuario.** Como P, abre el Registro; cierra sesión; entra como C1 **en la misma pestaña** y abre el Registro: todo funciona y C1 no ve nada que no viera antes. QA comprobó aparte que no se reutiliza nada de P.
+
+### AN-C. Celular (iPhone, pasos 9 a 11)
+
+9. **Flujo en tarjetas.** Como C1, Compras › Flujo mensual: la lista se ve en tarjetas con la fila (enlace), el estado en texto, IMI con su flecha, saldo por comprar, en camino y stock con el CD; posibles y por confirmar solo aparecen si no son cero. «Ordenar por» y «▲ Ascendente» / «▼ Descendente» cambian el orden; «Mostrar más» sigue; tocar la fila abre su detalle. Nada obliga a desplazar en horizontal.
+10. **Entregas de una compra.** Abre una compra con entregas: cada entrega es una tarjeta con mes, estado, unidades, recibidas y pendiente; si C1 puede asignar embarque o confirmar ingreso, el botón ocupa el ancho abajo de la tarjeta. **No lo pulses.** Los ingresos confirmados, también en tarjetas.
+11. **Registro.** Las tarjetas del Registro siguen como en la AL (paso 9).
+
+### AN-D. Pestañas en la URL (laptop, pasos 12 a 16)
+
+12. **Recargar.** Como P, en Maestros › Marcas y agrupaciones abre «Marcas relevantes por GML» y recarga: sigue en esa pestaña. Lo mismo en Tiendas y aperturas («Calendario»), Árbol de producto › Catálogos («Mundos»), Agrupaciones de estacionalidad («Faltantes»), Revisión de estacionalidad por línea (otra pestaña, con una agrupación elegida: sigue elegida), Carga de venta y stock («Cargas por mes») y, como A, Motor de IA («Uso»).
+13. **Responsables.** Como C1, en Responsables género-mundo elige «Todas» y recarga: sigue en «Todas», no vuelve a «Mis combinaciones».
+14. **Atrás.** En Tiendas y aperturas, pasa de «Tiendas» a «Calendario» y a «Importar»; Atrás vuelve a «Calendario» y luego a «Tiendas».
+15. **Compartir.** Copia el enlace de Compras › Proveedores › «Proveedor Norte» › «Historial» y ábrelo en otra pestaña (también como C1): abre ese proveedor en «Historial». Atrás vuelve a la lista.
+16. **Enlaces de siempre.** Desde el Árbol, el enlace a las marcas relevantes de un nodo y el de faltantes de estacionalidad abren lo mismo que antes; desde Usuarios, el enlace a los responsables de una persona abre la matriz filtrada por ella.
+
+**Con los tres roles.** Repite 1, 7 y 9 como A: nada nuevo que no viera ya.
+
+**Valores por defecto que confirmar** (ficha §11; se construyó con ellos mientras estabas de feriado): una línea, marca o tienda nueva puede tardar hasta 2 minutos en verse en otra sesión (en la misma pestaña, al instante); proveedores y viajes no se guardan; Totales por grupo, «Nueva compra» y la edición de líneas siguen sin tarjetas en el celular; Atrás vuelve a la pestaña anterior; la pantalla de error manda avisar «al administrador» y muestra el código de Next.
+
+Además, en cada paso: la versión del pie del menú es **0.32.2 · UX 6** o posterior y no hay errores en la consola. **Validación de negocio (Javier):** que la app ya no parece colgada al cambiar de pantalla, que el Flujo y una compra se pueden usar en el celular, y que en Maestros el enlace abre la misma pestaña.
+
 ## Informe (al terminar cualquier sección)
 
 Entrega: lista de pasos con ✔ / ✘, capturas de cada ✘, tiempos lentos y errores de consola. Marca como **bloqueante** cualquier cosa que impida usar la pantalla o muestre cifras distintas de las esperadas.

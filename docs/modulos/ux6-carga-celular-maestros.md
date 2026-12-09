@@ -1,6 +1,8 @@
 # UX 6 · Carga y errores, Compras en el celular y pestañas en la URL (tanda 5 del informe de UX, sin Inicio)
 
-> **Estado: especificación del `arquitecto` (opus), 2026-12-09, ajustada el mismo día con la segunda opinión del `arquitecto-revisor` (opus), cuyo veredicto fue «construible tras ajustar E1 y E2». Lo que cambió con la revisión va marcado *(rev.)*. Sin construir. Javier está de feriado: se construye con los valores por defecto de §11, que rigen hasta que él los confirme en el hito AN.**
+> **Estado: construida como `0.32.2 · UX 6` (2026-12-09), sin migración ni rutas; falta el hito con Javier (sección AN de `docs/pruebas/cowork-checklist.md`).** Commits en la rama `claude/ux6`, sobre la `0.32.1 · M7 s`: `b5683c0` (esta ficha), `120993a`, `351d3f2`, `1743ef1`, `8915e3a`, `5f042e5`, `be4ffb9`, `d462315`, `d37888e`, `c1cbc2f`, `b1a1cdd`, `edb843a` y `609509a` (T1 a T12), y los arreglos `d64cfd1`, `832959a`, `50af075` y `9f8180c`. QA apta y `seguridad` (sonnet) apta sobre E2 y `guard.ts`, con sus arreglos cerrados (QA H1 a H5; seguridad M1, M2 y M4). 11 319 pruebas en verde. Decisiones 451 a 460 registradas en `docs/DECISIONES.md`. Se construyó entera con los valores por defecto de §11, que rigen hasta que Javier los confirme en el hito. Lo que se apartó de esta especificación está en «Cambios respecto a la especificación», al final.
+>
+> *Historia de la ficha:* especificación del `arquitecto` (opus), 2026-12-09, ajustada el mismo día con la segunda opinión del `arquitecto-revisor` (opus), cuyo veredicto fue «construible tras ajustar E1 y E2». Lo que cambió con la revisión va marcado *(rev.)*.
 >
 > Responde a la **tanda 5** del informe `docs/ux/informe-ux-2026-12-07.md` (§5), **sin el cambio de fondo 5 (Inicio)**, que es M16 (`docs/modulos/16-inicio-cobertura-lineas.md`) y espera las respuestas de Javier:
 >
@@ -589,3 +591,27 @@ Sin `datos` ni `backend`. El `frontend` (opus) construye todo; `guard.ts` y la c
 | 14 | *(rev.)* ¿A quién manda avisar la pantalla de error? | **«al administrador»** | §3.2.2 |
 
 Ninguna bloquea la construcción.
+
+## Cambios respecto a la especificación
+
+Todo lo de §1.1 se construyó. Estas son las diferencias con lo escrito arriba, cada una con su motivo; las que un lector futuro podría cuestionar están también en la entrada de UX 6 de `docs/DECISIONES.md`.
+
+**E1 · Carga y errores.**
+- **Aviso de ruta no permitida dentro del shell.** §3.2.2 pedía sustituir el `return null` de `AppShell`. El aviso (`AvisoRutaNoPermitida`) se pinta en la columna de contenido, con el menú y la cabecera a la vista, en lugar de la página; el efecto que lleva a Inicio no cambia. Así el usuario no ve desaparecer todo mientras se redirige.
+- **La lista de módulos de Inicio también usa `EnlaceFila`.** No estaba en la tabla de §3.2.4, pero la medición en `next start` mostró siete rutas precargadas al abrir Inicio, y §3.2.4 manda pasar a `EnlaceFila` lo que la medición señale. Resultado: 0 precargas al abrir el Registro, Viajes y embarques o Inicio, y 2 rutas en Huecos y Flujo. **M16 rehace el Inicio y tiene que conservarlo.**
+- **Pantalla de error sin código (QA H4).** Sin `digest`, la línea es «Puedes reintentar. Si vuelve a pasar, avisa al administrador.», sin mencionar un código que no se muestra; con `digest`, la de §3.2.2 y «Código: …». El `console.error(error)` solo corre fuera de producción (seguridad M4). La pantalla es un componente común, `PantallaError`, que usan los tres archivos.
+
+**E2 · Caché de catálogos.**
+- **`forzar` reutiliza la lectura vigente (QA H2).** §3.3.1 decía que un `forzar` nunca reutiliza una lectura en vuelo. Construido: reutiliza la que empezó después de la última invalidación y del último `forzar` (su versión es la vigente); una empezada antes de una invalidación, nunca. Así la relectura de fondo y el `recargar()` que sigue a una escritura comparten una sola petición, en cualquier orden, sin perder la garantía de la regla 4.
+- **Salir cierra la caché (seguridad M1).** Además de vaciar, `cerrarCatalogos()` (que llama `BotonSalir` antes de `signOut()`) deja la caché cerrada: mientras tanto se lee sin guardar, y la reabre un dueño distinto o el siguiente `SIGNED_IN`. Con `SIGNED_OUT` la vigilancia también cierra.
+- **La vigilancia de la sesión la engancha la instancia, no el proveedor.** §3.3.2 ponía la suscripción a `onAuthStateChange` en `ProveedorCatalogos`. Vive en `src/lib/catalogos/sesion.ts` y la engancha `instancia.ts` con la primera lectura en el navegador, para no tener una suscripción por cada montaje del proveedor.
+- **Un 401 o 403 de cualquier ruta vacía la caché entera (seguridad M2).** §3.3.2 solo borraba la entrada del catálogo que recibía el rechazo. `api-client.ts` suma `suscribirRechazos`, que avisa de cada 401 o 403 de cualquier ruta y método, y la instancia vacía todo: un rechazo indica que la sesión o el rol cambiaron. Y el efecto «falta» no relee una llave cuya última lectura terminó en 401 o 403 (QA H3), para no entrar en un bucle de peticiones rechazadas.
+- **`useArbol` conserva el último árbol al cambiar de clave (QA H1).** Al pasar de «sin inactivos» a «con inactivos» (o al revés), mientras la clave nueva no tiene datos, devuelve el último árbol recibido del mismo dueño con `cargando: true`: el Árbol pinta «Actualizando…» sin perder el desplazamiento. Nunca el de otro dueño ni tras un error.
+- **`useArbol().setError` cambia de tipo.** Antes era el `setState` de React (aceptaba una función); ahora es `(m: string | null) => void`, el de `useCatalogo`. Ninguna pantalla le pasaba una función. La prueba de tipos de R-10 lo fija.
+- **La Proyección queda fuera de la caché.** Lee `/api/agrupaciones-marca` por su cuenta; figura con motivo en la lista de excepciones de la prueba de adopción (R-10), junto a Intercompany. Candidata a adoptar en otra tanda.
+
+**E3 · Compras en el celular.** La tarjeta del detalle de compra es un componente del kit, `TarjetasDeColumnas` en `src/components/ui/tarjetas-columnas.tsx`, con `camposTarjeta` y `ordenarCampos`. `vista-flujo.ts` exporta `CLAVES_ORDEN` para que la tabla y las tarjetas ordenen por las mismas columnas. Sin desvíos de comportamiento.
+
+**E4 · Pestañas en la URL.** `usePestanaUrl` y `useParametrosUrl` devuelven funciones estables (el Reporte GMLE pasa `verEnDetalle` a un componente con `memo`) y toleran la falta de contexto del router. Funciones puras nuevas fuera de `src/lib/url/`: `filtroDesdeUrl` y `cambiosUrlFiltro` (Responsables), `filtrosGmleDeUrl` y `cambiosUrlGmle` (`src/lib/reportes/filtros-url.ts`) y `proveedorDeUrl`. Venta y stock relee los mapeos al entrar en esa pestaña por cualquier camino, también con Atrás y Adelante (QA H5), con el patrón `pestanaAnterior` de Tiendas.
+
+**Versión y entrega (decisión 460).** Se publica entera como `0.32.2 · UX 6`: la revisión de seguridad de E2 no se alargó, así que no hizo falta partirla. Los commits llevan el prefijo `UX 6:` en vez de `UX:`.
