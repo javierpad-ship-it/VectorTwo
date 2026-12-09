@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { Badge } from "@/components/ui/badge";
 import { clasesBoton } from "@/components/ui/button";
 import { AYUDA_SIN_DECIDIR, selloCambio } from "@/lib/proyeccion/viva-vista";
@@ -58,14 +58,14 @@ export function TarjetaHueco({
             {t.genero} · {t.mundo}
           </p>
           <h3 className="mt-1 text-base font-bold uppercase leading-tight text-tinta">
-            <Link
+            <EnlaceFila
               href={hrefFlujo ?? enlaceFila(t)}
               className="after:absolute after:inset-0 after:z-10 after:content-[''] focus-visible:outline-none"
               aria-label={`Ver el flujo de ${t.genero} ${t.mundo} ${t.linea}${t.equivalencia ? ` ${t.equivalencia}` : ""}, ${t.agrupacion_marca}`}
             >
               {t.linea}
               {t.equivalencia ? ` › ${t.equivalencia}` : ""}
-            </Link>
+            </EnlaceFila>
           </h3>
           <p className="text-sm font-semibold uppercase tracking-wide text-tinta-suave">{t.agrupacion_marca}</p>
           {(cambio || sinDecidir) && (
@@ -142,13 +142,13 @@ export function TarjetaHueco({
             Ver flujo
           </span>
           {hrefComprar && (
-            <Link
+            <EnlaceFila
               href={hrefComprar}
               className={clasesBoton({ variante: tonoComprar, tamano: "sm", className: "relative z-20" })}
               aria-label={`Comprar para ${t.genero} ${t.mundo} ${t.linea}${t.equivalencia ? ` ${t.equivalencia}` : ""}, ${t.agrupacion_marca}`}
             >
               Comprar
-            </Link>
+            </EnlaceFila>
           )}
         </span>
       </div>

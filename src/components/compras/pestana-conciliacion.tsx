@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -51,9 +51,9 @@ export function PestanaConciliacion({
 
       <Alert tono="info">
         Para cerrar o reprogramar llegadas vencidas, usa{" "}
-        <Link href={RUTA_POR_CERRAR} className="font-semibold underline underline-offset-2">
+        <EnlaceFila href={RUTA_POR_CERRAR} className="font-semibold underline underline-offset-2">
           Viajes y embarques › Por cerrar
-        </Link>
+        </EnlaceFila>
         : se cierran por embarque, paquete o compra, nunca por línea.
       </Alert>
 
@@ -156,16 +156,16 @@ function FilaConciliacion({ f }: { f: ConciliacionFilaApi }) {
           {f.sugerencias.map((s) => (
             <div key={s.entrega_id} className="space-y-1">
               <p>
-                <Link href={`/compras/registro?compra=${s.compra_id}`} className="font-medium text-marca-oscura underline-offset-2 hover:underline">
+                <EnlaceFila href={`/compras/registro?compra=${s.compra_id}`} className="font-medium text-marca-oscura underline-offset-2 hover:underline">
                   {s.compra_numero}
-                </Link>{" "}
+                </EnlaceFila>{" "}
                 · entrega de {mesCorto(s.periodo_entrega)} {s.tipo === "vencida" ? "vencida" : "adelantada"} · {unidades(s.unidades)} u
               </p>
               <p className="text-tinta-suave">
                 {s.tipo === "vencida" ? "Si ya llegó, ciérrala con su embarque o su compra en «Por cerrar». " : "Si llegó antes, corrige su fecha en Viajes y embarques. "}
-                <Link href={RUTA_POR_CERRAR} className="font-medium text-marca-oscura underline underline-offset-2">
+                <EnlaceFila href={RUTA_POR_CERRAR} className="font-medium text-marca-oscura underline underline-offset-2">
                   Por cerrar
-                </Link>
+                </EnlaceFila>
               </p>
             </div>
           ))}

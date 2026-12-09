@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { AYUDA_SIN_DECIDIR, selloCambio } from "@/lib/proyeccion/viva-vista";
@@ -46,9 +46,9 @@ export function ListaFilas({
       fija: true,
       render: (f) => (
         <div className="min-w-40">
-          <Link href={enlace(f)} className="font-medium text-marca-oscura underline-offset-2 hover:underline">
+          <EnlaceFila href={enlace(f)} className="font-medium text-marca-oscura underline-offset-2 hover:underline">
             {f.ruta}
-          </Link>
+          </EnlaceFila>
           <p className="text-xs text-tinta-suave">{f.agrupacion}</p>
           <SellosProyeccion fila={f} fotoReferencia={fotoReferencia} fuente={fuente} />
           {f.fila.avisos.length > 0 && (

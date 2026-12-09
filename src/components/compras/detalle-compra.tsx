@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { RUTA_POR_CERRAR } from "./agrupadores/vista-por-cerrar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -285,9 +285,9 @@ function AgrupadoresDeCompra({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="text-xs font-medium uppercase tracking-wide text-tinta-suave">Viaje</span>
         {compra.viaje ? (
-          <Link href={hrefViaje(compra.viaje.id)} className="min-w-0 break-words font-medium text-marca-oscura underline-offset-2 hover:underline">
+          <EnlaceFila href={hrefViaje(compra.viaje.id)} className="min-w-0 break-words font-medium text-marca-oscura underline-offset-2 hover:underline">
             {textoViajeCompra(compra.viaje)}
-          </Link>
+          </EnlaceFila>
         ) : (
           <span className="text-tinta-suave">Sin viaje</span>
         )}
@@ -302,9 +302,9 @@ function AgrupadoresDeCompra({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="text-xs font-medium uppercase tracking-wide text-tinta-suave">Embarques</span>
           {embarques.map((e) => (
-            <Link key={e.id} href={hrefEmbarque(e.id)} className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca">
+            <EnlaceFila key={e.id} href={hrefEmbarque(e.id)} className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca">
               <Badge tono="marca">{`Embarque ${e.codigo} · ${unidades(e.unidades)} u`}</Badge>
-            </Link>
+            </EnlaceFila>
           ))}
           {sin > 0 && <Badge tono="neutro">{textoSinEmbarque(sin)}</Badge>}
           {onAsignarEmbarque && pendientes.length > 0 && (
@@ -396,9 +396,9 @@ function BloqueLinea({
               return (
                 <span className="flex flex-col items-start gap-1">
                   {asignaciones.map((a) => (
-                    <Link key={a.id} href={hrefEmbarque(a.embarque.id)} className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca">
+                    <EnlaceFila key={a.id} href={hrefEmbarque(a.embarque.id)} className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca">
                       <Badge tono="marca">{textoChipAsignacion(a)}</Badge>
-                    </Link>
+                    </EnlaceFila>
                   ))}
                   {sin > 0 && <Badge tono="neutro">{textoSinEmbarque(sin)}</Badge>}
                   {onAsignarEmbarque && pendiente && (
@@ -420,9 +420,9 @@ function BloqueLinea({
             render: (e: EntregaLineaApi) =>
               e.pendiente <= 0 ? null : kPrima !== null && e.periodo <= kPrima ? (
                 // 08e: un mes ya cargado no se confirma por línea: se cierra con su embarque o su compra en «Por cerrar».
-                <Link href={RUTA_POR_CERRAR} className="text-xs font-medium text-alerta underline underline-offset-2">
+                <EnlaceFila href={RUTA_POR_CERRAR} className="text-xs font-medium text-alerta underline underline-offset-2">
                   {textoEntregaVencidaCerrada((e.asignaciones ?? []).length > 0)}
-                </Link>
+                </EnlaceFila>
               ) : (
                 <Button tamano="sm" variante={e.vencida ? "primario" : "secundario"} disabled={ocupado} onClick={() => onConfirmarIngreso(l, numero, e)}>
                   Confirmar ingreso
@@ -462,9 +462,9 @@ function BloqueLinea({
             render: (r: RecepcionLineaApi) =>
               r.origen === "cierre" ? (
                 // 08e: una recepción de cierre no se quita suelta (`409 recepcion_de_cierre`): se deshace el cierre entero.
-                <Link href={RUTA_POR_CERRAR} className="text-xs font-medium text-marca-oscura underline underline-offset-2">
+                <EnlaceFila href={RUTA_POR_CERRAR} className="text-xs font-medium text-marca-oscura underline underline-offset-2">
                   Deshacer desde Por cerrar
-                </Link>
+                </EnlaceFila>
               ) : (
                 <Button variante="peligro" tamano="sm" disabled={ocupado} onClick={() => onQuitarIngreso(l, numero, r)}>
                   Quitar

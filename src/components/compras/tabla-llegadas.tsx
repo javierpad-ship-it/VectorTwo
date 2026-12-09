@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import Link from "next/link";
+import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -77,9 +77,9 @@ const claseEnlace = "font-medium text-marca-oscura underline-offset-2 hover:unde
 function Compra({ l }: { l: LlegadaApi }) {
   return (
     <span className="inline-flex flex-col leading-tight">
-      <Link href={hrefCompraLlegada(l.compra_id)} className={`whitespace-nowrap ${claseEnlace}`}>
+      <EnlaceFila href={hrefCompraLlegada(l.compra_id)} className={`whitespace-nowrap ${claseEnlace}`}>
         {l.numero}
-      </Link>
+      </EnlaceFila>
       {l.numero_oc && <span className="text-[11px] text-tinta-suave">OC {l.numero_oc}</span>}
     </span>
   );
@@ -89,13 +89,13 @@ function Embarque({ l }: { l: LlegadaApi }) {
   if (!l.embarque) return <span className="text-tinta-suave">—</span>;
   return (
     <span className="inline-flex flex-col leading-tight">
-      <Link href={hrefEmbarque(l.embarque.id)} className={`whitespace-nowrap ${claseEnlace}`}>
+      <EnlaceFila href={hrefEmbarque(l.embarque.id)} className={`whitespace-nowrap ${claseEnlace}`}>
         Embarque {l.embarque.codigo}
-      </Link>
+      </EnlaceFila>
       {l.paquete && (
-        <Link href={hrefEmbarque(l.embarque.id)} className="whitespace-nowrap text-[11px] text-marca-oscura underline-offset-2 hover:underline">
+        <EnlaceFila href={hrefEmbarque(l.embarque.id)} className="whitespace-nowrap text-[11px] text-marca-oscura underline-offset-2 hover:underline">
           P {l.paquete.codigo}
-        </Link>
+        </EnlaceFila>
       )}
     </span>
   );

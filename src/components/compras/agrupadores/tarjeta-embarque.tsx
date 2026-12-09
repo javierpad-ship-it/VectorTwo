@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { Badge } from "@/components/ui/badge";
 import type { EmbarqueApi, IngresoEmbarqueApi, SinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
 import { EstadoTarjetaBadge, ValidacionTexto } from "./insignias";
@@ -88,15 +88,15 @@ export function TarjetaEmbarque({
       <article className="flex h-full min-w-0 flex-col gap-3">
         <header className="flex min-w-0 flex-wrap items-start justify-between gap-2">
           <h3 className={`min-w-0 break-words text-sm font-semibold text-tinta group-hover:text-marca-oscura ${cancelado ? "line-through" : ""}`}>
-            <Link href={href} className="rounded-sm after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca">
+            <EnlaceFila href={href} className="rounded-sm after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca">
               {e.codigo} · {e.nombre}
-            </Link>
+            </EnlaceFila>
           </h3>
           {vencidoEnlazado && hrefVencido ? (
-            <Link href={hrefVencido} className="relative z-10 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca" title="Ver en «Por cerrar»: cerrar o reprogramar lo vencido" data-enlace-por-cerrar="">
+            <EnlaceFila href={hrefVencido} className="relative z-10 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca" title="Ver en «Por cerrar»: cerrar o reprogramar lo vencido" data-enlace-por-cerrar="">
               <EstadoTarjetaBadge ingreso={e.ingreso} />
               <span className="sr-only"> · cerrar o reprogramar en «Por cerrar»</span>
-            </Link>
+            </EnlaceFila>
           ) : (
             <EstadoTarjetaBadge ingreso={e.ingreso} />
           )}
@@ -137,18 +137,18 @@ export function TarjetaSinEmbarque({
       <article className="flex min-w-0 flex-col gap-2">
         <header className="flex flex-wrap items-start justify-between gap-2">
           <h3 className="text-sm font-semibold text-tinta group-hover:text-marca-oscura">
-            <Link href={href} className="rounded-sm after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca">
+            <EnlaceFila href={href} className="rounded-sm after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca">
               Sin embarque
-            </Link>
+            </EnlaceFila>
           </h3>
           <Badge tono="neutro">Sin agrupar</Badge>
         </header>
         <p className="text-lg font-semibold leading-tight tabular-nums text-tinta">{cifraSinEmbarque(sinEmbarque, mes)}</p>
         <p className="break-words text-xs text-tinta-suave tabular-nums">{textoSinEmbarque(sinEmbarque)}</p>
         {porCerrar && (
-          <Link href={porCerrar.href} className="relative z-10 self-start text-xs font-medium text-alerta underline underline-offset-2" data-enlace-por-cerrar="">
+          <EnlaceFila href={porCerrar.href} className="relative z-10 self-start text-xs font-medium text-alerta underline underline-offset-2" data-enlace-por-cerrar="">
             {porCerrar.texto}
-          </Link>
+          </EnlaceFila>
         )}
         <p className="text-xs font-medium text-marca-oscura">Asignar en «Sin agrupador» →</p>
       </article>

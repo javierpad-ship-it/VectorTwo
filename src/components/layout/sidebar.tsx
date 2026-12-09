@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -11,6 +11,7 @@ import { APP_VERSION } from "@/lib/version";
 import { ID_MENU_PRINCIPAL } from "./boton-menu";
 import { BotonSalir } from "./boton-salir";
 import { useMenuPlegado } from "./menu-plegado";
+import { MS_INTENCION_MENU, prefetchDeEnlace } from "./precarga-menu";
 
 export function Sidebar({
   perfil,
@@ -73,7 +74,7 @@ export function Sidebar({
         } ${abierto ? "transition-[translate]" : "transition-[translate,visibility]"}`}
       >
         <div className="flex h-14 items-center border-b border-borde px-4">
-          <Link ref={enlaceInicio} href="/" onClick={() => onCerrar(false)} className="flex items-center" aria-label="Vector Two, inicio">
+          <EnlaceMenu ref={enlaceInicio} href="/" onClick={() => onCerrar(false)} className="flex items-center" aria-label="Vector Two, inicio">
             <Image
               src="/marca/logo-horizontal.png"
               alt="Vector Two"
@@ -82,7 +83,7 @@ export function Sidebar({
               priority
               className="h-9 w-auto"
             />
-          </Link>
+          </EnlaceMenu>
         </div>
 
         <nav aria-label="Menú principal" className="flex-1 overflow-y-auto px-3 py-4">
@@ -198,7 +199,7 @@ function GrupoDelMenu({
           }
           return (
             <li key={hrefDe(l)}>
-              <Link
+              <EnlaceMenu
                 href={hrefConFiltros(l, pathname, leerParametro)}
                 onClick={() => onCerrar(false)}
                 title={l.ayuda}
@@ -208,12 +209,68 @@ function GrupoDelMenu({
                 }`}
               >
                 {l.label}
-              </Link>
+              </EnlaceMenu>
             </li>
           );
         })}
       </ul>
     </div>
+  );
+}
+
+/**
+ * UX 6 (§3.2.4, decisión 453): un enlace del menú que no precarga hasta que hay intención sostenida (puntero encima, toque o foco durante
+ * `MS_INTENCION_MENU` ms); entonces pasa a la precarga automática de Next y ya no vuelve atrás. Si la intención se suelta antes, no precarga.
+ * Las demás props van tal cual al `Link` (y los manejadores propios se siguen llamando).
+ */
+function EnlaceMenu({ onMouseEnter, onMouseLeave, onTouchStart, onFocus, onBlur, ...props }: ComponentProps<typeof Link>) {
+  // Cuánto duró la intención que disparó la precarga (`null` = ninguna todavía).
+  const [msIntencion, setMsIntencion] = useState<number | null>(null);
+  const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const empezar = () => {
+    if (msIntencion !== null || temporizador.current !== null) return;
+    const desde = Date.now();
+    temporizador.current = setTimeout(() => {
+      temporizador.current = null;
+      setMsIntencion(Date.now() - desde);
+    }, MS_INTENCION_MENU);
+  };
+  const soltar = () => {
+    if (temporizador.current === null) return;
+    clearTimeout(temporizador.current);
+    temporizador.current = null;
+  };
+  useEffect(
+    () => () => {
+      if (temporizador.current !== null) clearTimeout(temporizador.current);
+    },
+    [],
+  );
+  return (
+    <Link
+      {...props}
+      prefetch={prefetchDeEnlace(msIntencion !== null, msIntencion ?? 0)}
+      onMouseEnter={(e) => {
+        onMouseEnter?.(e);
+        empezar();
+      }}
+      onMouseLeave={(e) => {
+        onMouseLeave?.(e);
+        soltar();
+      }}
+      onTouchStart={(e) => {
+        onTouchStart?.(e);
+        empezar();
+      }}
+      onFocus={(e) => {
+        onFocus?.(e);
+        empezar();
+      }}
+      onBlur={(e) => {
+        onBlur?.(e);
+        soltar();
+      }}
+    />
   );
 }
 

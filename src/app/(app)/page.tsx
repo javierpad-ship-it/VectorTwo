@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { perfilActual } from "@/lib/auth/guard";
 import { ETIQUETA_ROL, puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import { puedeVerRuta } from "@/lib/nav";
@@ -78,9 +78,9 @@ function ListaModulos({ modulos, rol }: { modulos: Modulo[]; rol: Rol | null }) 
             <div className="flex-1">
               <div className="text-sm font-medium">
                 {enlazable && m.href ? (
-                  <Link href={m.href} className="text-marca-oscura underline-offset-2 hover:underline">
+                  <EnlaceFila href={m.href} className="text-marca-oscura underline-offset-2 hover:underline">
                     {m.nombre}
-                  </Link>
+                  </EnlaceFila>
                 ) : (
                   m.nombre
                 )}

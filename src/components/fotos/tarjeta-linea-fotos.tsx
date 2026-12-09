@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { Badge } from "@/components/ui/badge";
 import { ETIQUETA_ESTADO_COMPRA } from "@/lib/compras/tipos-api";
 import type { LineaConFotosApi } from "@/lib/fotos/tipos-api";
@@ -33,9 +33,9 @@ export function TarjetaLineaFotos({
     <article className="space-y-3 rounded-xl border border-borde bg-superficie p-4 shadow-sm" aria-label={`Línea de ${compra.numero}: ${titularLinea(linea)}`}>
       <header className="space-y-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Link href={hrefCompraDeFoto(compra.id)} className="text-sm font-semibold text-marca-oscura underline-offset-2 hover:underline">
+          <EnlaceFila href={hrefCompraDeFoto(compra.id)} className="text-sm font-semibold text-marca-oscura underline-offset-2 hover:underline">
             {compra.numero}
-          </Link>
+          </EnlaceFila>
           <span className="text-sm text-tinta-suave">· {compra.proveedor.nombre}</span>
           {compra.viaje && <span className="text-xs text-tinta-suave">· {compra.viaje.codigo}</span>}
           <span className="ml-auto flex flex-wrap items-center gap-1">

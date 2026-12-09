@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Columna } from "@/components/ui/data-table";
@@ -44,9 +44,9 @@ export function ListaViajes({
       titulo: "Viaje",
       render: (v) => (
         <div className="min-w-40">
-          <Link href={enlace(v)} className="font-medium text-marca-oscura underline-offset-2 hover:underline">
+          <EnlaceFila href={enlace(v)} className="font-medium text-marca-oscura underline-offset-2 hover:underline">
             Viaje {v.codigo}
-          </Link>
+          </EnlaceFila>
           <p className="text-xs text-tinta">{v.nombre}</p>
           {viajeActivo === v.id && (
             <span className="mt-0.5 inline-block">

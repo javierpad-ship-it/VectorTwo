@@ -73,7 +73,7 @@ describe("R-9 · el <aside> del menú", () => {
   });
 
   it("al abrir, el foco pasa al primer enlace del menú («Vector Two, inicio»)", () => {
-    expect(SIDEBAR).toMatch(/<Link ref=\{enlaceInicio\}[^\n]*aria-label="Vector Two, inicio"/);
+    expect(SIDEBAR).toMatch(/<EnlaceMenu ref=\{enlaceInicio\}[^\n]*aria-label="Vector Two, inicio"/);
     expect(SIDEBAR).toMatch(/useEffect\(\(\) => \{\s*if \(abierto\) enlaceInicio\.current\?\.focus\(\);\s*\}, \[abierto\]\);/);
   });
 });
@@ -86,7 +86,7 @@ describe("R-9 · onCerrar(devolverFoco) siempre desde funciones explícitas", ()
 
   it("los enlaces (el del logo y los de cada grupo) llaman a onCerrar(false)", () => {
     expect(SIDEBAR).toMatch(/aria-label="Vector Two, inicio"/);
-    expect(SIDEBAR).toMatch(/<Link ref=\{enlaceInicio\} href="\/" onClick=\{\(\) => onCerrar\(false\)\}/);
+    expect(SIDEBAR).toMatch(/<EnlaceMenu ref=\{enlaceInicio\} href="\/" onClick=\{\(\) => onCerrar\(false\)\}/);
     expect(SIDEBAR).toMatch(/href=\{hrefConFiltros\(l, pathname, leerParametro\)\}\s+onClick=\{\(\) => onCerrar\(false\)\}/);
   });
 

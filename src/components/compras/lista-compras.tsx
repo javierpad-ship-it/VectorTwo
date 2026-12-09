@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Columna } from "@/components/ui/data-table";
@@ -87,9 +87,9 @@ function insigniasEmbarques(c: CompraApi): ReactNode {
   return (
     <span className="flex flex-wrap gap-1">
       {embarques.map((e) => (
-        <Link key={e.id} href={hrefEmbarque(e.id)} title={`${unidades(e.unidades)} u${e.paquetes.length > 0 ? ` · paquetes ${e.paquetes.join(", ")}` : ""}`}>
+        <EnlaceFila key={e.id} href={hrefEmbarque(e.id)} title={`${unidades(e.unidades)} u${e.paquetes.length > 0 ? ` · paquetes ${e.paquetes.join(", ")}` : ""}`}>
           <Badge tono="marca">{e.codigo}</Badge>
-        </Link>
+        </EnlaceFila>
       ))}
       {sin > 0 && <Badge tono="neutro">{textoSinEmbarque(sin)}</Badge>}
     </span>
@@ -146,9 +146,9 @@ function TarjetaCompra({ compra: c, enlace, hoy, masColumnas }: { compra: Compra
   const avisos = insigniasAvisos(c);
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 rounded-lg border border-borde bg-superficie px-3 pb-3 text-sm">
-      <Link href={enlace} className={`flex min-h-11 items-center font-medium ${CLASE_ENLACE}`}>
+      <EnlaceFila href={enlace} className={`flex min-h-11 items-center font-medium ${CLASE_ENLACE}`}>
         {c.numero}
-      </Link>
+      </EnlaceFila>
       {(c.numero_oc || c.referencia) && (
         <div className="flex min-h-11 max-w-40 flex-col items-end justify-center text-right text-xs">
           {c.numero_oc && <span className="break-all font-medium text-tinta">{textoOc(c.numero_oc)}</span>}
@@ -183,10 +183,10 @@ function TarjetaCompra({ compra: c, enlace, hoy, masColumnas }: { compra: Compra
         {c.viaje && (
           <>
             <span aria-hidden="true">·</span>
-            <Link href={hrefViaje(c.viaje.id)} className={`whitespace-nowrap font-medium ${CLASE_ENLACE}`} title={textoViajeCompra(c.viaje)}>
+            <EnlaceFila href={hrefViaje(c.viaje.id)} className={`whitespace-nowrap font-medium ${CLASE_ENLACE}`} title={textoViajeCompra(c.viaje)}>
               Viaje {c.viaje.codigo}
               {c.viaje.estado === "cerrado" ? " (cerrado)" : ""}
-            </Link>
+            </EnlaceFila>
           </>
         )}
         {entregas !== "—" && (
@@ -271,9 +271,9 @@ export function ListaCompras({
       ),
       render: (c) => (
         <div>
-          <Link href={enlace(c)} className="font-medium text-marca-oscura underline-offset-2 hover:underline">
+          <EnlaceFila href={enlace(c)} className="font-medium text-marca-oscura underline-offset-2 hover:underline">
             {c.numero}
-          </Link>
+          </EnlaceFila>
           {c.numero_oc && <p className="break-all text-xs font-medium text-tinta">{textoOc(c.numero_oc)}</p>}
           {c.referencia && <p className="text-xs text-tinta-suave">ref. {c.referencia}</p>}
         </div>
@@ -299,10 +299,10 @@ export function ListaCompras({
       ordenable: true,
       render: (c) =>
         c.viaje ? (
-          <Link href={hrefViaje(c.viaje.id)} className="text-xs text-marca-oscura underline-offset-2 hover:underline" title={textoViajeCompra(c.viaje)}>
+          <EnlaceFila href={hrefViaje(c.viaje.id)} className="text-xs text-marca-oscura underline-offset-2 hover:underline" title={textoViajeCompra(c.viaje)}>
             <span className="whitespace-nowrap font-medium">{c.viaje.codigo}</span>
             <span className="block max-w-40 truncate text-tinta-suave">{c.viaje.nombre}{c.viaje.estado === "cerrado" ? " (cerrado)" : ""}</span>
-          </Link>
+          </EnlaceFila>
         ) : (
           <span className="text-tinta-suave">—</span>
         ),

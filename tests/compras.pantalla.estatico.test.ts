@@ -110,7 +110,7 @@ describe("08i · recorrido «hueco → compra»", () => {
   it("R-11: «Comprar» y «Volver al hueco» cambian de página con Link o router.push, nunca con `irA` del panel; el contexto se limpia explícitamente", () => {
     for (const f of ["src/components/compras/tarjeta-hueco.tsx", "src/components/compras/detalle-fila.tsx"]) {
       const c = sinComentarios(fuente(f));
-      expect(c, f).toMatch(/<Link\s+href=\{hrefComprar\}/);
+      expect(c, f).toMatch(/<(?:Link|EnlaceFila)\s+href=\{hrefComprar\}/);
       expect(c, f).not.toContain("irA(");
     }
     const registro = sinComentarios(fuente("src/app/(app)/compras/registro/registro-panel.tsx"));
