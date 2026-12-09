@@ -235,7 +235,7 @@ describe("el tablero completo, por rol", () => {
     url.query = `am=${ID.amB}`;
     const s = html(createElement(TableroPanel, { esAdmin: true }));
     expect(s).toContain("Sin venta ni proyección con estos filtros");
-    expect(s).toContain("Limpiar filtros");
+    expect(s).toContain("Quitar filtros");
     expect(s).toContain("Resumen para decidir");
     expect(s).toContain("Crecimiento declarado, implícito y tendencia");
     expect(s).not.toContain("Mes a mes");
@@ -267,9 +267,9 @@ describe("estados vacíos y de error", () => {
     expect(error).toContain('role="alert"');
     expect(error).toContain("No se pudo leer el tablero.");
     expect(error).toContain("Reintentar");
-    expect(error).toContain("Limpiar filtros");
+    expect(error).toContain("Quitar filtros");
     expect(render("La proyección no existe.", "proyeccion_no_encontrada")).toContain("Abrir la proyección por defecto");
-    expect(render("La marca no es de esas agrupaciones.", "marca_fuera_de_agrupacion")).toContain("Limpiar filtros");
+    expect(render("La marca no es de esas agrupaciones.", "marca_fuera_de_agrupacion")).toContain("Quitar filtros");
   });
 
   it("con error, el panel no deja a la vista el tablero de otra consulta", () => {
@@ -447,8 +447,8 @@ describe("explorar: filtros, tarjetas, gráfico y tablas", () => {
     const s = html(createElement(FiltrosTablero, { filtros: filtros({ generos: [ID.hombre], mundo: ID.urbano, tiendas: [ID.t03] }), opciones: opciones(), tablero: tablero(), onCambiar: noop, onLimpiar: noop }));
     expect(s).toMatch(/<div class="flex flex-wrap items-center gap-2 md:hidden"><button[^>]*>Filtros \(3\)<\/button>/);
     expect(s).toContain("hidden md:block");
-    expect(s).toContain("Limpiar filtros");
-    expect(html(createElement(FiltrosTablero, { filtros: FILTROS_VACIOS, opciones: opciones(), tablero: tablero(), onCambiar: noop, onLimpiar: noop }))).not.toContain("Limpiar filtros");
+    expect(s).toContain("Quitar filtros");
+    expect(html(createElement(FiltrosTablero, { filtros: FILTROS_VACIOS, opciones: opciones(), tablero: tablero(), onCambiar: noop, onLimpiar: noop }))).not.toContain("Quitar filtros");
   });
 
   it("las cuatro tarjetas (dos por fila en el móvil), el puente del recorte en una línea y las alertas del recorte", () => {

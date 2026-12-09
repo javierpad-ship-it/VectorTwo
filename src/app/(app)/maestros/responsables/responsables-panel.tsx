@@ -231,10 +231,11 @@ export function ResponsablesPanel({ rol, usuarioId, responsableInicial }: { rol:
                 etiqueta="Filtrar combinaciones"
                 activo={chipActivo}
                 onCambiar={elegirChip}
+                // UX 3 (arreglo 12, decisión 418): «Mis combinaciones» primero (solo si hay), luego «Todas» y «Faltantes».
                 items={[
+                  ...(conteos.mias > 0 ? [{ id: "mias" as const, label: "Mis combinaciones", conteo: conteos.mias }] : []),
                   { id: "todas", label: "Todas", conteo: conteos.todas },
                   { id: "faltantes", label: "Faltantes", conteo: conteos.faltantes },
-                  ...(conteos.mias > 0 ? [{ id: "mias" as const, label: "Mis combinaciones", conteo: conteos.mias }] : []),
                 ]}
               />
               <Select

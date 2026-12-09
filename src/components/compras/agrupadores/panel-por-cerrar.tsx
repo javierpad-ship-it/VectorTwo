@@ -189,9 +189,10 @@ export function PanelPorCerrar({ ctx, onCambio, lectura: lecturaPanel }: { ctx: 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <Chips
           etiqueta="Responsable"
+          // UX 3 (arreglo 12, decisión 418): «Mis…» primero y «Todos», como en Embarques y Viajes.
           items={[
-            { id: "todos", label: "Todas" },
             { id: "mios", label: "Mis embarques" },
+            { id: "todos", label: "Todos" },
           ]}
           activo={mio ? "mios" : "todos"}
           onCambiar={(id) => ctx.cambiar({ mio: id === "mios" })}
@@ -214,7 +215,7 @@ export function PanelPorCerrar({ ctx, onCambio, lectura: lecturaPanel }: { ctx: 
       {visibles.length === 0 ? (
         <EmptyState
           titulo={grupos.length === 0 ? `No hay llegadas por cerrar: todo lo que debía entrar hasta ${mesLargo(datos.k_prima)} está cerrado o reprogramado.` : "Ninguna llegada con estos filtros."}
-          detalle={grupos.length === 0 ? undefined : "Cambia el filtro a Todas para ver el resto."}
+          detalle={grupos.length === 0 ? undefined : "Elige «Todos» en Responsable y «Todas» en Tipo de llegada para ver el resto."}
         />
       ) : (
         <ul className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label="Llegadas por cerrar">

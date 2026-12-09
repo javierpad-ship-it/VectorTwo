@@ -104,7 +104,7 @@ export function BarraFiltros({
         <Switch checked={filtros.soloAnomalias} onChange={(soloAnomalias) => onCambiar({ soloAnomalias })} label="Solo anomalías" />
         <Switch checked={filtros.incluirInactivos} onChange={(incluirInactivos) => onCambiar({ incluirInactivos })} label="Incluir inactivos" />
         <Button variante="fantasma" tamano="sm" className="ml-auto" disabled={!hayFiltros(filtros)} onClick={() => onCambiar(FILTROS_VACIOS)}>
-          Limpiar filtros
+          Quitar filtros
         </Button>
       </div>
     </div>

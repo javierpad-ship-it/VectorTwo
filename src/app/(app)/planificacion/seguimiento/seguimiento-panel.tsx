@@ -406,7 +406,7 @@ export function SeguimientoPanel() {
                     </Field>
                     {hayFiltrosTabla(filtros) && (
                       <Button variante="fantasma" className="h-11!" onClick={() => cambiar(limpiarFiltrosTabla(filtros))}>
-                        Limpiar filtros
+                        Quitar filtros
                       </Button>
                     )}
                   </div>

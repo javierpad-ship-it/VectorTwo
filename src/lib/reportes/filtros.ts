@@ -54,7 +54,7 @@ export const FILTROS_VACIOS: FiltrosGmle = {
   incluirInactivos: false,
 };
 
-/** ¿Hay algún filtro distinto del estado inicial? (habilita "Limpiar filtros"). */
+/** ¿Hay algún filtro distinto del estado inicial? (habilita "Quitar filtros"). */
 export function hayFiltros(f: FiltrosGmle): boolean {
   return (Object.keys(FILTROS_VACIOS) as (keyof FiltrosGmle)[]).some((k) => f[k] !== FILTROS_VACIOS[k]);
 }

@@ -72,7 +72,7 @@ export function ListaLaminas({
         </span>
         {hayFiltrosLista(filtros) && (
           <Button variante="fantasma" tamano="sm" className="h-11! md:h-8!" onClick={onLimpiar}>
-            Limpiar filtros
+            Quitar filtros
           </Button>
         )}
       </div>

@@ -127,7 +127,7 @@ describe("07i §4.1 · filtros en la URL", () => {
     expect(aplicarCambio(f, { segmento: "mismas" }, REF)).toMatchObject({ segmento: "mismas", gml: POLOS });
   });
 
-  it("«Limpiar filtros» quita diagnóstico, sin revisar, género, mundo y búsqueda, y conserva referencia, segmento, vista y detalle", () => {
+  it("«Quitar filtros» quita diagnóstico, sin revisar, género, mundo y búsqueda, y conserva referencia, segmento, vista y detalle", () => {
     const f = filtros({ referencia: REF_ARCHIVADA, segmento: "mismas", vista: "lineas", diagnostico: "venta_floja", sin_revisar: true, genero: GEN_H, mundo: URB, q: "x", gml: POLOS });
     expect(limpiarFiltrosTabla(f)).toEqual({ ...FILTROS_DEFECTO, referencia: REF_ARCHIVADA, segmento: "mismas", vista: "lineas", gml: POLOS });
   });

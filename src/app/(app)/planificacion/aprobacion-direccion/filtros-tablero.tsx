@@ -195,14 +195,14 @@ export function ControlesFiltros({ filtros, opciones, tablero, onCambiar }: Prop
 
 /**
  * Barra de filtros de «Explorar». En pantallas anchas, los controles a la vista; en el móvil, un botón «Filtros (3)» que los abre en un modal. Todos
- * los filtros viven en la URL de la página. «Limpiar filtros» quita el recorte y conserva la proyección, la comparada y el desglose.
+ * los filtros viven en la URL de la página. «Quitar filtros» quita el recorte y conserva la proyección, la comparada y el desglose.
  */
 export function FiltrosTablero({ filtros, opciones, tablero, onCambiar, onLimpiar }: Omit<PropsControles, "opciones"> & { opciones: OpcionesTableroApi | null; onLimpiar: () => void }) {
   const [abierto, setAbierto] = useState(false);
   const n = cuentaFiltros(filtros);
   const limpiar = n > 0 && (
     <Button variante="fantasma" className="h-11! md:h-8!" onClick={onLimpiar}>
-      Limpiar filtros
+      Quitar filtros
     </Button>
   );
   return (
@@ -228,7 +228,7 @@ export function FiltrosTablero({ filtros, opciones, tablero, onCambiar, onLimpia
             <>
               {n > 0 && (
                 <Button variante="secundario" className="h-11! px-5!" onClick={onLimpiar}>
-                  Limpiar filtros
+                  Quitar filtros
                 </Button>
               )}
               <Button className="h-11! px-5!" onClick={() => setAbierto(false)}>

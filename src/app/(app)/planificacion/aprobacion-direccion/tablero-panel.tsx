@@ -76,7 +76,7 @@ export function ErrorTablero({ mensaje, codigo, hayFiltros, onReintentar, onPorD
         )}
         {(accion === "limpiar_filtros" || (accion === "reintentar" && hayFiltros)) && (
           <Button variante="secundario" className="h-11! px-5!" onClick={onLimpiar}>
-            Limpiar filtros
+            Quitar filtros
           </Button>
         )}
         {accion !== "abrir_por_defecto" && (
@@ -235,7 +235,7 @@ export function TableroPanel({ esAdmin }: { esAdmin: boolean }) {
             {recorteVacio(t) ? (
               <EmptyState titulo="Sin venta ni proyección con estos filtros" detalle={t.filtros.texto}>
                 <Button variante="secundario" className="h-11! px-5!" onClick={limpiar}>
-                  Limpiar filtros
+                  Quitar filtros
                 </Button>
               </EmptyState>
             ) : (
