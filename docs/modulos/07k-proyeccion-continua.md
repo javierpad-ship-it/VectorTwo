@@ -82,6 +82,7 @@ Migración `0057_deshacer_evento.sql`; md5 de la función `deshacer_evento_proye
 **Pendientes.**
 - Límite de frecuencia de la simulación (seguridad, H2). Cada simulación lee el evento, sus cambios y las tiendas tocadas; solo la piden admin, planner y gerente de compras.
 - Una prueba que compare la lista fija de columnas de TypeScript (`COLUMNAS_SET_REGISTRO` y `COLUMNAS_SET_TIENDA`) con la de la `0057`. Hoy se mantienen a mano en los dos lados.
+- *Hechos en 0.32.1:* los dos de arriba (H2, con 30 solicitudes por minuto y perfil y `429 demasiadas_solicitudes`; y la prueba `tests/proyeccion.deshacer-columnas.test.ts`). Queda el del foco.
 - Revisar el foco del modal con un lector de pantalla real.
 
 ### Cambios tras la revisión (2026-12-08)

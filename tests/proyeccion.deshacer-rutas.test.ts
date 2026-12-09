@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { estadoFalso } from "./curvas.fake-db";
+import { estadoFalso, PERFIL_FALSO } from "./curvas.fake-db";
 import { estado as base, reiniciar, sembrar, type Fila } from "./proyeccion.fake-db";
 import { contexto, reiniciarContexto } from "./proyeccion.contexto-falso";
 
@@ -36,6 +36,7 @@ import { construirVenta, AM, N, tiendas as tiendasFixture } from "./proyeccion.f
 import type { ProyeccionApi } from "@/lib/proyeccion/tipos-api";
 import type { ListaEventosApi, ResultadoDeshacerApi, SimulacionDeshacerApi } from "@/lib/proyeccion/tipos-viva";
 import { COLUMNAS_SET_REGISTRO, COLUMNAS_SET_TIENDA, TOPE_REGISTROS_DESHACER, TOPE_RESUMEN_BYTES } from "@/lib/proyeccion/deshacer-reglas";
+import { limitadorDeshacer, TOPE_DESHACER_POR_MINUTO, VENTANA_DESHACER_MS } from "@/lib/proyeccion/limite-deshacer";
 
 /**
  * 07k E2b por las rutas, con la base falsa en memoria: `POST /api/proyeccion/eventos/[eventoId]/deshacer`. La base falsa no tiene triggers: la prueba
@@ -264,6 +265,7 @@ const putTienda = (id: string, tienda: string, anio: number, cuerpo: unknown) =>
 const decisionDe = (a: Fila) => ({ decidido: a.decidido ?? null, origen: a.origen ?? null, propuesto: a.propuesto ?? null, nota: a.nota ?? null });
 
 beforeEach(() => {
+  limitadorDeshacer.reiniciar();
   reiniciar();
   reiniciarContexto();
   estadoFalso.rol = "planner";
@@ -775,5 +777,60 @@ describe("Seguridad H3 por la ruta", () => {
     expect(llamadasFuncion).not.toHaveBeenCalled();
     expect(llamadas).toHaveLength(0);
     for (const a of filasDe("proyeccion_fila_anios").filter((x) => clonadas.has(x.fila_id))) expect(a).toMatchObject({ decidido: 1200, origen: "manual" });
+  });
+});
+
+describe("Seguridad H2 por la ruta: tope de solicitudes por perfil", () => {
+  it("el guard va antes (401/403 no cuentan); simular y confirmar suman al mismo tope; al pasarlo 429 demasiadas_solicitudes con Retry-After, antes del cuerpo y de la base", async () => {
+    estadoFalso.rol = "sin_sesion";
+    for (let i = 0; i < TOPE_DESHACER_POR_MINUTO + 5; i++) expect((await deshacer(INEXISTENTE, { simular: true })).status).toBe(401);
+    estadoFalso.rol = "comprador";
+    expect((await deshacer(INEXISTENTE, { simular: true })).status).toBe(403);
+    estadoFalso.rol = "planner";
+    expect(limitadorDeshacer.claves).toBe(0);
+
+    const id = await nuevaViva();
+    const ev = await conHistorial(id, "decision", () => putFila(id, DENIM_REC, 2027, { decidido: 5000, origen: "manual" }));
+    const sim = await simular(ev.id as string); // 1
+    for (let i = 1; i < TOPE_DESHACER_POR_MINUTO - 1; i++) expect((await deshacer(INEXISTENTE, { simular: true })).status).toBe(404);
+    expect((await deshacer(ev.id as string, { simular: false })).status).toBe(400); // el 30.º, confirmar sin huella: también cuenta
+
+    const eventosAntes = filasDe("proyeccion_eventos").length;
+    const r = await deshacer(ev.id as string, { simular: false, huella: sim.huella });
+    expect(r.status).toBe(429);
+    const c = await leer(r);
+    expect(c.codigo).toBe("demasiadas_solicitudes");
+    expect(c.error).toMatch(/^Has hecho demasiadas solicitudes de deshacer en poco tiempo\. Espera \d+ segundos? y vuelve a intentarlo\.$/);
+    const espera = Number(r.headers.get("retry-after"));
+    expect(Number.isInteger(espera)).toBe(true);
+    expect(espera).toBeGreaterThanOrEqual(1);
+    expect(espera).toBeLessThanOrEqual(VENTANA_DESHACER_MS / 1000);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(llamadas).toHaveLength(0);
+    expect(filasDe("proyeccion_eventos")).toHaveLength(eventosAntes);
+    expect(registro(DENIM_REC, 2027).decidido).toBe(5000);
+    expect((await deshacer(ev.id as string, { simular: true })).status).toBe(429);
+    // Antes del cuerpo y de la base: un cuerpo inválido o un evento inexistente también dan 429 (no 400 ni 404).
+    expect((await deshacer(ev.id as string, { simular: true, otro: 1 })).status).toBe(429);
+    expect((await deshacer(INEXISTENTE, { simular: true })).status).toBe(429);
+
+    // Otro perfil no se ve afectado.
+    expect(limitadorDeshacer.intentar("otro-perfil").permitido).toBe(true);
+    expect(limitadorDeshacer.claves).toBe(2);
+  });
+
+  it("pasada la ventana vuelve a dejar pasar", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-09T12:00:00.000Z"));
+      for (let i = 0; i < TOPE_DESHACER_POR_MINUTO; i++) limitadorDeshacer.intentar(PERFIL_FALSO.id);
+      const r = await deshacer(INEXISTENTE, { simular: true });
+      expect(r.status).toBe(429);
+      expect(r.headers.get("retry-after")).toBe(String(VENTANA_DESHACER_MS / 1000));
+      vi.setSystemTime(new Date(Date.now() + VENTANA_DESHACER_MS));
+      expect((await deshacer(INEXISTENTE, { simular: true })).status).toBe(404);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -278,6 +278,21 @@ describe("modal Deshacer: cada error", () => {
     expect(accionErrorDeshacer(null, false).accion).toBe("resimular");
   });
 
+  it("Seguridad H2: 429 demasiadas_solicitudes muestra la frase del servidor, sin repetir solo ni bloquear el botón", () => {
+    const m = "Has hecho demasiadas solicitudes de deshacer en poco tiempo. Espera 20 segundos y vuelve a intentarlo.";
+    for (const alConfirmar of [true, false]) {
+      const a = accionErrorDeshacer("demasiadas_solicitudes", alConfirmar);
+      expect(a.auto).toBe(false);
+      expect(a.bloquea).toBe(false);
+    }
+    const c = modal(errorConfirmar("demasiadas_solicitudes", m));
+    expect(c).toContain(m);
+    expect(deshabilitado(etiquetaDe(c, "Reintentar"))).toBe(false);
+    const s = modal({ simulando: false, sim: null, error: { de: "simular", e: { mensaje: m, codigo: "demasiadas_solicitudes", detalle: null } } });
+    expect(s).toContain(`No se pudo ver qué se puede deshacer: ${m}`);
+    expect(etiquetaDe(s, "Volver a simular")).toContain("<button");
+  });
+
   it("perfil_no_valido: el mensaje, sin acción", () => {
     const m = "Tu usuario no puede deshacer (perfil inactivo o sin rol). Pide a un admin que lo revise.";
     const s = modal(errorConfirmar("perfil_no_valido", m));

@@ -2,6 +2,18 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.32.1 · M7 s — 2026-12-09
+
+**Tope de frecuencia en el Deshacer y prueba de las listas de columnas** (los dos pendientes aceptados de la E2b de `docs/modulos/07k-proyeccion-continua.md`; decisiones 425 a 431 de `DECISIONES.md`, nota «Resueltos en 0.32.1»). Versión de parche: no cambia nada de lo que se ve en un uso normal.
+
+**Seguridad (H2).** `POST /api/proyeccion/eventos/[eventoId]/deshacer` admite a lo sumo **30 solicitudes por minuto por perfil**, sumando vistas previas y confirmaciones (las dos leen el evento, sus cambios y la tienda; confirmar además escribe). Un deshacer normal gasta dos o tres, así que caben unos diez por minuto, y un bucle o un script queda frenado enseguida. Al pasarlo responde `429 demasiadas_solicitudes` con la frase «Has hecho demasiadas solicitudes de deshacer en poco tiempo. Espera *n* segundos y vuelve a intentarlo.» y la cabecera `Retry-After`. El tope se mira justo después del guard, antes de leer el cuerpo o la base. El modal muestra esa frase con «Volver a simular» o «Reintentar», sin repetir solo ni bloquear el botón. El limitador es nuevo y genérico, `src/lib/seguridad/frecuencia.ts`: ventana deslizante en memoria por clave, con reloj inyectable y poda de las claves que ya no tienen solicitudes. Es por proceso (Vector2 corre en uno solo).
+
+**Prueba de las listas de columnas.** `tests/proyeccion.deshacer-columnas.test.ts` lee la `0057` y comprueba que `COLUMNAS_SET_REGISTRO` y `COLUMNAS_SET_TIENDA` son exactamente `v_cols_reg` y `v_cols_ti`, y que el `update` de la función asigna cada una con su `case when v_set ? '<columna>'` (ni de más ni de menos). Si alguna se desalinea, dice cuál sobra o falta y en qué lado.
+
+**Pruebas.** 11 083 en verde y 2 omitidas, en 503 archivos (dos nuevos: `seguridad.frecuencia` y `proyeccion.deshacer-columnas`; la prueba de la ruta suma el `429` y la de la pantalla, cómo se muestra).
+
+**Despliegue.** Sin migración ni variables nuevas.
+
 ## 0.32.0 · M7 s — 2026-12-09
 
 **Deshacer y Rehacer en la proyección viva** (E2b de la ficha `docs/modulos/07k-proyeccion-continua.md`, §12). Desde la `0.31.0` el Historial contaba cada cambio de la viva; ahora una decisión equivocada se deshace desde ahí, mirando antes qué vuelve a qué, y lo deshecho se puede rehacer. Cierra la E2 de 07k. Versión menor porque suma una ruta y una migración. Decisiones 425 a 431 y 437 de `DECISIONES.md`.
