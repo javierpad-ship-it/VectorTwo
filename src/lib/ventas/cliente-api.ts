@@ -1,3 +1,4 @@
+import { notificarEscritura } from "@/lib/api-client";
 import type {
   AbrirCargaPeticion,
   AbrirCargaRespuesta,
@@ -61,6 +62,8 @@ async function llamar<T>(metodo: "GET" | "POST" | "DELETE", url: string, body?: 
     const mensaje = typeof cuerpo.error === "string" ? cuerpo.error : `Error ${res.status}`;
     throw new ErrorApiVentas(mensaje, res.status, cuerpo);
   }
+  // Una escritura correcta avisa (p. ej. `marcas-nuevas` deja vencidas las marcas de la caché de catálogos, ficha UX 6 §3.3.1).
+  if (metodo !== "GET") notificarEscritura(metodo, url);
   return cuerpo.data as T;
 }
 

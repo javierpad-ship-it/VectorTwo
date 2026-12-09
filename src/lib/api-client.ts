@@ -56,6 +56,41 @@ export function esMensajeSinTextoPropio(mensaje: string): boolean {
   return /^Error \d+$/.test(mensaje) || MENSAJES_POR_ESTADO.has(mensaje) || /^La solicitud no se pudo completar \(error \d+\)\.$/.test(mensaje);
 }
 
+// ─── Aviso de escrituras (ficha UX 6, §3.3.1) ───
+
+/** Recibe cada escritura correcta: el método en mayúsculas y la URL tal como se llamó. */
+export type OyenteEscritura = (metodo: string, url: string) => void;
+
+const oyentesEscritura = new Set<OyenteEscritura>();
+
+/**
+ * Se suscribe a las escrituras correctas de esta pestaña (la caché de catálogos deja vencido lo que la escritura toca). Devuelve la
+ * función para soltar la suscripción. Este módulo no importa nada de quien escucha: las dependencias van en una sola dirección.
+ */
+export function suscribirEscrituras(oyente: OyenteEscritura): () => void {
+  oyentesEscritura.add(oyente);
+  return () => {
+    oyentesEscritura.delete(oyente);
+  };
+}
+
+/**
+ * Avisa de una escritura que respondió `ok`. La llaman `llamar()` de este módulo y los dos clientes con `fetch` propio
+ * (`src/lib/ventas/cliente-api.ts` y `planificacion/venta-stock/api-mapeos.ts`). Un `GET` no avisa. Un oyente que falla no
+ * cambia el resultado de la escritura, que ya se hizo.
+ */
+export function notificarEscritura(metodo: string, url: string): void {
+  const m = metodo.toUpperCase();
+  if (m === "GET" || m === "HEAD" || m === "OPTIONS") return;
+  for (const oyente of [...oyentesEscritura]) {
+    try {
+      oyente(m, url);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+}
+
 /** Un aborto pedido por quien llama (`AbortController`) no es un fallo de red: se deja pasar tal cual. */
 const esAborto = (e: unknown): boolean => typeof e === "object" && e !== null && "name" in e && ((e as { name?: unknown }).name === "AbortError" || (e as { name?: unknown }).name === "TimeoutError");
 
@@ -93,6 +128,8 @@ async function llamar<T>(url: string, init?: RequestInit, esJson = true): Promis
     const mensaje = typeof cuerpo.error === "string" && cuerpo.error.trim() !== "" ? cuerpo.error : mensajePorEstado(res.status);
     throw new ErrorApi(mensaje, res.status, typeof cuerpo.codigo === "string" ? cuerpo.codigo : null, cuerpo);
   }
+  const metodo = (init?.method ?? "GET").toUpperCase();
+  if (metodo !== "GET") notificarEscritura(metodo, url);
   return cuerpo.data as T;
 }
 
