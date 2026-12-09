@@ -10,7 +10,7 @@ import type { MarcaFila } from "@/lib/marcas/tipos-api";
 import { esMarcaGenerica } from "@/components/marcas/comunes-m2b";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { BarraFiltros } from "./barra-filtros";
 import { RUTA_MARCAS, RUTA_PROYECCION, enlaceMarca } from "./comunes";
 import { DialogoRegla, type ModoDialogo } from "./dialogo-regla";
@@ -152,40 +152,44 @@ export function IntercompanyPanel() {
       <Tabs
         activa={parametros.pestana}
         onCambiar={cambiarPestana}
+        idBase="intercompany"
+        etiqueta="Secciones de intercompany"
         items={[
           { id: "reglas", label: "Reglas" },
           { id: "historial", label: "Historial" },
         ]}
       />
 
-      {parametros.pestana === "reglas" ? (
-        <PestanaReglas
-          reglas={vigentesFiltradas}
-          mes={mes}
-          cargando={cargando}
-          sinReglas={sinReglas}
-          vigentesEnMes={vigentes.datos?.length ?? 0}
-          parametros={parametros}
-          nodos={nodos}
-          marcas={marcasConRegla}
-          onNueva={() => setDialogo({ tipo: "nueva" })}
-          onNuevaVigencia={(base) => setDialogo({ tipo: "vigencia", base })}
-          onVerHistorial={(r) => irA({ ...parametros, pestana: "historial", marca: r.marca_id }, "push")}
-        />
-      ) : (
-        <PestanaHistorial
-          reglas={historialFiltrado}
-          todas={todas}
-          mes={mes}
-          cargando={cargando}
-          onEditar={(regla) => setDialogo({ tipo: "editar", regla })}
-          onNuevaVigencia={(base) => setDialogo({ tipo: "vigencia", base })}
-          onEliminada={async (r) => {
-            setAviso({ tono: "exito", mensaje: `Regla eliminada: ${r.marca} en ${r.ruta}, desde ${r.vigente_desde}.` });
-            await recargar();
-          }}
-        />
-      )}
+      <TabPanel idBase="intercompany" activa={parametros.pestana}>
+        {parametros.pestana === "reglas" ? (
+          <PestanaReglas
+            reglas={vigentesFiltradas}
+            mes={mes}
+            cargando={cargando}
+            sinReglas={sinReglas}
+            vigentesEnMes={vigentes.datos?.length ?? 0}
+            parametros={parametros}
+            nodos={nodos}
+            marcas={marcasConRegla}
+            onNueva={() => setDialogo({ tipo: "nueva" })}
+            onNuevaVigencia={(base) => setDialogo({ tipo: "vigencia", base })}
+            onVerHistorial={(r) => irA({ ...parametros, pestana: "historial", marca: r.marca_id }, "push")}
+          />
+        ) : (
+          <PestanaHistorial
+            reglas={historialFiltrado}
+            todas={todas}
+            mes={mes}
+            cargando={cargando}
+            onEditar={(regla) => setDialogo({ tipo: "editar", regla })}
+            onNuevaVigencia={(base) => setDialogo({ tipo: "vigencia", base })}
+            onEliminada={async (r) => {
+              setAviso({ tono: "exito", mensaje: `Regla eliminada: ${r.marca} en ${r.ruta}, desde ${r.vigente_desde}.` });
+              await recargar();
+            }}
+          />
+        )}
+      </TabPanel>
 
       <p className="text-xs text-tinta-suave">
         ¿La marca no aparece al crear una regla? Revisa que esté cargada y vigente en{" "}

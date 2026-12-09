@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useColeccion } from "@/lib/use-coleccion";
 import type { EstadoCurvasApi } from "@/lib/curvas/tipos-api";
 import { Alert } from "@/components/ui/alert";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { useMapaColores } from "@/components/estacionalidad/badge-agrupacion";
 import { AniosNinoTab } from "./anios-nino-tab";
 import { CurvasTab } from "./curvas-tab";
@@ -175,46 +175,50 @@ export function CurvasPanel() {
         ]}
         activa={pestana}
         onCambiar={cambiarPestana}
+        idBase="curvas"
+        etiqueta="Secciones de las curvas de estacionalidad"
       />
 
-      {agrupaciones.error && <Alert onCerrar={() => agrupaciones.setError(null)}>No se pudieron cargar las agrupaciones: {agrupaciones.error}</Alert>}
-      {estado.error && <Alert onCerrar={() => estado.setError(null)}>No se pudo leer el estado de las curvas: {estado.error}</Alert>}
+      <TabPanel idBase="curvas" activa={pestana} className="space-y-6">
+        {agrupaciones.error && <Alert onCerrar={() => agrupaciones.setError(null)}>No se pudieron cargar las agrupaciones: {agrupaciones.error}</Alert>}
+        {estado.error && <Alert onCerrar={() => estado.setError(null)}>No se pudo leer el estado de las curvas: {estado.error}</Alert>}
 
-      {pestana === "curvas" &&
-        (agrupacionId ? (
-          <DetalleAgrupacion
-            key={agrupacionId}
-            agrupacionId={agrupacionId}
-            nombreInicial={nombreInicial}
-            colores={colores}
-            modeloInicial={modeloInicial}
-            vecinos={vecinos}
-            ordenPorDefecto={vecinosRecordados === null}
-            onIrA={irAOtra}
-            onModelo={(m) => irA(agrupacionId, "replace", m)}
-            onVolver={volverALaLista}
-            onIrAPeriodos={irAPeriodos}
-            onCambio={recargarTodo}
-          />
-        ) : (
-          <CurvasTab
-            estado={estado.datos}
-            cargando={estado.cargando}
-            agrupacionesM3={agrupaciones.datos}
-            filtroTemporada={filtroTemporada}
-            onFiltroTemporada={setFiltroTemporada}
-            filtroEstado={filtroEstado}
-            onFiltroEstado={setFiltroEstado}
-            comparaciones={comparaciones}
-            onComparacion={comparacion}
-            onTrabajar={trabajar}
-            onIrAPeriodos={irAPeriodos}
-            onCambio={recargarTodo}
-          />
-        ))}
-      {pestana === "anios" && <AniosNinoTab onVer={trabajar} />}
-      {pestana === "periodos" && <PeriodosTab agrupaciones={agrupaciones.datos} onIrACurvas={irARevisarTodaTemporada} />}
-      {pestana === PESTANA_GENERO_MUNDO && <GeneroMundoTab gm={urlDeGM.gm} anioUrl={urlDeGM.anio} proyeccionUrl={urlDeGM.proyeccion} onIr={irAGM} />}
+        {pestana === "curvas" &&
+          (agrupacionId ? (
+            <DetalleAgrupacion
+              key={agrupacionId}
+              agrupacionId={agrupacionId}
+              nombreInicial={nombreInicial}
+              colores={colores}
+              modeloInicial={modeloInicial}
+              vecinos={vecinos}
+              ordenPorDefecto={vecinosRecordados === null}
+              onIrA={irAOtra}
+              onModelo={(m) => irA(agrupacionId, "replace", m)}
+              onVolver={volverALaLista}
+              onIrAPeriodos={irAPeriodos}
+              onCambio={recargarTodo}
+            />
+          ) : (
+            <CurvasTab
+              estado={estado.datos}
+              cargando={estado.cargando}
+              agrupacionesM3={agrupaciones.datos}
+              filtroTemporada={filtroTemporada}
+              onFiltroTemporada={setFiltroTemporada}
+              filtroEstado={filtroEstado}
+              onFiltroEstado={setFiltroEstado}
+              comparaciones={comparaciones}
+              onComparacion={comparacion}
+              onTrabajar={trabajar}
+              onIrAPeriodos={irAPeriodos}
+              onCambio={recargarTodo}
+            />
+          ))}
+        {pestana === "anios" && <AniosNinoTab onVer={trabajar} />}
+        {pestana === "periodos" && <PeriodosTab agrupaciones={agrupaciones.datos} onIrACurvas={irARevisarTodaTemporada} />}
+        {pestana === PESTANA_GENERO_MUNDO && <GeneroMundoTab gm={urlDeGM.gm} anioUrl={urlDeGM.anio} proyeccionUrl={urlDeGM.proyeccion} onIr={irAGM} />}
+      </TabPanel>
     </div>
   );
 }

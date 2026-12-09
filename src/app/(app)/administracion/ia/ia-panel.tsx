@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { ConfiguracionTab } from "./configuracion-tab";
 import { EvaluacionesTab } from "./evaluaciones-tab";
 import { UsoTab } from "./uso-tab";
@@ -29,10 +29,12 @@ export function IaPanel() {
           de tendencia.
         </p>
       </div>
-      <Tabs<Pestana> items={PESTANAS_IA.map((p) => ({ id: p.id, label: p.etiqueta }))} activa={pestana} onCambiar={setPestana} />
-      {pestana === "configuracion" && <ConfiguracionTab />}
-      {pestana === "evaluaciones" && <EvaluacionesTab />}
-      {pestana === "uso" && <UsoTab />}
+      <Tabs<Pestana> items={PESTANAS_IA.map((p) => ({ id: p.id, label: p.etiqueta }))} activa={pestana} onCambiar={setPestana} idBase="ia" etiqueta="Secciones del motor de IA" />
+      <TabPanel idBase="ia" activa={pestana}>
+        {pestana === "configuracion" && <ConfiguracionTab />}
+        {pestana === "evaluaciones" && <EvaluacionesTab />}
+        {pestana === "uso" && <UsoTab />}
+      </TabPanel>
     </div>
   );
 }

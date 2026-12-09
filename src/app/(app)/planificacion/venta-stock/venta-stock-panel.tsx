@@ -3,7 +3,7 @@
 import { useCallback, useState } from "react";
 import { formatearNumero } from "@/lib/formato";
 import { Alert } from "@/components/ui/alert";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { CargarTab } from "./cargar-tab";
 import { CargasTab } from "./cargas-tab";
 import { nombrePeriodo } from "./comunes";
@@ -61,32 +61,36 @@ export function VentaStockPanel() {
           ]}
           activa={pestana}
           onCambiar={elegirPestana}
+          idBase="venta-stock"
+          etiqueta="Secciones de la carga de venta y stock"
         />
 
-        {pestana !== "mapeos" && (
-          <p className="text-sm text-tinta-suave">
-            {meta ? (
-              <>
-                {formatearNumero(cargados)} de {formatearNumero(meta.meses_esperados)} meses cargados
-                {ultimoMes ? <> · último mes cargado: {nombrePeriodo(ultimoMes)}</> : null} · {formatearNumero(filas)} filas
-              </>
-            ) : cargas.cargando ? (
-              "Cargando el estado de las cargas…"
-            ) : (
-              "Sin información de cargas."
-            )}
-            {cargas.cargando && meta && <span className="ml-2 italic">Actualizando…</span>}
-          </p>
-        )}
+        <TabPanel idBase="venta-stock" activa={pestana} className="space-y-6">
+          {pestana !== "mapeos" && (
+            <p className="text-sm text-tinta-suave">
+              {meta ? (
+                <>
+                  {formatearNumero(cargados)} de {formatearNumero(meta.meses_esperados)} meses cargados
+                  {ultimoMes ? <> · último mes cargado: {nombrePeriodo(ultimoMes)}</> : null} · {formatearNumero(filas)} filas
+                </>
+              ) : cargas.cargando ? (
+                "Cargando el estado de las cargas…"
+              ) : (
+                "Sin información de cargas."
+              )}
+              {cargas.cargando && meta && <span className="ml-2 italic">Actualizando…</span>}
+            </p>
+          )}
 
-        {pestana === "cargar" && cargas.error && <Alert onCerrar={() => cargas.setError(null)}>No se pudo leer el estado de las cargas: {cargas.error}</Alert>}
+          {pestana === "cargar" && cargas.error && <Alert onCerrar={() => cargas.setError(null)}>No se pudo leer el estado de las cargas: {cargas.error}</Alert>}
 
-        {/* La pestaña Cargar se mantiene montada: cambiar de pestaña no debe perder un archivo leído ni una carga en marcha. */}
-        <div hidden={pestana !== "cargar"}>
-          <CargarTab onPublicado={() => void cargas.recargar()} />
-        </div>
-        {pestana === "cargas" && <CargasTab cargas={cargas} onCambio={() => void cargas.recargar()} />}
-        {pestana === "mapeos" && <MapeosTab mapeos={mapeos} />}
+          {/* La pestaña Cargar se mantiene montada: cambiar de pestaña no debe perder un archivo leído ni una carga en marcha. */}
+          <div hidden={pestana !== "cargar"}>
+            <CargarTab onPublicado={() => void cargas.recargar()} />
+          </div>
+          {pestana === "cargas" && <CargasTab cargas={cargas} onCambio={() => void cargas.recargar()} />}
+          {pestana === "mapeos" && <MapeosTab mapeos={mapeos} />}
+        </TabPanel>
       </div>
     </ProveedorMapeos>
   );

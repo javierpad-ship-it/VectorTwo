@@ -8,7 +8,7 @@ import { formatearNumero } from "@/lib/formato";
 import { resumenTratamiento } from "@/components/marcas/comunes-m2b";
 import type { MarcaConGml } from "@/components/marcas/tipos-m2b";
 import { Alert } from "@/components/ui/alert";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { CatalogoPlano, type HijosCatalogo } from "@/components/catalogo/catalogo-plano";
 import { MarcasTabla } from "./marcas-tabla";
@@ -95,73 +95,77 @@ export function MarcasPanel({
         ]}
         activa={pestana}
         onCambiar={setPestana}
+        idBase="marcas"
+        etiqueta="Secciones de marcas y agrupaciones"
       />
 
-      <p className="text-sm text-tinta-suave">
-        {formatearNumero(agrupacionesActivas)} agrupaciones · {formatearNumero(marcasActivas.length)} marcas · {formatearNumero(conjuntos)}{" "}
-        {conjuntos === 1 ? "conjunto" : "conjuntos"} ({formatearNumero(marcasEnConjunto)} marca{marcasEnConjunto === 1 ? "" : "s"}) ·{" "}
-        {formatearNumero(conTratamiento)} con tratamiento especial ({formatearNumero(porGml)} por GML · {formatearNumero(mixta)} mixtas · {formatearNumero(barrido)} al barrer
-        {sinModalidad > 0 ? ` · ${formatearNumero(sinModalidad)} sin modalidad` : ""} · {formatearNumero(pendientes)} pendiente{pendientes === 1 ? "" : "s"})
-        {cargandoResumen && <span className="ml-2 italic">Actualizando…</span>}
-      </p>
+      <TabPanel idBase="marcas" activa={pestana} className="space-y-6">
+        <p className="text-sm text-tinta-suave">
+          {formatearNumero(agrupacionesActivas)} agrupaciones · {formatearNumero(marcasActivas.length)} marcas · {formatearNumero(conjuntos)}{" "}
+          {conjuntos === 1 ? "conjunto" : "conjuntos"} ({formatearNumero(marcasEnConjunto)} marca{marcasEnConjunto === 1 ? "" : "s"}) ·{" "}
+          {formatearNumero(conTratamiento)} con tratamiento especial ({formatearNumero(porGml)} por GML · {formatearNumero(mixta)} mixtas · {formatearNumero(barrido)} al barrer
+          {sinModalidad > 0 ? ` · ${formatearNumero(sinModalidad)} sin modalidad` : ""} · {formatearNumero(pendientes)} pendiente{pendientes === 1 ? "" : "s"})
+          {cargandoResumen && <span className="ml-2 italic">Actualizando…</span>}
+        </p>
 
-      {agrupaciones.error && (
-        <Alert onCerrar={() => agrupaciones.setError(null)}>No se pudieron cargar las agrupaciones: {agrupaciones.error}</Alert>
-      )}
-      {marcas.error && <Alert onCerrar={() => marcas.setError(null)}>No se pudieron cargar las marcas: {marcas.error}</Alert>}
+        {agrupaciones.error && (
+          <Alert onCerrar={() => agrupaciones.setError(null)}>No se pudieron cargar las agrupaciones: {agrupaciones.error}</Alert>
+        )}
+        {marcas.error && <Alert onCerrar={() => marcas.setError(null)}>No se pudieron cargar las marcas: {marcas.error}</Alert>}
 
-      {pestana === "agrupaciones" && (
-        <CatalogoPlano<AgrupacionMarcaFila>
-          key="agrupaciones"
-          recurso="agrupaciones-marca"
-          singular="agrupación"
-          plural="agrupaciones"
-          genero="f"
-          puedeEditar={admin}
-          hijos={HIJOS_MARCAS}
-          vigentes={(a) => a.marcas_activas}
-          notaPie="Desactivar oculta sus marcas sin perderlas (quedan como «Oculta por agrupación inactiva»); eliminar solo es posible sin marcas."
-          mostrarInactivos={mostrarInactivos}
-          onCambio={recargarTodo}
-        />
-      )}
+        {pestana === "agrupaciones" && (
+          <CatalogoPlano<AgrupacionMarcaFila>
+            key="agrupaciones"
+            recurso="agrupaciones-marca"
+            singular="agrupación"
+            plural="agrupaciones"
+            genero="f"
+            puedeEditar={admin}
+            hijos={HIJOS_MARCAS}
+            vigentes={(a) => a.marcas_activas}
+            notaPie="Desactivar oculta sus marcas sin perderlas (quedan como «Oculta por agrupación inactiva»); eliminar solo es posible sin marcas."
+            mostrarInactivos={mostrarInactivos}
+            onCambio={recargarTodo}
+          />
+        )}
 
-      {pestana === "marcas" && (
-        <MarcasTabla
-          marcas={marcas.datos}
-          cargando={marcas.cargando}
-          agrupaciones={agrupaciones.datos}
-          puedeEditar={puedeEditar}
-          mostrarInactivos={mostrarInactivos}
-          onCambio={recargarTodo}
-          onIrAGml={irAGml}
-          onIrAConjunto={irAConjunto}
-        />
-      )}
+        {pestana === "marcas" && (
+          <MarcasTabla
+            marcas={marcas.datos}
+            cargando={marcas.cargando}
+            agrupaciones={agrupaciones.datos}
+            puedeEditar={puedeEditar}
+            mostrarInactivos={mostrarInactivos}
+            onCambio={recargarTodo}
+            onIrAGml={irAGml}
+            onIrAConjunto={irAConjunto}
+          />
+        )}
 
-      {pestana === "conjuntos" && puedeEditar && (
-        <ConjuntosTab marcas={marcas.datos} agrupaciones={agrupaciones.datos} cabezaInicial={cabezaFoco} onCambio={recargarTodo} />
-      )}
+        {pestana === "conjuntos" && puedeEditar && (
+          <ConjuntosTab marcas={marcas.datos} agrupaciones={agrupaciones.datos} cabezaInicial={cabezaFoco} onCambio={recargarTodo} />
+        )}
 
-      {pestana === "gml" && puedeEditar && (
-        <GmlTab
-          marcas={marcas.datos}
-          agrupaciones={agrupaciones.datos}
-          mostrarInactivos={mostrarInactivos}
-          foco={foco}
-          onCambio={recargarTodo}
-          onIrAConjuntos={irAConjunto}
-        />
-      )}
+        {pestana === "gml" && puedeEditar && (
+          <GmlTab
+            marcas={marcas.datos}
+            agrupaciones={agrupaciones.datos}
+            mostrarInactivos={mostrarInactivos}
+            foco={foco}
+            onCambio={recargarTodo}
+            onIrAConjuntos={irAConjunto}
+          />
+        )}
 
-      {pestana === "importar" && (
-        <ImportarPanel
-          onAplicado={(tipo) => {
-            setPestana(tipo === "marcas" ? "marcas" : tipo === "conjuntos" ? "conjuntos" : "gml");
-            void recargarTodo();
-          }}
-        />
-      )}
+        {pestana === "importar" && (
+          <ImportarPanel
+            onAplicado={(tipo) => {
+              setPestana(tipo === "marcas" ? "marcas" : tipo === "conjuntos" ? "conjuntos" : "gml");
+              void recargarTodo();
+            }}
+          />
+        )}
+      </TabPanel>
     </div>
   );
 }

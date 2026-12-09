@@ -22,7 +22,7 @@ export const idPanel = (idBase: string) => `${idBase}-panel`;
  *
  * Con `idBase`, cada pestaña lleva `id` `{idBase}-tab-{id}` y la activa `aria-controls` hacia `{idBase}-panel`, que es el `TabPanel` que
  * envuelve el contenido (con la misma `activa`, ya normalizada). Sin `idBase`, los ids salen de `useId` y no hay `aria-controls`.
- * `etiqueta` es el nombre de la barra (`aria-label`).
+ * `etiqueta` es el nombre de la barra (`aria-label`) y es obligatoria.
  */
 export function Tabs<T extends string>({
   items,
@@ -37,8 +37,8 @@ export function Tabs<T extends string>({
   onCambiar: (id: T) => void;
   /** Base de los ids de las pestañas y del panel; con ella la activa apunta a su `TabPanel`. */
   idBase?: string;
-  /** Nombre de la barra para el lector de pantalla. */
-  etiqueta?: string;
+  /** Nombre de la barra para el lector de pantalla (`aria-label`). Obligatorio: toda barra lleva nombre (UX 5, decisión 443). */
+  etiqueta: string;
   className?: string;
 }) {
   const idAuto = useId();

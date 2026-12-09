@@ -9,7 +9,7 @@ import { FILTROS_VACIOS, enriquecerEquivalencias, type FiltrosGmle } from "@/lib
 import { formatearNumero } from "@/lib/formato";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { AnomaliasTab } from "./anomalias-tab";
 import { BarraFiltros } from "./barra-filtros";
 import { DetalleTab } from "./detalle-tab";
@@ -107,15 +107,19 @@ export function AgrupacionGmlePanel() {
             ]}
             activa={pestana}
             onCambiar={setPestana}
+            idBase="agrupacion-gmle"
+            etiqueta="Vistas del reporte"
           />
 
-          <div aria-busy={filtrando} className={filtrando ? "opacity-70 transition-opacity" : "transition-opacity"}>
-            {pestana === "resumen" && (
-              <ResumenTab reporte={datos} detalle={detalle} filtros={filtrosDiferidos} colores={colores} onVerEnDetalle={verEnDetalle} />
-            )}
-            {pestana === "detalle" && <DetalleTab detalle={detalle} filtros={filtrosDiferidos} colores={colores} />}
-            {pestana === "anomalias" && <AnomaliasTab reporte={datos} detalle={detalle} filtros={filtrosDiferidos} colores={colores} />}
-          </div>
+          <TabPanel idBase="agrupacion-gmle" activa={pestana}>
+            <div aria-busy={filtrando} className={filtrando ? "opacity-70 transition-opacity" : "transition-opacity"}>
+              {pestana === "resumen" && (
+                <ResumenTab reporte={datos} detalle={detalle} filtros={filtrosDiferidos} colores={colores} onVerEnDetalle={verEnDetalle} />
+              )}
+              {pestana === "detalle" && <DetalleTab detalle={detalle} filtros={filtrosDiferidos} colores={colores} />}
+              {pestana === "anomalias" && <AnomaliasTab reporte={datos} detalle={detalle} filtros={filtrosDiferidos} colores={colores} />}
+            </div>
+          </TabPanel>
         </>
       )}
     </div>

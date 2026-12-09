@@ -1,9 +1,10 @@
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { SelectMultiple } from "../src/components/ui/select-multiple";
+import { pestanaVisibleDe, pestanasVisibles } from "../src/app/(app)/planificacion/proyeccion/vista";
 import { TabPanel, Tabs, type TabItem } from "../src/components/ui/tabs";
 import {
   accionTeclaSelect,
@@ -15,8 +16,8 @@ import {
 } from "../src/components/ui/teclado";
 
 /**
- * UX 5 · T1: teclado en `Tabs` y `SelectMultiple` (ficha `docs/modulos/ux4-kit-y-accesibilidad.md`, §3.4, §3.5, decisiones 443 y 444;
- * pruebas R-1, R-2 de render y R-3). Vitest en node, sin DOM: funciones puras y `renderToStaticMarkup`.
+ * UX 5 · T1 y T2: teclado en `Tabs` y `SelectMultiple` y adopción de `idBase`, `etiqueta` y `TabPanel` (ficha `docs/modulos/ux4-kit-y-accesibilidad.md`, §3.4, §3.5, decisiones 443 y 444;
+ * pruebas R-1, R-2 de render, estática y de Proyección, y R-3). Vitest en node, sin DOM: funciones puras y `renderToStaticMarkup`.
  */
 
 const RAIZ = path.resolve(__dirname, "..");
@@ -152,23 +153,28 @@ describe("R-2 · Tabs (render)", () => {
   });
 
   it("sin idBase: ningún aria-controls, y las pestañas siguen con id propio (useId)", () => {
-    const h = html(createElement(Tabs<Pestana>, { items: ITEMS, activa: "matriz", onCambiar: nada }));
+    const h = html(createElement(Tabs<Pestana>, { items: ITEMS, activa: "matriz", onCambiar: nada, etiqueta: "Vistas" }));
     expect(h).not.toContain("aria-controls");
     const ids = pestanas(h).map((p) => /id="([^"]+)"/.exec(p)?.[1]);
     expect(ids.every((id) => typeof id === "string" && id.endsWith(`-tab-${ITEMS[ids.indexOf(id)].id}`))).toBe(true);
     expect(new Set(ids).size).toBe(3);
   });
 
-  it("etiqueta como aria-label del tablist; sin etiqueta, sin aria-label (compatible hasta T2)", () => {
+  it("etiqueta como aria-label del tablist", () => {
     const con = html(createElement(Tabs<Pestana>, { items: ITEMS, activa: "matriz", onCambiar: nada, etiqueta: "Vistas de la proyección" }));
     expect(etiquetaCon(con, 'role="tablist"')).toContain('aria-label="Vistas de la proyección"');
-    const sin = html(createElement(Tabs<Pestana>, { items: ITEMS, activa: "matriz", onCambiar: nada }));
-    expect(etiquetaCon(sin, 'role="tablist"')).not.toContain("aria-label");
+  });
+
+  it("tras T2, etiqueta es obligatoria en el tipo: una barra sin nombre no compila", () => {
+    // @ts-expect-error: sin `etiqueta` no compila (toda barra lleva nombre, decisión 443).
+    const sin = createElement(Tabs<Pestana>, { items: ITEMS, activa: "matriz", onCambiar: nada });
+    expect(sin).toBeTruthy();
+    expect(fuente("src/components/ui/tabs.tsx")).toMatch(/\n  etiqueta: string;/);
   });
 
   it("si la activa está deshabilitada, la parada va a la primera habilitada", () => {
     const items: TabItem<Pestana>[] = [{ id: "matriz", label: "Matriz", disabled: true }, { id: "linea", label: "Por línea" }, { id: "ia", label: "IA" }];
-    const h = html(createElement(Tabs<Pestana>, { items, activa: "matriz", onCambiar: nada, idBase: "pt" }));
+    const h = html(createElement(Tabs<Pestana>, { items, activa: "matriz", onCambiar: nada, idBase: "pt", etiqueta: "Vistas" }));
     expect(etiquetaCon(h, 'id="pt-tab-matriz"')).toContain('tabindex="-1"');
     expect(etiquetaCon(h, 'id="pt-tab-linea"')).toContain('tabindex="0"');
   });
@@ -207,6 +213,169 @@ describe("R-2 · TabPanel (render)", () => {
     expect(h).toContain(`id="${controla}"`);
     expect(h).toContain(`id="${nombrado}"`);
     expect(etiquetaCon(h, `id="${nombrado}"`)).toContain('role="tab"');
+  });
+});
+
+// ─── R-2 estática (T2): toda barra de `src/` con `idBase`, `etiqueta` y su `TabPanel` ───
+
+/** Archivos de `src/` (recursivo) con extensión `.ts` o `.tsx`. */
+function archivosDe(dir: string): string[] {
+  return readdirSync(path.join(RAIZ, dir), { withFileTypes: true }).flatMap((e) => {
+    const rel = `${dir}/${e.name}`;
+    if (e.isDirectory()) return archivosDe(rel);
+    return /\.tsx?$/.test(e.name) ? [rel] : [];
+  });
+}
+
+/** Etiquetas de apertura `<Nombre …>` del fuente (con props que llevan llaves, flechas y genéricos), sin el cierre. */
+function aperturas(f: string, nombre: string): string[] {
+  const salida: string[] = [];
+  const re = new RegExp(`<${nombre}[\\s<]`, "g");
+  for (let m = re.exec(f); m; m = re.exec(f)) {
+    let llaves = 0;
+    let i = m.index + 1;
+    for (; i < f.length; i++) {
+      const c = f[i];
+      if (c === "{") llaves++;
+      else if (c === "}") llaves--;
+      else if (c === ">" && llaves === 0 && f[i - 1] !== "=") {
+        // `<Tabs<Pestana>`: el `>` del genérico pegado al nombre no cierra la etiqueta.
+        if (/^<\w+<[\w\s|"]+$/.test(f.slice(m.index, i))) continue;
+        break;
+      }
+    }
+    salida.push(f.slice(m.index, i + 1));
+  }
+  return salida;
+}
+
+/** Valor de la prop `nombre` tal como está escrito: `"literal"` o `{expresión}` (llaves equilibradas). `null` si no está. */
+function prop(etiqueta: string, nombre: string): string | null {
+  const m = new RegExp(`\\s${nombre}=`).exec(etiqueta);
+  if (!m) return null;
+  const inicio = m.index + m[0].length;
+  if (etiqueta[inicio] === '"') return etiqueta.slice(inicio, etiqueta.indexOf('"', inicio + 1) + 1);
+  let llaves = 0;
+  for (let i = inicio; i < etiqueta.length; i++) {
+    if (etiqueta[i] === "{") llaves++;
+    else if (etiqueta[i] === "}" && --llaves === 0) return etiqueta.slice(inicio, i + 1);
+  }
+  return null;
+}
+
+const quitarComentarios = (f: string) => f.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+/**
+ * Barras sin `idBase` por excepción (el contenido de la pestaña no es un bloque contiguo que se pueda envolver), con su motivo. Hoy ninguna.
+ * La `etiqueta` no tiene excepciones.
+ */
+const EXCEPCIONES_ID_BASE: Record<string, string> = {};
+
+/**
+ * Archivos donde `Tabs` y `TabPanel` escriben la pestaña activa con expresiones distintas pero equivalentes (por eso no se comparan
+ * literalmente), con su porqué.
+ */
+const ACTIVA_EQUIVALENTE: Record<string, string> = {
+  "src/app/(app)/planificacion/proyeccion/aprobacion-tab.tsx":
+    "La barra vive en `CabeceraAprobacion` (`anio === anioEnCurso`) y el panel en `AprobacionTab`, que le pasa `anio={datos.anio}` y `anioEnCurso={y}` (`datos.anio === y`).",
+  "src/app/(app)/maestros/arbol/arbol-panel.tsx":
+    "La barra solo se pinta para quien edita; el `TabPanel` va dentro de `PanelArbol`, que recibe `activa={pestana}` y, en solo lectura, pinta un `div` sin rol.",
+};
+
+const conTabs = archivosDe("src")
+  .filter((r) => r !== "src/components/ui/tabs.tsx")
+  .filter((r) => /import\s*\{[^}]*\bTabs\b[^}]*\}\s*from\s*"(@\/components\/ui\/tabs|\.\/tabs)"/.test(fuente(r)));
+
+describe("R-2 · adopción de idBase, etiqueta y TabPanel (estática)", () => {
+  it("encuentra las 19 pantallas de §3.4 (y las que vengan)", () => {
+    expect(conTabs.length).toBeGreaterThanOrEqual(19);
+    for (const r of [
+      "src/app/(app)/planificacion/proyeccion/proyeccion-panel.tsx",
+      "src/app/(app)/planificacion/seguimiento/seguimiento-panel.tsx",
+      "src/app/(app)/planificacion/venta-stock/venta-stock-panel.tsx",
+      "src/app/(app)/compras/flujo/flujo-panel.tsx",
+      "src/app/(app)/compras/agrupadores/agrupadores-panel.tsx",
+      "src/components/compras/dialogo-correo-sa.tsx",
+    ]) {
+      expect(conTabs).toContain(r);
+    }
+  });
+
+  it.each(conTabs)("%s: cada barra pasa etiqueta e idBase, y pinta su TabPanel con el mismo idBase", (r) => {
+    const f = quitarComentarios(fuente(r));
+    const barras = aperturas(f, "Tabs");
+    const paneles = aperturas(f, "TabPanel");
+    expect(barras.length, `${r} importa Tabs y no la pinta`).toBeGreaterThan(0);
+    for (const b of barras) {
+      const etiqueta = prop(b, "etiqueta");
+      expect(etiqueta, `${r}: barra sin etiqueta`).not.toBeNull();
+      expect(etiqueta).not.toBe('""');
+      const idBase = prop(b, "idBase");
+      if (idBase === null) {
+        expect(EXCEPCIONES_ID_BASE[r], `${r}: barra sin idBase y sin excepción anotada`).toBeTruthy();
+        continue;
+      }
+      const panel = paneles.find((p) => prop(p, "idBase") === idBase);
+      expect(panel, `${r}: no hay TabPanel con idBase=${idBase}`).toBeDefined();
+      if (!ACTIVA_EQUIVALENTE[r]) expect(prop(panel!, "activa"), `${r}: Tabs y TabPanel con otra activa`).toBe(prop(b, "activa"));
+    }
+  });
+
+  it("los idBase literales no se repiten entre pantallas", () => {
+    const literales = conTabs.flatMap((r) => aperturas(quitarComentarios(fuente(r)), "Tabs").map((b) => prop(b, "idBase"))).filter((v): v is string => !!v && v.startsWith('"'));
+    expect(new Set(literales).size).toBe(literales.length);
+  });
+
+  it("sin excepciones de más: cada excepción anotada es un archivo que sigue usando Tabs", () => {
+    for (const r of [...Object.keys(EXCEPCIONES_ID_BASE), ...Object.keys(ACTIVA_EQUIVALENTE)]) expect(conTabs).toContain(r);
+  });
+
+  it("Árbol: el panel con rol solo existe cuando existe la barra (quien edita); en solo lectura, un div sin rol", () => {
+    const f = quitarComentarios(fuente("src/app/(app)/maestros/arbol/arbol-panel.tsx"));
+    expect(f).toMatch(/\{puedeEditar && \(\s*<Tabs<Pestana>/);
+    expect(f).toContain("<PanelArbol conPestanas={puedeEditar} activa={pestana}>");
+    expect(f).toMatch(/return conPestanas \? \(\s*<TabPanel idBase="arbol" activa=\{activa\}/);
+  });
+
+  it("los helpers de lectura del fuente entienden el genérico y las flechas", () => {
+    const [b] = aperturas('<Tabs<"y" | "y1">\n  activa={a === b ? "y" : "y1"}\n  onCambiar={(id) => f(id)}\n  idBase="x"\n  etiqueta="E"\n/>\n<p/>', "Tabs");
+    expect(b.endsWith("/>")).toBe(true);
+    expect(prop(b, "activa")).toBe('{a === b ? "y" : "y1"}');
+    expect(prop(b, "idBase")).toBe('"x"');
+    expect(prop(b, "etiqueta")).toBe('"E"');
+    expect(prop(b, "className")).toBeNull();
+  });
+});
+
+describe("R-2 · Proyección con la activa normalizada", () => {
+  it("con pestana=ia y «Propuesta IA» oculta, Tabs y TabPanel reciben «Por línea» y el panel cita un id que existe", () => {
+    const activa = pestanaVisibleDe("ia", false);
+    expect(activa).toBe("linea");
+    const items = pestanasVisibles(false).map((p) => ({ id: p.id, label: p.etiqueta }));
+    expect(items.some((t) => t.id === "ia")).toBe(false);
+    const h = html(
+      createElement(
+        "div",
+        null,
+        createElement(Tabs<(typeof items)[number]["id"]>, { items, activa, onCambiar: nada, idBase: "proyeccion", etiqueta: "Vistas de la proyección" }),
+        createElement(TabPanel, { idBase: "proyeccion", activa }, "x"),
+      ),
+    );
+    const nombrado = /role="tabpanel"[^>]*aria-labelledby="([^"]+)"/.exec(h)?.[1];
+    expect(nombrado).toBe("proyeccion-tab-linea");
+    expect(etiquetaCon(h, `id="${nombrado}"`)).toContain('aria-selected="true"');
+    expect(h).not.toContain("proyeccion-tab-ia");
+  });
+
+  it("la pantalla pasa a las dos la misma activa normalizada (pestanaVisibleDe, y «factores» sin proyección)", () => {
+    const f = fuente("src/app/(app)/planificacion/proyeccion/proyeccion-panel.tsx");
+    expect(f).toContain("const pestana: Pestana = pestanaVisibleDe(pestanaUrl);");
+    expect(f).toContain('const pestanaVisible: Pestana = sinProyeccion ? "factores" : pestana;');
+    const [barra] = aperturas(f, "Tabs");
+    const [panel] = aperturas(f, "TabPanel");
+    expect(prop(barra, "activa")).toBe("{pestanaVisible}");
+    expect(prop(panel, "activa")).toBe("{pestanaVisible}");
+    expect(pestanasVisibles().some((p) => p.id === "factores")).toBe(true);
   });
 });
 

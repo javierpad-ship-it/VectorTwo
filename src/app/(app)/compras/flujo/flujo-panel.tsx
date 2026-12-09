@@ -21,7 +21,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ChipFiltro } from "@/components/ui/chip-filtro";
 import { Input } from "@/components/ui/form";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { AvisoLlegadasVencidas } from "@/components/compras/aviso-llegadas";
 import { AvisosFlujo } from "@/components/compras/avisos-flujo";
 import { BandasOrigenProyeccion, LineaOrigenProyeccion } from "@/components/compras/origen-proyeccion";
@@ -354,151 +354,155 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
       <Tabs
         activa={parametros.pestana}
         onCambiar={cambiarPestana}
+        idBase="flujo"
+        etiqueta="Secciones del flujo de compras"
         items={[
           { id: "flujo", label: "Flujo" },
           { id: "conciliacion", label: "Conciliación" },
         ]}
       />
 
-      {parametros.pestana === "flujo" && parametros.fila === null && (
-        <div className="space-y-4">
-          {/* Cambiar un filtro suelta el grupo de llegadas elegido: puede no estar en lo filtrado (si los filtros dejan uno solo, se abre solo). */}
-          <BarraFiltrosFlujo
-            parametros={parametros}
-            alcance={alcance}
-            ofrece={ofrece}
-            generos={opciones.generos}
-            mundos={opciones.mundos}
-            lineas={opciones.lineas}
-            agrupaciones={opcionesAgrupacion}
-            cargando={cargandoCatalogos}
-            onCambiar={(c) => cambiar({ ...c, llegadas: null })}
-          />
-          {enLista && esperando && <p className="py-8 text-center text-sm text-tinta-suave">Cargando…</p>}
-          {cargandoLista && <p className="py-8 text-center text-sm text-tinta-suave">Calculando el flujo…</p>}
-          {lista.datos && (
-            <>
-              <Card titulo="Total de las filas mostradas" descripcion="Cambia con los filtros. El IMI no cuenta las filas sin curva de estacionalidad: su stock se mostraría sin su venta.">
-                <TablaMatriz
-                  columnas={columnasTotales(lista.datos.datos.periodos)}
-                  filas={filasMatrizTotales(lista.datos.totales, columnasTotales(lista.datos.datos.periodos), { imiMin: rango.imi_min, imiMax: rango.imi_max })}
-                  titulo="Totales del flujo de las filas mostradas"
-                />
-              </Card>
-              <TotalesGrupo
-                filas={filasLista}
-                rango={rango}
-                meses={rango.meses_tarjeta}
-                elegido={llegadasAbiertas?.grupo ?? null}
-                onElegir={(grupo) => irA({ ...parametros, llegadas: grupo }, "push")}
-              />
-              {llegadasAbiertas && (
-                <LlegadasGrupo
-                  key={`${llegadasAbiertas.grupo}|${claveServidor}`}
-                  grupo={llegadasAbiertas.grupo}
-                  nombre={llegadasAbiertas.nombre}
-                  filtros={filtrosFlujo(parametros, alcance)}
-                  automatica={parametros.llegadas === null}
-                  onCerrar={() => cambiar({ llegadas: llegadasAlCerrar(parametros, filasLista) })}
-                />
-              )}
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div className="w-full max-w-xs">
-                  <label className="mb-1 block text-sm font-medium text-tinta" htmlFor="buscar-fila">
-                    Buscar fila
-                  </label>
-                  <Input id="buscar-fila" type="search" value={textoBuscado} onChange={(e) => buscar(e.target.value)} placeholder="Género, mundo, línea o agrupación" />
-                </div>
-                {hayCambios && (
-                  <ChipFiltro activo={soloCambio} onCambiar={setSoloCambio}>
-                    Solo lo que cambió
-                  </ChipFiltro>
-                )}
-                <p className="text-xs text-tinta-suave" aria-live="polite">
-                  {plural(visibles.length, "fila", "filas")}
-                  {visibles.length !== filasLista.length ? ` de ${filasLista.length}` : ""} · el saldo es el de los próximos {rango.meses_tarjeta} meses{lista.cargando ? " · actualizando…" : ""}
-                </p>
-              </div>
-              {filasLista.length === 0 ? (
-                <EmptyState titulo={hayFiltrosBarra || alcance === "mias" ? TEXTO_VACIO_FLUJO : "Ninguna fila con estos filtros"} detalle={detalleVacio}>
-                  {alcance === "mias" && (
-                    <Button variante="secundario" tamano="sm" onClick={() => cambiar({ mio: false, llegadas: null })}>
-                      Ver todas
-                    </Button>
-                  )}
-                  {/* El botón desaparece al quitar: el foco va al primer control de la barra, como hace el «Quitar filtros» del pie. */}
-                  <BotonQuitarFiltros hay={hayFiltrosBarra} onQuitar={quitar} idBarra={ID_BARRA_FLUJO} />
-                </EmptyState>
-              ) : (
-                <>
-                  <ListaFilas
-                    filas={visibles.slice(0, limite)}
-                    parametros={rango}
-                    orden={orden}
-                    onOrdenar={ordenar}
-                    enlace={enlaceFila}
-                    cargando={lista.cargando && !lista.datos}
-                    fotoReferencia={lista.datos.datos.proyeccion?.foto_referencia ?? null}
-                    fuente={lista.datos.datos.proyeccion?.fuente ?? null}
-                  />
-                  {visibles.length > limite && (
-                    <div className="flex justify-center">
-                      <Button variante="secundario" onClick={() => setPaginado({ clave: claveFiltros, limite: limite + PAGINA })}>
-                        Mostrar más ({visibles.length - limite} restantes)
-                      </Button>
-                    </div>
-                  )}
-                </>
-              )}
-            </>
-          )}
-        </div>
-      )}
-
-      {parametros.pestana === "flujo" && parametros.fila !== null && (
-        <div className="space-y-4">
-          <Link href={hrefLista} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
-            ← Volver a la lista
-          </Link>
-          {detalle.cargando && !detalle.datos && <p className="py-8 text-center text-sm text-tinta-suave">Cargando la fila…</p>}
-          {detalle.datos && (
-            <DetalleFila
-              detalle={detalle.datos}
-              parametros={{ imi_min: rango.imi_min, imi_max: rango.imi_max }}
-              historia={parametros.historia}
-              onHistoria={(n) => cambiar({ historia: n })}
-              hrefLlegadasGml={hrefLlegadasGml}
-              fotoReferencia={datos?.proyeccion?.foto_referencia ?? null}
-              fuente={datos?.proyeccion?.fuente ?? null}
-              hrefComprar={comprar?.href}
-              tonoComprar={comprar?.tono}
+      <TabPanel idBase="flujo" activa={parametros.pestana} className="space-y-5">
+        {parametros.pestana === "flujo" && parametros.fila === null && (
+          <div className="space-y-4">
+            {/* Cambiar un filtro suelta el grupo de llegadas elegido: puede no estar en lo filtrado (si los filtros dejan uno solo, se abre solo). */}
+            <BarraFiltrosFlujo
+              parametros={parametros}
+              alcance={alcance}
+              ofrece={ofrece}
+              generos={opciones.generos}
+              mundos={opciones.mundos}
+              lineas={opciones.lineas}
+              agrupaciones={opcionesAgrupacion}
+              cargando={cargandoCatalogos}
+              onCambiar={(c) => cambiar({ ...c, llegadas: null })}
             />
-          )}
-        </div>
-      )}
+            {enLista && esperando && <p className="py-8 text-center text-sm text-tinta-suave">Cargando…</p>}
+            {cargandoLista && <p className="py-8 text-center text-sm text-tinta-suave">Calculando el flujo…</p>}
+            {lista.datos && (
+              <>
+                <Card titulo="Total de las filas mostradas" descripcion="Cambia con los filtros. El IMI no cuenta las filas sin curva de estacionalidad: su stock se mostraría sin su venta.">
+                  <TablaMatriz
+                    columnas={columnasTotales(lista.datos.datos.periodos)}
+                    filas={filasMatrizTotales(lista.datos.totales, columnasTotales(lista.datos.datos.periodos), { imiMin: rango.imi_min, imiMax: rango.imi_max })}
+                    titulo="Totales del flujo de las filas mostradas"
+                  />
+                </Card>
+                <TotalesGrupo
+                  filas={filasLista}
+                  rango={rango}
+                  meses={rango.meses_tarjeta}
+                  elegido={llegadasAbiertas?.grupo ?? null}
+                  onElegir={(grupo) => irA({ ...parametros, llegadas: grupo }, "push")}
+                />
+                {llegadasAbiertas && (
+                  <LlegadasGrupo
+                    key={`${llegadasAbiertas.grupo}|${claveServidor}`}
+                    grupo={llegadasAbiertas.grupo}
+                    nombre={llegadasAbiertas.nombre}
+                    filtros={filtrosFlujo(parametros, alcance)}
+                    automatica={parametros.llegadas === null}
+                    onCerrar={() => cambiar({ llegadas: llegadasAlCerrar(parametros, filasLista) })}
+                  />
+                )}
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div className="w-full max-w-xs">
+                    <label className="mb-1 block text-sm font-medium text-tinta" htmlFor="buscar-fila">
+                      Buscar fila
+                    </label>
+                    <Input id="buscar-fila" type="search" value={textoBuscado} onChange={(e) => buscar(e.target.value)} placeholder="Género, mundo, línea o agrupación" />
+                  </div>
+                  {hayCambios && (
+                    <ChipFiltro activo={soloCambio} onCambiar={setSoloCambio}>
+                      Solo lo que cambió
+                    </ChipFiltro>
+                  )}
+                  <p className="text-xs text-tinta-suave" aria-live="polite">
+                    {plural(visibles.length, "fila", "filas")}
+                    {visibles.length !== filasLista.length ? ` de ${filasLista.length}` : ""} · el saldo es el de los próximos {rango.meses_tarjeta} meses{lista.cargando ? " · actualizando…" : ""}
+                  </p>
+                </div>
+                {filasLista.length === 0 ? (
+                  <EmptyState titulo={hayFiltrosBarra || alcance === "mias" ? TEXTO_VACIO_FLUJO : "Ninguna fila con estos filtros"} detalle={detalleVacio}>
+                    {alcance === "mias" && (
+                      <Button variante="secundario" tamano="sm" onClick={() => cambiar({ mio: false, llegadas: null })}>
+                        Ver todas
+                      </Button>
+                    )}
+                    {/* El botón desaparece al quitar: el foco va al primer control de la barra, como hace el «Quitar filtros» del pie. */}
+                    <BotonQuitarFiltros hay={hayFiltrosBarra} onQuitar={quitar} idBarra={ID_BARRA_FLUJO} />
+                  </EmptyState>
+                ) : (
+                  <>
+                    <ListaFilas
+                      filas={visibles.slice(0, limite)}
+                      parametros={rango}
+                      orden={orden}
+                      onOrdenar={ordenar}
+                      enlace={enlaceFila}
+                      cargando={lista.cargando && !lista.datos}
+                      fotoReferencia={lista.datos.datos.proyeccion?.foto_referencia ?? null}
+                      fuente={lista.datos.datos.proyeccion?.fuente ?? null}
+                    />
+                    {visibles.length > limite && (
+                      <div className="flex justify-center">
+                        <Button variante="secundario" onClick={() => setPaginado({ clave: claveFiltros, limite: limite + PAGINA })}>
+                          Mostrar más ({visibles.length - limite} restantes)
+                        </Button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        )}
 
-      {parametros.pestana === "conciliacion" && (
-        <div className="space-y-4">
-          <BarraFiltrosFlujo
-            parametros={parametros}
-            alcance={alcance}
-            ofrece={ofrece}
-            generos={opciones.generos}
-            mundos={opciones.mundos}
-            lineas={opciones.lineas}
-            agrupaciones={opcionesAgrupacion}
-            cargando={cargandoCatalogos}
-            onCambiar={cambiar}
-          />
-          <PestanaConciliacion
-            datos={conciliacionVisible}
-            cargando={conciliacion.cargando || esperando}
-            periodo={periodoConciliado}
-            meses={mesesParaConciliar}
-            onPeriodo={(m) => cambiar({ periodo: m })}
-          />
-        </div>
-      )}
+        {parametros.pestana === "flujo" && parametros.fila !== null && (
+          <div className="space-y-4">
+            <Link href={hrefLista} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
+              ← Volver a la lista
+            </Link>
+            {detalle.cargando && !detalle.datos && <p className="py-8 text-center text-sm text-tinta-suave">Cargando la fila…</p>}
+            {detalle.datos && (
+              <DetalleFila
+                detalle={detalle.datos}
+                parametros={{ imi_min: rango.imi_min, imi_max: rango.imi_max }}
+                historia={parametros.historia}
+                onHistoria={(n) => cambiar({ historia: n })}
+                hrefLlegadasGml={hrefLlegadasGml}
+                fotoReferencia={datos?.proyeccion?.foto_referencia ?? null}
+                fuente={datos?.proyeccion?.fuente ?? null}
+                hrefComprar={comprar?.href}
+                tonoComprar={comprar?.tono}
+              />
+            )}
+          </div>
+        )}
+
+        {parametros.pestana === "conciliacion" && (
+          <div className="space-y-4">
+            <BarraFiltrosFlujo
+              parametros={parametros}
+              alcance={alcance}
+              ofrece={ofrece}
+              generos={opciones.generos}
+              mundos={opciones.mundos}
+              lineas={opciones.lineas}
+              agrupaciones={opcionesAgrupacion}
+              cargando={cargandoCatalogos}
+              onCambiar={cambiar}
+            />
+            <PestanaConciliacion
+              datos={conciliacionVisible}
+              cargando={conciliacion.cargando || esperando}
+              periodo={periodoConciliado}
+              meses={mesesParaConciliar}
+              onPeriodo={(m) => cambiar({ periodo: m })}
+            />
+          </div>
+        )}
+      </TabPanel>
 
       {dialogoParametros && datos && <DialogoParametros parametros={datos.parametros} onGuardado={() => void parametrosGuardados()} onCerrar={() => setDialogoParametros(false)} />}
     </div>

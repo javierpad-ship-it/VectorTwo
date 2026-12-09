@@ -7,7 +7,7 @@ import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import type { AgrupacionEstacionalidadFila, EquivalenciaPlana } from "@/lib/estacionalidad/tipos-api";
 import { formatearNumero } from "@/lib/formato";
 import { Alert } from "@/components/ui/alert";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { useEstacionalidad } from "./use-estacionalidad";
 import { MapaTab } from "./mapa-tab";
 import { AgrupacionesTab } from "./agrupaciones-tab";
@@ -85,85 +85,89 @@ export function EstacionalidadPanel({ rol, pestanaInicial = "mapa" }: { rol: Rol
         ]}
         activa={pestana}
         onCambiar={setPestana}
+        idBase="estacionalidad"
+        etiqueta="Secciones de las agrupaciones de estacionalidad"
       />
 
-      <p className="text-sm text-tinta-suave">
-        {lista.datos ? (
-          <>
-            {formatearNumero(resumen.total)} equivalencias · {formatearNumero(resumen.conAgrupacion)} con agrupación ·{" "}
-            <strong className={resumen.faltantes > 0 ? "text-alerta" : "text-exito"}>{formatearNumero(resumen.faltantes)} faltantes</strong> (
-            {formatearNumero(resumen.genericas)} genéricas{resumen.porInactiva > 0 && `, ${formatearNumero(resumen.porInactiva)} por agrupación inactiva`})
-          </>
-        ) : (
-          "Cargando equivalencias…"
-        )}
-        {(lista.cargando || agrupaciones.cargando) && <span className="ml-2 italic">Actualizando…</span>}
-      </p>
-
-      {(pestana === "mapa" || pestana === "faltantes") && (
-        <p className="text-sm">
-          <Link href="/maestros/agrupacion-gmle" className="font-medium text-marca-oscura underline underline-offset-2 hover:text-marca">
-            Revisar en el reporte GMLE
-          </Link>
+      <TabPanel idBase="estacionalidad" activa={pestana} className="space-y-6">
+        <p className="text-sm text-tinta-suave">
+          {lista.datos ? (
+            <>
+              {formatearNumero(resumen.total)} equivalencias · {formatearNumero(resumen.conAgrupacion)} con agrupación ·{" "}
+              <strong className={resumen.faltantes > 0 ? "text-alerta" : "text-exito"}>{formatearNumero(resumen.faltantes)} faltantes</strong> (
+              {formatearNumero(resumen.genericas)} genéricas{resumen.porInactiva > 0 && `, ${formatearNumero(resumen.porInactiva)} por agrupación inactiva`})
+            </>
+          ) : (
+            "Cargando equivalencias…"
+          )}
+          {(lista.cargando || agrupaciones.cargando) && <span className="ml-2 italic">Actualizando…</span>}
         </p>
-      )}
 
-      {lista.error && <Alert onCerrar={() => lista.setError(null)}>No se pudieron cargar las equivalencias: {lista.error}</Alert>}
-      {agrupaciones.error && (
-        <Alert onCerrar={() => agrupaciones.setError(null)}>No se pudieron cargar las agrupaciones: {agrupaciones.error}</Alert>
-      )}
+        {(pestana === "mapa" || pestana === "faltantes") && (
+          <p className="text-sm">
+            <Link href="/maestros/agrupacion-gmle" className="font-medium text-marca-oscura underline underline-offset-2 hover:text-marca">
+              Revisar en el reporte GMLE
+            </Link>
+          </p>
+        )}
 
-      {pestana === "mapa" && (
-        <MapaTab
-          lista={lista.datos}
-          cargando={lista.cargando}
-          agrupaciones={agrupaciones.datos}
-          onAsignar={irAAgrupacion}
-          onIrAFaltantes={() => setPestana("faltantes")}
-          onIrAAgrupaciones={irAPestanaAgrupaciones}
-        />
-      )}
+        {lista.error && <Alert onCerrar={() => lista.setError(null)}>No se pudieron cargar las equivalencias: {lista.error}</Alert>}
+        {agrupaciones.error && (
+          <Alert onCerrar={() => agrupaciones.setError(null)}>No se pudieron cargar las agrupaciones: {agrupaciones.error}</Alert>
+        )}
 
-      {pestana === "agrupaciones" && <AgrupacionesTab puedeEditar={puedeEditar} onCambio={recargarTodo} onVerEquivalencias={irAAgrupacion} />}
+        {pestana === "mapa" && (
+          <MapaTab
+            lista={lista.datos}
+            cargando={lista.cargando}
+            agrupaciones={agrupaciones.datos}
+            onAsignar={irAAgrupacion}
+            onIrAFaltantes={() => setPestana("faltantes")}
+            onIrAAgrupaciones={irAPestanaAgrupaciones}
+          />
+        )}
 
-      {pestana === "asignacion" && (
-        <AsignacionTab
-          lista={lista.datos}
-          cargando={lista.cargando}
-          agrupaciones={agrupaciones.datos}
-          puedeEditar={puedeEditar}
-          vista={vista}
-          onVista={setVista}
-          agrupacionId={agrupacionVistaId}
-          onAgrupacionId={setAgrupacionVistaId}
-          mostrarInactivas={mostrarInactivas}
-          onMostrarInactivas={setMostrarInactivas}
-          onCambio={recargarTodo}
-          onIrAAgrupaciones={irAPestanaAgrupaciones}
-        />
-      )}
+        {pestana === "agrupaciones" && <AgrupacionesTab puedeEditar={puedeEditar} onCambio={recargarTodo} onVerEquivalencias={irAAgrupacion} />}
 
-      {pestana === "faltantes" && (
-        <FaltantesTab
-          lista={lista.datos}
-          faltantes={faltantes}
-          cargando={lista.cargando}
-          agrupaciones={agrupaciones.datos}
-          puedeEditar={puedeEditar}
-          onCambio={recargarTodo}
-          onIrAImportar={() => setPestana("importar")}
-          onIrAAgrupaciones={irAPestanaAgrupaciones}
-        />
-      )}
+        {pestana === "asignacion" && (
+          <AsignacionTab
+            lista={lista.datos}
+            cargando={lista.cargando}
+            agrupaciones={agrupaciones.datos}
+            puedeEditar={puedeEditar}
+            vista={vista}
+            onVista={setVista}
+            agrupacionId={agrupacionVistaId}
+            onAgrupacionId={setAgrupacionVistaId}
+            mostrarInactivas={mostrarInactivas}
+            onMostrarInactivas={setMostrarInactivas}
+            onCambio={recargarTodo}
+            onIrAAgrupaciones={irAPestanaAgrupaciones}
+          />
+        )}
 
-      {pestana === "importar" && puedeEditar && (
-        <ImportarPanel
-          onAplicado={(tipo) => {
-            setPestana(tipo === "agrupaciones" ? "agrupaciones" : "faltantes");
-            void recargarTodo();
-          }}
-        />
-      )}
+        {pestana === "faltantes" && (
+          <FaltantesTab
+            lista={lista.datos}
+            faltantes={faltantes}
+            cargando={lista.cargando}
+            agrupaciones={agrupaciones.datos}
+            puedeEditar={puedeEditar}
+            onCambio={recargarTodo}
+            onIrAImportar={() => setPestana("importar")}
+            onIrAAgrupaciones={irAPestanaAgrupaciones}
+          />
+        )}
+
+        {pestana === "importar" && puedeEditar && (
+          <ImportarPanel
+            onAplicado={(tipo) => {
+              setPestana(tipo === "agrupaciones" ? "agrupaciones" : "faltantes");
+              void recargarTodo();
+            }}
+          />
+        )}
+      </TabPanel>
     </div>
   );
 }

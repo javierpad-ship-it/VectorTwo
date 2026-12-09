@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { useConfirmar } from "@/components/ui/use-confirmar";
 import { fechaHora } from "@/components/compras/formato";
 import { useAccion, useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
@@ -121,13 +121,17 @@ export function DetalleProveedor({
           <Tabs
             activa={pestana}
             onCambiar={setPestana}
+            idBase="proveedor"
+            etiqueta="Secciones del proveedor"
             items={[
               { id: "ficha", label: "Ficha" },
               { id: "historial", label: "Historial" },
             ]}
           />
 
-          {pestana === "ficha" ? <FichaProveedor p={p} /> : <HistorialProveedor key={`${p.revision}-${p.activo}`} proveedorId={p.id} />}
+          <TabPanel idBase="proveedor" activa={pestana}>
+            {pestana === "ficha" ? <FichaProveedor p={p} /> : <HistorialProveedor key={`${p.revision}-${p.activo}`} proveedorId={p.id} />}
+          </TabPanel>
         </>
       )}
       {dialogoConfirmar}

@@ -46,7 +46,7 @@ import {
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DialogoConfirmar } from "@/components/ui/dialogo-confirmar";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 
 const CONSULTA_ANCHA = "(min-width: 768px)";
 
@@ -221,6 +221,8 @@ export function PreciosObjetivoPanel({ rol }: { rol: Rol }) {
       <Tabs
         activa={url.pestana}
         onCambiar={cambiarPestana}
+        idBase="precios-objetivo"
+        etiqueta="Secciones de precios objetivo"
         items={[
           { id: "precios", label: "Precios" },
           { id: "parametros", label: "Parámetros teóricos" },
@@ -228,65 +230,67 @@ export function PreciosObjetivoPanel({ rol }: { rol: Rol }) {
         ]}
       />
 
-      {url.pestana === "precios" && (
-        <div className="space-y-4">
-          {datos && (
-            <div className="space-y-2">
-              <p className="rounded-md border border-borde bg-neutro-suave px-3 py-2 text-xs text-tinta">
-                {textoBandaParametros(datos.parametros)} ·{" "}
-                <button type="button" onClick={() => cambiarPestana("parametros")} className="font-medium text-marca-oscura underline underline-offset-2">
-                  Ver parámetros
-                </button>
-              </p>
-              <p className="text-sm text-tinta">{textoContador(datos.totales)}</p>
-              {datos.plan === null && <Alert tono="info">{TEXTO_SIN_PLAN}</Alert>}
-            </div>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button variante="secundario" onClick={() => void descargar()} disabled={!datos || descargando}>
-              {descargando ? "Generando…" : "Descargar Excel"}
-            </Button>
-            {puedeEditar && (
-              <Button variante="secundario" onClick={() => setImportando(true)} disabled={!datos}>
-                Importar Excel
+      <TabPanel idBase="precios-objetivo" activa={url.pestana} className="space-y-6">
+        {url.pestana === "precios" && (
+          <div className="space-y-4">
+            {datos && (
+              <div className="space-y-2">
+                <p className="rounded-md border border-borde bg-neutro-suave px-3 py-2 text-xs text-tinta">
+                  {textoBandaParametros(datos.parametros)} ·{" "}
+                  <button type="button" onClick={() => cambiarPestana("parametros")} className="font-medium text-marca-oscura underline underline-offset-2">
+                    Ver parámetros
+                  </button>
+                </p>
+                <p className="text-sm text-tinta">{textoContador(datos.totales)}</p>
+                {datos.plan === null && <Alert tono="info">{TEXTO_SIN_PLAN}</Alert>}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button variante="secundario" onClick={() => void descargar()} disabled={!datos || descargando}>
+                {descargando ? "Generando…" : "Descargar Excel"}
               </Button>
+              {puedeEditar && (
+                <Button variante="secundario" onClick={() => setImportando(true)} disabled={!datos}>
+                  Importar Excel
+                </Button>
+              )}
+            </div>
+            {errorDescarga && <Alert onCerrar={() => setErrorDescarga(null)}>{errorDescarga}</Alert>}
+
+            {datos && (
+              <FiltrosTabla
+                filtros={filtros}
+                estado={estado}
+                conteos={conteos}
+                generos={opciones.generos}
+                mundos={opciones.mundos}
+                agrupaciones={agrupaciones}
+                onCambiar={(c) => setFiltros((f) => ({ ...f, ...c }))}
+              />
+            )}
+            {cargando ? (
+              <p className="py-6 text-center text-sm text-tinta-suave">Cargando…</p>
+            ) : (
+              datos && <TablaPrecios filas={visibles} resumen={resumen} puedeEditar={puedeEditar} ancha={ancha} vacio={vacio} onAccion={alAccion} />
             )}
           </div>
-          {errorDescarga && <Alert onCerrar={() => setErrorDescarga(null)}>{errorDescarga}</Alert>}
+        )}
 
-          {datos && (
-            <FiltrosTabla
-              filtros={filtros}
-              estado={estado}
-              conteos={conteos}
-              generos={opciones.generos}
-              mundos={opciones.mundos}
-              agrupaciones={agrupaciones}
-              onCambiar={(c) => setFiltros((f) => ({ ...f, ...c }))}
-            />
-          )}
-          {cargando ? (
-            <p className="py-6 text-center text-sm text-tinta-suave">Cargando…</p>
-          ) : (
-            datos && <TablaPrecios filas={visibles} resumen={resumen} puedeEditar={puedeEditar} ancha={ancha} vacio={vacio} onAccion={alAccion} />
-          )}
-        </div>
-      )}
+        {url.pestana === "parametros" && (
+          <PanelParametros
+            datos={parametros.datos}
+            cargando={parametros.cargando}
+            error={parametros.error}
+            puedeEditar={puedeEditar}
+            definidas={datos?.totales.definidas ?? 0}
+            ejemplo={ejemplo}
+            onGuardado={parametrosGuardados}
+            onRecargar={() => void recargarTodo()}
+          />
+        )}
 
-      {url.pestana === "parametros" && (
-        <PanelParametros
-          datos={parametros.datos}
-          cargando={parametros.cargando}
-          error={parametros.error}
-          puedeEditar={puedeEditar}
-          definidas={datos?.totales.definidas ?? 0}
-          ejemplo={ejemplo}
-          onGuardado={parametrosGuardados}
-          onRecargar={() => void recargarTodo()}
-        />
-      )}
-
-      {url.pestana === "historial" && <PanelHistorial key={`${url.precio ?? ""}|${url.lote ?? ""}`} filtro={{ precio: url.precio, lote: url.lote }} nombrePrecio={nombrePrecio} onFiltrar={filtrarHistorial} />}
+        {url.pestana === "historial" && <PanelHistorial key={`${url.precio ?? ""}|${url.lote ?? ""}`} filtro={{ precio: url.precio, lote: url.lote }} nombrePrecio={nombrePrecio} onFiltrar={filtrarHistorial} />}
+      </TabPanel>
 
       {formulario && datos && (
         <FormularioPrecio

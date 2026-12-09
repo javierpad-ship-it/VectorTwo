@@ -4,7 +4,7 @@ import { useState, type MouseEvent } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button, clasesBoton } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import type { CompraApi, CorreoSaApi } from "@/lib/compras/tipos-api";
 import { declararEnvioSa, enviarCorreoSa, useAccion, useCorreoSa } from "@/lib/compras/use-compras";
 import { AlertaErrorCompra } from "./alerta-error-compra";
@@ -240,14 +240,18 @@ export function VistaCorreoSa({
           ]}
           activa={pestana}
           onCambiar={onPestana}
+          idBase="correo-sa"
+          etiqueta="Formato del correo"
         />
-        {pestana === "html" ? (
-          // `sandbox` vacío: sin scripts, sin formularios, sin ventanas nuevas y con origen opaco. `srcDoc`: no se pide nada a la red. El HTML
-          // ya viene escapado del servidor; `htmlVistaPrevia` solo le suma una hoja de estilo constante para que quepa a 390 px.
-          <iframe title={`Vista previa del correo: ${datos.asunto}`} sandbox="" srcDoc={htmlVistaPrevia(datos.html)} referrerPolicy="no-referrer" className="mt-2 h-80 w-full rounded-md border border-borde bg-superficie sm:h-96" />
-        ) : (
-          <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-borde bg-neutro-suave p-3 font-sans text-xs text-tinta sm:max-h-96">{datos.texto}</pre>
-        )}
+        <TabPanel idBase="correo-sa" activa={pestana}>
+          {pestana === "html" ? (
+            // `sandbox` vacío: sin scripts, sin formularios, sin ventanas nuevas y con origen opaco. `srcDoc`: no se pide nada a la red. El HTML
+            // ya viene escapado del servidor; `htmlVistaPrevia` solo le suma una hoja de estilo constante para que quepa a 390 px.
+            <iframe title={`Vista previa del correo: ${datos.asunto}`} sandbox="" srcDoc={htmlVistaPrevia(datos.html)} referrerPolicy="no-referrer" className="mt-2 h-80 w-full rounded-md border border-borde bg-superficie sm:h-96" />
+          ) : (
+            <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-borde bg-neutro-suave p-3 font-sans text-xs text-tinta sm:max-h-96">{datos.texto}</pre>
+          )}
+        </TabPanel>
       </div>
     </div>
   );
