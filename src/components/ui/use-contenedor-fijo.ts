@@ -200,6 +200,8 @@ export function useContenedorFijo<E extends HTMLElement = HTMLDivElement>(): { r
     if (modo === "ninguno") return;
     if (modo === "ambos") {
       objetivo.scrollIntoView?.(OPCIONES_DESPLAZAMIENTO_FOCO);
+      // Si en la misma tarea se enfoca después una celda fija, debe reponer esta posición y no la del último evento `scroll`.
+      posicion.current = { x: contenedor.scrollLeft, y: contenedor.scrollTop };
       return;
     }
     const { x: x0, y: y0 } = posicion.current;

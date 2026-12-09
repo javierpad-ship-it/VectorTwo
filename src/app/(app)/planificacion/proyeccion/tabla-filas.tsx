@@ -53,16 +53,16 @@ export const ETIQUETA_TABLA_FILAS = "Filas de la línea";
 
 /**
  * Primera columna de las filas (base y de tiendas nuevas): `th` fija con ancho definido (288 px). Con `table-layout: auto` un `max-w-*` en la
- * celda no la limita: lo hace el `div` interior con `max-w-72` (`CLASE_NOMBRE_FILA`), y así el `scroll-pl-72` del contenedor la cubre siempre.
+ * celda no la limita: lo hace el `div` interior con `max-w-72` (`max-w-40` en el celular, para dejar sitio a las celdas de decisión; `CLASE_NOMBRE_FILA`), y así el `scroll-pl-*` del contenedor la cubre siempre.
  * El fondo (opaco) lo pone cada fila.
  */
-const CLASE_TH_FILA = `${CLASE_COLUMNA_FIJA} w-72 min-w-72 px-3 py-2 text-left align-middle font-normal`;
+const CLASE_TH_FILA = `${CLASE_COLUMNA_FIJA} w-40 min-w-40 md:w-72 md:min-w-72 px-3 py-2 text-left align-middle font-normal`;
 
 /**
  * El `div` de la primera celda: nombre, avisos, texto de cola larga (`basis-full`), «meses» y «¿por qué?» en un `flex-wrap` de 288 px como
  * máximo. Admite un elemento más sin cambiar el ancho (el chip «Cambió desde…» de 07k E2, contrato §8.1 de la ficha de UX 5).
  */
-const CLASE_NOMBRE_FILA = "flex max-w-72 flex-wrap items-center gap-2";
+const CLASE_NOMBRE_FILA = "flex max-w-40 md:max-w-72 flex-wrap items-center gap-2";
 
 /**
  * Contenido de una fila a todo el ancho (título de sección, «meses», «¿por qué?»): queda a la vista al desplazar en horizontal. `100cqw` es el
@@ -212,7 +212,7 @@ export function TablaFilas({
       <div
         ref={refFijo}
         onFocus={alEnfocarFijo}
-        className={`${CLASE_CONTENEDOR_FIJO} @container md:scroll-pt-16 md:scroll-pb-36 scroll-pl-72`}
+        className={`${CLASE_CONTENEDOR_FIJO} @container md:scroll-pt-16 md:scroll-pb-36 scroll-pl-40 md:scroll-pl-72`}
         {...propsContenedorFijo(ETIQUETA_TABLA_FILAS)}
       >
         <table className="w-full text-sm" aria-label={ETIQUETA_TABLA_FILAS}>
@@ -407,7 +407,7 @@ export function TablaFilas({
                   return (
                     <tr key={`${s.clave}-${x.clave}`} className="hover:bg-fondo/60">
                       <th scope="row" className={`${CLASE_TH_FILA} bg-superficie pl-6`}>
-                        <div className="max-w-72">
+                        <div className="max-w-40 md:max-w-72">
                           <span className="font-medium">{x.nombre}</span>
                           <span className="ml-2 text-xs text-tinta-suave">
                             {s.codigo} · {s.anio}
