@@ -1,6 +1,6 @@
 # UX 3 · Filtros que viajan en Compras y menú por rol con secciones plegables
 
-> **Estado: construida como `0.30.0 · UX 3`, 2026-12-09. Sin migración. QA apta en las dos puertas (T3 y T10), con sus arreglos corregidos (`f885885`, `dc6ab04` y `3b1aad9`); seguridad apta. Decisiones 404 a 424 en `docs/DECISIONES.md`. Javier todavía no contestó la §11: se construyó con sus valores por defecto. Falta el hito con Javier, sección AJ del checklist. Lo que se apartó de la especificación está en §16.**
+> **Estado: construida como `0.30.0 · UX 3`, 2026-12-09. Sin migración. QA apta en las dos puertas (T3 y T10), con sus arreglos corregidos (`f885885`, `dc6ab04` y `3b1aad9`); seguridad apta; pruebas integrales ÁMBAR sin bloqueantes. Decisiones 404 a 424 en `docs/DECISIONES.md`. Javier todavía no contestó la §11: se construyó con sus valores por defecto. Falta el hito con Javier, sección AJ del checklist. Lo que se apartó de la especificación está en §16.**
 >
 > Historia: especificación del `arquitecto` (opus), 2026-12-08; ajustada el 2026-12-09 con la revisión independiente del `arquitecto-revisor` (opus); la respuesta punto por punto está en §15. Responde a la **tanda 3** del informe `docs/ux/informe-ux-2026-12-07.md` (§5: «Filtros y menú, junto con el rol de gerente de compras»). Cubre los cambios de fondo **3** y **4** y los arreglos rápidos **11** (lo que quede) y **12** (mismo orden de «Mis… / Todos» y un solo «Quitar filtros»):
 >

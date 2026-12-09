@@ -29,7 +29,7 @@ Después, cada bloque queda como la persona lo dejó (en este navegador, por usu
 
 **Seguridad.** Los filtros de la URL nunca dan permisos: el servidor filtra por rol como antes, y una prueba estática comprueba que ningún guard ni botón de escritura depende de ellos. La ruta nueva exige sesión y devuelve solo las combinaciones activas de quien llama, sin aceptar otro perfil. Auditoría de `seguridad` apta.
 
-**Pruebas.** 10 641 en verde y 2 omitidas, en 480 archivos. QA apta en las dos puertas (menú y filtros), con sus arreglos corregidos. El hito es la sección AJ de `docs/pruebas/cowork-checklist.md` (AJ-A menú, AJ-B filtros).
+**Pruebas.** 10 641 en verde y 2 omitidas, en 480 archivos. QA apta en las dos puertas (menú y filtros), con sus arreglos corregidos. Pruebas integrales ÁMBAR sin bloqueantes (sin producción ni usuarios de prueba; 21 archivos y 187 pruebas de integración contra Postgres local; 33 humos bien y 1 omitido). El hito es la sección AJ de `docs/pruebas/cowork-checklist.md` (AJ-A menú, AJ-B filtros).
 
 **Pendientes.** Al pasar por el inicio de sesión se pierden los filtros y el `?compra=` del enlace. El catálogo de Huecos, en un peor caso inventado de 800 líneas, pasaría el tope de tamaño en unos 31 KB; con el tamaño real cabe (decisión 421, a revisar con Javier). La lectura de enlaces viejos por nombre se retira en la versión siguiente.
 
