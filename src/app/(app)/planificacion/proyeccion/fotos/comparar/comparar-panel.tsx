@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { porcentaje, unidades, unidadesConSigno } from "@/components/direccion/formato";
@@ -13,6 +13,7 @@ import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Field, Select } from "@/components/ui/form";
 import { Switch } from "@/components/ui/switch";
 import type { SerieGrafico } from "@/lib/curvas/grafico";
+import { api } from "@/lib/api-client";
 import { mensajeError } from "@/lib/formato";
 import { CLAVE_FUERA } from "@/lib/proyeccion/comparar";
 import { ETIQUETA_NIVEL_COMPARAR, hojaComparar, nombreArchivoComparar, nombreFilaComparar, textoLado } from "@/lib/proyeccion/comparar-excel";
@@ -25,6 +26,7 @@ import {
   esClaveOrdenComparar,
   ETIQUETA_GRUPO_LADO,
   leerEstadoComparar,
+  leerFotosParaComparar,
   migasComparar,
   opcionesLados,
   ORDEN_COMPARAR_DEFECTO,
@@ -57,7 +59,7 @@ export function CompararPanel() {
   // Se conserva lo último leído mientras llega lo nuevo (en frío tarda cerca de un segundo): la tabla no parpadea al bajar de nivel.
   const lectura = useLectura<ComparacionApi>(urlApi, true);
   const viva = useLectura<ProyeccionVivaApi>("/api/proyeccion/viva");
-  const fotos = useLectura<ListaFotosApi>("/api/proyeccion/fotos");
+  const fotos = useFotosParaComparar();
 
   const [orden, setOrden] = useState<OrdenComparar>(ORDEN_COMPARAR_DEFECTO);
   // La fila elegida para la serie mensual, de la consulta con que se eligió (cambiar de nivel la descarta sin tocar el estado en un efecto).
@@ -82,8 +84,9 @@ export function CompararPanel() {
         fotos: fotos.datos?.fotos ?? [],
         archivadas: fotos.datos?.archivadas ?? [],
         lados: c ? [c.a, c.b] : [],
+        pedidos: [estado.a, estado.b],
       }),
-    [viva.datos, fotos.datos, c]
+    [viva.datos, fotos.datos, c, estado.a, estado.b]
   );
   const claveElegida = eleccion?.url === urlApi ? eleccion.clave : null;
   const salida = salidaDeErrorComparar(lectura.codigo, estado);
@@ -172,6 +175,33 @@ export function CompararPanel() {
       )}
     </div>
   );
+}
+
+/**
+ * Las fotos de los selectores de A y B (QA E2a H5): todas las páginas de `/api/proyeccion/fotos` hasta `MAX_PAGINAS_FOTOS_COMPARAR`, no solo la
+ * primera. Misma forma que `useLectura` en lo que usa la pantalla (`datos`, `error`, `recargar`).
+ */
+function useFotosParaComparar() {
+  const [datos, setDatos] = useState<ListaFotosApi | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const secuencia = useRef(0);
+  const recargar = useCallback(() => {
+    const numero = ++secuencia.current;
+    return leerFotosParaComparar((url) => api.get<ListaFotosApi>(url))
+      .then((r) => {
+        if (numero !== secuencia.current) return;
+        setDatos(r);
+        setError(null);
+      })
+      .catch((e: unknown) => {
+        if (numero !== secuencia.current) return;
+        setError(mensajeError(e));
+      });
+  }, []);
+  useEffect(() => {
+    void recargar();
+  }, [recargar]);
+  return { datos, error, recargar };
 }
 
 /** Selectores de A, B y año (§12.5.6). Cambiar A o B vuelve al año por defecto (el elegido puede no estar en la pareja nueva). */

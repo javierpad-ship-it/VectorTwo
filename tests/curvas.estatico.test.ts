@@ -253,8 +253,8 @@ describe("M6b pantallas (frontend): nada de lo retirado, y los contratos de la v
     expect(fuente(`${DIR}page.tsx`)).toMatch(/<Suspense[\s\S]*<CurvasPanel/);
   });
 
-  it("solo hay una versión vigente (0.30.1 · UX 5)", () => {
-    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.30.1 · UX 5"');
+  it("solo hay una versión vigente (0.31.0 · M7 r)", () => {
+    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.31.0 · M7 r"');
   });
 });
 

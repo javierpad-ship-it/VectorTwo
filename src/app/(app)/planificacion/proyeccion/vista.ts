@@ -1819,6 +1819,14 @@ export function enlaceLoteEnContexto(enlace: string, contexto: { foto: string | 
   return `${ruta}?${q.toString()}`;
 }
 
+/**
+ * El rótulo del enlace a un lote en el Historial (QA E2a H4): en la viva, «Ir a su deshacer» (decisión 439: el lote se deshace desde su historial de
+ * lotes); en una foto o en el archivo anterior (`viva = false`) no hay nada que deshacer, solo «Ver su lote».
+ */
+export function textoEnlaceLote(viva: boolean): string {
+  return viva ? "Ir a su deshacer" : "Ver su lote";
+}
+
 /** Un lado de un cambio del historial de una fila: «4,650 · A mano», «4,100 · Sin decidir» (vigente y cómo, §12.5.4). */
 export function textoEstadoCambio(e: Pick<EstadoDecisionApi, "vigente" | "decidido" | "origen">): string {
   return `${unidades(e.vigente)} · ${comoDecidido(e)}`;

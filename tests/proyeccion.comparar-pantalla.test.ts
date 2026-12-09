@@ -9,6 +9,8 @@ import {
   consultaComparar,
   leerEstadoComparar,
   migasComparar,
+  leerFotosParaComparar,
+  MAX_PAGINAS_FOTOS_COMPARAR,
   opcionesLados,
   ORDEN_COMPARAR_DEFECTO,
   ordenarFilasComparar,
@@ -19,6 +21,7 @@ import {
   urlComparar,
   urlCompararConViva,
   urlCompararDosFotos,
+  TEXTO_LADO_DEL_ENLACE,
   type EstadoComparar,
 } from "../src/app/(app)/planificacion/proyeccion/fotos/comparar/comparar-vista";
 import { SelectoresComparar, SerieMeses, VistaComparacion } from "../src/app/(app)/planificacion/proyeccion/fotos/comparar/comparar-panel";
@@ -27,7 +30,7 @@ import { CeldaPlanVivo, conPlanVivo, TablaNodos, textoDeltaVivo } from "../src/a
 import { ORDEN_DEFECTO, type FilaNodo } from "../src/app/(app)/planificacion/seguimiento/vista";
 import { EnlaceCambiosDesdeAprobado } from "../src/app/(app)/planificacion/aprobacion-direccion/tablero-panel";
 import { cabeceraComparar, hojaComparar, nombreArchivoComparar, textoLado } from "../src/lib/proyeccion/comparar-excel";
-import type { ComparacionApi, FilaComparacionApi } from "../src/lib/proyeccion/tipos-viva";
+import type { ComparacionApi, FilaComparacionApi, FotoApi, ListaFotosApi } from "../src/lib/proyeccion/tipos-viva";
 import type { NodoSeguimientoApi, SeguimientoApi } from "../src/lib/seguimiento/tipos-api";
 
 /**
@@ -163,6 +166,39 @@ describe("Comparar · selectores, errores y enlaces", () => {
       ["fotos", "Foto vieja"],
       ["archivo", "Cierre 2025 · cerrada · 2025–2026"],
     ]);
+  });
+
+  it("QA E2a H5: un id de la URL que no está en lo leído (ni llegó la comparación) sigue en el selector; si llegó, con su nombre", () => {
+    const base = { viva: { id: VIVA, anio_en_curso: 2026, anio_siguiente: 2027 }, fotos: [], archivadas: [] };
+    const sinComparacion = opcionesLados({ ...base, lados: [], pedidos: [id(9), VIVA] });
+    expect(sinComparacion.map((x) => [x.id, x.grupo, x.texto])).toEqual([
+      [VIVA, "viva", "Proyección viva 2026–2027"],
+      [id(9), "fotos", TEXTO_LADO_DEL_ENLACE],
+    ]);
+    const conComparacion = opcionesLados({ ...base, lados: [{ ...comparacion().a, id: id(9), nombre: "Foto vieja", tipo: "manual" }], pedidos: [id(9), null] });
+    expect(conComparacion.filter((x) => x.id === id(9)).map((x) => x.texto)).toEqual(["Foto vieja"]);
+    const h = html(createElement(SelectoresComparar, { estado: estado({ a: id(9), b: VIVA }), comparacion: null, opciones: sinComparacion, onCambiar: nada }));
+    expect(h).toContain(`<option value="${id(9)}" selected="">${TEXTO_LADO_DEL_ENLACE}</option>`);
+  });
+
+  it("QA E2a H5: los selectores leen todas las páginas de fotos siguiendo `siguiente`, hasta el tope", async () => {
+    const foto = (n: number) => ({ id: id(100 + n), nombre: `Foto ${n}` }) as unknown as FotoApi;
+    const pedidas: string[] = [];
+    const leer = (paginas: number) => async (url: string): Promise<ListaFotosApi> => {
+      pedidas.push(url);
+      const n = pedidas.length;
+      return { fotos: [foto(n)], archivadas: n === 1 ? ([{ id: ARCH }] as unknown as ListaFotosApi["archivadas"]) : [], siguiente: n < paginas ? `c|${n}` : null };
+    };
+    const tres = await leerFotosParaComparar(leer(3));
+    expect(pedidas).toEqual(["/api/proyeccion/fotos", "/api/proyeccion/fotos?cursor=c%7C1", "/api/proyeccion/fotos?cursor=c%7C2"]);
+    expect(tres.fotos.map((f) => f.nombre)).toEqual(["Foto 1", "Foto 2", "Foto 3"]);
+    expect(tres.archivadas).toHaveLength(1);
+    expect(tres.siguiente).toBeNull();
+    pedidas.length = 0;
+    const tope = await leerFotosParaComparar(leer(50));
+    expect(pedidas).toHaveLength(MAX_PAGINAS_FOTOS_COMPARAR);
+    expect(tope.fotos).toHaveLength(MAX_PAGINAS_FOTOS_COMPARAR);
+    expect(tope.siguiente).toBe(`c|${MAX_PAGINAS_FOTOS_COMPARAR}`);
   });
 
   it("salidas del error: año por defecto con anio_no_comun, comparación por defecto con un 404 de un lado elegido, nada con sin_viva/sin_fotos", () => {
@@ -362,6 +398,19 @@ describe("Seguimiento · columna «Plan vivo» (§12.5.7)", () => {
     expect(h).toContain("+120 desde la referencia");
     expect(h).toContain("Lo que dice hoy la proyección viva para el año");
     expect(h).not.toMatch(/title="Lo que dice/);
+  });
+
+  it("QA E2a H1: el rótulo se ve como los demás encabezados y sigue siendo el botón de la Ayuda; la ventanita parte el texto (`whitespace-normal`)", () => {
+    const h = tabla(seg([nodo()]));
+    const boton = h.match(/<button[^>]*aria-controls="[^"]*"[^>]*>(?:(?!<\/button>).)*Plan vivo(?:(?!<\/button>).)*<\/button>/)?.[0] ?? "";
+    expect(boton).not.toBe("");
+    const clases = boton.match(/class="([^"]*)"/)?.[1].split(" ") ?? [];
+    for (const c of ["uppercase", "tracking-wide", "text-right!", "no-underline!", "cursor-help"]) expect(clases, c).toContain(c);
+    expect(boton).not.toMatch(/aria-label=/);
+    const recuadro = h.slice(h.indexOf(boton) + boton.length).match(/^<div [^>]*popover="auto"[^>]*>/)?.[0] ?? "";
+    expect(recuadro).not.toBe("");
+    const clasesRecuadro = recuadro.match(/class="([^"]*)"/)?.[1].split(" ") ?? [];
+    for (const c of ["whitespace-normal", "wrap-break-word", "font-sans", "normal-nums", "max-w-[min(20rem,calc(100vw-1rem))]"]) expect(clasesRecuadro, c).toContain(c);
   });
 
   it("no aparece con la referencia viva ni cuando ningún nodo la tiene (viva de otro año o sin viva)", () => {

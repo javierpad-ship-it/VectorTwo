@@ -159,9 +159,12 @@ export const CLASE_DISPARADOR_AYUDA =
 /**
  * El recuadro. Nace oculto (`hidden`) y lo muestran `:popover-open` o, sin `popover`, `data-abierta`: en un navegador viejo el selector
  * `:popover-open` se descarta entero y el recuadro sigue oculto hasta que se abre a mano. `m-0 inset-auto` anulan el centrado del navegador.
+ * En la capa superior el recuadro sigue heredando la letra de su sitio en el DOM: por eso anula también el `whitespace-nowrap`, la letra
+ * monoespaciada y las cifras tabulares de una celda numérica (QA E2a H1: dentro de un `th` con `nowrap` el texto no partía y se salía de la
+ * pantalla). `wrap-break-word` parte una palabra que no cabe; el alto máximo y `overflow-y-auto` lo mantienen dentro de la ventana.
  */
 export const CLASE_RECUADRO_AYUDA =
-  "hidden [&:popover-open]:block data-[abierta]:block m-0 inset-auto w-max max-w-[min(20rem,calc(100vw-1rem))] rounded-md border border-borde bg-superficie p-3 text-left text-sm font-normal normal-case tracking-normal text-tinta shadow-lg";
+  "hidden [&:popover-open]:block data-[abierta]:block m-0 inset-auto w-max max-w-[min(20rem,calc(100vw-1rem))] max-h-[calc(100vh-1rem)] overflow-y-auto rounded-md border border-borde bg-superficie p-3 text-left font-sans text-sm font-normal normal-case normal-nums tracking-normal whitespace-normal wrap-break-word text-tinta shadow-lg";
 
 /** Margen mínimo entre el recuadro y el borde de la ventana. */
 export const MARGEN_AYUDA = 8;

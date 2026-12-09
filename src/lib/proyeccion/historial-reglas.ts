@@ -121,6 +121,18 @@ export function rampaDeEvento(e: Pick<EventoFila, "tipo" | "resumen">): { antes:
   return { antes: listaNumeros(r.rampa_antes), despues: listaNumeros(r.rampa_despues) };
 }
 
+/**
+ * Si una decisión de tienda cambió la rampa (QA E2a H3). Con las claves de la decisión 438 (`rampa_antes` en el resumen), solo si `rampa_despues`
+ * no es `null`: `rampa: true` dice que el cuerpo TRAÍA rampa, no que cambiara (`rampasDelResumen` deja `rampa_despues = null` si era igual). Sin
+ * esas claves (eventos de E1) no se sabe más que `rampa: true`, y se toma como cambiada.
+ */
+export function cambioLaRampa(e: Pick<EventoFila, "tipo" | "resumen">): boolean {
+  if (e.tipo !== "decision_tienda") return false;
+  const r = objeto(e.resumen);
+  if ("rampa_antes" in r) return r.rampa_despues !== null && r.rampa_despues !== undefined;
+  return r.rampa === true;
+}
+
 // ─── ¿Se puede deshacer? (§12.4.1, R19) ───
 
 export type Deshacible = { deshacible: boolean; es_rehacer: boolean; motivo: MotivoNoDeshacible | null; texto: string | null };
@@ -144,7 +156,8 @@ const fechaCorta = (iso: string): string => {
 
 /**
  * §12.4.1: si un evento es deshacible, a nivel de evento (barato; qué se restaura registro por registro lo dice la vista previa de E2b). En este orden:
- * `tipo` (cálculo o sistema) → `no_es_viva` → `lote` (07g, cola larga, mesa y sus deshacer) → `ya_deshecho` → `rampa` → `sin_cambios`. Si nada lo
+ * `tipo` (cálculo o sistema) → `no_es_viva` → `lote` (07g, cola larga, mesa y sus deshacer) → `ya_deshecho` → `rampa` (si cambió: `cambioLaRampa`) →
+ * `sin_cambios`. Si nada lo
  * impide, es deshacible solo con `deshacerDisponible` (E2a: `false`, y entonces sale sin motivo ni frase: la pantalla no muestra nada). En una cadena
  * deshacer → rehacer, solo el último eslabón queda deshacible (los anteriores llegan con `deshecho`).
  */
@@ -158,7 +171,9 @@ export function deshacibleEvento(
   if (!o.viva) return no("no_es_viva", TEXTOS_NO_DESHACIBLE.no_es_viva);
   if (esDeLote(e)) return no("lote", e.tipo === "deshacer" ? TEXTOS_NO_DESHACIBLE.lote_deshacer : TEXTOS_NO_DESHACIBLE.lote);
   if (o.deshecho) return no("ya_deshecho", `Ya se deshizo el ${fechaCorta(o.deshecho.created_at)} por ${o.deshecho.usuario_nombre}.`);
-  if (e.tipo === "decision_tienda" && objeto(e.resumen).rampa === true) {
+  // `rampa` solo si la rampa cambió de verdad (`cambioLaRampa`); una rampa reenviada igual sigue como cualquier decisión de tienda (`sin_cambios` si
+  // tampoco cambió el total). Ojo E2b: la función SQL de deshacer (§12.4, punto 5) debe usar el mismo criterio que esta lista.
+  if (cambioLaRampa(e)) {
     const rampa = rampaDeEvento(e);
     const antes = rampa?.antes ? ` La rampa de antes era ${rampa.antes.map((n) => n.toLocaleString("es-PE", { maximumFractionDigits: 2 })).join(" · ")}.` : "";
     return no("rampa", `${TEXTOS_NO_DESHACIBLE.rampa}${antes}`);
@@ -221,7 +236,7 @@ export function describirEvento(e: EventoFila, n: NombresHistorial): string {
       const tiendaId = texto(r.tienda_id);
       const codigo = tiendaId ? n.tienda(tiendaId) : null;
       const cabeza = `${codigo ? `Tienda ${codigo}` : "Tienda"}${anio !== null ? ` ${anio}` : ""}`;
-      if (r.solo_rampa === true) return `${cabeza}: cambió la rampa`;
+      if (r.solo_rampa === true) return `${cabeza}: ${"rampa_antes" in r && !cambioLaRampa(e) ? "rampa sin cambio" : "cambió la rampa"}`;
       if (!("decidido_antes" in r) && !("decidido_despues" in r)) return cabeza;
       return `${cabeza}: total ${cifra(numero(r.decidido_antes))} → ${cifra(numero(r.decidido_despues))}`;
     }

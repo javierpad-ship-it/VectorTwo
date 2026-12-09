@@ -1,7 +1,7 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json, Tables, TablesInsert, TablesUpdate } from "@/lib/supabase/database.types";
 import { conMensajeLecturaLenta, MENSAJES_LECTURA_LENTA, plazoLectura } from "@/lib/api/plazos";
-import { leerTodo } from "@/lib/arbol/consultas";
+import { leerTodo, leerTodoEnParalelo } from "@/lib/arbol/consultas";
 import { enTandas, TANDA_IN } from "@/lib/arbol/importar";
 import { periodoADb } from "@/lib/ventas/periodo";
 import type { FilaConAnios, TiendaPyDb } from "./persistencia";
@@ -65,6 +65,28 @@ export async function leerProyeccionesBreveDb(db: Db, ids: readonly string[]) {
   if (ids.length === 0) return { data: [], error: null };
   const { data, error } = await db.from("proyecciones").select("id, nombre, foto_motivo, foto_tomada_at, created_at").in("id", [...ids]).order("id").limit(1000);
   return { data: data ?? [], error };
+}
+
+/** 07k E2a: lo mínimo de un cambio para contar y sumar el Δ por evento y año (`resumenCambiosPorEvento`). */
+export type CambioMinimoDb = { evento_id: string | null; anio: number; antes_vigente: Json | null; despues_vigente: Json | null };
+
+/**
+ * 07k E2a (lista de eventos): los cambios de unos eventos (a lo sumo una página: 50), con SOLO las columnas que cuentan y suman. Un evento puede
+ * tener miles de cambios (PostgREST corta en 1 000): la cuenta va primero y las páginas en paralelo (`leerTodoEnParalelo`, QA E2a H2), orden por `id`.
+ */
+export async function leerCambiosMinimosDeEventosDb(db: Db, eventoIds: readonly string[]): Promise<Resultado<CambioMinimoDb[]>> {
+  if (eventoIds.length === 0) return { data: [], error: null };
+  const ids = [...eventoIds];
+  return leerTodoEnParalelo<CambioMinimoDb>(
+    () => db.from("proyeccion_cambios").select("id", { count: "exact", head: true }).in("evento_id", ids),
+    (d, h) =>
+      db
+        .from("proyeccion_cambios")
+        .select("evento_id, anio, antes_vigente:antes->vigente, despues_vigente:despues->vigente")
+        .in("evento_id", ids)
+        .order("id")
+        .range(d, h) as unknown as PromiseLike<{ data: CambioMinimoDb[] | null; error: PostgrestError | null }>
+  );
 }
 
 /** 07k E2a: las fotos manuales de un año (las del historial de una fila), de la más reciente a la más antigua; a lo sumo `limite`. */

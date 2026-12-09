@@ -7,7 +7,7 @@ import { listaIn, parsearOr, type NodoOr } from "../postgrest-or";
  * la mesa (07j E2): `select` con columnas, `*`, alias `a:col->clave` y un recurso embebido conocido (`proyeccion_fila_anios(...)` de
  * `proyeccion_filas`, `decisiones_lamina(...)` de `proyeccion_lote_filas`), filtros `eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`in`/`is`/`not is`, un filtro
  * sobre el embebido (`eq("proyeccion_fila_anios.anio", …)`, que filtra los hijos y no la fila, como PostgREST), `order`, `range`, `limit`,
- * `maybeSingle`, `single`, `returns` y `abortSignal` (sin efecto), y `rpc` con argumentos con nombre. Las escrituras directas (`insert`, `update`…)
+ * `maybeSingle`, `single`, `returns` y `abortSignal` (sin efecto), `select(…, { count: "exact", head: true })` (solo la cuenta) y `rpc` con argumentos con nombre. Las escrituras directas (`insert`, `update`…)
  * fallan a propósito: la mesa escribe solo por `aplicar_decision_mesa` (más el `insert` de su evento en `proyeccion_eventos`, 07k R8, siempre
  * admitido). Excepción explícita (`conexion.escrituras = true`, recheck de QA H1):
  * `crearProyeccion({ copiar_de })` de M7, que escribe la proyección copiada con `insert`/`upsert` (`onConflict`)/`update`/borrado filtrados y
@@ -22,7 +22,7 @@ import { listaIn, parsearOr, type NodoOr } from "../postgrest-or";
 export const conexion: { c: Client | null; escrituras?: boolean } = { c: null };
 
 type ErrorPg = { code: string; message: string; details: string | null; hint: string | null };
-type Respuesta = { data: unknown; error: ErrorPg | null };
+type Respuesta = { data: unknown; error: ErrorPg | null; count?: number | null };
 type Filtro = { col: string; sql: (col: string, p: (v: unknown) => string) => string };
 type Relacion = { tabla: string; tipo: "hijos" | "padre"; local: string; remota: string };
 
@@ -97,13 +97,19 @@ class Consulta implements PromiseLike<Respuesta> {
   private desde: number | null = null;
   private cuantos: number | null = null;
   private modo: "lista" | "una" | "unaONula" = "lista";
+  /** `select(…, { count: "exact", head: true })` (QA E2a H2): solo la cuenta, sin filas (`data: null`), como PostgREST. */
+  private soloCuenta = false;
 
   constructor(private readonly tabla: string) {
     ident(tabla);
   }
 
-  select(sel = "*"): this {
+  select(sel = "*", o: { count?: "exact"; head?: boolean } = {}): this {
     this.seleccion = sel;
+    if (o.count !== undefined || o.head !== undefined) {
+      if (o.count !== "exact" || o.head !== true || this.escritura) throw new Error("cliente-pg: solo se admite select(…, { count: \"exact\", head: true }) en una lectura");
+      this.soloCuenta = true;
+    }
     if (this.escritura) this.devolver = true;
     return this;
   }
@@ -271,8 +277,10 @@ class Consulta implements PromiseLike<Respuesta> {
       });
     const deFila = this.filtros.filter((f) => !f.col.includes("."));
     const embebidos = this.filtros.filter((f) => f.col.includes("."));
-    const cols = columnas(this.seleccion, "t", this.tabla, embebidos).join(", ");
     const donde = deFila.map((f) => f.sql(`t.${ident(f.col)}`, p));
+    if (this.soloCuenta)
+      return { sql: `select count(*)::int as r from public.${ident(this.tabla)} t` + (donde.length > 0 ? ` where ${donde.join(" and ")}` : ""), params };
+    const cols = columnas(this.seleccion, "t", this.tabla, embebidos).join(", ");
     const sql =
       `select coalesce(json_agg(row_to_json(x)), '[]'::json) as r from (select ${cols} from public.${ident(this.tabla)} t` +
       (donde.length > 0 ? ` where ${donde.join(" and ")}` : "") +
@@ -287,6 +295,7 @@ class Consulta implements PromiseLike<Respuesta> {
     const { sql, params } = this.escritura ? this.sqlEscritura(this.escritura) : this.sql();
     const r = await correr(sql, params);
     if (r.error) return { data: null, error: r.error };
+    if (this.soloCuenta) return { data: null, error: null, count: Number(r.filas[0]?.r ?? 0) };
     const filas = (r.filas[0]?.r ?? []) as unknown[];
     if (this.escritura && !this.devolver) return { data: null, error: null };
     if (this.modo === "lista") return { data: filas, error: null };

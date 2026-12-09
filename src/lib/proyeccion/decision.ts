@@ -404,6 +404,9 @@ export function aplicarDecision(
     previa,
     contextoDeReparto(fila, anio, ctx)
   );
+  // QA E2a: `crecimiento_pct: null` QUITA el crecimiento propio, pero `armarRegistro` lee el `null` de `previa` como «sin dato» y recupera el de la base
+  // (el viejo). Se fuerza aquí (no en `armarRegistro`: otras llamadas pasan ese `null` con ese otro sentido) antes de `recalcularBaseSiguiente`.
+  if (decision.crecimiento_pct === null) nuevo.crecimiento_pct = null;
   let resultado = sustituirRegistro(fila, nuevo);
   if (anio === ctx.anio && fila.tienda_id === null) {
     resultado = recalcularBaseSiguiente(resultado, tiendasDeLaFila, ctx);

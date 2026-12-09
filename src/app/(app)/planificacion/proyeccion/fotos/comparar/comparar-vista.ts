@@ -1,7 +1,7 @@
 import { CLAVE_FUERA, aniosComunes } from "@/lib/proyeccion/comparar";
 import { diaMesCorto } from "@/lib/proyeccion/comparar-excel";
 import type { ProyeccionApi } from "@/lib/proyeccion/tipos-api";
-import type { ComparacionApi, FilaComparacionApi, FotoApi, LadoComparacionApi, NivelComparacion } from "@/lib/proyeccion/tipos-viva";
+import type { ComparacionApi, FilaComparacionApi, FotoApi, LadoComparacionApi, ListaFotosApi, NivelComparacion } from "@/lib/proyeccion/tipos-viva";
 import { etiquetaTipoFoto } from "@/lib/proyeccion/viva-vista";
 
 /**
@@ -183,16 +183,41 @@ export type OpcionLado = { id: string; texto: string; grupo: GrupoOpcionLado };
 
 export const ETIQUETA_GRUPO_LADO: Record<GrupoOpcionLado, string> = { viva: "Proyección viva", fotos: "Fotos", archivo: "Archivo anterior" };
 
+/** Lista de fotos (`GET /api/proyeccion/fotos`, de a 50 con `?cursor=`). */
+export const API_FOTOS = "/api/proyeccion/fotos";
+/** Páginas de fotos que leen los selectores de A y B (QA E2a H5): 10 × 50 = 500 fotos, de sobra para años de fotos mensuales y manuales. */
+export const MAX_PAGINAS_FOTOS_COMPARAR = 10;
+/** El texto de un lado pedido en la URL que no está en lo leído (ni llegó la comparación con su nombre): el selector lo sigue mostrando. */
+export const TEXTO_LADO_DEL_ENLACE = "La elegida en el enlace";
+
 /**
- * Las opciones de A y B (§12.5.6: «la viva, las fotos y el archivo»): la viva, la primera página de fotos (las 50 más recientes) y el archivo anterior.
- * Los lados de la comparación que no estén entre ellas (una foto más vieja que llegó por enlace) se suman a su grupo, para que el selector muestre
- * siempre lo que se está comparando.
+ * Las fotos para los selectores de A y B (QA E2a H5): sigue `siguiente` hasta `max` páginas, en orden (la API ya las da de la más nueva a la más
+ * vieja). El archivo anterior llega solo en la primera página. Devuelve el `siguiente` que quedó (no `null` si se cortó en el tope).
+ */
+export async function leerFotosParaComparar(leer: (url: string) => Promise<ListaFotosApi>, max = MAX_PAGINAS_FOTOS_COMPARAR): Promise<ListaFotosApi> {
+  const primera = await leer(API_FOTOS);
+  const fotos = [...primera.fotos];
+  let siguiente = primera.siguiente;
+  for (let pagina = 1; pagina < max && siguiente; pagina++) {
+    const r = await leer(`${API_FOTOS}?cursor=${encodeURIComponent(siguiente)}`);
+    fotos.push(...r.fotos);
+    siguiente = r.siguiente;
+  }
+  return { fotos, archivadas: primera.archivadas, siguiente };
+}
+
+/**
+ * Las opciones de A y B (§12.5.6: «la viva, las fotos y el archivo»): la viva, las fotos leídas (hasta `MAX_PAGINAS_FOTOS_COMPARAR` páginas) y el
+ * archivo anterior. Los lados de la comparación que no estén entre ellas (una foto más vieja que llegó por enlace) se suman a su grupo, para que el
+ * selector muestre siempre lo que se está comparando; y si la comparación todavía no llegó (o falló), los ids de la URL (`pedidos`) que no estén se
+ * suman a Fotos con `TEXTO_LADO_DEL_ENLACE` (un `select` con un valor sin opción mostraría otra cosa).
  */
 export function opcionesLados(args: {
   viva: Pick<ProyeccionApi, "id" | "anio_en_curso" | "anio_siguiente"> | null;
   fotos: readonly Pick<FotoApi, "id" | "nombre" | "motivo_db" | "foto_tomada_at">[];
   archivadas: readonly Pick<ProyeccionApi, "id" | "nombre" | "estado" | "anio_en_curso" | "anio_siguiente">[];
   lados: readonly LadoComparacionApi[];
+  pedidos?: readonly (string | null)[];
 }): OpcionLado[] {
   const salida: OpcionLado[] = [];
   const vistos = new Set<string>();
@@ -211,6 +236,7 @@ export function opcionesLados(args: {
     const grupo: GrupoOpcionLado = l.tipo === "viva" ? "viva" : l.tipo === "archivo" ? "archivo" : "fotos";
     sumar({ id: l.id, texto: l.nombre, grupo });
   }
+  for (const id of args.pedidos ?? []) if (id) sumar({ id, texto: TEXTO_LADO_DEL_ENLACE, grupo: "fotos" });
   const orden: GrupoOpcionLado[] = ["viva", "fotos", "archivo"];
   return orden.flatMap((g) => salida.filter((o) => o.grupo === g));
 }
