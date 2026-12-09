@@ -36,10 +36,16 @@
 --                    suma_vigente: int } ]                            (estado final por (tienda, año) tocado; I6)
 --   }
 --   `registros`, `tiendas` y `finales` pueden faltar (= []). `usuario_nombre` y `rol` del evento se leen de `perfiles` (no del cuerpo).
---   Lista fija de `set`: registros `vendido`, `propuesto`, `meses`, `origen_meses`, `curva_origen_usada`, `base_siguiente`,
---   `base_normalizada`, `avisos`, `explicacion`, `metodo`, `crecimiento_pct`, `decidido`, `origen`, `propuesta_al_decidir`, `nota`,
---   `decidido_at`, `decidido_por_id`, `decidido_por_nombre`, `decision_ia_fila_id`, `decision_lote_id`; tiendas `vendido`, `propuesto`,
---   `decidido`, `origen`, `propuesta_al_decidir`, `nota`, `decidido_at`, `decidido_por_id`, `decidido_por_nombre`.
+--   Lista fija de `set`: registros `vendido`, `propuesto`, `meses`, `origen_meses`, `curva_origen_usada`, `meses_propuestos`,
+--   `curva_origen_propuesta`, `base_siguiente`, `base_normalizada`, `avisos`, `explicacion`, `metodo`, `crecimiento_pct`, `decidido`,
+--   `origen`, `propuesta_al_decidir`, `nota`, `decidido_at`, `decidido_por_id`, `decidido_por_nombre`, `decision_ia_fila_id`,
+--   `decision_lote_id`; tiendas `vendido`, `propuesto`, `decidido`, `origen`, `propuesta_al_decidir`, `nota`, `decidido_at`,
+--   `decidido_por_id`, `decidido_por_nombre`.
+--   `meses_propuestos` (integer[] de 12 o null, check de la 0018) y `curva_origen_propuesta` (jsonb o null) entran por QA H1: el
+--   servidor manda las dos en null en todo registro cuyo `meses` reescribe el deshacer; si no, «Aplicar curva» copiaría a `meses` un
+--   reparto pendiente calculado sobre la cifra de antes del deshacer, que suma otra cosa (mismo patrón que `aplicar_lote` de la 0055).
+--   `finales` lleva la forma POR (tienda, año) y cada final se comprueba solo (QA H2): en una unidad «mover» del año Y el final de Y
+--   va `mover` y el de Y+1 `fila_tienda` o `reescalar`; nada exige que los finales de una misma tienda o unidad compartan forma.
 -- SALIDA: { evento_id, repetida: boolean, registros: n, tiendas: m }   (n y m = piezas ESCRITAS, las de `set` no vacío; 0 si repetida).
 --
 -- PASOS (§12.2.1, en este orden):
@@ -68,6 +74,9 @@
 --      = `esperado.decision` (`origen`, `nota`, `crecimiento_pct` siempre; `decidido` solo con `compara_decidido`, I1); ningún cambio de
 --      otro evento (o sin evento) con `created_at` mayor que el del ÚLTIMO cambio del evento (M2, cierra A → B → A); y, si es del año en
 --      curso y `set.decidido` no es nulo, `set.decidido >= vendido` de hoy (M4).
+--      Solo cuentan los cambios con `proyeccion_cambios.activo` (QA H8), ni como «cambio del evento» ni como «cambio posterior»: TypeScript
+--      lee el historial sin los `activo = false` (`CambioDeshacer`, «los cambios activos de ESE evento») y la función no debe discrepar.
+--      Hoy ningún camino deja uno inactivo (la tabla es inmutable y nadie los inserta así), pero la columna existe.
 --   8. Firma (M3): un `set.decidido_por_id` cuyo perfil ya no existe se escribe nulo conservando `decidido_por_nombre` (0043 S2), en lugar
 --      de un 23503. Los perfiles nombrados se bloquean `for key share` antes, para que no se borren entre la comprobación y la escritura.
 --   9. Inserta el evento `deshacer` (el id lo pone la base). Si el único parcial salta, se relee el que ganó y vale la regla del paso 5.
@@ -84,7 +93,9 @@
 -- CÓDIGOS (patrón de PV001 a PV006, decisión 394): DE001 `payload_invalido` (500), DE002 `no_es_viva` (409), DE003 `calculo_en_curso`
 -- (409), DE004 `no_deshacible` (409), DE005 `ya_deshecho` (409), DE006 `datos_cambiaron` (409), DE007 `meses_descuadrados` (500), DE008
 -- `perfil_no_valido` (403), DE009 `tienda_descuadrada` (500). El mensaje empieza por el nombre del código; DE001, DE006, DE007 y DE009
--- llevan después de «: » el detalle (qué pieza y por qué) para el log.
+-- llevan después de «: » el detalle (qué pieza y por qué) para el log. Los topes de tamaño (más de 2 000 registros o 200 tiendas, resumen de
+-- más de 12 KB; Seguridad H3) son DE001 con mensaje `payload_invalido: demasiado_grande: …` y DETAIL `demasiado_grande`, para que
+-- TypeScript los distinga de un payload mal armado.
 --
 -- PRECISIONES RESPECTO A LA FICHA (lo que la ficha deja abierto se resolvió con lo más estricto):
 --   P1. `finales` debe ser EXACTAMENTE el conjunto de (tienda, año) de las piezas de tienda del payload (registros de una fila con tienda y
@@ -96,7 +107,8 @@
 --   P3. `resumen.unidades` es obligatorio (arreglo no vacío con `forma` válida): un rehacer usa la forma guardada (§12.4.2).
 --   P4. `bajo_vendido` (M4) se aplica también a un total de tienda restaurado, contra `proyeccion_tiendas.vendido` (§12.4.3, punto 3).
 --   P5. Los tipos de `set` y de `esperado` se validan con `jsonb_populate_record` y casts dentro de un bloque de excepción: un tipo malo es
---       DE001 y no un 22P02 suelto. Una violación de `check` en la pasada 2 (p. ej. `decision_ia_fila_id` sin origen manual) sale con su
+--       DE001 y no un 22P02 suelto (también un `meses_propuestos` que no es arreglo de enteros; `curva_origen_propuesta` es jsonb y
+--       acepta cualquier valor JSON). Una violación de `check` en la pasada 2 (p. ej. `decision_ia_fila_id` sin origen manual) sale con su
 --       código de Postgres (también 500): es un payload mal armado que el planificador no debe producir.
 --
 -- CONCURRENCIA (§12.4.6): mismo orden de candados que la 0056 (fila de `proyecciones` → hijas; registros por (fila_id, anio) y totales por
@@ -175,9 +187,9 @@ declare
   v_vigente bigint;
   v_re_uuid constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
   v_cols_reg constant text[] := array[
-    'vendido', 'propuesto', 'meses', 'origen_meses', 'curva_origen_usada', 'base_siguiente', 'base_normalizada', 'avisos', 'explicacion',
-    'metodo', 'crecimiento_pct', 'decidido', 'origen', 'propuesta_al_decidir', 'nota', 'decidido_at', 'decidido_por_id',
-    'decidido_por_nombre', 'decision_ia_fila_id', 'decision_lote_id'
+    'vendido', 'propuesto', 'meses', 'origen_meses', 'curva_origen_usada', 'meses_propuestos', 'curva_origen_propuesta', 'base_siguiente',
+    'base_normalizada', 'avisos', 'explicacion', 'metodo', 'crecimiento_pct', 'decidido', 'origen', 'propuesta_al_decidir', 'nota',
+    'decidido_at', 'decidido_por_id', 'decidido_por_nombre', 'decision_ia_fila_id', 'decision_lote_id'
   ];
   v_cols_ti constant text[] := array[
     'vendido', 'propuesto', 'decidido', 'origen', 'propuesta_al_decidir', 'nota', 'decidido_at', 'decidido_por_id', 'decidido_por_nombre'
@@ -205,8 +217,12 @@ begin
   v_perfil := (v_ev ->> 'perfil_id')::uuid;
 
   v_resumen := v_ev -> 'resumen';
-  if jsonb_typeof(v_resumen) is distinct from 'object' or pg_column_size(v_resumen) > 12288 then
-    raise exception 'payload_invalido: evento.resumen no es un objeto o pasa de 12 KB' using errcode = 'DE001';
+  if jsonb_typeof(v_resumen) is distinct from 'object' then
+    raise exception 'payload_invalido: evento.resumen no es un objeto' using errcode = 'DE001';
+  end if;
+  if pg_column_size(v_resumen) > 12288 then
+    raise exception 'payload_invalido: demasiado_grande: evento.resumen pasa de 12 KB'
+      using errcode = 'DE001', detail = 'demasiado_grande';
   end if;
   if jsonb_typeof(v_resumen -> 'huella') is distinct from 'string' or (v_resumen ->> 'huella') !~ '^[0-9a-f]{64}$' then
     raise exception 'payload_invalido: evento.resumen.huella no son 64 hexadecimales' using errcode = 'DE001';
@@ -240,7 +256,8 @@ begin
   end;
 
   if jsonb_array_length(v_regs) > 2000 or jsonb_array_length(v_tis) > 200 then
-    raise exception 'payload_invalido: mas de 2000 registros o de 200 tiendas' using errcode = 'DE001';
+    raise exception 'payload_invalido: demasiado_grande: mas de 2000 registros o de 200 tiendas'
+      using errcode = 'DE001', detail = 'demasiado_grande';
   end if;
 
   for v_r in select e.value from jsonb_array_elements(v_regs) as e loop
@@ -494,7 +511,8 @@ begin
     select max(c.created_at) into v_ultimo
       from public.proyeccion_cambios c
      where c.fila_anio_id = v_a.id
-       and c.evento_id = v_des_id;
+       and c.evento_id = v_des_id
+       and c.activo;
     if v_ultimo is null then
       raise exception 'datos_cambiaron: el registro % no tiene cambios del evento', v_r ->> 'id' using errcode = 'DE006';
     end if;
@@ -508,6 +526,7 @@ begin
       select 1 from public.proyeccion_cambios c
        where c.fila_anio_id = v_a.id
          and c.evento_id is distinct from v_des_id
+         and c.activo
          and c.created_at > v_ultimo
     ) then
       raise exception 'datos_cambiaron: el registro % cambio despues del evento', v_r ->> 'id' using errcode = 'DE006';
@@ -530,7 +549,8 @@ begin
     select max(c.created_at) into v_ultimo
       from public.proyeccion_cambios c
      where c.proyeccion_tienda_id = v_t.id
-       and c.evento_id = v_des_id;
+       and c.evento_id = v_des_id
+       and c.activo;
     if v_ultimo is null then
       raise exception 'datos_cambiaron: el total de tienda % no tiene cambios del evento', v_r ->> 'id' using errcode = 'DE006';
     end if;
@@ -543,6 +563,7 @@ begin
       select 1 from public.proyeccion_cambios c
        where c.proyeccion_tienda_id = v_t.id
          and c.evento_id is distinct from v_des_id
+         and c.activo
          and c.created_at > v_ultimo
     ) then
       raise exception 'datos_cambiaron: el total de tienda % cambio despues del evento', v_r ->> 'id' using errcode = 'DE006';
@@ -596,6 +617,8 @@ begin
            meses = case when v_set ? 'meses' then v_s.meses else a.meses end,
            origen_meses = case when v_set ? 'origen_meses' then v_s.origen_meses else a.origen_meses end,
            curva_origen_usada = case when v_set ? 'curva_origen_usada' then v_s.curva_origen_usada else a.curva_origen_usada end,
+           meses_propuestos = case when v_set ? 'meses_propuestos' then v_s.meses_propuestos else a.meses_propuestos end,
+           curva_origen_propuesta = case when v_set ? 'curva_origen_propuesta' then v_s.curva_origen_propuesta else a.curva_origen_propuesta end,
            base_siguiente = case when v_set ? 'base_siguiente' then v_s.base_siguiente else a.base_siguiente end,
            base_normalizada = case when v_set ? 'base_normalizada' then v_s.base_normalizada else a.base_normalizada end,
            avisos = case when v_set ? 'avisos' then v_s.avisos else a.avisos end,
