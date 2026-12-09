@@ -1,13 +1,20 @@
+import type { ReactNode } from "react";
 import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, type Columna } from "@/components/ui/data-table";
+import { EsqueletoTabla, EsqueletoTarjetas } from "@/components/ui/esqueleto";
+import { OrdenTarjetas } from "@/components/ui/orden-tarjetas";
+import { opcionesOrden } from "@/components/ui/orden-tarjetas-vista";
 import { AYUDA_SIN_DECIDIR, selloCambio } from "@/lib/proyeccion/viva-vista";
 import { conSellosDeViva, type FuenteCompras } from "@/lib/proyeccion/viva-reglas";
 import type { ParametrosFlujoApi } from "@/lib/flujo/tipos-api";
 import { unidades } from "./formato";
 import { EncabezadoPosibles } from "./posibles";
 import { CifraImi, SelloSenal } from "./senal";
-import { ETIQUETA_CORTA_AVISO_FILA, TEXTO_AVISO_FILA, type ClaveOrden, type FilaDeLista, type OrdenLista } from "./vista-flujo";
+import { CLAVES_ORDEN, ETIQUETA_CORTA_AVISO_FILA, TEXTO_AVISO_FILA, type ClaveOrden, type FilaDeLista, type OrdenLista } from "./vista-flujo";
+
+const VACIO_FILAS = "Ninguna fila con estos filtros.";
+const AYUDA_DOBLE_CONTEO = "El inventario ya muestra un ingreso: posible doble conteo";
 
 /**
  * Lista de filas del flujo (ficha 08 §4.3): una fila por unidad de planificación × agrupación de marca, con el estado, el IMI al cierre
@@ -15,6 +22,8 @@ import { ETIQUETA_CORTA_AVISO_FILA, TEXTO_AVISO_FILA, type ClaveOrden, type Fila
  * lleva a su flujo mes a mes. La tabla está dentro de `DataTable`, que hace el scroll horizontal en pantallas angostas; la columna Fila
  * queda fija a la izquierda para no perder el nombre al desplazar (informe de UX, M3). UX 5 (§3.3): desde 768 px, el encabezado queda
  * fijo al bajar por la lista (sin pie: los totales del Flujo están en su matriz de arriba).
+ * UX 6 (§3.4.1, decisión 448): por debajo de 768 px, una tarjeta por fila (`TarjetaFila`) con «Ordenar por» encima; las dos vistas van en el
+ * HTML y una se oculta con CSS. La carga y el vacío se pintan una sola vez, fuera de las dos.
  */
 export function ListaFilas({
   filas,
@@ -109,7 +118,7 @@ export function ListaFilas({
       className: "text-right",
       render: (f) =>
         f.fila.resumen.por_confirmar > 0 ? (
-          <span className="font-mono tabular-nums text-alerta" title={f.fila.resumen.posible_doble_conteo > 0 ? "El inventario ya muestra un ingreso: posible doble conteo" : undefined}>
+          <span className="font-mono tabular-nums text-alerta" title={f.fila.resumen.posible_doble_conteo > 0 ? AYUDA_DOBLE_CONTEO : undefined}>
             {unidades(f.fila.resumen.por_confirmar)}
             {f.fila.resumen.posible_doble_conteo > 0 ? " ⚠" : ""}
           </span>
@@ -118,18 +127,132 @@ export function ListaFilas({
         ),
     },
   ];
+  if (cargando) {
+    return (
+      <div role="status" aria-busy="true">
+        <span className="sr-only">Cargando…</span>
+        <div className="hidden md:block" aria-hidden="true">
+          <EsqueletoTabla columnas={8} anunciar={false} />
+        </div>
+        <div className="md:hidden">
+          <EsqueletoTarjetas variante="lista" cantidad={3} anunciar={false} />
+        </div>
+      </div>
+    );
+  }
+  if (filas.length === 0) {
+    return <div className="rounded-lg border border-borde px-3 py-6 text-center text-sm text-tinta-suave">{VACIO_FILAS}</div>;
+  }
+  const rotulo = (clave: string) => {
+    const c = columnas.find((col) => col.clave === clave);
+    return { titulo: c?.titulo ?? clave, unidad: c?.unidad };
+  };
   return (
-    <DataTable
-      columnas={columnas}
-      filas={filas as FilaDeLista[]}
-      claveFila={(f) => f.clave}
-      cargando={cargando}
-      vacio="Ninguna fila con estos filtros."
-      encabezadoFijo
-      etiqueta="Filas del flujo"
-      ordenActual={{ clave: orden.clave, dir: orden.dir }}
-      onOrdenar={(c) => onOrdenar(c as ClaveOrden)}
-    />
+    <>
+      <div className="hidden md:block">
+        <DataTable
+          columnas={columnas}
+          filas={filas as FilaDeLista[]}
+          claveFila={(f) => f.clave}
+          vacio={VACIO_FILAS}
+          encabezadoFijo
+          etiqueta="Filas del flujo"
+          ordenActual={{ clave: orden.clave, dir: orden.dir }}
+          onOrdenar={(c) => onOrdenar(c as ClaveOrden)}
+        />
+      </div>
+      <div className="space-y-2 md:hidden">
+        <OrdenTarjetas opciones={opcionesOrden(columnas, CLAVES_ORDEN)} orden={orden} onOrdenar={onOrdenar} />
+        <ul className="space-y-2 md:hidden" aria-label="Filas del flujo">
+          {filas.map((f) => (
+            <TarjetaFila key={f.clave} fila={f} enlace={enlace(f)} parametros={parametros} rotulo={rotulo} fotoReferencia={fotoReferencia} fuente={fuente} />
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
+
+/** Un dato de la tarjeta: rótulo (el título de su columna, 11 px) con la unidad, y la cifra (12 px como mínimo). */
+function DatoTarjeta({ rotulo, children }: { rotulo: { titulo: string; unidad?: string }; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[11px] leading-tight text-tinta-suave">
+        {rotulo.titulo}
+        {rotulo.unidad && <span className="block">{rotulo.unidad}</span>}
+      </dt>
+      <dd className="mt-0.5 text-sm text-tinta">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * UX 6 (§3.4.1): una fila del Flujo en el celular. De arriba abajo: la ruta (enlace al detalle, primer elemento, 44 px) con el sello de estado;
+ * la agrupación; los sellos de la proyección y los avisos; y las cifras con el rótulo y la unidad de su columna. «Posibles» y «Por confirmar»
+ * solo si no son cero, con el posible doble conteo en texto.
+ */
+function TarjetaFila({
+  fila: f,
+  enlace,
+  parametros,
+  rotulo,
+  fotoReferencia,
+  fuente,
+}: {
+  fila: FilaDeLista;
+  enlace: string;
+  parametros: Pick<ParametrosFlujoApi, "imi_min" | "imi_max">;
+  rotulo: (clave: string) => { titulo: string; unidad?: string };
+  fotoReferencia: { periodo: string } | null;
+  fuente: FuenteCompras | null;
+}) {
+  const r = f.fila.resumen;
+  return (
+    <li className="rounded-lg border border-borde bg-superficie p-3">
+      <div className="flex items-start justify-between gap-2">
+        <EnlaceFila href={enlace} className="flex min-h-11 min-w-0 items-center font-medium text-marca-oscura underline-offset-2 hover:underline">
+          {f.ruta}
+        </EnlaceFila>
+        <SelloSenal senal={r.senal} className="mt-2.5" />
+      </div>
+      <p className="text-xs text-tinta-suave">{f.agrupacion}</p>
+      <SellosProyeccion fila={f} fotoReferencia={fotoReferencia} fuente={fuente} />
+      {f.fila.avisos.length > 0 && (
+        <p className="mt-1 flex flex-wrap gap-x-2 text-xs text-alerta">
+          {f.fila.avisos.map((a) => (
+            <span key={a} title={TEXTO_AVISO_FILA[a]}>
+              ⚠ {ETIQUETA_CORTA_AVISO_FILA[a]}
+            </span>
+          ))}
+        </p>
+      )}
+      <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-2">
+        <DatoTarjeta rotulo={rotulo("imi")}>
+          <CifraImi valor={r.imi_k} min={parametros.imi_min} max={parametros.imi_max} />
+        </DatoTarjeta>
+        <DatoTarjeta rotulo={rotulo("saldo")}>
+          <span className="font-mono tabular-nums">{unidades(r.saldo_n_meses)}</span>
+        </DatoTarjeta>
+        <DatoTarjeta rotulo={rotulo("camino")}>
+          <span className="font-mono tabular-nums">{unidades(r.en_camino)}</span>
+        </DatoTarjeta>
+        <DatoTarjeta rotulo={rotulo("stock")}>
+          <span className="font-mono tabular-nums">{unidades(f.fila.stock_k.total)}</span>
+          <span className="block text-xs text-tinta-suave">CD {unidades(f.fila.stock_k.cd)}</span>
+        </DatoTarjeta>
+        {r.posibles ? (
+          <DatoTarjeta rotulo={rotulo("posibles")}>
+            <span className="font-mono tabular-nums text-tinta-suave">{unidades(r.posibles)}</span>
+          </DatoTarjeta>
+        ) : null}
+        {r.por_confirmar > 0 && (
+          <DatoTarjeta rotulo={rotulo("confirmar")}>
+            <span className="font-mono tabular-nums text-alerta">{unidades(r.por_confirmar)}</span>
+            {r.posible_doble_conteo > 0 && <span className="block text-xs text-alerta">⚠ posible doble conteo</span>}
+          </DatoTarjeta>
+        )}
+      </dl>
+    </li>
   );
 }
 

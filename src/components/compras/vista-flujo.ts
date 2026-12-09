@@ -546,7 +546,7 @@ export function parametrosLlegadasGml(
   return { ...p, fila: null, genero: n.generoId, mundo: n.mundoId, linea: n.lineaId, agrupacion: null, solo: null, q: "", llegadas: `linea:${n.generoId}|${n.mundoId}|${n.lineaId}` };
 }
 
-const CLAVES_ORDEN = ["fila", "estado", "imi", "saldo", "stock", "camino"] as const;
+export const CLAVES_ORDEN = ["fila", "estado", "imi", "saldo", "stock", "camino"] as const;
 export type ClaveOrden = (typeof CLAVES_ORDEN)[number];
 export type OrdenLista = { clave: ClaveOrden; dir: "asc" | "desc" };
 export const ORDEN_INICIAL: OrdenLista = { clave: "saldo", dir: "desc" };

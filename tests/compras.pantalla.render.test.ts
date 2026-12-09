@@ -261,7 +261,9 @@ describe("Flujo mensual: la lista de filas", () => {
     // UX 5 (§3.3): encabezado fijo; el contenedor desplaza en las dos direcciones y es una región con nombre.
     expect(h).toContain("overflow-auto");
     expect(h).toContain('aria-label="Filas del flujo (desplazable)"');
-    expect(h.match(/href="\/compras\/flujo\?gml=/g)?.length).toBe(flujo.filas.length);
+    // UX 6 (§3.4.1): la tabla y las tarjetas van las dos en el HTML; un enlace por fila en cada vista.
+    expect(vistaTabla(h).match(/href="\/compras\/flujo\?gml=/g)?.length).toBe(flujo.filas.length);
+    expect(h.match(/href="\/compras\/flujo\?gml=/g)?.length).toBe(2 * flujo.filas.length);
   });
 
   it("las filas sin curva llevan su aviso", () => {
