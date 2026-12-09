@@ -402,6 +402,11 @@ export type SimulacionDeshacerApi = {
   resumen: ResumenDeshacerApi;
   /** sha-256 del plan (unidades, ids, `updated_at` y estados esperados, `calculado_at` y `hasta_periodo`): se manda de vuelta al confirmar. */
   huella: string;
+  /**
+   * Seguridad H3: el plan pasa de los topes de la función (2 000 registros, 200 totales de tienda o el tamaño del resumen). No se puede confirmar: al
+   * escribir sería `409 demasiado_grande`.
+   */
+  demasiado_grande: boolean;
 };
 
 /** `POST …/deshacer` con `simular: false` → `201`. `repetida`: el mismo usuario ya lo había deshecho con esa huella (reintento); no se escribió nada nuevo. */
@@ -426,6 +431,7 @@ export type CodigoDeshacer =
   | "usar_deshacer_del_lote"
   | "ya_deshecho"
   | "nada_que_deshacer"
+  | "demasiado_grande"
   | "calculo_en_curso"
   | "vista_previa_vieja"
   | "datos_cambiaron"

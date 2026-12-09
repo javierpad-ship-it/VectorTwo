@@ -17,12 +17,14 @@ import {
   cuerpoDeshacer,
   decisionesQueSeRestauran,
   enlaceLoteDeError,
+  esInformativoDeshacer,
   ETIQUETA_ACCION_ERROR_DESHACER,
   ETIQUETA_MOTIVO_NO_RESTAURABLE,
   lineasUnidadDeshacer,
   MAX_NOTA_DESHACER,
   puedeConfirmarDeshacer,
   quienCuandoNoRestaurable,
+  TEXTO_DEMASIADO_GRANDE,
   TEXTO_DESHACER_REPETIDA,
   TEXTO_NADA_QUE_DESHACER,
   textoDeltaDeshacer,
@@ -51,6 +53,9 @@ export const ESTADO_INICIAL_DESHACER: EstadoDeshacer = { simulando: true, envian
 
 const comoErrorAccion = (e: unknown): ErrorAccion => ({ mensaje: mensajeError(e), codigo: codigoDeError(e), detalle: e instanceof ErrorApi ? e.cuerpo : null });
 
+/** QA H4: el último error al confirmar impide volver a confirmar (`ya_deshecho`, `no_deshacible`, …): el botón queda deshabilitado. */
+const bloqueadoPorError = (error: EstadoDeshacer["error"]): boolean => error !== null && error.de === "confirmar" && accionErrorDeshacer(error.e.codigo, true).bloquea;
+
 /**
  * Modal «Deshacer» / «Rehacer» (07k E2b, §12.5.3). Al abrir simula (`simular: true`) y muestra qué vuelve a qué y lo que no se puede restaurar con su
  * motivo; con la nota opcional, confirmar manda la huella de esa vista previa (`simular: false`). Mientras envía no se cierra (`cerrable = false`) y el
@@ -64,6 +69,7 @@ export function DeshacerModal({
   onCerrar,
   onCambio,
   onIrALote,
+  focoAlCerrar,
 }: {
   eventoId: string;
   /** Lo que dice la lista (`es_rehacer`), para el título antes de que llegue la vista previa; después manda la de la simulación. */
@@ -74,6 +80,8 @@ export function DeshacerModal({
   onCambio: () => Promise<void> | void;
   /** «Ir a su deshacer» de un lote: además de navegar, cierra lo que haga falta. */
   onIrALote?: () => void;
+  /** QA H3: adónde vuelve el foco al cerrar si el botón que abrió el modal ya no existe (tras deshacer, la lista se relee y el botón desaparece). */
+  focoAlCerrar?: () => HTMLElement | null | undefined;
 }) {
   const url = urlDeshacer(eventoId);
   const [estado, setEstado] = useState<EstadoDeshacer>(ESTADO_INICIAL_DESHACER);
@@ -110,7 +118,7 @@ export function DeshacerModal({
 
   async function confirmar() {
     const sim = estado.sim;
-    if (!puedeConfirmarDeshacer(sim, estado.simulando || estado.enviando) || !sim || enviando.current) return;
+    if (!puedeConfirmarDeshacer(sim, estado.simulando || estado.enviando, bloqueadoPorError(estado.error)) || !sim || enviando.current) return;
     enviando.current = true;
     setEstado((s) => ({ ...s, enviando: true, error: null, aviso: null }));
     try {
@@ -144,6 +152,7 @@ export function DeshacerModal({
       onVolverASimular={() => volverASimular()}
       onCerrar={onCerrar}
       onIrALote={onIrALote ?? onCerrar}
+      focoAlCerrar={focoAlCerrar}
     />
   );
 }
@@ -162,6 +171,7 @@ export function VistaDeshacerModal({
   onVolverASimular,
   onCerrar,
   onIrALote,
+  focoAlCerrar,
 }: {
   estado: EstadoDeshacer;
   esRehacer: boolean;
@@ -172,10 +182,22 @@ export function VistaDeshacerModal({
   onVolverASimular: () => void;
   onCerrar: () => void;
   onIrALote: () => void;
+  focoAlCerrar?: () => HTMLElement | null | undefined;
 }) {
   const verbo = verboDeshacer(esRehacer);
   const { sim, simulando, enviando, error, aviso, resultado } = estado;
   const titulo = `${verbo} este cambio`;
+  // QA H3: el botón pulsado se deshabilita y el navegador deja el foco en <body>. Mientras envía, el foco va al aviso «Deshaciendo…»; al llegar el
+  // resultado, al aviso de «Listo». Los dos con `tabIndex=-1` (enfocables por código, fuera del orden del tabulador).
+  const avisoEnvio = useRef<HTMLParagraphElement>(null);
+  const avisoListo = useRef<HTMLDivElement>(null);
+  const hayResultado = resultado !== null;
+  useEffect(() => {
+    if (enviando) avisoEnvio.current?.focus();
+  }, [enviando]);
+  useEffect(() => {
+    if (hayResultado) avisoListo.current?.focus();
+  }, [hayResultado]);
 
   if (resultado) {
     return (
@@ -183,13 +205,14 @@ export function VistaDeshacerModal({
         titulo={titulo}
         ancho="max-w-2xl"
         onCerrar={onCerrar}
+        focoAlCerrar={focoAlCerrar}
         pie={
           <Button onClick={onCerrar} className="px-5">
             Listo
           </Button>
         }
       >
-        <div className="space-y-3">
+        <div ref={avisoListo} tabIndex={-1} className="space-y-3 outline-none">
           <Alert tono="exito">
             <span className="block">{textoListoDeshacer(esRehacer)}</span>
             {resultado.repetida && <span className="mt-1 block">{TEXTO_DESHACER_REPETIDA}</span>}
@@ -202,9 +225,12 @@ export function VistaDeshacerModal({
   }
 
   const hayRestaurables = sim !== null && sim.restaurables.length > 0;
-  const puede = puedeConfirmarDeshacer(sim, simulando || enviando);
+  const demasiadoGrande = hayRestaurables && sim.demasiado_grande === true;
+  const puede = puedeConfirmarDeshacer(sim, simulando || enviando, bloqueadoPorError(error));
   const accionError = error ? accionErrorDeshacer(error.e.codigo, error.de === "confirmar") : null;
   const enlaceLote = error && accionError?.accion === "ir_al_lote" ? enlaceLoteDeError(error.e.detalle) : null;
+  // QA H6: al simular, «nada que deshacer» o «es de una foto» no son un fallo: se dicen como información.
+  const informativo = error !== null && error.de === "simular" && esInformativoDeshacer(error.e.codigo);
 
   return (
     <Modal
@@ -213,9 +239,9 @@ export function VistaDeshacerModal({
       ancho="max-w-2xl"
       onCerrar={onCerrar}
       cerrable={!enviando}
+      focoAlCerrar={focoAlCerrar}
       pie={
         <>
-          {sim !== null && !hayRestaurables && !simulando && <span className="mr-auto text-sm text-tinta-suave">{TEXTO_NADA_QUE_DESHACER}</span>}
           <Button variante="secundario" onClick={onCerrar} disabled={enviando}>
             Cancelar
           </Button>
@@ -232,6 +258,12 @@ export function VistaDeshacerModal({
           </p>
         )}
 
+        {enviando && (
+          <p ref={avisoEnvio} tabIndex={-1} role="status" className="rounded-md border border-borde bg-fondo px-3 py-2 text-sm text-tinta outline-none">
+            {esRehacer ? "Rehaciendo…" : "Deshaciendo…"} Espera: no cierres esta ventana.
+          </p>
+        )}
+
         {aviso && !simulando && (
           <Alert tono="aviso">
             <span className="block">{aviso}</span>
@@ -242,8 +274,8 @@ export function VistaDeshacerModal({
         )}
 
         {error && accionError && (
-          <Alert tono="alerta">
-            <span className="block">{error.de === "simular" ? `No se pudo ver qué se puede ${verbo.toLowerCase()}: ${error.e.mensaje}` : error.e.mensaje}</span>
+          <Alert tono={informativo ? "info" : "alerta"}>
+            <span className="block">{error.de === "simular" && !informativo ? `No se pudo ver qué se puede ${verbo.toLowerCase()}: ${error.e.mensaje}` : error.e.mensaje}</span>
             {accionError.accion === "resimular" && (
               <Button variante="secundario" tamano="sm" className="mt-2" onClick={onVolverASimular}>
                 {ETIQUETA_ACCION_ERROR_DESHACER.resimular}
@@ -308,7 +340,9 @@ export function VistaDeshacerModal({
               </p>
             )}
 
-            {hayRestaurables && (
+            {demasiadoGrande && <Alert tono="aviso">{TEXTO_DEMASIADO_GRANDE}</Alert>}
+
+            {hayRestaurables && !demasiadoGrande && (
               <Field label="Nota (opcional)" hint={`Queda en el Historial junto al ${verbo.toLowerCase()}. Hasta ${MAX_NOTA_DESHACER} caracteres.`}>
                 <Textarea value={nota} onChange={(e) => onNota(e.target.value)} maxLength={MAX_NOTA_DESHACER} rows={2} disabled={enviando} placeholder="Por qué lo deshaces" />
               </Field>

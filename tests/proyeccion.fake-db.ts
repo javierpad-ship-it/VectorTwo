@@ -9,7 +9,7 @@
 import { abortable } from "./rpc-abortable";
 import { evaluarOr, parsearOr } from "./postgrest-or";
 export type Fila = Record<string, unknown>;
-export type ErrorFalso = { code: string; message: string; details: null; hint: null };
+export type ErrorFalso = { code: string; message: string; details: string | null; hint: null };
 
 const COLUMNAS: Record<string, string[]> = {
   proyecciones: ["id", "anio_en_curso", "nombre", "estado", "hasta_periodo", "parametros", "resumen", "calculando_desde", "calculado_at", "cerrada_at", "cerrada_por_id", "cerrada_por_nombre", "nota", "perfil_id", "usuario_nombre", "activo", "created_at", "updated_at"],

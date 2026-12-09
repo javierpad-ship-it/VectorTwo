@@ -7,7 +7,9 @@ import { cargarCatalogo } from "./contexto";
 import { leerAniosPorIds, leerFilasConAnios, leerLotesRevertidos, leerTiendasProyeccion, type ProyeccionDb } from "./consultas";
 import {
   armarPayload,
+  cambiosActivos,
   comoResultadoDeshacer,
+  excedeTopes,
   gmlsBaseDeTienda,
   huellaGuardada,
   lotesDeCambios,
@@ -107,7 +109,7 @@ async function nombresDeEventos(d: Db, ids: readonly string[]): Promise<Salida<M
 async function planificar(d: Db, p: ProyeccionDb, evento: EventoConAutor, cambios: readonly CambioDeshacer[], ahora: string): Promise<Salida<PlanDeshacer>> {
   const k = kDe(p);
   const Y = p.anio_en_curso;
-  const activos = cambios.filter((c) => c.activo);
+  const activos = cambiosActivos(cambios);
   const brutas = unidadesDeEvento(evento, activos);
 
   const [cat, tiendasR, foto] = await Promise.all([cargarCatalogo(d), leerTiendasProyeccion(d, p.id), cargarMatriz(d, p)]);
@@ -215,8 +217,9 @@ async function respuestaEscrita(d: Db, p: ProyeccionDb, nuevoId: string, origina
  * `POST /api/proyeccion/eventos/[eventoId]/deshacer` (§12.3.4). Orden: el evento (`404`) → su proyección es la viva (`409 no_es_viva`, que cubre la en
  * preparación, las fotos y la `cierre_anio`; R31) → el tipo (`409 no_deshacible` con `motivo`; un lote, `409 usar_deshacer_del_lote` con `enlace`) → ya
  * deshecho (mismo autor y misma huella al escribir: `201 repetida`, I3; si no, `409 ya_deshecho`) → la rampa (`409 no_deshacible`) → cálculo en curso
- * (`409`) → planificar (sin cambios: `409 nada_que_deshacer`). Simular → `200` con la vista previa. Escribir → la huella del plan de ahora debe ser la del
- * cuerpo (`409 vista_previa_vieja`), sin unidades restaurables `409 nada_que_deshacer`; `asegurarFotoReferencia`, la función SQL (DE001 a DE009,
+ * (`409`) → planificar (sin cambios: `409 nada_que_deshacer`). Simular → `200` con la vista previa (`demasiado_grande` si pasa de los topes de la 0057).
+ * Escribir → la huella del plan de ahora debe ser la del cuerpo (`409 vista_previa_vieja`), sin unidades restaurables `409 nada_que_deshacer`, dentro de
+ * los topes (`409 demasiado_grande`); `asegurarFotoReferencia`, la función SQL (DE001 a DE009,
  * 40P01 y 55P03 traducidos), `refrescarResumen` y `201` con el deshacer y el evento deshecho.
  */
 export async function deshacerEvento(d: Db, eventoId: string, cuerpo: DeshacerQuery, actor: ActorDeshacer): Promise<Salida<RespuestaDeshacer>> {
@@ -261,12 +264,14 @@ export async function deshacerEvento(d: Db, eventoId: string, cuerpo: DeshacerQu
 
   const cambiosR = await cambiosDelEvento(d, evento.id);
   if (cambiosR.respuesta) return falla(cambiosR.respuesta);
-  if (!cambiosR.data.some((c) => c.activo)) return fallaMensaje(M.sin_cambios, 409, "nada_que_deshacer");
+  if (cambiosActivos(cambiosR.data).length === 0) return fallaMensaje(M.sin_cambios, 409, "nada_que_deshacer");
   const planR = await planificar(d, p, evento, cambiosR.data, ahora);
   if (planR.respuesta) return falla(planR.respuesta);
   const plan = planR.data;
   if (plan.rampa_cambiada) return falla(errorConDetalle(M.rampa, 409, "no_deshacible", { motivo: "rampa" }));
   if (plan.sin_cambios) return fallaMensaje(M.sin_cambios, 409, "nada_que_deshacer");
+  // Seguridad H3: un evento que pasa de los topes de la 0057 no se manda (sería un 500); la vista previa lo dice y no deja confirmar.
+  const demasiadoGrande = plan.restaurables.length > 0 && excedeTopes(plan);
 
   if (cuerpo.simular) {
     const ev = await eventosApi(d, p, [evento.id]);
@@ -275,12 +280,23 @@ export async function deshacerEvento(d: Db, eventoId: string, cuerpo: DeshacerQu
     if (!api) return fallaMensaje(M.evento_no_encontrado, 404, "evento_no_encontrado");
     return listo({
       status: 200,
-      cuerpo: { evento: api, es_rehacer: plan.es_rehacer, restaurables: plan.restaurables, no_restaurables: plan.no_restaurables, resumen: plan.resumen, huella: plan.huella },
+      cuerpo: {
+        evento: api,
+        es_rehacer: plan.es_rehacer,
+        restaurables: plan.restaurables,
+        no_restaurables: plan.no_restaurables,
+        resumen: plan.resumen,
+        huella: plan.huella,
+        demasiado_grande: demasiadoGrande,
+      },
     });
   }
 
-  if (plan.restaurables.length === 0) return fallaMensaje(M.nada_que_deshacer, 409, "nada_que_deshacer");
+  // QA E2b H4: la huella primero. Si la vista previa tenía algo que restaurar y ahora ya no, el plan es otro: `vista_previa_vieja` y la pantalla vuelve a
+  // simular sola (y entonces muestra «nada que deshacer»). `nada_que_deshacer` solo con la huella de una vista previa que ya decía eso.
   if (plan.huella !== cuerpo.huella) return fallaMensaje(M.vista_previa_vieja, 409, "vista_previa_vieja");
+  if (plan.restaurables.length === 0) return fallaMensaje(M.nada_que_deshacer, 409, "nada_que_deshacer");
+  if (demasiadoGrande) return fallaMensaje(M.demasiado_grande, 409, "demasiado_grande");
 
   // Como `calcular`: la foto de referencia antes de escribir, para que la guardia no tenga que tomarla en el mismo instante (§12.4.6).
   const fotoR = await asegurarFotoReferencia(d, { id: actor.id, nombre: actor.nombre, rol: rolDeEvento(actor.rol) });
@@ -296,7 +312,7 @@ export async function deshacerEvento(d: Db, eventoId: string, cuerpo: DeshacerQu
   });
   const { data, error } = await d.rpc("deshacer_evento_proyeccion", { p: payload });
   if (error) {
-    const r = rechazoDeshacer(error.code);
+    const r = rechazoDeshacer(error.code, error);
     if (!r) return fallaDb(error, "proyección: deshacer el evento");
     if (r.registrar) registrarErrorDb(error, "proyección: deshacer el evento (el plan no cuadró con la base)");
     return fallaMensaje(r.mensaje, r.status, r.codigo);

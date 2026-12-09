@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api } from "@/lib/api-client";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -67,6 +67,14 @@ export function HistorialPanel({
   const [errorMas, setErrorMas] = useState<{ url: string; mensaje: string } | null>(null);
   // E2b: el evento que se está deshaciendo (o rehaciendo) en el modal de §12.5.3.
   const [deshaciendo, setDeshaciendo] = useState<{ id: string; esRehacer: boolean } | null>(null);
+  // QA H3: tras deshacer, el botón que abrió el modal ya no existe; el foco vuelve a la entrada de ese evento (o a la lista) del Historial.
+  const idCuerpo = useId();
+  const focoTrasDeshacer = (eventoId: string) => () => {
+    const lista = document.getElementById(idCuerpo);
+    if (!lista) return null;
+    const entrada = [...lista.querySelectorAll<HTMLElement>("[data-evento-id]")].find((x) => x.dataset.eventoId === eventoId);
+    return entrada ?? lista.querySelector<HTMLElement>("ol[data-lista-eventos]");
+  };
 
   const extra = mas?.url === url ? mas : null;
   const eventos = [...(primera.datos?.eventos ?? []), ...(extra?.eventos ?? [])];
@@ -108,7 +116,7 @@ export function HistorialPanel({
         </Button>
       }
     >
-      <div className="min-w-0 space-y-3">
+      <div id={idCuerpo} className="min-w-0 space-y-3">
         <Chips<FiltroHistorial> items={FILTROS_HISTORIAL.map((f) => ({ id: f.id, label: f.label }))} activo={filtro} onCambiar={setFiltro} etiqueta="Filtrar el historial" />
         {primera.error && (
           <Alert tono="alerta">
@@ -152,6 +160,7 @@ export function HistorialPanel({
           hoy={hoy}
           onCerrar={() => setDeshaciendo(null)}
           onCambio={trasDeshacer}
+          focoAlCerrar={focoTrasDeshacer(deshaciendo.id)}
           onIrALote={() => {
             setDeshaciendo(null);
             onCerrar();
@@ -187,7 +196,7 @@ export function ListaEventos({
 }) {
   if (eventos.length === 0) return <p className="py-6 text-center text-sm text-tinta-suave">{TEXTO_HISTORIAL_VACIO}</p>;
   return (
-    <ol className="divide-y divide-borde rounded-lg border border-borde" aria-label="Eventos de la proyección">
+    <ol data-lista-eventos tabIndex={-1} className="divide-y divide-borde rounded-lg border border-borde outline-none" aria-label="Eventos de la proyección">
       {eventos.map((e) => {
         const movimiento = textoMovimientoEvento(e);
         const rampa = textoRampaEvento(e.rampa);
@@ -195,8 +204,10 @@ export function ListaEventos({
         const deshechoPor = textoDeshechoPor(e.deshecho_por);
         // «Ya se deshizo el … por …» lo dice la insignia: la frase gris no se repite.
         const porQue = e.motivo_no_deshacible === "ya_deshecho" && deshechoPor ? null : e.texto_no_deshacible;
+        // Seguridad H1: el enlace del lote solo si es una ruta interna.
+        const enlaceLote = e.lote ? enlaceLoteEnContexto(e.lote.enlace, contexto) : null;
         return (
-          <li key={e.id} className="min-w-0 space-y-1 px-3 py-2.5 text-sm">
+          <li key={e.id} data-evento-id={e.id} tabIndex={-1} className="min-w-0 space-y-1 px-3 py-2.5 text-sm outline-none focus-visible:outline-2 focus-visible:outline-marca">
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="whitespace-nowrap text-tinta-suave">{momentoCorto(e.created_at, hoy)}</span>
               <span aria-hidden className="text-tinta-suave">
@@ -214,12 +225,12 @@ export function ListaEventos({
               </p>
             )}
             {e.nota && <p className="break-words text-xs text-tinta">Nota: {e.nota}</p>}
-            {(e.lote || porQue) && (
+            {(enlaceLote || porQue) && (
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                 {porQue && <span className="text-tinta-suave">{porQue}</span>}
-                {e.lote && (
+                {enlaceLote && (
                   <Link
-                    href={enlaceLoteEnContexto(e.lote.enlace, contexto)}
+                    href={enlaceLote}
                     onClick={onIrALote}
                     className="inline-flex items-center font-medium text-marca-oscura underline underline-offset-2 hover:text-marca tactil:min-h-11"
                   >

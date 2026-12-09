@@ -9,7 +9,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
  * ejemplo mientras se envía algo) Esc, el fondo y la X no lo cierran. Al
  * cerrarse devuelve el foco al elemento que lo abrió; un arrastre que empieza
  * dentro y termina en el fondo no lo cierra (hace falta pulsar y soltar en el
- * fondo); con `descripcion`, el diálogo la anuncia (`aria-describedby`).
+ * fondo); con `descripcion`, el diálogo la anuncia (`aria-describedby`). Si
+ * el elemento que lo abrió ya no existe al cerrarse (p. ej. el botón de una
+ * fila que desapareció al releer la lista), `focoAlCerrar` dice adónde va el
+ * foco en su lugar, para que no caiga en `<body>`.
  */
 export function Modal({
   titulo,
@@ -18,6 +21,7 @@ export function Modal({
   cerrable = true,
   ancho = "max-w-4xl",
   pie,
+  focoAlCerrar,
   children,
 }: {
   titulo: string;
@@ -28,6 +32,8 @@ export function Modal({
   ancho?: string;
   /** Barra de botones fija al pie, fuera del área con scroll. */
   pie?: ReactNode;
+  /** Adónde va el foco al cerrar si el elemento que lo abrió ya no está en la página; se llama al cerrar (lee el DOM de ese momento). */
+  focoAlCerrar?: () => HTMLElement | null | undefined;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -37,6 +43,11 @@ export function Modal({
   const [abridor] = useState<Element | null>(() => (typeof document === "undefined" ? null : document.activeElement));
   /** El botón del ratón se pulsó sobre el fondo (no solo se soltó allí tras un arrastre). */
   const pulsoEnFondo = useRef(false);
+  /** El último `focoAlCerrar` (la limpieza del efecto corre con el de la última pintada, no con el de la primera). */
+  const alternativa = useRef(focoAlCerrar);
+  useEffect(() => {
+    alternativa.current = focoAlCerrar;
+  });
 
   useEffect(() => {
     const d = ref.current;
@@ -47,8 +58,10 @@ export function Modal({
       const primero = d.querySelector<HTMLElement>("[data-modal-cuerpo] input:not([type=hidden]):not([disabled]), [data-modal-cuerpo] select:not([disabled]), [data-modal-cuerpo] textarea:not([disabled])");
       primero?.focus();
     }
+    const ultimaAlternativa = alternativa;
     return () => {
       if (abridor instanceof HTMLElement && abridor.isConnected) abridor.focus();
+      else ultimaAlternativa.current?.()?.focus();
     };
   }, [abridor]);
 

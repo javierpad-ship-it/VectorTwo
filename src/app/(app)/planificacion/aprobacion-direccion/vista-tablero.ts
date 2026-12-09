@@ -523,8 +523,8 @@ export function lineasResumen(lineasServidor: readonly string[], v: VistaBloqueo
   return { lineas, viva: i };
 }
 
-/** ¿Es una ruta interna de verdad? Empieza por «/» pero no por «//» ni «/\\» (que el navegador abre como otro sitio). */
-export const esEnlaceInterno = (enlace: string | null | undefined): enlace is string => typeof enlace === "string" && /^\/(?!\/|\\)/.test(enlace);
+/** ¿Es una ruta interna de verdad? Vive en `@/lib/seguridad/enlaces` (la usa también la Proyección); se reexporta aquí para el tablero. */
+export { esEnlaceInterno } from "@/lib/seguridad/enlaces";
 
 export type AlertasSeparadas = { importantes: AlertaApi[]; informativas: AlertaApi[] };
 

@@ -7,6 +7,7 @@ import type { CambioApi, EstadoDecisionApi, EventoApi, HistorialFilaApi, NoResta
 import { ESTADO_INICIAL_DESHACER, VistaDeshacerModal, type EstadoDeshacer } from "../src/app/(app)/planificacion/proyeccion/deshacer-modal";
 import { ListaEventos } from "../src/app/(app)/planificacion/proyeccion/historial-panel";
 import { HistorialFilaVista } from "../src/app/(app)/planificacion/proyeccion/detalle-fila";
+import { esEnlaceInterno } from "../src/lib/seguridad/enlaces";
 import {
   accionErrorDeshacer,
   botonDeshacerEvento,
@@ -14,11 +15,14 @@ import {
   cuerpoDeshacer,
   decisionesQueSeRestauran,
   enlaceLoteDeError,
+  enlaceLoteEnContexto,
+  esInformativoDeshacer,
   eventoDeCambio,
   lineasUnidadDeshacer,
   MAX_NOTA_DESHACER,
   puedeConfirmarDeshacer,
   quienCuandoNoRestaurable,
+  TEXTO_DEMASIADO_GRANDE,
   TEXTO_NADA_QUE_DESHACER,
   textoDeltaDeshacer,
   textoDeshechoPor,
@@ -133,6 +137,7 @@ function simulacion(extra: Partial<SimulacionDeshacerApi> = {}): SimulacionDesha
     no_restaurables: [NO_REST],
     resumen: { registros: 2, tiendas: 1, delta_por_anio: [{ anio: 2026, delta_u: 200 }, { anio: 2027, delta_u: -550 }] },
     huella: HUELLA,
+    demasiado_grande: false,
     ...extra,
   };
 }
@@ -253,7 +258,7 @@ describe("modal Deshacer: cada error", () => {
     expect(s).toContain(aviso);
     expect(etiquetaDe(s, "Volver a simular")).toContain("<button");
     expect(deshabilitado(etiquetaDe(s, "Deshacer"))).toBe(false);
-    for (const c of ["vista_previa_vieja", "datos_cambiaron"]) expect(accionErrorDeshacer(c, true)).toEqual({ accion: "resimular", auto: true, refrescar: false });
+    for (const c of ["vista_previa_vieja", "datos_cambiaron"]) expect(accionErrorDeshacer(c, true)).toEqual({ accion: "resimular", auto: true, refrescar: false, bloquea: false });
   });
 
   it("operacion_cruzada: el mensaje y «Reintentar» (no escribió nada)", () => {
@@ -289,7 +294,7 @@ describe("modal Deshacer: cada error", () => {
   it("ya_deshecho: el mensaje del servidor (quién y cuándo) y el historial se relee", () => {
     const s = modal(errorConfirmar("ya_deshecho", "Este cambio ya se deshizo el 5-dic por Ana. Recarga el historial.", { deshecho_por: { id: "x", usuario_nombre: "Ana", created_at: "2026-12-05T10:00:00Z" } }));
     expect(s).toContain("Este cambio ya se deshizo el 5-dic por Ana.");
-    expect(accionErrorDeshacer("ya_deshecho", true)).toEqual({ accion: "ninguna", auto: false, refrescar: true });
+    expect(accionErrorDeshacer("ya_deshecho", true)).toEqual({ accion: "ninguna", auto: false, refrescar: true, bloquea: true });
   });
 
   it("al simular: el error con «Volver a simular» (calculo_en_curso, 500) o sin acción (no_es_viva, no_deshacible, nada_que_deshacer, evento_no_encontrado)", () => {
@@ -312,7 +317,8 @@ describe("modal Deshacer: cada error", () => {
       no_deshacible: "ninguna",
       usar_deshacer_del_lote: "ir_al_lote",
       ya_deshecho: "ninguna",
-      nada_que_deshacer: "ninguna",
+      nada_que_deshacer: "resimular",
+      demasiado_grande: "ninguna",
       calculo_en_curso: "resimular",
       vista_previa_vieja: "resimular",
       datos_cambiaron: "resimular",
@@ -452,5 +458,103 @@ describe("detalle de la fila: «Deshacer» en el último cambio (§12.5.4)", () 
     const src = fuente("src/app/(app)/planificacion/proyeccion/detalle-fila.tsx");
     expect(src).toContain("puedeDeshacer={!bloqueada}");
     expect(src).toContain("await Promise.all([fila.recargar(), historial.recargar(), onCambio()]);");
+  });
+});
+
+describe("QA E2b y Seguridad: arreglos del modal", () => {
+  it("QA H4: nada_que_deshacer al confirmar se vuelve a simular sola (como vista_previa_vieja); al simular, sin acción", () => {
+    expect(accionErrorDeshacer("nada_que_deshacer", true)).toEqual({ accion: "resimular", auto: true, refrescar: false, bloquea: false });
+    expect(accionErrorDeshacer("nada_que_deshacer", false)).toEqual({ accion: "ninguna", auto: false, refrescar: false, bloquea: false });
+    const src = fuente("src/app/(app)/planificacion/proyeccion/deshacer-modal.tsx");
+    expect(src).toContain("if (r.auto) {");
+  });
+
+  it("QA H4: con ya_deshecho al confirmar el botón queda deshabilitado (y con los demás errores que no se arreglan confirmando otra vez)", () => {
+    const s = modal(errorConfirmar("ya_deshecho", "Este cambio ya se deshizo el 5-dic por Ana. Recarga el historial."));
+    expect(deshabilitado(etiquetaDe(s, "Deshacer"))).toBe(true);
+    for (const c of ["no_deshacible", "no_es_viva", "perfil_no_valido", "demasiado_grande", "evento_no_encontrado"]) {
+      expect(accionErrorDeshacer(c, true).bloquea, c).toBe(true);
+      expect(deshabilitado(etiquetaDe(modal(errorConfirmar(c, `Mensaje de ${c}`)), "Deshacer")), c).toBe(true);
+    }
+    // operacion_cruzada y un corte de red sí se pueden reintentar.
+    for (const c of ["operacion_cruzada", null]) {
+      expect(accionErrorDeshacer(c, true).bloquea).toBe(false);
+      expect(deshabilitado(etiquetaDe(modal(errorConfirmar(c, "x")), "Deshacer"))).toBe(false);
+    }
+    expect(puedeConfirmarDeshacer(simulacion(), false, true)).toBe(false);
+  });
+
+  it("QA H5: con cero restaurables «Nada que deshacer» sale una sola vez", () => {
+    const s = modal({ sim: simulacion({ restaurables: [], resumen: { registros: 0, tiendas: 0, delta_por_anio: [] } }) });
+    expect(s.split(TEXTO_NADA_QUE_DESHACER)).toHaveLength(2);
+  });
+
+  it("QA H6: nada_que_deshacer y no_es_viva al simular son información (tono info, sin «No se pudo ver…»); los demás siguen como fallo", () => {
+    for (const c of ["nada_que_deshacer", "no_es_viva"]) {
+      expect(esInformativoDeshacer(c)).toBe(true);
+      const t = modal({ error: { de: "simular", e: { mensaje: `Mensaje de ${c}`, codigo: c } } });
+      expect(t).toContain(`Mensaje de ${c}`);
+      expect(t).not.toContain("No se pudo ver qué se puede deshacer");
+      expect(t).not.toContain('role="alert"');
+      expect(t).toContain("bg-marca-suave");
+    }
+    for (const c of ["no_deshacible", "evento_no_encontrado", "calculo_en_curso"]) {
+      expect(esInformativoDeshacer(c)).toBe(false);
+      expect(modal({ error: { de: "simular", e: { mensaje: "m", codigo: c } } })).toContain("No se pudo ver qué se puede deshacer: m");
+    }
+  });
+
+  it("Seguridad H3: una vista previa demasiado grande no se puede confirmar y lo dice con lenguaje sencillo", () => {
+    const sim = simulacion({ demasiado_grande: true });
+    expect(puedeConfirmarDeshacer(sim, false)).toBe(false);
+    const s = modal({ sim });
+    expect(s).toContain(TEXTO_DEMASIADO_GRANDE);
+    expect(TEXTO_DEMASIADO_GRANDE).toContain("Este cambio es demasiado grande para deshacerlo de una vez");
+    expect(deshabilitado(etiquetaDe(s, "Deshacer"))).toBe(true);
+    expect(s).not.toContain("<textarea");
+    expect(modal({ sim: simulacion() })).not.toContain(TEXTO_DEMASIADO_GRANDE);
+  });
+
+  it("QA H3: el foco no cae en <body>: aviso «Deshaciendo…» enfocable mientras envía, aviso de «Listo» al terminar y foco de retorno al Historial", () => {
+    const enviando = modal({ sim: simulacion(), enviando: true });
+    expect(enviando).toMatch(/<p tabindex="-1" role="status"[^>]*>Deshaciendo…/);
+    const resultado: ResultadoDeshacerApi = { evento: evento({ id: "ev-d", tipo: "deshacer" }), deshecho: evento({ deshacible: false }), resumen: { registros: 1, tiendas: 0, delta_por_anio: [] }, repetida: false };
+    expect(modal({ sim: simulacion(), resultado })).toMatch(/<div tabindex="-1"[^>]*><div role="status"/);
+    const src = fuente("src/app/(app)/planificacion/proyeccion/deshacer-modal.tsx");
+    expect(src).toContain("avisoEnvio.current?.focus()");
+    expect(src).toContain("avisoListo.current?.focus()");
+    expect(src.match(/focoAlCerrar=\{focoAlCerrar\}/g)?.length).toBeGreaterThanOrEqual(3);
+    // El kit: si el que abrió ya no está, `focoAlCerrar`.
+    const kit = fuente("src/components/ui/modal.tsx");
+    expect(kit).toContain("if (abridor instanceof HTMLElement && abridor.isConnected) abridor.focus();");
+    expect(kit).toContain("else ultimaAlternativa.current?.()?.focus();");
+    // El Historial vuelve a la entrada del evento (o a la lista) y el detalle de fila, a su encabezado «Historial».
+    const panel = fuente("src/app/(app)/planificacion/proyeccion/historial-panel.tsx");
+    expect(panel).toContain("focoAlCerrar={focoTrasDeshacer(deshaciendo.id)}");
+    const lista = html(createElement(ListaEventos, { eventos: [evento()], hoy: HOY, contexto: { foto: null, proyeccion: null }, viva: true, onDeshacer: noop }));
+    expect(lista).toMatch(/<ol data-lista-eventos="true" tabindex="-1"/);
+    expect(lista).toMatch(/<li data-evento-id="[^"]+" tabindex="-1"/);
+    const detalle = fuente("src/app/(app)/planificacion/proyeccion/detalle-fila.tsx");
+    expect(detalle).toContain("focoAlCerrar={() => document.getElementById(`historial-fila-${filaId}`)}");
+    expect(detalle).toMatch(/id=\{`historial-fila-\$\{filaId\}`\} tabIndex=\{-1\}/);
+  });
+
+  it("Seguridad H1: solo rutas internas en el enlace al lote (error del deshacer y lista del Historial)", () => {
+    const malos = ["/\\evil.com", "/\\\\evil.com", "//evil.com", "/%5Cevil.com", "/%5cevil.com", "/%2Fevil.com", "/\t/evil.com", "/\n/evil.com", "https://evil.com", "javascript:alert(1)", " /x", ""];
+    expect(malos[0]).toBe("/" + String.fromCharCode(92) + "evil.com");
+    for (const e of malos) {
+      expect(esEnlaceInterno(e), JSON.stringify(e)).toBe(false);
+      expect(enlaceLoteDeError({ enlace: e }), JSON.stringify(e)).toBeNull();
+      expect(enlaceLoteEnContexto(e, { foto: "f1", proyeccion: null }), JSON.stringify(e)).toBeNull();
+    }
+    expect(esEnlaceInterno(`/planificacion/proyeccion?pestana=aprobacion&lote=${LOTE}`)).toBe(true);
+    expect(esEnlaceInterno("/planificacion/mesa?pestana=mesa&escritura=a%2Fb")).toBe(true);
+    // La lista del Historial no pinta un enlace de lote que no sea interno.
+    const conLote = (enlace: string) =>
+      html(createElement(ListaEventos, { eventos: [evento({ id: "ev-l", tipo: "lote_aprobacion", grupo: "lotes", deshacible: false, lote: { id: LOTE, tipo: "aprobacion", enlace } })], hoy: HOY, contexto: { foto: null, proyeccion: null }, viva: true }));
+    for (const e of malos) expect(conLote(e)).not.toContain("Ir a su deshacer");
+    expect(conLote(`/planificacion/proyeccion?pestana=aprobacion&lote=${LOTE}`)).toContain("Ir a su deshacer");
+    // El modal tampoco: sin enlace interno, sin «Ir a su deshacer».
+    for (const e of malos) expect(modal(errorConfirmar("usar_deshacer_del_lote", "x", { enlace: e }))).not.toContain("Ir a su deshacer");
   });
 });

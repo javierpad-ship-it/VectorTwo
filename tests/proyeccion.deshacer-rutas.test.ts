@@ -35,6 +35,7 @@ import { POST as deshacerRuta } from "@/app/api/proyeccion/eventos/[eventoId]/de
 import { construirVenta, AM, N, tiendas as tiendasFixture } from "./proyeccion.fixture";
 import type { ProyeccionApi } from "@/lib/proyeccion/tipos-api";
 import type { ListaEventosApi, ResultadoDeshacerApi, SimulacionDeshacerApi } from "@/lib/proyeccion/tipos-viva";
+import { COLUMNAS_SET_REGISTRO, COLUMNAS_SET_TIENDA } from "@/lib/proyeccion/deshacer-reglas";
 
 /**
  * 07k E2b por las rutas, con la base falsa en memoria: `POST /api/proyeccion/eventos/[eventoId]/deshacer`. La base falsa no tiene triggers: la prueba
@@ -162,6 +163,9 @@ function espejoDeshacer(nombre: string, args: Record<string, unknown>) {
   // Condiciones (paso 7): updated_at de toda pieza y, en lo que se restaura, la decisión esperada; `decision` si y solo si `restaura`.
   for (const [tabla, piezas, total] of tablas) {
     for (const x of piezas) {
+      // Paso 1 (DE001): `set` dentro de la lista fija (la del contrato de la 0057, con `meses_propuestos` y `curva_origen_propuesta`).
+      const lista: readonly string[] = total ? COLUMNAS_SET_TIENDA : COLUMNAS_SET_REGISTRO;
+      if (Object.keys(x.set).some((k) => !lista.includes(k))) return errorDe("DE001");
       const fila = filasDe(tabla).find((f) => f.id === x.id);
       if (!fila || fila.updated_at !== x.esperado.updated_at) return errorDe("DE006");
       if (x.restaura !== (x.esperado.decision !== undefined)) return errorDe("DE001");
@@ -536,6 +540,197 @@ describe("R24: la escritura", () => {
     }
     // Solo los errores del planificador van al log.
     expect(errores.mock.calls.filter((x) => String(x[0]).includes("deshacer"))).toHaveLength(3);
+    expect(registro(DENIM_REC, 2027).decidido).toBe(5000);
+  });
+});
+
+describe("QA E2b: arreglos del plan por la ruta", () => {
+  const reparto = (t: number) => Array.from({ length: 12 }, (_, i) => Math.floor(t / 12) + (i < t % 12 ? 1 : 0));
+  const suma = (m: unknown) => (m as number[]).reduce((a, b) => a + Number(b), 0);
+  const filaDeTienda = (tienda: string, anio: number, conPropuesta: boolean) =>
+    filasDe("proyeccion_filas")
+      .filter((f) => f.tienda_id === tienda && f.activo)
+      .find((f) => {
+        const a = filasDe("proyeccion_fila_anios").find((x) => x.fila_id === f.id && x.anio === anio && x.activo);
+        return a !== undefined && (Number(a.propuesto ?? 0) > 0) === conPropuesta;
+      }) as Fila;
+  const totalDe = (tienda: string, anio: number) => filasDe("proyeccion_tiendas").find((t) => t.tienda_id === tienda && t.anio === anio && t.activo) as Fila;
+
+  it("H1: un recálculo dejó meses_propuestos (curva nueva) entre el evento y el deshacer → al reescribir meses quedan nulos y Σ meses = lo vigente", async () => {
+    const id = await nuevaViva();
+    const ev = await conHistorial(id, "decision", () => putFila(id, DENIM_REC, 2027, { decidido: 5000, origen: "manual" }));
+    // El recálculo con otra curva no cambia la decisión (no deja cambio) pero guarda el reparto nuevo de 5 000 en meses_propuestos (regla 41 / I8).
+    const r = registro(DENIM_REC, 2027);
+    Object.assign(r, { meses_propuestos: [900, 900, 900, 300, 300, 300, 200, 200, 250, 250, 250, 250], curva_origen_propuesta: [], avisos: ["curva_cambio"] });
+    expect(suma(r.meses_propuestos)).toBe(5000);
+    const sim = await simular(ev.id as string);
+    await escribir(ev.id as string, sim.huella);
+    const pieza = llamadas[0].registros.find((x) => x.id === r.id);
+    expect(pieza?.set).toHaveProperty("meses");
+    expect(pieza?.set).toMatchObject({ meses_propuestos: null, curva_origen_propuesta: null });
+    expect(pieza?.set.avisos).not.toContain("curva_cambio");
+    const tras = registro(DENIM_REC, 2027);
+    expect(tras.meses_propuestos).toBeNull();
+    expect(tras.curva_origen_propuesta).toBeNull();
+    expect(tras.avisos).not.toContain("curva_cambio");
+    expect(suma(tras.meses)).toBe(Number(tras.decidido ?? tras.propuesto));
+  });
+
+  it("H1: sin meses reescritos (solo cambia el crecimiento) no se tocan meses_propuestos", async () => {
+    const id = await nuevaViva();
+    await conHistorial(id, "decision", () => putFila(id, DENIM_REC, 2027, { decidido: 5000, origen: "manual" }));
+    const ev = await conHistorial(id, "decision", () => putFila(id, DENIM_REC, 2027, { decidido: 5000, origen: "manual", crecimiento_pct: 7 }));
+    const r = registro(DENIM_REC, 2027);
+    Object.assign(r, { meses_propuestos: reparto(5000).reverse(), curva_origen_propuesta: [], avisos: ["curva_cambio"] });
+    const sim = await simular(ev.id as string);
+    expect(sim.restaurables).toHaveLength(1);
+    await escribir(ev.id as string, sim.huella);
+    const pieza = llamadas[0].registros.find((x) => x.id === r.id);
+    expect(pieza?.set).not.toHaveProperty("meses");
+    expect(pieza?.set).not.toHaveProperty("meses_propuestos");
+    expect(registro(DENIM_REC, 2027).meses_propuestos).toEqual(reparto(5000).reverse());
+  });
+
+  it("H2: «mover» en Y con el total de Y+1 decidido y sus fijadas por encima: se restaura y solo el final de Y lleva forma mover", async () => {
+    const id = await nuevaViva();
+    await conHistorial(id, "decision_tienda", () => putTienda(id, "T9", 2027, { decidido: 500, origen: "manual" }));
+    await conHistorial(id, "decision_tienda", () => putTienda(id, "T9", 2026, { decidido: 1000, origen: "manual" }));
+    // Estado legítimo que el deshacer no crea: una fila de T9 fijada a mano en 2027 por encima del total de 2027.
+    const fijada = registro(filaDeTienda("T9", 2027, false).clave as string, 2027);
+    Object.assign(fijada, { decidido: 700, origen: "manual", propuesta_al_decidir: 0, meses: reparto(700), decidido_at: "2026-12-01T09:00:00Z", decidido_por_nombre: "Javier" });
+    expect(Number(totalDe("T9", 2027).decidido)).toBe(500);
+    const objetivo = filaDeTienda("T9", 2026, true);
+    const antes = decisionDe(registro(objetivo.clave as string, 2026));
+    const ev = await conHistorial(id, "decision", () => putFila(id, objetivo.clave as string, 2026, { decidido: Number(antes.decidido ?? 0) + 300, origen: "manual" }));
+    expect(Number(totalDe("T9", 2026).decidido)).toBe(1300);
+    const sim = await simular(ev.id as string);
+    expect(sim.no_restaurables).toEqual([]);
+    expect(sim.restaurables[0]).toMatchObject({ forma: "mover", tienda_id: "T9", anio: 2026 });
+    await escribir(ev.id as string, sim.huella);
+    expect(llamadas[0].finales.map((f) => [f.tienda_id, f.anio, f.forma])).toEqual([
+      ["T9", 2026, "mover"],
+      ["T9", 2027, "reescalar"],
+    ]);
+    expect(Number(totalDe("T9", 2026).decidido)).toBe(1000);
+    expect(decisionDe(registro(objetivo.clave as string, 2026))).toEqual(antes);
+    expect(registro(fijada_clave(), 2027)).toMatchObject({ decidido: 700, origen: "manual" });
+    function fijada_clave() {
+      return (filasDe("proyeccion_filas").find((f) => f.id === fijada.fila_id) as Fila).clave as string;
+    }
+  });
+
+  it("H2: «mover» sigue sin restaurarse si las fijadas pasan del total del año que se mueve", async () => {
+    const id = await nuevaViva();
+    await conHistorial(id, "decision_tienda", () => putTienda(id, "T4", 2027, { decidido: 9000, origen: "manual" }));
+    const [objetivo, otra] = filasDe("proyeccion_filas").filter((f) => f.tienda_id === "T4" && f.activo);
+    const antesObj = decisionDe(registro(objetivo.clave as string, 2027));
+    const ev = await conHistorial(id, "decision", () => putFila(id, objetivo.clave as string, 2027, { decidido: Number(antesObj.decidido ?? 0) + 300, origen: "manual" }));
+    // Después (sin cambio registrado, a mano en la base): otra fila fijada por encima del total al que volvería.
+    Object.assign(registro(otra.clave as string, 2027), { decidido: 9500, origen: "manual", meses: reparto(9500) });
+    const sim = await simular(ev.id as string);
+    expect(sim.restaurables).toEqual([]);
+    expect(sim.no_restaurables[0]).toMatchObject({ objetivo: "total_tienda", motivo: "regla" });
+  });
+
+  it("H8 / R23: un registro inactivo (base y de tienda) → motivo inactivo; cambios inactivos → no cuentan", async () => {
+    const id = await nuevaViva();
+    const ev = await conHistorial(id, "decision", () => putFila(id, DENIM_REC, 2027, { decidido: 5000, origen: "manual" }));
+    registro(DENIM_REC, 2027).activo = false;
+    const sim = await simular(ev.id as string);
+    expect(sim.restaurables).toEqual([]);
+    expect(sim.no_restaurables).toEqual([expect.objectContaining({ objetivo: "registro", clave: DENIM_REC, anio: 2027, motivo: "inactivo" })]);
+
+    await conHistorial(id, "decision_tienda", () => putTienda(id, "T4", 2027, { decidido: 9000, origen: "manual" }));
+    const [objetivo] = filasDe("proyeccion_filas").filter((f) => f.tienda_id === "T4" && f.activo);
+    const reg = registro(objetivo.clave as string, 2027);
+    const evT = await conHistorial(id, "decision", () => putFila(id, objetivo.clave as string, 2027, { decidido: Number(reg.decidido ?? 0) + 300, origen: "manual" }));
+    reg.activo = false;
+    const simT = await simular(evT.id as string);
+    expect(simT.restaurables).toEqual([]);
+    expect(simT.no_restaurables).toEqual([expect.objectContaining({ objetivo: "registro", tienda_id: "T4", anio: 2027, motivo: "inactivo" })]);
+    reg.activo = true;
+
+    // Los cambios del evento desactivados (un recálculo): el evento ya no tiene nada que deshacer.
+    for (const c of filasDe("proyeccion_cambios").filter((x) => x.evento_id === evT.id)) c.activo = false;
+    const r = await deshacer(evT.id as string, { simular: true });
+    expect(r.status).toBe(409);
+    expect((await leer(r)).codigo).toBe("nada_que_deshacer");
+  });
+
+  it("R17: «solo crecimiento» repone el crecimiento nulo y rehace la propuesta de Y+1, sin tocar la decisión", async () => {
+    const id = await nuevaViva();
+    const antes = { ...registro(DENIM_REC, 2027) };
+    expect(antes.crecimiento_pct ?? null).toBeNull();
+    const ev = await conHistorial(id, "decision", () => putFila(id, DENIM_REC, 2027, { crecimiento_pct: 30 }));
+    expect(Number(registro(DENIM_REC, 2027).crecimiento_pct)).toBe(30);
+    expect(registro(DENIM_REC, 2027).propuesto).not.toBe(antes.propuesto);
+    const sim = await simular(ev.id as string);
+    expect(sim.restaurables[0].registros[0].vuelve_a).toMatchObject({ crecimiento_pct: null, decidido: null, vigente: antes.propuesto });
+    await escribir(ev.id as string, sim.huella);
+    const tras = registro(DENIM_REC, 2027);
+    expect(tras.crecimiento_pct ?? null).toBeNull();
+    expect(tras.propuesto).toBe(antes.propuesto);
+    expect(decisionDe(tras)).toEqual(decisionDe(antes));
+    expect(suma(tras.meses)).toBe(Number(tras.propuesto));
+  });
+
+  it("R17: una propuesta aceptada vuelve con SU cifra aunque hoy la propuesta sea otra", async () => {
+    const id = await nuevaViva();
+    await conHistorial(id, "decision", () => putFila(id, DENIM_REC, 2027, { origen: "propuesta" }));
+    const aceptada = decisionDe(registro(DENIM_REC, 2027));
+    expect(aceptada.origen).toBe("propuesta");
+    const ev = await conHistorial(id, "decision", () => putFila(id, DENIM_REC, 2027, { decidido: 5000, origen: "manual" }));
+    // Un recálculo cambió la propuesta de hoy (sin cambiar la decisión: no deja cambio).
+    registro(DENIM_REC, 2027).propuesto = Number(aceptada.decidido) + 123;
+    const sim = await simular(ev.id as string);
+    expect(sim.restaurables[0].registros[0].vuelve_a).toMatchObject({ decidido: aceptada.decidido, origen: "propuesta" });
+    await escribir(ev.id as string, sim.huella);
+    const tras = registro(DENIM_REC, 2027);
+    expect(tras).toMatchObject({ decidido: aceptada.decidido, origen: "propuesta", propuesto: Number(aceptada.decidido) + 123 });
+    expect(suma(tras.meses)).toBe(Number(aceptada.decidido));
+  });
+
+  it("R19: una foto (foto_motivo) o la cierre_anio → no_es_viva; un deshacer con lote_id → usar_deshacer_del_lote", async () => {
+    const id = await nuevaViva();
+    const ev = await conHistorial(id, "decision", () => putFila(id, DENIM_REC, 2027, { decidido: 5000, origen: "manual" }));
+    const p = filasDe("proyecciones").find((x) => x.id === id) as Fila;
+    for (const cambio of [{ foto_motivo: "mensual" }, { foto_motivo: "cierre_anio" }, { estado: "cerrada" }]) {
+      const guardado = { foto_motivo: p.foto_motivo, estado: p.estado };
+      Object.assign(p, cambio);
+      for (const simular of [true, false]) {
+        const r = await deshacer(ev.id as string, simular ? { simular } : { simular, huella: "a".repeat(64) });
+        expect(r.status, JSON.stringify(cambio)).toBe(409);
+        expect((await leer(r)).codigo, JSON.stringify(cambio)).toBe("no_es_viva");
+      }
+      Object.assign(p, guardado);
+    }
+    expect(llamadas).toHaveLength(0);
+    const lote = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    const [deLote] = sembrar("proyeccion_eventos", [
+      { proyeccion_id: id, tipo: "deshacer", deshace_evento_id: null, lote_id: lote, foto_id: null, resumen: { tipo_lote: "aprobar" }, nota: null, usuario_nombre: "Javier", rol: "planner" },
+    ]);
+    const r = await deshacer(deLote.id as string, { simular: true });
+    expect(r.status).toBe(409);
+    const c = await leer(r);
+    expect(c.codigo).toBe("usar_deshacer_del_lote");
+    expect(String(c.enlace)).toMatch(new RegExp(`^/planificacion/proyeccion\\?pestana=aprobacion&lote=${lote}$`));
+  });
+});
+
+describe("Seguridad H3 por la ruta", () => {
+  it("el DE001 de los topes de la función → 409 demasiado_grande con su frase (no 500) y sin ir al log", async () => {
+    const id = await nuevaViva();
+    const ev = await conHistorial(id, "decision", () => putFila(id, DENIM_REC, 2027, { decidido: 5000, origen: "manual" }));
+    const sim = await simular(ev.id as string);
+    expect(sim.demasiado_grande).toBe(false);
+    const errores = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    base.rpcViva = () => ({ data: null, error: { code: "DE001", message: "payload_invalido: demasiado_grande: el resumen pasa de 12 KB", details: "demasiado_grande", hint: null } });
+    const r = await deshacer(ev.id as string, { simular: false, huella: sim.huella });
+    expect(r.status).toBe(409);
+    const c = await leer(r);
+    expect(c.codigo).toBe("demasiado_grande");
+    expect(c.error).toContain("Este cambio es demasiado grande para deshacerlo de una vez");
+    expect(errores.mock.calls.filter((x) => String(x[0]).includes("deshacer"))).toHaveLength(0);
     expect(registro(DENIM_REC, 2027).decidido).toBe(5000);
   });
 });

@@ -31,8 +31,10 @@ export const COLUMNAS_SET_REGISTRO = [
   "vendido",
   "propuesto",
   "meses",
+  "meses_propuestos",
   "origen_meses",
   "curva_origen_usada",
+  "curva_origen_propuesta",
   "base_siguiente",
   "base_normalizada",
   "avisos",
@@ -56,6 +58,15 @@ type ColumnaTienda = (typeof COLUMNAS_SET_TIENDA)[number];
 export type SetRegistro = Pick<TablesUpdate<"proyeccion_fila_anios">, ColumnaRegistro>;
 export type SetTienda = Pick<TablesUpdate<"proyeccion_tiendas">, ColumnaTienda>;
 
+/** Topes de la 0057 (DE001): a lo sumo 2 000 registros y 200 totales de tienda por llamada. */
+export const TOPE_REGISTROS_DESHACER = 2000;
+export const TOPE_TIENDAS_DESHACER = 200;
+/**
+ * Seguridad H3: la 0057 corta el `resumen` en 12 KB medidos con `pg_column_size` del jsonb, que puede pesar más que el texto. El servidor deja margen:
+ * a partir de unos 10 000 bytes de texto se quitan las trazas y, si aun así no cabe, el cambio es demasiado grande para deshacerlo de una vez.
+ */
+export const TOPE_RESUMEN_BYTES = 10_000;
+
 /** Las columnas de la decisión: una pieza que se restaura las lleva siempre (aunque alguna coincida con la de hoy). */
 const DECISION_REGISTRO: readonly ColumnaRegistro[] = ["decidido", "origen", "propuesta_al_decidir", "nota", "decidido_at", "decidido_por_id", "decidido_por_nombre", "crecimiento_pct"];
 const DECISION_TIENDA: readonly ColumnaTienda[] = ["decidido", "origen", "propuesta_al_decidir", "nota", "decidido_at", "decidido_por_id", "decidido_por_nombre"];
@@ -66,6 +77,12 @@ const FIRMA: readonly string[] = ["decidido_at", "decidido_por_id", "decidido_po
 
 /** Una fila de `proyeccion_cambios` con lo que el plan necesita (clave y tienda para agrupar en unidades). */
 export type CambioDeshacer = CambioFila & Pick<Tables<"proyeccion_cambios">, "clave" | "tienda_id" | "activo">;
+
+/**
+ * QA E2b H8: los cambios que cuentan para el deshacer. Un cambio inactivo (lo desactivó un recálculo) no forma unidades, no da «antes» ni «después», no
+ * es «cambio posterior» y no entra en la huella; la 0057 lo ignora igual. El servicio y el plan usan este mismo filtro.
+ */
+export const cambiosActivos = <T extends Pick<CambioDeshacer, "activo">>(lista: readonly T[]): T[] => lista.filter((c) => c.activo !== false);
 
 /** Lo que el plan lee del evento que se deshace. */
 export type EventoDeshacer = Pick<EventoFila, "id" | "tipo" | "lote_id" | "resumen">;
@@ -284,7 +301,7 @@ export function unidadesDeEvento(evento: EventoDeshacer, cambios: readonly Cambi
   const guardadas = evento.tipo === "deshacer" ? unidadesGuardadas(evento.resumen) : [];
   const base = new Map<string, UnidadBruta>();
   const porTienda = new Map<string, CambioDeshacer[]>();
-  for (const c of cambios) {
+  for (const c of cambiosActivos(cambios)) {
     if (c.tienda_id === null) {
       if (c.objetivo !== "registro" || c.fila_anio_id === null) continue;
       if (!base.has(c.fila_anio_id)) {
@@ -433,6 +450,27 @@ function sinFirmaSiNoCambia<K extends string>(set: Partial<Record<K, unknown>>, 
   return salida;
 }
 
+/**
+ * QA E2b H1: `meses_propuestos` y `curva_origen_propuesta` solo se tocan si el deshacer reescribe `meses`, y entonces quedan como los deja el modelo al
+ * armar el registro sin meses previos: nulos (y sin el aviso `curva_cambio`, que solo dice que hay un reparto propuesto pendiente). Si quedaran los de
+ * antes, «Aplicar curva» copiaría un reparto que suma otra cifra y `Σ meses` dejaría de ser lo vigente. Sin `meses` reescrito no se tocan.
+ */
+export function conciliarMesesPropuestos(
+  set: Partial<Record<ColumnaRegistro, unknown>>,
+  leido: Partial<Pick<AnioDb, "meses_propuestos" | "curva_origen_propuesta" | "avisos">>
+): Partial<Record<ColumnaRegistro, unknown>> {
+  const salida = { ...set };
+  delete salida.meses_propuestos;
+  delete salida.curva_origen_propuesta;
+  if (!("meses" in salida)) return salida;
+  // `undefined` (no leído) también se anula: nunca queda un reparto propuesto que no sume lo vigente.
+  if (leido.meses_propuestos !== null) salida.meses_propuestos = null;
+  if (leido.curva_origen_propuesta !== null) salida.curva_origen_propuesta = null;
+  const avisos = "avisos" in salida ? salida.avisos : leido.avisos;
+  if (Array.isArray(avisos) && avisos.includes("curva_cambio")) salida.avisos = avisos.filter((a) => a !== "curva_cambio");
+  return salida;
+}
+
 const comoSetRegistro = (x: Partial<Record<ColumnaRegistro, unknown>>): SetRegistro => x as SetRegistro;
 const comoSetTienda = (x: Partial<Record<ColumnaTienda, unknown>>): SetTienda => x as SetTienda;
 
@@ -457,7 +495,7 @@ function setRestaurado(o: {
   const ia = decisionIgual ? undefined : r.decidido !== null && r.origen === "manual" ? o.iaRehacer : null;
   const completo = payloadAnioDecision(leido.fila_id, r, r.decidido === null ? null : o.firmaId, ia, lote);
   const elegido = elegir(completo as Record<string, unknown>, COLUMNAS_SET_REGISTRO);
-  return comoSetRegistro(soloCambios(elegido, leido as unknown as Record<string, unknown>, DECISION_REGISTRO));
+  return comoSetRegistro(conciliarMesesPropuestos(soloCambios(elegido, leido as unknown as Record<string, unknown>, DECISION_REGISTRO), leido));
 }
 
 /** El `set` de un registro de tienda que solo se recalcula o reescala (derivado): solo lo que cambia, sin re-firmar lo que nadie tocó. */
@@ -468,13 +506,13 @@ function setDerivadoTienda(leido: AnioDb, r: RegistroModelo, firmaId: string | n
   // Defensivo (checks de la base): sin cifra no hay lote ni IA; sin `manual`, tampoco IA.
   if (r.decidido === null && leido.decision_lote_id) elegido.decision_lote_id = null;
   if ((r.decidido === null || r.origen !== "manual") && leido.decision_ia_fila_id) elegido.decision_ia_fila_id = null;
-  return comoSetRegistro(sinFirmaSiNoCambia(soloCambios(elegido, leido as unknown as Record<string, unknown>), leido));
+  return comoSetRegistro(conciliarMesesPropuestos(sinFirmaSiNoCambia(soloCambios(elegido, leido as unknown as Record<string, unknown>), leido), leido));
 }
 
 /** El `set` de un registro base que solo se recalcula (la base de `Y+1` que rehace B2): las columnas del cálculo, sin decisión (`payloadAnioRecalculo`). */
 function setRecalculado(leido: AnioDb, r: RegistroModelo): SetRegistro {
   const elegido = elegir(payloadAnioRecalculo(leido.fila_id, r) as Record<string, unknown>, COLUMNAS_SET_REGISTRO);
-  return comoSetRegistro(soloCambios(elegido, leido as unknown as Record<string, unknown>));
+  return comoSetRegistro(conciliarMesesPropuestos(soloCambios(elegido, leido as unknown as Record<string, unknown>), leido));
 }
 
 const esperadoRegistro = (d: LadoCambio): EsperadoDecisionRegistro => ({
@@ -622,6 +660,17 @@ function planBase(c: Contexto, u: UnidadBruta): UnidadPlan {
     },
   };
   return plan;
+}
+
+/**
+ * QA E2b H2: la forma del final de `(tienda, año)`. Solo el año de la unidad lleva su forma: en `mover` la función exige además fijadas <= total (D3 de
+ * 07b), y eso vale para el año que se mueve. El año siguiente (`Y+1` tras una unidad en `Y`) no se mueve: `planTienda` lo vuelve a aplicar con su total
+ * guardado, así que su final es `reescalar` si tiene total decidido y `fila_tienda` si no. Sus fijadas pueden quedar por encima de su total (un estado
+ * legítimo que el deshacer no crea ni corrige), y la función no lo rechaza.
+ */
+export function formaDeFinal(u: Pick<UnidadBruta, "forma" | "anio">, anio: number, decidido: number | null): FinalTienda["forma"] {
+  if (anio === u.anio) return u.forma === "base" ? "fila_tienda" : u.forma;
+  return decidido !== null ? "reescalar" : "fila_tienda";
 }
 
 /** Una unidad de tienda (`fila_tienda`, `mover`, `reescalar`; §12.4.4) con la lógica de `propagarTienda` (`planTienda`) y la tienda entera en el payload (I6). */
@@ -848,7 +897,7 @@ function planDeTienda(c: Contexto, u: UnidadBruta): UnidadPlan {
       if (o === "manual" && d !== null) suma_fijadas += d;
       suma_vigente += d ?? p ?? 0;
     }
-    finales.push({ tienda_id: tiendaId, anio, forma: u.forma === "base" ? "fila_tienda" : u.forma, decidido, suma_fijadas, suma_vigente });
+    finales.push({ tienda_id: tiendaId, anio, forma: formaDeFinal(u, anio, decidido), decidido, suma_fijadas, suma_vigente });
   }
   // D3 de 07b: en «mover» las fijadas nunca pasan del total (la función lo exige: DE009). Si pasaría, no se restaura.
   const finalAnio = finales.find((f) => f.anio === u.anio);
@@ -927,7 +976,8 @@ export function huellaDePlan(o: {
  */
 export function planDeshacer(e: EntradaPlanDeshacer): PlanDeshacer {
   const Y = e.ctx.anio;
-  const cambios = e.cambios.filter((x) => x.activo !== false);
+  const cambios = cambiosActivos(e.cambios);
+  const historial = cambiosActivos(e.historial);
   const anios = new Map<string, { a: AnioDb; f: FilaConAnios }>();
   for (const f of e.filas) for (const a of f.proyeccion_fila_anios) anios.set(a.id, { a, f });
   const c: Contexto = {
@@ -938,8 +988,8 @@ export function planDeshacer(e: EntradaPlanDeshacer): PlanDeshacer {
     totalPorId: new Map(e.totales.map((t) => [t.id, t])),
     cambiosPorRegistro: agrupar(cambios, (x) => (x.objetivo === "registro" ? x.fila_anio_id : null)),
     cambiosPorTotal: agrupar(cambios, (x) => (x.objetivo === "total_tienda" ? x.proyeccion_tienda_id : null)),
-    historialPorRegistro: agrupar(e.historial.filter((x) => x.activo !== false), (x) => (x.objetivo === "registro" ? x.fila_anio_id : null)),
-    historialPorTotal: agrupar(e.historial.filter((x) => x.activo !== false), (x) => (x.objetivo === "total_tienda" ? x.proyeccion_tienda_id : null)),
+    historialPorRegistro: agrupar(historial, (x) => (x.objetivo === "registro" ? x.fila_anio_id : null)),
+    historialPorTotal: agrupar(historial, (x) => (x.objetivo === "total_tienda" ? x.proyeccion_tienda_id : null)),
     trazasRehacer: trazasDeRehacer(e.evento, e.iaExistentes),
   };
   const rampa = rampaCambiada(e.evento);
@@ -993,8 +1043,8 @@ export function gmlsBaseDeTienda(filasTienda: readonly FilaConAnios[], tiendaId:
 }
 
 /** Los lotes (`decision_lote_id` de «antes») que el deshacer repondría: el servicio lee cuáles ya se revirtieron (`lotesRevertidos`). */
-export function lotesDeCambios(cambios: readonly Pick<CambioDeshacer, "antes">[]): string[] {
-  return [...new Set(cambios.map((c) => ladoDe(c.antes).decision_lote_id).filter((x): x is string => x !== null))].sort();
+export function lotesDeCambios(cambios: readonly Pick<CambioDeshacer, "antes" | "activo">[]): string[] {
+  return [...new Set(cambiosActivos(cambios).map((c) => ladoDe(c.antes).decision_lote_id).filter((x): x is string => x !== null))].sort();
 }
 
 /** En un rehacer, las propuestas de IA que quitó el deshacer (`resumen.trazas`): el servicio lee cuáles siguen existiendo (`iaExistentes`). */
@@ -1008,7 +1058,7 @@ export function propuestasIaDeRehacer(evento: Pick<EventoDeshacer, "tipo" | "res
 // ─── El payload de `deshacer_evento_proyeccion` (0057) ───
 
 /** El `resumen` del evento `deshacer`: la huella (idempotencia por autor y huella, I3), las unidades con su forma (para el rehacer), lo restaurado y las trazas quitadas. */
-export function resumenDelDeshacer(plan: PlanDeshacer): Record<string, Json> {
+export function resumenDelDeshacer(plan: Pick<PlanDeshacer, "huella" | "restaurables" | "resumen" | "trazas">): Record<string, Json> {
   const resumen: Record<string, Json> = {
     huella: plan.huella,
     unidades: plan.restaurables.map((u) => ({ forma: u.forma, anio: u.anio, clave: u.clave, tienda_id: u.tienda_id })),
@@ -1017,9 +1067,22 @@ export function resumenDelDeshacer(plan: PlanDeshacer): Record<string, Json> {
     delta_por_anio: plan.resumen.delta_por_anio,
   };
   if (plan.trazas.length > 0) resumen.trazas = plan.trazas.map((t) => ({ fila_anio_id: t.fila_anio_id, decision_ia_fila_id: t.decision_ia_fila_id }));
-  // `check` de la base: el resumen no pasa de 12 KB. Las trazas son lo único que puede crecer: si no caben, se guardan sin ellas (un rehacer no las repone).
-  if (Buffer.byteLength(JSON.stringify(resumen), "utf8") > 11_000) delete resumen.trazas;
+  // `check` de la base: el resumen no pasa de 12 KB. Las trazas son lo primero que sobra: si no caben, se guardan sin ellas (un rehacer no las repone).
+  // Si aun así pasa del tope, `excedeTopes` lo marca como demasiado grande y no se llama a la función.
+  if (bytesDe(resumen) > TOPE_RESUMEN_BYTES) delete resumen.trazas;
   return resumen;
+}
+
+const bytesDe = (v: Json): number => Buffer.byteLength(JSON.stringify(v), "utf8");
+
+/**
+ * Seguridad H3: ¿el plan pasa de los topes de la 0057? Más de 2 000 registros, más de 200 totales de tienda o un `resumen` de más de ~10 000 bytes de
+ * texto (ya sin trazas). La función lo rechazaría con DE001 (un 500); el servidor responde antes `409 demasiado_grande` y la vista previa lo marca como
+ * no confirmable.
+ */
+export function excedeTopes(plan: Pick<PlanDeshacer, "registros" | "tiendas" | "huella" | "restaurables" | "resumen" | "trazas">): boolean {
+  if (plan.registros.length > TOPE_REGISTROS_DESHACER || plan.tiendas.length > TOPE_TIENDAS_DESHACER) return true;
+  return bytesDe(resumenDelDeshacer(plan)) > TOPE_RESUMEN_BYTES;
 }
 
 /** El `resumen` (lo que ve la pantalla) de un deshacer ya guardado: el de su evento (`registros`, `tiendas`, `delta_por_anio`). */
@@ -1088,6 +1151,7 @@ export const MENSAJES_DESHACER = {
   perfil_no_valido: "Tu usuario no puede deshacer (perfil inactivo o sin rol). Pide a un admin que lo revise.",
   no_deshacible: "Este cambio no se puede deshacer.",
   rampa: "Cambió la rampa de la tienda: se corrige a mano en Tiendas.",
+  demasiado_grande: "Este cambio es demasiado grande para deshacerlo de una vez. Corrige las cifras a mano o pide ayuda a soporte.",
   error_plan: "No se pudo deshacer: el plan no cuadró con la base. No cambió nada; vuelve a intentarlo y, si se repite, avisa a soporte.",
 } as const;
 
@@ -1096,12 +1160,17 @@ export type RechazoDeshacer = { status: 403 | 409 | 500; codigo: string; mensaje
 /**
  * SQLSTATE de `deshacer_evento_proyeccion` → la respuesta: DE001 a DE009 (el mensaje de la base empieza por el nombre) y 40P01 / 55P03 →
  * `409 operacion_cruzada` (la transacción se deshizo entera; sin reintento automático, §12.4.5). DE001, DE007 y DE009 son errores del planificador:
- * `500` y al log. `null` = otro error (lo traduce `traducirErrorDb`).
+ * `500` y al log. Salvo el DE001 de los topes (`details = 'demasiado_grande'`, o el mensaje `payload_invalido: demasiado_grande…`): es el mismo
+ * `409 demasiado_grande` que da el servidor antes de llamar (Seguridad H3), por si el `pg_column_size` del resumen pesa más que su texto.
+ * `null` = otro error (lo traduce `traducirErrorDb`).
  */
-export function rechazoDeshacer(codigoSql: string | undefined): RechazoDeshacer | null {
+export function rechazoDeshacer(codigoSql: string | undefined, error?: { message?: string | null; details?: string | null } | null): RechazoDeshacer | null {
   const M = MENSAJES_DESHACER;
   switch (codigoSql) {
     case "DE001":
+      if (error?.details === "demasiado_grande" || (error?.message ?? "").startsWith("payload_invalido: demasiado_grande")) {
+        return { status: 409, codigo: "demasiado_grande", mensaje: M.demasiado_grande, registrar: false };
+      }
       return { status: 500, codigo: "payload_invalido", mensaje: M.error_plan, registrar: true };
     case "DE002":
       return { status: 409, codigo: "no_es_viva", mensaje: M.no_es_viva, registrar: false };

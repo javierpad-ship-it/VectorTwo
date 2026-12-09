@@ -4,6 +4,7 @@
 // cifras vienen del servidor (la lógica de `src/lib/proyeccion/`).
 
 import { formatearDecimal, formatearNumero, plural } from "@/lib/formato";
+import { esEnlaceInterno } from "@/lib/seguridad/enlaces";
 import { colorAnio, escalaBonita, MESES_CORTOS } from "@/lib/reportes/histograma";
 import type { SerieGrafico } from "@/lib/curvas/grafico";
 import {
@@ -1823,9 +1824,11 @@ export function textoMovimientoEvento(e: Pick<EventoApi, "cambios" | "delta_por_
 
 /**
  * «Ir a su deshacer» (decisión 439). El servidor arma el enlace al lote de la viva; si el Historial es de una foto o del archivo anterior, el enlace a
- * Proyección conserva cuál (`foto=` o `proyeccion=`) para abrir el lote ahí. Los de la Mesa no cambian (la Mesa trabaja sobre la viva).
+ * Proyección conserva cuál (`foto=` o `proyeccion=`) para abrir el lote ahí. Los de la Mesa no cambian (la Mesa trabaja sobre la viva). Seguridad H1:
+ * `null` si el enlace no es una ruta interna (`esEnlaceInterno`): entonces no se pinta.
  */
-export function enlaceLoteEnContexto(enlace: string, contexto: { foto: string | null; proyeccion: string | null }): string {
+export function enlaceLoteEnContexto(enlace: string | null | undefined, contexto: { foto: string | null; proyeccion: string | null }): string | null {
+  if (!esEnlaceInterno(enlace)) return null;
   if (!enlace.startsWith("/planificacion/proyeccion?")) return enlace;
   const [ruta, consulta] = enlace.split("?", 2);
   const q = new URLSearchParams(consulta);
@@ -1998,9 +2001,15 @@ export function textoDeltaDeshacer(delta: ResumenDeshacerApi["delta_por_anio"]):
 /** La frase con cero restaurables (§12.5.3, paso 4); el botón queda deshabilitado. */
 export const TEXTO_NADA_QUE_DESHACER = "Nada que deshacer: todo cambió después.";
 
-/** ¿Se puede confirmar? Hay vista previa con algo que restaurar y no se está enviando ni simulando. */
-export function puedeConfirmarDeshacer(sim: Pick<SimulacionDeshacerApi, "restaurables"> | null, ocupado: boolean): boolean {
-  return sim !== null && sim.restaurables.length > 0 && !ocupado;
+/** Seguridad H3: la vista previa de un cambio que pasa de los topes de la función (`demasiado_grande`). */
+export const TEXTO_DEMASIADO_GRANDE = "Este cambio es demasiado grande para deshacerlo de una vez. Corrige las cifras a mano o pide ayuda a soporte.";
+
+/**
+ * ¿Se puede confirmar? Hay vista previa con algo que restaurar, no es demasiado grande (Seguridad H3), no se está enviando ni simulando y el último
+ * error al confirmar no lo impide (`bloqueado`: p. ej. `ya_deshecho`, QA H4).
+ */
+export function puedeConfirmarDeshacer(sim: Pick<SimulacionDeshacerApi, "restaurables"> & Partial<Pick<SimulacionDeshacerApi, "demasiado_grande">> | null, ocupado: boolean, bloqueado = false): boolean {
+  return sim !== null && sim.restaurables.length > 0 && sim.demasiado_grande !== true && !ocupado && !bloqueado;
 }
 
 /** Tras escribir (también con `repetida`, §12.5.3 paso 5). */
@@ -2016,35 +2025,47 @@ export type AccionErrorDeshacer = "resimular" | "reintentar" | "ir_al_lote" | "n
 
 /**
  * La reacción a un código de error de `POST …/deshacer` (§12.5.3, paso 6). `auto`: se vuelve a simular sola y lo explica (`vista_previa_vieja`,
- * `datos_cambiaron`: riesgo 4); `refrescar`: el historial de abajo quedó viejo (`ya_deshecho`). `reintentar` solo al confirmar, y solo cuando es seguro:
- * `operacion_cruzada` no escribió nada y un corte de red se reintenta con la MISMA huella (si el primero escribió, el servidor responde `repetida`).
+ * `datos_cambiaron`: riesgo 4; y, al confirmar, `nada_que_deshacer`: algo cambió entre la vista previa y la confirmación, QA H4); `refrescar`: el
+ * historial de abajo quedó viejo (`ya_deshecho`); `bloquea`: volver a confirmar no puede salir bien (ya deshecho, no deshacible, foto, perfil, demasiado
+ * grande) y el botón queda deshabilitado. `reintentar` solo al confirmar, y solo cuando es seguro: `operacion_cruzada` no escribió nada y un corte de
+ * red se reintenta con la MISMA huella (si el primero escribió, el servidor responde `repetida`).
  */
-export function accionErrorDeshacer(codigo: string | null, alConfirmar: boolean): { accion: AccionErrorDeshacer; auto: boolean; refrescar: boolean } {
+export function accionErrorDeshacer(codigo: string | null, alConfirmar: boolean): { accion: AccionErrorDeshacer; auto: boolean; refrescar: boolean; bloquea: boolean } {
   switch (codigo) {
     case "vista_previa_vieja":
     case "datos_cambiaron":
-      return { accion: "resimular", auto: true, refrescar: false };
+      return { accion: "resimular", auto: true, refrescar: false, bloquea: false };
+    case "nada_que_deshacer":
+      return alConfirmar ? { accion: "resimular", auto: true, refrescar: false, bloquea: false } : { accion: "ninguna", auto: false, refrescar: false, bloquea: false };
     case "operacion_cruzada":
-      return { accion: alConfirmar ? "reintentar" : "resimular", auto: false, refrescar: false };
+      return { accion: alConfirmar ? "reintentar" : "resimular", auto: false, refrescar: false, bloquea: false };
     case "usar_deshacer_del_lote":
-      return { accion: "ir_al_lote", auto: false, refrescar: false };
+      return { accion: "ir_al_lote", auto: false, refrescar: false, bloquea: true };
     case "ya_deshecho":
-      return { accion: "ninguna", auto: false, refrescar: true };
+      return { accion: "ninguna", auto: false, refrescar: true, bloquea: true };
     case "perfil_no_valido":
     case "no_es_viva":
     case "no_deshacible":
-    case "nada_que_deshacer":
+    case "demasiado_grande":
     case "evento_no_encontrado":
-      return { accion: "ninguna", auto: false, refrescar: false };
+      return { accion: "ninguna", auto: false, refrescar: false, bloquea: true };
     case "calculo_en_curso":
     case "payload_invalido":
     case "meses_descuadrados":
     case "tienda_descuadrada":
-      return { accion: "resimular", auto: false, refrescar: false };
+      return { accion: "resimular", auto: false, refrescar: false, bloquea: false };
     default:
       // Sin conexión, tiempo agotado u otro error sin código: al confirmar, reintentar con la misma huella es seguro (idempotencia, I3).
-      return { accion: alConfirmar ? "reintentar" : "resimular", auto: false, refrescar: false };
+      return { accion: alConfirmar ? "reintentar" : "resimular", auto: false, refrescar: false, bloquea: false };
   }
+}
+
+/**
+ * QA H6: los códigos que, al simular, no son un fallo sino información (no hay nada que deshacer, o es de una foto): se muestran tal cual, en tono
+ * informativo y sin «No se pudo ver qué se puede deshacer:».
+ */
+export function esInformativoDeshacer(codigo: string | null): boolean {
+  return codigo === "nada_que_deshacer" || codigo === "no_es_viva";
 }
 
 /** El rótulo del botón de cada acción de error. */
@@ -2057,7 +2078,7 @@ export const ETIQUETA_ACCION_ERROR_DESHACER: Record<Exclude<AccionErrorDeshacer,
 /** El `enlace` del cuerpo de `409 usar_deshacer_del_lote` (decisión 439), solo si es una ruta interna; `null` si no viene o no lo es. */
 export function enlaceLoteDeError(detalle: Record<string, unknown> | null | undefined): string | null {
   const e = detalle?.enlace;
-  return typeof e === "string" && e.startsWith("/") && !e.startsWith("//") ? e : null;
+  return typeof e === "string" && esEnlaceInterno(e) ? e : null;
 }
 
 /**

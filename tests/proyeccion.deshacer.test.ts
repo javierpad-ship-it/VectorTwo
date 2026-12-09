@@ -1,8 +1,15 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   antesDespues,
   armarPayload,
+  cambiosActivos,
+  COLUMNAS_SET_REGISTRO,
   comoResultadoDeshacer,
+  conciliarMesesPropuestos,
+  excedeTopes,
+  formaDeFinal,
   huellaDePlan,
   jsonEstable,
   lotesDeCambios,
@@ -12,6 +19,9 @@ import {
   rampaCambiada,
   rechazoDeshacer,
   resumenDelDeshacer,
+  TOPE_REGISTROS_DESHACER,
+  TOPE_RESUMEN_BYTES,
+  TOPE_TIENDAS_DESHACER,
   unidadesDeEvento,
   type CambioDeshacer,
   type PlanDeshacer,
@@ -295,9 +305,105 @@ describe("§12.2.1: los códigos de la función", () => {
     expect(t("23505")).toBeNull();
   });
 
+  it("Seguridad H3: el DE001 de los topes (details = 'demasiado_grande' o el mensaje) → 409 demasiado_grande, sin ir al log; otro DE001 sigue en 500", () => {
+    expect(rechazoDeshacer("DE001", { message: "payload_invalido: demasiado_grande: mas de 2000 registros", details: "demasiado_grande" })).toMatchObject({
+      status: 409,
+      codigo: "demasiado_grande",
+      registrar: false,
+    });
+    expect(rechazoDeshacer("DE001", { message: "x", details: "demasiado_grande" })?.codigo).toBe("demasiado_grande");
+    expect(rechazoDeshacer("DE001", { message: "payload_invalido: demasiado_grande (resumen)", details: null })?.status).toBe(409);
+    expect(rechazoDeshacer("DE001", { message: "payload_invalido: set del registro x con una columna fuera de la lista fija", details: "" })).toMatchObject({ status: 500, codigo: "payload_invalido", registrar: true });
+    expect(rechazoDeshacer("DE009", { message: "demasiado_grande", details: "demasiado_grande" })?.codigo).toBe("tienda_descuadrada");
+    expect(rechazoDeshacer("DE001", { details: "demasiado_grande" })?.mensaje).toContain("Este cambio es demasiado grande para deshacerlo de una vez");
+  });
+
   it("la salida { evento_id, repetida, registros, tiendas }", () => {
     expect(comoResultadoDeshacer({ evento_id: EV, repetida: false, registros: 3, tiendas: 1 })).toEqual({ evento_id: EV, repetida: false, registros: 3, tiendas: 1 });
     expect(comoResultadoDeshacer({ evento_id: EV })).toBeNull();
     expect(comoResultadoDeshacer(null)).toBeNull();
+  });
+});
+
+describe("QA E2b: arreglos del plan", () => {
+  it("H1: la lista fija lleva meses_propuestos y curva_origen_propuesta (contrato de la 0057 nueva)", () => {
+    expect(COLUMNAS_SET_REGISTRO).toContain("meses_propuestos");
+    expect(COLUMNAS_SET_REGISTRO).toContain("curva_origen_propuesta");
+    expect(new Set(COLUMNAS_SET_REGISTRO).size).toBe(COLUMNAS_SET_REGISTRO.length);
+  });
+
+  it("H1: si el deshacer reescribe meses, meses_propuestos y curva_origen_propuesta quedan nulos (y sin el aviso curva_cambio); si no, no se tocan", () => {
+    const leido = { meses_propuestos: [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5], curva_origen_propuesta: [] as Json, avisos: ["curva_cambio", "propuesta_cambio"] as Json };
+    expect(conciliarMesesPropuestos({ meses: [1], decidido: 12 }, leido)).toEqual({ meses: [1], decidido: 12, meses_propuestos: null, curva_origen_propuesta: null, avisos: ["propuesta_cambio"] });
+    // El modelo puede traer otro reparto propuesto: con meses reescritos manda el nulo; sin meses, se quita del set (no se toca la columna).
+    expect(conciliarMesesPropuestos({ meses: [1], meses_propuestos: [9], curva_origen_propuesta: [] }, { ...leido, avisos: [] })).toEqual({ meses: [1], meses_propuestos: null, curva_origen_propuesta: null });
+    expect(conciliarMesesPropuestos({ decidido: 12, meses_propuestos: [9], curva_origen_propuesta: [] }, leido)).toEqual({ decidido: 12 });
+    // Ya nulos en la base: no hace falta escribirlos.
+    expect(conciliarMesesPropuestos({ meses: [1] }, { meses_propuestos: null, curva_origen_propuesta: null, avisos: [] })).toEqual({ meses: [1] });
+    // Avisos que el set ya reescribe: se limpia el del set.
+    expect(conciliarMesesPropuestos({ meses: [1], avisos: ["curva_cambio"] }, { meses_propuestos: null, curva_origen_propuesta: null, avisos: [] })).toEqual({ meses: [1], avisos: [] });
+    // Sin leer (undefined): se anulan igual (nunca queda un reparto que no sume lo vigente).
+    expect(conciliarMesesPropuestos({ meses: [1] }, {})).toEqual({ meses: [1], meses_propuestos: null, curva_origen_propuesta: null });
+  });
+
+  it("H2: solo el año de la unidad lleva su forma; el año siguiente es reescalar con total decidido y fila_tienda sin él", () => {
+    const mover = { forma: "mover" as const, anio: 2026 };
+    expect(formaDeFinal(mover, 2026, 1000)).toBe("mover");
+    expect(formaDeFinal(mover, 2027, 500)).toBe("reescalar");
+    expect(formaDeFinal(mover, 2027, null)).toBe("fila_tienda");
+    expect(formaDeFinal({ forma: "reescalar", anio: 2026 }, 2026, null)).toBe("reescalar");
+    expect(formaDeFinal({ forma: "fila_tienda", anio: 2027 }, 2027, 300)).toBe("fila_tienda");
+    expect(formaDeFinal({ forma: "base", anio: 2027 }, 2027, null)).toBe("fila_tienda");
+  });
+
+  it("H8: los cambios inactivos no forman unidades, no reponen lotes y no cuentan (el mismo filtro en el servicio y en el plan)", () => {
+    const ev = { id: EV, tipo: "decision", lote_id: null, resumen: {} };
+    const activo = cambio({ fila_anio_id: "r1" });
+    const inactivo = cambio({ fila_anio_id: "r2", activo: false, antes: lado({ decision_lote_id: "L9" }) });
+    expect(cambiosActivos([activo, inactivo])).toEqual([activo]);
+    expect(unidadesDeEvento(ev, [activo, inactivo]).map((u) => u.registros)).toEqual([["r1"]]);
+    expect(unidadesDeEvento(ev, [inactivo])).toEqual([]);
+    expect(lotesDeCambios([inactivo])).toEqual([]);
+    const fuente = readFileSync(join(process.cwd(), "src/lib/proyeccion/servicio-deshacer.ts"), "utf8");
+    expect(fuente).toContain("const activos = cambiosActivos(cambios);");
+    expect(fuente).not.toMatch(/\.filter\(\(c\) => c\.activo\)/);
+  });
+
+  it("Seguridad H3: excedeTopes con más de 2 000 registros, 200 tiendas o un resumen de más de ~10 000 bytes (ya sin trazas)", () => {
+    const pieza = (i: number) => ({ id: `r${i}`, restaura: false, esperado: { updated_at: "x" }, set: {} });
+    const unidadApi = (i: number) => ({ forma: "base" as const, clave: `|g${i}||am-con-un-nombre-largo-para-pesar-mas`, tienda_id: null, anio: 2027, nombre: "x", registros: [], total_tienda: null, reescala_filas: 0 });
+    const plan = (o: { registros?: number; tiendas?: number; unidades?: number; trazas?: number }) => ({
+      registros: Array.from({ length: o.registros ?? 1 }, (_, i) => pieza(i)),
+      tiendas: Array.from({ length: o.tiendas ?? 0 }, (_, i) => pieza(i)),
+      huella: "a".repeat(64),
+      restaurables: Array.from({ length: o.unidades ?? 1 }, (_, i) => unidadApi(i)),
+      resumen: { registros: 1, tiendas: 0, delta_por_anio: [] },
+      trazas: Array.from({ length: o.trazas ?? 0 }, (_, i) => ({ fila_anio_id: `r${i}-0000-4000-8000-000000000000`, decision_ia_fila_id: `ia${i}-0000-4000-8000-000000000000` })),
+    });
+    expect(excedeTopes(plan({}))).toBe(false);
+    expect(excedeTopes(plan({ registros: TOPE_REGISTROS_DESHACER }))).toBe(false);
+    expect(excedeTopes(plan({ registros: TOPE_REGISTROS_DESHACER + 1 }))).toBe(true);
+    expect(excedeTopes(plan({ tiendas: TOPE_TIENDAS_DESHACER }))).toBe(false);
+    expect(excedeTopes(plan({ tiendas: TOPE_TIENDAS_DESHACER + 1 }))).toBe(true);
+    // Muchas trazas: se quitan del resumen y cabe.
+    expect(excedeTopes(plan({ trazas: 400 }))).toBe(false);
+    // Muchas unidades: el resumen no cabe ni sin trazas.
+    expect(excedeTopes(plan({ unidades: 200 }))).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(resumenDelDeshacer(plan({ unidades: 200 }))), "utf8")).toBeGreaterThan(TOPE_RESUMEN_BYTES);
+    expect(TOPE_RESUMEN_BYTES).toBeLessThan(12_288);
+  });
+
+  it("Seguridad H3: el servicio lo comprueba antes de la función y lo marca en la vista previa", () => {
+    const fuente = readFileSync(join(process.cwd(), "src/lib/proyeccion/servicio-deshacer.ts"), "utf8");
+    expect(fuente).toContain("const demasiadoGrande = plan.restaurables.length > 0 && excedeTopes(plan);");
+    expect(fuente).toContain("demasiado_grande: demasiadoGrande,");
+    expect(fuente).toContain('if (demasiadoGrande) return fallaMensaje(M.demasiado_grande, 409, "demasiado_grande");');
+    expect(fuente.indexOf('"demasiado_grande");')).toBeLessThan(fuente.indexOf('d.rpc("deshacer_evento_proyeccion"'));
+    expect(fuente).toContain("rechazoDeshacer(error.code, error)");
+  });
+
+  it("QA H4: al confirmar, la huella se compara antes de responder nada_que_deshacer", () => {
+    const fuente = readFileSync(join(process.cwd(), "src/lib/proyeccion/servicio-deshacer.ts"), "utf8");
+    expect(fuente.indexOf('"vista_previa_vieja");')).toBeLessThan(fuente.indexOf('fallaMensaje(M.nada_que_deshacer, 409, "nada_que_deshacer")'));
   });
 });

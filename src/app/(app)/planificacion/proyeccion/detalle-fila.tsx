@@ -293,7 +293,7 @@ export function DetalleFila({
             </div>
 
             <section aria-labelledby={`historial-fila-${filaId}`} className="space-y-3">
-              <h3 id={`historial-fila-${filaId}`} className="text-sm font-semibold">
+              <h3 id={`historial-fila-${filaId}`} tabIndex={-1} className="text-sm font-semibold outline-none">
                 Historial
               </h3>
               {historial.error && (
@@ -326,6 +326,8 @@ export function DetalleFila({
                   onCambio={async () => {
                     await Promise.all([fila.recargar(), historial.recargar(), onCambio()]);
                   }}
+                  // QA H3: el botón del cambio ya no existe tras deshacer; el foco vuelve al encabezado «Historial» de la fila.
+                  focoAlCerrar={() => document.getElementById(`historial-fila-${filaId}`)}
                 />
               )}
             </section>
