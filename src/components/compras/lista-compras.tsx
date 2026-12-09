@@ -257,11 +257,12 @@ export function ListaCompras({
       ordenable: true,
       fija: true,
       className: "min-w-28 max-w-44",
+      // UX 5 *(QA)*: total y notas sin partir (caben en los 176 px de `max-w-44`); partidos, el pie crecía a cuatro renglones.
       pie: totales && (
         <>
-          {textoTotalCompras(totales)}
+          <span className="whitespace-nowrap">{textoTotalCompras(totales)}</span>
           {notas.map((n) => (
-            <span key={n} className="block text-xs font-normal text-tinta-suave">
+            <span key={n} className="block whitespace-nowrap text-xs font-normal text-tinta-suave">
               {n}
             </span>
           ))}

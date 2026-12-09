@@ -65,7 +65,7 @@ describe("R-7 · Matriz de Proyección", () => {
   it("el contenedor es una región fija que desplaza, con scroll-padding arriba y a la izquierda y nombre distinto del de la tabla", () => {
     const c = contenedor(s);
     expect(claseDe(c)).toContain(CLASE_CONTENEDOR_FIJO);
-    expect(claseDe(c).split(/\s+/)).toEqual(expect.arrayContaining(["md:scroll-pt-28", "scroll-pl-80"]));
+    expect(claseDe(c).split(/\s+/)).toEqual(expect.arrayContaining(["md:scroll-pt-44", "scroll-pl-80"]));
     expect(claseDe(c)).not.toContain("@container");
     expect(c).toContain('aria-label="Matriz de la proyección (desplazable)"');
     expect(c).toContain('tabindex="0"');
@@ -195,7 +195,7 @@ describe("R-7 · Por línea (TablaFilas)", () => {
   it("el contenedor es una región fija con @container y scroll-padding arriba, abajo y a la izquierda", () => {
     const c = contenedor(s);
     expect(claseDe(c)).toContain(CLASE_CONTENEDOR_FIJO);
-    expect(claseDe(c).split(/\s+/)).toEqual(expect.arrayContaining(["@container", "md:scroll-pt-12", "md:scroll-pb-32", "scroll-pl-72"]));
+    expect(claseDe(c).split(/\s+/)).toEqual(expect.arrayContaining(["@container", "md:scroll-pt-16", "md:scroll-pb-36", "scroll-pl-40", "md:scroll-pl-72"]));
     expect(c).toContain('aria-label="Filas de la línea (desplazable)"');
     expect(c).toContain('tabindex="0"');
     expect(s).toContain('aria-label="Filas de la línea"');
@@ -208,14 +208,14 @@ describe("R-7 · Por línea (TablaFilas)", () => {
     expect(claseDe(celdaDe(thead, "Avance"))).toContain(LINEA_BAJO_ENCABEZADO);
   });
 
-  it("la primera columna de las filas base es th scope=row fija con w-72 min-w-72 y su div flex con max-w-72", () => {
+  it("la primera columna de las filas base es th scope=row fija con w-40/md:w-72 y su div flex con max-w-40/md:max-w-72 (más angosta en el celular)", () => {
     const th = celdaDe(tbody, "RECONOCIDO");
     expect(th).toContain('scope="row"');
     const c = claseDe(th).split(/\s+/);
     expect(claseDe(th)).toContain(CLASE_COLUMNA_FIJA);
-    expect(c).toEqual(expect.arrayContaining(["w-72", "min-w-72", "font-normal", "text-left", "bg-superficie"]));
-    expect(tbody).toMatch(/<th scope="row" class="[^"]*w-72 min-w-72[^"]*"><div class="flex max-w-72 flex-wrap items-center gap-2"><button/);
-    expect(tbody.match(/<div class="flex max-w-72 flex-wrap items-center gap-2">/g)?.length).toBeGreaterThanOrEqual(5);
+    expect(c).toEqual(expect.arrayContaining(["w-40", "min-w-40", "md:w-72", "md:min-w-72", "font-normal", "text-left", "bg-superficie"]));
+    expect(tbody).toMatch(/<th scope="row" class="[^"]*w-40 min-w-40 md:w-72 md:min-w-72[^"]*"><div class="flex max-w-40 md:max-w-72 flex-wrap items-center gap-2"><button/);
+    expect(tbody.match(/<div class="flex max-w-40 md:max-w-72 flex-wrap items-center gap-2">/g)?.length).toBeGreaterThanOrEqual(5);
   });
 
   it("la fila seleccionada pinta su celda fija con bg-marca-suave opaco", () => {
@@ -230,7 +230,7 @@ describe("R-7 · Por línea (TablaFilas)", () => {
     expect(filasTienda.length).toBeGreaterThan(0);
     for (const c of filasTienda) {
       expect(c).toContain(CLASE_COLUMNA_FIJA);
-      expect(c.split(/\s+/)).toEqual(expect.arrayContaining(["w-72", "min-w-72", "bg-superficie"]));
+      expect(c.split(/\s+/)).toEqual(expect.arrayContaining(["w-40", "min-w-40", "md:w-72", "md:min-w-72", "bg-superficie"]));
     }
   });
 

@@ -17,7 +17,9 @@
  * - Con `border-collapse` (el de Tailwind) un borde no viaja con la celda fija: las líneas van como sombra interior.
  * - **Foco no tapado (WCAG 2.4.11):** cada contenedor fijo suma `scroll-padding` arriba y abajo (alto del encabezado y del pie, con `md:`)
  *   y a la izquierda (ancho de la columna fija, sin `md:`). Los valores dependen de cada tabla y se escriben enteros donde se usan
- *   (`md:scroll-pt-12`, `md:scroll-pb-12`, `scroll-pl-52`…).
+ *   (`md:scroll-pt-12`, `md:scroll-pb-20`, `scroll-pl-52`…). *(QA)* Son el valor de antes de hidratar: `useContenedorFijo`
+ *   (`use-contenedor-fijo.ts`) mide el encabezado, el pie y la columna fija y los reescribe en línea, y desplaza al enfocar algo que se ve
+ *   en parte (Chromium no lo hace solo).
  * - Encabezado y pie fijos **solo desde 768 px** (`md:`): en el celular, un desplazamiento dentro de otro atrapa el dedo. La columna fija
  *   queda fija a cualquier ancho.
  */

@@ -79,6 +79,7 @@ import type { EmbarqueApi, OpcionesAgrupadoresApi, PlanMovimientoApi, RespuestaA
 import type { CompraApi, ReporteImportacionComprasApi } from "../src/lib/compras/tipos-api";
 import { filasImportacionEjemplo } from "./compras.fixture";
 import { ENTREGA_AGR, EMBARQUE_AGR as E, PERFIL_AGR, VIAJE_AGR } from "./agrupadores.fixture";
+import { vistaTabla, vistaTarjetas } from "./registro.soporte";
 
 /**
  * Contrato T3a ↔ T3b ↔ T4 (08b-1): lo que las pantallas piden y esperan contra los handlers y el servicio REALES (con la base en memoria de
@@ -133,8 +134,12 @@ describe("Compras (T4) contra la API real: lista, filtros y detalle", () => {
     expect(embarques.map((e) => e.codigo)).toEqual(["261101", "261201"]);
     expect(unidadesSinEmbarque(c101)).toBe(1000); // el lote BETA de 1 000 u no tiene embarque
     const h = html(createElement(ListaCompras, { compras, enlace: (c) => `/compras/registro?compra=${c.id}` }));
-    for (const t of ["C-000101", "261001", "261101", "261201", "1.000 u sin embarque".replace(".", ",")]) expect(h.includes(t) || h.includes(t.replace(",", " ")) || h.includes(t.replace(",", ".")), t).toBe(true);
-    expect(h).toContain(`/compras/agrupadores?embarque=${E.e261101}`);
+    // UX 5 (§3.9): la tabla y las tarjetas van las dos en el HTML; cada vista se comprueba por separado.
+    for (const [vista, s] of [["tabla", vistaTabla(h)], ["tarjetas", vistaTarjetas(h)]] as const) {
+      expect(s, vista).not.toBe("");
+      for (const t of ["C-000101", "261001", "261101", "261201", "1.000 u sin embarque".replace(".", ",")]) expect(s.includes(t) || s.includes(t.replace(",", " ")) || s.includes(t.replace(",", ".")), `${vista}: ${t}`).toBe(true);
+      expect(s, vista).toContain(`/compras/agrupadores?embarque=${E.e261101}`);
+    }
   });
 
   it("el detalle real (GET /api/compras/[id]) trae viaje, asignaciones y sin_embarque y la pantalla los muestra con los botones de los tres roles", async () => {

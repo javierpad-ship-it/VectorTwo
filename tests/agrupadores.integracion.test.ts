@@ -31,6 +31,7 @@ import { puedeImportar } from "../src/lib/compras/permisos";
 import type { CompraApi } from "../src/lib/compras/tipos-api";
 import { urlCompras } from "../src/lib/compras/use-compras";
 import { compraApiC12Parcial, comprasApiEjemplo, reporteImportacionEjemplo } from "./compras.fixture";
+import { vistaTabla, vistaTarjetas } from "./registro.soporte";
 
 /**
  * T4 de 08b-1 (integración, ficha 08b §4.5 y §3.9): el viaje activo y los agrupadores dentro de Compras (lista, detalle, filtros), el
@@ -159,17 +160,27 @@ describe("T4: parámetros y filtros de Compras con viaje y embarque", () => {
 describe("T4: lista y detalle de Compras", () => {
   it("la lista trae las columnas Viaje y Embarques, con el viaje, los embarques y lo que queda sin embarque", () => {
     const h = html(createElement(ListaCompras, { compras: [compraConAgrupadores()], enlace: (c) => `/compras/registro?compra=${c.id}` }));
-    for (const t of ["Viaje", "Embarques", "261001", "Feria Sur", "261101", "sin embarque"]) expect(h, t).toContain(t);
-    expect(h).toContain(`href="/compras/agrupadores?embarque=${ID.e1}"`);
+    // UX 5 (§3.9): la tabla y las tarjetas van las dos en el HTML; cada vista se comprueba por separado.
+    const tabla = vistaTabla(h);
+    for (const t of ["Viaje", "Embarques", "261001", "Feria Sur", "261101", "sin embarque"]) expect(tabla, `tabla: ${t}`).toContain(t);
+    expect(tabla).toContain(`href="/compras/agrupadores?embarque=${ID.e1}"`);
     // UX 5 (§3.3): el Registro tiene encabezado fijo; el contenedor desplaza en las dos direcciones.
-    expect(h).toContain('role="region" aria-label="Compras (desplazable)"');
-    expect(h).toContain("overflow-auto");
+    expect(tabla).toContain('role="region" aria-label="Compras (desplazable)"');
+    expect(tabla).toContain("overflow-auto");
+    // Tarjetas: el viaje como «Viaje 261001» (el nombre va en el `title`), los embarques con su enlace y lo que queda sin embarque.
+    const tarjetas = vistaTarjetas(h);
+    for (const t of ["Viaje 261001", "Feria Sur", "261101", "sin embarque"]) expect(tarjetas, `tarjetas: ${t}`).toContain(t);
+    expect(tarjetas).toContain(`href="/compras/agrupadores?embarque=${ID.e1}"`);
+    expect(tarjetas).not.toContain('role="region"');
   });
 
   it("una compra sin viaje ni embarque (o de M8 sin agrupadores) muestra «—» y la lista sigue funcionando", () => {
     const h = html(createElement(ListaCompras, { compras: comprasApiEjemplo(), enlace: () => "#" }));
-    expect(h).toContain("Viaje");
-    expect(h).not.toContain("sin embarque");
+    const tabla = vistaTabla(h);
+    const tarjetas = vistaTarjetas(h);
+    expect(tabla).toContain("Viaje");
+    expect(tarjetas).not.toBe("");
+    for (const [vista, s] of [["tabla", tabla], ["tarjetas", tarjetas]] as const) expect(s, vista).not.toContain("sin embarque");
   });
 
   it("el mensaje de lista vacía se puede cambiar (con el viaje activo puesto, dice que es ese viaje)", () => {

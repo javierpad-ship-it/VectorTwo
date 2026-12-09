@@ -16,6 +16,7 @@ import {
   LINEA_IZQUIERDA_Y_BAJO,
   propsContenedorFijo,
 } from "@/components/ui/tabla-fija";
+import { useContenedorFijo } from "@/components/ui/use-contenedor-fijo";
 import { hojasMatriz } from "@/lib/proyeccion/excel";
 import type { IndiceLineaApi, MetaSiguienteApi, NodoMatrizApi, ProyeccionApi, RespuestaMatrizApi } from "@/lib/proyeccion/tipos-api";
 import { textoUPct } from "./columnas-ia";
@@ -304,10 +305,12 @@ export function TablaMatriz({
   const bajo = compania === undefined;
   const thAnio = `${TH} ${bajo ? LINEA_IZQUIERDA_Y_BAJO : LINEA_IZQUIERDA}`;
   const thCifra = bajo ? `${TH} ${LINEA_BAJO_ENCABEZADO}` : TH;
+  // UX 5 *(QA)*: el contenedor mide el encabezado (y el pie) y ajusta su `scroll-padding`; la clase es el valor de antes de hidratar.
+  const { ref: refFijo, onFocus: alEnfocarFijo } = useContenedorFijo<HTMLDivElement>();
   const thRenglones = bajo ? `bg-neutro-suave px-3 py-2 text-left font-medium ${LINEA_BAJO_ENCABEZADO}` : "bg-neutro-suave px-3 py-2 text-left font-medium";
   return (
     <>
-            <div className={`${CLASE_CONTENEDOR_FIJO} md:scroll-pt-28 scroll-pl-80`} {...propsContenedorFijo(ETIQUETA_TABLA_MATRIZ)}>
+            <div ref={refFijo} onFocus={alEnfocarFijo} className={`${CLASE_CONTENEDOR_FIJO} md:scroll-pt-44 scroll-pl-80`} {...propsContenedorFijo(ETIQUETA_TABLA_MATRIZ)}>
               <table className="w-full text-sm" aria-label={ETIQUETA_TABLA_MATRIZ}>
                 <thead className={`${CLASE_ENCABEZADO_FIJO} bg-neutro-suave text-xs uppercase tracking-wide text-tinta-suave`}>
                   <tr>

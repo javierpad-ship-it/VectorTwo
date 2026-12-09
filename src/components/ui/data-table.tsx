@@ -10,8 +10,8 @@ import {
   LINEA_BAJO_ENCABEZADO,
   LINEA_SOBRE_PIE,
   SCROLL_COLUMNA_FIJA_TABLA,
-  propsContenedorFijo,
 } from "./tabla-fija";
+import { ContenedorFijo } from "./contenedor-fijo";
 
 export type Columna<T> = {
   clave: string;
@@ -97,106 +97,112 @@ export function DataTable<T>({
   /** Con encabezado fijo, el contenido de la columna fija va en un `div` de 176 px como máximo (un `max-w-*` en la celda no limita). */
   const contenidoFijo = (c: Columna<T>, contenido: ReactNode): ReactNode =>
     encabezadoFijo && c.fija ? <div className={ANCHO_COLUMNA_FIJA_TABLA}>{contenido}</div> : contenido;
-  const contenedor = encabezadoFijo
-    ? {
-        className: `${CLASE_CONTENEDOR_FIJO} md:scroll-pt-12${conPie ? " md:scroll-pb-12" : ""}${conFija ? ` ${SCROLL_COLUMNA_FIJA_TABLA}` : ""}`,
-        ...propsContenedorFijo(etiqueta ?? ""),
-      }
-    : { className: "overflow-x-auto rounded-lg border border-borde" };
-  return (
-    <div {...contenedor}>
-      <table className="w-full text-sm" aria-label={etiqueta}>
-        <thead className={`bg-neutro-suave text-left text-xs uppercase tracking-wide text-tinta-suave${encabezadoFijo ? ` ${CLASE_ENCABEZADO_FIJO}` : ""}`}>
+  const tabla = (
+    <table className="w-full text-sm" aria-label={etiqueta}>
+      <thead className={`bg-neutro-suave text-left text-xs uppercase tracking-wide text-tinta-suave${encabezadoFijo ? ` ${CLASE_ENCABEZADO_FIJO}` : ""}`}>
+        <tr>
+          {columnas.map((c) => {
+            const ordenable = Boolean(c.ordenable && onOrdenar);
+            const activa = ordenable && ordenActual?.clave === c.clave;
+            // Con encabezado fijo, cada `th` lleva fondo opaco y la línea de abajo; el de la fija, la esquina (las dos líneas en una sombra).
+            const clase = encabezadoFijo
+              ? `px-3 py-2 font-medium bg-neutro-suave ${c.fija ? CLASE_ESQUINA_ENCABEZADO : LINEA_BAJO_ENCABEZADO} ${c.className ?? ""}`
+              : `px-3 py-2 font-medium ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-neutro-suave` : ""} ${c.className ?? ""}`;
+            return (
+              <th
+                key={c.clave}
+                scope="col"
+                className={clase}
+                aria-sort={activa ? (ordenActual?.dir === "asc" ? "ascending" : "descending") : ordenable ? "none" : undefined}
+              >
+                {contenidoFijo(
+                  c,
+                  <>
+                    {ordenable ? (
+                      <button
+                        type="button"
+                        onClick={() => onOrdenar?.(c.clave)}
+                        className="inline-flex items-center gap-1 rounded-sm uppercase tracking-wide hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca"
+                        title={`Ordenar por ${c.titulo.toLowerCase()}`}
+                      >
+                        {c.titulo}
+                        <span aria-hidden className={activa ? "text-tinta" : "opacity-40"}>
+                          {activa ? (ordenActual?.dir === "asc" ? "▲" : "▼") : "↕"}
+                        </span>
+                      </button>
+                    ) : (
+                      (c.encabezado ?? c.titulo)
+                    )}
+                    {c.unidad && <span className="block text-[11px] font-normal normal-case tracking-normal">{c.unidad}</span>}
+                  </>,
+                )}
+              </th>
+            );
+          })}
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-borde">
+        {cargando && (
           <tr>
-            {columnas.map((c) => {
-              const ordenable = Boolean(c.ordenable && onOrdenar);
-              const activa = ordenable && ordenActual?.clave === c.clave;
-              // Con encabezado fijo, cada `th` lleva fondo opaco y la línea de abajo; el de la fija, la esquina (las dos líneas en una sombra).
-              const clase = encabezadoFijo
-                ? `px-3 py-2 font-medium bg-neutro-suave ${c.fija ? CLASE_ESQUINA_ENCABEZADO : LINEA_BAJO_ENCABEZADO} ${c.className ?? ""}`
-                : `px-3 py-2 font-medium ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-neutro-suave` : ""} ${c.className ?? ""}`;
+            <td colSpan={columnas.length} className="px-3 py-6 text-center text-tinta-suave">
+              Cargando…
+            </td>
+          </tr>
+        )}
+        {!cargando && filas.length === 0 && (
+          <tr>
+            <td colSpan={columnas.length} className="px-3 py-6 text-center text-tinta-suave">
+              {vacio}
+            </td>
+          </tr>
+        )}
+        {!cargando &&
+          filas.map((fila) => (
+            <tr key={claveFila(fila)} className={claseFila?.(fila) ?? "hover:bg-fondo/60"} aria-current={filaActual?.(fila) ? "true" : undefined}>
+              {columnas.map((c) => (
+                <td key={c.clave} className={`px-3 py-2 align-middle ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-superficie` : ""} ${c.className ?? ""}`}>
+                  {contenidoFijo(c, c.render(fila))}
+                </td>
+              ))}
+            </tr>
+          ))}
+      </tbody>
+      {conPie && (
+        <tfoot className={`bg-neutro-suave font-medium${encabezadoFijo ? ` ${CLASE_PIE_FIJO}` : ""}`}>
+          <tr>
+            {columnas.map((c, i) => {
+              // Una sola sombra por celda: la primera, si es fija, lleva la esquina (línea derecha y de arriba); el resto, la línea de arriba.
+              const clase = `px-3 py-2 align-middle bg-neutro-suave ${i === 0 && c.fija ? CLASE_ESQUINA_PIE : LINEA_SOBRE_PIE} ${c.className ?? ""}`;
+              if (i === 0) {
+                return (
+                  <th key={c.clave} scope="row" className={`${/\btext-(right|center)\b/.test(c.className ?? "") ? "" : "text-left "}font-medium ${clase}`}>
+                    {contenidoFijo(c, c.pie ?? "Total")}
+                  </th>
+                );
+              }
               return (
-                <th
-                  key={c.clave}
-                  scope="col"
-                  className={clase}
-                  aria-sort={activa ? (ordenActual?.dir === "asc" ? "ascending" : "descending") : ordenable ? "none" : undefined}
-                >
-                  {contenidoFijo(
-                    c,
-                    <>
-                      {ordenable ? (
-                        <button
-                          type="button"
-                          onClick={() => onOrdenar?.(c.clave)}
-                          className="inline-flex items-center gap-1 rounded-sm uppercase tracking-wide hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca"
-                          title={`Ordenar por ${c.titulo.toLowerCase()}`}
-                        >
-                          {c.titulo}
-                          <span aria-hidden className={activa ? "text-tinta" : "opacity-40"}>
-                            {activa ? (ordenActual?.dir === "asc" ? "▲" : "▼") : "↕"}
-                          </span>
-                        </button>
-                      ) : (
-                        (c.encabezado ?? c.titulo)
-                      )}
-                      {c.unidad && <span className="block text-[11px] font-normal normal-case tracking-normal">{c.unidad}</span>}
-                    </>,
-                  )}
-                </th>
+                <td key={c.clave} className={clase}>
+                  {c.pie}
+                </td>
               );
             })}
           </tr>
-        </thead>
-        <tbody className="divide-y divide-borde">
-          {cargando && (
-            <tr>
-              <td colSpan={columnas.length} className="px-3 py-6 text-center text-tinta-suave">
-                Cargando…
-              </td>
-            </tr>
-          )}
-          {!cargando && filas.length === 0 && (
-            <tr>
-              <td colSpan={columnas.length} className="px-3 py-6 text-center text-tinta-suave">
-                {vacio}
-              </td>
-            </tr>
-          )}
-          {!cargando &&
-            filas.map((fila) => (
-              <tr key={claveFila(fila)} className={claseFila?.(fila) ?? "hover:bg-fondo/60"} aria-current={filaActual?.(fila) ? "true" : undefined}>
-                {columnas.map((c) => (
-                  <td key={c.clave} className={`px-3 py-2 align-middle ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-superficie` : ""} ${c.className ?? ""}`}>
-                    {contenidoFijo(c, c.render(fila))}
-                  </td>
-                ))}
-              </tr>
-            ))}
-        </tbody>
-        {conPie && (
-          <tfoot className={`bg-neutro-suave font-medium${encabezadoFijo ? ` ${CLASE_PIE_FIJO}` : ""}`}>
-            <tr>
-              {columnas.map((c, i) => {
-                // Una sola sombra por celda: la primera, si es fija, lleva la esquina (línea derecha y de arriba); el resto, la línea de arriba.
-                const clase = `px-3 py-2 align-middle bg-neutro-suave ${i === 0 && c.fija ? CLASE_ESQUINA_PIE : LINEA_SOBRE_PIE} ${c.className ?? ""}`;
-                if (i === 0) {
-                  return (
-                    <th key={c.clave} scope="row" className={`${/\btext-(right|center)\b/.test(c.className ?? "") ? "" : "text-left "}font-medium ${clase}`}>
-                      {contenidoFijo(c, c.pie ?? "Total")}
-                    </th>
-                  );
-                }
-                return (
-                  <td key={c.clave} className={clase}>
-                    {c.pie}
-                  </td>
-                );
-              })}
-            </tr>
-          </tfoot>
-        )}
-      </table>
-    </div>
+        </tfoot>
+      )}
+    </table>
   );
+  // Con encabezado fijo, el contenedor mide el encabezado, el pie y la columna fija y ajusta su `scroll-padding` (`useContenedorFijo`); las
+  // clases `scroll-p*` son el valor de antes de hidratar: `md:scroll-pt-12` (un renglón con unidad), `md:scroll-pb-20` (el pie del Registro
+  // con dos notas) y `scroll-pl-52` (la columna fija de 176 px).
+  if (encabezadoFijo) {
+    return (
+      <ContenedorFijo
+        className={`${CLASE_CONTENEDOR_FIJO} md:scroll-pt-12${conPie ? " md:scroll-pb-20" : ""}${conFija ? ` ${SCROLL_COLUMNA_FIJA_TABLA}` : ""}`}
+        etiqueta={etiqueta ?? ""}
+      >
+        {tabla}
+      </ContenedorFijo>
+    );
+  }
+  return <div className="overflow-x-auto rounded-lg border border-borde">{tabla}</div>;
 }
