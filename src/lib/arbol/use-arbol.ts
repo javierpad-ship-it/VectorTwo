@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { useDuenoCatalogos } from "@/lib/catalogos/contexto";
 import { useCatalogo, type OpcionesCatalogo } from "@/lib/catalogos/use-catalogo";
 import type { ArbolRespuesta } from "./tipos-api";
 
@@ -25,7 +27,30 @@ export function useArbol(
   recargar: () => Promise<void>;
 } {
   const c = useCatalogo(incluirInactivos ? "arbol_inactivos" : "arbol", opciones);
-  return { arbol: c.datos, cargando: c.cargando, actualizando: c.actualizando, alDia: c.alDia, error: c.error, setError: c.setError, recargar: c.recargar };
+  const dueno = useDuenoCatalogos();
+  const duenoClave = dueno === null ? null : `${dueno.perfilId}|${dueno.rol}`;
+  // QA de UX 6 (H1): el último árbol recibido, como estado derivado (sin efecto). Al cambiar de clave sin datos (alternar «Mostrar
+  // inactivos» la primera vez) se sigue viendo con «Actualizando…» y no se pierde el desplazamiento. Nunca sobrevive a un cambio de dueño.
+  const [previo, setPrevio] = useState<{ dueno: string | null; arbol: ArbolRespuesta } | null>(null);
+  if (c.datos !== null && (previo === null || previo.arbol !== c.datos || previo.dueno !== duenoClave)) {
+    setPrevio({ dueno: duenoClave, arbol: c.datos });
+  }
+  const arbol = arbolAMostrar(c, previo, duenoClave);
+  return { arbol, cargando: c.cargando, actualizando: c.actualizando, alDia: c.alDia && arbol === c.datos, error: c.error, setError: c.setError, recargar: c.recargar };
+}
+
+/**
+ * Qué árbol se muestra (puro): el de la clave pedida si ya está; si no, mientras se lee (`cargando`), el último recibido **del mismo
+ * dueño**; tras un error o sin lectura en curso, ninguno.
+ */
+export function arbolAMostrar(
+  c: { datos: ArbolRespuesta | null; cargando: boolean },
+  previo: { dueno: string | null; arbol: ArbolRespuesta } | null,
+  duenoClave: string | null,
+): ArbolRespuesta | null {
+  if (c.datos !== null) return c.datos;
+  if (c.cargando && previo !== null && previo.dueno === duenoClave) return previo.arbol;
+  return null;
 }
 
 /** Nodos vigentes por id de género, mundo y línea; sirve para los `confirm` de desactivar en Catálogos. */

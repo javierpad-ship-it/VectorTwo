@@ -8,7 +8,7 @@ import { CATALOGOS, EDAD_MAXIMA_MS, FRESCURA_MS, type Entrada } from "@/lib/cata
 import { decidirMontaje, derivarEstadoCatalogo, faltaEntrada, type EntradaEstado } from "@/lib/catalogos/estado-catalogo";
 import { useCatalogo } from "@/lib/catalogos/use-catalogo";
 import { ProveedorCatalogos } from "@/lib/catalogos/contexto";
-import { useArbol } from "@/lib/arbol/use-arbol";
+import { arbolAMostrar, useArbol } from "@/lib/arbol/use-arbol";
 import { useAgrupacionesMarca, useMarcas, useTiendasDestino } from "@/lib/compras/use-compras";
 import type { useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
 import type { ArbolRespuesta } from "@/lib/arbol/tipos-api";
@@ -434,6 +434,28 @@ describe("R-10 · el gancho en el servidor (sin guardar ni pedir)", () => {
     const dentro = renderToStaticMarkup(createElement(ProveedorCatalogos as (p: { perfil: { id: string; rol: "planner" } }) => ReactNode, { perfil: { id: "p-a", rol: "planner" } }, createElement(Sonda, { clave: "marcas" })));
     expect(leer(dentro)).toEqual({ datos: null, cargando: true, alDia: false, error: null });
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("QA H1 · `useArbol` conserva el último árbol al cambiar de clave (alternar «Mostrar inactivos»)", () => {
+  const DUENO = "p-a|planner";
+  it("mientras se lee la clave nueva sin datos, el último árbol del mismo dueño (con `cargando`, que pinta «Actualizando…»)", () => {
+    expect(arbolAMostrar({ datos: ARBOL_NUEVO, cargando: false }, { dueno: DUENO, arbol: ARBOL }, DUENO)).toBe(ARBOL_NUEVO);
+    expect(arbolAMostrar({ datos: null, cargando: true }, { dueno: DUENO, arbol: ARBOL }, DUENO)).toBe(ARBOL);
+    expect(arbolAMostrar({ datos: null, cargando: true }, null, DUENO)).toBeNull();
+  });
+
+  it("nunca el de otro dueño (perfil o rol), ni tras un error o sin lectura en curso", () => {
+    expect(arbolAMostrar({ datos: null, cargando: true }, { dueno: DUENO, arbol: ARBOL }, "p-b|planner")).toBeNull();
+    expect(arbolAMostrar({ datos: null, cargando: true }, { dueno: DUENO, arbol: ARBOL }, "p-a|comprador")).toBeNull();
+    expect(arbolAMostrar({ datos: null, cargando: false }, { dueno: DUENO, arbol: ARBOL }, DUENO)).toBeNull();
+  });
+
+  it("estática: estado derivado (sin efecto), con el dueño en el previo", () => {
+    const t = sinComentarios(fuente("src/lib/arbol/use-arbol.ts"));
+    expect(t).toContain("if (c.datos !== null && (previo === null || previo.arbol !== c.datos || previo.dueno !== duenoClave)) {");
+    expect(t).toContain("const arbol = arbolAMostrar(c, previo, duenoClave);");
+    expect(t).not.toContain("useEffect");
   });
 });
 
