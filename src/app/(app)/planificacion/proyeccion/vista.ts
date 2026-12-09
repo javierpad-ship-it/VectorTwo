@@ -40,8 +40,23 @@ import {
   type TiendaProyeccionApi,
   type VeredictoColaLarga,
 } from "@/lib/proyeccion/tipos-api";
-import type { EstadoDecisionApi, EventoApi, FilaEnFotoApi, FotoReferenciaApi, GrupoEventoApi } from "@/lib/proyeccion/tipos-viva";
-import { comoDecidido, conSigno, ETIQUETA_GRUPO_EVENTO, mesCorto } from "@/lib/proyeccion/viva-vista";
+import type {
+  CambioApi,
+  DeshacerCuerpo,
+  EstadoDecisionApi,
+  EventoApi,
+  FilaEnFotoApi,
+  FotoReferenciaApi,
+  GrupoEventoApi,
+  HistorialFilaApi,
+  MotivoNoRestaurable,
+  NoRestaurableApi,
+  ResumenDeshacerApi,
+  SimulacionDeshacerApi,
+  UnidadDeshacerApi,
+} from "@/lib/proyeccion/tipos-viva";
+import { diaMesCorto as diaMesCortoLima } from "@/lib/proyeccion/comparar-excel";
+import { comoDecidido, conSigno, ETIQUETA_GRUPO_EVENTO, mesCorto, momentoCorto } from "@/lib/proyeccion/viva-vista";
 
 // ─── Pestañas y estado en la URL ───
 
@@ -1873,4 +1888,203 @@ export function chipCambioFila(registros: readonly Pick<AnioFilaApi, "anio" | "v
     if (antes !== hoy) lineas.push(`${r.anio} · ${mes}: ${formatearNumero(antes)} → hoy ${formatearNumero(hoy)} (${conSigno(hoy - antes)} u)`);
   }
   return lineas.length === 0 ? null : { tipo: "cambio", texto: `Cambió desde ${mes}`, lineas };
+}
+
+// ─── 07k E2b: Deshacer y Rehacer (§12.4, §12.5.2 a §12.5.4) ───
+
+/** `POST /api/proyeccion/eventos/[eventoId]/deshacer` (§12.3.4). */
+export const urlDeshacer = (eventoId: string): string => `/api/proyeccion/eventos/${encodeURIComponent(eventoId)}/deshacer`;
+
+/** Tope de la nota del deshacer (el servidor lo valida igual). */
+export const MAX_NOTA_DESHACER = 300;
+
+/**
+ * El cuerpo de `POST …/deshacer`: la simulación sin huella ni nota; la confirmación con la huella de la vista previa y la nota recortada (sin nota si
+ * quedó vacía). Nunca manda más de `MAX_NOTA_DESHACER` caracteres.
+ */
+export function cuerpoDeshacer(simular: boolean, huella?: string | null, nota?: string | null): DeshacerCuerpo {
+  if (simular) return { simular: true };
+  const n = (nota ?? "").trim().slice(0, MAX_NOTA_DESHACER);
+  return { simular: false, ...(huella ? { huella } : {}), ...(n ? { nota: n } : {}) };
+}
+
+/** «Deshacer» o «Rehacer» (rehacer = deshacer un deshacer, §12.4.1). */
+export const verboDeshacer = (esRehacer: boolean): "Deshacer" | "Rehacer" => (esRehacer ? "Rehacer" : "Deshacer");
+
+/**
+ * El botón de un evento en el Historial (§12.5.2): «Deshacer» o «Rehacer» si es deshacible y se mira la viva; `null` si no (una foto, E2a o un evento
+ * que no se deshace: ahí va la frase del porqué en gris).
+ */
+export function botonDeshacerEvento(e: Pick<EventoApi, "deshacible" | "es_rehacer">, viva: boolean): "Deshacer" | "Rehacer" | null {
+  return viva && e.deshacible ? verboDeshacer(e.es_rehacer) : null;
+}
+
+/** La insignia de un evento deshecho (§12.5.2): «Deshecho por Ana el 5-dic». */
+export function textoDeshechoPor(d: { usuario_nombre: string; created_at: string } | null): string | null {
+  if (d === null) return null;
+  const dia = diaMesCortoLima(d.created_at);
+  return `Deshecho por ${d.usuario_nombre || "Automática"}${dia ? ` el ${dia}` : ""}`;
+}
+
+/**
+ * Un lado de la vista previa (§12.5.3): «4,300 · A mano» o, si vuelve a quedar sin decidir, «sin decidir (propuesta de hoy: 4,100)» (la propuesta es la
+ * de hoy, que puede no ser la que había: riesgo 5 de §12.8).
+ */
+export function textoEstadoDeshacer(e: Pick<EstadoDecisionApi, "vigente" | "decidido" | "origen">): string {
+  if (e.decidido === null || e.origen === null) return e.vigente === null ? "sin decidir" : `sin decidir (propuesta de hoy: ${unidades(e.vigente)})`;
+  return textoEstadoCambio(e);
+}
+
+/** Una línea «ahora → vuelve a» de una unidad; `etiqueta` es el nombre de la fila en las unidades de tienda (en una base, el nombre ya va arriba). */
+export type LineaDeshacer = { etiqueta: string | null; ahora: string; vuelve: string };
+
+/**
+ * Lo que dice una unidad restaurable (§12.5.3): una línea por registro y, si la hay, la del total de la tienda; `extra` dice qué más pasa en la tienda:
+ * «y se reescalan 4 filas de la tienda» (`reescalar`) o «el total de la tienda vuelve a 1,200; las demás filas no cambian» (`mover`).
+ */
+export function lineasUnidadDeshacer(u: UnidadDeshacerApi): { lineas: LineaDeshacer[]; extra: string | null } {
+  const deTienda = u.forma !== "base";
+  const lineas: LineaDeshacer[] = u.registros.map((r) => ({ etiqueta: deTienda ? r.nombre : null, ahora: textoEstadoDeshacer(r.ahora), vuelve: textoEstadoDeshacer(r.vuelve_a) }));
+  if (u.total_tienda && u.forma !== "mover") lineas.push({ etiqueta: "Total de la tienda", ahora: textoEstadoDeshacer(u.total_tienda.ahora), vuelve: textoEstadoDeshacer(u.total_tienda.vuelve_a) });
+  let extra: string | null = null;
+  if (u.forma === "mover" && u.total_tienda) {
+    const v = u.total_tienda.vuelve_a;
+    extra = `el total de la tienda vuelve a ${v.decidido === null ? textoEstadoDeshacer(v) : unidades(v.vigente)}; las demás filas no cambian`;
+  } else if (u.forma === "reescalar" && u.reescala_filas > 0) {
+    extra = `y se ${u.reescala_filas === 1 ? "reescala" : "reescalan"} ${plural(u.reescala_filas, "fila", "filas")} de la tienda`;
+  }
+  return { lineas, extra };
+}
+
+/** Cuántas decisiones vuelven atrás: cada registro listado y cada total de tienda (las escaladas que se reescalan no cuentan, no se listan). */
+export function decisionesQueSeRestauran(restaurables: readonly UnidadDeshacerApi[]): number {
+  return restaurables.reduce((n, u) => n + u.registros.length + (u.total_tienda ? 1 : 0), 0);
+}
+
+/** «Se restauran 3 decisiones» / «Se restaura 1 decisión». */
+export function tituloRestaurables(n: number): string {
+  return n === 1 ? "Se restaura 1 decisión" : `Se restauran ${formatearNumero(n)} decisiones`;
+}
+
+/** «No se pueden restaurar 2» / «No se puede restaurar 1». */
+export function tituloNoRestaurables(k: number): string {
+  return k === 1 ? "No se puede restaurar 1" : `No se pueden restaurar ${formatearNumero(k)}`;
+}
+
+/** El motivo de una pieza que no vuelve (§12.4.3), en pocas palabras; la frase completa la pone el servidor en `texto`. */
+export const ETIQUETA_MOTIVO_NO_RESTAURABLE: Record<MotivoNoRestaurable, string> = {
+  cambiado_despues: "Cambió después",
+  inactivo: "Ya no está activo",
+  bajo_vendido: "Quedaría bajo lo vendido",
+  regla: "Lo impide una regla",
+};
+
+/**
+ * Quién y cuándo lo cambió después, si la frase del servidor no lo dice ya: «Lo dejó así Ana · hoy 20:12». `null` sin nombre o si `texto` ya lo
+ * nombra (el servidor lo incluye cuando hubo un cambio posterior con evento).
+ */
+export function quienCuandoNoRestaurable(n: Pick<NoRestaurableApi, "texto" | "por" | "cuando">, hoy: string): string | null {
+  if (!n.por || n.texto.includes(n.por)) return null;
+  return `Lo dejó así ${n.por}${n.cuando ? ` · ${momentoCorto(n.cuando, hoy)}` : ""}`;
+}
+
+/** El Δ por año de lo que se restaura: «2026 −350 u · 2027 +120 u»; «Los totales no cambian» si todo es 0 o no hay años. */
+export function textoDeltaDeshacer(delta: ResumenDeshacerApi["delta_por_anio"]): string {
+  const con = delta.filter((d) => Math.round(d.delta_u) !== 0);
+  if (con.length === 0) return "Los totales no cambian";
+  return con.map((d) => `${d.anio} ${conSigno(d.delta_u)} u`).join(" · ");
+}
+
+/** La frase con cero restaurables (§12.5.3, paso 4); el botón queda deshabilitado. */
+export const TEXTO_NADA_QUE_DESHACER = "Nada que deshacer: todo cambió después.";
+
+/** ¿Se puede confirmar? Hay vista previa con algo que restaurar y no se está enviando ni simulando. */
+export function puedeConfirmarDeshacer(sim: Pick<SimulacionDeshacerApi, "restaurables"> | null, ocupado: boolean): boolean {
+  return sim !== null && sim.restaurables.length > 0 && !ocupado;
+}
+
+/** Tras escribir (también con `repetida`, §12.5.3 paso 5). */
+export function textoListoDeshacer(esRehacer: boolean): string {
+  return `Listo: se ${esRehacer ? "rehízo" : "deshizo"}. El Flujo y las compras ya leen estas cifras.`;
+}
+
+/** Con `repetida` (un reintento del mismo usuario con la misma huella, I3): lo escribió el intento anterior, no se escribió dos veces. */
+export const TEXTO_DESHACER_REPETIDA = "Ya se había guardado en tu intento anterior: no se escribió dos veces.";
+
+/** Qué ofrece la pantalla ante un error de `POST …/deshacer`. */
+export type AccionErrorDeshacer = "resimular" | "reintentar" | "ir_al_lote" | "ninguna";
+
+/**
+ * La reacción a un código de error de `POST …/deshacer` (§12.5.3, paso 6). `auto`: se vuelve a simular sola y lo explica (`vista_previa_vieja`,
+ * `datos_cambiaron`: riesgo 4); `refrescar`: el historial de abajo quedó viejo (`ya_deshecho`). `reintentar` solo al confirmar, y solo cuando es seguro:
+ * `operacion_cruzada` no escribió nada y un corte de red se reintenta con la MISMA huella (si el primero escribió, el servidor responde `repetida`).
+ */
+export function accionErrorDeshacer(codigo: string | null, alConfirmar: boolean): { accion: AccionErrorDeshacer; auto: boolean; refrescar: boolean } {
+  switch (codigo) {
+    case "vista_previa_vieja":
+    case "datos_cambiaron":
+      return { accion: "resimular", auto: true, refrescar: false };
+    case "operacion_cruzada":
+      return { accion: alConfirmar ? "reintentar" : "resimular", auto: false, refrescar: false };
+    case "usar_deshacer_del_lote":
+      return { accion: "ir_al_lote", auto: false, refrescar: false };
+    case "ya_deshecho":
+      return { accion: "ninguna", auto: false, refrescar: true };
+    case "perfil_no_valido":
+    case "no_es_viva":
+    case "no_deshacible":
+    case "nada_que_deshacer":
+    case "evento_no_encontrado":
+      return { accion: "ninguna", auto: false, refrescar: false };
+    case "calculo_en_curso":
+    case "payload_invalido":
+    case "meses_descuadrados":
+    case "tienda_descuadrada":
+      return { accion: "resimular", auto: false, refrescar: false };
+    default:
+      // Sin conexión, tiempo agotado u otro error sin código: al confirmar, reintentar con la misma huella es seguro (idempotencia, I3).
+      return { accion: alConfirmar ? "reintentar" : "resimular", auto: false, refrescar: false };
+  }
+}
+
+/** El rótulo del botón de cada acción de error. */
+export const ETIQUETA_ACCION_ERROR_DESHACER: Record<Exclude<AccionErrorDeshacer, "ninguna">, string> = {
+  resimular: "Volver a simular",
+  reintentar: "Reintentar",
+  ir_al_lote: "Ir a su deshacer",
+};
+
+/** El `enlace` del cuerpo de `409 usar_deshacer_del_lote` (decisión 439), solo si es una ruta interna; `null` si no viene o no lo es. */
+export function enlaceLoteDeError(detalle: Record<string, unknown> | null | undefined): string | null {
+  const e = detalle?.enlace;
+  return typeof e === "string" && e.startsWith("/") && !e.startsWith("//") ? e : null;
+}
+
+/**
+ * En el detalle de la fila (§12.5.4), los cambios que llevan el botón «Deshacer» / «Rehacer»: el último cambio (`es_ultimo`) cuyo evento es deshacible,
+ * uno solo por evento (el más nuevo, mirando primero los de la fila y después los del total de su tienda), y nada si no se puede (`permitido = false`:
+ * una foto, el archivo anterior o la proyección bloqueada).
+ */
+export function cambiosConDeshacer(h: Pick<HistorialFilaApi, "cambios" | "cambios_tienda">, permitido: boolean): Set<string> {
+  const ids = new Set<string>();
+  if (!permitido) return ids;
+  const vistos = new Set<string>();
+  for (const c of [...h.cambios, ...h.cambios_tienda]) {
+    if (!c.es_ultimo || !c.evento?.deshacible || vistos.has(c.evento.id)) continue;
+    vistos.add(c.evento.id);
+    ids.add(c.id);
+  }
+  return ids;
+}
+
+/** El evento a deshacer desde un cambio de la fila: su id y si es un rehacer. `null` sin evento. */
+export function eventoDeCambio(c: Pick<CambioApi, "evento">): { id: string; esRehacer: boolean } | null {
+  return c.evento ? { id: c.evento.id, esRehacer: c.evento.es_rehacer } : null;
+}
+
+/** Lo que se escribió, tras confirmar: «Volvieron 3 registros y 1 total de tienda · 2026 −350 u». */
+export function textoResumenDeshecho(r: ResumenDeshacerApi): string {
+  const partes = [plural(r.registros, "registro", "registros"), ...(r.tiendas > 0 ? [plural(r.tiendas, "total de tienda", "totales de tienda")] : [])];
+  const verbo = r.registros + r.tiendas === 1 ? "Volvió" : "Volvieron";
+  return `${verbo} ${partes.join(" y ")} · ${textoDeltaDeshacer(r.delta_por_anio)}`;
 }

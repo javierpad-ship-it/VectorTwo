@@ -27,7 +27,8 @@ import { esEscrituraResaltada, ListaLotes } from "../src/app/(app)/planificacion
 import { filasDenim, proyeccion, registro, respuestaLineas, Y } from "./proyeccion.pantalla.fixture";
 
 /**
- * 07k E2a, tarea A4 (frontend): R30 (chip «Cambió desde …», vista) y R32 (pantallas del Historial, sin modal de deshacer). También la cabecera de la viva
+ * 07k E2a, tarea A4 (frontend): R30 (chip «Cambió desde …», vista) y R32 (pantallas del Historial; el modal de deshacer de E2b se prueba en
+ * `proyeccion.deshacer-pantalla.test.ts`). También la cabecera de la viva
  * (Historial, Ver cambios, tabla única de etiquetas), el detalle de fila con su sección Historial y el lote/la escritura abiertos por la URL (decisión 439).
  * Vitest en node, sin DOM: funciones puras y `renderToStaticMarkup`. Cifras inventadas.
  */
@@ -133,12 +134,13 @@ describe("R32: panel Historial (lista)", () => {
     expect(s).toContain("2027 +350 u");
   });
 
-  it("sin botones de deshacer en E2a, aunque un evento llegara deshacible (ni en una foto)", () => {
+  it("sin `onDeshacer` (la lista de solo lectura) no hay botones de deshacer, aunque un evento llegara deshacible (ni en una foto)", () => {
     for (const ctx of [contexto, { foto: "f1", proyeccion: null }]) {
       const s = html(createElement(ListaEventos, { eventos: [evento({ deshacible: true }), evento({ id: "ev-2", tipo: "deshacer", deshacible: true, es_rehacer: true })], hoy: HOY, contexto: ctx, viva: ctx.foto === null }));
       expect(s).not.toMatch(/Deshacer<|Rehacer<|<button/);
     }
-    expect(fuente("src/app/(app)/planificacion/proyeccion/historial-panel.tsx")).not.toMatch(/\.deshacible|es_rehacer|confirm\(/);
+    // E2b: los botones salen de la regla pura `botonDeshacerEvento` (y del modal de §12.5.3); ningún confirm() nativo.
+    expect(fuente("src/app/(app)/planificacion/proyeccion/historial-panel.tsx")).not.toMatch(/confirm\(/);
   });
 
   it("«Ir a su deshacer» lleva el id del lote concreto (Proyección y Mesa); en un lote, «n filas · se ve en su lote»", () => {

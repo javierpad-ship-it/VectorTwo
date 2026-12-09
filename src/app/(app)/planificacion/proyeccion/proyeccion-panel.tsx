@@ -157,6 +157,14 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
     await Promise.all([estado.recargar(), actual.recargar(), lineas.recargar()]);
   }, [estado, actual, lineas]);
 
+  // 07k E2b: un deshacer desde el Historial cambia cifras de cualquier pestaña, que lee lo suyo por su cuenta. Se relee lo de arriba y la pestaña
+  // abierta se vuelve a montar (la `key` de su panel), así lee de nuevo; filtros, línea y fila siguen en la URL.
+  const [vueltaPestana, setVueltaPestana] = useState(0);
+  const recargarTrasDeshacer = useCallback(async () => {
+    setVueltaPestana((n) => n + 1);
+    await recargarTodo();
+  }, [recargarTodo]);
+
   /** Cambia la URL sin recargar la página (`pushState` para ir a otro lugar; `replaceState` para filtros). */
   const cambiarUrl = useCallback(
     (cambios: Record<string, string | null>, modo: "push" | "replace" = "push") => {
@@ -424,7 +432,7 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
         etiqueta="Vistas de la proyección"
       />
 
-      <TabPanel idBase="proyeccion" activa={pestanaVisible} className="space-y-6">
+      <TabPanel key={vueltaPestana} idBase="proyeccion" activa={pestanaVisible} className="space-y-6">
         {lineas.error && proyeccion && pestana !== "factores" && <AlertaError error={`No se pudo leer el índice de líneas: ${lineas.error}`} onCerrar={() => lineas.setError(null)} onRecargar={() => void lineas.recargar()} />}
         {estacionalidad.error && <Alert onCerrar={() => estacionalidad.setError(null)}>No se pudieron cargar las agrupaciones de estacionalidad: {estacionalidad.error}</Alert>}
         {marcas.error && <Alert onCerrar={() => marcas.setError(null)}>No se pudieron cargar las agrupaciones de marca: {marcas.error}</Alert>}
@@ -621,6 +629,7 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
           contexto={{ foto: enLaViva ? null : proyeccion.id, proyeccion: null }}
           hoy={hoy}
           onCerrar={() => setDialogo(null)}
+          onCambio={recargarTrasDeshacer}
         />
       )}
       {dialogoConfirmar}

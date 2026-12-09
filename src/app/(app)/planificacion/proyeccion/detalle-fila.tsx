@@ -21,13 +21,17 @@ import type { DecisionFila } from "./celda-decision";
 import { aceptarIaDe, BloquePropuestaIa, textoCifraCambio } from "./columnas-ia";
 import { AlertaError, Avisos, Cargando, NUM } from "./comunes";
 import { ColaLargaDetalle } from "./cola-larga";
+import { DeshacerModal } from "./deshacer-modal";
 import { GraficoMensualFila } from "./grafico-mensual-fila";
 import { MesesDeRegistro } from "./tabla-filas";
 import { aceptarIaFila } from "./use-ia-filas";
 import { rutaProyeccion, useAccion, useLectura } from "./use-proyeccion";
 import {
+  cambiosConDeshacer,
   celdaEnFoto,
   ETIQUETA_CLASE,
+  eventoDeCambio,
+  verboDeshacer,
   textoEstadoCambio,
   urlHistorialFila,
   nombreMes,
@@ -80,6 +84,8 @@ export function DetalleFila({
   const accion = useAccion();
   const [verStock, setVerStock] = useState(false);
   const [avisoIa, setAvisoIa] = useState<string | null>(null);
+  // 07k E2b (§12.5.4): el evento del último cambio que se está deshaciendo (o rehaciendo) en el modal de §12.5.3.
+  const [deshaciendo, setDeshaciendo] = useState<{ id: string; esRehacer: boolean } | null>(null);
   const d = fila.datos;
 
   const series = useMemo(() => (d ? seriesMensualesDeFila(d, y) : []), [d, y]);
@@ -299,7 +305,29 @@ export function DetalleFila({
                 </Alert>
               )}
               {historial.cargando && !historial.datos && !historial.error && <Cargando texto="Leyendo el historial de la fila…" />}
-              {historial.datos && <HistorialFilaVista historial={historial.datos} anioEnCurso={y} hoy={hoy} />}
+              {historial.datos && (
+                <HistorialFilaVista
+                  historial={historial.datos}
+                  anioEnCurso={y}
+                  hoy={hoy}
+                  puedeDeshacer={!bloqueada}
+                  onDeshacer={(c) => {
+                    const ev = eventoDeCambio(c);
+                    if (ev) setDeshaciendo(ev);
+                  }}
+                />
+              )}
+              {deshaciendo && (
+                <DeshacerModal
+                  eventoId={deshaciendo.id}
+                  esRehacer={deshaciendo.esRehacer}
+                  hoy={hoy}
+                  onCerrar={() => setDeshaciendo(null)}
+                  onCambio={async () => {
+                    await Promise.all([fila.recargar(), historial.recargar(), onCambio()]);
+                  }}
+                />
+              )}
             </section>
           </>
         )}
@@ -311,10 +339,40 @@ export function DetalleFila({
 /**
  * La sección «Historial» del detalle de la fila (07k E2a, §12.5.4; presentacional, la prueba R32 la pinta): los cambios de sus registros (y, en una fila
  * de tienda, los del total de su tienda, aparte), cada uno con cuándo, quién, tipo, antes → después (vigente y cómo) y nota; y «En las fotos», la tabla
- * foto × año con el vigente y cómo estaba («no estaba» si la foto no tenía la fila). En E2a no hay «Deshacer» (llega en E2b, en el último cambio).
+ * foto × año con el vigente y cómo estaba («no estaba» si la foto no tenía la fila). E2b: «Deshacer» (o «Rehacer») en el último cambio cuyo evento es
+ * deshacible, uno por evento (`cambiosConDeshacer`), solo con `onDeshacer` y `puedeDeshacer`; deshace el evento entero.
  */
-export function HistorialFilaVista({ historial, anioEnCurso, hoy }: { historial: HistorialFilaApi; anioEnCurso: number; hoy: string }) {
+export function HistorialFilaVista({
+  historial,
+  anioEnCurso,
+  hoy,
+  puedeDeshacer = false,
+  onDeshacer,
+}: {
+  historial: HistorialFilaApi;
+  anioEnCurso: number;
+  hoy: string;
+  /** E2b: la proyección es la viva y no está bloqueada (sin foto abierta ni cálculo en curso). */
+  puedeDeshacer?: boolean;
+  onDeshacer?: (c: CambioApi) => void;
+}) {
   const y = anioEnCurso;
+  const conBoton = cambiosConDeshacer(historial, puedeDeshacer && onDeshacer !== undefined);
+  const columnaDeshacer: Columna<CambioApi>[] =
+    conBoton.size > 0 && onDeshacer
+      ? [
+          {
+            clave: "deshacer",
+            titulo: "Acción",
+            render: (c) =>
+              conBoton.has(c.id) && c.evento ? (
+                <Button variante="secundario" tamano="sm" onClick={() => onDeshacer(c)}>
+                  {verboDeshacer(c.evento.es_rehacer)}
+                </Button>
+              ) : null,
+          },
+        ]
+      : [];
   const columnasCambio: Columna<CambioApi>[] = [
     { clave: "cuando", titulo: "Cuándo", render: (c) => <span className="whitespace-nowrap">{momentoCorto(c.created_at, hoy)}</span> },
     { clave: "quien", titulo: "Quién", render: (c) => c.evento?.usuario_nombre || c.despues.decidido_por_nombre || <span className="text-tinta-suave">—</span> },
@@ -330,6 +388,7 @@ export function HistorialFilaVista({ historial, anioEnCurso, hoy }: { historial:
       ),
     },
     { clave: "nota", titulo: "Nota", render: (c) => (c.despues.nota ? <span className="block max-w-56 break-words text-xs">{c.despues.nota}</span> : <span className="text-tinta-suave">—</span>) },
+    ...columnaDeshacer,
   ];
   const columnasFoto: Columna<FilaEnFotoApi>[] = [
     {
