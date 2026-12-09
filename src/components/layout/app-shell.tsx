@@ -1,16 +1,46 @@
 "use client";
 
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import type { PerfilCliente } from "@/lib/auth/roles";
 import { anchoDeRuta, puedeVerRuta } from "@/lib/nav";
+import { BotonMenu } from "./boton-menu";
 import { Sidebar } from "./sidebar";
+
+/** Desde este ancho el menú es la columna fija del escritorio (`lg:`): si la ventana llega a él con el menú del celular abierto, se cierra. */
+const CONSULTA_ESCRITORIO = "(min-width: 1024px)";
 
 export function AppShell({ perfil, children }: { perfil: PerfilCliente; children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [menuAbierto, setMenuAbierto] = useState(false);
+  // UX 5 (§3.7; decisión 447): al cerrar con Esc o con el fondo, el foco vuelve al ☰; al cerrar por un enlace, lo lleva la navegación.
+  const botonMenu = useRef<HTMLButtonElement>(null);
+  const devolverFoco = useRef(false);
+  const cerrarMenu = useCallback((devolver: boolean) => {
+    devolverFoco.current = devolver;
+    setMenuAbierto(false);
+  }, []);
+
+  // El foco vuelve en un efecto, tras el render con el menú cerrado: hasta entonces la columna del ☰ está `inert` y no lo recibe.
+  useEffect(() => {
+    if (menuAbierto || !devolverFoco.current) return;
+    devolverFoco.current = false;
+    botonMenu.current?.focus();
+  }, [menuAbierto]);
+
+  // Si la ventana se ensancha a 1024 px con el menú abierto, se cierra: si no, el contenido quedaría `inert` en el escritorio.
+  // El ☰ no se ve desde ese ancho, así que no se le devuelve el foco.
+  useEffect(() => {
+    if (!menuAbierto) return;
+    const consulta = window.matchMedia(CONSULTA_ESCRITORIO);
+    const alCambiar = (e: MediaQueryListEvent) => {
+      if (e.matches) cerrarMenu(false);
+    };
+    consulta.addEventListener("change", alCambiar);
+    return () => consulta.removeEventListener("change", alCambiar);
+  }, [menuAbierto, cerrarMenu]);
 
   // Guard de navegación: si el rol no puede ver la ruta, vuelve al inicio.
   // Es comodidad de UI; la seguridad real está en los guards de /api.
@@ -24,18 +54,13 @@ export function AppShell({ perfil, children }: { perfil: PerfilCliente; children
   return (
     <div className="flex min-h-full flex-1">
       <Suspense fallback={null}>
-        <Sidebar perfil={perfil} abierto={menuAbierto} onCerrar={() => setMenuAbierto(false)} />
+        <Sidebar perfil={perfil} abierto={menuAbierto} onCerrar={cerrarMenu} />
       </Suspense>
-      <div className="flex min-w-0 flex-1 flex-col">
+      {/* Con el menú abierto, la columna de contenido (cabecera y página) queda inerte: el tabulador no se escapa detrás del menú y el lector
+          no lee lo tapado. El fondo «Cerrar menú» y el <aside> son hermanos de esta columna, así que siguen activos. */}
+      <div className="flex min-w-0 flex-1 flex-col" inert={menuAbierto}>
         <header className="flex h-14 items-center gap-3 border-b border-borde bg-superficie px-4 lg:hidden">
-          <button
-            type="button"
-            onClick={() => setMenuAbierto(true)}
-            aria-label="Abrir menú"
-            className="rounded-md border border-borde px-2 py-1 text-sm"
-          >
-            ☰
-          </button>
+          <BotonMenu ref={botonMenu} abierto={menuAbierto} onAbrir={() => setMenuAbierto(true)} />
           <Image src="/marca/logo-horizontal.png" alt="Vector Two" width={1200} height={340} className="h-7 w-auto" />
         </header>
         <main className="min-w-0 flex-1 px-4 py-6 lg:px-8">

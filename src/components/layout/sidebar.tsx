@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -8,6 +8,7 @@ import { ETIQUETA_ROL, type PerfilCliente } from "@/lib/auth/roles";
 import { hrefConFiltros } from "@/components/compras/filtros-compartidos";
 import { esActivo, hrefDe, menuDe, type BloqueMenu, type BloquePlegable, type GrupoMenu } from "@/lib/nav";
 import { APP_VERSION } from "@/lib/version";
+import { ID_MENU_PRINCIPAL } from "./boton-menu";
 import { BotonSalir } from "./boton-salir";
 import { useMenuPlegado } from "./menu-plegado";
 
@@ -18,7 +19,11 @@ export function Sidebar({
 }: {
   perfil: PerfilCliente;
   abierto: boolean;
-  onCerrar: () => void;
+  /**
+   * Cierra el menú del celular (UX 5, §3.7; decisión 447). `devolverFoco`: `true` con Esc o el fondo (el foco vuelve al ☰), `false` al tocar un
+   * enlace (lo lleva la navegación). Siempre desde una función explícita, nunca como manejador directo: el evento llegaría como `devolverFoco`.
+   */
+  onCerrar: (devolverFoco: boolean) => void;
 }) {
   const pathname = usePathname();
   const params = useSearchParams();
@@ -31,11 +36,17 @@ export function Sidebar({
   // UX 3 T9 (§3.2.2 punto 4): estando en Huecos, Flujo o Registro, las entradas de las otras dos llevan los filtros compartidos ya validados.
   const leerParametro = (clave: string) => params.get(clave);
 
-  // Con el menú abierto en el celular, Esc lo cierra (como el fondo oscuro).
+  // UX 5 (§3.7): al abrir el menú en el celular, el foco pasa a su primer enlace («Vector Two, inicio»).
+  const enlaceInicio = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (abierto) enlaceInicio.current?.focus();
+  }, [abierto]);
+
+  // Con el menú abierto en el celular, Esc lo cierra (como el fondo oscuro) y el foco vuelve al ☰.
   useEffect(() => {
     if (!abierto) return;
     const alPulsar = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCerrar();
+      if (e.key === "Escape") onCerrar(true);
     };
     document.addEventListener("keydown", alPulsar);
     return () => document.removeEventListener("keydown", alPulsar);
@@ -47,19 +58,22 @@ export function Sidebar({
         <button
           type="button"
           aria-label="Cerrar menú"
-          onClick={onCerrar}
+          onClick={() => onCerrar(true)}
           className="fixed inset-0 z-30 bg-black/30 lg:hidden"
         />
       )}
       <aside
+        id={ID_MENU_PRINCIPAL}
         // Cerrado en el celular, además de salir de la vista queda `invisible`: el teclado y el lector de pantalla no entran en un menú que no se ve.
-        // `visibility` se anima con el desplazamiento, así que el menú desaparece al terminar de salir. En escritorio (`lg:`) siempre está visible.
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-borde bg-superficie transition-[translate,visibility] lg:visible lg:static lg:translate-x-0 ${
+        // `visibility` se anima con el desplazamiento solo al cerrar, así que el menú desaparece al terminar de salir. Al abrir pasa a visible
+        // en el acto (UX 5): con la transición, el primer enlace seguiría oculto en el instante en que se le da el foco y no lo recibiría.
+        // En escritorio (`lg:`) siempre está visible.
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-borde bg-superficie lg:visible lg:static lg:translate-x-0 ${
           abierto ? "visible translate-x-0" : "invisible -translate-x-full"
-        }`}
+        } ${abierto ? "transition-[translate]" : "transition-[translate,visibility]"}`}
       >
         <div className="flex h-14 items-center border-b border-borde px-4">
-          <Link href="/" className="flex items-center" aria-label="Vector Two, inicio">
+          <Link ref={enlaceInicio} href="/" onClick={() => onCerrar(false)} className="flex items-center" aria-label="Vector Two, inicio">
             <Image
               src="/marca/logo-horizontal.png"
               alt="Vector Two"
@@ -155,7 +169,7 @@ function GrupoDelMenu({
   enDetalleGm: boolean;
   /** Lee la URL actual; solo lo usa `hrefConFiltros`, que valida cada valor antes de copiarlo (M-12). */
   leerParametro: (clave: string) => string | null;
-  onCerrar: () => void;
+  onCerrar: (devolverFoco: boolean) => void;
 }) {
   const idSubtitulo = grupo.subtitulo ? `menu-grupo-${bloque}-${slug(grupo.subtitulo)}` : undefined;
   return (
@@ -186,7 +200,7 @@ function GrupoDelMenu({
             <li key={hrefDe(l)}>
               <Link
                 href={hrefConFiltros(l, pathname, leerParametro)}
-                onClick={onCerrar}
+                onClick={() => onCerrar(false)}
                 title={l.ayuda}
                 aria-current={activo ? "page" : undefined}
                 className={`flex items-center rounded-md px-2 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-marca tactil:min-h-11 ${
