@@ -9,11 +9,13 @@ import type { FotoApi, ListaFotosApi, ProyeccionVivaApi, TipoFotoApi } from "@/l
 import { conSigno, deltaFrenteALaViva, etiquetaTipoFoto, mesCorto, NOTA_CERRADA_ANTERIOR, quienTomoFoto, totalesPorAnio } from "@/lib/proyeccion/viva-vista";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Chips, type ChipItem } from "@/components/ui/chips";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useLectura } from "../use-proyeccion";
 import { formatearMomento } from "../vista";
+import { urlCompararConViva, urlCompararDosFotos } from "./comparar/comparar-vista";
 
 type Filtro = "todas" | TipoFotoApi;
 
@@ -38,8 +40,9 @@ const urlFotos = (f: Filtro, cursor?: string) => {
 /**
  * Pantalla /planificacion/proyeccion/fotos (07k §4.2). Las fotos de la proyección viva, de la más nueva a la más vieja: nombre, tipo (los cuatro que
  * se ven), mes de referencia, datos hasta, quién la tomó («Automática» en las mensuales), totales por año y Δ frente a la viva. «Abrir» la lleva
- * a Proyección en solo lectura. Al pie, plegado, el «Archivo anterior» (archivadas y cerradas de antes de 07k). Comparar es de E2. Una foto no se
- * edita, no se renombra ni se elimina (fuera de alcance).
+ * a Proyección en solo lectura. Al pie, plegado, el «Archivo anterior» (archivadas y cerradas de antes de 07k). E2a (§12.5.5): por foto y en el
+ * archivo, «Comparar con la viva» (si tienen un año en común); una casilla por foto y «Comparar dos fotos» (activo con exactamente dos marcadas;
+ * A = la más vieja). Una foto no se edita, no se renombra ni se elimina (fuera de alcance).
  */
 export function FotosPanel() {
   const [filtro, setFiltro] = useState<Filtro>("todas");
@@ -56,6 +59,10 @@ export function FotosPanel() {
   const siguiente = masDeEste ? masDeEste.siguiente : (lista.datos?.siguiente ?? null);
   const totalesViva = useMemo(() => (viva.datos ? totalesPorAnio(viva.datos.resumen) : null), [viva.datos]);
   const sinViva = viva.codigo === "sin_viva";
+  // Las fotos marcadas para «Comparar dos fotos» (se conservan al cambiar el filtro: se puede marcar una mensual y una guardada a mano).
+  const [marcadas, setMarcadas] = useState<FotoApi[]>([]);
+  const urlDosFotos = urlCompararDosFotos(marcadas);
+  const alternar = (f: FotoApi, v: boolean) => setMarcadas((m) => (v ? [...m.filter((x) => x.id !== f.id), f] : m.filter((x) => x.id !== f.id)));
 
   async function verMas() {
     if (!siguiente) return;
@@ -77,10 +84,15 @@ export function FotosPanel() {
       titulo: "Nombre",
       fija: true,
       render: (f) => (
-        <div className="min-w-44">
-          <p className="font-medium text-tinta">{f.nombre}</p>
-          {f.motivo_db === "cerrada_anterior" && <p className="text-xs text-tinta-suave">{NOTA_CERRADA_ANTERIOR}</p>}
-          {f.nota && <p className="text-xs text-tinta-suave">{f.nota}</p>}
+        <div className="flex min-w-44 items-start gap-2">
+          <span className="pt-0.5">
+            <Checkbox checked={marcadas.some((m) => m.id === f.id)} onChange={(v) => alternar(f, v)} label={`Marcar ${f.nombre} para comparar`} />
+          </span>
+          <div>
+            <p className="font-medium text-tinta">{f.nombre}</p>
+            {f.motivo_db === "cerrada_anterior" && <p className="text-xs text-tinta-suave">{NOTA_CERRADA_ANTERIOR}</p>}
+            {f.nota && <p className="text-xs text-tinta-suave">{f.nota}</p>}
+          </div>
         </div>
       ),
     },
@@ -123,11 +135,21 @@ export function FotosPanel() {
     {
       clave: "abrir",
       titulo: "Acciones",
-      render: (f) => (
-        <Link href={`/planificacion/proyeccion?foto=${encodeURIComponent(f.id)}`} className={CLASE_ENLACE} aria-label={`Abrir ${f.nombre} en solo lectura`}>
-          Abrir
-        </Link>
-      ),
+      render: (f) => {
+        const comparar = urlCompararConViva(f, viva.datos);
+        return (
+          <div className="flex flex-wrap gap-2">
+            <Link href={`/planificacion/proyeccion?foto=${encodeURIComponent(f.id)}`} className={CLASE_ENLACE} aria-label={`Abrir ${f.nombre} en solo lectura`}>
+              Abrir
+            </Link>
+            {comparar && (
+              <Link href={comparar} className={`${CLASE_ENLACE} whitespace-nowrap`}>
+                Comparar con la viva<span className="sr-only">: {f.nombre}</span>
+              </Link>
+            )}
+          </div>
+        );
+      },
     },
   ];
 
@@ -140,11 +162,21 @@ export function FotosPanel() {
     {
       clave: "abrir",
       titulo: "Acciones",
-      render: (p) => (
-        <Link href={`/planificacion/proyeccion?proyeccion=${encodeURIComponent(p.id)}`} className={CLASE_ENLACE} aria-label={`Abrir ${p.nombre} en solo lectura`}>
-          Abrir
-        </Link>
-      ),
+      render: (p) => {
+        const comparar = urlCompararConViva(p, viva.datos);
+        return (
+          <div className="flex flex-wrap gap-2">
+            <Link href={`/planificacion/proyeccion?proyeccion=${encodeURIComponent(p.id)}`} className={CLASE_ENLACE} aria-label={`Abrir ${p.nombre} en solo lectura`}>
+              Abrir
+            </Link>
+            {comparar && (
+              <Link href={comparar} className={`${CLASE_ENLACE} whitespace-nowrap`}>
+                Comparar con la viva<span className="sr-only">: {p.nombre}</span>
+              </Link>
+            )}
+          </div>
+        );
+      },
     },
   ];
 
@@ -177,7 +209,10 @@ export function FotosPanel() {
         </Alert>
       )}
 
-      <Chips items={FILTROS} activo={filtro} onCambiar={setFiltro} etiqueta="Filtrar por tipo de foto" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Chips items={FILTROS} activo={filtro} onCambiar={setFiltro} etiqueta="Filtrar por tipo de foto" />
+        <BarraDosFotos marcadas={marcadas} url={urlDosFotos} onLimpiar={() => setMarcadas([])} />
+      </div>
 
       {lista.cargando && !lista.datos && <p className="py-8 text-center text-sm text-tinta-suave">Cargando las fotos…</p>}
       {lista.datos && fotos.length === 0 && (
@@ -208,6 +243,33 @@ export function FotosPanel() {
             <DataTable columnas={columnasArchivo} filas={archivadas} claveFila={(p) => p.id} etiqueta="Archivo anterior" />
           </div>
         </details>
+      )}
+    </div>
+  );
+}
+
+/** «Comparar dos fotos» (§12.5.5): activo con exactamente dos marcadas (A = la más vieja); dice cuántas hay marcadas y deja desmarcarlas. */
+export function BarraDosFotos({ marcadas, url, onLimpiar }: { marcadas: readonly Pick<FotoApi, "id">[]; url: string | null; onLimpiar: () => void }) {
+  const n = marcadas.length;
+  const texto = n === 0 ? "Marca dos fotos para compararlas." : n === 1 ? "1 foto marcada: marca otra." : n === 2 ? "2 fotos marcadas." : `${n} fotos marcadas: deja solo dos.`;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-xs text-tinta-suave" role="status">
+        {texto}
+      </span>
+      {n > 0 && (
+        <Button variante="fantasma" tamano="sm" onClick={onLimpiar}>
+          Desmarcar
+        </Button>
+      )}
+      {url ? (
+        <Link href={url} className={CLASE_ENLACE}>
+          Comparar dos fotos
+        </Link>
+      ) : (
+        <Button variante="secundario" tamano="sm" disabled>
+          Comparar dos fotos
+        </Button>
       )}
     </div>
   );

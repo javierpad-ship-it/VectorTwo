@@ -1,5 +1,6 @@
 "use client";
 
+import { Ayuda } from "@/components/ui/ayuda";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Columna } from "@/components/ui/data-table";
@@ -65,12 +66,38 @@ export function CeldaPlanAnual({ planAnual, anualVigente, descuadre }: { planAnu
   );
 }
 
+/**
+ * 07k E2a (§12.5.7, decisión 434): ¿va la columna «Plan vivo»? No cuando la referencia ES la viva (no hay diferencia que mostrar) ni cuando el
+ * servidor no la calculó para ningún nodo (viva de otro año que la referencia, o sin viva: `plan_vivo = null`).
+ */
+export function conPlanVivo(s: Pick<SeguimientoApi, "referencia" | "nodos">): boolean {
+  if (s.referencia.es_viva === true) return false;
+  return s.nodos.some((n) => n.plan_vivo !== null && n.plan_vivo !== undefined);
+}
+
+/** «+120 desde la referencia» (o «sin cambio desde la referencia»). */
+export function textoDeltaVivo(delta: number): string {
+  return Math.round(delta) === 0 ? "sin cambio desde la referencia" : `${unidadesConSigno(delta)} desde la referencia`;
+}
+
+/** La celda «Plan vivo»: la cifra y debajo el Δ frente al plan anual de la referencia; «—» si el nodo no la tiene. */
+export function CeldaPlanVivo({ planVivo, deltaVivo }: { planVivo: number | null; deltaVivo: number | null }) {
+  if (planVivo === null) return <span className="text-tinta-suave">—</span>;
+  return (
+    <span className="inline-flex flex-col items-end">
+      <span>{unidades(planVivo)}</span>
+      {deltaVivo !== null && <span className="text-[11px] text-tinta-suave">{textoDeltaVivo(deltaVivo)}</span>}
+    </span>
+  );
+}
+
 const SANGRIA = ["pl-0", "pl-4", "pl-8", "pl-12"] as const;
 
 /**
  * La tabla principal (§4.1): semáforo, nodo, diagnóstico, plan, real, Δ u partido en «por el plan» y «por la venta», Δ % frente al plan, (en «Red») el
  * Δ % de las mismas y de cada tienda con filas propias, ritmo y Δ % frente al ritmo, vs año anterior comparable, plan anual, cierre estimado, revisión
- * y «Revisar». Todas las columnas se ordenan. En «Grupos» los GM se despliegan para ver sus líneas; el nombre de una línea abre su detalle.
+ * y «Revisar». 07k E2a: «Plan vivo» a la derecha de «Plan anual» cuando la referencia no es la viva (`conPlanVivo`). Todas las columnas se ordenan
+ * salvo «Plan vivo» (su rótulo es una `Ayuda`). En «Grupos» los GM se despliegan para ver sus líneas; el nombre de una línea abre su detalle.
  */
 export function TablaNodos({
   filas,
@@ -174,6 +201,23 @@ export function TablaNodos({
       className: NUM,
       render: (f) => <CeldaPlanAnual planAnual={f.nodo.plan_anual} anualVigente={f.nodo.anual_vigente} descuadre={f.nodo.descuadre_u} />,
     },
+    ...(conPlanVivo(seguimiento)
+      ? [
+          {
+            clave: "plan_vivo",
+            titulo: "Plan vivo",
+            // Con `Ayuda` en el rótulo (UX 5 §8.1: definiciones con clic o toque, sin `title`); por eso no se ordena: el botón de ordenar y el de la
+            // ayuda no caben uno dentro del otro.
+            encabezado: (
+              <Ayuda titulo="Plan vivo" disparador={<span>Plan vivo</span>}>
+                Lo que dice hoy la proyección viva para el año, con la misma regla de tiendas que el plan. Debajo, cuánto cambió frente al plan anual de la referencia.
+              </Ayuda>
+            ),
+            className: NUM,
+            render: (f: FilaNodo) => <CeldaPlanVivo planVivo={f.nodo.plan_vivo ?? null} deltaVivo={f.nodo.delta_vivo_u ?? null} />,
+          },
+        ]
+      : []),
     { clave: "cierre_estimado", titulo: "Cierre estimado", ordenable: true, className: NUM, render: (f) => unidades(f.nodo.cierre_estimado) },
     { clave: "cierre_vs_plan_pct", titulo: "vs plan anual", ordenable: true, className: NUM, render: (f) => porcentaje(f.nodo.cierre_vs_plan_pct) },
     ...(conRevision

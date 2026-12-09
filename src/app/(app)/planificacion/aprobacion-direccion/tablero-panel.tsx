@@ -7,10 +7,11 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import type { AprobacionApi } from "@/lib/direccion/tipos-api";
+import type { AprobacionApi, TableroApi } from "@/lib/direccion/tipos-api";
 import { mensajeError } from "@/lib/formato";
 import { ETIQUETA_RESULTADO } from "@/components/direccion/formato";
 import { descargarLibro } from "../proyeccion/descarga-libro";
+import { urlCambiosDesdeAprobado } from "../proyeccion/fotos/comparar/comparar-vista";
 import { AlertasTablero } from "./alertas-tablero";
 import { Apoyo } from "./apoyo";
 import { AvisosCabecera, BarraDecidirMovil, BarraDecision, muestraDecidir } from "./barra-decision";
@@ -227,6 +228,7 @@ export function TableroPanel({ esAdmin }: { esAdmin: boolean }) {
             <Puente tablero={t} />
             <AlertasTablero alertas={t.alertas} bloqueos={vBloqueos} onReintentarBloqueos={() => void bloqueos.recargar()} />
             <FrenteAprobada tablero={t} />
+            <EnlaceCambiosDesdeAprobado tablero={t} />
           </section>
 
           <section className="space-y-4" aria-label="Explorar" aria-busy={cargandoTablero}>
@@ -269,5 +271,22 @@ export function TableroPanel({ esAdmin }: { esAdmin: boolean }) {
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * 07k E2a (§12.5.8, P13): si la comparada es la foto de la última aprobación, «Ver qué cambió desde lo aprobado» abre Comparar con A = esa foto y B =
+ * la viva. Solo el enlace: ninguna regla de M14 cambia.
+ */
+export function EnlaceCambiosDesdeAprobado({ tablero }: { tablero: Pick<TableroApi, "comparada"> }) {
+  const url = urlCambiosDesdeAprobado(tablero.comparada);
+  if (!url) return null;
+  return (
+    <p className="text-sm">
+      <Link href={url} className="font-medium text-marca-oscura underline underline-offset-2 hover:text-marca focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:inline-flex tactil:min-h-11 tactil:items-center">
+        Ver qué cambió desde lo aprobado
+      </Link>
+      <span className="text-tinta-suave"> · línea por línea, la foto de la última aprobación frente a la proyección viva</span>
+    </p>
   );
 }
