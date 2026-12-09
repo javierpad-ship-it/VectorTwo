@@ -430,13 +430,18 @@ export type DecisionRestaurada = {
  * reaparece `propuesta_cambio` si la propuesta se movió). Es `armarRegistro` con `previa = anterior`: el reparto sale con la curva vigente (la foto no guarda
  * meses) y el `crecimiento_pct` del registro no cambia. En `Y` rehace la propuesta de `Y+1` de la fila (B2), como cualquier decisión. Con `anterior.decidido`
  * nulo equivale a limpiar la decisión. Puro.
+ *
+ * 07k E2b (I2, §12.4.4): `crecimiento_pct` opcional. `undefined` conserva el del registro (lo de siempre: cola larga y mesa); con un valor lo repone
+ * (también `null`, «sin crecimiento propio», que a diferencia de `aplicarDecision` sí queda nulo) y, en `Y+1`, rehace la propuesta de la fila con él, como
+ * hace `aplicarDecision` cuando cambia el crecimiento (la decisión restaurada se conserva).
  */
 export function restaurarDecision(
   fila: FilaModelo,
   tiendasDeLaFila: readonly FilaModelo[],
   anio: number,
   anterior: DecisionRestaurada,
-  ctx: ContextoModelo
+  ctx: ContextoModelo,
+  crecimiento_pct?: number | null
 ): FilaModelo {
   const registro = registroDe(fila, anio);
   if (!registro || fila.tienda_id !== null) return fila;
@@ -446,16 +451,50 @@ export function restaurarDecision(
     origen: decidido === null ? null : (anterior.origen ?? "manual"),
     nota: decidido === null ? null : anterior.nota,
     propuesta_al_decidir: decidido === null ? null : anterior.propuesta_al_decidir,
-    crecimiento_pct: registro.crecimiento_pct,
+    crecimiento_pct: crecimiento_pct === undefined ? registro.crecimiento_pct : crecimiento_pct,
     decidido_por_nombre: decidido === null ? null : anterior.decidido_por_nombre,
     decidido_at: decidido === null ? null : anterior.decidido_at,
     meses: null,
     curva_origen_usada: fila.curva_origen,
   };
   const sinAvisosDeDecision = registro.avisos.filter((a) => a !== "curva_cambio" && a !== "propuesta_cambio");
-  const nuevo = armarRegistro({ ...registro, avisos: sinAvisosDeDecision }, previa, contextoDeReparto(fila, anio, ctx));
+  const armado = armarRegistro({ ...registro, avisos: sinAvisosDeDecision }, previa, contextoDeReparto(fila, anio, ctx));
+  // `armarRegistro` toma `previa.crecimiento_pct ?? base.crecimiento_pct`: un `null` explícito («sin crecimiento propio») no llegaría.
+  const nuevo = crecimiento_pct === undefined ? armado : { ...armado, crecimiento_pct };
   const resultado = sustituirRegistro(fila, nuevo);
-  return anio === ctx.anio ? recalcularBaseSiguiente(resultado, tiendasDeLaFila, ctx) : resultado;
+  if (anio === ctx.anio) return recalcularBaseSiguiente(resultado, tiendasDeLaFila, ctx);
+  // Cambió el crecimiento de la fila: la propuesta de Y+1 se rehace con él (igual que `aplicarDecision`).
+  if (anio === ctx.anio + 1 && crecimiento_pct !== undefined) return recalcularBaseSiguiente(resultado, tiendasDeLaFila, ctx);
+  return resultado;
+}
+
+/**
+ * Una fila de tienda vuelve a la decisión de `anterior` tal cual (como `restaurarDecision`, que solo trata filas base). Mudada de
+ * `src/lib/mesa/servicio-escribir.ts` (07j, `revertir_mesa`) en 07k E2b (I2) sin cambiar su comportamiento: la usan la mesa y el deshacer.
+ * `crecimiento_pct` opcional: `undefined` conserva el del registro; con un valor lo repone (en una fila de tienda no hay propuesta de `Y+1` que rehacer,
+ * igual que en `aplicarDecision`). Puro.
+ */
+export function restaurarDecisionTienda(fila: FilaModelo, anio: number, anterior: DecisionRestaurada, ctx: ContextoModelo, crecimiento_pct?: number | null): FilaModelo {
+  const registro = registroDe(fila, anio);
+  if (!registro) return fila;
+  const decidido = anterior.decidido === null ? null : Math.max(0, Math.round(anterior.decidido));
+  const previa: DecisionPrevia = {
+    decidido,
+    origen: decidido === null ? null : (anterior.origen ?? "manual"),
+    nota: decidido === null ? null : anterior.nota,
+    propuesta_al_decidir: decidido === null ? null : anterior.propuesta_al_decidir,
+    crecimiento_pct: crecimiento_pct === undefined ? registro.crecimiento_pct : crecimiento_pct,
+    decidido_por_nombre: decidido === null ? null : anterior.decidido_por_nombre,
+    decidido_at: decidido === null ? null : anterior.decidido_at,
+    meses: null,
+    curva_origen_usada: fila.curva_origen,
+  };
+  const sinAvisos = registro.avisos.filter((a) => a !== "curva_cambio" && a !== "propuesta_cambio");
+  const armado = armarRegistro({ ...registro, avisos: sinAvisos }, previa, contextoDeReparto(fila, anio, ctx));
+  // Un `null` explícito se repone tal cual (ver `restaurarDecision`); sin parámetro, lo de siempre.
+  const nuevo = crecimiento_pct === undefined ? armado : { ...armado, crecimiento_pct };
+  // Como en la mesa: el registro se sustituye en su sitio (sin reordenar), no con `sustituirRegistro`.
+  return { ...fila, registros: fila.registros.map((x) => (x.anio === nuevo.anio ? nuevo : x)) };
 }
 
 /**
