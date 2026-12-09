@@ -97,6 +97,15 @@ describe("R-12 · estática por panel", () => {
     expect(t).toContain("if (entra && ubicaciones) void ubicaciones.recargar();");
   });
 
+  it("Venta y stock relee los mapeos al entrar en la pestaña, también por la URL (Atrás/Adelante; QA H5), una sola vez por entrada", () => {
+    const t = fuente("src/app/(app)/planificacion/venta-stock/venta-stock-panel.tsx");
+    expect(t).toMatch(/const entra = pestana === "mapeos" && pestanaAnterior\.current !== "mapeos";/);
+    expect(t).toContain("if (entra) void recargarMapeos();");
+    // El clic ya no relee por su cuenta (si no, serían dos lecturas): lo hace el efecto.
+    expect(t).toContain("const elegirPestana = useCallback((p: Pestana) => cambiarPestana(p), [cambiarPestana]);");
+    expect(t.match(/recargarMapeos\(\)/g)).toHaveLength(1);
+  });
+
   it("Venta y stock: Cargar sigue montada con `hidden` (cambiar de pestaña no pierde el archivo)", () => {
     expect(fuente("src/app/(app)/planificacion/venta-stock/venta-stock-panel.tsx")).toContain('<div hidden={pestana !== "cargar"}>');
   });

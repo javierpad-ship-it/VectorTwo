@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { usePestanaUrl } from "@/lib/url/use-parametros-url";
 import { formatearNumero } from "@/lib/formato";
 import { Alert } from "@/components/ui/alert";
@@ -31,14 +31,18 @@ export function VentaStockPanel() {
   const mapeos = useMapeos();
   const recargarMapeos = mapeos.recargar;
 
-  /** Al entrar a Mapeos se vuelve a leer la lista (pudo cambiar desde el reporte previo). */
-  const elegirPestana = useCallback(
-    (p: Pestana) => {
-      cambiarPestana(p);
-      if (p === "mapeos") void recargarMapeos();
-    },
-    [cambiarPestana, recargarMapeos]
-  );
+  const elegirPestana = useCallback((p: Pestana) => cambiarPestana(p), [cambiarPestana]);
+  /**
+   * Al entrar a Mapeos se vuelve a leer la lista (pudo cambiar desde el reporte previo): con un clic en la pestaña, con «Ir a mapeos» y,
+   * desde QA de UX 6 (H5), también al llegar por la URL con Atrás o Adelante. Al abrir la pantalla ya en esa pestaña, basta la lectura
+   * del montaje. Mismo patrón que «Ignoradas» de Tiendas.
+   */
+  const pestanaAnterior = useRef(pestana);
+  useEffect(() => {
+    const entra = pestana === "mapeos" && pestanaAnterior.current !== "mapeos";
+    pestanaAnterior.current = pestana;
+    if (entra) void recargarMapeos();
+  }, [pestana, recargarMapeos]);
   const irAMapeos = useCallback(() => elegirPestana("mapeos"), [elegirPestana]);
   const meta = cargas.datos?.meta;
 
