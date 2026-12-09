@@ -44,7 +44,7 @@ vi.mock("@/lib/catalogos/instancia", () => ({ vaciarCatalogos: () => registro.ll
 
 import { perfilActual } from "@/lib/auth/guard";
 import { AppShell } from "@/components/layout/app-shell";
-import { codigoDeError, crearReintento, DETALLE_ERROR, PantallaError, TITULO_ERROR } from "@/components/layout/pantalla-error";
+import { codigoDeError, crearReintento, DETALLE_ERROR, DETALLE_ERROR_SIN_CODIGO, PantallaError, TITULO_ERROR } from "@/components/layout/pantalla-error";
 import ErrorApp from "@/app/(app)/error";
 import ErrorRaiz from "@/app/error";
 import GlobalError from "@/app/global-error";
@@ -163,6 +163,9 @@ describe("R-4 · `error.tsx` y `global-error.tsx`", () => {
         expect(h).not.toContain("Código:");
         expect(h).not.toContain("secreto-123");
         expect(h).not.toContain("no-es-error");
+        // QA H4: sin código, el texto no lo menciona.
+        expect(h).toContain(DETALLE_ERROR_SIN_CODIGO);
+        expect(h).not.toContain("código");
       }
     });
   }
@@ -175,6 +178,12 @@ describe("R-4 · `error.tsx` y `global-error.tsx`", () => {
     const codigo = sinComentarios(leer("src/app/global-error.tsx"));
     expect(codigo).toContain('import "./globals.css";');
     expect(codigo).not.toMatch(/export const metadata/);
+  });
+
+  it("seguridad M4: `console.error` del error solo fuera de producción", () => {
+    const codigo = sinComentarios(leer("src/components/layout/pantalla-error.tsx"));
+    expect(codigo).toContain('if (process.env.NODE_ENV !== "production") console.error(error);');
+    expect(codigo.match(/console\.error\(/g)).toHaveLength(1);
   });
 
   it("estática: ninguno usa `dangerouslySetInnerHTML` ni lee `.message`", () => {
@@ -206,9 +215,9 @@ describe("R-4 · `error.tsx` y `global-error.tsx`", () => {
     expect(leer("src/components/layout/pantalla-error.tsx")).not.toContain("TODO");
   });
 
-  it("el foco va al título al montar y el error se registra en la consola (no en pantalla)", () => {
+  it("el foco va al título al montar y el error se registra en la consola fuera de producción (no en pantalla)", () => {
     const codigo = sinComentarios(leer("src/components/layout/pantalla-error.tsx"));
-    expect(codigo).toMatch(/useEffect\(\(\) => \{\s*console\.error\(error\);\s*\}, \[error\]\);/);
+    expect(codigo).toMatch(/useEffect\(\(\) => \{\s*if \(process\.env\.NODE_ENV !== "production"\) console\.error\(error\);\s*\}, \[error\]\);/);
     expect(codigo).toMatch(/useEffect\(\(\) => \{\s*titulo\.current\?\.focus\(\);\s*\}, \[\]\);/);
   });
 

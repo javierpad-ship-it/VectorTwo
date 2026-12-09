@@ -17,6 +17,8 @@ import { vaciarCatalogos } from "@/lib/catalogos/instancia";
 
 export const TITULO_ERROR = "Algo falló al mostrar esta pantalla";
 export const DETALLE_ERROR = "Puedes reintentar. Si vuelve a pasar, avisa al administrador con el código de abajo.";
+/** Sin `digest` no hay código que mostrar: el texto no lo menciona. */
+export const DETALLE_ERROR_SIN_CODIGO = "Puedes reintentar. Si vuelve a pasar, avisa al administrador.";
 
 /**
  * Antes de reintentar se vacían los catálogos guardados en la memoria de la pestaña (E2, §3.3.1): uno con una forma inesperada podría ser
@@ -55,8 +57,10 @@ export function PantallaError({
   centrada?: boolean;
 }) {
   const titulo = useRef<HTMLHeadingElement>(null);
+  // Solo fuera de producción: en producción el error ya queda en los registros del servidor (por el `digest`) y la consola del navegador
+  // no debe exponer el mensaje ni la pila.
   useEffect(() => {
-    console.error(error);
+    if (process.env.NODE_ENV !== "production") console.error(error);
   }, [error]);
   useEffect(() => {
     titulo.current?.focus();
@@ -67,7 +71,7 @@ export function PantallaError({
       <h1 ref={titulo} tabIndex={-1} className="text-lg font-semibold text-tinta focus:outline-none">
         {TITULO_ERROR}
       </h1>
-      <p className="mt-2 text-sm text-tinta-suave">{DETALLE_ERROR}</p>
+      <p className="mt-2 text-sm text-tinta-suave">{codigo !== null ? DETALLE_ERROR : DETALLE_ERROR_SIN_CODIGO}</p>
       {codigo !== null && <p className="mt-3 font-mono text-xs text-tinta-suave">Código: {codigo}</p>}
       <div className="mt-5 flex flex-wrap justify-center gap-2">
         <Button onClick={crearReintento(retry)}>Reintentar</Button>
