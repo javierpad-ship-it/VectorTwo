@@ -119,8 +119,11 @@ describe.skipIf(!HAY_BASE)("07k E2b: deshacer_evento_proyeccion con dos conexion
     return clave;
   };
 
-  /** Tienda con T-1 fijada (300), T-2 y T-3 escaladas (250 y 350) y total 900; el evento `decision_tienda` la lleva a 1200 / 400 / 320 / 480. */
-  const tiendaConEvento = async () => {
+  /**
+   * Tienda con T-1 fijada (300), T-2 y T-3 escaladas (250 y 350) y total 900; el evento `decision_tienda` la lleva a 1200 / 400 / 320 / 480.
+   * `resumen` es el del evento (por defecto sin rampa).
+   */
+  const tiendaConEvento = async (resumen: Json = { rampa: false }) => {
     tiendaN += 1;
     const tienda = uid(NS, 300 + tiendaN);
     await admin.query("insert into public.tiendas (id, codigo, nombre, tipo, fecha_apertura) values ($1, $2, $3, 'Tienda', $4::date)", [
@@ -138,7 +141,7 @@ describe.skipIf(!HAY_BASE)("07k E2b: deshacer_evento_proyeccion con dos conexion
       "insert into public.proyeccion_tiendas (proyeccion_id, tienda_id, anio, bloque, subbloque, fecha_usada, vendido, propuesto, metodo, decidido, origen, propuesta_al_decidir, decidido_at, decidido_por_id, decidido_por_nombre) values ($1, $2, $3, 'nuevas', 'aperturas', $4::date, 0, 950, 'apertura', 900, 'manual', 950, now(), $5, 'IT Planner')",
       [viva, tienda, anioSal, `${anioSal}-03-15`, planner]
     );
-    const ev = await evento("decision_tienda", { rampa: false });
+    const ev = await evento("decision_tienda", resumen);
     await decidirTotal(tienda, 1200, ev);
     await decidir(c(1), 400, ev);
     await decidir(c(2), 320, ev, "escalada");
@@ -398,6 +401,24 @@ describe.skipIf(!HAY_BASE)("07k E2b: deshacer_evento_proyeccion con dos conexion
     const rD = await loteD;
     expect(rD.error?.codigo ?? "ok").not.toBe("40P01");
     expect((await registro(clave2)).decidido).not.toBe(530);
+  });
+
+  it("DE004 con el criterio de rampa de la E2a: la rampa reenviada igual (rampa_despues null) se deshace; cambiada, o de E1 con rampa true, DE004", async () => {
+    const antes = [0.2, 0.5, 0.8];
+    const igual = await tiendaConEvento({ rampa: true, rampa_antes: antes, rampa_despues: null });
+    const r = await rpcEnTransaccion(admin, "deshacer_evento_proyeccion", [await planTienda(igual)], J);
+    expect(r.error).toBeNull();
+    expect(r.data).toMatchObject({ repetida: false, registros: 3, tiendas: 1 });
+    expect((await total(igual.tienda)).decidido).toBe(900);
+    expect((await registro(igual.c(1))).decidido).toBe(300);
+
+    for (const resumen of [{ rampa: true, rampa_antes: antes, rampa_despues: [0.3, 0.6, 0.9] }, { rampa: true }] as Json[]) {
+      const t = await tiendaConEvento(resumen);
+      const rr = await rpcEnTransaccion(admin, "deshacer_evento_proyeccion", [await planTienda(t)], J);
+      expect(rr.error?.codigo).toBe("DE004");
+      expect(await deshechos(t.ev)).toBe(0);
+      expect((await total(t.tienda)).decidido).toBe(1200);
+    }
   });
 
   it("DE003: con calculando_desde puesto (cálculo en curso) responde calculo_en_curso y no escribe", async () => {
