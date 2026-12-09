@@ -265,8 +265,9 @@ describe("Compras: filtro de etapa (08h §4.1)", () => {
 describe("Compras: tabla más compacta", () => {
   it("la columna Compra queda fija a la izquierda y el estado va junto al proveedor", () => {
     const h = html(createElement(ListaCompras, { compras: comprasApiEjemplo(), enlace: () => "#" }));
-    expect(h).toMatch(/<th[^>]*class="[^"]*sticky left-0[^"]*"[^>]*>Compra<\/th>/);
-    const titulos = [...h.matchAll(/<th[^>]*>(?:<button[^>]*>)?([^<]+)/g)].map((m) => m[1]);
+    // UX 5 (§3.1.2): con encabezado fijo, el contenido de la columna fija va en un `div` de 176 px como máximo.
+    expect(h).toMatch(/<th[^>]*class="[^"]*sticky left-0[^"]*"[^>]*><div class="max-w-44">Compra<\/div><\/th>/);
+    const titulos = [...h.matchAll(/<th[^>]*>(?:<div[^>]*>)?(?:<button[^>]*>)?([^<]+)/g)].map((m) => m[1]);
     expect(titulos.slice(0, 4)).toEqual(["Compra", "Proveedor", "Estado", "Próximo hito"]);
   });
 

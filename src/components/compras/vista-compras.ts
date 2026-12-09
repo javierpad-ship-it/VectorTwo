@@ -6,11 +6,13 @@ import {
   type EntregaLineaApi,
   type EtapaCompra,
   type LineaCompraApi,
+  type Moneda,
   type OrigenCompra,
   type RecepcionLineaApi,
 } from "@/lib/compras/tipos-api";
 import { MONEDAS, ORIGENES_COMPRA } from "@/lib/compras/tipos";
 import type { FiltrosCompras } from "@/lib/compras/use-compras";
+import { plural } from "@/lib/formato";
 import { dinero, mesCorto, mesLargo, sumarMes, ultimoDiaDelMes, unidades } from "./formato";
 import { embarquesDeCompra } from "./vista-agrupadores-compras";
 import { escribirFiltrosCompartidos, esUuid, hayFiltrosAparteDelAlcance, leerFiltrosCompartidos, quitarFiltros, type Alcance } from "./filtros-compartidos";
@@ -411,6 +413,68 @@ export function listaRegistro(
 export type TonoEstado = "marca" | "exito" | "alerta" | "neutro";
 
 export const textoCosto = (c: Pick<CompraApi, "moneda" | "totales">): string => dinero(c.moneda, c.totales.costo);
+
+/** UX 5 (§3.3): los totales del pie del Registro. `compras` no cuenta las canceladas, que van aparte en `canceladas`. */
+export type TotalesCompras = {
+  /** Compras que suman (todas menos las `cancelada`; los borradores sí). */
+  compras: number;
+  /** Compras con estado `cancelada` (incluye las desestimadas): no suman y se dicen aparte. */
+  canceladas: number;
+  /** De las que suman, las que siguen en `borrador` (se dicen: «de ellas N en borrador»). */
+  enBorrador: number;
+  /** De las que suman, las que no tienen ningún costo (`totales.costo` nulo): no suman 0 en silencio («N sin costo»). */
+  sinCosto: number;
+  unidades: number;
+  recibidas: number;
+  /** Costo por moneda, en el orden fijo de `MONEDAS`, solo las monedas que aparecen; nunca se suman monedas distintas. */
+  costo: { moneda: Moneda; costo: number }[];
+};
+
+/**
+ * UX 5 (§3.3, decisión 442): totales de **toda la lista filtrada** del Registro (no solo la tanda que se ve con «Mostrar más»). Deja fuera
+ * de unidades, recibidas y costo las compras con estado `cancelada` (también las desestimadas) y las cuenta aparte; una cancelada con
+ * recepciones queda `recibida` con saldo cerrado (decisión 56) y suma como cualquier recibida. Los borradores suman y se cuentan. El costo
+ * se suma por moneda; una compra sin ningún costo se cuenta en `sinCosto`, y una con costo parcial suma lo que tiene (como su fila).
+ */
+export function totalesCompras(compras: readonly Pick<CompraApi, "estado" | "moneda" | "totales">[]): TotalesCompras {
+  const t: TotalesCompras = { compras: 0, canceladas: 0, enBorrador: 0, sinCosto: 0, unidades: 0, recibidas: 0, costo: [] };
+  const porMoneda = new Map<Moneda, number>();
+  for (const c of compras) {
+    if (c.estado === "cancelada") {
+      t.canceladas += 1;
+      continue;
+    }
+    t.compras += 1;
+    if (c.estado === "borrador") t.enBorrador += 1;
+    t.unidades += c.totales.unidades;
+    t.recibidas += c.totales.recibidas;
+    if (c.totales.costo === null) t.sinCosto += 1;
+    else porMoneda.set(c.moneda, (porMoneda.get(c.moneda) ?? 0) + c.totales.costo);
+  }
+  t.costo = MONEDAS.filter((m) => porMoneda.has(m)).map((m) => ({ moneda: m, costo: porMoneda.get(m) as number }));
+  return t;
+}
+
+/** «Total · 71 compras». */
+export const textoTotalCompras = (t: Pick<TotalesCompras, "compras">): string => `Total · ${plural(t.compras, "compra", "compras")}`;
+
+/** Lo que se dice debajo del total, solo lo que corresponda: «de ellas 5 en borrador», «sin 3 canceladas». */
+export function notasTotalesCompras(t: Pick<TotalesCompras, "enBorrador" | "canceladas">): string[] {
+  const notas: string[] = [];
+  if (t.enBorrador > 0) notas.push(`de ellas ${unidades(t.enBorrador)} en borrador`);
+  if (t.canceladas > 0) notas.push(`sin ${plural(t.canceladas, "cancelada", "canceladas")}`);
+  return notas;
+}
+
+/**
+ * Costo del total por moneda con `dinero` («S/ 4 500,00 · US$ 12 300,00»), con «· 2 sin costo» si alguna compra no tiene costo; si
+ * ninguna lo tiene, solo «2 sin costo». Sin compras que sumen, «—».
+ */
+export function textoCostoTotales(t: Pick<TotalesCompras, "costo" | "sinCosto">): string {
+  const partes = t.costo.map((c) => dinero(c.moneda, c.costo));
+  if (t.sinCosto > 0) partes.push(`${unidades(t.sinCosto)} sin costo`);
+  return partes.length > 0 ? partes.join(" · ") : "—";
+}
 
 export function textoEntregas(c: Pick<CompraApi, "llegadas">): string {
   if (!c.llegadas) return "—";

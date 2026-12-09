@@ -161,7 +161,9 @@ describe("T4: lista y detalle de Compras", () => {
     const h = html(createElement(ListaCompras, { compras: [compraConAgrupadores()], enlace: (c) => `/compras/registro?compra=${c.id}` }));
     for (const t of ["Viaje", "Embarques", "261001", "Feria Sur", "261101", "sin embarque"]) expect(h, t).toContain(t);
     expect(h).toContain(`href="/compras/agrupadores?embarque=${ID.e1}"`);
-    expect(h).toContain("overflow-x-auto");
+    // UX 5 (§3.3): el Registro tiene encabezado fijo; el contenedor desplaza en las dos direcciones.
+    expect(h).toContain('role="region" aria-label="Compras (desplazable)"');
+    expect(h).toContain("overflow-auto");
   });
 
   it("una compra sin viaje ni embarque (o de M8 sin agrupadores) muestra «—» y la lista sigue funcionando", () => {

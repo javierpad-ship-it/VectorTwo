@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Chips, type ChipItem } from "@/components/ui/chips";
 import { DataTable, type Columna } from "@/components/ui/data-table";
+import { plural } from "@/lib/formato";
 import { unidades } from "./formato";
 import { EncabezadoPosibles } from "./posibles";
 import { CifraImi } from "./senal";
@@ -14,6 +15,8 @@ import {
   ORDEN_GRUPOS_INICIAL,
   ordenarGrupos,
   siguienteOrden,
+  TEXTO_IMI_SIN_TOTAL,
+  totalDeGrupos,
   totalesPorGrupo,
   type ClaveOrdenGrupo,
   type FilaDeLista,
@@ -28,7 +31,8 @@ const PAGINA = 12;
 /**
  * Totales por género, mundo o línea (ficha 08 §4.3) de las filas que la lista trae con los filtros del servidor. No pide nada más a la
  * API: suma el resumen de cada fila. Dentro de `DataTable`, que desplaza en horizontal en el celular, con la columna Grupo fija; todas las
- * columnas se ordenan con un clic en su encabezado (informe de UX, M3).
+ * columnas se ordenan con un clic en su encabezado (informe de UX, M3). UX 5 (§3.3): desde 768 px, encabezado y pie fijos; el pie suma
+ * todos los grupos del nivel (`totalDeGrupos`), también los que esperan tras «Mostrar más», y no suma el IMI.
  */
 export function TotalesGrupo({
   filas,
@@ -49,6 +53,7 @@ export function TotalesGrupo({
   const [limite, setLimite] = useState<{ nivel: NivelGrupo; n: number }>({ nivel: "genero", n: PAGINA });
   const [orden, setOrden] = useState<OrdenGrupos>(ORDEN_GRUPOS_INICIAL);
   const grupos = ordenarGrupos(totalesPorGrupo(filas, nivel), orden);
+  const total = totalDeGrupos(grupos);
   const n = limite.nivel === nivel ? limite.n : PAGINA;
   const items: ChipItem<NivelGrupo>[] = NIVELES_GRUPO.map((id) => ({ id, label: ETIQUETA_NIVEL_GRUPO[id] }));
 
@@ -58,6 +63,7 @@ export function TotalesGrupo({
       titulo: "Grupo",
       ordenable: true,
       fija: true,
+      pie: <span className="block min-w-40">Total · {plural(total.grupos, "grupo", "grupos")}</span>,
       render: (g) =>
         onElegir && g.grupoLlegadas ? (
           <button
@@ -73,13 +79,19 @@ export function TotalesGrupo({
           <span className="block min-w-40 font-medium">{g.nombre}</span>
         ),
     },
-    { clave: "filas", titulo: "Filas", ordenable: true, className: "text-right", render: (g) => <span className="font-mono tabular-nums">{unidades(g.filas)}</span> },
+    { clave: "filas", titulo: "Filas", ordenable: true, className: "text-right", pie: <span className="font-mono tabular-nums">{unidades(total.filas)}</span>, render: (g) => <span className="font-mono tabular-nums">{unidades(g.filas)}</span> },
     {
       clave: "stock",
       titulo: "Stock cadena",
       unidad: "u",
       ordenable: true,
       className: "text-right",
+      pie: (
+        <span className="inline-flex flex-col items-end leading-tight">
+          <span className="font-mono tabular-nums">{unidades(total.stock)}</span>
+          <span className="text-[11px] font-normal text-tinta-suave">CD {unidades(total.stockCd)}</span>
+        </span>
+      ),
       render: (g) => (
         <span className="inline-flex flex-col items-end leading-tight">
           <span className="font-mono tabular-nums">{unidades(g.stock)}</span>
@@ -93,26 +105,37 @@ export function TotalesGrupo({
       unidad: "meses",
       ordenable: true,
       className: "text-right",
+      // El IMI no se suma (§3.3): el de cada grupo usa la venta promedio de sus filas con curva, que no viaja aquí; el total está arriba.
+      pie: (
+        <>
+          <span aria-hidden="true" className="text-tinta-suave">
+            —
+          </span>
+          <span className="sr-only">{TEXTO_IMI_SIN_TOTAL}</span>
+        </>
+      ),
       render: (g) => <CifraImi valor={g.imi} min={rango.imi_min} max={rango.imi_max} />,
     },
-    { clave: "saldo", titulo: "Saldo por comprar", unidad: `u · próx. ${meses} meses`, ordenable: true, className: "text-right", render: (g) => <span className="font-mono tabular-nums">{unidades(g.saldo)}</span> },
-    { clave: "camino", titulo: "En camino", unidad: "u", ordenable: true, className: "text-right", render: (g) => <span className="font-mono tabular-nums">{unidades(g.enCamino)}</span> },
+    { clave: "saldo", titulo: "Saldo por comprar", unidad: `u · próx. ${meses} meses`, ordenable: true, className: "text-right", pie: <span className="font-mono tabular-nums">{unidades(total.saldo)}</span>, render: (g) => <span className="font-mono tabular-nums">{unidades(g.saldo)}</span> },
+    { clave: "camino", titulo: "En camino", unidad: "u", ordenable: true, className: "text-right", pie: <span className="font-mono tabular-nums">{unidades(total.enCamino)}</span>, render: (g) => <span className="font-mono tabular-nums">{unidades(g.enCamino)}</span> },
     {
       clave: "posibles",
       titulo: "Posibles",
       encabezado: <EncabezadoPosibles />,
       unidad: "u",
       className: "text-right",
+      pie: <span className="font-mono tabular-nums text-tinta-suave">{total.posibles > 0 ? unidades(total.posibles) : "—"}</span>,
       render: (g) => <span className="font-mono tabular-nums text-tinta-suave">{g.posibles > 0 ? unidades(g.posibles) : "—"}</span>,
     },
-    { clave: "falta", titulo: "En falta", unidad: "filas", ordenable: true, className: "text-right", render: (g) => <span className={`font-mono tabular-nums ${g.enFalta > 0 ? "text-alerta" : "text-tinta-suave"}`}>{g.enFalta}</span> },
-    { clave: "exceso", titulo: "En exceso", unidad: "filas", ordenable: true, className: "text-right", render: (g) => <span className={`font-mono tabular-nums ${g.enExceso > 0 ? "text-marca-oscura" : "text-tinta-suave"}`}>{g.enExceso}</span> },
+    { clave: "falta", titulo: "En falta", unidad: "filas", ordenable: true, className: "text-right", pie: <span className={`font-mono tabular-nums ${total.enFalta > 0 ? "text-alerta" : "text-tinta-suave"}`}>{total.enFalta}</span>, render: (g) => <span className={`font-mono tabular-nums ${g.enFalta > 0 ? "text-alerta" : "text-tinta-suave"}`}>{g.enFalta}</span> },
+    { clave: "exceso", titulo: "En exceso", unidad: "filas", ordenable: true, className: "text-right", pie: <span className={`font-mono tabular-nums ${total.enExceso > 0 ? "text-marca-oscura" : "text-tinta-suave"}`}>{total.enExceso}</span>, render: (g) => <span className={`font-mono tabular-nums ${g.enExceso > 0 ? "text-marca-oscura" : "text-tinta-suave"}`}>{g.enExceso}</span> },
     {
       clave: "confirmar",
       titulo: "Por confirmar",
       unidad: "u",
       ordenable: true,
       className: "text-right",
+      pie: total.porConfirmar > 0 ? <span className="font-mono tabular-nums text-alerta">{unidades(total.porConfirmar)}</span> : <span className="text-tinta-suave">—</span>,
       render: (g) => (g.porConfirmar > 0 ? <span className="font-mono tabular-nums text-alerta">{unidades(g.porConfirmar)}</span> : <span className="text-tinta-suave">—</span>),
     },
   ];
@@ -129,6 +152,7 @@ export function TotalesGrupo({
           filas={grupos.slice(0, n)}
           claveFila={(g) => g.clave}
           vacio="No hay filas para totalizar."
+          encabezadoFijo
           etiqueta="Totales por grupo"
           ordenActual={orden}
           onOrdenar={(c) => setOrden((o) => siguienteOrden(o, c as ClaveOrdenGrupo))}

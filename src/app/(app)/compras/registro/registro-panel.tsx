@@ -66,6 +66,7 @@ import {
   TEXTO_VACIO_FILTROS_VIAJE,
   TEXTO_VACIO_MIS_COMPRAS,
   textoConfirmarQuitar,
+  totalesCompras,
   type ParametrosCompras,
 } from "@/components/compras/vista-compras";
 import { opcionesEmbarqueFiltro } from "@/components/compras/vista-agrupadores-compras";
@@ -731,6 +732,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
         orden={parametros.orden}
         onOrdenar={(clave) => cambiar({ orden: siguienteOrdenCompras(parametros.orden, clave) })}
         masColumnas={verMasColumnas}
+        totales={totalesCompras(visibles)}
       />
       {visibles.length > limite && (
         <div className="flex justify-center">
