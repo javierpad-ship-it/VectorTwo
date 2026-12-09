@@ -426,6 +426,45 @@ export function ordenarGrupos(grupos: readonly GrupoTotales[], orden: OrdenGrupo
   });
 }
 
+/** UX 5 (§3.3): la fila de totales al pie de «Totales por género, mundo y línea». Sin IMI: no se suma (ver `totalDeGrupos`). */
+export type TotalDeGrupos = {
+  grupos: number;
+  filas: number;
+  stock: number;
+  stockCd: number;
+  saldo: number;
+  enCamino: number;
+  posibles: number;
+  enFalta: number;
+  enExceso: number;
+  porConfirmar: number;
+};
+
+/**
+ * UX 5 (§3.3, decisión 442): suma **todos** los grupos del nivel elegido (no solo los que se ven antes de «Mostrar más»). No es una regla
+ * nueva: cada grupo ya es la suma de sus filas, así que esto es la suma de las filas de la lista. El IMI no se suma: el de cada grupo es
+ * stock ÷ la venta promedio de sus filas con curva, y ese denominador no viaja en `GrupoTotales`; el total está en la matriz de arriba.
+ */
+export function totalDeGrupos(grupos: readonly GrupoTotales[]): TotalDeGrupos {
+  const t: TotalDeGrupos = { grupos: 0, filas: 0, stock: 0, stockCd: 0, saldo: 0, enCamino: 0, posibles: 0, enFalta: 0, enExceso: 0, porConfirmar: 0 };
+  for (const g of grupos) {
+    t.grupos += 1;
+    t.filas += g.filas;
+    t.stock += g.stock;
+    t.stockCd += g.stockCd;
+    t.saldo += g.saldo;
+    t.enCamino += g.enCamino;
+    t.posibles += g.posibles;
+    t.enFalta += g.enFalta;
+    t.enExceso += g.enExceso;
+    t.porConfirmar += g.porConfirmar;
+  }
+  return t;
+}
+
+/** Texto para el lector de pantalla en la celda IMI del pie de Totales por grupo (se ve «—»). */
+export const TEXTO_IMI_SIN_TOTAL = "El IMI no se suma; el total está en la tabla de totales de arriba";
+
 /**
  * El grupo de una fila en cada nivel. «Por línea» es el GML (género · mundo · línea): una misma línea del árbol en dos géneros o mundos son dos
  * grupos. `grupoLlegadas` necesita los ids del catálogo.

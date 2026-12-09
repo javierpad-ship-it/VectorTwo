@@ -1,4 +1,17 @@
 import type { ReactNode } from "react";
+import {
+  ANCHO_COLUMNA_FIJA_TABLA,
+  CLASE_COLUMNA_FIJA,
+  CLASE_CONTENEDOR_FIJO,
+  CLASE_ENCABEZADO_FIJO,
+  CLASE_ESQUINA_ENCABEZADO,
+  CLASE_ESQUINA_PIE,
+  CLASE_PIE_FIJO,
+  LINEA_BAJO_ENCABEZADO,
+  LINEA_SOBRE_PIE,
+  SCROLL_COLUMNA_FIJA_TABLA,
+  propsContenedorFijo,
+} from "./tabla-fija";
 
 export type Columna<T> = {
   clave: string;
@@ -11,30 +24,22 @@ export type Columna<T> = {
   ordenable?: boolean;
   /**
    * Columna fija a la izquierda al desplazar en horizontal (va primera en `columnas`). Lleva fondo opaco y una línea a la derecha para que
-   * lo que pasa por debajo no asome; el resaltado de fila de `claseFila` no la pinta.
+   * lo que pasa por debajo no asome; el resaltado de fila de `claseFila` no la pinta. Con `encabezadoFijo`, su contenido mide como máximo
+   * 176 px (`ANCHO_COLUMNA_FIJA_TABLA`) y el contenedor reserva ese ancho al llevar el foco (`scroll-pl-44`).
    */
   fija?: boolean;
   /** Unidad de la columna («u», «meses», «filas»…): va en un segundo renglón gris bajo el título, sin mayúsculas. */
   unidad?: string;
+  /**
+   * UX 5 (§3.1.2): contenido de esta columna en la fila de totales (`<tfoot>`). Basta con que una columna lo traiga para que haya pie. La
+   * tabla no suma nada: quien la usa calcula los totales con una función pura y los pasa aquí. En la primera columna, si falta, «Total».
+   */
+  pie?: ReactNode;
 };
-
-/** Fija a la izquierda, por encima del resto de las celdas, con la línea del borde como sombra (con `border-collapse` un borde no viaja con la celda). */
-const CLASE_FIJA = "sticky left-0 z-10 shadow-[inset_-1px_0_0_var(--color-borde)]";
 
 export type OrdenTabla = { clave: string; dir: "asc" | "desc" };
 
-export function DataTable<T>({
-  columnas,
-  filas,
-  claveFila,
-  vacio = "Sin registros.",
-  cargando = false,
-  claseFila,
-  filaActual,
-  ordenActual,
-  onOrdenar,
-  etiqueta,
-}: {
+type PropsComunes<T> = {
   columnas: Columna<T>[];
   filas: T[];
   claveFila: (fila: T) => string;
@@ -49,40 +54,95 @@ export function DataTable<T>({
   ordenActual?: OrdenTabla;
   /** Se llama con la clave de la columna pulsada; quien usa la tabla decide el sentido. */
   onOrdenar?: (clave: string) => void;
-  /** Nombre accesible de la tabla (`aria-label`), para quien lee con lector de pantalla y salta de tabla en tabla. */
-  etiqueta?: string;
-}) {
+};
+
+/**
+ * Props de `DataTable`. `encabezadoFijo: true` exige `etiqueta`, porque con ella se arma el nombre de la región que desplaza
+ * («{etiqueta} (desplazable)», distinto del de la tabla).
+ */
+export type PropsDataTable<T> = PropsComunes<T> &
+  (
+    | {
+        /** Sin encabezado fijo (por defecto): la tabla de siempre, que desplaza solo en horizontal. */
+        encabezadoFijo?: false;
+        /** Nombre accesible de la tabla (`aria-label`), para quien lee con lector de pantalla y salta de tabla en tabla. */
+        etiqueta?: string;
+      }
+    | {
+        /**
+         * UX 5 (§3.1.2, decisión 440): desde 768 px la tabla desplaza también en vertical dentro de un contenedor de alto casi de pantalla
+         * completa, con el `<thead>` (y el `<tfoot>`, si hay `pie`) fijos. El contenedor es una región con nombre que recibe el foco.
+         */
+        encabezadoFijo: true;
+        /** Nombre accesible de la tabla (`aria-label`); la región que desplaza se llama «{etiqueta} (desplazable)». */
+        etiqueta: string;
+      }
+  );
+
+export function DataTable<T>({
+  columnas,
+  filas,
+  claveFila,
+  vacio = "Sin registros.",
+  cargando = false,
+  claseFila,
+  filaActual,
+  ordenActual,
+  onOrdenar,
+  etiqueta,
+  encabezadoFijo = false,
+}: PropsDataTable<T>) {
+  const conPie = columnas.some((c) => c.pie !== undefined) && !cargando && filas.length > 0;
+  const conFija = columnas.some((c) => c.fija);
+  /** Con encabezado fijo, el contenido de la columna fija va en un `div` de 176 px como máximo (un `max-w-*` en la celda no limita). */
+  const contenidoFijo = (c: Columna<T>, contenido: ReactNode): ReactNode =>
+    encabezadoFijo && c.fija ? <div className={ANCHO_COLUMNA_FIJA_TABLA}>{contenido}</div> : contenido;
+  const contenedor = encabezadoFijo
+    ? {
+        className: `${CLASE_CONTENEDOR_FIJO} md:scroll-pt-12${conPie ? " md:scroll-pb-12" : ""}${conFija ? ` ${SCROLL_COLUMNA_FIJA_TABLA}` : ""}`,
+        ...propsContenedorFijo(etiqueta ?? ""),
+      }
+    : { className: "overflow-x-auto rounded-lg border border-borde" };
   return (
-    <div className="overflow-x-auto rounded-lg border border-borde">
+    <div {...contenedor}>
       <table className="w-full text-sm" aria-label={etiqueta}>
-        <thead className="bg-neutro-suave text-left text-xs uppercase tracking-wide text-tinta-suave">
+        <thead className={`bg-neutro-suave text-left text-xs uppercase tracking-wide text-tinta-suave${encabezadoFijo ? ` ${CLASE_ENCABEZADO_FIJO}` : ""}`}>
           <tr>
             {columnas.map((c) => {
               const ordenable = Boolean(c.ordenable && onOrdenar);
               const activa = ordenable && ordenActual?.clave === c.clave;
+              // Con encabezado fijo, cada `th` lleva fondo opaco y la línea de abajo; el de la fija, la esquina (las dos líneas en una sombra).
+              const clase = encabezadoFijo
+                ? `px-3 py-2 font-medium bg-neutro-suave ${c.fija ? CLASE_ESQUINA_ENCABEZADO : LINEA_BAJO_ENCABEZADO} ${c.className ?? ""}`
+                : `px-3 py-2 font-medium ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-neutro-suave` : ""} ${c.className ?? ""}`;
               return (
                 <th
                   key={c.clave}
                   scope="col"
-                  className={`px-3 py-2 font-medium ${c.fija ? `${CLASE_FIJA} bg-neutro-suave` : ""} ${c.className ?? ""}`}
+                  className={clase}
                   aria-sort={activa ? (ordenActual?.dir === "asc" ? "ascending" : "descending") : ordenable ? "none" : undefined}
                 >
-                  {ordenable ? (
-                    <button
-                      type="button"
-                      onClick={() => onOrdenar?.(c.clave)}
-                      className="inline-flex items-center gap-1 rounded-sm uppercase tracking-wide hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca"
-                      title={`Ordenar por ${c.titulo.toLowerCase()}`}
-                    >
-                      {c.titulo}
-                      <span aria-hidden className={activa ? "text-tinta" : "opacity-40"}>
-                        {activa ? (ordenActual?.dir === "asc" ? "▲" : "▼") : "↕"}
-                      </span>
-                    </button>
-                  ) : (
-                    (c.encabezado ?? c.titulo)
+                  {contenidoFijo(
+                    c,
+                    <>
+                      {ordenable ? (
+                        <button
+                          type="button"
+                          onClick={() => onOrdenar?.(c.clave)}
+                          className="inline-flex items-center gap-1 rounded-sm uppercase tracking-wide hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca"
+                          title={`Ordenar por ${c.titulo.toLowerCase()}`}
+                        >
+                          {c.titulo}
+                          <span aria-hidden className={activa ? "text-tinta" : "opacity-40"}>
+                            {activa ? (ordenActual?.dir === "asc" ? "▲" : "▼") : "↕"}
+                          </span>
+                        </button>
+                      ) : (
+                        (c.encabezado ?? c.titulo)
+                      )}
+                      {c.unidad && <span className="block text-[11px] font-normal normal-case tracking-normal">{c.unidad}</span>}
+                    </>,
                   )}
-                  {c.unidad && <span className="block text-[11px] font-normal normal-case tracking-normal">{c.unidad}</span>}
                 </th>
               );
             })}
@@ -107,13 +167,35 @@ export function DataTable<T>({
             filas.map((fila) => (
               <tr key={claveFila(fila)} className={claseFila?.(fila) ?? "hover:bg-fondo/60"} aria-current={filaActual?.(fila) ? "true" : undefined}>
                 {columnas.map((c) => (
-                  <td key={c.clave} className={`px-3 py-2 align-middle ${c.fija ? `${CLASE_FIJA} bg-superficie` : ""} ${c.className ?? ""}`}>
-                    {c.render(fila)}
+                  <td key={c.clave} className={`px-3 py-2 align-middle ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-superficie` : ""} ${c.className ?? ""}`}>
+                    {contenidoFijo(c, c.render(fila))}
                   </td>
                 ))}
               </tr>
             ))}
         </tbody>
+        {conPie && (
+          <tfoot className={`bg-neutro-suave font-medium${encabezadoFijo ? ` ${CLASE_PIE_FIJO}` : ""}`}>
+            <tr>
+              {columnas.map((c, i) => {
+                // Una sola sombra por celda: la primera, si es fija, lleva la esquina (línea derecha y de arriba); el resto, la línea de arriba.
+                const clase = `px-3 py-2 align-middle bg-neutro-suave ${i === 0 && c.fija ? CLASE_ESQUINA_PIE : LINEA_SOBRE_PIE} ${c.className ?? ""}`;
+                if (i === 0) {
+                  return (
+                    <th key={c.clave} scope="row" className={`${/\btext-(right|center)\b/.test(c.className ?? "") ? "" : "text-left "}font-medium ${clase}`}>
+                      {contenidoFijo(c, c.pie ?? "Total")}
+                    </th>
+                  );
+                }
+                return (
+                  <td key={c.clave} className={clase}>
+                    {c.pie}
+                  </td>
+                );
+              })}
+            </tr>
+          </tfoot>
+        )}
       </table>
     </div>
   );

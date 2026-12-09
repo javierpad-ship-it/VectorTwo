@@ -257,7 +257,9 @@ describe("Flujo mensual: la lista de filas", () => {
   it("columnas de la ficha con orden por columna, el CD como detalle y un enlace por fila", () => {
     for (const t of ["Fila", "Estado", "IMI", "meses", "Saldo por comprar", "u · próx. 6 meses", "En camino", "Stock cadena", "Por confirmar", "HOMBRE · URBANO · DENIM", "RECONOCIDO", "CD 300"]) expect(h, t).toContain(t);
     expect(h).toContain('aria-sort="descending"');
-    expect(h).toContain("overflow-x-auto");
+    // UX 5 (§3.3): encabezado fijo; el contenedor desplaza en las dos direcciones y es una región con nombre.
+    expect(h).toContain("overflow-auto");
+    expect(h).toContain('aria-label="Filas del flujo (desplazable)"');
     expect(h.match(/href="\/compras\/flujo\?gml=/g)?.length).toBe(flujo.filas.length);
   });
 
@@ -431,7 +433,10 @@ describe("Flujo mensual: totales por género, mundo y línea", () => {
     const flujo = flujoEjemplo();
     const h = html(createElement(TotalesGrupo, { filas: filasDeLista(flujo.filas, flujo.catalogo), rango: { imi_min: 4, imi_max: 8 }, meses: 6 }));
     for (const t of ["Totales por género, mundo y línea", "Por género", "Por mundo", "Por línea", "Stock cadena", "Saldo por comprar", "u · próx. 6 meses", "En camino", "En falta", "En exceso", "Por confirmar", "HOMBRE"]) expect(h, t).toContain(t);
-    expect(h).toContain("overflow-x-auto");
+    // UX 5 (§3.3): encabezado fijo y fila de totales al pie.
+    expect(h).toContain("overflow-auto");
+    expect(h).toContain('aria-label="Totales por grupo (desplazable)"');
+    expect(h).toContain("<tfoot");
   });
 });
 

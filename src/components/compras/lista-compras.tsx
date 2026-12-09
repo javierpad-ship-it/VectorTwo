@@ -14,11 +14,15 @@ import {
   ETIQUETA_CORTA_AVISO_LINEA,
   TEXTO_AVISO_LINEA,
   TEXTO_VACIO_FILTROS,
+  notasTotalesCompras,
   textoCosto,
+  textoCostoTotales,
   textoEntregas,
+  textoTotalCompras,
   unidadesPorConfirmar,
   type ClaveOrdenCompras,
   type OrdenCompras,
+  type TotalesCompras,
 } from "./vista-compras";
 
 /** «🔴 Arribo · 18-nov · Previsto» (+1 tramo): el hito más urgente de la compra, con el estado siempre en texto. */
@@ -49,6 +53,7 @@ function ProximoHito({ compra: c, hoy }: { compra: CompraApi; hoy?: string }) {
  * sola columna compacta). Abrir una compra lleva a su detalle. Dentro de `DataTable`, que desplaza en horizontal en pantallas angostas: la
  * columna Compra queda fija a la izquierda y el estado va junto al proveedor para que no se corte. Con `orden` y `onOrdenar`, los
  * encabezados de las columnas ordenables son botones (el orden lo calcula `ordenarCompras`). El costo es visible para todos los roles.
+ * UX 5 (§3.3): desde 768 px, encabezado fijo; con `totales`, una fila de totales al pie (fija abajo) con lo de toda la lista filtrada.
  */
 export function ListaCompras({
   compras,
@@ -59,6 +64,7 @@ export function ListaCompras({
   orden = null,
   onOrdenar,
   masColumnas = false,
+  totales,
 }: {
   compras: readonly CompraApi[];
   enlace: (c: CompraApi) => string;
@@ -73,7 +79,13 @@ export function ListaCompras({
   onOrdenar?: (clave: ClaveOrdenCompras) => void;
   /** Muestra las columnas que se ocultan por defecto (`COLUMNAS_OCULTAS_COMPRAS`). */
   masColumnas?: boolean;
+  /**
+   * UX 5 (§3.3): totales de **toda** la lista filtrada (`totalesCompras(visibles)`), no solo de la tanda de `compras` que se ve: con «Mostrar
+   * más» el pie no cambia. Sin ellos, no hay pie.
+   */
+  totales?: TotalesCompras;
 }) {
+  const notas = totales ? notasTotalesCompras(totales) : [];
   const todas: Columna<CompraApi>[] = [
     {
       clave: "numero",
@@ -81,6 +93,16 @@ export function ListaCompras({
       ordenable: true,
       fija: true,
       className: "min-w-28 max-w-44",
+      pie: totales && (
+        <>
+          {textoTotalCompras(totales)}
+          {notas.map((n) => (
+            <span key={n} className="block text-xs font-normal text-tinta-suave">
+              {n}
+            </span>
+          ))}
+        </>
+      ),
       render: (c) => (
         <div>
           <Link href={enlace(c)} className="font-medium text-marca-oscura underline-offset-2 hover:underline">
@@ -141,8 +163,22 @@ export function ListaCompras({
     },
     { clave: "origen", titulo: "Origen", ordenable: true, render: (c) => <span className="whitespace-nowrap text-xs text-tinta-suave">{ETIQUETA_ORIGEN_COMPRA[c.origen]}</span> },
     { clave: "lineas", titulo: "Líneas", ordenable: true, className: "text-right", render: (c) => <span className="font-mono tabular-nums">{c.lineas.length}</span> },
-    { clave: "unidades", titulo: "Unidades", ordenable: true, className: "text-right", render: (c) => <span className="font-mono tabular-nums">{unidades(c.totales.unidades)}</span> },
-    { clave: "costo", titulo: "Costo", ordenable: true, className: "text-right", render: (c) => <span className="whitespace-nowrap font-mono tabular-nums">{textoCosto(c)}</span> },
+    {
+      clave: "unidades",
+      titulo: "Unidades",
+      ordenable: true,
+      className: "text-right",
+      pie: totales && <span className="font-mono tabular-nums">{unidades(totales.unidades)}</span>,
+      render: (c) => <span className="font-mono tabular-nums">{unidades(c.totales.unidades)}</span>,
+    },
+    {
+      clave: "costo",
+      titulo: "Costo",
+      ordenable: true,
+      className: "text-right",
+      pie: totales && <span className="whitespace-nowrap font-mono tabular-nums">{textoCostoTotales(totales)}</span>,
+      render: (c) => <span className="whitespace-nowrap font-mono tabular-nums">{textoCosto(c)}</span>,
+    },
     { clave: "entregas", titulo: "Entregas", ordenable: true, render: (c) => <span className="whitespace-nowrap text-xs">{textoEntregas(c)}</span> },
     {
       clave: "embarques",
@@ -163,7 +199,14 @@ export function ListaCompras({
         );
       },
     },
-    { clave: "recibidas", titulo: "Recibidas", ordenable: true, className: "text-right", render: (c) => <span className="font-mono tabular-nums">{unidades(c.totales.recibidas)}</span> },
+    {
+      clave: "recibidas",
+      titulo: "Recibidas",
+      ordenable: true,
+      className: "text-right",
+      pie: totales && <span className="font-mono tabular-nums">{unidades(totales.recibidas)}</span>,
+      render: (c) => <span className="font-mono tabular-nums">{unidades(c.totales.recibidas)}</span>,
+    },
     {
       clave: "avisos",
       titulo: "Avisos",
@@ -214,6 +257,7 @@ export function ListaCompras({
       claveFila={(c) => c.id}
       cargando={cargando}
       vacio={vacio}
+      encabezadoFijo
       etiqueta="Compras"
       ordenActual={orden ?? undefined}
       onOrdenar={onOrdenar ? (clave) => onOrdenar(clave as ClaveOrdenCompras) : undefined}
