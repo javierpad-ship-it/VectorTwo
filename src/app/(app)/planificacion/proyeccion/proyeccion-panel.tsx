@@ -19,7 +19,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Select } from "@/components/ui/form";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { useConfirmar } from "@/components/ui/use-confirmar";
 import { AbrirAnioModal } from "./abrir-anio-modal";
 import { AntesDeProyectar } from "./antes-de-proyectar";
@@ -413,88 +413,92 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
         items={pestanasVisibles().map((p) => ({ id: p.id, label: p.etiqueta, disabled: p.id !== "factores" && sinProyeccion }))}
         activa={pestanaVisible}
         onCambiar={cambiarPestana}
+        idBase="proyeccion"
+        etiqueta="Vistas de la proyección"
       />
 
-      {lineas.error && proyeccion && pestana !== "factores" && <AlertaError error={`No se pudo leer el índice de líneas: ${lineas.error}`} onCerrar={() => lineas.setError(null)} onRecargar={() => void lineas.recargar()} />}
-      {estacionalidad.error && <Alert onCerrar={() => estacionalidad.setError(null)}>No se pudieron cargar las agrupaciones de estacionalidad: {estacionalidad.error}</Alert>}
-      {marcas.error && <Alert onCerrar={() => marcas.setError(null)}>No se pudieron cargar las agrupaciones de marca: {marcas.error}</Alert>}
+      <TabPanel idBase="proyeccion" activa={pestanaVisible} className="space-y-6">
+        {lineas.error && proyeccion && pestana !== "factores" && <AlertaError error={`No se pudo leer el índice de líneas: ${lineas.error}`} onCerrar={() => lineas.setError(null)} onRecargar={() => void lineas.recargar()} />}
+        {estacionalidad.error && <Alert onCerrar={() => estacionalidad.setError(null)}>No se pudieron cargar las agrupaciones de estacionalidad: {estacionalidad.error}</Alert>}
+        {marcas.error && <Alert onCerrar={() => marcas.setError(null)}>No se pudieron cargar las agrupaciones de marca: {marcas.error}</Alert>}
 
-      {pestanaVisible === "factores" && <FactoresTab puedeEditar onCambio={recargarTodo} />}
+        {pestanaVisible === "factores" && <FactoresTab puedeEditar onCambio={recargarTodo} />}
 
-      {proyeccion && pestana === "tiendas" && <TiendasTab proyeccion={proyeccion} tiendaId={tiendaId} bloqueada={!editable} onCambio={recargarTodo} onRecalcular={() => void recalcular()} />}
+        {proyeccion && pestana === "tiendas" && <TiendasTab proyeccion={proyeccion} tiendaId={tiendaId} bloqueada={!editable} onCambio={recargarTodo} onRecalcular={() => void recalcular()} />}
 
-      {proyeccion && pestana === "crecimientos" && (
-        <CrecimientosTab proyeccion={proyeccion} bloqueada={!editable} porTienda={porTienda} onPorTienda={(clave) => cambiarUrl({ por_tienda: clave })} onCambio={recargarTodo} onRecalcular={recalcular} />
-      )}
+        {proyeccion && pestana === "crecimientos" && (
+          <CrecimientosTab proyeccion={proyeccion} bloqueada={!editable} porTienda={porTienda} onPorTienda={(clave) => cambiarUrl({ por_tienda: clave })} onCambio={recargarTodo} onRecalcular={recalcular} />
+        )}
 
-      {proyeccion && pestana === "ia" && PROPUESTA_IA_VISIBLE && (
-        <PropuestaIaTab
-          proyeccion={proyeccion}
-          indice={indice}
-          gmClave={gmIa}
-          esAdmin={esAdmin}
-          bloqueada={!editable}
-          onGm={(clave) => cambiarUrl({ gm_ia: clave })}
-          onIrALinea={irALineaDeIa}
-          onIrAFactores={() => cambiarPestana("factores")}
-        />
-      )}
+        {proyeccion && pestana === "ia" && PROPUESTA_IA_VISIBLE && (
+          <PropuestaIaTab
+            proyeccion={proyeccion}
+            indice={indice}
+            gmClave={gmIa}
+            esAdmin={esAdmin}
+            bloqueada={!editable}
+            onGm={(clave) => cambiarUrl({ gm_ia: clave })}
+            onIrALinea={irALineaDeIa}
+            onIrAFactores={() => cambiarPestana("factores")}
+          />
+        )}
 
-      {proyeccion && pestana === "linea" && (
-        <LineaTab
-          proyeccion={proyeccion}
-          filtro={filtro}
-          indice={indice}
-          filaId={filaId}
-          bloqueada={!editable}
-          nombresAgrupacion={nombresAgrupacion}
-          onFiltro={cambiarFiltro}
-          onFila={(id) => cambiarUrl({ fila: id })}
-          onIrATiendas={irATiendas}
-          onIrATienda={irATienda}
-          onCambio={recargarTodo}
-          onRecalcular={() => void recalcular()}
-        />
-      )}
+        {proyeccion && pestana === "linea" && (
+          <LineaTab
+            proyeccion={proyeccion}
+            filtro={filtro}
+            indice={indice}
+            filaId={filaId}
+            bloqueada={!editable}
+            nombresAgrupacion={nombresAgrupacion}
+            onFiltro={cambiarFiltro}
+            onFila={(id) => cambiarUrl({ fila: id })}
+            onIrATiendas={irATiendas}
+            onIrATienda={irATienda}
+            onCambio={recargarTodo}
+            onRecalcular={() => void recalcular()}
+          />
+        )}
 
-      {proyeccion && pestana === "aprobacion" && (
-        <AprobacionTab
-          proyeccion={proyeccion}
-          filtro={filtro}
-          indice={indice}
-          agrupacionesMarca={optsMarca}
-          parametros={parametrosAprobacion}
-          bloqueada={!editable}
-          onFiltro={cambiarFiltro}
-          onParametros={cambiarParametrosAprobacion}
-          onLimpiar={limpiarAprobacion}
-          onCambio={recargarTodo}
-          onRecalcular={() => void recalcular()}
-          onIrAFactores={() => cambiarPestana("factores")}
-          onIrACrecimientos={() => cambiarPestana("crecimientos")}
-          onIrATiendas={irATiendas}
-        />
-      )}
+        {proyeccion && pestana === "aprobacion" && (
+          <AprobacionTab
+            proyeccion={proyeccion}
+            filtro={filtro}
+            indice={indice}
+            agrupacionesMarca={optsMarca}
+            parametros={parametrosAprobacion}
+            bloqueada={!editable}
+            onFiltro={cambiarFiltro}
+            onParametros={cambiarParametrosAprobacion}
+            onLimpiar={limpiarAprobacion}
+            onCambio={recargarTodo}
+            onRecalcular={() => void recalcular()}
+            onIrAFactores={() => cambiarPestana("factores")}
+            onIrACrecimientos={() => cambiarPestana("crecimientos")}
+            onIrATiendas={irATiendas}
+          />
+        )}
 
-      {proyeccion && pestana === "matriz" && (
-        <MatrizTab
-          proyeccion={proyeccion}
-          filtro={filtro}
-          indice={indice}
-          agrupacionesEstacionalidad={optsEstacionalidad}
-          agrupacionesMarca={optsMarca}
-          onFiltro={cambiarFiltro}
-          onLimpiar={limpiarFiltro}
-          onIrALinea={irALinea}
-          onIrATiendas={irATiendas}
-        />
-      )}
+        {proyeccion && pestana === "matriz" && (
+          <MatrizTab
+            proyeccion={proyeccion}
+            filtro={filtro}
+            indice={indice}
+            agrupacionesEstacionalidad={optsEstacionalidad}
+            agrupacionesMarca={optsMarca}
+            onFiltro={cambiarFiltro}
+            onLimpiar={limpiarFiltro}
+            onIrALinea={irALinea}
+            onIrATiendas={irATiendas}
+          />
+        )}
 
-      {proyeccion && pestana === "mensual" && (
-        <MensualTab proyeccion={proyeccion} filtro={filtro} indice={indice} agrupacionesEstacionalidad={optsEstacionalidad} agrupacionesMarca={optsMarca} onFiltro={cambiarFiltro} onLimpiar={limpiarFiltro} />
-      )}
+        {proyeccion && pestana === "mensual" && (
+          <MensualTab proyeccion={proyeccion} filtro={filtro} indice={indice} agrupacionesEstacionalidad={optsEstacionalidad} agrupacionesMarca={optsMarca} onFiltro={cambiarFiltro} onLimpiar={limpiarFiltro} />
+        )}
 
-      {!proyeccion && pestanaVisible !== "factores" && !sinProyeccion && !actual.error && <Cargando texto={estado.datos ? "Leyendo la proyección…" : "Cargando…"} />}
+        {!proyeccion && pestanaVisible !== "factores" && !sinProyeccion && !actual.error && <Cargando texto={estado.datos ? "Leyendo la proyección…" : "Cargando…"} />}
+      </TabPanel>
 
       {dialogo?.tipo === "nueva" && estado.datos && (
         <FormularioProyeccion

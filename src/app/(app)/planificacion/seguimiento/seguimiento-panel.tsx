@@ -11,7 +11,7 @@ import { ChipFiltro } from "@/components/ui/chip-filtro";
 import { Chips, type ChipItem } from "@/components/ui/chips";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Select } from "@/components/ui/form";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { DIAGNOSTICOS, type AccionRevision, type Diagnostico, type NodoSeguimientoApi, type RevisarRespuestaApi, type SeguimientoApi } from "@/lib/seguimiento/tipos-api";
 import { DetalleGml } from "./detalle-gml";
 import { RevisarModal } from "./revisar-modal";
@@ -363,73 +363,77 @@ export function SeguimientoPanel() {
                     ]}
                     activa={filtros.vista}
                     onCambiar={(v) => cambiar({ vista: v })}
+                    idBase="seguimiento"
+                    etiqueta="Vista de la tabla"
                   />
-                  <Chips etiqueta="Filtrar por diagnóstico" items={itemsDiagnostico} activo={filtros.diagnostico ?? "todos"} onCambiar={(d) => cambiar({ diagnostico: d === "todos" ? null : d })} />
-                  <div className="flex flex-wrap items-end gap-3">
-                    {conRevision && (
-                      <ChipFiltro activo={filtros.sin_revisar} onCambiar={(v) => cambiar({ sin_revisar: v })}>
-                        Solo sin revisar
-                      </ChipFiltro>
-                    )}
-                    <Field label="Género" className="w-40">
-                      <Select className="h-11" value={filtros.genero ?? ""} onChange={(e) => cambiar({ genero: e.target.value || null })}>
-                        <option value="">Todos</option>
-                        {generos.map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.nombre}
-                          </option>
-                        ))}
-                      </Select>
-                    </Field>
-                    <Field label="Mundo" className="w-44">
-                      <Select className="h-11" value={filtros.mundo ?? ""} onChange={(e) => cambiar({ mundo: e.target.value || null })}>
-                        <option value="">Todos</option>
-                        {mundos.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.nombre}
-                          </option>
-                        ))}
-                      </Select>
-                    </Field>
-                    <Field label="Buscar" className="min-w-48 flex-1 sm:max-w-xs">
-                      <Input
-                        className="h-11"
-                        type="search"
-                        value={texto}
-                        maxLength={80}
-                        placeholder="Nombre de la línea o grupo"
-                        onChange={(e) => {
-                          setTexto(e.target.value);
-                          cambiar({ q: e.target.value });
-                        }}
-                      />
-                    </Field>
-                    {hayFiltrosTabla(filtros) && (
-                      <Button variante="fantasma" className="h-11!" onClick={() => cambiar(limpiarFiltrosTabla(filtros))}>
-                        Quitar filtros
-                      </Button>
-                    )}
-                  </div>
+                  <TabPanel idBase="seguimiento" activa={filtros.vista} className="space-y-3">
+                    <Chips etiqueta="Filtrar por diagnóstico" items={itemsDiagnostico} activo={filtros.diagnostico ?? "todos"} onCambiar={(d) => cambiar({ diagnostico: d === "todos" ? null : d })} />
+                    <div className="flex flex-wrap items-end gap-3">
+                      {conRevision && (
+                        <ChipFiltro activo={filtros.sin_revisar} onCambiar={(v) => cambiar({ sin_revisar: v })}>
+                          Solo sin revisar
+                        </ChipFiltro>
+                      )}
+                      <Field label="Género" className="w-40">
+                        <Select className="h-11" value={filtros.genero ?? ""} onChange={(e) => cambiar({ genero: e.target.value || null })}>
+                          <option value="">Todos</option>
+                          {generos.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.nombre}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                      <Field label="Mundo" className="w-44">
+                        <Select className="h-11" value={filtros.mundo ?? ""} onChange={(e) => cambiar({ mundo: e.target.value || null })}>
+                          <option value="">Todos</option>
+                          {mundos.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.nombre}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                      <Field label="Buscar" className="min-w-48 flex-1 sm:max-w-xs">
+                        <Input
+                          className="h-11"
+                          type="search"
+                          value={texto}
+                          maxLength={80}
+                          placeholder="Nombre de la línea o grupo"
+                          onChange={(e) => {
+                            setTexto(e.target.value);
+                            cambiar({ q: e.target.value });
+                          }}
+                        />
+                      </Field>
+                      {hayFiltrosTabla(filtros) && (
+                        <Button variante="fantasma" className="h-11!" onClick={() => cambiar(limpiarFiltrosTabla(filtros))}>
+                          Quitar filtros
+                        </Button>
+                      )}
+                    </div>
 
-                  <TablaNodos
-                    filas={filas}
-                    seguimiento={s}
-                    columnasSegmento={columnasSegmento(s)}
-                    conRevision={conRevision}
-                    orden={orden}
-                    onOrdenar={(clave) => setOrden((o) => siguienteOrden(o, clave))}
-                    onAlternar={alternar}
-                    onDetalle={(gml) => cambiar({ gml }, "push")}
-                    onRevisar={abrirRevision}
-                    gmlAbierto={filtros.gml}
-                    cargando={seguimiento.cargando}
-                    vacio={hayFiltrosTabla(filtros) ? "Ninguna línea o grupo cumple los filtros." : "Sin líneas en este plan."}
-                  />
-                  <ul className="space-y-0.5 text-xs text-tinta-suave">
-                    <li>{NOTA_REDONDEO}</li>
-                    <li>{NOTA_CIERRE}</li>
-                    <li>«vs año anterior» compara solo las tiendas abiertas en los dos periodos (red comparable, mismas tiendas). * Anual vigente distinto de la suma de los meses.</li>
-                  </ul>
+                    <TablaNodos
+                      filas={filas}
+                      seguimiento={s}
+                      columnasSegmento={columnasSegmento(s)}
+                      conRevision={conRevision}
+                      orden={orden}
+                      onOrdenar={(clave) => setOrden((o) => siguienteOrden(o, clave))}
+                      onAlternar={alternar}
+                      onDetalle={(gml) => cambiar({ gml }, "push")}
+                      onRevisar={abrirRevision}
+                      gmlAbierto={filtros.gml}
+                      cargando={seguimiento.cargando}
+                      vacio={hayFiltrosTabla(filtros) ? "Ninguna línea o grupo cumple los filtros." : "Sin líneas en este plan."}
+                    />
+                    <ul className="space-y-0.5 text-xs text-tinta-suave">
+                      <li>{NOTA_REDONDEO}</li>
+                      <li>{NOTA_CIERRE}</li>
+                      <li>«vs año anterior» compara solo las tiendas abiertas en los dos periodos (red comparable, mismas tiendas). * Anual vigente distinto de la suma de los meses.</li>
+                    </ul>
+                  </TabPanel>
                 </div>
               </Card>
 

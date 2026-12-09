@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import { api } from "@/lib/api-client";
@@ -14,7 +14,7 @@ import type { AgrupacionEstacionalidadFila } from "@/lib/estacionalidad/tipos-ap
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Chips } from "@/components/ui/chips";
 import { Switch } from "@/components/ui/switch";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -34,6 +34,20 @@ const MAX_IDS_BLOQUE = 600;
 type Seleccion = { generoId: string | null; mundoId: string | null; nodoId: string | null };
 
 const SIN_SELECCION: Seleccion = { generoId: null, mundoId: null, nodoId: null };
+
+/**
+ * La barra de pestañas solo se pinta para quien edita: con ella, el contenido va en su `TabPanel`; sin ella (solo lectura), en un `div` sin
+ * rol, para que el panel no cite una pestaña que no existe (UX 5, §3.4).
+ */
+function PanelArbol({ conPestanas, activa, children }: { conPestanas: boolean; activa: Pestana; children: ReactNode }) {
+  return conPestanas ? (
+    <TabPanel idBase="arbol" activa={activa} className="space-y-6">
+      {children}
+    </TabPanel>
+  ) : (
+    <div className="space-y-6">{children}</div>
+  );
+}
 
 export function ArbolPanel({ rol }: { rol: Rol }) {
   const puedeEditar = puedeEditarMaestros(rol);
@@ -171,253 +185,257 @@ export function ArbolPanel({ rol }: { rol: Rol }) {
           ]}
           activa={pestana}
           onCambiar={setPestana}
+          idBase="arbol"
+          etiqueta="Secciones del árbol"
         />
       )}
 
-      {error && <Alert onCerrar={() => setError(null)}>{error}</Alert>}
+      <PanelArbol conPestanas={puedeEditar} activa={pestana}>
+        {error && <Alert onCerrar={() => setError(null)}>{error}</Alert>}
 
-      {pestana === "importar" && puedeEditar ? (
-        <div className="space-y-4">
-          <Chips<TipoImportacion>
-            items={[
-              { id: "arbol", label: "Árbol" },
-              { id: "nivel", label: "Niveles de planificación" },
-            ]}
-            activo={tipoImportacion}
-            onCambiar={setTipoImportacion}
-            etiqueta="Qué importar"
-          />
-          {tipoImportacion === "arbol" ? (
-            <ImportarCsv
-              key="arbol"
-              onAplicado={() => {
-                setPestana("arbol");
-                void recargar();
-              }}
-            />
-          ) : (
-            <ImportarNivel
-              key="nivel"
-              arbol={arbol}
-              onAplicado={() => {
-                setPestana("arbol");
-                void recargar();
-              }}
-            />
-          )}
-        </div>
-      ) : (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="w-full max-w-xl flex-1">
-              <BuscadorLineas
-                arbol={arbol}
-                valor={busqueda}
-                onCambiar={setBusqueda}
-                onElegir={(s) => {
-                  setSel(s);
-                  setBusqueda("");
-                }}
-                puedeEditar={puedeEditar}
-                ocupadoNivel={ocupadoNivel}
-                onCambiarNivelLinea={cambiarNivel}
-              />
-            </div>
-            <Switch checked={mostrarInactivos} onChange={setMostrarInactivos} label="Mostrar inactivos" />
-          </div>
-
-          {r && (
-            <p className="text-sm text-tinta-suave">
-              {formatearNumero(r.generos)} géneros · {formatearNumero(r.mundos)} mundos · {formatearNumero(r.lineas)} líneas ·{" "}
-              {formatearNumero(r.nodos)} nodos · {formatearNumero(r.nodos_gmle)} abiertos a GMLE ({formatearNumero(r.equivalencias_en_gmle)} equivalencias) ·{" "}
-              {formatearNumero(r.equivalencias)} equivalencias ·{" "}
-              {puedeEditar ? (
-                <Link
-                  href="/maestros/estacionalidad?pestana=faltantes"
-                  className={`underline-offset-2 hover:underline ${r.equivalencias_sin_agrupacion > 0 ? "text-alerta" : "text-exito"}`}
-                  title="Ver las faltantes en Agrupaciones de estacionalidad"
-                >
-                  {formatearNumero(r.equivalencias_sin_agrupacion)} sin agrupación
-                </Link>
-              ) : (
-                <span>{formatearNumero(r.equivalencias_sin_agrupacion)} sin agrupación</span>
-              )}
-              {cargando && <span className="ml-2 italic">Actualizando…</span>}
-            </p>
-          )}
-
-          {r && (
-            <Chips<FiltroNivel>
+        {pestana === "importar" && puedeEditar ? (
+          <div className="space-y-4">
+            <Chips<TipoImportacion>
               items={[
-                { id: "todos", label: "Todos los nodos", conteo: r.nodos },
-                { id: "gmle", label: "Abiertos a GMLE", conteo: r.nodos_gmle },
+                { id: "arbol", label: "Árbol" },
+                { id: "nivel", label: "Niveles de planificación" },
               ]}
-              activo={filtroNivel}
-              onCambiar={setFiltroNivel}
-              etiqueta="Filtrar por nivel de planificación"
+              activo={tipoImportacion}
+              onCambiar={setTipoImportacion}
+              etiqueta="Qué importar"
             />
-          )}
-
-          {avisoNivel && (
-            <div className="space-y-2">
-              <Alert tono="exito" onCerrar={() => setAvisoNivel(null)}>
-                {avisoNivel.exito}
-              </Alert>
-              {avisoNivel.sinAgrupacion > 0 && (
-                <Alert tono="info">
-                  {avisoNivel.sinAgrupacion} equivalencia{avisoNivel.sinAgrupacion === 1 ? "" : "s"} sin agrupación de estacionalidad: M7 no podrá proyectarla
-                  {avisoNivel.sinAgrupacion === 1 ? "" : "s"}.{" "}
-                  <Link href="/maestros/estacionalidad?pestana=faltantes" className="font-medium underline underline-offset-2">
-                    Ver las faltantes
-                  </Link>
-                </Alert>
-              )}
-            </div>
-          )}
-
-          {gmlEspecial.error && (
-            <Alert tono="info" onCerrar={() => gmlEspecial.setError(null)}>
-              No se pudieron cargar las marcas relevantes por nodo: {gmlEspecial.error}. El árbol funciona igual, sin ese dato.{" "}
-              <button type="button" onClick={() => void gmlEspecial.recargar()} className="font-medium underline underline-offset-2">
-                Reintentar
-              </button>
-            </Alert>
-          )}
-
-          {cargando && !arbol && <p className="text-sm text-tinta-suave">Cargando el árbol…</p>}
-
-          {agrupaciones.error && (
-            <Alert onCerrar={() => agrupaciones.setError(null)}>
-              No se pudieron cargar las agrupaciones de estacionalidad: {agrupaciones.error}. La columna Equivalencias muestra la agrupación pero no
-              permite cambiarla.{" "}
-              <button type="button" onClick={() => void agrupaciones.recargar()} className="font-medium underline underline-offset-2">
-                Reintentar
-              </button>
-            </Alert>
-          )}
-
-          {responsables.error && (
-            <Alert tono="info" onCerrar={() => responsables.setError(null)}>
-              No se pudo cargar el responsable de cada combinación: {responsables.error}. El árbol funciona igual, sin mostrar responsables.{" "}
-              <button type="button" onClick={() => void responsables.recargar()} className="font-medium underline underline-offset-2">
-                Reintentar
-              </button>
-            </Alert>
-          )}
-
-          {arbol && generos.length === 0 && (
-            <EmptyState titulo="El árbol está vacío" detalle="No hay géneros activos. Un administrador puede crearlos en Catálogos." />
-          )}
-
-          {arbol && generos.length > 0 && (
-            <div className="grid gap-4 lg:grid-cols-12">
-              <div className="lg:col-span-2">
-                <Columna titulo="Géneros" subtitulo={`${generos.length} · ${soloGmle ? "nodos abiertos a GMLE" : "nodos vigentes"}`}>
-                  <ul className="space-y-0.5">
-                    {generos.map((g) => (
-                      <li key={g.id}>
-                        <FilaColumna
-                          seleccionada={g.id === generoSel?.id}
-                          atenuada={!g.activo}
-                          onClick={() => setSel({ generoId: g.id, mundoId: null, nodoId: null })}
-                        >
-                          <span className="min-w-0">
-                            <span className="block truncate font-medium">{g.nombre}</span>
-                            {!g.activo && <Badge tono="alerta">Inactivo</Badge>}
-                          </span>
-                          <span className="shrink-0 text-xs text-tinta-suave">{nodosVigentesPorGenero(g)}</span>
-                        </FilaColumna>
-                      </li>
-                    ))}
-                  </ul>
-                </Columna>
+            {tipoImportacion === "arbol" ? (
+              <ImportarCsv
+                key="arbol"
+                onAplicado={() => {
+                  setPestana("arbol");
+                  void recargar();
+                }}
+              />
+            ) : (
+              <ImportarNivel
+                key="nivel"
+                arbol={arbol}
+                onAplicado={() => {
+                  setPestana("arbol");
+                  void recargar();
+                }}
+              />
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="w-full max-w-xl flex-1">
+                <BuscadorLineas
+                  arbol={arbol}
+                  valor={busqueda}
+                  onCambiar={setBusqueda}
+                  onElegir={(s) => {
+                    setSel(s);
+                    setBusqueda("");
+                  }}
+                  puedeEditar={puedeEditar}
+                  ocupadoNivel={ocupadoNivel}
+                  onCambiarNivelLinea={cambiarNivel}
+                />
               </div>
+              <Switch checked={mostrarInactivos} onChange={setMostrarInactivos} label="Mostrar inactivos" />
+            </div>
 
-              <div className="lg:col-span-2">
-                {generoSel ? (
-                  <Columna titulo="Mundos" subtitulo={generoSel.nombre}>
+            {r && (
+              <p className="text-sm text-tinta-suave">
+                {formatearNumero(r.generos)} géneros · {formatearNumero(r.mundos)} mundos · {formatearNumero(r.lineas)} líneas ·{" "}
+                {formatearNumero(r.nodos)} nodos · {formatearNumero(r.nodos_gmle)} abiertos a GMLE ({formatearNumero(r.equivalencias_en_gmle)} equivalencias) ·{" "}
+                {formatearNumero(r.equivalencias)} equivalencias ·{" "}
+                {puedeEditar ? (
+                  <Link
+                    href="/maestros/estacionalidad?pestana=faltantes"
+                    className={`underline-offset-2 hover:underline ${r.equivalencias_sin_agrupacion > 0 ? "text-alerta" : "text-exito"}`}
+                    title="Ver las faltantes en Agrupaciones de estacionalidad"
+                  >
+                    {formatearNumero(r.equivalencias_sin_agrupacion)} sin agrupación
+                  </Link>
+                ) : (
+                  <span>{formatearNumero(r.equivalencias_sin_agrupacion)} sin agrupación</span>
+                )}
+                {cargando && <span className="ml-2 italic">Actualizando…</span>}
+              </p>
+            )}
+
+            {r && (
+              <Chips<FiltroNivel>
+                items={[
+                  { id: "todos", label: "Todos los nodos", conteo: r.nodos },
+                  { id: "gmle", label: "Abiertos a GMLE", conteo: r.nodos_gmle },
+                ]}
+                activo={filtroNivel}
+                onCambiar={setFiltroNivel}
+                etiqueta="Filtrar por nivel de planificación"
+              />
+            )}
+
+            {avisoNivel && (
+              <div className="space-y-2">
+                <Alert tono="exito" onCerrar={() => setAvisoNivel(null)}>
+                  {avisoNivel.exito}
+                </Alert>
+                {avisoNivel.sinAgrupacion > 0 && (
+                  <Alert tono="info">
+                    {avisoNivel.sinAgrupacion} equivalencia{avisoNivel.sinAgrupacion === 1 ? "" : "s"} sin agrupación de estacionalidad: M7 no podrá proyectarla
+                    {avisoNivel.sinAgrupacion === 1 ? "" : "s"}.{" "}
+                    <Link href="/maestros/estacionalidad?pestana=faltantes" className="font-medium underline underline-offset-2">
+                      Ver las faltantes
+                    </Link>
+                  </Alert>
+                )}
+              </div>
+            )}
+
+            {gmlEspecial.error && (
+              <Alert tono="info" onCerrar={() => gmlEspecial.setError(null)}>
+                No se pudieron cargar las marcas relevantes por nodo: {gmlEspecial.error}. El árbol funciona igual, sin ese dato.{" "}
+                <button type="button" onClick={() => void gmlEspecial.recargar()} className="font-medium underline underline-offset-2">
+                  Reintentar
+                </button>
+              </Alert>
+            )}
+
+            {cargando && !arbol && <p className="text-sm text-tinta-suave">Cargando el árbol…</p>}
+
+            {agrupaciones.error && (
+              <Alert onCerrar={() => agrupaciones.setError(null)}>
+                No se pudieron cargar las agrupaciones de estacionalidad: {agrupaciones.error}. La columna Equivalencias muestra la agrupación pero no
+                permite cambiarla.{" "}
+                <button type="button" onClick={() => void agrupaciones.recargar()} className="font-medium underline underline-offset-2">
+                  Reintentar
+                </button>
+              </Alert>
+            )}
+
+            {responsables.error && (
+              <Alert tono="info" onCerrar={() => responsables.setError(null)}>
+                No se pudo cargar el responsable de cada combinación: {responsables.error}. El árbol funciona igual, sin mostrar responsables.{" "}
+                <button type="button" onClick={() => void responsables.recargar()} className="font-medium underline underline-offset-2">
+                  Reintentar
+                </button>
+              </Alert>
+            )}
+
+            {arbol && generos.length === 0 && (
+              <EmptyState titulo="El árbol está vacío" detalle="No hay géneros activos. Un administrador puede crearlos en Catálogos." />
+            )}
+
+            {arbol && generos.length > 0 && (
+              <div className="grid gap-4 lg:grid-cols-12">
+                <div className="lg:col-span-2">
+                  <Columna titulo="Géneros" subtitulo={`${generos.length} · ${soloGmle ? "nodos abiertos a GMLE" : "nodos vigentes"}`}>
                     <ul className="space-y-0.5">
-                      {generoSel.mundos.map((m) => {
-                        const n = soloGmle ? m.lineas.filter(cuentaNodo).length : m.lineas.length;
-                        const quien = textoResponsable(celdasResponsables.get(claveCelda(generoSel.id, m.id)));
-                        return (
-                          <li key={m.id}>
-                            <FilaColumna
-                              seleccionada={m.id === mundoSel?.id}
-                              atenuada={!m.activo || n === 0}
-                              onClick={() => setSel({ generoId: generoSel.id, mundoId: m.id, nodoId: null })}
-                            >
-                              <span className="min-w-0">
-                                <span className="block truncate font-medium">{m.nombre}</span>
-                                {!m.activo && <Badge tono="alerta">Inactivo</Badge>}
-                                {quien && (
-                                  <span className={`block break-words text-xs leading-tight ${quien.tono === "alerta" ? "text-alerta" : "text-tinta-suave"}`}>{quien.texto}</span>
-                                )}
-                              </span>
-                              <span className="shrink-0 text-xs text-tinta-suave">
-                                {n} {soloGmle ? (n === 1 ? "abierta" : "abiertas") : `línea${n === 1 ? "" : "s"}`}
-                              </span>
-                            </FilaColumna>
-                          </li>
-                        );
-                      })}
+                      {generos.map((g) => (
+                        <li key={g.id}>
+                          <FilaColumna
+                            seleccionada={g.id === generoSel?.id}
+                            atenuada={!g.activo}
+                            onClick={() => setSel({ generoId: g.id, mundoId: null, nodoId: null })}
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate font-medium">{g.nombre}</span>
+                              {!g.activo && <Badge tono="alerta">Inactivo</Badge>}
+                            </span>
+                            <span className="shrink-0 text-xs text-tinta-suave">{nodosVigentesPorGenero(g)}</span>
+                          </FilaColumna>
+                        </li>
+                      ))}
                     </ul>
                   </Columna>
-                ) : (
-                  <Columna titulo="Mundos">
-                    <EmptyState titulo="Elige un género" />
-                  </Columna>
-                )}
-              </div>
+                </div>
 
-              <div className="lg:col-span-4">
-                {generoSel && mundoSel ? (
-                  <ColumnaLineas
-                    key={mundoSel.id}
-                    genero={generoSel}
-                    mundo={mundoSel}
-                    nodoSelId={nodoSel?.nodo_id ?? null}
-                    onSeleccionar={(nodoId) => setSel({ ...sel, generoId: generoSel.id, mundoId: mundoSel.id, nodoId })}
-                    puedeEditar={puedeEditar}
-                    celdaResponsable={celdasResponsables.get(claveCelda(generoSel.id, mundoSel.id)) ?? null}
-                    onCambio={recargarSilencioso}
-                    onError={setError}
-                    onMovido={(mundoId, nodoId) => setSel({ generoId: generoSel.id, mundoId, nodoId })}
-                    onCambiarNivel={cambiarNivel}
-                    ocupadoNivel={ocupadoNivel}
-                    soloGmle={soloGmle}
-                    relevantesPorNodo={puedeEditar ? relevantesPorNodo : null}
-                  />
-                ) : (
-                  <Columna titulo="Líneas">
-                    <EmptyState titulo="Elige un mundo" detalle="Las líneas se listan por género y mundo." />
-                  </Columna>
-                )}
-              </div>
+                <div className="lg:col-span-2">
+                  {generoSel ? (
+                    <Columna titulo="Mundos" subtitulo={generoSel.nombre}>
+                      <ul className="space-y-0.5">
+                        {generoSel.mundos.map((m) => {
+                          const n = soloGmle ? m.lineas.filter(cuentaNodo).length : m.lineas.length;
+                          const quien = textoResponsable(celdasResponsables.get(claveCelda(generoSel.id, m.id)));
+                          return (
+                            <li key={m.id}>
+                              <FilaColumna
+                                seleccionada={m.id === mundoSel?.id}
+                                atenuada={!m.activo || n === 0}
+                                onClick={() => setSel({ generoId: generoSel.id, mundoId: m.id, nodoId: null })}
+                              >
+                                <span className="min-w-0">
+                                  <span className="block truncate font-medium">{m.nombre}</span>
+                                  {!m.activo && <Badge tono="alerta">Inactivo</Badge>}
+                                  {quien && (
+                                    <span className={`block break-words text-xs leading-tight ${quien.tono === "alerta" ? "text-alerta" : "text-tinta-suave"}`}>{quien.texto}</span>
+                                  )}
+                                </span>
+                                <span className="shrink-0 text-xs text-tinta-suave">
+                                  {n} {soloGmle ? (n === 1 ? "abierta" : "abiertas") : `línea${n === 1 ? "" : "s"}`}
+                                </span>
+                              </FilaColumna>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </Columna>
+                  ) : (
+                    <Columna titulo="Mundos">
+                      <EmptyState titulo="Elige un género" />
+                    </Columna>
+                  )}
+                </div>
 
-              <div className="lg:col-span-4">
-                {generoSel && mundoSel && nodoSel ? (
-                  <ColumnaEquivalencias
-                    key={nodoSel.nodo_id}
-                    genero={generoSel}
-                    mundo={mundoSel}
-                    nodo={nodoSel}
-                    puedeEditar={puedeEditar}
-                    agrupaciones={agrupaciones.datos}
-                    agrupacionesDisponibles={agrupaciones.error === null}
-                    onCambio={recargarSilencioso}
-                    onError={setError}
-                  />
-                ) : (
-                  <Columna titulo="Equivalencias">
-                    <EmptyState titulo="Elige una línea" detalle="Cada nodo género-mundo-línea tiene sus propias equivalencias." />
-                  </Columna>
-                )}
+                <div className="lg:col-span-4">
+                  {generoSel && mundoSel ? (
+                    <ColumnaLineas
+                      key={mundoSel.id}
+                      genero={generoSel}
+                      mundo={mundoSel}
+                      nodoSelId={nodoSel?.nodo_id ?? null}
+                      onSeleccionar={(nodoId) => setSel({ ...sel, generoId: generoSel.id, mundoId: mundoSel.id, nodoId })}
+                      puedeEditar={puedeEditar}
+                      celdaResponsable={celdasResponsables.get(claveCelda(generoSel.id, mundoSel.id)) ?? null}
+                      onCambio={recargarSilencioso}
+                      onError={setError}
+                      onMovido={(mundoId, nodoId) => setSel({ generoId: generoSel.id, mundoId, nodoId })}
+                      onCambiarNivel={cambiarNivel}
+                      ocupadoNivel={ocupadoNivel}
+                      soloGmle={soloGmle}
+                      relevantesPorNodo={puedeEditar ? relevantesPorNodo : null}
+                    />
+                  ) : (
+                    <Columna titulo="Líneas">
+                      <EmptyState titulo="Elige un mundo" detalle="Las líneas se listan por género y mundo." />
+                    </Columna>
+                  )}
+                </div>
+
+                <div className="lg:col-span-4">
+                  {generoSel && mundoSel && nodoSel ? (
+                    <ColumnaEquivalencias
+                      key={nodoSel.nodo_id}
+                      genero={generoSel}
+                      mundo={mundoSel}
+                      nodo={nodoSel}
+                      puedeEditar={puedeEditar}
+                      agrupaciones={agrupaciones.datos}
+                      agrupacionesDisponibles={agrupaciones.error === null}
+                      onCambio={recargarSilencioso}
+                      onError={setError}
+                    />
+                  ) : (
+                    <Columna titulo="Equivalencias">
+                      <EmptyState titulo="Elige una línea" detalle="Cada nodo género-mundo-línea tiene sus propias equivalencias." />
+                    </Columna>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
-        </>
-      )}
+            )}
+          </>
+        )}
+      </PanelArbol>
     </div>
   );
 }

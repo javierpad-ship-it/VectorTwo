@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { ChipsMultiples } from "@/components/ui/chips-multiples";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Select } from "@/components/ui/form";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { formatearNumero, plural } from "@/lib/formato";
 import type { AprobacionApi, FilaAprobacionApi, FiltroLote } from "@/lib/aprobacion/tipos-api";
 import type { EstadoPropuestaGM } from "@/lib/ia/tipos-api";
@@ -159,6 +159,8 @@ export function CabeceraAprobacion({
         items={[anioEnCurso, anioEnCurso + 1].map((a) => ({ id: a === anioEnCurso ? "y" : "y1", label: `${etiquetaAnio(a, anioEnCurso, iaVisible)} (${formatearNumero(cuenta(a))})` }))}
         activa={anio === anioEnCurso ? "y" : "y1"}
         onCambiar={(id) => onAnio(id === "y" ? anioEnCurso : anioEnCurso + 1)}
+        idBase="aprobacion-anio"
+        etiqueta="Año que se aprueba"
       />
       <p className="text-xs text-tinta-suave">{TEXTO_ORDEN_ANIOS}</p>
     </div>
@@ -535,20 +537,22 @@ export function AprobacionTab({
               onIrATiendas={onIrATiendas}
               iaVisible={iaVisible}
             />
-            {puedeDevolver && (
-              <AvisoColaLargaHeredada cuenta={datos.cola_larga_heredada} anioEnCurso={y} onDevolver={() => setDialogo({ tipo: "devolver", clave: crypto.randomUUID() })} />
-            )}
-            <FiltrosAprobacion
-              filtro={filtro}
-              indice={indice}
-              agrupacionesMarca={agrupacionesMarca}
-              parametros={parametros}
-              conIa={datos.anio === y + 1 && iaVisible}
-              onFiltro={onFiltro}
-              onParametros={cambiarParametros}
-              onLimpiar={onLimpiar}
-            />
-            <ListaAprobacion key={`${datos.anio}-${datos.modo}-${datos.calculado_at}`} datos={datos} filtro={filtro} parametros={parametros} editable={editable} onRevisar={revisar} iaVisible={iaVisible} />
+            <TabPanel idBase="aprobacion-anio" activa={datos.anio === y ? "y" : "y1"} className="space-y-4">
+              {puedeDevolver && (
+                <AvisoColaLargaHeredada cuenta={datos.cola_larga_heredada} anioEnCurso={y} onDevolver={() => setDialogo({ tipo: "devolver", clave: crypto.randomUUID() })} />
+              )}
+              <FiltrosAprobacion
+                filtro={filtro}
+                indice={indice}
+                agrupacionesMarca={agrupacionesMarca}
+                parametros={parametros}
+                conIa={datos.anio === y + 1 && iaVisible}
+                onFiltro={onFiltro}
+                onParametros={cambiarParametros}
+                onLimpiar={onLimpiar}
+              />
+              <ListaAprobacion key={`${datos.anio}-${datos.modo}-${datos.calculado_at}`} datos={datos} filtro={filtro} parametros={parametros} editable={editable} onRevisar={revisar} iaVisible={iaVisible} />
+            </TabPanel>
           </div>
         )}
       </Card>

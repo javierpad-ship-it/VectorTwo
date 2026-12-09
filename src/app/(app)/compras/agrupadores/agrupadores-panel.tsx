@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import type { Rol } from "@/lib/auth/roles";
 import { useOpciones, useViajes } from "@/lib/compras/agrupadores/use-agrupadores";
 import { Alert } from "@/components/ui/alert";
-import { Tabs, type TabItem } from "@/components/ui/tabs";
+import { TabPanel, Tabs, type TabItem } from "@/components/ui/tabs";
 import { BarraViajeActiva } from "@/components/compras/agrupadores/barra-viaje-activo";
 import type { ContextoAgrupadores } from "@/components/compras/agrupadores/contexto";
 import type { MensajeAgrupador } from "@/components/compras/agrupadores/detalle-embarque";
@@ -113,58 +113,60 @@ export function AgrupadoresPanel({ rol, perfilId, viajeActivoInicial }: { rol: R
         />
       )}
 
-      <Tabs items={items} activa={parametros.pestana} onCambiar={cambiarPestana} />
+      <Tabs items={items} activa={parametros.pestana} onCambiar={cambiarPestana} idBase="agrupadores" etiqueta="Secciones de viajes y embarques" />
 
-      {mensaje && (
-        <Alert tono={mensaje.tono} onCerrar={() => setMensaje(null)}>
-          {mensaje.texto}
-          {mensaje.avisos && mensaje.avisos.length > 0 && (
-            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">
-              {mensaje.avisos.map((a, i) => (
-                <li key={i}>{a}</li>
-              ))}
-            </ul>
-          )}
-        </Alert>
-      )}
-      {errorBase && (
-        <Alert
-          onCerrar={limpiarErrores}
-          onReintentar={() => {
-            limpiarErrores();
-            void recargarBase();
-          }}
-        >
-          {errorBase}
-        </Alert>
-      )}
+      <TabPanel idBase="agrupadores" activa={parametros.pestana} className="space-y-5">
+        {mensaje && (
+          <Alert tono={mensaje.tono} onCerrar={() => setMensaje(null)}>
+            {mensaje.texto}
+            {mensaje.avisos && mensaje.avisos.length > 0 && (
+              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">
+                {mensaje.avisos.map((a, i) => (
+                  <li key={i}>{a}</li>
+                ))}
+              </ul>
+            )}
+          </Alert>
+        )}
+        {errorBase && (
+          <Alert
+            onCerrar={limpiarErrores}
+            onReintentar={() => {
+              limpiarErrores();
+              void recargarBase();
+            }}
+          >
+            {errorBase}
+          </Alert>
+        )}
 
-      {parametros.pestana === "embarques" && <PanelEmbarques ctx={contexto} />}
-      {parametros.pestana === "por-cerrar" && <PanelPorCerrar ctx={contexto} lectura={puedeCerrarLlegadas(rol) ? null : llegadasComprador} onCambio={() => resumenLlegadas.recargar()} />}
-      {parametros.pestana === "viajes" && <PanelViajes ctx={contexto} />}
-      {parametros.pestana === "sin-agrupador" && (
-        <PestanaSinAgrupador
-          parametros={parametros}
-          viajeActivo={activo.valor}
-          viajes={viajes.datos?.viajes ?? []}
-          opciones={opciones.datos}
-          onCambiar={contexto.cambiar}
-          onRecargar={recargarBase}
-          onMensaje={setMensaje}
-        />
-      )}
-      {parametros.pestana === "importar" && (
-        <PestanaImportar
-          onAplicado={() => void recargarBase()}
-          onVerEmbarques={() => cambiarPestana("embarques")}
-          enlaceCreado={(c) => {
-            if (c.tipo === "viaje") return href({ pestana: "viajes", viaje: c.id, embarque: null });
-            if (c.tipo === "embarque") return href({ pestana: "embarques", embarque: c.id, viaje: null });
-            const p = opciones.datos?.paquetes.find((x) => x.id === c.id);
-            return p ? href({ pestana: "embarques", embarque: p.embarque_id, viaje: null }) : null;
-          }}
-        />
-      )}
+        {parametros.pestana === "embarques" && <PanelEmbarques ctx={contexto} />}
+        {parametros.pestana === "por-cerrar" && <PanelPorCerrar ctx={contexto} lectura={puedeCerrarLlegadas(rol) ? null : llegadasComprador} onCambio={() => resumenLlegadas.recargar()} />}
+        {parametros.pestana === "viajes" && <PanelViajes ctx={contexto} />}
+        {parametros.pestana === "sin-agrupador" && (
+          <PestanaSinAgrupador
+            parametros={parametros}
+            viajeActivo={activo.valor}
+            viajes={viajes.datos?.viajes ?? []}
+            opciones={opciones.datos}
+            onCambiar={contexto.cambiar}
+            onRecargar={recargarBase}
+            onMensaje={setMensaje}
+          />
+        )}
+        {parametros.pestana === "importar" && (
+          <PestanaImportar
+            onAplicado={() => void recargarBase()}
+            onVerEmbarques={() => cambiarPestana("embarques")}
+            enlaceCreado={(c) => {
+              if (c.tipo === "viaje") return href({ pestana: "viajes", viaje: c.id, embarque: null });
+              if (c.tipo === "embarque") return href({ pestana: "embarques", embarque: c.id, viaje: null });
+              const p = opciones.datos?.paquetes.find((x) => x.id === c.id);
+              return p ? href({ pestana: "embarques", embarque: p.embarque_id, viaje: null }) : null;
+            }}
+          />
+        )}
+      </TabPanel>
     </div>
   );
 }

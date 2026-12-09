@@ -15,7 +15,7 @@ import { Field, Input, Select } from "@/components/ui/form";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { useConfirmar } from "@/components/ui/use-confirmar";
 import { BadgeTemporada, VistaPreviaNombre, mensajeError } from "../comunes";
 
@@ -66,42 +66,46 @@ export function CatalogosPanel({ rol }: { rol: Rol }) {
         ]}
         activa={pestana}
         onCambiar={setPestana}
+        idBase="catalogos"
+        etiqueta="Catálogos del árbol"
       />
 
-      {errorArbol && (
-        <Alert onCerrar={() => setErrorArbol(null)}>
-          No se pudo cargar el árbol para calcular los avisos de desactivación: {errorArbol}
-        </Alert>
-      )}
+      <TabPanel idBase="catalogos" activa={pestana} className="space-y-6">
+        {errorArbol && (
+          <Alert onCerrar={() => setErrorArbol(null)}>
+            No se pudo cargar el árbol para calcular los avisos de desactivación: {errorArbol}
+          </Alert>
+        )}
 
-      {pestana === "generos" && (
-        <CatalogoPlano<CatalogoFila>
-          key="generos"
-          recurso="generos"
-          singular="género"
-          plural="géneros"
-          puedeEditar={admin}
-          hijos={HIJOS_NODOS}
-          vigentes={(f) => conteos.porGenero.get(f.id) ?? 0}
-          notaPie={NOTA_PIE_NODOS}
-          onCambio={recargarArbol}
-        />
-      )}
-      {pestana === "mundos" && (
-        <CatalogoPlano<CatalogoFila>
-          key="mundos"
-          recurso="mundos"
-          singular="mundo"
-          plural="mundos"
-          puedeEditar={admin}
-          hijos={HIJOS_NODOS}
-          vigentes={(f) => conteos.porMundo.get(f.id) ?? 0}
-          notaPie={NOTA_PIE_NODOS}
-          onCambio={recargarArbol}
-        />
-      )}
-      {pestana === "lineas" && <Lineas puedeEditar onCambio={recargarArbol} />}
-      {pestana === "tallas" && <AgrupacionesTalla />}
+        {pestana === "generos" && (
+          <CatalogoPlano<CatalogoFila>
+            key="generos"
+            recurso="generos"
+            singular="género"
+            plural="géneros"
+            puedeEditar={admin}
+            hijos={HIJOS_NODOS}
+            vigentes={(f) => conteos.porGenero.get(f.id) ?? 0}
+            notaPie={NOTA_PIE_NODOS}
+            onCambio={recargarArbol}
+          />
+        )}
+        {pestana === "mundos" && (
+          <CatalogoPlano<CatalogoFila>
+            key="mundos"
+            recurso="mundos"
+            singular="mundo"
+            plural="mundos"
+            puedeEditar={admin}
+            hijos={HIJOS_NODOS}
+            vigentes={(f) => conteos.porMundo.get(f.id) ?? 0}
+            notaPie={NOTA_PIE_NODOS}
+            onCambio={recargarArbol}
+          />
+        )}
+        {pestana === "lineas" && <Lineas puedeEditar onCambio={recargarArbol} />}
+        {pestana === "tallas" && <AgrupacionesTalla />}
+      </TabPanel>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import type { EstadoTienda, TiendaFila, UbicacionIgnoradaApi } from "@/lib/tiendas/tipos-api";
 import { formatearNumero, plural } from "@/lib/formato";
 import { Alert } from "@/components/ui/alert";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { hoyLimaCliente } from "./comunes";
 import { TiendasTab, type FiltroEstado } from "./tiendas-tab";
@@ -97,55 +97,59 @@ function PanelTiendas({ rol, ubicaciones }: { rol: Rol; ubicaciones: Ubicaciones
         ]}
         activa={pestana}
         onCambiar={cambiarPestana}
+        idBase="tiendas"
+        etiqueta="Secciones de tiendas y aperturas"
       />
 
-      <p className="text-sm text-tinta-suave">
-        {plural(resumen.tiendas, "tienda", "tiendas")} · {formatearNumero(resumen.cds)} CD · {formatearNumero(resumen.porEstado.Activa)} activas ·{" "}
-        {formatearNumero(resumen.porEstado.Planificada)} planificadas · {formatearNumero(resumen.porEstado.Cerrada)} cerradas ·{" "}
-        {formatearNumero(resumen.sinFecha.length)} sin fecha de apertura
-        {ubicaciones && !ubicaciones.error && !ubicaciones.cargando && <> · {plural(ubicaciones.datos.length, "ubicación ignorada", "ubicaciones ignoradas")}</>}
-        {tiendas.cargando && <span className="ml-2 italic">Actualizando…</span>}
-      </p>
+      <TabPanel idBase="tiendas" activa={pestana} className="space-y-6">
+        <p className="text-sm text-tinta-suave">
+          {plural(resumen.tiendas, "tienda", "tiendas")} · {formatearNumero(resumen.cds)} CD · {formatearNumero(resumen.porEstado.Activa)} activas ·{" "}
+          {formatearNumero(resumen.porEstado.Planificada)} planificadas · {formatearNumero(resumen.porEstado.Cerrada)} cerradas ·{" "}
+          {formatearNumero(resumen.sinFecha.length)} sin fecha de apertura
+          {ubicaciones && !ubicaciones.error && !ubicaciones.cargando && <> · {plural(ubicaciones.datos.length, "ubicación ignorada", "ubicaciones ignoradas")}</>}
+          {tiendas.cargando && <span className="ml-2 italic">Actualizando…</span>}
+        </p>
 
-      {tiendas.error && <Alert onCerrar={() => tiendas.setError(null)}>No se pudieron cargar las tiendas: {tiendas.error}</Alert>}
+        {tiendas.error && <Alert onCerrar={() => tiendas.setError(null)}>No se pudieron cargar las tiendas: {tiendas.error}</Alert>}
 
-      {pestana === "tiendas" && (
-        <TiendasTab
-          tiendas={tiendas.datos}
-          cargando={tiendas.cargando}
-          puedeEditar={puedeEditar}
-          mostrarInactivos={mostrarInactivos}
-          hoy={hoy}
-          filtroEstado={filtroEstado}
-          onFiltroEstado={setFiltroEstado}
-          onCambio={tiendas.recargar}
-        />
-      )}
-
-      {pestana === "calendario" && (
-        <CalendarioTab mostrarInactivos={mostrarInactivos} hoyInicial={hoy} sinFechaApertura={resumen.sinFecha} onIrAPlanificadas={irAPlanificadas} />
-      )}
-
-      {pestana === "ignoradas" && ubicaciones && (
-        <>
-          {ubicaciones.error && <Alert onCerrar={() => ubicaciones.setError(null)}>No se pudieron cargar las ubicaciones ignoradas: {ubicaciones.error}</Alert>}
-          <UbicacionesTab
-            ubicaciones={ubicaciones.datos}
-            cargando={ubicaciones.cargando}
-            onCambio={ubicaciones.recargar}
-            onIrATiendas={() => setPestana("tiendas")}
+        {pestana === "tiendas" && (
+          <TiendasTab
+            tiendas={tiendas.datos}
+            cargando={tiendas.cargando}
+            puedeEditar={puedeEditar}
+            mostrarInactivos={mostrarInactivos}
+            hoy={hoy}
+            filtroEstado={filtroEstado}
+            onFiltroEstado={setFiltroEstado}
+            onCambio={tiendas.recargar}
           />
-        </>
-      )}
+        )}
 
-      {pestana === "importar" && (
-        <ImportarTiendas
-          onAplicado={() => {
-            setPestana("tiendas");
-            void tiendas.recargar();
-          }}
-        />
-      )}
+        {pestana === "calendario" && (
+          <CalendarioTab mostrarInactivos={mostrarInactivos} hoyInicial={hoy} sinFechaApertura={resumen.sinFecha} onIrAPlanificadas={irAPlanificadas} />
+        )}
+
+        {pestana === "ignoradas" && ubicaciones && (
+          <>
+            {ubicaciones.error && <Alert onCerrar={() => ubicaciones.setError(null)}>No se pudieron cargar las ubicaciones ignoradas: {ubicaciones.error}</Alert>}
+            <UbicacionesTab
+              ubicaciones={ubicaciones.datos}
+              cargando={ubicaciones.cargando}
+              onCambio={ubicaciones.recargar}
+              onIrATiendas={() => setPestana("tiendas")}
+            />
+          </>
+        )}
+
+        {pestana === "importar" && (
+          <ImportarTiendas
+            onAplicado={() => {
+              setPestana("tiendas");
+              void tiendas.recargar();
+            }}
+          />
+        )}
+      </TabPanel>
     </div>
   );
 }

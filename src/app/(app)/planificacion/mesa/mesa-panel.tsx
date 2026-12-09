@@ -10,7 +10,7 @@ import { Chips } from "@/components/ui/chips";
 import { DialogoConfirmar } from "@/components/ui/dialogo-confirmar";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Select } from "@/components/ui/form";
-import { Tabs } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { api } from "@/lib/api-client";
 import { mensajeError } from "@/lib/formato";
 import type { CorridaApi, EstadoMesaApi, LaminaDetalleApi, LaminaPropiaApi, MesaApi, MesaExportarApi, OpcionesMesaApi, ParametrosMotorMesa } from "@/lib/mesa/tipos-api";
@@ -520,125 +520,131 @@ export function MesaPanel({ esAdmin = false }: { esAdmin?: boolean } = {}) {
           ]}
           activa={filtros.pestana}
           onCambiar={(p) => cambiar({ pestana: p }, "push")}
+          idBase="mesa"
+          etiqueta="Secciones de la mesa"
         />
       )}
 
-      {o && filtros.pestana === "laminas" && (
-        <PestanaLaminas laminas={m?.laminas ?? []} sinLamina={o.gml_sin_lamina} opciones={o} verMigracion={esAdmin} onAbrir={(id) => navegar({ lamina: id, pestana: "mesa" })} onCatalogoCambiado={() => recargarTodo()} />
-      )}
+      {o && (
+        <TabPanel idBase="mesa" activa={filtros.pestana} className="space-y-5">
+          {filtros.pestana === "laminas" && (
+            <PestanaLaminas laminas={m?.laminas ?? []} sinLamina={o.gml_sin_lamina} opciones={o} verMigracion={esAdmin} onAbrir={(id) => navegar({ lamina: id, pestana: "mesa" })} onCatalogoCambiado={() => recargarTodo()} />
+          )}
 
-      {o && filtros.pestana === "corridas" && <PestanaCorridas opciones={o} ocupado={accionCorrida.ocupado} onRecalcular={(p) => void recalcular(p)} />}
+          {filtros.pestana === "corridas" && <PestanaCorridas opciones={o} ocupado={accionCorrida.ocupado} onRecalcular={(p) => void recalcular(p)} />}
 
-      {o && filtros.pestana === "mesa" && m && (
-        <BarraEscritura proyeccion={destino} anio={anio} aprobadasSinEscribir={aprobadasSinEscribir} onEscribirTodas={() => setEscribir({ tipo: "pendientes" })} onHistorial={() => setHistorial(true)} />
-      )}
+          {filtros.pestana === "mesa" && m && (
+            <BarraEscritura proyeccion={destino} anio={anio} aprobadasSinEscribir={aprobadasSinEscribir} onEscribirTodas={() => setEscribir({ tipo: "pendientes" })} onHistorial={() => setHistorial(true)} />
+          )}
 
-      {o && filtros.pestana === "mesa" && (
-        <div className="grid gap-4 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
-          <div className={filtros.lamina ? "hidden lg:block" : "min-w-0"} data-columna="lista">
-            {m ? (
-              <ListaLaminas
-                laminas={lista}
-                total={m.laminas.length}
-                mundos={m.mundos}
-                filtros={filtros}
-                texto={texto}
-                anio={anio}
-                soloLectura={o.solo_lectura}
-                cargando={mesa.cargando}
-                onTexto={(t) => {
-                  setTexto(t);
-                  cambiar({ q: t });
-                }}
-                onCambiar={(x) => cambiar(x)}
-                onLimpiar={() => {
-                  setTexto("");
-                  cambiar(limpiarFiltrosLista(filtros));
-                }}
-                onElegir={(id, gml, acc) => navegar({ lamina: id, gml: gml ?? null, accion: acc ?? null })}
-              />
-            ) : (
-              !mesa.error && <p className="py-6 text-center text-sm text-tinta-suave">Cargando las láminas…</p>
-            )}
-          </div>
-          <div className={filtros.lamina ? "min-w-0" : "hidden min-w-0 lg:block"} data-columna="lamina">
-            {!filtros.lamina && <EmptyState titulo="Elige una lámina de la lista" detalle="La lista va de mayor a menor objetivo de tiendas actuales; «Otras líneas menores» al final." />}
-            {filtros.lamina && lamina.error && (
-              <Alert tono="alerta">
-                <span className="block">{lamina.error}</span>
-                <span className="mt-2 flex flex-wrap gap-2">
-                  {lamina.codigo === "lamina_no_encontrada" ? (
-                    <Button variante="secundario" className="h-11! px-5!" onClick={() => navegar({ lamina: null })}>
-                      Volver a la lista
-                    </Button>
-                  ) : (
-                    <Button variante="secundario" className="h-11! px-5!" onClick={() => void recargarLamina()}>
-                      Reintentar
-                    </Button>
-                  )}
-                </span>
-              </Alert>
-            )}
-            {filtros.lamina && !d && !lamina.error && <p className="py-6 text-center text-sm text-tinta-suave">Cargando la lámina…</p>}
-            {propiaCreada && (
-              <Alert tono="exito" onCerrar={() => setPropiaCreada(null)}>
-                <span className="block">{propiaCreada.texto}</span>
-                {propiaCreada.id !== filtros.lamina && (
-                  <Button variante="secundario" className="mt-2 h-11! px-5!" onClick={() => navegar({ lamina: propiaCreada.id })}>
-                    Abrir
-                  </Button>
+          {filtros.pestana === "mesa" && (
+            <div className="grid gap-4 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
+              <div className={filtros.lamina ? "hidden lg:block" : "min-w-0"} data-columna="lista">
+                {m ? (
+                  <ListaLaminas
+                    laminas={lista}
+                    total={m.laminas.length}
+                    mundos={m.mundos}
+                    filtros={filtros}
+                    texto={texto}
+                    anio={anio}
+                    soloLectura={o.solo_lectura}
+                    cargando={mesa.cargando}
+                    onTexto={(t) => {
+                      setTexto(t);
+                      cambiar({ q: t });
+                    }}
+                    onCambiar={(x) => cambiar(x)}
+                    onLimpiar={() => {
+                      setTexto("");
+                      cambiar(limpiarFiltrosLista(filtros));
+                    }}
+                    onElegir={(id, gml, acc) => navegar({ lamina: id, gml: gml ?? null, accion: acc ?? null })}
+                  />
+                ) : (
+                  !mesa.error && <p className="py-6 text-center text-sm text-tinta-suave">Cargando las láminas…</p>
                 )}
-              </Alert>
-            )}
-            {d && c && eleccion && (
-              <Lamina
-                d={d}
-                c={c}
-                anio={anio}
-                apertura={apertura}
-                kPrima={o.k_prima}
-                eleccion={eleccion}
-                comparar={comparar}
-                anterior={v.anterior}
-                siguientePendiente={v.siguientePendiente}
-                ocupado={accion.ocupado}
-                error={dialogo === "retirar" ? null : accion.error}
-                aviso={avisoCambio}
-                mensaje={mensaje}
-                onCelda={onCelda}
-                onMix={onMix}
-                onEleccion={onEleccion}
-                onVolverPropuesta={() => editar((e) => volverAPropuesta(d, e))}
-                onVolverMixBase={() => editar((e) => volverAlMixBase(d, e))}
-                onGuardar={guardar}
-                onAprobar={() => void aprobar()}
-                resaltados={resaltados}
-                onLaminaPropia={(f) => {
-                  accionPropia.limpiar();
-                  setFilaPropia(f);
-                }}
-                onRetirar={() => {
-                  accion.limpiar();
-                  setDialogo("retirar");
-                }}
-                onVersiones={() => setDialogo("versiones")}
-                onComparar={setComparar}
-                onIr={(id) => navegar({ lamina: id })}
-                onVolver={() => navegar({ lamina: null })}
-                onRecargar={recargarDescartando}
-                onRecalcular={puedeRecalcular ? () => void recalcular() : null}
-                onCerrarError={accion.limpiar}
-                onCerrarMensaje={() => setMensaje(null)}
-                escritura={itemAbierto?.escritura ?? null}
-                onEscribir={
-                  puedeEscribirLamina({ aprobada: d.aprobacion_vigente !== null, proyeccionId: destino?.id ?? null }) && !sucia
-                    ? () => setEscribir({ tipo: "lamina", laminaId: d.id, titulo: d.titulo })
-                    : null
-                }
-              />
-            )}
-          </div>
-        </div>
+              </div>
+              <div className={filtros.lamina ? "min-w-0" : "hidden min-w-0 lg:block"} data-columna="lamina">
+                {!filtros.lamina && <EmptyState titulo="Elige una lámina de la lista" detalle="La lista va de mayor a menor objetivo de tiendas actuales; «Otras líneas menores» al final." />}
+                {filtros.lamina && lamina.error && (
+                  <Alert tono="alerta">
+                    <span className="block">{lamina.error}</span>
+                    <span className="mt-2 flex flex-wrap gap-2">
+                      {lamina.codigo === "lamina_no_encontrada" ? (
+                        <Button variante="secundario" className="h-11! px-5!" onClick={() => navegar({ lamina: null })}>
+                          Volver a la lista
+                        </Button>
+                      ) : (
+                        <Button variante="secundario" className="h-11! px-5!" onClick={() => void recargarLamina()}>
+                          Reintentar
+                        </Button>
+                      )}
+                    </span>
+                  </Alert>
+                )}
+                {filtros.lamina && !d && !lamina.error && <p className="py-6 text-center text-sm text-tinta-suave">Cargando la lámina…</p>}
+                {propiaCreada && (
+                  <Alert tono="exito" onCerrar={() => setPropiaCreada(null)}>
+                    <span className="block">{propiaCreada.texto}</span>
+                    {propiaCreada.id !== filtros.lamina && (
+                      <Button variante="secundario" className="mt-2 h-11! px-5!" onClick={() => navegar({ lamina: propiaCreada.id })}>
+                        Abrir
+                      </Button>
+                    )}
+                  </Alert>
+                )}
+                {d && c && eleccion && (
+                  <Lamina
+                    d={d}
+                    c={c}
+                    anio={anio}
+                    apertura={apertura}
+                    kPrima={o.k_prima}
+                    eleccion={eleccion}
+                    comparar={comparar}
+                    anterior={v.anterior}
+                    siguientePendiente={v.siguientePendiente}
+                    ocupado={accion.ocupado}
+                    error={dialogo === "retirar" ? null : accion.error}
+                    aviso={avisoCambio}
+                    mensaje={mensaje}
+                    onCelda={onCelda}
+                    onMix={onMix}
+                    onEleccion={onEleccion}
+                    onVolverPropuesta={() => editar((e) => volverAPropuesta(d, e))}
+                    onVolverMixBase={() => editar((e) => volverAlMixBase(d, e))}
+                    onGuardar={guardar}
+                    onAprobar={() => void aprobar()}
+                    resaltados={resaltados}
+                    onLaminaPropia={(f) => {
+                      accionPropia.limpiar();
+                      setFilaPropia(f);
+                    }}
+                    onRetirar={() => {
+                      accion.limpiar();
+                      setDialogo("retirar");
+                    }}
+                    onVersiones={() => setDialogo("versiones")}
+                    onComparar={setComparar}
+                    onIr={(id) => navegar({ lamina: id })}
+                    onVolver={() => navegar({ lamina: null })}
+                    onRecargar={recargarDescartando}
+                    onRecalcular={puedeRecalcular ? () => void recalcular() : null}
+                    onCerrarError={accion.limpiar}
+                    onCerrarMensaje={() => setMensaje(null)}
+                    escritura={itemAbierto?.escritura ?? null}
+                    onEscribir={
+                      puedeEscribirLamina({ aprobada: d.aprobacion_vigente !== null, proyeccionId: destino?.id ?? null }) && !sucia
+                        ? () => setEscribir({ tipo: "lamina", laminaId: d.id, titulo: d.titulo })
+                        : null
+                    }
+                  />
+                )}
+              </div>
+            </div>
+          )}
+        </TabPanel>
       )}
 
       {d && dialogo === "guardar" && (
