@@ -7,6 +7,7 @@
  */
 
 import { abortable } from "./rpc-abortable";
+import { evaluarOr, parsearOr } from "./postgrest-or";
 export type Fila = Record<string, unknown>;
 export type ErrorFalso = { code: string; message: string; details: null; hint: null };
 
@@ -202,11 +203,14 @@ class Consulta implements PromiseLike<Resultado> {
     this.filtros.push((f) => f[c] !== null && f[c] !== undefined && (f[c] as string | number) < (v as string | number));
     return this;
   }
-  /** Solo la forma `col.is.null,col.lt.valor` que usa M7. */
+  /** El árbol lógico de PostgREST (`col.is.null,col.lt.valor`, `and(...)`, `or(...)`, `in.(…)`, `not.is.null`): `tests/postgrest-or.ts`. */
   or(expresion: string) {
-    const m = /^(\w+)\.is\.null,(\w+)\.lt\.(.+)$/.exec(expresion);
-    if (!m) throw new Error(`or no soportado: ${expresion}`);
-    this.filtros.push((f) => f[m[1]] === null || f[m[1]] === undefined || (f[m[2]] as string) < m[3]);
+    const arbol = parsearOr(expresion);
+    this.filtros.push((f) => evaluarOr(arbol, f));
+    return this;
+  }
+  gte(c: string, v: unknown) {
+    this.filtros.push((f) => f[c] !== null && f[c] !== undefined && (f[c] as string | number) >= (v as string | number));
     return this;
   }
   not(c: string, op: string, v: unknown) {

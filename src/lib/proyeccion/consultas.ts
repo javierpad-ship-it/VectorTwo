@@ -60,6 +60,63 @@ export function listarProyeccionesDb(db: Db) {
   );
 }
 
+/** 07k E2a: nombre, motivo y fecha de unas proyecciones (fotos del historial, nombres de los eventos). Pocas: a lo sumo unas decenas. */
+export async function leerProyeccionesBreveDb(db: Db, ids: readonly string[]) {
+  if (ids.length === 0) return { data: [], error: null };
+  const { data, error } = await db.from("proyecciones").select("id, nombre, foto_motivo, foto_tomada_at, created_at").in("id", [...ids]).order("id").limit(1000);
+  return { data: data ?? [], error };
+}
+
+/** 07k E2a: las fotos manuales de un año (las del historial de una fila), de la más reciente a la más antigua; a lo sumo `limite`. */
+export async function leerFotosManualesBreveDb(db: Db, anio: number, limite: number) {
+  const { data, error } = await db
+    .from("proyecciones")
+    .select("id, nombre, foto_motivo, foto_tomada_at, created_at")
+    .eq("anio_en_curso", anio)
+    .eq("foto_motivo", "manual")
+    .order("foto_tomada_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(limite);
+  return { data: data ?? [], error };
+}
+
+/** 07k E2a: una fila de la proyección con los ids y años de sus registros (historial de la fila); `null` si no existe o es de otra proyección. */
+export async function leerFilaConRegistrosDb(db: Db, proyeccionId: string, filaId: string) {
+  return db
+    .from("proyeccion_filas")
+    .select("id, proyeccion_id, clave, tienda_id, proyeccion_fila_anios(id, anio)")
+    .eq("id", filaId)
+    .eq("proyeccion_id", proyeccionId)
+    .maybeSingle();
+}
+
+/** 07k E2a: los ids de los totales de una tienda en unos años (a lo sumo uno por año). */
+export async function leerIdsTotalesTiendaDb(db: Db, proyeccionId: string, tiendaId: string, anios: readonly number[]) {
+  if (anios.length === 0) return { data: [] as { id: string }[], error: null };
+  const { data, error } = await db
+    .from("proyeccion_tiendas")
+    .select("id")
+    .eq("proyeccion_id", proyeccionId)
+    .eq("tienda_id", tiendaId)
+    .in("anio", [...anios])
+    .order("id")
+    .limit(1000);
+  return { data: data ?? [], error };
+}
+
+/** 07k E2a: una clave en varias fotos (a lo sumo una fila por foto: `clave` es única en su proyección), con sus registros. */
+export async function leerClaveEnProyeccionesDb(db: Db, proyeccionIds: readonly string[], clave: string) {
+  if (proyeccionIds.length === 0) return { data: [], error: null };
+  const { data, error } = await db
+    .from("proyeccion_filas")
+    .select("proyeccion_id, activo, proyeccion_fila_anios(anio, decidido, propuesto, origen, activo)")
+    .in("proyeccion_id", [...proyeccionIds])
+    .eq("clave", clave)
+    .order("proyeccion_id")
+    .limit(1000);
+  return { data: data ?? [], error };
+}
+
 /** 07k: la proyección viva (a lo sumo una: `proyecciones_viva_uniq`); `null` antes del paso a la viva. */
 export async function leerVivaDb(db: Db) {
   const { data, error } = await db.from("proyecciones").select("*").eq("es_viva", true).maybeSingle();

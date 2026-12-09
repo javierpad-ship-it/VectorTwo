@@ -5,10 +5,12 @@ import type {
   CambioApi,
   EstadoDecisionApi,
   EventoApi,
+  FilaEnFotoApi,
   GrupoEventoApi,
   LoteEventoApi,
   MotivoNoDeshacible,
   TipoEventoApi,
+  TipoFotoApi,
   TipoLoteHistorial,
 } from "./tipos-viva";
 import { mesCorto } from "./viva-vista";
@@ -438,4 +440,59 @@ export function rampasDelResumen(guardada: Json | null | undefined, pedida: read
   const antes = Array.isArray(guardada) && guardada.length > 0 && guardada.every((x) => numero(x) !== null) ? guardada.map((x) => numero(x) as number) : null;
   const igual = antes !== null && antes.length === pedida.length && antes.every((v, i) => v === pedida[i]);
   return { rampa_antes: antes, rampa_despues: igual ? null : [...pedida] };
+}
+
+// ─── «En las fotos» del historial de una fila (§12.3.3) ───
+
+export const MAX_REFERENCIAS_EN_FOTOS = 6;
+
+export type FotoBreve = { id: string; nombre: string; foto_motivo: string | null; foto_tomada_at: string | null; created_at: string };
+export type ReferenciaBreve = { foto_id: string; periodo: string };
+export type FilaEnFoto = { proyeccion_id: string; activo: boolean; proyeccion_fila_anios: { anio: number; decidido: number | null; propuesto: number | null; origen: string | null; activo: boolean }[] };
+
+/**
+ * Qué fotos mira el historial de una fila: las `MAX_REFERENCIAS_EN_FOTOS` referencias más recientes del año (por mes, sin repetir foto) y las manuales
+ * del año. Devuelve sus ids sin repetir.
+ */
+export function fotosParaHistorial(referencias: readonly ReferenciaBreve[], manuales: readonly { id: string }[]): string[] {
+  const ids: string[] = [];
+  for (const r of [...referencias].sort((a, b) => (a.periodo < b.periodo ? 1 : a.periodo > b.periodo ? -1 : 0))) {
+    if (ids.length >= MAX_REFERENCIAS_EN_FOTOS) break;
+    if (!ids.includes(r.foto_id)) ids.push(r.foto_id);
+  }
+  for (const m of manuales) if (!ids.includes(m.id)) ids.push(m.id);
+  return ids;
+}
+
+/**
+ * Arma `en_fotos`: por foto (de la más reciente a la más vieja por `foto_tomada_at`), sus meses de referencia y, por año, el vigente y cómo estaba
+ * decidido el registro activo de la fila con esa clave. Una foto sin la fila (o con la fila inactiva) sale con `por_anio = []` («no estaba»).
+ */
+export function armarEnFotos(
+  fotos: readonly FotoBreve[],
+  referencias: readonly ReferenciaBreve[],
+  filas: readonly FilaEnFoto[],
+  tipoDe: (motivo: string | null) => TipoFotoApi | null
+): FilaEnFotoApi[] {
+  const porFoto = new Map(filas.filter((f) => f.activo).map((f) => [f.proyeccion_id, f]));
+  return [...fotos]
+    .sort((a, b) => {
+      const fa = a.foto_tomada_at ?? a.created_at;
+      const fb = b.foto_tomada_at ?? b.created_at;
+      return fa < fb ? 1 : fa > fb ? -1 : a.id < b.id ? 1 : -1;
+    })
+    .map((f) => ({
+      foto_id: f.id,
+      nombre: f.nombre,
+      tipo: tipoDe(f.foto_motivo) ?? "manual",
+      meses_referencia: referencias
+        .filter((r) => r.foto_id === f.id)
+        .map((r) => r.periodo.slice(0, 7))
+        .sort(),
+      foto_tomada_at: f.foto_tomada_at ?? f.created_at,
+      por_anio: (porFoto.get(f.id)?.proyeccion_fila_anios ?? [])
+        .filter((a) => a.activo)
+        .sort((x, y) => x.anio - y.anio)
+        .map((a) => ({ anio: a.anio, vigente: a.decidido ?? a.propuesto, decidido: a.decidido, origen: a.origen })),
+    }));
 }

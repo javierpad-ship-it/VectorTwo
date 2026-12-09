@@ -107,6 +107,9 @@ describe("rutas de 07k: el guard es la primera línea", () => {
     "src/app/api/proyeccion/proyecciones/[id]/cerrar/route.ts": ["POST"],
     "src/app/api/proyeccion/proyecciones/[id]/archivar/route.ts": ["POST"],
     "src/app/api/proyeccion/cambio-de-anio/route.ts": ["POST"],
+    // E2a (R31, rutas de lectura).
+    "src/app/api/proyeccion/proyecciones/[id]/eventos/route.ts": ["GET"],
+    "src/app/api/proyeccion/proyecciones/[id]/filas/[filaId]/historial/route.ts": ["GET"],
   };
   it("cada handler abre con requirePlanner y responde su error antes de nada", () => {
     for (const [ruta, metodos] of Object.entries(RUTAS)) {
@@ -130,5 +133,28 @@ describe("rutas de 07k: el guard es la primera línea", () => {
     }
     expect(fuente("src/app/api/proyeccion/proyecciones/[id]/cerrar/route.ts")).toContain("decisión de construcción: 410 solo con viva");
     expect(fuente("src/app/api/proyeccion/proyecciones/[id]/archivar/route.ts")).toContain("decisión de construcción: 410 solo con viva");
+  });
+});
+
+describe("07k E2a: el Historial es de solo lectura y no importa el motor de cálculo (R20, R31)", () => {
+  const LECTORES = ["src/lib/proyeccion/servicio-historial.ts", "src/lib/proyeccion/historial-reglas.ts"];
+
+  it("R20: servicio-historial.ts y sus reglas no importan el cálculo, la venta ni el contexto del modelo", () => {
+    for (const ruta of LECTORES) {
+      const t = sinComentarios(fuente(ruta));
+      expect(t, ruta).not.toMatch(/from\s+["'][^"']*\/calculo["']/);
+      expect(t, ruta).not.toContain("venta_proyeccion");
+      expect(t, ruta).not.toContain("contextoModelo");
+      expect(t, ruta).not.toContain("cargarContextoCalculo");
+    }
+  });
+
+  it("R31: nada escribe en las rutas de lectura del Historial ni inserta un deshacer con deshace_evento_id", () => {
+    for (const ruta of LECTORES) {
+      const t = sinComentarios(fuente(ruta));
+      expect(t, ruta).not.toMatch(/\.(insert|update|upsert|delete)\(/);
+      expect(t, ruta).not.toMatch(/\.rpc\(/);
+    }
+    expect(conPatron(/deshace_evento_id\s*:/)).toEqual([]);
   });
 });

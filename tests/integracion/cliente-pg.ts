@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { listaIn, parsearOr, type NodoOr } from "../postgrest-or";
 
 /**
  * Un cliente con la forma del de Supabase (`from(...).select(...).eq(...)...`, `rpc(...)`) que corre contra el Postgres REAL de las pruebas de
@@ -143,27 +144,25 @@ class Consulta implements PromiseLike<Respuesta> {
     if (op !== "is" || v !== null) throw new Error(`cliente-pg: not(${op}) no admitido`);
     return this.filtro(col, (c) => `${c} is not null`);
   }
-  /** `or("col.is.null,col.lt.valor")`: solo `is.null` y comparaciones simples (`eq`, `lt`, `lte`, `gt`, `gte`) sobre columnas de la fila. */
+  /**
+   * `or(...)` con el árbol lógico de PostgREST (`tests/postgrest-or.ts`): comas de primer nivel, `and(...)`/`or(...)` anidados y hojas
+   * `col.[not.]op.valor` con `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `is` (null/true/false) e `in.(…)` sobre columnas de la fila.
+   */
   or(expr: string): this {
-    const ops: Record<string, string> = { eq: "=", lt: "<", lte: "<=", gt: ">", gte: ">=" };
-    const partesOr = expr.split(",").map((x) => {
-      const m = /^([a-z_]+)\.(is|eq|lt|lte|gt|gte)\.(.*)$/.exec(x.trim());
-      if (!m) throw new Error(`cliente-pg: or(${expr}) no admitido`);
-      return m;
-    });
-    this.filtros.push({
-      col: "_or",
-      sql: (_c, p) =>
-        `(${partesOr
-          .map(([, col, op, v]) => {
-            if (op === "is") {
-              if (v !== "null") throw new Error(`cliente-pg: or(${expr}) no admitido`);
-              return `t.${ident(col)} is null`;
-            }
-            return `t.${ident(col)} ${ops[op]} ${p(v)}`;
-          })
-          .join(" or ")})`,
-    });
+    const arbol = parsearOr(expr);
+    const ops: Record<string, string> = { eq: "=", neq: "<>", lt: "<", lte: "<=", gt: ">", gte: ">=" };
+    const aSql = (n: NodoOr, p: (v: unknown) => string): string => {
+      if ("y" in n) return `(${n.hijos.map((h) => aSql(h, p)).join(n.y === "and" ? " and " : " or ")})`;
+      const col = `t.${ident(n.col)}`;
+      let sql: string;
+      if (n.op === "is") {
+        if (!["null", "true", "false"].includes(n.valor)) throw new Error(`cliente-pg: or(${expr}) no admitido`);
+        sql = `${col} is ${n.valor}`;
+      } else if (n.op === "in") sql = `${col} = any(${p(listaIn(n.valor))})`;
+      else sql = `${col} ${ops[n.op]} ${p(n.valor)}`;
+      return n.negado ? `not (${sql})` : sql;
+    };
+    this.filtros.push({ col: "_or", sql: (_c, p) => aSql(arbol, p) });
     return this;
   }
   order(col: string, o: { ascending?: boolean } = {}): this {

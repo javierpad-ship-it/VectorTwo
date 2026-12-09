@@ -21,6 +21,7 @@ import {
   type MotivoFoto,
 } from "./viva-reglas";
 import type { FotoApi, ListaFotosApi } from "./tipos-viva";
+import type { EventoFila } from "./historial-reglas";
 
 /**
  * 07k §3.1: el servicio ÚNICO que dice qué proyección lee Compras (la viva o, con un cálculo en curso o incompleto, su foto de referencia; sin
@@ -374,4 +375,37 @@ export async function leerReferenciasDeAnio(d: Db, anio: number): Promise<Salida
   );
   if (r.error) return fallaDb(r.error, "proyección: leer las referencias del año");
   return listo(r.data);
+}
+
+// ─── E2a: lecturas del Historial (aquí y no en `servicio-historial.ts`: `proyeccion_eventos` se toca solo desde este archivo) ───
+
+/** Las columnas de un evento que leen la lista y el historial de fila (sin `updated_at`, `activo` ni `perfil_id`). */
+const COLUMNAS_EVENTO = "id, proyeccion_id, tipo, lote_id, deshace_evento_id, foto_id, resumen, nota, usuario_nombre, rol, created_at";
+
+/**
+ * Una página de eventos de una proyección, del más nuevo al más viejo (`created_at desc, id desc`), con el filtro que arma `filtroEventos`
+ * (`historial-reglas.ts`): los tipos (`in`), `lote_id is null` y UN SOLO `.or()` (M5: el grupo `lotes` y el cursor van juntos en una rama). `desde` es un
+ * instante ISO (`created_at >=`). El `.or()` lleva el cursor interpolado sin escapar: llega validado por `CURSOR_EVENTOS`, que no se relaja.
+ */
+export async function leerPaginaEventos(
+  d: Db,
+  proyeccionId: string,
+  f: { tipos: readonly string[] | null; loteNulo: boolean; or: string | null; desde: string | null; limite: number }
+): Promise<Salida<EventoFila[]>> {
+  let c = d.from("proyeccion_eventos").select(COLUMNAS_EVENTO).eq("proyeccion_id", proyeccionId);
+  if (f.tipos) c = c.in("tipo", [...f.tipos]);
+  if (f.loteNulo) c = c.is("lote_id", null);
+  if (f.desde) c = c.gte("created_at", f.desde);
+  if (f.or) c = c.or(f.or);
+  const { data, error } = await c.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(f.limite);
+  if (error) return fallaDb(error, "proyección: leer los eventos");
+  return listo(data ?? []);
+}
+
+/** Unos eventos por id (los de los cambios del historial de una fila; a lo sumo 150), de cualquier proyección. */
+export async function leerEventosPorId(d: Db, ids: readonly string[]): Promise<Salida<EventoFila[]>> {
+  if (ids.length === 0) return listo([]);
+  const { data, error } = await d.from("proyeccion_eventos").select(COLUMNAS_EVENTO).in("id", [...ids]).order("id").limit(1000);
+  if (error) return fallaDb(error, "proyección: leer los eventos de los cambios");
+  return listo(data ?? []);
 }
