@@ -17,14 +17,15 @@ import {
   upsertAnios,
   type ProyeccionDb,
 } from "./consultas";
-import { aplicarCurvaNueva, aplicarDecision, aplicarDecisionTienda, crecimientoDeTienda, fraccionDeTienda, moverTotalTienda, recalcularBaseSiguiente, registroDe, unidadesMadurasDeTienda, type ContextoModelo, type ResultadoDecisionTienda, type TotalesOtrosAnios } from "./decision";
+import { aplicarCurvaNueva, aplicarDecision, crecimientoDeTienda, fraccionDeTienda, registroDe, type ContextoModelo } from "./decision";
+import { basesSiguienteDeTienda, planTienda } from "./tienda-plan";
 import { notaMoverTotal, totalTiendaTrasMover } from "./apertura-linea";
 import { conteosResumen } from "./resumen";
 import { ninoDeFilas } from "./servicio";
 import { leerDecisionesIa, leerDecisionesLote } from "./servicio-lectura";
 import { GENEROS_MATRIZ } from "./tipos-api";
 import { explicar, textoCurva } from "./explicar";
-import { anioMaduroSoles, mesesCompletos, unidadesMadurasEntero, ventaAnioApertura } from "./tiendas-nuevas";
+import { anioMaduroSoles, mesesCompletos, ventaAnioApertura } from "./tiendas-nuevas";
 import { aAnioApi, aFilaModelo, aRegistro, esDecisionMesa, conCamposBrutos, payloadAnioCalculo, payloadAnioDecision, payloadAnioRecalculo, comoJson, type AnioDb, type Catalogo, type FilaConAnios, type TiendaPyDb } from "./persistencia";
 import { motivoRechazoAplicarCurva, motivoRechazoDecision, motivoRechazoEdicion, motivoRechazoTotalTienda } from "./reglas";
 import {
@@ -46,7 +47,7 @@ import {
   type Salida,
 } from "./servicio-base";
 import type { DecisionCuerpo, DecisionTiendaCuerpo } from "./esquemas";
-import { claveBaseDe, type DecisionIaApi, type DecisionLoteApi, type FilaModelo, type RegistroModelo, type RespuestaDecidirFilaApi, type ResumenProyeccion, type TiendaProyeccionApi } from "./tipos";
+import { type DecisionIaApi, type DecisionLoteApi, type FilaModelo, type RegistroModelo, type RespuestaDecidirFilaApi, type ResumenProyeccion, type TiendaProyeccionApi } from "./tipos";
 import { esNotaMesa, notaTrasEdicionManual } from "./nota-mesa";
 import { registrarEvento, rolDeEvento, type TipoEvento } from "./viva";
 import { rampasDelResumen } from "./historial-reglas";
@@ -496,88 +497,38 @@ async function propagarTienda(
   const filas = await leerFilasConAnios(d, p.id, { columnas: "completas", tiendaId });
   if (filas.error) return fallaGuardado(filas.error, "proyección: leer las filas de la tienda");
   const modelos = filas.data.map((f) => aFilaModelo(f, k, Y));
-  const fila = tiendasRows.find((t) => t.tienda_id === tiendaId && t.anio === anio);
-
-  // Total decidido de la tienda en sus OTROS años: al rehacer uno (p. ej. `Y+1` tras editar `Y`) se vuelve a aplicar, para que `Σ filas = D` en los dos.
-  const otrosTotales: TotalesOtrosAnios = new Map(
-    tiendasRows
-      .filter((t) => t.tienda_id === tiendaId && t.anio !== anio && t.activo && t.decidido !== null)
-      .map((t) => [t.anio, { decidido: t.decidido as number, decidido_por_nombre: t.decidido_por_nombre, decidido_at: t.decidido_at }] as const)
-  );
-  const D = decision ?? (fila && fila.decidido !== null ? { decidido: fila.decidido, origen: (fila.origen === "propuesta" ? "propuesta" : "manual") as "propuesta" | "manual", nota: fila.nota } : null);
-  const r: ResultadoDecisionTienda = mover
-    ? moverTotalTienda({ filas: modelos, tiendaId, anio, decision: mover, ctx, otrosTotales })
-    : aplicarDecisionTienda({
-        filas: modelos,
-        tiendaId,
-        anio,
-        decision: D
-          ? { decidido: D.decidido, origen: D.origen, nota: D.nota ?? null, rampa: decision?.rampa ?? null, decidido_por_nombre: actor.nombre, decidido_at: ahora }
-          : { decidido: null, origen: "manual", rampa: null },
-        ctx,
-        otrosTotales,
-      });
-  // Sin total decidido `aplicarDecisionTienda` solo suelta las escaladas huérfanas y conserva las fijadas (`manual`); además rehace el año
-  // siguiente de la tienda (D2): por eso se guardan SIEMPRE sus filas, no las leídas.
-  const filasFinales = r.filas;
-  const anios = decision?.rampa ? [Y, Y + 1] : [anio, ...(anio === Y ? [Y + 1] : [])];
+  // 07k E2b (B1): todo lo que se escribe sale de la función pura `planTienda`, la misma que usa el plan del deshacer.
+  const plan = planTienda({ modelos, totales: tiendasRows, ctx, tiendaId, anio, decision, mover, firma: { id: actor.id, nombre: actor.nombre, at: ahora, evento_id: actor.evento_id } });
+  const filasFinales = plan.filas;
   const ids = idsDe(filas.data);
   // Otra vez justo antes de escribir: desde la comprobación del handler se han leído filas y tiendas.
   const editable = await sigueEditable(d, p.id);
   if (editable.respuesta) return falla(editable.respuesta);
-  const w = await guardarRegistros(d, filasFinales, ids, anios, ahora, actor);
+  const w = await guardarRegistros(d, filasFinales, ids, plan.anios, ahora, actor);
   if (w.error) return fallaGuardado(w.error, "proyección: guardar las filas de la tienda");
 
-  // Totales de la tienda (ambos años) y su decisión.
-  // Con una rampa nueva `F` cambia: las unidades maduras (de la tienda y de cada fila) se rehacen con la rampa efectiva.
-  const maduras = decision?.rampa ? unidadesMadurasDeTienda(filasFinales, ctx.tiendas.get(tiendaId), decision.rampa) : null;
-  if (maduras) {
+  // Con una rampa nueva, las unidades maduras de cada fila (las de la tienda van en su total, abajo).
+  if (plan.maduras) {
     for (const f of filasFinales) {
-      const md = maduras.porFila.get(f.clave);
+      const md = plan.maduras.porFila.get(f.clave);
       const filaId = ids.get(f.clave);
       if (md === undefined || !filaId || !f.composicion) continue;
       const e = await actualizarComposicionFila(d, filaId, comoJson({ ...f.composicion, unidades_maduras: md }));
       if (e.error) return fallaGuardado(e.error, "proyección: guardar la composición de la tienda");
     }
   }
-  const filasDeLaTienda = tiendasRows.filter((t) => t.tienda_id === tiendaId);
-  for (const t of filasDeLaTienda) {
-    const registros = filasFinales.map((f) => registroDe(f, t.anio)).filter((x): x is NonNullable<typeof x> => x !== undefined);
-    const vendido = registros.reduce((s, x) => s + x.vendido, 0);
-    const propuesto = registros.some((x) => x.propuesto !== null) ? registros.reduce((s, x) => s + (x.propuesto ?? 0), 0) : null;
-    const esEste = t.anio === anio;
-    const cambio: Parameters<typeof actualizarTiendaProyeccion>[2] = { vendido, propuesto };
-    if (decision?.rampa) cambio.rampa = [...decision.rampa];
-    if (maduras && t.bloque === "nuevas") cambio.unidades_maduras = unidadesMadurasEntero(maduras.total);
-    if (esEste && (decision || mover)) {
-      const D2 = r.tienda;
-      cambio.decidido = D2.decidido;
-      cambio.origen = D2.origen;
-      cambio.propuesta_al_decidir = D2.propuesta_al_decidir;
-      cambio.nota = D2.nota;
-      cambio.decidido_at = D2.decidido === null ? null : ahora;
-      cambio.decidido_por_id = D2.decidido === null ? null : actor.id;
-      cambio.decidido_por_nombre = D2.decidido === null ? null : actor.nombre;
-      if (actor.evento_id) cambio.evento_id = actor.evento_id;
-    }
-    const act = await actualizarTiendaProyeccion(d, t.id, cambio);
+  // Totales de la tienda (todos sus años) y su decisión.
+  for (const t of plan.totales) {
+    const act = await actualizarTiendaProyeccion(d, t.id, t.cambio);
     if (act.error) return fallaGuardado(act.error, "proyección: guardar la tienda");
   }
 
   // B2: la base del año siguiente de cada GML-AM de la tienda que pasa a `M(Y+1)`.
   let recalculadas = 0;
   if (anio === Y && ctx.mismasSiguiente.has(tiendaId)) {
-    const claves = [...new Set(filasFinales.filter((f) => registroDe(f, Y)?.bloque === "nuevas").map((f) => claveBaseDe(f.clave)))];
-    const gmlIds = [...new Set(claves.map((c) => c.split("|")[1]))];
-    const grupo = await leerFilasConAnios(d, p.id, { columnas: "completas", gmlIds });
+    const grupo = await leerFilasConAnios(d, p.id, { columnas: "completas", gmlIds: plan.gmlIdsBase });
     if (grupo.error) return fallaGuardado(grupo.error, "proyección: leer las filas base");
-    const todas = grupo.data.map((f) => aFilaModelo(f, k, Y));
-    const sustituidas = new Map(filasFinales.map((f) => [f.clave, f]));
-    const conCambios = todas.map((f) => sustituidas.get(f.clave) ?? f);
-    const porClave = new Map<string, FilaModelo[]>();
-    for (const f of conCambios) if (f.tienda_id !== null) porClave.set(claveBaseDe(f.clave), [...(porClave.get(claveBaseDe(f.clave)) ?? []), f]);
-    const bases = conCambios.filter((f) => f.tienda_id === null && claves.includes(f.clave));
-    const nuevasBases = bases.map((b) => recalcularBaseSiguiente(b, porClave.get(b.clave) ?? [], ctx));
+    const nuevasBases = basesSiguienteDeTienda(grupo.data.map((f) => aFilaModelo(f, k, Y)), filasFinales, plan.clavesBase, ctx);
     const idsBase = idsDe(grupo.data);
     // 07g (§3.6): la base de `Y+1` solo se recalcula (nadie la decidió ahora): `update` condicional y sin columnas de decisión, para no pisar una decisión (de una persona o de un lote) tomada mientras tanto.
     const recalculados: Recalculado[] = [];
@@ -599,12 +550,7 @@ async function propagarTienda(
   if (!rowFinal) return fallaMensaje("La tienda no está en esa proyección.", 404);
   // Las filas de la tienda no viajan en la respuesta (pesan mucho): se piden con `GET …/tiendas/[tiendaId]/filas?anio=`.
   // Suma de lo vigente de las filas de la tienda en ese año y cuántas están fijadas (la tarjeta y la respuesta de una fila la usan).
-  const regsAnio = filasFinales.map((f) => registroDe(f, anio)).filter((x): x is RegistroModelo => x !== undefined);
-  const resumenFilas = {
-    suma_filas: regsAnio.length === 0 ? null : regsAnio.reduce((s, x) => s + (x.vigente ?? 0), 0),
-    filas_fijadas: regsAnio.filter((x) => x.origen === "manual" && x.decidido !== null).length,
-  };
-  return listo({ tienda: aTiendaApi(rowFinal, [], catalogo, parametros, p, resumenFilas), filas_base_recalculadas: recalculadas });
+  return listo({ tienda: aTiendaApi(rowFinal, [], catalogo, parametros, p, plan.resumenFilas), filas_base_recalculadas: recalculadas });
 }
 
 // ─── PUT /tiendas/[tiendaId]/anios/[anio] ───

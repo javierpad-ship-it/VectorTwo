@@ -2,12 +2,12 @@ import { esAdmin } from "@/lib/auth/roles";
 import { errorConCodigo, errorConDetalle } from "@/lib/api/respuestas";
 import { cargarCatalogo } from "@/lib/proyeccion/contexto";
 import { leerFilasConAnios, leerTiendasProyeccion, type ProyeccionDb } from "@/lib/proyeccion/consultas";
-import { aplicarDecision, armarRegistro, contextoDeReparto, recalcularBaseSiguiente, registroDe as registroModeloDe, restaurarDecision, type ContextoModelo, type DecisionRestaurada } from "@/lib/proyeccion/decision";
+import { aplicarDecision, recalcularBaseSiguiente, registroDe as registroModeloDe, restaurarDecision, restaurarDecisionTienda, type ContextoModelo, type DecisionRestaurada } from "@/lib/proyeccion/decision";
 import { aFilaModelo, payloadAnioDecision, type AnioDb, type FilaConAnios, type TiendaPyDb } from "@/lib/proyeccion/persistencia";
 import { cargarMatriz, contextoModelo, falla, kDe, listo, parametrosDe, sello, type Salida } from "@/lib/proyeccion/servicio-base";
 import { refrescarResumen } from "@/lib/proyeccion/servicio-edicion";
 import { registrarEvento, rolDeEvento } from "@/lib/proyeccion/viva";
-import { claveBaseDe, type DecisionPrevia, type FilaModelo, type OrigenDecision, type RegistroModelo } from "@/lib/proyeccion/tipos";
+import { claveBaseDe, type FilaModelo, type OrigenDecision, type RegistroModelo } from "@/lib/proyeccion/tipos";
 import type { Json } from "@/lib/supabase/database.types";
 import { aplicarDecisionMesa, leerDeshechoPor, leerDeshechosDe, leerLineasLoteMesa, leerLoteMesa, leerLotesDeEscritura, respuestaDecisionMesa, type LineaLoteMesaDb, type LoteMesaCabeceraDb } from "./consultas";
 import { escriturasPosterioresQueBloquean, MENSAJES_ESCRITURA, notaMesa, planDeshacerEscritura, RESULTADO_ESCRITA_PARCIAL, sumarResumenes, TOPE_DURO_TANDA, totalTiendaTrasMesa, traducirCodigoMesa } from "./escritura";
@@ -49,27 +49,6 @@ export function mesesCuadran(r: Pick<RegistroModelo, "meses" | "decidido" | "pro
 
 const vigenteDb = (a: Pick<AnioDb, "decidido" | "propuesto">): number => Number(a.decidido ?? a.propuesto ?? 0);
 const regDb = (f: FilaConAnios, anio: number): AnioDb | undefined => f.proyeccion_fila_anios.find((a) => a.anio === anio);
-const sustituir = (f: FilaModelo, r: RegistroModelo): FilaModelo => ({ ...f, registros: f.registros.map((x) => (x.anio === r.anio ? r : x)) });
-
-/** Una fila de tienda vuelve a la decisión de `anterior` tal cual (como `restaurarDecision`, que solo trata filas base). */
-export function restaurarDecisionTienda(fila: FilaModelo, anio: number, anterior: DecisionRestaurada, ctx: ContextoModelo): FilaModelo {
-  const registro = registroModeloDe(fila, anio);
-  if (!registro) return fila;
-  const decidido = anterior.decidido === null ? null : Math.max(0, Math.round(anterior.decidido));
-  const previa: DecisionPrevia = {
-    decidido,
-    origen: decidido === null ? null : (anterior.origen ?? "manual"),
-    nota: decidido === null ? null : anterior.nota,
-    propuesta_al_decidir: decidido === null ? null : anterior.propuesta_al_decidir,
-    crecimiento_pct: registro.crecimiento_pct,
-    decidido_por_nombre: decidido === null ? null : anterior.decidido_por_nombre,
-    decidido_at: decidido === null ? null : anterior.decidido_at,
-    meses: null,
-    curva_origen_usada: fila.curva_origen,
-  };
-  const sinAvisos = registro.avisos.filter((a) => a !== "curva_cambio" && a !== "propuesta_cambio");
-  return sustituir(fila, armarRegistro({ ...registro, avisos: sinAvisos }, previa, contextoDeReparto(fila, anio, ctx)));
-}
 
 function traducirFalla(e: { code?: string; message?: string }, rol: ActorMesa["rol"], contexto: string): Salida<never> {
   const t = traducirCodigoMesa(e.code, e.message ?? "", { rol });
