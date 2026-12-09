@@ -2,6 +2,47 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.31.0 · M7 r — 2026-12-09
+
+**La proyección viva cuenta su historia y se compara con sus fotos** (E2a de la ficha `docs/modulos/07k-proyeccion-continua.md`, §12). Hasta ahora la viva guardaba cada cambio pero no había dónde verlo: ahora se lee quién cambió qué y cuándo, se compara cualquier foto con la viva o con otra foto, y el Seguimiento dice qué plan tiene hoy la viva. Todo es de solo lectura: deshacer un cambio llega en la E2b (`0.32.0 · M7 s`, en construcción). Versión menor porque suma tres rutas de lectura. **Sin migración.** Decisiones 432 a 436, 438 y 439 de `DECISIONES.md` (las 425 a 431 y la 437 quedan reservadas para la E2b). Se construyó sobre la `0.30.1 · UX 5` y usa su kit (tablas fijas, `Ayuda`, pestañas).
+
+**Historial.**
+- **Proyección:** botón **Historial** en la cabecera de la viva, junto a «Guardar foto» y «Fotos». Abre la lista de cambios, del más nuevo al más viejo: cuándo, quién (o «Automática»), qué tipo y qué movió, con la diferencia por año y la nota si la hay. Se filtra por grupo (Todos, Decisiones, Lotes, Cálculo, Fotos) y pagina con «Mostrar más». Una decisión de tienda con rampa muestra la rampa de antes y la de después, o «rampa sin cambio». Un lote dice cuántas filas tocó y lleva **Ir a su deshacer**. Lo que no se puede deshacer dice por qué, en gris.
+- **Fotos:** con una foto abierta, el mismo Historial en solo lectura (lo que pasó hasta la foto); los lotes dicen **Ver su lote**.
+- **Detalle de una fila** (Por línea): sección **Historial** con los cambios de sus registros (en una fila de tienda, también los del total de la tienda, aparte), cada uno con antes y después, y la tabla **En las fotos**, con cómo estaba la fila en cada foto («no estaba» si no existía).
+- **Ir al lote concreto:** «Ir a su deshacer» abre ese lote en el historial de lotes de la pestaña Aprobación (`?lote=`) o en el historial de escrituras de la Mesa, con la escritura resaltada (`?escritura=`). Ya no hay que buscarlo en la lista.
+
+**Chip «Cambió desde …» en Por línea.** Cada registro que cambió desde la foto de referencia (la del último mes publicado) lleva el chip «Cambió desde nov-26»; uno que no estaba en la foto, «Nueva desde nov-26». Un toque abre el antes y el después. Sin foto, o si la referencia es la viva, no sale nada. Junto a la línea «Desde la foto de …» de la cabecera, **Ver cambios** abre Comparar con solo lo que cambió.
+
+**Comparar** (página nueva, `/planificacion/proyeccion/fotos/comparar`; admin, planner y gerente de compras).
+- Dos proyecciones cualesquiera, A y B (la viva, una foto o el archivo anterior), en un año que tengan en común. Por defecto, la foto de referencia frente a la viva.
+- Por nivel del árbol de hoy: Total › Género › Género × mundo › Línea › Fila; un clic en una fila baja un nivel. Columnas A, B, Δ u y Δ %, ordenables (por defecto, lo que más cambió arriba). Las filas que están en un solo lado se marcan; los nodos inactivos dicen «(inactiva)»; lo que no cuelga del árbol de hoy va al final, en «Fuera del árbol de hoy».
+- Interruptor **Solo lo que cambió**, la **serie de doce meses** de A y B de la fila elegida (gráfico y tabla) y **Descargar Excel** con lo que se ve y los 24 meses.
+- Todo queda en la URL, así que el enlace se puede compartir.
+- Se llega desde **Fotos** («Comparar con la viva» en cada foto y en el archivo anterior, y «Comparar dos fotos» marcando dos), desde **Ver cambios** de la cabecera y desde **Aprobación de dirección**: si la comparada es la foto de la última aprobación, el enlace **Ver qué cambió desde lo aprobado** abre esa foto frente a la viva.
+- La primera vez que se compara una foto tarda (estimado en producción: de 1 a 2,5 s con unas 9 000 filas por dos años); después, unos 17 ms, porque el servidor guarda el resultado en memoria.
+
+**Columna «Plan vivo» en Seguimiento.** A la derecha de «Plan anual», cuando la referencia no es la viva (una foto o una archivada del mismo año): lo que dice hoy la viva para el año en ese nodo y, debajo, la diferencia con el plan de la referencia. Con la referencia viva no aparece (sería la misma cifra).
+
+**Rutas nuevas** (de lectura, con `requirePlanner`): `GET /api/proyeccion/proyecciones/[id]/eventos`, `GET /api/proyeccion/proyecciones/[id]/filas/[filaId]/historial` y `GET /api/proyeccion/fotos/comparar`. Además, `lineas` suma `vigente_foto` y `foto_comparacion` (el chip), el Seguimiento suma `plan_vivo` y `delta_vivo_u`, y una decisión de tienda guarda `rampa_antes` y `rampa_despues` en su evento. Nada de esto cambia permisos: el comprador sigue sin entrar en Proyección.
+
+**Arreglos de QA** (`651a856`).
+- La Ayuda ya no sale cortada dentro de las celdas que no parten el texto (`nowrap`): el recuadro parte sus líneas siempre. Es un arreglo del kit y vale para toda la app.
+- La cuenta de cambios del Historial lee en paralelo, en tandas de 6 páginas, en vez de una página tras otra.
+- Una decisión de tienda que reenvió la misma rampa ya no se trata como cambio de rampa; el Historial dice «rampa sin cambio».
+- En el Historial de una foto los lotes dicen «Ver su lote».
+- Comparar carga todas las fotos en sus selectores (hasta 10 páginas) y sigue mostrando la que llegó por un enlace.
+
+**Error viejo arreglado.** Vaciar el crecimiento de una fila no lo quitaba: venía de 2026-10-15 y salió al probar el historial de una fila.
+
+**Limitación conocida.** Si la foto tenía la fila pero inactiva, o sin cifra, el chip dice «Nueva desde …» en vez de algo más preciso. Queda para más adelante.
+
+**Seguridad.** Apta: guards en las tres rutas, el comprador sin acceso, el cursor y el filtro sin inyección, la proyección en preparación rechazada en Comparar y ninguna escritura en las rutas de lectura.
+
+**Pruebas.** 10 963 en verde y 2 omitidas, en 497 archivos (nueve nuevos de la E2a: Historial, Comparar, Plan vivo y el crecimiento vacío), más dos de integración contra Postgres local (`tests/integracion/proyeccion-historial.int.test.ts` y `proyeccion-comparar.int.test.ts`). QA apta con arreglos, ya cerrados en `651a856`. Pruebas integrales: _pendiente (corren después de este cierre)_. El hito es la sección AK de `docs/pruebas/cowork-checklist.md`.
+
+**Despliegue.** Sin migración ni variables nuevas: solo publicar.
+
 ## 0.30.1 · UX 5 — 2026-12-09
 
 **Lo que quedaba del kit y la accesibilidad** (tanda 4 del informe de UX: M3, M4, B4, M11 y el componente de M7; ficha `docs/modulos/ux4-kit-y-accesibilidad.md`). Las tablas grandes dejan de perder el nombre de la fila y de la columna al desplazarse, el teclado sirve en pestañas y filtros, las definiciones se abren con un toque y el Registro de compras se puede usar en el celular. Es un parche: no suma rutas, campos ni permisos, y nadie ve datos que no viera antes. **Sin migración.** Decisiones 440 a 450 de `DECISIONES.md` (las 425 a 439 quedan reservadas para la E2 de 07k). La E2a de 07k (`0.31.0 · M7 r`) se construye sobre esta versión y adopta el kit (§8.1 de la ficha).

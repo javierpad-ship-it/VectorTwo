@@ -1037,9 +1037,52 @@ Contexto: los filtros de Huecos, Flujo y Registro de compras son los mismos y te
 
 Además, en cada paso: la versión del pie del menú es **0.30.0 · UX 3** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** que el menú de cada rol abre lo que esa persona usa, y que pasar de Huecos al Flujo y al Registro ya no obliga a volver a filtrar.
 
+## AK. 07k E2a: Historial, chip «Cambió desde …», Comparar y Plan vivo (hito de `0.31.0 · M7 r`, ficha `docs/modulos/07k-proyeccion-continua.md`, §12.5 y «Cambios respecto a la especificación (E2a)»)
+
+Contexto: la proyección viva ya guardaba cada cambio; ahora se puede leer. El Historial dice quién cambió qué y cuándo, Por línea marca lo que se movió desde la foto de referencia, Comparar enfrenta dos proyecciones nivel por nivel y el Seguimiento suma lo que dice hoy la viva. **Todo es de solo lectura**: todavía no hay botón «Deshacer» en ningún sitio (llega con la E2b, hito AM). Sin migración.
+
+**Prerrequisitos.** La `0.31.0 · M7 r` publicada, la viva existente y al menos una foto mensual (por ejemplo «Foto de nov-26»). Usuarios: planner P, tu admin A y comprador C1. Una laptop con Chrome; el celular, solo para el paso 6. Nombres de la ficha como ejemplo: la viva «Proyección 2026–2027» y la línea DENIM.
+
+### AK-A. Historial (pasos 1 a 5)
+
+1. **Abrir el Historial.** Como P, en Proyección, la cabecera de la viva tiene **Historial** junto a «Guardar foto» y «Fotos». Al abrirlo:
+   - Los cambios van del más nuevo al más viejo, cada uno con cuándo, quién (o «Automática»), el tipo y qué movió, con la diferencia por año si la hay.
+   - Los chips Todos, Decisiones, Lotes, Cálculo y Fotos filtran la lista. «Mostrar más» trae los siguientes sin repetir ninguno.
+   - Ningún cambio tiene botón «Deshacer». Los que no se podrán deshacer dicen por qué, en gris (por ejemplo, un cálculo).
+2. **Una decisión que acabas de tomar** (opcional, solo si ibas a decidir algo de todas formas). Decide una fila en Por línea y vuelve a abrir el Historial: tu decisión está arriba, con tu nombre, la fila, el año y la cifra de antes y la de después. Si fue una decisión de tienda con rampa, se ve la rampa de antes y la de después; si reenviaste la misma rampa, dice «rampa sin cambio».
+3. **Ir al lote.** En un lote (Lotes), «*n* filas · se ve en su lote» e **Ir a su deshacer**:
+   - Si es una aprobación en bloque o una corrección de cola larga, abre la pestaña Aprobación de Proyección con ese lote abierto en su historial, sin buscarlo.
+   - Si es una escritura de la Mesa, abre la Mesa con el historial de escrituras y esa escritura resaltada.
+4. **Historial de una foto.** Abrir una foto desde «Fotos» (`?foto=`): la banda de solo lectura tiene **Historial**, con lo que pasó hasta la foto. Los lotes dicen **Ver su lote** y no hay nada que deshacer.
+5. **Historial de una fila.** En Por línea, abrir el detalle de una fila que haya cambiado:
+   - La sección **Historial** lista sus cambios con antes → después (cifra y cómo: «Propuesta aceptada», «A mano», «Escalada», «Sin decidir») y la nota. En una fila de tienda, los cambios del total de la tienda van aparte.
+   - **En las fotos** dice cómo estaba la fila en cada foto del año, o «no estaba».
+
+### AK-B. Chip y «Ver cambios» (pasos 6 y 7)
+
+6. **Chip «Cambió desde …».** En Por línea, las filas cuyo vigente cambió desde la foto de referencia llevan «Cambió desde nov-26»; las que no estaban en la foto, «Nueva desde nov-26». Un clic o un toque en el chip abre «nov-26: antes → hoy: después». El recuadro se lee entero, partido en líneas, sin salir cortado por la celda. En el celular, el chip no ensancha la primera columna. Si una fila que en la foto estaba sin cifra o inactiva sale como «Nueva desde …», anotarlo pero no es un fallo: es una limitación conocida.
+7. **Ver cambios.** En la cabecera, al lado de «Desde la foto de …», **Ver cambios** abre Comparar con la foto de referencia (A) frente a la viva (B) y «Solo lo que cambió» encendido. Si la referencia es la viva, no aparece.
+
+### AK-C. Comparar (pasos 8 a 13)
+
+8. **Entrar desde Fotos.** En Fotos, cada foto (y el archivo anterior, si tiene un año en común) tiene **Comparar con la viva**. Marcar dos fotos activa **Comparar dos fotos**, con la más vieja como A. Con una sola marcada, o con tres, el botón no se activa. Los selectores de A y B muestran todas las fotos, también las más viejas.
+9. **Bajar por niveles.** Desde Total, un clic en una fila baja a Género, Género × mundo, Línea y Fila; las migas de arriba suben. En cada nivel, la suma de las filas da el Total de arriba. Las filas que están en un solo lado dicen «solo en A» o «solo en B»; un nodo inactivo dice «(inactiva)»; si hay algo «Fuera del árbol de hoy», va al final.
+10. **Solo lo que cambió, orden y meses.** El interruptor deja solo las filas con diferencia (también las que solo cambiaron el reparto en meses). Las columnas se ordenan; por defecto, lo que más cambió arriba. Al elegir una fila se ven sus doce meses de A y de B, en gráfico y en tabla.
+11. **Excel.** «Descargar Excel» baja una hoja «Comparar» con lo que se ve (A, B, Δ u, Δ % y los 24 meses), el total y qué eran A y B. Las cifras son las de la pantalla.
+12. **Enlace y tiempos.** Copiar la URL y abrirla en otra ventana: sale la misma comparación (A, B, año, nivel y «Solo lo que cambió»). La primera vez que se compara una foto puede tardar uno o dos segundos; repetirla es casi inmediato. Anotar cualquier espera de más de 3 s.
+13. **Desde Aprobación de dirección.** Si la comparada del tablero es la foto de la última aprobación, aparece **Ver qué cambió desde lo aprobado**, que abre Comparar con esa foto frente a la viva. Si no hay aprobación con foto, el enlace no aparece. Nada más cambia en el tablero.
+
+### AK-D. Seguimiento (paso 14)
+
+14. **Plan vivo.** En Seguimiento, con una foto como referencia, la columna **Plan vivo** sale a la derecha de «Plan anual»: la cifra de la viva y, debajo, la diferencia con la referencia. Tocar el rótulo abre su explicación, entera. Al elegir la viva como referencia, la columna desaparece. Elegir un nodo con una decisión reciente en la viva: la diferencia cuadra con lo que se movió.
+
+**Con los tres roles.** Como A: lo mismo que P. Como C1: Proyección, Fotos, Comparar (también pegando la URL `/planificacion/proyeccion/fotos/comparar`) y Seguimiento siguen sin abrirse.
+
+Además, en cada paso: la versión del pie del menú es **0.31.0 · M7 r** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** que el Historial cuenta lo que pasó con palabras que entiendes, y que Comparar responde «qué cambió desde el cierre del mes» sin bajar dos Excel.
+
 ## AL. Tanda 5 de UX: kit y accesibilidad (hito de `0.30.1 · UX 5`, ficha `docs/modulos/ux4-kit-y-accesibilidad.md`, §14 y §16 «Cierre»)
 
-Contexto: en Proyección, el encabezado, la primera columna y los totales quedan a la vista al recorrer la Matriz y Por línea; el Flujo y el Registro suman al pie; las pestañas y la lista de Etapa se mueven con las flechas; las definiciones se abren con un toque; en el celular, el ☰ mide 44 px, la matriz de una fila deja más sitio a los meses y el Registro se ve en tarjetas. Sin migración ni rutas. **Solo lectura.** La sección AK queda para la E2 de 07k.
+Contexto: en Proyección, el encabezado, la primera columna y los totales quedan a la vista al recorrer la Matriz y Por línea; el Flujo y el Registro suman al pie; las pestañas y la lista de Etapa se mueven con las flechas; las definiciones se abren con un toque; en el celular, el ☰ mide 44 px, la matriz de una fila deja más sitio a los meses y el Registro se ve en tarjetas. Sin migración ni rutas. **Solo lectura.** La sección AK es la de la E2a de 07k.
 
 **Prerrequisitos.** La `0.30.1 · UX 5` publicada; usuarios de prueba: comprador C1, planner P y tu admin A. Dispositivos: una laptop (Chrome y, si se puede, Safari), un iPad y un iPhone; VoiceOver para el paso 11. Datos de ejemplo de la ficha: línea DENIM, agrupación VALOR, marca ALFA, proveedor «Proveedor Norte», monedas USD y PEN.
 
