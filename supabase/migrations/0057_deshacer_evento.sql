@@ -51,9 +51,14 @@
 --   4. Con el candado: es la viva (`es_viva`, `en_trabajo`, sin `foto_motivo`, activa), si no DE002; sin cálculo vivo (15 minutos, la ventana
 --      de la guardia y de `limiteCalculoVivo`) ni `calculo_incompleto`, si no DE003; `calculado_at` y `hasta_periodo` iguales a los del
 --      plan, si no DE006 (B1).
---   5. El evento: existe, es de esta proyección y es deshacible (`decision`, `ia`, `decision_tienda` sin `resumen.rampa = true`, o
+--   5. El evento: existe, es de esta proyección y es deshacible (`decision`, `ia`, `decision_tienda` sin rampa cambiada, o
 --      `deshacer` CON `deshace_evento_id`), si no DE004. Si ya lo deshizo otro evento: mismo perfil y misma huella → `repetida` sin
 --      escribir (I3); si no, DE005.
+--      «Rampa cambiada» es el criterio de la E2a (decisión 438), el mismo de `cambioLaRampa` (historial-reglas.ts) y `rampaCambiada`
+--      (deshacer-reglas.ts), para que la lista y la función no discrepen: con la clave `rampa_antes` en el resumen, la rampa cambió solo
+--      si `rampa_despues` viene y no es null (`rampasDelResumen` lo deja null cuando la rampa se reenvió igual, así que `rampa: true` solo
+--      dice que el cuerpo traía rampa); si `rampa_despues` falta, no cambió (en TS es `undefined`). Sin `rampa_antes` (eventos de E1) vale
+--      `rampa: true`. `resumen` siempre es objeto (check de la 0055), así que `?` mira claves y no elementos de un array.
 --   6. Candados de las hijas en el orden de `aplicar_decision_mesa`: `proyeccion_fila_anios` `for update` por (fila_id, anio) y después
 --      `proyeccion_tiendas` `for update` por (tienda_id, anio). Se bloquean las piezas del payload Y todos los registros y totales de las
 --      (tienda, año) de `finales` (así la poscondición del paso 11 lee la tienda entera bloqueada). Toda pieza debe ser de esta proyección
@@ -385,7 +390,10 @@ begin
      and proyeccion_id = v_proy_id;
   if not found
      or not (v_xev.tipo in ('decision', 'ia', 'decision_tienda') or (v_xev.tipo = 'deshacer' and v_xev.deshace_evento_id is not null))
-     or (v_xev.tipo = 'decision_tienda' and coalesce(v_xev.resumen -> 'rampa', 'false'::jsonb) = 'true'::jsonb) then
+     or (v_xev.tipo = 'decision_tienda' and case
+           when v_xev.resumen ? 'rampa_antes'
+             then (v_xev.resumen ? 'rampa_despues') and jsonb_typeof(v_xev.resumen -> 'rampa_despues') <> 'null'
+           else coalesce(v_xev.resumen -> 'rampa', 'false'::jsonb) = 'true'::jsonb end) then
     raise exception 'no_deshacible' using errcode = 'DE004';
   end if;
   select * into v_ex
@@ -695,7 +703,7 @@ $$;
 revoke execute on function public.deshacer_evento_proyeccion(jsonb) from public, anon, authenticated;
 grant execute on function public.deshacer_evento_proyeccion(jsonb) to service_role;
 comment on function public.deshacer_evento_proyeccion(jsonb) is
-  'M7 07k E2b (0057, 07K2): deshace (o rehace) un evento decision, ia, decision_tienda sin rampa o deshacer con deshace_evento_id de la proyeccion viva, en UNA transaccion, todo o nada. El servidor arma el payload (evento con resumen.huella y resumen.unidades, esperado_proyeccion, registros y tiendas con restaura, esperado.updated_at, esperado.decision y set de lista fija, finales por tienda y anio). Autor perfil activo admin, planner o gerente_compras (DE008); candados proyeccion for no key update, registros for update por (fila_id, anio) y totales por (tienda_id, anio); viva DE002, calculo DE003, calculado_at y hasta_periodo DE006; evento deshacible DE004; ya deshecho DE005 salvo mismo perfil y huella (repetida); updated_at de toda pieza, decision vigente igual a la que dejo el evento, sin cambio posterior de otro evento y sin quedar bajo lo vendido DE006; firma de un perfil borrado a NULL con su nombre; inserta el evento deshacer; Sigma meses = vigente DE007; estado final por tienda y anio DE009. Devuelve evento_id, repetida, registros y tiendas escritos. No cambia proyecciones.updated_at. Solo service_role.';
+  'M7 07k E2b (0057, 07K2): deshace (o rehace) un evento decision, ia, decision_tienda sin rampa cambiada o deshacer con deshace_evento_id de la proyeccion viva, en UNA transaccion, todo o nada. El servidor arma el payload (evento con resumen.huella y resumen.unidades, esperado_proyeccion, registros y tiendas con restaura, esperado.updated_at, esperado.decision y set de lista fija, finales por tienda y anio). Autor perfil activo admin, planner o gerente_compras (DE008); candados proyeccion for no key update, registros for update por (fila_id, anio) y totales por (tienda_id, anio); viva DE002, calculo DE003, calculado_at y hasta_periodo DE006; evento deshacible DE004; ya deshecho DE005 salvo mismo perfil y huella (repetida); updated_at de toda pieza, decision vigente igual a la que dejo el evento, sin cambio posterior de otro evento y sin quedar bajo lo vendido DE006; firma de un perfil borrado a NULL con su nombre; inserta el evento deshacer; Sigma meses = vigente DE007; estado final por tienda y anio DE009. Devuelve evento_id, repetida, registros y tiendas escritos. No cambia proyecciones.updated_at. Solo service_role.';
 
 -- ===========================================================================================================================================
 -- 2. Poscondición (falla en voz alta: aplicada como UNA consulta, como `execute_sql`, el `raise` revierte el archivo entero)

@@ -338,6 +338,13 @@ select pg_temp.esc_t(57322, 2026, 1200, (select (v #>> '{}')::uuid from res wher
 -- Eventos que no se deshacen.
 insert into res (k, v) select 'ER', to_jsonb(pg_temp.ev('recalcular'));
 insert into res (k, v) select 'ERAMPA', to_jsonb(pg_temp.ev('decision_tienda', '{"rampa": true}'::jsonb));
+-- Rampa con el criterio de la E2a (`cambioLaRampa`): con `rampa_antes`, solo cuenta `rampa_despues` no nulo. ERIGUAL reenvió la misma rampa
+-- (`rampasDelResumen` deja `rampa_despues` null) y ERSIN no trae `rampa_despues`: los dos pasan el paso 5. ERCAMBIO sí la cambió.
+insert into res (k, v) select 'ERIGUAL',
+  to_jsonb(pg_temp.ev('decision_tienda', '{"rampa": true, "rampa_antes": [10, 20, 70], "rampa_despues": null}'::jsonb));
+insert into res (k, v) select 'ERSIN', to_jsonb(pg_temp.ev('decision_tienda', '{"rampa": true, "rampa_antes": [10, 20, 70]}'::jsonb));
+insert into res (k, v) select 'ERCAMBIO',
+  to_jsonb(pg_temp.ev('decision_tienda', '{"rampa": true, "rampa_antes": [10, 20, 70], "rampa_despues": [20, 30, 50]}'::jsonb));
 insert into res (k, v) select 'EW', to_jsonb(pg_temp.ev('decision', '{}'::jsonb, 57402));
 set local role service_role;
 insert into proyeccion_eventos (proyeccion_id, tipo, lote_id, resumen, perfil_id, usuario_nombre, rol)
@@ -447,6 +454,14 @@ insert into r (caso, ok) values
     and pg_temp.cod(pg_temp.ensayo(null, jsonb_set(pg_temp.p_b1(), '{evento,deshace_evento_id}', to_jsonb(pg_temp.e('ELOTE'))))) = 'DE004'
     and pg_temp.cod(pg_temp.ensayo(null, jsonb_set(pg_temp.p_b1(), '{evento,deshace_evento_id}', to_jsonb(pg_temp.e('EW'))))) = 'DE004'
     and pg_temp.cod(pg_temp.ensayo(null, jsonb_set(pg_temp.p_b1(), '{evento,deshace_evento_id}', to_jsonb(gen_random_uuid())))) = 'DE004'),
+  ('DE004 (rampa, criterio E2a): con rampa_antes y rampa_despues no nulo, DE004; sin rampa_antes y con rampa true (E1), DE004',
+    pg_temp.cod(pg_temp.ensayo(null, jsonb_set(pg_temp.p_b1(), '{evento,deshace_evento_id}', to_jsonb(pg_temp.e('ERCAMBIO'))))) = 'DE004'
+    and pg_temp.cod(pg_temp.ensayo(null, jsonb_set(pg_temp.p_b1(), '{evento,deshace_evento_id}', to_jsonb(pg_temp.e('ERAMPA'))))) = 'DE004'),
+  -- Pasan el paso 5 y caen en el 7: el payload de B1 restaura un registro que ese evento no cambió (DE006, no DE004).
+  ('DE004 no (rampa, criterio E2a): rampa true con rampa_antes y rampa_despues null (rampa reenviada igual), o sin rampa_despues, pasa a DE006',
+    pg_temp.cod(pg_temp.ensayo(null, jsonb_set(pg_temp.p_b1(), '{evento,deshace_evento_id}', to_jsonb(pg_temp.e('ERIGUAL'))))) = 'DE006'
+    and (pg_temp.ensayo(null, jsonb_set(pg_temp.p_b1(), '{evento,deshace_evento_id}', to_jsonb(pg_temp.e('ERIGUAL')))) ->> 'msg') not like 'no_deshacible%'
+    and pg_temp.cod(pg_temp.ensayo(null, jsonb_set(pg_temp.p_b1(), '{evento,deshace_evento_id}', to_jsonb(pg_temp.e('ERSIN'))))) = 'DE006'),
   ('DE006: la decision de hoy ya no es la que dejo el evento (otra decision entre el plan y la funcion)',
     pg_temp.cod(pg_temp.ensayo(format('update public.proyeccion_fila_anios set decidido = 750, meses = pg_temp.meses_s(750) where id = %L', (pg_temp.a('H57-B3', 2026)).id), pg_temp.p_b3())) = 'DE006'
     and (pg_temp.ensayo(format('update public.proyeccion_fila_anios set decidido = 750, meses = pg_temp.meses_s(750) where id = %L', (pg_temp.a('H57-B3', 2026)).id), pg_temp.p_b3()) ->> 'msg') like '%ya no es la que dejo el evento%'),
