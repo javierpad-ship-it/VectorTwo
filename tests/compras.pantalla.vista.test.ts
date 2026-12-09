@@ -101,7 +101,16 @@ describe("URLs de las lecturas (contratos de T0)", () => {
 });
 
 describe("Huecos: parámetros, filtros y textos", () => {
-  const huecos = huecosEjemplo();
+  const ejemplo = huecosEjemplo();
+  // UX 3: los filtros van por id. El fixture trae ids de línea nulos y dos mundos con el mismo id: aquí cada nombre lleva un id propio.
+  const idDe = (pre: string, i: number) => `${pre}0000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`;
+  const huecos = {
+    ...ejemplo,
+    catalogo: {
+      ...ejemplo.catalogo,
+      ids: { generos: ejemplo.catalogo.generos.map((_, i) => idDe("a", i)), mundos: ejemplo.catalogo.mundos.map((_, i) => idDe("b", i)), lineas: ejemplo.catalogo.lineas.map((_, i) => idDe("c", i)) },
+    },
+  };
   const ts = aplanarTarjetas(huecos);
 
   it("el catálogo se resuelve una vez: cada tarjeta plana coincide con `resolverTarjeta` y lo ausente vale 0 o null", () => {
@@ -119,12 +128,20 @@ describe("Huecos: parámetros, filtros y textos", () => {
     expect(ts.some((t) => !t.mia)).toBe(true);
   });
 
-  it("la URL se lee y se escribe sin perder nada; lo desconocido se ignora", () => {
-    const p = leerParametrosHuecos(lector("alcance=mias&estado=falta&meses=9&genero=HOMBRE&mundo=URBANO&linea=DENIM&agrupacion=RECONOCIDO"));
-    expect(p).toEqual({ alcance: "mias", estado: "falta", meses: 9, genero: "HOMBRE", mundo: "URBANO", linea: "DENIM", agrupacion: "RECONOCIDO" });
+  it("la URL se lee y se escribe sin perder nada, por id y con los compartidos primero; lo desconocido se ignora (UX 3 §3.1)", () => {
+    const [G, M, L, A] = [idDe("a", 0), idDe("b", 1), idDe("c", 4), UUID2];
+    const p = leerParametrosHuecos(lector(`meses=9&estado=falta&agrupacion=${A}&linea=${L}&mundo=${M}&genero=${G}&mio=1`));
+    expect(p).toEqual({ mio: true, estado: "falta", meses: 9, genero: G, mundo: M, linea: L, agrupacion: A });
+    expect(consultaHuecos(p)).toBe(`mio=1&genero=${G}&mundo=${M}&linea=${L}&agrupacion=${A}&estado=falta&meses=9`);
     expect(leerParametrosHuecos(lector(consultaHuecos(p)))).toEqual(p);
     expect(consultaHuecos(PARAMETROS_HUECOS_VACIOS)).toBe("");
     expect(leerParametrosHuecos(lector("alcance=otros&estado=x&meses=99&genero="))).toEqual(PARAMETROS_HUECOS_VACIOS);
+    // `mio` solo se escribe si la pantalla ofrece el alcance; `mio=0` («Todas» a mano) se conserva.
+    expect(consultaHuecos(p, { ofreceAlcance: false })).not.toContain("mio");
+    expect(consultaHuecos({ ...PARAMETROS_HUECOS_VACIOS, mio: false })).toBe("mio=0");
+    // Enlaces viejos (§3.1.3): `alcance` pasa a `mio`; un nombre no es un id y queda fuera hasta resolverlo con el catálogo.
+    expect(leerParametrosHuecos(lector("alcance=mias&genero=HOMBRE"))).toEqual({ ...PARAMETROS_HUECOS_VACIOS, mio: true });
+    expect(leerParametrosHuecos(lector("alcance=todas"))).toEqual({ ...PARAMETROS_HUECOS_VACIOS, mio: false });
   });
 
   it("el comprador con combinaciones abre en «Mis líneas»; el planner y el comprador sin combinaciones, en «Todas»; la URL manda", () => {
@@ -132,8 +149,10 @@ describe("Huecos: parámetros, filtros y textos", () => {
     expect(alcanceEfectivo(PARAMETROS_HUECOS_VACIOS, "comprador", 0)).toBe("todas");
     expect(alcanceEfectivo(PARAMETROS_HUECOS_VACIOS, "planner", 2)).toBe("todas");
     expect(alcanceEfectivo(PARAMETROS_HUECOS_VACIOS, "admin", 2)).toBe("todas");
-    expect(alcanceEfectivo({ ...PARAMETROS_HUECOS_VACIOS, alcance: "todas" }, "comprador", 2)).toBe("todas");
-    expect(alcanceEfectivo({ ...PARAMETROS_HUECOS_VACIOS, alcance: "mias" }, "planner", 0)).toBe("mias");
+    expect(alcanceEfectivo({ ...PARAMETROS_HUECOS_VACIOS, mio: false }, "comprador", 2)).toBe("todas");
+    // UX 3 (decisión 406): admin y planner nunca tienen «Mis líneas», aunque la URL traiga `mio=1` (antes `alcance=mias` daba vacío).
+    expect(alcanceEfectivo({ ...PARAMETROS_HUECOS_VACIOS, mio: true }, "planner", 0)).toBe("todas");
+    expect(alcanceEfectivo({ ...PARAMETROS_HUECOS_VACIOS, mio: true }, "comprador", 0)).toBe("todas");
   });
 
   it("«Mis líneas» deja las que tienen `mia`; «Falta» incluye el quiebre; «Por confirmar» usa las unidades por confirmar", () => {
@@ -154,16 +173,22 @@ describe("Huecos: parámetros, filtros y textos", () => {
     const c = contarPorEstado(ts, { ...PARAMETROS_HUECOS_VACIOS, estado: "falta" }, "todas");
     expect(c.todos).toBe(ts.length);
     expect(c.falta + c.exceso).toBeLessThanOrEqual(c.todos);
-    const soloDenim = contarPorEstado(ts, { ...PARAMETROS_HUECOS_VACIOS, linea: "DENIM" }, "todas");
+    const denim = ts.find((t) => t.linea === "DENIM")!.linea_id;
+    const soloDenim = contarPorEstado(ts, { ...PARAMETROS_HUECOS_VACIOS, linea: denim }, "todas");
     expect(soloDenim.todos).toBe(ts.filter((t) => t.linea === "DENIM").length);
+    // Un nombre ya no filtra (los filtros van por id) y un id sin tarjetas deja la lista vacía sin borrarse (405).
+    expect(contarPorEstado(ts, { ...PARAMETROS_HUECOS_VACIOS, linea: UUID }, "todas").todos).toBe(0);
   });
 
-  it("las opciones se encadenan: los mundos del género elegido y las líneas de ese género y mundo", () => {
+  it("las opciones se encadenan por id: los mundos del género elegido y las líneas de ese género y mundo", () => {
     const todos = opcionesHuecos(ts, { genero: null, mundo: null });
     expect(todos.generos.length).toBeGreaterThan(1);
-    const hombre = opcionesHuecos(ts, { genero: "HOMBRE", mundo: null });
-    expect(hombre.mundos).toEqual([...new Set(ts.filter((t) => t.genero === "HOMBRE").map((t) => t.mundo))].sort((a, b) => a.localeCompare(b, "es")));
-    expect(hombre.lineas.length).toBeGreaterThanOrEqual(opcionesHuecos(ts, { genero: "HOMBRE", mundo: "URBANO" }).lineas.length);
+    const idHombre = todos.generos.find((g) => g.nombre === "HOMBRE")!.id;
+    const hombre = opcionesHuecos(ts, { genero: idHombre, mundo: null });
+    expect(hombre.mundos.map((m) => m.nombre)).toEqual([...new Set(ts.filter((t) => t.genero === "HOMBRE").map((t) => t.mundo))].sort((a, b) => a.localeCompare(b, "es")));
+    const idUrbano = hombre.mundos.find((m) => m.nombre === "URBANO")!.id;
+    expect(hombre.lineas.length).toBeGreaterThanOrEqual(opcionesHuecos(ts, { genero: idHombre, mundo: idUrbano }).lineas.length);
+    expect(todos.agrupaciones.every((a) => a.id && a.nombre)).toBe(true);
   });
 
   it("el rótulo del saldo cubre del primer mes al N-ésimo y la frase dice lo que falta, lo que sobra o por qué no hay cifras", () => {

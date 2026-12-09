@@ -393,6 +393,36 @@ export function normalizarCascada(
   return { f: r, quitados, avisos, cambio };
 }
 
+// ─── Estado vacío con «Mis líneas» y un GM ajeno (§3.1.1, notas) ───
+
+/** Títulos del estado vacío con un filtro que deja la lista sin nada (§3.1.4). */
+export const TEXTO_VACIO_HUECOS = "Ninguna tarjeta con ese filtro";
+export const TEXTO_VACIO_FLUJO = "Ninguna fila con ese filtro";
+
+/**
+ * ¿El género y el mundo elegidos forman un GM que no es de la persona? Solo con los dos elegidos (un GM concreto) y el alcance «mias»: es
+ * cuando la lista sale vacía por «Mis líneas» y no por falta de filas.
+ */
+export function gmAjeno(
+  f: Pick<FiltrosCompartidos, "genero" | "mundo">,
+  alcance: Alcance,
+  combinaciones: readonly { genero_id: string; mundo_id: string }[],
+): boolean {
+  if (alcance !== "mias" || f.genero === null || f.mundo === null) return false;
+  return !combinaciones.some((c) => c.genero_id === f.genero && c.mundo_id === f.mundo);
+}
+
+/** «“Mis líneas” solo muestra los género-mundo de los que eres responsable; HOMBRE · CASUAL no es uno de ellos.» (§3.1.1). */
+export function textoGmAjeno(genero: string, mundo: string): string {
+  return `“Mis líneas” solo muestra los género-mundo de los que eres responsable; ${genero} · ${mundo} no es uno de ellos.`;
+}
+
+/** El nombre de un id en una lista del catálogo leído; `null` si no está (o el catálogo no llegó). */
+export function nombreEnCatalogo(lista: readonly EntradaFiltro[] | undefined, id: string | null): string | null {
+  if (!lista || id === null) return null;
+  return lista.find((e) => e.id !== null && e.id === id)?.nombre ?? null;
+}
+
 // ─── `volver` de 08i corto (§3.2.2 punto 6) ───
 
 /** Pasos de recorte, en orden: cada uno quita estas claves juntas. */

@@ -19,7 +19,6 @@ function etiquetasTras(fuente: string, ancla: string, cuantas: number): string[]
 
 describe("R-13: «Mis…» primero en los grupos de alcance (arreglo 12, decisión 418)", () => {
   const casos: [string, string, string, string[]][] = [
-    ["Huecos", "src/app/(app)/compras/huecos-panel.tsx", "const alcances", ["Mis líneas", "Todas"]],
     ["Embarques", "src/components/compras/agrupadores/filtros-embarques.tsx", 'etiqueta="Responsable"', ["Mis embarques", "Todos"]],
     ["Viajes", "src/components/compras/agrupadores/panel-viajes.tsx", 'etiqueta="Responsable"', ["Mis viajes", "Todos"]],
     ["Por cerrar", "src/components/compras/agrupadores/panel-por-cerrar.tsx", 'etiqueta="Responsable"', ["Mis embarques", "Todos"]],
@@ -28,6 +27,19 @@ describe("R-13: «Mis…» primero en los grupos de alcance (arreglo 12, decisi�
   for (const [nombre, archivo, ancla, esperadas] of casos) {
     it(`${nombre}: ${esperadas.join(" · ")}`, () => {
       expect(etiquetasTras(leer(archivo), ancla, esperadas.length)).toEqual(esperadas);
+    });
+  }
+
+  // T7: Huecos y Flujo pintan el alcance con la pieza común `FiltroAlcance` (que pone «Mis…» primero; su render se prueba en
+  // ux3.barra-filtros.test.ts y el de las pantallas en ux3.huecos-flujo.pantalla.test.ts).
+  for (const [nombre, archivo] of [
+    ["Huecos", "src/app/(app)/compras/huecos-panel.tsx"],
+    ["Flujo", "src/components/compras/barra-filtros-flujo.tsx"],
+  ] as const) {
+    it(`${nombre}: Mis líneas · Todas con la pieza común, sin chips de alcance propios`, () => {
+      const s = leer(archivo);
+      expect(s).toContain('<FiltroAlcance ofrece={ofrece} alcance={alcance} etiquetaMias="Mis líneas" etiquetaTodas="Todas"');
+      expect(s).not.toMatch(/label: "Mis líneas"/);
     });
   }
 

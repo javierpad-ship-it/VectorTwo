@@ -1,15 +1,33 @@
 import type { HuecosApi, Senal, TarjetaHuecoApi } from "@/lib/flujo/tipos-api";
-import { puedeSerResponsableGm, type Rol } from "@/lib/auth/roles";
+import type { Rol } from "@/lib/auth/roles";
 import { nombreMes, unidades } from "./formato";
+import {
+  aFlujo,
+  alcanceInicial,
+  avisoSenalNoViaja,
+  catalogoDeHuecos,
+  deHuecos,
+  escribirFiltrosCompartidos,
+  leerFiltrosCompartidos,
+  normalizarCascada,
+  type Alcance,
+  type CatalogoFiltros,
+  type FiltrosCompartidos,
+  type LecturaFiltros,
+} from "./filtros-compartidos";
 
 /**
  * Lógica de la pantalla Huecos (`/compras`, ficha 08 §4.2): parámetros de la URL, filtros y textos de la tarjeta. Pura. Los filtros de
  * alcance («Mis líneas»), estado y de género, mundo, línea y agrupación se aplican en el navegador sobre las tarjetas que ya llegaron
  * (`GET /api/flujo/huecos` trae todas, hasta 0,4 MB): así los chips responden al instante y el comprador abre en «Mis líneas» sin una
  * segunda lectura. Solo `meses` (los próximos N meses del saldo) viaja al servidor porque cambia las cifras.
+ *
+ * UX 3 (§3.1, decisiones 404 a 406): los filtros compartidos (`mio`, `genero`, `mundo`, `linea`, `agrupacion`) se leen y escriben con
+ * `filtros-compartidos.ts`, por id. `mio` tiene tres estados (`null` = sin elegir: rige `alcanceInicial`). Los enlaces viejos por nombre y con
+ * `alcance=` se leen aparte (`leerLecturaHuecos`) y se resuelven con el catálogo leído (`normalizarCascada`).
  */
 
-export type AlcanceHuecos = "mias" | "todas";
+export type AlcanceHuecos = Alcance;
 export type EstadoHuecos = "todos" | "falta" | "exceso" | "por_confirmar";
 
 export const ORDEN_ESTADO: readonly EstadoHuecos[] = ["falta", "exceso", "por_confirmar", "todos"];
@@ -18,57 +36,90 @@ export const ETIQUETA_ESTADO: Record<EstadoHuecos, string> = { falta: "Falta", e
 /** Opciones del selector «próximos N meses» (más el valor de los parámetros, si es otro). */
 export const OPCIONES_MESES = [3, 6, 9, 12] as const;
 
-export type ParametrosHuecos = {
-  /** `null` = el valor por defecto de cada rol. */
-  alcance: AlcanceHuecos | null;
+export type ParametrosHuecos = FiltrosCompartidos & {
   estado: EstadoHuecos;
   /** `null` = `parametros.meses_tarjeta`. */
   meses: number | null;
-  genero: string | null;
-  mundo: string | null;
-  linea: string | null;
-  agrupacion: string | null;
 };
 
-export const PARAMETROS_HUECOS_VACIOS: ParametrosHuecos = { alcance: null, estado: "todos", meses: null, genero: null, mundo: null, linea: null, agrupacion: null };
+export const PARAMETROS_HUECOS_VACIOS: ParametrosHuecos = { mio: null, estado: "todos", meses: null, genero: null, mundo: null, linea: null, agrupacion: null };
 
-const ALCANCES: readonly AlcanceHuecos[] = ["mias", "todas"];
-
-export function leerParametrosHuecos(get: (clave: string) => string | null): ParametrosHuecos {
-  const alcance = get("alcance");
+/** Los propios de Huecos (§3.1.2): `estado` y `meses`. */
+function leerPropios(get: (clave: string) => string | null): Pick<ParametrosHuecos, "estado" | "meses"> {
   const estado = get("estado");
   const meses = Number(get("meses"));
-  const texto = (k: string) => {
-    const v = get(k);
-    return v === null || v.trim() === "" ? null : v;
-  };
   return {
-    alcance: ALCANCES.includes(alcance as AlcanceHuecos) ? (alcance as AlcanceHuecos) : null,
     estado: ORDEN_ESTADO.includes(estado as EstadoHuecos) ? (estado as EstadoHuecos) : "todos",
     meses: Number.isInteger(meses) && meses >= 1 && meses <= 24 ? meses : null,
-    genero: texto("genero"),
-    mundo: texto("mundo"),
-    linea: texto("linea"),
-    agrupacion: texto("agrupacion"),
   };
 }
 
-export function consultaHuecos(p: ParametrosHuecos): string {
+/**
+ * La lectura completa de la URL de Huecos: los parámetros (ids) y, aparte, la compatibilidad de §3.1.3 (lo que llegó por nombre o como
+ * `alcance=`), pendiente de resolver con el catálogo (`normalizarCascada`, que solo corre con el catálogo leído).
+ */
+export function leerLecturaHuecos(get: (clave: string) => string | null): { lectura: LecturaFiltros; propios: Pick<ParametrosHuecos, "estado" | "meses"> } {
+  return { lectura: leerFiltrosCompartidos(get, "huecos"), propios: leerPropios(get) };
+}
+
+/** Los parámetros de la URL: compartidos por id (lo que llegó por nombre queda fuera hasta resolverlo) y los propios. */
+export function leerParametrosHuecos(get: (clave: string) => string | null): ParametrosHuecos {
+  const { lectura, propios } = leerLecturaHuecos(get);
+  return { mio: lectura.mio, genero: lectura.genero, mundo: lectura.mundo, linea: lectura.linea, agrupacion: lectura.agrupacion, ...propios };
+}
+
+/**
+ * La consulta de Huecos: compartidos primero (con `escribirFiltrosCompartidos`; `mio` solo si se eligió y la pantalla ofrece el alcance) y
+ * después `estado` y `meses`. Nunca escribe nombres ni `alcance`.
+ */
+export function consultaHuecos(p: ParametrosHuecos, { ofreceAlcance = true }: { ofreceAlcance?: boolean } = {}): string {
   const q = new URLSearchParams();
-  if (p.alcance) q.set("alcance", p.alcance);
+  escribirFiltrosCompartidos(q, p, { ofreceAlcance });
   if (p.estado !== "todos") q.set("estado", p.estado);
   if (p.meses !== null) q.set("meses", String(p.meses));
-  if (p.genero) q.set("genero", p.genero);
-  if (p.mundo) q.set("mundo", p.mundo);
-  if (p.linea) q.set("linea", p.linea);
-  if (p.agrupacion) q.set("agrupacion", p.agrupacion);
   return q.toString();
 }
 
-/** El alcance que rige: el de la URL; sin él, «Mis líneas» para quien puede tener GM (comprador o gerente de compras) con combinaciones y «Todas» para el resto (decisiones 28 y 279). */
-export function alcanceEfectivo(p: ParametrosHuecos, rol: Rol, combinaciones: number): AlcanceHuecos {
-  if (p.alcance) return p.alcance;
-  return puedeSerResponsableGm(rol) && combinaciones > 0 ? "mias" : "todas";
+/** El alcance que rige (`alcanceInicial`, decisiones 28, 279 y 406): sin GM asignados, o para admin y planner, siempre «Todas». */
+export function alcanceEfectivo(p: Pick<ParametrosHuecos, "mio">, rol: Rol, combinaciones: number): AlcanceHuecos {
+  return alcanceInicial(rol, combinaciones, p.mio).alcance;
+}
+
+/**
+ * El catálogo de Huecos para normalizar (§3.1.4, decisión 405): solo el de una respuesta leída con éxito. Mientras carga (`datos` `null`) o
+ * tras un error, `null`: no se resuelve ni se quita nada y la URL no se reescribe.
+ */
+export function catalogoHuecosLeido(h: { datos: Pick<HuecosApi, "catalogo"> | null; error: string | null }): CatalogoFiltros | null {
+  return h.datos && h.error === null ? catalogoDeHuecos(h.datos.catalogo) : null;
+}
+
+/** La URL de Huecos resuelta: los parámetros que rigen, los avisos de lo quitado y, si cambió algo, la consulta nueva (una sola vez). */
+export type UrlHuecosResuelta = { parametros: ParametrosHuecos; avisos: string[]; reescribir: string | null };
+
+/**
+ * Lee la URL de Huecos y la normaliza con el catálogo leído (§3.1.3 y §3.1.4): `alcance=` pasa a `mio`, un nombre conocido se cambia por su
+ * id y uno desconocido se quita con aviso; un UUID bien formado se conserva siempre (sin cascada: el catálogo de Huecos es parcial). Con
+ * `catalogo` `null` devuelve los ids de la URL tal cual, sin avisos y sin reescribir. `reescribir` ya no lleva nombres ni `alcance`.
+ */
+export function resolverUrlHuecos(get: (clave: string) => string | null, catalogo: CatalogoFiltros | null): UrlHuecosResuelta {
+  const { lectura, propios } = leerLecturaHuecos(get);
+  const n = normalizarCascada(lectura, catalogo, { cascada: false });
+  const parametros: ParametrosHuecos = { mio: n.f.mio, genero: n.f.genero, mundo: n.f.mundo, linea: n.f.linea, agrupacion: n.f.agrupacion, ...propios };
+  return { parametros, avisos: n.avisos, reescribir: n.cambio ? consultaHuecos(parametros) : null };
+}
+
+/**
+ * «Flujo mensual» de la cabecera (§3.2.2 punto 1): el Flujo con los compartidos y la señal (`estado` → `solo`) solo si Huecos mide con los
+ * meses de Parámetros (§3.2.1); si no, `aviso` explica por qué no pasa. Sin `mesesTarjeta` todavía (cargando), «Falta» y «Exceso» no viajan
+ * y no se avisa. `consulta` sirve también para «Ver flujo» de cada tarjeta (`enlaceFila`).
+ */
+export function haciaFlujo(p: ParametrosHuecos, mesesTarjeta: number | null): { href: string; consulta: string; aviso: string | null } {
+  const consulta = aFlujo(deHuecos(p, mesesTarjeta ?? Number.NaN));
+  return {
+    href: consulta === "" ? "/compras/flujo" : `/compras/flujo?${consulta}`,
+    consulta,
+    aviso: mesesTarjeta === null ? null : avisoSenalNoViaja(p, mesesTarjeta),
+  };
 }
 
 // ─── Capa de vista: tarjetas con el catálogo resuelto ───
@@ -83,6 +134,10 @@ export type TarjetaVista = {
   gml_id: string;
   equivalencia_id: string | null;
   agrupacion_marca_id: string;
+  /** UX 3 (§3.4.2): los ids del nodo, del catálogo; `null` en un nodo sin nombre (el `"—"`), que el filtro por id ignora. */
+  genero_id: string | null;
+  mundo_id: string | null;
+  linea_id: string | null;
   genero: string;
   mundo: string;
   linea: string;
@@ -126,6 +181,9 @@ export function aplanarTarjetas(h: Pick<HuecosApi, "catalogo" | "tarjetas">): Ta
       gml_id: nodo.gml_id,
       equivalencia_id: nodo.equivalencia_id ?? null,
       agrupacion_marca_id: agr.id,
+      genero_id: c.ids?.generos[nodo.genero] ?? null,
+      mundo_id: c.ids?.mundos[nodo.mundo] ?? null,
+      linea_id: c.ids?.lineas[nodo.linea] ?? null,
       genero: c.generos[nodo.genero],
       mundo: c.mundos[nodo.mundo],
       linea: c.lineas[nodo.linea],
@@ -154,9 +212,15 @@ export function aplanarTarjetas(h: Pick<HuecosApi, "catalogo" | "tarjetas">): Ta
   });
 }
 
-/** Enlace al flujo de la fila (abre su detalle). */
-export function enlaceFila(t: Pick<TarjetaVista, "gml_id" | "equivalencia_id" | "agrupacion_marca_id">): string {
-  const q = new URLSearchParams({ gml: t.gml_id, agr: t.agrupacion_marca_id });
+/**
+ * Enlace al flujo de la fila (abre su detalle). Con `filtros` (la consulta de `aFlujo`, UX 3 §3.2.2 punto 3), la fila va con los filtros de la
+ * lista para que «← Volver a la lista» del detalle vuelva a la lista filtrada: los compartidos primero y la fila después.
+ */
+export function enlaceFila(t: Pick<TarjetaVista, "gml_id" | "equivalencia_id" | "agrupacion_marca_id">, filtros = ""): string {
+  const q = new URLSearchParams(filtros);
+  for (const k of ["gml", "agr", "eq"]) q.delete(k);
+  q.set("gml", t.gml_id);
+  q.set("agr", t.agrupacion_marca_id);
   if (t.equivalencia_id) q.set("eq", t.equivalencia_id);
   return `/compras/flujo?${q.toString()}`;
 }
@@ -165,11 +229,15 @@ export function enlaceFila(t: Pick<TarjetaVista, "gml_id" | "equivalencia_id" | 
 
 type FiltrosTarjeta = Pick<ParametrosHuecos, "genero" | "mundo" | "linea" | "agrupacion">;
 
-const coincide = (valor: string | null, filtro: string | null) => filtro === null || valor === filtro;
+/** Sin filtro, todo pasa; con filtro, solo el mismo id (un id `null` del catálogo, el nodo sin nombre, nunca coincide). */
+const coincide = (valor: string | null, filtro: string | null) => filtro === null || (valor !== null && valor === filtro);
 
-/** Género, mundo, línea y agrupación (por nombre). La línea de una unidad GMLE se compara por el nombre de la línea del nodo. */
+/**
+ * Género, mundo, línea y agrupación, por id (UX 3). La línea de una unidad GMLE se compara por la línea del nodo. Un id que no está en
+ * ninguna tarjeta deja la lista vacía: se conserva igual (405).
+ */
 export function filtrarPorArbol(ts: readonly TarjetaVista[], f: FiltrosTarjeta): TarjetaVista[] {
-  return ts.filter((t) => coincide(t.genero, f.genero) && coincide(t.mundo, f.mundo) && coincide(t.linea, f.linea) && coincide(t.agrupacion_marca, f.agrupacion));
+  return ts.filter((t) => coincide(t.genero_id, f.genero) && coincide(t.mundo_id, f.mundo) && coincide(t.linea_id, f.linea) && coincide(t.agrupacion_marca_id, f.agrupacion));
 }
 
 export function cumpleEstado(t: TarjetaVista, estado: EstadoHuecos): boolean {
@@ -201,17 +269,24 @@ export function contarPorEstado(ts: readonly TarjetaVista[], p: ParametrosHuecos
   };
 }
 
-const ordenar = (valores: Iterable<string>) => [...new Set(valores)].sort((a, b) => a.localeCompare(b, "es"));
+export type OpcionHuecos = { id: string; nombre: string };
 
-/** Opciones en cascada: los mundos de los géneros elegidos, las líneas de ese género y mundo; las agrupaciones, todas las vistas. */
+/** Opciones por id, sin repetir y ordenadas por nombre; las de id `null` (nodo sin nombre) no se ofrecen. */
+function opcionesDe(pares: Iterable<[string | null, string]>): OpcionHuecos[] {
+  const m = new Map<string, string>();
+  for (const [id, nombre] of pares) if (id !== null && !m.has(id)) m.set(id, nombre);
+  return [...m.entries()].map(([id, nombre]) => ({ id, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/** Opciones en cascada, por id: los mundos del género elegido, las líneas de ese género y mundo; las agrupaciones, todas las vistas. */
 export function opcionesHuecos(ts: readonly TarjetaVista[], p: Pick<ParametrosHuecos, "genero" | "mundo">) {
-  const porGenero = ts.filter((t) => coincide(t.genero, p.genero));
-  const porMundo = porGenero.filter((t) => coincide(t.mundo, p.mundo));
+  const porGenero = ts.filter((t) => coincide(t.genero_id, p.genero));
+  const porMundo = porGenero.filter((t) => coincide(t.mundo_id, p.mundo));
   return {
-    generos: ordenar(ts.map((t) => t.genero)),
-    mundos: ordenar(porGenero.map((t) => t.mundo)),
-    lineas: ordenar(porMundo.map((t) => t.linea)),
-    agrupaciones: ordenar(ts.map((t) => t.agrupacion_marca)),
+    generos: opcionesDe(ts.map((t) => [t.genero_id, t.genero])),
+    mundos: opcionesDe(porGenero.map((t) => [t.mundo_id, t.mundo])),
+    lineas: opcionesDe(porMundo.map((t) => [t.linea_id, t.linea])),
+    agrupaciones: opcionesDe(ts.map((t) => [t.agrupacion_marca_id, t.agrupacion_marca])),
   };
 }
 

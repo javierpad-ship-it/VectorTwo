@@ -25,7 +25,10 @@ export function TarjetaHueco({
   fuente = null,
   hrefComprar,
   tonoComprar = "secundario",
+  hrefFlujo,
 }: {
+  /** UX 3 (§3.2.2 punto 3): «Ver flujo» con los filtros de la lista (`enlaceFila(t, aFlujo(…))`); sin él, la fila sola. */
+  hrefFlujo?: string;
   /** 08i: el enlace de «Comprar» (`hrefComprar` de `vista-hueco-compra`); sin él, no hay botón. */
   hrefComprar?: string;
   tonoComprar?: "primario" | "secundario";
@@ -56,7 +59,7 @@ export function TarjetaHueco({
           </p>
           <h3 className="mt-1 text-base font-bold uppercase leading-tight text-tinta">
             <Link
-              href={enlaceFila(t)}
+              href={hrefFlujo ?? enlaceFila(t)}
               className="after:absolute after:inset-0 after:z-10 after:content-[''] focus-visible:outline-none"
               aria-label={`Ver el flujo de ${t.genero} ${t.mundo} ${t.linea}${t.equivalencia ? ` ${t.equivalencia}` : ""}, ${t.agrupacion_marca}`}
             >

@@ -5,7 +5,19 @@ import type { ArbolRespuesta } from "@/lib/arbol/tipos-api";
 import type { FiltroExcelFlujo } from "@/lib/flujo/excel";
 import { OPCIONES_HISTORIA, type MesesHistoria } from "./matriz";
 import { sumarMes, unidades } from "./formato";
-import { esUuid, UUID } from "./filtros-compartidos";
+import {
+  aHuecos,
+  catalogoDeArbol,
+  deFlujo,
+  escribirFiltrosCompartidos,
+  esUuid,
+  hayFiltrosAparteDelAlcance,
+  leerFiltrosCompartidos,
+  normalizarCascada,
+  UUID,
+  type Alcance,
+  type CatalogoFiltros,
+} from "./filtros-compartidos";
 
 /**
  * Lógica de la pantalla Flujo mensual (`/compras/flujo`, ficha 08 §4.3 y §4.3b): parámetros de la URL, filtros que viajan al servidor,
@@ -24,7 +36,11 @@ export type ParametrosFlujo = {
   agrupacion: string | null;
   solo: SoloFlujo | null;
   soloConciliacion: SoloConciliacion | null;
-  mio: boolean;
+  /**
+   * UX 3 (§3.1.1, decisión 406): `true` = «Mis líneas» elegido, `false` = «Todas» elegido a mano, `null` = sin elegir (rige `alcanceInicial`:
+   * «Mis líneas» para comprador y gerente con GM). Al servidor solo llega `mio=1` cuando el alcance EFECTIVO es «mias» (§3.4.3).
+   */
+  mio: boolean | null;
   /** La fila abierta (detalle), o `null` para la lista. */
   fila: ClaveFila | null;
   historia: MesesHistoria;
@@ -48,7 +64,7 @@ export const PARAMETROS_FLUJO_VACIOS: ParametrosFlujo = {
   agrupacion: null,
   solo: null,
   soloConciliacion: null,
-  mio: false,
+  mio: null,
   fila: null,
   historia: 3,
   periodo: null,
@@ -65,21 +81,19 @@ export function leerParametrosFlujo(get: (clave: string) => string | null): Para
   const gml = get("gml");
   const agr = get("agr");
   const eq = get("eq");
-  const uuidONulo = (k: string) => {
-    const v = get(k);
-    return esUuid(v) ? v : null;
-  };
+  // Los compartidos (`mio`, `genero`, `mundo`, `linea`, `agrupacion`) se leen con el módulo común (UX 3 §3.1).
+  const compartidos = leerFiltrosCompartidos(get, "flujo");
   // El mismo `solo` sirve a las dos pestañas: se interpreta según el catálogo de cada una.
   const pestana: Pestana = get("pestana") === "conciliacion" ? "conciliacion" : "flujo";
   return {
     pestana,
-    genero: uuidONulo("genero"),
-    mundo: uuidONulo("mundo"),
-    linea: uuidONulo("linea"),
-    agrupacion: uuidONulo("agrupacion"),
+    genero: compartidos.genero,
+    mundo: compartidos.mundo,
+    linea: compartidos.linea,
+    agrupacion: compartidos.agrupacion,
     solo: pestana === "flujo" && (SOLO_FLUJO as readonly string[]).includes(solo ?? "") ? (solo as SoloFlujo) : null,
     soloConciliacion: pestana === "conciliacion" && (SOLO_CONCILIACION as readonly string[]).includes(solo ?? "") ? (solo as SoloConciliacion) : null,
-    mio: get("mio") === "1",
+    mio: compartidos.mio,
     fila: esUuid(gml) && esUuid(agr) ? { gml_id: gml, equivalencia_id: esUuid(eq) ? eq : null, agrupacion_marca_id: agr } : null,
     historia: (OPCIONES_HISTORIA as readonly number[]).includes(historia) ? (historia as MesesHistoria) : 3,
     periodo: esMes(get("periodo")) ? get("periodo") : null,
@@ -115,16 +129,16 @@ function leerLlegadasUrl(v: string | null): string | null {
   return esGrupoLlegadas(v) ? v : null;
 }
 
-export function consultaFlujo(p: ParametrosFlujo): string {
+/**
+ * La consulta del Flujo: los compartidos primero (`escribirFiltrosCompartidos`; `mio` solo si se eligió y la pantalla ofrece el alcance; la
+ * agrupación solo en la pestaña Flujo) y después los propios (§3.1.2).
+ */
+export function consultaFlujo(p: ParametrosFlujo, { ofreceAlcance = true }: { ofreceAlcance?: boolean } = {}): string {
   const q = new URLSearchParams();
+  escribirFiltrosCompartidos(q, { mio: p.mio, genero: p.genero, mundo: p.mundo, linea: p.linea, agrupacion: p.pestana === "flujo" ? p.agrupacion : null }, { ofreceAlcance });
   if (p.pestana !== "flujo") q.set("pestana", p.pestana);
-  if (p.genero) q.set("genero", p.genero);
-  if (p.mundo) q.set("mundo", p.mundo);
-  if (p.linea) q.set("linea", p.linea);
-  if (p.agrupacion && p.pestana === "flujo") q.set("agrupacion", p.agrupacion);
   const solo = p.pestana === "flujo" ? p.solo : p.soloConciliacion;
   if (solo) q.set("solo", solo);
-  if (p.mio) q.set("mio", "1");
   if (p.fila && p.pestana === "flujo") {
     q.set("gml", p.fila.gml_id);
     q.set("agr", p.fila.agrupacion_marca_id);
@@ -144,25 +158,29 @@ export function consultaFlujo(p: ParametrosFlujo): string {
   return q.toString();
 }
 
-export function filtrosFlujo(p: ParametrosFlujo): FiltrosFlujo {
+/** El alcance efectivo por defecto, para quien no lo calcula con `alcanceInicial` (pruebas y llamadas sin rol): solo `mio=1` es «mias». */
+const alcanceDeUrl = (p: Pick<ParametrosFlujo, "mio">): Alcance => (p.mio === true ? "mias" : "todas");
+
+/** Los filtros que van a `GET /api/flujo`. `alcance` es el EFECTIVO (`alcanceInicial`): solo con «mias» viaja `mio=1` (§3.4.3). */
+export function filtrosFlujo(p: ParametrosFlujo, alcance: Alcance = alcanceDeUrl(p)): FiltrosFlujo {
   return {
     genero_id: p.genero ?? undefined,
     mundo_id: p.mundo ?? undefined,
     linea_id: p.linea ?? undefined,
     agrupacion_marca_id: p.agrupacion ?? undefined,
     solo: p.solo ?? undefined,
-    mio: p.mio || undefined,
+    mio: alcance === "mias" || undefined,
   };
 }
 
-export function filtrosConciliacion(p: ParametrosFlujo): FiltrosConciliacion {
+export function filtrosConciliacion(p: ParametrosFlujo, alcance: Alcance = alcanceDeUrl(p)): FiltrosConciliacion {
   return {
     periodo: p.periodo ?? undefined,
     genero_id: p.genero ?? undefined,
     mundo_id: p.mundo ?? undefined,
     linea_id: p.linea ?? undefined,
     solo: p.soloConciliacion ?? undefined,
-    mio: p.mio || undefined,
+    mio: alcance === "mias" || undefined,
   };
 }
 
@@ -170,18 +188,18 @@ export function filtrosConciliacion(p: ParametrosFlujo): FiltrosConciliacion {
  * Los filtros que reciben las hojas de Excel. El servidor ya filtró la lista, así que esto solo rotula la hoja `FILTROS` y es inocuo
  * al volver a filtrar, salvo en «Falta»: en el servidor incluye el quiebre y en la hoja no, de modo que ese chip no se manda.
  */
-export function filtroExcelFlujo(p: ParametrosFlujo): FiltroExcelFlujo {
+export function filtroExcelFlujo(p: ParametrosFlujo, alcance: Alcance = alcanceDeUrl(p)): FiltroExcelFlujo {
   return {
     genero_id: p.genero ?? undefined,
     mundo_id: p.mundo ?? undefined,
     agrupacion_marca_id: p.agrupacion ?? undefined,
     solo: p.solo === "falta" ? undefined : (p.solo ?? undefined),
-    mio: p.mio || undefined,
+    mio: alcance === "mias" || undefined,
   };
 }
 
-export const hayFiltros = (p: ParametrosFlujo): boolean =>
-  p.genero !== null || p.mundo !== null || p.linea !== null || (p.pestana === "flujo" ? p.agrupacion !== null || p.solo !== null : p.soloConciliacion !== null) || p.mio;
+/** Lo que habilita «Quitar filtros» (UX 3 §4.4, decisión 412): los filtros de la barra, sin el alcance. */
+export const hayFiltros = (p: ParametrosFlujo): boolean => hayFiltrosAparteDelAlcance("flujo", p);
 
 export const ETIQUETA_SOLO_FLUJO: Record<SoloFlujo, string> = { falta: "Falta", exceso: "Exceso", quiebre: "Quiebre", por_confirmar: "Por confirmar" };
 export const ETIQUETA_SOLO_CONCILIACION: Record<SoloConciliacion, string> = {
@@ -215,6 +233,36 @@ export function opcionesArbol(nodos: readonly NodoArbolSimple[], p: Pick<Paramet
     mundos: unicos(porGenero.map((n) => [n.mundoId, n.mundo])),
     lineas: unicos(porMundo.map((n) => [n.lineaId, n.linea])),
   };
+}
+
+// ─── UX 3: normalización con el árbol leído y lo que pasa a Huecos ───
+
+/**
+ * El catálogo del Flujo para normalizar (§3.1.4, decisión 405): el árbol completo y las agrupaciones activas, solo si el árbol se leyó con
+ * éxito. Mientras carga o tras un error, `null`: los ids de la URL van tal cual, no se reescribe nada y no se avisa.
+ */
+export function catalogoFlujoLeido(arbol: ArbolRespuesta | null, error: string | null, agrupaciones: readonly OpcionId[]): CatalogoFiltros | null {
+  return arbol && error === null ? catalogoDeArbol(nodosDeArbol(arbol), agrupaciones) : null;
+}
+
+/** La URL del Flujo resuelta: los parámetros que rigen, los avisos de lo quitado y, si cambió algo, la consulta nueva (una sola vez). */
+export type UrlFlujoResuelta = { parametros: ParametrosFlujo; avisos: string[]; reescribir: string | null };
+
+/**
+ * Lee la URL del Flujo y la normaliza con el árbol leído (§3.1.4): solo se quita la línea que no cuelga del género y el mundo elegidos (con
+ * aviso). Un UUID bien formado que el árbol no tiene se conserva y un mundo nunca se quita por el género. Con `catalogo` `null`, tal cual.
+ */
+export function resolverUrlFlujo(get: (clave: string) => string | null, catalogo: CatalogoFiltros | null): UrlFlujoResuelta {
+  const p = leerParametrosFlujo(get);
+  const n = normalizarCascada({ mio: p.mio, genero: p.genero, mundo: p.mundo, linea: p.linea, agrupacion: p.agrupacion, porNombre: {}, alcanceViejo: false }, catalogo, { cascada: true });
+  const parametros: ParametrosFlujo = { ...p, linea: n.f.linea };
+  return { parametros, avisos: n.avisos, reescribir: n.cambio ? consultaFlujo(parametros) : null };
+}
+
+/** Botón «Huecos» de la cabecera (§3.2.2 punto 2): los compartidos y la señal (`quiebre` → `falta`); desde Conciliación, ni su `solo` ni la agrupación. */
+export function hrefHuecosDesdeFlujo(p: ParametrosFlujo): string {
+  const consulta = aHuecos(deFlujo(p));
+  return consulta === "" ? "/compras" : `/compras?${consulta}`;
 }
 
 // ─── Lista de filas ───

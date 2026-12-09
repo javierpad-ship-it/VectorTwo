@@ -47,7 +47,7 @@ describe("estructura de las tres pantallas", () => {
       expect(c.startsWith('"use client"'), p.archivoPanel).toBe(true);
       expect(c, p.archivoPanel).toContain("useSearchParams");
       expect(c, p.archivoPanel).toMatch(/history\.(replaceState|pushState)/);
-      expect(c, p.archivoPanel).toMatch(/\{ rol(?:, perfilId, viajeActivoInicial)? \}: \{ rol: Rol/);
+      expect(c, p.archivoPanel).toMatch(/\{ rol(?:, perfilId(?:, viajeActivoInicial)?)? \}: \{ rol: Rol/);
     }
   });
 
@@ -67,9 +67,11 @@ describe("estructura de las tres pantallas", () => {
   });
 
   it("el rol llega al panel de Huecos solo para decidir «Mis líneas» y el tono de «Comprar»: es un filtro, nunca un permiso", () => {
-    const c = fuente("src/components/compras/vista-huecos.ts");
-    // 00b (decisión 279): «Mis líneas» por defecto para quien puede tener GM (comprador o gerente de compras).
-    expect(c).toContain('puedeSerResponsableGm(rol) && combinaciones > 0 ? "mias" : "todas"');
+    // 00b (decisión 279) y UX 3 (406): «Mis líneas» por defecto para quien puede tener GM (comprador o gerente de compras) con combinaciones;
+    // la regla vive una sola vez, en `alcanceInicial` del módulo común, y Huecos la usa con las combinaciones de su respuesta.
+    expect(fuente("src/components/compras/filtros-compartidos.ts")).toContain("const ofrece = puedeSerResponsableGm(rol) && combinaciones > 0;");
+    expect(fuente("src/components/compras/vista-huecos.ts")).toContain("return alcanceInicial(rol, combinaciones, p.mio).alcance;");
+    expect(sinComentarios(fuente("src/app/(app)/compras/huecos-panel.tsx"))).toContain("alcanceInicial(rol, combinaciones.length, parametros.mio)");
     // 08i (decisiones 350 y 356, R-3): «Comprar» va en TODAS las tarjetas; el rol solo decide su tono.
     const panel = sinComentarios(fuente("src/app/(app)/compras/huecos-panel.tsx"));
     expect(panel).toContain("hrefComprar={hrefComprar(t, { meses, saldo: t.saldo_n_meses, mes: t.primer_mes_falta, volver })}");

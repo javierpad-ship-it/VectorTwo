@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api-client";
@@ -11,6 +11,7 @@ import { IMI_MAX, IMI_MIN } from "@/lib/flujo/tipos";
 import type { ConciliacionApi, FlujoApi } from "@/lib/flujo/tipos-api";
 import { urlConciliacion, urlFlujo, useAccion, useConciliacion, useFilaFlujo, useFlujo, useHuecos } from "@/lib/flujo/use-flujo";
 import type { AgrupacionMarcaFila } from "@/lib/marcas/tipos-api";
+import { useMisCombinaciones } from "@/lib/responsables/use-mis-combinaciones";
 import { useColeccion } from "@/lib/use-coleccion";
 import { useTextoDiferido } from "@/lib/use-texto-diferido";
 import { mensajeError, plural } from "@/lib/formato";
@@ -26,6 +27,18 @@ import { AvisosFlujo } from "@/components/compras/avisos-flujo";
 import { BandasOrigenProyeccion, LineaOrigenProyeccion } from "@/components/compras/origen-proyeccion";
 import { AvisoDireccion } from "@/components/direccion/aviso-direccion";
 import { BarraFiltrosFlujo } from "@/components/compras/barra-filtros-flujo";
+import { AvisosFiltros } from "@/components/compras/barra-filtros";
+import {
+  acortarVolver,
+  alcanceInicial,
+  gmAjeno,
+  hayFiltrosAparteDelAlcance,
+  necesitaCombinaciones,
+  nombreEnCatalogo,
+  quitarFiltros,
+  TEXTO_VACIO_FLUJO,
+  textoGmAjeno,
+} from "@/components/compras/filtros-compartidos";
 import { descargarFlujo } from "@/components/compras/descarga";
 import { DetalleFila } from "@/components/compras/detalle-fila";
 import { DialogoParametros } from "@/components/compras/dialogo-parametros";
@@ -38,6 +51,7 @@ import { TotalesGrupo } from "@/components/compras/totales-grupo";
 import { LlegadasGrupo } from "@/components/compras/llegadas-grupo";
 import { botonComprar, hrefComprar } from "@/components/compras/vista-hueco-compra";
 import {
+  catalogoFlujoLeido,
   consultaFlujo,
   filasDeLista,
   filtrarPorTexto,
@@ -45,7 +59,7 @@ import {
   filtrosConciliacion,
   filtrosFlujo,
   grupoLlegadasAbierto,
-  leerParametrosFlujo,
+  hrefHuecosDesdeFlujo,
   llegadasAlCerrar,
   mesesConciliables,
   nodosDeArbol,
@@ -53,6 +67,7 @@ import {
   ordenarLista,
   ORDEN_INICIAL,
   parametrosLlegadasGml,
+  resolverUrlFlujo,
   siguienteOrden,
   soloLasQueCambiaron,
   type ClaveOrden,
@@ -71,22 +86,51 @@ type Mensaje = { tono: "exito" | "info" | "alerta"; texto: string };
  * recepciones registradas, de solo lectura desde 08e: lo vencido se cierra o reprograma en Viajes y embarques › Por cerrar). La pestaña,
  * los filtros, la fila abierta, el mes conciliado y, en la lista, el orden y el texto buscado (informe de UX, M6) viven en la URL. Todos
  * los roles leen; los Parámetros son de admin y planner (la API los exige con `requirePlanner`), igual que la alerta de llegadas vencidas. El sistema calcula y avisa; qué comprar lo decide la persona.
+ *
+ * UX 3 (§3.1 a §4.4): `mio` de tres estados y la regla de inicio común: el comprador y el gerente con GM abren en «Mis líneas» y, sin `mio`
+ * en la URL, la lista espera a `useMisCombinaciones` antes de pedir el flujo (admin y planner no esperan). La línea fuera de cascada se quita
+ * solo con el árbol leído con éxito; un id que el árbol no tiene se conserva (405). «Huecos» lleva los filtros que tocan (§3.2).
  */
-export function FlujoPanel({ rol }: { rol: Rol }) {
+export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
   const search = useSearchParams();
   const pathname = usePathname();
-  const parametros = leerParametrosFlujo((k) => search.get(k));
   const puedeEscribir = puedeEditarMaestros(rol);
 
+  const arbol = useArbol(false);
+  const agrupaciones = useColeccion<AgrupacionMarcaFila>("/api/agrupaciones-marca");
+  const nodos = useMemo(() => nodosDeArbol(arbol.arbol), [arbol.arbol]);
+  const opcionesAgrupacion = useMemo(() => agrupaciones.datos.filter((a) => a.activo).map((a) => ({ id: a.id, nombre: a.nombre })), [agrupaciones.datos]);
+
+  // §3.1.4 (405): se normaliza solo con el árbol leído con éxito (mientras carga o tras un error, los ids de la URL van tal cual). En el Flujo
+  // solo se quita la línea que no cuelga del género y el mundo elegidos; un id que el árbol no tiene se conserva.
+  const { arbol: arbolLeido, error: errorArbol } = arbol;
+  const catalogo = useMemo(() => catalogoFlujoLeido(arbolLeido, errorArbol, opcionesAgrupacion), [arbolLeido, errorArbol, opcionesAgrupacion]);
+  const resuelta = resolverUrlFlujo((k) => search.get(k), catalogo);
+  const { parametros } = resuelta;
+
+  // §4.2: «Mis líneas» para comprador y gerente con GM (pregunta 3). Sin `mio` en la URL (o con `mio=1`) se espera a sus combinaciones antes
+  // de pedir la lista, para no leer dos veces el flujo, que es la lectura más pesada de Compras. Admin y planner nunca esperan.
+  const mis = useMisCombinaciones({ id: perfilId, rol });
+  const esperando = mis.cargando && (necesitaCombinaciones(rol, parametros.mio) || parametros.mio === true);
+  const { alcance, ofrece } = alcanceInicial(rol, mis.combinaciones.length, parametros.mio);
+
   const enLista = parametros.pestana === "flujo" && parametros.fila === null;
-  const lista = useFlujo(filtrosFlujo(parametros), enLista);
+  const lista = useFlujo(filtrosFlujo(parametros, alcance), enLista && !esperando);
   // Fuera de la lista (detalle o conciliación) la cabecera sale de Huecos, que trae los mismos `datos` en 0,4 MB en vez de la lista completa.
   const cabecera = useHuecos(1, !enLista);
   const detalle = useFilaFlujo(parametros.pestana === "flujo" ? parametros.fila : null);
-  const conciliacion = useConciliacion(filtrosConciliacion(parametros), parametros.pestana === "conciliacion");
-  const arbol = useArbol(false);
-  const agrupaciones = useColeccion<AgrupacionMarcaFila>("/api/agrupaciones-marca");
+  const conciliacion = useConciliacion(filtrosConciliacion(parametros, alcance), parametros.pestana === "conciliacion" && !esperando);
   const accion = useAccion();
+
+  // La línea fuera de cascada se quita de la URL UNA vez (`replaceState`), y su aviso sobrevive a la reescritura.
+  const reescribir = resuelta.reescribir;
+  useEffect(() => {
+    if (reescribir === null) return;
+    window.history.replaceState(null, "", reescribir === "" ? pathname : `${pathname}?${reescribir}`);
+  }, [reescribir, pathname]);
+  const claveUrl = search.toString();
+  const [avisos, setAvisos] = useState<{ clave: string; textos: readonly string[] }>({ clave: "", textos: [] });
+  if (resuelta.avisos.length > 0 && avisos.clave !== claveUrl) setAvisos({ clave: claveUrl, textos: resuelta.avisos });
 
   const [paginado, setPaginado] = useState<{ clave: string; limite: number }>({ clave: "", limite: PAGINA });
   const [dialogoParametros, setDialogoParametros] = useState(false);
@@ -94,7 +138,7 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
 
   const irA = (siguiente: ParametrosFlujo, modo: "push" | "replace") => {
-    const q = consultaFlujo(siguiente);
+    const q = consultaFlujo(siguiente, { ofreceAlcance: ofrece || esperando });
     const url = q === "" ? pathname : `${pathname}?${q}`;
     if (modo === "push") window.history.pushState(null, "", url);
     else window.history.replaceState(null, "", url);
@@ -107,9 +151,7 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
   const datos = (enLista ? lista.datos?.datos : cabecera.datos?.datos) ?? null;
   const rango = { imi_min: datos?.parametros.imi_min ?? IMI_MIN, imi_max: datos?.parametros.imi_max ?? IMI_MAX, meses_tarjeta: datos?.parametros.meses_tarjeta ?? 6 };
 
-  const nodos = useMemo(() => nodosDeArbol(arbol.arbol), [arbol.arbol]);
-  const opciones = useMemo(() => opcionesArbol(nodos, parametros), [nodos, parametros]);
-  const opcionesAgrupacion = useMemo(() => agrupaciones.datos.filter((a) => a.activo).map((a) => ({ id: a.id, nombre: a.nombre })), [agrupaciones.datos]);
+  const opciones = opcionesArbol(nodos, parametros);
 
   const filasLista = useMemo<FilaDeLista[]>(() => (lista.datos ? filasDeLista(lista.datos.filas, lista.datos.catalogo) : []), [lista.datos]);
   const { q: texto, orden } = parametros;
@@ -119,9 +161,10 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
   const filtrarCambio = soloCambio && hayCambios;
   const visibles = useMemo(() => ordenarLista(filtrarPorTexto(filtrarCambio ? soloLasQueCambiaron(filasLista) : filasLista, texto), orden), [filasLista, texto, orden, filtrarCambio]);
   // Lo que deja la lista igual: abrir una fila, cambiar la historia del detalle o elegir llegadas no reinicia «Mostrar más».
-  const claveFiltros = `${consultaFlujo({ ...parametros, fila: null, historia: 3, llegadas: null })}${filtrarCambio ? "|c" : ""}`;
+  const conAlcance = { ...parametros, mio: alcance === "mias" };
+  const claveFiltros = `${consultaFlujo({ ...conAlcance, fila: null, historia: 3, llegadas: null })}${filtrarCambio ? "|c" : ""}`;
   // Los filtros que van al servidor (sin texto ni orden): la sección de llegadas no se vuelve a pedir al buscar u ordenar.
-  const claveServidor = consultaFlujo({ ...parametros, fila: null, historia: 3, llegadas: null, q: "", orden: ORDEN_INICIAL });
+  const claveServidor = consultaFlujo({ ...conAlcance, fila: null, historia: 3, llegadas: null, q: "", orden: ORDEN_INICIAL });
   const limite = paginado.clave === claveFiltros ? paginado.limite : PAGINA;
 
   // 08h §4.5: las llegadas del grupo elegido en los totales (`?llegadas=`) o del que dejan los filtros (se abre sola).
@@ -130,7 +173,9 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
 
   // 08i: «Comprar» de la cabecera de la fila, con el saldo que calculó el servidor con `meses_tarjeta` (no una suma en el navegador) y
   // «Volver al hueco» a esta misma URL (la fila abierta). Espera a la cabecera para no armar el enlace con unos meses por defecto.
-  const consultaActual = consultaFlujo(parametros);
+  const consultaActual = consultaFlujo(parametros, { ofreceAlcance: ofrece });
+  // §3.2.2 punto 6: si la URL del Flujo no cabe en `volver`, se acorta; si aun así no cabe, no se escribe (vuelve a la fila).
+  const volver = acortarVolver(consultaActual, "/compras/flujo") ?? "";
   const comprar =
     detalle.datos && datos
       ? {
@@ -138,7 +183,7 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
             meses: datos.parametros.meses_tarjeta,
             saldo: detalle.datos.resumen.saldo_n_meses,
             mes: detalle.datos.resumen.primer_mes_falta,
-            volver: consultaActual === "" ? pathname : `${pathname}?${consultaActual}`,
+            volver,
           }),
           tono: botonComprar(rol, detalle.datos.mia, detalle.datos.resumen.senal).tono,
         }
@@ -150,6 +195,20 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
   const hrefLista = consultaLista === "" ? pathname : `${pathname}?${consultaLista}`;
 
   const ordenar = (clave: ClaveOrden) => cambiar({ orden: siguienteOrden(orden, clave) });
+
+  // §3.2: «Huecos» lleva los compartidos y la señal (`quiebre` → `falta`); desde Conciliación, ni su `solo` ni la agrupación.
+  const hrefHuecos = hrefHuecosDesdeFlujo(parametros);
+  const hayFiltrosBarra = hayFiltrosAparteDelAlcance("flujo", parametros);
+  const quitar = () => cambiar({ ...quitarFiltros("flujo", parametros), llegadas: null });
+  // §3.1.1: con «Mis líneas» y un GM que no es suyo, el vacío lo dice con el nombre del GM.
+  const nombreGenero = nombreEnCatalogo(catalogo?.generos, parametros.genero);
+  const nombreMundo = nombreEnCatalogo(catalogo?.mundos, parametros.mundo);
+  const detalleVacio =
+    alcance === "mias"
+      ? gmAjeno(parametros, alcance, mis.combinaciones) && nombreGenero && nombreMundo
+        ? textoGmAjeno(nombreGenero, nombreMundo)
+        : "«Mis líneas» muestra solo las combinaciones género-mundo de las que eres responsable; prueba con «Todas»."
+      : "Prueba quitando algún filtro.";
 
   const errorCarga = (enLista ? lista.error : cabecera.error) ?? detalle.error ?? conciliacion.error ?? arbol.error ?? agrupaciones.error;
   const limpiarErrores = () => {
@@ -185,18 +244,18 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
     accion.limpiar();
     setExportando(true);
     const r = await accion.ejecutar(async () => {
-      const flujo = lista.datos ?? (await api.get<FlujoApi>(urlFlujo(filtrosFlujo(parametros))));
+      const flujo = lista.datos ?? (await api.get<FlujoApi>(urlFlujo(filtrosFlujo(parametros, alcance))));
       let conc: ConciliacionApi | null = null;
       let sinConciliacion: string | null = null;
       if (parametros.pestana === "conciliacion") conc = conciliacionVisible;
       else {
         try {
-          conc = await api.get<ConciliacionApi>(urlConciliacion(filtrosConciliacion(parametros)));
+          conc = await api.get<ConciliacionApi>(urlConciliacion(filtrosConciliacion(parametros, alcance)));
         } catch (e) {
           sinConciliacion = mensajeError(e);
         }
       }
-      await descargarFlujo({ flujo, conciliacion: conc, filtro: filtroExcelFlujo(parametros) });
+      await descargarFlujo({ flujo, conciliacion: conc, filtro: filtroExcelFlujo(parametros, alcance) });
       return sinConciliacion;
     });
     setExportando(false);
@@ -214,7 +273,7 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
     await recargarTodo();
   }
 
-  const cargandoLista = enLista && lista.cargando && !lista.datos;
+  const cargandoLista = enLista && !esperando && lista.cargando && !lista.datos;
   const sinCerrada = errorCarga !== null && datos === null;
 
   return (
@@ -240,11 +299,14 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
           )}
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link href={hrefHuecos} className="inline-flex h-10 items-center rounded-md border border-borde bg-superficie px-4 text-sm font-medium text-tinta hover:bg-neutro-suave">
+            Huecos
+          </Link>
           {datos && (
             <Button
               variante="secundario"
               onClick={() => void exportar()}
-              disabled={exportando || (enLista && lista.cargando) || (parametros.pestana === "conciliacion" && conciliacion.cargando)}
+              disabled={exportando || esperando || (enLista && lista.cargando) || (parametros.pestana === "conciliacion" && conciliacion.cargando)}
               title="Descarga el flujo con los filtros que ves, en Excel"
             >
               {exportando ? "Preparando Excel…" : "Excel"}
@@ -277,6 +339,7 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
         </Alert>
       )}
       {accion.error && <Alert onCerrar={accion.limpiar}>{accion.error.mensaje}</Alert>}
+      <AvisosFiltros avisos={avisos.textos} onCerrar={(a) => setAvisos((v) => ({ ...v, textos: v.textos.filter((x) => x !== a) }))} />
 
       {datos?.proyeccion && <BandasOrigenProyeccion origen={datos.proyeccion} planifica={puedeEscribir} />}
       {datos && <AvisosFlujo datos={datos} enlaceProyeccion={puedeEscribir} />}
@@ -297,7 +360,18 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
       {parametros.pestana === "flujo" && parametros.fila === null && (
         <div className="space-y-4">
           {/* Cambiar un filtro suelta el grupo de llegadas elegido: puede no estar en lo filtrado (si los filtros dejan uno solo, se abre solo). */}
-          <BarraFiltrosFlujo parametros={parametros} generos={opciones.generos} mundos={opciones.mundos} lineas={opciones.lineas} agrupaciones={opcionesAgrupacion} onCambiar={(c) => cambiar({ ...c, llegadas: null })} />
+          <BarraFiltrosFlujo
+            parametros={parametros}
+            alcance={alcance}
+            ofrece={ofrece}
+            generos={opciones.generos}
+            mundos={opciones.mundos}
+            lineas={opciones.lineas}
+            agrupaciones={opcionesAgrupacion}
+            cargando={catalogo === null || agrupaciones.cargando}
+            onCambiar={(c) => cambiar({ ...c, llegadas: null })}
+          />
+          {enLista && esperando && <p className="py-8 text-center text-sm text-tinta-suave">Cargando…</p>}
           {cargandoLista && <p className="py-8 text-center text-sm text-tinta-suave">Calculando el flujo…</p>}
           {lista.datos && (
             <>
@@ -320,7 +394,7 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
                   key={`${llegadasAbiertas.grupo}|${claveServidor}`}
                   grupo={llegadasAbiertas.grupo}
                   nombre={llegadasAbiertas.nombre}
-                  filtros={filtrosFlujo(parametros)}
+                  filtros={filtrosFlujo(parametros, alcance)}
                   automatica={parametros.llegadas === null}
                   onCerrar={() => cambiar({ llegadas: llegadasAlCerrar(parametros, filasLista) })}
                 />
@@ -343,7 +417,18 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
                 </p>
               </div>
               {filasLista.length === 0 ? (
-                <EmptyState titulo="Ninguna fila con estos filtros" detalle="Prueba quitando algún filtro." />
+                <EmptyState titulo={hayFiltrosBarra || alcance === "mias" ? TEXTO_VACIO_FLUJO : "Ninguna fila con estos filtros"} detalle={detalleVacio}>
+                  {alcance === "mias" && (
+                    <Button variante="secundario" tamano="sm" onClick={() => cambiar({ mio: false, llegadas: null })}>
+                      Ver todas
+                    </Button>
+                  )}
+                  {hayFiltrosBarra && (
+                    <Button variante="fantasma" tamano="sm" onClick={quitar}>
+                      Quitar filtros
+                    </Button>
+                  )}
+                </EmptyState>
               ) : (
                 <>
                   <ListaFilas
@@ -394,10 +479,20 @@ export function FlujoPanel({ rol }: { rol: Rol }) {
 
       {parametros.pestana === "conciliacion" && (
         <div className="space-y-4">
-          <BarraFiltrosFlujo parametros={parametros} generos={opciones.generos} mundos={opciones.mundos} lineas={opciones.lineas} agrupaciones={opcionesAgrupacion} onCambiar={cambiar} />
+          <BarraFiltrosFlujo
+            parametros={parametros}
+            alcance={alcance}
+            ofrece={ofrece}
+            generos={opciones.generos}
+            mundos={opciones.mundos}
+            lineas={opciones.lineas}
+            agrupaciones={opcionesAgrupacion}
+            cargando={catalogo === null}
+            onCambiar={cambiar}
+          />
           <PestanaConciliacion
             datos={conciliacionVisible}
-            cargando={conciliacion.cargando}
+            cargando={conciliacion.cargando || esperando}
             periodo={periodoConciliado}
             meses={mesesParaConciliar}
             onPeriodo={(m) => cambiar({ periodo: m })}

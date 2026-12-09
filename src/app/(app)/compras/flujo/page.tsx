@@ -12,7 +12,7 @@ export default async function FlujoPage() {
   // El panel guarda la pestaña, los filtros y la fila abierta en la URL: useSearchParams pide Suspense.
   return (
     <Suspense fallback={<p className="py-10 text-center text-sm text-tinta-suave">Cargando…</p>}>
-      <FlujoPanel rol={r.rol} />
+      <FlujoPanel rol={r.rol} perfilId={r.perfil.id} />
     </Suspense>
   );
 }
