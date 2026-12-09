@@ -6,6 +6,8 @@ import type { AgrupacionEstacionalidadFila } from "@/lib/estacionalidad/tipos-ap
 import { mapaColores } from "@/lib/estacionalidad/colores";
 import { ANOMALIAS_GMLE } from "@/lib/reportes/tipos-api";
 import { FILTROS_VACIOS, enriquecerEquivalencias, type FiltrosGmle } from "@/lib/reportes/filtros";
+import { cambiosUrlGmle, filtrosGmleDeUrl } from "@/lib/reportes/filtros-url";
+import { useParametrosUrl, usePestanaUrl } from "@/lib/url/use-parametros-url";
 import { formatearNumero } from "@/lib/formato";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -17,6 +19,8 @@ import { ResumenTab } from "./resumen-tab";
 import { useReporteGmle } from "./use-reporte-gmle";
 
 type Pestana = "resumen" | "detalle" | "anomalias";
+
+const PESTANAS_GMLE: readonly Pestana[] = ["resumen", "detalle", "anomalias"];
 
 const EMPTY: AgrupacionEstacionalidadFila[] = [];
 
@@ -32,8 +36,18 @@ export function AgrupacionGmlePanel() {
   // Solo para que los colores coincidan con los de M3 (se asignan por `orden, nombre`, y el reporte no trae `orden`).
   const catalogo = useColeccion<AgrupacionEstacionalidadFila>("/api/agrupaciones-estacionalidad?incluir_inactivos=1");
 
-  const [pestana, setPestana] = useState<Pestana>("resumen");
-  const [filtros, setFiltros] = useState<FiltrosGmle>(FILTROS_VACIOS);
+  // UX 6 (§3.5.2): la pestaña y los filtros van en la URL (con `replace`); el texto del buscador e «Incluir inactivos», en memoria.
+  const { pestana, cambiarPestana } = usePestanaUrl<Pestana>({ visibles: PESTANAS_GMLE, porDefecto: "resumen" });
+  const { valor, cambiar } = useParametrosUrl();
+  const [texto, setTexto] = useState(FILTROS_VACIOS.texto);
+  const [incluirInactivos, setIncluirInactivos] = useState(FILTROS_VACIOS.incluirInactivos);
+  const deUrl = filtrosGmleDeUrl(valor);
+  // Un objeto estable mientras no cambie ningún valor: `useDeferredValue` compara por identidad.
+  const filtros = useMemo<FiltrosGmle>(
+    () => ({ ...deUrl, texto, incluirInactivos }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- se listan los valores de `deUrl`, no el objeto (nuevo en cada pintado).
+    [deUrl.agrupacion, deUrl.genero, deUrl.mundo, deUrl.nivel, deUrl.anomalia, deUrl.soloGenericas, deUrl.soloAnomalias, texto, incluirInactivos],
+  );
   // Las tablas leen una copia diferida: escribir en "Buscar" actualiza el campo al instante y las tablas se repintan después, sin una pasada por tecla.
   const filtrosDiferidos = useDeferredValue(filtros);
   const filtrando = filtrosDiferidos !== filtros;
@@ -46,13 +60,13 @@ export function AgrupacionGmlePanel() {
   }, [datos, catalogo.datos]);
 
   function cambiarFiltros(cambio: Partial<FiltrosGmle>) {
-    setFiltros((f) => ({ ...f, ...cambio }));
+    if (cambio.texto !== undefined) setTexto(cambio.texto);
+    if (cambio.incluirInactivos !== undefined) setIncluirInactivos(cambio.incluirInactivos);
+    cambiar(cambiosUrlGmle(cambio), "replace");
   }
 
-  const verEnDetalle = useCallback((clave: string) => {
-    setFiltros((f) => ({ ...f, agrupacion: clave }));
-    setPestana("detalle");
-  }, []);
+  // Estable (`cambiarPestana` lo es): `ResumenTab` va con `memo` y no se repinta por cada tecla del buscador.
+  const verEnDetalle = useCallback((clave: string) => cambiarPestana("detalle", { agrupacion: clave }), [cambiarPestana]);
 
   const resumen = datos?.resumen;
   const totalAnomalias = resumen ? ANOMALIAS_GMLE.reduce((s, c) => s + resumen.anomalias[c], 0) : 0;
@@ -106,7 +120,7 @@ export function AgrupacionGmlePanel() {
               { id: "anomalias", label: `Anomalías (${formatearNumero(totalAnomalias)})` },
             ]}
             activa={pestana}
-            onCambiar={setPestana}
+            onCambiar={(p) => cambiarPestana(p)}
             idBase="agrupacion-gmle"
             etiqueta="Vistas del reporte"
           />

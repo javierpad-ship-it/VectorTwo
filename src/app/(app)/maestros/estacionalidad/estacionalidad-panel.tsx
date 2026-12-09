@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useColeccion } from "@/lib/use-coleccion";
+import { normalizarOpcion } from "@/lib/url/parametros-url";
+import { useParametrosUrl, usePestanaUrl } from "@/lib/url/use-parametros-url";
 import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import type { AgrupacionEstacionalidadFila, EquivalenciaPlana } from "@/lib/estacionalidad/tipos-api";
 import { formatearNumero } from "@/lib/formato";
@@ -14,15 +16,26 @@ import { AgrupacionesTab } from "./agrupaciones-tab";
 import { AsignacionTab, type VistaAsignacion } from "./asignacion-tab";
 import { FaltantesTab } from "./faltantes-tab";
 import { ImportarPanel } from "./importar-panel";
-import type { PestanaEstacionalidad } from "@/lib/estacionalidad/pestanas";
+import { PESTANAS_ESTACIONALIDAD, type PestanaEstacionalidad } from "@/lib/estacionalidad/pestanas";
 
 const EMPTY: EquivalenciaPlana[] = [];
 
-export function EstacionalidadPanel({ rol, pestanaInicial = "mapa" }: { rol: Rol; pestanaInicial?: PestanaEstacionalidad }) {
+/** UX 6 (§3.5.2): en Asignación, la vista (`vista`: «arbol», la por defecto, o «agrupacion») va en la URL. */
+const VISTAS_ASIGNACION: readonly VistaAsignacion[] = ["arbol", "agrupacion"];
+const PROPIOS_ESTACIONALIDAD = { asignacion: ["vista"] } as const;
+
+export function EstacionalidadPanel({ rol }: { rol: Rol }) {
   const puedeEditar = puedeEditarMaestros(rol);
-  const [pestana, setPestana] = useState<PestanaEstacionalidad>(pestanaInicial);
+  // UX 6 (§3.5.2): la pestaña va en la URL (`?pestana=faltantes`, el enlace desde el árbol, sigue igual); Importar solo con `puedeEditar`.
+  const { pestana, cambiarPestana } = usePestanaUrl<PestanaEstacionalidad>({
+    visibles: puedeEditar ? PESTANAS_ESTACIONALIDAD : PESTANAS_ESTACIONALIDAD.filter((p) => p !== "importar"),
+    porDefecto: "mapa",
+    propios: PROPIOS_ESTACIONALIDAD,
+  });
+  const { valor, cambiar } = useParametrosUrl();
+  const vista = normalizarOpcion<VistaAsignacion>(valor("vista"), VISTAS_ASIGNACION, "arbol");
+  const setVista = (v: VistaAsignacion) => cambiar({ vista: v }, "replace", { vista: "arbol" });
   const [mostrarInactivas, setMostrarInactivas] = useState(false);
-  const [vista, setVista] = useState<VistaAsignacion>("arbol");
   const [agrupacionVistaId, setAgrupacionVistaId] = useState("");
 
   // La lista plana (una sola carga, 1 956 filas con el árbol real) alimenta el
@@ -56,13 +69,12 @@ export function EstacionalidadPanel({ rol, pestanaInicial = "mapa" }: { rol: Rol
   }, [equivalencias, faltantes]);
 
   function irAPestanaAgrupaciones() {
-    setPestana("agrupaciones");
+    cambiarPestana("agrupaciones");
   }
 
   function irAAgrupacion(id: string) {
-    setVista("agrupacion");
     setAgrupacionVistaId(id);
-    setPestana("asignacion");
+    cambiarPestana("asignacion", { vista: "agrupacion" });
   }
 
   return (
@@ -84,7 +96,7 @@ export function EstacionalidadPanel({ rol, pestanaInicial = "mapa" }: { rol: Rol
           { id: "importar", label: "Importar", disabled: !puedeEditar },
         ]}
         activa={pestana}
-        onCambiar={setPestana}
+        onCambiar={(p) => cambiarPestana(p)}
         idBase="estacionalidad"
         etiqueta="Secciones de las agrupaciones de estacionalidad"
       />
@@ -122,7 +134,7 @@ export function EstacionalidadPanel({ rol, pestanaInicial = "mapa" }: { rol: Rol
             cargando={lista.cargando}
             agrupaciones={agrupaciones.datos}
             onAsignar={irAAgrupacion}
-            onIrAFaltantes={() => setPestana("faltantes")}
+            onIrAFaltantes={() => cambiarPestana("faltantes")}
             onIrAAgrupaciones={irAPestanaAgrupaciones}
           />
         )}
@@ -154,7 +166,7 @@ export function EstacionalidadPanel({ rol, pestanaInicial = "mapa" }: { rol: Rol
             agrupaciones={agrupaciones.datos}
             puedeEditar={puedeEditar}
             onCambio={recargarTodo}
-            onIrAImportar={() => setPestana("importar")}
+            onIrAImportar={() => cambiarPestana("importar")}
             onIrAAgrupaciones={irAPestanaAgrupaciones}
           />
         )}
@@ -162,7 +174,7 @@ export function EstacionalidadPanel({ rol, pestanaInicial = "mapa" }: { rol: Rol
         {pestana === "importar" && puedeEditar && (
           <ImportarPanel
             onAplicado={(tipo) => {
-              setPestana(tipo === "agrupaciones" ? "agrupaciones" : "faltantes");
+              cambiarPestana(tipo === "agrupaciones" ? "agrupaciones" : "faltantes");
               void recargarTodo();
             }}
           />

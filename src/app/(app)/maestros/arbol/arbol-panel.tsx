@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
+import { normalizarOpcion } from "@/lib/url/parametros-url";
+import { useParametrosUrl, usePestanaUrl } from "@/lib/url/use-parametros-url";
 import { Chips } from "@/components/ui/chips";
 import { Switch } from "@/components/ui/switch";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -35,6 +37,11 @@ type Seleccion = { generoId: string | null; mundoId: string | null; nodoId: stri
 
 const SIN_SELECCION: Seleccion = { generoId: null, mundoId: null, nodoId: null };
 
+/** UX 6 (§3.5.2): pestañas por rol (el comprador, sin pestañas: solo «arbol») y el filtro de nivel en la URL (`nivel`, por defecto «todos»). */
+const PESTANAS_EDICION: readonly Pestana[] = ["arbol", "importar"];
+const PESTANAS_LECTURA: readonly Pestana[] = ["arbol"];
+const FILTROS_NIVEL: readonly FiltroNivel[] = ["todos", "gmle"];
+
 /**
  * La barra de pestañas solo se pinta para quien edita: con ella, el contenido va en su `TabPanel`; sin ella (solo lectura), en un `div` sin
  * rol, para que el panel no cite una pestaña que no existe (UX 5, §3.4).
@@ -51,14 +58,16 @@ function PanelArbol({ conPestanas, activa, children }: { conPestanas: boolean; a
 
 export function ArbolPanel({ rol }: { rol: Rol }) {
   const puedeEditar = puedeEditarMaestros(rol);
-  const [pestana, setPestana] = useState<Pestana>("arbol");
+  const { pestana, cambiarPestana } = usePestanaUrl<Pestana>({ visibles: puedeEditar ? PESTANAS_EDICION : PESTANAS_LECTURA, porDefecto: "arbol" });
+  const { valor, cambiar } = useParametrosUrl();
+  const filtroNivel = normalizarOpcion<FiltroNivel>(valor("nivel"), FILTROS_NIVEL, "todos");
+  const setFiltroNivel = (n: FiltroNivel) => cambiar({ nivel: n }, "replace", { nivel: "todos" });
   const [mostrarInactivos, setMostrarInactivos] = useState(false);
   const { arbol, cargando, error, setError, recargar } = useArbol(mostrarInactivos);
   const [sel, setSel] = useState<Seleccion>(SIN_SELECCION);
   const [busqueda, setBusqueda] = useState("");
   // 02b: tipo de archivo que se importa y filtro "Abiertos a GMLE".
   const [tipoImportacion, setTipoImportacion] = useState<TipoImportacion>("arbol");
-  const [filtroNivel, setFiltroNivel] = useState<FiltroNivel>("todos");
   const [ocupadoNivel, setOcupadoNivel] = useState(false);
   const [avisoNivel, setAvisoNivel] = useState<{ exito: string; sinAgrupacion: number } | null>(null);
   // M3: el catálogo de agrupaciones de estacionalidad se carga una vez (con
@@ -173,7 +182,7 @@ export function ArbolPanel({ rol }: { rol: Rol }) {
               Catálogos
             </Link>
           )}
-          {puedeEditar && pestana === "arbol" && <Button onClick={() => setPestana("importar")}>Importar archivo</Button>}
+          {puedeEditar && pestana === "arbol" && <Button onClick={() => cambiarPestana("importar")}>Importar archivo</Button>}
         </div>
       </div>
 
@@ -184,7 +193,7 @@ export function ArbolPanel({ rol }: { rol: Rol }) {
             { id: "importar", label: "Importar archivo" },
           ]}
           activa={pestana}
-          onCambiar={setPestana}
+          onCambiar={(p) => cambiarPestana(p)}
           idBase="arbol"
           etiqueta="Secciones del árbol"
         />
@@ -208,7 +217,7 @@ export function ArbolPanel({ rol }: { rol: Rol }) {
               <ImportarCsv
                 key="arbol"
                 onAplicado={() => {
-                  setPestana("arbol");
+                  cambiarPestana("arbol");
                   void recargar();
                 }}
               />
@@ -217,7 +226,7 @@ export function ArbolPanel({ rol }: { rol: Rol }) {
                 key="nivel"
                 arbol={arbol}
                 onAplicado={() => {
-                  setPestana("arbol");
+                  cambiarPestana("arbol");
                   void recargar();
                 }}
               />

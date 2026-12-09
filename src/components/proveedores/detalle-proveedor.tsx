@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -12,9 +11,8 @@ import { useAccion, useLectura } from "@/app/(app)/planificacion/proyeccion/use-
 import { api } from "@/lib/api-client";
 import type { ProveedorDetalleApi, ProveedorFichaApi, RespuestaEliminarProveedorApi } from "@/lib/proveedores/tipos-api";
 import { HistorialProveedor } from "./historial-proveedor";
-import { hrefComprasDeProveedor, textoFaltan, textoPersona, textoResumen, textoRespuestaEliminar, textoUbicacion } from "./vista-proveedores";
+import { hrefComprasDeProveedor, textoFaltan, textoPersona, textoResumen, textoRespuestaEliminar, textoUbicacion, type PestanaProveedor } from "./vista-proveedores";
 
-type PestanaProveedor = "ficha" | "historial";
 
 /**
  * Detalle de un proveedor (08c, §4.2): la ficha completa, el resumen de sus compras, «Ver sus compras» y la pestaña «Historial» (§11.P4).
@@ -27,9 +25,14 @@ export function DetalleProveedor({
   onEditar,
   onCambio,
   onEliminado,
+  pestana,
+  onPestana,
 }: {
   /** Quien lo usa le pone `key` (p. ej. un contador) para releer ficha e historial tras guardar. */
   id: string;
+  /** UX 6 (§3.5.2): la pestaña Ficha · Historial la lleva quien lo usa (en la URL, `?pestana=`). */
+  pestana: PestanaProveedor;
+  onPestana: (p: PestanaProveedor) => void;
   onVolver: () => void;
   onEditar: (ficha: ProveedorFichaApi) => void;
   /** Tras desactivar o reactivar: el padre recarga el listado. */
@@ -39,7 +42,6 @@ export function DetalleProveedor({
   const lectura = useLectura<ProveedorDetalleApi>(`/api/compras/proveedores/${id}`);
   const accion = useAccion();
   const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
-  const [pestana, setPestana] = useState<PestanaProveedor>("ficha");
   const p = lectura.datos;
 
   async function alternarActivo(ficha: ProveedorDetalleApi) {
@@ -120,7 +122,7 @@ export function DetalleProveedor({
 
           <Tabs
             activa={pestana}
-            onCambiar={setPestana}
+            onCambiar={onPestana}
             idBase="proveedor"
             etiqueta="Secciones del proveedor"
             items={[

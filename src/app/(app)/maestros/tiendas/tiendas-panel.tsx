@@ -1,7 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useColeccion } from "@/lib/use-coleccion";
+import { normalizarOpcion } from "@/lib/url/parametros-url";
+import { useParametrosUrl, usePestanaUrl } from "@/lib/url/use-parametros-url";
 import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import type { EstadoTienda, TiendaFila, UbicacionIgnoradaApi } from "@/lib/tiendas/tipos-api";
 import { formatearNumero, plural } from "@/lib/formato";
@@ -15,6 +17,12 @@ import { ImportarTiendas } from "./importar-tiendas";
 import { UbicacionesTab } from "./ubicaciones-tab";
 
 type Pestana = "tiendas" | "calendario" | "importar" | "ignoradas";
+
+/** UX 6 (§3.5.2): pestañas que ve cada rol (Importar y Ubicaciones ignoradas, solo quien edita) y el filtro de estado en la URL. */
+const PESTANAS_TODAS: readonly Pestana[] = ["tiendas", "calendario", "importar", "ignoradas"];
+const PESTANAS_LECTURA: readonly Pestana[] = ["tiendas", "calendario"];
+const FILTROS_ESTADO: readonly FiltroEstado[] = ["todos", "Activa", "Planificada", "Cerrada"];
+const PROPIOS_TIENDAS = { tiendas: ["estado"] } as const;
 
 type Ubicaciones = ReturnType<typeof useColeccion<UbicacionIgnoradaApi>>;
 
@@ -35,13 +43,15 @@ function PanelConUbicaciones({ rol }: { rol: Rol }) {
 }
 
 function PanelTiendas({ rol, ubicaciones }: { rol: Rol; ubicaciones: Ubicaciones | null }) {
-  const [pestana, setPestana] = useState<Pestana>("tiendas");
+  const puedeEditar = puedeEditarMaestros(rol);
+  // UX 6 (§3.5.2): la pestaña y, en Tiendas, el filtro de estado (`estado`, por defecto «todos») van en la URL.
+  const { pestana, cambiarPestana } = usePestanaUrl<Pestana>({ visibles: puedeEditar ? PESTANAS_TODAS : PESTANAS_LECTURA, porDefecto: "tiendas", propios: PROPIOS_TIENDAS });
+  const { valor, cambiar } = useParametrosUrl();
+  const filtroEstado = normalizarOpcion<FiltroEstado>(valor("estado"), FILTROS_ESTADO, "todos");
   const [mostrarInactivos, setMostrarInactivos] = useState(false);
-  const [filtroEstado, setFiltroEstado] = useState<FiltroEstado>("todos");
   // Hoy en Lima, fijado al montar: sirve para el badge previsto del formulario y de la edición.
   const [hoy] = useState(hoyLimaCliente);
   const tiendas = useColeccion<TiendaFila>("/api/tiendas?incluir_inactivos=1");
-  const puedeEditar = puedeEditarMaestros(rol);
 
   const resumen = useMemo(() => {
     const porEstado: Record<EstadoTienda, number> = { Activa: 0, Planificada: 0, Cerrada: 0 };
@@ -62,17 +72,23 @@ function PanelTiendas({ rol, ubicaciones }: { rol: Rol; ubicaciones: Ubicaciones
   }, [tiendas.datos]);
 
   /**
-   * Al entrar en Ubicaciones ignoradas se vuelve a leer la lista: crear o eliminar una tienda desde
-   * otra pestaña cambia qué filas están «sin efecto», y la lista solo se cargaba al montar.
+   * Al entrar en Ubicaciones ignoradas se vuelve a leer la lista: crear o eliminar una tienda desde otra pestaña cambia qué filas están «sin
+   * efecto», y la lista solo se cargaba al montar. UX 6: también al entrar por la URL (Atrás o Adelante); al abrir la pantalla ya en esa
+   * pestaña, la lectura del montaje basta.
    */
-  function cambiarPestana(siguiente: Pestana) {
-    if (siguiente === "ignoradas" && pestana !== "ignoradas" && ubicaciones) void ubicaciones.recargar();
-    setPestana(siguiente);
+  const pestanaAnterior = useRef(pestana);
+  useEffect(() => {
+    const entra = pestana === "ignoradas" && pestanaAnterior.current !== "ignoradas";
+    pestanaAnterior.current = pestana;
+    if (entra && ubicaciones) void ubicaciones.recargar();
+  }, [pestana, ubicaciones]);
+
+  function cambiarFiltroEstado(f: FiltroEstado) {
+    cambiar({ estado: f }, "replace", { estado: "todos" });
   }
 
   function irAPlanificadas() {
-    setFiltroEstado("Planificada");
-    setPestana("tiendas");
+    cambiarPestana("tiendas", { estado: "Planificada" });
   }
 
   return (
@@ -96,7 +112,7 @@ function PanelTiendas({ rol, ubicaciones }: { rol: Rol; ubicaciones: Ubicaciones
           { id: "ignoradas", label: "Ubicaciones ignoradas", disabled: !puedeEditar },
         ]}
         activa={pestana}
-        onCambiar={cambiarPestana}
+        onCambiar={(p) => cambiarPestana(p)}
         idBase="tiendas"
         etiqueta="Secciones de tiendas y aperturas"
       />
@@ -120,7 +136,7 @@ function PanelTiendas({ rol, ubicaciones }: { rol: Rol; ubicaciones: Ubicaciones
             mostrarInactivos={mostrarInactivos}
             hoy={hoy}
             filtroEstado={filtroEstado}
-            onFiltroEstado={setFiltroEstado}
+            onFiltroEstado={cambiarFiltroEstado}
             onCambio={tiendas.recargar}
           />
         )}
@@ -136,7 +152,7 @@ function PanelTiendas({ rol, ubicaciones }: { rol: Rol; ubicaciones: Ubicaciones
               ubicaciones={ubicaciones.datos}
               cargando={ubicaciones.cargando}
               onCambio={ubicaciones.recargar}
-              onIrATiendas={() => setPestana("tiendas")}
+              onIrATiendas={() => cambiarPestana("tiendas")}
             />
           </>
         )}
@@ -144,7 +160,7 @@ function PanelTiendas({ rol, ubicaciones }: { rol: Rol; ubicaciones: Ubicaciones
         {pestana === "importar" && (
           <ImportarTiendas
             onAplicado={() => {
-              setPestana("tiendas");
+              cambiarPestana("tiendas");
               void tiendas.recargar();
             }}
           />

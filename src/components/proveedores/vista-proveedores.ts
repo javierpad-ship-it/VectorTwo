@@ -316,3 +316,27 @@ export function hojaProveedores(lista: readonly ProveedorListadoApi[]): (string 
   });
   return [cabecera, ...filas];
 }
+
+// ─── URL (UX 6, §3.5.2) ───
+
+const UUID_PROVEEDOR = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Pestañas del detalle de un proveedor (`?pestana=`; «ficha», la por defecto, no se escribe). */
+export type PestanaProveedor = "ficha" | "historial";
+export const PESTANAS_PROVEEDOR: readonly PestanaProveedor[] = ["ficha", "historial"];
+
+/**
+ * Qué abre `?proveedor=<id>`: `"lista"` sin parámetro; `"no_existe"` si el valor no es un id (la URL la escribe cualquiera) o si la lista ya
+ * cargó y no lo trae (se eliminó o el enlace está mal); si no, el id (mientras la lista carga, o si no se pudo leer, el detalle lo decide).
+ */
+export function proveedorDeUrl(
+  valor: string | null,
+  lista: { cargando: boolean; error: string | null; datos: readonly { id: string }[] },
+): { tipo: "lista" } | { tipo: "no_existe" } | { tipo: "detalle"; id: string } {
+  if (valor === null || valor === "") return { tipo: "lista" };
+  if (!UUID_PROVEEDOR.test(valor)) return { tipo: "no_existe" };
+  if (!lista.cargando && lista.error === null && !lista.datos.some((p) => p.id === valor)) return { tipo: "no_existe" };
+  return { tipo: "detalle", id: valor };
+}
+
+export const TEXTO_PROVEEDOR_NO_EXISTE = "No encontramos el proveedor del enlace: puede que se haya eliminado o que el enlace esté incompleto. Elígelo en la lista.";

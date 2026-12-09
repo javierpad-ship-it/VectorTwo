@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useColeccion } from "@/lib/use-coleccion";
+import { useParametrosUrl, usePestanaUrl } from "@/lib/url/use-parametros-url";
 import { esAdmin, puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import type { AgrupacionMarcaFila } from "@/lib/marcas/tipos-api";
 import { formatearNumero } from "@/lib/formato";
@@ -15,7 +16,7 @@ import { MarcasTabla } from "./marcas-tabla";
 import { ConjuntosTab } from "./conjuntos-tab";
 import { GmlTab, type FocoGml } from "./gml-tab";
 import { ImportarPanel } from "./importar-panel";
-import type { PestanaMarcas } from "./pestanas";
+import { PESTANA_MARCAS_POR_DEFECTO, PROPIOS_MARCAS, pestanasMarcasVisibles, type PestanaMarcas } from "./pestanas";
 
 const HIJOS_MARCAS: HijosCatalogo<AgrupacionMarcaFila> = {
   clave: "marcas",
@@ -24,42 +25,32 @@ const HIJOS_MARCAS: HijosCatalogo<AgrupacionMarcaFila> = {
   bloqueoEliminar: "Tiene marcas: desactívala en vez de eliminarla.",
 };
 
-export function MarcasPanel({
-  rol,
-  pestanaInicial = "marcas",
-  nodoInicial = null,
-  marcaInicial = null,
-}: {
-  rol: Rol;
-  pestanaInicial?: PestanaMarcas;
-  /** Nodo que abre la vista Por GML (enlace desde el árbol). */
-  nodoInicial?: string | null;
-  /** Marca que abre la vista Por marca. */
-  marcaInicial?: string | null;
-}) {
-  const [pestana, setPestana] = useState<PestanaMarcas>(pestanaInicial);
+export function MarcasPanel({ rol }: { rol: Rol }) {
+  const admin = esAdmin(rol);
+  const puedeEditar = puedeEditarMaestros(rol);
+  // UX 6 (§3.5.2): la pestaña y el foco van en la URL. El foco (`marca`, `nodo` en GML; `cabeza` en Conjuntos) solo se escribe al llegar
+  // por enlace o por «Ver en GML» / «Ver conjunto»; lo que se elija después dentro de la pestaña queda en memoria.
+  const visibles = pestanasMarcasVisibles(puedeEditar);
+  const { pestana, cambiarPestana } = usePestanaUrl<PestanaMarcas>({ visibles, porDefecto: PESTANA_MARCAS_POR_DEFECTO, propios: PROPIOS_MARCAS });
+  const { valor } = useParametrosUrl();
+  const foco: FocoGml = { marcaId: valor("marca"), nodoId: valor("nodo") };
+  const cabezaFoco = valor("cabeza");
   const [mostrarInactivos, setMostrarInactivos] = useState(false);
-  const [foco, setFoco] = useState<FocoGml>({ marcaId: marcaInicial, nodoId: nodoInicial });
-  const [cabezaFoco, setCabezaFoco] = useState<string | null>(null);
   // Las dos colecciones se cargan una vez (con inactivos) y se filtran en
   // memoria; alimentan el resumen, los chips y los selects de las pestañas.
   const agrupaciones = useColeccion<AgrupacionMarcaFila>("/api/agrupaciones-marca?incluir_inactivos=1");
   const marcas = useColeccion<MarcaConGml>("/api/marcas?incluir_inactivos=1");
-  const admin = esAdmin(rol);
-  const puedeEditar = puedeEditarMaestros(rol);
 
   async function recargarTodo() {
     await Promise.all([agrupaciones.recargar(), marcas.recargar()]);
   }
 
   function irAGml(marcaId: string) {
-    setFoco({ marcaId, nodoId: null });
-    setPestana("gml");
+    cambiarPestana("gml", { marca: marcaId, nodo: null });
   }
 
   function irAConjunto(cabezaId: string) {
-    setCabezaFoco(cabezaId);
-    setPestana("conjuntos");
+    cambiarPestana("conjuntos", { cabeza: cabezaId });
   }
 
   const agrupacionesActivas = agrupaciones.datos.filter((a) => a.activo).length;
@@ -86,15 +77,17 @@ export function MarcasPanel({
       </div>
 
       <Tabs<PestanaMarcas>
-        items={[
-          { id: "agrupaciones", label: "Agrupaciones" },
-          { id: "marcas", label: "Marcas" },
-          { id: "conjuntos", label: "Conjuntos" },
-          { id: "gml", label: "Marcas relevantes por GML" },
-          { id: "importar", label: "Importar" },
-        ]}
+        items={(
+          [
+            { id: "agrupaciones", label: "Agrupaciones" },
+            { id: "marcas", label: "Marcas" },
+            { id: "conjuntos", label: "Conjuntos" },
+            { id: "gml", label: "Marcas relevantes por GML" },
+            { id: "importar", label: "Importar" },
+          ] as const
+        ).filter((t) => visibles.includes(t.id))}
         activa={pestana}
-        onCambiar={setPestana}
+        onCambiar={(p) => cambiarPestana(p)}
         idBase="marcas"
         etiqueta="Secciones de marcas y agrupaciones"
       />
@@ -143,11 +136,12 @@ export function MarcasPanel({
         )}
 
         {pestana === "conjuntos" && puedeEditar && (
-          <ConjuntosTab marcas={marcas.datos} agrupaciones={agrupaciones.datos} cabezaInicial={cabezaFoco} onCambio={recargarTodo} />
+          <ConjuntosTab key={cabezaFoco ?? ""} marcas={marcas.datos} agrupaciones={agrupaciones.datos} cabezaInicial={cabezaFoco} onCambio={recargarTodo} />
         )}
 
         {pestana === "gml" && puedeEditar && (
           <GmlTab
+            key={`${foco.marcaId ?? ""}|${foco.nodoId ?? ""}`}
             marcas={marcas.datos}
             agrupaciones={agrupaciones.datos}
             mostrarInactivos={mostrarInactivos}
@@ -160,7 +154,7 @@ export function MarcasPanel({
         {pestana === "importar" && (
           <ImportarPanel
             onAplicado={(tipo) => {
-              setPestana(tipo === "marcas" ? "marcas" : tipo === "conjuntos" ? "conjuntos" : "gml");
+              cambiarPestana(tipo === "marcas" ? "marcas" : tipo === "conjuntos" ? "conjuntos" : "gml");
               void recargarTodo();
             }}
           />

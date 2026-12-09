@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api-client";
 import { useColeccion } from "@/lib/use-coleccion";
+import { usePestanaUrl } from "@/lib/url/use-parametros-url";
 import { esAdmin, type Rol } from "@/lib/auth/roles";
 import { TEMPORADAS, aCodigo, normalizarNombre, type Temporada } from "@/lib/arbol/normalizar";
 import { contarNodosVigentes, useArbol } from "@/lib/arbol/use-arbol";
@@ -21,6 +22,9 @@ import { BadgeTemporada, VistaPreviaNombre, mensajeError } from "../comunes";
 
 type Pestana = "generos" | "mundos" | "lineas" | "tallas";
 
+/** UX 6 (§3.5.2): la pestaña va en la URL (`?pestana=`); «generos», la por defecto, no se escribe. */
+const PESTANAS_CATALOGOS: readonly Pestana[] = ["generos", "mundos", "lineas", "tallas"];
+
 /** Géneros y mundos cuentan nodos del árbol; mismos textos para ambos (los dos son masculinos). */
 const HIJOS_NODOS: HijosCatalogo<CatalogoFila> = {
   clave: "nodos",
@@ -32,7 +36,7 @@ const HIJOS_NODOS: HijosCatalogo<CatalogoFila> = {
 const NOTA_PIE_NODOS = "Desactivar oculta sus nodos del árbol sin perderlos; eliminar solo es posible sin nodos asociados.";
 
 export function CatalogosPanel({ rol }: { rol: Rol }) {
-  const [pestana, setPestana] = useState<Pestana>("generos");
+  const { pestana, cambiarPestana } = usePestanaUrl<Pestana>({ visibles: PESTANAS_CATALOGOS, porDefecto: "generos" });
   // El árbol (con inactivos) solo sirve para avisar cuántos nodos vigentes
   // quedarán ocultos al desactivar un género o mundo; los conteos de las
   // tablas vienen de la propia API de cada catálogo.
@@ -65,7 +69,7 @@ export function CatalogosPanel({ rol }: { rol: Rol }) {
           { id: "tallas", label: "Agrupaciones de talla" },
         ]}
         activa={pestana}
-        onCambiar={setPestana}
+        onCambiar={(p) => cambiarPestana(p)}
         idBase="catalogos"
         etiqueta="Catálogos del árbol"
       />

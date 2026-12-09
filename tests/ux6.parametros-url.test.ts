@@ -101,12 +101,13 @@ describe("R-11 · el gancho solo ejecuta el plan, con la History API", () => {
   const gancho = sinComentarios(readFileSync(path.join(RAIZ, "src/lib/url/use-parametros-url.ts"), "utf8"));
   it("lee con `useSearchParams`, escribe con `pushState`/`replaceState` y nunca con el router", () => {
     expect(gancho).toMatch(/^\s*"use client";/);
-    expect(gancho).toContain("useSearchParams()");
+    expect(gancho).toContain("useSearchParams() as URLSearchParams | null");
     expect(gancho).toContain('window.history.pushState(null, "", url)');
     expect(gancho).toContain('window.history.replaceState(null, "", url)');
     expect(gancho).not.toMatch(/useRouter|router\.(push|replace)/);
     expect(gancho).toContain("normalizarOpcion(valor(\"pestana\"), visibles, porDefecto)");
-    expect(gancho).toContain("planCambioPestana({ actual: busquedaActual(), destino, porDefecto, propios, extra, vigente: pestana })");
+    expect(gancho).toContain("const vigente = normalizarOpcion(new URLSearchParams(actual).get(\"pestana\"), visibles, porDefecto);");
+    expect(gancho).toContain("planCambioPestana({ actual, destino, porDefecto, propios, extra, vigente })");
     expect(gancho).toContain("if (plan.modo !== null) escribir(plan.consulta, plan.modo);");
   });
 });

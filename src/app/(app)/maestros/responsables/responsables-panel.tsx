@@ -6,13 +6,16 @@ import { api } from "@/lib/api-client";
 import { puedeEditarMaestros, puedeSerResponsableGm, puedeVerUsuarios, type Rol } from "@/lib/auth/roles";
 import { formatearNumero, mensajeError } from "@/lib/formato";
 import { useResponsables } from "@/lib/responsables/use-responsables";
+import { useParametrosUrl } from "@/lib/url/use-parametros-url";
 import { filtrarCeldas } from "@/lib/responsables/filtros";
 import { COLUMNAS_CSV_RESPONSABLES, filasCsvResponsables } from "@/lib/responsables/csv";
 import type { FiltroCeldas } from "@/lib/responsables/tipos";
 import {
+  cambiosUrlFiltro,
   claveCelda,
   describirResultado,
   desgloseFaltantes,
+  filtroDesdeUrl,
   indexarCeldas,
   motivoCargaNoValida,
   nombreVisible,
@@ -37,14 +40,18 @@ type ChipId = "todas" | "faltantes" | "mias" | "otro";
 const SIN_RESPONSABLE = "__sin__";
 const VACIO: readonly CeldaResponsable[] = [];
 
-export function ResponsablesPanel({ rol, usuarioId, responsableInicial }: { rol: Rol; usuarioId: string; responsableInicial?: string }) {
+export function ResponsablesPanel({ rol, usuarioId }: { rol: Rol; usuarioId: string }) {
   const puedeAsignar = puedeEditarMaestros(rol);
   const [mostrarInactivos, setMostrarInactivos] = useState(false);
   const { datos, cargando, error, setError, recargar, aplicarCelda } = useResponsables(mostrarInactivos);
 
-  // El filtro solo se guarda cuando el usuario lo elige; mientras tanto se deriva
-  // (el comprador con combinaciones abre en "Mis combinaciones") sin efectos.
-  const [filtroElegido, setFiltroElegido] = useState<FiltroCeldas | null>(null);
+  // UX 6 (§3.5.2): el filtro va en la URL (`filtro` o `responsable`, que manda si llegan los dos) solo cuando el usuario lo elige, también
+  // «Todas»; sin ninguno se deriva (quien tiene GM asignados abre en «Mis combinaciones») sin efectos.
+  const { valor: deLaUrl, cambiar } = useParametrosUrl();
+  const filtroUrl = deLaUrl("filtro");
+  const responsableUrl = deLaUrl("responsable");
+  const filtroElegido = useMemo(() => filtroDesdeUrl(filtroUrl, responsableUrl), [filtroUrl, responsableUrl]);
+  const setFiltroElegido = (f: FiltroCeldas) => cambiar(cambiosUrlFiltro(f), "replace");
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [resultado, setResultado] = useState<string | null>(null);
   const [guardando, setGuardando] = useState<ReadonlySet<string>>(new Set());
@@ -69,11 +76,7 @@ export function ResponsablesPanel({ rol, usuarioId, responsableInicial }: { rol:
     [celdas, usuarioId]
   );
 
-  const filtroPorDefecto: FiltroCeldas = responsableInicial
-    ? { responsable: responsableInicial }
-    : puedeSerResponsableGm(rol) && conteos.mias > 0
-      ? { responsable: usuarioId }
-      : "todas";
+  const filtroPorDefecto: FiltroCeldas = puedeSerResponsableGm(rol) && conteos.mias > 0 ? { responsable: usuarioId } : "todas";
   const filtro = filtroElegido ?? filtroPorDefecto;
 
   const visiblesLista = useMemo(() => filtrarCeldas([...celdas], filtro), [celdas, filtro]);

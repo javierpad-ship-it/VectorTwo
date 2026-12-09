@@ -24,13 +24,18 @@ import {
   textoFaltan,
   textoParecido,
   textoUbicacion,
+  PESTANAS_PROVEEDOR,
+  proveedorDeUrl,
+  TEXTO_PROVEEDOR_NO_EXISTE,
   type EstadoFiltro,
   type FiltrosProveedores,
+  type PestanaProveedor,
 } from "@/components/proveedores/vista-proveedores";
 import { puedeCambiarIntercompany } from "@/lib/proveedores/reglas";
 import type { Rol } from "@/lib/auth/roles";
 import type { ProveedorFichaApi, ProveedorListadoApi } from "@/lib/proveedores/tipos-api";
 import { useColeccion } from "@/lib/use-coleccion";
+import { useParametrosUrl, usePestanaUrl } from "@/lib/url/use-parametros-url";
 
 type Vista = { tipo: "lista" } | { tipo: "detalle"; id: string };
 type Mensaje = { tono: "exito" | "info"; texto: string };
@@ -43,7 +48,13 @@ type Mensaje = { tono: "exito" | "info"; texto: string };
 export function ProveedoresPanel({ rol }: { rol: Rol }) {
   const lista = useColeccion<ProveedorListadoApi>("/api/compras/proveedores");
   const [filtros, setFiltros] = useState<FiltrosProveedores>(FILTROS_INICIALES);
-  const [vista, setVista] = useState<Vista>({ tipo: "lista" });
+  // UX 6 (§3.5.2): `?proveedor=<id>` abre el detalle (con `push`: Atrás vuelve a la lista) y, en el detalle, `?pestana=` lleva Ficha ·
+  // Historial. Los formularios y los filtros de la lista siguen en memoria. Un proveedor que no existe deja la lista con un aviso.
+  const { valor, cambiar } = useParametrosUrl();
+  const { pestana: pestanaDetalle, cambiarPestana: cambiarPestanaDetalle } = usePestanaUrl<PestanaProveedor>({ visibles: PESTANAS_PROVEEDOR, porDefecto: "ficha" });
+  const desdeUrl = proveedorDeUrl(valor("proveedor"), lista);
+  const vista: Vista = desdeUrl.tipo === "detalle" ? desdeUrl : { tipo: "lista" };
+  const setVista = (v: Vista, modo: "push" | "replace" = "push") => cambiar({ proveedor: v.tipo === "detalle" ? v.id : null, pestana: null }, modo);
   const [formulario, setFormulario] = useState<{ ficha: ProveedorFichaApi | null } | null>(null);
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   const [version, setVersion] = useState(0);
@@ -66,7 +77,7 @@ export function ProveedoresPanel({ rol }: { rol: Rol }) {
         ? { tono: "info", texto: `«${ficha.nombre}» ${eraNuevo ? "creado" : "guardado"}. Ojo, hay nombres parecidos: ${parecidos.map(textoParecido).join("; ")}.` }
         : { tono: "exito", texto: `«${ficha.nombre}» ${eraNuevo ? "creado" : "guardado"}.` },
     );
-    setVista({ tipo: "detalle", id: ficha.id });
+    setVista({ tipo: "detalle", id: ficha.id }, vista.tipo === "detalle" && vista.id === ficha.id ? "replace" : "push");
   }
 
   async function exportar() {
@@ -134,6 +145,8 @@ export function ProveedoresPanel({ rol }: { rol: Rol }) {
         <DetalleProveedor
           key={`${vista.id}-${version}`}
           id={vista.id}
+          pestana={pestanaDetalle}
+          onPestana={(p) => cambiarPestanaDetalle(p)}
           onVolver={() => {
             setVista({ tipo: "lista" });
             setMensaje(null);
@@ -146,7 +159,8 @@ export function ProveedoresPanel({ rol }: { rol: Rol }) {
           }}
           onEliminado={async (texto) => {
             await lista.recargar();
-            setVista({ tipo: "lista" });
+            // Sin `push`: Atrás no debe volver a un proveedor que ya no existe.
+            setVista({ tipo: "lista" }, "replace");
             setMensaje({ tono: "exito", texto });
           }}
         />
@@ -191,6 +205,11 @@ export function ProveedoresPanel({ rol }: { rol: Rol }) {
         </Alert>
       )}
       {lista.error && <Alert onCerrar={() => lista.setError(null)}>{lista.error}</Alert>}
+      {desdeUrl.tipo === "no_existe" && (
+        <Alert tono="info" onCerrar={() => setVista({ tipo: "lista" }, "replace")}>
+          {TEXTO_PROVEEDOR_NO_EXISTE}
+        </Alert>
+      )}
 
       <section aria-label="Filtros" className="space-y-3 rounded-lg border border-borde bg-superficie p-4">
         <div className="grid gap-3 md:grid-cols-[2fr_1fr]">

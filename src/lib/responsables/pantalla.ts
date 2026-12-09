@@ -6,6 +6,7 @@
  */
 import { planificarBloque } from "./reglas";
 import type { CargaResponsable, CeldaResponsable, CombinacionRef, CompradorAsignable, ResumenResponsables } from "./tipos-api";
+import type { FiltroCeldas } from "./tipos";
 
 // ─── Claves, índices y nombres ───
 
@@ -238,4 +239,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function leerResponsableParam(v: string | string[] | undefined): string | undefined {
   const valor = Array.isArray(v) ? v[0] : v;
   return valor && UUID.test(valor) ? valor : undefined;
+}
+
+/**
+ * UX 6 (§3.5.2): el filtro de la matriz que trae la URL. `responsable` (un UUID) manda sobre `filtro` (es el más concreto y es el que traen
+ * los enlaces desde /usuarios); `filtro` vale «todas», «faltantes» o «sin_responsable». Sin ninguno válido, `null`: el panel usa su por
+ * defecto («Mis…» si el rol tiene GM asignados; si no, «Todas»).
+ */
+export function filtroDesdeUrl(filtro: string | null, responsable: string | null): FiltroCeldas | null {
+  const id = leerResponsableParam(responsable ?? undefined);
+  if (id) return { responsable: id };
+  return filtro === "todas" || filtro === "faltantes" || filtro === "sin_responsable" ? filtro : null;
+}
+
+/** Lo que se escribe en la URL al elegir un filtro: siempre su valor (también «Todas»), y borra el otro parámetro. */
+export function cambiosUrlFiltro(f: FiltroCeldas): { filtro: string | null; responsable: string | null } {
+  return typeof f === "object" ? { filtro: null, responsable: f.responsable } : { filtro: f, responsable: null };
 }

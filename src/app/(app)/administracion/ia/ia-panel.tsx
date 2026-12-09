@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { usePestanaUrl } from "@/lib/url/use-parametros-url";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { ConfiguracionTab } from "./configuracion-tab";
 import { EvaluacionesTab } from "./evaluaciones-tab";
@@ -19,7 +19,8 @@ export const PESTANAS_IA: readonly { id: Pestana; etiqueta: string }[] = [
  * que deciden si una capacidad puede encenderse) y uso (costo, corridas). Todo por `/api/ia/*` con `requireAdmin`.
  */
 export function IaPanel() {
-  const [pestana, setPestana] = useState<Pestana>("configuracion");
+  // UX 6 (§3.5.2): la pestaña va en la URL (`?pestana=`; «configuracion», la por defecto, no se escribe).
+  const { pestana, cambiarPestana } = usePestanaUrl<Pestana>({ visibles: PESTANAS_IA.map((p) => p.id), porDefecto: "configuracion" });
   return (
     <div className="space-y-6">
       <div className="max-w-3xl">
@@ -29,7 +30,7 @@ export function IaPanel() {
           de tendencia.
         </p>
       </div>
-      <Tabs<Pestana> items={PESTANAS_IA.map((p) => ({ id: p.id, label: p.etiqueta }))} activa={pestana} onCambiar={setPestana} idBase="ia" etiqueta="Secciones del motor de IA" />
+      <Tabs<Pestana> items={PESTANAS_IA.map((p) => ({ id: p.id, label: p.etiqueta }))} activa={pestana} onCambiar={(p) => cambiarPestana(p)} idBase="ia" etiqueta="Secciones del motor de IA" />
       <TabPanel idBase="ia" activa={pestana}>
         {pestana === "configuracion" && <ConfiguracionTab />}
         {pestana === "evaluaciones" && <EvaluacionesTab />}

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
+import { usePestanaUrl } from "@/lib/url/use-parametros-url";
 import { formatearNumero } from "@/lib/formato";
 import { Alert } from "@/components/ui/alert";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
@@ -14,6 +15,8 @@ import { useMapeos } from "./use-mapeos";
 
 type Pestana = "cargar" | "cargas" | "mapeos";
 
+const PESTANAS_VENTA_STOCK: readonly Pestana[] = ["cargar", "cargas", "mapeos"];
+
 /**
  * Pantalla /planificacion/venta-stock (M5 y M5b). Un solo panel con tres pestañas:
  * Cargar (archivo de QlikView → reporte previo → publicación mes a mes),
@@ -22,7 +25,8 @@ type Pestana = "cargar" | "cargas" | "mapeos";
  * planner tienen las mismas acciones; el comprador no entra (menú y página).
  */
 export function VentaStockPanel() {
-  const [pestana, setPestana] = useState<Pestana>("cargar");
+  // UX 6 (§3.5.2): la pestaña va en la URL; Cargar sigue montada con `hidden`, así que cambiar de pestaña no pierde el archivo leído.
+  const { pestana, cambiarPestana } = usePestanaUrl<Pestana>({ visibles: PESTANAS_VENTA_STOCK, porDefecto: "cargar" });
   const cargas = useCargas();
   const mapeos = useMapeos();
   const recargarMapeos = mapeos.recargar;
@@ -30,10 +34,10 @@ export function VentaStockPanel() {
   /** Al entrar a Mapeos se vuelve a leer la lista (pudo cambiar desde el reporte previo). */
   const elegirPestana = useCallback(
     (p: Pestana) => {
-      setPestana(p);
+      cambiarPestana(p);
       if (p === "mapeos") void recargarMapeos();
     },
-    [recargarMapeos]
+    [cambiarPestana, recargarMapeos]
   );
   const irAMapeos = useCallback(() => elegirPestana("mapeos"), [elegirPestana]);
   const meta = cargas.datos?.meta;
