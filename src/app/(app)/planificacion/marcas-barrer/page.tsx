@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { EsqueletoPagina } from "@/components/ui/esqueleto";
 import { redirect } from "next/navigation";
 import { perfilActual } from "@/lib/auth/guard";
 import { puedeEditarMaestros } from "@/lib/auth/roles";
@@ -12,7 +13,7 @@ export default async function MarcasBarrerPage() {
   if (r.estado !== "ok" || !puedeEditarMaestros(r.rol)) redirect("/");
   // El panel lee la marca abierta, la ventana, el modo y el alcance de la URL: useSearchParams pide Suspense.
   return (
-    <Suspense fallback={<p className="py-10 text-center text-sm text-tinta-suave">Cargando…</p>}>
+    <Suspense fallback={<EsqueletoPagina />}>
       <MarcasBarrerPanel />
     </Suspense>
   );

@@ -71,6 +71,7 @@ import {
 } from "@/components/compras/vista-compras";
 import { opcionesEmbarqueFiltro } from "@/components/compras/vista-agrupadores-compras";
 import { nodosDeArbol, opcionesArbol } from "@/components/compras/vista-flujo";
+import { EsqueletoTarjetas } from "@/components/ui/esqueleto";
 
 type Dialogo =
   | { tipo: "ingreso"; linea: LineaCompraApi; numero: number; entrega: EntregaLineaApi | null }
@@ -321,7 +322,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
           </Alert>
         )}
         {!listo ? (
-          !errorCarga && <p className="py-10 text-center text-sm text-tinta-suave">Cargando…</p>
+          !errorCarga && <EsqueletoTarjetas variante="lista" cantidad={2} etiqueta="Cargando…" />
         ) : (
           <NuevaCompra
             catalogo={captura.catalogo}

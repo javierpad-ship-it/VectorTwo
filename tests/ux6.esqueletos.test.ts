@@ -5,6 +5,10 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DataTable, type Columna } from "../src/components/ui/data-table";
 import { Esqueleto, EsqueletoPagina, EsqueletoTabla, EsqueletoTarjetas } from "../src/components/ui/esqueleto";
+import { ListaCompras } from "../src/components/compras/lista-compras";
+import { ListaTarjetas } from "../src/components/compras/agrupadores/lista-tarjetas";
+import { comprasApiEjemplo } from "./compras.fixture";
+import { vistaTabla, vistaTarjetas } from "./registro.soporte";
 
 /** UX 6 · T1 y T3: esqueletos del kit, `DataTable` cargando y esqueletos en Compras (ficha §3.2.1, R-1 y R-2). */
 
@@ -134,5 +138,68 @@ describe("R-1 · `DataTable` con `cargando`", () => {
     expect(h).not.toContain("animate-pulse");
     expect(h).toContain("<tfoot");
     expect(renglones(h).filter((r) => !r.includes("<th scope=\"row\""))).toHaveLength(2);
+  });
+});
+
+describe("R-2 · esqueletos en Compras", () => {
+  const sinComentarios = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
+
+  it("`ListaCompras` cargando: «Cargando…» una vez, un solo `role=\"status\"`, el esqueleto de las dos vistas y `vistaTabla`/`vistaTarjetas` vacías", () => {
+    const h = html(createElement(ListaCompras, { compras: comprasApiEjemplo().slice(0, 3), enlace: (c) => `/compras/registro?compra=${c.id}`, cargando: true }));
+    expect(cuenta(h, "Cargando…")).toBe(1);
+    expect(cuenta(h, 'role="status"')).toBe(1);
+    expect(h.startsWith('<div role="status" aria-busy="true"><span class="sr-only">Cargando…</span>')).toBe(true);
+    expect(h).toContain('<div class="hidden md:block" aria-hidden="true"><div class="overflow-hidden rounded-lg border border-borde">');
+    expect(h).toContain('<div class="md:hidden"><div>');
+    expect(vistaTabla(h)).toBe("");
+    expect(vistaTarjetas(h)).toBe("");
+    expect(h).not.toContain("<table");
+    expect(h).not.toContain("<ul");
+  });
+
+  it("la lista de embarques cargando pinta su esqueleto de tarjetas en rejilla con «Cargando los embarques…» como etiqueta oculta", () => {
+    const h = html(createElement(ListaTarjetas, { embarques: [], enlace: () => "/x", hrefSinEmbarque: "/s", vacio: { titulo: "x" }, cargando: true }));
+    expect(h).toMatch(/^<div role="status" aria-busy="true"><span class="sr-only">Cargando los embarques…<\/span>/);
+    expect(h).toContain("sm:grid-cols-2 xl:grid-cols-3");
+    expect(cuenta(h, 'role="status"')).toBe(1);
+  });
+
+  it("Huecos, Flujo y Registro pintan su esqueleto con su texto propio como etiqueta (y ya no el párrafo suelto)", () => {
+    const huecos = sinComentarios(fuente("src/app/(app)/compras/huecos-panel.tsx"));
+    expect(huecos).toContain('{cargandoInicial && <EsqueletoTarjetas variante="rejilla" cantidad={6} etiqueta="Cargando huecos…" />}');
+    const flujo = sinComentarios(fuente("src/app/(app)/compras/flujo/flujo-panel.tsx"));
+    expect(flujo).toContain('{enLista && esperando && <EsqueletoTabla columnas={8} etiqueta="Cargando…" />}');
+    expect(flujo).toContain('{cargandoLista && <EsqueletoTabla columnas={8} etiqueta="Calculando el flujo…" />}');
+    const registro = sinComentarios(fuente("src/app/(app)/compras/registro/registro-panel.tsx"));
+    expect(registro).toContain('<EsqueletoTarjetas variante="lista" cantidad={2} etiqueta="Cargando…" />');
+    for (const [nombre, codigo] of [["huecos", huecos], ["flujo", flujo], ["registro", registro]]) {
+      expect(codigo, nombre).not.toMatch(/<p className="py-(?:8|10) text-center text-sm text-tinta-suave">(?:Cargando huecos…|Cargando…|Calculando el flujo…)<\/p>/);
+    }
+  });
+
+  it("las 14 páginas con `Suspense` usan `EsqueletoPagina` (tarjetas en Huecos y en Viajes y embarques)", () => {
+    const PAGINAS = [
+      "compras/page.tsx",
+      "compras/registro/page.tsx",
+      "compras/flujo/page.tsx",
+      "compras/fotos/page.tsx",
+      "compras/agrupadores/page.tsx",
+      "planificacion/proyeccion/page.tsx",
+      "planificacion/proyeccion/fotos/comparar/page.tsx",
+      "planificacion/aprobacion-direccion/page.tsx",
+      "planificacion/curvas-estacionalidad/page.tsx",
+      "planificacion/marcas-barrer/page.tsx",
+      "planificacion/mesa/page.tsx",
+      "planificacion/seguimiento/page.tsx",
+      "maestros/intercompany/page.tsx",
+      "maestros/precios-objetivo/page.tsx",
+    ];
+    for (const p of PAGINAS) {
+      const codigo = fuente(`src/app/(app)/${p}`);
+      const tarjetas = p === "compras/page.tsx" || p === "compras/agrupadores/page.tsx";
+      expect(codigo, p).toContain('import { EsqueletoPagina } from "@/components/ui/esqueleto";');
+      expect(codigo, p).toContain(tarjetas ? '<Suspense fallback={<EsqueletoPagina variante="tarjetas" />}>' : "<Suspense fallback={<EsqueletoPagina />}>");
+      expect(codigo, p).not.toContain("Cargando…</p>}");
+    }
   });
 });

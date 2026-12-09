@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { EsqueletoPagina } from "@/components/ui/esqueleto";
 import { redirect } from "next/navigation";
 import { perfilActual } from "@/lib/auth/guard";
 import { HuecosPanel } from "./huecos-panel";
@@ -11,7 +12,7 @@ export default async function HuecosPage() {
   if (r.estado !== "ok") redirect("/");
   // El panel guarda sus filtros en la URL: useSearchParams pide Suspense.
   return (
-    <Suspense fallback={<p className="py-10 text-center text-sm text-tinta-suave">Cargando…</p>}>
+    <Suspense fallback={<EsqueletoPagina variante="tarjetas" />}>
       <HuecosPanel rol={r.rol} />
     </Suspense>
   );

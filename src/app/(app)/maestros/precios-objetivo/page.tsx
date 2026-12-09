@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { EsqueletoPagina } from "@/components/ui/esqueleto";
 import { redirect } from "next/navigation";
 import { perfilActual } from "@/lib/auth/guard";
 import { PreciosObjetivoPanel } from "./precios-objetivo-panel";
@@ -12,7 +13,7 @@ export default async function PreciosObjetivoPage() {
   if (r.estado !== "ok") redirect("/");
   // El panel lee la pestaña y los filtros del historial de la URL: useSearchParams pide Suspense.
   return (
-    <Suspense fallback={<p className="py-10 text-center text-sm text-tinta-suave">Cargando…</p>}>
+    <Suspense fallback={<EsqueletoPagina />}>
       <PreciosObjetivoPanel rol={r.rol} />
     </Suspense>
   );

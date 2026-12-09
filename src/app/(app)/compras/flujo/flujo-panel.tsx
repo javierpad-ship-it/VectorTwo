@@ -75,6 +75,7 @@ import {
   type ParametrosFlujo,
   type Pestana,
 } from "@/components/compras/vista-flujo";
+import { EsqueletoTabla } from "@/components/ui/esqueleto";
 
 const PAGINA = 60;
 
@@ -377,8 +378,8 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
               cargando={cargandoCatalogos}
               onCambiar={(c) => cambiar({ ...c, llegadas: null })}
             />
-            {enLista && esperando && <p className="py-8 text-center text-sm text-tinta-suave">Cargando…</p>}
-            {cargandoLista && <p className="py-8 text-center text-sm text-tinta-suave">Calculando el flujo…</p>}
+            {enLista && esperando && <EsqueletoTabla columnas={8} etiqueta="Cargando…" />}
+            {cargandoLista && <EsqueletoTabla columnas={8} etiqueta="Calculando el flujo…" />}
             {lista.datos && (
               <>
                 <Card titulo="Total de las filas mostradas" descripcion="Cambia con los filtros. El IMI no cuenta las filas sin curva de estacionalidad: su stock se mostraría sin su venta.">

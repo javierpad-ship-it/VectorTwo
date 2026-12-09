@@ -6,6 +6,7 @@ import type { EmbarqueApi, SinEmbarqueApi } from "@/lib/compras/agrupadores/tipo
 import { fechaLima } from "../formato";
 import { TarjetaEmbarque, TarjetaSinEmbarque } from "./tarjeta-embarque";
 import { posicionSinEmbarque } from "./vista-tarjetas";
+import { EsqueletoTarjetas } from "@/components/ui/esqueleto";
 
 /**
  * La pestaña Embarques en tarjetas (ficha 08f §5.1; sustituye la tabla de 18 columnas): una columna en el celular, dos en `md` y tres en `xl`,
@@ -43,7 +44,7 @@ export function ListaTarjetas({
 }) {
   const [hoyPropio] = useState(() => fechaLima());
   const hoy = hoyDado ?? hoyPropio;
-  if (cargando) return <p className="py-8 text-center text-sm text-tinta-suave">Cargando los embarques…</p>;
+  if (cargando) return <EsqueletoTarjetas variante="rejilla" cantidad={6} etiqueta="Cargando los embarques…" />;
   if (embarques.length === 0 && !sinEmbarque) return <EmptyState titulo={vacio.titulo} detalle={vacio.detalle} />;
 
   const corte = sinEmbarque ? posicionSinEmbarque(embarques) : embarques.length;

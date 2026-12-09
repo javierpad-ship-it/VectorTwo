@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { EsqueletoPagina } from "@/components/ui/esqueleto";
 import { redirect } from "next/navigation";
 import { perfilActual } from "@/lib/auth/guard";
 import { FlujoPanel } from "./flujo-panel";
@@ -11,7 +12,7 @@ export default async function FlujoPage() {
   if (r.estado !== "ok") redirect("/");
   // El panel guarda la pestaña, los filtros y la fila abierta en la URL: useSearchParams pide Suspense.
   return (
-    <Suspense fallback={<p className="py-10 text-center text-sm text-tinta-suave">Cargando…</p>}>
+    <Suspense fallback={<EsqueletoPagina />}>
       <FlujoPanel rol={r.rol} perfilId={r.perfil.id} />
     </Suspense>
   );

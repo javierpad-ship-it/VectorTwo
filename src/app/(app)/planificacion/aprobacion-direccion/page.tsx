@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { EsqueletoPagina } from "@/components/ui/esqueleto";
 import { redirect } from "next/navigation";
 import { perfilActual } from "@/lib/auth/guard";
 import { esAdmin, puedeEditarMaestros } from "@/lib/auth/roles";
@@ -13,7 +14,7 @@ export default async function AprobacionDireccionPage() {
   if (r.estado !== "ok" || !puedeEditarMaestros(r.rol)) redirect("/");
   // El panel guarda la proyección, la comparada y los filtros en la URL: useSearchParams pide Suspense.
   return (
-    <Suspense fallback={<p className="py-10 text-center text-sm text-tinta-suave">Cargando…</p>}>
+    <Suspense fallback={<EsqueletoPagina />}>
       <TableroPanel esAdmin={esAdmin(r.rol)} />
     </Suspense>
   );

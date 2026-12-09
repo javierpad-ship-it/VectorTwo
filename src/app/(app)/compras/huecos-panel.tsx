@@ -45,6 +45,7 @@ import {
   type EstadoHuecos,
   type ParametrosHuecos,
 } from "@/components/compras/vista-huecos";
+import { EsqueletoTarjetas } from "@/components/ui/esqueleto";
 
 /** Tarjetas que se pintan de una vez; el resto se pide con «Mostrar más» (la lista puede tener más de mil filas). */
 const PAGINA = 48;
@@ -186,7 +187,7 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
       {/* 08e §5.1: llegadas vencidas sin cerrar ni reprogramar (admin y planner); reemplaza al aviso «Por confirmar». */}
       {puedeCerrarLlegadas(rol) && <AvisoLlegadasVencidas />}
 
-      {cargandoInicial && <p className="py-10 text-center text-sm text-tinta-suave">Cargando huecos…</p>}
+      {cargandoInicial && <EsqueletoTarjetas variante="rejilla" cantidad={6} etiqueta="Cargando huecos…" />}
 
       {huecos.datos && (
         <>

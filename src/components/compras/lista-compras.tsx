@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Columna } from "@/components/ui/data-table";
+import { EsqueletoTabla, EsqueletoTarjetas } from "@/components/ui/esqueleto";
 import { Field, Select } from "@/components/ui/form";
 import { plural } from "@/lib/formato";
 import { ETIQUETA_ORIGEN_COMPRA, type CompraApi } from "@/lib/compras/tipos-api";
@@ -217,7 +218,7 @@ function TarjetaCompra({ compra: c, enlace, hoy, masColumnas }: { compra: Compra
  * UX 5 (§3.3): desde 768 px, encabezado fijo; con `totales`, una fila de totales al pie (fija abajo) con lo de toda la lista filtrada.
  * UX 5 (§3.9, decisión 448): por debajo de 768 px, tarjetas (`TarjetaCompra`) en vez de la tabla, con la línea de totales encima y, con
  * `onOrdenar`, «Ordenar por» (las mismas columnas ordenables, `opcionesOrden`) e «Invertir el orden». Las dos vistas van en el HTML y una se
- * oculta con CSS; «Cargando…» y el vacío se pintan una sola vez, fuera de las dos.
+ * oculta con CSS; la carga (esqueleto, UX 6) y el vacío se pintan una sola vez, fuera de las dos.
  */
 export function ListaCompras({
   compras,
@@ -352,9 +353,24 @@ export function ListaCompras({
     },
   ];
   const columnas = masColumnas ? todas : todas.filter((c) => !COLUMNAS_OCULTAS_COMPRAS.includes(c.clave));
-  // «Cargando…» y el vacío, una sola vez y fuera de las dos vistas: el vacío puede traer botones («Ver todas», «Quitar filtros»).
-  if (cargando || compras.length === 0) {
-    return <div className="rounded-lg border border-borde px-3 py-6 text-center text-sm text-tinta-suave">{cargando ? "Cargando…" : vacio}</div>;
+  // La carga y el vacío, una sola vez y fuera de las dos vistas: el vacío puede traer botones («Ver todas», «Quitar filtros»).
+  // UX 6 (§3.2.1): la carga es un solo contenedor que anuncia («Cargando…» oculto) con el esqueleto de cada vista dentro, sin anunciar y sin
+  // las marcas de las vistas de verdad (la de la tabla lleva `aria-hidden`; la de tarjetas, solo `md:hidden`).
+  if (cargando) {
+    return (
+      <div role="status" aria-busy="true">
+        <span className="sr-only">Cargando…</span>
+        <div className="hidden md:block" aria-hidden="true">
+          <EsqueletoTabla columnas={Math.min(columnas.length, 8)} anunciar={false} />
+        </div>
+        <div className="md:hidden">
+          <EsqueletoTarjetas variante="lista" cantidad={3} anunciar={false} />
+        </div>
+      </div>
+    );
+  }
+  if (compras.length === 0) {
+    return <div className="rounded-lg border border-borde px-3 py-6 text-center text-sm text-tinta-suave">{vacio}</div>;
   }
   const opciones = opcionesOrden(columnas);
   const claveVigente = orden && opciones.some((o) => o.clave === orden.clave) ? orden.clave : "";

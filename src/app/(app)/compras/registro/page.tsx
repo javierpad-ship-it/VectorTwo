@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { EsqueletoPagina } from "@/components/ui/esqueleto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { perfilActual } from "@/lib/auth/guard";
@@ -17,7 +18,7 @@ export default async function RegistroPage() {
   const guardado = parsearViajeActivo((await cookies()).get(COOKIE_VIAJE_ACTIVO)?.value);
   // El panel guarda los filtros y la compra abierta en la URL: useSearchParams pide Suspense.
   return (
-    <Suspense fallback={<p className="py-10 text-center text-sm text-tinta-suave">Cargando…</p>}>
+    <Suspense fallback={<EsqueletoPagina />}>
       <RegistroPanel rol={r.rol} perfilId={r.perfil.id} viajeActivoInicial={guardado} />
     </Suspense>
   );
