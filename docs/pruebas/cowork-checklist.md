@@ -10,7 +10,7 @@ Objetivo: recorrer las pantallas nuevas con un navegador real, que es lo único 
 2. La base es la de producción (no hay otra). No pulses **Retirar**, **Aprobar esta curva**, **Aprobar** un crecimiento, **Reaprobar**, **Desactivar**, **Eliminar**, **Cerrar proyección**, **Cancelar** una compra, **Confirmar ingreso**, **Cambiar fechas** de un embarque, **Programar lo al barrer**, **Registrar OC** o **Cambiar OC**, **Quitar** una foto, **Eliminar** un proveedor, **Limpiar fotos huérfanas**, **Traer fotos**, **Aceptar sugerencia**, **Aplicar** una importación (de compras o de agrupadores), **Cancelar** o **Cerrar** un viaje, embarque o paquete, **Generar propuesta IA**, **Regenerar**, **Aceptar IA**, **Aprobar** o **Reaprobar** en la pestaña Aprobación, **Deshacer esta aprobación**, **Decidir** en Aprobación de dirección, **Guardar borrador** de una compra nueva, **Editar cabecera**, **Editar**, **Quitar** o **Agregar línea** en una compra, **Confirmar compra**, **Cerrar**, **Cerrar seleccionados**, **Cerrar paquete**, **Marcar como recibidos**, **Reprogramar** o **Deshacer** en «Por cerrar», **Definir**, **Editar**, **Quitar** o **Guardar nueva versión** en Precios objetivo ni **Nueva evaluación** (esta última cuesta dinero, como **Decidir**) en ningún sitio, salvo en un paso ✍️ que Javier haya autorizado. No edites maestros, tiendas, marcas ni agrupaciones fuera de lo que diga un paso ✍️.
 3. Los únicos pasos que escriben datos son los marcados con ✍️ (crear periodos atípicos, aprobar curvas, aprobar y reaprobar crecimientos, sincronizar y confirmar factores del Niño, importar, crear, editar, confirmar y mover compras, cerrar, reprogramar y deshacer llegadas vencidas, definir, editar, quitar e importar precios objetivo y guardar parámetros teóricos, subir fotos de líneas y completar fichas de proveedores y de líneas, cambiar un parámetro, y en dos pasos tocar un maestro y revertirlo). En la sección AD esos pasos van marcados **(escribe)** y también incluyen dar el rol de gerente de compras y escribir con él. Antes de cada ✍️, pide confirmación a Javier y espera su "sí" **en ese paso**; una autorización general no vale. Si Javier no lo autoriza, salta el paso, anótalo como "no ejecutado" y sigue.
 4. En cada paso: captura de pantalla, qué esperabas, qué viste, y si hubo errores en la consola del navegador. Si algo se ve lento (más de 3 s), anótalo con el tiempo.
-5. Anota la versión que aparece al pie del menú: debe ser la que Javier diga para la sección que vas a recorrer (**0.9.7 · M6** para la D, **0.12.1 · M6** o posterior para la I, **0.13.0 · M8** o posterior para la J, **0.14.0 · M6** o posterior para la K, **0.15.0 · M7** o posterior para la L, **0.15.0 · M7 c** o posterior para la N, **0.16.0 · M8 b** o posterior para la O, **0.16.1 · M7 d** o posterior para la P, **0.17.0 · M8 b** o posterior para la Q, **0.18.0 · M8 c** o posterior para la R, **0.19.0 · M14** o posterior para la S, **0.19.1 · M7 g** o posterior para la T, **0.20.0 · M7 i** o posterior para la U, **0.21.0 · M7 j** o posterior para la V, **0.22.0 · M7 k** o posterior para la W, **0.22.2 · M7 m** o posterior para la X, **0.22.3 · M7 n** o posterior para la Y, **0.22.4 · M8 f** o posterior para la Z, **0.23.0 · M8 g** o posterior para la AA, **0.24.0 · M8 e** o posterior para la AB, **0.25.0 · M15** o posterior para la AC, **0.26.0 · M0 b** o posterior para la AD, **0.26.1 · M8 h1** o posterior para la primera parte de la AE y **0.28.0 · M8 h** o posterior para la segunda, **0.28.1 · M8 i** o posterior para la AF, **0.26.2 · UX 1** o posterior para la AG, **0.27.0 · M7 p** o posterior para la AH, **0.29.0 · M7 q** o posterior para la AI, **0.30.0 · UX 3** o posterior para la AJ, **0.30.1 · UX 5** o posterior para la AL). Si es otra, detente y avisa.
+5. Anota la versión que aparece al pie del menú: debe ser la que Javier diga para la sección que vas a recorrer (**0.9.7 · M6** para la D, **0.12.1 · M6** o posterior para la I, **0.13.0 · M8** o posterior para la J, **0.14.0 · M6** o posterior para la K, **0.15.0 · M7** o posterior para la L, **0.15.0 · M7 c** o posterior para la N, **0.16.0 · M8 b** o posterior para la O, **0.16.1 · M7 d** o posterior para la P, **0.17.0 · M8 b** o posterior para la Q, **0.18.0 · M8 c** o posterior para la R, **0.19.0 · M14** o posterior para la S, **0.19.1 · M7 g** o posterior para la T, **0.20.0 · M7 i** o posterior para la U, **0.21.0 · M7 j** o posterior para la V, **0.22.0 · M7 k** o posterior para la W, **0.22.2 · M7 m** o posterior para la X, **0.22.3 · M7 n** o posterior para la Y, **0.22.4 · M8 f** o posterior para la Z, **0.23.0 · M8 g** o posterior para la AA, **0.24.0 · M8 e** o posterior para la AB, **0.25.0 · M15** o posterior para la AC, **0.26.0 · M0 b** o posterior para la AD, **0.26.1 · M8 h1** o posterior para la primera parte de la AE y **0.28.0 · M8 h** o posterior para la segunda, **0.28.1 · M8 i** o posterior para la AF, **0.26.2 · UX 1** o posterior para la AG, **0.27.0 · M7 p** o posterior para la AH, **0.29.0 · M7 q** o posterior para la AI, **0.30.0 · UX 3** o posterior para la AJ, **0.30.1 · UX 5** o posterior para la AL, **0.31.0 · M7 r** o posterior para la AK, **0.32.0 · M7 s** o posterior para la AM). Si es otra, detente y avisa.
 6. Los números de este documento van con punto decimal (0.66), como los muestra la pantalla; si ves una coma como separador decimal en algún texto de la pantalla, anótalo como hallazgo.
 
 ## A. Roles y seguridad (comprador)
@@ -1119,6 +1119,52 @@ Contexto: en Proyección, el encabezado, la primera columna y los totales quedan
 **Con los tres roles.** Recorrer los pasos 3, 6 y 9 también como C1 y como A: cada uno ve las mismas cifras que antes y nada nuevo que no viera ya.
 
 Además, en cada paso: la versión del pie del menú es **0.30.1 · UX 5** o posterior y no hay errores en la consola del navegador. **Validación de negocio (Javier):** que en Proyección ya no se pierde la fila ni la columna al recorrer la Matriz, y que el Registro se puede usar en el celular.
+
+## AM. 07k E2b: Deshacer y Rehacer en la proyección viva (hito de `0.32.0 · M7 s`, ficha `docs/modulos/07k-proyeccion-continua.md`, §12.4, §12.5.2 a §12.5.4 y «Cambios respecto a la especificación (E2b)»)
+
+Contexto: desde la `0.31.0` el Historial cuenta cada cambio de la viva; ahora una decisión de fila, de total de tienda o de IA se deshace desde ahí, con una vista previa de qué vuelve a qué, y lo deshecho se puede rehacer. Se escribe todo o nada. Los lotes siguen deshaciéndose en su módulo. Migración `0057`, ya aplicada en Vector2.
+
+**Cuidado: esto escribe en la proyección viva de verdad**, la que leen el Flujo y las compras. Usa filas de prueba que no importen (por ejemplo una línea chica de DENIM) y deja cada una como estaba al terminar: lo más simple es volver a poner la cifra original a mano en Por línea. Anota las cifras de partida antes de empezar.
+
+**Prerrequisitos.** La `0.32.0 · M7 s` publicada y la viva existente con al menos una foto mensual. Usuarios: planner P, tu admin A y comprador C1. Una laptop con Chrome. Para el paso 3, una tienda nueva con total decidido en «Tiendas nuevas y cierres».
+
+### AM-A. Deshacer una decisión (pasos 1 a 4)
+
+1. **Decisión de fila.** Como P, en Por línea, cambia a mano la cifra de una fila de prueba (anota la de antes). Abre **Historial**: tu decisión está arriba con el botón **Deshacer**. Pulsa:
+   - La vista previa dice «Se restaura 1 decisión» y la línea «ahora → vuelve a» con la cifra que pusiste y la de antes. Si la fila estaba sin decidir, dice «sin decidir (propuesta de hoy: …)».
+   - Abajo, la diferencia por año (por ejemplo «2027 −350 u»).
+   - Escribe una nota corta en «Nota (opcional)» y confirma. Sale «Listo: se deshizo. El Flujo y las compras ya leen estas cifras.».
+   - En Por línea, la fila volvió a la cifra de antes, y su reparto en meses suma esa cifra.
+2. **«Deshecho por …».** En el Historial (se relee solo):
+   - Arriba aparece el deshacer, con tu nombre, tu nota y el botón **Rehacer**.
+   - Tu decisión original ya no tiene Deshacer y lleva la insignia **«Deshecho por *tu nombre* el *día*»**.
+3. **Rehacer.** Pulsa **Rehacer** en el deshacer: la vista previa dice lo contrario (vuelve tu cifra). Confirma: la fila vuelve a tu cifra y el deshacer queda «Deshecho por …». Después, deja la fila como estaba poniendo a mano la cifra original.
+4. **Desde el detalle de fila.** En Por línea, abre el detalle de una fila que hayas decidido hoy. En su sección Historial, el último cambio de cada evento que se puede deshacer tiene **Deshacer** (o **Rehacer**) en la columna «Acción»; los demás cambios, no. Pulsa: se abre la misma vista previa. Cancela o ciérrala con Esc: el foco vuelve al encabezado del Historial de la fila, no se pierde al principio de la página. Si confirmas, deshace el evento entero, no solo esa fila.
+
+### AM-B. Total de tienda (paso 5)
+
+5. **Las dos formas de una tienda.**
+   - **Reescalar.** En «Tiendas nuevas y cierres», cambia el total de una tienda nueva de prueba (anota el de antes). En el Historial, pulsa **Deshacer** en esa decisión de tienda: la vista previa trae la línea «Total de la tienda» con el total de ahora y el de antes y dice «y se reescalan *n* filas de la tienda». Confirma: el total vuelve y las filas escaladas de la tienda suman lo mismo que antes del cambio; las que fijaste a mano no se mueven.
+   - **Mover.** En Por línea, en las filas de esa tienda (la apertura de la línea), fija a mano una fila: el aviso dice el total de la tienda ya movido. En el Historial, **Deshacer** esa decisión: la vista previa dice la fila con su cifra de antes y «el total de la tienda vuelve a …; las demás filas no cambian». Confirma y comprueba las dos cosas.
+   - Si la decisión de tienda cambió la **rampa**, no tiene Deshacer: dice en gris por qué y cuál era la rampa de antes. Si reenviaste la misma rampa, sí se puede deshacer.
+
+### AM-C. Lo que no se puede restaurar (pasos 6 y 7)
+
+6. **Un evento con cosas no restaurables.** Decide a mano una fila de prueba (cifra B) y, enseguida, vuelve a decidirla con otra cifra (C). En el Historial, pulsa **Deshacer** en la **primera** decisión (la de B):
+   - La vista previa la pone en «No se puede restaurar 1», con el motivo **«Cambió después»** y quién y cuándo la dejó así (tú, hace un momento).
+   - Como no queda nada más, dice «Nada que deshacer: todo cambió después.» una sola vez y el botón de confirmar queda deshabilitado.
+   - Si el evento hubiera tocado más cosas, lo restaurable se lista arriba y lo que no, abajo con «Esto se queda como está; lo demás sí vuelve.».
+   - Deja la fila como estaba.
+7. **Un lote.** En el Historial, chip **Lotes**: un lote (aprobación en bloque, cola larga o escritura de la Mesa) no tiene Deshacer; tiene **Ir a su deshacer**, que abre ese lote en su historial (pestaña Aprobación) o esa escritura en la Mesa. No deshagas el lote: basta con ver que llega al lugar correcto.
+
+### AM-D. Dónde no aparece (pasos 8 y 9)
+
+8. **Desde una foto.** Abre una foto desde «Fotos» y su **Historial**: no hay ningún botón Deshacer ni Rehacer, aunque veas las mismas decisiones que en la viva.
+9. **El comprador.** Como C1, Proyección sigue sin abrirse (tampoco pegando `/planificacion/proyeccion` en la barra), así que no ve el Historial ni los botones.
+
+**Con los tres roles.** Como A, repite el paso 1 con otra fila de prueba: lo mismo que P. Como C1, el paso 9.
+
+Además, en cada paso: la versión del pie del menú es **0.32.0 · M7 s** o posterior y no hay errores en la consola del navegador. Si en algún momento sale «La proyección cambió mientras se deshacía. No cambió nada», anótalo con la hora: la vista previa se repite sola y no es un fallo, salvo que se repita sin que nadie más esté trabajando. Tras deshacer, la pestaña abierta se recarga y se pierde la búsqueda de Por línea; es conocido. **Validación de negocio (Javier):** que la vista previa te deja claro qué vuelve, qué no y por qué antes de confirmar, y que deshacer una decisión equivocada te ahorra rehacerla a mano.
 
 ## Informe (al terminar cualquier sección)
 
