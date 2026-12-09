@@ -49,6 +49,7 @@ import type { DecisionCuerpo, DecisionTiendaCuerpo } from "./esquemas";
 import { claveBaseDe, type DecisionIaApi, type DecisionLoteApi, type FilaModelo, type RegistroModelo, type RespuestaDecidirFilaApi, type ResumenProyeccion, type TiendaProyeccionApi } from "./tipos";
 import { esNotaMesa, notaTrasEdicionManual } from "./nota-mesa";
 import { registrarEvento, rolDeEvento, type TipoEvento } from "./viva";
+import { rampasDelResumen } from "./historial-reglas";
 import { rechazoFoto } from "./viva-reglas";
 
 /**
@@ -653,7 +654,16 @@ export async function decidirTienda(id: string, tiendaId: string, anio: number, 
   if (foto.respuesta) return falla(foto.respuesta);
   const ctx = contextoModelo(p, parametros, cat.data.catalogo, tiendasRows.data, filas.data.map((f) => aFilaModelo(f, k, Y)), foto.data);
 
-  const conActo = await conEvento(d, p, actor, "decision_tienda", { tienda_id: tiendaId, anio, decidido_antes: fila.decidido, decidido_despues: decidido, solo_rampa: soloRampa, rampa: cuerpo.rampa !== undefined });
+  // 07k E2a (decisión 438): con rampa en el cuerpo, el resumen guarda también la rampa de antes y la de después para que el Historial diga a cuál volver.
+  const conActo = await conEvento(d, p, actor, "decision_tienda", {
+    tienda_id: tiendaId,
+    anio,
+    decidido_antes: fila.decidido,
+    decidido_despues: decidido,
+    solo_rampa: soloRampa,
+    rampa: cuerpo.rampa !== undefined,
+    ...rampasDelResumen(fila.rampa, cuerpo.rampa),
+  });
   if (conActo.respuesta) return falla(conActo.respuesta);
   const resultado = await propagarTienda(d, p, parametros, cat.data.catalogo, tiendasRows.data, ctx, tiendaId, anio, conActo.data, ahora, {
     decidido,

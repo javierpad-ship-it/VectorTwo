@@ -1,6 +1,6 @@
 import { formatearNumero } from "@/lib/formato";
 import type { ProyeccionApi } from "./tipos-api";
-import type { FotoApi, OrigenProyeccionFlujoApi, SaludApi } from "./tipos-viva";
+import type { EstadoDecisionApi, FotoApi, GrupoEventoApi, OrigenProyeccionFlujoApi, SaludApi, TipoEventoApi } from "./tipos-viva";
 import { corteAtrasado, ETIQUETA_TIPO_FOTO, tipoFotoDe } from "./viva-reglas";
 
 /**
@@ -289,4 +289,56 @@ export const MAX_NOTA_FOTO = 300;
 /** El nombre que se propone al guardar una foto a mano: «Foto 08-12-2026». El servidor exige 1 a 60 caracteres y nombre único en el año. */
 export function nombreFotoPorDefecto(hoy: string): string {
   return `Foto ${hoy.slice(8, 10)}-${hoy.slice(5, 7)}-${hoy.slice(0, 4)}`;
+}
+
+// ─── Eventos (E2a): la tabla única de etiquetas ───
+
+/**
+ * Cómo se nombra cada tipo de evento en la pantalla («Último cambio: … · decisión», el Historial y el detalle de fila). Una sola tabla: la cabecera, el
+ * panel de Historial y el detalle de fila la usan (§12.1, punto 3).
+ */
+export const ETIQUETA_TIPO_EVENTO: Record<TipoEventoApi, string> = {
+  decision: "decisión",
+  decision_tienda: "decisión de tienda",
+  ia: "propuesta IA aceptada",
+  aplicar_curva: "curva aplicada",
+  parametros: "parámetros",
+  recalcular: "recálculo",
+  avanzar_corte: "corte avanzado",
+  lote_aprobacion: "aprobación en bloque",
+  lote_cola_larga: "cola larga",
+  lote_mesa: "mesa de decisión",
+  deshacer: "deshacer",
+  foto: "foto",
+  cambio_de_anio: "cambio de año",
+  paso_a_viva: "paso a la viva",
+};
+
+/** La etiqueta de un tipo; un tipo desconocido se muestra con espacios en vez de guiones bajos. */
+export function etiquetaTipoEvento(tipo: string): string {
+  return (ETIQUETA_TIPO_EVENTO as Record<string, string>)[tipo] ?? tipo.replace(/_/g, " ");
+}
+
+/** Los chips del filtro del Historial (§12.5.2): «Todos» es sin grupo. */
+export const ETIQUETA_GRUPO_EVENTO: Record<GrupoEventoApi, string> = { decisiones: "Decisiones", lotes: "Lotes", calculo: "Cálculo", fotos: "Fotos" };
+
+const numeroRampa = (n: number): string => n.toLocaleString("es-PE", { maximumFractionDigits: 2 });
+
+/**
+ * «Rampa 0.7 · 0.85 · 1 → 1 · 1 · 1» (decisión 438; decimales con punto, como el resto de la app). Sin la rampa de antes: «Rampa → 1 · 1 · 1»; si no cambió (`despues = null`): «Rampa 0.7 · 0.85 · 1
+ * (sin cambio)». `null` si el evento no trae rampa.
+ */
+export function textoRampaEvento(rampa: { antes: readonly number[] | null; despues: readonly number[] | null } | null): string | null {
+  if (rampa === null) return null;
+  const lista = (r: readonly number[]) => r.map(numeroRampa).join(" · ");
+  if (rampa.despues === null) return rampa.antes ? `Rampa ${lista(rampa.antes)} (sin cambio)` : null;
+  return rampa.antes ? `Rampa ${lista(rampa.antes)} → ${lista(rampa.despues)}` : `Rampa → ${lista(rampa.despues)}`;
+}
+
+/** Cómo estaba decidido un lado de un cambio (§12.5.4): «Propuesta aceptada», «A mano», «Escalada» o «Sin decidir». */
+export function comoDecidido(e: Pick<EstadoDecisionApi, "origen" | "decidido">): string {
+  if (e.decidido === null || e.origen === null) return "Sin decidir";
+  if (e.origen === "propuesta") return "Propuesta aceptada";
+  if (e.origen === "escalada") return "Escalada";
+  return "A mano";
 }

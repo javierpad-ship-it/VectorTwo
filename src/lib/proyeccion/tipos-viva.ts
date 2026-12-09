@@ -1,3 +1,4 @@
+import type { RolPlanificacion } from "@/lib/auth/roles";
 import type { PrerrequisitosProyeccionApi, ProyeccionApi, RespuestaProyeccionApi } from "./tipos-api";
 import type { SaludApi, SaludBarataApi } from "./salud";
 import type { Cubre, FuenteCompras, MotivoFoto, TipoFotoApi } from "./viva-reglas";
@@ -171,4 +172,180 @@ export type OrigenProyeccionFlujoApi = {
   foto_referencia: { id: string; nombre: string; periodo: string } | null;
   cambio_vs_foto_u: { anio: number; delta_u: number }[];
   salud_barata: SaludBarataApi;
+};
+
+// ─── E2a: Historial (§12.3.1 a §12.3.3) ───
+
+/** Los 14 tipos de evento que admite la base (`proyeccion_eventos_tipo_check`); `foto`, `cambio_de_anio` y `paso_a_viva` los inserta SQL. */
+export type TipoEventoApi =
+  | "decision"
+  | "decision_tienda"
+  | "ia"
+  | "aplicar_curva"
+  | "parametros"
+  | "recalcular"
+  | "avanzar_corte"
+  | "lote_aprobacion"
+  | "lote_cola_larga"
+  | "lote_mesa"
+  | "deshacer"
+  | "foto"
+  | "cambio_de_anio"
+  | "paso_a_viva";
+
+/**
+ * El filtro de la lista. `decisiones`: decision, decision_tienda, ia y deshacer SIN `lote_id`; `lotes`: lote_* y deshacer CON `lote_id`; `calculo`:
+ * recalcular, avanzar_corte, aplicar_curva y parametros; `fotos`: foto, cambio_de_anio y paso_a_viva.
+ */
+export type GrupoEventoApi = "decisiones" | "lotes" | "calculo" | "fotos";
+
+export type MotivoNoDeshacible =
+  /** recalcular, avanzar_corte, aplicar_curva, parametros, foto, cambio_de_anio, paso_a_viva (R19). */
+  | "tipo"
+  /** lote_* o deshacer de lote: se deshace en su módulo. */
+  | "lote"
+  /** Evento de una foto, de la `cierre_anio` o de la en preparación. */
+  | "no_es_viva"
+  | "ya_deshecho"
+  /** decision_tienda que cambió la rampa (decisión 428). */
+  | "rampa"
+  /** No dejó ningún cambio (p. ej. anterior al paso, o solo rampa). */
+  | "sin_cambios";
+
+export type MotivoNoRestaurable = "cambiado_despues" | "inactivo" | "bajo_vendido" | "regla";
+
+/** Un lado de un cambio (`proyeccion_cambios.antes` / `despues`). `vigente = coalesce(decidido, propuesto)`. */
+export type EstadoDecisionApi = {
+  decidido: number | null;
+  origen: "propuesta" | "manual" | "escalada" | null;
+  vigente: number | null;
+  nota: string | null;
+  crecimiento_pct: number | null;
+  decidido_por_nombre: string | null;
+};
+
+/** El lote de un evento de lote (o de un deshacer de lote): `tipo` es de qué módulo es y `enlace`, la página que abre ESE lote (decisión 439). */
+export type LoteEventoApi = { id: string; tipo: TipoLoteHistorial; enlace: string };
+export type TipoLoteHistorial = "aprobacion" | "cola_larga" | "mesa";
+
+export type EventoApi = {
+  id: string;
+  proyeccion_id: string;
+  tipo: TipoEventoApi;
+  grupo: GrupoEventoApi;
+  created_at: string;
+  /** «Automática» para el rol sistema. */
+  usuario_nombre: string;
+  rol: RolPlanificacion | "sistema";
+  nota: string | null;
+  /** Una línea armada en el servidor: «HOMBRE · URBANO · DENIM · RECONOCIDO 2027: 4,300 → 4,650». Sin el tipo (la pantalla lo pone con `etiquetaTipoEvento`). */
+  descripcion: string;
+  /** Filas de `proyeccion_cambios` con este evento; en lotes y deshacer de lote, las de su `resumen` (I4); `null` si el resumen no lo dice. */
+  cambios: number | null;
+  /** Σ (despues.vigente − antes.vigente) por año; `[]` si no tiene; `null` en lotes («se ve en su lote», I4). */
+  delta_por_anio: { anio: number; delta_u: number }[] | null;
+  /** decision_tienda con `rampa_antes`/`rampa_despues` en el resumen (decisión 438); `null` si no los tiene. `despues = null`: la rampa no cambió. */
+  rampa: { antes: number[] | null; despues: number[] | null } | null;
+  /** Lotes y deshacer de lote, con el enlace al lote concreto (decisión 439). */
+  lote: LoteEventoApi | null;
+  /** foto y cambio_de_anio (la foto que tomó o la saliente que pasó a foto). */
+  foto: { id: string; nombre: string } | null;
+  /** Si es un deshacer de E2b (con `deshace_evento_id`). Siempre `null` en E2a. */
+  deshace: { id: string; tipo: TipoEventoApi; descripcion: string } | null;
+  /** Quién lo deshizo (E2b). Siempre `null` en E2a. */
+  deshecho_por: { id: string; usuario_nombre: string; created_at: string } | null;
+  /** E2a: siempre `false` (el deshacer llega en E2b). */
+  deshacible: boolean;
+  /** `deshacible` y `tipo = deshacer`: la pantalla dice «Rehacer». */
+  es_rehacer: boolean;
+  motivo_no_deshacible: MotivoNoDeshacible | null;
+  /** La frase para la pantalla (en gris); `null` si no hay nada que decir. */
+  texto_no_deshacible: string | null;
+};
+
+/** `GET /api/proyeccion/proyecciones/[id]/eventos`. `viva`: la proyección es la viva (si no, ningún evento es deshacible). */
+export type ListaEventosApi = { eventos: EventoApi[]; siguiente: string | null; viva: boolean };
+
+export type CambioApi = {
+  id: string;
+  /** `null`: camino sin evento. */
+  evento: { id: string; tipo: TipoEventoApi; usuario_nombre: string; deshacible: boolean; es_rehacer: boolean } | null;
+  objetivo: "registro" | "total_tienda";
+  anio: number;
+  created_at: string;
+  antes: EstadoDecisionApi;
+  despues: EstadoDecisionApi;
+  /** No hay un cambio posterior de otro evento sobre este registro y es el más nuevo de su evento (M2). */
+  es_ultimo: boolean;
+};
+
+/** Una foto en el historial de una fila: por año, el vigente y cómo estaba decidido; `por_anio = []` si la foto no tenía esa fila («no estaba»). */
+export type FilaEnFotoApi = {
+  foto_id: string;
+  nombre: string;
+  tipo: TipoFotoApi;
+  meses_referencia: string[];
+  foto_tomada_at: string;
+  por_anio: { anio: number; vigente: number | null; decidido: number | null; origen: string | null }[];
+};
+
+/** `GET /api/proyeccion/proyecciones/[id]/filas/[filaId]/historial`. */
+export type HistorialFilaApi = {
+  fila: { id: string; clave: string; nombre: string; tienda: { id: string; codigo: string } | null };
+  /** De sus registros (los dos años), del más nuevo al más viejo, hasta 100. */
+  cambios: CambioApi[];
+  /** Solo filas de tienda: los del total de su tienda (mismos años), hasta 50. */
+  cambios_tienda: CambioApi[];
+  /** Las 6 referencias más recientes del año y las fotos manuales del año, de la más reciente a la más vieja. */
+  en_fotos: FilaEnFotoApi[];
+};
+
+// ─── E2a: Comparar (§12.3.5) ───
+
+/** Qué son las filas de la tabla: el total (una fila), los géneros, los género × mundo, las líneas (GML) o las filas de una GML. */
+export type NivelComparacion = "total" | "genero" | "genero_mundo" | "gml" | "fila";
+
+export type LadoComparacionApi = {
+  id: string;
+  nombre: string;
+  /** `archivo`: una archivada o cerrada de antes de 07k (sin `foto_motivo`). */
+  tipo: "viva" | TipoFotoApi | "archivo";
+  anio_en_curso: number;
+  /** `aaaa-mm`. */
+  hasta_periodo: string;
+  foto_tomada_at: string | null;
+};
+
+export type FilaComparacionApi = {
+  /**
+   * La clave del nodo en su nivel: `total`; el `genero_id`; `genero_id.mundo_id`; el `gml_id`; la `clave` de la fila. `fuera` es el grupo «Fuera del
+   * árbol de hoy» (lo que no tiene padre en el catálogo de hoy; defensivo, con las FK no debería pasar).
+   */
+  clave_nivel: string;
+  nombre: string;
+  /** El nodo (o alguno de sus padres directos) está inactivo hoy: la pantalla añade «(inactiva)». */
+  inactiva: boolean;
+  total_a: number;
+  total_b: number;
+  delta_u: number;
+  /** `null` si `total_a = 0`. */
+  delta_pct: number | null;
+  /** Doce meses (enero = índice 0). */
+  meses_a: number[];
+  meses_b: number[];
+  /** El nodo solo tiene registros en un lado. */
+  solo_en: "a" | "b" | null;
+};
+
+export type ComparacionApi = {
+  a: LadoComparacionApi;
+  b: LadoComparacionApi;
+  anio: number;
+  nivel: NivelComparacion;
+  /** Las migas: el género, el mundo y la GML del filtro (con nombre del catálogo de hoy), o `null`. */
+  ruta: { genero: { id: string; nombre: string } | null; mundo: { id: string; nombre: string } | null; gml: { id: string; nombre: string } | null };
+  filas: FilaComparacionApi[];
+  /** Σ de TODO el alcance del filtro (también con `solo_cambios`). */
+  totales: Omit<FilaComparacionApi, "clave_nivel" | "nombre" | "inactiva" | "solo_en">;
+  anios_comunes: number[];
 };

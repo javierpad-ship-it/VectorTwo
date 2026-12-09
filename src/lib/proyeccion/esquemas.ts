@@ -284,3 +284,64 @@ export const cambioDeAnioSchema = z
     message: "Para abrir el año nuevo marca «Entiendo que Compras pasará a la proyección nueva».",
     path: ["confirmacion"],
   });
+
+// ─── 07k: Historial y Comparar (E2a, §12.3) ───
+
+export const TIPOS_EVENTO_API = [
+  "decision",
+  "decision_tienda",
+  "ia",
+  "aplicar_curva",
+  "parametros",
+  "recalcular",
+  "avanzar_corte",
+  "lote_aprobacion",
+  "lote_cola_larga",
+  "lote_mesa",
+  "deshacer",
+  "foto",
+  "cambio_de_anio",
+  "paso_a_viva",
+] as const;
+export const GRUPOS_EVENTO_API = ["decisiones", "lotes", "calculo", "fotos"] as const;
+
+/**
+ * `GET …/[id]/eventos?grupo|tipo&desde&cursor`. `grupo` y `tipo` no van juntos. `desde` (`aaaa-mm-dd`, día de Lima) deja solo los eventos de ese día
+ * en adelante. El cursor se valida con su expresión estricta en el servicio (`CURSOR_EVENTOS`); aquí solo se acota su largo.
+ */
+export const eventosQuerySchema = z
+  .object({
+    grupo: z.enum(GRUPOS_EVENTO_API, "El grupo debe ser decisiones, lotes, calculo o fotos.").optional(),
+    tipo: z.enum(TIPOS_EVENTO_API, "El tipo de evento no es válido.").optional(),
+    desde: z
+      .string("La fecha debe ser texto.")
+      .regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, "La fecha debe tener la forma aaaa-mm-dd.")
+      .optional(),
+    cursor: z.string("El cursor debe ser texto.").max(120, "El cursor no es válido: vuelve a cargar.").optional(),
+  })
+  .refine((q) => q.grupo === undefined || q.tipo === undefined, { message: "Filtra por grupo o por tipo, no por los dos a la vez.", path: ["tipo"] });
+
+export const NIVELES_COMPARACION = ["total", "genero", "genero_mundo", "gml", "fila"] as const;
+
+/**
+ * `GET /api/proyeccion/fotos/comparar?a&b&anio&nivel&genero_id&mundo_id&gml_id&solo_cambios`. `a` y `b`, proyecciones (por defecto la foto de referencia
+ * y la viva). `nivel = fila` exige `gml_id`. `solo_cambios=1` deja solo lo que cambió.
+ */
+export const compararQuerySchema = z
+  .object({
+    a: z.uuid("La proyección A no es válida.").optional(),
+    b: z.uuid("La proyección B no es válida.").optional(),
+    anio: z.coerce.number("El año debe ser un número.").int("El año debe ser un entero.").min(2024, "Año fuera de rango.").max(2101, "Año fuera de rango.").optional(),
+    nivel: z.enum(NIVELES_COMPARACION, "El nivel debe ser total, genero, genero_mundo, gml o fila.").default("total"),
+    genero_id: uuidOpcional,
+    mundo_id: uuidOpcional,
+    gml_id: uuidOpcional,
+    solo_cambios: z
+      .enum(["0", "1"], "solo_cambios debe ser 0 o 1.")
+      .optional()
+      .transform((v) => v === "1"),
+  })
+  .refine((q) => q.nivel !== "fila" || q.gml_id !== undefined, { message: "Para ver las filas elige una línea (gml_id).", path: ["gml_id"] });
+
+export type EventosQuery = z.infer<typeof eventosQuerySchema>;
+export type CompararQuery = z.infer<typeof compararQuerySchema>;
