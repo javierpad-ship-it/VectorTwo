@@ -6,8 +6,12 @@
  * Es por proceso: con varias instancias del servidor cada una lleva su cuenta (hoy Vector2 corre en un solo proceso de Node). Sirve como freno contra un
  * bucle o un abuso de un usuario con sesión, no como cuota exacta.
  *
- * Para no crecer sin fin, las claves cuyo último instante ya salió de la ventana se borran: la de la propia solicitud siempre, y todas las demás en una
- * pasada como mucho una vez por ventana.
+ * Para no crecer sin fin: en cada solicitud se recortan los instantes viejos de su propia clave (que nunca queda vacía, porque o se suma el instante
+ * nuevo o ya estaba llena). Las claves que se quedan sin instantes dentro de la ventana se borran en una pasada por todas, que corre al llegar una
+ * solicitud cuando pasó al menos una ventana desde la pasada anterior, o a pedido con `podar()`. Así una clave que deja de usarse dura como mucho unas
+ * dos ventanas.
+ *
+ * El reloj por defecto es monótono (`performance.now()`): un ajuste de la hora del sistema no abre ni cierra la ventana de golpe.
  */
 
 export type ResultadoFrecuencia = { permitido: true } | { permitido: false; reintentarEnMs: number };
@@ -28,11 +32,11 @@ export type OpcionesFrecuencia = {
   maximo: number;
   /** Largo de la ventana, en milisegundos (> 0). */
   ventanaMs: number;
-  /** Reloj en milisegundos; por defecto `Date.now`. Las pruebas pasan uno propio. */
+  /** Reloj en milisegundos; por defecto `performance.now()` (monótono). Las pruebas pasan uno propio o falsean `performance`. */
   ahora?: () => number;
 };
 
-export function crearLimitadorFrecuencia({ maximo, ventanaMs, ahora = () => Date.now() }: OpcionesFrecuencia): LimitadorFrecuencia {
+export function crearLimitadorFrecuencia({ maximo, ventanaMs, ahora = () => performance.now() }: OpcionesFrecuencia): LimitadorFrecuencia {
   if (!Number.isInteger(maximo) || maximo < 1) throw new Error("crearLimitadorFrecuencia: maximo debe ser un entero mayor o igual que 1.");
   if (!(ventanaMs > 0)) throw new Error("crearLimitadorFrecuencia: ventanaMs debe ser mayor que 0.");
 

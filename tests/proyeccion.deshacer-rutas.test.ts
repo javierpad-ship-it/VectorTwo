@@ -796,8 +796,13 @@ describe("Seguridad H2 por la ruta: tope de solicitudes por perfil", () => {
     expect((await deshacer(ev.id as string, { simular: false })).status).toBe(400); // el 30.º, confirmar sin huella: también cuenta
 
     const eventosAntes = filasDe("proyeccion_eventos").length;
+    const avisos = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const r = await deshacer(ev.id as string, { simular: false, huella: sim.huella });
     expect(r.status).toBe(429);
+    // Rastro del freno: el id del perfil y el código, sin nombre ni correo.
+    expect(avisos).toHaveBeenCalledTimes(1);
+    expect(avisos.mock.calls[0]).toEqual(["[deshacer] 429 demasiadas_solicitudes", { perfil_id: PERFIL_FALSO.id }]);
+    expect(JSON.stringify(avisos.mock.calls)).not.toMatch(new RegExp(`${PERFIL_FALSO.nombre}|${PERFIL_FALSO.email}`));
     const c = await leer(r);
     expect(c.codigo).toBe("demasiadas_solicitudes");
     expect(c.error).toMatch(/^Has hecho demasiadas solicitudes de deshacer en poco tiempo\. Espera \d+ segundos? y vuelve a intentarlo\.$/);
@@ -819,15 +824,22 @@ describe("Seguridad H2 por la ruta: tope de solicitudes por perfil", () => {
     expect(limitadorDeshacer.claves).toBe(2);
   });
 
-  it("pasada la ventana vuelve a dejar pasar", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+  it("pasada la ventana vuelve a dejar pasar (reloj monótono: se falsea `performance`; la hora del sistema no cuenta)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    // Solo se falsean `performance` y `Date`: los temporizadores reales siguen, así que las promesas de la ruta no se cuelgan.
+    vi.useFakeTimers({ toFake: ["performance", "Date"] });
     try {
-      vi.setSystemTime(new Date("2026-12-09T12:00:00.000Z"));
+      limitadorDeshacer.reiniciar();
       for (let i = 0; i < TOPE_DESHACER_POR_MINUTO; i++) limitadorDeshacer.intentar(PERFIL_FALSO.id);
       const r = await deshacer(INEXISTENTE, { simular: true });
       expect(r.status).toBe(429);
       expect(r.headers.get("retry-after")).toBe(String(VENTANA_DESHACER_MS / 1000));
-      vi.setSystemTime(new Date(Date.now() + VENTANA_DESHACER_MS));
+      // Atrasar o adelantar la hora del sistema no abre la ventana: el limitador no mira `Date`.
+      vi.setSystemTime(new Date(Date.now() + 10 * VENTANA_DESHACER_MS));
+      expect((await deshacer(INEXISTENTE, { simular: true })).status).toBe(429);
+      vi.advanceTimersByTime(VENTANA_DESHACER_MS - 1);
+      expect((await deshacer(INEXISTENTE, { simular: true })).status).toBe(429);
+      vi.advanceTimersByTime(1);
       expect((await deshacer(INEXISTENTE, { simular: true })).status).toBe(404);
     } finally {
       vi.useRealTimers();

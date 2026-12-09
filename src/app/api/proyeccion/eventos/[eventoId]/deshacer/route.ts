@@ -20,7 +20,7 @@ type Params = { params: Promise<{ eventoId: string }> };
  *
  * Seguridad H2 (0.32.1): justo después del guard, y antes de leer el cuerpo o la base, cada perfil tiene un tope de solicitudes por minuto
  * (`TOPE_DESHACER_POR_MINUTO`, simular y confirmar juntos). Al pasarlo responde `429 demasiadas_solicitudes` con la espera en el texto y en la cabecera
- * `Retry-After` (segundos).
+ * `Retry-After` (segundos), y deja un `console.warn` con el id del perfil.
  */
 export async function POST(request: NextRequest, { params }: Params) {
   const { perfil, rol, response } = await requirePlanner();
@@ -28,6 +28,8 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   const frecuencia = limitadorDeshacer.intentar(perfil.id);
   if (!frecuencia.permitido) {
+    // Seguridad: deja rastro del freno con el id del perfil y el código (sin nombre ni correo).
+    console.warn("[deshacer] 429 demasiadas_solicitudes", { perfil_id: perfil.id });
     const r = errorConCodigo(mensajeDemasiadasSolicitudesDeshacer(frecuencia.reintentarEnMs), 429, "demasiadas_solicitudes");
     r.headers.set("Retry-After", String(segundosDeEspera(frecuencia.reintentarEnMs)));
     return r;

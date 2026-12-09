@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { crearLimitadorFrecuencia, segundosDeEspera } from "@/lib/seguridad/frecuencia";
 import { mensajeDemasiadasSolicitudesDeshacer, TOPE_DESHACER_POR_MINUTO, VENTANA_DESHACER_MS } from "@/lib/proyeccion/limite-deshacer";
 
@@ -84,6 +84,20 @@ describe("crearLimitadorFrecuencia", () => {
     expect(() => crearLimitadorFrecuencia({ maximo: 0, ventanaMs: 1000 })).toThrow();
     expect(() => crearLimitadorFrecuencia({ maximo: 1.5, ventanaMs: 1000 })).toThrow();
     expect(() => crearLimitadorFrecuencia({ maximo: 1, ventanaMs: 0 })).toThrow();
+  });
+
+  it("el reloj por defecto es monótono: mira `performance.now()`, no la hora del sistema", () => {
+    vi.useFakeTimers({ toFake: ["performance", "Date"] });
+    try {
+      const lim = crearLimitadorFrecuencia({ maximo: 1, ventanaMs: 1000 });
+      expect(lim.intentar("a").permitido).toBe(true);
+      vi.setSystemTime(new Date(Date.now() + 3_600_000));
+      expect(lim.intentar("a").permitido).toBe(false);
+      vi.advanceTimersByTime(1000);
+      expect(lim.intentar("a").permitido).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("segundosDeEspera redondea hacia arriba y nunca da 0", () => {
