@@ -3,14 +3,15 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { Button, clasesBoton } from "@/components/ui/button";
+import { vaciarCatalogos } from "@/lib/catalogos/instancia";
 
 /**
  * UX 6 (§3.2.2, decisión 452): el contenido común de `(app)/error.tsx`, `app/error.tsx` y `app/global-error.tsx`.
  *
  * - **Nunca muestra el mensaje del error** (en producción el de un error del servidor es genérico, pero uno lanzado en el cliente llega tal
  *   cual y podría llevar un dato). Solo el `digest` de Next, si viene, como «Código» para buscar en los registros (pregunta 8).
- * - «Reintentar» llama primero a `antesDeReintentar()` (vaciar los catálogos guardados en el navegador: uno con una forma inesperada podría
- *   ser la causa) y después a `retry()`, que vuelve a pedir y a pintar el segmento.
+ * - «Reintentar» llama primero a `antesDeReintentar()`, que vacía los catálogos guardados en el navegador (`vaciarCatalogos()`: uno con una
+ *   forma inesperada podría ser la causa), y después a `retry()`, que vuelve a pedir y a pintar el segmento.
  * - El foco pasa al título al montar, para que el lector de pantalla lea qué pasó.
  */
 
@@ -18,14 +19,11 @@ export const TITULO_ERROR = "Algo falló al mostrar esta pantalla";
 export const DETALLE_ERROR = "Puedes reintentar. Si vuelve a pasar, avisa al administrador con el código de abajo.";
 
 /**
- * Punto de enganche de E2 (caché de catálogos, §3.3.1): antes de reintentar hay que vaciar los catálogos guardados en la memoria de la
- * pestaña.
- *
- * TODO(UX 6 · E2, integrador): cuando exista `src/lib/catalogos/instancia.ts`, importar `vaciarCatalogos` y llamarla aquí
- * (`vaciarCatalogos();`). Es el único sitio que hay que tocar: los tres archivos de error pasan por `crearReintento`.
+ * Antes de reintentar se vacían los catálogos guardados en la memoria de la pestaña (E2, §3.3.1): uno con una forma inesperada podría ser
+ * la causa del fallo, y `retry()` los vuelve a pedir a la red.
  */
 export function antesDeReintentar(): void {
-  // Sin caché de catálogos en esta rama todavía: no hay nada que vaciar.
+  vaciarCatalogos();
 }
 
 /** El manejador de «Reintentar»: primero `antes` (vaciar catálogos), después `retry`. Separado para probar el orden sin DOM. */

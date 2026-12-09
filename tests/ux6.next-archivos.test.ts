@@ -38,6 +38,10 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
+/** `vaciarCatalogos` falso: registra el orden de las llamadas de «Reintentar». */
+const registro = vi.hoisted(() => ({ llamadas: [] as string[] }));
+vi.mock("@/lib/catalogos/instancia", () => ({ vaciarCatalogos: () => registro.llamadas.push("vaciarCatalogos") }));
+
 import { perfilActual } from "@/lib/auth/guard";
 import { AppShell } from "@/components/layout/app-shell";
 import { codigoDeError, crearReintento, DETALLE_ERROR, PantallaError, TITULO_ERROR } from "@/components/layout/pantalla-error";
@@ -181,23 +185,25 @@ describe("R-4 · `error.tsx` y `global-error.tsx`", () => {
     }
   });
 
-  it("«Reintentar» llama primero a `antesDeReintentar` (vaciar catálogos, punto de enganche de E2) y después a `retry()`", () => {
+  it("«Reintentar» llama primero a `antesDeReintentar` (`vaciarCatalogos()`) y después a `retry()`", () => {
     const orden: string[] = [];
     crearReintento(
       () => orden.push("retry"),
       () => orden.push("vaciar"),
     )();
     expect(orden).toEqual(["vaciar", "retry"]);
-    // Sin `antes`, usa `antesDeReintentar` y llama a `retry` igual.
-    const retry = vi.fn();
-    crearReintento(retry)();
-    expect(retry).toHaveBeenCalledTimes(1);
+    // Sin `antes`, usa `antesDeReintentar`: vacía los catálogos y después llama a `retry`.
+    registro.llamadas = [];
+    crearReintento(() => registro.llamadas.push("retry"))();
+    expect(registro.llamadas).toEqual(["vaciarCatalogos", "retry"]);
     const codigo = sinComentarios(leer("src/components/layout/pantalla-error.tsx"));
     expect(codigo).toMatch(/antes: \(\) => void = antesDeReintentar/);
     expect(codigo).toMatch(/antes\(\);\s*retry\(\);/);
     expect(codigo).toContain("onClick={crearReintento(retry)}");
-    // El TODO del integrador queda escrito en el punto de enganche.
-    expect(leer("src/components/layout/pantalla-error.tsx")).toMatch(/TODO\(UX 6 · E2, integrador\)[^]*vaciarCatalogos/);
+    // `antesDeReintentar` vacía la caché de catálogos (E2) y ya no queda ningún TODO del enganche.
+    expect(codigo).toContain('import { vaciarCatalogos } from "@/lib/catalogos/instancia";');
+    expect(codigo).toMatch(/export function antesDeReintentar\(\): void \{\s*vaciarCatalogos\(\);\s*\}/);
+    expect(leer("src/components/layout/pantalla-error.tsx")).not.toContain("TODO");
   });
 
   it("el foco va al título al montar y el error se registra en la consola (no en pantalla)", () => {
