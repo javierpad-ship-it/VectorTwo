@@ -272,9 +272,10 @@ export const textoPersona = (p: PersonaFechaApi, fecha: (iso: string) => string)
 
 /**
  * Enlace a las compras de un proveedor (`/compras/registro?proveedor=` es el filtro que lee el panel de Compras). Lleva `viaje=todos`: el
- * resumen del proveedor cuenta sus compras de todos los viajes y la lista no debe quedar recortada por el viaje activo del navegador.
+ * resumen del proveedor cuenta sus compras de todos los viajes y la lista no debe quedar recortada por el viaje activo del navegador. Desde
+ * UX 3 (§3.2.2 punto 5) lleva también `mio=0`, para que tampoco la recorte «Mis compras» y el conteo cuadre.
  */
-export const hrefComprasDeProveedor = (id: string): string => `/compras/registro?proveedor=${encodeURIComponent(id)}&viaje=todos`;
+export const hrefComprasDeProveedor = (id: string): string => `/compras/registro?mio=0&proveedor=${encodeURIComponent(id)}&viaje=todos`;
 
 /** ¿Ya hay un proveedor con este nombre (sin tildes ni mayúsculas)? Para ofrecer «Crear» solo cuando no hay coincidencia exacta. */
 export const hayNombreIgual = (lista: readonly Pick<ProveedorListadoApi, "nombre">[], nombre: string): boolean => {

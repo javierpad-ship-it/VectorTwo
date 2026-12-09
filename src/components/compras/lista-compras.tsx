@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, type Columna } from "@/components/ui/data-table";
@@ -61,7 +62,8 @@ export function ListaCompras({
   compras: readonly CompraApi[];
   enlace: (c: CompraApi) => string;
   cargando?: boolean;
-  vacio?: string;
+  /** Texto (o contenido con un botón, p. ej. «Ver todas» de «Mis compras») cuando no hay compras. */
+  vacio?: ReactNode;
   /** Hoy en Lima (`aaaa-mm-dd`) para «Vencido (hace 4 días)»; sin él, solo «Vencido». */
   hoy?: string;
   /** Orden vigente (flecha en el encabezado); `null` = el de la API. */

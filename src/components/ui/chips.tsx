@@ -5,6 +5,8 @@ export type ChipItem<T extends string> = {
   label: ReactNode;
   /** Conteo opcional que se pinta junto a la etiqueta. */
   conteo?: number;
+  /** Nota corta detrás del conteo, dentro de la misma píldora: «7, de todas» (UX 3 §4.2, «Por aprobar por mí»). */
+  notaConteo?: string;
 };
 
 /**
@@ -46,6 +48,7 @@ export function Chips<T extends string>({
             {c.conteo !== undefined && (
               <span className={`rounded-full px-1.5 font-mono text-xs ${seleccionado ? "bg-white/20" : "bg-neutro-suave text-tinta"}`}>
                 {c.conteo}
+                {c.notaConteo && <span className="font-sans">, {c.notaConteo}</span>}
               </span>
             )}
           </button>

@@ -466,9 +466,12 @@ export function textoEtapaHecha(numero: string, accion: AccionEtapa): string {
 
 export type AvisoAprobacion = { texto: string; enlace: string };
 
-/** Enlaces del aviso de Inicio: a la lista con todos los viajes (el viaje activo no debe esconder lo que espera aprobación). */
-export const HREF_POR_APROBAR = "/compras/registro?grupo=por_aprobar&viaje=todos";
-export const HREF_POR_EMITIR = "/compras/registro?etapa=aprobacion_sa&viaje=todos";
+/**
+ * Enlaces del aviso de Inicio: a la lista con todos los viajes (el viaje activo no debe esconder lo que espera aprobación) y en «Todas»
+ * (`mio=0`, UX 3 §3.2.2 punto 5): deben cuadrar con el conteo global de Inicio aunque quien mira tenga GM asignados.
+ */
+export const HREF_POR_APROBAR = "/compras/registro?mio=0&grupo=por_aprobar&viaje=todos";
+export const HREF_POR_EMITIR = "/compras/registro?mio=0&etapa=aprobacion_sa&viaje=todos";
 
 /**
  * Los avisos de Inicio (§4.3): «Tienes 3 compras esperando tu aprobación como JPA» (uno por paso) y, para quien emite, «2 compras aprobadas

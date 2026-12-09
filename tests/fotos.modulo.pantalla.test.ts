@@ -236,8 +236,8 @@ describe("tarjeta de línea en Compras → Fotos", () => {
     expect(h).toContain("Quitar foto 2");
   });
 
-  it("el enlace a la compra no queda recortado por el viaje activo", () => {
-    expect(html(createElement(TarjetaLineaFotos, { item: linea(1), esAdmin: false }))).toContain("?compra=c0000000-0000-4000-8000-000000000001&amp;viaje=todos");
+  it("el enlace a la compra no queda recortado por el viaje activo ni por «Mis compras» (UX 3, `mio=0`)", () => {
+    expect(html(createElement(TarjetaLineaFotos, { item: linea(1), esAdmin: false }))).toContain("?mio=0&amp;compra=c0000000-0000-4000-8000-000000000001&amp;viaje=todos");
   });
 
   it("compra cancelada: solo lectura para el comprador; el admin ve la ✕ pero no [Cámara]", () => {
@@ -336,10 +336,10 @@ describe("pulidos de QA", () => {
 
   it("«Ver sus compras» del proveedor pide todos los viajes y el registro lo respeta sin tocar la preferencia", () => {
     const href = hrefComprasDeProveedor(U1);
-    expect(href).toBe(`/compras/registro?proveedor=${U1}&viaje=todos`);
+    expect(href).toBe(`/compras/registro?mio=0&proveedor=${U1}&viaje=todos`);
     const q = new URL(href, "http://x").searchParams;
     const p = leerParametrosCompras((k) => q.get(k));
-    expect(p).toMatchObject({ proveedor: U1, todosLosViajes: true });
+    expect(p).toMatchObject({ proveedor: U1, todosLosViajes: true, mio: false });
     expect(consultaCompras(p)).toContain("viaje=todos");
     expect(leerParametrosCompras(() => null).todosLosViajes).toBe(false);
     expect(consultaCompras(PARAMETROS_COMPRAS_VACIOS)).toBe("");

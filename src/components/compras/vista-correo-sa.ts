@@ -293,8 +293,8 @@ export function textoRespuestaHecha(numero: string, respuesta: RespuestaSa, apro
 
 // ─── Inicio (gestores) ───
 
-/** Enlace del aviso de Inicio: la lista en «Aprobación JPA», con todos los viajes. */
-export const HREF_SA_POR_CORREO = "/compras/registro?etapa=aprobacion_jpa&viaje=todos";
+/** Enlace del aviso de Inicio: la lista en «Aprobación JPA», con todos los viajes y en «Todas» (`mio=0`, UX 3 §3.2.2 punto 5). */
+export const HREF_SA_POR_CORREO = "/compras/registro?mio=0&etapa=aprobacion_jpa&viaje=todos";
 
 /** «3 compras esperan la respuesta de SA por correo (1 con el correo fallido, 1 sin enviar)»; `null` con 0. */
 export function textoSaPorCorreoInicio(r: Pick<ResumenAprobacionesApi, "sa_por_correo"> | null | undefined): string | null {

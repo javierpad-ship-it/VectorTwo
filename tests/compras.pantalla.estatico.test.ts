@@ -121,10 +121,11 @@ describe("08i · recorrido «hueco → compra»", () => {
     expect(registro.match(/\{mensajeVisible && <AlertaMensaje mensaje=\{mensajeVisible\}/g)).toHaveLength(2);
     expect(registro).not.toMatch(/<AlertaMensaje mensaje=\{mensaje\}/);
     expect(registro).toContain("if (siguiente.hueco === null) soltarVolver();");
-    for (const t of ["href({ compra: null, hueco: null })} onClick={soltarVolver}", "href({ importar: false, hueco: null })} onClick={soltarVolver}"]) expect(registro, t).toContain(t);
+    // UX 3 (§3.2.2 punto 7): cerrar el detalle suma el `mio` de `alcanceTrasCerrarDetalle`, sin dejar de limpiar el hueco.
+    for (const t of ["href({ compra: null, hueco: null, mio: mioAlCerrar })} onClick={soltarVolver}", "href({ importar: false, hueco: null })} onClick={soltarVolver}"]) expect(registro, t).toContain(t);
     // Toda transición que no es guardar lleva `hueco: null`; guardar lo conserva.
     for (const t of [
-      "href({ compra: null, hueco: null })",
+      "href({ compra: null, hueco: null, mio: mioAlCerrar })",
       "href({ importar: false, hueco: null })",
       "href({ compra: c.id, hueco: null })",
       "irA({ ...parametros, importar: true, compra: null, hueco: null }",

@@ -10,6 +10,12 @@ import type { FotosModuloApi, LimpiezaFotosApi, LineaConFotosApi, ProveedorFotos
 
 export const POR_PAGINA_FOTOS = 20;
 
+/**
+ * Enlace a la compra de una línea en el Registro. Lleva `viaje=todos` (la foto puede ser de una compra de otro viaje) y, desde UX 3 (§3.2.2
+ * punto 5), `mio=0`: la compra se ve aunque no tenga líneas en los género-mundo de quien mira, y al cerrarla la lista queda en «Todas».
+ */
+export const hrefCompraDeFoto = (compraId: string): string => `/compras/registro?mio=0&compra=${encodeURIComponent(compraId)}&viaje=todos`;
+
 export type ParametrosFotos = {
   proveedor: string | null;
   origen: OrigenCompra | null;

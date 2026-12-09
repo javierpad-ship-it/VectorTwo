@@ -7,7 +7,7 @@ import { ETIQUETA_ESTADO_COMPRA } from "@/lib/compras/tipos-api";
 import type { LineaConFotosApi } from "@/lib/fotos/tipos-api";
 import { FichaLinea } from "./ficha-linea";
 import { FotosLinea } from "./fotos-linea";
-import { ETIQUETA_TALLAS, textoCostoLinea, titularLinea } from "./vista-fotos";
+import { ETIQUETA_TALLAS, hrefCompraDeFoto, textoCostoLinea, titularLinea } from "./vista-fotos";
 
 /**
  * Una línea de compra en Compras → Fotos (08c, §4.3): compra y proveedor, el género · mundo · línea (o «Lote BETA al barrer»), marca, tallas,
@@ -33,7 +33,7 @@ export function TarjetaLineaFotos({
     <article className="space-y-3 rounded-xl border border-borde bg-superficie p-4 shadow-sm" aria-label={`Línea de ${compra.numero}: ${titularLinea(linea)}`}>
       <header className="space-y-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Link href={`/compras/registro?compra=${compra.id}&viaje=todos`} className="text-sm font-semibold text-marca-oscura underline-offset-2 hover:underline">
+          <Link href={hrefCompraDeFoto(compra.id)} className="text-sm font-semibold text-marca-oscura underline-offset-2 hover:underline">
             {compra.numero}
           </Link>
           <span className="text-sm text-tinta-suave">· {compra.proveedor.nombre}</span>
