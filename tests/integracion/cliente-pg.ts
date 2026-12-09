@@ -7,7 +7,7 @@ import { listaIn, parsearOr, type NodoOr } from "../postgrest-or";
  * la mesa (07j E2): `select` con columnas, `*`, alias `a:col->clave` y un recurso embebido conocido (`proyeccion_fila_anios(...)` de
  * `proyeccion_filas`, `decisiones_lamina(...)` de `proyeccion_lote_filas`), filtros `eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`in`/`is`/`not is`, un filtro
  * sobre el embebido (`eq("proyeccion_fila_anios.anio", …)`, que filtra los hijos y no la fila, como PostgREST), `order`, `range`, `limit`,
- * `maybeSingle`, `single`, `returns` y `abortSignal` (sin efecto), `select(…, { count: "exact", head: true })` (solo la cuenta) y `rpc` con argumentos con nombre. Las escrituras directas (`insert`, `update`…)
+ * `maybeSingle`, `single`, `returns` y `abortSignal` (sin efecto), `select(…, { count: "exact", head: true })` (solo la cuenta), `select(…, { count: "exact" })` (filas y cuenta) y `rpc` con argumentos con nombre. Las escrituras directas (`insert`, `update`…)
  * fallan a propósito: la mesa escribe solo por `aplicar_decision_mesa` (más el `insert` de su evento en `proyeccion_eventos`, 07k R8, siempre
  * admitido). Excepción explícita (`conexion.escrituras = true`, recheck de QA H1):
  * `crearProyeccion({ copiar_de })` de M7, que escribe la proyección copiada con `insert`/`upsert` (`onConflict`)/`update`/borrado filtrados y
@@ -99,6 +99,8 @@ class Consulta implements PromiseLike<Respuesta> {
   private modo: "lista" | "una" | "unaONula" = "lista";
   /** `select(…, { count: "exact", head: true })` (QA E2a H2): solo la cuenta, sin filas (`data: null`), como PostgREST. */
   private soloCuenta = false;
+  /** `select(…, { count: "exact" })` sin `head` (p. ej. `leerMarcaAgrupadores` de M8): filas y además la cuenta total de lo filtrado, sin rango. */
+  private conCuenta = false;
 
   constructor(private readonly tabla: string) {
     ident(tabla);
@@ -107,8 +109,9 @@ class Consulta implements PromiseLike<Respuesta> {
   select(sel = "*", o: { count?: "exact"; head?: boolean } = {}): this {
     this.seleccion = sel;
     if (o.count !== undefined || o.head !== undefined) {
-      if (o.count !== "exact" || o.head !== true || this.escritura) throw new Error("cliente-pg: solo se admite select(…, { count: \"exact\", head: true }) en una lectura");
-      this.soloCuenta = true;
+      if (o.count !== "exact" || this.escritura) throw new Error("cliente-pg: solo se admite select(…, { count: \"exact\" [, head: true] }) en una lectura");
+      if (o.head === true) this.soloCuenta = true;
+      else this.conCuenta = true;
     }
     if (this.escritura) this.devolver = true;
     return this;
@@ -298,7 +301,15 @@ class Consulta implements PromiseLike<Respuesta> {
     if (this.soloCuenta) return { data: null, error: null, count: Number(r.filas[0]?.r ?? 0) };
     const filas = (r.filas[0]?.r ?? []) as unknown[];
     if (this.escritura && !this.devolver) return { data: null, error: null };
-    if (this.modo === "lista") return { data: filas, error: null };
+    if (this.modo === "lista") {
+      if (!this.conCuenta) return { data: filas, error: null };
+      this.soloCuenta = true;
+      const c = this.sql();
+      this.soloCuenta = false;
+      const rc = await correr(c.sql, c.params);
+      if (rc.error) return { data: null, error: rc.error };
+      return { data: filas, error: null, count: Number(rc.filas[0]?.r ?? 0) };
+    }
     if (filas.length > 1) return { data: null, error: { code: "PGRST116", message: "más de una fila", details: null, hint: null } };
     if (this.modo === "una" && filas.length === 0) return { data: null, error: { code: "PGRST116", message: "ninguna fila", details: null, hint: null } };
     return { data: filas[0] ?? null, error: null };

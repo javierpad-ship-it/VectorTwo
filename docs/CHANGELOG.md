@@ -39,7 +39,7 @@ Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué 
 
 **Seguridad.** Apta: guards en las tres rutas, el comprador sin acceso, el cursor y el filtro sin inyección, la proyección en preparación rechazada en Comparar y ninguna escritura en las rutas de lectura.
 
-**Pruebas.** 10 963 en verde y 2 omitidas, en 497 archivos (nueve nuevos de la E2a: Historial, Comparar, Plan vivo y el crecimiento vacío), más dos de integración contra Postgres local (`tests/integracion/proyeccion-historial.int.test.ts` y `proyeccion-comparar.int.test.ts`). QA apta con arreglos, ya cerrados en `651a856`. Pruebas integrales: _pendiente (corren después de este cierre)_. El hito es la sección AK de `docs/pruebas/cowork-checklist.md`.
+**Pruebas.** 10 963 en verde y 2 omitidas, en 497 archivos (nueve nuevos de la E2a: Historial, Comparar, Plan vivo y el crecimiento vacío), más dos de integración contra Postgres local (`tests/integracion/proyeccion-historial.int.test.ts` y `proyeccion-comparar.int.test.ts`). QA apta con arreglos, ya cerrados en `651a856`. Pruebas integrales: primera corrida ROJO por el ayudante de integración, no por la app: el `cliente-pg` de pruebas rechazaba `select(…, { count: "exact" })` sin `head` (lo usa `leerMarcaAgrupadores` de M8) tras el cambio de H2. Se le enseñó a devolver filas y cuenta; integración 191/191 y el resto (estático, migraciones dos veces, humos, app sin sesión: 30 páginas a `/login` y 298 métodos de API con 401, cabeceras, coherencia del repo) en verde. Sin probar: producción y sesión con roles (hito AK). El hito es la sección AK de `docs/pruebas/cowork-checklist.md`.
 
 **Despliegue.** Sin migración ni variables nuevas: solo publicar.
 
