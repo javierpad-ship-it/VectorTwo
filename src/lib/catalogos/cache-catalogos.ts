@@ -76,8 +76,18 @@ export type CacheCatalogos = {
   invalidar(claves: readonly ClaveCatalogo[]): void;
   /** Quita la entrada de ese dueño y catálogo (ante un 401 o 403); una lectura de esa entrada que estaba en vuelo ya no se guarda. */
   borrar(dueno: Dueno, clave: ClaveCatalogo): void;
-  /** Olvida todo (salir, cambio de sesión, «Reintentar» de la pantalla de error) y descarta las respuestas en vuelo. */
+  /** Olvida todo (cambio de sesión, «Reintentar» de la pantalla de error, un 401/403) y descarta las respuestas en vuelo. */
   vaciar(): void;
+  /**
+   * Seguridad M1: como `vaciar` y además **cierra** la caché para el último dueño (salir): hasta que pida un dueño distinto o se llame a
+   * `abrir` (el próximo `SIGNED_IN`), un `obtener` de ese dueño lee y devuelve sin guardar. Así un `obtener` tardío con la sesión que se
+   * cerró no vuelve a llenarla.
+   */
+  cerrar(): void;
+  /** Vuelve a abrir la caché cerrada (lo llama la vigilancia de la sesión con `SIGNED_IN`). */
+  abrir(): void;
+  /** ¿Está cerrada para algún dueño? */
+  cerrada(): boolean;
   /** Avisa de cada cambio de lo guardado (forma de `useSyncExternalStore`). */
   suscribir(aviso: () => void): () => void;
   /** El último dueño que pidió, o `null` (estado inicial o tras `vaciar`). Lo usa la vigilancia de la sesión. */
@@ -136,6 +146,10 @@ export function crearCacheCatalogos({ leer, ahora, enNavegador }: DependenciasCa
   /** Sube con `vaciar` y con cada cambio de dueño: ninguna respuesta en vuelo de antes se guarda. */
   let generacion = 0;
   let ultimoDueno: Dueno | null = null;
+  /** El último dueño que pidió algo, aunque después se haya vaciado (para saber a quién cierra `cerrar`). */
+  let duenoAnterior: Dueno | null = null;
+  /** M1: la caché está cerrada para este dueño (salió): sus `obtener` no guardan. `undefined` = abierta. */
+  let cerradaPara: Dueno | null | undefined = undefined;
   const avisos = new Set<() => void>();
   const avisar = () => {
     for (const a of [...avisos]) a();
@@ -174,13 +188,27 @@ export function crearCacheCatalogos({ leer, ahora, enNavegador }: DependenciasCa
     obtener<K extends ClaveCatalogo>(dueno: Dueno, clave: K, opciones?: OpcionesObtener): Promise<DatosCatalogo[K]> {
       if (!enNavegador) return leerCatalogo(clave);
 
+      // M1: cerrada tras salir. El dueño que salió lee sin guardar; otro dueño la abre (y sigue como siempre).
+      if (cerradaPara !== undefined) {
+        if (cerradaPara === null || mismoDueno(cerradaPara, dueno)) return leerCatalogo(clave);
+        cerradaPara = undefined;
+      }
+
       if (ultimoDueno !== null && !mismoDueno(ultimoDueno, dueno)) {
         if (olvidarTodo()) avisar();
       }
       ultimoDueno = { perfilId: dueno.perfilId, rol: dueno.rol };
+      duenoAnterior = ultimoDueno;
 
       const k = claveInterna(dueno, clave);
       const forzar = opciones?.forzar === true;
+      // La lectura en vuelo de la versión vigente se reutiliza también con `forzar` (QA H2): empezó después de la última invalidación y
+      // del último `forzar`, así que ya trae lo más nuevo que se puede pedir. Una empezada antes de una invalidación tiene una versión
+      // menor y nunca se reutiliza (B3).
+      const vuelo = enVuelo.get(k);
+      if (vuelo && vuelo.version === versionDe(clave) && vuelo.generacion === generacion && vuelo.corte === (cortes.get(k) ?? 0)) {
+        return vuelo.promesa as Promise<DatosCatalogo[K]>;
+      }
       if (forzar) versiones.set(clave, versionDe(clave) + 1);
       const version = versionDe(clave);
 
@@ -188,10 +216,6 @@ export function crearCacheCatalogos({ leer, ahora, enNavegador }: DependenciasCa
         const guardada = entradas.get(k)?.entrada;
         if (guardada && guardada.version >= version && estaFresca(guardada, ahora())) {
           return Promise.resolve(guardada.datos as DatosCatalogo[K]);
-        }
-        const vuelo = enVuelo.get(k);
-        if (vuelo && vuelo.version === version && vuelo.generacion === generacion && vuelo.corte === (cortes.get(k) ?? 0)) {
-          return vuelo.promesa as Promise<DatosCatalogo[K]>;
         }
       }
 
@@ -243,6 +267,20 @@ export function crearCacheCatalogos({ leer, ahora, enNavegador }: DependenciasCa
     vaciar() {
       ultimoDueno = null;
       if (olvidarTodo()) avisar();
+    },
+
+    cerrar() {
+      cerradaPara = duenoAnterior;
+      ultimoDueno = null;
+      if (olvidarTodo()) avisar();
+    },
+
+    abrir() {
+      cerradaPara = undefined;
+    },
+
+    cerrada() {
+      return cerradaPara !== undefined;
     },
 
     suscribir(aviso) {

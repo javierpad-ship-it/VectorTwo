@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { api, notificarEscritura, suscribirEscrituras } from "@/lib/api-client";
+import { api, notificarEscritura, suscribirEscrituras, suscribirRechazos } from "@/lib/api-client";
 import { CATALOGOS, EDAD_MAXIMA_MS, FRESCURA_MS, type Entrada } from "@/lib/catalogos/cache-catalogos";
 import { decidirMontaje, derivarEstadoCatalogo, faltaEntrada, type EntradaEstado } from "@/lib/catalogos/estado-catalogo";
 import { useCatalogo } from "@/lib/catalogos/use-catalogo";
@@ -100,6 +100,28 @@ describe("R-10 · `api-client.ts` avisa de las escrituras correctas", () => {
     error.mockRestore();
   });
 
+  it("seguridad M2: un 401 o 403 de cualquier ruta y método avisa a los suscriptores de rechazos; otros errores y los `ok`, no", async () => {
+    const rechazos: [number, string, string][] = [];
+    const soltar = suscribirRechazos((st, m, u) => rechazos.push([st, m, u]));
+    responder(403, { error: "No tienes permiso" });
+    await expect(api.get("/api/compras/aprobadores")).rejects.toThrow();
+    responder(401, { error: "Sin sesión" });
+    await expect(api.post("/api/mesa/corridas", {})).rejects.toThrow();
+    responder(404, { error: "No existe" });
+    await expect(api.get("/api/compras/x")).rejects.toThrow();
+    responder(500, {});
+    await expect(api.get("/api/arbol")).rejects.toThrow();
+    responder(200, { data: [] });
+    await api.get("/api/arbol");
+    soltar();
+    responder(403, {});
+    await expect(api.get("/api/arbol")).rejects.toThrow();
+    expect(rechazos).toEqual([
+      [403, "GET", "/api/compras/aprobadores"],
+      [401, "POST", "/api/mesa/corridas"],
+    ]);
+  });
+
   it("`notificarEscritura` ignora `GET` y normaliza el método", () => {
     const { llamadas, soltar } = escuchar();
     notificarEscritura("get", "/api/marcas");
@@ -164,10 +186,10 @@ describe("R-10 · los dos clientes con `fetch` propio también avisan", () => {
 });
 
 describe("R-10 · vaciado e importaciones del módulo de catálogos", () => {
-  it("`BotonSalir` llama a `vaciarCatalogos()` antes de `signOut()`", () => {
+  it("`BotonSalir` llama a `cerrarCatalogos()` (vacía y cierra, seguridad M1) antes de `signOut()`", () => {
     const t = sinComentarios(fuente("src/components/layout/boton-salir.tsx"));
-    expect(t).toMatch(/import \{ vaciarCatalogos \} from "@\/lib\/catalogos\/instancia";/);
-    const vaciar = t.indexOf("vaciarCatalogos();");
+    expect(t).toMatch(/import \{ cerrarCatalogos \} from "@\/lib\/catalogos\/instancia";/);
+    const vaciar = t.indexOf("cerrarCatalogos();");
     const salir = t.indexOf(".auth.signOut()");
     expect(vaciar).toBeGreaterThan(-1);
     expect(salir).toBeGreaterThan(vaciar);
@@ -175,7 +197,11 @@ describe("R-10 · vaciado e importaciones del módulo de catálogos", () => {
 
   it("`instancia.ts` une caché y `api-client` (una sola dirección), se suscribe a las escrituras y exporta `vaciarCatalogos`", () => {
     const t = sinComentarios(fuente("src/lib/catalogos/instancia.ts"));
-    expect(t).toMatch(/import \{ api, suscribirEscrituras \} from "@\/lib\/api-client";/);
+    expect(t).toMatch(/import \{ api, suscribirEscrituras, suscribirRechazos \} from "@\/lib\/api-client";/);
+    // Seguridad M2: cada 401/403 de `api-client` vacía la caché entera; la instancia de la app se suscribe.
+    expect(t).toMatch(/deps\.suscribirRechazos\(\(\) => cache\.vaciar\(\)\)/);
+    expect(t).toMatch(/^\s*suscribirRechazos,$/m);
+    expect(t).toMatch(/export function cerrarCatalogos\(\): void/);
     expect(t).toMatch(/deps\.suscribirEscrituras\(\(metodo, url\) => cache\.invalidar\(catalogosInvalidadosPor\(metodo, url\)\)\)/);
     expect(t).toMatch(/enNavegador: typeof window !== "undefined"/);
     expect(t).toMatch(/export function vaciarCatalogos\(\): void/);
@@ -303,6 +329,9 @@ describe("R-10 · proveedor, revalidación y `alDia`", () => {
     expect(t).toContain("decidirMontaje(llave, entrada, reloj())");
     expect(t).toMatch(/e instanceof ErrorApi && \(e\.status === 401 \|\| e\.status === 403\)/);
     expect(t).toContain("cacheCatalogos.borrar(dueno, clave)");
+    expect(t).toContain("visible: explicita || sinPermiso, sinPermiso });");
+    expect(t).toContain("const rechazada = fallo !== null && fallo.llave === llave && fallo.sinPermiso === true;");
+    expect(t).toContain("const falta = faltaEntrada(dueno !== null, clave !== null, entrada, rechazada);");
     expect(t).toContain("void pedir(revalidarAlMontar || vieja, false);");
     expect(t).toMatch(/if \(!falta \|\| cacheCatalogos\.dueno\(\) === null\) return;\s*void pedir\(false, false\);/);
   });
@@ -416,6 +445,9 @@ describe("R-10 · `derivarEstadoCatalogo`", () => {
     expect(faltaEntrada(true, true, { vencida: false })).toBe(false);
     expect(faltaEntrada(false, true, undefined)).toBe(false);
     expect(faltaEntrada(true, false, undefined)).toBe(false);
+    // QA H3: tras un 401/403 de esa llave no se vuelve a pedir.
+    expect(faltaEntrada(true, true, undefined, true)).toBe(false);
+    expect(faltaEntrada(true, true, { vencida: true }, true)).toBe(false);
   });
 });
 

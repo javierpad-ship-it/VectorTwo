@@ -22,7 +22,14 @@ export function decidirMontaje<K extends ClaveCatalogo>(llave: string | null, en
   return { llave, inicial: entrada, inicialFresca: estaFresca(entrada, ahora), ignorar: pasoEdadMaxima(entrada, ahora) ? entrada : null };
 }
 
-export type FalloCatalogo = { llave: string; mensaje: string; codigo: string | null; visible: boolean };
+export type FalloCatalogo = {
+  llave: string;
+  mensaje: string;
+  codigo: string | null;
+  visible: boolean;
+  /** La lectura terminó en 401 o 403: el efecto `falta` no vuelve a pedir esa llave (QA H3). */
+  sinPermiso?: boolean;
+};
 
 export type EntradaEstado<K extends ClaveCatalogo> = {
   llave: string | null;
@@ -75,6 +82,13 @@ export function derivarEstadoCatalogo<K extends ClaveCatalogo>(e: EntradaEstado<
   };
 }
 
-/** ¿Hay que volver a pedir con la pantalla montada? (la entrada desapareció o quedó vencida; solo dentro del proveedor). */
-export const faltaEntrada = (conDueno: boolean, conClave: boolean, entrada: Pick<Entrada, "vencida"> | undefined): boolean =>
-  conDueno && conClave && (entrada === undefined || entrada.vencida);
+/**
+ * ¿Hay que volver a pedir con la pantalla montada? (la entrada desapareció o quedó vencida; solo dentro del proveedor). QA H3: no si la
+ * última lectura de esa llave terminó en 401 o 403 (volvería a dar lo mismo: serían dos peticiones por cada rechazo).
+ */
+export const faltaEntrada = (
+  conDueno: boolean,
+  conClave: boolean,
+  entrada: Pick<Entrada, "vencida"> | undefined,
+  rechazada = false,
+): boolean => conDueno && conClave && !rechazada && (entrada === undefined || entrada.vencida);

@@ -299,6 +299,46 @@ describe("R-9 · frescura y lecturas", () => {
     expect(leer).toHaveBeenCalledTimes(2);
   });
 
+  it("seguridad M1: tras `cerrar` (salir), un `obtener` tardío del mismo dueño lee pero no repuebla; otro dueño la abre", async () => {
+    const { leer } = lectorInmediato();
+    const c = crearCacheCatalogos({ leer, ahora: reloj().ahora, enNavegador: true });
+    await c.obtener(A, "marcas");
+    const aviso = vi.fn();
+    c.suscribir(aviso);
+    c.cerrar();
+    expect(aviso).toHaveBeenCalledTimes(1);
+    expect(c.cerrada()).toBe(true);
+    expect(c.dueno()).toBeNull();
+    // A (también con otro rol no: es otro dueño, ver abajo) lee y recibe sus datos, pero no se guarda nada.
+    await expect(c.obtener(A, "marcas")).resolves.toEqual([{ id: "m2", anidado: { x: 2 } }]);
+    await c.obtener(A, "arbol", { forzar: true });
+    expect(c.instantanea(A, "marcas")).toBeUndefined();
+    expect(c.instantanea(A, "arbol")).toBeUndefined();
+    expect(c.dueno()).toBeNull();
+    expect(aviso).toHaveBeenCalledTimes(1);
+    // Un dueño distinto del último la abre.
+    await c.obtener(B, "marcas");
+    expect(c.cerrada()).toBe(false);
+    expect(c.instantanea(B, "marcas")).toBeDefined();
+  });
+
+  it("seguridad M1: una lectura en vuelo antes de `cerrar` no se guarda; `abrir` vuelve a guardar para el mismo dueño; `vaciar` no cierra", async () => {
+    const { leer, pendientes } = lectorManual();
+    const c = crearCacheCatalogos({ leer, ahora: reloj().ahora, enNavegador: true });
+    const p = c.obtener(A, "marcas");
+    c.cerrar();
+    pendientes[0].resolver(listaDe("tarde"));
+    await p;
+    expect(c.instantanea(A, "marcas")).toBeUndefined();
+    c.abrir();
+    const q = c.obtener(A, "marcas");
+    pendientes[1].resolver(listaDe("de-nuevo"));
+    await q;
+    expect(c.instantanea(A, "marcas")?.datos).toEqual(listaDe("de-nuevo"));
+    c.vaciar();
+    expect(c.cerrada()).toBe(false);
+  });
+
   it("`recargar` (forzar) siempre va a la red y deja la respuesta nueva (regla 7)", async () => {
     const { leer } = lectorInmediato();
     const c = crearCacheCatalogos({ leer, ahora: reloj().ahora, enNavegador: true });
@@ -348,30 +388,61 @@ describe("R-9 · B3: versión por clave (regla 4)", () => {
     expect(c.instantanea(A, "marcas")).toMatchObject({ vencida: false, datos: listaDe("nueva") });
   });
 
-  it("`forzar` mientras otra viaja → dos llamadas y queda la del `forzar` (la vieja llega después)", async () => {
+  it("QA H2: `forzar` mientras viaja una lectura de la versión vigente (sin invalidar después) la reutiliza: una sola llamada", async () => {
     const { leer, pendientes } = lectorManual();
     const c = crearCacheCatalogos({ leer, ahora: reloj().ahora, enNavegador: true });
     const normal = c.obtener(A, "marcas");
     const forzada = c.obtener(A, "marcas", { forzar: true });
-    expect(leer).toHaveBeenCalledTimes(2);
-    pendientes[1].resolver(listaDe("forzada"));
+    expect(leer).toHaveBeenCalledTimes(1);
+    expect(forzada).toBe(normal);
+    pendientes[0].resolver(listaDe("una"));
     await forzada;
-    pendientes[0].resolver(listaDe("normal"));
-    await expect(normal).resolves.toEqual(listaDe("normal"));
-    expect(c.instantanea(A, "marcas")).toMatchObject({ vencida: false, datos: listaDe("forzada") });
+    // Se guarda fresca: la versión no subió (nadie la dejó vieja).
+    expect(c.instantanea(A, "marcas")).toMatchObject({ vencida: false, datos: listaDe("una") });
   });
 
-  it("`forzar` mientras otra viaja → queda la del `forzar` también si la vieja llega antes (guardada vencida un momento)", async () => {
-    const { leer, pendientes } = lectorManual();
-    const c = crearCacheCatalogos({ leer, ahora: reloj().ahora, enNavegador: true });
-    const normal = c.obtener(A, "marcas");
-    const forzada = c.obtener(A, "marcas", { forzar: true });
-    pendientes[0].resolver(listaDe("normal"));
-    await normal;
-    expect(c.instantanea(A, "marcas")).toMatchObject({ vencida: true, datos: listaDe("normal") });
-    pendientes[1].resolver(listaDe("forzada"));
-    await forzada;
-    expect(c.instantanea(A, "marcas")).toMatchObject({ vencida: false, datos: listaDe("forzada") });
+  it("B3 con `forzar`: una lectura empezada antes de una invalidación nunca se reutiliza (dos llamadas; queda la del `forzar`, llegue antes o después la vieja)", async () => {
+    for (const viejaPrimero of [false, true]) {
+      const { leer, pendientes } = lectorManual();
+      const c = crearCacheCatalogos({ leer, ahora: reloj().ahora, enNavegador: true });
+      const normal = c.obtener(A, "marcas");
+      c.invalidar(["marcas"]);
+      const forzada = c.obtener(A, "marcas", { forzar: true });
+      expect(leer).toHaveBeenCalledTimes(2);
+      expect(forzada).not.toBe(normal);
+      if (viejaPrimero) {
+        pendientes[0].resolver(listaDe("normal"));
+        await normal;
+        expect(c.instantanea(A, "marcas")).toMatchObject({ vencida: true, datos: listaDe("normal") });
+        pendientes[1].resolver(listaDe("forzada"));
+        await forzada;
+      } else {
+        pendientes[1].resolver(listaDe("forzada"));
+        await forzada;
+        pendientes[0].resolver(listaDe("normal"));
+        await expect(normal).resolves.toEqual(listaDe("normal"));
+      }
+      expect(c.instantanea(A, "marcas")).toMatchObject({ vencida: false, datos: listaDe("forzada") });
+    }
+  });
+
+  it("QA H2 (el caso del arnés): tras una escritura, la relectura de fondo y el `recargar()` de la pantalla comparten una sola lectura, en cualquier orden", async () => {
+    for (const recargarPrimero of [false, true]) {
+      const { leer, pendientes } = lectorManual();
+      const c = crearCacheCatalogos({ leer, ahora: reloj().ahora, enNavegador: true });
+      const p0 = c.obtener(A, "arbol_inactivos");
+      pendientes[0].resolver({ generos: [], resumen: { v: 0 } });
+      await p0;
+      c.invalidar(["arbol", "arbol_inactivos"]);
+      const [a, b] = recargarPrimero
+        ? [c.obtener(A, "arbol_inactivos", { forzar: true }), c.obtener(A, "arbol_inactivos")]
+        : [c.obtener(A, "arbol_inactivos"), c.obtener(A, "arbol_inactivos", { forzar: true })];
+      expect(leer).toHaveBeenCalledTimes(2);
+      expect(a).toBe(b);
+      pendientes[1].resolver({ generos: [], resumen: { v: 1 } });
+      await a;
+      expect(c.instantanea(A, "arbol_inactivos")).toMatchObject({ vencida: false, datos: { resumen: { v: 1 } } });
+    }
   });
 
   it("un `obtener` normal durante un `forzar` reutiliza la lectura del `forzar` (es la de la versión vigente)", async () => {
@@ -385,12 +456,24 @@ describe("R-9 · B3: versión por clave (regla 4)", () => {
     await normal;
   });
 
-  it("dos `forzar` seguidos nunca comparten lectura", () => {
+  it("dos `forzar` seguidos comparten la lectura (QA H2); con una invalidación en medio, no (B3)", () => {
     const { leer } = lectorManual();
     const c = crearCacheCatalogos({ leer, ahora: reloj().ahora, enNavegador: true });
     void c.obtener(A, "marcas", { forzar: true });
     void c.obtener(A, "marcas", { forzar: true });
+    expect(leer).toHaveBeenCalledTimes(1);
+    c.invalidar(["marcas"]);
+    void c.obtener(A, "marcas", { forzar: true });
     expect(leer).toHaveBeenCalledTimes(2);
+  });
+
+  it("`forzar` sin lectura en vuelo siempre va a la red aunque lo guardado esté fresco (regla 7)", async () => {
+    const { leer } = lectorInmediato();
+    const c = crearCacheCatalogos({ leer, ahora: reloj().ahora, enNavegador: true });
+    await c.obtener(A, "marcas");
+    await c.obtener(A, "marcas", { forzar: true });
+    await c.obtener(A, "marcas", { forzar: true });
+    expect(leer).toHaveBeenCalledTimes(3);
   });
 
   it("`invalidar` marca vencidas solo esas claves (objeto nuevo, avisa una vez) y no borra datos", async () => {
@@ -451,6 +534,7 @@ describe("R-9 · nunca en el servidor (regla 2)", () => {
       ahora: () => 0,
       enNavegador: typeof window !== "undefined",
       suscribirEscrituras: () => () => {},
+      suscribirRechazos: () => () => {},
       auth,
     });
     await app.cache.obtener(A, "marcas");
@@ -643,11 +727,29 @@ describe("Sesión: vaciar al salir o al entrar con otra cuenta", () => {
     soltar();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
+
+  it("`vigilarSesion` con `cerrar` y `abrir` (M1): `SIGNED_OUT` cierra en vez de vaciar; `SIGNED_IN` abre, tras vaciar si es otra cuenta", () => {
+    let oyente: ((evento: string, sesion: { user: { id: string } } | null) => void) | null = null;
+    const auth: AuthSesion = {
+      onAuthStateChange(o) {
+        oyente = o;
+        return { data: { subscription: { unsubscribe: () => {} } } };
+      },
+    };
+    const orden: string[] = [];
+    vigilarSesion(auth, () => "p-a", () => orden.push("vaciar"), { cerrar: () => orden.push("cerrar"), abrir: () => orden.push("abrir") });
+    oyente!("SIGNED_OUT", null);
+    oyente!("SIGNED_IN", { user: { id: "p-b" } });
+    oyente!("SIGNED_IN", { user: { id: "p-a" } });
+    oyente!("TOKEN_REFRESHED", { user: { id: "p-a" } });
+    expect(orden).toEqual(["cerrar", "vaciar", "abrir", "abrir"]);
+  });
 });
 
 describe("Instancia de la app: escrituras y sesión", () => {
   function montar(enNavegador = true) {
     const oyentes = new Set<(m: string, u: string) => void>();
+    const oyentesRechazo = new Set<(status: number, m: string, u: string) => void>();
     let oyenteSesion: ((evento: string, sesion: { user: { id: string } } | null) => void) | null = null;
     const auth = vi.fn<() => AuthSesion>(() => ({
       onAuthStateChange(o) {
@@ -664,12 +766,19 @@ describe("Instancia de la app: escrituras y sesión", () => {
         oyentes.add(o);
         return () => oyentes.delete(o);
       },
+      suscribirRechazos: (o) => {
+        oyentesRechazo.add(o);
+        return () => oyentesRechazo.delete(o);
+      },
       auth,
     });
     const escribir = (m: string, u: string) => {
       for (const o of oyentes) o(m, u);
     };
-    return { app, escribir, auth, leer, oyentes, sesion: () => oyenteSesion };
+    const rechazar = (status: number, m: string, u: string) => {
+      for (const o of oyentesRechazo) o(status, m, u);
+    };
+    return { app, escribir, rechazar, auth, leer, oyentes, oyentesRechazo, sesion: () => oyenteSesion };
   }
 
   it("una escritura correcta deja vencidos los catálogos que toca, y solo esos", async () => {
@@ -703,13 +812,43 @@ describe("Instancia de la app: escrituras y sesión", () => {
   });
 
   it("`vaciar` y `detener`", async () => {
-    const { app, oyentes, sesion } = montar();
+    const { app, oyentes, oyentesRechazo, sesion } = montar();
     await app.cache.obtener(A, "marcas");
     app.vaciar();
     expect(app.cache.instantanea(A, "marcas")).toBeUndefined();
     app.detener();
     expect(oyentes.size).toBe(0);
+    expect(oyentesRechazo.size).toBe(0);
     expect(sesion()).toBeNull();
+  });
+
+  it("seguridad M2: un 401 o un 403 de cualquier ruta vacía la caché entera", async () => {
+    for (const status of [401, 403]) {
+      const { app, rechazar } = montar();
+      await app.cache.obtener(A, "marcas");
+      await app.cache.obtener(A, "arbol");
+      rechazar(status, "GET", "/api/compras/aprobadores");
+      expect(app.cache.instantanea(A, "marcas")).toBeUndefined();
+      expect(app.cache.instantanea(A, "arbol")).toBeUndefined();
+      expect(app.cache.dueno()).toBeNull();
+    }
+  });
+
+  it("seguridad M1: `cerrar` (salir) engancha la vigilancia; el dueño que salió ya no guarda; `SIGNED_IN` la abre", async () => {
+    const { app, auth, sesion } = montar();
+    app.cerrar();
+    expect(auth).toHaveBeenCalledTimes(1);
+    await app.cache.obtener(A, "marcas");
+    // Sin dueño anterior, cerrada para todos hasta el próximo `SIGNED_IN`.
+    expect(app.cache.instantanea(A, "marcas")).toBeUndefined();
+    sesion()!("SIGNED_IN", { user: { id: A.perfilId } });
+    expect(app.cache.cerrada()).toBe(false);
+    await app.cache.obtener(A, "marcas");
+    expect(app.cache.instantanea(A, "marcas")).toBeDefined();
+    sesion()!("SIGNED_OUT", null);
+    expect(app.cache.cerrada()).toBe(true);
+    await app.cache.obtener(A, "marcas");
+    expect(app.cache.instantanea(A, "marcas")).toBeUndefined();
   });
 
   it("una respuesta del usuario anterior que llega tras salir no se guarda", async () => {
@@ -720,6 +859,7 @@ describe("Instancia de la app: escrituras y sesión", () => {
       ahora: () => 1000,
       enNavegador: true,
       suscribirEscrituras: () => () => {},
+      suscribirRechazos: () => () => {},
       auth: () => ({
         onAuthStateChange(o) {
           oyenteSesion = o;

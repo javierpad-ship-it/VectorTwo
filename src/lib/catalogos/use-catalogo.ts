@@ -130,7 +130,7 @@ export function useCatalogo<K extends ClaveCatalogo>(clave: K | null, opciones?:
           if (sinPermiso && dueno !== null) cacheCatalogos.borrar(dueno, clave);
           if (numero !== secuencia.current) return;
           if (sinPermiso) setResuelto(null);
-          setFallo({ llave, mensaje: mensajeError(e), codigo: codigoDeError(e), visible: explicita || sinPermiso });
+          setFallo({ llave, mensaje: mensajeError(e), codigo: codigoDeError(e), visible: explicita || sinPermiso, sinPermiso });
         })
         .finally(() => {
           fin();
@@ -149,7 +149,8 @@ export function useCatalogo<K extends ClaveCatalogo>(clave: K | null, opciones?:
   // Con la pantalla montada: si la entrada desaparece (borrar) o queda vencida (una escritura), se vuelve a pedir. Tras `vaciar` (salir,
   // otra cuenta, «Reintentar») la caché queda sin dueño y no se relee desde aquí: la pantalla se va a `/login`, cambia el dueño (y con él
   // la llave, que vuelve a pedir al montar) o se vuelve a montar; releer con la sesión que se cierra solo volvería a llenar la caché.
-  const falta = faltaEntrada(dueno !== null, clave !== null, entrada);
+  const rechazada = fallo !== null && fallo.llave === llave && fallo.sinPermiso === true;
+  const falta = faltaEntrada(dueno !== null, clave !== null, entrada, rechazada);
   useEffect(() => {
     if (!falta || cacheCatalogos.dueno() === null) return;
     void pedir(false, false);

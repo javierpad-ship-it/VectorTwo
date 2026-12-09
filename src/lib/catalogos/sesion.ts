@@ -23,10 +23,22 @@ export function debeVaciarPorSesion(evento: string, usuarioSesion: string | null
   return usuarioSesion !== perfilDueno;
 }
 
-/** Se suscribe a los cambios de sesión y vacía cuando corresponde. Devuelve la función para soltar la suscripción. */
-export function vigilarSesion(auth: AuthSesion, perfilDueno: () => string | null, vaciar: () => void): () => void {
+/**
+ * Se suscribe a los cambios de sesión y vacía cuando corresponde. Devuelve la función para soltar la suscripción.
+ *
+ * Seguridad M1: con `cerrar`, `SIGNED_OUT` cierra la caché (vacía y no deja guardar al dueño que salió) en vez de solo vaciarla; con
+ * `abrir`, `SIGNED_IN` la vuelve a abrir (después de vaciar si la sesión es de otro usuario).
+ */
+export function vigilarSesion(
+  auth: AuthSesion,
+  perfilDueno: () => string | null,
+  vaciar: () => void,
+  acciones: { cerrar?: () => void; abrir?: () => void } = {},
+): () => void {
   const { data } = auth.onAuthStateChange((evento, sesion) => {
-    if (debeVaciarPorSesion(evento, sesion?.user.id ?? null, perfilDueno())) vaciar();
+    if (evento === "SIGNED_OUT" && acciones.cerrar) acciones.cerrar();
+    else if (debeVaciarPorSesion(evento, sesion?.user.id ?? null, perfilDueno())) vaciar();
+    if (evento === "SIGNED_IN") acciones.abrir?.();
   });
   return () => data.subscription.unsubscribe();
 }

@@ -91,6 +91,32 @@ export function notificarEscritura(metodo: string, url: string): void {
   }
 }
 
+/** Recibe cada respuesta 401 o 403 de `llamar()`: el estado, el método en mayúsculas y la URL. */
+export type OyenteRechazo = (status: number, metodo: string, url: string) => void;
+
+const oyentesRechazo = new Set<OyenteRechazo>();
+
+/**
+ * Seguridad M2: se suscribe a las respuestas 401 (sin sesión) y 403 (sin permiso) de cualquier ruta (la caché de catálogos se vacía
+ * entera). Devuelve la función para soltar la suscripción. Como `suscribirEscrituras`, este módulo no importa nada de quien escucha.
+ */
+export function suscribirRechazos(oyente: OyenteRechazo): () => void {
+  oyentesRechazo.add(oyente);
+  return () => {
+    oyentesRechazo.delete(oyente);
+  };
+}
+
+function notificarRechazo(status: number, metodo: string, url: string): void {
+  for (const oyente of [...oyentesRechazo]) {
+    try {
+      oyente(status, metodo, url);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+}
+
 /** Un aborto pedido por quien llama (`AbortController`) no es un fallo de red: se deja pasar tal cual. */
 const esAborto = (e: unknown): boolean => typeof e === "object" && e !== null && "name" in e && ((e as { name?: unknown }).name === "AbortError" || (e as { name?: unknown }).name === "TimeoutError");
 
@@ -124,11 +150,12 @@ async function llamar<T>(url: string, init?: RequestInit, esJson = true): Promis
     if (esAborto(e)) throw e;
   }
 
+  const metodo = (init?.method ?? "GET").toUpperCase();
   if (!res.ok) {
+    if (res.status === 401 || res.status === 403) notificarRechazo(res.status, metodo, url);
     const mensaje = typeof cuerpo.error === "string" && cuerpo.error.trim() !== "" ? cuerpo.error : mensajePorEstado(res.status);
     throw new ErrorApi(mensaje, res.status, typeof cuerpo.codigo === "string" ? cuerpo.codigo : null, cuerpo);
   }
-  const metodo = (init?.method ?? "GET").toUpperCase();
   if (metodo !== "GET") notificarEscritura(metodo, url);
   return cuerpo.data as T;
 }
