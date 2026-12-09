@@ -33,9 +33,9 @@ Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué 
 
 **Seguridad.** APTO con tres menores: los dos de arriba, corregidos, y el límite de frecuencia de la simulación (H2), que queda anotado como pendiente.
 
-**QA.** La primera revisión dio NO APTO; se corrigió todo (los arreglos de arriba) y la segunda revisión está en curso. Resultado de la segunda revisión: _(pendiente)_.
+**QA.** La primera revisión dio NO APTO; se corrigió todo (los arreglos de arriba) y la segunda revisión está en curso. Segunda revisión: APTO CON ARREGLOS, con los 8 hallazgos y los dos pedidos de seguridad cerrados; sus tres menores (foco tras un error al confirmar, frase doble al volver a simular sola, prueba de ruta de los topes) se cerraron en `d177c28`.
 
-**Pruebas.** 11 064 en verde y 2 omitidas, en 501 archivos (cuatro nuevos de la E2b: `proyeccion.deshacer`, `proyeccion.deshacer-rutas`, `proyeccion.deshacer-pantalla` y `proyeccion.tienda-plan`, esta con la prueba de que `decidirTienda` no cambió al extraer su parte pura), más dos de integración contra Postgres local (`tests/integracion/deshacer.int.test.ts`, con dos conexiones, y `deshacer-servicio.int.test.ts`). Pruebas integrales: _(pendiente)_. El hito es la sección AM de `docs/pruebas/cowork-checklist.md`.
+**Pruebas.** 11 068 en verde y 2 omitidas, en 501 archivos (cuatro nuevos de la E2b: `proyeccion.deshacer`, `proyeccion.deshacer-rutas`, `proyeccion.deshacer-pantalla` y `proyeccion.tienda-plan`, esta con la prueba de que `decidirTienda` no cambió al extraer su parte pura), más dos de integración contra Postgres local (`tests/integracion/deshacer.int.test.ts`, con dos conexiones, y `deshacer-servicio.int.test.ts`). Pruebas integrales: _(pendiente)_. El hito es la sección AM de `docs/pruebas/cowork-checklist.md`.
 
 **Despliegue.** Primero la `0057` en Vector2 (con `apply_migration`, una transacción; comprobar que el md5 de la función coincide con el de arriba y que solo `service_role` la ejecuta) y después el código. Sin variables nuevas.
 
