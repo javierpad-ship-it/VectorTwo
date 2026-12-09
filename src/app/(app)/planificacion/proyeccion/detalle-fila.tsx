@@ -6,10 +6,14 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { DataTable, type Columna } from "@/components/ui/data-table";
 import { MiniCurva } from "@/components/curvas/mini-curva";
 import { formatearDecimal, formatearNumero, plural } from "@/lib/formato";
 import type { IaFilaApi } from "@/lib/ia/tipos-api";
 import type { FilaDetalleApi, ProyeccionApi } from "@/lib/proyeccion/tipos-api";
+import type { CambioApi, FilaEnFotoApi, HistorialFilaApi } from "@/lib/proyeccion/tipos-viva";
+import { ETIQUETA_TIPO_FOTO } from "@/lib/proyeccion/viva-reglas";
+import { etiquetaTipoEvento, fechaLima, momentoCorto } from "@/lib/proyeccion/viva-vista";
 import { rutaAprobacion } from "./aprobacion-vista";
 import { BloqueDecision } from "./bloque-decision";
 import { filaConNino } from "./crecimientos-vista";
@@ -22,7 +26,10 @@ import { MesesDeRegistro } from "./tabla-filas";
 import { aceptarIaFila } from "./use-ia-filas";
 import { rutaProyeccion, useAccion, useLectura } from "./use-proyeccion";
 import {
+  celdaEnFoto,
   ETIQUETA_CLASE,
+  textoEstadoCambio,
+  urlHistorialFila,
   nombreMes,
   seriesMensualesDeFila,
   tablaAnioMes,
@@ -67,6 +74,9 @@ export function DetalleFila({
   const y = proyeccion.anio_en_curso;
   const ruta = `${rutaProyeccion(proyeccion.id)}/filas/${filaId}`;
   const fila = useLectura<FilaDetalleApi>(ruta);
+  // 07k E2a (§12.5.4): el historial de la fila (cambios de sus registros, del total de su tienda y cómo estaba en las fotos). Solo lectura.
+  const historial = useLectura<HistorialFilaApi>(urlHistorialFila(proyeccion.id, filaId));
+  const [hoy] = useState(() => fechaLima(new Date()));
   const accion = useAccion();
   const [verStock, setVerStock] = useState(false);
   const [avisoIa, setAvisoIa] = useState<string | null>(null);
@@ -78,7 +88,7 @@ export function DetalleFila({
   async function decidir(anio: number, cuerpo: DecisionFila): Promise<boolean> {
     const r = await accion.ejecutar(() => api.put(`${ruta}/anios/${anio}`, cuerpo));
     if (!r.ok) return false;
-    await Promise.all([fila.recargar(), onCambio()]);
+    await Promise.all([fila.recargar(), historial.recargar(), onCambio()]);
     // `libre_en_bloque` (07g §3.5): una fila de IA aprobada en bloque que se cambia a mano también deja a las demás libres absorber la diferencia.
     const estadoIa: string | undefined = ia?.estado_meta;
     if (anio === y + 1 && (estadoIa === "libre" || estadoIa === "libre_en_bloque")) onFilaIaFijada?.();
@@ -96,7 +106,7 @@ export function DetalleFila({
       }
       return false;
     }
-    await Promise.all([fila.recargar(), onCambio()]);
+    await Promise.all([fila.recargar(), historial.recargar(), onCambio()]);
     onFilaIaFijada?.();
     return true;
   }
@@ -104,7 +114,7 @@ export function DetalleFila({
   async function aplicarCurva(registroId: string): Promise<boolean> {
     const r = await accion.ejecutar(() => api.post(`${rutaProyeccion(proyeccion.id)}/aplicar-curva`, { fila_anio_ids: [registroId] }));
     if (!r.ok) return false;
-    await Promise.all([fila.recargar(), onCambio()]);
+    await Promise.all([fila.recargar(), historial.recargar(), onCambio()]);
     return true;
   }
 
@@ -275,9 +285,103 @@ export function DetalleFila({
                 <MesesDeRegistro registro={d.anios.find((a) => a.anio === y + 1)} titulo={`${y + 1} · proyectado con la curva vigente`} />
               </div>
             </div>
+
+            <section aria-labelledby={`historial-fila-${filaId}`} className="space-y-3">
+              <h3 id={`historial-fila-${filaId}`} className="text-sm font-semibold">
+                Historial
+              </h3>
+              {historial.error && (
+                <Alert tono="alerta">
+                  <span className="block">No se pudo leer el historial de la fila: {historial.error}</span>
+                  <Button variante="secundario" tamano="sm" className="mt-2" onClick={() => void historial.recargar()}>
+                    Reintentar
+                  </Button>
+                </Alert>
+              )}
+              {historial.cargando && !historial.datos && !historial.error && <Cargando texto="Leyendo el historial de la fila…" />}
+              {historial.datos && <HistorialFilaVista historial={historial.datos} anioEnCurso={y} hoy={hoy} />}
+            </section>
           </>
         )}
       </div>
     </Card>
+  );
+}
+
+/**
+ * La sección «Historial» del detalle de la fila (07k E2a, §12.5.4; presentacional, la prueba R32 la pinta): los cambios de sus registros (y, en una fila
+ * de tienda, los del total de su tienda, aparte), cada uno con cuándo, quién, tipo, antes → después (vigente y cómo) y nota; y «En las fotos», la tabla
+ * foto × año con el vigente y cómo estaba («no estaba» si la foto no tenía la fila). En E2a no hay «Deshacer» (llega en E2b, en el último cambio).
+ */
+export function HistorialFilaVista({ historial, anioEnCurso, hoy }: { historial: HistorialFilaApi; anioEnCurso: number; hoy: string }) {
+  const y = anioEnCurso;
+  const columnasCambio: Columna<CambioApi>[] = [
+    { clave: "cuando", titulo: "Cuándo", render: (c) => <span className="whitespace-nowrap">{momentoCorto(c.created_at, hoy)}</span> },
+    { clave: "quien", titulo: "Quién", render: (c) => c.evento?.usuario_nombre || c.despues.decidido_por_nombre || <span className="text-tinta-suave">—</span> },
+    { clave: "tipo", titulo: "Tipo", render: (c) => (c.evento ? etiquetaTipoEvento(c.evento.tipo) : <span className="text-tinta-suave">sin evento</span>) },
+    { clave: "anio", titulo: "Año", className: "text-right", render: (c) => <span className={NUM}>{c.anio}</span> },
+    {
+      clave: "cambio",
+      titulo: "Antes → después",
+      render: (c) => (
+        <span className="whitespace-nowrap">
+          <span className="text-tinta-suave">{textoEstadoCambio(c.antes)}</span> → <span className="font-medium">{textoEstadoCambio(c.despues)}</span>
+        </span>
+      ),
+    },
+    { clave: "nota", titulo: "Nota", render: (c) => (c.despues.nota ? <span className="block max-w-56 break-words text-xs">{c.despues.nota}</span> : <span className="text-tinta-suave">—</span>) },
+  ];
+  const columnasFoto: Columna<FilaEnFotoApi>[] = [
+    {
+      clave: "foto",
+      titulo: "Foto",
+      render: (f) => (
+        <span className="block">
+          <span className="font-medium">{f.nombre}</span>
+          <span className="block text-xs text-tinta-suave">
+            {ETIQUETA_TIPO_FOTO[f.tipo]} · {momentoCorto(f.foto_tomada_at, hoy)}
+          </span>
+        </span>
+      ),
+    },
+    ...[y, y + 1].map((anio) => ({
+      clave: `a${anio}`,
+      titulo: String(anio),
+      className: "text-right",
+      render: (f: FilaEnFotoApi) => {
+        const t = celdaEnFoto(f, anio);
+        return <span className={t === "no estaba" ? "text-tinta-suave italic" : NUM}>{t}</span>;
+      },
+    })),
+  ];
+  const tienda = historial.fila.tienda;
+  return (
+    <div className="space-y-4">
+      <DataTable
+        encabezadoFijo
+        etiqueta="Cambios de la fila"
+        columnas={columnasCambio}
+        filas={historial.cambios}
+        claveFila={(c) => c.id}
+        vacio="Esta fila no tiene cambios registrados."
+      />
+      {tienda && (
+        <div className="space-y-2">
+          <h4 className="text-xs font-medium uppercase tracking-wide text-tinta-suave">Total de la tienda {tienda.codigo}</h4>
+          <DataTable
+            encabezadoFijo
+            etiqueta={`Cambios del total de la tienda ${tienda.codigo}`}
+            columnas={columnasCambio}
+            filas={historial.cambios_tienda}
+            claveFila={(c) => c.id}
+            vacio="El total de la tienda no tiene cambios registrados."
+          />
+        </div>
+      )}
+      <div className="space-y-2">
+        <h4 className="text-xs font-medium uppercase tracking-wide text-tinta-suave">En las fotos</h4>
+        <DataTable etiqueta="La fila en las fotos" columnas={columnasFoto} filas={historial.en_fotos} claveFila={(f) => f.foto_id} vacio="Todavía no hay fotos de este año." />
+      </div>
+    </div>
   );
 }

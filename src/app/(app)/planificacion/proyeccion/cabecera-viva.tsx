@@ -10,6 +10,7 @@ import { ChipsSalud } from "@/components/proyeccion/chips-salud";
 import {
   esFoto,
   etiquetaAvanzarCorte,
+  etiquetaTipoEvento,
   etiquetaTipoFoto,
   mesCorto,
   momentoCorto,
@@ -18,27 +19,17 @@ import {
   tituloViva,
   type DestinoChip,
 } from "@/lib/proyeccion/viva-vista";
-
-const TIPO_EVENTO: Record<string, string> = {
-  decision: "decisión",
-  decision_tienda: "decisión de tienda",
-  ia: "propuesta IA aceptada",
-  aplicar_curva: "curva aplicada",
-  parametros: "parámetros",
-  recalcular: "recálculo",
-  avanzar_corte: "corte avanzado",
-  lote_aprobacion: "aprobación en bloque",
-  lote_cola_larga: "cola larga",
-  lote_mesa: "mesa de decisión",
-  deshacer: "deshacer",
-  foto: "foto",
-};
+import { enlaceVerCambios } from "./vista";
 
 /**
  * Cabecera de la proyección viva (07k §4.1), sobre la cabecera de siempre: qué es («Compras, Huecos y la Mesa leen esta proyección»), el botón
  * principal «Actualizar con la venta hasta …» cuando hay meses publicados más nuevos que sus datos, los cambios desde la foto de referencia, la
  * salud en cinco chips y las acciones «Guardar foto» y «Fotos». No hay selector de versión, ni «Nueva proyección», «Copiar», «Cerrar»,
  * «Archivar» o «Eliminar».
+ *
+ * 07k E2a (§12.5.1): «Historial» junto a «Guardar foto» y «Fotos» (abre el panel de eventos) y «Ver cambios» al lado de la línea de cambios desde la
+ * foto (abre Comparar con la foto de referencia y la viva; no aparece si la foto de referencia es la viva, R6). La etiqueta del tipo del último cambio
+ * sale de la tabla única `ETIQUETA_TIPO_EVENTO` de `viva-vista.ts`.
  */
 export function CabeceraViva({
   viva,
@@ -47,6 +38,7 @@ export function CabeceraViva({
   hoy,
   onAvanzarCorte,
   onGuardarFoto,
+  onHistorial,
   onDestinoChip,
 }: {
   viva: ProyeccionVivaApi;
@@ -56,8 +48,11 @@ export function CabeceraViva({
   hoy: string;
   onAvanzarCorte: () => void;
   onGuardarFoto: () => void;
+  /** E2a: abre el panel «Historial». Sin él, el botón no se muestra. */
+  onHistorial?: () => void;
   onDestinoChip: (d: DestinoChip) => void;
 }) {
+  const verCambios = enlaceVerCambios(viva);
   const avanzar = etiquetaAvanzarCorte(viva.hasta_periodo, viva.k_prima);
   const cambios = textoCambiosDesdeFoto(viva.foto_referencia, viva.cambios_desde_foto);
   const ev = viva.ultimo_evento;
@@ -70,10 +65,22 @@ export function CabeceraViva({
             <h2 className="text-lg font-semibold text-tinta">{tituloViva(viva)}</h2>
           </div>
           <p className="text-sm text-tinta-suave">Compras, Huecos y la Mesa leen esta proyección.</p>
-          {cambios && <p className="text-sm text-tinta">{cambios}</p>}
+          {cambios && (
+            <p className="text-sm text-tinta">
+              {cambios}
+              {verCambios && (
+                <>
+                  {" "}
+                  <Link href={verCambios} className="font-medium text-marca-oscura underline underline-offset-2 hover:text-marca">
+                    Ver cambios
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
           {ev && (
             <p className="text-xs text-tinta-suave">
-              Último cambio: {momentoCorto(ev.created_at, hoy)} · {ev.usuario_nombre || "Automático"} · {TIPO_EVENTO[ev.tipo] ?? ev.tipo.replace(/_/g, " ")}
+              Último cambio: {momentoCorto(ev.created_at, hoy)} · {ev.usuario_nombre || "Automático"} · {etiquetaTipoEvento(ev.tipo)}
             </p>
           )}
         </div>
@@ -86,6 +93,11 @@ export function CabeceraViva({
           <Button variante="secundario" disabled={ocupado || calculando} onClick={onGuardarFoto} title="Guarda una copia de solo lectura de la proyección tal como está ahora">
             Guardar foto
           </Button>
+          {onHistorial && (
+            <Button variante="secundario" onClick={onHistorial}>
+              Historial
+            </Button>
+          )}
           <Link
             href="/planificacion/proyeccion/fotos"
             className="inline-flex h-10 items-center rounded-md border border-borde bg-superficie px-4 text-sm font-medium text-tinta hover:bg-neutro-suave focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11"
@@ -104,9 +116,9 @@ export function CabeceraViva({
 
 /**
  * Banda gris de una foto o de una proyección del archivo anterior abierta en solo lectura (§4.1): «Foto de nov-26 · solo lectura» con «Volver a la
- * viva». Sin controles de decisión (la pantalla los deshabilita porque no está en trabajo).
+ * viva». Sin controles de decisión (la pantalla los deshabilita porque no está en trabajo). En una foto, además «Historial» (E2a): sus eventos, sin deshacer.
  */
-export function BandaSoloLectura({ proyeccion, onVolver }: { proyeccion: ProyeccionApi; onVolver: (() => void) | null }) {
+export function BandaSoloLectura({ proyeccion, onVolver, onHistorial }: { proyeccion: ProyeccionApi; onVolver: (() => void) | null; /** E2a: el Historial de la foto, en solo lectura (§12.5.1). */ onHistorial?: () => void }) {
   const tipo = etiquetaTipoFoto(proyeccion.foto_motivo);
   const texto = esFoto(proyeccion)
     ? `${proyeccion.nombre} · ${tipo ?? "foto"} · datos hasta ${mesCorto(proyeccion.hasta_periodo)} · solo lectura`
@@ -114,11 +126,18 @@ export function BandaSoloLectura({ proyeccion, onVolver }: { proyeccion: Proyecc
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-borde bg-neutro-suave px-4 py-3" role="status">
       <p className="text-sm font-medium text-tinta">{texto}</p>
-      {onVolver && (
-        <Button variante="secundario" tamano="sm" onClick={onVolver}>
-          Volver a la viva
-        </Button>
-      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {onHistorial && (
+          <Button variante="secundario" tamano="sm" onClick={onHistorial}>
+            Historial
+          </Button>
+        )}
+        {onVolver && (
+          <Button variante="secundario" tamano="sm" onClick={onVolver}>
+            Volver a la viva
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

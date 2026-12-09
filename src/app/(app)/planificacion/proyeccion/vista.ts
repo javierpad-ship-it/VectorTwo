@@ -40,6 +40,8 @@ import {
   type TiendaProyeccionApi,
   type VeredictoColaLarga,
 } from "@/lib/proyeccion/tipos-api";
+import type { EstadoDecisionApi, EventoApi, FilaEnFotoApi, FotoReferenciaApi, GrupoEventoApi } from "@/lib/proyeccion/tipos-viva";
+import { comoDecidido, conSigno, ETIQUETA_GRUPO_EVENTO, mesCorto } from "@/lib/proyeccion/viva-vista";
 
 // ─── Pestañas y estado en la URL ───
 
@@ -1738,3 +1740,129 @@ export function mesesElegibles(ultimoMesCerrado: string): string[] {
 }
 
 export { MESES_CORTOS };
+
+// ─── 07k E2a: Historial, «Ir a su deshacer», «Ver cambios» y chip «Cambió desde…» (§12.4.1, §12.5) ───
+
+const UUID_URL = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * `?lote=<id>` (decisión 439): el lote que «Ir a su deshacer» del Historial abre en «Ver lote» de la pestaña Aprobación. Solo un uuid; cualquier otra
+ * cosa se ignora en silencio (`null`), igual que un id que no exista.
+ */
+export function leerLoteUrl(params: { get: (k: string) => string | null }): string | null {
+  const v = params.get("lote");
+  return v !== null && UUID_URL.test(v) ? v : null;
+}
+
+/** La página de Comparar (A5): subruta de Fotos, hereda el permiso del menú. */
+export const RUTA_COMPARAR = "/planificacion/proyeccion/fotos/comparar";
+
+/**
+ * «Ver cambios» de la cabecera de la viva (§12.5.1): Comparar con `a` = la foto de referencia, `b` = la viva, `nivel = total` y solo lo que cambió.
+ * `null` sin foto de referencia o si la foto de referencia es la viva (R6: no hay nada que comparar).
+ */
+export function enlaceVerCambios(viva: { id: string; foto_referencia: Pick<FotoReferenciaApi, "id" | "es_la_viva"> | null }): string | null {
+  const f = viva.foto_referencia;
+  if (f === null || f.es_la_viva) return null;
+  const q = new URLSearchParams({ a: f.id, b: viva.id, nivel: "total", solo_cambios: "1" });
+  return `${RUTA_COMPARAR}?${q.toString()}`;
+}
+
+/** El filtro del Historial: «Todos» (sin grupo) o uno de los cuatro grupos. */
+export type FiltroHistorial = "todos" | GrupoEventoApi;
+
+/** Los chips del filtro del Historial (§12.5.2), en este orden: Todos · Decisiones · Lotes · Cálculo · Fotos. */
+export const FILTROS_HISTORIAL: readonly { id: FiltroHistorial; label: string }[] = [
+  { id: "todos", label: "Todos" },
+  ...(Object.keys(ETIQUETA_GRUPO_EVENTO) as GrupoEventoApi[]).map((g) => ({ id: g, label: ETIQUETA_GRUPO_EVENTO[g] })),
+];
+
+/** `GET …/eventos` de una página: con grupo (salvo «Todos») y con el cursor de la página anterior. */
+export function urlEventos(proyeccionId: string, filtro: FiltroHistorial, cursor: string | null = null): string {
+  const q = new URLSearchParams();
+  if (filtro !== "todos") q.set("grupo", filtro);
+  if (cursor) q.set("cursor", cursor);
+  const consulta = q.toString();
+  return `/api/proyeccion/proyecciones/${encodeURIComponent(proyeccionId)}/eventos${consulta ? `?${consulta}` : ""}`;
+}
+
+/** `GET …/filas/[filaId]/historial` (§12.3.3). */
+export const urlHistorialFila = (proyeccionId: string, filaId: string): string =>
+  `/api/proyeccion/proyecciones/${encodeURIComponent(proyeccionId)}/filas/${encodeURIComponent(filaId)}/historial`;
+
+export const TEXTO_HISTORIAL_VACIO = "Todavía no hay cambios registrados en esta proyección.";
+
+/**
+ * Lo que movió un evento, en una línea: «2026 +350 u · 2027 −120 u» (Δ por año, sin los años en cero); en un lote, «1,840 filas · se ve en su lote»
+ * (I4: el Δ no se suma en la lista). `null` si no hay nada que decir.
+ */
+export function textoMovimientoEvento(e: Pick<EventoApi, "cambios" | "delta_por_anio" | "lote">): string | null {
+  if (e.delta_por_anio === null) {
+    if (e.lote === null && e.cambios === null) return null;
+    return e.cambios === null ? "Se ve en su lote" : `${plural(e.cambios, "fila", "filas")} · se ve en su lote`;
+  }
+  const conDelta = e.delta_por_anio.filter((d) => Math.round(d.delta_u) !== 0);
+  if (conDelta.length === 0) return null;
+  return conDelta.map((d) => `${d.anio} ${conSigno(d.delta_u)} u`).join(" · ");
+}
+
+/**
+ * «Ir a su deshacer» (decisión 439). El servidor arma el enlace al lote de la viva; si el Historial es de una foto o del archivo anterior, el enlace a
+ * Proyección conserva cuál (`foto=` o `proyeccion=`) para abrir el lote ahí. Los de la Mesa no cambian (la Mesa trabaja sobre la viva).
+ */
+export function enlaceLoteEnContexto(enlace: string, contexto: { foto: string | null; proyeccion: string | null }): string {
+  if (!enlace.startsWith("/planificacion/proyeccion?")) return enlace;
+  const [ruta, consulta] = enlace.split("?", 2);
+  const q = new URLSearchParams(consulta);
+  if (contexto.foto) q.set("foto", contexto.foto);
+  else if (contexto.proyeccion) q.set("proyeccion", contexto.proyeccion);
+  return `${ruta}?${q.toString()}`;
+}
+
+/** Un lado de un cambio del historial de una fila: «4,650 · A mano», «4,100 · Sin decidir» (vigente y cómo, §12.5.4). */
+export function textoEstadoCambio(e: Pick<EstadoDecisionApi, "vigente" | "decidido" | "origen">): string {
+  return `${unidades(e.vigente)} · ${comoDecidido(e)}`;
+}
+
+/**
+ * Una celda de «En las fotos» (§12.5.4): el vigente y cómo estaba decidido ese año en la foto; «no estaba» si la foto no tenía la fila (`por_anio = []`);
+ * «—» si la tenía pero no ese año.
+ */
+export function celdaEnFoto(f: Pick<FilaEnFotoApi, "por_anio">, anio: number): string {
+  if (f.por_anio.length === 0) return "no estaba";
+  const a = f.por_anio.find((x) => x.anio === anio);
+  if (!a) return "—";
+  const origen = a.origen === "propuesta" || a.origen === "manual" || a.origen === "escalada" ? a.origen : null;
+  return `${unidades(a.vigente)} · ${comoDecidido({ origen, decidido: a.decidido })}`;
+}
+
+/** El chip «Cambió desde nov-26» / «Nueva desde nov-26» de una fila de Por línea (§12.5.4, decisión 435) y lo que dice su `Ayuda`. */
+export type ChipCambioFila = { tipo: "cambio" | "nueva"; texto: string; lineas: string[] };
+
+/**
+ * El chip de una fila a partir de sus registros (`vigente_foto` de `GET …/lineas`, R30). Sin foto (`foto = null`) o sin ningún registro con
+ * `vigente_foto` (la foto es la viva, o no es la viva): nada. Si la clave no estaba en la foto en ningún año: «Nueva desde nov-26». Si en algún año el
+ * vigente de hoy difiere (redondeado) del de la foto: «Cambió desde nov-26», con una línea por año que cambió («2026 · nov-26: 4,300 → hoy 4,650 (+350
+ * u)»; «2027 · no estaba en nov-26 → hoy 1,200» si ese año no estaba). Si nada cambió, nada.
+ */
+export function chipCambioFila(registros: readonly Pick<AnioFilaApi, "anio" | "vigente" | "decidido" | "propuesto" | "vigente_foto">[], foto: { periodo: string } | null): ChipCambioFila | null {
+  if (foto === null) return null;
+  const comparables = registros.filter((r) => r.vigente_foto !== undefined).sort((a, b) => a.anio - b.anio);
+  if (comparables.length === 0) return null;
+  const mes = mesCorto(foto.periodo);
+  const hoyDe = (r: (typeof comparables)[number]) => Math.round(r.vigente ?? r.decidido ?? r.propuesto ?? 0);
+  if (comparables.every((r) => r.vigente_foto === null)) {
+    return { tipo: "nueva", texto: `Nueva desde ${mes}`, lineas: [`No estaba en la foto de ${mes}.`, ...comparables.map((r) => `${r.anio} · hoy ${formatearNumero(hoyDe(r))}`)] };
+  }
+  const lineas: string[] = [];
+  for (const r of comparables) {
+    const hoy = hoyDe(r);
+    if (r.vigente_foto === null || r.vigente_foto === undefined) {
+      lineas.push(`${r.anio} · no estaba en ${mes} → hoy ${formatearNumero(hoy)}`);
+      continue;
+    }
+    const antes = Math.round(r.vigente_foto);
+    if (antes !== hoy) lineas.push(`${r.anio} · ${mes}: ${formatearNumero(antes)} → hoy ${formatearNumero(hoy)} (${conSigno(hoy - antes)} u)`);
+  }
+  return lineas.length === 0 ? null : { tipo: "cambio", texto: `Cambió desde ${mes}`, lineas };
+}

@@ -90,6 +90,8 @@ export function HistorialLotes({
   editable,
   nombres,
   onRecargar,
+  loteUrl = null,
+  onCerrarLote,
   onCambio,
   onIrACrecimientos,
 }: {
@@ -101,6 +103,13 @@ export function HistorialLotes({
   editable: boolean;
   nombres: Nombres;
   onRecargar: () => void;
+  /**
+   * 07k E2a (decisión 439): el lote de `?lote=` («Ir a su deshacer» del Historial) se abre en «Ver lote» al entrar. Si no está en la lista cargada se
+   * lee por id; si no existe, se ignora en silencio.
+   */
+  loteUrl?: string | null;
+  /** Se cerró el lote abierto desde la URL: la pantalla quita `lote` de la URL. */
+  onCerrarLote?: () => void;
   /** Se escribió una reversión: la pantalla relee todo. */
   onCambio: () => void | Promise<void>;
   onIrACrecimientos: () => void;
@@ -108,6 +117,14 @@ export function HistorialLotes({
   const [verId, setVerId] = useState<string | null>(null);
   const [revertir, setRevertir] = useState<DestinoReversion | null>(null);
   const lista = lotes ?? [];
+  // El lote abierto: el que se eligió con «Ver» o, si no, el de la URL (mientras no se abra una reversión).
+  const abierto = verId ?? (revertir === null ? loteUrl : null);
+  const desdeUrl = verId === null && abierto !== null;
+
+  function cerrarLote() {
+    setVerId(null);
+    if (loteUrl !== null) onCerrarLote?.();
+  }
 
   const columnas: Columna<LoteApi>[] = [
     { clave: "fecha", titulo: "Fecha", render: (l) => <span className="whitespace-nowrap">{formatearMomento(l.created_at)}</span> },
@@ -190,16 +207,18 @@ export function HistorialLotes({
         <DataTable columnas={columnas} filas={[...lista]} claveFila={(l) => l.id} vacio="Todavía no se aprobó nada en bloque en esta proyección." />
       )}
 
-      {verId !== null && (
+      {abierto !== null && (
         <DetalleLoteModal
+          key={abierto}
           proyeccionId={proyeccionId}
-          lote={lista.find((l) => l.id === verId) ?? null}
-          loteId={verId}
+          lote={lista.find((l) => l.id === abierto) ?? null}
+          loteId={abierto}
           editable={editable}
           nombres={nombres}
-          onCerrar={() => setVerId(null)}
+          silencioso={desdeUrl}
+          onCerrar={cerrarLote}
           onRevertir={(destino) => {
-            setVerId(null);
+            cerrarLote();
             setRevertir(destino);
           }}
         />
@@ -229,6 +248,7 @@ function DetalleLoteModal({
   loteId,
   editable,
   nombres,
+  silencioso = false,
   onCerrar,
   onRevertir,
 }: {
@@ -237,6 +257,8 @@ function DetalleLoteModal({
   loteId: string;
   editable: boolean;
   nombres: Nombres;
+  /** 07k E2a: abierto desde la URL (`?lote=`): si el lote no se puede leer (no existe o es de otra proyección), no se muestra nada. */
+  silencioso?: boolean;
   onCerrar: () => void;
   onRevertir: (d: DestinoReversion) => void;
 }) {
@@ -248,6 +270,8 @@ function DetalleLoteModal({
   const verbo = deshacer ? "Deshacer" : "Revertir";
   const revertibles = useMemo(() => (detalle ? detalle.filas.filter((f) => f.resultado === "aplicada" && f.fila_id !== null) : []), [detalle]);
   const marcadasValidas = revertibles.filter((f) => f.fila_id !== null && marcadas.has(f.fila_id));
+  // Lo que titula el modal: el lote de la lista o, si no estaba en la página cargada (abierto por id desde el Historial), el leído.
+  const cab: LoteApi | null = lote ?? detalle;
 
   function alternar(f: FilaLoteApi, valor: boolean) {
     if (f.fila_id === null) return;
@@ -287,10 +311,13 @@ function DetalleLoteModal({
     { clave: "antes", titulo: "Antes", className: "text-right", render: (f) => <span className={NUM}>{unidades(f.decidido_anterior)}</span> },
   ];
 
+  // 07k E2a: un id de la URL que no se puede leer se ignora en silencio (decisión 439).
+  if (silencioso && lote === null && lectura.error !== null) return null;
+
   return (
     <Modal
-      titulo={lote ? (esLoteDevolver(lote) ? textoLoteDevolver(lote, formatearMomento) : `${ETIQUETA_TIPO_LOTE[lote.tipo]} del ${formatearMomento(lote.created_at)}`) : "Lote"}
-      descripcion={lote ? `${textoUsuarioLote(lote)} · ${lote.anio} · ${textoResultadoAprobar({ aplicadas: lote.resumen.aplicadas, rechazadas: totalRechazadasLote(lote.resumen) }, lote.tipo)}` : undefined}
+      titulo={cab ? (esLoteDevolver(cab) ? textoLoteDevolver(cab, formatearMomento) : `${ETIQUETA_TIPO_LOTE[cab.tipo]} del ${formatearMomento(cab.created_at)}`) : "Lote"}
+      descripcion={cab ? `${textoUsuarioLote(cab)} · ${cab.anio} · ${textoResultadoAprobar({ aplicadas: cab.resumen.aplicadas, rechazadas: totalRechazadasLote(cab.resumen) }, cab.tipo)}` : undefined}
       onCerrar={onCerrar}
       ancho="max-w-6xl"
       pie={
