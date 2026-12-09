@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input } from "@/components/ui/form";
 import { Switch } from "@/components/ui/switch";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { formatearNumero, mensajeError, plural } from "@/lib/formato";
 import type { IaFilaApi } from "@/lib/ia/tipos-api";
 import type { FilaApi, FilaTiendaLineaApi, IndiceLineaApi, ProyeccionApi, RespuestaDecidirFilaApi, RespuestaLineasApi } from "@/lib/proyeccion/tipos-api";
@@ -166,6 +167,7 @@ export function LineaTab({
 
   // «Reintentar» tras un fallo de lectura: mientras se relee, se dice (el `cargando` de `useLectura` ya no lo marca porque esa url ya se leyó).
   const [reintentando, setReintentando] = useState(false);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   function reintentarLectura() {
     setReintentando(true);
     void lineas.recargar().finally(() => setReintentando(false));
@@ -235,7 +237,7 @@ export function LineaTab({
 
   async function aplicarCurvaLinea() {
     if (!gmlId) return;
-    if (!confirm(`Se copiará el reparto con la curva nueva sobre el reparto guardado de ${plural(conCurvaNueva, "fila", "filas")} de la línea, en los dos años. Los totales decididos no cambian. ¿Aplicar la curva nueva?`)) return;
+    if (!(await confirmar({ titulo: "Aplicar la curva nueva", mensaje: `Se copiará el reparto con la curva nueva sobre el reparto guardado de ${plural(conCurvaNueva, "fila", "filas")} de la línea, en los dos años. Los totales decididos no cambian. ¿Aplicar la curva nueva?`, confirmar: "Aplicar curva nueva" }))) return;
     setAviso(null);
     const r = await accion.ejecutar(() => api.post<{ aplicadas: number }>(`${ruta}/aplicar-curva`, { gml_id: gmlId }));
     if (!r.ok) return;
@@ -447,6 +449,7 @@ export function LineaTab({
           </>
         )}
       </div>
+      {dialogoConfirmar}
     </div>
   );
 }

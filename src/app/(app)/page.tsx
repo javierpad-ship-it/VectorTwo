@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { perfilActual } from "@/lib/auth/guard";
-import { ETIQUETA_ROL, type Rol } from "@/lib/auth/roles";
+import { ETIQUETA_ROL, puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import { puedeVerRuta } from "@/lib/nav";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -111,8 +111,9 @@ export default async function InicioPage() {
         </p>
       </div>
 
-      {/* 07k (§4.6): la salud de la proyección viva, solo para quien planifica (admin, planner y gerente); el comprador no ve el detalle (113). */}
-      {r.estado === "ok" && puedeVerRuta(r.rol, "/planificacion/proyeccion") && <SaludVivaInicio />}
+      {/* 07k (§4.6): la salud de la proyección viva, solo para quien planifica (admin, planner y gerente); el comprador no ve el detalle (113).
+          E3: con la barra «Año nuevo»; «Abrir» solo para quien pasa requirePlanner (la ruta del cambio de año). */}
+      {r.estado === "ok" && puedeVerRuta(r.rol, "/planificacion/proyeccion") && <SaludVivaInicio puedeAbrirAnio={puedeEditarMaestros(r.rol)} />}
       {/* 08h (§4.3): compras que esperan mi aprobación como JPA o SA y, para quien emite, las que esperan su OC. Sin pendientes no pinta nada. */}
       {r.estado === "ok" && <AvisoAprobaciones />}
 

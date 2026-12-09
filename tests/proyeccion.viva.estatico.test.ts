@@ -106,6 +106,7 @@ describe("rutas de 07k: el guard es la primera línea", () => {
     "src/app/api/proyeccion/proyecciones/[id]/avanzar-corte/route.ts": ["POST"],
     "src/app/api/proyeccion/proyecciones/[id]/cerrar/route.ts": ["POST"],
     "src/app/api/proyeccion/proyecciones/[id]/archivar/route.ts": ["POST"],
+    "src/app/api/proyeccion/cambio-de-anio/route.ts": ["POST"],
   };
   it("cada handler abre con requirePlanner y responde su error antes de nada", () => {
     for (const [ruta, metodos] of Object.entries(RUTAS)) {

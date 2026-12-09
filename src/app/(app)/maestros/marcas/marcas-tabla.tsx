@@ -13,6 +13,7 @@ import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
 import { Chips, type ChipItem } from "@/components/ui/chips";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { VistaPreviaNombre } from "@/components/catalogo/vista-previa-nombre";
 import {
   confirmacionCambioModalidad,
@@ -141,6 +142,7 @@ export function MarcasTabla({
   const [filtroChip, setFiltroChip] = useState<string>(FILTRO_TODAS);
   const [busqueda, setBusqueda] = useState("");
   const [orden, setOrden] = useState<OrdenMarca>(ORDEN_MARCA_INICIAL);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const agrupacionesActivas = agrupaciones.filter((a) => a.activo).sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre));
   const agrupacionesVisibles = mostrarInactivos ? [...agrupaciones].sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre)) : agrupacionesActivas;
@@ -273,7 +275,7 @@ export function MarcasTabla({
     void parchear(m, { agrupacion_marca_id });
   }
 
-  function cambiarTratamiento(m: MarcaConGml, tratamiento_especial: boolean) {
+  async function cambiarTratamiento(m: MarcaConGml, tratamiento_especial: boolean) {
     if (!tratamiento_especial) {
       const partes: string[] = [];
       if (m.nota_tratamiento) partes.push(`Se borrará la nota "${m.nota_tratamiento}".`);
@@ -282,23 +284,23 @@ export function MarcasTabla({
           `Sus ${m.gml_asignados} GML relevantes se conservan, pero quedarán ignorados hasta que vuelvas a marcarla.`
         );
       }
-      if (partes.length > 0 && !confirm(`¿Quitar el tratamiento especial de ${m.nombre}?\n${partes.join("\n")}`)) return;
+      if (partes.length > 0 && !(await confirmar({ titulo: "Quitar el tratamiento especial", mensaje: `¿Quitar el tratamiento especial de ${m.nombre}?\n${partes.join("\n")}`, confirmar: "Quitar tratamiento" }))) return;
     }
     void parchear(m, { tratamiento_especial });
   }
 
-  function cambiarModalidad(m: MarcaConGml, valor: string) {
+  async function cambiarModalidad(m: MarcaConGml, valor: string) {
     if (!MODALIDADES_ELEGIBLES.includes(valor as ModalidadEfectiva)) return;
     const nueva = valor as ModalidadEfectiva;
     if (nueva === m.modalidad_efectiva && !sinModalidadGuardada(m)) return;
     // Cambia el estado de los GML (se ignoran o dejan de ignorarse) y el reparto/proyecciones vigentes: casi siempre se confirma.
     const de = m.modalidad_efectiva ?? "barrido";
     const { pide, gml } = confirmacionCambioModalidad(m, de, nueva);
-    if (pide && !confirm(textoConfirmarModalidad({ nombre: m.nombre, de, a: nueva, gml, tieneReparto: null }))) return;
+    if (pide && !(await confirmar({ titulo: "Cambiar la modalidad", mensaje: textoConfirmarModalidad({ nombre: m.nombre, de, a: nueva, gml, tieneReparto: null }), confirmar: "Cambiar modalidad", peligro: false }))) return;
     void parchear(m, cuerpoModalidad(nueva));
   }
 
-  function cambiarConjunto(m: MarcaConGml, valor: string) {
+  async function cambiarConjunto(m: MarcaConGml, valor: string) {
     if (valor === NUEVA_CABEZA) {
       setError(null);
       setNuevoConjuntoPara(m);
@@ -311,10 +313,18 @@ export function MarcasTabla({
       const propias: string[] = [];
       if (m.tratamiento_especial) propias.push("tratamiento especial");
       if (m.gml_asignados > 0) propias.push(`${m.gml_asignados} GML relevantes`);
-      if (propias.length > 0 && !confirm(`${m.nombre} tiene ${propias.join(" y ")} propios: quedarán ignorados mientras pertenezca a ${cabeza?.nombre ?? "ese conjunto"}.`)) {
+      if (
+        propias.length > 0 &&
+        !(await confirmar({
+          titulo: "Configuración propia ignorada",
+          mensaje: `${m.nombre} tiene ${propias.join(" y ")} propios: quedarán ignorados mientras pertenezca a ${cabeza?.nombre ?? "ese conjunto"}.`,
+          confirmar: "Continuar",
+          peligro: false,
+        }))
+      ) {
         return;
       }
-      if (m.conjunto && m.conjunto.id !== destino && !confirm(`${m.nombre} está en ${m.conjunto.nombre}: cambiará de conjunto.`)) return;
+      if (m.conjunto && m.conjunto.id !== destino && !(await confirmar({ titulo: "Cambiar de conjunto", mensaje: `${m.nombre} está en ${m.conjunto.nombre}: cambiará de conjunto.`, confirmar: "Cambiar de conjunto", peligro: false }))) return;
     }
     void parchear(m, { conjunto_marca_id: destino });
   }
@@ -323,9 +333,9 @@ export function MarcasTabla({
     void parchear(m, { activo: !m.activo });
   }
 
-  function eliminar(m: MarcaConGml) {
+  async function eliminar(m: MarcaConGml) {
     const gml = m.gml_asignados > 0 ? ` Se eliminarán también sus ${m.gml_asignados} GML.` : "";
-    if (!confirm(`¿Eliminar definitivamente la marca ${m.nombre}?${gml} Esta acción no se puede deshacer.`)) return;
+    if (!(await confirmar({ titulo: "Eliminar marca", mensaje: `¿Eliminar definitivamente la marca ${m.nombre}?${gml} Esta acción no se puede deshacer.`, confirmar: "Eliminar" }))) return;
     void ejecutar(() => api.delete(`/api/marcas/${m.id}`));
   }
 
@@ -396,7 +406,7 @@ export function MarcasTabla({
                 <Casilla
                   checked={m.tratamiento_especial}
                   disabled={ocupado}
-                  onChange={(v) => cambiarTratamiento(m, v)}
+                  onChange={(v) => void cambiarTratamiento(m, v)}
                   label={`Tratamiento especial de ${m.nombre}`}
                 />
               )}
@@ -404,7 +414,7 @@ export function MarcasTabla({
               {puedeEditar && m.tratamiento_especial && (
                 <Select
                   value={sinModalidadGuardada(m) ? "" : (m.modalidad_efectiva ?? "")}
-                  onChange={(e) => cambiarModalidad(m, e.target.value)}
+                  onChange={(e) => void cambiarModalidad(m, e.target.value)}
                   disabled={ocupado}
                   className="h-8 w-60"
                   aria-label={`Modalidad de ${m.nombre}`}
@@ -491,7 +501,7 @@ export function MarcasTabla({
             {puedeEditar && !esCabeza && (
               <Select
                 value={m.conjunto_marca_id ?? ""}
-                onChange={(e) => cambiarConjunto(m, e.target.value)}
+                onChange={(e) => void cambiarConjunto(m, e.target.value)}
                 disabled={ocupado || generica}
                 title={generica ? "VARIOS, OTROS y SIN MARCA no entran en conjuntos." : undefined}
                 className="h-8 w-52"
@@ -553,7 +563,7 @@ export function MarcasTabla({
           <Button variante="fantasma" tamano="sm" disabled={ocupado} onClick={() => alternarActivo(m)}>
             {m.activo ? "Desactivar" : "Reactivar"}
           </Button>
-          <Button variante="peligro" tamano="sm" disabled={ocupado} onClick={() => eliminar(m)}>
+          <Button variante="peligro" tamano="sm" disabled={ocupado} onClick={() => void eliminar(m)}>
             Eliminar
           </Button>
         </div>
@@ -694,6 +704,7 @@ export function MarcasTabla({
           }}
         />
       )}
+      {dialogoConfirmar}
     </div>
   );
 }

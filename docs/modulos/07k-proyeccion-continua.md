@@ -1,12 +1,14 @@
 # 07k · Una sola proyección viva (proyección continua)
 
+> **Estado de E3 (2026-12-08): construida, `0.29.0 · M7 q`**, antes de la fecha límite (publicarla antes de que se publique enero de 2027). Migración `0056` (marcador `07K3`, solo las funciones `registrar_herencia_anio` y `pasar_viva`) validada en local y enmendada en el lugar con el orden de candados de QA; **aplicada en Vector2 el 2026-12-09** (en dos partes, cada una una función; md5 de las dos funciones idéntico al de la base local, permisos solo para `service_role`, huella de las proyecciones sin cambios), antes de publicar el código. Ruta nueva `POST /api/proyeccion/cambio-de-anio` (vista previa y confirmación), `cambio_de_anio` en `GET /api/proyeccion`, barra «Año nuevo» en Proyección e Inicio y modal «Abrir *Y+1*–*Y+2*» en dos pasos. QA apta (un importante y cinco menores, corregidos en `7b2ea3b`) y seguridad apta (cuatro bajos: B2 corregido, B4 confirmado, B1 y B3 aceptados). Hoy (diciembre de 2026) no se ofrece nada: aparece cuando se publique enero de 2027. Decisiones 392 a 403 en `docs/DECISIONES.md`. Hito: sección **AI** de `docs/pruebas/cowork-checklist.md`. Los desvíos están en §2.11 y resumidos en «Cambios respecto a la especificación (E3)», más abajo. Queda E2.
+>
 > **Estado (2026-12-08): E1 construida, `0.27.0 · M7 p`.** Migración `0055` validada en local (humo-0055) y enmendada con las correcciones de QA y seguridad; **aplicada en Vector2 el 2026-12-08**. QA apta (el hallazgo importante de `calculo_incompleto` quedó corregido en `c3cfcbe`) y seguridad apta sin hallazgos críticos, altos ni medios. **El paso a la viva se hizo el 2026-12-08** con el «sí» de Javier (`pasar_a_proyeccion_viva`, referencia 2026-11-01): la viva es «Proyección 2026–2027» y la cerrada quedó como foto «Cerrada del 7-nov (hasta sep-26)»; los conteos de filas y registros no cambiaron. Se puede deshacer como dueño con `revertir_paso_a_viva`. Decisiones 334 a 348 (§10.1) y 373 a 379 (construcción) registradas en `docs/DECISIONES.md`. Hito: sección AH de `docs/pruebas/cowork-checklist.md`, en dos partes (antes y después del paso). Siguen E2 y E3. Los desvíos de la construcción están marcados en el texto («Construido») y resumidos en «Cambios respecto a la especificación (E1)», más abajo.
 >
 > **Estado de diseño:** especificada el 2026-12-07 y **ajustada el 2026-12-08 con la revisión del `arquitecto-revisor`**. Pedido de Javier del 2026-12-07: «el flujo es un trabajo que nunca se cierra… se va actualizando mes a mes… esto tenemos que mejorarlo como flujo y dinámica de trabajo. Solo hay un flujo en proceso constante.»
 > - **Migración:** una sola, con marcador `07K1` (decisión 48), que toma **la siguiente libre al construir**: es la **`0055_proyeccion_viva.sql`** (escrita y validada en local el 2026-12-08; la `0054` es de 08h T1 y la T3 condicional de M16 pasa a la siguiente libre). Humo `scripts/humo-0055.sql` y reporte de solo lectura `scripts/t0-0055.sql`; desvíos de la construcción en §2.10. Es aditiva e inocua para el código vigente. **El paso de los datos no es una migración**: es la función `pasar_a_proyeccion_viva` que crea la `07K1` y se invoca después, con el código nuevo publicado y el «sí» de Javier (§2.9).
 > - **Entregas:** E1 (la viva y todo lo que Compras necesita, con el historial capturando desde el primer día), E2 (pantallas de Historial, Deshacer, Comparar y «Plan vivo») y E3 (cambio de año, **publicado antes de que se publique enero de 2027**). Ver §9. Cada una toma la siguiente versión libre al cerrar, con la letra siguiente de M7 que esté libre en ese momento (la `· M7 o` la tiene reservada E3a de 07j; decisión 196).
 > - **Decisiones 334 a 348** (§10), **registradas con su número al construir E1** (2026-12-08); las de la construcción son la 373 a la 379. **Esta ficha cambia decisiones registradas**: la lista, con su número y su porqué, está en §10.2 y en la entrada de `docs/DECISIONES.md` del 2026-12-07.
-> - **Checklist:** una sección nueva por entrega en `docs/pruebas/cowork-checklist.md` (la siguiente libre al construir). E1 tomó la **AH** (AE es de 08h, AF está reservada para 08i y AG es de UX 1).
+> - **Checklist:** una sección nueva por entrega en `docs/pruebas/cowork-checklist.md` (la siguiente libre al construir). E1 tomó la **AH** (AE es de 08h, AF está reservada para 08i y AG es de UX 1) y E3, la **AI**.
 
 ### Cambios respecto a la especificación (E1, 2026-12-08)
 
@@ -19,6 +21,17 @@
 - **Chips de salud** con un solo destino por chip, en `src/lib/proyeccion/salud-destino.ts` (decisión 379; §3.2).
 - **Mesa con viva de otro año:** los códigos `409 sin_viva_del_anio` y `proyeccion_no_editable` de §3.4 no se construyeron; quedan para E3, que es cuando puede pasar.
 - **Pendientes de E1 sin hacer:** ninguno grave. Los mensajes de la Mesa del punto anterior, y la medición de peso con datos reales (P3), que hace T0 antes del paso.
+
+### Cambios respecto a la especificación (E3, 2026-12-08)
+
+- **La herencia la hace el cálculo, no SQL:** la nueva se calcula con `previasDe = saliente` y `registrar_herencia_anio` solo verifica por clave, anota las revisiones y devuelve heredadas, no heredadas y bajo lo vendido. `crearEnPreparacion` es el único camino de año + 1; `crearProyeccion` conserva `copia_otro_anio` (decisión 392; §2.11.1, §5.6.3).
+- **La revisión de la saliente se anota en un evento** `cambio_de_anio` (`accion = 'heredar'`) de la nueva, no en una columna; `pasar_viva` recibe su id y es idempotente (decisión 393; §2.11.2).
+- **Códigos:** HA001 a HA003 en la herencia; PV001 a PV006 en el pase (PV006 `poscondicion` es nuevo). `payload_invalido` y `poscondicion` dan 500; el resto, 409 (decisión 394; §2.11.3).
+- **Orden de candados fila → hijas** en el pase, con `for no key update`; el ciclo raro que queda responde `409 operacion_cruzada` (decisión 395; §2.11.4).
+- **Referencia de la saliente** creada por el pase si falta, nombres «Cierre *Y*–*Y+1*» y «Proyección *Y+1*–*Y+2*», `PV003` si la nueva cambia entre herencia y pase, y `revertir_paso_a_viva` negado desde la primera herencia (decisiones 396 a 399; §2.11.5 a §2.11.8).
+- **Un solo reintento por petición** (decisión 400), **reutilización de la vista previa** solo si la nueva sigue al día (decisión 401) y **la en preparación de solo lectura** en las 17 rutas de escritura (`409 en_preparacion`; decisión 402). §2.11.9.
+- **Seguridad:** B1 (la vista previa escribe la en preparación) y B3 (sin límite de frecuencia) aceptados (decisión 403).
+- **Mesa con viva de otro año:** los `409 proyeccion_no_editable` y `sin_viva_del_anio` de §3.4, que E1 dejó pendientes, se construyeron en E3 como dice la ficha.
 
 ### Cambios tras la revisión (2026-12-08)
 
@@ -243,7 +256,7 @@ Cambio de año (E3): en_trabajo 2027–2028 (hereda las decisiones de 2027) ─�
 
 ### 2.10 Construcción de la `0055` (2026-12-08): desvíos y mediciones
 
-Escrita por `datos` en `supabase/migrations/0055_proyeccion_viva.sql` y validada solo en local (cadena completa dos veces, 31 humos en verde). **No está aplicada en Vector2.** Lo que se aparta de §2.2 a §2.9:
+Escrita por `datos` en `supabase/migrations/0055_proyeccion_viva.sql` y validada solo en local (cadena completa dos veces, 31 humos en verde). **Aplicada en Vector2 el 2026-12-09.** Lo que se aparta de §2.2 a §2.9:
 
 1. **Número.** `0055`, no `0056`: la T3 condicional de M16 toma la siguiente libre.
 2. **`proyeccion_eventos.lote_id` sin FK.** El evento se inserta antes del lote que crea la RPC (el lote aún no existe). Las RPC validan que `evento_id` sea del tipo correcto y de la misma proyección, y que su `lote_id` sea nulo o el del lote (LP007, DC007, MD011).
@@ -275,6 +288,20 @@ Escrita por `datos` en `supabase/migrations/0055_proyeccion_viva.sql` y validada
 | Recálculo de los 6 130 registros | 133 ms (105 ms sin triggers): 0 cambios |
 
 Peso: el histórico multiplica por 7 el de las filas (636 kB sin él, 4,5 MB con él; +204 % sobre filas y registros). Con esta muestra, la P3 se queda en **sin histórico**; T0 lo confirma con los datos reales. `proyeccion_cambios` ocupa unos 1,6 kB por cambio, con índices incluidos.
+
+### 2.11 Construcción de la `0056` (E3 T1, 2026-12-08): desvíos
+
+Escrita por `datos` en `supabase/migrations/0056_cambio_de_anio.sql` (marcador `07K3`) y validada solo en local (cadena completa dos veces, `scripts/humo-0056.sql` y `tests/integracion/cambio-de-anio.int.test.ts` con dos conexiones). **Aplicada en Vector2 el 2026-12-09.** Solo crea dos funciones: ninguna tabla, columna, índice ni `check` cambia (el `check` de `foto_motivo` ya admitía `cierre_anio`, el tipo de evento `cambio_de_anio` ya existía y `copiada_de_id` no tiene regla de año en la base). El detalle está en la cabecera del SQL (D1 a D8):
+
+1. **La copia la hace el cálculo, no SQL.** Copiar en SQL solo la decisión dejaría mal el reparto en meses (Σ meses = vigente, con enero real) y la propuesta de Y+2 que sale de Y+1 (B2). La nueva se calcula con `copiar_de = saliente` (las claves `clave#anio` de la Y+1 de la saliente son las de la Y de la nueva: basta quitar la regla «mismo año» en `crearProyeccion` para este caso). `registrar_herencia_anio` verifica por clave (R21), anota la revisión y devuelve heredadas, no heredadas con motivo y bajo lo vendido.
+2. **La revisión se anota en un evento** `cambio_de_anio` (`accion = 'heredar'`) de la nueva, no en una columna. El servidor lee la revisión de la saliente antes de leer sus decisiones y la pasa; la herencia ya responde PV005 si cambió. `pasar_viva` recibe el id de ese evento (`herencia_evento_id`) y es idempotente (`repetida`).
+3. **Códigos:** PV001 `payload_invalido`, PV002 `anio_no_disponible`, PV003 `datos_cambiaron`, PV004 `calculo_en_curso`, PV005 `viva_cambio` y PV006 `poscondicion` (este último no estaba). La herencia usa HA001 a HA003 y PV005.
+4. **El pase bloquea las escrituras un instante, con el orden de candados de los demás escritores: primero la fila, después las hijas** (arreglo de QA, 2026-12-08). `pasar_viva` bloquea las dos proyecciones (por id, `for no key update`) y después toma `share row exclusive` en las cuatro tablas hijas. Es el orden que ya siguen las funciones de la `0055` que escriben (`aplicar_lote_proyeccion`, `devolver_cola_larga`, `aplicar_decision_mesa`, `tomar_foto_proyeccion`, `aprobar_direccion_con_foto`, `pasar_a_proyeccion_viva`, `revertir_paso_a_viva`) y `registrar_herencia_anio`. Las escrituras directas de TypeScript son una sentencia por transacción: toman `row exclusive` en una hija y la guardia solo lee la fila de `proyecciones` y sube `proyeccion_revision`; un `insert` hijo toma `for key share` por la FK, que no choca con `for no key update` (por eso el pase dejó `for update`). La primera versión tomaba las hijas antes que la fila y se cruzaba con los lotes (40P01; `tests/integracion/cambio-de-anio.int.test.ts` lo reproduce con dos conexiones y falla con el orden viejo). La carrera que el candado cierra sigue cerrada (una decisión que pasó la guardia con la saliente aún viva terminaría en la foto `cierre_anio`; la integración lo detecta si se quita el candado): una escritura en curso hace esperar al pase, que después responde PV005, y una que llega con el pase en curso espera y choca con la foto. **Queda un ciclo raro:** si falta la referencia (año saliente, `k'`) —la publicación de enero la toma—, la guardia de la primera escritura en la viva toma la foto mensual y pide la fila cuando ya tiene `row exclusive`; si cae justo entre los dos candados del pase, Postgres aborta uno (normalmente el pase; nada cambia). La ruta reintenta una vez y, si vuelve, responde `409 operacion_cruzada` («Otra operación sobre la proyección viva se cruzó con el cambio de año. No cambió nada: vuelve a intentarlo.»).
+5. **Referencia de la saliente:** si la de (año saliente, `k'`) falta, el pase la crea apuntando a la foto `cierre_anio`.
+6. **Nombres:** «Cierre 2026–2027» y «Proyección 2027–2028» (con cuatro caracteres del id si chocan).
+7. **La nueva tampoco puede cambiar entre la herencia y el pase** (PV003); se repite la herencia, como con PV005.
+8. **`revertir_paso_a_viva`** se niega (RV001) en cuanto hay un evento `cambio_de_anio`, también el de una herencia sin pase.
+9. **Arreglos de QA y seguridad de la ruta (2026-12-08).** Un solo reintento por petición, en total (herencia o pase; PV005, PV003 o el cruce 40P01/55P03): a lo sumo dos cálculos, con `maxDuration = 300` en la ruta. La vista previa se reutiliza solo si además la nueva no está desactualizada (la misma regla de la marca «desactualizada»: venta publicada, crecimientos o factores del Niño aprobados o cambiados, curvas, tiendas, configuración…); al reutilizar se vuelven a mirar los prerrequisitos que bloquean el cálculo (`409 prerrequisitos`). La en preparación es de solo lectura: todas las rutas de escritura bajo `/api/proyeccion/proyecciones/[id]/…` responden `409 en_preparacion` sobre ella (solo la escribe el servicio del cambio de año) y la pantalla, con viva, no la abre por `?proyeccion=`. La firma corta el nombre a 200 caracteres. La nota de la referencia nueva dice «Estado de partida de la Proyección 2027–2028 (cambio de año)».
 
 ## 3. Contratos de API
 
@@ -321,7 +348,7 @@ export function asegurarFotoReferencia(d: Db, actor: ActorFoto | null): Promise<
 | `…/[id]/eventos` (**E2**) | GET | `requirePlanner` | `?tipo&desde&cursor` | `{ eventos: EventoApi[], siguiente }` con `deshacible` y `motivo_no_deshacible` |
 | `…/[id]/filas/[filaId]/historial` (**E2**) | GET | `requirePlanner` | — | `{ cambios: CambioApi[], en_fotos: { foto_id, nombre, meses_referencia, por_anio: { anio, vigente, decidido, origen }[] }[] }` (las 6 referencias más recientes y las manuales del año) |
 | `/api/proyeccion/eventos/[eventoId]/deshacer` (**E2**) | POST | `requirePlanner` | `{ simular: boolean, nota?: ≤ 300 }` | Al simular: `{ restaurables, no_restaurables: { clave, anio, motivo: 'cambiado_despues' \| 'inactivo' \| 'bajo_vendido', por?, cuando? }[], resumen }`. Al escribir: `201 EventoApi`. `409 no_deshacible`, `409 usar_deshacer_del_lote`, `409 ya_deshecho`, `409 nada_que_deshacer`, `409 calculo_en_curso` |
-| `/api/proyeccion/cambio-de-anio` (**E3**) | POST | `requirePlanner` | `{ simular: boolean, confirmacion?: true }` | Simular: `{ anio_nuevo, k, heredadas, no_heredadas: { clave, motivo }[], bajo_vendido, prerrequisitos }`. Confirmar: `201 ProyeccionVivaApi`. `409 anio_no_disponible`, `409 en_preparacion`, `409 prerrequisitos`, `409 calculo_en_curso`, `409 datos_cambiaron`, `409 viva_cambio` (PV005) |
+| `/api/proyeccion/cambio-de-anio` (**E3**) | POST | `requirePlanner` | `{ simular: boolean, confirmacion?: true }` | Simular: `{ anio_nuevo, k, heredadas, no_heredadas: { clave, motivo }[], bajo_vendido, prerrequisitos }`. Confirmar: `201 ProyeccionVivaApi`. `409 anio_no_disponible`, `409 en_preparacion`, `409 prerrequisitos`, `409 calculo_en_curso`, `409 datos_cambiaron`, `409 viva_cambio` (PV005), `409 operacion_cruzada` (40P01/55P03 tras el único reintento; §2.11.4). La en preparación es de solo lectura para las demás rutas de escritura (`409 en_preparacion`, §2.11.9) |
 | `/api/proyeccion/cerrada` | GET | `requirePlanner` | `?anio` | Mismo nombre y contrato (M12); lee `proyeccionDeCompras` y suma `fuente`. `404 sin_proyeccion` |
 
 ```ts
@@ -521,7 +548,7 @@ Lo que bloqueaba el cierre pasa a **salud** (§3.2) y no frena a Compras. (R15, 
    La referencia `(2026, ene-27)` de la saliente ya existe (la tomó la publicación de enero) y sirve a 07i para el cierre de 2026. Si el cálculo falla, la en trabajo se retira y nada cambia para Compras.
 5. **R21.** Tras el pase hay una viva, del año nuevo; la saliente es foto `cierre_anio`; cada decisión de 2027 de la saliente está en la nueva con el mismo `decidido` o se lista como no heredada con su motivo.
 
-**Fecha límite:** E3 tiene que estar publicada **antes de que se publique enero de 2027** (previsiblemente a mediados de febrero). Queda anotada en el registro de migraciones y versiones del PLAN.
+**Fecha límite:** E3 tiene que estar publicada **antes de que se publique enero de 2027** (previsiblemente a mediados de febrero). **Construida el 2026-12-08 como `0.29.0 · M7 q`, antes de la fecha**; la `0056` se aplicó en Vector2 el 2026-12-09.
 
 ### 5.7 Efectos en otros módulos
 
@@ -576,7 +603,7 @@ Caso sintético `tests/viva.fixture.ts` (cifras inventadas): viva 2026–2027 co
 
 **QA de E2:** R17 a R20, también el deshacer de una decisión de tienda (restaura el total y reescala) y los no restaurables por motivo. Comparar suma lo guardado.
 
-**QA de E3:** herencia por clave, `PV005` con una decisión entre herencia y pase, referencia de la nueva tomada en el pase, I4 desde la `cierre_anio`, fallo inyectado sin efecto.
+**QA de E3** (apta el 2026-12-08; un hallazgo importante y cinco menores, corregidos en `7b2ea3b`): herencia por clave, `PV005` con una decisión entre herencia y pase, referencia de la nueva tomada en el pase, I4 desde la `cierre_anio`, fallo inyectado sin efecto. Además: el lote cruzado con el pase sin interbloqueo (integración con dos conexiones), un solo reintento, reutilización de la vista previa y la en preparación de solo lectura.
 
 **Hito con Javier (E1):** pendiente (sección AH del checklist; los pasos 2 a 9 solo después del paso autorizado).
 1. Revisar el reporte de T0 y autorizar el paso.
@@ -589,7 +616,7 @@ Caso sintético `tests/viva.fixture.ts` (cifras inventadas): viva 2026–2027 co
 8. Mesa: el destino es la viva (escribir una lámina, solo con autorización, como manda 07j).
 9. M14: aprobar crea «Aprobación de dirección» en Fotos.
 
-**Hito E2:** Historial, Deshacer y Rehacer de una decisión, Comparar con la viva hasta Fila y Excel, Plan vivo. **Hito E3:** abrir el año en el entorno de prueba con una carga de enero inventada, antes de la real.
+**Hito E2:** Historial, Deshacer y Rehacer de una decisión, Comparar con la viva hasta Fila y Excel, Plan vivo. **Hito E3:** abrir el año en el entorno de prueba con una carga de enero inventada, antes de la real. Pendiente: sección **AI** del checklist. Necesita el entorno de pruebas aparte de producción (N5 de `docs/pruebas/plan-integral.md`, decisión de Javier pendiente) y una fecha de febrero de 2027 o posterior, porque Venta y stock solo publica meses terminados y `k'` solo cuenta meses anteriores al de hoy: la ventana es del 1 de febrero a la publicación real.
 
 ---
 
@@ -629,7 +656,7 @@ Caso sintético `tests/viva.fixture.ts` (cifras inventadas): viva 2026–2027 co
 |---|---|
 | **E1 · La viva** | `07K1` completa (también las tablas y triggers del historial, que capturan desde el primer día); el resolutor y todos los lectores; fotos mensual, manual y de aprobación (con reutilización); la salud (cinco chips; barata en el Flujo); avanzar el corte; la Mesa, 07i y M14 con su destino o referencia; sellos del Flujo; retiro de cerrar, archivar y crear; `VERSION_METODO_FLUJO` 6; el paso y su vuelta |
 | **E2 · Historial y comparar** | Pantallas y rutas de Historial, Deshacer y Rehacer, Comparar y Excel, chip «Cambió» en Por línea, «Plan vivo» en 07i |
-| **E3 · Cambio de año** | Herencia, `pasar_viva`, modal y barras. **Publicada antes de que se publique enero de 2027**; puede ir antes que E2 |
+| **E3 · Cambio de año** | Herencia, `pasar_viva`, modal y barras. **Publicada antes de que se publique enero de 2027**; puede ir antes que E2. **Construida como `0.29.0 · M7 q` (2026-12-08)**, antes que E2; migración `0056` aplicada en Vector2 el 2026-12-09; commits `5808cb6` (T1), `4144dca` (T2), `811adcc` (T2') y `7b2ea3b` (QA y seguridad) |
 
 | Tanda | Agente | Qué |
 |---|---|---|

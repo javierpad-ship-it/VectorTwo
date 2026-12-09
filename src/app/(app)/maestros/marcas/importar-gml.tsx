@@ -90,6 +90,7 @@ export function ImportarGml({ onAplicado }: { onAplicado: () => void }) {
   return (
     <div className="space-y-6">
       {imp.error && <Alert onCerrar={() => imp.setError(null)}>{imp.error}</Alert>}
+      {imp.dialogoConfirmar}
 
       <Alert tono="info">
         Las marcas sin tratamiento especial se marcarán al recibir GML; se listan antes de aplicar. El importador nunca crea marcas ni árbol: lo que no

@@ -33,6 +33,7 @@ import { Chips, type ChipItem } from "@/components/ui/chips";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Select } from "@/components/ui/form";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { Columna as ColumnaLista, FilaColumna } from "../arbol/comunes";
 import type { OperacionesGml } from "./gml-tab";
 import { SelectorNodos } from "./selector-nodos";
@@ -106,6 +107,7 @@ export function GmlPorMarca({
   const [nota, setNota] = useState("");
   const [seleccionGml, setSeleccionGml] = useState<Set<string>>(() => new Set());
   const [notas, setNotas] = useState<Record<string, string>>({});
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const porId = useMemo(() => new Map(marcas.map((m) => [m.id, m])), [marcas]);
 
@@ -194,7 +196,7 @@ export function GmlPorMarca({
     const de: ModalidadEfectiva = marcaSel.modalidad_efectiva ?? "barrido";
     // Los GML que cambian de estado: los asignados dejan de ignorarse (a Mixta) o los específicos pasan a ignorados (a Al barrer).
     const cambian = sel.gml.filter((g) => (de === "mixta" ? g.vigente : true)).map((g) => `${g.genero} · ${g.mundo} · ${g.linea}`);
-    if (!confirm(textoConfirmarModalidad({ nombre: sel.nombre, de, a: nueva, gml: cambian, tieneReparto: null }))) return;
+    if (!(await confirmar({ titulo: "Cambiar la modalidad", mensaje: textoConfirmarModalidad({ nombre: sel.nombre, de, a: nueva, gml: cambian, tieneReparto: null }), confirmar: "Cambiar modalidad", peligro: false }))) return;
     await ops.mutar(() => api.patch(`/api/marcas/${sel.id}`, cuerpoModalidad(nueva)));
   }
 
@@ -231,7 +233,7 @@ export function GmlPorMarca({
 
   async function quitarUna(g: AsignacionGml) {
     if (!sel) return;
-    if (!confirm(`¿Quitar a ${sel.nombre} de ${g.genero} · ${g.mundo} · ${g.linea}?`)) return;
+    if (!(await confirmar({ titulo: "Quitar GML", mensaje: `¿Quitar a ${sel.nombre} de ${g.genero} · ${g.mundo} · ${g.linea}?`, confirmar: "Quitar" }))) return;
     await ops.mutar(() => api.delete(`/api/marcas/gml-especial/${g.id}`));
   }
 
@@ -564,6 +566,7 @@ export function GmlPorMarca({
           </>
         )}
       </div>
+      {dialogoConfirmar}
     </div>
   );
 }

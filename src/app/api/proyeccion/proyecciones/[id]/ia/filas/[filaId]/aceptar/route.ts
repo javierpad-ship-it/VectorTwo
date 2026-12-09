@@ -4,6 +4,7 @@ import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { aceptarIaSchema } from "@/lib/ia/esquemas";
 import { aceptarIaFila } from "@/lib/ia/servicio";
 import { leerSegmentos } from "@/lib/proyeccion/rutas";
+import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
 
 type Params = { params: Promise<{ id: string; filaId: string }> };
 
@@ -19,6 +20,8 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   const s = await leerSegmentos(params, ["id", "filaId"], "Fila no encontrada.");
   if (s.respuesta) return s.respuesta;
+  const enPreparacion = await rechazoEnPreparacion(s.valores.id);
+  if (enPreparacion) return enPreparacion;
   const { datos, respuesta } = await leerCuerpo(request, aceptarIaSchema);
   if (respuesta) return respuesta;
   const r = await aceptarIaFila(s.valores.id, s.valores.filaId, datos, { id: perfil.id, nombre: perfil.nombre, rol });

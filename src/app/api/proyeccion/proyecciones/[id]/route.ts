@@ -3,6 +3,7 @@ import { requirePlanner } from "@/lib/auth/guard";
 import { idDeRuta, leerCuerpo, ok } from "@/lib/api/respuestas";
 import { editarSchema } from "@/lib/proyeccion/esquemas";
 import { editarProyeccion, eliminarProyeccion, leerProyeccion } from "@/lib/proyeccion/servicio";
+import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -30,6 +31,8 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
   const { id, respuesta: respuestaId } = await idDeRuta(params, NO_ENCONTRADA);
   if (respuestaId) return respuestaId;
+  const enPreparacion = await rechazoEnPreparacion(id);
+  if (enPreparacion) return enPreparacion;
   const { datos, respuesta } = await leerCuerpo(request, editarSchema);
   if (respuesta) return respuesta;
   const r = await editarProyeccion(id, datos, { id: perfil.id, nombre: perfil.nombre, rol });
@@ -44,6 +47,8 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
 
   const { id, respuesta } = await idDeRuta(params, NO_ENCONTRADA);
   if (respuesta) return respuesta;
+  const enPreparacion = await rechazoEnPreparacion(id);
+  if (enPreparacion) return enPreparacion;
   const r = await eliminarProyeccion(id);
   if (r.respuesta) return r.respuesta;
   return ok(r.data);

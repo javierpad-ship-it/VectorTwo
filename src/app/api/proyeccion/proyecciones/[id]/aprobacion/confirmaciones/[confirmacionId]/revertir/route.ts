@@ -4,6 +4,7 @@ import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { revertirConfirmacionSchema } from "@/lib/aprobacion/esquemas";
 import { revertirConfirmacion } from "@/lib/aprobacion/servicio";
 import { leerSegmentos } from "@/lib/proyeccion/rutas";
+import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
 
 type Params = { params: Promise<{ id: string; confirmacionId: string }> };
 
@@ -22,6 +23,8 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   const s = await leerSegmentos(params, ["id", "confirmacionId"], "Confirmación no encontrada.");
   if (s.respuesta) return s.respuesta;
+  const enPreparacion = await rechazoEnPreparacion(s.valores.id);
+  if (enPreparacion) return enPreparacion;
   const { datos, respuesta } = await leerCuerpo(request, revertirConfirmacionSchema);
   if (respuesta) return respuesta;
   const r = await revertirConfirmacion(s.valores.id, s.valores.confirmacionId, datos, { id: perfil.id, nombre: perfil.nombre, rol });

@@ -231,7 +231,9 @@ describe("M6b pantallas (frontend): nada de lo retirado, y los contratos de la v
     expect(c).toMatch(/hasta_periodo:\s*hasta/);
     const d = fuente(`${DIR}detalle-agrupacion.tsx`);
     expect(d).toContain("api.put<AprobarCurvaRespuesta>(`/api/curvas/agrupaciones/${agrupacionId}`");
-    expect(d).toContain("confirm(texto)");
+    // La confirmación es el diálogo del kit (`useConfirmar`, informe UX · A7), con el texto de `textoConfirmarAprobacion`.
+    expect(d).toMatch(/await confirmar\(\{[\s\S]{0,120}?mensaje: texto,/);
+    expect(d).not.toMatch(/(?<![\w.])confirm\(/);
     expect(d).toContain("api.delete(`/api/curvas/agrupaciones/${agrupacionId}`)");
   });
 
@@ -251,8 +253,8 @@ describe("M6b pantallas (frontend): nada de lo retirado, y los contratos de la v
     expect(fuente(`${DIR}page.tsx`)).toMatch(/<Suspense[\s\S]*<CurvasPanel/);
   });
 
-  it("solo hay una versión vigente (0.28.1 · M8 i)", () => {
-    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.28.1 · M8 i"');
+  it("solo hay una versión vigente (0.29.0 · M7 q)", () => {
+    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.29.0 · M7 q"');
   });
 });
 
@@ -278,7 +280,7 @@ describe("M6c pantallas (frontend): composición, curva del usuario y M7", () =>
     const t = fuente(`${DIR}trabajo-vista.ts`);
     expect(t).toContain("cuerpo.curva_usuario");
     expect(t).toContain("cuerpo.partida");
-    expect(fuente(`${DIR}detalle-agrupacion.tsx`)).toContain("confirm(texto)");
+    expect(fuente(`${DIR}detalle-agrupacion.tsx`)).toMatch(/await confirmar\(\{[\s\S]{0,120}?mensaje: texto,/);
   });
 
   it("la pantalla no escribe `origen_curva` ni inventa estados: solo lo lee", () => {

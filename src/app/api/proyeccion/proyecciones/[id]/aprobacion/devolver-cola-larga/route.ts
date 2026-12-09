@@ -3,6 +3,7 @@ import { requirePlanner } from "@/lib/auth/guard";
 import { idDeRuta, leerCuerpo, ok } from "@/lib/api/respuestas";
 import { devolverColaLargaSchema } from "@/lib/aprobacion/esquemas";
 import { devolverColaLarga } from "@/lib/aprobacion/servicio-cola-larga";
+import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -24,6 +25,8 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   const { id, respuesta: respuestaId } = await idDeRuta(params, "Proyección no encontrada.");
   if (respuestaId) return respuestaId;
+  const enPreparacion = await rechazoEnPreparacion(id);
+  if (enPreparacion) return enPreparacion;
   const { datos, respuesta } = await leerCuerpo(request, devolverColaLargaSchema);
   if (respuesta) return respuesta;
   const r = await devolverColaLarga(id, datos, { id: perfil.id, nombre: perfil.nombre, rol });

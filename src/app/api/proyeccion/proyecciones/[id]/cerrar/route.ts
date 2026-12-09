@@ -3,6 +3,7 @@ import { requirePlanner } from "@/lib/auth/guard";
 import { idDeRuta, leerCuerpo, ok } from "@/lib/api/respuestas";
 import { cerrarSchema } from "@/lib/proyeccion/esquemas";
 import { cerrarProyeccion } from "@/lib/proyeccion/servicio";
+import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -20,6 +21,8 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   const { id, respuesta: respuestaId } = await idDeRuta(params, "Proyección no encontrada.");
   if (respuestaId) return respuestaId;
+  const enPreparacion = await rechazoEnPreparacion(id);
+  if (enPreparacion) return enPreparacion;
   const { datos, respuesta } = await leerCuerpo(request, cerrarSchema);
   if (respuesta) return respuesta;
   const forzar = ["1", "true"].includes(request.nextUrl.searchParams.get("forzar") ?? "");

@@ -9,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Field, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { formatearNumero, plural } from "@/lib/formato";
 import { esLoteDeReversion, MAX_NOTA_LOTE, type FilaLoteApi, type LoteApi } from "@/lib/aprobacion/tipos-api";
 import { Cargando, NUM } from "./comunes";
@@ -354,18 +355,19 @@ export function RevertirModal({
   const [fijo] = useState(destino);
   const { estado, resimular, aplicar } = useReversion(proyeccionId, fijo);
   const [nota, setNota] = useState("");
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const hecho = estado.fase === "terminada";
   const sim = estado.sim?.combinado ?? null;
   const final = estado.final;
   const deshacer = fijo.deshacer === true;
   const verbo = deshacer ? "Deshacer" : "Revertir";
 
-  function confirmar() {
+  async function pedirYAplicar() {
     if (!sim) return;
     const pregunta = deshacer
       ? `¿Deshacer ${fijo.etiqueta}? ${plural(sim.totales.aplicadas, "registro recupera", "registros recuperan")} la decisión que tenía; lo que alguien decidió después no se toca.`
       : `¿Revertir ${fijo.etiqueta}? ${plural(sim.totales.aplicadas, "fila vuelve", "filas vuelven")} a la propuesta; lo que otra persona cambió después no se toca.`;
-    if (!confirm(pregunta)) return;
+    if (!(await confirmar({ titulo: `${verbo} ${fijo.etiqueta}`, mensaje: pregunta, confirmar: verbo }))) return;
     void aplicar(nota);
   }
 
@@ -430,7 +432,7 @@ export function RevertirModal({
           <ErrorConAcciones
             error={estado.error}
             acciones={{
-              reintentar: { etiqueta: "Reintentar", onClick: confirmar },
+              reintentar: { etiqueta: "Reintentar", onClick: () => void pedirYAplicar() },
               simular_de_nuevo: { etiqueta: "Simular de nuevo", onClick: resimular },
               recargar: { etiqueta: "Cerrar y actualizar", onClick: () => void onCerrar(true) },
             }}
@@ -452,7 +454,7 @@ export function RevertirModal({
         <Button variante="secundario" onClick={() => void onCerrar(false)}>
           Cancelar
         </Button>
-        <Button variante="peligro" onClick={confirmar} disabled={sim.totales.aplicadas === 0}>
+        <Button variante="peligro" onClick={() => void pedirYAplicar()} disabled={sim.totales.aplicadas === 0}>
           {verbo} {plural(sim.totales.aplicadas, deshacer ? "registro" : "fila", deshacer ? "registros" : "filas")}
         </Button>
       </>
@@ -468,6 +470,7 @@ export function RevertirModal({
           : "Vuelven a la propuesta solo las filas que nadie cambió después del lote. Una reversión no se puede revertir."
       } onCerrar={() => void onCerrar(hecho)} cerrable={estado.fase !== "aplicando"} ancho="max-w-5xl" pie={pie}>
       {cuerpo}
+      {dialogoConfirmar}
     </Modal>
   );
 }

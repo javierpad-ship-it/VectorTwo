@@ -120,6 +120,7 @@ export function ImportarTiendas({ onAplicado }: { onAplicado: () => void }) {
   return (
     <div className="space-y-6">
       {imp.error && <Alert onCerrar={() => imp.setError(null)}>{imp.error}</Alert>}
+      {imp.dialogoConfirmar}
 
       <PasoArchivo
         archivo={archivo}

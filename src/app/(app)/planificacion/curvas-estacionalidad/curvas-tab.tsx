@@ -14,6 +14,7 @@ import { Chips, type ChipItem } from "@/components/ui/chips";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Select } from "@/components/ui/form";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { BadgeAgrupacion, useMapaColores } from "@/components/estacionalidad/badge-agrupacion";
 import { BadgeTemporada } from "@/components/estacionalidad/temporada";
 import { MiniCurva } from "@/components/curvas/mini-curva";
@@ -87,6 +88,7 @@ export function CurvasTab({
   const [calculando, setCalculando] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const controles = useRef(new Map<string, AbortController>());
   const colores = useMapaColores(agrupacionesM3);
 
@@ -138,7 +140,7 @@ export function CurvasTab({
 
   async function retirar(a: AgrupacionCurvasApi) {
     if (!a.vigente) return;
-    if (!confirm(`¿Retirar la curva vigente de ${a.nombre} (v${a.vigente.version}, ${modeloConNombre(a.vigente.modelo)})? La agrupación quedará sin curva hasta que apruebes otra.`)) return;
+    if (!(await confirmar({ titulo: "Retirar la curva vigente", mensaje: `¿Retirar la curva vigente de ${a.nombre} (v${a.vigente.version}, ${modeloConNombre(a.vigente.modelo)})? La agrupación quedará sin curva hasta que apruebes otra.`, confirmar: "Retirar curva" }))) return;
     setOcupadoId(a.id);
     setError(null);
     setAviso(null);
@@ -476,6 +478,7 @@ export function CurvasTab({
       </Card>
 
       <RedPanel />
+      {dialogoConfirmar}
     </div>
   );
 }

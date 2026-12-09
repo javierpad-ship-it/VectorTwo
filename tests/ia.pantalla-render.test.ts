@@ -573,11 +573,16 @@ describe("estructura de las pantallas de IA", () => {
   it("todo va por `api` (api-client) y las escrituras de la IA piden confirm cuando son destructivas", () => {
     const tab = fuentes.find(([f]) => f.endsWith("propuesta-ia-tab.tsx"))![1];
     expect(tab).toContain('from "@/lib/api-client"');
-    expect(tab).toContain("confirm(");
+    // Con el diálogo del kit (`useConfirmar`, informe UX · A7), no con el `confirm()` nativo.
+    expect(tab).toMatch(/await confirmar\(\{[^}]*¿Cancelar la corrida en curso\?/);
     const modal = fuentes.find(([f]) => f.endsWith("generar-ia-modal.tsx"))![1];
-    expect(modal).toContain("confirm(");
+    expect(modal).toMatch(/await confirmar\(\{[^}]*¿Detener la generación\?/);
     const evaluaciones = fuentes.find(([f]) => f.endsWith("evaluaciones-tab.tsx"))![1];
-    expect(evaluaciones).toContain("confirm(");
+    expect(evaluaciones).toMatch(/await confirmar\(\{[^}]*¿Detener la evaluación\?/);
+    for (const c of [tab, modal, evaluaciones]) {
+      expect(c).not.toMatch(/(?<![\w.])confirm\(/);
+      expect(c).toContain("{dialogoConfirmar}");
+    }
   });
 
   it("la página de administración es de servidor, valida admin y renderiza un panel de cliente", () => {

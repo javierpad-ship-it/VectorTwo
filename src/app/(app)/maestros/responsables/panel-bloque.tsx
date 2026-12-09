@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, Select } from "@/components/ui/form";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import {
   describirPlan,
   motivoBloqueoBloque,
@@ -50,6 +51,7 @@ export function PanelBloque({
   const destino =
     destinoElegido === "" || destinoElegido === QUITAR || asignables.some((c) => c.id === destinoElegido) ? destinoElegido : "";
   const [reemplazar, setReemplazar] = useState(false);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const quitar = destino === QUITAR;
   const perfilId = destino === "" || quitar ? null : destino;
@@ -59,12 +61,19 @@ export function PanelBloque({
   const plan = useMemo(() => planBloque(celdas, ambito, { perfilId, reemplazar }), [celdas, ambito, perfilId, reemplazar]);
   const motivo = motivoBloqueoBloque(plan, { elegido: destino !== "", quitar, reemplazar });
 
-  function aplicar() {
+  async function aplicar() {
     if (motivo || ocupado) return;
     if (quitar) {
-      if (!confirm(`Se quitará el responsable de ${plan.aplicar} combinaciones ${deLabel}. Quedarán como faltantes. ¿Continuar?`)) return;
+      if (!(await confirmar({ titulo: "Quitar responsable", mensaje: `Se quitará el responsable de ${plan.aplicar} combinaciones ${deLabel}. Quedarán como faltantes. ¿Continuar?`, confirmar: "Quitar responsable" }))) return;
     } else if (plan.reemplazos > 0) {
-      if (!confirm(`Se reemplazará el responsable de ${plan.reemplazos} ${plan.reemplazos === 1 ? "combinación" : "combinaciones"} ${deLabel} por ${nombreComprador}. ¿Continuar?`)) return;
+      if (
+        !(await confirmar({
+          titulo: "Reemplazar responsable",
+          mensaje: `Se reemplazará el responsable de ${plan.reemplazos} ${plan.reemplazos === 1 ? "combinación" : "combinaciones"} ${deLabel} por ${nombreComprador}. ¿Continuar?`,
+          confirmar: "Reemplazar",
+        }))
+      )
+        return;
     }
     void onAplicar({ combinaciones: plan.combinaciones, perfil_id: perfilId, solo_faltantes: !quitar && !reemplazar }, quitar);
   }
@@ -94,13 +103,14 @@ export function PanelBloque({
       {motivo && destino !== "" && <p className="text-xs text-tinta-suave">{motivo}</p>}
 
       <div className="flex flex-wrap gap-2">
-        <Button tamano="sm" onClick={aplicar} disabled={ocupado || motivo !== null} title={motivo ?? undefined}>
+        <Button tamano="sm" onClick={() => void aplicar()} disabled={ocupado || motivo !== null} title={motivo ?? undefined}>
           {ocupado ? "Aplicando…" : "Aplicar"}
         </Button>
         <Button tamano="sm" variante="fantasma" onClick={onCerrar} disabled={ocupado}>
           Cancelar
         </Button>
       </div>
+      {dialogoConfirmar}
     </section>
   );
 }

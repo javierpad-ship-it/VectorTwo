@@ -16,6 +16,7 @@ import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
 import { Tabs } from "@/components/ui/tabs";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { BadgeTemporada, VistaPreviaNombre, mensajeError } from "../comunes";
 
 type Pestana = "generos" | "mundos" | "lineas" | "tallas";
@@ -117,6 +118,7 @@ function Lineas({ puedeEditar, onCambio }: { puedeEditar: boolean; onCambio: () 
   const [aviso, setAviso] = useState<string | null>(null);
   const [edicion, setEdicion] = useState<EdicionLinea | null>(null);
   const [filtro, setFiltro] = useState("");
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const nombreNormalizado = normalizarNombre(form.nombre);
   const codigoPropuesto = form.codigoTocado ? aCodigo(form.codigo) : aCodigo(nombreNormalizado);
@@ -168,16 +170,16 @@ function Lineas({ puedeEditar, onCambio }: { puedeEditar: boolean; onCambio: () 
     void ejecutar(() => api.patch<LineaFila>(`/api/lineas/${l.id}`, { temporada }));
   }
 
-  function alternarActivo(l: LineaFila) {
+  async function alternarActivo(l: LineaFila) {
     if (l.activo) {
       const detalle = l.nodos > 0 ? ` Quedarán ocultos ${l.nodos} nodo${l.nodos === 1 ? "" : "s"} del árbol hasta que la reactives.` : "";
-      if (!confirm(`¿Desactivar la línea ${l.nombre}?${detalle}`)) return;
+      if (!(await confirmar({ titulo: "Desactivar línea", mensaje: `¿Desactivar la línea ${l.nombre}?${detalle}`, confirmar: "Desactivar" }))) return;
     }
     void ejecutar(() => api.patch<LineaFila>(`/api/lineas/${l.id}`, { activo: !l.activo }));
   }
 
-  function eliminar(l: LineaFila) {
-    if (!confirm(`¿Eliminar definitivamente la línea ${l.nombre}? Esta acción no se puede deshacer.`)) return;
+  async function eliminar(l: LineaFila) {
+    if (!(await confirmar({ titulo: "Eliminar línea", mensaje: `¿Eliminar definitivamente la línea ${l.nombre}? Esta acción no se puede deshacer.`, confirmar: "Eliminar" }))) return;
     void ejecutar(() => api.delete(`/api/lineas/${l.id}`));
   }
 
@@ -261,7 +263,7 @@ function Lineas({ puedeEditar, onCambio }: { puedeEditar: boolean; onCambio: () 
             >
               Editar
             </Button>
-            <Button variante="fantasma" tamano="sm" disabled={ocupado} onClick={() => alternarActivo(l)}>
+            <Button variante="fantasma" tamano="sm" disabled={ocupado} onClick={() => void alternarActivo(l)}>
               {l.activo ? "Desactivar" : "Reactivar"}
             </Button>
             <Button
@@ -269,7 +271,7 @@ function Lineas({ puedeEditar, onCambio }: { puedeEditar: boolean; onCambio: () 
               tamano="sm"
               disabled={ocupado || l.nodos > 0}
               title={l.nodos > 0 ? "Está en nodos del árbol: desactívala en vez de eliminarla." : undefined}
-              onClick={() => eliminar(l)}
+              onClick={() => void eliminar(l)}
             >
               Eliminar
             </Button>
@@ -337,6 +339,7 @@ function Lineas({ puedeEditar, onCambio }: { puedeEditar: boolean; onCambio: () 
           Cambiar la temporada se guarda al instante y se refleja en el badge del árbol.
         </p>
       </Card>
+      {dialogoConfirmar}
     </div>
   );
 }

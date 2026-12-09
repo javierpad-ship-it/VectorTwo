@@ -4,6 +4,7 @@ import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { decisionTiendaSchema } from "@/lib/proyeccion/esquemas";
 import { leerSegmentos } from "@/lib/proyeccion/rutas";
 import { decidirTienda } from "@/lib/proyeccion/servicio-edicion";
+import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
 
 type Params = { params: Promise<{ id: string; tiendaId: string; anio: string }> };
 
@@ -18,6 +19,8 @@ export async function PUT(request: NextRequest, { params }: Params) {
 
   const s = await leerSegmentos(params, ["id", "tiendaId"], "Tienda no encontrada.", { anio: true, libres: ["tiendaId"] });
   if (s.respuesta) return s.respuesta;
+  const enPreparacion = await rechazoEnPreparacion(s.valores.id);
+  if (enPreparacion) return enPreparacion;
   const { datos, respuesta } = await leerCuerpo(request, decisionTiendaSchema);
   if (respuesta) return respuesta;
   const r = await decidirTienda(s.valores.id, s.valores.tiendaId, s.anio, datos, { id: perfil.id, nombre: perfil.nombre, rol });

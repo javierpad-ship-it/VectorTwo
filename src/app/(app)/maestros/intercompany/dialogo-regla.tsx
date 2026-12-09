@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { useAccion, useAplicabilidad } from "./use-intercompany";
 import {
   avisoMarcaSinClave,
@@ -76,6 +77,7 @@ export function DialogoRegla({
   );
   const [soloAmbito, setSoloAmbito] = useState(true);
   const [intentado, setIntentado] = useState(false);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const editando = modo.tipo === "editar";
   const claveFija = modo.tipo !== "nueva";
@@ -104,7 +106,7 @@ export function DialogoRegla({
       onCerrar();
       return;
     }
-    if (sinClave && !confirm(`${TEXTO_AVISO_SIN_CLAVE}\n\n¿Guardarla de todos modos?`)) return;
+    if (sinClave && !(await confirmar({ titulo: "Regla no aplicable por ahora", mensaje: `${TEXTO_AVISO_SIN_CLAVE}\n\n¿Guardarla de todos modos?`, confirmar: "Guardar de todos modos", peligro: false }))) return;
     const r = await accion.ejecutar(() =>
       editando ? api.patch<ReglaIntercompanyApi>(`/api/intercompany/reglas/${modo.regla.id}`, cambios) : api.post<ReglaIntercompanyApi>("/api/intercompany/reglas", cuerpoCrear(valores))
     );
@@ -271,6 +273,7 @@ export function DialogoRegla({
 
         {sinClave && <Alert>{TEXTO_AVISO_SIN_CLAVE} Al guardar se te pedirá confirmar.</Alert>}
       </form>
+      {dialogoConfirmar}
     </Modal>
   );
 }

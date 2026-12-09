@@ -72,8 +72,8 @@ describe("estructura de la pantalla /planificacion/proyeccion", () => {
     expect(p).toMatch(/onCerrar=\{viva === null && !proyeccion\.foto_motivo \?/);
     expect(p).toMatch(/onArchivar=\{viva === null && !proyeccion\.foto_motivo \?/);
     expect(p).toContain("<AlertaError");
-    expect(fuente(`${DIR}linea-tab.tsx`)).toMatch(/confirm\(`Se copiará el reparto con la curva nueva/);
-    expect(fuente(`${DIR}factores-tab.tsx`)).toMatch(/confirm\(\s*"Sincronizar vuelve a calcular el factor relativo/);
+    expect(fuente(`${DIR}linea-tab.tsx`)).toMatch(/await confirmar\(\{[^}]*mensaje: `Se copiará el reparto con la curva nueva/);
+    expect(fuente(`${DIR}factores-tab.tsx`)).toMatch(/await confirmar\(\{[\s\S]*?mensaje:\s*"Sincronizar vuelve a calcular el factor relativo/);
   });
 
   it("las mutaciones usan POST, PUT, PATCH o DELETE; ningún GET lleva efectos", () => {
@@ -143,8 +143,8 @@ describe("estructura de la pantalla /planificacion/proyeccion", () => {
     expect(fuente(`${DIR}cerrar-modal.tsx`)).toContain("CODIGOS_CIERRE_BLOQUEADO_NINO");
   });
 
-  it("la versión vigente es 0.28.1 · M8 i", () => {
-    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.28.1 · M8 i"');
+  it("la versión vigente es 0.29.0 · M7 q", () => {
+    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.29.0 · M7 q"');
   });
 });
 

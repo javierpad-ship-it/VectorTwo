@@ -118,6 +118,50 @@ describe("useConfirmar y DialogoConfirmar", () => {
   });
 });
 
+describe("Sin confirm() nativo en toda la app (informe UX · A7, cambio de fondo 8)", () => {
+  /** Archivos de `src/` a los que se les permite el `confirm()` nativo, con su motivo. Hoy ninguno: si aparece uno, va aquí con razón. */
+  const EXCEPCIONES: Record<string, string> = {};
+  const todos = archivos("src");
+
+  it("ningún archivo de src/ llama a confirm() (ni window.confirm) fuera de la lista de excepciones", () => {
+    const conConfirm = todos.filter((f) => {
+      const c = sinComentarios(fuente(f));
+      return CONFIRM_NATIVO.test(c) || /\b(window|globalThis|self)\.confirm\(/.test(c);
+    });
+    expect(conConfirm.sort()).toEqual(Object.keys(EXCEPCIONES).sort());
+  });
+
+  it("todo componente que llama a useConfirmar() pinta su diálogo", () => {
+    const componentes = todos.filter((f) => f.endsWith(".tsx") && !f.startsWith("src/components/ui/") && sinComentarios(fuente(f)).includes("useConfirmar()"));
+    expect(componentes.length).toBeGreaterThan(40);
+    for (const f of componentes) {
+      const c = sinComentarios(fuente(f));
+      // Por componente, no solo por archivo: cada llamada a useConfirmar() necesita su diálogo pintado.
+      const llamadas = (c.match(/useConfirmar\(\)/g) ?? []).length;
+      const pintados = (c.match(/\{(dialogoConfirmar|dialogo)\}/g) ?? []).length;
+      expect(pintados, f).toBeGreaterThanOrEqual(llamadas);
+    }
+  });
+
+  it("los hooks que confirman devuelven `dialogoConfirmar` y la pantalla que los usa lo pinta", () => {
+    const hooks = todos.filter((f) => f.endsWith(".ts") && sinComentarios(fuente(f)).includes("useConfirmar()"));
+    expect(hooks.length).toBeGreaterThanOrEqual(5);
+    for (const h of hooks) {
+      const c = sinComentarios(fuente(h));
+      expect(c, h).toMatch(/\bdialogoConfirmar\s*[,}]/);
+      const nombre = c.match(/export function (use\w+)/)?.[1];
+      expect(nombre, h).toBeTruthy();
+      const usos = todos.filter((f) => f !== h && new RegExp(`=\\s*${nombre}[<(]`).test(fuente(f)));
+      expect(usos.length, `${nombre} no tiene pantallas que lo usen`).toBeGreaterThan(0);
+      for (const u of usos) {
+        const variable = fuente(u).match(new RegExp(`const (\\w+) = ${nombre}[<(]`))?.[1];
+        expect(variable, `${u} usa ${nombre} sin guardarlo en una variable`).toBeTruthy();
+        expect(fuente(u), `${u} no pinta ${variable}.dialogoConfirmar`).toContain(`{${variable}.dialogoConfirmar}`);
+      }
+    }
+  });
+});
+
 describe("Usuarios: la contraseña nueva va en un diálogo con campos ocultos (sin prompt)", () => {
   it("validarClaveNueva: mínimo de la API y las dos copias iguales", () => {
     expect(validarClaveNueva("corta", "corta")).toBe("La contraseña debe tener al menos 8 caracteres.");

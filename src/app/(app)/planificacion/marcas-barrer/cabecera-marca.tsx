@@ -12,6 +12,7 @@ import { Card } from "@/components/ui/card";
 import { ChipsMultiples } from "@/components/ui/chips-multiples";
 import { Field, Select } from "@/components/ui/form";
 import { Switch } from "@/components/ui/switch";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { useAccion } from "./use-marcas-barrer";
 import { ETIQUETA_MODALIDAD_BARRER as ETIQUETA_MODALIDAD, ETIQUETA_MODO, periodoCorto, textoNino, TEXTO_AVISO, type ParametrosVista } from "./vista";
 
@@ -37,6 +38,7 @@ export function CabeceraMarca({
   const { marca, parametros: p } = analisis;
   const asignaciones = useGmlEspecial(false);
   const accion = useAccion();
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const mia = asignaciones.datos?.marcas.find((m) => m.id === marca.id);
   const gmlAsignados = mia?.gml ?? [];
   const nombreGml = (g: { genero: string; mundo: string; linea: string }) => `${g.genero} · ${g.mundo} · ${g.linea}`;
@@ -45,7 +47,7 @@ export function CabeceraMarca({
     if (!MODALIDADES_ELEGIBLES.includes(valor as ModalidadEfectiva) || valor === marca.modalidad) return;
     const nueva = valor as ModalidadEfectiva;
     const cambian = marca.modalidad === "mixta" ? marca.gml_especificos.map((g) => g.ruta) : gmlAsignados.map(nombreGml);
-    if (!confirm(textoConfirmarModalidad({ nombre: marca.nombre, de: marca.modalidad, a: nueva, gml: cambian, tieneReparto: analisis.vigente !== null }))) return;
+    if (!(await confirmar({ titulo: "Cambiar la modalidad", mensaje: textoConfirmarModalidad({ nombre: marca.nombre, de: marca.modalidad, a: nueva, gml: cambian, tieneReparto: analisis.vigente !== null }), confirmar: "Cambiar modalidad", peligro: false }))) return;
     const r = await accion.ejecutar(() => api.patch(`/api/marcas/${marca.id}`, cuerpoModalidad(nueva)));
     if (r.ok) onModalidadCambiada(nueva);
   }
@@ -163,6 +165,7 @@ export function CabeceraMarca({
           {marca.modalidad === "mixta" ? ` y ${formatearNumero(analisis.unidades_especificas)} específicas` : ""}.
         </p>
       </div>
+      {dialogoConfirmar}
     </Card>
   );
 }

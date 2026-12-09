@@ -268,3 +268,19 @@ export const fotosQuerySchema = z.object({
   motivo: z.enum(["mensual", "manual", "aprobacion", "cierre_anio"], "El tipo de foto no es válido.").optional(),
   cursor: z.string("El cursor debe ser texto.").max(120, "El cursor no es válido.").optional(),
 });
+
+// ─── 07k: cambio de año (E3) ───
+
+/**
+ * `POST /api/proyeccion/cambio-de-anio`: `{ simular: boolean, confirmacion?: true }`. Para abrir (`simular: false`) la confirmación es obligatoria (la
+ * casilla «Entiendo que Compras pasará a…» del modal, §4.5); con `simular: true` se ignora.
+ */
+export const cambioDeAnioSchema = z
+  .strictObject({
+    simular: z.boolean("Indica si es una vista previa (simular: true) o si se abre el año (simular: false)."),
+    confirmacion: z.literal(true, "La confirmación solo puede ser true.").optional(),
+  })
+  .refine((c) => c.simular || c.confirmacion === true, {
+    message: "Para abrir el año nuevo marca «Entiendo que Compras pasará a la proyección nueva».",
+    path: ["confirmacion"],
+  });

@@ -55,7 +55,7 @@ function valorParametro(v: unknown, tipo: string): unknown {
   return v;
 }
 
-function errorDe(e: unknown): ErrorBase {
+export function errorDe(e: unknown): ErrorBase {
   const x = e as { code?: string; message?: string };
   return { codigo: x.code ?? "?", mensaje: x.message ?? String(e) };
 }

@@ -111,6 +111,26 @@ export function destinosDeEscritura<P extends ProyeccionElegible>(proyecciones: 
     .sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0));
 }
 
+/**
+ * 07k §3.4 (E3): ¿puede la Mesa escribir en `proyeccion`? Sin viva (modo de transición), lo de siempre (`null`: la regla de estado de la mesa).
+ * Con viva: solo en la viva (`409 proyeccion_no_editable`; p. ej. la proyección en preparación del cambio de año) y solo si es del año de la mesa,
+ * el de `k'` (`409 sin_viva_del_anio`: se publicó enero y todavía no se abrió el año nuevo). `anioMesa = null` (sin meses publicados) no rechaza.
+ */
+export function rechazoDestinoMesa(a: { proyeccionId: string; viva: { id: string; nombre: string; anio_en_curso: number } | null; anioMesa: number | null }): RechazoRegla | null {
+  if (!a.viva) return null;
+  if (a.proyeccionId !== a.viva.id) {
+    return { status: 409, codigo: "proyeccion_no_editable", mensaje: `La mesa escribe solo en la proyección viva («${a.viva.nombre}»). Vuelve a cargar.` };
+  }
+  if (a.anioMesa !== null && a.viva.anio_en_curso !== a.anioMesa) {
+    return {
+      status: 409,
+      codigo: "sin_viva_del_anio",
+      mensaje: `La proyección viva es de ${a.viva.anio_en_curso} y la mesa es de ${a.anioMesa}: abre ${a.anioMesa}–${a.anioMesa + 1} en Proyección para escribir la mesa.`,
+    };
+  }
+  return null;
+}
+
 /** La que se abre por defecto donde hace falta «la en trabajo» (M14, Inicio, 07i «Ajustar»): la viva; sin viva, la en trabajo más reciente. */
 export function enTrabajoPorDefecto<P extends ProyeccionElegible>(proyecciones: readonly P[], anio?: number): P | null {
   const viva = vivaDeLista(proyecciones);

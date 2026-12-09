@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Chips, type ChipItem } from "@/components/ui/chips";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Field, Input } from "@/components/ui/form";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { descargarCsv } from "@/components/importador/csv";
 import { aCodigo, normalizarNombre } from "@/lib/arbol/normalizar";
 import { formatearNumero, mensajeError, plural } from "@/lib/formato";
@@ -95,6 +96,7 @@ export function MapeosTab({ mapeos: m }: { mapeos: ReturnType<typeof useMapeos> 
   const [editando, setEditando] = useState<{ mapeo: MapeoApi; modo: "destino" | "nota" } | null>(null);
   const [creando, setCreando] = useState(false);
   const [importando, setImportando] = useState(false);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const lista = useMemo(() => m.datos?.mapeos ?? [], [m.datos]);
   const resumen = m.datos?.resumen;
@@ -142,10 +144,12 @@ export function MapeosTab({ mapeos: m }: { mapeos: ReturnType<typeof useMapeos> 
     });
   }
 
-  function eliminar(x: MapeoApi) {
-    const ok = confirm(
-      `¿Eliminar el mapeo ${textoOrigen(x.origen)} → ${textoDestinoMapeo(x)}?\n\nNo cambia los meses ya cargados; para que deje de aplicarse en ellos, recarga el mes.`
-    );
+  async function eliminar(x: MapeoApi) {
+    const ok = await confirmar({
+      titulo: "Eliminar mapeo",
+      mensaje: `¿Eliminar el mapeo ${textoOrigen(x.origen)} → ${textoDestinoMapeo(x)}?\n\nNo cambia los meses ya cargados; para que deje de aplicarse en ellos, recarga el mes.`,
+      confirmar: "Eliminar",
+    });
     if (!ok) return;
     void accion(`eliminar-${x.id}`, async () => {
       await apiMapeos.eliminar(x.id);
@@ -220,7 +224,7 @@ export function MapeosTab({ mapeos: m }: { mapeos: ReturnType<typeof useMapeos> 
             <Button variante="fantasma" tamano="sm" disabled={quieto} onClick={() => alternarActivo(x)} aria-label={`${x.activo ? "Desactivar" : "Reactivar"} el mapeo de ${nombre}`}>
               {ocupado === `activo-${x.id}` ? "Guardando…" : x.activo ? "Desactivar" : "Reactivar"}
             </Button>
-            <Button variante="peligro" tamano="sm" disabled={quieto} onClick={() => eliminar(x)} aria-label={`Eliminar el mapeo de ${nombre}`}>
+            <Button variante="peligro" tamano="sm" disabled={quieto} onClick={() => void eliminar(x)} aria-label={`Eliminar el mapeo de ${nombre}`}>
               {ocupado === `eliminar-${x.id}` ? "Eliminando…" : "Eliminar"}
             </Button>
           </span>
@@ -308,6 +312,7 @@ export function MapeosTab({ mapeos: m }: { mapeos: ReturnType<typeof useMapeos> 
         />
       )}
       {creando && <NuevoMapeo onCerrar={() => setCreando(false)} onGuardado={() => terminarEdicion("Mapeo creado. Se aplicará en las próximas lecturas; los meses ya publicados no cambian hasta recargarlos.")} />}
+      {dialogoConfirmar}
     </div>
   );
 }

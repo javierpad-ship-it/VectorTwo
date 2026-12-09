@@ -47,6 +47,12 @@ export async function leerProyeccionDb(db: Db, id: string) {
   return { data, error };
 }
 
+/** 07k E3: lo justo para saber si una proyección es la del año nuevo en preparación (`en-preparacion.ts`): su estado y de cuál se copió. */
+export async function leerEstadoCopiaDb(db: Db, id: string) {
+  const { data, error } = await db.from("proyecciones").select("id, estado, es_viva, foto_motivo, anio_en_curso, copiada_de_id").eq("id", id).maybeSingle();
+  return { data, error };
+}
+
 /** Todas las proyecciones, las más recientes primero. */
 export function listarProyeccionesDb(db: Db) {
   return leerTodo<ProyeccionDb>((d, h) =>
@@ -72,6 +78,36 @@ export async function leerFotosDb(db: Db, q: { anio?: number; motivos?: readonly
   if (q.despuesDe) c = c.or(`foto_tomada_at.lt.${q.despuesDe.tomada},and(foto_tomada_at.eq.${q.despuesDe.tomada},id.lt.${q.despuesDe.id})`);
   const { data, error } = await c.order("foto_tomada_at", { ascending: false }).order("id", { ascending: false }).limit(q.limite);
   return { data: data ?? [], error };
+}
+
+/**
+ * 07k E3: las proyecciones activas en trabajo de un año (en el cambio de año, la en preparación del año siguiente; a lo sumo una por año desde el paso,
+ * `proyecciones_en_trabajo_anio_uniq`). Las más recientes primero.
+ */
+export async function leerEnTrabajoDeAnioDb(db: Db, anioEnCurso: number) {
+  const { data, error } = await db
+    .from("proyecciones")
+    .select("*")
+    .eq("anio_en_curso", anioEnCurso)
+    .eq("estado", "en_trabajo")
+    .eq("activo", true)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(10);
+  return { data: data ?? [], error };
+}
+
+/** 07k E3 (I4): la foto `cierre_anio` de un año (la viva de ese año después del cambio de año); la más reciente si hubiera más de una. */
+export async function leerCierreAnioDb(db: Db, anioEnCurso: number) {
+  const { data, error } = await db
+    .from("proyecciones")
+    .select("*")
+    .eq("anio_en_curso", anioEnCurso)
+    .eq("foto_motivo", "cierre_anio")
+    .order("foto_tomada_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1);
+  return { data: data && data.length > 0 ? data[0] : null, error };
 }
 
 export async function leerCerradaDeAnio(db: Db, anioEnCurso: number) {

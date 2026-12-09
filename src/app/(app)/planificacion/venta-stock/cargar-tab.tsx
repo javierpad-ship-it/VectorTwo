@@ -119,6 +119,7 @@ export function CargarTab({ onPublicado }: { onPublicado: () => void }) {
       )}
 
       <AvanceCarga c={c} />
+      {c.dialogoConfirmar}
     </div>
   );
 }

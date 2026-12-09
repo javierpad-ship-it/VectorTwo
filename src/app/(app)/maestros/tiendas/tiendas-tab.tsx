@@ -20,6 +20,7 @@ import { Input, Select } from "@/components/ui/form";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Alert } from "@/components/ui/alert";
 import { Chips, type ChipItem } from "@/components/ui/chips";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { VistaPreviaNombre } from "@/components/catalogo/vista-previa-nombre";
 import { BadgeEstado, BadgeTipo, formatearFecha, formatearMonto } from "./comunes";
 import { EditarTiendaDialogo } from "./editar-tienda-dialogo";
@@ -65,6 +66,7 @@ export function TiendasTab({
   const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>("todas");
   const [filtroZona, setFiltroZona] = useState<string>(ZONA_TODAS);
   const [busqueda, setBusqueda] = useState("");
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   // ─── Valores ya usados para los <datalist> (sobre todas las filas, activas o no) ───
   const { zonas, razones } = useMemo(() => {
@@ -187,20 +189,22 @@ export function TiendasTab({
     if (r.ok) setEditando(null);
   }
 
-  function alternarActivo(t: TiendaFila) {
+  async function alternarActivo(t: TiendaFila) {
     if (t.activo && t.estado === "Activa") {
       if (
-        !confirm(
-          `La tienda sigue abierta. Si cerró, registra la fecha de cierre en lugar de desactivarla.\n\n¿Desactivar ${t.codigo} · ${t.nombre} de todos modos? Dejará de aparecer en los selectores y las cargas de venta la omitirán.`
-        )
+        !(await confirmar({
+          titulo: "Desactivar tienda",
+          mensaje: `La tienda sigue abierta. Si cerró, registra la fecha de cierre en lugar de desactivarla.\n\n¿Desactivar ${t.codigo} · ${t.nombre} de todos modos? Dejará de aparecer en los selectores y las cargas de venta la omitirán.`,
+          confirmar: "Desactivar",
+        }))
       )
         return;
     }
     void ejecutar(() => api.patch<TiendaFila>(`/api/tiendas/${t.id}`, { activo: !t.activo } satisfies EditarTiendaCuerpo));
   }
 
-  function eliminar(t: TiendaFila) {
-    if (!confirm(`¿Eliminar definitivamente la tienda ${t.codigo} · ${t.nombre}? Esta acción no se puede deshacer.`)) return;
+  async function eliminar(t: TiendaFila) {
+    if (!(await confirmar({ titulo: "Eliminar tienda", mensaje: `¿Eliminar definitivamente la tienda ${t.codigo} · ${t.nombre}? Esta acción no se puede deshacer.`, confirmar: "Eliminar" }))) return;
     void ejecutar(() => api.delete(`/api/tiendas/${t.id}`));
   }
 
@@ -237,10 +241,10 @@ export function TiendasTab({
           <Button variante="fantasma" tamano="sm" disabled={ocupado} onClick={() => abrirEdicion(t)}>
             Editar
           </Button>
-          <Button variante="fantasma" tamano="sm" disabled={ocupado} onClick={() => alternarActivo(t)}>
+          <Button variante="fantasma" tamano="sm" disabled={ocupado} onClick={() => void alternarActivo(t)}>
             {t.activo ? "Desactivar" : "Reactivar"}
           </Button>
-          <Button variante="peligro" tamano="sm" disabled={ocupado} onClick={() => eliminar(t)}>
+          <Button variante="peligro" tamano="sm" disabled={ocupado} onClick={() => void eliminar(t)}>
             Eliminar
           </Button>
         </div>
@@ -337,6 +341,7 @@ export function TiendasTab({
           onCerrar={cerrarEdicion}
         />
       )}
+      {dialogoConfirmar}
     </div>
   );
 }

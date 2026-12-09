@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/card";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Modal } from "@/components/ui/modal";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { AniosAtipicosCard } from "./anios-atipicos-card";
 import { ALTAS_PRELLENADAS, altasFaltantes, type AltaPrellenada } from "./atajos";
 import { TEMPORADAS_AGRUPACION } from "@/lib/curvas/tipos-api";
@@ -75,6 +76,7 @@ export function PeriodosTab({
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [edicion, setEdicion] = useState<{ id: string; valores: ValoresPeriodo } | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const sinRevisar = useMemo(() => agrupaciones.filter((a) => a.activo && a.temporada === "todo_el_ano").length, [agrupaciones]);
   const faltantes = useMemo(() => altasFaltantes(periodos), [periodos]);
 
@@ -124,13 +126,13 @@ export function PeriodosTab({
     if (ok) setEdicion(null);
   }
 
-  function alternarActivo(p: PeriodoAtipicoLista) {
-    if (p.activo && !confirm(`¿Desactivar el periodo «${p.motivo}»? Dejará de contar en los cálculos, pero se conserva el registro.`)) return;
+  async function alternarActivo(p: PeriodoAtipicoLista) {
+    if (p.activo && !(await confirmar({ titulo: "Desactivar periodo", mensaje: `¿Desactivar el periodo «${p.motivo}»? Dejará de contar en los cálculos, pero se conserva el registro.`, confirmar: "Desactivar" }))) return;
     void ejecutar(() => api.patch<PeriodoAtipicoLista>(`/api/periodos-atipicos/${p.id}`, { activo: !p.activo }));
   }
 
-  function eliminar(p: PeriodoAtipicoLista) {
-    if (!confirm(`¿Eliminar definitivamente el periodo «${p.motivo}»? Esta acción no se puede deshacer.`)) return;
+  async function eliminar(p: PeriodoAtipicoLista) {
+    if (!(await confirmar({ titulo: "Eliminar periodo", mensaje: `¿Eliminar definitivamente el periodo «${p.motivo}»? Esta acción no se puede deshacer.`, confirmar: "Eliminar" }))) return;
     void ejecutar(() => api.delete(`/api/periodos-atipicos/${p.id}`));
   }
 
@@ -358,6 +360,7 @@ export function PeriodosTab({
           </form>
         </Modal>
       )}
+      {dialogoConfirmar}
     </div>
   );
 }

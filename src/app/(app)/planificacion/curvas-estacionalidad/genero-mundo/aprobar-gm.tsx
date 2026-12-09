@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/form";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { formatearFechaHora } from "../vista";
 import {
   NINGUNA,
@@ -92,6 +93,7 @@ export function AprobarGM({
   const pctTexto = pctControlado ?? pctInterno;
   const [nota, setNota] = useState("");
   const [objetivoTexto, setObjetivoTexto] = useState("");
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   function escribirPct(texto: string) {
     setPctInterno(texto);
@@ -142,7 +144,7 @@ export function AprobarGM({
       huella: detalle.huella_datos,
       versionVigente: vigente?.version ?? null,
     });
-    if (!confirm(textoConfirmarGM({ titulo, anio, version, pct, base, vigente, desactualizadas: enTrabajo, resumen, hayNino: conNino }))) return;
+    if (!(await confirmar({ titulo: `Aprobar v${version} de ${anio}`, mensaje: textoConfirmarGM({ titulo, anio, version, pct, base, vigente, desactualizadas: enTrabajo, resumen, hayNino: conNino }), confirmar: `Aprobar v${version}`, peligro: false }))) return;
     await onAprobar(cuerpo);
   }
 
@@ -163,7 +165,7 @@ export function AprobarGM({
       huella: detalle.huella_datos,
       versionVigente: vigente?.version ?? null,
     });
-    if (!confirm(textoConfirmarReaprobar({ titulo, anio, version, r: reaprobar }))) return;
+    if (!(await confirmar({ titulo: `Reaprobar ${anio}`, mensaje: textoConfirmarReaprobar({ titulo, anio, version, r: reaprobar }), confirmar: "Reaprobar", peligro: false }))) return;
     await onAprobar(cuerpo);
   }
 
@@ -296,6 +298,7 @@ export function AprobarGM({
           en el historial.
         </p>
       </div>
+      {dialogoConfirmar}
     </Card>
   );
 }

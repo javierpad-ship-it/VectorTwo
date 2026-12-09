@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { CeldaAplicable, CeldaImi, CeldaPctDirecto } from "./comunes";
 import { useAccion } from "./use-intercompany";
 import { agruparPorClave, periodoCorto, reglaAnterior, rigeEn, soloFecha, textoConfirmarEliminar, textoErrorAccion } from "./vista";
@@ -39,10 +40,11 @@ export function PestanaHistorial({
 }) {
   const accion = useAccion();
   const [eliminando, setEliminando] = useState<string | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const grupos = useMemo(() => agruparPorClave(reglas), [reglas]);
 
   async function eliminar(r: ReglaIntercompanyApi) {
-    if (!confirm(textoConfirmarEliminar(r, reglaAnterior(r, todas)))) return;
+    if (!(await confirmar({ titulo: "Eliminar regla", mensaje: textoConfirmarEliminar(r, reglaAnterior(r, todas)), confirmar: "Eliminar" }))) return;
     setEliminando(r.id);
     const res = await accion.ejecutar(() => api.delete<EliminarReglaApi>(`/api/intercompany/reglas/${r.id}`));
     setEliminando(null);
@@ -112,6 +114,7 @@ export function PestanaHistorial({
           </Card>
         ))
       )}
+      {dialogoConfirmar}
     </div>
   );
 }

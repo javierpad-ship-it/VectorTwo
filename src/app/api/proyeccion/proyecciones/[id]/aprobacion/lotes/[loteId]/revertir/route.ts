@@ -4,6 +4,7 @@ import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { revertirSchema } from "@/lib/aprobacion/esquemas";
 import { MENSAJE_LOTE_NO_ENCONTRADO, revertirLote } from "@/lib/aprobacion/servicio";
 import { leerSegmentos } from "@/lib/proyeccion/rutas";
+import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
 
 type Params = { params: Promise<{ id: string; loteId: string }> };
 
@@ -25,6 +26,8 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   const s = await leerSegmentos(params, ["id", "loteId"], MENSAJE_LOTE_NO_ENCONTRADO);
   if (s.respuesta) return s.respuesta;
+  const enPreparacion = await rechazoEnPreparacion(s.valores.id);
+  if (enPreparacion) return enPreparacion;
   const { datos, respuesta } = await leerCuerpo(request, revertirSchema);
   if (respuesta) return respuesta;
   const r = await revertirLote(s.valores.id, s.valores.loteId, datos, { id: perfil.id, nombre: perfil.nombre, rol });

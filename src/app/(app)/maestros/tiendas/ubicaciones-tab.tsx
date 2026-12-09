@@ -16,6 +16,7 @@ import { Card } from "@/components/ui/card";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Field, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { formatearFechaCorta } from "./comunes";
 
 const URL_UBICACIONES = "/api/tiendas/ubicaciones-ignoradas";
@@ -55,6 +56,7 @@ export function UbicacionesTab({
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [editando, setEditando] = useState<UbicacionIgnoradaApi | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const nombreNormal = normalizarNombre(nombre);
   const motivoForm = motivoNoGuardar(nombre, nota);
@@ -80,7 +82,7 @@ export function UbicacionesTab({
   }
 
   async function quitar(u: UbicacionIgnoradaApi) {
-    if (!confirm(`«${u.nombre}» volverá a salir como tienda desconocida en la próxima lectura. ¿Quitarla de la lista?`)) return;
+    if (!(await confirmar({ titulo: "Quitar de las ubicaciones ignoradas", mensaje: `«${u.nombre}» volverá a salir como tienda desconocida en la próxima lectura. ¿Quitarla de la lista?`, confirmar: "Quitar", peligro: false }))) return;
     setOcupado(true);
     setError(null);
     setAviso(null);
@@ -189,6 +191,7 @@ export function UbicacionesTab({
           }}
         />
       )}
+      {dialogoConfirmar}
     </div>
   );
 }

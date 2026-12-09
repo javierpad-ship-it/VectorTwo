@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Field, Input, Select } from "@/components/ui/form";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import type { EstimacionApi, EvaluacionApi, GrupoGeneroIa, MetricasRepartoApi } from "@/lib/ia/tipos-api";
 import { AlertaError, Cargando, NUM } from "@/app/(app)/planificacion/proyeccion/comunes";
 import { ResumenEstimacion } from "@/app/(app)/planificacion/proyeccion/generar-ia-modal";
@@ -192,6 +193,7 @@ function NuevaEvaluacion({ config, evaluaciones, onTermino }: { config: Respuest
   const [errores, setErrores] = useState<string[]>([]);
   const [estimacion, setEstimacion] = useState<EstimacionApi | null>(null);
   const cond = useConducirEvaluacion(onTermino);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const corriendo = cond.estado.fase === "corriendo";
   const terminada = cond.estado.fase === "terminada";
   const sinModelos = servicio.modelos_permitidos.length === 0;
@@ -226,8 +228,8 @@ function NuevaEvaluacion({ config, evaluaciones, onTermino }: { config: Respuest
     }
   }
 
-  function detener() {
-    if (!confirm("¿Detener la evaluación? Termina el paso en curso y se cancela; el intento queda registrado como cancelado.")) return;
+  async function detener() {
+    if (!(await confirmar({ titulo: "Detener la evaluación", mensaje: "¿Detener la evaluación? Termina el paso en curso y se cancela; el intento queda registrado como cancelado.", confirmar: "Detener", cancelar: "Volver" }))) return;
     cond.detener();
   }
 
@@ -316,7 +318,7 @@ function NuevaEvaluacion({ config, evaluaciones, onTermino }: { config: Respuest
         {cond.estado.fase !== "inactiva" && <ProgresoEvaluacion estado={cond.estado} />}
         {corriendo && (
           <div className="flex justify-end">
-            <Button variante="peligro" disabled={cond.estado.deteniendo} onClick={detener}>
+            <Button variante="peligro" disabled={cond.estado.deteniendo} onClick={() => void detener()}>
               {cond.estado.deteniendo ? "Deteniendo…" : "Detener"}
             </Button>
           </div>
@@ -336,6 +338,7 @@ function NuevaEvaluacion({ config, evaluaciones, onTermino }: { config: Respuest
           </div>
         )}
       </div>
+      {dialogoConfirmar}
     </Card>
   );
 }

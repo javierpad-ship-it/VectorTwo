@@ -2,13 +2,14 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { argumentosDeCierre, saludDeCierre } from "@/lib/direccion/cierre";
 import { CacheDireccion } from "@/lib/direccion/cache";
 import { avisoMesaDeProyeccion } from "@/lib/mesa/servicio-pendientes";
-import type { ProyeccionDb } from "./consultas";
+import { leerEnTrabajoDeAnioDb, type ProyeccionDb } from "./consultas";
+import { disponibilidadCambioDeAnio, kPrimaDeDatos } from "./cambio-de-anio-reglas";
 import { leerEstadoInicial } from "./servicio";
 import { calculoEnCurso } from "./reglas";
 import type { SaludApi } from "./salud";
-import { aProyeccionApi, falla, fallaMensaje, listo, sello, type Db, type Salida } from "./servicio-base";
+import { aProyeccionApi, falla, fallaDb, fallaMensaje, listo, sello, type Db, type Salida } from "./servicio-base";
 import type { Motivo } from "./tipos-api";
-import type { FotoApi, ListaFotosApi, ProyeccionVivaApi, RespuestaProyeccionConVivaApi } from "./tipos-viva";
+import type { CambioDeAnioApi, FotoApi, ListaFotosApi, ProyeccionVivaApi, RespuestaProyeccionConVivaApi } from "./tipos-viva";
 import { leerFotoReferencia, leerKPrima, leerRevision, leerUltimoEvento, leerViva, listarFotos, rolDeEvento, tomarFotoManual } from "./viva";
 import { cambiosDesdeFoto, MENSAJES_VIVA, totalesDeResumen } from "./viva-reglas";
 
@@ -100,12 +101,29 @@ export async function leerEstadoInicialConViva(): Promise<Salida<RespuestaProyec
   if (base.respuesta) return falla(base.respuesta);
   if (vivaR.respuesta) return falla(vivaR.respuesta);
   let viva: ProyeccionVivaApi | null = null;
+  let cambio = disponibilidadCambioDeAnio(null, null);
   if (vivaR.data) {
     const v = await vivaParaApi(d, vivaR.data);
     if (v.respuesta) return falla(v.respuesta);
     viva = v.data;
+    // `k'` con el mismo contexto con que la ruta de cambio de año lo decide (`hastaPorDefecto` de los meses publicados y el último mes cerrado).
+    const c = await cambioDeAnioDe(d, vivaR.data, kPrimaDeDatos(base.data.datos));
+    if (c.respuesta) return falla(c.respuesta);
+    cambio = c.data;
   }
-  return listo({ ...base.data, proyecciones: base.data.proyecciones.filter((p) => !p.foto_motivo), viva });
+  return listo({ ...base.data, proyecciones: base.data.proyecciones.filter((p) => !p.foto_motivo), viva, cambio_de_anio: cambio });
+}
+
+/**
+ * E3 (§3.2): `cambio_de_anio` de `GET /api/proyeccion`: disponible cuando `k'` está en el año siguiente al de la viva; con la proyección en
+ * preparación que dejó una vista previa, si la hay (una en trabajo del año nuevo copiada de la viva).
+ */
+export async function cambioDeAnioDe(d: Db, viva: ProyeccionDb, kPrima: string | null): Promise<Salida<CambioDeAnioApi>> {
+  const disp = disponibilidadCambioDeAnio(viva, kPrima);
+  if (!disp.disponible || disp.anio_nuevo === null) return listo(disp);
+  const enTrabajo = await leerEnTrabajoDeAnioDb(d, disp.anio_nuevo);
+  if (enTrabajo.error) return fallaDb(enTrabajo.error, "proyección: leer la del año nuevo");
+  return listo({ ...disp, en_preparacion_id: enTrabajo.data.find((p) => p.copiada_de_id === viva.id)?.id ?? null });
 }
 
 /** `GET /api/proyeccion/fotos`. */

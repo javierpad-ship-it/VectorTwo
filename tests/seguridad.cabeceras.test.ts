@@ -16,6 +16,7 @@ describe("construirCsp (etapa 1: sin nonce, Report-Only)", () => {
     const d = directivas(construirCsp(prod));
     expect(d.get("default-src")).toEqual(["'self'"]);
     expect(d.get("script-src")).toEqual(["'self'", "'unsafe-inline'"]);
+    expect(d.get("script-src-attr")).toEqual(["'none'"]);
     expect(d.get("style-src")).toEqual(["'self'", "'unsafe-inline'"]);
     expect(d.get("img-src")).toEqual(["'self'", "data:", "blob:", SUPABASE]);
     expect(d.get("font-src")).toEqual(["'self'"]);
@@ -34,7 +35,23 @@ describe("construirCsp (etapa 1: sin nonce, Report-Only)", () => {
   it("desarrollo: unsafe-eval y websocket local para HMR; el resto igual", () => {
     const d = directivas(construirCsp(dev));
     expect(d.get("script-src")).toEqual(["'self'", "'unsafe-inline'", "'unsafe-eval'"]);
+    expect(d.get("script-src-attr")).toEqual(["'none'"]);
     expect(d.get("connect-src")).toEqual(["'self'", SUPABASE, "ws://localhost:*", "ws://127.0.0.1:*"]);
+  });
+
+  it("ninguna directiva se repite (el navegador ignora la segunda en silencio)", () => {
+    for (const o of [prod, dev]) {
+      const nombres = construirCsp(o).split("; ").map((x) => x.split(" ")[0]);
+      expect(new Set(nombres).size).toBe(nombres.length);
+    }
+  });
+
+  it("ninguna fuente comodín ni esquema abierto (*, https:, http:) en ninguna directiva", () => {
+    for (const o of [prod, dev]) {
+      for (const [nombre, fuentes] of directivas(construirCsp(o))) {
+        for (const f of fuentes) expect(["*", "https:", "http:", "'unsafe-hashes'"], `${nombre}: ${f}`).not.toContain(f);
+      }
+    }
   });
 
   it("no usa upgrade-insecure-requests ni report-uri/report-to (nada sale a terceros)", () => {

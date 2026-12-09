@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
 import { ChipsMultiples } from "@/components/ui/chips-multiples";
 import { Modal } from "@/components/ui/modal";
+import { useConfirmar } from "@/components/ui/use-confirmar";
 import { VistaPreviaNombre } from "./vista-previa-nombre";
 
 /** Lo mínimo que devuelve cualquier catálogo plano (`generos`, `mundos`, `agrupaciones_marca`…). */
@@ -170,6 +171,7 @@ export function CatalogoPlano<F extends FilaCatalogoPlano>({
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [edicion, setEdicion] = useState<Edicion | null>(null);
+  const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const a = ARTICULO[genero];
   const nombreNormalizado = normalizarNombre(form.nombre);
@@ -250,18 +252,18 @@ export function CatalogoPlano<F extends FilaCatalogoPlano>({
     void ejecutar(() => api.patch<F>(`/api/${recurso}/${f.id}`, { [selector.clave]: valor }));
   }
 
-  function alternarActivo(f: F) {
+  async function alternarActivo(f: F) {
     if (f.activo) {
       // El aviso habla de hijos vigentes (los que de verdad se verán desaparecer).
       const n = vigentes ? vigentes(f) : 0;
       const detalle = n > 0 ? ` ${hijos.avisoDesactivar(n)}` : "";
-      if (!confirm(`¿Desactivar ${a.el} ${singular} ${f.nombre}?${detalle}`)) return;
+      if (!(await confirmar({ titulo: `Desactivar ${singular}`, mensaje: `¿Desactivar ${a.el} ${singular} ${f.nombre}?${detalle}`, confirmar: "Desactivar" }))) return;
     }
     void ejecutar(() => api.patch<F>(`/api/${recurso}/${f.id}`, { activo: !f.activo }));
   }
 
-  function eliminar(f: F) {
-    if (!confirm(`¿Eliminar definitivamente ${a.el} ${singular} ${f.nombre}? Esta acción no se puede deshacer.`)) return;
+  async function eliminar(f: F) {
+    if (!(await confirmar({ titulo: `Eliminar ${singular}`, mensaje: `¿Eliminar definitivamente ${a.el} ${singular} ${f.nombre}? Esta acción no se puede deshacer.`, confirmar: "Eliminar" }))) return;
     void ejecutar(() => api.delete(`/api/${recurso}/${f.id}`));
   }
 
@@ -633,6 +635,7 @@ export function CatalogoPlano<F extends FilaCatalogoPlano>({
           </form>
         </Modal>
       )}
+      {dialogoConfirmar}
     </div>
   );
 }
