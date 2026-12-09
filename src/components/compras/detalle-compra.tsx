@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { RUTA_POR_CERRAR } from "./agrupadores/vista-por-cerrar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Columna } from "@/components/ui/data-table";
+import { TarjetasDeColumnas } from "@/components/ui/tarjetas-columnas";
 import {
   ETIQUETA_ACCION_EVENTO,
   ETIQUETA_ORIGEN_COMPRA,
@@ -327,6 +329,11 @@ function Dato({ titulo, valor }: { titulo: string; valor: string }) {
   );
 }
 
+/** El vacío de entregas o ingresos de una línea: una sola vez, fuera de la tabla y de las tarjetas (UX 6 §3.4.2). */
+function VacioBloque({ children }: { children: ReactNode }) {
+  return <p className="rounded-lg border border-borde px-3 py-4 text-center text-sm text-tinta-suave">{children}</p>;
+}
+
 const ETIQUETA_DESTINO = (l: LineaCompraApi) => (l.destino === "cd" ? "CD" : l.destino === "tienda" ? `Tienda ${l.tienda?.codigo ?? ""}`.trim() : "Directo a la marca (intercompany)");
 
 function BloqueLinea({
@@ -541,11 +548,45 @@ function BloqueLinea({
 
       <div className="space-y-1">
         <h5 className="text-xs font-semibold uppercase tracking-wide text-tinta-suave">Entregas</h5>
-        <DataTable columnas={columnasEntregas} filas={l.entregas} claveFila={(e) => e.id} vacio="Sin cronograma de entregas." />
+        {l.entregas.length === 0 ? (
+          <VacioBloque>Sin cronograma de entregas.</VacioBloque>
+        ) : (
+          <>
+            <div className="hidden md:block">
+              <DataTable columnas={columnasEntregas} filas={l.entregas} claveFila={(e) => e.id} vacio="Sin cronograma de entregas." />
+            </div>
+            <TarjetasDeColumnas
+              className="space-y-2 md:hidden"
+              etiqueta={`Entregas de la línea ${numero}`}
+              columnas={columnasEntregas}
+              filas={l.entregas}
+              claveFila={(e) => e.id}
+              primero={["mes", "estado"]}
+              ancho={{ estado: 2, embarque: 3 }}
+            />
+          </>
+        )}
       </div>
       <div className="space-y-1">
         <h5 className="text-xs font-semibold uppercase tracking-wide text-tinta-suave">Ingresos confirmados</h5>
-        <DataTable columnas={columnasIngresos} filas={l.recepciones} claveFila={(r) => r.id} vacio="Todavía no se confirmó ningún ingreso de esta línea." />
+        {l.recepciones.length === 0 ? (
+          <VacioBloque>Todavía no se confirmó ningún ingreso de esta línea.</VacioBloque>
+        ) : (
+          <>
+            <div className="hidden md:block">
+              <DataTable columnas={columnasIngresos} filas={l.recepciones} claveFila={(r) => r.id} vacio="Todavía no se confirmó ningún ingreso de esta línea." />
+            </div>
+            <TarjetasDeColumnas
+              className="space-y-2 md:hidden"
+              etiqueta={`Ingresos de la línea ${numero}`}
+              columnas={columnasIngresos}
+              filas={l.recepciones}
+              claveFila={(r) => r.id}
+              primero={["mes", "fecha"]}
+              ancho={{ fecha: 2, avisos: 3 }}
+            />
+          </>
+        )}
       </div>
 
       {l.tipo !== "especifica" && <RepartoLinea linea={l} />}
