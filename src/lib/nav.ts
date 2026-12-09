@@ -327,6 +327,19 @@ export function bloqueDeRuta(rol: Rol, pathname: string, pestana: string | null 
   return mejor?.bloque ?? null;
 }
 
+/** Rutas donde el menú distingue pestañas (entradas con `pestana` o `sinPestanas`; hoy solo las curvas de estacionalidad). */
+const RUTAS_CON_PESTANAS_EN_MENU: string[] = [...new Set(TODOS_LOS_LINKS.filter((l) => l.pestana || l.sinPestanas).map((l) => l.href))];
+
+/**
+ * Clave de «navegación» del menú (§5.3: «cambio de `pathname`, o de `pestana` en curvas»). Cuando cambia, se olvida el plegado a mano del bloque
+ * activo y ese bloque vuelve a abrirse. `?pestana=` y `?gm=` solo cuentan en las rutas donde el menú tiene una entrada por pestaña: en el resto
+ * (la Mesa y sus Láminas, la Conciliación del Flujo…) cambiar de pestaña no es navegar y no reabre un bloque plegado a mano.
+ */
+export function navegacionDelMenu(pathname: string, pestana: string | null = null, enDetalleGm = false): string {
+  const conPestanas = RUTAS_CON_PESTANAS_EN_MENU.some((href) => pathname === href || pathname.startsWith(`${href}/`));
+  return conPestanas ? `${pathname}|${pestana ?? ""}|${enDetalleGm ? "gm" : ""}` : pathname;
+}
+
 // Pregunta 1 de la ficha, con su valor por defecto mientras Javier no conteste.
 const ABIERTOS_POR_DEFECTO: Record<Rol, readonly BloquePlegable[]> = {
   admin: ["compras", "planificacion"],

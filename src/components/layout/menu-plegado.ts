@@ -5,10 +5,11 @@ import type { Rol } from "@/lib/auth/roles";
 import {
   alternarBloque,
   aperturaAlNavegar,
+  bloqueDeRuta,
   claveMenu,
   estadoMenu,
   leerPlegado,
-  type BloqueMenu,
+  navegacionDelMenu,
   type BloquePlegable,
   type EstadoMenu,
 } from "@/lib/nav";
@@ -69,11 +70,14 @@ const almacen = crearAlmacenMenu(() => (typeof window === "undefined" ? undefine
  *   sin desajuste; justo después React vuelve a pintar con lo guardado. Es el parpadeo aceptado de §5.3, solo en cargas completas.
  * - **Nunca se escribe antes de leer** (invariante de §5.3, R-11): el efecto de abrir el bloque activo no hace nada mientras `leido` es falso, y
  *   cuando corre lo hace sobre lo guardado, no sobre el defecto.
- * - **Al navegar** (`navegacion` cambia), si el bloque de la ruta activa está plegado se despliega y se guarda. Plegar a mano el bloque donde uno
- *   está se permite (`plegadoAMano`): queda plegado hasta la próxima navegación.
+ * - **Al navegar** (cambia `navegacionDelMenu`: el `pathname`, o la pestaña solo en curvas), si el bloque de la ruta activa está plegado se
+ *   despliega y se guarda. Plegar a mano el bloque donde uno está se permite (`plegadoAMano`): queda plegado hasta la próxima navegación; cambiar
+ *   de pestaña en la Mesa (Láminas) o en el Flujo (Conciliación) no lo reabre.
  */
-export function useMenuPlegado(rol: Rol, perfilId: string, bloqueActivo: BloqueMenu | null, navegacion: string) {
+export function useMenuPlegado(rol: Rol, perfilId: string, pathname: string, pestana: string | null, enDetalleGm: boolean) {
   const clave = claveMenu(perfilId);
+  const bloqueActivo = bloqueDeRuta(rol, pathname, pestana, enDetalleGm);
+  const navegacion = navegacionDelMenu(pathname, pestana, enDetalleGm);
   const crudo = useSyncExternalStore(
     almacen.suscribir,
     () => almacen.leer(clave),

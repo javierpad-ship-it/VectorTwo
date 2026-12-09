@@ -15,6 +15,7 @@ import {
   leerPlegado,
   menuDe,
   NAV_SECTIONS,
+  navegacionDelMenu,
   puedeVerRuta,
   type BloqueMenu,
 } from "@/lib/nav";
@@ -316,6 +317,18 @@ describe("R-12: render del menú (§5.4)", () => {
     const h = render("admin", "/administracion/mesa-importar");
     expect(h).not.toContain('aria-current="page"');
     expect(botonDe(h, "administracion")).toContain('aria-expanded="false"');
+  });
+});
+
+describe("§5.3: la pestaña solo cuenta como navegación del menú en curvas (arreglo de QA del bloque A)", () => {
+  it("navegacionDelMenu: en la Mesa y en el Flujo la pestaña no cambia la clave; en curvas sí, también el `gm`", () => {
+    expect(navegacionDelMenu("/planificacion/mesa", "laminas")).toBe(navegacionDelMenu("/planificacion/mesa", null));
+    expect(navegacionDelMenu("/planificacion/mesa", null, true)).toBe("/planificacion/mesa");
+    expect(navegacionDelMenu("/compras/flujo", "conciliacion")).toBe(navegacionDelMenu("/compras/flujo", null));
+    const curvas = "/planificacion/curvas-estacionalidad";
+    expect(navegacionDelMenu(curvas, "genero-mundo")).not.toBe(navegacionDelMenu(curvas, null));
+    expect(navegacionDelMenu(curvas, null, true)).not.toBe(navegacionDelMenu(curvas, null));
+    expect(navegacionDelMenu("/planificacion/mesa")).not.toBe(navegacionDelMenu("/compras"));
   });
 });
 
