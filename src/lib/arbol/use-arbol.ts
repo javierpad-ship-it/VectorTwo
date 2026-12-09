@@ -1,61 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "@/lib/api-client";
+import { useCatalogo, type OpcionesCatalogo } from "@/lib/catalogos/use-catalogo";
 import type { ArbolRespuesta } from "./tipos-api";
 
 /**
- * Carga `GET /api/arbol` (con o sin inactivos) y expone recarga y error.
- * Mismo patrón que `useColeccion`: el estado solo se toca dentro de las
- * promesas para no violar react-hooks/set-state-in-effect.
+ * El árbol (`GET /api/arbol`, con o sin inactivos) desde la caché de catálogos de la pestaña (UX 6 §3.3.3): otra pantalla del mismo
+ * perfil que ya lo leyó hace menos de 2 min no lo vuelve a pedir, y una escritura del árbol en la pestaña lo deja vencido.
  *
- * `cargando` es verdadero mientras hay una petición en vuelo, sea la inicial,
- * una recarga explícita o la que dispara el cambio de `incluirInactivos`: esta
- * última se deriva de que el parámetro pedido difiere del último respondido,
- * así no hace falta un `setState` síncrono en el efecto.
+ * Forma de siempre (`arbol`, `cargando`, `error`, `setError`, `recargar`) más `actualizando` y `alDia`. `cargando` es «sin datos de
+ * esta clave o `recargar()` en curso»: verdadero mientras la clave pedida no tiene datos (también al cambiar el interruptor de
+ * inactivos) y mientras corre un `recargar()` de la pantalla; una relectura en segundo plano no lo pone (eso es `actualizando`).
+ * Las pantallas dueñas (Árbol, Catálogos) pasan `revalidarAlMontar`.
  */
-export function useArbol(incluirInactivos: boolean) {
-  const [arbol, setArbol] = useState<ArbolRespuesta | null>(null);
-  const [recargando, setRecargando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  /** Parámetro con el que respondió la última petición terminada (`null` antes de la primera). */
-  const [ultimoRespondido, setUltimoRespondido] = useState<boolean | null>(null);
-  // Numera las peticiones para ignorar respuestas que llegan fuera de orden
-  // (p. ej. al alternar el interruptor dos veces seguidas).
-  const secuencia = useRef(0);
-
-  const cargar = useCallback(() => {
-    const numero = ++secuencia.current;
-    return api
-      .get<ArbolRespuesta>(incluirInactivos ? "/api/arbol?incluir_inactivos=1" : "/api/arbol")
-      .then((d) => {
-        if (numero !== secuencia.current) return;
-        setArbol(d);
-        setError(null);
-      })
-      .catch((e: unknown) => {
-        if (numero !== secuencia.current) return;
-        setError(e instanceof Error ? e.message : "Error al cargar el árbol");
-      })
-      .finally(() => {
-        if (numero !== secuencia.current) return;
-        setUltimoRespondido(incluirInactivos);
-        setRecargando(false);
-      });
-  }, [incluirInactivos]);
-
-  useEffect(() => {
-    void cargar();
-  }, [cargar]);
-
-  const recargar = useCallback(() => {
-    setRecargando(true);
-    return cargar();
-  }, [cargar]);
-
-  const cargando = recargando || ultimoRespondido !== incluirInactivos;
-
-  return { arbol, cargando, error, setError, recargar };
+export function useArbol(
+  incluirInactivos: boolean,
+  opciones?: OpcionesCatalogo,
+): {
+  arbol: ArbolRespuesta | null;
+  cargando: boolean;
+  actualizando: boolean;
+  alDia: boolean;
+  error: string | null;
+  setError: (m: string | null) => void;
+  recargar: () => Promise<void>;
+} {
+  const c = useCatalogo(incluirInactivos ? "arbol_inactivos" : "arbol", opciones);
+  return { arbol: c.datos, cargando: c.cargando, actualizando: c.actualizando, alDia: c.alDia, error: c.error, setError: c.setError, recargar: c.recargar };
 }
 
 /** Nodos vigentes por id de género, mundo y línea; sirve para los `confirm` de desactivar en Catálogos. */

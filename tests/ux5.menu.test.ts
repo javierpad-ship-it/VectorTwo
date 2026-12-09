@@ -120,7 +120,8 @@ describe("R-9 · AppShell: ☰, inert y cierre a 1024 px", () => {
   });
 
   it("la columna de contenido (cabecera y <main>) lleva inert según menuAbierto; el <aside> y el fondo quedan fuera", () => {
-    const columna = APP_SHELL.match(/<div className="flex min-w-0 flex-1 flex-col" inert=\{menuAbierto\}>([\s\S]*)<\/div>\s*<\/div>\s*\);/);
+    // UX 6 (§3.3.2): todo va dentro de `ProveedorCatalogos`.
+    const columna = APP_SHELL.match(/<div className="flex min-w-0 flex-1 flex-col" inert=\{menuAbierto\}>([\s\S]*)<\/div>\s*<\/div>\s*<\/ProveedorCatalogos>\s*\);/);
     expect(columna).not.toBeNull();
     expect(columna![1]).toContain("<header");
     expect(columna![1]).toContain("<main");

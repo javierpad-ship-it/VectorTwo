@@ -12,7 +12,7 @@ import type { ConciliacionApi, FlujoApi } from "@/lib/flujo/tipos-api";
 import { urlConciliacion, urlFlujo, useAccion, useConciliacion, useFilaFlujo, useFlujo, useHuecos } from "@/lib/flujo/use-flujo";
 import type { AgrupacionMarcaFila } from "@/lib/marcas/tipos-api";
 import { useMisCombinaciones } from "@/lib/responsables/use-mis-combinaciones";
-import { useColeccion } from "@/lib/use-coleccion";
+import { useAgrupacionesMarca } from "@/lib/compras/use-compras";
 import { useTextoDiferido } from "@/lib/use-texto-diferido";
 import { mensajeError, plural } from "@/lib/formato";
 import { Alert } from "@/components/ui/alert";
@@ -81,6 +81,9 @@ const PAGINA = 60;
 
 type Mensaje = { tono: "exito" | "info" | "alerta"; texto: string };
 
+
+/** Sin lectura de agrupaciones todavía (identidad estable para los `useMemo`). */
+const SIN_AGRUPACIONES: readonly AgrupacionMarcaFila[] = [];
 /**
  * Pantalla /compras/flujo (Flujo mensual, M8; ficha 08 §4.3 y §4.3b). Dos pestañas: **Flujo** (la lista de filas con sus totales y, al
  * abrir una, su flujo mes a mes con IMI, saldo por comprar y exceso) y **Conciliación** (los ingresos de los meses cerrados frente a las
@@ -98,7 +101,9 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
   const puedeEscribir = puedeEditarMaestros(rol);
 
   const arbol = useArbol(false);
-  const agrupaciones = useColeccion<AgrupacionMarcaFila>("/api/agrupaciones-marca");
+  // UX 6 (§3.3.3): las agrupaciones salen de la caché de catálogos; el adaptador deja `datos: []` mientras no hay lectura, como `useColeccion`.
+  const agrupacionesCatalogo = useAgrupacionesMarca();
+  const agrupaciones = { ...agrupacionesCatalogo, datos: agrupacionesCatalogo.datos ?? SIN_AGRUPACIONES };
   const nodos = useMemo(() => nodosDeArbol(arbol.arbol), [arbol.arbol]);
   const opcionesAgrupacion = useMemo(() => agrupaciones.datos.filter((a) => a.activo).map((a) => ({ id: a.id, nombre: a.nombre })), [agrupaciones.datos]);
 
@@ -113,7 +118,8 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
   // de pedir la lista, para no leer dos veces el flujo, que es la lectura más pesada de Compras. Admin y planner nunca esperan.
   const mis = useMisCombinaciones({ id: perfilId, rol });
   // La URL reescrita (línea fuera de cascada) lleva `mio` solo si la pantalla ofrece el alcance (o todavía no se sabe): como `irA`.
-  const resuelta = resolverUrlFlujo((k) => search.get(k), catalogo, { ofreceAlcance: puedeSerResponsableGm(rol) && (mis.cargando || mis.combinaciones.length > 0) });
+  // UX 6 (§3.3.3): la línea solo se quita con un árbol `alDia` (no con uno guardado fuera de su frescura que se está releyendo).
+  const resuelta = resolverUrlFlujo((k) => search.get(k), arbol.alDia ? catalogo : null, { ofreceAlcance: puedeSerResponsableGm(rol) && (mis.cargando || mis.combinaciones.length > 0) });
   const { parametros } = resuelta;
   const esperando = mis.cargando && (necesitaCombinaciones(rol, parametros.mio) || parametros.mio === true);
   const { alcance, ofrece } = alcanceInicial(rol, mis.combinaciones.length, parametros.mio);

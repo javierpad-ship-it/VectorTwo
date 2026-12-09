@@ -4,10 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, codigoDeError, ErrorApi } from "@/lib/api-client";
 import { mensajeError } from "@/lib/formato";
 import { useColeccion } from "@/lib/use-coleccion";
+import { useCatalogo } from "@/lib/catalogos/use-catalogo";
 import { useAccion, useLectura, type ErrorAccion } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
-import type { AgrupacionMarcaFila, MarcaFila } from "@/lib/marcas/tipos-api";
 import type { ProveedorListadoApi } from "@/lib/proveedores/tipos-api";
-import type { TiendaFila } from "@/lib/tiendas/tipos-api";
 import type { ConfirmarCuerpo, CrearCompraCuerpo, EditarCompraCuerpo, GuardarLineaCuerpo } from "./esquemas";
 import type {
   AprobadoresApi,
@@ -105,9 +104,12 @@ export function useProveedores() {
   return useColeccion<ProveedorApi>(URL_PROVEEDORES);
 }
 
-/** Las marcas para el filtro de la lista (`GET /api/marcas`, de todos los roles); con `activo = false` no lee nada. */
+/**
+ * Las marcas para el filtro de la lista (`GET /api/marcas`, de todos los roles); con `activo = false` no lee nada. Desde la caché de
+ * catálogos de la pestaña (UX 6 §3.3.3): misma forma que `useLectura`, más `actualizando` y `alDia`.
+ */
 export function useMarcas(activo = true) {
-  return useLectura<MarcaFila[]>(activo ? "/api/marcas" : null);
+  return useCatalogo(activo ? "marcas" : null);
 }
 
 /** «Confirmar ingreso» (`POST …/recibir`): registra la recepción con el mes X y devuelve la compra al día. */
@@ -143,12 +145,12 @@ export function useProveedoresActivos(activo = true) {
 
 /** Agrupaciones de marca activas (`GET /api/agrupaciones-marca`, los tres roles): el conmutador «Marca o agrupación» de la línea. */
 export function useAgrupacionesMarca(activo = true) {
-  return useLectura<AgrupacionMarcaFila[]>(activo ? "/api/agrupaciones-marca" : null);
+  return useCatalogo(activo ? "agrupaciones_marca" : null);
 }
 
 /** Tiendas activas (`GET /api/tiendas?tipo=Tienda`, los tres roles): el destino «Tienda» de la línea. */
 export function useTiendasDestino(activo = true) {
-  return useLectura<TiendaFila[]>(activo ? "/api/tiendas?tipo=Tienda" : null);
+  return useCatalogo(activo ? "tiendas_destino" : null);
 }
 
 /** «Guardar borrador» de una compra nueva (`POST /api/compras`, `201`): nace en borrador con sus líneas. */

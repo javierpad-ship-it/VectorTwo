@@ -211,9 +211,10 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   const catalogoArbol = useMemo(() => catalogoDeArbol(nodos), [nodos]);
   const catalogo = arbol.arbol ? catalogoArbol : null;
   // UX 3 (§3.1.4): con el árbol ya leído (nunca mientras carga ni tras un error), la línea que no cuelga del género y el mundo elegidos se
-  // quita, una vez, con `replaceState` y un aviso. Un id que no está en el árbol se conserva (405).
+  // quita, una vez, con `replaceState` y un aviso. Un id que no está en el árbol se conserva (405). UX 6 (§3.3.3): solo con un árbol
+  // `alDia`; uno guardado fuera de su frescura que se está releyendo espera la respuesta (una línea recién creada no se borra de la URL).
   const normalizada =
-    enLista && catalogo !== null && !arbol.cargando && arbol.error === null
+    enLista && catalogo !== null && arbol.alDia && !arbol.cargando && arbol.error === null
       ? normalizarCascada({ mio: parametros.mio, genero: parametros.genero, mundo: parametros.mundo, linea: parametros.linea, agrupacion: null, porNombre: {}, alcanceViejo: false }, catalogo, { cascada: true })
       : null;
   const consultaNormalizada = normalizada?.cambio ? consultaCompras({ ...parametros, linea: normalizada.f.linea }) : null;

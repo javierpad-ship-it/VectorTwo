@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
-import type { ArbolRespuesta } from "@/lib/arbol/tipos-api";
+import { useCatalogo } from "@/lib/catalogos/use-catalogo";
 import { useAgrupacionesMarca, useMarcas, useProveedoresActivos, useTiendasDestino } from "@/lib/compras/use-compras";
 import type { RepartosVigentesApi } from "@/lib/marcas-barrer/tipos-api";
 import type { ProveedorCaptura } from "./formulario-cabecera";
@@ -24,7 +24,8 @@ function useRepartosVigentes(activo: boolean) {
  * llega con la respuesta al guardar). Con `activo = false` no lee nada. `listo`: ya se puede abrir el formulario.
  */
 export function useCatalogoCaptura({ activo, esPlanner }: { activo: boolean; esPlanner: boolean }) {
-  const arbol = useLectura<ArbolRespuesta>(activo ? "/api/arbol?incluir_inactivos=1" : null);
+  // UX 6 (§3.3.3): el árbol con inactivos sale de la caché de catálogos de la pestaña.
+  const arbol = useCatalogo(activo ? "arbol_inactivos" : null);
   const marcas = useMarcas(activo);
   const agrupaciones = useAgrupacionesMarca(activo);
   const tiendas = useTiendasDestino(activo);

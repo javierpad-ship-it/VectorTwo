@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import type { PerfilCliente } from "@/lib/auth/roles";
+import { ProveedorCatalogos } from "@/lib/catalogos/contexto";
 import { anchoDeRuta, puedeVerRuta } from "@/lib/nav";
 import { BotonMenu } from "./boton-menu";
 import { Sidebar } from "./sidebar";
@@ -50,27 +51,30 @@ export function AppShell({ perfil, children }: { perfil: PerfilCliente; children
   }, [permitida, router]);
 
   return (
-    <div className="flex min-h-full flex-1">
-      <Suspense fallback={null}>
-        <Sidebar perfil={perfil} abierto={menuAbierto} onCerrar={cerrarMenu} />
-      </Suspense>
-      {/* Con el menú abierto, la columna de contenido (cabecera y página) queda inerte: el tabulador no se escapa detrás del menú y el lector
-          no lee lo tapado. El fondo «Cerrar menú» y el <aside> son hermanos de esta columna, así que siguen activos. */}
-      <div className="flex min-w-0 flex-1 flex-col" inert={menuAbierto}>
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-borde bg-superficie px-4 lg:hidden">
-          <BotonMenu ref={botonMenu} abierto={menuAbierto} onAbrir={() => setMenuAbierto(true)} />
-          <Image src="/marca/logo-horizontal.png" alt="Vector Two" width={1200} height={340} className="h-7 w-auto" />
-        </header>
-        <main className="min-w-0 flex-1 px-4 py-6 lg:px-8">
-          {/* Informe de UX (A1): las pantallas de tablas (`ancho: "amplio"` en nav.ts) usan todo el ancho con tope de 1800 px; el resto, la columna de 1152 px. */}
-          <div className={`mx-auto w-full ${anchoDeRuta(pathname) === "amplio" ? "max-w-[1800px]" : "max-w-6xl"}`}>
-            {/* UX 6 (§3.2.2): en una ruta que el rol no ve, un aviso breve hasta que el efecto de arriba lleva a Inicio (antes, la columna en
-                blanco). Sigue sin pintar la página. */}
-            {permitida ? children : <AvisoRutaNoPermitida />}
-          </div>
-        </main>
+    // UX 6 (§3.3.2): el dueño (perfil y rol del layout) de los catálogos que guarda la caché de la pestaña, para el menú y la página.
+    <ProveedorCatalogos perfil={perfil}>
+      <div className="flex min-h-full flex-1">
+        <Suspense fallback={null}>
+          <Sidebar perfil={perfil} abierto={menuAbierto} onCerrar={cerrarMenu} />
+        </Suspense>
+        {/* Con el menú abierto, la columna de contenido (cabecera y página) queda inerte: el tabulador no se escapa detrás del menú y el lector
+            no lee lo tapado. El fondo «Cerrar menú» y el <aside> son hermanos de esta columna, así que siguen activos. */}
+        <div className="flex min-w-0 flex-1 flex-col" inert={menuAbierto}>
+          <header className="flex h-14 shrink-0 items-center gap-3 border-b border-borde bg-superficie px-4 lg:hidden">
+            <BotonMenu ref={botonMenu} abierto={menuAbierto} onAbrir={() => setMenuAbierto(true)} />
+            <Image src="/marca/logo-horizontal.png" alt="Vector Two" width={1200} height={340} className="h-7 w-auto" />
+          </header>
+          <main className="min-w-0 flex-1 px-4 py-6 lg:px-8">
+            {/* Informe de UX (A1): las pantallas de tablas (`ancho: "amplio"` en nav.ts) usan todo el ancho con tope de 1800 px; el resto, la columna de 1152 px. */}
+            <div className={`mx-auto w-full ${anchoDeRuta(pathname) === "amplio" ? "max-w-[1800px]" : "max-w-6xl"}`}>
+              {/* UX 6 (§3.2.2): en una ruta que el rol no ve, un aviso breve hasta que el efecto de arriba lleva a Inicio (antes, la columna en
+                  blanco). Sigue sin pintar la página. */}
+              {permitida ? children : <AvisoRutaNoPermitida />}
+            </div>
+          </main>
+        </div>
       </div>
-    </div>
+    </ProveedorCatalogos>
   );
 }
 

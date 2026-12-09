@@ -40,7 +40,8 @@ export function CatalogosPanel({ rol }: { rol: Rol }) {
   // El árbol (con inactivos) solo sirve para avisar cuántos nodos vigentes
   // quedarán ocultos al desactivar un género o mundo; los conteos de las
   // tablas vienen de la propia API de cada catálogo.
-  const { arbol, error: errorArbol, setError: setErrorArbol, recargar: recargarArbol } = useArbol(true);
+  // UX 6 (§3.3.3): pantalla dueña de los catálogos del árbol: al montar siempre lo relee.
+  const { arbol, error: errorArbol, setError: setErrorArbol, recargar: recargarArbol } = useArbol(true, { revalidarAlMontar: true });
   const conteos = useMemo(() => contarNodosVigentes(arbol), [arbol]);
   const admin = esAdmin(rol);
 

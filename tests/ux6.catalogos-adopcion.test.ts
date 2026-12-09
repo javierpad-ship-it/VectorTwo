@@ -1,15 +1,27 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import { createElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { api, notificarEscritura, suscribirEscrituras } from "@/lib/api-client";
+import { CATALOGOS, EDAD_MAXIMA_MS, FRESCURA_MS, type Entrada } from "@/lib/catalogos/cache-catalogos";
+import { decidirMontaje, derivarEstadoCatalogo, faltaEntrada, type EntradaEstado } from "@/lib/catalogos/estado-catalogo";
+import { useCatalogo } from "@/lib/catalogos/use-catalogo";
+import { ProveedorCatalogos } from "@/lib/catalogos/contexto";
+import { useArbol } from "@/lib/arbol/use-arbol";
+import { useAgrupacionesMarca, useMarcas, useTiendasDestino } from "@/lib/compras/use-compras";
+import type { useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
+import type { ArbolRespuesta } from "@/lib/arbol/tipos-api";
+import type { AgrupacionMarcaFila, MarcaFila } from "@/lib/marcas/tipos-api";
+import type { TiendaFila } from "@/lib/tiendas/tipos-api";
 import { apiVentas } from "@/lib/ventas/cliente-api";
 import { apiMapeos } from "@/app/(app)/planificacion/venta-stock/api-mapeos";
 
 /**
- * R-10 de la ficha UX 6 (§6.1), la parte de T11: el aviso de escrituras sin importación circular, los dos clientes con `fetch` propio,
- * el vaciado al salir y el aislamiento del módulo de catálogos. Lo de T12 (sin lecturas sueltas de las cinco URL fuera de
- * `src/lib/catalogos/`, `ProveedorCatalogos` en `AppShell`, `revalidarAlMontar` en Árbol y Catálogos, `alDia` en Registro y Flujo y
- * las pruebas de tipos de los ganchos) se suma al adoptar el gancho.
+ * R-10 de la ficha UX 6 (§6.1). T11: el aviso de escrituras sin importación circular, los dos clientes con `fetch` propio, el vaciado
+ * al salir y el aislamiento del módulo de catálogos. T12: sin lecturas sueltas de las cinco URL fuera de `src/lib/catalogos/` (con las
+ * excepciones y su motivo), `ProveedorCatalogos` en `AppShell`, `revalidarAlMontar` en Árbol y Catálogos, `alDia` en Registro y Flujo,
+ * lo puro del gancho (`estado-catalogo.ts`) y las pruebas de tipos de los ganchos públicos.
  */
 
 const RAIZ = path.resolve(__dirname, "..");
@@ -188,5 +200,272 @@ describe("R-10 · vaciado e importaciones del módulo de catálogos", () => {
       const t = sinComentarios(readFileSync(path.join(dir, nombre), "utf8"));
       expect(t, nombre).not.toMatch(/localStorage|sessionStorage|indexedDB|caches\.|document\.cookie/);
     }
+  });
+});
+
+// ─── T12 · adopción del gancho ───
+
+const URLS_CATALOGO = Object.values(CATALOGOS) as readonly string[];
+
+/** Lecturas de las cinco URL exactas que se quedan fuera de la caché, cada una con su motivo. */
+const EXCEPCIONES_LECTURA: readonly { archivo: string; url: string; motivo: string }[] = [
+  {
+    archivo: "src/app/(app)/maestros/intercompany/intercompany-panel.tsx",
+    url: "/api/marcas",
+    motivo: "Intercompany sigue con su `useColeccion(\"/api/marcas\")` (ficha §3.3.3 y §7).",
+  },
+  {
+    archivo: "src/app/(app)/planificacion/proyeccion/proyeccion-panel.tsx",
+    url: "/api/agrupaciones-marca",
+    motivo: "Proyección no está en la tabla de adopción de §3.3.3 (§7: la proyección queda fuera de la caché); candidata a adoptar en otra tanda.",
+  },
+];
+
+function archivosFuente(dir: string): string[] {
+  const salida: string[] = [];
+  for (const nombre of readdirSync(dir, { withFileTypes: true })) {
+    const ruta = path.join(dir, nombre.name);
+    if (nombre.isDirectory()) salida.push(...archivosFuente(ruta));
+    else if (/\.(ts|tsx)$/.test(nombre.name)) salida.push(ruta);
+  }
+  return salida;
+}
+
+describe("R-10 · ninguna lectura suelta de las cinco URL fuera de `src/lib/catalogos/` (regla 5)", () => {
+  const usos: { archivo: string; url: string; linea: string }[] = [];
+  for (const absoluta of archivosFuente(path.join(RAIZ, "src"))) {
+    const archivo = path.relative(RAIZ, absoluta).split(path.sep).join("/");
+    if (archivo.startsWith("src/lib/catalogos/") || archivo.startsWith("src/app/api/")) continue;
+    for (const linea of sinComentarios(readFileSync(absoluta, "utf8")).split("\n")) {
+      for (const url of URLS_CATALOGO) {
+        const literal = new RegExp(`["'\`]${url.replace(/[?]/g, "\\?")}["'\`]`);
+        if (literal.test(linea)) usos.push({ archivo, url, linea: linea.trim() });
+      }
+    }
+  }
+
+  it("cada literal de las cinco URL fuera del módulo es una escritura o una excepción con motivo", () => {
+    const sueltas = usos.filter((u) => !/api\.(post|put|patch|delete)\b/.test(u.linea) && !EXCEPCIONES_LECTURA.some((e) => e.archivo === u.archivo && e.url === u.url));
+    expect(sueltas).toEqual([]);
+  });
+
+  it("las lecturas que cuentan son las de `useLectura(`, `useColeccion(` y `api.get(`: las excepciones existen y no sobran", () => {
+    for (const e of EXCEPCIONES_LECTURA) {
+      expect(e.motivo.length, e.archivo).toBeGreaterThan(20);
+      const uso = usos.find((u) => u.archivo === e.archivo && u.url === e.url);
+      expect(uso, `${e.archivo} ya no lee ${e.url}: quitar la excepción`).toBeDefined();
+      expect(uso!.linea).toMatch(/useLectura|useColeccion|api\.get/);
+    }
+  });
+
+  it("los ganchos adoptados leen por la caché (árbol, marcas, agrupaciones, tiendas, captura y Flujo)", () => {
+    const arbol = sinComentarios(fuente("src/lib/arbol/use-arbol.ts"));
+    expect(arbol).toContain('useCatalogo(incluirInactivos ? "arbol_inactivos" : "arbol", opciones)');
+    const compras = sinComentarios(fuente("src/lib/compras/use-compras.ts"));
+    expect(compras).toContain('return useCatalogo(activo ? "marcas" : null);');
+    expect(compras).toContain('return useCatalogo(activo ? "agrupaciones_marca" : null);');
+    expect(compras).toContain('return useCatalogo(activo ? "tiendas_destino" : null);');
+    const captura = sinComentarios(fuente("src/components/compras/use-catalogo-captura.ts"));
+    expect(captura).toContain('const arbol = useCatalogo(activo ? "arbol_inactivos" : null);');
+    const flujo = sinComentarios(fuente("src/app/(app)/compras/flujo/flujo-panel.tsx"));
+    expect(flujo).toContain("const agrupacionesCatalogo = useAgrupacionesMarca();");
+    expect(flujo).not.toContain("useColeccion");
+  });
+});
+
+describe("R-10 · proveedor, revalidación y `alDia`", () => {
+  it("`AppShell` envuelve el menú y la columna de contenido con `ProveedorCatalogos` (perfil del layout)", () => {
+    const t = sinComentarios(fuente("src/components/layout/app-shell.tsx"));
+    expect(t).toContain('import { ProveedorCatalogos } from "@/lib/catalogos/contexto";');
+    const abre = t.indexOf("<ProveedorCatalogos perfil={perfil}>");
+    const cierra = t.indexOf("</ProveedorCatalogos>");
+    expect(abre).toBeGreaterThan(-1);
+    for (const parte of ["<Sidebar", "<main"]) {
+      expect(t.indexOf(parte), parte).toBeGreaterThan(abre);
+      expect(t.indexOf(parte), parte).toBeLessThan(cierra);
+    }
+  });
+
+  it("la vigilancia de `onAuthStateChange` la hace la instancia (una sola suscripción); el proveedor solo da el dueño", () => {
+    const instancia = sinComentarios(fuente("src/lib/catalogos/instancia.ts"));
+    expect(instancia).toMatch(/vigilarSesion\(deps\.auth\(\)/);
+    expect(instancia).toContain("auth: () => supabaseBrowser().auth");
+    const contexto = sinComentarios(fuente("src/lib/catalogos/contexto.tsx"));
+    expect(contexto).toMatch(/^"use client";/);
+    expect(contexto).not.toContain("onAuthStateChange");
+    expect(contexto).toContain("useMemo<Dueno>(() => ({ perfilId: perfil.id, rol: perfil.rol }), [perfil.id, perfil.rol])");
+  });
+
+  it("el gancho lee con `useSyncExternalStore` sobre `instantanea`, decide la edad al montar y borra ante 401 o 403", () => {
+    const t = sinComentarios(fuente("src/lib/catalogos/use-catalogo.ts"));
+    expect(t).toMatch(/^"use client";/);
+    expect(t).toContain("useSyncExternalStore(cacheCatalogos.suscribir, instantanea, sinInstantanea)");
+    expect(t).toContain("decidirMontaje(llave, entrada, reloj())");
+    expect(t).toMatch(/e instanceof ErrorApi && \(e\.status === 401 \|\| e\.status === 403\)/);
+    expect(t).toContain("cacheCatalogos.borrar(dueno, clave)");
+    expect(t).toContain("void pedir(revalidarAlMontar || vieja, false);");
+    expect(t).toMatch(/if \(!falta \|\| cacheCatalogos\.dueno\(\) === null\) return;\s*void pedir\(false, false\);/);
+  });
+
+  it("solo Árbol y Catálogos pasan `revalidarAlMontar: true`", () => {
+    expect(sinComentarios(fuente("src/app/(app)/maestros/arbol/arbol-panel.tsx"))).toContain("useArbol(mostrarInactivos, { revalidarAlMontar: true })");
+    expect(sinComentarios(fuente("src/app/(app)/maestros/arbol/catalogos/catalogos-panel.tsx"))).toContain("useArbol(true, { revalidarAlMontar: true })");
+    const conRevalidar = archivosFuente(path.join(RAIZ, "src/app")).filter((f) => sinComentarios(readFileSync(f, "utf8")).includes("revalidarAlMontar: true"));
+    expect(conRevalidar.map((f) => path.basename(f)).sort()).toEqual(["arbol-panel.tsx", "catalogos-panel.tsx"]);
+  });
+
+  it("Registro y Flujo solo quitan una línea de la URL con un árbol `alDia`", () => {
+    const registro = sinComentarios(fuente("src/app/(app)/compras/registro/registro-panel.tsx"));
+    expect(registro).toMatch(/enLista && catalogo !== null && arbol\.alDia && !arbol\.cargando && arbol\.error === null/);
+    const flujo = sinComentarios(fuente("src/app/(app)/compras/flujo/flujo-panel.tsx"));
+    expect(flujo).toContain("resolverUrlFlujo((k) => search.get(k), arbol.alDia ? catalogo : null,");
+  });
+});
+
+// ─── Lo puro del gancho ───
+
+const AHORA = 10_000_000;
+const ARBOL = { generos: [], resumen: {} } as unknown as ArbolRespuesta;
+const ARBOL_NUEVO = { generos: [], resumen: { nuevo: true } } as unknown as ArbolRespuesta;
+const entrada = (edadMs: number, vencida = false, datos: ArbolRespuesta = ARBOL): Entrada<"arbol"> => ({ datos, leidoEn: AHORA - edadMs, version: 1, vencida });
+const LLAVE = "p-a|planner|arbol";
+
+function estado(cambios: Partial<EntradaEstado<"arbol">> & { montajeCon?: Entrada<"arbol"> | undefined }): EntradaEstado<"arbol"> {
+  const { montajeCon, ...resto } = cambios;
+  const e = "entrada" in cambios ? cambios.entrada : undefined;
+  return {
+    llave: LLAVE,
+    entrada: e,
+    montaje: decidirMontaje(LLAVE, "montajeCon" in cambios ? montajeCon : e, AHORA),
+    resuelto: null,
+    fallo: null,
+    terminado: null,
+    enCurso: 0,
+    recargas: 0,
+    ...resto,
+  };
+}
+
+describe("R-10 · `decidirMontaje` (edad al montar, una sola vez)", () => {
+  it("sin entrada no hay nada que decidir; fresca: se usa y está al día; entre 2 y 30 min: se usa pero no al día; pasada la máxima: se ignora", () => {
+    expect(decidirMontaje(LLAVE, undefined, AHORA)).toEqual({ llave: LLAVE, inicial: undefined, inicialFresca: false, ignorar: null });
+    const fresca = entrada(FRESCURA_MS - 1);
+    expect(decidirMontaje(LLAVE, fresca, AHORA)).toMatchObject({ inicial: fresca, inicialFresca: true, ignorar: null });
+    expect(decidirMontaje(LLAVE, entrada(10 * 60 * 1000), AHORA)).toMatchObject({ inicialFresca: false, ignorar: null });
+    const vieja = entrada(EDAD_MAXIMA_MS + 1);
+    expect(decidirMontaje(LLAVE, vieja, AHORA).ignorar).toBe(vieja);
+    expect(decidirMontaje(LLAVE, entrada(10, true), AHORA).inicialFresca).toBe(false);
+  });
+});
+
+describe("R-10 · `derivarEstadoCatalogo`", () => {
+  it("sin clave: nada", () => {
+    expect(derivarEstadoCatalogo({ ...estado({}), llave: null })).toEqual({ datos: null, cargando: false, actualizando: false, alDia: false, error: null, codigo: null });
+  });
+
+  it("al montar sin nada guardado: cargando hasta que termina la primera lectura", () => {
+    expect(derivarEstadoCatalogo(estado({}))).toMatchObject({ datos: null, cargando: true, alDia: false, actualizando: false });
+    expect(derivarEstadoCatalogo(estado({ enCurso: 1 }))).toMatchObject({ cargando: true });
+  });
+
+  it("volver a una pantalla con lo guardado fresco: datos al primer pintado, sin cargar y al día", () => {
+    expect(derivarEstadoCatalogo(estado({ entrada: entrada(30_000) }))).toEqual({ datos: ARBOL, cargando: false, actualizando: false, alDia: true, error: null, codigo: null });
+  });
+
+  it("guardado fuera de su frescura: se muestra mientras relee (actualizando, no al día); al llegar lo nuevo, al día", () => {
+    const vieja = entrada(10 * 60 * 1000);
+    expect(derivarEstadoCatalogo(estado({ entrada: vieja, enCurso: 1 }))).toMatchObject({ datos: ARBOL, cargando: false, actualizando: true, alDia: false });
+    const nueva = { ...entrada(0, false, ARBOL_NUEVO) };
+    expect(derivarEstadoCatalogo(estado({ entrada: nueva, montajeCon: vieja, resuelto: { llave: LLAVE, datos: ARBOL_NUEVO }, terminado: LLAVE }))).toMatchObject({ datos: ARBOL_NUEVO, alDia: true, actualizando: false });
+  });
+
+  it("una escritura en la pestaña lo deja vencido: no al día hasta releer", () => {
+    const fresca = entrada(1000);
+    expect(derivarEstadoCatalogo(estado({ entrada: { ...fresca, vencida: true }, montajeCon: fresca }))).toMatchObject({ datos: ARBOL, alDia: false });
+  });
+
+  it("pasada la edad máxima no se muestra: cargando hasta la lectura nueva", () => {
+    const vieja = entrada(EDAD_MAXIMA_MS + 60_000);
+    expect(derivarEstadoCatalogo(estado({ entrada: vieja, enCurso: 1 }))).toMatchObject({ datos: null, cargando: true, alDia: false });
+    const nueva = entrada(0, false, ARBOL_NUEVO);
+    expect(derivarEstadoCatalogo(estado({ entrada: nueva, montajeCon: vieja, terminado: LLAVE }))).toMatchObject({ datos: ARBOL_NUEVO, cargando: false, alDia: true });
+  });
+
+  it("sin caché (fuera del proveedor o generación vieja): usa el valor resuelto de su lectura, al día", () => {
+    expect(derivarEstadoCatalogo(estado({ resuelto: { llave: LLAVE, datos: ARBOL }, terminado: LLAVE }))).toMatchObject({ datos: ARBOL, cargando: false, alDia: true });
+    // El valor de otra clave (interruptor de inactivos) no se muestra: cargando hasta tener la de esta.
+    expect(derivarEstadoCatalogo(estado({ resuelto: { llave: "p-a|planner|arbol_inactivos", datos: ARBOL }, terminado: "p-a|planner|arbol_inactivos" }))).toMatchObject({ datos: null, cargando: true });
+  });
+
+  it("errores: sin datos se ven; con datos, la relectura en segundo plano que falla no; `recargar()` y 401/403 sí", () => {
+    const fallo = (visible: boolean) => ({ llave: LLAVE, mensaje: "No se pudo leer el árbol", codigo: "x", visible });
+    expect(derivarEstadoCatalogo(estado({ fallo: fallo(false), terminado: LLAVE }))).toMatchObject({ datos: null, cargando: false, error: "No se pudo leer el árbol", codigo: "x" });
+    expect(derivarEstadoCatalogo(estado({ entrada: entrada(1000), fallo: fallo(false), terminado: LLAVE }))).toMatchObject({ datos: ARBOL, error: null, codigo: null });
+    expect(derivarEstadoCatalogo(estado({ entrada: entrada(1000), fallo: fallo(true), terminado: LLAVE }))).toMatchObject({ datos: ARBOL, error: "No se pudo leer el árbol" });
+    expect(derivarEstadoCatalogo(estado({ fallo: { ...fallo(true), llave: "otra" }, terminado: LLAVE }))).toMatchObject({ error: null });
+  });
+
+  it("`recargar()` en curso pone `cargando` aunque haya datos (es lo que pinta «Actualizando…» el Árbol); la relectura de fondo, no", () => {
+    expect(derivarEstadoCatalogo(estado({ entrada: entrada(1000), enCurso: 1, recargas: 1 }))).toMatchObject({ cargando: true, actualizando: true });
+    expect(derivarEstadoCatalogo(estado({ entrada: entrada(1000), enCurso: 1 }))).toMatchObject({ cargando: false, actualizando: true });
+  });
+
+  it("`faltaEntrada`: solo dentro del proveedor y con clave, si no hay entrada o está vencida", () => {
+    expect(faltaEntrada(true, true, undefined)).toBe(true);
+    expect(faltaEntrada(true, true, { vencida: true })).toBe(true);
+    expect(faltaEntrada(true, true, { vencida: false })).toBe(false);
+    expect(faltaEntrada(false, true, undefined)).toBe(false);
+    expect(faltaEntrada(true, false, undefined)).toBe(false);
+  });
+});
+
+describe("R-10 · el gancho en el servidor (sin guardar ni pedir)", () => {
+  function Sonda({ clave }: { clave: "marcas" | null }) {
+    const c = useCatalogo(clave);
+    return createElement("pre", null, JSON.stringify({ datos: c.datos, cargando: c.cargando, alDia: c.alDia, error: c.error }));
+  }
+  const leer = (h: string) => JSON.parse(h.replace(/^<pre>|<\/pre>$/g, "").replace(/&quot;/g, '"'));
+
+  it("sin clave no lee nada; con clave, el HTML del servidor sale «cargando» y sin datos, dentro y fuera del proveedor", () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    expect(leer(renderToStaticMarkup(createElement(Sonda, { clave: null })))).toEqual({ datos: null, cargando: false, alDia: false, error: null });
+    expect(leer(renderToStaticMarkup(createElement(Sonda, { clave: "marcas" })))).toEqual({ datos: null, cargando: true, alDia: false, error: null });
+    const dentro = renderToStaticMarkup(createElement(ProveedorCatalogos as (p: { perfil: { id: string; rol: "planner" } }) => ReactNode, { perfil: { id: "p-a", rol: "planner" } }, createElement(Sonda, { clave: "marcas" })));
+    expect(leer(dentro)).toEqual({ datos: null, cargando: true, alDia: false, error: null });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+// ─── Tipos (regla 9): `tsc --noEmit` revisa estas funciones, que nunca se ejecutan ───
+
+export function usePruebasDeTipos() {
+  // @ts-expect-error: solo las cinco claves de la lista cerrada.
+  useCatalogo("proveedores");
+  expectTypeOf(useCatalogo("marcas").datos).toEqualTypeOf<MarcaFila[] | null>();
+  expectTypeOf(useCatalogo("tiendas_destino").datos).toEqualTypeOf<TiendaFila[] | null>();
+  expectTypeOf(useCatalogo(null as "arbol" | null).datos).toEqualTypeOf<ArbolRespuesta | null>();
+
+  // `useArbol` sigue devolviendo `arbol`, `cargando`, `error`, `setError` y `recargar` con sus tipos (I5).
+  const arbol = useArbol(false);
+  expectTypeOf(arbol.arbol).toEqualTypeOf<ArbolRespuesta | null>();
+  expectTypeOf(arbol.cargando).toEqualTypeOf<boolean>();
+  expectTypeOf(arbol.error).toEqualTypeOf<string | null>();
+  expectTypeOf(arbol.setError).toBeCallableWith(null);
+  expectTypeOf(arbol.setError).toBeCallableWith("mensaje");
+  expectTypeOf(arbol.recargar).returns.toEqualTypeOf<Promise<void>>();
+  expectTypeOf(arbol.alDia).toEqualTypeOf<boolean>();
+  expectTypeOf(useArbol).toBeCallableWith(true, { revalidarAlMontar: true });
+
+  // Los de Compras conservan la forma de `useLectura` (más `actualizando` y `alDia`).
+  expectTypeOf(useMarcas()).toExtend<ReturnType<typeof useLectura<MarcaFila[]>>>();
+  expectTypeOf(useAgrupacionesMarca(false)).toExtend<ReturnType<typeof useLectura<AgrupacionMarcaFila[]>>>();
+  expectTypeOf(useTiendasDestino()).toExtend<ReturnType<typeof useLectura<TiendaFila[]>>>();
+  expectTypeOf(useMarcas().datos).toEqualTypeOf<MarcaFila[] | null>();
+}
+
+describe("R-10 · pruebas de tipos", () => {
+  it("existen (las revisa `tsc --noEmit`)", () => {
+    expect(typeof usePruebasDeTipos).toBe("function");
   });
 });

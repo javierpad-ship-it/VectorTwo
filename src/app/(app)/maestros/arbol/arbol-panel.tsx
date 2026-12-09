@@ -63,7 +63,8 @@ export function ArbolPanel({ rol }: { rol: Rol }) {
   const filtroNivel = normalizarOpcion<FiltroNivel>(valor("nivel"), FILTROS_NIVEL, "todos");
   const setFiltroNivel = (n: FiltroNivel) => cambiar({ nivel: n }, "replace", { nivel: "todos" });
   const [mostrarInactivos, setMostrarInactivos] = useState(false);
-  const { arbol, cargando, error, setError, recargar } = useArbol(mostrarInactivos);
+  // UX 6 (§3.3.3): pantalla dueña del árbol: al montar siempre lo relee, aunque la caché lo tenga fresco.
+  const { arbol, cargando, error, setError, recargar } = useArbol(mostrarInactivos, { revalidarAlMontar: true });
   const [sel, setSel] = useState<Seleccion>(SIN_SELECCION);
   const [busqueda, setBusqueda] = useState("");
   // 02b: tipo de archivo que se importa y filtro "Abiertos a GMLE".

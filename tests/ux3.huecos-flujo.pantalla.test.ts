@@ -294,7 +294,20 @@ vi.mock("@/lib/flujo/use-flujo", async (original) => {
   };
 });
 vi.mock("@/lib/arbol/use-arbol", () => ({
-  useArbol: () => ({ arbol: estado.arbol, cargando: false, error: estado.errorArbol, setError: () => {}, recargar: () => Promise.resolve() }),
+  useArbol: () => ({ arbol: estado.arbol, cargando: false, actualizando: false, alDia: estado.arbol !== null, error: estado.errorArbol, setError: () => {}, recargar: () => Promise.resolve() }),
+}));
+// UX 6 (§3.3.3): las agrupaciones del Flujo salen de la caché de catálogos (`useAgrupacionesMarca`).
+vi.mock("@/lib/catalogos/use-catalogo", () => ({
+  useCatalogo: (clave: string | null) => ({
+    datos: clave === "agrupaciones_marca" ? AGRUPACIONES.map((a) => ({ ...a, activo: true })) : null,
+    cargando: false,
+    actualizando: false,
+    alDia: true,
+    error: null,
+    codigo: null,
+    setError: () => {},
+    recargar: () => Promise.resolve(),
+  }),
 }));
 vi.mock("@/lib/use-coleccion", () => ({
   useColeccion: () => ({ datos: AGRUPACIONES.map((a) => ({ ...a, activo: true })), cargando: false, error: null, setError: () => {}, recargar: () => Promise.resolve() }),
@@ -503,7 +516,8 @@ describe("QA tanda 3 · la URL reescrita lleva `mio` solo si la pantalla ofrece 
     const huecos = readFileSync("src/app/(app)/compras/huecos-panel.tsx", "utf8");
     expect(huecos).toContain("resolverUrlHuecos((k) => search.get(k), catalogo, { ofreceAlcance: alcanceInicial(rol, combinaciones.length, null).ofrece })");
     const flujo = readFileSync("src/app/(app)/compras/flujo/flujo-panel.tsx", "utf8");
-    expect(flujo).toContain("resolverUrlFlujo((k) => search.get(k), catalogo, { ofreceAlcance: puedeSerResponsableGm(rol) && (mis.cargando || mis.combinaciones.length > 0) })");
+    // UX 6 (§3.3.3): la normalización espera un árbol `alDia`.
+    expect(flujo).toContain("resolverUrlFlujo((k) => search.get(k), arbol.alDia ? catalogo : null, { ofreceAlcance: puedeSerResponsableGm(rol) && (mis.cargando || mis.combinaciones.length > 0) })");
   });
 });
 
