@@ -2,6 +2,43 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.32.0 · M7 s — 2026-12-09
+
+**Deshacer y Rehacer en la proyección viva** (E2b de la ficha `docs/modulos/07k-proyeccion-continua.md`, §12). Desde la `0.31.0` el Historial contaba cada cambio de la viva; ahora una decisión equivocada se deshace desde ahí, mirando antes qué vuelve a qué, y lo deshecho se puede rehacer. Cierra la E2 de 07k. Versión menor porque suma una ruta y una migración. Decisiones 425 a 431 y 437 de `DECISIONES.md`.
+
+**Qué trae.**
+- **Deshacer desde el Historial.** Las decisiones de fila, las de total de tienda y las aceptaciones de IA de la viva llevan **Deshacer**. Abre una vista previa: qué decisiones vuelven y a qué cifra (una que vuelve a quedar sin decidir dice «sin decidir (propuesta de hoy: …)», porque la propuesta puede no ser la de entonces), qué pasa con el resto de la tienda («y se reescalan *n* filas» o «el total de la tienda vuelve a …; las demás filas no cambian»), la diferencia por año y lo que **no se puede restaurar**, cada cosa con su motivo (cambió después, con quién y cuándo; ya no está activo; quedaría bajo lo vendido; o lo impide una regla). Se puede dejar una nota opcional. Se confirma con un botón.
+- **Todo o nada.** O vuelve todo lo que la vista previa dijo, o no cambia nada. Si alguien tocó algo entre la vista previa y la confirmación, la pantalla vuelve a simular sola y muestra la vista nueva.
+- **Sin duplicados.** Un segundo clic, o un reintento tras un corte de red, no escribe dos veces: el servidor reconoce al mismo usuario con la misma vista previa y responde «Ya se había guardado en tu intento anterior».
+- **Rehacer.** Lo deshecho queda en el Historial con la insignia **«Deshecho por *nombre* el *día*»**, y el propio deshacer lleva **Rehacer**, con la misma vista previa.
+- **Desde el detalle de fila.** En Por línea, la sección Historial del detalle de una fila tiene **Deshacer** (o **Rehacer**) en el último cambio de cada evento que se puede deshacer. Deshace el evento entero, no solo esa fila.
+- **Lo que no se deshace aquí.** Los lotes (aprobación en bloque, cola larga y escrituras de la Mesa) siguen deshaciéndose en su módulo: en el Historial no tienen Deshacer sino **Ir a su deshacer**, que abre ese lote; si se pide su deshacer por la ruta, responde `409 usar_deshacer_del_lote` con el mismo enlace. Tampoco se deshace una decisión de tienda que cambió la rampa (se dice en la pantalla, con la rampa de antes a la vista), un cálculo ni una foto. Con una foto abierta no hay botones. El comprador sigue sin entrar en Proyección.
+
+**Migración `0057_deshacer_evento.sql`** (marcador `07K2`). Una sola función nueva, `deshacer_evento_proyeccion`, sin tablas, columnas ni índices: inserta el evento del deshacer y escribe las cifras en una sola transacción, con las comprobaciones hechas con los registros bloqueados (que nadie los haya cambiado desde la vista previa, que la tienda cuadre al final, que nada quede bajo lo vendido). Solo la ejecuta `service_role`. Validada en local dos veces (`scripts/humo-0057.sql`, 60 comprobaciones, y las pruebas de integración con dos conexiones `tests/integracion/deshacer.int.test.ts` y `deshacer-servicio.int.test.ts`). **Se aplica en Vector2 en la publicación, antes del código**; es inocua para la `0.31.0`, porque crea una función que nadie llama. md5 de la función en local: `f2f4d2c365c9ec7383dc24b286f44d29` (se confirma en Vector2 al aplicarla).
+
+**Ruta nueva:** `POST /api/proyeccion/eventos/[eventoId]/deshacer` (`requirePlanner`), con `simular: true` para la vista previa y la huella de esa vista para confirmar. El Historial suma `deshecho_por` en cada evento.
+
+**Arreglos de QA** (`23b8438` y `da124e9`).
+- Al deshacer, los meses propuestos de cada registro cuyo reparto cambia se limpian. Antes, «Aplicar curva» habría copiado un reparto calculado sobre la cifra vieja, que ya no cuadraba con el total.
+- Deshacer un «mover» del total de una tienda comprueba bien el año siguiente: solo el año movido se trata como «mover»; el siguiente se reescala o queda como estaba.
+- El foco vuelve a un sitio sensato al cerrar el modal, aunque la fila que lo abrió haya cambiado: el `Modal` del kit acepta `focoAlCerrar`.
+- Una vista previa vieja ya no se confunde con «Nada que deshacer»: se compara primero la vista previa, y al confirmar se vuelve a simular sola.
+- Textos: «Nada que deshacer» sale una sola vez, y «es de una foto» o «nada que deshacer» se muestran como información, no como fallo.
+- Los cambios marcados inactivos no cuentan en el plan ni en la función, con el mismo filtro en los dos lados.
+- Pruebas nuevas de filas inactivas, cambios que solo tocan el crecimiento, propuestas aceptadas que hoy son otras, fotos de cierre y eventos que vienen de un lote.
+
+**Arreglos de seguridad** (`da124e9`).
+- La comprobación de enlace interno es una sola, `esEnlaceInterno` en `src/lib/seguridad/enlaces.ts`, que usan el tablero de Dirección, los lotes del Historial y el error del deshacer de un lote.
+- Un cambio demasiado grande para la función (más de 2 000 registros, 200 totales de tienda o un resumen de unos 10 000 bytes) se detecta antes de enviarlo: responde `409 demasiado_grande` y la vista previa lo dice sin dejar confirmar.
+
+**Seguridad.** APTO con tres menores: los dos de arriba, corregidos, y el límite de frecuencia de la simulación (H2), que queda anotado como pendiente.
+
+**QA.** La primera revisión dio NO APTO; se corrigió todo (los arreglos de arriba) y la segunda revisión está en curso. Resultado de la segunda revisión: _(pendiente)_.
+
+**Pruebas.** 11 064 en verde y 2 omitidas, en 501 archivos (cuatro nuevos de la E2b: `proyeccion.deshacer`, `proyeccion.deshacer-rutas`, `proyeccion.deshacer-pantalla` y `proyeccion.tienda-plan`, esta con la prueba de que `decidirTienda` no cambió al extraer su parte pura), más dos de integración contra Postgres local (`tests/integracion/deshacer.int.test.ts`, con dos conexiones, y `deshacer-servicio.int.test.ts`). Pruebas integrales: _(pendiente)_. El hito es la sección AM de `docs/pruebas/cowork-checklist.md`.
+
+**Despliegue.** Primero la `0057` en Vector2 (con `apply_migration`, una transacción; comprobar que el md5 de la función coincide con el de arriba y que solo `service_role` la ejecuta) y después el código. Sin variables nuevas.
+
 ## 0.31.0 · M7 r — 2026-12-09
 
 **La proyección viva cuenta su historia y se compara con sus fotos** (E2a de la ficha `docs/modulos/07k-proyeccion-continua.md`, §12). Hasta ahora la viva guardaba cada cambio pero no había dónde verlo: ahora se lee quién cambió qué y cuándo, se compara cualquier foto con la viva o con otra foto, y el Seguimiento dice qué plan tiene hoy la viva. Todo es de solo lectura: deshacer un cambio llega en la E2b (`0.32.0 · M7 s`, en construcción). Versión menor porque suma tres rutas de lectura. **Sin migración.** Decisiones 432 a 436, 438 y 439 de `DECISIONES.md` (las 425 a 431 y la 437 quedan reservadas para la E2b). Se construyó sobre la `0.30.1 · UX 5` y usa su kit (tablas fijas, `Ayuda`, pestañas).
