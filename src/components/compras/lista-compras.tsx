@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { DataTable, type Columna } from "@/components/ui/data-table";
+import { Field, Select } from "@/components/ui/form";
+import { plural } from "@/lib/formato";
 import { ETIQUETA_ORIGEN_COMPRA, type CompraApi } from "@/lib/compras/tipos-api";
 import { fechaHora, unidades } from "./formato";
 import { textoOc } from "./vista-oc";
@@ -15,10 +18,13 @@ import {
   TEXTO_AVISO_LINEA,
   TEXTO_VACIO_FILTROS,
   notasTotalesCompras,
+  opcionesOrden,
   textoCosto,
   textoCostoTotales,
   textoEntregas,
+  textoSentidoOrden,
   textoTotalCompras,
+  textoTotalesTarjetas,
   unidadesPorConfirmar,
   type ClaveOrdenCompras,
   type OrdenCompras,
@@ -48,12 +54,170 @@ function ProximoHito({ compra: c, hoy }: { compra: CompraApi; hoy?: string }) {
 }
 
 /**
+ * Estado de la compra (08h §4.1), común a la columna Estado y a la tarjeta del celular: un solo rótulo con etapa y estado, el sello «Sin
+ * aprobación» y, antes de la OC, cuánto lleva en la etapa. En «Aprobación JPA» con SA externo (08h §12.6), una segunda línea en texto
+ * (nunca solo color): enviado hace N días, falló o sin enviar.
+ */
+function EstadoCompra({ compra: c, hoy }: { compra: CompraApi; hoy?: string }) {
+  const e = rotuloCompra(c);
+  const dias = textoDiasEnEtapa(c, hoy);
+  const correo = estadoCorreoSa(c.correo_sa, hoy);
+  return (
+    <div className="space-y-0.5">
+      <p className="flex flex-wrap items-center gap-1">
+        <Badge tono={e.tono}>{e.texto}</Badge>
+        {c.sin_aprobacion && (
+          <span title={AYUDA_SIN_APROBACION}>
+            <Badge tono="aviso">Sin aprobación</Badge>
+          </span>
+        )}
+      </p>
+      {dias && <p className="whitespace-nowrap text-xs text-tinta-suave">{dias}</p>}
+      {correo && <p className={`whitespace-nowrap text-xs ${correo.tono === "alerta" ? "font-medium text-alerta" : "text-tinta-suave"}`}>{correo.texto}</p>}
+    </div>
+  );
+}
+
+/** Embarques de la compra como insignias enlazadas, y las unidades sin embarque; `null` si no hay ni unos ni otras. */
+function insigniasEmbarques(c: CompraApi): ReactNode {
+  const embarques = embarquesDeCompra(c);
+  const sin = unidadesSinEmbarque(c);
+  if (embarques.length === 0 && sin === 0) return null;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {embarques.map((e) => (
+        <Link key={e.id} href={hrefEmbarque(e.id)} title={`${unidades(e.unidades)} u${e.paquetes.length > 0 ? ` · paquetes ${e.paquetes.join(", ")}` : ""}`}>
+          <Badge tono="marca">{e.codigo}</Badge>
+        </Link>
+      ))}
+      {sin > 0 && <Badge tono="neutro">{textoSinEmbarque(sin)}</Badge>}
+    </span>
+  );
+}
+
+/** Avisos de la compra (unidades por confirmar y avisos de sus líneas) como insignias con texto; `null` si no hay. */
+function insigniasAvisos(c: CompraApi): ReactNode {
+  const porConfirmar = unidadesPorConfirmar(c);
+  if (c.avisos.length === 0 && porConfirmar === 0) return null;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {porConfirmar > 0 && <Badge tono="alerta">{unidades(porConfirmar)} u por confirmar</Badge>}
+      {c.avisos
+        .filter((a) => a !== "entrega_vencida")
+        .map((a) => (
+          <span key={a} title={TEXTO_AVISO_LINEA[a]}>
+            <Badge tono={a === "sin_reparto" || a === "directo_sin_regla" ? "alerta" : "neutro"}>{ETIQUETA_CORTA_AVISO_LINEA[a]}</Badge>
+          </span>
+        ))}
+    </span>
+  );
+}
+
+/** El último cambio y, debajo, quién creó la compra (columna oculta por defecto, «Más columnas»). */
+function UltimoCambio({ compra: c }: { compra: CompraApi }) {
+  const u = c.modificada_por;
+  return (
+    <span className="block whitespace-nowrap text-xs">
+      {u ? (
+        <>
+          {u.nombre ?? "—"} <span className="text-tinta-suave">· {fechaHora(u.at)}</span>
+        </>
+      ) : (
+        <span className="text-tinta-suave">Sin cambios</span>
+      )}
+      <span className="block text-tinta-suave">Creada por {c.creada_por.nombre ?? "—"}</span>
+    </span>
+  );
+}
+
+const CLASE_ENLACE = "text-marca-oscura underline-offset-2 hover:underline";
+const SIN_DATO = <span className="text-tinta-suave">—</span>;
+
+/**
+ * UX 5 (§3.9, decisión 448): una compra en el celular. De arriba abajo: el número como enlace al detalle (primer elemento, toda la línea
+ * como objetivo de 44 px) con la OC y la referencia a la derecha; proveedor; estado; próximo hito; unidades, recibidas y costo; una línea
+ * suave con fecha, número de líneas (las dos son ordenables), viaje, entregas y origen; los embarques; los avisos y, con «Más columnas», el
+ * último cambio. Datos en 12 px como mínimo y rótulos en 11 px.
+ */
+function TarjetaCompra({ compra: c, enlace, hoy, masColumnas }: { compra: CompraApi; enlace: string; hoy?: string; masColumnas: boolean }) {
+  const entregas = textoEntregas(c);
+  const embarques = insigniasEmbarques(c);
+  const avisos = insigniasAvisos(c);
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 rounded-lg border border-borde bg-superficie px-3 pb-3 text-sm">
+      <Link href={enlace} className={`flex min-h-11 items-center font-medium ${CLASE_ENLACE}`}>
+        {c.numero}
+      </Link>
+      {(c.numero_oc || c.referencia) && (
+        <div className="flex min-h-11 max-w-40 flex-col items-end justify-center text-right text-xs">
+          {c.numero_oc && <span className="break-all font-medium text-tinta">{textoOc(c.numero_oc)}</span>}
+          {c.referencia && <span className="text-tinta-suave">ref. {c.referencia}</span>}
+        </div>
+      )}
+      <p className="col-span-2 -mt-1">{c.proveedor.nombre}</p>
+      <div className="col-span-2">
+        <EstadoCompra compra={c} hoy={hoy} />
+      </div>
+      <div className="col-span-2">
+        <ProximoHito compra={c} hoy={hoy} />
+      </div>
+      <dl className="col-span-2 grid grid-cols-3 gap-2">
+        <div>
+          <dt className="text-[11px] text-tinta-suave">Unidades</dt>
+          <dd className="font-mono tabular-nums">{unidades(c.totales.unidades)}</dd>
+        </div>
+        <div>
+          <dt className="text-[11px] text-tinta-suave">Recibidas</dt>
+          <dd className="font-mono tabular-nums">{unidades(c.totales.recibidas)}</dd>
+        </div>
+        <div>
+          <dt className="text-[11px] text-tinta-suave">Costo</dt>
+          <dd className="font-mono text-xs tabular-nums">{textoCosto(c)}</dd>
+        </div>
+      </dl>
+      <p className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-tinta-suave">
+        <span className="whitespace-nowrap tabular-nums">{c.fecha_compra}</span>
+        <span aria-hidden="true">·</span>
+        <span className="whitespace-nowrap">{plural(c.lineas.length, "línea", "líneas")}</span>
+        {c.viaje && (
+          <>
+            <span aria-hidden="true">·</span>
+            <Link href={hrefViaje(c.viaje.id)} className={`whitespace-nowrap font-medium ${CLASE_ENLACE}`} title={textoViajeCompra(c.viaje)}>
+              Viaje {c.viaje.codigo}
+              {c.viaje.estado === "cerrado" ? " (cerrado)" : ""}
+            </Link>
+          </>
+        )}
+        {entregas !== "—" && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="whitespace-nowrap">{entregas}</span>
+          </>
+        )}
+        <span aria-hidden="true">·</span>
+        <span className="whitespace-nowrap">{ETIQUETA_ORIGEN_COMPRA[c.origen]}</span>
+      </p>
+      {embarques !== null && <div className="col-span-2">{embarques}</div>}
+      {avisos !== null && <div className="col-span-2">{avisos}</div>}
+      {masColumnas && (
+        <div className="col-span-2">
+          <UltimoCambio compra={c} />
+        </div>
+      )}
+    </li>
+  );
+}
+
+/**
  * Lista de compras (ficha 08 §4.4): código X con su OC (08b-1b), proveedor, estado, próximo hito, fecha, viaje, origen, líneas, unidades,
  * costo, entregas (primera y última), embarques, recibidas y avisos; con «Más columnas», también quién la creó y el último cambio (en una
  * sola columna compacta). Abrir una compra lleva a su detalle. Dentro de `DataTable`, que desplaza en horizontal en pantallas angostas: la
  * columna Compra queda fija a la izquierda y el estado va junto al proveedor para que no se corte. Con `orden` y `onOrdenar`, los
  * encabezados de las columnas ordenables son botones (el orden lo calcula `ordenarCompras`). El costo es visible para todos los roles.
  * UX 5 (§3.3): desde 768 px, encabezado fijo; con `totales`, una fila de totales al pie (fija abajo) con lo de toda la lista filtrada.
+ * UX 5 (§3.9, decisión 448): por debajo de 768 px, tarjetas (`TarjetaCompra`) en vez de la tabla, con la línea de totales encima y, con
+ * `onOrdenar`, «Ordenar por» (las mismas columnas ordenables, `opcionesOrden`) e «Invertir el orden». Las dos vistas van en el HTML y una se
+ * oculta con CSS; «Cargando…» y el vacío se pintan una sola vez, fuera de las dos.
  */
 export function ListaCompras({
   compras,
@@ -119,27 +283,7 @@ export function ListaCompras({
       titulo: "Estado",
       ordenable: true,
       className: "min-w-32",
-      // 08h (§4.1): un solo rótulo con etapa y estado, el sello «Sin aprobación» y, antes de la OC, cuánto lleva en la etapa. Siempre texto.
-      render: (c) => {
-        const e = rotuloCompra(c);
-        const dias = textoDiasEnEtapa(c, hoy);
-        // 08h §12.6: en «Aprobación JPA» con SA externo, una segunda línea en texto (nunca solo color): enviado hace N días, falló o sin enviar.
-        const correo = estadoCorreoSa(c.correo_sa, hoy);
-        return (
-          <div className="space-y-0.5">
-            <p className="flex flex-wrap items-center gap-1">
-              <Badge tono={e.tono}>{e.texto}</Badge>
-              {c.sin_aprobacion && (
-                <span title={AYUDA_SIN_APROBACION}>
-                  <Badge tono="aviso">Sin aprobación</Badge>
-                </span>
-              )}
-            </p>
-            {dias && <p className="whitespace-nowrap text-xs text-tinta-suave">{dias}</p>}
-            {correo && <p className={`whitespace-nowrap text-xs ${correo.tono === "alerta" ? "font-medium text-alerta" : "text-tinta-suave"}`}>{correo.texto}</p>}
-          </div>
-        );
-      },
+      render: (c) => <EstadoCompra compra={c} hoy={hoy} />,
     },
     {
       clave: "proximo_hito",
@@ -183,21 +327,7 @@ export function ListaCompras({
     {
       clave: "embarques",
       titulo: "Embarques",
-      render: (c) => {
-        const embarques = embarquesDeCompra(c);
-        const sin = unidadesSinEmbarque(c);
-        if (embarques.length === 0 && sin === 0) return <span className="text-tinta-suave">—</span>;
-        return (
-          <span className="flex flex-wrap gap-1">
-            {embarques.map((e) => (
-              <Link key={e.id} href={hrefEmbarque(e.id)} title={`${unidades(e.unidades)} u${e.paquetes.length > 0 ? ` · paquetes ${e.paquetes.join(", ")}` : ""}`}>
-                <Badge tono="marca">{e.codigo}</Badge>
-              </Link>
-            ))}
-            {sin > 0 && <Badge tono="neutro">{textoSinEmbarque(sin)}</Badge>}
-          </span>
-        );
-      },
+      render: (c) => insigniasEmbarques(c) ?? SIN_DATO,
     },
     {
       clave: "recibidas",
@@ -210,57 +340,79 @@ export function ListaCompras({
     {
       clave: "avisos",
       titulo: "Avisos",
-      render: (c) => {
-        const porConfirmar = unidadesPorConfirmar(c);
-        if (c.avisos.length === 0 && porConfirmar === 0) return <span className="text-tinta-suave">—</span>;
-        return (
-          <span className="flex flex-wrap gap-1">
-            {porConfirmar > 0 && <Badge tono="alerta">{unidades(porConfirmar)} u por confirmar</Badge>}
-            {c.avisos
-              .filter((a) => a !== "entrega_vencida")
-              .map((a) => (
-                <span key={a} title={TEXTO_AVISO_LINEA[a]}>
-                  <Badge tono={a === "sin_reparto" || a === "directo_sin_regla" ? "alerta" : "neutro"}>{ETIQUETA_CORTA_AVISO_LINEA[a]}</Badge>
-                </span>
-              ))}
-          </span>
-        );
-      },
+      render: (c) => insigniasAvisos(c) ?? SIN_DATO,
     },
     {
       // Oculta por defecto («Más columnas»): el último cambio y, debajo, quién creó la compra; ordena por la fecha del último cambio.
       clave: "cambio",
       titulo: "Último cambio",
       ordenable: true,
-      render: (c) => {
-        const u = c.modificada_por;
-        return (
-          <span className="block whitespace-nowrap text-xs">
-            {u ? (
-              <>
-                {u.nombre ?? "—"} <span className="text-tinta-suave">· {fechaHora(u.at)}</span>
-              </>
-            ) : (
-              <span className="text-tinta-suave">Sin cambios</span>
-            )}
-            <span className="block text-tinta-suave">Creada por {c.creada_por.nombre ?? "—"}</span>
-          </span>
-        );
-      },
+      render: (c) => <UltimoCambio compra={c} />,
     },
   ];
   const columnas = masColumnas ? todas : todas.filter((c) => !COLUMNAS_OCULTAS_COMPRAS.includes(c.clave));
+  // «Cargando…» y el vacío, una sola vez y fuera de las dos vistas: el vacío puede traer botones («Ver todas», «Quitar filtros»).
+  if (cargando || compras.length === 0) {
+    return <div className="rounded-lg border border-borde px-3 py-6 text-center text-sm text-tinta-suave">{cargando ? "Cargando…" : vacio}</div>;
+  }
+  const opciones = opcionesOrden(columnas);
+  const claveVigente = orden && opciones.some((o) => o.clave === orden.clave) ? orden.clave : "";
   return (
-    <DataTable
-      columnas={columnas}
-      filas={compras as CompraApi[]}
-      claveFila={(c) => c.id}
-      cargando={cargando}
-      vacio={vacio}
-      encabezadoFijo
-      etiqueta="Compras"
-      ordenActual={orden ?? undefined}
-      onOrdenar={onOrdenar ? (clave) => onOrdenar(clave as ClaveOrdenCompras) : undefined}
-    />
+    <>
+      {/* Desde 768 px, la tabla; debajo, las tarjetas (UX 5 §3.9). Las dos van en el HTML y una se oculta con CSS: sin desajuste al hidratar. */}
+      <div className="hidden md:block">
+        <DataTable
+          columnas={columnas}
+          filas={compras as CompraApi[]}
+          claveFila={(c) => c.id}
+          vacio={vacio}
+          encabezadoFijo
+          etiqueta="Compras"
+          ordenActual={orden ?? undefined}
+          onOrdenar={onOrdenar ? (clave) => onOrdenar(clave as ClaveOrdenCompras) : undefined}
+        />
+      </div>
+      <div className="space-y-2 md:hidden">
+        {onOrdenar && (
+          <div className="flex items-end gap-2">
+            <Field label="Ordenar por" className="min-w-0 flex-1">
+              <Select value={claveVigente} onChange={(e) => onOrdenar(e.target.value as ClaveOrdenCompras)}>
+                <option value="" disabled>
+                  Orden de la lista
+                </option>
+                {opciones.map((o) => (
+                  <option key={o.clave} value={o.clave}>
+                    {o.titulo}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Button
+              variante="secundario"
+              className="shrink-0"
+              aria-label="Invertir el orden"
+              title={claveVigente === "" ? "Elige primero por qué ordenar" : undefined}
+              disabled={claveVigente === ""}
+              onClick={() => {
+                if (claveVigente !== "") onOrdenar(claveVigente);
+              }}
+            >
+              {textoSentidoOrden(claveVigente === "" ? null : orden)}
+            </Button>
+          </div>
+        )}
+        {totales && (
+          <p className="text-xs font-medium text-tinta">
+            {textoTotalesTarjetas(totales)}
+            {notas.length > 0 && <span className="block font-normal text-tinta-suave">{notas.join(" · ")}</span>}
+          </p>
+        )}
+        <ul className="space-y-2 md:hidden" aria-label="Compras">
+          {compras.map((c) => (
+            <TarjetaCompra key={c.id} compra={c} enlace={enlace(c)} hoy={hoy} masColumnas={masColumnas} />
+          ))}
+        </ul>
+      </div>
+    </>
   );
 }
