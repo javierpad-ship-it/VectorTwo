@@ -46,6 +46,7 @@ import {
   type ParametrosHuecos,
 } from "@/components/compras/vista-huecos";
 import { EsqueletoTarjetas } from "@/components/ui/esqueleto";
+import { IntroPantalla } from "@/components/ui/intro-pantalla";
 
 /** Tarjetas que se pintan de una vez; el resto se pide con «Mostrar más» (la lista puede tener más de mil filas). */
 const PAGINA = 48;
@@ -137,10 +138,9 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
           <h1 className="text-2xl font-semibold">Huecos</h1>
-          <p className="mt-1 text-sm text-tinta-suave">
-            Qué filas necesitan compra, cuáles tienen de más y qué viene en camino. El estado es la peor señal de los próximos meses; el medidor es el IMI (meses de inventario) al
-            cierre del último mes publicado, con el rango objetivo marcado. El sistema propone y avisa: tú decides qué hueco atacar.
-          </p>
+          <IntroPantalla pantalla="compras.huecos" resumen="Qué filas necesitan compra, cuáles tienen de más y qué viene en camino.">
+            El estado es la peor señal de los próximos meses; el medidor es el IMI (meses de inventario) al cierre del último mes publicado, con el rango objetivo marcado. El sistema propone y avisa: tú decides qué hueco atacar.
+          </IntroPantalla>
           {datos && datos.proyeccion && (
             // 07k §4.4: la línea de origen de la demanda; el enlace a Proyección, solo para quien la puede abrir.
             <LineaOrigenProyeccion origen={datos.proyeccion} planifica={veTodo(rol)}>

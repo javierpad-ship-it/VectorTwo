@@ -30,6 +30,7 @@ import { TablaDesglose } from "./tabla-desglose";
 import { TablaMensual } from "./tabla-mensual";
 import { useTableroDireccion } from "./use-tablero-direccion";
 import { aplicarCambio, consultaPagina, cuentaFiltros, hojasTablero, leerFiltrosUrl, limpiarRecorte, nombreArchivoDireccion, recorteVacio, descripcionDesglose, vistaBloqueos, type FiltrosVista } from "./vista-tablero";
+import { IntroPantalla } from "@/components/ui/intro-pantalla";
 
 const RUTA_PROYECCION = "/planificacion/proyeccion";
 
@@ -172,10 +173,9 @@ export function TableroPanel({ esAdmin }: { esAdmin: boolean }) {
     <div className={`space-y-5 ${conDecidir ? "pb-20 md:pb-0" : ""}`}>
       <div className="max-w-3xl">
         <h1 className="text-2xl font-semibold">Aprobación de dirección</h1>
-        <p className="mt-1 text-sm text-tinta-suave">
-          Lo que se va a comprar, mes a mes, frente a lo vendido; de dónde sale el aumento, qué riesgo corre y qué cambió desde lo último aprobado. La aprobación queda registrada y avisa en Proyección y
-          en Flujo mensual: no bloquea el cierre ni las compras.
-        </p>
+        <IntroPantalla pantalla="planificacion.aprobacion-direccion" resumen="Lo que se va a comprar, mes a mes, frente a lo vendido; de dónde sale el aumento, qué riesgo corre y qué cambió desde lo último aprobado.">
+          La aprobación queda registrada y avisa en Proyección y en Flujo mensual: no bloquea el cierre ni las compras.
+        </IntroPantalla>
       </div>
 
       <BarraDecision

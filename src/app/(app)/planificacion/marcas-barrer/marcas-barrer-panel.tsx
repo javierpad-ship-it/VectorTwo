@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/alert";
 import { DetalleMarca } from "./detalle-marca";
 import { ListaMarcas } from "./lista-marcas";
 import { consultaVista, leerParametros, type ParametrosVista } from "./vista";
+import { IntroPantalla } from "@/components/ui/intro-pantalla";
 
 /**
  * Pantalla /planificacion/marcas-barrer (M12): la lista de marcas al barrer y mixtas (paso 0) y, al abrir una, su análisis y
@@ -43,10 +44,9 @@ export function MarcasBarrerPanel() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">Marcas al barrer por línea</h1>
-        <p className="mt-1 text-sm text-tinta-suave">
-          Las marcas al barrer se compran por marca, no por GML. Aquí ves cuánto pesa cada una en cada GML, qué tan estable ha sido su mezcla de un año a otro y apruebas
-          el reparto con el que se repartirá una compra de la marca entre los GML. El sistema calcula y propone; el reparto lo aprueba una persona y queda versionado con quién y cuándo.
-        </p>
+        <IntroPantalla pantalla="planificacion.marcas-barrer" resumen="Las marcas al barrer se compran por marca, no por GML.">
+          Aquí ves cuánto pesa cada una en cada GML, qué tan estable ha sido su mezcla de un año a otro y apruebas el reparto con el que se repartirá una compra de la marca entre los GML. El sistema calcula y propone; el reparto lo aprueba una persona y queda versionado con quién y cuándo.
+        </IntroPantalla>
       </div>
       {aviso && !parametros.marca && (
         <Alert tono="info" onCerrar={() => setAviso(null)}>

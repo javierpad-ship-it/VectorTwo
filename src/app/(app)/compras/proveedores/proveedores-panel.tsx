@@ -36,6 +36,7 @@ import type { Rol } from "@/lib/auth/roles";
 import type { ProveedorFichaApi, ProveedorListadoApi } from "@/lib/proveedores/tipos-api";
 import { useColeccion } from "@/lib/use-coleccion";
 import { useParametrosUrl, usePestanaUrl } from "@/lib/url/use-parametros-url";
+import { IntroPantalla } from "@/components/ui/intro-pantalla";
 
 type Vista = { tipo: "lista" } | { tipo: "detalle"; id: string };
 type Mensaje = { tono: "exito" | "info"; texto: string };
@@ -186,10 +187,9 @@ export function ProveedoresPanel({ rol }: { rol: Rol }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
           <h1 className="text-2xl font-semibold">Proveedores</h1>
-          <p className="mt-1 text-sm text-tinta-suave">
-            Las fichas de los proveedores de importación, con sus contactos, su puerto habitual y sus condiciones. Cualquiera crea y edita; desactivar, eliminar y marcar «intercompany» es del
-            planner. Cada cambio queda en el historial.
-          </p>
+          <IntroPantalla pantalla="compras.proveedores" resumen="Las fichas de los proveedores de importación, con sus contactos, su puerto habitual y sus condiciones.">
+            Cualquiera crea y edita; desactivar, eliminar y marcar «intercompany» es del planner. Cada cambio queda en el historial.
+          </IntroPantalla>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variante="secundario" onClick={() => void exportar()} disabled={exportando || lista.cargando || visibles.length === 0} title="Descarga en Excel los proveedores de la lista, sin datos bancarios">

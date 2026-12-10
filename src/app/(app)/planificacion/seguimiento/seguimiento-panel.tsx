@@ -50,6 +50,7 @@ import {
   type TarjetaSeguimiento,
   type VistaTabla,
 } from "./vista";
+import { IntroPantalla } from "@/components/ui/intro-pantalla";
 
 type Mensaje = { tono: "exito" | "info"; texto: string };
 
@@ -274,10 +275,9 @@ export function SeguimientoPanel() {
     <div className="space-y-5">
       <div className="max-w-3xl">
         <h1 className="text-2xl font-semibold">Seguimiento mensual</h1>
-        <p className="mt-1 text-sm text-tinta-suave">
-          La venta real de los meses publicados después del corte del plan, frente al plan y a su ritmo por estacionalidad. Cada desvío de más del margen lleva un diagnóstico y hay que revisarlo:
-          confirmar el plan con una nota o ajustarlo en Proyección. No cambia la proyección ni bloquea nada.
-        </p>
+        <IntroPantalla pantalla="planificacion.seguimiento" resumen="La venta real de los meses publicados después del corte del plan, frente al plan y a su ritmo por estacionalidad.">
+          Cada desvío de más del margen lleva un diagnóstico y hay que revisarlo: confirmar el plan con una nota o ajustarlo en Proyección. No cambia la proyección ni bloquea nada.
+        </IntroPantalla>
       </div>
 
       <Cabecera

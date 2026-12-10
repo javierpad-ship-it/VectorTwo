@@ -247,10 +247,14 @@ describe("R-11: plegado (§5.3)", () => {
     expect(s).toMatch(/useSyncExternalStore\(\s*almacen\.suscribir,\s*\(\) => almacen\.leer\(clave\),\s*\(\) => null\s*\)/);
     expect(s).toMatch(/useEffect\(\(\) => \{\s*if \(!leido \|\| plegadoAMano\) return;/);
     expect(s).toMatch(/function alternar\([^)]*\) \{[^}]*if \(!leido\) return;/);
-    // Toda llamada a localStorage va dentro de un try.
-    expect(s.match(/\.(getItem|setItem)\(/g)).toHaveLength(2);
-    expect(s).toMatch(/try \{\s*return obtener\(\)\?\.getItem\(clave\)/);
-    expect(s).toMatch(/try \{\s*obtener\(\)\?\.setItem\(clave, texto\)/);
+    // Toda llamada a localStorage va dentro de un try. Desde UX 7 (§3.3.2) el acceso vive en `src/lib/almacen-local.ts` y el menú lo envuelve
+    // sin tocar `localStorage` por su cuenta: el mismo invariante, comprobado donde está el código.
+    expect(s.match(/\.(getItem|setItem)\(/g)).toBeNull();
+    expect(s).toMatch(/crearAlmacenLocal\(obtener\)/);
+    const local = readFileSync(path.join(process.cwd(), "src/lib/almacen-local.ts"), "utf8");
+    expect(local.match(/\.(getItem|setItem)\(/g)).toHaveLength(2);
+    expect(local).toMatch(/try \{\s*return obtener\(\)\?\.getItem\(clave\)/);
+    expect(local).toMatch(/try \{\s*obtener\(\)\?\.setItem\(clave, texto\)/);
   });
 });
 

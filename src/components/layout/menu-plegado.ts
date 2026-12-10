@@ -13,12 +13,14 @@ import {
   type BloquePlegable,
   type EstadoMenu,
 } from "@/lib/nav";
+import { crearAlmacenLocal, localStorageDelNavegador } from "@/lib/almacen-local";
 
 /**
  * Plegado del menú guardado en el navegador (UX 3, §5.3; decisión 417): `localStorage`, por perfil, sin servidor.
  *
- * - Todo acceso va en `try/catch`: si `localStorage` no existe, está bloqueado (modo privado), lleno o devuelve basura, el menú funciona con el
- *   defecto del rol y plegar sigue funcionando en memoria (lo escrito queda en `memoria` aunque `setItem` falle).
+ * - El acceso al navegador es el de `crearAlmacenLocal` (`src/lib/almacen-local.ts`, extraído en UX 7, §3.3.2): todo en `try/catch`; si
+ *   `localStorage` no existe, está bloqueado (modo privado), lleno o devuelve basura, el menú funciona con el defecto del rol y plegar sigue
+ *   funcionando en memoria.
  * - Solo guarda qué bloques están abiertos; nada de negocio.
  */
 export type AlmacenMenu = {
@@ -29,39 +31,19 @@ export type AlmacenMenu = {
   escribir: (clave: string, estado: EstadoMenu) => void;
 };
 
+/** Envoltorio de `crearAlmacenLocal` que serializa el estado del menú; misma firma y mismas garantías que antes de UX 7. */
 export function crearAlmacenMenu(obtener: () => Storage | null | undefined): AlmacenMenu {
-  const memoria = new Map<string, string>();
-  const oyentes = new Set<() => void>();
+  const local = crearAlmacenLocal(obtener);
   return {
-    suscribir(alCambiar) {
-      oyentes.add(alCambiar);
-      return () => {
-        oyentes.delete(alCambiar);
-      };
-    },
-    leer(clave) {
-      const enMemoria = memoria.get(clave);
-      if (enMemoria !== undefined) return enMemoria;
-      try {
-        return obtener()?.getItem(clave) ?? "";
-      } catch {
-        return "";
-      }
-    },
+    suscribir: local.suscribir,
+    leer: local.leer,
     escribir(clave, estado) {
-      const texto = JSON.stringify(estado);
-      memoria.set(clave, texto);
-      try {
-        obtener()?.setItem(clave, texto);
-      } catch {
-        // Sin localStorage (bloqueado o lleno): queda en memoria hasta recargar.
-      }
-      for (const o of oyentes) o();
+      local.escribir(clave, JSON.stringify(estado));
     },
   };
 }
 
-const almacen = crearAlmacenMenu(() => (typeof window === "undefined" ? undefined : window.localStorage));
+const almacen = crearAlmacenMenu(localStorageDelNavegador);
 
 /**
  * Qué bloques del menú están abiertos y cómo plegarlos (§5.3).

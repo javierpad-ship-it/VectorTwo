@@ -16,6 +16,7 @@ import { PeriodosTab } from "./periodos-tab";
 import type { AgrupacionConTemporada } from "./tipos";
 import { useRecurso } from "./use-recurso";
 import { esIdAgrupacion, esModeloCurva, filtrarAgrupaciones, vecinosDe, type FiltroEstado, type FiltroTemporada, type ResultadoComparar } from "./vista";
+import { IntroPantalla } from "@/components/ui/intro-pantalla";
 
 type PestanaLocal = "curvas" | "anios" | "periodos";
 type Pestana = PestanaLocal | typeof PESTANA_GENERO_MUNDO;
@@ -159,11 +160,9 @@ export function CurvasPanel() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">Curvas de estacionalidad</h1>
-        <p className="mt-1 text-sm text-tinta-suave">
-          La curva mensual de cada agrupación sale de la venta real cargada en M5, sobre las mismas tiendas dentro de cada año. Trabaja las agrupaciones una por una: el modelo
-          propone y compara, y tú apruebas una curva por agrupación después de revisar su detalle. Las curvas son un artefacto vivo: se marcan obsoletas cuando cambian la red de
-          tiendas, la composición o los datos.
-        </p>
+        <IntroPantalla pantalla="planificacion.curvas" resumen="La curva mensual de cada agrupación sale de la venta real cargada en M5, sobre las mismas tiendas dentro de cada año.">
+          Trabaja las agrupaciones una por una: el modelo propone y compara, y tú apruebas una curva por agrupación después de revisar su detalle. Las curvas son un artefacto vivo: se marcan obsoletas cuando cambian la red de tiendas, la composición o los datos.
+        </IntroPantalla>
       </div>
 
       <Tabs<Pestana>
