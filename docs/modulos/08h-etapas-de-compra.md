@@ -769,7 +769,7 @@ Como el envío va detrás de `TransporteCorreo`, cambiar a Graph es agregar un `
 | `CORREO_ENVIO` | `resend` | no | **Interruptor.** Cualquier otro valor, o ausente, = apagado: no hay envío automático ni «Enviar ahora», solo `mailto:`. Se publica **sin** esta variable |
 | `RESEND_API_KEY` | `re_…` | **sí** | La lee solo `transporte-resend.ts`. Nunca va en respuestas, eventos ni registros |
 | `CORREO_REMITENTE` | `Vector2 Compras <compras@dominio-de-lukers>` | no | `from`. Tiene que ser del dominio verificado. **Conviene que sea un buzón real** o compartido de M365, para que una respuesta sin «Responder a» no se pierda |
-| `URL_PUBLICA` | `https://vector2.up.railway.app` | no | Enlace a la compra dentro del correo. **Obligatoria para enviar por el servicio y siempre `https:`** (Seg M1, al construir): nunca se usa el origen de la petición. Si falta o no es `https:`, el envío por el servicio cuenta como apagado (automático `no_configurado`, «Enviar ahora» `409 correo_no_configurado`) y la vista previa y el `mailto:` salen sin la línea «Ver en Vector2» |
+| `URL_PUBLICA` | `https://vectortwo.up.railway.app` | no | Enlace a la compra dentro del correo. **Obligatoria para enviar por el servicio y siempre `https:`** (Seg M1, al construir): nunca se usa el origen de la petición. Si falta o no es `https:`, el envío por el servicio cuenta como apagado (automático `no_configurado`, «Enviar ahora» `409 correo_no_configurado`) y la vista previa y el `mailto:` salen sin la línea «Ver en Vector2» |
 
 - **«Configurado»** = `CORREO_ENVIO=resend`, con `RESEND_API_KEY`, `CORREO_REMITENTE` y `URL_PUBLICA` (`https:`) no vacíos. Si se encendió el interruptor pero falta la clave o el remitente, cuenta como apagado y queda un aviso en el registro.
 - **«Responder a»** (`reply_to`): quien aprobó JPA (Javier). Con «Responder a todos», la respuesta de Samuel le llega a Javier y, por el CC, al comprador (pregunta 12-3).
@@ -964,7 +964,7 @@ DETALLE POR LÍNEA (3)
 
 Total de la compra: 3,150 u · USD 18,630.00
 
-Ver en Vector2 (para el equipo; pide usuario): https://vector2.up.railway.app/compras/registro?compra=3f2b1c9e-8a7d-4e21-9b3c-5d6e7f8a9b0c
+Ver en Vector2 (para el equipo; pide usuario): https://vectortwo.up.railway.app/compras/registro?compra=3f2b1c9e-8a7d-4e21-9b3c-5d6e7f8a9b0c
 
 Ref. Vector2: C-000123 · rev. 8 · formato SA-1 · enviado automáticamente al aprobar JPA el 08/12/2026 09:40
 ```
