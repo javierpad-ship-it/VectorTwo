@@ -125,6 +125,9 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
   const [guardado, setGuardado] = useState<{ firma: string; plan: PlanMovimientoApi } | null>(null);
   const firma = cuerpo === null ? null : JSON.stringify(cuerpo);
   const planVigente = guardado !== null && guardado.firma === firma ? guardado.plan : null;
+  // El botón desactivado solo explicaba por qué en su `title` (no se ve en el celular): el aviso va escrito al pie, junto a los botones.
+  // Cuando ya hubo una vista previa y la persona cambió algo, lo dice el `Alert` del cuerpo.
+  const faltaPrevia = cuerpo !== null && planVigente === null && guardado === null && !previaOpcional && !accion.ocupado;
 
   async function previsualizar() {
     if (cuerpo === null || firma === null) return;
@@ -159,6 +162,11 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
       ancho={ancho}
       pie={
         <>
+          {faltaPrevia && (
+            <p className="w-full text-right text-xs text-tinta-suave">
+              Pulsa «Ver vista previa»: «{textoAplicar}» se activa después de revisarla.
+            </p>
+          )}
           <Button variante="secundario" onClick={onCerrar} disabled={accion.ocupado}>
             Cancelar
           </Button>

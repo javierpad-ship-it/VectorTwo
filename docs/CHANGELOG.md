@@ -2,6 +2,14 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.32.4 · UX 7a — 2026-12-10
+
+**Dos arreglos del celular que salieron de una captura de Javier en «Fechas del embarque».**
+- **Vista previa obligatoria, ahora explicada.** En todos los diálogos de movimiento con vista previa (fechas del embarque, cambiar la fecha de llegada, asignar, quitar, pasar pendientes, mover un paquete, reprogramar), el botón de aplicar sale desactivado hasta mirar la vista previa, y el porqué solo estaba en el `title` del botón, que en el celular no se ve. El pie ahora lo dice escrito: «Pulsa «Ver vista previa»: «Guardar las fechas» se activa después de revisarla.» No sale si la previa es opcional, mientras calcula ni cuando ya hubo una (ahí sigue el aviso «Cambiaste algo…»). La regla no cambia.
+- **Fechas nativas dentro de su recuadro en iPhone.** Safari les da a los campos de fecha y hora un ancho mínimo propio y se salían del recuadro. `globals.css` les quita ese mínimo y, solo en Safari táctil (`@supports (-webkit-touch-callout: none)`), el aspecto nativo que lo impone; en escritorio el selector queda igual.
+
+**Pruebas.** `tests/ux7.vista-previa-movil.test.ts` (3, estáticas). **Despliegue.** Sin migración ni variables nuevas: solo publicar.
+
 ## 0.32.3 · UX 7 — 2026-12-10
 
 **Cifras, fechas, botones del kit y ayuda en contexto** (B2, B3 y el resto de M7 del informe de UX; ficha `docs/modulos/ux7-cifras-botones-ayuda.md`). En Compras las cifras se leen alineadas en la misma letra que el resto de la pantalla y una fecha se escribe siempre igual, «01-dic-26»; los «← Volver» y los botones que llevan a otra pantalla salen del kit, con foco visible y 44 px en el celular; quien entra a diario ve una sola frase bajo el título; y varias definiciones que solo salían pasando el ratón se abren con un toque. Ningún texto cambió de palabras, salvo el rótulo nuevo «¿Cómo se lee esta pantalla?» y la forma de las fechas. Es un parche: **sin migración, sin rutas nuevas ni cambiadas**, y nada de lo que viaja (API, Excel, correo a SA, URL, `value` de los campos de fecha) cambia de formato. Decisiones 461 a 467. B6 queda fuera hasta verlo con datos reales.
