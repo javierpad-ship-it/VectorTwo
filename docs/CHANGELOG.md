@@ -22,7 +22,7 @@ Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué 
 
 **QA y seguridad.** QA apta con los arreglos de arriba. Seguridad sin hallazgos (no hay superficie nueva: solo se guarda «abierta» o «cerrada» por pantalla en el navegador).
 
-**Pruebas.** 11 409 en verde y 2 omitidas, en 517 archivos, con cinco nuevos (`tests/ux7.*`: fechas, cifras, botones, explicación plegable y ayuda). Las existentes solo cambiaron en texto visible o marcado (forma de la fecha, flecha en `span aria-hidden`, `Ayuda` en vez de `title` + `sr-only`); la del menú `tests/ux3.menu.test.ts` mira el `try/catch` en `almacen-local.ts`, donde vive ahora. Pruebas integrales: _(pendiente)_. El hito es la sección AO de `docs/pruebas/cowork-checklist.md`.
+**Pruebas.** 11 409 en verde y 2 omitidas, en 517 archivos, con cinco nuevos (`tests/ux7.*`: fechas, cifras, botones, explicación plegable y ayuda). Las existentes solo cambiaron en texto visible o marcado (forma de la fecha, flecha en `span aria-hidden`, `Ayuda` en vez de `title` + `sr-only`); la del menú `tests/ux3.menu.test.ts` mira el `try/catch` en `almacen-local.ts`, donde vive ahora. Pruebas integrales antes de publicar: ÁMBAR sin bloqueantes ni importantes (205 de integración, 34 humos, 299 de 299 API con 401 sin sesión, 30 de 30 páginas redirigen a `/login`); los menores son los de siempre (humo-0018 sin fixture, el correo del script de validación local, pendiente de Javier, y la CSP de scripts en modo informe, decisión de UX 3), más la fila de la `0054` del PLAN, que seguía diciendo «pendiente de aplicar» y ya se corrigió (aplicada el 2026-12-08). El hito es la sección AO de `docs/pruebas/cowork-checklist.md`.
 
 **Despliegue.** Sin migración ni variables nuevas: solo publicar.
 
