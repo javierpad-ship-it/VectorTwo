@@ -2,10 +2,22 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.32.5 · UX 7b — 2026-12-10
+
+**«Guardar las fechas» ya no se queda muerto en el celular** (Javier: «Sigue sin dejarme grabar», embarque 261002 con el ingreso al stock fijado y vencido).
+- **Diagnóstico.** Con los datos reales del 261002 (solo lectura) el servidor arma la vista previa sin rechazo: Ingreso al stock 30-nov-26 → 11-dic-26 pasa 7 213 u de nov-26 a dic-26. El servidor no bloqueaba nada. El problema era la pantalla: el botón principal seguía desactivado hasta pulsar «Ver vista previa», y en el iPhone la vista previa (y cualquier error) aparecía fuera de la pantalla, arriba del cuerpo.
+- **El botón principal nunca queda muerto con el formulario completo.** Sin vista previa vigente, pulsar «Guardar las fechas» (o el botón principal de cualquier diálogo de `DialogoMovimiento`) la calcula y la trae a la vista. Pulsarlo otra vez aplica con su huella. La regla de negocio no cambia: aplicar sigue exigiendo una vista previa vigente cuando mueve meses.
+- **El pie dice qué falta.** Si el formulario está incompleto, la pista («Escribe el motivo…», «Elige la causa…») va al pie, junto a los botones, y no al final del cuerpo. Un error de la vista previa o al aplicar se trae a la vista.
+- **Lo mismo en «Por cerrar › Reprogramar» y en «Mover la llegada esperada»,** que tenían el mismo botón desactivado con el porqué solo en el `title` (hallazgo de QA de 0.32.4).
+- **CSS de fechas en `@layer base`,** para que una utilidad de Tailwind puesta en el campo siga ganando (hallazgo de QA).
+- **El CHANGELOG de 0.32.4** enumeraba mal los diálogos; queda corregido.
+
+**Pruebas.** `tests/ux7.vista-previa-movil.test.ts` (5, estáticas), con `tests/llegadas.pantalla.test.ts` y `tests/compras.etapas.pantalla.test.ts` ajustadas a la regla nueva. **Despliegue.** Sin migración ni variables nuevas: solo publicar.
+
 ## 0.32.4 · UX 7a — 2026-12-10
 
 **Dos arreglos del celular que salieron de una captura de Javier en «Fechas del embarque».**
-- **Vista previa obligatoria, ahora explicada.** En todos los diálogos de movimiento con vista previa (fechas del embarque, cambiar la fecha de llegada, asignar, quitar, pasar pendientes, mover un paquete, reprogramar), el botón de aplicar sale desactivado hasta mirar la vista previa, y el porqué solo estaba en el `title` del botón, que en el celular no se ve. El pie ahora lo dice escrito: «Pulsa «Ver vista previa»: «Guardar las fechas» se activa después de revisarla.» No sale si la previa es opcional, mientras calcula ni cuando ya hubo una (ahí sigue el aviso «Cambiaste algo…»). La regla no cambia.
+- **Vista previa obligatoria, ahora explicada.** En los siete diálogos de movimiento que comparten `DialogoMovimiento` (fechas del embarque, ingreso de un paquete, asignar, quitar, pasar pendientes, mover un paquete, pasar a un paquete), el botón de aplicar sale desactivado hasta mirar la vista previa, y el porqué solo estaba en el `title` del botón, que en el celular no se ve. El pie ahora lo dice escrito: «Pulsa «Ver vista previa»: «Guardar las fechas» se activa después de revisarla.» No sale si la previa es opcional, mientras calcula ni cuando ya hubo una (ahí sigue el aviso «Cambiaste algo…»). La regla no cambia.
 - **Fechas nativas dentro de su recuadro en iPhone.** Safari les da a los campos de fecha y hora un ancho mínimo propio y se salían del recuadro. `globals.css` les quita ese mínimo y, solo en Safari táctil (`@supports (-webkit-touch-callout: none)`), el aspecto nativo que lo impone; en escritorio el selector queda igual.
 
 **Pruebas.** `tests/ux7.vista-previa-movil.test.ts` (3, estáticas). **Despliegue.** Sin migración ni variables nuevas: solo publicar.

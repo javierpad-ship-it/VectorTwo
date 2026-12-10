@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Columna } from "@/components/ui/data-table";
@@ -125,9 +125,18 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
   const [guardado, setGuardado] = useState<{ firma: string; plan: PlanMovimientoApi } | null>(null);
   const firma = cuerpo === null ? null : JSON.stringify(cuerpo);
   const planVigente = guardado !== null && guardado.firma === firma ? guardado.plan : null;
-  // El botón desactivado solo explicaba por qué en su `title` (no se ve en el celular): el aviso va escrito al pie, junto a los botones.
-  // Cuando ya hubo una vista previa y la persona cambió algo, lo dice el `Alert` del cuerpo.
-  const faltaPrevia = cuerpo !== null && planVigente === null && guardado === null && !previaOpcional && !accion.ocupado;
+  // En el celular un botón desactivado no explica nada (su `title` no se ve) y la vista previa queda fuera de la pantalla: el botón principal
+  // nunca está muerto con un cuerpo válido. Sin plan vigente, pulsarlo calcula la vista previa y la trae a la vista; pulsarlo otra vez aplica.
+  const pidePrevia = cuerpo !== null && planVigente === null && !previaOpcional;
+  const refPlan = useRef<HTMLDivElement>(null);
+  const refError = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (planVigente !== null) refPlan.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [planVigente]);
+  // El error sale arriba del cuerpo: en el celular, con el cuerpo desplazado hasta los botones, no se vería.
+  useEffect(() => {
+    if (accion.error) refError.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [accion.error]);
 
   async function previsualizar() {
     if (cuerpo === null || firma === null) return;
@@ -162,29 +171,43 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
       ancho={ancho}
       pie={
         <>
-          {faltaPrevia && (
-            <p className="w-full text-right text-xs text-tinta-suave">
-              Pulsa «Ver vista previa»: «{textoAplicar}» se activa después de revisarla.
-            </p>
+          {cuerpo === null && pista ? (
+            <p className="w-full text-right text-xs text-tinta-suave">{pista}</p>
+          ) : (
+            pidePrevia &&
+            guardado === null &&
+            !accion.ocupado &&
+            !accion.error && (
+              <p className="w-full text-right text-xs text-tinta-suave">
+                Al pulsar «{textoAplicar}» verás primero la vista previa; revísala y vuelve a pulsarlo para aplicar.
+              </p>
+            )
           )}
           <Button variante="secundario" onClick={onCerrar} disabled={accion.ocupado}>
             Cancelar
           </Button>
           <Button variante="secundario" onClick={() => void previsualizar()} disabled={accion.ocupado || cuerpo === null}>
-            {accion.ocupado && planVigente === null ? "Calculando…" : "Ver vista previa"}
+            {accion.ocupado && pidePrevia ? "Calculando…" : "Ver vista previa"}
           </Button>
-          <Button onClick={() => void aplicar()} disabled={accion.ocupado || cuerpo === null || (planVigente === null && !previaOpcional)} title={planVigente === null && !previaOpcional ? "Primero mira la vista previa." : undefined}>
-            {accion.ocupado && (planVigente !== null || previaOpcional) ? "Aplicando…" : textoAplicar}
+          <Button onClick={() => void (pidePrevia ? previsualizar() : aplicar())} disabled={accion.ocupado || cuerpo === null}>
+            {accion.ocupado ? (pidePrevia ? "Calculando…" : "Aplicando…") : textoAplicar}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
-        {accion.error && <Alert onCerrar={accion.limpiar}>{textoError(accion.error)}</Alert>}
+        {accion.error && (
+          <div ref={refError}>
+            <Alert onCerrar={accion.limpiar}>{textoError(accion.error)}</Alert>
+          </div>
+        )}
         {children}
-        {cuerpo === null && pista && <p className="text-xs text-tinta-suave">{pista}</p>}
         {guardado !== null && planVigente === null && cuerpo !== null && <Alert tono="info">Cambiaste algo: vuelve a mirar la vista previa antes de aplicar.</Alert>}
-        {planVigente && <VistaPreviaPlan plan={planVigente} extra={vistaExtra?.(planVigente)} />}
+        {planVigente && (
+          <div ref={refPlan}>
+            <VistaPreviaPlan plan={planVigente} extra={vistaExtra?.(planVigente)} />
+          </div>
+        )}
       </div>
       {dialogoConfirmar}
     </Modal>

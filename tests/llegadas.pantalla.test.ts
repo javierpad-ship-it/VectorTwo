@@ -561,7 +561,9 @@ describe("estructura (patrones del frontend y 390 px)", () => {
     expect(cerrar).toContain("<Alert");
     const rep = sinComentarios(fuente("src/components/compras/agrupadores/dialogo-reprogramar-llegada.tsx"));
     expect(rep).toContain("huella_plan: vigente.huella_plan");
-    expect(rep).toContain("disabled={accion.ocupado || cuerpo === null || vigente === null}");
+    // UX 7b: sin vista previa vigente, «Reprogramar» la calcula primero; confirmar sigue exigiéndola.
+    expect(rep).toContain("if (cuerpo === null || vigente === null) return;");
+    expect(rep).toContain("onClick={() => void (vigente === null ? previsualizar() : confirmar())} disabled={accion.ocupado || cuerpo === null}");
     expect(panel).toContain("previsualizarCierre(cuerpoCerrar(gs, datos.k_prima))");
     expect(panel).toContain("<Alert");
   });

@@ -82,14 +82,18 @@ export function DialogoMoverLlegada({
       ancho="max-w-xl"
       pie={
         <>
+          {/* En el celular el `title` de un botón no se ve: el porqué va escrito al pie (UX 7b). */}
+          {vigente === null && cuerpo !== null && !accion.ocupado && !accion.error && (
+            <p className="w-full text-right text-xs text-tinta-suave">Al pulsar «Mover» verás primero cómo quedan las entregas; revísalo y vuelve a pulsarlo.</p>
+          )}
           <Button variante="secundario" className="h-11! sm:h-10!" onClick={onCerrar} disabled={accion.ocupado}>
             Cancelar
           </Button>
           <Button variante="secundario" className="h-11! sm:h-10!" onClick={() => void revisar()} disabled={accion.ocupado || cuerpo === null}>
             {accion.ocupado && vigente === null ? "Calculando…" : "Revisar"}
           </Button>
-          <Button className="h-11! sm:h-10!" onClick={() => void mover()} disabled={accion.ocupado || vigente === null} title={vigente === null ? "Primero revisa cómo quedan las entregas." : undefined}>
-            {accion.ocupado && vigente !== null ? "Moviendo…" : "Mover"}
+          <Button className="h-11! sm:h-10!" onClick={() => void (vigente === null ? revisar() : mover())} disabled={accion.ocupado || cuerpo === null}>
+            {accion.ocupado ? (vigente === null ? "Calculando…" : "Moviendo…") : "Mover"}
           </Button>
         </>
       }

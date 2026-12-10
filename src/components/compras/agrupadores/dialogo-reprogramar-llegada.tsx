@@ -74,6 +74,7 @@ export function DialogoReprogramarLlegada({
 
   const ofrecerRecarga = accion.error !== null && reaccionError(accion.error.codigo) === "ofrecer";
   const avisos = vigente?.avisos ?? [];
+  const textoPie = cuerpo === null ? (pista ?? null) : vigente === null && !accion.ocupado && !accion.error ? "Al pulsar «Reprogramar» verás primero la vista previa; revísala y vuelve a pulsarlo." : null;
 
   return (
     <Modal
@@ -84,14 +85,16 @@ export function DialogoReprogramarLlegada({
       ancho="max-w-xl"
       pie={
         <>
+          {/* En el celular el `title` de un botón no se ve: el porqué va escrito al pie (UX 7b). */}
+          {textoPie && <p className="w-full text-right text-xs text-tinta-suave">{textoPie}</p>}
           <Button variante="secundario" onClick={onCerrar} disabled={accion.ocupado}>
             Cancelar
           </Button>
           <Button variante="secundario" onClick={() => void previsualizar()} disabled={accion.ocupado || cuerpo === null}>
             {accion.ocupado && vigente === null ? "Calculando…" : "Ver vista previa"}
           </Button>
-          <Button onClick={() => void confirmar()} disabled={accion.ocupado || cuerpo === null || vigente === null} title={vigente === null ? "Primero mira la vista previa." : undefined}>
-            {accion.ocupado && vigente !== null ? "Reprogramando…" : "Reprogramar"}
+          <Button onClick={() => void (vigente === null ? previsualizar() : confirmar())} disabled={accion.ocupado || cuerpo === null}>
+            {accion.ocupado ? (vigente === null ? "Calculando…" : "Reprogramando…") : "Reprogramar"}
           </Button>
         </>
       }

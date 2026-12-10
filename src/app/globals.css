@@ -88,25 +88,28 @@ body {
  * Fechas y horas nativas en iPhone: Safari les da un ancho mínimo propio y `w-full` no basta, así que el control se salía de su
  * recuadro (captura de Javier, «Fechas del embarque», 2026-12-10). Sin ese mínimo y alineado a la izquierda, ocupa el ancho del campo.
  */
-input[type="date"],
-input[type="time"],
-input[type="datetime-local"],
-input[type="month"] {
-  min-width: 0;
-  max-width: 100%;
-}
-
-/* Solo Safari de iPhone y iPad (`-webkit-touch-callout`): ahí el aspecto nativo es el que impone el ancho. En escritorio queda el selector. */
-@supports (-webkit-touch-callout: none) {
+/* En `@layer base`: una utilidad de Tailwind puesta en el campo (min-w-*, text-right…) sigue ganando. */
+@layer base {
   input[type="date"],
   input[type="time"],
   input[type="datetime-local"],
   input[type="month"] {
-    -webkit-appearance: none;
-    appearance: none;
+    min-width: 0;
+    max-width: 100%;
   }
-}
 
-input::-webkit-date-and-time-value {
-  text-align: left;
+  /* Solo Safari de iPhone y iPad (`-webkit-touch-callout`): ahí el aspecto nativo es el que impone el ancho. En escritorio queda el selector. */
+  @supports (-webkit-touch-callout: none) {
+    input[type="date"],
+    input[type="time"],
+    input[type="datetime-local"],
+    input[type="month"] {
+      -webkit-appearance: none;
+      appearance: none;
+    }
+  }
+
+  input::-webkit-date-and-time-value {
+    text-align: left;
+  }
 }
