@@ -139,6 +139,11 @@ describe("composición de la agrupación", () => {
     expect(h).toContain("3 GML principales".replace("3 GML principales", "3 principales"));
     expect(h).toContain("<caption");
     expect(h).toContain("3 se apartan".replace("3 se apartan", "1 GML se aparta"));
+    // QA UX 7: el rótulo-botón «EAT vs resto» no va en mayúsculas (su `<thead>` tampoco), igual que «Nivel» o «Curva».
+    const eat = /<button[^>]*class="([^"]*)"[^>]*>EAT vs resto<\/button>/.exec(h);
+    expect(eat).not.toBeNull();
+    expect(eat![1]).toContain("hover:text-tinta");
+    expect(eat![1]).not.toMatch(/\buppercase\b|tracking-wide/);
   });
 
   it("sin cálculo (faltan los periodos del Niño): se muestran pesos y «se aparta» dice que no se evalúa", () => {

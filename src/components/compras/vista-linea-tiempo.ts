@@ -101,9 +101,8 @@ export const claveTramo = (t: TramoLineaTiempoApi, i: number): string => `${t.em
 export type TextoProximoHito = {
   marcador: string;
   hito: string;
-  /** `18-nov-26`, con la hora si la tiene (UX 7: la fecha completa, con año). `fechaCompleta` es la misma desde UX 7 (ya no hace falta un `title`). */
+  /** `18-nov-26`, con la hora si la tiene (UX 7: la fecha completa, con año, así que ya no hace falta un `title` ni un campo aparte). */
   fecha: string | null;
-  fechaCompleta: string | null;
   /** «Previsto», «Vencido (hace 4 días)»… siempre en texto. */
   estado: string;
   tono: TonoHito;
@@ -121,7 +120,6 @@ export function textoProximoHito(p: ProximoHitoApi | ProximoHitoCompraApi | null
     marcador: MARCADOR_HITO[p.hito],
     hito: ETIQUETA_HITO[p.hito],
     fecha: fechaDeHito(p),
-    fechaCompleta: fechaDeHito(p),
     estado: `${TEXTO_ESTADO_HITO[p.estado]}${atraso}`,
     tono: TONO_ESTADO_HITO[p.estado],
     mas,

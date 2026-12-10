@@ -370,7 +370,7 @@ describe("R-15 · Planificación: encabezados y rótulos", () => {
    */
   it("la Matriz, Años del Niño, Candidatas y Composición: cada `th` del corte lleva su `Ayuda` con el mismo texto", () => {
     const P = "src/app/(app)/planificacion";
-    const casos: { archivo: string; disparador: string; texto: string }[] = [
+    const casos: { archivo: string; disparador: string; texto: string; clase?: string }[] = [
       { archivo: `${P}/proyeccion/matriz-tab.tsx`, disparador: '"Venta a la fecha"', texto: "Unidades reales de enero al último mes cerrado, todas las tiendas (sin el CD)" },
       { archivo: `${P}/proyeccion/matriz-tab.tsx`, disparador: '"Var."', texto: "{titulos.var}" },
       { archivo: `${P}/proyeccion/matriz-tab.tsx`, disparador: "{`Crec. sobre ${y} corregido`}", texto: "{titulos.crec}" },
@@ -383,13 +383,49 @@ describe("R-15 · Planificación: encabezados y rótulos", () => {
       { archivo: `${P}/curvas-estacionalidad/anios-nino-tab.tsx`, disparador: '"Crecimiento normal"', texto: "Ratio entre los dos años normales más recientes de la temporada" },
       { archivo: `${P}/curvas-estacionalidad/candidatas-tabla.tsx`, disparador: '"EAT"', texto: "Error absoluto total entre la candidata y la participación real de un año que quedó fuera (promedio de los pliegues)" },
       { archivo: `${P}/curvas-estacionalidad/candidatas-tabla.tsx`, disparador: '"EAT parcial"', texto: "Error frente a los meses cargados del año en curso (no entra en la recomendación)" },
-      { archivo: `${P}/curvas-estacionalidad/composicion-card.tsx`, disparador: '"EAT vs resto"', texto: "Años de ajuste, en orden" },
+      // Su `<thead>` no va en mayúsculas: el rótulo-botón no lleva `CLASE_ENCABEZADO_AYUDA` (QA UX 7), solo el realce al pasar.
+      { archivo: `${P}/curvas-estacionalidad/composicion-card.tsx`, disparador: '"EAT vs resto"', texto: "Años de ajuste, en orden", clase: '"hover:text-tinta"' },
     ];
     for (const c of casos) {
       const fuente = leer(c.archivo).replace(/\s+/g, " ");
-      const marca = `alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador=${c.disparador}> ${c.texto} </Ayuda> </th>`;
+      const marca = `alineacion="heredada" className=${c.clase ?? "{CLASE_ENCABEZADO_AYUDA}"} disparador=${c.disparador}> ${c.texto} </Ayuda> </th>`;
       expect(fuente, `${c.archivo}: ${c.disparador}`).toContain(marca);
     }
+  });
+
+  /**
+   * QA UX 7: `CLASE_ENCABEZADO_AYUDA` pone el rótulo en mayúsculas para que copie a un `<thead>` que va en mayúsculas. En uno que no lo va
+   * (Composición, «Nivel», «Equiv.», «Curva»…) el rótulo saldría distinto de sus vecinos. Cada uso dentro de un `<thead>` escrito a mano
+   * exige que ese `<thead>` lleve `uppercase`; `columnas-ia.tsx` no tiene `<thead>` propio: pinta sus encabezados en el de `tabla-filas.tsx`.
+   */
+  it("`CLASE_ENCABEZADO_AYUDA` solo dentro de un `<thead>` en mayúsculas; «EAT vs resto» de Composición se ve como sus vecinos", () => {
+    const P = "src/app/(app)/planificacion";
+    const PROPIOS = [`${P}/proyeccion/matriz-tab.tsx`, `${P}/proyeccion/tabla-filas.tsx`, `${P}/curvas-estacionalidad/anios-nino-tab.tsx`, `${P}/curvas-estacionalidad/candidatas-tabla.tsx`];
+    const usos = archivosTsx("src").filter((r) => leer(r).includes("className={CLASE_ENCABEZADO_AYUDA}"));
+    expect(usos.sort()).toEqual([...PROPIOS, `${P}/proyeccion/columnas-ia.tsx`, "src/components/ui/data-table.tsx"].sort());
+    let revisados = 0;
+    for (const r of [...PROPIOS, "src/components/ui/data-table.tsx"]) {
+      const fuente = leer(r);
+      // Solo las etiquetas JSX (un renglón que es la etiqueta), no las menciones a `<thead>` en los comentarios.
+      const aperturas = [...fuente.matchAll(/^[ \t]*<thead\b[^\n]*>[ \t]*$/gm)];
+      const cierres = [...fuente.matchAll(/^[ \t]*<\/thead>[ \t]*$/gm)].map((m) => m.index);
+      for (let i = fuente.indexOf("className={CLASE_ENCABEZADO_AYUDA}"); i !== -1; i = fuente.indexOf("className={CLASE_ENCABEZADO_AYUDA}", i + 1)) {
+        const apertura = aperturas.filter((m) => m.index < i).at(-1);
+        expect(apertura, `${r}: uso fuera de un <thead>`).toBeDefined();
+        expect(cierres.some((c) => c > apertura!.index && c < i), `${r}: uso fuera de un <thead>`).toBe(false);
+        expect(apertura![0], r).toMatch(/\buppercase\b/);
+        revisados += 1;
+      }
+    }
+    expect(revisados).toBeGreaterThanOrEqual(13);
+    expect(leer(`${P}/proyeccion/tabla-filas.tsx`)).toContain("<EncabezadosIa");
+
+    const comp = leer(`${P}/curvas-estacionalidad/composicion-card.tsx`);
+    expect(comp).not.toContain("CLASE_ENCABEZADO_AYUDA");
+    const thead = comp.slice(comp.indexOf('<thead className="bg-neutro-suave'), comp.indexOf("</thead>", comp.indexOf('<thead className="bg-neutro-suave')));
+    expect(thead.split("\n")[0]).not.toMatch(/\buppercase\b/);
+    expect(thead).toContain('<Ayuda titulo="EAT vs resto" alineacion="heredada" className="hover:text-tinta" disparador="EAT vs resto">');
+    expect(thead).not.toMatch(/\buppercase\b|tracking-wide/);
   });
 });
 

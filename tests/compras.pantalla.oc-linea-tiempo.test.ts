@@ -120,7 +120,7 @@ describe("línea de tiempo: textos", () => {
 
   it("próximo hito: marcador, hito, día-mes, estado con los días vencidos y «+1 tramo»", () => {
     const p = textoProximoHito({ hito: "arribo", fecha: "2026-11-01", hora: null, estado: "vencido", embarque_codigo: "261102", tramos_mas: 1 }, "2026-11-06");
-    expect(p).toMatchObject({ hito: "Arribo", fecha: "01-nov-26", fechaCompleta: "01-nov-26", estado: "Vencido (hace 5 días)", mas: "+1 tramo", embarque: "261102", tono: "alerta" });
+    expect(p).toMatchObject({ hito: "Arribo", fecha: "01-nov-26", estado: "Vencido (hace 5 días)", mas: "+1 tramo", embarque: "261102", tono: "alerta" });
     expect(textoProximoHito({ hito: "ingreso_cd", fecha: "2026-11-18", hora: null, estado: "previsto" })?.estado).toBe("Previsto");
     expect(textoProximoHito(null)).toBeNull();
   });

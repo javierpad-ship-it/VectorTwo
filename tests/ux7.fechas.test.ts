@@ -1,12 +1,15 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { embarqueDetalleApi261101 } from "./agrupadores.fixture";
 import { FORMATO_FECHA_EXCEL, FORMATO_FECHA_HORA_EXCEL } from "../src/components/compras/descarga";
 import { fechaLima } from "../src/components/compras/formato";
 import { textoFecha } from "../src/components/compras/agrupadores/vista-agrupadores";
 import { fechaCorta, fechaHoraCorta, textoFechaHito } from "../src/components/compras/agrupadores/vista-fechas";
+import { MiniLineaTiempo } from "../src/components/compras/agrupadores/mini-linea-tiempo";
 import { puntosMiniLinea, textoEstadoTarjeta } from "../src/components/compras/agrupadores/vista-tarjetas";
 import { textoFechaLlegada } from "../src/components/compras/vista-llegadas";
 import { fechaDeHito, notasDeHito, textoProximoHito } from "../src/components/compras/vista-linea-tiempo";
@@ -92,7 +95,7 @@ describe("R-1 · fechaPantalla, fechaHoraPantalla e instantePantalla", () => {
     expect(fechaDeHito({ fecha: "2026-11-05", hora: "09:22" })).toBe("05-nov-26 09:22");
     expect(fechaDeHito({ fecha: null, hora: null })).toBeNull();
     expect(notasDeHito(hito({ fecha: "2026-11-01", fecha_original: "2026-10-20" }))).toEqual(["Era 20-oct-26"]);
-    expect(textoProximoHito({ hito: "arribo", fecha: "2026-11-18", hora: null, estado: "previsto" })).toMatchObject({ fecha: "18-nov-26", fechaCompleta: "18-nov-26" });
+    expect(textoProximoHito({ hito: "arribo", fecha: "2026-11-18", hora: null, estado: "previsto" })).toMatchObject({ fecha: "18-nov-26" });
     expect(textoFecha("2026-11-20")).toBe("20-nov-26");
     expect(textoFecha("2026-11")).toBe("—");
     expect(textoFechaLlegada({ fecha_llegada: "2026-11", fecha_llegada_dia: "2026-11-05" })).toBe("05-nov-26");
@@ -289,5 +292,34 @@ describe("R-3 · estática: nada que viaje usa los formadores de pantalla y nada
     expect(enCompras.flatMap((a) => fechasCrudas(a, texto(a)))).toEqual([]);
     // La lista blanca sigue haciendo falta (si el importador dejara de pintar la fecha leída, sobra la excepción).
     for (const [a, motivo] of Object.entries(LISTA_BLANCA_CRUDAS)) expect(fechasCrudas(a, texto(a)).length, motivo).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * QA UX 7 · la fecha de la mini línea de la tarjeta va en UN renglón y dentro de su columna, de 320 px en adelante y en escritorio con tres
+ * tarjetas (`xl`). Medido en Chromium con el CSS del build y Geist: con la rejilla sin `gap` la columna mide 50,8 px a 320 px de pantalla
+ * (55,6 px a 1280 px con tres tarjetas) y «30-may-27» en seminegrita, el peor caso, 48,7 px a 10 px (53,6 px a 11 px) con `tracking-tighter`.
+ * Estas clases fijan esa medida: sin `whitespace-nowrap` partía por el guion; sin `tracking-tighter` o con `gap-1` no cabe a 320 px.
+ */
+describe("Mini línea de la tarjeta: la fecha en un renglón", () => {
+  const h = renderToStaticMarkup(createElement(MiniLineaTiempo, { puntos: puntosMiniLinea(embarqueDetalleApi261101(), "2026-11-06") }));
+
+  it("la rejilla de cinco columnas no lleva `gap` (y los centros caen en el 10 % y el 90 %, donde va la raya)", () => {
+    const ol = /<ol class="([^"]*)"[^>]*aria-label="Hitos del embarque"/.exec(h);
+    expect(ol).not.toBeNull();
+    expect(ol![1].split(" ").sort()).toEqual(["grid", "grid-cols-5", "relative"]);
+    expect(h).toContain("left-[10%] right-[10%]");
+  });
+
+  it("cada fecha: `whitespace-nowrap`, `tracking-tighter`, 10 px y 11 px desde 360 px; nunca 9 px; con año; normal y seminegrita", () => {
+    const fechas = [...h.matchAll(/<span aria-hidden="true" class="(num [^"]*)">([^<]*)<\/span>/g)];
+    expect(fechas).toHaveLength(5);
+    for (const [, clase, fecha] of fechas) {
+      const c = clase.split(/\s+/);
+      for (const k of ["num", "whitespace-nowrap", "tracking-tighter", "text-[10px]", "min-[360px]:text-[11px]", "leading-tight"]) expect(c, fecha).toContain(k);
+      expect(clase).not.toMatch(/text-\[9px\]|\btruncate\b|tracking-(tight|normal|wide)\b/);
+      expect(fecha).toMatch(/^(\d{2}-[a-z]{3}-\d{2}|—)$/);
+    }
+    expect(fechas.filter(([, c]) => c.includes("font-semibold"))).toHaveLength(1);
   });
 });

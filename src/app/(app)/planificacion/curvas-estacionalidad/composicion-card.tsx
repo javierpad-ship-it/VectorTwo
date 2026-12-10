@@ -1,6 +1,6 @@
 "use client";
 
-import { Ayuda, CLASE_ENCABEZADO_AYUDA } from "@/components/ui/ayuda";
+import { Ayuda } from "@/components/ui/ayuda";
 import Link from "next/link";
 import { Fragment, useMemo, useState } from "react";
 import { descargarCsv } from "@/components/importador/csv";
@@ -368,7 +368,7 @@ export function ComposicionCard({
                         </th>
                       ))}
                       <th scope="col" className="px-3 py-2 text-right font-medium">
-                        <Ayuda titulo="EAT vs resto" alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="EAT vs resto">
+                        <Ayuda titulo="EAT vs resto" alineacion="heredada" className="hover:text-tinta" disparador="EAT vs resto">
                           Años de ajuste, en orden
                         </Ayuda>
                       </th>
