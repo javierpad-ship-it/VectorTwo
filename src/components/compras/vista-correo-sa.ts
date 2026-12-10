@@ -3,8 +3,8 @@ import { fechaHoraCorreo } from "@/lib/compras/correo-sa";
 import { notaValida, TOLERANCIA_RESPUESTA_MS } from "@/lib/compras/etapas-correo";
 import { MAX_MOTIVO_EVENTO } from "@/lib/compras/tipos";
 import type { AprobadorExternoApi, AvisoCorreoSaApi, CanalEnvioSa, CompraApi, CorreoSaApi, CorreoSaCompraApi, EnvioCorreoSaApi, RespuestaSaCuerpo, ResumenAprobacionesApi } from "@/lib/compras/tipos-api";
-import { plural } from "@/lib/formato";
-import { fechaHora, fechaLima } from "./formato";
+import { instantePantalla, plural } from "@/lib/formato";
+import { fechaLima } from "./formato";
 
 /**
  * Aprobación de SA por correo en pantalla (ficha 08h §12.6). PURO: sin red ni reloj (el instante entra como dato). Los textos del aviso al
@@ -38,13 +38,6 @@ export function isoALimaLocal(iso: string | number | Date): string {
   const p = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d);
   const v = (t: string) => p.find((x) => x.type === t)?.value ?? "00";
   return `${v("year")}-${v("month")}-${v("day")}T${v("hour")}:${v("minute")}`;
-}
-
-/** «08/12 09:40»: día/mes y hora en hora de Lima (el último envío, §12.6). El texto tal cual si no es una fecha. */
-export function fechaHoraCortaLima(iso: string): string {
-  const local = isoALimaLocal(iso);
-  if (local === "") return iso;
-  return `${local.slice(8, 10)}/${local.slice(5, 7)} ${local.slice(11, 16)}`;
 }
 
 // ─── Estado «Correo a SA: …» (lista y detalle) ───
@@ -90,7 +83,7 @@ export function textoCorreoSaDetalle(c: CorreoSaCompraApi | null | undefined, ho
   const rev = c.revision !== null ? ` · rev. ${c.revision}` : "";
   const cambio = avisoRevisionDistinta(c.revision, revisionActual);
   const sufijo = cambio ? ` ${cambio}` : "";
-  if (e.codigo === "fallido") return { texto: `Correo a SA: último envío fallido (${quien}${como}, ${fechaHoraCortaLima(c.at ?? "")}${rev}). Reenvíalo o envíalo desde tu correo.${sufijo}`, tono: "alerta" };
+  if (e.codigo === "fallido") return { texto: `Correo a SA: último envío fallido (${quien}${como}, ${instantePantalla(c.at)}${rev}). Reenvíalo o envíalo desde tu correo.${sufijo}`, tono: "alerta" };
   return { texto: `Correo a SA: enviado${haceDias(c.at ?? "", hoy)} (${quien}${como}${rev}).${sufijo}`, tono: cambio ? "aviso" : "neutro" };
 }
 
@@ -112,11 +105,11 @@ export const TEXTO_AVISO_CORREO_SA: Record<AvisoCorreoSaApi, string> = {
   lote_sin_reparto: "Hay lotes sin reparto: el correo los muestra sin el detalle por GML.",
 };
 
-/** «Enviado automáticamente al aprobar JPA el 08/12 09:40 (rev. 8)» o «… falló el …»: el último envío de la ronda, en hora de Lima. */
+/** «Enviado automáticamente al aprobar JPA el 08-dic-26 09:40 (rev. 8)» o «… falló el …»: el último envío de la ronda, en hora de Lima. */
 export function textoUltimoEnvio(u: CorreoSaApi["ultimo_envio"]): string | null {
   if (!u) return null;
   const rev = u.revision !== null ? ` (rev. ${u.revision})` : "";
-  const cuando = fechaHoraCortaLima(u.at);
+  const cuando = instantePantalla(u.at);
   if (u.resultado === "fallido") return `${u.canal === "automatico" ? "El envío automático" : "El reenvío"} falló el ${cuando}${rev}.`;
   switch (u.canal) {
     case "automatico":
@@ -237,7 +230,7 @@ export function cuerpoRespuestaSa(
     const ms = Date.parse(iso);
     const desde = c.etapa_desde ? truncarMinuto(Date.parse(c.etapa_desde)) : Number.NaN;
     if (ms > ahoraMs + TOLERANCIA_RESPUESTA_MS) errores.fecha = "La fecha no puede ser posterior a ahora.";
-    else if (!Number.isNaN(desde) && ms < desde) errores.fecha = `Es anterior a la aprobación JPA de esta ronda (${fechaHora(new Date(desde).toISOString())}): ese OK no corresponde a esta versión.`;
+    else if (!Number.isNaN(desde) && ms < desde) errores.fecha = `Es anterior a la aprobación JPA de esta ronda (${instantePantalla(new Date(desde).toISOString())}): ese OK no corresponde a esta versión.`;
   }
   const nota = v.nota.trim();
   if (nota === "") errores.nota = v.respuesta === "aprobar" ? "Escribe la nota o la evidencia del OK." : "Escribe qué pidió cambiar SA.";
@@ -248,14 +241,14 @@ export function cuerpoRespuestaSa(
 
 /**
  * El error del campo de fecha a partir del rechazo `fecha_respuesta_invalida` de la API (`causa` y `limite` en el cuerpo): «Tiene que ser
- * desde el 2026-12-08 09:40 (hora de Lima): es cuando JPA aprobó esta ronda» o «No puede ser posterior al …». `null` si no es de fecha.
+ * desde el 08-dic-26 09:40 (hora de Lima): es cuando JPA aprobó esta ronda» o «No puede ser posterior al …». `null` si no es de fecha.
  */
 export function errorFechaDeApi(codigo: string | null, detalle: Record<string, unknown> | null | undefined): string | null {
   if (codigo !== "fecha_respuesta_invalida") return null;
   const causa = typeof detalle?.causa === "string" ? detalle.causa : "futura";
   const limite = typeof detalle?.limite === "string" ? detalle.limite : null;
-  if (causa === "futura") return limite ? `No puede ser posterior al ${fechaHora(limite)} (hora de Lima).` : "La fecha no puede ser posterior a ahora.";
-  return limite ? `Tiene que ser desde el ${fechaHora(limite)} (hora de Lima): es cuando JPA aprobó esta ronda.` : "Es anterior a la aprobación JPA de esta ronda.";
+  if (causa === "futura") return limite ? `No puede ser posterior al ${instantePantalla(limite)} (hora de Lima).` : "La fecha no puede ser posterior a ahora.";
+  return limite ? `Tiene que ser desde el ${instantePantalla(limite)} (hora de Lima): es cuando JPA aprobó esta ronda.` : "Es anterior a la aprobación JPA de esta ronda.";
 }
 
 /** «Quedará: Aprobó SA: Sofía Aranda (por correo, 08/12/2026 10:32) · registró: tú» (lo que dirá el historial). */

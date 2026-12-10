@@ -96,13 +96,13 @@ export function PestanaConciliacion({
                   <th scope="row" className="px-3 py-2 text-left">
                     Totales
                   </th>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums">{unidades(datos.totales.venta)}</td>
+                  <td className="px-3 py-2 text-right num">{unidades(datos.totales.venta)}</td>
                   <td className="px-3 py-2" />
                   <td className="px-3 py-2" />
-                  <td className="px-3 py-2 text-right font-mono tabular-nums">{unidades(datos.totales.ingreso_inferido)}</td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums">{unidades(datos.totales.recepciones_registradas)}</td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums">{unidades(datos.totales.entregas_programadas)}</td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums">
+                  <td className="px-3 py-2 text-right num">{unidades(datos.totales.ingreso_inferido)}</td>
+                  <td className="px-3 py-2 text-right num">{unidades(datos.totales.recepciones_registradas)}</td>
+                  <td className="px-3 py-2 text-right num">{unidades(datos.totales.entregas_programadas)}</td>
+                  <td className="px-3 py-2 text-right num">
                     {datos.totales.sin_registrar > 0 && <span className="block text-alerta">+{unidades(datos.totales.sin_registrar)} sin registrar</span>}
                     {datos.totales.sin_respaldo > 0 && <span className="block text-alerta">−{unidades(datos.totales.sin_respaldo)} sin respaldo</span>}
                   </td>
@@ -144,12 +144,12 @@ function FilaConciliacion({ f }: { f: ConciliacionFilaApi }) {
           </>
         )}
       </th>
-      <td className="px-3 py-2 text-right font-mono tabular-nums">{unidades(f.venta)}</td>
-      <td className="px-3 py-2 text-right font-mono tabular-nums">{f.stock_inicio === null ? <span className="text-tinta-suave">—</span> : unidades(f.stock_inicio)}</td>
-      <td className="px-3 py-2 text-right font-mono tabular-nums">{unidades(f.stock_fin)}</td>
-      <td className="px-3 py-2 text-right font-mono tabular-nums">{f.ingreso_inferido === null ? <span className="text-tinta-suave">—</span> : unidades(f.ingreso_inferido)}</td>
-      <td className="px-3 py-2 text-right font-mono tabular-nums">{unidades(f.recepciones_registradas)}</td>
-      <td className="px-3 py-2 text-right font-mono tabular-nums">{unidades(f.entregas_programadas)}</td>
+      <td className="px-3 py-2 text-right num">{unidades(f.venta)}</td>
+      <td className="px-3 py-2 text-right num">{f.stock_inicio === null ? <span className="text-tinta-suave">—</span> : unidades(f.stock_inicio)}</td>
+      <td className="px-3 py-2 text-right num">{unidades(f.stock_fin)}</td>
+      <td className="px-3 py-2 text-right num">{f.ingreso_inferido === null ? <span className="text-tinta-suave">—</span> : unidades(f.ingreso_inferido)}</td>
+      <td className="px-3 py-2 text-right num">{unidades(f.recepciones_registradas)}</td>
+      <td className="px-3 py-2 text-right num">{unidades(f.entregas_programadas)}</td>
       <td className={`px-3 py-2 text-right text-xs ${CLASE_TONO[dif.tono]}`}>{dif.texto}</td>
       <td className="min-w-64 px-3 py-2 text-xs">
         <div className="space-y-1.5">

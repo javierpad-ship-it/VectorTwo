@@ -79,7 +79,7 @@ export function TotalesGrupo({
           <span className="block min-w-40 font-medium">{g.nombre}</span>
         ),
     },
-    { clave: "filas", titulo: "Filas", ordenable: true, className: "text-right", pie: <span className="font-mono tabular-nums">{unidades(total.filas)}</span>, render: (g) => <span className="font-mono tabular-nums">{unidades(g.filas)}</span> },
+    { clave: "filas", titulo: "Filas", ordenable: true, className: "text-right", pie: <span className="num">{unidades(total.filas)}</span>, render: (g) => <span className="num">{unidades(g.filas)}</span> },
     {
       clave: "stock",
       titulo: "Stock cadena",
@@ -88,13 +88,13 @@ export function TotalesGrupo({
       className: "text-right",
       pie: (
         <span className="inline-flex flex-col items-end leading-tight">
-          <span className="font-mono tabular-nums">{unidades(total.stock)}</span>
+          <span className="num">{unidades(total.stock)}</span>
           <span className="text-[11px] font-normal text-tinta-suave">CD {unidades(total.stockCd)}</span>
         </span>
       ),
       render: (g) => (
         <span className="inline-flex flex-col items-end leading-tight">
-          <span className="font-mono tabular-nums">{unidades(g.stock)}</span>
+          <span className="num">{unidades(g.stock)}</span>
           <span className="text-[11px] text-tinta-suave">CD {unidades(g.stockCd)}</span>
         </span>
       ),
@@ -116,27 +116,27 @@ export function TotalesGrupo({
       ),
       render: (g) => <CifraImi valor={g.imi} min={rango.imi_min} max={rango.imi_max} />,
     },
-    { clave: "saldo", titulo: "Saldo por comprar", unidad: `u · próx. ${meses} meses`, ordenable: true, className: "text-right", pie: <span className="font-mono tabular-nums">{unidades(total.saldo)}</span>, render: (g) => <span className="font-mono tabular-nums">{unidades(g.saldo)}</span> },
-    { clave: "camino", titulo: "En camino", unidad: "u", ordenable: true, className: "text-right", pie: <span className="font-mono tabular-nums">{unidades(total.enCamino)}</span>, render: (g) => <span className="font-mono tabular-nums">{unidades(g.enCamino)}</span> },
+    { clave: "saldo", titulo: "Saldo por comprar", unidad: `u · próx. ${meses} meses`, ordenable: true, className: "text-right", pie: <span className="num">{unidades(total.saldo)}</span>, render: (g) => <span className="num">{unidades(g.saldo)}</span> },
+    { clave: "camino", titulo: "En camino", unidad: "u", ordenable: true, className: "text-right", pie: <span className="num">{unidades(total.enCamino)}</span>, render: (g) => <span className="num">{unidades(g.enCamino)}</span> },
     {
       clave: "posibles",
       titulo: "Posibles",
       encabezado: <EncabezadoPosibles />,
       unidad: "u",
       className: "text-right",
-      pie: <span className="font-mono tabular-nums text-tinta-suave">{total.posibles > 0 ? unidades(total.posibles) : "—"}</span>,
-      render: (g) => <span className="font-mono tabular-nums text-tinta-suave">{g.posibles > 0 ? unidades(g.posibles) : "—"}</span>,
+      pie: <span className="num text-tinta-suave">{total.posibles > 0 ? unidades(total.posibles) : "—"}</span>,
+      render: (g) => <span className="num text-tinta-suave">{g.posibles > 0 ? unidades(g.posibles) : "—"}</span>,
     },
-    { clave: "falta", titulo: "En falta", unidad: "filas", ordenable: true, className: "text-right", pie: <span className={`font-mono tabular-nums ${total.enFalta > 0 ? "text-alerta" : "text-tinta-suave"}`}>{total.enFalta}</span>, render: (g) => <span className={`font-mono tabular-nums ${g.enFalta > 0 ? "text-alerta" : "text-tinta-suave"}`}>{g.enFalta}</span> },
-    { clave: "exceso", titulo: "En exceso", unidad: "filas", ordenable: true, className: "text-right", pie: <span className={`font-mono tabular-nums ${total.enExceso > 0 ? "text-marca-oscura" : "text-tinta-suave"}`}>{total.enExceso}</span>, render: (g) => <span className={`font-mono tabular-nums ${g.enExceso > 0 ? "text-marca-oscura" : "text-tinta-suave"}`}>{g.enExceso}</span> },
+    { clave: "falta", titulo: "En falta", unidad: "filas", ordenable: true, className: "text-right", pie: <span className={`num ${total.enFalta > 0 ? "text-alerta" : "text-tinta-suave"}`}>{total.enFalta}</span>, render: (g) => <span className={`num ${g.enFalta > 0 ? "text-alerta" : "text-tinta-suave"}`}>{g.enFalta}</span> },
+    { clave: "exceso", titulo: "En exceso", unidad: "filas", ordenable: true, className: "text-right", pie: <span className={`num ${total.enExceso > 0 ? "text-marca-oscura" : "text-tinta-suave"}`}>{total.enExceso}</span>, render: (g) => <span className={`num ${g.enExceso > 0 ? "text-marca-oscura" : "text-tinta-suave"}`}>{g.enExceso}</span> },
     {
       clave: "confirmar",
       titulo: "Por confirmar",
       unidad: "u",
       ordenable: true,
       className: "text-right",
-      pie: total.porConfirmar > 0 ? <span className="font-mono tabular-nums text-alerta">{unidades(total.porConfirmar)}</span> : <span className="text-tinta-suave">—</span>,
-      render: (g) => (g.porConfirmar > 0 ? <span className="font-mono tabular-nums text-alerta">{unidades(g.porConfirmar)}</span> : <span className="text-tinta-suave">—</span>),
+      pie: total.porConfirmar > 0 ? <span className="num text-alerta">{unidades(total.porConfirmar)}</span> : <span className="text-tinta-suave">—</span>,
+      render: (g) => (g.porConfirmar > 0 ? <span className="num text-alerta">{unidades(g.porConfirmar)}</span> : <span className="text-tinta-suave">—</span>),
     },
   ];
 

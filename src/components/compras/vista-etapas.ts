@@ -4,9 +4,9 @@ import { ETAPAS_COMPRA, MAX_MOTIVO_EVENTO, type AccionEtapa, type AccionHistoria
 import type { AprobadorApi, AprobadoresApi, CompraApi, EtapaCambioApi, ResumenAprobacionesApi } from "@/lib/compras/tipos-api";
 import type { CausaFecha, ReprogramarLlegadaCuerpo } from "@/lib/compras/agrupadores/tipos-api";
 import { MAX_MOTIVO_CIERRE } from "@/lib/compras/agrupadores/tipos";
-import { plural } from "@/lib/formato";
+import { instantePantalla, plural } from "@/lib/formato";
 import type { TonoBadge } from "@/components/ui/badge";
-import { dinero, fechaHora, fechaLima, mesCorto, mesLargo, sumarMes, unidades } from "./formato";
+import { dinero, fechaLima, mesCorto, mesLargo, sumarMes, unidades } from "./formato";
 import { externosElegibles, HREF_SA_POR_CORREO, textoBotonEnviarSa, textoSaPorCorreoInicio } from "./vista-correo-sa";
 
 /**
@@ -156,14 +156,14 @@ export type LineaPasos = {
   sinAprobacion: { texto: string; motivo: string | null } | null;
 };
 
-const quienYCuando = (c: Pick<EtapaCambioApi, "usuario_nombre" | "created_at">): string => `${c.usuario_nombre} · ${fechaHora(c.created_at)}`;
+const quienYCuando = (c: Pick<EtapaCambioApi, "usuario_nombre" | "created_at">): string => `${c.usuario_nombre} · ${instantePantalla(c.created_at)}`;
 
 /**
  * 08h §12.6: una respuesta de SA anotada por correo dice quién respondió y quién la registró: «Sofía Aranda (por correo) · registró Jorge
  * Paredes · 2026-12-08 10:32» (la hora es la del correo de SA, `respuesta_at`). Sin `por_correo`, `quienYCuando`.
  */
 const quienYCuandoPaso = (c: Pick<EtapaCambioApi, "usuario_nombre" | "created_at" | "por_correo" | "aprobador_nombre" | "respuesta_at">): string =>
-  c.por_correo && c.aprobador_nombre ? `${c.aprobador_nombre} (por correo) · registró ${c.usuario_nombre} · ${fechaHora(c.respuesta_at ?? c.created_at)}` : quienYCuando(c);
+  c.por_correo && c.aprobador_nombre ? `${c.aprobador_nombre} (por correo) · registró ${c.usuario_nombre} · ${instantePantalla(c.respuesta_at ?? c.created_at)}` : quienYCuando(c);
 
 /** Texto del sello «Sin aprobación» según cómo llegó a OC emitida (fila `importar` de la carga inicial o fila `migracion`). */
 export function textoSinAprobacion(c: Pick<CompraApi, "origen" | "etapas">): { texto: string; motivo: string | null } {
@@ -213,7 +213,7 @@ export function lineaDePasos(c: CompraEtapa & Pick<CompraApi, "etapas" | "sin_ap
               : "pendiente";
     const conRegistro = estado === "hecho" || estado === "actual";
     let quien = conRegistro && hito ? `${hito === devueltaAhora ? "Devuelta por " : ""}${quienYCuandoPaso(hito)}` : null;
-    if (p === "oc_emitida" && conRegistro && !hito && c.confirmada_por) quien = `${c.confirmada_por.nombre ?? "—"} · ${fechaHora(c.confirmada_por.at)}`;
+    if (p === "oc_emitida" && conRegistro && !hito && c.confirmada_por) quien = `${c.confirmada_por.nombre ?? "—"} · ${instantePantalla(c.confirmada_por.at)}`;
     const nota =
       estado === "sin_aprobacion" ? (p === "propuesta" ? null : sinAprobacion?.texto ?? null) : conRegistro && hito?.en_sustitucion ? `En sustitución${hito.motivo ? `: ${hito.motivo}` : ""}` : null;
     return { etapa: p, rotulo: ETIQUETA_ETAPA[p], estado, quien, nota };

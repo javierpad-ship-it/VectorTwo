@@ -143,7 +143,7 @@ describe("Llegadas: orden por columna", () => {
   });
 
   it("la fecha muestra el día cuando se conoce y lo ordena dentro del mes", () => {
-    expect(textoFechaLlegada({ fecha_llegada: "2026-11", fecha_llegada_dia: "2026-11-15" })).toMatch(/^15 /);
+    expect(textoFechaLlegada({ fecha_llegada: "2026-11", fecha_llegada_dia: "2026-11-15" })).toBe("15-nov-26");
     expect(textoFechaLlegada({ fecha_llegada: "2026-11", fecha_llegada_dia: null })).not.toMatch(/^\d/);
     const x = llegada({ fecha_llegada: "2026-11", fecha_llegada_dia: "2026-11-20" });
     const y = llegada({ fecha_llegada: "2026-11", fecha_llegada_dia: "2026-11-03" });

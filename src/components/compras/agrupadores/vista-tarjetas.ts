@@ -14,8 +14,8 @@ import {
   type ValidacionHistorialApi,
 } from "@/lib/compras/agrupadores/tipos-api";
 import type { Mes } from "@/lib/compras/tipos-api";
-import { plural } from "@/lib/formato";
-import { fechaHora, mesLargo, unidades } from "../formato";
+import { fechaPantalla, instantePantalla, plural } from "@/lib/formato";
+import { mesLargo, unidades } from "../formato";
 import { filtrarEmbarques, FILTROS_PENDIENTE_PANTALLA, type FiltroPendientePantalla, type ParametrosAgrupadores } from "./vista-agrupadores";
 import { hitosDelEmbarque } from "./vista-fechas";
 
@@ -126,26 +126,6 @@ export function partesCabecera(r: ResumenTarjetas, kPrima: Mes | null, filtro: F
 
 // ─── Tarjeta: insignia, subtítulo y cifras (§5.1) ───
 
-const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "set", "oct", "nov", "dic"];
-
-/** `2026-03-12` → `12-mar-2026`. */
-export function fechaLarga(fecha: string): string {
-  const [a, m, d] = fecha.slice(0, 10).split("-");
-  return `${Number(d)}-${MESES[Number(m) - 1] ?? m}-${a}`;
-}
-
-/** `2026-12-04` → `4/12`: la fecha corta de la mini línea de tiempo y de la validación. */
-export function diaMes(fecha: string): string {
-  const [, m, d] = fecha.slice(0, 10).split("-");
-  return `${Number(d)}/${Number(m)}`;
-}
-
-/** Un instante ISO a `d/m` en hora de Lima («Validado por Javier el 4/12»). */
-export function diaMesLima(iso: string): string {
-  const t = fechaHora(iso);
-  return /^\d{4}-\d{2}-\d{2}/.test(t) ? diaMes(t) : iso;
-}
-
 export type TonoTarjeta = "marca" | "aviso" | "alerta" | "neutro";
 
 export const TONO_ESTADO_TARJETA: Record<EstadoTarjetaEmbarque, TonoTarjeta> = {
@@ -156,10 +136,10 @@ export const TONO_ESTADO_TARJETA: Record<EstadoTarjetaEmbarque, TonoTarjeta> = {
   cancelado: "neutro",
 };
 
-/** El texto de la única insignia: «Retrasado · en CD desde 12-mar-2026»; el resto, su etiqueta. */
+/** El texto de la única insignia: «Retrasado · en CD desde 12-mar-26»; el resto, su etiqueta. */
 export function textoEstadoTarjeta(i: Pick<IngresoEmbarqueApi, "estado" | "en_cd_desde">): string {
   const base = ETIQUETA_ESTADO_TARJETA[i.estado];
-  return i.estado === "retrasado" && i.en_cd_desde ? `${base} · en CD desde ${fechaLarga(i.en_cd_desde)}` : base;
+  return i.estado === "retrasado" && i.en_cd_desde ? `${base} · en CD desde ${fechaPantalla(i.en_cd_desde)}` : base;
 }
 
 /** «A, B, C +2»: hasta `max` y el resto contado. */
@@ -212,11 +192,11 @@ export type PuntoMiniLinea = {
   etiqueta: string;
   /** `lleno` = ya pasó o es real; `hueco` = futuro o sin fecha; `no_aplica` = «—» (arribo de un local). */
   forma: "lleno" | "hueco" | "no_aplica";
-  /** `d/m`, «—» si no aplica o no tiene fecha. */
+  /** `04-dic-26` (UX 7), «—» si no aplica o no tiene fecha. */
   fecha: string;
   /** El de Stock: manda el mes. */
   resaltado: boolean;
-  /** Texto para lectores de pantalla («Zarpe, 25/10, ya pasó»). */
+  /** Texto para lectores de pantalla («Zarpe, 25-oct-26, ya pasó»). */
   descripcion: string;
 };
 
@@ -233,7 +213,7 @@ export function puntosMiniLinea(e: Parameters<typeof hitosDelEmbarque>[0], hoy: 
     const fecha = h?.fecha ?? null;
     const paso = !noAplica && (h.estado === "real" || h.estado === "sin_registrar" || (fecha !== null && fecha.slice(0, 10) <= hoy));
     const forma: PuntoMiniLinea["forma"] = noAplica ? "no_aplica" : paso ? "lleno" : "hueco";
-    const textoFecha = noAplica || fecha === null ? "—" : diaMes(fecha);
+    const textoFecha = noAplica || fecha === null ? "—" : fechaPantalla(fecha);
     const estado = forma === "no_aplica" ? "no aplica" : forma === "lleno" ? "ya pasó" : fecha === null ? "sin fecha" : "previsto";
     return {
       hito,
@@ -258,12 +238,12 @@ export const TEXTO_CAUSA_DESACTUALIZADA: Record<CausaValidacionDesactualizada, s
 export type TextoValidacion = { texto: string; tono: "exito" | "aviso" | "neutro"; tachado: boolean; motivo: string | null };
 
 /**
- * El pie de la tarjeta y la barra del detalle (§5.1): «✓ Validado por Javier el 4/12», «✓ Validado por Javier el 4/12 · cambió después»
+ * El pie de la tarjeta y la barra del detalle (§5.1): «✓ Validado por Javier el 04-dic-26», «✓ Validado por Javier el 04-dic-26 · cambió después»
  * (ámbar; el motivo, embarque o compras, va aparte) o «Sin validar» (gris). En un embarque cancelado, la validación abierta se muestra tachada.
  */
 export function textoValidacion(v: ValidacionEmbarqueApi | null, cancelado = false): TextoValidacion {
   if (v === null) return { texto: "Sin validar", tono: "neutro", tachado: false, motivo: null };
-  const base = `✓ Validado por ${v.por.nombre} el ${diaMesLima(v.validado_at)}`;
+  const base = `✓ Validado por ${v.por.nombre} el ${instantePantalla(v.validado_at, false)}`;
   if (v.vigente) return { texto: base, tono: "exito", tachado: cancelado, motivo: null };
   const motivo = v.desactualizada_por ? `Validación desactualizada: ${TEXTO_CAUSA_DESACTUALIZADA[v.desactualizada_por]}.` : "Validación desactualizada.";
   return { texto: `${base} · cambió después`, tono: "aviso", tachado: cancelado, motivo };
@@ -280,9 +260,9 @@ export function textoConfirmarValidacion(e: Pick<EmbarqueApi, "codigo" | "ingres
 export function textoHistorialValidacion(h: ValidacionHistorialApi): { titulo: string; detalle: string; fin: string } {
   const resumen = h.resumen.filter((m) => m.unidades > 0).map((m) => `${mesLargo(m.mes)} ${unidades(m.unidades)}`);
   const quien = h.fin_por?.nombre ?? "—";
-  const fin = h.fin === null ? "Vigente (abierta)" : h.fin === "quitada" ? `Quitada por ${quien} · ${h.fin_at ? fechaHora(h.fin_at) : "—"}` : `Reemplazada por otra validación · ${h.fin_at ? fechaHora(h.fin_at) : "—"}`;
+  const fin = h.fin === null ? "Vigente (abierta)" : h.fin === "quitada" ? `Quitada por ${quien} · ${instantePantalla(h.fin_at)}` : `Reemplazada por otra validación · ${instantePantalla(h.fin_at)}`;
   return {
-    titulo: `Validado por ${h.por.nombre} · ${fechaHora(h.validado_at)}`,
+    titulo: `Validado por ${h.por.nombre} · ${instantePantalla(h.validado_at)}`,
     detalle: `${unidades(h.unidades)} u por ingresar${resumen.length > 0 ? ` (${resumen.join(" · ")})` : ""}${h.nota ? ` · “${h.nota}”` : ""}`,
     fin,
   };

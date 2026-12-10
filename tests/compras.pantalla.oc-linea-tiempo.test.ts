@@ -110,8 +110,8 @@ describe("línea de tiempo: textos", () => {
 
   it("notas: vencido con los días (si hay «hoy»), igual al Ingreso CD, del paquete, fecha original y «+12 d · 2 cambios»", () => {
     const [, , arribo, , , stock] = tramoNuevaYork().hitos;
-    expect(notasDeHito(arribo, "2026-11-06")).toEqual(["Debía ocurrir hace 5 días", "Era 20/10/2026"]);
-    expect(notasDeHito(arribo)).toEqual(["Era 20/10/2026"]);
+    expect(notasDeHito(arribo, "2026-11-06")).toEqual(["Debía ocurrir hace 5 días", "Era 20-oct-26"]);
+    expect(notasDeHito(arribo)).toEqual(["Era 20-oct-26"]);
     expect(textoCambiosHito(arribo)).toBe("+12 d · 2 cambios");
     expect(notasDeHito(stock)).toEqual(["Llegó, falta confirmar el ingreso", "Del paquete P261102 · Al barrer"]);
     expect(notasDeHito(tramoCalifornia().hitos[5])).toEqual(["Igual al Ingreso CD"]);
@@ -120,7 +120,7 @@ describe("línea de tiempo: textos", () => {
 
   it("próximo hito: marcador, hito, día-mes, estado con los días vencidos y «+1 tramo»", () => {
     const p = textoProximoHito({ hito: "arribo", fecha: "2026-11-01", hora: null, estado: "vencido", embarque_codigo: "261102", tramos_mas: 1 }, "2026-11-06");
-    expect(p).toMatchObject({ hito: "Arribo", fecha: "01-nov", fechaCompleta: "01/11/2026", estado: "Vencido (hace 5 días)", mas: "+1 tramo", embarque: "261102", tono: "alerta" });
+    expect(p).toMatchObject({ hito: "Arribo", fecha: "01-nov-26", fechaCompleta: "01-nov-26", estado: "Vencido (hace 5 días)", mas: "+1 tramo", embarque: "261102", tono: "alerta" });
     expect(textoProximoHito({ hito: "ingreso_cd", fecha: "2026-11-18", hora: null, estado: "previsto" })?.estado).toBe("Previsto");
     expect(textoProximoHito(null)).toBeNull();
   });
@@ -137,7 +137,7 @@ describe("línea de tiempo: render", () => {
   });
 
   it("fechas en es-PE (con la hora del inicio operativo) y el estado siempre en texto", () => {
-    for (const t of ["06/07/2026", "02/11/2026", "05/11/2026 09:22", "08/11/2026", "Pendiente", "Previsto", "Vencido", "Por confirmar", "Real ✓"]) expect(h, t).toContain(t);
+    for (const t of ["06-jul-26", "02-nov-26", "05-nov-26 09:22", "08-nov-26", "Pendiente", "Previsto", "Vencido", "Por confirmar", "Real ✓"]) expect(h, t).toContain(t);
     expect(h).toContain("Debía ocurrir hace 5 días");
     expect(h).toContain("+12 d · 2 cambios");
   });

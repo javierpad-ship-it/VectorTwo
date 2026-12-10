@@ -57,19 +57,19 @@ export function TablaAsignaciones({
     { clave: "proveedor", titulo: "Proveedor", render: (a) => <span className="text-xs">{a.compra.proveedor.nombre}</span> },
     { clave: "linea", titulo: "Línea", render: (a) => <span className="whitespace-nowrap text-xs">{textoLinea(a.linea)}</span> },
     { clave: "mes", titulo: "Mes", render: (a) => <span className="whitespace-nowrap text-xs">{mesCorto(a.periodo)}</span> },
-    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (a) => <span className="font-mono tabular-nums">{unidades(a.unidades)}</span> },
+    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (a) => <span className="num">{unidades(a.unidades)}</span> },
     {
       clave: "recibidas",
       titulo: "Recibidas",
       className: "text-right",
       render: (a) => (
-        <span className="font-mono tabular-nums">
+        <span className="num">
           {unidades(a.recibidas)}
           {a.recibidas_estimadas && a.recibidas > 0 && <span className="ml-1 font-sans text-[11px] text-tinta-suave">est.</span>}
         </span>
       ),
     },
-    { clave: "pendientes", titulo: "Pendientes", className: "text-right", render: (a) => <span className="font-mono tabular-nums">{a.historica ? "—" : unidades(a.pendiente)}</span> },
+    { clave: "pendientes", titulo: "Pendientes", className: "text-right", render: (a) => <span className="num">{a.historica ? "—" : unidades(a.pendiente)}</span> },
     {
       clave: "estado",
       titulo: "Estado",

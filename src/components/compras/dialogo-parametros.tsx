@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { useConfirmar } from "@/components/ui/use-confirmar";
 import { parametrosFlujoSchema } from "@/lib/flujo/esquemas";
 import type { ParametrosFlujoApi, ParametrosFlujoCuerpo } from "@/lib/flujo/tipos-api";
+import { instantePantalla } from "@/lib/formato";
 import { guardarParametros, useAccion } from "@/lib/flujo/use-flujo";
 import { nombreMes } from "./formato";
 
@@ -176,7 +177,7 @@ export function DialogoParametros({ parametros, onGuardado, onCerrar }: { parame
         {accion.error && <Alert onCerrar={accion.limpiar}>{accion.error.mensaje}</Alert>}
         {parametros.usuario_nombre && parametros.updated_at && (
           <p className="text-xs text-tinta-suave">
-            Último cambio: {parametros.usuario_nombre}, {parametros.updated_at.slice(0, 10)}.
+            Último cambio: {parametros.usuario_nombre}, {instantePantalla(parametros.updated_at, false)}.
           </p>
         )}
       </div>

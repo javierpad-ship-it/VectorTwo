@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { useConfirmar } from "@/components/ui/use-confirmar";
-import { fechaHora } from "@/components/compras/formato";
+import { instantePantalla } from "@/lib/formato";
 import { useAccion, useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
 import { api } from "@/lib/api-client";
 import type { ProveedorDetalleApi, ProveedorFichaApi, RespuestaEliminarProveedorApi } from "@/lib/proveedores/tipos-api";
@@ -206,8 +206,8 @@ function FichaProveedor({ p }: { p: ProveedorDetalleApi }) {
       </section>
 
       <p className="text-xs text-tinta-suave">
-        Creado por {textoPersona(p.creado_por, fechaHora)}
-        {p.modificado_por ? ` · Último cambio: ${textoPersona(p.modificado_por, fechaHora)}` : ""}
+        Creado por {textoPersona(p.creado_por, instantePantalla)}
+        {p.modificado_por ? ` · Último cambio: ${textoPersona(p.modificado_por, instantePantalla)}` : ""}
       </p>
     </div>
   );

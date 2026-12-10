@@ -2,8 +2,8 @@ import type { PuntoMiniLinea } from "./vista-tarjetas";
 
 /**
  * Mini línea de tiempo de una tarjeta de embarque (ficha 08f §5.1): cinco puntos Zarpe · Arribo · CD · Inicio op. · Stock, lleno si la fecha
- * ya pasó o es real, hueco si es futura y «—» si no aplica (arribo de un local). El de Stock va resaltado: manda el mes. Fecha corta (`d/m`)
- * debajo de cada punto. **Sin** etiquetas de vencido: eso queda para la línea de tiempo del detalle. La forma (lleno o hueco) y el texto para
+ * ya pasó o es real, hueco si es futura y «—» si no aplica (arribo de un local). El de Stock va resaltado: manda el mes. Fecha (`04-dic-26`,
+ * UX 7) debajo de cada punto: a 10 px por debajo de 360 px de ancho, para que quepa en su columna, y a 11 px desde ahí. **Sin** etiquetas de vencido: eso queda para la línea de tiempo del detalle. La forma (lleno o hueco) y el texto para
  * lectores de pantalla llevan la información; el color solo acompaña.
  */
 export function MiniLineaTiempo({ puntos }: { puntos: readonly PuntoMiniLinea[] }) {
@@ -26,7 +26,7 @@ export function MiniLineaTiempo({ puntos }: { puntos: readonly PuntoMiniLinea[] 
             <span aria-hidden="true" className={`mt-1 truncate text-[11px] leading-tight ${p.resaltado ? "font-semibold text-tinta" : "text-tinta-suave"}`}>
               {p.etiqueta}
             </span>
-            <span aria-hidden="true" className={`text-[11px] leading-tight tabular-nums ${p.resaltado ? "font-semibold text-tinta" : "text-tinta-suave"}`}>
+            <span aria-hidden="true" className={`num text-[10px] leading-tight min-[360px]:text-[11px] ${p.resaltado ? "font-semibold text-tinta" : "text-tinta-suave"}`}>
               {p.fecha}
             </span>
             <span className="sr-only">{p.descripcion}</span>

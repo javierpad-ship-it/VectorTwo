@@ -5,8 +5,8 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ETIQUETA_ACCION_AGRUPADOR_EVENTO, ETIQUETA_CAUSA_FECHA } from "@/lib/compras/agrupadores/tipos-api";
 import { useHistorial, type RefHistorial } from "@/lib/compras/agrupadores/use-agrupadores";
-import { plural } from "@/lib/formato";
-import { fechaHora, fechaLima } from "../formato";
+import { instantePantalla, plural } from "@/lib/formato";
+import { fechaLima } from "../formato";
 import { cambiosDeEvento, textoCambiosDeEvento } from "./vista-fechas";
 
 /**
@@ -48,7 +48,7 @@ function ListaEventos({ referencia }: { referencia: RefHistorial }) {
               <strong>{ETIQUETA_ACCION_AGRUPADOR_EVENTO[ev.accion]}</strong>
               <span className="text-tinta-suave">
                 {" "}
-                · {ev.usuario_nombre ?? "—"} · {fechaHora(ev.created_at)}
+                · {ev.usuario_nombre ?? "—"} · {instantePantalla(ev.created_at)}
               </span>
             </p>
             {ev.causa && <p className="text-xs text-tinta">Causa: {ETIQUETA_CAUSA_FECHA[ev.causa]}</p>}

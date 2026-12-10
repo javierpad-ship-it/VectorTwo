@@ -33,7 +33,7 @@ export function DialogoQuitar({
     { clave: "compra", titulo: "Compra", render: (a) => <span className="whitespace-nowrap font-medium">{a.compra.numero}</span> },
     { clave: "linea", titulo: "Línea", render: (a) => <span className="whitespace-nowrap text-xs">{textoLinea(a.linea)}</span> },
     { clave: "mes", titulo: "Mes", render: (a) => <span className="whitespace-nowrap text-xs">{mesCorto(a.periodo)}</span> },
-    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (a) => <span className="font-mono tabular-nums">{unidades(a.unidades)}</span> },
+    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (a) => <span className="num">{unidades(a.unidades)}</span> },
   ];
   return (
     <DialogoMovimiento

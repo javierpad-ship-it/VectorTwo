@@ -1,6 +1,6 @@
 import type { CompraApi } from "@/lib/compras/tipos-api";
 import { lineaDePasos, textoCambioEtapa, type EstadoPaso } from "./vista-etapas";
-import { fechaHora } from "./formato";
+import { instantePantalla } from "@/lib/formato";
 
 const MARCA: Record<EstadoPaso, string> = { hecho: "✓", actual: "●", pendiente: "○", sin_aprobacion: "–", omitido: "×" };
 const TEXTO_ESTADO: Record<EstadoPaso, string> = { hecho: "hecho", actual: "etapa actual", pendiente: "pendiente", sin_aprobacion: "sin aprobación", omitido: "no se hizo" };
@@ -70,7 +70,7 @@ export function LineaDePasos({ compra }: { compra: CompraApi }) {
             {[...cambios].reverse().map((x) => (
               <li key={x.id} className="px-3 py-2">
                 <p className="break-words">{textoCambioEtapa(x)}</p>
-                <p className="text-xs text-tinta-suave">{fechaHora(x.created_at)}</p>
+                <p className="text-xs text-tinta-suave">{instantePantalla(x.created_at)}</p>
               </li>
             ))}
           </ol>

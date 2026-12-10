@@ -63,7 +63,7 @@ export function CifraImi({ valor, min, max, fueraDeRango, className = "" }: { va
   const t = tonoImi(valor, { min, max }, fueraDeRango);
   return (
     // `relative`: ancla el `sr-only` (absoluto) a la cifra para que no se salga del contenedor que desplaza en horizontal.
-    <span className={`relative font-mono tabular-nums ${t.clase} ${className}`} title={t.lectura ? `IMI ${t.lectura}` : undefined}>
+    <span className={`relative num ${t.clase} ${className}`} title={t.lectura ? `IMI ${t.lectura}` : undefined}>
       {textoImi(valor)}
       {t.flecha && (
         <span aria-hidden className="ml-0.5 text-[0.7em]">

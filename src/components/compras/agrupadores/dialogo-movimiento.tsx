@@ -28,7 +28,7 @@ export function VistaPreviaPlan({ plan, extra }: { plan: PlanMovimientoApi; extr
     { clave: "linea", titulo: "Línea", render: (m) => <span className="text-xs">{m.linea}</span> },
     { clave: "de", titulo: "De", render: (m) => <span className="whitespace-nowrap text-xs">{textoUbicacion(m.de)}</span> },
     { clave: "a", titulo: "A", render: (m) => <span className="whitespace-nowrap text-xs">{textoUbicacion(m.a)}</span> },
-    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (m) => <span className="font-mono tabular-nums">{unidades(m.unidades)}</span> },
+    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (m) => <span className="num">{unidades(m.unidades)}</span> },
   ];
   const mostradas = plan.movimientos.slice(0, MAX_FILAS_VISTA);
   return (

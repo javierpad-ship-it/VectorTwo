@@ -292,7 +292,7 @@ describe("cerrar: selección, cuerpos y vista previa (§5.3)", () => {
   it("R-7: cerrar un paquete sin ingreso propio avisa que queda fijado con la fecha que ya tenía", () => {
     const v = vistaCerrarT1();
     expect(tituloVistaCerrar(v)).toBe("Cerrar Paquete T1 de 261101 · 100 u, a tu nombre.");
-    expect(textoFijaPaquete(v.grupos[0])).toBe("Paquete T1 de 261101 queda con ingreso propio el 20-nov-2026 (el que ya tenía), para que reprogramar el resto del embarque no lo mueva.");
+    expect(textoFijaPaquete(v.grupos[0])).toBe("Paquete T1 de 261101 queda con ingreso propio el 20-nov-26 (el que ya tenía), para que reprogramar el resto del embarque no lo mueva.");
   });
 
   it("embarques vacíos: «Marcar como recibidos», sin unidades", () => {
@@ -305,7 +305,7 @@ describe("cerrar: selección, cuerpos y vista previa (§5.3)", () => {
     const h = html(createElement(DialogoCerrarLlegadas, { grupos: [], vista: vistaCerrarBloque(), onCerrado: noop, onCerrar: noop, onDatosCambiaron: noop, onRecargar: noop }));
     for (const t of ["Cerrar 3 llegadas · 850 u, a tu nombre.", "<strong>No mueve stock</strong>", "pasa a Recibido", "sigue En tránsito (T2, 200 u, llega en ene-2027 y no se cierra)", "Nota (opcional)", "Cerrar sin mover stock", "1 compra sin OC emitida", "Si algo no llegó, cancela y reprográmalo antes"]) expect(h, t).toContain(t);
     const t1 = html(createElement(DialogoCerrarLlegadas, { grupos: [], vista: vistaCerrarT1(), onCerrado: noop, onCerrar: noop, onDatosCambiaron: noop, onRecargar: noop }));
-    expect(t1).toContain("queda con ingreso propio el 20-nov-2026");
+    expect(t1).toContain("queda con ingreso propio el 20-nov-26");
   });
 
   it("I2: un embarque que no pasa a Recibido por sus borradores lo dice en la vista previa", () => {
@@ -331,7 +331,7 @@ describe("reprogramar (§5.3)", () => {
     const e = objetivoDeGrupo(grupo261101());
     const ok = { fecha: "2026-12-05", periodo: "", motivo: " El proveedor se retrasó ", causa: "produccion" as const };
     expect(cuerpoReprogramar(e, ok, "2026-11").cuerpo).toEqual({ tipo: "embarque", embarque_id: ID_LLEGADAS.e261101, revision: 4, fecha_ingreso_stock: "2026-12-05", motivo: "El proveedor se retrasó", causa: "produccion", k_prima: "2026-11" });
-    expect(cuerpoReprogramar(e, { ...ok, fecha: "2026-11-28" }, "2026-11")).toEqual({ cuerpo: null, pista: "La fecha nueva debe ser del 1-dic-2026 en adelante." });
+    expect(cuerpoReprogramar(e, { ...ok, fecha: "2026-11-28" }, "2026-11")).toEqual({ cuerpo: null, pista: "La fecha nueva debe ser del 01-dic-26 en adelante." });
     expect(cuerpoReprogramar(e, { ...ok, causa: null }, "2026-11").pista).toBe("Elige la causa.");
     expect(cuerpoReprogramar(e, { ...ok, motivo: "  " }, "2026-11").pista).toBe("Escribe el motivo.");
     const c = objetivoDeGrupo(grupoC52());
@@ -368,8 +368,8 @@ describe("reprogramar (§5.3)", () => {
 
 describe("cerradas recientemente y deshacer (§5.4)", () => {
   it("cada cierre dice cuándo, quién, qué, unidades, el k' y la nota; uno deshecho dice por quién y por qué", () => {
-    expect(textoCierre(cierreVigente())).toEqual({ cuando: "2026-12-04 10:00", quien: "Planner P", que: "Embarque 261090", cifra: "120 u · stock de nov-2026", nota: "Llegó completo", deshecho: null });
-    expect(textoCierre(cierreDeshecho()).deshecho).toBe("Deshecho por Planner P el 5/12: No había llegado");
+    expect(textoCierre(cierreVigente())).toEqual({ cuando: "04-dic-26 10:00", quien: "Planner P", que: "Embarque 261090", cifra: "120 u · stock de nov-2026", nota: "Llegó completo", deshecho: null });
+    expect(textoCierre(cierreDeshecho()).deshecho).toBe("Deshecho por Planner P el 05-dic-26: No había llegado");
   });
 
   it("deshacer confirma qué se borra y cómo vuelve el embarque", () => {
@@ -381,7 +381,7 @@ describe("cerradas recientemente y deshacer (§5.4)", () => {
   it("solo admin y planner ven «Deshacer»; el diálogo pide motivo y confirma en rojo", () => {
     const planner = html(createElement(ListaCierres, { cierres: [cierreVigente(), cierreDeshecho()], puedeDeshacer: true, onDeshacer: noop }));
     expect(planner.match(/>Deshacer</g)).toHaveLength(1);
-    expect(planner).toContain("Deshecho por Planner P el 5/12: No había llegado");
+    expect(planner).toContain("Deshecho por Planner P el 05-dic-26: No había llegado");
     expect(planner).toContain("Nota: Llegó completo");
     const comprador = html(createElement(ListaCierres, { cierres: [cierreVigente()], puedeDeshacer: false, onDeshacer: noop }));
     expect(comprador).not.toContain(">Deshacer<");
@@ -579,11 +579,11 @@ describe("§5.5 · cómo se ve un cierre en el detalle del embarque y en el hist
   const props = { opciones: null, viajes: [], asignables: [], codigosEmbarque: [], codigosPaquete: [], hrefViaje: (x: string) => `/v/${x}`, onRecargar: noop, onMensaje: noop };
   const cierre: CierreDetalleApi = { at: "2026-12-04T15:30:00.000Z", por: { perfil_id: null, nombre: "P" } };
 
-  it("el rótulo: «Cerrado sin mover stock el 04-dic (P)», con la fecha en Lima y el año si no es el de hoy", () => {
-    expect(textoEmbarqueCerrado(cierre, HOY)).toBe("Cerrado sin mover stock el 04-dic (P)");
+  it("el rótulo: «Cerrado sin mover stock el 04-dic-26 (P)», con la fecha en Lima y siempre con año (UX 7)", () => {
+    expect(textoEmbarqueCerrado(cierre, HOY)).toBe("Cerrado sin mover stock el 04-dic-26 (P)");
     // 04:00 UTC del 5 sigue siendo el 4 en Lima.
-    expect(textoEmbarqueCerrado({ at: "2026-12-05T04:00:00.000Z", por: { nombre: "P" } }, HOY)).toBe("Cerrado sin mover stock el 04-dic (P)");
-    expect(textoEmbarqueCerrado({ at: "2025-11-20T15:00:00.000Z", por: { nombre: null } }, HOY)).toBe("Cerrado sin mover stock el 20-nov-2025 (sin nombre)");
+    expect(textoEmbarqueCerrado({ at: "2026-12-05T04:00:00.000Z", por: { nombre: "P" } }, HOY)).toBe("Cerrado sin mover stock el 04-dic-26 (P)");
+    expect(textoEmbarqueCerrado({ at: "2025-11-20T15:00:00.000Z", por: { nombre: null } }, HOY)).toBe("Cerrado sin mover stock el 20-nov-25 (sin nombre)");
     expect(TEXTO_PAQUETE_CERRADO).toBe("Cerrado sin mover stock");
   });
 
@@ -593,7 +593,7 @@ describe("§5.5 · cómo se ve un cierre en el detalle del embarque y en el hist
     const e: EmbarqueDetalleApi = { ...base, estado: "recibido", cierre, paquetes: [{ ...t1, cierre }, { ...t2, cierre: null }] };
     const h = html(createElement(DetalleEmbarque, { ...props, embarque: e, rol: "planner" }));
     expect(h).toContain("data-embarque-cerrado");
-    expect(h).toMatch(/<strong>Recibido<\/strong> · Cerrado sin mover stock el \d{2}-dic(-\d{4})? \(P\)/);
+    expect(h).toMatch(/<strong>Recibido<\/strong> · Cerrado sin mover stock el \d{2}-dic-\d{2} \(P\)/);
     expect(h.match(/data-paquete-cerrado/g)).toHaveLength(1);
   });
 

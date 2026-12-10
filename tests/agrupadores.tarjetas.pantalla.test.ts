@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { fechaPantalla, instantePantalla } from "../src/lib/formato";
 import { DetalleEmbarque } from "../src/components/compras/agrupadores/detalle-embarque";
 import { DialogoValidar } from "../src/components/compras/agrupadores/dialogo-validar";
 import { ListaTarjetas } from "../src/components/compras/agrupadores/lista-tarjetas";
@@ -12,8 +13,6 @@ import {
   conteosPendiente,
   desgloseMarca,
   desgloseMes,
-  diaMesLima,
-  fechaLarga,
   filtrarTarjetas,
   muestraSinEmbarque,
   opcionesMesIngreso,
@@ -126,9 +125,9 @@ describe("cabecera y textos de la tarjeta", () => {
     expect(partesCabecera(resumenTarjetas([e1]), null, "todos").destacado).toBe("1 embarque con pendiente · 300 u por ingresar");
   });
 
-  it("una sola insignia con texto: «Retrasado · en CD desde 12-mar-2026» y las demás con su etiqueta", () => {
-    expect(fechaLarga("2026-03-12")).toBe("12-mar-2026");
-    expect(textoEstadoTarjeta(e2.ingreso)).toBe("Retrasado · en CD desde 12-mar-2026");
+  it("una sola insignia con texto: «Retrasado · en CD desde 12-mar-26» y las demás con su etiqueta", () => {
+    expect(fechaPantalla("2026-03-12")).toBe("12-mar-26");
+    expect(textoEstadoTarjeta(e2.ingreso)).toBe("Retrasado · en CD desde 12-mar-26");
     expect(textoEstadoTarjeta(e1.ingreso)).toBe("Ingreso pendiente (Por recibir)");
     expect(textoEstadoTarjeta({ estado: "ingreso_vencido", en_cd_desde: null })).toBe("Ingreso vencido");
   });
@@ -152,8 +151,8 @@ describe("cabecera y textos de la tarjeta", () => {
   it("mini línea de tiempo: lleno si ya pasó, hueco si es futuro, «—» en el arribo de un local; Stock resaltado", () => {
     const puntos = puntosMiniLinea(e1, "2026-11-06");
     expect(puntos.map((p) => p.etiqueta)).toEqual(["Zarpe", "Arribo", "CD", "Inicio op.", "Stock"]);
-    expect(puntos[0]).toMatchObject({ forma: "lleno", fecha: "25/10" });
-    expect(puntos[2]).toMatchObject({ forma: "hueco", fecha: "20/11" });
+    expect(puntos[0]).toMatchObject({ forma: "lleno", fecha: "25-oct-26" });
+    expect(puntos[2]).toMatchObject({ forma: "hueco", fecha: "20-nov-26" });
     expect(puntos[4].resaltado).toBe(true);
     const local = puntosMiniLinea(embarque({ tipo: "local", viaje: null }), "2026-11-06");
     expect(local[1]).toMatchObject({ forma: "no_aplica", fecha: "—" });
@@ -161,12 +160,12 @@ describe("cabecera y textos de la tarjeta", () => {
     expect(puntosMiniLinea(e1, HOY)[2].forma).toBe("lleno");
   });
 
-  it("validación: «✓ Validado por X el d/m» (hora de Lima), «· cambió después» en ámbar con el motivo aparte, «Sin validar» y tachada si está cancelado", () => {
-    expect(diaMesLima("2026-12-05T03:00:00.000Z")).toBe("4/12");
+  it("validación: «✓ Validado por X el 04-dic-26» (hora de Lima), «· cambió después» en ámbar con el motivo aparte, «Sin validar» y tachada si está cancelado", () => {
+    expect(instantePantalla("2026-12-05T03:00:00.000Z", false)).toBe("04-dic-26");
     expect(textoValidacion(null)).toEqual({ texto: "Sin validar", tono: "neutro", tachado: false, motivo: null });
-    expect(textoValidacion(validacion())).toEqual({ texto: "✓ Validado por Admin A el 4/12", tono: "exito", tachado: false, motivo: null });
+    expect(textoValidacion(validacion())).toEqual({ texto: "✓ Validado por Admin A el 04-dic-26", tono: "exito", tachado: false, motivo: null });
     expect(textoValidacion(validacion({ vigente: false, desactualizada_por: "revision" }))).toEqual({
-      texto: "✓ Validado por Admin A el 4/12 · cambió después",
+      texto: "✓ Validado por Admin A el 04-dic-26 · cambió después",
       tono: "aviso",
       tachado: false,
       motivo: "Validación desactualizada: cambió el embarque después de validarlo (fechas, paquetes o asignaciones).",
@@ -198,7 +197,7 @@ describe("render de las tarjetas", () => {
     // Toda la tarjeta lleva al detalle: el título es el enlace y su ::after la cubre (08e: sin enlaces anidados).
     expect(h).toMatch(/^<div [^>]*data-embarque="261102"/);
     expect(h).toMatch(/<a [^>]*after:absolute after:inset-0[^>]*href="\/compras\/agrupadores\?embarque=x"/);
-    for (const t of ["261102 · Contenedor Norte", "Retrasado · en CD desde 12-mar-2026", "OC OC-77", "Proveedor Norte", "Entra al stock", "mar-2027", "Por ingresar", "12,400 u", "de 15,000", "abr-2027 · 2,400 u (paquete T2)", "Por marca o agrupación", "Zarpe", "Stock", "✓ Validado por Admin A el 4/12 · cambió después", 'title="Validación desactualizada: cambió el embarque después de validarlo']) expect(h, t).toContain(t);
+    for (const t of ["261102 · Contenedor Norte", "Retrasado · en CD desde 12-mar-26", "OC OC-77", "Proveedor Norte", "Entra al stock", "mar-2027", "Por ingresar", "12,400 u", "de 15,000", "abr-2027 · 2,400 u (paquete T2)", "Por marca o agrupación", "Zarpe", "Stock", "✓ Validado por Admin A el 04-dic-26 · cambió después", 'title="Validación desactualizada: cambió el embarque después de validarlo']) expect(h, t).toContain(t);
     expect(h).toContain('data-estado-tarjeta="retrasado"');
     expect(h).not.toMatch(/<button/);
   });
@@ -301,7 +300,7 @@ describe("barra de validación del detalle (§5.2.2, §5.3)", () => {
   it("validada y desactualizada: el texto en ámbar, «Volver a validar», «Quitar validación», la nota y el historial", () => {
     const e = { ...embarqueDetalleApi261101(), validacion: validacion({ nota: "Cuadra con Por recibir", vigente: false, desactualizada_por: "contenido" as const }), validaciones: historial };
     const h = html(createElement(DetalleEmbarque, { ...props, embarque: e, rol: "planner" }));
-    for (const t of ["✓ Validado por Admin A el 4/12 · cambió después", "Validación desactualizada: cambiaron sus compras después de validarlo (ediciones o recepciones). Revisa las cifras y vuelve a validar.", "Nota: “Cuadra con Por recibir”", "Volver a validar", "Quitar validación", "Ver el historial de validaciones (2)"]) expect(h, t).toContain(t);
+    for (const t of ["✓ Validado por Admin A el 04-dic-26 · cambió después", "Validación desactualizada: cambiaron sus compras después de validarlo (ediciones o recepciones). Revisa las cifras y vuelve a validar.", "Nota: “Cuadra con Por recibir”", "Volver a validar", "Quitar validación", "Ver el historial de validaciones (2)"]) expect(h, t).toContain(t);
     const comprador = html(createElement(DetalleEmbarque, { ...props, embarque: e, rol: "comprador" }));
     expect(comprador).toContain("cambió después");
     expect(comprador).not.toMatch(/Volver a validar|Quitar validación/);
@@ -316,9 +315,9 @@ describe("barra de validación del detalle (§5.2.2, §5.3)", () => {
   });
 
   it("historial: quién validó, cuánto, la nota y cómo terminó", () => {
-    expect(textoHistorialValidacion(historial[0])).toEqual({ titulo: "Validado por Admin A · 2026-12-04 10:00", detalle: "300 u por ingresar (nov-2026 300) · “Cuadra con Por recibir”", fin: "Vigente (abierta)" });
-    expect(textoHistorialValidacion(historial[1]).fin).toBe("Reemplazada por otra validación · 2026-12-04 10:00");
-    expect(textoHistorialValidacion({ ...historial[1], fin: "quitada" }).fin).toBe("Quitada por Admin A · 2026-12-04 10:00");
+    expect(textoHistorialValidacion(historial[0])).toEqual({ titulo: "Validado por Admin A · 04-dic-26 10:00", detalle: "300 u por ingresar (nov-2026 300) · “Cuadra con Por recibir”", fin: "Vigente (abierta)" });
+    expect(textoHistorialValidacion(historial[1]).fin).toBe("Reemplazada por otra validación · 04-dic-26 10:00");
+    expect(textoHistorialValidacion({ ...historial[1], fin: "quitada" }).fin).toBe("Quitada por Admin A · 04-dic-26 10:00");
   });
 
   it("el diálogo confirma las cifras que se ven, con nota opcional; sin pendiente, que no trae nada", () => {

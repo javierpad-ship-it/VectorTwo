@@ -172,8 +172,8 @@ describe("ingreso propio de un paquete", () => {
 
 describe("textos de la vista previa, de los estados y del historial", () => {
   it("un cambio de fecha dice de qué a qué y cuántos días; el de un paquete, qué paquete", () => {
-    expect(textoCambioFecha({ hito: "ingreso_cd", antes: "2026-11-15", despues: "2026-12-03", dias: 18 }, HOY)).toBe("Ingreso CD: 15-nov → 03-dic (+18 d)");
-    expect(textoCambioFecha({ hito: "ingreso_paquete", paquete: { id: "x", codigo: "261101" }, antes: "2027-04-04", despues: "2027-04-20", dias: 16 }, HOY)).toContain("Ingreso del paquete 261101: 04-abr-2027 → 20-abr-2027");
+    expect(textoCambioFecha({ hito: "ingreso_cd", antes: "2026-11-15", despues: "2026-12-03", dias: 18 }, HOY)).toBe("Ingreso CD: 15-nov-26 → 03-dic-26 (+18 d)");
+    expect(textoCambioFecha({ hito: "ingreso_paquete", paquete: { id: "x", codigo: "261101" }, antes: "2027-04-04", despues: "2027-04-20", dias: 16 }, HOY)).toContain("Ingreso del paquete 261101: 04-abr-27 → 20-abr-27");
     expect(textoCambioFecha({ hito: "hito_confirmado", antes: null, despues: "zarpe", dias: null }, HOY)).toContain("el zarpe");
   });
 
@@ -181,7 +181,7 @@ describe("textos de la vista previa, de los estados y del historial", () => {
     expect(textoEstadoCorto({ estado: "vencido", fecha: "2026-11-02" }, HOY)).toBe("Vencido (hace 4 días)");
     expect(textoEstadoCorto({ estado: "real", fecha: "2026-11-02" }, HOY)).toBe("Ocurrió ✓");
     expect(textoEstadoCorto({ estado: "por_confirmar", fecha: "2026-11-02" }, HOY)).toBe("Llegó, falta confirmar el ingreso");
-    expect(textoProximoHito({ hito: "ingreso_cd", fecha: "2026-11-02", hora: null, estado: "vencido" }, HOY)).toBe("Ingreso CD · 02-nov · Vencido (hace 4 días)");
+    expect(textoProximoHito({ hito: "ingreso_cd", fecha: "2026-11-02", hora: null, estado: "vencido" }, HOY)).toBe("Ingreso CD · 02-nov-26 · Vencido (hace 4 días)");
     expect(textoProximoHito(null, HOY)).toBe("Sin pendientes");
   });
 
@@ -191,11 +191,11 @@ describe("textos de la vista previa, de los estados y del historial", () => {
     const cambios = cambiosDeEvento({ accion: "cambiar_fecha", antes, despues });
     expect(cambios.map((c) => c.hito)).toEqual(["ingreso_cd", "inicio_operativo", "ingreso_stock", "hito_confirmado", "ingreso_paquete"]);
     const texto = textoCambiosDeEvento(cambios, HOY);
-    expect(texto).toContain("Ingreso CD 15-nov → 03-dic");
-    expect(texto).toContain("Inicio operativo — → 05-nov 09:22");
-    expect(texto).toContain("Ingreso al stock 15-nov → 03-dic (sigue al Ingreso CD)");
+    expect(texto).toContain("Ingreso CD 15-nov-26 → 03-dic-26");
+    expect(texto).toContain("Inicio operativo — → 05-nov-26 09:22");
+    expect(texto).toContain("Ingreso al stock 15-nov-26 → 03-dic-26 (sigue al Ingreso CD)");
     expect(texto).toContain("Ya ocurrió: ninguno → el zarpe");
-    expect(texto).toContain("Ingreso del paquete 261101 — → 15-ene-2027");
+    expect(texto).toContain("Ingreso del paquete 261101 — → 15-ene-27");
     expect(cambiosDeEvento({ accion: "editar", antes, despues })).toEqual([]);
     expect(cambiosDeEvento({ accion: "cambiar_fecha", antes: null, despues: null })).toEqual([]);
   });
@@ -205,7 +205,7 @@ describe("línea de tiempo del embarque", () => {
   it("el caso de Javier: zarpe y arribo pendientes, ingreso CD y inicio ocurridos con hora, ingreso por confirmar; todo en texto", () => {
     const e = conHitos({ ...base(), tipo: "importacion", fecha_salida_estimada: null, fecha_llegada_estimada: "2026-11-02", fecha_inicio_operativo_estimada: "2026-11-05", hora_inicio_operativo: "09:22:00", fecha_ingreso_estimada: "2026-11-04", hito_confirmado: "inicio_operativo", estado: "en_transito", periodo_llegada: "2026-11" });
     const h = html(createElement(LineaTiempoEmbarque, { embarque: e, hoy: HOY }));
-    for (const t of ["Línea de tiempo del embarque", "Zarpe", "Arribo", "Ingreso CD", "Inicio operativo", "Ingreso al stock", "Ocurrió · sin fecha", "02/11/2026", "Ocurrió ✓", "05/11/2026 09:22", "Llegó, falta confirmar el ingreso", "manda el mes (nov-26)", "Hoy · 06/11/2026", "Ver los cambios por hito"]) expect(h, t).toContain(t);
+    for (const t of ["Línea de tiempo del embarque", "Zarpe", "Arribo", "Ingreso CD", "Inicio operativo", "Ingreso al stock", "Ocurrió · sin fecha", "02-nov-26", "Ocurrió ✓", "05-nov-26 09:22", "Llegó, falta confirmar el ingreso", "manda el mes (nov-26)", "Hoy · 06-nov-26", "Ver los cambios por hito"]) expect(h, t).toContain(t);
     expect(h).not.toContain("Vencido");
     expect(h).toMatch(/data-hito="ingreso_stock" data-estado="por_confirmar"/);
   });
@@ -219,7 +219,7 @@ describe("línea de tiempo del embarque", () => {
     expect(h).toContain("+10 d");
     expect(h).toContain("2 cambios");
     expect(h).toContain("Reprogramado ×2");
-    expect(h).toContain("(era 31-oct)");
+    expect(h).toContain("(era 31-oct-26)");
   });
 
   it("el arribo de un local dice «No aplica»; el ingreso sin fijar, «igual al Ingreso CD»", () => {
@@ -233,12 +233,12 @@ describe("línea de tiempo del embarque", () => {
     const e = conHitos(base());
     e.paquetes = [{ ...paqueteApi261101(), nombre: "Al barrer · tanda 1", ingreso_propio: true, fecha_ingreso: "2027-01-15", periodo_ingreso: "2027-01", lotes_al_barrer: 2, ajustado_desde: "2026-11-04" }, e.paquetes[1]];
     const h = html(createElement(LineaTiempoEmbarque, { embarque: e, hoy: HOY }));
-    for (const t of ["Paquetes con ingreso propio", "Al barrer · tanda 1", "15/01/2027", "nov-26 → ene-27", "300 u de 2 lotes al barrer", "Ajustado a la llegada del embarque (antes: 04-nov)"]) expect(h, t).toContain(t);
+    for (const t of ["Paquetes con ingreso propio", "Al barrer · tanda 1", "15-ene-27", "nov-26 → ene-27", "300 u de 2 lotes al barrer", "Ajustado a la llegada del embarque (antes: 04-nov-26)"]) expect(h, t).toContain(t);
   });
 
   it("encima, el rango de las órdenes de compra y cuántas compras", () => {
     const e = conHitos({ ...base(), asignaciones: [asignacionApiL1Nov()] });
-    expect(html(createElement(LineaTiempoEmbarque, { embarque: e, hoy: HOY }))).toContain("Órdenes de compra: 08-oct · 1 compra");
+    expect(html(createElement(LineaTiempoEmbarque, { embarque: e, hoy: HOY }))).toContain("Órdenes de compra: 08-oct-26 · 1 compra");
   });
 });
 
@@ -259,8 +259,8 @@ describe("diálogos de fechas", () => {
   it("«Fijar ingreso…» de un paquete: el selector no ofrece días antes de la llegada y dice cómo queda", () => {
     const e = base();
     const h = html(createElement(DialogoIngresoPaquete, { embarque: e, paquete: { ...paqueteApi261101(), ingreso_propio: true, fecha_ingreso: "2027-01-15", lotes_al_barrer: 2, ajustado_desde: "2026-11-04" }, onAplicado: noop, onCerrar: noop }));
-    for (const t of ["Ingreso al stock · Paquete 261101", "ingreso propio 15/01/2027", 'min="2026-11-20"', "Soltar el ingreso propio", "Ajustado a la llegada del embarque (antes: 04-nov)", "Causa", "Motivo", "Ver vista previa", "Tiene 2 lote(s) al barrer"]) expect(h, t).toContain(t);
-    expect(html(createElement(DialogoIngresoPaquete, { embarque: e, paquete: { ...paqueteApi261101(), ingreso_propio: false, fecha_ingreso: null }, onAplicado: noop, onCerrar: noop }))).toContain("hereda del embarque (20/11/2026)");
+    for (const t of ["Ingreso al stock · Paquete 261101", "ingreso propio 15-ene-27", 'min="2026-11-20"', "Soltar el ingreso propio", "Ajustado a la llegada del embarque (antes: 04-nov-26)", "Causa", "Motivo", "Ver vista previa", "Tiene 2 lote(s) al barrer"]) expect(h, t).toContain(t);
+    expect(html(createElement(DialogoIngresoPaquete, { embarque: e, paquete: { ...paqueteApi261101(), ingreso_propio: false, fecha_ingreso: null }, onAplicado: noop, onCerrar: noop }))).toContain("hereda del embarque (20-nov-26)");
   });
 });
 
@@ -273,7 +273,7 @@ describe("lista de embarques con hitos", () => {
 
   it("08f: la tarjeta lleva la mini línea de tiempo (cinco puntos con su fecha corta) y SIN etiquetas de vencido ni próximo hito", () => {
     const h = html(createElement(TarjetaEmbarque, { embarque: e, href: "/x", hoy: HOY }));
-    for (const t of ["Zarpe", "Arribo", "CD", "Inicio op.", "Stock", "25/10", "2/11", "20/11", "Arribo, 2/11, ya pasó", "Ingreso CD, 20/11, previsto"]) expect(h, t).toContain(t);
+    for (const t of ["Zarpe", "Arribo", "CD", "Inicio op.", "Stock", "25-oct-26", "02-nov-26", "20-nov-26", "Arribo, 02-nov-26, ya pasó", "Ingreso CD, 20-nov-26, previsto"]) expect(h, t).toContain(t);
     expect(h).not.toMatch(/Vencido|Próximo hito|Reprogramado/);
   });
 

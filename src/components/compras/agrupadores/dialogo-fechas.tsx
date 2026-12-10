@@ -191,7 +191,7 @@ export function DialogoFechas({
           ) : (
             <>
               <p className="text-sm">
-                Sigue al Ingreso CD: <strong className="tabular-nums">{textoFechaHito(ingresoEfectivoNuevo || null)}</strong>
+                Sigue al Ingreso CD: <strong className="num">{textoFechaHito(ingresoEfectivoNuevo || null)}</strong>
                 {ingresoEfectivoNuevo !== ingresoEfectivoAhora && <span className="text-xs text-tinta-suave"> (antes {textoFechaHito(ingresoEfectivoAhora)})</span>}
               </p>
               <Button variante="secundario" tamano="sm" onClick={() => poner({ ingresoFijo: true, ingresoStock: form.ingresoStock || form.ingresoCd })}>

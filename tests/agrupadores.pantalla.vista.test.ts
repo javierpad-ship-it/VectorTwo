@@ -216,8 +216,8 @@ describe("textos", () => {
     expect(textoCostoMonedas({ PEN: 0, USD: 0 })).toBe("—");
   });
 
-  it("fechas del servidor a dd/mm/aaaa", () => {
-    expect(textoFecha("2026-11-20")).toBe("20/11/2026");
+  it("fechas del servidor a la fecha de pantalla (UX 7: 20-nov-26)", () => {
+    expect(textoFecha("2026-11-20")).toBe("20-nov-26");
     expect(textoFecha(null)).toBe("—");
     expect(textoFecha("2026-11")).toBe("—");
   });

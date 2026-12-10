@@ -109,7 +109,7 @@ function Hito({ hito: h, hoy, embarqueId }: { hito: HitoApi; hoy?: string; embar
           ))}
       </div>
       <div className="flex items-center gap-2 pl-6 sm:pl-0">
-        <span className="whitespace-nowrap text-sm tabular-nums">{fecha ?? "—"}</span>
+        <span className="whitespace-nowrap text-sm num">{fecha ?? "—"}</span>
         <span title={AYUDA_ESTADO_HITO[h.estado]}>
           <Badge tono={TONO_ESTADO_HITO[h.estado]}>{TEXTO_ESTADO_HITO[h.estado]}</Badge>
         </span>

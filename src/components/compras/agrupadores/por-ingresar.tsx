@@ -29,7 +29,7 @@ export function PorIngresar({ embarque }: { embarque: EmbarqueDetalleApi }) {
               <section key={g.clave} className="rounded-md border border-borde" aria-label={g.titulo}>
                 <h3 className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-borde bg-neutro-suave/50 px-3 py-1.5 text-sm font-semibold">
                   <span className="min-w-0 break-words">{g.titulo}</span>
-                  <span className="tabular-nums">{unidades(g.unidades)} u</span>
+                  <span className="num">{unidades(g.unidades)} u</span>
                 </h3>
                 <div className="divide-y divide-borde">
                   {g.ocs.map((o) => (
@@ -38,7 +38,7 @@ export function PorIngresar({ embarque }: { embarque: EmbarqueDetalleApi }) {
                         <span className="min-w-0 break-words">
                           <strong>OC {o.oc}</strong> <span className="text-tinta-suave">· {o.proveedor}</span>
                         </span>
-                        <span className="tabular-nums text-tinta-suave">{unidades(o.unidades)} u</span>
+                        <span className="num text-tinta-suave">{unidades(o.unidades)} u</span>
                       </p>
                       <ul className="mt-1 space-y-0.5">
                         {o.filas.map((f) => (
@@ -46,7 +46,7 @@ export function PorIngresar({ embarque }: { embarque: EmbarqueDetalleApi }) {
                             <span className="min-w-0 break-words">
                               {f.gml} <span className="text-tinta-suave">· {f.marca}</span>
                             </span>
-                            <span className="whitespace-nowrap tabular-nums">
+                            <span className="whitespace-nowrap num">
                               {unidades(f.unidades)} u · {mesLargo(f.mes)}
                             </span>
                           </li>

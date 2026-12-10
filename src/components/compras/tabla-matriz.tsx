@@ -160,7 +160,7 @@ export function TablaMatriz({ columnas, filas, titulo }: { columnas: readonly Co
                     <RotuloFila fila={f} />
                   </th>
                   {f.celdas.map((c, i) => (
-                    <td key={columnas[i]?.periodo ?? i} className={`whitespace-nowrap px-3 text-right font-mono tabular-nums ${franja ? "py-1 align-middle" : "py-1.5"} ${claseColumna(columnas[i])}`}>
+                    <td key={columnas[i]?.periodo ?? i} className={`whitespace-nowrap px-3 text-right num ${franja ? "py-1 align-middle" : "py-1.5"} ${claseColumna(columnas[i])}`}>
                       {celda(c)}
                     </td>
                   ))}

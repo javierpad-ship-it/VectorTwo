@@ -63,6 +63,16 @@
   }
 }
 
+/*
+ * Cifras (UX 7, decisión 461): la letra normal con dígitos de ancho fijo, para que las columnas alineen sin la monoespaciada. Geist trae
+ * `tnum` (verificado en Chrome: «1111111111» y «8888888888» miden lo mismo con `tabular-nums`). Volver a la mono es cambiar `--font-sans`
+ * por `--font-mono` aquí. Los códigos (filas de importador, códigos de viaje, embarque y paquete) siguen en `font-mono`.
+ */
+@utility num {
+  font-family: var(--font-sans);
+  @apply tabular-nums;
+}
+
 html,
 body {
   height: 100%;

@@ -14,7 +14,8 @@ import {
   type PaqueteApi,
   type PlanMovimientoApi,
 } from "@/lib/compras/agrupadores/tipos-api";
-import { etiquetaDiaMes, etiquetaMes } from "@/lib/compras/agrupadores/fechas";
+import { etiquetaMes } from "@/lib/compras/agrupadores/fechas";
+import { fechaPantalla } from "@/lib/formato";
 import { unidades } from "../formato";
 import { textoErrorAccion } from "./vista-errores";
 
@@ -219,7 +220,7 @@ export function validarTandas(tandas: readonly TandaForm[], lotes: readonly Asig
       else if (repetido) mal(t, i, `ya hay un paquete llamado «${nombre}»: usa otro nombre o elige ese paquete.`);
       nombresNuevos.add(nombre.toLowerCase());
       if (!FECHA.test(t.fecha)) mal(t, i, "elige la fecha de ingreso al stock del paquete.");
-      else if (t.fecha < piso) mal(t, i, `el ingreso no puede ser antes de la llegada del embarque (${etiquetaDiaMes(piso)}).`);
+      else if (t.fecha < piso) mal(t, i, `el ingreso no puede ser antes de la llegada del embarque (${fechaPantalla(piso)}).`);
     } else {
       const id = t.destino === DESTINO_NUEVO ? (t.creado?.paqueteId ?? "") : t.destino;
       if (id === "") mal(t, i, "elige el paquete.");

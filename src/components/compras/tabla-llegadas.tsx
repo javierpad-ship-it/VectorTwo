@@ -118,7 +118,7 @@ function columnasLlegadas(opcionales: { agrupacion: boolean; gml: boolean }): Co
     { clave: "proveedor", titulo: "Proveedor", ordenable: true, render: (l) => l.proveedor },
     { clave: "fecha", titulo: "Fecha de llegada", ordenable: true, render: (l) => <FechaLlegada l={l} /> },
     { clave: "estado", titulo: "Estado", ordenable: true, render: (l) => <EstadoLlegada l={l} /> },
-    { clave: "unidades", titulo: "Unidades", ordenable: true, className: "text-right", render: (l) => <span className="font-mono tabular-nums">{unidades(l.unidades)}</span> },
+    { clave: "unidades", titulo: "Unidades", ordenable: true, className: "text-right", render: (l) => <span className="num">{unidades(l.unidades)}</span> },
     { clave: "compra", titulo: "Compra", ordenable: true, render: (l) => <Compra l={l} /> },
     { clave: "embarque", titulo: "Embarque / paquete", ordenable: true, render: (l) => <Embarque l={l} /> },
   ];
@@ -142,8 +142,8 @@ function TarjetasLlegadas({ llegadas, vacio, conPendiente }: { llegadas: readonl
               <p className="truncate text-xs text-tinta-suave">{l.proveedor}</p>
             </div>
             <span className="inline-flex flex-col items-end leading-tight">
-              <span className="font-mono text-base tabular-nums">{unidades(l.unidades)} u</span>
-              {conPendiente && <span className="font-mono text-[11px] tabular-nums text-tinta-suave">pendiente {unidades(l.pendiente)} u</span>}
+              <span className="text-base num">{unidades(l.unidades)} u</span>
+              {conPendiente && <span className="text-[11px] num text-tinta-suave">pendiente {unidades(l.pendiente)} u</span>}
             </span>
           </div>
           <div className="mt-2 flex flex-wrap items-start gap-x-4 gap-y-1 text-sm">
@@ -197,7 +197,7 @@ function etiquetaChip(c: ChipEstadoLlegadas): ReactNode {
     <span className="inline-flex items-center gap-1">
       {c.etiqueta}
       {c.posible && c.id !== "posibles" && <span className="text-[10px] uppercase opacity-80">· {SELLO_POSIBLE}</span>}
-      <span className="font-mono tabular-nums">· {unidades(c.unidades)} u</span>
+      <span className="num">· {unidades(c.unidades)} u</span>
     </span>
   );
 }
@@ -252,7 +252,7 @@ export function TablaLlegadas({
         {fuera && (
           <span title="Ingresan después del final del horizonte: no entran en el cuadre">
             <ChipFiltro grande={false} activo={filtro === "fuera_horizonte"} onCambiar={(v) => setFiltro(v ? "fuera_horizonte" : "todas")} className="border-dashed">
-              {fuera.etiqueta} <span className="ml-1 font-mono tabular-nums">· {unidades(fuera.unidades)} u</span>
+              {fuera.etiqueta} <span className="ml-1 num">· {unidades(fuera.unidades)} u</span>
             </ChipFiltro>
           </span>
         )}
@@ -289,7 +289,7 @@ export function TablaLlegadas({
                   {g.etiqueta}
                   {g.posible && <SelloPosible />}
                   <span className="font-normal text-tinta-suave">
-                    · subtotal <span className="font-mono tabular-nums">{unidades(g.unidades)} u</span> en {g.llegadas.length} {g.llegadas.length === 1 ? "llegada" : "llegadas"}
+                    · subtotal <span className="num">{unidades(g.unidades)} u</span> en {g.llegadas.length} {g.llegadas.length === 1 ? "llegada" : "llegadas"}
                     {g.posible ? " (no suman)" : ""}
                   </span>
                 </h4>
