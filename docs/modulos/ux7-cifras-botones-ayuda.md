@@ -1,6 +1,8 @@
 # UX 7 · Cifras, fechas, botones del kit y ayuda en contexto (B2, B3 y el resto de M7 del informe de UX)
 
-> **Estado: especificación del `arquitecto` (opus), 2026-12-10, sin construir; ajustada el mismo día con la segunda opinión del `arquitecto-revisor` (opus).** Lo que cambió con la revisión va marcado *(rev.)* y resumido en el «Historial» del final. Pendiente de las respuestas de Javier a la §11, con cuyos valores por defecto se puede construir.
+> **Estado: construida como `0.32.3 · UX 7` (2026-12-10), sin migración ni rutas; falta el hito con Javier (sección AO de `docs/pruebas/cowork-checklist.md`).** Commits en la rama `claude/ux7`, sobre la `0.32.2 · UX 6` (`a87d699`): `f578ffa` y `b868f15` (esta ficha), `1c13b97` (E3), `a6aac1d` (E2), `8b2aca5` (E1) y `0257ad5` (E4), y los arreglos de QA en `3bd883d`. QA apta con arreglos y `seguridad` (sonnet) sin hallazgos. 11 409 pruebas en verde y 2 omitidas, en 517 archivos. Decisiones 461 a 467 registradas en `docs/DECISIONES.md` con el mismo número que tenían aquí. Se construyó con los valores por defecto de §11, que rigen hasta que Javier los confirme en el hito. Lo que se apartó de esta especificación está en «Cambios respecto a la especificación», al final.
+>
+> *Historia de la ficha:* especificación del `arquitecto` (opus), 2026-12-10, ajustada el mismo día con la segunda opinión del `arquitecto-revisor` (opus). Lo que cambió con la revisión va marcado *(rev.)* y resumido en el «Historial» del final.
 >
 > Responde a tres hallazgos de prioridad baja y media del informe `docs/ux/informe-ux-2026-12-07.md` que el bloque «Pendientes» deja abiertos:
 >
@@ -690,3 +692,21 @@ Categorías de §0.5 y §3.4.1. «→ Ayuda» es lo que entra en esta tanda; tod
   - **Menores:** Factores y los estados de hito a D3; `tabla-desglose` solo pierde el `title`; sin `ayuda` en columnas ordenables; rótulos visibles reales en el corte y en AO; solapes completos; R-8 y R-16 precisadas; mini línea a 10 px bajo 360 px; casos de medianoche y de hora sin zona; `@apply tabular-nums` y conteos corregidos; Aprobadores en §4; `className` de `IntroPantalla` en los dos elementos; E3 baja a 13 pantallas; «Volver…» sin flecha con `EnlaceBoton`.
   - **Preguntas nuevas:** 13 y 14.
   - **Decisiones:** la 461 sigue siendo la primera libre.
+
+## Cambios respecto a la especificación
+
+Todo lo de §1.1 se construyó, con las cuentas previstas: 15 «←» a `BotonVolver`, 19 enlaces a `EnlaceBoton` y 4 a `EnlaceFila`, 13 pantallas con `IntroPantalla` y 28 cambios de `title` a `Ayuda`. Estas son las diferencias con lo escrito arriba, cada una con su motivo; están también en la entrada de UX 7 de `docs/DECISIONES.md`.
+
+**E1 · Cifras y fechas.**
+- **`num` se quedó en la letra normal.** La verificación de §3.1.1 salió bien: con la Geist que sirve el build, «1111111111» y «8888888888» miden lo mismo con `tabular-nums` (96,02 px; sin él, 55,7 y 96,6). Pasaron a `num` 114 líneas (una más que las 113 de §0.1, el campo de unidades de «Asignar»); nueve códigos siguen en mono.
+- **`fechaCorta` y `fechaHoraCorta` conservan su firma.** §3.1.2 dejaba elegir entre conservarla o reemplazar las llamadas. Se conservó: el parámetro `hoy` queda sin uso, marcado con un comentario y una excepción de lint, y las dos devuelven `fechaPantalla` y `fechaHoraPantalla`. Así no se tocó a quien las llama.
+- **Formadores borrados:** `fechaLarga`, `diaMes`, `diaMesLima` y `fechaHoraCortaLima`. Con el `title` del próximo hito quitado, el campo `fechaCompleta` de `textoProximoHito` quedó sin uso y también se borró (arreglo de QA).
+- **Mini línea de la tarjeta de embarque.** §3.1.2 fijaba solo 10 px por debajo de 360 px. Construido: rejilla sin `gap`, `whitespace-nowrap` y `tracking-tighter` en **todos** los anchos, más los 10 px bajo 360 px. El caso que lo exigió fue el escritorio `xl` con tres tarjetas por fila, donde a 11 px la columna mide 55,6 px y «28-may-27» en seminegrita 53,6 px. Medido en Chromium con el CSS del build de 320 a 1440 px: ninguna fecha en dos renglones ni fuera de su columna. Sin `gap`, los centros de las columnas caen justo donde empieza y acaba la raya.
+
+**E3 · Explicación plegable.** §3.3.2 y R-11 pedían que `tests/ux3.menu.test.ts` pasara sin cambios. Pasa, salvo una aserción estática que buscaba el `try/catch` de `localStorage` en `menu-plegado.ts`: ahora lo busca en `src/lib/almacen-local.ts`, donde vive el código tras la extracción. El invariante (nunca lanza si `localStorage` falla) es el mismo, y las pruebas de comportamiento del menú no cambiaron.
+
+**E4 · Definiciones con `Ayuda`.**
+- **`CLASE_ENCABEZADO_AYUDA`** (`uppercase tracking-wide hover:text-tinta`) es la constante del kit para que un rótulo-botón de `<thead>` se vea como sus vecinos; §3.4.2 la describía sin nombrarla.
+- **Composición:** «EAT vs resto» usa `className="hover:text-tinta"` y no `CLASE_ENCABEZADO_AYUDA`, porque su `<thead>` no va en mayúsculas y la clase común lo ponía en mayúsculas, distinto de «Nivel», «Equiv.» y «Curva» (arreglo de QA). Una prueba fija que `CLASE_ENCABEZADO_AYUDA` solo se use en encabezados con `uppercase`.
+
+**Versión y entrega (decisión 467).** Se publica entera como `0.32.3 · UX 7`, como preveía la ficha: ninguna otra entrega cerró antes.
