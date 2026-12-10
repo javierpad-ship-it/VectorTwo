@@ -1,5 +1,6 @@
 "use client";
 
+import { Ayuda, CLASE_ENCABEZADO_AYUDA } from "@/components/ui/ayuda";
 import { Fragment, useMemo, useState } from "react";
 import { descargarCsv } from "@/components/importador/csv";
 import { formatearNumero } from "@/lib/formato";
@@ -59,10 +60,26 @@ function BloqueVolumen({ filas }: { filas: EfectoTemporadaAnio[] }) {
             <tr>
               <th scope="col" className="px-3 py-2 font-medium">Temporada</th>
               <th scope="col" className="px-3 py-2 font-medium">Año</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium" title="Unidades del año frente al año normal más cercano, sobre las tiendas comunes">Ratio de volumen</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium" title="El mismo ratio para las agrupaciones de toda temporada del mismo año y las mismas tiendas">Control (toda temporada)</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium" title="Ratio de volumen ÷ control">Ratio relativo</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium" title="Ratio entre los dos años normales más recientes de la temporada">Crecimiento normal</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">
+                <Ayuda titulo="Ratio de volumen" alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="Ratio de volumen">
+                  Unidades del año frente al año normal más cercano, sobre las tiendas comunes
+                </Ayuda>
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">
+                <Ayuda titulo="Control (toda temporada)" alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="Control (toda temporada)">
+                  El mismo ratio para las agrupaciones de toda temporada del mismo año y las mismas tiendas
+                </Ayuda>
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">
+                <Ayuda titulo="Ratio relativo" alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="Ratio relativo">
+                  Ratio de volumen ÷ control
+                </Ayuda>
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">
+                <Ayuda titulo="Crecimiento normal" alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="Crecimiento normal">
+                  Ratio entre los dos años normales más recientes de la temporada
+                </Ayuda>
+              </th>
               <th scope="col" className="px-3 py-2 text-right font-medium">Unidades / referencia</th>
               <th scope="col" className="px-3 py-2 font-medium">Base de comparación</th>
               <th scope="col" className="px-3 py-2 font-medium" />

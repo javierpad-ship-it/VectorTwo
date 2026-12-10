@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Ayuda } from "@/components/ui/ayuda";
 import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { RUTA_POR_CERRAR } from "./agrupadores/vista-por-cerrar";
 import { Badge } from "@/components/ui/badge";
@@ -175,9 +176,9 @@ export function DetalleCompra({
           <div className="flex flex-wrap items-center gap-2">
             <Badge tono={estado.tono}>{estado.texto}</Badge>
             {compra.sin_aprobacion && (
-              <span title={AYUDA_SIN_APROBACION}>
-                <Badge tono="aviso">Sin aprobación</Badge>
-              </span>
+              <Ayuda forma="linea" titulo="Sin aprobación" disparador={<Badge tono="aviso">Sin aprobación</Badge>}>
+                {AYUDA_SIN_APROBACION}
+              </Ayuda>
             )}
             {botones.map((b) => (
               <Button

@@ -1,5 +1,6 @@
 "use client";
 
+import { Ayuda, CLASE_ENCABEZADO_AYUDA } from "@/components/ui/ayuda";
 import { Fragment, useId, useState } from "react";
 import { formatearDecimal } from "@/lib/formato";
 import type { EvaluacionCurvaUsuario } from "@/lib/curvas/curva-usuario";
@@ -74,14 +75,18 @@ export function CandidatasTabla({
               <th scope="col" className="px-3 py-2 font-medium">
                 Candidata
               </th>
-              <th scope="col" className="px-3 py-2 text-right font-medium" title="Error absoluto total entre la candidata y la participación real de un año que quedó fuera (promedio de los pliegues)">
-                EAT
+              <th scope="col" className="px-3 py-2 text-right font-medium">
+                <Ayuda titulo="EAT" alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="EAT">
+                  Error absoluto total entre la candidata y la participación real de un año que quedó fuera (promedio de los pliegues)
+                </Ayuda>
               </th>
               <th scope="col" className="px-3 py-2 text-right font-medium">
                 Error máx. mensual
               </th>
-              <th scope="col" className="px-3 py-2 text-right font-medium" title="Error frente a los meses cargados del año en curso (no entra en la recomendación)">
-                EAT parcial
+              <th scope="col" className="px-3 py-2 text-right font-medium">
+                <Ayuda titulo="EAT parcial" alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="EAT parcial">
+                  Error frente a los meses cargados del año en curso (no entra en la recomendación)
+                </Ayuda>
               </th>
               <th scope="col" className="px-3 py-2 font-medium">
                 Estado

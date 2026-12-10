@@ -383,8 +383,9 @@ describe("Llegadas: humo de render", () => {
     const lista = renderToStaticMarkup(createElement(ListaFilas, { filas, parametros: { imi_min: 4, imi_max: 8, meses_tarjeta: 6 }, orden: ORDEN_INICIAL, onOrdenar: () => {}, enlace: () => "#" }));
     expect(lista).toContain("Posibles");
     expect(lista).toContain("compras antes de la OC: no suman al stock ni al IMI");
-    // El texto para el lector de pantalla (absoluto) queda dentro de un ancestro posicionado: no se escapa del scroll de la tabla.
-    expect(lista).toMatch(/<span class="relative [^"]*"[^>]*>Posibles<span class="sr-only">/);
+    // UX 7 (§3.4.2): el encabezado es el disparador de la `Ayuda` de la columna (sin `title` ni `sr-only`) y su recuadro lleva la definición.
+    expect(lista).toMatch(/<button [^>]*popoverTarget="[^"]*"[^>]*><span class="text-tinta-suave">Posibles<\/span><\/button><div [^>]*popover="auto"[^>]*><p class="font-medium">Posibles<\/p><div class="mt-1">compras antes de la OC: no suman al stock ni al IMI<\/div><\/div>/);
+    expect(lista).not.toContain('title="Posibles: ');
     const tot = renderToStaticMarkup(createElement(TotalesGrupo, { filas, rango: { imi_min: 4, imi_max: 8 }, meses: 6, onElegir: () => {} }));
     expect(tot).toContain("compras antes de la OC: no suman al stock ni al IMI");
     expect(tot).toContain("Ver las llegadas de");

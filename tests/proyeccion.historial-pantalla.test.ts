@@ -322,8 +322,9 @@ describe("R30: chip «Cambió desde …» en Por línea (vista)", () => {
     expect(boton).not.toContain("title=");
     expect(s).toContain('popover="auto"');
     expect(s).toContain("(+350 u)");
-    // Una sola fila cambió: un solo chip (el texto sale dos veces: en el chip y en el título de su recuadro).
-    expect(s.match(/popover="auto"/g)).toHaveLength(1);
+    // Una sola fila cambió: un solo chip (el texto sale dos veces: en el chip y en el título de su recuadro). UX 7: el encabezado «Crec.» también
+    // es una `Ayuda`, así que se cuentan solo los recuadros del chip.
+    expect(s.match(/popover="auto"[^>]*><p class="font-medium">Cambió desde nov-26</g)).toHaveLength(1);
   });
 
   it("sin foto_comparacion la tabla no pinta chips", () => {

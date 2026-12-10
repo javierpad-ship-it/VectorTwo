@@ -74,22 +74,34 @@ function RotuloFila({ fila }: { fila: FilaMatriz }) {
   );
 }
 
-/** Leyenda única de la franja de señal, arriba de la tabla. */
+/**
+ * Leyenda única de la franja de señal, arriba de la tabla. UX 7 (§3.4.3): cada ítem (franja + palabra) es el disparador de una `Ayuda` en línea
+ * con la definición de la señal, que se abre con clic o toque. Es un `div` y no un `<p>`: el recuadro de la `Ayuda` es un `div`.
+ */
 function LeyendaSenal() {
   return (
-    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-tinta-suave">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-tinta-suave">
       <span>Señal del mes:</span>
       {LEYENDA.map((s) => (
-        <span key={s} className="inline-flex items-center gap-1.5" title={AYUDA_SENAL[s]}>
-          <span aria-hidden className={`inline-block h-2 w-5 rounded-sm ${CLASE_FRANJA[s]}`} />
-          {ETIQUETA_SENAL[s]}
-        </span>
+        <Ayuda
+          key={s}
+          forma="linea"
+          titulo={ETIQUETA_SENAL[s]}
+          disparador={
+            <>
+              <span aria-hidden className={`inline-block h-2 w-5 rounded-sm ${CLASE_FRANJA[s]}`} />
+              {ETIQUETA_SENAL[s]}
+            </>
+          }
+        >
+          {AYUDA_SENAL[s]}
+        </Ayuda>
       ))}
       <span className="inline-flex items-center gap-1.5">
         <span aria-hidden className="inline-block h-2 w-5 rounded-sm ring-1 ring-inset ring-borde" />
         sin color: al día
       </span>
-    </p>
+    </div>
   );
 }
 

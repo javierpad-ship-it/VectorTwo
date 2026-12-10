@@ -7,7 +7,7 @@ import { Chips, type ChipItem } from "@/components/ui/chips";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { plural } from "@/lib/formato";
 import { unidades } from "./formato";
-import { EncabezadoPosibles } from "./posibles";
+import { AYUDA_POSIBLES } from "./posibles";
 import { CifraImi } from "./senal";
 import {
   ETIQUETA_NIVEL_GRUPO,
@@ -121,7 +121,8 @@ export function TotalesGrupo({
     {
       clave: "posibles",
       titulo: "Posibles",
-      encabezado: <EncabezadoPosibles />,
+      encabezado: <span className="text-tinta-suave">Posibles</span>,
+      ayuda: AYUDA_POSIBLES,
       unidad: "u",
       className: "text-right",
       pie: <span className="num text-tinta-suave">{total.posibles > 0 ? unidades(total.posibles) : "—"}</span>,

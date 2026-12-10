@@ -11,21 +11,20 @@ import {
   LINEA_SOBRE_PIE,
   SCROLL_COLUMNA_FIJA_TABLA,
 } from "./tabla-fija";
+import { Ayuda, CLASE_ENCABEZADO_AYUDA } from "./ayuda";
 import { ContenedorFijo } from "./contenedor-fijo";
 import { Esqueleto } from "./esqueleto";
 
 /** Anchos de los bloques de los renglones de carga, en un patrón fijo (sin azar: el HTML del servidor y del cliente es el mismo). */
 const ANCHOS_CARGA = ["w-16", "w-24", "w-12", "w-20"] as const;
 
-export type Columna<T> = {
+type ColumnaBase<T> = {
   clave: string;
   titulo: string;
   /** Contenido del encabezado cuando necesita algo más que texto (p. ej. un `Badge`); `titulo` sigue siendo el nombre accesible. Si falta, se muestra `titulo`. */
   encabezado?: ReactNode;
   render: (fila: T) => ReactNode;
   className?: string;
-  /** Con `ordenActual` y `onOrdenar`, el encabezado se vuelve un botón que ordena por esta columna. */
-  ordenable?: boolean;
   /**
    * Columna fija a la izquierda al desplazar en horizontal (va primera en `columnas`). Lleva fondo opaco y una línea a la derecha para que
    * lo que pasa por debajo no asome; el resaltado de fila de `claseFila` no la pinta. Con `encabezadoFijo`, su contenido mide como máximo
@@ -40,6 +39,28 @@ export type Columna<T> = {
    */
   pie?: ReactNode;
 };
+
+/**
+ * Una columna. `ordenable` y `ayuda` se excluyen (UX 7 §3.4.2, decisión 466): el botón de ordenar y el de la `Ayuda` no caben uno dentro del
+ * otro, y ningún sitio necesita hoy las dos cosas. Si un día hace falta, el diseño es un «?» hermano del botón de ordenar, nunca dentro.
+ */
+export type Columna<T> = ColumnaBase<T> &
+  (
+    | {
+        /** Con `ordenActual` y `onOrdenar`, el encabezado se vuelve un botón que ordena por esta columna. */
+        ordenable: true;
+        ayuda?: never;
+      }
+    | {
+        ordenable?: false;
+        /**
+         * UX 7 (§3.4.2): definición de la columna. El contenido del encabezado (`encabezado ?? titulo`) se vuelve el disparador de una `Ayuda`
+         * del kit (subrayado punteado, se abre con clic, toque, Enter o Espacio) con `titulo` como título del recuadro; la `unidad` sigue
+         * debajo, fuera del botón. Solo en columnas no ordenables.
+         */
+        ayuda?: string;
+      }
+  );
 
 export type OrdenTabla = { clave: string; dir: "asc" | "desc" };
 
@@ -134,6 +155,11 @@ export function DataTable<T>({
                           {activa ? (ordenActual?.dir === "asc" ? "▲" : "▼") : "↕"}
                         </span>
                       </button>
+                    ) : c.ayuda !== undefined ? (
+                      // Un `<button>` no hereda el `text-transform` ni el `letter-spacing` del `<thead>` ni la alineación de su `th`: se los da la clase.
+                      <Ayuda titulo={c.titulo} alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador={c.encabezado ?? c.titulo}>
+                        {c.ayuda}
+                      </Ayuda>
                     ) : (
                       (c.encabezado ?? c.titulo)
                     )}

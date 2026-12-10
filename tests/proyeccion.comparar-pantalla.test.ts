@@ -405,7 +405,9 @@ describe("Seguimiento · columna «Plan vivo» (§12.5.7)", () => {
     const boton = h.match(/<button[^>]*aria-controls="[^"]*"[^>]*>(?:(?!<\/button>).)*Plan vivo(?:(?!<\/button>).)*<\/button>/)?.[0] ?? "";
     expect(boton).not.toBe("");
     const clases = boton.match(/class="([^"]*)"/)?.[1].split(" ") ?? [];
-    for (const c of ["uppercase", "tracking-wide", "text-right!", "no-underline!", "cursor-help"]) expect(clases, c).toContain(c);
+    // UX 7 (§3.4.2, pregunta 11): `ayuda` de la columna; hereda la alineación del `th` (a la derecha) y gana el subrayado punteado.
+    for (const c of ["uppercase", "tracking-wide", "[text-align:inherit]", "underline", "decoration-dotted", "cursor-help"]) expect(clases, c).toContain(c);
+    expect(clases).not.toContain("text-left");
     expect(boton).not.toMatch(/aria-label=/);
     const recuadro = h.slice(h.indexOf(boton) + boton.length).match(/^<div [^>]*popover="auto"[^>]*>/)?.[0] ?? "";
     expect(recuadro).not.toBe("");

@@ -1,3 +1,4 @@
+import { Ayuda } from "@/components/ui/ayuda";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { DataTable, type Columna } from "@/components/ui/data-table";
@@ -9,7 +10,7 @@ const FIJA = "sticky left-0 z-10 bg-superficie";
 
 /**
  * De un año al siguiente (ficha 14, §4.4): la tabla de pasos del TOTAL de la proyección (unidades, acumulado y % sobre el paso anterior) y la misma
- * en columnas por género × mundo. Cada paso lleva su texto de ayuda (`title` y lector de pantalla). Las dos tablas se desplazan dentro de su
+ * en columnas por género × mundo. Cada paso lleva su texto de ayuda en una `Ayuda` del kit (UX 7). Las dos tablas se desplazan dentro de su
  * contenedor; la página no. Los GM con base corregida del Niño lo dicen en su celda.
  */
 export function Puente({ tablero }: { tablero: TableroApi }) {
@@ -25,18 +26,19 @@ export function Puente({ tablero }: { tablero: TableroApi }) {
       clave: "paso",
       titulo: "Paso",
       className: "min-w-56",
+      // UX 7 (§3.4.3): el rótulo del paso y el sello «diferencia» son dos `Ayuda` HERMANAS (nunca una dentro de la otra), que se abren con clic o
+      // toque. Sin `sr-only` ni `span relative`: el recuadro de cada una ya está en el DOM y el lector lo encuentra por `aria-controls`.
       render: (f) => (
-        // `relative`: el texto para lector de pantalla (posición absoluta) no debe contar para el ancho de la página dentro de una tabla que se desplaza.
-        <span title={f.ayuda} className="relative">
-          {f.etiqueta}
-          <span className="sr-only"> ({f.ayuda})</span>
+        <>
+          <Ayuda forma="linea" titulo={f.etiqueta} disparador={f.etiqueta}>
+            {f.ayuda}
+          </Ayuda>
           {f.diferencia && (
-            <span className="relative ml-2" title={AYUDA_DIFERENCIA}>
-              <span className="sr-only"> {AYUDA_DIFERENCIA} </span>
-              <Badge tono="alerta">diferencia</Badge>
-            </span>
+            <Ayuda forma="linea" titulo="diferencia" className="ml-2" disparador={<Badge tono="alerta">diferencia</Badge>}>
+              {AYUDA_DIFERENCIA}
+            </Ayuda>
           )}
-        </span>
+        </>
       ),
     },
     { clave: "unidades", titulo: "Unidades", className: NUM, render: (f) => f.unidades },
@@ -64,7 +66,7 @@ export function PuentePorGm({ tabla }: { tabla: TablaPuenteGm }) {
       (c, i): Columna<FilaGm> => ({
         clave: c.clave,
         titulo: c.titulo,
-        encabezado: <span title={c.ayuda}>{c.titulo}</span>,
+        ayuda: c.ayuda,
         className: `${NUM}${c.subtotal ? " font-semibold" : ""}`,
         render: (f) => (
           <>

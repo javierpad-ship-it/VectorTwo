@@ -95,7 +95,10 @@ describe("A4 · la tabla del flujo: color solo para lo excepcional y señal sin 
     expect(h).toContain("Señal del mes:");
     expect(h.match(/Señal del mes:/g)).toHaveLength(1);
     // Cada palabra de señal de las celdas va en sr-only, no visible.
-    const visibles = h.replace(/<span class="sr-only">[^<]*<\/span>/g, "");
+    // UX 7: cada ítem de la leyenda es una `Ayuda`; su recuadro (oculto hasta que se abre) repite la palabra en su título y no cuenta como visible.
+    const visibles = h
+      .replace(/<span class="sr-only">[^<]*<\/span>/g, "")
+      .replace(/<div [^>]*popover="auto"[^>]*><p class="font-medium">[^<]*<\/p>(?:<div class="mt-1">[^<]*<\/div>)?<\/div>/g, "");
     const senales = filas[0].celdas.filter((c) => c.senal !== undefined);
     expect(senales.length).toBeGreaterThan(0);
     for (const c of senales) expect(h).toContain(`<span class="sr-only">${c.texto}</span>`);

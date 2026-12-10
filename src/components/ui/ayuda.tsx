@@ -20,10 +20,16 @@ import { useEffect, useId, useRef, useState, type ReactNode, type ToggleEvent } 
  * Props:
  * - `titulo` (obligatorio): título del recuadro; arma también el nombre del «?» si no llega `etiqueta`.
  * - `children`: la definición (texto). Puede faltar si basta el título (p. ej. un rótulo corto cuyo recuadro muestra el completo).
- * - `disparador`: si llega, el botón muestra esto en vez de «?» (ocupa todo el ancho de su celda: `block w-full`).
+ * - `disparador`: si llega, el botón muestra esto en vez de «?» (por defecto ocupa todo el ancho de su celda: `block w-full`; ver `forma`).
  * - `etiqueta`: nombre accesible del «?»; por defecto «Qué es: {titulo}». Se ignora con `disparador`.
  * - `id`: id del recuadro; por defecto, el de `useId`.
  * - `className`: clases extra del BOTÓN (p. ej. `shrink-0` dentro de una fila flex).
+ * - `forma` (UX 7, decisión 466; solo con `disparador`): `"bloque"` (por defecto, `block w-full`, ocupa su celda) o `"linea"`
+ *   (`inline-flex w-auto items-center gap-1.5`, para un disparador que va en una fila: un ítem de leyenda, un sello, un `Badge`).
+ * - `alineacion` (UX 7, decisión 466; solo con `disparador`): `"izquierda"` (por defecto, `text-left`) o `"heredada"`
+ *   (`[text-align:inherit]`, para el rótulo de un encabezado numérico alineado a la derecha: un `<button>` no hereda la alineación).
+ *   La clase del disparador se ARMA por partes (`claseDisparadorAyuda`), no se le agregan clases al final: en Tailwind 4 dos utilidades de la
+ *   misma propiedad no se resuelven por su orden en el atributo. Con los valores por defecto es idéntica a `CLASE_DISPARADOR_AYUDA`.
  *
  * Marcado: devuelve dos hermanos, el `<button>` y justo después el recuadro (`<div popover="auto">`), sin envoltorio; así el orden de lectura
  * no cambia y el componente cabe en una celda (`th`, `td`), en una fila flex o junto a una etiqueta. Como el recuadro es un `div`, no lo
@@ -47,6 +53,8 @@ export function Ayuda({
   etiqueta,
   id,
   className = "",
+  forma = "bloque",
+  alineacion = "izquierda",
 }: {
   titulo: string;
   children?: ReactNode;
@@ -54,6 +62,8 @@ export function Ayuda({
   etiqueta?: string;
   id?: string;
   className?: string;
+  forma?: FormaAyuda;
+  alineacion?: AlineacionAyuda;
 }) {
   const generado = useId();
   const idRecuadro = id ?? generado;
@@ -123,7 +133,7 @@ export function Ayuda({
         aria-expanded={abierta}
         aria-label={disparador === undefined ? (etiqueta ?? etiquetaAyuda(titulo)) : undefined}
         onClick={alPulsar}
-        className={`${disparador === undefined ? CLASE_BOTON_AYUDA : CLASE_DISPARADOR_AYUDA} ${className}`.trim()}
+        className={`${disparador === undefined ? CLASE_BOTON_AYUDA : claseDisparadorAyuda(forma, alineacion)} ${className}`.trim()}
       >
         {disparador === undefined ? "?" : disparador}
       </button>
@@ -152,9 +162,38 @@ export function etiquetaAyuda(titulo: string): string {
 export const CLASE_BOTON_AYUDA =
   "inline-flex h-5 w-5 cursor-help items-center justify-center rounded-full border border-borde text-xs font-semibold text-tinta-suave hover:bg-neutro-suave hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:h-11 tactil:w-11";
 
-/** El rótulo que hace de botón: subrayado punteado y cursor de ayuda («esto se toca»); 44 px de alto en táctil. */
-export const CLASE_DISPARADOR_AYUDA =
-  "block w-full cursor-help text-left underline decoration-dotted underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11";
+/** Cómo ocupa su sitio el disparador (UX 7): `bloque` llena su celda; `linea` va en una fila con sus vecinos. */
+export type FormaAyuda = "bloque" | "linea";
+/** Alineación del texto del disparador (UX 7): `izquierda` o la de su contenedor (`heredada`, para un encabezado numérico). */
+export type AlineacionAyuda = "izquierda" | "heredada";
+
+const CLASE_FORMA_AYUDA: Record<FormaAyuda, string> = {
+  bloque: "block w-full",
+  linea: "inline-flex w-auto items-center gap-1.5",
+};
+const CLASE_ALINEACION_AYUDA: Record<AlineacionAyuda, string> = {
+  izquierda: "text-left",
+  heredada: "[text-align:inherit]",
+};
+
+/**
+ * El rótulo que hace de botón: subrayado punteado y cursor de ayuda («esto se toca»); 44 px de alto en táctil. Se arma por partes (UX 7 §3.4.2):
+ * `forma` aporta el `display` y el ancho, `alineacion` la alineación del texto, y el resto es común. Así ninguna utilidad pisa a otra de la
+ * misma propiedad.
+ */
+export function claseDisparadorAyuda(forma: FormaAyuda = "bloque", alineacion: AlineacionAyuda = "izquierda"): string {
+  return `${CLASE_FORMA_AYUDA[forma]} cursor-help ${CLASE_ALINEACION_AYUDA[alineacion]} underline decoration-dotted underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11`;
+}
+
+/**
+ * Clases extra (`className`) del rótulo-botón de un encabezado de tabla con `Ayuda` (UX 7 §3.4.2): un `<button>` no hereda el `text-transform`
+ * del `<thead>`, así que se las da esta clase para que se vea como sus vecinos (y como el botón de ordenar de `DataTable`). Va con
+ * `alineacion="heredada"`, que respeta la alineación del `th`.
+ */
+export const CLASE_ENCABEZADO_AYUDA = "uppercase tracking-wide hover:text-tinta";
+
+/** El disparador con los valores por defecto (`bloque`, `izquierda`): la cadena de UX 5, carácter por carácter. */
+export const CLASE_DISPARADOR_AYUDA = claseDisparadorAyuda();
 
 /**
  * El recuadro. Nace oculto (`hidden`) y lo muestran `:popover-open` o, sin `popover`, `data-abierta`: en un navegador viejo el selector

@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import { Ayuda } from "@/components/ui/ayuda";
+import { Ayuda, CLASE_ENCABEZADO_AYUDA } from "@/components/ui/ayuda";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -89,7 +89,8 @@ export function ChipCambio({ registros, foto }: { registros: readonly AnioFilaAp
   return (
     <Ayuda
       titulo={chip.texto}
-      className="inline-flex! w-auto! shrink-0"
+      forma="linea"
+      className="shrink-0"
       disparador={<Badge tono={chip.tipo === "nueva" ? "marca" : "aviso"}>{chip.texto}</Badge>}
     >
       {chip.lineas.map((l) => (
@@ -255,8 +256,10 @@ export function TablaFilas({
               <th className={TH_CIFRA}>Avance</th>
               <th className={TH_CIFRA}>{y} propuesto</th>
               <th className={TH_CIFRA}>{y} decidido</th>
-              <th className={TH_CIFRA} title={`% de ${y + 1} sobre la venta de ${y} corregida del Niño de la fila. Vacío = el aprobado de la combinación género · mundo (o el Resto aprobado).`}>
-                Crec.
+              <th className={TH_CIFRA}>
+                <Ayuda titulo="Crec." alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="Crec.">
+                  {`% de ${y + 1} sobre la venta de ${y} corregida del Niño de la fila. Vacío = el aprobado de la combinación género · mundo (o el Resto aprobado).`}
+                </Ayuda>
               </th>
               <th className={TH_CIFRA}>{y + 1} propuesto</th>
               {conIa && <EncabezadosIa y={y} claseCelda={`bg-neutro-suave ${LINEA_BAJO_ENCABEZADO}`} />}

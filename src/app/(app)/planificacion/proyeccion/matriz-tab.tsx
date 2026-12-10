@@ -1,5 +1,6 @@
 "use client";
 
+import { Ayuda, CLASE_ENCABEZADO_AYUDA } from "@/components/ui/ayuda";
 import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -328,8 +329,10 @@ export function TablaMatriz({
                     </th>
                   </tr>
                   <tr>
-                    <th className={thAnio} title="Unidades reales de enero al último mes cerrado, todas las tiendas (sin el CD)">
-                      Venta a la fecha
+                    <th className={thAnio}>
+                      <Ayuda titulo="Venta a la fecha" alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="Venta a la fecha">
+                        Unidades reales de enero al último mes cerrado, todas las tiendas (sin el CD)
+                      </Ayuda>
                     </th>
                     <th className={thCifra}>Mismas tiendas</th>
                     <th className={thCifra}>
@@ -349,22 +352,32 @@ export function TablaMatriz({
                     </th>
                     {conCierresS && <th className={thCifra}>Cierres</th>}
                     <th className={thCifra}>Total {y + 1}</th>
-                    <th className={thCifra} title={titulos.var}>
-                      Var.
+                    <th className={thCifra}>
+                      <Ayuda titulo="Var." alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="Var.">
+                        {titulos.var}
+                      </Ayuda>
                     </th>
-                    <th className={thCifra} title={titulos.crec}>
-                      Crec. sobre {y} corregido
+                    <th className={thCifra}>
+                      <Ayuda titulo={`Crec. sobre ${y} corregido`} alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador={`Crec. sobre ${y} corregido`}>
+                        {titulos.crec}
+                      </Ayuda>
                     </th>
-                    <th className={thCifra} title={titulos.real}>
-                      Crec. sobre {y} real
+                    <th className={thCifra}>
+                      <Ayuda titulo={`Crec. sobre ${y} real`} alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador={`Crec. sobre ${y} real`}>
+                        {titulos.real}
+                      </Ayuda>
                     </th>
                     {conMeta && (
                       <>
-                        <th className={thCifra} title="Meta aprobada de género · mundo: Σ de lo que el método propondría con el % aprobado">
-                          Meta {y + 1}
+                        <th className={thCifra}>
+                          <Ayuda titulo={`Meta ${y + 1}`} alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador={`Meta ${y + 1}`}>
+                            Meta aprobada de género · mundo: Σ de lo que el método propondría con el % aprobado
+                          </Ayuda>
                         </th>
-                        <th className={thCifra} title={TITULO_DESVIO_META}>
-                          Desvío frente a la meta
+                        <th className={thCifra}>
+                          <Ayuda titulo="Desvío frente a la meta" alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="Desvío frente a la meta">
+                            {TITULO_DESVIO_META}
+                          </Ayuda>
                         </th>
                       </>
                     )}

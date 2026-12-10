@@ -69,7 +69,7 @@ export function RecuadroHueco({
               </h2>
               {rolLimitado && !r.mia && r.responsable && <p className="text-xs text-tinta-suave">Responsable: {r.responsable}</p>}
             </div>
-            <SelloSenal senal={r.senal} />
+            <SelloSenal senal={r.senal} conAyuda />
           </div>
           <button
             type="button"

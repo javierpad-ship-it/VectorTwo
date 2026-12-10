@@ -78,7 +78,7 @@ export function DetalleFila({
               Comprar
             </EnlaceBoton>
           )}
-          <SelloSenal senal={detalle.resumen.senal} />
+          <SelloSenal senal={detalle.resumen.senal} conAyuda />
         </div>
       </div>
 
@@ -142,6 +142,7 @@ function BloqueSubflujo({ s, columnas }: { s: SubflujoApi; columnas: ReturnType<
     <details open className="rounded-lg border border-borde bg-superficie">
       <summary className="cursor-pointer px-4 py-2 text-sm font-medium">
         {s.marca} · rango {s.imi_min}–{s.imi_max} · {porcentaje(s.pct_directo)} directo · <span className="text-tinta-suave">{s.resumen.imi_k === null ? "sin IMI" : <>IMI <CifraImi valor={s.resumen.imi_k} min={s.imi_min} max={s.imi_max} /></>}</span>{" "}
+        {/* UX 7 (§3.4.1, regla C): dentro de un `<summary>` el sello conserva su `title`; un botón de `Ayuda` no va dentro del control que abre el `<details>`. */}
         <SelloSenal senal={s.resumen.senal} />
       </summary>
       <div className="space-y-2 px-4 pb-4">

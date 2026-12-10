@@ -9,7 +9,7 @@ import { AYUDA_SIN_DECIDIR, selloCambio } from "@/lib/proyeccion/viva-vista";
 import { conSellosDeViva, type FuenteCompras } from "@/lib/proyeccion/viva-reglas";
 import type { ParametrosFlujoApi } from "@/lib/flujo/tipos-api";
 import { unidades } from "./formato";
-import { EncabezadoPosibles } from "./posibles";
+import { AYUDA_POSIBLES } from "./posibles";
 import { CifraImi, SelloSenal } from "./senal";
 import { CLAVES_ORDEN, ETIQUETA_CORTA_AVISO_FILA, TEXTO_AVISO_FILA, type ClaveOrden, type FilaDeLista, type OrdenLista } from "./vista-flujo";
 
@@ -93,7 +93,8 @@ export function ListaFilas({
     {
       clave: "posibles",
       titulo: "Posibles",
-      encabezado: <EncabezadoPosibles />,
+      encabezado: <span className="text-tinta-suave">Posibles</span>,
+      ayuda: AYUDA_POSIBLES,
       unidad: "u",
       className: "text-right",
       render: (f) => <span className="num text-tinta-suave">{f.fila.resumen.posibles ? unidades(f.fila.resumen.posibles) : "—"}</span>,

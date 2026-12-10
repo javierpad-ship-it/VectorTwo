@@ -55,7 +55,8 @@ export function TablaDesglose({
         const ayuda = ayudaFilaDesglose(fila.id);
         if (ayuda) {
           return (
-            <span className="block" title={ayuda}>
+            // UX 7 (§3.4.3): sin `title`; la definición ya está escrita a la vista debajo del nombre.
+            <span className="block">
               <span className="flex flex-wrap items-center gap-1.5 text-tinta-suave">
                 <span>{fila.nombre}</span>
                 {fila.exactitud === "estimado" && <Badge tono="alerta">estimado</Badge>}

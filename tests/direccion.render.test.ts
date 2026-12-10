@@ -371,9 +371,15 @@ describe("para decidir: resumen, puente, alertas y frente a lo aprobado", () => 
     for (const t of ["78,501", "−2,961", "75,540", "+753", "+4,670", "+1,343", "82,306", "+1,408", "+1,000", "84,714", "+7.9 % vs cierre"]) expect(s).toContain(t);
     expect(s).toContain("+ Cifras fijadas (a mano o sugeridas por IA)");
     expect(s).toContain("+ Otras diferencias con la propuesta");
-    expect(s).toContain('title="Filas aceptadas en bloque, por IA o tal cual cuya propuesta cambió después al recalcular, y filas escaladas por tienda."');
-    expect(s).toContain('title="Lo que el planner o el admin fijaron por encima o por debajo de la propuesta, a mano o aceptando una cifra sugerida por la IA."');
-    expect(s).toContain("sr-only");
+    // UX 7 (§3.4.3): la ayuda de cada paso va en el recuadro de una `Ayuda` (el rótulo es el disparador), ya no en `title` + `sr-only`.
+    for (const t of [
+      "Filas aceptadas en bloque, por IA o tal cual cuya propuesta cambió después al recalcular, y filas escaladas por tienda.",
+      "Lo que el planner o el admin fijaron por encima o por debajo de la propuesta, a mano o aceptando una cifra sugerida por la IA.",
+    ]) {
+      expect(s).toContain(`<div class="mt-1">${t}</div>`);
+      expect(s).not.toContain(`title="${t}"`);
+    }
+    expect(s).toMatch(/<button [^>]*popoverTarget="[^"]*"[^>]*>\+ Cifras fijadas \(a mano o sugeridas por IA\)<\/button>/);
     expect(s).toContain("Por género × mundo");
     for (const t of ["HOMBRE · URBANO", "MUJER · URBANO", "Resto", "Total", "+ fijadas", "Mismas 2027", "52,708", "32,006"]) expect(s).toContain(t);
     expect(cuenta(s, ">Niño</span>")).toBe(2);

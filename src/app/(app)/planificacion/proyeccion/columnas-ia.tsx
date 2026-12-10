@@ -1,5 +1,6 @@
 "use client";
 
+import { Ayuda, CLASE_ENCABEZADO_AYUDA } from "@/components/ui/ayuda";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatearNumero } from "@/lib/formato";
@@ -183,17 +184,25 @@ export function EncabezadosIa({ y, claseCelda }: { y: number; claseCelda?: strin
   const TH = claseCelda ? `px-3 py-2 font-medium text-right ${claseCelda}` : "px-3 py-2 font-medium text-right";
   return (
     <>
-      <th className={TH} title={`Proyección de ${y + 1} que la IA hizo sin conocer la meta`}>
-        Natural IA
+      <th className={TH}>
+        <Ayuda titulo="Natural IA" alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="Natural IA">
+          {`Proyección de ${y + 1} que la IA hizo sin conocer la meta`}
+        </Ayuda>
       </th>
-      <th className={TH} title="Lo que la IA propone para que el género · mundo sume su meta (vigente: las demás filas libres absorben lo que se fije)">
-        IA con meta
+      <th className={TH}>
+        <Ayuda titulo="IA con meta" alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="IA con meta">
+          Lo que la IA propone para que el género · mundo sume su meta (vigente: las demás filas libres absorben lo que se fije)
+        </Ayuda>
       </th>
-      <th className={TH} title="Cuánto cambió la cifra con meta desde que la IA propuso (las filas libres absorben lo que se fija después)">
-        Absorbido
+      <th className={TH}>
+        <Ayuda titulo="Absorbido" alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="Absorbido">
+          Cuánto cambió la cifra con meta desde que la IA propuso (las filas libres absorben lo que se fija después)
+        </Ayuda>
       </th>
-      <th className={TH} title="IA con meta menos natural: cuánto fuerza la meta a esta fila. Forzada desde +10 %, muy forzada desde +25 %, cede desde −10 %">
-        Brecha
+      <th className={TH}>
+        <Ayuda titulo="Brecha" alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador="Brecha">
+          IA con meta menos natural: cuánto fuerza la meta a esta fila. Forzada desde +10 %, muy forzada desde +25 %, cede desde −10 %
+        </Ayuda>
       </th>
     </>
   );

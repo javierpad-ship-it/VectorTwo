@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { Ayuda } from "@/components/ui/ayuda";
 import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -73,6 +74,9 @@ function FechaLlegada({ l }: { l: LlegadaApi }) {
 }
 
 const claseEnlace = "font-medium text-marca-oscura underline-offset-2 hover:underline";
+
+/** Qué es lo que llega «fuera del horizonte»: el `title` del chip y el recuadro del «?» hermano (UX 7, regla C). */
+export const AYUDA_FUERA_HORIZONTE = "Ingresan después del final del horizonte: no entran en el cuadre";
 
 function Compra({ l }: { l: LlegadaApi }) {
   return (
@@ -250,11 +254,15 @@ export function TablaLlegadas({
       <div className="flex flex-wrap items-center gap-2">
         <Chips etiqueta="Totales por estado (filtran la tabla)" items={items} activo={filtro} onCambiar={setFiltro} />
         {fuera && (
-          <span title="Ingresan después del final del horizonte: no entran en el cuadre">
-            <ChipFiltro grande={false} activo={filtro === "fuera_horizonte"} onCambiar={(v) => setFiltro(v ? "fuera_horizonte" : "todas")} className="border-dashed">
-              {fuera.etiqueta} <span className="ml-1 num">· {unidades(fuera.unidades)} u</span>
-            </ChipFiltro>
-          </span>
+          <>
+            <span title={AYUDA_FUERA_HORIZONTE}>
+              <ChipFiltro grande={false} activo={filtro === "fuera_horizonte"} onCambiar={(v) => setFiltro(v ? "fuera_horizonte" : "todas")} className="border-dashed">
+                {fuera.etiqueta} <span className="ml-1 num">· {unidades(fuera.unidades)} u</span>
+              </ChipFiltro>
+            </span>
+            {/* UX 7 (§3.4.1, regla C): el chip filtra, así que conserva su `title`; la definición para el toque va en un «?» HERMANO, nunca dentro. */}
+            <Ayuda titulo={fuera.etiqueta}>{AYUDA_FUERA_HORIZONTE}</Ayuda>
+          </>
         )}
       </div>
 

@@ -1,3 +1,4 @@
+import { Ayuda } from "@/components/ui/ayuda";
 import { ETIQUETA_SENAL, type Senal } from "@/lib/flujo/tipos-api";
 import { AYUDA_SENAL, imi as textoImi, TONO_SENAL, tonoImi, type TonoSenal } from "./formato";
 
@@ -13,13 +14,24 @@ const CLASES_SELLO: Record<TonoSenal, string> = {
   neutro: "border-borde text-tinta-suave",
 };
 
-/** Sello de estado de una fila: Falta / Al día / Exceso / Quiebre / Sin curva / Sin demanda. */
-export function SelloSenal({ senal, className = "" }: { senal: Senal; className?: string }) {
+/**
+ * Sello de estado de una fila: Falta / Al día / Exceso / Quiebre / Sin curva / Sin demanda.
+ *
+ * UX 7 (§3.4.3, decisión 466): con `conAyuda`, el sello es el disparador de una `Ayuda` del kit (`forma="linea"`) con la misma definición, que se
+ * abre con clic o toque; es para el detalle de una fila y el recuadro del hueco. Sin `conAyuda` conserva su `title`: en las listas (se repite por
+ * fila) y dentro de un `<summary>` (que ya es el control que abre su `<details>`: ahí no va un botón).
+ */
+export function SelloSenal({ senal, className = "", conAyuda = false }: { senal: Senal; className?: string; conAyuda?: boolean }) {
+  const clase = `inline-block shrink-0 -rotate-2 rounded-sm border-2 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${CLASES_SELLO[TONO_SENAL[senal]]}`;
+  if (conAyuda) {
+    return (
+      <Ayuda forma="linea" titulo={ETIQUETA_SENAL[senal]} className={`shrink-0 ${className}`.trim()} disparador={<span className={clase}>{ETIQUETA_SENAL[senal]}</span>}>
+        {AYUDA_SENAL[senal]}
+      </Ayuda>
+    );
+  }
   return (
-    <span
-      title={AYUDA_SENAL[senal]}
-      className={`inline-block shrink-0 -rotate-2 rounded-sm border-2 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${CLASES_SELLO[TONO_SENAL[senal]]} ${className}`}
-    >
+    <span title={AYUDA_SENAL[senal]} className={`${clase} ${className}`}>
       {ETIQUETA_SENAL[senal]}
     </span>
   );
