@@ -12,6 +12,7 @@ import { claveCelda, indexarCeldas, textoResponsable } from "@/lib/responsables/
 import type { EditarNodoCuerpo, GeneroArbol, MundoArbol, NivelBloqueCuerpo, NivelBloqueRespuesta, NivelPlanificacion, NodoFila } from "@/lib/arbol/tipos-api";
 import type { AgrupacionEstacionalidadFila } from "@/lib/estacionalidad/tipos-api";
 import { Button } from "@/components/ui/button";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
@@ -176,12 +177,9 @@ export function ArbolPanel({ rol }: { rol: Rol }) {
         </div>
         <div className="flex flex-wrap gap-2">
           {puedeEditar && (
-            <Link
-              href="/maestros/arbol/catalogos"
-              className="inline-flex h-10 items-center rounded-md border border-borde bg-superficie px-4 text-sm font-medium text-tinta hover:bg-neutro-suave"
-            >
+            <EnlaceBoton href="/maestros/arbol/catalogos" variante="secundario">
               Catálogos
-            </Link>
+            </EnlaceBoton>
           )}
           {puedeEditar && pestana === "arbol" && <Button onClick={() => cambiarPestana("importar")}>Importar archivo</Button>}
         </div>

@@ -7,7 +7,8 @@ import { porcentaje, unidades, unidadesConSigno } from "@/components/direccion/f
 import { Alert } from "@/components/ui/alert";
 import { Ayuda } from "@/components/ui/ayuda";
 import { Badge } from "@/components/ui/badge";
-import { Button, clasesBoton } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { Card } from "@/components/ui/card";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Field, Select } from "@/components/ui/form";
@@ -114,9 +115,9 @@ export function CompararPanel() {
             porque alguien la cambió o porque se recalculó entre las dos.
           </p>
         </div>
-        <Link href="/planificacion/proyeccion/fotos" className={clasesBoton({ variante: "secundario" })}>
+        <EnlaceBoton href="/planificacion/proyeccion/fotos" variante="secundario">
           Volver a Fotos
-        </Link>
+        </EnlaceBoton>
       </div>
 
       {(fotos.error || (viva.error && viva.codigo !== "sin_viva")) && (

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useArbol } from "@/lib/arbol/use-arbol";
 import { esAdmin, limitaComprarASusGm, puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
@@ -17,7 +16,9 @@ import { useHuecos } from "@/lib/flujo/use-flujo";
 import { plural } from "@/lib/formato";
 import { useMisCombinaciones } from "@/lib/responsables/use-mis-combinaciones";
 import { Alert } from "@/components/ui/alert";
-import { Button, clasesBoton } from "@/components/ui/button";
+import { BotonVolver } from "@/components/ui/boton-volver";
+import { Button } from "@/components/ui/button";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { useConfirmar } from "@/components/ui/use-confirmar";
 import { BarraViajeActiva } from "@/components/compras/agrupadores/barra-viaje-activo";
 import { DialogoAsignar } from "@/components/compras/agrupadores/dialogo-asignar";
@@ -357,9 +358,9 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   if (parametros.importar && puedeImportarCompras) {
     return (
       <div className="space-y-5">
-        <Link href={href({ importar: false, hueco: null })} onClick={soltarVolver} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
-          ← Volver a Compras
-        </Link>
+        <BotonVolver href={href({ importar: false, hueco: null })} onClick={soltarVolver}>
+          Volver a Compras
+        </BotonVolver>
         <div className="max-w-3xl">
           <h1 className="text-2xl font-semibold">Importar compras</h1>
           <p className="mt-1 text-sm text-tinta-suave">
@@ -381,13 +382,13 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
     return (
       <div className="space-y-5">
         <div className="flex flex-wrap gap-2">
-          <Link href={href({ compra: null, hueco: null, mio: mioAlCerrar })} onClick={soltarVolver} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
-            ← Volver a la lista
-          </Link>
+          <BotonVolver href={href({ compra: null, hueco: null, mio: mioAlCerrar })} onClick={soltarVolver}>
+            Volver a la lista
+          </BotonVolver>
           {huecoVolver && (
-            <Link href={huecoVolver} className="inline-flex h-8 items-center rounded-md border border-marca/40 bg-marca-suave px-3 text-sm font-medium text-marca-oscura hover:bg-marca-suave/70">
-              ← Volver al hueco
-            </Link>
+            <BotonVolver href={huecoVolver} variante="suave">
+              Volver al hueco
+            </BotonVolver>
           )}
         </div>
         {mensajeVisible && <AlertaMensaje mensaje={mensajeVisible} onCerrar={() => setMensaje(null)} onAccion={(id) => setDialogo({ tipo: "correoSa", modo: id === "respaldo_sa" ? "respaldo" : "normal" })} />}
@@ -763,9 +764,9 @@ function AlertaMensaje({ mensaje, onCerrar, onAccion }: { mensaje: Mensaje; onCe
       )}
       {mensaje.volver && (
         <span className="mt-2 flex flex-wrap gap-2">
-          <Link href={mensaje.volver} className={clasesBoton({ tamano: "sm" })}>
+          <EnlaceBoton href={mensaje.volver} tamano="sm">
             Volver al hueco
-          </Link>
+          </EnlaceBoton>
         </span>
       )}
       {mensaje.avisos && mensaje.avisos.length > 0 && (

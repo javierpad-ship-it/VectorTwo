@@ -364,7 +364,7 @@ describe("render", () => {
 
   it("Nueva compra: cabecera con «Llegada esperada», líneas vacías con «+ Agregar línea», total y «Guardar compra»", () => {
     const h = html(createElement(NuevaCompra, { catalogo: cat, proveedores: [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", moneda: "USD" }], viajes: [{ id: "v-1", codigo: "261101", nombre: "Feria Sur", estado: "abierto", fecha_inicio: "2026-11-01" }], viajeInicial: "v-1", hoy: "2026-12-04", onCreada: noop, onSalir: noop }));
-    for (const t of ["Nueva compra", "← Volver a Compras", "Proveedor*", "Fecha de compra*", "Moneda*", "OC", "Referencia", "Viaje", "Sin viaje", "261101 · Feria Sur", "Todavía no hay líneas", "+ Agregar línea", "Total:", "0 u", "Guardar compra", "Llegada esperada (todas las líneas)", 'value="2026-12-04"'])
+    for (const t of ["Nueva compra", '<span aria-hidden="true">←</span>Volver a Compras', "Proveedor*", "Fecha de compra*", "Moneda*", "OC", "Referencia", "Viaje", "Sin viaje", "261101 · Feria Sur", "Todavía no hay líneas", "+ Agregar línea", "Total:", "0 u", "Guardar compra", "Llegada esperada (todas las líneas)", 'value="2026-12-04"'])
       expect(h, t).toContain(t);
   });
 

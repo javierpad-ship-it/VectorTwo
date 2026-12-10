@@ -1,9 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { BotonVolver } from "@/components/ui/boton-volver";
 import { Button } from "@/components/ui/button";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { useConfirmar } from "@/components/ui/use-confirmar";
 import { fechaHora } from "@/components/compras/formato";
@@ -74,9 +75,7 @@ export function DetalleProveedor({
 
   return (
     <div className="space-y-5">
-      <Button variante="secundario" tamano="sm" onClick={onVolver}>
-        ← Volver a la lista
-      </Button>
+      <BotonVolver onClick={onVolver}>Volver a la lista</BotonVolver>
       {lectura.error && <Alert onCerrar={() => lectura.setError(null)}>{lectura.error}</Alert>}
       {accion.error && <Alert onCerrar={accion.limpiar}>{accion.error.mensaje}</Alert>}
       {lectura.cargando && !p && <p className="py-8 text-center text-sm text-tinta-suave">Cargando el proveedor…</p>}
@@ -201,9 +200,9 @@ function FichaProveedor({ p }: { p: ProveedorDetalleApi }) {
         <h3 className="text-sm font-semibold">Compras</h3>
         <p className="text-sm">{textoResumen(p.resumen)}</p>
         {p.resumen.ultima_compra && <p className="text-xs text-tinta-suave">Última compra: {p.resumen.ultima_compra}</p>}
-        <Link href={hrefComprasDeProveedor(p.id)} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
+        <EnlaceBoton href={hrefComprasDeProveedor(p.id)} variante="secundario" tamano="sm">
           Ver sus compras
-        </Link>
+        </EnlaceBoton>
       </section>
 
       <p className="text-xs text-tinta-suave">

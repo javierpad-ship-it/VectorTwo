@@ -264,7 +264,7 @@ describe("teléfono de 390 px (§4.3, §4.4.3)", () => {
     const s = html(createElement(MesaPanel));
     expect(s).toMatch(/class="hidden lg:block" data-columna="lista"/);
     expect(s).toMatch(/class="min-w-0" data-columna="lamina"/);
-    expect(s).toMatch(/<button[^>]*lg:hidden[^>]*>← Volver<\/button>/);
+    expect(s).toMatch(/<button[^>]*lg:hidden[^>]*><span aria-hidden="true">←<\/span>Volver<\/button>/);
     expect(s).toContain("Siguiente pendiente");
   });
   it("tabla por tienda: columna Tienda fija, celdas de 44 px con teclado numérico, dentro del scroll horizontal de DataTable", () => {

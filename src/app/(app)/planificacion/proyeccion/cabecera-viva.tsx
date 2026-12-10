@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import type { ProyeccionApi } from "@/lib/proyeccion/tipos-api";
 import type { ProyeccionVivaApi } from "@/lib/proyeccion/tipos-viva";
 import { ChipsSalud } from "@/components/proyeccion/chips-salud";
@@ -98,12 +99,9 @@ export function CabeceraViva({
               Historial
             </Button>
           )}
-          <Link
-            href="/planificacion/proyeccion/fotos"
-            className="inline-flex h-10 items-center rounded-md border border-borde bg-superficie px-4 text-sm font-medium text-tinta hover:bg-neutro-suave focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11"
-          >
+          <EnlaceBoton href="/planificacion/proyeccion/fotos" variante="secundario">
             Fotos
-          </Link>
+          </EnlaceBoton>
         </div>
       </div>
       <ChipsSalud salud={viva.salud} calculando={calculando} onDestino={onDestinoChip} />

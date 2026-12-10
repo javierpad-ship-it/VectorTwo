@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Chips, type ChipItem } from "@/components/ui/chips";
 import { Alert } from "@/components/ui/alert";
-import { clasesBoton } from "@/components/ui/button";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import type { FilaFlujoDetalleApi, ParametrosFlujoApi, SubflujoApi } from "@/lib/flujo/tipos-api";
 import { urlLlegadas, useLlegadas } from "@/lib/flujo/use-flujo";
 import { mesCorto, mesLargo, porcentaje, unidades, unidadesU } from "./formato";
@@ -74,9 +74,9 @@ export function DetalleFila({
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {hrefComprar && (
-            <Link href={hrefComprar} className={clasesBoton({ variante: tonoComprar, tamano: "sm" })} aria-label={`Comprar para ${ruta}, ${detalle.agrupacion_marca}`}>
+            <EnlaceBoton href={hrefComprar} variante={tonoComprar} tamano="sm" aria-label={`Comprar para ${ruta}, ${detalle.agrupacion_marca}`}>
               Comprar
-            </Link>
+            </EnlaceBoton>
           )}
           <SelloSenal senal={detalle.resumen.senal} />
         </div>

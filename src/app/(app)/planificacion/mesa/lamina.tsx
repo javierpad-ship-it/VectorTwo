@@ -2,6 +2,7 @@
 
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { BotonVolver } from "@/components/ui/boton-volver";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/data-table";
@@ -129,9 +130,9 @@ export function Lamina({
   return (
     <article className="min-w-0 space-y-4" aria-label={`Lámina ${d.titulo}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <Button variante="secundario" className="h-11! lg:hidden" onClick={onVolver}>
-          ← Volver
-        </Button>
+        <BotonVolver tamano="md" className="h-11! lg:hidden" onClick={onVolver}>
+          Volver
+        </BotonVolver>
         <div className="ml-auto flex gap-2">
           <Button variante="secundario" className="h-11!" onClick={() => anterior && onIr(anterior)} disabled={!anterior}>
             Anterior

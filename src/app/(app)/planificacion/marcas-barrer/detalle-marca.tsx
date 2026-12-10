@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "@/lib/api-client";
 import type { AprobarRepartoCuerpo, ModalidadEfectiva, RepartoApi } from "@/lib/marcas-barrer/tipos-api";
 import { Alert } from "@/components/ui/alert";
+import { BotonVolver } from "@/components/ui/boton-volver";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useConfirmar } from "@/components/ui/use-confirmar";
@@ -118,9 +119,9 @@ export function DetalleMarca({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button variante="fantasma" onClick={() => void conAvisoDeAjustes(() => onVolver())}>
-          ← Marcas al barrer
-        </Button>
+        <BotonVolver variante="fantasma" tamano="md" onClick={() => void conAvisoDeAjustes(() => onVolver())}>
+          Marcas al barrer
+        </BotonVolver>
         <div className="flex items-center gap-2">
           {releyendo && analisis && (
             <span className="text-sm text-tinta-suave" role="status">

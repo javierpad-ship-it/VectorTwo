@@ -1,18 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
 import { api } from "@/lib/api-client";
 import { mensajeError, formatearNumero } from "@/lib/formato";
 import type { ProyeccionApi } from "@/lib/proyeccion/tipos-api";
 import type { FotoApi, ListaFotosApi, ProyeccionVivaApi, TipoFotoApi } from "@/lib/proyeccion/tipos-viva";
 import { conSigno, deltaFrenteALaViva, etiquetaTipoFoto, mesCorto, NOTA_CERRADA_ANTERIOR, quienTomoFoto, totalesPorAnio } from "@/lib/proyeccion/viva-vista";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, clasesBoton } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Chips, type ChipItem } from "@/components/ui/chips";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
+import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { useLectura } from "../use-proyeccion";
 import { formatearMomento } from "../vista";
 import { urlCompararConViva, urlCompararDosFotos } from "./comparar/comparar-vista";
@@ -26,8 +27,6 @@ const FILTROS: ChipItem<Filtro>[] = [
   { id: "aprobacion", label: "Aprobación de dirección" },
   { id: "cierre_anio", label: "Cierre de año" },
 ];
-
-const CLASE_ENLACE = "inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11";
 
 const urlFotos = (f: Filtro, cursor?: string) => {
   const q = new URLSearchParams();
@@ -139,13 +138,13 @@ export function FotosPanel() {
         const comparar = urlCompararConViva(f, viva.datos);
         return (
           <div className="flex flex-wrap gap-2">
-            <Link href={`/planificacion/proyeccion?foto=${encodeURIComponent(f.id)}`} className={CLASE_ENLACE} aria-label={`Abrir ${f.nombre} en solo lectura`}>
+            <EnlaceFila href={`/planificacion/proyeccion?foto=${encodeURIComponent(f.id)}`} className={clasesBoton({ variante: "secundario", tamano: "sm" })} aria-label={`Abrir ${f.nombre} en solo lectura`}>
               Abrir
-            </Link>
+            </EnlaceFila>
             {comparar && (
-              <Link href={comparar} className={`${CLASE_ENLACE} whitespace-nowrap`}>
+              <EnlaceFila href={comparar} className={clasesBoton({ variante: "secundario", tamano: "sm", className: "whitespace-nowrap" })}>
                 Comparar con la viva<span className="sr-only">: {f.nombre}</span>
-              </Link>
+              </EnlaceFila>
             )}
           </div>
         );
@@ -166,13 +165,13 @@ export function FotosPanel() {
         const comparar = urlCompararConViva(p, viva.datos);
         return (
           <div className="flex flex-wrap gap-2">
-            <Link href={`/planificacion/proyeccion?proyeccion=${encodeURIComponent(p.id)}`} className={CLASE_ENLACE} aria-label={`Abrir ${p.nombre} en solo lectura`}>
+            <EnlaceFila href={`/planificacion/proyeccion?proyeccion=${encodeURIComponent(p.id)}`} className={clasesBoton({ variante: "secundario", tamano: "sm" })} aria-label={`Abrir ${p.nombre} en solo lectura`}>
               Abrir
-            </Link>
+            </EnlaceFila>
             {comparar && (
-              <Link href={comparar} className={`${CLASE_ENLACE} whitespace-nowrap`}>
+              <EnlaceFila href={comparar} className={clasesBoton({ variante: "secundario", tamano: "sm", className: "whitespace-nowrap" })}>
                 Comparar con la viva<span className="sr-only">: {p.nombre}</span>
-              </Link>
+              </EnlaceFila>
             )}
           </div>
         );
@@ -192,9 +191,9 @@ export function FotosPanel() {
             cambian nunca y Compras no las lee: sirven para conservar un momento y comparar.
           </p>
         </div>
-        <Link href="/planificacion/proyeccion" className={CLASE_ENLACE.replace("h-8", "h-10")}>
+        <EnlaceBoton href="/planificacion/proyeccion" variante="secundario">
           Volver a Proyección
-        </Link>
+        </EnlaceBoton>
       </div>
 
       {viva.error && !sinViva && (
@@ -263,9 +262,9 @@ export function BarraDosFotos({ marcadas, url, onLimpiar }: { marcadas: readonly
         </Button>
       )}
       {url ? (
-        <Link href={url} className={CLASE_ENLACE}>
+        <EnlaceBoton href={url} variante="secundario" tamano="sm">
           Comparar dos fotos
-        </Link>
+        </EnlaceBoton>
       ) : (
         <Button variante="secundario" tamano="sm" disabled>
           Comparar dos fotos

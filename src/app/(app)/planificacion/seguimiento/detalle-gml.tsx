@@ -1,10 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { DataTable } from "@/components/ui/data-table";
 import { mesAnio, porcentaje, unidades, unidadesConSigno } from "@/components/direccion/formato";
 import type { DetalleGmlApi, NodoSeguimientoApi, PorAgrupacionApi, PorMesApi, PorTiendaApi, SeguimientoApi } from "@/lib/seguimiento/tipos-api";
@@ -98,9 +98,9 @@ export function DetalleGml({
                 </Button>
               )}
               {detalle.enlace_ajustar && (
-                <Link href={detalle.enlace_ajustar} className="inline-flex h-11 items-center rounded-md border border-borde bg-superficie px-4 text-sm font-medium text-tinta hover:bg-neutro-suave">
+                <EnlaceBoton href={detalle.enlace_ajustar} variante="secundario" className="h-11!">
                   Ajustar en Proyección
-                </Link>
+                </EnlaceBoton>
               )}
             </div>
             {!detalle.enlace_ajustar && detalle.enlace_ajustar_motivo && <p className="text-sm text-tinta-suave">{detalle.enlace_ajustar_motivo}</p>}

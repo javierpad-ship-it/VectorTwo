@@ -7,6 +7,7 @@ import type { AprobarCrecimientoValidado } from "@/lib/crecimientos/esquemas";
 import { CLAVE_RESTO, type DetalleGeneroMundoApi, type RespuestaAprobarCrecimientoApi } from "@/lib/crecimientos/tipos-api";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { BotonVolver } from "@/components/ui/boton-volver";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useRecurso } from "../use-recurso";
@@ -92,9 +93,9 @@ export function DetalleGMVista({
   return (
     <div className="space-y-6">
       <div className="space-y-2">
-        <Button variante="fantasma" tamano="sm" onClick={onVolver}>
-          ← Género × mundo
-        </Button>
+        <BotonVolver variante="fantasma" onClick={onVolver}>
+          Género × mundo
+        </BotonVolver>
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-xl font-semibold text-tinta">{titulo}</h2>
           {!detalle.mundo_activo && <Badge tono="neutro">mundo desactivado</Badge>}
@@ -266,9 +267,9 @@ export function DetalleGM({
   if (!detalle) {
     return (
       <div className="space-y-4">
-        <Button variante="fantasma" tamano="sm" onClick={onVolver}>
-          ← Género × mundo
-        </Button>
+        <BotonVolver variante="fantasma" onClick={onVolver}>
+          Género × mundo
+        </BotonVolver>
         {recurso.error && <Alert onCerrar={() => recurso.setError(null)}>No se pudo cargar el detalle: {recurso.error}</Alert>}
         <Card titulo={clave === CLAVE_RESTO ? "Resto" : "Género × mundo"} descripcion={recurso.cargando ? "Cargando…" : undefined}>
           <p className="text-sm text-tinta-suave">{recurso.cargando ? "Calculando la curva y las referencias. La primera carga puede tardar unos segundos." : "No hay datos para mostrar."}</p>

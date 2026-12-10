@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
+import { BotonVolver } from "@/components/ui/boton-volver";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DialogoConfirmar } from "@/components/ui/dialogo-confirmar";
@@ -183,9 +184,9 @@ export function NuevaCompra({
 
   return (
     <div className="space-y-5">
-      <Button variante="secundario" tamano="sm" onClick={() => (hayCambios ? setSaliendo(true) : void volver())} disabled={accion.ocupado}>
-        {hueco ? "← Volver al hueco" : "← Volver a Compras"}
-      </Button>
+      <BotonVolver onClick={() => (hayCambios ? setSaliendo(true) : void volver())} disabled={accion.ocupado}>
+        {hueco ? "Volver al hueco" : "Volver a Compras"}
+      </BotonVolver>
       <div className="max-w-3xl">
         <h1 className="text-2xl font-semibold">Nueva compra</h1>
         <p className="mt-1 text-sm text-tinta-suave">

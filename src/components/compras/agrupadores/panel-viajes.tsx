@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
+import { BotonVolver } from "@/components/ui/boton-volver";
 import { Button } from "@/components/ui/button";
 import { Chips, type ChipItem } from "@/components/ui/chips";
 import { Field, Input } from "@/components/ui/form";
@@ -74,9 +74,7 @@ export function PanelViajes({ ctx }: { ctx: ContextoAgrupadores }) {
   if (parametros.viaje) {
     return (
       <div className="space-y-5">
-        <Link href={ctx.href({ viaje: null })} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
-          ← Volver a los viajes
-        </Link>
+        <BotonVolver href={ctx.href({ viaje: null })}>Volver a los viajes</BotonVolver>
         {detalle.error && <Alert onCerrar={() => detalle.setError(null)}>{detalle.error}</Alert>}
         {detalle.cargando && !detalle.datos && <p className="py-8 text-center text-sm text-tinta-suave">Cargando el viaje…</p>}
         {detalle.datos && (

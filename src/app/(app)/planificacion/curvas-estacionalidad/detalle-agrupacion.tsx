@@ -8,6 +8,7 @@ import type { AprobarCurvaRespuesta, ModeloAprobable, ModeloCurva, TemporadaAgru
 import type { MapaColores } from "@/lib/estacionalidad/colores";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { BotonVolver } from "@/components/ui/boton-volver";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select } from "@/components/ui/form";
@@ -347,9 +348,7 @@ export function DetalleAgrupacion({
   });
 
   const volver = (
-    <Button variante="secundario" tamano="sm" onClick={onVolver}>
-      ← Agrupaciones
-    </Button>
+    <BotonVolver onClick={onVolver}>Agrupaciones</BotonVolver>
   );
 
   // ─── Primera lectura o apertura fallida ───

@@ -110,13 +110,15 @@ describe("08i · recorrido «hueco → compra»", () => {
   it("R-11: «Comprar» y «Volver al hueco» cambian de página con Link o router.push, nunca con `irA` del panel; el contexto se limpia explícitamente", () => {
     for (const f of ["src/components/compras/tarjeta-hueco.tsx", "src/components/compras/detalle-fila.tsx"]) {
       const c = sinComentarios(fuente(f));
-      expect(c, f).toMatch(/<(?:Link|EnlaceFila)\s+href=\{hrefComprar\}/);
+      // UX 7 (§3.2.4): `EnlaceBoton` y `EnlaceFila` son `Link` del kit.
+      expect(c, f).toMatch(/<(?:Link|EnlaceFila|EnlaceBoton)\s+href=\{hrefComprar\}/);
       expect(c, f).not.toContain("irA(");
     }
     const registro = sinComentarios(fuente("src/app/(app)/compras/registro/registro-panel.tsx"));
     expect(registro).toContain("router.push(huecoVolver)");
-    expect(registro).toContain("<Link href={huecoVolver}");
-    expect(registro).toContain("<Link href={mensaje.volver}");
+    // UX 7 (§3.2.4): los dos son `Link` del kit (`BotonVolver` con `href` pinta un `EnlaceBoton`).
+    expect(registro).toContain("<BotonVolver href={huecoVolver}");
+    expect(registro).toContain("<EnlaceBoton href={mensaje.volver}");
     expect(registro).not.toMatch(/irA\([^)]*huecoVolver/);
     // El aviso con «Volver al hueco» solo se pinta con el contexto vigente (los dos sitios usan `mensajeVisible`) y salir del recorrido lo suelta.
     expect(registro).toContain("const mensajeVisible = mensajeEnRecorrido(mensaje, huecoVolver);");

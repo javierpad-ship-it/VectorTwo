@@ -583,9 +583,10 @@ describe("08i · «Comprar» desde el hueco", () => {
 
     it("«← Volver al hueco», la referencia calculándose (la captura ya se usa), la línea propuesta sin agregar y «Guardar compra» habilitado", () => {
       const h = html(createElement(NuevaCompra, { ...base, hueco: { contexto: contextoDenim(), mesesTarjeta: 6, rolLimitado: false } })).replace(/<!-- -->/g, "");
-      for (const t of ["← Volver al hueco", TEXTO_CALCULANDO, "Línea propuesta desde el hueco", "Específica · HOMBRE · URBANO · DENIM · marca de VALOR por elegir · llega ene-27 · faltan las unidades", "Completar la línea", "o agrega otra línea", "Líneas (0)", TEXTO_CUANDO_CUENTA])
+      for (const t of ['<span aria-hidden="true">←</span>Volver al hueco', TEXTO_CALCULANDO, "Línea propuesta desde el hueco", "Específica · HOMBRE · URBANO · DENIM · marca de VALOR por elegir · llega ene-27 · faltan las unidades", "Completar la línea", "o agrega otra línea", "Líneas (0)", TEXTO_CUANDO_CUENTA])
         expect(h, t).toContain(t);
-      expect(h).not.toContain("← Volver a Compras");
+      // UX 7 (§6.1.1): la flecha va en un `span aria-hidden`; se niega lo mismo, que no haya ningún «Volver a Compras» con contexto de hueco.
+      expect(h).not.toContain("Volver a Compras");
       expect(h).not.toContain("Todavía no hay líneas");
       expect(h).toMatch(/<button[^>]*>Guardar compra<\/button>/);
       expect(h).not.toMatch(/<button[^>]*disabled=""[^>]*>Guardar compra/);
@@ -600,7 +601,7 @@ describe("08i · «Comprar» desde el hueco", () => {
       expect(b1).toContain("marca por elegir");
       const invalido = html(createElement(NuevaCompra, { ...base, huecoInvalido: true }));
       expect(invalido).toContain(TEXTO_ENLACE_INVALIDO);
-      expect(invalido).toContain("← Volver a Compras");
+      expect(invalido).toContain('<span aria-hidden="true">←</span>Volver a Compras');
       expect(invalido).toContain("Todavía no hay líneas");
     });
 

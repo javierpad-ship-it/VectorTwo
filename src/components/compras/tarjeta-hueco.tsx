@@ -138,7 +138,7 @@ export function TarjetaHueco({
       <div className="mt-auto flex flex-wrap items-end justify-between gap-2 pt-3">
         <p className={`min-w-0 flex-1 text-xs font-medium ${CLASE_TEXTO_TONO[tonoFrase]}`}>{fraseTarjeta(t, meses)}</p>
         <span className="flex shrink-0 items-center gap-2">
-          <span aria-hidden className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta">
+          <span aria-hidden className={clasesBoton({ variante: "secundario", tamano: "sm" })}>
             Ver flujo
           </span>
           {hrefComprar && (

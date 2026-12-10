@@ -1,5 +1,5 @@
-import Link from "next/link";
-import { Button, clasesBoton } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { ACCION_URL_ABRIR_ANIO, etiquetaAbrirAnio, textoBarraAnioNuevo, textoBarraAnioNuevoDetalle } from "@/lib/proyeccion/cambio-de-anio-vista";
 import { RUTA_PROYECCION } from "@/lib/proyeccion/salud-destino";
 
@@ -40,9 +40,9 @@ export function BarraAnioNuevo({
           {etiqueta}
         </Button>
       ) : enlace ? (
-        <Link href={enlace} className={clasesBoton({ className: "tactil:h-11" })}>
+        <EnlaceBoton href={enlace} className="tactil:h-11">
           {etiqueta}
-        </Link>
+        </EnlaceBoton>
       ) : null}
     </section>
   );

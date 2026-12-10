@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button, clasesBoton } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/data-table";
 import type { LaminaResumenApi, OpcionesMesaApi } from "@/lib/mesa/tipos-api";
@@ -64,13 +64,9 @@ export function PestanaLaminas({
                 </>
               )}
               {verMigracion && (
-                <Link
-                  href="/administracion/mesa-importar"
-                  aria-describedby="ayuda-migracion-prototipo"
-                  className={clasesBoton({ variante: "secundario", className: "h-11! px-5!" })}
-                >
+                <EnlaceBoton href="/administracion/mesa-importar" aria-describedby="ayuda-migracion-prototipo" variante="secundario" className="h-11! px-5!">
                   Migración del prototipo (una vez)
-                </Link>
+                </EnlaceBoton>
               )}
               {bloqueo && opciones.puede_cambiar_parametros && <span className="text-sm text-tinta-suave">{bloqueo}</span>}
             </div>

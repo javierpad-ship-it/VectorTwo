@@ -433,7 +433,7 @@ describe("vista de trabajo, versiones y apoyo", () => {
         onCambio: () => {},
       })
     );
-    expect(h).toContain("← Agrupaciones");
+    expect(h).toContain('<span aria-hidden="true">←</span>Agrupaciones');
     expect(h).toContain("Leyendo la venta de HO INVIERNO…");
     expect(h).toContain("3 de 15");
     expect(h).toContain("← Anterior");

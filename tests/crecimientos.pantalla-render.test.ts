@@ -487,7 +487,7 @@ describe("versiones", () => {
 describe("detalle completo", () => {
   it("HOMBRE · URBANO: curva con las líneas nuevas, cómo se cierra, cómo crece, aprobar y versiones", () => {
     const h = html(vistaEl());
-    expect(h).toContain("← Género × mundo");
+    expect(h).toContain('<span aria-hidden="true">←</span>Género × mundo');
     expect(h).toContain("HOMBRE · URBANO");
     expect(h).toContain("Curva de venta");
     expect(h).toContain("Mismas tiendas de 2026: 9 tiendas (abiertas todo 2025 y ene–set 2026).");
@@ -568,7 +568,7 @@ describe("detalle completo", () => {
 describe("contenedores (sin efectos en el render del servidor)", () => {
   it("el detalle y la pestaña se montan cargando sin lanzar", () => {
     const h = html(createElement(DetalleGM, { clave: CLAVE_HOMBRE_URBANO, anioUrl: 2027, proyeccionUrl: null, proyeccionId: null, enTrabajo: null, referenciaCargando: false, onVolver: nada, onIrAResto: nada, onCambio: nada }));
-    expect(h).toContain("← Género × mundo");
+    expect(h).toContain('<span aria-hidden="true">←</span>Género × mundo');
     expect(h).toContain("Cargando");
     const t = html(createElement(GeneroMundoTab, { gm: null, anioUrl: null, proyeccionUrl: null, onIr: nada }));
     expect(t).toContain("Cargando");

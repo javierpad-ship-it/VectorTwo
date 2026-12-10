@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { ChipFiltro } from "@/components/ui/chip-filtro";
 import { Chips, type ChipItem } from "@/components/ui/chips";
 import { EmptyState } from "@/components/ui/empty-state";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { Field, Input, Select } from "@/components/ui/form";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { DIAGNOSTICOS, type AccionRevision, type Diagnostico, type NodoSeguimientoApi, type RevisarRespuestaApi, type SeguimientoApi } from "@/lib/seguimiento/tipos-api";
@@ -53,17 +53,15 @@ import {
 
 type Mensaje = { tono: "exito" | "info"; texto: string };
 
-const BOTON_ENLACE = "inline-flex h-11 items-center rounded-md bg-marca px-4 text-sm font-medium text-white hover:bg-marca-oscura";
-
 /** El estado de error de la lectura, con la acción que corresponde a su código (§3.5). El mensaje del servidor se muestra siempre. */
 function ErrorSeguimiento({ mensaje, codigo, onReintentar, onPorDefecto, onRed }: { mensaje: string; codigo: string | null; onReintentar: () => void; onPorDefecto: () => void; onRed: () => void }) {
   const accion = accionDeError(codigo);
   if (accion === "ir_a_proyeccion") {
     return (
       <EmptyState titulo="No hay un plan cerrado que seguir" detalle={mensaje}>
-        <Link href={RUTA_PROYECCION} className={BOTON_ENLACE}>
+        <EnlaceBoton href={RUTA_PROYECCION} className="h-11!">
           Ir a Proyección
-        </Link>
+        </EnlaceBoton>
       </EmptyState>
     );
   }

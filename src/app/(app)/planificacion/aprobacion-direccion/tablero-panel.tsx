@@ -7,6 +7,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import type { AprobacionApi, TableroApi } from "@/lib/direccion/tipos-api";
 import { mensajeError } from "@/lib/formato";
 import { ETIQUETA_RESULTADO } from "@/components/direccion/formato";
@@ -51,18 +52,18 @@ export function ErrorTablero({ mensaje, codigo, hayFiltros, onReintentar, onPorD
   if (codigo === "sin_proyeccion") {
     return (
       <EmptyState titulo="No hay proyección calculada" detalle={mensaje}>
-        <Link href={RUTA_PROYECCION} className="inline-flex h-11 items-center rounded-md bg-marca px-4 text-sm font-medium text-white hover:bg-marca-oscura">
+        <EnlaceBoton href={RUTA_PROYECCION} className="h-11!">
           Ir a Proyección
-        </Link>
+        </EnlaceBoton>
       </EmptyState>
     );
   }
   if (codigo === "sin_calcular") {
     return (
       <EmptyState titulo="Calcula la proyección para verla en el tablero" detalle={mensaje}>
-        <Link href={RUTA_PROYECCION} className="inline-flex h-11 items-center rounded-md bg-marca px-4 text-sm font-medium text-white hover:bg-marca-oscura">
+        <EnlaceBoton href={RUTA_PROYECCION} className="h-11!">
           Ir a Proyección
-        </Link>
+        </EnlaceBoton>
       </EmptyState>
     );
   }

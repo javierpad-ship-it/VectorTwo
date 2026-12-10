@@ -2,6 +2,7 @@
 
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { BotonVolver } from "@/components/ui/boton-volver";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DataTable, type Columna } from "@/components/ui/data-table";
@@ -230,9 +231,7 @@ export function GmIaDetalleVista({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Button variante="secundario" tamano="sm" onClick={onVolver}>
-            ← Todos los GM
-          </Button>
+          <BotonVolver onClick={onVolver}>Todos los GM</BotonVolver>
           <h2 className="text-lg font-semibold">{nombreGm(d)}</h2>
           {d.es_resto && <Badge tono="neutro">Resto</Badge>}
           <Badge tono={estado.tono}>{textoEstadoGm(d)}</Badge>
@@ -350,9 +349,7 @@ export function GmIaDetalle({
         />
       )}
       {lectura.error && (
-        <Button variante="secundario" tamano="sm" onClick={onVolver}>
-          ← Todos los GM
-        </Button>
+        <BotonVolver onClick={onVolver}>Todos los GM</BotonVolver>
       )}
       {excel.error && <AlertaError error={excel.error} onCerrar={excel.limpiar} />}
       {lectura.cargando && !lectura.datos && <Cargando texto="Leyendo la propuesta del GM…" />}

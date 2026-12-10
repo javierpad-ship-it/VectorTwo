@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import Link from "next/link";
-import { Button, clasesBoton } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { vaciarCatalogos } from "@/lib/catalogos/instancia";
 
 /**
@@ -76,9 +76,9 @@ export function PantallaError({
       <div className="mt-5 flex flex-wrap justify-center gap-2">
         <Button onClick={crearReintento(retry)}>Reintentar</Button>
         {conInicio && (
-          <Link href="/" className={clasesBoton({ variante: "secundario" })}>
+          <EnlaceBoton href="/" variante="secundario">
             Ir al inicio
-          </Link>
+          </EnlaceBoton>
         )}
       </div>
     </div>

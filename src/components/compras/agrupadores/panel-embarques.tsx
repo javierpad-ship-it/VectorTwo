@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
+import { BotonVolver } from "@/components/ui/boton-volver";
 import { Button } from "@/components/ui/button";
 import { useAccion } from "@/lib/compras/agrupadores/use-agrupadores";
 import { useEmbarque, useEmbarques, type FiltrosEmbarques as FiltrosApi } from "@/lib/compras/agrupadores/use-agrupadores";
@@ -83,9 +83,7 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
   if (parametros.embarque) {
     return (
       <div className="space-y-5">
-        <Link href={ctx.href({ embarque: null })} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
-          ← Volver a los embarques
-        </Link>
+        <BotonVolver href={ctx.href({ embarque: null })}>Volver a los embarques</BotonVolver>
         {errorCarga && (
           <Alert onCerrar={limpiarErrores} onReintentar={reintentar}>
             {errorCarga}

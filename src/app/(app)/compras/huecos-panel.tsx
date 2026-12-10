@@ -7,6 +7,7 @@ import { veTodo, type Rol } from "@/lib/auth/roles";
 import { useHuecos } from "@/lib/flujo/use-flujo";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { Chips, type ChipItem } from "@/components/ui/chips";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Select } from "@/components/ui/form";
@@ -154,9 +155,9 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
           )}
         </div>
         <div className="flex max-w-sm flex-col items-end gap-2">
-          <Link href={hrefFlujoMensual} className="inline-flex h-10 items-center rounded-md border border-borde bg-superficie px-4 text-sm font-medium text-tinta hover:bg-neutro-suave">
+          <EnlaceBoton href={hrefFlujoMensual} variante="secundario">
             Flujo mensual
-          </Link>
+          </EnlaceBoton>
           {/* §3.2.1: «Falta» y «Exceso» medidos a otros meses no pasan al Flujo, que mide a los de Parámetros. */}
           <AvisosFiltros avisos={[avisoSenal]} />
         </div>

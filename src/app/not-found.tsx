@@ -1,7 +1,6 @@
 import Image from "next/image";
-import Link from "next/link";
 import type { Metadata } from "next";
-import { clasesBoton } from "@/components/ui/button";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 
 /**
  * UX 6 (§3.2.2): toda URL que no existe (el proxy ya mandó a `/login` a quien no tiene sesión). Dentro del layout raíz, sin menú. Server
@@ -16,9 +15,9 @@ export default function NoEncontrada() {
         <Image src="/marca/logo-horizontal.png" alt="Vector Two" width={1200} height={340} className="mx-auto h-9 w-auto" />
         <h1 className="mt-5 text-lg font-semibold text-tinta">No encontramos esta página</h1>
         <p className="mt-2 text-sm text-tinta-suave">Puede que el enlace esté mal escrito o que la pantalla ya no exista.</p>
-        <Link href="/" className={clasesBoton({ className: "mt-5" })}>
+        <EnlaceBoton href="/" className="mt-5">
           Volver al inicio
-        </Link>
+        </EnlaceBoton>
       </div>
     </main>
   );

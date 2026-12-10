@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
 import { api } from "@/lib/api-client";
 import { useColeccion } from "@/lib/use-coleccion";
 import { usePestanaUrl } from "@/lib/url/use-parametros-url";
@@ -12,6 +11,7 @@ import type { AgrupacionTallaFila, CatalogoFila, LineaFila } from "@/lib/arbol/t
 import { CatalogoPlano, type HijosCatalogo } from "@/components/catalogo/catalogo-plano";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { Field, Input, Select } from "@/components/ui/form";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
@@ -54,12 +54,9 @@ export function CatalogosPanel({ rol }: { rol: Rol }) {
             Géneros y mundos son la raíz del árbol y los mantiene el administrador. Las líneas las mantiene planificación.
           </p>
         </div>
-        <Link
-          href="/maestros/arbol"
-          className="inline-flex h-10 items-center rounded-md border border-borde bg-superficie px-4 text-sm font-medium text-tinta hover:bg-neutro-suave"
-        >
+        <EnlaceBoton href="/maestros/arbol" variante="secundario">
           Ver árbol
-        </Link>
+        </EnlaceBoton>
       </div>
 
       <Tabs<Pestana>

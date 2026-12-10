@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes } from "react";
 
-type Variante = "primario" | "secundario" | "peligro" | "fantasma";
-type Tamano = "xs" | "sm" | "md";
+export type Variante = "primario" | "secundario" | "peligro" | "fantasma" | "suave";
+export type Tamano = "xs" | "sm" | "md";
 
 /**
  * `tactil:min-h-11 tactil:min-w-11`: en el celular y en pantallas táctiles el botón mide al menos 44 px (objetivo de toque, informe UX · M11);
@@ -17,6 +17,9 @@ const variantes: Record<Variante, string> = {
   secundario: "border border-borde bg-superficie text-tinta hover:bg-neutro-suave",
   peligro: "border border-alerta/30 bg-alerta-suave text-alerta hover:bg-alerta/15",
   fantasma: "text-tinta-suave hover:bg-neutro-suave hover:text-tinta",
+  // UX 7 (§3.2.1, decisión 463): la acción de regreso destacada del recorrido hueco → compra («← Volver al hueco», 08i), con las clases que
+  // ya tenía hecha a mano en el Registro.
+  suave: "border border-marca/40 bg-marca-suave text-marca-oscura hover:bg-marca-suave/70",
 };
 
 const tamanos: Record<Tamano, string> = {

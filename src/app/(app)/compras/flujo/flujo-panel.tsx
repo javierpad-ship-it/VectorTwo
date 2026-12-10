@@ -16,9 +16,11 @@ import { useAgrupacionesMarca } from "@/lib/compras/use-compras";
 import { useTextoDiferido } from "@/lib/use-texto-diferido";
 import { mensajeError, plural } from "@/lib/formato";
 import { Alert } from "@/components/ui/alert";
+import { BotonVolver } from "@/components/ui/boton-volver";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { ChipFiltro } from "@/components/ui/chip-filtro";
 import { Input } from "@/components/ui/form";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
@@ -309,9 +311,9 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
           )}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href={hrefHuecos} className="inline-flex h-10 items-center rounded-md border border-borde bg-superficie px-4 text-sm font-medium text-tinta hover:bg-neutro-suave">
+          <EnlaceBoton href={hrefHuecos} variante="secundario">
             Huecos
-          </Link>
+          </EnlaceBoton>
           {datos && (
             <Button
               variante="secundario"
@@ -467,9 +469,7 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
 
         {parametros.pestana === "flujo" && parametros.fila !== null && (
           <div className="space-y-4">
-            <Link href={hrefLista} className="inline-flex h-8 items-center rounded-md border border-borde bg-superficie px-3 text-sm font-medium text-tinta hover:bg-neutro-suave">
-              ← Volver a la lista
-            </Link>
+            <BotonVolver href={hrefLista}>Volver a la lista</BotonVolver>
             {detalle.cargando && !detalle.datos && <p className="py-8 text-center text-sm text-tinta-suave">Cargando la fila…</p>}
             {detalle.datos && (
               <DetalleFila
