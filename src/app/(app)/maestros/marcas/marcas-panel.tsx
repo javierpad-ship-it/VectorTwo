@@ -17,6 +17,7 @@ import { ConjuntosTab } from "./conjuntos-tab";
 import { GmlTab, type FocoGml } from "./gml-tab";
 import { ImportarPanel } from "./importar-panel";
 import { PESTANA_MARCAS_POR_DEFECTO, PROPIOS_MARCAS, pestanasMarcasVisibles, type PestanaMarcas } from "./pestanas";
+import { IntroPantalla } from "@/components/ui/intro-pantalla";
 
 const HIJOS_MARCAS: HijosCatalogo<AgrupacionMarcaFila> = {
   clave: "marcas",
@@ -66,10 +67,9 @@ export function MarcasPanel({ rol }: { rol: Rol }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Marcas y agrupaciones</h1>
-          <p className="mt-1 text-sm text-tinta-suave">
-            Cada marca pertenece a una agrupación de marca y puede llevar tratamiento especial: por GML, al barrer o mixta (compras específicas en algunos GML y el resto al barrer). Varias marcas pueden formar un
-            conjunto que el flujo ve como una sola. Las agrupaciones las mantiene el administrador; las marcas, planificación.
-          </p>
+          <IntroPantalla pantalla="maestros.marcas" resumen="Cada marca pertenece a una agrupación de marca y puede llevar tratamiento especial: por GML, al barrer o mixta (compras específicas en algunos GML y el resto al barrer).">
+            Varias marcas pueden formar un conjunto que el flujo ve como una sola. Las agrupaciones las mantiene el administrador; las marcas, planificación.
+          </IntroPantalla>
         </div>
         {(pestana === "agrupaciones" || pestana === "marcas" || pestana === "gml") && (
           <Switch checked={mostrarInactivos} onChange={setMostrarInactivos} label={pestana === "gml" ? "Mostrar marcas inactivas" : "Mostrar inactivos"} />

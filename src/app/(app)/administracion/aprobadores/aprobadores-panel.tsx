@@ -13,6 +13,7 @@ import type { AprobadorApi, AprobadoresApi, AprobadorExternoApi } from "@/lib/co
 import { agregarExternoSa, guardarAprobadores, quitarExternoSa, useAccion, useAprobadores } from "@/lib/compras/use-compras";
 import { avisosSinAprobador, candidatosDePaso, ETIQUETA_PASO, idsDePaso, nombreDeAprobador, textoConfirmarQuitarAprobador, textoSaPorCorreo } from "@/components/compras/vista-etapas";
 import { errorExternoSa, externosElegibles, textoConfirmarQuitarExterno, textoEnvioAutomatico } from "@/components/compras/vista-correo-sa";
+import { IntroPantalla } from "@/components/ui/intro-pantalla";
 
 const DESCRIPCION_PASO: Record<"jpa" | "sa", string> = {
   jpa: "Aprueban las compras en Propuesta. Con su aprobación la compra pasa a «Aprobación JPA».",
@@ -76,10 +77,9 @@ export function AprobadoresPanel({ soloLectura }: { soloLectura: boolean }) {
     <div className="space-y-5">
       <div className="max-w-3xl">
         <h1 className="text-2xl font-semibold">Aprobadores de compras</h1>
-        <p className="mt-1 text-sm text-tinta-suave">
-          Antes de emitir la OC, cada compra pasa por la aprobación de JPA y después por la de SA. Aquí se designa quién aprueba cada paso. Puede haber más de una persona por paso
-          (titular y suplente): basta con que apruebe una. Ser aprobador no cambia el rol de nadie.
-        </p>
+        <IntroPantalla pantalla="administracion.aprobadores" resumen="Antes de emitir la OC, cada compra pasa por la aprobación de JPA y después por la de SA.">
+          Aquí se designa quién aprueba cada paso. Puede haber más de una persona por paso (titular y suplente): basta con que apruebe una. Ser aprobador no cambia el rol de nadie.
+        </IntroPantalla>
       </div>
 
       {soloLectura && <Alert tono="info">Solo un administrador designa aprobadores.</Alert>}

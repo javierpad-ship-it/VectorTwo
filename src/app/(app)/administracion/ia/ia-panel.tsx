@@ -5,6 +5,7 @@ import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { ConfiguracionTab } from "./configuracion-tab";
 import { EvaluacionesTab } from "./evaluaciones-tab";
 import { UsoTab } from "./uso-tab";
+import { IntroPantalla } from "@/components/ui/intro-pantalla";
 
 type Pestana = "configuracion" | "evaluaciones" | "uso";
 
@@ -25,10 +26,9 @@ export function IaPanel() {
     <div className="space-y-6">
       <div className="max-w-3xl">
         <h1 className="text-2xl font-semibold">Motor de IA</h1>
-        <p className="mt-1 text-sm text-tinta-suave">
-          La IA hace la primera propuesta de cada fila de la meta; nunca decide. Solo se enciende una capacidad cuando una evaluación (backtest) del mismo proveedor, modelo y prompt le ganó al mejor de dos rivales: el método actual y una regla
-          de tendencia.
-        </p>
+        <IntroPantalla pantalla="administracion.ia" resumen="La IA hace la primera propuesta de cada fila de la meta; nunca decide.">
+          Solo se enciende una capacidad cuando una evaluación (backtest) del mismo proveedor, modelo y prompt le ganó al mejor de dos rivales: el método actual y una regla de tendencia.
+        </IntroPantalla>
       </div>
       <Tabs<Pestana> items={PESTANAS_IA.map((p) => ({ id: p.id, label: p.etiqueta }))} activa={pestana} onCambiar={(p) => cambiarPestana(p)} idBase="ia" etiqueta="Secciones del motor de IA" />
       <TabPanel idBase="ia" activa={pestana}>

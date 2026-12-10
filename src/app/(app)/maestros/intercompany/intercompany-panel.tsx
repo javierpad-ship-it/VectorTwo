@@ -32,6 +32,7 @@ import {
   type Pestana,
   type ParametrosVista,
 } from "./vista";
+import { IntroPantalla } from "@/components/ui/intro-pantalla";
 
 /**
  * Pantalla /maestros/intercompany (M13, ficha 13 sección 4): las reglas de intercompany por marca × GML con su vigencia por mes
@@ -108,11 +109,9 @@ export function IntercompanyPanel() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
           <h1 className="text-2xl font-semibold">Intercompany</h1>
-          <p className="mt-1 text-sm text-tinta-suave">
-            Parte de la venta de JOHN HOLDEN, DONATELLI y VAN HEUSEN llega directo del intercompany por compras regulares. Aquí defines, por marca y GML y desde qué mes, qué parte llega
-            directo y qué rango de meses de inventario (IMI, 4–8 por defecto) debe tener la marca. El flujo la trata aparte, con su demanda y su stock completos: no se resta nada.
-            Tú decides los números; el sistema solo avisa si una regla no se puede aplicar.
-          </p>
+          <IntroPantalla pantalla="maestros.intercompany" resumen="Parte de la venta de JOHN HOLDEN, DONATELLI y VAN HEUSEN llega directo del intercompany por compras regulares.">
+            Aquí defines, por marca y GML y desde qué mes, qué parte llega directo y qué rango de meses de inventario (IMI, 4–8 por defecto) debe tener la marca. El flujo la trata aparte, con su demanda y su stock completos: no se resta nada. Tú decides los números; el sistema solo avisa si una regla no se puede aplicar.
+          </IntroPantalla>
         </div>
         <Button onClick={() => setDialogo({ tipo: "nueva" })}>+ Nueva regla</Button>
       </div>

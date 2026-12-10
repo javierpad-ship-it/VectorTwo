@@ -42,6 +42,7 @@ import {
   type OpcionLado,
   type OrdenComparar,
 } from "./comparar-vista";
+import { IntroPantalla } from "@/components/ui/intro-pantalla";
 
 const NUM = "whitespace-nowrap text-right font-mono tabular-nums";
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"] as const;
@@ -110,10 +111,9 @@ export function CompararPanel() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
           <h1 className="text-2xl font-semibold">Comparar proyecciones</h1>
-          <p className="mt-1 text-sm text-tinta-suave">
-            Lo guardado en A frente a lo guardado en B, en un año que tengan las dos. Por defecto, la foto de referencia del mes frente a la proyección viva. Nada se recalcula: si una cifra difiere, es
-            porque alguien la cambió o porque se recalculó entre las dos.
-          </p>
+          <IntroPantalla pantalla="planificacion.comparar" resumen="Lo guardado en A frente a lo guardado en B, en un año que tengan las dos.">
+            Por defecto, la foto de referencia del mes frente a la proyección viva. Nada se recalcula: si una cifra difiere, es porque alguien la cambió o porque se recalculó entre las dos.
+          </IntroPantalla>
         </div>
         <EnlaceBoton href="/planificacion/proyeccion/fotos" variante="secundario">
           Volver a Fotos

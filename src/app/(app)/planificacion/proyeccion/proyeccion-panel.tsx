@@ -45,6 +45,7 @@ import { clavePorTiendaValida } from "./venta-por-tienda-vista";
 import { AvanzarCorteModal, GuardarFotoModal } from "./viva-modales";
 import { HistorialPanel } from "./historial-panel";
 import { aplicarCambiosUrl, CLAVES_FILTRO, leerFiltro, leerLoteUrl, pestanaVisibleDe, pestanasVisibles, PROPUESTA_IA_VISIBLE, puedeEditar, type FiltroVista, type Pestana } from "./vista";
+import { IntroPantalla } from "@/components/ui/intro-pantalla";
 
 const SIN_INDICE: IndiceLineaApi[] = [];
 const ID = /^[0-9A-Za-z-]{1,64}$/;
@@ -318,10 +319,9 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
           <h1 className="text-2xl font-semibold">Proyección de unidades</h1>
-          <p className="mt-1 text-sm text-tinta-suave">
-            Las unidades del año en curso y del año siguiente completos, por género · mundo · línea · agrupación de marca. El sistema propone con la curva vigente de M6; tú decides cada cifra, una por una en «Por línea» o, para lo que bloquea el cierre, en bloque desde «Aprobación». Las tiendas nuevas van
-            antes que las líneas porque alimentan la base del año siguiente.
-          </p>
+          <IntroPantalla pantalla="planificacion.proyeccion" resumen="Las unidades del año en curso y del año siguiente completos, por género · mundo · línea · agrupación de marca.">
+            El sistema propone con la curva vigente de M6; tú decides cada cifra, una por una en «Por línea» o, para lo que bloquea el cierre, en bloque desde «Aprobación». Las tiendas nuevas van antes que las líneas porque alimentan la base del año siguiente.
+          </IntroPantalla>
         </div>
         {/* 07k: con la proyección viva no se crea otra (la API responde `409 una_sola_viva`): un momento se conserva con «Guardar foto». */}
         {estado.datos && viva === null && (

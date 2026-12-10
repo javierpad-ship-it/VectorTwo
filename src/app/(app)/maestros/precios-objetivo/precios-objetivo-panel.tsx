@@ -47,6 +47,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DialogoConfirmar } from "@/components/ui/dialogo-confirmar";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
+import { IntroPantalla } from "@/components/ui/intro-pantalla";
 
 const CONSULTA_ANCHA = "(min-width: 768px)";
 
@@ -192,10 +193,9 @@ export function PreciosObjetivoPanel({ rol }: { rol: Rol }) {
     <div className="space-y-6">
       <div className="max-w-3xl">
         <h1 className="text-2xl font-semibold">Precios objetivo</h1>
-        <p className="mt-1 text-sm text-tinta-suave">
-          Para cada GML × agrupación de marca, el PVP máximo y mínimo (soles, con IGV) y el marcaje. Con los parámetros teóricos se calcula cuánto se puede pagar como máximo y como mínimo en
-          Perú, Panamá, USA, Europa y Asia. Los objetivos no se guardan: cambian solos al guardar otra versión de parámetros.
-        </p>
+        <IntroPantalla pantalla="maestros.precios-objetivo" resumen="Para cada GML × agrupación de marca, el PVP máximo y mínimo (soles, con IGV) y el marcaje.">
+          Con los parámetros teóricos se calcula cuánto se puede pagar como máximo y como mínimo en Perú, Panamá, USA, Europa y Asia. Los objetivos no se guardan: cambian solos al guardar otra versión de parámetros.
+        </IntroPantalla>
       </div>
 
       {aviso && (
