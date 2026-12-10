@@ -15,6 +15,7 @@ import {
   totalesCompras,
   type OrdenCompras,
 } from "../src/components/compras/vista-compras";
+import { fechaPantalla } from "../src/lib/formato";
 import type { CompraApi } from "../src/lib/compras/tipos-api";
 import { comprasApiEjemplo } from "./compras.fixture";
 import { vistaTabla, vistaTarjetas } from "./registro.soporte";
@@ -58,7 +59,7 @@ describe("R-10 · tarjetas del Registro", () => {
       expect(t).toContain(`>${unidades(c.totales.recibidas)}</dd>`);
       expect(t).toContain(">Costo</dt>");
       expect(t).toContain(`>${textoCosto(c)}</dd>`);
-      expect(t).toContain(`>${c.fecha_compra}<`);
+      expect(t).toContain(`>${fechaPantalla(c.fecha_compra)}<`);
       expect(t).toContain(`>${c.lineas.length} ${c.lineas.length === 1 ? "línea" : "líneas"}<`);
       expect(t).toContain(`>${c.proveedor.nombre}<`);
     });

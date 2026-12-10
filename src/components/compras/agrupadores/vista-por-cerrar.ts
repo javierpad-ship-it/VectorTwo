@@ -23,11 +23,9 @@ import type {
 import { ETIQUETA_ESTADO_EMBARQUE } from "@/lib/compras/agrupadores/tipos-api";
 import { MAX_CIERRES_RECIENTES, MAX_GRUPOS_CIERRE, MAX_MOTIVO_CIERRE } from "@/lib/compras/agrupadores/tipos";
 import type { Mes } from "@/lib/compras/tipos";
-import { plural } from "@/lib/formato";
-import { fechaHora, fechaLima, mesLargo, sumarMes, unidades } from "../formato";
+import { fechaPantalla, instantePantalla, plural } from "@/lib/formato";
+import { mesLargo, sumarMes, unidades } from "../formato";
 import { esMio, type FiltroLlegada } from "./vista-agrupadores";
-import { fechaCorta } from "./vista-fechas";
-import { diaMesLima, fechaLarga } from "./vista-tarjetas";
 
 /**
  * Lógica pura de «Por cerrar» y de la alerta al entrar (ficha 08e, §5): textos, filtros, selección, cuerpos de las peticiones y qué hacer
@@ -175,7 +173,7 @@ export const tituloPaquete = (p: PaqueteLlegadaApi): string => (p.paquete ? `Paq
 /** El detalle de un paquete en el despliegue: «nov-2026 · 100 u · ingreso propio 10-ene-2027». */
 export function detallePaquete(p: PaqueteLlegadaApi): string {
   const partes = [listaMeses(p.meses), `${unidades(p.vencido)} u`];
-  if (p.paquete?.ingreso_propio && p.paquete.fecha_ingreso) partes.push(`ingreso propio ${fechaLarga(p.paquete.fecha_ingreso)}`);
+  if (p.paquete?.ingreso_propio && p.paquete.fecha_ingreso) partes.push(`ingreso propio ${fechaPantalla(p.paquete.fecha_ingreso)}`);
   else if (p.paquete) partes.push("sigue al embarque");
   return partes.join(" · ");
 }
@@ -232,9 +230,10 @@ export type CierreRotuloApi = { at: string; por: { nombre: string | null } };
 /** El rótulo de un paquete cuyo vencido se cerró: «Cerrado sin mover stock». */
 export const TEXTO_PAQUETE_CERRADO = "Cerrado sin mover stock";
 
-/** «Cerrado sin mover stock el 04-dic (P)»: la fecha en Lima (con el año si no es el de hoy) y quién cerró. */
+/** «Cerrado sin mover stock el 04-dic-26 (P)»: el día en Lima (siempre con año, UX 7) y quién cerró. `hoy` queda sin uso; se conserva la firma. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- `hoy` queda sin uso desde UX 7 (siempre con año); se conserva la firma.
 export function textoEmbarqueCerrado(c: CierreRotuloApi, hoy: string): string {
-  return `${TEXTO_PAQUETE_CERRADO} el ${fechaCorta(fechaLima(new Date(c.at)), hoy)} (${c.por.nombre?.trim() || "sin nombre"})`;
+  return `${TEXTO_PAQUETE_CERRADO} el ${instantePantalla(c.at, false)} (${c.por.nombre?.trim() || "sin nombre"})`;
 }
 
 // ─── Selección y cuerpos de cerrar ───
@@ -317,7 +316,7 @@ export function lineaVistaCerrar(g: GrupoVistaCerrarApi): string {
 
 /** «Paquete T1 de 261101 queda con ingreso propio el 20-nov-2026 (el que ya tenía), para que reprogramar el resto del embarque no lo mueva.» */
 export const textoFijaPaquete = (g: GrupoVistaCerrarApi): string | null =>
-  g.fija_paquete ? `${g.rotulo} queda con ingreso propio el ${fechaLarga(g.fija_paquete)} (el que ya tenía), para que reprogramar el resto del embarque no lo mueva.` : null;
+  g.fija_paquete ? `${g.rotulo} queda con ingreso propio el ${fechaPantalla(g.fija_paquete)} (el que ya tenía), para que reprogramar el resto del embarque no lo mueva.` : null;
 
 // ─── Reprogramar (§5.3) ───
 
@@ -356,7 +355,7 @@ export function cuerpoReprogramar(o: ObjetivoReprogramar, v: ValoresReprogramar,
     if (v.periodo <= kPrima) return { cuerpo: null, pista: `El mes nuevo debe ser ${mesLargo(periodoActual)} o posterior.` };
   } else {
     if (!FECHA.test(v.fecha)) return { cuerpo: null, pista: "Elige el nuevo ingreso al stock." };
-    if (v.fecha < primerDiaPeriodo(periodoActual)) return { cuerpo: null, pista: `La fecha nueva debe ser del ${fechaLarga(primerDiaPeriodo(periodoActual))} en adelante.` };
+    if (v.fecha < primerDiaPeriodo(periodoActual)) return { cuerpo: null, pista: `La fecha nueva debe ser del ${fechaPantalla(primerDiaPeriodo(periodoActual))} en adelante.` };
   }
   if (v.causa === null) return { cuerpo: null, pista: "Elige la causa." };
   if (motivo === "") return { cuerpo: null, pista: "Escribe el motivo." };
@@ -389,8 +388,8 @@ export type TextoCierre = { cuando: string; quien: string; que: string; cifra: s
 
 export function textoCierre(c: CierreApi): TextoCierre {
   const quien = c.por.nombre || "Sin nombre";
-  const deshecho = c.revertido ? `Deshecho por ${c.revertido.por.nombre ?? "alguien"} el ${diaMesLima(c.revertido.at)}${c.revertido.motivo ? `: ${c.revertido.motivo}` : ""}` : null;
-  return { cuando: fechaHora(c.at), quien, que: c.rotulo, cifra: `${unidades(c.unidades)} u · stock de ${mesLargo(c.k_prima)}`, nota: c.nota, deshecho };
+  const deshecho = c.revertido ? `Deshecho por ${c.revertido.por.nombre ?? "alguien"} el ${instantePantalla(c.revertido.at, false)}${c.revertido.motivo ? `: ${c.revertido.motivo}` : ""}` : null;
+  return { cuando: instantePantalla(c.at), quien, que: c.rotulo, cifra: `${unidades(c.unidades)} u · stock de ${mesLargo(c.k_prima)}`, nota: c.nota, deshecho };
 }
 
 /** «Se borran las 250 u cerradas de Embarque 261102; vuelven a esperarse en dic-2026 y el embarque vuelve a Planificado.» */

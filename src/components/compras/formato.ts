@@ -57,7 +57,7 @@ export function ultimoDiaDelMes(mes: string): string {
   return `${mes}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, "0")}`;
 }
 
-/** `2026-10-14T15:02:00.000Z` → `2026-10-14 10:02` (hora de Lima). */
+/** `2026-10-14T15:02:00.000Z` → `2026-10-14 10:02` (hora de Lima). Desde UX 7 la pantalla usa `instantePantalla` (`@/lib/formato`), no esta. */
 export function fechaHora(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;

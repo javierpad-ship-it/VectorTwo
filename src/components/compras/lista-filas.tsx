@@ -87,16 +87,16 @@ export function ListaFilas({
       unidad: `u · próx. ${parametros.meses_tarjeta} meses`,
       ordenable: true,
       className: "text-right",
-      render: (f) => <span className="font-mono tabular-nums">{unidades(f.fila.resumen.saldo_n_meses)}</span>,
+      render: (f) => <span className="num">{unidades(f.fila.resumen.saldo_n_meses)}</span>,
     },
-    { clave: "camino", titulo: "En camino", unidad: "u", ordenable: true, className: "text-right", render: (f) => <span className="font-mono tabular-nums">{unidades(f.fila.resumen.en_camino)}</span> },
+    { clave: "camino", titulo: "En camino", unidad: "u", ordenable: true, className: "text-right", render: (f) => <span className="num">{unidades(f.fila.resumen.en_camino)}</span> },
     {
       clave: "posibles",
       titulo: "Posibles",
       encabezado: <EncabezadoPosibles />,
       unidad: "u",
       className: "text-right",
-      render: (f) => <span className="font-mono tabular-nums text-tinta-suave">{f.fila.resumen.posibles ? unidades(f.fila.resumen.posibles) : "—"}</span>,
+      render: (f) => <span className="num text-tinta-suave">{f.fila.resumen.posibles ? unidades(f.fila.resumen.posibles) : "—"}</span>,
     },
     {
       clave: "stock",
@@ -106,7 +106,7 @@ export function ListaFilas({
       className: "text-right",
       render: (f) => (
         <span className="inline-flex flex-col items-end leading-tight">
-          <span className="font-mono tabular-nums">{unidades(f.fila.stock_k.total)}</span>
+          <span className="num">{unidades(f.fila.stock_k.total)}</span>
           <span className="text-[11px] text-tinta-suave">CD {unidades(f.fila.stock_k.cd)}</span>
         </span>
       ),
@@ -118,7 +118,7 @@ export function ListaFilas({
       className: "text-right",
       render: (f) =>
         f.fila.resumen.por_confirmar > 0 ? (
-          <span className="font-mono tabular-nums text-alerta" title={f.fila.resumen.posible_doble_conteo > 0 ? AYUDA_DOBLE_CONTEO : undefined}>
+          <span className="num text-alerta" title={f.fila.resumen.posible_doble_conteo > 0 ? AYUDA_DOBLE_CONTEO : undefined}>
             {unidades(f.fila.resumen.por_confirmar)}
             {f.fila.resumen.posible_doble_conteo > 0 ? " ⚠" : ""}
           </span>
@@ -231,23 +231,23 @@ function TarjetaFila({
           <CifraImi valor={r.imi_k} min={parametros.imi_min} max={parametros.imi_max} />
         </DatoTarjeta>
         <DatoTarjeta rotulo={rotulo("saldo")}>
-          <span className="font-mono tabular-nums">{unidades(r.saldo_n_meses)}</span>
+          <span className="num">{unidades(r.saldo_n_meses)}</span>
         </DatoTarjeta>
         <DatoTarjeta rotulo={rotulo("camino")}>
-          <span className="font-mono tabular-nums">{unidades(r.en_camino)}</span>
+          <span className="num">{unidades(r.en_camino)}</span>
         </DatoTarjeta>
         <DatoTarjeta rotulo={rotulo("stock")}>
-          <span className="font-mono tabular-nums">{unidades(f.fila.stock_k.total)}</span>
+          <span className="num">{unidades(f.fila.stock_k.total)}</span>
           <span className="block text-xs text-tinta-suave">CD {unidades(f.fila.stock_k.cd)}</span>
         </DatoTarjeta>
         {r.posibles ? (
           <DatoTarjeta rotulo={rotulo("posibles")}>
-            <span className="font-mono tabular-nums text-tinta-suave">{unidades(r.posibles)}</span>
+            <span className="num text-tinta-suave">{unidades(r.posibles)}</span>
           </DatoTarjeta>
         ) : null}
         {r.por_confirmar > 0 && (
           <DatoTarjeta rotulo={rotulo("confirmar")}>
-            <span className="font-mono tabular-nums text-alerta">{unidades(r.por_confirmar)}</span>
+            <span className="num text-alerta">{unidades(r.por_confirmar)}</span>
             {r.posible_doble_conteo > 0 && <span className="block text-xs text-alerta">⚠ posible doble conteo</span>}
           </DatoTarjeta>
         )}

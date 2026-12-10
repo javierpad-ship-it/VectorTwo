@@ -102,7 +102,7 @@ export function DialogoAsignar({
     { clave: "proveedor", titulo: "Proveedor", render: (e) => <span className="text-xs">{e.compra.proveedor.nombre}</span> },
     { clave: "linea", titulo: "Línea", render: (e) => <span className="whitespace-nowrap text-xs">{textoLinea(e.linea)}</span> },
     { clave: "mes", titulo: "Mes", render: (e) => <span className="whitespace-nowrap text-xs">{mesCorto(e.periodo)}</span> },
-    { clave: "sin", titulo: "Sin asignar", className: "text-right", render: (e) => <span className="font-mono tabular-nums">{unidades(e.sin_asignar)}</span> },
+    { clave: "sin", titulo: "Sin asignar", className: "text-right", render: (e) => <span className="num">{unidades(e.sin_asignar)}</span> },
     {
       clave: "unidades",
       titulo: "A asignar",
@@ -119,7 +119,7 @@ export function DialogoAsignar({
               onChange={(ev) => ponerUnidades(e, ev.target.value)}
               aria-label={`Unidades de ${e.compra.numero}, ${textoLinea(e.linea)}`}
               aria-invalid={err !== null}
-              className="h-8 w-24 text-right font-mono"
+              className="h-8 w-24 text-right num"
             />
             {err && <p className="mt-0.5 max-w-48 text-[11px] text-alerta">{err}</p>}
           </div>

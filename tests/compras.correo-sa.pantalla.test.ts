@@ -26,7 +26,6 @@ import {
   textoBotonEnviarSa,
   dialogoTrasAprobarJpa,
   ESTILO_VISTA_PREVIA,
-  fechaHoraCortaLima,
   htmlVistaPrevia,
   textoConfirmarQuitarExterno,
   textoCorreoSaDetalle,
@@ -39,6 +38,7 @@ import {
 } from "../src/components/compras/vista-correo-sa";
 import { avisosAprobacion, avisosSinAprobador, botonesEtapa, lineaDePasos, notaEtapa, textoAprobadoresSa, textoCambioEtapa, textoSaPorCorreo } from "../src/components/compras/vista-etapas";
 import type { AprobadoresApi, AprobadorExternoApi, CompraApi, CorreoSaApi, CorreoSaCompraApi, EtapaCambioApi, EnvioCorreoSaApi } from "../src/lib/compras/tipos-api";
+import { instantePantalla } from "../src/lib/formato";
 
 /**
  * Ficha 08h §12.6 (pantalla del agregado «Aprobación de SA por correo»): el aviso al aprobar JPA, «Correo a SA: …» en la lista y el detalle,
@@ -172,7 +172,7 @@ describe("botones, línea de pasos e historial", () => {
     const aprobo = cambio({ accion: "aprobar_sa", desde: "aprobacion_jpa", hacia: "aprobacion_sa", usuario_nombre: "Jorge Paredes", rol: "planner", motivo: "OK por correo", por_correo: true, aprobador_nombre: "Sofía Aranda", respuesta_at: "2026-12-08T15:32:00Z" });
     const c = enJpa({ etapa: "aprobacion_sa", etapas: [cambio({}), PROPUESTA, APROBO_JPA, aprobo], correo_sa: null });
     const paso = lineaDePasos(c).pasos.find((p) => p.etapa === "aprobacion_sa");
-    expect(paso?.quien).toBe("Sofía Aranda (por correo) · registró Jorge Paredes · 2026-12-08 10:32");
+    expect(paso?.quien).toBe("Sofía Aranda (por correo) · registró Jorge Paredes · 08-dic-26 10:32");
     expect(textoCambioEtapa(aprobo)).toBe("Aprobó SA: Sofía Aranda (por correo) · registró: Jorge Paredes: OK por correo");
     expect(textoCambioEtapa({ ...aprobo, accion: "devolver", motivo: "bajar el precio" })).toBe("Devolvió SA: Sofía Aranda (por correo) · registró: Jorge Paredes: bajar el precio");
     // Sin `por_correo`, como siempre.
@@ -183,7 +183,7 @@ describe("botones, línea de pasos e historial", () => {
   it("una devolución de SA por correo dice que la devolvió SA y quién la registró", () => {
     const devolvio = cambio({ accion: "devolver", desde: "aprobacion_jpa", hacia: "negociacion", usuario_nombre: "Jorge Paredes", motivo: "bajar el precio", por_correo: true, aprobador_nombre: "Sofía Aranda", respuesta_at: "2026-12-08T15:32:00Z" });
     const l = lineaDePasos(enJpa({ etapa: "negociacion", etapas: [cambio({}), PROPUESTA, APROBO_JPA, devolvio], correo_sa: null }));
-    expect(l.devuelta?.texto).toBe("Devuelta a negociación por SA, Sofía Aranda (por correo) · registró Jorge Paredes · 2026-12-08 10:32, desde Aprobación JPA");
+    expect(l.devuelta?.texto).toBe("Devuelta a negociación por SA, Sofía Aranda (por correo) · registró Jorge Paredes · 08-dic-26 10:32, desde Aprobación JPA");
     expect(l.devuelta?.motivo).toBe("bajar el precio");
   });
 
@@ -234,7 +234,7 @@ describe("diálogo «Enviar a SA»", () => {
     expect(h).toMatch(/<iframe[^>]*sandbox=""/);
     expect(h).toContain("srcDoc=");
     expect(h).not.toMatch(/allow-scripts|allow-same-origin/);
-    for (const t of ["Sofía Aranda &lt;sofia@ejemplo.test&gt;", "Carla Quispe &lt;carla@ejemplo.test&gt;", "Javier JPA &lt;jpa@ejemplo.test&gt;", "Vector2 · Aprobación SA · C-000012", "El envío automático falló el 08/12 09:41 (rev. 7).", "(rev. 7 → 8)", "Hay líneas sin costo unitario", "Copiar"]) expect(h, t).toContain(t);
+    for (const t of ["Sofía Aranda &lt;sofia@ejemplo.test&gt;", "Carla Quispe &lt;carla@ejemplo.test&gt;", "Javier JPA &lt;jpa@ejemplo.test&gt;", "Vector2 · Aprobación SA · C-000012", "El envío automático falló el 08-dic-26 09:41 (rev. 7).", "(rev. 7 → 8)", "Hay líneas sin costo unitario", "Copiar"]) expect(h, t).toContain(t);
     const texto = html(createElement(VistaCorreoSa, { datos: CORREO_API, pestana: "texto", onPestana: noop }));
     expect(texto).toContain("Responde OK para aprobar, o indica qué cambiar.");
     expect(texto).not.toContain("<iframe");
@@ -243,10 +243,10 @@ describe("diálogo «Enviar a SA»", () => {
   it("los textos del último envío y del respaldo", () => {
     expect(textoUltimoEnvio(null)).toBeNull();
     // QA n.º 7: «dd/MM HH:mm» en hora de Lima, como la ficha (§12.6).
-    expect(textoUltimoEnvio({ at: "2026-12-08T14:41:00Z", por: "J", revision: 8, canal: "automatico", resultado: "enviado" })).toBe("Enviado automáticamente al aprobar JPA el 08/12 09:41 (rev. 8).");
-    expect(textoUltimoEnvio({ at: "2026-12-08T14:41:00Z", por: "Pablo", revision: 8, canal: "mailto", resultado: "declarado" })).toBe("Enviado por Pablo desde su correo (declarado) el 08/12 09:41 (rev. 8).");
-    expect(textoUltimoEnvio({ at: "2027-01-01T03:05:00Z", por: null, revision: null, canal: "reenvio", resultado: "fallido" })).toBe("El reenvío falló el 31/12 22:05.");
-    expect(fechaHoraCortaLima("no es fecha")).toBe("no es fecha");
+    expect(textoUltimoEnvio({ at: "2026-12-08T14:41:00Z", por: "J", revision: 8, canal: "automatico", resultado: "enviado" })).toBe("Enviado automáticamente al aprobar JPA el 08-dic-26 09:41 (rev. 8).");
+    expect(textoUltimoEnvio({ at: "2026-12-08T14:41:00Z", por: "Pablo", revision: 8, canal: "mailto", resultado: "declarado" })).toBe("Enviado por Pablo desde su correo (declarado) el 08-dic-26 09:41 (rev. 8).");
+    expect(textoUltimoEnvio({ at: "2027-01-01T03:05:00Z", por: null, revision: null, canal: "reenvio", resultado: "fallido" })).toBe("El reenvío falló el 31-dic-26 22:05.");
+    expect(instantePantalla("no es fecha")).toBe("no es fecha");
     expect(textoTrasRespaldo("mailto", false, true)).toContain("pégalo en el cuerpo (Ctrl+V)");
     expect(textoTrasRespaldo("mailto", false, false)).toContain("no dejó copiar");
     expect(textoTrasRespaldo("mailto", false, false)).toContain("pestaña «Texto»");
@@ -322,7 +322,7 @@ describe("diálogo «Registrar aprobación / devolución de SA (por correo)»", 
     expect(cuerpoRespuestaSa(c, { respuesta: "aprobar", aprobador_id: "x", fecha: "2026-12-08T11:06", nota: "ok" }, AHORA).errores.fecha).toBe("La fecha no puede ser posterior a ahora.");
     // 5 minutos de tolerancia de relojes, como la API.
     expect(cuerpoRespuestaSa(c, { respuesta: "aprobar", aprobador_id: "x", fecha: "2026-12-08T11:04", nota: "ok" }, AHORA).cuerpo).not.toBeNull();
-    expect(cuerpoRespuestaSa(c, { respuesta: "aprobar", aprobador_id: "x", fecha: "2026-12-08T09:39", nota: "ok" }, AHORA).errores.fecha).toMatch(/^Es anterior a la aprobación JPA de esta ronda \(2026-12-08 09:40\)/);
+    expect(cuerpoRespuestaSa(c, { respuesta: "aprobar", aprobador_id: "x", fecha: "2026-12-08T09:39", nota: "ok" }, AHORA).errores.fecha).toMatch(/^Es anterior a la aprobación JPA de esta ronda \(08-dic-26 09:40\)/);
     expect(cuerpoRespuestaSa(c, { respuesta: "aprobar", aprobador_id: "x", fecha: "2026-12-08T10:00", nota: "x".repeat(301) }, AHORA).errores.nota).toContain("300");
   });
 
@@ -335,8 +335,8 @@ describe("diálogo «Registrar aprobación / devolución de SA (por correo)»", 
 
   it("los rechazos de fecha de la API marcan el campo con su límite en hora de Lima", () => {
     expect(errorFechaDeApi("compra_cambio", { causa: "futura" })).toBeNull();
-    expect(errorFechaDeApi("fecha_respuesta_invalida", { causa: "futura", limite: "2026-12-08T16:05:00Z" })).toBe("No puede ser posterior al 2026-12-08 11:05 (hora de Lima).");
-    expect(errorFechaDeApi("fecha_respuesta_invalida", { causa: "anterior_a_jpa", limite: "2026-12-08T14:36:00Z" })).toBe("Tiene que ser desde el 2026-12-08 09:36 (hora de Lima): es cuando JPA aprobó esta ronda.");
+    expect(errorFechaDeApi("fecha_respuesta_invalida", { causa: "futura", limite: "2026-12-08T16:05:00Z" })).toBe("No puede ser posterior al 08-dic-26 11:05 (hora de Lima).");
+    expect(errorFechaDeApi("fecha_respuesta_invalida", { causa: "anterior_a_jpa", limite: "2026-12-08T14:36:00Z" })).toBe("Tiene que ser desde el 08-dic-26 09:36 (hora de Lima): es cuando JPA aprobó esta ronda.");
     expect(errorFechaDeApi("fecha_respuesta_invalida", { causa: "anterior_a_jpa", limite: "2026-12-08T14:36:00Z" })).not.toContain("no había");
     expect(errorFechaDeApi("fecha_respuesta_invalida", { causa: "anterior_a_jpa", limite: null })).toBe("Es anterior a la aprobación JPA de esta ronda.");
     expect(errorFechaDeApi("fecha_respuesta_invalida", null)).toBe("La fecha no puede ser posterior a ahora.");

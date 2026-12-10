@@ -1,6 +1,7 @@
-import { diasEntre, etiquetaDiaMes, etiquetaFecha, etiquetaMes } from "@/lib/compras/agrupadores/fechas";
+import { diasEntre, etiquetaMes } from "@/lib/compras/agrupadores/fechas";
 import { ETIQUETA_HITO, MARCADOR_HITO, type EstadoHito, type HitoApi, type ProximoHitoApi, type TramoLineaTiempoApi } from "@/lib/compras/agrupadores/tipos-api";
 import type { ProximoHitoCompraApi } from "@/lib/compras/tipos-api";
+import { fechaHoraPantalla, fechaPantalla } from "@/lib/formato";
 import { unidades } from "./formato";
 
 /**
@@ -46,10 +47,10 @@ export const TONO_ESTADO_HITO: Record<EstadoHito, TonoHito> = {
 export const nombreHito = (h: Pick<HitoApi, "hito">): string => ETIQUETA_HITO[h.hito];
 export const marcadorHito = (h: Pick<HitoApi, "hito">): string => MARCADOR_HITO[h.hito];
 
-/** `02/11/2026`, con la hora en el inicio operativo (`02/11/2026 09:22`); `null` si el hito no tiene fecha. */
+/** `02-nov-26`, con la hora en el inicio operativo (`02-nov-26 09:22`); `null` si el hito no tiene fecha. Solo pantalla (UX 7). */
 export function fechaDeHito(h: Pick<HitoApi, "fecha" | "hora">): string | null {
   if (h.fecha === null) return null;
-  return `${etiquetaFecha(h.fecha)}${h.hora ? ` ${h.hora}` : ""}`;
+  return fechaHoraPantalla(h.fecha, h.hora);
 }
 
 const dias = (n: number) => `${n} día${n === 1 ? "" : "s"}`;
@@ -69,11 +70,11 @@ export function notasDeHito(h: HitoApi, hoy?: string): string[] {
   if (h.estado === "por_confirmar") notas.push("Llegó, falta confirmar el ingreso");
   if (h.igual_a_ingreso_cd) notas.push("Igual al Ingreso CD");
   if (h.del_paquete) notas.push(`Del paquete ${h.del_paquete.codigo}${h.del_paquete.nombre ? ` · ${h.del_paquete.nombre}` : ""}`);
-  if (h.fecha_original !== null && h.fecha !== null && h.fecha_original.slice(0, 10) !== h.fecha.slice(0, 10)) notas.push(`Era ${etiquetaFecha(h.fecha_original)}`);
+  if (h.fecha_original !== null && h.fecha !== null && h.fecha_original.slice(0, 10) !== h.fecha.slice(0, 10)) notas.push(`Era ${fechaPantalla(h.fecha_original)}`);
   return notas;
 }
 
-/** La frase completa de un hito (para `aria-label` y pruebas): «Zarpe: 02/11/2026, Real». */
+/** La frase completa de un hito (para `aria-label` y pruebas): «Zarpe: 02-nov-26, Real». */
 export function frasePorHito(h: HitoApi): string {
   const f = fechaDeHito(h);
   return `${nombreHito(h)}: ${f === null ? "" : `${f}, `}${TEXTO_ESTADO_HITO[h.estado]}`;
@@ -100,7 +101,7 @@ export const claveTramo = (t: TramoLineaTiempoApi, i: number): string => `${t.em
 export type TextoProximoHito = {
   marcador: string;
   hito: string;
-  /** `18-nov` (la lista es angosta); `fechaCompleta` es `18/11/2026` para el `title`. */
+  /** `18-nov-26`, con la hora si la tiene (UX 7: la fecha completa, con año). `fechaCompleta` es la misma desde UX 7 (ya no hace falta un `title`). */
   fecha: string | null;
   fechaCompleta: string | null;
   /** «Previsto», «Vencido (hace 4 días)»… siempre en texto. */
@@ -111,7 +112,7 @@ export type TextoProximoHito = {
   embarque: string | null;
 };
 
-/** El próximo hito para la lista: «🔴 Arribo · 18-nov · Previsto», con «+1 tramo»; `null` si no queda ningún hito pendiente. */
+/** El próximo hito para la lista: «🔴 Arribo · 18-nov-26 · Previsto», con «+1 tramo»; `null` si no queda ningún hito pendiente. */
 export function textoProximoHito(p: ProximoHitoApi | ProximoHitoCompraApi | null, hoy?: string): TextoProximoHito | null {
   if (p === null) return null;
   const mas = "tramos_mas" in p && p.tramos_mas > 0 ? `+${p.tramos_mas} tramo${p.tramos_mas === 1 ? "" : "s"}` : null;
@@ -119,7 +120,7 @@ export function textoProximoHito(p: ProximoHitoApi | ProximoHitoCompraApi | null
   return {
     marcador: MARCADOR_HITO[p.hito],
     hito: ETIQUETA_HITO[p.hito],
-    fecha: p.fecha === null ? null : `${etiquetaDiaMes(p.fecha)}${p.hora ? ` ${p.hora}` : ""}`,
+    fecha: fechaDeHito(p),
     fechaCompleta: fechaDeHito(p),
     estado: `${TEXTO_ESTADO_HITO[p.estado]}${atraso}`,
     tono: TONO_ESTADO_HITO[p.estado],

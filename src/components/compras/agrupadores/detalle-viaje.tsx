@@ -139,14 +139,14 @@ export function DetalleViaje({
           </Dato>
           <Dato titulo="Compras">{plural(viaje.totales.compras, "compra", "compras")}</Dato>
           <Dato titulo="Unidades">
-            <span className="font-mono text-xs tabular-nums">{unidades(viaje.totales.unidades)} u</span>
+            <span className="text-xs num">{unidades(viaje.totales.unidades)} u</span>
           </Dato>
           <Dato titulo="Costo">
-            <span className="font-mono text-xs tabular-nums">{textoCostoMonedas(viaje.totales.costo)}</span>
+            <span className="text-xs num">{textoCostoMonedas(viaje.totales.costo)}</span>
           </Dato>
           <Dato titulo="Embarques">{plural(viaje.totales.embarques, "embarque", "embarques")}</Dato>
           <Dato titulo="Sin embarque">
-            <span className={`font-mono text-xs tabular-nums ${viaje.totales.unidades_sin_embarque > 0 ? "font-medium text-alerta" : ""}`}>{unidades(viaje.totales.unidades_sin_embarque)} u</span>
+            <span className={`text-xs num ${viaje.totales.unidades_sin_embarque > 0 ? "font-medium text-alerta" : ""}`}>{unidades(viaje.totales.unidades_sin_embarque)} u</span>
           </Dato>
           {viaje.nota && (
             <div className="col-span-2 md:col-span-4">

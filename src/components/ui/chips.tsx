@@ -46,7 +46,7 @@ export function Chips<T extends string>({
           >
             {c.label}
             {c.conteo !== undefined && (
-              <span className={`rounded-full px-1.5 font-mono text-xs ${seleccionado ? "bg-white/20" : "bg-neutro-suave text-tinta"}`}>
+              <span className={`rounded-full px-1.5 num text-xs ${seleccionado ? "bg-white/20" : "bg-neutro-suave text-tinta"}`}>
                 {c.conteo}
                 {c.notaConteo && <span className="font-sans">, {c.notaConteo}</span>}
               </span>

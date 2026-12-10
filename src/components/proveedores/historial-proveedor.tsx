@@ -2,7 +2,7 @@
 
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { fechaHora } from "@/components/compras/formato";
+import { instantePantalla } from "@/lib/formato";
 import { useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
 import type { EventoProveedorApi } from "@/lib/proveedores/tipos-api";
 import { ETIQUETA_ACCION_PROVEEDOR } from "./vista-proveedores";
@@ -39,7 +39,7 @@ export function HistorialProveedor({ proveedorId }: { proveedorId: string }) {
             </dl>
           )}
           <p className="text-xs text-tinta-suave">
-            {e.por.nombre ?? "—"} · {fechaHora(e.por.at)}
+            {e.por.nombre ?? "—"} · {instantePantalla(e.por.at)}
           </p>
         </li>
       ))}

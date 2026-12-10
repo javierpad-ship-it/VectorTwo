@@ -103,7 +103,7 @@ export function DialogoAPaquete({
                     value={escritas[a.id] ?? ""}
                     onChange={(e) => setEscritas((x) => ({ ...x, [a.id]: e.target.value }))}
                     aria-label={`Unidades de ${a.compra.numero}, ${textoLinea(a.linea)}`}
-                    className="w-24 text-right font-mono tabular-nums"
+                    className="w-24 text-right num"
                     autoComplete="off"
                   />
                   <span className="whitespace-nowrap text-xs text-tinta-suave">de {unidades(a.unidades)} u</span>

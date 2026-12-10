@@ -199,13 +199,13 @@ export function DetalleEmbarque({
             </Dato>
           )}
           <Dato titulo="Unidades">
-            <span className="font-mono text-xs tabular-nums">{textoUnidadesEmbarque(embarque.totales)}</span>
+            <span className="text-xs num">{textoUnidadesEmbarque(embarque.totales)}</span>
           </Dato>
           <Dato titulo="Contenido">
             {plural(embarque.totales.compras, "compra", "compras")} · {plural(embarque.totales.lineas, "línea", "líneas")} · {plural(embarque.totales.paquetes, "paquete", "paquetes")}
           </Dato>
           <Dato titulo="Costo">
-            <span className="font-mono text-xs tabular-nums">{textoCostoMonedas(embarque.totales.costo)}</span>
+            <span className="text-xs num">{textoCostoMonedas(embarque.totales.costo)}</span>
           </Dato>
           <Dato titulo="Proveedores">{embarque.proveedores.length === 0 ? <span className="text-tinta-suave">—</span> : embarque.proveedores.map((p) => p.nombre).join(", ")}</Dato>
           {embarque.nota && (
@@ -357,7 +357,7 @@ export function DetalleEmbarque({
               <span>
                 <span aria-hidden="true">{"\u{1F7E2}"} </span>
                 Ingreso al stock:{" "}
-                <strong className="tabular-nums">
+                <strong className="num">
                   {p.ingreso_propio && p.fecha_ingreso ? `ingreso propio: ${textoFecha(p.fecha_ingreso)}` : `hereda del embarque (${textoFecha(embarque.fecha_llegada_real ?? embarque.fecha_ingreso_estimada ?? embarque.fecha_llegada_estimada)})`}
                 </strong>
               </span>

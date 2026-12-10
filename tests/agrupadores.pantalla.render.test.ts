@@ -155,7 +155,7 @@ describe("formularios", () => {
     expect(h).toContain("Editar embarque 261101");
     expect(h).toContain("Fechas del embarque (solo lectura)");
     expect(h).toContain("Cambiar fechas");
-    expect(h).toContain("20/11/2026");
+    expect(h).toContain("20-nov-26");
     expect(h).not.toContain('type="date"');
     expect(h).not.toContain(">Código<");
     expect(h).toContain("Guardar cambios");
@@ -177,7 +177,7 @@ describe("movimientos con vista previa", () => {
 
   it("fechas del embarque: un bloque por hito, motivo y causa, y no deja aplicar sin vista previa", () => {
     const h = html(createElement(DialogoFechas, { embarque: embarqueDetalleApi261101(), onAplicado: noop, onCerrar: noop }));
-    for (const t of ["Fechas del embarque 261101", "Zarpe", "Arribo", "Ingreso CD", "Inicio operativo", "Ingreso al stock", "¿Ya ocurrió?", "Ahora: ", "20/11/2026", "igual al Ingreso CD", "Fijar fecha", "Motivo y causa", "Causa", "Motivo", "Ver vista previa", "Guardar las fechas", "Cambia alguna fecha o marca un hito como ocurrido."]) expect(h, t).toContain(t);
+    for (const t of ["Fechas del embarque 261101", "Zarpe", "Arribo", "Ingreso CD", "Inicio operativo", "Ingreso al stock", "¿Ya ocurrió?", "Ahora: ", "20-nov-26", "igual al Ingreso CD", "Fijar fecha", "Motivo y causa", "Causa", "Motivo", "Ver vista previa", "Guardar las fechas", "Cambia alguna fecha o marca un hito como ocurrido."]) expect(h, t).toContain(t);
     expect(h).toMatch(/<button[^>]*disabled=""[^>]*>Ver vista previa/);
     expect(h).toMatch(/<button[^>]*disabled=""[^>]*>Guardar las fechas/);
   });
@@ -222,7 +222,7 @@ describe("viajes", () => {
 
   it("lista: viaje, destino, fechas, responsable, estado, compras, unidades, costo, embarques y unidades sin embarque, con «Viaje activo» marcado", () => {
     const h = lista(true);
-    for (const t of ["Viaje 261001", "Feria Sur · oct-2026", "Ciudad Sur", "05/10/2026", "Comprador C1", "Abierto", "Cerrado", "1,500", "US$ 41,500.00", "1,000 u", "Viaje activo", "Usar como viaje activo"]) expect(h, t).toContain(t);
+    for (const t of ["Viaje 261001", "Feria Sur · oct-2026", "Ciudad Sur", "05-oct-26", "Comprador C1", "Abierto", "Cerrado", "1,500", "US$ 41,500.00", "1,000 u", "Viaje activo", "Usar como viaje activo"]) expect(h, t).toContain(t);
   });
 
   it("Cerrar, Reabrir y Cancelar solo se ven con permiso de admin o planner", () => {

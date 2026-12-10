@@ -130,7 +130,7 @@ export function ProveedoresPanel({ rol }: { rol: Rol }) {
         );
       },
     },
-    { clave: "compras", titulo: "Compras", className: "text-right", render: (p) => <span className="font-mono tabular-nums">{p.compras}</span> },
+    { clave: "compras", titulo: "Compras", className: "text-right", render: (p) => <span className="num">{p.compras}</span> },
     { clave: "estado", titulo: "Estado", render: (p) => <Badge tono={p.activo ? "exito" : "alerta"}>{p.activo ? "Activo" : "Inactivo"}</Badge> },
   ];
 

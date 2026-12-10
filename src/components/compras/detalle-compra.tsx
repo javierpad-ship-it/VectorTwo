@@ -19,6 +19,7 @@ import {
 } from "@/lib/compras/tipos-api";
 import { ETIQUETA_CAUSA_FECHA, type EntregaSinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
 import type { AvisoOcApi } from "@/lib/compras/tipos-api";
+import { fechaPantalla, instantePantalla } from "@/lib/formato";
 import { FichaLinea } from "@/components/fotos/ficha-linea";
 import { FotosLinea } from "@/components/fotos/fotos-linea";
 import { EditorOc } from "./editor-oc";
@@ -27,7 +28,7 @@ import { LineaDePasos } from "./linea-pasos";
 import { AYUDA_SIN_APROBACION, botonesEtapa, notaEtapa, rotuloCompra, type BotonEtapa } from "./vista-etapas";
 import { textoOc } from "./vista-oc";
 import { textoCorreoSaDetalle } from "./vista-correo-sa";
-import { dinero, fechaHora, mesCorto, mesLargo, unidades } from "./formato";
+import { dinero, mesCorto, mesLargo, unidades } from "./formato";
 import {
   admiteAsignarAgrupador,
   admiteCambiarViaje,
@@ -167,7 +168,7 @@ export function DetalleCompra({
                   <Badge tono="marca">CD intercompany</Badge>
                 </span>
               )}{" "}
-              · {compra.fecha_compra}
+              · {fechaPantalla(compra.fecha_compra)}
               {compra.referencia ? ` · ref. ${compra.referencia}` : ""} · {compra.moneda} · {ETIQUETA_ORIGEN_COMPRA[compra.origen]}
             </p>
           </div>
@@ -207,9 +208,9 @@ export function DetalleCompra({
           <Dato titulo="Recibidas" valor={unidades(compra.totales.recibidas)} />
           <Dato titulo="Costo" valor={dinero(compra.moneda, compra.totales.costo)} />
           <Dato titulo="Entregas" valor={compra.llegadas ? `${mesCorto(compra.llegadas.desde)} a ${mesCorto(compra.llegadas.hasta)} (${compra.llegadas.entregas})` : "—"} />
-          <Dato titulo="Creada por" valor={`${compra.creada_por.nombre ?? "—"} · ${fechaHora(compra.creada_por.at)}`} />
-          {compra.confirmada_por && <Dato titulo="Confirmada por" valor={`${compra.confirmada_por.nombre ?? "—"} · ${fechaHora(compra.confirmada_por.at)}`} />}
-          {compra.modificada_por && <Dato titulo="Último cambio" valor={`${compra.modificada_por.nombre ?? "—"} · ${fechaHora(compra.modificada_por.at)}`} />}
+          <Dato titulo="Creada por" valor={`${compra.creada_por.nombre ?? "—"} · ${instantePantalla(compra.creada_por.at)}`} />
+          {compra.confirmada_por && <Dato titulo="Confirmada por" valor={`${compra.confirmada_por.nombre ?? "—"} · ${instantePantalla(compra.confirmada_por.at)}`} />}
+          {compra.modificada_por && <Dato titulo="Último cambio" valor={`${compra.modificada_por.nombre ?? "—"} · ${instantePantalla(compra.modificada_por.at)}`} />}
           {compra.nota && <Dato titulo="Nota" valor={compra.nota} />}
         </dl>
 
@@ -217,7 +218,7 @@ export function DetalleCompra({
 
         {cancelada && (
           <p className="mt-4 rounded-md bg-alerta-suave px-3 py-2 text-sm text-alerta">
-            {compra.saldo_cerrado ? "Saldo cancelado" : "Cancelada"} por {cancelada.nombre ?? "—"} el {fechaHora(cancelada.at)}: «{cancelada.motivo}».
+            {compra.saldo_cerrado ? "Saldo cancelado" : "Cancelada"} por {cancelada.nombre ?? "—"} el {instantePantalla(cancelada.at)}: «{cancelada.motivo}».
             {compra.saldo_cerrado && " Los ingresos confirmados siguen valiendo y el saldo ya no se espera en el flujo."}
           </p>
         )}
@@ -367,9 +368,9 @@ function BloqueLinea({
   const razonQuitar = edita ? razonNoQuitar(l, compra) : null;
   const columnasEntregas: Columna<EntregaLineaApi>[] = [
     { clave: "mes", titulo: "Llegada esperada", render: (e) => <span className="whitespace-nowrap">{mesCorto(e.periodo)}</span> },
-    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (e) => <span className="font-mono tabular-nums">{unidades(e.unidades)}</span> },
-    { clave: "asignadas", titulo: "Recibidas", className: "text-right", render: (e) => <span className="font-mono tabular-nums">{unidades(e.asignadas)}</span> },
-    { clave: "pendiente", titulo: "Pendiente", className: "text-right", render: (e) => <span className="font-mono tabular-nums">{unidades(e.pendiente)}</span> },
+    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (e) => <span className="num">{unidades(e.unidades)}</span> },
+    { clave: "asignadas", titulo: "Recibidas", className: "text-right", render: (e) => <span className="num">{unidades(e.asignadas)}</span> },
+    { clave: "pendiente", titulo: "Pendiente", className: "text-right", render: (e) => <span className="num">{unidades(e.pendiente)}</span> },
     {
       clave: "estado",
       titulo: "Estado",
@@ -442,8 +443,8 @@ function BloqueLinea({
 
   const columnasIngresos: Columna<RecepcionLineaApi>[] = [
     { clave: "mes", titulo: "Mes", render: (r) => <span className="whitespace-nowrap">{mesCorto(r.recibida_periodo)}</span> },
-    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (r) => <span className="font-mono tabular-nums">{unidades(r.unidades)}</span> },
-    { clave: "fecha", titulo: "Fecha", render: (r) => <span className="whitespace-nowrap">{r.fecha_recepcion}</span> },
+    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (r) => <span className="num">{unidades(r.unidades)}</span> },
+    { clave: "fecha", titulo: "Fecha", render: (r) => <span className="whitespace-nowrap">{fechaPantalla(r.fecha_recepcion)}</span> },
     { clave: "origen", titulo: "Origen", render: (r) => <span className="text-xs">{ETIQUETA_ORIGEN_INGRESO[r.origen]}</span> },
     { clave: "quien", titulo: "Quién", render: (r) => <span className="text-xs">{r.usuario_nombre ?? "—"}</span> },
     {
@@ -613,7 +614,7 @@ function RepartoLinea({ linea: l }: { linea: LineaCompraApi }) {
               <span className="min-w-0 truncate">
                 {f.ruta} <span className="text-tinta-suave">({f.marca})</span>
               </span>
-              <span className="font-mono tabular-nums">{unidades(f.unidades)} u</span>
+              <span className="num">{unidades(f.unidades)} u</span>
             </li>
           ))}
         </ul>
@@ -654,7 +655,7 @@ function Historial({ eventos }: { eventos: readonly EventoCompraApi[] }) {
                 {e.resumen ? ` · ${e.resumen}` : ""}
               </p>
               <p className="text-xs text-tinta-suave">
-                {e.usuario_nombre ?? "—"} · {fechaHora(e.created_at)}
+                {e.usuario_nombre ?? "—"} · {instantePantalla(e.created_at)}
                 {e.motivo ? ` · motivo: ${e.motivo}` : ""}
                 {textoCausaEvento(e) ? ` · ${textoCausaEvento(e)}` : ""}
               </p>

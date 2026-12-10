@@ -17,7 +17,7 @@ export function CifrasIngreso({ embarque: e }: { embarque: Pick<EmbarqueApi, "pe
       </div>
       <div className="min-w-0">
         <dt className="text-xs text-tinta-suave">Por ingresar</dt>
-        <dd className="text-lg font-semibold leading-tight tabular-nums text-tinta">
+        <dd className="text-lg font-semibold leading-tight num text-tinta">
           {p.cifra}
           {p.de && <span className="ml-1 text-sm font-normal text-tinta-suave">{p.de}</span>}
         </dd>
@@ -37,7 +37,7 @@ export function DesgloseIngreso({ ingreso, maxMarcas = 3 }: { ingreso: IngresoEm
       {meses.length > 0 && (
         <div>
           <p className="text-tinta-suave">Por mes</p>
-          <ul className="tabular-nums text-tinta">
+          <ul className="num text-tinta">
             {meses.map((m) => (
               <li key={m} className="break-words">
                 {m}
@@ -49,7 +49,7 @@ export function DesgloseIngreso({ ingreso, maxMarcas = 3 }: { ingreso: IngresoEm
       {marcas.length > 0 && (
         <div>
           <p className="text-tinta-suave">Por marca o agrupación</p>
-          <p className="break-words tabular-nums text-tinta">{marcas.join(" · ")}</p>
+          <p className="break-words num text-tinta">{marcas.join(" · ")}</p>
         </div>
       )}
       {borrador && <p className="text-tinta-suave">{borrador}</p>}
@@ -143,8 +143,8 @@ export function TarjetaSinEmbarque({
           </h3>
           <Badge tono="neutro">Sin agrupar</Badge>
         </header>
-        <p className="text-lg font-semibold leading-tight tabular-nums text-tinta">{cifraSinEmbarque(sinEmbarque, mes)}</p>
-        <p className="break-words text-xs text-tinta-suave tabular-nums">{textoSinEmbarque(sinEmbarque)}</p>
+        <p className="text-lg font-semibold leading-tight num text-tinta">{cifraSinEmbarque(sinEmbarque, mes)}</p>
+        <p className="break-words text-xs text-tinta-suave num">{textoSinEmbarque(sinEmbarque)}</p>
         {porCerrar && (
           <EnlaceFila href={porCerrar.href} className="relative z-10 self-start text-xs font-medium text-alerta underline underline-offset-2" data-enlace-por-cerrar="">
             {porCerrar.texto}

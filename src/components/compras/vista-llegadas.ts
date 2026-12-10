@@ -9,6 +9,7 @@ import {
   type LlegadaApi,
   type TotalesLlegadasApi,
 } from "@/lib/flujo/tipos-api";
+import { fechaPantalla } from "@/lib/formato";
 import { mesCorto, unidades } from "./formato";
 
 /**
@@ -186,11 +187,10 @@ export function columnasOpcionales(llegadas: readonly Pick<LlegadaApi, "agrupaci
 
 // ─── Textos de celda ───
 
-/** `nov-26` o, si se conoce el día, `15 nov-26`. */
+/** `nov-26` (es un mes) o, si se conoce el día, la fecha de pantalla `15-nov-26` (UX 7). */
 export function textoFechaLlegada(l: Pick<LlegadaApi, "fecha_llegada" | "fecha_llegada_dia">): string {
-  const mes = mesCorto(l.fecha_llegada);
-  const dia = l.fecha_llegada_dia && l.fecha_llegada_dia.slice(0, 7) === l.fecha_llegada ? Number(l.fecha_llegada_dia.slice(8, 10)) : null;
-  return dia ? `${dia} ${mes}` : mes;
+  const conDia = l.fecha_llegada_dia && l.fecha_llegada_dia.slice(0, 7) === l.fecha_llegada ? l.fecha_llegada_dia : null;
+  return conDia ? fechaPantalla(conDia) : mesCorto(l.fecha_llegada);
 }
 
 export type TonoEstadoLlegada = "marca" | "exito" | "alerta" | "aviso" | "neutro";

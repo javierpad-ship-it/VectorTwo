@@ -264,8 +264,8 @@ export function ReporteImportacionCompras({ titulo, reporte, nombreArchivo }: { 
     { clave: "referencia", titulo: "Referencia", render: (c) => c.referencia },
     { clave: "fecha", titulo: "Fecha", render: (c) => c.fecha_compra },
     { clave: "moneda", titulo: "Moneda", render: (c) => c.moneda },
-    { clave: "lineas", titulo: "Líneas", className: "text-right", render: (c) => <span className="font-mono tabular-nums">{c.lineas}</span> },
-    { clave: "nuevas", titulo: "Nuevas", className: "text-right", render: (c) => <span className="font-mono tabular-nums">{c.lineas_nuevas}</span> },
+    { clave: "lineas", titulo: "Líneas", className: "text-right", render: (c) => <span className="num">{c.lineas}</span> },
+    { clave: "nuevas", titulo: "Nuevas", className: "text-right", render: (c) => <span className="num">{c.lineas_nuevas}</span> },
     { clave: "existente", titulo: "Compra", render: (c) => (c.existente ? <span className="text-xs">se agregan a {c.existente.numero}</span> : <Badge tono="exito">Compra nueva</Badge>) },
   ];
 
@@ -298,8 +298,8 @@ export function ReporteImportacionCompras({ titulo, reporte, nombreArchivo }: { 
         </span>
       ),
     },
-    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (l) => <span className="font-mono tabular-nums">{unidades(l.unidades)}</span> },
-    { clave: "recibidas", titulo: "Recibidas", className: "text-right", render: (l) => <span className="font-mono tabular-nums">{unidades(l.recibidas)}</span> },
+    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (l) => <span className="num">{unidades(l.unidades)}</span> },
+    { clave: "recibidas", titulo: "Recibidas", className: "text-right", render: (l) => <span className="num">{unidades(l.recibidas)}</span> },
     { clave: "entregas", titulo: "Entregas", render: (l) => <span className="whitespace-nowrap text-xs">{l.entregas.map((e) => `${mesCorto(e.periodo)} · ${unidades(e.unidades)}`).join(" | ") || "—"}</span> },
     { clave: "avisos", titulo: "Avisos", render: (l) => (l.avisos.length === 0 ? <span className="text-tinta-suave">—</span> : <span className="flex flex-col gap-0.5 text-[11px] text-alerta">{l.avisos.map((a) => <span key={a}>⚠ {ETIQUETA_AVISO[a]}</span>)}</span>) },
   ];
@@ -307,7 +307,7 @@ export function ReporteImportacionCompras({ titulo, reporte, nombreArchivo }: { 
   const columnasAplicadas: Columna<AplicadaImportacionApi>[] = [
     { clave: "numero", titulo: "Compra", render: (a) => <span className="font-medium">{a.numero}</span> },
     { clave: "clave", titulo: "Clave", render: (a) => <span className="text-xs">{a.clave.split("|").join(" · ")}</span> },
-    { clave: "lineas", titulo: "Líneas", className: "text-right", render: (a) => <span className="font-mono tabular-nums">{a.lineas}</span> },
+    { clave: "lineas", titulo: "Líneas", className: "text-right", render: (a) => <span className="num">{a.lineas}</span> },
   ];
   const columnasNoAplicadas: Columna<NoAplicadaImportacionApi>[] = [
     { clave: "proveedor", titulo: "Proveedor", render: (n) => n.proveedor },

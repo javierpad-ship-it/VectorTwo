@@ -146,7 +146,7 @@ describe("tandas", () => {
 
   it("pide nombre, fecha no anterior a la llegada, unidades y no repite nombre ni paquete", () => {
     expect(validarTandas([una({ nombre: "  " })], lotes, e).errores.join(" ")).toContain("nombre");
-    expect(validarTandas([una({ fecha: "2027-03-04" })], lotes, e).errores.join(" ")).toContain("antes de la llegada del embarque (05-mar)");
+    expect(validarTandas([una({ fecha: "2027-03-04" })], lotes, e).errores.join(" ")).toContain("antes de la llegada del embarque (05-mar-27)");
     expect(validarTandas([una({ fecha: "" })], lotes, e).errores.join(" ")).toContain("fecha");
     expect(validarTandas([una({ unidades: {} })], lotes, e).errores.join(" ")).toContain("unidades de al menos un lote");
     expect(validarTandas([una({ unidades: { [lotes[0].id]: "x" } })], lotes, e).errores.join(" ")).toContain("número entero");
@@ -258,7 +258,7 @@ describe("pantallas", () => {
 
   it("el diálogo muestra los lotes, una tanda con todo el lote, «Agregar otra tanda», la suma y motivo y causa obligatorios", () => {
     const h = html(createElement(DialogoProgramarBarrer, { embarque: embarque0270301(), onAplicado: noop, onCerrar: noop }));
-    for (const t of ["Programar lo al barrer", "Lo que está al barrer", "Lote · BETA", "C-000101", "mar-27", "Sin paquete", "Tanda 1", "Crear paquete nuevo", "Nombre del paquete", "Ingreso al stock del paquete", 'value="2027-03-05"', 'min="2027-03-05"', "No ofrece días antes de la llegada del embarque (05/03/2027)", "Agregar otra tanda", "Asignado 600 de 600 u", "Causa *", "Motivo *", "Programación del ingreso", "Crear paquetes y ver vista previa", "Programar"]) expect(h, t).toContain(t);
+    for (const t of ["Programar lo al barrer", "Lo que está al barrer", "Lote · BETA", "C-000101", "mar-27", "Sin paquete", "Tanda 1", "Crear paquete nuevo", "Nombre del paquete", "Ingreso al stock del paquete", 'value="2027-03-05"', 'min="2027-03-05"', "No ofrece días antes de la llegada del embarque (05-mar-27)", "Agregar otra tanda", "Asignado 600 de 600 u", "Causa *", "Motivo *", "Programación del ingreso", "Crear paquetes y ver vista previa", "Programar"]) expect(h, t).toContain(t);
     expect(h).toContain('aria-live="polite"');
     expect(h).toContain("Unidades de C-000101, Lote · BETA, en la tanda 1");
     // Solo lo al barrer: la línea específica no es un lote.
@@ -287,7 +287,7 @@ describe("pantallas", () => {
     const p = paquete("b0a50000-0000-4000-8000-0000000000a1", { periodo_ingreso: "2027-04", ingreso_propio: true, fecha_ingreso: "2027-04-04" });
     expect(cambiaDeMes([{ id: l.id, unidades: 300 }], [l], p.periodo_ingreso as string, p.id)).toBe(true);
     const h = html(createElement(DialogoAPaquete, { embarque: embarque0270301({ paquetes: [p] }), asignaciones: [l], onAplicado: noop, onCerrar: noop }));
-    expect(h).toContain("ingreso propio 04/04/2027");
+    expect(h).toContain("ingreso propio 04-abr-27");
   });
 });
 

@@ -16,8 +16,8 @@ import {
   type HitoApi,
 } from "@/lib/compras/agrupadores/tipos-api";
 import { useHistorial } from "@/lib/compras/agrupadores/use-agrupadores";
-import { plural } from "@/lib/formato";
-import { fechaHora, unidades } from "../formato";
+import { instantePantalla, plural } from "@/lib/formato";
+import { unidades } from "../formato";
 import { cambiosDeEvento, fechaCorta, hitosDelEmbarque, textoCambios, textoEstadoCorto, textoFechaHito, textoRetraso, type CambioDeEvento } from "./vista-fechas";
 
 type Tono = "marca" | "exito" | "alerta" | "neutro";
@@ -55,7 +55,7 @@ export function FilaHito({ h, hoy, notas = [] }: { h: HitoApi; hoy: string; nota
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <MarcadorHito hito={h.hito} />
         <span className="font-medium">{ETIQUETA_HITO[h.hito]}</span>
-        <span className="text-sm tabular-nums">{h.estado === "no_aplica" ? "—" : textoFechaHito(h.fecha, h.hora)}</span>
+        <span className="text-sm num">{h.estado === "no_aplica" ? "—" : textoFechaHito(h.fecha, h.hora)}</span>
         <EstadoHitoBadge hito={h} hoy={hoy} />
       </div>
       {(notas.length > 0 || h.retraso_dias !== null || h.reprogramaciones > 0 || (h.fecha_original !== null && h.fecha_original !== h.fecha)) && (
@@ -175,7 +175,7 @@ type Entrada = { ev: EventoAgrupadorApi; cambio: CambioDeEvento };
 const ORDEN_HISTORIAL: readonly CambioDeEvento["hito"][] = ["zarpe", "arribo", "ingreso_cd", "inicio_operativo", "ingreso_stock", "ingreso_paquete", "hito_confirmado"];
 const TITULO_GRUPO = (h: CambioDeEvento["hito"]): string => (h === "ingreso_paquete" ? "Ingreso de paquetes" : h === "hito_confirmado" ? "Marcado como ocurrido" : ETIQUETA_HITO[h]);
 
-/** El texto de un cambio de un hito: «15-nov → 03-dic». */
+/** El texto de un cambio de un hito: «15-nov-26 → 03-dic-26». */
 function textoPar(c: CambioDeEvento, hoy: string): string {
   const hora = (v: string | null) => (v === null ? "—" : c.hito === "inicio_operativo" ? `${fechaCorta(v.slice(0, 10), hoy)}${v.length > 10 ? ` ${v.slice(11, 16)}` : ""}` : fechaCorta(v, hoy));
   if (c.hito === "hito_confirmado") {
@@ -223,10 +223,10 @@ function CambiosPorHito({ embarqueId, hitos, hoy }: { embarqueId: string; hitos:
           <ul className="mt-1 divide-y divide-borde rounded-md border border-borde bg-superficie">
             {g.items.map(({ ev, cambio }) => (
               <li key={`${ev.id}-${cambio.paquete ?? ""}`} className="break-words px-3 py-1.5 text-sm">
-                <span className="font-medium tabular-nums">{cambio.paquete ? `${cambio.paquete}: ` : ""}{textoPar(cambio, hoy)}</span>
+                <span className="font-medium num">{cambio.paquete ? `${cambio.paquete}: ` : ""}{textoPar(cambio, hoy)}</span>
                 <span className="block text-xs text-tinta-suave">
                   {ev.causa ? `Causa: ${ETIQUETA_CAUSA_FECHA[ev.causa]}` : "Sin causa registrada"}
-                  {ev.motivo ? ` · “${ev.motivo}”` : ""} · {ev.usuario_nombre ?? "—"} · {fechaHora(ev.created_at)}
+                  {ev.motivo ? ` · “${ev.motivo}”` : ""} · {ev.usuario_nombre ?? "—"} · {instantePantalla(ev.created_at)}
                 </span>
               </li>
             ))}

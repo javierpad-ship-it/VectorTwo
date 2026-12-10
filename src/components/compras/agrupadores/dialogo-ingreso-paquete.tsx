@@ -67,7 +67,7 @@ export function DialogoIngresoPaquete({
         <div className="space-y-1 rounded-lg border border-borde p-3 text-sm">
           <p>
             <MarcadorIngreso /> Ahora:{" "}
-            <strong className="tabular-nums">{propio ? `ingreso propio ${textoFechaHito(paquete.fecha_ingreso ?? null)}` : `hereda del embarque (${textoFechaHito(heredado)})`}</strong>
+            <strong className="num">{propio ? `ingreso propio ${textoFechaHito(paquete.fecha_ingreso ?? null)}` : `hereda del embarque (${textoFechaHito(heredado)})`}</strong>
           </p>
           {paquete.ajustado_desde && <p className="text-xs text-alerta">Ajustado a la llegada del embarque (antes: {fechaCorta(paquete.ajustado_desde, hoy)}).</p>}
           <p className="text-xs text-tinta-suave">

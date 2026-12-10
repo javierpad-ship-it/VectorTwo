@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import type { CompraDeViajeApi, CompraSinViajeApi, EntregaSinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
 import { ETIQUETA_ORIGEN_COMPRA } from "@/lib/compras/tipos-api";
+import { fechaPantalla } from "@/lib/formato";
 import { ETIQUETA_ESTADO_SEGUN_OC } from "../vista-etapas";
 import { mesCorto, unidades } from "../formato";
 import { textoCostoMonedas, textoLinea } from "./vista-agrupadores";
@@ -41,8 +42,8 @@ export function TablaEntregasSinEmbarque({
     { clave: "linea", titulo: "Línea", render: (e) => <span className="whitespace-nowrap text-xs">{textoLinea(e.linea)}</span> },
     { clave: "mes", titulo: "Mes", render: (e) => <span className="whitespace-nowrap text-xs">{mesCorto(e.periodo)}</span> },
     { clave: "estado", titulo: "Compra en", render: (e) => <Badge tono={e.compra.estado === "borrador" ? "neutro" : "marca"}>{ETIQUETA_ESTADO_SEGUN_OC[e.compra.estado]}</Badge> },
-    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (e) => <span className="font-mono tabular-nums">{unidades(e.unidades)}</span> },
-    { clave: "sin", titulo: "Sin asignar", className: "text-right", render: (e) => <span className="font-mono font-medium tabular-nums">{unidades(e.sin_asignar)}</span> },
+    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (e) => <span className="num">{unidades(e.unidades)}</span> },
+    { clave: "sin", titulo: "Sin asignar", className: "text-right", render: (e) => <span className="font-medium num">{unidades(e.sin_asignar)}</span> },
   ];
   return <DataTable columnas={columnas} filas={entregas as EntregaSinEmbarqueApi[]} claveFila={(e) => e.entrega_id} cargando={cargando} vacio={vacio} />;
 }
@@ -69,7 +70,7 @@ export function TablaCompras({
     { clave: "marca", titulo: "", render: (c) => <Checkbox checked={seleccion.has(c.id)} onChange={(v) => onAlternar(c.id, v)} label={`Marcar la compra ${c.numero}`} /> },
     { clave: "compra", titulo: "Compra", render: (c) => enlaceCompra(c.id, c.numero) },
     { clave: "proveedor", titulo: "Proveedor", render: (c) => <span className="text-xs">{c.proveedor.nombre}</span> },
-    { clave: "fecha", titulo: "Fecha", render: (c) => <span className="whitespace-nowrap text-xs">{c.fecha_compra}</span> },
+    { clave: "fecha", titulo: "Fecha", render: (c) => <span className="whitespace-nowrap text-xs">{fechaPantalla(c.fecha_compra)}</span> },
     ...(conOrigen
       ? [
           {
@@ -80,9 +81,9 @@ export function TablaCompras({
         ]
       : []),
     { clave: "estado", titulo: "Estado", render: (c) => <Badge tono={c.estado === "borrador" ? "neutro" : c.estado === "confirmada" ? "marca" : "exito"}>{ETIQUETA_ESTADO_SEGUN_OC[c.estado]}</Badge> },
-    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (c) => <span className="font-mono tabular-nums">{unidades(c.unidades)}</span> },
-    { clave: "costo", titulo: "Costo", className: "text-right", render: (c) => <span className="whitespace-nowrap font-mono text-xs tabular-nums">{textoCostoMonedas(c.costo)}</span> },
-    { clave: "sin", titulo: "Sin embarque", className: "text-right", render: (c) => <span className="font-mono tabular-nums">{unidades(c.unidades_sin_embarque)}</span> },
+    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (c) => <span className="num">{unidades(c.unidades)}</span> },
+    { clave: "costo", titulo: "Costo", className: "text-right", render: (c) => <span className="whitespace-nowrap text-xs num">{textoCostoMonedas(c.costo)}</span> },
+    { clave: "sin", titulo: "Sin embarque", className: "text-right", render: (c) => <span className="num">{unidades(c.unidades_sin_embarque)}</span> },
   ];
   return <DataTable columnas={columnas} filas={compras as CompraFila[]} claveFila={(c) => c.id} cargando={cargando} vacio={vacio} />;
 }

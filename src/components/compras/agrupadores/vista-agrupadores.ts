@@ -12,7 +12,7 @@ import type {
 } from "@/lib/compras/agrupadores/tipos-api";
 import { ESTADOS_VIAJE } from "@/lib/compras/agrupadores/tipos";
 import { ETIQUETA_ROL, esRestringidoEnCompras, puedeEditarMaestros, puedeSerResponsableGm, type Rol } from "@/lib/auth/roles";
-import { plural } from "@/lib/formato";
+import { fechaPantalla, plural } from "@/lib/formato";
 import { dinero, mesCorto, unidades } from "../formato";
 
 /**
@@ -269,11 +269,10 @@ export function textoCostoMonedas(c: CostoPorMonedaApi): string {
   return partes.length === 0 ? "—" : partes.join(" · ");
 }
 
-/** `2026-11-20` → `20/11/2026`; `—` si no hay fecha o no es válida. */
+/** `2026-11-20` → `20-nov-26` (`fechaPantalla`, UX 7); `—` si no hay fecha o no es válida. */
 export function textoFecha(fecha: string | null): string {
   if (fecha === null || !FECHA.test(fecha)) return "—";
-  const [a, m, d] = fecha.split("-");
-  return `${d}/${m}/${a}`;
+  return fechaPantalla(fecha);
 }
 
 /** `Embarque 261101`, `Viaje 261001`, `Paquete 261101`: la pantalla siempre antepone el tipo (§2.2). */

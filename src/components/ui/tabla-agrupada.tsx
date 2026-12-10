@@ -40,7 +40,7 @@ export function TablaAgrupada<T>({
       {grupos.map((g, i) => (
         <details key={g.grupo} open={i === 0} className="rounded-lg border border-borde">
           <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-medium text-tinta">
-            {g.grupo} <span className="font-mono tabular-nums text-tinta-suave">({g.filas.length})</span>
+            {g.grupo} <span className="num text-tinta-suave">({g.filas.length})</span>
           </summary>
           <div className="px-2 pb-2">
             <DataTable etiqueta={`${etiqueta} · ${g.grupo}`} columnas={columnas} filas={g.filas} claveFila={claveFila} claseFila={claseFila} />

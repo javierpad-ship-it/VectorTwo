@@ -1,7 +1,5 @@
 import {
   diasEntre,
-  etiquetaDiaMes,
-  etiquetaFecha,
   etiquetaMes,
   esMomentoFuturo,
   rangoConfirmado,
@@ -22,6 +20,7 @@ import {
   type IngresoPaqueteCuerpo,
   type PaqueteApi,
 } from "@/lib/compras/agrupadores/tipos-api";
+import { fechaHoraPantalla, fechaPantalla } from "@/lib/formato";
 
 /**
  * Lógica pura de las pantallas de fechas del embarque (ficha 08b-1b §4.3 a §4.5): el formulario del diálogo «Fechas del embarque», el
@@ -39,22 +38,23 @@ export function ahoraEnLima(reloj: Date = new Date()): AhoraLima {
   return { fecha: `${d("year")}-${d("month")}-${d("day")}`, hora: `${d("hour")}:${d("minute")}` };
 }
 
-/** `2026-11-15` → `15-nov` (o `15-nov-2027` si no es del año de `hoy`): las fechas de las frases de la vista previa y del historial. */
+/**
+ * `2026-11-15` → `15-nov-26`: las fechas de las frases de la vista previa y del historial. Desde UX 7 (decisión 462) es el formato único de
+ * pantalla, siempre con año (`fechaPantalla`), así que `hoy` ya no se usa: se conserva la firma para no tocar a quien la llama.
+ */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- `hoy` queda sin uso desde UX 7 (siempre con año); se conserva la firma.
 export function fechaCorta(fecha: string | null | undefined, hoy: string): string {
-  if (!fecha) return "—";
-  const dia = etiquetaDiaMes(fecha);
-  return fecha.slice(0, 4) === hoy.slice(0, 4) ? dia : `${dia}-${fecha.slice(0, 4)}`;
+  return fechaPantalla(fecha);
 }
 
-/** Una fecha con su hora opcional: `2026-11-05 09:22` → `05-nov 09:22`. */
+/** Una fecha con su hora opcional: `2026-11-05 09:22` → `05-nov-26 09:22` (`fechaHoraPantalla`; `hoy` sin uso, como en `fechaCorta`). */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- `hoy` queda sin uso desde UX 7 (siempre con año); se conserva la firma.
 export function fechaHoraCorta(valor: string | null | undefined, hoy: string): string {
-  if (!valor) return "—";
-  const hora = valor.length > 10 ? valor.slice(11, 16) : "";
-  return `${fechaCorta(valor.slice(0, 10), hoy)}${hora ? ` ${hora}` : ""}`;
+  return fechaHoraPantalla(valor);
 }
 
-/** `dd/mm/aaaa` con la hora si la tiene: la fecha de un hito en la tabla y en la línea de tiempo. */
-export const textoFechaHito = (fecha: string | null, hora: string | null = null): string => (fecha === null ? "—" : `${etiquetaFecha(fecha)}${hora ? ` ${hora.slice(0, 5)}` : ""}`);
+/** `04-abr-27` con la hora si la tiene (`04-abr-27 09:22`): la fecha de un hito en la tabla y en la línea de tiempo. */
+export const textoFechaHito = (fecha: string | null, hora: string | null = null): string => (fecha === null ? "—" : fechaHoraPantalla(fecha, hora));
 
 /** «+10 d» o «−3 d» para el retraso de un hito contra lo planeado al crear. */
 export const textoRetraso = (dias: number): string => (dias > 0 ? `+${dias} d` : `−${Math.abs(dias)} d`);
@@ -114,7 +114,7 @@ export function textoEstadoCorto(h: Pick<HitoApi, "estado" | "fecha">, hoy: stri
   }
 }
 
-/** La lista y las tarjetas: «Arribo · 18-nov · Previsto» o «Ingreso CD · 08-nov · Vencido (hace 4 días)». */
+/** La lista y las tarjetas: «Arribo · 18-nov-26 · Previsto» o «Ingreso CD · 08-nov-26 · Vencido (hace 4 días)». */
 export function textoProximoHito(h: { hito: Hito; fecha: string | null; hora: string | null; estado: HitoApi["estado"] } | null | undefined, hoy: string): string {
   if (!h) return "Sin pendientes";
   const fecha = h.fecha === null ? "sin fecha" : fechaHoraCorta(h.hora ? `${h.fecha} ${h.hora}` : h.fecha, hoy);
@@ -292,7 +292,7 @@ export function cuerpoDeFechas(e: EmbarqueParaFechas, f: FormFechas, ahora: Ahor
       ["el arribo", f.arribo, r >= 2 && !esLocal],
       ["el Ingreso CD", f.ingresoCd, r >= 3],
     ];
-    for (const [nombre, fecha, aplica] of fechas) if (aplica && fecha !== "" && fecha > ahora.fecha) noFutura.push(`No puedes marcar como ocurrido ${nombre} con una fecha futura (${etiquetaFecha(fecha)}).`);
+    for (const [nombre, fecha, aplica] of fechas) if (aplica && fecha !== "" && fecha > ahora.fecha) noFutura.push(`No puedes marcar como ocurrido ${nombre} con una fecha futura (${fechaPantalla(fecha)}).`);
     if (r >= 4 && f.inicioFecha !== "" && esMomentoFuturo(f.inicioFecha, f.inicioHora || null, ahora)) noFutura.push("No puedes marcar como ocurrido el inicio operativo con una fecha futura.");
   }
   if (f.confirmado === "zarpe" && f.zarpe === "") falta = "Pon la fecha del zarpe para marcarlo como ocurrido.";
@@ -349,7 +349,7 @@ const NOMBRE_CAMBIO: Record<CambioFechaApi["hito"], string> = {
 
 const NOMBRE_HITO_CONFIRMADO: Record<string, string> = { zarpe: "el zarpe", arribo: "el arribo", ingreso_cd: "el Ingreso CD", inicio_operativo: "el inicio operativo" };
 
-/** «Ingreso CD: 15-nov → 03-dic (+18 d)». */
+/** «Ingreso CD: 15-nov-26 → 03-dic-26 (+18 d)». */
 export function textoCambioFecha(c: CambioFechaApi, hoy: string): string {
   if (c.hito === "hito_confirmado") {
     const nombre = (v: string | null) => (v === null ? "ninguno" : (NOMBRE_HITO_CONFIRMADO[v] ?? v));
@@ -418,7 +418,7 @@ export function cambiosDeEvento(ev: Pick<EventoAgrupadorApi, "accion" | "antes" 
   return salida;
 }
 
-/** Cambios de un evento en una línea: «Ingreso CD 15-nov → 03-dic · Ingreso al stock 15-nov → 03-dic (sigue al Ingreso CD)». */
+/** Cambios de un evento en una línea: «Ingreso CD 15-nov-26 → 03-dic-26 · Ingreso al stock 15-nov-26 → 03-dic-26 (sigue al Ingreso CD)». */
 export function textoCambiosDeEvento(cambios: readonly CambioDeEvento[], hoy: string): string {
   return cambios
     .map((c) => {

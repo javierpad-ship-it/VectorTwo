@@ -4,9 +4,9 @@ import { Badge } from "@/components/ui/badge";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { EsqueletoTabla, EsqueletoTarjetas } from "@/components/ui/esqueleto";
 import { OrdenTarjetas } from "@/components/ui/orden-tarjetas";
-import { plural } from "@/lib/formato";
+import { fechaPantalla, instantePantalla, plural } from "@/lib/formato";
 import { ETIQUETA_ORIGEN_COMPRA, type CompraApi } from "@/lib/compras/tipos-api";
-import { fechaHora, unidades } from "./formato";
+import { unidades } from "./formato";
 import { textoOc } from "./vista-oc";
 import { textoProximoHito } from "./vista-linea-tiempo";
 import { hrefEmbarque, hrefViaje, embarquesDeCompra, textoSinEmbarque, textoViajeCompra, unidadesSinEmbarque } from "./vista-agrupadores-compras";
@@ -30,7 +30,7 @@ import {
   type TotalesCompras,
 } from "./vista-compras";
 
-/** «🔴 Arribo · 18-nov · Previsto» (+1 tramo): el hito más urgente de la compra, con el estado siempre en texto. */
+/** «🔴 Arribo · 18-nov-26 · Previsto» (+1 tramo): el hito más urgente de la compra, con el estado siempre en texto. */
 function ProximoHito({ compra: c, hoy }: { compra: CompraApi; hoy?: string }) {
   const p = textoProximoHito(c.proximo_hito ?? null, hoy);
   if (p === null) return <span className="text-xs text-tinta-suave">{c.estado === "cancelada" ? "—" : "Sin hitos pendientes"}</span>;
@@ -40,7 +40,7 @@ function ProximoHito({ compra: c, hoy }: { compra: CompraApi; hoy?: string }) {
         <span aria-hidden="true">{p.marcador} </span>
         {p.hito}
       </p>
-      <p className="whitespace-nowrap tabular-nums" title={p.fechaCompleta ?? undefined}>
+      <p className="whitespace-nowrap num">
         {p.fecha ?? "Sin fecha"}
       </p>
       <p className="flex flex-wrap items-center gap-1">
@@ -119,7 +119,7 @@ function UltimoCambio({ compra: c }: { compra: CompraApi }) {
     <span className="block whitespace-nowrap text-xs">
       {u ? (
         <>
-          {u.nombre ?? "—"} <span className="text-tinta-suave">· {fechaHora(u.at)}</span>
+          {u.nombre ?? "—"} <span className="text-tinta-suave">· {instantePantalla(u.at)}</span>
         </>
       ) : (
         <span className="text-tinta-suave">Sin cambios</span>
@@ -163,19 +163,19 @@ function TarjetaCompra({ compra: c, enlace, hoy, masColumnas }: { compra: Compra
       <dl className="col-span-2 grid grid-cols-3 gap-2">
         <div>
           <dt className="text-[11px] text-tinta-suave">Unidades</dt>
-          <dd className="font-mono tabular-nums">{unidades(c.totales.unidades)}</dd>
+          <dd className="num">{unidades(c.totales.unidades)}</dd>
         </div>
         <div>
           <dt className="text-[11px] text-tinta-suave">Recibidas</dt>
-          <dd className="font-mono tabular-nums">{unidades(c.totales.recibidas)}</dd>
+          <dd className="num">{unidades(c.totales.recibidas)}</dd>
         </div>
         <div>
           <dt className="text-[11px] text-tinta-suave">Costo</dt>
-          <dd className="font-mono text-xs tabular-nums">{textoCosto(c)}</dd>
+          <dd className="text-xs num">{textoCosto(c)}</dd>
         </div>
       </dl>
       <p className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-tinta-suave">
-        <span className="whitespace-nowrap tabular-nums">{c.fecha_compra}</span>
+        <span className="whitespace-nowrap num">{fechaPantalla(c.fecha_compra)}</span>
         <span aria-hidden="true">·</span>
         <span className="whitespace-nowrap">{plural(c.lineas.length, "línea", "líneas")}</span>
         {c.viaje && (
@@ -290,7 +290,7 @@ export function ListaCompras({
       titulo: "Próximo hito",
       render: (c) => <ProximoHito compra={c} hoy={hoy} />,
     },
-    { clave: "fecha", titulo: "Fecha", ordenable: true, render: (c) => <span className="whitespace-nowrap">{c.fecha_compra}</span> },
+    { clave: "fecha", titulo: "Fecha", ordenable: true, render: (c) => <span className="whitespace-nowrap">{fechaPantalla(c.fecha_compra)}</span> },
     {
       clave: "viaje",
       titulo: "Viaje",
@@ -306,22 +306,22 @@ export function ListaCompras({
         ),
     },
     { clave: "origen", titulo: "Origen", ordenable: true, render: (c) => <span className="whitespace-nowrap text-xs text-tinta-suave">{ETIQUETA_ORIGEN_COMPRA[c.origen]}</span> },
-    { clave: "lineas", titulo: "Líneas", ordenable: true, className: "text-right", render: (c) => <span className="font-mono tabular-nums">{c.lineas.length}</span> },
+    { clave: "lineas", titulo: "Líneas", ordenable: true, className: "text-right", render: (c) => <span className="num">{c.lineas.length}</span> },
     {
       clave: "unidades",
       titulo: "Unidades",
       ordenable: true,
       className: "text-right",
-      pie: totales && <span className="font-mono tabular-nums">{unidades(totales.unidades)}</span>,
-      render: (c) => <span className="font-mono tabular-nums">{unidades(c.totales.unidades)}</span>,
+      pie: totales && <span className="num">{unidades(totales.unidades)}</span>,
+      render: (c) => <span className="num">{unidades(c.totales.unidades)}</span>,
     },
     {
       clave: "costo",
       titulo: "Costo",
       ordenable: true,
       className: "text-right",
-      pie: totales && <span className="whitespace-nowrap font-mono tabular-nums">{textoCostoTotales(totales)}</span>,
-      render: (c) => <span className="whitespace-nowrap font-mono tabular-nums">{textoCosto(c)}</span>,
+      pie: totales && <span className="whitespace-nowrap num">{textoCostoTotales(totales)}</span>,
+      render: (c) => <span className="whitespace-nowrap num">{textoCosto(c)}</span>,
     },
     { clave: "entregas", titulo: "Entregas", ordenable: true, render: (c) => <span className="whitespace-nowrap text-xs">{textoEntregas(c)}</span> },
     {
@@ -334,8 +334,8 @@ export function ListaCompras({
       titulo: "Recibidas",
       ordenable: true,
       className: "text-right",
-      pie: totales && <span className="font-mono tabular-nums">{unidades(totales.recibidas)}</span>,
-      render: (c) => <span className="font-mono tabular-nums">{unidades(c.totales.recibidas)}</span>,
+      pie: totales && <span className="num">{unidades(totales.recibidas)}</span>,
+      render: (c) => <span className="num">{unidades(c.totales.recibidas)}</span>,
     },
     {
       clave: "avisos",

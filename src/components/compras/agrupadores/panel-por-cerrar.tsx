@@ -373,7 +373,7 @@ export function PieEmbarque({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {cerrable && <Checkbox checked={marcado} onChange={onMarcar} label={`Marcar ${g.rotulo} para cerrar en bloque`} />}
         <p className="font-semibold text-tinta">
-          Vencido: <span className="tabular-nums">{unidades(g.vencido)} u</span>
+          Vencido: <span className="num">{unidades(g.vencido)} u</span>
           {g.estimado && <span className="ml-1 text-xs font-normal text-tinta-suave">(estimado)</span>}
         </p>
       </div>
@@ -411,7 +411,7 @@ export function PieEmbarque({
             return (
               <li key={claveP} className="space-y-1 rounded-md border border-borde bg-superficie p-2">
                 <p className="break-words font-medium text-tinta">
-                  {tituloPaquete(p)}: <span className="tabular-nums">{unidades(p.vencido)} u</span>
+                  {tituloPaquete(p)}: <span className="num">{unidades(p.vencido)} u</span>
                 </p>
                 <p className="break-words text-xs text-tinta-suave">{detallePaquete(p)}</p>
                 {p.compras.length > 0 && (
@@ -486,7 +486,7 @@ export function TarjetaCompraLlegada({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {cerrable && <Checkbox checked={marcado} onChange={onMarcar} label={`Marcar ${g.rotulo} para cerrar en bloque`} />}
           <p className="font-semibold text-tinta">
-            Vencido: <span className="tabular-nums">{unidades(g.vencido)} u</span>
+            Vencido: <span className="num">{unidades(g.vencido)} u</span>
             {g.estimado && <span className="ml-1 text-xs font-normal text-tinta-suave">(estimado)</span>}
           </p>
         </div>
@@ -571,7 +571,7 @@ export function ListaCierres({
             <li key={c.id} className="flex min-w-0 flex-wrap items-start justify-between gap-2 py-2" data-cierre={c.id}>
               <div className="min-w-0 space-y-0.5">
                 <p className={`break-words font-medium ${t.deshecho ? "text-tinta-suave line-through" : "text-tinta"}`}>
-                  {t.que} · <span className="tabular-nums">{t.cifra}</span>
+                  {t.que} · <span className="num">{t.cifra}</span>
                 </p>
                 <p className="text-xs text-tinta-suave">
                   {t.cuando} · {t.quien}

@@ -275,14 +275,14 @@ export function DialogoProgramarBarrer({
       titulo: "Dónde está",
       render: (l) => <span className="whitespace-nowrap text-xs">{l.paquete_id === null ? "Sin paquete" : `Paquete ${emb.paquetes.find((p) => p.id === l.paquete_id)?.nombre ?? ""}`}</span>,
     },
-    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (l) => <span className="font-mono tabular-nums">{unidades(l.unidades)} u</span> },
+    { clave: "unidades", titulo: "Unidades", className: "text-right", render: (l) => <span className="num">{unidades(l.unidades)} u</span> },
     {
       clave: "asignado",
       titulo: "Asignado",
       className: "text-right",
       render: (l) => {
         const x = resumen.porLote.get(l.id);
-        return <span className="whitespace-nowrap font-mono text-xs tabular-nums">{x ? `${unidades(x.asignado)} de ${unidades(x.total)} u` : "—"}</span>;
+        return <span className="whitespace-nowrap text-xs num">{x ? `${unidades(x.asignado)} de ${unidades(x.total)} u` : "—"}</span>;
       },
     },
   ];
@@ -405,7 +405,7 @@ export function DialogoProgramarBarrer({
                             value={t.unidades[l.id] ?? ""}
                             onChange={(e) => escribirUnidades(t.clave, l.id, e.target.value)}
                             aria-label={`Unidades de ${l.compra.numero}, ${textoLinea(l.linea)}, en la tanda ${i + 1}`}
-                            className="w-24 text-right font-mono tabular-nums"
+                            className="w-24 text-right num"
                             disabled={ocupado}
                             autoComplete="off"
                           />
@@ -435,7 +435,7 @@ export function DialogoProgramarBarrer({
         </section>
 
         <p className="text-sm" aria-live="polite">
-          <strong className="tabular-nums">{textoAsignado(resumen.asignado, resumen.total)}</strong>
+          <strong className="num">{textoAsignado(resumen.asignado, resumen.total)}</strong>
           {sinRepartir > 0 && resumen.asignado > 0 ? ` · faltan ${unidades(sinRepartir)} u: se quedan donde están.` : ""}
           {sinRepartir < 0 ? " · te pasaste de unidades." : ""}
         </p>

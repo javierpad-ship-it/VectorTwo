@@ -142,7 +142,7 @@ function ContenidoReferencia({
         <div className="space-y-1">
           <p className="text-sm font-medium text-tinta">{textoNecesidad(r)}</p>
           <p className="text-sm text-tinta">
-            Saldo por comprar {tramo}: <b className="font-mono tabular-nums">{unidades(r.saldoTramo)} u</b> <span className="text-xs text-tinta-suave">(ya descuenta lo firme en camino)</span>
+            Saldo por comprar {tramo}: <b className="num">{unidades(r.saldoTramo)} u</b> <span className="text-xs text-tinta-suave">(ya descuenta lo firme en camino)</span>
           </p>
           {conSaldo.length > 0 && <p className="break-words text-xs text-tinta-suave">{conSaldo.map((m) => `${nombreMes(m.periodo)} ${unidades(m.saldo)}`).join(" · ")}</p>}
           {r.saldoDespues > 0 && ultimo && (
