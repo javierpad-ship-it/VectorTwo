@@ -336,8 +336,9 @@ describe("mover la llegada esperada antes de la OC (§2.9)", () => {
   it("el diálogo lista las llegadas, la entera en embarque sin casilla, y «Mover» espera a la vista previa", () => {
     const h = html(createElement(DialogoMoverLlegada, { compra: conEmbarque(), kPrima: "2026-11", onMovida: noop, onRecargar: noop, onCerrar: noop }));
     for (const t of ["Mover la llegada esperada de C-000012", "Llegadas que mueves*", "200 u sin embarque", "300 u en el embarque 261101: no se mueve desde aquí.", "Nuevo mes de llegada esperada*", "Causa*", "Motivo*", "Revisar", "Mover"]) expect(h, t).toContain(t);
-    // Sin cuerpo válido «Mover» está desactivado y el porqué va escrito (UX 7b: el `title` no se ve en el celular).
-    expect(h).toMatch(/<button[^>]*disabled=""[^>]*>Mover<\/button>/);
+    // 0.32.6: «Mover» no queda desactivado; sin cuerpo válido, pulsarlo dice qué falta al pie (el `title` no se ve en el celular).
+    expect(h).not.toMatch(/<button[^>]*disabled=""[^>]*>Mover<\/button>/);
+    expect(h).toContain('role="status"');
     expect(h).not.toContain("title=\"Primero revisa");
     const sinK = html(createElement(DialogoMoverLlegada, { compra: conEmbarque(), kPrima: null, onMovida: noop, onRecargar: noop, onCerrar: noop }));
     expect(sinK).toContain("Todavía no hay un mes publicado");

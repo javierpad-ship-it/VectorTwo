@@ -2,6 +2,15 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.32.6 · UX 7c — 2026-12-10
+
+**El botón siempre se puede pulsar y dice qué dato falta** (pedido de Javier tras 0.32.5: «que me deje presionar el botón y me diga qué dato falta»).
+- **Ningún botón principal queda desactivado por datos que faltan.** En «Fechas del embarque» (y los otros seis diálogos de `DialogoMovimiento`), «Por cerrar › Reprogramar» y «Mover la llegada esperada», los botones solo se desactivan mientras calculan o aplican. Pulsarlos con un dato que falta pinta en rojo, al pie y junto a los botones, qué falta («Escribe el motivo: reprogramar lo pide.», «Elige la causa de la reprogramación.»…). Con todo completo, el primer toque muestra la vista previa y el segundo aplica, como en 0.32.5. La regla de negocio no cambia: aplicar exige una vista previa vigente cuando mueve meses.
+- **Aviso al pie (`AvisoPie`, nuevo en el kit)** con `role="status"`: los lectores de pantalla lo anuncian.
+- **Hallazgos de QA de 0.32.5:** «Reprogramar» y «Mover llegada» ahora también traen la vista previa y el error a la vista. Los textos «Calculando…» y «Aplicando…» siguen la acción que corre, también con la vista previa opcional. Traer a la vista respeta «reducir movimiento» (`traerALaVista`). Si la revisión de «Mover llegada» no devuelve cómo quedan las entregas, lo dice en vez de quedar en silencio.
+
+**Pruebas.** `tests/ux7.vista-previa-movil.test.ts` (5, con render de `AvisoPie`); `agrupadores.pantalla.render`, `agrupadores.pantalla.estatico`, `llegadas.pantalla` y `compras.etapas.pantalla` ajustadas a la regla nueva. **Despliegue.** Sin migración ni variables nuevas: solo publicar.
+
 ## 0.32.5 · UX 7b — 2026-12-10
 
 **«Guardar las fechas» ya no se queda muerto en el celular** (Javier: «Sigue sin dejarme grabar», embarque 261002 con el ingreso al stock fijado y vencido).

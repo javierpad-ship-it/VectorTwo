@@ -175,11 +175,13 @@ describe("movimientos con vista previa", () => {
     for (const t of ["Mueve 1 línea de 1 compra de nov-26 a dic-26", "C-000101", "DENIM · ALFA", "nov-26 · Embarque 261101 · P 261101", "dic-26 · Embarque 261101 · P 261101", "En dic-26, C-000101 queda con una sola entrega de 500 u."]) expect(h, t).toContain(t);
   });
 
-  it("fechas del embarque: un bloque por hito, motivo y causa, y no deja aplicar sin vista previa", () => {
+  it("fechas del embarque: un bloque por hito, motivo y causa; sin cambios los botones se pueden pulsar y el pie dice qué falta", () => {
     const h = html(createElement(DialogoFechas, { embarque: embarqueDetalleApi261101(), onAplicado: noop, onCerrar: noop }));
     for (const t of ["Fechas del embarque 261101", "Zarpe", "Arribo", "Ingreso CD", "Inicio operativo", "Ingreso al stock", "¿Ya ocurrió?", "Ahora: ", "20-nov-26", "igual al Ingreso CD", "Fijar fecha", "Motivo y causa", "Causa", "Motivo", "Ver vista previa", "Guardar las fechas", "Cambia alguna fecha o marca un hito como ocurrido."]) expect(h, t).toContain(t);
-    expect(h).toMatch(/<button[^>]*disabled=""[^>]*>Ver vista previa/);
-    expect(h).toMatch(/<button[^>]*disabled=""[^>]*>Guardar las fechas/);
+    // 0.32.6 (pedido de Javier): el botón no queda muerto; pulsarlo con un dato que falta lo dice en rojo al pie, junto a los botones.
+    expect(h).not.toMatch(/<button[^>]*disabled=""[^>]*>Ver vista previa/);
+    expect(h).not.toMatch(/<button[^>]*disabled=""[^>]*>Guardar las fechas/);
+    expect(h).toMatch(/<p role="status" aria-live="polite" class="[^"]*">Cambia alguna fecha o marca un hito como ocurrido\.<\/p>/);
   });
 
   it("agregar compras: filtros por viaje, proveedor, mes y texto; las candidatas llegan del servidor", () => {

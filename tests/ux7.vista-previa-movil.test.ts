@@ -1,39 +1,58 @@
 import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { AvisoPie } from "../src/components/ui/aviso-pie";
 
 // Capturas de Javier (2026-12-10, «Fechas del embarque 261002» en el iPhone): «Guardar las fechas» desactivado sin explicación visible y el
-// campo de fecha saliéndose del recuadro. En 0.32.4 el aviso quedó escrito al pie; en 0.32.5 (UX 7b) el botón principal ya no queda muerto:
-// sin vista previa vigente, pulsarlo la calcula y la trae a la vista, y pulsarlo otra vez aplica.
+// campo de fecha saliéndose del recuadro. 0.32.4 escribió el aviso al pie; 0.32.5 hizo que el botón principal calcule la vista previa; 0.32.6
+// (pedido de Javier: «que me deje presionar el botón y me diga qué dato falta») lo deja pulsable siempre que no esté trabajando.
 const dialogo = readFileSync("src/components/compras/agrupadores/dialogo-movimiento.tsx", "utf8");
 const reprogramar = readFileSync("src/components/compras/agrupadores/dialogo-reprogramar-llegada.tsx", "utf8");
 const mover = readFileSync("src/components/compras/dialogo-mover-llegada.tsx", "utf8");
 const css = readFileSync("src/app/globals.css", "utf8");
 
-describe("vista previa obligatoria: el botón principal nunca queda muerto con un cuerpo válido", () => {
-  it("DialogoMovimiento: sin plan vigente el botón principal calcula la vista previa; con plan, aplica", () => {
-    expect(dialogo).toContain("onClick={() => void (pidePrevia ? previsualizar() : aplicar())} disabled={accion.ocupado || cuerpo === null}");
-    expect(dialogo).toContain("const pidePrevia = cuerpo !== null && planVigente === null && !previaOpcional;");
+describe("botón principal: siempre se puede pulsar y dice qué falta", () => {
+  it("DialogoMovimiento: solo se desactiva mientras trabaja; con datos que faltan marca la falta; sin plan, calcula la vista previa", () => {
+    expect(dialogo).toContain("<Button onClick={pulsarPrincipal} disabled={accion.ocupado}>");
+    expect(dialogo).toMatch(/function pulsarPrincipal\(\) \{\s+if \(cuerpo === null\) \{\s+setPidioConFalta\(true\);\s+return;/);
+    expect(dialogo).toContain("void (pidePrevia ? previsualizar() : aplicar());");
     // aplicar sigue exigiendo el plan vigente (huella) cuando la previa es obligatoria
     expect(dialogo).toContain("if (cuerpo === null || (planVigente === null && !previaOpcional)) return;");
+    expect(dialogo).toContain("<AvisoPie texto={textoPie} falta={cuerpo === null && pidioConFalta} />");
   });
-  it("el pie dice qué falta (la pista) o que primero sale la vista previa; nada se explica solo con `title`", () => {
-    expect(dialogo).toContain("verás primero la vista previa; revísala y vuelve a pulsarlo para aplicar.");
-    expect(dialogo).toContain("{cuerpo === null && pista ? (");
-    for (const f of [dialogo, reprogramar, mover]) expect(f).not.toMatch(/title=\{[^}]*vista previa/);
+  it("los textos de los botones siguen la acción que corre (vista previa o aplicar), también con previa opcional", () => {
+    expect(dialogo).toContain('{fase === "previa" ? "Calculando…" : "Ver vista previa"}');
+    expect(dialogo).toContain('{fase === "aplicar" ? "Aplicando…" : fase === "previa" ? "Calculando…" : textoAplicar}');
   });
-  it("la vista previa y el error se traen a la vista (en el celular quedan fuera de la pantalla)", () => {
-    expect(dialogo).toContain('refPlan.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" })');
-    expect(dialogo).toContain('refError.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" })');
+  it("Reprogramar llegada y Mover llegada siguen la misma regla, con la vista previa y el error traídos a la vista", () => {
+    for (const [f, sigue] of [
+      [reprogramar, "vigente === null ? previsualizar() : confirmar())} disabled={accion.ocupado}>"],
+      [mover, "vigente === null ? revisar() : mover())} disabled={accion.ocupado}>"],
+    ] as const) {
+      expect(f).toContain(sigue);
+      expect(f).toContain("falta={cuerpo === null && pidioConFalta}");
+      expect(f).toContain("traerALaVista(refVista.current)");
+      expect(f).toContain("traerALaVista(refError.current)");
+      expect(f).not.toMatch(/title=\{[^}]*(vista previa|revisa)/);
+    }
+    expect(dialogo).toContain("traerALaVista(refPlan.current)");
+    expect(dialogo).toContain("traerALaVista(refError.current)");
   });
-  it("Reprogramar llegada y Mover llegada siguen la misma regla", () => {
-    expect(reprogramar).toContain("vigente === null ? previsualizar() : confirmar()");
-    expect(mover).toContain("vigente === null ? revisar() : mover()");
+  it("AvisoPie: gris al informar, rojo cuando pulsaste y falta un dato; nada si no hay texto", () => {
+    expect(renderToStaticMarkup(createElement(AvisoPie, { texto: null }))).toBe("");
+    const info = renderToStaticMarkup(createElement(AvisoPie, { texto: "Al pulsar…" }));
+    expect(info).toContain("text-tinta-suave");
+    expect(info).toContain('role="status"');
+    const falta = renderToStaticMarkup(createElement(AvisoPie, { texto: "Escribe el motivo: reprogramar lo pide.", falta: true }));
+    expect(falta).toContain("text-alerta");
+    expect(falta).toContain("Escribe el motivo: reprogramar lo pide.");
   });
 });
 
 describe("fechas nativas en iPhone", () => {
-  it("sin ancho mínimo propio y con aspecto nativo solo en Safari táctil", () => {
-    expect(css).toMatch(/input\[type="date"\][\s\S]*?min-width: 0;/);
+  it("sin ancho mínimo propio y con aspecto nativo solo en Safari táctil, en @layer base", () => {
+    expect(css).toMatch(/@layer base \{\s+input\[type="date"\][\s\S]*?min-width: 0;/);
     expect(css).toMatch(/@supports \(-webkit-touch-callout: none\)[\s\S]*?appearance: none;/);
   });
 });

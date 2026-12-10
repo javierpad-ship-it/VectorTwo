@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/ui/alert";
+import { AvisoPie } from "@/components/ui/aviso-pie";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
+import { traerALaVista } from "@/components/ui/traer-a-la-vista";
 import { MAX_MOTIVO_CIERRE } from "@/lib/compras/agrupadores/tipos";
 import { ETIQUETA_AVISO_AGRUPADOR, ETIQUETA_CAUSA_FECHA, LISTA_CAUSAS_FECHA, type CausaFecha, type PlanFechasApi, type RespuestaReprogramarLlegadaApi, type VistaReprogramarCompraApi } from "@/lib/compras/agrupadores/tipos-api";
 import type { Mes } from "@/lib/compras/tipos";
@@ -50,9 +52,23 @@ export function DialogoReprogramarLlegada({
   const firma = cuerpo === null ? null : JSON.stringify(cuerpo);
   const vigente = guardado !== null && guardado.firma === firma ? guardado.vista : null;
   const esCompra = objetivo.tipo === "compra";
+  // Como en `DialogoMovimiento` (0.32.6): el botón solo se desactiva mientras trabaja; con un dato que falta, pulsarlo lo dice en rojo al
+  // pie; la vista previa y el error se traen a la vista (en el celular quedan fuera de la pantalla).
+  const [pidioConFalta, setPidioConFalta] = useState(false);
+  const refVista = useRef<HTMLElement>(null);
+  const refError = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (vigente !== null) traerALaVista(refVista.current);
+  }, [vigente]);
+  useEffect(() => {
+    if (accion.error) traerALaVista(refError.current);
+  }, [accion.error]);
 
   async function previsualizar() {
-    if (cuerpo === null || firma === null) return;
+    if (cuerpo === null || firma === null) {
+      setPidioConFalta(true);
+      return;
+    }
     const r = await accion.ejecutar(() => previsualizarReprogramacion(cuerpo));
     if (!r.ok) {
       if (reaccionError(r.error.codigo) === "recargar") await onDatosCambiaron();
@@ -74,7 +90,7 @@ export function DialogoReprogramarLlegada({
 
   const ofrecerRecarga = accion.error !== null && reaccionError(accion.error.codigo) === "ofrecer";
   const avisos = vigente?.avisos ?? [];
-  const textoPie = cuerpo === null ? (pista ?? null) : vigente === null && !accion.ocupado && !accion.error ? "Al pulsar «Reprogramar» verás primero la vista previa; revísala y vuelve a pulsarlo." : null;
+  const textoPie = cuerpo === null ? (pista ?? "Revisa los datos: falta completar alguno.") : vigente === null && !accion.ocupado && !accion.error ? "Al pulsar «Reprogramar» verás primero la vista previa; revísala y vuelve a pulsarlo." : null;
 
   return (
     <Modal
@@ -85,15 +101,14 @@ export function DialogoReprogramarLlegada({
       ancho="max-w-xl"
       pie={
         <>
-          {/* En el celular el `title` de un botón no se ve: el porqué va escrito al pie (UX 7b). */}
-          {textoPie && <p className="w-full text-right text-xs text-tinta-suave">{textoPie}</p>}
+          <AvisoPie texto={textoPie} falta={cuerpo === null && pidioConFalta} />
           <Button variante="secundario" onClick={onCerrar} disabled={accion.ocupado}>
             Cancelar
           </Button>
-          <Button variante="secundario" onClick={() => void previsualizar()} disabled={accion.ocupado || cuerpo === null}>
+          <Button variante="secundario" onClick={() => void previsualizar()} disabled={accion.ocupado}>
             {accion.ocupado && vigente === null ? "Calculando…" : "Ver vista previa"}
           </Button>
-          <Button onClick={() => void (vigente === null ? previsualizar() : confirmar())} disabled={accion.ocupado || cuerpo === null}>
+          <Button onClick={() => void (vigente === null ? previsualizar() : confirmar())} disabled={accion.ocupado}>
             {accion.ocupado ? (vigente === null ? "Calculando…" : "Reprogramando…") : "Reprogramar"}
           </Button>
         </>
@@ -101,17 +116,19 @@ export function DialogoReprogramarLlegada({
     >
       <div className="space-y-4">
         {accion.error && (
-          <Alert onCerrar={accion.limpiar}>
-            {textoErrorAccion(accion.error)}
-            {ofrecerRecarga && (
-              <>
-                {" "}
-                <button type="button" className="font-semibold underline underline-offset-2" onClick={() => void onRecargar()}>
-                  Recargar
-                </button>
-              </>
-            )}
-          </Alert>
+          <div ref={refError}>
+            <Alert onCerrar={accion.limpiar}>
+              {textoErrorAccion(accion.error)}
+              {ofrecerRecarga && (
+                <>
+                  {" "}
+                  <button type="button" className="font-semibold underline underline-offset-2" onClick={() => void onRecargar()}>
+                    Recargar
+                  </button>
+                </>
+              )}
+            </Alert>
+          </div>
         )}
         {esCompra ? (
           <Field label="Nuevo mes de llegada *" hint={`Desde ${mesLargo(meses[0] ?? periodoActual)}: lo que ya está cargado no se puede esperar.`}>
@@ -141,10 +158,9 @@ export function DialogoReprogramarLlegada({
         <Field label="Motivo *" hint={esCompra ? "Queda en el historial de la compra." : "Queda en el historial del embarque."}>
           <Textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={MAX_MOTIVO_CIERRE} rows={2} aria-required />
         </Field>
-        {cuerpo === null && pista && <p className="text-xs text-tinta-suave">{pista}</p>}
         {guardado !== null && vigente === null && cuerpo !== null && <Alert tono="info">Cambiaste algo: vuelve a mirar la vista previa antes de reprogramar.</Alert>}
         {vigente && (
-          <section aria-label="Vista previa" className="space-y-2 rounded-lg border border-marca/30 bg-marca-suave/40 p-3 text-sm">
+          <section ref={refVista} aria-label="Vista previa" className="space-y-2 rounded-lg border border-marca/30 bg-marca-suave/40 p-3 text-sm">
             <p className="break-words font-medium text-tinta">{textoVistaReprogramar(objetivo, vigente)}</p>
             {avisos.length > 0 && (
               <ul className="space-y-1 text-xs text-alerta">

@@ -195,7 +195,8 @@ describe("datos, kit de UI y errores", () => {
     expect(c).toMatch(/llamar\(planVigente === null \? cuerpo : \{ \.\.\.cuerpo, huella_plan: planVigente\.huella_plan \}, false\)/);
     expect(c).toMatch(/\(planVigente === null && !previaOpcional\)\) return/);
     // UX 7b: sin plan vigente, el botón principal calcula la vista previa en vez de quedar desactivado; aplicar sigue exigiéndola.
-    expect(c).toContain("onClick={() => void (pidePrevia ? previsualizar() : aplicar())} disabled={accion.ocupado || cuerpo === null}");
+    expect(c).toContain("void (pidePrevia ? previsualizar() : aplicar());");
+    expect(c).toContain("<Button onClick={pulsarPrincipal} disabled={accion.ocupado}>");
     expect(c).toMatch(/pideRelectura\(r\.error\.codigo\)/);
     // Los cuatro movimientos con vista previa pasan por el cascarón.
     for (const f of ["dialogo-fechas", "dialogo-ingreso-paquete", "dialogo-asignar", "dialogo-quitar", "dialogo-pasar-pendientes", "dialogo-mover-paquete", "dialogo-a-paquete"]) expect(fuente(`${DIR_COMPONENTES}/${f}.tsx`), f).toContain("<DialogoMovimiento");

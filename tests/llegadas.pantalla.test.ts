@@ -563,7 +563,7 @@ describe("estructura (patrones del frontend y 390 px)", () => {
     expect(rep).toContain("huella_plan: vigente.huella_plan");
     // UX 7b: sin vista previa vigente, «Reprogramar» la calcula primero; confirmar sigue exigiéndola.
     expect(rep).toContain("if (cuerpo === null || vigente === null) return;");
-    expect(rep).toContain("onClick={() => void (vigente === null ? previsualizar() : confirmar())} disabled={accion.ocupado || cuerpo === null}");
+    expect(rep).toContain("onClick={() => void (vigente === null ? previsualizar() : confirmar())} disabled={accion.ocupado}");
     expect(panel).toContain("previsualizarCierre(cuerpoCerrar(gs, datos.k_prima))");
     expect(panel).toContain("<Alert");
   });

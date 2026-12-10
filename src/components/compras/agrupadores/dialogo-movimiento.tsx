@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert } from "@/components/ui/alert";
+import { AvisoPie } from "@/components/ui/aviso-pie";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
+import { traerALaVista } from "@/components/ui/traer-a-la-vista";
 import { useConfirmar } from "@/components/ui/use-confirmar";
 import { ETIQUETA_AVISO_AGRUPADOR, type MovimientoApi, type PlanMovimientoApi, type RespuestaMovimientoApi, type UbicacionMovimientoApi } from "@/lib/compras/agrupadores/tipos-api";
 import { esPlan, useAccion, type ResultadoMovimiento } from "@/lib/compras/agrupadores/use-agrupadores";
@@ -125,42 +127,73 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
   const [guardado, setGuardado] = useState<{ firma: string; plan: PlanMovimientoApi } | null>(null);
   const firma = cuerpo === null ? null : JSON.stringify(cuerpo);
   const planVigente = guardado !== null && guardado.firma === firma ? guardado.plan : null;
-  // En el celular un botón desactivado no explica nada (su `title` no se ve) y la vista previa queda fuera de la pantalla: el botón principal
-  // nunca está muerto con un cuerpo válido. Sin plan vigente, pulsarlo calcula la vista previa y la trae a la vista; pulsarlo otra vez aplica.
+  // En el celular un botón desactivado no explica nada (su `title` no se ve) y la vista previa queda fuera de la pantalla. El botón principal
+  // solo se desactiva mientras trabaja: con datos que faltan, pulsarlo dice cuál en rojo al pie (pedido de Javier, 0.32.6); sin plan vigente,
+  // calcula la vista previa y la trae a la vista; con plan vigente, aplica con su huella.
   const pidePrevia = cuerpo !== null && planVigente === null && !previaOpcional;
+  const [fase, setFase] = useState<"previa" | "aplicar" | null>(null);
+  const [pidioConFalta, setPidioConFalta] = useState(false);
   const refPlan = useRef<HTMLDivElement>(null);
   const refError = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (planVigente !== null) refPlan.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    if (planVigente !== null) traerALaVista(refPlan.current);
   }, [planVigente]);
   // El error sale arriba del cuerpo: en el celular, con el cuerpo desplazado hasta los botones, no se vería.
   useEffect(() => {
-    if (accion.error) refError.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    if (accion.error) traerALaVista(refError.current);
   }, [accion.error]);
 
   async function previsualizar() {
-    if (cuerpo === null || firma === null) return;
-    const r = await accion.ejecutar(() => llamar(cuerpo, true));
-    if (!r.ok) {
-      if (pideRelectura(r.error.codigo)) await onRecargar?.();
+    if (cuerpo === null || firma === null) {
+      setPidioConFalta(true);
       return;
     }
-    if (esPlan(r.valor)) setGuardado({ firma, plan: r.valor });
+    setFase("previa");
+    try {
+      const r = await accion.ejecutar(() => llamar(cuerpo, true));
+      if (!r.ok) {
+        if (pideRelectura(r.error.codigo)) await onRecargar?.();
+        return;
+      }
+      if (esPlan(r.valor)) setGuardado({ firma, plan: r.valor });
+    } finally {
+      setFase(null);
+    }
   }
 
   async function aplicar() {
     if (cuerpo === null || (planVigente === null && !previaOpcional)) return;
     if (confirmar && planVigente !== null && !(await pedirConfirmacion({ titulo, mensaje: confirmar(planVigente), confirmar: textoAplicar, peligro: false }))) return;
-    const r = await accion.ejecutar(() => llamar(planVigente === null ? cuerpo : { ...cuerpo, huella_plan: planVigente.huella_plan }, false));
-    if (!r.ok) {
-      if (pideRelectura(r.error.codigo)) {
-        setGuardado(null);
-        await onRecargar?.();
+    setFase("aplicar");
+    try {
+      const r = await accion.ejecutar(() => llamar(planVigente === null ? cuerpo : { ...cuerpo, huella_plan: planVigente.huella_plan }, false));
+      if (!r.ok) {
+        if (pideRelectura(r.error.codigo)) {
+          setGuardado(null);
+          await onRecargar?.();
+        }
+        return;
       }
+      if (!esPlan(r.valor)) await onAplicado(r.valor);
+    } finally {
+      setFase(null);
+    }
+  }
+
+  function pulsarPrincipal() {
+    if (cuerpo === null) {
+      setPidioConFalta(true);
       return;
     }
-    if (!esPlan(r.valor)) await onAplicado(r.valor);
+    void (pidePrevia ? previsualizar() : aplicar());
   }
+
+  const textoPie =
+    cuerpo === null
+      ? (pista ?? "Revisa los datos: falta completar alguno.")
+      : pidePrevia && guardado === null && !accion.ocupado && !accion.error
+        ? `Al pulsar «${textoAplicar}» verás primero la vista previa; revísala y vuelve a pulsarlo para aplicar.`
+        : null;
 
   return (
     <Modal
@@ -171,26 +204,15 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
       ancho={ancho}
       pie={
         <>
-          {cuerpo === null && pista ? (
-            <p className="w-full text-right text-xs text-tinta-suave">{pista}</p>
-          ) : (
-            pidePrevia &&
-            guardado === null &&
-            !accion.ocupado &&
-            !accion.error && (
-              <p className="w-full text-right text-xs text-tinta-suave">
-                Al pulsar «{textoAplicar}» verás primero la vista previa; revísala y vuelve a pulsarlo para aplicar.
-              </p>
-            )
-          )}
+          <AvisoPie texto={textoPie} falta={cuerpo === null && pidioConFalta} />
           <Button variante="secundario" onClick={onCerrar} disabled={accion.ocupado}>
             Cancelar
           </Button>
-          <Button variante="secundario" onClick={() => void previsualizar()} disabled={accion.ocupado || cuerpo === null}>
-            {accion.ocupado && pidePrevia ? "Calculando…" : "Ver vista previa"}
+          <Button variante="secundario" onClick={() => void previsualizar()} disabled={accion.ocupado}>
+            {fase === "previa" ? "Calculando…" : "Ver vista previa"}
           </Button>
-          <Button onClick={() => void (pidePrevia ? previsualizar() : aplicar())} disabled={accion.ocupado || cuerpo === null}>
-            {accion.ocupado ? (pidePrevia ? "Calculando…" : "Aplicando…") : textoAplicar}
+          <Button onClick={pulsarPrincipal} disabled={accion.ocupado}>
+            {fase === "aplicar" ? "Aplicando…" : fase === "previa" ? "Calculando…" : textoAplicar}
           </Button>
         </>
       }
