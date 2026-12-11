@@ -170,7 +170,14 @@ export function Sidebar({
           </div>
           <div className="mt-2.5 flex items-center justify-between">
             <BotonSalir variante="menu" />
-            <span className="font-mono text-[10px] text-[var(--menu-secundario)]">v{APP_VERSION}</span>
+            {/* M16 (ficha 16 §4.2): la versión abre «Acerca de Vector2» (el estado de los módulos, que antes ocupaba Inicio). */}
+            <EnlaceMenu
+              href="/acerca"
+              onClick={() => onCerrar(false)}
+              className="inline-flex items-center rounded-sm font-mono text-[10px] text-[var(--menu-secundario)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11"
+            >
+              <span className="sr-only">Acerca de Vector2, </span>v{APP_VERSION}
+            </EnlaceMenu>
           </div>
         </div>
       </aside>

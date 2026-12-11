@@ -412,6 +412,7 @@ describe("QA de la tanda 1", () => {
   });
 
   it("el inicio nombra el módulo M2 como el menú", () => {
-    expect(fuente("src/app/(app)/page.tsx")).toContain('nombre: "Marcas y agrupaciones"');
+    // M16 (ficha 16 §4.2): el estado de los módulos pasó de Inicio a «Acerca de Vector2».
+    expect(fuente("src/app/(app)/acerca/page.tsx")).toContain('nombre: "Marcas y agrupaciones"');
   });
 });

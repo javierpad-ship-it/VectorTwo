@@ -1,0 +1,361 @@
+import { puedeSerResponsableGm, veSoloSusGmEnLlegadas, type Rol } from "@/lib/auth/roles";
+import { puedeVerRuta } from "@/lib/nav";
+import { agregar, calcularLinea, claseSemaforo, etiquetaImi, redondearImi, type LineaCalculada } from "@/lib/cobertura/calculo";
+import type { ClaseSemaforo, CodigoAvisoLinea, CoberturaApi, GrupoCobertura, Imi, LineaCoberturaApi, ParametrosCoberturaApi } from "@/lib/cobertura/tipos-api";
+import { formatearDecimal, formatearNumero, MESES_CORTOS } from "@/lib/formato";
+import { coincideBusqueda } from "@/lib/mesa/laminas";
+import { consultaFlujo, PARAMETROS_FLUJO_VACIOS } from "@/components/compras/vista-flujo";
+import { alcanceInicial, type Alcance } from "@/components/compras/filtros-compartidos";
+
+/**
+ * Lógica PURA de la cobertura de líneas de Inicio (M16, ficha 16 §4.3 y §4.4): filtros de la URL, formato y clase de la celda de IMI, jerarquía
+ * y orden de la grilla, y enlaces a la Mesa y al Flujo por rol. Sin React ni reloj. Los números de la cobertura salen de la MISMA función pura
+ * del servidor (`src/lib/cobertura/calculo.ts`); aquí solo se ordenan, se suman con `agregar` (Σ end ÷ Σ avg, nunca se promedian IMI) y se pintan.
+ */
+
+export const URL_COBERTURA = "/api/cobertura";
+
+export const TITULO_COBERTURA = "Cobertura de líneas · IMI a 3 meses";
+
+export const GRUPOS_COBERTURA: readonly { id: GrupoCobertura; label: string }[] = [
+  { id: "hombre", label: "Hombre" },
+  { id: "mujer", label: "Mujer" },
+  { id: "infantil", label: "Infantil" },
+];
+
+export const etiquetaGrupo = (g: GrupoCobertura): string => GRUPOS_COBERTURA.find((x) => x.id === g)?.label ?? g;
+
+/** Con el filtro dejando hasta estas líneas, los subtotales abren desplegados (§4.4). */
+export const LINEAS_PARA_ABRIR = 40;
+
+// ─── Formato ───
+
+/** `2026-12` → `dic-26` (el formato corto de mes de la app, con «set»). Texto tal cual si no es `aaaa-mm`. */
+export function mesPantalla(periodo: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(periodo);
+  if (!m) return periodo;
+  const mes = MESES_CORTOS[Number(m[2]) - 1];
+  return mes ? `${mes}-${m[1].slice(2)}` : periodo;
+}
+
+/** Unidades enteras con el separador de miles de la app. */
+export const unidades = (n: number): string => formatearNumero(Math.round(n) || 0);
+export const unidadesU = (n: number): string => `${unidades(n)} u`;
+
+/** Porcentaje con un decimal (sin el signo: la unidad va en el encabezado); «—» si no hay divisor. */
+export const porcentaje = (x: number | null): string => (x === null ? "—" : formatearDecimal(x, 1));
+
+/**
+ * Texto de la celda de IMI: «—» nulo, «sin venta» ∞, «99+» si el redondeado es ≥ 99 (las tres reglas de `etiquetaImi` del cálculo, que decide
+ * sobre el valor redondeado) y, si no, el valor redondeado a un decimal con el formato numérico de la app (el mismo del IMI del Flujo).
+ */
+export function textoImi(imi: Imi): string {
+  const e = etiquetaImi(imi);
+  if (imi === null || imi === "inf" || e === "99+") return e;
+  return formatearDecimal(redondearImi(imi), 1);
+}
+
+/** Factor de escala de Infantil: `×0.70`. */
+export const textoFactor = (k: number): string => `×${formatearDecimal(k, 2)}`;
+
+/** Clases del semáforo (§4.4): quiebre (< 1), corto (1 a < mínimo), sano y sobrestock o «sin venta». Solo tokens del tema. */
+export const CLASE_SEMAFORO: Record<ClaseSemaforo, string> = {
+  i0: "bg-quiebre-suave text-quiebre",
+  i1: "bg-aviso-suave text-aviso",
+  i2: "bg-exito-suave text-exito",
+  i3: "bg-marca-suave text-marca-oscura",
+};
+
+/** Clase de la celda (vacía sin dato: sin color). */
+export function claseCeldaImi(imi: Imi, p: Pick<ParametrosCoberturaApi, "banda_min" | "banda_max">): string {
+  const c = claseSemaforo(imi, p);
+  return c === null ? "" : CLASE_SEMAFORO[c];
+}
+
+/** Tooltip de la celda: «dic-26: stock fin de mes 900 u · venta prom. 3 meses siguientes 500 u». */
+export function tituloCeldaImi(mes: string, end: number, avg: number, mesesPromedio: number): string {
+  return `${mesPantalla(mes)}: stock fin de mes ${unidadesU(end)} · venta prom. ${mesesPromedio} meses siguientes ${unidadesU(avg)}`;
+}
+
+/** Detalle de «Llega»: «Firmes 1,200 u · sin OC 800 u · de meses vencidos: 100 u con OC, 50 u sin OC» (lo vencido solo si hay). */
+export function detalleLlegadas(l: SumaLlegadas): string {
+  const base = `Firmes ${unidadesU(l.firmes)} · sin OC ${unidadesU(l.posibles)}`;
+  if (l.vencidas_firmes <= 0 && l.vencidas_posibles <= 0) return base;
+  return `${base} · de meses vencidos: ${unidadesU(l.vencidas_firmes)} con OC, ${unidadesU(l.vencidas_posibles)} sin OC`;
+}
+
+/** Textos de los avisos por línea (punto de aviso de la columna Línea). */
+export function textoAvisoLinea(codigo: CodigoAvisoLinea, anio: number): string {
+  switch (codigo) {
+    case "sin_plan":
+      return "Sin plan: la mesa no tiene decisión ni propuesta de Claudio para esta línea; su venta es 0.";
+    case "cierre_menor_que_vendido":
+      return `El cierre de ${anio} es menor que lo ya vendido: el resto del año va en 0.`;
+    case "apertura_sin_valor":
+      return "Una tienda que abre (apertura) no tiene cifra: suma 0.";
+    case "aprobacion_desactualizada":
+      return "Tiene aprobación, pero su composición cambió después: se usa la propuesta de Claudio.";
+    case "curva_de_grupo":
+      return `Sus GML no tienen venta proyectada en ${anio + 1}: la venta se reparte con la curva de su mundo.`;
+    case "curva_plana":
+      return "Sin curva en la proyección: la venta se reparte en partes iguales.";
+    case "gml_inactivo":
+      return "Tiene un GML desactivado: su stock y sus llegadas suman igual.";
+  }
+}
+
+/** ¿La respuesta trae las cifras del plan? (Pregunta 3: si Javier dice «no», el servidor las omite al comprador y la columna «Venta Mesa» no se pinta.) */
+export function veCifrasPlan(api: Pick<CoberturaApi, "infantil" | "lineas">): boolean {
+  return api.infantil !== undefined || api.lineas.some((l) => l.fuente !== undefined);
+}
+
+// ─── Filtros en la URL (§4.4) ───
+
+export type FiltrosCobertura = {
+  genero: GrupoCobertura | null;
+  /** Clave de `claveMundo` (en Infantil, subgénero · mundo). Solo cuenta con un género elegido. */
+  mundo: string | null;
+  q: string;
+  /** Mes del indicador (`aaaa-mm`); `null` = el primero de la grilla. */
+  mes: string | null;
+  /** `true` = «Mis GM» elegido, `false` = «Todas» elegido, `null` = sin elegir (rige `alcanceInicial`). */
+  mio: boolean | null;
+};
+
+export const FILTROS_COBERTURA_VACIOS: FiltrosCobertura = { genero: null, mundo: null, q: "", mes: null, mio: null };
+
+const MAX_Q = 120;
+const MAX_MUNDO = 160;
+
+export function leerFiltrosCobertura(get: (clave: string) => string | null): FiltrosCobertura {
+  const genero = get("genero");
+  const g = GRUPOS_COBERTURA.some((x) => x.id === genero) ? (genero as GrupoCobertura) : null;
+  const mundo = get("mundo");
+  const mes = get("mes");
+  const mio = get("mio");
+  return {
+    genero: g,
+    mundo: g !== null && mundo !== null && mundo.trim() !== "" && mundo.length <= MAX_MUNDO ? mundo : null,
+    q: (get("q") ?? "").slice(0, MAX_Q),
+    mes: mes !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(mes) ? mes : null,
+    mio: mio === "1" ? true : mio === "0" ? false : null,
+  };
+}
+
+/** Índice del mes del indicador: el de la URL si está en la grilla; si no, el primero. */
+export function indiceMes(meses: readonly string[], mes: string | null): number {
+  const i = mes === null ? -1 : meses.indexOf(mes);
+  return i >= 0 ? i : 0;
+}
+
+/** «Mis GM» / «Todas»: se ofrece a comprador y gerente con combinaciones (`mis_gm`); abren en «Mis GM» salvo que la URL diga `mio=0`. */
+export function alcanceCobertura(rol: Rol, misGm: boolean, mio: boolean | null): { alcance: Alcance; ofrece: boolean } {
+  return alcanceInicial(rol, misGm ? 1 : 0, mio);
+}
+
+/** Clave del subtotal de una línea: el mundo (o «varios») y, en Infantil, el subgénero delante. */
+export function claveMundo(l: Pick<LineaCoberturaApi, "grupo" | "subgenero" | "mundo_id">): string {
+  const m = l.mundo_id ?? "varios";
+  return l.grupo === "infantil" ? `${l.subgenero ?? ""}~${m}` : m;
+}
+
+/** Rótulo del subtotal: el mundo o, en Infantil, «subgénero · mundo» (p. ej. «NIÑAS · URBANO»). */
+export function rotuloMundo(l: Pick<LineaCoberturaApi, "grupo" | "subgenero" | "mundo">): string {
+  return l.grupo === "infantil" ? `${l.subgenero ?? "Sin subgénero"} · ${l.mundo}` : l.mundo;
+}
+
+/** Opciones del filtro de mundo para un género, en el orden de los subtotales (Infantil por orden del subgénero; VARIOS al final). */
+export function opcionesMundo(lineas: readonly LineaCoberturaApi[], genero: GrupoCobertura | null): { id: string; label: string }[] {
+  if (genero === null) return [];
+  const vistas = new Map<string, { label: string; orden: number; varios: boolean }>();
+  for (const l of lineas) {
+    if (l.grupo !== genero) continue;
+    const id = claveMundo(l);
+    if (!vistas.has(id)) vistas.set(id, { label: rotuloMundo(l), orden: l.subgenero_orden ?? 0, varios: l.mundo_id === null });
+  }
+  return [...vistas.entries()]
+    .sort(([, a], [, b]) => a.orden - b.orden || Number(a.varios) - Number(b.varios) || a.label.localeCompare(b.label, "es"))
+    .map(([id, v]) => ({ id, label: v.label }));
+}
+
+/** Las líneas del alcance («Mis GM» o todas): lo que miran el indicador y la grilla. */
+export const lineasDelAlcance = (lineas: readonly LineaCoberturaApi[], alcance: Alcance): LineaCoberturaApi[] => (alcance === "mias" ? lineas.filter((l) => l.mia) : [...lineas]);
+
+/** Filtros de la grilla: género, mundo (dentro del género) y texto (título, subgénero, mundo y nombres de GML, sin mayúsculas ni acentos). */
+export function filtrarLineas(lineas: readonly LineaCoberturaApi[], f: Pick<FiltrosCobertura, "genero" | "mundo" | "q">): LineaCoberturaApi[] {
+  return lineas.filter(
+    (l) =>
+      (f.genero === null || l.grupo === f.genero) &&
+      (f.genero === null || f.mundo === null || claveMundo(l) === f.mundo) &&
+      coincideBusqueda({ titulo: l.titulo, mundo: l.subgenero ? `${l.subgenero} ${l.mundo}` : l.mundo, gml_nombres: l.gml.map((g) => g.nombre) }, f.q)
+  );
+}
+
+export const hayFiltrosGrilla = (f: Pick<FiltrosCobertura, "genero" | "mundo" | "q">): boolean => f.genero !== null || f.mundo !== null || f.q.trim() !== "";
+
+// ─── Cálculo en el navegador ───
+
+/** Cada línea calculada con el interruptor de llegadas (la misma función del servidor). */
+export function calcularLineas(api: Pick<CoberturaApi, "lineas" | "meses" | "anio" | "parametros">, incluirPosibles: boolean): Map<string, LineaCalculada> {
+  return new Map(api.lineas.map((l) => [l.lamina_id, calcularLinea(l, api.meses, api.anio, api.parametros, incluirPosibles)]));
+}
+
+// ─── Jerarquía de la grilla (§4.4) ───
+
+export type SumaLlegadas = { firmes: number; posibles: number; vencidas_firmes: number; vencidas_posibles: number; suma: number };
+
+export type FilaGrilla = {
+  clave: string;
+  nivel: "total" | "grupo" | "subtotal" | "linea";
+  titulo: string;
+  stock: number;
+  llega: SumaLlegadas;
+  /** Σ de la venta de la grilla («Venta Mesa»). */
+  venta: number;
+  end: number[];
+  avg: number[];
+  imi: Imi[];
+  /** Líneas que suma la fila (1 en una línea). */
+  lineas: number;
+  /** Solo en las filas de línea. */
+  linea?: LineaCoberturaApi;
+  /** Solo en los subtotales: si sus líneas se ven. */
+  abierto?: boolean;
+};
+
+const sumar = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
+
+function llegadasDe(ls: readonly LineaCoberturaApi[], incluirPosibles: boolean): SumaLlegadas {
+  let firmes = 0;
+  let posibles = 0;
+  let vf = 0;
+  let vp = 0;
+  for (const l of ls) {
+    firmes += sumar(l.llegadas.firmes);
+    posibles += sumar(l.llegadas.posibles);
+    vf += l.llegadas_vencidas.firmes;
+    vp += l.llegadas_vencidas.posibles;
+  }
+  return { firmes, posibles, vencidas_firmes: vf, vencidas_posibles: vp, suma: firmes + (incluirPosibles ? posibles : 0) };
+}
+
+const ventaDe = (l: LineaCoberturaApi): number => sumar(l.venta);
+
+function filaAgregada(clave: string, nivel: FilaGrilla["nivel"], titulo: string, ls: readonly LineaCoberturaApi[], calc: ReadonlyMap<string, LineaCalculada>, n: number, incluirPosibles: boolean): FilaGrilla {
+  const a = agregar(
+    ls.map((l) => calc.get(l.lamina_id)).filter((x): x is LineaCalculada => x !== undefined),
+    n
+  );
+  return { clave, nivel, titulo, stock: sumar(ls.map((l) => l.stock_ini)), llega: llegadasDe(ls, incluirPosibles), venta: sumar(ls.map(ventaDe)), end: a.end, avg: a.avg, imi: a.imi, lineas: ls.length };
+}
+
+function filaLinea(l: LineaCoberturaApi, calc: ReadonlyMap<string, LineaCalculada>, n: number, incluirPosibles: boolean): FilaGrilla {
+  const c = calc.get(l.lamina_id);
+  const vacio = Array.from({ length: n }, () => 0);
+  return {
+    clave: `l:${l.lamina_id}`,
+    nivel: "linea",
+    titulo: l.titulo,
+    stock: l.stock_ini,
+    llega: llegadasDe([l], incluirPosibles),
+    venta: ventaDe(l),
+    end: c?.end ?? vacio,
+    avg: c?.avg ?? vacio,
+    imi: c?.imi ?? vacio.map(() => null),
+    lineas: 1,
+    linea: l,
+  };
+}
+
+/** Clave estable de un subtotal (la que recuerda si se plegó a mano). */
+export const claveSubtotal = (grupo: GrupoCobertura, mundo: string): string => `m:${grupo}:${mundo}`;
+
+/**
+ * Filas de la grilla, en una sola tabla: Total (del género o de todo), y por cada género (si no hay uno elegido) su fila; dentro, un subtotal por
+ * mundo (en Infantil, por subgénero · mundo, ordenados por el orden del subgénero y luego por venta) y, si está abierto, sus líneas de mayor a
+ * menor venta. `abierto(clave, porDefecto)` dice si un subtotal se ve desplegado; por defecto, si el filtro deja hasta `LINEAS_PARA_ABRIR` líneas.
+ */
+export function filasGrilla(
+  lineas: readonly LineaCoberturaApi[],
+  calc: ReadonlyMap<string, LineaCalculada>,
+  n: number,
+  opciones: { genero: GrupoCobertura | null; incluirPosibles: boolean; abierto?: (clave: string, porDefecto: boolean) => boolean }
+): FilaGrilla[] {
+  if (lineas.length === 0) return [];
+  const { genero, incluirPosibles } = opciones;
+  const porDefecto = lineas.length <= LINEAS_PARA_ABRIR;
+  const abierto = opciones.abierto ?? ((_: string, d: boolean) => d);
+  const filas: FilaGrilla[] = [filaAgregada("total", "total", genero === null ? "Total" : `Total ${etiquetaGrupo(genero)}`, lineas, calc, n, incluirPosibles)];
+  const porVenta = (a: LineaCoberturaApi, b: LineaCoberturaApi) => ventaDe(b) - ventaDe(a) || a.titulo.localeCompare(b.titulo, "es") || a.lamina_id.localeCompare(b.lamina_id);
+  for (const g of GRUPOS_COBERTURA) {
+    const delGrupo = lineas.filter((l) => l.grupo === g.id);
+    if (delGrupo.length === 0) continue;
+    if (genero === null) filas.push(filaAgregada(`g:${g.id}`, "grupo", g.label, delGrupo, calc, n, incluirPosibles));
+    const mundos = new Map<string, LineaCoberturaApi[]>();
+    for (const l of delGrupo) {
+      const k = claveMundo(l);
+      const lista = mundos.get(k);
+      if (lista) lista.push(l);
+      else mundos.set(k, [l]);
+    }
+    const subtotales = [...mundos.entries()].map(([k, ls]) => ({ k, ls, venta: sumar(ls.map(ventaDe)), orden: ls[0].subgenero_orden ?? 0 }));
+    subtotales.sort((a, b) => (g.id === "infantil" ? a.orden - b.orden : 0) || b.venta - a.venta || rotuloMundo(a.ls[0]).localeCompare(rotuloMundo(b.ls[0]), "es"));
+    for (const s of subtotales) {
+      const clave = claveSubtotal(g.id, s.k);
+      const fila = filaAgregada(clave, "subtotal", rotuloMundo(s.ls[0]), s.ls, calc, n, incluirPosibles);
+      fila.abierto = abierto(clave, porDefecto);
+      filas.push(fila);
+      if (fila.abierto) for (const l of [...s.ls].sort(porVenta)) filas.push(filaLinea(l, calc, n, incluirPosibles));
+    }
+  }
+  return filas;
+}
+
+// ─── Enlaces por rol (§4.1 y §4.4) ───
+
+/** La lámina en la Mesa (`leerFiltrosUrl` de la Mesa entiende `grupo` y `lamina`; el año solo si no es el que la Mesa abre por defecto). */
+export function enlaceMesa(l: Pick<LineaCoberturaApi, "grupo" | "lamina_id">, api: Pick<CoberturaApi, "anio" | "anio_origen">): string {
+  const q = new URLSearchParams();
+  if (api.anio_origen !== "derivado") q.set("anio", String(api.anio));
+  q.set("grupo", l.grupo);
+  q.set("lamina", l.lamina_id);
+  return `/planificacion/mesa?${q.toString()}`;
+}
+
+export type EnlaceFlujo = {
+  href: string;
+  rotulo: string;
+  /** Lleva `llegadas=` (abre la sección de llegadas de su único GML). */
+  conLlegadas: boolean;
+  /** Excepción de la 297: línea de GM ajeno para quien solo ve las llegadas de sus GM. */
+  excepcion: boolean;
+};
+
+/**
+ * Destino en el Flujo (contrato de URL por id de UX 3, armado con `consultaFlujo`): con un GML, su género, mundo y línea y `llegadas=linea:<gml>`;
+ * con varios, el Flujo filtrado por género (y mundo si la lámina tiene uno). Excepción de la decisión 297 (`veSoloSusGmEnLlegadas`): con una línea
+ * de GM ajeno, sin `llegadas=` y con el rótulo que lo explica. Para quien puede tener GM, una línea ajena abre en «Todas» (`mio=0`): si no, el
+ * Flujo abriría en «Mis líneas» y la escondería.
+ */
+export function enlaceFlujo(l: Pick<LineaCoberturaApi, "gml" | "mundo_id" | "mia">, rol: Rol): EnlaceFlujo {
+  const ajena = !l.mia;
+  const excepcion = veSoloSusGmEnLlegadas(rol) && ajena;
+  const rotulo = excepcion ? "Ver en el Flujo (las llegadas las ve su responsable)" : "Ver llegadas en el Flujo";
+  const mio = puedeSerResponsableGm(rol) && ajena ? false : null;
+  if (l.gml.length === 0) return { href: "/compras/flujo", rotulo, conLlegadas: false, excepcion };
+  const g = l.gml[0];
+  const uno = l.gml.length === 1;
+  const llegadas = uno && !excepcion ? `linea:${g.id}` : null;
+  const q = consultaFlujo({
+    ...PARAMETROS_FLUJO_VACIOS,
+    mio,
+    genero: g.genero_id,
+    mundo: uno ? g.mundo_id : l.mundo_id,
+    linea: uno ? g.linea_id : null,
+    llegadas,
+  });
+  return { href: q === "" ? "/compras/flujo" : `/compras/flujo?${q}`, rotulo, conLlegadas: llegadas !== null, excepcion };
+}
+
+/** ¿El título de la línea abre la Mesa? Quien puede abrirla (admin, planner y gerente); el comprador va al Flujo. */
+export const tituloAbreMesa = (rol: Rol): boolean => puedeVerRuta(rol, "/planificacion/mesa");

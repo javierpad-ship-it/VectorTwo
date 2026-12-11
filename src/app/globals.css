@@ -31,6 +31,9 @@
   --aviso: #b45309;
   --aviso-suave: #fef3c7;
   --neutro-suave: #eef0f3;
+  /* M16 (ficha 16 §4.4): quiebre del IMI a 3 meses (< 1 mes de cobertura), más oscuro que `alerta` (naranja). #9b1c12 sobre #fbe3e1: 6,6:1. */
+  --quiebre: #9b1c12;
+  --quiebre-suave: #fbe3e1;
 }
 
 @theme inline {
@@ -49,6 +52,8 @@
   --color-aviso: var(--aviso);
   --color-aviso-suave: var(--aviso-suave);
   --color-neutro-suave: var(--neutro-suave);
+  --color-quiebre: var(--quiebre);
+  --color-quiebre-suave: var(--quiebre-suave);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }

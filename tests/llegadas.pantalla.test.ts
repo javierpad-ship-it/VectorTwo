@@ -142,7 +142,8 @@ describe("R-21 · la alerta al entrar", () => {
     expect(puedeCerrarLlegadas("admin")).toBe(true);
     expect(puedeCerrarLlegadas("planner")).toBe(true);
     expect(puedeCerrarLlegadas("comprador")).toBe(false);
-    expect(sinComentarios(fuente("src/app/(app)/page.tsx"))).toMatch(/puedeCerrarLlegadas\(r\.rol\) && <AvisoLlegadasVencidas \/>/);
+    // M16 (ficha 16 §4.2): en Inicio va dentro de la franja de pendientes, con la misma condición.
+    expect(sinComentarios(fuente("src/components/inicio/franja-pendientes.tsx"))).toMatch(/puedeCerrarLlegadas\(rol\) && <AvisoLlegadasVencidas \/>/);
     for (const f of ["src/app/(app)/compras/huecos-panel.tsx", "src/app/(app)/compras/flujo/flujo-panel.tsx", "src/app/(app)/compras/registro/registro-panel.tsx"]) expect(sinComentarios(fuente(f)), f).toContain("<AvisoLlegadasVencidas />");
     const agr = sinComentarios(fuente("src/app/(app)/compras/agrupadores/agrupadores-panel.tsx"));
     expect(agr).toContain("<AvisoLlegadasVencidasVista");

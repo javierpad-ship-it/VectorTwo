@@ -2,6 +2,35 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.33.0 · M16 — 2026-12-11
+
+**Inicio cambia: pendientes arriba y la cobertura de líneas debajo** (ficha `docs/modulos/16-inicio-cobertura-lineas.md`, pedido de Javier: «la página de inicio debería ser esta»). Inicio deja de ser un saludo con la lista de módulos y pasa a decir qué hay pendiente y cuántos meses de venta cubre el stock de cada línea, mes a mes, desde el primer mes sin publicar hasta diciembre del año que decide la Mesa (hoy, dic-26 a dic-27). Versión menor porque suma una ruta y una pantalla. **Sin migración.** Decisiones 299 a 316 de `DECISIONES.md`.
+
+**Qué se ve en Inicio.**
+- **Cabecera** con el nombre y el rol, y la salud de la proyección viva para quien planifica, como antes.
+- **Pendientes.** Los cuatro avisos de siempre (compras por aprobar, desvíos del seguimiento, Mesa pendientes y llegadas vencidas), cada uno para los mismos roles que antes, en una columna, y al final «Nueva compra» para todos. El título se ve aunque no haya avisos.
+- **Cobertura de líneas · IMI a 3 meses.** IMI = stock fin de mes ÷ venta promedio de los 3 meses siguientes; banda sana de 4 a 8 meses, propia (no es el IMI del Flujo). Debajo del título, la explicación plegable y una línea con el corte, el año de la Mesa, la proyección del Flujo usada, la banda y, si aplica, el ajuste de Infantil.
+  - **Indicador** del mes elegido para Total, Hombre, Mujer e Infantil: líneas, % de líneas y % de venta corto, sano y sobrestock, y cobertura completa hasta el último mes. En el celular, una tarjeta por grupo con su barra.
+  - **Grilla**: Total, una fila por género, subtotales por mundo (en Infantil, por «subgénero · mundo») y líneas de mayor a menor venta. Columnas: stock al cierre del corte, lo que llega, venta de la Mesa y una columna de IMI por mes con semáforo (quiebre bajo 1 mes, corto, sano, sobrestock o «sin venta»). El detalle de cada celda sale al pasar el puntero.
+  - **Controles**: mes del indicador, «Mis GM» / «Todas» para quien tiene GM asignados, «Incluir compras sin OC» (por defecto encendido), filtros de género, mundo y texto en la URL, y «Descargar Excel» (hojas `cobertura`, `indicador` y `parametros`).
+  - **Clic en una línea**: admin, planner y gerente abren la lámina en la Mesa, y «Llegadas» los lleva al Flujo; el comprador va al Flujo.
+  - **Avisos** plegados con unidades: compras vencidas (con enlace a «Por cerrar» o al Registro), stock o llegadas sin lámina, corrida de Claudio desactualizada y factor de Infantil extremo.
+- **De dónde sale cada cifra.** Venta: lo aprobado en la Mesa o, sin decisión vigente, la propuesta de Claudio con sus ajustes y Benavides; en Infantil, escalada al objetivo de 120 000 u de 2027 con el chip «×k». Curva por mes: la proyección del Flujo. Stock: el real de tiendas y CD al cierre del último mes publicado. Llegadas: las compras registradas, separadas en con OC y sin OC. Una lámina cuya composición cambió después de aprobarse no cuenta como aprobada.
+- **«Acerca de Vector2»** (`/acerca`): el estado de los módulos que ocupaba Inicio. Se abre con un clic en la versión, al pie del menú.
+- **Excel de la Mesa** con una hoja más, `cobertura`.
+
+**Ruta nueva:** `GET /api/cobertura` (`requireUser`, los cuatro roles, sin parámetros). Calcula al leer con caché de 5 min sin datos de usuario; `503 stock_no_disponible` si no se puede leer el stock (no se guarda), `503 lectura_lenta` si hay otro cálculo en frío en curso. Encabezado `Server-Timing` (detalle por etapa solo para el admin).
+
+**Cambios fuera de `src/lib/cobertura/`, aditivos.** En la Mesa, `resumenesDeLaminas` sale de `leerMesa` (una prueba con una referencia grabada antes del cambio confirma que la Mesa responde igual), `contextoStockEstricto` se exporta, `CandidataLlegada` suma `estado_compra` y `leerHuellaMesa` es nueva. Nada cambia en `src/lib/flujo/` ni en `src/lib/proyeccion/`. Tokens de color nuevos `--quiebre` y `--quiebre-suave`.
+
+**Preguntas de Javier (§11).** Se construyó con el defecto de cada una (autorizado por Javier el 2026-12-11). En particular, el comprador **sí** ve la venta de la Mesa por línea (pregunta 3); si Javier dice que no, se apaga con la constante `COMPRADOR_VE_CIFRAS_PLAN` y el servidor deja de mandarle esas cifras.
+
+**Seguridad.** Auditoría de la T1 con sus arreglos en `619e695`: recorte completo del comprador por lista de campos permitidos, `Server-Timing` sin detalle para quien no es admin, fallo de stock recordado 10 s, semáforo propio del cálculo en frío y los maestros fuera de la clave de caché (un cambio de nombre tarda hasta 5 min en verse; aceptado).
+
+**Pruebas.** 11 608 en verde y 2 omitidas, en 530 archivos; 144 de M16 en nueve archivos `tests/cobertura.*` (cálculo, insumos, llegadas, servicio, estáticas, igualdad de la Mesa, vista, Excel y render), más la ruta en `api.guards.roles` y `estado_compra` en `mesa.stock-servicio`. Pruebas integrales: _(pendiente)_. El hito es la sección AR de `docs/pruebas/cowork-checklist.md`.
+
+**Despliegue.** Sin migración ni variables nuevas: solo publicar. Después, medir `GET /api/cobertura` en producción en frío y en caliente con el `Server-Timing` (presupuesto: 4 s y 300 ms).
+
 ## 0.32.9 · UX 8c — 2026-12-11
 
 **Arreglos de la revisión de QA de `0.32.7` y `0.32.8`.** Parche: sin migración ni rutas.

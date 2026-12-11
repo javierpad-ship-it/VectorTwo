@@ -135,8 +135,8 @@ describe("R-10: menuDe por rol (§5.2)", () => {
     expect(readFileSync(path.join(process.cwd(), "src/lib/nav.ts"), "utf8")).toContain("Se retira en la entrega siguiente a publicar enero de Y+1");
   });
 
-  it("solo la migración está fuera del menú; ninguna otra entrada lleva enMenu", () => {
-    expect(NAV_SECTIONS.flatMap((s) => s.links).filter((l) => l.enMenu === false).map((l) => l.href)).toEqual(["/administracion/mesa-importar"]);
+  it("solo la migración y «Acerca de Vector2» (M16) están fuera del menú; ninguna otra entrada lleva enMenu", () => {
+    expect(NAV_SECTIONS.flatMap((s) => s.links).filter((l) => l.enMenu === false).map((l) => l.href)).toEqual(["/acerca", "/administracion/mesa-importar"]);
   });
 
   it("bloqueDeRuta sigue la regla de esActivo, también con la pestaña de curvas y las subrutas", () => {

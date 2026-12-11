@@ -40,6 +40,8 @@ const GUARD_0_29_0: Record<string, Rol[]> = {
   "/administracion/aprobadores": ADMIN_GERENTE,
   "/administracion/ia": SOLO_ADMIN,
   "/administracion/mesa-importar": SOLO_ADMIN,
+  // M16 (ficha 16 §4.2, decisión 299): ruta nueva, posterior a la 0.29.0. Fuera del menú (`enMenu: false`) y abierta a los cuatro roles.
+  "/acerca": TODOS,
 };
 
 /** Rutas que no son entradas del menú: lo que daban en la 0.29.0 (por prefijo). */

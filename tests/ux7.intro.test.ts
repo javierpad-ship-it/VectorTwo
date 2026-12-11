@@ -213,7 +213,12 @@ const PANTALLAS: Record<string, string> = {
   "src/app/(app)/maestros/precios-objetivo/precios-objetivo-panel.tsx": "maestros.precios-objetivo",
   "src/app/(app)/administracion/aprobadores/aprobadores-panel.tsx": "administracion.aprobadores",
   "src/app/(app)/administracion/ia/ia-panel.tsx": "administracion.ia",
+  // M16 (ficha 16 §4.3): la cobertura de líneas de Inicio, bajo su título de sección (`<h2>`; el `<h1>` de Inicio es el saludo).
+  "src/components/inicio/cobertura.tsx": "inicio.cobertura",
 };
+
+/** Pantallas cuya explicación va bajo el título de una sección (`<h2>`) y no bajo el `<h1>` de la página. */
+const BAJO_H2 = new Set(["src/components/inicio/cobertura.tsx"]);
 
 /** Una sola frase (Viajes y embarques), importadores (§3.4.4) y las cuatro cuya primera frase pasa del 60 % (preguntas 7 y 14). */
 const SIN_PLEGAR: Record<string, string> = {
@@ -280,7 +285,7 @@ function usosDeIntro(): Uso[] {
 describe("R-12 · adopción de IntroPantalla", () => {
   const usos = usosDeIntro();
 
-  it("exactamente las 13 pantallas de §3.3.3 la usan, una vez cada una, con su `pantalla` literal", () => {
+  it("exactamente las 13 pantallas de §3.3.3 (y la cobertura de Inicio, M16) la usan, una vez cada una, con su `pantalla` literal", () => {
     expect(usos.map((u) => u.archivo).sort()).toEqual(Object.keys(PANTALLAS).sort());
     for (const u of usos) expect(u.pantalla, u.archivo).toBe(PANTALLAS[u.archivo]);
   });
@@ -293,7 +298,7 @@ describe("R-12 · adopción de IntroPantalla", () => {
 
   it("va justo debajo del `<h1>`, con el resumen como texto literal de una frase y el resto como texto: el párrafo cumple el criterio de §3.3.3", () => {
     for (const u of usos) {
-      expect(u.anterior, u.archivo).toBe("h1");
+      expect(u.anterior, u.archivo).toBe(BAJO_H2.has(u.archivo) ? "h2" : "h1");
       expect(u.resumen, u.archivo).toMatch(/^[^.]+\.$/);
       expect(u.resto, u.archivo).toBeTruthy();
       const parrafo = `${u.resumen} ${u.resto}`;

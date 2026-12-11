@@ -16,6 +16,8 @@ import { mensajeError } from "@/lib/formato";
 import type { CorridaApi, EstadoMesaApi, LaminaDetalleApi, LaminaPropiaApi, MesaApi, MesaExportarApi, OpcionesMesaApi, ParametrosMotorMesa } from "@/lib/mesa/tipos-api";
 import { useAccion, type ErrorAccion } from "../proyeccion/use-proyeccion";
 import { descargarExcelMesa } from "./descarga-excel";
+import type { CoberturaApi } from "@/lib/cobertura/tipos-api";
+import { URL_COBERTURA } from "@/components/inicio/vista-cobertura";
 import { DialogoLaminaPropia } from "./desglose-gml";
 import { DialogoGuardar, DialogoRetirar, DialogoVersiones } from "./dialogos-lamina";
 import { BarraEscritura, DialogoEscritura, DialogoHistorial } from "./escritura-mesa";
@@ -426,15 +428,27 @@ export function MesaPanel({ esAdmin = false }: { esAdmin?: boolean } = {}) {
     await recargarTodo();
   };
 
-  /** «Descargar Excel» (§8): las láminas del grupo con la proyección elegida; el libro se arma en el navegador. */
+  /**
+   * «Descargar Excel» (§8): las láminas del grupo con la proyección elegida; el libro se arma en el navegador. M16 (ficha 16 §4.6, pregunta 8): pide
+   * a la par la cobertura de líneas de Inicio y suma su hoja `cobertura`; si esa lectura falla, el libro sale sin ella y el mensaje lo dice.
+   */
   const descargarExcel = async () => {
     setMensajeBarra(null);
     const r = await accionExcel.ejecutar(async () => {
-      const e = await api.get<MesaExportarApi>(urlExportar({ anio: filtros.anio, grupo: filtros.grupo, proyeccion: filtros.proyeccion }));
-      await descargarExcelMesa(e);
-      return e;
+      const [e, cobertura] = await Promise.all([
+        api.get<MesaExportarApi>(urlExportar({ anio: filtros.anio, grupo: filtros.grupo, proyeccion: filtros.proyeccion })),
+        api.get<CoberturaApi>(URL_COBERTURA).then(
+          (c) => ({ datos: c, error: null }),
+          (err: unknown) => ({ datos: null, error: mensajeError(err) })
+        ),
+      ]);
+      await descargarExcelMesa(e, cobertura.datos);
+      return { laminas: e.laminas.length, errorCobertura: cobertura.error };
     });
-    if (r.ok) setMensajeBarra(`Excel descargado: ${r.valor.laminas.length === 1 ? "1 lámina" : `${r.valor.laminas.length} láminas`}.`);
+    if (r.ok) {
+      const n = r.valor.laminas === 1 ? "1 lámina" : `${r.valor.laminas} láminas`;
+      setMensajeBarra(`Excel descargado: ${n}.${r.valor.errorCobertura ? ` Sin la hoja de cobertura de líneas: ${r.valor.errorCobertura}` : ""}`);
+    }
   };
 
   const puedeRecalcular = o !== null && !o.solo_lectura;

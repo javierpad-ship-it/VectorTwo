@@ -1,11 +1,24 @@
 import { descargarLibro } from "@/app/(app)/planificacion/proyeccion/descarga-libro";
+import { hojaCobertura } from "@/lib/cobertura/excel";
+import type { CoberturaApi } from "@/lib/cobertura/tipos-api";
 import { hojasMesa, nombreArchivoMesa } from "@/lib/mesa/excel";
 import type { MesaExportarApi } from "@/lib/mesa/tipos-api";
+import type { Hoja } from "@/lib/proyeccion/excel";
 
 /**
- * Excel de la mesa (ficha 07j §8): las cinco hojas de `hojasMesa` con lo que devolvió `GET /api/mesa/exportar`. Solo en el navegador: SheetJS se
- * carga bajo demanda dentro de `descargarLibro` (patrón de M7, M8, M11 a M13). Archivo `mesa-decision-{Y+1}.xlsx`.
+ * Las hojas del libro de la mesa: las cinco de `hojasMesa` y, si se pudo leer `GET /api/cobertura` y hay láminas, la hoja `cobertura` de Inicio
+ * (M16, ficha 16 §4.6, pregunta 8 con su defecto «sí»), con la misma `hojaCobertura` de Inicio y las llegadas como abre el interruptor. Pura.
  */
-export async function descargarExcelMesa(e: MesaExportarApi): Promise<void> {
-  await descargarLibro(hojasMesa(e), nombreArchivoMesa(e.anio));
+export function hojasLibroMesa(e: MesaExportarApi, cobertura: CoberturaApi | null): Record<string, Hoja> {
+  const hojas: Record<string, Hoja> = { ...hojasMesa(e) };
+  if (cobertura && cobertura.estado !== "sin_laminas") hojas.cobertura = hojaCobertura(cobertura, { incluirPosibles: cobertura.parametros.llegadas === "firmes_y_posibles" });
+  return hojas;
+}
+
+/**
+ * Excel de la mesa (ficha 07j §8): las hojas de `hojasLibroMesa` con lo que devolvieron `GET /api/mesa/exportar` y `GET /api/cobertura`. Solo en el
+ * navegador: SheetJS se carga bajo demanda dentro de `descargarLibro` (patrón de M7, M8, M11 a M13). Archivo `mesa-decision-{Y+1}.xlsx`.
+ */
+export async function descargarExcelMesa(e: MesaExportarApi, cobertura: CoberturaApi | null = null): Promise<void> {
+  await descargarLibro(hojasLibroMesa(e, cobertura), nombreArchivoMesa(e.anio));
 }

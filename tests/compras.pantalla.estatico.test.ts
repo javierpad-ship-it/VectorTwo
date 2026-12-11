@@ -216,7 +216,9 @@ describe("datos, kit de UI y errores", () => {
     expect(sinComentarios(fuente("src/app/(app)/compras/flujo/flujo-panel.tsx"))).toContain("{puedeEscribir && <AvisoLlegadasVencidas />}");
     expect(sinComentarios(fuente("src/app/(app)/compras/registro/registro-panel.tsx"))).toContain("{puedeEscribir && <AvisoLlegadasVencidas />}");
     expect(sinComentarios(fuente("src/app/(app)/compras/agrupadores/agrupadores-panel.tsx"))).toContain("useResumenLlegadas(puedeCerrarLlegadas(rol))");
-    expect(sinComentarios(fuente("src/app/(app)/page.tsx"))).toContain('r.estado === "ok" && puedeCerrarLlegadas(r.rol) && <AvisoLlegadasVencidas />');
+    // M16 (ficha 16 §4.2): Inicio monta la franja de pendientes solo con sesión, y la franja la alerta con la misma condición de rol.
+    expect(sinComentarios(fuente("src/app/(app)/page.tsx"))).toContain('r.estado === "ok" && <FranjaPendientes rol={r.rol} />');
+    expect(sinComentarios(fuente("src/components/inicio/franja-pendientes.tsx"))).toContain("{puedeCerrarLlegadas(rol) && <AvisoLlegadasVencidas />}");
   });
 
   it("Excel: Flujo y Compras usan las hojas de `lib/flujo/excel.ts` y la descarga del navegador, sin import estático de xlsx", () => {

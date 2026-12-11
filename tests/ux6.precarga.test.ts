@@ -30,8 +30,9 @@ const ARCHIVOS_FILA: [string, number][] = [
   ["src/components/compras/pestana-conciliacion.tsx", 3],
   ["src/components/compras/detalle-compra.tsx", 5],
   ["src/components/fotos/tarjeta-linea-fotos.tsx", 1],
-  // La medición en `next start` (§3.2.4) señaló la lista de módulos de Inicio: 7 rutas precargadas al abrirla sin tocar nada.
-  ["src/app/(app)/page.tsx", 1],
+  // La medición en `next start` (§3.2.4) señaló la lista de módulos de Inicio: 7 rutas precargadas al abrirla sin tocar nada. M16 (ficha 16
+  // §4.2): la lista pasó a «Acerca de Vector2».
+  ["src/app/(app)/acerca/page.tsx", 1],
 ];
 
 describe("R-6 · `EnlaceFila`", () => {
@@ -75,7 +76,9 @@ describe("R-6 · precarga del menú por intención sostenida", () => {
   it("el menú usa `EnlaceMenu` (logo y entradas): ningún `<Link>` suelto; empieza sin precarga y decide con `prefetchDeEnlace`", () => {
     const sidebar = fuente("src/components/layout/sidebar.tsx");
     expect(sidebar).not.toMatch(/<Link\b(?![^>]*\{\.\.\.props\})/);
-    expect(sidebar.match(/<EnlaceMenu\b/g)).toHaveLength(2);
+    // Logo, entradas y (M16, ficha 16 §4.2) la versión al pie, que abre «Acerca de Vector2».
+    expect(sidebar.match(/<EnlaceMenu\b/g)).toHaveLength(3);
+    expect(sidebar).toMatch(/<EnlaceMenu\s+href="\/acerca"/);
     expect(sidebar).toMatch(/<EnlaceMenu ref=\{enlaceInicio\} href="\/"/);
     expect(sidebar).toMatch(/<EnlaceMenu\s+href=\{hrefConFiltros\(l, pathname, leerParametro\)\}/);
     expect(sidebar).toContain("useState<number | null>(null)");

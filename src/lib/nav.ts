@@ -82,7 +82,12 @@ export const NAV_SECTIONS: NavSection[] = [
     title: "General",
     roles: TODOS,
     bloque: "general",
-    links: [{ href: "/", label: "Inicio", exact: true }],
+    links: [
+      { href: "/", label: "Inicio", exact: true },
+      // M16 (ficha 16 §4.2, decisión 299): el estado de los módulos, que antes ocupaba Inicio. Se abre desde la versión al pie del menú; con
+      // `enMenu: false` cuenta para `puedeVerRuta` (los cuatro roles) sin pintarse en el menú (decisión 416).
+      { href: "/acerca", label: "Acerca de Vector2", enMenu: false },
+    ],
   },
   {
     // M8: huecos, flujo mensual y compras. La sección es de TODOS los roles: el comprador mira los huecos y el flujo y registra sus

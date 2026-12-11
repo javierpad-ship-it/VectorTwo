@@ -249,7 +249,8 @@ describe("Inicio: «Mesa de decisión: n pendientes»", () => {
     expect(puedeVerRuta("admin", "/planificacion/mesa")).toBe(true);
     expect(puedeVerRuta("planner", "/planificacion/mesa")).toBe(true);
     expect(puedeVerRuta("comprador", "/planificacion/mesa")).toBe(false);
-    expect(fuente("src/app/(app)/page.tsx")).toMatch(/puedeVerRuta\(r\.rol, "\/planificacion\/mesa"\) && <AccesoMesa \/>/);
+    // M16 (ficha 16 §4.2): en la franja de pendientes de Inicio, con la misma condición.
+    expect(fuente("src/components/inicio/franja-pendientes.tsx")).toMatch(/puedeVerRuta\(rol, "\/planificacion\/mesa"\) && <AccesoMesa \/>/);
     expect(fuente("src/components/mesa/aviso-mesa.tsx")).not.toMatch(/@supabase|supabaseAdmin/);
   });
 });
