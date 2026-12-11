@@ -2,6 +2,18 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.32.8 · UX 8b — 2026-12-11
+
+**«Nuevo viaje» sin salir del formulario** (Javier: «no se pueden crear viajes») y **vista previa de «Mover entregas» legible en el celular** (hallazgo menor de Cowork en la sección AP). Parche: sin migración ni rutas; la API de viajes no cambia (`POST /api/compras/viajes`, `requireUser`).
+
+- **Nuevo viaje.** El alta ya existía en Viajes y embarques → Viajes, pero no donde se elige el viaje. Ahora los cuatro selectores llevan al lado «Nuevo viaje», que abre el mismo formulario de viaje encima; al guardar, el viaje queda elegido, aparece en la lista aunque la pantalla aún no haya releído, se ve «Viaje … creado y elegido.» y lo escrito en el formulario de fondo se conserva:
+  - el formulario de embarque (nuevo o editar; deshabilitado si es local), también el que se abre desde «Asignar a embarque → Nuevo embarque»;
+  - «Asignar a viaje» de la pestaña Sin agrupador (no en «Agregar» ni «Quitar», donde el viaje ya está fijado);
+  - el diálogo «Viaje» de una compra en el Registro;
+  - la compra nueva.
+  - El formulario de viaje se pinta como hermano del de fondo, nunca dentro (`use-alta-viaje.tsx`). En el Registro, crear un viaje o un embarque relee también las opciones de viaje, así que el filtro de embarque y la barra del viaje activo lo ven sin recargar la página.
+- **Vista previa en el celular.** Bajo 768 px, la vista previa de «Mover entregas» es una lista (compra y unidades, línea, «de → a») en vez de la tabla que se cortaba; desde 768 px sigue la tabla.
+
 ## 0.32.7 · UX 8 — 2026-12-11
 
 **Menú lateral rediseñado** (pedido de Javier con una maqueta HTML de referencia) y **«Nuevo embarque» dentro de «Asignar a embarque»** (captura de Javier del mismo día).

@@ -20,6 +20,8 @@ const MAX_FILAS_VISTA = 50;
 
 const textoUbicacion = (u: UbicacionMovimientoApi): string => `${mesCorto(u.periodo)} · ${u.embarque ? `Embarque ${u.embarque.codigo}` : "sin embarque"}${u.paquete ? ` · P ${u.paquete.codigo}` : ""}`;
 
+const claveMovimiento = (m: MovimientoApi) => `${m.compra_numero}|${m.linea}|${textoUbicacion(m.de)}|${textoUbicacion(m.a)}`;
+
 /**
  * Vista previa de un movimiento (ficha 08b §3, §4.2): la frase que dice qué mueve, los avisos (temporada, fusión de entregas, mes cerrado…
  * ninguno bloquea) y, debajo, de dónde a dónde va cada línea. El plan lo calcula el servidor con `?previsualizar=1`, sin escribir.
@@ -46,7 +48,25 @@ export function VistaPreviaPlan({ plan, extra }: { plan: PlanMovimientoApi; extr
       )}
       {plan.movimientos.length > 0 && (
         <div className="space-y-1">
-          <DataTable columnas={columnas} filas={mostradas} claveFila={(m) => `${m.compra_numero}|${m.linea}|${textoUbicacion(m.de)}|${textoUbicacion(m.a)}`} />
+          {/* En el celular la tabla de cinco columnas se cortaba a la derecha (Cowork, sección AP, 2026-12-11): ahí va una lista, cada
+              movimiento en dos renglones; desde 768 px, la tabla de siempre. */}
+          <ul className="divide-y divide-borde rounded-md border border-borde bg-superficie md:hidden" aria-label="Movimientos">
+            {mostradas.map((m) => (
+              <li key={claveMovimiento(m)} className="px-3 py-2 text-xs">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-medium">{m.compra_numero}</span>
+                  <span className="num shrink-0 font-medium">{unidades(m.unidades)} u</span>
+                </div>
+                <div className="text-tinta-suave">{m.linea}</div>
+                <div>
+                  {textoUbicacion(m.de)} → {textoUbicacion(m.a)}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block">
+            <DataTable columnas={columnas} filas={mostradas} claveFila={claveMovimiento} />
+          </div>
           {plan.movimientos.length > MAX_FILAS_VISTA && <p className="text-xs text-tinta-suave">Se muestran {MAX_FILAS_VISTA} de {plural(plan.movimientos.length, "movimiento", "movimientos")}.</p>}
         </div>
       )}

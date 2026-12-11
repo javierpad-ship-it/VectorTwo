@@ -279,7 +279,7 @@ describe("bloque «Por ingresar» del detalle (§5.2.1)", () => {
 });
 
 describe("barra de validación del detalle (§5.2.2, §5.3)", () => {
-  const props = { opciones: null, viajes: [], asignables: [], codigosEmbarque: [], codigosPaquete: [], hrefViaje: (id: string) => `/v/${id}`, onRecargar: sinHacer, onMensaje: noop };
+  const props = { opciones: null, viajes: [], asignables: [], perfilId: PERFIL_AGR.c1, codigosEmbarque: [], codigosPaquete: [], hrefViaje: (id: string) => `/v/${id}`, onRecargar: sinHacer, onMensaje: noop };
   const historial: ValidacionHistorialApi[] = [
     { id: "v2", validado_at: "2026-12-04T15:00:00.000Z", por: { perfil_id: PERFIL_AGR.a, nombre: "Admin A" }, revision: 1, unidades: 300, resumen: [{ mes: "2026-11", unidades: 300 }], nota: "Cuadra con Por recibir", fin: null, fin_at: null, fin_por: null },
     { id: "v1", validado_at: "2026-12-01T15:00:00.000Z", por: { perfil_id: PERFIL_AGR.a, nombre: "Admin A" }, revision: 0, unidades: 250, resumen: [], nota: null, fin: "reemplazada", fin_at: "2026-12-04T15:00:00.000Z", fin_por: { perfil_id: PERFIL_AGR.a, nombre: "Admin A" } },

@@ -3,34 +3,41 @@
 import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Field, Select } from "@/components/ui/form";
+import { Select } from "@/components/ui/form";
 import { useConfirmar } from "@/components/ui/use-confirmar";
 import type { AsignarViaje } from "@/lib/compras/agrupadores/esquemas";
-import type { AvisoDetalleApi, OpcionViajeApi, RespuestaAsignarViajeApi } from "@/lib/compras/agrupadores/tipos-api";
+import type { AsignableApi, AvisoDetalleApi, OpcionViajeApi, RespuestaAsignarViajeApi } from "@/lib/compras/agrupadores/tipos-api";
 import { asignarComprasViaje, useAccion } from "@/lib/compras/agrupadores/use-agrupadores";
 import type { CompraApi } from "@/lib/compras/tipos-api";
 import { ModalFormulario } from "./agrupadores/modal-formulario";
-import { etiquetaViaje, viajesParaSelector } from "./agrupadores/vista-agrupadores";
+import { CampoViajeConAlta, useAltaViaje } from "./agrupadores/use-alta-viaje";
+import { conViajesCreados, etiquetaViaje, viajesParaSelector } from "./agrupadores/vista-agrupadores";
 import { pideRelectura, textoErrorAccion } from "./agrupadores/vista-errores";
 
 /**
  * Cambiar el viaje de UNA compra desde su detalle (ficha 08b §4.5, «Viaje: 261101 · Feria Sur [Cambiar]»). Los tres roles pueden (decisión
  * 92), también con el viaje cerrado: la API responde con el aviso `viaje_cerrado` y se muestra; solo un viaje cancelado lo rechaza. La
  * compra lleva la revisión que se vio: si otra persona la cambió, `409 compra_cambio` y se relee. Quitar el viaje pide confirmación (`useConfirmar`). Los
- * viajes abiertos van primero y los cerrados al final, marcados.
+ * viajes abiertos van primero y los cerrados al final, marcados. Si el viaje todavía no existe, «Nuevo viaje» abre el formulario de viaje
+ * encima (hermano de este, no dentro: los dos son `<form>`) y el creado queda elegido (pedido de Javier del 2026-12-11).
  */
 export function DialogoViajeCompra({
   compra,
   viajes,
+  asignables,
+  perfilId,
   onHecho,
   onCerrar,
   onRecargar,
 }: {
   compra: Pick<CompraApi, "id" | "numero" | "revision" | "viaje">;
   viajes: readonly OpcionViajeApi[];
+  /** Responsables posibles y quien mira, para «Nuevo viaje». */
+  asignables: readonly AsignableApi[];
+  perfilId: string;
   onHecho: (texto: string, avisos: AvisoDetalleApi[]) => void | Promise<void>;
   onCerrar: () => void;
-  /** Relee la compra cuando otra persona la cambió (`compra_cambio`). */
+  /** Relee la compra cuando otra persona la cambió (`compra_cambio`) y, tras «Nuevo viaje», las opciones de viaje. */
   onRecargar?: () => void | Promise<void>;
 }) {
   const accion = useAccion();
@@ -38,7 +45,17 @@ export function DialogoViajeCompra({
   const actual = compra.viaje?.id ?? "";
   const [viajeId, setViajeId] = useState(actual);
   const [aviso, setAviso] = useState<string | null>(null);
-  const opciones = viajesParaSelector(viajes);
+  const altaViaje = useAltaViaje({
+    asignables,
+    perfilId,
+    codigosExistentes: viajes.map((v) => v.codigo),
+    onCreado: (v) => {
+      setAviso(null);
+      setViajeId(v.id);
+    },
+    onRecargar,
+  });
+  const opciones = viajesParaSelector(conViajesCreados<OpcionViajeApi>(viajes, altaViaje.creados));
   const destino = opciones.find((v) => v.id === viajeId) ?? null;
 
   async function llamar(viajeRuta: string, cuerpo: AsignarViaje, texto: string) {
@@ -64,6 +81,7 @@ export function DialogoViajeCompra({
   }
 
   return (
+    <>
     <ModalFormulario
       titulo={`Viaje de ${compra.numero}`}
       onCerrar={onCerrar}
@@ -81,7 +99,7 @@ export function DialogoViajeCompra({
       <p className="text-sm text-tinta-suave">
         {compra.viaje ? `Hoy la compra está en el viaje ${compra.viaje.codigo} · ${compra.viaje.nombre}.` : "Hoy la compra no tiene viaje."} El viaje es solo el contexto de la compra: no mueve entregas.
       </p>
-      <Field label="Viaje" hint="Los viajes cerrados aparecen al final y también aceptan compras.">
+      <CampoViajeConAlta label="Viaje" hint="Los viajes cerrados aparecen al final y también aceptan compras." aviso={altaViaje.aviso} onNuevo={altaViaje.abrir} deshabilitarNuevo={accion.ocupado}>
         <Select value={viajeId} onChange={(e) => setViajeId(e.target.value)} disabled={accion.ocupado}>
           <option value="">Elige un viaje</option>
           {opciones.map((v) => (
@@ -90,7 +108,7 @@ export function DialogoViajeCompra({
             </option>
           ))}
         </Select>
-      </Field>
+      </CampoViajeConAlta>
       {destino?.estado === "cerrado" && <Alert tono="info">{`El viaje ${destino.codigo} está cerrado: igual se registra.`}</Alert>}
       {compra.viaje && (
         <div>
@@ -101,5 +119,8 @@ export function DialogoViajeCompra({
       )}
       {dialogoConfirmar}
     </ModalFormulario>
+    {/* Hermano del formulario, no hijo: su <form> no queda dentro de este, y el <dialog> nativo abierto después va encima. */}
+    {altaViaje.modal}
+    </>
   );
 }

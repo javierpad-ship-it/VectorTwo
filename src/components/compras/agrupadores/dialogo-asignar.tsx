@@ -38,6 +38,7 @@ export function DialogoAsignar({
   onAplicado,
   onCerrar,
   onRecargar,
+  perfilId,
 }: {
   modo: ModoAsignar;
   /** Para elegir el embarque y el paquete de destino cuando las entregas ya vienen elegidas. */
@@ -46,6 +47,8 @@ export function DialogoAsignar({
   onAplicado: (r: RespuestaMovimientoApi) => void | Promise<void>;
   onCerrar: () => void;
   onRecargar?: () => void | Promise<void>;
+  /** Quien asigna: el responsable propuesto si crea un viaje desde «Nuevo embarque». */
+  perfilId: string;
 }) {
   const fijo = modo.tipo === "embarque";
   const [filtros, setFiltros] = useState({ viaje: "", desde: "", hasta: "", proveedor: "", q: "" });
@@ -276,6 +279,7 @@ export function DialogoAsignar({
         embarque={null}
         viajes={opciones?.viajes ?? []}
         asignables={opciones?.asignables ?? []}
+        perfilId={perfilId}
         puertos={opciones?.puertos ?? []}
         origenes={opciones?.origenes ?? []}
         codigosExistentes={destinosYCodigos(opciones, creados)}

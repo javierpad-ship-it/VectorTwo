@@ -30,6 +30,7 @@ export function PestanaSinAgrupador({
   viajeActivo,
   viajes,
   opciones,
+  perfilId,
   onCambiar,
   onRecargar,
   onMensaje,
@@ -38,6 +39,8 @@ export function PestanaSinAgrupador({
   viajeActivo: string;
   viajes: readonly ViajeApi[];
   opciones: OpcionesAgrupadoresApi | null;
+  /** Quien mira: el responsable propuesto al crear un viaje o un embarque desde los diálogos de asignar. */
+  perfilId: string;
   onCambiar: (c: Partial<ParametrosAgrupadores>) => void;
   /** Relee las listas y las opciones tras una escritura. */
   onRecargar: () => void | Promise<void>;
@@ -152,6 +155,7 @@ export function PestanaSinAgrupador({
           modo={{ tipo: "entregas", entregas: dialogo.entregas }}
           opciones={opciones}
           viajes={viajes}
+          perfilId={perfilId}
           onCerrar={() => setDialogo(null)}
           onRecargar={async () => {
             await Promise.all([onRecargar(), lectura.recargar()]);
@@ -161,7 +165,7 @@ export function PestanaSinAgrupador({
       )}
       {dialogo?.tipo === "viaje" && (
         <DialogoComprasViaje
-          modo={{ tipo: "asignar", compras: dialogo.compras, viajes, viajeInicial: viajeActivo !== VIAJE_TODOS && viajes.some((v) => v.id === viajeActivo && v.estado !== "cancelado") ? viajeActivo : undefined }}
+          modo={{ tipo: "asignar", compras: dialogo.compras, viajes, viajeInicial: viajeActivo !== VIAJE_TODOS && viajes.some((v) => v.id === viajeActivo && v.estado !== "cancelado") ? viajeActivo : undefined, asignables: opciones?.asignables ?? [], perfilId }}
           onCerrar={() => setDialogo(null)}
           onRecargar={async () => {
             await Promise.all([onRecargar(), lectura.recargar()]);

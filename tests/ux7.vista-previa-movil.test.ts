@@ -56,3 +56,15 @@ describe("fechas nativas en iPhone", () => {
     expect(css).toMatch(/@supports \(-webkit-touch-callout: none\)[\s\S]*?appearance: none;/);
   });
 });
+
+describe("vista previa del movimiento en el celular (Cowork, sección AP, 2026-12-11)", () => {
+  it("bajo 768 px una lista con compra, unidades, línea y de → a; desde 768 px la tabla de siempre", async () => {
+    const { VistaPreviaPlan } = await import("../src/components/compras/agrupadores/dialogo-movimiento");
+    const { planCaso3 } = await import("./agrupadores.fixture");
+    const h = renderToStaticMarkup(createElement(VistaPreviaPlan, { plan: planCaso3() }));
+    const lista = h.match(/<ul class="[^"]*md:hidden"[^>]*aria-label="Movimientos">.*?<\/ul>/);
+    expect(lista).not.toBeNull();
+    for (const t of ["C-000101", "DENIM · ALFA", "nov-26 · Embarque 261101 · P 261101 → dic-26 · Embarque 261101 · P 261101", " u</span>"]) expect(lista![0], t).toContain(t);
+    expect(h).toMatch(/<div class="hidden md:block"><div[^>]*>.*?<table/);
+  });
+});

@@ -91,6 +91,7 @@ export function DetalleEmbarque({
   opciones,
   viajes,
   asignables,
+  perfilId,
   codigosEmbarque,
   codigosPaquete,
   hrefViaje,
@@ -102,6 +103,8 @@ export function DetalleEmbarque({
   opciones: OpcionesAgrupadoresApi | null;
   viajes: readonly ViajeApi[];
   asignables: readonly AsignableApi[];
+  /** Quien mira: el responsable propuesto si crea un viaje desde el formulario del embarque. */
+  perfilId: string;
   codigosEmbarque: readonly string[];
   codigosPaquete: readonly string[];
   hrefViaje: (id: string) => string;
@@ -399,6 +402,7 @@ export function DetalleEmbarque({
           embarque={embarque}
           viajes={opciones?.viajes ?? []}
           asignables={asignables}
+          perfilId={perfilId}
           puertos={opciones?.puertos ?? []}
           origenes={opciones?.origenes ?? []}
           codigosExistentes={codigosEmbarque}
@@ -424,7 +428,7 @@ export function DetalleEmbarque({
         />
       )}
       {dialogo?.tipo === "agregar" && (
-        <DialogoAsignar modo={{ tipo: "embarque", embarque }} opciones={opciones} viajes={viajes} onCerrar={cerrar} onRecargar={onRecargar} onAplicado={movimiento(`Mercadería asignada al embarque ${embarque.codigo}.`)} />
+        <DialogoAsignar modo={{ tipo: "embarque", embarque }} opciones={opciones} viajes={viajes} perfilId={perfilId} onCerrar={cerrar} onRecargar={onRecargar} onAplicado={movimiento(`Mercadería asignada al embarque ${embarque.codigo}.`)} />
       )}
       {dialogo?.tipo === "quitar" && (
         <DialogoQuitar embarque={embarque} asignaciones={dialogo.asignaciones} onCerrar={cerrar} onRecargar={onRecargar} onAplicado={movimiento(`Mercadería quitada del embarque ${embarque.codigo}: quedó sin embarque.`)} />

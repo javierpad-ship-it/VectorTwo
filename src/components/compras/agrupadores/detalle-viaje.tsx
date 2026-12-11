@@ -273,6 +273,7 @@ export function DetalleViaje({
           embarque={null}
           viajes={opciones?.viajes ?? []}
           asignables={asignables}
+          perfilId={perfilId}
           puertos={opciones?.puertos ?? []}
           codigosExistentes={(opciones?.embarques ?? []).map((e) => e.codigo)}
           viajeInicial={viaje.id}
@@ -296,6 +297,7 @@ export function DetalleViaje({
           modo={{ tipo: "entregas", entregas: dialogo.entregas }}
           opciones={opciones}
           viajes={viajes}
+          perfilId={perfilId}
           onCerrar={cerrar}
           onRecargar={onRecargar}
           onAplicado={async (r) => {

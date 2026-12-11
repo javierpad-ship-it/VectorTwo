@@ -78,6 +78,14 @@ export function viajesParaSelector<T extends { estado: EstadoViaje; fecha_inicio
   return [...abiertos, ...cerrados];
 }
 
+/**
+ * Las opciones de viaje de un selector más los viajes creados ahí mismo con «Nuevo viaje», que aún no llegan en `viajes` mientras el padre
+ * no relee. Un creado que ya llegó no se repite (gana el de `viajes`, que es el releído).
+ */
+export function conViajesCreados<T extends { id: string }>(viajes: readonly T[], creados: readonly T[]): T[] {
+  return [...viajes, ...creados.filter((c) => !viajes.some((v) => v.id === c.id))];
+}
+
 /** `261001 · Feria Sur · oct-2026`, con «(cerrado)» si el viaje está cerrado. */
 export const etiquetaViaje = (v: Pick<OpcionViajeApi, "codigo" | "nombre" | "estado">): string => `${v.codigo} · ${v.nombre}${v.estado === "cerrado" ? " (cerrado)" : ""}`;
 

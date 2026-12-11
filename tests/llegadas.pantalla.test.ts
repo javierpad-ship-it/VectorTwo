@@ -578,7 +578,7 @@ describe("estructura (patrones del frontend y 390 px)", () => {
 });
 
 describe("§5.5 · cómo se ve un cierre en el detalle del embarque y en el historial de la compra (QA 08e)", () => {
-  const props = { opciones: null, viajes: [], asignables: [], codigosEmbarque: [], codigosPaquete: [], hrefViaje: (x: string) => `/v/${x}`, onRecargar: noop, onMensaje: noop };
+  const props = { opciones: null, viajes: [], asignables: [], perfilId: "p-1", codigosEmbarque: [], codigosPaquete: [], hrefViaje: (x: string) => `/v/${x}`, onRecargar: noop, onMensaje: noop };
   const cierre: CierreDetalleApi = { at: "2026-12-04T15:30:00.000Z", por: { perfil_id: null, nombre: "P" } };
 
   it("el rótulo: «Cerrado sin mover stock el 04-dic-26 (P)», con la fecha en Lima y siempre con año (UX 7)", () => {

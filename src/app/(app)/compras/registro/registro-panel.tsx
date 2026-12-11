@@ -249,6 +249,11 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
     await recargarTodo();
   }
 
+  /** Tras «Nuevo viaje» (o «Nuevo embarque») desde la compra: los selectores, el filtro de embarque y la barra del viaje activo lo ven. */
+  async function recargarViajes() {
+    await Promise.all([viajes.recargar(), opcionesAgrupadores.recargar()]);
+  }
+
   async function proveedorCreado() {
     await Promise.all([captura.recargarProveedores(), proveedores.recargar()]);
   }
@@ -331,6 +336,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             proveedores={captura.proveedores}
             onProveedorCreado={proveedorCreado}
             viajes={opcionesAgrupadores.datos?.viajes ?? null}
+            altaViaje={{ asignables: opcionesAgrupadores.datos?.asignables ?? viajes.datos?.asignables ?? [], perfilId, onRecargar: recargarViajes }}
             viajeInicial={activo.valor === VIAJE_TODOS || activo.valor === VIAJE_SIN_VIAJE ? "" : activo.valor}
             hoy={hoyFecha}
             hueco={parametros.hueco ? { contexto: parametros.hueco, mesesTarjeta: datosFlujo?.parametros.meses_tarjeta ?? 6, rolLimitado: limitaComprarASusGm(rol) } : null}
@@ -550,7 +556,11 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
           <DialogoViajeCompra
             compra={compraAbierta}
             viajes={opcionesAgrupadores.datos?.viajes ?? []}
-            onRecargar={recargarTodo}
+            asignables={opcionesAgrupadores.datos?.asignables ?? viajes.datos?.asignables ?? []}
+            perfilId={perfilId}
+            onRecargar={async () => {
+              await Promise.all([recargarTodo(), recargarViajes()]);
+            }}
             onCerrar={() => setDialogo(null)}
             onHecho={async (texto, avisos) => {
               setDialogo(null);
@@ -564,7 +574,10 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             modo={{ tipo: "entregas", entregas: dialogo.entregas }}
             opciones={opcionesAgrupadores.datos}
             viajes={opcionesAgrupadores.datos?.viajes ?? []}
-            onRecargar={recargarTodo}
+            perfilId={perfilId}
+            onRecargar={async () => {
+              await Promise.all([recargarTodo(), recargarViajes()]);
+            }}
             onCerrar={() => setDialogo(null)}
             onAplicado={async (r) => {
               setDialogo(null);

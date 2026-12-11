@@ -248,7 +248,7 @@ describe("errores en español llano", () => {
 });
 
 describe("pantallas", () => {
-  const props = { opciones: null, viajes: [], asignables: [], codigosEmbarque: ["270301"], codigosPaquete: [], hrefViaje: (id: string) => `/v/${id}`, onRecargar: async () => {}, onMensaje: noop };
+  const props = { opciones: null, viajes: [], asignables: [], perfilId: "p-1", codigosEmbarque: ["270301"], codigosPaquete: [], hrefViaje: (id: string) => `/v/${id}`, onRecargar: async () => {}, onMensaje: noop };
 
   it("el detalle ofrece «Programar lo al barrer» solo si hay lotes al barrer y el embarque se puede editar", () => {
     expect(html(createElement(DetalleEmbarque, { ...props, embarque: embarque0270301(), rol: "comprador" }))).toContain("Programar lo al barrer");

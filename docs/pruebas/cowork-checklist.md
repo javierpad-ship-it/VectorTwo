@@ -1330,7 +1330,14 @@ Contexto: el menú cambió de aspecto, pero tiene las mismas opciones, en el mis
     - No pulses «Asignar» salvo que Javier también lo autorice.
 12. En el detalle de un embarque, «Agregar compras» **no** tiene ese botón: el embarque ya está elegido.
 
-Además, en cada paso: la versión del pie del menú es **0.32.7 · UX 8** o posterior y no hay errores en la consola. **Validación de negocio (Javier):** que el menú se ve como la maqueta y se sigue usando igual, y que ya puedes crear el embarque desde «Asignar a embarque».
+### AQ-D. «Nuevo viaje» y vista previa en el celular (pasos 13 a 16, desde `0.32.8 · UX 8b`)
+
+13. En Viajes y embarques → Embarques, «Nuevo embarque»: junto a «Viaje» está el botón **Nuevo viaje**. Con tipo «local» queda deshabilitado.
+14. El mismo botón está en: Sin agrupador → marcar entregas → «Asignar a viaje…»; Registro → una compra → «Viaje»; Registro → «Nueva compra», campo Viaje. En «Agregar compras» de un viaje **no** aparece.
+15. ✍️ **(solo con el «sí» de Javier)** Pulsa «Nuevo viaje» en uno de ellos, llena el formulario y guarda: vuelves al formulario de fondo con lo que habías escrito, el viaje nuevo elegido y el texto «Viaje … creado y elegido.». No guardes el formulario de fondo salvo que Javier lo autorice.
+16. Con ventana de 375 px, abre «Mover entregas» de un embarque, marca algo y calcula la vista previa: los movimientos salen como lista (compra y unidades, línea, «de → a») sin cortarse ni desplazarse a lo ancho. Con ventana ancha sale la tabla.
+
+Además, en cada paso: la versión del pie del menú es **0.32.7 · UX 8** o posterior (**0.32.8 · UX 8b** para AQ-D) y no hay errores en la consola. **Validación de negocio (Javier):** que el menú se ve como la maqueta y se sigue usando igual, y que ya puedes crear el embarque desde «Asignar a embarque».
 
 ## Informe (al terminar cualquier sección)
 

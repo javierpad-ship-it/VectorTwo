@@ -98,7 +98,7 @@ describe("filtros y barra del viaje activo", () => {
 });
 
 describe("detalle del embarque", () => {
-  const props = { opciones: opciones(), viajes: [viajeApi261001()], asignables, codigosEmbarque: ["261101"], codigosPaquete: ["261101"], hrefViaje: (id: string) => `/v/${id}`, onRecargar: sinHacer, onMensaje: noop };
+  const props = { opciones: opciones(), viajes: [viajeApi261001()], asignables, perfilId: PERFIL_AGR.c1, codigosEmbarque: ["261101"], codigosPaquete: ["261101"], hrefViaje: (id: string) => `/v/${id}`, onRecargar: sinHacer, onMensaje: noop };
 
   it("cabecera, paquetes y «Sin paquete»: datos clave, acciones de los tres roles y el historial", () => {
     const h = html(createElement(DetalleEmbarque, { ...props, embarque: embarqueDetalleApi261101(), rol: "comprador" }));
@@ -142,7 +142,7 @@ describe("detalle del embarque", () => {
 
 describe("formularios", () => {
   it("embarque: crear propone el código, deja elegir tipo, viaje, responsable y puerto con sugerencias, y pide la llegada", () => {
-    const h = html(createElement(ModalEmbarque, { embarque: null, viajes: opciones().viajes, asignables, puertos: ["Puerto Sur"], codigosExistentes: ["261101"], viajeInicial: VIAJE_AGR.v261001, onCerrar: noop, onGuardado: noop }));
+    const h = html(createElement(ModalEmbarque, { embarque: null, viajes: opciones().viajes, asignables, perfilId: PERFIL_AGR.c1, puertos: ["Puerto Sur"], codigosExistentes: ["261101"], viajeInicial: VIAJE_AGR.v261001, onCerrar: noop, onGuardado: noop }));
     for (const t of ["Nuevo embarque", "Código", "Nombre", "Tipo", "Importación", "Local", "Viaje", "Responsable", "Hereda del viaje", "Origen", "Puerto de embarque", "Puerto Sur", "Referencia logística", "Fechas por hito", "Zarpe (salida)", "Arribo (puerto)", "Ingreso CD", "Inicio operativo", "Ingreso al stock", "Igualar al Ingreso CD", "¿Ya ocurrió?", "Ya zarpó (salió)", "Ya llegó a puerto", "Ya llegó al CD", "El Ingreso al stock decide el mes en que la mercadería cuenta en el flujo", "Si solo sabes el mes, pon el 15", "Crear embarque", "Comprador C1", "Admin A (administrador)", "260901 · Taller Lima · sep-2026 (cerrado)"]) expect(h, t).toContain(t);
     expect(h).toContain('list="puertos-embarque"');
     expect(h).toContain('list="origenes-embarque"');
@@ -151,7 +151,7 @@ describe("formularios", () => {
   });
 
   it("embarque: editar no tiene fechas editables: las muestra de solo lectura y las cambia «Cambiar fechas»", () => {
-    const h = html(createElement(ModalEmbarque, { embarque: embarqueApi261101(), viajes: opciones().viajes, asignables, puertos: [], codigosExistentes: [], onCerrar: noop, onGuardado: noop, onCambiarFechas: noop }));
+    const h = html(createElement(ModalEmbarque, { embarque: embarqueApi261101(), viajes: opciones().viajes, asignables, perfilId: PERFIL_AGR.c1, puertos: [], codigosExistentes: [], onCerrar: noop, onGuardado: noop, onCambiarFechas: noop }));
     expect(h).toContain("Editar embarque 261101");
     expect(h).toContain("Fechas del embarque (solo lectura)");
     expect(h).toContain("Cambiar fechas");
@@ -185,12 +185,12 @@ describe("movimientos con vista previa", () => {
   });
 
   it("agregar compras: filtros por viaje, proveedor, mes y texto; las candidatas llegan del servidor", () => {
-    const h = html(createElement(DialogoAsignar, { modo: { tipo: "embarque", embarque: embarqueDetalleApi261101() }, opciones: opciones(), viajes: [viajeApi261001()], onAplicado: noop, onCerrar: noop }));
+    const h = html(createElement(DialogoAsignar, { modo: { tipo: "embarque", embarque: embarqueDetalleApi261101() }, opciones: opciones(), viajes: [viajeApi261001()], perfilId: PERFIL_AGR.c1, onAplicado: noop, onCerrar: noop }));
     for (const t of ["Agregar compras · Embarque 261101", "Viaje", "Compras sin viaje", "Proveedor", "Mes desde", "Mes hasta", "Buscar", "Marcar las visibles", "Cargando…"]) expect(h, t).toContain(t);
   });
 
   it("asignar a embarque desde Sin agrupador: las entregas llegan marcadas, con sus unidades, y se elige el embarque y el paquete", () => {
-    const h = html(createElement(DialogoAsignar, { modo: { tipo: "entregas", entregas: sinAgrupadorApi().entregas }, opciones: opciones(), viajes: [], onAplicado: noop, onCerrar: noop }));
+    const h = html(createElement(DialogoAsignar, { modo: { tipo: "entregas", entregas: sinAgrupadorApi().entregas }, opciones: opciones(), viajes: [], perfilId: PERFIL_AGR.c1, onAplicado: noop, onCerrar: noop }));
     for (const t of ["Asignar a embarque", "Embarque de destino", "Embarque 261101 · nov-26", "Embarque 261201 · dic-26", "Paquete", "C-000102", "Proveedor Norte", "HOMBRE · CASUAL · POLO", "400", "1 marcada"]) expect(h, t).toContain(t);
     // Un embarque cancelado no es destino.
     expect(h).not.toContain("Embarque 261102");
@@ -198,11 +198,11 @@ describe("movimientos con vista previa", () => {
   });
 
   it("asignar a embarque: «Nuevo embarque» junto al destino (pedido de Javier 2026-12-11); en «Agregar compras» no, el embarque ya está elegido", () => {
-    const h = html(createElement(DialogoAsignar, { modo: { tipo: "entregas", entregas: sinAgrupadorApi().entregas }, opciones: opciones(), viajes: [], onAplicado: noop, onCerrar: noop }));
+    const h = html(createElement(DialogoAsignar, { modo: { tipo: "entregas", entregas: sinAgrupadorApi().entregas }, opciones: opciones(), viajes: [], perfilId: PERFIL_AGR.c1, onAplicado: noop, onCerrar: noop }));
     expect(h).toMatch(/<button[^>]*title="Crea el embarque sin salir de aquí; al guardarlo queda elegido como destino"[^>]*>Nuevo embarque<\/button>/);
     // El formulario no se abre solo.
     expect(h).not.toContain("Código");
-    const fijo = html(createElement(DialogoAsignar, { modo: { tipo: "embarque", embarque: embarqueDetalleApi261101() }, opciones: opciones(), viajes: [viajeApi261001()], onAplicado: noop, onCerrar: noop }));
+    const fijo = html(createElement(DialogoAsignar, { modo: { tipo: "embarque", embarque: embarqueDetalleApi261101() }, opciones: opciones(), viajes: [viajeApi261001()], perfilId: PERFIL_AGR.c1, onAplicado: noop, onCerrar: noop }));
     expect(fijo).not.toContain("Nuevo embarque");
   });
 
@@ -291,7 +291,7 @@ describe("viajes", () => {
 
   it("asignar compras a un viaje: elegir el viaje (con el cerrado al final y avisado) y quitar pide confirmar", () => {
     const sin = sinAgrupadorApi().compras_sin_viaje;
-    const a = html(createElement(DialogoComprasViaje, { modo: { tipo: "asignar", compras: sin, viajes: [viajeApi261001(), { ...viajeApi261001(), id: "b0a30000-0000-4000-8000-000000000009", codigo: "260901", estado: "cerrado" }] }, onHecho: noop, onCerrar: noop }));
+    const a = html(createElement(DialogoComprasViaje, { modo: { tipo: "asignar", compras: sin, viajes: [viajeApi261001(), { ...viajeApi261001(), id: "b0a30000-0000-4000-8000-000000000009", codigo: "260901", estado: "cerrado" }], asignables, perfilId: PERFIL_AGR.c1 }, onHecho: noop, onCerrar: noop }));
     for (const t of ["Asignar a viaje", "Viaje de destino", "260901 · Feria Sur · oct-2026 (cerrado)", "C-000102", "Proveedor Norte", "Asignar 1 compra"]) expect(a, t).toContain(t);
     const q = html(createElement(DialogoComprasViaje, { modo: { tipo: "quitar", viaje: viajeApi261001(), compras: viajeDetalle().compras }, onHecho: noop, onCerrar: noop }));
     expect(q).toContain("Quitar compras · Viaje 261001");
@@ -301,11 +301,11 @@ describe("viajes", () => {
 
 describe("sin agrupador", () => {
   it("la pestaña lleva las dos secciones y sus botones, deshabilitados hasta marcar algo", () => {
-    const h = html(createElement(PestanaSinAgrupador, { parametros: PARAMETROS_AGRUPADORES_VACIOS, viajeActivo: "todos", viajes: [], opciones: opciones(), onCambiar: noop, onRecargar: sinHacer, onMensaje: noop }));
+    const h = html(createElement(PestanaSinAgrupador, { parametros: PARAMETROS_AGRUPADORES_VACIOS, viajeActivo: "todos", viajes: [], opciones: opciones(), perfilId: PERFIL_AGR.c1, onCambiar: noop, onRecargar: sinHacer, onMensaje: noop }));
     for (const t of ["Entregas sin embarque", "Asignar a embarque…", "Compras sin viaje", "Asignar a viaje…", "Proveedor", "Mes de la entrega desde"]) expect(h, t).toContain(t);
     expect(h).toMatch(/<button[^>]*disabled=""[^>]*>Asignar a embarque…/);
     expect(h).not.toContain("Las entregas son las del viaje activo");
-    expect(html(createElement(PestanaSinAgrupador, { parametros: PARAMETROS_AGRUPADORES_VACIOS, viajeActivo: VIAJE_AGR.v261001, viajes: [], opciones: null, onCambiar: noop, onRecargar: sinHacer, onMensaje: noop }))).toContain("Las entregas son las del viaje activo");
+    expect(html(createElement(PestanaSinAgrupador, { parametros: PARAMETROS_AGRUPADORES_VACIOS, viajeActivo: VIAJE_AGR.v261001, viajes: [], opciones: null, perfilId: PERFIL_AGR.c1, onCambiar: noop, onRecargar: sinHacer, onMensaje: noop }))).toContain("Las entregas son las del viaje activo");
   });
 
   it("las tablas: entregas por mes con lo que queda sin asignar, y compras con su origen", () => {

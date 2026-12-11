@@ -97,6 +97,7 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
             opciones={ctx.opciones}
             viajes={ctx.viajes?.viajes ?? []}
             asignables={asignables}
+            perfilId={perfilId}
             codigosEmbarque={(ctx.opciones?.embarques ?? []).map((e) => e.codigo)}
             codigosPaquete={(ctx.opciones?.paquetes ?? []).map((p) => p.codigo)}
             hrefViaje={(id) => ctx.href({ pestana: "viajes", viaje: id, embarque: null })}
@@ -167,6 +168,7 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
           embarque={null}
           viajes={ctx.opciones?.viajes ?? []}
           asignables={asignables}
+          perfilId={perfilId}
           puertos={ctx.opciones?.puertos ?? []}
           origenes={ctx.opciones?.origenes ?? []}
           codigosExistentes={(ctx.opciones?.embarques ?? []).map((e) => e.codigo)}

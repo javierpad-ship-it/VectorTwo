@@ -149,6 +149,7 @@ export function AgrupadoresPanel({ rol, perfilId, viajeActivoInicial }: { rol: R
             viajeActivo={activo.valor}
             viajes={viajes.datos?.viajes ?? []}
             opciones={opciones.datos}
+            perfilId={perfilId}
             onCambiar={contexto.cambiar}
             onRecargar={recargarBase}
             onMensaje={setMensaje}

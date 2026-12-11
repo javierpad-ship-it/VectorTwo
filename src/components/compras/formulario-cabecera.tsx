@@ -6,16 +6,23 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { SelectorProveedor } from "@/components/proveedores/selector-proveedor";
-import type { OpcionViajeApi } from "@/lib/compras/agrupadores/tipos-api";
+import type { AsignableApi, OpcionViajeApi } from "@/lib/compras/agrupadores/tipos-api";
 import { MAX_MOTIVO_EVENTO, MAX_NOTA_COMPRA, MAX_NUMERO_OC, MAX_REFERENCIA, type Moneda } from "@/lib/compras/tipos";
 import type { CompraApi, RespuestaEdicionApi } from "@/lib/compras/tipos-api";
 import { editarCabecera, useAccion } from "@/lib/compras/use-compras";
 import type { ProveedorFichaApi, ProveedorListadoApi } from "@/lib/proveedores/tipos-api";
 import { AlertaErrorCompra } from "./alerta-error-compra";
-import { etiquetaViaje, viajesParaSelector } from "./agrupadores/vista-agrupadores";
+import { CampoViajeConAlta, useAltaViaje } from "./agrupadores/use-alta-viaje";
+import { conViajesCreados, etiquetaViaje, viajesParaSelector } from "./agrupadores/vista-agrupadores";
 import { cabeceraDeCompra, validarEdicionCabecera, type BorradorCabecera, type ErroresCabecera } from "./vista-captura";
 
 const ALTO = "h-11 sm:h-10";
+
+/**
+ * Lo que necesita «Nuevo viaje» junto al campo Viaje de la compra nueva: los responsables posibles, quien captura (responsable propuesto) y
+ * cómo releer las opciones de viaje de la pantalla.
+ */
+export type AltaViajeCaptura = { asignables: readonly AsignableApi[]; perfilId: string; onRecargar?: () => void | Promise<void> };
 
 /** Lo que el selector necesita del proveedor: su id, su nombre y la moneda habitual (08c). */
 export type ProveedorCaptura = Pick<ProveedorListadoApi, "id" | "nombre" | "moneda">;
@@ -23,7 +30,9 @@ export type ProveedorCaptura = Pick<ProveedorListadoApi, "id" | "nombre" | "mone
 /**
  * Los campos de la cabecera de una compra (ficha 08g §4.1): proveedor con el autocompletado de 08c (alta al vuelo con sus avisos de repetido
  * y parecido; al elegir, la moneda toma la habitual del proveedor), fecha de compra, moneda, OC (solo en la compra nueva: después va con
- * `EditorOc`), referencia, nota y viaje (solo en la compra nueva: después va con su diálogo).
+ * `EditorOc`), referencia, nota y viaje (solo en la compra nueva: después va con su diálogo). Con `altaViaje`, «Nuevo viaje» junto al campo
+ * crea el viaje sin salir de la compra y lo deja elegido (pedido de Javier del 2026-12-11); su formulario se pinta como hermano de estos
+ * campos, así que quien los usa con `altaViaje` no debe envolverlos en un `<form>` (la compra nueva no lo hace).
  */
 export function CamposCabecera({
   valor,
@@ -32,6 +41,7 @@ export function CamposCabecera({
   onProveedorCreado,
   conOc,
   viajes,
+  altaViaje = null,
   errores,
 }: {
   valor: BorradorCabecera;
@@ -41,12 +51,32 @@ export function CamposCabecera({
   conOc: boolean;
   /** Con viajes, ofrece el viaje («Sin viaje» posible); `null` no muestra el campo. */
   viajes: readonly OpcionViajeApi[] | null;
+  /** Con viajes, ofrece «Nuevo viaje» al lado del campo; `null` no lo muestra. */
+  altaViaje?: AltaViajeCaptura | null;
   errores: ErroresCabecera;
 }) {
   const c = valor;
   const set = (x: Partial<BorradorCabecera>) => onCambiar({ ...c, ...x });
-  const opcionesViaje = viajes ? viajesParaSelector(viajes) : [];
+  const alta = useAltaViaje({
+    asignables: altaViaje?.asignables ?? [],
+    perfilId: altaViaje?.perfilId ?? "",
+    codigosExistentes: (viajes ?? []).map((v) => v.codigo),
+    onCreado: (v) => set({ viaje: v.id }),
+    onRecargar: altaViaje?.onRecargar,
+  });
+  const opcionesViaje = viajes ? viajesParaSelector(conViajesCreados<OpcionViajeApi>(viajes, alta.creados)) : [];
+  const selectorViaje = (
+    <Select className={ALTO} value={c.viaje} onChange={(e) => set({ viaje: e.target.value })}>
+      <option value="">Sin viaje</option>
+      {opcionesViaje.map((v) => (
+        <option key={v.id} value={v.id}>
+          {etiquetaViaje(v)}
+        </option>
+      ))}
+    </Select>
+  );
   return (
+    <>
     <div className="space-y-4">
       <div className="space-y-1">
         <SelectorProveedor
@@ -80,23 +110,23 @@ export function CamposCabecera({
         <Field label="Referencia" hint={`Opcional (hasta ${MAX_REFERENCIA} caracteres).`} error={errores.referencia}>
           <Input className={ALTO} value={c.referencia} maxLength={MAX_REFERENCIA} onChange={(e) => set({ referencia: e.target.value })} />
         </Field>
-        {viajes && (
-          <Field label="Viaje" hint="Por defecto, el viaje activo.">
-            <Select className={ALTO} value={c.viaje} onChange={(e) => set({ viaje: e.target.value })}>
-              <option value="">Sin viaje</option>
-              {opcionesViaje.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {etiquetaViaje(v)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        )}
+        {viajes &&
+          (altaViaje ? (
+            <CampoViajeConAlta label="Viaje" hint="Por defecto, el viaje activo." aviso={alta.aviso} onNuevo={alta.abrir} claseBoton="h-11! sm:h-10!">
+              {selectorViaje}
+            </CampoViajeConAlta>
+          ) : (
+            <Field label="Viaje" hint="Por defecto, el viaje activo.">
+              {selectorViaje}
+            </Field>
+          ))}
       </div>
       <Field label="Nota" hint={`Opcional (hasta ${MAX_NOTA_COMPRA} caracteres).`} error={errores.nota}>
         <Textarea rows={2} value={c.nota} maxLength={MAX_NOTA_COMPRA} onChange={(e) => set({ nota: e.target.value })} />
       </Field>
     </div>
+    {alta.modal}
+    </>
   );
 }
 

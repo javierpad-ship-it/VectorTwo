@@ -21,7 +21,8 @@ import { cambiarFechasEmbarque, crearEmbarque, editarEmbarque, useAccion } from 
 import { FilaHito } from "./linea-tiempo";
 import { ModalFormulario } from "./modal-formulario";
 import { pideRelectura, textoErrorAccion } from "./vista-errores";
-import { etiquetaAsignable, etiquetaViaje, salidaDespuesDeLlegada, sugerirCodigo, viajesParaSelector } from "./vista-agrupadores";
+import { CampoViajeConAlta, useAltaViaje } from "./use-alta-viaje";
+import { conViajesCreados, etiquetaAsignable, etiquetaViaje, salidaDespuesDeLlegada, sugerirCodigo, viajesParaSelector } from "./vista-agrupadores";
 import { ahoraEnLima, hitosDelEmbarque, horaAhora } from "./vista-fechas";
 
 /** Orígenes que se sugieren siempre (los de Javier), además de los ya usados. */
@@ -42,11 +43,15 @@ const OPCIONES_OCURRIDO: { valor: "" | HitoConfirmable; texto: string }[] = [
  * obligatorio, Inicio operativo con hora opcional e Ingreso al stock, vacío = el mismo día del Ingreso CD), el origen y hasta dónde «ya
  * ocurrió». Al editar NO hay fechas: se muestran de solo lectura y se cambian con «Cambiar fechas», que mueve entregas y pide vista previa,
  * motivo y causa; el origen sí se edita. Un embarque local no lleva viaje ni arribo. Todos los roles lo usan; la API manda.
+ *
+ * Si el viaje todavía no existe, «Nuevo viaje» junto al selector abre el formulario de viaje encima (hermano de este, no dentro: los dos son
+ * `<form>`); al guardarlo queda elegido sin perder lo escrito aquí (pedido de Javier del 2026-12-11).
  */
 export function ModalEmbarque({
   embarque,
   viajes,
   asignables,
+  perfilId,
   puertos,
   origenes = [],
   codigosExistentes,
@@ -60,6 +65,8 @@ export function ModalEmbarque({
   embarque: EmbarqueApi | null;
   viajes: readonly OpcionViajeApi[];
   asignables: readonly AsignableApi[];
+  /** Quien abre el formulario: el responsable propuesto si crea un viaje desde aquí. */
+  perfilId: string;
   puertos: readonly string[];
   /** Orígenes ya usados, como sugerencia del campo Origen. */
   origenes?: readonly string[];
@@ -101,11 +108,14 @@ export function ModalEmbarque({
     setForm((f) => ({ ...f, [k]: v }));
   };
 
+  // «Nuevo viaje»: el creado queda elegido y en las opciones aunque quien abrió este formulario todavía no haya releído.
+  const altaViaje = useAltaViaje({ asignables, perfilId, codigosExistentes: viajes.map((v) => v.codigo), onCreado: (v) => poner("viaje", v.id), onRecargar });
+
   const sugerido = edita ? null : sugerirCodigo(form.llegada, codigosExistentes);
   const codigoVisible = form.codigo ?? sugerido ?? "";
   const esLocal = form.tipo === "local";
 
-  const opcionesViaje = viajesParaSelector(viajes);
+  const opcionesViaje = viajesParaSelector(conViajesCreados<OpcionViajeApi>(viajes, altaViaje.creados));
   const viajeActualFuera = embarque?.viaje && !opcionesViaje.some((v) => v.id === embarque.viaje?.id) ? embarque.viaje : null;
   const habituales = embarque?.puertos_habituales ?? [];
   const sugerenciasPuerto = [...new Set([...habituales, ...puertos])];
@@ -192,6 +202,7 @@ export function ModalEmbarque({
   }
 
   return (
+    <>
     <ModalFormulario
       titulo={edita ? `Editar embarque ${embarque.codigo}` : "Nuevo embarque"}
       descripcion={edita ? "Las fechas se cambian con «Cambiar fechas», porque pueden mover las entregas." : "Qué llega junto, cuándo sale y cuándo llega al centro de distribución."}
@@ -230,7 +241,13 @@ export function ModalEmbarque({
             ))}
           </Select>
         </Field>
-        <Field label="Viaje" hint={esLocal ? "Un embarque local no lleva viaje." : "Los viajes cerrados aparecen al final."}>
+        <CampoViajeConAlta
+          label="Viaje"
+          hint={esLocal ? "Un embarque local no lleva viaje." : "Los viajes cerrados aparecen al final."}
+          aviso={esLocal ? null : altaViaje.aviso}
+          onNuevo={altaViaje.abrir}
+          deshabilitarNuevo={esLocal || accion.ocupado}
+        >
           <Select value={esLocal ? "" : form.viaje} onChange={(e) => poner("viaje", e.target.value)} disabled={esLocal}>
             <option value="">Sin viaje</option>
             {viajeActualFuera && <option value={viajeActualFuera.id}>{etiquetaViaje(viajeActualFuera)} (cancelado)</option>}
@@ -240,7 +257,7 @@ export function ModalEmbarque({
               </option>
             ))}
           </Select>
-        </Field>
+        </CampoViajeConAlta>
         <Field label="Responsable" hint="Vacío = hereda el del viaje. Pueden serlo compradores, gerentes de compras y administradores activos.">
           <Select value={form.responsable} onChange={(e) => poner("responsable", e.target.value)}>
             <option value="">Hereda del viaje</option>
@@ -354,5 +371,8 @@ export function ModalEmbarque({
       </div>
       {embarque && embarque.estado !== "planificado" && embarque.estado !== "en_transito" && <Alert tono="info">Este embarque está {embarque.estado === "cancelado" ? "cancelado" : "recibido"}: el servidor no admite cambios.</Alert>}
     </ModalFormulario>
+    {/* Hermano del formulario, no hijo: su <form> no queda dentro de este, y el <dialog> nativo abierto después va encima. */}
+    {altaViaje.modal}
+    </>
   );
 }

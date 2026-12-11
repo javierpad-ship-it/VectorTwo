@@ -19,7 +19,7 @@ import type { ProveedorFichaApi } from "@/lib/proveedores/tipos-api";
 import { dinero, mesLargo, unidades } from "./formato";
 import { AlertaErrorCompra } from "./alerta-error-compra";
 import { useGuardiaSalida } from "./use-guardia-salida";
-import { CamposCabecera, type ProveedorCaptura } from "./formulario-cabecera";
+import { CamposCabecera, type AltaViajeCaptura, type ProveedorCaptura } from "./formulario-cabecera";
 import { DialogoLinea, type ReferenciaLinea } from "./formulario-linea";
 import { RecuadroHueco } from "./recuadro-hueco";
 import {
@@ -73,6 +73,7 @@ export function NuevaCompra({
   proveedores,
   onProveedorCreado,
   viajes,
+  altaViaje = null,
   viajeInicial,
   hoy,
   onCreada,
@@ -88,6 +89,8 @@ export function NuevaCompra({
   proveedores: readonly ProveedorCaptura[];
   onProveedorCreado?: (ficha: ProveedorFichaApi) => void | Promise<void>;
   viajes: readonly OpcionViajeApi[] | null;
+  /** «Nuevo viaje» junto al campo Viaje de la cabecera (crea el viaje sin salir de la compra); `null` no lo ofrece. */
+  altaViaje?: AltaViajeCaptura | null;
   /** El viaje activo (id) o `""` («Sin viaje»). */
   viajeInicial: string;
   hoy: string;
@@ -215,7 +218,7 @@ export function NuevaCompra({
       {intento && validacion.errores.general && <Alert>{validacion.errores.general}</Alert>}
 
       <Card titulo="Cabecera">
-        <CamposCabecera valor={cabecera} onCambiar={setCabecera} proveedores={proveedores} onProveedorCreado={onProveedorCreado} conOc viajes={viajes} errores={intento ? validacion.errores : {}} />
+        <CamposCabecera valor={cabecera} onCambiar={setCabecera} proveedores={proveedores} onProveedorCreado={onProveedorCreado} conOc viajes={viajes} altaViaje={altaViaje} errores={intento ? validacion.errores : {}} />
         <div className="mt-4 max-w-xs">
           <Field label="Llegada esperada (todas las líneas)" hint="Opcional: prellena el mes de cada línea nueva. Cada línea guarda el suyo y se puede cambiar.">
             <Select value={llegadaComun} onChange={(e) => setLlegadaComun(e.target.value)}>
