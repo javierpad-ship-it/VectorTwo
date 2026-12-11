@@ -339,6 +339,7 @@ export const ESCRITURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
  */
 export const LECTURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
   "src/app/api/arbol/route.ts#GET",
+  "src/app/api/cobertura/route.ts#GET", // M16, decisión 310: la cobertura de Inicio la ven los cuatro roles (si se apaga COMPRADOR_VE_CIFRAS_PLAN, el servicio recorta las cifras del plan)
   "src/app/api/auth/me/route.ts#GET",
   "src/app/api/compras/[id]/historial/route.ts#GET",
   "src/app/api/compras/[id]/route.ts#GET",

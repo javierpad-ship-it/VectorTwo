@@ -49,6 +49,15 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
+// M16: el servicio de cobertura se reemplaza por un stub (el bloque de abajo prueba solo el guard; el cálculo está en tests/cobertura.*).
+const cobertura = vi.hoisted(() => ({ llamadas: [] as { perfilId: string; rol: string }[] }));
+vi.mock("@/lib/cobertura/servicio", () => ({
+  obtenerCobertura: async (u: { perfilId: string; rol: string }) => {
+    cobertura.llamadas.push(u);
+    return { data: { cobertura: { estado: "lista" }, serverTiming: "total;dur=1" }, respuesta: null };
+  },
+}));
+
 const RAIZ = path.resolve(__dirname, "..");
 const API = path.join(RAIZ, "src", "app", "api");
 const ESCRITURA = ["POST", "PUT", "PATCH", "DELETE"] as const;
@@ -710,5 +719,52 @@ describe("07j: /api/mesa (guards reales)", () => {
     estado.rol = "admin";
     for (const r of IMPORTAR) expect((await enviar(r, "POST", r.startsWith("catalogo") ? '{"umbral":50}' : "{}")).status, r).toBe(400);
     expect(estado.tablasTocadas).toEqual([]);
+  });
+});
+
+/**
+ * M16: la cobertura de líneas de Inicio (`GET /api/cobertura`, ficha 16 §3.1, decisión 310). `requireUser`: los cuatro roles la ven (si se apaga
+ * `COMPRADOR_VE_CIFRAS_PLAN`, el servicio recorta las cifras del plan). Con el guard REAL: sin sesión, 401 sin tocar datos; un parámetro cualquiera, 400 antes de calcular.
+ */
+describe("M16: /api/cobertura (guard real)", () => {
+  const archivo = path.join(API, "cobertura", "route.ts");
+  const leer = async (consulta = "") =>
+    ((await import(/* @vite-ignore */ archivo)) as Record<string, (r: NextRequest) => Promise<Response>>).GET(new NextRequest(`http://localhost/api/cobertura${consulta}`));
+
+  beforeEach(() => {
+    cobertura.llamadas = [];
+  });
+
+  it("un solo `GET` con `requireUser` como primera sentencia y sin escrituras", () => {
+    const cuerpo = cuerpoDeFuncion(limpiar(readFileSync(archivo, "utf8")), "GET");
+    expect(primeraSentencia(cuerpo ?? "")).toMatchObject({ tipo: "guard", guard: "requireUser" });
+    expect(CASOS.filter((c) => c.ruta.startsWith("cobertura/"))).toEqual([]);
+  });
+
+  it("sin sesión, 401 sin tocar datos ni calcular", async () => {
+    estado.user = null;
+    expect((await leer()).status).toBe(401);
+    expect(estado.tablasTocadas).toEqual([]);
+    expect(cobertura.llamadas).toEqual([]);
+  });
+
+  it("los cuatro roles reciben 200 con el `Server-Timing`; el servicio recibe el rol y el perfil de quien llama", async () => {
+    estado.user = { id: "u1", email: "c@ejemplo.pe" };
+    for (const rol of ["admin", "planner", "gerente_compras", "comprador"]) {
+      estado.rol = rol;
+      const r = await leer();
+      expect(r.status, rol).toBe(200);
+      expect(r.headers.get("Server-Timing"), rol).toBe("total;dur=1");
+      expect(await r.json(), rol).toEqual({ data: { estado: "lista" } });
+    }
+    expect(cobertura.llamadas).toEqual(["admin", "planner", "gerente_compras", "comprador"].map((rol) => ({ perfilId: "u1", rol })));
+    expect(estado.tablasTocadas).toEqual([]);
+  });
+
+  it("con un parámetro cualquiera, 400 antes de calcular", async () => {
+    estado.user = { id: "u1", email: "c@ejemplo.pe" };
+    const r = await leer("?anio=2027");
+    expect(r.status).toBe(400);
+    expect(cobertura.llamadas).toEqual([]);
   });
 });

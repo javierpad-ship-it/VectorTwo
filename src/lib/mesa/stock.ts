@@ -141,6 +141,11 @@ export type CandidataLlegada = {
   marca: string | null;
   gml: string | null;
   estado: EstadoLogistico;
+  /**
+   * Estado de la COMPRA (M16 §0.2, aditivo): Inicio decide «firme» o «posible» con `ESTADOS_COMPRA_POSIBLES` del Flujo sobre este campo, nunca con
+   * `estado` (que es el logístico). No entra en `claveLinea` ni en lo que ve la ventana de llegadas.
+   */
+  estado_compra: EstadoCompra;
 };
 
 const claveLinea = (c: CandidataLlegada) => [c.periodo, c.vencida ? 1 : 0, c.compra_numero, c.numero_oc ?? "", c.embarque ?? "", c.marca ?? "", c.gml ?? "", c.estado].join("|");

@@ -43,8 +43,8 @@ describe("Mesa sobre la viva (§4.6)", () => {
     const dialogo = fuente("src/app/(app)/planificacion/mesa/escritura-mesa.tsx");
     expect(dialogo).toContain("{textoFlujoTrasEscribir(proyeccion)}");
     expect(dialogo).toContain("textoDestinoEscritura(proyeccion, anio, aprobadasSinEscribir)");
-    // La API de la mesa dice si el destino es la viva (aditivo).
-    expect(fuente("src/lib/mesa/servicio.ts")).toContain("es_viva: proy.data.es_viva === true");
+    // La API de la mesa dice si el destino es la viva (aditivo). Desde M16 `leerMesa` recibe la proyección de `resumenesDeLaminas`.
+    expect(fuente("src/lib/mesa/servicio.ts")).toContain("es_viva: proyeccion.es_viva === true");
   });
 });
 

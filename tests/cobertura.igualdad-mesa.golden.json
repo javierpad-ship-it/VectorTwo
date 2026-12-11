@@ -1,0 +1,1582 @@
+{
+  "hombre": {
+    "anio": 2026,
+    "solo_lectura": false,
+    "kpis": {
+      "aprobadas": 2,
+      "total": 3,
+      "siguiente": {
+        "claudio": [
+          3593,
+          350
+        ],
+        "vector2": [
+          3560,
+          300
+        ],
+        "aprobado": [
+          3523,
+          350
+        ]
+      }
+    },
+    "laminas": [
+      {
+        "id": "polos-alfa",
+        "titulo": "Polos Alfa",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": "URBANO",
+        "mundo_id": "00000000-0000-4000-8000-00000000e001",
+        "es_otras": false,
+        "cierre": {
+          "claudio": 2577,
+          "claudio_sin_ajustes": 2577,
+          "vector2": 2550,
+          "luis": 2500,
+          "luis_nota": null,
+          "base_pct": 1950,
+          "base_pct_anterior": null,
+          "aprobado": 2577,
+          "fuente_aprobada": "claudio"
+        },
+        "siguiente": {
+          "claudio": 2497,
+          "claudio_sin_ajustes": 2497,
+          "vector2": 2400,
+          "luis": 2600,
+          "luis_nota": "no_consta_aperturas",
+          "base_pct": 2577,
+          "base_pct_anterior": 1950,
+          "aprobado": 2497,
+          "fuente_aprobada": "claudio"
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": 300,
+            "ajustado": null,
+            "final": 300,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 2497,
+        "estado": "aprobada",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": true,
+        "gml_nombres": [
+          "URBANO · URBANO · POLOS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000b1"
+        ],
+        "incompleta": false,
+        "avisos": [
+          {
+            "codigo": "luis_no_consta_aperturas",
+            "texto": "No consta si el 2027 de Luis trae T5 Tienda T5: se compara tal cual.",
+            "nivel": "info"
+          }
+        ]
+      },
+      {
+        "id": "jeans-bermudas",
+        "titulo": "Jeans y bermudas",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": "URBANO",
+        "mundo_id": "00000000-0000-4000-8000-00000000e001",
+        "es_otras": false,
+        "cierre": {
+          "claudio": 1029,
+          "claudio_sin_ajustes": 1029,
+          "vector2": 1100,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 1000,
+          "base_pct_anterior": null,
+          "aprobado": 1029,
+          "fuente_aprobada": "claudio"
+        },
+        "siguiente": {
+          "claudio": 1026,
+          "claudio_sin_ajustes": 1026,
+          "vector2": 1160,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 1029,
+          "base_pct_anterior": 1000,
+          "aprobado": 1026,
+          "fuente_aprobada": "claudio"
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": null,
+            "ajustado": 50,
+            "final": 50,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 1026,
+        "estado": "desactualizada",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": false,
+        "gml_nombres": [
+          "URBANO · URBANO · JEANS",
+          "URBANO · URBANO · BERMUDAS",
+          "URBANO · URBANO · SHORTS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000ba",
+          "00000000-0000-4000-8000-0000000000bb",
+          "00000000-0000-4000-8000-0000000b0001"
+        ],
+        "incompleta": false,
+        "avisos": []
+      },
+      {
+        "id": "otras-urbano",
+        "titulo": "Otras líneas menores",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": null,
+        "mundo_id": null,
+        "es_otras": true,
+        "cierre": {
+          "claudio": 436,
+          "claudio_sin_ajustes": 436,
+          "vector2": null,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 500,
+          "base_pct_anterior": null,
+          "aprobado": null,
+          "fuente_aprobada": null
+        },
+        "siguiente": {
+          "claudio": 70,
+          "claudio_sin_ajustes": 465,
+          "vector2": null,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 436,
+          "base_pct_anterior": 500,
+          "aprobado": null,
+          "fuente_aprobada": null
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": null,
+            "ajustado": null,
+            "final": null,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 70,
+        "estado": "con_ajustes",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": false,
+        "gml_nombres": [
+          "URBANO · URBANO · CASACAS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000b5"
+        ],
+        "incompleta": false,
+        "avisos": [
+          {
+            "codigo": "otras_gml_grande",
+            "texto": "Un GML de «Otras» vendió mucho en 2025 (URBANO · CASACAS): quizá merece su propia lámina.",
+            "nivel": "info"
+          }
+        ]
+      }
+    ],
+    "mundos": [
+      {
+        "id": "00000000-0000-4000-8000-00000000e001",
+        "nombre": "URBANO"
+      }
+    ],
+    "corrida": {
+      "id": "id-0",
+      "k_prima": "2026-11",
+      "vigente": true,
+      "origen": "motor"
+    },
+    "proyeccion": {
+      "id": "00000000-0000-4000-8000-00000000aa01",
+      "nombre": "Trabajo dic-26",
+      "calculado_at": "2026-12-01T09:00:00Z",
+      "anio_en_curso": 2026,
+      "es_viva": false
+    }
+  },
+  "mujer": {
+    "anio": 2026,
+    "solo_lectura": false,
+    "kpis": {
+      "aprobadas": 0,
+      "total": 1,
+      "siguiente": {
+        "claudio": [
+          838,
+          0
+        ],
+        "vector2": [
+          0,
+          0
+        ],
+        "aprobado": [
+          0,
+          0
+        ]
+      }
+    },
+    "laminas": [
+      {
+        "id": "blusas",
+        "titulo": "Blusas",
+        "grupo": "mujer",
+        "genero": "MUJER",
+        "mundo": "FEMENINO",
+        "mundo_id": "00000000-0000-4000-8000-00000000e003",
+        "es_otras": false,
+        "cierre": {
+          "claudio": 823,
+          "claudio_sin_ajustes": 823,
+          "vector2": null,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 800,
+          "base_pct_anterior": null,
+          "aprobado": null,
+          "fuente_aprobada": null
+        },
+        "siguiente": {
+          "claudio": 838,
+          "claudio_sin_ajustes": 838,
+          "vector2": null,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 823,
+          "base_pct_anterior": 800,
+          "aprobado": null,
+          "fuente_aprobada": null
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": null,
+            "ajustado": null,
+            "final": null,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 838,
+        "estado": "pendiente",
+        "escritura": "sin_escribir",
+        "version": 0,
+        "tiene_luis": false,
+        "gml_nombres": [
+          "FEMENINO · FEMENINO · BLUSAS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000d1"
+        ],
+        "incompleta": false,
+        "avisos": []
+      }
+    ],
+    "mundos": [
+      {
+        "id": "00000000-0000-4000-8000-00000000e003",
+        "nombre": "FEMENINO"
+      }
+    ],
+    "corrida": {
+      "id": "id-0",
+      "k_prima": "2026-11",
+      "vigente": true,
+      "origen": "motor"
+    },
+    "proyeccion": {
+      "id": "00000000-0000-4000-8000-00000000aa01",
+      "nombre": "Trabajo dic-26",
+      "calculado_at": "2026-12-01T09:00:00Z",
+      "anio_en_curso": 2026,
+      "es_viva": false
+    }
+  },
+  "infantil": {
+    "anio": 2026,
+    "solo_lectura": false,
+    "kpis": {
+      "aprobadas": 0,
+      "total": 0,
+      "siguiente": {
+        "claudio": [
+          0,
+          0
+        ],
+        "vector2": [
+          0,
+          0
+        ],
+        "aprobado": [
+          0,
+          0
+        ]
+      }
+    },
+    "laminas": [],
+    "mundos": [],
+    "corrida": {
+      "id": "id-0",
+      "k_prima": "2026-11",
+      "vigente": true,
+      "origen": "motor"
+    },
+    "proyeccion": {
+      "id": "00000000-0000-4000-8000-00000000aa01",
+      "nombre": "Trabajo dic-26",
+      "calculado_at": "2026-12-01T09:00:00Z",
+      "anio_en_curso": 2026,
+      "es_viva": false
+    }
+  },
+  "hombre_con_anio": {
+    "anio": 2026,
+    "solo_lectura": false,
+    "kpis": {
+      "aprobadas": 2,
+      "total": 3,
+      "siguiente": {
+        "claudio": [
+          3593,
+          350
+        ],
+        "vector2": [
+          3560,
+          300
+        ],
+        "aprobado": [
+          3523,
+          350
+        ]
+      }
+    },
+    "laminas": [
+      {
+        "id": "polos-alfa",
+        "titulo": "Polos Alfa",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": "URBANO",
+        "mundo_id": "00000000-0000-4000-8000-00000000e001",
+        "es_otras": false,
+        "cierre": {
+          "claudio": 2577,
+          "claudio_sin_ajustes": 2577,
+          "vector2": 2550,
+          "luis": 2500,
+          "luis_nota": null,
+          "base_pct": 1950,
+          "base_pct_anterior": null,
+          "aprobado": 2577,
+          "fuente_aprobada": "claudio"
+        },
+        "siguiente": {
+          "claudio": 2497,
+          "claudio_sin_ajustes": 2497,
+          "vector2": 2400,
+          "luis": 2600,
+          "luis_nota": "no_consta_aperturas",
+          "base_pct": 2577,
+          "base_pct_anterior": 1950,
+          "aprobado": 2497,
+          "fuente_aprobada": "claudio"
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": 300,
+            "ajustado": null,
+            "final": 300,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 2497,
+        "estado": "aprobada",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": true,
+        "gml_nombres": [
+          "URBANO · URBANO · POLOS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000b1"
+        ],
+        "incompleta": false,
+        "avisos": [
+          {
+            "codigo": "luis_no_consta_aperturas",
+            "texto": "No consta si el 2027 de Luis trae T5 Tienda T5: se compara tal cual.",
+            "nivel": "info"
+          }
+        ]
+      },
+      {
+        "id": "jeans-bermudas",
+        "titulo": "Jeans y bermudas",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": "URBANO",
+        "mundo_id": "00000000-0000-4000-8000-00000000e001",
+        "es_otras": false,
+        "cierre": {
+          "claudio": 1029,
+          "claudio_sin_ajustes": 1029,
+          "vector2": 1100,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 1000,
+          "base_pct_anterior": null,
+          "aprobado": 1029,
+          "fuente_aprobada": "claudio"
+        },
+        "siguiente": {
+          "claudio": 1026,
+          "claudio_sin_ajustes": 1026,
+          "vector2": 1160,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 1029,
+          "base_pct_anterior": 1000,
+          "aprobado": 1026,
+          "fuente_aprobada": "claudio"
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": null,
+            "ajustado": 50,
+            "final": 50,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 1026,
+        "estado": "desactualizada",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": false,
+        "gml_nombres": [
+          "URBANO · URBANO · JEANS",
+          "URBANO · URBANO · BERMUDAS",
+          "URBANO · URBANO · SHORTS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000ba",
+          "00000000-0000-4000-8000-0000000000bb",
+          "00000000-0000-4000-8000-0000000b0001"
+        ],
+        "incompleta": false,
+        "avisos": []
+      },
+      {
+        "id": "otras-urbano",
+        "titulo": "Otras líneas menores",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": null,
+        "mundo_id": null,
+        "es_otras": true,
+        "cierre": {
+          "claudio": 436,
+          "claudio_sin_ajustes": 436,
+          "vector2": null,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 500,
+          "base_pct_anterior": null,
+          "aprobado": null,
+          "fuente_aprobada": null
+        },
+        "siguiente": {
+          "claudio": 70,
+          "claudio_sin_ajustes": 465,
+          "vector2": null,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 436,
+          "base_pct_anterior": 500,
+          "aprobado": null,
+          "fuente_aprobada": null
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": null,
+            "ajustado": null,
+            "final": null,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 70,
+        "estado": "con_ajustes",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": false,
+        "gml_nombres": [
+          "URBANO · URBANO · CASACAS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000b5"
+        ],
+        "incompleta": false,
+        "avisos": [
+          {
+            "codigo": "otras_gml_grande",
+            "texto": "Un GML de «Otras» vendió mucho en 2025 (URBANO · CASACAS): quizá merece su propia lámina.",
+            "nivel": "info"
+          }
+        ]
+      }
+    ],
+    "mundos": [
+      {
+        "id": "00000000-0000-4000-8000-00000000e001",
+        "nombre": "URBANO"
+      }
+    ],
+    "corrida": {
+      "id": "id-0",
+      "k_prima": "2026-11",
+      "vigente": true,
+      "origen": "motor"
+    },
+    "proyeccion": {
+      "id": "00000000-0000-4000-8000-00000000aa01",
+      "nombre": "Trabajo dic-26",
+      "calculado_at": "2026-12-01T09:00:00Z",
+      "anio_en_curso": 2026,
+      "es_viva": false
+    }
+  },
+  "hombre_proyeccion": {
+    "anio": 2026,
+    "solo_lectura": false,
+    "kpis": {
+      "aprobadas": 2,
+      "total": 3,
+      "siguiente": {
+        "claudio": [
+          3593,
+          350
+        ],
+        "vector2": [
+          3560,
+          300
+        ],
+        "aprobado": [
+          3523,
+          350
+        ]
+      }
+    },
+    "laminas": [
+      {
+        "id": "polos-alfa",
+        "titulo": "Polos Alfa",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": "URBANO",
+        "mundo_id": "00000000-0000-4000-8000-00000000e001",
+        "es_otras": false,
+        "cierre": {
+          "claudio": 2577,
+          "claudio_sin_ajustes": 2577,
+          "vector2": 2550,
+          "luis": 2500,
+          "luis_nota": null,
+          "base_pct": 1950,
+          "base_pct_anterior": null,
+          "aprobado": 2577,
+          "fuente_aprobada": "claudio"
+        },
+        "siguiente": {
+          "claudio": 2497,
+          "claudio_sin_ajustes": 2497,
+          "vector2": 2400,
+          "luis": 2600,
+          "luis_nota": "no_consta_aperturas",
+          "base_pct": 2577,
+          "base_pct_anterior": 1950,
+          "aprobado": 2497,
+          "fuente_aprobada": "claudio"
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": 300,
+            "ajustado": null,
+            "final": 300,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 2497,
+        "estado": "aprobada",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": true,
+        "gml_nombres": [
+          "URBANO · URBANO · POLOS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000b1"
+        ],
+        "incompleta": false,
+        "avisos": [
+          {
+            "codigo": "luis_no_consta_aperturas",
+            "texto": "No consta si el 2027 de Luis trae T5 Tienda T5: se compara tal cual.",
+            "nivel": "info"
+          }
+        ]
+      },
+      {
+        "id": "jeans-bermudas",
+        "titulo": "Jeans y bermudas",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": "URBANO",
+        "mundo_id": "00000000-0000-4000-8000-00000000e001",
+        "es_otras": false,
+        "cierre": {
+          "claudio": 1029,
+          "claudio_sin_ajustes": 1029,
+          "vector2": 1100,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 1000,
+          "base_pct_anterior": null,
+          "aprobado": 1029,
+          "fuente_aprobada": "claudio"
+        },
+        "siguiente": {
+          "claudio": 1026,
+          "claudio_sin_ajustes": 1026,
+          "vector2": 1160,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 1029,
+          "base_pct_anterior": 1000,
+          "aprobado": 1026,
+          "fuente_aprobada": "claudio"
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": null,
+            "ajustado": 50,
+            "final": 50,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 1026,
+        "estado": "desactualizada",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": false,
+        "gml_nombres": [
+          "URBANO · URBANO · JEANS",
+          "URBANO · URBANO · BERMUDAS",
+          "URBANO · URBANO · SHORTS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000ba",
+          "00000000-0000-4000-8000-0000000000bb",
+          "00000000-0000-4000-8000-0000000b0001"
+        ],
+        "incompleta": false,
+        "avisos": []
+      },
+      {
+        "id": "otras-urbano",
+        "titulo": "Otras líneas menores",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": null,
+        "mundo_id": null,
+        "es_otras": true,
+        "cierre": {
+          "claudio": 436,
+          "claudio_sin_ajustes": 436,
+          "vector2": null,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 500,
+          "base_pct_anterior": null,
+          "aprobado": null,
+          "fuente_aprobada": null
+        },
+        "siguiente": {
+          "claudio": 70,
+          "claudio_sin_ajustes": 465,
+          "vector2": null,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 436,
+          "base_pct_anterior": 500,
+          "aprobado": null,
+          "fuente_aprobada": null
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": null,
+            "ajustado": null,
+            "final": null,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 70,
+        "estado": "con_ajustes",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": false,
+        "gml_nombres": [
+          "URBANO · URBANO · CASACAS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000b5"
+        ],
+        "incompleta": false,
+        "avisos": [
+          {
+            "codigo": "otras_gml_grande",
+            "texto": "Un GML de «Otras» vendió mucho en 2025 (URBANO · CASACAS): quizá merece su propia lámina.",
+            "nivel": "info"
+          }
+        ]
+      }
+    ],
+    "mundos": [
+      {
+        "id": "00000000-0000-4000-8000-00000000e001",
+        "nombre": "URBANO"
+      }
+    ],
+    "corrida": {
+      "id": "id-0",
+      "k_prima": "2026-11",
+      "vigente": true,
+      "origen": "motor"
+    },
+    "proyeccion": {
+      "id": "00000000-0000-4000-8000-00000000aa01",
+      "nombre": "Trabajo dic-26",
+      "calculado_at": "2026-12-01T09:00:00Z",
+      "anio_en_curso": 2026,
+      "es_viva": false
+    }
+  },
+  "hombre_pendientes": {
+    "anio": 2026,
+    "solo_lectura": false,
+    "kpis": {
+      "aprobadas": 2,
+      "total": 3,
+      "siguiente": {
+        "claudio": [
+          3593,
+          350
+        ],
+        "vector2": [
+          3560,
+          300
+        ],
+        "aprobado": [
+          3523,
+          350
+        ]
+      }
+    },
+    "laminas": [
+      {
+        "id": "otras-urbano",
+        "titulo": "Otras líneas menores",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": null,
+        "mundo_id": null,
+        "es_otras": true,
+        "cierre": {
+          "claudio": 436,
+          "claudio_sin_ajustes": 436,
+          "vector2": null,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 500,
+          "base_pct_anterior": null,
+          "aprobado": null,
+          "fuente_aprobada": null
+        },
+        "siguiente": {
+          "claudio": 70,
+          "claudio_sin_ajustes": 465,
+          "vector2": null,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 436,
+          "base_pct_anterior": 500,
+          "aprobado": null,
+          "fuente_aprobada": null
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": null,
+            "ajustado": null,
+            "final": null,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 70,
+        "estado": "con_ajustes",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": false,
+        "gml_nombres": [
+          "URBANO · URBANO · CASACAS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000b5"
+        ],
+        "incompleta": false,
+        "avisos": [
+          {
+            "codigo": "otras_gml_grande",
+            "texto": "Un GML de «Otras» vendió mucho en 2025 (URBANO · CASACAS): quizá merece su propia lámina.",
+            "nivel": "info"
+          }
+        ]
+      }
+    ],
+    "mundos": [
+      {
+        "id": "00000000-0000-4000-8000-00000000e001",
+        "nombre": "URBANO"
+      }
+    ],
+    "corrida": {
+      "id": "id-0",
+      "k_prima": "2026-11",
+      "vigente": true,
+      "origen": "motor"
+    },
+    "proyeccion": {
+      "id": "00000000-0000-4000-8000-00000000aa01",
+      "nombre": "Trabajo dic-26",
+      "calculado_at": "2026-12-01T09:00:00Z",
+      "anio_en_curso": 2026,
+      "es_viva": false
+    }
+  },
+  "hombre_aprobadas": {
+    "anio": 2026,
+    "solo_lectura": false,
+    "kpis": {
+      "aprobadas": 2,
+      "total": 3,
+      "siguiente": {
+        "claudio": [
+          3593,
+          350
+        ],
+        "vector2": [
+          3560,
+          300
+        ],
+        "aprobado": [
+          3523,
+          350
+        ]
+      }
+    },
+    "laminas": [
+      {
+        "id": "polos-alfa",
+        "titulo": "Polos Alfa",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": "URBANO",
+        "mundo_id": "00000000-0000-4000-8000-00000000e001",
+        "es_otras": false,
+        "cierre": {
+          "claudio": 2577,
+          "claudio_sin_ajustes": 2577,
+          "vector2": 2550,
+          "luis": 2500,
+          "luis_nota": null,
+          "base_pct": 1950,
+          "base_pct_anterior": null,
+          "aprobado": 2577,
+          "fuente_aprobada": "claudio"
+        },
+        "siguiente": {
+          "claudio": 2497,
+          "claudio_sin_ajustes": 2497,
+          "vector2": 2400,
+          "luis": 2600,
+          "luis_nota": "no_consta_aperturas",
+          "base_pct": 2577,
+          "base_pct_anterior": 1950,
+          "aprobado": 2497,
+          "fuente_aprobada": "claudio"
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": 300,
+            "ajustado": null,
+            "final": 300,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 2497,
+        "estado": "aprobada",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": true,
+        "gml_nombres": [
+          "URBANO · URBANO · POLOS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000b1"
+        ],
+        "incompleta": false,
+        "avisos": [
+          {
+            "codigo": "luis_no_consta_aperturas",
+            "texto": "No consta si el 2027 de Luis trae T5 Tienda T5: se compara tal cual.",
+            "nivel": "info"
+          }
+        ]
+      },
+      {
+        "id": "jeans-bermudas",
+        "titulo": "Jeans y bermudas",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": "URBANO",
+        "mundo_id": "00000000-0000-4000-8000-00000000e001",
+        "es_otras": false,
+        "cierre": {
+          "claudio": 1029,
+          "claudio_sin_ajustes": 1029,
+          "vector2": 1100,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 1000,
+          "base_pct_anterior": null,
+          "aprobado": 1029,
+          "fuente_aprobada": "claudio"
+        },
+        "siguiente": {
+          "claudio": 1026,
+          "claudio_sin_ajustes": 1026,
+          "vector2": 1160,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 1029,
+          "base_pct_anterior": 1000,
+          "aprobado": 1026,
+          "fuente_aprobada": "claudio"
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": null,
+            "ajustado": 50,
+            "final": 50,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 1026,
+        "estado": "desactualizada",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": false,
+        "gml_nombres": [
+          "URBANO · URBANO · JEANS",
+          "URBANO · URBANO · BERMUDAS",
+          "URBANO · URBANO · SHORTS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000ba",
+          "00000000-0000-4000-8000-0000000000bb",
+          "00000000-0000-4000-8000-0000000b0001"
+        ],
+        "incompleta": false,
+        "avisos": []
+      }
+    ],
+    "mundos": [
+      {
+        "id": "00000000-0000-4000-8000-00000000e001",
+        "nombre": "URBANO"
+      }
+    ],
+    "corrida": {
+      "id": "id-0",
+      "k_prima": "2026-11",
+      "vigente": true,
+      "origen": "motor"
+    },
+    "proyeccion": {
+      "id": "00000000-0000-4000-8000-00000000aa01",
+      "nombre": "Trabajo dic-26",
+      "calculado_at": "2026-12-01T09:00:00Z",
+      "anio_en_curso": 2026,
+      "es_viva": false
+    }
+  },
+  "hombre_con_luis": {
+    "anio": 2026,
+    "solo_lectura": false,
+    "kpis": {
+      "aprobadas": 2,
+      "total": 3,
+      "siguiente": {
+        "claudio": [
+          3593,
+          350
+        ],
+        "vector2": [
+          3560,
+          300
+        ],
+        "aprobado": [
+          3523,
+          350
+        ]
+      }
+    },
+    "laminas": [
+      {
+        "id": "polos-alfa",
+        "titulo": "Polos Alfa",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": "URBANO",
+        "mundo_id": "00000000-0000-4000-8000-00000000e001",
+        "es_otras": false,
+        "cierre": {
+          "claudio": 2577,
+          "claudio_sin_ajustes": 2577,
+          "vector2": 2550,
+          "luis": 2500,
+          "luis_nota": null,
+          "base_pct": 1950,
+          "base_pct_anterior": null,
+          "aprobado": 2577,
+          "fuente_aprobada": "claudio"
+        },
+        "siguiente": {
+          "claudio": 2497,
+          "claudio_sin_ajustes": 2497,
+          "vector2": 2400,
+          "luis": 2600,
+          "luis_nota": "no_consta_aperturas",
+          "base_pct": 2577,
+          "base_pct_anterior": 1950,
+          "aprobado": 2497,
+          "fuente_aprobada": "claudio"
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": 300,
+            "ajustado": null,
+            "final": 300,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 2497,
+        "estado": "aprobada",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": true,
+        "gml_nombres": [
+          "URBANO · URBANO · POLOS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000b1"
+        ],
+        "incompleta": false,
+        "avisos": [
+          {
+            "codigo": "luis_no_consta_aperturas",
+            "texto": "No consta si el 2027 de Luis trae T5 Tienda T5: se compara tal cual.",
+            "nivel": "info"
+          }
+        ]
+      }
+    ],
+    "mundos": [
+      {
+        "id": "00000000-0000-4000-8000-00000000e001",
+        "nombre": "URBANO"
+      }
+    ],
+    "corrida": {
+      "id": "id-0",
+      "k_prima": "2026-11",
+      "vigente": true,
+      "origen": "motor"
+    },
+    "proyeccion": {
+      "id": "00000000-0000-4000-8000-00000000aa01",
+      "nombre": "Trabajo dic-26",
+      "calculado_at": "2026-12-01T09:00:00Z",
+      "anio_en_curso": 2026,
+      "es_viva": false
+    }
+  },
+  "hombre_mundo": {
+    "anio": 2026,
+    "solo_lectura": false,
+    "kpis": {
+      "aprobadas": 2,
+      "total": 3,
+      "siguiente": {
+        "claudio": [
+          3593,
+          350
+        ],
+        "vector2": [
+          3560,
+          300
+        ],
+        "aprobado": [
+          3523,
+          350
+        ]
+      }
+    },
+    "laminas": [
+      {
+        "id": "polos-alfa",
+        "titulo": "Polos Alfa",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": "URBANO",
+        "mundo_id": "00000000-0000-4000-8000-00000000e001",
+        "es_otras": false,
+        "cierre": {
+          "claudio": 2577,
+          "claudio_sin_ajustes": 2577,
+          "vector2": 2550,
+          "luis": 2500,
+          "luis_nota": null,
+          "base_pct": 1950,
+          "base_pct_anterior": null,
+          "aprobado": 2577,
+          "fuente_aprobada": "claudio"
+        },
+        "siguiente": {
+          "claudio": 2497,
+          "claudio_sin_ajustes": 2497,
+          "vector2": 2400,
+          "luis": 2600,
+          "luis_nota": "no_consta_aperturas",
+          "base_pct": 2577,
+          "base_pct_anterior": 1950,
+          "aprobado": 2497,
+          "fuente_aprobada": "claudio"
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": 300,
+            "ajustado": null,
+            "final": 300,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 2497,
+        "estado": "aprobada",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": true,
+        "gml_nombres": [
+          "URBANO · URBANO · POLOS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000b1"
+        ],
+        "incompleta": false,
+        "avisos": [
+          {
+            "codigo": "luis_no_consta_aperturas",
+            "texto": "No consta si el 2027 de Luis trae T5 Tienda T5: se compara tal cual.",
+            "nivel": "info"
+          }
+        ]
+      },
+      {
+        "id": "jeans-bermudas",
+        "titulo": "Jeans y bermudas",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": "URBANO",
+        "mundo_id": "00000000-0000-4000-8000-00000000e001",
+        "es_otras": false,
+        "cierre": {
+          "claudio": 1029,
+          "claudio_sin_ajustes": 1029,
+          "vector2": 1100,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 1000,
+          "base_pct_anterior": null,
+          "aprobado": 1029,
+          "fuente_aprobada": "claudio"
+        },
+        "siguiente": {
+          "claudio": 1026,
+          "claudio_sin_ajustes": 1026,
+          "vector2": 1160,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 1029,
+          "base_pct_anterior": 1000,
+          "aprobado": 1026,
+          "fuente_aprobada": "claudio"
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": null,
+            "ajustado": 50,
+            "final": 50,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 1026,
+        "estado": "desactualizada",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": false,
+        "gml_nombres": [
+          "URBANO · URBANO · JEANS",
+          "URBANO · URBANO · BERMUDAS",
+          "URBANO · URBANO · SHORTS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000ba",
+          "00000000-0000-4000-8000-0000000000bb",
+          "00000000-0000-4000-8000-0000000b0001"
+        ],
+        "incompleta": false,
+        "avisos": []
+      }
+    ],
+    "mundos": [
+      {
+        "id": "00000000-0000-4000-8000-00000000e001",
+        "nombre": "URBANO"
+      }
+    ],
+    "corrida": {
+      "id": "id-0",
+      "k_prima": "2026-11",
+      "vigente": true,
+      "origen": "motor"
+    },
+    "proyeccion": {
+      "id": "00000000-0000-4000-8000-00000000aa01",
+      "nombre": "Trabajo dic-26",
+      "calculado_at": "2026-12-01T09:00:00Z",
+      "anio_en_curso": 2026,
+      "es_viva": false
+    }
+  },
+  "hombre_busqueda_otras": {
+    "anio": 2026,
+    "solo_lectura": false,
+    "kpis": {
+      "aprobadas": 2,
+      "total": 3,
+      "siguiente": {
+        "claudio": [
+          3593,
+          350
+        ],
+        "vector2": [
+          3560,
+          300
+        ],
+        "aprobado": [
+          3523,
+          350
+        ]
+      }
+    },
+    "laminas": [
+      {
+        "id": "otras-urbano",
+        "titulo": "Otras líneas menores",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": null,
+        "mundo_id": null,
+        "es_otras": true,
+        "cierre": {
+          "claudio": 436,
+          "claudio_sin_ajustes": 436,
+          "vector2": null,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 500,
+          "base_pct_anterior": null,
+          "aprobado": null,
+          "fuente_aprobada": null
+        },
+        "siguiente": {
+          "claudio": 70,
+          "claudio_sin_ajustes": 465,
+          "vector2": null,
+          "luis": null,
+          "luis_nota": null,
+          "base_pct": 436,
+          "base_pct_anterior": 500,
+          "aprobado": null,
+          "fuente_aprobada": null
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": null,
+            "ajustado": null,
+            "final": null,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 70,
+        "estado": "con_ajustes",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": false,
+        "gml_nombres": [
+          "URBANO · URBANO · CASACAS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000b5"
+        ],
+        "incompleta": false,
+        "avisos": [
+          {
+            "codigo": "otras_gml_grande",
+            "texto": "Un GML de «Otras» vendió mucho en 2025 (URBANO · CASACAS): quizá merece su propia lámina.",
+            "nivel": "info"
+          }
+        ],
+        "gml_coincidentes": [
+          {
+            "gml_id": "00000000-0000-4000-8000-0000000000b5",
+            "nombre": "URBANO · CASACAS",
+            "lamina_propia": {
+              "puede": true,
+              "id_propuesto": "h-urbano-casacas",
+              "titulo": "Casacas",
+              "mundo": "URBANO",
+              "motivo": null
+            }
+          }
+        ]
+      }
+    ],
+    "mundos": [
+      {
+        "id": "00000000-0000-4000-8000-00000000e001",
+        "nombre": "URBANO"
+      }
+    ],
+    "corrida": {
+      "id": "id-0",
+      "k_prima": "2026-11",
+      "vigente": true,
+      "origen": "motor"
+    },
+    "proyeccion": {
+      "id": "00000000-0000-4000-8000-00000000aa01",
+      "nombre": "Trabajo dic-26",
+      "calculado_at": "2026-12-01T09:00:00Z",
+      "anio_en_curso": 2026,
+      "es_viva": false
+    }
+  },
+  "hombre_busqueda_polos": {
+    "anio": 2026,
+    "solo_lectura": false,
+    "kpis": {
+      "aprobadas": 2,
+      "total": 3,
+      "siguiente": {
+        "claudio": [
+          3593,
+          350
+        ],
+        "vector2": [
+          3560,
+          300
+        ],
+        "aprobado": [
+          3523,
+          350
+        ]
+      }
+    },
+    "laminas": [
+      {
+        "id": "polos-alfa",
+        "titulo": "Polos Alfa",
+        "grupo": "hombre",
+        "genero": "HOMBRE",
+        "mundo": "URBANO",
+        "mundo_id": "00000000-0000-4000-8000-00000000e001",
+        "es_otras": false,
+        "cierre": {
+          "claudio": 2577,
+          "claudio_sin_ajustes": 2577,
+          "vector2": 2550,
+          "luis": 2500,
+          "luis_nota": null,
+          "base_pct": 1950,
+          "base_pct_anterior": null,
+          "aprobado": 2577,
+          "fuente_aprobada": "claudio"
+        },
+        "siguiente": {
+          "claudio": 2497,
+          "claudio_sin_ajustes": 2497,
+          "vector2": 2400,
+          "luis": 2600,
+          "luis_nota": "no_consta_aperturas",
+          "base_pct": 2577,
+          "base_pct_anterior": 1950,
+          "aprobado": 2497,
+          "fuente_aprobada": "claudio"
+        },
+        "aperturas": [
+          {
+            "tienda_id": "00000000-0000-4000-8000-0000000000a5",
+            "codigo": "T5",
+            "nombre": "Tienda T5",
+            "abre": "2027-06-15",
+            "vector2": 300,
+            "ajustado": null,
+            "final": 300,
+            "aprobado": null
+          }
+        ],
+        "orden_volumen": 2497,
+        "estado": "aprobada",
+        "escritura": "sin_escribir",
+        "version": 1,
+        "tiene_luis": true,
+        "gml_nombres": [
+          "URBANO · URBANO · POLOS"
+        ],
+        "gml_ids": [
+          "00000000-0000-4000-8000-0000000000b1"
+        ],
+        "incompleta": false,
+        "avisos": [
+          {
+            "codigo": "luis_no_consta_aperturas",
+            "texto": "No consta si el 2027 de Luis trae T5 Tienda T5: se compara tal cual.",
+            "nivel": "info"
+          }
+        ]
+      }
+    ],
+    "mundos": [
+      {
+        "id": "00000000-0000-4000-8000-00000000e001",
+        "nombre": "URBANO"
+      }
+    ],
+    "corrida": {
+      "id": "id-0",
+      "k_prima": "2026-11",
+      "vigente": true,
+      "origen": "motor"
+    },
+    "proyeccion": {
+      "id": "00000000-0000-4000-8000-00000000aa01",
+      "nombre": "Trabajo dic-26",
+      "calculado_at": "2026-12-01T09:00:00Z",
+      "anio_en_curso": 2026,
+      "es_viva": false
+    }
+  }
+}

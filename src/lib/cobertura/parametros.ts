@@ -1,0 +1,34 @@
+import type { ParametrosCoberturaApi } from "./tipos-api";
+
+/**
+ * Parámetros de la cobertura de líneas de Inicio (ficha 16 §2.1). En la T1 y la T2 son una constante con los valores de la spec de Javier; la tabla
+ * versionada `parametros_cobertura` es la T3 (condicional, decisión 309). Puro: lo importan el servidor y la pantalla.
+ */
+
+/** Se sube si cambia la aritmética o la forma de `CoberturaApi`: entra en la clave de la caché del resultado. */
+export const VERSION_METODO_COBERTURA = 1;
+
+/**
+ * Pregunta 3 de §11 (defecto «sí»): el comprador ve las cifras del plan por línea (cierre, vendido, total del año siguiente, aperturas, fuente, estado,
+ * aprobada e infantil). Si Javier dice que no, se pone en `false` y el servidor las omite para ese rol (`recortarParaRol`).
+ */
+export const COMPRADOR_VE_CIFRAS_PLAN = true;
+
+/** Tope de columnas de la grilla (§5.1): si `k'+1 … dic(Y+1)` pasa de 15 meses, se muestran los 13 siguientes al corte. */
+export const TOPE_COLUMNAS = 15;
+export const COLUMNAS_SI_SE_RECORTA = 13;
+
+/** Valores de la spec (2026-12-07): banda 4–8, promedio de 3 meses, Infantil 120 000 u en 2027 (con Benavides), firmes y posibles. */
+export const COBERTURA_POR_DEFECTO: ParametrosCoberturaApi = {
+  version: null,
+  banda_min: 4,
+  banda_max: 8,
+  meses_promedio: 3,
+  objetivo_infantil: 120_000,
+  objetivo_infantil_anio: 2027,
+  anio_mesa: null,
+  llegadas: "firmes_y_posibles",
+  nota: "Valores de la spec de Javier (2026-12-07)",
+  usuario_nombre: null,
+  created_at: null,
+};

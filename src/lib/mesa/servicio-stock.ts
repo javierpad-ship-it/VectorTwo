@@ -149,6 +149,7 @@ async function cargar(d: Db, e: EntradaContextoStock, cargaId: string): Promise<
           embarques: embs.map((x) => ({ hito_confirmado: hito(x.hito_confirmado), recibido: x.estado === "recibido" })),
           sinAsignar: asignadas < (unidadesEntrega.get(cand.entrega_id) ?? 0),
         }),
+        estado_compra: cand.estado,
       });
     }
   }

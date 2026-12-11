@@ -41,6 +41,7 @@ const cand = (p: Partial<CandidataLlegada>): CandidataLlegada => ({
   marca: "ALFA",
   gml: "Polos",
   estado: "por_embarcar",
+  estado_compra: "confirmada",
   ...p,
 });
 

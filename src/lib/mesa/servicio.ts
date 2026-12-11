@@ -747,23 +747,60 @@ export async function crearCorrida(cuerpo: CorridaCuerpo, actor: ActorMesa): Pro
 
 // ─── Lista (§3.1 GET /api/mesa) ───
 
-export async function leerMesa(q: MesaQuery): Promise<Salida<MesaApi>> {
-  const r = await leerCtx(q.anio);
-  if (r.respuesta) return r;
-  const ctx = r.data;
-  const proy = await proyeccionMirada(ctx, q.proyeccion);
+/** Opciones de `resumenesDeLaminas` (M16 §3.4). */
+export type OpcionesResumenes = {
+  /** Grupo de pantalla; `null` = todas las láminas activas CON grupo de pantalla (una de `OTROS` no entra: `armarResumen` la pondría en Hombre). */
+  grupo: GrupoPantalla | null;
+  /** Proyección pedida (la de la pantalla de la mesa); sin ella, el destino por defecto (`proyeccionMirada`). */
+  proyeccion?: string | null;
+  /**
+   * Solo las cifras (Inicio, M16): no lee escrituras, plan de Luis, grupos de GMLE ni la corrida de cada aprobación vigente; todas las láminas usan
+   * la corrida de referencia. El Claudio de una aprobada o desactualizada sale entonces de la referencia, no de la corrida de su aprobación.
+   */
+  soloCifras?: boolean;
+};
+
+/** Lo que `resumenesDeLaminas` leyó y armó: `leerMesa` arma con esto sus KPI y filtros; Inicio (M16), su cobertura. */
+export type ResumenesLaminas = {
+  proyeccion: ProyeccionDb | null;
+  /** Todas las láminas leídas (activas o no). */
+  laminas: LaminaDb[];
+  activas: LaminaDb[];
+  /** Las láminas resumidas, en el orden de `resumenes`. */
+  incluidas: LaminaDb[];
+  /** Vínculos activos de todas las láminas. */
+  vinculos: VinculoDb[];
+  estadoDe: Map<string, EstadoLaminaDb>;
+  resumenes: LaminaResumenApi[];
+};
+
+/**
+ * Los resúmenes de las láminas activas de un grupo (o de todas las que tienen grupo de pantalla) con sus vínculos y estado. Extraída de `leerMesa`
+ * (M16 §3.4) sin cambiar lo que la mesa ve: la prueba de igualdad (`tests/cobertura.igualdad-mesa.test.ts`) lo vigila.
+ */
+export async function resumenesDeLaminas(ctx: Ctx, o: OpcionesResumenes): Promise<Salida<ResumenesLaminas>> {
+  const soloCifras = o.soloCifras === true;
+  const proy = await proyeccionMirada(ctx, o.proyeccion);
   if (proy.respuesta) return proy;
   const d = db();
-  const [laminas, vinculos, estados, plan] = await Promise.all([leerLaminas(d), leerVinculos(d), leerEstadoLaminas(d, { anio: ctx.anio, lamina_ids: null }), leerPlanLuis(d, ctx.anio)]);
+  const [laminas, vinculos, estados, plan] = await Promise.all([
+    leerLaminas(d),
+    leerVinculos(d),
+    leerEstadoLaminas(d, { anio: ctx.anio, lamina_ids: null }),
+    soloCifras ? { data: [] as PlanLuisDb[], error: null } : leerPlanLuis(d, ctx.anio),
+  ]);
   if (laminas.error) return fallaBase(laminas.error, "leer las láminas");
   if (vinculos.error) return fallaBase(vinculos.error, "leer los GML de las láminas");
   if (estados.error) return fallaBase(estados.error, "leer el estado de las láminas");
   if (!estados.data) return fallaInterna("leer el estado de las láminas");
   if (plan.error) return fallaBase(plan.error, "leer el plan de Luis");
   const activas = laminas.data.filter((l) => l.activo);
-  const delGrupo = activas.filter((l) => ctx.generos.get(l.genero_id)?.grupo === q.grupo);
+  const delGrupo = activas.filter((l) => {
+    const g = ctx.generos.get(l.genero_id)?.grupo ?? null;
+    return o.grupo === null ? g !== null : g === o.grupo;
+  });
   const ids = delGrupo.map((l) => l.id);
-  const grupos = await leerGruposGmle(d, ids);
+  const grupos = soloCifras ? { data: [] as (GrupoGmleDb & { equivalencias: number })[], error: null } : await leerGruposGmle(d, ids);
   if (grupos.error) return fallaBase(grupos.error, "leer los grupos de GMLE");
   const estadoDe = new Map(estados.data.map((e) => [e.lamina_id, e]));
 
@@ -776,19 +813,21 @@ export async function leerMesa(q: MesaQuery): Promise<Salida<MesaApi>> {
   }
   // E2: estado de escritura de cada lámina en la proyección mirada (líneas de lámina de los lotes `mesa` no deshechos).
   let escrituras = new Map<string, EstadoEscritura>();
-  if (proy.data) {
+  if (proy.data && !soloCifras) {
     const esc = await leerEscrituras(d, proy.data.id);
     if (esc.respuesta) return esc;
     escrituras = estadosPorLamina(esc.data, ctx.anio, new Map(delGrupo.map((l) => [l.id, estadoDe.get(l.id)?.aprobacion?.version ?? null])));
   }
 
-  // Corridas necesarias: la de referencia y las de las aprobaciones vigentes (su foto, D2).
+  // Corridas necesarias: la de referencia y las de las aprobaciones vigentes (su foto, D2). Con `soloCifras`, solo la de referencia.
   const necesarias = new Set<string>();
   if (ctx.referencia) necesarias.add(ctx.referencia.id);
-  for (const l of delGrupo) {
-    const e = estadoDe.get(l.id);
-    if (e?.aprobacion) necesarias.add(e.aprobacion.corrida_id);
-    else if (!ctx.referencia && e?.ultima) necesarias.add(e.ultima.corrida_id);
+  if (!soloCifras) {
+    for (const l of delGrupo) {
+      const e = estadoDe.get(l.id);
+      if (e?.aprobacion) necesarias.add(e.aprobacion.corrida_id);
+      else if (!ctx.referencia && e?.ultima) necesarias.add(e.ultima.corrida_id);
+    }
   }
   const leidas = new Map<string, CorridaLeida>();
   for (const id of necesarias) {
@@ -801,7 +840,7 @@ export async function leerMesa(q: MesaQuery): Promise<Salida<MesaApi>> {
   for (const l of delGrupo) {
     const e = estadoDe.get(l.id) ?? null;
     const vincs = vinculos.data.filter((v) => v.lamina_id === l.id);
-    const corridaId = e?.aprobacion?.corrida_id ?? ctx.referencia?.id ?? e?.ultima?.corrida_id ?? null;
+    const corridaId = soloCifras ? (ctx.referencia?.id ?? null) : (e?.aprobacion?.corrida_id ?? ctx.referencia?.id ?? e?.ultima?.corrida_id ?? null);
     const leida = corridaId ? (leidas.get(corridaId) ?? null) : null;
     const gmlSet = new Set(vincs.map((v) => v.gml_id));
     resumenes.push(
@@ -820,6 +859,16 @@ export async function leerMesa(q: MesaQuery): Promise<Salida<MesaApi>> {
       }).resumen
     );
   }
+  return listo({ proyeccion: proy.data, laminas: laminas.data, activas, incluidas: delGrupo, vinculos: vinculos.data, estadoDe, resumenes });
+}
+
+export async function leerMesa(q: MesaQuery): Promise<Salida<MesaApi>> {
+  const r = await leerCtx(q.anio);
+  if (r.respuesta) return r;
+  const ctx = r.data;
+  const rs = await resumenesDeLaminas(ctx, { grupo: q.grupo, proyeccion: q.proyeccion });
+  if (rs.respuesta) return rs;
+  const { estadoDe, resumenes, vinculos, laminas, proyeccion } = rs.data;
 
   const kpis: MesaApi["kpis"] = { aprobadas: 0, total: resumenes.length, siguiente: { claudio: [0, 0], vector2: [0, 0], aprobado: [0, 0] } };
   for (const x of resumenes) {
@@ -846,10 +895,10 @@ export async function leerMesa(q: MesaQuery): Promise<Salida<MesaApi>> {
   if (q.q && q.q.trim() !== "" && filtradas.some((x) => x.es_otras)) {
     const arbol = await arbolDe(ctx);
     if (arbol.respuesta) return arbol;
-    const ocupados = new Set(laminas.data.map((l) => l.id));
+    const ocupados = new Set(laminas.map((l) => l.id));
     for (const x of filtradas) {
       if (!x.es_otras) continue;
-      const vincs = vinculos.data.filter((v) => v.lamina_id === x.id).map((v) => ({ gml_id: v.gml_id, rol: v.rol === "mal_clasificado" ? ("mal_clasificado" as const) : ("propio" as const) }));
+      const vincs = vinculos.filter((v) => v.lamina_id === x.id).map((v) => ({ gml_id: v.gml_id, rol: v.rol === "mal_clasificado" ? ("mal_clasificado" as const) : ("propio" as const) }));
       const posible = posibleLaminaPropia(ctx, arbol.data.info, ocupados, { es_otras: true, aprobadaY: Boolean(estadoDe.get(x.id)?.aprobacion) }, vincs);
       x.gml_coincidentes = vincs
         .map((v) => ({ gml_id: v.gml_id, nombre: posible.get(v.gml_id)?.nombre ?? v.gml_id, lamina_propia: posible.get(v.gml_id)?.lamina_propia ?? laminaPropiaPosible({ esOtras: true, soloLectura: ctx.soloLectura, gmlActivo: false, rol: v.rol, aprobadaY: false, idPropuesto: "", titulo: "", mundo: "" }) }))
@@ -865,8 +914,8 @@ export async function leerMesa(q: MesaQuery): Promise<Salida<MesaApi>> {
     mundos: [...mundos].map(([id, nombre]) => ({ id, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre, "es")),
     corrida: ctx.referencia ? { id: ctx.referencia.id, k_prima: kDe(ctx.referencia), vigente: ctx.referencia.id === ctx.vigente?.id, origen: "motor" } : null,
     // 07k §4.6 (aditivo): si el destino es la viva, la pantalla dice «Escribe en: Proyección …» y, al terminar, que el Flujo ya lee las cifras.
-    proyeccion: proy.data
-      ? { id: proy.data.id, nombre: proy.data.nombre, calculado_at: proy.data.calculado_at, anio_en_curso: proy.data.anio_en_curso, es_viva: proy.data.es_viva === true }
+    proyeccion: proyeccion
+      ? { id: proyeccion.id, nombre: proyeccion.nombre, calculado_at: proyeccion.calculado_at, anio_en_curso: proyeccion.anio_en_curso, es_viva: proyeccion.es_viva === true }
       : null,
   });
 }
@@ -1345,26 +1394,31 @@ export async function detalleDe(c: LaminaCargada, comparar: boolean, pre?: Preca
  */
 export async function contextoStockDe(ctx: Ctx): Promise<Salida<ContextoStock | null>> {
   try {
-    return await contextoStockSinProteger(ctx);
+    const r = await contextoStockEstricto(ctx);
+    if (r.respuesta) {
+      console.error(`[mesa] stock y llegadas no disponibles (estado ${r.respuesta.status}): la lámina sale sin stock`);
+      return listo(null);
+    }
+    return r;
   } catch (e) {
     console.error("[mesa] stock y llegadas no disponibles: la lámina sale sin stock", e instanceof Error ? e.message : e);
     return listo(null);
   }
 }
 
-async function contextoStockSinProteger(ctx: Ctx): Promise<Salida<ContextoStock | null>> {
+/**
+ * El mismo contexto, sin tragarse el fallo (M16 §0.2): una lectura fallida vuelve como respuesta de error (Inicio responde `503` y no cachea). Usa el
+ * MISMO `nombreGml` que la mesa, porque la caché de `leerContextoStock` es compartida y el primero que la llena pone los nombres que ve la ventana de
+ * llegadas. Puede devolver `listo(null)` si `k'` no tiene carga; quien llama decide qué hacer con eso.
+ */
+export async function contextoStockEstricto(ctx: Ctx): Promise<Salida<ContextoStock | null>> {
   const nodos = new Map(ctx.maestros.nodos.map((n) => [n.id, n]));
-  const r = await leerContextoStock(db(), {
+  return leerContextoStock(db(), {
     hoy: ctx.hoy,
     kPrimaHoy: ctx.kPrimaHoy,
     cargas: ctx.cargas,
     nombreGml: (g) => ctx.maestros.tablero.nombres.linea.get(g) ?? nodos.get(g)?.nombre ?? null,
   });
-  if (r.respuesta) {
-    console.error(`[mesa] stock y llegadas no disponibles (estado ${r.respuesta.status}): la lámina sale sin stock`);
-    return listo(null);
-  }
-  return r;
 }
 
 function aprobacionApi(v: VersionDecision, f: DecisionDb): AprobacionVigenteApi {

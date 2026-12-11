@@ -498,6 +498,41 @@ export async function leerEstadoLaminas(db: Db, p: { anio: number; lamina_ids: s
   return { data: data.laminas.filter(esObjeto) as unknown as EstadoLaminaDb[], error: null };
 }
 
+// ─── Huella (M16 §5.10) ───
+
+export type HuellaMesaDb = {
+  /** Última decisión (solo inserción: cualquier decisión nueva la cambia) y cuántas hay. */
+  decisiones: { n: number; id: string | null; created_at: string | null };
+  laminas: { n: number; ultima: string | null };
+  vinculos: { n: number; ultima: string | null };
+  corridas: { n: number; ultima: string | null };
+};
+
+/**
+ * La huella barata de la mesa para la clave de caché de Inicio (M16 §5.10): cuatro lecturas mínimas en paralelo (una fila y el conteo exacto de cada
+ * tabla). Tablas chicas (cientos de filas). Cualquier error vuelve como error: sin huella no se cachea.
+ */
+export async function leerHuellaMesa(db: Db): Promise<Resultado<HuellaMesaDb | null>> {
+  const [dec, lam, vin, cor] = await Promise.all([
+    db.from("decisiones_lamina").select("id, created_at", { count: "exact" }).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1),
+    db.from("laminas").select("updated_at", { count: "exact" }).order("updated_at", { ascending: false }).limit(1),
+    db.from("lamina_gml").select("updated_at", { count: "exact" }).order("updated_at", { ascending: false }).limit(1),
+    db.from("mesa_corridas").select("updated_at", { count: "exact" }).order("updated_at", { ascending: false }).limit(1),
+  ]);
+  const error = dec.error ?? lam.error ?? vin.error ?? cor.error;
+  if (error) return { data: null, error };
+  const ultima = (r: { data: { updated_at: string }[] | null }) => r.data?.[0]?.updated_at ?? null;
+  return {
+    data: {
+      decisiones: { n: dec.count ?? 0, id: dec.data?.[0]?.id ?? null, created_at: dec.data?.[0]?.created_at ?? null },
+      laminas: { n: lam.count ?? 0, ultima: ultima(lam) },
+      vinculos: { n: vin.count ?? 0, ultima: ultima(vin) },
+      corridas: { n: cor.count ?? 0, ultima: ultima(cor) },
+    },
+    error: null,
+  };
+}
+
 // ─── Escrituras (sin plazo) ───
 
 /** `guardar_corrida_mesa(p)`: la única escritura de corridas motor y de sus valores. Los errores de regla vuelven en `codigo`. */
