@@ -3,6 +3,7 @@ import type { Rol } from "@/lib/auth/roles";
 import type { LineaCoberturaApi } from "@/lib/cobertura/tipos-api";
 import {
   alcanceCobertura,
+  claveMundo,
   calcularLineas,
   claseCeldaImi,
   detalleLlegadas,
@@ -16,6 +17,7 @@ import {
   LINEAS_PARA_ABRIR,
   lineasDelAlcance,
   mesPantalla,
+  mundoVigente,
   opcionesMundo,
   textoAvisoLinea,
   textoFactor,
@@ -93,7 +95,12 @@ describe("formato y semáforo de la celda (§4.4, §5.6)", () => {
 describe("filtros de la URL (§4.4)", () => {
   it("lee género, mundo (solo con género), texto, mes y «mio»; ignora lo que no es válido", () => {
     expect(leerFiltrosCobertura(get(""))).toEqual(FILTROS_COBERTURA_VACIOS);
-    expect(leerFiltrosCobertura(get("genero=infantil&mundo=NI%C3%91AS~x&q=polo&mes=2027-02&mio=1"))).toEqual({ genero: "infantil", mundo: "NIÑAS~x", q: "polo", mes: "2027-02", mio: true });
+    const gen = "00000000-0000-4000-8000-000000000903";
+    const mun = "00000000-0000-4000-8000-000000000801";
+    expect(leerFiltrosCobertura(get(`genero=infantil&mundo=${gen}~${mun}&q=polo&mes=2027-02&mio=1`))).toEqual({ genero: "infantil", mundo: `${gen}~${mun}`, q: "polo", mes: "2027-02", mio: true });
+    expect(leerFiltrosCobertura(get(`genero=hombre&mundo=${mun}`)).mundo).toBe(mun);
+    expect(leerFiltrosCobertura(get("genero=hombre&mundo=varios")).mundo).toBe("varios");
+    expect(leerFiltrosCobertura(get(`genero=infantil&mundo=${gen}~varios`)).mundo).toBe(`${gen}~varios`);
     expect(leerFiltrosCobertura(get("genero=otros&mundo=x&mes=2027-13&mio=2"))).toEqual(FILTROS_COBERTURA_VACIOS);
     expect(leerFiltrosCobertura(get("mio=0")).mio).toBe(false);
     expect(leerFiltrosCobertura(get(`q=${"a".repeat(300)}`)).q).toHaveLength(120);
@@ -126,11 +133,36 @@ describe("filtros de la URL (§4.4)", () => {
     expect(filtrarLineas(api.lineas, { genero: null, mundo: null, q: "zzz" })).toEqual([]);
   });
 
-  it("opciones de mundo: por género; en Infantil «subgénero · mundo»", () => {
+  it("opciones de mundo: por género; en Infantil «subgénero · mundo» con la clave `<genero_id>~<mundo_id>`, solo ids", () => {
     const api = apiPantalla();
+    const f = linea(api, "f");
     expect(opcionesMundo(api.lineas, null)).toEqual([]);
-    expect(opcionesMundo(api.lineas, "hombre").map((m) => m.label)).toEqual(["URBANO"]);
-    expect(opcionesMundo(api.lineas, "infantil").map((m) => m.label)).toEqual(["NIÑAS · URBANO"]);
+    expect(opcionesMundo(api.lineas, "hombre")).toEqual([{ id: linea(api, "a").mundo_id, label: "URBANO" }]);
+    expect(opcionesMundo(api.lineas, "infantil")).toEqual([{ id: `${f.gml[0].genero_id}~${f.mundo_id}`, label: "NIÑAS · URBANO" }]);
+    expect(claveMundo({ ...f, mundo_id: null })).toBe(`${f.gml[0].genero_id}~varios`);
+    expect(claveMundo({ ...f, gml: [] })).toBe(`sin~${f.mundo_id}`);
+    expect(claveMundo({ ...linea(api, "a"), mundo_id: null })).toBe("varios");
+  });
+
+  it("la clave no depende de los nombres: renombrar el subgénero o el mundo no cambia el filtro", () => {
+    const api = apiPantalla();
+    const f = linea(api, "f");
+    const clave = opcionesMundo(api.lineas, "infantil")[0].id;
+    const renombrada = { ...f, subgenero: "NIÑAS (nuevo nombre)", mundo: "CIUDAD" };
+    expect(claveMundo(renombrada)).toBe(clave);
+    expect(filtrarLineas([renombrada], { genero: "infantil", mundo: clave, q: "" })).toHaveLength(1);
+  });
+
+  it("enlace viejo (con el nombre del subgénero) o mundo sin opción: no falla, cae en «Todos»", () => {
+    const api = apiPantalla();
+    const mun = linea(api, "f").mundo_id!;
+    expect(leerFiltrosCobertura(get(`genero=infantil&mundo=${encodeURIComponent(`NIÑAS~${mun}`)}`)).mundo).toBeNull();
+    expect(leerFiltrosCobertura(get(`genero=hombre&mundo=URBANO`)).mundo).toBeNull();
+    expect(leerFiltrosCobertura(get(`genero=hombre&mundo=${mun}~${mun}`)).mundo).toBeNull();
+    const opciones = opcionesMundo(api.lineas, "infantil");
+    expect(mundoVigente(opciones[0].id, opciones)).toBe(opciones[0].id);
+    expect(mundoVigente(`00000000-0000-4000-8000-000000000999~${mun}`, opciones)).toBeNull();
+    expect(mundoVigente(null, opciones)).toBeNull();
   });
 
   it("«Mis GM» deja solo las líneas mías", () => {
@@ -195,7 +227,16 @@ describe("jerarquía de la grilla (§4.4, §5.8)", () => {
   it("Infantil: subtotales «subgénero · mundo» ordenados por el orden del subgénero antes que por venta", () => {
     const api = apiPantalla();
     const f = linea(api, "f");
-    const ninos: LineaCoberturaApi = { ...f, lamina_id: "g", titulo: "Niños urbano", subgenero: "NIÑOS", subgenero_orden: 3, venta: f.venta.map((x) => x * 10) };
+    const GEN_NINOS = "00000000-0000-4000-8000-000000000904";
+    const ninos: LineaCoberturaApi = {
+      ...f,
+      lamina_id: "g",
+      titulo: "Niños urbano",
+      subgenero: "NIÑOS",
+      subgenero_orden: 3,
+      gml: f.gml.map((g) => ({ ...g, genero_id: GEN_NINOS })),
+      venta: f.venta.map((x) => x * 10),
+    };
     const ls = [ninos, f];
     const calc = calcularLineas({ ...api, lineas: ls }, true);
     const filas = filasGrilla(ls, calc, api.meses.length, { genero: "infantil", incluirPosibles: true });

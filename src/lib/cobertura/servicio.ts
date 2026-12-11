@@ -297,16 +297,9 @@ function laminasInsumo(rs: ResumenesLaminas): LaminaInsumo[] {
 
 const hayAprobacion = (rs: ResumenesLaminas): number => rs.incluidas.filter((l) => rs.estadoDe.get(l.id)?.aprobacion).length;
 
-/** El cálculo completo sin usuario. */
-async function calcular(d: Db, huella: HuellaBaseJson, kPrima: string, t: Tiempos): Promise<Salida<CoberturaApi>> {
+/** §5.1: `Y` = año(k') solo con corrida de Claudio del año y al menos una aprobación vigente; si no, el anterior. Y los resúmenes de la mesa de `Y`. */
+async function anioYResumenes(primero: Ctx, t: Tiempos): Promise<Salida<{ ctx: Ctx; anio: AnioMesa; resumenes: ResumenesLaminas }>> {
   const p = COBERTURA_POR_DEFECTO;
-  const ctx0 = await t.medir("ctx", () => leerCtx(p.anio_mesa ?? undefined));
-  if (ctx0.respuesta) return ctx0;
-  const primero = ctx0.data;
-  const proyP = t.medir("proyeccion", () => proyeccionDelFlujo(d, huella, primero.kPrimaHoy));
-  const stockP = t.medir("stock", () => stockEstricto(primero));
-
-  // §5.1: `Y` = año(k') solo con corrida de Claudio del año y al menos una aprobación vigente; si no, el anterior.
   let ctx = primero;
   let anio: AnioMesa;
   let rs: Salida<ResumenesLaminas> | null = null;
@@ -327,7 +320,33 @@ async function calcular(d: Db, huella: HuellaBaseJson, kPrima: string, t: Tiempo
     rs = await t.medir("resumenes", () => resumenesDeLaminas(c, { grupo: null, soloCifras: true }));
   }
   if (rs.respuesta) return rs;
-  const resumenes = rs.data;
+  return listo({ ctx, anio, resumenes: rs.data });
+}
+
+/** El cálculo completo sin usuario. */
+async function calcular(d: Db, huella: HuellaBaseJson, kPrima: string, t: Tiempos): Promise<Salida<CoberturaApi>> {
+  const p = COBERTURA_POR_DEFECTO;
+  const ctx0 = await t.medir("ctx", () => leerCtx(p.anio_mesa ?? undefined));
+  if (ctx0.respuesta) return ctx0;
+  const primero = ctx0.data;
+  const proyP = t.medir("proyeccion", () => proyeccionDelFlujo(d, huella, primero.kPrimaHoy));
+  const stockP = t.medir("stock", () => stockEstricto(primero));
+  // Las dos lecturas ya corren. Si algo de lo que sigue termina antes (un error de la mesa o una excepción), se las espera antes de salir: ningún
+  // rechazo queda sin manejar y el permiso de `semaforoCobertura` cubre también esas lecturas, no solo hasta el primer error.
+  const enVuelo: Promise<unknown>[] = [proyP, stockP];
+  for (const x of enVuelo) void x.catch(() => undefined);
+  let previo: Salida<{ ctx: Ctx; anio: AnioMesa; resumenes: ResumenesLaminas }>;
+  try {
+    previo = await anioYResumenes(primero, t);
+  } catch (e) {
+    await Promise.allSettled(enVuelo);
+    throw e;
+  }
+  if (previo.respuesta) {
+    await Promise.allSettled(enVuelo);
+    return previo;
+  }
+  const { ctx, anio, resumenes } = previo.data;
 
   const [proy, stock] = await Promise.all([proyP, stockP]);
   if (stock.respuesta) return stock;

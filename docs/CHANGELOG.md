@@ -2,6 +2,16 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.33.1 · M16 — 2026-12-11
+
+**Arreglos de la QA de `0.33.0 · M16`** (QA apta, sin bloqueantes; pruebas integrales en verde). Parche: sin migración ni rutas, la forma de `GET /api/cobertura` no cambia.
+
+- **Respuesta más liviana.** `venta` y `venta_extra` viajan con un decimal: con 300 láminas pasa de 409 KB a 375 KB (37 KB comprimida), bajo el máximo de 400 KB. Los cuadres y el orden se calculan con el valor exacto.
+- **Grilla en el celular.** El punto de aviso de cada línea tiene un objetivo de al menos 24 × 24 px (44 px de alto en táctil) y se separa del título; el enlace «Llegadas» lleva el alto táctil.
+- **Filtro de mundo en Infantil por id**, no por nombre: un enlace compartido sigue filtrando aunque se renombre un género, y un enlace viejo cae en «Todos» sin dejar la grilla vacía.
+- **Excel de la Mesa.** La hoja de cobertura espera como mucho 3 s; si tarda más, el libro sale sin ella y el mensaje dice que se descargue desde Inicio.
+- Internos: las lecturas que corren en paralelo en el cálculo se esperan también cuando falla otra parte (sin rechazos sueltos), y el aviso del factor de Infantil escribe el decimal con punto, como la pantalla.
+
 ## 0.33.0 · M16 — 2026-12-11
 
 **Inicio cambia: pendientes arriba y la cobertura de líneas debajo** (ficha `docs/modulos/16-inicio-cobertura-lineas.md`, pedido de Javier: «la página de inicio debería ser esta»). Inicio deja de ser un saludo con la lista de módulos y pasa a decir qué hay pendiente y cuántos meses de venta cubre el stock de cada línea, mes a mes, desde el primer mes sin publicar hasta diciembre del año que decide la Mesa (hoy, dic-26 a dic-27). Versión menor porque suma una ruta y una pantalla. **Sin migración.** Decisiones 299 a 316 de `DECISIONES.md`.

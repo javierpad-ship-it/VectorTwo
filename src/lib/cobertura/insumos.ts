@@ -1,5 +1,6 @@
 import type { EstadoCompra } from "@/lib/compras/tipos";
 import { ESTADOS_COMPRA_POSIBLES } from "@/lib/flujo/tipos";
+import { formatearDecimal } from "@/lib/formato";
 import { mesCorto } from "@/lib/mesa/avisos";
 import { mezclaMundos } from "@/lib/mesa/laminas";
 import { sumarMesMesa } from "@/lib/mesa/stock";
@@ -25,6 +26,12 @@ import type {
  *
  * «Posible» se decide con `ESTADOS_COMPRA_POSIBLES` del Flujo sobre el estado de la COMPRA (`estado_compra`), nunca con el estado logístico.
  */
+
+/**
+ * La venta por mes viaja redondeada a una décima (QA de 0.33.0: con 300 láminas la respuesta pasaba de 400 KB por los decimales largos). Una
+ * diferencia es de a lo sumo 0.05 u por mes; los cálculos internos (orden, cuadres, ajuste de Infantil) usan el valor sin redondear.
+ */
+export const aDecima = (x: number): number => Math.round(x * 10) / 10;
 
 // ─── §5.1 Corte, año de la mesa y horizonte (R-1) ───
 
@@ -429,8 +436,8 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
       vendido,
       total_siguiente: total,
       aperturas: b.aperturas,
-      venta: v.venta,
-      venta_extra: v.venta_extra,
+      venta: v.venta.map(aDecima),
+      venta_extra: v.venta_extra.map(aDecima),
       curva_origen: curvaOrigen,
       _orden: [ORDEN_GRUPO[b.grupo], b.grupo === "infantil" ? b.genero.orden : 0, b.mundo.mundo, -suma(v.venta), b.l.titulo],
     });
@@ -491,7 +498,7 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
   const fuera = fueraLineas.firmes + fueraLineas.posibles + sinLamina.fuera.firmes + sinLamina.fuera.posibles;
   if (fuera > 0 && meses.length > 0) avisos.push({ codigo: "llegadas_fuera", texto: `${u(fuera)} llegan después de ${mesCorto(meses[meses.length - 1])} y no entran en la grilla.`, unidades: fuera });
   if (aj.aplicado && aj.extremo && aj.k !== null) {
-    const k = aj.k.toFixed(2).replace(".", ",");
+    const k = formatearDecimal(aj.k, 2); // con punto, como la pantalla (§13, punto 22)
     avisos.push({
       codigo: "k_infantil_extremo",
       texto:

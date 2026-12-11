@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { ErrorApi } from "@/lib/api-client";
+import { mensajeError } from "@/lib/formato";
+import { CODIGO_PLAZO_AGOTADO, conPlazo } from "../src/app/(app)/planificacion/proyeccion/use-proyeccion";
 import { calcularLinea, indicador } from "@/lib/cobertura/calculo";
 import { celdaImi, hojaCobertura, hojaIndicador, hojaParametros, hojasCobertura, nombreArchivoCobertura } from "@/lib/cobertura/excel";
-import { hojasLibroMesa } from "../src/app/(app)/planificacion/mesa/descarga-excel";
+import { hojasLibroMesa, PLAZO_COBERTURA_EXCEL_MS, TEXTO_COBERTURA_SIN_TIEMPO } from "../src/app/(app)/planificacion/mesa/descarga-excel";
 import { apiPantalla, POSIBLES_A, sinCifrasPlan } from "./cobertura.pantalla.fixture";
 import { exportar } from "./mesa.stock.pantalla.fixture";
 
@@ -130,10 +133,31 @@ describe("la hoja `cobertura` en el Excel de la Mesa (pregunta 8, defecto «sí�
     expect(Object.keys(hojasLibroMesa(exportar(), { ...api, estado: "sin_laminas", lineas: [] }))).not.toContain("cobertura");
   });
 
-  it("la Mesa pide la cobertura a la par del exportar y, si falla, descarga igual y lo dice", () => {
+  it("la Mesa pide la cobertura a la par del exportar con un plazo de 3 s y, si falla o no llega a tiempo, descarga igual y lo dice", () => {
     const panel = fuente("src/app/(app)/planificacion/mesa/mesa-panel.tsx");
-    expect(panel).toContain("api.get<CoberturaApi>(URL_COBERTURA)");
+    expect(panel).toContain("conPlazo(api.get<CoberturaApi>(URL_COBERTURA), PLAZO_COBERTURA_EXCEL_MS, TEXTO_COBERTURA_SIN_TIEMPO)");
+    expect(PLAZO_COBERTURA_EXCEL_MS).toBe(3_000);
     expect(panel).toContain("await descargarExcelMesa(e, cobertura.datos);");
     expect(panel).toContain("Sin la hoja de cobertura de líneas: ");
+  });
+});
+
+describe("plazo de la cobertura en la descarga de la Mesa", () => {
+  it("si la cobertura no llega en el plazo, se rechaza con `plazo_agotado` y el texto que va al mensaje; si llega, pasa tal cual", async () => {
+    vi.useFakeTimers();
+    try {
+      const nunca = new Promise<never>(() => {});
+      const tarde = conPlazo(nunca, PLAZO_COBERTURA_EXCEL_MS, TEXTO_COBERTURA_SIN_TIEMPO);
+      const atrapado = tarde.catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(PLAZO_COBERTURA_EXCEL_MS);
+      const e = (await atrapado) as ErrorApi;
+      expect(e).toBeInstanceOf(ErrorApi);
+      expect(e.codigo).toBe(CODIGO_PLAZO_AGOTADO);
+      expect(mensajeError(e)).toBe("la cobertura tardó más de 3 s y no se esperó; descárgala desde Inicio.");
+      const api = apiPantalla();
+      await expect(conPlazo(Promise.resolve(api), PLAZO_COBERTURA_EXCEL_MS)).resolves.toBe(api);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -35,6 +35,7 @@ import {
   leerFiltrosCobertura,
   lineasDelAlcance,
   mesPantalla,
+  mundoVigente,
   opcionesMundo,
   textoFactor,
   TITULO_COBERTURA,
@@ -105,13 +106,13 @@ function hoyLima(): string {
 /** La pantalla ya con datos (presentacional salvo los filtros de la URL, el interruptor, el plegado y la descarga). */
 export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
   const { valor, cambiar } = useParametrosUrl();
-  const filtros = useMemo(() => leerFiltrosCobertura(valor), [valor]);
+  const deUrl = useMemo(() => leerFiltrosCobertura(valor), [valor]);
   const [incluirPosibles, setIncluirPosibles] = useState(api.parametros.llegadas === "firmes_y_posibles");
   const [descarga, setDescarga] = useState<{ ocupado: boolean; error: string | null }>({ ocupado: false, error: null });
-  const [texto, cambiarTexto] = useTextoDiferido(filtros.q, (v) => cambiar({ q: v }, "replace"));
+  const [texto, cambiarTexto] = useTextoDiferido(deUrl.q, (v) => cambiar({ q: v }, "replace"));
 
-  const { alcance, ofrece } = alcanceCobertura(rol, api.mis_gm, filtros.mio);
-  const iMes = indiceMes(api.meses, filtros.mes);
+  const { alcance, ofrece } = alcanceCobertura(rol, api.mis_gm, deUrl.mio);
+  const iMes = indiceMes(api.meses, deUrl.mes);
   const p = api.parametros;
   const cifrasPlan = veCifrasPlan(api);
 
@@ -126,6 +127,9 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
       ),
     [delAlcance, calc, iMes, p]
   );
+  // Un mundo que no está entre las opciones del género (un enlace viejo con el nombre del subgénero, o fuera de «Mis GM») cae en «Todos».
+  const mundos = useMemo(() => opcionesMundo(delAlcance, deUrl.genero), [delAlcance, deUrl.genero]);
+  const filtros = useMemo(() => ({ ...deUrl, mundo: mundoVigente(deUrl.mundo, mundos) }), [deUrl, mundos]);
   const visibles = useMemo(() => filtrarLineas(delAlcance, filtros), [delAlcance, filtros]);
 
   // Plegado de los subtotales: lo elegido a mano vale para estos filtros; al cambiarlos, vuelve el defecto (abiertos con ≤ 40 líneas).
@@ -149,7 +153,6 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
   };
 
   const verMesa = puedeVerRuta(rol, "/planificacion/mesa");
-  const mundos = opcionesMundo(delAlcance, filtros.genero);
   const hasta = mesPantalla(api.cobertura_hasta);
   const a = ayudasBanda(p);
 

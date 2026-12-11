@@ -5,6 +5,10 @@ import { hojasMesa, nombreArchivoMesa } from "@/lib/mesa/excel";
 import type { MesaExportarApi } from "@/lib/mesa/tipos-api";
 import type { Hoja } from "@/lib/proyeccion/excel";
 
+/** Lo que la descarga de la Mesa espera a `GET /api/cobertura` (M16): con caché responde en ≤ 300 ms; en frío, el libro sale sin la hoja. */
+export const PLAZO_COBERTURA_EXCEL_MS = 3_000;
+export const TEXTO_COBERTURA_SIN_TIEMPO = "la cobertura tardó más de 3 s y no se esperó; descárgala desde Inicio.";
+
 /**
  * Las hojas del libro de la mesa: las cinco de `hojasMesa` y, si se pudo leer `GET /api/cobertura` y hay láminas, la hoja `cobertura` de Inicio
  * (M16, ficha 16 §4.6, pregunta 8 con su defecto «sí»), con la misma `hojaCobertura` de Inicio y las llegadas como abre el interruptor. Pura.

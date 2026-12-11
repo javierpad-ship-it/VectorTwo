@@ -23,6 +23,7 @@ const est = vi.hoisted(() => ({
   llamadas: { plan: 0, grupos: 0, lotes: 0, corridas: [] as string[], meses: [] as [string, number][], stock: 0 },
   viva: null as Fila | null,
   enPreparacion: null as Fila | null,
+  fallaValores: false,
 }));
 
 vi.mock("@/lib/auth/guard", async () => {
@@ -119,6 +120,7 @@ vi.mock("@/lib/mesa/consultas", async () => {
     },
     leerValoresCorrida: async (d: unknown, p: { corrida_id: string }) => {
       est.llamadas.corridas.push(p.corrida_id);
+      if (est.fallaValores) return { data: null, error: { message: "simulado", code: "XX000", details: "", hint: "" } };
       return consultasFalsas.leerValoresCorrida(d, p);
     },
     leerHuellaMesa: async () => ({
@@ -219,6 +221,7 @@ async function preparar() {
   servicio.vaciarCacheCobertura();
   est.usuario = { id: USUARIOS.planner.id, rol: "planner" };
   est.stock = "ok";
+  est.fallaValores = false;
   est.combinaciones = new Map([[USUARIOS.planner.id, [{ genero_id: GEN_H, mundo_id: M_URB }]]]);
   est.viva = { ...VIVA };
   est.enPreparacion = { ...PREPARACION };
@@ -508,6 +511,32 @@ describe("C-15 · stock no disponible", () => {
     est.stock = "lanza";
     expect((await leer(await GET(pedir()))).j.codigo).toBe("stock_no_disponible");
     expect(est.llamadas.stock).toBe(2);
+  });
+});
+
+describe("lecturas en vuelo cuando el cálculo sale antes", () => {
+  it("si la mesa falla mientras la proyección sigue leyendo (y luego falla), se la espera: ningún rechazo sin manejar", async () => {
+    const sueltos: unknown[] = [];
+    const oir = (e: unknown) => sueltos.push(e);
+    process.on("unhandledRejection", oir);
+    let proyeccionTermino = false;
+    vi.mocked(proyeccionDeCompras).mockImplementationOnce(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+      proyeccionTermino = true;
+      throw new Error("la proyección se cayó");
+    });
+    try {
+      mesa.vaciarCachesMesa();
+      est.fallaValores = true;
+      const r = await leer(await GET(pedir()));
+      expect(r.s).toBeGreaterThanOrEqual(500);
+      expect(proyeccionTermino).toBe(true); // la respuesta salió después de que la lectura en vuelo terminara
+      await new Promise((r) => setTimeout(r, 20));
+      expect(sueltos).toEqual([]);
+      expect(servicio.semaforoCobertura.enCurso).toBe(0);
+    } finally {
+      process.off("unhandledRejection", oir);
+    }
   });
 });
 

@@ -34,6 +34,12 @@ const CLASE_FILA: Record<FilaGrilla["nivel"], string | undefined> = {
   linea: undefined,
 };
 
+/**
+ * El disparador del punto de aviso: al menos 24 × 24 px con el punto centrado (`forma="linea"` ya pone `inline-flex`, `items-center` y, en táctil,
+ * 44 px de alto). Solo propiedades que el disparador del kit no fija (`min-w`, `min-h`, `justify`), para no pisar ninguna de sus utilidades.
+ */
+export const CLASE_PUNTO_AVISO = "-my-0.5 min-h-6 min-w-6 shrink-0 justify-center rounded-full hover:bg-neutro-suave";
+
 const CLASE_ENLACE = "font-medium text-marca-oscura underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
 
 export function GrillaCobertura({
@@ -182,12 +188,13 @@ function CeldaLinea({
   const escalada = cifrasPlan && l.fuente?.siguiente === "claudio_escalado" && k !== null;
   return (
     <div className="space-y-1 pl-4">
-      <div className="flex items-start gap-1.5">
+      <div className="flex items-start gap-2">
         {l.avisos.length > 0 && (
+          // WCAG 2.5.8: el punto (8 px) va dentro de un objetivo de 24 × 24 px como mínimo (44 de alto en táctil, del kit), separado del título.
           <Ayuda
             titulo={`Avisos de ${l.titulo}`}
             forma="linea"
-            className="mt-1.5 shrink-0"
+            className={CLASE_PUNTO_AVISO}
             disparador={
               <>
                 <Punto tono="alerta" />
@@ -222,7 +229,7 @@ function CeldaLinea({
             </Ayuda>
           )}
           {abreMesa && (
-            <EnlaceFila href={flujo.href} className={`text-xs ${CLASE_ENLACE}`}>
+            <EnlaceFila href={flujo.href} className={`inline-flex items-center text-xs tactil:min-h-11 ${CLASE_ENLACE}`}>
               Llegadas<span className="sr-only">: {flujo.rotulo}</span>
             </EnlaceFila>
           )}

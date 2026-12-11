@@ -851,3 +851,16 @@ where activo and fecha_apertura >= '2027-01-01' and fecha_apertura < '2028-01-01
 27. **El detalle de cada celda de IMI va en `title` nativo** («dic-26: stock fin de mes … u · venta prom. 3 meses siguientes … u»), no en `Ayuda`. *Por qué:* es una definición repetida por celda (cientos de líneas por 13 meses), el caso que la decisión 466 deja en `title`; una `Ayuda` por celda llenaría el tabulador. En táctil no se ve; el detalle de llegadas de cada línea sí va con `Ayuda`.
 28. **Inicio sigue con el ancho normal** de las pantallas de la app (`max-w-6xl`: `/` no entra en las rutas anchas de `anchoDeRuta`, en `src/lib/nav.ts`). La grilla de 13 meses desplaza dentro de su propio contenedor, con el encabezado y la columna Línea fijos, así que no hizo falta ensanchar la página.
 29. **«Pendientes» siempre se ve.** El título de la franja aparece aunque no haya avisos y solo quede «Nueva compra». *Por qué:* la franja no cambia de lugar según el día y el botón queda con su rótulo.
+
+**Arreglos del backend tras la QA de 0.33.0 · M16** (2026-12-11, sobre `ffbfdaf`, sin commit):
+
+30. **`venta` y `venta_extra` viajan redondeadas a una décima** (`aDecima` de `insumos.ts`), sin cambiar la forma de `CoberturaApi`. Con 300 láminas × 2 GML, la respuesta pasaba de los 400 KB de §3.3 (409 KB), sobre todo por los decimales largos. Medición con el escenario de QA (JSON del admin):
+
+    | Escenario | Antes | Ahora | Con gzip |
+    |---|---|---|---|
+    | 300 láminas × 2 GML | 409 KB | 375 KB | 37 KB |
+    | 212 × 3, escala real | — | 322 KB | 31 KB |
+
+    Con un decimal, la venta difiere del valor exacto en a lo sumo 0.05 u por mes. El orden, los cuadres y el ajuste de Infantil se calculan con el valor sin redondear. Los GML de cada línea siguen llevando `genero_id`, `mundo_id` y `linea_id`. No se pueden deducir de la línea: la línea no tiene `genero_id`, `linea_id` es propio de cada GML y en VARIOS el mundo varía. Quitarlos obligaba a cambiar el contrato con la pantalla; queda como reserva si el tamaño vuelve a apretar (con eso se bajaría a unos 333 KB).
+31. **Lecturas en vuelo en `calcular`.** La proyección del Flujo y el contexto de stock arrancan en paralelo. Si el año de la mesa o los resúmenes fallan o lanzan antes de usarlas, `calcular` espera a que terminen (`Promise.allSettled`) antes de responder, y desde que arrancan llevan un `.catch` que no hace nada: ningún rechazo queda sin manejar, y el permiso de `semaforoCobertura` cubre también esas lecturas. El tramo «año de la mesa y resúmenes» pasó a `anioYResumenes`.
+32. **El aviso `k_infantil_extremo` escribe el factor con punto** («×0.40», con `formatearDecimal`), igual que la pantalla (punto 22).

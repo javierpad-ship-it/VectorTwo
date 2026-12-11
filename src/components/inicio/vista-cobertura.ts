@@ -113,7 +113,7 @@ export function veCifrasPlan(api: Pick<CoberturaApi, "infantil" | "lineas">): bo
 
 export type FiltrosCobertura = {
   genero: GrupoCobertura | null;
-  /** Clave de `claveMundo` (en Infantil, subgénero · mundo). Solo cuenta con un género elegido. */
+  /** Clave de `claveMundo`, solo ids (en Infantil, `<genero_id>~<mundo_id>`). Solo cuenta con un género elegido. */
   mundo: string | null;
   q: string;
   /** Mes del indicador (`aaaa-mm`); `null` = el primero de la grilla. */
@@ -125,7 +125,15 @@ export type FiltrosCobertura = {
 export const FILTROS_COBERTURA_VACIOS: FiltrosCobertura = { genero: null, mundo: null, q: "", mes: null, mio: null };
 
 const MAX_Q = 120;
-const MAX_MUNDO = 160;
+const UUID_MUNDO = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+/** Forma de la clave de mundo en la URL, solo ids: Hombre y Mujer `<mundo_id>|varios`; Infantil `<genero_id>|sin` `~` `<mundo_id>|varios`. */
+const FORMA_MUNDO = new RegExp(`^(?:${UUID_MUNDO}|varios)$`, "i");
+const FORMA_MUNDO_INFANTIL = new RegExp(`^(?:${UUID_MUNDO}|sin)~(?:${UUID_MUNDO}|varios)$`, "i");
+
+/** ¿La clave de mundo tiene la forma que corresponde al género? Un enlace viejo (con el nombre del subgénero) no la tiene y se ignora. */
+export function esClaveMundo(genero: GrupoCobertura, clave: string): boolean {
+  return (genero === "infantil" ? FORMA_MUNDO_INFANTIL : FORMA_MUNDO).test(clave);
+}
 
 export function leerFiltrosCobertura(get: (clave: string) => string | null): FiltrosCobertura {
   const genero = get("genero");
@@ -135,7 +143,7 @@ export function leerFiltrosCobertura(get: (clave: string) => string | null): Fil
   const mio = get("mio");
   return {
     genero: g,
-    mundo: g !== null && mundo !== null && mundo.trim() !== "" && mundo.length <= MAX_MUNDO ? mundo : null,
+    mundo: g !== null && mundo !== null && esClaveMundo(g, mundo) ? mundo : null,
     q: (get("q") ?? "").slice(0, MAX_Q),
     mes: mes !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(mes) ? mes : null,
     mio: mio === "1" ? true : mio === "0" ? false : null,
@@ -153,10 +161,24 @@ export function alcanceCobertura(rol: Rol, misGm: boolean, mio: boolean | null):
   return alcanceInicial(rol, misGm ? 1 : 0, mio);
 }
 
-/** Clave del subtotal de una línea: el mundo (o «varios») y, en Infantil, el subgénero delante. */
-export function claveMundo(l: Pick<LineaCoberturaApi, "grupo" | "subgenero" | "mundo_id">): string {
+/** Id del subgénero de una línea infantil: el género de sus GML (un GML solo entra en una lámina de su género, decisión 184). */
+const generoDeLinea = (l: Pick<LineaCoberturaApi, "gml">): string | null => l.gml[0]?.genero_id ?? null;
+
+/**
+ * Clave del subtotal de una línea y del filtro `?mundo=`, SOLO con ids (un enlace compartido sigue filtrando aunque se renombre un género o un
+ * mundo): el `mundo_id` (o «varios») y, en Infantil, el id del subgénero delante (`<genero_id>~<mundo_id>`; «sin» si la línea no tiene GML propios).
+ */
+export function claveMundo(l: Pick<LineaCoberturaApi, "grupo" | "mundo_id" | "gml">): string {
   const m = l.mundo_id ?? "varios";
-  return l.grupo === "infantil" ? `${l.subgenero ?? ""}~${m}` : m;
+  return l.grupo === "infantil" ? `${generoDeLinea(l) ?? "sin"}~${m}` : m;
+}
+
+/**
+ * El mundo del filtro si existe entre las opciones del género; si no (un enlace viejo, un mundo sin líneas en el alcance), `null` = «Todos»: la
+ * grilla nunca queda vacía por un filtro que no se puede elegir en el selector.
+ */
+export function mundoVigente(mundo: string | null, opciones: readonly { id: string }[]): string | null {
+  return mundo !== null && opciones.some((o) => o.id === mundo) ? mundo : null;
 }
 
 /** Rótulo del subtotal: el mundo o, en Infantil, «subgénero · mundo» (p. ej. «NIÑAS · URBANO»). */

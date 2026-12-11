@@ -14,8 +14,8 @@ import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { api } from "@/lib/api-client";
 import { mensajeError } from "@/lib/formato";
 import type { CorridaApi, EstadoMesaApi, LaminaDetalleApi, LaminaPropiaApi, MesaApi, MesaExportarApi, OpcionesMesaApi, ParametrosMotorMesa } from "@/lib/mesa/tipos-api";
-import { useAccion, type ErrorAccion } from "../proyeccion/use-proyeccion";
-import { descargarExcelMesa } from "./descarga-excel";
+import { conPlazo, useAccion, type ErrorAccion } from "../proyeccion/use-proyeccion";
+import { descargarExcelMesa, PLAZO_COBERTURA_EXCEL_MS, TEXTO_COBERTURA_SIN_TIEMPO } from "./descarga-excel";
 import type { CoberturaApi } from "@/lib/cobertura/tipos-api";
 import { URL_COBERTURA } from "@/components/inicio/vista-cobertura";
 import { DialogoLaminaPropia } from "./desglose-gml";
@@ -430,14 +430,15 @@ export function MesaPanel({ esAdmin = false }: { esAdmin?: boolean } = {}) {
 
   /**
    * «Descargar Excel» (§8): las láminas del grupo con la proyección elegida; el libro se arma en el navegador. M16 (ficha 16 §4.6, pregunta 8): pide
-   * a la par la cobertura de líneas de Inicio y suma su hoja `cobertura`; si esa lectura falla, el libro sale sin ella y el mensaje lo dice.
+   * a la par la cobertura de líneas de Inicio y suma su hoja `cobertura`, con un plazo corto (`PLAZO_COBERTURA_EXCEL_MS`): si la lectura falla o no
+   * llega a tiempo, el libro sale sin ella y el mensaje lo dice. La descarga de la Mesa nunca espera más que eso por la hoja de Inicio.
    */
   const descargarExcel = async () => {
     setMensajeBarra(null);
     const r = await accionExcel.ejecutar(async () => {
       const [e, cobertura] = await Promise.all([
         api.get<MesaExportarApi>(urlExportar({ anio: filtros.anio, grupo: filtros.grupo, proyeccion: filtros.proyeccion })),
-        api.get<CoberturaApi>(URL_COBERTURA).then(
+        conPlazo(api.get<CoberturaApi>(URL_COBERTURA), PLAZO_COBERTURA_EXCEL_MS, TEXTO_COBERTURA_SIN_TIEMPO).then(
           (c) => ({ datos: c, error: null }),
           (err: unknown) => ({ datos: null, error: mensajeError(err) })
         ),

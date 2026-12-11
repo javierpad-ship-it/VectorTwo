@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ajusteInfantil, anioDeMesa, armarCobertura, curvaNormalizada, horizonteCobertura, mundoDeLinea, ventaPorMes } from "@/lib/cobertura/insumos";
+import { aDecima, ajusteInfantil, anioDeMesa, armarCobertura, curvaNormalizada, horizonteCobertura, mundoDeLinea, ventaPorMes } from "@/lib/cobertura/insumos";
 import { COBERTURA_POR_DEFECTO } from "@/lib/cobertura/parametros";
 import { entrada, G, GEN, LAMINAS, lamina, MUNDO, STOCK } from "./cobertura.fixture";
 
@@ -48,6 +48,28 @@ describe("C-6 · ajuste de Infantil", () => {
     const { api } = armarCobertura(entrada({ parametros: conObjetivo, laminas: [g, f] }));
     expect(api.avisos.find((a) => a.codigo === "k_infantil_extremo")?.texto).toContain("×0");
     expect(api.lineas.find((l) => l.lamina_id === "f")?.total_siguiente).toBe(0);
+  });
+
+  it("k = 0,4 sale en el aviso con punto decimal, como la pantalla: «×0.40»", () => {
+    const g = lamina({ id: "g", titulo: "Niñas aprobada", genero_id: GEN.NINAS, gml: [G.F1], estado: "aprobada", aprobacion: { cierre: 1, siguiente: 80_000, siguiente_aperturas: 0 }, claudio: { cierre: 1, siguiente: 1 } });
+    const h = lamina({ id: "h", titulo: "Niños", genero_id: GEN.NINOS, gml: [G.SUELTO], estado: "pendiente", aprobacion: null, claudio: { cierre: 80_000, siguiente: 90_000 } });
+    const f = { ...LAMINAS.F, vinculos: [{ gml_id: G.F2, rol: "propio" as const }, { gml_id: G.F3, rol: "propio" as const }] };
+    const { api } = armarCobertura(entrada({ parametros: conObjetivo, laminas: [g, h, f] }));
+    expect(api.infantil?.k).toBeCloseTo(0.4);
+    const texto = api.avisos.find((a) => a.codigo === "k_infantil_extremo")?.texto ?? "";
+    expect(texto).toContain("×0.40");
+    expect(texto).not.toContain("×0,40");
+  });
+});
+
+describe("venta redondeada a una décima (tamaño de la respuesta)", () => {
+  it("venta y venta_extra viajan con a lo sumo un decimal y difieren del valor exacto en ≤ 0.05", () => {
+    const { api } = armarCobertura(entrada({ laminas: Object.values(LAMINAS) }));
+    const todas = api.lineas.flatMap((l) => [...l.venta, ...l.venta_extra]);
+    expect(todas.length).toBeGreaterThan(0);
+    for (const x of todas) expect(String(x)).toMatch(/^\d+(\.\d)?$/);
+    expect(todas.some((x) => !Number.isInteger(x))).toBe(true);
+    expect([aDecima(657.7788), aDecima(0.05), aDecima(1069.15), aDecima(3)]).toEqual([657.8, 0.1, 1069.2, 3]);
   });
 });
 

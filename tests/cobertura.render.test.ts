@@ -143,6 +143,26 @@ describe("el tablero con datos (§4.3 y §4.4)", () => {
     expect(h).toMatch(/<ul class="space-y-2 md:hidden" aria-label="Indicador de cobertura por grupo">/);
   });
 
+  it("objetivos táctiles: el punto de aviso mide al menos 24 × 24 px y va separado del título; «Llegadas» llega a 44 px en táctil", () => {
+    const h = pinta("admin", apiPantalla());
+    // B (Casacas) tiene avisos: su punto va en el disparador de la Ayuda con el objetivo mínimo, y el título queda a 8 px (`gap-2`).
+    expect(h).toMatch(/<div class="flex items-start gap-2"><button type="button"[^>]*class="[^"]*\bmin-h-6 min-w-6\b[^"]*"[^>]*><span aria-hidden="true" class="inline-block h-2 w-2/);
+    expect(h).toMatch(/<button type="button"[^>]*class="[^"]*tactil:min-h-11[^"]*min-h-6 min-w-6[^"]*"[^>]*><span aria-hidden="true" class="inline-block h-2 w-2/);
+    expect(h).toMatch(/<a class="inline-flex items-center text-xs tactil:min-h-11 [^"]*" href="\/compras\/flujo\?[^"]*">Llegadas</);
+  });
+
+  it("Infantil: el filtro de mundo va por ids; un enlace viejo con el nombre del subgénero no falla y cae en «Todos»", () => {
+    const api = apiPantalla();
+    const f = linea(api, "f");
+    const nueva = pinta("admin", api, `genero=infantil&mundo=${f.gml[0].genero_id}~${f.mundo_id}`);
+    expect(nueva).toContain(`<option value="${f.gml[0].genero_id}~${f.mundo_id}" selected="">NIÑAS · URBANO</option>`);
+    expect(nueva).toContain(">Niñas urbano<");
+    const vieja = pinta("admin", api, `genero=infantil&mundo=${encodeURIComponent(`NIÑAS~${f.mundo_id}`)}`);
+    expect(vieja).toContain('<option value="" selected="">Todos</option>');
+    expect(vieja).toContain(">Niñas urbano<");
+    expect(vieja).not.toContain("Ninguna línea con este filtro.");
+  });
+
   it("filtros de la URL: género, búsqueda sin resultados y mes del indicador", () => {
     const api = apiPantalla();
     const mujer = pinta("admin", api, "genero=mujer");
