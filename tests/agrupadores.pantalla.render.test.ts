@@ -6,7 +6,7 @@ import { BarraViajeActiva } from "../src/components/compras/agrupadores/barra-vi
 import { DetalleEmbarque } from "../src/components/compras/agrupadores/detalle-embarque";
 import { DetalleViaje } from "../src/components/compras/agrupadores/detalle-viaje";
 import { DialogoAPaquete } from "../src/components/compras/agrupadores/dialogo-a-paquete";
-import { DialogoAsignar } from "../src/components/compras/agrupadores/dialogo-asignar";
+import { DialogoAsignar, opcionDeEmbarque } from "../src/components/compras/agrupadores/dialogo-asignar";
 import { DialogoCancelarAgrupador } from "../src/components/compras/agrupadores/dialogo-cancelar";
 import { DialogoComprasViaje } from "../src/components/compras/agrupadores/dialogo-compras-viaje";
 import { DialogoFechas } from "../src/components/compras/agrupadores/dialogo-fechas";
@@ -195,6 +195,30 @@ describe("movimientos con vista previa", () => {
     // Un embarque cancelado no es destino.
     expect(h).not.toContain("Embarque 261102");
     expect(h).toContain('value="400"');
+  });
+
+  it("asignar a embarque: «Nuevo embarque» junto al destino (pedido de Javier 2026-12-11); en «Agregar compras» no, el embarque ya está elegido", () => {
+    const h = html(createElement(DialogoAsignar, { modo: { tipo: "entregas", entregas: sinAgrupadorApi().entregas }, opciones: opciones(), viajes: [], onAplicado: noop, onCerrar: noop }));
+    expect(h).toMatch(/<button[^>]*title="Crea el embarque sin salir de aquí; al guardarlo queda elegido como destino"[^>]*>Nuevo embarque<\/button>/);
+    // El formulario no se abre solo.
+    expect(h).not.toContain("Código");
+    const fijo = html(createElement(DialogoAsignar, { modo: { tipo: "embarque", embarque: embarqueDetalleApi261101() }, opciones: opciones(), viajes: [viajeApi261001()], onAplicado: noop, onCerrar: noop }));
+    expect(fijo).not.toContain("Nuevo embarque");
+  });
+
+  it("el embarque recién creado pasa a opción de destino con su revisión, viaje y origen", () => {
+    const e = { ...embarqueDetalleApi261101(), origen: "California" };
+    expect(opcionDeEmbarque(e)).toEqual({
+      id: e.id,
+      codigo: e.codigo,
+      nombre: e.nombre,
+      tipo: e.tipo,
+      estado: e.estado,
+      periodo_llegada: e.periodo_llegada,
+      viaje_id: e.viaje?.id ?? null,
+      revision: e.revision,
+      origen: "California",
+    });
   });
 
   it("quitar del embarque, pasar pendientes, mover paquete y mover a paquete", () => {

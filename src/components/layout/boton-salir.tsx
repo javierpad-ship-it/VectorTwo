@@ -10,7 +10,8 @@ export function BotonSalir({
   variante = "fantasma",
   className = "",
 }: {
-  variante?: "fantasma" | "secundario";
+  /** `menu`: el enlace de texto del pie del menú lateral (UX 8); la lógica de salir es la misma en las tres. */
+  variante?: "fantasma" | "secundario" | "menu";
   className?: string;
 }) {
   const router = useRouter();
@@ -26,9 +27,24 @@ export function BotonSalir({
     router.refresh();
   }
 
+  const texto = saliendo ? "Saliendo…" : "Cerrar sesión";
+
+  if (variante === "menu") {
+    return (
+      <button
+        type="button"
+        onClick={salir}
+        disabled={saliendo}
+        className={`-mx-1 rounded-md px-1 py-1 text-xs text-[var(--menu-secundario)] transition-colors duration-200 hover:text-[var(--menu-salir-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none tactil:min-h-11 ${className}`}
+      >
+        {texto}
+      </button>
+    );
+  }
+
   return (
     <Button variante={variante} tamano="sm" onClick={salir} disabled={saliendo} className={className}>
-      {saliendo ? "Saliendo…" : "Cerrar sesión"}
+      {texto}
     </Button>
   );
 }

@@ -110,7 +110,12 @@ describe("R-9 · AppShell: ☰, inert y cierre a 1024 px", () => {
     expect(boton).toContain('aria-expanded="false"');
     expect(boton).toContain('aria-controls="menu-principal"');
     expect(boton).toContain("h-11 w-11");
-    expect(h).not.toContain("inert");
+    // La columna de contenido no lleva inert con el menú cerrado (UX 8: las listas plegadas del menú sí, y son las únicas).
+    const columna = h.match(/<div class="flex min-w-0 flex-1 flex-col"([^>]*)>/);
+    expect(columna, "columna de contenido").not.toBeNull();
+    expect(columna![1]).not.toContain("inert");
+    const conInert = [...h.matchAll(/<div id="(menu-bloque-[a-z]+)"[^>]*inert=""/g)].map((m) => m[1]);
+    expect(h.match(/inert=""/g) ?? []).toHaveLength(conInert.length);
   });
 
   it("usa BotonMenu con la referencia y ya no tiene el botón a mano", () => {

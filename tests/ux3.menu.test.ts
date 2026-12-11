@@ -266,7 +266,7 @@ describe("R-12: render del menú (§5.4)", () => {
   };
 
   for (const rol of ROLES) {
-    it(`${rol}: cada bloque plegable tiene un botón con aria-expanded y aria-controls hacia una lista existente; plegado, la lista lleva hidden`, () => {
+    it(`${rol}: cada bloque plegable tiene un botón con aria-expanded y aria-controls hacia una lista existente; plegada, la lista lleva inert (UX 8: se anima la altura en vez de quitarla)`, () => {
       const h = render(rol);
       const botones = [...h.matchAll(/<button type="button" aria-expanded="(true|false)" aria-controls="(menu-bloque-[a-z]+)"/g)];
       const plegables = menuDe(rol).filter((b) => b.plegable);
@@ -277,7 +277,9 @@ describe("R-12: render del menú (§5.4)", () => {
         expect(expandido, id).toBe(String(abiertos[bloque]));
         const lista = h.match(new RegExp(`<div id="${id}"([^>]*)>`));
         expect(lista, id).not.toBeNull();
-        expect(lista![1].includes('hidden=""'), id).toBe(!abiertos[bloque]);
+        expect(lista![1].includes('inert=""'), id).toBe(!abiertos[bloque]);
+        expect(lista![1].includes("grid-rows-[0fr]"), id).toBe(!abiertos[bloque]);
+        expect(lista![1]).not.toContain('hidden=""');
       }
       // Sin encabezados en el menú, y General (Inicio) sin botón.
       expect(h).not.toMatch(/<h[1-6][\s>]/);
@@ -286,11 +288,15 @@ describe("R-12: render del menú (§5.4)", () => {
     });
   }
 
-  it("el título va en un span con id, el chevrón es aria-hidden y el bloque plegado muestra su número de entradas", () => {
+  it("el título va en un span con id, icono y chevrón son SVG aria-hidden y el bloque plegado muestra su número de entradas", () => {
     const h = render("admin");
-    expect(botonDe(h, "maestros")).toMatch(/<span aria-hidden="true"[^>]*>▸<\/span><span id="menu-titulo-maestros">Maestros<\/span><span[^>]*>· 8<\/span>/);
-    expect(botonDe(h, "administracion")).toContain("· 3");
-    expect(botonDe(h, "compras")).toMatch(/<span aria-hidden="true"[^>]*>▾<\/span><span id="menu-titulo-compras">Compras<\/span><\/button>/);
+    // UX 8: icono del bloque, título, número de entradas (con «entradas» solo para el lector) y chevrón girado a la derecha.
+    expect(botonDe(h, "maestros")).toMatch(
+      /<svg aria-hidden="true"[^>]*>.*?<\/svg><span id="menu-titulo-maestros">Maestros<\/span><span[^>]*>8<span class="sr-only"> entradas<\/span><\/span><svg aria-hidden="true"[^>]*-rotate-90[^>]*>/
+    );
+    expect(botonDe(h, "administracion")).toContain('>3<span class="sr-only"> entradas</span>');
+    // Abierto: sin número y el chevrón sin girar.
+    expect(botonDe(h, "compras")).toMatch(/<span id="menu-titulo-compras">Compras<\/span><svg aria-hidden="true"(?![^>]*-rotate-90)[^>]*>.*?<\/svg><\/button>/);
     expect(botonDe(h, "compras")).toContain("tactil:min-h-11");
     expect(botonDe(h, "compras")).toContain("focus-visible:outline-marca");
   });

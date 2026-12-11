@@ -113,3 +113,49 @@ body {
     text-align: left;
   }
 }
+
+/*
+ * Menú lateral (UX 8, rediseño del 2026-12-11). Tokens con alcance: solo existen dentro del <aside class="menu-lateral"> y ninguna otra
+ * pantalla los usa. Cada bloque toma su tinta y su fondo de `data-bloque`. Contraste (WCAG AA, 4,5:1), comprobado en tests/ux8.menu.test.ts:
+ * el texto secundario es #607590 (4,72:1 sobre blanco y 4,60:1 sobre el pie), un punto más oscuro que el #647994 de la referencia, que se
+ * quedaba en 4,46:1; la tinta de Planificación #087c82 sobre su fondo da 4,52:1.
+ */
+.menu-lateral {
+  --menu-fondo: #ffffff;
+  --menu-fondo-pie: #fafcff;
+  --menu-texto: #24354e;
+  --menu-enlace: #34465e;
+  --menu-secundario: #607590;
+  --menu-borde: #e7edf5;
+  --menu-linea: #e1e8f2;
+  --menu-activo-fondo: #e4efff;
+  --menu-activo-texto: #1259c7;
+  --menu-activo-marca: #2876ed;
+  --menu-hover-fondo: #edf5ff;
+  --menu-hover-texto: #145bcc;
+  --menu-avatar-fondo: #e5efff;
+  --menu-avatar-texto: #205ab6;
+  --menu-salir-hover: #b33d4b;
+  --menu-sombra: #19365b0a;
+  --menu-sombra-titulo: #162f5014;
+}
+
+.menu-lateral [data-bloque="compras"] {
+  --bloque-tinta: #175bc2;
+  --bloque-fondo: #edf4ff;
+}
+
+.menu-lateral [data-bloque="planificacion"] {
+  --bloque-tinta: #087c82;
+  --bloque-fondo: #e8f7f6;
+}
+
+.menu-lateral [data-bloque="maestros"] {
+  --bloque-tinta: #7751b0;
+  --bloque-fondo: #f3eefb;
+}
+
+.menu-lateral [data-bloque="administracion"] {
+  --bloque-tinta: #53657c;
+  --bloque-fondo: #eff3f7;
+}

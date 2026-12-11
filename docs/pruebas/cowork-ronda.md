@@ -1,10 +1,10 @@
-# Ronda de validación con Cowork · versión 0.32.6 · UX 7c
+# Ronda de validación con Cowork · versiones 0.32.6 · UX 7c y 0.32.7 · UX 8
 
 Esta guía dice qué hace Javier antes de lanzar a Cowork, en qué orden recorre Cowork las secciones y qué confirma Javier al final. El detalle de cada paso está en `docs/pruebas/cowork-checklist.md`: adjunta ese archivo junto con esta guía cuando lances a Cowork.
 
 ## 1. Antes de lanzar a Cowork (Javier, unos 15 minutos)
 
-1. **Versión.** Abre `https://vectortwo.up.railway.app` y mira el pie del menú: debe decir **v0.32.6 · UX 7c**. Si dice otra, espera a que Railway termine de publicar.
+1. **Versión.** Abre `https://vectortwo.up.railway.app` y mira el pie del menú: debe decir **v0.32.7 · UX 8** (o, si aún no se publica, v0.32.6 · UX 7c y se salta la AQ). Si dice otra, espera a que Railway termine de publicar.
 2. **Usuarios de prueba.** En Administración → Usuarios, revisa que existan y estén activos:
    - **P**, un planner.
    - **C1**, un comprador responsable de al menos una combinación género × mundo.
@@ -19,6 +19,7 @@ Esta guía dice qué hace Javier antes de lanzar a Cowork, en qué orden recorre
 4. **Dispositivos.** Una laptop con Chrome y un iPhone con Safari. iPad, Safari de laptop y VoiceOver son opcionales; si no están, Cowork anota esos pasos como «no ejecutado».
 5. **Escrituras.** Decide de antemano qué pasos ✍️ autorizas. Mi recomendación para esta ronda:
    - **Sí** al AP-4, que guarda las fechas de un embarque de prueba y deja comprobado el arreglo.
+   - **Sí** al AQ-11, que crea un embarque de prueba desde «Asignar a embarque» (después lo cancelas tú desde su detalle si no lo quieres).
    - **Sí** a la sección AM entera, solo con la fila de prueba y dejándola como estaba al final.
    - **No** a todo lo demás. Cowork te pregunta igual en cada ✍️; tú respondes en ese paso.
 
@@ -28,6 +29,7 @@ Cada sección es independiente. Si el tiempo no alcanza, se corta por abajo: las
 
 | Orden | Sección | Qué valida | Dispositivo | ¿Escribe? | Tiempo aprox. |
 |---|---|---|---|---|---|
+| 0 | **AQ** | Menú lateral rediseñado y «Nuevo embarque» al asignar (0.32.7) | laptop + iPhone | Solo AQ-11, con tu «sí» | 25 min |
 | 1 | **AP** | Fechas del embarque, Reprogramar y Mover llegada en el celular (0.32.4 a 0.32.6) | iPhone + laptop | Solo AP-4, con tu «sí» | 15 min |
 | 2 | **AO** | Cifras, fechas «01-dic-26», botones del kit, explicación plegada, definiciones con un toque | laptop + iPhone | No | 40 min |
 | 3 | **AN** | Carga y errores, Compras en el celular, pestañas en la URL | laptop + iPhone | No | 30 min |
@@ -69,5 +71,4 @@ Al terminar cada sección, Cowork entrega:
 
 ## 4. Lo que viene después de esta ronda
 
-- **Menú lateral rediseñado.** Está en construcción. Cuando lo publique, sumo una sección **AQ** a esta guía, con las rutas, los permisos por rol, la opción activa al recargar, el plegado, el teclado y el celular.
 - **B6.** Tarjetas de Viajes y embarques con datos reales, en una sesión corta contigo.

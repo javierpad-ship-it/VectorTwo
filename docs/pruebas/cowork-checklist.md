@@ -10,7 +10,7 @@ Objetivo: recorrer las pantallas nuevas con un navegador real, que es lo único 
 2. La base es la de producción (no hay otra). No pulses **Retirar**, **Aprobar esta curva**, **Aprobar** un crecimiento, **Reaprobar**, **Desactivar**, **Eliminar**, **Cerrar proyección**, **Cancelar** una compra, **Confirmar ingreso**, **Cambiar fechas** de un embarque, **Programar lo al barrer**, **Registrar OC** o **Cambiar OC**, **Quitar** una foto, **Eliminar** un proveedor, **Limpiar fotos huérfanas**, **Traer fotos**, **Aceptar sugerencia**, **Aplicar** una importación (de compras o de agrupadores), **Cancelar** o **Cerrar** un viaje, embarque o paquete, **Generar propuesta IA**, **Regenerar**, **Aceptar IA**, **Aprobar** o **Reaprobar** en la pestaña Aprobación, **Deshacer esta aprobación**, **Decidir** en Aprobación de dirección, **Guardar borrador** de una compra nueva, **Editar cabecera**, **Editar**, **Quitar** o **Agregar línea** en una compra, **Confirmar compra**, **Cerrar**, **Cerrar seleccionados**, **Cerrar paquete**, **Marcar como recibidos**, **Reprogramar** o **Deshacer** en «Por cerrar», **Definir**, **Editar**, **Quitar** o **Guardar nueva versión** en Precios objetivo ni **Nueva evaluación** (esta última cuesta dinero, como **Decidir**) en ningún sitio, salvo en un paso ✍️ que Javier haya autorizado. No edites maestros, tiendas, marcas ni agrupaciones fuera de lo que diga un paso ✍️.
 3. Los únicos pasos que escriben datos son los marcados con ✍️ (crear periodos atípicos, aprobar curvas, aprobar y reaprobar crecimientos, sincronizar y confirmar factores del Niño, importar, crear, editar, confirmar y mover compras, cerrar, reprogramar y deshacer llegadas vencidas, definir, editar, quitar e importar precios objetivo y guardar parámetros teóricos, subir fotos de líneas y completar fichas de proveedores y de líneas, cambiar un parámetro, y en dos pasos tocar un maestro y revertirlo). En la sección AD esos pasos van marcados **(escribe)** y también incluyen dar el rol de gerente de compras y escribir con él. Antes de cada ✍️, pide confirmación a Javier y espera su "sí" **en ese paso**; una autorización general no vale. Si Javier no lo autoriza, salta el paso, anótalo como "no ejecutado" y sigue.
 4. En cada paso: captura de pantalla, qué esperabas, qué viste, y si hubo errores en la consola del navegador. Si algo se ve lento (más de 3 s), anótalo con el tiempo.
-5. Anota la versión que aparece al pie del menú: debe ser la que Javier diga para la sección que vas a recorrer (**0.9.7 · M6** para la D, **0.12.1 · M6** o posterior para la I, **0.13.0 · M8** o posterior para la J, **0.14.0 · M6** o posterior para la K, **0.15.0 · M7** o posterior para la L, **0.15.0 · M7 c** o posterior para la N, **0.16.0 · M8 b** o posterior para la O, **0.16.1 · M7 d** o posterior para la P, **0.17.0 · M8 b** o posterior para la Q, **0.18.0 · M8 c** o posterior para la R, **0.19.0 · M14** o posterior para la S, **0.19.1 · M7 g** o posterior para la T, **0.20.0 · M7 i** o posterior para la U, **0.21.0 · M7 j** o posterior para la V, **0.22.0 · M7 k** o posterior para la W, **0.22.2 · M7 m** o posterior para la X, **0.22.3 · M7 n** o posterior para la Y, **0.22.4 · M8 f** o posterior para la Z, **0.23.0 · M8 g** o posterior para la AA, **0.24.0 · M8 e** o posterior para la AB, **0.25.0 · M15** o posterior para la AC, **0.26.0 · M0 b** o posterior para la AD, **0.26.1 · M8 h1** o posterior para la primera parte de la AE y **0.28.0 · M8 h** o posterior para la segunda, **0.28.1 · M8 i** o posterior para la AF, **0.26.2 · UX 1** o posterior para la AG, **0.27.0 · M7 p** o posterior para la AH, **0.29.0 · M7 q** o posterior para la AI, **0.30.0 · UX 3** o posterior para la AJ, **0.30.1 · UX 5** o posterior para la AL, **0.31.0 · M7 r** o posterior para la AK, **0.32.0 · M7 s** o posterior para la AM, **0.32.2 · UX 6** o posterior para la AN, **0.32.3 · UX 7** o posterior para la AO, **0.32.6 · UX 7c** o posterior para la AP). Si es otra, detente y avisa.
+5. Anota la versión que aparece al pie del menú: debe ser la que Javier diga para la sección que vas a recorrer (**0.9.7 · M6** para la D, **0.12.1 · M6** o posterior para la I, **0.13.0 · M8** o posterior para la J, **0.14.0 · M6** o posterior para la K, **0.15.0 · M7** o posterior para la L, **0.15.0 · M7 c** o posterior para la N, **0.16.0 · M8 b** o posterior para la O, **0.16.1 · M7 d** o posterior para la P, **0.17.0 · M8 b** o posterior para la Q, **0.18.0 · M8 c** o posterior para la R, **0.19.0 · M14** o posterior para la S, **0.19.1 · M7 g** o posterior para la T, **0.20.0 · M7 i** o posterior para la U, **0.21.0 · M7 j** o posterior para la V, **0.22.0 · M7 k** o posterior para la W, **0.22.2 · M7 m** o posterior para la X, **0.22.3 · M7 n** o posterior para la Y, **0.22.4 · M8 f** o posterior para la Z, **0.23.0 · M8 g** o posterior para la AA, **0.24.0 · M8 e** o posterior para la AB, **0.25.0 · M15** o posterior para la AC, **0.26.0 · M0 b** o posterior para la AD, **0.26.1 · M8 h1** o posterior para la primera parte de la AE y **0.28.0 · M8 h** o posterior para la segunda, **0.28.1 · M8 i** o posterior para la AF, **0.26.2 · UX 1** o posterior para la AG, **0.27.0 · M7 p** o posterior para la AH, **0.29.0 · M7 q** o posterior para la AI, **0.30.0 · UX 3** o posterior para la AJ, **0.30.1 · UX 5** o posterior para la AL, **0.31.0 · M7 r** o posterior para la AK, **0.32.0 · M7 s** o posterior para la AM, **0.32.2 · UX 6** o posterior para la AN, **0.32.3 · UX 7** o posterior para la AO, **0.32.6 · UX 7c** o posterior para la AP, **0.32.7 · UX 8** o posterior para la AQ). Si es otra, detente y avisa.
 6. Los números de este documento van con punto decimal (0.66), como los muestra la pantalla; si ves una coma como separador decimal en algún texto de la pantalla, anótalo como hallazgo.
 
 ## A. Roles y seguridad (comprador)
@@ -1285,6 +1285,52 @@ Contexto: en el iPhone, «Guardar las fechas» quedaba gris y la vista previa sa
 8. Repite 2 y 3 en Chrome. Con «Reducir movimiento» activo en el sistema, la pantalla salta a la vista previa sin animación. Con Tab llegas a los dos botones y tienen el anillo azul.
 
 Además, en cada paso: la versión del pie del menú es **0.32.6 · UX 7c** o posterior y no hay errores en la consola. **Validación de negocio (Javier):** que en su iPhone el embarque 261002 por fin graba las fechas.
+
+## AQ. Menú lateral rediseñado y «Nuevo embarque» al asignar (hito de `0.32.7 · UX 8`)
+
+Contexto: el menú cambió de aspecto, pero tiene las mismas opciones, en el mismo orden y para los mismos roles. Ahora cada bloque tiene su color e icono, las entradas cuelgan de su título con una línea, hay animaciones suaves y el pie muestra un avatar con iniciales. En «Asignar a embarque» hay un botón para crear el embarque sin salir del diálogo. Sin migración ni rutas.
+
+**Prerrequisitos.** La `0.32.7 · UX 8` publicada. Usuarios: comprador C1, planner P y tu admin A. Una laptop con Chrome y un iPhone.
+
+### AQ-A. Menú en la laptop (pasos 1 a 7)
+
+1. **Lo mismo de siempre.** Como A, compara con la lista de la sección AJ: Inicio; Compras (6); Planificación con Decidir (3), Proyección (3) y Datos (2); Maestros con Consulta (3) y Configuración (5); Administración (3). Abre cada entrada: todas cargan su pantalla.
+2. **Aspecto.** Cada bloque tiene su color: Compras azul, Planificación turquesa, Maestros violeta y Administración gris azulado. Cada uno lleva un icono y una flecha. Al pasar el puntero por una entrada, se pone azul y se corre un poco a la derecha. Al pasar por un título, sube un pelo con una sombra suave. No se mueve nada alrededor y no aparece una barra horizontal.
+3. **Activa.** La pantalla abierta se ve con fondo azul claro, en negrita y con una raya azul a la izquierda.
+   - Recarga la página: sigue marcada.
+   - Pega en la barra la dirección de «Tiendas y aperturas»: Maestros se despliega solo y la entrada queda marcada.
+4. **Plegar.**
+   - Pliega y despliega Compras: se anima.
+   - Plegado, muestra cuántas entradas tiene (Maestros 8, Administración 3).
+   - Deja Planificación plegado y recarga: sigue plegado.
+   - Se pueden tener varios abiertos a la vez.
+5. **Teclado.** Con Tab recorres el logo, Inicio, los títulos y las entradas visibles, con un anillo azul. Las entradas de un bloque plegado **no** reciben el foco. Intro en un título lo pliega o despliega.
+6. **Pie.** Muestra tus iniciales, tu nombre, tu rol y la versión. «Cerrar sesión» se pone rojo al pasar el puntero. Púlsalo: sales a la pantalla de ingreso.
+7. **Altura.** Con la ventana baja, el logo queda arriba y el perfil abajo, y solo la lista de en medio hace scroll. Con una pantalla larga (el Flujo), al bajar la página el menú no se va.
+
+### AQ-B. Roles y celular (pasos 8 y 9)
+
+8. **Roles.**
+   - Como C1: Inicio, Compras y Maestros, este sin el subtítulo «Consulta».
+   - Como P: sin Administración.
+   - Sin entradas nuevas ni de menos respecto a la sección AJ.
+9. **iPhone.**
+   - El ☰ abre el menú desde la izquierda y deja ver el fondo oscuro a la derecha.
+   - Tocar una entrada navega y cierra el menú.
+   - El fondo o Esc lo cierran.
+   - Las entradas miden al menos 44 px.
+
+### AQ-C. «Nuevo embarque» al asignar (pasos 10 a 12)
+
+10. Como P, en Viajes y embarques → Sin agrupador, marca entregas y pulsa «Asignar a embarque…». Junto a «Embarque de destino» está el botón **Nuevo embarque**.
+11. ✍️ **(solo con el «sí» de Javier en este paso)** Pulsa «Nuevo embarque»:
+    - Se abre encima el formulario de siempre. Si las compras marcadas son de un mismo viaje, viene con ese viaje.
+    - Llena el Ingreso CD y guarda.
+    - Vuelves al diálogo de asignar, con el embarque nuevo elegido y el texto «Embarque … creado y elegido como destino.». Las marcas y unidades siguen como estaban.
+    - No pulses «Asignar» salvo que Javier también lo autorice.
+12. En el detalle de un embarque, «Agregar compras» **no** tiene ese botón: el embarque ya está elegido.
+
+Además, en cada paso: la versión del pie del menú es **0.32.7 · UX 8** o posterior y no hay errores en la consola. **Validación de negocio (Javier):** que el menú se ve como la maqueta y se sigue usando igual, y que ya puedes crear el embarque desde «Asignar a embarque».
 
 ## Informe (al terminar cualquier sección)
 

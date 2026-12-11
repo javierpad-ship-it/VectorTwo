@@ -10,6 +10,8 @@ import { esActivo, hrefDe, menuDe, type BloqueMenu, type BloquePlegable, type Gr
 import { APP_VERSION } from "@/lib/version";
 import { ID_MENU_PRINCIPAL } from "./boton-menu";
 import { BotonSalir } from "./boton-salir";
+import { IconoBloque, IconoChevron } from "./iconos-menu";
+import { iniciales } from "./iniciales";
 import { useMenuPlegado } from "./menu-plegado";
 import { MS_INTENCION_MENU, prefetchDeEnlace } from "./precarga-menu";
 
@@ -68,25 +70,27 @@ export function Sidebar({
         // Cerrado en el celular, además de salir de la vista queda `invisible`: el teclado y el lector de pantalla no entran en un menú que no se ve.
         // `visibility` se anima con el desplazamiento solo al cerrar, así que el menú desaparece al terminar de salir. Al abrir pasa a visible
         // en el acto (UX 5): con la transición, el primer enlace seguiría oculto en el instante en que se le da el foco y no lo recibiría.
-        // En escritorio (`lg:`) siempre está visible.
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-borde bg-superficie lg:visible lg:static lg:translate-x-0 ${
+        // En escritorio (`lg:`) siempre está visible y queda fijo a la altura de la ventana (UX 8): el logo arriba y el perfil abajo no se
+        // mueven, y solo la lista de en medio tiene scroll propio. 290 px; en el celular, nunca más del 85 % del ancho (se ve el fondo para cerrar).
+        className={`menu-lateral fixed inset-y-0 left-0 z-40 flex w-[290px] max-w-[85vw] shrink-0 flex-col border-r border-[var(--menu-borde)] bg-[var(--menu-fondo)] text-[var(--menu-texto)] shadow-[8px_0_32px_var(--menu-sombra)] lg:visible lg:sticky lg:top-0 lg:bottom-auto lg:h-dvh lg:max-w-none lg:translate-x-0 ${
           abierto ? "visible translate-x-0" : "invisible -translate-x-full"
         } ${abierto ? "transition-[translate]" : "transition-[translate,visibility]"}`}
       >
-        <div className="flex h-14 items-center border-b border-borde px-4">
-          <EnlaceMenu ref={enlaceInicio} href="/" onClick={() => onCerrar(false)} className="flex items-center" aria-label="Vector Two, inicio">
+        <div className="flex shrink-0 items-center border-b border-[var(--menu-borde)] px-5 py-4">
+          <EnlaceMenu ref={enlaceInicio} href="/" onClick={() => onCerrar(false)} className="flex items-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca" aria-label="Vector Two, inicio">
             <Image
               src="/marca/logo-horizontal.png"
               alt="Vector Two"
               width={1200}
               height={340}
               priority
-              className="h-9 w-auto"
+              className="h-auto w-40"
             />
           </EnlaceMenu>
         </div>
 
-        <nav aria-label="Menú principal" className="flex-1 overflow-y-auto px-3 py-4">
+        {/* UX 8: scroll vertical propio y nunca horizontal (el desplazamiento de 3 px al pasar el puntero no abre una barra). */}
+        <nav aria-label="Menú principal" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-[13px] py-3 [scrollbar-width:thin]">
           {bloques.map((b) => {
             const grupos = b.grupos.map((g) => (
               <GrupoDelMenu
@@ -104,45 +108,69 @@ export function Sidebar({
             // General (Inicio) no tiene título ni se pliega.
             if (!b.plegable || !b.titulo || b.id === "general") {
               return (
-                <div key={b.id} className="mb-4">
+                <div key={b.id} data-bloque={b.id}>
                   {grupos}
                 </div>
               );
             }
             const abierto = abiertos[b.id];
-            // UX 3 (§5.4): el título es un botón sin encabezado (no mete cinco <h2> antes del <h1> de la página); la lista plegada lleva `hidden`,
-            // así ni el teclado ni el lector de pantalla entran en lo que no se ve.
+            // UX 3 (§5.4): el título es un botón sin encabezado (no mete cinco <h2> antes del <h1> de la página).
+            // UX 8: la lista plegada no se quita del dibujo (así se anima la altura) pero queda `inert`: ni el teclado ni el lector de pantalla
+            // entran en lo que no se ve. Plegada, el título dice cuántas entradas tiene el bloque para este rol.
             return (
-              <div key={b.id} className="mb-3">
+              <div key={b.id} data-bloque={b.id} className="mt-[15px]">
                 <button
                   type="button"
                   aria-expanded={abierto}
                   aria-controls={`menu-bloque-${b.id}`}
                   onClick={() => alternar(b.id as BloquePlegable)}
-                  className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11px] font-semibold uppercase tracking-wider text-tinta-suave transition-colors hover:bg-neutro-suave focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-marca tactil:min-h-11"
+                  className="flex w-full items-center gap-2.5 rounded-lg bg-[var(--bloque-fondo)] p-2.5 text-left text-[15px] font-[750] text-[var(--bloque-tinta)] transition-[filter,box-shadow,translate] duration-200 ease-out hover:-translate-y-px hover:shadow-[0_3px_12px_var(--menu-sombra-titulo)] hover:saturate-[1.3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca motion-reduce:transition-none motion-reduce:hover:translate-y-0 tactil:min-h-11"
                 >
-                  <span aria-hidden="true" className="w-3 shrink-0 text-center">
-                    {abierto ? "▾" : "▸"}
-                  </span>
+                  <IconoBloque bloque={b.id} />
                   <span id={`menu-titulo-${b.id}`}>{b.titulo}</span>
-                  {!abierto && <span className="font-normal normal-case tracking-normal text-tinta-suave/80">· {b.total}</span>}
+                  {!abierto && (
+                    <span className="text-[11px] font-semibold">
+                      {b.total}
+                      <span className="sr-only"> entradas</span>
+                    </span>
+                  )}
+                  <IconoChevron abierto={abierto} />
                 </button>
-                <div id={`menu-bloque-${b.id}`} hidden={!abierto} className="mt-1 space-y-3">
-                  {grupos}
+                <div
+                  id={`menu-bloque-${b.id}`}
+                  inert={!abierto}
+                  className={`grid transition-[grid-template-rows,opacity] duration-[250ms] ease-out motion-reduce:transition-none ${
+                    abierto ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                  }`}
+                >
+                  {/* La sangría y la línea vertical marcan que las entradas cuelgan del título; el `pr-1` deja sitio al desplazamiento de 3 px. */}
+                  <div className="min-h-0 overflow-hidden">
+                    <div className="mt-1.5 ml-[11px] border-l border-[var(--menu-linea)] pr-1 pl-[9px]">{grupos}</div>
+                  </div>
                 </div>
               </div>
             );
           })}
         </nav>
 
-        <div className="border-t border-borde px-4 py-3">
-          <div className="truncate text-sm font-medium" title={perfil.email}>
-            {perfil.nombre || perfil.email}
+        <div className="shrink-0 border-t border-[var(--menu-borde)] bg-[var(--menu-fondo-pie)] px-[17px] py-3.5">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-[10px] bg-[var(--menu-avatar-fondo)] text-xs font-[750] text-[var(--menu-avatar-texto)]"
+            >
+              {iniciales(perfil.nombre, perfil.email)}
+            </span>
+            <div className="min-w-0">
+              <div className="truncate text-[13px] font-bold" title={perfil.email}>
+                {perfil.nombre || perfil.email}
+              </div>
+              <div className="mt-0.5 text-[11px] text-[var(--menu-secundario)]">{ETIQUETA_ROL[perfil.rol]}</div>
+            </div>
           </div>
-          <div className="mb-2 text-xs text-tinta-suave">{ETIQUETA_ROL[perfil.rol]}</div>
-          <div className="flex items-center justify-between">
-            <BotonSalir />
-            <span className="font-mono text-[10px] text-tinta-suave">v{APP_VERSION}</span>
+          <div className="mt-2.5 flex items-center justify-between">
+            <BotonSalir variante="menu" />
+            <span className="font-mono text-[10px] text-[var(--menu-secundario)]">v{APP_VERSION}</span>
           </div>
         </div>
       </aside>
@@ -175,8 +203,9 @@ function GrupoDelMenu({
   const idSubtitulo = grupo.subtitulo ? `menu-grupo-${bloque}-${slug(grupo.subtitulo)}` : undefined;
   return (
     <div>
+      {/* Separador visual, no botón: Decidir, Proyección, Datos, Consulta y Configuración solo agrupan. */}
       {grupo.subtitulo && (
-        <p id={idSubtitulo} className="mb-0.5 px-2 pl-6 text-[11px] font-medium text-tinta-suave">
+        <p id={idSubtitulo} className="px-2.5 pt-3 pb-1 text-[11px] font-bold tracking-[0.055em] text-[var(--menu-secundario)] uppercase">
           {grupo.subtitulo}
         </p>
       )}
@@ -188,11 +217,11 @@ function GrupoDelMenu({
             return (
               <li key={hrefDe(l)}>
                 <span
-                  className="flex items-center justify-between rounded-md px-2 py-1.5 text-sm text-tinta-suave/60"
+                  className="flex min-h-[34px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-[13px] text-[var(--menu-secundario)]"
                   title={`Se construye en el módulo ${l.pendiente}`}
                 >
                   {l.label}
-                  <span className="rounded bg-neutro-suave px-1.5 text-[10px] font-medium">{l.pendiente}</span>
+                  <span className="rounded bg-[var(--menu-hover-fondo)] px-1.5 text-[10px] font-medium">{l.pendiente}</span>
                 </span>
               </li>
             );
@@ -204,10 +233,10 @@ function GrupoDelMenu({
                 onClick={() => onCerrar(false)}
                 title={l.ayuda}
                 aria-current={activo ? "page" : undefined}
-                className={`flex items-center rounded-md px-2 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-marca tactil:min-h-11 ${
-                  activo ? "bg-marca-suave font-medium text-marca-oscura" : "text-tinta hover:bg-neutro-suave"
-                }`}
+                className={`${CLASES_ENTRADA} ${bloque === "general" ? "gap-2.5" : ""} ${activo ? CLASES_ENTRADA_ACTIVA : CLASES_ENTRADA_REPOSO}`}
               >
+                {/* Inicio va con su casa, como los títulos; las entradas de los bloques no llevan icono. */}
+                {bloque === "general" && <IconoBloque bloque="general" />}
                 {l.label}
               </EnlaceMenu>
             </li>
@@ -217,6 +246,17 @@ function GrupoDelMenu({
     </div>
   );
 }
+
+/**
+ * Entradas del menú (UX 8). Al pasar el puntero, fondo y texto azules y 3 px a la derecha en 200 ms (sin mover a las vecinas: es un
+ * `translate`); la activa, fondo azul claro, seminegrita y la raya de 3 px a la izquierda. Las largas pasan a dos renglones en vez de achicar
+ * la letra. Con «Reducir movimiento», cambian los colores sin animar ni desplazar.
+ */
+const CLASES_ENTRADA =
+  "flex min-h-[34px] items-center rounded-lg px-3 py-2 text-[13px] leading-snug break-words transition-[background-color,color,box-shadow,translate] duration-200 ease-out hover:translate-x-[3px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-marca motion-reduce:transition-none motion-reduce:hover:translate-x-0 tactil:min-h-11";
+const CLASES_ENTRADA_ACTIVA =
+  "bg-[var(--menu-activo-fondo)] font-semibold text-[var(--menu-activo-texto)] shadow-[inset_3px_0_0_var(--menu-activo-marca)]";
+const CLASES_ENTRADA_REPOSO = "text-[var(--menu-enlace)] hover:bg-[var(--menu-hover-fondo)] hover:text-[var(--menu-hover-texto)]";
 
 /**
  * UX 6 (§3.2.4, decisión 453): un enlace del menú que no precarga hasta que hay intención sostenida (puntero encima, toque o foco durante

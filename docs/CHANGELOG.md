@@ -2,6 +2,31 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.32.7 · UX 8 — 2026-12-11
+
+**Menú lateral rediseñado** (pedido de Javier con una maqueta HTML de referencia) y **«Nuevo embarque» dentro de «Asignar a embarque»** (captura de Javier del mismo día).
+
+- **Menú, solo presentación.** Las opciones, su orden, las rutas, los roles (`nav.ts`), el plegado guardado por perfil (`menu-plegado.ts`) y la entrada activa (`esActivo`, desde el router) no cambian.
+  - **Títulos de bloque.** Compras, Planificación, Maestros y Administración llevan cada uno su color: título de 15 px sobre un fondo suave, con icono de 18 px y chevrón animado. Al pasar el puntero suben 1 px, con sombra suave y color algo más intenso.
+  - **Subtítulos.** Decidir, Proyección, Datos, Consulta y Configuración van en mayúsculas de 11 px. Son separadores, no botones.
+  - **Entradas.** Van con sangría y una línea vertical, en letra de 13 px y con 34 px de alto. Al pasar el puntero se ponen azules y se corren 3 px en 200 ms. La activa lleva fondo azul claro, seminegrita y una raya de 3 px a la izquierda.
+  - **Plegar.** Anima la altura y la opacidad en 250 ms. La lista plegada queda `inert` en vez de `hidden`: no recibe foco ni la lee el lector de pantalla.
+  - **Pie.** Muestra el avatar con las iniciales del perfil (`iniciales.ts`), el nombre, el rol, «Cerrar sesión» (variante `menu` de `BotonSalir`, misma lógica, en rojo al pasar el puntero) y la versión.
+  - **Escritorio.** El menú mide 290 px y queda fijo a la altura de la ventana. El logo y el perfil no se mueven y solo la lista hace scroll, nunca horizontal.
+  - **Celular.** Sigue siendo el panel del ☰, con 85 % del ancho como máximo.
+  - **«Reducir movimiento».** Quita animaciones y desplazamientos.
+- **Tokens con alcance.** Los colores viven en `.menu-lateral` y `[data-bloque]` (`globals.css`): ninguna otra pantalla los ve.
+  - El gris secundario es **#607590** y no el #647994 de la referencia, que daba 4,46:1 sobre blanco, bajo el mínimo AA de 4,5:1.
+  - Los iconos son SVG en línea (`iconos-menu.tsx`), sin dependencias nuevas.
+  - La letra sigue siendo la de la app (Geist), no Inter: un menú con otra letra que el resto desentona y obligaba a descargar otra fuente.
+- **«Asignar a embarque» → «Nuevo embarque».** Junto al selector del destino hay un botón que abre encima el mismo formulario de Viajes y embarques.
+  - Al guardar, el embarque nuevo queda elegido como destino. Se mantienen las marcas y las unidades escritas.
+  - Si todas las compras marcadas son del mismo viaje, el formulario se abre con ese viaje.
+  - Luego se recarga la pantalla de atrás.
+  - Vale en Sin agrupador, en el detalle de un viaje y en el Registro. En «Agregar compras» no aparece, porque ahí el embarque ya está elegido.
+
+**Pruebas.** `tests/ux8.menu.test.ts` (29: tokens y contraste, aspecto, pie e iniciales). `ux3.menu` y `ux5.menu` pasan de `hidden` a `inert`, con el chevrón en SVG y el número del bloque plegado. Dos casos nuevos en `agrupadores.pantalla.render` para «Nuevo embarque». **Despliegue.** Sin migración, rutas ni variables nuevas: solo publicar.
+
 ## 0.32.6 · UX 7c — 2026-12-10
 
 **El botón siempre se puede pulsar y dice qué dato falta** (pedido de Javier tras 0.32.5: «que me deje presionar el botón y me diga qué dato falta»).
