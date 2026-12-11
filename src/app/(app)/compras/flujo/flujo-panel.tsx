@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api-client";
 import { useArbol } from "@/lib/arbol/use-arbol";
-import { puedeEditarMaestros, puedeSerResponsableGm, type Rol } from "@/lib/auth/roles";
+import { puedeEditarMaestros, puedeSerResponsableGm, veSoloSusGmEnLlegadas, type Rol } from "@/lib/auth/roles";
 import { NOMBRE_ARCHIVO_FLUJO } from "@/lib/flujo/excel";
 import { IMI_MAX, IMI_MIN } from "@/lib/flujo/tipos";
 import type { ConciliacionApi, FlujoApi } from "@/lib/flujo/tipos-api";
@@ -183,8 +183,10 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
   const claveServidor = consultaFlujo({ ...conAlcance, fila: null, historia: 3, llegadas: null, q: "", orden: ORDEN_INICIAL });
   const limite = paginado.clave === claveFiltros ? paginado.limite : PAGINA;
 
-  // 08h §4.5: las llegadas del grupo elegido en los totales (`?llegadas=`) o del que dejan los filtros (se abre sola).
-  const llegadasAbiertas = grupoLlegadasAbierto(parametros, filasLista);
+  // 08h §4.5: las llegadas del grupo elegido en los totales (`?llegadas=`) o del que dejan los filtros (se abre sola). Decisión 297 (ficha 16
+  // §4.4): para el comprador no se abre sola si ninguna fila de la lista es de sus GM (llega desde Inicio a una línea ajena o no tiene GM).
+  const soloSusGm = veSoloSusGmEnLlegadas(rol);
+  const llegadasAbiertas = grupoLlegadasAbierto(parametros, filasLista, soloSusGm);
   const hrefLlegadasGml = detalle.datos ? `${pathname}?${consultaFlujo(parametrosLlegadasGml(parametros, detalle.datos, nodos))}` : undefined;
 
   // 08i: «Comprar» de la cabecera de la fila, con el saldo que calculó el servidor con `meses_tarjeta` (no una suma en el navegador) y
@@ -429,7 +431,7 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
                     nombre={llegadasAbiertas.nombre}
                     filtros={filtrosFlujo(parametros, alcance)}
                     automatica={parametros.llegadas === null}
-                    onCerrar={() => cambiar({ llegadas: llegadasAlCerrar(parametros, filasLista) })}
+                    onCerrar={() => cambiar({ llegadas: llegadasAlCerrar(parametros, filasLista, soloSusGm) })}
                   />
                 )}
                 <div className="flex flex-wrap items-end justify-between gap-3">

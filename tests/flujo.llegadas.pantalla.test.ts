@@ -291,6 +291,23 @@ describe("Llegadas: apertura de la sección (decisión 296)", () => {
     expect(grupoAutomatico({ ...p, mundo: null, linea: null }, hombre)).toEqual({ grupo: `genero:${G}`, nombre: "HOMBRE" });
   });
 
+  it("decisión 297 (ficha 16 §4.4): para el comprador no se abre sola si ninguna fila es de sus GM; con una suya, sí", () => {
+    const p = { ...PARAMETROS_FLUJO_VACIOS, genero: G, mundo: M, linea: L };
+    const conMia = (f: FilaDeLista, mia: boolean): FilaDeLista => ({ ...f, fila: { ...f.fila, mia } });
+    const ajenas = zap.map((f) => conMia(f, false));
+    // Comprador sin GM o con la línea de otro responsable: la sección queda cerrada (y «Cerrar» no tiene nada que dejar cerrado).
+    expect(grupoAutomatico(p, ajenas, true)).toBeNull();
+    expect(grupoLlegadasAbierto({ ...p, llegadas: null }, ajenas, true)).toBeNull();
+    expect(llegadasAlCerrar(p, ajenas, true)).toBeNull();
+    // Quien ve todas (planner, gerente, admin) la sigue viendo abrirse sola.
+    expect(grupoAutomatico(p, ajenas, false)).toEqual({ grupo: `linea:${G}|${M}|${L}`, nombre: "HOMBRE · URBANO · ZAPATILLAS" });
+    // Comprador con una fila suya en el grupo: se abre sola (el servidor le muestra solo las suyas).
+    expect(grupoAutomatico(p, [conMia(zap[0], true), ajenas[1]], true)).toEqual({ grupo: `linea:${G}|${M}|${L}`, nombre: "HOMBRE · URBANO · ZAPATILLAS" });
+    // Elegida a mano en los totales (`?llegadas=`), se abre igual: el servidor dice por qué no hay llegadas.
+    const grupo = `linea:${G}|${M}|${L}`;
+    expect(grupoLlegadasAbierto({ ...p, llegadas: grupo }, ajenas, true)).toEqual({ grupo, nombre: "HOMBRE · URBANO · ZAPATILLAS" });
+  });
+
   it("no se abre sola sin filtro de árbol, sin filas o con varios géneros", () => {
     expect(grupoAutomatico(PARAMETROS_FLUJO_VACIOS, zap)).toBeNull();
     expect(grupoAutomatico({ ...PARAMETROS_FLUJO_VACIOS, genero: G }, [])).toBeNull();

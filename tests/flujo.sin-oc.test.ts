@@ -3,13 +3,14 @@ import path from "node:path";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CompraRegistro, EntregaRegistro, LineaRegistro } from "@/lib/compras/tipos";
-import { aSerieFlujoApi, aTotalesApi, calcularFlujo, resumenTarjeta, type FilaCalculada, type RegistrosCompras, type ResultadoFlujo } from "@/lib/flujo/modelo";
+import { aFilaDetalleApi, aSerieFlujoApi, aTotalesApi, calcularFlujo, resumenTarjeta, type FilaCalculada, type RegistrosCompras, type ResultadoFlujo } from "@/lib/flujo/modelo";
 import { flujoQuerySchema, filaQuerySchema } from "@/lib/flujo/esquemas";
 import { VERSION_METODO_FLUJO } from "@/lib/flujo/tipos";
 import { hojaFiltrosFlujo, hojaFlujo, MAGNITUD_INGRESOS, MAGNITUD_POSIBLES } from "@/lib/flujo/excel";
 import type { FlujoApi, LlegadasApi, ConciliacionApi } from "@/lib/flujo/tipos-api";
 import { aFlujo, aHuecos, deFlujo, deHuecos, quitarFiltros } from "@/components/compras/filtros-compartidos";
 import { consultaFlujo, filtrosFlujo, leerParametrosFlujo, PARAMETROS_FLUJO_VACIOS } from "@/components/compras/vista-flujo";
+import { columnasDesdeK, filasMatrizResto, filasMatrizSubflujo, LARGO_ETIQUETA_CORTA, type FilaMatriz } from "@/components/compras/matriz";
 import { aporteAlHueco, aporteConPosibles, hrefComprar, leerContextoHueco, referenciaHueco } from "@/components/compras/vista-hueco-compra";
 import { REGLA_JH, claveCamisaLarga, claveDenim, cerradaDeFila, DEMANDA_CASO1, entrada, mapaDeStock, participaciones, stockMes, unirCompras } from "./flujo.soporte";
 import { AGR_M8, EQ, K_PRIMA, MARCA_M8, NODO_M8, type RegistrosCompra } from "./compras.fixture";
@@ -276,6 +277,70 @@ describe("P-5: con subflujo, el posible entra en el componente de su marca", () 
     meses(b).forEach((m, j) => expect(jhB[j].stock + restoB[j].stock, m.periodo).toBeCloseTo(m.stock, 6));
     expect(meses(b)[1].posibles).toBe(300);
     expect(meses(b)[1].ingresos).toBe(meses(a)[1].ingresos);
+  });
+
+  describe("Cowork: la matriz de cada componente muestra sus compras sin OC y cuadra su stock", () => {
+    const NOMBRES = { nodos: {}, agrupaciones: {}, responsables: {}, marcas: { [MARCA_M8.jh]: "JOHN HOLDEN" } };
+    /** Unidades de la celda (texto con separador de miles y sin decimales; «» = 0). */
+    const cifra = (f: FilaMatriz | undefined, i: number): number => Number((f?.celdas[i]?.texto ?? "").replace(/[^\d-]/g, "") || 0);
+    const detalle = (incluye: boolean) => {
+      const res = calcularFlujo(
+        entrada({
+          incluye_sin_oc: incluye,
+          compras: unirCompras(posibleJh),
+          cerrada: { filas: cerradaDeFila({ ...CAMISA, demanda: DEMANDA_CASO1.map(() => 1200), partic: participaciones({ [MARCA_M8.jh]: 0.4 }) }), version_metodo: 5, huella_flujo: "h", periodo_referencia: { desde: "2025-10", hasta: "2026-09" } },
+          stock: mapaDeStock(stockMes(K_PRIMA, [{ ...CAMISA, cd: 1400, tiendas: 900, venta: 1200, marcas: { [MARCA_M8.jh]: { cd: 300, tiendas: 600, venta: 480 }, [MARCA_M8.alfa]: { cd: 1100, tiendas: 300, venta: 720 } } }])),
+          reglas: [REGLA_JH],
+        }),
+      );
+      return aFilaDetalleApi(filaDe(res, claveCamisaLarga), res, NOMBRES);
+    };
+
+    it("encendido: el mes del componente serializa `posibles` y su matriz trae «posibles de JOHN HOLDEN (sin OC)» entre entregas y stock", () => {
+      const d = detalle(true);
+      const jh = d.subflujos[0];
+      expect(jh.meses[2].posibles).toBe(300);
+      expect(jh.meses[0].posibles).toBeUndefined();
+      const columnas = columnasDesdeK(jh.meses);
+      const filas = filasMatrizSubflujo(jh, columnas);
+      expect(filas.map((f) => f.clave)).toEqual(["senal", "demanda", "reposicion", "entregas", "posibles", "stock", "imi", "saldo"]);
+      const posibles = filas.find((f) => f.clave === "posibles")!;
+      expect(posibles.etiqueta).toBe("posibles de JOHN HOLDEN (sin OC)");
+      expect(posibles.etiquetaCorta!.replace("JOHN HOLDEN", "").length).toBeLessThanOrEqual(LARGO_ETIQUETA_CORTA);
+      expect(posibles.celdas[0].texto).toBe("");
+      expect(cifra(posibles, 2)).toBe(300);
+      // Cuadre mes a mes con lo que la tabla muestra: stock = stock anterior + reposición + entregas + posibles − demanda (± redondeo).
+      const de = (clave: string) => filas.find((f) => f.clave === clave);
+      for (let i = 1; i < columnas.length; i++) {
+        const esperado = cifra(de("stock"), i - 1) + cifra(de("reposicion"), i) + cifra(de("entregas"), i) + cifra(posibles, i) - cifra(de("demanda"), i);
+        expect(Math.abs(cifra(de("stock"), i) - esperado), columnas[i].periodo).toBeLessThanOrEqual(3);
+      }
+      // Sin la fila de posibles, el mes de la compra se descuadraba en 300 u.
+      const sinPosibles = cifra(de("stock"), 1) + cifra(de("reposicion"), 2) + cifra(de("entregas"), 2) - cifra(de("demanda"), 2);
+      expect(cifra(de("stock"), 2) - sinPosibles).toBeGreaterThanOrEqual(297);
+      // El resto no tiene compras sin OC: sin fila.
+      expect(filasMatrizResto(d.resto!.meses, columnasDesdeK(d.resto!.meses), { imiMin: 4, imiMax: 8 }).map((f) => f.clave)).not.toContain("posibles");
+    });
+
+    it("apagado: la compra sin OC no suma al componente, no se serializa y no sale la fila (la fila completa la sigue mostrando en gris)", () => {
+      const d = detalle(false);
+      const jh = d.subflujos[0];
+      expect(jh.meses.every((m) => m.posibles === undefined)).toBe(true);
+      expect(filasMatrizSubflujo(jh, columnasDesdeK(jh.meses)).map((f) => f.clave)).not.toContain("posibles");
+      expect(d.posibles_por_mes.find((p) => p.periodo === "2026-11")?.unidades).toBe(300);
+    });
+
+    it("el resto también muestra los suyos cuando los tiene", () => {
+      const meses = [
+        { periodo: "2026-09", real: true, demanda: 10, ingresos: 0, ingreso_inferido: null, salida_inferida: null, recepciones_registradas: 0, stock_fin: 100, vpm: 10, imi: 10, objetivo_min: 40, tope: 80, saldo: 0, exceso: 0, senal: "al_dia" as const, fuera_de_rango: false, extendido: false },
+        { periodo: "2026-10", real: false, demanda: 10, ingresos: 0, ingreso_inferido: null, salida_inferida: null, recepciones_registradas: null, stock_fin: 140, vpm: 10, imi: 14, objetivo_min: 40, tope: 80, saldo: 0, exceso: 60, senal: "exceso" as const, fuera_de_rango: true, extendido: false, posibles: 50 },
+      ];
+      const filas = filasMatrizResto(meses, columnasDesdeK(meses), { imiMin: 4, imiMax: 8 });
+      expect(filas.map((f) => f.clave)).toEqual(["demanda", "posibles", "stock", "imi", "saldo"]);
+      const p = filas[1];
+      expect(p.etiqueta).toBe("posibles del resto (sin OC)");
+      expect(p.celdas.map((c) => c.texto)).toEqual(["", "50"]);
+    });
   });
 });
 

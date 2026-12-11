@@ -284,10 +284,43 @@ function pantallaDeRuta(pathname: string): PantallaCompras | null {
   return null;
 }
 
+const SENALES_COMPARTIDAS: readonly string[] = ["falta", "exceso", "por_confirmar"];
+
+/** ¿La URL de Huecos trae unos `meses` propios válidos (1 a 24)? Sin ellos, Huecos mide con los de Parámetros, como el Flujo. */
+function huecosConMesesPropios(get: (clave: string) => string | null): boolean {
+  const crudo = get("meses");
+  if (crudo === null) return false;
+  const n = Number(crudo);
+  return Number.isInteger(n) && n >= 1 && n <= 24;
+}
+
+/**
+ * La señal que el menú lleva entre Huecos y Flujo (recorrido de Cowork, paso 4: «Falta» se perdía al ir y volver por el menú), leída y
+ * validada de la URL (M-12) con la misma regla que los botones de cabecera (§3.2.1):
+ * - Huecos → Flujo: `estado`; «Falta» y «Exceso» solo si Huecos mide con los meses de Parámetros (sin `meses` propios en la URL, porque el
+ *   menú no conoce `meses_tarjeta`); «Por confirmar» siempre.
+ * - Flujo → Huecos: `solo` de la pestaña Flujo (`quiebre` → `falta`, como `deFlujo`); el `solo` de Conciliación es de otro catálogo y no pasa.
+ * - Con el Registro, nunca (no tiene señal).
+ */
+function senalDelMenu(origen: PantallaCompras, destino: PantallaCompras, get: (clave: string) => string | null): SenalCompartida | null {
+  if (origen === "huecos" && destino === "flujo") {
+    const estado = get("estado");
+    if (estado === null || !SENALES_COMPARTIDAS.includes(estado)) return null;
+    return estado === "por_confirmar" || !huecosConMesesPropios(get) ? (estado as SenalCompartida) : null;
+  }
+  if (origen === "flujo" && destino === "huecos") {
+    if (get("pestana") === "conciliacion") return null;
+    const solo = get("solo");
+    if (solo === "quiebre") return "falta";
+    return solo !== null && SENALES_COMPARTIDAS.includes(solo) ? (solo as SenalCompartida) : null;
+  }
+  return null;
+}
+
 /**
  * `href` de una entrada del menú (§3.2.2 punto 4). Estando en una de las tres pantallas, las entradas de las OTRAS dos llevan los compartidos
- * leídos con `leerFiltrosCompartidos` (nunca el texto crudo, M-12), sin la señal (depende de los meses) ni nada propio. La entrada de la
- * pantalla actual, cualquier otra entrada o cualquier otra ruta: `hrefDe(link)` tal cual.
+ * leídos con `leerFiltrosCompartidos` (nunca el texto crudo, M-12) y nada propio. Entre Huecos y Flujo viaja además la señal (`senalDelMenu`)
+ * y el interruptor de las compras sin OC. La entrada de la pantalla actual, cualquier otra entrada o cualquier otra ruta: `hrefDe(link)` tal cual.
  */
 export function hrefConFiltros(link: NavLink, pathname: string, get: (clave: string) => string | null): string {
   const base = hrefDe(link);
@@ -301,7 +334,7 @@ export function hrefConFiltros(link: NavLink, pathname: string, get: (clave: str
     mundo: leidos.mundo,
     linea: leidos.linea,
     agrupacion: leidos.agrupacion,
-    senal: null,
+    senal: senalDelMenu(origen, destino, get),
     // 08j: el interruptor viaja solo entre Huecos y Flujo (el Registro no lo tiene).
     incluyeSinOc: origen === "registro" ? true : leerIncluyeSinOc(get),
   };

@@ -552,6 +552,50 @@ describe("GET /api/flujo/llegadas (T3b de 08h)", () => {
     }
   });
 
+  it("hallazgo Cowork 0.33 (R-25): comprador SIN GM no ve llegadas de ninguna fila, ni con la URL de Inicio ni en el detalle; comprador CON GM ve las suyas", async () => {
+    // La URL con la que Inicio abre el Flujo de una línea de un solo GML (HOMBRE · URBANO · DENIM) y la sección que el Flujo abre solo.
+    const grupo = encodeURIComponent(`linea:${GEN.hombre}|${MUN.urbano}|${LIN.denim}`);
+    const deInicio = `?genero_id=${GEN.hombre}&mundo_id=${MUN.urbano}&linea_id=${LIN.denim}&grupo=${grupo}`;
+    const fila = `?gml_id=${NODO_M8.urbano}&agrupacion_marca_id=${AGR_M8.reconocido}`;
+    const planner = (await leerLlegadasHttp(deInicio)).cuerpo.data;
+    const plannerFila = (await leer<FilaFlujoDetalleApi>(await filaDetalle(get("/flujo/fila", fila)))).data;
+    expect(planner.llegadas.length).toBeGreaterThan(0);
+    expect(planner.filas_incluidas).toBeGreaterThan(0);
+    expect(plannerFila.llegadas.length).toBeGreaterThan(0);
+    expect(plannerFila.entregas.length).toBeGreaterThan(0);
+
+    // comprador2 no tiene ninguna combinación género × mundo: la lista vacía NO es «sin filtro».
+    comoComprador("comprador2");
+    expect(escenario.asignaciones.some((a) => a.perfil_id === PERFILES.comprador2.id)).toBe(false);
+    for (const q of [deInicio, `${deInicio}&incluir=recibidas,canceladas`, "", fila]) {
+      const { r, cuerpo } = await leerLlegadasHttp(q);
+      expect(r.status, q).toBe(200);
+      expect(cuerpo.data.sin_gm, q).toBe(true);
+      expect(cuerpo.data.llegadas, q).toEqual([]);
+      expect(cuerpo.data.filas_incluidas, q).toBe(0);
+      cero(cuerpo.data.totales);
+    }
+    expect((await leerLlegadasHttp(deInicio)).cuerpo.data.filas_ocultas).toBe(planner.filas_incluidas);
+    const sinGmFila = (await leer<FilaFlujoDetalleApi>(await filaDetalle(get("/flujo/fila", fila)))).data;
+    expect(sinGmFila.llegadas_ocultas).toBe(true);
+    expect(sinGmFila.llegadas).toEqual([]);
+    expect(sinGmFila.entregas).toEqual([]);
+    // La matriz de la fila no cambia: la regla es de presentación de las llegadas.
+    expect(sinGmFila.historia).toEqual(plannerFila.historia);
+
+    // comprador1 es responsable de HOMBRE × URBANO: ve las mismas llegadas que el planner en esa línea y en su fila.
+    comoComprador("comprador1");
+    const conGm = (await leerLlegadasHttp(deInicio)).cuerpo.data;
+    expect(conGm.sin_gm).toBe(false);
+    expect(conGm.filas_ocultas).toBe(0);
+    expect(conGm.llegadas).toEqual(planner.llegadas);
+    expect(conGm.cuadre.cuadra).toBe(true);
+    const conGmFila = (await leer<FilaFlujoDetalleApi>(await filaDetalle(get("/flujo/fila", fila)))).data;
+    expect(conGmFila.llegadas_ocultas).toBe(false);
+    expect(conGmFila.llegadas).toEqual(plannerFila.llegadas);
+    expect(conGmFila.entregas).toEqual(plannerFila.entregas);
+  });
+
   it("un lote sin GML: el comprador nunca lo ve; el planner sí, y con un grupo filtrado va rotulado «de toda la red»", async () => {
     comoComprador("comprador1");
     const antes = (await leerLlegadasHttp()).cuerpo.data.totales.sin_fila;

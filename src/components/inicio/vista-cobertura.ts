@@ -1,6 +1,6 @@
 import { puedeSerResponsableGm, veSoloSusGmEnLlegadas, type Rol } from "@/lib/auth/roles";
 import { puedeVerRuta } from "@/lib/nav";
-import { agregar, calcularLinea, claseSemaforo, etiquetaImi, redondearImi, type LineaCalculada } from "@/lib/cobertura/calculo";
+import { agregar, calcularLinea, claseSemaforo, etiquetaImi, redondearImi, type FilaIndicador, type LineaCalculada } from "@/lib/cobertura/calculo";
 import type { ClaseSemaforo, CodigoAvisoLinea, CoberturaApi, GrupoCobertura, Imi, LineaCoberturaApi, ParametrosCoberturaApi } from "@/lib/cobertura/tipos-api";
 import { formatearDecimal, formatearNumero, MESES_CORTOS } from "@/lib/formato";
 import { coincideBusqueda } from "@/lib/mesa/laminas";
@@ -44,6 +44,19 @@ export const unidadesU = (n: number): string => `${unidades(n)} u`;
 
 /** Porcentaje con un decimal (sin el signo: la unidad va en el encabezado); «—» si no hay divisor. */
 export const porcentaje = (x: number | null): string => (x === null ? "—" : formatearDecimal(x, 1));
+
+/**
+ * Recorrido de Cowork (Inicio): el indicador cuenta solo las líneas con IMI en el mes elegido; la grilla, todas («Total (212)»). Las que no
+ * tienen IMI («—»: sin stock al cierre ni venta en los meses siguientes) se dicen aparte para que «210» frente a «212» no parezca un descuadre.
+ * Sin ninguna así, el texto de siempre («210 líneas»).
+ */
+export function textoLineasIndicador(f: Pick<FilaIndicador, "lineas" | "sin_imi">): string {
+  const base = `${f.lineas} ${f.lineas === 1 ? "línea" : "líneas"}`;
+  return f.sin_imi > 0 ? `${base} con IMI · ${f.sin_imi} sin stock ni venta` : base;
+}
+
+/** La nota bajo la cifra de la columna «Líneas» del indicador (escritorio): «+2 sin stock ni venta», o `null` si no hay. */
+export const notaSinImi = (f: Pick<FilaIndicador, "sin_imi">): string | null => (f.sin_imi > 0 ? `+${f.sin_imi} sin stock ni venta` : null);
 
 /**
  * Texto de la celda de IMI: «—» nulo, «sin venta» ∞, «99+» si el redondeado es ≥ 99 (las tres reglas de `etiquetaImi` del cálculo, que decide

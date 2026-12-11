@@ -669,9 +669,28 @@ export function textoDescuentaSaldo(incluyeSinOc: boolean, forma: "recuadro" | "
   return incluyeSinOc ? "ya descuenta lo con OC en camino y las compras sin OC" : "ya descuenta lo firme en camino";
 }
 
+/** Si las compras sin OC ya están restadas del saldo del recuadro (08j §5.2): una sola fuente para el título, el total y las notas. */
+export const notaRestadasSinOc = (incluyeSinOc: boolean): string => (incluyeSinOc ? "ya restadas del saldo" : "no restadas del saldo");
+
 /** El título de la lista de compras sin OC del recuadro (08j §5.2), según si ya están restadas del saldo. */
-export const tituloComprasSinOc = (incluyeSinOc: boolean): string =>
-  incluyeSinOc ? "Compras sin OC para esta fila (ya restadas del saldo):" : "Compras sin OC para esta fila (no restadas del saldo):";
+export const tituloComprasSinOc = (incluyeSinOc: boolean): string => `Compras sin OC para esta fila (${notaRestadasSinOc(incluyeSinOc)}):`;
+
+/**
+ * El total de las compras sin OC del tramo cuando la lista no se muestra (el comprador en una fila que no es de sus GM, decisión 297): «600 u en
+ * compras sin OC (ya restadas del saldo).», con el mismo vocabulario y la misma nota que `tituloComprasSinOc`.
+ */
+export const textoTotalComprasSinOc = (u: number, incluyeSinOc: boolean): string => `${unidades(u)} u en compras sin OC (${notaRestadasSinOc(incluyeSinOc)}).`;
+
+/** Con el interruptor apagado (`aporteConPosibles` solo existe así): qué quedaría si también se confirmaran las compras sin OC del tramo. */
+export function textoSiSeConfirmaran(c: Pick<AporteConPosibles, "posibles" | "quedaTramo" | "cubreTramo">, n: number): string {
+  return `Si también se confirmaran las compras sin OC (${unidades(c.posibles)} u), quedaría ${unidades(c.quedaTramo)} u en los próximos ${n} meses${c.cubreTramo ? ": revisa que no estés duplicando." : "."}`;
+}
+
+/** El aviso de cuando las compras sin OC del tramo cubren el saldo por sí solas (interruptor apagado). */
+export const textoSinOcCubrenSolas = (n: number): string => `Las compras sin OC de esta fila ya cubren el saldo de los próximos ${n} meses: revisa que no estés duplicando.`;
+
+/** Fila con subflujo e interruptor apagado: las compras sin OC no se reparten por marca, solo se dice su total. */
+export const textoSinOcSubflujo = (u: number): string => `En una fila con subflujo las compras sin OC no se estiman por marca: se muestra solo su total (${unidades(u)} u).`;
 
 // ─── Estado de la referencia (§4.4, casos B) ───
 
@@ -699,7 +718,7 @@ export const TEXTO_SIN_AGRUPACION = "El saldo se mide por agrupación de marca: 
 export const TEXTO_FILA_NO_EXISTE = "Este hueco ya no está en el flujo de hoy: la compra sigue, sin referencia.";
 export const TEXTO_CALCULANDO = "Calculando la referencia del hueco…";
 export const TEXTO_ENLACE_INVALIDO = "El enlace del hueco no es válido: completa la compra a mano.";
-export const TEXTO_HUECO_NO_CAMBIA = "Mientras tanto el hueco no cambia: la verás entre las compras sin confirmar de su fila.";
+export const TEXTO_HUECO_NO_CAMBIA = "Desde ya suma en el flujo como compra sin OC y el hueco baja; con «Incluir compras sin OC» apagado, el hueco solo cambia cuando tenga OC.";
 
 /** El último mes del tramo (para «Después de jun»). */
 export const ultimoMesDelTramo = (r: Pick<ReferenciaHueco, "periodos" | "n">): string | null => (r.n > 0 ? r.periodos[r.n - 1] : null);

@@ -143,6 +143,12 @@ export type MesFlujoApi = {
   fuera_de_rango: boolean;
   /** `true` si el VPM de este mes usó demanda repetida más allá del horizonte. */
   extendido: boolean;
+  /**
+   * 08j · Las compras sin OC que entraron en el stock de este mes (solo con `incluye_sin_oc`). Va solo en los meses proyectados y solo si es
+   * mayor que 0: en los subflujos y el resto es lo que hace cuadrar el stock de cada componente (stock anterior + entregas + posibles +
+   * reposición − demanda). En la fila completa la pantalla usa `posibles_por_mes`, que llega en los dos modos.
+   */
+  posibles?: number;
 };
 
 /** El ingreso `[desde, hasta]` y el % directo observado agregado de doce meses (§0.14, supuesto 6). */

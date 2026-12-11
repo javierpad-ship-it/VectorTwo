@@ -515,10 +515,14 @@ export type GrupoLlegadasAbierto = { grupo: string; nombre: string };
 /**
  * La sección «Llegadas de …» se abre sola cuando los filtros de árbol (género, mundo o línea) dejan un único género, un único género · mundo o
  * un único GML: el nivel más fino en el que todas las filas de la lista coinciden. Sin filtro de árbol, sin filas o sin ids, no se abre sola.
+ * Con `soloSusGm` (quien ve solo las llegadas de sus GM, `veSoloSusGmEnLlegadas`; decisión 297) tampoco se abre sola si ninguna fila de la lista
+ * es suya (`mia`): el comprador que llega desde Inicio a una línea de otro responsable (o sin GM asignados) ve el Flujo sin la sección (ficha 16,
+ * §4.4); puede abrirla a mano desde los totales, y entonces el servidor le dice por qué no ve llegadas.
  */
-export function grupoAutomatico(p: Pick<ParametrosFlujo, "genero" | "mundo" | "linea">, filas: readonly FilaDeLista[]): GrupoLlegadasAbierto | null {
+export function grupoAutomatico(p: Pick<ParametrosFlujo, "genero" | "mundo" | "linea">, filas: readonly FilaDeLista[], soloSusGm = false): GrupoLlegadasAbierto | null {
   if (p.genero === null && p.mundo === null && p.linea === null) return null;
   if (filas.length === 0) return null;
+  if (soloSusGm && !filas.some((f) => f.fila.mia === true)) return null;
   const unico = (v: (f: FilaDeLista) => string | null): string | null => {
     const s = new Set(filas.map(v));
     return s.size === 1 ? ([...s][0] ?? null) : null;
@@ -548,16 +552,20 @@ export function nombreGrupoLlegadas(grupo: string, filas: readonly FilaDeLista[]
   return "el grupo elegido";
 }
 
-/** El grupo cuyas llegadas se ven: el elegido en la URL, si no el que se abre solo; `null` si está cerrada. */
-export function grupoLlegadasAbierto(p: Pick<ParametrosFlujo, "genero" | "mundo" | "linea" | "llegadas">, filas: readonly FilaDeLista[]): GrupoLlegadasAbierto | null {
+/** El grupo cuyas llegadas se ven: el elegido en la URL, si no el que se abre solo (`soloSusGm`: ver `grupoAutomatico`); `null` si está cerrada. */
+export function grupoLlegadasAbierto(
+  p: Pick<ParametrosFlujo, "genero" | "mundo" | "linea" | "llegadas">,
+  filas: readonly FilaDeLista[],
+  soloSusGm = false
+): GrupoLlegadasAbierto | null {
   if (p.llegadas === LLEGADAS_CERRADAS) return null;
   if (p.llegadas !== null) return { grupo: p.llegadas, nombre: nombreGrupoLlegadas(p.llegadas, filas) };
-  return grupoAutomatico(p, filas);
+  return grupoAutomatico(p, filas, soloSusGm);
 }
 
 /** «Cerrar» quita el grupo de la URL; si la sección se abriría sola por los filtros, la deja cerrada a mano. */
-export const llegadasAlCerrar = (p: Pick<ParametrosFlujo, "genero" | "mundo" | "linea">, filas: readonly FilaDeLista[]): string | null =>
-  grupoAutomatico(p, filas) ? LLEGADAS_CERRADAS : null;
+export const llegadasAlCerrar = (p: Pick<ParametrosFlujo, "genero" | "mundo" | "linea">, filas: readonly FilaDeLista[], soloSusGm = false): string | null =>
+  grupoAutomatico(p, filas, soloSusGm) ? LLEGADAS_CERRADAS : null;
 
 /**
  * «Ver las llegadas del GML» desde el detalle de una fila: la lista filtrada a su GML (todas sus agrupaciones), donde la sección se abre sola.

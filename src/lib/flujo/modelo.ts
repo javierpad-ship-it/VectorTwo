@@ -666,6 +666,8 @@ function aMesProyectadoApi(m: MesProyectado): MesFlujoApi {
     senal: m.senal,
     fuera_de_rango: m.fuera_de_rango,
     extendido: m.extendido,
+    // 08j: solo si suma (con el interruptor encendido y una compra sin OC en el mes), para que la matriz de cada componente cuadre su stock.
+    ...(u(m.posibles) > 0 ? { posibles: u(m.posibles) } : {}),
   };
 }
 

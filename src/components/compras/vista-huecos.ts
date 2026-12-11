@@ -125,6 +125,14 @@ export function resolverUrlHuecos(
 }
 
 /**
+ * El `meses` que se escribe al elegir en «Próximos meses»: `null` si coincide con `meses_tarjeta` de Parámetros (la URL queda sin `meses` y
+ * Huecos mide como el Flujo, así el menú puede llevar «Falta» y «Exceso», `hrefConFiltros`); si no, el elegido. Sin Parámetros todavía, el elegido.
+ */
+export function mesesDeSelector(elegido: number, mesesTarjeta: number | null): number | null {
+  return mesesTarjeta !== null && elegido === mesesTarjeta ? null : elegido;
+}
+
+/**
  * «Flujo mensual» de la cabecera (§3.2.2 punto 1): el Flujo con los compartidos y la señal (`estado` → `solo`) solo si Huecos mide con los
  * meses de Parámetros (§3.2.1); si no, `aviso` explica por qué no pasa. Sin `mesesTarjeta` todavía (cargando), «Falta» y «Exceso» no viajan
  * y no se avisa. `consulta` sirve también para «Ver flujo» de cada tarjeta (`enlaceFila`).

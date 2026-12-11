@@ -4,6 +4,7 @@ import { armarCobertura } from "@/lib/cobertura/insumos";
 import { COBERTURA_POR_DEFECTO } from "@/lib/cobertura/parametros";
 import type { LineaCoberturaApi } from "@/lib/cobertura/tipos-api";
 import { entrada, MESES, Y } from "./cobertura.fixture";
+import { notaSinImi, textoLineasIndicador } from "@/components/inicio/vista-cobertura";
 
 /** M16 · ficha 16 §6.1, C-1 a C-5: el cálculo puro (`calculo.ts`) sobre los insumos que arma `insumos.ts` con las láminas A a E. */
 
@@ -119,6 +120,22 @@ describe("C-4 · indicador de dic-26 con A a E", () => {
     expect(ind.infantil.lineas).toBe(0);
     expect(ind.infantil.pct.corto).toBeNull();
     expect(ind.infantil.pct_venta.sano).toBeNull();
+  });
+
+  it("Cowork (Inicio): las líneas sin IMI en el mes se cuentan aparte; con ellas, el indicador cuadra con «Total (N)» de la grilla", () => {
+    const ind = indicador(["a", "b", "c", "d", "e"].map(calc), 0, P);
+    // 5 líneas en la grilla; 4 con IMI en el indicador y 1 sin stock ni venta.
+    expect(ind.total.lineas).toBe(4);
+    expect(ind.total.sin_imi).toBe(1);
+    expect(ind.total.lineas + ind.total.sin_imi).toBe(5);
+    expect(ind.hombre.sin_imi + ind.mujer.sin_imi + ind.infantil.sin_imi).toBe(ind.total.sin_imi);
+    expect(textoLineasIndicador(ind.total)).toBe("4 líneas con IMI · 1 sin stock ni venta");
+    expect(notaSinImi(ind.total)).toBe("+1 sin stock ni venta");
+    // Sin ninguna sin IMI, el texto de siempre.
+    expect(textoLineasIndicador({ lineas: 210, sin_imi: 0 })).toBe("210 líneas");
+    expect(textoLineasIndicador({ lineas: 1, sin_imi: 0 })).toBe("1 línea");
+    expect(textoLineasIndicador({ lineas: 210, sin_imi: 2 })).toBe("210 líneas con IMI · 2 sin stock ni venta");
+    expect(notaSinImi({ sin_imi: 0 })).toBeNull();
   });
 
   it("el interruptor «Incluir compras sin OC» apagado deja solo las firmes", () => {

@@ -18,6 +18,10 @@ import {
   textoNecesidad,
   textoPlegado,
   textosAporte,
+  textoSiSeConfirmaran,
+  textoSinOcCubrenSolas,
+  textoSinOcSubflujo,
+  textoTotalComprasSinOc,
   tituloComprasSinOc,
   ultimoMesDelTramo,
   type AporteConPosibles,
@@ -29,7 +33,7 @@ import {
 
 /**
  * Recuadro de referencia del hueco en «Nueva compra» (ficha 08i §4.3): cuánto falta comprar y desde qué mes (con lo firme en camino ya
- * descontado), lo de después del tramo, lo que ya viene, las compras sin confirmar de la fila (cada una enlazada a su detalle; al comprador en
+ * descontado), lo de después del tramo, lo que ya viene, las compras sin OC de la fila (cada una enlazada a su detalle; al comprador en
  * una fila que no es de sus GM, solo el total, decisión 297) y lo que dejaría la compra que se está armando. Todo sale de `GET /api/flujo/fila`
  * (nunca de la URL) y NADA bloquea la captura: es información. En el celular se pliega a una línea («Hueco: 1 200 u desde ene-27 ▾»; «… · cambió ▾» con el aviso del saldo cambiado a la vista).
  */
@@ -158,7 +162,7 @@ function ContenidoReferencia({
       <div className="space-y-1 text-sm">
         {r.enCaminoFirme > 0 && <p className="text-tinta">En camino (firme): {unidades(r.enCaminoFirme)} u, ya restado del saldo.</p>}
         {r.posiblesOcultos ? (
-          r.posiblesTotalTramo > 0 && <p className="text-tinta">{unidades(r.posiblesTotalTramo)} u en compras sin confirmar.</p>
+          r.posiblesTotalTramo > 0 && <p className="text-tinta">{textoTotalComprasSinOc(r.posiblesTotalTramo, r.incluyeSinOc)}</p>
         ) : compras.length > 0 ? (
           <div>
             <p className="font-medium text-tinta">{tituloComprasSinOc(r.incluyeSinOc)}</p>
@@ -203,15 +207,12 @@ function ContenidoReferencia({
 
       {!r.sinEstimacion && conPosibles && (
         <>
-          <p className="text-sm text-tinta">
-            Si también se confirmaran las compras sin confirmar ({unidades(conPosibles.posibles)} u), quedaría {unidades(conPosibles.quedaTramo)} u en los próximos {r.n} meses
-            {conPosibles.cubreTramo ? ": revisa que no estés duplicando." : "."}
-          </p>
-          {conPosibles.posiblesCubrenSolos && <Alert tono="aviso">Las compras sin confirmar de esta fila ya cubren el saldo de los próximos {r.n} meses: revisa que no estés duplicando.</Alert>}
+          <p className="text-sm text-tinta">{textoSiSeConfirmaran(conPosibles, r.n)}</p>
+          {conPosibles.posiblesCubrenSolos && <Alert tono="aviso">{textoSinOcCubrenSolas(r.n)}</Alert>}
         </>
       )}
       {!r.sinEstimacion && !conPosibles && !r.incluyeSinOc && r.conSubflujo && r.posiblesTotalTramo > 0 && (
-        <p className="text-xs text-tinta-suave">En una fila con subflujo las compras sin confirmar no se estiman por marca: se muestra solo su total ({unidades(r.posiblesTotalTramo)} u).</p>
+        <p className="text-xs text-tinta-suave">{textoSinOcSubflujo(r.posiblesTotalTramo)}</p>
       )}
 
       <p className="text-xs text-tinta-suave">{TEXTO_CUANDO_CUENTA}.</p>

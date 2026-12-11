@@ -9,6 +9,7 @@ import {
   MARGEN_FOCO_PX,
   MEDIA_ENCABEZADO_FIJO,
   OPCIONES_DESPLAZAMIENTO_FOCO,
+  ajusteVentanaParaEncabezado,
   desplazamientoEje,
   modoDesplazamientoFoco,
   paddingContenedorFijo,
@@ -115,6 +116,45 @@ describe("desplazamientoEje", () => {
 
   it("en horizontal, con la columna fija de 288 px (Por línea, QA: 17-18 px bajo «Agrup. marca»): corre lo justo a la izquierda", () => {
     expect(desplazamientoEje(el(275, 300), { inicio: 0, fin: 1000 }, { inicio: 292, fin: 0 })).toBe(-17);
+  });
+});
+
+describe("ajusteVentanaParaEncabezado (Cowork, planner paso 6: encabezado de la Matriz cortado arriba)", () => {
+  const caso = (o: Partial<Parameters<typeof ajusteVentanaParaEncabezado>[0]>) =>
+    ajusteVentanaParaEncabezado({ encabezadoFijo: true, cambioVertical: true, bordeSuperior: 0, altoEncabezado: 80, ...o });
+
+  it("con el contenedor 64 px por encima de la ventana, al desplazar la tabla por dentro sube la página 64 px: títulos y Compañía enteros", () => {
+    expect(caso({ bordeSuperior: -64 })).toBe(-64);
+    expect(caso({ bordeSuperior: -63.4 })).toBe(-64);
+  });
+
+  it("con el contenedor ya entero (borde en 0 o más abajo) no mueve nada: nunca baja la página", () => {
+    expect(caso({ bordeSuperior: 0 })).toBe(0);
+    expect(caso({ bordeSuperior: 120 })).toBe(0);
+  });
+
+  it("sin cambio vertical dentro de la tabla (solo horizontal), por debajo de 768 px o con medidas raras, nada", () => {
+    expect(caso({ bordeSuperior: -64, cambioVertical: false })).toBe(0);
+    expect(caso({ bordeSuperior: -64, encabezadoFijo: false })).toBe(0);
+    expect(caso({ bordeSuperior: Number.NaN })).toBe(0);
+    expect(caso({ bordeSuperior: Number.NEGATIVE_INFINITY })).toBe(0);
+  });
+
+  it("QA 0.33.3: solo corrige un desfase de a lo más el alto del encabezado; más arriba (leyendo lo de abajo) no salta", () => {
+    expect(caso({ bordeSuperior: -80 })).toBe(-80);
+    expect(caso({ bordeSuperior: -81 })).toBe(0);
+    expect(caso({ bordeSuperior: -400 })).toBe(0);
+    expect(caso({ bordeSuperior: -10, altoEncabezado: 0 })).toBe(0);
+    expect(caso({ bordeSuperior: -10, altoEncabezado: Number.NaN })).toBe(0);
+  });
+
+  it("el hook lo aplica en el evento scroll del contenedor, con la ventana y sin animación", () => {
+    const src = fuente("src/components/ui/use-contenedor-fijo.ts");
+    expect(src).toContain("const cambioVertical = contenedor.scrollTop !== posicion.current.y;");
+    expect(src).toContain("ajusteVentanaParaEncabezado({ encabezadoFijo: media?.matches ?? true, cambioVertical, bordeSuperior: contenedor.getBoundingClientRect().top, altoEncabezado })");
+    expect(src).toContain('contenedor.querySelector("thead")?.getBoundingClientRect().height ?? 0');
+    expect(src).toContain('window.scrollBy({ top: dy, behavior: "instant" })');
+    expect(src).toContain('contenedor.addEventListener("scroll", alDesplazar, { passive: true });');
   });
 });
 

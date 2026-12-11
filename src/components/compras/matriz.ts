@@ -310,6 +310,22 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
   return filas;
 }
 
+/**
+ * 08j · La fila «posibles (sin OC)» de un componente (subflujo o resto): solo si alguna columna del horizonte trae `posibles` (con «Incluir
+ * compras sin OC» encendido y una compra sin OC de esa parte). Sin ella, el stock del componente no cuadraba con lo que la tabla mostraba.
+ * Con el interruptor apagado no sale: esas compras no suman al stock del componente (en la fila completa siguen en gris).
+ */
+function filaPosiblesComponente(
+  meses: ReadonlyMap<string, Pick<MesFlujoApi, "posibles">>,
+  columnas: readonly ColumnaMatriz[],
+  rotulo: { etiqueta: string; etiquetaCorta: string },
+): FilaMatriz[] {
+  const de = (c: ColumnaMatriz) => (c.fase === "horizonte" ? (meses.get(c.periodo)?.posibles ?? 0) : 0);
+  if (!columnas.some((c) => de(c) > 0)) return [];
+  const { ayuda } = filaPosibles(true);
+  return [{ clave: "posibles", ...rotulo, ayuda, celdas: columnas.map((c) => (c.fase === "horizonte" ? num(de(c)) : VACIA)) }];
+}
+
 /** Filas de un subflujo intercompany (o del resto de la fila): mismas magnitudes, con la reposición directa propia. */
 export function filasMatrizSubflujo(s: SubflujoApi, columnas: readonly ColumnaMatriz[]): FilaMatriz[] {
   const meses = new Map(s.meses.map((m) => [m.periodo, m]));
@@ -320,6 +336,7 @@ export function filasMatrizSubflujo(s: SubflujoApi, columnas: readonly ColumnaMa
     { clave: "demanda", etiqueta: `demanda ${s.marca} (${porcentaje(Math.round(s.part * 1000) / 10)})`, etiquetaCorta: `demanda ${s.marca}`, celdas: columnas.map((c) => (f(c) ? num(f(c)!.demanda) : VACIA)) },
     { clave: "reposicion", etiqueta: `reposición directa esperada (${porcentaje(s.pct_directo)})`, etiquetaCorta: "reposición directa", celdas: hor((m) => num(m.reposicion_esperada)) },
     { clave: "entregas", etiqueta: `entregas de ${s.marca} (compras)`, etiquetaCorta: `entregas ${s.marca}`, celdas: hor((m) => num(m.ingresos)) },
+    ...filaPosiblesComponente(meses, columnas, { etiqueta: `posibles de ${s.marca} (sin OC)`, etiquetaCorta: `posibles ${s.marca}` }),
     { clave: "stock", etiqueta: `stock ${s.marca}`, celdas: columnas.map((c) => (f(c) ? num(f(c)!.stock_fin, f(c)!.stock_fin < 0 ? "alerta" : undefined) : VACIA)) },
     {
       clave: "imi",
@@ -344,6 +361,7 @@ export function filasMatrizResto(meses: readonly MesFlujoApi[], columnas: readon
   };
   return [
     { clave: "demanda", etiqueta: "demanda del resto", etiquetaCorta: "demanda resto", celdas: columnas.map((c) => cel(c, (m) => num(m.demanda))) },
+    ...filaPosiblesComponente(idx, columnas, { etiqueta: "posibles del resto (sin OC)", etiquetaCorta: "posibles resto" }),
     { clave: "stock", etiqueta: "stock del resto", etiquetaCorta: "stock resto", celdas: columnas.map((c) => cel(c, (m) => num(m.stock_fin, m.stock_fin < 0 ? "alerta" : undefined))) },
     { clave: "imi", etiqueta: `IMI del resto (rango ${ctx.imiMin}–${ctx.imiMax})`, etiquetaCorta: "IMI resto", celdas: columnas.map((c) => cel(c, (m) => (m.imi === null ? { texto: "—", tono: "suave" as const } : celdaImi(m.imi, { min: ctx.imiMin, max: ctx.imiMax }, m.fuera_de_rango)))) },
     { clave: "saldo", etiqueta: "saldo del resto (debe llegar)", etiquetaCorta: "saldo resto", punto: "alerta", celdas: columnas.map((c) => (c.fase === "horizonte" ? cel(c, (m) => num(m.saldo, m.saldo > 0 ? undefined : "suave")) : VACIA)) },

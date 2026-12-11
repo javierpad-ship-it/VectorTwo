@@ -106,7 +106,7 @@ export function HistorialPanel({
       descripcion={
         esFoto
           ? "Lo que pasó en esta proyección hasta la foto, del más nuevo al más viejo. Es de una foto: solo lectura."
-          : "Cada cambio de la proyección, del más nuevo al más viejo: quién, cuándo y qué movió. Los lotes se deshacen desde su historial."
+          : "Cada cambio de la proyección, del más nuevo al más viejo: quién, cuándo y qué movió. «Deshacer» aparece solo en las decisiones de fila, de tienda o de IA; los lotes se deshacen desde su historial, y los cálculos y las fotos no se deshacen (cada uno dice por qué, en gris)."
       }
       ancho="max-w-3xl"
       onCerrar={onCerrar}

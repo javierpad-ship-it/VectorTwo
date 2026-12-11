@@ -40,6 +40,7 @@ import {
   filtrarTarjetas,
   haciaFlujo,
   leerParametrosHuecos,
+  mesesDeSelector,
   OPCIONES_MESES,
   opcionesHuecos,
   ORDEN_ESTADO,
@@ -208,7 +209,7 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
             campos={
               <>
                 <Field label="Próximos meses">
-                  <Select value={meses} onChange={(e) => cambiar({ meses: Number(e.target.value) })} aria-label="Meses del saldo por comprar">
+                  <Select value={meses} onChange={(e) => cambiar({ meses: mesesDeSelector(Number(e.target.value), mesesTarjeta) })} aria-label="Meses del saldo por comprar">
                     {fichasMeses.map((n) => (
                       <option key={n} value={n}>
                         {n} {n === 1 ? "mes" : "meses"}

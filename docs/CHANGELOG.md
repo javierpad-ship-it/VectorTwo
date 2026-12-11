@@ -2,6 +2,18 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.33.3 · M8 j — 2026-12-11
+
+Arreglos de los recorridos de Cowork (comprador y planner) sobre `0.33.1`/`0.33.2`. Parche: sin migración ni rutas nuevas. Decisión 476.
+
+- **«Falta» viaja entre Huecos y Flujo también por el menú** (comprador, paso 4). El menú lleva la señal con la misma regla de los meses que los botones de cabecera: de Huecos al Flujo `estado` («Falta» y «Exceso» solo si Huecos no trae meses propios; «Por confirmar» siempre), del Flujo a Huecos `solo` (`quiebre` → `falta`; nunca desde Conciliación); con el Registro nunca viaja señal. «Próximos meses» de Huecos ya no escribe `meses` cuando coincide con `meses_tarjeta`.
+- **El Flujo no abre sola la sección de llegadas para un comprador sin filas suyas** (comprador, paso 15). El servidor ya no le daba llegadas (comprador de prueba con 0 combinaciones: `sin_gm`), pero la sección se abría sola al dejar los filtros un único grupo. Elegida a mano (`?llegadas=`) se abre igual y dice por qué está vacía.
+- **Encabezado fijo de las tablas entero** (planner, paso 6: Proyección › Matriz). Desde 768 px, al desplazar la tabla por dentro, si el contenedor quedó por encima de la ventana a lo más el alto del encabezado, la página sube lo justo (`ajusteVentanaParaEncabezado`, kit `use-contenedor-fijo.ts`). Nunca baja la página ni salta más que el encabezado (QA). En el celular el encabezado sigue sin fijarse (decisión 440).
+- **Inicio: «210 líneas con IMI · 2 sin stock ni venta»** (comprador, «no cuadra con Total (212)»). El indicador cuenta las líneas con IMI en el mes; las que no tienen dato se dicen aparte (`sin_imi`).
+- **Textos de compras sin OC** en el recuadro del hueco (según el interruptor: «ya / no restadas del saldo») y en el aviso al guardar un borrador desde un hueco; filas «posibles de {marca} (sin OC)» y «posibles del resto (sin OC)» en la matriz del detalle con subflujo, para que el stock de cada componente cuadre (`posibles` opcional en `MesFlujoApi`).
+- **Historial de Proyección:** la cabecera explica que «Deshacer» sale solo en decisiones de fila, de tienda o de IA (planner, paso 5: los tres registros de la viva eran un lote de la Mesa, un avance de corte y el paso a viva; cada uno dice en gris por qué no se deshace).
+- Prueba de `ux7.botones` con plazo propio. 532 archivos, 11 668 pruebas en verde.
+
 ## 0.33.2 · M8 j — 2026-12-11
 
 Dos pedidos de Javier del mismo día. Parche: sin migración ni rutas nuevas (solo el parámetro `sin_oc` en rutas que ya existen). Ficha `docs/modulos/08j-posibles-suman-en-el-flujo.md`, decisiones 468 a 475. Hito: sección AS de `docs/pruebas/cowork-checklist.md`.

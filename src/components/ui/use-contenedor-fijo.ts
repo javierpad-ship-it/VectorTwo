@@ -92,6 +92,21 @@ export function desplazamientoEje(
   return 0;
 }
 
+/**
+ * Recorrido de Cowork (planner, paso 6): el `<thead>` queda fijo arriba **del contenedor**, no de la ventana. Si la página se desplazó de
+ * más (con la rueda fuera de la tabla, o al seguir la rueda con la página al llegar al final de la tabla) y el borde superior del contenedor
+ * quedó por encima de la ventana, el encabezado fijo se ve cortado: la fila Compañía (su último renglón) a la vista y los títulos fuera.
+ * Al desplazar la tabla **en vertical** por dentro, se devuelve la página lo justo para que el contenedor empiece en el borde de la ventana.
+ * Devuelve cuánto desplazar la ventana (px, negativo = hacia arriba) o 0: sin encabezado fijo (por debajo de 768 px), sin cambio vertical
+ * dentro de la tabla, o con el contenedor ya entero arriba. Nunca baja la página. QA de 0.33.3: solo corrige un desfase de a lo más el alto
+ * del encabezado (`altoEncabezado`); si el contenedor quedó más arriba (la persona está leyendo lo de abajo de la tabla), no salta.
+ */
+export function ajusteVentanaParaEncabezado(o: { encabezadoFijo: boolean; cambioVertical: boolean; bordeSuperior: number; altoEncabezado: number }): number {
+  if (!o.encabezadoFijo || !o.cambioVertical || !Number.isFinite(o.bordeSuperior) || o.bordeSuperior >= 0) return 0;
+  if (!Number.isFinite(o.altoEncabezado) || o.altoEncabezado <= 0 || -o.bordeSuperior > o.altoEncabezado) return 0;
+  return Math.floor(o.bordeSuperior);
+}
+
 /** Recorre de `desde` hasta el contenedor (sin incluirlo) buscando antecesores `sticky`: si los hay en vertical y en horizontal. */
 function fijacion(desde: Element, contenedor: Element): { fijoVertical: boolean; fijoHorizontal: boolean } {
   let fijoVertical = false;
@@ -125,6 +140,8 @@ function anchoColumnaFija(tabla: HTMLTableElement | null): number {
  * Para el contenedor fijo (el `div` con `CLASE_CONTENEDOR_FIJO`): devuelve `ref` y `onFocus`, que se ponen en ese `div`.
  * - Mide con `ResizeObserver` el alto del `<thead>` y del `<tfoot>` y el ancho de la columna fija de la primera `<table>` del contenedor, y
  *   los escribe como `scroll-padding` en línea (arriba y abajo solo desde 768 px).
+ * - Al desplazar la tabla en vertical por dentro, si el borde superior del contenedor quedó por encima de la ventana, sube la página lo justo
+ *   para que el encabezado fijo se vea entero (`ajusteVentanaParaEncabezado`).
  * - `onFocus` (en React burbujea, como `focusin`) desplaza lo mínimo para que el elemento enfocado no quede bajo el encabezado, el pie o la
  *   columna fijos, y evita el salto de Chromium al enfocar algo dentro de una celda fija (`modoDesplazamientoFoco`).
  * Sin `window` (SSR) no hace nada; sin `ResizeObserver`, mide al montar y al cambiar el tamaño de la ventana.
@@ -170,10 +187,17 @@ export function useContenedorFijo<E extends HTMLElement = HTMLDivElement>(): { r
       contenedor.style.scrollPaddingLeft = p.scrollPaddingLeft;
     }
 
-    const alDesplazar = () => {
+    const guardarPosicion = () => {
       posicion.current = { x: contenedor.scrollLeft, y: contenedor.scrollTop };
     };
-    alDesplazar();
+    const alDesplazar = () => {
+      const cambioVertical = contenedor.scrollTop !== posicion.current.y;
+      guardarPosicion();
+      const altoEncabezado = contenedor.querySelector("thead")?.getBoundingClientRect().height ?? 0;
+      const dy = ajusteVentanaParaEncabezado({ encabezadoFijo: media?.matches ?? true, cambioVertical, bordeSuperior: contenedor.getBoundingClientRect().top, altoEncabezado });
+      if (dy !== 0) window.scrollBy({ top: dy, behavior: "instant" });
+    };
+    guardarPosicion();
     contenedor.addEventListener("scroll", alDesplazar, { passive: true });
     observar(contenedor);
     medir();

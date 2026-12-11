@@ -522,7 +522,7 @@ describe("08i · «Comprar» desde el hueco", () => {
       for (const e of [{ tipo: "sin_agrupacion" }, { tipo: "cargando" }, { tipo: "no_existe" }] as const) expect(recuadro(e)).toContain(TEXTO_CUANDO_CUENTA);
     });
 
-    it("con la fila (interruptor «Incluir compras sin OC» apagado): título, sello, mes de necesidad, saldo por mes, lo de después, en camino, compras sin confirmar enlazadas, estimación y frescura", () => {
+    it("con la fila (interruptor «Incluir compras sin OC» apagado): título, sello, mes de necesidad, saldo por mes, lo de después, en camino, compras sin OC enlazadas, estimación y frescura", () => {
       const detalle = detalleHueco({ posibles: { "2027-01": 400 }, llegadas: [llegadaPosible(HUECO.compraPosible1, "C-000081", "2027-01", 400)], incluyeSinOc: false });
       const h = recuadro({ tipo: "lista", detalle }, { lineas: [lineaHueco({ unidades: "800", mes: "2027-01" }), lineaHueco({ marca: MARCA_M8.alfa, unidades: "50", mes: "2027-01" })] });
       for (const t of [
@@ -544,7 +544,7 @@ describe("08i · «Comprar» desde el hueco", () => {
         "Esta compra aporta 800 u: en los próximos 6 meses quedaría un saldo de 400 u, desde abr-27.",
         "Después del tramo quedaría 900 u, desde ago-27.",
         "Línea 2 (ALFA · RECONOCIDO): es de otra fila",
-        "Si también se confirmaran las compras sin confirmar (400 u), quedaría 0 u en los próximos 6 meses: revisa que no estés duplicando.",
+        "Si también se confirmaran las compras sin OC (400 u), quedaría 0 u en los próximos 6 meses: revisa que no estés duplicando.",
         TEXTO_CUANDO_CUENTA,
         "Flujo con datos hasta dic-26",
         "Actualizar",
@@ -565,13 +565,19 @@ describe("08i · «Comprar» desde el hueco", () => {
       expect(h).toContain(TEXTO_CUANDO_CUENTA);
     });
 
-    it("el saldo que cambió se avisa; el comprador fuera de sus GM ve el responsable y solo el total de compras sin confirmar", () => {
+    it("el saldo que cambió se avisa; el comprador fuera de sus GM ve el responsable y solo el total de compras sin OC, que dice si ya están restadas", () => {
       const detalle = detalleHueco({ mia: false, ocultas: true, posibles: { "2027-01": 600 } });
       const h = recuadro({ tipo: "lista", detalle }, { contexto: contextoDenim({ saldoVisto: 1500 }), rolLimitado: true }).replace(/<!-- -->/g, "");
       expect(h).toContain(`El saldo cambió desde que lo viste: era ${unidades(1500)} u, ahora ${unidades(1200)} u.`);
       expect(h).toContain("Responsable: C2");
-      expect(h).toContain("600 u en compras sin confirmar.");
+      // Encendido (el defecto): el total ya está restado del saldo y lo dice, con el mismo vocabulario que la lista.
+      expect(h).toContain("600 u en compras sin OC (ya restadas del saldo).");
       expect(h).not.toContain("/compras/registro?compra=");
+      const apagado = recuadro({ tipo: "lista", detalle: detalleHueco({ mia: false, ocultas: true, posibles: { "2027-01": 600 }, incluyeSinOc: false }) }, { rolLimitado: true });
+      expect(apagado.replace(/<!-- -->/g, "")).toContain("600 u en compras sin OC (no restadas del saldo).");
+      // Ningún texto del recuadro dice ya «compras sin confirmar».
+      expect(h).not.toContain("sin confirmar");
+      expect(apagado).not.toContain("sin confirmar");
     });
 
     it("a 390 px el saldo cambiado se ve sin desplegar: la línea plegada dice «· cambió» y el aviso queda fuera del contenido plegable", () => {

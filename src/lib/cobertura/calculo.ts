@@ -125,6 +125,11 @@ export function calcularLinea(
 export type FilaIndicador = {
   /** Líneas con IMI no nulo en el mes. */
   lineas: number;
+  /**
+   * Líneas del grupo SIN IMI en el mes («—»: sin stock al cierre ni venta en los meses siguientes). No cuentan en `lineas` ni en los %, pero la
+   * grilla sí las cuenta en «Total (N)»: `lineas + sin_imi` = las líneas de la grilla (recorrido de Cowork, Inicio: «210 líneas» frente a «212»).
+   */
+  sin_imi: number;
   corto: number;
   sano: number;
   sobrestock: number;
@@ -140,10 +145,11 @@ export type FilaIndicador = {
 
 const pct = (a: number, b: number): number | null => (b > 0 ? (100 * a) / b : null);
 
-function fila(s: FilaIndicador["sumas"], c: Record<BandaImi, number>): FilaIndicador {
+function fila(s: FilaIndicador["sumas"], c: Record<BandaImi, number>, sinImi: number): FilaIndicador {
   const lineas = c.corto + c.sano + c.sobrestock;
   return {
     lineas,
+    sin_imi: sinImi,
     corto: c.corto,
     sano: c.sano,
     sobrestock: c.sobrestock,
@@ -162,9 +168,11 @@ export function indicador(lineas: readonly LineaCalculada[], i: number, p: Banda
   const grupos: GrupoCobertura[] = ["hombre", "mujer", "infantil"];
   const sumas = Object.fromEntries(grupos.map((g) => [g, vacia()])) as Record<GrupoCobertura, FilaIndicador["sumas"]>;
   const conteos = Object.fromEntries(grupos.map((g) => [g, { corto: 0, sano: 0, sobrestock: 0 }])) as Record<GrupoCobertura, Record<BandaImi, number>>;
+  const sinImi: Record<GrupoCobertura, number> = { hombre: 0, mujer: 0, infantil: 0 };
   for (const l of lineas) {
     const s = sumas[l.grupo];
     const b = bandaDe(l.imi[i] ?? null, p);
+    if (b === null) sinImi[l.grupo] += 1;
     if (b !== null) {
       conteos[l.grupo][b] += 1;
       s.venta += l.venta_siguiente;
@@ -193,5 +201,10 @@ export function indicador(lineas: readonly LineaCalculada[], i: number, p: Banda
       cTotal[b] += conteos[g][b];
     }
   }
-  return { total: fila(total, cTotal), hombre: fila(sumas.hombre, conteos.hombre), mujer: fila(sumas.mujer, conteos.mujer), infantil: fila(sumas.infantil, conteos.infantil) };
+  return {
+    total: fila(total, cTotal, sinImi.hombre + sinImi.mujer + sinImi.infantil),
+    hombre: fila(sumas.hombre, conteos.hombre, sinImi.hombre),
+    mujer: fila(sumas.mujer, conteos.mujer, sinImi.mujer),
+    infantil: fila(sumas.infantil, conteos.infantil, sinImi.infantil),
+  };
 }

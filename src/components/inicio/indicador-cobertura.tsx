@@ -1,7 +1,7 @@
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import type { FilaIndicador, Indicador } from "@/lib/cobertura/calculo";
 import type { GrupoCobertura, ParametrosCoberturaApi } from "@/lib/cobertura/tipos-api";
-import { porcentaje } from "./vista-cobertura";
+import { notaSinImi, porcentaje, textoLineasIndicador } from "./vista-cobertura";
 
 /**
  * Vista 1 de Inicio (ficha 16 §4.3; spec §5): el indicador del mes elegido para Total, Hombre, Mujer e Infantil. Respeta «Mis GM» y el interruptor
@@ -35,13 +35,14 @@ export function IndicadorCobertura({ ind, p, hasta }: { ind: Indicador; p: Pick<
   const corto = `< ${p.banda_min}`;
   const sano = `Sano ${p.banda_min}–${p.banda_max}`;
   const sobre = `> ${p.banda_max}`;
-  const ayudaLineas = "Líneas con IMI en el mes. Las que no tienen dato («—»: sin stock ni venta) no cuentan.";
+  const ayudaLineas =
+    "Líneas con IMI en el mes. Las que no tienen dato («—»: sin stock al cierre ni venta en los meses siguientes) no cuentan en los porcentajes; se dicen aparte y sí suman en «Total (N)» de la grilla cuando no tiene filtros.";
   const ayudaVenta = `Parte de la venta de las líneas con IMI que está en cada banda (pesa más una línea que vende más).`;
   const ayudaCompleta = `Líneas con venta en el año siguiente que tienen stock al cierre de todos los meses, hasta ${hasta}.`;
   const celda = (x: number | null, banda?: keyof typeof TEXTO_BANDA) => <span className={`num ${banda && x !== null ? TEXTO_BANDA[banda] : ""}`}>{porcentaje(x)}</span>;
   const columnas: Columna<Fila>[] = [
     { clave: "grupo", titulo: "Grupo", render: (r) => r.nombre },
-    { clave: "lineas", titulo: "Líneas", ayuda: ayudaLineas, className: "text-right", render: (r) => <span className="num">{r.f.lineas}</span> },
+    { clave: "lineas", titulo: "Líneas", ayuda: ayudaLineas, className: "text-right", render: (r) => <CeldaLineas f={r.f} /> },
     { clave: "corto", titulo: `Corto (${corto}), % de líneas`, encabezado: corto, unidad: "% líneas", ayuda: a.corto, className: "text-right", render: (r) => celda(r.f.pct.corto, "corto") },
     { clave: "sano", titulo: `${sano}, % de líneas`, encabezado: sano, unidad: "% líneas", ayuda: a.sano, className: "text-right", render: (r) => celda(r.f.pct.sano, "sano") },
     { clave: "sobre", titulo: `Sobrestock (${sobre}), % de líneas`, encabezado: sobre, unidad: "% líneas", ayuda: a.sobrestock, className: "text-right", render: (r) => celda(r.f.pct.sobrestock, "sobrestock") },
@@ -68,7 +69,7 @@ export function IndicadorCobertura({ ind, p, hasta }: { ind: Indicador; p: Pick<
           <li key={r.id} className="rounded-lg border border-borde bg-superficie p-3">
             <div className="flex items-baseline justify-between gap-2">
               <span className={r.id === "total" ? "font-semibold text-tinta" : "font-medium text-tinta"}>{r.nombre}</span>
-              <span className="num text-xs text-tinta-suave">{r.f.lineas === 1 ? "1 línea" : `${r.f.lineas} líneas`}</span>
+              <span className="num text-right text-xs text-tinta-suave">{textoLineasIndicador(r.f)}</span>
             </div>
             <BarraBandas f={r.f} />
             <dl className="mt-2 grid grid-cols-3 gap-x-2 gap-y-1 text-xs">
@@ -85,6 +86,17 @@ export function IndicadorCobertura({ ind, p, hasta }: { ind: Indicador; p: Pick<
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Cifra de la columna «Líneas»: las líneas con IMI y, debajo, las que no lo tienen en el mes (si hay). */
+function CeldaLineas({ f }: { f: FilaIndicador }) {
+  const nota = notaSinImi(f);
+  return (
+    <>
+      <span className="num">{f.lineas}</span>
+      {nota && <span className="block whitespace-nowrap text-xs font-normal text-tinta-suave">{nota}</span>}
+    </>
   );
 }
 

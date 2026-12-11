@@ -37,6 +37,7 @@ import {
   type LecturaFiltros,
   type PantallaCompras,
 } from "../src/components/compras/filtros-compartidos";
+import { consultaHuecos, mesesDeSelector, PARAMETROS_HUECOS_VACIOS } from "../src/components/compras/vista-huecos";
 import { MAX_VOLVER as MAX_VOLVER_08I, RUTA_VOLVER as RUTA_VOLVER_08I } from "../src/components/compras/vista-hueco-compra";
 import { leerParametrosFlujo } from "../src/components/compras/vista-flujo";
 import { leerParametrosCompras } from "../src/components/compras/vista-compras";
@@ -387,11 +388,49 @@ describe("R-5 · el menú lleva los filtros entre las tres pantallas", () => {
   const REGISTRO_LINK = link("/compras/registro");
   const consultaLlena = `mio=1&genero=${HOMBRE}&mundo=${URBANO}&linea=${DENIM}&agrupacion=${VALOR}&estado=falta&solo=falta&meses=12&q=x&orden=saldo&dir=asc&gml=${DENIM}&agr=${VALOR}&compra=${COMPRA}&viaje=todos&marca=${VALOR}`;
 
-  it("entre Huecos y Flujo: los compartidos con la agrupación; nunca `estado`/`solo` ni nada propio", () => {
+  it("entre Huecos y Flujo: los compartidos con la agrupación y nada propio; la señal, solo con la regla de los meses", () => {
     const get = getDe(consultaLlena);
     const esperado = `mio=1&genero=${HOMBRE}&mundo=${URBANO}&linea=${DENIM}&agrupacion=${VALOR}`;
+    // Huecos con `meses=12` propios: «Falta» se mide a otros meses y no pasa (§3.2.1).
     expect(hrefConFiltros(FLUJO_LINK, "/compras", get)).toBe(`/compras/flujo?${esperado}`);
-    expect(hrefConFiltros(HUECOS_LINK, "/compras/flujo", get)).toBe(`/compras?${esperado}`);
+    // Flujo → Huecos: `solo=falta` pasa como `estado=falta` (Huecos abre con los meses de Parámetros).
+    expect(hrefConFiltros(HUECOS_LINK, "/compras/flujo", get)).toBe(`/compras?${esperado}&estado=falta`);
+  });
+
+  it("Cowork paso 4: HOMBRE · URBANO · «Falta» viaja ida y vuelta por el menú", () => {
+    const huecos = `genero=${HOMBRE}&mundo=${URBANO}&estado=falta`;
+    const alFlujo = hrefConFiltros(FLUJO_LINK, "/compras", getDe(huecos));
+    expect(alFlujo).toBe(`/compras/flujo?genero=${HOMBRE}&mundo=${URBANO}&solo=falta`);
+    const deVuelta = hrefConFiltros(HUECOS_LINK, "/compras/flujo", getDe(alFlujo.split("?")[1]));
+    expect(deVuelta).toBe(`/compras?${huecos}`);
+    // El quiebre del Flujo es «Falta» en Huecos; «Exceso» y «Por confirmar» pasan tal cual.
+    expect(hrefConFiltros(HUECOS_LINK, "/compras/flujo", getDe("solo=quiebre"))).toBe("/compras?estado=falta");
+    expect(hrefConFiltros(FLUJO_LINK, "/compras", getDe("estado=exceso"))).toBe("/compras/flujo?solo=exceso");
+    expect(hrefConFiltros(HUECOS_LINK, "/compras/flujo", getDe("solo=por_confirmar"))).toBe("/compras?estado=por_confirmar");
+    // «Por confirmar» no depende de los meses; un `meses` inválido es el de Parámetros (como `leerParametrosHuecos`).
+    expect(hrefConFiltros(FLUJO_LINK, "/compras", getDe("estado=por_confirmar&meses=12"))).toBe("/compras/flujo?solo=por_confirmar");
+    expect(hrefConFiltros(FLUJO_LINK, "/compras", getDe("estado=falta&meses=99"))).toBe("/compras/flujo?solo=falta");
+    // El interruptor apagado viaja con la señal.
+    expect(hrefConFiltros(FLUJO_LINK, "/compras", getDe("sin_oc=0&estado=falta"))).toBe("/compras/flujo?sin_oc=0&solo=falta");
+  });
+
+  it("«Próximos meses» igual al de Parámetros no se escribe: la señal sigue viajando por el menú", () => {
+    expect(mesesDeSelector(6, 6)).toBeNull();
+    expect(mesesDeSelector(12, 6)).toBe(12);
+    expect(mesesDeSelector(6, null)).toBe(6);
+    const consulta = consultaHuecos({ ...PARAMETROS_HUECOS_VACIOS, genero: HOMBRE, estado: "falta", meses: mesesDeSelector(6, 6) });
+    expect(hrefConFiltros(FLUJO_LINK, "/compras", getDe(consulta))).toBe(`/compras/flujo?genero=${HOMBRE}&solo=falta`);
+  });
+
+  it("la señal del menú: nunca desde Conciliación, nunca con el Registro y nunca un valor fuera del catálogo (M-12)", () => {
+    expect(hrefConFiltros(HUECOS_LINK, "/compras/flujo", getDe("pestana=conciliacion&solo=por_confirmar"))).toBe("/compras");
+    expect(hrefConFiltros(REGISTRO_LINK, "/compras", getDe("estado=falta"))).toBe("/compras/registro");
+    expect(hrefConFiltros(REGISTRO_LINK, "/compras/flujo", getDe("solo=falta"))).toBe("/compras/registro");
+    expect(hrefConFiltros(HUECOS_LINK, "/compras/registro", getDe("estado=falta&solo=falta"))).toBe("/compras");
+    expect(hrefConFiltros(FLUJO_LINK, "/compras", getDe("estado=todos"))).toBe("/compras/flujo");
+    expect(hrefConFiltros(FLUJO_LINK, "/compras", getDe("estado=quiebre"))).toBe("/compras/flujo");
+    expect(hrefConFiltros(HUECOS_LINK, "/compras/flujo", getDe("solo=sin_registrar"))).toBe("/compras");
+    expect(hrefConFiltros(HUECOS_LINK, "/compras/flujo", getDe(new URLSearchParams({ solo: "falta&x=1" }).toString()))).toBe("/compras");
   });
 
   it("hacia y desde el Registro: sin agrupación", () => {
@@ -403,17 +442,18 @@ describe("R-5 · el menú lleva los filtros entre las tres pantallas", () => {
     expect(hrefConFiltros(FLUJO_LINK, "/compras/registro", get)).toBe(`/compras/flujo?${esperado}`);
   });
 
-  it("nunca añade `estado` ni `solo`, ni ningún parámetro fuera de los compartidos", () => {
+  it("no añade ningún parámetro fuera de los compartidos y la señal del destino (`estado` en Huecos, `solo` en Flujo)", () => {
     const get = getDe(consultaLlena);
-    for (const [l, desde] of [
-      [FLUJO_LINK, "/compras"],
-      [HUECOS_LINK, "/compras/flujo"],
-      [REGISTRO_LINK, "/compras"],
-      [HUECOS_LINK, "/compras/registro"],
+    const base = ["mio", "genero", "mundo", "linea", "agrupacion"];
+    for (const [l, desde, extra] of [
+      [FLUJO_LINK, "/compras", ["solo"]],
+      [HUECOS_LINK, "/compras/flujo", ["estado"]],
+      [REGISTRO_LINK, "/compras", []],
+      [HUECOS_LINK, "/compras/registro", []],
     ] as const) {
       const href = hrefConFiltros(l, desde, get);
       const ks = claves(href.split("?")[1] ?? "");
-      for (const k of ks) expect(["mio", "genero", "mundo", "linea", "agrupacion"]).toContain(k);
+      for (const k of ks) expect([...base, ...extra]).toContain(k);
     }
   });
 
