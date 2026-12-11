@@ -34,6 +34,12 @@
   /* M16 (ficha 16 §4.4): quiebre del IMI a 3 meses (< 1 mes de cobertura), más oscuro que `alerta` (naranja). #9b1c12 sobre #fbe3e1: 6,6:1. */
   --quiebre: #9b1c12;
   --quiebre-suave: #fbe3e1;
+  /*
+   * Indicador de cobertura de Inicio (rediseño del 2026-12-11): fondo de la pastilla del exceso, un rosa distinto del de quiebre (tono 327°
+   * frente a 5°). El texto sigue en `quiebre`: #9b1c12 sobre #fce7f3, 6,95:1. El exceso no se distingue solo por el tono: lleva además la
+   * franja roja a la izquierda (como en la grilla) y el rótulo de su columna.
+   */
+  --exceso-suave: #fce7f3;
 }
 
 @theme inline {
@@ -54,6 +60,7 @@
   --color-neutro-suave: var(--neutro-suave);
   --color-quiebre: var(--quiebre);
   --color-quiebre-suave: var(--quiebre-suave);
+  --color-exceso-suave: var(--exceso-suave);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }

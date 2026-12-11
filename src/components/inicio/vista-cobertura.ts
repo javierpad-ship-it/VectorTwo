@@ -1,6 +1,6 @@
 import { puedeSerResponsableGm, veSoloSusGmEnLlegadas, type Rol } from "@/lib/auth/roles";
 import { puedeVerRuta } from "@/lib/nav";
-import { agregar, bandaDe, calcularLinea, etiquetaImi, redondearImi, type Banda, type FilaIndicador, type LineaCalculada } from "@/lib/cobertura/calculo";
+import { agregar, BANDAS_IMI, bandaDe, calcularLinea, etiquetaImi, redondearImi, type Banda, type FilaIndicador, type LineaCalculada } from "@/lib/cobertura/calculo";
 import type { BandaImi, CodigoAvisoLinea, CoberturaApi, GrupoCobertura, Imi, LineaCoberturaApi } from "@/lib/cobertura/tipos-api";
 import { formatearDecimal, formatearNumero, MESES_CORTOS } from "@/lib/formato";
 import { coincideBusqueda } from "@/lib/mesa/laminas";
@@ -38,6 +38,18 @@ export function mesPantalla(periodo: string): string {
   return mes ? `${mes}-${m[1].slice(2)}` : periodo;
 }
 
+const MESES_LARGOS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"] as const;
+
+/** `2026-12` → «Diciembre 2026» (subtítulo del resumen del indicador). Texto tal cual si no es `aaaa-mm`. */
+export function mesLargo(periodo: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(periodo);
+  const mes = m ? MESES_LARGOS[Number(m[2]) - 1] : undefined;
+  return m && mes ? `${mes} ${m[1]}` : periodo;
+}
+
+/** «2 compradores», «1 comprador», «3 géneros»: el chip de conteo de cada tabla del indicador. */
+export const contar = (n: number, singular: string, plural: string): string => `${n} ${n === 1 ? singular : plural}`;
+
 /** Unidades enteras con el separador de miles de la app. */
 export const unidades = (n: number): string => formatearNumero(Math.round(n) || 0);
 export const unidadesU = (n: number): string => `${unidades(n)} u`;
@@ -55,8 +67,14 @@ export function textoLineasIndicador(f: Pick<FilaIndicador, "lineas" | "sin_imi"
   return f.sin_imi > 0 ? `${base} con IMI · ${f.sin_imi} sin stock ni venta` : base;
 }
 
-/** La nota bajo la cifra de la columna «Líneas» del indicador (escritorio): «+2 sin stock ni venta», o `null` si no hay. */
+/** El pie de la barra del resumen del indicador: «+2 sin stock ni venta», o `null` si no hay. */
 export const notaSinImi = (f: Pick<FilaIndicador, "sin_imi">): string | null => (f.sin_imi > 0 ? `+${f.sin_imi} sin stock ni venta` : null);
+
+/**
+ * La misma nota, corta, bajo la cifra de la columna «Líneas» de las tablas por comprador y por género (maqueta de Javier, 2026-12-11):
+ * «+1 s/c ni v.». Se ve corta y se lee entera (la abreviatura va `aria-hidden` y `notaSinImi` en `sr-only`). `null` si no hay.
+ */
+export const notaSinImiCorta = (f: Pick<FilaIndicador, "sin_imi">): string | null => (f.sin_imi > 0 ? `+${f.sin_imi} s/c ni v.` : null);
 
 /**
  * Texto de la celda de IMI: «—» nulo, «sin venta» ∞, «99+» si el redondeado es ≥ 99 (las tres reglas de `etiquetaImi` del cálculo, que decide
@@ -114,10 +132,41 @@ export const CLASE_BANDA: Record<BandaImi, string> = {
 };
 
 /**
- * Cifras del indicador por banda. «Bajo» va en `alerta` (naranja) y no en `aviso`: la fila Total del escritorio tiene fondo `neutro-suave`,
- * sobre el que `aviso` queda en 4,4:1 (no llega a AA) y `alerta` en 4,9:1. Quiebre y exceso, en `quiebre` (7,2:1 sobre `neutro-suave`).
+ * Cifra grande de cada tarjeta del resumen del indicador, sobre `superficie` (blanco): quiebre y exceso en `quiebre` (8,2:1), bajo en `aviso`
+ * (ámbar, 5,0:1), sano en `exito` (5,4:1). Las dos rojas se separan por el rótulo (siempre visible) y por el borde superior (el del exceso, rayado).
  */
-export const TEXTO_BANDA: Record<BandaImi, string> = { quiebre: "text-quiebre", bajo: "text-alerta", sano: "text-exito", exceso: "text-quiebre" };
+export const TEXTO_BANDA: Record<BandaImi, string> = { quiebre: "text-quiebre", bajo: "text-aviso", sano: "text-exito", exceso: "text-quiebre" };
+
+/**
+ * «Pastillas» de las tablas del indicador (semáforo suave de la maqueta de Javier, 2026-12-11): fondo suave de la banda y texto oscuro, AA medido
+ * con la fórmula de luminancia: quiebre `quiebre` sobre `quiebre-suave` 6,7:1; bajo `alerta` sobre `aviso-suave` 5,1:1 (`aviso` daría 4,51:1,
+ * al filo); sano `exito` sobre `exito-suave` 4,8:1; exceso `quiebre` sobre `exceso-suave` (rosa, distinto del quiebre) 6,9:1, con la franja roja
+ * a la izquierda de la grilla para no depender solo del tono.
+ */
+export const PASTILLA_BANDA: Record<BandaImi, string> = {
+  quiebre: "bg-quiebre-suave text-quiebre",
+  bajo: "bg-aviso-suave text-alerta",
+  sano: "bg-exito-suave text-exito",
+  exceso: "bg-exceso-suave shadow-[inset_3px_0_0_var(--color-quiebre)] text-quiebre",
+};
+
+/** Pastilla de un 0,0 (redondeado): neutra, para que el semáforo pinte solo lo que pesa («leer fácil sin saturar»). `tinta-suave` sobre `neutro-suave`, 5,2:1. */
+export const PASTILLA_CERO = "bg-neutro-suave text-tinta-suave";
+
+/** Clase de la pastilla de un porcentaje de la banda (`null` no lleva pastilla: «—»). */
+export function clasePastilla(x: number, b: BandaImi): string {
+  return Math.round(x * 10) === 0 ? PASTILLA_CERO : PASTILLA_BANDA[b];
+}
+
+/**
+ * Texto alternativo de la barra de distribución del resumen: «Distribución de 210 líneas con IMI · 2 sin stock ni venta: Quiebre (< 2) 15.2 %,
+ * Bajo (2–4) 11.4 %, Sano (4–8) 27.1 %, Exceso (> 8) 46.2 %.» Sin líneas con IMI, lo dice.
+ */
+export function textoBarraBandas(f: Pick<FilaIndicador, "lineas" | "sin_imi" | "pct">, p: Banda): string {
+  if (f.lineas === 0) return f.sin_imi > 0 ? `Sin líneas con IMI en el mes (${f.sin_imi} sin stock ni venta).` : "Sin líneas con IMI en el mes.";
+  const partes = BANDAS_IMI.map((b) => `${NOMBRE_BANDA[b]} (${rangoBanda(b, p)}) ${porcentaje(f.pct[b])} %`);
+  return `Distribución de ${textoLineasIndicador(f)}: ${partes.join(", ")}.`;
+}
 
 /** Tramos de la barra apilada y su muestra en la tarjeta: los mismos tonos de la grilla, más intensos; el exceso, rayado. */
 export const FONDO_BANDA: Record<BandaImi, string> = { quiebre: "bg-quiebre", bajo: "bg-aviso", sano: "bg-exito", exceso: RAYADO_EXCESO_BARRA };

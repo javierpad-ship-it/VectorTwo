@@ -913,3 +913,20 @@ Entre Total y el detalle por género, el indicador muestra una fila por comprado
 ### 14.3 Pruebas
 
 `tests/cobertura.compradores.test.ts` (nueva): regla del comprador con una, dos y ninguna combinación; asignación inactiva; nombre sin correo; no muta lo cacheado; «Sin responsable» solo si hace falta; sin bloque si nadie tiene combinaciones; Total sin doble conteo; respeta «Mis GM»; filas del Excel. En `tests/cobertura.calculo.test.ts`, C-6 prueba las cuatro bandas, los bordes 1,99, 3,99 y 8,01 y que los umbrales salen de los parámetros; `cobertura.vista`, `cobertura.render`, `cobertura.excel` y `cobertura.servicio` se actualizaron a las cuatro bandas y al bloque.
+
+### 14.4 Rediseño del indicador (`0.33.6 · M16`, decisión 482)
+
+Se hizo a partir de la maqueta de Javier del 2026-12-11. El cálculo y la API no cambian.
+
+- **Tarjeta «Salud general del inventario».**
+  - Subtítulo: «Compañía · *Mes año*», o «Mis GM · …» si ese filtro está activo.
+  - A la derecha, las líneas activas.
+  - Cuatro tarjetas de banda, cada una con el % de líneas en grande y el % de venta debajo. Su borde superior lleva el color de la banda; el del exceso va rayado.
+  - Debajo, la barra de distribución (`role="img"`) con «+N sin stock ni venta».
+- **Tablas separadas «Desempeño por comprador» y «Desempeño por género».** Las arma `TablaCobertura`, que se reutiliza también para la futura vista por agrupación de marca (ficha 16c).
+  - Encabezados agrupados con `DataTable.grupos`.
+  - Una pastilla por cifra; un 0.0 va en gris.
+  - Al pasar el puntero, la fila toma `bg-marca-suave`.
+  - Chip con el conteo de compradores o de géneros.
+  - «Completa hasta» solo como % de líneas.
+- **Celular:** las cuatro tarjetas en 2×2 y una tarjeta por fila.

@@ -38,7 +38,18 @@ type ColumnaBase<T> = {
    * tabla no suma nada: quien la usa calcula los totales con una función pura y los pasa aquí. En la primera columna, si falta, «Total».
    */
   pie?: ReactNode;
+  /**
+   * Clave del grupo (`grupos` de la tabla) al que pertenece la columna. Las columnas de un mismo grupo van seguidas: llevan encima un
+   * encabezado común (`<th colSpan scope="colgroup">`) y una línea a la izquierda que las separa de lo anterior.
+   */
+  grupo?: string;
 };
+
+/**
+ * Encabezado agrupado (p. ej. «Cobertura · % líneas» sobre cuatro columnas). `titulo` es el texto (y el nombre de la `Ayuda`); `encabezado`, si
+ * llega, lo reemplaza en pantalla; `ayuda` lo vuelve el disparador de una `Ayuda`, como en las columnas.
+ */
+export type GrupoColumnas = { clave: string; titulo: string; encabezado?: ReactNode; ayuda?: string };
 
 /**
  * Una columna. `ordenable` y `ayuda` se excluyen (UX 7 §3.4.2, decisión 466): el botón de ordenar y el de la `Ayuda` no caben uno dentro del
@@ -79,7 +90,36 @@ type PropsComunes<T> = {
   ordenActual?: OrdenTabla;
   /** Se llama con la clave de la columna pulsada; quien usa la tabla decide el sentido. */
   onOrdenar?: (clave: string) => void;
+  /**
+   * Encabezados agrupados (indicador de cobertura de Inicio, 2026-12-11). Con alguno en uso, el `<thead>` tiene dos renglones: arriba, un
+   * `<th colSpan scope="colgroup">` por cada tramo de columnas seguidas con el mismo `grupo` (y un `<colgroup>` por tramo, para que el `scope`
+   * sea exacto); las columnas sin grupo ocupan los dos renglones (`rowSpan={2}`). Cada tramo salvo el primero empieza con una línea a la
+   * izquierda (`border-l`) en el encabezado, el cuerpo y el pie. La línea es un borde: con `encabezadoFijo` no viaja con el encabezado.
+   */
+  grupos?: GrupoColumnas[];
 };
+
+/** Un tramo de columnas seguidas: las de un mismo grupo, o las sin grupo que van juntas. */
+export type TramoColumnas<T> = { grupo: GrupoColumnas | null; columnas: Columna<T>[] };
+
+/** Tramos de las columnas, en orden. Una clave de `grupo` que no está en `grupos` cuenta como sin grupo. */
+export function tramosColumnas<T>(columnas: readonly Columna<T>[], grupos: readonly GrupoColumnas[] = []): TramoColumnas<T>[] {
+  const porClave = new Map(grupos.map((g) => [g.clave, g]));
+  const tramos: TramoColumnas<T>[] = [];
+  for (const c of columnas) {
+    const g = (c.grupo !== undefined ? porClave.get(c.grupo) : undefined) ?? null;
+    const ultimo = tramos.at(-1);
+    if (ultimo && (ultimo.grupo?.clave ?? null) === (g?.clave ?? null)) ultimo.columnas.push(c);
+    else tramos.push({ grupo: g, columnas: [c] });
+  }
+  return tramos;
+}
+
+/** Línea que separa un tramo del anterior. */
+const SEPARADOR_TRAMO = "border-l border-borde";
+
+/** Una celda del encabezado: un grupo (sobre `n` columnas) o una columna (`filas` = 2 si ocupa los dos renglones de una tabla agrupada). */
+type CeldaEncabezado<T> = { tipo: "grupo"; grupo: GrupoColumnas; n: number; primero: boolean; tramo: number } | { tipo: "columna"; c: Columna<T>; filas?: number };
 
 /**
  * Props de `DataTable`. `encabezadoFijo: true` exige `etiqueta`, porque con ella se arma el nombre de la región que desplaza
@@ -116,60 +156,104 @@ export function DataTable<T>({
   onOrdenar,
   etiqueta,
   encabezadoFijo = false,
+  grupos,
 }: PropsDataTable<T>) {
   const conPie = columnas.some((c) => c.pie !== undefined) && !cargando && filas.length > 0;
   const conFija = columnas.some((c) => c.fija);
+  const tramos = tramosColumnas(columnas, grupos);
+  const agrupada = tramos.some((t) => t.grupo !== null);
+  /** Primera columna de cada tramo salvo el primero: lleva la línea a la izquierda (solo en una tabla agrupada). */
+  const inicios = new Set(agrupada ? tramos.slice(1).map((t) => t.columnas[0].clave) : []);
+  const sep = (c: Columna<T>): string => (inicios.has(c.clave) ? ` ${SEPARADOR_TRAMO}` : "");
   /** Con encabezado fijo, el contenido de la columna fija va en un `div` de 176 px como máximo (un `max-w-*` en la celda no limita). */
   const contenidoFijo = (c: Columna<T>, contenido: ReactNode): ReactNode =>
     encabezadoFijo && c.fija ? <div className={ANCHO_COLUMNA_FIJA_TABLA}>{contenido}</div> : contenido;
+  /**
+   * Renglones del encabezado: uno con todas las columnas o, en una tabla agrupada, dos (arriba los grupos y las columnas sin grupo, que ocupan
+   * los dos renglones; abajo las columnas de cada grupo).
+   */
+  const renglonesEncabezado: CeldaEncabezado<T>[][] = agrupada
+    ? [
+        tramos.flatMap((t, i): CeldaEncabezado<T>[] =>
+          t.grupo ? [{ tipo: "grupo", grupo: t.grupo, n: t.columnas.length, primero: i === 0, tramo: i }] : t.columnas.map((c) => ({ tipo: "columna", c, filas: 2 })),
+        ),
+        tramos.flatMap((t): CeldaEncabezado<T>[] => (t.grupo ? t.columnas.map((c) => ({ tipo: "columna", c })) : [])),
+      ]
+    : [columnas.map((c) => ({ tipo: "columna", c }))];
   const tabla = (
     <table className="w-full text-sm" aria-label={etiqueta}>
+      {/* En una tabla agrupada, un `<colgroup>` por tramo con grupo y uno por columna sin grupo: el `scope="colgroup"` de cada grupo es exacto. */}
+      {agrupada && tramos.flatMap((t, i) => (t.grupo ? [<colgroup key={`cg:g:${i}`} span={t.columnas.length} />] : t.columnas.map((c) => <colgroup key={`cg:c:${c.clave}`} />)))}
       <thead className={`bg-neutro-suave text-left text-xs uppercase tracking-wide text-tinta-suave${encabezadoFijo ? ` ${CLASE_ENCABEZADO_FIJO}` : ""}`}>
-        <tr>
-          {columnas.map((c) => {
-            const ordenable = Boolean(c.ordenable && onOrdenar);
-            const activa = ordenable && ordenActual?.clave === c.clave;
-            // Con encabezado fijo, cada `th` lleva fondo opaco y la línea de abajo; el de la fija, la esquina (las dos líneas en una sombra).
-            const clase = encabezadoFijo
-              ? `px-3 py-2 font-medium bg-neutro-suave ${c.fija ? CLASE_ESQUINA_ENCABEZADO : LINEA_BAJO_ENCABEZADO} ${c.className ?? ""}`
-              : `px-3 py-2 font-medium ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-neutro-suave` : ""} ${c.className ?? ""}`;
-            return (
-              <th
-                key={c.clave}
-                scope="col"
-                className={clase}
-                aria-sort={activa ? (ordenActual?.dir === "asc" ? "ascending" : "descending") : ordenable ? "none" : undefined}
-              >
-                {contenidoFijo(
-                  c,
-                  <>
-                    {ordenable ? (
-                      <button
-                        type="button"
-                        onClick={() => onOrdenar?.(c.clave)}
-                        className="inline-flex items-center gap-1 rounded-sm uppercase tracking-wide hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca"
-                        title={`Ordenar por ${c.titulo.toLowerCase()}`}
-                      >
-                        {c.titulo}
-                        <span aria-hidden className={activa ? "text-tinta" : "opacity-40"}>
-                          {activa ? (ordenActual?.dir === "asc" ? "▲" : "▼") : "↕"}
-                        </span>
-                      </button>
-                    ) : c.ayuda !== undefined ? (
-                      // Un `<button>` no hereda el `text-transform` ni el `letter-spacing` del `<thead>` ni la alineación de su `th`: se los da la clase.
-                      <Ayuda titulo={c.titulo} alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador={c.encabezado ?? c.titulo}>
-                        {c.ayuda}
+        {renglonesEncabezado.map((renglon, r) => (
+          <tr key={r}>
+            {renglon.map((celda) => {
+              if (celda.tipo === "grupo") {
+                const g = celda.grupo;
+                // El grupo, centrado sobre sus columnas, con una línea debajo que lo une a ellas.
+                return (
+                  <th
+                    key={`g:${celda.tramo}`}
+                    scope="colgroup"
+                    colSpan={celda.n}
+                    className={`border-b border-borde px-3 pt-2 pb-1 text-center font-medium${encabezadoFijo ? " bg-neutro-suave" : ""}${celda.primero ? "" : ` ${SEPARADOR_TRAMO}`}`}
+                  >
+                    {g.ayuda !== undefined ? (
+                      <Ayuda titulo={g.titulo} alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador={g.encabezado ?? g.titulo}>
+                        {g.ayuda}
                       </Ayuda>
                     ) : (
-                      (c.encabezado ?? c.titulo)
+                      (g.encabezado ?? g.titulo)
                     )}
-                    {c.unidad && <span className="block text-[11px] font-normal normal-case tracking-normal">{c.unidad}</span>}
-                  </>,
-                )}
-              </th>
-            );
-          })}
-        </tr>
+                  </th>
+                );
+              }
+              const c = celda.c;
+              const ordenable = Boolean(c.ordenable && onOrdenar);
+              const activa = ordenable && ordenActual?.clave === c.clave;
+              // Con encabezado fijo, cada `th` lleva fondo opaco y la línea de abajo; el de la fija, la esquina (las dos líneas en una sombra).
+              const clase = encabezadoFijo
+                ? `px-3 py-2 font-medium bg-neutro-suave ${c.fija ? CLASE_ESQUINA_ENCABEZADO : LINEA_BAJO_ENCABEZADO} ${c.className ?? ""}`
+                : `px-3 py-2 font-medium ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-neutro-suave` : ""} ${c.className ?? ""}`;
+              return (
+                <th
+                  key={c.clave}
+                  scope="col"
+                  rowSpan={celda.filas}
+                  className={`${clase}${sep(c)}`}
+                  aria-sort={activa ? (ordenActual?.dir === "asc" ? "ascending" : "descending") : ordenable ? "none" : undefined}
+                >
+                  {contenidoFijo(
+                    c,
+                    <>
+                      {ordenable ? (
+                        <button
+                          type="button"
+                          onClick={() => onOrdenar?.(c.clave)}
+                          className="inline-flex items-center gap-1 rounded-sm uppercase tracking-wide hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca"
+                          title={`Ordenar por ${c.titulo.toLowerCase()}`}
+                        >
+                          {c.titulo}
+                          <span aria-hidden className={activa ? "text-tinta" : "opacity-40"}>
+                            {activa ? (ordenActual?.dir === "asc" ? "▲" : "▼") : "↕"}
+                          </span>
+                        </button>
+                      ) : c.ayuda !== undefined ? (
+                        // Un `<button>` no hereda el `text-transform` ni el `letter-spacing` del `<thead>` ni la alineación de su `th`: se los da la clase.
+                        <Ayuda titulo={c.titulo} alineacion="heredada" className={CLASE_ENCABEZADO_AYUDA} disparador={c.encabezado ?? c.titulo}>
+                          {c.ayuda}
+                        </Ayuda>
+                      ) : (
+                        (c.encabezado ?? c.titulo)
+                      )}
+                      {c.unidad && <span className="block text-[11px] font-normal normal-case tracking-normal">{c.unidad}</span>}
+                    </>,
+                  )}
+                </th>
+              );
+            })}
+          </tr>
+        ))}
       </thead>
       <tbody className="divide-y divide-borde" aria-busy={cargando ? "true" : undefined}>
         {/* UX 6 (§3.2.1): mientras carga, tres renglones de bloques con el `className` de cada columna (los números quedan a la derecha). El
@@ -178,7 +262,7 @@ export function DataTable<T>({
           [0, 1, 2].map((r) => (
             <tr key={`cargando-${r}`} aria-hidden={r > 0 ? "true" : undefined}>
               {columnas.map((c, i) => (
-                <td key={c.clave} className={`px-3 py-3 align-middle ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-superficie` : ""} ${c.className ?? ""}`}>
+                <td key={c.clave} className={`px-3 py-3 align-middle ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-superficie` : ""} ${c.className ?? ""}${sep(c)}`}>
                   {r === 0 && i === 0 && <span className="sr-only">Cargando…</span>}
                   <Esqueleto className={`inline-block h-3.5 align-middle ${ANCHOS_CARGA[(r + i) % ANCHOS_CARGA.length]}`} />
                 </td>
@@ -196,7 +280,7 @@ export function DataTable<T>({
           filas.map((fila) => (
             <tr key={claveFila(fila)} className={claseFila?.(fila) ?? "hover:bg-fondo/60"} aria-current={filaActual?.(fila) ? "true" : undefined}>
               {columnas.map((c) => (
-                <td key={c.clave} className={`px-3 py-2 align-middle ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-superficie` : ""} ${c.className ?? ""}`}>
+                <td key={c.clave} className={`px-3 py-2 align-middle ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-superficie` : ""} ${c.className ?? ""}${sep(c)}`}>
                   {contenidoFijo(c, c.render(fila))}
                 </td>
               ))}
@@ -208,7 +292,7 @@ export function DataTable<T>({
           <tr>
             {columnas.map((c, i) => {
               // Una sola sombra por celda: la primera, si es fija, lleva la esquina (línea derecha y de arriba); el resto, la línea de arriba.
-              const clase = `px-3 py-2 align-middle bg-neutro-suave ${i === 0 && c.fija ? CLASE_ESQUINA_PIE : LINEA_SOBRE_PIE} ${c.className ?? ""}`;
+              const clase = `px-3 py-2 align-middle bg-neutro-suave ${i === 0 && c.fija ? CLASE_ESQUINA_PIE : LINEA_SOBRE_PIE} ${c.className ?? ""}${sep(c)}`;
               if (i === 0) {
                 return (
                   <th key={c.clave} scope="row" className={`${/\btext-(right|center)\b/.test(c.className ?? "") ? "" : "text-left "}font-medium ${clase}`}>

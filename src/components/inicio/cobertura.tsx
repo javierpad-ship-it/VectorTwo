@@ -166,7 +166,6 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
 
   const verMesa = puedeVerRuta(rol, "/planificacion/mesa");
   const hasta = mesPantalla(api.cobertura_hasta);
-  const a = ayudasBanda(p);
 
   if (api.estado === "sin_laminas") {
     return (
@@ -251,16 +250,7 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
             </Alert>
           )}
 
-          <div className="space-y-2">
-            <h3 className="text-sm font-semibold text-tinta">
-              <Ayuda titulo="IMI a 3 meses" disparador={<span>IMI</span>} forma="linea">
-                {a.imi}
-              </Ayuda>{" "}
-              al cierre de {mesPantalla(api.meses[iMes])}
-              {alcance === "mias" ? " · mis GM" : ""}
-            </h3>
-            <IndicadorCobertura ind={ind} p={p} hasta={hasta} compradores={compradores} />
-          </div>
+          <IndicadorCobertura ind={ind} p={p} hasta={hasta} periodo={api.meses[iMes]} ambito={alcance === "mias" ? "Mis GM" : "Compañía"} compradores={compradores} />
 
           <div className="space-y-2">
             <h3 className="text-sm font-semibold text-tinta">Cobertura por línea</h3>

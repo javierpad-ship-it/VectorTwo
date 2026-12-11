@@ -35,8 +35,8 @@ vi.mock("next/navigation", () => ({
 
 const { Cobertura, CoberturaCargando } = await import("@/components/inicio/cobertura");
 const { FranjaPendientes, ENLACE_NUEVA_COMPRA } = await import("@/components/inicio/franja-pendientes");
-const { CLASE_BANDA, FONDO_BANDA, URL_COBERTURA } = await import("@/components/inicio/vista-cobertura");
-const { IndicadorCobertura } = await import("@/components/inicio/indicador-cobertura");
+const { CLASE_BANDA, FONDO_BANDA, PASTILLA_BANDA, PASTILLA_CERO, TEXTO_BANDA, URL_COBERTURA } = await import("@/components/inicio/vista-cobertura");
+const { IndicadorCobertura, TablaCobertura } = await import("@/components/inicio/indicador-cobertura");
 const { BANDAS_IMI, indicador, indicadorPorComprador } = await import("@/lib/cobertura/calculo");
 const { URL_RESUMEN_APROBACIONES } = await import("@/lib/compras/use-compras");
 const { URL_RESUMEN_LLEGADAS } = await import("@/lib/compras/agrupadores/use-llegadas");
@@ -115,7 +115,8 @@ describe("el tablero con datos (§4.3 y §4.4)", () => {
     expect(h).toMatch(/role="switch" aria-checked="true"/);
     expect(h).toContain("Incluir compras sin OC");
     expect(h).toContain("Descargar Excel");
-    expect(h).toContain("Indicador de cobertura por grupo");
+    expect(h).toContain(">Salud general del inventario</h3>");
+    expect(h).toContain('aria-label="Cobertura por género"');
     expect(h).toContain("Cobertura de líneas por mes");
   });
 
@@ -158,15 +159,17 @@ describe("el tablero con datos (§4.3 y §4.4)", () => {
     const exceso = CLASE_BANDA.exceso.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
     expect(h).toMatch(new RegExp(`class="num block rounded px-1.5 py-0.5 text-center ${exceso}"[^>]*>99\\+<`));
     expect(h).toMatch(new RegExp(`class="num block rounded px-1.5 py-0.5 text-center ${exceso}"[^>]*>sin venta<`));
-    expect(h).not.toContain("bg-marca-suave text-marca-oscura");
+    // En la grilla, ninguna celda en el azul de la escala vieja (el chip de conteo del indicador sí es `marca`).
+    expect(h.slice(h.indexOf("Cobertura de líneas por mes"))).not.toContain("bg-marca-suave text-marca-oscura");
   });
 
-  it("390 px: la grilla desplaza en su propio contenedor con la columna Línea fija; el indicador trae tarjetas para el celular", () => {
+  it("390 px: la grilla desplaza en su propio contenedor con la columna Línea fija; el indicador, 2 × 2 y una tarjeta por fila", () => {
     const h = pinta("comprador", apiPantalla());
     expect(h).toMatch(/<div class="[^"]*overflow-auto[^"]*" role="region" aria-label="Cobertura de líneas por mes \(desplazable\)" tabindex="0">/);
     expect(h).toMatch(/<td class="[^"]*sticky left-0/);
-    expect(h).toMatch(/<div class="hidden md:block">/);
-    expect(h).toMatch(/<ul class="space-y-2 md:hidden" aria-label="Indicador de cobertura por grupo">/);
+    expect(h).toContain('<ul class="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="Líneas por banda de IMI">');
+    expect(h).toContain('<ul class="space-y-2 md:hidden" aria-label="Cobertura por género">');
+    expect(h).toContain('<div class="hidden md:block"><div class="overflow-x-auto rounded-lg border border-borde"><table class="w-full text-sm" aria-label="Cobertura por género">');
   });
 
   it("objetivos táctiles: el punto de aviso mide al menos 24 × 24 px y va separado del título; «Llegadas» llega a 44 px en táctil", () => {
@@ -196,7 +199,7 @@ describe("el tablero con datos (§4.3 y §4.4)", () => {
     expect(mujer).not.toContain(">Polos<");
     expect(mujer).toContain("Quitar filtros");
     expect(pinta("admin", api, "q=zzz")).toContain("Ninguna línea con este filtro.");
-    expect(pinta("admin", api, "mes=2027-02")).toMatch(/al cierre de feb-27/);
+    expect(pinta("admin", api, "mes=2027-02")).toContain(">Compañía · Febrero 2027</p>");
     expect(pinta("admin", api)).not.toContain("Quitar filtros");
   });
 
@@ -246,7 +249,7 @@ describe("qué ve cada rol (§4.1)", () => {
     expect(h).not.toContain(">Faldas");
     expect(h).not.toContain("/planificacion/mesa?");
     expect(h).toContain("/compras/flujo?");
-    expect(h).toContain("al cierre de dic-26 · mis GM");
+    expect(h).toContain(">Mis GM · Diciembre 2026</p>");
   });
 
   it("comprador en «Todas»: una línea de GM ajeno va al Flujo sin llegadas y lo dice (decisión 297)", () => {
@@ -330,93 +333,231 @@ describe("«Acerca de Vector2» y el menú (§4.2 punto 5)", () => {
   });
 });
 
-describe("indicador de cuatro bandas (ajuste de Javier, 2026-12-11)", () => {
+describe("indicador rediseñado: resumen y dos tablas separadas (maqueta de Javier, 2026-12-11)", () => {
   const P = { banda_quiebre: 2, banda_min: 4, banda_max: 8, meses_promedio: 3 };
   type Calc = Parameters<typeof indicador>[0][number];
-  const l = (id: string, imi: number | "inf", venta: number): Calc => ({ lamina_id: id, grupo: "hombre", end: [1], avg: [1], imi: [imi], venta_siguiente: venta, completa: true, llega: [0] });
-  // Hombre: una línea por banda (1,0 · 3,0 · 6,0 · 12,0) con venta 100 · 200 · 300 · 400.
-  const ind = indicador([l("q", 1, 100), l("b", 3, 200), l("s", 6, 300), l("e", 12, 400)], 0, P);
-  const h = renderToStaticMarkup(createElement(IndicadorCobertura, { ind, p: P, hasta: "dic-27" }));
-  const escritorio = h.slice(0, h.indexOf("md:hidden"));
-  const celular = h.slice(h.indexOf("md:hidden"));
-
-  it("escritorio: 4 columnas de % líneas y 4 de % venta, con nombre y rango de cada banda, y las cifras de cada una", () => {
-    for (const t of ["Quiebre (&lt; 2), % de líneas", "Bajo (2–4), % de líneas", "Sano (4–8), % de líneas", "Exceso (&gt; 8), % de líneas"]) expect(escritorio).toContain(t);
-    for (const r of ["Quiebre &lt; 2", "Bajo 2–4", "Sano 4–8", "Exceso &gt; 8"]) expect(escritorio.split(r).length - 1).toBe(2);
-    expect(escritorio.match(/% líneas/g)?.length).toBe(5);
-    expect(escritorio.match(/% venta/g)?.length).toBe(5);
-    expect(escritorio).not.toMatch(/Corto|Sobrestock/);
-    // Hombre: 25 % de líneas en cada banda; venta 10 · 20 · 30 · 40.
-    for (const [clase, x] of [
-      ["text-quiebre", "10.0"],
-      ["text-alerta", "20.0"],
-      ["text-exito", "30.0"],
-      ["text-quiebre", "40.0"],
-    ])
-      expect(escritorio).toContain(`<span class="num ${clase}">${x}</span>`);
-    expect(escritorio.match(/<span class="num text-quiebre">25.0<\/span>/g)?.length).toBe(4); // Total y Hombre, quiebre y exceso
-  });
-
-  it("celular: barra de 4 tramos (el exceso rayado) y una tabla corta bandas × (% líneas, % venta) con los rótulos siempre visibles", () => {
-    const tarjeta = celular.slice(0, celular.indexOf("</li>"));
-    for (const b of BANDAS_IMI) expect(tarjeta).toContain(`data-banda="${b}" class="${FONDO_BANDA[b]}" style="width:25%"`);
-    expect(tarjeta).toContain('aria-label="Indicador de Total por banda"');
-    expect(tarjeta).toMatch(/<th scope="col"[^>]*>% líneas<\/th><th scope="col"[^>]*>% venta<\/th>/);
-    for (const [nombre, rango] of [
-      ["Quiebre", "&lt; 2"],
-      ["Bajo", "2–4"],
-      ["Sano", "4–8"],
-      ["Exceso", "&gt; 8"],
-    ])
-      expect(tarjeta).toContain(`${nombre} <span class="num text-tinta-suave">${rango}</span>`);
-    expect(tarjeta).toContain(">25.0 %<");
-    expect(tarjeta).toContain(">40.0 %<");
-    expect(tarjeta).toContain("Completa hasta dic-27");
-    // 375 px: tres columnas de texto corto en una tabla de ancho completo, sin anchos fijos que desborden.
-    expect(tarjeta).toContain('<table class="mt-2 w-full text-xs"');
-    expect(tarjeta).not.toMatch(/grid-cols-[4-9]|min-w-\[|w-\[\d{3}/);
-  });
-
-  it("un grupo sin líneas: barra vacía y «—» en las cuatro bandas", () => {
-    const infantil = celular.slice(celular.lastIndexOf("<li"));
-    expect(infantil).toContain('<div aria-hidden="true" class="mt-2 h-3 rounded-full bg-neutro-suave"></div>');
-    expect(infantil.match(/>—</g)?.length).toBe(10);
-  });
-});
-
-describe("bloque «Por comprador» (pedido de Javier, 2026-12-11)", () => {
-  const P = { banda_quiebre: 2, banda_min: 4, banda_max: 8, meses_promedio: 3 };
-  type Calc = Parameters<typeof indicador>[0][number];
-  const l = (id: string, grupo: Calc["grupo"], imi: number): Calc => ({ lamina_id: id, grupo, end: [1], avg: [1], imi: [imi], venta_siguiente: 100, completa: true, llega: [0] });
-  const lineas = [l("h1", "hombre", 1), l("h2", "hombre", 6), l("m1", "mujer", 12)];
+  const l = (id: string, grupo: Calc["grupo"], imi: number | "inf" | null, venta: number): Calc => ({ lamina_id: id, grupo, end: [1], avg: [1], imi: [imi], venta_siguiente: venta, completa: true, llega: [0] });
+  // Hombre: una línea por banda (1,0 · 3,0 · 6,0 · 12,0) con venta 100 · 200 · 300 · 400, y una sin IMI («—»). Mujer: una sana. Infantil: nada.
+  const lineas = [l("q", "hombre", 1, 100), l("b", "hombre", 3, 200), l("s", "hombre", 6, 300), l("e", "hombre", 12, 400), l("n", "hombre", null, 0), l("m", "mujer", 5, 100)];
   const ind = indicador(lineas, 0, P);
-  const compradores = indicadorPorComprador(lineas, (id) => (id === "m1" ? ["ana"] : id === "h1" ? ["beto"] : []), [{ id: "ana", nombre: "Ana" }, { id: "beto", nombre: "Beto" }], 0, P);
-  const h = renderToStaticMarkup(createElement(IndicadorCobertura, { ind, p: P, hasta: "dic-27", compradores }));
-  const escritorio = h.slice(0, h.indexOf("md:hidden"));
-  const celular = h.slice(h.indexOf("md:hidden"));
+  const compradores = indicadorPorComprador(lineas, (id) => (id === "m" ? ["ana"] : id === "q" || id === "n" ? ["beto"] : []), [{ id: "ana", nombre: "Ana" }, { id: "beto", nombre: "Beto" }], 0, P);
+  const pintaInd = (o: Partial<Parameters<typeof IndicadorCobertura>[0]> = {}) =>
+    renderToStaticMarkup(createElement(IndicadorCobertura, { ind, p: P, hasta: "dic-27", periodo: "2026-12", compradores, ...o }));
+  const h = pintaInd();
+  /** Trozo del HTML desde el título de una tarjeta hasta el cierre de su `<section>`. */
+  const tarjeta = (html: string, titulo: string) => {
+    const i = html.indexOf(`>${titulo}</h3>`);
+    expect(i, titulo).toBeGreaterThan(0);
+    const desde = html.lastIndexOf("<section", i);
+    return html.slice(desde, html.indexOf("</section>", i));
+  };
+  const resumen = tarjeta(h, "Salud general del inventario");
+  const porComprador = tarjeta(h, "Desempeño por comprador");
+  const porGenero = tarjeta(h, "Desempeño por género");
+  const fila = (tabla: string, nombre: string) => {
+    const i = tabla.indexOf(`>${nombre}</span>`);
+    expect(i, nombre).toBeGreaterThan(0);
+    return tabla.slice(tabla.lastIndexOf("<tr", i), tabla.indexOf("</tr>", i));
+  };
 
-  it("escritorio: Total, «Por comprador» (Ana, Beto, Sin responsable), «Por género» y Hombre, Mujer, Infantil, en ese orden", () => {
-    const orden = ["Total", "Por comprador", ">Ana<", ">Beto<", ">Sin responsable<", "Por género", ">Hombre<", ">Mujer<", ">Infantil<"].map((t) => escritorio.indexOf(t));
-    expect(orden.every((x) => x >= 0)).toBe(true);
+  it("tres tarjetas en orden: resumen, por comprador y por género; cada tabla es independiente", () => {
+    const orden = ["Salud general del inventario", "Desempeño por comprador", "Desempeño por género"].map((t) => h.indexOf(`>${t}</h3>`));
+    expect(orden.every((x) => x > 0)).toBe(true);
     expect([...orden].sort((a, b) => a - b)).toEqual(orden);
-    expect(escritorio).toContain('class="bg-fondo text-xs font-semibold text-tinta-suave"');
-    expect(escritorio).toContain("Una línea con dos compradores cuenta en los dos");
+    expect(h.match(/<table class="w-full text-sm" aria-label="Cobertura por /g)).toHaveLength(2);
+    expect(porComprador).toContain('aria-label="Cobertura por comprador"');
+    expect(porGenero).toContain('aria-label="Cobertura por género"');
+    expect(porComprador).toContain("Cobertura de inventario bajo responsabilidad comercial");
+    expect(porGenero).toContain("Distribución de cobertura por segmento de negocio");
+    expect(h).not.toMatch(/Por comprador<|Por género<|Indicador de cobertura por grupo/);
   });
 
-  it("celular: tarjetas con los mismos títulos de sección y una tarjeta (con su barra y su tabla) por comprador", () => {
-    expect(celular).toContain('<h4 class="text-xs font-semibold text-tinta-suave">Por comprador</h4>');
-    expect(celular).toContain('<h4 class="text-xs font-semibold text-tinta-suave">Por género</h4>');
-    for (const n of ["Ana", "Beto", "Sin responsable"]) expect(celular).toContain(`aria-label="Indicador de ${n} por banda"`);
-    expect(celular.indexOf("Indicador de Total por banda")).toBeLessThan(celular.indexOf("Indicador de Ana por banda"));
-    expect(celular.indexOf("Indicador de Sin responsable por banda")).toBeLessThan(celular.indexOf("Indicador de Hombre por banda"));
+  it("resumen: subtítulo con el mes elegido, líneas activas (las con IMI) y la ayuda del IMI", () => {
+    expect(resumen).toContain(">Compañía · Diciembre 2026</p>");
+    expect(resumen).toMatch(/<p class="num text-3xl[^"]*">5<\/p>/);
+    expect(resumen).toContain("<span>líneas activas</span>");
+    expect(resumen).toContain("Meses de venta que cubre el stock proyectado");
+    expect(pintaInd({ periodo: "2027-02", ambito: "Mis GM" })).toContain(">Mis GM · Febrero 2027</p>");
   });
 
-  it("sin compradores (nadie tiene combinaciones), ni secciones ni filas por comprador", () => {
-    const sin = renderToStaticMarkup(createElement(IndicadorCobertura, { ind, p: P, hasta: "dic-27" }));
-    expect(sin).not.toMatch(/Por comprador|Por género/);
+  it("resumen: cuatro tarjetas con borde superior de su banda, % de líneas grande en su color y % de venta debajo", () => {
+    const tarjetas = BANDAS_IMI.map((b) => {
+      const i = resumen.indexOf(`<li data-banda="${b}"`);
+      expect(i, b).toBeGreaterThan(0);
+      return resumen.slice(i, resumen.indexOf("</li>", i));
+    });
+    // Total: 5 líneas con IMI (4 de Hombre y 1 de Mujer, sana): 20 · 20 · 40 · 20 % de líneas; venta 100 · 200 · 400 · 400 de 1100.
+    const esperado = [
+      ["Quiebre", "&lt; 2 meses", "20.0", "9.1"],
+      ["Bajo", "2–4 meses", "20.0", "18.2"],
+      ["Sano", "4–8 meses", "40.0", "36.4"],
+      ["Exceso", "&gt; 8 meses", "20.0", "36.4"],
+    ];
+    tarjetas.forEach((t, i) => {
+      const b = BANDAS_IMI[i];
+      const [nombre, rango, pct, venta] = esperado[i];
+      expect(t, b).toContain(`<div aria-hidden="true" class="h-1.5 ${FONDO_BANDA[b]}"></div>`);
+      expect(t, b).toContain(`<span>${nombre}</span>`);
+      expect(t, b).toContain(`>${rango}</span>`);
+      expect(t, b).toContain(`<p class="num mt-1 text-2xl font-semibold ${TEXTO_BANDA[b]}">${pct}%<span class="sr-only"> de las líneas</span></p>`);
+      expect(t, b).toContain(`>${venta}% de la venta</p>`);
+    });
+    // El exceso se separa del quiebre por el rótulo y por el borde rayado, no solo por el tono.
+    expect(FONDO_BANDA.exceso).toContain("repeating-linear-gradient");
   });
 
-  it("Inicio con responsables: el bloque sale para los cuatro roles y respeta «Mis GM»", () => {
+  it("celular (375 px): las cuatro tarjetas en 2 × 2 y en fila desde 768 px", () => {
+    expect(resumen).toContain('<ul class="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="Líneas por banda de IMI">');
+    expect(resumen).not.toMatch(/(?<!md:)grid-cols-[3-9]|min-w-\[|w-\[\d{3}/);
+  });
+
+  it("barra de distribución proporcional con texto alternativo, el exceso rayado y el pie con las líneas sin IMI", () => {
+    expect(resumen).toContain(
+      'role="img" aria-label="Distribución de 5 líneas con IMI · 1 sin stock ni venta: Quiebre (&lt; 2) 20.0 %, Bajo (2–4) 20.0 %, Sano (4–8) 40.0 %, Exceso (&gt; 8) 20.0 %."'
+    );
+    for (const [b, w] of [["quiebre", 20], ["bajo", 20], ["sano", 40], ["exceso", 20]] as const) expect(resumen).toContain(`data-banda="${b}" class="${FONDO_BANDA[b]}" style="width:${w}%"`);
+    expect(resumen).toContain("<span>Distribución del total de líneas</span>");
+    expect(resumen).toContain('<span class="num">+1 sin stock ni venta</span>');
+    const vacio = indicador([], 0, P);
+    const sin = renderToStaticMarkup(createElement(IndicadorCobertura, { ind: vacio, p: P, hasta: "dic-27", periodo: "2026-12" }));
+    expect(sin).toContain('aria-label="Sin líneas con IMI en el mes."');
+    expect(sin).not.toContain("sin stock ni venta</span>");
+  });
+
+  it("encabezados agrupados: «Cobertura · % líneas» y «Cobertura · % venta» con colSpan y scope=colgroup, separados por una línea", () => {
+    for (const t of [porComprador, porGenero]) {
+      const thead = t.slice(t.indexOf("<thead"), t.indexOf("</thead>"));
+      expect(thead.match(/<tr>/g)).toHaveLength(2);
+      const grupos = [...thead.matchAll(/<th scope="colgroup" colSpan="4" class="([^"]*)">/g)];
+      expect(grupos).toHaveLength(2);
+      for (const g of grupos) expect(g[1]).toContain("text-center");
+      expect(thead.indexOf("Cobertura · % líneas")).toBeLessThan(thead.indexOf("Cobertura · % venta"));
+      // Un `<colgroup>` por tramo: nombre, líneas, 4 bandas de líneas, 4 de venta y «Hasta».
+      expect(t).toContain('<colgroup></colgroup><colgroup></colgroup><colgroup span="4"></colgroup><colgroup span="4"></colgroup><colgroup></colgroup><thead');
+      // Las columnas sin grupo ocupan los dos renglones; las de banda, el segundo, con su nombre y rango.
+      expect(thead.match(/<th scope="col" rowSpan="2"/g)).toHaveLength(3);
+      expect(thead.match(/<th scope="col" class=/g)).toHaveLength(8);
+      for (const r of ["&lt; 2", "2–4", "4–8", "&gt; 8"]) expect(thead.split(`>${r}</span>`).length - 1).toBe(2);
+      expect(thead).toContain("Hasta dic-27");
+      // Separación: el grupo de venta, su primera columna y «Hasta» empiezan con `border-l`, en el encabezado y en cada fila.
+      expect(thead.match(/border-l border-borde/g)).toHaveLength(5);
+      const tbody = t.slice(t.indexOf("<tbody"), t.indexOf("</tbody>"));
+      const filas = tbody.match(/<tr /g)?.length ?? 0;
+      expect(tbody.match(/border-l border-borde/g)).toHaveLength(3 * filas);
+      // Nombres accesibles de cada columna y la ayuda de cada grupo y de cada banda.
+      expect(thead).toContain("Parte de las líneas con IMI que está en cada banda");
+      expect(thead).toContain("Parte de la venta del año siguiente de las líneas con IMI");
+      expect(thead).toContain("IMI menor que 2 meses");
+      expect(thead).toContain("IMI mayor que 8 meses");
+    }
+  });
+
+  it("pastillas: fondo suave de su banda (el exceso en rosa con la franja roja), un 0,0 neutro y «—» sin pastilla", () => {
+    const hombre = fila(porGenero, "Hombre");
+    const pastilla = (b: (typeof BANDAS_IMI)[number], clase: string, x: string) => `<span data-banda="${b}" class="num inline-block min-w-11 rounded px-1.5 py-0.5 text-center font-medium ${clase}">${x}</span>`;
+    // Hombre: 25 % de líneas en cada banda; venta 10 · 20 · 30 · 40.
+    expect(hombre).toContain(pastilla("quiebre", "bg-quiebre-suave text-quiebre", "25.0"));
+    expect(hombre).toContain(pastilla("bajo", "bg-aviso-suave text-alerta", "20.0"));
+    expect(hombre).toContain(pastilla("sano", "bg-exito-suave text-exito", "30.0"));
+    expect(hombre).toContain(pastilla("exceso", "bg-exceso-suave shadow-[inset_3px_0_0_var(--color-quiebre)] text-quiebre", "40.0"));
+    const mujer = fila(porGenero, "Mujer");
+    expect(mujer).toContain(pastilla("quiebre", PASTILLA_CERO, "0.0"));
+    expect(mujer).toContain(pastilla("sano", PASTILLA_BANDA.sano, "100.0"));
+    const infantil = fila(porGenero, "Infantil");
+    expect(infantil).not.toContain("data-banda=");
+    expect(infantil.match(/<span class="num text-tinta-suave">—<\/span>/g)).toHaveLength(8);
+    expect(new Set(Object.values(PASTILLA_BANDA)).size).toBe(4);
+    expect(PASTILLA_BANDA.exceso).not.toContain("quiebre-suave");
+  });
+
+  it("«Líneas»: la cifra en negrita y, solo si hay, «+N s/c ni v.» debajo (que se lee entero)", () => {
+    const hombre = fila(porGenero, "Hombre");
+    expect(hombre).toContain('<span class="num font-semibold text-tinta">4</span>');
+    expect(hombre).toContain('<span aria-hidden="true">+1 s/c ni v.</span><span class="sr-only">+1 sin stock ni venta</span>');
+    expect(fila(porGenero, "Mujer")).not.toContain("s/c ni v.");
+    expect(fila(porComprador, "Beto")).toContain("+1 s/c ni v.");
+    expect(fila(porComprador, "Ana")).not.toContain("s/c ni v.");
+  });
+
+  it("chips de conteo: «2 compradores» (sin contar «Sin responsable»), «1 comprador» y «3 géneros»", () => {
+    expect(porComprador).toContain('<span class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium bg-marca-suave text-marca-oscura">2 compradores</span>');
+    expect(porGenero).toContain(">3 géneros</span>");
+    const uno = compradores.filter((c) => c.id !== "ana");
+    expect(tarjeta(pintaInd({ compradores: uno }), "Desempeño por comprador")).toContain(">1 comprador</span>");
+  });
+
+  it("por comprador: Ana, Beto y «Sin responsable» al final; por género: Hombre, Mujer e Infantil", () => {
+    const orden = (t: string, nombres: string[]) => nombres.map((n) => t.indexOf(`>${n}</span>`));
+    const c = orden(porComprador, ["Ana", "Beto", "Sin responsable"]);
+    expect(c.every((x) => x > 0)).toBe(true);
+    expect([...c].sort((a, b) => a - b)).toEqual(c);
+    const g = orden(porGenero, ["Hombre", "Mujer", "Infantil"]);
+    expect(g.every((x) => x > 0)).toBe(true);
+    expect([...g].sort((a, b) => a - b)).toEqual(g);
+    expect(porComprador).toContain("Una línea con dos compradores cuenta en los dos");
+  });
+
+  it("hover: resaltado azul suave en toda la fila, también en la primera columna fija", () => {
+    for (const t of [porComprador, porGenero]) {
+      const tbody = t.slice(t.indexOf("<tbody"), t.indexOf("</tbody>"));
+      const filas = tbody.match(/<tr [^>]*>/g) ?? [];
+      expect(filas.length).toBeGreaterThan(0);
+      for (const f of filas) expect(f).toBe('<tr class="group hover:bg-marca-suave">');
+      expect(tbody).toMatch(/<td class="[^"]*sticky left-0[^"]*bg-superficie group-hover:bg-marca-suave"/);
+    }
+  });
+
+  it("desde 768 px, la tabla desplaza dentro de su tarjeta con la primera columna fija; en el celular (375 px), una tarjeta por fila", () => {
+    for (const [t, etiqueta, nombres] of [
+      [porComprador, "Cobertura por comprador", ["Ana", "Beto", "Sin responsable"]],
+      [porGenero, "Cobertura por género", ["Hombre", "Mujer", "Infantil"]],
+    ] as const) {
+      expect(t).toContain(`<div class="hidden md:block"><div class="overflow-x-auto rounded-lg border border-borde"><table class="w-full text-sm" aria-label="${etiqueta}">`);
+      expect(t).toMatch(/<th scope="col" rowSpan="2" class="[^"]*sticky left-0/);
+      const movil = t.slice(t.indexOf(`<ul class="space-y-2 md:hidden" aria-label="${etiqueta}">`));
+      expect(movil.length).toBeLessThan(t.length);
+      expect(movil.match(/<li /g)).toHaveLength(3);
+      for (const n of nombres) expect(movil).toContain(`aria-label="Cobertura de ${n} por banda"`);
+      // Tabla corta: bandas con nombre y rango siempre visibles × (% líneas, % venta), y la cobertura completa; sin anchos fijos que desborden.
+      const tarjeta = movil.slice(0, movil.indexOf("</li>"));
+      expect(tarjeta).toMatch(/<th scope="col"[^>]*>% líneas<\/th><th scope="col"[^>]*>% venta<\/th>/);
+      for (const [n, r] of [["Quiebre", "&lt; 2"], ["Bajo", "2–4"], ["Sano", "4–8"], ["Exceso", "&gt; 8"]]) expect(tarjeta).toContain(`${n} <span class="num text-tinta-suave">${r}</span>`);
+      expect(tarjeta).toContain("Completa hasta dic-27");
+      expect(tarjeta).toContain('<table class="mt-2 w-full text-xs"');
+      expect(t).not.toMatch(/min-w-\[|w-\[\d{3}|grid-cols-[4-9]/);
+    }
+    const hombre = porGenero.slice(porGenero.indexOf('aria-label="Cobertura de Hombre por banda"'));
+    expect(hombre.slice(0, hombre.indexOf("</table>"))).toContain(">25.0</span>");
+    const beto = porComprador.slice(porComprador.lastIndexOf("<li", porComprador.indexOf('aria-label="Cobertura de Beto por banda"')));
+    expect(beto).toContain('<span aria-hidden="true">+1 s/c ni v.</span><span class="sr-only">+1 sin stock ni venta</span>');
+  });
+
+  it("sin compradores (nadie tiene combinaciones): no se pinta la tarjeta por comprador; la de género sigue", () => {
+    const sin = pintaInd({ compradores: [] });
+    expect(sin).not.toContain("Desempeño por comprador");
+    expect(sin).toContain("Desempeño por género");
+  });
+
+  it("tabla reutilizable: una tercera tarjeta (agrupación de marca) con las mismas columnas y el renglón `extra` bajo el nombre", () => {
+    const t = renderToStaticMarkup(
+      createElement(TablaCobertura, {
+        titulo: "Desempeño por agrupación de marca",
+        subtitulo: "Cobertura por agrupación",
+        conteo: "1 agrupación",
+        columnaNombre: "Agrupación",
+        etiqueta: "Cobertura por agrupación de marca",
+        filas: [{ clave: "x", nombre: "Urbanas", f: ind.hombre, extra: "3 marcas" }],
+        p: P,
+        hasta: "dic-27",
+      })
+    );
+    expect(t).toContain(">Desempeño por agrupación de marca</h3>");
+    expect(t).toContain('<span class="font-medium text-tinta">Urbanas</span><span class="block text-xs text-tinta-suave">3 marcas</span>');
+    expect(t.match(/scope="colgroup"/g)).toHaveLength(2);
+    expect(t).toContain(">1 agrupación</span>");
+  });
+
+  it("Inicio con responsables: las dos tablas salen para los cuatro roles y respetan «Mis GM»", () => {
     const api = apiPantalla({ mias: ["a", "d", "b"] });
     const conR: CoberturaApi = {
       ...api,
@@ -425,13 +566,19 @@ describe("bloque «Por comprador» (pedido de Javier, 2026-12-11)", () => {
     };
     for (const rol of ROLES) {
       const todas = pinta(rol, conR, "mio=0");
-      expect(todas, rol).toContain("Por comprador");
-      expect(todas, rol).toContain("Indicador de Ana por banda");
-      expect(todas, rol).toContain("Indicador de Sin responsable por banda");
+      const c = tarjeta(todas, "Desempeño por comprador");
+      expect(c, rol).toContain(">Ana</span>");
+      expect(c, rol).toContain(">Sin responsable</span>");
+      expect(c, rol).toContain(">2 compradores</span>");
+      expect(todas, rol).toContain(">Compañía · Diciembre 2026</p>");
     }
     const mias = pinta("comprador", conR, "mio=1");
-    expect(mias).toContain("Indicador de Beto por banda");
-    expect(mias).not.toContain("Indicador de Ana por banda");
+    const c = tarjeta(mias, "Desempeño por comprador");
+    expect(c).toContain(">Beto</span>");
+    expect(c).not.toContain(">Ana</span>");
+    expect(mias).toContain(">Mis GM · Diciembre 2026</p>");
+    // Sin responsables en la respuesta, no hay tarjeta por comprador.
+    expect(pinta("admin", api)).not.toContain("Desempeño por comprador");
   });
 });
 
@@ -455,5 +602,39 @@ describe("estático", () => {
     expect(css).toContain("--color-quiebre-suave: var(--quiebre-suave);");
     for (const f of archivos) expect(fuente(f), f).not.toMatch(/#[0-9a-fA-F]{6}\b|\b(red|green|blue|orange)-\d{2,3}\b/);
     expect(fuente(`${DIR}/grilla-cobertura.tsx`)).toMatch(/className=\{`num /);
+  });
+});
+
+describe("el indicador se recalcula con el mes y con el interruptor sin OC (0.33.6, QA)", () => {
+  const seccion = (html: string, t: string) => {
+    const i = html.indexOf(`>${t}</h3>`);
+    if (i < 0) return "";
+    return html.slice(html.lastIndexOf("<section", i), html.indexOf("</section>", i)).replace(/_R_[a-z0-9]+_/g, "ID");
+  };
+  const tres = (h: string) => ["Salud general del inventario", "Desempeño por comprador", "Desempeño por género"].map((t) => seccion(h, t));
+  const base = apiPantalla({ mias: ["a", "d", "b"] });
+  const api: CoberturaApi = {
+    ...base,
+    responsables: [
+      { id: "ana", nombre: "Ana" },
+      { id: "beto", nombre: "Beto" },
+    ],
+    lineas: base.lineas.map((x) => ({ ...x, responsables: x.grupo === "hombre" ? ["beto"] : x.grupo === "mujer" ? ["ana"] : [] })),
+  };
+
+  it("cambiar el mes cambia las tres tarjetas", () => {
+    const a = tres(pinta("admin", api));
+    const b = tres(pinta("admin", api, `mes=${api.meses[2]}`));
+    for (const s of [...a, ...b]) expect(s).not.toBe("");
+    a.forEach((s, i) => expect(s, `tarjeta ${i}`).not.toBe(b[i]));
+  });
+
+  it("incluir las llegadas sin OC cambia las cifras del resumen", () => {
+    const grande = { ...api, lineas: api.lineas.map((x) => ({ ...x, llegadas: { ...x.llegadas, posibles: x.llegadas.posibles.map(() => 100000) } })) };
+    const q = `mes=${api.meses[1]}`;
+    const sinOc = tres(pinta("admin", { ...grande, parametros: { ...api.parametros, llegadas: "solo_firmes" } }, q));
+    const conOc = tres(pinta("admin", { ...grande, parametros: { ...api.parametros, llegadas: "firmes_y_posibles" } }, q));
+    expect(sinOc[0]).not.toBe(conOc[0]);
+    expect(sinOc[2]).not.toBe(conOc[2]);
   });
 });

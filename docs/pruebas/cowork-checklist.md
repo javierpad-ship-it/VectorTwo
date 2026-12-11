@@ -1495,3 +1495,25 @@ Además, en cada paso: la versión del pie del menú es **0.33.4 · M16** o post
 ## Informe (al terminar cualquier sección)
 
 Entrega: lista de pasos con ✔ / ✘, capturas de cada ✘, tiempos lentos y errores de consola. Marca como **bloqueante** cualquier cosa que impida usar la pantalla o muestre cifras distintas de las esperadas.
+
+## AU. Rediseño del indicador de Inicio (hito de `0.33.6 · M16`, ficha 16 §14.4)
+
+**Prerrequisitos.** Tener publicada la `0.33.6 · M16`. Planner P y comprador C1, como en la AT. Laptop e iPhone (o una ventana de 375 px).
+
+1. **Versión.** El pie del menú dice `0.33.6 · M16`.
+2. **Salud general.**
+   - Ves cuatro tarjetas (Quiebre, Bajo, Sano, Exceso) con el % de líneas en grande y el «% de la venta» debajo.
+   - Arriba a la derecha está el número de líneas activas.
+   - La barra de colores es proporcional a los cuatro % y su pie dice «+N sin stock ni venta».
+3. **Dos tablas.** Debajo hay dos tarjetas separadas, «Desempeño por comprador» y «Desempeño por género», cada una con su chip («N compradores», «3 géneros»).
+   - Los encabezados agrupan «Cobertura · % líneas» y «Cobertura · % venta».
+   - Las cifras van en pastillas de color suave.
+   - Al pasar el mouse, la fila se pinta de azul suave.
+4. **Coherencia.** Las cifras de la tabla por género coinciden con las del indicador de la `0.33.5`, para el mismo mes y los mismos filtros.
+5. **Filtros.** Cambia el mes, «Mis GM» y «Incluir compras sin OC»: las tres tarjetas se recalculan. Con «Mis GM», el subtítulo dice «Mis GM · …».
+6. **Celular (375 px).**
+   - Las cuatro tarjetas van en 2×2.
+   - Cada comprador y cada género es una tarjeta con su tabla corta.
+   - No hay desplazamiento horizontal de la página.
+
+**Validación de negocio (Javier).** ¿Se ve como la maqueta? ¿Falta algo?

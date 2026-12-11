@@ -2,6 +2,22 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.33.6 · M16 — 2026-12-11
+
+Rediseño del indicador de Inicio › Cobertura de líneas a partir de la maqueta de Javier. Es un parche: no hay migración, no hay rutas nuevas y la API no cambia. Decisión 482.
+
+- **«Salud general del inventario».** Cuatro tarjetas (Quiebre, Bajo, Sano y Exceso), cada una con el % de líneas en grande y el % de venta debajo, y el borde superior del color de su banda; en la de Exceso el borde va rayado. A la derecha, las líneas activas. Debajo, la barra de distribución, con «+N sin stock ni venta». En el celular las tarjetas van en 2×2.
+- **Dos tablas separadas.** «Desempeño por comprador» y «Desempeño por género», cada una con un chip que dice cuántos compradores o géneros hay.
+  - Encabezados agrupados «Cobertura · % líneas» y «Cobertura · % venta», más «Hasta *mes* % líneas».
+  - Cada cifra va en una pastilla de fondo suave del color de su banda. Un 0.0 va en gris.
+  - La fila se resalta en azul suave al pasar el puntero.
+  - Bajo el número de líneas aparece «+N s/c ni v.» cuando hay líneas sin dato.
+  - En el celular, cada fila es una tarjeta con su tabla corta de bandas.
+- **Exceso.** Usa un rosa propio (`--exceso-suave`) con una franja roja a la izquierda; su rótulo queda siempre visible.
+- **Kit.** `DataTable` acepta `grupos`, que arma los encabezados agrupados con `colSpan`/`rowSpan` y `scope="colgroup"`; sin `grupos`, el marcado no cambia. `Card` acepta `ayuda`.
+- **Preparado para «Desempeño por agrupación de marca».** La ficha está en `docs/modulos/16c-cobertura-por-agrupacion-de-marca.md`, con preguntas para Javier. La tabla que reciba esa vista ya es reutilizable.
+- **QA:** sin hallazgos bloqueantes. Se corrigieron las claves de React repetidas en `DataTable` agrupada, «Hasta dic-27» ya no se parte en dos renglones y los encabezados de banda leen «% de líneas» o «% de venta» para lectores de pantalla. Hay tests nuevos del recálculo por mes y del interruptor sin OC.
+
 ## 0.33.5 · M16 — 2026-12-11
 
 Respuestas de Javier sobre la 0.33.4. Es un parche: no hay migración, no cambia la forma de `GET /api/cobertura` y no hay rutas nuevas. Decisiones 480 y 481.

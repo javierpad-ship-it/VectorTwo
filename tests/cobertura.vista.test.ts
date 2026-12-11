@@ -11,6 +11,14 @@ import {
   rangoBanda,
   rotuloBanda,
   TEXTO_BANDA,
+  PASTILLA_BANDA,
+  PASTILLA_CERO,
+  clasePastilla,
+  contar,
+  mesLargo,
+  notaSinImi,
+  notaSinImiCorta,
+  textoBarraBandas,
   detalleLlegadas,
   enlaceFlujo,
   enlaceMesa,
@@ -89,8 +97,40 @@ describe("formato y semáforo de la celda (§4.4, §5.6)", () => {
     expect(FONDO_BANDA.exceso).toMatch(/^bg-\[repeating-linear-gradient\(135deg,var\(--color-quiebre\)/);
     expect(new Set(Object.values(CLASE_BANDA)).size).toBe(4);
     expect(new Set(Object.values(FONDO_BANDA)).size).toBe(4);
-    // Cifras del indicador: «bajo» en `alerta` (4,9:1 sobre la fila Total, `neutro-suave`), no en `aviso` (4,4:1).
-    expect(TEXTO_BANDA).toEqual({ quiebre: "text-quiebre", bajo: "text-alerta", sano: "text-exito", exceso: "text-quiebre" });
+    // Cifra grande de las tarjetas del resumen, sobre blanco: «bajo» en `aviso` (ámbar, 5,0:1).
+    expect(TEXTO_BANDA).toEqual({ quiebre: "text-quiebre", bajo: "text-aviso", sano: "text-exito", exceso: "text-quiebre" });
+  });
+
+  it("pastillas del indicador: fondo suave de cada banda con texto AA; el exceso en su propio rosa, con la franja roja; un 0,0 neutro", () => {
+    expect(PASTILLA_BANDA).toEqual({
+      quiebre: "bg-quiebre-suave text-quiebre",
+      bajo: "bg-aviso-suave text-alerta",
+      sano: "bg-exito-suave text-exito",
+      exceso: "bg-exceso-suave shadow-[inset_3px_0_0_var(--color-quiebre)] text-quiebre",
+    });
+    expect(clasePastilla(12.5, "quiebre")).toBe(PASTILLA_BANDA.quiebre);
+    expect(clasePastilla(0, "exceso")).toBe(PASTILLA_CERO);
+    expect(clasePastilla(0.04, "bajo")).toBe(PASTILLA_CERO);
+    expect(clasePastilla(0.05, "bajo")).toBe(PASTILLA_BANDA.bajo);
+  });
+
+  it("textos del indicador: mes largo, chips de conteo, nota corta de «Líneas» y texto alternativo de la barra", () => {
+    expect(mesLargo("2026-12")).toBe("Diciembre 2026");
+    expect(mesLargo("2027-09")).toBe("Setiembre 2027");
+    expect(mesLargo("2027")).toBe("2027");
+    expect(contar(2, "comprador", "compradores")).toBe("2 compradores");
+    expect(contar(1, "comprador", "compradores")).toBe("1 comprador");
+    expect(contar(3, "género", "géneros")).toBe("3 géneros");
+    expect(notaSinImiCorta({ sin_imi: 1 })).toBe("+1 s/c ni v.");
+    expect(notaSinImiCorta({ sin_imi: 0 })).toBeNull();
+    expect(notaSinImi({ sin_imi: 2 })).toBe("+2 sin stock ni venta");
+    const pct = { quiebre: 15.2, bajo: 11.4, sano: 27.1, exceso: 46.3 };
+    expect(textoBarraBandas({ lineas: 210, sin_imi: 2, pct }, P)).toBe(
+      "Distribución de 210 líneas con IMI · 2 sin stock ni venta: Quiebre (< 2) 15.2 %, Bajo (2–4) 11.4 %, Sano (4–8) 27.1 %, Exceso (> 8) 46.3 %."
+    );
+    const nada = { quiebre: null, bajo: null, sano: null, exceso: null };
+    expect(textoBarraBandas({ lineas: 0, sin_imi: 0, pct: nada }, P)).toBe("Sin líneas con IMI en el mes.");
+    expect(textoBarraBandas({ lineas: 0, sin_imi: 3, pct: nada }, P)).toBe("Sin líneas con IMI en el mes (3 sin stock ni venta).");
   });
 
   it("rótulos de banda con los parámetros: «Quiebre < 2», «Bajo 2–4», «Sano 4–8», «Exceso > 8»", () => {
