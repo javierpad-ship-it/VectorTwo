@@ -670,7 +670,26 @@ El 2026-12-11 hay cambios sin commitear en `src/components/compras/agrupadores/*
 
 ## 12. Anexo: verificación de datos para la T1 (solo `select`, proyecto `vector-two`)
 
-**Estado: pendiente de correr.** El 2026-12-11 el `arquitecto` no tuvo acceso a la base (sin MCP de Supabase en su sesión y sin credenciales locales). Quien construya la T1 (o quien la encargue) corre estas consultas con el MCP en **`vector-two` (`tzjsxzmsvvhxyiooihyq`), nunca en `lukers-compras`**, y anota aquí **solo conteos** (sin cifras de negocio). Ninguna escribe. Lo que se espera está en la columna «Sano si»; un resultado fuera de eso no bloquea la T1, pero se anota y se avisa.
+**Estado: corridas el 2026-12-11 con el MCP en `vector-two` (solo conteos). Todo dentro de «Sano si»; la T1 arranca.**
+
+| # | Resultado |
+|---|---|
+| V1 | 212 láminas activas: H 60, M 83, BEBE 11, JOVENCITAS 18, JOVENCITOS 11, NINAS 15, NINOS 14; 0 en `OTROS`; cada género tiene 1 lámina `es_otras` (sin mundo); 0 inactivas |
+| V2 | 571 vínculos activos; `mal_clasificado` 0; `gml_en_dos` 0; `laminas_sin_gml` 0; `genero_distinto` 0; GML inactivos 0 |
+| V3 | GML activos sin lámina: BEBE 3, H 1, JOVENCITAS 1, JOVENCITOS 2, M 2, NINAS 3, OTROS 7 |
+| V4 | 2026: 98 aprobaciones vigentes, 0 desactualizadas, 0 con `d_siguiente` incompleto; además 100 `ajustes` en 98 láminas |
+| V5 | `k'` = 2026-11; una corrida motor 2026 con `k'` 2026-11 activa, 3 749 valores, todos con `real_corte` |
+| V6 | Carga 2026-11 publicada y `stock_flujo` no nulo |
+| V7 | Una viva («Proyección 2026–2027», `anio_en_curso` 2026, `en_trabajo`), sin cálculo en curso ni incompleto; 2026: 3 145 registros (578 GML), 2027: 2 844 (578 GML), todos con 12 meses |
+| V8 | 13 GML de láminas activas sin venta de 2027 en la viva |
+| V9 | `borrador`/`negociacion`: 5 compras, 647 líneas, 647 entregas; `confirmada`/`oc_emitida`: 66 compras, 1 105 líneas, 1 105 entregas; 0 líneas sin GML |
+| V10 | 1 apertura en 2027 |
+
+Nota aparte (no es de M16): la viva tiene 32 registros base de 2026 con meses que no suman su total; en los 32 lo decidido (7-nov, antes de la viva) quedó por debajo de lo ya vendido, así que los meses suman lo vendido. Se resuelven re-decidiendo esas filas; no los toca la T1.
+
+Lo que sigue es el texto original del anexo.
+
+**Estado original: pendiente de correr.** El 2026-12-11 el `arquitecto` no tuvo acceso a la base (sin MCP de Supabase en su sesión y sin credenciales locales). Quien construya la T1 (o quien la encargue) corre estas consultas con el MCP en **`vector-two` (`tzjsxzmsvvhxyiooihyq`), nunca en `lukers-compras`**, y anota aquí **solo conteos** (sin cifras de negocio). Ninguna escribe. Lo que se espera está en la columna «Sano si»; un resultado fuera de eso no bloquea la T1, pero se anota y se avisa.
 
 | # | Qué verifica | Sano si |
 |---|---|---|
