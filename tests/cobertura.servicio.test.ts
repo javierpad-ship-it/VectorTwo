@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import type { CoberturaApi } from "@/lib/cobertura/tipos-api";
 
 /**
  * M16 · ficha 16 §6.1 por el servicio y la ruta reales, con la base en memoria de la mesa (`mesa.qa.mundo.ts`) y los bordes simulados (huella del
@@ -9,7 +10,9 @@ import { NextRequest } from "next/server";
  *     la del Flujo (`proyeccionDeCompras` con el año de `planHorizonte`), también con una en preparación del año siguiente.
  *   - C-11: `vendido` suma solo las tiendas del cierre.
  *   - C-13: `mia` y `mis_gm` por usuario, fuera de la caché; `recortarParaRol` con los dos valores de la constante.
- *   - C-15: stock no disponible ⇒ `503 stock_no_disponible`, sin caché.
+ *   - C-15: stock no disponible ⇒ `503 stock_no_disponible`, sin guardar resultado; el fallo se recuerda 10 s para no recalcular en frío.
+ *   - Seguridad de la T1: el recorte completo del comprador con la constante en `false`, `Server-Timing` solo `total` para quien no es admin y
+ *     `semaforoCobertura` alrededor del cálculo.
  */
 
 type Fila = Record<string, unknown>;
@@ -313,6 +316,7 @@ describe("C-12 · la proyección es la del Flujo", () => {
 
 describe("respuesta de GET /api/cobertura", () => {
   it("200 con la forma de CoberturaApi, Server-Timing sin datos y OTROS fuera de las líneas", async () => {
+    est.usuario = { id: USUARIOS.admin.id, rol: "admin" };
     const r = await leer(await GET(pedir()));
     expect(r.s).toBe(200);
     const d = r.j.data;
@@ -325,6 +329,26 @@ describe("respuesta de GET /api/cobertura", () => {
     const st = r.h.get("Server-Timing") ?? "";
     expect(st).toMatch(/^[a-z_0-9]+;dur=\d+(\.\d+)?(, [a-z_0-9]+;dur=\d+(\.\d+)?)*$/);
     expect(st).toContain("total;dur=");
+    expect(st).toContain("stock;dur=");
+  });
+
+  it("Server-Timing: el admin ve el detalle por etapa y `cache`; los demás roles, solo `total`", async () => {
+    est.usuario = { id: USUARIOS.admin.id, rol: "admin" };
+    const frio = (await leer(await GET(pedir()))).h.get("Server-Timing") ?? "";
+    expect(frio.split(", ").map((x) => x.split(";")[0])).toEqual(expect.arrayContaining(["huella", "ctx", "stock", "resumenes", "armar", "total"]));
+    const caliente = (await leer(await GET(pedir()))).h.get("Server-Timing") ?? "";
+    expect(caliente).toContain("cache;dur=");
+    for (const [id, rol] of [
+      [USUARIOS.planner.id, "planner"],
+      [USUARIOS.planner.id, "gerente_compras"],
+      [USUARIOS.comprador.id, "comprador"],
+    ] as const) {
+      est.usuario = { id, rol };
+      expect((await leer(await GET(pedir()))).h.get("Server-Timing"), rol).toMatch(/^total;dur=\d+(\.\d+)?$/);
+    }
+    servicio.vaciarCacheCobertura();
+    est.usuario = { id: USUARIOS.planner.id, rol: "planner" };
+    expect((await leer(await GET(pedir()))).h.get("Server-Timing"), "planner en frío").toMatch(/^total;dur=\d+(\.\d+)?$/);
   });
 
   it("un parámetro cualquiera da 400", async () => {
@@ -393,7 +417,6 @@ describe("C-13 · «mía» por usuario, fuera de la caché, y cifras del plan po
     expect(Object.values(mias(b.j)).every((x) => x === false)).toBe(true);
     // La segunda lectura salió de la caché (no volvió a leer el stock).
     expect(est.llamadas.stock).toBe(1);
-    expect(b.h.get("Server-Timing")).toContain("cache;dur=");
   });
 
   it("recortarParaRol: con la constante en true el comprador ve todo; en false no trae las cifras del plan ni infantil", async () => {
@@ -412,23 +435,100 @@ describe("C-13 · «mía» por usuario, fuera de la caché, y cifras del plan po
     expect(servicio.recortarParaRol(api, "planner", false)).toBe(api);
     expect(servicio.recortarParaRol(api, "gerente_compras", false)).toBe(api);
   });
+
+  it("con la constante en false, el JSON del comprador no trae ningún campo ni aviso del plan (recorrido completo)", async () => {
+    est.usuario = { id: USUARIOS.comprador.id, rol: "comprador" };
+    const api = (await leer(await GET(pedir()))).j.data as Json;
+    // Se siembran todos los códigos y campos a quitar, para que el recorrido no pase por vacío.
+    api.lineas[0].avisos = [...servicio.AVISOS_LINEA_PLAN, "curva_plana", "gml_inactivo"];
+    api.avisos = [...api.avisos, ...servicio.AVISOS_PLAN.map((codigo) => ({ codigo, texto: "x" })), { codigo: "sin_clave", texto: "y" }];
+    api.parametros = { ...api.parametros, objetivo_infantil: 120000, objetivo_infantil_anio: 2027, nota: "nota", usuario_nombre: "Alguien" };
+    for (const l of api.lineas as Json[]) for (const c of servicio.CAMPOS_PLAN_LINEA) expect(l, c).toHaveProperty(c);
+    const antes = JSON.stringify(api);
+
+    const sin = JSON.parse(JSON.stringify(servicio.recortarParaRol(api as CoberturaApi, "comprador", false))) as Json;
+    expect(JSON.stringify(api)).toBe(antes); // no muta lo cacheado
+
+    const prohibidosLinea = new Set<string>(servicio.CAMPOS_PLAN_LINEA);
+    const codigosProhibidos = new Set<string>([...servicio.AVISOS_LINEA_PLAN, ...servicio.AVISOS_PLAN]);
+    const hallados: string[] = [];
+    const recorrer = (v: unknown, ruta: string, enLinea: boolean): void => {
+      if (typeof v === "string" && codigosProhibidos.has(v)) hallados.push(`${ruta} = ${v}`);
+      if (Array.isArray(v)) return v.forEach((x, i) => recorrer(x, `${ruta}[${i}]`, enLinea));
+      if (v === null || typeof v !== "object") return;
+      for (const [k, x] of Object.entries(v)) {
+        if (enLinea && prohibidosLinea.has(k)) hallados.push(`${ruta}.${k}`);
+        if (["infantil", "objetivo_infantil", "objetivo_infantil_anio", "nota", "usuario_nombre"].includes(k) && x !== null) hallados.push(`${ruta}.${k}`);
+        recorrer(x, `${ruta}.${k}`, enLinea);
+      }
+    };
+    for (const [i, l] of (sin.lineas as Json[]).entries()) recorrer(l, `$.lineas[${i}]`, true);
+    for (const [k, x] of Object.entries(sin)) if (k !== "lineas") recorrer(x, `$.${k}`, false);
+    expect(Object.keys(sin)).not.toContain("infantil");
+    expect(hallados).toEqual([]);
+
+    // Lo que no es del plan sigue: la venta, el IMI posible, los avisos que no delatan el plan y los parámetros de la banda.
+    expect(sin.lineas[0].avisos).toEqual(["curva_plana", "gml_inactivo"]);
+    expect((sin.avisos as Json[]).map((a) => a.codigo)).toContain("sin_clave");
+    expect([sin.parametros.banda_min, sin.parametros.banda_max, sin.parametros.meses_promedio]).toEqual([api.parametros.banda_min, api.parametros.banda_max, api.parametros.meses_promedio]);
+    expect(sin.lineas[0].venta).toEqual(api.lineas[0].venta);
+    expect(sin.lineas[0].mia).toBe(api.lineas[0].mia);
+    expect([sin.estado, sin.anio, sin.meses]).toEqual([api.estado, api.anio, api.meses]);
+  });
 });
 
 describe("C-15 · stock no disponible", () => {
-  it("fallo ⇒ 503 stock_no_disponible; la siguiente lectura vuelve a intentarlo (nada en caché) y responde 200", async () => {
-    est.stock = "falla";
-    const a = await leer(await GET(pedir()));
-    expect([a.s, a.j.codigo, a.j.error]).toEqual([503, "stock_no_disponible", servicio.MENSAJE_STOCK_NO_DISPONIBLE]);
-    est.stock = "ok";
-    const b = await leer(await GET(pedir()));
-    expect(b.s).toBe(200);
-    expect(est.llamadas.stock).toBe(2);
-    expect((b.j.data.lineas as Json[]).find((l) => l.lamina_id === "polos-alfa")?.stock_ini).toBe(500);
+  it("fallo ⇒ 503 stock_no_disponible con Retry-After; durante 10 s responde lo mismo SIN recalcular; después vuelve a intentarlo y responde 200", async () => {
+    const real = Date.now.bind(Date);
+    let desfase = 0;
+    const reloj = vi.spyOn(Date, "now").mockImplementation(() => real() + desfase);
+    try {
+      est.stock = "falla";
+      const a = await leer(await GET(pedir()));
+      expect([a.s, a.j.codigo, a.j.error]).toEqual([503, "stock_no_disponible", servicio.MENSAJE_STOCK_NO_DISPONIBLE]);
+      expect(a.h.get("Retry-After")).toBe("10");
+      expect(est.llamadas.stock).toBe(1);
+      est.stock = "ok";
+      const b = await leer(await GET(pedir()));
+      expect([b.s, b.j.codigo]).toEqual([503, "stock_no_disponible"]);
+      expect(est.llamadas.stock).toBe(1); // no recalculó
+      desfase = servicio.TTL_FALLA_STOCK_MS + 1;
+      const c = await leer(await GET(pedir()));
+      expect(c.s).toBe(200);
+      expect(est.llamadas.stock).toBe(2);
+      expect((c.j.data.lineas as Json[]).find((l) => l.lamina_id === "polos-alfa")?.stock_ini).toBe(500);
+    } finally {
+      reloj.mockRestore();
+    }
   });
   it("contexto nulo o excepción ⇒ también 503 (nunca stock 0)", async () => {
     est.stock = "nulo";
     expect((await leer(await GET(pedir()))).j.codigo).toBe("stock_no_disponible");
+    servicio.vaciarCacheCobertura();
     est.stock = "lanza";
     expect((await leer(await GET(pedir()))).j.codigo).toBe("stock_no_disponible");
+    expect(est.llamadas.stock).toBe(2);
+  });
+});
+
+describe("semaforoCobertura alrededor del cálculo en frío", () => {
+  it("sin cupo, la petición espera en cola; si la cola no la deja entrar, 503 lectura_lenta con Retry-After y no calcula", async () => {
+    const liberar = await servicio.semaforoCobertura.adquirir(0);
+    expect(liberar).not.toBeNull();
+    const pendiente = GET(pedir());
+    for (let i = 0; i < 200 && servicio.semaforoCobertura.enCola === 0; i++) await new Promise((r) => setTimeout(r, 1));
+    expect(servicio.semaforoCobertura.enCola).toBe(1);
+    servicio.semaforoCobertura.reiniciar(); // como si venciera el plazo de la cola
+    const r = await leer(await pendiente);
+    expect([r.s, r.j.codigo]).toEqual([503, "lectura_lenta"]);
+    expect(r.h.get("Retry-After")).not.toBeNull();
+    expect(est.llamadas.stock).toBe(0);
+    // Con cupo, calcula; y lo que sale de la caché no pide permiso.
+    expect((await leer(await GET(pedir()))).s).toBe(200);
+    const enCurso = servicio.semaforoCobertura.enCurso;
+    const l2 = await servicio.semaforoCobertura.adquirir(0);
+    expect((await leer(await GET(pedir()))).s).toBe(200);
+    l2?.();
+    expect([enCurso, est.llamadas.stock]).toEqual([0, 1]);
   });
 });

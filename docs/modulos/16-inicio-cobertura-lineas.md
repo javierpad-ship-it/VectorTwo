@@ -823,3 +823,16 @@ Construida por `backend` el 2026-12-11 sobre `ac2c806`, sin commit (la revisa `q
 14. **`estado` de una lámina sin decisión** = `"pendiente"` (el de `estadoDesdeResumen` sin resumen), para que la pantalla no tenga que distinguir «sin estado».
 15. **`api.guards.roles.test.ts`** prueba la ruta con el guard real y el servicio reemplazado por un stub: sin sesión 401; los cuatro roles 200 con `Server-Timing`; con un parámetro, 400 antes de calcular. La ruta se agregó a `LECTURAS_ABIERTAS_A_COMPRADOR` (decisión 310).
 16. **`tests/proyeccion.viva-pendientes-e1.test.ts`** buscaba el texto literal `es_viva: proy.data.es_viva === true` en `src/lib/mesa/servicio.ts`. Al extraer `resumenesDeLaminas`, `leerMesa` recibe la proyección ya resuelta y el texto pasa a ser `es_viva: proyeccion.es_viva === true`. Se actualizó el literal de la prueba. El comportamiento no cambia, y la prueba de igualdad (punto 3) lo confirma.
+
+**Arreglos de la auditoría de seguridad sobre la T1** (2026-12-11, sobre `57620b0`, sin commit):
+
+17. **Recorte completo del comprador** si `COMPRADOR_VE_CIFRAS_PLAN` pasa a `false`. La constante sigue en `true`, el defecto de §11.3. Con `false` se omiten:
+    - de cada línea, las cifras del plan y además `curva_origen`, más los avisos `sin_plan`, `cierre_menor_que_vendido`, `apertura_sin_valor` y `aprobacion_desactualizada`;
+    - de la respuesta, `infantil` y los avisos generales `k_infantil_extremo` e `infantil_sin_subgenero`;
+    - de `parametros`, `objetivo_infantil`, `objetivo_infantil_anio`, `nota` y `usuario_nombre`, que van en `null`.
+
+    La línea del comprador se arma con una **lista de campos permitidos**: un campo nuevo no le llega hasta que alguien lo agregue. El tipo es `CoberturaSinPlan` en `servicio.ts`. Si algún día se apaga la constante, `tipos-api.ts` debe declarar `curva_origen` opcional y la pantalla debe tolerar que falte. Una prueba recorre el JSON recortado y confirma que no queda ningún código ni campo prohibido.
+18. **`Server-Timing`:** el detalle por etapa y `cache` son solo para el admin; los demás roles reciben únicamente `total`.
+19. **Fallo de stock recordado 10 s** (`TTL_FALLA_STOCK_MS`). Tras un `503 stock_no_disponible`, durante 10 s se responde lo mismo (con `Retry-After: 10`) sin volver a calcular. El fallo sigue sin guardarse como resultado.
+20. **Semáforo del cálculo en frío.** `calcular` corre con permiso de un semáforo propio, `semaforoCobertura`: `Semaforo` de `src/lib/direccion/semaforo.ts`, sin cambiar contratos, con 1 cálculo a la vez y 8 s de cola. El permiso se pide dentro del cargador de la caché: las peticiones con la misma clave cuentan una vez y lo que sale de la caché no pide permiso. Sin cupo a tiempo, `503 lectura_lenta` con `Retry-After` (`respuestaColaLlena`). No se reutiliza `semaforoVenta` porque `calcular` puede pedirlo por dentro (`ventaPorAgrupacion`) y compartirlo lo trabaría.
+21. **Maestros fuera de la clave de caché** (punto 5 de la auditoría, aceptado). La clave lleva la huella del Flujo y la de la mesa, pero no los maestros: nombres de géneros, mundos y GML, el estado `activo` de un GML y el orden de los géneros. Un cambio en ellos tarda **como máximo 5 min** (el TTL del resultado) en verse en Inicio.

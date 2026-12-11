@@ -10,7 +10,10 @@ export const VERSION_METODO_COBERTURA = 1;
 
 /**
  * Pregunta 3 de §11 (defecto «sí»): el comprador ve las cifras del plan por línea (cierre, vendido, total del año siguiente, aperturas, fuente, estado,
- * aprobada e infantil). Si Javier dice que no, se pone en `false` y el servidor las omite para ese rol (`recortarParaRol`).
+ * aprobada e infantil). Si Javier dice que no, se pone en `false` y el servidor las omite para ese rol (`recortarParaRol`), junto con lo que delata el
+ * plan: `curva_origen`, los avisos de línea `sin_plan`, `cierre_menor_que_vendido`, `apertura_sin_valor` y `aprobacion_desactualizada`, los avisos
+ * generales `k_infantil_extremo` e `infantil_sin_subgenero`, y el objetivo de Infantil, su año, la nota y el autor de los parámetros. Con `false`,
+ * la pantalla recibe `curva_origen` ausente aunque `tipos-api.ts` lo declare obligatorio (ver `CoberturaSinPlan` en `servicio.ts`).
  */
 export const COMPRADOR_VE_CIFRAS_PLAN = true;
 

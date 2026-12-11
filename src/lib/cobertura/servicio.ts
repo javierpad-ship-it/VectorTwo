@@ -2,9 +2,10 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { NextResponse } from "next/server";
 import { error as errorRespuesta, errorConCodigo } from "@/lib/api/respuestas";
-import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
+import { esAdmin, puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import { hastaPorDefecto } from "@/lib/curvas/anios";
 import { CacheDireccion } from "@/lib/direccion/cache";
+import { respuestaColaLlena, Semaforo } from "@/lib/direccion/semaforo";
 import { leerHuellaBase } from "@/lib/flujo/consultas";
 import { planHorizonte } from "@/lib/flujo/filas";
 import { aniosDeCompras, clavesCache, jsonCanonico } from "@/lib/flujo/huella";
@@ -20,14 +21,16 @@ import { leerAsignacionesActivasDe } from "@/lib/responsables/consultas";
 import { hoyLima } from "@/lib/tiendas/estado";
 import { anioDeMesa, armarCobertura, horizonteCobertura, type AnioMesa, type CandidataCobertura, type EntradaCobertura, type LaminaInsumo, type RecepcionCobertura } from "./insumos";
 import { COBERTURA_POR_DEFECTO, COMPRADOR_VE_CIFRAS_PLAN, VERSION_METODO_COBERTURA } from "./parametros";
-import type { CoberturaApi, LineaCoberturaApi } from "./tipos-api";
+import type { CodigoAvisoCobertura, CodigoAvisoLinea, CoberturaApi, LineaCoberturaApi } from "./tipos-api";
 
 /**
  * Servicio de `GET /api/cobertura` (ficha 16 §3.4, M16). Lee con `supabaseAdmin()` (a través de los servicios de la mesa, del Flujo y de 07k), arma
  * con las funciones puras de `insumos.ts` y cachea el resultado SIN nada del usuario; `mia`, `mis_gm` y la omisión de cifras por rol se aplican
  * después. No elige proyección: usa la del Flujo (`proyeccionDeCompras` con el `anio` de `planHorizonte`), como `paresDelPlan` de M15.
  *
- * Un contexto de stock fallido o nulo es `503 stock_no_disponible` y no se cachea: con stock 0 todo saldría «corto».
+ * Un contexto de stock fallido o nulo es `503 stock_no_disponible` y no se guarda como resultado: con stock 0 todo saldría «corto». Para no
+ * recalcular en frío en cada petición mientras el stock no responde, el fallo se recuerda `TTL_FALLA_STOCK_MS` (10 s) y en ese lapso se contesta
+ * el mismo `503` sin calcular (seguridad de la T1, punto 3).
  */
 
 const sha = (t: string): string => createHash("sha256").update(t).digest("hex");
@@ -52,11 +55,33 @@ const MAX_CLAVES_VISTAS = 64;
 /** Meses de la proyección del Flujo por GML (doce valores), por `clavesCache(huella).proyeccion|id|año`. */
 const cacheMeses = new CacheDireccion<Record<string, number[]>>();
 
+/** Lo que se recuerda un `503 stock_no_disponible`: en ese lapso se responde lo mismo sin volver a calcular. */
+export const TTL_FALLA_STOCK_MS = 10_000;
+let stockCaidoHasta = 0;
+
+/**
+ * Cálculos en frío a la vez en el proceso (cada uno lee la proyección entera de dos años, el contexto de stock y la mesa). Se pide DENTRO del
+ * cargador de la caché: las peticiones con la misma clave comparten el vuelo único y cuentan una vez; lo que sale de la caché no pide permiso. Es
+ * un semáforo propio (no `semaforoVenta`): `calcular` puede pedir `semaforoVenta` por dentro (`ventaPorAgrupacion`) y compartirlo lo trabaría.
+ */
+export const MAX_CALCULOS_COBERTURA = 1;
+/** Espera en cola antes de responder `503 lectura_lenta`: un cálculo en frío cabe en 4 s (§5.10), así que entra quien espera detrás de uno o dos. */
+export const PLAZO_COLA_COBERTURA_MS = 8_000;
+export const semaforoCobertura = new Semaforo(MAX_CALCULOS_COBERTURA);
+
 export function vaciarCacheCobertura(): void {
   cacheResultado.vaciar();
   cacheReciente.vaciar();
   cacheMeses.vaciar();
   vistaPrimero.clear();
+  stockCaidoHasta = 0;
+  semaforoCobertura.reiniciar();
+}
+
+function stockNoDisponible(): NextResponse {
+  const r = errorConCodigo(MENSAJE_STOCK_NO_DISPONIBLE, 503, "stock_no_disponible");
+  r.headers.set("Retry-After", String(Math.ceil(TTL_FALLA_STOCK_MS / 1000)));
+  return r;
 }
 
 function primeraVez(clave: string, ahora: number): number {
@@ -100,30 +125,66 @@ class Tiempos {
   anotar(nombre: string, ms: number): void {
     this.marcas.push([nombre, ms]);
   }
-  /** Solo nombres y milisegundos, sin datos. */
-  texto(): string {
-    return this.marcas.map(([n, ms]) => `${n};dur=${ms.toFixed(1)}`).join(", ");
+  /** Solo nombres y milisegundos, sin datos. Con `soloTotal`, únicamente `total` (el detalle por etapa y `cache` son para el admin). */
+  texto(soloTotal = false): string {
+    return this.marcas
+      .filter(([n]) => !soloTotal || n === "total")
+      .map(([n, ms]) => `${n};dur=${ms.toFixed(1)}`)
+      .join(", ");
   }
 }
 
 // ─── Por usuario (paso 6 de §3.4) ───
 
-const CAMPOS_PLAN = ["aprobada", "estado", "fuente", "cierre", "vendido", "total_siguiente", "aperturas"] as const;
+/** Cifras del plan de cada línea que se omiten al comprador si `COMPRADOR_VE_CIFRAS_PLAN` es `false`, más `curva_origen` (delata si hay plan). */
+export const CAMPOS_PLAN_LINEA = ["aprobada", "estado", "fuente", "cierre", "vendido", "total_siguiente", "aperturas", "curva_origen"] as const;
+/** Avisos de línea que delatan el plan (sin plan, cierre contra vendido, aperturas, aprobación desactualizada). */
+export const AVISOS_LINEA_PLAN: readonly CodigoAvisoLinea[] = ["sin_plan", "cierre_menor_que_vendido", "apertura_sin_valor", "aprobacion_desactualizada"];
+/** Avisos generales que delatan el objetivo de Infantil o su reparto. */
+export const AVISOS_PLAN: readonly CodigoAvisoCobertura[] = ["k_infantil_extremo", "infantil_sin_subgenero"];
+
+/** Línea sin las cifras del plan. */
+export type LineaSinPlan = Omit<LineaCoberturaApi, (typeof CAMPOS_PLAN_LINEA)[number]>;
+/** La cobertura del comprador con `COMPRADOR_VE_CIFRAS_PLAN = false`: sin cifras del plan, sin `infantil`, sin avisos del plan y sin objetivo. */
+export type CoberturaSinPlan = Omit<CoberturaApi, "infantil" | "lineas"> & { lineas: LineaSinPlan[] };
 
 /**
- * Pregunta 3 de §11: si el comprador no debe ver las cifras del plan, se le omiten `cierre`, `vendido`, `total_siguiente`, `aperturas`, `fuente`,
- * `estado`, `aprobada` e `infantil` (la venta por mes sigue: sin ella no hay IMI, y es la misma información que el Flujo). Los demás roles, todo.
+ * Pregunta 3 de §11: si el comprador no debe ver las cifras del plan (`COMPRADOR_VE_CIFRAS_PLAN = false`), se le omiten de cada línea `cierre`,
+ * `vendido`, `total_siguiente`, `aperturas`, `fuente`, `estado`, `aprobada`, `curva_origen` y los avisos `AVISOS_LINEA_PLAN`; de la respuesta,
+ * `infantil` y los avisos `AVISOS_PLAN`; de los parámetros, el objetivo de Infantil, su año, la nota y quién los guardó (quedan en `null`). La venta
+ * por mes sigue: sin ella no hay IMI, y es la misma información que el Flujo. Los demás roles, todo. No muta lo cacheado.
  */
-export function recortarParaRol(api: CoberturaApi, rol: Rol, compradorVeCifras: boolean = COMPRADOR_VE_CIFRAS_PLAN): CoberturaApi {
+export function recortarParaRol(api: CoberturaApi, rol: Rol, compradorVeCifras: boolean = COMPRADOR_VE_CIFRAS_PLAN): CoberturaApi | CoberturaSinPlan {
   if (puedeEditarMaestros(rol) || compradorVeCifras) return api;
-  const lineas = api.lineas.map((l) => {
-    const copia: LineaCoberturaApi = { ...l };
-    for (const c of CAMPOS_PLAN) delete copia[c];
-    return copia;
-  });
+  // Lista de campos permitidos (no de prohibidos): un campo nuevo de la línea no viaja al comprador hasta que alguien lo agregue aquí.
+  const lineas = api.lineas.map(
+    (l): LineaSinPlan => ({
+      lamina_id: l.lamina_id,
+      titulo: l.titulo,
+      grupo: l.grupo,
+      subgenero: l.subgenero,
+      subgenero_orden: l.subgenero_orden,
+      mundo: l.mundo,
+      mundo_id: l.mundo_id,
+      es_otras: l.es_otras,
+      gml: l.gml,
+      mia: l.mia,
+      stock_ini: l.stock_ini,
+      llegadas: l.llegadas,
+      llegadas_vencidas: l.llegadas_vencidas,
+      avisos: l.avisos.filter((a) => !AVISOS_LINEA_PLAN.includes(a)),
+      venta: l.venta,
+      venta_extra: l.venta_extra,
+    })
+  );
   const { infantil, ...resto } = api;
   void infantil;
-  return { ...resto, lineas };
+  return {
+    ...resto,
+    parametros: { ...api.parametros, objetivo_infantil: null, objetivo_infantil_anio: null, nota: null, usuario_nombre: null },
+    avisos: api.avisos.filter((a) => !AVISOS_PLAN.includes(a.codigo)),
+    lineas,
+  };
 }
 
 /** `mia` de cada línea (alguno de sus GML propios cae en una combinación género × mundo del usuario) y `mis_gm`. No muta lo cacheado. */
@@ -167,21 +228,27 @@ async function proyeccionDelFlujo(d: Db, huella: HuellaBaseJson, kPrima: string)
 }
 
 /** Stock y llegadas por la entrada estricta de la mesa: un fallo, una excepción o un contexto nulo son `503 stock_no_disponible`. */
+/** Recuerda el fallo `TTL_FALLA_STOCK_MS` y devuelve el `503`. */
+function stockCaido(): Salida<never> {
+  stockCaidoHasta = Date.now() + TTL_FALLA_STOCK_MS;
+  return falla(stockNoDisponible());
+}
+
 async function stockEstricto(ctx: Ctx): Promise<Salida<ContextoStock>> {
   try {
     const r = await contextoStockEstricto(ctx);
     if (r.respuesta) {
       console.error(`[cobertura] stock y llegadas no disponibles (estado ${r.respuesta.status})`);
-      return falla(errorConCodigo(MENSAJE_STOCK_NO_DISPONIBLE, 503, "stock_no_disponible"));
+      return stockCaido();
     }
     if (!r.data) {
       console.error("[cobertura] stock y llegadas no disponibles: el mes publicado no tiene carga");
-      return falla(errorConCodigo(MENSAJE_STOCK_NO_DISPONIBLE, 503, "stock_no_disponible"));
+      return stockCaido();
     }
     return listo(r.data);
   } catch (e) {
     console.error("[cobertura] stock y llegadas no disponibles", e instanceof Error ? e.message : e);
-    return falla(errorConCodigo(MENSAJE_STOCK_NO_DISPONIBLE, 503, "stock_no_disponible"));
+    return stockCaido();
   }
 }
 
@@ -319,10 +386,20 @@ export type UsuarioCobertura = { perfilId: string; rol: Rol };
 const sinRespuestaDoble = (r: NextResponse): NextResponse => r.clone() as NextResponse;
 
 /**
- * `GET /api/cobertura` (§3.4). Devuelve la cobertura del usuario y el texto de `Server-Timing` (solo nombres y milisegundos). La caché guarda el
+ * Lo que corre en el cargador de la caché (una vez por clave, aunque lleguen varias peticiones): con el stock caído hace menos de
+ * `TTL_FALLA_STOCK_MS`, el mismo `503` sin calcular; si no, `calcular` con permiso de `semaforoCobertura` (sin cupo a tiempo, `503 lectura_lenta`).
+ */
+async function calcularProtegido(d: Db, huella: HuellaBaseJson, kPrima: string, t: Tiempos): Promise<Salida<CoberturaApi>> {
+  if (Date.now() < stockCaidoHasta) return falla(stockNoDisponible());
+  const r = await semaforoCobertura.conPermiso(PLAZO_COLA_COBERTURA_MS, () => calcular(d, huella, kPrima, t));
+  return r.cupo ? r.valor : falla(respuestaColaLlena());
+}
+
+/**
+ * `GET /api/cobertura` (§3.4). Devuelve la cobertura del usuario y el texto de `Server-Timing` (solo nombres y milisegundos; para quien no es admin, solo `total`). La caché guarda el
  * resultado sin usuario; un error (y un stock nulo) nunca se guarda.
  */
-export async function obtenerCobertura(usuario: UsuarioCobertura): Promise<Salida<{ cobertura: CoberturaApi; serverTiming: string }>> {
+export async function obtenerCobertura(usuario: UsuarioCobertura): Promise<Salida<{ cobertura: CoberturaApi | CoberturaSinPlan; serverTiming: string }>> {
   const t = new Tiempos();
   const inicio = performance.now();
   try {
@@ -347,7 +424,7 @@ export async function obtenerCobertura(usuario: UsuarioCobertura): Promise<Salid
     const ahora = Date.now();
     const cache = ahora - primeraVez(clave, ahora) < TTL_STOCK_MESA_MS ? cacheReciente : cacheResultado;
     const r = await cache.obtener<NextResponse>(clave, async () => {
-      const x = await calcular(d, hb, kPrima, t);
+      const x = await calcularProtegido(d, hb, kPrima, t);
       return x.respuesta ? { data: null, error: x.respuesta } : { data: x.data, error: null };
     });
     if (r.cacheada) t.anotar("cache", 0);
@@ -357,7 +434,7 @@ export async function obtenerCobertura(usuario: UsuarioCobertura): Promise<Salid
     const combinaciones = asignaciones.data.map((a) => ({ genero_id: a.genero_id, mundo_id: a.mundo_id }));
     const cobertura = recortarParaRol(aplicarUsuario(r.data, combinaciones), usuario.rol);
     t.anotar("total", performance.now() - inicio);
-    return listo({ cobertura, serverTiming: t.texto() });
+    return listo({ cobertura, serverTiming: t.texto(!esAdmin(usuario.rol)) });
   } catch (e) {
     console.error("[cobertura] no se pudo calcular", e instanceof Error ? e.message : e);
     return falla(errorRespuesta(MENSAJE_FALLO, 500));
