@@ -130,7 +130,8 @@ describe("el tablero con datos (§4.3 y §4.4)", () => {
   it("definiciones con `Ayuda`: IMI, quiebre, bajo, sano y exceso", () => {
     const h = pinta("admin", apiPantalla());
     expect(h).toContain("Meses de venta que cubre el stock proyectado al cierre de cada mes");
-    expect(h).toContain("IMI menor que 2 meses, con el valor redondeado a un decimal");
+    expect(h).toContain("IMI menor que 2 meses: el stock no alcanza");
+    expect(h).toContain("Cuenta el valor real: 8,01 se ve «8,0» pero ya es exceso.");
     expect(h).toContain("IMI desde 2 hasta menos de 4 meses");
     expect(h).toContain("IMI entre 4 y 8 meses, ambos incluidos");
     expect(h).toContain("IMI mayor que 8 meses, o stock sin venta");

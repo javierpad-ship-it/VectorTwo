@@ -2,6 +2,13 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.33.5 · M16 — 2026-12-11
+
+Respuestas de Javier sobre la 0.33.4. Es un parche: no hay migración, no cambia la forma de `GET /api/cobertura` y no hay rutas nuevas. Decisiones 480 y 481.
+
+- **El color del IMI se decide con el valor real, no con el redondeado** («según el real por más que redondees para mostrar»). La celda sigue mostrando un decimal, pero 1,99 se ve «2.0» y es Quiebre, 3,99 se ve «4.0» y es Bajo, y 8,01 se ve «8.0» y es Exceso. Esto aplica al indicador, la grilla, la leyenda y el Excel. Las ayudas y la explicación de la pantalla lo dicen. `VERSION_METODO_COBERTURA` pasa a 3.
+- **Javier confirma que cada comprador ve las filas de todos los compradores** en el bloque «Por comprador». Se mantiene lo publicado.
+
 ## 0.33.4 · M16 — 2026-12-11
 
 Dos pedidos de Javier sobre Inicio › Cobertura. Parche: sin migración ni rutas nuevas (`GET /api/cobertura` suma dos campos). Ficha `docs/modulos/16-inicio-cobertura-lineas.md` §14, decisiones 477 a 479. Hito: sección AT de `docs/pruebas/cowork-checklist.md`.

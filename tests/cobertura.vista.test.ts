@@ -63,21 +63,22 @@ describe("formato y semáforo de la celda (§4.4, §5.6)", () => {
     expect(textoImi(0)).toBe("0.0");
   });
 
-  it("C-5 en color con las cuatro bandas: 3,96 sano; 8,04 sano; 8,05 exceso; 1,95 bajo; 1,94 quiebre; ∞ exceso; nulo sin color", () => {
-    expect(claseCeldaImi(3.96, P)).toBe("bg-exito-suave text-exito");
-    expect(claseCeldaImi(8.04, P)).toBe("bg-exito-suave text-exito");
+  it("color con las cuatro bandas sobre el valor real: 3,96 bajo; 8,04 exceso; 8,05 exceso; 1,95 quiebre; 1,94 quiebre; ∞ exceso; nulo sin color", () => {
+    expect(claseCeldaImi(3.96, P)).toBe("bg-aviso-suave text-aviso");
+    expect(claseCeldaImi(8.04, P)).toBe(CLASE_BANDA.exceso);
     expect(claseCeldaImi(8.05, P)).toBe(CLASE_BANDA.exceso);
-    expect(claseCeldaImi(1.95, P)).toBe("bg-aviso-suave text-aviso");
+    expect(claseCeldaImi(1.95, P)).toBe("bg-quiebre-suave text-quiebre");
     expect(claseCeldaImi(1.94, P)).toBe("bg-quiebre-suave text-quiebre");
     expect(claseCeldaImi(0.94, P)).toBe("bg-quiebre-suave text-quiebre");
     expect(claseCeldaImi("inf", P)).toBe(CLASE_BANDA.exceso);
     expect(claseCeldaImi(null, P)).toBe("");
   });
 
-  it("bordes exactos en la celda: 1,99 y 2 naranja; 3,99 y 4 verde; 8 y 8,01 verde (se ven 8,0); 8,1 exceso", () => {
+  it("bordes exactos en la celda con el valor real: 1,99 rojo y 2 naranja; 3,99 naranja y 4 verde; 8 verde y 8,01 exceso (los dos se ven 8,0)", () => {
     const bajo = "bg-aviso-suave text-aviso";
     const sano = "bg-exito-suave text-exito";
-    expect([1.99, 2, 3.99, 4, 8, 8.01, 8.1].map((x) => claseCeldaImi(x, P))).toEqual([bajo, bajo, sano, sano, sano, sano, CLASE_BANDA.exceso]);
+    const quiebre = "bg-quiebre-suave text-quiebre";
+    expect([1.99, 2, 3.99, 4, 8, 8.01, 8.1].map((x) => claseCeldaImi(x, P))).toEqual([quiebre, bajo, bajo, sano, sano, CLASE_BANDA.exceso, CLASE_BANDA.exceso]);
     expect([1.99, 3.99, 8.01].map(textoImi)).toEqual(["2.0", "4.0", "8.0"]);
   });
 

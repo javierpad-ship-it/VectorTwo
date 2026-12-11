@@ -2,8 +2,8 @@ import type { BandaImi, GrupoCobertura, Imi, LineaCoberturaApi, ParametrosCobert
 
 /**
  * Cálculo de la cobertura de líneas (ficha 16 §5.6 y §5.8). PURO y sin imports de servidor: la MISMA función corre en el servidor (pruebas) y en el
- * navegador (filtros, «Mis GM», el interruptor de llegadas y el Excel, sin volver a pedir nada). Nada se redondea salvo para decidir banda y
- * «99+», que van sobre el valor redondeado a un decimal (decisión 306).
+ * navegador (filtros, «Mis GM», el interruptor de llegadas y el Excel, sin volver a pedir nada). Nada se redondea salvo para mostrar (un decimal y
+ * «99+», decisión 306); la banda se decide con el valor REAL (Javier, 2026-12-11, decisión 480).
  */
 
 /** Las cuatro bandas en el orden de la pantalla y del Excel (de menos a más cobertura). */
@@ -19,18 +19,20 @@ export function redondearImi(x: number): number {
 }
 
 /**
- * Una sola escala para el indicador, la grilla, la leyenda y el Excel (ajuste de Javier, 2026-12-11), sobre el valor REDONDEADO a un decimal (el
- * que se ve; decisión 306): `quiebre` < `banda_quiebre`; `bajo` desde `banda_quiebre` (incluido) hasta < `banda_min`; `sano` de `banda_min` a
- * `banda_max`, ambos incluidos; `exceso` > `banda_max` o «sin venta» (∞). `null` sin dato. Con 2/4/8: 1,94 → 1,9 quiebre; 1,99 → 2,0 bajo;
- * 3,99 → 4,0 sano; 8,04 → 8,0 sano; 8,05 → 8,1 exceso.
+ * Una sola escala para el indicador, la grilla, la leyenda y el Excel (ajuste de Javier, 2026-12-11), sobre el valor REAL, sin redondear
+ * («según el real por más que redondees para mostrar», decisión 480; reemplaza a la regla de la 306 para la banda): `quiebre` < `banda_quiebre`;
+ * `bajo` desde `banda_quiebre` (incluido) hasta < `banda_min`; `sano` de `banda_min` a `banda_max`, ambos incluidos; `exceso` > `banda_max` o
+ * «sin venta» (∞). `null` sin dato. Con 2/4/8: 1,99 (se ve 2,0) quiebre; 2 bajo; 3,99 (se ve 4,0) bajo; 4 y 8 sano; 8,01 (se ve 8,0) exceso.
  */
+const EPS_BANDA = 1e-9;
+
 export function bandaDe(imi: Imi, p: Banda): BandaImi | null {
   if (imi === null) return null;
   if (imi === "inf") return "exceso";
-  const r = redondearImi(imi);
-  if (r < p.banda_quiebre) return "quiebre";
-  if (r < p.banda_min) return "bajo";
-  if (r <= p.banda_max) return "sano";
+  // Tolerancia de coma flotante (1e-9), no de redondeo: 0,6 ÷ 0,3 da 1,9999999999999998 y es 2 exacto.
+  if (imi < p.banda_quiebre - EPS_BANDA) return "quiebre";
+  if (imi < p.banda_min - EPS_BANDA) return "bajo";
+  if (imi <= p.banda_max + EPS_BANDA) return "sano";
   return "exceso";
 }
 

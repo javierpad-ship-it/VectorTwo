@@ -195,7 +195,7 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
         </h2>
         <IntroPantalla pantalla="inicio.cobertura" resumen="Cuántos meses de venta cubre el stock proyectado de cada línea al cierre de cada mes.">
           Stock fin de mes = stock del mes anterior + llegadas − venta, sin bajar de 0; IMI = stock fin de mes ÷ venta promedio de los meses siguientes, y el
-          color se decide con el valor redondeado a un decimal, el que se ve. El stock de partida es el real de tiendas y CD al cierre del último mes
+          color se decide con el valor real, aunque se muestre redondeado a un decimal (8,01 se ve «8,0» y ya es exceso). El stock de partida es el real de tiendas y CD al cierre del último mes
           publicado. Llegan las compras con OC y lo recibido después del corte; con «Incluir compras sin OC», también las compras en negociación, propuesta
           o aprobación, y lo que tenía que llegar en meses ya cerrados se cuenta en el primer mes. La venta es la de la Mesa de decisión: lo aprobado o, sin
           decisión vigente, la propuesta de Claudio con sus ajustes (en Infantil, escalada a su objetivo si lo hay), repartida por mes con la curva de la

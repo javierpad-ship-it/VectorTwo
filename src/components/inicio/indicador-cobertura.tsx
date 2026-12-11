@@ -46,9 +46,9 @@ const CLASE_RENGLON: Record<Renglon["tipo"], string | undefined> = {
 export function ayudasBanda(p: ParametrosIndicador): Record<BandaImi | "imi", string> {
   return {
     imi: `Meses de venta que cubre el stock proyectado al cierre de cada mes: stock fin de mes ÷ venta promedio de los ${p.meses_promedio} meses siguientes. No es el IMI del Flujo, que divide por el promedio de los 12 meses siguientes y usa su propia banda.`,
-    quiebre: `IMI menor que ${p.banda_quiebre} meses, con el valor redondeado a un decimal (el que se ve): el stock no alcanza para ${p.banda_quiebre} meses de venta.`,
-    bajo: `IMI desde ${p.banda_quiebre} hasta menos de ${p.banda_min} meses, con el valor redondeado a un decimal.`,
-    sano: `IMI entre ${p.banda_min} y ${p.banda_max} meses, ambos incluidos, con el valor redondeado a un decimal.`,
+    quiebre: `IMI menor que ${p.banda_quiebre} meses: el stock no alcanza para ${p.banda_quiebre} meses de venta.`,
+    bajo: `IMI desde ${p.banda_quiebre} hasta menos de ${p.banda_min} meses.`,
+    sano: `IMI entre ${p.banda_min} y ${p.banda_max} meses, ambos incluidos. Cuenta el valor real: 8,01 se ve «8,0» pero ya es exceso.`,
     exceso: `IMI mayor que ${p.banda_max} meses, o stock sin venta en los meses siguientes («sin venta»).`,
   };
 }

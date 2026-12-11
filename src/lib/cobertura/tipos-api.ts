@@ -21,7 +21,7 @@ export type LlegadasCobertura = (typeof LLEGADAS_COBERTURA)[number];
 export type ParametrosCoberturaApi = {
   /** `null` mientras los parámetros sean la constante (T1 y T2; la tabla versionada es la T3). */
   version: number | null;
-  /** Por debajo (con el IMI redondeado a un decimal), «Quiebre»; desde aquí hasta `banda_min`, «Bajo». */
+  /** Por debajo (con el IMI real, sin redondear), «Quiebre»; desde aquí hasta `banda_min`, «Bajo». */
   banda_quiebre: number;
   /** Desde aquí (incluido) hasta `banda_max` (incluido), «Sano»; por encima de `banda_max`, «Exceso». */
   banda_min: number;

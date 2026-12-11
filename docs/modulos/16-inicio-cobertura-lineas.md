@@ -574,7 +574,7 @@ Precondición: las láminas existen en producción (212 el 2026-12-11). Si Javie
 - **303 · Curva de `Y+1` y reparto del resto de `Y`** con los meses de la proyección del Flujo; respaldo de subtotal y plana, con aviso.
 - **304 · Llegadas** del contexto de la mesa: vencidas al primer mes por serie, recepciones `> k'` en su mes, cierres de 08e nada (262), posteriores fuera; posible = `ESTADOS_COMPRA_POSIBLES` del Flujo sobre `estado_compra` (campo aditivo de `CandidataLlegada`); por defecto suman firmes y posibles, con interruptor. M16 no toca `src/lib/flujo/`.
 - **305 · «IMI a 3 meses» con banda propia**, separada de `flujo_parametros`.
-- **306 · Banda, semáforo y «99+» sobre el valor redondeado a un decimal.**
+- **306 · Banda, semáforo y «99+» sobre el valor redondeado a un decimal.** *(Para la banda, reemplazada por la 480: se decide con el valor real.)*
 - **307 · Agregados con `Σ end ÷ Σ avg`**; cobertura completa limitada a las líneas con venta de `Y+1`.
 - **308 · Ajuste de Infantil** con `k = max(0, objetivo − aprobado) ÷ Claudio sin decisión`, solo para el año `Y+1` y solo en Inicio; aviso fuera de [0,5; 2] o con `k = 0`.
 - **309 · Parámetros en constante; tabla versionada `parametros_cobertura` solo cuando Javier pida moverlos** (T3, migración `0M16`, la siguiente libre al cerrar).
@@ -675,7 +675,7 @@ El 2026-12-11 hay cambios sin commitear en `src/components/compras/agrupadores/*
 6. **¿Cuántas columnas al cambiar de año?** *Por defecto: hasta diciembre del año que decide la mesa (hoy 13), y si fueran más de 15, los 13 meses siguientes al corte. El año solo cambia cuando la mesa nueva tiene corrida vigente y al menos una aprobación.*
 7. **¿El estado de los módulos pasa a «Acerca de Vector2»?** *Por defecto: sí.*
 8. **¿La hoja `cobertura` va también en el Excel de la Mesa?** *Por defecto: sí.*
-9. **¿El color se decide con el número redondeado que se ve?** *Por defecto: sí.*
+9. **¿El color se decide con el número redondeado que se ve?** *Por defecto: sí.* **Respuesta de Javier (2026-12-11): no, con el valor real** (decisión 480).
 10. **¿El género `OTROS` tiene mercadería infantil sin subgénero?** *Por defecto: no se sabe; su stock y sus llegadas se muestran aparte, sin sumar a ninguna línea.*
 11. **¿Llevamos al maestro de géneros a qué grupo (Hombre, Mujer, Infantil) pertenece cada uno, para que un subgénero nuevo no requiera código?** *Por defecto: no por ahora.*
 12. **¿Basta con el proveedor como origen de las llegadas (visible en el Flujo), ya que el contrato no existe?** *Por defecto: sí.*
@@ -890,7 +890,7 @@ Hasta `0.33.3` había dos escalas para el mismo número: el indicador contaba tr
 | Exceso | > 8 o «sin venta» | rojo con rayado |
 
 - **Lectura del pedido.** Javier escribió «3–4» para Bajo y «< 8» para Exceso. Se tomó 2–4, para que entre 2 y 3 no quede un hueco sin banda, y > 8, que es lo que dice el resto del pedido. Si quiso otra cosa, se cambian los parámetros.
-- **El borde se decide con el valor redondeado a un decimal**, el que se lee (decisión 306): 1,99 se muestra «2.0» y es Bajo; 3,99 se muestra «4.0» y es Sano; 8,01 se muestra «8.0» y es Sano; 8,05 se muestra «8.1» y es Exceso. El límite inferior de cada rango es de la banda de arriba (2,0 es Bajo, 4,0 es Sano) y 8,0 es Sano.
+- **El borde se decide con el valor REAL** (decisión 480, `0.33.5`; en `0.33.4` se decidía con el redondeado). La celda muestra un decimal, pero 1,99 se ve «2.0» y es Quiebre, 3,99 se ve «4.0» y es Bajo, y 8,01 se ve «8.0» y es Exceso. El límite inferior de cada rango pertenece a la banda de arriba (2 es Bajo, 4 es Sano) y 8 exacto es Sano.
 - **Parámetros.** `COBERTURA_POR_DEFECTO` suma `banda_quiebre: 2`; `banda_min` (4) y `banda_max` (8) no cambian. Los umbrales salen de los parámetros, no están fijos en el código. `VERSION_METODO_COBERTURA` pasa de 1 a 2, así que la caché de la cobertura se recalcula una vez al publicar. Si se construye la T3 (§2.2), la tabla necesitará la columna `banda_quiebre`.
 - **El rayado del exceso.** Quiebre y exceso son rojos porque los dos son un problema, pero no pueden distinguirse solo por el tono. El exceso lleva un rayado a 135°: en la celda de la grilla, el rosa del quiebre con líneas blancas finas (el texto rojo mide 6,6:1 sobre el rosa y 8,2:1 sobre el blanco); en la barra y en la muestra del indicador, el rojo del quiebre con franjas rosas. Además, cada banda lleva siempre su nombre al lado del color: en los encabezados del indicador («Quiebre < 2»), en la tabla de la tarjeta del celular y en la leyenda de la grilla.
 - **Colores de las cifras del indicador.** Quiebre y exceso en `text-quiebre`; Bajo en `text-alerta` y no en `text-aviso`, porque sobre el fondo gris de la fila Total `aviso` queda en 4,4:1 (no llega a AA) y `alerta` en 4,9:1; Sano en `text-exito`.
