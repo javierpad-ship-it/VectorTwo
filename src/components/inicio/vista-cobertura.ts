@@ -357,14 +357,14 @@ export type EnlaceFlujo = {
  * Destino en el Flujo (contrato de URL por id de UX 3, armado con `consultaFlujo`): con un GML, su género, mundo y línea y `llegadas=linea:<gml>`;
  * con varios, el Flujo filtrado por género (y mundo si la lámina tiene uno). Excepción de la decisión 297 (`veSoloSusGmEnLlegadas`): con una línea
  * de GM ajeno, sin `llegadas=` y con el rótulo que lo explica. Para quien puede tener GM, una línea ajena abre en «Todas» (`mio=0`): si no, el
- * Flujo abriría en «Mis líneas» y la escondería.
+ * Flujo abriría en «Mis líneas» y la escondería. 08j §5.5: con «Incluir compras sin OC» apagado en Inicio, el Flujo abre también apagado (`sin_oc=0`).
  */
-export function enlaceFlujo(l: Pick<LineaCoberturaApi, "gml" | "mundo_id" | "mia">, rol: Rol): EnlaceFlujo {
+export function enlaceFlujo(l: Pick<LineaCoberturaApi, "gml" | "mundo_id" | "mia">, rol: Rol, incluyeSinOc = true): EnlaceFlujo {
   const ajena = !l.mia;
   const excepcion = veSoloSusGmEnLlegadas(rol) && ajena;
   const rotulo = excepcion ? "Ver en el Flujo (las llegadas las ve su responsable)" : "Ver llegadas en el Flujo";
   const mio = puedeSerResponsableGm(rol) && ajena ? false : null;
-  if (l.gml.length === 0) return { href: "/compras/flujo", rotulo, conLlegadas: false, excepcion };
+  if (l.gml.length === 0) return { href: incluyeSinOc ? "/compras/flujo" : "/compras/flujo?sin_oc=0", rotulo, conLlegadas: false, excepcion };
   const g = l.gml[0];
   const uno = l.gml.length === 1;
   const llegadas = uno && !excepcion ? `linea:${g.id}` : null;
@@ -375,6 +375,7 @@ export function enlaceFlujo(l: Pick<LineaCoberturaApi, "gml" | "mundo_id" | "mia
     mundo: uno ? g.mundo_id : l.mundo_id,
     linea: uno ? g.linea_id : null,
     llegadas,
+    incluyeSinOc,
   });
   return { href: q === "" ? "/compras/flujo" : `/compras/flujo?${q}`, rotulo, conLlegadas: llegadas !== null, excepcion };
 }

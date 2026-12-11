@@ -40,6 +40,8 @@ export const contextoHuecoSchema = z.object({
   hueco_meses: z.coerce.number().int().min(1).max(24).optional(),
   hueco_saldo: z.coerce.number().int().min(0).max(10_000_000).optional(),
   hueco_mes: z.string().regex(MES).optional(),
+  /** 08j: el modo de la pantalla de origen; solo «0» (apagado) viaja. */
+  hueco_sin_oc: z.literal("0").optional(),
   volver: volverSchema.optional(),
 });
 
@@ -58,9 +60,14 @@ export type ContextoHueco = {
   mesVisto: string | null;
   /** A dónde lleva «Volver al hueco» (ruta interna validada). */
   volver: string | null;
+  /**
+   * 08j: el modo de «Incluir compras sin OC» con que se vio el hueco (`hueco_sin_oc=0` = apagado). El recuadro lee la fila con ese modo, así que
+   * «cambió desde que lo viste» compara cifras del mismo modo.
+   */
+  incluyeSinOc: boolean;
 };
 
-const CLAVES_HUECO = ["hueco_gml", "hueco_agr", "hueco_eq", "hueco_meses", "hueco_saldo", "hueco_mes"] as const;
+const CLAVES_HUECO = ["hueco_gml", "hueco_agr", "hueco_eq", "hueco_meses", "hueco_saldo", "hueco_mes", "hueco_sin_oc"] as const;
 
 function campo<S extends z.ZodType>(schema: S, valor: string | null): z.infer<S> | null {
   if (valor === null) return null;
@@ -85,6 +92,7 @@ export function leerContextoHueco(get: (k: string) => string | null): { contexto
       saldoVisto: campo(s.hueco_saldo, get("hueco_saldo")) ?? null,
       mesVisto: campo(s.hueco_mes, get("hueco_mes")) ?? null,
       volver: campo(s.volver, get("volver")) ?? null,
+      incluyeSinOc: campo(s.hueco_sin_oc, get("hueco_sin_oc")) !== "0",
     },
     invalido: false,
   };
@@ -99,17 +107,19 @@ export function consultaContextoHueco(c: ContextoHueco): URLSearchParams {
   if (c.meses !== null) q.set("hueco_meses", String(c.meses));
   if (c.saldoVisto !== null) q.set("hueco_saldo", String(c.saldoVisto));
   if (c.mesVisto) q.set("hueco_mes", c.mesVisto);
+  if (!c.incluyeSinOc) q.set("hueco_sin_oc", "0");
   if (c.volver) q.set("volver", c.volver);
   return q;
 }
 
 /**
  * El enlace de «Comprar» (contrato reutilizable: lo usan Huecos y el Flujo, y lo usará «Comprar» de Pendientes, 08d P4). Lo que no pasaría la
- * validación (un `volver` fuera de la lista, un saldo fuera de rango) no se escribe.
+ * validación (un `volver` fuera de la lista, un saldo fuera de rango) no se escribe. 08j: con `incluyeSinOc: false` (la pantalla de origen con
+ * «Incluir compras sin OC» apagado) escribe `hueco_sin_oc=0`; encendido (o sin decirlo), nada.
  */
 export function hrefComprar(
   f: { gml_id: string; equivalencia_id: string | null; agrupacion_marca_id: string },
-  op: { meses: number; saldo: number; mes: string | null; volver: string },
+  op: { meses: number; saldo: number; mes: string | null; volver: string; incluyeSinOc?: boolean },
 ): string {
   const q = new URLSearchParams({ nueva: "1", hueco_gml: f.gml_id, hueco_agr: f.agrupacion_marca_id });
   if (f.equivalencia_id) q.set("hueco_eq", f.equivalencia_id);
@@ -117,6 +127,7 @@ export function hrefComprar(
   const saldo = Math.round(op.saldo);
   if (saldo >= 0 && saldo <= 10_000_000) q.set("hueco_saldo", String(saldo));
   if (op.mes && MES.test(op.mes)) q.set("hueco_mes", op.mes);
+  if (op.incluyeSinOc === false) q.set("hueco_sin_oc", "0");
   if (volverSchema.safeParse(op.volver).success) q.set("volver", op.volver);
   return `/compras/registro?${q.toString()}`;
 }
@@ -130,16 +141,22 @@ export function normalizarContexto(c: ContextoHueco, catalogo: Pick<CatalogoCapt
   return c;
 }
 
-/** La fila del flujo del contexto (para `GET /api/flujo/fila`); `null` sin agrupación (B1). */
-export function claveDeContexto(c: ContextoHueco): { gml_id: string; equivalencia_id: string | null; agrupacion_marca_id: string } | null {
-  return c.agr === null ? null : { gml_id: c.gml, equivalencia_id: c.eq, agrupacion_marca_id: c.agr };
+/**
+ * La fila del flujo del contexto (para `GET /api/flujo/fila`), con el modo con que se vio el hueco (08j: `incluye_sin_oc: false` solo apagado);
+ * `null` sin agrupación (B1).
+ */
+export function claveDeContexto(c: ContextoHueco): { gml_id: string; equivalencia_id: string | null; agrupacion_marca_id: string; incluye_sin_oc?: boolean } | null {
+  if (c.agr === null) return null;
+  const clave = { gml_id: c.gml, equivalencia_id: c.eq, agrupacion_marca_id: c.agr };
+  return c.incluyeSinOc ? clave : { ...clave, incluye_sin_oc: false };
 }
 
-/** Destino de «Volver al hueco»: `volver` tal cual; sin él, la fila (`enlaceFila`); sin agrupación, Huecos. */
+/** Destino de «Volver al hueco»: `volver` tal cual; sin él, la fila (`enlaceFila`, con `sin_oc=0` si se vio así); sin agrupación, Huecos. */
 export function destinoVolver(c: ContextoHueco): string {
   if (c.volver) return c.volver;
   const clave = claveDeContexto(c);
-  return clave === null ? "/compras" : enlaceFila(clave);
+  if (clave === null) return c.incluyeSinOc ? "/compras" : "/compras?sin_oc=0";
+  return enlaceFila(clave, c.incluyeSinOc ? "" : "sin_oc=0");
 }
 
 /**
@@ -304,6 +321,11 @@ export type ReferenciaHueco = {
   /** Las llegadas posibles (compras antes de la OC) de la fila; vacía si `llegadas_ocultas` (decisión 297). */
   posiblesLista: LlegadaApi[];
   posiblesOcultos: boolean;
+  /**
+   * 08j: el modo con que el servidor calculó la fila (`detalle.incluye_sin_oc`). Encendido, el saldo YA descuenta las compras sin OC: no se
+   * simula aparte «con posibles» (`aporteConPosibles` da `null`, contaría dos veces).
+   */
+  incluyeSinOc: boolean;
 };
 
 const desdeK = (meses: readonly { periodo: string; saldo: number }[], kPrima: string, periodos: readonly string[]): number[] => {
@@ -352,6 +374,7 @@ export function referenciaHueco(detalle: FilaFlujoDetalleApi, n: number): Refere
     posiblesTotalTramo: posiblesTramo.reduce((a, p) => a + p.unidades, 0),
     posiblesLista: detalle.llegadas_ocultas ? [] : (detalle.llegadas ?? []).filter((l) => !l.firme && ESTADOS_LLEGADA_POSIBLES.includes(l.estado)),
     posiblesOcultos: detalle.llegadas_ocultas,
+    incluyeSinOc: detalle.incluye_sin_oc !== false,
   };
 }
 
@@ -559,12 +582,13 @@ export type AporteConPosibles = { posibles: number; quedaTramo: number; desdeTra
 /**
  * La misma simulación sumando los posibles del tramo (compras sin confirmar). En una fila SIN subflujo basta `posibles_por_mes`; en una fila
  * CON subflujo no se pueden atribuir a un componente (`LlegadaApi` no trae `marca_id`) y devuelve `null`: la pantalla muestra solo su total.
+ * 08j: con «Incluir compras sin OC» encendido (`r.incluyeSinOc`) el saldo ya las descuenta y devuelve `null` (sumarlas otra vez contaría dos veces).
  */
 export function aporteConPosibles(
-  r: Pick<ReferenciaHueco, "periodos" | "n" | "componentes" | "conSubflujo" | "posiblesTramo" | "posiblesTotalTramo" | "saldoTramo">,
+  r: Pick<ReferenciaHueco, "periodos" | "n" | "componentes" | "conSubflujo" | "posiblesTramo" | "posiblesTotalTramo" | "saldoTramo" | "incluyeSinOc">,
   aporte: Pick<AporteHueco, "porComponente">,
 ): AporteConPosibles | null {
-  if (r.conSubflujo || r.posiblesTotalTramo <= 0) return null;
+  if (r.incluyeSinOc || r.conSubflujo || r.posiblesTotalTramo <= 0) return null;
   const H = r.periodos.length;
   const posibles = new Array<number>(H).fill(0);
   for (const p of r.posiblesTramo) {
@@ -627,11 +651,27 @@ export function usarSaldo(b: BorradorLinea, saldo: number, mes: string): Borrado
   return { ...b, unidades: String(saldo), partir: false, entregas: [], mes: b.mes || mes };
 }
 
-/** El renglón fijo del formulario: «Hueco: saldo ene–jun 1 200 u (con lo firme en camino ya descontado) · hace falta desde ene-27». */
+/**
+ * El renglón fijo del formulario: «Hueco: saldo ene–jun 1 200 u (con lo firme en camino ya descontado) · hace falta desde ene-27». 08j: con las
+ * compras sin OC sumando, «(con lo con OC en camino y las compras sin OC ya descontados)».
+ */
 export function textoReferenciaLinea(r: ReferenciaHueco): string {
   const necesidad = r.mesNecesidad ? ` · hace falta desde ${mesCorto(r.mesNecesidad)}` : "";
-  return `Hueco: saldo ${rotuloTramo(r)} ${unidades(r.saldoTramo)} u (con lo firme en camino ya descontado)${necesidad}`;
+  return `Hueco: saldo ${rotuloTramo(r)} ${unidades(r.saldoTramo)} u (${textoDescuentaSaldo(r.incluyeSinOc, "renglon")})${necesidad}`;
 }
+
+/**
+ * Lo que el saldo del recuadro ya descuenta (08j §5.2), según el modo: «ya descuenta lo con OC en camino y las compras sin OC» o, apagado, el
+ * texto de antes («ya descuenta lo firme en camino»). `renglon` = la variante del renglón fijo del formulario.
+ */
+export function textoDescuentaSaldo(incluyeSinOc: boolean, forma: "recuadro" | "renglon" = "recuadro"): string {
+  if (forma === "renglon") return incluyeSinOc ? "con lo con OC en camino y las compras sin OC ya descontados" : "con lo firme en camino ya descontado";
+  return incluyeSinOc ? "ya descuenta lo con OC en camino y las compras sin OC" : "ya descuenta lo firme en camino";
+}
+
+/** El título de la lista de compras sin OC del recuadro (08j §5.2), según si ya están restadas del saldo. */
+export const tituloComprasSinOc = (incluyeSinOc: boolean): string =>
+  incluyeSinOc ? "Compras sin OC para esta fila (ya restadas del saldo):" : "Compras sin OC para esta fila (no restadas del saldo):";
 
 // ─── Estado de la referencia (§4.4, casos B) ───
 

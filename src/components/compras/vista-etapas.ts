@@ -83,7 +83,7 @@ export const ETIQUETA_GRUPO_ETAPA: Record<GrupoEtapa, string> = {
 };
 
 export const AYUDA_GRUPO_ETAPA: Record<GrupoEtapa, string> = {
-  antes_oc: "Negociación, propuesta y aprobaciones: no cuentan en el flujo",
+  antes_oc: "Negociación, propuesta y aprobaciones: suman en el flujo como compras sin OC",
   por_aprobar: "Las que esperan tu aprobación (o, si eres administrador, las que puedes aprobar en sustitución)",
   oc_emitida: "Con OC emitida y todavía por recibir: cuentan en el flujo",
   recibidas: "Recibidas, también con el saldo cancelado",
@@ -342,6 +342,10 @@ export function textoAprobadoresSa(a: Pick<AprobadoresApi, "sa"> & Partial<Pick<
   return usuarios ?? (externos ? `${externos}, por correo` : null);
 }
 
+/** 08j §5.3 (decisión 473): cómo cuenta en el flujo una compra antes de la OC, en mitad de una frase y como frase suelta. */
+const SUMA_SIN_OC = "suma en el flujo como compra sin OC";
+const SUMA_SIN_OC_FRASE = "Suma en el flujo como compra sin OC.";
+
 /**
  * La nota de la etapa en el detalle: qué falta y quién lo hace (§4.2 y §4.3: «los demás roles ven quién aprueba en el detalle»). En
  * propuesta y aprobaciones agrega que el contenido no se edita (R-5).
@@ -353,20 +357,20 @@ export function notaEtapa(c: CompraEtapa & Pick<CompraApi, "puede" | "lineas">, 
   const congelada = " Mientras esté en aprobación, sus líneas y su cabecera no se editan: para cambiar algo, devuélvela a negociación (se pierden las aprobaciones). La OC, el viaje, el embarque, las fotos, la descripción y el modelo sí.";
   switch (etapa) {
     case "negociacion":
-      if (c.lineas.length === 0) return "Negociación: no cuenta en el flujo. Agrega al menos una línea para poder enviarla a aprobación.";
+      if (c.lineas.length === 0) return `Negociación: ${SUMA_SIN_OC}. Agrega al menos una línea para poder enviarla a aprobación.`;
       return c.puede.proponer
-        ? "Negociación: no cuenta en el flujo. Cuando esté lista, envíala a aprobación."
-        : "Negociación: no cuenta en el flujo. La envía a aprobación quien la creó, el gerente de compras, el planner o el administrador.";
+        ? `Negociación: ${SUMA_SIN_OC}. Cuando esté lista, envíala a aprobación.`
+        : `Negociación: ${SUMA_SIN_OC}. La envía a aprobación quien la creó, el gerente de compras, el planner o el administrador.`;
     case "propuesta": {
       const q = quienes("jpa");
-      return `Propuesta: espera la aprobación de JPA${q ? ` (${q})` : ""}. No cuenta en el flujo.${congelada}`;
+      return `Propuesta: espera la aprobación de JPA${q ? ` (${q})` : ""}. ${SUMA_SIN_OC_FRASE}${congelada}`;
     }
     case "aprobacion_jpa": {
       const q = quienes("sa");
-      return `JPA ya aprobó: espera la aprobación de SA${q ? ` (${q})` : ""}, que tiene que ser otra persona. No cuenta en el flujo.${congelada}`;
+      return `JPA ya aprobó: espera la aprobación de SA${q ? ` (${q})` : ""}, que tiene que ser otra persona. ${SUMA_SIN_OC_FRASE}${congelada}`;
     }
     case "aprobacion_sa":
-      return `SA ya aprobó: lista para emitir la OC (la emiten el gerente de compras, el planner o el administrador). Entra al flujo cuando se emita.${congelada}`;
+      return `SA ya aprobó: lista para emitir la OC (la emiten el gerente de compras, el planner o el administrador). Suma en el flujo como compra sin OC; con la OC pasa a contar como firme.${congelada}`;
     default:
       return null;
   }

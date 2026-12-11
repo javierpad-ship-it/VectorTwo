@@ -21,8 +21,10 @@ describe("hojasFlujo (regla 10)", () => {
     const hoja = hojaFlujo(flujo);
     expect(hoja[0]).toEqual(["GÉNERO", "MUNDO", "LÍNEA", "EQUIVALENCIA", "AGRUPACIÓN DE MARCA", "MAGNITUD", ...flujo.datos.periodos]);
     const conReposicion = flujo.filas.filter((f) => f.serie.reposicion).length;
-    // 8 magnitudes por fila (7 sin reposición directa) y las de los totales
-    expect(hoja.length).toBe(1 + flujo.filas.length * 7 + conReposicion + 7);
+    const conPosibles = flujo.filas.filter((f) => f.serie.posibles).length;
+    // 7 magnitudes por fila, más «Reposición directa esperada» y «Posibles (sin OC)» (08j) solo si la fila las trae; en TOTAL, «Posibles (sin OC)»
+    // siempre y la reposición solo si hay.
+    expect(hoja.length).toBe(1 + flujo.filas.length * 7 + conReposicion + conPosibles + 8 + (flujo.totales.reposicion ? 1 : 0));
     expect(hoja.every((fila) => fila.length === hoja[0].length)).toBe(true);
   });
 

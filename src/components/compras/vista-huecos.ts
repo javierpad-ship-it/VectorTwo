@@ -8,7 +8,9 @@ import {
   catalogoDeHuecos,
   deHuecos,
   escribirFiltrosCompartidos,
+  escribirIncluyeSinOc,
   leerFiltrosCompartidos,
+  leerIncluyeSinOc,
   normalizarCascada,
   type Alcance,
   type CatalogoFiltros,
@@ -40,17 +42,25 @@ export type ParametrosHuecos = FiltrosCompartidos & {
   estado: EstadoHuecos;
   /** `null` = `parametros.meses_tarjeta`. */
   meses: number | null;
+  /**
+   * 08j (decisión 469): «Incluir compras sin OC». Como `meses`, viaja al servidor porque cambia las cifras: un hueco cubierto por una compra sin
+   * OC deja de ser hueco. Solo apagado se escribe (`sin_oc=0`); «Quitar filtros» no lo toca.
+   */
+  incluyeSinOc: boolean;
 };
 
-export const PARAMETROS_HUECOS_VACIOS: ParametrosHuecos = { mio: null, estado: "todos", meses: null, genero: null, mundo: null, linea: null, agrupacion: null };
+export const PARAMETROS_HUECOS_VACIOS: ParametrosHuecos = { mio: null, estado: "todos", meses: null, genero: null, mundo: null, linea: null, agrupacion: null, incluyeSinOc: true };
 
-/** Los propios de Huecos (§3.1.2): `estado` y `meses`. */
-function leerPropios(get: (clave: string) => string | null): Pick<ParametrosHuecos, "estado" | "meses"> {
+type PropiosHuecos = Pick<ParametrosHuecos, "estado" | "meses" | "incluyeSinOc">;
+
+/** Los propios de Huecos (§3.1.2): `estado`, `meses` y, desde 08j, `sin_oc`. */
+function leerPropios(get: (clave: string) => string | null): PropiosHuecos {
   const estado = get("estado");
   const meses = Number(get("meses"));
   return {
     estado: ORDEN_ESTADO.includes(estado as EstadoHuecos) ? (estado as EstadoHuecos) : "todos",
     meses: Number.isInteger(meses) && meses >= 1 && meses <= 24 ? meses : null,
+    incluyeSinOc: leerIncluyeSinOc(get),
   };
 }
 
@@ -58,7 +68,7 @@ function leerPropios(get: (clave: string) => string | null): Pick<ParametrosHuec
  * La lectura completa de la URL de Huecos: los parámetros (ids) y, aparte, la compatibilidad de §3.1.3 (lo que llegó por nombre o como
  * `alcance=`), pendiente de resolver con el catálogo (`normalizarCascada`, que solo corre con el catálogo leído).
  */
-export function leerLecturaHuecos(get: (clave: string) => string | null): { lectura: LecturaFiltros; propios: Pick<ParametrosHuecos, "estado" | "meses"> } {
+export function leerLecturaHuecos(get: (clave: string) => string | null): { lectura: LecturaFiltros; propios: PropiosHuecos } {
   return { lectura: leerFiltrosCompartidos(get, "huecos"), propios: leerPropios(get) };
 }
 
@@ -70,11 +80,12 @@ export function leerParametrosHuecos(get: (clave: string) => string | null): Par
 
 /**
  * La consulta de Huecos: compartidos primero (con `escribirFiltrosCompartidos`; `mio` solo si se eligió y la pantalla ofrece el alcance) y
- * después `estado` y `meses`. Nunca escribe nombres ni `alcance`.
+ * después `sin_oc=0` (solo apagado, 08j), `estado` y `meses`. Nunca escribe nombres ni `alcance`.
  */
 export function consultaHuecos(p: ParametrosHuecos, { ofreceAlcance = true }: { ofreceAlcance?: boolean } = {}): string {
   const q = new URLSearchParams();
   escribirFiltrosCompartidos(q, p, { ofreceAlcance });
+  escribirIncluyeSinOc(q, p.incluyeSinOc);
   if (p.estado !== "todos") q.set("estado", p.estado);
   if (p.meses !== null) q.set("meses", String(p.meses));
   return q.toString();

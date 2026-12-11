@@ -2,6 +2,23 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.33.2 · M8 j — 2026-12-11
+
+Dos pedidos de Javier del mismo día. Parche: sin migración ni rutas nuevas (solo el parámetro `sin_oc` en rutas que ya existen). Ficha `docs/modulos/08j-posibles-suman-en-el-flujo.md`, decisiones 468 a 475. Hito: sección AS de `docs/pruebas/cowork-checklist.md`.
+
+**1. Las compras sin OC suman en el Flujo** (decisiones 468 a 474). Las compras en negociación, propuesta o aprobación (JPA o SA) ya no se miran aparte: por defecto suman, en su mes de llegada, al stock, al IMI, al saldo por comprar, al exceso y a la señal del Flujo y de Huecos. Así el Flujo cuenta igual que la Mesa y que Inicio, y una línea que se veía en quiebre porque lo que la cubre todavía no tiene OC deja de verse así.
+- **Interruptor «Incluir compras sin OC»** (el mismo de Inicio), encendido por defecto, en la pestaña Flujo y en Huecos, para todos los roles. Apagado, el Flujo da exactamente lo de antes y la dirección lleva `sin_oc=0`; viaja entre Flujo y Huecos (también por el menú) y «Quitar filtros» no lo toca. Los enlaces de Inicio al Flujo lo llevan apagado si en Inicio estaba apagado.
+- **Lo que no cambia:** «En camino», «Por confirmar», «Por recibir», tarjetas de embarques, «Por cerrar», conciliación y el aviso de exceso al emitir una OC o importar siguen contando solo lo que tiene OC. Las desestimadas no suman nunca.
+- **Textos.** La matriz separa «Ingresos (con OC)» y «Posibles (sin OC) · suman al stock y al IMI» (en gris y con «no suman» cuando el interruptor está apagado); el chip de llegadas pasa a «Posibles (sin OC)»; las etapas dicen «suma en el flujo como compra sin OC». El recuadro del hueco en «Nueva compra» dice «ya descuenta lo con OC en camino y las compras sin OC» y no simula aparte lo que ya restó.
+- **Botón «Excel» en la tarjeta «Total de las filas mostradas»**, más a mano en el celular. El Excel suma «Posibles (sin OC)» en `FLUJO` y `compras_sin_oc` en `FILTROS`.
+- Internos: `VERSION_METODO_FLUJO` pasa a 8 (la caché del Flujo se recalcula una vez al publicar); la caché guarda los dos modos y cambiar de modo no relee la base.
+
+**2. Plantilla Excel de compras** (decisión 475). «Descargar plantilla» trae ahora, además de la hoja `COMPRAS` (la misma cabecera de siempre), una hoja `INSTRUCCIONES` con qué poner en cada columna y hojas con los valores válidos de hoy: `GML`, `MARCAS`, `AGRUPACIONES`, `PROVEEDORES`, `DESTINOS`, `VIAJES`, `EMBARQUES` y `PAQUETES`. Si un catálogo no se puede leer, la plantilla sale igual, sin esa hoja y con un aviso. «Nueva compra» suma «Subir desde Excel» (lleva al importador de siempre) y «Descargar plantilla», para quien puede importar (hoy, los cuatro roles).
+
+**Pruebas.** 11 654 en verde y 2 omitidas, en 532 archivos. Nuevas: `tests/flujo.sin-oc.test.ts` (P-1 a P-13 de la ficha) y `tests/compras.plantilla.test.ts`, 37 entre los dos; se actualizaron las que fijaban los textos de «no suman», la versión del método y la versión de la app.
+
+**Despliegue.** Sin migración ni variables nuevas: solo publicar.
+
 ## 0.33.1 · M16 — 2026-12-11
 
 **Arreglos de la QA de `0.33.0 · M16`** (QA apta, sin bloqueantes; pruebas integrales en verde). Parche: sin migración ni rutas, la forma de `GET /api/cobertura` no cambia.

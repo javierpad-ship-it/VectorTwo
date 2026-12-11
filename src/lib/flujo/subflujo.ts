@@ -11,7 +11,7 @@ import { ORDEN_SENAL, type AvisoFila, type ReglaFlujoApi, type Senal } from "./t
  * Importa `subflujoIntercompany`, `reglaIntercompany` y `parteDeMarca` de M13: NO las copia ni las mueve. La fila se proyecta como la
  * suma de componentes —el resto (`D − Σ D^B`, con el 4–8 general) y un subflujo por marca con regla vigente en `k'+1`—:
  *
- *   S_fila_m = S^resto_m + Σ_B S^B_m = S_fila_{m−1} + I_m + Σ_B R^B_m − D_m
+ *   S_fila_m = S^resto_m + Σ_B S^B_m = S_fila_{m−1} + I_m + P_m + Σ_B R^B_m − D_m   (P_m: compras sin OC, 0 si no se incluyen; 08j)
  *   C_fila   = C^resto + Σ_B C^B          X_fila = X^resto + Σ_B X^B
  *   VPM_fila sobre la demanda COMPLETA;   imi_fila = S_fila ÷ VPM_fila
  *   fuera_de_rango_fila ⇔ el resto o algún subflujo sale de SU rango;  señal_fila = la peor de los componentes
@@ -86,8 +86,10 @@ export type SubflujoEntrada = {
   part: number;
   /** `S^B_{k'}`: CD + tiendas activas de la marca en la fila. */
   stock_k: number;
-  /** `I^B_m` del horizonte. */
+  /** `I^B_m` del horizonte (solo con OC). */
   ingresos: readonly number[];
+  /** 08j · `P^B_m`: las compras sin OC de la marca en el horizonte; ausente o vacío = 0 (interruptor apagado). */
+  posibles?: readonly number[];
 };
 
 /**
@@ -107,6 +109,8 @@ export function subflujosDeFila(e: {
   aplicableEnNodo: (marcaId: string) => boolean;
   stockDeMarca: (marcaId: string) => number;
   ingresosDeMarca: (marcaId: string) => readonly number[];
+  /** 08j · Las compras sin OC de la marca; sin ella (interruptor apagado), el subflujo no lleva posibles. */
+  posiblesDeMarca?: (marcaId: string) => readonly number[];
 }): { subflujos: SubflujoEntrada[]; avisos: AvisoFila[] } {
   const { vigentes, cambian, futuras } = reglasDeFila(e.gml_id, e.equivalencia_id, e.indice, e.periodos);
   const avisos = new Set<AvisoFila>();
@@ -122,7 +126,7 @@ export function subflujosDeFila(e: {
   for (const { marca_id, regla } of vigentes) {
     const part = parteDeMarca(participacion, marca_id);
     if (part > 0) {
-      subflujos.push({ marca_id, regla, part, stock_k: e.stockDeMarca(marca_id), ingresos: e.ingresosDeMarca(marca_id) });
+      subflujos.push({ marca_id, regla, part, stock_k: e.stockDeMarca(marca_id), ingresos: e.ingresosDeMarca(marca_id), ...(e.posiblesDeMarca ? { posibles: e.posiblesDeMarca(marca_id) } : {}) });
       if (cambian.some((c) => c.marca_id === marca_id)) avisos.add("regla_cambia_en_horizonte");
     } else if (!e.aplicableEnNodo(marca_id)) {
       avisos.add("intercompany_no_aplicable");
@@ -141,8 +145,10 @@ export function subflujosDeFila(e: {
 export type MesProyectado = {
   periodo: Mes;
   demanda: number;
-  /** `I_m` (en un componente, su parte). */
+  /** `I_m` (en un componente, su parte): SOLO lo que tiene OC («En camino» sale de aquí). */
   ingresos: number;
+  /** 08j · `P_m`: las compras sin OC que entraron en la aritmética de este mes (0 con el interruptor apagado). */
+  posibles: number;
   /** Reposición directa esperada `R^B_m` (0 sin subflujo). */
   reposicion: number;
   stock: number;
@@ -168,12 +174,14 @@ export type ComponenteProyectado = {
   meses: MesProyectado[];
 };
 
-function mesDeComponente(periodos: readonly Mes[], m: MesSubflujo, rango: RangoImi, n: number, extender: boolean, sinDemanda: boolean): MesProyectado {
+function mesDeComponente(periodos: readonly Mes[], m: MesSubflujo, rango: RangoImi, n: number, extender: boolean, sinDemanda: boolean, llegadas: { ingresos: number; posibles: number }): MesProyectado {
   const imiMes = imi(m.stock, m.vpm);
   return {
     periodo: periodos[m.indice],
     demanda: m.demanda,
-    ingresos: m.ingresos,
+    // La aritmética proyectó con `I + P`; el mes las devuelve separadas (`ingresos` solo con OC, 08j decisión 470).
+    ingresos: llegadas.ingresos,
+    posibles: llegadas.posibles,
     reposicion: m.reposicion_directa,
     stock: m.stock,
     vpm: m.vpm,
@@ -190,7 +198,8 @@ function mesDeComponente(periodos: readonly Mes[], m: MesSubflujo, rango: RangoI
 
 /**
  * Un componente de la fila con `subflujoIntercompany`: `parte` de la demanda completa, `pct_directo` de la regla (0 en el resto), el
- * stock y los ingresos que le tocan. La demanda llega ya EXTENDIDA doce meses más allá de `H` y se calculan solo `n` meses.
+ * stock y los ingresos que le tocan. La demanda llega ya EXTENDIDA doce meses más allá de `H` y se calculan solo `n` meses. 08j: proyecta con
+ * `ingresos + posibles` (las compras sin OC, vacías con el interruptor apagado) y devuelve las dos por separado en cada mes.
  */
 function proyectarComponente(e: {
   periodos: readonly Mes[];
@@ -201,16 +210,18 @@ function proyectarComponente(e: {
   pct_directo: number;
   stock_k: number;
   ingresos: readonly number[];
+  posibles: readonly number[];
   rango: RangoImi;
 }): ComponenteProyectado {
+  const llegadas = Array.from({ length: e.n }, (_, i) => (e.ingresos[i] ?? 0) + (e.posibles[i] ?? 0));
   const meses =
     e.pct_directo === 0 && e.parte === 1
-      ? proyectarFila({ demanda: e.demandaExtendida, n: e.n, stock_inicial: e.stock_k, ingresos: e.ingresos, rango: e.rango })
+      ? proyectarFila({ demanda: e.demandaExtendida, n: e.n, stock_inicial: e.stock_k, ingresos: llegadas, rango: e.rango })
       : subflujoIntercompany({
           demanda: e.demandaExtendida,
           parte: e.parte,
           stock_inicial: e.stock_k,
-          ingresos: e.ingresos,
+          ingresos: llegadas,
           regla: { imi_min: e.rango.imi_min, imi_max: e.rango.imi_max, pct_directo: e.pct_directo },
           meses: e.n,
         });
@@ -224,7 +235,7 @@ function proyectarComponente(e: {
     imi_k: imiK,
     fuera_de_rango_k: fueraDeRango(imiK, e.rango),
     rango: e.rango,
-    meses: meses.map((m) => mesDeComponente(e.periodos, m, e.rango, e.n, e.extender, sinDemanda)),
+    meses: meses.map((m) => mesDeComponente(e.periodos, m, e.rango, e.n, e.extender, sinDemanda, { ingresos: e.ingresos[m.indice] ?? 0, posibles: e.posibles[m.indice] ?? 0 })),
   };
 }
 
@@ -245,8 +256,13 @@ export type EntradaFilaProyeccion = {
   extender: boolean;
   /** `S_{k'}` de la fila: CD + tiendas activas, sin negativos. */
   stock_k: number;
-  /** `I_m` de la fila en esos meses. */
+  /** `I_m` de la fila en esos meses (solo con OC). */
   ingresos: readonly number[];
+  /**
+   * 08j · `P_m`: las compras sin OC de la fila en esos meses, que suman al stock, al IMI, al saldo, al exceso y a la señal. Ausente o vacío
+   * (interruptor apagado) = 0: todo da lo de antes. Las de cada marca con subflujo van en su `SubflujoEntrada.posibles`.
+   */
+  posibles?: readonly number[];
   rango: RangoImi;
   subflujos: readonly SubflujoEntrada[];
   /** §0.10: se proyecta sin demanda, con IMI nulo, señal `sin_curva`, sin saldo ni exceso. */
@@ -291,6 +307,7 @@ export function proyectarFilaConSubflujos(e: EntradaFilaProyeccion): ProyeccionF
       pct_directo: s.regla.pct_directo,
       stock_k: s.stock_k,
       ingresos: s.ingresos,
+      posibles: s.posibles ?? [],
       rango: { imi_min: s.regla.imi_min, imi_max: s.regla.imi_max },
     });
     const tarjeta = componente.meses.slice(0, e.meses_tarjeta);
@@ -304,6 +321,8 @@ export function proyectarFilaConSubflujos(e: EntradaFilaProyeccion): ProyeccionF
 
   const stockResto = e.stock_k - subflujos.reduce((a, s) => a + s.stock_k, 0);
   const ingresosResto = e.ingresos.map((x, i) => x - subflujos.reduce((a, s) => a + (s.ingresos[i] ?? 0), 0));
+  const posiblesFila = e.posibles ?? [];
+  const posiblesResto = e.periodos.map((_, i) => (posiblesFila[i] ?? 0) - subflujos.reduce((a, s) => a + (s.posibles?.[i] ?? 0), 0));
   const resto = proyectarComponente({
     periodos: e.periodos,
     demandaExtendida: ext,
@@ -313,6 +332,7 @@ export function proyectarFilaConSubflujos(e: EntradaFilaProyeccion): ProyeccionF
     pct_directo: 0,
     stock_k: subflujos.length === 0 ? e.stock_k : stockResto,
     ingresos: subflujos.length === 0 ? e.ingresos : ingresosResto,
+    posibles: subflujos.length === 0 ? posiblesFila : posiblesResto,
     rango: e.rango,
   });
 
@@ -343,6 +363,7 @@ export function proyectarFilaConSubflujos(e: EntradaFilaProyeccion): ProyeccionF
       periodo,
       demanda: demanda[i] ?? 0,
       ingresos: e.ingresos[i] ?? 0,
+      posibles: posiblesFila[i] ?? 0,
       reposicion,
       stock,
       vpm: e.sin_curva ? 0 : vpmMes,

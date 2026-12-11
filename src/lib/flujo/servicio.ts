@@ -244,7 +244,10 @@ function stockDeCarga(d: Db, cargaId: string, claveStock: string): Promise<Salid
 // ─── El flujo calculado ───
 
 export type FlujoCalculado = {
-  /** `huellaCalculoFlujo`: cambia si cambia cualquier cosa que el cálculo lea. */
+  /**
+   * `huellaCalculoFlujo`: cambia si cambia cualquier cosa que el cálculo lea. NO depende del modo de «Incluir compras sin OC» (08j, decisión 471):
+   * la usan la caché de agrupadores de las llegadas y `datos.huella`; la clave del resultado es `claveResultadoFlujo`.
+   */
   huella: string;
   k_prima: Mes;
   plan: PlanHorizonte;
@@ -298,22 +301,44 @@ export function sugerenciasPorEntrega(filas: readonly FilaCalculada[]): Map<stri
   return salida;
 }
 
+/** 08j: el modo del cálculo. `incluyeSinOc` ausente = `true` (las compras sin OC suman, decisión 468). */
+export type ModoFlujo = { incluyeSinOc?: boolean };
+
+/** La clave del resultado en `cacheResultado` (08j, decisión 471): la huella del cálculo más el modo. */
+export const claveResultadoFlujo = (huella: string, incluyeSinOc: boolean): string => `${huella}|sin_oc=${incluyeSinOc ? 1 : 0}`;
+
 /**
  * El flujo calculado con los datos de hoy. `flujo_huella_base()` primero (≤ 0,15 s, sin caché); si nada cambió, sale de la caché del
  * resultado; si cambió algo, solo se releen las lecturas cuya parte de la huella cambió (p. ej. tras confirmar un ingreso, solo las
  * compras). En frío, las lecturas van en paralelo.
+ *
+ * 08j: `modo.incluyeSinOc` (por defecto `true`) decide si las compras sin OC suman. Los dos modos comparten las lecturas: si el otro modo de la
+ * misma huella ya está calculado, se parte de su entrada y solo se vuelve a correr `calcularFlujo`.
  */
-export async function obtenerFlujo(d: Db): Promise<Salida<FlujoCalculado>> {
+export async function obtenerFlujo(d: Db, modo: ModoFlujo = {}): Promise<Salida<FlujoCalculado>> {
+  const incluyeSinOc = modo.incluyeSinOc ?? true;
   const base = await leerHuellaBase(d);
   if (base.error || !base.data) return fallaDb(base.error as NonNullable<typeof base.error>, "flujo: leer la huella");
   const huellaBase = base.data;
   const hoy = hoyLima();
   const mesLima = hoy.slice(0, 7);
   const huella = huellaCalculoFlujo(huellaBase, mesLima);
-  return (cacheResultado as CacheLectura<FlujoCalculado>).obtener(huella, () => calcular(d, huellaBase, huella, hoy));
+  const cache = cacheResultado as CacheLectura<FlujoCalculado>;
+  return cache.obtener(claveResultadoFlujo(huella, incluyeSinOc), async () => {
+    const otro = cache.mirar(claveResultadoFlujo(huella, !incluyeSinOc));
+    return otro ? listo(conResultado(otro, incluyeSinOc)) : calcular(d, huellaBase, huella, hoy, incluyeSinOc);
+  });
 }
 
-async function calcular(d: Db, huellaBase: HuellaBaseJson, huella: string, hoy: string): Promise<Salida<FlujoCalculado>> {
+/** El mismo flujo con el otro modo: la misma entrada (las mismas lecturas) y un `calcularFlujo` nuevo. */
+function conResultado(f: FlujoCalculado, incluyeSinOc: boolean): FlujoCalculado {
+  const entrada: EntradaCalculoFlujo = { ...f.entrada, incluye_sin_oc: incluyeSinOc };
+  contar("calculos");
+  const resultado = calcularFlujo(entrada);
+  return { ...f, entrada, resultado, por_clave: new Map(resultado.filas.map((x) => [x.clave, x])), sugerencias: sugerenciasPorEntrega(resultado.filas) };
+}
+
+async function calcular(d: Db, huellaBase: HuellaBaseJson, huella: string, hoy: string, incluyeSinOc: boolean): Promise<Salida<FlujoCalculado>> {
   const claves = clavesCache(huellaBase);
   const mesLima = hoy.slice(0, 7);
 
@@ -340,7 +365,7 @@ async function calcular(d: Db, huellaBase: HuellaBaseJson, huella: string, hoy: 
     }),
     lecturaCacheada<RegistrosCompras>("compras", claves.compras, async () => {
       contar("compras");
-      // 08h T3b: también los borradores (las llegadas posibles); `calcularFlujo` los deja fuera de toda cifra firme (R-20).
+      // 08h T3b: también los borradores (las compras sin OC); `calcularFlujo` decide si suman con `incluye_sin_oc` (08j).
       const r = await leerRegistrosCompras(d, { estados: ESTADOS_LECTURA_FLUJO_CON_POSIBLES });
       if (r.error || !r.data) return fallaDb(r.error as NonNullable<typeof r.error>, "flujo: leer las compras");
       return listo(r.data);
@@ -433,6 +458,7 @@ async function calcular(d: Db, huellaBase: HuellaBaseJson, huella: string, hoy: 
     resolver: cfg.resolver,
     nodos: cfg.nodos,
     mis_combinaciones: [],
+    incluye_sin_oc: incluyeSinOc,
   };
   contar("calculos");
   const resultado = calcularFlujo(entrada);
@@ -617,6 +643,7 @@ function datosDe(f: FlujoCalculado): DatosFlujoApi {
     por_confirmar: r.por_confirmar,
     filas_sin_curva: { filas: r.filas_sin_curva.filas, venta_anual: Math.round(r.filas_sin_curva.venta_anual), stock: Math.round(r.filas_sin_curva.stock) },
     huella: f.huella,
+    incluye_sin_oc: r.incluye_sin_oc,
   };
 }
 
@@ -634,7 +661,7 @@ export function sellosDe(f: FlujoCalculado, clave: string): { cambio_vs_foto_u: 
 // ─── GET /api/flujo ───
 
 export async function leerFlujo(d: Db, perfilId: string, q: FlujoQuery): Promise<Salida<FlujoApi>> {
-  const calculado = await obtenerFlujo(d);
+  const calculado = await obtenerFlujo(d, { incluyeSinOc: q.sin_oc });
   if (calculado.respuesta) return falla(calculado.respuesta);
   const f = calculado.data;
   const combos = combinacionesDe(f, perfilId);
@@ -654,7 +681,8 @@ export async function leerFlujo(d: Db, perfilId: string, q: FlujoQuery): Promise
 // ─── GET /api/flujo/huecos ───
 
 export async function leerHuecos(d: Db, perfilId: string, q: FlujoQuery): Promise<Salida<HuecosApi>> {
-  const calculado = await obtenerFlujo(d);
+  // 08j: Huecos sigue el interruptor: un hueco cubierto por una compra sin OC deja de ser hueco.
+  const calculado = await obtenerFlujo(d, { incluyeSinOc: q.sin_oc });
   if (calculado.respuesta) return falla(calculado.respuesta);
   const f = calculado.data;
   const combos = combinacionesDe(f, perfilId);
@@ -675,6 +703,7 @@ export const conRevisionDeFila = (f: FlujoCalculado, filas: readonly Conciliacio
 // ─── GET /api/flujo/conciliacion ───
 
 export async function leerConciliacion(d: Db, perfilId: string, q: ConciliacionQuery): Promise<Salida<ConciliacionApi>> {
+  // Meses cerrados: no dependen del modo de las compras sin OC (08j); siempre el modo por defecto.
   const calculado = await obtenerFlujo(d);
   if (calculado.respuesta) return falla(calculado.respuesta);
   const f = calculado.data;
@@ -740,10 +769,13 @@ export type ExcesoDeLinea = { fila: number; etiqueta: string; periodo: Mes; imi:
  * flujo (`HOMBRE · URBANO · DENIM × RECONOCIDO`) y mes en que el exceso sube más de media unidad, en el orden de las filas afectadas y de
  * los meses. Lo usa confirmar una compra (08g, R13: estructurado, pide justificación) y, por la envoltura `excesoDeLineasNuevas`, el
  * importador (solo informa). Sin proyección cerrada, responde la falla del flujo y quien llama decide (`exceso_no_evaluado`).
+ *
+ * 08j (pregunta 2, P-9): calcula SOLO CON OC (`incluyeSinOc: false`). Con las compras sin OC sumando, el borrador que se confirma estaría a la vez
+ * como compra sin OC y como línea hipotética confirmada, y el exceso contaría dos veces.
  */
 export async function excedeTopeDeLineas(d: Db, lineas: readonly LineaHipotetica[]): Promise<Salida<ExcesoDeLinea[]>> {
   if (lineas.length === 0) return listo([]);
-  const calculado = await obtenerFlujo(d);
+  const calculado = await obtenerFlujo(d, { incluyeSinOc: false });
   if (calculado.respuesta) return falla(calculado.respuesta);
   const f = calculado.data;
 

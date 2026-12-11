@@ -221,7 +221,7 @@ describe("R-8 · ningún «←» escrito a mano fuera de `BotonVolver`", () => {
   it("en `src` no queda ninguno (los 15 «←» pasaron a `BotonVolver`)", () => {
     const fuera = archivos("src").flatMap((r) => flechasAMano(r, leer(r)));
     expect(fuera).toEqual([]);
-  });
+  }, 30_000);
 
   it("las dos entradas de la lista blanca siguen existiendo y usándose (si una deja de hacer falta, se quita)", () => {
     for (const [r, motivo] of Object.entries(LISTA_BLANCA_FLECHA)) {

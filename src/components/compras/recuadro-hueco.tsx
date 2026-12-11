@@ -14,9 +14,11 @@ import {
   TEXTO_CALCULANDO,
   TEXTO_FILA_NO_EXISTE,
   TEXTO_SIN_AGRUPACION,
+  textoDescuentaSaldo,
   textoNecesidad,
   textoPlegado,
   textosAporte,
+  tituloComprasSinOc,
   ultimoMesDelTramo,
   type AporteConPosibles,
   type AporteHueco,
@@ -142,7 +144,7 @@ function ContenidoReferencia({
         <div className="space-y-1">
           <p className="text-sm font-medium text-tinta">{textoNecesidad(r)}</p>
           <p className="text-sm text-tinta">
-            Saldo por comprar {tramo}: <b className="num">{unidades(r.saldoTramo)} u</b> <span className="text-xs text-tinta-suave">(ya descuenta lo firme en camino)</span>
+            Saldo por comprar {tramo}: <b className="num">{unidades(r.saldoTramo)} u</b> <span className="text-xs text-tinta-suave">({textoDescuentaSaldo(r.incluyeSinOc)})</span>
           </p>
           {conSaldo.length > 0 && <p className="break-words text-xs text-tinta-suave">{conSaldo.map((m) => `${nombreMes(m.periodo)} ${unidades(m.saldo)}`).join(" · ")}</p>}
           {r.saldoDespues > 0 && ultimo && (
@@ -159,7 +161,7 @@ function ContenidoReferencia({
           r.posiblesTotalTramo > 0 && <p className="text-tinta">{unidades(r.posiblesTotalTramo)} u en compras sin confirmar.</p>
         ) : compras.length > 0 ? (
           <div>
-            <p className="font-medium text-tinta">Compras sin confirmar para esta fila (posibles, no suman):</p>
+            <p className="font-medium text-tinta">{tituloComprasSinOc(r.incluyeSinOc)}</p>
             <ul className="mt-1 space-y-0.5 text-xs text-tinta-suave">
               {compras.map((c) => (
                 <li key={c.compraId} className="break-words">
@@ -208,7 +210,7 @@ function ContenidoReferencia({
           {conPosibles.posiblesCubrenSolos && <Alert tono="aviso">Las compras sin confirmar de esta fila ya cubren el saldo de los próximos {r.n} meses: revisa que no estés duplicando.</Alert>}
         </>
       )}
-      {!r.sinEstimacion && !conPosibles && r.conSubflujo && r.posiblesTotalTramo > 0 && (
+      {!r.sinEstimacion && !conPosibles && !r.incluyeSinOc && r.conSubflujo && r.posiblesTotalTramo > 0 && (
         <p className="text-xs text-tinta-suave">En una fila con subflujo las compras sin confirmar no se estiman por marca: se muestra solo su total ({unidades(r.posiblesTotalTramo)} u).</p>
       )}
 

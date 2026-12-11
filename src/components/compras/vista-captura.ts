@@ -591,11 +591,12 @@ export function lineaDelError(detalle: Record<string, unknown> | null | undefine
 }
 
 /**
- * Cuándo una compra empieza a contar en el flujo (ficha 08i §3.4): UNA sola constante, que usan `textoCompraCreada`, la ayuda de «Nueva compra» y
- * el aviso fijo del recuadro del hueco. Con las etapas de 08h, al emitir la OC (antes, al confirmarla un planner). Ningún otro archivo de
- * `src/components/compras` escribe este texto (R-13).
+ * Cómo cuenta en el flujo una compra antes de su OC (ficha 08i §3.4; 08j §5.3, decisión 473): UNA sola constante, que usan `textoCompraCreada`,
+ * la ayuda de «Nueva compra», el aviso fijo del recuadro del hueco y el importador. Desde 08j suma como compra sin OC (por defecto; el Flujo
+ * tiene el interruptor «Incluir compras sin OC»); con la OC pasa a contar como firme. Ningún otro archivo de `src/components/compras` escribe
+ * este texto (R-13).
  */
-const cuandoCuenta = (plural: boolean): string => `No ${plural ? "cuentan" : "cuenta"} en el flujo hasta que JPA y SA ${plural ? "las" : "la"} aprueben y se emita su OC`;
+const cuandoCuenta = (plural: boolean): string => `Hasta que se emita su OC, ${plural ? "suman en el flujo como compras sin OC" : "suma en el flujo como compra sin OC"}`;
 export const TEXTO_CUANDO_CUENTA = cuandoCuenta(false);
 /** La variante en plural de la misma fuente (el importador habla de «las compras nuevas»). */
 export const TEXTO_CUANDO_CUENTAN = cuandoCuenta(true);
@@ -606,7 +607,7 @@ export const textoCuandoCuentaEnFrase = (): string => enFrase(TEXTO_CUANDO_CUENT
 /** `TEXTO_CUANDO_CUENTAN` en mitad de una frase (con minúscula inicial). */
 export const textoCuandoCuentanEnFrase = (): string => enFrase(TEXTO_CUANDO_CUENTAN);
 
-/** «C-000123 quedó en Negociación. Cuando esté lista, envíala a aprobación: no cuenta en el flujo hasta que …» */
+/** «C-000123 quedó en Negociación. Cuando esté lista, envíala a aprobación: hasta que se emita su OC, suma en el flujo como compra sin OC.» */
 export const textoCompraCreada = (numero: string): string => `${numero} quedó en Negociación. Cuando esté lista, envíala a aprobación: ${textoCuandoCuentaEnFrase()}.`;
 
 // ─── Confirmar ───

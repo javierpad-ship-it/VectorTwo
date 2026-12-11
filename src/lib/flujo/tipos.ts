@@ -28,14 +28,17 @@ export const UMBRAL_CONCILIACION_PCT = 20;
  * «sin fila» por parte, y la lectura de compras suma los borradores. Las cifras firmes no cambian (R-20). 6 = proyección viva (07k §5.8): la demanda
  * sale de la viva (o de su foto de referencia con un cálculo en curso) y el resultado gana `proyeccion` y, por fila, `cambio_vs_foto_u` y
  * `sin_decidir`. 7 = etapas de compra (08h): `entrada.compras[].etapa` es nueva en la entrada guardada (las dos ramas subieron a 6 por su
- * lado; al mezclar, 07k conserva el 6 y 08h toma el 7).
+ * lado; al mezclar, 07k conserva el 6 y 08h toma el 7). 8 = 08j: las compras sin OC suman por defecto al stock, al IMI, al saldo, al exceso y a la
+ * señal (decisión 468), y `MesProyectado` gana `posibles`.
  */
-export const VERSION_METODO_FLUJO = 7;
+export const VERSION_METODO_FLUJO = 8;
 
 /**
- * Estados de compra cuyas entregas son LLEGADAS POSIBLES (08h §2.10, decisión 295): se ven en Compras › Flujo pero nunca suman a `S_m`, `C_m`,
- * `X_m`, las señales, «En camino» ni «Por confirmar» (R-20). Antes de 08h, «posible» = `borrador`; 08h no cambia `estado` (los borradores
- * siguen siendo borradores en cualquier etapa previa a la OC), así que esta lista no cambia con las etapas.
+ * Estados de compra cuyas entregas son LLEGADAS POSIBLES, las «compras sin OC» (08h §2.10; 08j, decisión 468): con «Incluir compras sin OC»
+ * encendido (el defecto) suman, en su mes de llegada, a `S_m`, al IMI, a `C_m`, a `X_m` y a las señales; apagado, se ven aparte y no suman.
+ * Nunca suman a «En camino», «Por confirmar», «Por recibir», embarques ni «Por cerrar». Antes de 08h, «posible» = `borrador`; 08h no cambia
+ * `estado` (los borradores siguen siendo borradores en cualquier etapa previa a la OC), así que esta lista no cambia con las etapas. Las
+ * desestimadas y canceladas (`cancelada`) no están: nunca suman.
  */
 export const ESTADOS_COMPRA_POSIBLES: readonly EstadoCompra[] = ["borrador"];
 

@@ -427,6 +427,7 @@ export function filaDenimEjemplo(op: { ingresos?: readonly number[] } = {}): Fil
       },
     ],
     posibles_por_mes: periodos.slice(1).map((periodo) => ({ periodo, unidades: 0 })),
+    incluye_sin_oc: true,
     ...llegadasDeFilaEjemplo(
       [
         {
@@ -589,6 +590,7 @@ export function filaCamisaJhEjemplo(): FilaFlujoDetalleApi {
     conciliacion,
     entregas: [],
     posibles_por_mes: periodos.slice(1).map((periodo) => ({ periodo, unidades: 0 })),
+    incluye_sin_oc: true,
     ...llegadasDeFilaEjemplo([], 0),
   };
 }
@@ -841,6 +843,7 @@ export function construirFlujo(op: OpcionesFlujo): FlujoApi {
     },
     filas_sin_curva: sinCurva,
     huella: "0".repeat(64),
+    incluye_sin_oc: true,
   };
 
   if (ejemplos) {

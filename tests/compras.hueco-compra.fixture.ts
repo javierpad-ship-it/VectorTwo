@@ -55,6 +55,7 @@ export const contextoDenim = (c: Partial<ContextoHueco> = {}): ContextoHueco => 
   mesVisto: "2027-01",
   volver: "/compras?estado=falta",
   ...c,
+  incluyeSinOc: c.incluyeSinOc ?? true,
 });
 
 export const contextoCamisa = (c: Partial<ContextoHueco> = {}): ContextoHueco => contextoDenim({ gml: NODO_M8.camisa, eq: EQ.larga, ...c });
@@ -89,7 +90,8 @@ export function llegadaPosible(compraId: string, numero: string, periodo: string
 }
 
 /** El detalle de la fila DENIM × VALOR que devolvería `GET /api/flujo/fila` (las cifras de R-7). */
-export function detalleHueco(op: { saldos?: readonly number[]; posibles?: Record<string, number>; llegadas?: LlegadaApi[]; ocultas?: boolean; mia?: boolean; subflujos?: SubflujoApi[]; resto?: readonly number[] } = {}): FilaFlujoDetalleApi {
+/** `incluyeSinOc` (08j): el modo con que el servidor calculó la fila; por defecto encendido, como el producto. */
+export function detalleHueco(op: { saldos?: readonly number[]; posibles?: Record<string, number>; llegadas?: LlegadaApi[]; ocultas?: boolean; mia?: boolean; subflujos?: SubflujoApi[]; resto?: readonly number[]; incluyeSinOc?: boolean } = {}): FilaFlujoDetalleApi {
   const saldos = op.saldos ?? SALDOS_R7;
   const meses = mesesDe(K_HUECO, saldos);
   const primer = meses.slice(1).find((m) => m.saldo > 0)?.periodo ?? null;
@@ -108,6 +110,7 @@ export function detalleHueco(op: { saldos?: readonly number[]; posibles?: Record
     llegadas: op.ocultas ? [] : (op.llegadas ?? []),
     llegadas_ocultas: op.ocultas ?? false,
     avisos: [],
+    incluye_sin_oc: op.incluyeSinOc ?? true,
   };
 }
 

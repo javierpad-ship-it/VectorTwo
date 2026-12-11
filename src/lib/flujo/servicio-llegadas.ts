@@ -138,6 +138,7 @@ const unir = (a: RegistrosCompras, b: RegistrosCompras | null): EntradaLlegadas[
 // ─── GET /api/flujo/llegadas ───
 
 export async function leerLlegadas(d: Db, usuario: UsuarioLlegadas, q: LlegadasQuery, hoy: string = hoyLima()): Promise<Salida<LlegadasApi>> {
+  // 08j: siempre el modo por defecto (`sin_oc` se acepta y no cambia nada): las llegadas y su cuadre contra «En camino» no dependen de él.
   const calculado = await obtenerFlujo(d);
   if (calculado.respuesta) return falla(calculado.respuesta);
   const f = calculado.data;
@@ -225,9 +226,10 @@ export async function leerLlegadas(d: Db, usuario: UsuarioLlegadas, q: LlegadasQ
  * El detalle de una fila con sus llegadas (08h T3b): firmes, posibles y las recibidas en un mes sin publicar, con totales y cuadre contra el
  * «En camino» y el «Por confirmar» de la fila. Un comprador en una fila que no es de sus GM la ve igual (la matriz no cambia), pero sin
  * llegadas y con `entregas` vacío (`llegadas_ocultas: true`, decisión 297). `404 fila_no_encontrada` si la fila no está en el flujo de hoy.
+ * 08j: `meses` (stock, IMI, saldo, exceso, señal) con el modo de `sin_oc`; `meses[].ingresos`, «En camino» y las llegadas, iguales en los dos.
  */
 export async function leerFilaDetalle(d: Db, usuario: UsuarioLlegadas, q: FilaQuery, hoy: string = hoyLima()): Promise<Salida<FilaFlujoDetalleApi>> {
-  const calculado = await obtenerFlujo(d);
+  const calculado = await obtenerFlujo(d, { incluyeSinOc: q.sin_oc });
   if (calculado.respuesta) return falla(calculado.respuesta);
   const f = calculado.data;
   const clave = claveDeFila({ gml_id: q.gml_id, equivalencia_id: q.equivalencia_id ?? null, agrupacion_marca_id: q.agrupacion_marca_id });

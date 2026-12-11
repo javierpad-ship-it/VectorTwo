@@ -19,6 +19,7 @@ import type { ProveedorFichaApi } from "@/lib/proveedores/tipos-api";
 import { dinero, mesLargo, unidades } from "./formato";
 import { AlertaErrorCompra } from "./alerta-error-compra";
 import { useGuardiaSalida } from "./use-guardia-salida";
+import { usePlantillaCompras } from "./use-plantilla-compras";
 import { CamposCabecera, type AltaViajeCaptura, type ProveedorCaptura } from "./formulario-cabecera";
 import { DialogoLinea, type ReferenciaLinea } from "./formulario-linea";
 import { RecuadroHueco } from "./recuadro-hueco";
@@ -80,7 +81,13 @@ export function NuevaCompra({
   onSalir,
   hueco = null,
   huecoInvalido = false,
+  subirExcel = null,
 }: {
+  /**
+   * «Subir desde Excel» y «Descargar plantilla» junto al título: la vía del importador para la misma compra. Solo lo pasa quien puede importar
+   * (`puedeImportar(rol, false)`); `null` no lo ofrece. `onSubir` lleva al importador (ya sin la guardia de salida).
+   */
+  subirExcel?: { onSubir: () => void } | null;
   /** Ficha 08i: contexto del hueco de «Comprar» (recuadro de referencia, línea propuesta y «Volver al hueco»). */
   hueco?: HuecoCaptura | null;
   /** El enlace traía un hueco que no se pudo leer: abre en blanco con un aviso. */
@@ -99,6 +106,7 @@ export function NuevaCompra({
 }) {
   const accion = useAccion();
   const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
+  const plantilla = usePlantillaCompras();
   const [cabecera, setCabecera] = useState<BorradorCabecera>(() => cabeceraVacia(hoy, viajeInicial));
   const [lineas, setLineas] = useState<LineaLista[]>([]);
   /**
@@ -157,6 +165,22 @@ export function NuevaCompra({
     onSalir();
   }
 
+  /** «Subir desde Excel»: con algo escrito pide confirmar (se pierde), suelta la guardia y va al importador. */
+  async function irAExcel() {
+    if (!subirExcel) return;
+    if (
+      hayCambios &&
+      !(await confirmar({
+        titulo: "¿Subir desde Excel?",
+        mensaje: "La compra nueva todavía no se guardó: si vas al importador, se pierde lo que escribiste aquí.",
+        confirmar: "Ir al importador",
+      }))
+    )
+      return;
+    await guardia.retirar();
+    subirExcel.onSubir();
+  }
+
   async function guardar() {
     if (accion.ocupado) return;
     setIntento(true);
@@ -197,6 +221,22 @@ export function NuevaCompra({
           detalle.
         </p>
       </div>
+      {subirExcel && (
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <span className="text-sm text-tinta-suave">¿Tienes la compra en Excel?</span>
+          <Button variante="secundario" tamano="sm" className="w-full sm:w-auto" onClick={() => void irAExcel()} disabled={accion.ocupado}>
+            Subir desde Excel
+          </Button>
+          <Button variante="fantasma" tamano="sm" className="w-full sm:w-auto" onClick={() => void plantilla.descargar(false)} disabled={plantilla.descargando}>
+            {plantilla.descargando ? "Preparando plantilla…" : "Descargar plantilla"}
+          </Button>
+        </div>
+      )}
+      {plantilla.aviso && (
+        <Alert tono={plantilla.aviso.tono} onCerrar={plantilla.limpiarAviso}>
+          {plantilla.aviso.texto}
+        </Alert>
+      )}
       {huecoInvalido && <Alert tono="aviso">{TEXTO_ENLACE_INVALIDO}</Alert>}
       {ctx && estado && hueco && (
         <RecuadroHueco

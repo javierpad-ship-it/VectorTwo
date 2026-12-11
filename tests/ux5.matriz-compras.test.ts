@@ -204,10 +204,10 @@ describe("R-8 · los rótulos con definición o con corta se abren con la Ayuda"
     const h = html(c.totales.columnas, c.totales.filas);
     const th = filaTh(h, c.totales.filas, "ingresos");
     expect(th.atributos).not.toContain("title=");
-    expect(th.contenido).toMatch(/^<button[^>]*>Ingresos<\/button>/);
+    expect(th.contenido).toMatch(/^<button[^>]*>Ingresos \(con OC\)<\/button>/);
     expect(th.contenido).not.toContain("md:hidden");
-    expect(th.contenido).toContain('<p class="font-medium">Ingresos</p>');
-    expect(th.contenido).toContain("entregas programadas de las compras confirmadas");
+    expect(th.contenido).toContain('<p class="font-medium">Ingresos (con OC)</p>');
+    expect(th.contenido).toContain("entregas programadas de las compras con OC");
   });
 
   it("una fila con corta y sin ayuda: la Ayuda solo con el rótulo completo como título", () => {
@@ -246,15 +246,18 @@ describe("R-8 · no cambia ninguna celda ni ninguna fila", () => {
   /**
    * Huella de cada caso sin `etiquetaCorta`, calculada con el código de antes de T6 (a6032be) y los datos fijos de las pruebas de hoy. Si
    * cambia, cambió una cifra, un tono, un rótulo o una definición: T6 solo suma la corta.
+   * 08j (decisiones 468 a 474) cambió a propósito rótulos y definiciones: «Ingresos (con OC)», «Entregas programadas (con OC)», la ayuda del
+   * stock y la fila de posibles encendida («Posibles (sin OC) · suman al stock y al IMI», en tono normal). Las cifras de cada celda se
+   * compararon contra el código de antes de 08j y son las mismas; `subflujo` y `resto` no cambian.
    */
   const ANTES: Record<string, string> = {
-    denim: "5c84c8a21095db67",
-    barrer: "37db263cf7872211",
-    camisa: "fec947d6909e94bc",
+    denim: "dad2c0ca295234e5",
+    barrer: "79bb1be5a1d926db",
+    camisa: "49409bada2e8a04d",
     subflujo: "e38dc214e8e8c957",
     resto: "bfe38fcfbc42efcd",
-    totales: "d31bf358b3733f3a",
-    totalesCompletos: "1e9dea0e1e6af031",
+    totales: "9c27b585b0a1e40c",
+    totalesCompletos: "d1418c51b96a825c",
   };
   const huella = (filas: readonly FilaMatriz[]) =>
     createHash("sha256")

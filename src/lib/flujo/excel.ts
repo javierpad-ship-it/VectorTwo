@@ -46,10 +46,20 @@ export function filasVisibles(flujo: FlujoApi, filtro: FiltroExcelFlujo = {}): F
   });
 }
 
+/** Títulos de las magnitudes que no van en todas las filas. */
+export const MAGNITUD_INGRESOS = "Ingresos (con OC)";
+export const MAGNITUD_POSIBLES = "Posibles (sin OC)";
+const MAGNITUD_REPOSICION = "Reposición directa esperada";
+
+/**
+ * 08j §5.4: «Ingresos (con OC)» y, detrás, «Posibles (sin OC)» (solo en las filas que traen `serie.posibles` y en TOTAL). Así, mes a mes, stock =
+ * stock anterior + ingresos + posibles (si se incluyen: hoja `FILTROS`, `compras_sin_oc`) + reposición − demanda.
+ */
 const MAGNITUDES = [
   { titulo: "Venta real / demanda", valor: (s: FilaLista["serie"], i: number): Celda => s.demanda[i] },
-  { titulo: "Ingresos", valor: (s: FilaLista["serie"], i: number): Celda => s.ingresos[i] },
-  { titulo: "Reposición directa esperada", valor: (s: FilaLista["serie"], i: number): Celda => (s.reposicion ? s.reposicion[i] : null) },
+  { titulo: MAGNITUD_INGRESOS, valor: (s: FilaLista["serie"], i: number): Celda => s.ingresos[i] },
+  { titulo: MAGNITUD_POSIBLES, valor: (s: FilaLista["serie"], i: number): Celda => s.posibles?.[i] ?? 0 },
+  { titulo: MAGNITUD_REPOSICION, valor: (s: FilaLista["serie"], i: number): Celda => (s.reposicion ? s.reposicion[i] : null) },
   { titulo: "Stock fin de mes (cadena)", valor: (s: FilaLista["serie"], i: number): Celda => s.stock[i] },
   { titulo: "IMI", valor: (s: FilaLista["serie"], i: number): Celda => s.imi[i] },
   { titulo: "Saldo por comprar", valor: (s: FilaLista["serie"], i: number): Celda => s.saldo[i] },
@@ -71,12 +81,13 @@ export function hojaFlujo(flujo: FlujoApi, filtro: FiltroExcelFlujo = {}): Hoja 
     const nodo = nodoDe(flujo, f);
     const agrupacion = flujo.catalogo.agrupaciones[f.agrupacion_marca_id] ?? "—";
     for (const m of MAGNITUDES) {
-      if (m.titulo === "Reposición directa esperada" && !f.serie.reposicion) continue;
+      if (m.titulo === MAGNITUD_REPOSICION && !f.serie.reposicion) continue;
+      if (m.titulo === MAGNITUD_POSIBLES && !f.serie.posibles) continue;
       hoja.push([nodo?.genero ?? "—", nodo?.mundo ?? "—", nodo?.linea ?? "—", nodo?.equivalencia ?? null, agrupacion, m.titulo, ...periodos.map((_, i) => m.valor(f.serie, i))]);
     }
   }
   for (const m of MAGNITUDES) {
-    if (m.titulo === "Reposición directa esperada" && !flujo.totales.reposicion) continue;
+    if (m.titulo === MAGNITUD_REPOSICION && !flujo.totales.reposicion) continue;
     hoja.push(["TOTAL", null, null, null, null, m.titulo, ...periodos.map((_, i) => m.valor(flujo.totales, i))]);
   }
   return hoja;
@@ -182,7 +193,7 @@ export function hojaParametros(flujo: FlujoApi): Hoja {
   ];
 }
 
-/** Hoja `FILTROS`: los filtros activos y los meses del flujo. */
+/** Hoja `FILTROS`: los filtros activos y los meses del flujo. `compras_sin_oc` sale del `FlujoApi` exportado (08j), no del estado de la pantalla. */
 export function hojaFiltrosFlujo(flujo: FlujoApi, filtro: FiltroExcelFlujo = {}): Hoja {
   const texto = (v: string | undefined) => (v === undefined || v === "" ? "—" : v);
   const nombreDe = (id: string | undefined, campo: "genero" | "mundo") => {
@@ -197,6 +208,7 @@ export function hojaFiltrosFlujo(flujo: FlujoApi, filtro: FiltroExcelFlujo = {})
     ["agrupacion_marca", filtro.agrupacion_marca_id ? (flujo.catalogo.agrupaciones[filtro.agrupacion_marca_id] ?? filtro.agrupacion_marca_id) : "—"],
     ["solo", texto(filtro.solo)],
     ["mis_lineas", si(filtro.mio === true)],
+    ["compras_sin_oc", flujo.datos.incluye_sin_oc ? "suman (con OC y sin OC)" : "no suman (solo con OC)"],
     ["datos_hasta", flujo.datos.k_prima],
     ["horizonte_desde", flujo.datos.horizonte.desde],
     ["horizonte_hasta", flujo.datos.horizonte.hasta],

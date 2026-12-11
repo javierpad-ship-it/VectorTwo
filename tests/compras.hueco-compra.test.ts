@@ -82,7 +82,7 @@ describe("R-2 · validación de la URL", () => {
   it("uuid válido → contexto con todos sus campos; ida y vuelta por `consultaContextoHueco`", () => {
     const { contexto, invalido } = leerContextoHueco(lector(q));
     expect(invalido).toBe(false);
-    expect(contexto).toEqual({ gml: ID.gml, agr: ID.agr, eq: ID.eq, meses: 6, saldoVisto: 1200, mesVisto: "2027-01", volver: "/compras?estado=falta" });
+    expect(contexto).toEqual({ gml: ID.gml, agr: ID.agr, eq: ID.eq, meses: 6, saldoVisto: 1200, mesVisto: "2027-01", volver: "/compras?estado=falta", incluyeSinOc: true });
     expect(leerContextoHueco(lector(consultaContextoHueco(contexto!).toString())).contexto).toEqual(contexto);
   });
 
@@ -131,7 +131,8 @@ describe("R-2 · validación de la URL", () => {
     expect(href.startsWith("/compras/registro?nueva=1&")).toBe(true);
     const p = leerParametrosCompras(lector(href.split("?")[1]));
     expect(p.nueva).toBe(true);
-    expect(p.hueco).toEqual({ gml: ID.gml, agr: ID.agr, eq: null, meses: 6, saldoVisto: 1200, mesVisto: "2027-01", volver: "/compras?estado=falta" });
+    expect(p.hueco).toEqual({ gml: ID.gml, agr: ID.agr, eq: null, meses: 6, saldoVisto: 1200, mesVisto: "2027-01", volver: "/compras?estado=falta", incluyeSinOc: true });
+    expect(href).not.toContain("hueco_sin_oc");
     const malo = hrefComprar({ gml_id: ID.gml, equivalencia_id: ID.eq, agrupacion_marca_id: ID.agr }, { meses: 30, saldo: -5, mes: null, volver: "https://x.y" });
     expect(malo).toContain(`hueco_eq=${ID.eq}`);
     expect(malo).not.toMatch(/hueco_meses|hueco_saldo|hueco_mes=|volver=/);
@@ -375,16 +376,16 @@ describe("R-7 · estimación del aporte (N = 6; ene 300 · feb 200 · mar 0 · a
     expect(fuera.lineasQueNoCuentan[0]?.motivo).toBe("fuera_horizonte");
   });
 
-  it("(m) posibles de 600 u en ene: sin subflujo pasan por la misma fórmula; con subflujo, `null` (solo el total)", () => {
-    const rp = ref({ posibles: { "2027-01": 600 } });
+  it("(m) con «Incluir compras sin OC» apagado (08j), posibles de 600 u en ene: sin subflujo pasan por la misma fórmula; con subflujo, `null` (solo el total)", () => {
+    const rp = ref({ posibles: { "2027-01": 600 }, incluyeSinOc: false });
     const sin = aporteConPosibles(rp, aporte([], contextoDenim(), rp));
     expect(sin).toMatchObject({ posibles: 600, quedaTramo: 600, desdeTramo: "2027-04", cubreTramo: false, posiblesCubrenSolos: false });
     const conLinea = aporteConPosibles(rp, aporte([una(600, "2027-04")], contextoDenim(), rp));
     expect(conLinea).toMatchObject({ quedaTramo: 0, cubreTramo: true });
-    const rs = ref({ posibles: { "2027-01": 600 }, subflujos: [subflujoDe(HUECO.gama, "GAMA", [100, 0, 0, 0, 0, 0, 0, 0])], resto: [200, 200, 0, 700, 0, 0, 0, 900] });
+    const rs = ref({ posibles: { "2027-01": 600 }, incluyeSinOc: false, subflujos: [subflujoDe(HUECO.gama, "GAMA", [100, 0, 0, 0, 0, 0, 0, 0])], resto: [200, 200, 0, 700, 0, 0, 0, 900] });
     expect(aporteConPosibles(rs, aporte([], contextoDenim(), rs))).toBeNull();
     // A3: las compras sin confirmar ya cubren el saldo por sí solas.
-    const cubren = ref({ posibles: { "2027-01": 1200 } });
+    const cubren = ref({ posibles: { "2027-01": 1200 }, incluyeSinOc: false });
     expect(aporteConPosibles(cubren, aporte([], contextoDenim(), cubren))?.posiblesCubrenSolos).toBe(true);
   });
 

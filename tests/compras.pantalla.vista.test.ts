@@ -123,7 +123,7 @@ describe("Huecos: parámetros, filtros y textos", () => {
   it("la URL se lee y se escribe sin perder nada, por id y con los compartidos primero; lo desconocido se ignora (UX 3 §3.1)", () => {
     const [G, M, L, A] = [ID_CATALOGO.generos.HOMBRE, ID_CATALOGO.mundos.CASUAL, ID_CATALOGO.lineas.DENIM, UUID2];
     const p = leerParametrosHuecos(lector(`meses=9&estado=falta&agrupacion=${A}&linea=${L}&mundo=${M}&genero=${G}&mio=1`));
-    expect(p).toEqual({ mio: true, estado: "falta", meses: 9, genero: G, mundo: M, linea: L, agrupacion: A });
+    expect(p).toEqual({ mio: true, estado: "falta", meses: 9, genero: G, mundo: M, linea: L, agrupacion: A, incluyeSinOc: true });
     expect(consultaHuecos(p)).toBe(`mio=1&genero=${G}&mundo=${M}&linea=${L}&agrupacion=${A}&estado=falta&meses=9`);
     expect(leerParametrosHuecos(lector(consultaHuecos(p)))).toEqual(p);
     expect(consultaHuecos(PARAMETROS_HUECOS_VACIOS)).toBe("");

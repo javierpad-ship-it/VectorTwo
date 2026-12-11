@@ -108,7 +108,7 @@ describe("A4 · la tabla del flujo: color solo para lo excepcional y señal sin 
   });
 
   it("las etiquetas largas se acortan y la unidad va en el encabezado", () => {
-    expect(filas.find((f) => f.clave === "ingresos")?.etiqueta).toBe("Ingresos");
+    expect(filas.find((f) => f.clave === "ingresos")?.etiqueta).toBe("Ingresos (con OC)"); // 08j §5.1
     expect(filas.find((f) => f.clave === "ingresos")?.ayuda).toMatch(/entregas programadas/);
     expect(filas.find((f) => f.clave === "imi")?.etiqueta).toBe("IMI en meses (sin las filas sin curva)");
     expect(html(createElement(TablaMatriz, { columnas, filas, titulo: "Totales" }))).toContain("en unidades, salvo el IMI (meses)");

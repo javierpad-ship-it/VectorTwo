@@ -53,8 +53,11 @@ import { TotalesGrupo } from "@/components/compras/totales-grupo";
 import { LlegadasGrupo } from "@/components/compras/llegadas-grupo";
 import { botonComprar, hrefComprar } from "@/components/compras/vista-hueco-compra";
 import {
+  ARIA_EXCEL_TOTALES,
   catalogoFlujoLeido,
   consultaFlujo,
+  descripcionTotales,
+  filaConModo,
   filasDeLista,
   filtrarPorTexto,
   filtroExcelFlujo,
@@ -130,7 +133,8 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
   const lista = useFlujo(filtrosFlujo(parametros, alcance), enLista && !esperando);
   // Fuera de la lista (detalle o conciliación) la cabecera sale de Huecos, que trae los mismos `datos` en 0,4 MB en vez de la lista completa.
   const cabecera = useHuecos(1, !enLista);
-  const detalle = useFilaFlujo(parametros.pestana === "flujo" ? parametros.fila : null);
+  // 08j: el detalle se calcula con el modo de «Incluir compras sin OC» de la URL.
+  const detalle = useFilaFlujo(filaConModo(parametros));
   const conciliacion = useConciliacion(filtrosConciliacion(parametros, alcance), parametros.pestana === "conciliacion" && !esperando);
   const accion = useAccion();
 
@@ -196,6 +200,8 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
             saldo: detalle.datos.resumen.saldo_n_meses,
             mes: detalle.datos.resumen.primer_mes_falta,
             volver,
+            // 08j: el recuadro del hueco lee la fila con el mismo modo con que se vio.
+            incluyeSinOc: detalle.datos.incluye_sin_oc,
           }),
           tono: botonComprar(rol, detalle.datos.mia, detalle.datos.resumen.senal).tono,
         }
@@ -287,6 +293,8 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
 
   const cargandoLista = enLista && !esperando && lista.cargando && !lista.datos;
   const sinCerrada = errorCarga !== null && datos === null;
+  // 08j (decisión 472): el «Excel» de la cabecera y el de la tarjeta de totales se desactivan con las mismas condiciones.
+  const excelDesactivado = exportando || esperando || (enLista && lista.cargando) || (parametros.pestana === "conciliacion" && conciliacion.cargando);
 
   return (
     <div className="space-y-5">
@@ -318,7 +326,7 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
             <Button
               variante="secundario"
               onClick={() => void exportar()}
-              disabled={exportando || esperando || (enLista && lista.cargando) || (parametros.pestana === "conciliacion" && conciliacion.cargando)}
+              disabled={excelDesactivado}
               title="Descarga el flujo con los filtros que ves, en Excel"
             >
               {exportando ? "Preparando Excel…" : "Excel"}
@@ -390,10 +398,19 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
             {cargandoLista && <EsqueletoTabla columnas={8} etiqueta="Calculando el flujo…" />}
             {lista.datos && (
               <>
-                <Card titulo="Total de las filas mostradas" descripcion="Cambia con los filtros. El IMI no cuenta las filas sin curva de estacionalidad: su stock se mostraría sin su venta.">
+                <Card
+                  titulo="Total de las filas mostradas"
+                  descripcion={descripcionTotales(lista.datos.datos.incluye_sin_oc)}
+                  acciones={
+                    // 08j (decisión 472): la misma `exportar()` de la cabecera, más a mano en el celular.
+                    <Button variante="secundario" tamano="sm" onClick={() => void exportar()} disabled={excelDesactivado} aria-label={ARIA_EXCEL_TOTALES}>
+                      {exportando ? "Preparando Excel…" : "Excel"}
+                    </Button>
+                  }
+                >
                   <TablaMatriz
                     columnas={columnasTotales(lista.datos.datos.periodos)}
-                    filas={filasMatrizTotales(lista.datos.totales, columnasTotales(lista.datos.datos.periodos), { imiMin: rango.imi_min, imiMax: rango.imi_max })}
+                    filas={filasMatrizTotales(lista.datos.totales, columnasTotales(lista.datos.datos.periodos), { imiMin: rango.imi_min, imiMax: rango.imi_max, incluyeSinOc: lista.datos.datos.incluye_sin_oc })}
                     titulo="Totales del flujo de las filas mostradas"
                   />
                 </Card>
@@ -401,6 +418,7 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
                   filas={filasLista}
                   rango={rango}
                   meses={rango.meses_tarjeta}
+                  incluyeSinOc={lista.datos.datos.incluye_sin_oc}
                   elegido={llegadasAbiertas?.grupo ?? null}
                   onElegir={(grupo) => irA({ ...parametros, llegadas: grupo }, "push")}
                 />
@@ -452,6 +470,7 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
                       cargando={lista.cargando && !lista.datos}
                       fotoReferencia={lista.datos.datos.proyeccion?.foto_referencia ?? null}
                       fuente={lista.datos.datos.proyeccion?.fuente ?? null}
+                      incluyeSinOc={lista.datos.datos.incluye_sin_oc}
                     />
                     {visibles.length > limite && (
                       <div className="flex justify-center">

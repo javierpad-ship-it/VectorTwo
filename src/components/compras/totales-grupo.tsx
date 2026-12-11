@@ -7,7 +7,7 @@ import { Chips, type ChipItem } from "@/components/ui/chips";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { plural } from "@/lib/formato";
 import { unidades } from "./formato";
-import { AYUDA_POSIBLES } from "./posibles";
+import { ayudaPosibles } from "./posibles";
 import { CifraImi } from "./senal";
 import {
   ETIQUETA_NIVEL_GRUPO,
@@ -40,6 +40,7 @@ export function TotalesGrupo({
   meses,
   elegido = null,
   onElegir,
+  incluyeSinOc = true,
 }: {
   filas: readonly FilaDeLista[];
   rango: { imi_min: number; imi_max: number };
@@ -48,6 +49,8 @@ export function TotalesGrupo({
   elegido?: string | null;
   /** Clic en un grupo: abre sus llegadas debajo de la tarjeta (en «Por línea», las del GML). */
   onElegir?: (grupo: string) => void;
+  /** 08j: el modo de «Incluir compras sin OC» de la lista, para la ayuda de «Posibles». */
+  incluyeSinOc?: boolean;
 }) {
   const [nivel, setNivel] = useState<NivelGrupo>("genero");
   const [limite, setLimite] = useState<{ nivel: NivelGrupo; n: number }>({ nivel: "genero", n: PAGINA });
@@ -122,7 +125,7 @@ export function TotalesGrupo({
       clave: "posibles",
       titulo: "Posibles",
       encabezado: <span className="text-tinta-suave">Posibles</span>,
-      ayuda: AYUDA_POSIBLES,
+      ayuda: ayudaPosibles(incluyeSinOc),
       unidad: "u",
       className: "text-right",
       pie: <span className="num text-tinta-suave">{total.posibles > 0 ? unidades(total.posibles) : "—"}</span>,

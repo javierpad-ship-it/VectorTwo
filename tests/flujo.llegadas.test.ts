@@ -148,9 +148,10 @@ function posibles(): Partes[] {
 
 const registros = (conPosibles = true): RegistrosCompras => unirCompras(...firmes(), ...(conPosibles ? posibles() : []));
 
-function flujo(conPosibles = true): ResultadoFlujo {
+function flujo(conPosibles = true, incluyeSinOc = true): ResultadoFlujo {
   return calcularFlujo(
     entrada({
+      incluye_sin_oc: incluyeSinOc,
       compras: registros(conPosibles),
       cerrada: { filas: cerradaDeFila({ gml: NODO_M8.urbano, agr: AGR_M8.reconocido, demanda: DEMANDA_CASO1 }), version_metodo: 5, huella_flujo: "h", periodo_referencia: { desde: "2025-10", hasta: "2026-09" } },
       stock: mapaDeStock(stockMes(K_PRIMA, [{ gml: NODO_M8.urbano, agr: AGR_M8.reconocido, cd: 400, tiendas: 300, venta: 1410 }])),
@@ -418,9 +419,9 @@ describe("cuadre R-21: dentro del horizonte y sobre las mismas filas; fuera del 
   });
 });
 
-// ─── R-20: lo posible no suma ───
+// ─── R-20: lo posible no suma (desde 08j, solo con el interruptor «Incluir compras sin OC» apagado; P-1 en flujo.sin-oc) ───
 
-describe("R-20: los posibles no cambian ninguna cifra firme", () => {
+describe("R-20 con el interruptor apagado (08j): los posibles no cambian ninguna cifra firme", () => {
   const sinPosibles = (f: FilaCalculada) => {
     const { posibles_por_mes, posibles, ...resto } = f;
     void posibles_por_mes;
@@ -429,8 +430,8 @@ describe("R-20: los posibles no cambian ninguna cifra firme", () => {
   };
 
   it("con y sin borradores: mismas filas, misma proyección (S_m, imi_m, C_m, X_m, señales), «En camino», «Por confirmar» y totales", () => {
-    const con = flujo(true);
-    const sin = flujo(false);
+    const con = flujo(true, false);
+    const sin = flujo(false, false);
     expect(con.filas.map(sinPosibles)).toEqual(sin.filas.map(sinPosibles));
     const { posibles: p1, ...totalesCon } = con.totales;
     const { posibles: p2, ...totalesSin } = sin.totales;
@@ -471,8 +472,8 @@ describe("R-20: los posibles no cambian ninguna cifra firme", () => {
     expect(despues.posibles_por_mes.reduce((a, x) => a + x, 0)).toBe(0);
   });
 
-  it("VERSION_METODO_FLUJO subió a 7 (6 = 07k: la demanda sale de la proyección viva y las filas llevan sellos; 7 = 08h: la entrada guardada gana `compras[].etapa`)", () => {
-    expect(VERSION_METODO_FLUJO).toBe(7);
+  it("VERSION_METODO_FLUJO subió a 8 (6 = 07k: la demanda sale de la proyección viva y las filas llevan sellos; 7 = 08h: la entrada guardada gana `compras[].etapa`; 8 = 08j: las compras sin OC suman según `incluye_sin_oc`)", () => {
+    expect(VERSION_METODO_FLUJO).toBe(8);
   });
 });
 

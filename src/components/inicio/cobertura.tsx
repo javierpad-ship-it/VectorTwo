@@ -288,6 +288,7 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
               rol={rol}
               cifrasPlan={cifrasPlan}
               onAlternar={alternar}
+              incluirPosibles={incluirPosibles}
               vacio={hayFiltrosGrilla(filtros) || alcance === "mias" ? "Ninguna línea con este filtro." : "Sin líneas."}
             />
             <LeyendaSemaforo p={p} />

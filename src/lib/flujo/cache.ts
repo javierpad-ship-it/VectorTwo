@@ -10,7 +10,7 @@ import type { StockFlujoJson } from "./tipos";
  *     esas dos tablas al llamarse; LRU de `MESES_CACHE_STOCK` entradas);
  *   - cada lectura (cerrada, configuración, compras, reglas, repartos, parámetros), por la parte de `flujo_huella_base()` que la
  *     gobierna (`clavesCache`); solo se conserva la última: al cambiar la clave, se relee solo esa lectura;
- *   - el resultado completo, por `huellaCalculoFlujo` (las dos últimas).
+ *   - el resultado completo, por `huellaCalculoFlujo` y el modo de «Incluir compras sin OC» (08j: `${huella}|sin_oc=0|1`; las tres últimas).
  * Todas son *single-flight*: dos peticiones simultáneas con la misma clave comparten el trabajo. Un fallo NUNCA se guarda.
  * Memoria del proceso ≤ 50 MB: de ahí los topes de cada una.
  */
@@ -31,6 +31,11 @@ export class CacheLectura<V> {
 
   get tamano(): number {
     return this.guardado.size;
+  }
+
+  /** Lo guardado con esa clave SIN tocar el orden (no la deja como la más reciente), o `undefined`. */
+  mirar(clave: string): V | undefined {
+    return this.guardado.get(clave);
   }
 
   /** Lo guardado con esa clave (y la deja como la más reciente), o `undefined`. */
@@ -112,8 +117,11 @@ export const cachesDeLectura = {
   stock_filas: new CacheLectura<unknown>(1),
 };
 
-/** El resultado completo por `huellaCalculoFlujo` (las dos últimas: el cálculo es lo más pesado en memoria). */
-export const cacheResultado = new CacheLectura<unknown>(2);
+/**
+ * El resultado completo por `${huellaCalculoFlujo}|sin_oc=${0|1}` (08j, decisión 471): los dos modos actuales más el anterior del modo por defecto
+ * (el cálculo es lo más pesado en memoria). Las lecturas se comparten entre los dos modos: cambiar de modo solo recalcula `calcularFlujo`.
+ */
+export const cacheResultado = new CacheLectura<unknown>(3);
 
 /**
  * Embarques, paquetes y asignaciones de la tabla de llegadas (08h T3b), por la huella del cálculo del flujo (`flujo_huella_base()` + mes + versión)

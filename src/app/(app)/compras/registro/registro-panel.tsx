@@ -341,6 +341,8 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             hoy={hoyFecha}
             hueco={parametros.hueco ? { contexto: parametros.hueco, mesesTarjeta: datosFlujo?.parametros.meses_tarjeta ?? 6, rolLimitado: limitaComprarASusGm(rol) } : null}
             huecoInvalido={parametros.huecoInvalido}
+            // La misma compra por la vía Excel: lleva al importador, como «Importar compras» de la lista (solo quien puede importar).
+            subirExcel={puedeImportarCompras ? { onSubir: () => irA({ ...parametros, nueva: false, importar: true, compra: null, hueco: null }, "push") } : null}
             onSalir={() => (huecoVolver ? router.push(huecoVolver) : irA({ ...parametros, nueva: false, hueco: null }, "push"))}
             onCreada={async (r) => {
               const texto = textoCompraCreada(r.compra.numero);

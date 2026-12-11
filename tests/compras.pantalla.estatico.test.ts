@@ -74,7 +74,8 @@ describe("estructura de las tres pantallas", () => {
     expect(sinComentarios(fuente("src/app/(app)/compras/huecos-panel.tsx"))).toContain("alcanceInicial(rol, combinaciones.length, parametros.mio)");
     // 08i (decisiones 350 y 356, R-3): «Comprar» va en TODAS las tarjetas; el rol solo decide su tono.
     const panel = sinComentarios(fuente("src/app/(app)/compras/huecos-panel.tsx"));
-    expect(panel).toContain("hrefComprar={hrefComprar(t, { meses, saldo: t.saldo_n_meses, mes: t.primer_mes_falta, volver })}");
+    // 08j: además lleva el modo «Incluir compras sin OC» con el que se calculó el hueco.
+    expect(panel).toContain("hrefComprar={hrefComprar(t, { meses, saldo: t.saldo_n_meses, mes: t.primer_mes_falta, volver, incluyeSinOc: huecos.datos!.datos.incluye_sin_oc })}");
     expect(panel).toContain("tonoComprar={botonComprar(rol, t.mia, t.senal).tono}");
     expect(panel).not.toMatch(/botonComprar\([^)]*\)\.visible/);
   });
@@ -144,8 +145,11 @@ describe("08i · recorrido «hueco → compra»", () => {
 
   it("R-13: «cuándo cuenta» es una sola constante (`TEXTO_CUANDO_CUENTA`) que usan la ayuda, el mensaje de compra creada, el recuadro y el importador", async () => {
     const { TEXTO_CUANDO_CUENTA, TEXTO_CUANDO_CUENTAN, textoCompraCreada } = await import("../src/components/compras/vista-captura");
-    const cuerpo = TEXTO_CUANDO_CUENTA.slice(TEXTO_CUANDO_CUENTA.indexOf("hasta que"));
-    const cuerpoPlural = TEXTO_CUANDO_CUENTAN.slice(TEXTO_CUANDO_CUENTAN.indexOf("hasta que"));
+    // 08j (P-13): la frase empieza por «Hasta que se emita su OC, …»; el cuerpo se busca desde «se emita su OC».
+    const cuerpo = TEXTO_CUANDO_CUENTA.slice(TEXTO_CUANDO_CUENTA.indexOf("se emita su OC"));
+    const cuerpoPlural = TEXTO_CUANDO_CUENTAN.slice(TEXTO_CUANDO_CUENTAN.indexOf("se emita su OC"));
+    expect(cuerpo.startsWith("se emita su OC")).toBe(true);
+    expect(cuerpoPlural.startsWith("se emita su OC")).toBe(true);
     // Cualquier forma escrita del «cuándo cuenta»: la de antes de 08h, la de la ficha y la vigente («… y se emita su OC»).
     const formas = /hasta que la confirme|hasta que se emita|se emita (?:su|la) OC|hasta que se aprueben/;
     for (const f of archivosDe("src/components/compras").filter((x) => !x.endsWith("vista-captura.ts"))) {
@@ -156,8 +160,8 @@ describe("08i · recorrido «hueco → compra»", () => {
     }
     // En `vista-captura.ts` la frase se escribe una sola vez (singular y plural salen de la misma plantilla).
     expect(sinComentarios(fuente("src/components/compras/vista-captura.ts")).match(new RegExp(formas.source, "g"))).toHaveLength(1);
-    expect(TEXTO_CUANDO_CUENTA).toBe("No cuenta en el flujo hasta que JPA y SA la aprueben y se emita su OC");
-    expect(TEXTO_CUANDO_CUENTAN).toBe("No cuentan en el flujo hasta que JPA y SA las aprueben y se emita su OC");
+    expect(TEXTO_CUANDO_CUENTA).toBe("Hasta que se emita su OC, suma en el flujo como compra sin OC");
+    expect(TEXTO_CUANDO_CUENTAN).toBe("Hasta que se emita su OC, suman en el flujo como compras sin OC");
     expect(textoCompraCreada("C-1")).toContain(cuerpo);
     expect(sinComentarios(fuente("src/components/compras/importar-compras.tsx")).match(/\$\{textoCuandoCuentanEnFrase\(\)\}/g)).toHaveLength(4);
     expect(sinComentarios(fuente("src/components/compras/nueva-compra.tsx"))).toContain("{TEXTO_CUANDO_CUENTA}");

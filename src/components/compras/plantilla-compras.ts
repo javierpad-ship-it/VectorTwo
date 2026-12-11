@@ -1,0 +1,330 @@
+import type { ArbolRespuesta } from "@/lib/arbol/tipos-api";
+import type { OpcionesAgrupadoresApi } from "@/lib/compras/agrupadores/tipos-api";
+import { COLUMNAS_COMPRAS_AGRUPADOR } from "@/lib/compras/agrupadores/tipos";
+import { MAX_NOMBRE_PROVEEDOR, MAX_NOTA_LINEA, MAX_REFERENCIA } from "@/lib/compras/tipos";
+import type { AgrupacionMarcaFila, MarcaFila } from "@/lib/marcas/tipos-api";
+import { celdaSegura } from "@/lib/mesa/excel";
+import type { Hoja } from "@/lib/proyeccion/excel";
+import type { ProveedorListadoApi } from "@/lib/proveedores/tipos-api";
+import type { TiendaFila } from "@/lib/tiendas/tipos-api";
+import type { CampoImportador } from "@/components/importador/tipos";
+import type { CampoCompra } from "./use-importar-compras";
+import { marcaAdmiteLote, textoCuandoCuentanEnFrase } from "./vista-captura";
+
+/**
+ * La plantilla de «Importar compras» (pura, sin navegador): las columnas que reconoce el importador (`CAMPOS_COMPRAS`), la hoja `COMPRAS`
+ * con la fila de ejemplo y el libro completo que se descarga: `COMPRAS`, `INSTRUCCIONES` (cómo funciona y una fila por columna) y una hoja
+ * por catálogo con los valores válidos de quien descarga (`GML`, `MARCAS`, `AGRUPACIONES`, `PROVEEDORES`, `DESTINOS`, `VIAJES`,
+ * `EMBARQUES` y `PAQUETES`, solo los activos). Un catálogo que no se pudo leer no frena la descarga: su hoja no va y `INSTRUCCIONES` lo
+ * dice. La descarga (lectura de catálogos y SheetJS) vive en `use-plantilla-compras.ts`.
+ */
+
+/** Columnas de la plantilla. El ordinal de la línea se rotula `LINEA_ORDINAL` para no confundirlo con la línea de producto (`LINEA`). */
+export const CAMPOS_COMPRAS: CampoImportador<CampoCompra>[] = [
+  { campo: "proveedor", etiqueta: "Proveedor", alias: ["PROVEEDOR", "NOMBRE_PROVEEDOR"] },
+  { campo: "fecha_compra", etiqueta: "Fecha de la compra", alias: ["FECHA_COMPRA", "FECHA"] },
+  { campo: "referencia", etiqueta: "Referencia", alias: ["REFERENCIA", "REF", "PO"] },
+  { campo: "linea_ordinal", etiqueta: "Número de línea", alias: ["LINEA_ORDINAL", "N_LINEA", "NRO_LINEA", "NUMERO_LINEA", "ORDINAL", "ITEM"] },
+  { campo: "unidades", etiqueta: "Unidades", alias: ["UNIDADES", "CANTIDAD", "UNID"] },
+  { campo: "tipo", etiqueta: "Tipo", alias: ["TIPO"], opcional: true, hint: "ESPECIFICA o UNA_MARCA; vacío = específica." },
+  { campo: "genero", etiqueta: "Género", alias: ["GENERO"], opcional: true, hint: "Solo en líneas específicas." },
+  { campo: "mundo", etiqueta: "Mundo", alias: ["MUNDO"], opcional: true, hint: "Solo en líneas específicas." },
+  { campo: "linea", etiqueta: "Línea de producto", alias: ["LINEA", "LINEA_PRODUCTO"], opcional: true, hint: "Solo en líneas específicas." },
+  { campo: "equivalencia", etiqueta: "Equivalencia", alias: ["EQUIVALENCIA"], opcional: true, hint: "Solo si el nodo se abre a equivalencias." },
+  { campo: "marca", etiqueta: "Marca", alias: ["MARCA"], opcional: true, hint: "Marca o agrupación de marca, no las dos." },
+  { campo: "agrupacion_marca", etiqueta: "Agrupación de marca", alias: ["AGRUPACION_MARCA", "AGRUPACION_DE_MARCA", "AGRUPACION"], opcional: true },
+  { campo: "tallas", etiqueta: "Tallas", alias: ["TALLAS", "TALLA"], opcional: true, hint: "centrales, extremas o ambas." },
+  { campo: "costo_unitario", etiqueta: "Costo unitario", alias: ["COSTO_UNITARIO", "COSTO", "COSTO_U"], opcional: true },
+  { campo: "moneda", etiqueta: "Moneda", alias: ["MONEDA"], opcional: true, hint: "PEN o USD." },
+  { campo: "llegada", etiqueta: "Llegada (aaaa-mm)", alias: ["LLEGADA", "MES_LLEGADA"], opcional: true, hint: "Una sola entrega." },
+  { campo: "entregas", etiqueta: "Entregas (cronograma)", alias: ["ENTREGAS", "CRONOGRAMA"], opcional: true, hint: "2026-11:300;2026-12:200; manda sobre la llegada." },
+  { campo: "recibidas", etiqueta: "Unidades ya recibidas", alias: ["RECIBIDAS", "UNIDADES_RECIBIDAS"], opcional: true, hint: "Solo en la carga inicial: lo que ya está en el stock." },
+  { campo: "destino", etiqueta: "Destino", alias: ["DESTINO"], opcional: true, hint: "CD, un código de tienda o DIRECTO." },
+  { campo: "alcance", etiqueta: "Alcance", alias: ["ALCANCE"], opcional: true, hint: "Solo en UNA_MARCA: HOMBRE;URBANO,CASUAL." },
+  // Ficha 08b §3.9: códigos de agrupadores que YA existen (el importador no los crea). No entran en la huella de la línea.
+  { campo: "viaje", etiqueta: "Viaje (código)", alias: ["VIAJE", "CODIGO_VIAJE"], opcional: true, hint: "Código de un viaje que ya existe; se asigna a la compra." },
+  { campo: "embarque", etiqueta: "Embarque (código)", alias: ["EMBARQUE", "CODIGO_EMBARQUE"], opcional: true, hint: "Código de un embarque existente. LLEGADA debe caer en su mes y la línea lleva una sola entrega." },
+  { campo: "paquete", etiqueta: "Paquete (código)", alias: ["PAQUETE", "CODIGO_PAQUETE"], opcional: true, hint: "Código de un paquete de ese embarque. Exige EMBARQUE." },
+  // Ficha 08b-1b §3.7: el número de la orden de compra real. No sirve para encontrar ni crear la compra (eso es PROVEEDOR + REFERENCIA), no entra
+  // en la huella de la línea y vacía no borra la OC guardada. ORDEN_DE_COMPRA ya no se reconoce solo: antes caía en REFERENCIA y ahora sería ambiguo.
+  {
+    campo: "oc",
+    etiqueta: "OC (número de la orden de compra)",
+    alias: ["OC", "NUMERO_OC", "NRO_OC", "N_OC"],
+    opcional: true,
+    hint: "Opcional; la misma en todas las filas de la compra. Vacía no borra la OC que ya tiene. El comprador solo la pone en compras nuevas o en su borrador.",
+  },
+  { campo: "nota", etiqueta: "Nota", alias: ["NOTA", "NOTAS"], opcional: true },
+];
+
+const COLUMNAS_PLANTILLA_BASE = ["PROVEEDOR", "FECHA_COMPRA", "REFERENCIA", "OC", "LINEA_ORDINAL", "TIPO", "GENERO", "MUNDO", "LINEA", "EQUIVALENCIA", "MARCA", "AGRUPACION_MARCA", "TALLAS", "UNIDADES", "COSTO_UNITARIO", "MONEDA", "LLEGADA", "ENTREGAS", "RECIBIDAS", "DESTINO", "ALCANCE"];
+const FILA_EJEMPLO_BASE = ["Proveedor Norte", "2026-10-14", "PO-2211", "", "1", "ESPECIFICA", "HOMBRE", "URBANO", "DENIM", "", "ALFA", "", "centrales", "500", "38", "PEN", "", "2026-11:300;2026-12:200", "0", "CD", ""];
+const NOTA_EJEMPLO = "Fila de ejemplo: bórrala o reemplázala";
+
+/**
+ * La hoja `COMPRAS`: sin carga inicial no hay `RECIBIDAS` (solo vale con la carga inicial). `OC` (08b-1b §3.7) va junto a REFERENCIA y la fila de
+ * ejemplo la deja vacía. Las columnas VIAJE, EMBARQUE y PAQUETE (ficha 08b §3.9) van al final, antes de NOTA, y la fila de ejemplo las deja vacías:
+ * con un código que no existe, la fila saldría omitida.
+ */
+export function plantillaCompras(cargaInicial: boolean): { columnas: string[]; fila: string[] } {
+  const quitarRecibidas = (xs: string[], base: string[]) => (cargaInicial ? xs : xs.filter((_, i) => base[i] !== "RECIBIDAS"));
+  const agrupadores = COLUMNAS_COMPRAS_AGRUPADOR.map((c) => c.encabezado);
+  return {
+    columnas: [...quitarRecibidas(COLUMNAS_PLANTILLA_BASE, COLUMNAS_PLANTILLA_BASE), ...agrupadores, "NOTA"],
+    fila: [...quitarRecibidas(FILA_EJEMPLO_BASE, COLUMNAS_PLANTILLA_BASE), ...agrupadores.map(() => ""), NOTA_EJEMPLO],
+  };
+}
+
+export const NOMBRE_PLANTILLA_COMPRAS = "plantilla-compras.xlsx";
+
+// ─── Catálogos de la plantilla ───
+
+/** Lo que la plantilla lee para sus hojas de valores válidos. Cada uno, `null` si no se pudo leer. */
+export type CatalogoPlantilla = {
+  arbol: ArbolRespuesta | null;
+  marcas: readonly MarcaFila[] | null;
+  agrupaciones: readonly AgrupacionMarcaFila[] | null;
+  tiendas: readonly TiendaFila[] | null;
+  proveedores: readonly Pick<ProveedorListadoApi, "nombre" | "moneda" | "activo">[] | null;
+  agrupadores: Pick<OpcionesAgrupadoresApi, "viajes" | "embarques" | "paquetes"> | null;
+};
+export type ClaveCatalogoPlantilla = keyof CatalogoPlantilla;
+
+export const CATALOGO_PLANTILLA_VACIO: CatalogoPlantilla = { arbol: null, marcas: null, agrupaciones: null, tiendas: null, proveedores: null, agrupadores: null };
+
+/** Cómo se nombra cada catálogo en el aviso de «no se pudo leer» (con las hojas que no vienen). */
+export const ETIQUETA_CATALOGO_PLANTILLA: Record<ClaveCatalogoPlantilla, string> = {
+  arbol: "géneros, mundos y líneas (hoja GML)",
+  marcas: "marcas (hoja MARCAS)",
+  agrupaciones: "agrupaciones de marca (hoja AGRUPACIONES)",
+  tiendas: "tiendas (hoja DESTINOS)",
+  proveedores: "proveedores (hoja PROVEEDORES)",
+  agrupadores: "viajes y embarques (hojas VIAJES, EMBARQUES y PAQUETES)",
+};
+
+/** Una lectura por catálogo (en la app, de la caché de catálogos de la pestaña o de la API). */
+export type LectoresPlantilla = { [K in ClaveCatalogoPlantilla]: () => Promise<NonNullable<CatalogoPlantilla[K]>> };
+
+/** Lee todos los catálogos a la vez; el que falla queda en `null` (nunca rechaza: la plantilla se descarga igual). */
+export async function leerCatalogoPlantilla(lectores: LectoresPlantilla): Promise<CatalogoPlantilla> {
+  const leer = async <K extends ClaveCatalogoPlantilla>(clave: K): Promise<CatalogoPlantilla[K]> => {
+    try {
+      return await lectores[clave]();
+    } catch {
+      return null;
+    }
+  };
+  const [arbol, marcas, agrupaciones, tiendas, proveedores, agrupadores] = await Promise.all([
+    leer("arbol"),
+    leer("marcas"),
+    leer("agrupaciones"),
+    leer("tiendas"),
+    leer("proveedores"),
+    leer("agrupadores"),
+  ]);
+  return { arbol, marcas, agrupaciones, tiendas, proveedores, agrupadores };
+}
+
+/** El aviso en pantalla tras descargar sin algunos catálogos. */
+export const textoPlantillaIncompleta = (faltan: readonly ClaveCatalogoPlantilla[]): string =>
+  `La plantilla se descargó sin estos catálogos, que no se pudieron leer: ${faltan.map((c) => ETIQUETA_CATALOGO_PLANTILLA[c]).join("; ")}. La hoja COMPRAS y las instrucciones vienen completas; vuelve a descargarla más tarde para tener los valores válidos.`;
+
+const porNombre = (a: string, b: string) => a.localeCompare(b, "es");
+const si = (v: boolean) => (v ? "Sí" : "No");
+/** Los textos que vienen de la base van con `celdaSegura` (seguridad B4): un nombre que empieza por `=`, `+`, `-` o `@` no se lee como fórmula. */
+const segura = (h: Hoja): Hoja => h.map((fila, i) => (i === 0 ? fila : fila.map(celdaSegura)));
+
+/**
+ * `GML`: un nodo vigente por fila (género, mundo y línea activos); los que se planifican por equivalencia, una fila por equivalencia activa
+ * (y una con EQUIVALENCIA vacía si tienen la genérica «sin equivalencia»).
+ */
+export function hojaGml(arbol: ArbolRespuesta): Hoja {
+  const filas: Hoja = [];
+  const generos = [...arbol.generos].filter((g) => g.activo).sort((a, b) => a.orden - b.orden || porNombre(a.nombre, b.nombre));
+  for (const g of generos) {
+    const mundos = [...g.mundos].filter((m) => m.activo).sort((a, b) => a.orden - b.orden || porNombre(a.nombre, b.nombre));
+    for (const m of mundos) {
+      for (const l of [...m.lineas].filter((x) => x.vigente).sort((a, b) => porNombre(a.nombre, b.nombre))) {
+        if (l.nivel_planificacion !== "GMLE") {
+          filas.push([g.nombre, m.nombre, l.nombre, "", "Por línea: deja EQUIVALENCIA vacía"]);
+          continue;
+        }
+        const activas = l.equivalencias.filter((e) => e.activo);
+        const conNombre = activas.filter((e) => !e.es_generica).sort((a, b) => porNombre(a.nombre, b.nombre));
+        for (const e of conNombre) filas.push([g.nombre, m.nombre, l.nombre, e.nombre, "Por equivalencia"]);
+        if (activas.some((e) => e.es_generica)) filas.push([g.nombre, m.nombre, l.nombre, "", "Por equivalencia: vacía = sin equivalencia"]);
+        if (activas.length === 0) filas.push([g.nombre, m.nombre, l.nombre, "", "Por equivalencia, pero no tiene ninguna activa: pide que la activen"]);
+      }
+    }
+  }
+  return segura([["GENERO", "MUNDO", "LINEA", "EQUIVALENCIA", "COMO SE PLANIFICA"], ...filas]);
+}
+
+/** `MARCAS`: las activas, con su código, su agrupación, la marca con la que cuenta (si es de un conjunto) y si admite un lote UNA_MARCA. */
+export function hojaMarcas(marcas: readonly MarcaFila[]): Hoja {
+  const filas: Hoja = [...marcas]
+    .filter((m) => m.activo)
+    .sort((a, b) => porNombre(a.nombre, b.nombre))
+    .map((m) => {
+      const unidad = m.unidad_marca_id !== m.id ? (marcas.find((x) => x.id === m.unidad_marca_id)?.nombre ?? "") : "";
+      // Sin la modalidad (el comprador no recibe la configuración de planificación) no se puede afirmar «No»: va vacía.
+      const u = marcas.find((x) => x.id === m.unidad_marca_id) ?? m;
+      return [m.nombre, m.codigo ?? "", m.agrupacion_marca?.nombre ?? "", unidad, u.modalidad_efectiva === null ? "" : si(marcaAdmiteLote(m.id, marcas))];
+    });
+  return segura([["MARCA", "CODIGO", "AGRUPACION_MARCA", "CUENTA COMO", "ADMITE UNA_MARCA"], ...filas]);
+}
+
+/** `AGRUPACIONES`: las agrupaciones de marca activas (para AGRUPACION_MARCA en vez de una marca). */
+export function hojaAgrupaciones(agrupaciones: readonly AgrupacionMarcaFila[]): Hoja {
+  const filas: Hoja = [...agrupaciones]
+    .filter((a) => a.activo)
+    .sort((a, b) => a.orden - b.orden || porNombre(a.nombre, b.nombre))
+    .map((a) => [a.nombre, a.codigo, a.marcas_activas]);
+  return segura([["AGRUPACION_MARCA", "CODIGO", "MARCAS ACTIVAS"], ...filas]);
+}
+
+/** `PROVEEDORES`: los activos, con su moneda habitual. Un nombre que no está aquí crea un proveedor nuevo al aplicar. */
+export function hojaProveedores(proveedores: readonly Pick<ProveedorListadoApi, "nombre" | "moneda" | "activo">[]): Hoja {
+  const filas: Hoja = [...proveedores]
+    .filter((p) => p.activo)
+    .sort((a, b) => porNombre(a.nombre, b.nombre))
+    .map((p) => [p.nombre, p.moneda ?? ""]);
+  return segura([["PROVEEDOR", "MONEDA HABITUAL"], ...filas]);
+}
+
+/** `DESTINOS`: CD, DIRECTO y el código de cada tienda activa (los centros de distribución van como CD). */
+export function hojaDestinos(tiendas: readonly TiendaFila[]): Hoja {
+  const filas: Hoja = [...tiendas]
+    .filter((t) => t.activo && t.tipo === "Tienda")
+    .sort((a, b) => porNombre(a.codigo, b.codigo))
+    .map((t) => [t.codigo, t.nombre, `Tienda (${t.estado})`]);
+  return segura([["DESTINO", "NOMBRE", "QUÉ ES"], ["CD", "Centro de distribución", "Vacío también es CD"], ["DIRECTO", "Intercompany directo", "Va directo, sin pasar por el CD"], ...filas]);
+}
+
+/** `VIAJES`, `EMBARQUES` y `PAQUETES` que se pueden asignar: sin los cancelados (ni los embarques ya recibidos). */
+export function hojasAgrupadores(op: Pick<OpcionesAgrupadoresApi, "viajes" | "embarques" | "paquetes">): { VIAJES: Hoja; EMBARQUES: Hoja; PAQUETES: Hoja } {
+  const viajes = op.viajes.filter((v) => v.estado !== "cancelado").sort((a, b) => porNombre(a.codigo, b.codigo));
+  const codigoViaje = new Map(op.viajes.map((v) => [v.id, v.codigo]));
+  const embarques = op.embarques.filter((e) => e.estado !== "cancelado" && e.estado !== "recibido").sort((a, b) => porNombre(a.codigo, b.codigo));
+  const codigoEmbarque = new Map(embarques.map((e) => [e.id, e.codigo]));
+  const paquetes = op.paquetes.filter((p) => p.estado !== "cancelado" && codigoEmbarque.has(p.embarque_id)).sort((a, b) => porNombre(a.codigo, b.codigo));
+  return {
+    VIAJES: segura([["VIAJE", "NOMBRE", "ESTADO", "INICIO"], ...viajes.map((v) => [v.codigo, v.nombre, v.estado === "cerrado" ? "cerrado (se asigna igual)" : v.estado, v.fecha_inicio])]),
+    EMBARQUES: segura([
+      ["EMBARQUE", "NOMBRE", "MES DE LLEGADA", "VIAJE", "TIPO", "ESTADO"],
+      ...embarques.map((e) => [e.codigo, e.nombre, e.periodo_llegada, e.viaje_id ? (codigoViaje.get(e.viaje_id) ?? "") : "", e.tipo === "local" ? "local" : "importación", e.estado === "en_transito" ? "en tránsito" : e.estado]),
+    ]),
+    PAQUETES: segura([["PAQUETE", "NOMBRE", "EMBARQUE"], ...paquetes.map((p) => [p.codigo, p.nombre, codigoEmbarque.get(p.embarque_id) ?? ""])]),
+  };
+}
+
+// ─── INSTRUCCIONES ───
+
+/** Lo que la hoja INSTRUCCIONES dice de cada columna, además de la etiqueta y el `hint` de `CAMPOS_COMPRAS`. */
+type DetalleColumna = { cuando?: string; que: string; formato: string; ejemplo?: string };
+
+const DETALLE_COLUMNA: Record<CampoCompra, DetalleColumna> = {
+  proveedor: { que: "Nombre del proveedor. Si no está en la hoja PROVEEDORES, se crea al aplicar.", formato: `Texto (hasta ${MAX_NOMBRE_PROVEEDOR} caracteres). Valores en la hoja PROVEEDORES` },
+  fecha_compra: { que: "Fecha de la compra; la misma en todas las filas de la compra.", formato: "aaaa-mm-dd (o una fecha de Excel)" },
+  referencia: { que: "Tu referencia de la compra (p. ej. la PO). Con PROVEEDOR identifica la compra: las filas con el mismo par son la misma compra.", formato: `Texto (hasta ${MAX_REFERENCIA} caracteres)` },
+  oc: { que: "Número de la orden de compra real; no identifica la compra.", formato: "Texto", ejemplo: "4500012345" },
+  linea_ordinal: { que: "Número de la línea dentro de la compra: 1, 2, 3… Con PROVEEDOR y REFERENCIA es la clave de la línea: no lo cambies al reimportar.", formato: "Entero desde 1" },
+  tipo: { que: "ESPECIFICA: un producto de género, mundo y línea. UNA_MARCA: un lote al barrer de una marca (solo marcas con ADMITE UNA_MARCA = Sí en la hoja MARCAS).", formato: "ESPECIFICA o UNA_MARCA" },
+  genero: { cuando: "en ESPECIFICA", que: "Género del producto.", formato: "Como en la hoja GML" },
+  mundo: { cuando: "en ESPECIFICA", que: "Mundo del producto, dentro del género.", formato: "Como en la hoja GML" },
+  linea: { cuando: "en ESPECIFICA", que: "Línea de producto, dentro del género y el mundo.", formato: "Como en la hoja GML" },
+  equivalencia: { cuando: "si la línea se planifica por equivalencia", que: "Mira la columna COMO SE PLANIFICA de la hoja GML.", formato: "Como en la hoja GML", ejemplo: "" },
+  marca: { cuando: "en UNA_MARCA; en ESPECIFICA, MARCA o AGRUPACION_MARCA", que: "Marca de la línea.", formato: "Nombre o código, como en la hoja MARCAS" },
+  agrupacion_marca: { cuando: "en ESPECIFICA si no hay MARCA", que: "Agrupación de marcas, en vez de una marca. Solo en ESPECIFICA; no se combina con MARCA.", formato: "Nombre o código, como en la hoja AGRUPACIONES", ejemplo: "" },
+  tallas: { que: "Vacío = ambas.", formato: "centrales, extremas o ambas" },
+  unidades: { que: "Unidades de la línea.", formato: "Entero mayor que cero" },
+  costo_unitario: { que: "Costo por unidad, en la MONEDA de la compra.", formato: "Número con hasta 4 decimales (38 o 38,50)" },
+  moneda: { que: "La misma en todas las filas de la compra. Vacío = PEN.", formato: "PEN o USD" },
+  llegada: { cuando: "si no hay ENTREGAS", que: "Mes en que llega toda la línea.", formato: "aaaa-mm", ejemplo: "2026-11" },
+  entregas: { cuando: "si no hay LLEGADA", que: "Varias entregas: las unidades de cada mes deben sumar UNIDADES.", formato: "aaaa-mm:unidades separados por ;" },
+  recibidas: { que: "Unidades de la línea que ya llegaron.", formato: "Entero, hasta UNIDADES" },
+  destino: { que: "Vacío = CD.", formato: "Como en la hoja DESTINOS" },
+  alcance: { que: "Géneros; mundos; líneas del lote, cada lista separada por comas. Vacío = toda la marca.", formato: "género;mundo,mundo;línea (nombres de la hoja GML)", ejemplo: "HOMBRE;URBANO,CASUAL" },
+  viaje: { que: "", formato: "Código, como en la hoja VIAJES", ejemplo: "" },
+  embarque: { que: "", formato: "Código, como en la hoja EMBARQUES", ejemplo: "" },
+  paquete: { que: "", formato: "Código, como en la hoja PAQUETES", ejemplo: "" },
+  nota: { que: "Nota de la línea.", formato: `Texto (hasta ${MAX_NOTA_LINEA} caracteres)` },
+};
+
+/** El campo de una columna de la plantilla (su primer alias). */
+const campoDeColumna = (columna: string): CampoImportador<CampoCompra> | undefined => CAMPOS_COMPRAS.find((c) => c.alias[0] === columna) ?? CAMPOS_COMPRAS.find((c) => c.alias.includes(columna));
+
+/** Una fila por columna de la hoja COMPRAS: COLUMNA, OBLIGATORIA, QUÉ PONER, FORMATO y EJEMPLO (de la fila de ejemplo o, si va vacía, uno propio). */
+export function filasColumnasInstrucciones(cargaInicial: boolean): Hoja {
+  const { columnas, fila } = plantillaCompras(cargaInicial);
+  return columnas.map((columna, i) => {
+    const campo = campoDeColumna(columna);
+    if (!campo) return [columna, "Opcional", "", "", fila[i] ?? ""];
+    const d = DETALLE_COLUMNA[campo.campo];
+    const obligatoria = !campo.opcional ? "Obligatoria" : d.cuando ? `Obligatoria ${d.cuando}` : "Opcional";
+    const que = [campo.etiqueta + ".", d.que, campo.hint].filter((t) => t !== undefined && t !== "").join(" ");
+    const ejemplo = fila[i] !== "" && campo.campo !== "nota" ? fila[i] : (d.ejemplo ?? "");
+    return [columna, obligatoria, que, d.formato, ejemplo];
+  });
+}
+
+/** Las líneas de «Cómo funciona» de INSTRUCCIONES (con los textos de la pantalla del importador). */
+export function comoFuncionaPlantilla(cargaInicial: boolean, hojasCatalogo: readonly string[]): string[] {
+  const lineas = [
+    "1. Llena la hoja COMPRAS: una fila por cada línea de compra (un producto con sus unidades). Borra la fila de ejemplo y no cambies los nombres de las columnas.",
+    "2. PROVEEDOR + REFERENCIA identifican la compra: todas las filas con el mismo par forman una sola compra y comparten FECHA_COMPRA, MONEDA y OC.",
+    "3. LINEA_ORDINAL numera las líneas de cada compra (1, 2, 3…): proveedor + referencia + número de línea es la clave de cada línea.",
+    "4. Reimportar el mismo archivo no duplica nada: las líneas iguales no hacen nada, las nuevas se agregan y las que cambiaron se omiten (para corregirlas se cancela la compra y se reimporta).",
+    cargaInicial
+      ? "5. Carga inicial (casilla marcada en el importador): las compras entran como OC emitida sin pasar por JPA ni SA, quedan marcadas «Sin aprobación» y cuentan en el flujo desde ahora. RECIBIDAS son las unidades que ya llegaron."
+      : `5. Las compras nuevas entran en Negociación, a nombre de quien importa: ${textoCuandoCuentanEnFrase()}. Si la referencia ya existe y está en negociación, se le agregan las líneas nuevas. RECIBIDAS no va: solo es de la carga inicial.`,
+    hojasCatalogo.length > 0
+      ? `6. Los valores válidos (solo los activos al descargar) están en las hojas ${unirHojas(hojasCatalogo)}. Un nombre que empieza por =, +, - o @ va con un apóstrofo delante para que Excel no lo lea como fórmula: quítalo al copiarlo. Sube el archivo en Compras › Registro › Importar compras: se previsualiza antes de aplicar.`
+      : "6. Sube el archivo en Compras › Registro › Importar compras: se previsualiza antes de aplicar.",
+  ];
+  return lineas;
+}
+
+const unirHojas = (hojas: readonly string[]): string => (hojas.length === 1 ? hojas[0] : `${hojas.slice(0, -1).join(", ")} y ${hojas[hojas.length - 1]}`);
+
+/** `INSTRUCCIONES`: cómo funciona, el aviso de catálogos que no se pudieron leer (si los hay) y una fila por columna de COMPRAS. */
+export function hojaInstrucciones(cargaInicial: boolean, hojasCatalogo: readonly string[], faltan: readonly ClaveCatalogoPlantilla[]): Hoja {
+  const hoja: Hoja = [["CÓMO FUNCIONA"], ...comoFuncionaPlantilla(cargaInicial, hojasCatalogo).map((t) => [t])];
+  if (faltan.length > 0) {
+    hoja.push([], [`AVISO: al descargar no se pudieron leer ${faltan.map((c) => ETIQUETA_CATALOGO_PLANTILLA[c]).join("; ")}. Esas hojas no vienen: vuelve a descargar la plantilla más tarde o consulta los valores en la app.`]);
+  }
+  hoja.push([], ["COLUMNA", "OBLIGATORIA", "QUÉ PONER", "FORMATO", "EJEMPLO"], ...filasColumnasInstrucciones(cargaInicial));
+  return hoja;
+}
+
+/**
+ * El libro de la plantilla, en orden: `COMPRAS` (la cabecera y la fila de ejemplo de `plantillaCompras`), `INSTRUCCIONES` y las hojas de
+ * los catálogos que se pudieron leer. `faltan`: los catálogos sin hoja (no se leyeron o no se pudieron armar). Nunca lanza por un catálogo.
+ */
+export function libroPlantillaCompras({ cargaInicial, catalogo }: { cargaInicial: boolean; catalogo: CatalogoPlantilla }): { hojas: Record<string, Hoja>; faltan: ClaveCatalogoPlantilla[] } {
+  const catalogos: Record<string, Hoja> = {};
+  const faltan: ClaveCatalogoPlantilla[] = [];
+  const armar = <K extends ClaveCatalogoPlantilla>(clave: K, hojas: (datos: NonNullable<CatalogoPlantilla[K]>) => Record<string, Hoja>) => {
+    const datos = catalogo[clave];
+    if (datos === null) {
+      faltan.push(clave);
+      return;
+    }
+    try {
+      Object.assign(catalogos, hojas(datos as NonNullable<CatalogoPlantilla[K]>));
+    } catch {
+      faltan.push(clave);
+    }
+  };
+  armar("arbol", (a) => ({ GML: hojaGml(a) }));
+  armar("marcas", (m) => ({ MARCAS: hojaMarcas(m) }));
+  armar("agrupaciones", (a) => ({ AGRUPACIONES: hojaAgrupaciones(a) }));
+  armar("proveedores", (p) => ({ PROVEEDORES: hojaProveedores(p) }));
+  armar("tiendas", (t) => ({ DESTINOS: hojaDestinos(t) }));
+  armar("agrupadores", hojasAgrupadores);
+  const { columnas, fila } = plantillaCompras(cargaInicial);
+  return {
+    hojas: { COMPRAS: [columnas, fila], INSTRUCCIONES: hojaInstrucciones(cargaInicial, Object.keys(catalogos), faltan), ...catalogos },
+    faltan,
+  };
+}

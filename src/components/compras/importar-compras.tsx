@@ -9,11 +9,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Field, Textarea } from "@/components/ui/form";
 import { MAX_MOTIVO_EVENTO } from "@/lib/compras/tipos";
-import { descargarExcel } from "@/components/importador/excel";
 import { PasoArchivo } from "@/components/importador/paso-archivo";
 import { BotonesImportar, PasoMapeo } from "@/components/importador/paso-mapeo";
 import { Muestra, TablaErrores, Tarjeta, descripcionTotales } from "@/components/importador/reporte";
-import type { CampoImportador, ColumnaOmitida } from "@/components/importador/tipos";
+import type { ColumnaOmitida } from "@/components/importador/tipos";
 import {
   ETIQUETA_TIPO_LINEA,
   type AplicadaImportacionApi,
@@ -26,72 +25,19 @@ import {
   type OcImportacionApi,
   type ReporteImportacionComprasApi,
 } from "@/lib/compras/tipos-api";
-import { COLUMNAS_COMPRAS_AGRUPADOR } from "@/lib/compras/agrupadores/tipos";
 import { formatearNumero, plural } from "@/lib/formato";
 import { mesCorto, unidades } from "./formato";
 import { ReporteAgrupadoresCompras } from "./reporte-agrupadores-compras";
-import { useImportarCompras, type CampoCompra } from "./use-importar-compras";
+import { CAMPOS_COMPRAS, plantillaCompras } from "./plantilla-compras";
+import { useImportarCompras } from "./use-importar-compras";
+import { usePlantillaCompras } from "./use-plantilla-compras";
 import { textoCuandoCuentanEnFrase } from "./vista-captura";
 import { totalesAgrupadores } from "./vista-agrupadores-compras";
 import { ETIQUETA_ACCION_OC, ETIQUETA_MOTIVO_OC, ETIQUETA_MOTIVO_OMISION_COMPRA, totalesOc } from "./vista-importar";
 
-/** Columnas de la plantilla. El ordinal de la línea se rotula `LINEA_ORDINAL` para no confundirlo con la línea de producto (`LINEA`). */
-const CAMPOS: CampoImportador<CampoCompra>[] = [
-  { campo: "proveedor", etiqueta: "Proveedor", alias: ["PROVEEDOR", "NOMBRE_PROVEEDOR"] },
-  { campo: "fecha_compra", etiqueta: "Fecha de la compra", alias: ["FECHA_COMPRA", "FECHA"] },
-  { campo: "referencia", etiqueta: "Referencia", alias: ["REFERENCIA", "REF", "PO"] },
-  { campo: "linea_ordinal", etiqueta: "Número de línea", alias: ["LINEA_ORDINAL", "N_LINEA", "NRO_LINEA", "NUMERO_LINEA", "ORDINAL", "ITEM"] },
-  { campo: "unidades", etiqueta: "Unidades", alias: ["UNIDADES", "CANTIDAD", "UNID"] },
-  { campo: "tipo", etiqueta: "Tipo", alias: ["TIPO"], opcional: true, hint: "ESPECIFICA o UNA_MARCA; vacío = específica." },
-  { campo: "genero", etiqueta: "Género", alias: ["GENERO"], opcional: true, hint: "Solo en líneas específicas." },
-  { campo: "mundo", etiqueta: "Mundo", alias: ["MUNDO"], opcional: true, hint: "Solo en líneas específicas." },
-  { campo: "linea", etiqueta: "Línea de producto", alias: ["LINEA", "LINEA_PRODUCTO"], opcional: true, hint: "Solo en líneas específicas." },
-  { campo: "equivalencia", etiqueta: "Equivalencia", alias: ["EQUIVALENCIA"], opcional: true, hint: "Solo si el nodo se abre a equivalencias." },
-  { campo: "marca", etiqueta: "Marca", alias: ["MARCA"], opcional: true, hint: "Marca o agrupación de marca, no las dos." },
-  { campo: "agrupacion_marca", etiqueta: "Agrupación de marca", alias: ["AGRUPACION_MARCA", "AGRUPACION_DE_MARCA", "AGRUPACION"], opcional: true },
-  { campo: "tallas", etiqueta: "Tallas", alias: ["TALLAS", "TALLA"], opcional: true, hint: "centrales, extremas o ambas." },
-  { campo: "costo_unitario", etiqueta: "Costo unitario", alias: ["COSTO_UNITARIO", "COSTO", "COSTO_U"], opcional: true },
-  { campo: "moneda", etiqueta: "Moneda", alias: ["MONEDA"], opcional: true, hint: "PEN o USD." },
-  { campo: "llegada", etiqueta: "Llegada (aaaa-mm)", alias: ["LLEGADA", "MES_LLEGADA"], opcional: true, hint: "Una sola entrega." },
-  { campo: "entregas", etiqueta: "Entregas (cronograma)", alias: ["ENTREGAS", "CRONOGRAMA"], opcional: true, hint: "2026-11:300;2026-12:200; manda sobre la llegada." },
-  { campo: "recibidas", etiqueta: "Unidades ya recibidas", alias: ["RECIBIDAS", "UNIDADES_RECIBIDAS"], opcional: true, hint: "Solo en la carga inicial: lo que ya está en el stock." },
-  { campo: "destino", etiqueta: "Destino", alias: ["DESTINO"], opcional: true, hint: "CD, un código de tienda o DIRECTO." },
-  { campo: "alcance", etiqueta: "Alcance", alias: ["ALCANCE"], opcional: true, hint: "Solo en UNA_MARCA: HOMBRE;URBANO,CASUAL." },
-  // Ficha 08b §3.9: códigos de agrupadores que YA existen (el importador no los crea). No entran en la huella de la línea.
-  { campo: "viaje", etiqueta: "Viaje (código)", alias: ["VIAJE", "CODIGO_VIAJE"], opcional: true, hint: "Código de un viaje que ya existe; se asigna a la compra." },
-  { campo: "embarque", etiqueta: "Embarque (código)", alias: ["EMBARQUE", "CODIGO_EMBARQUE"], opcional: true, hint: "Código de un embarque existente. LLEGADA debe caer en su mes y la línea lleva una sola entrega." },
-  { campo: "paquete", etiqueta: "Paquete (código)", alias: ["PAQUETE", "CODIGO_PAQUETE"], opcional: true, hint: "Código de un paquete de ese embarque. Exige EMBARQUE." },
-  // Ficha 08b-1b §3.7: el número de la orden de compra real. No sirve para encontrar ni crear la compra (eso es PROVEEDOR + REFERENCIA), no entra
-  // en la huella de la línea y vacía no borra la OC guardada. ORDEN_DE_COMPRA ya no se reconoce solo: antes caía en REFERENCIA y ahora sería ambiguo.
-  {
-    campo: "oc",
-    etiqueta: "OC (número de la orden de compra)",
-    alias: ["OC", "NUMERO_OC", "NRO_OC", "N_OC"],
-    opcional: true,
-    hint: "Opcional; la misma en todas las filas de la compra. Vacía no borra la OC que ya tiene. El comprador solo la pone en compras nuevas o en su borrador.",
-  },
-  { campo: "nota", etiqueta: "Nota", alias: ["NOTA", "NOTAS"], opcional: true },
-];
-
-/** Los campos de la plantilla (exportados para las pruebas del mapeo automático). */
-export { CAMPOS as CAMPOS_COMPRAS };
-
-const COLUMNAS_PLANTILLA_BASE = ["PROVEEDOR", "FECHA_COMPRA", "REFERENCIA", "OC", "LINEA_ORDINAL", "TIPO", "GENERO", "MUNDO", "LINEA", "EQUIVALENCIA", "MARCA", "AGRUPACION_MARCA", "TALLAS", "UNIDADES", "COSTO_UNITARIO", "MONEDA", "LLEGADA", "ENTREGAS", "RECIBIDAS", "DESTINO", "ALCANCE"];
-const FILA_EJEMPLO_BASE = ["Proveedor Norte", "2026-10-14", "PO-2211", "", "1", "ESPECIFICA", "HOMBRE", "URBANO", "DENIM", "", "ALFA", "", "centrales", "500", "38", "PEN", "", "2026-11:300;2026-12:200", "0", "CD", ""];
-const NOTA_EJEMPLO = "Fila de ejemplo: bórrala o reemplázala";
-
-/**
- * La plantilla: sin carga inicial no hay `RECIBIDAS` (solo vale con la carga inicial). `OC` (08b-1b §3.7) va junto a REFERENCIA y la fila de ejemplo la deja vacía. Las columnas VIAJE, EMBARQUE y PAQUETE (ficha 08b
- * §3.9) van al final, antes de NOTA, y la fila de ejemplo las deja vacías: con un código que no existe, la fila saldría omitida.
- */
-export function plantillaCompras(cargaInicial: boolean): { columnas: string[]; fila: string[] } {
-  const quitarRecibidas = (xs: string[], base: string[]) => (cargaInicial ? xs : xs.filter((_, i) => base[i] !== "RECIBIDAS"));
-  const agrupadores = COLUMNAS_COMPRAS_AGRUPADOR.map((c) => c.encabezado);
-  return {
-    columnas: [...quitarRecibidas(COLUMNAS_PLANTILLA_BASE, COLUMNAS_PLANTILLA_BASE), ...agrupadores, "NOTA"],
-    fila: [...quitarRecibidas(FILA_EJEMPLO_BASE, COLUMNAS_PLANTILLA_BASE), ...agrupadores.map(() => ""), NOTA_EJEMPLO],
-  };
-}
+/** Los campos y la hoja COMPRAS de la plantilla viven en `plantilla-compras.ts` (puro); se re-exportan para las pruebas del mapeo automático. */
+const CAMPOS = CAMPOS_COMPRAS;
+export { CAMPOS_COMPRAS, plantillaCompras };
 
 const COLUMNAS_FILA: ColumnaOmitida<FilaOmitidaCompra>[] = [
   { clave: "proveedor", titulo: "Proveedor", valor: (f) => f.proveedor },
@@ -163,7 +109,7 @@ export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = t
   const cargaInicial = puedeCargaInicial && marcada;
   const imp = useImportarCompras({ campos: CAMPOS, cargaInicial, motivo, confirmarAplicar: (nombre, r) => mensajeConfirmarAplicar(nombre, r, cargaInicial, !puedeCargaInicial), alAplicar: onImportado });
   const { archivo, previa, previaVigente, final } = imp;
-  const plantilla = plantillaCompras(cargaInicial);
+  const plantilla = usePlantillaCompras();
 
   return (
     <div className="space-y-6">
@@ -171,14 +117,19 @@ export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = t
 
       <Card
         titulo="Plantilla y modo"
-        descripcion="Descarga la plantilla, llénala con las compras y súbela. Cada línea necesita proveedor, fecha, referencia y número de línea: con eso, reimportar el mismo archivo no duplica nada. VIAJE, EMBARQUE y PAQUETE son opcionales: ponen el viaje y el embarque de compras nuevas con códigos que ya existen en Viajes y embarques."
+        descripcion="Descarga la plantilla, llénala con las compras y súbela. Trae la hoja COMPRAS para llenar, una hoja INSTRUCCIONES con qué poner en cada columna y hojas con los valores válidos (géneros, mundos y líneas, marcas, agrupaciones, proveedores, destinos, viajes y embarques). Cada línea necesita proveedor, fecha, referencia y número de línea: con eso, reimportar el mismo archivo no duplica nada. VIAJE, EMBARQUE y PAQUETE son opcionales: ponen el viaje y el embarque de compras nuevas con códigos que ya existen en Viajes y embarques."
       >
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
-            <Button variante="secundario" onClick={() => void descargarExcel(plantilla.columnas, [plantilla.fila], "COMPRAS", "plantilla-compras.xlsx")}>
-              Descargar plantilla (Excel)
+            <Button variante="secundario" className="w-full sm:w-auto" onClick={() => void plantilla.descargar(cargaInicial)} disabled={plantilla.descargando}>
+              {plantilla.descargando ? "Preparando plantilla…" : "Descargar plantilla (Excel)"}
             </Button>
           </div>
+          {plantilla.aviso && (
+            <Alert tono={plantilla.aviso.tono} onCerrar={plantilla.limpiarAviso}>
+              {plantilla.aviso.texto}
+            </Alert>
+          )}
           {puedeCargaInicial ? (
             <label className="flex items-start gap-2 text-sm">
               <Checkbox checked={marcada} onChange={setMarcada} label="Carga inicial de compras ya hechas" className="mt-0.5" />

@@ -471,14 +471,16 @@ describe("GET /api/flujo/llegadas (T3b de 08h)", () => {
     }
   });
 
-  it("un borrador aparece como posible y no mueve ninguna cifra firme (R-20)", async () => {
-    const antes = (await leerFlujoHttp()).cuerpo.data;
+  it("un borrador aparece como posible y, con `sin_oc=0` (08j), no mueve ninguna cifra firme (R-20)", async () => {
+    const antes = (await leerFlujoHttp("?sin_oc=0")).cuerpo.data;
     const llegAntes = (await leerLlegadasHttp()).cuerpo.data;
     reiniciarCaches();
     sembrarBorradorDeC12();
-    const despues = (await leerFlujoHttp()).cuerpo.data;
+    const despues = (await leerFlujoHttp("?sin_oc=0")).cuerpo.data;
+    expect(despues.datos.incluye_sin_oc).toBe(false);
     const llegDespues = (await leerLlegadasHttp()).cuerpo.data;
-    const sinPosibles = (f: FlujoApi["filas"][number]) => ({ ...f, resumen: { ...f.resumen, posibles: undefined } });
+    // 08j: la serie de la fila también trae `posibles` (solo si algún mes > 0), en los dos modos.
+    const sinPosibles = (f: FlujoApi["filas"][number]) => ({ ...f, resumen: { ...f.resumen, posibles: undefined }, serie: { ...f.serie, posibles: undefined } });
     expect(despues.filas.map(sinPosibles)).toEqual(antes.filas.map(sinPosibles));
     expect(despues.filas.some((f) => (f.resumen.posibles ?? 0) > 0)).toBe(true);
     const { posibles: pAntes, ...firmesAntes } = antes.totales;
@@ -492,6 +494,10 @@ describe("GET /api/flujo/llegadas (T3b de 08h)", () => {
     expect(llegDespues.totales.en_camino).toBe(llegAntes.totales.en_camino);
     expect(llegDespues.totales.posibles).toBeGreaterThan(llegAntes.totales.posibles);
     expect(llegDespues.cuadre.cuadra).toBe(true);
+    // 08j: por defecto (sin `sin_oc`) el borrador sí suma al stock de su fila.
+    const encendido = (await leerFlujoHttp()).cuerpo.data;
+    expect(encendido.datos.incluye_sin_oc).toBe(true);
+    expect(encendido.filas.map(sinPosibles)).not.toEqual(antes.filas.map(sinPosibles));
   });
 
   it("GET /api/flujo/fila: el comprador fuera de su GM no ve las llegadas ni el alias entregas", async () => {

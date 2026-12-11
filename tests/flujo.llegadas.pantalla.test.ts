@@ -161,11 +161,11 @@ describe("Llegadas: chips por estado, fuera del horizonte y sin fila", () => {
   ];
   const t = totalesDe(ll, { fuera_horizonte: { firmes: 70, posibles: 0 } });
 
-  it("un solo chip para lo posible («Posibles (no suman)»), después un chip por estado firme en el orden del recorrido", () => {
+  it("un solo chip para lo posible («Posibles (sin OC)», 08j), después un chip por estado firme en el orden del recorrido", () => {
     const chips = chipsEstado(ll, "todas");
     expect(chips.map((c) => c.id)).toEqual(["posibles", "oc_sin_embarque", "en_transito", "vencida_por_cerrar"]);
     expect(chips.filter((c) => c.etiqueta === "Borrador")).toEqual([]);
-    expect(chips[0]).toMatchObject({ etiqueta: "Posibles (no suman)", posible: true, unidades: 800 });
+    expect(chips[0]).toMatchObject({ etiqueta: "Posibles (sin OC)", posible: true, unidades: 800 });
     expect(chips[1]).toMatchObject({ etiqueta: "OC emitida · sin embarque", posible: false, unidades: 370 });
     // El elegido sigue visible aunque haya quedado en cero.
     expect(chipsEstado(ll, "cancelada").map((c) => c.id)).toContain("cancelada");
@@ -252,8 +252,8 @@ describe("Llegadas: cuadre y cabecera", () => {
     expect(TEXTO_NO_CUADRA).toBe("Las llegadas no cuadran con los totales: recarga");
   });
 
-  it("cabecera de la fila: firme por recibir y posibles que no suman", () => {
-    expect(textoCabeceraFila({ firme_pendiente: 1200, posibles: 800 })).toMatch(/^Firme por recibir: 1.200 u · Posibles: 800 u \(no suman\)$/);
+  it("cabecera de la fila: firme por recibir y posibles (sin OC), un texto que vale en los dos modos (08j)", () => {
+    expect(textoCabeceraFila({ firme_pendiente: 1200, posibles: 800 })).toMatch(/^Firme por recibir: 1.200 u · Posibles \(sin OC\): 800 u$/);
   });
 });
 
@@ -348,7 +348,7 @@ describe("Llegadas: humo de render", () => {
 
   it("la tabla trae las columnas, los chips, el cuadre, los enlaces a la compra y al embarque y las tarjetas del celular", () => {
     const h = renderToStaticMarkup(createElement(TablaLlegadas, { ...props, contexto: "grupo" }));
-    for (const x of ["Marca", "Proveedor", "Fecha de llegada", "Estado", "Unidades", "Compra", "Embarque / paquete", "Negociación", "posible", "Posibles (no suman)", "Desestimadas y canceladas", "Recibidas", "En camino", "vencida", "OC OC-77", "Embarque 261105", "P 261105-A", "Lote de una marca"]) expect(h, x).toContain(x);
+    for (const x of ["Marca", "Proveedor", "Fecha de llegada", "Estado", "Unidades", "Compra", "Embarque / paquete", "Negociación", "posible", "Posibles (sin OC)", "Desestimadas y canceladas", "Recibidas", "En camino", "vencida", "OC OC-77", "Embarque 261105", "P 261105-A", "Lote de una marca"]) expect(h, x).toContain(x);
     expect(h).toContain("/compras/registro?compra=");
     expect(h).toContain("/compras/agrupadores?embarque=e-9");
     expect(h).toContain("md:hidden");
@@ -377,22 +377,25 @@ describe("Llegadas: humo de render", () => {
     expect(h).toContain("Mostrar más (10 restantes)");
   });
 
-  it("columna «Posibles» en gris con su ayuda, en la lista de filas y en los totales; los totales abren las llegadas con un clic", () => {
+  it("columna «Posibles» en gris con su ayuda según el modo (08j), en la lista de filas y en los totales; los totales abren las llegadas con un clic", () => {
     const flujo = flujoEjemplo();
     const filas = filasDeLista(flujo.filas, flujo.catalogo);
     const lista = renderToStaticMarkup(createElement(ListaFilas, { filas, parametros: { imi_min: 4, imi_max: 8, meses_tarjeta: 6 }, orden: ORDEN_INICIAL, onOrdenar: () => {}, enlace: () => "#" }));
     expect(lista).toContain("Posibles");
-    expect(lista).toContain("compras antes de la OC: no suman al stock ni al IMI");
+    expect(lista).toContain("compras antes de la OC: suman al stock y al IMI, no a «En camino»");
     // UX 7 (§3.4.2): el encabezado es el disparador de la `Ayuda` de la columna (sin `title` ni `sr-only`) y su recuadro lleva la definición.
-    expect(lista).toMatch(/<button [^>]*popoverTarget="[^"]*"[^>]*><span class="text-tinta-suave">Posibles<\/span><\/button><div [^>]*popover="auto"[^>]*><p class="font-medium">Posibles<\/p><div class="mt-1">compras antes de la OC: no suman al stock ni al IMI<\/div><\/div>/);
+    expect(lista).toMatch(/<button [^>]*popoverTarget="[^"]*"[^>]*><span class="text-tinta-suave">Posibles<\/span><\/button><div [^>]*popover="auto"[^>]*><p class="font-medium">Posibles<\/p><div class="mt-1">compras antes de la OC: suman al stock y al IMI, no a «En camino»<\/div><\/div>/);
     expect(lista).not.toContain('title="Posibles: ');
+    const apagada = renderToStaticMarkup(createElement(ListaFilas, { filas, parametros: { imi_min: 4, imi_max: 8, meses_tarjeta: 6 }, orden: ORDEN_INICIAL, onOrdenar: () => {}, enlace: () => "#", incluyeSinOc: false }));
+    expect(apagada).toContain("compras antes de la OC: no suman al stock ni al IMI");
     const tot = renderToStaticMarkup(createElement(TotalesGrupo, { filas, rango: { imi_min: 4, imi_max: 8 }, meses: 6, onElegir: () => {} }));
-    expect(tot).toContain("compras antes de la OC: no suman al stock ni al IMI");
+    expect(tot).toContain("compras antes de la OC: suman al stock y al IMI, no a «En camino»");
+    expect(renderToStaticMarkup(createElement(TotalesGrupo, { filas, rango: { imi_min: 4, imi_max: 8 }, meses: 6, onElegir: () => {}, incluyeSinOc: false }))).toContain("compras antes de la OC: no suman al stock ni al IMI");
     expect(tot).toContain("Ver las llegadas de");
   });
 
-  it("la matriz de la fila lleva la fila gris de llegadas posibles; la de los totales, solo si hay posibles", () => {
-    const d = filaDenimEjemplo();
+  it("la matriz de la fila lleva la fila de posibles (gris con el interruptor apagado, normal encendido); la de los totales, solo si hay posibles", () => {
+    const d = { ...filaDenimEjemplo(), incluye_sin_oc: false };
     d.posibles_por_mes = d.posibles_por_mes.map((p, i) => ({ ...p, unidades: i === 1 ? 800 : 0 }));
     const columnas = columnasDetalle(d, 3);
     const filas = filasMatrizDetalle(d, columnas, { imiMin: 4, imiMax: 8 });
@@ -401,6 +404,10 @@ describe("Llegadas: humo de render", () => {
     const fila = filas.find((f) => f.clave === "posibles");
     expect(fila?.etiqueta).toContain("Llegadas posibles (sin OC)");
     expect(fila?.celdas.some((c) => c.texto === "800" && c.tono === "suave")).toBe(true);
+    // 08j: encendido, la fila se llama «Posibles (sin OC) · suman al stock y al IMI» y va en tono normal.
+    const encendida = filasMatrizDetalle({ ...d, incluye_sin_oc: true }, columnas, { imiMin: 4, imiMax: 8 }).find((f) => f.clave === "posibles");
+    expect(encendida?.etiqueta).toBe("Posibles (sin OC) · suman al stock y al IMI");
+    expect(encendida?.celdas.some((c) => c.texto === "800" && c.tono === undefined)).toBe(true);
     // El stock no cambia con los posibles.
     const sin = filasMatrizDetalle(filaDenimEjemplo(), columnas, { imiMin: 4, imiMax: 8 });
     expect(filas.find((f) => f.clave === "stock")?.celdas).toEqual(sin.find((f) => f.clave === "stock")?.celdas);

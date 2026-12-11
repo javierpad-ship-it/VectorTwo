@@ -278,7 +278,7 @@ describe("avisos, errores y confirmar", () => {
   const c = borradorC12();
 
   it("mensajes de la compra creada y de los avisos (con el número de línea desde 1)", () => {
-    expect(textoCompraCreada("C-000123")).toBe("C-000123 quedó en Negociación. Cuando esté lista, envíala a aprobación: no cuenta en el flujo hasta que JPA y SA la aprueben y se emita su OC.");
+    expect(textoCompraCreada("C-000123")).toBe("C-000123 quedó en Negociación. Cuando esté lista, envíala a aprobación: hasta que se emita su OC, suma en el flujo como compra sin OC.");
     expect(textoAvisoCaptura({ aviso: "sin_reparto", linea: 1, detalle: "DELTA no tiene reparto aprobado." })).toBe("Línea 2: DELTA no tiene reparto aprobado.");
     expect(textoAvisoCaptura({ aviso: "viaje_no_asignado", linea: null })).toContain("asígnalo desde el detalle");
     expect(lineaDelError({ error: "x", codigo: "gml_inactivo", detalle: { linea: 2 } })).toBe(2);
@@ -323,7 +323,7 @@ describe("render", () => {
 
   it("planner en Negociación (08h): «Enviar a aprobación», «Editar cabecera», «+ Agregar línea», «Editar» y «Quitar»; ya no «Confirmar compra»", () => {
     const h = detalle(borradorC12({ confirmar: false, emitir_oc: false, proponer: true, desestimar: true, mover_llegada: true }), true);
-    for (const t of ["Enviar a aprobación", "Desestimar", "Mover llegada esperada…", "Editar cabecera", "+ Agregar línea", "Editar", "Quitar", "Negociación: no cuenta en el flujo. Cuando esté lista, envíala a aprobación."]) expect(h, t).toContain(t);
+    for (const t of ["Enviar a aprobación", "Desestimar", "Mover llegada esperada…", "Editar cabecera", "+ Agregar línea", "Editar", "Quitar", "Negociación: suma en el flujo como compra sin OC. Cuando esté lista, envíala a aprobación."]) expect(h, t).toContain(t);
     expect(h).not.toContain("Confirmar compra");
     expect(h).not.toContain("Emitir OC");
   });

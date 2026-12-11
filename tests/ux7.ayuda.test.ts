@@ -8,7 +8,8 @@ import { Ayuda, CLASE_DISPARADOR_AYUDA, CLASE_ENCABEZADO_AYUDA, claseDisparadorA
 import { DataTable, type Columna } from "../src/components/ui/data-table";
 import { ETIQUETA_SENAL, type LlegadaApi } from "../src/lib/flujo/tipos-api";
 import { AYUDA_SENAL } from "../src/components/compras/formato";
-import { AYUDA_POSIBLES } from "../src/components/compras/posibles";
+import { ayudaPosibles } from "../src/components/compras/posibles";
+const AYUDA_POSIBLES = ayudaPosibles(true);
 import { SelloSenal } from "../src/components/compras/senal";
 import { TablaMatriz } from "../src/components/compras/tabla-matriz";
 import { columnasTotales, filasMatrizTotales } from "../src/components/compras/matriz";

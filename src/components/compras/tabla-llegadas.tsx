@@ -38,10 +38,10 @@ import {
 
 export type DatosLlegadas = { llegadas: LlegadaApi[]; totales: TotalesLlegadasApi; cuadre: CuadreLlegadasApi };
 
-/** Sello «posible»: compras antes de la OC, que no suman al stock ni al IMI. */
+/** Sello «posible»: compras antes de la OC (08j: el `title` vale en los dos modos de «Incluir compras sin OC»). */
 export function SelloPosible() {
   return (
-    <span className="rounded border border-dashed border-borde px-1 text-[10px] font-medium uppercase tracking-wide text-tinta-suave" title="Compra antes de la OC: no suma al stock ni al IMI">
+    <span className="rounded border border-dashed border-borde px-1 text-[10px] font-medium uppercase tracking-wide text-tinta-suave" title="Compra antes de la OC">
       {SELLO_POSIBLE}
     </span>
   );
@@ -208,7 +208,7 @@ function etiquetaChip(c: ChipEstadoLlegadas): ReactNode {
 
 /**
  * La tabla de llegadas de Compras › Flujo (ficha 08h §4.5), la misma para un grupo de los totales y para una fila: chips por estado que filtran
- * (más «Posibles (no suman)» y, aparte, «Fuera del horizonte»), la línea de cuadre contra «En camino» y «Por confirmar», los chips apagados
+ * (más «Posibles (sin OC)» y, aparte, «Fuera del horizonte»), la línea de cuadre contra «En camino» y «Por confirmar», los chips apagados
  * por defecto (canceladas y recibidas de meses publicados, que se piden a la API), orden por columna (por defecto, fecha ascendente), 50 filas
  * con «Mostrar más» y, en el celular, tarjetas. Con `agrupable`, la opción «Agrupar por estado» con subtotales.
  */
@@ -298,7 +298,7 @@ export function TablaLlegadas({
                   {g.posible && <SelloPosible />}
                   <span className="font-normal text-tinta-suave">
                     · subtotal <span className="num">{unidades(g.unidades)} u</span> en {g.llegadas.length} {g.llegadas.length === 1 ? "llegada" : "llegadas"}
-                    {g.posible ? " (no suman)" : ""}
+                    {g.posible ? " (sin OC)" : ""}
                   </span>
                 </h4>
                 <Tabla llegadas={g.llegadas} columnas={columnas} orden={orden} onOrdenar={ordenar} vacio={vacio} etiqueta={`${etiqueta} · ${g.etiqueta}`} conPendiente={contexto === "fila"} />

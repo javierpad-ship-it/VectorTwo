@@ -25,6 +25,7 @@ import {
   TEXTO_VACIO_HUECOS,
   textoGmAjeno,
 } from "@/components/compras/filtros-compartidos";
+import { InterruptorSinOc } from "@/components/compras/interruptor-sin-oc";
 import { BandasOrigenProyeccion, LineaOrigenProyeccion } from "@/components/compras/origen-proyeccion";
 import { mesLargo } from "@/components/compras/formato";
 import { TarjetaHueco } from "@/components/compras/tarjeta-hueco";
@@ -68,7 +69,9 @@ const ID_BARRA_HUECOS = "filtros-huecos";
 export function HuecosPanel({ rol }: { rol: Rol }) {
   const search = useSearchParams();
   const pathname = usePathname();
-  const huecos = useHuecos(leerParametrosHuecos((k) => search.get(k)).meses);
+  // `meses` y, desde 08j, «Incluir compras sin OC» viajan al servidor: cambian las cifras.
+  const deUrl = leerParametrosHuecos((k) => search.get(k));
+  const huecos = useHuecos(deUrl.meses, true, deUrl.incluyeSinOc);
   const [paginado, setPaginado] = useState<{ clave: string; limite: number }>({ clave: "", limite: PAGINA });
 
   // §3.1.4 (405): el catálogo solo cuenta leído con éxito; mientras carga o tras un error es `null` y no se normaliza nada.
@@ -201,7 +204,7 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
                 <Chips etiqueta="Estado" items={estados} activo={parametros.estado} onCambiar={(id) => cambiar({ estado: id })} />
               </>
             }
-            clasesCampos="grid grid-cols-2 gap-3 md:grid-cols-5"
+            clasesCampos="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6"
             campos={
               <>
                 <Field label="Próximos meses">
@@ -213,6 +216,10 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
                     ))}
                   </Select>
                 </Field>
+                {/* 08j (decisión 469): junto a «Próximos meses»; no es un filtro («Quitar filtros» no lo toca). */}
+                <div className="flex items-end pb-1">
+                  <InterruptorSinOc incluye={parametros.incluyeSinOc} onCambiar={(incluyeSinOc) => cambiar({ incluyeSinOc })} />
+                </div>
                 <FiltrosArbol valor={parametros} opciones={opciones} onCambiar={(c) => cambiar(c)} />
                 <SelectFiltroId etiqueta="Agrupación" valor={parametros.agrupacion} opciones={opciones.agrupaciones} textoTodos="Todas" onCambiar={(agrupacion) => cambiar({ agrupacion })} />
               </>
@@ -246,7 +253,7 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
                       // UX 3 (§3.2.2 punto 3): «Ver flujo» abre la fila con los filtros de la lista, para volver a la lista filtrada.
                       hrefFlujo={enlaceFila(t, consultaAFlujo)}
                       // 08i (decisiones 350 y 356): «Comprar» en todas; el rol solo decide el tono (filtro de presentación, nunca un permiso).
-                      hrefComprar={hrefComprar(t, { meses, saldo: t.saldo_n_meses, mes: t.primer_mes_falta, volver })}
+                      hrefComprar={hrefComprar(t, { meses, saldo: t.saldo_n_meses, mes: t.primer_mes_falta, volver, incluyeSinOc: huecos.datos!.datos.incluye_sin_oc })}
                       tonoComprar={botonComprar(rol, t.mia, t.senal).tono}
                       tarjeta={t} imiMin={huecos.datos!.datos.parametros.imi_min} imiMax={huecos.datos!.datos.parametros.imi_max} periodos={huecos.datos!.datos.periodos} meses={meses} kPrima={huecos.datos!.datos.k_prima} fotoReferencia={huecos.datos!.datos.proyeccion?.foto_referencia ?? null} fuente={huecos.datos!.datos.proyeccion?.fuente ?? null} />
                   </li>

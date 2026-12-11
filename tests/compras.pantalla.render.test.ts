@@ -214,7 +214,7 @@ describe("Flujo mensual: la tabla de una fila (DENIM × RECONOCIDO, caso 1)", ()
     const h = html(createElement(DetalleFila, { detalle: d, parametros: RANGO, historia: 3, onHistoria: noop }));
     expect(h).toContain("posible doble conteo");
     expect(h).toContain("Llegadas de esta fila");
-    expect(h).toContain("Firme por recibir: 500 u · Posibles: 0 u (no suman)");
+    expect(h).toContain("Firme por recibir: 500 u · Posibles (sin OC): 0 u");
     expect(h).toContain("C-000012");
     expect(h).toContain("/compras/registro?compra=");
   });
@@ -522,8 +522,8 @@ describe("08i · «Comprar» desde el hueco", () => {
       for (const e of [{ tipo: "sin_agrupacion" }, { tipo: "cargando" }, { tipo: "no_existe" }] as const) expect(recuadro(e)).toContain(TEXTO_CUANDO_CUENTA);
     });
 
-    it("con la fila: título, sello, mes de necesidad, saldo por mes, lo de después, en camino, compras sin confirmar enlazadas, estimación y frescura", () => {
-      const detalle = detalleHueco({ posibles: { "2027-01": 400 }, llegadas: [llegadaPosible(HUECO.compraPosible1, "C-000081", "2027-01", 400)] });
+    it("con la fila (interruptor «Incluir compras sin OC» apagado): título, sello, mes de necesidad, saldo por mes, lo de después, en camino, compras sin confirmar enlazadas, estimación y frescura", () => {
+      const detalle = detalleHueco({ posibles: { "2027-01": 400 }, llegadas: [llegadaPosible(HUECO.compraPosible1, "C-000081", "2027-01", 400)], incluyeSinOc: false });
       const h = recuadro({ tipo: "lista", detalle }, { lineas: [lineaHueco({ unidades: "800", mes: "2027-01" }), lineaHueco({ marca: MARCA_M8.alfa, unidades: "50", mes: "2027-01" })] });
       for (const t of [
         "HOMBRE · URBANO · DENIM",
@@ -537,7 +537,7 @@ describe("08i · «Comprar» desde el hueco", () => {
         "ene 300 · feb 200 · abr 700",
         "Después de jun: 900 u más",
         "En camino (firme): 300 u, ya restado del saldo.",
-        "Compras sin confirmar para esta fila (posibles, no suman):",
+        "Compras sin OC para esta fila (no restadas del saldo):",
         `href="/compras/registro?compra=${HUECO.compraPosible1}"`,
         "C-000081",
         "Con esta compra (estimado)",
@@ -552,6 +552,17 @@ describe("08i · «Comprar» desde el hueco", () => {
         expect(h.replace(/<!-- -->/g, ""), t).toContain(t);
       expect(h).toContain('aria-expanded="false"');
       expect(h).not.toContain("El saldo cambió");
+    });
+
+    it("08j · con el interruptor encendido (por defecto): el saldo ya descuenta las compras sin OC, la lista dice que ya están restadas y no hay simulación «si también se confirmaran»", () => {
+      const detalle = detalleHueco({ posibles: { "2027-01": 400 }, llegadas: [llegadaPosible(HUECO.compraPosible1, "C-000081", "2027-01", 400)] });
+      const h = recuadro({ tipo: "lista", detalle }, { lineas: [lineaHueco({ unidades: "800", mes: "2027-01" })] }).replace(/<!-- -->/g, "");
+      expect(h).toContain("(ya descuenta lo con OC en camino y las compras sin OC)");
+      expect(h).toContain("Compras sin OC para esta fila (ya restadas del saldo):");
+      expect(h).toContain("C-000081");
+      expect(h).not.toContain("Si también se confirmaran");
+      expect(h).not.toContain("(ya descuenta lo firme en camino)");
+      expect(h).toContain(TEXTO_CUANDO_CUENTA);
     });
 
     it("el saldo que cambió se avisa; el comprador fuera de sus GM ve el responsable y solo el total de compras sin confirmar", () => {

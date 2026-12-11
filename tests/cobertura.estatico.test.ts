@@ -44,8 +44,8 @@ describe("C-12 · M16 no elige la proyección ni cambia el Flujo, la proyección
     expect(t).toMatch(/planHorizonte\(kPrima, aniosDeCompras\(huella\)\)/);
     expect(t).toMatch(/proyeccionDeCompras\(d, plan\.anio\)/);
   });
-  it("el Flujo sigue en VERSION_METODO_FLUJO 7 y ni el Flujo ni la proyección importan nada de M16", () => {
-    expect(VERSION_METODO_FLUJO).toBe(7);
+  it("el Flujo está en VERSION_METODO_FLUJO 8 (subió por 08j, no por M16) y ni el Flujo ni la proyección importan nada de M16", () => {
+    expect(VERSION_METODO_FLUJO).toBe(8);
     for (const dir of ["flujo", "proyeccion", "mesa"]) {
       for (const f of readdirSync(path.join(RAIZ, "src", "lib", dir)).filter((x) => x.endsWith(".ts"))) {
         expect(leer(`src/lib/${dir}/${f}`), `${dir}/${f}`).not.toMatch(/@\/lib\/cobertura/);

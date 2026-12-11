@@ -234,7 +234,7 @@ describe("botones y notas del detalle (§4.2)", () => {
   });
 
   it("la nota dice qué falta y quién aprueba; en aprobación, que el contenido está congelado", () => {
-    expect(notaEtapa(enEtapa("negociacion", {}, { proponer: true }), null)).toBe("Negociación: no cuenta en el flujo. Cuando esté lista, envíala a aprobación.");
+    expect(notaEtapa(enEtapa("negociacion", {}, { proponer: true }), null)).toBe("Negociación: suma en el flujo como compra sin OC. Cuando esté lista, envíala a aprobación.");
     expect(notaEtapa(enEtapa("negociacion", { lineas: [] }), null)).toContain("Agrega al menos una línea");
     const p = notaEtapa(enEtapa("propuesta"), aprobadores());
     expect(p).toContain("espera la aprobación de JPA (Jefa JPA)");

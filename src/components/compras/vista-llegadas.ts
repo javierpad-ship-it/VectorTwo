@@ -82,7 +82,7 @@ export function ordenarLlegadasVista(llegadas: readonly LlegadaApi[], orden: Ord
 
 // ─── Chips por estado (filtran) ───
 
-/** Un estado, «Posibles (no suman)» o «Fuera del horizonte»; `todas` = sin filtro. */
+/** Un estado, «Posibles (sin OC)» o «Fuera del horizonte»; `todas` = sin filtro. */
 export type FiltroLlegadas = "todas" | "posibles" | "fuera_horizonte" | EstadoLlegada;
 
 export const esPosible = (e: EstadoLlegada): boolean => ESTADOS_LLEGADA_POSIBLES.includes(e);
@@ -102,7 +102,7 @@ const sumar = (ll: readonly LlegadaApi[]): number => ll.reduce((a, l) => a + l.u
  * Los chips de los totales por estado, en el orden del recorrido. COINCIDEN CON LO QUE FILTRAN: cada número es la suma de las unidades de las
  * filas que deja ese chip, contando lo de fuera del horizonte (que se ve, marcado); el cuadre es el que usa solo lo de dentro.
  * - Un chip por estado firme con unidades (más el elegido aunque haya quedado en cero, para poder soltarlo).
- * - Lo posible va en UN solo chip, «Posibles (no suman)», que filtra todos los estados posibles. Solo si hay dos o más estados posibles a la
+ * - Lo posible va en UN solo chip, «Posibles (sin OC)», que filtra todos los estados posibles. Solo si hay dos o más estados posibles a la
  *   vez (08h: negociación, propuesta, aprobaciones) se suma un chip por cada uno, con el sello «posible»; hoy hay uno solo (`borrador`).
  */
 export function chipsEstado(llegadas: readonly LlegadaApi[], activo: FiltroLlegadas): ChipEstadoLlegadas[] {
@@ -114,7 +114,7 @@ export function chipsEstado(llegadas: readonly LlegadaApi[], activo: FiltroLlega
   const chip = (e: EstadoLlegada): ChipEstadoLlegadas => ({ id: e, etiqueta: ETIQUETA_ESTADO_LLEGADA[e], unidades: porEstado.get(e) ?? 0, posible: esPosible(e) });
   const chips: ChipEstadoLlegadas[] = [];
   if (posiblesPresentes.length > 0 || activo === "posibles") {
-    chips.push({ id: "posibles", etiqueta: "Posibles (no suman)", unidades: sumar(filtrarLlegadas(llegadas, "posibles")), posible: true });
+    chips.push({ id: "posibles", etiqueta: "Posibles (sin OC)", unidades: sumar(filtrarLlegadas(llegadas, "posibles")), posible: true });
     if (conEstadoPosible) chips.push(...posiblesPresentes.map(chip));
   }
   chips.push(...ESTADOS_LLEGADA.filter((e) => !esPosible(e) && presentes(e)).map(chip));
@@ -151,9 +151,12 @@ export function textoCuadre(
   };
 }
 
-/** Cabecera de las llegadas de una fila: «Firme por recibir: 1 200 u · Posibles: 800 u (no suman)». */
+/**
+ * Cabecera de las llegadas de una fila: «Firme por recibir: 1 200 u · Posibles (sin OC): 800 u». 08j: el texto vale en los dos modos de «Incluir
+ * compras sin OC» (las llegadas no dependen de él).
+ */
 export const textoCabeceraFila = (t: Pick<TotalesLlegadasApi, "firme_pendiente" | "posibles">): string =>
-  `Firme por recibir: ${unidades(t.firme_pendiente)} u · Posibles: ${unidades(t.posibles)} u (no suman)`;
+  `Firme por recibir: ${unidades(t.firme_pendiente)} u · Posibles (sin OC): ${unidades(t.posibles)} u`;
 
 /** «Sin fila»: lotes sin reparto o de una marca sin agrupación, fuera del cuadre; `null` si no hay. */
 export function textoSinFila(t: Pick<TotalesLlegadasApi, "sin_fila">): string | null {

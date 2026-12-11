@@ -210,6 +210,8 @@ export function entrada(op: Partial<EntradaCalculoFlujo> & { kPrima?: string } =
     nodos: NODOS,
     mis_combinaciones: [],
     ...resto,
+    // 08j: por defecto, como el producto, las compras sin OC suman.
+    incluye_sin_oc: op.incluye_sin_oc ?? true,
   };
 }
 

@@ -77,7 +77,32 @@ export function columnasDesdeK(meses: readonly Pick<MesFlujoApi, "periodo">[]): 
   return meses.map<ColumnaMatriz>((m, i) => ({ periodo: m.periodo, fase: i === 0 ? "k" : "horizonte" }));
 }
 
-export type ContextoMatriz = { imiMin: number; imiMax: number };
+/** `incluyeSinOc` (08j): el modo de «Incluir compras sin OC» de los totales (`datos.incluye_sin_oc`); ausente = encendido. */
+export type ContextoMatriz = { imiMin: number; imiMax: number; incluyeSinOc?: boolean };
+
+/**
+ * 08j §5.1: la fila de las compras sin OC según el modo. Encendido, suman (tono normal); apagado, el rótulo y la ayuda de antes, en gris. Una sola
+ * fuente para el detalle y los totales.
+ */
+export function filaPosibles(incluye: boolean): Pick<FilaMatriz, "etiqueta" | "etiquetaCorta" | "ayuda"> & { tono: TonoCelda | undefined } {
+  return incluye
+    ? {
+        etiqueta: "Posibles (sin OC) · suman al stock y al IMI",
+        etiquetaCorta: "Posibles (sin OC)",
+        ayuda: "Compras antes de la OC que esperan llegar ese mes. Suman al stock, al IMI, al saldo y a la señal, pero no a «En camino». Apaga «Incluir compras sin OC» para ver el flujo solo con OC.",
+        tono: undefined,
+      }
+    : {
+        etiqueta: "Llegadas posibles (sin OC) · no suman al stock ni al IMI",
+        etiquetaCorta: "Posibles (sin OC)",
+        ayuda: "Compras antes de la OC que esperan llegar ese mes: informativas. No entran en el stock, el IMI, el saldo ni «En camino».",
+        tono: "suave",
+      };
+}
+
+/** 08j §5.1: la fila «Ingresos» de los totales. */
+export const ETIQUETA_INGRESOS_CON_OC = "Ingresos (con OC)";
+export const AYUDA_INGRESOS_CON_OC = "En el último mes publicado, lo que entró según el inventario; después, las entregas programadas de las compras con OC.";
 
 /** Celda del renglón «Señal»: una franja de color por mes (sin la palabra repetida); el texto es para el lector de pantalla. */
 const celdaSenal = (s: Senal, k: boolean): CeldaMatriz => (k ? VACIA : { texto: ETIQUETA_SENAL[s].toLowerCase(), senal: s });
@@ -163,7 +188,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
 
   filas.push({
     clave: "entregas",
-    etiqueta: "Entregas programadas (compras confirmadas)",
+    etiqueta: "Entregas programadas (con OC)",
     etiquetaCorta: "Entregas",
     ayuda: "Lo que falta recibir de las compras confirmadas, en el mes en que llega, más los ingresos confirmados de meses sin publicar. Una entrega vencida se sigue esperando en el primer mes hasta que alguien confirme su ingreso.",
     celdas: porColumna((c) => {
@@ -175,14 +200,14 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
     }),
   });
 
-  // 08h T3b: lo posible (compras antes de la OC) va aparte y en gris: no entra en el stock ni en el IMI de la columna.
+  // 08h T3b: lo posible (compras antes de la OC) va en su propia fila. 08j: con «Incluir compras sin OC» suma al stock y al IMI de la columna
+  // (tono normal); apagado, en gris y fuera.
   const posibles = new Map((d.posibles_por_mes ?? []).map((p) => [p.periodo, p.unidades]));
+  const { tono: tonoPosibles, ...rotuloPosibles } = filaPosibles(d.incluye_sin_oc !== false);
   filas.push({
     clave: "posibles",
-    etiqueta: "Llegadas posibles (sin OC) · no suman al stock ni al IMI",
-    etiquetaCorta: "Posibles (sin OC)",
-    ayuda: "Compras antes de la OC que esperan llegar ese mes: informativas. No entran en el stock, el IMI, el saldo ni «En camino».",
-    celdas: porColumna((c) => (c.fase === "horizonte" ? num(posibles.get(c.periodo) ?? 0, "suave") : VACIA)),
+    ...rotuloPosibles,
+    celdas: porColumna((c) => (c.fase === "horizonte" ? num(posibles.get(c.periodo) ?? 0, tonoPosibles) : VACIA)),
   });
 
   if (d.subflujos.length > 0) {
@@ -203,7 +228,7 @@ export function filasMatrizDetalle(d: FilaFlujoDetalleApi, columnas: readonly Co
     clave: "stock",
     etiqueta: "Stock fin de mes (cadena)",
     etiquetaCorta: "Stock fin de mes",
-    ayuda: "Tiendas + CD. Proyectado: stock anterior + ingresos + reposición directa − demanda; puede ser negativo (quiebre).",
+    ayuda: "Tiendas + CD. Proyectado: stock anterior + ingresos con OC + compras sin OC (si se incluyen) + reposición directa − demanda; puede ser negativo (quiebre).",
     fuerte: true,
     celdas: porColumna((c) => {
       if (c.fase === "horizonte") {
@@ -338,21 +363,16 @@ export function filasMatrizTotales(s: SerieFlujoApi, columnas: readonly ColumnaM
     { clave: "demanda", etiqueta: "Venta real / demanda proyectada", etiquetaCorta: "Venta / demanda", fuerte: true, celdas: columnas.map((_, i) => num(s.demanda[i] ?? 0)) },
     {
       clave: "ingresos",
-      etiqueta: "Ingresos",
-      ayuda: "En el último mes publicado, lo que entró según el inventario; después, las entregas programadas de las compras confirmadas.",
+      etiqueta: ETIQUETA_INGRESOS_CON_OC,
+      ayuda: AYUDA_INGRESOS_CON_OC,
       celdas: columnas.map((_, i) => num(s.ingresos[i] ?? 0)),
     },
   ];
-  // 08h T3b: solo si hay algo posible, en gris y fuera del stock y del IMI.
+  // 08h T3b: solo si hay algo posible. 08j: encendido suma al stock y al IMI (tono normal); apagado, en gris y fuera.
   if (s.posibles && s.posibles.some((v) => v > 0)) {
     const p = s.posibles;
-    filas.push({
-      clave: "posibles",
-      etiqueta: "Llegadas posibles (sin OC) · no suman al stock ni al IMI",
-      etiquetaCorta: "Posibles (sin OC)",
-      ayuda: "Compras antes de la OC que esperan llegar ese mes: informativas. No entran en el stock, el IMI, el saldo ni «En camino».",
-      celdas: horizonte((i) => num(p[i] ?? 0, "suave")),
-    });
+    const { tono, ...rotulo } = filaPosibles(ctx.incluyeSinOc !== false);
+    filas.push({ clave: "posibles", ...rotulo, celdas: horizonte((i) => num(p[i] ?? 0, tono)) });
   }
   if (s.reposicion) filas.push({ clave: "reposicion", etiqueta: "Reposición directa esperada", etiquetaCorta: "Reposición directa", celdas: horizonte((i) => num(s.reposicion![i] ?? 0)) });
   filas.push(

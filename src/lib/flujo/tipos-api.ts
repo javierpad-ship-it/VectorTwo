@@ -115,8 +115,9 @@ export type SerieFlujoApi = {
   senal: string;
   fuera_de_rango: string;
   /**
-   * 08h T3b · Solo en `FlujoApi.totales`: unidades POSIBLES por periodo (`[k', k'+1 … H]`, `0` en `k'`), sin las filas sin curva como el resto
-   * de los totales. Nunca entran en `ingresos`, `stock`, `imi`, `saldo` ni `exceso`. Ausente en las series de las filas.
+   * 08h T3b · Las compras SIN OC por periodo (`[k', k'+1 … H]`, `0` en `k'`). En `FlujoApi.totales`, siempre (sin las filas sin curva, como el
+   * resto de los totales); en la serie de una fila (08j), solo si algún mes es mayor que 0. Nunca entran en `ingresos`; en `stock`, `imi`, `saldo`,
+   * `exceso` y `senal`, solo con `datos.incluye_sin_oc` (así, stock = stock anterior + ingresos + posibles si se incluyen + reposición − demanda).
    */
   posibles?: number[];
 };
@@ -251,8 +252,8 @@ export type ResumenFilaApi = {
   /** De ellas, las que el inventario publicado ya respalda. */
   posible_doble_conteo: number;
   /**
-   * 08h T3b · Unidades POSIBLES (compras antes de la OC; hoy, borradores) que ingresan en el horizonte. No suman al stock, al IMI, al saldo ni a
-   * «En camino» (R-20). COMPACTO: ausente si es 0.
+   * 08h T3b · Unidades POSIBLES (compras sin OC; hoy, borradores) que ingresan en el horizonte. Nunca suman a «En camino»; al stock, al IMI y al
+   * saldo, solo con «Incluir compras sin OC» (08j). COMPACTO: ausente si es 0.
    */
   posibles?: number;
 };
@@ -322,8 +323,13 @@ export type FilaFlujoDetalleApi = FilaFlujoApi & {
    * una fila que no es de sus GM lo recibe vacío, decisión 297). La pantalla nueva usa `llegadas`.
    */
   entregas: EntregaDetalleApi[];
-  /** 08h T3b · Posibles de la fila por mes del horizonte (`k'+1 … H`, todos los meses, con 0). No entran en `meses` (stock, IMI, saldo). */
+  /**
+   * 08h T3b · Posibles (compras sin OC) de la fila por mes del horizonte (`k'+1 … H`, todos los meses, con 0). Iguales en los dos modos; entran en
+   * `meses` (stock, IMI, saldo, exceso, señal) solo con `incluye_sin_oc` (08j). `meses[].ingresos` es siempre solo con OC.
+   */
   posibles_por_mes: { periodo: Mes; unidades: number }[];
+  /** 08j · El modo con que se calculó la fila (`sin_oc` de la consulta; `true` por defecto). */
+  incluye_sin_oc: boolean;
   /**
    * 08h T3b · Las llegadas de la fila (§2.10): firmes, posibles y las recibidas en un mes sin publicar (las que suman en «En camino»). Sin
    * canceladas ni recibidas de meses ya publicados: se piden a `GET /api/flujo/llegadas` con la fila e `incluir`. Orden por defecto
@@ -359,7 +365,7 @@ export const ESTADOS_LLEGADA = [
 ] as const;
 export type EstadoLlegada = (typeof ESTADOS_LLEGADA)[number];
 
-/** Los estados POSIBLES (antes de la OC): sello «posible», no suman (R-20). */
+/** Los estados POSIBLES (antes de la OC, «compras sin OC»): sello «posible». Al stock suman solo con «Incluir compras sin OC» (08j). */
 export const ESTADOS_LLEGADA_POSIBLES: readonly EstadoLlegada[] = ["negociacion", "propuesta", "aprobacion_jpa", "aprobacion_sa"];
 /** Ocultos por defecto en las tablas (se piden con `incluir`). */
 export const ESTADOS_LLEGADA_OCULTOS: readonly EstadoLlegada[] = ["cancelada", "desestimada"];
@@ -662,7 +668,10 @@ export type DatosFlujoApi = {
   por_confirmar: { entregas: number; unidades: number; con_respaldo_entregas: number; con_respaldo_unidades: number };
   /** Filas sin curva: fuera del IMI de los totales (§0.10). */
   filas_sin_curva: { filas: number; venta_anual: number; stock: number };
+  /** La huella del cálculo, la misma en los dos modos de `incluye_sin_oc`. */
   huella: string;
+  /** 08j · `true` = las compras sin OC suman al stock, al IMI, al saldo, al exceso y a la señal (`sin_oc` ausente o «1»); `false` = solo con OC. */
+  incluye_sin_oc: boolean;
 };
 
 export type NodoCatalogoFlujoApi = {
@@ -723,9 +732,11 @@ export type FiltrosFlujo = {
   solo?: SoloFlujo;
   mio?: boolean;
   meses?: number;
+  /** 08j · «Incluir compras sin OC»: solo `false` viaja (`sin_oc=0`); ausente o `true` = el defecto (suman). */
+  incluye_sin_oc?: boolean;
 };
 
-export type FiltrosConciliacion = Omit<FiltrosFlujo, "solo" | "meses" | "agrupacion_marca_id"> & { periodo?: Mes; solo?: SoloConciliacion };
+export type FiltrosConciliacion = Omit<FiltrosFlujo, "solo" | "meses" | "agrupacion_marca_id" | "incluye_sin_oc"> & { periodo?: Mes; solo?: SoloConciliacion };
 
 // ─── Errores ───
 

@@ -10,9 +10,11 @@ import {
   catalogoDeArbol,
   deFlujo,
   escribirFiltrosCompartidos,
+  escribirIncluyeSinOc,
   esUuid,
   hayFiltrosAparteDelAlcance,
   leerFiltrosCompartidos,
+  leerIncluyeSinOc,
   normalizarCascada,
   UUID,
   type Alcance,
@@ -54,6 +56,11 @@ export type ParametrosFlujo = {
   /** Lista de filas (informe de UX, M6): el texto buscado y el orden por columna, para que volver del detalle o recargar no los pierda. */
   q: string;
   orden: OrdenLista;
+  /**
+   * 08j (decisión 469): «Incluir compras sin OC». `true` (el defecto) = las compras sin OC suman al stock, al IMI, al saldo, al exceso y a la
+   * señal. Vive en la URL solo apagado (`sin_oc=0`), viaja entre Flujo y Huecos y «Quitar filtros» no lo toca (no filtra filas).
+   */
+  incluyeSinOc: boolean;
 };
 
 export const PARAMETROS_FLUJO_VACIOS: ParametrosFlujo = {
@@ -71,6 +78,7 @@ export const PARAMETROS_FLUJO_VACIOS: ParametrosFlujo = {
   llegadas: null,
   q: "",
   orden: { clave: "saldo", dir: "desc" },
+  incluyeSinOc: true,
 };
 
 const esMes = (v: string | null): v is string => v !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
@@ -100,6 +108,7 @@ export function leerParametrosFlujo(get: (clave: string) => string | null): Para
     llegadas: pestana === "flujo" ? leerLlegadasUrl(get("llegadas")) : null,
     q: pestana === "flujo" ? (get("q") ?? "").slice(0, 200) : "",
     orden: pestana === "flujo" ? leerOrdenLista(get("orden"), get("dir")) : ORDEN_INICIAL,
+    incluyeSinOc: leerIncluyeSinOc(get),
   };
 }
 
@@ -136,6 +145,8 @@ function leerLlegadasUrl(v: string | null): string | null {
 export function consultaFlujo(p: ParametrosFlujo, { ofreceAlcance = true }: { ofreceAlcance?: boolean } = {}): string {
   const q = new URLSearchParams();
   escribirFiltrosCompartidos(q, { mio: p.mio, genero: p.genero, mundo: p.mundo, linea: p.linea, agrupacion: p.pestana === "flujo" ? p.agrupacion : null }, { ofreceAlcance });
+  // 08j: `sin_oc=0` solo apagado (cambia el cálculo de la lista y del detalle; la Conciliación no depende de él, pero se conserva al volver).
+  escribirIncluyeSinOc(q, p.incluyeSinOc);
   if (p.pestana !== "flujo") q.set("pestana", p.pestana);
   const solo = p.pestana === "flujo" ? p.solo : p.soloConciliacion;
   if (solo) q.set("solo", solo);
@@ -170,7 +181,14 @@ export function filtrosFlujo(p: ParametrosFlujo, alcance: Alcance = alcanceDeUrl
     agrupacion_marca_id: p.agrupacion ?? undefined,
     solo: p.solo ?? undefined,
     mio: alcance === "mias" || undefined,
+    ...(p.incluyeSinOc ? {} : { incluye_sin_oc: false }),
   };
+}
+
+/** La fila abierta para `GET /api/flujo/fila`, con el modo del interruptor (08j); `null` sin fila abierta o fuera de la pestaña Flujo. */
+export function filaConModo(p: Pick<ParametrosFlujo, "pestana" | "fila" | "incluyeSinOc">): (ClaveFila & { incluye_sin_oc?: boolean }) | null {
+  if (p.pestana !== "flujo" || p.fila === null) return null;
+  return p.incluyeSinOc ? p.fila : { ...p.fila, incluye_sin_oc: false };
 }
 
 export function filtrosConciliacion(p: ParametrosFlujo, alcance: Alcance = alcanceDeUrl(p)): FiltrosConciliacion {
@@ -197,6 +215,15 @@ export function filtroExcelFlujo(p: ParametrosFlujo, alcance: Alcance = alcanceD
     mio: alcance === "mias" || undefined,
   };
 }
+
+/** 08j §5.1: la descripción de la tarjeta «Total de las filas mostradas», según el modo de «Incluir compras sin OC» con que llegó la lista. */
+export function descripcionTotales(incluyeSinOc: boolean): string {
+  const base = "Cambia con los filtros. El IMI no cuenta las filas sin curva de estacionalidad: su stock se mostraría sin su venta.";
+  return `${base}${incluyeSinOc ? " El stock suma los ingresos con OC y las compras sin OC." : " El stock suma solo los ingresos con OC; las compras sin OC se ven aparte y no suman."}`;
+}
+
+/** 08j §5.1 (decisión 472): el botón «Excel» de la tarjeta de totales. */
+export const ARIA_EXCEL_TOTALES = "Descargar en Excel el flujo con los filtros que ves";
 
 /** Lo que habilita «Quitar filtros» (UX 3 §4.4, decisión 412): los filtros de la barra, sin el alcance. */
 export const hayFiltros = (p: ParametrosFlujo): boolean => hayFiltrosAparteDelAlcance("flujo", p);
@@ -337,7 +364,7 @@ export type GrupoTotales = {
   /** `Σ` del saldo de los próximos `N` meses y de lo que viene en camino. */
   saldo: number;
   enCamino: number;
-  /** 08h T3b: unidades posibles (compras antes de la OC). No suman al stock ni al IMI. */
+  /** 08h T3b: unidades posibles (compras sin OC). Nunca suman a «En camino»; al stock y al IMI, solo con «Incluir compras sin OC» (08j). */
   posibles: number;
   /** El grupo para `GET /api/flujo/llegadas` (`genero:<id>`, `mundo:<g>|<m>`, `linea:<g>|<m>|<l>`); `null` si el catálogo no trae ids. */
   grupoLlegadas: string | null;

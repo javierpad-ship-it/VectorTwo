@@ -192,8 +192,8 @@ export async function leerConfiguracion(db: Db): Promise<{ data: ConfiguracionLe
 export const ESTADOS_LECTURA_FLUJO: readonly EstadoCompra[] = ["confirmada", "recibida"];
 
 /**
- * Lo que lee el flujo desde 08h T3b: los que cuentan y los borradores (llegadas posibles, decisión 295). `calcularFlujo` separa unos de otros:
- * los borradores nunca entran en una cifra firme (R-20).
+ * Lo que lee el flujo desde 08h T3b: los que cuentan y los borradores (las compras sin OC). `calcularFlujo` separa unos de otros: los
+ * borradores nunca entran en «En camino» ni en «Por confirmar», y al stock solo suman con «Incluir compras sin OC» (08j, decisión 468).
  */
 export const ESTADOS_LECTURA_FLUJO_CON_POSIBLES: readonly EstadoCompra[] = ["borrador", "confirmada", "recibida"];
 

@@ -49,6 +49,7 @@ export function GrillaCobertura({
   cifrasPlan,
   onAlternar,
   vacio,
+  incluirPosibles = true,
 }: {
   filas: FilaGrilla[];
   api: Pick<CoberturaApi, "meses" | "k_prima" | "parametros" | "anio" | "anio_origen" | "infantil">;
@@ -58,6 +59,8 @@ export function GrillaCobertura({
   /** Abre o pliega un subtotal. */
   onAlternar: (clave: string, abierto: boolean) => void;
   vacio: ReactNode;
+  /** 08j §5.5: «Incluir compras sin OC» de Inicio; apagado, el enlace al Flujo lo abre también apagado (`sin_oc=0`). */
+  incluirPosibles?: boolean;
 }) {
   const p = api.parametros;
   const primero = api.meses[0];
@@ -70,7 +73,7 @@ export function GrillaCobertura({
       clave: "linea",
       titulo: "Línea",
       fija: true,
-      render: (f) => <CeldaLinea fila={f} api={api} rol={rol} cifrasPlan={cifrasPlan} onAlternar={onAlternar} />,
+      render: (f) => <CeldaLinea fila={f} api={api} rol={rol} cifrasPlan={cifrasPlan} onAlternar={onAlternar} incluirPosibles={incluirPosibles} />,
     },
     {
       clave: "stock",
@@ -147,12 +150,14 @@ function CeldaLinea({
   rol,
   cifrasPlan,
   onAlternar,
+  incluirPosibles,
 }: {
   fila: FilaGrilla;
   api: Pick<CoberturaApi, "anio" | "anio_origen" | "infantil">;
   rol: Rol;
   cifrasPlan: boolean;
   onAlternar: (clave: string, abierto: boolean) => void;
+  incluirPosibles: boolean;
 }) {
   const cuenta = <span className="num text-xs font-normal text-tinta-suave"> ({fila.lineas})</span>;
   if (fila.nivel === "subtotal") {
@@ -182,7 +187,7 @@ function CeldaLinea({
     );
   }
 
-  const flujo = enlaceFlujo(l, rol);
+  const flujo = enlaceFlujo(l, rol, incluirPosibles);
   const abreMesa = tituloAbreMesa(rol);
   const k = api.infantil?.k ?? null;
   const escalada = cifrasPlan && l.fuente?.siguiente === "claudio_escalado" && k !== null;

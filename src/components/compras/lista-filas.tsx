@@ -9,7 +9,7 @@ import { AYUDA_SIN_DECIDIR, selloCambio } from "@/lib/proyeccion/viva-vista";
 import { conSellosDeViva, type FuenteCompras } from "@/lib/proyeccion/viva-reglas";
 import type { ParametrosFlujoApi } from "@/lib/flujo/tipos-api";
 import { unidades } from "./formato";
-import { AYUDA_POSIBLES } from "./posibles";
+import { ayudaPosibles } from "./posibles";
 import { CifraImi, SelloSenal } from "./senal";
 import { CLAVES_ORDEN, ETIQUETA_CORTA_AVISO_FILA, TEXTO_AVISO_FILA, type ClaveOrden, type FilaDeLista, type OrdenLista } from "./vista-flujo";
 
@@ -34,6 +34,7 @@ export function ListaFilas({
   cargando = false,
   fotoReferencia = null,
   fuente = null,
+  incluyeSinOc = true,
 }: {
   filas: readonly FilaDeLista[];
   parametros: Pick<ParametrosFlujoApi, "imi_min" | "imi_max" | "meses_tarjeta">;
@@ -46,6 +47,8 @@ export function ListaFilas({
   fotoReferencia?: { periodo: string } | null;
   /** 07k §4.4: de dónde sale la demanda; «Sin decidir» solo con la viva o su foto (antes del paso, como siempre). */
   fuente?: FuenteCompras | null;
+  /** 08j: el modo de «Incluir compras sin OC» de la lista (`datos.incluye_sin_oc`), para la ayuda de «Posibles». */
+  incluyeSinOc?: boolean;
 }) {
   const columnas: Columna<FilaDeLista>[] = [
     {
@@ -94,7 +97,7 @@ export function ListaFilas({
       clave: "posibles",
       titulo: "Posibles",
       encabezado: <span className="text-tinta-suave">Posibles</span>,
-      ayuda: AYUDA_POSIBLES,
+      ayuda: ayudaPosibles(incluyeSinOc),
       unidad: "u",
       className: "text-right",
       render: (f) => <span className="num text-tinta-suave">{f.fila.resumen.posibles ? unidades(f.fila.resumen.posibles) : "—"}</span>,

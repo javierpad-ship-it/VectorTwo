@@ -33,17 +33,26 @@ function consulta(valores: Record<string, string | number | boolean | undefined 
   return s === "" ? "" : `?${s}`;
 }
 
+/** 08j: `sin_oc=0` solo con «Incluir compras sin OC» apagado; encendido (el defecto) no se escribe. */
+const sinOc = (incluye: boolean | undefined): string | undefined => (incluye === false ? "0" : undefined);
+
 /** `GET /api/flujo` con los filtros en el servidor (los totales siguen al filtro). */
 export const urlFlujo = (f: FiltrosFlujo): string =>
-  `/api/flujo${consulta({ genero_id: f.genero_id, mundo_id: f.mundo_id, linea_id: f.linea_id, agrupacion_marca_id: f.agrupacion_marca_id, solo: f.solo, mio: f.mio, meses: f.meses })}`;
+  `/api/flujo${consulta({ genero_id: f.genero_id, mundo_id: f.mundo_id, linea_id: f.linea_id, agrupacion_marca_id: f.agrupacion_marca_id, solo: f.solo, mio: f.mio, meses: f.meses, sin_oc: sinOc(f.incluye_sin_oc) })}`;
 
-/** `GET /api/flujo/huecos`: todas las tarjetas, con el saldo de los próximos `meses` (por defecto, los de Parámetros). */
-export const urlHuecos = (meses?: number | null): string => `/api/flujo/huecos${consulta({ meses: meses ?? undefined })}`;
+/**
+ * `GET /api/flujo/huecos`: todas las tarjetas, con el saldo de los próximos `meses` (por defecto, los de Parámetros) y, con `incluyeSinOc =
+ * false`, solo con OC (08j). `useHuecos(1)` de Registro y de la cabecera del Flujo no lo pasan: solo leen la cabecera.
+ */
+export const urlHuecos = (meses?: number | null, incluyeSinOc = true): string => `/api/flujo/huecos${consulta({ meses: meses ?? undefined, sin_oc: sinOc(incluyeSinOc) })}`;
 
 export type ClaveFila = { gml_id: string; equivalencia_id: string | null; agrupacion_marca_id: string };
+/** La fila y, opcional, el modo de «Incluir compras sin OC» con que se pide (08j; ausente = encendido). */
+export type ClaveFilaConModo = ClaveFila & { incluye_sin_oc?: boolean };
 
-/** `GET /api/flujo/fila`: el detalle de una fila (con la historia de doce meses, que la lista no trae). */
-export const urlFila = (c: ClaveFila): string => `/api/flujo/fila${consulta({ gml_id: c.gml_id, equivalencia_id: c.equivalencia_id ?? undefined, agrupacion_marca_id: c.agrupacion_marca_id })}`;
+/** `GET /api/flujo/fila`: el detalle de una fila (con la historia de doce meses, que la lista no trae), con el modo de la pantalla (08j). */
+export const urlFila = (c: ClaveFilaConModo): string =>
+  `/api/flujo/fila${consulta({ gml_id: c.gml_id, equivalencia_id: c.equivalencia_id ?? undefined, agrupacion_marca_id: c.agrupacion_marca_id, sin_oc: sinOc(c.incluye_sin_oc) })}`;
 
 /** `GET /api/flujo/conciliacion`: sin `periodo`, el último mes publicado. */
 export const urlConciliacion = (f: FiltrosConciliacion): string =>
@@ -76,13 +85,13 @@ export function useFlujo(filtros: FiltrosFlujo, activo = true) {
   return useLectura<FlujoApi>(activo ? urlFlujo(filtros) : null, true);
 }
 
-/** Las tarjetas de Huecos (con `activo = false` no lee nada). */
-export function useHuecos(meses?: number | null, activo = true) {
-  return useLectura<HuecosApi>(activo ? urlHuecos(meses) : null, true);
+/** Las tarjetas de Huecos (con `activo = false` no lee nada); `incluyeSinOc = false` las pide solo con OC (08j). */
+export function useHuecos(meses?: number | null, activo = true, incluyeSinOc = true) {
+  return useLectura<HuecosApi>(activo ? urlHuecos(meses, incluyeSinOc) : null, true);
 }
 
-/** El detalle de una fila; sin clave no lee nada (`datos = null`). */
-export function useFilaFlujo(clave: ClaveFila | null) {
+/** El detalle de una fila; sin clave no lee nada (`datos = null`). Con `incluye_sin_oc: false`, solo con OC (08j). */
+export function useFilaFlujo(clave: ClaveFilaConModo | null) {
   return useLectura<FilaFlujoDetalleApi>(clave === null ? null : urlFila(clave));
 }
 

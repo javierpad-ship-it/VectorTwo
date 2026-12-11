@@ -1,5 +1,19 @@
-# 08j · Las compras sin OC suman en el Flujo, y Excel desde la tarjeta de totales
+# 08j · Las compras sin OC suman en el Flujo, Excel desde la tarjeta de totales y plantilla Excel de compras
 
+> **Estado: construida como `0.33.2 · M8 j` (2026-12-11), sin migración ni rutas nuevas; falta el hito con Javier (sección AS de `docs/pruebas/cowork-checklist.md`) y sus respuestas a la §10, con cuyos valores por defecto se construyó.** Decisiones registradas en `docs/DECISIONES.md`: 468 a 474 (las de §3, con su número) y 475 (la plantilla Excel de compras, §11, que salió en la misma versión). Pruebas nuevas: `tests/flujo.sin-oc.test.ts` (P-1 a P-13) y `tests/compras.plantilla.test.ts`. Lo que se apartó de esta ficha está en «Al construir», justo debajo; el resto describe lo construido.
+>
+> **Al construir** (sin número propio; ninguna cambia lo que Javier ve respecto de la §5 salvo donde se dice):
+>
+> 1. **`FilaFlujoDetalleApi.incluye_sin_oc`.** El contrato de §4 no lo pedía en `GET /api/flujo/fila`, pero el detalle, la matriz del detalle (`filaPosibles` en `matriz.ts`) y el recuadro del hueco (`referenciaHueco`) necesitan saber con qué modo se calculó la fila. Se leen de ese campo, no del estado de la pantalla: una sola fuente, así una respuesta vieja no se pinta con el rótulo del modo nuevo.
+> 2. **`textoReferenciaLinea` también cambia con el modo.** El renglón fijo del formulario de «Nueva compra» decía «(con lo firme en camino ya descontado)»; con las compras sin OC sumando dice «(con lo con OC en camino y las compras sin OC ya descontados)». La §5.2 solo nombraba el recuadro; sin este cambio, el renglón y el recuadro se contradecían. Los dos textos salen de `textoDescuentaSaldo` en `vista-hueco-compra.ts`.
+> 3. **El interruptor viaja por el menú entre Huecos y Flujo, no al Registro.** `hrefConFiltros` lo lleva cuando se pasa de una a otra por el menú (además de «Huecos» / «Flujo mensual»), y nunca hacia ni desde Registro, que no lo tiene ni lo usa. `hueco_sin_oc` se suma a `PARAMETROS_QUE_NUNCA_VIAJAN`.
+> 4. **Un componente compartido, `src/components/compras/interruptor-sin-oc.tsx`**, con el `Switch` del kit, el rótulo y la `Ayuda` (rótulo y ayuda en `filtros-compartidos.ts`: `ROTULO_SIN_OC`, `AYUDA_SIN_OC`). Lo usan la barra del Flujo y la de Huecos, para que los dos lugares digan exactamente lo mismo.
+> 5. **Huecos pasa a seis columnas de filtros** (`md:grid-cols-3 lg:grid-cols-6`, antes `md:grid-cols-5`) para que el interruptor quepa junto a «Próximos meses» sin empujar el resto a otra fila.
+> 6. **`ayudaPosibles(incluye)` reemplaza a `AYUDA_POSIBLES`**, sin dejar la constante como alias: cualquier uso que quedara con el texto viejo falla al compilar.
+> 7. **La caché reutiliza las lecturas del otro modo.** `CacheLectura` gana `mirar(clave)`, que lee sin tocar el orden LRU. Si el otro modo de la misma huella ya está calculado, `obtenerFlujo` parte de su entrada y solo vuelve a correr `calcularFlujo` (`conResultado` en `servicio.ts`). La decisión 471 lo pedía; así se hizo sin releer nada y sin que mirar el otro modo lo «rejuvenezca» en la caché.
+> 8. **«No cuenta en el flujo» se mantiene en el aviso del lote sin reparto vigente** (`vista-compras.ts` y `detalle-compra.tsx`): es otro concepto (una línea UNA_MARCA sin reparto aprobado no se reparte a ninguna fila en ningún modo). La prueba estática de P-13 lo deja fuera de la búsqueda.
+> 9. **`serie.posibles` de cada fila sale en los dos modos** (cuando algún mes es mayor que 0), no solo con el interruptor encendido: el Excel y la columna «Posibles» muestran lo mismo en los dos, y la hoja `FILTROS` (`compras_sin_oc`) dice si sumaron.
+>
 > Pedido de Javier del 2026-12-11. Ficha del arquitecto, corta y construible. Sin migración. Versión `0.33.2 · M8 j` (§8). Hito: sección **AS** del checklist.
 > Revierte la **295**, la parte de la **290** que toca al Flujo y la frase «nunca suman» de la **296**. Reemplaza la prueba **R-20** de `08h-etapas-de-compra.md`.
 
@@ -106,6 +120,8 @@ Documentos (lo hace `documentador`): `DECISIONES.md` (468 a 474, y notas «revis
 
 ## 8. Hito AS: checklist para Javier (solo lectura, laptop y celular)
 
+La versión que se recorre es la sección AS de `docs/pruebas/cowork-checklist.md`: sigue estos diez pasos, con las cifras como ejemplo de la fila de la ficha, y suma el «Excel» de la tarjeta y la plantilla de compras (§11, descargar y previsualizar sin aplicar).
+
 1. Pie del menú: `0.33.2 · M8 j`.
 2. Compras › Flujo, con HOMBRE · URBANO · ZAPATILLAS y la agrupación VALOR. «Incluir compras sin OC» está encendido. En «Total de las filas mostradas», «Posibles (sin OC) · suman al stock y al IMI» muestra 509 en dic-26, y el stock de dic-26 = stock de nov-26 + ingresos (con OC) + posibles − venta. Anota el stock, el IMI y la señal de 2027.
 3. Apaga el interruptor: la URL lleva `sin_oc=0`, el stock baja 509 desde dic-26, vuelve el quiebre y la fila dice «no suman». «En camino» de la lista no cambia entre los dos modos.
@@ -128,3 +144,30 @@ Excel o HTML de una sola fila (pregunta 4). El interruptor en la Mesa (pregunta 
 3. **¿La Mesa tiene que tener el mismo interruptor?** Hoy suma siempre las compras sin OC («estimado»). Por defecto: no se toca.
 4. **¿Hace falta Excel de una sola fila desde su detalle?** Por defecto: no; el Excel de la tarjeta de totales ya sale con los filtros que dejan esa fila.
 5. **¿Un borrador con fechas vencidas (p. ej., una negociación vieja) debe sumar en el primer mes?** Por defecto: sí, como las firmes y como Inicio. Conviene desestimar los borradores muertos antes del hito.
+
+## 11. Agregado en la misma versión: plantilla Excel de compras (decisión 475)
+
+Pedido de Javier del 2026-12-11: «una nueva compra debería poderse subir en Excel, con un formato con toda la data que necesitas para descargar y luego importar». No pasó por ficha del arquitecto: reutiliza el importador de compras que ya existe (`POST /api/compras/importar`, sin cambios) y solo cambia la plantilla y dónde se ofrece. Sin migración ni rutas.
+
+**El libro** (`src/components/compras/plantilla-compras.ts`, puro; la descarga vive en `use-plantilla-compras.ts` y usa SheetJS en el navegador). Archivo `plantilla-compras.xlsx`, con estas hojas en orden:
+
+| Hoja | Qué trae |
+|---|---|
+| `COMPRAS` | La cabecera de siempre, **sin cambios** (los archivos ya armados siguen importando igual), y la fila de ejemplo. `RECIBIDAS` solo con la carga inicial marcada. |
+| `INSTRUCCIONES` | «Cómo funciona» en seis puntos (una fila por línea de compra, PROVEEDOR + REFERENCIA identifican la compra, LINEA_ORDINAL, reimportar no duplica, en qué etapa entra, dónde están los valores válidos) y una fila por columna de `COMPRAS`: COLUMNA, OBLIGATORIA, QUÉ PONER, FORMATO y EJEMPLO. Si faltó un catálogo, un AVISO que lo nombra. |
+| `GML` | Género, mundo y línea vigentes; las líneas que se planifican por equivalencia, una fila por equivalencia activa, y la columna «COMO SE PLANIFICA». |
+| `MARCAS` | Las activas, con código, agrupación, la marca con la que cuentan y si admiten un lote UNA_MARCA. |
+| `AGRUPACIONES` | Las agrupaciones de marca activas. |
+| `PROVEEDORES` | Los activos, con su moneda habitual (un nombre que no está se crea al aplicar). |
+| `DESTINOS` | CD, DIRECTO y el código de cada tienda activa. |
+| `VIAJES`, `EMBARQUES`, `PAQUETES` | Los que se pueden asignar: sin cancelados ni embarques ya recibidos. |
+
+Los catálogos son los de quien descarga, leídos al pulsar (los maestros, de la caché de catálogos de la pestaña; proveedores y agrupadores, de sus rutas de lectura). Los textos que vienen de la base pasan por `celdaSegura`: un nombre que empieza por `=`, `+`, `-` o `@` no se abre como fórmula.
+
+**Si un catálogo no se puede leer, la plantilla se descarga igual**, sin esa hoja, con el AVISO en `INSTRUCCIONES` y un aviso en pantalla («La plantilla se descargó sin estos catálogos, que no se pudieron leer: … La hoja COMPRAS y las instrucciones vienen completas; vuelve a descargarla más tarde para tener los valores válidos.»). Solo un fallo al escribir el archivo da error («No se pudo generar la plantilla: …»).
+
+**Dónde se ofrece.**
+- En el importador (Registro › «Importar compras»), «Descargar plantilla (Excel)» descarga ahora el libro completo (con la carga inicial, si está marcada) y la descripción de la tarjeta dice que trae instrucciones y hojas de valores válidos.
+- En **«Nueva compra»**, bajo el título: «¿Tienes la compra en Excel?» con **«Subir desde Excel»** (lleva al importador; si ya se escribió algo, pide confirmar porque se pierde) y **«Descargar plantilla»** (sin carga inicial). Solo aparecen si el Registro le pasa la vía del importador, cosa que hace solo con `puedeImportar(rol, false)`; hoy eso vale para los cuatro roles, así que todos los ven, y si la regla cambia, desaparecen solos.
+
+**Pruebas** (`tests/compras.plantilla.test.ts`): orden y contenido de las hojas, que el archivo escrito se vuelve a leer con la detección de columnas del importador, la descarga sin catálogos o con uno que falla, `leerCatalogoPlantilla` que nunca rechaza, una fila de `INSTRUCCIONES` por columna, solo lo activo en cada catálogo, `celdaSegura`, y que los botones de «Nueva compra» solo salen con `puedeImportar`.

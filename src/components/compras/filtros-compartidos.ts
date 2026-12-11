@@ -41,8 +41,11 @@ export type LecturaFiltros = FiltrosCompartidos & {
 /** La señal en el vocabulario de Huecos (`estado`); en el Flujo es `solo`. «Falta» incluye el quiebre. */
 export type SenalCompartida = "falta" | "exceso" | "por_confirmar";
 
-/** Lo que una pantalla entrega a otra: los compartidos y, solo entre Huecos y Flujo, la señal. */
-export type FiltrosViajeros = FiltrosCompartidos & { senal: SenalCompartida | null };
+/**
+ * Lo que una pantalla entrega a otra: los compartidos y, solo entre Huecos y Flujo, la señal y el interruptor «Incluir compras sin OC» (08j,
+ * decisión 469: ausente o `true` = encendido; solo `false` se escribe, como `sin_oc=0`).
+ */
+export type FiltrosViajeros = FiltrosCompartidos & { senal: SenalCompartida | null; incluyeSinOc?: boolean };
 
 export type Alcance = "mias" | "todas";
 
@@ -67,6 +70,7 @@ export const PARAMETROS_QUE_NUNCA_VIAJAN = [
   "hueco_meses",
   "hueco_saldo",
   "hueco_mes",
+  "hueco_sin_oc",
   "volver",
   "gml",
   "agr",
@@ -95,6 +99,29 @@ export const AVISO_FILTRO_NO_ENCONTRADO = "Un filtro del enlace no se encontró 
 export const AVISO_LINEA_FUERA_DE_CASCADA = "La línea del enlace no es de ese género y mundo y se quitó.";
 
 const ETIQUETA_SENAL: Record<SenalCompartida, string> = { falta: "Falta", exceso: "Exceso", por_confirmar: "Por confirmar" };
+
+// ─── «Incluir compras sin OC» (08j, decisión 469) ───
+
+/**
+ * El parámetro del interruptor «Incluir compras sin OC» de Huecos y Flujo. No es un filtro de la barra (cambia el cálculo, no filtra filas):
+ * «Quitar filtros» no lo toca. Solo se escribe apagado (`sin_oc=0`); cualquier otro valor o su ausencia = encendido.
+ */
+export const PARAMETRO_SIN_OC = "sin_oc";
+
+/** El rótulo del interruptor: el mismo de Inicio (`src/components/inicio/cobertura.tsx`), un solo nombre para un solo concepto (decisión 469). */
+export const ROTULO_SIN_OC = "Incluir compras sin OC";
+/** La ayuda del interruptor (08j §5.1). */
+export const AYUDA_SIN_OC =
+  "Compras en negociación, propuesta o aprobación (JPA o SA), todavía sin OC. Encendido, suman en su mes de llegada al stock, al IMI, al saldo por comprar, al exceso y a la señal; apagado, ves el flujo solo con OC. «En camino» y «Por confirmar» cuentan siempre solo lo que tiene OC. Las desestimadas no suman nunca.";
+
+/** `false` solo con `sin_oc=0`. */
+export const leerIncluyeSinOc = (get: (clave: string) => string | null): boolean => get(PARAMETRO_SIN_OC) !== "0";
+
+/** Escribe `sin_oc=0` solo si está apagado; si no, lo borra. */
+export function escribirIncluyeSinOc(q: URLSearchParams, incluye: boolean | undefined): void {
+  if (incluye === false) q.set(PARAMETRO_SIN_OC, "0");
+  else q.delete(PARAMETRO_SIN_OC);
+}
 
 // ─── Lectura y escritura (§3.1.1, §3.1.3) ───
 
@@ -179,12 +206,13 @@ export function alcanceTrasCerrarDetalle(mio: boolean | null, alcance: Alcance, 
 // ─── Qué viaja de una pantalla a otra (§3.2) ───
 
 /** Lo que `deHuecos` necesita de la pantalla Huecos. `meses` `null` = `meses_tarjeta` de Parámetros. */
-export type OrigenHuecos = FiltrosCompartidos & { estado: "todos" | SenalCompartida; meses: number | null };
+export type OrigenHuecos = FiltrosCompartidos & { estado: "todos" | SenalCompartida; meses: number | null; incluyeSinOc?: boolean };
 /** Lo que `deFlujo` necesita del Flujo. `solo` es el de la pestaña Flujo; en Conciliación su `solo` es de otro catálogo y no viaja. */
 export type OrigenFlujo = Pick<FiltrosCompartidos, "genero" | "mundo" | "linea" | "agrupacion"> & {
   mio: boolean | null;
   pestana: "flujo" | "conciliacion";
   solo: "falta" | "exceso" | "quiebre" | "por_confirmar" | null;
+  incluyeSinOc?: boolean;
 };
 /** Lo que `deRegistro` necesita del Registro (no tiene agrupación ni señal). */
 export type OrigenRegistro = Pick<FiltrosCompartidos, "mio" | "genero" | "mundo" | "linea">;
@@ -197,7 +225,7 @@ function senalViaja(estado: SenalCompartida, meses: number | null, mesesTarjeta:
 /** Extrae lo compartido de Huecos; `senal` es `null` si el estado es «Todos», o si es Falta/Exceso y los meses no son los de Parámetros. */
 export function deHuecos(p: OrigenHuecos, mesesTarjeta: number): FiltrosViajeros {
   const senal = p.estado !== "todos" && senalViaja(p.estado, p.meses, mesesTarjeta) ? p.estado : null;
-  return { mio: p.mio, genero: p.genero, mundo: p.mundo, linea: p.linea, agrupacion: p.agrupacion, senal };
+  return { mio: p.mio, genero: p.genero, mundo: p.mundo, linea: p.linea, agrupacion: p.agrupacion, senal, incluyeSinOc: p.incluyeSinOc ?? true };
 }
 
 /**
@@ -213,7 +241,7 @@ export function avisoSenalNoViaja(p: Pick<OrigenHuecos, "estado" | "meses">, mes
 export function deFlujo(p: OrigenFlujo): FiltrosViajeros {
   const conciliacion = p.pestana === "conciliacion";
   const senal: SenalCompartida | null = conciliacion || p.solo === null ? null : p.solo === "quiebre" ? "falta" : p.solo;
-  return { mio: p.mio, genero: p.genero, mundo: p.mundo, linea: p.linea, agrupacion: conciliacion ? null : p.agrupacion, senal };
+  return { mio: p.mio, genero: p.genero, mundo: p.mundo, linea: p.linea, agrupacion: conciliacion ? null : p.agrupacion, senal, incluyeSinOc: p.incluyeSinOc ?? true };
 }
 
 /** Extrae lo compartido del Registro: sin agrupación (filtra por marca, que no viaja) y sin señal. */
@@ -228,21 +256,23 @@ function consultaBase(f: FiltrosCompartidos): URLSearchParams {
   return q;
 }
 
-/** Consulta de Huecos (sin `?`): compartidos y `estado`. */
+/** Consulta de Huecos (sin `?`): compartidos, `sin_oc=0` si el interruptor está apagado (08j) y `estado`. */
 export function aHuecos(f: FiltrosViajeros): string {
   const q = consultaBase(f);
+  escribirIncluyeSinOc(q, f.incluyeSinOc);
   if (f.senal) q.set("estado", f.senal);
   return q.toString();
 }
 
-/** Consulta del Flujo (sin `?`): compartidos y `solo`. */
+/** Consulta del Flujo (sin `?`): compartidos, `sin_oc=0` si el interruptor está apagado (08j) y `solo`. */
 export function aFlujo(f: FiltrosViajeros): string {
   const q = consultaBase(f);
+  escribirIncluyeSinOc(q, f.incluyeSinOc);
   if (f.senal) q.set("solo", f.senal);
   return q.toString();
 }
 
-/** Consulta del Registro (sin `?`): `mio`, `genero`, `mundo` y `linea`. Ni agrupación ni señal. */
+/** Consulta del Registro (sin `?`): `mio`, `genero`, `mundo` y `linea`. Ni agrupación ni señal ni el interruptor de las compras sin OC. */
 export function aRegistro(f: FiltrosViajeros): string {
   return consultaBase({ ...f, agrupacion: null }).toString();
 }
@@ -272,6 +302,8 @@ export function hrefConFiltros(link: NavLink, pathname: string, get: (clave: str
     linea: leidos.linea,
     agrupacion: leidos.agrupacion,
     senal: null,
+    // 08j: el interruptor viaja solo entre Huecos y Flujo (el Registro no lo tiene).
+    incluyeSinOc: origen === "registro" ? true : leerIncluyeSinOc(get),
   };
   const consulta = destino === "huecos" ? aHuecos(f) : destino === "flujo" ? aFlujo(f) : aRegistro(f);
   return conConsulta(RUTA_DE_PANTALLA[destino], consulta);

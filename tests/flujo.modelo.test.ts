@@ -193,8 +193,8 @@ describe("caso 2: C-000012 (500 u en nov) confirmada", () => {
     expect(resumenTarjeta(g, 6).detalle.exceso_primer_mes).toBe(1127);
   });
 
-  it("un borrador no cambia nada", () => {
-    const b = calcular({ compras: registrosC12({ estado: "borrador" }) });
+  it("con el interruptor «Incluir compras sin OC» apagado (08j), un borrador no cambia nada", () => {
+    const b = calcular({ compras: registrosC12({ estado: "borrador" }), incluye_sin_oc: false });
     const g = filaDe(b, claveDenim);
     cerca(g.proyeccion.meses[1].saldo, 153.3333333);
   });

@@ -105,20 +105,31 @@ const mesesTarjeta = z.coerce
   .min(MESES_TARJETA_MIN, `meses debe estar entre ${MESES_TARJETA_MIN} y ${MAX_MESES_HORIZONTE}.`)
   .max(MAX_MESES_HORIZONTE, `meses debe estar entre ${MESES_TARJETA_MIN} y ${MAX_MESES_HORIZONTE}.`);
 
-/** `GET /api/flujo` y `GET /api/flujo/huecos`: `?genero_id&mundo_id&linea_id&agrupacion_marca_id&solo=falta|exceso|quiebre|por_confirmar&mio=1&meses=6`. */
+/** `sin_oc`: «1» o ausente = las compras sin OC suman (08j, decisión 468); «0» = solo con OC. Sale como booleano (`true` = suman). */
+export const incluyeSinOc = z
+  .enum(["0", "1"], "sin_oc debe ser 1 o 0.")
+  .optional()
+  .transform((v) => v !== "0");
+
+/**
+ * `GET /api/flujo` y `GET /api/flujo/huecos`: `?genero_id&mundo_id&linea_id&agrupacion_marca_id&solo=falta|exceso|quiebre|por_confirmar&mio=1&meses=6&sin_oc=0`.
+ * `sin_oc` no filtra filas: cambia el cálculo (08j).
+ */
 export const flujoQuerySchema = z.object({
   ...filtrosArbol,
   agrupacion_marca_id: uuid("La agrupación de marca").optional(),
   solo: z.enum(SOLO_FLUJO, "solo debe ser falta, exceso, quiebre o por_confirmar.").optional(),
   meses: mesesTarjeta.optional(),
+  sin_oc: incluyeSinOc,
 });
 export type FlujoQuery = z.infer<typeof flujoQuerySchema>;
 
-/** `GET /api/flujo/fila?gml_id&equivalencia_id&agrupacion_marca_id`. */
+/** `GET /api/flujo/fila?gml_id&equivalencia_id&agrupacion_marca_id&sin_oc=0`. */
 export const filaQuerySchema = z.object({
   gml_id: uuid("El nodo género-mundo-línea"),
   equivalencia_id: uuid("La equivalencia").optional(),
   agrupacion_marca_id: uuid("La agrupación de marca"),
+  sin_oc: incluyeSinOc,
 });
 export type FilaQuery = z.infer<typeof filaQuerySchema>;
 
@@ -165,7 +176,8 @@ const MENSAJE_GRUPO = "El grupo debe ser genero:<id>, mundo:<género>|<mundo> o 
 const MENSAJE_INCLUIR = `incluir admite ${INCLUIR_LLEGADAS.join(", ")}, separados por comas.`;
 
 /**
- * `GET /api/flujo/llegadas`: los MISMOS filtros de la lista (`flujoQuerySchema`) más, opcionales, `grupo`, una fila (`gml_id` +
+ * `GET /api/flujo/llegadas`: los MISMOS filtros de la lista (`flujoQuerySchema`; `sin_oc` se acepta y no cambia nada: las llegadas salen
+ * siempre del modo por defecto, 08j) más, opcionales, `grupo`, una fila (`gml_id` +
  * `agrupacion_marca_id` + `equivalencia_id`) e `incluir` (lista separada por comas). Con `gml_id`, `agrupacion_marca_id` es obligatorio.
  */
 export const llegadasQuerySchema = flujoQuerySchema

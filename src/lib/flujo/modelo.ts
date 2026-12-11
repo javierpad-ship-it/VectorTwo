@@ -78,8 +78,8 @@ export type ParametrosCalculo = Pick<
 export type NodoFlujo = { genero_id: string; mundo_id: string; linea_id: string };
 
 /**
- * Las compras que lee el flujo. Desde 08h T3b incluye los BORRADORES (las llegadas posibles): `calcularFlujo` los separa (la pasada firme usa
- * `ESTADOS_QUE_CUENTAN`, sin cambios; la de posibles, `ESTADOS_COMPRA_POSIBLES`), así que su presencia no cambia ninguna cifra firme (R-20).
+ * Las compras que lee el flujo. Desde 08h T3b incluye los BORRADORES (las compras sin OC): `calcularFlujo` los separa (la pasada con OC usa
+ * `ESTADOS_QUE_CUENTAN`, sin cambios; la de posibles, `ESTADOS_COMPRA_POSIBLES`). Si suman o no al stock lo decide `incluye_sin_oc` (08j).
  */
 export type RegistrosCompras = {
   compras: readonly CompraRegistro[];
@@ -112,6 +112,11 @@ export type EntradaCalculoFlujo = {
   resolver: ResolverMarcas;
   nodos: ReadonlyMap<string, NodoFlujo>;
   mis_combinaciones: readonly Combinacion[];
+  /**
+   * 08j (decisiones 468 y 470): `true` = las compras sin OC suman, en su mes de llegada, al stock, al IMI, al saldo, al exceso y a la señal (por
+   * fila y en los totales); `false` = solo con OC (las cifras de antes de 08j). `ingresos`, «En camino» y «Por confirmar» no cambian en ningún modo.
+   */
+  incluye_sin_oc: boolean;
 };
 
 // ─── Salida ───
@@ -145,8 +150,8 @@ export type FilaCalculada = ClaveFila & {
   /** Entregas pendientes que caen en la fila (vencidas y futuras). */
   entregas: EntregaCandidata[];
   /**
-   * 08h T3b · Posibles (compras antes de la OC) que ingresan en cada mes del horizonte (`k'+1 … H`). Nunca entran en `proyeccion` (stock, IMI,
-   * saldo, exceso, señales), «En camino» ni «Por confirmar» (R-20).
+   * 08h T3b · Posibles (compras sin OC) que ingresan en cada mes del horizonte (`k'+1 … H`). Con `incluye_sin_oc` entran en `proyeccion` (stock,
+   * IMI, saldo, exceso, señales; 08j); nunca en «En camino» ni en «Por confirmar». Se informan igual en los dos modos.
    */
   posibles_por_mes: number[];
   /** 08h T3b · Las entregas posibles de la fila (dentro y fuera del horizonte), para la tabla de llegadas. */
@@ -167,7 +172,7 @@ export type FilaCalculada = ClaveFila & {
 export type TotalesCalculados = {
   /** Índice 0 = `k'`. */
   demanda: number[];
-  /** 08h T3b · Posibles por periodo (0 en `k'`): aparte, nunca en `ingresos` ni en el stock. */
+  /** 08h T3b · Posibles por periodo (0 en `k'`): aparte de `ingresos`; en el stock solo con `incluye_sin_oc` (08j). */
   posibles: number[];
   ingresos: number[];
   reposicion: number[] | null;
@@ -204,6 +209,8 @@ export type ResultadoFlujo = {
    * y posibles de una fila que el flujo no tiene. Aparte: fuera de toda fila y del cuadre de las llegadas.
    */
   sin_fila: (ParteSinFila & { firme: boolean })[];
+  /** 08j · El modo con que se calculó (`EntradaCalculoFlujo.incluye_sin_oc`): la única fuente de `datos.incluye_sin_oc` y del detalle. */
+  incluye_sin_oc: boolean;
 };
 
 // ─── Redondeo al serializar (§0.15) ───
@@ -241,7 +248,8 @@ export function calcularFlujo(e: EntradaCalculoFlujo): ResultadoFlujo {
   const stockKPublicado = stockK?.publicada ? stockK : undefined;
 
   const ing = ingresosPorFila({ ...e.compras, kPrima: kp, hasta: e.horizonte.hasta, resolver: e.resolver });
-  // 08h T3b: los posibles, con la MISMA función en una pasada aparte que no entra en `S_m`, `C_m`, `X_m` ni en las señales (R-20).
+  // 08h T3b: los posibles, con la MISMA función en una pasada aparte. 08j: con `incluye_sin_oc` entran en la aritmética (`S_m`, `C_m`, `X_m`,
+  // señales) junto a los ingresos con OC; sin él, solo se informan. Nunca cambian «En camino» ni «Por confirmar» (`ingresos` sigue solo con OC).
   const ingPosibles = ingresosPorFila({ ...e.compras, kPrima: kp, hasta: e.horizonte.hasta, resolver: e.resolver, estados: ESTADOS_COMPRA_POSIBLES });
 
   // Universo: la cerrada, más lo que tiene stock o ingreso y no tiene fila (`fila_sin_proyeccion`).
@@ -284,8 +292,10 @@ export function calcularFlujo(e: EntradaCalculoFlujo): ResultadoFlujo {
     const sk = stockKPublicado?.filas.get(fila.clave);
     const stockFlujo = sk ? stockDelFlujo(sk) : 0;
     const ingFila = ing.filas.get(fila.clave);
+    const posFila = ingPosibles.filas.get(fila.clave);
     const demanda = demandaDeFila(fila, periodos);
     const ingresos = ingresosDeFila(ingFila, periodos);
+    const posiblesPorMes = ingresosDeFila(posFila, periodos);
 
     const { subflujos, avisos: avisosSub } = subflujosDeFila({
       gml_id: fila.gml_id,
@@ -300,6 +310,8 @@ export function calcularFlujo(e: EntradaCalculoFlujo): ResultadoFlujo {
         return s ? stockDelFlujo(s) : 0;
       },
       ingresosDeMarca: (marcaId) => ingresosDeMarca(ingFila, marcaId, periodos),
+      // 08j: el posible de una marca con subflujo entra en su componente, no en el resto.
+      ...(e.incluye_sin_oc ? { posiblesDeMarca: (marcaId: string) => ingresosDeMarca(posFila, marcaId, periodos) } : {}),
     });
 
     const proyeccion = proyectarFilaConSubflujos({
@@ -308,6 +320,7 @@ export function calcularFlujo(e: EntradaCalculoFlujo): ResultadoFlujo {
       extender: e.parametros.extender_horizonte,
       stock_k: stockFlujo,
       ingresos,
+      posibles: e.incluye_sin_oc ? posiblesPorMes : undefined,
       rango,
       subflujos,
       sin_curva: fila.sin_curva,
@@ -369,8 +382,8 @@ export function calcularFlujo(e: EntradaCalculoFlujo): ResultadoFlujo {
       conciliacion_marcas,
       al_barrer,
       entregas: (ingFila?.candidatas ?? []).slice().sort((a, b) => (a.periodo < b.periodo ? -1 : a.periodo > b.periodo ? 1 : a.compra_numero < b.compra_numero ? -1 : a.compra_numero > b.compra_numero ? 1 : 0)),
-      posibles_por_mes: ingresosDeFila(ingPosibles.filas.get(fila.clave), periodos),
-      posibles: ingPosibles.filas.get(fila.clave)?.candidatas ?? [],
+      posibles_por_mes: posiblesPorMes,
+      posibles: posFila?.candidatas ?? [],
       recibidas: ingFila?.recibidas ?? [],
       avisos: [...avisos],
       sin_curva: fila.sin_curva,
@@ -468,6 +481,7 @@ export function calcularFlujo(e: EntradaCalculoFlujo): ResultadoFlujo {
     lineas_sin_reparto: ing.sin_reparto,
     fuera_de_horizonte: ing.fuera_de_horizonte,
     sin_fila,
+    incluye_sin_oc: e.incluye_sin_oc,
   };
 }
 
@@ -592,13 +606,17 @@ export function rutaDe(nodo: { genero: string; mundo: string; linea: string; equ
   return `${nodo.genero} · ${nodo.mundo} · ${nodo.linea}${nodo.equivalencia ? ` › ${nodo.equivalencia}` : ""}`;
 }
 
-/** Una serie de la lista: `[k', k'+1 … H]`, unidades enteras, IMI con un decimal, señales de un carácter por periodo. */
+/**
+ * Una serie de la lista: `[k', k'+1 … H]`, unidades enteras, IMI con un decimal, señales de un carácter por periodo. 08j: `posibles` solo si algún
+ * mes tiene compras sin OC (como en los totales), para que el Excel cuadre el stock de cada fila.
+ */
 export function aSerieFlujoApi(fila: FilaCalculada): SerieFlujoApi {
   const p = fila.proyeccion;
   const k = {
     demanda: fila.venta_k,
     ingresos: fila.ingreso_inferido_k ?? 0,
   };
+  const posibles = [0, ...p.meses.map((_, i) => u(fila.posibles_por_mes[i] ?? 0))];
   return {
     demanda: [u(k.demanda), ...p.meses.map((m) => u(m.demanda))],
     ingresos: [u(k.ingresos), ...p.meses.map((m) => u(m.ingresos))],
@@ -609,6 +627,7 @@ export function aSerieFlujoApi(fila: FilaCalculada): SerieFlujoApi {
     exceso: [0, ...p.meses.map((m) => u(m.exceso))],
     senal: CARACTER_SENAL_K + p.meses.map((m) => CARACTER_SENAL[m.senal]).join(""),
     fuera_de_rango: (p.fuera_de_rango_k ? "1" : "0") + p.meses.map((m) => (m.fuera_de_rango ? "1" : "0")).join(""),
+    ...(posibles.some((x) => x > 0) ? { posibles } : {}),
   };
 }
 
@@ -1026,6 +1045,7 @@ export function aFilaDetalleApi(fila: FilaCalculada, res: ResultadoFlujo, nombre
     conciliacion,
     entregas,
     posibles_por_mes: fila.proyeccion.meses.map((m, i) => ({ periodo: m.periodo, unidades: u(fila.posibles_por_mes[i] ?? 0) })),
+    incluye_sin_oc: res.incluye_sin_oc,
     llegadas: llegadas.llegadas,
     llegadas_ocultas: llegadas.ocultas,
     llegadas_totales: llegadas.totales,
