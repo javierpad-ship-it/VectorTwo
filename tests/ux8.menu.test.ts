@@ -63,7 +63,7 @@ describe("UX 8 · tokens del menú con alcance y contraste AA", () => {
 
   it("colores de la especificación por bloque", () => {
     expect(token('.menu-lateral [data-bloque="compras"]', "bloque-tinta")).toBe("#175bc2");
-    expect(token('.menu-lateral [data-bloque="planificacion"]', "bloque-tinta")).toBe("#087c82");
+    expect(token('.menu-lateral [data-bloque="planificacion"]', "bloque-tinta")).toBe("#06737a");
     expect(token('.menu-lateral [data-bloque="maestros"]', "bloque-tinta")).toBe("#7751b0");
     expect(token('.menu-lateral [data-bloque="administracion"]', "bloque-tinta")).toBe("#53657c");
     expect(token(".menu-lateral", "menu-activo-fondo")).toBe("#e4efff");

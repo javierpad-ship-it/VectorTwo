@@ -2,6 +2,13 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.32.9 · UX 8c — 2026-12-11
+
+**Arreglos de la revisión de QA de `0.32.7` y `0.32.8`.** Parche: sin migración ni rutas.
+
+- **«Asignar a embarque» pide otra vista previa al cambiar de destino.** La firma de la vista previa no llevaba el embarque elegido: si se previsualizaba un embarque y luego se elegía otro con la misma revisión (lo normal con uno recién creado con «Nuevo embarque», que arranca en revisión 0), el botón aplicaba con la vista previa del primero. Ahora `DialogoMovimiento` recibe `destino` y lo incluye en la firma; el servidor ya rechazaba con `409 plan_cambio` si el mes cambiaba, así que no se escribió nada indebido.
+- **Contraste del menú.** La tinta de Planificación pasa de #087c82 a #06737a: con el realce al pasar el puntero bajaba a 4,12:1; ahora queda en 4,65:1 (5,10:1 en reposo). La etiqueta de una entrada «pendiente» usa el color de texto del menú (hoy no hay ninguna).
+
 ## 0.32.8 · UX 8b — 2026-12-11
 
 **«Nuevo viaje» sin salir del formulario** (Javier: «no se pueden crear viajes») y **vista previa de «Mover entregas» legible en el celular** (hallazgo menor de Cowork en la sección AP). Parche: sin migración ni rutas; la API de viajes no cambia (`POST /api/compras/viajes`, `requireUser`).

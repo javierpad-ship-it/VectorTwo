@@ -143,8 +143,8 @@ describe("estructura de la pantalla /planificacion/proyeccion", () => {
     expect(fuente(`${DIR}cerrar-modal.tsx`)).toContain("CODIGOS_CIERRE_BLOQUEADO_NINO");
   });
 
-  it("la versión vigente es 0.32.8 · UX 8b", () => {
-    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.32.8 · UX 8b"');
+  it("la versión vigente es 0.32.9 · UX 8c", () => {
+    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.32.9 · UX 8c"');
   });
 });
 

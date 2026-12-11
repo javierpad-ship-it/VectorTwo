@@ -118,7 +118,7 @@ body {
  * Menú lateral (UX 8, rediseño del 2026-12-11). Tokens con alcance: solo existen dentro del <aside class="menu-lateral"> y ninguna otra
  * pantalla los usa. Cada bloque toma su tinta y su fondo de `data-bloque`. Contraste (WCAG AA, 4,5:1), comprobado en tests/ux8.menu.test.ts:
  * el texto secundario es #607590 (4,72:1 sobre blanco y 4,60:1 sobre el pie), un punto más oscuro que el #647994 de la referencia, que se
- * quedaba en 4,46:1; la tinta de Planificación #087c82 sobre su fondo da 4,52:1.
+ * quedaba en 4,46:1; la tinta de Planificación #06737a sobre su fondo da 5,10:1 (4,65:1 con el realce al pasar el puntero; #087c82 bajaba a 4,12:1, QA de 0.32.8).
  */
 .menu-lateral {
   --menu-fondo: #ffffff;
@@ -146,7 +146,7 @@ body {
 }
 
 .menu-lateral [data-bloque="planificacion"] {
-  --bloque-tinta: #087c82;
+  --bloque-tinta: #06737a;
   --bloque-fondo: #e8f7f6;
 }
 

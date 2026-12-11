@@ -171,6 +171,7 @@ export function DialogoAsignar({
       descripcion={descripcion}
       cuerpo={cuerpo}
       llamar={(c, previsualizar) => asignarEntregas(destino?.id ?? "", c, previsualizar)}
+      destino={destino?.id ?? null}
       onAplicado={onAplicado}
       onCerrar={onCerrar}
       onRecargar={onRecargar}

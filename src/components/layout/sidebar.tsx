@@ -221,7 +221,7 @@ function GrupoDelMenu({
                   title={`Se construye en el módulo ${l.pendiente}`}
                 >
                   {l.label}
-                  <span className="rounded bg-[var(--menu-hover-fondo)] px-1.5 text-[10px] font-medium">{l.pendiente}</span>
+                  <span className="rounded bg-[var(--menu-hover-fondo)] px-1.5 text-[10px] font-medium text-[var(--menu-texto)]">{l.pendiente}</span>
                 </span>
               </li>
             );

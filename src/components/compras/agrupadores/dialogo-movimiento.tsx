@@ -117,6 +117,7 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
   pista,
   ancho = "max-w-3xl",
   vistaExtra,
+  destino = null,
   children,
 }: {
   titulo: string;
@@ -140,12 +141,17 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
   ancho?: string;
   /** Lo que la vista previa dice además del plan (p. ej. los cambios de fechas y los meses que se mueven, 08b-1b §4.3). */
   vistaExtra?: (plan: PlanMovimientoApi) => ReactNode;
+  /**
+   * A dónde va el movimiento cuando no está en `cuerpo` (el embarque elegido al asignar): entra en la firma, así que cambiar de destino, o
+   * crear uno nuevo con la misma revisión, pide otra vista previa (QA de `0.32.8`).
+   */
+  destino?: string | null;
   children: ReactNode;
 }) {
   const accion = useAccion();
   const { confirmar: pedirConfirmacion, dialogo: dialogoConfirmar } = useConfirmar();
   const [guardado, setGuardado] = useState<{ firma: string; plan: PlanMovimientoApi } | null>(null);
-  const firma = cuerpo === null ? null : JSON.stringify(cuerpo);
+  const firma = cuerpo === null ? null : JSON.stringify([destino, cuerpo]);
   const planVigente = guardado !== null && guardado.firma === firma ? guardado.plan : null;
   // En el celular un botón desactivado no explica nada (su `title` no se ve) y la vista previa queda fuera de la pantalla. El botón principal
   // solo se desactiva mientras trabaja: con datos que faltan, pulsarlo dice cuál en rojo al pie (pedido de Javier, 0.32.6); sin plan vigente,
