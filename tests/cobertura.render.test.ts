@@ -35,7 +35,9 @@ vi.mock("next/navigation", () => ({
 
 const { Cobertura, CoberturaCargando } = await import("@/components/inicio/cobertura");
 const { FranjaPendientes, ENLACE_NUEVA_COMPRA } = await import("@/components/inicio/franja-pendientes");
-const { URL_COBERTURA } = await import("@/components/inicio/vista-cobertura");
+const { CLASE_BANDA, FONDO_BANDA, URL_COBERTURA } = await import("@/components/inicio/vista-cobertura");
+const { IndicadorCobertura } = await import("@/components/inicio/indicador-cobertura");
+const { BANDAS_IMI, indicador, indicadorPorComprador } = await import("@/lib/cobertura/calculo");
 const { URL_RESUMEN_APROBACIONES } = await import("@/lib/compras/use-compras");
 const { URL_RESUMEN_LLEGADAS } = await import("@/lib/compras/agrupadores/use-llegadas");
 const { URL_RESUMEN_SEGUIMIENTO } = await import("@/components/seguimiento/vista-aviso");
@@ -70,7 +72,7 @@ describe("estados de la lectura (§4.2 punto 4)", () => {
     expect(renderToStaticMarkup(createElement(CoberturaCargando))).toContain('aria-busy="true"');
   });
 
-  it("503 stock_no_disponible: el texto de la API y «Reintentar», nunca un tablero con todo «corto»", () => {
+  it("503 stock_no_disponible: el texto de la API y «Reintentar», nunca un tablero con todo en «quiebre»", () => {
     const h = pinta("admin", null, "", { datos: null, cargando: false, error: "No se pudo leer el stock y las llegadas. Vuelve a intentarlo.", codigo: "stock_no_disponible" });
     expect(h).toContain("No se pudo calcular la cobertura de líneas: No se pudo leer el stock y las llegadas. Vuelve a intentarlo.");
     expect(h).toContain("Reintentar");
@@ -125,14 +127,37 @@ describe("el tablero con datos (§4.3 y §4.4)", () => {
     expect(h).toContain('title="dic-26: stock fin de mes 9,900 u · venta prom. 3 meses siguientes 100 u"');
   });
 
-  it("definiciones con `Ayuda`: IMI, corto, sano, sobrestock y quiebre", () => {
+  it("definiciones con `Ayuda`: IMI, quiebre, bajo, sano y exceso", () => {
     const h = pinta("admin", apiPantalla());
     expect(h).toContain("Meses de venta que cubre el stock proyectado al cierre de cada mes");
-    expect(h).toContain("IMI menor que 4 meses");
+    expect(h).toContain("IMI menor que 2 meses, con el valor redondeado a un decimal");
+    expect(h).toContain("IMI desde 2 hasta menos de 4 meses");
     expect(h).toContain("IMI entre 4 y 8 meses, ambos incluidos");
     expect(h).toContain("IMI mayor que 8 meses, o stock sin venta");
-    expect(h).toContain("IMI menor que 1 mes");
+    expect(h).toContain("Sano: 4 a 8 meses");
+    expect(h).not.toMatch(/[Cc]orto|[Ss]obrestock|IMI menor que 1 mes/);
     expect(h).toMatch(/popover="auto"/);
+  });
+
+  it("leyenda de la grilla: las cuatro bandas con nombre y rango siempre visibles, con los colores de la celda", () => {
+    const h = pinta("admin", apiPantalla());
+    const leyenda = h.slice(h.indexOf('aria-label="Colores del IMI"'));
+    const rotulos = ["Quiebre (&lt; 2)", "Bajo (2 a &lt; 4)", "Sano (4 a 8)", "Exceso (&gt; 8 o sin venta)"];
+    const pos = rotulos.map((r) => leyenda.indexOf(r));
+    expect(pos.every((x) => x >= 0)).toBe(true);
+    expect([...pos].sort((a, b) => a - b)).toEqual(pos);
+    for (const b of BANDAS_IMI) expect(leyenda).toContain(`inline-block h-3 w-5 rounded-sm ${CLASE_BANDA[b]}`);
+    expect(leyenda).not.toMatch(/Corto|Sobrestock|bg-marca-suave/);
+  });
+
+  it("celdas de la grilla con la escala nueva: A (1,8 en dic-26) en quiebre, D (5,5) sano, E (99+) y B («sin venta») en exceso rayado", () => {
+    const h = pinta("admin", apiPantalla());
+    expect(h).toMatch(new RegExp(`class="num block rounded px-1.5 py-0.5 text-center bg-quiebre-suave text-quiebre"[^>]*>1.8<`));
+    expect(h).toMatch(new RegExp(`class="num block rounded px-1.5 py-0.5 text-center bg-exito-suave text-exito"[^>]*>5.5<`));
+    const exceso = CLASE_BANDA.exceso.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
+    expect(h).toMatch(new RegExp(`class="num block rounded px-1.5 py-0.5 text-center ${exceso}"[^>]*>99\\+<`));
+    expect(h).toMatch(new RegExp(`class="num block rounded px-1.5 py-0.5 text-center ${exceso}"[^>]*>sin venta<`));
+    expect(h).not.toContain("bg-marca-suave text-marca-oscura");
   });
 
   it("390 px: la grilla desplaza en su propio contenedor con la columna Línea fija; el indicador trae tarjetas para el celular", () => {
@@ -301,6 +326,111 @@ describe("«Acerca de Vector2» y el menú (§4.2 punto 5)", () => {
     expect(acerca).toContain('puedeVerRuta(r.rol, "/planificacion/venta-stock")');
     expect(acerca).toContain("Acerca de Vector2");
     expect(fuente("src/components/layout/sidebar.tsx")).toMatch(/<EnlaceMenu\s+href="\/acerca"[^]*?<span className="sr-only">Acerca de Vector2, <\/span>v\{APP_VERSION\}/);
+  });
+});
+
+describe("indicador de cuatro bandas (ajuste de Javier, 2026-12-11)", () => {
+  const P = { banda_quiebre: 2, banda_min: 4, banda_max: 8, meses_promedio: 3 };
+  type Calc = Parameters<typeof indicador>[0][number];
+  const l = (id: string, imi: number | "inf", venta: number): Calc => ({ lamina_id: id, grupo: "hombre", end: [1], avg: [1], imi: [imi], venta_siguiente: venta, completa: true, llega: [0] });
+  // Hombre: una línea por banda (1,0 · 3,0 · 6,0 · 12,0) con venta 100 · 200 · 300 · 400.
+  const ind = indicador([l("q", 1, 100), l("b", 3, 200), l("s", 6, 300), l("e", 12, 400)], 0, P);
+  const h = renderToStaticMarkup(createElement(IndicadorCobertura, { ind, p: P, hasta: "dic-27" }));
+  const escritorio = h.slice(0, h.indexOf("md:hidden"));
+  const celular = h.slice(h.indexOf("md:hidden"));
+
+  it("escritorio: 4 columnas de % líneas y 4 de % venta, con nombre y rango de cada banda, y las cifras de cada una", () => {
+    for (const t of ["Quiebre (&lt; 2), % de líneas", "Bajo (2–4), % de líneas", "Sano (4–8), % de líneas", "Exceso (&gt; 8), % de líneas"]) expect(escritorio).toContain(t);
+    for (const r of ["Quiebre &lt; 2", "Bajo 2–4", "Sano 4–8", "Exceso &gt; 8"]) expect(escritorio.split(r).length - 1).toBe(2);
+    expect(escritorio.match(/% líneas/g)?.length).toBe(5);
+    expect(escritorio.match(/% venta/g)?.length).toBe(5);
+    expect(escritorio).not.toMatch(/Corto|Sobrestock/);
+    // Hombre: 25 % de líneas en cada banda; venta 10 · 20 · 30 · 40.
+    for (const [clase, x] of [
+      ["text-quiebre", "10.0"],
+      ["text-alerta", "20.0"],
+      ["text-exito", "30.0"],
+      ["text-quiebre", "40.0"],
+    ])
+      expect(escritorio).toContain(`<span class="num ${clase}">${x}</span>`);
+    expect(escritorio.match(/<span class="num text-quiebre">25.0<\/span>/g)?.length).toBe(4); // Total y Hombre, quiebre y exceso
+  });
+
+  it("celular: barra de 4 tramos (el exceso rayado) y una tabla corta bandas × (% líneas, % venta) con los rótulos siempre visibles", () => {
+    const tarjeta = celular.slice(0, celular.indexOf("</li>"));
+    for (const b of BANDAS_IMI) expect(tarjeta).toContain(`data-banda="${b}" class="${FONDO_BANDA[b]}" style="width:25%"`);
+    expect(tarjeta).toContain('aria-label="Indicador de Total por banda"');
+    expect(tarjeta).toMatch(/<th scope="col"[^>]*>% líneas<\/th><th scope="col"[^>]*>% venta<\/th>/);
+    for (const [nombre, rango] of [
+      ["Quiebre", "&lt; 2"],
+      ["Bajo", "2–4"],
+      ["Sano", "4–8"],
+      ["Exceso", "&gt; 8"],
+    ])
+      expect(tarjeta).toContain(`${nombre} <span class="num text-tinta-suave">${rango}</span>`);
+    expect(tarjeta).toContain(">25.0 %<");
+    expect(tarjeta).toContain(">40.0 %<");
+    expect(tarjeta).toContain("Completa hasta dic-27");
+    // 375 px: tres columnas de texto corto en una tabla de ancho completo, sin anchos fijos que desborden.
+    expect(tarjeta).toContain('<table class="mt-2 w-full text-xs"');
+    expect(tarjeta).not.toMatch(/grid-cols-[4-9]|min-w-\[|w-\[\d{3}/);
+  });
+
+  it("un grupo sin líneas: barra vacía y «—» en las cuatro bandas", () => {
+    const infantil = celular.slice(celular.lastIndexOf("<li"));
+    expect(infantil).toContain('<div aria-hidden="true" class="mt-2 h-3 rounded-full bg-neutro-suave"></div>');
+    expect(infantil.match(/>—</g)?.length).toBe(10);
+  });
+});
+
+describe("bloque «Por comprador» (pedido de Javier, 2026-12-11)", () => {
+  const P = { banda_quiebre: 2, banda_min: 4, banda_max: 8, meses_promedio: 3 };
+  type Calc = Parameters<typeof indicador>[0][number];
+  const l = (id: string, grupo: Calc["grupo"], imi: number): Calc => ({ lamina_id: id, grupo, end: [1], avg: [1], imi: [imi], venta_siguiente: 100, completa: true, llega: [0] });
+  const lineas = [l("h1", "hombre", 1), l("h2", "hombre", 6), l("m1", "mujer", 12)];
+  const ind = indicador(lineas, 0, P);
+  const compradores = indicadorPorComprador(lineas, (id) => (id === "m1" ? ["ana"] : id === "h1" ? ["beto"] : []), [{ id: "ana", nombre: "Ana" }, { id: "beto", nombre: "Beto" }], 0, P);
+  const h = renderToStaticMarkup(createElement(IndicadorCobertura, { ind, p: P, hasta: "dic-27", compradores }));
+  const escritorio = h.slice(0, h.indexOf("md:hidden"));
+  const celular = h.slice(h.indexOf("md:hidden"));
+
+  it("escritorio: Total, «Por comprador» (Ana, Beto, Sin responsable), «Por género» y Hombre, Mujer, Infantil, en ese orden", () => {
+    const orden = ["Total", "Por comprador", ">Ana<", ">Beto<", ">Sin responsable<", "Por género", ">Hombre<", ">Mujer<", ">Infantil<"].map((t) => escritorio.indexOf(t));
+    expect(orden.every((x) => x >= 0)).toBe(true);
+    expect([...orden].sort((a, b) => a - b)).toEqual(orden);
+    expect(escritorio).toContain('class="bg-fondo text-xs font-semibold text-tinta-suave"');
+    expect(escritorio).toContain("Una línea con dos compradores cuenta en los dos");
+  });
+
+  it("celular: tarjetas con los mismos títulos de sección y una tarjeta (con su barra y su tabla) por comprador", () => {
+    expect(celular).toContain('<h4 class="text-xs font-semibold text-tinta-suave">Por comprador</h4>');
+    expect(celular).toContain('<h4 class="text-xs font-semibold text-tinta-suave">Por género</h4>');
+    for (const n of ["Ana", "Beto", "Sin responsable"]) expect(celular).toContain(`aria-label="Indicador de ${n} por banda"`);
+    expect(celular.indexOf("Indicador de Total por banda")).toBeLessThan(celular.indexOf("Indicador de Ana por banda"));
+    expect(celular.indexOf("Indicador de Sin responsable por banda")).toBeLessThan(celular.indexOf("Indicador de Hombre por banda"));
+  });
+
+  it("sin compradores (nadie tiene combinaciones), ni secciones ni filas por comprador", () => {
+    const sin = renderToStaticMarkup(createElement(IndicadorCobertura, { ind, p: P, hasta: "dic-27" }));
+    expect(sin).not.toMatch(/Por comprador|Por género/);
+  });
+
+  it("Inicio con responsables: el bloque sale para los cuatro roles y respeta «Mis GM»", () => {
+    const api = apiPantalla({ mias: ["a", "d", "b"] });
+    const conR: CoberturaApi = {
+      ...api,
+      responsables: [{ id: "beto", nombre: "Beto" }, { id: "ana", nombre: "Ana" }].sort((a, b) => a.nombre.localeCompare(b.nombre)),
+      lineas: api.lineas.map((x) => ({ ...x, responsables: x.grupo === "hombre" ? ["beto"] : x.grupo === "mujer" ? ["ana"] : [] })),
+    };
+    for (const rol of ROLES) {
+      const todas = pinta(rol, conR, "mio=0");
+      expect(todas, rol).toContain("Por comprador");
+      expect(todas, rol).toContain("Indicador de Ana por banda");
+      expect(todas, rol).toContain("Indicador de Sin responsable por banda");
+    }
+    const mias = pinta("comprador", conR, "mio=1");
+    expect(mias).toContain("Indicador de Beto por banda");
+    expect(mias).not.toContain("Indicador de Ana por banda");
   });
 });
 

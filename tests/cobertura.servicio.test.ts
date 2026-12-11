@@ -20,10 +20,12 @@ const est = vi.hoisted(() => ({
   usuario: { id: "", rol: "planner" as string },
   stock: "ok" as "ok" | "falla" | "nulo" | "lanza",
   combinaciones: new Map<string, { genero_id: string; mundo_id: string }[]>(),
-  llamadas: { plan: 0, grupos: 0, lotes: 0, corridas: [] as string[], meses: [] as [string, number][], stock: 0 },
+  llamadas: { plan: 0, grupos: 0, lotes: 0, corridas: [] as string[], meses: [] as [string, number][], stock: 0, asignaciones: 0 },
   viva: null as Fila | null,
   enPreparacion: null as Fila | null,
   fallaValores: false,
+  /** Perfiles con otro estado o rol que el del mundo de prueba (responsable inválido). */
+  perfilesCambiados: new Map<string, { activo?: boolean; rol?: string }>(),
 }));
 
 vi.mock("@/lib/auth/guard", async () => {
@@ -150,7 +152,16 @@ vi.mock("@/lib/flujo/consultas", async (original) => {
 });
 vi.mock("@/lib/responsables/consultas", async (original) => ({
   ...(await original<object>()),
-  leerAsignacionesActivasDe: async (_d: unknown, perfilId: string) => ({ data: (est.combinaciones.get(perfilId) ?? []).map((c) => ({ ...c, perfil_id: perfilId, activo: true })), error: null }),
+  leerAsignaciones: async () => {
+    est.llamadas.asignaciones += 1;
+    return { data: [...est.combinaciones].flatMap(([perfilId, cs]) => cs.map((c, i) => ({ id: `${perfilId}-${i}`, ...c, perfil_id: perfilId, activo: true }))), error: null };
+  },
+  leerPerfiles: async () => {
+    const { USUARIOS } = await import("./mesa.qa.mundo");
+    // En la base, solo comprador y gerente pueden ser responsables de GM; aquí todos los perfiles son responsables válidos salvo lo que cambie
+    // `perfilesCambiados` (el rol con que cada uno entra a la ruta lo da `est.usuario`).
+    return { data: Object.values(USUARIOS).map((u) => ({ id: u.id, nombre: u.nombre, email: u.email, rol: "comprador", activo: true, ...est.perfilesCambiados.get(u.id) })), error: null };
+  },
 }));
 vi.mock("@/lib/mesa/servicio-stock", async (original) => {
   const real = await original<typeof import("@/lib/mesa/servicio-stock")>();
@@ -222,17 +233,18 @@ async function preparar() {
   est.usuario = { id: USUARIOS.planner.id, rol: "planner" };
   est.stock = "ok";
   est.fallaValores = false;
+  est.perfilesCambiados = new Map();
   est.combinaciones = new Map([[USUARIOS.planner.id, [{ genero_id: GEN_H, mundo_id: M_URB }]]]);
   est.viva = { ...VIVA };
   est.enPreparacion = { ...PREPARACION };
-  est.llamadas = { plan: 0, grupos: 0, lotes: 0, corridas: [], meses: [], stock: 0 };
+  est.llamadas = { plan: 0, grupos: 0, lotes: 0, corridas: [], meses: [], stock: 0, asignaciones: 0 };
   base.laminas.push({ id: "otros-varios", genero_id: GEN_OTROS, mundo_id: M_URB, titulo: "Otros varios", es_otras: false, nota: null, luis_grupo: null, orden: 99, origen: "mesa", dividida_de: null, version_composicion: 1, activo: true });
   base.vinculos.push({ id: "00000000-0000-4000-8000-00000000ff09", lamina_id: "otros-varios", gml_id: "00000000-0000-4000-8000-0000000009f9", rol: "propio", destino_gml_id: null, activo: true });
   const c = await mesa.crearCorrida({ anio: 2026 }, ACTOR);
   expect(c.respuesta).toBeNull();
   await aprobar("polos-alfa");
   vi.mocked(proyeccionDeCompras).mockClear();
-  est.llamadas = { plan: 0, grupos: 0, lotes: 0, corridas: [], meses: [], stock: 0 };
+  est.llamadas = { plan: 0, grupos: 0, lotes: 0, corridas: [], meses: [], stock: 0, asignaciones: 0 };
 }
 
 beforeEach(async () => {
@@ -251,7 +263,7 @@ describe("C-12 · resumenesDeLaminas con soloCifras y grupo null", () => {
     expect(ref).not.toBe(corridaAprobada);
 
     mesa.vaciarCachesMesa();
-    est.llamadas = { plan: 0, grupos: 0, lotes: 0, corridas: [], meses: [], stock: 0 };
+    est.llamadas = { plan: 0, grupos: 0, lotes: 0, corridas: [], meses: [], stock: 0, asignaciones: 0 };
     const r = await mesa.resumenesDeLaminas(ctx.data!, { grupo: null, soloCifras: true });
     expect(r.respuesta).toBeNull();
     expect([est.llamadas.plan, est.llamadas.grupos, est.llamadas.lotes]).toEqual([0, 0, 0]);
@@ -262,7 +274,7 @@ describe("C-12 · resumenesDeLaminas con soloCifras y grupo null", () => {
 
     // Control: sin soloCifras (la Mesa) sí lee todo eso y la corrida de la aprobación.
     mesa.vaciarCachesMesa();
-    est.llamadas = { plan: 0, grupos: 0, lotes: 0, corridas: [], meses: [], stock: 0 };
+    est.llamadas = { plan: 0, grupos: 0, lotes: 0, corridas: [], meses: [], stock: 0, asignaciones: 0 };
     const m = await mesa.resumenesDeLaminas(ctx.data!, { grupo: "hombre" });
     expect(m.respuesta).toBeNull();
     expect([est.llamadas.plan, est.llamadas.grupos, est.llamadas.lotes]).toEqual([1, 1, 1]);
@@ -420,6 +432,37 @@ describe("C-13 · «mía» por usuario, fuera de la caché, y cifras del plan po
     expect(Object.values(mias(b.j)).every((x) => x === false)).toBe(true);
     // La segunda lectura salió de la caché (no volvió a leer el stock).
     expect(est.llamadas.stock).toBe(1);
+  });
+
+  it("compradores fuera de la caché: cada línea trae sus responsables y la raíz la lista por nombre; un cambio de responsable se ve sin recalcular", async () => {
+    const a = await leer(await GET(pedir()));
+    const resp = (j: Json) => Object.fromEntries((j.data.lineas as Json[]).map((l) => [l.lamina_id, l.responsables]));
+    expect(resp(a.j)).toMatchObject({ "polos-alfa": [USUARIOS.planner.id], "jeans-bermudas": [USUARIOS.planner.id], blusas: [] });
+    expect(a.j.data.responsables).toEqual([{ id: USUARIOS.planner.id, nombre: USUARIOS.planner.nombre }]);
+    // Otra persona toma Hombre · URBANO: la siguiente lectura sale de la caché (sin leer el stock) pero con el responsable nuevo.
+    est.combinaciones = new Map([[USUARIOS.plannerB.id, [{ genero_id: GEN_H, mundo_id: M_URB }]]]);
+    const b = await leer(await GET(pedir()));
+    expect(resp(b.j)["polos-alfa"]).toEqual([USUARIOS.plannerB.id]);
+    expect(b.j.data.responsables).toEqual([{ id: USUARIOS.plannerB.id, nombre: USUARIOS.plannerB.nombre }]);
+    expect(b.j.data.mis_gm).toBe(false);
+    expect(est.llamadas.stock).toBe(1);
+    expect(est.llamadas.asignaciones).toBe(2);
+  });
+
+  it("un responsable desactivado o con un rol que no puede tener GM no es comprador: sus líneas van a «Sin responsable» (QA 0.33.4)", async () => {
+    const resp = (j: Json) => Object.fromEntries((j.data.lineas as Json[]).map((l) => [l.lamina_id, l.responsables]));
+    est.perfilesCambiados = new Map([[USUARIOS.planner.id, { activo: false }]]);
+    const a = await leer(await GET(pedir()));
+    expect(resp(a.j)["polos-alfa"]).toEqual([]);
+    expect(a.j.data.responsables).toEqual([]);
+    // «Mis GM» no cambia: sale de la sesión (requireUser ya exige un perfil activo).
+    expect(a.j.data.mis_gm).toBe(true);
+    est.perfilesCambiados = new Map([[USUARIOS.planner.id, { rol: "admin" }]]);
+    const b = await leer(await GET(pedir()));
+    expect(resp(b.j)["polos-alfa"]).toEqual([]);
+    expect(b.j.data.responsables).toEqual([]);
+    // Nunca viaja el correo de un perfil.
+    expect(JSON.stringify(b.j)).not.toContain(USUARIOS.planner.email);
   });
 
   it("recortarParaRol: con la constante en true el comprador ve todo; en false no trae las cifras del plan ni infantil", async () => {

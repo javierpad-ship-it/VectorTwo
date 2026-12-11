@@ -2,6 +2,19 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.33.4 · M16 — 2026-12-11
+
+Dos pedidos de Javier sobre Inicio › Cobertura. Parche: sin migración ni rutas nuevas (`GET /api/cobertura` suma dos campos). Ficha `docs/modulos/16-inicio-cobertura-lineas.md` §14, decisiones 477 a 479. Hito: sección AT de `docs/pruebas/cowork-checklist.md`.
+
+- **Una sola escala de IMI** para el indicador, la grilla, la leyenda y el Excel: «Quiebre» bajo 2 (rojo), «Bajo» de 2 a menos de 4 (naranja), «Sano» de 4 a 8 (verde) y «Exceso» sobre 8 o «sin venta» (rojo rayado, para no confundirlo con el quiebre). Antes el indicador tenía tres bandas (< 4, 4–8, > 8) y la grilla otra escala (rojo < 1, ámbar, verde, azul > 8). La banda sale del IMI redondeado a un decimal, el que se lee (decisión 306): 1,99 se ve «2.0» y es Bajo; 8,04 se ve «8.0» y es Sano. Cada banda lleva siempre su nombre junto al color.
+- **Indicador con cuatro bandas.** Columnas «Quiebre < 2», «Bajo 2–4», «Sano 4–8» y «Exceso > 8», en % de líneas y % de venta. En el celular, cada tarjeta trae la barra de cuatro tramos y una tabla corta banda × (% líneas, % venta) que cabe en 375 px.
+- **Bloque «Por comprador»** entre Total y el detalle por género (pantalla y hoja `indicador` del Excel, filas «Comprador · *nombre*»). El comprador de una línea es el responsable activo de la combinación género × mundo de alguno de sus GML propios; una línea con dos compradores cuenta en los dos, así que esas filas pueden sumar más que el Total, que la cuenta una vez. «Sin responsable» sale solo si hay líneas sin responsable, y si nadie tiene combinaciones no hay bloque. Respeta «Mis GM» y el interruptor de compras sin OC. Lo ven los cuatro roles. Se muestra el nombre del perfil, nunca el correo.
+  - *QA y seguridad:* solo cuenta un responsable válido (perfil activo y rol comprador o gerente de compras); si no, la línea pasa a «Sin responsable». Nunca viaja el correo del perfil. «Grupo» queda fija al desplazar y el exceso lleva una franja roja a la izquierda en la grilla.
+- **Excel.** La hoja `indicador` pasa a cuatro bandas y suma las filas por comprador; `parametros` suma la fila «Bandas del IMI (meses)».
+- Internos: parámetro nuevo `banda_quiebre: 2` en `COBERTURA_POR_DEFECTO`; `BandaImi` pasa a `quiebre | bajo | sano | exceso` y desaparecen `ClaseSemaforo` y `claseSemaforo`; `VERSION_METODO_COBERTURA` pasa de 1 a 2 (la caché de la cobertura se recalcula una vez al publicar). `CoberturaApi` suma `responsables` y cada línea, `responsables` (ids de perfil); se arman después de la caché con las asignaciones y los perfiles leídos en cada petición, así que un cambio de responsable se ve al instante. Prueba nueva `tests/cobertura.compradores.test.ts`. 11 698 pruebas en verde y 2 omitidas.
+
+**Despliegue.** Sin migración ni variables nuevas: solo publicar.
+
 ## 0.33.3 · M8 j — 2026-12-11
 
 Arreglos de los recorridos de Cowork (comprador y planner) sobre `0.33.1`/`0.33.2`. Parche: sin migración ni rutas nuevas. Decisión 476.

@@ -14,9 +14,9 @@ import { useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion"
 import { descargarLibro } from "@/app/(app)/planificacion/proyeccion/descarga-libro";
 import { puedeCerrarLlegadas } from "@/components/compras/agrupadores/vista-agrupadores";
 import type { Rol } from "@/lib/auth/roles";
-import { indicador } from "@/lib/cobertura/calculo";
+import { BANDAS_IMI, indicador, indicadorPorComprador } from "@/lib/cobertura/calculo";
 import { hojasCobertura, nombreArchivoCobertura } from "@/lib/cobertura/excel";
-import type { AvisoCoberturaApi, CoberturaApi } from "@/lib/cobertura/tipos-api";
+import type { AvisoCoberturaApi, BandaImi, CoberturaApi } from "@/lib/cobertura/tipos-api";
 import { mensajeError } from "@/lib/formato";
 import { puedeVerRuta } from "@/lib/nav";
 import { useParametrosUrl } from "@/lib/url/use-parametros-url";
@@ -26,7 +26,7 @@ import { ayudasBanda, IndicadorCobertura } from "./indicador-cobertura";
 import {
   alcanceCobertura,
   calcularLineas,
-  CLASE_SEMAFORO,
+  CLASE_BANDA,
   filasGrilla,
   filtrarLineas,
   GRUPOS_COBERTURA,
@@ -36,6 +36,7 @@ import {
   lineasDelAlcance,
   mesPantalla,
   mundoVigente,
+  NOMBRE_BANDA,
   opcionesMundo,
   textoFactor,
   TITULO_COBERTURA,
@@ -127,6 +128,17 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
       ),
     [delAlcance, calc, iMes, p]
   );
+  // «Por comprador»: el mismo cálculo sobre las mismas líneas (alcance e interruptor), agrupadas por responsable.
+  const compradores = useMemo(() => {
+    const responsablesDe = new Map(api.lineas.map((l) => [l.lamina_id, l.responsables ?? []]));
+    return indicadorPorComprador(
+      delAlcance.map((l) => calc.get(l.lamina_id)).filter((x) => x !== undefined),
+      (id) => responsablesDe.get(id) ?? [],
+      api.responsables ?? [],
+      iMes,
+      p
+    );
+  }, [api.lineas, api.responsables, delAlcance, calc, iMes, p]);
   // Un mundo que no está entre las opciones del género (un enlace viejo con el nombre del subgénero, o fuera de «Mis GM») cae en «Todos».
   const mundos = useMemo(() => opcionesMundo(delAlcance, deUrl.genero), [delAlcance, deUrl.genero]);
   const filtros = useMemo(() => ({ ...deUrl, mundo: mundoVigente(deUrl.mundo, mundos) }), [deUrl, mundos]);
@@ -247,7 +259,7 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
               al cierre de {mesPantalla(api.meses[iMes])}
               {alcance === "mias" ? " · mis GM" : ""}
             </h3>
-            <IndicadorCobertura ind={ind} p={p} hasta={hasta} />
+            <IndicadorCobertura ind={ind} p={p} hasta={hasta} compradores={compradores} />
           </div>
 
           <div className="space-y-2">
@@ -299,32 +311,40 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
   );
 }
 
-/** Leyenda del semáforo con las definiciones (Ayuda) de quiebre, corto, sano y sobrestock. */
+/** Rango de la banda en la leyenda: «< 2», «2 a < 4», «4 a 8», «> 8 o sin venta». */
+function rangoLeyenda(b: BandaImi, p: CoberturaApi["parametros"]): string {
+  switch (b) {
+    case "quiebre":
+      return `< ${p.banda_quiebre}`;
+    case "bajo":
+      return `${p.banda_quiebre} a < ${p.banda_min}`;
+    case "sano":
+      return `${p.banda_min} a ${p.banda_max}`;
+    case "exceso":
+      return `> ${p.banda_max} o sin venta`;
+  }
+}
+
+/** Leyenda de los colores de la grilla (la misma escala del indicador), con las definiciones (Ayuda) de quiebre, bajo, sano y exceso. */
 function LeyendaSemaforo({ p }: { p: CoberturaApi["parametros"] }) {
   const a = ayudasBanda(p);
-  const items: { clase: string; rotulo: string; titulo: string; texto: string }[] = [
-    { clase: CLASE_SEMAFORO.i0, rotulo: "< 1", titulo: "Quiebre", texto: a.quiebre },
-    { clase: CLASE_SEMAFORO.i1, rotulo: `1 a < ${p.banda_min}`, titulo: "Corto", texto: a.corto },
-    { clase: CLASE_SEMAFORO.i2, rotulo: `${p.banda_min} a ${p.banda_max}`, titulo: "Sano", texto: a.sano },
-    { clase: CLASE_SEMAFORO.i3, rotulo: `> ${p.banda_max} o sin venta`, titulo: "Sobrestock", texto: a.sobrestock },
-  ];
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-tinta-suave" aria-label="Colores del IMI">
-      {items.map((i) => (
-        <li key={i.titulo} className="flex items-center">
+      {BANDAS_IMI.map((b) => (
+        <li key={b} className="flex items-center">
           <Ayuda
-            titulo={i.titulo}
+            titulo={NOMBRE_BANDA[b]}
             forma="linea"
             disparador={
               <>
-                <span aria-hidden="true" className={`inline-block h-3 w-5 rounded-sm ${i.clase}`} />
+                <span aria-hidden="true" className={`inline-block h-3 w-5 rounded-sm ${CLASE_BANDA[b]}`} />
                 <span>
-                  {i.titulo} ({i.rotulo})
+                  {NOMBRE_BANDA[b]} ({rangoLeyenda(b, p)})
                 </span>
               </>
             }
           >
-            {i.texto}
+            {a[b]}
           </Ayuda>
         </li>
       ))}

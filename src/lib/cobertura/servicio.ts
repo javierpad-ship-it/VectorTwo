@@ -17,7 +17,9 @@ import type { ContextoStock } from "@/lib/mesa/servicio-stock";
 import { leerMesesDeAnio } from "@/lib/proyeccion/consultas";
 import { falla, fallaDb, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { proyeccionDeCompras } from "@/lib/proyeccion/viva";
-import { leerAsignacionesActivasDe } from "@/lib/responsables/consultas";
+import { leerAsignaciones, leerPerfiles } from "@/lib/responsables/consultas";
+import { responsableValido } from "@/lib/responsables/matriz";
+import { aplicarResponsables } from "./responsables";
 import { hoyLima } from "@/lib/tiendas/estado";
 import { anioDeMesa, armarCobertura, horizonteCobertura, type AnioMesa, type CandidataCobertura, type EntradaCobertura, type LaminaInsumo, type RecepcionCobertura } from "./insumos";
 import { COBERTURA_POR_DEFECTO, COMPRADOR_VE_CIFRAS_PLAN, VERSION_METODO_COBERTURA } from "./parametros";
@@ -25,10 +27,10 @@ import type { CodigoAvisoCobertura, CodigoAvisoLinea, CoberturaApi, LineaCobertu
 
 /**
  * Servicio de `GET /api/cobertura` (ficha 16 §3.4, M16). Lee con `supabaseAdmin()` (a través de los servicios de la mesa, del Flujo y de 07k), arma
- * con las funciones puras de `insumos.ts` y cachea el resultado SIN nada del usuario; `mia`, `mis_gm` y la omisión de cifras por rol se aplican
+ * con las funciones puras de `insumos.ts` y cachea el resultado SIN nada del usuario; `mia`, `mis_gm`, los compradores (`responsables`) y la omisión de cifras por rol se aplican
  * después. No elige proyección: usa la del Flujo (`proyeccionDeCompras` con el `anio` de `planHorizonte`), como `paresDelPlan` de M15.
  *
- * Un contexto de stock fallido o nulo es `503 stock_no_disponible` y no se guarda como resultado: con stock 0 todo saldría «corto». Para no
+ * Un contexto de stock fallido o nulo es `503 stock_no_disponible` y no se guarda como resultado: con stock 0 todo saldría en «quiebre». Para no
  * recalcular en frío en cada petición mientras el stock no responde, el fallo se recuerda `TTL_FALLA_STOCK_MS` (10 s) y en ese lapso se contesta
  * el mismo `503` sin calcular (seguridad de la T1, punto 3).
  */
@@ -169,6 +171,7 @@ export function recortarParaRol(api: CoberturaApi, rol: Rol, compradorVeCifras: 
       es_otras: l.es_otras,
       gml: l.gml,
       mia: l.mia,
+      responsables: l.responsables,
       stock_ini: l.stock_ini,
       llegadas: l.llegadas,
       llegadas_vencidas: l.llegadas_vencidas,
@@ -423,10 +426,15 @@ export async function obtenerCobertura(usuario: UsuarioCobertura): Promise<Salid
   const inicio = performance.now();
   try {
     const d = db();
-    const [huella, huellaMesa, asignaciones] = await t.medir("huella", () => Promise.all([leerHuellaBase(d), leerHuellaMesa(d), leerAsignacionesActivasDe(d, usuario.perfilId)]));
+    // Las asignaciones de TODOS (unas 40 filas) y los perfiles se leen en cada petición, fuera de la caché: dan «Mis GM» del usuario y los compradores
+    // del indicador «Por comprador»; un cambio de responsable se ve al instante sin invalidar el resultado cacheado.
+    const [huella, huellaMesa, asignaciones, perfiles] = await t.medir("huella", () =>
+      Promise.all([leerHuellaBase(d), leerHuellaMesa(d), leerAsignaciones(d), leerPerfiles(d)])
+    );
     if (huella.error) return fallaDb(huella.error, "cobertura: leer la huella del flujo");
     if (huellaMesa.error) return fallaDb(huellaMesa.error, "cobertura: leer la huella de la mesa");
-    if (asignaciones.error) return fallaDb(asignaciones.error, "cobertura: leer tus combinaciones");
+    if (asignaciones.error) return fallaDb(asignaciones.error, "cobertura: leer las combinaciones de los responsables");
+    if (perfiles.error) return fallaDb(perfiles.error, "cobertura: leer los perfiles de los responsables");
     if (!huella.data || !huellaMesa.data) {
       console.error("[cobertura] huella sin la forma esperada");
       return falla(errorRespuesta(MENSAJE_FALLO, 500));
@@ -450,8 +458,13 @@ export async function obtenerCobertura(usuario: UsuarioCobertura): Promise<Salid
     if (r.error) return falla(sinRespuestaDoble(r.error));
     if (!r.data) return falla(errorRespuesta(MENSAJE_FALLO, 500));
 
-    const combinaciones = asignaciones.data.map((a) => ({ genero_id: a.genero_id, mundo_id: a.mundo_id }));
-    const cobertura = recortarParaRol(aplicarUsuario(r.data, combinaciones), usuario.rol);
+    const activas = asignaciones.data.filter((a) => a.activo);
+    const combinaciones = activas.filter((a) => a.perfil_id === usuario.perfilId).map((a) => ({ genero_id: a.genero_id, mundo_id: a.mundo_id }));
+    // Comprador de una línea: solo un responsable VÁLIDO (perfil activo con un rol que puede tener GM, como la matriz de M1b); si no, la línea va a
+    // «Sin responsable». Al cliente solo viajan id y nombre (nunca el correo).
+    const validos = new Map(perfiles.data.filter((p) => responsableValido(p)).map((p) => [p.id, { id: p.id, nombre: p.nombre }]));
+    const deCompradores = activas.filter((a) => validos.has(a.perfil_id));
+    const cobertura = recortarParaRol(aplicarUsuario(aplicarResponsables(r.data, deCompradores, [...validos.values()]), combinaciones), usuario.rol);
     t.anotar("total", performance.now() - inicio);
     return listo({ cobertura, serverTiming: t.texto(!esAdmin(usuario.rol)) });
   } catch (e) {

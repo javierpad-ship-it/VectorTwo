@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agregar, bandaDe, calcularLinea, claseSemaforo, etiquetaImi, imiDeLinea, indicador, redondearImi, sumarLlegadas, type LineaCalculada } from "@/lib/cobertura/calculo";
+import { agregar, BANDAS_IMI, bandaDe, calcularLinea, etiquetaImi, imiDeLinea, indicador, redondearImi, sumarLlegadas, type LineaCalculada } from "@/lib/cobertura/calculo";
 import { armarCobertura } from "@/lib/cobertura/insumos";
 import { COBERTURA_POR_DEFECTO } from "@/lib/cobertura/parametros";
 import type { LineaCoberturaApi } from "@/lib/cobertura/tipos-api";
@@ -38,7 +38,8 @@ describe("C-1 · cálculo de las láminas A a E", () => {
     expect(c.end.map((x) => Math.round(x))).toEqual([900, 400, 0, 1500, 1000, 500, 0, 0, 0, 0, 0, 0, 0]);
     expect(c.avg.map((x) => Math.round(x))).toEqual(Array.from({ length: 13 }, () => 500));
     expect(r1(c.imi)).toEqual([1.8, 0.8, 0, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0]);
-    expect(c.imi.map((x) => claseSemaforo(x, P))).toEqual(["i1", "i0", "i0", "i1", "i1", "i1", "i0", "i0", "i0", "i0", "i0", "i0", "i0"]);
+    const q = "quiebre";
+    expect(c.imi.map((x) => bandaDe(x, P))).toEqual([q, q, q, "bajo", "bajo", q, q, q, q, q, q, q, q]);
     expect(c.venta_siguiente).toBeCloseTo(6000);
     expect(c.completa).toBe(false);
   });
@@ -50,7 +51,7 @@ describe("C-1 · cálculo de las láminas A a E", () => {
     expect([avg[0], avg[1], avg[2], avg[3], avg[10], avg[11], avg[12]]).toEqual([220, 140, 60, 60, 140, 220, 220]);
     const imi = r1(c.imi);
     expect([imi[0], imi[1], imi[2], imi[3], imi[10], imi[11], imi[12]]).toEqual([5.5, 6.4, 10, 9, 0.9, 0.3, 0]);
-    expect([0, 1, 2, 3, 10, 11, 12].map((i) => claseSemaforo(c.imi[i], P))).toEqual(["i2", "i2", "i3", "i3", "i0", "i0", "i0"]);
+    expect([0, 1, 2, 3, 10, 11, 12].map((i) => bandaDe(c.imi[i], P))).toEqual(["sano", "sano", "exceso", "exceso", "quiebre", "quiebre", "quiebre"]);
   });
 
   it("E: «99+» en dic-26 y stock 8 700 en dic-27 (cobertura completa)", () => {
@@ -64,26 +65,25 @@ describe("C-1 · cálculo de las láminas A a E", () => {
 });
 
 describe("C-2 · ∞ y nulo", () => {
-  it("B: «sin venta», azul (i3) y en > 8; C: «—», sin color y fuera de «Líneas»", () => {
+  it("B: «sin venta», en exceso (> 8); C: «—», sin banda ni color y fuera de «Líneas»", () => {
     const b = calc("b");
     expect(linea("b").avisos).toContain("cierre_menor_que_vendido");
     expect(b.end.every((x) => x === 3000)).toBe(true);
     expect(b.imi.every((x) => x === "inf")).toBe(true);
     expect(etiquetaImi(b.imi[0])).toBe("sin venta");
-    expect(claseSemaforo(b.imi[0], P)).toBe("i3");
-    expect(bandaDe(b.imi[0], P)).toBe("sobrestock");
+    expect(bandaDe(b.imi[0], P)).toBe("exceso");
     const c = calc("c");
     expect(c.imi.every((x) => x === null)).toBe(true);
     expect(etiquetaImi(c.imi[0])).toBe("—");
-    expect(claseSemaforo(c.imi[0], P)).toBeNull();
+    expect(bandaDe(c.imi[0], P)).toBeNull();
     expect(bandaDe(null, P)).toBeNull();
   });
 
-  it("stock 0 con venta futura: IMI 0,0 en i0; sin stock el mes siguiente parte de 0", () => {
+  it("stock 0 con venta futura: IMI 0,0 en quiebre; sin stock el mes siguiente parte de 0", () => {
     const r = imiDeLinea({ stock_ini: 100, llegadas: [0, 0, 500], venta: [300, 100, 100], venta_extra: [100, 100, 100] }, 3);
     expect(r.end).toEqual([0, 0, 400]);
     expect(r.imi[0]).toBe(0);
-    expect(claseSemaforo(r.imi[0], P)).toBe("i0");
+    expect(bandaDe(r.imi[0], P)).toBe("quiebre");
   });
 });
 
@@ -97,17 +97,20 @@ describe("C-3 · agregado (Σ end ÷ Σ avg, nunca promedio de IMI)", () => {
 });
 
 describe("C-4 · indicador de dic-26 con A a E", () => {
-  it("Líneas 4; < 4 25,0, sano 25,0, > 8 50,0; ponderado (8 400) 71,4 · 14,3 · 14,3; cobertura completa 33,3 % y 14,3 %", () => {
+  it("Líneas 4; quiebre 25,0, bajo 0,0, sano 25,0, exceso 50,0; ponderado (8 400) 71,4 · 0 · 14,3 · 14,3; cobertura completa 33,3 % y 14,3 %", () => {
     const lineas = ["a", "b", "c", "d", "e"].map(calc);
     const t = indicador(lineas, 0, P).total;
     expect(t.lineas).toBe(4);
-    expect(t.pct.corto).toBeCloseTo(25);
+    expect(t.conteo).toEqual({ quiebre: 1, bajo: 0, sano: 1, exceso: 2 });
+    expect(t.pct.quiebre).toBeCloseTo(25);
+    expect(t.pct.bajo).toBe(0);
     expect(t.pct.sano).toBeCloseTo(25);
-    expect(t.pct.sobrestock).toBeCloseTo(50);
+    expect(t.pct.exceso).toBeCloseTo(50);
     expect(t.sumas.venta).toBeCloseTo(8400);
-    expect(t.pct_venta.corto).toBeCloseTo(71.43, 1);
+    expect(t.pct_venta.quiebre).toBeCloseTo(71.43, 1);
+    expect(t.pct_venta.bajo).toBe(0);
     expect(t.pct_venta.sano).toBeCloseTo(14.29, 1);
-    expect(t.pct_venta.sobrestock).toBeCloseTo(14.29, 1);
+    expect(t.pct_venta.exceso).toBeCloseTo(14.29, 1);
     expect(t.completa.pct_lineas).toBeCloseTo(33.33, 1);
     expect(t.completa.pct_venta).toBeCloseTo(14.29, 1);
   });
@@ -118,7 +121,7 @@ describe("C-4 · indicador de dic-26 con A a E", () => {
     expect(ind.hombre.lineas).toBe(3);
     expect(ind.mujer.lineas).toBe(1);
     expect(ind.infantil.lineas).toBe(0);
-    expect(ind.infantil.pct.corto).toBeNull();
+    expect(ind.infantil.pct.quiebre).toBeNull();
     expect(ind.infantil.pct_venta.sano).toBeNull();
   });
 
@@ -144,13 +147,70 @@ describe("C-4 · indicador de dic-26 con A a E", () => {
   });
 });
 
-describe("C-5 · banda, semáforo y «99+» sobre el valor redondeado", () => {
-  it("3,96 → 4,0 sano; 8,04 → 8,0 sano; 8,05 → 8,1 sobrestock; 0,95 → 1,0 i1; 98,96 → 99+", () => {
-    expect([etiquetaImi(3.96), bandaDe(3.96, P), claseSemaforo(3.96, P)]).toEqual(["4,0", "sano", "i2"]);
-    expect([etiquetaImi(8.04), bandaDe(8.04, P), claseSemaforo(8.04, P)]).toEqual(["8,0", "sano", "i2"]);
-    expect([etiquetaImi(8.05), bandaDe(8.05, P), claseSemaforo(8.05, P)]).toEqual(["8,1", "sobrestock", "i3"]);
-    expect([etiquetaImi(0.95), claseSemaforo(0.95, P)]).toEqual(["1,0", "i1"]);
+describe("C-5 · banda y «99+» sobre el valor redondeado", () => {
+  it("3,96 → 4,0 sano; 8,04 → 8,0 sano; 8,05 → 8,1 exceso; 0,95 → 1,0 quiebre; 98,96 → 99+", () => {
+    expect([etiquetaImi(3.96), bandaDe(3.96, P)]).toEqual(["4,0", "sano"]);
+    expect([etiquetaImi(8.04), bandaDe(8.04, P)]).toEqual(["8,0", "sano"]);
+    expect([etiquetaImi(8.05), bandaDe(8.05, P)]).toEqual(["8,1", "exceso"]);
+    expect([etiquetaImi(0.95), bandaDe(0.95, P)]).toEqual(["1,0", "quiebre"]);
     expect(etiquetaImi(98.96)).toBe("99+");
     expect(etiquetaImi(98.94)).toBe("98,9");
+  });
+});
+
+describe("C-6 · cuatro bandas (ajuste de Javier, 2026-12-11): < 2 quiebre, 2–4 bajo, 4–8 sano, > 8 exceso", () => {
+  it("los parámetros por defecto traen el umbral de quiebre 2 junto a la banda sana 4–8", () => {
+    expect([P.banda_quiebre, P.banda_min, P.banda_max]).toEqual([2, 4, 8]);
+  });
+
+  it("bordes exactos: el límite inferior es de la banda de arriba (2,0 bajo; 4,0 sano) y 8,0 es sano", () => {
+    expect([2, 4, 8].map((x) => bandaDe(x, P))).toEqual(["bajo", "sano", "sano"]);
+    expect([1.9, 3.9, 8.1].map((x) => bandaDe(x, P))).toEqual(["quiebre", "bajo", "exceso"]);
+    expect([0, 1.94, 2.5, 3.94, 6, 8.04, 12].map((x) => bandaDe(x, P))).toEqual(["quiebre", "quiebre", "bajo", "bajo", "sano", "sano", "exceso"]);
+  });
+
+  it("1,99 · 3,99 · 8,01 deciden con lo que se ve (un decimal, decisión 306): 2,0 bajo, 4,0 sano, 8,0 sano", () => {
+    expect([1.99, 3.99, 8.01].map(etiquetaImi)).toEqual(["2,0", "4,0", "8,0"]);
+    expect([1.99, 3.99, 8.01].map((x) => bandaDe(x, P))).toEqual(["bajo", "sano", "sano"]);
+    // Por debajo de la mitad del decimal, cada uno queda en la banda de abajo; 8,05 ya se ve 8,1.
+    expect([1.949, 3.949, 8.049, 8.05].map((x) => bandaDe(x, P))).toEqual(["quiebre", "bajo", "sano", "exceso"]);
+  });
+
+  it("«sin venta» es exceso y sin dato no tiene banda", () => {
+    expect(bandaDe("inf", P)).toBe("exceso");
+    expect(bandaDe(null, P)).toBeNull();
+  });
+
+  it("los umbrales salen de los parámetros (no están fijos en 2, 4 y 8)", () => {
+    const otro = { banda_quiebre: 1, banda_min: 3, banda_max: 6 };
+    expect([0.9, 1, 2.9, 3, 6, 6.1].map((x) => bandaDe(x, otro))).toEqual(["quiebre", "bajo", "bajo", "sano", "sano", "exceso"]);
+  });
+
+  it("conteos y porcentajes de las cuatro bandas suman las líneas y 100 (en líneas y en venta), por grupo y en el Total", () => {
+    // Una línea por banda en Hombre (1,0 · 3,0 · 6,0 · 12,0) y dos en Mujer (2,0 y «sin venta»), con ventas distintas.
+    const l = (id: string, grupo: LineaCalculada["grupo"], imi: number | "inf", venta: number): LineaCalculada => ({
+      lamina_id: id,
+      grupo,
+      end: [1],
+      avg: [1],
+      imi: [imi],
+      venta_siguiente: venta,
+      completa: true,
+      llega: [0],
+    });
+    const lineas = [l("q", "hombre", 1, 100), l("b", "hombre", 3, 200), l("s", "hombre", 6, 300), l("e", "hombre", 12, 400), l("m1", "mujer", 2, 50), l("m2", "mujer", "inf", 150)];
+    const ind = indicador(lineas, 0, P);
+    expect(ind.hombre.conteo).toEqual({ quiebre: 1, bajo: 1, sano: 1, exceso: 1 });
+    expect(ind.mujer.conteo).toEqual({ quiebre: 0, bajo: 1, sano: 0, exceso: 1 });
+    expect(ind.total.conteo).toEqual({ quiebre: 1, bajo: 2, sano: 1, exceso: 2 });
+    expect(ind.hombre.pct).toEqual({ quiebre: 25, bajo: 25, sano: 25, exceso: 25 });
+    expect(ind.hombre.pct_venta).toEqual({ quiebre: 10, bajo: 20, sano: 30, exceso: 40 });
+    expect(ind.total.pct_venta.bajo).toBeCloseTo((100 * 250) / 1200);
+    for (const f of [ind.total, ind.hombre, ind.mujer]) {
+      expect(BANDAS_IMI.reduce((t, b) => t + f.conteo[b], 0)).toBe(f.lineas);
+      expect(BANDAS_IMI.reduce((t, b) => t + (f.pct[b] ?? 0), 0)).toBeCloseTo(100, 9);
+      expect(BANDAS_IMI.reduce((t, b) => t + (f.pct_venta[b] ?? 0), 0)).toBeCloseTo(100, 9);
+    }
+    expect(ind.infantil.pct).toEqual({ quiebre: null, bajo: null, sano: null, exceso: null });
   });
 });

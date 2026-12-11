@@ -2,6 +2,8 @@
 
 > **Estado: construida.** T1 y T2 salen juntas como **`0.33.0 · M16`** (2026-12-11): la T1 en `57620b0` (cálculo, insumos, servicio y `GET /api/cobertura`) con los arreglos de seguridad en `619e695`, y la T2 (Inicio, `/acerca`, Excel y la hoja `cobertura` en el Excel de la Mesa) en el commit de cierre. Sin migración. La T3 (parámetros versionados) es condicional y no está construida. §11 va con los defectos (autorizado por Javier el 2026-12-11, de vacaciones); la pregunta 3 queda en «sí» con el recorte listo para pasar a «no» con una constante. Lo que se apartó de esta especificación está en §13 (puntos 1 a 21 de la T1, 22 a 29 de la T2). Decisiones 299 a 316 registradas en `docs/DECISIONES.md`. Falta el hito con Javier: sección **AR** de `docs/pruebas/cowork-checklist.md`.
 >
+> **`0.33.4 · M16` (2026-12-11), dos pedidos de Javier:** una sola escala de IMI de cuatro bandas para el indicador, la grilla, la leyenda y el Excel (< 2 Quiebre, 2–4 Bajo, 4–8 Sano, > 8 Exceso), y el bloque «Por comprador» en el indicador. Sin migración ni rutas nuevas. Esta ficha está editada en el sitio donde cambiaron las bandas (§2.1, §3.3, §4.3, §4.4, §4.6, §5.6, §5.8); el detalle y lo que se lee distinto en §6.1, en §14. Decisiones 477 a 479. Hito: sección **AT** del checklist.
+>
 > Historia de la ficha: especificación del `arquitecto` (opus), 2026-12-07; ajustada el mismo día con la revisión independiente del `arquitecto-revisor` y dos correcciones de Javier (Infantil va por subgénero; una sola proyección, la del Flujo, ficha 07k). Puesta al día el 2026-12-11 contra HEAD `2d577b2` (`0.32.7 · UX 8`), con 07k construida entera (E1 `0.27.0`, E3 `0.29.0`, E2a `0.31.0`, E2b `0.32.0`). Si Javier responde §11 distinto al volver, se corrige con un parche.
 >
 > - **Pedido de Javier (textual):** «la página de inicio debería ser esta». Adjuntó la especificación [`16-inicio-cobertura-lineas-spec-javier.md`](16-inicio-cobertura-lineas-spec-javier.md) (copiada sin cambios; en esta ficha, «la spec»), que replica la pestaña «Cobertura» de la Mesa de decisión GML 2027 del prototipo (Claudio). La spec no trae datos reales: el 120 000 de `inf27` es un parámetro.
@@ -99,7 +101,7 @@ Que la primera pantalla de Vector2 diga, por género › mundo › línea (en In
 
 ### 2.1 T1 y T2: sin tablas nuevas
 
-Se calcula al leer (§5.10). Los parámetros viven en `COBERTURA_POR_DEFECTO` (`src/lib/cobertura/parametros.ts`) con los valores de la spec: banda 4–8, promedio de 3 meses, `objetivo_infantil = 120000` para 2027, llegadas por defecto `firmes_y_posibles`, `anio_mesa = null` (se deriva, §5.1). El mes de corte y el horizonte no son parámetros (§5.1).
+Se calcula al leer (§5.10). Los parámetros viven en `COBERTURA_POR_DEFECTO` (`src/lib/cobertura/parametros.ts`) con los valores de la spec: banda sana 4–8 y, desde `0.33.4`, umbral de quiebre `banda_quiebre = 2` (§14), promedio de 3 meses, `objetivo_infantil = 120000` para 2027, llegadas por defecto `firmes_y_posibles`, `anio_mesa = null` (se deriva, §5.1). El mes de corte y el horizonte no son parámetros (§5.1).
 
 ### 2.2 T3 (condicional): `parametros_cobertura` (migración `0M16_parametros_cobertura`, previsiblemente la `0058` o posterior; solo inserción, versionada)
 
@@ -187,12 +189,12 @@ El actor sale de la sesión, nunca del cuerpo.
 
 ```ts
 export type Imi = number | "inf" | null;              // sin redondear; "inf" = stock > 0 y venta futura 0; null = sin dato
-export type BandaImi = "corto" | "sano" | "sobrestock";
-export type ClaseSemaforo = "i0" | "i1" | "i2" | "i3";
+export type BandaImi = "quiebre" | "bajo" | "sano" | "exceso";   // desde 0.33.4 (§14); antes "corto" | "sano" | "sobrestock" y ClaseSemaforo "i0".."i3"
 export type Serie = { firmes: number[]; posibles: number[] };   // largo = meses.length
 
 export type ParametrosCoberturaApi = {
   version: number | null;                              // null mientras sea la constante
+  banda_quiebre: number;                               // desde 0.33.4: < banda_quiebre = «Quiebre» (§14)
   banda_min: number; banda_max: number; meses_promedio: number;
   objetivo_infantil: number | null; objetivo_infantil_anio: number | null;
   anio_mesa: number | null;
@@ -211,6 +213,7 @@ export type LineaCoberturaApi = {
   es_otras: boolean;
   gml: { id: string; genero_id: string; mundo_id: string; linea_id: string; nombre: string; activo: boolean }[];  // solo rol «propio»
   mia: boolean;                                        // por usuario, después de la caché (§5.10)
+  responsables: string[];                              // desde 0.33.4: ids de perfil de sus compradores, después de la caché (§14)
   stock_ini: number;
   llegadas: Serie;
   llegadas_vencidas: { firmes: number; posibles: number };   // parte de llegadas[0] que viene de meses ≤ k', por serie
@@ -245,6 +248,7 @@ export type CoberturaApi = {
   corrida: { id: string; k_prima: string; vigente: boolean } | null;
   proyeccion: { id: string; nombre: string } | null;   // la del Flujo (§0.4)
   mis_gm: boolean;                                     // el usuario tiene combinaciones (abre en «Mis GM»); por usuario
+  responsables: { id: string; nombre: string }[];      // desde 0.33.4: los compradores de lineas[].responsables, por nombre (§14)
   infantil?: { objetivo: number; anio: number; aprobado: number; claudio_sin_decision: number; k: number | null; aplicado: boolean; motivo: "sin_objetivo" | "otro_anio" | "sin_claudio" | null };
   lineas: LineaCoberturaApi[];
   avisos: { codigo: CodigoAvisoCobertura; texto: string; unidades?: number; por_mes?: number[]; enlace?: string }[];
@@ -316,23 +320,25 @@ Los pendientes nuevos del informe de UX para comprador y gerente quedan fuera (�
 
 - **Título:** «Cobertura de líneas · IMI a 3 meses». Debajo, `IntroPantalla` con la primera frase visible y «¿Cómo se calcula?» plegado: fórmula, corte («Stock real de tiendas y CD al cierre de *nov-26*»), qué llegadas cuentan, ene–mar 2028 = ene–mar 2027, Benavides suma venta y no stock, la proyección usada («la del Flujo: *nombre*»), que una lámina desactualizada no cuenta como aprobada (aunque el KPI de la Mesa la cuente) y, si aplica, el ajuste de Infantil con sus cifras.
 - **Controles:** selector «Indicador de IMI al cierre de [mes]» (por defecto el primer mes de la grilla); chips «Mis GM» / «Todas» (si `mis_gm`); interruptor «Incluir compras sin OC», que recalcula en el navegador; «Descargar Excel»; «Parámetros» (T3, `requirePlanner`).
-- **Tabla** (`DataTable`): filas Total, Hombre, Mujer, Infantil; columnas Líneas · % líneas < 4 · Sano 4–8 · > 8 · % ponderado por venta < 4 · Sano · > 8 · Cobertura completa hasta *dic-27* % líneas · % venta. Un decimal. Colores: < 4 `text-alerta`, sano `text-exito`, > 8 `text-marca-oscura`. Sin líneas con IMI: «—».
-- **Celular (390 px):** una tarjeta por fila con barra apilada.
+- **Tabla** (`DataTable`): filas Total, el bloque **«Por comprador»** (desde `0.33.4`, §14) y, debajo de «Por género», Hombre, Mujer, Infantil; columnas Líneas · % líneas «Quiebre < 2» · «Bajo 2–4» · «Sano 4–8» · «Exceso > 8» · los mismos cuatro en % ponderado por venta · Cobertura completa hasta *dic-27* % líneas · % venta. Cada encabezado de banda lleva su muestra de color, su nombre y su rango. Un decimal. Colores de las cifras: quiebre y exceso `text-quiebre`, bajo `text-alerta` (`aviso` no llega a AA sobre el fondo gris de la fila Total), sano `text-exito`. Sin líneas con IMI: «—». *Hasta `0.33.3`: tres bandas, < 4 / 4–8 / > 8.*
+- **Celular (375 px):** una tarjeta por fila con la barra apilada de cuatro tramos (el exceso, rayado) y una tabla corta banda × (% líneas, % venta), con el nombre y el rango de cada banda siempre a la vista, más la cobertura completa; los títulos «Por comprador» y «Por género» separan las tarjetas.
 
 ### 4.4 Vista 2: grilla de cobertura (spec §6)
 
 - **Filtros en la URL de Inicio** (`?genero=hombre&mundo=<id>&q=…&mes=2026-12&mio=1`): género (Hombre, Mujer, Infantil); mundo (en Infantil, `subgénero · mundo`); búsqueda por texto (regla de `coincideBusqueda` de `src/lib/mesa/laminas.ts`); «Quitar filtros». `mio` con los mismos tres estados que Compras (`1`, `0`, ausente = el defecto por `mis_gm`).
 - **Jerarquía en una sola tabla** (`DataTable` con `claseFila`; no `TablaAgrupada`, que no alinea las 13 columnas entre grupos): fila **Total** del género o del filtro; filas **subtotal** por mundo (en Infantil, **por subgénero · mundo**, ordenadas por `subgenero_orden` y luego por venta), plegables, abiertas si el filtro deja ≤ 40 líneas; **líneas** de mayor a menor venta de la grilla.
 - **Columnas:** Línea (fija; chip «Aprobada», chip «×0,70» si se escaló, punto de aviso con su texto) · Stock cierre *nov* · Llega *dic-26 a dic-27* (detalle: «Firmes 1 200 u · sin OC 800 u · de meses vencidos: 100 u con OC, 50 u sin OC») · Venta Mesa · 13 columnas de IMI. Encabezado y primera columna fijos (`encabezadoFijo`, UX 5).
-- **Celda de IMI:** una decimal; «99+» si el redondeado es ≥ 99; «sin venta» si es ∞; «—» si es nulo. Tooltip: «*dic-26*: stock fin de mes *900* u · venta prom. 3 meses siguientes *500* u». Semáforo sobre el valor redondeado (§5.6):
+- **Celda de IMI:** una decimal; «99+» si el redondeado es ≥ 99; «sin venta» si es ∞; «—» si es nulo. Tooltip: «*dic-26*: stock fin de mes *900* u · venta prom. 3 meses siguientes *500* u». Color por banda sobre el valor redondeado (§5.6), la misma escala del indicador desde `0.33.4` (§14; `CLASE_BANDA` de `vista-cobertura.ts`):
 
-| Clase | Rango | Estilo |
+| Banda | Rango (con 2/4/8) | Estilo |
 |---|---|---|
-| `i0` | < 1 | fondo `#FBE3E1`, texto `#9B1C12`: tokens nuevos `--quiebre-suave` y `--quiebre` (y `--color-quiebre*`) en `src/app/globals.css`; verificado el 2026-12-11 que no existen (`--alerta` es naranja, `#b93c0a`) |
-| `i1` | 1 a < `banda_min` | `bg-aviso-suave text-aviso` |
-| `i2` | `banda_min` a `banda_max` | `bg-exito-suave text-exito` |
-| `i3` | > `banda_max` o «sin venta» | `bg-marca-suave text-marca-oscura` |
+| Quiebre | < `banda_quiebre` (< 2) | `bg-quiebre-suave text-quiebre` (rojo) |
+| Bajo | `banda_quiebre` a < `banda_min` (2 a < 4) | `bg-aviso-suave text-aviso` (naranja) |
+| Sano | `banda_min` a `banda_max`, incluidos (4 a 8) | `bg-exito-suave text-exito` (verde) |
+| Exceso | > `banda_max` (> 8) o «sin venta» | rosa del quiebre con rayas blancas finas a 135° y texto `text-quiebre` (rojo rayado) |
 | — | nulo | sin color |
+
+La leyenda bajo la grilla dice el nombre y el rango de cada banda («Quiebre (< 2)», «Bajo (2 a < 4)», «Sano (4 a 8)», «Exceso (> 8 o sin venta)»), con su definición en `Ayuda`. *Hasta `0.33.3`:* semáforo propio, `i0` rojo < 1, `i1` ámbar de 1 a < 4, `i2` verde, `i3` azul > 8.
 
 - **Clic en la línea:** para admin, planner y gerente, el título abre su lámina en la Mesa (`/planificacion/mesa?grupo=<grupo>&lamina=<id>`, que `leerFiltrosUrl` de `src/app/(app)/planificacion/mesa/vista.ts` entiende) y el icono «Llegadas» abre el Flujo; para el comprador, el título abre el Flujo. **Destino en el Flujo** (contrato de URL por id de UX 3, armado con `consultaFlujo` de `src/components/compras/vista-flujo.ts`): con un GML, `/compras/flujo?genero=<id>&mundo=<id>&linea=<id>&llegadas=linea:<gml_id>` (formato que acepta `esGrupoLlegadas`; sin `llegadas=` en la excepción de §4.1); con varios GML, el Flujo filtrado por género (y mundo si la lámina tiene uno).
 - **Vacíos:** `sin_corrida` → `Alert` «La mesa de *2026* no tiene corrida de Claudio: las láminas sin decisión no tienen venta.» y «—» en las líneas sin plan; filtro sin resultados → «Ninguna línea con este filtro».
@@ -347,7 +353,7 @@ Modal «Parámetros de cobertura»: banda, meses del promedio, objetivo de Infan
 «Descargar Excel» arma en el navegador (SheetJS bajo demanda con `descargarLibro`, como la Mesa; celdas de texto con `celdaSegura` de `src/lib/mesa/excel.ts`) `Cobertura <aaaa-mm-dd>.xlsx`, con las hojas que da la función pura `hojasCobertura(api, opciones)` de `src/lib/cobertura/excel.ts`:
 
 - hoja **`cobertura`**, una fila por línea, **todas las líneas** (los filtros de pantalla no recortan): Género · Subgénero · Mundo · Línea · Stock cierre *nov-26* · Llega *dic-26 a dic-27* · Venta Mesa *dic-26 a dic-27* · `IMI <mes>` × meses (número redondeado a un decimal, sin tope de 99; «sin venta»; vacío si es nulo); llegadas según el interruptor;
-- hoja **`indicador`** del mes elegido; hoja **`parametros`** (versión, banda, promedio, objetivo de Infantil, llegadas, `k'`, `Y` y su origen, corrida, proyección del Flujo, fecha y hora).
+- hoja **`indicador`** del mes elegido (desde `0.33.4`, cuatro bandas y las filas «Comprador · *nombre*» entre Total y los géneros, §14); hoja **`parametros`** (versión, las bandas, promedio, objetivo de Infantil, llegadas, `k'`, `Y` y su origen, corrida, proyección del Flujo, fecha y hora).
 - Para el comprador, si la pregunta 3 dice «no», sin la columna «Venta Mesa».
 
 Además (pregunta 8, defecto sí): la hoja `cobertura` en el Excel de la Mesa. El libro de la Mesa se arma en el navegador desde `GET /api/mesa/exportar` (`hojasMesa`); la descarga de la Mesa pide también `GET /api/cobertura` y agrega la hoja con la misma `hojasCobertura`. Sin cambios en `servicio-exportar.ts`.
@@ -409,9 +415,9 @@ para cada mes i de la grilla:
     imi[i]  = avg > 0 ? end ÷ avg : (end > 0 ? ∞ : null)
 ```
 
-- `end = 0` con `avg > 0` → IMI 0,0, clase `i0`.
-- **Banda, semáforo y «99+» sobre el valor redondeado a un decimal** (mitad hacia arriba, tolerancia 1e-9): 3,96 → «4,0» sano; 8,04 → «8,0» sano; 8,05 → «8,1» sobrestock.
-- Banda: `corto` < `banda_min`; `sano` entre `banda_min` y `banda_max`, incluidos; `sobrestock` > `banda_max` o ∞. Semáforo: `i0` < 1 (fijo, spec §6); `i1` de 1 a < `banda_min`; `i2` sano; `i3` sobrestock.
+- `end = 0` con `avg > 0` → IMI 0,0, quiebre.
+- **Banda y «99+» sobre el valor redondeado a un decimal** (mitad hacia arriba, tolerancia 1e-9): 1,99 → «2,0» bajo; 3,96 → «4,0» sano; 8,01 y 8,04 → «8,0» sano; 8,05 → «8,1» exceso.
+- Banda (`bandaDe`, una sola escala para el indicador, la grilla, la leyenda y el Excel desde `0.33.4`, §14): `quiebre` < `banda_quiebre`; `bajo` de `banda_quiebre` (incluido) a < `banda_min`; `sano` entre `banda_min` y `banda_max`, incluidos; `exceso` > `banda_max` o ∞. *Hasta `0.33.3`:* tres bandas (`corto`, `sano`, `sobrestock`) en el indicador y un semáforo aparte en la grilla (`i0` < 1, fijo; `i1`; `i2`; `i3`).
 
 ### 5.7 Nombre de la métrica (R-7)
 
@@ -420,7 +426,8 @@ Vector2 ya tiene el **IMI del Flujo** (stock ÷ promedio de los **doce** meses s
 ### 5.8 Agregados e indicador (R-8)
 
 - **Subtotales y totales:** `IMI[i] = imi(Σ end[i], Σ avg[i])`. **Nunca se promedian IMI.** Stock, llegadas y venta del subtotal son sumas.
-- **Indicador** del mes `i` (Total, Hombre, Mujer, Infantil; respeta «Mis GM» y el interruptor): Líneas = IMI no nulo; % por banda = conteo ÷ Líneas (∞ en > 8); % ponderado = Σ `venta_Y+1` de la banda ÷ Σ `venta_Y+1` de las líneas con IMI (divisor 0 → «—»); cobertura completa = líneas con `venta_Y+1 > 0` **y** `end > 0` en toda la grilla ÷ líneas con `venta_Y+1 > 0` (el numerador se limita al divisor), y su versión ponderada. Total = Hombre + Mujer + Infantil (líneas, no porcentajes).
+- **Indicador** del mes `i` (Total, Hombre, Mujer, Infantil; respeta «Mis GM» y el interruptor): Líneas = IMI no nulo; % por banda (las cuatro de §5.6) = conteo ÷ Líneas (∞ en exceso); % ponderado = Σ `venta_Y+1` de la banda ÷ Σ `venta_Y+1` de las líneas con IMI (divisor 0 → «—»); cobertura completa = líneas con `venta_Y+1 > 0` **y** `end > 0` en toda la grilla ÷ líneas con `venta_Y+1 > 0` (el numerador se limita al divisor), y su versión ponderada. Total = Hombre + Mujer + Infantil (líneas, no porcentajes).
+- **Por comprador** (desde `0.33.4`, §14): la misma fila, con la misma aritmética que el Total, sobre las líneas de cada comprador. Una línea con dos compradores entra en las dos filas; el Total la cuenta una vez.
 
 ### 5.9 Universo de líneas, Infantil por subgénero y cuadres (R-9)
 
@@ -462,6 +469,8 @@ Solo inserción (trigger, humo); vigente = versión máxima; `base_version` viej
 ### 6.1 Casos sintéticos (`tests/cobertura.fixture.ts`; cifras inventadas)
 
 Banda 4–8, promedio 3, `k' = 2026-11`, `Y = 2026`, grilla dic-26 … dic-27.
+
+> **Desde `0.33.4`** las clases `i0` a `i3` y las bandas `corto` / `sobrestock` de estas tablas ya no existen. Con las cuatro bandas (umbral de quiebre 2), A queda quiebre, quiebre, quiebre, bajo (3,0), bajo (2,0), quiebre (1,0) y quiebre; B «sin venta» es exceso (rojo rayado, no azul); en E, 5,5 y 6,4 son sano, 10,0 y 9,0 exceso, y 0,9, 0,3 y 0,0 quiebre; en C-5, 0,95 → «1,0» es quiebre. Las pruebas (`tests/cobertura.calculo.test.ts`, C-6 nueva) usan estas lecturas; la tabla se deja como se especificó.
 
 **Lámina A** (corta, quiebre y rebote): `stock_ini = 1 000`; `cierre = 5 000`, `vendido = 4 600` → `venta[dic-26] = 400`; `total_siguiente = 6 000` plano (500 por mes); llegadas firmes dic-26 300 (100 vencidas de oct-26) y mar-27 2 000.
 
@@ -864,3 +873,43 @@ where activo and fecha_apertura >= '2027-01-01' and fecha_apertura < '2028-01-01
     Con un decimal, la venta difiere del valor exacto en a lo sumo 0.05 u por mes. El orden, los cuadres y el ajuste de Infantil se calculan con el valor sin redondear. Los GML de cada línea siguen llevando `genero_id`, `mundo_id` y `linea_id`. No se pueden deducir de la línea: la línea no tiene `genero_id`, `linea_id` es propio de cada GML y en VARIOS el mundo varía. Quitarlos obligaba a cambiar el contrato con la pantalla; queda como reserva si el tamaño vuelve a apretar (con eso se bajaría a unos 333 KB).
 31. **Lecturas en vuelo en `calcular`.** La proyección del Flujo y el contexto de stock arrancan en paralelo. Si el año de la mesa o los resúmenes fallan o lanzan antes de usarlas, `calcular` espera a que terminen (`Promise.allSettled`) antes de responder, y desde que arrancan llevan un `.catch` que no hace nada: ningún rechazo queda sin manejar, y el permiso de `semaforoCobertura` cubre también esas lecturas. El tramo «año de la mesa y resúmenes» pasó a `anioYResumenes`.
 32. **El aviso `k_infantil_extremo` escribe el factor con punto** («×0.40», con `formatearDecimal`), igual que la pantalla (punto 22).
+
+## 14. Cambios 0.33.4: una sola escala de IMI y el indicador por comprador
+
+Dos pedidos de Javier del 2026-12-11, construidos el mismo día sin ficha previa. Sale como **`0.33.4 · M16`**, parche: sin migración ni rutas nuevas; `GET /api/cobertura` suma campos. Decisiones 477 (bandas), 478 (por comprador) y 479 (versión). Hito: sección **AT** de `docs/pruebas/cowork-checklist.md`.
+
+### 14.1 Cuatro bandas, una sola escala
+
+Hasta `0.33.3` había dos escalas para el mismo número: el indicador contaba tres bandas (< 4 corto, 4–8 sano, > 8 sobrestock) y la grilla pintaba otro semáforo (rojo < 1, ámbar 1–4, verde 4–8, azul > 8). Javier pidió una sola, que ahora usan el indicador, la grilla, su leyenda y el Excel:
+
+| Banda | Rango (meses) | Color |
+|---|---|---|
+| Quiebre | < 2 | rojo |
+| Bajo | 2 a < 4 | naranja |
+| Sano | 4 a 8, ambos incluidos | verde |
+| Exceso | > 8 o «sin venta» | rojo con rayado |
+
+- **Lectura del pedido.** Javier escribió «3–4» para Bajo y «< 8» para Exceso. Se tomó 2–4, para que entre 2 y 3 no quede un hueco sin banda, y > 8, que es lo que dice el resto del pedido. Si quiso otra cosa, se cambian los parámetros.
+- **El borde se decide con el valor redondeado a un decimal**, el que se lee (decisión 306): 1,99 se muestra «2.0» y es Bajo; 3,99 se muestra «4.0» y es Sano; 8,01 se muestra «8.0» y es Sano; 8,05 se muestra «8.1» y es Exceso. El límite inferior de cada rango es de la banda de arriba (2,0 es Bajo, 4,0 es Sano) y 8,0 es Sano.
+- **Parámetros.** `COBERTURA_POR_DEFECTO` suma `banda_quiebre: 2`; `banda_min` (4) y `banda_max` (8) no cambian. Los umbrales salen de los parámetros, no están fijos en el código. `VERSION_METODO_COBERTURA` pasa de 1 a 2, así que la caché de la cobertura se recalcula una vez al publicar. Si se construye la T3 (§2.2), la tabla necesitará la columna `banda_quiebre`.
+- **El rayado del exceso.** Quiebre y exceso son rojos porque los dos son un problema, pero no pueden distinguirse solo por el tono. El exceso lleva un rayado a 135°: en la celda de la grilla, el rosa del quiebre con líneas blancas finas (el texto rojo mide 6,6:1 sobre el rosa y 8,2:1 sobre el blanco); en la barra y en la muestra del indicador, el rojo del quiebre con franjas rosas. Además, cada banda lleva siempre su nombre al lado del color: en los encabezados del indicador («Quiebre < 2»), en la tabla de la tarjeta del celular y en la leyenda de la grilla.
+- **Colores de las cifras del indicador.** Quiebre y exceso en `text-quiebre`; Bajo en `text-alerta` y no en `text-aviso`, porque sobre el fondo gris de la fila Total `aviso` queda en 4,4:1 (no llega a AA) y `alerta` en 4,9:1; Sano en `text-exito`.
+- **Código.** `BandaImi` pasa a `"quiebre" | "bajo" | "sano" | "exceso"` y `BANDAS_IMI` da el orden de pantalla y Excel. Desaparecen `ClaseSemaforo`, `claseSemaforo` y `CLASE_SEMAFORO`; la grilla usa `CLASE_BANDA` sobre `bandaDe`. `FilaIndicador` cambia `corto` / `sano` / `sobrestock` por `conteo`, `pct` y `pct_venta` por banda, que suman las líneas y 100.
+- **Excel.** La hoja `indicador` trae «% líneas quiebre < 2», «% líneas bajo 2–4», «% líneas sano 4–8», «% líneas exceso > 8» y lo mismo en % de venta; `parametros` suma la fila «Bandas del IMI (meses)» con las cuatro.
+
+### 14.2 Bloque «Por comprador»
+
+Entre Total y el detalle por género, el indicador muestra una fila por comprador con las mismas columnas. En la pantalla, dos títulos separan los bloques («Por comprador» y «Por género»); en la hoja `indicador` del Excel, las filas se llaman «Comprador · *nombre*».
+
+- **Quién es el comprador de una línea.** El responsable **activo** de la combinación género × mundo de alguno de los GML propios de la línea; es la misma regla que decide `mia` («Mis GM»). Como cada combinación tiene un solo responsable, una línea tiene a lo más un comprador por combinación; una que cruza combinaciones de dos responsables (Infantil por subgénero puede hacerlo) tiene dos.
+- **Sin doble conteo en el Total.** Una línea con dos compradores cuenta en las dos filas, así que las filas por comprador pueden sumar más que el Total; el Total la cuenta una vez. La ayuda de la columna «Grupo» lo dice.
+- **«Sin responsable»** va al final y solo si hay líneas sin responsable. Si nadie tiene combinaciones en el alcance, no hay bloque: sería una copia del Total. Salen solo los compradores con alguna línea, ordenados por nombre.
+- **Alcance.** En pantalla respeta «Mis GM» y el interruptor de compras sin OC: con «Mis GM», salen los compradores de las líneas propias (el usuario y, si una línea es compartida, el otro). La hoja `indicador` del Excel, como el resto de esa hoja, usa todas las líneas con el mes y el interruptor de la pantalla.
+- **Fuera de la caché.** El servidor lee en cada petición todas las asignaciones de `responsables_genero_mundo` (unas 40 filas) y los perfiles, y arma `responsables` después de la caché del resultado, como `mia` (`aplicarResponsables` en `src/lib/cobertura/responsables.ts`, pura). Un cambio de responsable se ve en la petición siguiente, sin tocar la clave. La misma lectura da las combinaciones del usuario para «Mis GM», que antes se leían aparte.
+- **Nombre.** El del perfil; si no tiene, «Sin nombre». Nunca el correo: la lista llega a los cuatro roles y al Excel, y el servicio solo le pasa `id` y `nombre`.
+- **Visibilidad.** Lo ven los cuatro roles. Es el defecto con el que se construyó; queda como **pregunta abierta para Javier** (¿el comprador debe ver la cobertura de los otros compradores?). Si dice que no, el parche es que el servidor no envíe `responsables` a ese rol y la pantalla no pinte el bloque.
+- **API.** `CoberturaApi.responsables` (`{ id, nombre }[]`, por nombre) y `LineaCoberturaApi.responsables` (ids de perfil, sin repetir). `recortarParaRol` los conserva.
+
+### 14.3 Pruebas
+
+`tests/cobertura.compradores.test.ts` (nueva): regla del comprador con una, dos y ninguna combinación; asignación inactiva; nombre sin correo; no muta lo cacheado; «Sin responsable» solo si hace falta; sin bloque si nadie tiene combinaciones; Total sin doble conteo; respeta «Mis GM»; filas del Excel. En `tests/cobertura.calculo.test.ts`, C-6 prueba las cuatro bandas, los bordes 1,99, 3,99 y 8,01 y que los umbrales salen de los parámetros; `cobertura.vista`, `cobertura.render`, `cobertura.excel` y `cobertura.servicio` se actualizaron a las cuatro bandas y al bloque.

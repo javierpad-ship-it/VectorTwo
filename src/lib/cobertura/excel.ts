@@ -1,8 +1,8 @@
 import type { Celda, Hoja } from "@/lib/proyeccion/excel";
 import { mesCorto } from "@/lib/mesa/avisos";
 import { celdaSegura } from "@/lib/mesa/excel";
-import { calcularLinea, indicador, redondearImi, sumarLlegadas, type FilaIndicador } from "./calculo";
-import type { CoberturaApi, GrupoCobertura, Imi } from "./tipos-api";
+import { BANDAS_IMI, calcularLinea, indicador, indicadorPorComprador, redondearImi, sumarLlegadas, type FilaIndicador } from "./calculo";
+import type { BandaImi, CoberturaApi, GrupoCobertura, Imi } from "./tipos-api";
 
 /**
  * Hojas del Excel de la cobertura de líneas (ficha 16 §4.6, decisión 312). PURO: arma filas con lo que devolvió `GET /api/cobertura` y la MISMA
@@ -23,6 +23,15 @@ const ORIGEN_ANIO: Record<CoberturaApi["anio_origen"], string> = {
   parametro: "fijado en los parámetros",
   anterior: "el anterior (la mesa del año del corte aún no tiene corrida con aprobaciones)",
 };
+
+/** Nombre de la banda en el Excel, el mismo de la pantalla (las cuatro bandas del ajuste de Javier del 2026-12-11). */
+const NOMBRE_BANDA: Record<BandaImi, string> = { quiebre: "quiebre", bajo: "bajo", sano: "sano", exceso: "exceso" };
+
+/** «quiebre < 2», «bajo 2–4», «sano 4–8», «exceso > 8» (los rangos salen de los parámetros). */
+function rotuloBandaExcel(b: BandaImi, p: CoberturaApi["parametros"]): string {
+  const rango = { quiebre: `< ${p.banda_quiebre}`, bajo: `${p.banda_quiebre}–${p.banda_min}`, sano: `${p.banda_min}–${p.banda_max}`, exceso: `> ${p.banda_max}` }[b];
+  return `${NOMBRE_BANDA[b]} ${rango}`;
+}
 
 /** `Cobertura 2026-12-11.xlsx` (`hoy` en `aaaa-mm-dd`). */
 export const nombreArchivoCobertura = (hoy: string): string => `Cobertura ${hoy}.xlsx`;
@@ -60,7 +69,10 @@ export function hojaCobertura(api: CoberturaApi, o: OpcionesExcelCobertura): Hoj
   return filas.map((f) => f.map(celdaSegura));
 }
 
-/** Hoja `indicador` del mes elegido: Total, Hombre, Mujer e Infantil sobre TODAS las líneas, con el interruptor de pantalla. */
+/**
+ * Hoja `indicador` del mes elegido: Total, una fila por comprador («Comprador · nombre», y «Comprador · Sin responsable» si hay líneas sin
+ * responsable), Hombre, Mujer e Infantil, sobre TODAS las líneas y con el interruptor de pantalla. Una línea de dos compradores cuenta en los dos.
+ */
 export function hojaIndicador(api: CoberturaApi, o: OpcionesExcelCobertura): Hoja {
   const i = o.mes !== undefined && o.mes >= 0 && o.mes < api.meses.length ? o.mes : 0;
   const p = api.parametros;
@@ -69,12 +81,8 @@ export function hojaIndicador(api: CoberturaApi, o: OpcionesExcelCobertura): Hoj
     "IMI al cierre de",
     "Grupo",
     "Líneas",
-    `% líneas < ${p.banda_min}`,
-    `% líneas sano ${p.banda_min}–${p.banda_max}`,
-    `% líneas > ${p.banda_max}`,
-    `% venta < ${p.banda_min}`,
-    `% venta sano ${p.banda_min}–${p.banda_max}`,
-    `% venta > ${p.banda_max}`,
+    ...BANDAS_IMI.map((b) => `% líneas ${rotuloBandaExcel(b, p)}`),
+    ...BANDAS_IMI.map((b) => `% venta ${rotuloBandaExcel(b, p)}`),
     `Cobertura completa hasta ${hasta} (% líneas)`,
     `Cobertura completa hasta ${hasta} (% venta)`,
   ];
@@ -86,24 +94,23 @@ export function hojaIndicador(api: CoberturaApi, o: OpcionesExcelCobertura): Hoj
     mes,
     nombre,
     f.lineas,
-    pct(f.pct.corto),
-    pct(f.pct.sano),
-    pct(f.pct.sobrestock),
-    pct(f.pct_venta.corto),
-    pct(f.pct_venta.sano),
-    pct(f.pct_venta.sobrestock),
+    ...BANDAS_IMI.map((b) => pct(f.pct[b])),
+    ...BANDAS_IMI.map((b) => pct(f.pct_venta[b])),
     pct(f.completa.pct_lineas),
     pct(f.completa.pct_venta),
   ];
-  return [cabecera, fila("Total", ind.total), fila("Hombre", ind.hombre), fila("Mujer", ind.mujer), fila("Infantil", ind.infantil)].map((f) => f.map(celdaSegura));
+  const responsablesDe = new Map(api.lineas.map((l) => [l.lamina_id, l.responsables ?? []]));
+  const compradores = indicadorPorComprador(calc, (id) => responsablesDe.get(id) ?? [], api.responsables ?? [], i, p).map((c) => fila(`Comprador · ${c.nombre}`, c.f));
+  return [cabecera, fila("Total", ind.total), ...compradores, fila("Hombre", ind.hombre), fila("Mujer", ind.mujer), fila("Infantil", ind.infantil)].map((f) => f.map(celdaSegura));
 }
 
-/** Hoja `parametros`: con qué se calculó (versión, banda, promedio, objetivo de Infantil, llegadas, corte, año, corrida, proyección y hora). */
+/** Hoja `parametros`: con qué se calculó (versión, las cuatro bandas y la sana, promedio, objetivo de Infantil, llegadas, corte, año, corrida, proyección y hora). */
 export function hojaParametros(api: CoberturaApi, o: OpcionesExcelCobertura): Hoja {
   const p = api.parametros;
   const filas: Hoja = [
     ["Parámetro", "Valor"],
     ["Versión de los parámetros", p.version === null ? "constante (valores de la spec)" : p.version],
+    ["Bandas del IMI (meses)", `quiebre < ${p.banda_quiebre} · bajo ${p.banda_quiebre} a < ${p.banda_min} · sano ${p.banda_min} a ${p.banda_max} · exceso > ${p.banda_max} o sin venta`],
     ["Banda sana (meses)", `${p.banda_min} a ${p.banda_max}`],
     ["Meses del promedio", p.meses_promedio],
     ["Objetivo de Infantil (u, con aperturas)", p.objetivo_infantil],

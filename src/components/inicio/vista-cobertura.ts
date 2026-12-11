@@ -1,7 +1,7 @@
 import { puedeSerResponsableGm, veSoloSusGmEnLlegadas, type Rol } from "@/lib/auth/roles";
 import { puedeVerRuta } from "@/lib/nav";
-import { agregar, calcularLinea, claseSemaforo, etiquetaImi, redondearImi, type FilaIndicador, type LineaCalculada } from "@/lib/cobertura/calculo";
-import type { ClaseSemaforo, CodigoAvisoLinea, CoberturaApi, GrupoCobertura, Imi, LineaCoberturaApi, ParametrosCoberturaApi } from "@/lib/cobertura/tipos-api";
+import { agregar, bandaDe, calcularLinea, etiquetaImi, redondearImi, type Banda, type FilaIndicador, type LineaCalculada } from "@/lib/cobertura/calculo";
+import type { BandaImi, CodigoAvisoLinea, CoberturaApi, GrupoCobertura, Imi, LineaCoberturaApi } from "@/lib/cobertura/tipos-api";
 import { formatearDecimal, formatearNumero, MESES_CORTOS } from "@/lib/formato";
 import { coincideBusqueda } from "@/lib/mesa/laminas";
 import { consultaFlujo, PARAMETROS_FLUJO_VACIOS } from "@/components/compras/vista-flujo";
@@ -71,18 +71,61 @@ export function textoImi(imi: Imi): string {
 /** Factor de escala de Infantil: `×0.70`. */
 export const textoFactor = (k: number): string => `×${formatearDecimal(k, 2)}`;
 
-/** Clases del semáforo (§4.4): quiebre (< 1), corto (1 a < mínimo), sano y sobrestock o «sin venta». Solo tokens del tema. */
-export const CLASE_SEMAFORO: Record<ClaseSemaforo, string> = {
-  i0: "bg-quiebre-suave text-quiebre",
-  i1: "bg-aviso-suave text-aviso",
-  i2: "bg-exito-suave text-exito",
-  i3: "bg-marca-suave text-marca-oscura",
+// ─── Bandas del IMI: una sola escala para el indicador, la grilla, la leyenda y el Excel (ajuste de Javier, 2026-12-11) ───
+
+/** Nombre de cada banda, siempre visible junto a su color (las dos rojas, quiebre y exceso, no se distinguen solo por el color). */
+export const NOMBRE_BANDA: Record<BandaImi, string> = { quiebre: "Quiebre", bajo: "Bajo", sano: "Sano", exceso: "Exceso" };
+
+/** Rango corto de la banda con los parámetros: «< 2», «2–4», «4–8», «> 8». */
+export function rangoBanda(b: BandaImi, p: Banda): string {
+  switch (b) {
+    case "quiebre":
+      return `< ${p.banda_quiebre}`;
+    case "bajo":
+      return `${p.banda_quiebre}–${p.banda_min}`;
+    case "sano":
+      return `${p.banda_min}–${p.banda_max}`;
+    case "exceso":
+      return `> ${p.banda_max}`;
+  }
+}
+
+/** «Quiebre < 2», «Bajo 2–4», «Sano 4–8», «Exceso > 8»: el rótulo de las columnas del indicador y del Excel. */
+export const rotuloBanda = (b: BandaImi, p: Banda): string => `${NOMBRE_BANDA[b]} ${rangoBanda(b, p)}`;
+
+/**
+ * Rayados del exceso (solo tokens del tema): el segundo rojo se distingue del quiebre por el patrón, no solo por el tono. En la celda, rosa del
+ * quiebre con líneas blancas finas (el texto `quiebre` mide 6,6:1 sobre el rosa y 8,2:1 sobre el blanco: AA en las dos franjas); en la barra y en
+ * la muestra del indicador, rojo del quiebre con franjas rosas.
+ */
+export const RAYADO_EXCESO_CELDA = "bg-[repeating-linear-gradient(135deg,var(--color-quiebre-suave)_0_5px,var(--color-superficie)_5px_7px)]";
+export const RAYADO_EXCESO_BARRA = "bg-[repeating-linear-gradient(135deg,var(--color-quiebre)_0_3px,var(--color-quiebre-suave)_3px_5px)]";
+
+/**
+ * Celda de la grilla y muestra de la leyenda: quiebre rojo, bajo naranja (`aviso`, 4,5:1 sobre su fondo), sano verde y exceso rojo rayado.
+ * Solo tokens del tema.
+ */
+export const CLASE_BANDA: Record<BandaImi, string> = {
+  quiebre: "bg-quiebre-suave text-quiebre",
+  bajo: "bg-aviso-suave text-aviso",
+  sano: "bg-exito-suave text-exito",
+  // El rayado solo se nota de cerca: la franja roja a la izquierda (QA 0.33.4) separa el exceso del quiebre en la grilla de un vistazo.
+  exceso: `${RAYADO_EXCESO_CELDA} shadow-[inset_3px_0_0_var(--color-quiebre)] text-quiebre`,
 };
 
+/**
+ * Cifras del indicador por banda. «Bajo» va en `alerta` (naranja) y no en `aviso`: la fila Total del escritorio tiene fondo `neutro-suave`,
+ * sobre el que `aviso` queda en 4,4:1 (no llega a AA) y `alerta` en 4,9:1. Quiebre y exceso, en `quiebre` (7,2:1 sobre `neutro-suave`).
+ */
+export const TEXTO_BANDA: Record<BandaImi, string> = { quiebre: "text-quiebre", bajo: "text-alerta", sano: "text-exito", exceso: "text-quiebre" };
+
+/** Tramos de la barra apilada y su muestra en la tarjeta: los mismos tonos de la grilla, más intensos; el exceso, rayado. */
+export const FONDO_BANDA: Record<BandaImi, string> = { quiebre: "bg-quiebre", bajo: "bg-aviso", sano: "bg-exito", exceso: RAYADO_EXCESO_BARRA };
+
 /** Clase de la celda (vacía sin dato: sin color). */
-export function claseCeldaImi(imi: Imi, p: Pick<ParametrosCoberturaApi, "banda_min" | "banda_max">): string {
-  const c = claseSemaforo(imi, p);
-  return c === null ? "" : CLASE_SEMAFORO[c];
+export function claseCeldaImi(imi: Imi, p: Banda): string {
+  const b = bandaDe(imi, p);
+  return b === null ? "" : CLASE_BANDA[b];
 }
 
 /** Tooltip de la celda: «dic-26: stock fin de mes 900 u · venta prom. 3 meses siguientes 500 u». */

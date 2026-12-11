@@ -88,9 +88,21 @@ describe("hojas `indicador` y `parametros`", () => {
     );
     expect(h[1][2]).toBe(ind.total.lineas);
     const r1 = (x: number | null) => (x === null ? null : Math.round(x * 10) / 10);
-    expect(h[1][3]).toBe(r1(ind.total.pct.corto));
-    expect(h[2][6]).toBe(r1(ind.hombre.pct_venta.corto));
-    expect(h[0][9]).toBe("Cobertura completa hasta dic-27 (% líneas)");
+    expect(h[0].slice(3, 11)).toEqual([
+      "% líneas quiebre < 2",
+      "% líneas bajo 2–4",
+      "% líneas sano 4–8",
+      "% líneas exceso > 8",
+      "% venta quiebre < 2",
+      "% venta bajo 2–4",
+      "% venta sano 4–8",
+      "% venta exceso > 8",
+    ]);
+    expect(h[1].slice(3, 7)).toEqual([r1(ind.total.pct.quiebre), r1(ind.total.pct.bajo), r1(ind.total.pct.sano), r1(ind.total.pct.exceso)]);
+    expect(h[2].slice(7, 11)).toEqual([r1(ind.hombre.pct_venta.quiebre), r1(ind.hombre.pct_venta.bajo), r1(ind.hombre.pct_venta.sano), r1(ind.hombre.pct_venta.exceso)]);
+    expect(h[0][11]).toBe("Cobertura completa hasta dic-27 (% líneas)");
+    expect(h[0][12]).toBe("Cobertura completa hasta dic-27 (% venta)");
+    expect(h.every((f) => f.length === 13)).toBe(true);
   });
 
   it("un mes fuera de la grilla cae al primero", () => {
@@ -101,6 +113,7 @@ describe("hojas `indicador` y `parametros`", () => {
     const h = hojaParametros(api, { incluirPosibles: false });
     const valor = (p: string) => h.find((f) => f[0] === p)?.[1];
     expect(valor("Versión de los parámetros")).toBe("constante (valores de la spec)");
+    expect(valor("Bandas del IMI (meses)")).toBe("quiebre < 2 · bajo 2 a < 4 · sano 4 a 8 · exceso > 8 o sin venta");
     expect(valor("Banda sana (meses)")).toBe("4 a 8");
     expect(valor("Meses del promedio")).toBe(3);
     expect(valor("Llegadas")).toBe("solo con OC (firmes)");

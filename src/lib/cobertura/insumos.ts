@@ -425,6 +425,7 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
       es_otras: b.l.es_otras,
       gml,
       mia: false,
+      responsables: [],
       stock_ini: stock,
       llegadas: ll.serie,
       llegadas_vencidas: ll.vencidas,
@@ -523,6 +524,7 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
       corrida: e.corrida,
       proyeccion: e.proyeccionApi,
       mis_gm: false,
+      responsables: [],
       infantil,
       lineas: lineas.map(({ _orden, ...l }) => {
         void _orden;

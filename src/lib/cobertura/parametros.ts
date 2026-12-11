@@ -6,7 +6,8 @@ import type { ParametrosCoberturaApi } from "./tipos-api";
  */
 
 /** Se sube si cambia la aritmética o la forma de `CoberturaApi`: entra en la clave de la caché del resultado. */
-export const VERSION_METODO_COBERTURA = 1;
+/** 2 (2026-12-11): cuatro bandas (quiebre < 2, bajo, sano, exceso) y `banda_quiebre` en los parámetros. */
+export const VERSION_METODO_COBERTURA = 2;
 
 /**
  * Pregunta 3 de §11 (defecto «sí»): el comprador ve las cifras del plan por línea (cierre, vendido, total del año siguiente, aperturas, fuente, estado,
@@ -21,9 +22,13 @@ export const COMPRADOR_VE_CIFRAS_PLAN = true;
 export const TOPE_COLUMNAS = 15;
 export const COLUMNAS_SI_SE_RECORTA = 13;
 
-/** Valores de la spec (2026-12-07): banda 4–8, promedio de 3 meses, Infantil 120 000 u en 2027 (con Benavides), firmes y posibles. */
+/**
+ * Valores de la spec (2026-12-07): banda sana 4–8, promedio de 3 meses, Infantil 120 000 u en 2027 (con Benavides), firmes y posibles. El umbral
+ * de quiebre (2 meses) es del ajuste de Javier del 2026-12-11: < 2 quiebre, 2–4 bajo, 4–8 sano, > 8 exceso.
+ */
 export const COBERTURA_POR_DEFECTO: ParametrosCoberturaApi = {
   version: null,
+  banda_quiebre: 2,
   banda_min: 4,
   banda_max: 8,
   meses_promedio: 3,
@@ -31,7 +36,7 @@ export const COBERTURA_POR_DEFECTO: ParametrosCoberturaApi = {
   objetivo_infantil_anio: 2027,
   anio_mesa: null,
   llegadas: "firmes_y_posibles",
-  nota: "Valores de la spec de Javier (2026-12-07)",
+  nota: "Valores de la spec de Javier (2026-12-07; quiebre < 2 del 2026-12-11)",
   usuario_nombre: null,
   created_at: null,
 };

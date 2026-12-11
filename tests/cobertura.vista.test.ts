@@ -5,7 +5,12 @@ import {
   alcanceCobertura,
   claveMundo,
   calcularLineas,
+  CLASE_BANDA,
   claseCeldaImi,
+  FONDO_BANDA,
+  rangoBanda,
+  rotuloBanda,
+  TEXTO_BANDA,
   detalleLlegadas,
   enlaceFlujo,
   enlaceMesa,
@@ -34,7 +39,7 @@ import { apiPantalla, linea, POSIBLES_A, sinCifrasPlan } from "./cobertura.panta
  * orden de la grilla (Σ end ÷ Σ avg en los subtotales) y enlaces a la Mesa y al Flujo por rol, con la excepción de la decisión 297.
  */
 
-const P = { banda_min: 4, banda_max: 8 };
+const P = { banda_quiebre: 2, banda_min: 4, banda_max: 8 };
 const ROLES: Rol[] = ["admin", "planner", "comprador", "gerente_compras"];
 const get = (q: string) => {
   const p = new URLSearchParams(q);
@@ -58,14 +63,38 @@ describe("formato y semáforo de la celda (§4.4, §5.6)", () => {
     expect(textoImi(0)).toBe("0.0");
   });
 
-  it("C-5 en color: 3,96 sano; 8,04 sano; 8,05 sobrestock; 0,95 corto (no quiebre); 0,94 quiebre; ∞ sobrestock; nulo sin color", () => {
+  it("C-5 en color con las cuatro bandas: 3,96 sano; 8,04 sano; 8,05 exceso; 1,95 bajo; 1,94 quiebre; ∞ exceso; nulo sin color", () => {
     expect(claseCeldaImi(3.96, P)).toBe("bg-exito-suave text-exito");
     expect(claseCeldaImi(8.04, P)).toBe("bg-exito-suave text-exito");
-    expect(claseCeldaImi(8.05, P)).toBe("bg-marca-suave text-marca-oscura");
-    expect(claseCeldaImi(0.95, P)).toBe("bg-aviso-suave text-aviso");
+    expect(claseCeldaImi(8.05, P)).toBe(CLASE_BANDA.exceso);
+    expect(claseCeldaImi(1.95, P)).toBe("bg-aviso-suave text-aviso");
+    expect(claseCeldaImi(1.94, P)).toBe("bg-quiebre-suave text-quiebre");
     expect(claseCeldaImi(0.94, P)).toBe("bg-quiebre-suave text-quiebre");
-    expect(claseCeldaImi("inf", P)).toBe("bg-marca-suave text-marca-oscura");
+    expect(claseCeldaImi("inf", P)).toBe(CLASE_BANDA.exceso);
     expect(claseCeldaImi(null, P)).toBe("");
+  });
+
+  it("bordes exactos en la celda: 1,99 y 2 naranja; 3,99 y 4 verde; 8 y 8,01 verde (se ven 8,0); 8,1 exceso", () => {
+    const bajo = "bg-aviso-suave text-aviso";
+    const sano = "bg-exito-suave text-exito";
+    expect([1.99, 2, 3.99, 4, 8, 8.01, 8.1].map((x) => claseCeldaImi(x, P))).toEqual([bajo, bajo, sano, sano, sano, sano, CLASE_BANDA.exceso]);
+    expect([1.99, 3.99, 8.01].map(textoImi)).toEqual(["2.0", "4.0", "8.0"]);
+  });
+
+  it("las dos bandas rojas se distinguen sin depender del tono: el exceso va rayado (celda y barra) con el texto del quiebre (AA)", () => {
+    expect(CLASE_BANDA.quiebre).not.toContain("repeating-linear-gradient");
+    expect(CLASE_BANDA.exceso).toMatch(/^bg-\[repeating-linear-gradient\(135deg,var\(--color-quiebre-suave\)[^\]]*var\(--color-superficie\)[^\]]*\)\] shadow-\[inset_3px_0_0_var\(--color-quiebre\)\] text-quiebre$/);
+    expect(FONDO_BANDA.quiebre).toBe("bg-quiebre");
+    expect(FONDO_BANDA.exceso).toMatch(/^bg-\[repeating-linear-gradient\(135deg,var\(--color-quiebre\)/);
+    expect(new Set(Object.values(CLASE_BANDA)).size).toBe(4);
+    expect(new Set(Object.values(FONDO_BANDA)).size).toBe(4);
+    // Cifras del indicador: «bajo» en `alerta` (4,9:1 sobre la fila Total, `neutro-suave`), no en `aviso` (4,4:1).
+    expect(TEXTO_BANDA).toEqual({ quiebre: "text-quiebre", bajo: "text-alerta", sano: "text-exito", exceso: "text-quiebre" });
+  });
+
+  it("rótulos de banda con los parámetros: «Quiebre < 2», «Bajo 2–4», «Sano 4–8», «Exceso > 8»", () => {
+    expect((["quiebre", "bajo", "sano", "exceso"] as const).map((b) => rotuloBanda(b, P))).toEqual(["Quiebre < 2", "Bajo 2–4", "Sano 4–8", "Exceso > 8"]);
+    expect(rangoBanda("bajo", { banda_quiebre: 1, banda_min: 3, banda_max: 6 })).toBe("1–3");
   });
 
   it("tooltip de la celda y detalle de «Llega» (lo vencido solo si hay)", () => {

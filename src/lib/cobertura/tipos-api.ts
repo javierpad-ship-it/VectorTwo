@@ -7,8 +7,11 @@ import type { EstadoLamina } from "@/lib/mesa/tipos-api";
 
 /** Sin redondear; `"inf"` = stock > 0 y venta futura 0 («sin venta»); `null` = sin dato («—»). */
 export type Imi = number | "inf" | null;
-export type BandaImi = "corto" | "sano" | "sobrestock";
-export type ClaseSemaforo = "i0" | "i1" | "i2" | "i3";
+/**
+ * Las cuatro bandas del IMI, una sola escala para el indicador, la grilla, la leyenda y el Excel (pedido de Javier, 2026-12-11): `quiebre` < 2,
+ * `bajo` de 2 a < 4, `sano` de 4 a 8 (ambos incluidos) y `exceso` > 8 o «sin venta». Los umbrales son `banda_quiebre`, `banda_min` y `banda_max`.
+ */
+export type BandaImi = "quiebre" | "bajo" | "sano" | "exceso";
 /** Llegadas por mes de la grilla, separadas: `firmes` (con OC o recibidas) y `posibles` (compras sin OC). Largo = `meses.length`. */
 export type Serie = { firmes: number[]; posibles: number[] };
 
@@ -18,6 +21,9 @@ export type LlegadasCobertura = (typeof LLEGADAS_COBERTURA)[number];
 export type ParametrosCoberturaApi = {
   /** `null` mientras los parámetros sean la constante (T1 y T2; la tabla versionada es la T3). */
   version: number | null;
+  /** Por debajo (con el IMI redondeado a un decimal), «Quiebre»; desde aquí hasta `banda_min`, «Bajo». */
+  banda_quiebre: number;
+  /** Desde aquí (incluido) hasta `banda_max` (incluido), «Sano»; por encima de `banda_max`, «Exceso». */
   banda_min: number;
   banda_max: number;
   meses_promedio: number;
@@ -32,6 +38,9 @@ export type ParametrosCoberturaApi = {
 };
 
 export type GrupoCobertura = "hombre" | "mujer" | "infantil";
+
+/** Un comprador del indicador «Por comprador»: el perfil responsable de alguna combinación género × mundo. */
+export type ResponsableCoberturaApi = { id: string; nombre: string };
 
 export type GmlLineaApi = { id: string; genero_id: string; mundo_id: string; linea_id: string; nombre: string; activo: boolean };
 
@@ -65,6 +74,12 @@ export type LineaCoberturaApi = {
   gml: GmlLineaApi[];
   /** Por usuario, después de la caché (§5.10). */
   mia: boolean;
+  /**
+   * Compradores de la línea (ids de perfil): los responsables de las combinaciones género × mundo ACTIVAS que contienen alguno de sus GML propios
+   * (la misma regla de `mia`). Dos si la línea cruza combinaciones de dos responsables; vacío si ninguna tiene responsable. Se aplica después de la
+   * caché, con las asignaciones leídas en cada petición (unas 40 filas): cambiar un responsable se ve al instante.
+   */
+  responsables: string[];
   stock_ini: number;
   llegadas: Serie;
   /** Parte de `llegadas[0]` que viene de meses ≤ k', por serie. */
@@ -137,6 +152,8 @@ export type CoberturaApi = {
   proyeccion: { id: string; nombre: string } | null;
   /** El usuario tiene combinaciones (abre en «Mis GM»); por usuario. */
   mis_gm: boolean;
+  /** Los compradores que aparecen en `lineas[].responsables`, ordenados por nombre (el indicador «Por comprador»). Después de la caché. */
+  responsables: ResponsableCoberturaApi[];
   infantil?: InfantilCoberturaApi;
   lineas: LineaCoberturaApi[];
   avisos: AvisoCoberturaApi[];

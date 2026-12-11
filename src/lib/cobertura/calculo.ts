@@ -1,39 +1,37 @@
-import type { BandaImi, ClaseSemaforo, GrupoCobertura, Imi, LineaCoberturaApi, ParametrosCoberturaApi, Serie } from "./tipos-api";
+import type { BandaImi, GrupoCobertura, Imi, LineaCoberturaApi, ParametrosCoberturaApi, ResponsableCoberturaApi, Serie } from "./tipos-api";
 
 /**
  * Cálculo de la cobertura de líneas (ficha 16 §5.6 y §5.8). PURO y sin imports de servidor: la MISMA función corre en el servidor (pruebas) y en el
- * navegador (filtros, «Mis GM», el interruptor de llegadas y el Excel, sin volver a pedir nada). Nada se redondea salvo para decidir banda, semáforo
- * y «99+», que van sobre el valor redondeado a un decimal (decisión 306).
+ * navegador (filtros, «Mis GM», el interruptor de llegadas y el Excel, sin volver a pedir nada). Nada se redondea salvo para decidir banda y
+ * «99+», que van sobre el valor redondeado a un decimal (decisión 306).
  */
 
-type Banda = Pick<ParametrosCoberturaApi, "banda_min" | "banda_max">;
+/** Las cuatro bandas en el orden de la pantalla y del Excel (de menos a más cobertura). */
+export const BANDAS_IMI: readonly BandaImi[] = ["quiebre", "bajo", "sano", "exceso"];
 
-// ─── Redondeo, banda y semáforo (§5.6, R-6) ───
+export type Banda = Pick<ParametrosCoberturaApi, "banda_quiebre" | "banda_min" | "banda_max">;
+
+// ─── Redondeo y banda (§5.6, R-6) ───
 
 /** Un decimal, mitad hacia arriba, con tolerancia 1e-9 (8,05 → 8,1 aunque el binario diga 8,0499…). */
 export function redondearImi(x: number): number {
   return Math.floor(x * 10 + 0.5 + 1e-9) / 10;
 }
 
-/** `corto` < mínimo; `sano` entre mínimo y máximo, incluidos; `sobrestock` > máximo o «sin venta». `null` sin dato. */
+/**
+ * Una sola escala para el indicador, la grilla, la leyenda y el Excel (ajuste de Javier, 2026-12-11), sobre el valor REDONDEADO a un decimal (el
+ * que se ve; decisión 306): `quiebre` < `banda_quiebre`; `bajo` desde `banda_quiebre` (incluido) hasta < `banda_min`; `sano` de `banda_min` a
+ * `banda_max`, ambos incluidos; `exceso` > `banda_max` o «sin venta» (∞). `null` sin dato. Con 2/4/8: 1,94 → 1,9 quiebre; 1,99 → 2,0 bajo;
+ * 3,99 → 4,0 sano; 8,04 → 8,0 sano; 8,05 → 8,1 exceso.
+ */
 export function bandaDe(imi: Imi, p: Banda): BandaImi | null {
   if (imi === null) return null;
-  if (imi === "inf") return "sobrestock";
+  if (imi === "inf") return "exceso";
   const r = redondearImi(imi);
-  if (r < p.banda_min) return "corto";
+  if (r < p.banda_quiebre) return "quiebre";
+  if (r < p.banda_min) return "bajo";
   if (r <= p.banda_max) return "sano";
-  return "sobrestock";
-}
-
-/** `i0` < 1 (fijo, spec §6); `i1` de 1 a < mínimo; `i2` sano; `i3` sobrestock o «sin venta». `null` sin dato (sin color). */
-export function claseSemaforo(imi: Imi, p: Banda): ClaseSemaforo | null {
-  if (imi === null) return null;
-  if (imi === "inf") return "i3";
-  const r = redondearImi(imi);
-  if (r < 1) return "i0";
-  if (r < p.banda_min) return "i1";
-  if (r <= p.banda_max) return "i2";
-  return "i3";
+  return "exceso";
 }
 
 /** Texto de la celda: un decimal con coma; «99+» si el redondeado es ≥ 99; «sin venta» si es ∞; «—» si es nulo. */
@@ -122,6 +120,8 @@ export function calcularLinea(
 
 // ─── Indicador (§5.8, R-8) ───
 
+type PorBanda<T> = Record<BandaImi, T>;
+
 export type FilaIndicador = {
   /** Líneas con IMI no nulo en el mes. */
   lineas: number;
@@ -130,31 +130,30 @@ export type FilaIndicador = {
    * grilla sí las cuenta en «Total (N)»: `lineas + sin_imi` = las líneas de la grilla (recorrido de Cowork, Inicio: «210 líneas» frente a «212»).
    */
   sin_imi: number;
-  corto: number;
-  sano: number;
-  sobrestock: number;
-  /** Porcentajes de líneas (0 a 100), sin redondear; `null` si no hay líneas. */
-  pct: { corto: number | null; sano: number | null; sobrestock: number | null };
-  /** Ponderados por la venta de `Y+1` de las líneas con IMI; `null` si esa venta suma 0. */
-  pct_venta: { corto: number | null; sano: number | null; sobrestock: number | null };
+  /** Líneas por banda (suman `lineas`). */
+  conteo: PorBanda<number>;
+  /** Porcentajes de líneas por banda (0 a 100, suman 100), sin redondear; `null` si no hay líneas. */
+  pct: PorBanda<number | null>;
+  /** Ponderados por la venta de `Y+1` de las líneas con IMI (suman 100); `null` si esa venta suma 0. */
+  pct_venta: PorBanda<number | null>;
   /** Líneas con venta de `Y+1` > 0 y stock en todos los meses ÷ líneas con venta de `Y+1` > 0 (y lo mismo ponderado). `null` si el divisor es 0. */
   completa: { pct_lineas: number | null; pct_venta: number | null };
   /** Sumas crudas (para que el Total sea Hombre + Mujer + Infantil en líneas, no en porcentajes). */
-  sumas: { venta: number; venta_banda: Record<BandaImi, number>; con_venta: number; completas: number; venta_con_venta: number; venta_completas: number };
+  sumas: { venta: number; venta_banda: PorBanda<number>; con_venta: number; completas: number; venta_con_venta: number; venta_completas: number };
 };
 
 const pct = (a: number, b: number): number | null => (b > 0 ? (100 * a) / b : null);
+const porBanda = <T>(f: (b: BandaImi) => T): PorBanda<T> => ({ quiebre: f("quiebre"), bajo: f("bajo"), sano: f("sano"), exceso: f("exceso") });
+const ceros = (): PorBanda<number> => porBanda(() => 0);
 
-function fila(s: FilaIndicador["sumas"], c: Record<BandaImi, number>, sinImi: number): FilaIndicador {
-  const lineas = c.corto + c.sano + c.sobrestock;
+function fila(s: FilaIndicador["sumas"], c: PorBanda<number>, sinImi: number): FilaIndicador {
+  const lineas = BANDAS_IMI.reduce((t, b) => t + c[b], 0);
   return {
     lineas,
     sin_imi: sinImi,
-    corto: c.corto,
-    sano: c.sano,
-    sobrestock: c.sobrestock,
-    pct: { corto: pct(c.corto, lineas), sano: pct(c.sano, lineas), sobrestock: pct(c.sobrestock, lineas) },
-    pct_venta: { corto: pct(s.venta_banda.corto, s.venta), sano: pct(s.venta_banda.sano, s.venta), sobrestock: pct(s.venta_banda.sobrestock, s.venta) },
+    conteo: { ...c },
+    pct: porBanda((b) => pct(c[b], lineas)),
+    pct_venta: porBanda((b) => pct(s.venta_banda[b], s.venta)),
     completa: { pct_lineas: pct(s.completas, s.con_venta), pct_venta: pct(s.venta_completas, s.venta_con_venta) },
     sumas: s,
   };
@@ -164,10 +163,10 @@ export type Indicador = Record<"total" | GrupoCobertura, FilaIndicador>;
 
 /** Indicador del mes `i` (Total, Hombre, Mujer, Infantil) sobre las líneas ya calculadas (respeta lo que la pantalla filtró antes de llamar). */
 export function indicador(lineas: readonly LineaCalculada[], i: number, p: Banda): Indicador {
-  const vacia = () => ({ venta: 0, venta_banda: { corto: 0, sano: 0, sobrestock: 0 }, con_venta: 0, completas: 0, venta_con_venta: 0, venta_completas: 0 });
+  const vacia = (): FilaIndicador["sumas"] => ({ venta: 0, venta_banda: ceros(), con_venta: 0, completas: 0, venta_con_venta: 0, venta_completas: 0 });
   const grupos: GrupoCobertura[] = ["hombre", "mujer", "infantil"];
   const sumas = Object.fromEntries(grupos.map((g) => [g, vacia()])) as Record<GrupoCobertura, FilaIndicador["sumas"]>;
-  const conteos = Object.fromEntries(grupos.map((g) => [g, { corto: 0, sano: 0, sobrestock: 0 }])) as Record<GrupoCobertura, Record<BandaImi, number>>;
+  const conteos = Object.fromEntries(grupos.map((g) => [g, ceros()])) as Record<GrupoCobertura, PorBanda<number>>;
   const sinImi: Record<GrupoCobertura, number> = { hombre: 0, mujer: 0, infantil: 0 };
   for (const l of lineas) {
     const s = sumas[l.grupo];
@@ -188,7 +187,7 @@ export function indicador(lineas: readonly LineaCalculada[], i: number, p: Banda
     }
   }
   const total = vacia();
-  const cTotal = { corto: 0, sano: 0, sobrestock: 0 };
+  const cTotal = ceros();
   for (const g of grupos) {
     const s = sumas[g];
     total.venta += s.venta;
@@ -196,7 +195,7 @@ export function indicador(lineas: readonly LineaCalculada[], i: number, p: Banda
     total.completas += s.completas;
     total.venta_con_venta += s.venta_con_venta;
     total.venta_completas += s.venta_completas;
-    for (const b of ["corto", "sano", "sobrestock"] as const) {
+    for (const b of BANDAS_IMI) {
       total.venta_banda[b] += s.venta_banda[b];
       cTotal[b] += conteos[g][b];
     }
@@ -207,4 +206,51 @@ export function indicador(lineas: readonly LineaCalculada[], i: number, p: Banda
     mujer: fila(sumas.mujer, conteos.mujer, sinImi.mujer),
     infantil: fila(sumas.infantil, conteos.infantil, sinImi.infantil),
   };
+}
+
+// ─── Por comprador (pedido de Javier, 2026-12-11) ───
+
+/** Una fila del bloque «Por comprador»: el responsable (`id` `null` = «Sin responsable») y su fila con las mismas columnas que Total. */
+export type FilaComprador = { id: string | null; nombre: string; f: FilaIndicador };
+
+export const SIN_RESPONSABLE = "Sin responsable";
+
+/**
+ * El mismo indicador del mes `i`, una fila por comprador, sobre las líneas ya calculadas (respeta «Mis GM» y el interruptor, como `indicador`).
+ * Una línea con dos responsables cuenta en las dos filas (por eso las filas no suman el Total, que la cuenta una vez); las que no tienen ninguno
+ * van a «Sin responsable», al final y solo si hay alguna; si ningún comprador tiene líneas en el alcance, no hay filas. Solo salen los
+ * compradores con alguna línea en el alcance, en el orden de `responsables` (por nombre). `responsablesDe` da los ids de perfil de una lámina.
+ */
+export function indicadorPorComprador(
+  lineas: readonly LineaCalculada[],
+  responsablesDe: (laminaId: string) => readonly string[],
+  responsables: readonly ResponsableCoberturaApi[],
+  i: number,
+  p: Banda
+): FilaComprador[] {
+  const porId = new Map<string, LineaCalculada[]>();
+  const sin: LineaCalculada[] = [];
+  for (const l of lineas) {
+    const ids = new Set(responsablesDe(l.lamina_id));
+    if (ids.size === 0) sin.push(l);
+    for (const id of ids) {
+      const lista = porId.get(id);
+      if (lista) lista.push(l);
+      else porId.set(id, [l]);
+    }
+  }
+  // Sin ningún comprador en el alcance (nadie tiene combinaciones, o ninguna línea es de nadie), no hay bloque: sería una copia del Total.
+  if (porId.size === 0) return [];
+  const nombre = new Map(responsables.map((r) => [r.id, r.nombre]));
+  const conocidos = responsables.map((r) => r.id).filter((id) => porId.has(id));
+  // Un id que no vino en `responsables` (no debería pasar) va igual, detrás de los conocidos, para no perder líneas.
+  const otros = [...porId.keys()].filter((id) => !nombre.has(id)).sort();
+  const filas: FilaComprador[] = [...conocidos, ...otros].map((id) => ({ id, nombre: nombre.get(id) ?? id, f: filaDeLineas(porId.get(id) ?? [], i, p) }));
+  if (sin.length > 0) filas.push({ id: null, nombre: SIN_RESPONSABLE, f: filaDeLineas(sin, i, p) });
+  return filas;
+}
+
+/** Una fila del indicador sobre un conjunto cualquiera de líneas (las de un comprador): la misma aritmética que el Total. */
+export function filaDeLineas(lineas: readonly LineaCalculada[], i: number, p: Banda): FilaIndicador {
+  return indicador(lineas, i, p).total;
 }
