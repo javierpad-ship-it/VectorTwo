@@ -380,7 +380,8 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Resultado esperado:**
   - con «Género», bajo cada agrupación salen subfilas con sangría (Hombre, Mujer, Infantil; solo las que tengan algo), el encabezado dice «Agrupación › Género» y el chip «N agrupaciones · 3 géneros»;
   - con «Comprador», subfilas por comprador (y «Sin responsable» si hay líneas sin dueño), encabezado «Agrupación › Comprador»; «Comprador» solo se ofrece si hay compradores en el alcance;
-  - las subfilas de una agrupación suman su fila;
+  - con «Género», las subfilas de una agrupación suman su fila; con «Comprador», pueden sumar **más** líneas que su agrupación, porque una línea con dos compradores cuenta en cada uno (igual que en «Desempeño por comprador»; el «?» lo explica). No es fallo;
+  - una subfila puede salir con 0 líneas y el pie «+1 sin stock ni venta»: es una línea de esa agrupación sin stock ni venta en el mes. No es fallo;
   - la URL lleva `cruce=genero` o `cruce=comprador`; la otra pestaña abre igual; con «—» el parámetro desaparece;
   - con `cruce=xyz` la tarjeta abre en «—», sin error;
   - el cambio de cruce no recarga la página ni vuelve a pedir datos (el resto de Inicio no parpadea).
@@ -404,7 +405,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pasos:** 1) Abrir Huecos. 2) Cambiar los chips «Mis líneas» / «Todas», «Estado» y «Agrupación». 3) Cambiar «Próximos meses». 4) Pulsar una tarjeta (no «Comprar») y volver.
 - **Resultado esperado:**
   - **Pantalla:** título «Huecos» y tarjetas por fila.
-  - **Filtros:** cambian las tarjetas sin recargar. Sin resultados se lee «Ninguna tarjeta con estos filtros».
+  - **Filtros:** cambian las tarjetas sin recargar. Sin resultados se lee «Ninguna tarjeta con ese filtro» (con algún filtro elegido) o «Ninguna tarjeta con estos filtros» (sin filtros).
   - **Interruptor:** «Incluir compras sin OC» está junto a «Próximos meses».
   - **Chips «Mis líneas» / «Todas»:** solo aparecen para C y G **con** género × mundo asignados; C y G abren en «Mis líneas». Con **P o A nunca aparecen** (es así por diseño, decisión 406: esos roles siempre ven todas las líneas), ni con un C o G sin combinaciones. Con P, el paso 2 se hace solo con «Estado» y «Agrupación».
   - **Tarjeta:** abre el Flujo mensual en esa fila y, al volver, los filtros siguen.
