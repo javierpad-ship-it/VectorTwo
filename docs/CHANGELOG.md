@@ -21,7 +21,7 @@ Arreglos de las pruebas de usuario en producción del 12-dic (Admin en 0.33.6 y 
 
 ## 0.34.0 · M16 — 2026-12-12
 
-Inicio › Cobertura suma «Desempeño por agrupación de marca», con cruces por género y por comprador. Versión menor porque es una función nueva visible, aunque no hay migración ni rutas nuevas (decisión 491, pendiente de confirmar con Javier). `GET /api/cobertura` suma tres campos. Ficha `docs/modulos/16c-cobertura-por-agrupacion-de-marca.md`, decisiones 483 a 491. Hito: sección AV del checklist.
+Inicio › Cobertura suma «Desempeño por agrupación de marca», con cruces por género y por comprador. Versión menor porque es una función nueva visible, aunque no hay migración ni rutas nuevas (decisión 491, confirmada por Javier el 2026-12-12). `GET /api/cobertura` suma tres campos. Ficha `docs/modulos/16c-cobertura-por-agrupacion-de-marca.md`, decisiones 483 a 491. Hito: sección AV del checklist.
 
 - **Cuarta tarjeta del indicador, «Desempeño por agrupación de marca»**, después de «Desempeño por género». Usa la misma `TablaCobertura` y el mismo estilo de las otras dos y la ven los cuatro roles. Cada línea se parte en sus agrupaciones de marca (una «parte» por agrupación), y cada parte tiene su propio IMI: el stock y las llegadas son los de la agrupación, sin préstamo entre agrupaciones.
   - Primero va **«Todas las agrupaciones»**, en negrita y separada por una línea doble. Es la suma de las filas de la tabla, pero no el Total de arriba: cuenta partes, no líneas, y una línea Sana puede tener una agrupación en Quiebre y otra en Exceso. El «?» del título lo explica.

@@ -1,6 +1,6 @@
 # M16 c · Inicio › Cobertura: desempeño por agrupación de marca, con cruces por género y por comprador
 
-> **Construida en la `0.34.0 · M16` (2026-12-12).** QA y seguridad aptas. Decisiones 483 a 491 registradas en `docs/DECISIONES.md`; la 491 (versión menor) está pendiente de que Javier la confirme. Hito: sección **AV** de `docs/pruebas/cowork-checklist.md`, pendiente. El texto de abajo es la especificación tal como se aprobó y no se reescribió. Lo que se apartó de ella, aceptado por QA, está en las decisiones 486 a 489:
+> **Construida en la `0.34.0 · M16` (2026-12-12).** QA y seguridad aptas. Decisiones 483 a 491 registradas en `docs/DECISIONES.md`; la 491 (versión menor) la confirmó Javier el 2026-12-12 («Dejar 0.34.0»). Hito: sección **AV** de `docs/pruebas/cowork-checklist.md`, pendiente. El texto de abajo es la especificación tal como se aprobó y no se reescribió. Lo que se apartó de ella, aceptado por QA, está en las decisiones 486 a 489:
 >
 > - `CoberturaApi.agrupaciones` trae solo las agrupaciones con alguna parte, no todo el maestro.
 > - `cacheMeses` guarda dos formas de la misma lectura (por GML y por GML × agrupación), y su clave lleva el sufijo de forma `FORMA_MESES`.
