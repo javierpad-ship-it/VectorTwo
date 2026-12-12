@@ -1,5 +1,13 @@
 # M16 c · Inicio › Cobertura: desempeño por agrupación de marca, con cruces por género y por comprador
 
+> **Construida en la `0.34.0 · M16` (2026-12-12).** QA y seguridad aptas. Decisiones 483 a 491 registradas en `docs/DECISIONES.md`; la 491 (versión menor) está pendiente de que Javier la confirme. Hito: sección **AV** de `docs/pruebas/cowork-checklist.md`, pendiente. El texto de abajo es la especificación tal como se aprobó y no se reescribió. Lo que se apartó de ella, aceptado por QA, está en las decisiones 486 a 489:
+>
+> - `CoberturaApi.agrupaciones` trae solo las agrupaciones con alguna parte, no todo el maestro.
+> - `cacheMeses` guarda dos formas de la misma lectura (por GML y por GML × agrupación), y su clave lleva el sufijo de forma `FORMA_MESES`.
+> - Los porcentajes se escriben con punto («12.3% de la venta»), como el resto de Inicio.
+>
+> A-9 se midió con un generador sintético: ~402 KB y ~492 KB sin comprimir. Falta medir el tamaño de la respuesta en producción.
+
 > **Numeración (2026-12-12):** la `0.33.6 · M16` registró la 482 (rediseño del indicador). Esta ficha usa las **483 a 491** (§9): de las que la versión del 2026-12-11 numeraba 482–488, las 482–487 pasan a 483–488 y la de la versión (488) pasa a 491; la 489 y la 490 son nuevas, por los cruces (§12). A la 16b, en pausa, le toca desde la **492**. **Respondida el 2026-12-12 (§11.1). V1–V6 corridas (§10.1). Ajustada con la revisión independiente del `arquitecto-revisor` (§13). Lista para construir.**
 
 > **Estado: especificación** del `arquitecto` (opus), 2026-12-11. Ajustada el 2026-12-12 con las respuestas de Javier, los resultados de V1–V6 y los cruces (§12), sobre la `0.33.6 · M16` publicada. Sin construir.

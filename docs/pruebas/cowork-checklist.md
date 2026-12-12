@@ -1517,3 +1517,46 @@ Entrega: lista de pasos con ✔ / ✘, capturas de cada ✘, tiempos lentos y er
    - No hay desplazamiento horizontal de la página.
 
 **Validación de negocio (Javier).** ¿Se ve como la maqueta? ¿Falta algo?
+
+## AV. Desempeño por agrupación de marca, con cruces por género y por comprador (hito de `0.34.0 · M16`, ficha `docs/modulos/16c-cobertura-por-agrupacion-de-marca.md`, §6.2 y §12.8)
+
+Contexto: el indicador de Inicio suma una cuarta tarjeta, «Desempeño por agrupación de marca». Cada línea se parte en sus agrupaciones de marca (PREMIUM, RECONOCIDO, VALOR, MID VALUE y ULTRA LOW), y cada parte tiene su propio IMI: el stock y las llegadas son los de la agrupación, y la venta de la línea se reparte con el peso de cada agrupación en la proyección del Flujo. Por eso esta tabla **no suma el Total** de «Salud general»: cuenta partes, no líneas. Con el selector «Cruzar con», cada agrupación se abre por género o por comprador. Sin migración. **Solo lectura: ningún paso escribe datos.** Si algún paso pareciera pedir que guardes algo, no lo hagas y avisa.
+
+**Aviso antes de empezar.** PREMIUM pesa menos del 1 % de la venta y puede salir casi entera en Quiebre. No es un error: sus partes son chicas, y una parte con venta y sin stock sale en Quiebre aunque sean pocas unidades. Mira primero el «% de la venta» bajo su nombre y el % de venta de las bandas, y anótalo para Javier, que decidirá después de este hito si las partes chicas se excluyen o se atenúan.
+
+**Prerrequisitos.** La `0.34.0 · M16` publicada. Planner P y comprador C1, como en la AT. Laptop e iPhone (o Chrome con ventana de 375 px).
+
+### AV-A. La tarjeta (laptop, como P, pasos 1 a 11)
+
+1. **Versión.** El pie del menú dice `0.34.0 · M16`.
+2. **Dónde y cómo se ve.** Después de «Desempeño por género» hay una cuarta tarjeta, «Desempeño por agrupación de marca», con el chip «5 agrupaciones» y el «?» junto al título. Tiene los encabezados «Cobertura · % líneas» y «Cobertura · % venta», las cifras en pastillas y el resaltado azul al pasar el mouse, igual que las otras dos tablas.
+3. **Filas.** «Todas las agrupaciones» va primero, en negrita. Después van PREMIUM, RECONOCIDO, VALOR, MID VALUE y ULTRA LOW, en ese orden, cada una con «*x*% de la venta» bajo el nombre. Esos porcentajes suman ~100. Anota el de PREMIUM y cuánto de su fila está en Quiebre.
+4. **Cuadre.** Las líneas de las cinco filas suman las de «Todas las agrupaciones», y estas son más que las líneas activas de «Salud general». El «?» del título explica por qué.
+5. **Excel, hoja `por_agrupacion`.** Toma una línea de un solo GML. El stock de cada agrupación coincide con el de esa fila en el Flujo (Compras › Flujo, mismo mes publicado), y la venta de sus partes suma su «Venta Mesa» de la hoja `cobertura`.
+6. **Una línea Sana con una agrupación en Quiebre.** Búscala en la hoja `por_agrupacion`. Si no hay ninguna, anótalo.
+7. **Filtros.** Al cambiar el mes, «Mis GM» e «Incluir compras sin OC», esta tarjeta cambia junto con las otras tres. Con «Mis GM», no sale ninguna agrupación sin líneas propias y el chip cuenta solo las que salen.
+8. **Comprador.** Como C1, la tarjeta se ve igual.
+9. **La grilla no cambia.** Los avisos de las líneas en la grilla son los mismos que en la `0.33.6`; el reparto no agrega ninguno.
+10. **Celular (375 px).** Hay una tarjeta por fila, como en las otras dos tablas, sin desplazamiento horizontal de la página.
+11. **Excel, hoja `indicador`.** Trae el bloque «Agrupación · …» después de los géneros.
+
+### AV-B. Cruces (pasos 12 a 19)
+
+12. **Selector.** En la tarjeta está «Cruzar con: — / Género / Comprador», con «—» marcado. Como P aparece la opción «Comprador». El «?» que está al lado explica los dos cruces.
+13. **Género.** Al elegir «Género», cada agrupación se abre en Hombre, Mujer e Infantil (solo las que tienen líneas), con sangría. «Todas» no se abre, y ella y las cinco agrupaciones muestran las mismas cifras que con «—». El encabezado dice «Agrupación › Género» y el chip, «5 agrupaciones · 3 géneros».
+14. **Cuadre por género.** En dos agrupaciones, las líneas de sus subfilas suman las de la agrupación, incluido el «+N s/c ni v.».
+15. **Comprador.** Al elegir «Comprador», cada agrupación se abre en sus compradores, ordenados por nombre, con «Sin responsable» al final solo donde haya. Las subfilas pueden sumar más que su agrupación. Si hay una línea con dos compradores (Infantil), búscala en la hoja `por_agrupacion` (columna «Compradores») y comprueba que sus partes cuentan en los dos. Si no hay, anótalo.
+16. **Enlace.** Con un cruce elegido, recarga la página: sigue el mismo cruce. Copia la URL en otra pestaña: abre igual.
+17. **Comprador C1 con «Mis GM».** El cruce por comprador muestra a C1 y, en sus líneas compartidas, al otro comprador. Las cifras cambian con «Mis GM» / «Todas», con el mes y con el interruptor.
+18. **Celular (375 px), con cada cruce.** Hay una tarjeta por agrupación con su tabla corta y, debajo, cada subfila en dos renglones: «Hombre · N líneas» y las cuatro pastillas del % de líneas con el % de venta debajo. No hay desplazamiento horizontal de la página, ni siquiera con el nombre de comprador más largo.
+19. **Excel.** Con el selector en «—», la hoja `indicador` igual trae los bloques «Agrupación × género · …» y «Agrupación × comprador · …», y `por_agrupacion` trae la columna «Compradores» sin correos.
+
+Además, en cada paso: no hay errores en la consola. Si puedes, anota el tamaño de la respuesta de `GET /api/cobertura` (pestaña Red de Chrome, transferido y sin comprimir). Está pendiente medirlo en producción, y el presupuesto es de 600 KB sin comprimir y 80 KB con gzip.
+
+**Validación de negocio (Javier).**
+- ¿La tabla por agrupación dice algo que el Total escondía?
+- ¿Se entiende que «Todas» no es el Total?
+- ¿Los cruces se leen bien o la tarjeta quedó larga? ¿Prefieres plegar cada agrupación por separado?
+- ¿El cruce por género basta con Hombre, Mujer e Infantil, o quieres los 7 géneros del maestro?
+- ¿Las partes chicas (PREMIUM) se excluyen, se atenúan o se dejan como están?
+- ¿Confirmas la versión menor `0.34.0` (decisión 491) o prefieres `0.33.7`?

@@ -2,6 +2,25 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.34.0 · M16 — 2026-12-12
+
+Inicio › Cobertura suma «Desempeño por agrupación de marca», con cruces por género y por comprador. Versión menor porque es una función nueva visible, aunque no hay migración ni rutas nuevas (decisión 491, pendiente de confirmar con Javier). `GET /api/cobertura` suma tres campos. Ficha `docs/modulos/16c-cobertura-por-agrupacion-de-marca.md`, decisiones 483 a 491. Hito: sección AV del checklist.
+
+- **Cuarta tarjeta del indicador, «Desempeño por agrupación de marca»**, después de «Desempeño por género». Usa la misma `TablaCobertura` y el mismo estilo de las otras dos y la ven los cuatro roles. Cada línea se parte en sus agrupaciones de marca (una «parte» por agrupación), y cada parte tiene su propio IMI: el stock y las llegadas son los de la agrupación, sin préstamo entre agrupaciones.
+  - Primero va **«Todas las agrupaciones»**, en negrita y separada por una línea doble. Es la suma de las filas de la tabla, pero no el Total de arriba: cuenta partes, no líneas, y una línea Sana puede tener una agrupación en Quiebre y otra en Exceso. El «?» del título lo explica.
+  - Bajo el nombre de cada agrupación aparece en gris su **«*x*% de la venta»**, para ver de un golpe que una agrupación que pesa poco puede salir casi entera en Quiebre por sus partes chicas. En esta versión no se excluye ninguna parte.
+  - Respeta el mes, «Mis GM» y el interruptor «Incluir compras sin OC», y todo se recalcula en el navegador. Sin proyección del Flujo, la tarjeta muestra un aviso en lugar de la tabla. Si alguna línea repartió su venta con un respaldo de grupo, una nota bajo la tabla lo dice.
+- **Selector «Cruzar con: — / Género / Comprador».** Con cruce, cada agrupación se abre en subfilas (Hombre, Mujer e Infantil, o sus compradores con la regla de la 478). «Todas» no se abre. El cruce queda en la URL (`cruce=genero|comprador`), así que recargar o compartir el enlace lo conserva. «Comprador» solo se ofrece si hay compradores en el alcance. En el celular, las subfilas van dentro de la tarjeta de su agrupación, en dos renglones. Los cruces se calculan en el navegador y no agregan nada a la respuesta.
+- **Peso del reparto de la venta:** la proyección del Flujo por GML × agrupación, mes a mes (respuesta 2 de Javier), con una cadena de respaldos: anual de `Y+1`, anual de `Y`, subtotal, grupo, stock más llegadas y, al final, partes iguales. Así ningún mes con venta se queda sin peso. Las láminas que usan los últimos cuatro pasos van en `reparto_de_grupo`, no en los avisos de la línea, para no cambiar la grilla.
+- **Excel.** La hoja `indicador` suma los bloques «Agrupación · …», «Agrupación × género · …» y «Agrupación × comprador · …», siempre los dos cruces, sin depender del selector. La hoja nueva **`por_agrupacion`** trae una fila por parte con su columna «Compradores» (nombres, nunca correos). Los textos pasan por `celdaSegura`.
+- **Internos.** `CoberturaApi` suma `agrupaciones` y `reparto_de_grupo`, y cada línea suma `por_agrupacion`: una tupla por parte con las llegadas dispersas. Los tres son opcionales en el tipo y en producción viajan siempre. El comprador los recibe. `VERSION_METODO_COBERTURA` pasa de 3 a 4, así que la caché de la cobertura se recalcula una vez al publicar. El maestro de agrupaciones se lee con dos lectores que ya existían; si falla, las agrupaciones salen «Sin nombre», la ruta responde 200 y ese resultado no se guarda en caché. Nuevo `src/lib/cobertura/reparto.ts`, y pruebas nuevas `tests/cobertura.agrupacion.test.ts` (con sus fixtures) y de tamaño.
+- **Tamaño de la respuesta**, medido con un generador sintético (sin datos de Lukers): 212 láminas × 3 GML dan ~402 KB (~58 KB con gzip) y 300 × 2 dan ~492 KB (~73 KB con gzip), unos 110 bytes por parte. El presupuesto de QA pasa a 600 KB sin comprimir y 80 KB con gzip (decisión 487). La prueba A-9 fija el umbral en lo medido más un 15 %.
+- **Seguridad:** apta. Arreglo: la clave de `cacheMeses` lleva un sufijo de forma (`FORMA_MESES`). La caché vive en memoria y se vacía en cada despliegue, pero así una entrada de la forma vieja nunca se lee como nueva si algún día se comparte o se persiste.
+- **QA:** apta. Arreglos: (1) con «Mis GM» y ninguna parte en el alcance, la tarjeta muestra un aviso en vez de una tabla vacía; (2) un comprador que no está en `responsables` sale como «Sin nombre», igual que en el Excel; (3) el texto para lector de pantalla de las pastillas usa el mismo formato que el visible («33.3% de las líneas, 41.7% de la venta»).
+- **Pendiente:** medir el tamaño y el gzip de la respuesta en producción. Con gzip, el escenario 300 × 2 queda a un 9 % del tope de 80 KB que vigila A-9.
+
+**Despliegue.** Sin migración ni variables nuevas: solo publicar.
+
 ## 0.33.6 · M16 — 2026-12-11
 
 Rediseño del indicador de Inicio › Cobertura de líneas a partir de la maqueta de Javier. Es un parche: no hay migración, no hay rutas nuevas y la API no cambia. Decisión 482.
