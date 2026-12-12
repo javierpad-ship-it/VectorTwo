@@ -78,7 +78,7 @@ Al terminar, detener el servidor (`kill` del proceso) y verificar que el puerto 
 
 ### N4 · Producción sin sesión (Railway, solo lectura)
 
-Solo si el coordinador pasa la URL en `VT_URL_PRODUCCION` (no es secreta; la da Javier). La de producción es `https://vectortwo.up.railway.app` (permitida por el proxy de la sesión; `vector2.up.railway.app` no es el host). Las cabeceras de seguridad (3.6) solo se exigen en producción: el build local de N3 no las manda. Solo `GET`/`HEAD`, sin cookie.
+Solo si el coordinador pasa la URL en `VT_URL_PRODUCCION` (no es secreta; la da Javier). La de producción es `https://vectortwo.up.railway.app` (permitida por el proxy de la sesión; `vector2.up.railway.app` no es el host). Las cabeceras de seguridad (3.6) las manda tanto el build local de N3 como producción (comprobado el 2026-12-12). Solo `GET`/`HEAD`, sin cookie.
 
 | # | Prueba | Pasa si |
 |---|---|---|
