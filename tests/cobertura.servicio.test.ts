@@ -26,6 +26,9 @@ const est = vi.hoisted(() => ({
   fallaValores: false,
   /** Perfiles con otro estado o rol que el del mundo de prueba (responsable inválido). */
   perfilesCambiados: new Map<string, { activo?: boolean; rol?: string }>(),
+  /** 16c: cómo responde el maestro de agrupaciones de marca y cuántas veces se leyó. */
+  maestro: "ok" as "ok" | "falla" | "lanza",
+  lecturasMaestro: 0,
 }));
 
 vi.mock("@/lib/auth/guard", async () => {
@@ -84,7 +87,23 @@ vi.mock("@/lib/proyeccion/consultas", async (original) => {
     leerMesesDeAnio: async (_d: unknown, proyeccionId: string, anio: number) => {
       est.llamadas.meses.push([proyeccionId, anio]);
       const plano = (u: number) => Array.from({ length: 12 }, () => u);
-      return { data: proyeccionId === est.viva?.id ? [{ gml_id: "00000000-0000-4000-8000-0000000000b1", agrupacion_marca_id: "x", meses: plano(anio === 2027 ? 200 : 180) }] : [], error: null };
+      // 16c: dos agrupaciones (x 60 %, y 40 %); la suma por GML es la de siempre (200 en 2027, 180 en 2026).
+      const g = "00000000-0000-4000-8000-0000000000b1";
+      const total = anio === 2027 ? 200 : 180;
+      return {
+        data: proyeccionId === est.viva?.id ? [{ gml_id: g, agrupacion_marca_id: "x", meses: plano(total * 0.6) }, { gml_id: g, agrupacion_marca_id: "y", meses: plano(total * 0.4) }] : [],
+        error: null,
+      };
+    },
+    leerNombresAgrupacionesMarca: async () => {
+      est.lecturasMaestro += 1;
+      if (est.maestro === "lanza") throw new Error("se cayó el maestro");
+      if (est.maestro === "falla") return { data: [], error: { message: "simulado", code: "XX000", details: "", hint: "" } };
+      return { data: [{ id: "x", nombre: "AG-1", orden: 10 }, { id: "y", nombre: "AG-2", orden: 20 }], error: null };
+    },
+    leerAgrupacionesMarcaTodas: async () => {
+      if (est.maestro !== "ok") return { data: [], error: { message: "simulado", code: "XX000", details: "", hint: "" } };
+      return { data: [{ id: "x", nombre: "AG-1", activo: true }, { id: "y", nombre: "AG-2", activo: true }], error: null };
     },
   };
 });
@@ -181,7 +200,8 @@ vi.mock("@/lib/mesa/servicio-stock", async (original) => {
           hoy: e.hoy,
           puente: [],
           stockPorGml: new Map([
-            [G1, [{ gml_id: G1, agrupacion_marca_id: "x", unidades: 500 }]],
+            // 16c: el stock por GML × agrupación (300 + 200 = 500, el de siempre).
+            [G1, [{ gml_id: G1, agrupacion_marca_id: "x", unidades: 300 }, { gml_id: G1, agrupacion_marca_id: "y", unidades: 200 }]],
             [GM1, [{ gml_id: GM1, agrupacion_marca_id: "x", unidades: 40 }]],
           ]),
           recepcionesPorGml: new Map(),
@@ -234,6 +254,8 @@ async function preparar() {
   est.stock = "ok";
   est.fallaValores = false;
   est.perfilesCambiados = new Map();
+  est.maestro = "ok";
+  est.lecturasMaestro = 0;
   est.combinaciones = new Map([[USUARIOS.planner.id, [{ genero_id: GEN_H, mundo_id: M_URB }]]]);
   est.viva = { ...VIVA };
   est.enPreparacion = { ...PREPARACION };
@@ -602,5 +624,116 @@ describe("semaforoCobertura alrededor del cálculo en frío", () => {
     expect((await leer(await GET(pedir()))).s).toBe(200);
     l2?.();
     expect([enCurso, est.llamadas.stock]).toEqual([0, 1]);
+  });
+});
+
+// ─── Ficha 16c: A-8 y A-20 ───
+
+describe("A-8 · por agrupación de marca en la ruta", () => {
+  it("la respuesta trae agrupaciones (del maestro, en orden), reparto_de_grupo y por_agrupacion; el stock y los avisos de la línea no cambian (R-A10)", async () => {
+    est.usuario = { id: USUARIOS.admin.id, rol: "admin" };
+    const r = await leer(await GET(pedir()));
+    expect(r.s).toBe(200);
+    const d = r.j.data;
+    expect(d.version_metodo).toBe(4);
+    expect(d.agrupaciones).toEqual([
+      { id: "x", nombre: "AG-1", orden: 10, activa: true },
+      { id: "y", nombre: "AG-2", orden: 20, activa: true },
+    ]);
+    expect(Array.isArray(d.reparto_de_grupo)).toBe(true);
+    const polos = (d.lineas as Json[]).find((l) => l.lamina_id === "polos-alfa")!;
+    expect(polos.stock_ini).toBe(500);
+    const partes = polos.por_agrupacion as Json[];
+    expect(partes.map((p) => [p[0], p[1]])).toEqual([
+      [0, 300],
+      [1, 200],
+    ]);
+    // La venta se reparte 60 / 40 con la proyección del Flujo; la llegada de ene-27 (agrupación x) va a AG-1.
+    expect(partes[0][4][5]).toBeCloseTo(0.6 * polos.venta[5], 0);
+    expect(partes[0][2]).toEqual([[1, 100]]);
+    expect(partes[1][2]).toBeNull();
+    for (const l of d.lineas as Json[]) expect((l.avisos as string[]).every((a) => !/agrupaci/.test(a))).toBe(true);
+    expect(servicio.claveCobertura.toString()).toMatch(/v: [\w.$]*VERSION_METODO_COBERTURA\b/);
+  });
+
+  it("recortarParaRol conserva por_agrupacion, agrupaciones y reparto_de_grupo con la constante en true y en false", async () => {
+    est.usuario = { id: USUARIOS.comprador.id, rol: "comprador" };
+    const api = (await leer(await GET(pedir()))).j.data as CoberturaApi;
+    expect(api.agrupaciones?.length).toBe(2);
+    expect(api.lineas.every((l) => Array.isArray(l.por_agrupacion))).toBe(true);
+    for (const ve of [true, false]) {
+      const x = servicio.recortarParaRol(api, "comprador", ve);
+      expect(x.agrupaciones).toEqual(api.agrupaciones);
+      expect(x.reparto_de_grupo).toEqual(api.reparto_de_grupo);
+      expect(x.lineas.map((l) => l.por_agrupacion)).toEqual(api.lineas.map((l) => l.por_agrupacion));
+    }
+    // Una línea sin `por_agrupacion` (respuesta de antes) sigue sin él al recortar.
+    const vieja = { ...api, lineas: api.lineas.map(({ por_agrupacion, ...l }) => (void por_agrupacion, l)) } as CoberturaApi;
+    expect(servicio.recortarParaRol(vieja, "comprador", false).lineas.some((l) => "por_agrupacion" in l)).toBe(false);
+  });
+
+  it("si el maestro falla (error o excepción), 200 con «Sin nombre»; ese resultado no se guarda y la petición siguiente vuelve a leer el maestro", async () => {
+    for (const modo of ["falla", "lanza"] as const) {
+      servicio.vaciarCacheCobertura();
+      est.maestro = modo;
+      est.lecturasMaestro = 0;
+      est.llamadas.stock = 0;
+      const a = await leer(await GET(pedir()));
+      expect([a.s, modo]).toEqual([200, modo]);
+      expect(a.j.data.agrupaciones).toEqual([
+        { id: "x", nombre: "Sin nombre", orden: null, activa: true },
+        { id: "y", nombre: "Sin nombre", orden: null, activa: true },
+      ]);
+      expect((a.j.data.lineas as Json[]).find((l) => l.lamina_id === "polos-alfa")?.stock_ini).toBe(500);
+      est.maestro = "ok";
+      const b = await leer(await GET(pedir()));
+      expect(b.j.data.agrupaciones.map((x: Json) => x.nombre)).toEqual(["AG-1", "AG-2"]);
+      expect(est.lecturasMaestro).toBe(2);
+      expect(est.llamadas.stock).toBe(2);
+      // Con el maestro bien, sí se guarda: la tercera sale de la caché.
+      await leer(await GET(pedir()));
+      expect([est.lecturasMaestro, est.llamadas.stock]).toEqual([2, 2]);
+    }
+  });
+
+  it("sin proyección del Flujo no se lee el maestro y los tres campos van vacíos (R-A7)", async () => {
+    est.viva = null;
+    est.enPreparacion = null;
+    const r = await leer(await GET(pedir()));
+    expect(r.s).toBe(200);
+    expect([r.j.data.agrupaciones, r.j.data.reparto_de_grupo]).toEqual([[], []]);
+    expect((r.j.data.lineas as Json[]).every((l) => Array.isArray(l.por_agrupacion) && l.por_agrupacion.length === 0)).toBe(true);
+    expect(est.lecturasMaestro).toBe(0);
+  });
+});
+
+describe("A-20 · los cruces no tocan la respuesta ni la entrada", () => {
+  it("CoberturaApi no suma campos por los cruces y `cruce` en la consulta da 400 (el selector vive en la URL de la página)", async () => {
+    const r = await leer(await GET(pedir()));
+    expect(Object.keys(r.j.data).sort()).toEqual(
+      [
+        "version_metodo",
+        "estado",
+        "anio",
+        "anio_origen",
+        "k_prima",
+        "meses",
+        "cobertura_hasta",
+        "parametros",
+        "corrida",
+        "proyeccion",
+        "mis_gm",
+        "responsables",
+        "infantil",
+        "lineas",
+        "avisos",
+        "calculado_at",
+        "agrupaciones",
+        "reparto_de_grupo",
+      ].sort()
+    );
+    const c = await leer(await GET(pedir("?cruce=genero")));
+    expect(c.s).toBe(400);
+    expect(c.j.error).toContain("no recibe parámetros");
   });
 });

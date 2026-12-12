@@ -1,4 +1,14 @@
-import type { BandaImi, GrupoCobertura, Imi, LineaCoberturaApi, ParametrosCoberturaApi, ResponsableCoberturaApi, Serie } from "./tipos-api";
+import type {
+  AgrupacionCoberturaApi,
+  BandaImi,
+  GrupoCobertura,
+  Imi,
+  LineaCoberturaApi,
+  LlegadasDispersas,
+  ParametrosCoberturaApi,
+  ResponsableCoberturaApi,
+  Serie,
+} from "./tipos-api";
 
 /**
  * Cálculo de la cobertura de líneas (ficha 16 §5.6 y §5.8). PURO y sin imports de servidor: la MISMA función corre en el servidor (pruebas) y en el
@@ -247,7 +257,7 @@ export function indicadorPorComprador(
   const conocidos = responsables.map((r) => r.id).filter((id) => porId.has(id));
   // Un id que no vino en `responsables` (no debería pasar) va igual, detrás de los conocidos, para no perder líneas.
   const otros = [...porId.keys()].filter((id) => !nombre.has(id)).sort();
-  const filas: FilaComprador[] = [...conocidos, ...otros].map((id) => ({ id, nombre: nombre.get(id) ?? id, f: filaDeLineas(porId.get(id) ?? [], i, p) }));
+  const filas: FilaComprador[] = [...conocidos, ...otros].map((id) => ({ id, nombre: nombre.get(id) ?? "Sin nombre", f: filaDeLineas(porId.get(id) ?? [], i, p) }));
   if (sin.length > 0) filas.push({ id: null, nombre: SIN_RESPONSABLE, f: filaDeLineas(sin, i, p) });
   return filas;
 }
@@ -255,4 +265,156 @@ export function indicadorPorComprador(
 /** Una fila del indicador sobre un conjunto cualquiera de líneas (las de un comprador): la misma aritmética que el Total. */
 export function filaDeLineas(lineas: readonly LineaCalculada[], i: number, p: Banda): FilaIndicador {
   return indicador(lineas, i, p).total;
+}
+
+// ─── Por agrupación de marca y sus cruces (ficha 16c §2.3, §5 y §12; decisiones 483 a 490) ───
+
+/** Una parte (lámina × agrupación) ya calculada: hereda `lamina_id` y `grupo` de su línea; `agrupacion` es el índice en `CoberturaApi.agrupaciones`. */
+export type ParteCalculada = LineaCalculada & { agrupacion: number };
+
+/** Llegadas dispersas `[[i, u], …]` (o `null`) → serie densa de `n` meses con ceros. */
+export function expandirLlegadas(d: LlegadasDispersas | undefined, n: number): number[] {
+  const serie = Array.from({ length: n }, () => 0);
+  for (const [i, u] of d ?? []) if (i >= 0 && i < n) serie[i] += u;
+  return serie;
+}
+
+/**
+ * Las partes de una línea, cada una calculada con `calcularLinea` (R-A3: la misma función, sin préstamo de stock entre agrupaciones; cada parte tiene
+ * su piso en 0). Sin `por_agrupacion`, `[]`. Se llama una vez por respuesta y estado del interruptor (como `calcularLinea`).
+ */
+export function partesDeLinea(
+  l: Pick<LineaCoberturaApi, "lamina_id" | "grupo" | "por_agrupacion">,
+  meses: readonly string[],
+  anio: number,
+  p: Pick<ParametrosCoberturaApi, "meses_promedio">,
+  incluirPosibles: boolean
+): ParteCalculada[] {
+  const n = meses.length;
+  return (l.por_agrupacion ?? []).map(([agrupacion, stock_ini, firmes, posibles, venta, venta_extra]) => ({
+    ...calcularLinea(
+      { lamina_id: l.lamina_id, grupo: l.grupo, stock_ini, llegadas: { firmes: expandirLlegadas(firmes, n), posibles: expandirLlegadas(posibles, n) }, venta, venta_extra },
+      meses,
+      anio,
+      p,
+      incluirPosibles
+    ),
+    agrupacion,
+  }));
+}
+
+/** Todas las partes de unas líneas (las del alcance que la pantalla ya filtró). */
+export function partesDeLineas(
+  lineas: readonly Pick<LineaCoberturaApi, "lamina_id" | "grupo" | "por_agrupacion">[],
+  meses: readonly string[],
+  anio: number,
+  p: Pick<ParametrosCoberturaApi, "meses_promedio">,
+  incluirPosibles: boolean
+): ParteCalculada[] {
+  return lineas.flatMap((l) => partesDeLinea(l, meses, anio, p, incluirPosibles));
+}
+
+/** El cruce de la tarjeta: sin cruce, por género (grupo de pantalla de la línea) o por comprador (los `responsables` de la línea, regla de la 478). */
+export type CruceAgrupacion =
+  | { tipo: "ninguno" }
+  | { tipo: "genero" }
+  | { tipo: "comprador"; responsablesDe: (laminaId: string) => readonly string[]; responsables: readonly ResponsableCoberturaApi[] };
+
+/**
+ * Una subfila de un cruce, bajo su agrupación. `sub`: `g:hombre` · `g:mujer` · `g:infantil` · `c:<perfil>` · `c:sin`. `clave` = `${padre}|${sub}`
+ * (única aunque el mismo comprador o género se repita bajo varias agrupaciones, M3); `padre` = la `clave` de su `FilaAgrupacion`.
+ */
+export type SubfilaAgrupacion = { clave: string; sub: string; padre: string; nombre: string; f: FilaIndicador };
+
+/**
+ * Una fila de agrupación: `clave` `a:<id>`; `indice` en `CoberturaApi.agrupaciones`; `nombre` listo para mostrar (con « (inactiva)» si lo está y es
+ * del maestro; «Sin nombre» si no está en él); `sub` las subfilas del cruce (`[]` sin cruce).
+ */
+export type FilaAgrupacion = { clave: string; indice: number; id: string; nombre: string; activa: boolean; f: FilaIndicador; sub: SubfilaAgrupacion[] };
+
+export const CLAVE_TODAS_AGRUPACIONES = "a:todas";
+export const NOMBRE_TODAS_AGRUPACIONES = "Todas las agrupaciones";
+export const claveAgrupacion = (id: string): string => `a:${id}`;
+export const claveSubfila = (padre: string, sub: string): string => `${padre}|${sub}`;
+
+const NOMBRE_GRUPO: Record<GrupoCobertura, string> = { hombre: "Hombre", mujer: "Mujer", infantil: "Infantil" };
+const GRUPOS_CRUCE: readonly GrupoCobertura[] = ["hombre", "mujer", "infantil"];
+
+/**
+ * El nombre de una agrupación para mostrar: una inactiva del maestro (con `orden`) lleva « (inactiva)»; una que no está en el maestro (`orden` `null`)
+ * va con su nombre («Sin nombre»), sin más.
+ */
+export const nombreAgrupacion = (a: AgrupacionCoberturaApi): string => (!a.activa && a.orden !== null ? `${a.nombre} (inactiva)` : a.nombre);
+
+/** Subfilas por género de una agrupación (R-A12): Hombre, Mujer, Infantil, solo las que tienen alguna parte. Suman su agrupación. */
+function subfilasGenero(partes: readonly ParteCalculada[], padre: string, i: number, p: Banda): SubfilaAgrupacion[] {
+  const ind = indicador(partes, i, p);
+  return GRUPOS_CRUCE.filter((g) => ind[g].lineas + ind[g].sin_imi > 0).map((g) => ({ clave: claveSubfila(padre, `g:${g}`), sub: `g:${g}`, padre, nombre: NOMBRE_GRUPO[g], f: ind[g] }));
+}
+
+/**
+ * Subfilas por comprador de una agrupación (R-A13): `indicadorPorComprador` sobre sus partes (mismo orden: por nombre, ids desconocidos detrás y
+ * «Sin responsable» al final, solo si hay). Si ninguna parte tiene comprador, su única subfila es «Sin responsable».
+ */
+function subfilasComprador(
+  partes: readonly ParteCalculada[],
+  padre: string,
+  c: Extract<CruceAgrupacion, { tipo: "comprador" }>,
+  i: number,
+  p: Banda
+): SubfilaAgrupacion[] {
+  const filas = indicadorPorComprador(partes, c.responsablesDe, c.responsables, i, p);
+  const lista = filas.length > 0 ? filas : [{ id: null, nombre: SIN_RESPONSABLE, f: filaDeLineas(partes, i, p) }];
+  return lista.map((x) => {
+    const sub = x.id === null ? "c:sin" : `c:${x.id}`;
+    return { clave: claveSubfila(padre, sub), sub, padre, nombre: x.nombre, f: x.f };
+  });
+}
+
+/**
+ * La tarjeta «Desempeño por agrupación de marca» del mes `i` sobre las partes ya calculadas del alcance (R-A4, R-A8): `todas` =
+ * `filaDeLineas(todas las partes)`; una fila por agrupación con alguna parte, en el orden de `agrupaciones` (R-A6), con `filaDeLineas(sus partes)`.
+ * Con cruce, cada fila de agrupación lleva sus subfilas (§12); «Todas» nunca (R-A16). El cruce no cambia `todas` ni las filas (R-A14).
+ */
+export function indicadorPorAgrupacion(
+  partes: readonly ParteCalculada[],
+  agrupaciones: readonly AgrupacionCoberturaApi[],
+  i: number,
+  p: Banda,
+  cruce: CruceAgrupacion = { tipo: "ninguno" }
+): { todas: FilaIndicador; filas: FilaAgrupacion[] } {
+  const porIndice = new Map<number, ParteCalculada[]>();
+  for (const x of partes) {
+    const lista = porIndice.get(x.agrupacion);
+    if (lista) lista.push(x);
+    else porIndice.set(x.agrupacion, [x]);
+  }
+  const filas: FilaAgrupacion[] = [];
+  agrupaciones.forEach((a, indice) => {
+    const suyas = porIndice.get(indice);
+    if (!suyas || suyas.length === 0) return;
+    const clave = claveAgrupacion(a.id);
+    const sub = cruce.tipo === "genero" ? subfilasGenero(suyas, clave, i, p) : cruce.tipo === "comprador" ? subfilasComprador(suyas, clave, cruce, i, p) : [];
+    filas.push({ clave, indice, id: a.id, nombre: nombreAgrupacion(a), activa: a.activa, f: filaDeLineas(suyas, i, p), sub });
+  });
+  return { todas: filaDeLineas(partes, i, p), filas };
+}
+
+/** «% de la venta» de una agrupación: su venta de `Y+1` con IMI ÷ la de «Todas» × 100; `null` si «Todas» no tiene venta. */
+export const pctVentaAgrupacion = (f: Pick<FilaIndicador, "sumas">, todas: Pick<FilaIndicador, "sumas">): number | null =>
+  todas.sumas.venta > 0 ? (100 * f.sumas.venta) / todas.sumas.venta : null;
+
+/**
+ * Lo que cuenta el chip: las agrupaciones visibles (sin «Todas»), los géneros distintos de las subfilas y los compradores distintos (sin «Sin
+ * responsable»). Sin cruce, géneros y compradores en 0.
+ */
+export function conteoAgrupaciones(filas: readonly FilaAgrupacion[]): { agrupaciones: number; generos: number; compradores: number } {
+  const generos = new Set<string>();
+  const compradores = new Set<string>();
+  for (const f of filas)
+    for (const s of f.sub) {
+      if (s.sub.startsWith("g:")) generos.add(s.sub);
+      else if (s.sub !== "c:sin") compradores.add(s.sub);
+    }
+  return { agrupaciones: filas.length, generos: generos.size, compradores: compradores.size };
 }

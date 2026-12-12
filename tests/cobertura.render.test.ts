@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Rol } from "@/lib/auth/roles";
 import type { CoberturaApi } from "@/lib/cobertura/tipos-api";
 import { apiPantalla, linea, sinCifrasPlan } from "./cobertura.pantalla.fixture";
+import { conCompradores, entradaAg, OPCIONES_GHJ } from "./cobertura.agrupacion.fixture";
 
 /**
  * M16 · T2 (ficha 16 §4): render de Inicio sin red ni efectos. `useLectura` se sustituye por lecturas falsas por ruta y la URL por una de prueba.
@@ -43,6 +44,8 @@ const { URL_RESUMEN_LLEGADAS } = await import("@/lib/compras/agrupadores/use-lle
 const { URL_RESUMEN_SEGUIMIENTO } = await import("@/components/seguimiento/vista-aviso");
 const { urlPendientesMesa } = await import("@/components/mesa/vista-pendientes");
 const { menuDe, puedeVerRuta } = await import("@/lib/nav");
+const { armarCobertura } = await import("@/lib/cobertura/insumos");
+const { hojasCobertura } = await import("@/lib/cobertura/excel");
 
 const RAIZ = path.resolve(__dirname, "..");
 const fuente = (r: string) => readFileSync(path.join(RAIZ, r), "utf8");
@@ -579,6 +582,223 @@ describe("indicador rediseñado: resumen y dos tablas separadas (maqueta de Javi
     expect(mias).toContain(">Mis GM · Diciembre 2026</p>");
     // Sin responsables en la respuesta, no hay tarjeta por comprador.
     expect(pinta("admin", api)).not.toContain("Desempeño por comprador");
+  });
+});
+
+describe("16c · «Desempeño por agrupación de marca» (A-12, A-18)", () => {
+  const ghj = conCompradores(armarCobertura(entradaAg(OPCIONES_GHJ)).api);
+  const idsSinR = (h: string) => h.replace(/_R_[a-z0-9]+_/g, "ID");
+  /** La tarjeta, desde su `<section>` hasta su cierre (sus `Ayuda` no anidan secciones). */
+  const tarjetaAg = (h: string) => {
+    const i = h.indexOf(">Desempeño por agrupación de marca</h3>");
+    expect(i, "tarjeta por agrupación").toBeGreaterThan(0);
+    return h.slice(h.lastIndexOf("<section", i), h.indexOf("</section>", i));
+  };
+  const seccion = (h: string, t: string) => {
+    const i = h.indexOf(`>${t}</h3>`);
+    return idsSinR(h.slice(h.lastIndexOf("<section", i), h.indexOf("</section>", i)));
+  };
+  const escritorio = (t: string) => t.slice(t.indexOf('<div class="hidden md:block">'), t.indexOf('<ul class="space-y-2 md:hidden"'));
+  const movil = (t: string) => t.slice(t.indexOf('<ul class="space-y-2 md:hidden"'));
+  /** El `<tr>` de la tabla de escritorio cuyo nombre visible es `nombre` (después de `desde`, si llega). */
+  const filaTr = (t: string, nombre: string, desde = 0) => {
+    const e = escritorio(t);
+    const i = e.indexOf(`>${nombre}</span>`, desde);
+    expect(i, nombre).toBeGreaterThan(0);
+    return e.slice(e.lastIndexOf("<tr", i), e.indexOf("</tr>", i));
+  };
+  const pastillas = (tr: string) => [...tr.matchAll(/<span data-banda="[a-z]+" class="[^"]*">([^<]*)<\/span>/g)].map((m) => m[1]);
+
+  it("sin la prop `agrupacion`, el indicador sigue con tres tarjetas; con ella, la cuarta va después de «Desempeño por género», con su propia tabla", () => {
+    const P = ghj.parametros;
+    const ind = indicador([], 0, P);
+    const sin = renderToStaticMarkup(createElement(IndicadorCobertura, { ind, p: P, hasta: "dic-27", periodo: "2026-12" }));
+    expect(sin).not.toContain("Desempeño por agrupación de marca");
+    const con = renderToStaticMarkup(
+      createElement(IndicadorCobertura, { ind, p: P, hasta: "dic-27", periodo: "2026-12", agrupacion: { datos: { todas: ind.total, filas: [] }, cruce: "ninguno", opciones: ["ninguno", "genero"] } })
+    );
+    const orden = ["Salud general del inventario", "Desempeño por género", "Desempeño por agrupación de marca"].map((t) => con.indexOf(`>${t}</h3>`));
+    expect(orden.every((x) => x > 0)).toBe(true);
+    expect([...orden].sort((a, b) => a - b)).toEqual(orden);
+    expect(con).toContain('aria-label="Cobertura por agrupación de marca"');
+    expect(tarjetaAg(con)).toContain(">0 agrupaciones</span>");
+  });
+
+  it("Inicio: título, subtítulo, chip «2 agrupaciones», «?» con §4.1 (partes chicas), «Todas» primero en negrita y el «% de la venta» bajo cada agrupación", () => {
+    for (const rol of ROLES) {
+      const t = tarjetaAg(pinta(rol, ghj, "mio=0"));
+      expect(t, rol).toContain(">Cada línea, partida en sus agrupaciones de marca</p>");
+      expect(t, rol).toContain(">2 agrupaciones</span>");
+      expect(t, rol).toContain('aria-label="Qué es: Desempeño por agrupación de marca"');
+      expect(t, rol).toContain("<strong>Esta tabla no suma el Total de arriba.</strong>");
+      expect(t, rol).toContain("<strong>Las partes chicas pesan poco.</strong>");
+      expect(t, rol).toContain("Aquí cada línea cuenta una vez por cada agrupación en la que tiene stock, llegadas o venta.");
+    }
+    const t = tarjetaAg(pinta("admin", ghj));
+    const e = escritorio(t);
+    const orden = ["Todas las agrupaciones", "AG-1", "AG-2"].map((n) => e.indexOf(`>${n}</span>`));
+    expect(orden.every((x) => x > 0)).toBe(true);
+    expect([...orden].sort((a, b) => a - b)).toEqual(orden);
+    // «Todas»: 5 partes; 40 / 0 / 40 / 20 % de líneas y 31,8 / 0 / 45,5 / 22,7 % de venta (§12.7). Negrita y línea doble debajo.
+    const todas = filaTr(t, "Todas las agrupaciones");
+    expect(todas).toMatch(/^<tr class="group hover:bg-marca-suave font-semibold border-b-4 border-double [^"]*">/);
+    expect(todas).toContain('<span class="font-semibold text-tinta">Todas las agrupaciones</span>');
+    expect(todas).toContain('<span class="num font-semibold text-tinta">5</span>');
+    expect(pastillas(todas)).toEqual(["40.0", "0.0", "40.0", "20.0", "31.8", "0.0", "45.5", "22.7"]);
+    expect(todas).not.toContain("de la venta</span>");
+    const ag1 = filaTr(t, "AG-1");
+    expect(ag1).toContain('<span class="font-medium text-tinta">AG-1</span><span class="block text-xs text-tinta-suave">54.5% de la venta</span>');
+    expect(pastillas(ag1)).toEqual(["33.3", "0.0", "33.3", "33.3", "16.7", "0.0", "41.7", "41.7"]);
+    expect(filaTr(t, "AG-2")).toContain(">45.5% de la venta</span>");
+    expect(pastillas(filaTr(t, "AG-2"))).toEqual(["50.0", "0.0", "50.0", "0.0", "50.0", "0.0", "50.0", "0.0"]);
+    // Las mismas columnas de las otras dos tablas: encabezados agrupados, pastillas y «Hasta».
+    expect(t.match(/scope="colgroup"/g)).toHaveLength(2);
+    expect(t).toContain("Cobertura · % líneas");
+    expect(t).toContain("Hasta dic-27");
+    expect(e).toMatch(/<th scope="col" rowSpan="2" class="[^"]*sticky left-0[^"]*">Agrupación<\/th>/);
+    // Celular: una tarjeta por fila, «Todas» primero, el «% de la venta» bajo el nombre.
+    const m = movil(t);
+    expect(m.match(/<li class="rounded-lg/g)).toHaveLength(3);
+    expect(m.indexOf("Cobertura de Todas las agrupaciones por banda")).toBeLessThan(m.indexOf("Cobertura de AG-1 por banda"));
+    expect(m).toContain('<span class="block text-xs text-tinta-suave">54.5% de la venta</span>');
+  });
+
+  it("selector «Cruzar con»: «—» marcado por defecto (nombre accesible «Sin cruce»), «Género» y «Comprador», con su «?»", () => {
+    const t = tarjetaAg(pinta("admin", ghj));
+    expect(t).toContain('<span aria-hidden="true" class="text-sm text-tinta-suave">Cruzar con</span><div role="group" aria-label="Cruzar con"');
+    const botones = [...t.matchAll(/<button type="button" aria-pressed="(true|false)"[^>]*>(.*?)<\/button>/g)].map((x) => [x[1], x[2]]);
+    expect(botones).toEqual([
+      ["true", '<span aria-hidden="true">—</span><span class="sr-only">Sin cruce</span>'],
+      ["false", "Género"],
+      ["false", "Comprador"],
+    ]);
+    expect(t).toContain('aria-label="Qué es: Cruzar con"');
+    expect(t).toContain("Las subfilas cuentan partes, no líneas");
+    // Sin cruce, no hay subfilas.
+    expect(t).not.toContain('<span class="block pl-6');
+    // `cruce=genero` marca «Género».
+    expect(tarjetaAg(pinta("admin", ghj, "cruce=genero"))).toMatch(/aria-pressed="true"[^>]*>Género<\/button>/);
+  });
+
+  it("cruce por género: encabezado «Agrupación › Género», subfilas con sangría y el nombre de su agrupación para el lector, «Todas» sin subfilas", () => {
+    const h = pinta("admin", ghj, "cruce=genero");
+    const t = tarjetaAg(h);
+    expect(t).toContain('<span class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium bg-marca-suave text-marca-oscura"><span class="flex flex-col items-end sm:flex-row sm:gap-1"><span>2 agrupaciones</span><span><span aria-hidden="true" class="hidden sm:inline">· </span>3 géneros</span></span></span>');
+    const e = escritorio(t);
+    expect(e).toMatch(/<th scope="col" rowSpan="2"[^>]*>Agrupación › Género<\/th>/);
+    const subs = [...e.matchAll(/<span class="block pl-6 text-tinta"><span class="sr-only">([^<]*) › <\/span>([^<]*)<\/span>/g)].map((x) => `${x[1]} › ${x[2]}`);
+    expect(subs).toEqual(["AG-1 › Hombre", "AG-1 › Mujer", "AG-1 › Infantil", "AG-2 › Hombre", "AG-2 › Infantil"]);
+    // «Todas» va primera y su siguiente fila es AG-1, no una subfila.
+    const iTodas = e.indexOf(">Todas las agrupaciones</span>");
+    expect(e.slice(iTodas, e.indexOf(">AG-1</span>"))).not.toContain("pl-6");
+    // Cifras de las subfilas (§12.7) y el bloque de AG-2 abre con una línea más marcada.
+    expect(pastillas(filaTr(t, "Mujer"))).toEqual(["100.0", "0.0", "0.0", "0.0", "100.0", "0.0", "0.0", "0.0"]);
+    expect(filaTr(t, "AG-2")).toMatch(/^<tr class="group hover:bg-marca-suave border-t-2 [^"]*">/);
+    expect(filaTr(t, "AG-1")).toMatch(/^<tr class="group hover:bg-marca-suave">/);
+    // «Todas» y las filas de agrupación no cambian con el cruce (R-A14).
+    const sinCruce = tarjetaAg(pinta("admin", ghj));
+    for (const n of ["Todas las agrupaciones", "AG-1", "AG-2"]) expect(pastillas(filaTr(t, n)), n).toEqual(pastillas(filaTr(sinCruce, n)));
+    // Las otras tarjetas no dependen del selector.
+    for (const s of ["Salud general del inventario", "Desempeño por comprador", "Desempeño por género"]) expect(seccion(h, s), s).toBe(seccion(pinta("admin", ghj), s));
+  });
+
+  it("celular con cruce (I2): las subfilas dentro de la tarjeta de su agrupación, en dos renglones («nombre · N líneas» y las cuatro pastillas con el % de venta debajo), sin columna «Líneas»", () => {
+    const m = movil(tarjetaAg(pinta("admin", ghj, "cruce=genero")));
+    const tarjetas = m.split('<li class="rounded-lg border border-borde bg-superficie p-3">').slice(1);
+    expect(tarjetas).toHaveLength(3);
+    const [todas, ag1, ag2] = tarjetas;
+    expect(todas).not.toContain("Por género");
+    expect(ag1).toContain('<p class="text-xs font-medium text-tinta">Por género</p>');
+    expect(ag1).toContain('aria-label="AG-1, por género"');
+    expect(ag1).toContain("Arriba, % de líneas; abajo, % de venta.");
+    // Renglón 1: nombre · líneas; renglón 2: rejilla de cuatro columnas iguales (no desborda a ~275 px).
+    expect(ag1).toContain('<span class="sr-only">AG-1 › </span><span class="font-medium text-tinta">Hombre</span><span class="text-tinta-suave"> · <span class="num">1</span> línea</span>');
+    expect(ag1).toContain('<ul class="mt-1 grid grid-cols-4 gap-1 text-center" aria-label="Cobertura de AG-1 › Mujer por banda">');
+    expect(ag1).toContain('<span class="sr-only">Quiebre: 100.0% de las líneas, 100.0% de la venta</span>');
+    const sub = ag1.slice(ag1.indexOf('aria-label="AG-1, por género"'));
+    expect(sub).not.toContain("<table");
+    expect(sub).not.toContain("Completa hasta");
+    expect(sub.match(/<li class="min-w-0">/g)).toHaveLength(12);
+    expect(ag2).toContain('aria-label="AG-2, por género"');
+    expect(ag2).not.toContain(">Mujer</span>");
+    // Sin anchos fijos que desborden.
+    expect(m).not.toMatch(/min-w-\[|w-\[\d{3}|grid-cols-[5-9]/);
+  });
+
+  it("cruce por comprador: «Agrupación › Comprador», orden por nombre y «Sin responsable» solo donde hay; sin compradores en el alcance no se ofrece y cae en «—»", () => {
+    const t = tarjetaAg(pinta("admin", ghj, "cruce=comprador"));
+    expect(t).toContain(">2 compradores</span>");
+    const e = escritorio(t);
+    expect(e).toMatch(/>Agrupación › Comprador<\/th>/);
+    const subs = [...e.matchAll(/<span class="sr-only">([^<]*) › <\/span>([^<]*)<\/span>/g)].map((x) => `${x[1]} › ${x[2]}`);
+    expect(subs).toEqual(["AG-1 › Ana", "AG-1 › Beto", "AG-1 › Sin responsable", "AG-2 › Ana", "AG-2 › Beto"]);
+    expect(movil(t)).toContain('aria-label="AG-1, por comprador"');
+    const sinCompradores = { ...ghj, responsables: [], lineas: ghj.lineas.map((l) => ({ ...l, responsables: [] })) };
+    const s = tarjetaAg(pinta("admin", sinCompradores, "cruce=comprador"));
+    expect(s).not.toContain(">Comprador</button>");
+    expect(s).toMatch(/aria-pressed="true"[^>]*><span aria-hidden="true">—<\/span>/);
+    expect(escritorio(s)).toMatch(/>Agrupación<\/th>/);
+    expect(s).not.toContain("pl-6");
+  });
+
+  it("«Mis GM»: una agrupación sin partes en el alcance no sale y el chip cuenta solo las visibles", () => {
+    const mias = { ...ghj, mis_gm: true, lineas: ghj.lineas.map((l) => ({ ...l, mia: l.lamina_id === "j" })) };
+    const t = tarjetaAg(pinta("comprador", mias, "mio=1&cruce=genero"));
+    expect(t).toContain("<span>1 agrupación</span>");
+    expect(t).toContain("1 género</span>");
+    expect(escritorio(t)).not.toContain(">AG-2</span>");
+    // AG-1 tiene el 100 % de la venta del alcance.
+    expect(filaTr(t, "AG-1")).toContain(">100.0% de la venta</span>");
+  });
+
+  it("sin proyección del Flujo: el aviso en lugar de la tabla, sin selector ni chip; la nota de reparto, solo con líneas del alcance en `reparto_de_grupo`", () => {
+    const sin = { ...ghj, proyeccion: null, agrupaciones: [], reparto_de_grupo: [], lineas: ghj.lineas.map((l) => ({ ...l, por_agrupacion: [] })) };
+    const t = tarjetaAg(pinta("admin", sin));
+    expect(t).toContain('role="status"');
+    expect(t).toContain("Sin proyección del Flujo no se puede repartir la venta por agrupación de marca.");
+    expect(t).not.toContain("Cruzar con");
+    expect(t).not.toContain("rounded-full px-2 py-0.5");
+    expect(t).not.toContain("<table");
+    // Respuesta sin los campos de la 16c (ausente = []), con proyección: el aviso no culpa a la proyección.
+    const vieja = tarjetaAg(pinta("admin", apiPantalla()));
+    expect(vieja).toContain("Ninguna línea tiene stock, llegadas ni venta por agrupación de marca.");
+    expect(vieja).not.toContain("Cruzar con");
+    // Nota de reparto (I3): H usó los pasos 4 a 7.
+    const conReparto = { ...ghj, reparto_de_grupo: ["h"] };
+    const nota = "1 línea no tiene venta proyectada por agrupación: su venta se repartió con el peso de su mundo o de su género, o, sin eso, con su stock y sus llegadas.";
+    expect(tarjetaAg(pinta("admin", conReparto))).toContain(`<p class="mt-3 text-xs text-tinta-suave">${nota}</p>`);
+    expect(tarjetaAg(pinta("admin", ghj))).not.toContain("venta proyectada por agrupación");
+    const fueraDeAlcance = { ...conReparto, mis_gm: true, lineas: ghj.lineas.map((l) => ({ ...l, mia: l.lamina_id !== "h" })) };
+    expect(tarjetaAg(pinta("comprador", fueraDeAlcance, "mio=1"))).not.toContain("venta proyectada por agrupación");
+    // La grilla no lleva avisos nuevos por el reparto (R-A10): el mismo HTML de la grilla con y sin `reparto_de_grupo`.
+    const grilla = (h: string) => idsSinR(h.slice(h.indexOf(">Cobertura por línea</h3>")));
+    expect(grilla(pinta("admin", conReparto))).toBe(grilla(pinta("admin", ghj)));
+  });
+
+  it("se recalcula con el mes y con el interruptor «Incluir compras sin OC», como las otras tarjetas", () => {
+    const a = tarjetaAg(pinta("admin", ghj, "cruce=genero"));
+    const b = tarjetaAg(pinta("admin", ghj, `cruce=genero&mes=${ghj.meses[6]}`));
+    expect(idsSinR(a)).not.toBe(idsSinR(b));
+    // Llegadas sin OC grandes en el primer mes de cada parte: con el interruptor encendido, nada queda en quiebre.
+    const conPosibles = {
+      ...ghj,
+      lineas: ghj.lineas.map((l) => ({
+        ...l,
+        llegadas: { ...l.llegadas, posibles: l.llegadas.posibles.map((x, i) => (i === 0 ? x + 100000 * (l.por_agrupacion?.length ?? 0) : x)) },
+        por_agrupacion: (l.por_agrupacion ?? []).map((p): (typeof p) => [p[0], p[1], p[2], [[0, 100000]], p[4], p[5]]),
+      })),
+    };
+    const apagado = tarjetaAg(pinta("admin", { ...conPosibles, parametros: { ...ghj.parametros, llegadas: "solo_firmes" } }));
+    const encendido = tarjetaAg(pinta("admin", { ...conPosibles, parametros: { ...ghj.parametros, llegadas: "firmes_y_posibles" } }));
+    expect(pastillas(filaTr(apagado, "Todas las agrupaciones")).slice(0, 4)).toEqual(["40.0", "0.0", "40.0", "20.0"]);
+    expect(pastillas(filaTr(encendido, "Todas las agrupaciones")).slice(0, 4)).toEqual(["0.0", "0.0", "0.0", "100.0"]);
+  });
+
+  it("Excel de Inicio: la descarga usa `hojasCobertura`, que trae `por_agrupacion` y los bloques «Agrupación · …» en `indicador`", () => {
+    expect(fuente("src/components/inicio/cobertura.tsx")).toMatch(/descargarLibro\(hojasCobertura\(api, \{ incluirPosibles, mes: iMes \}\)/);
+    const libro = hojasCobertura(ghj, { incluirPosibles: true, mes: 0 });
+    expect(Object.keys(libro)).toContain("por_agrupacion");
+    expect(libro.indicador.some((f) => f[1] === "Agrupación · Todas")).toBe(true);
   });
 });
 

@@ -14,7 +14,7 @@ import { useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion"
 import { descargarLibro } from "@/app/(app)/planificacion/proyeccion/descarga-libro";
 import { puedeCerrarLlegadas } from "@/components/compras/agrupadores/vista-agrupadores";
 import type { Rol } from "@/lib/auth/roles";
-import { BANDAS_IMI, indicador, indicadorPorComprador } from "@/lib/cobertura/calculo";
+import { BANDAS_IMI, indicador, indicadorPorAgrupacion, indicadorPorComprador, partesDeLinea, type CruceAgrupacion, type ParteCalculada } from "@/lib/cobertura/calculo";
 import { hojasCobertura, nombreArchivoCobertura } from "@/lib/cobertura/excel";
 import type { AvisoCoberturaApi, BandaImi, CoberturaApi } from "@/lib/cobertura/tipos-api";
 import { mensajeError } from "@/lib/formato";
@@ -22,21 +22,24 @@ import { puedeVerRuta } from "@/lib/nav";
 import { useParametrosUrl } from "@/lib/url/use-parametros-url";
 import { useTextoDiferido } from "@/lib/use-texto-diferido";
 import { GrillaCobertura } from "./grilla-cobertura";
-import { ayudasBanda, IndicadorCobertura } from "./indicador-cobertura";
+import { ayudasBanda, IndicadorCobertura, type AgrupacionIndicador } from "./indicador-cobertura";
 import {
   alcanceCobertura,
   calcularLineas,
   CLASE_BANDA,
+  cruceVigente,
   filasGrilla,
   filtrarLineas,
   GRUPOS_COBERTURA,
   hayFiltrosGrilla,
   indiceMes,
   leerFiltrosCobertura,
+  lineasConRepartoDeGrupo,
   lineasDelAlcance,
   mesPantalla,
   mundoVigente,
   NOMBRE_BANDA,
+  opcionesCruce,
   opcionesMundo,
   textoFactor,
   TITULO_COBERTURA,
@@ -129,16 +132,47 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
     [delAlcance, calc, iMes, p]
   );
   // «Por comprador»: el mismo cálculo sobre las mismas líneas (alcance e interruptor), agrupadas por responsable.
-  const compradores = useMemo(() => {
-    const responsablesDe = new Map(api.lineas.map((l) => [l.lamina_id, l.responsables ?? []]));
-    return indicadorPorComprador(
-      delAlcance.map((l) => calc.get(l.lamina_id)).filter((x) => x !== undefined),
-      (id) => responsablesDe.get(id) ?? [],
-      api.responsables ?? [],
-      iMes,
-      p
-    );
-  }, [api.lineas, api.responsables, delAlcance, calc, iMes, p]);
+  const responsablesDe = useMemo(() => {
+    const porLamina = new Map(api.lineas.map((l) => [l.lamina_id, l.responsables ?? []]));
+    return (id: string): readonly string[] => porLamina.get(id) ?? [];
+  }, [api.lineas]);
+  const compradores = useMemo(
+    () =>
+      indicadorPorComprador(
+        delAlcance.map((l) => calc.get(l.lamina_id)).filter((x) => x !== undefined),
+        responsablesDe,
+        api.responsables ?? [],
+        iMes,
+        p
+      ),
+    [api.responsables, responsablesDe, delAlcance, calc, iMes, p]
+  );
+  // 16c «Por agrupación de marca»: las partes se calculan una vez por respuesta e interruptor (§12.5); el mes, el alcance y el cruce solo agrupan.
+  const agrupaciones = useMemo(() => api.agrupaciones ?? [], [api.agrupaciones]);
+  const partesPorLinea = useMemo(
+    () => new Map(api.lineas.map((l) => [l.lamina_id, partesDeLinea(l, api.meses, api.anio, api.parametros, incluirPosibles)])),
+    [api.lineas, api.meses, api.anio, api.parametros, incluirPosibles]
+  );
+  const opcCruce = opcionesCruce(agrupaciones.length > 0, compradores.length > 0);
+  const cruce = cruceVigente(deUrl.cruce, opcCruce);
+  const datosAgrupacion = useMemo(() => {
+    if (agrupaciones.length === 0) return null;
+    const partes: ParteCalculada[] = delAlcance.flatMap((l) => partesPorLinea.get(l.lamina_id) ?? []);
+    const c: CruceAgrupacion =
+      cruce === "genero" ? { tipo: "genero" } : cruce === "comprador" ? { tipo: "comprador", responsablesDe, responsables: api.responsables ?? [] } : { tipo: "ninguno" };
+    const r = indicadorPorAgrupacion(partes, agrupaciones, iMes, p, c);
+    // Sin ninguna agrupación con partes en el alcance (p. ej. «Mis GM» con líneas sin stock, llegadas ni venta): el aviso, no una tabla vacía (QA 0.34.0, H1).
+    return r.filas.length === 0 ? null : r;
+  }, [agrupaciones, delAlcance, partesPorLinea, cruce, responsablesDe, api.responsables, iMes, p]);
+  const agrupacion: AgrupacionIndicador = {
+    datos: datosAgrupacion,
+    // Con proyección y sin ninguna parte (ninguna línea con stock, llegadas ni venta), el aviso no culpa a la proyección.
+    sinDatos: api.proyeccion === null ? undefined : "Ninguna línea tiene stock, llegadas ni venta por agrupación de marca.",
+    cruce,
+    opciones: opcCruce,
+    onCruce: (c) => cambiar({ cruce: c === "ninguno" ? null : c }, "replace"),
+    reparto: lineasConRepartoDeGrupo(delAlcance, api.reparto_de_grupo),
+  };
   // Un mundo que no está entre las opciones del género (un enlace viejo con el nombre del subgénero, o fuera de «Mis GM») cae en «Todos».
   const mundos = useMemo(() => opcionesMundo(delAlcance, deUrl.genero), [delAlcance, deUrl.genero]);
   const filtros = useMemo(() => ({ ...deUrl, mundo: mundoVigente(deUrl.mundo, mundos) }), [deUrl, mundos]);
@@ -250,7 +284,15 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
             </Alert>
           )}
 
-          <IndicadorCobertura ind={ind} p={p} hasta={hasta} periodo={api.meses[iMes]} ambito={alcance === "mias" ? "Mis GM" : "Compañía"} compradores={compradores} />
+          <IndicadorCobertura
+            ind={ind}
+            p={p}
+            hasta={hasta}
+            periodo={api.meses[iMes]}
+            ambito={alcance === "mias" ? "Mis GM" : "Compañía"}
+            compradores={compradores}
+            agrupacion={agrupacion}
+          />
 
           <div className="space-y-2">
             <h3 className="text-sm font-semibold text-tinta">Cobertura por línea</h3>

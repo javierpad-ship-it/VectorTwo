@@ -39,7 +39,20 @@ import {
   tituloCeldaImi,
   veCifrasPlan,
 } from "@/components/inicio/vista-cobertura";
+import {
+  columnaAgrupacion,
+  cruceVigente,
+  filasTablaAgrupacion,
+  lineasConRepartoDeGrupo,
+  notaRepartoDeGrupo,
+  opcionesCruce,
+  textoConteoAgrupaciones,
+  textoPctVentaAgrupacion,
+} from "@/components/inicio/vista-cobertura";
+import { indicadorPorAgrupacion, partesDeLineas, type CruceAgrupacion } from "@/lib/cobertura/calculo";
+import { armarCobertura } from "@/lib/cobertura/insumos";
 import { esGrupoLlegadas } from "@/components/compras/vista-flujo";
+import { AG, conCompradores, entradaAg, OPCIONES_GHJ } from "./cobertura.agrupacion.fixture";
 import { apiPantalla, linea, POSIBLES_A, sinCifrasPlan } from "./cobertura.pantalla.fixture";
 
 /**
@@ -167,7 +180,7 @@ describe("filtros de la URL (§4.4)", () => {
     expect(leerFiltrosCobertura(get(""))).toEqual(FILTROS_COBERTURA_VACIOS);
     const gen = "00000000-0000-4000-8000-000000000903";
     const mun = "00000000-0000-4000-8000-000000000801";
-    expect(leerFiltrosCobertura(get(`genero=infantil&mundo=${gen}~${mun}&q=polo&mes=2027-02&mio=1`))).toEqual({ genero: "infantil", mundo: `${gen}~${mun}`, q: "polo", mes: "2027-02", mio: true });
+    expect(leerFiltrosCobertura(get(`genero=infantil&mundo=${gen}~${mun}&q=polo&mes=2027-02&mio=1`))).toEqual({ genero: "infantil", mundo: `${gen}~${mun}`, q: "polo", mes: "2027-02", mio: true, cruce: null });
     expect(leerFiltrosCobertura(get(`genero=hombre&mundo=${mun}`)).mundo).toBe(mun);
     expect(leerFiltrosCobertura(get("genero=hombre&mundo=varios")).mundo).toBe("varios");
     expect(leerFiltrosCobertura(get(`genero=infantil&mundo=${gen}~varios`)).mundo).toBe(`${gen}~varios`);
@@ -391,5 +404,88 @@ describe("enlaces por rol (§4.1 y §4.4)", () => {
     expect(q.get("linea")).toBeNull();
     expect(q.get("llegadas")).toBeNull();
     expect(enlaceFlujo({ ...f, gml: [] }, "admin").href).toBe("/compras/flujo");
+  });
+});
+
+describe("16c · tarjeta por agrupación de marca: cruce, opciones, chip y claves (A-17, R-A11)", () => {
+  const api = conCompradores(armarCobertura(entradaAg(OPCIONES_GHJ)).api);
+  const ags = api.agrupaciones ?? [];
+  const partes = partesDeLineas(api.lineas, api.meses, api.anio, api.parametros, true);
+  const de = new Map(api.lineas.map((l) => [l.lamina_id, l.responsables]));
+  const cruces: Record<"ninguno" | "genero" | "comprador", CruceAgrupacion> = {
+    ninguno: { tipo: "ninguno" },
+    genero: { tipo: "genero" },
+    comprador: { tipo: "comprador", responsablesDe: (id) => de.get(id) ?? [], responsables: api.responsables },
+  };
+  const tabla = (c: keyof typeof cruces, ps = partes) => indicadorPorAgrupacion(ps, ags, 0, api.parametros, cruces[c]);
+
+  it("`cruce` en la URL: genero y comprador; otro valor o ausente → null («—»)", () => {
+    expect(leerFiltrosCobertura(get("cruce=genero")).cruce).toBe("genero");
+    expect(leerFiltrosCobertura(get("cruce=comprador")).cruce).toBe("comprador");
+    for (const q of ["", "cruce=", "cruce=mundo", "cruce=GENERO", "cruce=ninguno"]) expect(leerFiltrosCobertura(get(q)).cruce, q).toBeNull();
+    expect(FILTROS_COBERTURA_VACIOS.cruce).toBeNull();
+  });
+
+  it("opciones: sin agrupaciones (sin proyección) no hay selector; «Comprador» solo con compradores en el alcance; cruce=comprador sin ellos cae en «—»", () => {
+    expect(opcionesCruce(false, true)).toEqual([]);
+    expect(opcionesCruce(true, false)).toEqual(["ninguno", "genero"]);
+    expect(opcionesCruce(true, true)).toEqual(["ninguno", "genero", "comprador"]);
+    expect(cruceVigente("comprador", opcionesCruce(true, false))).toBe("ninguno");
+    expect(cruceVigente("comprador", opcionesCruce(true, true))).toBe("comprador");
+    expect(cruceVigente("genero", opcionesCruce(false, false))).toBe("ninguno");
+    expect(cruceVigente(null, opcionesCruce(true, true))).toBe("ninguno");
+    expect([columnaAgrupacion("ninguno"), columnaAgrupacion("genero"), columnaAgrupacion("comprador")]).toEqual(["Agrupación", "Agrupación › Género", "Agrupación › Comprador"]);
+  });
+
+  it("chip: «2 agrupaciones», «2 agrupaciones · 3 géneros», «2 agrupaciones · 2 compradores» (sin «Sin responsable»); con «Mis GM» cuenta solo las visibles", () => {
+    expect(textoConteoAgrupaciones(tabla("ninguno").filas, "ninguno")).toBe("2 agrupaciones");
+    expect(textoConteoAgrupaciones(tabla("genero").filas, "genero")).toBe("2 agrupaciones · 3 géneros");
+    expect(textoConteoAgrupaciones(tabla("comprador").filas, "comprador")).toBe("2 agrupaciones · 2 compradores");
+    // «Mis GM» con solo J (Mujer, sin comprador): AG-2 no tiene partes y no sale.
+    const soloJ = partes.filter((x) => x.lamina_id === "j");
+    const r = tabla("genero", soloJ);
+    expect(r.filas.map((f) => f.id)).toEqual([AG.A1]);
+    expect(textoConteoAgrupaciones(r.filas, "genero")).toBe("1 agrupación · 1 género");
+    expect(textoConteoAgrupaciones(tabla("comprador", soloJ).filas, "comprador")).toBe("1 agrupación · 0 compradores");
+  });
+
+  it("filas para la tabla: «Todas» primero (total), cada agrupación con su «% de la venta» y las subfilas con `padre`; claves únicas `${padre}|${sub}`", () => {
+    const sin = filasTablaAgrupacion(tabla("ninguno"));
+    expect(sin.map((f) => [f.clave, f.nombre, f.nivel ?? null, f.extra ?? null])).toEqual([
+      ["a:todas", "Todas las agrupaciones", "total", null],
+      [`a:${AG.A1}`, "AG-1", null, "54.5% de la venta"],
+      [`a:${AG.A2}`, "AG-2", null, "45.5% de la venta"],
+    ]);
+    const com = filasTablaAgrupacion(tabla("comprador"));
+    const claves = com.map((f) => f.clave);
+    expect(new Set(claves).size).toBe(claves.length);
+    // Ana bajo AG-1 y bajo AG-2: dos claves distintas.
+    const ana = com.filter((f) => f.nombre === "Ana");
+    expect(ana.map((f) => f.clave)).toEqual([`a:${AG.A1}|c:${api.responsables[0].id}`, `a:${AG.A2}|c:${api.responsables[0].id}`]);
+    for (const f of com.filter((x) => x.nivel === "sub")) expect(f.clave.startsWith(`${f.padre}|`)).toBe(true);
+    expect(com.find((f) => f.nivel === "sub" && f.padre === "a:todas")).toBeUndefined();
+    expect(com.filter((f) => f.nombre === "Sin responsable").map((f) => f.padre)).toEqual([`a:${AG.A1}`]);
+    const gen = filasTablaAgrupacion(tabla("genero"));
+    expect(gen.filter((f) => f.padre === `a:${AG.A2}`).map((f) => f.nombre)).toEqual(["Hombre", "Infantil"]);
+  });
+
+  it("«% de la venta»: un decimal, «< 0.1%» si es menor y nada si «Todas» no tiene venta", () => {
+    expect(textoPctVentaAgrupacion(54.545)).toBe("54.5% de la venta");
+    expect(textoPctVentaAgrupacion(0.04)).toBe("< 0.1% de la venta");
+    expect(textoPctVentaAgrupacion(0)).toBe("0.0% de la venta");
+    expect(textoPctVentaAgrupacion(null)).toBeNull();
+  });
+
+  it("nota de reparto (I3): cuenta las líneas del alcance en `reparto_de_grupo`; singular y plural; nada sin ellas", () => {
+    const ls = [{ lamina_id: "g" }, { lamina_id: "h" }, { lamina_id: "j" }];
+    expect(lineasConRepartoDeGrupo(ls, undefined)).toBe(0);
+    expect(lineasConRepartoDeGrupo(ls, [])).toBe(0);
+    expect(lineasConRepartoDeGrupo(ls, ["h", "x"])).toBe(1);
+    expect(lineasConRepartoDeGrupo(ls.slice(0, 1), ["h"])).toBe(0);
+    expect(notaRepartoDeGrupo(0)).toBeNull();
+    expect(notaRepartoDeGrupo(1)).toBe(
+      "1 línea no tiene venta proyectada por agrupación: su venta se repartió con el peso de su mundo o de su género, o, sin eso, con su stock y sus llegadas."
+    );
+    expect(notaRepartoDeGrupo(3)).toMatch(/^3 líneas no tienen venta proyectada por agrupación:/);
   });
 });

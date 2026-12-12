@@ -4,8 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 import { ErrorApi } from "@/lib/api-client";
 import { mensajeError } from "@/lib/formato";
 import { CODIGO_PLAZO_AGOTADO, conPlazo } from "../src/app/(app)/planificacion/proyeccion/use-proyeccion";
-import { calcularLinea, indicador } from "@/lib/cobertura/calculo";
-import { celdaImi, hojaCobertura, hojaIndicador, hojaParametros, hojasCobertura, nombreArchivoCobertura } from "@/lib/cobertura/excel";
+import { calcularLinea, indicador, indicadorPorAgrupacion, partesDeLineas } from "@/lib/cobertura/calculo";
+import { celdaImi, hojaCobertura, hojaIndicador, hojaParametros, hojaPorAgrupacion, hojasCobertura, nombreArchivoCobertura } from "@/lib/cobertura/excel";
+import { armarCobertura } from "@/lib/cobertura/insumos";
+import { AG, conCompradores, entradaAg, GML, MAESTRO_AG, OPCIONES_GHJ, plano } from "./cobertura.agrupacion.fixture";
+import { GEN, lamina, MUNDO } from "./cobertura.fixture";
 import { hojasLibroMesa, PLAZO_COBERTURA_EXCEL_MS, TEXTO_COBERTURA_SIN_TIEMPO } from "../src/app/(app)/planificacion/mesa/descarga-excel";
 import { apiPantalla, POSIBLES_A, sinCifrasPlan } from "./cobertura.pantalla.fixture";
 import { exportar } from "./mesa.stock.pantalla.fixture";
@@ -18,6 +21,10 @@ import { exportar } from "./mesa.stock.pantalla.fixture";
 const RAIZ = path.resolve(__dirname, "..");
 const fuente = (r: string) => readFileSync(path.join(RAIZ, r), "utf8");
 const FIRMES_Y_POSIBLES = { incluirPosibles: true };
+/** Una lámina con pesos irregulares por agrupación (la venta de sus partes no es entera): para la tolerancia de A-10. */
+const LAMINA_IRREGULAR = lamina({ id: "irr", titulo: "Irregular", genero_id: GEN.H, gml: [GML.L1], mundo_id: MUNDO.CASUAL, estado: "pendiente", aprobacion: null, claudio: { cierre: 0, siguiente: 7777 } });
+const STOCK_IRREGULAR = { [GML.L1]: { [AG.A1]: 321, [AG.A2]: 17 } };
+const Y1_IRREGULAR = { [GML.L1]: { [AG.A1]: [7, 3, 11, 13, 2, 5, 17, 19, 23, 1, 29, 31], [AG.A2]: plano(3.7) } };
 
 describe("hoja `cobertura` (C-14)", () => {
   const api = apiPantalla();
@@ -172,5 +179,99 @@ describe("plazo de la cobertura en la descarga de la Mesa", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// ─── Ficha 16c: A-10 y A-19 (hoja `por_agrupacion` y bloques por agrupación en `indicador`) ───
+
+describe("A-10 · Excel por agrupación de marca", () => {
+  const api = conCompradores(armarCobertura(entradaAg({ ...OPCIONES_GHJ, laminas: [...OPCIONES_GHJ.laminas, LAMINA_IRREGULAR], stock: { ...OPCIONES_GHJ.stock, ...STOCK_IRREGULAR }, y1: { ...OPCIONES_GHJ.y1, ...Y1_IRREGULAR } })).api);
+
+  it("libro: cobertura, indicador, por_agrupacion y parametros, en ese orden", () => {
+    expect(Object.keys(hojasCobertura(api, FIRMES_Y_POSIBLES))).toEqual(["cobertura", "indicador", "por_agrupacion", "parametros"]);
+  });
+
+  it("indicador: después de los géneros, «Agrupación · Todas» y una fila por agrupación, con las cifras de indicadorPorAgrupacion", () => {
+    const h = hojaIndicador(api, { incluirPosibles: true, mes: 0 });
+    const nombres = h.map((f) => f[1]);
+    const desde = nombres.indexOf("Infantil") + 1;
+    expect(nombres.slice(desde, desde + 3)).toEqual(["Agrupación · Todas", "Agrupación · AG-1", "Agrupación · AG-2"]);
+    const t = indicadorPorAgrupacion(partesDeLineas(api.lineas, api.meses, api.anio, api.parametros, true), api.agrupaciones ?? [], 0, api.parametros);
+    expect(h[desde][2]).toBe(t.todas.lineas);
+    expect(h[desde + 1][3]).toBe(Math.round((t.filas[0].f.pct.quiebre ?? 0) * 10) / 10);
+  });
+
+  it("por_agrupacion: una fila por parte, con su cabecera; Σ de la venta de las partes de una línea = su «Venta Mesa» (± redondeo)", () => {
+    const h = hojaPorAgrupacion(api, FIRMES_Y_POSIBLES);
+    expect(h[0].slice(0, 9)).toEqual(["Género", "Subgénero", "Mundo", "Línea", "Agrupación", "Compradores", "Stock cierre nov-26", "Llega dic-26 a dic-27", "Venta dic-26 a dic-27"]);
+    expect(h[0].slice(9)).toHaveLength(13);
+    expect(h).toHaveLength(1 + api.lineas.reduce((s, l) => s + (l.por_agrupacion?.length ?? 0), 0));
+    const cob = hojaCobertura(api, FIRMES_Y_POSIBLES);
+    const ventaMesa = cob[0].indexOf("Venta Mesa dic-26 a dic-27");
+    for (const l of api.lineas) {
+      const filas = h.filter((f) => f[3] === l.titulo);
+      const partes = l.por_agrupacion?.length ?? 0;
+      const tol = 0.05 * (partes + 1) * api.meses.length + 0.5;
+      const mesa = cob.find((f) => f[3] === l.titulo)![ventaMesa] as number;
+      expect(Math.abs(filas.reduce((s, f) => s + (f[8] as number), 0) - mesa), l.titulo).toBeLessThanOrEqual(tol);
+    }
+    // G · AG-2: stock 0 y venta 250 por mes ⇒ IMI 0 en dic-26.
+    const g2 = h.find((f) => f[3] === "Polos G" && f[4] === "AG-2")!;
+    expect([g2[6], g2[8], g2[9]]).toEqual([0, 250 * 13, 0]);
+  });
+
+  it("sin las cifras del plan, sin la columna «Venta»", () => {
+    const sin = sinCifrasPlan(api);
+    expect(hojaPorAgrupacion(sin, FIRMES_Y_POSIBLES)[0]).not.toContain("Venta dic-26 a dic-27");
+  });
+
+  it("sin `agrupaciones` (respuesta de antes), el libro es el de la 0.33.6; con `agrupaciones = []`, la hoja va solo con la cabecera", () => {
+    expect(Object.keys(hojasCobertura(apiPantalla(), FIRMES_Y_POSIBLES))).toEqual(["cobertura", "indicador", "parametros"]);
+    const vacio = armarCobertura(entradaAg({ ...OPCIONES_GHJ, sinProyeccion: true })).api;
+    expect(hojaPorAgrupacion(vacio, FIRMES_Y_POSIBLES)).toHaveLength(1);
+    expect(hojaIndicador(vacio, FIRMES_Y_POSIBLES).some((f) => String(f[1]).startsWith("Agrupación"))).toBe(false);
+  });
+});
+
+describe("A-19 · Excel de los cruces", () => {
+  const api = conCompradores(armarCobertura(entradaAg(OPCIONES_GHJ)).api);
+
+  it("indicador: los dos cruces siempre, en el orden de R-A12 y R-A13 (el Excel no depende del selector)", () => {
+    const nombres = hojaIndicador(api, { incluirPosibles: true, mes: 0 }).map((f) => f[1]);
+    const desde = nombres.indexOf("Agrupación · AG-2") + 1;
+    expect(nombres.slice(desde)).toEqual([
+      "Agrupación × género · AG-1 · Hombre",
+      "Agrupación × género · AG-1 · Mujer",
+      "Agrupación × género · AG-1 · Infantil",
+      "Agrupación × género · AG-2 · Hombre",
+      "Agrupación × género · AG-2 · Infantil",
+      "Agrupación × comprador · AG-1 · Ana",
+      "Agrupación × comprador · AG-1 · Beto",
+      "Agrupación × comprador · AG-1 · Sin responsable",
+      "Agrupación × comprador · AG-2 · Ana",
+      "Agrupación × comprador · AG-2 · Beto",
+    ]);
+  });
+
+  it("por_agrupacion: «Compradores» = «Ana · Beto» en H, «Ana» en G, «Sin responsable» en J; nunca un correo", () => {
+    const h = hojaPorAgrupacion(api, FIRMES_Y_POSIBLES);
+    const compradores = (titulo: string) => [...new Set(h.filter((f) => f[3] === titulo).map((f) => f[5]))];
+    expect(compradores("Niñas H")).toEqual(["Ana · Beto"]);
+    expect(compradores("Polos G")).toEqual(["Ana"]);
+    expect(compradores("Blusas J")).toEqual(["Sin responsable"]);
+    expect(JSON.stringify(h)).not.toContain("@");
+  });
+
+  it("un comprador «=Ana» y una agrupación «=AG» salen como texto en indicador y en por_agrupacion, también dentro de «=Ana · Beto»", () => {
+    const peligrosa = conCompradores(armarCobertura(entradaAg({ ...OPCIONES_GHJ, maestro: MAESTRO_AG.map((a) => (a.id === AG.A1 ? { ...a, nombre: "=AG" } : a)) })).api);
+    const conNombres = { ...peligrosa, responsables: peligrosa.responsables.map((r) => (r.nombre === "Ana" ? { ...r, nombre: "=Ana" } : r)) };
+    const pa = hojaPorAgrupacion(conNombres, FIRMES_Y_POSIBLES);
+    expect(pa.some((f) => f[4] === "'=AG")).toBe(true);
+    expect(pa.some((f) => f[5] === "'=Ana · Beto")).toBe(true);
+    expect(pa.some((f) => f[5] === "'=Ana")).toBe(true);
+    const ind = hojaIndicador(conNombres, FIRMES_Y_POSIBLES);
+    expect(ind.some((f) => f[1] === "Agrupación × comprador · =AG · =Ana")).toBe(true);
+    expect(ind.some((f) => f[1] === "'=Ana" || f[1] === "Comprador · =Ana")).toBe(true);
+    for (const hoja of [pa, ind]) for (const f of hoja) for (const c of f) if (typeof c === "string") expect(c, c).not.toMatch(/^[=+\-@]/);
   });
 });

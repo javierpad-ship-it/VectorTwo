@@ -14,7 +14,7 @@ import type { HuellaBaseJson } from "@/lib/flujo/tipos";
 import { leerHuellaMesa } from "@/lib/mesa/consultas";
 import { contextoStockEstricto, db, leerCtx, resumenesDeLaminas, valoresDeCorrida, ventaPorAgrupacion, type Ctx, type ResumenesLaminas } from "@/lib/mesa/servicio";
 import type { ContextoStock } from "@/lib/mesa/servicio-stock";
-import { leerMesesDeAnio } from "@/lib/proyeccion/consultas";
+import { leerAgrupacionesMarcaTodas, leerMesesDeAnio, leerNombresAgrupacionesMarca } from "@/lib/proyeccion/consultas";
 import { falla, fallaDb, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { proyeccionDeCompras } from "@/lib/proyeccion/viva";
 import { leerAsignaciones, leerPerfiles } from "@/lib/responsables/consultas";
@@ -22,6 +22,7 @@ import { responsableValido } from "@/lib/responsables/matriz";
 import { aplicarResponsables } from "./responsables";
 import { hoyLima } from "@/lib/tiendas/estado";
 import { anioDeMesa, armarCobertura, horizonteCobertura, type AnioMesa, type CandidataCobertura, type EntradaCobertura, type LaminaInsumo, type RecepcionCobertura } from "./insumos";
+import { acumularMeses, type AgrupacionMaestro } from "./reparto";
 import { COBERTURA_POR_DEFECTO, COMPRADOR_VE_CIFRAS_PLAN, VERSION_METODO_COBERTURA } from "./parametros";
 import type { CodigoAvisoCobertura, CodigoAvisoLinea, CoberturaApi, LineaCoberturaApi } from "./tipos-api";
 
@@ -54,8 +55,22 @@ export const TTL_STOCK_MESA_MS = 60_000;
 const cacheReciente = new CacheDireccion<CoberturaApi>(TTL_STOCK_MESA_MS);
 const vistaPrimero = new Map<string, number>();
 const MAX_CLAVES_VISTAS = 64;
-/** Meses de la proyección del Flujo por GML (doce valores), por `clavesCache(huella).proyeccion|id|año`. */
-const cacheMeses = new CacheDireccion<Record<string, number[]>>();
+/**
+ * Meses de la proyección del Flujo (doce valores), por `clavesCache(huella).proyeccion|id|año`, en dos formas que salen de la MISMA lectura:
+ *   - `porGml`: la suma por GML de siempre (la curva y la venta de la línea; sin cambio desde la 0.33.6);
+ *   - `porAgrupacion` (16c): por GML × agrupación de marca, con cada `meses[i]` de cada fila en `max(0, ·)` (el peso del reparto, R-A2).
+ * La forma cambió en la 16c (antes era `Record<gml, number[]>`). La caché vive en la memoria del proceso y se vacía en cada despliegue, pero la
+ * clave igual lleva el sufijo de forma `FORMA_MESES` (seguridad 0.34.0, menor 1): si alguna vez se comparte entre procesos o se persiste, una entrada
+ * de la forma vieja nunca se lee como nueva. Al cambiar otra vez la forma, subir el sufijo (ficha 16c §3.1, M9).
+ */
+type MesesCacheados = { porGml: Record<string, number[]>; porAgrupacion: Record<string, Record<string, number[]>> };
+const FORMA_MESES = "f2";
+const cacheMeses = new CacheDireccion<MesesCacheados>();
+/**
+ * Resultados armados sin el maestro de agrupaciones (la lectura falló: todas «Sin nombre»). No se guardan en la caché, así la petición siguiente
+ * vuelve a leer el maestro (R-A6). Débil: no retiene nada.
+ */
+const sinMaestro = new WeakSet<CoberturaApi>();
 
 /** Lo que se recuerda un `503 stock_no_disponible`: en ese lapso se responde lo mismo sin volver a calcular. */
 export const TTL_FALLA_STOCK_MS = 10_000;
@@ -178,6 +193,8 @@ export function recortarParaRol(api: CoberturaApi, rol: Rol, compradorVeCifras: 
       avisos: l.avisos.filter((a) => !AVISOS_LINEA_PLAN.includes(a)),
       venta: l.venta,
       venta_extra: l.venta_extra,
+      // 16c (R-A9): stock, llegadas y venta por mes de cada agrupación, lo mismo que ya ve en la línea. Solo si viene (sin él, la línea de siempre).
+      ...(l.por_agrupacion !== undefined ? { por_agrupacion: l.por_agrupacion } : {}),
     })
   );
   const { infantil, ...resto } = api;
@@ -202,21 +219,55 @@ export function aplicarUsuario(api: CoberturaApi, combinaciones: readonly Combin
 // ─── Lecturas ───
 
 type MesesPorGml = Map<string, number[]>;
+type MesesPorGmlAgrupacion = Map<string, Map<string, number[]>>;
+type MesesLeidos = { porGml: MesesPorGml; porAgrupacion: MesesPorGmlAgrupacion };
+const sinMeses = (): MesesLeidos => ({ porGml: new Map(), porAgrupacion: new Map() });
 
-async function mesesDeAnio(d: Db, claveProyeccion: string, proyeccionId: string, anio: number): Promise<Salida<MesesPorGml>> {
-  const r = await cacheMeses.obtener(`${claveProyeccion}|${proyeccionId}|${anio}`, async () => {
+async function mesesDeAnio(d: Db, claveProyeccion: string, proyeccionId: string, anio: number): Promise<Salida<MesesLeidos>> {
+  // Ver el comentario de `cacheMeses`: la clave lleva el sufijo de forma.
+  const r = await cacheMeses.obtener(`${claveProyeccion}|${proyeccionId}|${anio}|${FORMA_MESES}`, async () => {
     const x = await leerMesesDeAnio(d, proyeccionId, anio, null);
     if (x.error) return { data: null, error: x.error };
     const porGml: Record<string, number[]> = {};
+    const porAg = new Map<string, Map<string, number[]>>();
     for (const f of x.data) {
       if (!f.meses) continue;
       const s = (porGml[f.gml_id] ??= Array.from({ length: 12 }, () => 0));
       for (let i = 0; i < 12; i++) s[i] += Number(f.meses[i] ?? 0) || 0;
+      // Todas las filas del par (g, a), cualquier equivalencia o tienda; cada mes con max(0, ·).
+      let g = porAg.get(f.gml_id);
+      if (!g) porAg.set(f.gml_id, (g = new Map()));
+      acumularMeses(g, f.agrupacion_marca_id, f.meses);
     }
-    return { data: porGml, error: null };
+    const porAgrupacion = Object.fromEntries([...porAg].map(([g, m]) => [g, Object.fromEntries(m)]));
+    return { data: { porGml, porAgrupacion }, error: null };
   });
   if (r.error) return fallaDb(r.error, "cobertura: leer los meses de la proyección");
-  return listo(new Map(Object.entries(r.data ?? {})));
+  const data = r.data ?? { porGml: {}, porAgrupacion: {} };
+  return listo({
+    porGml: new Map(Object.entries(data.porGml)),
+    porAgrupacion: new Map(Object.entries(data.porAgrupacion).map(([g, m]) => [g, new Map(Object.entries(m))])),
+  });
+}
+
+/**
+ * El maestro de agrupaciones de marca (5 filas) con dos lectores de 07k que ya existen, sin cambiarlos: `leerNombresAgrupacionesMarca` (trae
+ * `orden`) y `leerAgrupacionesMarcaTodas` (trae `activo`). Si cualquiera falla o lanza, `null`: las agrupaciones salen «Sin nombre» y Inicio
+ * responde igual (R-A6, M5); ese resultado no se guarda en la caché.
+ */
+async function maestroAgrupaciones(d: Db): Promise<AgrupacionMaestro[] | null> {
+  try {
+    const [nombres, todas] = await Promise.all([leerNombresAgrupacionesMarca(d), leerAgrupacionesMarcaTodas(d)]);
+    if (nombres.error || todas.error) {
+      console.error("[cobertura] no se pudo leer el maestro de agrupaciones de marca", (nombres.error ?? todas.error)?.message);
+      return null;
+    }
+    const orden = new Map(nombres.data.map((a) => [a.id, { orden: typeof a.orden === "number" ? a.orden : null }]));
+    return todas.data.map((a) => ({ id: a.id, nombre: a.nombre, orden: orden.get(a.id)?.orden ?? null, activa: a.activo }));
+  } catch (e) {
+    console.error("[cobertura] no se pudo leer el maestro de agrupaciones de marca", e instanceof Error ? e.message : e);
+    return null;
+  }
 }
 
 type ProyeccionLeida = { id: string; nombre: string; clave: string } | null;
@@ -361,10 +412,12 @@ async function calcular(d: Db, huella: HuellaBaseJson, kPrima: string, t: Tiempo
 
   // Meses de la proyección del Flujo (Y solo si la grilla tiene meses de Y) y lo vendido (solo si hay resto de Y que repartir), en paralelo.
   const proyeccion = proy.data;
-  const [mY, mS, vendido] = await Promise.all([
-    proyeccion && hayMesesY ? t.medir("meses_y", () => mesesDeAnio(d, proyeccion.clave, proyeccion.id, anio.anio)) : Promise.resolve(listo<MesesPorGml>(new Map())),
-    proyeccion ? t.medir("meses_y1", () => mesesDeAnio(d, proyeccion.clave, proyeccion.id, anio.anio + 1)) : Promise.resolve(listo<MesesPorGml>(new Map())),
+  // 16c: el maestro de agrupaciones solo hace falta con proyección (sin ella no hay partes, R-A7); nunca hace fallar la ruta.
+  const [mY, mS, vendido, maestro] = await Promise.all([
+    proyeccion && hayMesesY ? t.medir("meses_y", () => mesesDeAnio(d, proyeccion.clave, proyeccion.id, anio.anio)) : Promise.resolve(listo<MesesLeidos>(sinMeses())),
+    proyeccion ? t.medir("meses_y1", () => mesesDeAnio(d, proyeccion.clave, proyeccion.id, anio.anio + 1)) : Promise.resolve(listo<MesesLeidos>(sinMeses())),
     hayMesesY ? t.medir("vendido", () => vendidoPorGml(ctx, gmlIds)) : Promise.resolve(listo({ porGml: new Map<string, number>(), deSeguimiento: false })),
+    proyeccion ? t.medir("agrupaciones", () => maestroAgrupaciones(d)) : Promise.resolve([]),
   ]);
   if (mY.respuesta) return mY;
   if (mS.respuesta) return mS;
@@ -372,8 +425,18 @@ async function calcular(d: Db, huella: HuellaBaseJson, kPrima: string, t: Tiempo
 
   const s = stock.data;
   const sumaPorGml = (m: ReadonlyMap<string, readonly { unidades: number }[]>) => new Map([...m].map(([g, xs]) => [g, xs.reduce((a, x) => a + x.unidades, 0)]));
-  const candidatas: CandidataCobertura[] = [...s.candidatasPorGml.values()].flat().map((c) => ({ gml_id: c.gml_id, periodo: c.periodo, vencida: c.vencida, pendiente: c.pendiente, estado_compra: c.estado_compra }));
-  const recepciones: RecepcionCobertura[] = [...s.recepcionesPorGml.values()].flat().map((r) => ({ gml_id: r.gml_id, periodo: r.periodo, unidades: r.unidades }));
+  // 16c: el mismo stock sin sumar las agrupaciones (Σ por GML = `porGml`).
+  const porGmlAgrupacion = new Map(
+    [...s.stockPorGml].map(([g, xs]) => {
+      const m = new Map<string, number>();
+      for (const x of xs) m.set(x.agrupacion_marca_id, (m.get(x.agrupacion_marca_id) ?? 0) + x.unidades);
+      return [g, m] as const;
+    })
+  );
+  const candidatas: CandidataCobertura[] = [...s.candidatasPorGml.values()]
+    .flat()
+    .map((c) => ({ gml_id: c.gml_id, periodo: c.periodo, vencida: c.vencida, pendiente: c.pendiente, estado_compra: c.estado_compra, agrupacion_marca_id: c.agrupacion_marca_id }));
+  const recepciones: RecepcionCobertura[] = [...s.recepcionesPorGml.values()].flat().map((r) => ({ gml_id: r.gml_id, periodo: r.periodo, unidades: r.unidades, agrupacion_marca_id: r.agrupacion_marca_id }));
   const ordenGenero = new Map([...ctx.generos.keys()].map((id, i) => [id, i]));
 
   const entrada: EntradaCobertura = {
@@ -385,8 +448,11 @@ async function calcular(d: Db, huella: HuellaBaseJson, kPrima: string, t: Tiempo
     nodos: ctx.maestros.nodos.map((n) => ({ id: n.id, genero_id: n.genero_id, mundo_id: n.mundo_id, linea_id: n.linea_id, nombre: n.nombre, activo: n.activo })),
     laminas: laminasInsumo(resumenes),
     vendidoPorGml: vendido.data.porGml,
-    stock: { porGml: sumaPorGml(s.stockPorGml), candidatas, recepciones, sinReparto: s.sinReparto, sinClave: s.sinClave },
-    proyeccion: proyeccion ? { mesesY: mY.data, mesesSiguiente: mS.data } : null,
+    stock: { porGml: sumaPorGml(s.stockPorGml), candidatas, recepciones, sinReparto: s.sinReparto, sinClave: s.sinClave, porGmlAgrupacion },
+    proyeccion: proyeccion
+      ? { mesesY: mY.data.porGml, mesesSiguiente: mS.data.porGml, porAgrupacion: { mesesY: mY.data.porAgrupacion, mesesSiguiente: mS.data.porAgrupacion } }
+      : null,
+    agrupacionesMaestro: maestro,
     hayCorrida: ctx.referencia !== null,
     corridaDesactualizada: ctx.referencia !== null && kDe(ctx.referencia) !== ctx.kPrimaHoy && !ctx.soloLectura,
     vendidoDeSeguimiento: vendido.data.deSeguimiento,
@@ -398,6 +464,8 @@ async function calcular(d: Db, huella: HuellaBaseJson, kPrima: string, t: Tiempo
   const { api, cuadres } = armarCobertura(entrada);
   t.anotar("armar", performance.now() - inicio);
   if (!cuadres.stock.cuadra || !cuadres.llegadas.firmes.cuadra || !cuadres.llegadas.posibles.cuadra) console.error("[cobertura] los cuadres de stock o llegadas no cierran", JSON.stringify(cuadres));
+  if (cuadres.agrupacion && !cuadres.agrupacion.cuadra) console.error("[cobertura] las partes por agrupación no suman su línea", JSON.stringify(cuadres.agrupacion));
+  if (proyeccion && maestro === null) sinMaestro.add(api);
   return listo(api);
 }
 
@@ -450,10 +518,15 @@ export async function obtenerCobertura(usuario: UsuarioCobertura): Promise<Salid
     const clave = claveCobertura(hb, huellaMesa.data, hoy);
     const ahora = Date.now();
     const cache = ahora - primeraVez(clave, ahora) < TTL_STOCK_MESA_MS ? cacheReciente : cacheResultado;
-    const r = await cache.obtener<NextResponse>(clave, async () => {
-      const x = await calcularProtegido(d, hb, kPrima, t);
-      return x.respuesta ? { data: null, error: x.respuesta } : { data: x.data, error: null };
-    });
+    const r = await cache.obtener<NextResponse>(
+      clave,
+      async () => {
+        const x = await calcularProtegido(d, hb, kPrima, t);
+        return x.respuesta ? { data: null, error: x.respuesta } : { data: x.data, error: null };
+      },
+      // Sin el maestro de agrupaciones (todas «Sin nombre»), se responde pero no se guarda: la petición siguiente vuelve a leerlo (R-A6).
+      { vigente: (v) => !sinMaestro.has(v) }
+    );
     if (r.cacheada) t.anotar("cache", 0);
     if (r.error) return falla(sinRespuestaDoble(r.error));
     if (!r.data) return falla(errorRespuesta(MENSAJE_FALLO, 500));

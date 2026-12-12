@@ -54,6 +54,29 @@ export type CodigoAvisoLinea =
   | "curva_plana"
   | "gml_inactivo";
 
+// ─── Por agrupación de marca (ficha 16c, decisiones 483 a 487) ───
+
+/** Una agrupación de marca de la tabla «Desempeño por agrupación de marca». `orden` `null` = no está en el maestro (o no se pudo leer). */
+export type AgrupacionCoberturaApi = { id: string; nombre: string; orden: number | null; activa: boolean };
+
+/** Llegadas dispersas: solo los meses con algo, como pares [índice del mes en `meses`, unidades]. `null` = ninguna. */
+export type LlegadasDispersas = [mes: number, u: number][] | null;
+
+/**
+ * La parte de una línea (lámina) en una agrupación de marca, en forma de tupla para no repetir claves (cientos de partes):
+ * [índice en `CoberturaApi.agrupaciones`, stock de k', llegadas firmes, llegadas posibles, venta, venta_extra].
+ * `firmes` / `posibles` dispersas (casi todas las partes llegan en pocos meses o en ninguno). `venta` y `venta_extra` van a una décima, como las de
+ * la línea. Σ de las partes = la línea antes de redondear (R-A1); viaja solo si, ya redondeada, tiene stock, llegadas o venta (R-A5).
+ */
+export type ParteAgrupacionApi = [
+  agrupacion: number,
+  stock_ini: number,
+  firmes: LlegadasDispersas,
+  posibles: LlegadasDispersas,
+  venta: number[],
+  venta_extra: number[],
+];
+
 export type FuenteCierre = "aprobado" | "claudio" | null;
 export type FuenteSiguiente = "aprobado" | "claudio" | "claudio_escalado" | null;
 
@@ -100,6 +123,11 @@ export type LineaCoberturaApi = {
   /** Los `meses_promedio` meses posteriores al último de la grilla (§5.2). */
   venta_extra: number[];
   curva_origen: "proyeccion" | "grupo" | "plana";
+  /**
+   * Las partes de la línea por agrupación de marca (ficha 16c §3.1): solo las que tienen algo (R-A5); `[]` sin proyección del Flujo. Opcional en el
+   * tipo y siempre presente en producción (el servicio siempre arma la entrada por agrupación); ausente = `[]`.
+   */
+  por_agrupacion?: ParteAgrupacionApi[];
 };
 
 export type CodigoAvisoCobertura =
@@ -158,4 +186,16 @@ export type CoberturaApi = {
   lineas: LineaCoberturaApi[];
   avisos: AvisoCoberturaApi[];
   calculado_at: string;
+  /**
+   * Las agrupaciones a las que apuntan las partes (`ParteAgrupacionApi[0]` es un índice aquí), solo las que tienen alguna parte: activas primero,
+   * después por `orden` (nulos al final), por nombre y por id; un id que no está en el maestro va al final, inactivo, `orden` `null` y «Sin nombre»
+   * (R-A6). Si no se pudo leer el maestro, todas «Sin nombre», activas, `orden` `null` y por id. `[]` sin proyección. Opcional en el tipo, siempre
+   * presente en producción.
+   */
+  agrupaciones?: AgrupacionCoberturaApi[];
+  /**
+   * `lamina_id` de las láminas cuya venta se repartió con los pasos 4 a 7 de la cadena de §2.2 (subtotal, grupo, stock y llegadas, partes iguales)
+   * en algún mes con venta. Va aquí y no en `avisos` de la línea, para no cambiar la grilla (R-A10). `[]` sin proyección.
+   */
+  reparto_de_grupo?: string[];
 };

@@ -1,7 +1,20 @@
 import type { Celda, Hoja } from "@/lib/proyeccion/excel";
 import { mesCorto } from "@/lib/mesa/avisos";
 import { celdaSegura } from "@/lib/mesa/excel";
-import { BANDAS_IMI, calcularLinea, indicador, indicadorPorComprador, redondearImi, sumarLlegadas, type FilaIndicador } from "./calculo";
+import {
+  BANDAS_IMI,
+  calcularLinea,
+  expandirLlegadas,
+  indicador,
+  indicadorPorAgrupacion,
+  indicadorPorComprador,
+  nombreAgrupacion,
+  partesDeLineas,
+  redondearImi,
+  SIN_RESPONSABLE,
+  sumarLlegadas,
+  type FilaIndicador,
+} from "./calculo";
 import type { BandaImi, CoberturaApi, GrupoCobertura, Imi } from "./tipos-api";
 
 /**
@@ -72,6 +85,8 @@ export function hojaCobertura(api: CoberturaApi, o: OpcionesExcelCobertura): Hoj
 /**
  * Hoja `indicador` del mes elegido: Total, una fila por comprador («Comprador · nombre», y «Comprador · Sin responsable» si hay líneas sin
  * responsable), Hombre, Mujer e Infantil, sobre TODAS las líneas y con el interruptor de pantalla. Una línea de dos compradores cuenta en los dos.
+ * Con partes por agrupación (16c §4.3 y §12.6), después: «Agrupación · Todas», «Agrupación · nombre» y SIEMPRE los dos cruces, sea cual sea el
+ * selector de la pantalla: «Agrupación × género · nombre · Hombre», … y «Agrupación × comprador · nombre · comprador», ….
  */
 export function hojaIndicador(api: CoberturaApi, o: OpcionesExcelCobertura): Hoja {
   const i = o.mes !== undefined && o.mes >= 0 && o.mes < api.meses.length ? o.mes : 0;
@@ -100,8 +115,70 @@ export function hojaIndicador(api: CoberturaApi, o: OpcionesExcelCobertura): Hoj
     pct(f.completa.pct_venta),
   ];
   const responsablesDe = new Map(api.lineas.map((l) => [l.lamina_id, l.responsables ?? []]));
-  const compradores = indicadorPorComprador(calc, (id) => responsablesDe.get(id) ?? [], api.responsables ?? [], i, p).map((c) => fila(`Comprador · ${c.nombre}`, c.f));
-  return [cabecera, fila("Total", ind.total), ...compradores, fila("Hombre", ind.hombre), fila("Mujer", ind.mujer), fila("Infantil", ind.infantil)].map((f) => f.map(celdaSegura));
+  const de = (id: string) => responsablesDe.get(id) ?? [];
+  const compradores = indicadorPorComprador(calc, de, api.responsables ?? [], i, p).map((c) => fila(`Comprador · ${c.nombre}`, c.f));
+  const agrupacion: Celda[][] = [];
+  const ags = api.agrupaciones ?? [];
+  if (ags.length > 0) {
+    const partes = partesDeLineas(api.lineas, api.meses, api.anio, p, o.incluirPosibles);
+    const sola = indicadorPorAgrupacion(partes, ags, i, p);
+    agrupacion.push(fila("Agrupación · Todas", sola.todas), ...sola.filas.map((f) => fila(`Agrupación · ${f.nombre}`, f.f)));
+    for (const f of indicadorPorAgrupacion(partes, ags, i, p, { tipo: "genero" }).filas) for (const s of f.sub) agrupacion.push(fila(`Agrupación × género · ${f.nombre} · ${s.nombre}`, s.f));
+    const cruceComprador = { tipo: "comprador" as const, responsablesDe: de, responsables: api.responsables ?? [] };
+    for (const f of indicadorPorAgrupacion(partes, ags, i, p, cruceComprador).filas) for (const s of f.sub) agrupacion.push(fila(`Agrupación × comprador · ${f.nombre} · ${s.nombre}`, s.f));
+  }
+  return [cabecera, fila("Total", ind.total), ...compradores, fila("Hombre", ind.hombre), fila("Mujer", ind.mujer), fila("Infantil", ind.infantil), ...agrupacion].map((f) =>
+    f.map(celdaSegura)
+  );
+}
+
+/**
+ * Hoja `por_agrupacion` (16c §4.3, respuesta 4 de Javier): una fila por parte (lámina × agrupación), de TODAS las líneas, con el interruptor de
+ * pantalla: Género · Subgénero · Mundo · Línea · Agrupación · Compradores · Stock · Llega · Venta (solo si viajan las cifras del plan) · IMI por mes.
+ * «Compradores»: los nombres de los compradores de la línea unidos con « · » (nunca el correo), o «Sin responsable». Sirve para auditar una fila o
+ * una subfila de la tarjeta (un autofiltro «contiene Ana» da la subfila «PREMIUM › Ana»). Textos con `celdaSegura`.
+ */
+export function hojaPorAgrupacion(api: CoberturaApi, o: OpcionesExcelCobertura): Hoja {
+  const plan = conCifrasPlan(api);
+  const primero = api.meses[0];
+  const ultimo = api.meses[api.meses.length - 1];
+  const rango = primero && ultimo ? `${mesCorto(primero)} a ${mesCorto(ultimo)}` : "";
+  const cabecera: Celda[] = ["Género", "Subgénero", "Mundo", "Línea", "Agrupación", "Compradores", `Stock cierre ${mesCorto(api.k_prima)}`, `Llega ${rango}`.trim()];
+  if (plan) cabecera.push(`Venta ${rango}`.trim());
+  for (const m of api.meses) cabecera.push(`IMI ${mesCorto(m)}`);
+  const filas: Hoja = [cabecera];
+  const ags = api.agrupaciones ?? [];
+  const nombrePerfil = new Map((api.responsables ?? []).map((r, i) => [r.id, { nombre: r.nombre, i }]));
+  const n = api.meses.length;
+  for (const l of api.lineas) {
+    const ids = [...new Set(l.responsables ?? [])].sort((a, b) => (nombrePerfil.get(a)?.i ?? Infinity) - (nombrePerfil.get(b)?.i ?? Infinity) || a.localeCompare(b));
+    const compradores = ids.length > 0 ? ids.map((id) => nombrePerfil.get(id)?.nombre ?? "Sin nombre").join(" · ") : SIN_RESPONSABLE;
+    for (const parte of l.por_agrupacion ?? []) {
+      const [indice, stock, firmes, posibles, venta] = parte;
+      const a = ags[indice];
+      const c = calcularLinea(
+        { lamina_id: l.lamina_id, grupo: l.grupo, stock_ini: stock, llegadas: { firmes: expandirLlegadas(firmes, n), posibles: expandirLlegadas(posibles, n) }, venta, venta_extra: parte[5] },
+        api.meses,
+        api.anio,
+        api.parametros,
+        o.incluirPosibles
+      );
+      const fila: Celda[] = [
+        GRUPO[l.grupo],
+        l.grupo === "infantil" ? l.subgenero : null,
+        l.mundo,
+        l.titulo,
+        a ? nombreAgrupacion(a) : "Sin nombre",
+        compradores,
+        Math.round(stock),
+        Math.round(sumar(c.llega)),
+      ];
+      if (plan) fila.push(Math.round(sumar(venta)));
+      for (const imi of c.imi) fila.push(celdaImi(imi));
+      filas.push(fila);
+    }
+  }
+  return filas.map((f) => f.map(celdaSegura));
 }
 
 /** Hoja `parametros`: con qué se calculó (versión, las cuatro bandas y la sana, promedio, objetivo de Infantil, llegadas, corte, año, corrida, proyección y hora). */
@@ -127,7 +204,15 @@ export function hojaParametros(api: CoberturaApi, o: OpcionesExcelCobertura): Ho
   return filas.map((f) => f.map(celdaSegura));
 }
 
-/** Las tres hojas del libro de Inicio, en orden. */
-export function hojasCobertura(api: CoberturaApi, o: OpcionesExcelCobertura): Record<"cobertura" | "indicador" | "parametros", Hoja> {
-  return { cobertura: hojaCobertura(api, o), indicador: hojaIndicador(api, o), parametros: hojaParametros(api, o) };
+/**
+ * Las hojas del libro de Inicio, en orden: `cobertura`, `indicador`, `por_agrupacion` (16c; solo si la respuesta trae `agrupaciones`, que en
+ * producción siempre viene, aunque sea `[]`) y `parametros`.
+ */
+export function hojasCobertura(api: CoberturaApi, o: OpcionesExcelCobertura): Record<string, Hoja> {
+  return {
+    cobertura: hojaCobertura(api, o),
+    indicador: hojaIndicador(api, o),
+    ...(api.agrupaciones !== undefined ? { por_agrupacion: hojaPorAgrupacion(api, o) } : {}),
+    parametros: hojaParametros(api, o),
+  };
 }

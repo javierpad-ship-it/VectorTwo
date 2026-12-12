@@ -6,7 +6,19 @@ import { mezclaMundos } from "@/lib/mesa/laminas";
 import { sumarMesMesa } from "@/lib/mesa/stock";
 import type { EstadoLamina } from "@/lib/mesa/tipos-api";
 import { COLUMNAS_SI_SE_RECORTA, TOPE_COLUMNAS, VERSION_METODO_COBERTURA } from "./parametros";
+import {
+  acumularMeses,
+  aDispersas,
+  fuenteVacia,
+  ordenarAgrupaciones,
+  PASOS_DE_GRUPO,
+  repartirVenta,
+  sumarFuente,
+  type AgrupacionMaestro,
+  type FuentePeso,
+} from "./reparto";
 import type {
+  AgrupacionCoberturaApi,
   AvisoCoberturaApi,
   CodigoAvisoLinea,
   CoberturaApi,
@@ -16,6 +28,7 @@ import type {
   InfantilCoberturaApi,
   LineaCoberturaApi,
   ParametrosCoberturaApi,
+  ParteAgrupacionApi,
   Serie,
 } from "./tipos-api";
 
@@ -132,10 +145,13 @@ export function ventaPorMes(e: {
 
 // ─── §5.4 Llegadas (R-4) ───
 
-/** Lo que Inicio lee de una entrega pendiente del contexto de stock de la mesa (`CandidataLlegada`). */
-export type CandidataCobertura = { gml_id: string; periodo: string; vencida: boolean; pendiente: number; estado_compra: EstadoCompra };
-/** Una recepción registrada (por mes de recepción). Siempre firme. */
-export type RecepcionCobertura = { gml_id: string; periodo: string; unidades: number };
+/**
+ * Lo que Inicio lee de una entrega pendiente del contexto de stock de la mesa (`CandidataLlegada`). `agrupacion_marca_id` (16c): opcional; solo lo
+ * usan las partes por agrupación (sin él, una candidata va a la agrupación «» y sale como «Sin nombre»).
+ */
+export type CandidataCobertura = { gml_id: string; periodo: string; vencida: boolean; pendiente: number; estado_compra: EstadoCompra; agrupacion_marca_id?: string };
+/** Una recepción registrada (por mes de recepción). Siempre firme. `agrupacion_marca_id`, como en `CandidataCobertura`. */
+export type RecepcionCobertura = { gml_id: string; periodo: string; unidades: number; agrupacion_marca_id?: string };
 
 export const esPosible = (estado: EstadoCompra): boolean => ESTADOS_COMPRA_POSIBLES.includes(estado);
 
@@ -257,9 +273,24 @@ export type EntradaCobertura = {
     recepciones: readonly RecepcionCobertura[];
     sinReparto: { lineas: number; unidades: number };
     sinClave: { lineas: number; unidades: number; stock: number };
+    /**
+     * 16c: el stock de `k'` por GML × agrupación de marca (Σ por GML = `porGml`). Opcional: SIN él no se arman las partes por agrupación y la
+     * respuesta es la de la 0.33.6 (sin `agrupaciones`, `reparto_de_grupo` ni `por_agrupacion`). El servicio siempre lo pasa.
+     */
+    porGmlAgrupacion?: ReadonlyMap<string, ReadonlyMap<string, number>>;
   };
   /** Meses de la proyección del Flujo por GML (doce valores); `null` = sin proyección. */
-  proyeccion: { mesesY: ReadonlyMap<string, readonly number[]>; mesesSiguiente: ReadonlyMap<string, readonly number[]> } | null;
+  proyeccion: {
+    mesesY: ReadonlyMap<string, readonly number[]>;
+    mesesSiguiente: ReadonlyMap<string, readonly number[]>;
+    /**
+     * 16c: los mismos meses abiertos por GML × agrupación de marca, con cada `meses[i]` de cada fila en `max(0, ·)` (el peso del reparto de la venta,
+     * R-A2). Opcional; con `stock.porGmlAgrupacion` y sin esto, ningún peso sale de la proyección (pasos 6 y 7 de la cadena).
+     */
+    porAgrupacion?: { mesesY: ReadonlyMap<string, ReadonlyMap<string, readonly number[]>>; mesesSiguiente: ReadonlyMap<string, ReadonlyMap<string, readonly number[]>> };
+  } | null;
+  /** 16c: el maestro de agrupaciones de marca; `null` o ausente = no se pudo leer (respaldo «Sin nombre», R-A6). Solo cuenta con `stock.porGmlAgrupacion`. */
+  agrupacionesMaestro?: readonly AgrupacionMaestro[] | null;
   hayCorrida: boolean;
   /** La corrida de referencia es de un `k'` anterior al último publicado (en el año en curso de la mesa): hay que recalcular Claudio. */
   corridaDesactualizada: boolean;
@@ -273,6 +304,11 @@ export type EntradaCobertura = {
 export type Cuadres = {
   stock: { lineas: number; sin_lamina: number; sin_clave: number; total: number; cuadra: boolean };
   llegadas: Record<"firmes" | "posibles", { grilla: number; sin_lamina: number; fuera: number; total: number; cuadra: boolean }>;
+  /**
+   * 16c, R-A1: Σ de las partes de cada línea = la línea, ANTES de redondear (stock, cada mes de firmes, posibles, venta y venta_extra). `diferencia` es
+   * la mayor diferencia absoluta; `sin_peso`, las láminas cuya venta no se pudo repartir (sin ninguna agrupación conocida). Solo con las partes.
+   */
+  agrupacion?: { diferencia: number; sin_peso: number; cuadra: boolean };
 };
 
 const ORDEN_GRUPO: Record<GrupoCobertura, number> = { hombre: 0, mujer: 1, infantil: 2 };
@@ -312,6 +348,8 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
     base: number | null;
     aperturas: number;
     mesesSig: number[];
+    /** 16c: la proyección de la lámina por agrupación (Σ de sus GML, cada valor con `max(0, ·)`). */
+    fuente: FuentePeso;
   };
   const bases: Base[] = laminas.map((l) => {
     const genero = generos.get(l.genero_id) as GeneroCobertura;
@@ -337,6 +375,7 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
       base: aprobada ? (l.aprobacion?.siguiente ?? null) : l.claudio.siguiente === null ? null : l.claudio.siguiente + sumaAperturas,
       aperturas: aprobada ? (l.aprobacion?.siguiente_aperturas ?? 0) : sumaAperturas,
       mesesSig: sumarMeses(e.proyeccion?.mesesSiguiente ?? null, gmlIds),
+      fuente: fuenteDeGml(e.proyeccion?.porAgrupacion ?? null, gmlIds),
     };
   });
 
@@ -357,6 +396,15 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
     crudoSubtotal.set(b.subtotal, c);
   }
   for (const [k, c] of crudoSubtotal) curvaSubtotal.set(k, curvaNormalizada(c));
+
+  // 16c: partes por agrupación de marca (solo si el servicio pasó el stock por GML × agrupación; sin proyección, todo vacío, R-A7).
+  const conPartes = e.stock.porGmlAgrupacion !== undefined;
+  const armaPartes = conPartes && e.proyeccion !== null;
+  const partes = armaPartes ? prepararPartes(e, bases) : null;
+  const partesCrudas = new Map<string, ParteCruda[]>();
+  const repartoDeGrupo = new Set<string>();
+  let diferenciaPartes = 0;
+  let sinPeso = 0;
 
   const lineas: (LineaCoberturaApi & { _orden: [number, number, string, number, string] })[] = [];
   let sumaFirmes = 0;
@@ -413,6 +461,14 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
     fueraLineas = { firmes: fueraLineas.firmes + ll.fuera.firmes, posibles: fueraLineas.posibles + ll.fuera.posibles };
     vencidasFirmes += ll.vencidas.firmes;
     vencidasPosibles += ll.vencidas.posibles;
+
+    if (partes) {
+      const r = partes.deLamina({ b, meses, Y, venta: v.venta, venta_extra: v.venta_extra });
+      if (r.deGrupo) repartoDeGrupo.add(b.l.id);
+      if (r.sinPeso) sinPeso += 1;
+      diferenciaPartes = Math.max(diferenciaPartes, diferenciaParticion(r.partes, { stock, serie: ll.serie, venta: v.venta, venta_extra: v.venta_extra }));
+      partesCrudas.set(b.l.id, r.partes);
+    }
 
     lineas.push({
       lamina_id: b.l.id,
@@ -475,6 +531,26 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
     stock: { lineas: stockLineas, sin_lamina: stockSinLamina, sin_clave: e.stock.sinClave.stock, total: totalStock, cuadra: cerca(stockLineas + stockSinLamina + e.stock.sinClave.stock, totalStock) },
     llegadas: { firmes: cuadreSerie("firmes", sumaFirmes), posibles: cuadreSerie("posibles", sumaPosibles) },
   };
+  if (partes) cuadres.agrupacion = { diferencia: diferenciaPartes, sin_peso: sinPeso, cuadra: diferenciaPartes < 1e-6 && sinPeso === 0 };
+
+  // 16c: las partes viajan redondeadas (R-A5 decide con lo redondeado) y apuntan a `agrupaciones` por índice.
+  const sinOrden = lineas.map(({ _orden, ...l }) => {
+    void _orden;
+    return l;
+  });
+  let agrupaciones: AgrupacionCoberturaApi[] = [];
+  let lineasApi: LineaCoberturaApi[] = sinOrden;
+  if (conPartes) {
+    const redondeadas = new Map([...partesCrudas].map(([id, ps]) => [id, ps.map(redondearParte).filter(parteConAlgo)]));
+    agrupaciones = ordenarAgrupaciones(e.agrupacionesMaestro ?? null, [...redondeadas.values()].flatMap((ps) => ps.map((p) => p.agrupacion)));
+    const indice = new Map(agrupaciones.map((a, i) => [a.id, i]));
+    lineasApi = sinOrden.map((l) => ({
+      ...l,
+      por_agrupacion: (redondeadas.get(l.lamina_id) ?? [])
+        .map((p): ParteAgrupacionApi => [indice.get(p.agrupacion) ?? -1, p.stock_ini, aDispersas(p.firmes), aDispersas(p.posibles), p.venta, p.venta_extra])
+        .sort((a, b) => a[0] - b[0]),
+    }));
+  }
 
   // Avisos generales.
   const primerMes = meses[0] ? mesCorto(meses[0]) : "";
@@ -526,13 +602,151 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
       mis_gm: false,
       responsables: [],
       infantil,
-      lineas: lineas.map(({ _orden, ...l }) => {
-        void _orden;
-        return l;
-      }),
+      lineas: lineasApi,
       avisos,
       calculado_at: e.calculadoAt,
+      ...(conPartes ? { agrupaciones, reparto_de_grupo: sinOrden.map((l) => l.lamina_id).filter((id) => repartoDeGrupo.has(id)) } : {}),
     },
     cuadres,
   };
 }
+
+// ─── 16c: partes por agrupación de marca ───
+
+/** Una parte SIN redondear (o ya redondeada, con `redondearParte`), con el id de su agrupación. */
+export type ParteCruda = { agrupacion: string; stock_ini: number; firmes: number[]; posibles: number[]; venta: number[]; venta_extra: number[] };
+
+/** La proyección de unos GML por agrupación, con cada valor en `max(0, ·)` (pasos 1 a 3 de la cadena). */
+function fuenteDeGml(
+  p: { mesesY: ReadonlyMap<string, ReadonlyMap<string, readonly number[]>>; mesesSiguiente: ReadonlyMap<string, ReadonlyMap<string, readonly number[]>> } | null,
+  gmlIds: readonly string[]
+): FuentePeso {
+  const f = fuenteVacia();
+  if (!p) return f;
+  for (const g of gmlIds) {
+    for (const [ag, m] of p.mesesY.get(g) ?? []) acumularMeses(f.y, ag, m);
+    for (const [ag, m] of p.mesesSiguiente.get(g) ?? []) acumularMeses(f.y1, ag, m);
+  }
+  return f;
+}
+
+const agDe = (x: { agrupacion_marca_id?: string }): string => x.agrupacion_marca_id ?? "";
+
+/**
+ * Lo que se arma una vez por respuesta para repartir: los subtotales y grupos de pantalla (pasos 4 y 5), las agrupaciones activas (paso 7: las del
+ * maestro; sin maestro, todas las que aparecen en los datos) y las candidatas y recepciones por GML. Devuelve la función que parte una lámina.
+ */
+function prepararPartes(
+  e: EntradaCobertura,
+  bases: readonly { l: LaminaInsumo; grupo: GrupoCobertura; gmlIds: string[]; subtotal: string; fuente: FuentePeso }[]
+) {
+  const subtotales = new Map<string, FuentePeso>();
+  const grupos = new Map<GrupoCobertura, FuentePeso>();
+  for (const b of bases) {
+    const s = subtotales.get(b.subtotal) ?? fuenteVacia();
+    sumarFuente(s, b.fuente);
+    subtotales.set(b.subtotal, s);
+    const g = grupos.get(b.grupo) ?? fuenteVacia();
+    sumarFuente(g, b.fuente);
+    grupos.set(b.grupo, g);
+  }
+  const porGmlAg = e.stock.porGmlAgrupacion ?? new Map<string, ReadonlyMap<string, number>>();
+  const porGml = <T extends { gml_id: string }>(xs: readonly T[]): Map<string, T[]> => {
+    const m = new Map<string, T[]>();
+    for (const x of xs) {
+      const lista = m.get(x.gml_id);
+      if (lista) lista.push(x);
+      else m.set(x.gml_id, [x]);
+    }
+    return m;
+  };
+  const candidatasPorGml = porGml(e.stock.candidatas);
+  const recepcionesPorGml = porGml(e.stock.recepciones);
+
+  const enDatos = new Set<string>();
+  for (const m of porGmlAg.values()) for (const ag of m.keys()) enDatos.add(ag);
+  for (const c of e.stock.candidatas) enDatos.add(agDe(c));
+  for (const r of e.stock.recepciones) enDatos.add(agDe(r));
+  for (const b of bases) for (const ag of [...b.fuente.y.keys(), ...b.fuente.y1.keys()]) enDatos.add(ag);
+  const maestro = e.agrupacionesMaestro ?? null;
+  const delMaestro = maestro ? maestro.filter((a) => a.activa).map((a) => a.id) : [];
+  // Sin maestro (o sin ninguna activa), partes iguales entre las que aparecen en los datos.
+  const activas = (delMaestro.length > 0 ? delMaestro : [...enDatos].filter((ag) => ag !== "")).sort();
+  const n = (meses: readonly string[]) => meses.length;
+
+  return {
+    deLamina(x: {
+      b: { l: LaminaInsumo; grupo: GrupoCobertura; gmlIds: string[]; subtotal: string; fuente: FuentePeso };
+      meses: readonly string[];
+      Y: number;
+      venta: readonly number[];
+      venta_extra: readonly number[];
+    }): { partes: ParteCruda[]; deGrupo: boolean; sinPeso: boolean } {
+      const { b, meses } = x;
+      const gml = new Set(b.gmlIds);
+      // Stock por agrupación.
+      const stock = new Map<string, number>();
+      for (const g of b.gmlIds) for (const [ag, u] of porGmlAg.get(g) ?? []) stock.set(ag, (stock.get(ag) ?? 0) + u);
+      // Llegadas por agrupación: las mismas candidatas y recepciones de la línea, separadas por su agrupación.
+      const cands = b.gmlIds.flatMap((g) => candidatasPorGml.get(g) ?? []);
+      const recs = b.gmlIds.flatMap((g) => recepcionesPorGml.get(g) ?? []);
+      const agsLlegadas = new Set([...cands.map(agDe), ...recs.map(agDe)]);
+      const llegadas = new Map<string, Serie>();
+      for (const ag of agsLlegadas) {
+        const ll = llegadasDeLamina({ meses, kPrima: e.kPrima, gmlIds: gml, candidatas: cands.filter((c) => agDe(c) === ag), recepciones: recs.filter((r) => agDe(r) === ag) });
+        llegadas.set(ag, ll.serie);
+      }
+      // Paso 6: stock + llegadas (firmes y posibles) por agrupación.
+      const stockYLlegadas = new Map<string, number>(stock);
+      for (const [ag, s] of llegadas) stockYLlegadas.set(ag, (stockYLlegadas.get(ag) ?? 0) + suma(s.firmes) + suma(s.posibles));
+      const v = repartirVenta({
+        meses,
+        anio: x.Y,
+        venta: x.venta,
+        venta_extra: x.venta_extra,
+        cadena: {
+          lamina: b.fuente,
+          subtotal: subtotales.get(b.subtotal) ?? fuenteVacia(),
+          grupo: grupos.get(b.grupo) ?? fuenteVacia(),
+          stockYLlegadas,
+          activas,
+          leidoY: meses.some((m) => m.startsWith(String(x.Y))),
+        },
+      });
+      const ags = [...new Set([...stock.keys(), ...llegadas.keys(), ...v.porAgrupacion.keys()])].sort();
+      const ceros = () => Array.from({ length: n(meses) }, () => 0);
+      const partes = ags.map((ag): ParteCruda => {
+        const ll = llegadas.get(ag);
+        const vv = v.porAgrupacion.get(ag);
+        return {
+          agrupacion: ag,
+          stock_ini: stock.get(ag) ?? 0,
+          firmes: ll ? ll.firmes : ceros(),
+          posibles: ll ? ll.posibles : ceros(),
+          venta: vv ? vv.venta : ceros(),
+          venta_extra: vv ? vv.venta_extra : x.venta_extra.map(() => 0),
+        };
+      });
+      return { partes, deGrupo: PASOS_DE_GRUPO.some((p) => v.pasos.has(p)), sinPeso: v.sinPeso };
+    },
+  };
+}
+
+/** R-A1: la mayor diferencia absoluta entre Σ de las partes y la línea (stock y cada mes de firmes, posibles, venta y venta_extra), sin redondear. */
+export function diferenciaParticion(partes: readonly ParteCruda[], l: { stock: number; serie: Serie; venta: readonly number[]; venta_extra: readonly number[] }): number {
+  let d = Math.abs(partes.reduce((s, p) => s + p.stock_ini, 0) - l.stock);
+  const serie = (k: "firmes" | "posibles" | "venta" | "venta_extra", linea: readonly number[]) =>
+    linea.forEach((x, i) => (d = Math.max(d, Math.abs(partes.reduce((s, p) => s + (p[k][i] ?? 0), 0) - x))));
+  serie("firmes", l.serie.firmes);
+  serie("posibles", l.serie.posibles);
+  serie("venta", l.venta);
+  serie("venta_extra", l.venta_extra);
+  return d;
+}
+
+/** La venta de la parte a una décima, como la de la línea (stock y llegadas, tal cual). */
+export const redondearParte = (p: ParteCruda): ParteCruda => ({ ...p, venta: p.venta.map(aDecima), venta_extra: p.venta_extra.map(aDecima) });
+
+/** R-A5, con los valores ya redondeados: viaja si tiene stock, alguna llegada o alguna venta (incluida `venta_extra`). */
+export const parteConAlgo = (p: ParteCruda): boolean =>
+  p.stock_ini > 0 || p.firmes.some((x) => x > 0) || p.posibles.some((x) => x > 0) || p.venta.some((x) => x > 0) || p.venta_extra.some((x) => x > 0);

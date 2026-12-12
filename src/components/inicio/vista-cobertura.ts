@@ -1,6 +1,21 @@
 import { puedeSerResponsableGm, veSoloSusGmEnLlegadas, type Rol } from "@/lib/auth/roles";
 import { puedeVerRuta } from "@/lib/nav";
-import { agregar, BANDAS_IMI, bandaDe, calcularLinea, etiquetaImi, redondearImi, type Banda, type FilaIndicador, type LineaCalculada } from "@/lib/cobertura/calculo";
+import {
+  agregar,
+  BANDAS_IMI,
+  bandaDe,
+  calcularLinea,
+  CLAVE_TODAS_AGRUPACIONES,
+  conteoAgrupaciones,
+  etiquetaImi,
+  NOMBRE_TODAS_AGRUPACIONES,
+  pctVentaAgrupacion,
+  redondearImi,
+  type Banda,
+  type FilaAgrupacion,
+  type FilaIndicador,
+  type LineaCalculada,
+} from "@/lib/cobertura/calculo";
 import type { BandaImi, CodigoAvisoLinea, CoberturaApi, GrupoCobertura, Imi, LineaCoberturaApi } from "@/lib/cobertura/tipos-api";
 import { formatearDecimal, formatearNumero, MESES_CORTOS } from "@/lib/formato";
 import { coincideBusqueda } from "@/lib/mesa/laminas";
@@ -225,9 +240,11 @@ export type FiltrosCobertura = {
   mes: string | null;
   /** `true` = «Mis GM» elegido, `false` = «Todas» elegido, `null` = sin elegir (rige `alcanceInicial`). */
   mio: boolean | null;
+  /** 16c §12.2: el cruce de la tarjeta por agrupación de marca (`cruce=genero|comprador`); `null` = «—» (también ante un valor desconocido). */
+  cruce: CruceUrl | null;
 };
 
-export const FILTROS_COBERTURA_VACIOS: FiltrosCobertura = { genero: null, mundo: null, q: "", mes: null, mio: null };
+export const FILTROS_COBERTURA_VACIOS: FiltrosCobertura = { genero: null, mundo: null, q: "", mes: null, mio: null, cruce: null };
 
 const MAX_Q = 120;
 const UUID_MUNDO = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -246,12 +263,14 @@ export function leerFiltrosCobertura(get: (clave: string) => string | null): Fil
   const mundo = get("mundo");
   const mes = get("mes");
   const mio = get("mio");
+  const cruce = get("cruce");
   return {
     genero: g,
     mundo: g !== null && mundo !== null && esClaveMundo(g, mundo) ? mundo : null,
     q: (get("q") ?? "").slice(0, MAX_Q),
     mes: mes !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(mes) ? mes : null,
     mio: mio === "1" ? true : mio === "0" ? false : null,
+    cruce: cruce === "genero" || cruce === "comprador" ? cruce : null,
   };
 }
 
@@ -487,3 +506,82 @@ export function enlaceFlujo(l: Pick<LineaCoberturaApi, "gml" | "mundo_id" | "mia
 
 /** ¿El título de la línea abre la Mesa? Quien puede abrirla (admin, planner y gerente); el comprador va al Flujo. */
 export const tituloAbreMesa = (rol: Rol): boolean => puedeVerRuta(rol, "/planificacion/mesa");
+
+// ─── Por agrupación de marca y sus cruces (ficha 16c §4 y §12) ───
+
+/** Valor del parámetro `cruce` de la URL (sin cruce no se escribe). */
+export type CruceUrl = "genero" | "comprador";
+/** Las tres opciones del selector «Cruzar con»: «—» (`ninguno`), «Género» y «Comprador». */
+export type CruceVista = "ninguno" | CruceUrl;
+
+/**
+ * Opciones del selector «Cruzar con» (R-A11): sin agrupaciones (sin proyección del Flujo, R-A7) no hay selector; «Comprador» solo si la tarjeta
+ * «Desempeño por comprador» se muestra (algún comprador con líneas en el alcance, decisión 478).
+ */
+export function opcionesCruce(hayAgrupaciones: boolean, hayCompradores: boolean): CruceVista[] {
+  if (!hayAgrupaciones) return [];
+  return hayCompradores ? ["ninguno", "genero", "comprador"] : ["ninguno", "genero"];
+}
+
+/** El cruce que rige: el de la URL si está entre las opciones; si no (o sin URL), «—». */
+export function cruceVigente(cruce: CruceUrl | null, opciones: readonly CruceVista[]): CruceVista {
+  return cruce !== null && opciones.includes(cruce) ? cruce : "ninguno";
+}
+
+/** Encabezado de la primera columna: «Agrupación», «Agrupación › Género» o «Agrupación › Comprador». */
+export function columnaAgrupacion(cruce: CruceVista): string {
+  return cruce === "genero" ? "Agrupación › Género" : cruce === "comprador" ? "Agrupación › Comprador" : "Agrupación";
+}
+
+/** Rótulo de la lista de subfilas en el celular: «Por género» o «Por comprador». */
+export const rotuloCruce = (cruce: CruceUrl): string => (cruce === "genero" ? "Por género" : "Por comprador");
+
+/**
+ * Chip de la tarjeta (16c §4): las agrupaciones visibles, sin «Todas» («5 agrupaciones»); con cruce, además los géneros o los compradores que
+ * aparecen en alguna subfila, sin contar «Sin responsable» («5 agrupaciones · 3 géneros», «5 agrupaciones · 4 compradores»).
+ */
+export function textoConteoAgrupaciones(filas: readonly FilaAgrupacion[], cruce: CruceVista): string {
+  const c = conteoAgrupaciones(filas);
+  const base = contar(c.agrupaciones, "agrupación", "agrupaciones");
+  if (cruce === "genero") return `${base} · ${contar(c.generos, "género", "géneros")}`;
+  if (cruce === "comprador") return `${base} · ${contar(c.compradores, "comprador", "compradores")}`;
+  return base;
+}
+
+/** «12.3% de la venta» bajo el nombre de cada agrupación (I1); «< 0.1% de la venta» si es menor; `null` si «Todas» no tiene venta. */
+export function textoPctVentaAgrupacion(x: number | null): string | null {
+  if (x === null) return null;
+  if (x > 0 && x < 0.1) return `< ${porcentaje(0.1)}% de la venta`;
+  return `${porcentaje(x)}% de la venta`;
+}
+
+/**
+ * Una fila de la tarjeta por agrupación, lista para `TablaCobertura` (la misma forma de `FilaTablaCobertura`, sin depender de React):
+ * «Todas» `nivel: "total"`; cada agrupación sin `nivel` y con su «% de la venta» en `extra`; cada subfila `nivel: "sub"` con la `clave` de su
+ * agrupación en `padre` (claves `a:todas`, `a:<id>` y `${padre}|${sub}`, únicas aunque un comprador se repita bajo varias agrupaciones, M3).
+ */
+export type FilaAgrupacionVista = { clave: string; nombre: string; f: FilaIndicador; extra?: string; nivel?: "total" | "sub"; padre?: string };
+
+export function filasTablaAgrupacion(r: { todas: FilaIndicador; filas: readonly FilaAgrupacion[] }): FilaAgrupacionVista[] {
+  const filas: FilaAgrupacionVista[] = [{ clave: CLAVE_TODAS_AGRUPACIONES, nombre: NOMBRE_TODAS_AGRUPACIONES, f: r.todas, nivel: "total" }];
+  for (const a of r.filas) {
+    const extra = textoPctVentaAgrupacion(pctVentaAgrupacion(a.f, r.todas));
+    filas.push({ clave: a.clave, nombre: a.nombre, f: a.f, ...(extra !== null ? { extra } : {}) });
+    for (const s of a.sub) filas.push({ clave: s.clave, nombre: s.nombre, f: s.f, nivel: "sub", padre: a.clave });
+  }
+  return filas;
+}
+
+/** Líneas del alcance cuya venta se repartió con el peso de su grupo (pasos 4 a 7 de §2.2; I3): una nota bajo la tabla, no un aviso por línea. */
+export function lineasConRepartoDeGrupo(lineas: readonly Pick<LineaCoberturaApi, "lamina_id">[], reparto: readonly string[] | undefined): number {
+  if (!reparto || reparto.length === 0) return 0;
+  const ids = new Set(reparto);
+  return lineas.filter((l) => ids.has(l.lamina_id)).length;
+}
+
+/** La nota de reparto (16c §4), en singular o plural; `null` sin líneas así. */
+export function notaRepartoDeGrupo(n: number): string | null {
+  if (n <= 0) return null;
+  const sujeto = n === 1 ? "1 línea no tiene" : `${n} líneas no tienen`;
+  return `${sujeto} venta proyectada por agrupación: su venta se repartió con el peso de su mundo o de su género, o, sin eso, con su stock y sus llegadas.`;
+}

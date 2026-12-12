@@ -1,7 +1,10 @@
+import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { aDecima, ajusteInfantil, anioDeMesa, armarCobertura, curvaNormalizada, horizonteCobertura, mundoDeLinea, ventaPorMes } from "@/lib/cobertura/insumos";
 import { COBERTURA_POR_DEFECTO } from "@/lib/cobertura/parametros";
+import { aplicarResponsables } from "@/lib/cobertura/responsables";
 import { entrada, G, GEN, LAMINAS, lamina, MUNDO, STOCK } from "./cobertura.fixture";
+import { escenarioTamano, PERFILES_QA } from "./cobertura.tamano.fixture";
 
 /** M16 · ficha 16 §6.1: C-6 (Infantil), C-8 (resto de Y), C-9 y C-9b (año y horizonte), C-10 y C-10b (mundo y subgénero), C-16 (desactualizada). */
 
@@ -210,4 +213,36 @@ describe("C-16 · lámina desactualizada", () => {
     expect(sin.lineas.every((l) => l.curva_origen === "plana")).toBe(true);
     expect(sin.avisos.map((a) => a.codigo)).toContain("proyeccion_ausente");
   });
+});
+
+describe("A-9 · tamaño de la respuesta con las partes por agrupación (ficha 16c §3.3)", () => {
+  /**
+   * Escenario de QA de la ficha 16 (212 × 3 y 300 × 2) con 4 agrupaciones por lámina, JSON del admin con los compradores aplicados. Medido el
+   * 2026-12-12 con este generador: 212 × 3 = 402,3 KB (57,8 KB con gzip; 311,4 KB sin partes) y 300 × 2 = 491,7 KB (72,8 KB con gzip; 367,9 KB sin
+   * partes), unos 110 bytes por parte. Umbral = lo medido + 15 %, siempre ≤ 600 KB; con gzip, el presupuesto de 80 KB. `qa` puede ajustarlo midiendo.
+   */
+  for (const [n, g, umbralKb] of [
+    [212, 3, 463],
+    [300, 2, 566],
+  ] as const) {
+    it(`${n} láminas × ${g} GML: bajo el umbral y con gzip ≤ 80 KB; venta de las partes a una décima y llegadas dispersas`, () => {
+      const { entrada: e, asignaciones } = escenarioTamano(n, g);
+      const api = aplicarResponsables(armarCobertura(e).api, asignaciones, PERFILES_QA);
+      const json = JSON.stringify({ data: api });
+      const kb = json.length / 1024;
+      expect(kb).toBeLessThan(umbralKb);
+      expect(kb).toBeLessThanOrEqual(600);
+      expect(gzipSync(json).length / 1024).toBeLessThanOrEqual(80);
+      const partes = api.lineas.flatMap((l) => l.por_agrupacion ?? []);
+      expect(partes.length).toBeGreaterThan(n * 3);
+      for (const p of partes) {
+        for (const x of [...p[4], ...p[5]]) expect(String(x)).toMatch(/^\d+(\.\d)?$/);
+        for (const ll of [p[2], p[3]]) {
+          if (ll === null) continue;
+          expect(ll.length).toBeGreaterThan(0);
+          for (const [i, u] of ll) expect([Number.isInteger(i) && i >= 0 && i < api.meses.length, u > 0]).toEqual([true, true]);
+        }
+      }
+    });
+  }
 });

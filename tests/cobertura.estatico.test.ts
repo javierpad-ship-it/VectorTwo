@@ -85,6 +85,15 @@ describe("dónde corre cada archivo", () => {
   it("tipos-api.ts y parametros.ts solo importan tipos", () => {
     for (const f of ["tipos-api.ts", "parametros.ts"]) for (const m of fuente(f).matchAll(/^import\s+(type\s+)?/gm)) expect(m[1], f).toBe("type ");
   });
+  it("16c: reparto.ts es puro (solo tipos de ./tipos-api, sin servidor ni base) y el maestro se lee con los lectores de 07k sin cambiarlos", () => {
+    const t = fuente("reparto.ts");
+    for (const m of t.matchAll(/^import\s+(type\s+)?[^;]*?from\s+"([^"]+)";/gm)) expect(`${m[1] ?? ""}${m[2]}`).toBe("type ./tipos-api");
+    expect(t).not.toMatch(/server-only|node:|@\/lib\/supabase/);
+    const s = fuente("servicio.ts");
+    expect(s).toMatch(/leerNombresAgrupacionesMarca\(d\)/);
+    expect(s).toMatch(/leerAgrupacionesMarcaTodas\(d\)/);
+    expect(s).not.toMatch(/leerAgrupacionesActivas/);
+  });
   it("servicio.ts empieza con import \"server-only\"", () => {
     expect(fuente("servicio.ts").trimStart().startsWith('import "server-only";')).toBe(true);
   });

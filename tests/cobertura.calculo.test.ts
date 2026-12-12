@@ -1,9 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { agregar, BANDAS_IMI, bandaDe, calcularLinea, etiquetaImi, imiDeLinea, indicador, redondearImi, sumarLlegadas, type LineaCalculada } from "@/lib/cobertura/calculo";
+import {
+  agregar,
+  BANDAS_IMI,
+  bandaDe,
+  calcularLinea,
+  etiquetaImi,
+  imiDeLinea,
+  indicador,
+  indicadorPorAgrupacion,
+  partesDeLinea,
+  partesDeLineas,
+  pctVentaAgrupacion,
+  redondearImi,
+  sumarLlegadas,
+  type LineaCalculada,
+} from "@/lib/cobertura/calculo";
 import { armarCobertura } from "@/lib/cobertura/insumos";
 import { COBERTURA_POR_DEFECTO } from "@/lib/cobertura/parametros";
-import type { LineaCoberturaApi } from "@/lib/cobertura/tipos-api";
-import { entrada, MESES, Y } from "./cobertura.fixture";
+import type { CoberturaApi, LineaCoberturaApi } from "@/lib/cobertura/tipos-api";
+import { AG, BETO, conCompradores, entradaAg, GML, OPCIONES_GHJ, RESPONSABLES } from "./cobertura.agrupacion.fixture";
+import { cand, entrada, MESES, Y } from "./cobertura.fixture";
 import { notaSinImi, textoLineasIndicador } from "@/components/inicio/vista-cobertura";
 
 /** M16 · ficha 16 §6.1, C-1 a C-5: el cálculo puro (`calculo.ts`) sobre los insumos que arma `insumos.ts` con las láminas A a E. */
@@ -216,5 +232,91 @@ describe("C-6 · cuatro bandas (ajuste de Javier, 2026-12-11): < 2 quiebre, 2–
       expect(BANDAS_IMI.reduce((t, b) => t + (f.pct_venta[b] ?? 0), 0)).toBeCloseTo(100, 9);
     }
     expect(ind.infantil.pct).toEqual({ quiebre: null, bajo: null, sano: null, exceso: null });
+  });
+});
+
+// ─── Ficha 16c: A-7 (R-A8) y A-16 (R-A15) ───
+
+describe("A-7 · R-A8: indicadorPorAgrupacion respeta «Mis GM», el interruptor y el mes", () => {
+  const ag = [
+    { id: "ag-1", nombre: "AG-1", orden: 10, activa: true },
+    { id: "ag-2", nombre: "AG-2", orden: 20, activa: true },
+  ];
+  const meses = MESES;
+  const cien = Array.from({ length: meses.length }, () => 100);
+  /** Una línea a mano con partes: venta 100 por mes en cada parte (avg 100) y el stock que da el IMI de dic-26 pedido. */
+  const conPartes = (id: string, mia: boolean, partes: [number, number, [number, number][] | null][]): LineaCoberturaApi =>
+    ({
+      ...linea("a"),
+      lamina_id: id,
+      grupo: "hombre",
+      mia,
+      por_agrupacion: partes.map(([i, stock, posibles]) => [i, stock, null, posibles, cien, [100, 100, 100]]),
+    }) as LineaCoberturaApi;
+  // dic-26: end = stock − 100, avg = 100 ⇒ 1,99 (quiebre), 3,99 (bajo), 8,01 (exceso); «x» con 400 posibles en dic-26.
+  const lineas = [conPartes("x", true, [[0, 299, [[0, 400]]], [1, 499, null]]), conPartes("y", false, [[1, 901, null]])];
+  const calc = (ls: LineaCoberturaApi[], posibles: boolean) => ls.flatMap((l) => partesDeLinea(l, meses, Y, P, posibles));
+
+  it("bandas con el IMI real en una parte: 1,99 quiebre, 3,99 bajo, 8,01 exceso (aunque se vean 2,0 · 4,0 · 8,0)", () => {
+    const t = indicadorPorAgrupacion(calc(lineas, false), ag, 0, P);
+    expect(t.filas.map((f) => f.f.conteo)).toEqual([
+      { quiebre: 1, bajo: 0, sano: 0, exceso: 0 },
+      { quiebre: 0, bajo: 1, sano: 0, exceso: 1 },
+    ]);
+    expect(t.filas.map((f) => pctVentaAgrupacion(f.f, t.todas) ?? 0).reduce((s, x) => s + x, 0)).toBeCloseTo(100, 9);
+  });
+
+  it("el interruptor suma las posibles de cada parte: AG-1 pasa de quiebre (1,99) a sano (5,99)", () => {
+    expect(indicadorPorAgrupacion(calc(lineas, true), ag, 0, P).filas[0].f.conteo.sano).toBe(1);
+  });
+
+  it("«Mis GM»: solo las partes de las líneas mías; una agrupación sin partes en el alcance no sale", () => {
+    const solo = indicadorPorAgrupacion(calc([lineas[1]], false), ag, 0, P);
+    expect(solo.filas.map((f) => f.id)).toEqual(["ag-2"]);
+    const mias = indicadorPorAgrupacion(calc(lineas.filter((l) => l.mia), false), ag, 0, P);
+    expect([mias.todas.lineas, mias.filas.length]).toEqual([2, 2]);
+  });
+
+  it("el mes: en feb-27 (sin llegadas) todas bajan; las filas siguen sumando «Todas»", () => {
+    const t = indicadorPorAgrupacion(calc(lineas, true), ag, 2, P);
+    expect(t.filas.reduce((s, f) => s + f.f.lineas, 0)).toBe(t.todas.lineas);
+    expect(t.todas.conteo.exceso).toBe(0);
+  });
+});
+
+describe("A-16 · R-A15: los cruces con «Mis GM» de Beto, el interruptor y el mes", () => {
+  const de = (api: CoberturaApi) => {
+    const m = new Map(api.lineas.map((l) => [l.lamina_id, l.responsables]));
+    return (id: string) => m.get(id) ?? [];
+  };
+  const posibleG = { ...cand(GML.G, "2026-12", 1000, "borrador"), agrupacion_marca_id: AG.A2 };
+  const api = conCompradores(armarCobertura(entradaAg({ ...OPCIONES_GHJ, candidatas: [posibleG] })).api);
+  const cruce = { tipo: "comprador" as const, responsablesDe: de(api), responsables: RESPONSABLES };
+
+  it("«Mis GM» de Beto (solo H): «Todas» 2 partes Sano 100 %; AG-1 › Ana 1 y AG-1 › Beto 1, sin «Sin responsable»", () => {
+    const deBeto = api.lineas.filter((l) => l.responsables.includes(BETO));
+    const t = indicadorPorAgrupacion(partesDeLineas(deBeto, api.meses, api.anio, P, true), api.agrupaciones ?? [], 0, P, cruce);
+    expect([t.todas.lineas, t.todas.pct.sano]).toEqual([2, 100]);
+    expect(t.filas[0].sub.map((s) => [s.nombre, s.f.lineas])).toEqual([
+      ["Ana", 1],
+      ["Beto", 1],
+    ]);
+  });
+
+  it("el interruptor y el mes cambian las subfilas igual que las filas", () => {
+    const fila = (posibles: boolean, i: number, tipo: "genero" | "comprador") => {
+      const t = indicadorPorAgrupacion(partesDeLineas(api.lineas, api.meses, api.anio, P, posibles), api.agrupaciones ?? [], i, P, tipo === "genero" ? { tipo } : cruce);
+      return t.filas[1];
+    };
+    // AG-2 de G: sin las posibles, quiebre (0 / 250); con las 1 000 de dic-26, bajo (750 / 250 = 3).
+    expect(fila(false, 0, "genero").sub[0].f.conteo.quiebre).toBe(1);
+    expect(fila(true, 0, "genero").sub[0].f.conteo.bajo).toBe(1);
+    expect(fila(true, 0, "genero").f.conteo.bajo).toBe(1);
+    // Ana (G y H) en AG-2: la subfila sigue a su agrupación al cambiar el mes.
+    for (const i of [0, 3, 8]) {
+      const f = fila(true, i, "comprador");
+      const ana = f.sub.find((s) => s.nombre === "Ana")!;
+      expect(ana.f).toEqual(f.f); // en AG-2 las dos partes son de Ana
+    }
   });
 });
