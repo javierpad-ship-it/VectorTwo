@@ -1,7 +1,7 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.34.0 · M16`** (desde el 12-dic-2026 por la tarde; antes era `v0.33.6 · M16`).
+- **Versión esperada:** al pie del menú se lee **`v0.34.1 · M16`** (desde el 12-dic-2026, noche; antes `v0.34.0 · M16` y `v0.33.6 · M16`). La 0.34.1 solo trae arreglos: Excel de la Mesa con la hoja `cobertura` (XLS-08), historial de la Mesa con nombres, filtros de Marcas al barrer que se conservan, «Quitar filtros» del Flujo que borra la búsqueda, decimales con punto en Conjuntos y pestañas sin barra ▲▼. Lo probado en la 0.34.0 sigue valiendo; repetir GEN-01, XLS-08, MBA-01 y FLU (filtros).
 - **Qué cambió en la 0.34.0 · M16** (solo Inicio; el resto de la app no cambia):
   - **Nueva tarjeta** «Desempeño por agrupación de marca», debajo de «Desempeño por género», con la fila «Todas las agrupaciones», el «% de la venta» de cada agrupación y el selector «Cruzar con» (— / Género / Comprador). Pruebas nuevas: **INI-12, INI-13 e INI-14**.
   - **Excel de Inicio**: suma la hoja `por_agrupacion` (XLS-01, cambiada).
@@ -136,7 +136,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.34.0 · M16`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.34.1 · M16`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -144,7 +144,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.34.0 · M16. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.34.1 · M16. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -1084,7 +1084,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.34.0 · M16?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.34.1 · M16?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1109,7 +1109,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.34.0 · M16`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.34.1 · M16`.
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 
