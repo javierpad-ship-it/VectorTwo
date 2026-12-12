@@ -1,0 +1,1070 @@
+# Mapa de pruebas de usuario · Vector 2 en producción
+
+- **URL:** https://vectortwo.up.railway.app
+- **Versión esperada:** al pie del menú se lee **`v0.33.6 · M16`**.
+- **Para quién es:** una sesión con navegador y sesión iniciada, sin acceso al código. Lo que se pulsa o se lee va entre «comillas», tal como sale en pantalla; si un texto no es seguro, se describe («el botón de guardar del formulario»).
+
+---
+
+## 1. Reglas de seguridad (obligatorias; leer antes de empezar)
+
+1. **Producción tiene datos reales de Lukers.** Ninguna prueba cambia un dato real.
+2. Las `ESCRIBE` permitidas usan **registros de prueba** cuyo nombre empieza con **«PRUEBA»** y la fecha (`PRUEBA-2026-12-12`), y se deshacen al terminar desde la pantalla, como dice cada prueba.
+3. **Nunca:**
+   - cerrar ni archivar una proyección;
+   - aprobar láminas reales ni escribirlas a la proyección;
+   - cambiar decisiones de proyección reales;
+   - borrar montos, aprobaciones, ajustes ni retiros de la Mesa;
+   - importar archivos reales (en un importador, como mucho se previsualiza; **nunca** se pulsa «Aplicar»);
+   - cambiar el rol, desactivar ni cambiar la contraseña de usuarios reales;
+   - enviar correos a usuarios reales (aprobación SA por correo, SA externos).
+   Esas pruebas van marcadas **SALTAR EN PRODUCCIÓN**: no se pulsa el botón; solo se comprueba si está según el rol y se anota lo que se vería.
+4. Ningún botón que guarde, apruebe, recalcule, cierre, cancele, elimine o desactive se pulsa fuera de una prueba `ESCRIBE` permitida (§6). Las pruebas SALTAR de cada área nombran los botones prohibidos de esa pantalla.
+5. **Contraseñas:** nunca en el informe, el chat ni una captura (se tapan). Tampoco se copian correos de personas reales.
+6. **Cifras y nombres reales:** se resumen («trae 14 filas»); no se copian cifras de venta o costo ni marcas.
+7. **Si un paso falla:** captura, texto exacto del error (y de la consola, si se ve) y URL; se reintenta como mucho una vez, no se «arregla» y se sigue con la **prueba siguiente**.
+8. **Ante un diálogo que el mapa no menciona**, se elige la opción que no guarda («Volver», «Cancelar» o «Salir sin guardar») y se anota.
+9. Antes de cada `ESCRIBE` permitida, se confirma que el registro que se va a tocar empieza con «PRUEBA». Si no es así, la prueba se salta.
+
+## 2. Preparación
+
+| Paso | Qué hacer |
+|---|---|
+| P-1 | Abrir la URL. Si sale la pantalla de ingreso (campos «Correo» y «Contraseña», botón «Ingresar»), no hay sesión: detenerse y avisar. |
+| P-2 | Al pie del menú leer el nombre, el rol («Administrador», «Planner», «Comprador» o «Gerente de compras») y la versión. **El rol decide qué pruebas aplican.** |
+| P-3 | Otros roles: con usuarios de prueba que Javier entrega por fuera del chat («Cerrar sesión» e ingresar). Sin el rol, la prueba es **⏭ no ejecutada (rol no disponible)**. |
+| P-4 | En celular (o a 375 px), el menú se abre con ☰ («Abrir menú») y se cierra con «Cerrar menú». |
+
+**Abreviaturas de rol:** **A** = admin («Administrador»), **P** = planner («Planner»), **C** = comprador («Comprador»), **G** = gerente_compras («Gerente de compras»).
+
+---
+
+## 3. Matriz de menú por rol
+
+Inicio va fijo arriba; debajo, los bloques plegables «Compras», «Planificación», «Maestros» y «Administración» (plegados muestran su número de entradas). Los subtítulos («Decidir», «Proyección», «Datos»; «Consulta», «Configuración») solo salen si el bloque tiene dos o más grupos para el rol.
+
+### 3.1 Entradas visibles
+
+| Bloque · grupo | Entrada (texto del menú) | Ruta | A | P | C | G |
+|---|---|---|:-:|:-:|:-:|:-:|
+| (fijo) | Inicio | `/` | ✔ | ✔ | ✔ | ✔ |
+| Compras | Huecos | `/compras` | ✔ | ✔ | ✔ | ✔ |
+| Compras | Flujo mensual | `/compras/flujo` | ✔ | ✔ | ✔ | ✔ |
+| Compras | Registro de compras | `/compras/registro` | ✔ | ✔ | ✔ | ✔ |
+| Compras | Viajes y embarques | `/compras/agrupadores` | ✔ | ✔ | ✔ | ✔ |
+| Compras | Fotos | `/compras/fotos` | ✔ | ✔ | ✔ | ✔ |
+| Compras | Proveedores | `/compras/proveedores` | ✔ | ✔ | ✔ | ✔ |
+| Planificación · Decidir | Mesa de decisión anual | `/planificacion/mesa` | ✔ | ✔ | — | ✔ |
+| Planificación · Decidir | Seguimiento mensual | `/planificacion/seguimiento` | ✔ | ✔ | — | ✔ |
+| Planificación · Decidir | Aprobación de dirección | `/planificacion/aprobacion-direccion` | ✔ | ✔ | — | ✔ |
+| Planificación · Proyección | Proyección de unidades | `/planificacion/proyeccion` | ✔ | ✔ | — | ✔ |
+| Planificación · Proyección | Crecimiento por género y mundo | `/planificacion/curvas-estacionalidad?pestana=genero-mundo` | ✔ | ✔ | — | ✔ |
+| Planificación · Proyección | Marcas al barrer por línea | `/planificacion/marcas-barrer` | ✔ | ✔ | — | ✔ |
+| Planificación · Datos | Carga de venta y stock | `/planificacion/venta-stock` | ✔ | ✔ | — | ✔ |
+| Planificación · Datos | Curvas de estacionalidad | `/planificacion/curvas-estacionalidad` | ✔ | ✔ | — | ✔ |
+| Maestros · Consulta | Árbol de producto | `/maestros/arbol` | ✔ | ✔ | ✔ | ✔ |
+| Maestros · Consulta | Responsables género-mundo | `/maestros/responsables` | ✔ | ✔ | ✔ | ✔ |
+| Maestros · Consulta | Precios objetivo | `/maestros/precios-objetivo` | ✔ | ✔ | ✔ | ✔ |
+| Maestros · Configuración | Marcas y agrupaciones | `/maestros/marcas` | ✔ | ✔ | — | ✔ |
+| Maestros · Configuración | Agrupaciones de estacionalidad | `/maestros/estacionalidad` | ✔ | ✔ | — | ✔ |
+| Maestros · Configuración | Revisión de estacionalidad por línea | `/maestros/agrupacion-gmle` | ✔ | ✔ | — | ✔ |
+| Maestros · Configuración | Tiendas y aperturas | `/maestros/tiendas` | ✔ | ✔ | — | ✔ |
+| Maestros · Configuración | Intercompany | `/maestros/intercompany` | ✔ | ✔ | — | ✔ |
+| Administración | Usuarios | `/usuarios` | ✔ | — | — | ✔ (solo lectura) |
+| Administración | Aprobadores de compras | `/administracion/aprobadores` | ✔ | — | — | ✔ (solo lectura) |
+| Administración | Motor de IA | `/administracion/ia` | ✔ | — | — | — |
+
+**Totales por bloque.**
+
+| Rol | Bloques y entradas | Bloques abiertos la primera vez |
+|---|---|---|
+| A | Compras 6, Planificación 8, Maestros 8 y Administración 3 | Compras y Planificación |
+| P | Compras 6, Planificación 8 y Maestros 8 | Planificación |
+| C | Compras 6 y Maestros 3 (sin subtítulo) | Compras |
+| G | Compras 6, Planificación 8, Maestros 8 y Administración 2 | Compras |
+
+**Rutas que no están en el menú pero se pueden abrir:**
+- `/acerca` (los cuatro roles, desde la versión del pie);
+- `/administracion/mesa-importar` (solo A, desde Mesa › Láminas);
+- `/planificacion/proyeccion/fotos` (y `/comparar`) y `/maestros/arbol/catalogos` (A, P y G).
+
+### 3.2 Rutas que deben negarse al escribir la URL a mano
+
+**Qué se ve:** vuelve a **Inicio**; puede verse un instante «Esta pantalla no está disponible para tu rol. Volviendo al inicio…», nunca datos de la pantalla negada.
+
+| Rol | Rutas negadas (deben llevar a Inicio) |
+|---|---|
+| C | `/planificacion/mesa`, `/planificacion/seguimiento`, `/planificacion/aprobacion-direccion`, `/planificacion/proyeccion`, `/planificacion/proyeccion/fotos`, `/planificacion/curvas-estacionalidad`, `/planificacion/marcas-barrer`, `/planificacion/venta-stock`, `/maestros/marcas`, `/maestros/estacionalidad`, `/maestros/agrupacion-gmle`, `/maestros/tiendas`, `/maestros/intercompany`, `/maestros/arbol/catalogos`, `/usuarios`, `/administracion/aprobadores`, `/administracion/ia`, `/administracion/mesa-importar` |
+| P | `/usuarios`, `/administracion/aprobadores`, `/administracion/ia`, `/administracion/mesa-importar` |
+| G | `/administracion/ia`, `/administracion/mesa-importar` |
+| A | ninguna |
+
+**Las API también niegan** (JSON con `"error"`, sin datos):
+- `/api/proyeccion` o `/api/seguimiento` con C: «Tu rol es de solo lectura.»;
+- `/api/usuarios` con P o C: «Tu rol no puede ver usuarios.»;
+- `/api/ia/configuracion` con P, C o G: «Requiere permisos de administrador.»
+
+Solo con roles rechazados: con uno permitido trae datos reales y **no se abre**.
+
+---
+
+## 4. Orden de ejecución recomendado
+
+1. **Preparación** (§2) y **GEN** (menú, versión y sesión).
+2. **ACC** con cada rol disponible.
+3. **Lectura por módulo**, en este orden: INI → HUE → FLU → REG → VYE → FOT → PRV → PRO → MES → SEG → DIR → CUR → MBA → VST → MAE → ADM.
+4. **XLS** (descargas; solo lectura).
+5. **SALTAR EN PRODUCCIÓN**: solo mirar si el botón está, sin pulsarlo.
+6. **ESC** (§6), de ESC-01 a ESC-04, deshaciendo cada una antes de la siguiente.
+7. **Informe final** (§7).
+
+Si falta tiempo, se recorta por el final; nunca ACC ni INI.
+
+---
+
+## 5. Pruebas por área
+
+### GEN · Menú, versión y sesión
+
+#### GEN-01 · Versión al pie del menú
+- **Rol:** cualquiera (repetir con cada rol disponible)
+- **Pantalla:** menú lateral (cualquier ruta)
+- **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
+- **Resultado esperado:** se lee `v0.33.6 · M16`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
+- **Tipo:** SOLO LECTURA
+
+#### GEN-02 · «Acerca de Vector2» desde la versión
+- **Rol:** cualquiera
+- **Pantalla:** pie del menú → `/acerca`
+- **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
+- **Resultado esperado:**
+  - abre «Acerca de Vector2», con el texto «Versión 0.33.6 · M16. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
+  - ninguna entrada del menú queda marcada.
+- **Tipo:** SOLO LECTURA
+
+#### GEN-03 · Entradas del menú por rol
+- **Rol:** cada rol disponible
+- **Pantalla:** menú lateral
+- **Pasos:** 1) Desplegar todos los bloques. 2) Anotar las entradas de cada bloque y sus subtítulos.
+- **Resultado esperado:** coincide exactamente con §3.1, en entradas, orden, subtítulos y totales. Con C, Maestros no tiene subtítulo «Consulta».
+- **Tipo:** SOLO LECTURA
+
+#### GEN-04 · Plegado de bloques y menú en celular
+- **Rol:** cualquiera
+- **Pantalla:** menú lateral (laptop y 375 px)
+- **Pasos:** 1) Plegar «Maestros» pulsando su título. 2) Recargar. 3) Abrir «Árbol de producto». 4) A 375 px, abrir ☰, elegir «Flujo mensual», volver a abrir ☰ y pulsar fuera.
+- **Resultado esperado:**
+  - plegado, el título muestra el total (8 con A, P y G; 3 con C) y sigue plegado tras recargar;
+  - al abrir una entrada de Maestros, el bloque se despliega y la entrada queda marcada;
+  - en el celular, el menú se cierra al elegir una entrada y al pulsar fuera, sin desplazamiento horizontal.
+- **Tipo:** SOLO LECTURA (el plegado es una preferencia del navegador)
+
+#### GEN-05 · Cerrar sesión (al final de la corrida)
+- **Rol:** cualquiera
+- **Pantalla:** pie del menú
+- **Pasos:** 1) Pulsar «Cerrar sesión». 2) Escribir a mano `/compras`.
+- **Resultado esperado:**
+  - el botón dice «Saliendo…» y lleva a la pantalla de ingreso;
+  - la URL `/compras` también lleva a la pantalla de ingreso, sin mostrar datos.
+  - **Hacerla solo al final**, o si hay credenciales para volver a entrar.
+- **Tipo:** SOLO LECTURA
+
+### ACC · Acceso por rol
+
+#### ACC-01 · Comprador: rutas negadas
+- **Rol:** C
+- **Pantalla:** barra de direcciones
+- **Pasos:** 1) Escribir una por una las rutas de la fila C de §3.2. 2) Esperar 3 s en cada una.
+- **Resultado esperado:** cada una termina en Inicio («Hola, …»), como dice §3.2; nunca una tabla, el título de la pantalla negada ni un error 500.
+- **Tipo:** SOLO LECTURA
+
+#### ACC-02 · Planner: rutas negadas
+- **Rol:** P
+- **Pantalla:** barra de direcciones
+- **Pasos:** las 4 rutas de la fila P de §3.2.
+- **Resultado esperado:** como ACC-01.
+- **Tipo:** SOLO LECTURA
+
+#### ACC-03 · Gerente: rutas negadas y permitidas
+- **Rol:** G
+- **Pantalla:** barra de direcciones
+- **Pasos:** 1) Abrir `/administracion/ia` y `/administracion/mesa-importar`. 2) Abrir `/usuarios` y `/administracion/aprobadores`.
+- **Resultado esperado:**
+  - las rutas del paso 1 llevan a Inicio;
+  - `/usuarios` abre «Usuarios» con «Vista de solo lectura: solo un administrador gestiona usuarios.» y sin el formulario «Nuevo usuario»;
+  - `/administracion/aprobadores` abre «Aprobadores de compras» con «Solo un administrador designa aprobadores.»
+- **Tipo:** SOLO LECTURA
+
+#### ACC-04 · Rutas abiertas a todos por prefijo
+- **Rol:** C
+- **Pantalla:** barra de direcciones
+- **Pasos:** abrir `/acerca`, `/compras/registro/nueva` y `/maestros/precios-objetivo`.
+- **Resultado esperado:**
+  - `/acerca` abre;
+  - `/compras/registro/nueva` redirige a «Registro de compras» con el formulario «Nueva compra» abierto: **no guardar**, salir con «Volver a Compras» → «Salir sin guardar»;
+  - `/maestros/precios-objetivo` abre «Precios objetivo».
+- **Tipo:** SOLO LECTURA
+
+#### ACC-05 · API niega por rol
+- **Rol:** C (y P para `/api/usuarios`)
+- **Pantalla:** barra de direcciones
+- **Pasos:** abrir las rutas `/api/...` de §3.2 del rol.
+- **Resultado esperado:** JSON `{"error":"…"}` con el texto de §3.2, sin datos.
+- **Tipo:** SOLO LECTURA
+
+#### ACC-06 · Botones de escritura ocultos al comprador
+- **Rol:** C
+- **Pantalla:** varias
+- **Pasos:** 1) Abrir «Árbol de producto». 2) Abrir «Responsables género-mundo». 3) Abrir «Precios objetivo». 4) Abrir «Flujo mensual». 5) Abrir un proveedor desde «Proveedores» con «Ver más».
+- **Resultado esperado:**
+  - en Árbol no están «Catálogos», «Importar archivo» ni las pestañas «Árbol» / «Importar archivo»;
+  - en Responsables se lee «Vista de solo lectura. Ves a quién le toca cada combinación; el reparto lo hace planeamiento.»;
+  - en Precios objetivo está «Descargar Excel», pero no el botón de importar;
+  - en el Flujo no está «Parámetros»;
+  - en la ficha del proveedor no están «Desactivar» ni «Eliminar».
+- **Tipo:** SOLO LECTURA
+
+### INI · Inicio (pendientes, cobertura e indicador)
+
+#### INI-01 · Cabecera y orden
+- **Rol:** P (repetir con C y G)
+- **Pantalla:** `/` · «Inicio»
+- **Pasos:** 1) Abrir Inicio. 2) Anotar el orden de los bloques y cuánto tarda la cobertura en aparecer.
+- **Resultado esperado:**
+  - en orden: «Hola, *nombre*» con «Entraste como **Planner**.»; «Salud de la proyección viva» (solo A, P y G); «Pendientes» con «Nueva compra»; y «Cobertura de líneas · IMI a 3 meses»;
+  - con C no aparecen la salud de la viva ni «Mesa de decisión: *n* pendientes»;
+  - la cobertura muestra «Cargando la cobertura de líneas…» mientras carga; más de 4 s se anota.
+- **Tipo:** SOLO LECTURA
+
+#### INI-02 · Explicación y datos del cálculo
+- **Rol:** P
+- **Pantalla:** Inicio › Cobertura
+- **Pasos:** 1) Leer la frase bajo el título. 2) Abrir la explicación plegada. 3) Leer la línea de datos del cálculo.
+- **Resultado esperado:**
+  - la frase dice «Cuántos meses de venta cubre el stock proyectado de cada línea al cierre de cada mes.»;
+  - la línea de datos trae «Corte: …», «Mesa de decisión 2026 (venta de 2026 y 2027)», «Proyección del Flujo: …», «Sano: 4 a 8 meses» y «Promedio de 3 meses», y en Infantil una nota con el objetivo;
+  - la proyección nombrada es la misma que nombra «Flujo mensual» en su línea de origen.
+- **Tipo:** SOLO LECTURA
+
+#### INI-03 · Indicador rediseñado (hito AU)
+- **Rol:** P
+- **Pantalla:** Inicio › Cobertura
+- **Pasos:** 1) Mirar «Salud general del inventario». 2) Mirar las dos tarjetas de debajo. 3) Pasar el mouse por una fila.
+- **Resultado esperado:**
+  - cuatro tarjetas (Quiebre, Bajo, Sano, Exceso) con el % de líneas en grande y el % de la venta debajo; arriba a la derecha, las «líneas activas»;
+  - una barra de colores proporcional con el pie «+N sin stock ni venta»;
+  - las tarjetas «Desempeño por comprador» (chip «N compradores») y «Desempeño por género» (chip «3 géneros»), con encabezados «Cobertura · % líneas» y «Cobertura · % venta» y cifras en pastillas;
+  - la fila bajo el mouse se pinta de azul suave; los compradores van por nombre, nunca por correo.
+- **Tipo:** SOLO LECTURA
+
+#### INI-04 · Filtros del indicador
+- **Rol:** P
+- **Pantalla:** Inicio › Cobertura
+- **Pasos:** 1) Cambiar «Indicador de IMI al cierre de» a otro mes. 2) Apagar «Incluir compras sin OC». 3) Volver a encenderlo.
+- **Resultado esperado:**
+  - al cambiar el mes, las cifras cambian y la URL lleva `mes=`;
+  - al apagar o encender el interruptor, las tarjetas, las tablas y la grilla se recalculan sin recargar la página;
+  - el interruptor viene encendido.
+- **Tipo:** SOLO LECTURA
+
+#### INI-05 · «Mis GM» y «Todas»
+- **Rol:** C (con GM asignados) y G
+- **Pantalla:** Inicio › Cobertura
+- **Pasos:** 1) Abrir Inicio. 2) Pulsar «Todas». 3) Volver a «Mis GM».
+- **Resultado esperado:**
+  - Inicio abre en «Mis GM» y el subtítulo del indicador dice «Mis GM · …»;
+  - en «Mis GM», «Desempeño por comprador» muestra la fila del propio usuario y no aparece «Sin responsable»;
+  - con «Todas» aparecen todos los compradores;
+  - con un rol sin GM asignados, los chips no aparecen.
+- **Tipo:** SOLO LECTURA
+
+#### INI-06 · Grilla «Cobertura por línea»
+- **Rol:** P
+- **Pantalla:** Inicio › Cobertura por línea
+- **Pasos:**
+  1. Sin filtros, mirar la grilla.
+  2. Elegir «Género» = Hombre y desplegar un subtotal (▸ / ▾).
+  3. Elegir «Género» = Infantil.
+  4. Escribir algo en «Buscar línea».
+  5. Copiar la URL con filtros y abrirla en otra pestaña.
+  6. Pulsar «Quitar filtros».
+- **Resultado esperado:**
+  - **Sin filtros:** se ven el Total, los géneros y sus mundos plegados. El filtro «Mundo» dice «Elige un género» y está desactivado.
+  - **Hombre:** al desplegar un mundo aparecen sus líneas.
+  - **Infantil:** el filtro pasa a llamarse «Subgénero · mundo».
+  - **Columnas:** «Línea», «Stock cierre …», «Llega …», «Venta Mesa» y 13 columnas de IMI, de dic-26 a dic-27.
+  - **URL copiada:** abre con los mismos filtros.
+  - **«Quitar filtros»:** vuelve a mostrar todo.
+- **Tipo:** SOLO LECTURA
+
+#### INI-07 · Colores y leyenda
+- **Rol:** P
+- **Pantalla:** Inicio › grilla
+- **Pasos:** 1) Leer la leyenda «Colores del IMI». 2) Pasar el puntero por una celda.
+- **Resultado esperado:**
+  - **Leyenda:** cuatro bandas, Quiebre (< 2, rojo), Bajo (2 a < 4, naranja), Sano (4 a 8, verde) y Exceso (> 8 o sin venta, rojo **rayado**, distinto del rojo liso).
+  - **Celdas:** muestran «99+» si el valor llega a 99 y «—» si no hay dato.
+  - **Al pasar el puntero:** se lee «*mes*: stock fin de mes … u · venta prom. 3 meses siguientes … u».
+  - **Decimales:** van con punto.
+- **Tipo:** SOLO LECTURA
+
+#### INI-08 · Enlaces de la grilla
+- **Rol:** P y C
+- **Pantalla:** Inicio › grilla
+- **Pasos:**
+  1. Como P, pulsar el título de una línea con el chip «Aprobada».
+  2. Volver a Inicio y pulsar «Llegadas» bajo una línea de un solo GML.
+  3. Como C, en «Todas», pulsar una línea de otro responsable.
+- **Resultado esperado:**
+  - **Como P:** el título abre la Mesa de decisión en su lámina, y «Llegadas» abre el Flujo en esa línea con su sección de llegadas.
+  - **Como C:** el título abre el Flujo en «Todas». Bajo esa línea, en Inicio, se lee «Las llegadas las ve su responsable.»
+- **Tipo:** SOLO LECTURA
+
+#### INI-09 · Avisos de la cobertura
+- **Rol:** P y C
+- **Pantalla:** Inicio
+- **Pasos:** 1) Si aparece «*n* avisos de la cobertura», abrirlo. 2) Pulsar un enlace del aviso y volver.
+- **Resultado esperado:**
+  - **Enlaces:** las vencidas con OC llevan «Revisar en «Por cerrar»» (solo A, P y G; con C no aparece). Las sin OC llevan «Ir a Registro de compras».
+  - **Sin avisos:** si no hay avisos, anotar «sin avisos».
+- **Tipo:** SOLO LECTURA
+
+#### INI-10 · Pendientes
+- **Rol:** cada rol
+- **Pantalla:** Inicio › Pendientes
+- **Pasos:** 1) Leer los avisos. 2) Pulsar «Nueva compra». 3) Salir sin guardar con «Volver a Compras».
+- **Resultado esperado:**
+  - aparecen solo los avisos del rol (con C, sin el aviso del Seguimiento, sin el de la Mesa y sin el de llegadas vencidas);
+  - «Nueva compra» abre el formulario en Registro de compras;
+  - al salir no se crea nada.
+- **Tipo:** SOLO LECTURA
+
+#### INI-11 · Celular
+- **Rol:** C
+- **Pantalla:** Inicio, a 375 px
+- **Pasos:** 1) Mirar el indicador. 2) Desplazar la grilla.
+- **Resultado esperado:**
+  - las cuatro tarjetas van en 2×2;
+  - cada comprador y cada género es una tarjeta con su tabla corta;
+  - la grilla se desplaza a lo ancho dentro de su recuadro, con la columna Línea fija;
+  - la página no se sale de la pantalla.
+- **Tipo:** SOLO LECTURA
+
+### HUE · Compras › Huecos
+
+#### HUE-01 · Lista de huecos
+- **Rol:** P (repetir con C)
+- **Pantalla:** `/compras` · «Huecos»
+- **Pasos:** 1) Abrir Huecos. 2) Cambiar los chips «Mis líneas» / «Todas», «Estado» y «Agrupación». 3) Cambiar «Próximos meses». 4) Pulsar una tarjeta (no «Comprar») y volver.
+- **Resultado esperado:**
+  - **Pantalla:** título «Huecos» y tarjetas por fila.
+  - **Filtros:** cambian las tarjetas sin recargar. Sin resultados se lee «Ninguna tarjeta con estos filtros».
+  - **Interruptor:** «Incluir compras sin OC» está junto a «Próximos meses».
+  - **Comprador:** C abre en «Mis líneas» si tiene GM asignados.
+  - **Tarjeta:** abre el Flujo mensual en esa fila y, al volver, los filtros siguen.
+- **Tipo:** SOLO LECTURA
+
+#### HUE-02 · «Comprar» sin guardar
+- **Rol:** P y C
+- **Pantalla:** Huecos
+- **Pasos:** 1) Pulsar «Comprar» en una tarjeta con falta o quiebre. 2) Leer el recuadro del hueco y la línea propuesta. 3) Pulsar «Volver al hueco» y, si lo pide, «Salir sin guardar».
+- **Resultado esperado:**
+  - se abre «Nueva compra» con el contexto del hueco;
+  - con el interruptor encendido, el recuadro dice que «ya descuenta lo con OC en camino y las compras sin OC»;
+  - al volver no queda ninguna compra creada.
+- **Tipo:** SOLO LECTURA (no se pulsa «Guardar compra»)
+
+### FLU · Compras › Flujo mensual
+
+#### FLU-01 · Cabecera y lista
+- **Rol:** P (repetir con C)
+- **Pantalla:** `/compras/flujo` · «Flujo mensual»
+- **Pasos:** 1) Abrir. 2) Leer la línea de origen bajo el título. 3) Mirar las pestañas «Flujo» y «Conciliación».
+- **Resultado esperado:**
+  - **Botones:** «Huecos», «Excel» y, solo con A, P y G, «Parámetros».
+  - **Línea de origen:** nombra la proyección, el stock de qué mes, el horizonte y el «IMI objetivo».
+  - **Tarjeta de totales:** se titula «Total de las filas mostradas».
+  - **Búsqueda:** sin resultados se lee «Ninguna fila con estos filtros».
+- **Tipo:** SOLO LECTURA
+
+#### FLU-02 · Interruptor «Incluir compras sin OC»
+- **Rol:** P
+- **Pantalla:** Flujo
+- **Pasos:** 1) Abrir el «?» del interruptor. 2) Apagarlo. 3) Pulsar «Quitar filtros». 4) Volver a encenderlo.
+- **Resultado esperado:**
+  - **Apagado:** la URL lleva `sin_oc=0` y la fila de posibles pasa a gris con «Llegadas posibles (sin OC) · no suman al stock ni al IMI».
+  - **«Quitar filtros»:** no lo vuelve a encender.
+  - **Encendido:** la fila dice «Posibles (sin OC) · suman al stock y al IMI».
+- **Tipo:** SOLO LECTURA
+
+#### FLU-03 · Detalle de una fila
+- **Rol:** P y C
+- **Pantalla:** Flujo
+- **Pasos:** 1) Abrir una fila. 2) Mirar la matriz y «Llegadas de esta fila». 3) Pulsar «Volver a la lista».
+- **Resultado esperado:**
+  - la matriz cuadra con la lista;
+  - las compras sin OC llevan el sello «posible»;
+  - «Volver a la lista» conserva los filtros;
+  - con C, las tablas de llegadas solo salen en filas de sus GM (anotar lo que se ve en una ajena).
+- **Tipo:** SOLO LECTURA
+
+#### FLU-04 · Conciliación
+- **Rol:** P
+- **Pantalla:** Flujo › «Conciliación»
+- **Pasos:** abrir la pestaña.
+- **Resultado esperado:** carga sin error y la URL cambia de pestaña.
+- **Tipo:** SOLO LECTURA
+
+#### FLU-05 · Parámetros del flujo
+- **Rol:** P
+- **Pantalla:** Flujo › «Parámetros»
+- **Pasos:** comprobar que el botón está. **No pulsar «Guardar parámetros».**
+- **Resultado esperado:**
+  - el diálogo «Parámetros del flujo» trae «IMI mínimo (meses)», «IMI máximo (meses)», «Meses de la tarjeta», las temporadas y el «Umbral de la conciliación (unidades)»;
+  - guardar recalcularía el flujo de todos («Parámetros guardados. El flujo se recalculó con los valores nuevos.»).
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** los parámetros globales del Flujo.
+  - **Cómo se deshace:** reponiendo los valores a mano.
+  - **Riesgo:** alto. Se puede abrir el diálogo y cerrarlo con su botón de cancelar o la ×, pero nunca guardar.
+
+### REG · Compras › Registro de compras
+
+#### REG-01 · Lista y filtros
+- **Rol:** P (repetir con C)
+- **Pantalla:** `/compras/registro` · «Registro de compras»
+- **Pasos:** 1) Abrir. 2) Usar «Buscar», «Etapa», «Origen», «Entrega desde» y «Entrega hasta». 3) Pulsar un encabezado para ordenar. 4) Pulsar «Menos columnas» y volver a pulsarlo.
+- **Resultado esperado:**
+  - el subtítulo dice «Compras registradas con su cronograma, ingresos confirmados e historial.»;
+  - los botones son «Excel», «Importar compras» y «Nueva compra»;
+  - el conteo de compras cambia con los filtros;
+  - al pulsar el encabezado, la lista se ordena.
+- **Tipo:** SOLO LECTURA
+
+#### REG-02 · Detalle de una compra
+- **Rol:** P
+- **Pantalla:** Registro › una compra
+- **Pasos:** 1) Abrir una compra cualquiera. 2) Mirar sus secciones: línea de tiempo, etapas, líneas, entregas, «Ingresos confirmados» e historial. 3) Volver.
+- **Resultado esperado:**
+  - la compra carga sin error, con etapa, viaje y embarques;
+  - **no se pulsa** ningún botón del detalle (etapa, OC, ingreso, cancelar, editar).
+- **Tipo:** SOLO LECTURA
+
+#### REG-03 · Nueva compra sin guardar
+- **Rol:** P y C
+- **Pantalla:** Registro › «Nueva compra»
+- **Pasos:**
+  1. Pulsar «Nueva compra».
+  2. Escribir algo en la «Cabecera» («Referencia»).
+  3. Pulsar «Subir desde Excel» → en «¿Subir desde Excel?» elegir la opción de no ir al importador.
+  4. Pulsar «Volver a Compras» → «Salir sin guardar».
+- **Resultado esperado:**
+  - bajo el título se lee «¿Tienes la compra en Excel?», con «Subir desde Excel» y «Descargar plantilla»;
+  - «Subir desde Excel» pide confirmación porque se pierde lo escrito;
+  - al salir aparece «¿Salir sin guardar?» y no se crea nada.
+- **Tipo:** SOLO LECTURA
+
+#### REG-04 · Importar compras (solo previsualizar)
+- **Rol:** P
+- **Pantalla:** Registro › «Importar compras»
+- **Pasos:** 1) Abrir. 2) Leer la tarjeta «Plantilla y modo». 3) No subir archivos reales.
+- **Resultado esperado:**
+  - aparecen «Descargar plantilla (Excel)» y la casilla «Carga inicial de compras ya hechas» (no marcarla);
+  - **no se pulsa «Aplicar» nunca**.
+- **Tipo:** SOLO LECTURA
+
+#### REG-05 · Acciones de escritura de una compra real
+- **Rol:** P
+- **Pantalla:** detalle de una compra
+- **Pasos:** solo comprobar si están los botones de etapa (por ejemplo «Desestimar»), de OC, de ingreso y «Cancelar compra». **No pulsar ninguno.**
+- **Resultado esperado:** cada acción abre un diálogo con «Motivo» y botones como «Volver». Confirmar cambiaría la etapa, el stock o el historial de una compra real.
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** la compra real.
+  - **Cómo se deshace:** varias acciones son irreversibles; «Desestimar» avisa que no se puede deshacer.
+  - **Riesgo:** alto.
+
+### VYE · Compras › Viajes y embarques
+
+#### VYE-01 · Pestañas
+- **Rol:** P (repetir con C)
+- **Pantalla:** `/compras/agrupadores` · «Viajes y embarques»
+- **Pasos:** recorrer «Embarques», «Por cerrar (n)», «Viajes», «Sin agrupador» e «Importar».
+- **Resultado esperado:**
+  - cada pestaña carga y aparece la barra «Viaje activo»;
+  - en «Embarques» se lee «Cuánto falta entrar al stock en cada contenedor y en qué mes, según «Por recibir».», con «Excel» y «Nuevo embarque»;
+  - en «Viajes» aparecen los chips «Mis viajes» / «Todos», «Buscar», «Excel» y «Nuevo viaje».
+- **Tipo:** SOLO LECTURA
+
+#### VYE-02 · Detalle de un embarque y de un viaje
+- **Rol:** P
+- **Pantalla:** Viajes y embarques
+- **Pasos:** 1) Abrir un embarque y volver con «Volver a los embarques». 2) Abrir un viaje y volver con «Volver a los viajes».
+- **Resultado esperado:** los dos cargan sin error. **No se pulsan** «Editar», «Cerrar viaje», «Cancelar viaje» ni la acción de fechas.
+- **Tipo:** SOLO LECTURA
+
+#### VYE-03 · Por cerrar
+- **Rol:** P (y C)
+- **Pantalla:** «Por cerrar»
+- **Pasos:** 1) Abrir la pestaña. 2) Leer «Qué hace cada acción». 3) Abrir «Ver paquetes» en una fila. 4) Mirar «Cerradas recientemente».
+- **Resultado esperado:**
+  - aparecen los chips «Mis embarques» / «Todos» y el filtro «Tipo de llegada»;
+  - **no se pulsan** «Cerrar», «Cerrar paquete», «Reprogramar» ni «Deshacer»;
+  - con C, los botones de cerrar no deben aparecer.
+- **Tipo:** SOLO LECTURA
+
+#### VYE-04 · Cerrar o reprogramar llegadas, fechas e importar
+- **Rol:** P
+- **Pantalla:** Por cerrar, detalle de embarque e Importar
+- **Pasos:** solo comprobar que los botones existen.
+- **Resultado esperado:** cerrar una llegada la saca de «Por cerrar» y la deja en «Cerradas recientemente» con «Deshacer».
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** las llegadas y fechas reales.
+  - **Cómo se deshace:** con «Deshacer», pero mueve datos que leen todos.
+  - **Riesgo:** alto.
+
+#### VYE-05 · Viaje activo
+- **Rol:** C o P
+- **Pantalla:** barra «Viaje activo»
+- **Pasos:** 1) Anotar el viaje activo. 2) Elegir otro. 3) Volver al original.
+- **Resultado esperado:** el filtro de la lista cambia. Es una preferencia de este navegador.
+- **Tipo:** SOLO LECTURA. No cambia datos compartidos; **dejarlo como estaba**.
+
+### FOT · Compras › Fotos
+
+#### FOT-01 · Fotos de las compras
+- **Rol:** P (repetir con C)
+- **Pantalla:** `/compras/fotos` · «Fotos»
+- **Pasos:** 1) Abrir. 2) Usar «Origen», «Estado de la compra», «Proveedor» y «Buscar». 3) Pasar de página.
+- **Resultado esperado:** el título es «Fotos de las compras» y la lista de líneas se filtra.
+- **Tipo:** SOLO LECTURA
+
+#### FOT-02 · Subir, quitar o limpiar fotos
+- **Rol:** A y P
+- **Pantalla:** Fotos y el menú «Más acciones»
+- **Pasos:** comprobar que «Más acciones» existe. **No subir, quitar ni limpiar.**
+- **Resultado esperado:** con A, «Más acciones» ofrece limpiar las fotos huérfanas; con los demás roles, no.
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** las fotos de líneas reales.
+  - **Cómo se deshace:** una foto quitada no vuelve.
+
+### PRV · Compras › Proveedores
+
+#### PRV-01 · Lista y ficha
+- **Rol:** P (repetir con C)
+- **Pantalla:** `/compras/proveedores` · «Proveedores»
+- **Pasos:** 1) Usar «Buscar», «País», los chips «Activos» / «Inactivos» / «Todos» y la casilla «Solo intercompany». 2) Abrir un proveedor con «Ver más». 3) Recorrer las pestañas «Ficha» e «Historial». 4) Pulsar «Volver a la lista».
+- **Resultado esperado:**
+  - en la lista aparecen «Excel» y «Nuevo proveedor»;
+  - la ficha muestra «Empresa», «Importación» y «Contactos»;
+  - con P aparecen «Editar», «Desactivar» y quizá «Eliminar»; con C, solo «Editar».
+  - **No se pulsa nada.**
+- **Tipo:** SOLO LECTURA
+
+### PRO · Planificación › Proyección de unidades
+
+#### PRO-01 · Cabecera de la viva
+- **Rol:** P (repetir con G)
+- **Pantalla:** `/planificacion/proyeccion` · «Proyección de unidades»
+- **Pasos:** 1) Abrir. 2) Leer la tarjeta de la proyección viva. 3) Mirar los chips de salud.
+- **Resultado esperado:**
+  - **Tarjeta de la viva:** lleva la insignia «Viva» y el texto «Compras, Huecos y la Mesa leen esta proyección.». Trae «Último cambio: …», los botones «Guardar foto», «Historial» y «Fotos» y, si toca, «Actualizar con la venta hasta …».
+  - **Sin «Nueva proyección»:** como existe la viva, no aparece ese botón.
+- **Tipo:** SOLO LECTURA
+
+#### PRO-02 · Pestañas
+- **Rol:** P
+- **Pantalla:** Proyección
+- **Pasos:** recorrer «Factores del Niño», «Tiendas nuevas y cierres», «Crecimientos», «Por línea», «Aprobación», «Matriz» y «Mensual».
+- **Resultado esperado:**
+  - son 7 pestañas y no está «Propuesta IA»;
+  - cada una carga sin error y la URL lleva `pestana=`;
+  - sin elegir pestaña, se abre «Por línea».
+- **Tipo:** SOLO LECTURA
+
+#### PRO-03 · Por línea (solo mirar)
+- **Rol:** P
+- **Pantalla:** Proyección › «Por línea»
+- **Pasos:** 1) Filtrar por género y mundo. 2) Abrir una fila. 3) Mirar su detalle y su gráfico mensual. 4) Cerrar.
+- **Resultado esperado:** el detalle carga. **No se toca** ninguna celda de decisión ni ningún botón de aprobar.
+- **Tipo:** SOLO LECTURA
+
+#### PRO-04 · Matriz y Mensual
+- **Rol:** P
+- **Pantalla:** «Matriz» y «Mensual»
+- **Pasos:**
+  1. En «Matriz», desplegar o plegar un grupo («Desplegar» / «Plegar»).
+  2. Pulsar una línea («Abrir esta línea en Por línea») y volver.
+  3. En «Mensual», cambiar «Bloque de tiendas» y la casilla «Mostrar por agrupación de marca».
+- **Resultado esperado:** las vistas se actualizan («Actualizando…»). Los encabezados y la primera columna quedan fijos al desplazar.
+- **Tipo:** SOLO LECTURA
+
+#### PRO-05 · Crecimientos y «Ver por tienda»
+- **Rol:** P
+- **Pantalla:** «Crecimientos»
+- **Pasos:** 1) Pulsar «Ver por tienda» en un género · mundo. 2) Cerrar.
+- **Resultado esperado:** se abre la venta por tienda, con «Descargar Excel» (lo prueba XLS-05).
+- **Tipo:** SOLO LECTURA
+
+#### PRO-06 · Historial
+- **Rol:** P
+- **Pantalla:** cabecera de la viva › «Historial»
+- **Pasos:** 1) Abrir. 2) Usar «Filtrar el historial». 3) Pulsar «Mostrar más». 4) Cerrar.
+- **Resultado esperado:** se ven los «Eventos de la proyección». **No se pulsa** «Deshacer» en ningún evento.
+- **Tipo:** SOLO LECTURA
+
+#### PRO-07 · Fotos y Comparar
+- **Rol:** P
+- **Pantalla:** «Fotos» → `/planificacion/proyeccion/fotos`
+- **Pasos:**
+  1. Abrir.
+  2. Filtrar por tipo («Mensual», «Guardada a mano», «Aprobación de dirección», «Cierre de año»).
+  3. Pulsar «Abrir» en una foto.
+  4. Pulsar «Volver a la viva».
+  5. Pulsar «Comparar con la viva».
+  6. Marcar dos fotos y pulsar «Comparar dos fotos».
+- **Resultado esperado:**
+  - el título es «Fotos de la proyección» y abajo va «Archivo anterior»;
+  - una foto abierta muestra la banda «… · solo lectura» con «Volver a la viva»;
+  - «Comparar proyecciones» muestra A (antes), B (después) y «B − A».
+- **Tipo:** SOLO LECTURA
+
+#### PRO-08 · Escrituras de la proyección
+- **Rol:** P
+- **Pantalla:** Proyección
+- **Pasos:** solo comprobar que los botones existen. **No pulsar:**
+  - «Recalcular»;
+  - «Actualizar con la venta hasta …»;
+  - «Guardar foto» (crea una foto que no se puede borrar);
+  - las decisiones de «Por línea»;
+  - aprobar o reaprobar en «Aprobación»;
+  - «Deshacer» del Historial;
+  - «Cerrar», «Archivar» y «Eliminar» (con la viva no deberían aparecer).
+- **Resultado esperado:** con la viva no se ven «Cerrar» ni «Archivar».
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** decisiones reales que leen Compras, Huecos, la Mesa e Inicio.
+  - **Cómo se deshace:** parcialmente, con «Deshacer».
+  - **Riesgo:** muy alto.
+
+### MES · Planificación › Mesa de decisión anual
+
+#### MES-01 · Barra superior y pestañas
+- **Rol:** P (repetir con G)
+- **Pantalla:** `/planificacion/mesa` · «Mesa de decisión anual»
+- **Pasos:** 1) Abrir. 2) Cambiar el chip «Grupo» (Hombre, Mujer, Infantil). 3) Recorrer las pestañas «Mesa», «Láminas» y «Corridas».
+- **Resultado esperado:**
+  - aparecen los botones «Descargar Excel» y «Recalcular Claudio» (este último no se pulsa) y las cifras clave del grupo;
+  - si hay más de una proyección, el selector «Proyección de Vector2»;
+  - cada pestaña carga.
+- **Tipo:** SOLO LECTURA
+
+#### MES-02 · Lista de láminas y una lámina
+- **Rol:** P
+- **Pantalla:** Mesa › «Mesa»
+- **Pasos:**
+  1. Filtrar por estado (Todas, Pendientes, Aprobadas, Con Luis), «Mundo» y «Buscar».
+  2. Abrir una lámina.
+  3. Mirar «Decisión», «Por tienda», «Desglose por GML», «Por agrupación de marca» y «Por grupo de GMLE».
+  4. Abrir «Versiones» si está.
+- **Resultado esperado:**
+  - la lámina carga con los radios Claudio · Vector2 · Luis · Otra cifra, la «Nota» y «Aprobar lámina»;
+  - **no se cambia** ningún radio, ajuste ni nota;
+  - si se tocó algo por error, al salir aparece «Hay cambios sin guardar»: elegir «Salir sin guardar».
+- **Tipo:** SOLO LECTURA
+
+#### MES-03 · Láminas y Corridas
+- **Rol:** P y A
+- **Pantalla:** «Láminas» y «Corridas»
+- **Pasos:** 1) Mirar el «Catálogo de láminas» y «GML con venta sin lámina». 2) Mirar «Corridas de Claudio».
+- **Resultado esperado:**
+  - con A aparece el enlace «Migración del prototipo (una vez)»; con P y G, no;
+  - en «Corridas», con P se lee «Solo un admin puede recalcular Claudio con otros parámetros…».
+- **Tipo:** SOLO LECTURA
+
+#### MES-04 · Escritura en Vector2 (solo mirar)
+- **Rol:** P
+- **Pantalla:** Mesa › tarjeta «Escritura en Vector2»
+- **Pasos:** 1) Pulsar «Historial de escrituras». 2) Cerrar. **No pulsar «Escribir todas las aprobadas pendientes».**
+- **Resultado esperado:** el historial abre y lista las escrituras, o dice «Todavía no se escribió nada de la mesa en esta proyección.»
+- **Tipo:** SOLO LECTURA
+
+#### MES-05 · Escrituras de la Mesa
+- **Rol:** P y A
+- **Pantalla:** Mesa
+- **Pasos:** solo comprobar que existen estos botones, sin pulsarlos:
+  - «Guardar ajustes», «Aprobar lámina», «Guardar y volver a aprobar»;
+  - «Retirar aprobación», que pide «Nota (obligatoria)»;
+  - «Escribir todas las aprobadas pendientes», «Adoptar» y «Deshacer» una escritura;
+  - «Recalcular Claudio».
+- **Resultado esperado:**
+  - aprobar mostraría «Lámina aprobada.»;
+  - retirar mostraría «Aprobación retirada. Los ajustes guardados se conservan.»;
+  - escribir cambiaría la proyección viva.
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** decisiones anuales reales.
+  - **Cómo se deshace:** a veces, con versiones o «Deshacer».
+  - **Riesgo:** muy alto.
+
+### SEG · Planificación › Seguimiento mensual
+
+#### SEG-01 · Tabla y filtros
+- **Rol:** P (repetir con G)
+- **Pantalla:** `/planificacion/seguimiento` · «Seguimiento mensual»
+- **Pasos:**
+  1. Abrir.
+  2. Elegir el «Plan de referencia» («La que usa Compras»).
+  3. Cambiar «Segmento», «Vista de la tabla» («Grupos» / «Líneas») y «Filtrar por diagnóstico».
+  4. Usar «Género», «Mundo» y «Buscar».
+- **Resultado esperado:** la tabla se filtra. Sin resultados se lee «Ninguna línea o grupo cumple los filtros.»
+- **Tipo:** SOLO LECTURA
+
+#### SEG-02 · Detalle de un desvío
+- **Rol:** P
+- **Pantalla:** Seguimiento › una línea con desvío
+- **Pasos:** abrir el detalle. **No pulsar «Revisar».**
+- **Resultado esperado:** el detalle trae el diagnóstico y, si hay desvío sin revisar, el botón «Revisar».
+- **Tipo:** SOLO LECTURA
+
+#### SEG-03 · Revisar un desvío
+- **Rol:** P
+- **Pantalla:** «Revisar»
+- **Pasos:** no se ejecuta.
+- **Resultado esperado:** el diálogo mostraría las columnas Plan, Real, Ritmo, Δ vs plan, Δ vs ritmo y vs año anterior, una «Nota» y los botones «Confirmar el plan» y «Ajustar en Proyección».
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** registra una revisión real de un desvío y quita el pendiente de Inicio.
+  - **Cómo se deshace:** no hay forma visible.
+
+### DIR · Planificación › Aprobación de dirección
+
+#### DIR-01 · Tablero
+- **Rol:** P (repetir con G y A)
+- **Pantalla:** `/planificacion/aprobacion-direccion` · «Aprobación de dirección»
+- **Pasos:** 1) Abrir. 2) Elegir «Proyección» y «Comparar con» (proyecciones o fotos). 3) Mirar «Para decidir», «Explorar», «Mes a mes» y «Desglose».
+- **Resultado esperado:**
+  - «Para decidir» dice «Siempre la proyección entera, sin filtros: es lo que se aprueba.»;
+  - con la viva se lee «Proyección viva: es la que usa Compras…»;
+  - con P y G **no** aparece «Decidir»; con A sí aparece (en pantalla mediana o grande).
+- **Tipo:** SOLO LECTURA
+
+#### DIR-02 · Decidir
+- **Rol:** A
+- **Pantalla:** «Decidir»
+- **Pasos:** no pulsar.
+- **Resultado esperado:** abriría «Decisión de dirección», con «Decisión», «Motivo», «Comentario» y «Registrar decisión». Aprobar guarda una foto «Aprobación de dirección».
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** la aprobación oficial.
+  - **Cómo se deshace:** no se deshace.
+
+### CUR · Planificación › Curvas y crecimiento
+
+#### CUR-01 · Curvas de estacionalidad
+- **Rol:** P
+- **Pantalla:** `/planificacion/curvas-estacionalidad` · «Curvas de estacionalidad»
+- **Pasos:** 1) Recorrer «Agrupaciones», «Años Niño», «Periodos atípicos» y «Crecimiento por género × mundo». 2) En «Agrupaciones», filtrar por temporada (Todas, Invierno, Verano, Toda temporada). 3) Abrir una agrupación y volver.
+- **Resultado esperado:**
+  - el menú marca «Curvas de estacionalidad» salvo en la pestaña de crecimiento, donde marca «Crecimiento por género y mundo»;
+  - el detalle de la agrupación carga con su gráfico.
+- **Tipo:** SOLO LECTURA
+
+#### CUR-02 · Crecimiento por género y mundo
+- **Rol:** P
+- **Pantalla:** menú «Crecimiento por género y mundo»
+- **Pasos:** 1) Abrir. 2) Abrir un género × mundo y volver.
+- **Resultado esperado:** la URL lleva `pestana=genero-mundo` (o `gm=` en el detalle) y la entrada del menú queda marcada.
+- **Tipo:** SOLO LECTURA
+
+#### CUR-03 · Años Niño
+- **Rol:** P
+- **Pantalla:** «Años Niño»
+- **Pasos:** pulsar «Ver mes a mes» y después «Ocultar meses».
+- **Resultado esperado:** la tabla de ratios se despliega y se pliega. **No pulsar «Volver a calcular».**
+- **Tipo:** SOLO LECTURA
+
+#### CUR-04 · Curvas, periodos y crecimientos
+- **Rol:** P
+- **Pantalla:** Curvas
+- **Pasos:** solo comprobar que existen estos botones, sin pulsarlos:
+  - «Aprobar esta curva»;
+  - «Retirar curva»;
+  - «Crear periodo»;
+  - «Desactivar» o «Eliminar» un periodo;
+  - aprobar un crecimiento.
+- **Resultado esperado:** al aprobar o crear algo, otras curvas pasarían a «Obsoleta» y la proyección quedaría desactualizada.
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** curvas reales.
+  - **Cómo se deshace:** con versiones; afecta a la proyección.
+
+### MBA · Planificación › Marcas al barrer por línea
+
+#### MBA-01 · Lista y detalle
+- **Rol:** P
+- **Pantalla:** `/planificacion/marcas-barrer` · «Marcas al barrer por línea»
+- **Pasos:** 1) Abrir. 2) Filtrar. 3) Abrir una marca y mirar sus bloques (peso, estacionalidad, reparto y versiones). 4) Volver.
+- **Resultado esperado:** carga sin error. **No se aprueba** ningún reparto.
+- **Tipo:** SOLO LECTURA
+
+### VST · Planificación › Carga de venta y stock
+
+#### VST-01 · Pestañas
+- **Rol:** P
+- **Pantalla:** `/planificacion/venta-stock` · «Carga de venta, costo y stock»
+- **Pasos:** recorrer «Cargar», «Cargas por mes» y «Mapeos». En «Cargas por mes», abrir el detalle de un mes y volver.
+- **Resultado esperado:** carga sin error.
+- **Tipo:** SOLO LECTURA
+
+#### VST-02 · Cargar venta
+- **Rol:** P
+- **Pantalla:** «Cargar»
+- **Pasos:** no subir archivos.
+- **Resultado esperado:** pediría un «Archivo CSV o Excel de QlikView» y publicaría un mes.
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** la venta y el stock oficiales.
+  - **Cómo se deshace:** no se deshace.
+
+### MAE · Maestros
+
+#### MAE-01 · Árbol de producto
+- **Rol:** P (repetir con C)
+- **Pantalla:** `/maestros/arbol` · «Árbol de producto»
+- **Pasos:** 1) Elegir un género, un mundo y una línea en las columnas «Géneros», «Mundos» y «Líneas». 2) Marcar «Mostrar inactivos». 3) Probar el filtro «Todos los nodos» / «Abiertos a GMLE».
+- **Resultado esperado:**
+  - con P aparecen «Catálogos» e «Importar archivo»; con C no (ver ACC-06);
+  - «Catálogos» (`/maestros/arbol/catalogos`) abre «Catálogos del árbol», con «Géneros», «Mundos», «Líneas» y «Agrupaciones de talla». **No se crea** «Nueva línea» ni se desactiva nada.
+- **Tipo:** SOLO LECTURA
+
+#### MAE-02 · Responsables género-mundo
+- **Rol:** P, C y G
+- **Pantalla:** `/maestros/responsables`
+- **Pasos:** 1) Usar los chips «Mis combinaciones» / «Todas» / «Faltantes». 2) Usar el filtro de responsable. 3) Mirar «Carga por responsable».
+- **Resultado esperado:** la matriz se filtra. **No se asigna** nada («Asignar toda la matriz» no se pulsa).
+- **Tipo:** SOLO LECTURA
+
+#### MAE-03 · Precios objetivo
+- **Rol:** P y C
+- **Pantalla:** `/maestros/precios-objetivo`
+- **Pasos:** recorrer «Precios», «Parámetros teóricos» e «Historial».
+- **Resultado esperado:**
+  - carga sin error;
+  - **no se pulsan** «Definir», «Editar», «Quitar» ni «Guardar nueva versión»;
+  - con C no aparece la acción de importar.
+- **Tipo:** SOLO LECTURA
+
+#### MAE-04 · Marcas y agrupaciones
+- **Rol:** P
+- **Pantalla:** `/maestros/marcas` · «Marcas y agrupaciones»
+- **Pasos:** recorrer «Agrupaciones», «Marcas», «Conjuntos», «Marcas relevantes por GML» e «Importar».
+- **Resultado esperado:** carga sin error. En «Marcas relevantes por GML» se puede abrir «Agregar GML» y elegir marcas en el selector, pero **no se pulsa** el botón de asignar.
+- **Tipo:** SOLO LECTURA
+
+#### MAE-05 · Pantallas de configuración
+- **Rol:** P
+- **Pantalla:** Maestros › Configuración
+- **Pasos:**
+  1. «Agrupaciones de estacionalidad» (`/maestros/estacionalidad`): recorrer «Mapa», «Agrupaciones», «Asignación», «Faltantes (n)» e «Importar».
+  2. «Revisión de estacionalidad por línea» (`/maestros/agrupacion-gmle`): recorrer «Resumen», «Detalle» y «Anomalías (n)», y filtrar por una agrupación.
+  3. «Tiendas y aperturas» (`/maestros/tiendas`): recorrer «Tiendas», «Calendario», «Importar» y «Ubicaciones ignoradas», y marcar «Mostrar inactivos».
+  4. «Intercompany» (`/maestros/intercompany`): recorrer «Reglas» e «Historial».
+- **Resultado esperado:**
+  - todo carga sin error;
+  - en la revisión, el histograma y la tabla cambian con el filtro;
+  - en Intercompany aparecen «+ Nueva regla» (no se pulsa) y «Excel»;
+  - no se asigna, edita ni importa nada.
+- **Tipo:** SOLO LECTURA
+
+#### MAE-06 · Edición de maestros
+- **Rol:** P
+- **Pantalla:** todos los maestros
+- **Pasos:** no editar, importar, desactivar ni eliminar nada.
+- **Resultado esperado:** cualquier cambio en una marca, tienda, agrupación, responsable, regla intercompany o precio objetivo recalcula el Flujo, Huecos o la Proyección de todos.
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** maestros reales.
+  - **Cómo se deshace:** a mano, con riesgo de dejarlo distinto.
+
+### ADM · Administración
+
+#### ADM-01 · Usuarios (admin)
+- **Rol:** A
+- **Pantalla:** `/usuarios` · «Usuarios»
+- **Pasos:** 1) Mirar la tarjeta «Nuevo usuario» y la tabla «Usuarios registrados». 2) Pulsar el enlace de «Responsable de» de un comprador y volver.
+- **Resultado esperado:**
+  - la tabla tiene las columnas Usuario, Rol, Responsable de y Estado, y el propio usuario lleva «(tú)»;
+  - el enlace abre la matriz de responsables;
+  - **no se copian correos** al informe.
+- **Tipo:** SOLO LECTURA
+
+#### ADM-02 · Usuarios (gerente)
+- **Rol:** G
+- **Pantalla:** `/usuarios`
+- **Pasos:** abrir.
+- **Resultado esperado:** se lee «Vista de solo lectura: solo un administrador gestiona usuarios.», no está «Nuevo usuario» y no hay controles para cambiar el rol, desactivar ni eliminar.
+- **Tipo:** SOLO LECTURA
+
+#### ADM-03 · Cambios sobre usuarios reales
+- **Rol:** A
+- **Pantalla:** Usuarios
+- **Pasos:** sobre usuarios reales, **no tocar el selector de la columna «Rol»** (el cambio se aplica al elegir otro valor, a veces tras un aviso «Cambiar el rol»), ni «Clave», «Desactivar» o «Eliminar».
+- **Resultado esperado:** cambiaría el acceso de una persona real. «Clave» abre «Cambiar contraseña», con «Contraseña nueva» y «Repite la contraseña».
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN** (se prueba con el usuario PRUEBA de ESC-03)
+
+#### ADM-04 · Aprobadores de compras
+- **Rol:** A y G
+- **Pantalla:** `/administracion/aprobadores`
+- **Pasos:** mirar a los aprobadores JPA y SA y la tarjeta «SA externos (aprueban por correo)».
+- **Resultado esperado:** con G se lee «Solo un administrador designa aprobadores.». **No se usan** «Quitar» ni «Agregar externo», porque un SA externo recibe correos.
+- **Tipo:** SOLO LECTURA
+
+#### ADM-05 · Motor de IA
+- **Rol:** A
+- **Pantalla:** `/administracion/ia` · «Motor de IA»
+- **Pasos:** recorrer «Configuración», «Evaluaciones» y «Uso».
+- **Resultado esperado:** carga sin error. **No se pulsan** «Guardar versión» ni «Nueva evaluación», que cuesta dinero.
+- **Tipo:** SOLO LECTURA
+
+#### ADM-06 · Migración del prototipo
+- **Rol:** A
+- **Pantalla:** Mesa › Láminas › «Migración del prototipo (una vez)»
+- **Pasos:** abrir, leer el título «Migración del prototipo (una vez)» y salir sin subir nada.
+- **Resultado esperado:** la página abre y no se importa nada.
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** importaría decisiones a la Mesa.
+  - **Cómo se deshace:** no se deshace.
+
+### XLS · Descargas de Excel
+
+Todas son **SOLO LECTURA**. En cada una: el botón pasa a «Preparando Excel…» (o «Generando…») y vuelve; el archivo baja con el nombre esperado; se abre y se anotan sus hojas, **sin copiar cifras**. Un «No se pudo… el Excel» es fallo, con captura.
+
+| ID | Rol | Pantalla · botón | Archivo esperado | Hojas o contenido esperado |
+|---|---|---|---|---|
+| XLS-01 | P y C | Inicio › «Descargar Excel» | `Cobertura aaaa-mm-dd.xlsx` | `cobertura` (todas las líneas, aunque haya filtros o «Mis GM»), `indicador` (el mes elegido, con filas «Comprador · *nombre*» entre Total y Hombre) y `parametros` (fila «Bandas del IMI (meses)»: «quiebre < 2 · bajo 2 a < 4 · sano 4 a 8 · exceso > 8 o sin venta») |
+| XLS-02 | P | Flujo mensual › «Excel» de la cabecera; repetir con el «Excel» de la tarjeta «Total de las filas mostradas», con el interruptor encendido y apagado | `flujo-mensual.xlsx` | `FLUJO` («Ingresos (con OC)» y «Posibles (sin OC)») y `FILTROS` (`compras_sin_oc` dice «suman…» o «no suman…» según el interruptor) |
+| XLS-03 | P y C | Registro de compras › «Excel» | `compras.xlsx` | las compras de la lista con sus líneas y entregas |
+| XLS-04 | P | Registro › «Nueva compra» › «Descargar plantilla» (y «Descargar plantilla (Excel)» en Importar) | `plantilla-compras.xlsx` | `COMPRAS`, `INSTRUCCIONES`, `GML`, `MARCAS`, `AGRUPACIONES`, `PROVEEDORES`, `DESTINOS`, `VIAJES`, `EMBARQUES` y `PAQUETES` |
+| XLS-05 | P | Proyección › Crecimientos › «Ver por tienda» › «Descargar Excel» | un `.xlsx` | la venta por tienda del conjunto |
+| XLS-06 | P | Proyección › «Matriz» › «Exportar a Excel» y «Mensual» › «Exportar a Excel» | `proyeccion-2026-2027-matriz.xlsx` y su equivalente de la vista mensual | la vista con los filtros aplicados |
+| XLS-07 | P | Fotos › Comparar › «Descargar Excel» | `comparar-<año>-<nivel>.xlsx` | A, B y B − A |
+| XLS-08 | P | Mesa de decisión anual › «Descargar Excel» | `mesa-decision-<año>.xlsx` | las hojas de la Mesa y la hoja `cobertura` |
+| XLS-09 | P y A | Aprobación de dirección › «Descargar Excel» | `proyeccion-2026-2027-direccion.xlsx` | lo que se ve, con los filtros |
+| XLS-10 | P | Marcas al barrer › lista › «Excel» | `marcas-al-barrer.xlsx` | las marcas de la lista |
+| XLS-11 | P y C | Viajes y embarques › «Viajes» › «Excel» y «Embarques» › «Excel» | `viajes.xlsx` (con la hoja `AGRUPADORES`) y `embarques.xlsx` | listas filtradas |
+| XLS-12 | P y C | Proveedores › «Excel» | `proveedores-aaaa-mm-dd.xlsx` | sin datos bancarios |
+| XLS-13 | P y C | Precios objetivo › «Descargar Excel» | `precios-objetivo.xlsx` | la hoja `PRECIOS` |
+| XLS-14 | P | Intercompany › Reglas › «Excel» | `intercompany-reglas.xlsx` | las reglas filtradas |
+| XLS-15 | P | Agrupaciones de estacionalidad › «Faltantes» › «Descargar faltantes (Excel)» | `faltantes-estacionalidad.xlsx` | la hoja de asignación |
+| XLS-16 | P | Revisión de estacionalidad por línea › «Detalle» › «Descargar CSV» y «Descargar Excel» | un `.csv` y un `.xlsx` | todas las filas filtradas |
+| XLS-17 | P | Viajes y embarques › «Importar» › el botón de plantilla | `plantilla-agrupadores.xlsx` | la cabecera de la plantilla |
+
+---
+
+## 6. Escrituras seguras (ESC)
+
+Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada una antes de pasar a la siguiente. Si el rol indicado no está disponible, se salta.
+
+#### ESC-01 · Proveedor de prueba: crear, editar y eliminar
+- **Rol:** P (o G o A)
+- **Pantalla:** `/compras/proveedores` · «Proveedores»
+- **Pasos:**
+  1. Pulsar «Nuevo proveedor».
+  2. Llenar «Nombre *» = `PRUEBA-2026-12-12 proveedor` y «País *» (cualquiera; si es Estados Unidos, también el estado). El resto se deja vacío.
+  3. Pulsar «Crear proveedor».
+  4. Buscarlo con «Buscar» y abrirlo.
+  5. Pulsar «Editar», poner «Ciudad» = `PRUEBA` y pulsar «Guardar cambios».
+  6. Revisar la pestaña «Historial».
+  7. Pulsar «Eliminar» y confirmar en «Eliminar proveedor».
+- **Resultado esperado:**
+  - el proveedor aparece en la lista con «Ficha incompleta»;
+  - el historial registra el alta y el cambio;
+  - al eliminarlo, desaparece de la lista con «Todos».
+- **Tipo:** ESCRIBE
+  - **Qué cambia:** un proveedor nuevo.
+  - **Cómo se deshace:** el paso 7. Si «Eliminar» no aparece, pulsar «Desactivar» y anotarlo.
+  - **Riesgo:** seguro en producción. Es un dato de prueba que nadie usa y desaparece al final. **No usar C**, porque no puede eliminarlo.
+
+#### ESC-02 · Viaje de prueba: crear y cancelar
+- **Rol:** G o A (también puede ser responsable)
+- **Pantalla:** Viajes y embarques › «Viajes»
+- **Pasos:**
+  1. Anotar el «Viaje activo» actual.
+  2. Pulsar «Nuevo viaje».
+  3. Poner «Código» = `PRUEBA-1212`, «Nombre» = `PRUEBA-2026-12-12 viaje` y «Responsable» = el propio usuario, y pulsar «Crear viaje».
+  4. Abrirlo, pulsar «Editar», cambiar la «Nota» a `PRUEBA` y pulsar «Guardar cambios».
+  5. Pulsar «Cancelar viaje», escribir el motivo `PRUEBA, se cancela al terminar` y confirmar.
+  6. Si el viaje activo cambió, volver al anotado en el paso 1.
+- **Resultado esperado:**
+  - el viaje se crea abierto y aparece en «Mis viajes»;
+  - al cancelarlo se lee «Este viaje está cancelado y ya no admite cambios.»;
+  - no se asigna ninguna compra ni embarque.
+- **Tipo:** ESCRIBE
+  - **Qué cambia:** un viaje nuevo, que queda cancelado.
+  - **Cómo se deshace:** cancelándolo («Cancelar es irreversible.»); queda en la lista como cancelado.
+  - **Riesgo:** seguro con dato de prueba; si Javier no quiere rastro, saltarla.
+
+#### ESC-03 · Usuario de prueba: crear, cambiar el rol, desactivar y eliminar
+- **Rol:** A
+- **Pantalla:** `/usuarios` · «Usuarios»
+- **Pasos:**
+  1. En «Nuevo usuario», poner «Correo» = `prueba-vector2-20261212@example.com`, «Nombre» = `PRUEBA usuario`, una «Contraseña» de 8 o más caracteres (**no anotarla en ningún sitio**) y «Rol» = Comprador. Pulsar «Crear usuario».
+  2. En «Usuarios registrados», sobre **esa fila**, cambiar el selector de la columna «Rol» a Planner. Si aparece el aviso «Cambiar el rol», confirmar.
+  3. Pulsar «Desactivar» y después «Reactivar».
+  4. Pulsar «Eliminar» y confirmar en «Eliminar usuario».
+- **Resultado esperado:**
+  - el usuario aparece con el rol y el estado correctos tras cada paso;
+  - al eliminarlo se lee «Usuario eliminado.»;
+  - no se envía ningún correo (el alta no manda invitación).
+- **Tipo:** ESCRIBE
+  - **Qué cambia:** un usuario nuevo.
+  - **Cómo se deshace:** el paso 4.
+  - **Riesgo:** seguro con dato de prueba. **Antes de cada clic, comprobar que la fila es la de «PRUEBA usuario»**; nunca tocar otra.
+
+#### ESC-04 · Compra en borrador de prueba (requiere el «sí» de Javier)
+- **Rol:** P
+- **Pantalla:** Registro de compras › «Nueva compra»
+- **Pasos:**
+  1. Crear antes un proveedor PRUEBA, como en ESC-01 pasos 1 a 3.
+  2. En «Nueva compra», poner «Proveedor*» = el PRUEBA, «Fecha de compra*» = hoy, «Moneda*» = USD y «Referencia» = `PRUEBA-2026-12-12`.
+  3. Pulsar «+ Agregar línea»: una línea de **1 unidad** de cualquier GML y marca, y pulsar «Guardar línea».
+  4. Pulsar «Guardar compra».
+  5. En el detalle, pulsar «Desestimar», escribir el motivo `PRUEBA, se desestima al terminar` y confirmar «Desestimar».
+  6. Volver a la ficha del proveedor PRUEBA y pulsar «Desactivar» (con una compra, «Eliminar» puede no aparecer).
+- **Resultado esperado:** la compra queda en negociación, sin OC; luego pasa a desestimada, aparece en «Canceladas y desestimadas» y deja de sumar en el Flujo.
+- **Tipo:** ESCRIBE
+  - **Qué cambia:** una compra y un proveedor nuevos; hasta desestimarla, **1 unidad suma como «posible» en Flujo, Huecos e Inicio de todos**.
+  - **Cómo se deshace:** «Desestimar» (irreversible) y desactivar el proveedor; quedan como registros cancelados o inactivos.
+  - **Riesgo:** bajo, pero deja rastro. **Solo con el «sí» de Javier en ese momento; si no, SALTAR EN PRODUCCIÓN** (REG-03 ya cubre el formulario).
+
+**No hay otras escrituras seguras en producción**: el resto queda como SALTAR y se probará en un entorno de pruebas aparte (plan integral, N5.3).
+
+---
+
+## 7. Formato del informe final
+
+```
+# Informe de pruebas de usuario · Vector 2 producción
+Fecha · versión al pie (¿v0.33.6 · M16?) · roles probados (A/P/C/G) · dispositivos
+Veredicto: VERDE / ÁMBAR / ROJO
+
+## Resumen por área
+| Área | Pasaron | Fallaron | Saltadas | No ejecutadas |
+| GEN | … | … | … | … |
+
+## Resultados
+| ID | Rol | ✔ / ✘ / ⏭ saltada / ⏭ no ejecutada | Tiempo si > 3 s | Evidencia (una línea) |
+
+## Hallazgos (solo los ✘)
+1. [bloqueante | importante | menor] ID · pantalla (URL)
+   - Esperado / visto / texto exacto del error «…» / consola / captura
+
+## Escrituras realizadas y su limpieza
+| ID | Registro PRUEBA… creado | ¿Deshecho? | Qué quedó |
+
+## Descargas
+| ID | Archivo | Hojas | ¿Como lo esperado? |
+
+## No probado
+- Qué quedó fuera y por qué.
+```
+
+**Severidad.**
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.33.6 · M16`.
+- **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
+- **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
+
+Reglas del informe: ninguna contraseña, ningún correo de persona real y ninguna cifra de venta o costo copiada, solo resúmenes.
