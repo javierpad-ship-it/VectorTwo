@@ -82,7 +82,7 @@ Inicio va fijo arriba; debajo, los bloques plegables «Compras», «Planificaci�
 
 **Totales por bloque.**
 
-| Rol | Bloques y entradas | Bloques abiertos la primera vez |
+| Rol | Bloques y entradas | Bloques del menú desplegados la primera vez (todos los roles entran en Inicio, `/`) |
 |---|---|---|
 | A | Compras 6, Planificación 8, Maestros 8 y Administración 3 | Compras y Planificación |
 | P | Compras 6, Planificación 8 y Maestros 8 | Planificación |
