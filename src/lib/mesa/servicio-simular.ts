@@ -13,6 +13,7 @@ import {
   leerFotosDecisiones,
   leerLaminas,
   leerLoteMesa,
+  leerTitulosLaminas,
   leerVersionesLaminas,
   leerVinculos,
   respuestaDecisionMesa,
@@ -48,7 +49,7 @@ import type { AdoptarCuerpo, SimularEscrituraCuerpo } from "./esquemas";
 import type { LaminaPlanApi, PlanEscrituraApi } from "./tipos-api";
 import { mezclaMundos } from "./laminas";
 import { db, fallaBase, fallaInterna, leerCtx, versionDe, type ActorMesa } from "./servicio";
-import { historialApi, leerEscrituras, type LoteMesaApi } from "./servicio-escritura";
+import { historialApi, laminaDeLinea, leerEscrituras, type LoteMesaApi } from "./servicio-escritura";
 
 /**
  * Simulación y adopción de la escritura de la mesa (07j E2, §3.2, §5.7 a §5.9). Lee los hechos con `supabaseAdmin()` (vía `servicio.ts`/`consultas.ts`),
@@ -467,5 +468,9 @@ export async function listarEscrituras(proyeccionId: string): Promise<Salida<{ l
   if (p.respuesta) return p;
   const e = await leerEscrituras(d, proyeccionId);
   if (e.respuesta) return e;
-  return listo({ lotes: historialApi(e.data) });
+  // Los títulos de TODAS las láminas del historial (no solo las del grupo que mira la mesa): sin ellos la pantalla mostraría el id (`m-urbano-…`).
+  // Si falla la lectura de títulos, el historial sale igual (la pantalla cae al título de la mesa o al id) y el error queda en el log (QA 0.34.1).
+  const t = await leerTitulosLaminas(d, e.data.lineas.map(laminaDeLinea));
+  if (t.error) console.error("mesa: no se pudieron leer los títulos de las láminas del historial:", t.error.message);
+  return listo({ lotes: historialApi(e.data, t.error ? new Map() : t.data) });
 }

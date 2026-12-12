@@ -44,12 +44,16 @@ export function estadosPorLamina(e: EscriturasProyeccion, anio: number, versionV
 
 export type { LoteMesaApi };
 
-/** Historial (`GET /api/mesa/escrituras?proyeccion=`), más reciente primero. */
-export function historialApi(e: EscriturasProyeccion): LoteMesaApi[] {
+/** La lámina de una línea del historial: la de su decisión o, sin ella, la de su `fila_clave` (`lamina:<id>`). */
+export const laminaDeLinea = (l: Pick<LineaLaminaDb, "decisiones_lamina" | "fila_clave">): string => l.decisiones_lamina?.lamina_id ?? l.fila_clave.replace(/^lamina:/, "");
+
+/** Historial (`GET /api/mesa/escrituras?proyeccion=`), más reciente primero. `titulos` nombra cada lámina (sin título, `null`: la pantalla cae al id). */
+export function historialApi(e: EscriturasProyeccion, titulos: ReadonlyMap<string, string> = new Map()): LoteMesaApi[] {
   const porLote = new Map<string, LoteMesaApi["laminas"]>();
   for (const l of e.lineas) {
     const lista = porLote.get(l.lote_id) ?? [];
-    lista.push({ lamina_id: l.decisiones_lamina?.lamina_id ?? l.fila_clave.replace(/^lamina:/, ""), version: l.decisiones_lamina?.version ?? null, resultado: l.resultado, valor: l.valor });
+    const laminaId = laminaDeLinea(l);
+    lista.push({ lamina_id: laminaId, titulo: titulos.get(laminaId) ?? null, version: l.decisiones_lamina?.version ?? null, resultado: l.resultado, valor: l.valor });
     porLote.set(l.lote_id, lista);
   }
   return e.lotes.map((l) => ({

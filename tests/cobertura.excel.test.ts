@@ -153,10 +153,10 @@ describe("la hoja `cobertura` en el Excel de la Mesa (pregunta 8, defecto «sí�
     expect(Object.keys(hojasLibroMesa(exportar(), { ...api, estado: "sin_laminas", lineas: [] }))).not.toContain("cobertura");
   });
 
-  it("la Mesa pide la cobertura a la par del exportar con un plazo de 3 s y, si falla o no llega a tiempo, descarga igual y lo dice", () => {
+  it("la Mesa pide la cobertura a la par del exportar con un plazo de 30 s y, si falla o no llega a tiempo, descarga igual y lo dice", () => {
     const panel = fuente("src/app/(app)/planificacion/mesa/mesa-panel.tsx");
     expect(panel).toContain("conPlazo(api.get<CoberturaApi>(URL_COBERTURA), PLAZO_COBERTURA_EXCEL_MS, TEXTO_COBERTURA_SIN_TIEMPO)");
-    expect(PLAZO_COBERTURA_EXCEL_MS).toBe(3_000);
+    expect(PLAZO_COBERTURA_EXCEL_MS).toBe(30_000);
     expect(panel).toContain("await descargarExcelMesa(e, cobertura.datos);");
     expect(panel).toContain("Sin la hoja de cobertura de líneas: ");
   });
@@ -173,7 +173,7 @@ describe("plazo de la cobertura en la descarga de la Mesa", () => {
       const e = (await atrapado) as ErrorApi;
       expect(e).toBeInstanceOf(ErrorApi);
       expect(e.codigo).toBe(CODIGO_PLAZO_AGOTADO);
-      expect(mensajeError(e)).toBe("la cobertura tardó más de 3 s y no se esperó; descárgala desde Inicio.");
+      expect(mensajeError(e)).toBe("la cobertura tardó más de 30 s y no se esperó; descárgala desde Inicio.");
       const api = apiPantalla();
       await expect(conPlazo(Promise.resolve(api), PLAZO_COBERTURA_EXCEL_MS)).resolves.toBe(api);
     } finally {

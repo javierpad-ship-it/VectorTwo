@@ -702,6 +702,18 @@ export async function leerLaminasDeDecisiones(db: Db, decisionIds: readonly stri
   return { data: salida, error: null };
 }
 
+/** Título de unas láminas (activas o no) por id, en tandas de 100: el historial de escrituras las nombra aunque no sean del grupo mirado. */
+export async function leerTitulosLaminas(db: Db, laminaIds: readonly string[]): Promise<Resultado<Map<string, string>>> {
+  const salida = new Map<string, string>();
+  const ids = [...new Set(laminaIds)].sort();
+  for (let i = 0; i < ids.length; i += 100) {
+    const r = await db.from("laminas").select("id, titulo").in("id", ids.slice(i, i + 100)).order("id");
+    if (r.error) return { data: salida, error: r.error };
+    for (const x of (r.data ?? []) as { id: string; titulo: string }[]) salida.set(x.id, x.titulo);
+  }
+  return { data: salida, error: null };
+}
+
 /** La respuesta guardada de un lote de la mesa (reintento con el mismo `lote_id` y el mismo cuerpo). */
 export async function respuestaDecisionMesa(db: Db, loteId: string): Promise<Resultado<Record<string, unknown> | null>> {
   const { data, error } = await db.rpc("respuesta_decision_mesa", { p_lote_id: loteId, p_repetido: true });

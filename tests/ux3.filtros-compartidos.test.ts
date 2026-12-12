@@ -584,11 +584,12 @@ describe("R-8 · «Quitar filtros» (funciones)", () => {
     expect(hayFiltrosAparteDelAlcance("huecos", r)).toBe(false);
   });
 
-  it("Flujo: suelta los filtros de la barra; no toca el alcance, la pestaña, el orden, la búsqueda ni la historia", () => {
+  it("Flujo: suelta los filtros de la barra y la búsqueda; no toca el alcance, la pestaña, el orden ni la historia", () => {
     const r = quitarFiltros("flujo", flujo);
     expect(r).toMatchObject({ mio: true, pestana: "flujo", genero: null, mundo: null, linea: null, agrupacion: null, solo: null, soloConciliacion: null });
     expect(r.orden).toEqual(flujo.orden);
-    expect(r.q).toBe("jean");
+    // Pruebas de usuario (2026-12-12): «Quitar filtros» también borra el texto buscado, como en el Registro.
+    expect(r.q).toBe("");
     expect(r.historia).toBe(6);
     expect(hayFiltrosAparteDelAlcance("flujo", r)).toBe(false);
     const conc = quitarFiltros("flujo", { ...flujo, pestana: "conciliacion" as const, soloConciliacion: "sin_registrar" as const });
@@ -629,7 +630,10 @@ describe("R-8 · «Quitar filtros» (funciones)", () => {
     expect(hayFiltrosAparteDelAlcance("huecos", { ...vacioH, agrupacion: VALOR })).toBe(true);
 
     const vacioF = { ...leerParametrosFlujo(getDe("")), mio: null as boolean | null };
-    for (const mio of [true, false, null]) expect(hayFiltrosAparteDelAlcance("flujo", { ...vacioF, mio, q: "jean", historia: 6 as const })).toBe(false);
+    for (const mio of [true, false, null]) expect(hayFiltrosAparteDelAlcance("flujo", { ...vacioF, mio, historia: 6 as const })).toBe(false);
+    // La búsqueda cuenta (se borra con «Quitar filtros»); solo espacios, no.
+    expect(hayFiltrosAparteDelAlcance("flujo", { ...vacioF, q: "jean" })).toBe(true);
+    expect(hayFiltrosAparteDelAlcance("flujo", { ...vacioF, q: "   " })).toBe(false);
     expect(hayFiltrosAparteDelAlcance("flujo", { ...vacioF, solo: "falta" })).toBe(true);
     // La agrupación no es filtro de Conciliación.
     expect(hayFiltrosAparteDelAlcance("flujo", { ...vacioF, pestana: "conciliacion", agrupacion: VALOR })).toBe(false);

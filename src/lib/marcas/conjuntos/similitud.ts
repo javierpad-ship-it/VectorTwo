@@ -1,4 +1,5 @@
 import { aCodigo } from "@/lib/arbol/normalizar";
+import { formatearDecimal } from "@/lib/formato";
 import { similitud } from "@/lib/ventas/sugerir-mapeo";
 import { esMarcaGenerica, miembrosPorCabeza, type MarcaConjunto } from "./reglas";
 import type { GrupoSugeridoConjunto, RazonSugerenciaConjunto } from "../tipos-api";
@@ -23,7 +24,8 @@ const MIN_LETRAS_PRIMERA_PALABRA = 3;
 
 export type MarcaParaSugerir = MarcaConjunto & { agrupacion_nombre: string };
 
-const fmt2 = (x: number) => x.toFixed(2).replace(".", ",");
+/** Dos decimales con el formato `es-PE` de la app (punto decimal): `0.75`. */
+const fmt2 = (x: number) => formatearDecimal(x, 2);
 
 function primeraPalabra(nombre: string): string | null {
   const palabra = aCodigo(nombre).split("_")[0] ?? "";

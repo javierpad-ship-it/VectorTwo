@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api } from "@/lib/api-client";
-import { mensajeError } from "@/lib/formato";
+import { formatearDecimal, mensajeError } from "@/lib/formato";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,7 +13,7 @@ import type { GrupoSugeridoConjunto, SugerenciasConjuntosRespuesta } from "@/com
 
 const claveGrupo = (g: GrupoSugeridoConjunto) => g.marcas.map((m) => m.id).join("|");
 
-/** Razones únicas del grupo, con el texto que manda la API ("primera palabra común: ALFA", "similar 0,75"). */
+/** Razones únicas del grupo, con el texto que manda la API ("primera palabra común: ALFA", "similar 0.75"). */
 function razonesDe(g: GrupoSugeridoConjunto): string[] {
   return [...new Set(g.razones.map((r) => r.detalle))];
 }
@@ -86,7 +86,7 @@ export function SugerenciasConjuntos({
               <Select value={umbral} onChange={(e) => setUmbral(e.target.value)} className="h-8 w-32" disabled={buscando}>
                 {["0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9"].map((u) => (
                   <option key={u} value={u}>
-                    {u.replace(".", ",")}
+                    {formatearDecimal(Number(u), 1)}
                   </option>
                 ))}
               </Select>

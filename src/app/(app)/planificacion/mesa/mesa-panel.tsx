@@ -430,7 +430,7 @@ export function MesaPanel({ esAdmin = false }: { esAdmin?: boolean } = {}) {
 
   /**
    * «Descargar Excel» (§8): las láminas del grupo con la proyección elegida; el libro se arma en el navegador. M16 (ficha 16 §4.6, pregunta 8): pide
-   * a la par la cobertura de líneas de Inicio y suma su hoja `cobertura`, con un plazo corto (`PLAZO_COBERTURA_EXCEL_MS`): si la lectura falla o no
+   * a la par la cobertura de líneas de Inicio y suma su hoja `cobertura`, con un plazo (`PLAZO_COBERTURA_EXCEL_MS`, 30 s): si la lectura falla o no
    * llega a tiempo, el libro sale sin ella y el mensaje lo dice. La descarga de la Mesa nunca espera más que eso por la hoja de Inicio.
    */
   const descargarExcel = async () => {

@@ -515,11 +515,15 @@ export function acortarVolver(consulta: string, ruta: "/compras" | "/compras/flu
 
 /** Los filtros de la barra de Huecos. `meses` y el alcance NO son de «Quitar filtros». */
 export type BarraHuecos = Pick<FiltrosCompartidos, "genero" | "mundo" | "linea" | "agrupacion"> & { estado: "todos" | SenalCompartida };
-/** Los filtros de la barra del Flujo. El alcance, la pestaña, el orden, la búsqueda, la fila, la historia y las llegadas NO son. */
+/**
+ * Los filtros de la barra del Flujo, más la búsqueda de la lista (`q`, solo en la pestaña Flujo): «Quitar filtros» la borra, como en el
+ * Registro (pruebas de usuario, 2026-12-12). El alcance, la pestaña, el orden, la fila, la historia y las llegadas NO son.
+ */
 export type BarraFlujo = Pick<FiltrosCompartidos, "genero" | "mundo" | "linea" | "agrupacion"> & {
   pestana: "flujo" | "conciliacion";
   solo: string | null;
   soloConciliacion: string | null;
+  q: string;
 };
 /** Los filtros de la barra del Registro. El alcance, el viaje (activo o `viaje=todos`), el orden y las columnas NO son. */
 export type BarraRegistro = Pick<FiltrosCompartidos, "genero" | "mundo" | "linea"> & {
@@ -549,7 +553,7 @@ export function hayFiltrosAparteDelAlcance(pantalla: PantallaCompras, p: BarraHu
   }
   if (pantalla === "flujo") {
     const fl = p as BarraFlujo;
-    return arbol || (fl.pestana === "flujo" ? fl.agrupacion !== null || fl.solo !== null : fl.soloConciliacion !== null);
+    return arbol || (fl.pestana === "flujo" ? fl.agrupacion !== null || fl.solo !== null || fl.q.trim() !== "" : fl.soloConciliacion !== null);
   }
   const r = p as BarraRegistro;
   return (
@@ -579,7 +583,7 @@ export function quitarFiltros<T extends BarraRegistro>(pantalla: "registro", p: 
 export function quitarFiltros<T extends BarraHuecos | BarraFlujo | BarraRegistro>(pantalla: PantallaCompras, p: T): T {
   const arbol = { genero: null, mundo: null, linea: null };
   if (pantalla === "huecos") return { ...p, ...arbol, agrupacion: null, estado: "todos" };
-  if (pantalla === "flujo") return { ...p, ...arbol, agrupacion: null, solo: null, soloConciliacion: null };
+  if (pantalla === "flujo") return { ...p, ...arbol, agrupacion: null, solo: null, soloConciliacion: null, q: "" };
   return {
     ...p,
     ...arbol,

@@ -59,7 +59,7 @@ export function Tabs<T extends string>({
   };
 
   return (
-    <div ref={barra} role="tablist" aria-label={etiqueta} onKeyDown={alPulsarTecla} className={`flex gap-1 overflow-x-auto border-b border-borde ${className}`}>
+    <div ref={barra} role="tablist" aria-label={etiqueta} onKeyDown={alPulsarTecla} className={`flex gap-1 overflow-x-auto overflow-y-hidden border-b border-borde ${className}`}>
       {items.map((t, i) => {
         const seleccionada = t.id === activa;
         return (

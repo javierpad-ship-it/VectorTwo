@@ -49,16 +49,20 @@ import { descargarLista } from "./descarga";
  */
 export function ListaMarcas({
   parametros,
+  filtros,
+  onFiltros: setFiltros,
   onCambiar,
   onAbrir,
 }: {
   parametros: ParametrosVista;
+  /** Los filtros viven en la URL (los lleva el panel): abrir una marca y volver los conserva. */
+  filtros: FiltrosLista;
+  onFiltros: (f: FiltrosLista) => void;
   onCambiar: (cambios: Partial<Pick<ParametrosVista, "ventana" | "modo">>) => void;
   onAbrir: (marcaId: string) => void;
 }) {
   const lista = useListaBarrer(parametros.ventana);
   const arbol = useArbol(false);
-  const [filtros, setFiltros] = useState<FiltrosLista>(FILTROS_VACIOS);
   const [orden, setOrden] = useState<OrdenLista>(ORDEN_LISTA_DEFECTO);
   const [errorDescarga, setErrorDescarga] = useState<string | null>(null);
   const [descargando, setDescargando] = useState(false);

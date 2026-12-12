@@ -5,9 +5,13 @@ import { hojasMesa, nombreArchivoMesa } from "@/lib/mesa/excel";
 import type { MesaExportarApi } from "@/lib/mesa/tipos-api";
 import type { Hoja } from "@/lib/proyeccion/excel";
 
-/** Lo que la descarga de la Mesa espera a `GET /api/cobertura` (M16): con caché responde en ≤ 300 ms; en frío, el libro sale sin la hoja. */
-export const PLAZO_COBERTURA_EXCEL_MS = 3_000;
-export const TEXTO_COBERTURA_SIN_TIEMPO = "la cobertura tardó más de 3 s y no se esperó; descárgala desde Inicio.";
+/**
+ * Lo que la descarga de la Mesa espera a `GET /api/cobertura` (M16). Con caché responde en ≤ 300 ms, pero en frío (nadie abrió Inicio en los
+ * últimos minutos) el cálculo más la cola del semáforo tarda varios segundos en producción: con 3 s el libro salía casi siempre sin la hoja
+ * (pruebas de usuario del 12-dic-2026, XLS-08). 30 s cubre el cálculo en frío y la cola (`503 lectura_lenta` llega antes); si ni así, sale sin ella.
+ */
+export const PLAZO_COBERTURA_EXCEL_MS = 30_000;
+export const TEXTO_COBERTURA_SIN_TIEMPO = "la cobertura tardó más de 30 s y no se esperó; descárgala desde Inicio.";
 
 /**
  * Las hojas del libro de la mesa: las cinco de `hojasMesa` y, si se pudo leer `GET /api/cobertura` y hay láminas, la hoja `cobertura` de Inicio

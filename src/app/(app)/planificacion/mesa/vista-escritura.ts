@@ -422,6 +422,10 @@ export function textoLaminasLote(l: Pick<LoteMesaApi, "laminas">): string {
   return [...porResultado].map(([r, n]) => `${plural(n, "lámina", "láminas")} ${etiquetaResultado(r)}`).join(" · ");
 }
 
+/** Nombre de una lámina del historial: el título que manda la API (cualquier grupo), el de la mesa cargada o, en último caso, su id. */
+export const nombreLaminaHistorial = (x: Pick<LoteMesaApi["laminas"][number], "lamina_id" | "titulo">, titulos: Readonly<Record<string, string>>): string =>
+  x.titulo ?? titulos[x.lamina_id] ?? x.lamina_id;
+
 /** Un lote con láminas `escrita_parcial`: la tanda que completaba sus GML no llegó (siguen pendientes). */
 export const lotesConParcial = (l: Pick<LoteMesaApi, "laminas">): number => l.laminas.filter((x) => x.resultado === "escrita_parcial").length;
 

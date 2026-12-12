@@ -2,6 +2,23 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.34.1 · M16 — 2026-12-12
+
+Arreglos de las pruebas de usuario en producción del 12-dic (Admin en 0.33.6 y Planner en 0.34.0; mapa `docs/pruebas/mapa-pruebas-usuario-produccion.md`). Sin migración ni rutas nuevas.
+
+- **Excel de la Mesa con la hoja `cobertura` (XLS-08).** La descarga esperaba a `GET /api/cobertura` solo 3 s; en frío (nadie abrió Inicio en los últimos minutos) el cálculo tarda más y el libro salía sin la hoja. Ahora espera hasta 30 s (`PLAZO_COBERTURA_EXCEL_MS`); si ni así llega, sale sin ella y el mensaje lo dice.
+- **Historial de escrituras de la Mesa con el nombre de la lámina.** Mostraba el id interno («m-urbano-…») de las láminas de otro grupo, porque los títulos salían solo de las láminas del grupo en pantalla. `GET /api/mesa/escrituras` suma `titulo` por lámina (campo opcional, una lectura más de `laminas`; si esa lectura falla, el historial sale igual y el error queda en el log).
+- **Marcas al barrer: los filtros de la lista se conservan al volver del detalle.** Modalidad, Agrupación, Género, Mundo, Línea y «Solo» pasan a la URL (`modalidad`, `agrupacion`, `f_genero`, `f_mundo`, `f_linea`, `solo`).
+- **Flujo mensual: «Quitar filtros» también borra la búsqueda**, como en el Registro. Cambia el criterio anterior, en el que la búsqueda no contaba como filtro; queda pendiente de que Javier lo confirme.
+- **Conjuntos de marcas: el umbral y la similitud con punto decimal** («similar 0.75»), como el resto de la app.
+- **Pestañas sin la barra ▲▼** en ventanas angostas (`overflow-y-hidden` en `Tabs`).
+- **Revisados sin cambio de código:**
+  - **Cambio 2026 «desde la foto de nov-26» distinto entre pantallas (PRO-07/XLS-07).** No son dos fórmulas: la cabecera de Proyección y la lista de Fotos leen el total guardado de la viva (`resumen.totales`), y Comparar y el Flujo suman las filas. La edición por SQL del 12-dic (32 filas, diciembre = 2 × noviembre) no rehízo el total guardado, así que la viva quedó 7 567 u por debajo en 2026 (2027 y la foto, alineados). Se corrige pulsando «Recalcular» en Proyección, que rehace el resumen y la propuesta de 2027 de esas filas. Test nuevo `tests/proyeccion.viva-cifras-coherentes.test.ts`. Lección: toda corrección de filas por SQL debe terminar rehaciendo el resumen.
+  - **Nota de Infantil en Inicio**: «Claudio» es el nombre del motor de propuestas, no el usuario conectado (la cuenta de prueba de admin también se llama Claudio).
+  - **«Buscar» del Registro**: el campo funciona al teclear; el navegador automatizado asignaba el valor sin disparar el evento de React.
+  - **Cruce por comprador que suma más líneas que su agrupación** y **«Mis combinaciones» que no sale al Admin**: así por diseño; el mapa de pruebas ya lo dice.
+- **Pendiente**: la lentitud de 8 a 15 s en Proyección, Seguimiento, Dirección y Maestros, y las tablas que dibujan todas las filas de golpe, van en una tanda aparte.
+
 ## 0.34.0 · M16 — 2026-12-12
 
 Inicio › Cobertura suma «Desempeño por agrupación de marca», con cruces por género y por comprador. Versión menor porque es una función nueva visible, aunque no hay migración ni rutas nuevas (decisión 491, pendiente de confirmar con Javier). `GET /api/cobertura` suma tres campos. Ficha `docs/modulos/16c-cobertura-por-agrupacion-de-marca.md`, decisiones 483 a 491. Hito: sección AV del checklist.

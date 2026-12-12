@@ -207,6 +207,39 @@ export const ORDEN_SOLO: SoloLista[] = ["sin_reparto", "obsoletas", "mixtas", "i
 export type FiltrosLista = { modalidad: "todas" | ModalidadBarrer; agrupacion: string; genero: string; mundo: string; linea: string; solo: SoloLista[] };
 export const FILTROS_VACIOS: FiltrosLista = { modalidad: "todas", agrupacion: "", genero: "", mundo: "", linea: "", solo: [] };
 
+/**
+ * Los filtros de la lista también van en la URL (`?modalidad=&agrupacion=&f_genero=&f_mundo=&f_linea=&solo=`), así abrir una marca y volver los
+ * conserva. Género, mundo y línea llevan `f_` para no chocar con el alcance del detalle (`genero`, `mundo`, `lineas`). Lo inválido cae a «Todas».
+ */
+export function leerFiltrosLista(get: (clave: string) => string | null): FiltrosLista {
+  const modalidad = get("modalidad");
+  const id = (clave: string): string => {
+    const v = get(clave);
+    return esUuid(v) ? v : "";
+  };
+  const solo = new Set((get("solo") ?? "").split(","));
+  return {
+    modalidad: modalidad === "barrido" || modalidad === "mixta" ? modalidad : "todas",
+    agrupacion: id("agrupacion"),
+    genero: id("f_genero"),
+    mundo: id("f_mundo"),
+    linea: id("f_linea"),
+    solo: ORDEN_SOLO.filter((x) => solo.has(x)),
+  };
+}
+
+/** La parte de la URL de los filtros de la lista: solo lo que difiere de «Todas». */
+export function consultaFiltrosLista(f: FiltrosLista): string {
+  const q = new URLSearchParams();
+  if (f.modalidad !== "todas") q.set("modalidad", f.modalidad);
+  if (f.agrupacion) q.set("agrupacion", f.agrupacion);
+  if (f.genero) q.set("f_genero", f.genero);
+  if (f.mundo) q.set("f_mundo", f.mundo);
+  if (f.linea) q.set("f_linea", f.linea);
+  if (f.solo.length) q.set("solo", f.solo.join(","));
+  return q.toString();
+}
+
 export function hayFiltros(f: FiltrosLista): boolean {
   return f.modalidad !== "todas" || f.agrupacion !== "" || f.genero !== "" || f.mundo !== "" || f.linea !== "" || f.solo.length > 0;
 }

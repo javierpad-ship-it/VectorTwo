@@ -43,7 +43,7 @@ describe("caso 19: sugerencias de conjuntos sobre el fixture sin conjuntos (umbr
   it("{DELTA, DELTO} por similitud de nombres (los bigramas DE, EL y LT de 4 cada uno: 0,75)", () => {
     const g = grupos.find((x) => nombres(x).includes("DELTA"));
     expect(g && nombres(g)).toEqual(["DELTA", "DELTO"]);
-    expect(g?.razones).toEqual([{ a: "DELTA", b: "DELTO", razon: "similar", similitud: 0.75, detalle: "similar 0,75" }]);
+    expect(g?.razones).toEqual([{ a: "DELTA", b: "DELTO", razon: "similar", similitud: 0.75, detalle: "similar 0.75" }]);
     expect(similitud("DELTA", "DELTO")).toBe(0.75);
   });
   it("OMEGA (inactiva) y ÉPSILON no están en ningún grupo; VARIOS, OTROS y SIN MARCA nunca", () => {

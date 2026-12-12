@@ -29,6 +29,7 @@ import {
   leerVistaPreviaDeshacer,
   listaDeriva,
   lotesConParcial,
+  nombreLaminaHistorial,
   pideResimular,
   proyeccionPerdida,
   puedeDeshacer,
@@ -745,7 +746,7 @@ export function ListaLotes({
             {resumen && <p className="mt-0.5 font-mono text-xs tabular-nums text-tinta-suave">{resumen}</p>}
             {x.laminas.length > 0 && (
               <p className="mt-1 break-words text-xs text-tinta-suave">
-                {x.laminas.map((y) => `${titulos[y.lamina_id] ?? y.lamina_id}${y.version !== null ? ` v${y.version}` : ""} (${etiquetaResultado(y.resultado)})`).join(" · ")}
+                {x.laminas.map((y) => `${nombreLaminaHistorial(y, titulos)}${y.version !== null ? ` v${y.version}` : ""} (${etiquetaResultado(y.resultado)})`).join(" · ")}
               </p>
             )}
             {lotesConParcial(x) > 0 && (

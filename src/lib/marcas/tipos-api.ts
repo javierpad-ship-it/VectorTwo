@@ -585,7 +585,7 @@ export type RazonSugerenciaConjunto = {
   razon: "primera_palabra" | "similar";
   /** Solo con `similar` (Dice sobre bigramas, 2 decimales). */
   similitud?: number;
-  /** Texto para pantalla: `"primera palabra común: ALFA"`, `"similar 0,75"`. */
+  /** Texto para pantalla: `"primera palabra común: ALFA"`, `"similar 0.75"`. */
   detalle: string;
 };
 

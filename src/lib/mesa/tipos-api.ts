@@ -735,7 +735,8 @@ export type LoteMesaApi = {
   usuario_nombre: string | null;
   anio: number;
   resumen: unknown;
-  laminas: { lamina_id: string; version: number | null; resultado: string; valor: number | null }[];
+  /** `titulo`: el nombre de la lámina (sin él, la pantalla cae al id). */
+  laminas: { lamina_id: string; titulo?: string | null; version: number | null; resultado: string; valor: number | null }[];
 };
 
 // ─── Tipos de las funciones puras (compartidos con la pantalla) ───
