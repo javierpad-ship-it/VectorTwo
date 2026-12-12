@@ -1,7 +1,13 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.33.6 · M16`**.
+- **Versión esperada:** al pie del menú se lee **`v0.34.0 · M16`** (desde el 12-dic-2026 por la tarde; antes era `v0.33.6 · M16`).
+- **Qué cambió en la 0.34.0 · M16** (solo Inicio; el resto de la app no cambia):
+  - **Nueva tarjeta** «Desempeño por agrupación de marca», debajo de «Desempeño por género», con la fila «Todas las agrupaciones», el «% de la venta» de cada agrupación y el selector «Cruzar con» (— / Género / Comprador). Pruebas nuevas: **INI-12, INI-13 e INI-14**.
+  - **Excel de Inicio**: suma la hoja `por_agrupacion` (XLS-01, cambiada).
+  - **Cambiadas**: GEN-01/GEN-02 (versión), INI-03 (ahora son tres tarjetas debajo del resumen), INI-05 (la tarjeta nueva también sigue «Mis GM»), INI-11 (celular), HUE-01 (aclaración de los chips con el Planner) y la severidad de §7.
+  - **Ya no aplica** ninguna prueba: no se quitó nada.
+  - Si una corrida empezó en la `0.33.6`, lo ya probado fuera de Inicio sigue valiendo; repetir solo GEN-01 e Inicio (INI-01 a INI-14) y XLS-01.
 - **Para quién es:** una sesión con navegador y sesión iniciada, sin acceso al código. Lo que se pulsa o se lee va entre «comillas», tal como sale en pantalla; si un texto no es seguro, se describe («el botón de guardar del formulario»).
 
 ---
@@ -130,7 +136,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.33.6 · M16`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.34.0 · M16`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -138,7 +144,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.33.6 · M16. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.34.0 · M16. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -250,11 +256,11 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 #### INI-03 · Indicador rediseñado (hito AU)
 - **Rol:** P
 - **Pantalla:** Inicio › Cobertura
-- **Pasos:** 1) Mirar «Salud general del inventario». 2) Mirar las dos tarjetas de debajo. 3) Pasar el mouse por una fila.
+- **Pasos:** 1) Mirar «Salud general del inventario». 2) Mirar las tres tarjetas de debajo. 3) Pasar el mouse por una fila.
 - **Resultado esperado:**
   - cuatro tarjetas (Quiebre, Bajo, Sano, Exceso) con el % de líneas en grande y el % de la venta debajo; arriba a la derecha, las «líneas activas»;
   - una barra de colores proporcional con el pie «+N sin stock ni venta»;
-  - las tarjetas «Desempeño por comprador» (chip «N compradores») y «Desempeño por género» (chip «3 géneros»), con encabezados «Cobertura · % líneas» y «Cobertura · % venta» y cifras en pastillas;
+  - las tarjetas «Desempeño por comprador» (chip «N compradores»), «Desempeño por género» (chip «3 géneros») y, desde la 0.34.0, «Desempeño por agrupación de marca» (chip «N agrupaciones»; ver INI-12), con encabezados «Cobertura · % líneas» y «Cobertura · % venta» y cifras en pastillas;
   - la fila bajo el mouse se pinta de azul suave; los compradores van por nombre, nunca por correo.
 - **Tipo:** SOLO LECTURA
 
@@ -276,7 +282,8 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
   - Inicio abre en «Mis GM» y el subtítulo del indicador dice «Mis GM · …»;
   - en «Mis GM», «Desempeño por comprador» muestra la fila del propio usuario y no aparece «Sin responsable»;
   - con «Todas» aparecen todos los compradores;
-  - con un rol sin GM asignados, los chips no aparecen.
+  - la tarjeta «Desempeño por agrupación de marca» también cambia con «Mis GM» / «Todas»: en «Mis GM» solo salen las agrupaciones con algo en sus líneas; si ninguna tiene nada, sale el aviso «Ninguna línea tiene stock, llegadas ni venta por agrupación de marca.» en lugar de la tabla;
+  - con un rol sin GM asignados (A, P, o C/G sin combinaciones), los chips no aparecen.
 - **Tipo:** SOLO LECTURA
 
 #### INI-06 · Grilla «Cobertura por línea»
@@ -347,8 +354,46 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Resultado esperado:**
   - las cuatro tarjetas van en 2×2;
   - cada comprador y cada género es una tarjeta con su tabla corta;
+  - cada agrupación de marca también es una tarjeta; con «Cruzar con» elegido, ver INI-14;
   - la grilla se desplaza a lo ancho dentro de su recuadro, con la columna Línea fija;
   - la página no se sale de la pantalla.
+- **Tipo:** SOLO LECTURA
+
+#### INI-12 · Tarjeta «Desempeño por agrupación de marca» (nueva en 0.34.0)
+- **Rol:** P (repetir con C y G)
+- **Pantalla:** Inicio › Cobertura, debajo de «Desempeño por género»
+- **Pasos:** 1) Mirar la tarjeta. 2) Abrir su «?». 3) Cambiar el mes del indicador y apagar/encender «Incluir compras sin OC».
+- **Resultado esperado:**
+  - título «Desempeño por agrupación de marca», subtítulo «Cada línea, partida en sus agrupaciones de marca» y chip «N agrupaciones»;
+  - primera fila «Todas las agrupaciones», en negrita y con una línea doble debajo; después una fila por agrupación de marca (las de la empresa son 5: PREMIUM, RECONOCIDO, VALOR, MID VALUE y ULTRA LOW, en ese orden), cada una con «x% de la venta» en gris bajo el nombre;
+  - las filas de las agrupaciones suman «Todas las agrupaciones» en líneas; «Todas las agrupaciones» puede tener **más** líneas que el Total del resumen (una línea con varias agrupaciones cuenta una vez por cada una) y el «?» lo explica;
+  - es normal que PREMIUM pese menos del 1 % de la venta y salga casi entera en Quiebre: anotarlo, no es fallo;
+  - si aparece la nota «N líneas no tienen venta proyectada por agrupación: su venta se repartió con el peso de su mundo o de su género…», anotar N (no es fallo);
+  - con el mes y con el interruptor, la tarjeta se recalcula junto con las otras, sin recargar la página;
+  - no hay correos ni códigos internos: los compradores, por nombre.
+- **Tipo:** SOLO LECTURA
+
+#### INI-13 · «Cruzar con» Género y Comprador (nueva en 0.34.0)
+- **Rol:** P (repetir con C)
+- **Pantalla:** Inicio › «Desempeño por agrupación de marca»
+- **Pasos:** 1) En «Cruzar con», elegir «Género». 2) Elegir «Comprador». 3) Copiar la URL, abrirla en otra pestaña. 4) Volver a «—». 5) Cambiar a mano en la URL `cruce=` por un valor inventado (p. ej. `cruce=xyz`) y recargar.
+- **Resultado esperado:**
+  - con «Género», bajo cada agrupación salen subfilas con sangría (Hombre, Mujer, Infantil; solo las que tengan algo), el encabezado dice «Agrupación › Género» y el chip «N agrupaciones · 3 géneros»;
+  - con «Comprador», subfilas por comprador (y «Sin responsable» si hay líneas sin dueño), encabezado «Agrupación › Comprador»; «Comprador» solo se ofrece si hay compradores en el alcance;
+  - las subfilas de una agrupación suman su fila;
+  - la URL lleva `cruce=genero` o `cruce=comprador`; la otra pestaña abre igual; con «—» el parámetro desaparece;
+  - con `cruce=xyz` la tarjeta abre en «—», sin error;
+  - el cambio de cruce no recarga la página ni vuelve a pedir datos (el resto de Inicio no parpadea).
+- **Tipo:** SOLO LECTURA
+
+#### INI-14 · Tarjeta por agrupación en el celular (nueva en 0.34.0)
+- **Rol:** C (o P)
+- **Pantalla:** Inicio a 375 px, con `cruce=genero` y luego `cruce=comprador`
+- **Pasos:** 1) Mirar la tarjeta por agrupación. 2) Desplazar hacia abajo.
+- **Resultado esperado:**
+  - una tarjeta por agrupación con su tabla corta; con cruce, bajo ella el rótulo «Por género» o «Por comprador», los nombres de las bandas una sola vez y cada subfila en dos renglones: arriba «nombre · N líneas», abajo las cuatro pastillas con el % de venta debajo;
+  - el chip va en dos renglones («N agrupaciones» / «3 géneros»);
+  - nada se sale de la pantalla a lo ancho, aunque el nombre del comprador sea largo.
 - **Tipo:** SOLO LECTURA
 
 ### HUE · Compras › Huecos
@@ -361,7 +406,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
   - **Pantalla:** título «Huecos» y tarjetas por fila.
   - **Filtros:** cambian las tarjetas sin recargar. Sin resultados se lee «Ninguna tarjeta con estos filtros».
   - **Interruptor:** «Incluir compras sin OC» está junto a «Próximos meses».
-  - **Comprador:** C abre en «Mis líneas» si tiene GM asignados.
+  - **Chips «Mis líneas» / «Todas»:** solo aparecen para C y G **con** género × mundo asignados; C y G abren en «Mis líneas». Con **P o A nunca aparecen** (es así por diseño, decisión 406: esos roles siempre ven todas las líneas), ni con un C o G sin combinaciones. Con P, el paso 2 se hace solo con «Estado» y «Agrupación».
   - **Tarjeta:** abre el Flujo mensual en esa fila y, al volver, los filtros siguen.
 - **Tipo:** SOLO LECTURA
 
@@ -934,7 +979,7 @@ Todas son **SOLO LECTURA**. En cada una: el botón pasa a «Preparando Excel…�
 
 | ID | Rol | Pantalla · botón | Archivo esperado | Hojas o contenido esperado |
 |---|---|---|---|---|
-| XLS-01 | P y C | Inicio › «Descargar Excel» | `Cobertura aaaa-mm-dd.xlsx` | `cobertura` (todas las líneas, aunque haya filtros o «Mis GM»), `indicador` (el mes elegido, con filas «Comprador · *nombre*» entre Total y Hombre) y `parametros` (fila «Bandas del IMI (meses)»: «quiebre < 2 · bajo 2 a < 4 · sano 4 a 8 · exceso > 8 o sin venta») |
+| XLS-01 | P y C | Inicio › «Descargar Excel» | `Cobertura aaaa-mm-dd.xlsx` | `cobertura` (todas las líneas, aunque haya filtros o «Mis GM»), `indicador` (el mes elegido, con filas «Comprador · *nombre*» entre Total y Hombre y, desde la 0.34.0, filas «Agrupación · …», «Agrupación × género · …» y «Agrupación × comprador · …»), **`por_agrupacion`** (nueva en 0.34.0, entre `indicador` y `parametros`: una fila por línea × agrupación de marca, con la columna «Compradores» y la venta «Venta dic-26 a dic-27»; ninguna celda empieza con `=`, `+`, `-` o `@`) y `parametros` (fila «Bandas del IMI (meses)»: «quiebre < 2 · bajo 2 a < 4 · sano 4 a 8 · exceso > 8 o sin venta») |
 | XLS-02 | P | Flujo mensual › «Excel» de la cabecera; repetir con el «Excel» de la tarjeta «Total de las filas mostradas», con el interruptor encendido y apagado | `flujo-mensual.xlsx` | `FLUJO` («Ingresos (con OC)» y «Posibles (sin OC)») y `FILTROS` (`compras_sin_oc` dice «suman…» o «no suman…» según el interruptor) |
 | XLS-03 | P y C | Registro de compras › «Excel» | `compras.xlsx` | las compras de la lista con sus líneas y entregas |
 | XLS-04 | P | Registro › «Nueva compra» › «Descargar plantilla» (y «Descargar plantilla (Excel)» en Importar) | `plantilla-compras.xlsx` | `COMPRAS`, `INSTRUCCIONES`, `GML`, `MARCAS`, `AGRUPACIONES`, `PROVEEDORES`, `DESTINOS`, `VIAJES`, `EMBARQUES` y `PAQUETES` |
@@ -1038,7 +1083,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.33.6 · M16?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.34.0 · M16?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1063,7 +1108,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.33.6 · M16`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.34.0 · M16`.
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 
