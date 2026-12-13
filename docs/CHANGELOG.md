@@ -2,6 +2,31 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.35.3 · REND 1 — 2026-12-13
+
+Proyección, Seguimiento, Dirección y Maestros abren con muchas menos consultas a la base y en menos rondas, sin cambiar un solo byte de lo que responden. Parche de rendimiento: sin migración, sin rutas nuevas y sin cambios visibles. Ficha `docs/modulos/rend1-carga-de-pantallas.md` (desvíos al construir en su §12, pendientes menores en su §13), decisión 493. Hito: sección AX del checklist.
+
+- **Por qué.** Esas cuatro pantallas tardaban de 8 a 15 s. Una carga de Proyección de 8,4 s hizo 176 llamadas a PostgREST, y cada llamada cuesta 145–330 ms entre Railway y la base. El contexto de cálculo se armaba hasta tres veces por carga y los maestros se volvían a leer en cada petición.
+- **Maestros y contexto en memoria, por época.** El servidor guarda el nivel, el catálogo, el estado GML, el contexto de cálculo y los maestros de Dirección hasta que alguien escribe en un maestro: toda escritura de las rutas de maestros, marcas, curvas vigentes, periodos atípicos, factores y cargas publicadas sube la «época» (`conEpocaMaestros`, `src/lib/api/epoca-maestros.ts`), salvo si el guard la rechazó con 401 o 403. Además caducan a los 60 s, así que un cambio hecho fuera de la app se ve en un minuto como mucho.
+- **Filas de la proyección, una vez por revisión.** `cacheFilas` guarda las filas crudas por `id|revisión|updated_at` (máximo 2 entradas, 5 min). La revisión la sube la base en cada escritura de filas, así que una decisión nueva se ve en la siguiente carga.
+- **Lo que calcula y guarda cifras lee fresco:** Recalcular, crear, editar y cerrar la proyección, factores, cambio de año, IA, aprobación en bloque, Marcas al barrer, la Mesa, `aprobar` de Dirección y `revisar` de Seguimiento.
+- **Lecturas en paralelo, con tope.** Cada `Promise.all` nuevo lanza 4 lecturas como mucho y cada lectura paginada, 3 páginas; ninguna ruta sube su pico de consultas en vuelo en más de 3.
+- **Medido en la base de prueba** (llamadas a PostgREST, antes → después):
+
+  | Pantalla | En frío | En caliente |
+  |---|---|---|
+  | Proyección (4 peticiones a la vez) | 124 → 44 | 89 → 15 |
+  | Seguimiento | 57 → 32 | 13 |
+  | Maestros | 19 → 20 | 19 → 13 |
+  | Dirección (9 peticiones a la vez) | 215 → 112 | 72 |
+
+  Ninguna ruta sube su pico en vuelo más de 3. `/lineas`, `/matriz` y `/mensual` corridas solas en frío suben un poco (por ejemplo, 12 → 16) porque cuentan las filas en paralelo; en grupo y en caliente bajan.
+- **Ajustes después de QA.** `revisar` de Seguimiento pasa a leer los maestros frescos (guarda cifras en la foto). La referencia de P0 se corrigió: las rondas en frío son 28 y 13.
+- **Riesgo aceptado.** Las cachés viven en la memoria del proceso. Si Railway corre más de una instancia (por ejemplo, unos segundos durante un despliegue), un maestro puede verse viejo hasta 60 s y las filas hasta 5 min.
+- **Pruebas.** 11 978 en verde y 4 omitidas (corrida del documentador, 2026-12-13). QA APTO y seguridad APTO. Archivos nuevos `tests/rend1.*` (igualdad byte a byte contra las respuestas de referencia de la `0.35.2` en frío y en caliente, conteo de llamadas, invalidación, concurrencia de la caché, congelado, camino fresco, composición, roles, pico en vuelo y memoria) y `tests/setup-rend1.ts`, que vacía las cachés antes de cada prueba. Se ajustaron las pruebas estáticas de versión, el analizador de guards (reconoce `conEpocaMaestros`) y los catálogos simulados de 29 suites, sin tocar sus expectativas.
+
+**Despliegue.** Solo publicar. Sin migración ni variables nuevas. Railway debe seguir con una sola instancia.
+
 ## 0.35.2 · UX 8 — 2026-12-13
 
 Inicio saluda por el nombre de pila con una frase según la hora de Lima y, debajo, dice qué parte de tus líneas está fuera de rangos aceptables. Parche de pantalla, sin migración ni rutas. Ficha `docs/modulos/ux8-saludo-de-inicio.md`, decisión 494 (la 493 queda reservada para rend1). Hito: sección AY del checklist. Es la segunda entrega llamada «UX 8»: la primera fue el menú lateral (`0.32.7 · UX 8`, más abajo).

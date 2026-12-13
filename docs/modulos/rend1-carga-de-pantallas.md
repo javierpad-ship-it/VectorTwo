@@ -1,6 +1,6 @@
 # REND 1 · Carga de pantallas: caché del contexto de cálculo, una sola lectura de la proyección y lecturas en paralelo
 
-> **Estado:** ajustada tras la revisión del `arquitecto-revisor` (sin bloqueantes, §11). La construye `backend`. Sin migración, sin rutas nuevas y sin cambios visibles.
+> **Estado: construida como `0.35.3 · REND 1` (2026-12-13), commit `5ba6edf`.** Sin migración ni rutas nuevas y sin cambios visibles. QA APTO y seguridad APTO. **Falta el hito con Javier**, sección **AX** de `docs/pruebas/cowork-checklist.md`. Lo que se apartó de esta ficha al construir está en §12; los pendientes menores que dejaron QA y seguridad, en §13. Antes de construir se ajustó tras la revisión del `arquitecto-revisor` (sin bloqueantes, §11).
 > **Número y versión:** prefijo `REND 1` (commits `REND1:`). Versión **`0.35.3 · REND 1`**, un parche según la regla de la 491; la `0.35.2 · UX 8` ya salió, con la decisión 494 y el hito AY. Esta ficha toma la **decisión 493** y la **sección AX** del checklist. La ficha 16b, en pausa, pasa a tomar números **desde la 495** y la sección **AZ**: hay que corregir su nota de pausa al registrar la 493.
 > **Origen:** diagnóstico del 2026-12-13, aprobado por Javier (arreglos 1, 2 y 4). Proyección, Seguimiento, Dirección y Maestros tardan de 8 a 15 s. Una carga de Proyección de 8,4 s hizo 176 llamadas a PostgREST. Cada llamada tarda 145–330 ms (p50) entre Railway (IAD) y la base Micro (ca-central-1), con un tope de 60 conexiones.
 
@@ -240,7 +240,7 @@ Lo que de verdad alivia la base es hacer menos llamadas en total (P2).
 - **Una ruta nueva bajo un prefijo de §2.4 sin el envoltorio.** P3a la detecta.
 - **Una fila que cambia de proyección.** Ver §2.2.
 
-## 9. Decisión propuesta
+## 9. Decisión (registrada como la 493 en `docs/DECISIONES.md`)
 
 - **493 · Caché en proceso de los maestros y del contexto de cálculo de las lecturas, por época de escritura; filas de la proyección por revisión, sin época; sin semáforo.**
   - Qué se cachea, con qué clave y por cuánto, en §2.2; las rutas que suben la época, en §2.4 (envoltorio `conEpocaMaestros`, que no la sube con 401 ni 403).
@@ -279,3 +279,39 @@ Ninguna bloqueante. La versión (`0.35.3 · REND 1`) y el plazo para los cambios
 | 15 · coherencia | «tres GET», Maestros medido en P2 y en el hito, P8 con `/api/marcas` |
 | 16 · versión y numeración | encabezado, §6.1, §9 |
 | 17 · trigger y `globalThis` | §2.2 y §2.1 |
+
+## 12. Desvíos al construir
+
+Lo construido cumple la ficha; estos son los puntos en que el código o las pruebas se apartaron de lo escrito, casi todos de forma.
+
+1. **Forma del envoltorio.** Las rutas declaran `export const POST = conEpocaMaestros(async function POST(…) { … })` (con nombre, no con flecha), así que las pruebas estáticas que buscaban `export async function POST` amplían su expresión regular a esa forma. El analizador de guards (`tests/api.guards.analizador.ts`) la reconoce **solo si `conEpocaMaestros` se importa de `@/lib/api/epoca-maestros`**, para que otro envoltorio con el mismo nombre no pase por bueno.
+2. **`registrarCacheRend1` pasa a llamarse `anotarCacheRend1`**, porque la regla estática R24 reserva el verbo «registrar» para funciones que escriben en la base.
+3. **El trigger de revisión emulado se apaga** (`base.triggerRevision = false`) en `proyeccion.viva-rutas` y `proyeccion.cambio-de-anio-rutas`. En la base falsa va encendido por defecto, como en Postgres, pero esas dos suites son anteriores y suponen la revisión en 0 después de escribir por las rutas. Así sus expectativas no cambian.
+4. **29 suites suman `generos: [], agrupacionesEstacionalidad: []`** al catálogo simulado, porque `cargarCatalogo` ahora devuelve también las filas crudas que usa la huella de composición en memoria.
+5. **`contextoFalso()` y `catalogoFalso()` vacían la caché** al armar el doble, para que una prueba no reciba el contexto que dejó la anterior.
+6. **R11 obligó a reordenar** las lecturas GML y de factores dentro de la tanda del contexto: con el orden de la ficha, `/proyecciones/[viva]` subía su pico más de 3. Quedó en +3 justo.
+7. **`cargarMatriz` acepta `generosMatriz` opcional**, para que `/lineas` con filtro no vuelva a leer géneros que ya tiene.
+8. **Tipos `readonly` y `Congelado<T>`** en lo cacheado. Donde una función que ya existía pide un tipo mutable, hay una conversión explícita con un comentario que dice por qué no muta.
+9. **Las cachés que ya existían (salud, bloqueos y maestros de Dirección) quedan registradas en `vaciarCachesRend1`** y propagan los errores como `{ status, cuerpo, cabeceras }`, igual que las nuevas.
+10. **P3b prueba el PUT de factores y P3c el PUT de la decisión de fila.** La ficha decía POST y PATCH, pero esas rutas usan PUT.
+11. **P5 de Cobertura** comprueba el congelado sobre `leerMaestros` sin pasar por la ruta `/api/cobertura`, cuyo armado completo no cabe en la base falsa.
+12. **`tests/setup-rend1.ts`** es un archivo propio en `setupFiles` (vacía las cachés antes de cada prueba), en vez de sumarse al setup común.
+13. **`descuadresDeMeses` acepta las filas de tienda ya leídas**, para que `argumentosDeCierre` no las vuelva a pedir a la base.
+
+**Ajustes después de QA.** `revisar` de Seguimiento lee los maestros frescos, porque guarda cifras en la foto (R4). La referencia de P0 se corrigió: las rondas en frío son 28 y 13.
+
+**Medición en la base de prueba** (llamadas a PostgREST, antes → después): Proyección con sus 4 peticiones a la vez, frío 124 → 44 y caliente 89 → 15; Seguimiento, frío 57 → 32 y caliente 13; Maestros, frío 19 → 20 y caliente 19 → 13; Dirección con 9 peticiones a la vez, frío 215 → 112 y caliente 72. Ninguna ruta sube su pico en vuelo más de 3. `/lineas`, `/matriz` y `/mensual` corridas solas en frío suben un poco (por ejemplo, 12 → 16) porque las cuentas de filas van en paralelo; en grupo y en caliente bajan.
+
+## 13. Pendientes menores (QA y seguridad)
+
+Ninguno bloquea la publicación. Quedan anotados para una entrega futura.
+
+- **P3c no prueba la invalidación por revisión:** en el escenario, los ids de la referencia y de la viva se repiten, así que la prueba pasaría aunque la clave no mirara la revisión.
+- **P6 dinámico es parcial:** no todos los servicios frescos de la lista de §2.3 tienen una prueba que cambie un maestro y vea el cambio; los demás los cubre la prueba estática.
+- **P1 no compara la Mesa ni Cobertura** contra respuestas de referencia de la `0.35.2`.
+- **`hoyLima()` se llama dos veces en `GET /api/proyeccion`.** Justo a medianoche de Lima, una petición podría mezclar dos días.
+- **El analizador de guards comprueba el import de `conEpocaMaestros` sobre el texto crudo:** un comentario con esa línea lo engañaría.
+- **`Object.freeze` no frena `Map.set`.** Lo detecta P5 y lo rechazan los tipos, pero en tiempo de ejecución un `Map` cacheado se podría mutar.
+- **Algunas escrituras suben la época aunque respondan 400 o 404.** Solo cuesta rendimiento (una relectura de maestros), nunca un dato viejo.
+- **P0 no fue en un commit propio**, como pedía §6.1: sus pruebas dependen del módulo nuevo (la base falsa con registro de consultas y el vaciado de cachés).
+

@@ -1,7 +1,12 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.35.2 · UX 8`** (desde el 13-dic-2026; antes `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Versión esperada:** al pie del menú se lee **`v0.35.3 · REND 1`** (desde el 13-dic-2026; antes `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Qué cambió en la 0.35.3 · REND 1** (solo rendimiento; no cambia nada de lo que se ve):
+  - **Proyección, Seguimiento, Dirección y Maestros** deberían abrir más rápido, sobre todo la segunda vez. Las cifras, los textos y lo que ve cada rol son los de la `0.35.2`.
+  - **Cambiadas**: GEN-01/GEN-02 (versión) y la versión de §7. Ninguna prueba nueva: la medición de tiempos y el renombrado de un maestro van en la sección AX de `docs/pruebas/cowork-checklist.md`, con Javier.
+  - **Ya no aplica** ninguna prueba: no se quitó nada.
+  - Si una corrida empezó en la `0.35.2`, lo ya probado sigue valiendo; repetir GEN-01, PRO-01 e INI-01 y anotar el tiempo de carga de Proyección y Dirección. Si alguna cifra difiere de la corrida anterior, es **bloqueante**.
 - **Qué cambió en la 0.35.2 · UX 8** (cabecera de Inicio y un arreglo del celular; el resto de la app no cambia):
   - **Inicio**: el título ya no es «Hola, *nombre completo*», sino una frase según la hora de Lima con solo el nombre de pila («Buenos días, *nombre*», «¿Qué tal, *nombre*?»…); «Entraste como …» sigue, en letra chica. Debajo, la línea nueva «Tienes el X% de tus líneas fuera de rangos aceptables», con su desglose y «Ver cobertura». Prueba nueva **INI-15**.
   - **«¿Cómo se lee esta pantalla?»**: en el celular ya no abre un hueco entre renglones (todas las pantallas que lo tienen). Se mira en INI-11.
@@ -150,7 +155,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.35.2 · UX 8`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.35.3 · REND 1`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -158,7 +163,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.35.2 · UX 8. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.35.3 · REND 1. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -1152,7 +1157,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.35.2 · UX 8?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.35.3 · REND 1?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1177,7 +1182,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.2 · UX 8`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.3 · REND 1`.
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 
