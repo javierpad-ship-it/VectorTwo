@@ -35,6 +35,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { Cobertura, CoberturaCargando } = await import("@/components/inicio/cobertura");
+const { CoberturaInicioProvider } = await import("@/components/inicio/cobertura-inicio");
+const { LineaDescuadre } = await import("@/components/inicio/linea-descuadre");
 const { FranjaPendientes, ENLACE_NUEVA_COMPRA } = await import("@/components/inicio/franja-pendientes");
 const { CLASE_BANDA, FONDO_BANDA, PASTILLA_BANDA, PASTILLA_CERO, TEXTO_BANDA, URL_COBERTURA } = await import("@/components/inicio/vista-cobertura");
 const { IndicadorCobertura, TablaCobertura } = await import("@/components/inicio/indicador-cobertura");
@@ -56,7 +58,8 @@ function pinta(rol: Rol, api: CoberturaApi | null, query = "", lectura?: Lectura
   estado.query = query;
   if (lectura) estado.porRuta.set(URL_COBERTURA, lectura);
   else if (api) estado.porRuta.set(URL_COBERTURA, listo(api));
-  return renderToStaticMarkup(createElement(Cobertura, { rol }));
+  // UX 8 (§3.1): la sección toma la lectura compartida de Inicio, así que va dentro de su proveedor.
+  return renderToStaticMarkup(createElement(CoberturaInicioProvider, null, createElement(Cobertura, { rol })));
 }
 
 beforeEach(() => {
@@ -103,6 +106,58 @@ describe("estados de la lectura (§4.2 punto 4)", () => {
     const h = pinta("planner", apiPantalla({ extra: { estado: "sin_corrida", meses: [], lineas: [] } }));
     expect(h).toContain("No quedan meses por cubrir");
     expect(h).not.toContain("Descargar Excel");
+  });
+});
+
+describe("UX 8 · una sola lectura de la cobertura en Inicio (§3.1, regla 6)", () => {
+  /** Inicio como lo arma `page.tsx`: el proveedor alrededor de la línea de la cabecera y de la sección. */
+  const inicio = (rol: Rol, query = "") => {
+    estado.query = query;
+    return renderToStaticMarkup(
+      createElement(CoberturaInicioProvider, null, createElement(LineaDescuadre, { rol }), createElement(Cobertura, { rol }))
+    );
+  };
+
+  it("con la línea y la tarjeta montadas, una sola lectura de `/api/cobertura`", () => {
+    estado.porRuta.set(URL_COBERTURA, listo(apiPantalla()));
+    const h = inicio("admin");
+    expect(estado.pedidas.filter((r) => r === URL_COBERTURA)).toHaveLength(1);
+    expect(h).toContain('Tienes el <strong class="num">80%</strong> de tus líneas');
+    expect(h).toContain('id="titulo-cobertura"');
+    expect(h).toContain('href="#titulo-cobertura"');
+  });
+
+  it("la línea no sigue `?mes=` de la sección (feb-27 tiene todas fuera de rango): sigue en dic-26", () => {
+    estado.porRuta.set(URL_COBERTURA, listo(apiPantalla()));
+    const h = inicio("admin", "mes=2027-02");
+    expect(h).toContain("de 5 con IMI al cierre de dic-26");
+    expect(h).toContain('<option value="2027-02" selected="">');
+  });
+
+  it("cargando: el renglón gris y el esqueleto de la sección; con error, sin línea y con «Reintentar»", () => {
+    const cargando = inicio("admin");
+    expect(cargando).not.toContain("%");
+    expect(cargando).toContain("Cargando la cobertura de líneas…");
+    estado.porRuta.set(URL_COBERTURA, { datos: null, cargando: false, error: "Sin red.", codigo: null });
+    const conError = inicio("admin");
+    expect(conError).not.toContain("Tienes");
+    expect(conError).toContain("Reintentar");
+  });
+
+  it("estático: solo el proveedor lee `/api/cobertura` en Inicio; la sección y la línea toman el contexto; la página lo pone alrededor de todo", () => {
+    const dir = "src/components/inicio";
+    const lectores = readdirSync(path.join(RAIZ, dir)).filter((f) => /useLectura\b/.test(fuente(`${dir}/${f}`)));
+    expect(lectores).toEqual(["cobertura-inicio.tsx"]);
+    expect(fuente(`${dir}/cobertura-inicio.tsx`)).toContain("useLectura<CoberturaApi>(activo ? URL_COBERTURA : null, false, PLAZO_COBERTURA_MS)");
+    expect(fuente(`${dir}/cobertura.tsx`)).toContain("const lectura = useCoberturaInicio();");
+    expect(fuente(`${dir}/linea-descuadre.tsx`)).toContain("useCoberturaInicio()");
+    const p = fuente("src/app/(app)/page.tsx");
+    const abre = p.indexOf("<CoberturaInicioProvider activo={ok}>");
+    const cierra = p.indexOf("</CoberturaInicioProvider>");
+    for (const x of ["<CabeceraInicio", "<LineaDescuadre rol", "<SaludVivaInicio", "<FranjaPendientes", "<Cobertura rol"]) {
+      const i = p.indexOf(x);
+      expect(i > abre && i < cierra, x).toBe(true);
+    }
   });
 });
 

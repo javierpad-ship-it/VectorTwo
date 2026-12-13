@@ -10,7 +10,6 @@ import { EsqueletoTabla } from "@/components/ui/esqueleto";
 import { Field, Input, Select } from "@/components/ui/form";
 import { IntroPantalla } from "@/components/ui/intro-pantalla";
 import { Switch } from "@/components/ui/switch";
-import { useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
 import { descargarLibro } from "@/app/(app)/planificacion/proyeccion/descarga-libro";
 import { puedeCerrarLlegadas } from "@/components/compras/agrupadores/vista-agrupadores";
 import type { Rol } from "@/lib/auth/roles";
@@ -21,6 +20,7 @@ import { mensajeError } from "@/lib/formato";
 import { puedeVerRuta } from "@/lib/nav";
 import { useParametrosUrl } from "@/lib/url/use-parametros-url";
 import { useTextoDiferido } from "@/lib/use-texto-diferido";
+import { useCoberturaInicio } from "./cobertura-inicio";
 import { GrillaCobertura } from "./grilla-cobertura";
 import { ayudasBanda, IndicadorCobertura, type AgrupacionIndicador } from "./indicador-cobertura";
 import {
@@ -45,18 +45,15 @@ import {
   TITULO_COBERTURA,
   unidades,
   unidadesU,
-  URL_COBERTURA,
   veCifrasPlan,
 } from "./vista-cobertura";
 
 /**
- * Cobertura de líneas de Inicio (M16, ficha 16 §4.3 y §4.4): pide `GET /api/cobertura` (los cuatro roles) con esqueleto de carga y «Reintentar»
- * ante un `503` o un fallo de red, y pinta el indicador y la grilla. Todo lo demás (filtros, «Mis GM», el interruptor de llegadas y el Excel) se
- * calcula en el navegador con la misma función pura del servidor, sin volver a pedir nada. Los filtros viven en la URL de Inicio.
+ * Cobertura de líneas de Inicio (M16, ficha 16 §4.3 y §4.4): toma `GET /api/cobertura` (los cuatro roles) de la lectura compartida de Inicio
+ * (`CoberturaInicioProvider`, UX 8 §3.1: una sola petición para la sección y la línea de descuadre de la cabecera) con esqueleto de carga y
+ * «Reintentar» ante un `503` o un fallo de red, y pinta el indicador y la grilla. Todo lo demás (filtros, «Mis GM», el interruptor de llegadas
+ * y el Excel) se calcula en el navegador con la misma función pura del servidor, sin volver a pedir nada. Los filtros viven en la URL de Inicio.
  */
-
-/** Más que el presupuesto en frío de la ruta (4 s, §5.10): si no responde en este plazo, se ofrece «Reintentar» en vez de un esqueleto eterno. */
-const PLAZO_COBERTURA_MS = 45_000;
 
 const ID_TITULO = "titulo-cobertura";
 
@@ -91,7 +88,7 @@ export function CoberturaError({ error, onReintentar, reintentando }: { error: s
 }
 
 export function Cobertura({ rol }: { rol: Rol }) {
-  const lectura = useLectura<CoberturaApi>(URL_COBERTURA, false, PLAZO_COBERTURA_MS);
+  const lectura = useCoberturaInicio();
   const [reintentando, setReintentando] = useState(false);
   const reintentar = () => {
     setReintentando(true);

@@ -68,7 +68,8 @@ describe("R-10 · IntroPantalla en el servidor", () => {
     expect(boton["aria-controls"]).toBe(div.id);
     expect(h).toMatch(new RegExp(`<button [^>]*>${ROTULO_INTRO.replace(/\?/g, "\\?")}<span aria-hidden="true"> ▸</span></button>`));
     expect(ROTULO_INTRO).toBe("¿Cómo se lee esta pantalla?");
-    for (const c of ["underline", "text-marca-oscura", "focus-visible:outline-marca", "tactil:py-3"]) expect(boton.class.split(" "), c).toContain(c);
+    // UX 8 (§3.4): el área táctil la da el pseudo-elemento (`tactil:after:-inset-y-3`), no `tactil:py-3`.
+    for (const c of ["underline", "text-marca-oscura", "focus-visible:outline-marca", "relative", "tactil:after:-inset-y-3"]) expect(boton.class.split(" "), c).toContain(c);
   });
 
   it("el resto va en el `div` hermano, en el DOM con `hidden` y entero", () => {

@@ -122,6 +122,15 @@ export function limitaComprarASusGm(rol: Rol): boolean {
   return rol === "comprador";
 }
 
+/**
+ * Línea de descuadre de Inicio (UX 8, §3.3; pregunta 5, decisión 494 propuesta): «tus líneas» son, para el comprador, solo las de sus
+ * combinaciones (`mia`); admin, planner y gerente de compras cuentan todas (aunque el gerente con combinaciones abra la grilla en «Mis GM»).
+ * Predicado propio, separado de `veSoloSusGmEnLlegadas` y `limitaComprarASusGm`. Regla de PRESENTACIÓN: el comprador ya recibe todas las líneas.
+ */
+export function cuentaSoloSusLineasEnInicio(rol: Rol): boolean {
+  return rol === "comprador";
+}
+
 /** Perfil tal como lo devuelve `/api/auth/me` y lo recibe el AppShell. */
 export type PerfilCliente = {
   id: string;

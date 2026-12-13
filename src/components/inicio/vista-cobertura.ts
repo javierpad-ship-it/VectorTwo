@@ -1,4 +1,4 @@
-import { puedeSerResponsableGm, veSoloSusGmEnLlegadas, type Rol } from "@/lib/auth/roles";
+import { cuentaSoloSusLineasEnInicio, puedeSerResponsableGm, veSoloSusGmEnLlegadas, type Rol } from "@/lib/auth/roles";
 import { puedeVerRuta } from "@/lib/nav";
 import {
   agregar,
@@ -8,6 +8,7 @@ import {
   CLAVE_TODAS_AGRUPACIONES,
   conteoAgrupaciones,
   etiquetaImi,
+  indicador,
   NOMBRE_TODAS_AGRUPACIONES,
   pctVentaAgrupacion,
   redondearImi,
@@ -584,4 +585,76 @@ export function notaRepartoDeGrupo(n: number): string | null {
   if (n <= 0) return null;
   const sujeto = n === 1 ? "1 línea no tiene" : `${n} líneas no tienen`;
   return `${sujeto} venta proyectada por agrupación: su venta se repartió con el peso de su mundo o de su género, o, sin eso, con su stock y sus llegadas.`;
+}
+
+// ─── Línea de descuadre de la cabecera de Inicio (UX 8, §3.3; decisión 494 propuesta) ───
+
+/**
+ * Cómo se llaman las líneas en los extremos del IMI. Javier, 2026-12-13: «fuera de rangos aceptables» (antes se propuso «descuadradas»; otras
+ * alternativas: «por ajustar»). `plural` va tras «de tus líneas»; `singular`, tras «Ninguna de tus líneas está».
+ */
+export const PALABRA_DESCUADRE = { plural: "fuera de rangos aceptables", singular: "fuera de rangos aceptables" } as const;
+
+/** El resumen fijo de la cabecera: líneas en quiebre y en exceso (∞ incluido) sobre las que tienen IMI en `meses[0]`. */
+export type ResumenDescuadre = {
+  /** 0 a 100, sin redondear. */
+  pct: number;
+  quiebre: number;
+  exceso: number;
+  /** Líneas con IMI en el mes (el denominador; las «—» quedan fuera). */
+  lineas: number;
+  /** El mes del cálculo (`meses[0]`). */
+  mes: string;
+  banda_quiebre: number;
+  banda_max: number;
+};
+
+/**
+ * «Tus líneas» (§3.3, pregunta 5): el comprador cuenta solo las suyas (`mia`); admin, planner y gerente, todas (aunque el gerente con
+ * combinaciones abra la grilla en «Mis GM»). La regla vive en `cuentaSoloSusLineasEnInicio` (roles.ts).
+ */
+export function lineasDeDescuadre(rol: Rol, lineas: readonly LineaCoberturaApi[]): LineaCoberturaApi[] {
+  return cuentaSoloSusLineasEnInicio(rol) ? lineas.filter((l) => l.mia) : [...lineas];
+}
+
+/** El resumen sobre líneas ya calculadas, con el IMI del índice `i`; `null` si ninguna tiene IMI (no hay porcentaje sin dato). */
+export function resumenDeCalculadas(calculadas: readonly LineaCalculada[], i: number, p: Banda, mes: string): ResumenDescuadre | null {
+  const t = indicador(calculadas, i, p).total;
+  if (t.lineas === 0) return null;
+  const { quiebre, exceso } = t.conteo;
+  return { pct: (100 * (quiebre + exceso)) / t.lineas, quiebre, exceso, lineas: t.lineas, mes, banda_quiebre: p.banda_quiebre, banda_max: p.banda_max };
+}
+
+/**
+ * El resumen de la cabecera: mes = `meses[0]` (el que la tarjeta destaca al abrir), llegadas = el defecto de `parametros.llegadas`, sin seguir
+ * `?mes=`, «Mis GM/Todas», filtros ni el interruptor. `null` (no se pinta) con `estado` ≠ `"ok"`, sin proyección, sin meses o sin líneas con IMI.
+ */
+export function resumenDescuadre(api: CoberturaApi, rol: Rol): ResumenDescuadre | null {
+  if (api.estado !== "ok" || api.proyeccion === null || api.meses.length === 0) return null;
+  const incluirPosibles = api.parametros.llegadas === "firmes_y_posibles";
+  const calculadas = lineasDeDescuadre(rol, api.lineas).map((l) => calcularLinea(l, api.meses, api.anio, api.parametros, incluirPosibles));
+  return resumenDeCalculadas(calculadas, 0, api.parametros, api.meses[0]);
+}
+
+/**
+ * La cifra de la frase: entero redondeado («el 23%»); `0 < X < 1` → «menos del 1%»; `99 < X < 100` → «más del 99%»; `X = 0` → `null` (la frase
+ * pasa a «Ninguna de tus líneas está …»). Nunca un «0%».
+ */
+export function cifraDescuadre(pct: number): { antes: string; cifra: string } | null {
+  if (pct <= 0) return null;
+  if (pct < 1) return { antes: "", cifra: "menos del 1%" };
+  if (pct > 99 && pct < 100) return { antes: "", cifra: "más del 99%" };
+  return { antes: "el ", cifra: `${Math.round(pct)}%` };
+}
+
+/** La frase entera en texto plano (la pantalla pone en negrita la cifra y la palabra). */
+export function textoDescuadre(pct: number): string {
+  const c = cifraDescuadre(pct);
+  if (c === null) return `Ninguna de tus líneas está ${PALABRA_DESCUADRE.singular}`;
+  return `Tienes ${c.antes}${c.cifra} de tus líneas ${PALABRA_DESCUADRE.plural}`;
+}
+
+/** El desglose: «N con poco stock (IMI < 2) · M con exceso (IMI > 8), de T con IMI al cierre de dic-26». */
+export function desgloseDescuadre(r: ResumenDescuadre): string {
+  return `${unidades(r.quiebre)} con poco stock (IMI < ${r.banda_quiebre}) · ${unidades(r.exceso)} con exceso (IMI > ${r.banda_max}), de ${unidades(r.lineas)} con IMI al cierre de ${mesPantalla(r.mes)}`;
 }

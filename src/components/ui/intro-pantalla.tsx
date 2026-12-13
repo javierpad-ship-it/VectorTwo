@@ -33,8 +33,12 @@ export function leerIntro(texto: string | null | undefined): boolean | null {
 const almacen = crearAlmacenLocal(localStorageDelNavegador);
 
 const CLASE_TEXTO = "mt-1 text-sm text-tinta-suave";
+/**
+ * UX 8 (§3.4): el área táctil de 44 px (20 de renglón con `text-sm` + 12 + 12) la da un pseudo-elemento absoluto, que no cuenta en el renglón;
+ * con `tactil:py-3` la caja del botón (inline-block) crecía 24 px y abría un hueco entre las líneas del `<p>` en el celular.
+ */
 const CLASE_BOTON =
-  "font-medium text-marca-oscura underline underline-offset-2 hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:py-3";
+  "relative font-medium text-marca-oscura underline underline-offset-2 hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:after:absolute tactil:after:inset-x-0 tactil:after:-inset-y-3 tactil:after:content-['']";
 
 export function IntroPantalla({
   pantalla,
