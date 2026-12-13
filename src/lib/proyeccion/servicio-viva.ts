@@ -1,6 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { argumentosDeCierre, saludDeCierre } from "@/lib/direccion/cierre";
-import { CacheDireccion } from "@/lib/direccion/cache";
+import { CacheDireccion, falloDe, respuestaDeFallo, type FalloSerializable } from "@/lib/direccion/cache";
+import { epocaMaestros, anotarCacheRend1 } from "@/lib/api/epoca-maestros";
 import { avisoMesaDeProyeccion } from "@/lib/mesa/servicio-pendientes";
 import { leerEnTrabajoDeAnioDb, type ProyeccionDb } from "./consultas";
 import { disponibilidadCambioDeAnio, kPrimaDeDatos } from "./cambio-de-anio-reglas";
@@ -25,24 +26,29 @@ export const TTL_SALUD_MS = 60_000;
 type SaludCacheada = { salud: SaludApi[]; motivos: Motivo[] };
 const cacheSalud = new CacheDireccion<SaludCacheada>(TTL_SALUD_MS, 8);
 
-/** Solo para pruebas. */
+/** Solo para pruebas (también lo hace `vaciarCachesRend1`). */
 export const vaciarCacheSalud = (): void => cacheSalud.vaciar();
+anotarCacheRend1("proyeccion/salud", vaciarCacheSalud);
 
-/** La salud de la viva (`saludDeCierre`, con los argumentos del cierre), cacheada por `clave`. */
-async function saludDe(d: Db, p: ProyeccionDb, clave: string): Promise<Salida<SaludCacheada>> {
-  let fallo: Salida<never> | null = null;
-  const r = await cacheSalud.obtener(clave, async () => {
-    const a = await argumentosDeCierre(d, p);
-    if (a.respuesta) {
-      fallo = falla(a.respuesta);
-      return { data: null, error: "falla" };
-    }
-    const aviso = await avisoMesaDeProyeccion(d, p);
-    return { data: { salud: saludDeCierre(p, a.data, aviso?.laminas_sin_escribir ?? 0), motivos: a.data.motivos }, error: null };
-  });
-  if (fallo) return fallo;
+/**
+ * La salud de la viva (`saludDeCierre`, con los argumentos del cierre), cacheada por `clave` y por la época de los maestros (REND 1: los
+ * argumentos del cierre salen del contexto cacheado). Si la carga falla, todas las peticiones que la esperaban reciben el mismo error (R3).
+ */
+async function saludDe(d: Db, p: ProyeccionDb, clave: string, revision: number): Promise<Salida<SaludCacheada>> {
+  const epoca = epocaMaestros();
+  const r = await cacheSalud.obtener<FalloSerializable>(
+    `${clave}|e${epoca}`,
+    async () => {
+      const a = await argumentosDeCierre(d, p, { revision });
+      if (a.respuesta) return { data: null, error: await falloDe(a.respuesta) };
+      const aviso = await avisoMesaDeProyeccion(d, p);
+      return { data: { salud: saludDeCierre(p, a.data, aviso?.laminas_sin_escribir ?? 0), motivos: a.data.motivos }, error: null };
+    },
+    { vigente: () => epocaMaestros() === epoca }
+  );
+  if (r.error) return falla(respuestaDeFallo(r.error));
   if (r.data === null) return fallaMensaje("No se pudo calcular la salud de la proyección. Vuelve a intentarlo.", 500);
-  return listo(r.data);
+  return listo(r.data as SaludCacheada);
 }
 
 /**
@@ -63,7 +69,7 @@ export async function vivaParaApi(d: Db, p: ProyeccionDb): Promise<Salida<Proyec
   let motivos: Motivo[] = [];
   if (!calculoEnCurso(p.calculando_desde, sello())) {
     const clave = `${p.id}|${revR.data.revision}|${p.updated_at}|${p.calculado_at ?? ""}|${kPrima ?? ""}`;
-    const s = await saludDe(d, p, clave);
+    const s = await saludDe(d, p, clave, revR.data.revision);
     if (s.respuesta) return falla(s.respuesta);
     salud = s.data.salud;
     motivos = s.data.motivos;
@@ -103,11 +109,11 @@ export async function leerEstadoInicialConViva(): Promise<Salida<RespuestaProyec
   let viva: ProyeccionVivaApi | null = null;
   let cambio = disponibilidadCambioDeAnio(null, null);
   if (vivaR.data) {
-    const v = await vivaParaApi(d, vivaR.data);
+    // REND 1 (§3.2): la viva y el cambio de año a la vez (los errores, en el orden de siempre). `k'` con el mismo contexto con que la ruta de
+    // cambio de año lo decide (`hastaPorDefecto` de los meses publicados y el último mes cerrado).
+    const [v, c] = await Promise.all([vivaParaApi(d, vivaR.data), cambioDeAnioDe(d, vivaR.data, kPrimaDeDatos(base.data.datos))]);
     if (v.respuesta) return falla(v.respuesta);
     viva = v.data;
-    // `k'` con el mismo contexto con que la ruta de cambio de año lo decide (`hastaPorDefecto` de los meses publicados y el último mes cerrado).
-    const c = await cambioDeAnioDe(d, vivaR.data, kPrimaDeDatos(base.data.datos));
     if (c.respuesta) return falla(c.respuesta);
     cambio = c.data;
   }

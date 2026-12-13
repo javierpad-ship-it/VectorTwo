@@ -3,6 +3,7 @@ import { requirePlanner } from "@/lib/auth/guard";
 import { ok } from "@/lib/api/respuestas";
 import { traducirErrorDb } from "@/lib/api/errores-db";
 import { limpiarPendientes } from "@/lib/ventas/consultas";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Limpieza de las cargas terminales (`requirePlanner`). Lee
@@ -15,11 +16,11 @@ import { limpiarPendientes } from "@/lib/ventas/consultas";
  * que la siguiente pasada recoge. Respuesta: `{ cargas_limpiadas,
  * filas_borradas, pendientes }`.
  */
-export async function POST() {
+export const POST = conEpocaMaestros(async function POST() {
   const { response } = await requirePlanner();
   if (response) return response;
 
   const r = await limpiarPendientes(supabaseAdmin());
   if (r.error) return traducirErrorDb(r.error, "limpiar cargas");
   return ok(r.data);
-}
+});

@@ -482,7 +482,7 @@ export function aPrevias(filas: readonly FilaConAnios[], tiendas: readonly Tiend
 
 // ─── A la API ───
 
-export type NombresNodo = { genero_id: string; mundo_id: string; linea_id: string; genero: string; mundo: string; linea: string; equivalencias: Map<string, string> };
+export type NombresNodo = { genero_id: string; mundo_id: string; linea_id: string; genero: string; mundo: string; linea: string; equivalencias: ReadonlyMap<string, string> };
 
 export type Catalogo = {
   nodos: ReadonlyMap<string, NombresNodo>;

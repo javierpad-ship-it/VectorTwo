@@ -110,7 +110,7 @@ describe("M6b: pureza de la lógica", () => {
 describe("M6b: rutas", () => {
   const rutas = src.filter((f) => f.ruta.startsWith("src/app/api/curvas/") && f.ruta.endsWith("route.ts"));
   it("existen exactamente las rutas de la ficha con sus métodos", () => {
-    const metodos = (t: string) => [...t.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1]).sort();
+    const metodos = (t: string) => [...t.matchAll(/export (?:async|const \w+ = conEpocaMaestros\(async) function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1]).sort();
     const esperado: Record<string, string[]> = {
       "src/app/api/curvas/route.ts": ["GET"],
       "src/app/api/curvas/agrupaciones/[id]/calcular/route.ts": ["POST"],
@@ -253,8 +253,8 @@ describe("M6b pantallas (frontend): nada de lo retirado, y los contratos de la v
     expect(fuente(`${DIR}page.tsx`)).toMatch(/<Suspense[\s\S]*<CurvasPanel/);
   });
 
-  it("solo hay una versión vigente (0.35.2 · UX 8)", () => {
-    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.35.2 · UX 8"');
+  it("solo hay una versión vigente (0.35.3 · REND 1)", () => {
+    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.35.3 · REND 1"');
   });
 });
 

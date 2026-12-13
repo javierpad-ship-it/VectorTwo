@@ -8,6 +8,7 @@ import { motivoRechazoEliminar, motivoRechazoEquivalencia } from "@/lib/arbol/re
 import { leerDestino, leerGeneros } from "@/lib/estacionalidad/agrupaciones";
 import { rechazoAsignacion } from "@/lib/estacionalidad/reglas";
 import { contarHechos } from "@/lib/ventas/consultas";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -24,7 +25,7 @@ const NO_ENCONTRADA = "Equivalencia no encontrada.";
  * nunca llegue a la base. Devuelve la fila completa (con
  * `agrupacion_estacionalidad_id`).
  */
-export async function PATCH(request: NextRequest, { params }: Params) {
+export const PATCH = conEpocaMaestros(async function PATCH(request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -74,14 +75,14 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   const { data, error: err } = await db.from("equivalencias").update(datos).eq("id", id).select("*").single();
   if (err) return traducirErrorDb(err);
   return ok(data);
-}
+});
 
 /**
  * Elimina la equivalencia (`requirePlanner`); `409` con el conteo si tiene venta
  * o stock cargados (M5: el conteo usa el índice `(equivalencia_id, carga_id)`;
  * el `restrict` de la FK es la red de seguridad).
  */
-export async function DELETE(_request: NextRequest, { params }: Params) {
+export const DELETE = conEpocaMaestros(async function DELETE(_request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -100,4 +101,4 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
   const { error: err } = await db.from("equivalencias").delete().eq("id", id);
   if (err) return traducirErrorDb(err);
   return ok({ id });
-}
+});

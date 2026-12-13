@@ -6,7 +6,7 @@
  * sola `cerrada` por año, nombre único por año, `unique (fila_id, anio)`), con los mismos nombres de restricción que Postgres.
  */
 
-import { abortable } from "./rpc-abortable";
+import { abortable, type Abortable } from "./rpc-abortable";
 import { evaluarOr, parsearOr } from "./postgrest-or";
 export type Fila = Record<string, unknown>;
 export type ErrorFalso = { code: string; message: string; details: string | null; hint: null };
@@ -49,6 +49,8 @@ const RELACIONES: Record<string, Record<string, { fk: string; tipo: "hijos" | "p
   proyeccion_filas: { proyeccion_fila_anios: { fk: "fila_id", tipo: "hijos" } },
   proyeccion_fila_anios: { proyeccion_filas: { fk: "fila_id", tipo: "padre" } },
   ia_propuestas_filas: { ia_propuestas_gm: { fk: "propuesta_gm_id", tipo: "padre" } },
+  // REND 1: `SELECT_MARCA_CON_AGRUPACION` (`agrupacion_marca:agrupaciones_marca(...)`), para leer marcas con su agrupación embebida.
+  marcas: { agrupaciones_marca: { fk: "agrupacion_marca_id", tipo: "padre" } },
 };
 
 export type EstadoFalso = {
@@ -76,6 +78,20 @@ export type EstadoFalso = {
    * abortado. Sin señal, no responde nunca (así una prueba detecta una escritura sin plazo).
    */
   colgar: ((tabla: string, modo: "insert" | "update" | "delete" | "upsert" | "select", carga: Fila | Fila[]) => boolean) | null;
+  /**
+   * REND 1 (§6.1 c): registro de cada consulta ejecutada (`tabla`, o `rpc:nombre`), con su modo y si fue un conteo (`count: "exact", head: true`).
+   * `enVuelo` y `maxEnVuelo` cuentan las consultas que esperan respuesta a la vez; con `demoraMs > 0` cada una tarda eso (con 0, responde en el
+   * mismo turno y `maxEnVuelo` no mide nada).
+   */
+  registro: { tabla: string; modo: "select" | "insert" | "update" | "delete" | "upsert" | "rpc"; conteo: boolean }[];
+  enVuelo: number;
+  maxEnVuelo: number;
+  demoraMs: number;
+  /**
+   * REND 1: el trigger de revisión emulado (encendido por defecto, como en Postgres). Solo lo apagan las suites anteriores a la 0.35.3 cuyas
+   * expectativas suponen la base falsa sin trigger (la revisión en 0 después de escribir por las rutas).
+   */
+  triggerRevision: boolean;
 };
 
 export const estado: EstadoFalso = {
@@ -92,6 +108,11 @@ export const estado: EstadoFalso = {
   alOperar: null,
   rpcViva: null,
   colgar: null,
+  registro: [],
+  enVuelo: 0,
+  maxEnVuelo: 0,
+  demoraMs: 0,
+  triggerRevision: true,
 };
 
 export function reiniciar() {
@@ -108,6 +129,59 @@ export function reiniciar() {
   estado.alOperar = null;
   estado.rpcViva = null;
   estado.colgar = null;
+  estado.registro = [];
+  estado.enVuelo = 0;
+  estado.maxEnVuelo = 0;
+  estado.demoraMs = 0;
+  estado.triggerRevision = true;
+}
+
+/** REND 1: deja el registro de consultas y el pico de consultas en vuelo en cero (las tablas no se tocan). */
+export function reiniciarRegistro(): void {
+  estado.registro = [];
+  estado.enVuelo = 0;
+  estado.maxEnVuelo = 0;
+}
+
+/** REND 1: cuenta una consulta en vuelo mientras `ejecutar` (tras la demora, si hay) responde. */
+export function enVuelo<T>(entrada: EstadoFalso["registro"][number], ejecutar: () => T | PromiseLike<T>): Promise<T> {
+  estado.registro.push(entrada);
+  estado.enVuelo += 1;
+  estado.maxEnVuelo = Math.max(estado.maxEnVuelo, estado.enVuelo);
+  const demora = estado.demoraMs;
+  const espera = demora > 0 ? new Promise<void>((r) => setTimeout(r, demora)) : Promise.resolve();
+  return espera
+    .then(ejecutar)
+    .finally(() => {
+      estado.enVuelo -= 1;
+    });
+}
+
+/**
+ * REND 1 (§6.1 a): el trigger `tg_proyeccion_hija_guardia` (0055) sube `proyeccion_revision` una vez por transacción que escribe en una tabla hija
+ * de una proyección que no es foto. Cada llamada del cliente falso es una transacción; `sembrar` no pasa por aquí (siembra el estado inicial).
+ */
+const TABLAS_HIJAS = new Set(["proyeccion_filas", "proyeccion_fila_anios", "proyeccion_tiendas", "proyeccion_crecimientos"]);
+function subirRevision(tabla: string, filas: readonly Fila[]): void {
+  if (!estado.triggerRevision || !TABLAS_HIJAS.has(tabla) || filas.length === 0) return;
+  const ids = new Set<string>();
+  for (const f of filas) {
+    if (tabla === "proyeccion_fila_anios") {
+      const padre = (estado.tablas.proyeccion_filas ?? []).find((x) => x.id === f.fila_id);
+      if (padre) ids.add(String(padre.proyeccion_id));
+    } else if (f.proyeccion_id !== null && f.proyeccion_id !== undefined) ids.add(String(f.proyeccion_id));
+  }
+  const revisiones = (estado.tablas.proyeccion_revision ??= []);
+  for (const id of ids) {
+    const p = (estado.tablas.proyecciones ?? []).find((x) => x.id === id);
+    if (p && p.foto_motivo !== null && p.foto_motivo !== undefined) continue;
+    const r = revisiones.find((x) => x.proyeccion_id === id);
+    const cambiada_at = new Date(Date.UTC(2026, 9, 15, 15, 0, 0) + reloj * 1000).toISOString();
+    if (r) {
+      r.revision = Number(r.revision) + 1;
+      r.cambiada_at = cambiada_at;
+    } else revisiones.push({ proyeccion_id: id, revision: 1, cambiada_at });
+  }
 }
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -144,7 +218,7 @@ function dividir(columnas: string): string[] {
   return partes;
 }
 
-type Resultado = { data: unknown; error: ErrorFalso | null };
+type Resultado = { data: unknown; count?: number | null; error: ErrorFalso | null };
 
 class Consulta implements PromiseLike<Resultado> {
   private modo: "select" | "insert" | "update" | "delete" | "upsert" = "select";
@@ -160,13 +234,16 @@ class Consulta implements PromiseLike<Resultado> {
   private seleccion: string | null = null;
   private onConflict: string[] | null = null;
   private pidioSelect = false;
+  private soloConteo = false;
 
   constructor(private readonly tabla: string) {}
 
-  select(columnas = "*") {
+  select(columnas = "*", opciones?: { count?: string; head?: boolean }) {
     if (this.modo === "select") estado.alOperar?.(this.tabla, "select");
     this.pidioSelect = true;
     this.seleccion = columnas;
+    // REND 1 (§6.1 b): `count: "exact", head: true` devuelve solo la cuenta (como `tests/curvas.fake-db.ts`).
+    this.soloConteo = opciones?.head === true && opciones.count === "exact";
     return this;
   }
   insert(f: Fila | Fila[]) {
@@ -274,7 +351,7 @@ class Consulta implements PromiseLike<Resultado> {
       });
       return colgada.then(ok, ko);
     }
-    return Promise.resolve(this.ejecutar()).then(ok, ko);
+    return enVuelo({ tabla: this.tabla, modo: this.modo, conteo: this.soloConteo }, () => this.ejecutar(true)).then(ok, ko);
   }
 
   // ─── restricciones de la 0018 ───
@@ -393,7 +470,10 @@ class Consulta implements PromiseLike<Resultado> {
     if (seleccion.trim() === "*") return { ...f };
     const salida: Fila = {};
     for (const parte of dividir(seleccion)) {
-      const m = /^(\w+)\((.*)\)$/.exec(parte);
+      // `relacion(...)` o, con alias, `alias:relacion(...)`.
+      const conAlias = /^(\w+):(\w+)\((.*)\)$/.exec(parte);
+      const m = conAlias ? ([conAlias[0], conAlias[2], conAlias[3]] as unknown as RegExpExecArray) : /^(\w+)\((.*)\)$/.exec(parte);
+      const clave = conAlias ? conAlias[1] : m?.[1];
       const ruta = /^(\w+):(\w+)->(\w+)$/.exec(parte);
       if (ruta) {
         // `alias:columna->clave` de PostgREST sobre un jsonb.
@@ -405,10 +485,10 @@ class Consulta implements PromiseLike<Resultado> {
         const tablaRel = estado.tablas[m[1]] ?? [];
         if (rel.tipo === "hijos") {
           const embebidos = this.filtrosEmbebidos.filter((x) => x.relacion === m[1]);
-          salida[m[1]] = tablaRel.filter((h) => h[rel.fk] === f.id && embebidos.every((x) => h[x.columna] === x.valor)).map((h) => new Consulta(m[1]).proyectar(h, m[2]));
+          salida[clave as string] = tablaRel.filter((h) => h[rel.fk] === f.id && embebidos.every((x) => h[x.columna] === x.valor)).map((h) => new Consulta(m[1]).proyectar(h, m[2]));
         } else {
           const padre = tablaRel.find((p) => p.id === f[rel.fk]);
-          salida[m[1]] = padre ? new Consulta(m[1]).proyectar(padre, m[2]) : null;
+          salida[clave as string] = padre ? new Consulta(m[1]).proyectar(padre, m[2]) : null;
         }
       } else if (parte === "*") {
         Object.assign(salida, f);
@@ -420,10 +500,10 @@ class Consulta implements PromiseLike<Resultado> {
   }
 
   ejecutarAhora(): Resultado {
-    return this.ejecutar();
+    return this.ejecutar(false);
   }
 
-  private ejecutar(): Resultado {
+  private ejecutar(conTrigger: boolean): Resultado {
     if (estado.falloDeEscritura && this.modo !== "select") {
       const e = estado.falloDeEscritura(this.tabla, this.modo, this.carga);
       if (e) return { data: null, error: e };
@@ -503,10 +583,12 @@ class Consulta implements PromiseLike<Resultado> {
           return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1);
         });
       }
+      if (this.soloConteo) return { data: null, count: afectadas.length, error: null };
       afectadas = afectadas.slice(this.desde, this.hasta === Infinity ? undefined : this.hasta + 1);
       if (this.tope !== Infinity) afectadas = afectadas.slice(0, this.tope);
     }
 
+    if (conTrigger && this.modo !== "select") subirRevision(this.tabla, afectadas);
     const devuelve = this.modo === "select" || this.pidioSelect;
     const datos = devuelve ? afectadas.map((f) => this.proyectar(f, this.seleccion ?? "*")) : null;
     if (this.una) return { data: datos?.[0] ?? null, error: null };
@@ -522,25 +604,32 @@ export function sembrar(tabla: string, filas: Fila[]): Fila[] {
   return r.data as Fila[];
 }
 
+/** REND 1: una llamada `rpc` cuenta en el registro y en vuelo como cualquier consulta (`rpc:nombre`). */
+export function medirRpc<T>(nombre: string, respuesta: PromiseLike<T>): Abortable<T> {
+  return abortable(enVuelo({ tabla: `rpc:${nombre}`, modo: "rpc", conteo: false }, () => respuesta));
+}
+
 export function clienteFalso() {
   return {
     from: (t: string) => new Consulta(t),
-    rpc: (nombre: string, args: Record<string, unknown>) => {
-      if (nombre === "venta_tienda_nodos") {
-        // 07f: el constructor real de PostgREST encadena `.abortSignal(...)`; la base falsa lo acepta y devuelve lo mismo.
-        const pedido = args as { p_gml_ids: string[]; p_desde: string; p_hasta: string };
-        estado.llamadasVentaTienda.push(pedido);
-        const resultado = estado.errorVentaTienda
-          ? { data: null, error: { ...estado.errorVentaTienda, details: null, hint: null } }
-          : { data: estado.ventaTienda(pedido, estado.llamadasVentaTienda.length), error: null };
-        return abortable(Promise.resolve(resultado));
-      }
-      if (estado.rpcViva && ["tomar_foto_proyeccion", "aprobar_direccion_con_foto", "registrar_herencia_anio", "pasar_viva", "deshacer_evento_proyeccion"].includes(nombre)) return abortable(Promise.resolve(estado.rpcViva(nombre, args)));
-      if (nombre !== "venta_proyeccion") throw new Error(`rpc inesperado: ${nombre}`);
-      estado.llamadasVenta += 1;
-      const errorVenta = estado.errorVenta ?? estado.errorVentaEn?.(estado.llamadasVenta, args as { p_gml_ids: string[] }) ?? null;
-      if (errorVenta) return abortable(Promise.resolve({ data: null, error: { ...errorVenta, details: null, hint: null } }));
-      return abortable(Promise.resolve({ data: estado.venta(args as never, estado.llamadasVenta), error: null }));
-    },
+    rpc: (nombre: string, args: Record<string, unknown>) => medirRpc(nombre, rpcM7(nombre, args)),
   };
+}
+
+function rpcM7(nombre: string, args: Record<string, unknown>) {
+  if (nombre === "venta_tienda_nodos") {
+    // 07f: el constructor real de PostgREST encadena `.abortSignal(...)`; la base falsa lo acepta y devuelve lo mismo.
+    const pedido = args as { p_gml_ids: string[]; p_desde: string; p_hasta: string };
+    estado.llamadasVentaTienda.push(pedido);
+    const resultado = estado.errorVentaTienda
+      ? { data: null, error: { ...estado.errorVentaTienda, details: null, hint: null } }
+      : { data: estado.ventaTienda(pedido, estado.llamadasVentaTienda.length), error: null };
+    return Promise.resolve(resultado);
+  }
+  if (estado.rpcViva && ["tomar_foto_proyeccion", "aprobar_direccion_con_foto", "registrar_herencia_anio", "pasar_viva", "deshacer_evento_proyeccion"].includes(nombre)) return Promise.resolve(estado.rpcViva(nombre, args));
+  if (nombre !== "venta_proyeccion") throw new Error(`rpc inesperado: ${nombre}`);
+  estado.llamadasVenta += 1;
+  const errorVenta = estado.errorVenta ?? estado.errorVentaEn?.(estado.llamadasVenta, args as { p_gml_ids: string[] }) ?? null;
+  if (errorVenta) return Promise.resolve({ data: null, error: { ...errorVenta, details: null, hint: null } });
+  return Promise.resolve({ data: estado.venta(args as never, estado.llamadasVenta), error: null });
 }

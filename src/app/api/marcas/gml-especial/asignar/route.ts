@@ -11,6 +11,7 @@ import { planificarAsignacionBloque } from "@/lib/marcas/gml/asignar";
 import { MENSAJE_DESTINO_REQUERIDO } from "@/lib/marcas/gml/reglas";
 import type { AsignarGmlRespuesta } from "@/lib/marcas/tipos-api";
 import type { PostgrestError } from "@supabase/supabase-js";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Asignación en bloque de marcas relevantes (`requirePlanner`, 02b). Dos formas
@@ -26,7 +27,7 @@ import type { PostgrestError } from "@supabase/supabase-js";
  * `modalidad_destino` (`por_gml` o `mixta`), responde `409 modalidad_destino_requerida` SIN escribir nada; con
  * destino, las marcas al barrer pasan a esa modalidad (`mixta` = `por_gml` + `resto_al_barrer`).
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -90,4 +91,4 @@ export async function POST(request: NextRequest) {
   }
 
   return ok(reporte);
-}
+});

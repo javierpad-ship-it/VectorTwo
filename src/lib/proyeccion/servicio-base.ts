@@ -358,7 +358,13 @@ export type FotoCrecimientos = { matriz: MatrizCrecimientos; resto: RestoUsadoAp
  * (solo los géneros de la matriz, con `crecimiento_id` y `version`); `resto` es `parametros.crecimiento_resto_usado` o, en una proyección
  * calculada antes de `0.12.1`, `crecimiento_pct_defecto` (que es justo lo que usó). Nunca lee el global: solo el cálculo lo hace.
  */
-export async function cargarMatriz(db: Db, p: ProyeccionDb): Promise<Salida<FotoCrecimientos>> {
+export async function cargarMatriz(db: Db, p: ProyeccionDb, generosMatriz?: readonly string[]): Promise<Salida<FotoCrecimientos>> {
+  // REND 1: las lecturas ya traen los géneros de la matriz del catálogo cacheado (`generosMatriz`); sin ellos, se leen géneros y mundos como siempre.
+  if (generosMatriz !== undefined) {
+    const celdas = await leerCrecimientos(db, p.id);
+    if (celdas.error) return fallaDb(celdas.error, "proyección: leer la foto de los crecimientos");
+    return listo(fotoDe(p, celdas.data, generosMatriz));
+  }
   const [celdas, catalogo] = await Promise.all([leerCrecimientos(db, p.id), leerGenerosMundos(db)]);
   if (celdas.error) return fallaDb(celdas.error, "proyección: leer la foto de los crecimientos");
   if (catalogo.error) return fallaDb(catalogo.error, "proyección: leer géneros y mundos");

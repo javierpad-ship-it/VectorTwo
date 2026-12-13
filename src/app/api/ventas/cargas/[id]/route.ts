@@ -7,6 +7,7 @@ import { destinoDescarte, exigirTransicion } from "@/lib/ventas/cargas";
 import { aCargaApi, leerCargaConReporte, leerCargasDePeriodo, type CargaLeida } from "@/lib/ventas/consultas";
 import { comoObjeto } from "@/lib/ventas/http";
 import type { DescartarCargaRespuesta, DetalleCargaRespuesta, EstadoCarga } from "@/lib/ventas/tipos-api";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -51,7 +52,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
  * retiro de `publicada` es una acción manual de "Cargas por mes". El `update` es condicional al estado leído, así que
  * una carrera (se publicó justo ahora) responde `409` en vez de pisar nada.
  */
-export async function DELETE(request: NextRequest, { params }: Params) {
+export const DELETE = conEpocaMaestros(async function DELETE(request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -80,4 +81,4 @@ export async function DELETE(request: NextRequest, { params }: Params) {
 
   const cuerpo: DescartarCargaRespuesta = { id, estado: a };
   return ok(cuerpo);
-}
+});

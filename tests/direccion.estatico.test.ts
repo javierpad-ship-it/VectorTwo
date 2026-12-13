@@ -161,9 +161,13 @@ describe("R23 · lo que bloquearía el cierre no copia las reglas de M7", () => 
   });
 
   it("arma los argumentos con las mismas funciones que `cerrarProyeccion`", () => {
-    for (const nombre of ["cargarContextoCalculo(d, { conEat: false, conFlujo: true })", "leerVigentes(", "desactualizadaDe(", 'leerFilasConAnios(d, p.id, { columnas: "ligeras", tiendaId: null, soloActivas: true })', "leerTiendasProyeccion(", "crecimientosDeHoy(", "ninoDeFilas(", "bloqueosNinoDe(", "esMetodoVigente(", "comoAvisos("]) {
+    // REND 1 (§3.2): el contexto sale de la caché de las lecturas (que llama a `cargarContextoCalculo` con las mismas opciones) y las filas, de la
+    // caché por revisión (todas las activas con columnas ligeras; las base se separan por `tienda_id === null`).
+    for (const nombre of ["contextoLectura(d, hoyLima())", "leerVigentes(", "desactualizadaDe(", "filasLigerasCacheadas(d, p, ", "f.tienda_id === null", "leerTiendasProyeccion(", "crecimientosDeHoy(", "ninoDeFilas(", "bloqueosNinoDe(", "esMetodoVigente(", "comoAvisos("]) {
       expect(cierre, nombre).toContain(nombre);
     }
+    expect(readFileSync("src/lib/proyeccion/cache-contexto.ts", "utf8")).toContain("cargarContextoCalculo(db, { conEat: false, conFlujo: true, ");
+    expect(readFileSync("src/lib/proyeccion/cache-filas.ts", "utf8")).toContain('leerFilasConAnios(db, p.id, { columnas: "ligeras", soloActivas: true');
     expect(cierre).toContain("forzar: false");
   });
 

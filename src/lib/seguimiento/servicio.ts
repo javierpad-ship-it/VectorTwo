@@ -136,8 +136,9 @@ type Contexto = {
   maestros: MaestrosDireccion;
 };
 
-async function leerContexto(d: Db): Promise<Salida<Contexto>> {
-  const [lista, cargas, maestros] = await Promise.all([listarProyeccionesDb(d), leerCargasPublicadas(d), leerMaestros(d)]);
+/** `fresco`: los maestros sin la caché de la época (REND 1, R4): lo usa `revisar`, que guarda cifras en la foto de la revisión. */
+async function leerContexto(d: Db, o: { fresco?: boolean } = {}): Promise<Salida<Contexto>> {
+  const [lista, cargas, maestros] = await Promise.all([listarProyeccionesDb(d), leerCargasPublicadas(d), leerMaestros(d, { fresco: o.fresco })]);
   if (lista.error) return fallaDb(lista.error, "seguimiento: leer las proyecciones");
   if (cargas.error) return fallaDb(cargas.error, "seguimiento: leer los meses publicados");
   if (maestros.respuesta) return falla(maestros.respuesta);
@@ -618,12 +619,12 @@ export async function leerSeguimiento(q: SeguimientoQuery): Promise<Salida<Segui
   const calc = calcR.data;
   const { r, arbol } = calc;
   let nodos = arbol.nodos;
-  if (q.segmento === "red") {
-    const revs = await revisionesDeVentana(d, r);
+  // REND 1 (§3.2): las revisiones (solo en la red) y el plan vivo a la vez; los errores, en el orden de siempre.
+  const [revs, vivo] = await Promise.all([q.segmento === "red" ? revisionesDeVentana(d, r) : Promise.resolve(null), planVivoDe(d, ctx, r, q.segmento)]);
+  if (revs !== null) {
     if (revs.respuesta) return falla(revs.respuesta);
     nodos = unirRevisiones(arbol.nodos, revs.data, r, catalogoDe(ctx.maestros));
   }
-  const vivo = await planVivoDe(d, ctx, r, q.segmento);
   if (vivo.respuesta) return falla(vivo.respuesta);
   nodos = conPlanVivo(nodos, vivo.data);
   return listo({
@@ -651,16 +652,21 @@ export async function leerDetalle(q: DetalleQuery): Promise<Salida<DetalleGmlApi
   const refR = resolverReferencia(ctx, q.referencia);
   if (refR.respuesta) return falla(refR.respuesta);
   const r = refR.data;
-  const planR = await cargarPlan(d, r);
+  // REND 1 (§3.2): si el nodo existe, el plan y la venta del nodo a la vez; si no, solo el plan (la venta no se lee). Los errores salen en el orden
+  // de siempre: el del plan, el 404 del segmento, el 404 del nodo y, después, el de la venta.
+  const catalogo = catalogoDe(ctx.maestros);
+  const gml = q.gml_id;
+  const existe = catalogo.gml.has(gml);
+  const [planR, ventaR] = await Promise.all([
+    cargarPlan(d, r),
+    existe ? cargarVenta(d, r, ctx, { tiendasMismas: null, gmlIds: [gml], porMes: true }) : Promise.resolve(null),
+  ]);
   if (planR.respuesta) return falla(planR.respuesta);
   const plan = planR.data.plan;
   const { segmentos, propias } = segmentosDe(plan, ctx);
   if (!segmentos.some((s) => s.clave === q.segmento)) return fallaMensaje(MENSAJE_SEGMENTO_NO_ENCONTRADO, 404, "segmento_no_encontrado");
-  const catalogo = catalogoDe(ctx.maestros);
-  const gml = q.gml_id;
-  if (!catalogo.gml.has(gml)) return fallaMensaje(MENSAJE_NODO_NO_ENCONTRADO, 404, "nodo_no_encontrado");
+  if (!existe || ventaR === null) return fallaMensaje(MENSAJE_NODO_NO_ENCONTRADO, 404, "nodo_no_encontrado");
   const comparables = comparablesDe(r, ctx);
-  const ventaR = await cargarVenta(d, r, ctx, { tiendasMismas: null, gmlIds: [gml], porMes: true });
   if (ventaR.respuesta) return falla(ventaR.respuesta);
   const venta = ventaR.data.venta;
   // El plan entero con `gmlIds`: qué tiendas tienen filas propias se decide con todas las filas, como en la lista (SG16).
@@ -837,7 +843,7 @@ export async function revisar(cuerpo: RevisarCuerpo, actor: ActorRevision): Prom
   const nota = (cuerpo.nota ?? "").trim();
   if (!notaSuficiente(cuerpo.accion, nota)) return fallaMensaje(MENSAJE_NOTA_CORTA_SERVICIO, 400, "nota_corta");
   const d = db();
-  const ctxR = await leerContexto(d);
+  const ctxR = await leerContexto(d, { fresco: true });
   if (ctxR.respuesta) return falla(ctxR.respuesta);
   const ctx = ctxR.data;
   // En el orden de §3.3.

@@ -6,11 +6,13 @@ import { traducirErrorDb } from "@/lib/api/errores-db";
 import { marcarPorGml } from "@/lib/marcas/consultas";
 import { insertarAsignacion } from "@/lib/marcas/gml/consultas";
 import { cargarEstadoGml } from "@/lib/marcas/gml/estado";
+import { estadoGmlCacheado } from "@/lib/proyeccion/cache-contexto";
 import { crearGmlEspecialSchema, estadoGmlQuerySchema } from "@/lib/marcas/gml/esquemas";
 import { MENSAJE_DESTINO_REQUERIDO, cambioMarca, motivoRechazoAsignacion, requiereModalidadDestino } from "@/lib/marcas/gml/reglas";
 import { armarVistaGml, describirAsignacion } from "@/lib/marcas/gml/vista";
 import { parametrosNoVacios, pideInactivas } from "@/lib/marcas/query";
 import type { CrearGmlEspecialRespuesta, EstadoGmlEspecial } from "@/lib/marcas/tipos-api";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Estado de las marcas relevantes por GML (`requirePlanner`, 02b): marcas
@@ -28,7 +30,8 @@ export async function GET(request: NextRequest) {
   const consulta = estadoGmlQuerySchema.safeParse(parametrosNoVacios(params, ["marca_id", "nodo_id"]));
   if (!consulta.success) return error("marca_id y nodo_id deben ser identificadores válidos.", 400);
 
-  const cargado = await cargarEstadoGml(supabaseAdmin());
+  // REND 1: el estado GML cacheado por época de los maestros.
+  const cargado = await estadoGmlCacheado(supabaseAdmin());
   if (cargado.error) return traducirErrorDb(cargado.error, "estado de marcas relevantes");
 
   const vista: EstadoGmlEspecial = armarVistaGml(cargado.estado, {
@@ -51,7 +54,7 @@ export async function GET(request: NextRequest) {
  * modalidad) el cuerpo debe traer `modalidad_destino` (`por_gml` o `mixta`); sin él
  * `409 modalidad_destino_requerida` y no se escribe nada.
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -106,4 +109,4 @@ export async function POST(request: NextRequest) {
   if (!asignacion) return error("Nodo género-mundo-línea no encontrado.", 404);
   const cuerpo: CrearGmlEspecialRespuesta = { ...asignacion, marca_id: marca.id, cambio_marca: cambio };
   return ok(cuerpo, 201);
-}
+});

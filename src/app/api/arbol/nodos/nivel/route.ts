@@ -9,6 +9,7 @@ import { nivelBloqueSchema } from "@/lib/arbol/nivel/esquemas";
 import { planificarNivelBloque } from "@/lib/arbol/nivel/reglas";
 import { nivelDeNodo } from "@/lib/arbol/armar-arbol";
 import type { NivelBloqueRespuesta } from "@/lib/arbol/tipos";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Cambia el nivel de planificación de varios nodos a la vez
@@ -18,7 +19,7 @@ import type { NivelBloqueRespuesta } from "@/lib/arbol/tipos";
  * nodo). Sin transacción: `update … in (ids)` en tandas de 150; repetir el
  * bloque completa lo que faltó.
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -54,4 +55,4 @@ export async function POST(request: NextRequest) {
     no_encontrados: plan.no_encontrados,
   };
   return ok(cuerpo);
-}
+});

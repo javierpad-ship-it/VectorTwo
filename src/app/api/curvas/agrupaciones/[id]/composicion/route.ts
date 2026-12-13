@@ -12,6 +12,7 @@ import { errorConCodigo, leerContextoTrabajo } from "@/lib/curvas/lectura";
 import { extrasDeCurva, MENSAJE_AGRUPACION_NO_ENCONTRADA } from "@/lib/curvas/reglas";
 import { piezasDeSalida, prepararTrabajo } from "@/lib/curvas/trabajo";
 import { PARAMETROS_POR_DEFECTO, type ComposicionAgrupacionApi, type ParametrosCurvas } from "@/lib/curvas/tipos-api";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -33,7 +34,7 @@ type Params = { params: Promise<{ id: string }> };
  * Carga diferida: la pantalla la pide al abrir la tarjeta, no entra en `calcular`. Caché y semáforo PROPIOS
  * (`cache-composicion.ts`: 10 entradas, 120 s, 2 lecturas simultáneas).
  */
-export async function POST(request: NextRequest, { params }: Params) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -95,4 +96,4 @@ export async function POST(request: NextRequest, { params }: Params) {
   });
   const cuerpo: ComposicionAgrupacionApi = { ...armarComposicion(lectura.data, maestro.data, ctx), duracion_ms: Date.now() - inicio };
   return ok(cuerpo);
-}
+});

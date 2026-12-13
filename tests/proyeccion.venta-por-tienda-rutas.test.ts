@@ -29,7 +29,7 @@ vi.mock("@/lib/supabase/admin", async () => {
 vi.mock("@/lib/proyeccion/contexto", async (original) => {
   const real = await original<typeof import("@/lib/proyeccion/contexto")>();
   const falso = await import("./proyeccion.venta-por-tienda.fixture");
-  return { ...real, cargarCatalogo: async () => ({ data: { catalogo: falso.catalogoFalso(), equivalencias: [], nodosDb: [], generos: [] }, respuesta: null }) };
+  return { ...real, cargarCatalogo: async () => ({ data: { catalogo: falso.catalogoFalso(), equivalencias: [], nodosDb: [], generos: [], agrupacionesEstacionalidad: [] }, respuesta: null }) };
 });
 
 import { GET as porTienda } from "@/app/api/proyeccion/proyecciones/[id]/crecimientos/por-tienda/route";

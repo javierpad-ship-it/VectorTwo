@@ -5,10 +5,14 @@ import { aPeriodoApi, leerAgrupacionesActivasBasicas, leerPeriodos } from "@/lib
 import { huellaCargas } from "@/lib/curvas/huellas";
 import { TIPO_TIENDA } from "@/lib/curvas/red";
 import { leerFactoresDb, leerGenerosMundos, type ProyeccionDb } from "@/lib/proyeccion/consultas";
-import { cargarCatalogo, leerHuellasComposicion } from "@/lib/proyeccion/contexto";
+import { cargarCatalogo, huellasComposicionDeCatalogo, leerHuellasComposicion, type CatalogoCargado } from "@/lib/proyeccion/contexto";
+import { catalogoCacheado, catalogoConExpira } from "@/lib/proyeccion/cache-contexto";
+import { anotarCacheRend1, epocaMaestros } from "@/lib/api/epoca-maestros";
+import type { NextResponse } from "next/server";
+import { CacheDireccion, falloDe, respuestaDeFallo, type Congelado, type FalloSerializable } from "./cache";
 import { generosDeMatriz } from "@/lib/proyeccion/crecimientos";
 import { estadosFactoresDeY } from "@/lib/proyeccion/desactualizado";
-import { falla, listo, type Salida } from "@/lib/proyeccion/servicio-base";
+import { falla, fallaMensaje, listo, type Salida } from "@/lib/proyeccion/servicio-base";
 import type { ResumenProyeccion } from "@/lib/proyeccion/tipos-api";
 import type { Database } from "@/lib/supabase/database.types";
 import { leerTiendas } from "@/lib/tiendas/consultas";
@@ -48,17 +52,51 @@ const md5 = (texto: string): string => createHash("md5").update(texto).digest("h
 
 /** Los maestros se leen como mucho una vez por minuto (son nombres y relaciones que cambian rara vez; su huella invalida la caché de venta). */
 export const TTL_MAESTROS_MS = 60_000;
-let guardado: { valor: MaestrosDireccion; expira: number } | null = null;
+/** REND 1 (§2.2): por época de los maestros (`maestros|e{época}`), con el TTL anidado al del catálogo cacheado; como mucho dos entradas. */
+const cacheMaestros = new CacheDireccion<MaestrosDireccion>(TTL_MAESTROS_MS, 2);
 
-/** Solo para pruebas. */
+/** Solo para pruebas (también lo hace `vaciarCachesRend1`). */
 export const vaciarCacheMaestros = (): void => {
-  guardado = null;
+  cacheMaestros.vaciar();
 };
+anotarCacheRend1("direccion/maestros", vaciarCacheMaestros);
 
-export async function leerMaestros(d: Db): Promise<Salida<MaestrosDireccion>> {
-  const ahora = Date.now();
-  if (guardado && guardado.expira > ahora) return listo(guardado.valor);
-  const [cat, orden, tiendas, marcas] = await Promise.all([cargarCatalogo(d), leerGenerosMundos(d), leerTiendas(d, { soloActivas: false }), leerMarcas(d)]);
+/**
+ * Los maestros de Dirección, Seguimiento, la Mesa y Cobertura. En las LECTURAS salen de la caché por época (y el catálogo, de la caché de
+ * `cache-contexto.ts`); con `fresco: true` (lo que escribe o decide si se puede escribir: `aprobar` y los POST de la Mesa, R4) se leen de la base
+ * sin tocar ninguna caché. El valor cacheado está congelado en profundidad: nadie lo muta.
+ */
+export async function leerMaestros(d: Db, o: { fresco?: boolean } = {}): Promise<Salida<MaestrosDireccion>> {
+  if (o.fresco) {
+    const [cat, orden, tiendas, marcas] = await Promise.all([cargarCatalogo(d), leerGenerosMundos(d), leerTiendas(d, { soloActivas: false }), leerMarcas(d)]);
+    return armarMaestros(cat, orden, tiendas, marcas);
+  }
+  const epoca = epocaMaestros();
+  const r = await cacheMaestros.obtener<FalloSerializable>(
+    `maestros|e${epoca}`,
+    async () => {
+      const [cat, orden, tiendas, marcas] = await Promise.all([catalogoConExpira(d), leerGenerosMundos(d), leerTiendas(d, { soloActivas: false }), leerMarcas(d)]);
+      const m = armarMaestros(cat.leido, orden, tiendas, marcas);
+      if (m.respuesta) return { data: null, error: await falloDe(m.respuesta) };
+      return { data: m.data, error: null, expira: cat.expira };
+    },
+    { vigente: () => epocaMaestros() === epoca }
+  );
+  if (r.error) return falla(respuestaDeFallo(r.error));
+  if (r.data === null) return fallaMensaje("No se pudieron leer los maestros. Vuelve a intentarlo.", 500);
+  // Congelado en ejecución; el tipo se deja como `MaestrosDireccion` porque quienes lo usan solo leen (lo vigila P5).
+  return listo(r.data as MaestrosDireccion);
+}
+
+type LeidoCatalogo = { data: Congelado<CatalogoCargado>; respuesta: null } | { data: null; respuesta: NextResponse };
+
+/** Arma los maestros con lo leído (los errores, en el orden de siempre: catálogo, géneros y mundos, tiendas, marcas). Puro. */
+function armarMaestros(
+  cat: LeidoCatalogo,
+  orden: Awaited<ReturnType<typeof leerGenerosMundos>>,
+  tiendas: Awaited<ReturnType<typeof leerTiendas>>,
+  marcas: Awaited<ReturnType<typeof leerMarcas>>
+): Salida<MaestrosDireccion> {
   if (cat.respuesta) return falla(cat.respuesta);
   const fallo = orden.error ?? tiendas.error ?? marcas.error;
   if (fallo) return falla(traducirErrorDb(fallo, "dirección: leer los maestros"));
@@ -119,7 +157,6 @@ export async function leerMaestros(d: Db): Promise<Salida<MaestrosDireccion>> {
       },
     },
   };
-  guardado = { valor, expira: ahora + TTL_MAESTROS_MS };
   return listo(valor);
 }
 
@@ -134,8 +171,20 @@ export type NinoDeHoy = {
  * Estado de los factores del Niño del año en curso y años del Niño. Cinco lecturas pequeñas (factores, periodos, agrupaciones activas y la huella
  * de composición de cada temporada): no es el contexto de cálculo de M7. `cargas` son las publicadas (`aaaa-mm → carga_id`).
  */
-export async function leerNinoDeHoy(d: Db, p: Pick<ProyeccionDb, "anio_en_curso" | "resumen">, cargas: Readonly<Record<string, string>>, hoyLima: string): Promise<Salida<NinoDeHoy>> {
-  const [factores, periodos, agrupaciones, composicion] = await Promise.all([leerFactoresDb(d), leerPeriodos(d, { soloActivos: true }), leerAgrupacionesActivasBasicas(d), leerHuellasComposicion(d)]);
+export async function leerNinoDeHoy(
+  d: Db,
+  p: Pick<ProyeccionDb, "anio_en_curso" | "resumen">,
+  cargas: Readonly<Record<string, string>>,
+  hoyLima: string,
+  o: { fresco?: boolean } = {}
+): Promise<Salida<NinoDeHoy>> {
+  // REND 1 (§2.3): en las lecturas, la huella de composición sale del catálogo cacheado (en memoria, §3.3); con `fresco` (`aprobar`), de la base.
+  const [factores, periodos, agrupaciones, composicion] = await Promise.all([
+    leerFactoresDb(d),
+    leerPeriodos(d, { soloActivos: true }),
+    leerAgrupacionesActivasBasicas(d),
+    o.fresco ? leerHuellasComposicion(d) : catalogoCacheado(d).then((c) => (c.respuesta ? c : listo(huellasComposicionDeCatalogo(c.data)))),
+  ]);
   const fallo = factores.error ?? periodos.error ?? agrupaciones.error;
   if (fallo) return falla(traducirErrorDb(fallo, "dirección: leer los factores del Niño"));
   if (composicion.respuesta) return falla(composicion.respuesta);

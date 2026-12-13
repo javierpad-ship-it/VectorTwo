@@ -6,6 +6,7 @@ import { traducirErrorDb } from "@/lib/api/errores-db";
 import { editarNodoSchema } from "@/lib/arbol/esquemas";
 import { motivoRechazoEliminar, motivoRechazoMoverNodo } from "@/lib/arbol/reglas";
 import type { TablesUpdate } from "@/lib/supabase/database.types";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -17,7 +18,7 @@ const NO_ENCONTRADO = "Nodo no encontrado.";
  * `mundo_id` mueve la línea a otro mundo del mismo género (p. ej. corregir una
  * clasificación); `409` si en el mundo destino ya existe esa línea para ese género.
  */
-export async function PATCH(request: NextRequest, { params }: Params) {
+export const PATCH = conEpocaMaestros(async function PATCH(request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -57,10 +58,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   const { data, error: err } = await db.from("genero_mundo_linea").update(cambios).eq("id", id).select("*").single();
   if (err) return traducirErrorDb(err);
   return ok(data);
-}
+});
 
 /** Elimina el nodo si no tiene equivalencias (`requirePlanner`); `409` si las tiene. */
-export async function DELETE(_request: NextRequest, { params }: Params) {
+export const DELETE = conEpocaMaestros(async function DELETE(_request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -81,4 +82,4 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
   const { error: err } = await db.from("genero_mundo_linea").delete().eq("id", id);
   if (err) return traducirErrorDb(err);
   return ok({ id });
-}
+});

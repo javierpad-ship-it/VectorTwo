@@ -1,6 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { eatM6DeLinea } from "./calculo";
-import { cargarCatalogo } from "./contexto";
+import { catalogoCacheado, nivelDeLectura } from "./cache-contexto";
+import { filasLigerasCacheadas } from "./cache-filas";
 import { leerFilaCompleta, leerFilasConAnios, leerFuentesDeLote, leerLotesDeDecision, leerNombresMarcas, leerTiendasProyeccion } from "./consultas";
 import { claveTiendaAnio, filasTiendaDeLinea, marcasDeFilaApi, marcasQueNecesitanNombre, resumenFilasDeTienda } from "./apertura-linea";
 import { baseDeAnio, crecimientoDeGMDeFoto, filtrarFilas, indiceDeLineas, armarMatriz, type FilaPlana } from "./matriz";
@@ -29,8 +30,9 @@ import type { CrecimientoDeApi } from "./persistencia";
 import type { ProyeccionDb } from "./consultas";
 import type { DecisionIaApi, FotoComparacionApi, FiltroMatrizApi, HistoricoFila, FilaDetalleApi, MarcasDeFilaApi, OrigenComposicion, RespuestaLineasApi, TiendaLineaApi, TiendaLineaBaseApi, RespuestaMatrizApi, RespuestaMensualApi, RespuestaFilasTiendaApi, RespuestaTiendasApi, ResumenProyeccion } from "./tipos";
 import { UMBRAL_COLA_LARGA } from "./tipos";
+import { generosDeMatriz } from "./crecimientos";
 import { conVigenteFoto, vigentesDeFoto, type FilaParaComparar } from "./comparar";
-import { leerFotoReferencia, leerKPrima } from "./viva";
+import { leerFotoReferencia, leerKPrima, leerRevision } from "./viva";
 
 /**
  * Lecturas de una proyección (Parte 1, detalle de fila, matriz, mensual y tiendas). Solo servidor; ninguna escribe. La matriz
@@ -39,26 +41,41 @@ import { leerFotoReferencia, leerKPrima } from "./viva";
 
 const db = (): Db => supabaseAdmin();
 
-type Base = { p: ProyeccionDb; catalogo: Catalogo; k: number; umbral: number };
+type Base = { p: ProyeccionDb; catalogo: Catalogo; k: number; umbral: number; revision: number | null; generosMatriz: readonly string[] };
 
-async function base(d: Db, id: string): Promise<Salida<Base>> {
-  const p = await proyeccionOr404(d, id);
+/**
+ * La proyección y el catálogo (de la caché de las lecturas, REND 1). Con `conRevision`, también la revisión de la proyección (la clave de las filas
+ * cacheadas): las tres lecturas a la vez, y si la proyección no existe su `404` sale primero, como siempre.
+ */
+async function base(d: Db, id: string, o: { conRevision?: boolean } = {}): Promise<Salida<Base>> {
+  const [p, cat, rev, nivel] = await Promise.all([proyeccionOr404(d, id), catalogoCacheado(d), o.conRevision ? leerRevision(d, id) : null, nivelDeLectura(d)]);
   if (p.respuesta) return falla(p.respuesta);
-  const cat = await cargarCatalogo(d);
   if (cat.respuesta) return falla(cat.respuesta);
-  return listo({ p: p.data, catalogo: cat.data.catalogo, k: kDe(p.data), umbral: parametrosDe(p.data.parametros).umbral_cola_larga ?? UMBRAL_COLA_LARGA });
+  if (rev?.respuesta) return falla(rev.respuesta);
+  if (nivel.error || !nivel.estado) return fallaDb(nivel.error as NonNullable<typeof nivel.error>, "proyección: leer géneros y mundos");
+  return listo({
+    p: p.data,
+    catalogo: cat.data.catalogo,
+    k: kDe(p.data),
+    umbral: parametrosDe(p.data.parametros).umbral_cola_larga ?? UMBRAL_COLA_LARGA,
+    revision: rev ? rev.data.revision : null,
+    // Los géneros de la matriz (HOMBRE y MUJER), del nivel cacheado que comparte el catálogo: la foto de los crecimientos no vuelve a leer géneros
+    // y mundos.
+    generosMatriz: generosDeMatriz(nivel.estado.generos).map((g) => g.id),
+  });
 }
 
 /** El % efectivo de las filas base de `Y+1` para las respuestas de lectura (la foto de lo aplicado + su Resto + el árbol vigente). */
 async function crecimientoDeLectura(d: Db, b: Base): Promise<Salida<CrecimientoDeApi>> {
-  const foto = await cargarMatriz(d, b.p);
+  const foto = await cargarMatriz(d, b.p, b.generosMatriz);
   if (foto.respuesta) return falla(foto.respuesta);
   return listo(crecimientoParaApi(foto.data.matriz, foto.data.resto.pct, b.catalogo));
 }
 
-async function planas(d: Db, b: Base, columnas: "ligeras" | "cerrada" = "ligeras"): Promise<Salida<FilaPlana[]>> {
-  const filas = await leerFilasConAnios(d, b.p.id, { columnas, soloActivas: true });
-  if (filas.error) return fallaDb(filas.error, "proyección: leer filas");
+/** Las filas planas de la proyección: las crudas de la caché por revisión (REND 1), mapeadas con el catálogo de esta petición. */
+async function planas(d: Db, b: Base): Promise<Salida<FilaPlana[]>> {
+  const filas = await filasLigerasCacheadas(d, b.p, { revision: b.revision ?? undefined, contexto: "proyección: leer filas" });
+  if (filas.respuesta) return falla(filas.respuesta);
   return listo(filas.data.map((f) => aFilaPlana(f, b.catalogo, b.k, b.p.anio_en_curso)).filter((f): f is FilaPlana => f !== null));
 }
 
@@ -144,7 +161,7 @@ async function fotoDelChip(d: Db, p: ProyeccionDb): Promise<Salida<{ foto: Proye
 
 export async function leerLineas(id: string, f: { genero_id?: string; mundo_id?: string; linea_id?: string; q?: string }): Promise<Salida<RespuestaLineasApi>> {
   const d = db();
-  const bR = await base(d, id);
+  const bR = await base(d, id, { conRevision: true });
   if (bR.respuesta) return falla(bR.respuesta);
   const b = bR.data;
   const Y = b.p.anio_en_curso;
@@ -205,11 +222,15 @@ export async function leerLineas(id: string, f: { genero_id?: string; mundo_id?:
   };
   if (!hayFiltro || nodos.length === 0 || nodos.length > MAX_LINEAS_CON_FILAS) return listo(vacia);
 
-  const completas = await leerFilasConAnios(d, id, { columnas: "completas", gmlIds: nodos, soloActivas: true });
+  // REND 1 (§3.2): lo que no depende entre sí va a la vez (ancho 4); los errores se evalúan en el orden de siempre.
+  const [completas, crec, tiendasRows, chip] = await Promise.all([
+    leerFilasConAnios(d, id, { columnas: "completas", gmlIds: nodos, soloActivas: true }),
+    crecimientoDeLectura(d, b),
+    leerTiendasProyeccion(d, id),
+    fotoDelChip(d, b.p),
+  ]);
   if (completas.error) return fallaDb(completas.error, "proyección: leer la línea");
-  const crec = await crecimientoDeLectura(d, b);
   if (crec.respuesta) return falla(crec.respuesta);
-  const tiendasRows = await leerTiendasProyeccion(d, id);
   if (tiendasRows.error) return fallaDb(tiendasRows.error, "proyección: leer tiendas");
 
   // Cada GML (y equivalencia) conserva su lugar; dentro de cada uno, las agrupaciones de marca en el orden del catálogo (PREMIUM → ULTRA LOW).
@@ -222,9 +243,8 @@ export async function leerLineas(id: string, f: { genero_id?: string; mundo_id?:
       (x.equivalencia_id ?? "").localeCompare(y.equivalencia_id ?? "") ||
       ordenMarcaDe(x.agrupacion_marca_id, b.catalogo) - ordenMarcaDe(y.agrupacion_marca_id, b.catalogo)
   );
-  const decisionesIa = await leerDecisionesIa(d, base_);
+  const [decisionesIa, decisionesLote] = await Promise.all([leerDecisionesIa(d, base_), leerDecisionesLote(d, base_)]);
   if (decisionesIa.respuesta) return falla(decisionesIa.respuesta);
-  const decisionesLote = await leerDecisionesLote(d, base_);
   if (decisionesLote.respuesta) return falla(decisionesLote.respuesta);
   const apis = base_.map((x) => aFilaApi(x, b.catalogo, b.k, Y, crec.data, decisionesIa.data, decisionesLote.data));
   const filasApi = apis.filter((x): x is NonNullable<typeof x> => x !== null);
@@ -325,7 +345,11 @@ export async function leerLineas(id: string, f: { genero_id?: string; mundo_id?:
   // `0.10.7`: las 3 marcas de más peso de cada fila base (de `participaciones.por_marca`, ya leído) y el resto. Solo se piden a la base los
   // nombres de las marcas del top, en tandas de 100.
   const paraMarcas = apis.flatMap((api, i) => (api ? [{ api, participaciones: modelos[i].participaciones }] : []));
-  const nombresMarca = await leerNombresMarcas(d, paraMarcas.flatMap((x) => marcasQueNecesitanNombre(x.participaciones)));
+  // Los nombres de marca y las filas de la foto del chip, a la vez (las de la foto solo si hay foto: el chip ya se leyó arriba).
+  const [nombresMarca, deFoto] = await Promise.all([
+    leerNombresMarcas(d, paraMarcas.flatMap((x) => marcasQueNecesitanNombre(x.participaciones))),
+    chip.data ? leerFilasConAnios(d, chip.data.foto.id, { columnas: "comparar", gmlIds: nodos, soloActivas: true }) : null,
+  ]);
   if (nombresMarca.error) return fallaDb(nombresMarca.error, "proyección: leer los nombres de marca");
   const tiendasMismas = parametros.bloques[Y]?.mismas.length ?? 0;
   const marcas: MarcasDeFilaApi[] = paraMarcas.map((x) => marcasDeFilaApi(x.api, x.participaciones, nombresMarca.data, tiendasMismas));
@@ -339,13 +363,11 @@ export async function leerLineas(id: string, f: { genero_id?: string; mundo_id?:
   });
 
   // 07k E2a: el chip «Cambió desde …»: una lectura de las filas de la foto de referencia para estas GML (`proyeccion_filas_gml_idx`).
-  const chip = await fotoDelChip(d, b.p);
   if (chip.respuesta) return falla(chip.respuesta);
   let fotoComparacion: FotoComparacionApi | null = null;
   let filasConFoto = filasApi;
   let filasTiendaConFoto = filasTienda;
-  if (chip.data) {
-    const deFoto = await leerFilasConAnios(d, chip.data.foto.id, { columnas: "comparar", gmlIds: nodos, soloActivas: true });
+  if (chip.data && deFoto) {
     if (deFoto.error) return fallaDb(deFoto.error, "proyección: leer la línea en la foto");
     const vigentes = vigentesDeFoto(deFoto.data as unknown as FilaParaComparar[]);
     filasConFoto = conVigenteFoto(filasApi, vigentes);
@@ -420,13 +442,13 @@ const filtroDe = (q: ConsultaMatriz): Omit<FiltroMatrizApi, "por"> => ({
 
 export async function leerMatriz(id: string, q: ConsultaMatriz & { por: "arbol" | "agrupacion_marca" }): Promise<Salida<RespuestaMatrizApi>> {
   const d = db();
-  const bR = await base(d, id);
+  const bR = await base(d, id, { conRevision: true });
   if (bR.respuesta) return falla(bR.respuesta);
   const b = bR.data;
   const pR = await planas(d, b);
   if (pR.respuesta) return falla(pR.respuesta);
   // 07e: la foto de los crecimientos (lo que aplicó el último cálculo) da el % de la meta de cada GM; la Matriz no lee tablas `ia_*`.
-  const foto = await cargarMatriz(d, b.p);
+  const foto = await cargarMatriz(d, b.p, b.generosMatriz);
   if (foto.respuesta) return falla(foto.respuesta);
   const filtro = { ...filtroDe(q), por: q.por };
   const m = armarMatriz(pR.data, { anio: b.p.anio_en_curso, filtro, umbralColaLarga: b.umbral, crecimientoGM: crecimientoDeGMDeFoto({ matriz: foto.data.matriz, resto: foto.data.resto }) });
@@ -441,7 +463,7 @@ export async function leerMatriz(id: string, q: ConsultaMatriz & { por: "arbol" 
 
 export async function leerMensual(id: string, q: ConsultaMatriz & { bloque: "todas" | "mismas" | "nuevas" | "cierres"; por_agrupacion: boolean }): Promise<Salida<RespuestaMensualApi>> {
   const d = db();
-  const bR = await base(d, id);
+  const bR = await base(d, id, { conRevision: true });
   if (bR.respuesta) return falla(bR.respuesta);
   const b = bR.data;
   const pR = await planas(d, b);

@@ -95,7 +95,9 @@ describe("M7 regla 44: la lectura de venta y las tablas", () => {
     expect(c).not.toMatch(/COLUMNAS_ANIO_LIGERA =\s*"[^"]*historico/);
     const lectura = sinComentarios(fuente(`${LIB}servicio-lectura.ts`));
     // `planas()` (lo que usan matriz y mensual) pide columnas ligeras; `completas` solo en la línea abierta, la fila y las tiendas.
-    expect(lectura).toMatch(/async function planas\([^)]*columnas: "ligeras" \| "cerrada" = "ligeras"/);
+    // REND 1: `planas()` lee las filas de la caché por revisión, que solo guarda columnas ligeras.
+    expect(lectura).toMatch(/async function planas\([^)]*\)[^{]*\{[^}]*filasLigerasCacheadas\(/);
+    expect(sinComentarios(fuente(`${LIB}cache-filas.ts`))).toMatch(/leerFilasConAnios\(db, p\.id, \{ columnas: "ligeras"/);
     const matriz = lectura.slice(lectura.indexOf("export async function leerMatriz"), lectura.indexOf("export async function leerTiendasDeProyeccion"));
     expect(matriz).not.toContain("completas");
     expect(matriz).not.toContain("historico");
@@ -199,7 +201,7 @@ describe("M7 regla 45: sin canibalización (0.10.1, decisión 20)", () => {
 
 describe("M7: rutas", () => {
   it("existen exactamente las rutas de la ficha con sus métodos", () => {
-    const metodos = (t: string) => [...t.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1]).sort();
+    const metodos = (t: string) => [...t.matchAll(/export (?:async|const \w+ = conEpocaMaestros\(async) function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1]).sort();
     const B = "src/app/api/proyeccion/";
     const esperado: Record<string, string[]> = {
       [`${B}route.ts`]: ["GET"],
@@ -256,7 +258,7 @@ describe("M7: rutas", () => {
       const inicio = t.indexOf("export async function GET(");
       if (inicio < 0) continue;
       const resto = t.slice(inicio + 10);
-      const siguiente = resto.search(/export async function /);
+      const siguiente = resto.search(/export (?:async|const \w+ = conEpocaMaestros\(async) function /);
       const cuerpo = siguiente < 0 ? resto : resto.slice(0, siguiente);
       expect(cuerpo, r.ruta).not.toMatch(/\b(crear|editar|eliminar|calcular|cerrar|archivar|guardar|sincronizar|decidir|aplicar)[A-Za-z]*\(/);
       expect(cuerpo, r.ruta).not.toMatch(/\.insert\(|\.update\(|\.delete\(|\.upsert\(/);
@@ -284,7 +286,7 @@ describe("M7: rutas", () => {
   });
 
   it("sincronizar y calcular son POST (nunca un GET con efectos)", () => {
-    expect(fuente("src/app/api/proyeccion/factores/sincronizar/route.ts")).toMatch(/export async function POST/);
+    expect(fuente("src/app/api/proyeccion/factores/sincronizar/route.ts")).toMatch(/export (?:async|const \w+ = conEpocaMaestros\(async) function POST/);
     expect(fuente("src/app/api/proyeccion/factores/sincronizar/route.ts")).not.toMatch(/export async function GET/);
     expect(fuente("src/app/api/proyeccion/factores/route.ts")).not.toMatch(/sincronizar/);
   });

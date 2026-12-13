@@ -12,6 +12,7 @@ import { aCurvaAprobada, curvaDeFila, extrasDeCurva, filaCurva, MENSAJE_AGRUPACI
 import { VERSION_MODELO } from "@/lib/curvas/modelo";
 import { armarFoto, piezasDeSalida, prepararTrabajo } from "@/lib/curvas/trabajo";
 import type { AprobarCurvaRespuesta, PartidaCurvaUsuario, RetirarCurvaRespuesta } from "@/lib/curvas/tipos-api";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -43,7 +44,7 @@ type Params = { params: Promise<{ id: string }> };
  * Sin transacción: si el alta falla tras reemplazar, se intenta devolver la anterior a
  * vigente; una foto sin curva es basura inofensiva (nadie la referencia).
  */
-export async function PUT(request: NextRequest, { params }: Params) {
+export const PUT = conEpocaMaestros(async function PUT(request: NextRequest, { params }: Params) {
   const { perfil, response } = await requirePlanner();
   if (response) return response;
 
@@ -138,14 +139,14 @@ export async function PUT(request: NextRequest, { params }: Params) {
   }
   const cuerpo: AprobarCurvaRespuesta = { curva: aCurvaAprobada(nueva), foto_id: fotoGuardada.id };
   return ok(cuerpo, 201);
-}
+});
 
 /**
  * Retira la curva vigente de la agrupación (`requirePlanner`): pasa a `retirada`
  * y la agrupación queda sin curva (M7 no podrá repartirla). `{ id, estado }`;
  * `404` si no existe la agrupación o no tiene curva vigente.
  */
-export async function DELETE(_request: NextRequest, { params }: Params) {
+export const DELETE = conEpocaMaestros(async function DELETE(_request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -162,4 +163,4 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
   if (!data) return errorConCodigo("Otra persona cambió la curva de esta agrupación mientras tanto: vuelve a cargar.", 409, "vigente_cambiada");
   const cuerpo: RetirarCurvaRespuesta = { id: data.id, estado: "retirada" };
   return ok(cuerpo);
-}
+});

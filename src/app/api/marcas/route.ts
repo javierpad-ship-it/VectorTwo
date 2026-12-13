@@ -10,8 +10,10 @@ import type { TablesInsert } from "@/lib/supabase/database.types";
 import { crearMarcaSchema } from "@/lib/marcas/esquemas";
 import { SELECT_MARCA_CON_AGRUPACION } from "@/lib/marcas/consultas";
 import { cargarEstadoGml, filasDeMarcas } from "@/lib/marcas/gml/estado";
+import { estadoGmlCacheado } from "@/lib/proyeccion/cache-contexto";
 import { sinConfiguracionDePlanificacion } from "@/lib/marcas/filas";
 import { AGRUPACION_NO_ENCONTRADA, motivoRechazoAgrupacionDestino } from "@/lib/marcas/reglas";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 const agrupacionIdSchema = z.uuid();
 
@@ -39,7 +41,8 @@ export async function GET(request: NextRequest) {
   }
   const soloActivas = !incluirInactivos(request);
 
-  const cargado = await cargarEstadoGml(supabaseAdmin());
+  // REND 1: el estado GML cacheado por época (el mismo para todos los roles, R6); el recorte del comprador va después.
+  const cargado = await estadoGmlCacheado(supabaseAdmin());
   if (cargado.error) return traducirErrorDb(cargado.error, "listar marcas");
 
   const elegidas = new Set(
@@ -58,7 +61,7 @@ export async function GET(request: NextRequest) {
  * nombre o código repetido). La nota o la modalidad sin bandera las rechaza el
  * esquema (`400`); con bandera y sin modalidad se guarda `barrido` (02b); `modalidad_tratamiento: "mixta"` (M12) se guarda como `por_gml` con `resto_al_barrer`.
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -92,4 +95,4 @@ export async function POST(request: NextRequest) {
   if (cargado.error) return traducirErrorDb(cargado.error, "crear marca: leer estado");
   const [fila] = filasDeMarcas(cargado, new Set([data.id]));
   return ok(fila, 201);
-}
+});

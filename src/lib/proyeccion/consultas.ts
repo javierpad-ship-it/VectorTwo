@@ -412,6 +412,11 @@ export type OpcionesFilas = {
   /** Solo las filas de tienda (de cualquier tienda). */
   soloTiendas?: boolean;
   soloActivas?: boolean;
+  /**
+   * REND 1 (§3.1): páginas que se piden a la vez (como mucho 3), con la cuenta junto con la primera (`leerTodoEnParalelo`). Sin la opción, en serie
+   * como siempre (Compras, Flujo, Marcas al barrer y el cálculo no cambian).
+   */
+  paginasSimultaneas?: number;
 };
 
 /**
@@ -435,20 +440,39 @@ export async function leerFilasConAnios(db: Db, proyeccionId: string, o: Opcione
   }
   const columnas = o.columnas ?? "completas";
   const seleccion = columnas === "completas" ? "*, proyeccion_fila_anios(*)" : `${COLUMNAS_FILA[columnas]}, proyeccion_fila_anios(${COLUMNAS_ANIO[columnas]})`;
-  return leerTodo<FilaConAnios>((d, h) => {
-    let c = db.from("proyeccion_filas").select(seleccion).eq("proyeccion_id", proyeccionId);
-    if (o.gmlId !== undefined) c = c.eq("gml_id", o.gmlId);
-    if (o.gmlIds !== undefined) c = c.in("gml_id", [...o.gmlIds]);
-    if (o.ids !== undefined) c = c.in("id", [...o.ids]);
+  // Los filtros de la fila (los mismos para la cuenta y para cada página; el del año es del recurso embebido y no cambia cuántas filas hay).
+  const filtrar = <C extends FiltrableFilas<C>>(c: C): C => {
+    let x = c.eq("proyeccion_id", proyeccionId);
+    if (o.gmlId !== undefined) x = x.eq("gml_id", o.gmlId);
+    if (o.gmlIds !== undefined) x = x.in("gml_id", [...o.gmlIds]);
+    if (o.ids !== undefined) x = x.in("id", [...o.ids]);
+    if (o.agrupacionMarcaId !== undefined) x = x.eq("agrupacion_marca_id", o.agrupacionMarcaId);
+    if (o.tiendaId === null) x = x.is("tienda_id", null);
+    else if (o.tiendaId !== undefined) x = x.eq("tienda_id", o.tiendaId);
+    if (o.soloTiendas) x = x.not("tienda_id", "is", null);
+    if (o.soloActivas) x = x.eq("activo", true);
+    return x;
+  };
+  const pagina = (d: number, h: number) => {
+    let c = filtrar(db.from("proyeccion_filas").select(seleccion));
     if (o.soloAnio !== undefined) c = c.eq("proyeccion_fila_anios.anio", o.soloAnio);
-    if (o.agrupacionMarcaId !== undefined) c = c.eq("agrupacion_marca_id", o.agrupacionMarcaId);
-    if (o.tiendaId === null) c = c.is("tienda_id", null);
-    else if (o.tiendaId !== undefined) c = c.eq("tienda_id", o.tiendaId);
-    if (o.soloTiendas) c = c.not("tienda_id", "is", null);
-    if (o.soloActivas) c = c.eq("activo", true);
     return c.order("clave").order("id").range(d, h) as unknown as PromiseLike<{ data: FilaConAnios[] | null; error: PostgrestError | null }>;
-  });
+  };
+  if (o.paginasSimultaneas === undefined) return leerTodo<FilaConAnios>(pagina);
+  return leerTodoEnParalelo<FilaConAnios>(
+    () => filtrar(db.from("proyeccion_filas").select("id", { count: "exact", head: true })) as unknown as PromiseLike<{ count: number | null; error: PostgrestError | null }>,
+    pagina,
+    Math.min(3, o.paginasSimultaneas)
+  );
 }
+
+/** Lo que `filtrar` usa del constructor de PostgREST (el de las páginas y el de la cuenta). */
+type FiltrableFilas<C> = {
+  eq: (columna: string, valor: string | boolean) => C;
+  in: (columna: string, valores: string[]) => C;
+  is: (columna: string, valor: null) => C;
+  not: (columna: string, operador: string, valor: unknown) => C;
+};
 
 /**
  * 07g: `historico->anios` (por año: `anio`, `total`, `meses`…) de las filas base activas de unos GML, sin ninguna otra columna. Lo usa el efecto de un lote de `Y`

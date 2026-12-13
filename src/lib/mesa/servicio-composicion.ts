@@ -147,13 +147,13 @@ const fechaCorta = (hoy: string): string => `${hoy.slice(8, 10)}/${hoy.slice(5, 
  * `moverGml` y desactiva la «Otras» si queda vacía. Idempotente: si `g` ya está en una lámina propia de un solo GML → `ya_tenia`.
  */
 export async function darLaminaPropia(id: string, cuerpo: LaminaPropiaCuerpo, actor: ActorMesa): Promise<Salida<{ resultado: LaminaPropiaApi; status: 200 | 201 }>> {
-  const r = await leerCtx(cuerpo.anio);
+  const r = await leerCtx(cuerpo.anio, { fresco: true });
   if (r.respuesta) return r;
   const ctx = r.data;
   if (ctx.soloLectura) return conflicto(MENSAJES.anio_solo_lectura(ctx.texto), "anio_solo_lectura");
   return conCandadoMesa(ctx.anio, async () => {
     // El contexto se relee dentro del candado: lo que cambió un proceso que terminó entre la primera lectura y el candado (una corrida nueva) ya se ve.
-    const rc = await leerCtx(cuerpo.anio);
+    const rc = await leerCtx(cuerpo.anio, { fresco: true });
     if (rc.respuesta) return rc;
     const ctxC = rc.data;
     if (ctxC.soloLectura) return conflicto(MENSAJES.anio_solo_lectura(ctxC.texto), "anio_solo_lectura");

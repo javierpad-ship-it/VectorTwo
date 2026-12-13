@@ -12,6 +12,7 @@ import { marcasNuevasSchema } from "@/lib/ventas/esquemas";
 import { planificarAltaMarcas } from "@/lib/ventas/resolver";
 import { TANDA_MARCAS } from "@/lib/ventas/tipos";
 import type { MarcasNuevasRespuesta } from "@/lib/ventas/tipos-api";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Alta de marcas desconocidas (`requirePlanner`). Se llama una vez por
@@ -25,7 +26,7 @@ import type { MarcasNuevasRespuesta } from "@/lib/ventas/tipos-api";
  * otro usuario e idempotente. Devuelve los ids leyendo `marcas` completa (sin
  * ningún `.in` de nombres).
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -97,4 +98,4 @@ export async function POST(request: NextRequest) {
     comodines_en_mid_value: comodines,
   };
   return ok(cuerpo);
-}
+});

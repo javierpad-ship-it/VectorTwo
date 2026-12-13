@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
-import { clienteFalso as clienteM7, estado as base, reiniciar as reiniciarM7, sembrar, type ErrorFalso, type Fila } from "./proyeccion.fake-db";
-import { abortable } from "./rpc-abortable";
+import { clienteFalso as clienteM7, estado as base, medirRpc, reiniciar as reiniciarM7, sembrar, type ErrorFalso, type Fila } from "./proyeccion.fake-db";
 
 /**
  * Base falsa del tablero de dirección (ficha 14, §6.4). Envuelve la base falsa de M7 y le añade:
@@ -664,28 +663,28 @@ export function clienteFalso() {
       const fallo = estadoDireccion.falloRpc;
       if (fallo && fallo.nombre === nombre) {
         estadoDireccion.falloRpc = null;
-        return abortable(Promise.resolve({ data: null, error: err(fallo.code, fallo.message) }));
+        return medirRpc(nombre, Promise.resolve({ data: null, error: err(fallo.code, fallo.message) }));
       }
       if (nombre === "huella_proyeccion") {
         estadoDireccion.llamadas.huella += 1;
-        return abortable(Promise.resolve({ data: huellaDe(String(args.p_proyeccion_id)), error: null }));
+        return medirRpc(nombre, Promise.resolve({ data: huellaDe(String(args.p_proyeccion_id)), error: null }));
       }
       if (nombre === "tablero_proyeccion") {
         const p = (args.p ?? {}) as Fila;
         estadoDireccion.llamadas.tablero_proyeccion.push({ id: String(args.p_proyeccion_id), p: JSON.parse(JSON.stringify(p)) });
-        return abortable(Promise.resolve({ data: tableroProyeccion(String(args.p_proyeccion_id), p), error: null }));
+        return medirRpc(nombre, Promise.resolve({ data: tableroProyeccion(String(args.p_proyeccion_id), p), error: null }));
       }
       if (nombre === "tablero_venta") {
         const p = (args.p ?? {}) as Fila;
         estadoDireccion.llamadas.tablero_venta.push(JSON.parse(JSON.stringify(p)));
         const espera = estadoDireccion.esperaVenta;
-        if (espera) return abortable(espera(p).then(() => ({ data: tableroVenta(p), error: null })));
-        return abortable(Promise.resolve({ data: tableroVenta(p), error: null }));
+        if (espera) return medirRpc(nombre, espera(p).then(() => ({ data: tableroVenta(p), error: null })));
+        return medirRpc(nombre, Promise.resolve({ data: tableroVenta(p), error: null }));
       }
       if (nombre === "registrar_aprobacion_direccion") {
         const p = (args.p ?? {}) as Fila;
         estadoDireccion.llamadas.registrar.push(JSON.parse(JSON.stringify(p)));
-        return abortable(Promise.resolve(registrar(p)));
+        return medirRpc(nombre, Promise.resolve(registrar(p)));
       }
       return m7.rpc(nombre, args);
     },
@@ -694,7 +693,7 @@ export function clienteFalso() {
 
 // ─── Guards ───
 
-export const estadoRol = { rol: "admin" as "admin" | "planner" | "comprador" | "sin_sesion", perfil: { id: "a0000008-0000-4000-8000-000000000001", email: "admin@example.com", nombre: "Admin A." as string | null, activo: true } };
+export const estadoRol = { rol: "admin" as "admin" | "planner" | "gerente_compras" | "comprador" | "sin_sesion", perfil: { id: "a0000008-0000-4000-8000-000000000001", email: "admin@example.com", nombre: "Admin A." as string | null, activo: true } };
 
 /** Guards falsos: sin sesión `401`; `requirePlanner` rechaza al comprador y `requireAdmin` rechaza a todos menos al admin, con `403`. */
 export function guardFalso() {

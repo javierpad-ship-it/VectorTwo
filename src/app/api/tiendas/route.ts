@@ -11,6 +11,7 @@ import { crearTiendaSchema, filtrosTiendasSchema } from "@/lib/tiendas/esquemas"
 import { aTiendaFila, leerTiendas, referentesDe } from "@/lib/tiendas/consultas";
 import { hoyLima } from "@/lib/tiendas/estado";
 import { motivoRechazoReferencia, motivoRechazoTienda } from "@/lib/tiendas/reglas";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /** Lee los filtros de la query string; `""` cuenta como ausente. */
 function parametros(request: NextRequest, claves: string[]): Record<string, string> {
@@ -66,7 +67,7 @@ export async function GET(request: NextRequest) {
  * → escribir → `traducirErrorDb` (`409` código o nombre repetido; `400` si
  * un `check` atrapa algo que se escapó).
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -101,7 +102,7 @@ export async function POST(request: NextRequest) {
   if (err) return traducirErrorDb(err, "crear tienda");
   const referentes = referenciaId ? await referenteDe(db, referenciaId) : undefined;
   return ok(aTiendaFila(data, hoyLima(), true, referentes), 201);
-}
+});
 
 /** El referente como mapa de un elemento (para el nombre en la respuesta de alta y edición). */
 async function referenteDe(db: ReturnType<typeof supabaseAdmin>, id: string) {

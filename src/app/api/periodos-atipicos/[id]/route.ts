@@ -8,6 +8,7 @@ import { rangoValido } from "@/lib/curvas/atipicos";
 import { actualizarPeriodo, aPeriodoApi, borrarPeriodo, cambioDePeriodo, leerPeriodoPorId } from "@/lib/curvas/consultas";
 import { editarPeriodoAtipicoSchema, MENSAJE_RANGO_INVERTIDO } from "@/lib/curvas/esquemas";
 import type { EliminarPeriodoAtipicoRespuesta } from "@/lib/curvas/tipos-api";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -19,7 +20,7 @@ const PERIODO_NO_ENCONTRADO = "Periodo atípico no encontrado.";
  * la fila actual cuando solo viene un extremo) queda invertido o el cuerpo no
  * trae nada que cambiar. Cambiar un periodo no recalcula nada.
  */
-export async function PATCH(request: NextRequest, { params }: Params) {
+export const PATCH = conEpocaMaestros(async function PATCH(request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -43,14 +44,14 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   if (err) return traducirErrorDb(err, "editar periodo atípico");
   if (!data) return error(PERIODO_NO_ENCONTRADO, 404);
   return ok(aPeriodoApi(data));
-}
+});
 
 /**
  * Elimina el periodo (`requirePlanner`), `{ id }`; `404` si no existe. Se
  * permite siempre: nada cuelga de un periodo (las corridas guardan copia de los
  * meses atípicos que usaron).
  */
-export async function DELETE(_request: NextRequest, { params }: Params) {
+export const DELETE = conEpocaMaestros(async function DELETE(_request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -62,4 +63,4 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
   if (!data) return error(PERIODO_NO_ENCONTRADO, 404);
   const cuerpo: EliminarPeriodoAtipicoRespuesta = { id: data.id };
   return ok(cuerpo);
-}
+});

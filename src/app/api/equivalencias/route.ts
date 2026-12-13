@@ -10,6 +10,7 @@ import { crearEquivalenciaSchema } from "@/lib/arbol/esquemas";
 import { aCodigo, normalizarNombre } from "@/lib/arbol/normalizar";
 import { motivoRechazoEquivalencia } from "@/lib/arbol/reglas";
 import { ordenarEquivalencias } from "@/lib/arbol/armar-arbol";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 const nodoIdSchema = z.uuid();
 
@@ -44,7 +45,7 @@ export async function GET(request: NextRequest) {
  * misma equivalencia y responde `409` como cualquier repetida. `404` nodo
  * inexistente · `409` segunda genérica o nombre/código repetido en el nodo.
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -94,4 +95,4 @@ export async function POST(request: NextRequest) {
   const { data, error: err } = await db.from("equivalencias").insert(nueva).select("*").single();
   if (err) return traducirErrorDb(err);
   return ok(data, 201);
-}
+});

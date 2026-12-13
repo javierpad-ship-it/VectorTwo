@@ -17,7 +17,7 @@ vi.mock("@/lib/proyeccion/contexto", async (original) => {
   return {
     ...real,
     cargarContextoCalculo: async () => ({ data: falso.contextoFalso(), respuesta: null }),
-    cargarCatalogo: async () => ({ data: { catalogo: falso.catalogoFalso(), equivalencias: [], nodosDb: [] }, respuesta: null }),
+    cargarCatalogo: async () => ({ data: { catalogo: falso.catalogoFalso(), equivalencias: [], nodosDb: [], generos: [], agrupacionesEstacionalidad: [] }, respuesta: null }),
     contarCurvasObsoletas: async () => ({ data: falso.contexto.obsoletas, respuesta: null }),
     leerVentaTiendaMeses: async () => ({ data: falso.ventaTiendaFalsa(), respuesta: null }),
   };
@@ -117,6 +117,8 @@ function paseFalso(p: Record<string, unknown>) {
 
 beforeEach(() => {
   reiniciar();
+  // REND 1: estas expectativas son de antes del trigger de revisión emulado (suponen la revisión en 0 después de escribir por las rutas).
+  base.triggerRevision = false;
   reiniciarContexto();
   vaciarCacheSalud();
   CALCULOS.length = 0;

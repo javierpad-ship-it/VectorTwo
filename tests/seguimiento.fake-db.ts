@@ -1,6 +1,6 @@
 import type { MaestrosDireccion } from "@/lib/direccion/contexto";
 import { clienteFalso as clienteDireccion, base, reiniciar as reiniciarDireccion, sembrar, type Fila } from "./direccion.fake-db";
-import { abortable } from "./rpc-abortable";
+import { medirRpc } from "./proyeccion.fake-db";
 import {
   BLOQUES,
   CATALOGO,
@@ -171,12 +171,12 @@ export function clienteFalso() {
       const fallo = estadoSeguimiento.falloVenta;
       if (fallo) {
         estadoSeguimiento.falloVenta = null;
-        return abortable(Promise.resolve({ data: null, error: err(fallo.code, fallo.message) }));
+        return medirRpc(nombre, Promise.resolve({ data: null, error: err(fallo.code, fallo.message) }));
       }
       const cargas = Object.fromEntries(tabla("cargas_venta_stock").map((c) => [String(c.periodo).slice(0, 7), String(c.id)]));
       const responder = () => ({ data: ventaDe(estadoSeguimiento.hechos, { tiendasMismas: p.tiendas_mismas, gmlIds: p.gml_ids, porMes: p.por_mes, cargas }), error: null });
       const espera = estadoSeguimiento.esperaVenta;
-      return abortable(espera ? espera().then(responder) : Promise.resolve(responder()));
+      return medirRpc(nombre, espera ? espera().then(responder) : Promise.resolve(responder()));
     },
   };
 }

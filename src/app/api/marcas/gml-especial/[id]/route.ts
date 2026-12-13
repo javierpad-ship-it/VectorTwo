@@ -8,13 +8,14 @@ import { cargarEstadoGml } from "@/lib/marcas/gml/estado";
 import { editarGmlEspecialSchema } from "@/lib/marcas/gml/esquemas";
 import { describirAsignacion } from "@/lib/marcas/gml/vista";
 import type { EditarGmlEspecialRespuesta, EliminarGmlEspecialRespuesta } from "@/lib/marcas/tipos-api";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 type Params = { params: Promise<{ id: string }> };
 
 const NO_ENCONTRADA = "Asignación no encontrada.";
 
 /** Edita la nota de una asignación (`requirePlanner`); `""` o `null` la borra. `404` si no existe. */
-export async function PATCH(request: NextRequest, { params }: Params) {
+export const PATCH = conEpocaMaestros(async function PATCH(request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -40,10 +41,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   if (!asignacion) return error(NO_ENCONTRADA, 404);
   const cuerpo: EditarGmlEspecialRespuesta = { ...asignacion, marca_id: data.marca_id };
   return ok(cuerpo);
-}
+});
 
 /** Quita una asignación (`requirePlanner`); siempre se permite, también las ignoradas. `404` si no existe. */
-export async function DELETE(_request: NextRequest, { params }: Params) {
+export const DELETE = conEpocaMaestros(async function DELETE(_request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -59,4 +60,4 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
   if (err) return traducirErrorDb(err, "quitar asignación");
   const cuerpo: EliminarGmlEspecialRespuesta = { id };
   return ok(cuerpo);
-}
+});

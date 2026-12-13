@@ -8,6 +8,7 @@ import { crearUbicacionIgnoradaSchema } from "@/lib/tiendas/esquemas";
 import { crearUbicacionIgnorada, leerTiendas, leerUbicacionesIgnoradas } from "@/lib/tiendas/consultas";
 import { aUbicacionIgnoradaApi, rechazoCrearUbicacion } from "@/lib/tiendas/ubicaciones";
 import type { ErrorNombreEsTienda, UbicacionIgnoradaApi } from "@/lib/tiendas/tipos-api";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Ubicaciones ignoradas (M5c): nombres de la columna TIENDA del archivo de
@@ -34,7 +35,7 @@ export async function GET() {
  * { error, codigo: "nombre_es_tienda" }` si existe una tienda (activa o no) con
  * ese nombre; `409` si el nombre ya está en la lista (único).
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -53,4 +54,4 @@ export async function POST(request: NextRequest) {
   const { data, error: err } = await crearUbicacionIgnorada(db, { nombre: datos.nombre, nota: datos.nota });
   if (err) return traducirErrorDb(err, "crear ubicación ignorada");
   return ok(aUbicacionIgnoradaApi(data), 201);
-}
+});

@@ -167,7 +167,7 @@ export async function evaluar(proyeccionId: string, pedidas: readonly string[] |
   const p = await proyeccionEditable(proyeccionId);
   if (p.respuesta) return p;
   const Y = p.data.anio_en_curso;
-  const ctx = await leerCtx(Y);
+  const ctx = await leerCtx(Y, { fresco: true });
   if (ctx.respuesta) return ctx;
   const [laminas, estados, escrituras] = await Promise.all([leerLaminas(d), leerEstadoLaminas(d, { anio: Y, lamina_ids: null }), leerEscrituras(d, p.data.id)]);
   if (laminas.error) return fallaBase(laminas.error, "leer las láminas");

@@ -4,13 +4,14 @@ import { requirePlanner } from "@/lib/auth/guard";
 import { error, leerCuerpo, ok } from "@/lib/api/respuestas";
 import { traducirErrorDb } from "@/lib/api/errores-db";
 import { crearNodoSchema } from "@/lib/arbol/esquemas";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Crea un nodo género-mundo-línea (`requirePlanner`), 201.
  * `404` si alguno de los tres no existe · `409` si la tripleta ya existe
  * (el mensaje dice si está inactiva, para reactivarla en vez de duplicar).
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -54,4 +55,4 @@ export async function POST(request: NextRequest) {
     .single();
   if (err) return traducirErrorDb(err);
   return ok(data, 201);
-}
+});

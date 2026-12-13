@@ -7,6 +7,7 @@ import { importarAgrupacionesSchema } from "@/lib/estacionalidad/esquemas";
 import { cargarEstadoImportacionAgrupaciones, crearAgrupacionesConGeneros } from "@/lib/estacionalidad/consultas";
 import { mensajeFalloCrearAgrupaciones, planificarImportacionAgrupaciones } from "@/lib/estacionalidad/importar-agrupaciones";
 import type { ReporteImportacionAgrupaciones } from "@/lib/estacionalidad/tipos-api";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Carga masiva de agrupaciones de estacionalidad nuevas (`requirePlanner`).
@@ -18,7 +19,7 @@ import type { ReporteImportacionAgrupaciones } from "@/lib/estacionalidad/tipos-
  * cuántas se crearon antes (y si alguna quedó sin género) y reimportar completa
  * el resto sin duplicar.
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -51,4 +52,4 @@ export async function POST(request: NextRequest) {
     totales: { ...plan.reporte.totales, creadas },
   };
   return ok(reporte);
-}
+});

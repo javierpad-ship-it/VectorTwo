@@ -136,9 +136,15 @@ function buscarAperturaDeCuerpo(texto: string, desde: number): number {
   return -1;
 }
 
-/** Cuerpo (entre llaves) de `export [async] function nombre(...)`, o `null` si no existe. */
+/**
+ * REND 1 (§2.4, R10): las escrituras de los maestros se exportan envueltas, `export const POST = conEpocaMaestros(async function POST(...) {...});`.
+ * El envoltorio solo sube la época al terminar; el guard sigue siendo la primera sentencia del cuerpo de la función envuelta, que se analiza igual.
+ */
+const ENVUELTA = (nombre: string) => String.raw`export\s+const\s+${nombre}\s*=\s*conEpocaMaestros\(\s*async\s+function\s+${nombre}\s*\(`;
+
+/** Cuerpo (entre llaves) de `export [async] function nombre(...)` (o de la función envuelta en `conEpocaMaestros`), o `null` si no existe. */
 export function cuerpoDeFuncion(limpio: string, nombre: string): string | null {
-  const m = new RegExp(`export\\s+(?:async\\s+)?function\\s+${nombre}\\s*(?:<[^()]*>)?\\s*\\(`).exec(limpio);
+  const m = new RegExp(`export\\s+(?:async\\s+)?function\\s+${nombre}\\s*(?:<[^()]*>)?\\s*\\(|${ENVUELTA(nombre)}`).exec(limpio);
   if (!m) return null;
   const abreParams = m.index + m[0].length - 1;
   const cierraParams = cierre(limpio, abreParams, "(", ")");
@@ -208,7 +214,7 @@ export function analizarRuta(
 
   // Formas que este analizador no sabe leer: mejor fallar que dejar pasar un handler sin mirar.
   const raras = [
-    ...limpio.matchAll(new RegExp(`export\\s+(?:const|let|var)\\s+(${metodos})\\b`, "g")),
+    ...[...limpio.matchAll(new RegExp(`export\\s+(?:const|let|var)\\s+(${metodos})\\b`, "g"))].filter((r) => !envueltaValida(limpio, texto, r.index, r[1])),
     ...limpio.matchAll(new RegExp(`export\\s+(?:const|let|var)\\s*\\{[^}]*\\b(${metodos})\\b[^}]*\\}`, "g")),
     ...limpio.matchAll(new RegExp(`export\\s*\\{[^}]*\\b(${metodos})\\b[^}]*\\}`, "g")),
     ...limpio.matchAll(new RegExp(`export\\s+(?:async\\s+)?function\\s*\\*\\s*(${metodos})\\b`, "g")),
@@ -218,13 +224,12 @@ export function analizarRuta(
     violaciones.push({ archivo, metodo: "*", motivo: "`export * from` reexporta handlers que no se pueden revisar: usa `export async function`" });
   }
 
-  const declarados = [...limpio.matchAll(new RegExp(`export\\s+(?:async\\s+)?function\\s+(${metodos})\\b`, "g"))];
+  const declarados = metodosDeclarados(limpio, texto);
   if (declarados.length === 0 && raras.length === 0) {
     violaciones.push({ archivo, metodo: "*", motivo: "el route.ts no exporta ningún método HTTP reconocible (GET, POST, ...)" });
   }
 
-  for (const m of declarados) {
-    const metodo = m[1];
+  for (const metodo of declarados) {
     const cuerpo = cuerpoDeFuncion(limpio, metodo);
     if (cuerpo === null) {
       violaciones.push({ archivo, metodo, motivo: "no se pudo leer el cuerpo del handler" });
@@ -243,6 +248,22 @@ export function analizarRuta(
     }
   }
   return violaciones;
+}
+
+/** `true` si en `desde` empieza una exportación envuelta en `conEpocaMaestros` importado de `@/lib/api/epoca-maestros` (no una copia local). */
+function envueltaValida(limpio: string, texto: string, desde: number, metodo: string): boolean {
+  const m = new RegExp(`^${ENVUELTA(metodo)}`).exec(limpio.slice(desde));
+  return m !== null && importaDe(texto, "conEpocaMaestros", "@/lib/api/epoca-maestros");
+}
+
+/** Los métodos exportados como `export [async] function` o envueltos en `conEpocaMaestros` (en el orden del archivo). */
+function metodosDeclarados(limpio: string, texto: string): string[] {
+  const metodos = METODOS.join("|");
+  const funciones = [...limpio.matchAll(new RegExp(`export\\s+(?:async\\s+)?function\\s+(${metodos})\\b`, "g"))].map((m) => ({ i: m.index, metodo: m[1] }));
+  const envueltas = [...limpio.matchAll(new RegExp(`export\\s+const\\s+(${metodos})\\b`, "g"))]
+    .filter((m) => envueltaValida(limpio, texto, m.index, m[1]))
+    .map((m) => ({ i: m.index, metodo: m[1] }));
+  return [...funciones, ...envueltas].sort((a, b) => a.i - b.i).map((x) => x.metodo);
 }
 
 /** Texto legible de las violaciones, una por línea, para el mensaje del test. */
@@ -387,14 +408,12 @@ export type ListasDeApertura = {
 /** Los métodos de `texto` cuyo handler abre con `requireUser` (el análisis es el mismo que el de `analizarRuta`). */
 export function metodosConRequireUser(texto: string): string[] {
   const limpio = limpiar(texto);
-  const metodos = METODOS.join("|");
-  const declarados = [...limpio.matchAll(new RegExp(`export\\s+(?:async\\s+)?function\\s+(${metodos})\\b`, "g"))];
   const salida: string[] = [];
-  for (const m of declarados) {
-    const cuerpo = cuerpoDeFuncion(limpio, m[1]);
+  for (const metodo of metodosDeclarados(limpio, texto)) {
+    const cuerpo = cuerpoDeFuncion(limpio, metodo);
     if (cuerpo === null) continue;
     const primera = primeraSentencia(cuerpo);
-    if (primera.tipo === "guard" && primera.guard === "requireUser") salida.push(m[1]);
+    if (primera.tipo === "guard" && primera.guard === "requireUser") salida.push(metodo);
   }
   return salida;
 }

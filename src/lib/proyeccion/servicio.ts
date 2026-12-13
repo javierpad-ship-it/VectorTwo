@@ -11,6 +11,7 @@ import { esFkDeAprobaciones, MENSAJE_TIENE_APROBACIONES } from "@/lib/direccion/
 import { faltantesDeCierre, gmExigidos, matrizDeVigentes, restoEfectivo, type GmConNino, type VigenteCrecimiento } from "@/lib/crecimientos/vigentes";
 import type { Tables, TablesInsert } from "@/lib/supabase/database.types";
 import { aPeriodo } from "@/lib/ventas/periodo";
+import { hoyLima } from "@/lib/tiendas/estado";
 import { bloquesDeAnio, clavesPertenencia, idsDe } from "./bloques";
 import { indiceMes } from "./calendario";
 import { calcularProyeccion, ninoPorGM } from "./calculo";
@@ -55,6 +56,7 @@ import { huellaDeMatriz } from "./huellas-crecimientos";
 import {
   cargarCatalogo,
   cargarContextoCalculo,
+  comoContexto,
   contarCurvasObsoletas,
   estadoActualDe,
   estadosFactoresY,
@@ -131,6 +133,7 @@ import {
 } from "./servicio-base";
 import type { CrearProyeccionCuerpo, EditarProyeccionCuerpo } from "./esquemas";
 import { tendenciaUltimoAnioPct } from "./tendencia";
+import { contextoLectura } from "./cache-contexto";
 import { ACTOR_SISTEMA, asegurarFotoReferencia, leerViva, proyeccionDeCompras, registrarEvento, rolDeEvento } from "./viva";
 import { conSellosDeViva, MENSAJES_VIVA, rechazoAvanzarCorte, rechazoFoto, type FuenteCompras, type MotivoFoto } from "./viva-reglas";
 import { filtrarUniverso } from "./universo";
@@ -360,26 +363,31 @@ const anioDeHasta = (hasta: string | null, hoy: string) => Number((hasta ?? hoy)
 
 export async function leerEstadoInicial(): Promise<Salida<RespuestaProyeccionApi>> {
   const d = db();
-  // M12: con la configuración de 02b (`huella_flujo`) para marcar `config_cambiada`.
-  const ctxR = await cargarContextoCalculo(d, { conEat: false, conFlujo: true });
+  // REND 1 (§3.2): el contexto de las lecturas (cacheado; M12: con la configuración de 02b, `huella_flujo`, para marcar `config_cambiada`) junto
+  // con la lista; después la venta, las curvas obsoletas y los crecimientos aprobados a la vez. Los errores salen en el orden de la 0.35.2.
+  const hoy = hoyLima();
+  const [ctxR, lista] = await Promise.all([contextoLectura(d, hoy), listarProyeccionesDb(d)]);
   if (ctxR.respuesta) return falla(ctxR.respuesta);
-  const ctx = ctxR.data;
-  const [lista, ventaTienda, obsoletas] = await Promise.all([listarProyeccionesDb(d), leerVentaTiendaMeses(d), contarCurvasObsoletas(d, ctx)]);
+  const ctx = comoContexto(ctxR.data);
   if (lista.error) return fallaDb(lista.error, "proyección: listar");
+  const hasta = ctx.hastaDefecto;
+  const anio = anioDeHasta(hasta, ctx.hoy);
+  // 0.12.1: los crecimientos aprobados, UNA lectura para todos los años que hacen falta (los de las proyecciones en trabajo y el del año en curso).
+  const enTrabajo = lista.data.filter((p) => p.estado === "en_trabajo");
+  const [ventaTienda, obsoletas, vigentesR] = await Promise.all([
+    leerVentaTiendaMeses(d),
+    contarCurvasObsoletas(d, ctx),
+    vigentesDe(d, [anio + 1, ...enTrabajo.map((p) => p.anio_en_curso + 1)]),
+  ]);
   if (ventaTienda.respuesta) return falla(ventaTienda.respuesta);
   if (obsoletas.respuesta) return falla(obsoletas.respuesta);
 
-  const hasta = ctx.hastaDefecto;
-  const anio = anioDeHasta(hasta, ctx.hoy);
   const ultimoPublicado = ctx.publicados.length > 0 ? ctx.publicados[ctx.publicados.length - 1] : null;
   const sinCurva = ctx.agrupaciones.filter((a) => !ctx.vigentes.some((v) => v.agrupacion_id === a.id)).map((a) => ({ id: a.id, nombre: a.nombre }));
   const conVenta = new Set(ventaTienda.data.filter((v) => v.unidades > 0).map((v) => v.tienda_id));
   const pend = factoresPendientes(ctx, anio);
   const estadosY = estadosFactoresY(ctx, anio);
   const dudas = hasta ? dudasDeRed(ctx.tiendas, ventaTienda.data, anio, hasta, ctx.publicados) : [];
-  // 0.12.1: los crecimientos aprobados, UNA lectura para todos los años que hacen falta (los de las proyecciones en trabajo y el del año en curso).
-  const enTrabajo = lista.data.filter((p) => p.estado === "en_trabajo");
-  const vigentesR = await vigentesDe(d, [anio + 1, ...enTrabajo.map((p) => p.anio_en_curso + 1)]);
   if (vigentesR.respuesta) return falla(vigentesR.respuesta);
   const vigentesTodos = vigentesR.data;
   const delSiguiente = vigentesTodos.filter((v) => v.anio_aplicacion === anio + 1);
@@ -454,13 +462,14 @@ export async function leerEstadoInicial(): Promise<Salida<RespuestaProyeccionApi
 
 export async function leerProyeccion(id: string): Promise<Salida<ProyeccionApi>> {
   const d = db();
-  const p = await proyeccionOr404(d, id);
+  // REND 1 (§3.2): la proyección y el contexto de las lecturas (cacheado) a la vez; si la proyección no existe, su 404 sale primero.
+  const [p, ctxR] = await Promise.all([proyeccionOr404(d, id), contextoLectura(d, hoyLima())]);
   if (p.respuesta) return falla(p.respuesta);
-  const ctxR = await cargarContextoCalculo(d, { conEat: false, conFlujo: true });
   if (ctxR.respuesta) return falla(ctxR.respuesta);
+  const ctx = comoContexto(ctxR.data);
   const v = p.data.estado === "en_trabajo" ? await vigentesDe(d, [p.data.anio_en_curso + 1]) : listo<VigenteCrecimiento[]>([]);
   if (v.respuesta) return falla(v.respuesta);
-  const des = await desactualizadaDe(d, p.data, ctxR.data, { leerNiveles: true, vigentes: v.data });
+  const des = await desactualizadaDe(d, p.data, ctx, { leerNiveles: true, vigentes: v.data });
   if (des.respuesta) return falla(des.respuesta);
   const enTrabajo = p.data.estado === "en_trabajo";
   return listo(
@@ -468,8 +477,8 @@ export async function leerProyeccion(id: string): Promise<Salida<ProyeccionApi>>
       p.data,
       des.data,
       sello(),
-      enTrabajo ? sinAprobarApi(crecimientosDeHoy(p.data, ctxR.data, v.data).sinAprobar) : undefined,
-      enTrabajo ? cierreBloqueadoPorDe(bloqueosNinoDe(p.data, ctxR.data, des.data), p.data.anio_en_curso) : undefined
+      enTrabajo ? sinAprobarApi(crecimientosDeHoy(p.data, ctx, v.data).sinAprobar) : undefined,
+      enTrabajo ? cierreBloqueadoPorDe(bloqueosNinoDe(p.data, ctx, des.data), p.data.anio_en_curso) : undefined
     )
   );
 }
@@ -1491,10 +1500,21 @@ export async function cerrarProyeccion(
  * Los registros activos (de filas base y de tienda) cuyos meses no suman su total, por año (`contarMesesDescuadrados`). `filasBase` son las filas base ya
  * leídas por quien llama (columnas ligeras, que traen `meses`); aquí solo se leen las de tienda. Lo usan el cierre y `/api/direccion/bloqueos`.
  */
-export async function descuadresDeMeses(d: Db, proyeccionId: string, filasBase: readonly FilaConAnios[], anioEnCurso: number): Promise<Salida<DescuadreMesesAnio[]>> {
-  const t = await leerFilasConAnios(d, proyeccionId, { columnas: "ligeras", soloTiendas: true, soloActivas: true });
-  if (t.error) return fallaDb(t.error, "proyección: leer las filas de tienda");
-  const registros = [...filasBase, ...t.data].filter((f) => f.activo).flatMap((f) => f.proyeccion_fila_anios.filter((a) => a.activo));
+export async function descuadresDeMeses(
+  d: Db,
+  proyeccionId: string,
+  filasBase: readonly FilaConAnios[],
+  anioEnCurso: number,
+  filasTienda?: readonly FilaConAnios[]
+): Promise<Salida<DescuadreMesesAnio[]>> {
+  // REND 1: `filasTienda`, las filas de tienda activas (ligeras) si quien llama ya las tiene (la lectura de Dirección, de la caché por revisión).
+  let tienda = filasTienda;
+  if (tienda === undefined) {
+    const t = await leerFilasConAnios(d, proyeccionId, { columnas: "ligeras", soloTiendas: true, soloActivas: true });
+    if (t.error) return fallaDb(t.error, "proyección: leer las filas de tienda");
+    tienda = t.data;
+  }
+  const registros = [...filasBase, ...tienda].filter((f) => f.activo).flatMap((f) => f.proyeccion_fila_anios.filter((a) => a.activo));
   return listo(contarMesesDescuadrados(registros, anioEnCurso));
 }
 

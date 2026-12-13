@@ -10,6 +10,7 @@ import { cargarEstadoArbol, leerLineas, leerNodos } from "@/lib/arbol/consultas"
 import { normalizarNombre } from "@/lib/arbol/normalizar";
 import { enTandas, planificarImportacion } from "@/lib/arbol/importar";
 import type { ConteosCrear, ReporteImportacion } from "@/lib/arbol/tipos";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Importador del árbol (`requirePlanner`). `previsualizar` devuelve el plan
@@ -18,7 +19,7 @@ import type { ConteosCrear, ReporteImportacion } from "@/lib/arbol/tipos";
  * transacción: si una tanda falla, la respuesta es `500` con lo que alcanzó a
  * crear y reimportar completa el resto sin duplicar.
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -131,4 +132,4 @@ export async function POST(request: NextRequest) {
 
   const reporte: ReporteImportacion = { modo: "aplicar", ...plan.reporte, crear: creados };
   return ok(reporte);
-}
+});

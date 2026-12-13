@@ -9,6 +9,7 @@ import { importarMarcasSchema } from "@/lib/marcas/esquemas";
 import { cargarEstadoMarcas, escribirConjuntos } from "@/lib/marcas/consultas";
 import { enTandas, planificarImportacionMarcas } from "@/lib/marcas/importar";
 import type { ConteosCrearMarcas, ReporteImportacionMarcas } from "@/lib/marcas/tipos";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Importador de marcas (`requirePlanner`). `previsualizar` devuelve el
@@ -19,7 +20,7 @@ import type { ConteosCrearMarcas, ReporteImportacionMarcas } from "@/lib/marcas/
  * (creando la cabeza si no existe). Sin transacción: si una tanda falla, `500` con lo creado hasta ahí y reimportar
  * completa el resto sin duplicar.
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -89,4 +90,4 @@ export async function POST(request: NextRequest) {
 
   const reporte: ReporteImportacionMarcas = { modo: "aplicar", ...plan.reporte, crear: creados };
   return ok(reporte);
-}
+});

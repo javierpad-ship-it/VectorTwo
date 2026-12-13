@@ -91,11 +91,29 @@ export function leerNodos(db: Db) {
   );
 }
 
-export function leerEquivalencias(db: Db) {
-  return leerTodo<Tables<"equivalencias">>((d, h) => db.from("equivalencias").select("*").order("id").range(d, h));
+/**
+ * Todas las equivalencias (`select *`). REND 1: con `paginasSimultaneas` pide la cuenta junto con la primera página y las demás de a tantas a la
+ * vez (`leerTodoEnParalelo`, como mucho 3); sin la opción, pagina en serie como siempre.
+ */
+export function leerEquivalencias(db: Db, opciones: { paginasSimultaneas?: number } = {}) {
+  const pagina = (d: number, h: number) => db.from("equivalencias").select("*").order("id").range(d, h);
+  if (opciones.paginasSimultaneas === undefined) return leerTodo<Tables<"equivalencias">>(pagina);
+  return leerTodoEnParalelo<Tables<"equivalencias">>(() => db.from("equivalencias").select("id", { count: "exact", head: true }), pagina, Math.min(3, opciones.paginasSimultaneas));
 }
 
-/** Las cinco tablas del árbol, completas (activas e inactivas). */
+/** Lo que el catálogo de M7 necesita de cada equivalencia (REND 1, §3.1): sin `codigo`, `es_generica` ni las fechas. */
+export type EquivalenciaCatalogo = Pick<Tables<"equivalencias">, "id" | "nombre" | "genero_mundo_linea_id" | "agrupacion_estacionalidad_id" | "activo">;
+
+/** Las equivalencias para `cargarCatalogo` (REND 1): solo sus columnas y con 2 páginas a la vez (más de 2 000 filas son 3 páginas). */
+export function leerEquivalenciasCatalogo(db: Db) {
+  return leerTodoEnParalelo<EquivalenciaCatalogo>(
+    () => db.from("equivalencias").select("id", { count: "exact", head: true }),
+    (d, h) => db.from("equivalencias").select("id, nombre, genero_mundo_linea_id, agrupacion_estacionalidad_id, activo").order("id").range(d, h),
+    2
+  );
+}
+
+/** Las cinco tablas del árbol, completas (activas e inactivas). REND 1: las equivalencias (más de 2 000 filas), con 2 páginas a la vez. */
 export async function cargarEstadoArbol(
   db: Db
 ): Promise<{ estado: EstadoArbol; error: null } | { estado: null; error: PostgrestError }> {
@@ -104,7 +122,7 @@ export async function cargarEstadoArbol(
     db.from("mundos").select("*").order("orden").order("nombre"),
     leerLineas(db),
     leerNodos(db),
-    leerEquivalencias(db),
+    leerEquivalencias(db, { paginasSimultaneas: 2 }),
   ]);
 
   const fallo = generos.error ?? mundos.error ?? lineas.error ?? nodos.error ?? equivalencias.error;

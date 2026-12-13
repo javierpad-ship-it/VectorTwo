@@ -27,14 +27,21 @@ export type EstadoGmlCargado = {
   arbol: EstadoImportacionNivel;
 };
 
+export type ResultadoEstadoGml = ({ error: null } & EstadoGmlCargado) | ({ error: PostgrestError } & Partial<EstadoGmlCargado>);
+
+/**
+ * REND 1: `opciones.nivel` es el nivel ya leído (o en vuelo) por quien arma el contexto de cálculo, para no leerlo dos veces (el catálogo de M7
+ * también lo necesita).
+ */
 export async function cargarEstadoGml(
-  db: Db
-): Promise<({ error: null } & EstadoGmlCargado) | ({ error: PostgrestError } & Partial<EstadoGmlCargado>)> {
+  db: Db,
+  opciones: { nivel?: Awaited<ReturnType<typeof cargarEstadoNivel>> | PromiseLike<Awaited<ReturnType<typeof cargarEstadoNivel>>> } = {}
+): Promise<ResultadoEstadoGml> {
   const [marcas, agrupaciones, asignaciones, nivel] = await Promise.all([
     leerMarcasConAgrupacion(db),
     leerAgrupacionesMarca(db),
     leerAsignaciones(db),
-    cargarEstadoNivel(db),
+    opciones.nivel ?? cargarEstadoNivel(db),
   ]);
   const fallo = marcas.error ?? agrupaciones.error ?? asignaciones.error ?? nivel.error;
   if (fallo || !nivel.estado) return { error: fallo as PostgrestError };

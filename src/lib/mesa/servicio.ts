@@ -218,9 +218,19 @@ export type Ctx = {
 
 const kDe = (c: Pick<CorridaDb, "k_prima">): string => String(c.k_prima).slice(0, 7);
 
-export async function leerCtx(anioPedido: number | undefined): Promise<Salida<Ctx>> {
+/**
+ * El contexto de la Mesa. REND 1 (§2.3): en los GET, los maestros salen de la caché por época (`leerMaestros(d)`); con `fresco: true` (todos los
+ * POST: corridas, decisiones, catálogo, importar, evaluar y lámina propia, R4) se leen de la base sin tocar ninguna caché.
+ */
+export async function leerCtx(anioPedido: number | undefined, o: { fresco?: boolean } = {}): Promise<Salida<Ctx>> {
   const d = db();
-  const [cargas, tiendas, generos, maestros, proyecciones] = await Promise.all([leerCargasPublicadas(d), leerTiendas(d), leerGenerosConCodigo(d), leerMaestros(d), listarProyeccionesDb(d)]);
+  const [cargas, tiendas, generos, maestros, proyecciones] = await Promise.all([
+    leerCargasPublicadas(d),
+    leerTiendas(d),
+    leerGenerosConCodigo(d),
+    leerMaestros(d, { fresco: o.fresco }),
+    listarProyeccionesDb(d),
+  ]);
   if (cargas.error) return fallaBase(cargas.error, "leer los meses publicados");
   if (tiendas.error) return fallaBase(tiendas.error, "leer las tiendas");
   if (generos.error) return fallaBase(generos.error, "leer los géneros");
@@ -662,7 +672,7 @@ export function entradaOtras(ctx: Ctx, venta: ReadonlyMap<string, number>, proye
 // ─── Corridas (§5.1.5) ───
 
 export async function crearCorrida(cuerpo: CorridaCuerpo, actor: ActorMesa): Promise<Salida<{ corrida: CorridaApi; status: 200 | 201 }>> {
-  const r = await leerCtx(cuerpo.anio);
+  const r = await leerCtx(cuerpo.anio, { fresco: true });
   if (r.respuesta) return r;
   const ctx = r.data;
   if (ctx.soloLectura) return conflicto(MENSAJES.anio_solo_lectura(ctx.texto), "anio_solo_lectura");
@@ -1491,7 +1501,7 @@ function mapearCodigoRegistro(data: Record<string, unknown>, ctx: Ctx): Salida<n
 type ModoDecision = "ajustes" | "aprobacion" | "reaprobar";
 
 async function decidir(id: string, cuerpo: AjustesCuerpo | AprobarCuerpo, modo: ModoDecision, actor: ActorMesa): Promise<Salida<LaminaDetalleApi>> {
-  const r = await leerCtx(cuerpo.anio);
+  const r = await leerCtx(cuerpo.anio, { fresco: true });
   if (r.respuesta) return r;
   const ctx = r.data;
   if (ctx.soloLectura) return conflicto(MENSAJES.anio_solo_lectura(ctx.texto), "anio_solo_lectura");
@@ -1660,7 +1670,7 @@ export const guardarAjustes = (id: string, cuerpo: AjustesCuerpo, actor: ActorMe
 export const aprobarLamina = (id: string, cuerpo: AprobarCuerpo, actor: ActorMesa) => decidir(id, cuerpo, "aprobacion", actor);
 
 export async function retirarAprobacion(id: string, cuerpo: RetirarCuerpo, actor: ActorMesa): Promise<Salida<LaminaDetalleApi>> {
-  const r = await leerCtx(cuerpo.anio);
+  const r = await leerCtx(cuerpo.anio, { fresco: true });
   if (r.respuesta) return r;
   const ctx = r.data;
   if (ctx.soloLectura) return conflicto(MENSAJES.anio_solo_lectura(ctx.texto), "anio_solo_lectura");

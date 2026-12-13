@@ -2,7 +2,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requirePlanner } from "@/lib/auth/guard";
 import { ok } from "@/lib/api/respuestas";
 import { traducirErrorDb } from "@/lib/api/errores-db";
-import { cargarEstadoGml } from "@/lib/marcas/gml/estado";
+import { estadoGmlCacheado } from "@/lib/proyeccion/cache-contexto";
 import { armarVigentes } from "@/lib/marcas/gml/vista";
 
 /**
@@ -18,7 +18,8 @@ export async function GET() {
   const { response } = await requirePlanner();
   if (response) return response;
 
-  const cargado = await cargarEstadoGml(supabaseAdmin());
+  // REND 1: el estado GML cacheado por época de los maestros.
+  const cargado = await estadoGmlCacheado(supabaseAdmin());
   if (cargado.error) return traducirErrorDb(cargado.error, "marcas relevantes vigentes");
   return ok(armarVigentes(cargado.estado, new Date().toISOString()));
 }

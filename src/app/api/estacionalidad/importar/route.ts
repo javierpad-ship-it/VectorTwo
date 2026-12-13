@@ -19,6 +19,7 @@ import {
 } from "@/lib/estacionalidad/importar";
 import { TANDA_IN } from "@/lib/arbol/importar";
 import type { ConteosAsignar, ReporteImportacionEstacionalidad } from "@/lib/estacionalidad/tipos";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Importador de asignaciones (`requirePlanner`). `previsualizar` devuelve el
@@ -36,7 +37,7 @@ import type { ConteosAsignar, ReporteImportacionEstacionalidad } from "@/lib/est
  * agrupaciones (todavía sin equivalencias) para que reimportar no las
  * encuentre "sin género".
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -150,4 +151,4 @@ export async function POST(request: NextRequest) {
     asignar: escritas,
   };
   return ok(reporte);
-}
+});

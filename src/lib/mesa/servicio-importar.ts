@@ -245,7 +245,7 @@ async function preparar(ctx: Ctx, cuerpo: ImportarDecisionesCuerpo): Promise<Sal
 
 /** `POST /api/mesa/importar/previsualizar` (y `/api/mesa/importar` con `simular: true`): no escribe nada. */
 export async function previsualizarDecisiones(cuerpo: ImportarDecisionesCuerpo): Promise<Salida<VistaPreviaDecisionesApi>> {
-  const r = await leerCtx(undefined);
+  const r = await leerCtx(undefined, { fresco: true });
   if (r.respuesta) return r;
   const an = revisarAnio(r.data, cuerpo);
   if (an.respuesta) return an;
@@ -337,14 +337,14 @@ function registroDe(
  * orden de R-I11. Lo que falla al registrar se lista en `omitidas` y no detiene a las demás.
  */
 export async function importarDecisiones(cuerpo: ImportarDecisionesCuerpo, actor: ActorMesa): Promise<Salida<{ resultado: ResultadoDecisionesApi; status: 200 | 201 }>> {
-  const r = await leerCtx(undefined);
+  const r = await leerCtx(undefined, { fresco: true });
   if (r.respuesta) return r;
   const an = revisarAnio(r.data, cuerpo);
   if (an.respuesta) return an;
   return conCandadoMesa<{ resultado: ResultadoDecisionesApi; status: 200 | 201 }>(r.data.anio, async () => {
     // El contexto (y su corrida vigente) se relee DENTRO del candado: un «Recalcular Claudio» que terminó entre la primera lectura y el candado
     // cambia la vigente, y la huella vieja da `409 sin_corrida` sin escribir nada (R-I9), en vez de promover láminas y fallar al registrar.
-    const rc = await leerCtx(undefined);
+    const rc = await leerCtx(undefined, { fresco: true });
     if (rc.respuesta) return rc;
     const an2 = revisarAnio(rc.data, cuerpo);
     if (an2.respuesta) return an2;

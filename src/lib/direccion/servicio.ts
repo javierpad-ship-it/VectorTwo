@@ -247,7 +247,8 @@ async function leerEntera(
   docTotal: TableroProyeccionSql,
   maestros: MaestrosDireccion,
   panorama: Panorama,
-  mensajeCola: string = MENSAJE_COLA_LLENA
+  mensajeCola: string = MENSAJE_COLA_LLENA,
+  o: { fresco?: boolean } = {}
 ): Promise<Salida<EntradaEntera>> {
   const rango = rangoVenta(proyeccion, panorama.ultimoPublicado);
   const [tendencia, celdas, versiones, tiendas, nino] = await Promise.all([
@@ -255,7 +256,7 @@ async function leerEntera(
     leerCrecimientos(d, p.id),
     leerVersionesDeAnio(d, p.anio_en_curso + 1),
     leerTiendasProyeccion(d, p.id),
-    leerNinoDeHoy(d, p, panorama.cargas, panorama.hoy),
+    leerNinoDeHoy(d, p, panorama.cargas, panorama.hoy, { fresco: o.fresco }),
   ]);
   if (tendencia.respuesta) return falla(tendencia.respuesta);
   if (celdas.error) return fallaDb(celdas.error, "dirección: leer los crecimientos de la proyección");
@@ -578,7 +579,8 @@ export type ActorAprobacion = { id: string; nombre: string };
  */
 export async function aprobar(cuerpo: AprobarCuerpoApi, actor: ActorAprobacion): Promise<Salida<AprobacionApi>> {
   const d = db();
-  const [panoramaR, maestrosR] = await Promise.all([leerPanorama(d), leerMaestros(d)]);
+  // REND 1 (R4): aprobar guarda un resumen con cifras: lee los maestros y el Niño frescos, sin cachés.
+  const [panoramaR, maestrosR] = await Promise.all([leerPanorama(d), leerMaestros(d, { fresco: true })]);
   if (panoramaR.respuesta) return falla(panoramaR.respuesta);
   if (maestrosR.respuesta) return falla(maestrosR.respuesta);
   const panorama = panoramaR.data;
@@ -595,7 +597,7 @@ export async function aprobar(cuerpo: AprobarCuerpoApi, actor: ActorAprobacion):
   if (doc.huella !== cuerpo.huella_vista) return falla(errorConDetalle(MENSAJE_HUELLA_DISTINTA, 409, "huella_distinta", { huella_actual: doc.huella }));
 
   const proyeccion = aProyeccion(p, panorama.usaCompras?.id ?? null);
-  const enteraR = await leerEntera(d, p, proyeccion, doc, maestrosR.data, panorama, MENSAJE_COLA_LLENA_APROBAR);
+  const enteraR = await leerEntera(d, p, proyeccion, doc, maestrosR.data, panorama, MENSAJE_COLA_LLENA_APROBAR, { fresco: true });
   if (enteraR.respuesta) return falla(enteraR.respuesta);
   const parte = armarParteEntera(enteraR.data);
   const resumen = armarResumen({

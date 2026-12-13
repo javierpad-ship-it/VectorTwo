@@ -22,7 +22,7 @@ const rel = (p: string) => path.relative(RAIZ, p).split(path.sep).join("/");
 const src = archivos(path.join(RAIZ, "src")).map((p) => ({ ruta: rel(p), texto: readFileSync(p, "utf8") }));
 const sinComentarios = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 const importsDe = (texto: string) => [...texto.matchAll(/(?:import|export)[^;]*?from\s+["']([^"']+)["']/g)].map((m) => m[1]);
-const metodos = (texto: string) => [...texto.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1]).sort();
+const metodos = (texto: string) => [...texto.matchAll(/export (?:async|const \w+ = conEpocaMaestros\(async) function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1]).sort();
 
 const DIRS_M6 = ["src/app/api/periodos-atipicos/", "src/app/api/curvas/"];
 const rutasM6 = src.filter((f) => DIRS_M6.some((d) => f.ruta.startsWith(d)) && f.ruta.endsWith("route.ts"));
@@ -43,7 +43,7 @@ describe("M6 paso 1: rutas de periodos atípicos", () => {
   it("todo handler de M6 empieza con requirePlanner (lecturas incluidas; nunca requireUser ni requireAdmin)", () => {
     for (const f of rutasM6) {
       const handlers =
-        f.texto.match(/export async function (GET|POST|PUT|PATCH|DELETE)\([^)]*\)\s*\{\s*(?:const \{[^}]*\} = await (\w+)\(\);)?/g) ?? [];
+        f.texto.match(/export (?:async|const \w+ = conEpocaMaestros\(async) function (GET|POST|PUT|PATCH|DELETE)\([^)]*\)\s*\{\s*(?:const \{[^}]*\} = await (\w+)\(\);)?/g) ?? [];
       expect(handlers.length, f.ruta).toBeGreaterThan(0);
       for (const h of handlers) expect(h, `${f.ruta}: ${h}`).toContain("await requirePlanner()");
       expect(f.texto, f.ruta).not.toMatch(/requireUser|requireAdmin/);

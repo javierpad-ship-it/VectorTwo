@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { NextResponse } from "next/server";
 import type { Database, Tables } from "@/lib/supabase/database.types";
 import { cargarEstadoNivel } from "@/lib/arbol/nivel/consultas";
-import { leerEquivalencias } from "@/lib/arbol/consultas";
+import { leerEquivalenciasCatalogo, type EquivalenciaCatalogo } from "@/lib/arbol/consultas";
 import { traducirErrorDb } from "@/lib/api/errores-db";
 import { hastaPorDefecto } from "@/lib/curvas/anios";
 import { huellaCargas } from "@/lib/curvas/huellas";
@@ -13,6 +13,7 @@ import {
   leerAgrupacionesConDatos,
   leerCargasPublicadas,
   leerCorridaPorId,
+  huellaComposicionDeFilas,
   leerCurvasVigentes,
   leerHuellaComposicionTemporada,
   leerPeriodos,
@@ -24,7 +25,8 @@ import { leerObsolescencia } from "@/lib/curvas/lectura";
 import { curvaDeFila } from "@/lib/curvas/reglas";
 import { estadoGlobalActual } from "@/lib/curvas/trabajo";
 import type { PeriodoAtipicoApi } from "@/lib/curvas/tipos-api";
-import { cargarEstadoGml, type EstadoGmlCargado } from "@/lib/marcas/gml/estado";
+import { cargarEstadoGml, type EstadoGmlCargado, type ResultadoEstadoGml } from "@/lib/marcas/gml/estado";
+import type { Congelado } from "@/lib/direccion/cache";
 import { construirConfigFlujo, type ConfigFlujo } from "@/lib/marcas/gml/flujo";
 import { leerTiendas } from "@/lib/tiendas/consultas";
 import { hoyLima } from "@/lib/tiendas/estado";
@@ -59,13 +61,29 @@ const falla = (respuesta: NextResponse): Leido<never> => ({ data: null, respuest
 
 // ─── Catálogo de nombres ───
 
-/** Géneros, mundos, líneas, equivalencias y agrupaciones con sus nombres (todo, activo o no: son para mostrar). */
-export async function cargarCatalogo(
-  db: Db
-): Promise<Leido<{ catalogo: Catalogo; equivalencias: Tables<"equivalencias">[]; nodosDb: Tables<"genero_mundo_linea">[]; generos: { id: string; nombre: string; activo: boolean }[] }>> {
+/** Lo que devuelve `cargarEstadoNivel` (géneros, mundos, líneas y nodos). */
+export type ResultadoNivel = Awaited<ReturnType<typeof cargarEstadoNivel>>;
+
+/** Una agrupación de estacionalidad tal como la lee el catálogo (todas, activas o no). */
+export type AgrupacionEstacionalidadCatalogo = { id: string; nombre: string; temporada: string; activo: boolean };
+
+export type CatalogoCargado = {
+  catalogo: Catalogo;
+  equivalencias: EquivalenciaCatalogo[];
+  nodosDb: Tables<"genero_mundo_linea">[];
+  generos: { id: string; nombre: string; activo: boolean }[];
+  /** REND 1: las filas crudas de `agrupaciones_estacionalidad` (todas): con ellas y las equivalencias se calcula la composición en memoria (§3.3). */
+  agrupacionesEstacionalidad: AgrupacionEstacionalidadCatalogo[];
+};
+
+/**
+ * Géneros, mundos, líneas, equivalencias y agrupaciones con sus nombres (todo, activo o no: son para mostrar). REND 1: `opciones.nivel` es el nivel
+ * ya leído (o en vuelo): quien arma el contexto lo lee UNA vez y se lo pasa al catálogo y al estado GML.
+ */
+export async function cargarCatalogo(db: Db, opciones: { nivel?: ResultadoNivel | PromiseLike<ResultadoNivel> } = {}): Promise<Leido<CatalogoCargado>> {
   const [nivel, equivalencias, marcas, estacionalidad] = await Promise.all([
-    cargarEstadoNivel(db),
-    leerEquivalencias(db),
+    opciones.nivel ?? cargarEstadoNivel(db),
+    leerEquivalenciasCatalogo(db),
     leerNombresAgrupacionesMarca(db),
     leerAgrupacionesEstacionalidadTodas(db),
   ]);
@@ -103,6 +121,7 @@ export async function cargarCatalogo(
     equivalencias: equivalencias.data,
     nodosDb: e.nodos as unknown as Tables<"genero_mundo_linea">[],
     generos: e.generos.map((g) => ({ id: g.id, nombre: g.nombre, activo: g.activo })),
+    agrupacionesEstacionalidad: estacionalidad.data,
   });
 }
 
@@ -181,6 +200,14 @@ export async function leerHuellasComposicion(db: Db): Promise<Leido<Record<Tempo
   return listo(Object.fromEntries(TEMPORADAS_FACTOR.map((t, i) => [t, composiciones[i].data])) as Record<TemporadaFactor, string>);
 }
 
+/**
+ * REND 1 (§3.3): la misma huella de composición de cada temporada con `φ`, calculada en memoria con las filas crudas del catálogo
+ * (`huellaComposicionDeFilas`, que es también la que usa `leerHuellaComposicionTemporada`): sin lecturas.
+ */
+export function huellasComposicionDeCatalogo(cat: Pick<Congelado<CatalogoCargado>, "agrupacionesEstacionalidad" | "equivalencias">): Record<TemporadaFactor, string> {
+  return Object.fromEntries(TEMPORADAS_FACTOR.map((t) => [t, huellaComposicionDeFilas(cat.agrupacionesEstacionalidad, cat.equivalencias, t)])) as Record<TemporadaFactor, string>;
+}
+
 // ─── Contexto completo del cálculo ───
 
 export type ContextoCalculo = {
@@ -217,16 +244,66 @@ export type ContextoCalculo = {
   hastaDefecto: string | null;
 };
 
-export async function cargarContextoCalculo(db: Db, opciones: { conEat?: boolean; conFlujo?: boolean } = {}): Promise<Leido<ContextoCalculo>> {
-  const [tiendas, cargas, cat, agrupaciones, vigentes, periodos, factores] = await Promise.all([
+/** El contexto que sirve la caché de las lecturas (`contextoLectura`): el mismo, congelado y `readonly` en profundidad. */
+export type ContextoLectura = Congelado<ContextoCalculo>;
+
+/**
+ * El contexto cacheado, para pasarlo a las funciones puras de siempre (que reciben `ContextoCalculo`). En ejecución sigue congelado en
+ * profundidad: si alguna lo mutara lanzaría `TypeError` (los módulos son estrictos) y P5 compara su huella antes y después de cada lectura. El
+ * tipo no se propaga `readonly` por toda la cadena (prerrequisitos, bloques, tendencia, obsolescencia, desactualización…) porque un `Json`
+ * readonly en profundidad no es asignable a `Json` y obligaría a reescribir decenas de firmas que no cambian de comportamiento.
+ */
+export const comoContexto = (ctx: ContextoLectura): ContextoCalculo => ctx as ContextoCalculo;
+
+/**
+ * REND 1 (§2.3): cómo conseguir el catálogo y el estado GML. Sin `fuentes`, `cargarContextoCalculo` lee todo fresco (el camino de todo lo que calcula
+ * y guarda cifras, R4); con ellas, de las cachés de las lecturas (`cache-contexto.ts`).
+ */
+export type FuentesContexto = {
+  catalogo: () => PromiseLike<Leido<Congelado<CatalogoCargado>>>;
+  estadoGml: () => PromiseLike<ResultadoEstadoGml | Congelado<ResultadoEstadoGml>>;
+};
+
+/**
+ * Las fuentes frescas: el nivel se lee UNA vez y se le pasa al catálogo y al estado GML. Las tres lecturas propias del estado GML (marcas,
+ * agrupaciones y asignaciones) salen cuando llega el nivel, no con la primera tanda: así la tanda del contexto no tiene más consultas en vuelo que
+ * la fase 1 de la 0.35.2 más 3 (R11).
+ */
+function fuentesFrescas(db: Db): FuentesContexto {
+  let nivel: Promise<ResultadoNivel> | null = null;
+  const leerNivel = () => (nivel ??= cargarEstadoNivel(db));
+  return {
+    catalogo: () => cargarCatalogo(db, { nivel: leerNivel() }),
+    estadoGml: () => leerNivel().then((n) => cargarEstadoGml(db, { nivel: n })),
+  };
+}
+
+/**
+ * El contexto del cálculo. REND 1: una sola tanda (catálogo, estado GML, tiendas, cargas, agrupaciones activas, curvas vigentes, periodos y
+ * factores) y la composición de cada temporada en memoria, con las filas del catálogo. `opciones.hoy` es el día en Lima de la petición (`hoyLima()`
+ * una sola vez por petición); `opciones.fuentes`, de dónde salen el catálogo y el estado GML (sin ellas, frescos). El resultado es el mismo que en
+ * la 0.35.2.
+ */
+export async function cargarContextoCalculo(
+  db: Db,
+  opciones: { conEat?: boolean; conFlujo?: boolean; fuentes?: FuentesContexto; hoy?: string } = {}
+): Promise<Leido<ContextoCalculo>> {
+  const fuentes = opciones.fuentes ?? fuentesFrescas(db);
+  const conFlujo = opciones.conFlujo ?? true;
+  // Los factores salen cuando llegan los periodos (dos lecturas pequeñas): el catálogo tarda dos rondas de todos modos (la primera página de las
+  // equivalencias y después el resto) y así la tanda no sube su pico de consultas en vuelo (R11).
+  const periodosP = Promise.resolve(leerPeriodos(db, { soloActivos: true }));
+  const [tiendas, cargas, cat, agrupaciones, vigentes, periodos, factores, gml] = await Promise.all([
     leerTiendas(db, { soloActivas: false }),
     leerCargasConFecha(db),
-    cargarCatalogo(db),
+    fuentes.catalogo(),
     leerAgrupacionesActivasBasicas(db),
     leerVigentesProy(db, opciones.conEat ?? true),
-    leerPeriodos(db, { soloActivos: true }),
-    leerFactoresDb(db),
+    periodosP,
+    periodosP.then(() => leerFactoresDb(db)),
+    conFlujo ? fuentes.estadoGml() : null,
   ]);
+  // Los errores, en el orden de la 0.35.2: primero las lecturas directas, después el catálogo, las curvas y las marcas.
   const fallo = tiendas.error ?? cargas.error ?? agrupaciones.error ?? periodos.error ?? factores.error;
   if (fallo) return falla(traducirErrorDb(fallo, "proyección: leer datos"));
   if (cat.respuesta) return falla(cat.respuesta);
@@ -235,17 +312,14 @@ export async function cargarContextoCalculo(db: Db, opciones: { conEat?: boolean
   // Marcas, conjuntos y marcas relevantes por GML (claveFlujo para las participaciones).
   let configFlujo: ConfigFlujo = { unidadDe: new Map(), marcas: new Map(), nodoDeEquivalencia: new Map(), nivelDeNodo: new Map(), relevantes: new Set() };
   let huella: string | null = null;
-  if (opciones.conFlujo ?? true) {
-    const gml: Awaited<ReturnType<typeof cargarEstadoGml>> = await cargarEstadoGml(db);
+  if (gml !== null) {
     if (gml.error || !gml.estado) return falla(traducirErrorDb(gml.error as NonNullable<typeof gml.error>, "proyección: leer marcas"));
     configFlujo = construirConfigFlujo((gml as EstadoGmlCargado).estado, cat.data.equivalencias);
     huella = huellaFlujo(configFlujo);
   }
 
-  // Huellas de composición de hoy: lo que compara `estadoFactorY` con `huella_composicion` de cada factor.
-  const composicion = await leerHuellasComposicion(db);
-  if (composicion.respuesta) return falla(composicion.respuesta);
-  const huellasComposicion = composicion.data;
+  // Huellas de composición de hoy (lo que compara `estadoFactorY` con `huella_composicion` de cada factor), con las filas del catálogo.
+  const huellasComposicion = huellasComposicionDeCatalogo(cat.data);
 
   const nodos: NodoProy[] = [];
   for (const n of cat.data.nodosDb) {
@@ -270,7 +344,7 @@ export async function cargarContextoCalculo(db: Db, opciones: { conEat?: boolean
   const cargasMapa: Record<string, string> = {};
   for (const c of cargas.data) cargasMapa[c.periodo.slice(0, 7)] = c.id;
   const publicados = Object.keys(cargasMapa).sort();
-  const hoy = hoyLima();
+  const hoy = opciones.hoy ?? hoyLima();
   const periodosApi = periodos.data.map(aPeriodoApi);
   return listo({
     tiendasDb: tiendas.data,
@@ -278,7 +352,7 @@ export async function cargarContextoCalculo(db: Db, opciones: { conEat?: boolean
     cargas: cargasMapa,
     cargasLista: cargas.data.map((c) => ({ id: c.id, periodo: c.periodo.slice(0, 7), publicada_at: c.publicada_at })),
     publicados,
-    catalogo: cat.data.catalogo,
+    catalogo: cat.data.catalogo as Catalogo,
     nodos,
     agrupaciones: agrupaciones.data.map((a) => ({ id: a.id, nombre: a.nombre, temporada: a.temporada })),
     vigentesFilas: vigentes.data.filas,

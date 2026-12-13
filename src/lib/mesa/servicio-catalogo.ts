@@ -130,7 +130,7 @@ async function prepararCatalogo(c: Ctx, umbral: number, excluir: readonly string
  */
 export async function previsualizarCatalogo(cuerpo: CatalogoCuerpo): Promise<Salida<VistaPreviaCatalogoApi>> {
   // El candado se mira ANTES de las lecturas pesadas (corrida, árbol, láminas): con un cálculo en marcha no se carga la base en vano.
-  const r = await leerCtx(cuerpo.anio);
+  const r = await leerCtx(cuerpo.anio, { fresco: true });
   if (r.respuesta) return r;
   if (candadoTomado(r.data.anio)) return ocupado();
   const p = await prepararCatalogo(r.data, cuerpo.umbral, cuerpo.excluir_crecimiento);
@@ -140,7 +140,7 @@ export async function previsualizarCatalogo(cuerpo: CatalogoCuerpo): Promise<Sal
 
 /** `POST /api/mesa/catalogo`: exige la huella de la vista previa y escribe con `moverGml` dentro del candado (R-C6, R-C8). */
 export async function crearCatalogo(cuerpo: CrearCatalogoCuerpo, actor: ActorMesa): Promise<Salida<{ resultado: ResultadoCatalogoApi; status: 200 | 201 }>> {
-  const r = await leerCtx(cuerpo.anio);
+  const r = await leerCtx(cuerpo.anio, { fresco: true });
   if (r.respuesta) return r;
   if (r.data.soloLectura) return conflicto(MENSAJES.anio_solo_lectura(r.data.texto), "anio_solo_lectura");
   return conCandadoMesa<{ resultado: ResultadoCatalogoApi; status: 200 | 201 }>(r.data.anio, async () => {
@@ -246,7 +246,7 @@ export async function deshacerCatalogo(
   cuerpo: DeshacerCatalogoCuerpo,
   actor: ActorMesa
 ): Promise<Salida<{ tipo: "vista"; vista: VistaPreviaDeshacerApi } | { tipo: "resultado"; resultado: ResultadoDeshacerApi; status: 200 | 201 }>> {
-  const r = await leerCtx(cuerpo.anio);
+  const r = await leerCtx(cuerpo.anio, { fresco: true });
   if (r.respuesta) return r;
   if (cuerpo.simular) {
     if (candadoTomado(r.data.anio)) return ocupado();

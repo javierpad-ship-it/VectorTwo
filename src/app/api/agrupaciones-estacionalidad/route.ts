@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { crearAgrupacion, listarAgrupaciones } from "@/lib/estacionalidad/agrupaciones";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Agrupaciones de estacionalidad por `orden, nombre` (`requireUser`;
@@ -20,6 +21,6 @@ export async function GET(request: NextRequest) {
  * temporada inválida · `404` género inexistente · `409` género inactivo,
  * nombre o código repetido.
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   return crearAgrupacion(request);
-}
+});

@@ -24,7 +24,7 @@ vi.mock("@/lib/proyeccion/contexto", async (original) => {
   return {
     ...real,
     cargarContextoCalculo: async () => ({ data: falso.contextoFalso(), respuesta: null }),
-    cargarCatalogo: async () => ({ data: { catalogo: falso.catalogoFalso(), equivalencias: [], nodosDb: [] }, respuesta: null }),
+    cargarCatalogo: async () => ({ data: { catalogo: falso.catalogoFalso(), equivalencias: [], nodosDb: [], generos: [], agrupacionesEstacionalidad: [] }, respuesta: null }),
     contarCurvasObsoletas: async () => ({ data: falso.contexto.obsoletas, respuesta: null }),
     leerVentaTiendaMeses: async () => ({ data: falso.ventaTiendaFalsa(), respuesta: null }),
   };

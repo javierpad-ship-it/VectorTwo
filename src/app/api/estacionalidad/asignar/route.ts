@@ -12,6 +12,7 @@ import {
   type EquivalenciaAsignable,
 } from "@/lib/estacionalidad/reglas";
 import type { ResultadoAsignacion } from "@/lib/estacionalidad/tipos";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Asignación masiva (`requirePlanner`): pone `agrupacion_id` (o `null` para
@@ -24,7 +25,7 @@ import type { ResultadoAsignacion } from "@/lib/estacionalidad/tipos";
  * géneros. Sin transacción: si una tanda falla, `500`, y repetir la misma
  * asignación completa el resto (es idempotente).
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -85,4 +86,4 @@ export async function POST(request: NextRequest) {
     no_permitidas: plan.no_permitidas,
   };
   return ok(resultado);
-}
+});

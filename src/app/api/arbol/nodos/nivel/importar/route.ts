@@ -7,6 +7,7 @@ import { cargarEstadoNivel, escribirNivel } from "@/lib/arbol/nivel/consultas";
 import { importarNivelSchema } from "@/lib/arbol/nivel/esquemas";
 import { planificarImportacionNivel } from "@/lib/arbol/nivel/importar";
 import type { ReporteImportacionNivel } from "@/lib/arbol/tipos";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Importador de niveles de planificación (`requirePlanner`, 02b). Columnas
@@ -16,7 +17,7 @@ import type { ReporteImportacionNivel } from "@/lib/arbol/tipos";
  * archivo. Sin transacción: si una tanda falla, `500` con lo hecho y reimportar
  * completa el resto.
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -52,4 +53,4 @@ export async function POST(request: NextRequest) {
 
   const reporte: ReporteImportacionNivel = { modo: "aplicar", ...plan.reporte };
   return ok(reporte);
-}
+});

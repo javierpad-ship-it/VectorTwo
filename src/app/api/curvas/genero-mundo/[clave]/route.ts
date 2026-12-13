@@ -5,6 +5,7 @@ import { error, errorConCodigo, leerCuerpo, ok } from "@/lib/api/respuestas";
 import { hoyLima } from "@/lib/tiendas/estado";
 import { aprobarCrecimientoSchema, aprobarCrecimientoSchemaEstricto, esBaseRetirada, leerClaveGeneroMundo, leerConsultaGeneroMundo, MENSAJE_BASE_RETIRADA } from "@/lib/crecimientos/esquemas";
 import { aprobarCrecimiento, armarDetalle, cargarContexto } from "@/lib/crecimientos/servicio";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 type Params = { params: Promise<{ clave: string }> };
 
@@ -50,7 +51,7 @@ export async function GET(request: NextRequest, { params }: Params) {
  *   404  sin venta ni versión de ese género y mundo
  *   409  `anio_siguiente_atipico` · `datos_cambiados` · `vigente_cambiada` · `sin_cambio` · `nota_requerida`
  */
-export async function POST(request: NextRequest, { params }: Params) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest, { params }: Params) {
   const { perfil, response } = await requirePlanner();
   if (response) return response;
 
@@ -64,4 +65,4 @@ export async function POST(request: NextRequest, { params }: Params) {
   if (!estricto.success) return error(estricto.error.issues[0]?.message ?? "El cuerpo no es válido.", 400);
 
   return aprobarCrecimiento(supabaseAdmin(), { clave, datos: estricto.data, hoy: hoyLima(), perfil: { id: perfil.id, nombre: perfil.nombre, email: perfil.email } });
-}
+});

@@ -12,7 +12,7 @@ vi.mock("@/lib/supabase/admin", async () => {
 vi.mock("@/lib/proyeccion/contexto", async (original) => {
   const real = await original<typeof import("@/lib/proyeccion/contexto")>();
   const c = await import("./ia.contexto-falso");
-  return { ...real, cargarCatalogo: async () => ({ data: { catalogo: c.ctxIa.catalogo, equivalencias: [], nodosDb: [], generos: [] }, respuesta: null }) };
+  return { ...real, cargarCatalogo: async () => ({ data: { catalogo: c.ctxIa.catalogo, equivalencias: [], nodosDb: [], generos: [], agrupacionesEstacionalidad: [] }, respuesta: null }) };
 });
 vi.mock("@/lib/ia/entorno", async () => ({ leerEntornoIa: (await import("./ia.contexto-falso")).entornoFalso }));
 vi.mock("@/lib/ia/proveedores", async () => ({ adaptadorDelEntorno: (await import("./ia.contexto-falso")).adaptadorFalso, proveedoresRegistrados: () => ["openai"] }));

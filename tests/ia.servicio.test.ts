@@ -16,7 +16,7 @@ vi.mock("@/lib/proyeccion/contexto", async (original) => {
   const falso = await import("./proyeccion.contexto-falso");
   return {
     ...real,
-    cargarCatalogo: async () => ({ data: { catalogo: c.ctxIa.catalogo, equivalencias: [], nodosDb: [], generos: [] }, respuesta: null }),
+    cargarCatalogo: async () => ({ data: { catalogo: c.ctxIa.catalogo, equivalencias: [], nodosDb: [], generos: [], agrupacionesEstacionalidad: [] }, respuesta: null }),
     cargarContextoCalculo: async () => ({ data: falso.contextoFalso(), respuesta: null }),
   };
 });

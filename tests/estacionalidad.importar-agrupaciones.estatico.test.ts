@@ -22,9 +22,9 @@ describe("ruta POST /api/agrupaciones-estacionalidad/importar", () => {
   const codigo = sinComentarios(ruta);
 
   it("exporta solo POST y su primera sentencia es el guard requirePlanner", () => {
-    expect([...codigo.matchAll(/export async function (\w+)\(/g)].map((m) => m[1])).toEqual(["POST"]);
+    expect([...codigo.matchAll(/export (?:async|const \w+ = conEpocaMaestros\(async) function (\w+)\(/g)].map((m) => m[1])).toEqual(["POST"]);
     expect(codigo).toMatch(
-      /export async function POST\(request: NextRequest\)\s*\{\s*const \{ response \} = await requirePlanner\(\);\s*if \(response\) return response;/
+      /export (?:async|const \w+ = conEpocaMaestros\(async) function POST\(request: NextRequest\)\s*\{\s*const \{ response \} = await requirePlanner\(\);\s*if \(response\) return response;/
     );
     expect(codigo).not.toMatch(/requireUser|requireAdmin/);
   });

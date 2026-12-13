@@ -1,7 +1,11 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { leerVigentes } from "@/lib/crecimientos/consultas-vigentes";
-import { leerFilasConAnios, leerTiendasProyeccion, type ProyeccionDb } from "@/lib/proyeccion/consultas";
-import { cargarContextoCalculo } from "@/lib/proyeccion/contexto";
+import { leerTiendasProyeccion, type ProyeccionDb } from "@/lib/proyeccion/consultas";
+import { comoContexto } from "@/lib/proyeccion/contexto";
+import { contextoLectura } from "@/lib/proyeccion/cache-contexto";
+import { filasLigerasCacheadas } from "@/lib/proyeccion/cache-filas";
+import { epocaMaestros, anotarCacheRend1 } from "@/lib/api/epoca-maestros";
+import { hoyLima } from "@/lib/tiendas/estado";
 import { comoAvisos } from "@/lib/proyeccion/persistencia";
 import { bloqueosNinoDeCierre, calculoEnCurso, filaBloqueaCierre, motivoRechazoCerrar, MENSAJE_CALCULO_EN_CURSO_PROYECCION } from "@/lib/proyeccion/reglas";
 import { bloqueosNinoDe, crecimientosDeHoy, descuadresDeMeses, desactualizadaDe, esMetodoVigente, ninoDeFilas } from "@/lib/proyeccion/servicio";
@@ -9,7 +13,7 @@ import { fallaDb, fallaMensaje, falla, listo, parametrosDe, proyeccionOr404, sel
 import { UMBRAL_COLA_LARGA, type Motivo } from "@/lib/proyeccion/tipos-api";
 import { avisoMesaDeProyeccion } from "@/lib/mesa/servicio-pendientes";
 import { armarSalud, type SaludApi } from "@/lib/proyeccion/salud";
-import { CacheDireccion } from "./cache";
+import { CacheDireccion, falloDe, respuestaDeFallo, type FalloSerializable } from "./cache";
 import { leerHuella } from "./consultas";
 import type { BloqueoCierreApi, BloqueosCierreApi } from "./tipos-api";
 
@@ -116,21 +120,29 @@ export type ArgumentosDeCierre = { args: ArgsCerrar; motivos: Motivo[]; filasBaj
  * Los argumentos de `motivoRechazoCerrar` armados COMO LOS ARMA `cerrarProyeccion` (`src/lib/proyeccion/servicio.ts`): las mismas lecturas y las
  * mismas funciones exportadas de M7, en el mismo orden. Si `cerrarProyeccion` cambia sus argumentos, R23 (`tests/direccion.cierre.test.ts`) falla.
  */
-export async function argumentosDeCierre(d: Db, p: ProyeccionDb): Promise<Salida<ArgumentosDeCierre>> {
-  const ctxR = await cargarContextoCalculo(d, { conEat: false, conFlujo: true });
+export async function argumentosDeCierre(d: Db, p: ProyeccionDb, o: { revision?: number } = {}): Promise<Salida<ArgumentosDeCierre>> {
+  // REND 1 (§3.2): es una LECTURA (la salud de la viva y `GET /api/direccion/bloqueos`): el contexto cacheado y las filas de la caché por revisión.
+  // `cerrarProyeccion` sigue leyendo fresco (R4). Los errores salen en el orden de siempre.
+  const [ctxR, vigentes] = await Promise.all([
+    contextoLectura(d, hoyLima()),
+    p.estado === "en_trabajo" ? leerVigentes(d, [p.anio_en_curso + 1]) : Promise.resolve({ data: [], error: null }),
+  ]);
   if (ctxR.respuesta) return falla(ctxR.respuesta);
-  const ctx = ctxR.data;
-  const vigentes = p.estado === "en_trabajo" ? await leerVigentes(d, [p.anio_en_curso + 1]) : { data: [], error: null };
+  const ctx = comoContexto(ctxR.data);
   if (vigentes.error) return fallaDb(vigentes.error, "dirección: leer los crecimientos aprobados");
-  const des = await desactualizadaDe(d, p, ctx, { vigentes: vigentes.data });
+  const [des, todas, tiendas] = await Promise.all([
+    desactualizadaDe(d, p, ctx, { vigentes: vigentes.data }),
+    filasLigerasCacheadas(d, p, { revision: o.revision, contexto: "dirección: leer filas" }),
+    leerTiendasProyeccion(d, p.id),
+  ]);
   if (des.respuesta) return falla(des.respuesta);
-
-  const filas = await leerFilasConAnios(d, p.id, { columnas: "ligeras", tiendaId: null, soloActivas: true });
-  if (filas.error) return fallaDb(filas.error, "dirección: leer filas");
-  const tiendas = await leerTiendasProyeccion(d, p.id);
+  if (todas.respuesta) return falla(todas.respuesta);
   if (tiendas.error) return fallaDb(tiendas.error, "dirección: leer tiendas");
+  // Las filas base y las de tienda, en el orden de siempre (`clave, id`), como las leían `leerFilasConAnios(… tiendaId: null …)` y `descuadresDeMeses`.
+  const filas = { data: todas.data.filter((f) => f.tienda_id === null) };
+  const filasTienda = todas.data.filter((f) => f.tienda_id !== null);
   const parametros = parametrosDe(p.parametros);
-  const descuadres = await descuadresDeMeses(d, p.id, filas.data, p.anio_en_curso);
+  const descuadres = await descuadresDeMeses(d, p.id, filas.data, p.anio_en_curso, filasTienda);
   if (descuadres.respuesta) return falla(descuadres.respuesta);
   const crecimientosHoy = crecimientosDeHoy(p, ctx, vigentes.data, p.estado === "en_trabajo" ? ninoDeFilas(filas.data, p.anio_en_curso, ctx) : undefined);
 
@@ -181,8 +193,9 @@ export function saludDeCierre(p: Pick<ProyeccionDb, "calculo_incompleto" | "hast
 export const TTL_BLOQUEOS_MS = 60_000;
 const cacheBloqueos = new CacheDireccion<BloqueosCierreApi>(TTL_BLOQUEOS_MS, 12);
 
-/** Solo para pruebas. */
+/** Solo para pruebas (también lo hace `vaciarCachesRend1`). */
 export const vaciarCacheBloqueos = (): void => cacheBloqueos.vaciar();
+anotarCacheRend1("direccion/bloqueos", vaciarCacheBloqueos);
 
 /**
  * `GET /api/direccion/bloqueos`: solo para una proyección en trabajo (en cerrada o archivada, `{ aplica: false }`). `404` si no existe;
@@ -199,21 +212,23 @@ export async function leerBloqueos(proyeccionId: string): Promise<Salida<Bloqueo
 
   const huella = await leerHuella(d, p.id);
   if (huella.error) return fallaDb(huella.error, "dirección: leer la huella");
-  const clave = `${p.id}|${huella.data ?? ""}|${p.calculado_at ?? ""}`;
-  let respuesta: Salida<BloqueosCierreApi> | null = null;
-  const r = await cacheBloqueos.obtener(clave, async () => {
-    const a = await argumentosDeCierre(d, p);
-    if (a.respuesta) {
-      respuesta = falla(a.respuesta);
-      return { data: null, error: "falla" };
-    }
-    const bloqueos = armarBloqueos(a.data.args, a.data.motivos);
-    // 07k §3.6: en la viva, además, la salud (los cinco chips que reemplazan el modal de Cerrar).
-    if (p.es_viva !== true || !bloqueos.aplica) return { data: bloqueos, error: null };
-    const aviso = await avisoMesaDeProyeccion(d, p);
-    return { data: { ...bloqueos, salud: saludDeCierre(p, a.data, aviso?.laminas_sin_escribir ?? null) }, error: null };
-  });
-  if (respuesta) return respuesta;
+  // REND 1: la época de los maestros en la clave (los argumentos salen del contexto cacheado); un fallo llega igual a todos los que esperaban (R3).
+  const epoca = epocaMaestros();
+  const clave = `${p.id}|${huella.data ?? ""}|${p.calculado_at ?? ""}|e${epoca}`;
+  const r = await cacheBloqueos.obtener<FalloSerializable>(
+    clave,
+    async () => {
+      const a = await argumentosDeCierre(d, p);
+      if (a.respuesta) return { data: null, error: await falloDe(a.respuesta) };
+      const bloqueos = armarBloqueos(a.data.args, a.data.motivos);
+      // 07k §3.6: en la viva, además, la salud (los cinco chips que reemplazan el modal de Cerrar).
+      if (p.es_viva !== true || !bloqueos.aplica) return { data: bloqueos, error: null };
+      const aviso = await avisoMesaDeProyeccion(d, p);
+      return { data: { ...bloqueos, salud: saludDeCierre(p, a.data, aviso?.laminas_sin_escribir ?? null) }, error: null };
+    },
+    { vigente: () => epocaMaestros() === epoca }
+  );
+  if (r.error) return falla(respuestaDeFallo(r.error));
   if (r.data === null) return fallaMensaje("No se pudo comprobar qué bloquearía el cierre. Vuelve a intentarlo.", 500);
-  return listo(r.data);
+  return listo(r.data as BloqueosCierreApi);
 }

@@ -8,6 +8,7 @@ import { contarMeses } from "@/lib/curvas/atipicos";
 import { aPeriodoApi, contarAgrupacionesActivas, filaDePeriodoNuevo, insertarPeriodo, leerPeriodos } from "@/lib/curvas/consultas";
 import { crearPeriodoAtipicoSchema } from "@/lib/curvas/esquemas";
 import type { PeriodoAtipicoLista } from "@/lib/curvas/tipos-api";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Periodos atípicos por `desde` (`requirePlanner`; `?incluir_inactivos=1`),
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest) {
  * `temporadas` y su espejo `alcance`. Los periodos pueden solaparse (se toma la
  * unión) y abarcar meses futuros.
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -56,4 +57,4 @@ export async function POST(request: NextRequest) {
   const { data, error: err } = await insertarPeriodo(supabaseAdmin(), filaDePeriodoNuevo(datos));
   if (err) return traducirErrorDb(err, "crear periodo atípico");
   return ok(aPeriodoApi(data), 201);
-}
+});

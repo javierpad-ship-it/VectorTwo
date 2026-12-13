@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { eliminarDeCatalogo } from "@/lib/api/catalogo";
 import { editarAgrupacion } from "@/lib/estacionalidad/agrupaciones";
 import { catalogoAgrupacionesEstacionalidad } from "@/lib/estacionalidad/catalogos";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -11,15 +12,15 @@ type Params = { params: Promise<{ id: string }> };
  * con equivalencias. Desactivar con equivalencias está permitido: pasan a
  * faltantes por "agrupación inactiva" y vuelven al reactivarla.
  */
-export async function PATCH(request: NextRequest, ctx: Params) {
+export const PATCH = conEpocaMaestros(async function PATCH(request: NextRequest, ctx: Params) {
   return editarAgrupacion(request, ctx);
-}
+});
 
 /**
  * Elimina la agrupación si no tiene equivalencias, activas o no
  * (`requirePlanner`); `409` con el conteo si las tiene. Sus vínculos con
  * géneros se van con ella (`on delete cascade`).
  */
-export async function DELETE(_request: NextRequest, ctx: Params) {
+export const DELETE = conEpocaMaestros(async function DELETE(_request: NextRequest, ctx: Params) {
   return eliminarDeCatalogo(catalogoAgrupacionesEstacionalidad, ctx);
-}
+});

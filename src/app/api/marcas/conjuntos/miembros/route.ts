@@ -6,6 +6,7 @@ import { describirErrorDb, registrarErrorDb, traducirErrorDb } from "@/lib/api/e
 import { fijarConjunto, leerMarcas } from "@/lib/marcas/consultas";
 import { planificarMiembrosBloque } from "@/lib/marcas/conjuntos/reglas";
 import { miembrosSchema } from "@/lib/marcas/conjuntos/esquemas";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Agrega o quita miembros de un conjunto en bloque (`requirePlanner`, 02b).
@@ -18,7 +19,7 @@ import { miembrosSchema } from "@/lib/marcas/conjuntos/esquemas";
  * que faltó. Invariante: `|marca_ids| = asignadas + quitadas + sin_cambio +
  * no_permitidas.length`.
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -49,4 +50,4 @@ export async function POST(request: NextRequest) {
   }
 
   return ok(plan.reporte);
-}
+});

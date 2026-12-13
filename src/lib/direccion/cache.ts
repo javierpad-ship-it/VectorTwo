@@ -11,22 +11,69 @@
  * Lo guardado se congela en profundidad: quien lo recibe no puede alterar lo que ve el siguiente. No importa nada de `@supabase/*`.
  */
 
+import { NextResponse } from "next/server";
+
 export const TTL_CACHE_DIRECCION_MS = 300_000;
 export const MAX_ENTRADAS_CACHE_DIRECCION = 24;
 
 type Lectura<T, E> = { data: T | null; error: E | null };
+/** Lo que devuelve una carga: además del dato, el `expira` de la más vieja de sus fuentes (REND 1, TTL anidados). */
+type Cargada<T, E> = Lectura<T, E> & { expira?: number | null };
 
-function congelar<T>(valor: T): T {
+/**
+ * REND 1 (§2.2): un valor guardado, `readonly` en profundidad (también lo que hay dentro de `Map` y `Set`), para que el compilador rechace
+ * cualquier mutación de lo que comparten todas las peticiones.
+ */
+export type Congelado<T> = T extends (...args: never[]) => unknown
+  ? T
+  : T extends ReadonlyMap<infer K, infer V>
+    ? ReadonlyMap<K, Congelado<V>>
+    : T extends ReadonlySet<infer V>
+      ? ReadonlySet<Congelado<V>>
+      : T extends readonly (infer V)[]
+        ? readonly Congelado<V>[]
+        : T extends object
+          ? { readonly [K in keyof T]: Congelado<T[K]> }
+          : T;
+
+/** Congela en profundidad, también los valores de un `Map` y los elementos de un `Set` (un `Map.set` sigue funcionando: lo vigila P5). */
+export function congelar<T>(valor: T): T {
   if (valor !== null && typeof valor === "object" && !Object.isFrozen(valor)) {
     Object.freeze(valor);
-    for (const hijo of Object.values(valor as Record<string, unknown>)) congelar(hijo);
+    if (valor instanceof Map) {
+      for (const hijo of valor.values()) congelar(hijo);
+    } else if (valor instanceof Set) {
+      for (const hijo of valor) congelar(hijo);
+    } else {
+      for (const hijo of Object.values(valor as Record<string, unknown>)) congelar(hijo);
+    }
   }
   return valor;
 }
 
+/**
+ * REND 1 (§2.2): un error que viaja a TODOS los que esperan una misma carga (el que la lanzó y los que se sumaron), sin compartir un `Response`
+ * (su cuerpo se lee una sola vez): el estado, el cuerpo tal cual y las cabeceras (p. ej. el `Retry-After` de un `503`). No se guarda.
+ */
+export type FalloSerializable = { status: number; cuerpo: string; cabeceras: Record<string, string> };
+
+/** El fallo de una respuesta de error (lee su cuerpo de una copia). */
+export async function falloDe(respuesta: Response): Promise<FalloSerializable> {
+  const cabeceras: Record<string, string> = {};
+  respuesta.headers.forEach((v, k) => {
+    cabeceras[k] = v;
+  });
+  return { status: respuesta.status, cuerpo: await respuesta.clone().text(), cabeceras };
+}
+
+/** Una respuesta nueva, idéntica a la original, para cada llamador. */
+export function respuestaDeFallo(f: FalloSerializable): NextResponse {
+  return new NextResponse(f.cuerpo, { status: f.status, headers: f.cabeceras });
+}
+
 export class CacheDireccion<T> {
   private readonly guardado = new Map<string, { valor: T; expira: number }>();
-  private readonly enCurso = new Map<string, Promise<Lectura<T, unknown>>>();
+  private readonly enCurso = new Map<string, Promise<Lectura<T, unknown> & { expira: number | null }>>();
 
   constructor(
     private readonly ttlMs = TTL_CACHE_DIRECCION_MS,
@@ -45,33 +92,40 @@ export class CacheDireccion<T> {
 
   /**
    * El valor de `clave`: de la memoria si está y no caducó; si no, `cargar()` y lo guarda (si no hubo error y `vigente()` no dice lo contrario).
-   * `cacheada` dice si salió de la memoria.
+   * `cacheada` dice si salió de la memoria; `expira`, cuándo caduca lo guardado (`null` si no se guardó).
+   *
+   * REND 1 (TTL anidados, R12): lo guardado caduca en `min(ahora + ttl, opciones.expiraAntesDe, expira que devuelve la carga)`: un valor armado
+   * con otros guardados no vive más que la más vieja de sus fuentes.
    */
   async obtener<E>(
     clave: string,
-    cargar: () => PromiseLike<Lectura<T, E>>,
-    opciones: { vigente?: (valor: T) => boolean | PromiseLike<boolean>; ahora?: () => number } = {}
-  ): Promise<Lectura<T, E> & { cacheada: boolean }> {
+    cargar: () => PromiseLike<Cargada<T, E>>,
+    opciones: { vigente?: (valor: T) => boolean | PromiseLike<boolean>; ahora?: () => number; expiraAntesDe?: number } = {}
+  ): Promise<Lectura<T, E> & { cacheada: boolean; expira: number | null }> {
     const ahora = opciones.ahora ?? Date.now;
     const hay = this.guardado.get(clave);
     if (hay && hay.expira > ahora()) {
       // Reinsertar la deja como la más reciente.
       this.guardado.delete(clave);
       this.guardado.set(clave, hay);
-      return { data: hay.valor, error: null, cacheada: true };
+      return { data: hay.valor, error: null, cacheada: true, expira: hay.expira };
     }
     if (hay) this.guardado.delete(clave);
 
-    const pendiente = this.enCurso.get(clave) as Promise<Lectura<T, E>> | undefined;
+    const pendiente = this.enCurso.get(clave) as Promise<Lectura<T, E> & { expira: number | null }> | undefined;
     if (pendiente) return { ...(await pendiente), cacheada: false };
 
-    const lectura = (async (): Promise<Lectura<T, E>> => {
+    const lectura = (async (): Promise<Lectura<T, E> & { expira: number | null }> => {
       const leida = await cargar();
-      if (leida.error || leida.data === null) return leida;
+      if (leida.error || leida.data === null) return { data: leida.data, error: leida.error, expira: null };
       const valor = congelar(leida.data);
       const sirve = opciones.vigente ? await opciones.vigente(valor) : true;
-      if (sirve) this.guardar(clave, valor, ahora() + this.ttlMs);
-      return { data: valor, error: null };
+      let expira: number | null = null;
+      if (sirve) {
+        expira = Math.min(ahora() + this.ttlMs, opciones.expiraAntesDe ?? Number.POSITIVE_INFINITY, leida.expira ?? Number.POSITIVE_INFINITY);
+        this.guardar(clave, valor, expira);
+      }
+      return { data: valor, error: null, expira };
     })();
     this.enCurso.set(clave, lectura);
     try {

@@ -9,6 +9,7 @@ import { publicarSchema } from "@/lib/ventas/esquemas";
 import { argumentosPublicar, errorConCodigo, leerResultadoPublicar } from "@/lib/ventas/http";
 import type { PublicarRespuesta } from "@/lib/ventas/tipos-api";
 import { asegurarFotoReferencia, rolDeEvento } from "@/lib/proyeccion/viva";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -23,7 +24,7 @@ const NO_ENCONTRADA = "Carga no encontrada.";
  * `{ esperado, medido, diferencias }`. `409` también si ya no estaba `en_curso`. 07k: al publicar, toma la foto de referencia
  * de la proyección viva para el último mes terminado (si falla, no deshace la publicación).
  */
-export async function POST(request: NextRequest, { params }: Params) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest, { params }: Params) {
   const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
 
@@ -75,4 +76,4 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   const cuerpo: PublicarRespuesta = { carga: aCargaApi(carga as CargaLeida), medido: r.medido, reemplaza: r.reemplaza };
   return ok(cuerpo);
-}
+});

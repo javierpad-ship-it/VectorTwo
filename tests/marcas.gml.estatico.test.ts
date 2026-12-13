@@ -27,10 +27,10 @@ const archivo = (ruta: string) => {
 };
 const sinComentarios = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 const metodos = (texto: string) =>
-  [...texto.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1]).sort();
+  [...texto.matchAll(/export (?:async|const \w+ = conEpocaMaestros\(async) function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1]).sort();
 /** Para cada handler, el guard con el que empieza. */
 function guards(texto: string): { metodo: string; guard: string | null }[] {
-  return [...texto.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\([^)]*\)\s*\{\s*(?:const \{[^}]*\} = await (\w+)\(\);)?/g)].map(
+  return [...texto.matchAll(/export (?:async|const \w+ = conEpocaMaestros\(async) function (GET|POST|PUT|PATCH|DELETE)\([^)]*\)\s*\{\s*(?:const \{[^}]*\} = await (\w+)\(\);)?/g)].map(
     (m) => ({ metodo: m[1], guard: m[2] ?? null })
   );
 }

@@ -9,6 +9,7 @@ import { aTiendaFila, referentesDe } from "@/lib/tiendas/consultas";
 import { hoyLima } from "@/lib/tiendas/estado";
 import { motivoRechazoEliminar, motivoRechazoReferencia, motivoRechazoTienda } from "@/lib/tiendas/reglas";
 import { contarHechos } from "@/lib/ventas/consultas";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -21,7 +22,7 @@ const NO_ENCONTRADA = "Tienda no encontrada.";
  * `{ ...actual, ...cambio }` antes de escribir (`400`); únicos repetidos →
  * `409`. La respuesta lleva el `estado` calculado con `hoyLima()`.
  */
-export async function PATCH(request: NextRequest, { params }: Params) {
+export const PATCH = conEpocaMaestros(async function PATCH(request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -59,7 +60,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     if (ref) referentes = referentesDe([ref]);
   }
   return ok(aTiendaFila(data, hoyLima(), true, referentes));
-}
+});
 
 /**
  * Elimina la tienda (`requirePlanner`); `409` con el conteo si tiene venta o
@@ -67,7 +68,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
  * referencia de otra tienda o está en una proyección (M7), la FK `restrict` responde
  * `409` con un mensaje propio (`traducirErrorDb`).
  */
-export async function DELETE(_request: NextRequest, { params }: Params) {
+export const DELETE = conEpocaMaestros(async function DELETE(_request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -92,4 +93,4 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
   const { error: err } = await db.from("tiendas").delete().eq("id", id);
   if (err) return traducirErrorDb(err, "eliminar tienda");
   return ok({ id });
-}
+});

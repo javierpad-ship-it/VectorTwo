@@ -17,6 +17,7 @@ import {
   rechazoCrearUbicacion,
 } from "@/lib/tiendas/ubicaciones";
 import type { ErrorNombreEsTienda } from "@/lib/tiendas/tipos-api";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -26,7 +27,7 @@ type Params = { params: Promise<{ id: string }> };
  * `nota: ""` o `null` la borra; ausente, no se toca. Devuelve la fila con
  * `sin_efecto: null`.
  */
-export async function PATCH(request: NextRequest, { params }: Params) {
+export const PATCH = conEpocaMaestros(async function PATCH(request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -57,10 +58,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   const { data, error: err } = await editarUbicacionIgnorada(db, id, cambio);
   if (err) return traducirErrorDb(err, "editar ubicación ignorada");
   return ok(aUbicacionIgnoradaApi(data));
-}
+});
 
 /** Quita la ubicación de la lista (`requirePlanner`): borra la fila. `404` si no existe; nunca `409` (nada cuelga de ella). */
-export async function DELETE(_request: NextRequest, { params }: Params) {
+export const DELETE = conEpocaMaestros(async function DELETE(_request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -75,4 +76,4 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
   const { error: err } = await eliminarUbicacionIgnorada(db, id);
   if (err) return traducirErrorDb(err, "quitar ubicación ignorada");
   return ok({ id });
-}
+});

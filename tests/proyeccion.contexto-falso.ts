@@ -7,6 +7,7 @@ import type { ContextoCalculo } from "@/lib/proyeccion/contexto";
 import type { Catalogo } from "@/lib/proyeccion/persistencia";
 import type { Tables } from "@/lib/supabase/database.types";
 import type { NodoProy, TemporadaFactor, TiendaProy } from "@/lib/proyeccion/tipos";
+import { invalidarMaestros } from "@/lib/api/epoca-maestros";
 import { estado as baseFalsa, sembrar } from "./proyeccion.fake-db";
 import { AM, GEN, MUN, agrupaciones, configFlujo, factores, hechosBase, meses, nodos, periodos, tiendas, vigentes, type Hecho } from "./proyeccion.fixture";
 
@@ -157,7 +158,15 @@ const nodosVigentes = (): NodoProy[] =>
     .map((n) => (contexto.nodoMundo[n.gml_id] ? { ...n, mundo_id: contexto.nodoMundo[n.gml_id], mundo: NOMBRE_MUNDO[contexto.nodoMundo[n.gml_id]] ?? n.mundo } : n))
     .map((n) => ({ ...n, equivalencias: n.equivalencias.map((q) => (contexto.eqAgrupacion[q.id] ? { ...q, agrupacion_estacionalidad_id: contexto.eqAgrupacion[q.id] } : q)) }));
 
+/**
+ * REND 1: el contexto y el catálogo simulados cambian a mitad de una prueba (`contexto.huellaFlujo = …`, `nodoMundo`, `eqAgrupacion`…), como si
+ * alguien escribiera un maestro. Cada vez que se arman suben la época de los maestros: así la caché de las lecturas (`cache-contexto.ts`) nunca
+ * los guarda (una carga durante la que cambió la época no se guarda, R2) y estas suites ven cada cambio como antes.
+ */
+const volatil = (): void => invalidarMaestros();
+
 export function catalogoFalso(): Catalogo {
+  volatil();
   const todos = nodosVigentes();
   return {
     nodos: new Map(
@@ -172,6 +181,7 @@ export function catalogoFalso(): Catalogo {
 }
 
 export function contextoFalso(): ContextoCalculo {
+  volatil();
   const nodosCalc: NodoProy[] = [
     ...nodosVigentes(),
     ...Array.from({ length: contexto.nodosExtra }, (_, i): NodoProy => ({

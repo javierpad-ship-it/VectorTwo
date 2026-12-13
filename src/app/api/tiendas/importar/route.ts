@@ -10,6 +10,7 @@ import { cargarEstadoTiendas } from "@/lib/tiendas/consultas";
 import { hoyLima } from "@/lib/tiendas/estado";
 import { enTandas, planificarImportacionTiendas } from "@/lib/tiendas/importar";
 import type { ConteosCrearTiendas, ReporteImportacionTiendas } from "@/lib/tiendas/tipos";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 const MENSAJE_CODIGO_REPETIDO_AL_APLICAR = "Ya existe una tienda con ese código. Vuelve a previsualizar.";
 
@@ -23,7 +24,7 @@ const MENSAJE_CODIGO_REPETIDO_AL_APLICAR = "Ya existe una tienda con ese código
  * el resto sin duplicar. Nunca modifica tiendas existentes (salvo asignar la tienda de referencia de las
  * nuevas, columna opcional `TIENDA_REFERENCIA`, al final y con los ids ya creados). Sin transacción.
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -86,4 +87,4 @@ export async function POST(request: NextRequest) {
 
   const reporte: ReporteImportacionTiendas = { modo: "aplicar", hoy, ...plan.reporte, crear: creados };
   return ok(reporte);
-}
+});

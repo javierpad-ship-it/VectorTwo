@@ -78,7 +78,7 @@ describe("regla 32: ninguna ruta de M5 pasa más de 150 ids a `.in(...)`", () =>
     const rutas = src.filter((f) => f.ruta.startsWith("src/app/api/ventas/") && f.ruta.endsWith("route.ts"));
     expect(rutas.length).toBeGreaterThanOrEqual(7);
     for (const f of rutas) {
-      const handlers = f.texto.match(/export async function (GET|POST|PUT|PATCH|DELETE)\([^)]*\)\s*\{\s*(?:const \{[^}]*\} = await (\w+)\(\);)?/g) ?? [];
+      const handlers = f.texto.match(/export (?:async|const \w+ = conEpocaMaestros\(async) function (GET|POST|PUT|PATCH|DELETE)\([^)]*\)\s*\{\s*(?:const \{[^}]*\} = await (\w+)\(\);)?/g) ?? [];
       expect(handlers.length, f.ruta).toBeGreaterThan(0);
       for (const h of handlers) expect(h, `${f.ruta}: ${h}`).toContain("await requirePlanner()");
     }
@@ -94,7 +94,7 @@ describe("M5b regla 14: mapeos de combinación", () => {
 
   it("existen las cuatro rutas de la ficha con sus métodos", () => {
     const metodos = (ruta: string) =>
-      [...(rutas.find((f) => f.ruta === ruta)?.texto.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\(/g) ?? [])].map((m) => m[1]).sort();
+      [...(rutas.find((f) => f.ruta === ruta)?.texto.matchAll(/export (?:async|const \w+ = conEpocaMaestros\(async) function (GET|POST|PUT|PATCH|DELETE)\(/g) ?? [])].map((m) => m[1]).sort();
     expect(rutas.map((f) => f.ruta).sort()).toEqual([
       "src/app/api/ventas/mapeos/[id]/route.ts",
       "src/app/api/ventas/mapeos/importar/route.ts",
@@ -109,7 +109,7 @@ describe("M5b regla 14: mapeos de combinación", () => {
 
   it("todo handler bajo src/app/api/ventas/mapeos/ empieza con requirePlanner (nunca requireUser ni requireAdmin)", () => {
     for (const f of rutas) {
-      const handlers = f.texto.match(/export async function (GET|POST|PUT|PATCH|DELETE)\([^)]*\)\s*\{\s*(?:const \{[^}]*\} = await (\w+)\(\);)?/g) ?? [];
+      const handlers = f.texto.match(/export (?:async|const \w+ = conEpocaMaestros\(async) function (GET|POST|PUT|PATCH|DELETE)\([^)]*\)\s*\{\s*(?:const \{[^}]*\} = await (\w+)\(\);)?/g) ?? [];
       expect(handlers.length, f.ruta).toBeGreaterThan(0);
       for (const h of handlers) expect(h, `${f.ruta}: ${h}`).toContain("await requirePlanner()");
       expect(f.texto, f.ruta).not.toMatch(/requireUser|requireAdmin/);
@@ -173,7 +173,7 @@ describe("M5c regla 13: ubicaciones ignoradas", () => {
   const dir = "src/app/api/tiendas/ubicaciones-ignoradas/";
   const rutas = src.filter((f) => f.ruta.startsWith(dir) && f.ruta.endsWith("route.ts"));
   const metodos = (ruta: string) =>
-    [...(rutas.find((f) => f.ruta === ruta)?.texto.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\(/g) ?? [])].map((m) => m[1]).sort();
+    [...(rutas.find((f) => f.ruta === ruta)?.texto.matchAll(/export (?:async|const \w+ = conEpocaMaestros\(async) function (GET|POST|PUT|PATCH|DELETE)\(/g) ?? [])].map((m) => m[1]).sort();
 
   it("existen las dos rutas de la ficha (cuatro handlers) con sus métodos", () => {
     expect(rutas.map((f) => f.ruta).sort()).toEqual([`${dir}[id]/route.ts`, `${dir}route.ts`]);
@@ -183,7 +183,7 @@ describe("M5c regla 13: ubicaciones ignoradas", () => {
 
   it("todo handler empieza con requirePlanner (lecturas incluidas; nunca requireUser ni requireAdmin) y usa supabaseAdmin, no supabaseServer", () => {
     for (const f of rutas) {
-      const handlers = f.texto.match(/export async function (GET|POST|PUT|PATCH|DELETE)\([^)]*\)\s*\{\s*(?:const \{[^}]*\} = await (\w+)\(\);)?/g) ?? [];
+      const handlers = f.texto.match(/export (?:async|const \w+ = conEpocaMaestros\(async) function (GET|POST|PUT|PATCH|DELETE)\([^)]*\)\s*\{\s*(?:const \{[^}]*\} = await (\w+)\(\);)?/g) ?? [];
       expect(handlers.length, f.ruta).toBeGreaterThan(0);
       for (const h of handlers) expect(h, `${f.ruta}: ${h}`).toContain("await requirePlanner()");
       expect(f.texto, f.ruta).not.toMatch(/requireUser|requireAdmin|supabaseServer/);

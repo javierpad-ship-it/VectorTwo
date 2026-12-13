@@ -126,7 +126,7 @@ describe("06d: pureza de la lógica", () => {
 
 describe("06d: las rutas", () => {
   it("existen exactamente dos rutas con sus métodos", () => {
-    const metodos = (t: string) => [...t.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1]).sort();
+    const metodos = (t: string) => [...t.matchAll(/export (?:async|const \w+ = conEpocaMaestros\(async) function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1]).sort();
     const esperado: Record<string, string[]> = {
       "src/app/api/curvas/genero-mundo/route.ts": ["GET"],
       "src/app/api/curvas/genero-mundo/[clave]/route.ts": ["GET", "POST"],
@@ -150,7 +150,7 @@ describe("06d: las rutas", () => {
   it("cada handler empieza con el guard como primera sentencia", () => {
     for (const r of RUTAS) {
       const t = sinComentarios(r.texto);
-      for (const m of t.matchAll(/export async function (GET|POST)\([^)]*\)\s*\{\s*([^\n]*)/g)) {
+      for (const m of t.matchAll(/export (?:async|const \w+ = conEpocaMaestros\(async) function (GET|POST)\([^)]*\)\s*\{\s*([^\n]*)/g)) {
         expect(m[2], `${r.ruta} ${m[1]}`).toMatch(/await requirePlanner\(\)/);
       }
     }

@@ -5,6 +5,7 @@ import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { aprobarRepartoSchema } from "@/lib/marcas-barrer/esquemas";
 import { leerMarcaId } from "@/lib/marcas-barrer/rutas";
 import { aprobarReparto, leerRepartos } from "@/lib/marcas-barrer/servicio";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 type Params = { params: Promise<{ marcaId: string }> };
 
@@ -30,7 +31,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
  * `suma_invalida`, `nota_requerida`, `sin_cerrada` (fuente `cerrada` sin cerrada), `fila_desconocida`, `modalidad_no_barrer`,
  * `marca_en_conjunto`, `sin_datos`. Las filas de resto llegan expandidas por `g`.
  */
-export async function POST(request: NextRequest, { params }: Params) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest, { params }: Params) {
   const { perfil, response } = await requirePlanner();
   if (response) return response;
 
@@ -42,4 +43,4 @@ export async function POST(request: NextRequest, { params }: Params) {
   const r = await aprobarReparto(supabaseAdmin(), marcaId, datos, { id: perfil.id, nombre: perfil.nombre });
   if (r.respuesta) return r.respuesta;
   return ok(r.data, 201);
-}
+});

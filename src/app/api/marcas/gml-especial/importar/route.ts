@@ -10,6 +10,7 @@ import { cargarEstadoGml } from "@/lib/marcas/gml/estado";
 import { importarGmlSchema } from "@/lib/marcas/gml/esquemas";
 import { planificarImportacionGml } from "@/lib/marcas/gml/importar";
 import type { ReporteImportacionGml } from "@/lib/marcas/tipos-api";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Importador de marcas relevantes por GML, la hoja `MARCA, GENERO, MUNDO,
@@ -22,7 +23,7 @@ import type { ReporteImportacionGml } from "@/lib/marcas/tipos-api";
  * con `modalidad_destino_requerida`. Sin transacción: si algo falla, `500` con lo hecho y reimportar
  * completa el resto sin duplicar.
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -78,4 +79,4 @@ export async function POST(request: NextRequest) {
     crear: { ...plan.reporte.crear, asignaciones: insertadas },
   };
   return ok(reporte);
-}
+});

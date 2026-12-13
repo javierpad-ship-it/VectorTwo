@@ -7,6 +7,7 @@ import { escribirConjuntos, leerAgrupacionesMarca, leerMarcas } from "@/lib/marc
 import { importarConjuntosSchema } from "@/lib/marcas/conjuntos/esquemas";
 import { planificarImportacionConjuntos } from "@/lib/marcas/conjuntos/importar";
 import type { ReporteImportacionConjuntos } from "@/lib/marcas/tipos-api";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 /**
  * Importador de conjuntos, la hoja `MARCA, CONJUNTO` (`requirePlanner`, 02b).
@@ -17,7 +18,7 @@ import type { ReporteImportacionConjuntos } from "@/lib/marcas/tipos-api";
  * miembro. Sin transacción: si algo falla, `500` con lo hecho y reimportar
  * completa el resto sin duplicar.
  */
-export async function POST(request: NextRequest) {
+export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -49,4 +50,4 @@ export async function POST(request: NextRequest) {
 
   const reporte: ReporteImportacionConjuntos = { modo: "aplicar", ...plan.reporte };
   return ok(reporte);
-}
+});

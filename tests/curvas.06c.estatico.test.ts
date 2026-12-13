@@ -57,8 +57,8 @@ describe("06c · base de datos y rutas", () => {
     const ruta = "src/app/api/curvas/agrupaciones/[id]/composicion/route.ts";
     const t = sinComentarios(fuente(ruta));
     expect(t).toBeTruthy();
-    expect(t).toMatch(/export async function POST\([^)]*\)\s*\{\s*const \{ response \} = await requirePlanner\(\);\s*if \(response\) return response;/);
-    expect([...t.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1])).toEqual(["POST"]);
+    expect(t).toMatch(/export (?:async|const \w+ = conEpocaMaestros\(async) function POST\([^)]*\)\s*\{\s*const \{ response \} = await requirePlanner\(\);\s*if \(response\) return response;/);
+    expect([...t.matchAll(/export (?:async|const \w+ = conEpocaMaestros\(async) function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1])).toEqual(["POST"]);
     // p_red y p_hasta nunca vienen del cliente: el esquema del cuerpo es el de `calcular` (estricto) y la ruta los arma.
     expect(t).toContain("calcularAgrupacionSchema");
     expect(t).toContain("armarRedPorAnio(");

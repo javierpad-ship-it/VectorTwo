@@ -17,6 +17,7 @@ import {
   normalizarTratamiento,
 } from "@/lib/marcas/reglas";
 import type { EliminarMarcaRespuesta } from "@/lib/marcas/tipos-api";
+import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -38,7 +39,7 @@ const NO_ENCONTRADA = "Marca no encontrada.";
  * Únicos repetidos → `409`. Devuelve la fila completa (con `gml_asignados` y
  * `avisos_conjunto`).
  */
-export async function PATCH(request: NextRequest, { params }: Params) {
+export const PATCH = conEpocaMaestros(async function PATCH(request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -96,7 +97,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   if (cargado.error) return traducirErrorDb(cargado.error, "editar marca: leer estado");
   const [fila] = filasDeMarcas(cargado, new Set([id]));
   return ok(fila);
-}
+});
 
 /**
  * Elimina la marca (`requirePlanner`); `409` con el conteo si tiene venta o
@@ -106,7 +107,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
  * borra sus asignaciones por GML y la respuesta es `{ id, gml_eliminados }`.
  * Eliminar un miembro simplemente lo saca del conjunto.
  */
-export async function DELETE(_request: NextRequest, { params }: Params) {
+export const DELETE = conEpocaMaestros(async function DELETE(_request: NextRequest, { params }: Params) {
   const { response } = await requirePlanner();
   if (response) return response;
 
@@ -132,4 +133,4 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
   if (err) return traducirErrorDb(err, "eliminar marca");
   const cuerpo: EliminarMarcaRespuesta = { id, gml_eliminados: gml.cuenta };
   return ok(cuerpo);
-}
+});

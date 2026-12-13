@@ -468,13 +468,47 @@ export async function leerAgrupacionesDeTemporada(
 }
 
 /**
- * LA huella de composición de una temporada con `φ` (06e B2): `huellaTemporada` de las agrupaciones activas de la temporada y de `todo_el_ano` con la huella de sus
- * equivalencias activas. Es la ÚNICA función que la calcula: `sincronizarFactores` la escribe en `huella_composicion` y la evalúan igual el cierre de M7 y la pantalla
- * de GM (`factor_desfasado`). Si dos sitios la calcularan por separado, un factor recién sincronizado saldría «desfasado».
+ * LA huella de composición de una temporada con `φ` (06e B2), en memoria y pura (REND 1, §3.3): `huellaTemporada` de las agrupaciones ACTIVAS de la
+ * temporada y de `todo_el_ano` (si la pedida es `todo_el_ano`, solo esa) con la huella de sus equivalencias ACTIVAS. Las filas llegan en cualquier
+ * orden (`huellaComposicion` y `huellaTemporada` ordenan). Es la ÚNICA que la calcula: `leerHuellaComposicionTemporada` lee y la llama, y el contexto
+ * de cálculo la llama con las filas del catálogo. Si dos sitios la calcularan por separado, un factor recién sincronizado saldría «desfasado».
  */
+export function huellaComposicionDeFilas(
+  agrupaciones: readonly { readonly id: string; readonly temporada: string; readonly activo: boolean }[],
+  equivalencias: readonly { readonly id: string; readonly agrupacion_estacionalidad_id: string | null; readonly activo: boolean }[],
+  temporada: TemporadaAgrupacion
+): string {
+  const temporadas: readonly string[] = temporada === "todo_el_ano" ? ["todo_el_ano"] : [temporada, "todo_el_ano"];
+  const elegidas = agrupaciones.filter((a) => a.activo && temporadas.includes(a.temporada));
+  const porAgrupacion = new Map<string, string[]>(elegidas.map((a) => [a.id, []]));
+  for (const e of equivalencias) {
+    if (!e.activo || e.agrupacion_estacionalidad_id === null) continue;
+    porAgrupacion.get(e.agrupacion_estacionalidad_id)?.push(e.id);
+  }
+  return huellaTemporada(elegidas.map((a) => ({ id: a.id, temporada: temporadaDeFila(a.temporada), huella: huellaComposicion(porAgrupacion.get(a.id) ?? []) })));
+}
+
+/** La huella de composición de una temporada leída de la base: las mismas dos lecturas pequeñas de siempre y `huellaComposicionDeFilas`. */
 export async function leerHuellaComposicionTemporada(db: Db, temporada: TemporadaAgrupacion): Promise<{ data: string; error: PostgrestError | null }> {
-  const { data, error } = await leerAgrupacionesDeTemporada(db, temporada);
-  return { data: error ? "" : huellaTemporada(data), error };
+  const temporadas = temporada === "todo_el_ano" ? ["todo_el_ano"] : [temporada, "todo_el_ano"];
+  const agrupaciones = await leerTodo<{ id: string; temporada: string }>((d, h) =>
+    db.from("agrupaciones_estacionalidad").select("id, nombre, temporada").eq("activo", true).in("temporada", temporadas).order("id").range(d, h)
+  );
+  if (agrupaciones.error) return { data: "", error: agrupaciones.error };
+  const ids = agrupaciones.data.map((a) => a.id);
+  if (ids.length === 0) return { data: huellaComposicionDeFilas([], [], temporada), error: null };
+  const equivalencias = await leerTodo<{ id: string; agrupacion_estacionalidad_id: string | null }>((d, h) =>
+    db.from("equivalencias").select("id, agrupacion_estacionalidad_id").eq("activo", true).in("agrupacion_estacionalidad_id", ids).order("id").range(d, h)
+  );
+  if (equivalencias.error) return { data: "", error: equivalencias.error };
+  return {
+    data: huellaComposicionDeFilas(
+      agrupaciones.data.map((a) => ({ ...a, activo: true })),
+      equivalencias.data.map((e) => ({ ...e, activo: true })),
+      temporada
+    ),
+    error: null,
+  };
 }
 
 /** Id, nombre y temporada de las agrupaciones ACTIVAS (lectura mínima para Años Niño y `/anios`). */
