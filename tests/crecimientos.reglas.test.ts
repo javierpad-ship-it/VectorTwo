@@ -46,7 +46,15 @@ describe("regla 2 · R-N: cuándo la nota es obligatoria", () => {
     expect(notaObligatoria({ base_tipo: "acumulado", base_valor: 18.4, pct: 17.9 })).toBe(false);
     expect(notaObligatoria({ base_tipo: "acumulado", base_valor: 18.4, pct: 18.91 })).toBe(true);
     expect(notaObligatoria({ base_tipo: "acumulado", base_valor: 18.4, pct: 17.89 })).toBe(true);
-    expect(motivoNotaObligatoria({ base_tipo: "acumulado", base_valor: 18.4, pct: 15 })).toMatch(/3,4 puntos/);
+    expect(motivoNotaObligatoria({ base_tipo: "acumulado", base_valor: 18.4, pct: 15 })).toMatch(/3\.4 puntos/);
+  });
+
+  it("el motivo escribe los números con punto decimal y sin ceros de relleno (hasta dos decimales)", () => {
+    expect(motivoNotaObligatoria({ base_tipo: "acumulado", base_valor: 18.4, pct: 15 })).toBe(
+      "Tu porcentaje difiere 3.4 puntos de la base elegida (18.4 %): explica por qué en la nota."
+    );
+    expect(motivoNotaObligatoria({ base_tipo: "acumulado", base_valor: 10.25, pct: 12 })).toContain("difiere 1.75 puntos de la base elegida (10.25 %)");
+    expect(motivoNotaObligatoria({ base_tipo: "acumulado", base_valor: 8, pct: 10 })).toContain("difiere 2 puntos de la base elegida (8 %)");
   });
 });
 

@@ -167,9 +167,9 @@ describe("textos", () => {
     expect(textoUbicacion({ pais: "Perú", region: null })).toBe("Perú");
     expect(textoUbicacion({ pais: null, region: null })).toBe("—");
   });
-  it("parecidos: «mismo nombre sin la razón social» o la similitud con coma decimal (0,83)", () => {
+  it("parecidos: «mismo nombre sin la razón social» o la similitud con punto decimal (0.83)", () => {
     expect(textoParecido({ id: "1", nombre: "Proveedor Norte Ltd.", similitud: 1, motivo: "misma_razon_social" })).toBe("Proveedor Norte Ltd. (mismo nombre sin la razón social)");
-    expect(textoParecido({ id: "2", nombre: "Textiles Delta Ltd.", similitud: 0.83, motivo: "similar" })).toBe("Textiles Delta Ltd. (0,83)");
+    expect(textoParecido({ id: "2", nombre: "Textiles Delta Ltd.", similitud: 0.83, motivo: "similar" })).toBe("Textiles Delta Ltd. (0.83)");
   });
   it("la ayuda de plazos suma producción y tránsito: 45 + 35 = 80 días", () => {
     expect(ayudaPlazos("45", "35")).toBe("Llegada estimada ≈ fecha de compra + 80 días.");

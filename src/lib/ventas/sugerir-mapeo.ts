@@ -1,4 +1,5 @@
 import { aCodigo, normalizarNombre } from "@/lib/arbol/normalizar";
+import { formatearDecimal } from "@/lib/formato";
 import type { EstadoImportacion } from "@/lib/arbol/importar";
 import type { OrigenMapeo, SugerenciaMapeo } from "./tipos-mapeo";
 
@@ -21,8 +22,8 @@ export const MAX_SUGERENCIAS = 3;
 export const UMBRAL_SUSTITUTO = 0.8;
 
 const redondear2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
-/** `0,86` (coma decimal, para pantalla). */
-const fmt = (x: number) => x.toFixed(2).replace(".", ",");
+/** Dos decimales con el formato `es-PE` de la app (punto decimal), para pantalla: `0.86`. */
+const fmt = (x: number) => formatearDecimal(x, 2);
 
 // ─── Similitud ───
 

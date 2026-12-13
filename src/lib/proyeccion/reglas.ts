@@ -10,6 +10,7 @@ import {
   type ReaprobarCierreApi,
 } from "./tipos-api";
 import type { PeriodoEfectoApi } from "@/lib/curvas/tipos-api";
+import { formatearNumero } from "@/lib/formato";
 
 /**
  * Reglas de estado de la proyección (ficha 07, reglas 36 a 39). Puras: el handler las llama y no las reimplementa.
@@ -129,7 +130,7 @@ export function motivoRechazoArchivarCerrada(args: { estado: EstadoProyeccion; a
 export function motivoParametrosDisponibilidad(p: { umbral_disponibilidad: number; disponibilidad_minima?: number }): string | null {
   const minima = p.disponibilidad_minima;
   if (minima === undefined || minima <= p.umbral_disponibilidad) return null;
-  const pc = (x: number) => `${Math.round(x * 1000) / 10} %`.replace(".", ",");
+  const pc = (x: number) => `${formatearNumero(Math.round(x * 1000) / 10)} %`;
   return `La disponibilidad mínima (${pc(minima)}) no puede superar el umbral de disponibilidad (${pc(p.umbral_disponibilidad)}): baja la mínima o sube el umbral.`;
 }
 
@@ -290,8 +291,8 @@ export function bloqueosNinoDeCierre(b: BloqueosNino | undefined, anioEnCurso: n
       codigo: "factor_faltante",
       mensaje:
         faltan.length === 1
-          ? `Falta el factor del Niño de ${lista[0]}: sin él la base de ${anioEnCurso + 1} no se corrige. Escríbelo en Factores del Niño (1,00 si no hubo efecto) y recalcula.`
-          : `Faltan los factores del Niño de ${lista.join(" y ")}: sin ellos la base de ${anioEnCurso + 1} no se corrige. Escríbelos en Factores del Niño (1,00 si no hubo efecto) y recalcula.`,
+          ? `Falta el factor del Niño de ${lista[0]}: sin él la base de ${anioEnCurso + 1} no se corrige. Escríbelo en Factores del Niño (1.00 si no hubo efecto) y recalcula.`
+          : `Faltan los factores del Niño de ${lista.join(" y ")}: sin ellos la base de ${anioEnCurso + 1} no se corrige. Escríbelos en Factores del Niño (1.00 si no hubo efecto) y recalcula.`,
       detalle: { faltan: faltan.map((f) => ({ anio: f.anio, temporada: f.temporada })) },
     });
   }

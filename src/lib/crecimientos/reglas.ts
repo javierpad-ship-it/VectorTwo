@@ -1,4 +1,5 @@
 import { anioDe, redondear } from "@/lib/curvas/anios";
+import { formatearNumero } from "@/lib/formato";
 import { claseDeAnio, type PeriodoParaClase } from "@/lib/curvas/atipicos";
 import { UMBRAL_CORRECCION_NINO, type EstadoProyeccion, type SobreBase } from "@/lib/proyeccion/tipos-api";
 import { valorDeBase } from "./referencias";
@@ -38,7 +39,8 @@ export function motivoRechazoAnioSiguienteAtipico(anio: number, meses: readonly 
 }
 
 const r2 = (n: number) => redondear(n, 2);
-const coma = (n: number) => String(r2(n)).replace(".", ",");
+/** Hasta dos decimales, sin ceros de relleno, con el formato `es-PE` de la app (punto decimal): `3.4`, `0.75`, `2`. */
+const dosDec = (n: number) => formatearNumero(r2(n));
 const nota = (n: string | null | undefined): string | null => {
   const t = n?.trim();
   return t ? t : null;
@@ -124,7 +126,7 @@ export function motivoNotaObligatoria(e: EntradaNota): string | null {
   if (e.base_tipo === "ninguna") return "Sin una base elegida, explica en la nota de dónde sale el porcentaje.";
   if (e.base_valor === null) return "La base elegida no se pudo calcular: explica en la nota de dónde sale el porcentaje.";
   if (Math.abs(r2(e.pct - e.base_valor)) > TOLERANCIA_NOTA_PP) {
-    return `Tu porcentaje difiere ${coma(Math.abs(e.pct - e.base_valor))} puntos de la base elegida (${coma(e.base_valor)} %): explica por qué en la nota.`;
+    return `Tu porcentaje difiere ${dosDec(Math.abs(e.pct - e.base_valor))} puntos de la base elegida (${dosDec(e.base_valor)} %): explica por qué en la nota.`;
   }
   if (e.variante === "bruto" && e.hay_nino === true && e.periodo_toca_nino === true) {
     return "Elegiste la base real en un género y mundo que tuvo Niño: el porcentaje se escribe sobre 2026 corregido, así que explica en la nota por qué usas la cifra real.";

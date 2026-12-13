@@ -218,35 +218,39 @@ describe("textos de estado de la conciliación", () => {
     expect(textoEstadoQlik(base)).toEqual({ nivel: "exacto", texto: "Coincide (exacto)" });
     expect(textoEstadoQlik({ ...base, medida: "venta_soles", diferencia_qlik: -143, diferencia_relativa: 0.00004 })).toEqual({
       nivel: "tolerancia",
-      texto: `Coincide dentro de la tolerancia: S/${NB}143 (0,004${NB}%)`,
+      texto: `Coincide dentro de la tolerancia: S/${NB}143 (0.004${NB}%)`,
     });
     expect(textoEstadoQlik({ ...base, estado_qlik: "difiere", diferencia_qlik: -1, diferencia_relativa: 1 / 54_763 }).texto).toBe(
-      `Difiere: 1${NB}unidad (0,0018${NB}%)`
+      `Difiere: 1${NB}unidad (0.0018${NB}%)`
     );
     expect(textoEstadoQlik({ ...base, estado_qlik: "difiere", diferencia_qlik: 3, diferencia_relativa: 0.0003 }).texto).toBe(
-      `Difiere: 3${NB}unidades (0,03${NB}%)`
+      `Difiere: 3${NB}unidades (0.03${NB}%)`
     );
     expect(textoEstadoQlik({ ...base, medida: "costo_vendido", estado_qlik: "difiere", diferencia_qlik: 12_345, diferencia_relativa: 0.012 })).toEqual({
       nivel: "difiere",
-      texto: `Difiere: S/${NB}12${NB}345 (1,2${NB}%)`,
+      texto: `Difiere: S/${NB}12${NB}345 (1.2${NB}%)`,
     });
+    expect(textoEstadoQlik({ ...base, medida: "venta_soles", estado_qlik: "difiere", diferencia_qlik: 0.5, diferencia_relativa: 0.00001 }).texto).toBe(
+      `Difiere: S/${NB}0.50 (0.001${NB}%)`
+    );
     expect(textoEstadoQlik({ ...base, estado_qlik: "sin_qlik", diferencia_qlik: null, diferencia_relativa: null }).nivel).toBe("sin_qlik");
   });
 
-  it("formatearPorcentaje usa coma decimal y más decimales cuanto más pequeño", () => {
-    expect(formatearPorcentaje(0.012)).toBe("1,2");
-    expect(formatearPorcentaje(0.0999 / 100)).toBe("0,0999");
-    expect(formatearPorcentaje(0.5 / 100)).toBe("0,5");
+  it("formatearPorcentaje usa punto decimal (el de la app) y más decimales cuanto más pequeño", () => {
+    expect(formatearPorcentaje(0.012)).toBe("1.2");
+    expect(formatearPorcentaje(0.0999 / 100)).toBe("0.0999");
+    expect(formatearPorcentaje(0.5 / 100)).toBe("0.5");
     expect(formatearPorcentaje(0)).toBe("0");
     expect(formatearPorcentaje(0.2)).toBe("20");
+    expect(formatearPorcentaje(12.345)).toBe("1,234.5");
   });
 
   it("trunca en vez de redondear: 999,96 sobre 1 000 000 (0,099996 %) no se muestra como 0,1", () => {
     const fraccion = 999.96 / 1_000_000;
-    expect(formatearPorcentaje(fraccion)).toBe("0,0999");
-    expect(formatearPorcentaje(0.009996)).toBe("0,99");
-    expect(formatearPorcentaje(0.09996)).toBe("9,9");
-    expect(formatearPorcentaje(0.000000001)).toBe("<0,0001");
+    expect(formatearPorcentaje(fraccion)).toBe("0.0999");
+    expect(formatearPorcentaje(0.009996)).toBe("0.99");
+    expect(formatearPorcentaje(0.09996)).toBe("9.9");
+    expect(formatearPorcentaje(0.000000001)).toBe("<0.0001");
     // estado de la fila: QlikView 1 000 000, comparable 1 000 999,96 → coincide (< 0,1 %), sin leerse como 0,1
     const venta = (comparable: number) => {
       const archivo = tally({ filas: 1, venta: Math.round(comparable * 100) });
@@ -254,10 +258,10 @@ describe("textos de estado de la conciliación", () => {
     };
     const coincide = venta(1_000_999.96);
     expect(coincide.estado_qlik).toBe("coincide");
-    expect(textoEstadoQlik(coincide).texto).toBe(`Coincide dentro de la tolerancia: S/${NB}1${NB}000 (0,0999${NB}%)`);
+    expect(textoEstadoQlik(coincide).texto).toBe(`Coincide dentro de la tolerancia: S/${NB}1${NB}000 (0.0999${NB}%)`);
     // y justo en 0,1 % difiere y se muestra 0,1
     const difiere = venta(1_001_000);
     expect(difiere.estado_qlik).toBe("difiere");
-    expect(textoEstadoQlik(difiere).texto).toBe(`Difiere: S/${NB}1${NB}000 (0,1${NB}%)`);
+    expect(textoEstadoQlik(difiere).texto).toBe(`Difiere: S/${NB}1${NB}000 (0.1${NB}%)`);
   });
 });

@@ -97,8 +97,8 @@ const decimalesDe = (texto: string): number => {
 /** El número como texto editable (sin ceros de relleno): `4`, `4.5`. */
 export const textoEditable = (n: number): string => String(Math.round(n * 100) / 100);
 
-/** Los meses de inventario con un decimal y coma decimal, como en la ficha: `4,0`. */
-export const formatearImi = (n: number): string => formatearDecimal(n, 1).replace(".", ",");
+/** Los meses de inventario con un decimal y el formato de la app (punto decimal): `4.0`. */
+export const formatearImi = (n: number): string => formatearDecimal(n, 1);
 export const formatearPct = (n: number): string => `${formatearDecimal(n, n % 1 === 0 ? 0 : 1)} %`;
 /** `100 − % directo`: lo que sale del CD. */
 export const pctCd = (pctDirecto: number): number => Math.round((100 - pctDirecto) * 100) / 100;

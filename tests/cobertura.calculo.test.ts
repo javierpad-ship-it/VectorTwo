@@ -164,13 +164,15 @@ describe("C-4 · indicador de dic-26 con A a E", () => {
 });
 
 describe("C-5 · «99+» sobre el valor redondeado; la banda, sobre el real (decisión 480)", () => {
-  it("3,96 se ve 4,0 y es bajo; 8,04 se ve 8,0 y es exceso; 8,05 → 8,1 exceso; 0,95 → 1,0 quiebre; 98,96 → 99+", () => {
-    expect([etiquetaImi(3.96), bandaDe(3.96, P)]).toEqual(["4,0", "bajo"]);
-    expect([etiquetaImi(8.04), bandaDe(8.04, P)]).toEqual(["8,0", "exceso"]);
-    expect([etiquetaImi(8.05), bandaDe(8.05, P)]).toEqual(["8,1", "exceso"]);
-    expect([etiquetaImi(0.95), bandaDe(0.95, P)]).toEqual(["1,0", "quiebre"]);
+  it("3,96 se ve 4.0 y es bajo; 8,04 se ve 8.0 y es exceso; 8,05 → 8.1 exceso; 0,95 → 1.0 quiebre; 98,96 → 99+ (punto decimal en pantalla)", () => {
+    expect([etiquetaImi(3.96), bandaDe(3.96, P)]).toEqual(["4.0", "bajo"]);
+    expect([etiquetaImi(8.04), bandaDe(8.04, P)]).toEqual(["8.0", "exceso"]);
+    expect([etiquetaImi(8.05), bandaDe(8.05, P)]).toEqual(["8.1", "exceso"]);
+    expect([etiquetaImi(0.95), bandaDe(0.95, P)]).toEqual(["1.0", "quiebre"]);
     expect(etiquetaImi(98.96)).toBe("99+");
-    expect(etiquetaImi(98.94)).toBe("98,9");
+    expect(etiquetaImi(98.94)).toBe("98.9");
+    expect([0, 0.3, 12].map(etiquetaImi)).toEqual(["0.0", "0.3", "12.0"]);
+    expect([1.99, 3.99, 8.01, 98.94].map(etiquetaImi).join(" ")).not.toMatch(/\d,\d/);
   });
 });
 
@@ -185,8 +187,8 @@ describe("C-6 · cuatro bandas (ajuste de Javier, 2026-12-11): < 2 quiebre, 2–
     expect([0, 1.94, 2.5, 3.94, 6, 8.04, 12].map((x) => bandaDe(x, P))).toEqual(["quiebre", "quiebre", "bajo", "bajo", "sano", "exceso", "exceso"]);
   });
 
-  it("1,99 · 3,99 · 8,01 deciden con el valor real aunque se vean 2,0 · 4,0 · 8,0 (Javier, decisión 480): quiebre, bajo, exceso", () => {
-    expect([1.99, 3.99, 8.01].map(etiquetaImi)).toEqual(["2,0", "4,0", "8,0"]);
+  it("1,99 · 3,99 · 8,01 deciden con el valor real aunque se vean 2.0 · 4.0 · 8.0 (Javier, decisión 480): quiebre, bajo, exceso", () => {
+    expect([1.99, 3.99, 8.01].map(etiquetaImi)).toEqual(["2.0", "4.0", "8.0"]);
     expect([1.99, 3.99, 8.01].map((x) => bandaDe(x, P))).toEqual(["quiebre", "bajo", "exceso"]);
     expect([1.999999, 3.999999, 8.000001].map((x) => bandaDe(x, P))).toEqual(["quiebre", "bajo", "exceso"]);
     // Solo se tolera el error de coma flotante: con venta 0,1 + 0,2 + 0,3 el promedio es 0,20000000000000004 y 0,4 ÷ promedio da

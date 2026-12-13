@@ -855,7 +855,7 @@ export function construirInforme(entrada: EntradaInforme): ResultadoInforme {
     if (st.archivo.filas > 0 && st.filas_con_centavos === 0 && (st.archivo.venta !== 0 || st.archivo.costo !== 0 || st.archivo.stock_valorizado !== 0)) {
       agregarAviso(
         "cifras_enteras",
-        "Las cifras monetarias vienen en soles enteros: error máximo por fila de S/ 0,50, despreciable en los totales.",
+        "Las cifras monetarias vienen en soles enteros: error máximo por fila de S/ 0.50, despreciable en los totales.",
         new GrupoAviso()
       );
     }

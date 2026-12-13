@@ -181,7 +181,7 @@ describe("errores de la base de M7 traducidos", () => {
     expect(check("proyeccion_filas_nivel_equivalencia_check").mensaje).toContain("GMLE");
     expect(check("proyeccion_tiendas_rampa_check").mensaje).toBe("La rampa necesita entre 1 y 6 valores.");
     expect(check("proyeccion_tiendas_origen_check").mensaje).toContain("propuesta o manual");
-    expect(check("factores_volumen_atipico_ratio_aplicado_check").mensaje).toBe("El factor debe ser mayor que 0,05 y como máximo 3.");
+    expect(check("factores_volumen_atipico_ratio_aplicado_check").mensaje).toBe("El factor debe ser mayor que 0.05 y como máximo 3.");
     expect(check("proyecciones_estado_check").mensaje).toContain("proyección");
   });
 

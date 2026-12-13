@@ -25,7 +25,7 @@ describe("celdas", () => {
   it("el rango marca 'por defecto' solo cuando no se editó y el % directo muestra el del CD", () => {
     expect(html(createElement(CeldaImi, { valor: 4, defecto: true }))).toContain("por defecto");
     expect(html(createElement(CeldaImi, { valor: 3 }))).not.toContain("por defecto");
-    expect(html(createElement(CeldaImi, { valor: 4, defecto: true }))).toContain("4,0");
+    expect(html(createElement(CeldaImi, { valor: 4, defecto: true }))).toContain("4.0");
     const h = html(createElement(CeldaPctDirecto, { regla: { pct_directo: 80, pct_cd: 20 } }));
     expect(h).toContain("80 %");
     expect(h).toContain("del CD 20 %");

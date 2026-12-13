@@ -192,7 +192,7 @@ const MENSAJES_CHECK: ReadonlyArray<readonly [string, string]> = [
   ["proyeccion_tiendas_decision", "Una decisión necesita su origen (y sin decisión no hay origen)."],
   ["proyeccion_tiendas_origen", "El origen de la decisión de una tienda debe ser propuesta o manual."],
   ["proyeccion_tiendas_", "La tienda de la proyección no cumple las reglas de la base."],
-  ["factores_volumen_atipico_ratio_aplicado", "El factor debe ser mayor que 0,05 y como máximo 3."],
+  ["factores_volumen_atipico_ratio_aplicado", "El factor debe ser mayor que 0.05 y como máximo 3."],
   ["factores_volumen_atipico_nota_len", "La nota no puede superar 200 caracteres."],
   ["factores_volumen_atipico_", "El factor no cumple las reglas de la base."],
   // M13 (0020). La API ya valida con zod; esto es la red de seguridad.

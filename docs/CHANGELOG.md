@@ -2,6 +2,15 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.35.1 · M7 — 2026-12-13
+
+Parche de pantalla, sin migración ni rutas: los números que ve el usuario usan punto decimal en todas partes (convención de la app; la 0.34.1 ya lo había hecho en Conjuntos). Lo marcó QA en cuatro lugares y una búsqueda en el código encontró quince más.
+
+- **Los cuatro de QA:** razones de las sugerencias de mapeo en Venta y stock (`similar 0.89`), etiqueta del IMI en Inicio › Cobertura (`4.0`), IMI de Intercompany (`IMI 4.0–8.0`) y motivo de nota obligatoria en Crecimientos (`difiere 3.4 puntos … (18.4 %)`).
+- **Los demás:** parecido de proveedores, mensaje de parámetros de disponibilidad de la proyección, conciliación «frente a QlikView» (`1.2 %`, `S/ 0.50`), avisos del detalle del GM, `<0.1 %` en Venta y stock, y textos fijos de ayuda y validación con cifras (`±0.5`, `entre 0.3 y 0.9`, `1.10 veces`, etc.).
+- **Sin cambio:** la lectura de números (los campos siguen aceptando `4,5`), lo guardado, las celdas numéricas del Excel y el ejemplo del prompt de la IA (versionado; cambiarlo podría alterar las respuestas).
+- **Pruebas.** 11 887 en verde y 2 omitidas, en 542 archivos. Nueva `tests/formato.punto-decimal.test.ts`, con una guarda estática que falla si `src/` vuelve a usar `.replace(".", ",")`; se ajustaron nueve archivos que fijaban el texto con coma.
+
 ## 0.35.0 · M7 — 2026-12-13
 
 «Recalcular» de la proyección ya no se cae por una tanda lenta y muestra una barra con su avance; la búsqueda del Flujo vuelve a sobrevivir a «Quitar filtros» y gana su «×». Versión menor por la regla de la decisión 491: la barra es una función nueva visible. **Migración `0058`** (ya aplicada en Vector2) y **ruta nueva** `GET /api/proyeccion/proyecciones/[id]/avance`. Decisión 492. Hito: sección AW del checklist.

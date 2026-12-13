@@ -141,11 +141,12 @@ describe("números", () => {
     expect(leerDecimal("abc")).toBeNull();
     expect(leerDecimal("4,5,6")).toBeNull();
   });
-  it("el % del CD es 100 menos el directo y el IMI lleva un decimal", () => {
+  it("el % del CD es 100 menos el directo y el IMI lleva un decimal con punto decimal", () => {
     expect(pctCd(80)).toBe(20);
     expect(pctCd(33.33)).toBe(66.67);
-    expect(formatearImi(4)).toBe("4,0");
-    expect(formatearImi(7.5)).toBe("7,5");
+    expect(formatearImi(4)).toBe("4.0");
+    expect(formatearImi(7.5)).toBe("7.5");
+    expect(formatearImi(2.25)).toBe("2.3");
   });
 });
 

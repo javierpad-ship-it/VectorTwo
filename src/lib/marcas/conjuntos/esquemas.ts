@@ -17,8 +17,8 @@ export const miembrosSchema = z.object({
 export const sugerenciasConjuntosQuerySchema = z.object({
   umbral: z.coerce
     .number("umbral debe ser un número.")
-    .min(0.3, "umbral debe estar entre 0,3 y 0,9.")
-    .max(0.9, "umbral debe estar entre 0,3 y 0,9.")
+    .min(0.3, "umbral debe estar entre 0.3 y 0.9.")
+    .max(0.9, "umbral debe estar entre 0.3 y 0.9.")
     .default(0.5),
 });
 

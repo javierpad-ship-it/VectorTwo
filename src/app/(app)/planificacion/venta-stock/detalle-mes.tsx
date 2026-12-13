@@ -85,7 +85,7 @@ function PieConciliacion() {
   return (
     <p className="text-xs text-tinta-suave">
       QlikView no muestra las filas sin género, mundo ni línea (ni filas de totales): se comparan sus totales con el <strong className="font-medium text-tinta">comparable</strong> = archivo − no
-      comparable. Unidades y stock en unidades deben coincidir exactos; venta, costo y stock valorizado, con una diferencia menor al 0,1 % (las cifras enteras del CSV no dan igualdad
+      comparable. Unidades y stock en unidades deben coincidir exactos; venta, costo y stock valorizado, con una diferencia menor al 0.1 % (las cifras enteras del CSV no dan igualdad
       exacta).
     </p>
   );
@@ -479,7 +479,7 @@ function ItemAviso({ aviso }: { aviso: Aviso }) {
         )}
         {aviso.codigo === "cifras_enteras" && (
           <p className="text-xs text-tinta-suave">
-            Las cifras monetarias vienen en soles enteros; el error máximo por fila es de S/ 0,50 y es despreciable en los totales. No bloquea nada.
+            Las cifras monetarias vienen en soles enteros; el error máximo por fila es de S/ 0.50 y es despreciable en los totales. No bloquea nada.
           </p>
         )}
       </div>

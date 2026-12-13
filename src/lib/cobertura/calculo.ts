@@ -46,13 +46,15 @@ export function bandaDe(imi: Imi, p: Banda): BandaImi | null {
   return "exceso";
 }
 
-/** Texto de la celda: un decimal con coma; «99+» si el redondeado es ≥ 99; «sin venta» si es ∞; «—» si es nulo. */
+/** Texto de la celda: un decimal con punto decimal, como el resto de la app (`4.0`); «99+» si el redondeado es ≥ 99; «sin venta» si es ∞; «—» si es nulo. */
 export function etiquetaImi(imi: Imi): string {
   if (imi === null) return "—";
   if (imi === "inf") return "sin venta";
   const r = redondearImi(imi);
   if (r >= 99) return "99+";
-  return r.toFixed(1).replace(".", ",");
+  // Punto decimal, igual que `formatearDecimal(r, 1)` de `@/lib/formato` (por debajo de 99 no hay separador de miles); no se importa porque
+  // este archivo solo importa tipos (lo fija cobertura.estatico).
+  return r.toFixed(1);
 }
 
 // ─── Una línea (§5.6) ───

@@ -271,7 +271,7 @@ export const TEXTO_AVISO: Record<AvisoFila, { texto: string; tono: TonoAviso }> 
   apertura_tardia: { texto: "Abre tarde (o tiene una rampa muy baja): en su primer año vende menos de un cuarto de un año maduro. La cifra es baja porque la tienda vende pocos meses; revisa la fecha de apertura si no es lo esperado.", tono: "info" },
   cifra_excesiva: { texto: "Una cifra del método salió fuera de rango (por ejemplo, una venta mensual esperada desproporcionada): no se propone nada; escribe el total o revisa la venta mensual promedio esperada y la fecha de apertura en Tiendas.", tono: "alerta" },
   apertura_y_cierre: { texto: "Abre y cierra en el año siguiente: no se proyecta y un total que escribas no llega a la Matriz ni a Flujo. Si es real, avísalo para especificarlo.", tono: "alerta" },
-  venta_esperada_fuera_de_rango: { texto: "La venta mensual esperada, por 12, queda fuera de entre 0,3 y 3 veces la venta anual media de una tienda de la red: revisa que sea mensual y sin IGV.", tono: "info" },
+  venta_esperada_fuera_de_rango: { texto: "La venta mensual esperada, por 12, queda fuera de entre 0.3 y 3 veces la venta anual media de una tienda de la red: revisa que sea mensual y sin IGV.", tono: "info" },
   apertura_dudosa: { texto: "La tienda no vendió en un mes en que debía estar abierta: si abrió después, corrige la fecha de apertura en Tiendas.", tono: "alerta" },
   cierre_dudoso: { texto: "La tienda vendió después de su fecha de cierre o dejó de vender antes: revisa la fecha de cierre en Tiendas.", tono: "alerta" },
 };

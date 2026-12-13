@@ -1,7 +1,7 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.35.0 · M7`** (desde el 13-dic-2026; antes `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Versión esperada:** al pie del menú se lee **`v0.35.1 · M7`** (desde el 13-dic-2026; la 0.35.1 solo cambia comas decimales por puntos en cifras visibles; antes `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
 - **Qué cambió en la 0.35.0 · M7** (Proyección y Flujo; el resto de la app no cambia):
   - **Proyección › «Recalcular»**: lee la venta en tandas más chicas y reintenta una vez la que se corta por tiempo (el recálculo del 12-dic falló en la décima tanda). Mientras calcula, la cabecera muestra una **barra de avance** por etapas («Preparando…», «Leyendo la venta: *n* de *N*», «Calculando», «Guardando: *n* de *M*»), con porcentaje y «Empezó hace …». Si se apaga la pantalla del teléfono o se corta la red, al volver la barra sigue con la nota «… el cálculo sigue en el servidor». Prueba nueva **PRO-09** (escribe: **solo con el «sí» de Javier**).
   - **Flujo › «Buscar fila»**: el campo trae un botón «×» («Borrar búsqueda») y **«Quitar filtros» vuelve a conservar la búsqueda** (en la 0.34.1 la borraba). Prueba nueva **FLU-06**.
@@ -144,7 +144,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.35.0 · M7`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.35.1 · M7`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -1132,7 +1132,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.35.0 · M7?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.35.1 · M7?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área

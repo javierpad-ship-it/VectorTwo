@@ -14,6 +14,7 @@ import {
   motivoRechazoCerrar,
   motivoRechazoDecision,
   motivoRechazoHasta,
+  motivoParametrosDisponibilidad,
   puedeEliminar,
   ratioGuardable,
   type BloqueosNino,
@@ -241,7 +242,7 @@ describe("cerrar: lo que impide cerrar por el Niño (06e R16)", () => {
 
   it("mensajes en castellano llano: el faltante dice dónde escribirlo, el sin confirmar el valor, el de 2027 qué hacer", () => {
     const m = (b: BloqueosNino) => bloqueosNinoDeCierre(b, Y)[0].mensaje;
-    expect(m({ factorFaltante: [{ anio: 2026, temporada: "verano" }] })).toBe("Falta el factor del Niño de verano 2026: sin él la base de 2027 no se corrige. Escríbelo en Factores del Niño (1,00 si no hubo efecto) y recalcula.");
+    expect(m({ factorFaltante: [{ anio: 2026, temporada: "verano" }] })).toBe("Falta el factor del Niño de verano 2026: sin él la base de 2027 no se corrige. Escríbelo en Factores del Niño (1.00 si no hubo efecto) y recalcula.");
     expect(m({ factorFaltante: [{ anio: 2026, temporada: "invierno" }, { anio: 2026, temporada: "verano" }] })).toContain("Faltan los factores del Niño de invierno 2026 y verano 2026");
     expect(m({ factorSinConfirmar: [{ anio: 2026, temporada: "invierno", efectivo: 0.7 }] })).toBe(
       "El factor de invierno 2026 (0.70) es parcial y nadie lo confirmó con los datos de hoy: escríbelo en Factores del Niño (el mismo valor lo confirma)."
@@ -655,6 +656,17 @@ describe("esquemas de entrada", () => {
     expect(matrizQuerySchema.parse({}).por).toBe("arbol");
     expect(mensualQuerySchema.parse({ por_agrupacion: "1" })).toMatchObject({ bloque: "todas", por_agrupacion: true });
     expect(mensualQuerySchema.safeParse({ bloque: "xx" }).success).toBe(false);
+  });
+});
+
+describe("motivoParametrosDisponibilidad: el mensaje se lee con punto decimal", () => {
+  it("mínima por encima del umbral: los dos % con punto decimal y sin ceros de relleno; dentro del rango, null", () => {
+    expect(motivoParametrosDisponibilidad({ umbral_disponibilidad: 0.75, disponibilidad_minima: 0.8 })).toBe(
+      "La disponibilidad mínima (80 %) no puede superar el umbral de disponibilidad (75 %): baja la mínima o sube el umbral."
+    );
+    expect(motivoParametrosDisponibilidad({ umbral_disponibilidad: 0.125, disponibilidad_minima: 0.255 })).toContain("(25.5 %) no puede superar el umbral de disponibilidad (12.5 %)");
+    expect(motivoParametrosDisponibilidad({ umbral_disponibilidad: 0.8, disponibilidad_minima: 0.8 })).toBeNull();
+    expect(motivoParametrosDisponibilidad({ umbral_disponibilidad: 0.8 })).toBeNull();
   });
 });
 

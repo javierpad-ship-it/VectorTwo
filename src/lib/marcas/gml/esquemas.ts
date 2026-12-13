@@ -111,8 +111,8 @@ export const sugerenciasQuerySchema = z
       .default(4),
     min_participacion: z.coerce
       .number("min_participacion debe ser un número.")
-      .min(0, "min_participacion debe estar entre 0 y 0,5.")
-      .max(0.5, "min_participacion debe estar entre 0 y 0,5.")
+      .min(0, "min_participacion debe estar entre 0 y 0.5.")
+      .max(0.5, "min_participacion debe estar entre 0 y 0.5.")
       .default(0.05),
     medida: z.enum(["venta_soles", "unidades"], "La medida debe ser venta_soles o unidades.").default("venta_soles"),
   })

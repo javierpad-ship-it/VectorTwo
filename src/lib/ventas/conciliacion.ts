@@ -1,3 +1,4 @@
+import { formatearDecimal } from "@/lib/formato";
 import { aCentimos, redondear2 } from "./numeros";
 import {
   BASE_CONCILIACION,
@@ -150,23 +151,24 @@ function agrupar(n: number): string {
 }
 
 /**
- * Porcentaje (de una fracción) con coma decimal: 1,2 · 0,12 · 0,0018. TRUNCA hacia abajo en vez de
- * redondear, para que una diferencia de 0,099996 % no se lea "0,1" dentro de un "Coincide" (la regla
+ * Porcentaje (de una fracción) con el punto decimal de la app: 1.2 · 0.12 · 0.0018. TRUNCA hacia abajo en vez de
+ * redondear, para que una diferencia de 0,099996 % no se lea "0.1" dentro de un "Coincide" (la regla
  * es "< 0,1 %") ni una de 0,9996 % como "1". Una diferencia positiva por debajo de la última cifra
- * mostrada sale "<0,0001".
+ * mostrada sale "<0.0001".
  */
 export function formatearPorcentaje(fraccion: number): string {
   const p = Math.abs(fraccion) * 100;
   const dec = p >= 1 ? 1 : p >= 0.1 ? 2 : 4;
   const k = 10 ** dec;
   const truncado = Math.floor(p * k + 1e-9) / k; // el épsilon absorbe 0,0999 × 100 = 0,09989999…
-  if (truncado === 0) return p > 0 ? "<0,0001" : "0";
-  return truncado.toFixed(dec).replace(/\.?0+$/, "").replace(".", ",");
+  if (truncado === 0) return p > 0 ? "<0.0001" : "0";
+  // `truncado` ya tiene `dec` decimales exactos: el formateador no vuelve a redondear; solo se quitan los ceros de relleno.
+  return formatearDecimal(truncado, dec).replace(/\.?0+$/, "");
 }
 
 function cifra(medida: MedidaVenta, abs: number): string {
   if (esDinero(medida)) {
-    return abs >= 1 ? `S/${NBSP}${agrupar(abs)}` : `S/${NBSP}${abs.toFixed(2).replace(".", ",")}`;
+    return abs >= 1 ? `S/${NBSP}${agrupar(abs)}` : `S/${NBSP}${formatearDecimal(abs, 2)}`;
   }
   return `${agrupar(abs)}${NBSP}${abs === 1 ? "unidad" : "unidades"}`;
 }
@@ -174,8 +176,8 @@ function cifra(medida: MedidaVenta, abs: number): string {
 /**
  * Texto de la celda "Comparable frente a QlikView" y su nivel (para el color).
  *   - `Coincide (exacto)` con diferencia 0.
- *   - `Coincide dentro de la tolerancia: S/ 143 (0,004 %)` con diferencia distinta de 0.
- *   - `Difiere: 1 unidad (0,0018 %)` / `Difiere: S/ 12 345 (1,2 %)` (ámbar).
+ *   - `Coincide dentro de la tolerancia: S/ 143 (0.004 %)` con diferencia distinta de 0.
+ *   - `Difiere: 1 unidad (0.0018 %)` / `Difiere: S/ 12 345 (1.2 %)` (ámbar).
  *   - `Sin total de QlikView` si no se escribió (no es un error).
  */
 export function textoEstadoQlik(f: Pick<FilaConciliacion, "medida" | "estado_qlik" | "diferencia_qlik" | "diferencia_relativa">): {

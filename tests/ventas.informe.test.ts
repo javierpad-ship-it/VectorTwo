@@ -324,6 +324,7 @@ describe("avisos y notas (reglas 22, 23 y 26)", () => {
     expect(aviso(m, "costo_mayor_que_venta")?.filas).toBe(1);
     expect(aviso(m, "costo_sin_venta")?.filas).toBe(2);
     expect(aviso(m, "cifras_enteras")).toBeDefined();
+    expect(aviso(m, "cifras_enteras")?.mensaje).toContain("S/ 0.50");
     expect(aviso(m, "mes_abierto")).toBeUndefined();
     const abierto = mes(armar([{ mes: "Oct" }]), "2026-10");
     expect(aviso(abierto, "mes_abierto")?.severidad).toBe("aviso");

@@ -232,7 +232,7 @@ export function AprobarGM({
             </label>
             <Input id={ID_NOTA_GM} value={nota} onChange={(e) => setNota(e.target.value)} maxLength={300} disabled={ocupado} placeholder="Por qué este %" aria-describedby={`${ID_NOTA_GM}-ayuda`} />
             <span id={`${ID_NOTA_GM}-ayuda`} className={`mt-1 block text-xs ${motivoNota ? "text-alerta" : "text-tinta-suave"}`}>
-              {motivoNota ?? "Con el % igual a la base (±0,5 puntos) no hace falta nota."} {nota.length}/300
+              {motivoNota ?? "Con el % igual a la base (±0.5 puntos) no hace falta nota."} {nota.length}/300
             </span>
           </div>
         </div>

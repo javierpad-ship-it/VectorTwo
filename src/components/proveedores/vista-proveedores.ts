@@ -1,5 +1,6 @@
 import { dinero } from "@/components/compras/formato";
 import type { PersonaFechaApi } from "@/lib/compras/tipos-api";
+import { formatearDecimal } from "@/lib/formato";
 import { ACCIONES_PROVEEDOR, MAX_CONTACTOS_POR_PROVEEDOR, type AccionProveedor, type CampoFaltante } from "@/lib/proveedores/constantes";
 import { proveedorFichaSchema } from "@/lib/proveedores/esquemas";
 import { PAIS_EEUU } from "@/lib/proveedores/paises";
@@ -229,9 +230,9 @@ export function faltanDeListado(p: Pick<ProveedorListadoApi, "pais" | "identific
   return faltan;
 }
 
-const decimales = (x: number) => x.toFixed(2).replace(".", ",");
+const decimales = (x: number) => formatearDecimal(x, 2);
 
-/** `Proveedor Norte Ltd. (mismo nombre sin la razón social)` o `Textiles Delta Ltd. (0,83)`. */
+/** `Proveedor Norte Ltd. (mismo nombre sin la razón social)` o `Textiles Delta Ltd. (0.83)`. */
 export function textoParecido(p: ParecidoProveedorApi): string {
   return p.motivo === "misma_razon_social" ? `${p.nombre} (mismo nombre sin la razón social)` : `${p.nombre} (${decimales(p.similitud)})`;
 }

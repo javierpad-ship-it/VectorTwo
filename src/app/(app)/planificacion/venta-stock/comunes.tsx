@@ -31,15 +31,15 @@ export function formatearEntero(n: number | null | undefined): string {
   return formatearNumero(n);
 }
 
-/** Porcentaje con un decimal (`0.0213` → `2,1 %`); los valores muy chicos no se muestran como 0. */
+/** Porcentaje con un decimal (`0.0213` → `2.1 %`); los valores muy chicos no se muestran como 0. */
 export function formatearPct(fraccion: number): string {
   if (!Number.isFinite(fraccion)) return "—";
   const p = fraccion * 100;
-  if (p !== 0 && Math.abs(p) < 0.1) return `${p < 0 ? "-" : ""}<0,1 %`;
+  if (p !== 0 && Math.abs(p) < 0.1) return `${p < 0 ? "-" : ""}<0.1 %`;
   return `${p.toLocaleString("es-PE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
 }
 
-/** Porcentaje que ya viene en 0 a 100 (como lo calcula el informe): `2.13` → `2,1 %`. */
+/** Porcentaje que ya viene en 0 a 100 (como lo calcula el informe): `2.13` → `2.1 %`. */
 export function formatearPorcentaje(porcentaje: number): string {
   return formatearPct(porcentaje / 100);
 }

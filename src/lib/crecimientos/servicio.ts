@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json, Tables } from "@/lib/supabase/database.types";
 import { traducirErrorDb } from "@/lib/api/errores-db";
 import { error, errorConCodigo, ok } from "@/lib/api/respuestas";
+import { formatearNumero } from "@/lib/formato";
 import { leerNodos } from "@/lib/arbol/consultas";
 import { anioDe, hastaPorDefecto, redondear } from "@/lib/curvas/anios";
 import { claseDeAnio } from "@/lib/curvas/atipicos";
@@ -860,7 +861,8 @@ function conjuntoDe(ctx: ContextoGM, clave: ClaveGeneroMundo): Conjunto | null {
 }
 
 const aviso = (codigo: string, mensaje: string, detalle?: string[]): AvisoGMApi => (detalle ? { codigo, mensaje, detalle } : { codigo, mensaje });
-const coma = (n: number) => String(r2(n)).replace(".", ",");
+/** Hasta dos decimales, sin ceros de relleno, con el formato `es-PE` de la app (punto decimal): `8.8`, `12.35`, `5`. */
+const dosDec = (n: number) => formatearNumero(r2(n));
 
 /** El año normal más cercano a `Y` para el verano (`referenciaVolumen`): sin meses atípicos de verano y con los doce meses publicados. */
 function anioReferenciaVerano(ctx: ContextoGM): number | null {
@@ -953,12 +955,12 @@ export function armarDetalle(ctx: ContextoGM, clave: ClaveGeneroMundo): DetalleG
   if (porConfirmar.length > 0) avisos.push(aviso("factor_sin_confirmar", "El factor del Niño es parcial y nadie lo confirmó con los datos de hoy: escríbelo en Proyección → Factores del Niño (el mismo valor lo confirma).", porConfirmar));
   const cierre = calc.fila.cierre;
   if (hayNino && cierre && cierre.cierre_corregido !== null) {
-    const frente = cierre.pct_corregido === null ? "" : `, ${cierre.pct_corregido >= 0 ? "+" : ""}${coma(cierre.pct_corregido)} % frente a ${ctx.y - 1}`;
+    const frente = cierre.pct_corregido === null ? "" : `, ${cierre.pct_corregido >= 0 ? "+" : ""}${dosDec(cierre.pct_corregido)} % frente a ${ctx.y - 1}`;
     avisos.push(aviso("anio_nino", `${ctx.y} fue Niño para este grupo: el % de ${ctx.anio} se escribe sobre ${ctx.y} corregido (${Math.round(cierre.cierre_corregido)} u en las mismas tiendas${frente}).`));
   }
   if (cierre?.motivo_nulo === "meses_faltantes") avisos.push(aviso("meses_faltantes", `Faltan meses publicados de ${ctx.y}: el cierre por curva no se puede calcular.`));
   if (cierre?.motivo_nulo === "sin_curva") avisos.push(aviso("sin_curva", "Alguna agrupación con venta no tiene curva vigente y el grupo no tiene ninguna otra: el cierre por curva no se puede calcular."));
-  else if (cierre?.sin_curva_pct) avisos.push(aviso("sin_curva", `El ${coma(cierre.sin_curva_pct)} % de lo vendido se cerró con la curva compuesta del grupo: alguna agrupación no tiene curva vigente.`));
+  else if (cierre?.sin_curva_pct) avisos.push(aviso("sin_curva", `El ${dosDec(cierre.sin_curva_pct)} % de lo vendido se cerró con la curva compuesta del grupo: alguna agrupación no tiene curva vigente.`));
   if (cierre?.avance_bajo) avisos.push(aviso("avance_bajo", `El avance de la curva es bajo: el cierre por curva es frágil y la base por defecto es el año completo ${ctx.y - 1}.`, cierre.agrupaciones_avance_bajo));
   const mesesAtipicoGM = mesesAtipicosDelAnio(ctx.anio, ctx.periodos, temporadasConVenta(c));
   if (mesesAtipicoGM.length > 0) avisos.push(aviso("anio_siguiente_atipico", mensajeAnioSiguienteAtipico(ctx.anio), mesesAtipicoGM));

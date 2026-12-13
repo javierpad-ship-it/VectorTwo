@@ -13,7 +13,7 @@ export function ComoExportar() {
             Exportar como <strong>CSV con cabecera</strong> (delimitado por comas). Si el diálogo deja elegir la codificación, UTF-8 (con BOM sirve).
           </li>
           <li>
-            Números <strong>sin separador de miles</strong> y con <strong>punto decimal</strong>. Hoy salen como soles enteros y es aceptable (error máximo por fila de S/ 0,50);
+            Números <strong>sin separador de miles</strong> y con <strong>punto decimal</strong>. Hoy salen como soles enteros y es aceptable (error máximo por fila de S/ 0.50);
             opcionalmente, fija dos decimales en el formato numérico del objeto.
           </li>
           <li>

@@ -473,7 +473,7 @@ describe("R16: factor de Y faltante, desfasado o sin confirmar bloquea el cierre
       expect(r.status).toBe(409);
       const c = await leer(r);
       expect(c.codigo).toBe("factor_faltante");
-      expect(c.error).toBe("Falta el factor del Niño de verano 2026: sin él la base de 2027 no se corrige. Escríbelo en Factores del Niño (1,00 si no hubo efecto) y recalcula.");
+      expect(c.error).toBe("Falta el factor del Niño de verano 2026: sin él la base de 2027 no se corrige. Escríbelo en Factores del Niño (1.00 si no hubo efecto) y recalcula.");
       expect(c.detalle).toEqual({ faltan: [{ anio: 2026, temporada: "verano" }] });
     }
     contexto.factores = conTodos;

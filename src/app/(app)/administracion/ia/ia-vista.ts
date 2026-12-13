@@ -280,7 +280,7 @@ const TEXTO_REGLA: Record<ReglaVeredictoIa, string> = {
   mayoria_gm: "no ganó en la mitad de los GM con 5 filas libres o más",
   genero: "empeoró más de un 10 % frente al mejor rival en HOMBRE, MUJER o el Resto",
   natural: "el natural de la IA no superó al de los dos rivales en D25",
-  contraste_d24: "en D24 (base corregida del Niño) pasó de 1,10 veces el error del método",
+  contraste_d24: "en D24 (base corregida del Niño) pasó de 1.10 veces el error del método",
   cobertura: "la cobertura de respuestas válidas quedó por debajo de 98 %",
   estabilidad: "la estabilidad entre D25 y E25 quedó peor que 5 %",
 };

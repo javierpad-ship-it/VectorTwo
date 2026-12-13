@@ -52,7 +52,7 @@ describe("regla 13: los diez casos de la ficha", () => {
         linea: "DENIM",
         equivalencia: "SKINNY",
         puntuacion: 0.89,
-        razon: "similar 0,89",
+        razon: "similar 0.89",
         fuerte: true,
       },
     ]);
@@ -92,7 +92,7 @@ describe("regla 13: los diez casos de la ficha", () => {
       linea: "PANTALON DRILL",
       equivalencia: "PANTALON DRILL",
       puntuacion: 0.96,
-      razon: "línea similar 0,96 · equivalencia igual a la línea",
+      razon: "línea similar 0.96 · equivalencia igual a la línea",
       fuerte: true,
     });
   });
@@ -101,7 +101,7 @@ describe("regla 13: los diez casos de la ficha", () => {
     const r = sug("HOMBRES", "URBANO", "DENIM", "SLIM");
     expect(r).toHaveLength(1);
     expect(r[0]).toMatchObject({ equivalencia_id: "s1-slim", genero: "HOMBRE", puntuacion: 0.91, fuerte: true });
-    expect(r[0].razon).toContain("género HOMBRES → HOMBRE (0,91)");
+    expect(r[0].razon).toContain("género HOMBRES → HOMBRE (0.91)");
     expect(r[0].razon).toContain("mismo nombre");
   });
 
@@ -177,6 +177,8 @@ describe("regla 13: invariantes", () => {
         expect(vigentes.vigente(s.equivalencia_id)).toBe(true);
         expect(s.fuerte).toBe(s.puntuacion >= UMBRAL_FUERTE);
         expect(s.razon.length).toBeGreaterThan(0);
+        // La razón se lee en pantalla: números con punto decimal (`similar 0.89`), nunca con coma.
+        expect(s.razon).not.toMatch(/\d,\d/);
         if (i > 0) expect(r[i - 1].puntuacion).toBeGreaterThanOrEqual(s.puntuacion);
       });
       expect(new Set(r.map((s) => s.equivalencia_id)).size).toBe(r.length);
