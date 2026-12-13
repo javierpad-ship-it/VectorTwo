@@ -1,7 +1,13 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.35.1 · M7`** (desde el 13-dic-2026; la 0.35.1 solo cambia comas decimales por puntos en cifras visibles; antes `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Versión esperada:** al pie del menú se lee **`v0.35.2 · UX 8`** (desde el 13-dic-2026; antes `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Qué cambió en la 0.35.2 · UX 8** (cabecera de Inicio y un arreglo del celular; el resto de la app no cambia):
+  - **Inicio**: el título ya no es «Hola, *nombre completo*», sino una frase según la hora de Lima con solo el nombre de pila («Buenos días, *nombre*», «¿Qué tal, *nombre*?»…); «Entraste como …» sigue, en letra chica. Debajo, la línea nueva «Tienes el X% de tus líneas fuera de rangos aceptables», con su desglose y «Ver cobertura». Prueba nueva **INI-15**.
+  - **«¿Cómo se lee esta pantalla?»**: en el celular ya no abre un hueco entre renglones (todas las pantallas que lo tienen). Se mira en INI-11.
+  - **Cambiadas**: GEN-01/GEN-02 (versión), ACC-01 (Inicio ya no siempre dice «Hola»), INI-01 (cabecera), INI-11 (celular) y la versión de §7.
+  - **Ya no aplica** ninguna prueba: no se quitó nada.
+  - Si una corrida empezó en la `0.35.1`, lo ya probado fuera de Inicio sigue valiendo; repetir GEN-01, INI-01, INI-11 e INI-15.
 - **Qué cambió en la 0.35.0 · M7** (Proyección y Flujo; el resto de la app no cambia):
   - **Proyección › «Recalcular»**: lee la venta en tandas más chicas y reintenta una vez la que se corta por tiempo (el recálculo del 12-dic falló en la décima tanda). Mientras calcula, la cabecera muestra una **barra de avance** por etapas («Preparando…», «Leyendo la venta: *n* de *N*», «Calculando», «Guardando: *n* de *M*»), con porcentaje y «Empezó hace …». Si se apaga la pantalla del teléfono o se corta la red, al volver la barra sigue con la nota «… el cálculo sigue en el servidor». Prueba nueva **PRO-09** (escribe: **solo con el «sí» de Javier**).
   - **Flujo › «Buscar fila»**: el campo trae un botón «×» («Borrar búsqueda») y **«Quitar filtros» vuelve a conservar la búsqueda** (en la 0.34.1 la borraba). Prueba nueva **FLU-06**.
@@ -144,7 +150,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.35.1 · M7`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.35.2 · UX 8`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -152,7 +158,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.35.0 · M7. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.35.2 · UX 8. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -190,7 +196,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** C
 - **Pantalla:** barra de direcciones
 - **Pasos:** 1) Escribir una por una las rutas de la fila C de §3.2. 2) Esperar 3 s en cada una.
-- **Resultado esperado:** cada una termina en Inicio («Hola, …»), como dice §3.2; nunca una tabla, el título de la pantalla negada ni un error 500.
+- **Resultado esperado:** cada una termina en Inicio (el saludo con el nombre de pila y «Entraste como **Comprador**.»), como dice §3.2; nunca una tabla, el título de la pantalla negada ni un error 500.
 - **Tipo:** SOLO LECTURA
 
 #### ACC-02 · Planner: rutas negadas
@@ -246,7 +252,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** `/` · «Inicio»
 - **Pasos:** 1) Abrir Inicio. 2) Anotar el orden de los bloques y cuánto tarda la cobertura en aparecer.
 - **Resultado esperado:**
-  - en orden: «Hola, *nombre*» con «Entraste como **Planner**.»; «Salud de la proyección viva» (solo A, P y G); «Pendientes» con «Nueva compra»; y «Cobertura de líneas · IMI a 3 meses»;
+  - en orden: el saludo del día con solo el nombre de pila, sin apellido ni correo (por ejemplo «Buenas tardes, *nombre*»), con «Entraste como **Planner**.» en letra chica y la línea «Tienes el X% de tus líneas fuera de rangos aceptables» (ver INI-15); «Salud de la proyección viva» (solo A, P y G); «Pendientes» con «Nueva compra»; y «Cobertura de líneas · IMI a 3 meses»;
   - con C no aparecen la salud de la viva ni «Mesa de decisión: *n* pendientes»;
   - la cobertura muestra «Cargando la cobertura de líneas…» mientras carga; más de 4 s se anota.
 - **Tipo:** SOLO LECTURA
@@ -364,6 +370,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
   - cada comprador y cada género es una tarjeta con su tabla corta;
   - cada agrupación de marca también es una tarjeta; con «Cruzar con» elegido, ver INI-14;
   - la grilla se desplaza a lo ancho dentro de su recuadro, con la columna Línea fija;
+  - desde la 0.35.2, el párrafo bajo el título con «¿Cómo se lee esta pantalla?» no tiene un hueco entre renglones y el botón se toca sin errar; en la cabecera, «Ver cobertura» no se parte en dos renglones;
   - la página no se sale de la pantalla.
 - **Tipo:** SOLO LECTURA
 
@@ -403,6 +410,19 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
   - una tarjeta por agrupación con su tabla corta; con cruce, bajo ella el rótulo «Por género» o «Por comprador», los nombres de las bandas una sola vez y cada subfila en dos renglones: arriba «nombre · N líneas», abajo las cuatro pastillas con el % de venta debajo;
   - el chip va en dos renglones («N agrupaciones» / «3 géneros»);
   - nada se sale de la pantalla a lo ancho, aunque el nombre del comprador sea largo.
+- **Tipo:** SOLO LECTURA
+
+#### INI-15 · Saludo y línea «fuera de rangos aceptables» (nueva en 0.35.2)
+- **Rol:** A o P (repetir con C y, si hay, G)
+- **Pantalla:** `/` · «Inicio», cabecera
+- **Pasos:** 1) Leer el título y anotar la frase. 2) Recargar dos veces. 3) Leer la línea bajo el saludo. 4) Sin tocar filtros, comparar con «Salud general» de la cobertura. 5) Cambiar el mes y «Mis GM» / «Todas» de la cobertura. 6) Pulsar «Ver cobertura».
+- **Resultado esperado:**
+  - el título lleva solo el nombre de pila (nunca apellido ni correo) y no cambia al recargar;
+  - mientras carga se ven dos renglones grises, nunca «0%»; después, «Tienes el X% de tus líneas fuera de rangos aceptables» (o «Ninguna de tus líneas está fuera de rangos aceptables») y, más chico, «N con poco stock (IMI < 2) · M con exceso (IMI > 8), de T con IMI al cierre de *mes* · Ver cobertura»;
+  - con A o P, X coincide con Quiebre + Exceso de la fila Total de «Salud general» en su estado inicial (un punto de diferencia como mucho, por redondeo);
+  - al cambiar los filtros de la cobertura, la línea de la cabecera no cambia;
+  - con C, T es menor (solo sus líneas); con G, el mismo T que A o P;
+  - «Ver cobertura» baja al título «Cobertura de líneas».
 - **Tipo:** SOLO LECTURA
 
 ### HUE · Compras › Huecos
@@ -1132,7 +1152,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.35.1 · M7?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.35.2 · UX 8?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1157,7 +1177,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.0 · M7`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.2 · UX 8`.
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 

@@ -2,6 +2,19 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.35.2 · UX 8 — 2026-12-13
+
+Inicio saluda por el nombre de pila con una frase según la hora de Lima y, debajo, dice qué parte de tus líneas está fuera de rangos aceptables. Parche de pantalla, sin migración ni rutas. Ficha `docs/modulos/ux8-saludo-de-inicio.md`, decisión 494 (la 493 queda reservada para rend1). Hito: sección AY del checklist. Es la segunda entrega llamada «UX 8»: la primera fue el menú lateral (`0.32.7 · UX 8`, más abajo).
+
+- **Saludo.** En lugar de «Hola, Javier Pérez», una frase de un banco de 16 según la franja de Lima (mañana, tarde, noche, más cuatro neutras): «Buenos días, Javier», «¿Cerrando el día, Javier?»… Solo el nombre de pila, nunca el apellido ni el correo; sin nombre, la frase sin nombre. Se elige en el servidor con perfil + fecha + franja, así que recargar no la cambia y cambia al pasar de franja o de día. Banco y lógica en `src/lib/inicio/saludo.ts`.
+- **«Entraste como …» se queda**, ahora en letra chica bajo el saludo (respuesta de Javier).
+- **Línea nueva: «Tienes el X% de tus líneas fuera de rangos aceptables»** (palabra elegida por Javier). X = líneas con IMI < 2 más líneas con IMI > 8 («sin venta» cuenta como exceso), sobre las líneas con IMI, en el primer mes de la cobertura y con las llegadas por defecto. El comprador cuenta solo sus líneas; admin, planner y gerente, todas. Debajo, el desglose («N con poco stock (IMI < 2) · M con exceso (IMI > 8), de T con IMI al cierre de …») y «Ver cobertura», que baja a la sección. Con 0 dice «Ninguna de tus líneas está fuera de rangos aceptables»; sin dato fiable no aparece; mientras carga, dos renglones grises. La cifra no cambia al mover los filtros de la grilla.
+- **Una sola petición a `/api/cobertura`** para la línea y la sección (proveedor `src/components/inicio/cobertura-inicio.tsx`); «Reintentar» refresca las dos.
+- **«¿Cómo se lee esta pantalla?» sin hueco en el celular.** El área táctil de 44 px del botón la da un pseudo-elemento y ya no estira el renglón. Vale para todas las pantallas que lo usan. «Ver cobertura» usa el mismo recurso y no se parte en dos renglones.
+- **Pruebas.** 11 931 en verde y 2 omitidas, en 547 archivos. QA APTO y seguridad APTO. Archivos nuevos `tests/ux8.saludo.test.ts`, `ux8.cabecera-inicio.test.ts`, `ux8.vista-cobertura.descuadre.test.ts`, `ux8.linea-descuadre.test.ts` y `ux8.intro-pantalla.test.ts` (40 pruebas); ajustados `cobertura.render.test.ts` (una sola lectura en Inicio) y `ux7.intro.test.ts`.
+
+**Despliegue.** Solo publicar. Sin migración ni variables nuevas.
+
 ## 0.35.1 · M7 — 2026-12-13
 
 Parche de pantalla, sin migración ni rutas: los números que ve el usuario usan punto decimal en todas partes (convención de la app; la 0.34.1 ya lo había hecho en Conjuntos). Lo marcó QA en cuatro lugares y una búsqueda en el código encontró quince más.
