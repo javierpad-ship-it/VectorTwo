@@ -2,6 +2,20 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.35.4 · UX 9 — 2026-12-13
+
+En Inicio › Cobertura, la grilla «Cobertura por línea» se puede filtrar por banda de IMI, y «Ver cobertura», bajo el saludo, abre la grilla ya filtrada en las líneas que forman el porcentaje «fuera de rangos aceptables». Parche de pantalla, solo frontend: sin migración, sin rutas y sin campos nuevos en `/api/cobertura`. Ficha `docs/modulos/ux9-filtro-banda-cobertura.md` (desvíos al construir en su §10), decisión 496. Hito: sección BA del checklist.
+
+- **Casillas de banda.** En la fila de filtros, el grupo «Banda al cierre de *mes*» trae Quiebre, Bajo, Sano y Exceso, cada una con su color, su rango y cuántas líneas traería («Quiebre (< 2) · 12»). Se pueden marcar varias. Van en la URL (`?banda=quiebre,exceso`, siempre en el mismo orden; lo desconocido se ignora), así que un enlace copiado abre igual.
+- **Qué banda tiene una línea.** La del IMI del **primer mes de la grilla**, el mismo del saludo, con el interruptor «Incluir compras sin OC» de la grilla. No sigue el mes del indicador; por eso el rótulo nombra el mes. Las «sin venta» cuentan como Exceso; las líneas sin IMI («—») solo se ven sin casillas marcadas.
+- **Totales y plegado.** El Total y los subtotales suman solo las líneas visibles, así que su IMI puede caer en otra banda; una nota bajo los filtros lo avisa. Con alguna banda marcada, todos los subtotales abren, aunque haya más de 40 líneas.
+- **«Quitar filtros»** limpia también la banda. **El Excel no se filtra**: sigue trayendo todas las líneas, como ya pasaba con los demás filtros de la grilla. Las tarjetas del indicador tampoco cambian.
+- **«Ver cobertura» filtra.** Abre la grilla con Quiebre y Exceso marcadas, sin género, mundo ni búsqueda, baja a la sección y le pasa el foco al título. El gerente de compras queda en «Todas» y el comprador en «Mis GM», para que lo visible sea exactamente lo que cuenta su porcentaje. «Atrás» vuelve a la grilla sin filtro. Con clic central o Ctrl/Cmd abre otra pestaña ya filtrada.
+- **Preguntas de la ficha**, construidas con su valor por defecto a la espera del hito: subtotales abiertos con banda marcada, el filtro sigue al interruptor de la grilla (si alguien lo movió, el Total puede no cuadrar con el saludo) y conteo visible junto a cada casilla.
+- **Pruebas.** 12 019 en verde y 4 omitidas, en 558 archivos (corrida del constructor). Nuevas `tests/ux9.vista-cobertura.banda.test.ts` (26) y `tests/ux9.cobertura.banda.render.test.ts` (14); ajustados `tests/ux8.linea-descuadre.test.ts` (el `href` de «Ver cobertura»), `tests/cobertura.vista.test.ts`, `tests/cobertura.render.test.ts`, el fixture de la cobertura (líneas en los bordes de cada banda) y las pruebas estáticas de versión. Seguridad APTO sin hallazgos importantes; QA APTO con tres arreglos (ancla en «Cobertura por línea», casillas sin área táctil sobresaliente, los filtros ya no arrastran el `#`); tras los arreglos, 12 023 en verde y 4 omitidas.
+
+**Despliegue.** Solo publicar. Sin migración ni variables nuevas.
+
 ## 0.35.3 · REND 1 — 2026-12-13
 
 Proyección, Seguimiento, Dirección y Maestros abren con muchas menos consultas a la base y en menos rondas, sin cambiar un solo byte de lo que responden. Parche de rendimiento: sin migración, sin rutas nuevas y sin cambios visibles. Ficha `docs/modulos/rend1-carga-de-pantallas.md` (desvíos al construir en su §12, pendientes menores en su §13), decisión 493. Hito: sección AX del checklist.

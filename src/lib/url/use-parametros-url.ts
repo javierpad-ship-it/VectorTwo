@@ -13,11 +13,23 @@ import { consultaCon, normalizarOpcion, planCambioPestana, type CambiosUrl } fro
 /** La búsqueda vigente del navegador, sin `?`. */
 const busquedaActual = () => window.location.search.slice(1);
 
-/** Escribe la búsqueda `consulta` (sin `?`) en la URL, conservando la ruta y el `#`. */
-function escribir(consulta: string, modo: "push" | "replace"): void {
-  const url = `${window.location.pathname}${consulta === "" ? "" : `?${consulta}`}${window.location.hash}`;
+/** Escribe la búsqueda `consulta` (sin `?`) en la URL, conservando la ruta y el `#` (o con el `hash` dado, `#…` incluido). */
+function escribir(consulta: string, modo: "push" | "replace", hash: string = window.location.hash): void {
+  const url = `${window.location.pathname}${consulta === "" ? "" : `?${consulta}`}${hash}`;
   if (modo === "push") window.history.pushState(null, "", url);
   else window.history.replaceState(null, "", url);
+}
+
+/**
+ * Aplica `cambios` a la búsqueda vigente del navegador y la escribe con la History API (sin router ni viaje al servidor). No es un gancho: la usa
+ * `cambiar` de `useParametrosUrl` y quien escribe fuera del `<Suspense>` de la página (UX 9 §4.5, «Ver cobertura», que además fija el `ancla`,
+ * con o sin `#`). No escribe nada si ni la búsqueda ni el ancla cambian.
+ */
+export function escribirParametros(cambios: CambiosUrl, modo: "push" | "replace", opciones: { ancla?: string; porDefecto?: Record<string, string> } = {}): void {
+  const actual = busquedaActual();
+  const consulta = consultaCon(actual, cambios, opciones.porDefecto);
+  const hash = opciones.ancla === undefined ? window.location.hash : opciones.ancla === "" ? "" : `#${opciones.ancla.replace(/^#/, "")}`;
+  if (consulta !== consultaCon(actual, {}) || hash !== window.location.hash) escribir(consulta, modo, hash);
 }
 
 export function useParametrosUrl(): {
@@ -29,9 +41,7 @@ export function useParametrosUrl(): {
   const valor = useCallback((clave: string) => params?.get(clave) ?? null, [params]);
   // Estable: lee la búsqueda del navegador en el momento de escribir, no la del último pintado.
   const cambiar = useCallback((cambios: CambiosUrl, modo: "push" | "replace", porDefecto?: Record<string, string>) => {
-    const actual = busquedaActual();
-    const consulta = consultaCon(actual, cambios, porDefecto);
-    if (consulta !== consultaCon(actual, {})) escribir(consulta, modo);
+    escribirParametros(cambios, modo, { porDefecto });
   }, []);
   return { valor, cambiar };
 }

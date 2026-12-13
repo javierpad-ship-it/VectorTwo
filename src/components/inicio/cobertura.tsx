@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Ayuda } from "@/components/ui/ayuda";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Chips } from "@/components/ui/chips";
 import { EsqueletoTabla } from "@/components/ui/esqueleto";
 import { Field, Input, Select } from "@/components/ui/form";
@@ -18,20 +19,26 @@ import { hojasCobertura, nombreArchivoCobertura } from "@/lib/cobertura/excel";
 import type { AvisoCoberturaApi, BandaImi, CoberturaApi } from "@/lib/cobertura/tipos-api";
 import { mensajeError } from "@/lib/formato";
 import { puedeVerRuta } from "@/lib/nav";
-import { useParametrosUrl } from "@/lib/url/use-parametros-url";
+import type { CambiosUrl } from "@/lib/url/parametros-url";
+import { escribirParametros, useParametrosUrl } from "@/lib/url/use-parametros-url";
 import { useTextoDiferido } from "@/lib/use-texto-diferido";
 import { useCoberturaInicio } from "./cobertura-inicio";
 import { GrillaCobertura } from "./grilla-cobertura";
 import { ayudasBanda, IndicadorCobertura, type AgrupacionIndicador } from "./indicador-cobertura";
 import {
   alcanceCobertura,
+  alternarBanda,
   calcularLineas,
   CLASE_BANDA,
+  conteoBandasGrilla,
   cruceVigente,
   filasGrilla,
   filtrarLineas,
+  filtrarPorBanda,
   GRUPOS_COBERTURA,
   hayFiltrosGrilla,
+  ID_GRILLA_COBERTURA,
+  ID_TITULO_COBERTURA,
   indiceMes,
   leerFiltrosCobertura,
   lineasConRepartoDeGrupo,
@@ -45,7 +52,9 @@ import {
   TITULO_COBERTURA,
   unidades,
   unidadesU,
+  valorBandas,
   veCifrasPlan,
+  type ConteoBandasGrilla,
 } from "./vista-cobertura";
 
 /**
@@ -55,7 +64,7 @@ import {
  * y el Excel) se calcula en el navegador con la misma función pura del servidor, sin volver a pedir nada. Los filtros viven en la URL de Inicio.
  */
 
-const ID_TITULO = "titulo-cobertura";
+const ID_TITULO = ID_TITULO_COBERTURA;
 
 function Encabezado() {
   return (
@@ -99,6 +108,20 @@ export function Cobertura({ rol }: { rol: Rol }) {
   return <CoberturaCargando />;
 }
 
+/**
+ * Escritura de los filtros de la sección (QA de UX 9, hallazgo 3): como `cambiar` de `useParametrosUrl`, pero quita el `#` que dejó «Ver
+ * cobertura», para que un cambio posterior (casillas, «Quitar filtros», género, búsqueda, mes…) no lo arrastre y al recargar no salte a la grilla.
+ */
+function cambiar(cambios: CambiosUrl, modo: "push" | "replace"): void {
+  escribirParametros(cambios, modo, { ancla: "" });
+}
+
+/** Las bandas de la URL del navegador al hacer clic (no las del último pintado: dos clics seguidos no se pisan). */
+function bandasDelNavegador(): BandaImi[] {
+  const q = new URLSearchParams(window.location.search);
+  return leerFiltrosCobertura((k) => q.get(k)).bandas;
+}
+
 /** Fecha de hoy en Lima (`aaaa-mm-dd`), para el nombre del archivo. */
 function hoyLima(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -106,7 +129,7 @@ function hoyLima(): string {
 
 /** La pantalla ya con datos (presentacional salvo los filtros de la URL, el interruptor, el plegado y la descarga). */
 export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
-  const { valor, cambiar } = useParametrosUrl();
+  const { valor } = useParametrosUrl();
   const deUrl = useMemo(() => leerFiltrosCobertura(valor), [valor]);
   const [incluirPosibles, setIncluirPosibles] = useState(api.parametros.llegadas === "firmes_y_posibles");
   const [descarga, setDescarga] = useState<{ ocupado: boolean; error: string | null }>({ ocupado: false, error: null });
@@ -173,15 +196,26 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
   // Un mundo que no está entre las opciones del género (un enlace viejo con el nombre del subgénero, o fuera de «Mis GM») cae en «Todos».
   const mundos = useMemo(() => opcionesMundo(delAlcance, deUrl.genero), [delAlcance, deUrl.genero]);
   const filtros = useMemo(() => ({ ...deUrl, mundo: mundoVigente(deUrl.mundo, mundos) }), [deUrl, mundos]);
-  const visibles = useMemo(() => filtrarLineas(delAlcance, filtros), [delAlcance, filtros]);
+  // UX 9 §4.3: la banda va después de género, mundo y búsqueda (con «y»); los conteos de las casillas, antes de la banda (lo que traería cada una).
+  const sinBanda = useMemo(() => filtrarLineas(delAlcance, filtros), [delAlcance, filtros]);
+  const conteoBandas = useMemo(() => conteoBandasGrilla(sinBanda, calc, p), [sinBanda, calc, p]);
+  const visibles = useMemo(() => filtrarPorBanda(sinBanda, calc, p, filtros.bandas), [sinBanda, calc, p, filtros.bandas]);
+  const conBanda = filtros.bandas.length > 0;
 
-  // Plegado de los subtotales: lo elegido a mano vale para estos filtros; al cambiarlos, vuelve el defecto (abiertos con ≤ 40 líneas).
-  const firma = `${alcance}|${filtros.genero ?? ""}|${filtros.mundo ?? ""}|${filtros.q}`;
+  // Plegado de los subtotales: lo elegido a mano vale para estos filtros; al cambiarlos, vuelve el defecto (abiertos con ≤ 40 líneas; con alguna
+  // banda marcada, todos abiertos, UX 9 §4.3).
+  const firma = `${alcance}|${filtros.genero ?? ""}|${filtros.mundo ?? ""}|${filtros.q}|${filtros.bandas.join(",")}`;
   const [plegado, setPlegado] = useState<{ firma: string; abiertos: Record<string, boolean> }>({ firma, abiertos: {} });
   const manual = useMemo<Record<string, boolean>>(() => (plegado.firma === firma ? plegado.abiertos : {}), [plegado, firma]);
   const filas = useMemo(
-    () => filasGrilla(visibles, calc, api.meses.length, { genero: filtros.genero, incluirPosibles, abierto: (clave, porDefecto) => manual[clave] ?? porDefecto }),
-    [visibles, calc, api.meses.length, filtros.genero, incluirPosibles, manual]
+    () =>
+      filasGrilla(visibles, calc, api.meses.length, {
+        genero: filtros.genero,
+        incluirPosibles,
+        abierto: (clave, porDefecto) => manual[clave] ?? porDefecto,
+        ...(conBanda ? { abrirPorDefecto: true } : {}),
+      }),
+    [visibles, calc, api.meses.length, filtros.genero, incluirPosibles, manual, conBanda]
   );
   const alternar = (clave: string, abierto: boolean) => setPlegado({ firma, abiertos: { ...manual, [clave]: abierto } });
 
@@ -194,6 +228,13 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
       setDescarga({ ocupado: false, error: mensajeError(e) });
     }
   };
+
+  // «Ver cobertura» abierto en otra pestaña (o recargado): la grilla llega después de la carga, cuando el navegador ya buscó el ancla sin
+  // encontrarla. Al montar con datos, se baja al bloque «Cobertura por línea» si la URL lo pide (sin estado: solo desplaza).
+  useEffect(() => {
+    if (window.location.hash !== `#${ID_GRILLA_COBERTURA}`) return;
+    document.getElementById(ID_GRILLA_COBERTURA)?.scrollIntoView({ block: "start" });
+  }, []);
 
   const verMesa = puedeVerRuta(rol, "/planificacion/mesa");
   const hasta = mesPantalla(api.cobertura_hasta);
@@ -292,7 +333,10 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
           />
 
           <div className="space-y-2">
-            <h3 className="text-sm font-semibold text-tinta">Cobertura por línea</h3>
+            {/* Ancla de «Ver cobertura» (QA de UX 9): recibe el foco por programa, no por teclado (`tabIndex={-1}`, sin anillo). */}
+            <h3 id={ID_GRILLA_COBERTURA} tabIndex={-1} className="scroll-mt-4 text-sm font-semibold text-tinta outline-none">
+              Cobertura por línea
+            </h3>
             <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
               <Field label="Género" className="w-full sm:w-40">
                 <Select value={filtros.genero ?? ""} onChange={(e) => cambiar({ genero: e.target.value || null, mundo: null }, "push")}>
@@ -317,12 +361,20 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
               <Field label="Buscar línea" className="w-full sm:w-56">
                 <Input type="search" value={texto} onChange={(e) => cambiarTexto(e.target.value)} placeholder="Línea, mundo o GML" />
               </Field>
+              <FiltroBandas
+                mes={api.meses[0]}
+                p={p}
+                bandas={filtros.bandas}
+                conteo={conteoBandas}
+                onAlternar={(b) => cambiar({ banda: valorBandas(alternarBanda(bandasDelNavegador(), b)) }, "replace")}
+              />
               {hayFiltrosGrilla(filtros) && (
-                <Button variante="fantasma" onClick={() => cambiar({ genero: null, mundo: null, q: null }, "push")}>
+                <Button variante="fantasma" onClick={() => cambiar({ genero: null, mundo: null, q: null, banda: null }, "push")}>
                   Quitar filtros
                 </Button>
               )}
             </div>
+            {conBanda && <NotaBandas mes={api.meses[0]} />}
             <GrillaCobertura
               filas={filas}
               api={api}
@@ -337,6 +389,56 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * UX 9 §4.4 (decisión 496): casillas de banda de IMI de la grilla, en el orden de `BANDAS_IMI`. La banda es la de `meses[0]` (no sigue el
+ * selector del indicador; por eso el rótulo nombra el mes). Cada casilla lleva su color (nunca solo), su nombre y rango (el mismo texto que su
+ * nombre accesible) y el conteo de líneas que traería. Con alguna marcada, va además `NotaBandas` bajo la fila de filtros.
+ */
+function FiltroBandas({
+  mes,
+  p,
+  bandas,
+  conteo,
+  onAlternar,
+}: {
+  mes: string;
+  p: CoberturaApi["parametros"];
+  bandas: readonly BandaImi[];
+  conteo: ConteoBandasGrilla;
+  onAlternar: (b: BandaImi) => void;
+}) {
+  const m = mesPantalla(mes);
+  return (
+    <fieldset className="w-full min-w-0 sm:w-auto">
+      <legend className="mb-1 block text-sm font-medium text-tinta">Banda al cierre de {m}</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {BANDAS_IMI.map((b) => {
+          const texto = `${NOMBRE_BANDA[b]} (${rangoLeyenda(b, p)})`;
+          return (
+            <label key={b} className="inline-flex items-center gap-2 cursor-pointer text-sm text-tinta tactil:min-h-11">
+              {/* El `<label>` (44 px de alto en táctil) es el objetivo de toque: la casilla va sin su área propia, que sobresalía hacia la vecina. */}
+              <Checkbox checked={bandas.includes(b)} onChange={() => onAlternar(b)} label={texto} areaTactil={false} />
+              <span aria-hidden="true" className={`inline-block h-3 w-5 shrink-0 rounded-sm ${CLASE_BANDA[b]}`} />
+              <span>{texto}</span>
+              <span className="num text-tinta-suave">· {conteo[b]}</span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+/** La nota bajo los filtros con alguna banda marcada (fuera del `<fieldset>` para que su largo no lo ensanche). */
+function NotaBandas({ mes }: { mes: string }) {
+  return (
+    <p className="text-xs text-tinta-suave">
+      Solo líneas con IMI en {mesPantalla(mes)}: las «—» se ven sin banda marcada. El Total y los subtotales suman solo las líneas que se ven, y su IMI
+      puede caer en otra banda.
+    </p>
   );
 }
 

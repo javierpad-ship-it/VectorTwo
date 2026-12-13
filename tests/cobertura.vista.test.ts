@@ -180,7 +180,7 @@ describe("filtros de la URL (§4.4)", () => {
     expect(leerFiltrosCobertura(get(""))).toEqual(FILTROS_COBERTURA_VACIOS);
     const gen = "00000000-0000-4000-8000-000000000903";
     const mun = "00000000-0000-4000-8000-000000000801";
-    expect(leerFiltrosCobertura(get(`genero=infantil&mundo=${gen}~${mun}&q=polo&mes=2027-02&mio=1`))).toEqual({ genero: "infantil", mundo: `${gen}~${mun}`, q: "polo", mes: "2027-02", mio: true, cruce: null });
+    expect(leerFiltrosCobertura(get(`genero=infantil&mundo=${gen}~${mun}&q=polo&mes=2027-02&mio=1`))).toEqual({ genero: "infantil", mundo: `${gen}~${mun}`, q: "polo", mes: "2027-02", mio: true, cruce: null, bandas: [] });
     expect(leerFiltrosCobertura(get(`genero=hombre&mundo=${mun}`)).mundo).toBe(mun);
     expect(leerFiltrosCobertura(get("genero=hombre&mundo=varios")).mundo).toBe("varios");
     expect(leerFiltrosCobertura(get(`genero=infantil&mundo=${gen}~varios`)).mundo).toBe(`${gen}~varios`);

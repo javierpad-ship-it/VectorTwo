@@ -32,8 +32,14 @@ describe("LineaDescuadreVista", () => {
     const h = pinta(apiPantalla());
     expect(h).toContain('Tienes el <strong class="num">80%</strong> de tus líneas <strong>fuera de rangos aceptables</strong>');
     expect(h).toContain("2 con poco stock (IMI &lt; 2) · 2 con exceso (IMI &gt; 8), de 5 con IMI al cierre de dic-26");
-    expect(ANCLA_COBERTURA).toBe("#titulo-cobertura");
-    expect(h).toMatch(/<a class="relative [^"]*tactil:after:-inset-y-3\.5[^"]*" href="#titulo-cobertura">Ver cobertura<\/a>/);
+    // UX 9 §4.5 y su QA: «Ver cobertura» abre la grilla filtrada en Quiebre y Exceso y aterriza en «Cobertura por línea» (el ancla, al final).
+    expect(ANCLA_COBERTURA).toBe("#cobertura-por-linea");
+    expect(h).toMatch(/<a class="relative [^"]*tactil:after:-inset-y-3\.5[^"]*" href="\/\?banda=quiebre%2Cexceso#cobertura-por-linea">Ver cobertura<\/a>/);
+  });
+
+  it("UX 9: como gerente, «Ver cobertura» lleva además `mio=0` («Todas», el universo de su porcentaje)", () => {
+    const h = pinta(apiPantalla({ mias: ["a"] }), null, "gerente_compras");
+    expect(h).toMatch(/<a class="relative [^"]*inline-block whitespace-nowrap[^"]*" href="\/\?banda=quiebre%2Cexceso&amp;mio=0#cobertura-por-linea">Ver cobertura<\/a>/);
   });
 
   it("con 0 real: «Ninguna de tus líneas está fuera de rangos aceptables» y el desglose en cero", () => {

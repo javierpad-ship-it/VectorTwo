@@ -1,7 +1,13 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.35.3 · REND 1`** (desde el 13-dic-2026; antes `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Versión esperada:** al pie del menú se lee **`v0.35.4 · UX 9`** (desde el 13-dic-2026; antes `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Qué cambió en la 0.35.4 · UX 9** (solo Inicio; el resto de la app no cambia):
+  - **Inicio › «Cobertura por línea»**: en la fila de filtros aparece «Banda al cierre de *mes*» con cuatro casillas (Quiebre, Bajo, Sano y Exceso), cada una con su conteo; se pueden marcar varias y van en la URL (`banda=`). La banda es la del primer mes de la grilla, no la del mes del indicador. Con alguna marcada, todos los subtotales abren y sale una nota bajo los filtros. «Quitar filtros» también las limpia. El Excel no cambia. Prueba nueva **INI-16**.
+  - **«Ver cobertura»** (bajo el saludo) ya no solo baja a la sección: abre la grilla con Quiebre y Exceso marcadas; «Atrás» vuelve sin filtro.
+  - **Cambiadas**: GEN-01/GEN-02 (versión), INI-06 («Quitar filtros» también limpia las bandas), INI-15 («Ver cobertura» filtra), XLS-01 (aclara que la banda tampoco filtra el Excel) y la versión de §7.
+  - **Ya no aplica** ninguna prueba: no se quitó nada.
+  - Si una corrida empezó en la `0.35.3`, lo ya probado fuera de Inicio sigue valiendo; repetir GEN-01, INI-06, INI-15, INI-16 y XLS-01.
 - **Qué cambió en la 0.35.3 · REND 1** (solo rendimiento; no cambia nada de lo que se ve):
   - **Proyección, Seguimiento, Dirección y Maestros** deberían abrir más rápido, sobre todo la segunda vez. Las cifras, los textos y lo que ve cada rol son los de la `0.35.2`.
   - **Cambiadas**: GEN-01/GEN-02 (versión) y la versión de §7. Ninguna prueba nueva: la medición de tiempos y el renombrado de un maestro van en la sección AX de `docs/pruebas/cowork-checklist.md`, con Javier.
@@ -155,7 +161,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.35.3 · REND 1`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.35.4 · UX 9`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -163,7 +169,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.35.3 · REND 1. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.35.4 · UX 9. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -321,7 +327,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
   - **Infantil:** el filtro pasa a llamarse «Subgénero · mundo».
   - **Columnas:** «Línea», «Stock cierre …», «Llega …», «Venta Mesa» y 13 columnas de IMI, de dic-26 a dic-27.
   - **URL copiada:** abre con los mismos filtros.
-  - **«Quitar filtros»:** vuelve a mostrar todo.
+  - **«Quitar filtros»:** vuelve a mostrar todo; desde la 0.35.4 limpia también las casillas de banda (ver INI-16).
 - **Tipo:** SOLO LECTURA
 
 #### INI-07 · Colores y leyenda
@@ -427,7 +433,30 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
   - con A o P, X coincide con Quiebre + Exceso de la fila Total de «Salud general» en su estado inicial (un punto de diferencia como mucho, por redondeo);
   - al cambiar los filtros de la cobertura, la línea de la cabecera no cambia;
   - con C, T es menor (solo sus líneas); con G, el mismo T que A o P;
-  - «Ver cobertura» baja al título «Cobertura de líneas».
+  - «Ver cobertura» baja al título «Cobertura de líneas»; desde la 0.35.4, además, deja la grilla filtrada en Quiebre y Exceso (el cuadre con el Total se mira en INI-16).
+- **Tipo:** SOLO LECTURA
+
+#### INI-16 · Filtro por banda en la grilla y «Ver cobertura» filtrado (nueva en 0.35.4)
+- **Rol:** A o P (repetir «Ver cobertura» con C y, si hay, G)
+- **Pantalla:** Inicio › «Cobertura por línea» y la cabecera
+- **Pasos:**
+  1. Mirar el grupo «Banda al cierre de *mes*».
+  2. Marcar solo «Quiebre»; recargar.
+  3. Marcar también «Exceso»; luego desmarcar las dos.
+  4. Con una banda marcada, elegir un género y escribir en «Buscar línea»; pulsar «Quitar filtros».
+  5. Cambiar «Indicador de IMI al cierre de» a otro mes.
+  6. Recargar Inicio sin tocar «Incluir compras sin OC» y pulsar «Ver cobertura»; después, «Atrás» del navegador.
+  7. Con una banda marcada, pulsar «Descargar Excel».
+  8. A 375 px, mirar las casillas.
+- **Resultado esperado:**
+  - cuatro casillas (Quiebre, Bajo, Sano, Exceso) con color, nombre, rango y conteo («Quiebre (< 2) · *n*»); el mes del rótulo es el primero de la grilla;
+  - con «Quiebre», todas las celdas del primer mes de las líneas visibles son rojas y menores que 2; la URL lleva `banda=quiebre` y sigue filtrada al recargar; los subtotales están abiertos y bajo los filtros se lee la nota sobre las «—» y los totales;
+  - con «Quiebre» y «Exceso» aparecen también las rojas rayadas, incluidas las «sin venta»; las líneas con «—» no se ven; sin casillas marcadas vuelve todo y desaparece la nota;
+  - banda, género y búsqueda se combinan; los conteos de las casillas cambian con el género; «Quitar filtros» limpia los tres;
+  - al cambiar el mes del indicador, la tarjeta cambia y el filtro y su rótulo no;
+  - «Ver cobertura» baja a la cobertura con Quiebre y Exceso marcadas y «Total (*n*)», con *n* = N + M del desglose del saludo; con C queda en «Mis GM» y con G en «Todas», y en los dos casos *n* cuadra con su N + M; «Atrás» deja la grilla sin filtro sin recargar la página;
+  - el Excel trae todas las líneas, igual que sin filtro;
+  - a 375 px las casillas bajan de renglón sin scroll horizontal y se marcan tocando el nombre.
 - **Tipo:** SOLO LECTURA
 
 ### HUE · Compras › Huecos
@@ -1053,7 +1082,7 @@ Todas son **SOLO LECTURA**. En cada una: el botón pasa a «Preparando Excel…�
 
 | ID | Rol | Pantalla · botón | Archivo esperado | Hojas o contenido esperado |
 |---|---|---|---|---|
-| XLS-01 | P y C | Inicio › «Descargar Excel» | `Cobertura aaaa-mm-dd.xlsx` | `cobertura` (todas las líneas, aunque haya filtros o «Mis GM»), `indicador` (el mes elegido, con filas «Comprador · *nombre*» entre Total y Hombre y, desde la 0.34.0, filas «Agrupación · …», «Agrupación × género · …» y «Agrupación × comprador · …»), **`por_agrupacion`** (nueva en 0.34.0, entre `indicador` y `parametros`: una fila por línea × agrupación de marca, con la columna «Compradores» y la venta «Venta dic-26 a dic-27»; ninguna celda empieza con `=`, `+`, `-` o `@`) y `parametros` (fila «Bandas del IMI (meses)»: «quiebre < 2 · bajo 2 a < 4 · sano 4 a 8 · exceso > 8 o sin venta») |
+| XLS-01 | P y C | Inicio › «Descargar Excel» | `Cobertura aaaa-mm-dd.xlsx` | `cobertura` (todas las líneas, aunque haya filtros, bandas marcadas o «Mis GM»), `indicador` (el mes elegido, con filas «Comprador · *nombre*» entre Total y Hombre y, desde la 0.34.0, filas «Agrupación · …», «Agrupación × género · …» y «Agrupación × comprador · …»), **`por_agrupacion`** (nueva en 0.34.0, entre `indicador` y `parametros`: una fila por línea × agrupación de marca, con la columna «Compradores» y la venta «Venta dic-26 a dic-27»; ninguna celda empieza con `=`, `+`, `-` o `@`) y `parametros` (fila «Bandas del IMI (meses)»: «quiebre < 2 · bajo 2 a < 4 · sano 4 a 8 · exceso > 8 o sin venta») |
 | XLS-02 | P | Flujo mensual › «Excel» de la cabecera; repetir con el «Excel» de la tarjeta «Total de las filas mostradas», con el interruptor encendido y apagado | `flujo-mensual.xlsx` | `FLUJO` («Ingresos (con OC)» y «Posibles (sin OC)») y `FILTROS` (`compras_sin_oc` dice «suman…» o «no suman…» según el interruptor) |
 | XLS-03 | P y C | Registro de compras › «Excel» | `compras.xlsx` | las compras de la lista con sus líneas y entregas |
 | XLS-04 | P | Registro › «Nueva compra» › «Descargar plantilla» (y «Descargar plantilla (Excel)» en Importar) | `plantilla-compras.xlsx` | `COMPRAS`, `INSTRUCCIONES`, `GML`, `MARCAS`, `AGRUPACIONES`, `PROVEEDORES`, `DESTINOS`, `VIAJES`, `EMBARQUES` y `PAQUETES` |
@@ -1157,7 +1186,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.35.3 · REND 1?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.35.4 · UX 9?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1182,7 +1211,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.3 · REND 1`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.4 · UX 9`.
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 

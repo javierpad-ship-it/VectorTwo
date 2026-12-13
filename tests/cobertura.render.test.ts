@@ -124,7 +124,8 @@ describe("UX 8 · una sola lectura de la cobertura en Inicio (§3.1, regla 6)", 
     expect(estado.pedidas.filter((r) => r === URL_COBERTURA)).toHaveLength(1);
     expect(h).toContain('Tienes el <strong class="num">80%</strong> de tus líneas');
     expect(h).toContain('id="titulo-cobertura"');
-    expect(h).toContain('href="#titulo-cobertura"');
+    expect(h).toContain('id="cobertura-por-linea"');
+    expect(h).toContain('href="/?banda=quiebre%2Cexceso#cobertura-por-linea"');
   });
 
   it("la línea no sigue `?mes=` de la sección (feb-27 tiene todas fuera de rango): sigue en dic-26", () => {

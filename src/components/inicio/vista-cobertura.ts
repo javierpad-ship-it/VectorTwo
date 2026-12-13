@@ -22,6 +22,7 @@ import { formatearDecimal, formatearNumero, MESES_CORTOS } from "@/lib/formato";
 import { coincideBusqueda } from "@/lib/mesa/laminas";
 import { consultaFlujo, PARAMETROS_FLUJO_VACIOS } from "@/components/compras/vista-flujo";
 import { alcanceInicial, type Alcance } from "@/components/compras/filtros-compartidos";
+import { consultaCon, type CambiosUrl } from "@/lib/url/parametros-url";
 
 /**
  * Lógica PURA de la cobertura de líneas de Inicio (M16, ficha 16 §4.3 y §4.4): filtros de la URL, formato y clase de la celda de IMI, jerarquía
@@ -243,9 +244,14 @@ export type FiltrosCobertura = {
   mio: boolean | null;
   /** 16c §12.2: el cruce de la tarjeta por agrupación de marca (`cruce=genero|comprador`); `null` = «—» (también ante un valor desconocido). */
   cruce: CruceUrl | null;
+  /**
+   * UX 9 §4.2 (decisión 496): bandas de IMI de la grilla (`?banda=quiebre,exceso`), siempre en el orden de `BANDAS_IMI` y sin repetidas;
+   * `[]` = todas (sin filtro).
+   */
+  bandas: BandaImi[];
 };
 
-export const FILTROS_COBERTURA_VACIOS: FiltrosCobertura = { genero: null, mundo: null, q: "", mes: null, mio: null, cruce: null };
+export const FILTROS_COBERTURA_VACIOS: FiltrosCobertura = { genero: null, mundo: null, q: "", mes: null, mio: null, cruce: null, bandas: [] };
 
 const MAX_Q = 120;
 const UUID_MUNDO = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -272,7 +278,67 @@ export function leerFiltrosCobertura(get: (clave: string) => string | null): Fil
     mes: mes !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(mes) ? mes : null,
     mio: mio === "1" ? true : mio === "0" ? false : null,
     cruce: cruce === "genero" || cruce === "comprador" ? cruce : null,
+    bandas: leerBandas(get("banda")),
   };
+}
+
+// ─── Filtro por banda de IMI (UX 9 §4.1 y §4.2, decisión 496) ───
+
+/** Orden canónico (el de `BANDAS_IMI`), sin repetidas ni valores desconocidos. */
+const canonicas = (bs: Iterable<string>): BandaImi[] => {
+  const vistas = new Set(bs);
+  return BANDAS_IMI.filter((b) => vistas.has(b));
+};
+
+/**
+ * `?banda=` separado por comas (`URLSearchParams` ya decodifica `quiebre%2Cexceso`). Sin mayúsculas ni espacios: lo desconocido se ignora
+ * (`?banda=foo` da `[]`), las repetidas se eliminan y el orden se normaliza.
+ */
+function leerBandas(valor: string | null): BandaImi[] {
+  return valor === null || valor === "" ? [] : canonicas(valor.split(","));
+}
+
+/** Valor del parámetro `banda`: `null` sin bandas (no se escribe); si no, en orden canónico separado por comas. */
+export function valorBandas(bandas: readonly BandaImi[]): string | null {
+  const c = canonicas(bandas);
+  return c.length === 0 ? null : c.join(",");
+}
+
+/** Marca o desmarca `b`, en orden canónico. */
+export function alternarBanda(bandas: readonly BandaImi[], b: BandaImi): BandaImi[] {
+  return canonicas(bandas.includes(b) ? bandas.filter((x) => x !== b) : [...bandas, b]);
+}
+
+/**
+ * La banda de una línea para el filtro: `bandaDe` sobre el IMI del primer mes de la grilla (`meses[0]`, no el del selector), con el cálculo del
+ * interruptor de la grilla. ∞ es exceso; sin IMI (o sin cálculo), `null`.
+ */
+export const bandaFiltroDe = (l: Pick<LineaCoberturaApi, "lamina_id">, calc: ReadonlyMap<string, LineaCalculada>, p: Banda): BandaImi | null =>
+  bandaDe(calc.get(l.lamina_id)?.imi[0] ?? null, p);
+
+/**
+ * Las líneas de las bandas elegidas. Sin bandas, las mismas líneas en el mismo orden («—» incluidas); con alguna, solo las que tienen IMI en
+ * `meses[0]` y caen en una de ellas (marcar las cuatro deja las líneas con IMI, el denominador del saludo).
+ */
+export function filtrarPorBanda<L extends Pick<LineaCoberturaApi, "lamina_id">>(lineas: readonly L[], calc: ReadonlyMap<string, LineaCalculada>, p: Banda, bandas: readonly BandaImi[]): L[] {
+  if (bandas.length === 0) return [...lineas];
+  return lineas.filter((l) => {
+    const b = bandaFiltroDe(l, calc, p);
+    return b !== null && bandas.includes(b);
+  });
+}
+
+export type ConteoBandasGrilla = Record<BandaImi, number> & { sin_imi: number };
+
+/** Cuántas líneas hay en cada banda en `meses[0]` (y cuántas sin IMI): la cifra junto a cada casilla. */
+export function conteoBandasGrilla(lineas: readonly Pick<LineaCoberturaApi, "lamina_id">[], calc: ReadonlyMap<string, LineaCalculada>, p: Banda): ConteoBandasGrilla {
+  const c: ConteoBandasGrilla = { quiebre: 0, bajo: 0, sano: 0, exceso: 0, sin_imi: 0 };
+  for (const l of lineas) {
+    const b = bandaFiltroDe(l, calc, p);
+    if (b === null) c.sin_imi += 1;
+    else c[b] += 1;
+  }
+  return c;
 }
 
 /** Índice del mes del indicador: el de la URL si está en la grilla; si no, el primero. */
@@ -338,7 +404,9 @@ export function filtrarLineas(lineas: readonly LineaCoberturaApi[], f: Pick<Filt
   );
 }
 
-export const hayFiltrosGrilla = (f: Pick<FiltrosCobertura, "genero" | "mundo" | "q">): boolean => f.genero !== null || f.mundo !== null || f.q.trim() !== "";
+/** ¿Hay algún filtro de la grilla? Género, mundo, texto o (UX 9) alguna banda; sin la clave `bandas`, como `[]`. */
+export const hayFiltrosGrilla = (f: Pick<FiltrosCobertura, "genero" | "mundo" | "q"> & { bandas?: readonly BandaImi[] }): boolean =>
+  f.genero !== null || f.mundo !== null || f.q.trim() !== "" || (f.bandas?.length ?? 0) > 0;
 
 // ─── Cálculo en el navegador ───
 
@@ -420,17 +488,18 @@ export const claveSubtotal = (grupo: GrupoCobertura, mundo: string): string => `
 /**
  * Filas de la grilla, en una sola tabla: Total (del género o de todo), y por cada género (si no hay uno elegido) su fila; dentro, un subtotal por
  * mundo (en Infantil, por subgénero · mundo, ordenados por el orden del subgénero y luego por venta) y, si está abierto, sus líneas de mayor a
- * menor venta. `abierto(clave, porDefecto)` dice si un subtotal se ve desplegado; por defecto, si el filtro deja hasta `LINEAS_PARA_ABRIR` líneas.
+ * menor venta. `abierto(clave, porDefecto)` dice si un subtotal se ve desplegado; por defecto, si el filtro deja hasta `LINEAS_PARA_ABRIR` líneas
+ * o, si viene, `abrirPorDefecto` (UX 9 §4.3: con alguna banda marcada, todos abiertos). Lo elegido a mano sigue mandando.
  */
 export function filasGrilla(
   lineas: readonly LineaCoberturaApi[],
   calc: ReadonlyMap<string, LineaCalculada>,
   n: number,
-  opciones: { genero: GrupoCobertura | null; incluirPosibles: boolean; abierto?: (clave: string, porDefecto: boolean) => boolean }
+  opciones: { genero: GrupoCobertura | null; incluirPosibles: boolean; abierto?: (clave: string, porDefecto: boolean) => boolean; abrirPorDefecto?: boolean }
 ): FilaGrilla[] {
   if (lineas.length === 0) return [];
   const { genero, incluirPosibles } = opciones;
-  const porDefecto = lineas.length <= LINEAS_PARA_ABRIR;
+  const porDefecto = opciones.abrirPorDefecto ?? lineas.length <= LINEAS_PARA_ABRIR;
   const abierto = opciones.abierto ?? ((_: string, d: boolean) => d);
   const filas: FilaGrilla[] = [filaAgregada("total", "total", genero === null ? "Total" : `Total ${etiquetaGrupo(genero)}`, lineas, calc, n, incluirPosibles)];
   const porVenta = (a: LineaCoberturaApi, b: LineaCoberturaApi) => ventaDe(b) - ventaDe(a) || a.titulo.localeCompare(b.titulo, "es") || a.lamina_id.localeCompare(b.lamina_id);
@@ -657,4 +726,34 @@ export function textoDescuadre(pct: number): string {
 /** El desglose: «N con poco stock (IMI < 2) · M con exceso (IMI > 8), de T con IMI al cierre de dic-26». */
 export function desgloseDescuadre(r: ResumenDescuadre): string {
   return `${unidades(r.quiebre)} con poco stock (IMI < ${r.banda_quiebre}) · ${unidades(r.exceso)} con exceso (IMI > ${r.banda_max}), de ${unidades(r.lineas)} con IMI al cierre de ${mesPantalla(r.mes)}`;
+}
+
+// ─── «Ver cobertura»: la grilla filtrada en Quiebre y Exceso (UX 9 §4.5, decisión 496) ───
+
+/** Las bandas que forman el porcentaje del saludo. */
+export const BANDAS_DESCUADRE: readonly BandaImi[] = ["quiebre", "exceso"];
+
+/** El `id` del `<h2>` de la sección de cobertura (también en el esqueleto). */
+export const ID_TITULO_COBERTURA = "titulo-cobertura";
+
+/**
+ * El ancla de «Ver cobertura» (QA de UX 9): el `<h3>` «Cobertura por línea», justo sobre los filtros y las casillas de banda. Si bajara al `<h2>`
+ * de la sección, lo visible serían la intro y el indicador, y las casillas marcadas y el Total quedarían ~1 200 px más abajo.
+ */
+export const ID_GRILLA_COBERTURA = "cobertura-por-linea";
+
+/**
+ * Lo que «Ver cobertura» cambia en la URL de Inicio: `banda=quiebre,exceso`, sin género, mundo ni búsqueda, y el `mio` que iguala el universo del
+ * saludo (gerente `mio=0`, «Todas», porque su porcentaje cuenta todas las líneas; comprador sin `mio`, «Mis GM»; admin y planner sin `mio`).
+ * `mes` y `cruce` no se tocan: no cambian qué líneas se ven.
+ */
+export function cambiosVerCobertura(rol: Rol): CambiosUrl {
+  const gerente = puedeSerResponsableGm(rol) && !cuentaSoloSusLineasEnInicio(rol);
+  return { genero: null, mundo: null, q: null, banda: valorBandas(BANDAS_DESCUADRE), mio: gerente ? "0" : null };
+}
+
+/** El `href` completo de «Ver cobertura» (abre ya filtrado en otra pestaña): `/?banda=quiebre%2Cexceso[&mio=0]#cobertura-por-linea`. */
+export function enlaceVerCobertura(rol: Rol): string {
+  const q = consultaCon("", cambiosVerCobertura(rol));
+  return `/${q === "" ? "" : `?${q}`}#${ID_GRILLA_COBERTURA}`;
 }

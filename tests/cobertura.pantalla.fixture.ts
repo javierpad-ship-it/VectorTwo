@@ -50,3 +50,24 @@ export const linea = (api: CoberturaApi, id: string): LineaCoberturaApi => {
   if (!l) throw new Error(`no está la línea ${id}`);
   return l;
 };
+
+/**
+ * UX 9 (§6.1): bordes de banda en `meses[0]` (dic-26). El fixture trae ∞ (B, Casacas) y «—» (C, Blusas); se suman copias de A (Polos) con otro
+ * stock de partida. A cierra dic-26 con `stock_ini − 100` y su venta promedio de los tres meses siguientes es 500, así que el IMI de dic-26 es
+ * `(stock_ini − 100) ÷ 500`: 1 095 → 1.99, 1 100 → 2, 4 100 → 8, 4 105 → 8.01. Mismo GML y mismo mundo que A; cifras inventadas. Una copia es
+ * `mia` solo si su `lamina_id` va en `mias`.
+ */
+export const BORDES_IMI = [
+  { lamina_id: "borde-199", titulo: "Borde 1.99", stock_ini: 1095, imi: 1.99 },
+  { lamina_id: "borde-200", titulo: "Borde 2", stock_ini: 1100, imi: 2 },
+  { lamina_id: "borde-800", titulo: "Borde 8", stock_ini: 4100, imi: 8 },
+  { lamina_id: "borde-801", titulo: "Borde 8.01", stock_ini: 4105, imi: 8.01 },
+] as const;
+
+export function apiBordes(o: Parameters<typeof apiPantalla>[0] = {}): CoberturaApi {
+  const api = apiPantalla(o);
+  const a = linea(api, "a");
+  const mias = new Set(o.mias ?? []);
+  const bordes = BORDES_IMI.map((b) => ({ ...a, lamina_id: b.lamina_id, titulo: b.titulo, stock_ini: b.stock_ini, mia: mias.has(b.lamina_id) }));
+  return { ...api, lineas: [...api.lineas, ...bordes] };
+}

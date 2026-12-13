@@ -5,6 +5,10 @@
  * un área de 44 × 44 px (relleno con margen negativo del mismo tamaño, así que no mueve nada alrededor) que también marca y desmarca. Con
  * ratón en escritorio el área no existe y la casilla mide 16 px, como siempre. El envoltorio es un `<span>` y no un `<label>` porque muchas
  * casillas ya van dentro de una etiqueta: al tocar el área se cancela el clic para que esa etiqueta no la vuelva a alternar.
+ *
+ * `areaTactil={false}` (QA de UX 9): sin esa área, para casillas dentro de un `<label>` que ya mide 44 px y hace de objetivo de toque. En una
+ * fila de casillas con rótulo, el área de 44 px sobresale del `<label>` hacia el hueco con la vecina y el ajuste de toque del navegador puede
+ * desviar el toque a la otra etiqueta.
  */
 export function Checkbox({
   checked,
@@ -12,6 +16,7 @@ export function Checkbox({
   disabled,
   onChange,
   label,
+  areaTactil = true,
   className = "",
 }: {
   checked: boolean;
@@ -20,6 +25,8 @@ export function Checkbox({
   onChange: (v: boolean) => void;
   /** Texto accesible (la casilla no lleva etiqueta visible). */
   label: string;
+  /** El área de 44 × 44 px en táctil (por defecto). `false` cuando el `<label>` que la envuelve ya es el objetivo de toque. */
+  areaTactil?: boolean;
   className?: string;
 }) {
   return (
@@ -31,7 +38,7 @@ export function Checkbox({
         e.preventDefault();
         if (!disabled) onChange(!checked);
       }}
-      className={`inline-flex shrink-0 items-center justify-center tactil:-m-3 tactil:p-3 ${disabled ? "" : "tactil:cursor-pointer"}`}
+      className={["inline-flex shrink-0 items-center justify-center", areaTactil ? "tactil:-m-3 tactil:p-3" : "", disabled ? "" : "tactil:cursor-pointer"].filter(Boolean).join(" ")}
     >
       <input
         type="checkbox"
