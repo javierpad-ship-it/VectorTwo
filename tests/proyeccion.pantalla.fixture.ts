@@ -102,6 +102,7 @@ export function proyeccion(extra: Partial<ProyeccionApi> = {}): ProyeccionApi {
     },
     calculando: false,
     calculando_desde: null,
+    avance: null,
     calculado_at: "2026-10-15T15:00:00Z",
     cerrada_at: null,
     cerrada_por_nombre: null,

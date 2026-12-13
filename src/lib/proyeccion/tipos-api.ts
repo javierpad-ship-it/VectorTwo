@@ -32,8 +32,22 @@ export const MESES_MIN_AVANCE = 3;
 export const MESES_UNIVERSO = 24;
 export const MESES_COMPOSICION = 12;
 export const ANIOS_HISTORICO = 3;
-/** Nodos por llamada a `venta_proyeccion`. Las tandas por orden de id pesan distinto (de 37 a 130 mil hechos); no se reordenan por peso a propósito: cambiar qué nodos van juntos cambia el orden de las filas y, con él, el de las sumas en coma flotante. */
-export const TANDA_GML = 60;
+/**
+ * Nodos por llamada a `venta_proyeccion`. Las tandas por orden de id pesan distinto; no se reordenan por peso a propósito: cambiar qué nodos van
+ * juntos cambia el orden de las filas y, con él, el de las sumas en coma flotante.
+ *
+ * Bajó de 60 a 30 el 2026-12-12: con 590 nodos (10 tandas) las llamadas ya medían 4,1 a 6,7 s y la décima pasó el corte de 7,5 s (`plazoLectura`),
+ * así que «Recalcular» falló sin escribir. El costo de la función es proporcional a los hechos de la tanda (la CTE `hechos` se materializa por
+ * llamada), así que 30 nodos dejan cada llamada en ~2 a 3,5 s, con margen para el crecimiento de 2027 y para el reintento. El total de pared casi no
+ * cambia (20 tandas de ~3 s, dos a la vez ≈ 30 s, frente a 10 de ~5,5 s ≈ 28 s).
+ *
+ * Partir en tandas más chicas NO cambia el resultado: la función no tiene nada por tanda salvo el conjunto de nodos. `filas`, `equivalencias`,
+ * `detalle_w12` y `disponibilidad` agrupan y ordenan primero por `gml_id`, y las tandas son tramos contiguos de `ctx.nodos` (ordenados por id, el
+ * mismo orden de Postgres), así que su concatenación es la misma con cualquier tamaño; `tiendas_total` y `cargas` son iguales en cada llamada.
+ * `por_tienda` ordena primero por tienda, así que su orden GLOBAL sí depende del tamaño, pero el cálculo solo lo agrupa por tienda (acceso por
+ * `get`/`has`) y dentro de cada tienda por fila base, y ese orden interno vuelve a ser el de `gml_id` (prueba en `tests/proyeccion.lectura-tandas.test.ts`).
+ */
+export const TANDA_GML = 30;
 /**
  * Tandas de `venta_proyeccion` que corren a la vez (cálculo y evaluación IA). Bajó de 3 a 2 (informe de rendimiento de venta/stock, §3.7): con 3 a la
  * vez la media por llamada era 4,4 s y el máximo 6,4 s (el aislado, 1,3 s) por contención de CPU y de memoria de trabajo, demasiado cerca del corte de 8 s
@@ -1006,6 +1020,26 @@ export type ResumenProyeccion = {
   temporada_equivalencias?: Record<string, string>;
 };
 
+/**
+ * Avance del cálculo en curso (0058, `proyecciones.calculo_avance`). Lo escribe el servidor mientras dura el candado (`calculando_desde`) y lo borra
+ * al soltarlo. `etapa`: `preparando` (candado tomado, comprobaciones), `venta` (tandas de venta leídas: `hecho` de `total`), `calculo` (el método, en
+ * memoria) y `guardado` (tandas de escritura hechas: `hecho` de `total`). `desde`: ISO, cuándo empezó el cálculo (el valor del candado).
+ */
+export type EtapaCalculo = "preparando" | "venta" | "calculo" | "guardado";
+export type AvanceCalculo = { etapa: EtapaCalculo; hecho: number; total: number; desde: string };
+
+/**
+ * `GET /api/proyeccion/proyecciones/[id]/avance` (0058): lo justo para la barra de «Recalcular», leído con UN `select` de `proyecciones` (sin contexto,
+ * vigentes ni `desactualizadaDe`) para que el sondeo no compita con las lecturas del cálculo. Mismas reglas que `ProyeccionApi`: `calculando` es el
+ * candado vivo (`calculoEnCurso`) y `avance` es `null` salvo con `calculando` (y con forma válida).
+ */
+export type AvanceProyeccionApi = {
+  calculando: boolean;
+  calculando_desde: string | null;
+  calculado_at: string | null;
+  avance: AvanceCalculo | null;
+};
+
 export type ProyeccionApi = {
   id: string;
   anio_en_curso: number;
@@ -1017,6 +1051,8 @@ export type ProyeccionApi = {
   resumen: ResumenProyeccion | null;
   calculando: boolean;
   calculando_desde: string | null;
+  /** 0058: el avance del cálculo; solo con `calculando` (si no, o si lo guardado no tiene la forma esperada, `null`). Ver `porcentajeAvance` y `textoAvance`. */
+  avance: AvanceCalculo | null;
   calculado_at: string | null;
   cerrada_at: string | null;
   cerrada_por_nombre: string | null;

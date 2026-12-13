@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api-client";
 import { useColeccion } from "@/lib/use-coleccion";
@@ -40,7 +40,21 @@ import { PropuestaIaTab } from "./propuesta-ia-tab";
 import { claveGmValida } from "./propuesta-ia-vista";
 import type { DestinoLinea } from "./gm-ia-detalle";
 import { TiendasTab } from "./tiendas-tab";
-import { rutaProyeccion, useAccion, useLectura, useSondeo } from "./use-proyeccion";
+import { leerAvanceProyeccion, rutaProyeccion, useAccion, useLectura, useSondeo } from "./use-proyeccion";
+import {
+  conAvance,
+  decidirTrasError,
+  estadoSeguimiento,
+  intervaloSondeo,
+  recargarTrasSondeo,
+  releerCompletaTrasFallos,
+  confirmarTrasCorte,
+  TEXTO_RECALCULADA,
+  TEXTO_SIGUE_EN_SERVIDOR,
+  TEXTO_TERMINO_SIN_GUARDAR,
+  type AvanceVivo,
+  type SeguimientoCalculo,
+} from "./avance-calculo-vista";
 import { clavePorTiendaValida } from "./venta-por-tienda-vista";
 import { AvanzarCorteModal, GuardarFotoModal } from "./viva-modales";
 import { HistorialPanel } from "./historial-panel";
@@ -118,6 +132,14 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
 
   const accion = useAccion();
   const [calculandoLocal, setCalculandoLocal] = useState(false);
+  // El recálculo pedido desde esta pantalla (para la barra y para no dar un error falso si el `POST` se corta con la pantalla apagada).
+  const [seguimiento, setSeguimiento] = useState<SeguimientoCalculo | null>(null);
+  // Mientras se calcula, la lectura ligera del avance (`GET …/avance`) se monta sobre la última lectura completa de la proyección. `generacion`
+  // descarta una lectura ligera que llegue después de una recarga completa (ya traería datos viejos).
+  const [avanceVivo, setAvanceVivo] = useState<AvanceVivo | null>(null);
+  const generacion = useRef(0);
+  // Lecturas ligeras fallidas seguidas: la completa (pesada, compite con el cálculo) solo cada 3 (`releerCompletaTrasFallos`).
+  const fallosLigera = useRef(0);
   // 07k: `?accion=avanzar_corte` (el `enlace` del chip «Al día» desde Inicio o M14) abre «Actualizar con la venta hasta …» al entrar; el modal
   // pide confirmar, así que el enlace nunca escribe solo. Se lee una vez, al montar (sin efecto).
   // 07k E3: `?accion=abrir_anio` (la barra «Año nuevo» de Inicio) abre «Abrir Y–Y+1»; el modal pide la vista previa y la casilla antes de abrir.
@@ -132,7 +154,8 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
   // La fecha de Lima para «hoy 20:12» (una vez por montaje: la pantalla no se queda abierta de un día para otro sin recargar).
   const [hoy] = useState(() => fechaLima(new Date()));
 
-  const proyeccion = actual.datos;
+  const proyeccionLeida = actual.datos;
+  const proyeccion = useMemo(() => conAvance(proyeccionLeida, avanceVivo), [proyeccionLeida, avanceVivo]);
   // 07k: mirando la viva (su cabecera y sus chips) o algo de solo lectura con la viva de fondo (una foto o el archivo anterior).
   const enLaViva = viva !== null && idElegido === viva.id;
   const conVivaDeFondo = viva !== null && !enLaViva;
@@ -145,18 +168,64 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
   const pestanaVisible: Pestana = sinProyeccion ? "factores" : pestana;
   const indice = lineas.datos?.indice_lineas ?? SIN_INDICE;
   // Con la viva de fondo (una foto o el archivo anterior) nada se edita, aunque llegara una en trabajo: solo la viva se escribe.
+  // En qué va el recálculo propio según la última lectura (`enviando`, `en_servidor`, `termino_bien`, `termino_sin_guardar`).
+  const fase = estadoSeguimiento(seguimiento, proyeccion);
   const editable = puedeEditar(proyeccion, calculandoLocal) && !conVivaDeFondo;
   const optsEstacionalidad = useMemo(() => estacionalidad.datos.filter((a) => a.activo).map((a) => ({ id: a.id, nombre: a.nombre })), [estacionalidad.datos]);
   const optsMarca = useMemo(() => marcas.datos.filter((a) => a.activo).map((a) => ({ id: a.id, nombre: a.nombre })), [marcas.datos]);
   const nombresAgrupacion = useMemo(() => new Map(estacionalidad.datos.map((a) => [a.id, a.nombre] as const)), [estacionalidad.datos]);
 
-  // Si otra sesión está calculando, se vuelve a leer cada pocos segundos hasta que termine.
-  const recargarProyeccion = actual.recargar;
-  useSondeo(Boolean(proyeccion?.calculando) && !calculandoLocal, recargarProyeccion);
-
+  // Una recarga completa deja atrás la lectura ligera del avance: la proyección completa ya trae lo del cálculo.
   const recargarTodo = useCallback(async () => {
+    const g = ++generacion.current;
     await Promise.all([estado.recargar(), actual.recargar(), lineas.recargar()]);
+    if (g === generacion.current) setAvanceVivo(null);
   }, [estado, actual, lineas]);
+
+  // Mientras se calcula se lee SOLO el avance (`GET …/avance`, una consulta a `proyecciones`) y mueve la barra de la cabecera: cada 2 s con el
+  // recálculo propio en curso (o el propio que siguió en el servidor tras cortarse el pedido) y cada 5 s si calcula otra sesión. Cuando muestra
+  // que terminó (o que cambió `calculado_at`), UNA recarga completa: la proyección, la lista y las líneas. Si la lectura ligera falla, se relee
+  // la proyección completa cada 3 fallos seguidos, que muestra su error con «Reintentar». Con el seguimiento `sin_confirmar` (el `POST` y la
+  // relectura fallaron), la primera lectura ligera que responde decide si sigue, si terminó bien o si el error era cierto.
+  const cadaMs = intervaloSondeo({
+    calculandoLocal,
+    calculandoServidor: Boolean(proyeccion?.calculando),
+    siguePorServidor: fase === "en_servidor",
+    verificando: fase === "sin_confirmar",
+  });
+  const sondear = useCallback(async () => {
+    if (idElegido === null) return;
+    const g = generacion.current;
+    const datos = await leerAvanceProyeccion(idElegido);
+    if (g !== generacion.current) return;
+    if (datos === null) {
+      fallosLigera.current += 1;
+      if (releerCompletaTrasFallos(fallosLigera.current)) await actual.recargar();
+      return;
+    }
+    fallosLigera.current = 0;
+    if (seguimiento?.fase === "sin_confirmar" && seguimiento.proyeccionId === idElegido) {
+      const c = confirmarTrasCorte(datos, seguimiento.calculadoAtAntes);
+      if (c === "sigue_en_servidor") {
+        accion.limpiar();
+        setSeguimiento({ ...seguimiento, fase: "en_servidor" });
+        setAvanceVivo({ proyeccionId: idElegido, datos });
+      } else if (c === "termino_bien") {
+        accion.limpiar();
+        setSeguimiento(null);
+        setAviso(TEXTO_RECALCULADA);
+        await recargarTodo();
+      } else {
+        // No calcula ni cambió nada: el error del `POST` era cierto y se queda a la vista.
+        setSeguimiento(null);
+      }
+      return;
+    }
+    setAvanceVivo({ proyeccionId: idElegido, datos });
+    // Contra la proyección MOSTRADA (con la ligera anterior encima): tras un `POST` cortado, la completa es la de antes del cálculo.
+    if (recargarTrasSondeo({ id: idElegido, ...datos }, proyeccion, { calculandoLocal, seguimiento })) await recargarTodo();
+  }, [idElegido, actual, accion, proyeccion, calculandoLocal, seguimiento, recargarTodo]);
+  useSondeo(cadaMs !== null, sondear, cadaMs ?? undefined);
 
   // 07k E2b: un deshacer desde el Historial cambia cifras de cualquier pestaña, que lee lo suyo por su cuenta. Se relee lo de arriba y la pestaña
   // abierta se vuelve a montar (la `key` de su panel), así lee de nuevo; filtros, línea y fila siguen en la URL.
@@ -240,11 +309,45 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
 
   async function recalcular() {
     if (!proyeccion || calculandoLocal) return;
+    const id = proyeccion.id;
+    const calculadoAtAntes = proyeccion.calculado_at;
     setAviso(null);
+    fallosLigera.current = 0;
+    setSeguimiento({ proyeccionId: id, calculadoAtAntes, fase: "enviando" });
     setCalculandoLocal(true);
-    const r = await accion.ejecutar(() => api.post<ProyeccionApi>(`${rutaProyeccion(proyeccion.id)}/calcular`, {}));
+    const r = await accion.ejecutar(() => api.post<ProyeccionApi>(`${rutaProyeccion(id)}/calcular`, {}));
     setCalculandoLocal(false);
-    if (r.ok) setAviso("Proyección recalculada. Tus decisiones se conservaron; las que cambiaron de propuesta o de curva quedaron marcadas.");
+    if (r.ok) {
+      setSeguimiento(null);
+      setAviso(TEXTO_RECALCULADA);
+    } else {
+      // El pedido se cortó (pantalla apagada, pestaña suspendida, red) o volvió un 502/504 del proxy: el servidor puede seguir calculando, o
+      // haber terminado. Se vuelve a leer antes de dar el error por bueno.
+      // Lectura ligera (`GET …/avance`): basta para decidir.
+      const releida = await leerAvanceProyeccion(id);
+      const decision = decidirTrasError(r.error, releida, calculadoAtAntes);
+      if (decision === "sigue_en_servidor" && releida) {
+        accion.limpiar();
+        setSeguimiento({ proyeccionId: id, calculadoAtAntes, fase: "en_servidor" });
+        // Sigue calculando: la barra sigue con lo leído y el sondeo; la recarga completa, al terminar.
+        generacion.current++;
+        setAvanceVivo({ proyeccionId: id, datos: releida });
+        return;
+      }
+      if (decision === "sin_confirmar") {
+        // El teléfono volvió sin red: el error del `POST` se ve, pero el seguimiento sigue y el sondeo decide cuando la lectura responda
+        // (si el cálculo siguió o terminó bien, borra el error). No se recarga todo: sin red fallaría igual.
+        setSeguimiento({ proyeccionId: id, calculadoAtAntes, fase: "sin_confirmar" });
+        return;
+      }
+      if (decision === "termino_bien") {
+        accion.limpiar();
+        setSeguimiento(null);
+        setAviso(TEXTO_RECALCULADA);
+      } else {
+        setSeguimiento(null);
+      }
+    }
     await recargarTodo();
   }
 
@@ -347,6 +450,17 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
           {aviso}
         </Alert>
       )}
+      {/* El recálculo propio que siguió en el servidor (o cuyo pedido todavía no respondió) y ya terminó: el mismo aviso que con el pedido normal. */}
+      {!aviso && fase === "termino_bien" && (
+        <Alert tono="exito" onCerrar={() => setSeguimiento(null)}>
+          {TEXTO_RECALCULADA}
+        </Alert>
+      )}
+      {fase === "termino_sin_guardar" && (
+        <Alert tono="alerta" onCerrar={() => setSeguimiento(null)}>
+          {TEXTO_TERMINO_SIN_GUARDAR}
+        </Alert>
+      )}
       {avisoMesa && (
         <Alert tono="aviso" onCerrar={() => setAvisoMesa(null)}>
           {avisoMesa}
@@ -409,7 +523,8 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
       {proyeccion && (
         <CabeceraProyeccion
           proyeccion={proyeccion}
-          calculandoLocal={calculandoLocal}
+          calculandoLocal={calculandoLocal && fase !== "termino_bien"}
+          notaCalculo={fase === "en_servidor" ? TEXTO_SIGUE_EN_SERVIDOR : null}
           ocupado={accion.ocupado}
           onRecalcular={() => void recalcular()}
           onParametros={() => setDialogo({ tipo: "parametros" })}

@@ -2,6 +2,31 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.35.0 · M7 — 2026-12-13
+
+«Recalcular» de la proyección ya no se cae por una tanda lenta y muestra una barra con su avance; la búsqueda del Flujo vuelve a sobrevivir a «Quitar filtros» y gana su «×». Versión menor por la regla de la decisión 491: la barra es una función nueva visible. **Migración `0058`** (ya aplicada en Vector2) y **ruta nueva** `GET /api/proyeccion/proyecciones/[id]/avance`. Decisión 492. Hito: sección AW del checklist.
+
+- **Por qué.** El 2026-12-12 a las 22:06 UTC, el «Recalcular» de Javier sobre la viva falló sin escribir nada: la décima de diez tandas de venta (60 GML cada una) pasó el plazo de 7,5 s del cliente. Las llamadas ya medían de 4,1 a 6,7 s, y una sola que se pasara tiraba el cálculo entero.
+- **Recálculo más robusto** (`src/lib/proyeccion/lectura-tandas.ts`, `conReintentoLecturaLenta` en `src/lib/api/plazos.ts`):
+  - `TANDA_GML` baja de 60 a **30** nodos: 20 tandas de ~2 a 3,5 s, dos a la vez (`PARALELO = 2`, sin cambio). El tiempo total casi no cambia.
+  - Cada tanda que se corta por tiempo se repite **una sola vez**, tras una pausa de 500 ms (lo que separa el corte del servidor, 8 s, del cliente, 7,5 s). Solo se reintentan lecturas, nunca escrituras.
+  - Al primer fallo definitivo no se empieza ninguna tanda más: con la base lenta el cálculo falla en lo que tardan dos lecturas, no todas.
+  - Las tandas reintentadas también entran en la comparación de cargas (`409 datos_cambiaron` si se publicó algo a mitad).
+  - La evaluación de la IA (`src/lib/ia/servicio-evaluacion.ts`) lee la venta con el mismo lector.
+  - El resultado es idéntico con cualquier tamaño de tanda (prueba en `tests/proyeccion.lectura-tandas.test.ts`).
+- **Barra de avance de «Recalcular»** (pedido de Javier: «le falta una barra que vaya midiendo el avance del recálculo»). En la cabecera de la proyección, mientras se calcula, reemplaza al aviso azul de antes:
+  - Etapas: «Preparando…», «Leyendo la venta: 7 de 20», «Calculando», «Guardando: 3 de 12», con su porcentaje (preparar 0–5 %, venta 5–65 %, cálculo 65–70 %, guardado 70–100 %) y «Empezó hace 25 s». Mientras el servidor no informa nada, la barra es indeterminada; con movimiento reducido queda quieta.
+  - Mientras se calcula, la pantalla lee solo el avance (la ruta ligera de abajo): cada 2 s con el recálculo propio y cada 5 s si calcula otra sesión, como antes. Al ver que terminó, una sola recarga completa (la proyección, la lista y las líneas). Si la lectura ligera falla, relee la proyección completa, que muestra su error con «Reintentar».
+  - Si se apaga la pantalla del teléfono o se corta la red durante el `POST`, la pantalla vuelve a leer antes de dar el error por bueno. Si el servidor sigue calculando, la barra continúa con la nota «… el cálculo sigue en el servidor»; si ya terminó, sale el aviso de éxito de siempre; si se detuvo sin guardar, lo dice y pide recalcular.
+  - La ven admin, planner y gerente de compras (los que entran a `/planificacion/proyeccion`).
+- **Servidor del avance.** Mientras tiene el candado del cálculo, el servidor escribe la etapa en `proyecciones.calculo_avance` a lo sumo una vez por segundo (los cambios de etapa siempre), con un `update` condicional al candado que tomó, y la borra al soltarlo. Un fallo al escribir el avance se registra y el cálculo sigue. La ruta nueva `GET …/[id]/avance` (`requirePlanner`) responde `calculando`, `calculando_desde`, `calculado_at` y `avance` con una sola consulta a `proyecciones`, para que preguntar seguido no le quite base al cálculo. `GET …/[id]` suma `avance`.
+- **Migración `0058_proyeccion_calculo_avance.sql`.** Columna `proyecciones.calculo_avance jsonb` (nula) y el trigger `set_updated_at` de `proyecciones` recreado con un `when`: un `update` que solo cambia el avance **no mueve `updated_at`**, que es el bloqueo optimista del `PATCH` y de «Avanzar el corte», elige la proyección en trabajo más reciente y entra en las claves de caché de la salud y de Comparar. Cualquier otro `update` lo mueve como antes. RLS sin cambios.
+- **Flujo mensual: «Quitar filtros» vuelve a conservar la búsqueda** (pedido de Javier del 2026-12-12; revierte el cambio de la `0.34.1`). Para borrarla, el campo «Buscar fila» lleva ahora un botón «×» («Borrar búsqueda»), que aparece solo con texto, vacía el campo y la `q` de la URL al instante y devuelve el foco al campo. Mide 44 px en táctil. Componente nuevo del kit `src/components/ui/campo-busqueda.tsx`.
+- **Kit.** `src/components/ui/barra-progreso.tsx` (determinada o indeterminada, accesible); la barra de la carga de venta y stock pasa a usarla.
+- **Pruebas.** 11 882 en verde y 2 omitidas, en 541 archivos. Archivos nuevos `tests/proyeccion.lectura-tandas.test.ts`, `tests/proyeccion.avance.test.ts`, `tests/proyeccion.avance-calculo.test.ts` y `tests/proyeccion.barra-avance-pantalla.test.ts`.
+
+**Despliegue.** La `0058` ya está aplicada en Vector2 y es inocua para la `0.34.1` (columna nula que nadie lee). Solo publicar. Sin variables nuevas.
+
 ## 0.34.1 · M16 — 2026-12-12
 
 Arreglos de las pruebas de usuario en producción del 12-dic (Admin en 0.33.6 y Planner en 0.34.0; mapa `docs/pruebas/mapa-pruebas-usuario-produccion.md`). Sin migración ni rutas nuevas.

@@ -22,7 +22,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { ChipFiltro } from "@/components/ui/chip-filtro";
-import { Input } from "@/components/ui/form";
+import { CampoBusqueda } from "@/components/ui/campo-busqueda";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { AvisoLlegadasVencidas } from "@/components/compras/aviso-llegadas";
 import { AvisosFlujo } from "@/components/compras/avisos-flujo";
@@ -162,7 +162,8 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
   const cambiar = (c: Partial<ParametrosFlujo>) => irA({ ...parametros, ...c }, "replace");
   const cambiarPestana = (p: Pestana) => irA({ ...parametros, pestana: p, fila: null }, "push");
   // El texto se ve al instante y llega a la URL (y al filtro) tras una pausa al teclear (informe de UX, M10).
-  const [textoBuscado, buscar] = useTextoDiferido(parametros.q, (q) => cambiar({ q }));
+  // La «×» del campo (pedido de Javier, 2026-12-12) vacía el texto y la `q` de la URL al instante; «Quitar filtros» no toca la búsqueda.
+  const [textoBuscado, buscar, borrarBusqueda] = useTextoDiferido(parametros.q, (q) => cambiar({ q }));
 
   const datos = (enLista ? lista.datos?.datos : cabecera.datos?.datos) ?? null;
   const rango = { imi_min: datos?.parametros.imi_min ?? IMI_MIN, imi_max: datos?.parametros.imi_max ?? IMI_MAX, meses_tarjeta: datos?.parametros.meses_tarjeta ?? 6 };
@@ -439,7 +440,7 @@ export function FlujoPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
                     <label className="mb-1 block text-sm font-medium text-tinta" htmlFor="buscar-fila">
                       Buscar fila
                     </label>
-                    <Input id="buscar-fila" type="search" value={textoBuscado} onChange={(e) => buscar(e.target.value)} placeholder="Género, mundo, línea o agrupación" />
+                    <CampoBusqueda id="buscar-fila" valor={textoBuscado} onCambiar={buscar} onBorrar={borrarBusqueda} placeholder="Género, mundo, línea o agrupación" />
                   </div>
                   {hayCambios && (
                     <ChipFiltro activo={soloCambio} onCambiar={setSoloCambio}>

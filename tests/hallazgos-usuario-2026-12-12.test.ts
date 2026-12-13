@@ -8,14 +8,16 @@ import { nombreLaminaHistorial } from "../src/app/(app)/planificacion/mesa/vista
 import { consultaFiltrosLista, FILTROS_VACIOS, leerFiltrosLista, type FiltrosLista } from "../src/app/(app)/planificacion/marcas-barrer/vista";
 import { Tabs } from "../src/components/ui/tabs";
 import { hayFiltrosAparteDelAlcance, quitarFiltros } from "../src/components/compras/filtros-compartidos";
-import { leerParametrosFlujo } from "../src/components/compras/vista-flujo";
+import { consultaFlujo, leerParametrosFlujo } from "../src/components/compras/vista-flujo";
+import { CampoBusqueda, muestraBorrarBusqueda } from "../src/components/ui/campo-busqueda";
+import { borrarTextoDiferido, crearConfirmacionDiferida, estadoTextoInicial, sincronizarTextoDiferido } from "../src/lib/use-texto-diferido";
 import { sugerirConjuntos } from "../src/lib/marcas/conjuntos/similitud";
 import { historialApi, laminaDeLinea, type EscriturasProyeccion } from "../src/lib/mesa/servicio-escritura";
 import type { LoteMesaApi } from "../src/lib/mesa/tipos-api";
 
 /**
  * Hallazgos menores de las pruebas de usuario en producción (2026-12-12): historial de la Mesa con el nombre de la lámina, umbral de
- * Conjuntos con punto decimal, filtros de Marcas al barrer en la URL, «Quitar filtros» del Flujo borra la búsqueda y la barra de pestañas
+ * Conjuntos con punto decimal, filtros de Marcas al barrer en la URL, la búsqueda del Flujo con su propia «×» (y «Quitar filtros» sin tocarla) y la barra de pestañas
  * sin desplazamiento vertical.
  */
 
@@ -120,13 +122,74 @@ describe("4 · Marcas al barrer: los filtros de la lista viven en la URL", () =>
   });
 });
 
-describe("5 · Flujo mensual: «Quitar filtros» borra también la búsqueda", () => {
-  it("quita el texto buscado y la búsqueda sola ya habilita el botón", () => {
-    const p = { ...leerParametrosFlujo((k) => new URLSearchParams("q=jean").get(k)), mio: null as boolean | null };
+describe("5 · Flujo mensual: la búsqueda se queda con «Quitar filtros» y se borra con su «×» (Javier, 2026-12-12)", () => {
+  const leerF = (consulta: string) => ({ ...leerParametrosFlujo((k) => new URLSearchParams(consulta).get(k)), mio: null as boolean | null });
+
+  it("«Quitar filtros» conserva `q`; la búsqueda sola no hace aparecer el botón", () => {
+    const solo = leerF("q=jean");
+    expect(hayFiltrosAparteDelAlcance("flujo", solo)).toBe(false);
+    const p = leerF("q=jean&solo=quiebre&genero=" + U(1));
     expect(hayFiltrosAparteDelAlcance("flujo", p)).toBe(true);
     const r = quitarFiltros("flujo", p);
-    expect(r.q).toBe("");
+    expect(r.q).toBe("jean");
+    expect(r.solo).toBeNull();
+    expect(r.genero).toBeNull();
     expect(hayFiltrosAparteDelAlcance("flujo", r)).toBe(false);
+  });
+
+  it("Registro sin cambios: su «Quitar filtros» sigue borrando la búsqueda", () => {
+    const r = quitarFiltros("registro", {
+      genero: null, mundo: null, linea: null, etapas: [], grupo: null, sinAprobacion: false, proveedor: null, origen: null, desde: null, hasta: null,
+      marca: null, embarque: null, porConfirmar: false, hitosVencidos: false, q: "oc",
+    });
+    expect(r.q).toBe("");
+  });
+
+  it("la «×» («Borrar búsqueda») sale solo con texto", () => {
+    expect(muestraBorrarBusqueda("")).toBe(false);
+    expect(muestraBorrarBusqueda("j")).toBe(true);
+    expect(muestraBorrarBusqueda("  ")).toBe(true);
+    const nada = () => {};
+    const vacio = html(createElement(CampoBusqueda, { id: "buscar-fila", valor: "", onCambiar: nada, onBorrar: nada }));
+    expect(vacio).not.toContain("Borrar búsqueda");
+    expect(vacio).toContain('type="search"');
+    const con = html(createElement(CampoBusqueda, { id: "buscar-fila", valor: "jean", onCambiar: nada, onBorrar: nada }));
+    expect(con).toContain('aria-label="Borrar búsqueda"');
+    expect(con).toContain('type="button"');
+    // 44 × 44 px en el celular y en táctil.
+    expect(con).toMatch(/<button[^>]*class="[^"]*tactil:min-h-11[^"]*tactil:w-11/);
+    expect(con).toContain('value="jean"');
+  });
+
+  it("borrar vacía el texto al instante, confirma `q` vacío sin esperar y descarta la confirmación pendiente", () => {
+    vi.useFakeTimers();
+    try {
+      const confirmados: string[] = [];
+      const d = crearConfirmacionDiferida("jean", 250);
+      d.programar("jeans", (v) => confirmados.push(v)); // se seguía escribiendo
+      d.confirmarYa("", (v) => confirmados.push(v)); // la «×»
+      expect(confirmados).toEqual([""]);
+      vi.advanceTimersByTime(1000);
+      expect(confirmados).toEqual([""]); // «jeans» ya no llega
+      d.externoCambio(""); // la URL ya sin `q`: es lo propio, nada que descartar
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const e = borrarTextoDiferido({ ...estadoTextoInicial("jean"), texto: "jeans" });
+    expect(e.texto).toBe("");
+    // Cuando la URL llega sin `q`, el campo sigue vacío; y la URL queda sin `q`.
+    expect(sincronizarTextoDiferido(e, "").texto).toBe("");
+    const sinQ = consultaFlujo({ ...leerF("q=jean&orden=ruta&dir=asc"), q: "" });
+    expect(new URLSearchParams(sinQ).has("q")).toBe(false);
+  });
+
+  it("el Flujo usa el campo con la «×» conectado al borrado del texto diferido", () => {
+    const panel = fuente("src/app/(app)/compras/flujo/flujo-panel.tsx");
+    expect(panel).toContain("const [textoBuscado, buscar, borrarBusqueda] = useTextoDiferido(parametros.q, (q) => cambiar({ q }));");
+    expect(panel).toMatch(/<CampoBusqueda id="buscar-fila" valor=\{textoBuscado\} onCambiar=\{buscar\} onBorrar=\{borrarBusqueda\}/);
+    // El foco vuelve al campo.
+    expect(fuente("src/components/ui/campo-busqueda.tsx")).toMatch(/onBorrar\(\);\s*campo\.current\?\.focus\(\);/);
   });
 });
 

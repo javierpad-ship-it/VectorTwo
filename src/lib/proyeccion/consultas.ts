@@ -1,10 +1,11 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json, Tables, TablesInsert, TablesUpdate } from "@/lib/supabase/database.types";
-import { conMensajeLecturaLenta, MENSAJES_LECTURA_LENTA, plazoLectura } from "@/lib/api/plazos";
+import { conMensajeLecturaLenta, MENSAJES_LECTURA_LENTA, plazoAvanceCalculo, plazoLectura } from "@/lib/api/plazos";
 import { leerTodo, leerTodoEnParalelo } from "@/lib/arbol/consultas";
 import { enTandas, TANDA_IN } from "@/lib/arbol/importar";
 import { periodoADb } from "@/lib/ventas/periodo";
 import type { FilaConAnios, TiendaPyDb } from "./persistencia";
+import type { AvanceCalculo } from "./tipos-api";
 import { TANDA_UPSERT, type ColaLargaApi, type VentaProyeccion } from "./tipos";
 import type { VentaTiendaNodos } from "./venta-por-tienda";
 
@@ -40,10 +41,29 @@ export function agruparPorColumnas<T extends object>(filas: readonly T[]): T[][]
   return [...grupos.values()];
 }
 
+/** Cuántas escrituras hace un `upsert` en tandas de `tamano` (uno por tanda de cada grupo de `agruparPorColumnas`): el total de la barra de guardado (0058). */
+export function contarTandasUpsert<T extends object>(filas: readonly T[], tamano: number): number {
+  return agruparPorColumnas(filas).reduce((n, g) => n + Math.ceil(g.length / tamano), 0);
+}
+
+/** Cuántas escrituras hace una operación por ids en tandas de `TANDA_IN` (desactivar, borrar). */
+export function contarTandasIn(cuantos: number): number {
+  return Math.ceil(cuantos / TANDA_IN);
+}
+
 // ─── proyecciones ───
 
 export async function leerProyeccionDb(db: Db, id: string) {
   const { data, error } = await db.from("proyecciones").select("*").eq("id", id).maybeSingle();
+  return { data, error };
+}
+
+/** Columnas de la lectura ligera del avance (0058): una sola consulta, sin `parametros` ni `resumen`. */
+export const COLUMNAS_AVANCE_PROYECCION = "id, estado, calculando_desde, calculado_at, calculo_avance";
+
+/** 0058: lo justo para la barra de «Recalcular» (`GET …/[id]/avance`), en UNA consulta. */
+export async function leerAvanceProyeccionDb(db: Db, id: string) {
+  const { data, error } = await db.from("proyecciones").select(COLUMNAS_AVANCE_PROYECCION).eq("id", id).maybeSingle();
   return { data, error };
 }
 
@@ -235,7 +255,8 @@ export async function tomarCalculo(db: Db, id: string, valorLeido: string | null
   // 07k (R11): el candado NO enciende `calculo_incompleto`: lo hace `marcarCalculoIncompleto` justo antes de la primera escritura. Un cálculo que se
   // retira antes de escribir (mes sin cargar, prerrequisitos, otro cálculo que pasa antes) deja la bandera como estaba. Mientras el candado está
   // vivo el Flujo ya lee la foto de referencia (`calculando`), así que no hace falta la bandera para eso.
-  let consulta = db.from("proyecciones").update({ calculando_desde: ahora }).eq("id", id).eq("estado", "en_trabajo");
+  // 0058: borra el avance que pudiera haber dejado un cálculo caído (candado caducado); el nuevo escribe el suyo enseguida.
+  let consulta = db.from("proyecciones").update({ calculando_desde: ahora, calculo_avance: null }).eq("id", id).eq("estado", "en_trabajo");
   consulta = valorLeido === null ? consulta.is("calculando_desde", null) : consulta.eq("calculando_desde", valorLeido);
   // `0.10.8` (07c): con `updatedAtLeido` la proyección tampoco debe haber cambiado entre la lectura y el candado (`PUT …/crecimientos`).
   if (updatedAtLeido !== undefined) consulta = consulta.eq("updated_at", updatedAtLeido);
@@ -261,9 +282,24 @@ export async function marcarCalculoIncompleto(db: Db, id: string, valorTomado: s
   return { data, error };
 }
 
-/** Suelta el candado SOLO si sigue siendo el que se tomó (si caducó y otro lo tomó, no se lo quita). */
+/** Suelta el candado SOLO si sigue siendo el que se tomó (si caducó y otro lo tomó, no se lo quita). Borra a la vez el avance (0058). */
 export async function soltarCalculo(db: Db, id: string, valorTomado: string) {
-  const { error } = await db.from("proyecciones").update({ calculando_desde: null }).eq("id", id).eq("calculando_desde", valorTomado);
+  const { error } = await db.from("proyecciones").update({ calculando_desde: null, calculo_avance: null }).eq("id", id).eq("calculando_desde", valorTomado);
+  return { error };
+}
+
+/**
+ * 0058: el avance del cálculo (la barra de «Recalcular»). SOLO si la proyección sigue con el candado que tomó este cálculo: nunca toca una fila cuyo
+ * candado cambió (se soltó, caducó y lo tomó otro). No mueve `updated_at` (el trigger `set_updated_at` de la 0058 lo excluye).
+ * Con plazo (`plazoAvanceCalculo`, 3 s): un `update` colgado no retiene el cálculo; el corte vuelve como `error` (o lanza) y el escritor lo registra y sigue.
+ */
+export async function escribirAvanceCalculo(db: Db, id: string, valorTomado: string, avance: AvanceCalculo) {
+  const { error } = await db
+    .from("proyecciones")
+    .update({ calculo_avance: avance })
+    .eq("id", id)
+    .eq("calculando_desde", valorTomado)
+    .abortSignal(plazoAvanceCalculo());
   return { error };
 }
 
@@ -503,41 +539,45 @@ export async function leerNivelesProyectados(db: Db, proyeccionId: string): Prom
 }
 
 /** `upsert` de filas (`onConflict: proyeccion_id,clave`) en tandas; devuelve `clave → id`. */
-export async function upsertFilas(db: Db, filas: readonly TablesInsert<"proyeccion_filas">[], tamano = 250): Promise<Resultado<Map<string, string>>> {
+export async function upsertFilas(db: Db, filas: readonly TablesInsert<"proyeccion_filas">[], tamano = 250, alTanda?: () => void): Promise<Resultado<Map<string, string>>> {
   const ids = new Map<string, string>();
   for (const grupo of agruparPorColumnas(filas)) {
     for (const tanda of enTandas(grupo, tamano)) {
       const { data, error } = await db.from("proyeccion_filas").upsert(tanda, { onConflict: "proyeccion_id,clave" }).select("id, clave");
       if (error) return { data: ids, error };
       for (const f of data ?? []) ids.set(f.clave, f.id);
+      alTanda?.();
     }
   }
   return { data: ids, error: null };
 }
 
 /** Desactiva filas por id (conservan sus decisiones y dejan de contar). */
-export async function desactivarFilas(db: Db, ids: readonly string[]): Promise<{ error: PostgrestError | null }> {
+export async function desactivarFilas(db: Db, ids: readonly string[], alTanda?: () => void): Promise<{ error: PostgrestError | null }> {
   for (const tanda of enTandas([...ids], TANDA_IN)) {
     const { error } = await db.from("proyeccion_filas").update({ activo: false }).in("id", tanda);
     if (error) return { error };
+    alTanda?.();
   }
   return { error: null };
 }
 
-export async function upsertAnios(db: Db, filas: readonly TablesInsert<"proyeccion_fila_anios">[]): Promise<{ error: PostgrestError | null }> {
+export async function upsertAnios(db: Db, filas: readonly TablesInsert<"proyeccion_fila_anios">[], alTanda?: () => void): Promise<{ error: PostgrestError | null }> {
   for (const grupo of agruparPorColumnas(filas)) {
     for (const tanda of enTandas(grupo, TANDA_UPSERT)) {
       const { error } = await db.from("proyeccion_fila_anios").upsert(tanda, { onConflict: "fila_id,anio" });
       if (error) return { error };
+      alTanda?.();
     }
   }
   return { error: null };
 }
 
-export async function desactivarAnios(db: Db, ids: readonly string[]): Promise<{ error: PostgrestError | null }> {
+export async function desactivarAnios(db: Db, ids: readonly string[], alTanda?: () => void): Promise<{ error: PostgrestError | null }> {
   for (const tanda of enTandas([...ids], TANDA_IN)) {
     const { error } = await db.from("proyeccion_fila_anios").update({ activo: false }).in("id", tanda);
     if (error) return { error };
+    alTanda?.();
   }
   return { error: null };
 }
@@ -640,20 +680,22 @@ export function leerTiendasSeguimiento(db: Db, proyeccionId: string, anio: numbe
   );
 }
 
-export async function upsertTiendasProyeccion(db: Db, filas: readonly TablesInsert<"proyeccion_tiendas">[]) {
+export async function upsertTiendasProyeccion(db: Db, filas: readonly TablesInsert<"proyeccion_tiendas">[], alTanda?: () => void) {
   for (const grupo of agruparPorColumnas(filas)) {
     for (const tanda of enTandas(grupo, TANDA_UPSERT)) {
       const { error } = await db.from("proyeccion_tiendas").upsert(tanda, { onConflict: "proyeccion_id,tienda_id,anio" });
       if (error) return { error };
+      alTanda?.();
     }
   }
   return { error: null as PostgrestError | null };
 }
 
-export async function desactivarTiendasProyeccion(db: Db, ids: readonly string[]) {
+export async function desactivarTiendasProyeccion(db: Db, ids: readonly string[], alTanda?: () => void) {
   for (const tanda of enTandas([...ids], TANDA_IN)) {
     const { error } = await db.from("proyeccion_tiendas").update({ activo: false }).in("id", tanda);
     if (error) return { error };
+    alTanda?.();
   }
   return { error: null as PostgrestError | null };
 }
@@ -838,7 +880,9 @@ export function leerCrecimientos(db: Db, proyeccionId: string) {
 export async function escribirFotoCrecimientos(
   db: Db,
   proyeccionId: string,
-  filas: readonly TablesInsert<"proyeccion_crecimientos">[]
+  filas: readonly TablesInsert<"proyeccion_crecimientos">[],
+  /** 0058: se avisa tras cada tanda del `upsert` (las que cuenta `contarTandasUpsert(filas, TANDA_UPSERT)`; los borrados no avisan). */
+  alTanda?: () => void
 ): Promise<{ error: PostgrestError | null }> {
   const existentes = await leerCrecimientos(db, proyeccionId);
   if (existentes.error) return { error: existentes.error };
@@ -846,6 +890,7 @@ export async function escribirFotoCrecimientos(
     for (const tanda of enTandas(grupo, TANDA_UPSERT)) {
       const { error } = await db.from("proyeccion_crecimientos").upsert(tanda, { onConflict: "proyeccion_id,genero_id,mundo_id" });
       if (error) return { error };
+      alTanda?.();
     }
   }
   const vivas = new Set(filas.map((f) => `${f.genero_id}|${f.mundo_id}`));

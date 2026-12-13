@@ -206,6 +206,8 @@ describe("M7: rutas", () => {
       [`${B}proyecciones/route.ts`]: ["POST"],
       [`${B}proyecciones/[id]/route.ts`]: ["DELETE", "GET", "PATCH"],
       [`${B}proyecciones/[id]/calcular/route.ts`]: ["POST"],
+      // 0058: el avance del cálculo (la barra de «Recalcular»), lectura ligera.
+      [`${B}proyecciones/[id]/avance/route.ts`]: ["GET"],
       [`${B}proyecciones/[id]/lineas/route.ts`]: ["GET"],
       [`${B}proyecciones/[id]/filas/[filaId]/route.ts`]: ["GET"],
       [`${B}proyecciones/[id]/filas/[filaId]/anios/[anio]/route.ts`]: ["PUT"],

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, codigoDeError, ErrorApi } from "@/lib/api-client";
 import { mensajeError } from "@/lib/formato";
+import type { AvanceProyeccionApi } from "@/lib/proyeccion/tipos-api";
 
 /**
  * Lectura de un `GET /api/...` de M7 (patrón de `useRecurso` de M6 y de `useResponsables`). El estado se toca solo
@@ -137,15 +138,64 @@ export function useOperacionLarga(activo: boolean) {
   return { segundos, empezar, cerrarEnCurso, seCerro };
 }
 
-/** Repite `recargar` cada `cadaMs` mientras `activo` (para ver terminar un cálculo que arrancó otra sesión). */
+/**
+ * Repite `recargar` cada `cadaMs` mientras `activo` (ver avanzar la barra del recálculo propio o terminar el de otra sesión).
+ * - Sin solaparse: la siguiente lectura se programa cuando termina la anterior (una lectura lenta no apila otras detrás).
+ * - Al volver a la pestaña (`visibilitychange`: el teléfono se desbloquea) relee en el acto, sin esperar el intervalo; con la pestaña oculta el
+ *   navegador frena los temporizadores igual.
+ * - Cambiar `recargar` (otra función con otras dependencias) no reinicia el ciclo: se usa siempre la última.
+ */
 export function useSondeo(activo: boolean, recargar: () => unknown, cadaMs = 5000) {
+  const ultima = useRef(recargar);
+  useEffect(() => {
+    ultima.current = recargar;
+  }, [recargar]);
+
   useEffect(() => {
     if (!activo) return;
-    const t = setInterval(() => {
-      void recargar();
-    }, cadaMs);
-    return () => clearInterval(t);
-  }, [activo, recargar, cadaMs]);
+    let vivo = true;
+    let leyendo = false;
+    let temporizador: ReturnType<typeof setTimeout> | undefined;
+    const programar = () => {
+      clearTimeout(temporizador);
+      if (vivo) temporizador = setTimeout(() => void leer(), cadaMs);
+    };
+    const leer = async () => {
+      if (!vivo || leyendo) return;
+      leyendo = true;
+      try {
+        await ultima.current();
+      } catch {
+        // La lectura muestra su propio error; el sondeo sigue.
+      } finally {
+        leyendo = false;
+        programar();
+      }
+    };
+    const alVolver = () => {
+      if (document.visibilityState === "visible") void leer();
+    };
+    programar();
+    document.addEventListener("visibilitychange", alVolver);
+    return () => {
+      vivo = false;
+      clearTimeout(temporizador);
+      document.removeEventListener("visibilitychange", alVolver);
+    };
+  }, [activo, cadaMs]);
 }
 
 export const rutaProyeccion = (id: string) => `/api/proyeccion/proyecciones/${id}`;
+
+/** Ruta de la lectura ligera del avance del cálculo (`GET …/[id]/avance`: una sola consulta a `proyecciones`). */
+export const rutaAvanceProyeccion = (id: string) => `${rutaProyeccion(id)}/avance`;
+
+/**
+ * Lectura ligera del cálculo de una proyección (`calculando`, `calculando_desde`, `calculado_at`, `avance`), con plazo. La usan el sondeo de la
+ * barra de «Recalcular» y la decisión tras un `POST /calcular` que falló (¿sigue calculando en el servidor? ¿terminó?). `null` si no se pudo
+ * leer: quien sondea relee entonces la proyección completa, que muestra su error; tras un `POST` fallido, vale el error del `POST`.
+ * Solo lee: no toca el estado de la pantalla.
+ */
+export function leerAvanceProyeccion(id: string, plazoMs = 15_000): Promise<AvanceProyeccionApi | null> {
+  return conPlazo(api.get<AvanceProyeccionApi>(rutaAvanceProyeccion(id)), plazoMs).catch(() => null);
+}

@@ -20,6 +20,18 @@ export function plazoLectura(): AbortSignal {
   return AbortSignal.timeout(PLAZO_LECTURA_MS);
 }
 
+/**
+ * 0058: plazo de UNA escritura del avance del cálculo (`escribirAvanceCalculo`, la barra de «Recalcular»). Es la única escritura con plazo, y a propósito:
+ * es condicional al candado del cálculo y perder una no importa (la siguiente lleva el valor más nuevo; al soltar el candado se borra), así que la
+ * ambigüedad de «¿se guardó o no?» no hace daño. Sin plazo, un `update` colgado retrasaría el cálculo, que espera los cambios de etapa.
+ */
+export const PLAZO_AVANCE_MS = 3_000;
+
+/** Un `AbortSignal` nuevo con el plazo de una escritura de avance. */
+export function plazoAvanceCalculo(): AbortSignal {
+  return AbortSignal.timeout(PLAZO_AVANCE_MS);
+}
+
 /** SQLSTATE `query_canceled`: `statement_timeout` o cancelación. */
 export const CODIGO_CONSULTA_CANCELADA = "57014";
 /** Código estable de la respuesta `503` (`{ error, codigo }`) para que la pantalla distinga una lectura lenta de un fallo. */
@@ -60,6 +72,31 @@ export function esLecturaLenta(code: string | null | undefined, message: string 
 export function conMensajeLecturaLenta<E extends PostgrestError | null>(error: E, mensaje: string): E {
   if (error && esLecturaLenta(error.code, error.message)) error.details = `${PREFIJO_MENSAJE}${mensaje}`;
   return error;
+}
+
+/**
+ * Pausa antes de repetir una lectura cortada por tiempo: la diferencia entre el corte del servidor (8 s) y el del cliente (7,5 s). Abortar el fetch
+ * no cancela la consulta en el servidor, que sigue hasta su propio `statement_timeout`; esperando ese medio segundo, el reintento no compite con ella.
+ */
+export const PAUSA_REINTENTO_MS = 500;
+
+const dormir = (ms: number) => new Promise<void>((resolver) => setTimeout(resolver, ms));
+
+/**
+ * Ejecuta una LECTURA y, si falla por tiempo (`esLecturaLenta`: `57014` o el fetch abortado por `plazoLectura()`), la repite UNA sola vez tras
+ * `PAUSA_REINTENTO_MS` (la segunda suele salir de la caché caliente). Cualquier otro error, o un segundo corte, se devuelve tal cual: no hay tercer
+ * intento. `leer` debe crear su propio `plazoLectura()` en cada llamada (cada intento con su plazo completo).
+ *
+ * SOLO para lecturas puras (`stable`, sin efectos): NUNCA envuelve una escritura, porque tras un corte no se sabe si se guardó.
+ */
+export async function conReintentoLecturaLenta<R extends { error: { code?: string | null; message?: string | null } | null }>(
+  leer: () => Promise<R>,
+  opciones: { pausaMs?: number; esperar?: (ms: number) => Promise<void> } = {}
+): Promise<R> {
+  const primera = await leer();
+  if (!primera.error || !esLecturaLenta(primera.error.code, primera.error.message)) return primera;
+  await (opciones.esperar ?? dormir)(opciones.pausaMs ?? PAUSA_REINTENTO_MS);
+  return leer();
 }
 
 /** El mensaje específico que dejó `conMensajeLecturaLenta`, o el común. */

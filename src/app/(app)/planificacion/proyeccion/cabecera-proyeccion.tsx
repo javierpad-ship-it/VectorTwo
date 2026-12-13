@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { FactorApi, ProyeccionApi } from "@/lib/proyeccion/tipos-api";
 import { AvisoDireccion } from "@/components/direccion/aviso-direccion";
 import { AvisoSeguimiento } from "@/components/seguimiento/aviso-seguimiento";
+import { AvanceCalculoEnVivo } from "./avance-calculo";
 import { BadgeEstadoProyeccion } from "./comunes";
 import { textoCerradaMetodoAnterior } from "./crecimientos-vista";
 import { avisosFactorCabecera } from "./factores-vista";
@@ -18,6 +19,8 @@ import { crecimientosSinAprobarDe, enlaceCrecimientoGeneroMundo, formatearMoment
  * rehace bloques, propuestas y curvas y conserva todas las decisiones. Desde 0.14.0 (06e) «Cerrar proyección» también se deshabilita, sin esperar
  * al `409`, mientras el Niño de `Y` no esté resuelto (`cierre_bloqueado_por`: 2027 marcado, factor faltante, desfasado o sin confirmar, factor o
  * agrupación que cambió) o haya crecimientos por reaprobar, y una cerrada de un método anterior avisa que M8 la sigue usando hasta el nuevo cierre.
+ * Desde el 2026-12-12, mientras se calcula (el recálculo propio o el de otra sesión) el aviso lleva la barra de avance (`AvanceCalculoEnVivo`):
+ * etapa, porcentaje y tiempo transcurrido, o «Preparando…» indeterminada mientras el servidor no informa `avance`.
  */
 export function CabeceraProyeccion({
   proyeccion,
@@ -31,6 +34,7 @@ export function CabeceraProyeccion({
   onCopiar,
   conSalud = false,
   factores = [],
+  notaCalculo = null,
 }: {
   proyeccion: ProyeccionApi;
   calculandoLocal: boolean;
@@ -50,6 +54,8 @@ export function CabeceraProyeccion({
   conSalud?: boolean;
   /** Los factores del Niño (de `GET /api/proyeccion`): avisa `factor_aplicado_lejos` de los del año en curso (07h §8.1 e). */
   factores?: readonly FactorApi[];
+  /** Una línea bajo la barra de avance (p. ej. «el cálculo sigue en el servidor» cuando el pedido de esta pantalla se cortó). */
+  notaCalculo?: string | null;
 }) {
   const enTrabajo = proyeccion.estado === "en_trabajo";
   const calculando = proyeccion.calculando || calculandoLocal;
@@ -157,11 +163,7 @@ export function CabeceraProyeccion({
         </ul>
       )}
 
-      {calculando && (
-        <Alert tono="info">
-          La proyección se está calculando{proyeccion.calculando_desde ? ` (desde ${formatearMomento(proyeccion.calculando_desde)})` : ""}. Mientras tanto no se puede editar; esta pantalla se actualiza sola al terminar.
-        </Alert>
-      )}
+      {calculando && <AvanceCalculoEnVivo avance={proyeccion.avance} desde={proyeccion.calculando_desde} nota={notaCalculo} />}
       {enTrabajo && !calculando && proyeccion.desactualizada.length > 0 && (
         <Alert tono="alerta">
           <span className="block font-medium">La proyección está desactualizada:</span>

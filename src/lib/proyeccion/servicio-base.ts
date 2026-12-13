@@ -10,6 +10,8 @@ import type { InfoTienda, ContextoModelo } from "./decision";
 import { aAnioApi, aFilaApi, aFilaModelo, aTiendaModelo, type Catalogo, type CrecimientoDeApi, type FilaConAnios, type TiendaPyDb } from "./persistencia";
 import { CALCULO_CADUCA_MS, calculoEnCurso, type RechazoRegla } from "./reglas";
 import { avisosFactor, desvioAplicadoPct } from "./factor-nino";
+import { avanceDe } from "./avance";
+import type { AvanceProyeccionApi } from "./tipos-api";
 import {
   RAMPA_MADURACION,
   UMBRAL_AVANCE,
@@ -119,6 +121,23 @@ function sinFotoInterna(r: ResumenProyeccion): ResumenProyeccion {
 }
 
 /**
+ * 0058: el estado del cálculo que ven la barra y `ProyeccionApi` (la misma regla en los dos): `calculando` = candado vivo; `avance` solo con él y con
+ * forma válida (un resto de un cálculo caído no se muestra).
+ */
+export function aAvanceProyeccionApi(
+  p: Pick<ProyeccionDb, "calculando_desde" | "calculado_at"> & { calculo_avance?: Json | null },
+  ahora: string
+): AvanceProyeccionApi {
+  const calculando = calculoEnCurso(p.calculando_desde, ahora);
+  return {
+    calculando,
+    calculando_desde: p.calculando_desde,
+    calculado_at: p.calculado_at,
+    avance: calculando ? avanceDe(p.calculo_avance ?? null) : null,
+  };
+}
+
+/**
  * `sinAprobar` (`0.12.1`, 06d §3.1): lo que falta aprobar para cerrar, solo de una proyección en trabajo; `undefined` = quien llama no lo midió (la
  * clave no viaja) y `null` = no falta nada.
  */
@@ -131,6 +150,7 @@ export function aProyeccionApi(
   cierreBloqueadoPor?: { codigo: CodigoCierreBloqueadoNino; mensaje: string }[] | null
 ): ProyeccionApi {
   const parametros = parametrosDe(p.parametros);
+  const { calculando, avance } = aAvanceProyeccionApi(p, ahora);
   return {
     id: p.id,
     anio_en_curso: p.anio_en_curso,
@@ -140,8 +160,10 @@ export function aProyeccionApi(
     hasta_periodo: p.hasta_periodo.slice(0, 7),
     parametros,
     resumen: p.resumen === null ? null : sinFotoInterna(p.resumen as unknown as ResumenProyeccion),
-    calculando: calculoEnCurso(p.calculando_desde, ahora),
+    calculando,
     calculando_desde: p.calculando_desde,
+    // 0058: solo mientras se calcula; un resto de un cálculo caído (candado caducado) o una forma inválida no se muestran.
+    avance,
     calculado_at: p.calculado_at,
     cerrada_at: p.cerrada_at,
     cerrada_por_nombre: p.cerrada_por_nombre,

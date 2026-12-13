@@ -15,6 +15,11 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
+ * Actualizados A MANO el 2026-12-12 con la 0058 (M7, avance del calculo para la barra de «Recalcular»), sin el generador. La 0058 esta
+ * APLICADA en `Vector2` (vector-two) desde el 2026-12-13. Agrega 1 columna: `proyecciones.calculo_avance` (jsonb, nula: `Json | null` en
+ * Row, opcional en Insert y Update). Recrea el trigger `set_updated_at` de `proyecciones` con un `when` (no cambia tipos). Ninguna funcion
+ * cambia.
+ *
  * Actualizados A MANO el 2026-12-09 con la 0057 (07k E2b, deshacer un evento de la proyeccion viva), sin el generador (validada solo en
  * la base local; NO aplicada en `Vector2`, cuyo generador aun no la ve). Solo agrega 1 funcion `(p) -> Json`: `deshacer_evento_proyeccion`
  * (execute para service_role). Ninguna tabla ni columna cambia. Lo comprueba `tests/integracion/deriva-tipos.int.test.ts` contra la base
@@ -5550,6 +5555,7 @@ export type Database = {
           anio_en_curso: number;
           calculado_at: string | null;
           calculando_desde: string | null;
+          calculo_avance: Json | null;
           calculo_incompleto: boolean;
           cerrada_at: string | null;
           cerrada_por_id: string | null;
@@ -5580,6 +5586,7 @@ export type Database = {
           anio_en_curso: number;
           calculado_at?: string | null;
           calculando_desde?: string | null;
+          calculo_avance?: Json | null;
           calculo_incompleto?: boolean;
           cerrada_at?: string | null;
           cerrada_por_id?: string | null;
@@ -5610,6 +5617,7 @@ export type Database = {
           anio_en_curso?: number;
           calculado_at?: string | null;
           calculando_desde?: string | null;
+          calculo_avance?: Json | null;
           calculo_incompleto?: boolean;
           cerrada_at?: string | null;
           cerrada_por_id?: string | null;

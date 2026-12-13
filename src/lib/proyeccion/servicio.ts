@@ -17,11 +17,14 @@ import { calcularProyeccion, ninoPorGM } from "./calculo";
 import {
   actualizarRampaTienda,
   cambiarEstadoProyeccion,
+  contarTandasIn,
+  contarTandasUpsert,
   desactivarAnios,
   desactivarFilas,
   desactivarTiendasProyeccion,
   eliminarProyeccionCondicional,
   eliminarProyeccionDb,
+  escribirAvanceCalculo,
   guardarResultadoCalculo,
   insertarProyeccionDb,
   leerCalculosActivos,
@@ -131,11 +134,14 @@ import { tendenciaUltimoAnioPct } from "./tendencia";
 import { ACTOR_SISTEMA, asegurarFotoReferencia, leerViva, proyeccionDeCompras, registrarEvento, rolDeEvento } from "./viva";
 import { conSellosDeViva, MENSAJES_VIVA, rechazoAvanzarCorte, rechazoFoto, type FuenteCompras, type MotivoFoto } from "./viva-reglas";
 import { filtrarUniverso } from "./universo";
+import { leerPorTandas } from "./lectura-tandas";
+import { crearEscritorAvance, ESCRITOR_AVANCE_NULO, type EscritorAvance } from "./avance-escritor";
 import { fuentePlanAnterior, nombreEnPreparacion, parametrosDeHerencia, previasDeHerencia } from "./cambio-de-anio-reglas";
 import {
   FORMULA_FACTOR_RELATIVO,
   PARALELO,
   TANDA_GML,
+  TANDA_UPSERT,
   MAX_EDICIONES_PARAMETROS,
   VERSION_METODO,
   VERSION_METODO_MIN_NINO,
@@ -904,21 +910,6 @@ export function tiendasDeDetalle(
   return ids;
 }
 
-/** Corre `tareas` con a lo sumo `n` a la vez, en orden de resultado. */
-async function enParalelo<T, R>(items: readonly T[], n: number, f: (t: T) => Promise<R>): Promise<R[]> {
-  const salida: R[] = new Array(items.length);
-  let siguiente = 0;
-  const trabajadores = Array.from({ length: Math.min(n, items.length) }, async () => {
-    for (;;) {
-      const i = siguiente++;
-      if (i >= items.length) return;
-      salida[i] = await f(items[i]);
-    }
-  });
-  await Promise.all(trabajadores);
-  return salida;
-}
-
 /**
  * I4: el «plan anterior» de un cálculo del año `anio` (lo que la proyección de `anio − 1` planeaba para `anio`). 07k E3 (§5.6.2): la viva de `anio − 1`
  * mientras se prepara el año nuevo y, después del pase, su foto `cierre_anio`; sin ninguna (antes del paso a la viva o en años viejos), la cerrada de
@@ -977,6 +968,9 @@ export async function rechazoCalculoSimultaneo(d: Db, exceptoId: string | null):
  * 07k (R11): `calculo_incompleto` se enciende recién antes de la primera escritura (`marcarCalculoIncompleto`, en `calcularYGuardar`) y solo la
  * apaga el guardado final. Toda salida anterior (candado tomado por otro, otro cálculo que pasa antes, mes sin cargar, prerrequisitos, lectura de
  * venta fallida) no escribe nada y deja la bandera como estaba: no bloquea las fotos, la aprobación de M14 ni las revisiones de 07i.
+ *
+ * 0058: mientras tiene el candado escribe su avance en `calculo_avance` (`preparando` → `venta` por tanda → `calculo` → `guardado` por tanda; ver
+ * `avance-escritor.ts`), siempre condicional a `id` y al candado tomado, y lo borra al soltarlo. Un fallo al escribir el avance nunca falla el cálculo.
  */
 export async function ejecutarCalculo(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo, o: OpcionesCalculo): Promise<Salida<ProyeccionApi>> {
   const ahora = sello();
@@ -984,6 +978,8 @@ export async function ejecutarCalculo(d: Db, proy: ProyeccionDb, ctx: ContextoCa
   if (calculoLocal) return fallaMensaje(MENSAJE_CALCULO_EN_CURSO_SISTEMA, 409, "calculo_en_curso");
   calculoLocal = true;
   let valorTomado: string | null = null;
+  // 0058: el avance (la barra de «Recalcular») cuelga del candado: se escribe solo mientras se tiene y nunca hace fallar el cálculo.
+  let avance: EscritorAvance = ESCRITOR_AVANCE_NULO;
   try {
     const t = await tomarCalculo(d, proy.id, proy.calculando_desde, ahora, o.corte?.updatedAtLeido);
     if (t.error) return fallaDb(t.error, "proyección: iniciar cálculo");
@@ -992,6 +988,9 @@ export async function ejecutarCalculo(d: Db, proy: ProyeccionDb, ctx: ContextoCa
     // «Avanzar el corte»: se calcula con el corte nuevo, que la base recibe recién en el guardado final (todo o nada).
     const tomado = { data: o.corte ? { ...t.data, hasta_periodo: o.corte.hasta } : t.data };
     valorTomado = t.data.calculando_desde ?? ahora;
+    const candado = valorTomado;
+    avance = crearEscritorAvance((a) => escribirAvanceCalculo(d, proy.id, candado, a), candado);
+    await avance.etapa("preparando", 0, 1);
 
     const otros = await leerCalculosActivos(d, proy.id, limiteCalculoVivo(ahora));
     if (otros.error) return fallaDb(otros.error, "proyección: cálculos en curso");
@@ -999,15 +998,24 @@ export async function ejecutarCalculo(d: Db, proy: ProyeccionDb, ctx: ContextoCa
     const pasanAntes = otros.data.some((x) => Date.parse(x.calculando_desde) < miInicio || (Date.parse(x.calculando_desde) === miInicio && x.id < proy.id));
     if (pasanAntes) return fallaMensaje(MENSAJE_CALCULO_EN_CURSO_SISTEMA, 409, "calculo_en_curso");
 
-    return await calcularYGuardar(d, tomado.data, ctx, o, ahora, valorTomado ?? ahora);
+    return await calcularYGuardar(d, tomado.data, ctx, o, ahora, valorTomado ?? ahora, avance);
   } finally {
-    // Suelta el candado solo si sigue siendo el que se tomó.
+    // Ningún avance en vuelo pisa el `null` con que se suelta. Suelta el candado (y borra el avance) solo si sigue siendo el que se tomó.
+    await avance.cerrar();
     if (valorTomado !== null) await soltarCalculo(d, proy.id, valorTomado);
     calculoLocal = false;
   }
 }
 
-async function calcularYGuardar(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo, o: OpcionesCalculo, ahora: string, valorTomado: string): Promise<Salida<ProyeccionApi>> {
+async function calcularYGuardar(
+  d: Db,
+  proy: ProyeccionDb,
+  ctx: ContextoCalculo,
+  o: OpcionesCalculo,
+  ahora: string,
+  valorTomado: string,
+  avance: EscritorAvance = ESCRITOR_AVANCE_NULO
+): Promise<Salida<ProyeccionApi>> {
   const inicio = Date.now();
   const Y = proy.anio_en_curso;
   const k = kDe(proy);
@@ -1039,14 +1047,16 @@ async function calcularYGuardar(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo,
   const desdeW12 = aPeriodo(Math.floor(desdeIdx / 12), (desdeIdx % 12) + 1);
   const desde = aPeriodo(Y - 3, 1);
 
-  // Venta: tandas de nodos, a lo sumo PARALELO a la vez; todas deben leer el mismo estado de los datos (I7).
+  // Venta: tandas de nodos, a lo sumo PARALELO a la vez, cada una reintentada UNA vez si se corta por tiempo (lectura pura); todas, reintentadas
+  // incluidas, deben leer el mismo estado de los datos (I7).
   const tandas = enTandas(ctx.nodos.map((n) => n.gml_id), TANDA_GML);
-  const lecturas = await enParalelo(tandas, PARALELO, (gmlIds) => leerVentaTanda(d, { gmlIds, grupos: claves, tiendasDetalle: [...detalle], desde, desdeW12 }));
-  for (const l of lecturas) {
-    if (l.error) return fallaDb(l.error, "proyección: leer venta");
-    if (!l.data) return fallaMensaje("La lectura de venta no devolvió datos válidos.", 500);
-  }
-  const ventas = lecturas.map((l) => l.data as VentaProyeccion);
+  await avance.etapa("venta", 0, tandas.length);
+  const lectura = await leerPorTandas(tandas, PARALELO, (gmlIds) => leerVentaTanda(d, { gmlIds, grupos: claves, tiendasDetalle: [...detalle], desde, desdeW12 }), {
+    alAvanzar: (hechas, total) => avance.avanzar(hechas, total),
+  });
+  if (lectura.fallo?.tipo === "db") return fallaDb(lectura.fallo.error, "proyección: leer venta");
+  if (lectura.fallo) return fallaMensaje("La lectura de venta no devolvió datos válidos.", 500);
+  const ventas = lectura.data;
   if (!cargasIguales(ventas.map((v) => v.cargas))) {
     return fallaMensaje("Se publicó o cambió una carga mientras se calculaba. Vuelve a calcular.", 409, "datos_cambiaron");
   }
@@ -1058,6 +1068,8 @@ async function calcularYGuardar(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo,
     disponibilidad: ventas.flatMap((v) => v.disponibilidad),
     cargas: ventas[0]?.cargas ?? {},
   };
+  // 0058: desde aquí hasta escribir, «Calculando» (las lecturas de decisiones previas, plan anterior y crecimientos, y el método en memoria).
+  await avance.etapa("calculo", 0, 1);
 
   // Decisiones previas (de esta proyección o de la que se copia) y plan anterior.
   const propias = await leerFilasConAnios(d, proy.id, { columnas: "previas" });
@@ -1117,13 +1129,9 @@ async function calcularYGuardar(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo,
   // ── Guardar: filas, registros por año y tiendas; nunca las decisiones ──
   // Antes de escribir: la proyección debe seguir en trabajo y con el candado que se tomó (si se cerró, archivó o eliminó, se aborta). La misma
   // escritura condicional enciende `calculo_incompleto` (07k, R11): desde aquí lo guardado puede quedar a medias y el Flujo lee la foto de referencia.
-  const marcada = await marcarCalculoIncompleto(d, proy.id, valorTomado);
-  if (marcada.error) return fallaDb(marcada.error, "proyección: comprobar estado");
-  if (!marcada.data) return cambioDuranteCalculo();
-  const guardado = await guardarCalculo(d, proy.id, salida, propias.data, tiendasPropias.data, !!o.previasDe, trazasIa, autores);
-  if (guardado.respuesta) return falla(guardado.respuesta);
   // 0.12.1: la foto de lo aplicado (`proyeccion_crecimientos`) se reescribe con los GM vigentes que usó este cálculo. Dentro del mismo candado; si falla, el
-  // cálculo responde con error y el candado se libera como en cualquier otro fallo (sin transacción: recalcular lo repara).
+  // cálculo responde con error y el candado se libera como en cualquier otro fallo (sin transacción: recalcular lo repara). Se arma antes de escribir
+  // para que sus tandas cuenten en el total de «Guardando» (0058).
   const porId = new Map(vigentesGlobal.map((v) => [v.id, v]));
   const foto: TablesInsert<"proyeccion_crecimientos">[] = [];
   for (const [clave, pct] of matriz.celdas) {
@@ -1143,7 +1151,27 @@ async function calcularYGuardar(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo,
       usuario_nombre: id ? (porId.get(id)?.usuario_nombre ?? null) : null,
     });
   }
-  const escrita = await escribirFotoCrecimientos(d, proy.id, foto);
+
+  const marcada = await marcarCalculoIncompleto(d, proy.id, valorTomado);
+  if (marcada.error) return fallaDb(marcada.error, "proyección: comprobar estado");
+  if (!marcada.data) return cambioDuranteCalculo();
+  // 0058: «Guardando: hecho de total» sobre las tandas de escritura de filas, registros, tiendas y foto de crecimientos.
+  let tandasHechas = 0;
+  let tandasTotal = 0;
+  const avanceGuardado: AvanceGuardado = {
+    tandasExtra: contarTandasUpsert(foto, TANDA_UPSERT),
+    empezar: (total) => {
+      tandasTotal = total;
+      return avance.etapa("guardado", 0, total);
+    },
+    tanda: () => {
+      tandasHechas += 1;
+      avance.avanzar(Math.min(tandasHechas, tandasTotal), tandasTotal);
+    },
+  };
+  const guardado = await guardarCalculo(d, proy.id, salida, propias.data, tiendasPropias.data, !!o.previasDe, trazasIa, autores, avanceGuardado);
+  if (guardado.respuesta) return falla(guardado.respuesta);
+  const escrita = await escribirFotoCrecimientos(d, proy.id, foto, avanceGuardado.tanda);
   if (escrita.error) return fallaDb(escrita.error, "proyección: guardar la foto de los crecimientos");
 
   const factoresUsados: ParametrosProyeccion["factores_usados"] = ctx.factoresDb
@@ -1155,11 +1183,14 @@ async function calcularYGuardar(d: Db, proy: ProyeccionDb, ctx: ContextoCalculo,
   const niveles_gml: Record<string, string> = {};
   for (const f of salida.filas) niveles_gml[f.gml_id] = f.nivel;
   const resumen: ResumenProyeccion = { ...salida.resumen, duracion_ms: Date.now() - inicio, niveles_gml };
+  // 0058: el guardado final suelta el candado y borra el avance en el mismo `update`; antes, ningún avance más.
+  await avance.cerrar();
   const upd = await guardarResultadoCalculo(d, proy.id, valorTomado, {
     parametros: nuevosParametros as unknown as TablesInsert<"proyecciones">["parametros"],
     resumen: resumen as unknown as TablesInsert<"proyecciones">["resumen"],
     calculado_at: ahora,
     calculando_desde: null,
+    calculo_avance: null,
     // 07k (R11): solo un cálculo que termina bien apaga `calculo_incompleto`.
     calculo_incompleto: false,
     // «Avanzar el corte»: el corte nuevo se escribe aquí, con el resultado que se calculó con él (todo o nada).
@@ -1180,42 +1211,33 @@ function cambioDuranteCalculo(): Salida<never> {
   return fallaMensaje("La proyección cambió mientras se calculaba (se cerró, se archivó o se eliminó). El cálculo se descartó; vuelve a cargar.", 409, "estado_cambiado");
 }
 
+/** Tamaño de tanda del `upsert` de filas (el defecto de `upsertFilas`). */
+const TANDA_FILAS = 250;
+
 /**
- * `upsert` de filas, registros y tiendas por tandas. Lo que ya no aparece se marca `activo = false` (conserva sus decisiones y
- * no cuenta). Nunca escribe `decidido`, `origen`, `nota`, `propuesta_al_decidir` ni `decidido_*` de una decisión del planner (lo prueba la forma de
- * `payloadAnioCalculo`). Si un registro decidido cambió de bloque (una fecha de M4 corregida), queda `bloque_cambiado`.
- *
- * Excepción: las filas de tienda `escalada` no son decisiones del planner sino el reparto del total de la tienda, que el cálculo rehace;
- * se escriben con su cifra nueva (`payloadAnioEscalada`) para que `Σ meses = decidido`.
- *
- * 07e: tampoco escribe `decision_ia_fila_id` al recalcular (sobrevive con la decisión que la sostiene); solo `copiar_de` la copia, junto con la decisión.
- * Ni el cálculo ni el cierre leen las tablas `ia_*`.
+ * 0058: el avance de «Guardando». `tandasExtra`: las tandas que se escriben DESPUÉS de `guardarCalculo` con el mismo contador (la foto de crecimientos);
+ * `empezar(total)` escribe la etapa con su total (todas las tandas, contadas antes de la primera escritura); `tanda()` tras cada tanda escrita.
  */
-async function guardarCalculo(
-  d: Db,
-  proyeccionId: string,
+type AvanceGuardado = { tandasExtra: number; empezar: (total: number) => Promise<void>; tanda: () => void };
+
+/**
+ * Los registros por año que escribe el cálculo y los que quedan huérfanos (activos que el cálculo ya no produce). `idDe` da el id de cada fila por
+ * su clave: el que devolvió el `upsert` de filas o, para contar las tandas ANTES de escribir (0058), el que ya tiene (las nuevas, uno provisional:
+ * ni su valor ni la forma del registro cambian el número de tandas, y una fila nueva no tiene registros que puedan quedar huérfanos).
+ */
+function registrosDelCalculo(
   salida: ReturnType<typeof calcularProyeccion>,
+  idDe: (clave: string) => string | undefined,
   existentes: readonly FilaConAnios[],
-  tiendasExistentes: readonly Tables<"proyeccion_tiendas">[],
   copiando: boolean,
-  /** Solo al copiar: `${clave}#${anio}` → `decision_ia_fila_id` de la proyección de origen. */
-  trazasCopiadas: ReadonlyMap<string, string> = new Map(),
-  /** Solo al copiar: quién firmó cada decisión en el origen (`autoresDecisionDe`). */
-  autoresCopiados: Autores | null = null
-): Promise<Salida<null>> {
-  const idsFilas = await upsertFilas(d, salida.filas.map((f) => payloadFila(proyeccionId, f)));
-  if (idsFilas.error) return fallaDb(idsFilas.error, "proyección: guardar filas");
-
-  const nuevasClaves = new Set(salida.filas.map((f) => f.clave));
-  const sobran = existentes.filter((e) => e.activo && !nuevasClaves.has(e.clave)).map((e) => e.id);
-  const desact = await desactivarFilas(d, sobran);
-  if (desact.error) return fallaDb(desact.error, "proyección: desactivar filas");
-
+  trazasCopiadas: ReadonlyMap<string, string>,
+  autoresCopiados: Autores | null
+): { registros: TablesInsert<"proyeccion_fila_anios">[]; huerfanos: string[] } {
   const previas = new Map(existentes.map((e) => [e.clave, e]));
   const registros: TablesInsert<"proyeccion_fila_anios">[] = [];
   const vivos = new Set<string>();
   for (const f of salida.filas) {
-    const filaId = idsFilas.data.get(f.clave);
+    const filaId = idDe(f.clave);
     if (!filaId) continue;
     const previa = previas.get(f.clave);
     for (const r of f.registros) {
@@ -1235,25 +1257,77 @@ async function guardarCalculo(
       else registros.push(payloadAnioCalculo(filaId, r, extra));
     }
   }
-  const up = await upsertAnios(d, registros);
-  if (up.error) return fallaDb(up.error, "proyección: guardar registros");
-
   const huerfanos: string[] = [];
   for (const e of existentes) for (const a of e.proyeccion_fila_anios) if (a.activo && !vivos.has(`${e.id}#${a.anio}`)) huerfanos.push(a.id);
-  const dA = await desactivarAnios(d, huerfanos);
-  if (dA.error) return fallaDb(dA.error, "proyección: desactivar registros");
+  return { registros, huerfanos };
+}
 
+/**
+ * `upsert` de filas, registros y tiendas por tandas. Lo que ya no aparece se marca `activo = false` (conserva sus decisiones y
+ * no cuenta). Nunca escribe `decidido`, `origen`, `nota`, `propuesta_al_decidir` ni `decidido_*` de una decisión del planner (lo prueba la forma de
+ * `payloadAnioCalculo`). Si un registro decidido cambió de bloque (una fecha de M4 corregida), queda `bloque_cambiado`.
+ *
+ * Excepción: las filas de tienda `escalada` no son decisiones del planner sino el reparto del total de la tienda, que el cálculo rehace;
+ * se escriben con su cifra nueva (`payloadAnioEscalada`) para que `Σ meses = decidido`.
+ *
+ * 07e: tampoco escribe `decision_ia_fila_id` al recalcular (sobrevive con la decisión que la sostiene); solo `copiar_de` la copia, junto con la decisión.
+ * Ni el cálculo ni el cierre leen las tablas `ia_*`.
+ *
+ * 0058: antes de la primera escritura cuenta todas sus tandas (más `avance.tandasExtra`) y avisa `avance.empezar(total)`; después, `avance.tanda()`
+ * tras cada una.
+ */
+async function guardarCalculo(
+  d: Db,
+  proyeccionId: string,
+  salida: ReturnType<typeof calcularProyeccion>,
+  existentes: readonly FilaConAnios[],
+  tiendasExistentes: readonly Tables<"proyeccion_tiendas">[],
+  copiando: boolean,
+  /** Solo al copiar: `${clave}#${anio}` → `decision_ia_fila_id` de la proyección de origen. */
+  trazasCopiadas: ReadonlyMap<string, string> = new Map(),
+  /** Solo al copiar: quién firmó cada decisión en el origen (`autoresDecisionDe`). */
+  autoresCopiados: Autores | null = null,
+  avance: AvanceGuardado = { tandasExtra: 0, empezar: async () => {}, tanda: () => {} }
+): Promise<Salida<null>> {
+  const filas = salida.filas.map((f) => payloadFila(proyeccionId, f));
+  const nuevasClaves = new Set(salida.filas.map((f) => f.clave));
+  const sobran = existentes.filter((e) => e.activo && !nuevasClaves.has(e.clave)).map((e) => e.id);
   const existentesT = new Map(tiendasExistentes.map((t) => [`${t.tienda_id}#${t.anio}`, t]));
   const tiendas = salida.tiendas.map((t) =>
     copiando
       ? payloadTiendaDecision(proyeccionId, t, autoresCopiados?.tiendas.get(`${t.tienda_id}#${t.anio}`) ?? null)
       : payloadTiendaCalculo(proyeccionId, t, existentesT.has(`${t.tienda_id}#${t.anio}`))
   );
-  const upT = await upsertTiendasProyeccion(d, tiendas);
-  if (upT.error) return fallaDb(upT.error, "proyección: guardar tiendas");
   const vivasT = new Set(salida.tiendas.map((t) => `${t.tienda_id}#${t.anio}`));
   const sobranT = tiendasExistentes.filter((t) => t.activo && !vivasT.has(`${t.tienda_id}#${t.anio}`)).map((t) => t.id);
-  const dT = await desactivarTiendasProyeccion(d, sobranT);
+
+  // 0058: el total de tandas, antes de escribir (los registros, con los ids que ya tienen las filas; ver `registrosDelCalculo`).
+  const idsPrevios = new Map(existentes.map((e) => [e.clave, e.id]));
+  const previstos = registrosDelCalculo(salida, (clave) => idsPrevios.get(clave) ?? `nueva#${clave}`, existentes, copiando, trazasCopiadas, autoresCopiados);
+  await avance.empezar(
+    contarTandasUpsert(filas, TANDA_FILAS) +
+      contarTandasIn(sobran.length) +
+      contarTandasUpsert(previstos.registros, TANDA_UPSERT) +
+      contarTandasIn(previstos.huerfanos.length) +
+      contarTandasUpsert(tiendas, TANDA_UPSERT) +
+      contarTandasIn(sobranT.length) +
+      avance.tandasExtra
+  );
+
+  const idsFilas = await upsertFilas(d, filas, TANDA_FILAS, avance.tanda);
+  if (idsFilas.error) return fallaDb(idsFilas.error, "proyección: guardar filas");
+  const desact = await desactivarFilas(d, sobran, avance.tanda);
+  if (desact.error) return fallaDb(desact.error, "proyección: desactivar filas");
+
+  const { registros, huerfanos } = registrosDelCalculo(salida, (clave) => idsFilas.data.get(clave), existentes, copiando, trazasCopiadas, autoresCopiados);
+  const up = await upsertAnios(d, registros, avance.tanda);
+  if (up.error) return fallaDb(up.error, "proyección: guardar registros");
+  const dA = await desactivarAnios(d, huerfanos, avance.tanda);
+  if (dA.error) return fallaDb(dA.error, "proyección: desactivar registros");
+
+  const upT = await upsertTiendasProyeccion(d, tiendas, avance.tanda);
+  if (upT.error) return fallaDb(upT.error, "proyección: guardar tiendas");
+  const dT = await desactivarTiendasProyeccion(d, sobranT, avance.tanda);
   if (dT.error) return fallaDb(dT.error, "proyección: desactivar tiendas");
   return listo(null);
 }

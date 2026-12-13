@@ -29,6 +29,14 @@ export function esValorPropio(propio: string | null, externo: string): boolean {
   return externo === propio || (externo === "" && propio.trim() === "");
 }
 
+/**
+ * «Borrar búsqueda» (la «×» del campo): el texto se vacía al instante y queda como propio el valor vacío que se confirma en el acto; si la
+ * URL tarda en reflejarlo, al llegar no pisa lo que se haya vuelto a escribir entretanto.
+ */
+export function borrarTextoDiferido(e: EstadoTextoDiferido): EstadoTextoDiferido {
+  return { ...e, texto: "", propio: "" };
+}
+
 /** Espera por defecto entre la última tecla y la confirmación (informe de UX, M10). */
 export const ESPERA_BUSQUEDA_MS = 250;
 
@@ -38,11 +46,14 @@ export const ESPERA_BUSQUEDA_MS = 250;
  * - `programar(valor, alConfirmar)` reinicia la espera; al vencer, llama a `alConfirmar(valor)`.
  * - `externoCambio(nuevo)` avisa de un valor externo nuevo: si es el que confirmó el campo, no hace nada; si llega por otra vía (atrás del
  *   navegador, «Quitar filtros»), descarta lo pendiente para que no reescriba el texto viejo.
+ * - `confirmarYa(valor, alConfirmar)` descarta lo pendiente y confirma `valor` en el acto (la «×» de «Borrar búsqueda»): la confirmación
+ *   vieja ya no reescribe el texto borrado.
  * - `descartar()` cancela lo pendiente (al desmontar).
  */
 export type ConfirmacionDiferida = {
   programar: (valor: string, alConfirmar: (valor: string) => void) => void;
   externoCambio: (nuevo: string) => void;
+  confirmarYa: (valor: string, alConfirmar: (valor: string) => void) => void;
   descartar: () => void;
 };
 
@@ -76,6 +87,11 @@ export function crearConfirmacionDiferida(
       }
       descartar();
     },
+    confirmarYa(valor, alConfirmar) {
+      descartar();
+      ultimoConfirmado = valor;
+      alConfirmar(valor);
+    },
     descartar,
   };
 }
@@ -84,6 +100,7 @@ export function crearConfirmacionDiferida(
  * Campo de búsqueda con espera: lo escrito se ve al instante y se confirma (`onConfirmar`, p. ej. reescribir la URL y filtrar) cuando se
  * deja de teclear `espera` milisegundos. Devuelve `[texto, cambiar]` para un `<Input>` controlado. Si el valor externo cambia por otra vía
  * (atrás del navegador, «Quitar filtros») con una confirmación pendiente, esa confirmación se descarta: no reescribe el texto viejo.
+ * El tercer elemento, `borrar()`, es para la «×» del campo: vacía el texto al instante, descarta lo pendiente y confirma `""` sin esperar.
  */
 export function useTextoDiferido(externo: string, onConfirmar: (valor: string) => void, espera = ESPERA_BUSQUEDA_MS) {
   const [estado, setEstado] = useState(() => estadoTextoInicial(externo));
@@ -108,5 +125,10 @@ export function useTextoDiferido(externo: string, onConfirmar: (valor: string) =
     });
   };
 
-  return [actual.texto, cambiar] as const;
+  const borrar = () => {
+    setEstado(borrarTextoDiferido);
+    diferida.confirmarYa("", (v) => confirmar.current(v));
+  };
+
+  return [actual.texto, cambiar, borrar] as const;
 }

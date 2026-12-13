@@ -59,6 +59,8 @@ export type EstadoFalso = {
   llamadasVenta: number;
   /** Hace fallar el próximo `rpc` con ese error. */
   errorVenta: { code: string; message: string } | null;
+  /** Error de `venta_proyeccion` según la llamada (1, 2, …) y sus argumentos; `null` = esa llamada responde. Para probar el reintento de una tanda. */
+  errorVentaEn: ((llamada: number, args: { p_gml_ids: string[] }) => { code: string; message: string } | null) | null;
   /** 07f: respuesta de `venta_tienda_nodos` por llamada (la arma el test con su fixture), los argumentos de cada llamada y un error que se devuelve en toda llamada. */
   ventaTienda: (args: { p_gml_ids: string[]; p_desde: string; p_hasta: string }, llamada: number) => unknown;
   llamadasVentaTienda: { p_gml_ids: string[]; p_desde: string; p_hasta: string }[];
@@ -69,6 +71,11 @@ export type EstadoFalso = {
   alOperar: ((tabla: string, operacion: "select" | "insert" | "update" | "upsert" | "delete") => void) | null;
   /** 07k: respuesta de las funciones de la viva (`tomar_foto_proyeccion`, `aprobar_direccion_con_foto` y, E3, `registrar_herencia_anio`, `pasar_viva` y, E2b, `deshacer_evento_proyeccion`); sin gancho, `rpc inesperado`. */
   rpcViva: ((nombre: string, args: Record<string, unknown>) => { data: unknown; error: ErrorFalso | null }) | null;
+  /**
+   * 0058: cuelga esa operación (no responde) hasta que se corte su `.abortSignal(...)`; entonces devuelve el error que da supabase-js con un fetch
+   * abortado. Sin señal, no responde nunca (así una prueba detecta una escritura sin plazo).
+   */
+  colgar: ((tabla: string, modo: "insert" | "update" | "delete" | "upsert" | "select", carga: Fila | Fila[]) => boolean) | null;
 };
 
 export const estado: EstadoFalso = {
@@ -77,12 +84,14 @@ export const estado: EstadoFalso = {
   venta: () => ({}),
   llamadasVenta: 0,
   errorVenta: null,
+  errorVentaEn: null,
   ventaTienda: () => ({ series: [], cargas: {} }),
   llamadasVentaTienda: [],
   errorVentaTienda: null,
   falloDeEscritura: null,
   alOperar: null,
   rpcViva: null,
+  colgar: null,
 };
 
 export function reiniciar() {
@@ -91,12 +100,14 @@ export function reiniciar() {
   estado.siguienteId = 1;
   estado.llamadasVenta = 0;
   estado.errorVenta = null;
+  estado.errorVentaEn = null;
   estado.ventaTienda = () => ({ series: [], cargas: {} });
   estado.llamadasVentaTienda = [];
   estado.errorVentaTienda = null;
   estado.falloDeEscritura = null;
   estado.alOperar = null;
   estado.rpcViva = null;
+  estado.colgar = null;
 }
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -108,6 +119,14 @@ let reloj = 0;
 const ahora = () => new Date(Date.UTC(2026, 9, 15, 15, 0, 0) + reloj++ * 1000).toISOString();
 
 const err = (code: string, message: string): ErrorFalso => ({ code, message, details: null, hint: null });
+
+const igualJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** Como el `when` del trigger de la 0058: en `proyecciones`, cambia `calculo_avance` y nada más de la fila. */
+function soloCambiaAvance(tabla: string, fila: Fila, carga: Fila): boolean {
+  if (tabla !== "proyecciones" || !("calculo_avance" in carga)) return false;
+  if (igualJson(fila.calculo_avance, carga.calculo_avance)) return false;
+  return Object.keys(carga).every((k) => k === "calculo_avance" || k === "updated_at" || igualJson(fila[k], carga[k]));
+}
 
 function dividir(columnas: string): string[] {
   const partes: string[] = [];
@@ -134,6 +153,7 @@ class Consulta implements PromiseLike<Resultado> {
   private ordenes: Array<[string, boolean]> = [];
   private carga: Fila | Fila[] = {};
   private una: "single" | "maybeSingle" | null = null;
+  private senal: AbortSignal | null = null;
   private desde = 0;
   private hasta = Infinity;
   private tope = Infinity;
@@ -238,7 +258,22 @@ class Consulta implements PromiseLike<Resultado> {
     this.una = "maybeSingle";
     return this;
   }
+  /** `.abortSignal(senal)` del constructor de PostgREST: solo importa a una operación colgada (`estado.colgar`). */
+  abortSignal(senal: AbortSignal) {
+    this.senal = senal;
+    return this;
+  }
+
   then<A, B>(ok?: ((v: Resultado) => A | PromiseLike<A>) | null, ko?: ((r: unknown) => B | PromiseLike<B>) | null) {
+    if (estado.colgar?.(this.tabla, this.modo, this.carga)) {
+      const senal = this.senal;
+      const colgada = new Promise<Resultado>((resolver) => {
+        const cortar = () => resolver({ data: null, error: err("", `${String((senal?.reason as Error | undefined)?.name ?? "AbortError")}: The operation was aborted due to timeout`) });
+        if (senal?.aborted) cortar();
+        else senal?.addEventListener("abort", cortar, { once: true });
+      });
+      return colgada.then(ok, ko);
+    }
     return Promise.resolve(this.ejecutar()).then(ok, ko);
   }
 
@@ -434,7 +469,8 @@ class Consulta implements PromiseLike<Resultado> {
       afectadas = filas.filter(coincide);
       for (const f of afectadas) {
         const antes = { ...f };
-        Object.assign(f, this.carga, { updated_at: ahora() });
+        // 0058: el trigger `set_updated_at` de `proyecciones` no mueve `updated_at` si el `update` solo cambió `calculo_avance` (el avance del cálculo).
+        Object.assign(f, this.carga, soloCambiaAvance(this.tabla, f, this.carga as Fila) ? {} : { updated_at: ahora() });
         const e = this.validar(f, filas, f);
         if (e) {
           Object.assign(f, antes);
@@ -502,7 +538,8 @@ export function clienteFalso() {
       if (estado.rpcViva && ["tomar_foto_proyeccion", "aprobar_direccion_con_foto", "registrar_herencia_anio", "pasar_viva", "deshacer_evento_proyeccion"].includes(nombre)) return abortable(Promise.resolve(estado.rpcViva(nombre, args)));
       if (nombre !== "venta_proyeccion") throw new Error(`rpc inesperado: ${nombre}`);
       estado.llamadasVenta += 1;
-      if (estado.errorVenta) return abortable(Promise.resolve({ data: null, error: { ...estado.errorVenta, details: null, hint: null } }));
+      const errorVenta = estado.errorVenta ?? estado.errorVentaEn?.(estado.llamadasVenta, args as { p_gml_ids: string[] }) ?? null;
+      if (errorVenta) return abortable(Promise.resolve({ data: null, error: { ...errorVenta, details: null, hint: null } }));
       return abortable(Promise.resolve({ data: estado.venta(args as never, estado.llamadasVenta), error: null }));
     },
   };

@@ -7,6 +7,7 @@ import { bloquesDeAnio, claveIncluye, clavesPertenencia } from "@/lib/proyeccion
 import { indiceMes } from "@/lib/proyeccion/calendario";
 import { calcularProyeccion } from "@/lib/proyeccion/calculo";
 import { leerVentaTanda } from "@/lib/proyeccion/consultas";
+import { leerPorTandas } from "@/lib/proyeccion/lectura-tandas";
 import { cargarContextoCalculo, type ContextoCalculo } from "@/lib/proyeccion/contexto";
 import { tiendasDeDetalle } from "@/lib/proyeccion/servicio";
 import { PARAMETROS_DEFECTO, falla, fallaDb, listo, sello, type Actor, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
@@ -344,16 +345,12 @@ export async function prepararPliegue(evaluacionId: string, pliegue: PliegueIa):
   const detalle = tiendasDeDetalle(ctx.tiendas, bloques, Yp);
   const desdeW12 = aPeriodo(Math.floor((indiceMes(Yp, k) - 11) / 12), ((indiceMes(Yp, k) - 11) % 12) + 1);
   const desde = aPeriodo(Yp - 3, 1);
+  // Como el cálculo: a lo sumo PARALELO tandas a la vez y cada una reintentada UNA vez si se corta por tiempo (lectura pura).
   const tandas = enTandas(ctx.nodos.map((n) => n.gml_id), TANDA_GML);
-  const ventas: VentaProyeccion[] = [];
-  for (const grupo of enTandas(tandas, PARALELO)) {
-    const lecturas = await Promise.all(grupo.map((gmlIds) => leerVentaTanda(d, { gmlIds, grupos: claves, tiendasDetalle: [...detalle], desde, desdeW12 })));
-    for (const l of lecturas) {
-      if (l.error) return fallaDb(l.error, "IA: leer la venta del pliegue");
-      if (!l.data) return fallaIa("La lectura de venta no devolvió datos válidos.", 500, "venta_invalida");
-      ventas.push(l.data);
-    }
-  }
+  const lectura = await leerPorTandas(tandas, PARALELO, (gmlIds) => leerVentaTanda(d, { gmlIds, grupos: claves, tiendasDetalle: [...detalle], desde, desdeW12 }));
+  if (lectura.fallo?.tipo === "db") return fallaDb(lectura.fallo.error, "IA: leer la venta del pliegue");
+  if (lectura.fallo) return fallaIa("La lectura de venta no devolvió datos válidos.", 500, "venta_invalida");
+  const ventas: VentaProyeccion[] = lectura.data;
   const tope = (p: string) => p.slice(0, 7) <= def.corte;
   const venta: VentaProyeccion = {
     filas: ventas.flatMap((x) => x.filas).filter((f) => tope(f.periodo)),

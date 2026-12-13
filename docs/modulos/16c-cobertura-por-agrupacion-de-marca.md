@@ -8,14 +8,14 @@
 >
 > A-9 se midió con un generador sintético: ~402 KB y ~492 KB sin comprimir. Falta medir el tamaño de la respuesta en producción.
 
-> **Numeración (2026-12-12):** la `0.33.6 · M16` registró la 482 (rediseño del indicador). Esta ficha usa las **483 a 491** (§9): de las que la versión del 2026-12-11 numeraba 482–488, las 482–487 pasan a 483–488 y la de la versión (488) pasa a 491; la 489 y la 490 son nuevas, por los cruces (§12). A la 16b, en pausa, le toca desde la **492**. **Respondida el 2026-12-12 (§11.1). V1–V6 corridas (§10.1). Ajustada con la revisión independiente del `arquitecto-revisor` (§13). Lista para construir.**
+> **Numeración (2026-12-12):** la `0.33.6 · M16` registró la 482 (rediseño del indicador). Esta ficha usa las **483 a 491** (§9): de las que la versión del 2026-12-11 numeraba 482–488, las 482–487 pasan a 483–488 y la de la versión (488) pasa a 491; la 489 y la 490 son nuevas, por los cruces (§12). A la 16b, en pausa, le tocaba desde la 492; desde el 2026-12-13 le toca desde la **493**, porque la `0.35.0 · M7` tomó la 492. **Respondida el 2026-12-12 (§11.1). V1–V6 corridas (§10.1). Ajustada con la revisión independiente del `arquitecto-revisor` (§13). Lista para construir.**
 
 > **Estado: especificación** del `arquitecto` (opus), 2026-12-11. Ajustada el 2026-12-12 con las respuestas de Javier, los resultados de V1–V6 y los cruces (§12), sobre la `0.33.6 · M16` publicada. Sin construir.
 >
 > - **Pedido de Javier (2026-12-11):** abrir el indicador de Inicio, que hoy va por Total, por comprador y por género, también **por agrupación de marca** (`agrupaciones_marca`, las del Flujo), en una tabla más, «Desempeño por agrupación de marca», con las mismas columnas: % de líneas y % de venta en las cuatro bandas (< 2, 2–4, 4–8, > 8, con el IMI real, decisión 480) y «Completa hasta».
 > - **Pedido de Javier (2026-12-12, respuesta 5):** además, los cruces **agrupación × género** y **agrupación × comprador**, sin que la tarjeta se vuelva inmanejable (§12).
 > - **Ficha madre:** [`16-inicio-cobertura-lineas.md`](16-inicio-cobertura-lineas.md) (§14, de `0.33.4` a `0.33.6`). Código: `src/lib/cobertura/*` y `src/components/inicio/*`.
-> - **Número:** `16c` (la `16b`, temporada, está en pausa). Commits `M16:`. Decisiones **483 a 491** (la última registrada es la **482**). La 16b pasa a la siguiente libre, hoy la **492**.
+> - **Número:** `16c` (la `16b`, temporada, está en pausa). Commits `M16:`. Decisiones **483 a 491** (la última registrada es la **482**). La 16b pasa a la siguiente libre: era la 492, pero la tomó la `0.35.0 · M7` (2026-12-13), así que hoy es la **493**.
 > - **Migración: ninguna. Rutas nuevas: ninguna.** `GET /api/cobertura` suma campos (§3). Los cruces no suman nada a la respuesta: se calculan en el navegador con lo que ya viaja (§12.5).
 > - **Versión: `0.34.0 · M16`**, menor, porque es una función nueva (decisión 491). Hito: sección **AV** del checklist (la AU es del rediseño, `0.33.6`).
 > - **Base:** el rediseño de la `0.33.6 · M16` (decisión 482) ya está publicado y es la base de esta ficha: `TablaCobertura` exportada de `src/components/inicio/indicador-cobertura.tsx`, `DataTable` con `grupos`, `Card` con `ayuda`, `indicadorPorComprador` de `src/lib/cobertura/calculo.ts` y `src/lib/cobertura/responsables.ts`. Esta ficha los reutiliza (§4) y solo suma a `TablaCobertura` propiedades opcionales que no cambian las otras dos tablas (§4.2).
@@ -674,7 +674,7 @@ AG-2 no tiene subfila «Mujer» ni «Sin responsable», porque J no tiene parte 
 | M5 | Lector sin `activo`; un fallo daba 500 | `leerAgrupacionesMarcaTodas`; respaldo «Sin nombre» con 200 (§3.1) |
 | M6 | Inyección de fórmulas en el Excel | `celdaSegura` (§4.3, §12.6), caso «=» en A-19 |
 | M7 | `conteo` obligatorio en `TablaCobertura` | Pasa a opcional (§4.2) |
-| M8 | Numeración de la 16b, lugar de la AV y filas de la proyección por equivalencia y tienda | 16b «desde la 492»; AV después de la AU (§6.2); §2.2 |
+| M8 | Numeración de la 16b, lugar de la AV y filas de la proyección por equivalencia y tienda | 16b «desde la 492» (desde el 2026-12-13, desde la 493: la 492 la tomó la `0.35.0 · M7`); AV después de la AU (§6.2); §2.2 |
 | M9 | Clave de `cacheMeses` | Comentario obligatorio en el código (§3.1) |
 
 ## 14. Preguntas abiertas para Javier (ninguna bloquea; se construye con el defecto)

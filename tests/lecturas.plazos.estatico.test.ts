@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { PARALELO } from "@/lib/proyeccion/tipos-api";
+import { PARALELO, TANDA_GML } from "@/lib/proyeccion/tipos-api";
+import { PLAZO_AVANCE_MS } from "@/lib/api/plazos";
 
 const RAIZ = path.resolve(__dirname, "..");
 
@@ -50,7 +51,8 @@ describe("plazo de 7,5 s: solo en lecturas", () => {
         usados.add(m[1]);
       }
     }
-    expect(total).toBe(18); // una por función
+    // Una por función de lectura, más la única escritura con plazo: el avance del cálculo (0058, `escribirAvanceCalculo`, ver el caso siguiente).
+    expect(total).toBe(18 + 1);
     expect([...usados].sort()).toEqual([...LECTURAS].sort());
   });
   it("ninguna escritura lleva plazo ni `AbortSignal.timeout` (solo la IA lo usa, fuera de la base)", () => {
@@ -63,12 +65,42 @@ describe("plazo de 7,5 s: solo en lecturas", () => {
     const conTimeout = src.filter((f) => /AbortSignal\.timeout\(/.test(f.texto)).map((f) => f.ruta);
     expect(conTimeout.sort()).toEqual(["src/lib/api/plazos.ts", "src/lib/ia/proveedor-openai.ts"]);
   });
+  it("0058: la única escritura con plazo es la del avance del cálculo (perderla no importa), con `plazoAvanceCalculo` de 3 s", () => {
+    // Cada `.abortSignal(` que no cuelga de un `.rpc(` de lectura es de una escritura: solo `escribirAvanceCalculo` puede tenerlo.
+    const fuera: string[] = [];
+    for (const f of src) {
+      const total = (f.texto.match(/\.abortSignal\(/g) ?? []).length;
+      const deLecturas = [...f.texto.matchAll(/\.rpc\(\s*"([a-z0-9_]+)"[^;]*?\.abortSignal\(/g)].length;
+      for (let i = deLecturas; i < total; i++) fuera.push(f.ruta);
+    }
+    expect(fuera).toEqual(["src/lib/proyeccion/consultas.ts"]);
+    const consultas = src.find((f) => f.ruta === "src/lib/proyeccion/consultas.ts")?.texto ?? "";
+    const i = consultas.indexOf("export async function escribirAvanceCalculo(");
+    expect(i).toBeGreaterThan(-1);
+    const cuerpo = consultas.slice(i, consultas.indexOf("\n}", i));
+    expect(cuerpo).toMatch(/\.update\(\{ calculo_avance: avance \}\)[\s\S]*\.eq\("calculando_desde", valorTomado\)[\s\S]*\.abortSignal\(plazoAvanceCalculo\(\)\)/);
+    expect(PLAZO_AVANCE_MS).toBe(3000);
+  });
 });
 
 describe("tandas de venta_proyeccion", () => {
-  it("PARALELO es 2 (con 3 la media por llamada subía a 4,4 s) y el cálculo y la IA lo usan", () => {
+  it("PARALELO es 2 (con 3 la media por llamada subía a 4,4 s) y el cálculo y la IA lo usan, con el reintento de `leerPorTandas`", () => {
     expect(PARALELO).toBe(2);
-    expect(src.find((f) => f.ruta === "src/lib/proyeccion/servicio.ts")?.texto).toMatch(/enParalelo\(tandas, PARALELO,/);
-    expect(src.find((f) => f.ruta === "src/lib/ia/servicio-evaluacion.ts")?.texto).toMatch(/enTandas\(tandas, PARALELO\)/);
+    expect(TANDA_GML).toBe(30);
+    for (const ruta of ["src/lib/proyeccion/servicio.ts", "src/lib/ia/servicio-evaluacion.ts"]) {
+      const texto = src.find((f) => f.ruta === ruta)?.texto;
+      expect(texto, ruta).toMatch(/enTandas\(ctx\.nodos\.map\(\(n\) => n\.gml_id\), TANDA_GML\)/);
+      expect(texto, ruta).toMatch(/leerPorTandas\(tandas, PARALELO, \(gmlIds\) => leerVentaTanda\(/);
+    }
+    // `leerVentaTanda` solo se llama a través de `leerPorTandas` (con su reintento): nadie más lee la venta del cálculo sin él.
+    const llamadas = src.filter((f) => /\bleerVentaTanda\(d,/.test(f.texto)).map((f) => f.ruta).sort();
+    expect(llamadas).toEqual(["src/lib/ia/servicio-evaluacion.ts", "src/lib/proyeccion/servicio.ts"]);
+  });
+  it("el reintento solo envuelve lecturas: `conReintentoLecturaLenta` no aparece junto a ninguna escritura", () => {
+    for (const f of src) {
+      for (const m of f.texto.matchAll(/conReintentoLecturaLenta\(([^;]*?);/g)) {
+        expect(m[1], f.ruta).not.toMatch(/\.(insert|update|upsert|delete)\(|\.rpc\(\s*"(registrar_|aplicar_|guardar_|importar_|publicar_|cancelar_|quitar_|cambiar_|asignar_)/);
+      }
+    }
   });
 });

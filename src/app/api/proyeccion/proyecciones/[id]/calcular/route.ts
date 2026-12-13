@@ -8,7 +8,8 @@ type Params = { params: Promise<{ id: string }> };
 
 /**
  * Recalcula la proyección (`requirePlanner`, `POST`: escribe). Pone `calculando_desde`, lee la venta por tandas de nodos
- * (a lo sumo tres a la vez; si las `cargas` difieren entre tandas, `409 datos_cambiaron` y no escribe nada), calcula y guarda
+ * (a lo sumo dos a la vez y cada una reintentada una vez si se corta por tiempo; si las `cargas` difieren entre tandas, reintentadas incluidas,
+ * `409 datos_cambiaron` y no escribe nada), calcula y guarda
  * filas, registros y tiendas por `upsert` SIN tocar `decidido`, `origen`, `nota` ni `propuesta_al_decidir`. Libera el candado
  * también si falla. `409 cerrada` / `409 prerrequisitos` / `409 calculo_en_curso`. En la viva (07k), además: pide antes la foto de
  * referencia, marca `calculo_incompleto` mientras corre y registra el evento `recalcular`.

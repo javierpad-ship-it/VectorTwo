@@ -1,7 +1,14 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.34.1 · M16`** (desde el 12-dic-2026, noche; antes `v0.34.0 · M16` y `v0.33.6 · M16`). La 0.34.1 solo trae arreglos: Excel de la Mesa con la hoja `cobertura` (XLS-08), historial de la Mesa con nombres, filtros de Marcas al barrer que se conservan, «Quitar filtros» del Flujo que borra la búsqueda, decimales con punto en Conjuntos y pestañas sin barra ▲▼. Lo probado en la 0.34.0 sigue valiendo; repetir GEN-01, XLS-08, MBA-01 y FLU (filtros).
+- **Versión esperada:** al pie del menú se lee **`v0.35.0 · M7`** (desde el 13-dic-2026; antes `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Qué cambió en la 0.35.0 · M7** (Proyección y Flujo; el resto de la app no cambia):
+  - **Proyección › «Recalcular»**: lee la venta en tandas más chicas y reintenta una vez la que se corta por tiempo (el recálculo del 12-dic falló en la décima tanda). Mientras calcula, la cabecera muestra una **barra de avance** por etapas («Preparando…», «Leyendo la venta: *n* de *N*», «Calculando», «Guardando: *n* de *M*»), con porcentaje y «Empezó hace …». Si se apaga la pantalla del teléfono o se corta la red, al volver la barra sigue con la nota «… el cálculo sigue en el servidor». Prueba nueva **PRO-09** (escribe: **solo con el «sí» de Javier**).
+  - **Flujo › «Buscar fila»**: el campo trae un botón «×» («Borrar búsqueda») y **«Quitar filtros» vuelve a conservar la búsqueda** (en la 0.34.1 la borraba). Prueba nueva **FLU-06**.
+  - **Cambiadas**: GEN-01/GEN-02 (versión), PRO-08 («Recalcular» se prueba aparte, en PRO-09) y la severidad de §7.
+  - **Ya no aplica** ninguna prueba: no se quitó nada. Lo que la 0.34.1 decía de «Quitar filtros» y la búsqueda del Flujo queda reemplazado por FLU-06.
+  - Si una corrida empezó en la `0.34.1`, lo ya probado sigue valiendo; repetir GEN-01, FLU-06, PRO-01 y, si Javier lo autoriza, PRO-09.
+- **Qué cambió en la 0.34.1 · M16** (solo arreglos): Excel de la Mesa con la hoja `cobertura` (XLS-08), historial de la Mesa con nombres, filtros de Marcas al barrer que se conservan, «Quitar filtros» del Flujo que borra la búsqueda, decimales con punto en Conjuntos y pestañas sin barra ▲▼. Lo probado en la 0.34.0 sigue valiendo; repetir GEN-01, XLS-08, MBA-01 y FLU (filtros). *(El arreglo de «Quitar filtros» con la búsqueda se revirtió en la 0.35.0.)*
 - **Qué cambió en la 0.34.0 · M16** (solo Inicio; el resto de la app no cambia):
   - **Nueva tarjeta** «Desempeño por agrupación de marca», debajo de «Desempeño por género», con la fila «Todas las agrupaciones», el «% de la venta» de cada agrupación y el selector «Cruzar con» (— / Género / Comprador). Pruebas nuevas: **INI-12, INI-13 e INI-14**.
   - **Excel de Inicio**: suma la hoja `por_agrupacion` (XLS-01, cambiada).
@@ -122,6 +129,7 @@ Solo con roles rechazados: con uno permitido trae datos reales y **no se abre**.
 4. **XLS** (descargas; solo lectura).
 5. **SALTAR EN PRODUCCIÓN**: solo mirar si el botón está, sin pulsarlo.
 6. **ESC** (§6), de ESC-01 a ESC-04, deshaciendo cada una antes de la siguiente.
+   Al final, y solo con el «sí» de Javier en ese momento, **PRO-09** («Recalcular» con su barra de avance).
 7. **Informe final** (§7).
 
 Si falta tiempo, se recorta por el final; nunca ACC ni INI.
@@ -136,7 +144,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.34.1 · M16`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.35.0 · M7`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -144,7 +152,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.34.1 · M16. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.35.0 · M7. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -474,6 +482,24 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
   - **Cómo se deshace:** reponiendo los valores a mano.
   - **Riesgo:** alto. Se puede abrir el diálogo y cerrarlo con su botón de cancelar o la ×, pero nunca guardar.
 
+#### FLU-06 · Búsqueda con «×» y «Quitar filtros» que la conserva (nueva en 0.35.0)
+- **Rol:** P
+- **Pantalla:** Flujo, pestaña «Flujo»
+- **Pasos:**
+  1. En «Buscar fila», escribir parte del nombre de una línea conocida y esperar a que la lista se filtre.
+  2. Elegir además un «Género».
+  3. Pulsar «Quitar filtros».
+  4. Pulsar la «×» que aparece dentro del campo, a la derecha.
+  5. Con el campo vacío, mirar si queda la «×».
+  6. En el celular (o una ventana de 375 px), repetir los pasos 1 y 4.
+- **Resultado esperado:**
+  - **Paso 1:** la URL lleva `q=` con lo escrito y el campo muestra la «×» (al pasar el mouse o con lector de pantalla se llama «Borrar búsqueda»).
+  - **Paso 3:** se quita el género, pero **la búsqueda sigue** en el campo, en la URL y en la lista. Si solo queda la búsqueda, el botón «Quitar filtros» no aparece: la búsqueda no cuenta como filtro.
+  - **Paso 4:** el campo se vacía al instante, `q=` sale de la URL, la lista vuelve a mostrar todas las filas y el cursor queda en el campo, listo para escribir.
+  - **Paso 5:** sin texto no hay «×», y el navegador no pinta una segunda «×» propia.
+  - **Paso 6:** la «×» es fácil de tocar con el dedo (del alto del campo) y no tapa el texto.
+- **Tipo:** SOLO LECTURA
+
 ### REG · Compras › Registro de compras
 
 #### REG-01 · Lista y filtros
@@ -678,7 +704,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** P
 - **Pantalla:** Proyección
 - **Pasos:** solo comprobar que los botones existen. **No pulsar:**
-  - «Recalcular»;
+  - «Recalcular» (se prueba aparte en PRO-09, solo con el «sí» de Javier);
   - «Actualizar con la venta hasta …»;
   - «Guardar foto» (crea una foto que no se puede borrar);
   - las decisiones de «Por línea»;
@@ -690,6 +716,28 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
   - **Qué cambia:** decisiones reales que leen Compras, Huecos, la Mesa e Inicio.
   - **Cómo se deshace:** parcialmente, con «Deshacer».
   - **Riesgo:** muy alto.
+
+#### PRO-09 · Barra de avance durante «Recalcular» (nueva en 0.35.0; **decisión de Javier**)
+- **Rol:** P (la barra también la ven A y G; C no entra a la pantalla)
+- **Pantalla:** Proyección, cabecera de la viva
+- **Antes de empezar:** pedir el «sí» de Javier **en ese momento**. Sin él, la prueba se salta (⏭ saltada) y solo se comprueba que «Recalcular» está. Si Javier prefiere pulsarlo él, se observa desde otra sesión (paso 6).
+- **Pasos:**
+  1. Anotar la hora.
+  2. Pulsar «Recalcular».
+  3. Mirar la cabecera durante el cálculo (de 30 a 60 s): leer las etapas, el porcentaje y «Empezó hace …».
+  4. En el teléfono, a mitad del cálculo, apagar la pantalla 10 a 20 s y volver a encenderla.
+  5. Esperar a que termine.
+  6. (Opcional) Con una segunda sesión (otro rol o navegador) abierta en la misma pantalla mientras se recalcula, mirar la barra ahí.
+- **Resultado esperado:**
+  - **Paso 3:** en lugar del aviso azul de antes, una barra con el texto «La proyección se está calculando. Mientras tanto no se puede editar; esta pantalla se actualiza sola al terminar.». Al principio dice «Preparando…» (la barra puede moverse de lado a lado sin porcentaje); después avanza por «Leyendo la venta: *n* de *N*» (*N* ronda 20), «Calculando» y «Guardando: *n* de *M*», con un porcentaje que **nunca retrocede**, y «Empezó hace … s» que corre cada segundo. Mientras tanto no se puede editar.
+  - **Paso 4:** al volver, la barra sigue avanzando (o ya terminó). Si el pedido se cortó, aparece la nota «Se perdió la conexión con esta pantalla, pero el cálculo sigue en el servidor. La barra se actualiza sola.» y **no** sale un error.
+  - **Paso 5:** la barra desaparece y sale «Proyección recalculada. Tus decisiones se conservaron; las que cambiaron de propuesta o de curva quedaron marcadas.». Si el cálculo se detuvo sin guardar, sale un aviso que lo dice y pide volver a recalcular: anotarlo como hallazgo, con la hora.
+  - **Paso 6:** la otra sesión ve la misma barra, que se actualiza más despacio (cada ~5 s).
+  - Anotar el tiempo total del cálculo.
+- **Tipo:** ESCRIBE · **solo con el «sí» de Javier; si no, SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** las propuestas, curvas y totales calculados de la viva (los leen Compras, Huecos, la Mesa e Inicio). **No cambia ninguna decisión**: «Recalcular» conserva lo decidido y marca lo que cambió de propuesta o de curva.
+  - **Cómo se deshace:** no tiene deshacer; si algo sale mal, se corrige volviendo a pulsar «Recalcular».
+  - **Riesgo:** medio. Si falla a mitad, la viva queda «incompleta» y el Flujo lee la foto de referencia hasta el próximo recálculo bueno.
 
 ### MES · Planificación › Mesa de decisión anual
 
@@ -1076,7 +1124,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
   - **Cómo se deshace:** «Desestimar» (irreversible) y desactivar el proveedor; quedan como registros cancelados o inactivos.
   - **Riesgo:** bajo, pero deja rastro. **Solo con el «sí» de Javier en ese momento; si no, SALTAR EN PRODUCCIÓN** (REG-03 ya cubre el formulario).
 
-**No hay otras escrituras seguras en producción**: el resto queda como SALTAR y se probará en un entorno de pruebas aparte (plan integral, N5.3).
+**No hay otras escrituras seguras en producción**, salvo «Recalcular» en PRO-09, que es decisión de Javier en ese momento: el resto queda como SALTAR y se probará en un entorno de pruebas aparte (plan integral, N5.3).
 
 ---
 
@@ -1084,7 +1132,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.34.1 · M16?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.35.0 · M7?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1109,7 +1157,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.34.1 · M16`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.0 · M7`.
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 

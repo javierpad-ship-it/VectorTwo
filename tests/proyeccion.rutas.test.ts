@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { MENSAJES_LECTURA_LENTA } from "@/lib/api/plazos";
 import { estadoFalso } from "./curvas.fake-db";
 import { estado as base, reiniciar, type Fila } from "./proyeccion.fake-db";
-import { aprobarCrecimientosFalsos, contexto, reiniciarContexto } from "./proyeccion.contexto-falso";
+import { aprobarCrecimientosFalsos, contexto, contextoFalso, reiniciarContexto } from "./proyeccion.contexto-falso";
 
 // Los módulos de la base y del contexto se cargan dentro de la fábrica para que sean los mismos que importa este archivo.
 vi.mock("server-only", () => ({}));
@@ -48,7 +48,7 @@ import { GET as leerFactores, PUT as guardarFactores } from "@/app/api/proyeccio
 import { POST as sincronizar } from "@/app/api/proyeccion/factores/sincronizar/route";
 import { GET as cerrada } from "@/app/api/proyeccion/cerrada/route";
 import { construirVenta, lineaDenimValor, AG, AM, EQ, GEN, LIN, MUN, N, tiendas as tiendasFixture, vigentes } from "./proyeccion.fixture";
-import { VERSION_METODO } from "@/lib/proyeccion/tipos-api";
+import { TANDA_GML, VERSION_METODO } from "@/lib/proyeccion/tipos-api";
 import type { AnioFilaApi, FilaApi, FilaDetalleApi, FactorApi, ProyeccionApi, RespuestaCerradaApi, RespuestaFilasTiendaApi, RespuestaLineasApi, RespuestaMatrizApi, RespuestaMensualApi, RespuestaProyeccionApi, RespuestaTiendasApi, TiendaProyeccionApi } from "@/lib/proyeccion/tipos-api";
 
 const URL_BASE = "http://localhost/api/proyeccion";
@@ -199,7 +199,9 @@ describe("crear y calcular", () => {
   });
 
   it("409 datos_cambiaron si las tandas leen cargas distintas (caso 19) y no escribe ninguna fila", async () => {
-    contexto.nodosExtra = 130; // tres tandas de 60 nodos
+    contexto.nodosExtra = 130; // varias tandas de TANDA_GML nodos
+    const nTandas = Math.ceil(contextoFalso().nodos.length / TANDA_GML);
+    expect(nTandas).toBeGreaterThan(2);
     const original = base.venta;
     base.venta = (args, llamada) => {
       const v = original(args, llamada) as { cargas: Record<string, string> };
@@ -208,7 +210,7 @@ describe("crear y calcular", () => {
     const r = await crear(enviar("POST", "/proyecciones", { nombre: "x" }));
     expect(r.status).toBe(409);
     expect((await leer(r)).codigo).toBe("datos_cambiaron");
-    expect(base.llamadasVenta).toBe(3);
+    expect(base.llamadasVenta).toBe(nTandas);
     expect(filasDe("proyeccion_filas")).toHaveLength(0);
     expect(proyecciones()).toHaveLength(0);
   });
@@ -216,6 +218,7 @@ describe("crear y calcular", () => {
   it("un error de la base al leer la venta se traduce y libera el candado", async () => {
     const { id } = await nueva();
     base.errorVenta = { code: "57014", message: "canceling statement due to statement timeout" };
+    const antes = base.llamadasVenta;
     const r = await calcular(enviar("POST", `/proyecciones/${id}/calcular`), ctx(id as string));
     // 57014 (corte por tiempo) → 503 `lectura_lenta` con el mensaje de esa lectura, no un 500 genérico.
     expect(r.status).toBe(503);
@@ -223,6 +226,8 @@ describe("crear y calcular", () => {
     expect(cuerpo.codigo).toBe("lectura_lenta");
     expect(cuerpo.error).toBe(MENSAJES_LECTURA_LENTA.ventaProyeccion);
     expect(proyecciones()[0].calculando_desde).toBeNull();
+    // Una sola tanda: el corte se reintenta UNA vez y el segundo corte es definitivo (sin tercer intento).
+    expect(base.llamadasVenta - antes).toBe(2);
   });
 
   it("calculando_desde reciente: PUT, calcular y PATCH responden 409 calculo_en_curso; de hace 20 minutos, calcular procede (caso 19)", async () => {
@@ -241,6 +246,73 @@ describe("crear y calcular", () => {
     fila.calculando_desde = new Date(Date.now() - 20 * 60_000).toISOString();
     expect((await calcular(enviar("POST", "/x"), ctx(id as string))).status).toBe(201);
     expect(fila.calculando_desde).toBeNull();
+  });
+});
+
+describe("reintento de una tanda cortada por tiempo (2026-12-12)", () => {
+  /** Lo que devuelve supabase-js cuando `plazoLectura()` aborta el fetch: `code` vacío y el nombre del error al inicio del mensaje. */
+  const CORTE_CLIENTE = { code: "", message: "TimeoutError: The operation was aborted due to timeout" };
+  const TANDA_LENTA = "relleno-40"; // en la segunda tanda (los nodos del fixture van primero)
+  const anios = () =>
+    filasDe("proyeccion_fila_anios")
+      .map((a) => `${filasDe("proyeccion_filas").find((f) => f.id === a.fila_id)?.clave}#${a.anio}=${a.propuesto}`)
+      .sort();
+
+  it("se reintenta una vez, el cálculo sale igual que sin el corte y suelta el candado", async () => {
+    contexto.nodosExtra = 130;
+    const nTandas = Math.ceil(contextoFalso().nodos.length / TANDA_GML);
+    const { id } = await nueva();
+    expect(base.llamadasVenta).toBe(nTandas);
+    const sinCorte = anios();
+    let cortes = 0;
+    base.errorVentaEn = (_llamada, args) => (args.p_gml_ids.includes(TANDA_LENTA) && cortes++ === 0 ? CORTE_CLIENTE : null);
+    const r = await calcular(enviar("POST", `/proyecciones/${id}/calcular`), ctx(id as string));
+    expect(r.status).toBe(201);
+    expect(cortes).toBe(2); // la tanda lenta se leyó dos veces: el corte y el reintento
+    expect(base.llamadasVenta).toBe(2 * nTandas + 1);
+    expect(anios()).toEqual(sinCorte);
+    expect(proyecciones()[0].calculando_desde).toBeNull();
+  });
+
+  it("las cargas del reintento entran en la comprobación: si difieren, 409 datos_cambiaron y no escribe nada", async () => {
+    contexto.nodosExtra = 130;
+    let intentos = 0;
+    base.errorVentaEn = (_llamada, args) => (args.p_gml_ids.includes(TANDA_LENTA) && intentos++ === 0 ? CORTE_CLIENTE : null);
+    const original = base.venta;
+    // Entre el corte y el reintento se publicó otra carga de setiembre: solo el reintento (el único intento de esa tanda que llega a leer) la ve.
+    base.venta = (args, llamada) => {
+      const v = original(args, llamada) as { cargas: Record<string, string> };
+      return args.p_gml_ids.includes(TANDA_LENTA) ? { ...v, cargas: { ...v.cargas, "2026-09": "carga-republicada" } } : v;
+    };
+    const r = await crear(enviar("POST", "/proyecciones", { nombre: "x" }));
+    expect(r.status).toBe(409);
+    expect((await leer(r)).codigo).toBe("datos_cambiaron");
+    expect(intentos).toBe(2);
+    expect(filasDe("proyeccion_filas")).toHaveLength(0);
+    expect(proyecciones()).toHaveLength(0);
+  });
+
+  it("con la base lenta en todas las tandas no sigue leyendo: dos tandas en curso, un reintento cada una, 503", async () => {
+    contexto.nodosExtra = 130;
+    const { id } = await nueva();
+    const antes = base.llamadasVenta;
+    base.errorVenta = CORTE_CLIENTE;
+    const r = await calcular(enviar("POST", `/proyecciones/${id}/calcular`), ctx(id as string));
+    expect(r.status).toBe(503);
+    expect((await leer(r)).codigo).toBe("lectura_lenta");
+    expect(base.llamadasVenta - antes).toBe(2 * 2); // PARALELO tandas × (intento + reintento); las demás ni empiezan
+    expect(proyecciones()[0].calculando_desde).toBeNull();
+  });
+
+  it("un error que no es de tiempo no se reintenta", async () => {
+    const { id } = await nueva();
+    const antes = base.llamadasVenta;
+    base.errorVenta = { code: "XX000", message: "internal error" };
+    const r = await calcular(enviar("POST", `/proyecciones/${id}/calcular`), ctx(id as string));
+    expect(r.status).not.toBe(201);
+    expect((await leer(r)).codigo).not.toBe("lectura_lenta");
+    expect(base.llamadasVenta - antes).toBe(1);
+    expect(proyecciones()[0].calculando_desde).toBeNull();
   });
 });
 
