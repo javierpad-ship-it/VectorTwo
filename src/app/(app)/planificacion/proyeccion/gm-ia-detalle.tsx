@@ -270,7 +270,7 @@ export function GmIaDetalleVista({
 
       <section aria-label={`Filas de ${nombreGm(d)}`} className="space-y-2">
         <p className="text-xs text-tinta-suave">Ordenadas por cuánto se aparta la IA con meta del método (primero donde más). El «Aceptar IA» de cada fila vive en Por línea.</p>
-        <DataTable columnas={columnas(d, anioEnCurso, indice, onIrALinea)} filas={filas} claveFila={(f) => f.fila_id} vacio="Este GM no tiene filas base." />
+        <DataTable etiqueta={`Filas de ${nombreGm(d)}`} columnas={columnas(d, anioEnCurso, indice, onIrALinea)} filas={filas} claveFila={(f) => f.fila_id} vacio="Este GM no tiene filas base." />
       </section>
 
       <Card titulo="Totales">

@@ -272,7 +272,7 @@ export function ColumnaEquivalencias({
           detalle={puedeEditar ? "Crea una o agrega la genérica SIN EQUIVALENCIA." : undefined}
         />
       ) : (
-        <DataTable columnas={columnas} filas={nodo.equivalencias} claveFila={(e) => e.id} />
+        <DataTable etiqueta={`Equivalencias de ${ruta}`} columnas={columnas} filas={nodo.equivalencias} claveFila={(e) => e.id} />
       )}
       {dialogoConfirmar}
     </Columna>

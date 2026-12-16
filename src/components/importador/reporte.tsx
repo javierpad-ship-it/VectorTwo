@@ -137,6 +137,7 @@ export function TablaErrores<O extends FilaOmitidaBase>({
       <Chips items={chips} activo={filtroVigente} onCambiar={setFiltro} etiqueta="Filtrar por motivo" />
 
       <DataTable
+        etiqueta="Filas con errores"
         columnas={columnas}
         filas={visibles}
         claveFila={(f) => `${f.fila}-${f.motivo}`}
@@ -170,7 +171,7 @@ export function TablaDuplicadas<O extends FilaOmitidaBase>({
     <div className="space-y-2">
       <h3 className="text-sm font-semibold">Repetidas en el archivo ({formatearNumero(duplicadas.length)})</h3>
       <p className="text-xs text-tinta-suave">{descripcion}</p>
-      <DataTable columnas={columnas} filas={duplicadas} claveFila={(f) => `${f.fila}-${f.motivo}`} />
+      <DataTable etiqueta="Filas repetidas en el archivo" columnas={columnas} filas={duplicadas} claveFila={(f) => `${f.fila}-${f.motivo}`} />
     </div>
   );
 }

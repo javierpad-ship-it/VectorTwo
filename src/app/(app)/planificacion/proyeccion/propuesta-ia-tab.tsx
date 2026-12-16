@@ -243,6 +243,7 @@ export function TablaGmIa({
   return (
     <section aria-label="Propuesta de la IA por género y mundo">
       <DataTable
+        etiqueta="Propuesta de la IA por género y mundo"
         columnas={columnas}
         filas={filas}
         claveFila={(g) => g.gm_clave}

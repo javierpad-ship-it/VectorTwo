@@ -247,7 +247,7 @@ function TablaAgrupacionesNuevas({ agrupaciones, aplicado }: { agrupaciones: Agr
           INVIERNO»).
         </p>
       )}
-      <DataTable columnas={columnas} filas={agrupaciones} claveFila={(g) => g.codigo} />
+      <DataTable etiqueta={aplicado ? "Agrupaciones creadas" : "Agrupaciones que se crearán"} columnas={columnas} filas={agrupaciones} claveFila={(g) => g.codigo} />
     </div>
   );
 }
@@ -269,7 +269,7 @@ function TablaReasignaciones({ reasignaciones, total, aplicado }: { reasignacion
         {aplicado ? "El archivo mandó: estas equivalencias ya tienen la agrupación nueva." : "El archivo manda: al aplicar, estas equivalencias pasan a la agrupación nueva."}
         {reasignaciones.length < total && ` Se muestran las primeras ${formatearNumero(reasignaciones.length)}.`}
       </Alert>
-      <DataTable columnas={columnas} filas={reasignaciones} claveFila={(r) => `${r.ruta}|${r.equivalencia}`} />
+      <DataTable etiqueta={aplicado ? "Equivalencias que cambiaron de agrupación" : "Equivalencias que cambiarán de agrupación"} columnas={columnas} filas={reasignaciones} claveFila={(r) => `${r.ruta}|${r.equivalencia}`} />
     </div>
   );
 }

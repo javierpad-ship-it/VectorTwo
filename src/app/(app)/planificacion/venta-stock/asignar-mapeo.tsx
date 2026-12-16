@@ -245,7 +245,7 @@ export function AsignarMapeo({ origenes, reasignadasAntes, bloqueadosAntes, reca
 
         <div className="space-y-2">
           <h3 className="text-sm font-semibold">Qué se va a asignar</h3>
-          <DataTable columnas={columnas} filas={filas} claveFila={({ o }) => o.clave} />
+          <DataTable etiqueta="Qué se va a asignar" columnas={columnas} filas={filas} claveFila={({ o }) => o.clave} />
           {origenes.length > limite && (
             <Button variante="secundario" tamano="sm" onClick={() => setLimite((l) => l + FILAS_VISIBLES)}>
               Mostrar más ({formatearNumero(origenes.length - limite)} restantes)

@@ -145,7 +145,7 @@ export function MarcasNuevas({
         </Button>
       </div>
       {avisoFaltan && <Alert>{avisoFaltan}</Alert>}
-      <DataTable columnas={columnas} filas={marcas} claveFila={(m) => m.nombre} claseFila={(m) => (m.posible_tipeo ? "bg-alerta-suave/40" : undefined)} />
+      <DataTable etiqueta="Marcas nuevas" columnas={columnas} filas={marcas} claveFila={(m) => m.nombre} claseFila={(m) => (m.posible_tipeo ? "bg-alerta-suave/40" : undefined)} />
     </div>
   );
 }

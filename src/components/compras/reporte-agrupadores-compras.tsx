@@ -87,7 +87,7 @@ export function ReporteAgrupadoresCompras({ filas, aplicado }: { filas: readonly
         <Tarjeta titulo="Sin cambio" tono="neutro" filas={[["Filas", t.sin_cambio]]} />
         <Tarjeta titulo="Omitidas por su viaje o embarque" tono={t.omitido > 0 ? "alerta" : "neutro"} filas={[["Filas", t.omitido]]} />
       </div>
-      <DataTable columnas={columnas} filas={[...filas]} claveFila={(f) => String(f.fila)} />
+      <DataTable etiqueta="Filas del archivo" columnas={columnas} filas={[...filas]} claveFila={(f) => String(f.fila)} />
     </div>
   );
 }

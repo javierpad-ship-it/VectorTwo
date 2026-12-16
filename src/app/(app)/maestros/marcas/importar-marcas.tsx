@@ -253,7 +253,7 @@ function TablaDiferencias({ diferencias }: { diferencias: DiferenciaImportacionM
       <Alert tono="info">
         El importador no modifica marcas existentes; cámbialas desde la pestaña Marcas si el archivo tiene la razón.
       </Alert>
-      <DataTable columnas={columnas} filas={diferencias} claveFila={(d) => `${d.fila}-${d.campo}`} />
+      <DataTable etiqueta="Diferencias con las marcas ya cargadas" columnas={columnas} filas={diferencias} claveFila={(d) => `${d.fila}-${d.campo}`} />
     </div>
   );
 }
@@ -271,7 +271,7 @@ function TablaConjuntosOmitidos({ omitidos }: { omitidos: ReporteImportacionMarc
     <div className="space-y-2">
       <h3 className="text-sm font-semibold">Conjuntos que no se aplicaron ({formatearNumero(omitidos.length)})</h3>
       <Alert tono="info">La marca se crea igual, sin conjunto. Arma el conjunto después en la pestaña Conjuntos o con el importador de conjuntos.</Alert>
-      <DataTable columnas={columnas} filas={omitidos} claveFila={(o) => `${o.fila}-${o.motivo}`} />
+      <DataTable etiqueta="Conjuntos que no se aplicaron" columnas={columnas} filas={omitidos} claveFila={(o) => `${o.fila}-${o.motivo}`} />
     </div>
   );
 }

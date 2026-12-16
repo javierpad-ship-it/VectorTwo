@@ -58,7 +58,7 @@ function TablaMetricas({ filas, titulo }: { filas: FilaInforme[]; titulo: string
   return (
     <section aria-label={titulo} className="space-y-1">
       <h4 className="text-sm font-semibold">{titulo}</h4>
-      <DataTable columnas={columnas} filas={filas} claveFila={(f) => f.clave} vacio="Sin datos en este pliegue." />
+      <DataTable etiqueta={titulo} columnas={columnas} filas={filas} claveFila={(f) => f.clave} vacio="Sin datos en este pliegue." />
     </section>
   );
 }
@@ -73,7 +73,7 @@ function TablaGenero({ por }: { por: Record<GrupoGeneroIa, MetricasRepartoApi> }
     { clave: "ia", titulo: "WAPE IA", className: NUM, render: (f) => wapeTexto(f.m?.wape_ia) },
     { clave: "mejora", titulo: "Mejora", className: NUM, render: (f) => mejoraTexto(f.m?.mejora) },
   ];
-  return <DataTable columnas={columnas} filas={filas} claveFila={(f) => f.id} />;
+  return <DataTable etiqueta="Métricas por género" columnas={columnas} filas={filas} claveFila={(f) => f.id} />;
 }
 
 /** El informe de una evaluación: veredicto con la regla que falló, tablas de reparto y natural, por género, GM ganados, estabilidad, cobertura, costo y duración. */
@@ -151,7 +151,7 @@ export function ListaEvaluaciones({ evaluaciones, elegida, onVer }: { evaluacion
   ];
   return (
     <Card titulo="Evaluaciones" descripcion="Todos los intentos quedan registrados, también los cancelados y fallidos.">
-      <DataTable columnas={columnas} filas={filas} claveFila={(e) => e.id} vacio="Todavía no se ha evaluado ningún modelo." />
+      <DataTable etiqueta="Evaluaciones de modelos" columnas={columnas} filas={filas} claveFila={(e) => e.id} vacio="Todavía no se ha evaluado ningún modelo." />
     </Card>
   );
 }

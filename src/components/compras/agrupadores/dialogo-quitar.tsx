@@ -52,7 +52,7 @@ export function DialogoQuitar({
         <p className="text-sm">
           Vas a quitar <strong>{unidades(total)} u</strong> de {plural(asignaciones.length, "asignación", "asignaciones")}.
         </p>
-        <DataTable columnas={columnas} filas={asignaciones as AsignacionApi[]} claveFila={(a) => a.id} />
+        <DataTable etiqueta="Asignaciones que se quitan" columnas={columnas} filas={asignaciones as AsignacionApi[]} claveFila={(a) => a.id} />
       </div>
     </DialogoMovimiento>
   );

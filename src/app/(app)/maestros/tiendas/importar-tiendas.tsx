@@ -269,7 +269,7 @@ function TablaDiferencias({ diferencias }: { diferencias: DiferenciaImportacionT
     <div className="space-y-2">
       <h3 className="text-sm font-semibold">Diferencias con lo ya cargado ({formatearNumero(diferencias.length)})</h3>
       <Alert tono="info">El importador no modifica tiendas existentes; cámbialas desde la pestaña Tiendas si el archivo tiene la razón.</Alert>
-      <DataTable columnas={columnas} filas={diferencias} claveFila={(d) => `${d.fila}-${d.campo}`} />
+      <DataTable etiqueta="Diferencias con las tiendas ya cargadas" columnas={columnas} filas={diferencias} claveFila={(d) => `${d.fila}-${d.campo}`} />
     </div>
   );
 }
