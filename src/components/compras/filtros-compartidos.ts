@@ -4,20 +4,20 @@ import { hrefDe, type NavLink } from "@/lib/nav";
 
 /**
  * UX 3 (§3, decisiones 404 a 406 y 411): el contrato de URL de los filtros de producto que comparten Huecos (`/compras`), Flujo mensual
- * (`/compras/flujo`) y Registro de compras (`/compras/registro`), y cómo pasan de una pantalla a otra. PURO: sin React, sin red y sin
- * Supabase.
+ * (`/compras/flujo`), Registro de compras (`/compras/registro`) y, desde la ficha 08l, Necesidades de compra (`/compras/necesidades`), y cómo
+ * pasan de una pantalla a otra. PURO: sin React, sin red y sin Supabase.
  *
  * - Compartidos: `mio` (`1` | `0` | ausente), `genero`, `mundo`, `linea` y `agrupacion`, siempre por id (UUID). Cada pantalla conserva sus
  *   parámetros propios; los compartidos se leen y escriben solo con este módulo.
  * - Los filtros de la URL NUNCA dan permisos (§7): son recortes de presentación; el servidor filtra por rol como siempre y revalida con zod.
  * - Un UUID bien formado nunca se borra por no estar entre las opciones de la pantalla (405), y la normalización solo corre con el catálogo
  *   leído con éxito (I-3): con `null` (cargando o error) no se toca nada.
- * - Los enlaces que se arman aquí solo copian valores ya validados (M-12) y solo hacia las tres rutas fijas.
+ * - Los enlaces que se arman aquí solo copian valores ya validados (M-12) y solo hacia las cuatro rutas fijas.
  */
 
 // ─── Tipos y constantes del contrato (§3.1.1) ───
 
-export type PantallaCompras = "huecos" | "flujo" | "registro";
+export type PantallaCompras = "huecos" | "flujo" | "registro" | "necesidades";
 export type CampoArbol = "genero" | "mundo" | "linea" | "agrupacion";
 
 /** `mio`: `true` = «Mis…» elegido, `false` = «Todas» elegido a mano, `null` = sin elegir (rige `alcanceInicial`). */
@@ -56,8 +56,8 @@ export const PARAMETROS_COMPARTIDOS = ["mio", "genero", "mundo", "linea", "agrup
 
 const CAMPOS_ARBOL: readonly CampoArbol[] = ["genero", "mundo", "linea", "agrupacion"];
 
-/** Rutas de las tres pantallas (coincidencia exacta). */
-export const RUTA_DE_PANTALLA: Record<PantallaCompras, string> = { huecos: "/compras", flujo: "/compras/flujo", registro: "/compras/registro" };
+/** Rutas de las cuatro pantallas (coincidencia exacta). */
+export const RUTA_DE_PANTALLA: Record<PantallaCompras, string> = { huecos: "/compras", flujo: "/compras/flujo", registro: "/compras/registro", necesidades: "/compras/necesidades" };
 
 /** Parámetros que nunca pasan de una pantalla a otra (§3.2, fila «Cualquiera → cualquiera»). La fila abierta del Flujo es `gml`/`agr`/`eq`. */
 export const PARAMETROS_QUE_NUNCA_VIAJAN = [
@@ -81,6 +81,19 @@ export const PARAMETROS_QUE_NUNCA_VIAJAN = [
   "pestana",
   "viaje",
   "mas_columnas",
+  // 08l (§4.1): los parámetros propios de Necesidades de compra (cálculo, vista y la GMLam abierta) se quedan en su pantalla.
+  "objetivo",
+  "reposicion",
+  "desde",
+  "hasta",
+  "primer_mes",
+  "base",
+  "grupo",
+  "decision",
+  "solo_piden",
+  "min_llegada",
+  "agrupar",
+  "nl",
 ] as const;
 
 /** La misma expresión que usaban `vista-flujo.ts` y `vista-compras.ts` (§3.1.1, notas): vive aquí para no duplicarla. */
@@ -272,6 +285,16 @@ export function aFlujo(f: FiltrosViajeros): string {
   return q.toString();
 }
 
+/**
+ * Consulta de Necesidades de compra (sin `?`; ficha 08l §4.1): compartidos y `sin_oc=0` si el interruptor está apagado. Sin señal: la pantalla
+ * no la tiene. Sus parámetros propios (objetivo, ventana, vista) nunca llegan ni salen por aquí.
+ */
+export function aNecesidades(f: FiltrosViajeros): string {
+  const q = consultaBase(f);
+  escribirIncluyeSinOc(q, f.incluyeSinOc);
+  return q.toString();
+}
+
 /** Consulta del Registro (sin `?`): `mio`, `genero`, `mundo` y `linea`. Ni agrupación ni señal ni el interruptor de las compras sin OC. */
 export function aRegistro(f: FiltrosViajeros): string {
   return consultaBase({ ...f, agrupacion: null }).toString();
@@ -318,9 +341,10 @@ function senalDelMenu(origen: PantallaCompras, destino: PantallaCompras, get: (c
 }
 
 /**
- * `href` de una entrada del menú (§3.2.2 punto 4). Estando en una de las tres pantallas, las entradas de las OTRAS dos llevan los compartidos
- * leídos con `leerFiltrosCompartidos` (nunca el texto crudo, M-12) y nada propio. Entre Huecos y Flujo viaja además la señal (`senalDelMenu`)
- * y el interruptor de las compras sin OC. La entrada de la pantalla actual, cualquier otra entrada o cualquier otra ruta: `hrefDe(link)` tal cual.
+ * `href` de una entrada del menú (§3.2.2 punto 4). Estando en una de las cuatro pantallas, las entradas de las OTRAS llevan los compartidos
+ * leídos con `leerFiltrosCompartidos` (nunca el texto crudo, M-12) y nada propio. Entre Huecos y Flujo viaja además la señal (`senalDelMenu`);
+ * entre Huecos, Flujo y Necesidades, el interruptor de las compras sin OC (08l §4.1). La entrada de la pantalla actual, cualquier otra entrada o
+ * cualquier otra ruta: `hrefDe(link)` tal cual.
  */
 export function hrefConFiltros(link: NavLink, pathname: string, get: (clave: string) => string | null): string {
   const base = hrefDe(link);
@@ -335,10 +359,10 @@ export function hrefConFiltros(link: NavLink, pathname: string, get: (clave: str
     linea: leidos.linea,
     agrupacion: leidos.agrupacion,
     senal: senalDelMenu(origen, destino, get),
-    // 08j: el interruptor viaja solo entre Huecos y Flujo (el Registro no lo tiene).
+    // 08j: el interruptor viaja solo entre Huecos, Flujo y (08l) Necesidades (el Registro no lo tiene).
     incluyeSinOc: origen === "registro" ? true : leerIncluyeSinOc(get),
   };
-  const consulta = destino === "huecos" ? aHuecos(f) : destino === "flujo" ? aFlujo(f) : aRegistro(f);
+  const consulta = destino === "huecos" ? aHuecos(f) : destino === "flujo" ? aFlujo(f) : destino === "necesidades" ? aNecesidades(f) : aRegistro(f);
   return conConsulta(RUTA_DE_PANTALLA[destino], consulta);
 }
 

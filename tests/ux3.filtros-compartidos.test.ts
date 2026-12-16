@@ -386,6 +386,7 @@ describe("R-5 · el menú lleva los filtros entre las tres pantallas", () => {
   const HUECOS_LINK = link("/compras");
   const FLUJO_LINK = link("/compras/flujo");
   const REGISTRO_LINK = link("/compras/registro");
+  const NECESIDADES_LINK = link("/compras/necesidades");
   const consultaLlena = `mio=1&genero=${HOMBRE}&mundo=${URBANO}&linea=${DENIM}&agrupacion=${VALOR}&estado=falta&solo=falta&meses=12&q=x&orden=saldo&dir=asc&gml=${DENIM}&agr=${VALOR}&compra=${COMPRA}&viaje=todos&marca=${VALOR}`;
 
   it("entre Huecos y Flujo: los compartidos con la agrupación y nada propio; la señal, solo con la regla de los meses", () => {
@@ -457,6 +458,19 @@ describe("R-5 · el menú lleva los filtros entre las tres pantallas", () => {
     }
   });
 
+  it("hacia y desde Necesidades de compra (08l): compartidos con agrupación y el interruptor; nunca sus parámetros ni la señal", () => {
+    const get = getDe(`${consultaLlena}&sin_oc=0&objetivo=7&reposicion=4&desde=2027-01&min_llegada=100&grupo=mujer`);
+    const compartidos = `mio=1&genero=${HOMBRE}&mundo=${URBANO}&linea=${DENIM}&agrupacion=${VALOR}`;
+    expect(hrefConFiltros(NECESIDADES_LINK, "/compras", get)).toBe(`/compras/necesidades?${compartidos}&sin_oc=0`);
+    expect(hrefConFiltros(NECESIDADES_LINK, "/compras/flujo", get)).toBe(`/compras/necesidades?${compartidos}&sin_oc=0`);
+    const desdeNecesidades = getDe(`${consultaLlena}&objetivo=7&reposicion=4&desde=2027-01&min_llegada=100&grupo=mujer&solo_piden=0`);
+    for (const l of [HUECOS_LINK, FLUJO_LINK]) {
+      const href = hrefConFiltros(l, "/compras/necesidades", desdeNecesidades);
+      for (const k of claves(href.split("?")[1] ?? "")) expect(["mio", "genero", "mundo", "linea", "agrupacion"]).toContain(k);
+    }
+    expect(hrefConFiltros(REGISTRO_LINK, "/compras/necesidades", desdeNecesidades)).toBe(`/compras/registro?mio=1&genero=${HOMBRE}&mundo=${URBANO}&linea=${DENIM}`);
+  });
+
   it("hacia la pantalla actual, desde otra ruta o hacia otra entrada: `hrefDe(link)` tal cual", () => {
     const get = getDe(consultaLlena);
     expect(hrefConFiltros(HUECOS_LINK, "/compras", get)).toBe(hrefDe(HUECOS_LINK));
@@ -465,7 +479,8 @@ describe("R-5 · el menú lleva los filtros entre las tres pantallas", () => {
     for (const desde of ["/", "/compras/embarques", "/maestros/arbol", "/compras/flujo/otra", "/comprasx"]) {
       for (const l of [HUECOS_LINK, FLUJO_LINK, REGISTRO_LINK]) expect(hrefConFiltros(l, desde, get)).toBe(hrefDe(l));
     }
-    for (const otro of links.filter((l) => ![HUECOS_LINK, FLUJO_LINK, REGISTRO_LINK].includes(l))) {
+    expect(hrefConFiltros(NECESIDADES_LINK, "/compras/necesidades", get)).toBe(hrefDe(NECESIDADES_LINK));
+    for (const otro of links.filter((l) => ![HUECOS_LINK, FLUJO_LINK, REGISTRO_LINK, NECESIDADES_LINK].includes(l))) {
       expect(hrefConFiltros(otro, "/compras", get)).toBe(hrefDe(otro));
       expect(hrefConFiltros(otro, "/compras/flujo", get)).toBe(hrefDe(otro));
     }

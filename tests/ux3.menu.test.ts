@@ -39,7 +39,7 @@ const ROLES: Rol[] = ["admin", "planner", "comprador", "gerente_compras"];
 /** Lo que se pinta por rol (§5.2): bloque → grupos [subtítulo, etiquetas]. */
 type Pintado = [BloqueMenu, [string | null, string[]][]][];
 const INICIO: [string | null, string[]][] = [[null, ["Inicio"]]];
-const COMPRAS: [string | null, string[]][] = [[null, ["Huecos", "Flujo mensual", "Registro de compras", "Viajes y embarques", "Fotos", "Proveedores"]]];
+const COMPRAS: [string | null, string[]][] = [[null, ["Huecos", "Flujo mensual", "Necesidades de compra", "Registro de compras", "Viajes y embarques", "Fotos", "Proveedores"]]];
 const PLANIFICACION: [string | null, string[]][] = [
   ["Decidir", ["Mesa de decisión anual", "Seguimiento mensual", "Aprobación de dirección"]],
   ["Proyección", ["Proyección de unidades", "Crecimiento por género y mundo", "Marcas al barrer por línea"]],
@@ -77,8 +77,8 @@ const MENU_ESPERADO: Record<Rol, Pintado> = {
     ["maestros", [[null, CONSULTA]]],
   ],
 };
-const TOTAL_ESPERADO: Record<Rol, number> = { admin: 26, planner: 23, gerente_compras: 25, comprador: 10 };
-const VISIBLES_PRIMERA_VEZ: Record<Rol, number> = { admin: 15, planner: 9, gerente_compras: 7, comprador: 7 };
+const TOTAL_ESPERADO: Record<Rol, number> = { admin: 27, planner: 24, gerente_compras: 26, comprador: 11 };
+const VISIBLES_PRIMERA_VEZ: Record<Rol, number> = { admin: 16, planner: 9, gerente_compras: 8, comprador: 8 };
 
 const pintado = (rol: Rol): Pintado => menuDe(rol).map((b) => [b.id, b.grupos.map((g) => [g.subtitulo, g.links.map((l) => l.label)] as [string | null, string[]])]);
 
@@ -112,7 +112,7 @@ describe("R-10: menuDe por rol (§5.2)", () => {
     expect(maestros?.grupos[0].subtitulo).toBeNull();
   });
 
-  it("entradas visibles la primera vez, sin contar títulos: admin 15, planner 9, gerente 7, comprador 7", () => {
+  it("entradas visibles la primera vez, sin contar títulos: admin 16, planner 9, gerente 8, comprador 8", () => {
     for (const rol of ROLES) {
       const abiertos = estadoMenu(rol, {}, null);
       const visibles = menuDe(rol).reduce((n, b) => n + (b.id === "general" || abiertos[b.id as Exclude<BloqueMenu, "general">] ? b.total : 0), 0);
@@ -369,12 +369,22 @@ describe("R-5 (parte del menú, T9): las entradas de Huecos, Flujo y Registro ll
       expect(registro.get("Huecos")?.href).toBe(`/compras?${COMPARTIDOS_REGISTRO}`);
       expect(registro.get("Flujo mensual")?.href).toBe(`/compras/flujo?${COMPARTIDOS_REGISTRO}`);
 
+      // Necesidades de compra (08l): como Huecos y Flujo, con la agrupación; nada propio entra ni sale.
+      expect(huecos.get("Necesidades de compra")).toEqual({ href: `/compras/necesidades?${COMPARTIDOS_FLUJO}`, actual: false });
+      expect(flujo.get("Necesidades de compra")?.href).toBe(`/compras/necesidades?${COMPARTIDOS_FLUJO}`);
+      expect(registro.get("Necesidades de compra")?.href).toBe(`/compras/necesidades?${COMPARTIDOS_REGISTRO}`);
+      const necesidades = enlaces(render(rol, "/compras/necesidades", `${LLENA}&objetivo=7&min_llegada=100&grupo=mujer`));
+      expect(necesidades.get("Necesidades de compra")).toEqual({ href: "/compras/necesidades", actual: true });
+      expect(necesidades.get("Huecos")?.href).toBe(`/compras?${COMPARTIDOS_FLUJO}`);
+      expect(necesidades.get("Flujo mensual")?.href).toBe(`/compras/flujo?${COMPARTIDOS_FLUJO}`);
+      expect(necesidades.get("Registro de compras")?.href).toBe(`/compras/registro?${COMPARTIDOS_REGISTRO}`);
+
       // El resto de entradas no cambia, y nunca viaja la señal ni nada propio.
-      for (const mapa of [huecos, flujo, registro]) {
+      for (const mapa of [huecos, flujo, registro, necesidades]) {
         for (const [etiqueta, { href }] of mapa) {
           const consulta = new URLSearchParams(href.split("?")[1] ?? "");
           for (const k of consulta.keys()) expect(["mio", "genero", "mundo", "linea", "agrupacion", "pestana"], `${etiqueta}: ${k}`).toContain(k);
-          if (!["Huecos", "Flujo mensual", "Registro de compras"].includes(etiqueta)) {
+          if (!["Huecos", "Flujo mensual", "Registro de compras", "Necesidades de compra"].includes(etiqueta)) {
             const l = NAV_SECTIONS.flatMap((x) => x.links).find((x) => x.label === etiqueta)!;
             expect(href, etiqueta).toBe(l.pestana ? `${l.href}?pestana=${l.pestana}` : l.href);
           }

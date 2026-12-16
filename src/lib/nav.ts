@@ -100,6 +100,9 @@ export const NAV_SECTIONS: NavSection[] = [
     links: [
       { href: "/compras", label: "Huecos", exact: true },
       { href: "/compras/flujo", label: "Flujo mensual", ancho: "amplio" },
+      // 08l: qué comprar para mantener cada GMLam entre el punto de reposición y el IMI objetivo (IMI a 3 meses), sobre las mismas entradas
+      // del Flujo. Los cuatro roles (decisión 512); «Guardar como predeterminados» se oculta al comprador y la API lo exige con requirePlanner.
+      { href: "/compras/necesidades", label: "Necesidades de compra", ancho: "amplio" },
       { href: "/compras/registro", label: "Registro de compras", ancho: "amplio" },
       // 08b: viajes, embarques y paquetes de las compras. Los tres roles leen y escriben (decisión 92); cerrar, reabrir y cancelar se ocultan por rol.
       { href: "/compras/agrupadores", label: "Viajes y embarques", ancho: "amplio" },

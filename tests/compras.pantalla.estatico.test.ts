@@ -323,11 +323,12 @@ describe("datos, kit de UI y errores", () => {
 describe("menú y acceso por rol", () => {
   const compras = NAV_SECTIONS.find((s) => s.title === "Compras");
 
-  it("la sección Compras trae Huecos, Flujo mensual, Compras, Viajes y embarques (08b), Fotos y Proveedores (08c), sin pendiente y para los tres roles", () => {
+  it("la sección Compras trae Huecos, Flujo mensual, Necesidades de compra (08l), Compras, Viajes y embarques (08b), Fotos y Proveedores (08c), sin pendiente y para los tres roles", () => {
     expect(compras?.roles).toEqual(["admin", "planner", "comprador", "gerente_compras"]);
     expect(compras?.links.map((l) => [l.href, l.label])).toEqual([
       ["/compras", "Huecos"],
       ["/compras/flujo", "Flujo mensual"],
+      ["/compras/necesidades", "Necesidades de compra"],
       ["/compras/registro", "Registro de compras"],
       ["/compras/agrupadores", "Viajes y embarques"],
       ["/compras/fotos", "Fotos"],
@@ -341,16 +342,17 @@ describe("menú y acceso por rol", () => {
 
   it("los tres roles ven la sección y pueden abrir sus rutas, también por URL directa", () => {
     for (const rol of ["admin", "planner", "comprador"] as const) {
-      expect(seccionesVisibles(rol).find((s) => s.title === "Compras")?.links).toHaveLength(6);
-      for (const ruta of ["/compras", "/compras/flujo", "/compras/registro", "/compras/registro/", "/compras/agrupadores", "/compras/fotos", "/compras/proveedores"]) expect(puedeVerRuta(rol, ruta), `${rol} ${ruta}`).toBe(true);
+      expect(seccionesVisibles(rol).find((s) => s.title === "Compras")?.links).toHaveLength(7);
+      for (const ruta of ["/compras", "/compras/flujo", "/compras/necesidades", "/compras/registro", "/compras/registro/", "/compras/agrupadores", "/compras/fotos", "/compras/proveedores"]) expect(puedeVerRuta(rol, ruta), `${rol} ${ruta}`).toBe(true);
     }
   });
 
   it("«Huecos» solo se marca activo en la ruta exacta; las otras, también en sus subrutas", () => {
-    const [huecos, flujo, registro] = compras!.links;
+    const [huecos, flujo, necesidades, registro] = compras!.links;
     expect(esActivo("/compras", huecos)).toBe(true);
     expect(esActivo("/compras/flujo", huecos)).toBe(false);
     expect(esActivo("/compras/flujo", flujo)).toBe(true);
+    expect(esActivo("/compras/necesidades", necesidades)).toBe(true);
     expect(esActivo("/compras/registro", registro)).toBe(true);
   });
 

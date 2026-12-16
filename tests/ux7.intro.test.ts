@@ -216,6 +216,8 @@ const PANTALLAS: Record<string, string> = {
   "src/app/(app)/administracion/ia/ia-panel.tsx": "administracion.ia",
   // M16 (ficha 16 §4.3): la cobertura de líneas de Inicio, bajo su título de sección (`<h2>`; el `<h1>` de Inicio es el saludo).
   "src/components/inicio/cobertura.tsx": "inicio.cobertura",
+  // M8 (ficha 08l §4.1): Necesidades de compra, posterior a la UX 7; explica en qué se diferencia de Huecos y del Flujo.
+  "src/app/(app)/compras/necesidades/necesidades-panel.tsx": "compras.necesidades",
 };
 
 /** Pantallas cuya explicación va bajo el título de una sección (`<h2>`) y no bajo el `<h1>` de la página. */

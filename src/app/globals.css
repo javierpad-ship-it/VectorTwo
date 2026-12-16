@@ -44,6 +44,12 @@
    */
   --exceso-suave: #fce7f3;
   /*
+   * 08l (Necesidades de compra, §4.5.1): el exceso del IMI a 3 meses va en AZUL con ▲, pero no en el azul de la marca (que es también el mes 4
+   * de UX 12): índigo #283593 (tono 234°, frente a 208° de la marca) sobre #e8eaf6, 8,7:1, con la franja del mismo índigo a la izquierda.
+   */
+  --exceso-azul: #283593;
+  --exceso-azul-suave: #e8eaf6;
+  /*
    * UX 12: color del mes en que el embarque entra al stock (tarjetas de Embarques y de «Por cerrar»). Es identidad del mes, no estado: cinco
    * colores fijos en secuencia, índice = (año·12 + mes − 1) mod 5 + 1 (`colorDeMes`, vista-tarjetas.ts), así que dos meses seguidos nunca
    * comparten color (tampoco dic → ene). Ni rojo (quiebre, error) ni amarillo o naranja (avisos como «Retrasado»). El orden del ciclo
@@ -95,6 +101,8 @@
   --color-quiebre: var(--quiebre);
   --color-quiebre-suave: var(--quiebre-suave);
   --color-exceso-suave: var(--exceso-suave);
+  --color-exceso-azul: var(--exceso-azul);
+  --color-exceso-azul-suave: var(--exceso-azul-suave);
   --color-mes-1: var(--mes-1);
   --color-mes-1-suave: var(--mes-1-suave);
   --color-mes-2: var(--mes-2);
