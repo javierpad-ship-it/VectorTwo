@@ -1,0 +1,19 @@
+# SEG 1 (D-14, decisión 509): actualizaciones semanales de dependencias y de las acciones de la CI. Los PR de Dependabot corren la CI
+# sin secretos y NO se fusionan solos; Railway despliega solo la rama principal. tests/seg1.ci.test.ts lo vigila.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: America/Lima }
+    open-pull-requests-limit: 5
+    commit-message: { prefix: "Dependencias" }
+    groups:
+      desarrollo: { dependency-type: development, update-types: [minor, patch] }
+    ignore:
+      - dependency-name: "xlsx"            # alias fijo npm:@e965/xlsx@0.20.3 (C2, S-05): se cambia solo con decisión
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]   # un salto mayor (Next, React, zod…) pide su propia ficha
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: America/Lima }
+    commit-message: { prefix: "Dependencias" }
