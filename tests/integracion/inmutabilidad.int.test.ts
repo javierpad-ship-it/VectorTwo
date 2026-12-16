@@ -36,6 +36,8 @@ const CASOS: Caso[] = [
   { tabla: "ia_propuestas_gm", update: "update public.ia_propuestas_gm set filas_validas = 0", delete: "delete from public.ia_propuestas_gm", truncate: "truncate table public.ia_propuestas_gm cascade" },
   { tabla: "proveedor_eventos", update: "update public.proveedor_eventos set resumen = 'x'", delete: "delete from public.proveedor_eventos", truncate: "truncate table public.proveedor_eventos" },
   { tabla: "ia_propuestas_filas", update: "update public.ia_propuestas_filas set razon = 'x'", delete: "delete from public.ia_propuestas_filas", truncate: "truncate table public.ia_propuestas_filas cascade" },
+  // 0059 (SEG 1): historial de la administracion de usuarios; sin FK, inmutable sin excepciones.
+  { tabla: "usuario_eventos", update: "update public.usuario_eventos set actor_nombre = 'x'", delete: "delete from public.usuario_eventos", truncate: "truncate table public.usuario_eventos" },
 ];
 
 describe.skipIf(!HAY_BASE)("inmutabilidad (Postgres real)", () => {
@@ -51,6 +53,23 @@ describe.skipIf(!HAY_BASE)("inmutabilidad (Postgres real)", () => {
     // proveedor_eventos (0039): lo deja guardar_proveedor al crear un proveedor.
     const prov = await rpc(c, "guardar_proveedor", [null, null, { nombre: "Proveedor inmutable IT" }, [], actor(b.admin, "Admin")], ["uuid", "integer", "jsonb", "jsonb", "jsonb"]);
     expect(prov.data?.ok).toBe(true);
+    // usuario_eventos (0059): lo deja guardar_perfil_usuario al cambiar el nombre de un perfil (aqui, el del admin de la base).
+    const ue = await rpc(
+      c,
+      "guardar_perfil_usuario",
+      [
+        {
+          modo: "editar",
+          objetivo_id: b.admin,
+          solicitud_id: "00000000-0000-4000-8000-0000000d0059",
+          actor: { id: b.admin, email: "admin-inmutable@ejemplo.test", nombre: "Admin", rol: "admin" },
+          cambios: { nombre: "Admin inmutable IT" },
+        },
+      ],
+      ["jsonb"]
+    );
+    expect(ue.error).toBeNull();
+    expect(ue.data?.eventos).toBe(1);
     // lotes de proyeccion: una cabecera y una linea, con insert directo (la funcion ya se prueba en proyeccion-lotes).
     await c.query(
       "insert into public.proyeccion_lotes (id, confirmacion_id, proyeccion_id, tipo, anio, huella_cuerpo, calculado_at_proyeccion, resumen, perfil_id) values ('00000000-0000-4000-8000-0000000d0001', gen_random_uuid(), $1, 'aprobar', 2026, repeat('a', 64), now(), '{}'::jsonb, $2)",

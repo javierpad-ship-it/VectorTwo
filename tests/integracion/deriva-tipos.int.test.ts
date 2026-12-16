@@ -15,8 +15,8 @@ import { categoriaPg, categoriaTs, esNuloTs, leerTipos, type TiposLeidos } from 
  *
  * Diferencias entre el generador oficial y el archivo del repo que NO son deriva (lista corta, a conciencia; ver la nota de la
  * cabecera de database.types.ts):
- *   * TABLAS_SOLO_EN_PRODUCCION: tablas que existen en el proyecto Vector2 pero ninguna migracion crea (se hicieron a mano).
- *     `prueba_conexion` es la unica conocida (ver 0013).
+ *   * TABLAS_SOLO_EN_PRODUCCION: tablas que existen en el proyecto Vector2 pero ninguna migracion crea (se hicieron a mano). Vacio
+ *     desde la 0060 (SEG 1), que borro `prueba_conexion`, la unica que hubo (ver 0013). Si aparece otra, se anota aqui con su motivo.
  *   * Columnas generadas (`compra_embarques.periodo_llegada`): `?: never` en el archivo a mano, `?: string | null` en el generador; el
  *     test solo exige que sean opcionales al insertar.
  *   * `Args: never` frente a `Record<PropertyKey, never>`, `__InternalSupabase` y los `;` no importan: se compara la estructura.
@@ -24,7 +24,7 @@ import { categoriaPg, categoriaTs, esNuloTs, leerTipos, type TiposLeidos } from 
  */
 // VT_TIPOS_RUTA permite probar otro archivo (p. ej. uno recien generado en una carpeta temporal) sin tocar el del repo.
 const RUTA_TIPOS = process.env.VT_TIPOS_RUTA ? path.resolve(process.env.VT_TIPOS_RUTA) : path.resolve(__dirname, "../../src/lib/supabase/database.types.ts");
-const TABLAS_SOLO_EN_PRODUCCION = new Set(["prueba_conexion"]);
+const TABLAS_SOLO_EN_PRODUCCION = new Set<string>();
 
 type FilaColumna = { tabla: string; columna: string; es_nulo: string; udt: string; por_defecto: string | null; generada: string; identidad: string; tipo_tabla: string };
 type FilaFuncion = { nombre: string; args: { nombre: string; udt: string }[]; con_defecto: number; retorna_conjunto: boolean; retorna: string };

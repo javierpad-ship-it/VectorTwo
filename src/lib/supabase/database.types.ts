@@ -9,11 +9,18 @@
  * El generador NO se puede guardar tal cual todavia: `npx tsc --noEmit` falla con 4 errores en `src/lib/compras/agrupadores/consultas.ts`
  * (lineas ~325, 330, 343 y 348) porque tipa como no nulos los argumentos que las funciones SQL admiten nulos (`guardar_viaje.p_revision`,
  * `guardar_embarque.p_revision`, `cambiar_estado_agrupador.p_motivo`, `asignar_viaje_compras.p_viaje`). Diferencias reales con el
- * generador al 2026-11-04 (todas deliberadas, el esquema coincide): (a) el generador lista `prueba_conexion` (tabla de pruebas previa,
- * fuera de `supabase/migrations/`) y aqui no; (b) esos 4 argumentos son `T | null` aqui y `T` alli; (c) `compra_embarques.periodo_llegada`
+ * generador al 2026-11-04 (todas deliberadas, el esquema coincide): (a) [resuelta por la 0060 de SEG 1: la tabla residual de pruebas
+ * creada a mano ya no existe, el generador no la lista]; (b) esos 4 argumentos son `T | null` aqui y `T` alli; (c) `compra_embarques.periodo_llegada`
  * (columna generada) es `never` en Insert y Update aqui y `string | null` alli; (d) los argumentos vacios son `Record<PropertyKey, never>`
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
+ *
+ * Actualizados el 2026-12-16 con la 0059 y la 0060 (SEG 1, `0.36.0 · SEG 1`), APLICADAS en `Vector2` (vector-two) el 2026-12-16 con
+ * `execute_sql`, a partir de `generate_typescript_types` de `Vector2` (bloques del generador pasados al estilo del archivo). La 0059 agrega
+ * 1 tabla, `usuario_eventos` (de solo insercion, SIN FK a proposito: `Relationships: []`), y 1 funcion `(p) -> Json`,
+ * `guardar_perfil_usuario` (execute para service_role); sus tres funciones de trigger no aparecen en los tipos. La 0060 borra la
+ * tabla residual de pruebas: el generador ya no la lista, asi que la diferencia deliberada (a) de abajo desaparece y
+ * `TABLAS_SOLO_EN_PRODUCCION` de `tests/integracion/deriva-tipos.int.test.ts` queda vacio.
  *
  * Actualizados A MANO el 2026-12-12 con la 0058 (M7, avance del calculo para la barra de «Recalcular»), sin el generador. La 0058 esta
  * APLICADA en `Vector2` (vector-two) desde el 2026-12-13. Agrega 1 columna: `proyecciones.calculo_avance` (jsonb, nula: `Json | null` en
@@ -137,14 +144,14 @@
  * Verificados el 2026-11-03 contra `generate_typescript_types` de `Vector2` (0031 M7 07g, aprobacion en bloque, aplicada): 2 tablas nuevas
  * (`proyeccion_lotes` y `proyeccion_lote_filas`, de solo insercion), `proyeccion_fila_anios.decision_lote_id` (uuid null, FK diferible a
  * `proyeccion_lotes`) y las funciones `aplicar_lote_proyeccion(p) -> Json` y `respuesta_lote_proyeccion(p_lote_id, p_repetido) -> Json`.
- * El generador ademas lista `prueba_conexion`, ordena las columnas alfabeticamente y escribe `Args: never`: aqui solo cambia lo que toca
- * la 0031.
+ * El generador ademas listaba la tabla residual de pruebas (borrada por la 0060), ordena las columnas alfabeticamente y escribe
+ * `Args: never`: aqui solo cambia lo que toca la 0031.
  *
  * Verificados el 2026-10-31 contra `generate_typescript_types` de `Vector2` (0030 M7 07e, propuesta de la IA, aplicada): 8 tablas
  * nuevas (`ia_evaluaciones`, `ia_configuraciones`, `ia_corridas`, `ia_corrida_gms`, `ia_entradas`, `ia_llamadas`, `ia_propuestas_gm`,
  * `ia_propuestas_filas`), `proyeccion_fila_anios.decision_ia_fila_id` (uuid null, FK a `ia_propuestas_filas`) y las funciones
  * `venta_lineas_ia` y `registrar_propuesta_ia_gm`. Neutral al proveedor: `proveedor` y `modelo` son `string` libres. El generador
- * ademas lista `prueba_conexion` (tabla de pruebas previa, no se usa) y ordena las columnas alfabeticamente: aqui solo cambian lo que
+ * ademas listaba la tabla residual de pruebas (borrada por la 0060) y ordena las columnas alfabeticamente: aqui solo cambian lo que
  * toca la 0030.
  *
  * Actualizados a mano el 2026-10-27 con la 0025 (M8 0.13.0: tablas `proveedores`, `compras`, `compra_lineas`, `compra_linea_entregas`,
@@ -6097,6 +6104,51 @@ export type Database = {
         };
         Relationships: [];
       };
+      usuario_eventos: {
+        Row: {
+          accion: string;
+          actor_email: string;
+          actor_id: string;
+          actor_nombre: string | null;
+          actor_rol: string;
+          antes: Json | null;
+          created_at: string;
+          despues: Json | null;
+          id: string;
+          objetivo_email: string;
+          objetivo_id: string;
+          solicitud_id: string;
+        };
+        Insert: {
+          accion: string;
+          actor_email: string;
+          actor_id: string;
+          actor_nombre?: string | null;
+          actor_rol: string;
+          antes?: Json | null;
+          created_at?: string;
+          despues?: Json | null;
+          id?: string;
+          objetivo_email: string;
+          objetivo_id: string;
+          solicitud_id: string;
+        };
+        Update: {
+          accion?: string;
+          actor_email?: string;
+          actor_id?: string;
+          actor_nombre?: string | null;
+          actor_rol?: string;
+          antes?: Json | null;
+          created_at?: string;
+          despues?: Json | null;
+          id?: string;
+          objetivo_email?: string;
+          objetivo_id?: string;
+          solicitud_id?: string;
+        };
+        Relationships: [];
+      };
       venta_stock_mensual: {
         Row: {
           agrupacion_talla_id: string;
@@ -7126,6 +7178,10 @@ export type Database = {
           p_base_version: number;
           p_parametros: Json;
         };
+        Returns: Json;
+      };
+      guardar_perfil_usuario: {
+        Args: { p: Json };
         Returns: Json;
       };
       cambiar_etapa_compra: {
