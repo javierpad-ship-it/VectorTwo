@@ -12,6 +12,7 @@ import type {
   HuellaStock,
   LimpiarRespuesta,
 } from "./tipos-api";
+import { sanearMensajeDb } from "@/lib/api/errores-db";
 
 /**
  * Lecturas y escrituras compartidas de M5 (solo servidor). ÚNICO archivo de
@@ -284,13 +285,13 @@ export async function limpiarPendientes(
   for (const p of pendientes) {
     const r = await borrarHechosDeCarga(db, p.carga_id);
     if (r.error) {
-      console.error("[db] limpiar carga", p.carga_id, r.error.message);
+      console.error("[db] limpiar carga", p.carga_id, sanearMensajeDb(r.error.message));
       continue;
     }
     borradas += r.borradas;
     limpiadas += 1;
     const u = await db.from("cargas_venta_stock").update({ limpiada_at: new Date().toISOString() }).eq("id", p.carga_id);
-    if (u.error) console.error("[db] limpiada_at", p.carga_id, u.error.message);
+    if (u.error) console.error("[db] limpiada_at", p.carga_id, sanearMensajeDb(u.error.message));
   }
 
   const { data: restantes, error: errRestantes } = await leerPendientesLimpieza(db);

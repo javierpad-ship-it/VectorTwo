@@ -20,6 +20,7 @@ import {
 import { TANDA_IN } from "@/lib/arbol/importar";
 import type { ConteosAsignar, ReporteImportacionEstacionalidad } from "@/lib/estacionalidad/tipos";
 import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * Importador de asignaciones (`requirePlanner`). `previsualizar` devuelve el
@@ -38,8 +39,10 @@ import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
  * encuentre "sin género".
  */
 export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
-  const { response } = await requirePlanner();
+  const { perfil, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, importarEstacionalidadSchema);
   if (respuesta) return respuesta;

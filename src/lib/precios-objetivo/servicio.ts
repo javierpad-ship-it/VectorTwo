@@ -44,6 +44,7 @@ import type {
   ReporteImportacionPreciosApi,
   TablaPreciosObjetivoApi,
 } from "./tipos-api";
+import { sanearMensajeDb } from "@/lib/api/errores-db";
 
 /**
  * Servicio de M15 · Precios objetivo (solo servidor; docs/modulos/15-precios-objetivo.md, §3). Los handlers abren el cliente con
@@ -115,7 +116,7 @@ async function planOSinPlan(d: Db, hoy: string): Promise<PlanDePrecios> {
     if (!r.respuesta) return r.data;
     console.error(`precios objetivo: no se pudo leer «del plan» (HTTP ${r.respuesta.status}); la tabla sigue sin plan.`);
   } catch (e) {
-    console.error("precios objetivo: no se pudo leer «del plan»; la tabla sigue sin plan.", e);
+    console.error("precios objetivo: no se pudo leer «del plan»; la tabla sigue sin plan.", e instanceof Error ? sanearMensajeDb(e.message) : e);
   }
   return { plan: null, pares: new Set() };
 }

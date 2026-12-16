@@ -30,7 +30,9 @@ const MINUTO = 60_000;
 export const LIMITES: Readonly<Record<GrupoLimite, { maximo: number; ventanaMs: number }>> = {
   recalculo: { maximo: 12, ventanaMs: 10 * MINUTO },
   calculo_agrupacion: { maximo: 60, ventanaMs: 10 * MINUTO },
-  importacion: { maximo: 40, ventanaMs: 10 * MINUTO },
+  // 120 y no 40 (desvío de la ficha §3.7): el diálogo del catálogo de la Mesa pide una vista previa (`mesa/catalogo/previsualizar`) por
+  // cada GML de crecimiento que se marca o desmarca; una sesión normal puede pasar de 30, y el tope tiene que ser al menos el triple.
+  importacion: { maximo: 120, ventanaMs: 10 * MINUTO },
   ia: { maximo: 10, ventanaMs: 10 * MINUTO },
   ia_paso: { maximo: 600, ventanaMs: 10 * MINUTO },
   clave_propia: { maximo: 5, ventanaMs: 15 * MINUTO },

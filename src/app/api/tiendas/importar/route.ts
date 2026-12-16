@@ -11,6 +11,7 @@ import { hoyLima } from "@/lib/tiendas/estado";
 import { enTandas, planificarImportacionTiendas } from "@/lib/tiendas/importar";
 import type { ConteosCrearTiendas, ReporteImportacionTiendas } from "@/lib/tiendas/tipos";
 import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 const MENSAJE_CODIGO_REPETIDO_AL_APLICAR = "Ya existe una tienda con ese código. Vuelve a previsualizar.";
 
@@ -25,8 +26,10 @@ const MENSAJE_CODIGO_REPETIDO_AL_APLICAR = "Ya existe una tienda con ese código
  * nuevas, columna opcional `TIENDA_REFERENCIA`, al final y con los ids ya creados). Sin transacción.
  */
 export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
-  const { response } = await requirePlanner();
+  const { perfil, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, importarTiendasSchema);
   if (respuesta) return respuesta;

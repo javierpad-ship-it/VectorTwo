@@ -4,6 +4,7 @@ import { z } from "zod";
 import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { actorDe, cuerpoImportar } from "@/lib/mesa/rutas";
 import { importarDecisiones, previsualizarDecisiones } from "@/lib/mesa/servicio-importar";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * Importa las decisiones del prototipo (`requireAdmin`; ficha E1c §3.1, §5.2): promociones y láminas nuevas con `moverGml`, grupos de GMLE y una
@@ -19,6 +20,8 @@ import { importarDecisiones, previsualizarDecisiones } from "@/lib/mesa/servicio
 export async function POST(request: NextRequest) {
   const { perfil, rol, response } = await requireAdmin();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const crudo = await leerCuerpo(request, z.unknown());
   if (crudo.respuesta) return crudo.respuesta;

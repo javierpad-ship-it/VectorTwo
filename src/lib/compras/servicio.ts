@@ -5,7 +5,7 @@ import { leerEstadoCorreo, type ContextoCorreo } from "@/lib/correo/configuracio
 import { recortarDetalle, type MensajeCorreo, type ResultadoEnvio, type TransporteCorreo } from "@/lib/correo/transporte";
 import type { IndiceNodos } from "@/lib/arbol/nivel/indice";
 import { esAdmin, esRestringidoEnCompras, type Rol } from "@/lib/auth/roles";
-import { describirErrorDb, registrarErrorDb } from "@/lib/api/errores-db";
+import { describirErrorDb, registrarErrorDb, sanearMensajeDb } from "@/lib/api/errores-db";
 import { errorConCodigo, errorConDetalle } from "@/lib/api/respuestas";
 import { hastaPorDefecto } from "@/lib/curvas/anios";
 import { leerVigentes } from "@/lib/intercompany/servicio";
@@ -2083,7 +2083,7 @@ async function envioAutomaticoSa(d: Db, usuario: UsuarioCompras, id: string, num
     else console.error(`[correo] reservar_envio_correo_sa no reservó el envío automático de la compra ${id}: ${s.motivo}`);
     return envioCorreoSaApi({ resultado: "fallido", codigo: s.tipo === "rechazo" ? falloDeReservaAutomatica(s.motivo) : "reserva" }, nombres, []);
   } catch (e) {
-    console.error(`[correo] no se pudo enviar el correo a SA de la compra ${id}: ${e instanceof Error ? e.message : String(e)}`);
+    console.error(`[correo] no se pudo enviar el correo a SA de la compra ${id}: ${e instanceof Error ? sanearMensajeDb(e.message) : String(e)}`);
     return envioCorreoSaApi({ resultado: "fallido", codigo: "reserva" }, nombres, []);
   }
 }

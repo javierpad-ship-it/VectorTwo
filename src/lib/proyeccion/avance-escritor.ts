@@ -1,4 +1,5 @@
 import type { AvanceCalculo, EtapaCalculo } from "./tipos-api";
+import { datosParaLogError, sanearMensajeDb } from "@/lib/api/errores-db";
 
 /**
  * Escritor del avance del cálculo (0058, `proyecciones.calculo_avance`). Puro salvo por `escribir`, que recibe inyectado (en el servidor,
@@ -53,9 +54,9 @@ export function crearEscritorAvance(
       if (cerrado) return;
       try {
         const r = await escribir(a);
-        if (r.error) console.error("proyección: no se pudo guardar el avance del cálculo (se sigue calculando)", r.error);
+        if (r.error) console.error("proyección: no se pudo guardar el avance del cálculo (se sigue calculando)", datosParaLogError(r.error));
       } catch (e) {
-        console.error("proyección: no se pudo guardar el avance del cálculo (se sigue calculando)", e);
+        console.error("proyección: no se pudo guardar el avance del cálculo (se sigue calculando)", e instanceof Error ? sanearMensajeDb(e.message) : e);
       }
     });
     return cola;

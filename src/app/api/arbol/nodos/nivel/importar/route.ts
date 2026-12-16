@@ -8,6 +8,7 @@ import { importarNivelSchema } from "@/lib/arbol/nivel/esquemas";
 import { planificarImportacionNivel } from "@/lib/arbol/nivel/importar";
 import type { ReporteImportacionNivel } from "@/lib/arbol/tipos";
 import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * Importador de niveles de planificación (`requirePlanner`, 02b). Columnas
@@ -18,8 +19,10 @@ import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
  * completa el resto.
  */
 export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
-  const { response } = await requirePlanner();
+  const { perfil, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, importarNivelSchema);
   if (respuesta) return respuesta;

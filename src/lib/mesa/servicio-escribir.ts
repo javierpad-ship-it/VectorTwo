@@ -15,6 +15,7 @@ import type { DeshacerCuerpo, EscribirCuerpo } from "./esquemas";
 import { db, fallaBase, fallaInterna, type ActorMesa } from "./servicio";
 import { leerEscrituras } from "./servicio-escritura";
 import { conCupo, evaluar, loteRepetido, porTexto, proyeccionEditable, sha256, type Evaluada } from "./servicio-simular";
+import { sanearMensajeDb } from "@/lib/api/errores-db";
 
 /**
  * Escribir y deshacer la mesa en la proyección (07j E2, §3.2, §5.7 pasos 4 a 7 y «Deshacer»). Cada tanda:
@@ -53,10 +54,10 @@ const regDb = (f: FilaConAnios, anio: number): AnioDb | undefined => f.proyeccio
 function traducirFalla(e: { code?: string; message?: string }, rol: ActorMesa["rol"], contexto: string): Salida<never> {
   const t = traducirCodigoMesa(e.code, e.message ?? "", { rol });
   if (!t) {
-    console.error(`[mesa] aplicar_decision_mesa (${contexto}): ${e.code ?? ""} ${e.message ?? ""}`);
+    console.error(`[mesa] aplicar_decision_mesa (${contexto}): ${e.code ?? ""} ${sanearMensajeDb(e.message)}`);
     return falla(errorConCodigo(MENSAJES_ESCRITURA.error_interno, 500, "error_interno"));
   }
-  if (t.status === 500) console.error(`[mesa] aplicar_decision_mesa (${contexto}): ${e.code ?? ""} ${e.message ?? ""}`);
+  if (t.status === 500) console.error(`[mesa] aplicar_decision_mesa (${contexto}): ${e.code ?? ""} ${sanearMensajeDb(e.message)}`);
   return falla(errorConCodigo(t.mensaje, t.status, t.codigo));
 }
 

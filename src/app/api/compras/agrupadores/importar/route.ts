@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth/guard";
 import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { importarAgrupadoresSchema } from "@/lib/compras/agrupadores/esquemas";
 import { importarAgrupadores, usuarioDe } from "@/lib/compras/agrupadores/servicio";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * `POST /api/compras/agrupadores/importar` (`requireUser`: los tres roles, decisión 97): previsualiza o aplica la hoja única de viajes,
@@ -14,6 +15,8 @@ import { importarAgrupadores, usuarioDe } from "@/lib/compras/agrupadores/servic
 export async function POST(request: NextRequest) {
   const { perfil, rol, response } = await requireUser();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, importarAgrupadoresSchema);
   if (respuesta) return respuesta;

@@ -11,6 +11,7 @@ import { importarGmlSchema } from "@/lib/marcas/gml/esquemas";
 import { planificarImportacionGml } from "@/lib/marcas/gml/importar";
 import type { ReporteImportacionGml } from "@/lib/marcas/tipos-api";
 import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * Importador de marcas relevantes por GML, la hoja `MARCA, GENERO, MUNDO,
@@ -24,8 +25,10 @@ import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
  * completa el resto sin duplicar.
  */
 export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
-  const { response } = await requirePlanner();
+  const { perfil, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, importarGmlSchema);
   if (respuesta) return respuesta;

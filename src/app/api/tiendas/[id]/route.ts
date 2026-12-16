@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requirePlanner } from "@/lib/auth/guard";
 import { error, idDeRuta, leerCuerpo, ok } from "@/lib/api/respuestas";
-import { traducirErrorDb } from "@/lib/api/errores-db";
+import { sanearMensajeDb, traducirErrorDb } from "@/lib/api/errores-db";
 import type { TablesUpdate } from "@/lib/supabase/database.types";
 import { editarTiendaSchema } from "@/lib/tiendas/esquemas";
 import { aTiendaFila, referentesDe } from "@/lib/tiendas/consultas";
@@ -86,7 +86,7 @@ export const DELETE = conEpocaMaestros(async function DELETE(_request: NextReque
   // la pantalla: el `restrict` de la FK sigue siendo la garantía y `DELETE`
   // responde `409` por `errores-db.ts`.
   const { cuenta, error: errCuenta } = await contarHechos(db, "tienda_id", id);
-  if (errCuenta) console.error("[db] contar hechos de la tienda", errCuenta.message);
+  if (errCuenta) console.error("[db] contar hechos de la tienda", sanearMensajeDb(errCuenta.message));
   const motivo = motivoRechazoEliminar("tienda", errCuenta ? 0 : cuenta);
   if (motivo) return error(motivo, 409);
 

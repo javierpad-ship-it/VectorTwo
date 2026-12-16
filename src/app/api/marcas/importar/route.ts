@@ -10,6 +10,7 @@ import { cargarEstadoMarcas, escribirConjuntos } from "@/lib/marcas/consultas";
 import { enTandas, planificarImportacionMarcas } from "@/lib/marcas/importar";
 import type { ConteosCrearMarcas, ReporteImportacionMarcas } from "@/lib/marcas/tipos";
 import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * Importador de marcas (`requirePlanner`). `previsualizar` devuelve el
@@ -21,8 +22,10 @@ import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
  * completa el resto sin duplicar.
  */
 export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
-  const { response } = await requirePlanner();
+  const { perfil, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, importarMarcasSchema);
   if (respuesta) return respuesta;

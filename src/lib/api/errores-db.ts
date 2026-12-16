@@ -11,8 +11,9 @@ import { CODIGO_LECTURA_LENTA, esLecturaLenta, mensajeLecturaLenta } from "./pla
  *   23503 (FK)     → 409 "No se puede eliminar: tiene registros asociados."
  *   23514 (check)  → 400
  *   57014 / aborto → 503 `lectura_lenta` (la consulta se cortó por tiempo; ver `plazos.ts`)
- *   resto          → 500 con un mensaje genérico; el detalle (código, mensaje,
- *                    details, hint) va al log del servidor, nunca a la pantalla
+ *   resto          → 500 con un mensaje genérico; el detalle (código, hint y el
+ *                    mensaje saneado, nunca details: SEG 1, D-12) va al log del
+ *                    servidor, nunca a la pantalla
  *
  * `describirErrorDb` es pura (probada en tests/errores-db.test.ts);
  * `traducirErrorDb` la envuelve en la respuesta HTTP y registra el error.
@@ -546,13 +547,49 @@ export function describirErrorDb(
 /** Prefijo de contexto de los módulos cuyos errores pueden citar datos del usuario o del proveedor (la IA, R26). */
 const PREFIJO_CONTEXTO_SIN_DATOS = "IA:";
 
+/** Largo máximo del mensaje que va al log (SEG 1, D-12). */
+export const LARGO_MAXIMO_MENSAJE_LOG = 300;
+
 /**
- * Lo que se escribe en el log. Para un contexto `"IA: …"` solo `code` y `hint`: el `message` y los `details` de Postgres pueden citar valores
- * (`Key (col)=(valor)…`, un `check` con el dato rechazado) y en la IA esos valores pueden ser lo enviado o lo recibido (R26).
+ * SEG 1 (D-12, R11): el `message` de un error de Postgres sin valores de fila, para el log. Cuatro cosas:
+ *   - `Key (col)=(valor)` → `Key (col)=(…)`;
+ *   - `Failing row contains (…cualquier cosa…)` → `Failing row contains (…)`;
+ *   - `invalid input syntax for type X: "valor"` (y `invalid input value for enum X: "valor"`) → `…: "…"`;
+ *   - recorta a 300 caracteres.
+ * Los mensajes propios de nuestras funciones (`calculo_en_curso`, `UE001 …`, `perfiles_conserva_admin: …`) pasan intactos; sobre un
+ * mensaje que no es de base no hace daño (como mucho lo recorta). Pura.
  */
-export function datosParaLogDb(err: PostgrestError, contexto?: string): Record<string, unknown> {
+export function sanearMensajeDb(m: string | null | undefined): string {
+  if (!m) return "";
+  let s = m;
+  s = s.replace(/Key \(([^)]*)\)=\([\s\S]*?\)(?=\s+(?:already|is|conflicts|violates)\b|\.?\s*$)/g, "Key ($1)=(…)");
+  s = s.replace(/Key \(([^)]*)\)=\((?:[^()]|\([^()]*\))*\)/g, "Key ($1)=(…)");
+  s = s.replace(/Failing row contains \([\s\S]*\)/g, "Failing row contains (…)");
+  s = s.replace(/(invalid input (?:syntax for type|value for enum) [^:"]+): "[\s\S]*"/g, '$1: "…"');
+  return s.length > LARGO_MAXIMO_MENSAJE_LOG ? `${s.slice(0, LARGO_MAXIMO_MENSAJE_LOG - 1)}…` : s;
+}
+
+/**
+ * Lo que se escribe en el log. SEG 1 (D-12): nunca `details` (puede citar la fila entera) y el `message` saneado con `sanearMensajeDb`.
+ * Para un contexto `"IA: …"` solo `code` y `hint`: en la IA los valores pueden ser lo enviado o lo recibido (R26).
+ */
+export function datosParaLogDb(err: Pick<PostgrestError, "code" | "message" | "hint">, contexto?: string): Record<string, unknown> {
   if (contexto?.startsWith(PREFIJO_CONTEXTO_SIN_DATOS)) return { code: err.code, hint: err.hint };
-  return { code: err.code, message: err.message, details: err.details, hint: err.hint };
+  return { code: err.code, hint: err.hint, message: sanearMensajeDb(err.message) };
+}
+
+/**
+ * SEG 1 (D-12): un error de forma desconocida (un `PostgrestError` devuelto como `unknown`, un `Error` u otra cosa) para el log: `code`,
+ * `hint` y el mensaje saneado; nunca `details`.
+ */
+export function datosParaLogError(e: unknown): Record<string, unknown> {
+  if (e === null || typeof e !== "object") return { tipo: typeof e };
+  const o = e as { code?: unknown; hint?: unknown; message?: unknown };
+  return {
+    code: typeof o.code === "string" ? o.code : null,
+    hint: typeof o.hint === "string" ? o.hint : null,
+    message: typeof o.message === "string" ? sanearMensajeDb(o.message) : null,
+  };
 }
 
 /** Deja el error crudo en el log del servidor (solo los que no sabemos traducir). */

@@ -2,7 +2,7 @@ import "server-only";
 import type { NextResponse } from "next/server";
 import { esRestringidoEnCompras, normalizarRol, puedeSerResponsableViaje } from "@/lib/auth/roles";
 import { errorConCodigo } from "@/lib/api/respuestas";
-import { CODIGO_CHECK } from "@/lib/api/errores-db";
+import { CODIGO_CHECK, sanearMensajeDb } from "@/lib/api/errores-db";
 import { leerRepartosPorId } from "@/lib/marcas-barrer/servicio";
 import { falla, fallaDb, fallaMensaje, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
 import { hoyLima } from "@/lib/tiendas/estado";
@@ -1385,7 +1385,7 @@ export async function validarEmbarque(d: Db, usuario: UsuarioAgrupadores, id: st
   });
   // Un dato fuera de forma (huella, unidades, resumen o nota) lo frena un `check` de la tabla con 23514, no con `{ ok: false }`.
   if (crudo.error?.code === CODIGO_CHECK) {
-    console.error("agrupadores: validar el embarque: la base rechazó un dato fuera de forma", crudo.error.message);
+    console.error("agrupadores: validar el embarque: la base rechazó un dato fuera de forma", sanearMensajeDb(crudo.error.message));
     return fallaMensaje(MENSAJE_VALIDACION_FUERA_DE_FORMA, 400, "validacion_invalida");
   }
   const r = leerRpc(crudo, "agrupadores: validar el embarque");
@@ -1869,7 +1869,7 @@ export async function resumenLlegadas(d: Db): Promise<ResumenLlegadasApi> {
     const ll = llegadasVencidas(entradaLlegadas(w.data, k.data));
     return { estado: "ok", k_prima: ll.k_prima, periodo_actual: ll.periodo_actual, ...ll.totales };
   } catch (e) {
-    console.error("llegadas: el resumen de la alerta falló:", e instanceof Error ? e.message : e);
+    console.error("llegadas: el resumen de la alerta falló:", e instanceof Error ? sanearMensajeDb(e.message) : e);
     return { estado: "no_disponible" };
   }
 }

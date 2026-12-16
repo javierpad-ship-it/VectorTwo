@@ -11,6 +11,7 @@ import { normalizarNombre } from "@/lib/arbol/normalizar";
 import { enTandas, planificarImportacion } from "@/lib/arbol/importar";
 import type { ConteosCrear, ReporteImportacion } from "@/lib/arbol/tipos";
 import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * Importador del árbol (`requirePlanner`). `previsualizar` devuelve el plan
@@ -20,8 +21,10 @@ import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
  * crear y reimportar completa el resto sin duplicar.
  */
 export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
-  const { response } = await requirePlanner();
+  const { perfil, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, importarSchema);
   if (respuesta) return respuesta;

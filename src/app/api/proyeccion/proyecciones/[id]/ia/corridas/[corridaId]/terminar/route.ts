@@ -5,13 +5,16 @@ import { terminarCorridaSchema } from "@/lib/ia/esquemas";
 import { terminarCorrida } from "@/lib/ia/servicio";
 import { leerSegmentos } from "@/lib/proyeccion/rutas";
 import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 type Params = { params: Promise<{ id: string; corridaId: string }> };
 
 /** Termina una corrida (`requirePlanner`): `completa`, `parcial` o, con `cancelar`, `cancelada`. Idempotente. `404` si no es de la proyección. */
 export async function POST(request: NextRequest, { params }: Params) {
-  const { response } = await requirePlanner();
+  const { perfil, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("ia_paso", perfil.id);
+  if (freno) return freno;
 
   const s = await leerSegmentos(params, ["id", "corridaId"], "Corrida no encontrada.");
   if (s.respuesta) return s.respuesta;

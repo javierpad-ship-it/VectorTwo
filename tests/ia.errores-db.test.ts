@@ -20,10 +20,11 @@ describe("registrarErrorDb · R26: la IA no loguea message ni details", () => {
     }
   });
 
-  it("en los demás módulos el log sigue siendo completo", async () => {
-    const { datosParaLogDb } = await import("@/lib/api/errores-db");
-    expect(datosParaLogDb(err, "leer proyección")).toEqual({ code: "23514", message: err.message, details: err.details, hint: "pista" });
-    expect(datosParaLogDb(err)).toMatchObject({ message: err.message });
+  it("en los demás módulos: code, hint y el message saneado; nunca details (SEG 1, D-12)", async () => {
+    const { datosParaLogDb, sanearMensajeDb } = await import("@/lib/api/errores-db");
+    expect(datosParaLogDb(err, "leer proyección")).toEqual({ code: "23514", message: sanearMensajeDb(err.message), hint: "pista" });
+    expect(datosParaLogDb(err)).not.toHaveProperty("details");
+    expect(JSON.stringify(datosParaLogDb(err))).not.toContain("DENIM");
   });
 
   it("estático: todo fallaDb/traducirErrorDb de src/lib/ia usa un contexto que empieza por «IA:»", async () => {

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { cuerpoImportar } from "@/lib/mesa/rutas";
 import { previsualizarDecisiones } from "@/lib/mesa/servicio-importar";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * Vista previa del importador «solo decisiones» del prototipo (`requireAdmin`; ficha E1c §3.1, §5.2). No escribe nada.
@@ -17,8 +18,10 @@ import { previsualizarDecisiones } from "@/lib/mesa/servicio-importar";
  * `415`, `413`, `503 lectura_lenta`.
  */
 export async function POST(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { perfil, response } = await requireAdmin();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const crudo = await leerCuerpo(request, z.unknown());
   if (crudo.respuesta) return crudo.respuesta;
