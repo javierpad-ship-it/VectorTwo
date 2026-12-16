@@ -10,7 +10,7 @@ import { esActivo, hrefDe, menuDe, type BloqueMenu, type BloquePlegable, type Gr
 import { APP_VERSION } from "@/lib/version";
 import { ID_MENU_PRINCIPAL } from "./boton-menu";
 import { BotonSalir } from "./boton-salir";
-import { IconoBloque, IconoChevron } from "./iconos-menu";
+import { IconoBloque, IconoChevron, IconoCuenta } from "./iconos-menu";
 import { iniciales } from "./iniciales";
 import { useMenuPlegado } from "./menu-plegado";
 import { MS_INTENCION_MENU, prefetchDeEnlace } from "./precarga-menu";
@@ -168,8 +168,22 @@ export function Sidebar({
               <div className="mt-0.5 text-[11px] text-[var(--menu-secundario)]">{ETIQUETA_ROL[perfil.rol]}</div>
             </div>
           </div>
-          <div className="mt-2.5 flex items-center justify-between">
-            <BotonSalir variante="menu" />
+          <div className="mt-2.5 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-3">
+              {/* SEG 1 (§4.1): «Mi cuenta» con ícono y rótulo, junto a «Cerrar sesión». El ícono es decorativo y el nombre lo da el texto; `title`
+                  queda para cuando el menú se pliegue a solo íconos (UX 11). */}
+              <EnlaceMenu
+                href="/cuenta"
+                onClick={() => onCerrar(false)}
+                title="Mi cuenta"
+                aria-current={pathname === "/cuenta" ? "page" : undefined}
+                className="-mx-1 inline-flex items-center gap-1.5 rounded-md px-1 py-1 text-xs text-[var(--menu-secundario)] transition-colors duration-200 hover:text-[var(--menu-hover-texto)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca aria-[current=page]:font-semibold aria-[current=page]:text-[var(--menu-activo-texto)] motion-reduce:transition-none tactil:min-h-11"
+              >
+                <IconoCuenta />
+                <span>Mi cuenta</span>
+              </EnlaceMenu>
+              <BotonSalir variante="menu" />
+            </div>
             {/* M16 (ficha 16 §4.2): la versión abre «Acerca de Vector2» (el estado de los módulos, que antes ocupaba Inicio). */}
             <EnlaceMenu
               href="/acerca"

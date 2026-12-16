@@ -16,7 +16,13 @@ import { DataTable, type Columna } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
 import { useConfirmar } from "@/components/ui/use-confirmar";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
+import { usePestanaUrl } from "@/lib/url/use-parametros-url";
+import { cuerpoCambioClave } from "@/lib/usuarios/clave-nueva";
+import { MAX_PASSWORD } from "@/lib/usuarios/esquemas";
 import { DialogoClave } from "./dialogo-clave";
+import { HistorialUsuarios } from "./historial-usuarios";
 
 /** `responsabilidades` (M1b): combinaciones género-mundo asignadas al usuario, vigentes o no. */
 type Perfil = Tables<"perfiles"> & { responsabilidades?: number };
@@ -25,12 +31,21 @@ const nCombinaciones = (n: number) => `${n} ${n === 1 ? "combinación" : "combin
 
 const FORM_INICIAL = { email: "", nombre: "", password: "", rol: "planner" as Rol };
 
+/** SEG 1 (§4.3): «Usuarios» y, solo para el admin, «Historial» (`?pestana=historial`). El gerente de compras no ve la barra. */
+type PestanaUsuarios = "usuarios" | "historial";
+const PESTANAS_ADMIN: readonly PestanaUsuarios[] = ["usuarios", "historial"];
+const PESTANAS_LECTURA: readonly PestanaUsuarios[] = ["usuarios"];
+
 /**
  * `soloLectura` (00b, decisión 277): el gerente de compras ve la lista completa, pero sin alta ni controles de rol, estado, clave o eliminar
- * (no se renderizan; la API los rechaza igual con 403).
+ * (no se renderizan; la API los rechaza igual con 403). Tampoco ve la pestaña «Historial» (SEG 1, decisión de Javier).
+ *
+ * SEG 1 (§4.2): en la fila propia no hay «Clave» sino el enlace «Mi cuenta» (el admin cambia su contraseña ahí; la API responde
+ * `409 usar_mi_cuenta`), y el diálogo de los demás manda solo `{ password }`.
  */
 export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: string; soloLectura?: boolean }) {
   const { datos, cargando, error, setError, recargar } = useColeccion<Perfil>("/api/usuarios");
+  const { pestana, cambiarPestana } = usePestanaUrl<PestanaUsuarios>({ visibles: soloLectura ? PESTANAS_LECTURA : PESTANAS_ADMIN, porDefecto: "usuarios" });
   const [form, setForm] = useState(FORM_INICIAL);
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -91,7 +106,7 @@ export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: strin
   /** Lo llama `DialogoClave`; si la API falla, el error se muestra dentro del diálogo, que sigue abierto. */
   async function guardarClave(p: Perfil, nueva: string) {
     setError(null);
-    await api.patch(`/api/usuarios/${p.id}`, { password: nueva });
+    await api.patch(`/api/usuarios/${p.id}`, cuerpoCambioClave(nueva));
     setCambiandoClave(null);
     setAviso(`Contraseña de ${p.email} actualizada.`);
   }
@@ -180,13 +195,20 @@ export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: strin
       className: "text-right",
       render: (p) => (
         <div className="flex justify-end gap-1">
-          <Button variante="fantasma" tamano="sm" onClick={() => setCambiandoClave(p)}>
-            Clave
-          </Button>
-          <Button variante="fantasma" tamano="sm" onClick={() => alternarActivo(p)} disabled={p.id === actorId}>
+          {p.id === actorId ? (
+            // SEG 1 (§4.2): la propia contraseña se cambia en «Mi cuenta», que pide la actual y conserva la sesión de este equipo.
+            <EnlaceBoton href="/cuenta" variante="fantasma" tamano="sm" title="Tu propia contraseña se cambia en Mi cuenta">
+              Mi cuenta
+            </EnlaceBoton>
+          ) : (
+            <Button variante="fantasma" tamano="sm" onClick={() => setCambiandoClave(p)} aria-label={`Cambiar la clave de ${p.email}`}>
+              Clave
+            </Button>
+          )}
+          <Button variante="fantasma" tamano="sm" onClick={() => alternarActivo(p)} disabled={p.id === actorId} aria-label={`${p.activo ? "Desactivar" : "Reactivar"} a ${p.email}`}>
             {p.activo ? "Desactivar" : "Reactivar"}
           </Button>
-          <Button variante="peligro" tamano="sm" onClick={() => eliminar(p)} disabled={p.id === actorId}>
+          <Button variante="peligro" tamano="sm" onClick={() => eliminar(p)} disabled={p.id === actorId} aria-label={`Eliminar a ${p.email}`}>
             Eliminar
           </Button>
         </div>
@@ -205,6 +227,19 @@ export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: strin
 
       {soloLectura && <Alert tono="info">Vista de solo lectura: solo un administrador gestiona usuarios.</Alert>}
 
+      {!soloLectura && (
+        <Tabs<PestanaUsuarios>
+          idBase="usuarios"
+          etiqueta="Secciones de Usuarios"
+          items={[
+            { id: "usuarios", label: "Usuarios" },
+            { id: "historial", label: "Historial" },
+          ]}
+          activa={pestana}
+          onCambiar={cambiarPestana}
+        />
+      )}
+
       {error && <Alert onCerrar={() => setError(null)}>{error}</Alert>}
       {aviso && (
         <Alert tono="exito" onCerrar={() => setAviso(null)}>
@@ -212,51 +247,70 @@ export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: strin
         </Alert>
       )}
 
-      {!soloLectura && (
-        <Card titulo="Nuevo usuario" descripcion="Se crea con la contraseña indicada y puede entrar de inmediato.">
-          <form onSubmit={crear} className="grid gap-4 md:grid-cols-4">
-            <Field label="Correo">
-              <Input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-            </Field>
-            <Field label="Nombre">
-              <Input value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} />
-            </Field>
-            <Field label="Contraseña" hint="Mínimo 8 caracteres.">
-              <Input
-                type="password"
-                required
-                minLength={8}
-                autoComplete="new-password"
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-              />
-            </Field>
-            <Field label="Rol" hint={DESCRIPCION_ROL[form.rol]}>
-              <Select value={form.rol} onChange={(e) => setForm({ ...form, rol: e.target.value as Rol })}>
-                {ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {ETIQUETA_ROL[r]}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <div className="md:col-span-4">
-              <Button type="submit" disabled={guardando}>
-                {guardando ? "Creando…" : "Crear usuario"}
-              </Button>
-            </div>
-          </form>
-        </Card>
-      )}
+      {pestana === "historial" ? (
+        <TabPanel idBase="usuarios" activa={pestana}>
+          <HistorialUsuarios perfiles={datos} />
+        </TabPanel>
+      ) : (
+        <EnvolturaPestana conPestanas={!soloLectura} activa={pestana}>
+          {!soloLectura && (
+            <Card titulo="Nuevo usuario" descripcion="Se crea con la contraseña indicada y puede entrar de inmediato.">
+              <form onSubmit={crear} className="grid gap-4 md:grid-cols-4">
+                <Field label="Correo">
+                  <Input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                </Field>
+                <Field label="Nombre">
+                  <Input value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} />
+                </Field>
+                <Field label="Contraseña" hint="Mínimo 8 caracteres.">
+                  <Input
+                    type="password"
+                    required
+                    minLength={8}
+                    maxLength={MAX_PASSWORD}
+                    autoComplete="new-password"
+                    value={form.password}
+                    onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  />
+                </Field>
+                <Field label="Rol" hint={DESCRIPCION_ROL[form.rol]}>
+                  <Select value={form.rol} onChange={(e) => setForm({ ...form, rol: e.target.value as Rol })}>
+                    {ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {ETIQUETA_ROL[r]}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <div className="md:col-span-4">
+                  <Button type="submit" disabled={guardando}>
+                    {guardando ? "Creando…" : "Crear usuario"}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          )}
 
-      <Card titulo="Usuarios registrados">
-        <DataTable etiqueta="Usuarios registrados" columnas={columnas} filas={datos} claveFila={(p) => p.id} cargando={cargando} />
-        <p className="mt-3 text-xs text-tinta-suave">
-          El sistema conserva siempre al menos un administrador activo y nadie puede desactivarse o eliminarse a sí mismo.
-        </p>
-      </Card>
+          <Card titulo="Usuarios registrados">
+            <DataTable etiqueta="Usuarios registrados" columnas={columnas} filas={datos} claveFila={(p) => p.id} cargando={cargando} />
+            <p className="mt-3 text-xs text-tinta-suave">
+              El sistema conserva siempre al menos un administrador activo y nadie puede desactivarse o eliminarse a sí mismo.
+            </p>
+          </Card>
+        </EnvolturaPestana>
+      )}
       {cambiandoClave && <DialogoClave email={cambiandoClave.email} onGuardar={(clave) => guardarClave(cambiandoClave, clave)} onCerrar={() => setCambiandoClave(null)} />}
       {dialogoConfirmar}
     </div>
+  );
+}
+
+/** La lista de usuarios: dentro del panel de la pestaña cuando hay barra (admin); suelta para el gerente de compras, que no la tiene. */
+function EnvolturaPestana({ conPestanas, activa, children }: { conPestanas: boolean; activa: PestanaUsuarios; children: React.ReactNode }) {
+  if (!conPestanas) return <div className="space-y-6">{children}</div>;
+  return (
+    <TabPanel idBase="usuarios" activa={activa} className="space-y-6">
+      {children}
+    </TabPanel>
   );
 }
