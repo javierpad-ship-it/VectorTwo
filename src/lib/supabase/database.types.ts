@@ -15,14 +15,12 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
- * PROVISIONAL HASTA REGENERAR CON LA 0061 (M8 08l, Necesidades de compra; marcador `08L1`). Escritos A MANO el 2026-12-16 por el
- * `backend` desde la ficha 08l §2.3, ANTES de aplicar la 0061 en `Vector2`: la tabla `necesidades_parametros` (versionada y de solo
- * insercion, con FK `perfil_id` a `perfiles` en `Relationships`) y la funcion `guardar_parametros_necesidades(p_base_version, p_parametros,
- * p_actor) -> Json`. Las funciones de los triggers no aparecen en los tipos. Al aplicarla, regenerar con `generate_typescript_types` y
- * reconciliar (los bloques marcados «provisional hasta regenerar con la 0061»). El 2026-12-16 `datos` escribio la 0061 y la valido en una
- * base local: la forma escrita a mano coincide con la tabla y la funcion reales (`tests/integracion/deriva-tipos.int.test.ts` en verde
- * contra la base migrada hasta la 0061: 12 columnas, `objetivo`/`reposicion` numeric(3,1) -> number, offsets smallint -> number,
- * `nota` y `perfil_id` nulos, `usuario_nombre` NOT NULL, sin `activo` ni `updated_at`). Sigue provisional hasta regenerar en `Vector2`.
+ * Actualizados el 2026-12-16 con la 0061 (M8 08l, Necesidades de compra; marcador `08L1`), APLICADA en `Vector2` (vector-two) el
+ * 2026-12-16 con `execute_sql`. Los bloques los escribio a mano el `backend` desde la ficha 08l §2.3 antes de aplicarla; tras aplicarla se
+ * regenero con `generate_typescript_types` de `Vector2` y, normalizado el formato nuevo del generador (ver la nota de la 0048), los
+ * bloques coinciden exactamente: la tabla `necesidades_parametros` (versionada y de solo insercion, 12 columnas, sin `activo` ni
+ * `updated_at`, FK `perfil_id` a `perfiles` en `Relationships`) y la funcion `guardar_parametros_necesidades(p_base_version, p_parametros,
+ * p_actor) -> Json`. Las funciones de los triggers no aparecen en los tipos. Tablas (83) y funciones (102) iguales a las del generador.
  *
  * Actualizados el 2026-12-16 con la 0059 y la 0060 (SEG 1, `0.36.0 · SEG 1`), APLICADAS en `Vector2` (vector-two) el 2026-12-16 con
  * `execute_sql`, a partir de `generate_typescript_types` de `Vector2` (bloques del generador pasados al estilo del archivo). La 0059 agrega
@@ -4135,7 +4133,6 @@ export type Database = {
         };
         Relationships: [];
       };
-      // Provisional hasta regenerar con la 0061 (ficha 08l §2.3).
       necesidades_parametros: {
         Row: {
           base_venta: string;
@@ -7235,7 +7232,6 @@ export type Database = {
         };
         Returns: Json;
       };
-      // Provisional hasta regenerar con la 0061 (ficha 08l §2.3).
       guardar_parametros_necesidades: {
         Args: {
           p_actor: Json;

@@ -1,6 +1,6 @@
 # 08l · Necesidades de compra por IMI
 
-> **Estado: construida, pendiente de hito.** Lotes E1 y E2 construidos el 2026-12-16 en la rama `necesidades-e1`, para publicarse juntos como **`0.37.0 · Necesidades`**. Decisiones 512 a 525, migración `0061` (marcador `08L1`, validada en local y por aplicar en Vector2 antes del código). QA y seguridad con sus hallazgos corregidos. **Falta el hito BF con Javier**, que incluye abrir el Excel en un Excel real (hasta ahora solo se abrió en LibreOffice y con el evaluador de las pruebas) y confirmar los valores por defecto de §12. Lo que la construcción cambió respecto de esta especificación está en §13, y lo que hay que avisar al equipo, en §12.2.
+> **Estado: construida, pendiente de hito.** Lotes E1 y E2 construidos el 2026-12-16 en la rama `necesidades-e1`, para publicarse juntos como **`0.37.0 · Necesidades`**. Decisiones 512 a 525, migración `0061` (marcador `08L1`, validada en local y aplicada en Vector2 el 2026-12-16). QA y seguridad con sus hallazgos corregidos. **Falta el hito BF con Javier**, que incluye abrir el Excel en un Excel real (hasta ahora solo se abrió en LibreOffice y con el evaluador de las pruebas) y confirmar los valores por defecto de §12. Lo que la construcción cambió respecto de esta especificación está en §13, y lo que hay que avisar al equipo, en §12.2.
 >
 > Especificación del `arquitecto` (opus) del 2026-12-16, revisada el mismo día por el `arquitecto-revisor` (opus). Veredicto: «construible con ajustes», ya incorporados en esta versión. La revisión confirmó que la mecánica reproduce exacto el caso 8.4 del spec contra producción. Javier respondió la única pregunta bloqueante (P0, §12): **el objetivo puede ser igual al punto de reposición**. Las demás preguntas de §12 se construyeron con su valor por defecto, pendientes de su veto.
 >
@@ -817,7 +817,7 @@ Viven en `tests/fixtures/necesidades.ts`, con números redondos inventados: ning
   - `necesidades.api`: A-1 a A-7;
   - `necesidades.estatico`: E-1.
 - [x] `tests/api.guards.analizador.ts` reconoce las tres rutas, y los dos `GET` están en `LECTURAS_ABIERTAS_A_COMPRADOR` con su motivo.
-- [ ] Migración aplicada a `vector-two` (nunca a `lukers-compras`), con `scripts/humo-0061.sql` en verde. *Al cerrar la rama: validada en local con el humo (45 comprobaciones) y la integración; falta aplicarla en Vector2 y regenerar los tipos.*
+- [ ] Migración aplicada a `vector-two` (nunca a `lukers-compras`), con `scripts/humo-0061.sql` en verde. *Al cerrar la rama: validada en local con el humo (45 comprobaciones) y la integración; aplicada en Vector2 el 2026-12-16 y tipos regenerados (coinciden con los provisionales).*
   - la semilla existe;
   - `update`, `delete` y `truncate` fallan;
   - `anon` y `authenticated` no leen;
