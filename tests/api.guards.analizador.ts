@@ -392,7 +392,7 @@ export const LECTURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
   "src/app/api/flujo/route.ts#GET",
   "src/app/api/marcas/route.ts#GET",
   "src/app/api/necesidades/route.ts#GET", // 08l: Necesidades de compra la ven los cuatro roles, como el Flujo (decisión 99); el comprador recibe la decisión sin autor ni fecha
-  "src/app/api/necesidades/parametros/route.ts#GET", // 08l: Necesidades de compra la ven los cuatro roles, como el Flujo (decisión 99); el comprador recibe la decisión sin autor ni fecha (y el historial de predeterminados sin autores)
+  "src/app/api/necesidades/parametros/route.ts#GET", // 08l: Necesidades de compra la ven los cuatro roles, como el Flujo (decisión 99); el comprador recibe la decisión sin autor ni fecha (y el historial de predeterminados sin autores ni notas, seguridad H2)
   "src/app/api/precios-objetivo/historial/route.ts#GET", // M15, decisión 270: el comprador ve el historial
   "src/app/api/precios-objetivo/parametros/route.ts#GET", // M15, decisión 270: los parámetros teóricos
   "src/app/api/precios-objetivo/route.ts#GET", // M15, decisión 270: la tabla de precios objetivo (lo necesita para negociar)

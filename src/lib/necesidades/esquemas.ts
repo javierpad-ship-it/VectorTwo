@@ -34,6 +34,7 @@ export const MENSAJES_NECESIDADES = {
   leadPosterior: "El primer mes en que se puede sugerir no puede ser posterior al último mes de la ventana.",
   notaLarga: "La nota no puede superar 200 caracteres.",
   versionBase: "La versión base debe ser un entero mayor o igual que 1.",
+  cuerpoInvalido: "Los parámetros enviados no son válidos.",
 } as const;
 
 /** `true` si `v` tiene como máximo un decimal (tolerando la coma flotante: 6.1 * 10 = 61.00000000000001). */
@@ -114,29 +115,36 @@ const offset = z
  * «Incluir compras sin OC» no se guarda: la pantalla siempre abre encendida (§2.3).
  */
 export const guardarParametrosNecesidadesSchema = z
-  .strictObject({
-    base_version: z.number(MENSAJES_NECESIDADES.versionBase).int(MENSAJES_NECESIDADES.versionBase).min(1, MENSAJES_NECESIDADES.versionBase),
-    objetivo: z
-      .number(MENSAJES_NECESIDADES.objetivoNumero)
-      .min(LIMITES_NECESIDADES.objetivoMin, MENSAJES_NECESIDADES.objetivoRango)
-      .max(LIMITES_NECESIDADES.objetivoMax, MENSAJES_NECESIDADES.objetivoRango)
-      .refine(tieneUnDecimal, MENSAJES_NECESIDADES.unDecimal),
-    reposicion: z
-      .number(MENSAJES_NECESIDADES.reposicionNumero)
-      .min(LIMITES_NECESIDADES.reposicionMin, MENSAJES_NECESIDADES.reposicionRango)
-      .max(LIMITES_NECESIDADES.reposicionMax, MENSAJES_NECESIDADES.reposicionRango)
-      .refine(tieneUnDecimal, MENSAJES_NECESIDADES.unDecimal),
-    desde_offset: offset,
-    hasta_offset: offset,
-    lead_meses: offset,
-    base_venta: baseVenta,
-    nota: z
-      .string("La nota debe ser texto.")
-      .trim()
-      .max(LIMITES_NECESIDADES.notaMax, MENSAJES_NECESIDADES.notaLarga)
-      .optional()
-      .transform((v) => (v === undefined || v === "" ? null : v)),
-  })
+  .strictObject(
+    {
+      base_version: z.number(MENSAJES_NECESIDADES.versionBase).int(MENSAJES_NECESIDADES.versionBase).min(1, MENSAJES_NECESIDADES.versionBase),
+      objetivo: z
+        .number(MENSAJES_NECESIDADES.objetivoNumero)
+        .min(LIMITES_NECESIDADES.objetivoMin, MENSAJES_NECESIDADES.objetivoRango)
+        .max(LIMITES_NECESIDADES.objetivoMax, MENSAJES_NECESIDADES.objetivoRango)
+        .refine(tieneUnDecimal, MENSAJES_NECESIDADES.unDecimal),
+      reposicion: z
+        .number(MENSAJES_NECESIDADES.reposicionNumero)
+        .min(LIMITES_NECESIDADES.reposicionMin, MENSAJES_NECESIDADES.reposicionRango)
+        .max(LIMITES_NECESIDADES.reposicionMax, MENSAJES_NECESIDADES.reposicionRango)
+        .refine(tieneUnDecimal, MENSAJES_NECESIDADES.unDecimal),
+      desde_offset: offset,
+      hasta_offset: offset,
+      lead_meses: offset,
+      base_venta: baseVenta,
+      nota: z
+        .string("La nota debe ser texto.")
+        .trim()
+        .max(LIMITES_NECESIDADES.notaMax, MENSAJES_NECESIDADES.notaLarga)
+        .optional()
+        .transform((v) => (v === undefined || v === "" ? null : v)),
+    },
+    // Una clave desconocida o un cuerpo que no es un objeto: en castellano, sin el texto en inglés de zod ni eco de lo recibido (QA 8).
+    {
+      error: (iss) =>
+        iss.code === "unrecognized_keys" || (iss.code === "invalid_type" && iss.expected === "object") ? MENSAJES_NECESIDADES.cuerpoInvalido : undefined,
+    },
+  )
   .superRefine((p, ctx) => {
     if (p.objetivo < p.reposicion) ctx.addIssue({ code: "custom", path: ["objetivo"], message: MENSAJES_NECESIDADES.objetivoMenor });
     if (p.desde_offset > p.hasta_offset) ctx.addIssue({ code: "custom", path: ["desde_offset"], message: MENSAJES_NECESIDADES.desdePosterior });

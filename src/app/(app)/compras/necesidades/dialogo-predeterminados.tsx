@@ -89,8 +89,12 @@ export function DialogoPredeterminados({
       ),
     },
     { clave: "base", titulo: "Base de venta", render: (v) => ETIQUETA_BASE[v.base_venta] },
-    { clave: "nota", titulo: "Nota", render: (v) => v.nota ?? "—" },
-    ...(conAutores ? [{ clave: "autor", titulo: "Por", render: (v: VersionPredeterminadosApi) => v.usuario_nombre ?? "—" }] : []),
+    ...(conAutores
+      ? [
+          { clave: "nota", titulo: "Nota", render: (v: VersionPredeterminadosApi) => v.nota ?? "—" },
+          { clave: "autor", titulo: "Por", render: (v: VersionPredeterminadosApi) => v.usuario_nombre ?? "—" },
+        ]
+      : []),
   ];
 
   return (

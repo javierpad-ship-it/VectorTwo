@@ -56,7 +56,7 @@ const esBase = (v: unknown): v is BaseVenta => typeof v === "string" && (BASES_V
 /** Quién ve autores (de la decisión y de los predeterminados): admin, planner y gerente de compras (Q2). */
 export const veAutores = (rol: Rol): boolean => puedeEditarMaestros(rol);
 
-/** Una versión leída en la forma de la API; `usuario_nombre` solo para quien ve autores. */
+/** Una versión leída en la forma de la API; `usuario_nombre` y `nota` solo para quien ve autores (Q2 y seguridad H2). */
 export function aVersionApi(f: ParametrosNecesidadesLeidos, conAutor: boolean): VersionPredeterminadosApi {
   return {
     version: Number(f.version),
@@ -67,8 +67,7 @@ export function aVersionApi(f: ParametrosNecesidadesLeidos, conAutor: boolean): 
     lead_meses: Number(f.lead_meses),
     base_venta: esBase(f.base_venta) ? f.base_venta : "decidido_o_propuesto",
     created_at: f.created_at,
-    nota: f.nota ?? null,
-    ...(conAutor ? { usuario_nombre: f.usuario_nombre } : {}),
+    ...(conAutor ? { nota: f.nota ?? null, usuario_nombre: f.usuario_nombre } : {}),
   };
 }
 

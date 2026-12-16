@@ -52,8 +52,11 @@ export type PredeterminadosApi = {
   usuario_nombre?: string;
 };
 
-/** Una versión del historial: los predeterminados más la nota con que se guardó. */
-export type VersionPredeterminadosApi = PredeterminadosApi & { nota: string | null };
+/**
+ * Una versión del historial: los predeterminados más la nota con que se guardó. La nota, como `usuario_nombre`, solo viaja a admin, planner y
+ * gerente de compras (seguridad H2): puede nombrar a personas o razones internas que el comprador no necesita.
+ */
+export type VersionPredeterminadosApi = PredeterminadosApi & { nota?: string | null };
 
 /** `GET /api/necesidades/parametros`: la vigente y las últimas `MAX_HISTORIAL_PARAMETROS` versiones, de la más nueva a la más vieja. */
 export type ParametrosNecesidadesApi = { vigente: VersionPredeterminadosApi; historial: VersionPredeterminadosApi[] };

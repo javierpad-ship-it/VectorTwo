@@ -235,7 +235,7 @@ describe("A-3 · base, errores y GET de parámetros", () => {
     expect(JSON.stringify(await leer(r))).not.toContain("detalle interno");
   });
 
-  it("GET /parametros: vigente e historial (más nueva primero); autores solo para quien los ve", async () => {
+  it("GET /parametros: vigente e historial (más nueva primero); autores y notas solo para quien los ve", async () => {
     bd.parametros.push({ ...SEMILLA, id: "00000000-0000-4000-8000-00000000f102", version: 2, objetivo: 8, usuario_nombre: "Planner P", nota: "más alto" });
     const r = await getParametros();
     expect(r.status).toBe(200);
@@ -246,8 +246,18 @@ describe("A-3 · base, errores y GET de parámetros", () => {
 
     como("comprador");
     const c = (await leer<{ data: { vigente: Record<string, unknown>; historial: Record<string, unknown>[] } }>(await getParametros())).data;
-    expect(c.vigente).toMatchObject({ version: 2, objetivo: 8, nota: "más alto" });
-    for (const v of [c.vigente, ...c.historial]) expect(v).not.toHaveProperty("usuario_nombre");
+    expect(c.vigente).toMatchObject({ version: 2, objetivo: 8 });
+    // Seguridad H2: la nota, como el autor, solo viaja a quien ve autores.
+    for (const v of [c.vigente, ...c.historial]) {
+      expect(v).not.toHaveProperty("usuario_nombre");
+      expect(v).not.toHaveProperty("nota");
+    }
+    expect(JSON.stringify(c)).not.toContain("más alto");
+
+    como("gerente");
+    const g = (await leer<{ data: { vigente: Record<string, unknown>; historial: Record<string, unknown>[] } }>(await getParametros())).data;
+    expect(g.vigente).toMatchObject({ nota: "más alto", usuario_nombre: "Planner P" });
+    expect(g.historial[1]).toHaveProperty("nota", null);
   });
 });
 
@@ -312,10 +322,22 @@ describe("A-7 · PUT rechazado", () => {
     ["ajuste", { ajuste: [600] }],
     ["incluir_sin_oc", { incluir_sin_oc: false }],
     ["usuario_nombre", { usuario_nombre: "Otra Persona" }],
-  ])("un campo que no es de los predeterminados (%s): 400 parametros_invalidos", async (_c, extra) => {
+  ])("un campo que no es de los predeterminados (%s): 400 parametros_invalidos en castellano", async (_c, extra) => {
     const r = await putParametros(put({ ...CUERPO, ...extra }));
     expect(r.status).toBe(400);
-    expect(await leer(r)).toMatchObject({ codigo: "parametros_invalidos" });
+    // QA 8: el mensaje es el nuestro, sin el texto en inglés de zod ni eco de la clave recibida.
+    expect(await leer(r)).toEqual({ error: "Los parámetros enviados no son válidos.", codigo: "parametros_invalidos" });
+    expect(bd.rpcs).toEqual([]);
+  });
+
+  it.each([
+    ["una lista", [CUERPO]],
+    ["null", null],
+    ["un texto", "objetivo=7"],
+  ])("un cuerpo que no es un objeto (%s): 400 parametros_invalidos en castellano", async (_c, cuerpo) => {
+    const r = await putParametros(put(cuerpo));
+    expect(r.status).toBe(400);
+    expect(await leer(r)).toEqual({ error: "Los parámetros enviados no son válidos.", codigo: "parametros_invalidos" });
     expect(bd.rpcs).toEqual([]);
   });
 
