@@ -2,6 +2,20 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.35.8 · Búsqueda — 2026-12-16
+
+Arreglo urgente. Desde el 8 de diciembre (commit 93cdaef), los buscadores que esperan a que se termine de escribir no confirmaban nada en Chromium (Chrome, Edge y el navegador de Android): cada tecla lanzaba «TypeError: Illegal invocation» y lo escrito nunca llegaba a la URL ni filtraba.
+
+### Cambios visibles
+
+- **Vuelven a filtrar** el buscador del Flujo mensual, el de Inicio › Cobertura y el de la barra de filtros de Compras.
+
+### Técnico
+
+- `crearConfirmacionDiferida` (`src/lib/use-texto-diferido.ts`) llamaba a `setTimeout`/`clearTimeout` como métodos de un objeto (`reloj.poner(...)`); el navegador exige `this` vacío o `window`. Ahora el reloj por defecto los envuelve en flechas.
+- Prueba nueva `tests/hotfix.texto-diferido-reloj.test.ts`, con un temporizador que imita la regla del navegador: falla sin el arreglo y pasa con él. Las pruebas anteriores no lo veían porque Node no aplica esa regla.
+- Lo encontró la puerta de calidad de Necesidades de compra (08l), que usa el mismo hook.
+
 ## 0.35.7 · Contactos — 2026-12-16
 
 Pedido de Javier: no se carga una compra si el proveedor no tiene sus datos de contacto. Desde esta versión, emitir la OC, importar compras y editar la cabecera o las líneas de una compra con OC exigen que el proveedor tenga un contacto con nombre, teléfono (6 dígitos o más) y correo. Crear un borrador sigue libre y las compras que ya existían al publicar quedan exentas. Antes de llegar al bloqueo, cada pantalla avisa y deja completar el contacto ahí mismo. Sin migración ni rutas nuevas; contratos aditivos. Ficha `docs/modulos/08k-contacto-proveedor-obligatorio.md` (cambios de construcción en su §11), decisión 511. Hito: sección BE del checklist.
