@@ -168,8 +168,11 @@ export function Sidebar({
               <div className="mt-0.5 text-[11px] text-[var(--menu-secundario)]">{ETIQUETA_ROL[perfil.rol]}</div>
             </div>
           </div>
-          <div className="mt-2.5 flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-3">
+          {/* SEG 1 (QA, hallazgo 6): cada rótulo en una sola línea (`whitespace-nowrap`). En 256 px útiles no caben juntos «Mi cuenta», «Cerrar
+              sesión» y una versión larga («v0.36.0 · SEG 1»): la fila se parte (`flex-wrap`) y la versión, con `ml-auto`, baja entera a la
+              línea de abajo, a la derecha, en vez de partir los rótulos en dos renglones. Si la versión es corta, cabe todo en una línea. */}
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+            <div className="flex shrink-0 items-center gap-3">
               {/* SEG 1 (§4.1): «Mi cuenta» con ícono y rótulo, junto a «Cerrar sesión». El ícono es decorativo y el nombre lo da el texto; `title`
                   queda para cuando el menú se pliegue a solo íconos (UX 11). */}
               <EnlaceMenu
@@ -177,18 +180,18 @@ export function Sidebar({
                 onClick={() => onCerrar(false)}
                 title="Mi cuenta"
                 aria-current={pathname === "/cuenta" ? "page" : undefined}
-                className="-mx-1 inline-flex items-center gap-1.5 rounded-md px-1 py-1 text-xs text-[var(--menu-secundario)] transition-colors duration-200 hover:text-[var(--menu-hover-texto)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca aria-[current=page]:font-semibold aria-[current=page]:text-[var(--menu-activo-texto)] motion-reduce:transition-none tactil:min-h-11"
+                className="-mx-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-1 py-1 text-xs text-[var(--menu-secundario)] transition-colors duration-200 hover:text-[var(--menu-hover-texto)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca aria-[current=page]:font-semibold aria-[current=page]:text-[var(--menu-activo-texto)] motion-reduce:transition-none tactil:min-h-11"
               >
                 <IconoCuenta />
                 <span>Mi cuenta</span>
               </EnlaceMenu>
-              <BotonSalir variante="menu" />
+              <BotonSalir variante="menu" className="whitespace-nowrap" />
             </div>
             {/* M16 (ficha 16 §4.2): la versión abre «Acerca de Vector2» (el estado de los módulos, que antes ocupaba Inicio). */}
             <EnlaceMenu
               href="/acerca"
               onClick={() => onCerrar(false)}
-              className="inline-flex min-h-6 items-center rounded-sm px-1 font-mono text-[10px] text-[var(--menu-secundario)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11"
+              className="inline-flex min-h-6 items-center rounded-sm px-1 font-mono text-[10px] ml-auto whitespace-nowrap text-[var(--menu-secundario)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11"
             >
               <span className="sr-only">Acerca de Vector2, </span>v{APP_VERSION}
             </EnlaceMenu>

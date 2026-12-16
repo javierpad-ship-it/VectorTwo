@@ -28,7 +28,7 @@ import {
   type EstadoIaProyeccionApi,
   type SeleccionGms,
 } from "./propuesta-ia-vista";
-import { useGeneracionIa, type EstadoGeneracion } from "./use-propuesta-ia";
+import { textoEsperaLimite, useGeneracionIa, type EstadoGeneracion } from "./use-propuesta-ia";
 
 /** La barra de un GM: ancho proporcional a sus pasos hechos. */
 function Barra({ fraccion, etiqueta }: { fraccion: number; etiqueta: string }) {
@@ -78,6 +78,7 @@ export function ProgresoGeneracion({ estado, nombres, onReintentar }: { estado: 
         <span className="font-mono tabular-nums">{usd(estado.corrida?.costo_usd ?? 0)} acumulado</span>
       </div>
       <Barra fraccion={total === 0 ? 0 : terminados / total} etiqueta="Avance de la corrida" />
+      {estado.esperaLimiteMs !== null && <Alert tono="info">{textoEsperaLimite(estado.esperaLimiteMs)}</Alert>}
       {estado.esperando && <Alert tono="info">Esperando al proveedor… se reintenta solo.</Alert>}
       {estado.deteniendo && estado.fase === "corriendo" && <Alert tono="info">Deteniendo: termina el paso en curso y cancela la corrida. Lo ya generado se conserva.</Alert>}
       <ul className="divide-y divide-borde rounded-lg border border-borde text-sm">

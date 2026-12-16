@@ -35,6 +35,7 @@ import {
   type RespuestaConfiguracionApi,
 } from "./ia-vista";
 import { claveAvance, rutaEvaluaciones, useConducirEvaluacion, type EstadoConduccionEvaluacion } from "./use-evaluacion-ia";
+import { textoEsperaLimite } from "@/app/(app)/planificacion/proyeccion/use-propuesta-ia";
 
 const SIN_EVALUACIONES: EvaluacionApi[] = [];
 
@@ -181,6 +182,7 @@ export function ProgresoEvaluacion({ estado }: { estado: EstadoConduccionEvaluac
         <div className="h-2 rounded-full bg-marca transition-all" style={{ width: `${Math.round(pasos * 100)}%` }} />
       </div>
       {a && fraccionAvance(a) > 0 && <p className="text-xs text-tinta-suave">Paso {a.pasos_hechos} de {a.pasos_total} del GM en curso.</p>}
+      {estado.esperaLimiteMs !== null && <Alert tono="info">{textoEsperaLimite(estado.esperaLimiteMs)}</Alert>}
       {estado.esperando && <Alert tono="info">Esperando al proveedor… se reintenta solo.</Alert>}
       {estado.deteniendo && estado.fase === "corriendo" && <Alert tono="info">Deteniendo: termina el paso en curso y cancela la evaluación.</Alert>}
     </div>

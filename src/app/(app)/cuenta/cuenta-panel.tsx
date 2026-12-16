@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, codigoDeError, ErrorApi, esperaDeError } from "@/lib/api-client";
 import { ETIQUETA_ROL, type Rol } from "@/lib/auth/roles";
 import { mensajeError } from "@/lib/formato";
@@ -21,6 +21,7 @@ import { Card } from "@/components/ui/card";
 import { idCampo, type CampoFormulario } from "@/components/ui/errores-formulario";
 import { Field, Input, LeyendaObligatorios } from "@/components/ui/form";
 import { ResumenErrores } from "@/components/ui/resumen-errores";
+import { traerALaVista } from "@/components/ui/traer-a-la-vista";
 import { useFocoAlFallar } from "@/components/ui/use-foco-al-fallar";
 
 export type PerfilCuenta = { nombre: string | null; email: string; rol: Rol };
@@ -86,6 +87,10 @@ export function CuentaPanel({ perfil }: { perfil: PerfilCuenta }) {
  * Errores: los de la validación en pantalla y `clave_actual_incorrecta` / `clave_debil` / `misma_clave` van bajo su campo, con el resumen y el
  * foco del patrón A5; el resto (`409 reautenticacion_requerida`, `429`, `401`, `403`, `500`, sin conexión) en un `Alert` con el texto del
  * servidor. Tras un `429`, «Guardar contraseña» queda deshabilitado lo que pida `Retry-After`.
+ *
+ * Foco (QA de SEG 1, hallazgo 4): el botón que se pulsó se deshabilita mientras envía (y tras un `429`, durante la espera), así que el foco
+ * caía en `<body>`. Cuando aparece el `Alert` del error, o el del éxito, el foco va a él (`tabIndex={-1}`); los errores bajo un campo ya lo
+ * llevan al resumen o al campo (`useFocoAlFallar`).
  */
 function FormularioClavePropia({ email }: { email: string }) {
   const base = useId();
@@ -101,6 +106,16 @@ function FormularioClavePropia({ email }: { email: string }) {
   const [exito, setExito] = useState<string | null>(null);
   /** Espera tras un `429` (un objeto nuevo por cada `429`, para que el temporizador se rearme). */
   const [espera, setEspera] = useState<{ ms: number } | null>(null);
+  const refAlerta = useRef<HTMLDivElement>(null);
+  const refExito = useRef<HTMLDivElement>(null);
+
+  // Al aparecer el aviso (error o éxito), el foco va a él: el botón enfocado se deshabilitó y el foco no puede quedarse en `<body>`.
+  useEffect(() => {
+    const el = alerta ? refAlerta.current : exito ? refExito.current : null;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    traerALaVista(el, { bloque: "center" });
+  }, [alerta, exito]);
 
   useEffect(() => {
     if (espera === null) return;
@@ -163,11 +178,15 @@ function FormularioClavePropia({ email }: { email: string }) {
     <Card titulo="Cambiar contraseña" descripcion="Para cambiarla, escribe primero la que usas hoy.">
       <form onSubmit={enviar} noValidate className="max-w-md space-y-4">
         {exito && (
-          <Alert tono="exito" onCerrar={() => setExito(null)}>
+          <Alert ref={refExito} tabIndex={-1} tono="exito" onCerrar={() => setExito(null)}>
             {exito}
           </Alert>
         )}
-        {alerta && <Alert onCerrar={() => setAlerta(null)}>{alerta}</Alert>}
+        {alerta && (
+          <Alert ref={refAlerta} tabIndex={-1} onCerrar={() => setAlerta(null)}>
+            {alerta}
+          </Alert>
+        )}
         <ResumenErrores ref={refResumen} items={visibles(errores, campos)} />
         <LeyendaObligatorios />
         {/* El correo de la cuenta, oculto, para que el gestor de contraseñas del navegador sepa a qué cuenta corresponde la nueva. */}

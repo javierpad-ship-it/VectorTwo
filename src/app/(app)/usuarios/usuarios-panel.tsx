@@ -197,7 +197,7 @@ export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: strin
         <div className="flex justify-end gap-1">
           {p.id === actorId ? (
             // SEG 1 (§4.2): la propia contraseña se cambia en «Mi cuenta», que pide la actual y conserva la sesión de este equipo.
-            <EnlaceBoton href="/cuenta" variante="fantasma" tamano="sm" title="Tu propia contraseña se cambia en Mi cuenta">
+            <EnlaceBoton href="/cuenta" variante="fantasma" tamano="sm" className="whitespace-nowrap" title="Tu propia contraseña se cambia en Mi cuenta">
               Mi cuenta
             </EnlaceBoton>
           ) : (

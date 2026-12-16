@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, codigoDeError, ErrorApi, esperaDeError } from "@/lib/api-client";
 import { mensajeError } from "@/lib/formato";
+import { textoEsperaMs } from "@/lib/seguridad/espera";
 import type { CorridaApi, GMIaDetalleApi, PasoGMApi } from "@/lib/ia/tipos-api";
 import { rutaProyeccion, useAccion, useLectura, type ErrorAccion, type ResultadoAccion } from "./use-proyeccion";
 import {
@@ -19,7 +20,8 @@ import {
  * Hooks de la pestaña «Propuesta IA» (ficha 07e, §3.1 y §4.1). Todo va por `/api` con `api`/`useLectura`; nunca Supabase.
  * El navegador CONDUCE la corrida: cada `POST …/paso` hace una sola llamada al proveedor y responde (D10), así que aquí vive el bucle
  * que repite el paso mientras el servidor dice `continuar`, espera cuando dice `esperar` (429/5xx: no es un error HTTP) y pasa al GM
- * siguiente cuando dice `hecho` o `fallido`. El estado solo se toca dentro de promesas (react-hooks/set-state-in-effect).
+ * siguiente cuando dice `hecho` o `fallido`. Desde SEG 1 también espera ante el `429 demasiadas_solicitudes` del límite de los pasos, con un
+ * aviso visible (`esperaLimiteMs`) y esperas que «Detener» corta en el acto (`esperarMs` con `AbortSignal`). El estado solo se toca dentro de promesas (react-hooks/set-state-in-effect).
  */
 
 export const rutaIa = (proyeccionId: string) => `${rutaProyeccion(proyeccionId)}/ia`;
@@ -53,6 +55,13 @@ export const ESPERA_LIMITE_MAX_MS = 600_000;
 export const esperaPorLimite = (segundos: number | null): number =>
   segundos === null || !Number.isFinite(segundos) ? ESPERA_LIMITE_DEFECTO_MS : Math.min(ESPERA_LIMITE_MAX_MS, Math.max(ESPERA_MIN_MS, segundos * 1000));
 
+/**
+ * El aviso visible mientras el bucle espera por el límite de frecuencia (QA de SEG 1, hallazgo 7): cuánto y que se puede detener. La espera
+ * puede llegar a diez minutos (`ESPERA_LIMITE_MAX_MS`): sin aviso, la corrida parecía colgada.
+ */
+export const textoEsperaLimite = (ms: number): string =>
+  `Esperando ${textoEsperaMs(ms)} por el límite de solicitudes… se reintenta solo. «Detener» corta la espera.`;
+
 /** Códigos con los que el servidor ya dejó la corrida en un estado terminal: no hay nada que cerrar. */
 const CODIGOS_CORRIDA_TERMINADA = ["tope_corrida", "tope_mensual", "tope_dia", "datos_cambiaron", "corrida_terminada", "evaluacion_terminada", "ia_no_disponible", "cerrada", "tope"];
 export const corridaTerminadaPorServidor = (codigo: string | null): boolean => codigo !== null && CODIGOS_CORRIDA_TERMINADA.includes(codigo);
@@ -71,9 +80,15 @@ export type OpcionesConducir = {
   urlPaso: (i: ItemPaso) => string;
   cuerpoPaso: (i: ItemPaso) => unknown;
   llamar: <T>(url: string, cuerpo: unknown) => Promise<T>;
+  /** Espera `ms`. Debe poder cortarse al detener (`esperarMs` con la señal de «Detener»): al volver, el bucle mira `detenida()`. */
   esperar: (ms: number) => Promise<void>;
-  /** ¿El usuario pidió detener? Se mira entre pasos: el paso en vuelo termina. */
+  /** ¿El usuario pidió detener? Se mira entre pasos y al volver de cada espera: el paso en vuelo termina. */
   detenida: () => boolean;
+  /**
+   * Se llama con los milisegundos al empezar a esperar por un `429 demasiadas_solicitudes` y con `null` al terminar esa espera (también si se
+   * cortó con «Detener»), para mostrar «Esperando N min por el límite de solicitudes…».
+   */
+  alEsperarLimite?: (ms: number | null) => void;
   alPaso: (i: ItemPaso, p: PasoGMApi) => void;
   /** Se llama una vez al empezar cada GM (la evaluación prepara aquí su pliegue). */
   antesDeGm?: (i: ItemPaso) => Promise<void>;
@@ -112,7 +127,13 @@ export async function conducirPasos(o: OpcionesConducir): Promise<ResultadoCondu
         }
         if (codigoDeError(e) === "demasiadas_solicitudes" && limite < REINTENTOS_LIMITE) {
           limite += 1;
-          await o.esperar(esperaPorLimite(esperaDeError(e)));
+          const ms = esperaPorLimite(esperaDeError(e));
+          o.alEsperarLimite?.(ms);
+          try {
+            await o.esperar(ms);
+          } finally {
+            o.alEsperarLimite?.(null);
+          }
           continue;
         }
         return { fin: "error", error: aErrorAccion(e), item };
@@ -130,7 +151,27 @@ export async function conducirPasos(o: OpcionesConducir): Promise<ResultadoCondu
   return { fin: "completo" };
 }
 
-export const esperarMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/**
+ * Espera `ms` milisegundos. Con `signal`, la espera se corta en cuanto se aborta (se limpia el temporizador y resuelve, no rechaza): así
+ * «Detener» no tiene que aguardar los minutos de un `429` ni la espera del proveedor; el bucle mira `detenida()` al volver.
+ */
+export function esperarMs(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolver) => {
+    if (signal?.aborted) {
+      resolver();
+      return;
+    }
+    const alAbortar = () => {
+      clearTimeout(t);
+      resolver();
+    };
+    const t = setTimeout(() => {
+      signal?.removeEventListener("abort", alAbortar);
+      resolver();
+    }, ms);
+    signal?.addEventListener("abort", alAbortar, { once: true });
+  });
+}
 
 // ─── Generar una propuesta ───
 
@@ -141,12 +182,25 @@ export type EstadoGeneracion = {
   porGm: Record<string, AvanceGm>;
   actual: string | null;
   esperando: boolean;
+  /** Milisegundos de la espera en curso por un `429` del límite de frecuencia (`null` si no se espera por eso). */
+  esperaLimiteMs: number | null;
   deteniendo: boolean;
   resumen: string | null;
   error: ErrorAccion | null;
 };
 
-export const GENERACION_INACTIVA: EstadoGeneracion = { fase: "inactiva", corrida: null, plan: [], porGm: {}, actual: null, esperando: false, deteniendo: false, resumen: null, error: null };
+export const GENERACION_INACTIVA: EstadoGeneracion = {
+  fase: "inactiva",
+  corrida: null,
+  plan: [],
+  porGm: {},
+  actual: null,
+  esperando: false,
+  esperaLimiteMs: null,
+  deteniendo: false,
+  resumen: null,
+  error: null,
+};
 
 export type CuerpoCorrida = { gms: SeleccionGms; regenerar: boolean; costo_confirmado_usd: number };
 
@@ -159,6 +213,8 @@ export function useGeneracionIa(proyeccionId: string, alTerminar?: () => void) {
   const [estado, setEstado] = useState<EstadoGeneracion>(GENERACION_INACTIVA);
   const inicio = useAccion();
   const detener = useRef(false);
+  /** Corta las esperas del bucle (`esperarMs`) al pulsar «Detener» o al desmontar. */
+  const corte = useRef<AbortController | null>(null);
   const montado = useRef(true);
   const alTerminarRef = useRef(alTerminar);
   const ultimo = useRef<{ corrida: CorridaApi | null; porGm: Record<string, AvanceGm> }>({ corrida: null, porGm: {} });
@@ -168,6 +224,7 @@ export function useGeneracionIa(proyeccionId: string, alTerminar?: () => void) {
     alTerminarRef.current = alTerminar;
     return () => {
       montado.current = false;
+      corte.current?.abort();
     };
   }, [alTerminar]);
 
@@ -177,6 +234,8 @@ export function useGeneracionIa(proyeccionId: string, alTerminar?: () => void) {
       const porGm: Record<string, AvanceGm> = Object.fromEntries(r.plan.map((p) => [p.gm_clave, { estado: "pendiente", pasos_hechos: 0, pasos_total: 0 } as AvanceGm]));
       ultimo.current = { corrida: r.corrida, porGm };
       detener.current = false;
+      const control = new AbortController();
+      corte.current = control;
       const poner = (f: (e: EstadoGeneracion) => EstadoGeneracion) => {
         if (montado.current) setEstado(f);
       };
@@ -187,8 +246,9 @@ export function useGeneracionIa(proyeccionId: string, alTerminar?: () => void) {
         urlPaso: (i) => `${base}/gm/${encodeURIComponent(i.gm_clave)}/paso`,
         cuerpoPaso: () => ({}),
         llamar: (url, cuerpo) => api.post(url, cuerpo),
-        esperar: esperarMs,
+        esperar: (ms) => esperarMs(ms, control.signal),
         detenida: () => detener.current || !montado.current,
+        alEsperarLimite: (ms) => poner((e) => ({ ...e, esperaLimiteMs: ms })),
         alPaso: (i, p) => {
           const avance: AvanceGm = { estado: p.estado, pasos_hechos: p.pasos_hechos, pasos_total: p.pasos_total };
           ultimo.current = { corrida: p.corrida, porGm: { ...ultimo.current.porGm, [i.gm_clave]: avance } };
@@ -209,7 +269,8 @@ export function useGeneracionIa(proyeccionId: string, alTerminar?: () => void) {
         }
       }
       const resumen = textoResumenCorrida(ultimo.current.porGm, corridaFinal);
-      poner((e) => ({ ...e, fase: "terminada", corrida: corridaFinal, actual: null, esperando: false, deteniendo: false, resumen, error }));
+      if (corte.current === control) corte.current = null;
+      poner((e) => ({ ...e, fase: "terminada", corrida: corridaFinal, actual: null, esperando: false, esperaLimiteMs: null, deteniendo: false, resumen, error }));
       alTerminarRef.current?.();
     },
     [proyeccionId]
@@ -226,6 +287,7 @@ export function useGeneracionIa(proyeccionId: string, alTerminar?: () => void) {
 
   const pedirDetener = useCallback(() => {
     detener.current = true;
+    corte.current?.abort();
     setEstado((e) => ({ ...e, deteniendo: true }));
   }, []);
 
