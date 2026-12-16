@@ -17,6 +17,7 @@ export type ConstructorObservador = new (alCambiar: ResizeObserverCallback) => P
  * primera `<table>`** (patrón `observar()` + `WeakSet` de `useContenedorFijo`): el contenedor es `w-full`, así que cuando llegan las filas o
  * cambian los filtros la tabla se ensancha sin que el contenedor cambie de tamaño. Una tabla nueva se suma en la medida siguiente.
  * Sin `ResizeObserver` no hace nada (devuelve `null`) y quien llama mide por su cuenta. Devuelve la función que deja de observar.
+ * 08l (QA 5): también un `<svg>` (el gráfico de Necesidades a 375 px), que se ensancha con los meses de la ventana igual que una tabla.
  */
 export function vigilarDesborde(
   contenedor: ContenedorMedible,
@@ -33,11 +34,11 @@ export function vigilarDesborde(
     observador.observe(el);
   };
   function medir() {
-    observar(contenedor.querySelector("table"));
+    observar(contenedor.querySelector("table, svg"));
     alCambiar(contenedor.scrollWidth > contenedor.clientWidth);
   }
   observar(contenedor as Element);
-  observar(contenedor.querySelector("table"));
+  observar(contenedor.querySelector("table, svg"));
   return () => observador.disconnect();
 }
 
@@ -46,7 +47,16 @@ export function vigilarDesborde(
  * `"use client"`. Solo si la tabla desborda se vuelve una región con nombre que recibe el foco (para desplazarla con las flechas) y suma las
  * clases de foco. Antes de hidratar (y sin desborde) el marcado es el de siempre, sin `tabIndex`: una tabla que cabe no añade una parada.
  */
-export function ContenedorDesplazable({ etiqueta, children }: { etiqueta?: string; children?: ReactNode }) {
+export function ContenedorDesplazable({
+  etiqueta,
+  clase = CLASE_CONTENEDOR_DESPLAZABLE,
+  children,
+}: {
+  etiqueta?: string;
+  /** Clases del contenedor (por defecto, las de la tabla: con borde). Un gráfico dentro de una tarjeta lo usa sin borde. */
+  clase?: string;
+  children?: ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [desborda, setDesborda] = useState(false);
 
@@ -66,7 +76,7 @@ export function ContenedorDesplazable({ etiqueta, children }: { etiqueta?: strin
   }, []);
 
   return (
-    <div ref={ref} className={desborda ? `${CLASE_CONTENEDOR_DESPLAZABLE} ${CLASE_FOCO_DESPLAZABLE}` : CLASE_CONTENEDOR_DESPLAZABLE} {...propsDesplazable(desborda, etiqueta)}>
+    <div ref={ref} className={desborda ? `${clase} ${CLASE_FOCO_DESPLAZABLE}` : clase} {...propsDesplazable(desborda, etiqueta)}>
       {children}
     </div>
   );

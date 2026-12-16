@@ -329,11 +329,17 @@ export function resolverParametros(v: UrlNecesidades, api: Pick<NecesidadesApi, 
   const pedida: Ventana = hayVentana
     ? { desde: v.desde ?? porDefecto.ventana.desde, hasta: v.hasta ?? porDefecto.ventana.hasta, primer_mes: v.primer_mes ?? porDefecto.ventana.primer_mes }
     : porDefecto.ventana;
-  const errores = validarCalculo({ objetivo, reposicion, ventana: pedida });
+  // §3.2: una ventana con algún mes fuera del horizonte (un enlace viejo) no es un error: se ajusta (o, si queda vacía, se usan los
+  // predeterminados ajustados) y sale el aviso. Solo una ventana dentro del horizonte (la que se arma con los select) se valida tal cual.
+  const h = horizonteDe(api);
+  const fuera = hayVentana && [pedida.desde, pedida.hasta, pedida.primer_mes].some((m) => m < h.desde || m > h.hasta);
+  const ajuste = fuera ? resolverVentana(pedida, api.mes_actual, api.predeterminados, h) : null;
+  const errores = validarCalculo({ objetivo, reposicion, ventana: ajuste ? ajuste.ventana : pedida });
   if (Object.keys(errores).length > 0) {
-    return { pedidos: { objetivo, reposicion, ventana: pedida }, errores, vigentes: null, porDefecto, ajustada: false, predeterminada: false };
+    const ventana = ajuste ? ajuste.ventana : pedida;
+    return { pedidos: { objetivo, reposicion, ventana }, errores, vigentes: null, porDefecto, ajustada: ajuste?.ajustada ?? false, predeterminada: ajuste?.predeterminada ?? false };
   }
-  const r = resolverVentana(hayVentana ? pedida : null, api.mes_actual, api.predeterminados, horizonteDe(api));
+  const r = ajuste ?? resolverVentana(hayVentana ? pedida : null, api.mes_actual, api.predeterminados, h);
   return {
     pedidos: { objetivo, reposicion, ventana: r.ventana },
     errores,
@@ -342,6 +348,41 @@ export function resolverParametros(v: UrlNecesidades, api: Pick<NecesidadesApi, 
     ajustada: hayVentana && r.ajustada,
     predeterminada: hayVentana && r.predeterminada,
   };
+}
+
+/**
+ * Junta errores de varias fuentes (los de la URL y los locales del campo «Otro»), en orden: el último que TIENE mensaje gana. Una clave sin
+ * mensaje (`undefined` o vacía) no pisa a otra: así soltar un error local no borra el de la URL (QA 3).
+ */
+export function combinarErrores(...fuentes: readonly Partial<Record<CampoCalculo, string | undefined>>[]): ErroresCalculo {
+  const salida: ErroresCalculo = {};
+  for (const f of fuentes) for (const [k, m] of Object.entries(f)) if (typeof m === "string" && m.trim() !== "") salida[k as CampoCalculo] = m;
+  return salida;
+}
+
+/** ¿Hay algún error con mensaje? (las claves sin mensaje no cuentan). */
+export const hayErrores = (e: Partial<Record<string, string | undefined>>): boolean => Object.values(e).some((m) => typeof m === "string" && m.trim() !== "");
+
+/** Quita la clave (no la deja en `undefined`). */
+export function sinError<K extends string>(e: Partial<Record<K, string>>, campo: K): Partial<Record<K, string>> {
+  return Object.fromEntries(Object.entries(e).filter(([k]) => k !== campo)) as Partial<Record<K, string>>;
+}
+
+/** Los avisos de la URL que se muestran (`textos`) y los que hoy se cumplen (`vigentes`). */
+export type AvisosAcumulados = { textos: readonly string[]; vigentes: readonly string[] };
+export const SIN_AVISOS: AvisosAcumulados = { textos: [], vigentes: [] };
+
+/**
+ * Suma a lo que se muestra los avisos de la URL que acaban de cumplirse (QA 7): los que dependen de los datos (ventana ajustada, `nl` perdida,
+ * cascada) llegan después que los de los parámetros inválidos, y antes se perdían si la URL traía además otro inválido. Uno ya mostrado (o
+ * cerrado) no se repite mientras siga cumpliéndose; si deja de cumplirse (la URL se reescribió) queda en pantalla, y si vuelve a cumplirse
+ * (otro enlace) reaparece. Devuelve el MISMO objeto si no cambia nada (para usarlo como estado derivado durante el render).
+ */
+export function acumularAvisos(a: AvisosAcumulados, ahora: readonly string[]): AvisosAcumulados {
+  const nuevos = ahora.filter((t, i) => !a.vigentes.includes(t) && ahora.indexOf(t) === i);
+  const siguen = a.vigentes.filter((t) => ahora.includes(t));
+  if (nuevos.length === 0 && siguen.length === a.vigentes.length) return a;
+  return { textos: [...a.textos.filter((t) => !nuevos.includes(t)), ...nuevos], vigentes: [...siguen, ...nuevos] };
 }
 
 /** Los parámetros de cálculo que coinciden con el predeterminado van en `null` (no se escriben en la URL). */
@@ -875,6 +916,11 @@ export type OpcionesAgrupar = {
   ix: Pick<Indices, "iDesde" | "iHasta">;
   /** Si un grupo se ve abierto; `porDefecto` según el nivel y el umbral. Lo elegido a mano manda. */
   abierto?: (clave: string, porDefecto: boolean) => boolean;
+  /**
+   * Sin agrupación, cuántas GMLam pintar («Mostrar más»): se ORDENAN todas y después se corta, y el Total suma todas (QA 4). Con agrupación
+   * no aplica (los grupos se pliegan).
+   */
+  limite?: number;
 };
 
 /**
@@ -893,7 +939,9 @@ export function agruparFilas(cs: readonly Calculada[], o: OpcionesAgrupar): Fila
 
   const nivelar = (lista: readonly Calculada[], k: number, padre: string) => {
     if (k >= niveles.length) {
-      for (const c of [...lista].sort(comparar)) filas.push(gmlam(c, k as 0 | 1 | 2));
+      const ordenadas = [...lista].sort(comparar);
+      const pintar = niveles.length === 0 && o.limite !== undefined ? ordenadas.slice(0, Math.max(0, o.limite)) : ordenadas;
+      for (const c of pintar) filas.push(gmlam(c, k as 0 | 1 | 2));
       return;
     }
     const nivel = niveles[k];

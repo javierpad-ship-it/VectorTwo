@@ -20,7 +20,10 @@ import {
   AYUDA_REPOSICION,
   ETIQUETA_BASE,
   ETIQUETA_CAMPO,
+  combinarErrores,
+  hayErrores,
   leerCampoDecimal,
+  sinError,
   mesCortoAnio,
   resumenParametros,
   type CampoCalculo,
@@ -93,20 +96,21 @@ export function BarraParametros({
 }) {
   const { ref: refResumen, fallo } = useFocoAlFallar();
   const [locales, setLocales] = useState<Locales>({});
-  const todos: ErroresCalculo = { ...errores, ...locales };
+  const todos: ErroresCalculo = combinarErrores(errores, locales);
   const items = itemsResumen(todos, CAMPOS);
 
   const cambiar = (c: CambiosCalculo, modo: "push" | "replace") => {
     const e = validar(c);
-    if (Object.keys(e).length > 0) fallo({ ...e, ...locales }, CAMPOS);
+    if (hayErrores(e)) fallo(combinarErrores(e, locales), CAMPOS);
     onCambiar(c, modo);
   };
-  const soltarLocal = (campo: "objetivo" | "reposicion") => setLocales((l) => ({ ...l, [campo]: undefined }));
+  // Borra la clave: dejarla en `undefined` pisaba el error de la URL y dejaba «Guardar» deshabilitado para siempre (QA 3).
+  const soltarLocal = (campo: "objetivo" | "reposicion") => setLocales((l) => sinError(l, campo));
   const confirmarDecimal = (campo: "objetivo" | "reposicion", texto: string) => {
     const r = leerCampoDecimal(texto, campo);
     if ("error" in r) {
       setLocales((l) => ({ ...l, [campo]: r.error }));
-      fallo({ ...errores, ...locales, [campo]: r.error }, CAMPOS);
+      fallo(combinarErrores(errores, locales, { [campo]: r.error }), CAMPOS);
       return;
     }
     soltarLocal(campo);
@@ -205,7 +209,7 @@ export function BarraParametros({
               </Button>
             )}
             {puedeGuardar && (
-              <Button variante="secundario" tamano="sm" onClick={onGuardar} disabled={Object.keys(todos).length > 0}>
+              <Button variante="secundario" tamano="sm" onClick={onGuardar} disabled={hayErrores(todos)}>
                 Guardar como predeterminados
               </Button>
             )}

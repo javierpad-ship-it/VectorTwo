@@ -24,8 +24,11 @@ import { AVISO_SIN_COLORES, descargarExcelNecesidades, nombreArchivoNecesidades 
 import { useAjustesNecesidades, useCalculoNecesidades, useNecesidades, usePantallaAncha } from "@/lib/necesidades/use-necesidades";
 import type { VersionPredeterminadosApi } from "@/lib/necesidades/tipos-api";
 import {
+  acumularAvisos,
   agruparFilas,
   ajusteDeFila,
+  SIN_AVISOS,
+  type AvisosAcumulados,
   anioDecision,
   calculadaDe,
   gmlamsExcel,
@@ -145,8 +148,10 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
     ...(res?.predeterminada ? [AVISO_VENTANA_PREDETERMINADA] : res?.ajustada ? [AVISO_VENTANA_AJUSTADA] : []),
     ...cascada.avisos,
   ];
-  const [avisos, setAvisos] = useState<{ clave: string; textos: readonly string[] }>({ clave: "", textos: [] });
-  if (avisosUrl.length > 0 && avisos.clave !== claveUrl) setAvisos({ clave: claveUrl, textos: avisosUrl });
+  // Se acumulan (QA 7): los que dependen de los datos llegan después que los de la URL y no se pierden si la URL trae otro inválido.
+  const [avisos, setAvisos] = useState<AvisosAcumulados>(SIN_AVISOS);
+  const siguientesAvisos = acumularAvisos(avisos, avisosUrl);
+  if (siguientesAvisos !== avisos) setAvisos(siguientesAvisos);
 
   // Un `nl` que no está en el cálculo (otra base, la línea ya no está) se quita de la URL; el aviso queda (arriba).
   const consultaSinNl = nlPerdida ? consultaNecesidades(res ? sinLosPredeterminados({ ...url, nl: null }, res.porDefecto) : { ...url, nl: null }, { ofreceAlcance: ofrece }) : null;
@@ -207,11 +212,14 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
   const claveVista = `${claveUrl}|${api?.base ?? ""}`;
   const n = limite.clave === claveVista ? limite.n : PAGINA;
   const conAgrupar = url.agrupar.length > 0;
-  const paraTabla = useMemo(() => (conAgrupar ? visibles : visibles.slice(0, n)), [conAgrupar, visibles, n]);
   const { agrupar, orden } = url;
+  // Sin agrupación se pintan `n` filas: `agruparFilas` ordena TODAS antes de cortar y el Total suma todas las visibles (QA 4).
   const filasTabla = useMemo(
-    () => (api && ix ? agruparFilas(paraTabla, { niveles: agrupar, catalogo: api.catalogo, orden, ix, abierto: (clave, d) => abiertos[clave] ?? d }) : []),
-    [api, paraTabla, agrupar, orden, ix, abiertos]
+    () =>
+      api && ix
+        ? agruparFilas(visibles, { niveles: agrupar, catalogo: api.catalogo, orden, ix, abierto: (clave, d) => abiertos[clave] ?? d, limite: conAgrupar ? undefined : n })
+        : [],
+    [api, visibles, agrupar, orden, ix, abiertos, conAgrupar, n]
   );
   const opciones = useMemo(() => (api ? opcionesFiltros(api, { genero, mundo }) : { generos: [], mundos: [], lineas: [], agrupaciones: [] }), [api, genero, mundo]);
 

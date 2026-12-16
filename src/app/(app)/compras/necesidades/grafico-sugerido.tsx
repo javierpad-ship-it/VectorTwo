@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import { ContenedorDesplazable } from "@/components/ui/contenedor-desplazable";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { GrupoNecesidades } from "@/lib/necesidades/tipos-api";
@@ -89,7 +90,8 @@ export function GraficoSugerido({ columnas }: { columnas: ColumnaSugerido[] }) {
           </li>
         ))}
       </ul>
-      <div className="overflow-x-auto">
+      {/* QA 5: a 375 px el gráfico desborda; la región que se desplaza tiene nombre y recibe el foco (flechas), como las tablas. */}
+      <ContenedorDesplazable etiqueta="Sugerido por mes" clase="overflow-x-auto rounded-md">
         <svg role="img" aria-label={resumenGrafico(columnas)} width={g.ancho} height={g.alto} viewBox={`0 0 ${g.ancho} ${g.alto}`} className="block text-tinta-suave">
           <Tramas base={base} />
           {g.marcas.map((m) => (
@@ -116,7 +118,7 @@ export function GraficoSugerido({ columnas }: { columnas: ColumnaSugerido[] }) {
             </g>
           ))}
         </svg>
-      </div>
+      </ContenedorDesplazable>
       <details>
         <summary className="inline-flex cursor-pointer items-center rounded text-sm font-medium text-marca-oscura underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11">
           Ver como tabla

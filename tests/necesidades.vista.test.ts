@@ -1,15 +1,21 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { calcularNecesidad, imiDe } from "@/lib/necesidades/calculo";
 import type { FilaEntradaApi, NecesidadesApi } from "@/lib/necesidades/tipos-api";
 import { SEMILLA_PREDETERMINADOS } from "@/lib/necesidades/parametros";
 import {
+  acumularAvisos,
   agregarCalculadas,
+  AVISO_VENTANA_AJUSTADA,
+  SIN_AVISOS,
   agruparFilas,
   ajusteDeFila,
   bandaNecesidad,
   calculadaDe,
   calcularFilas,
   celdaMes,
+  combinarErrores,
   conAjuste,
   consultaNecesidades,
   cuerpoPredeterminados,
@@ -22,6 +28,7 @@ import {
   geometriaSugerido,
   gmlamsExcel,
   gruposDelGrafico,
+  hayErrores,
   indicesDe,
   kpisDe,
   leerAjustes,
@@ -39,6 +46,7 @@ import {
   resolverParametros,
   sinAjustes,
   sinDecidirEn,
+  sinError,
   sinLosPredeterminados,
   soloLasQuePiden,
   sugeridoPorGrupo,
@@ -58,6 +66,7 @@ import { llegadasQuerySchema } from "@/lib/flujo/esquemas";
 import { construirLibroNecesidades } from "@/lib/necesidades/excel";
 import { celdasConFormula, Evaluador, esError } from "./necesidades.excel.evaluador";
 import { constante } from "./fixtures/necesidades";
+import { BarraParametros, ID_CAMPO } from "@/app/(app)/compras/necesidades/barra-parametros";
 
 /*
  * V-1 a V-8 (ficha 08l, R20–R24 y §4): la vista de Necesidades en el navegador. Todo es sintético: ids de prueba, nombres inventados y cifras
@@ -644,5 +653,173 @@ describe("X-5 · el Excel con lo que tiene la pantalla (§4.7)", () => {
       expect(esError(v), `${hoja}!${a}: ${JSON.stringify(v)}`).toBe(false);
     }
     expect(formulas).toBeGreaterThan(100);
+  });
+});
+
+describe("QA 3 · la validación con «Otro» no se pierde", () => {
+  // La secuencia de la barra: «Otro» objetivo 4 (válido con reposición 3), luego «Otro» reposición 5 → el error cruzado es de la URL.
+  const url45 = resolverParametros({ ...URL_VACIA, objetivo: 4, reposicion: 5 }, API);
+
+  it("soltar un error local borra la clave y no pisa el error de la URL", () => {
+    expect(url45.errores.objetivo).toBe("El objetivo no puede ser menor que el punto de reposición");
+    const locales = sinError({ objetivo: "Usa como máximo un decimal." }, "objetivo");
+    expect("objetivo" in locales).toBe(false);
+    expect(combinarErrores(url45.errores, locales)).toEqual(url45.errores);
+    // Aun si quedara una clave en `undefined` (el defecto de QA 3), no pisa el error ni cuenta como error.
+    expect(combinarErrores(url45.errores, { objetivo: undefined, reposicion: undefined })).toEqual(url45.errores);
+    expect(hayErrores({ objetivo: undefined, reposicion: undefined })).toBe(false);
+    expect(hayErrores(combinarErrores(url45.errores, {}))).toBe(true);
+    // El local con mensaje gana sobre el de la URL (el último que tiene mensaje).
+    expect(combinarErrores(url45.errores, { objetivo: "local" }).objetivo).toBe("local");
+  });
+
+  const pinta = (errores: Record<string, string>, pedidos = url45.pedidos) =>
+    renderToStaticMarkup(
+      createElement(BarraParametros, {
+        pedidos,
+        base: "decidido_o_propuesto",
+        incluyeSinOc: true,
+        meses: API.meses,
+        errores,
+        validar: () => ({}),
+        onCambiar: () => {},
+        ultimoValido: hayErrores(errores) ? "Mostrando el último cálculo válido (objetivo 6.0, reposición 3.0)." : null,
+        abierto: true,
+        onAlternar: () => {},
+        predeterminados: API.predeterminados,
+        difiere: true,
+        onRestablecer: () => {},
+        puedeGuardar: true,
+        onGuardar: () => {},
+      }),
+    );
+  const botonGuardar = (h: string) => h.match(/<button[^>]*>Guardar como predeterminados<\/button>/)?.[0] ?? "";
+
+  it("objetivo 4 con reposición 5: el campo queda inválido, sale el resumen y «Guardar» se deshabilita", () => {
+    const h = pinta(url45.errores);
+    expect(h).toMatch(new RegExp(`<input[^>]*id="${ID_CAMPO.objetivo}"[^>]*aria-invalid="true"`));
+    expect(h).toContain("Hay 1 dato por corregir");
+    expect(h).toContain(`href="#${ID_CAMPO.objetivo}"`);
+    expect(botonGuardar(h)).toMatch(/\sdisabled=""/);
+  });
+
+  it("«Otro» 7.5 con reposición 5: sin errores, y «Guardar» queda habilitado", () => {
+    const r = resolverParametros({ ...URL_VACIA, objetivo: 7.5, reposicion: 5 }, API);
+    expect(r.errores).toEqual({});
+    expect(r.vigentes).not.toBeNull();
+    const h = pinta(combinarErrores(r.errores, sinError({ objetivo: "viejo" }, "objetivo")), r.pedidos);
+    expect(h).not.toContain('aria-invalid="true"');
+    expect(h).not.toContain("dato por corregir");
+    expect(botonGuardar(h)).not.toBe("");
+    expect(botonGuardar(h)).not.toMatch(/\sdisabled=""/);
+  });
+});
+
+describe("QA 4 · sin agrupar, se ordena todo antes de cortar y el Total suma todo", () => {
+  // 400 líneas sintéticas con stock decreciente: las que más piden son las ÚLTIMAS de la lista (el corte previo al orden las perdía).
+  const MUCHAS = calcularFilas(api(Array.from({ length: 400 }, (_, i) => fila(`l${String(i).padStart(3, "0")}`, { stock_ini: 1000 - i * 2 }))), P);
+  const opciones = { niveles: [] as const, catalogo: CATALOGO, orden: ORDEN_POR_DEFECTO, ix: IX };
+
+  it("pinta 300, que son las primeras 300 del orden global, y el Total es de las 400", () => {
+    const completas = agruparFilas(MUCHAS, opciones).flatMap((f) => (f.tipo === "gmlam" ? [f.c] : []));
+    const filas = agruparFilas(MUCHAS, { ...opciones, limite: 300 });
+    const pintadas = filas.flatMap((f) => (f.tipo === "gmlam" ? [f.c] : []));
+    expect(pintadas).toHaveLength(300);
+    expect(pintadas.map((c) => c.fila.clave)).toEqual(completas.slice(0, 300).map((c) => c.fila.clave));
+    // La que más pide (la última de la entrada) está entre las pintadas y arriba: cortar antes de ordenar pintaba solo l000…l299.
+    expect(pintadas.some((c) => c.fila.clave === "l399")).toBe(true);
+    expect(pintadas[0].r.total_sugerido).toBe(Math.max(...MUCHAS.map((c) => c.r.total_sugerido)));
+    const totales = pintadas.map((c) => c.r.total_sugerido);
+    expect(totales).toEqual([...totales].sort((a, b) => b - a));
+    const total = filas[0];
+    expect(total.tipo).toBe("total");
+    const suma = MUCHAS.reduce((acc, c) => acc + c.r.total_sugerido, 0);
+    expect(suma).toBeGreaterThan(pintadas.reduce((acc, c) => acc + c.r.total_sugerido, 0));
+    if (total.tipo === "total") {
+      expect(total.agg.total).toBe(suma);
+      expect(total.agg.total).toBe(kpisDe(MUCHAS, { anio: 2027, soloPiden: false, minLlegada: null }).total);
+    }
+  });
+
+  it("con agrupación el límite no aplica", () => {
+    const a = agruparFilas(MUCHAS, { ...opciones, niveles: ["grupo"], limite: 10 });
+    const b = agruparFilas(MUCHAS, { ...opciones, niveles: ["grupo"] });
+    expect(a).toEqual(b);
+  });
+});
+
+describe("QA 6 · un enlace viejo con la ventana vencida se ajusta sin error (§3.2)", () => {
+  it.each([
+    ["toda la ventana antes del horizonte", { desde: "2020-01", hasta: "2020-05" }],
+    ["con primer mes, toda vencida", { desde: "2026-03", hasta: "2026-06", primer_mes: "2026-04" }],
+    ["solo «hasta», vencido", { hasta: "2026-10" }],
+    ["solo el primer mes, vencido", { primer_mes: "2026-05" }],
+  ])("%s: sin errores, con la ventana dentro del horizonte y el aviso", (_c, cambios) => {
+    const r = resolverParametros({ ...URL_VACIA, ...cambios }, API);
+    expect(r.errores).toEqual({});
+    expect(r.vigentes).not.toBeNull();
+    expect(r.ajustada || r.predeterminada).toBe(true);
+    const v = r.vigentes!.ventana;
+    for (const m of [v.desde, v.hasta, v.primer_mes]) {
+      expect(m >= MESES[0]).toBe(true);
+      expect(m <= MESES.at(-1)!).toBe(true);
+    }
+    expect(validarCalculo({ objetivo: 6, reposicion: 3, ventana: v })).toEqual({});
+  });
+
+  it("la que queda vacía usa los predeterminados ajustados; la que se recorta conserva lo que cae dentro", () => {
+    const vacia = resolverParametros({ ...URL_VACIA, desde: "2020-01", hasta: "2020-05" }, API);
+    expect(vacia.predeterminada).toBe(true);
+    expect(vacia.vigentes?.ventana).toEqual(predeterminadosResueltos(API).ventana);
+    const parcial = resolverParametros({ ...URL_VACIA, desde: "2026-06", hasta: "2027-04", primer_mes: "2026-08" }, API);
+    expect(parcial).toMatchObject({ ajustada: true, predeterminada: false, errores: {} });
+    expect(parcial.vigentes?.ventana).toEqual({ desde: "2026-12", hasta: "2027-04", primer_mes: "2026-12" });
+  });
+
+  it("dentro del horizonte, una ventana incoherente sigue siendo error (la que se arma con los select)", () => {
+    const r = resolverParametros({ ...URL_VACIA, desde: "2027-09", hasta: "2027-05" }, API);
+    expect(r.errores.desde).toBe("El primer mes no puede ser posterior al último");
+    expect(r.vigentes).toBeNull();
+    expect(r.ajustada).toBe(false);
+  });
+
+  it("una ventana vencida con otro error: el error es del otro campo, la ventana ya sale ajustada", () => {
+    const r = resolverParametros({ ...URL_VACIA, objetivo: 4, reposicion: 5, desde: "2020-01", hasta: "2020-05" }, API);
+    expect(Object.keys(r.errores)).toEqual(["objetivo"]);
+    expect(r.pedidos.ventana).toEqual(predeterminadosResueltos(API).ventana);
+  });
+});
+
+describe("QA 7 · los avisos que dependen de los datos no se pierden con otro parámetro inválido", () => {
+  const INVALIDO = "El valor de «IMI objetivo» del enlace no es válido: usamos el predeterminado.";
+  const NL = "La línea del enlace no está en el cálculo de hoy: el panel del flujo no se abrió.";
+
+  it("el de la URL llega primero y los de los datos se suman después, sin repetirse", () => {
+    const antesDeLeer = acumularAvisos(SIN_AVISOS, [INVALIDO]);
+    expect(antesDeLeer.textos).toEqual([INVALIDO]);
+    const conDatos = acumularAvisos(antesDeLeer, [INVALIDO, NL, AVISO_VENTANA_AJUSTADA]);
+    expect(conDatos.textos).toEqual([INVALIDO, NL, AVISO_VENTANA_AJUSTADA]);
+    // Estable: mismo objeto si nada cambia (estado derivado durante el render, sin bucles).
+    expect(acumularAvisos(conDatos, [INVALIDO, NL, AVISO_VENTANA_AJUSTADA])).toBe(conDatos);
+    // La URL se reescribe sin `nl`: el inválido sigue, el de `nl` ya no se cumple pero queda en pantalla.
+    const reescrita = acumularAvisos(conDatos, [INVALIDO, AVISO_VENTANA_AJUSTADA]);
+    expect(reescrita.textos).toEqual([INVALIDO, NL, AVISO_VENTANA_AJUSTADA]);
+    expect(acumularAvisos(reescrita, [INVALIDO, AVISO_VENTANA_AJUSTADA])).toBe(reescrita);
+  });
+
+  it("uno cerrado no vuelve mientras siga cumpliéndose; vuelve si se cumple de nuevo (otro enlace)", () => {
+    const a = acumularAvisos(SIN_AVISOS, [INVALIDO, AVISO_VENTANA_AJUSTADA]);
+    const cerrado = { ...a, textos: a.textos.filter((t) => t !== INVALIDO) };
+    expect(acumularAvisos(cerrado, [INVALIDO, AVISO_VENTANA_AJUSTADA])).toBe(cerrado);
+    const otraUrl = acumularAvisos(cerrado, [AVISO_VENTANA_AJUSTADA]);
+    expect(acumularAvisos(otraUrl, [INVALIDO]).textos).toEqual([AVISO_VENTANA_AJUSTADA, INVALIDO]);
+  });
+
+  it("la ventana vencida con un objetivo inválido en la URL: ambos avisos (el caso de QA)", () => {
+    const url = conUrl("objetivo=abc&desde=2020-01&hasta=2020-05");
+    expect(url.invalidos.length).toBeGreaterThan(0);
+    const r = resolverParametros(url.valores, API);
+    expect(r.errores).toEqual({});
+    expect(r.predeterminada || r.ajustada).toBe(true);
   });
 });

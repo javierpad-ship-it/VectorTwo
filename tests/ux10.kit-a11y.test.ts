@@ -208,7 +208,9 @@ describe("R9 · región desplazable de DataTable sin encabezado fijo", () => {
 
   it("las clases de foco se suman solo con desborde (estática)", () => {
     const t = fuente("src/components/ui/contenedor-desplazable.tsx");
-    expect(t).toContain("desborda ? `${CLASE_CONTENEDOR_DESPLAZABLE} ${CLASE_FOCO_DESPLAZABLE}` : CLASE_CONTENEDOR_DESPLAZABLE");
+    // 08l (QA 5): las clases del contenedor se pueden cambiar (el gráfico de Necesidades va sin borde); por defecto, las de la tabla.
+    expect(t).toContain("clase = CLASE_CONTENEDOR_DESPLAZABLE,");
+    expect(t).toContain("desborda ? `${clase} ${CLASE_FOCO_DESPLAZABLE}` : clase");
     expect(fuente("src/components/ui/data-table.tsx")).not.toMatch(/^"use client"/);
   });
 });
