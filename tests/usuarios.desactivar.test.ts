@@ -5,13 +5,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * `signOut(id)` anterior pasaba un id donde auth-js espera un JWT) y reactivar
  * lo desbloquea. Si Auth falla el perfil no se toca; si falla el perfil, el
  * bloqueo vuelve a como estaba. Datos sintéticos; la base se simula.
+ * SEG 1: el perfil se guarda con `guardar_perfil_usuario` (rpc) y la contraseña va sola (`400 clave_sola`).
  */
 
-const ACTOR = { id: "00000000-0000-4000-8000-000000000001", rol: "admin", activo: true };
+const ACTOR = { id: "00000000-0000-4000-8000-000000000001", email: "admin@ejemplo.test", nombre: "Admin", rol: "admin", activo: true };
 const OBJETIVO_ID = "00000000-0000-4000-8000-000000000002";
 
-type Perfil = { id: string; email: string; nombre: string | null; rol: string; activo: boolean };
-const perfilObjetivo = (activo: boolean): Perfil => ({ id: OBJETIVO_ID, email: "otra@ejemplo.test", nombre: null, rol: "planner", activo });
+type Perfil = { id: string; email: string; nombre: string | null; rol: string; activo: boolean; created_at: string; updated_at: string };
+const perfilObjetivo = (activo: boolean): Perfil => ({
+  id: OBJETIVO_ID,
+  email: "otra@ejemplo.test",
+  nombre: null,
+  rol: "planner",
+  activo,
+  created_at: "2026-01-01T00:00:00+00:00",
+  updated_at: "2026-01-01T00:00:00+00:00",
+});
 
 const estado = {
   objetivo: perfilObjetivo(true),
@@ -25,22 +34,16 @@ const actualizarPerfil = vi.fn();
 function fakeDb() {
   return {
     auth: { admin: { updateUserById, signOut } },
+    rpc: async (fn: string, args: { p: { cambios: object } }) => {
+      actualizarPerfil(args.p.cambios);
+      return estado.errorPerfil ? { data: null, error: estado.errorPerfil } : { data: { perfil: { ...estado.objetivo, ...args.p.cambios }, eventos: 1 }, error: null };
+    },
     from: () => ({
       select: () => ({
         eq: () => ({ maybeSingle: async () => ({ data: estado.objetivo, error: null }) }),
         then: (res: (v: unknown) => unknown) => res({ data: [ACTOR, estado.objetivo], error: null }),
       }),
-      update: (cambios: object) => {
-        actualizarPerfil(cambios);
-        return {
-          eq: () => ({
-            select: () => ({
-              single: async () =>
-                estado.errorPerfil ? { data: null, error: estado.errorPerfil } : { data: { ...estado.objetivo, ...cambios }, error: null },
-            }),
-          }),
-        };
-      },
+      insert: async () => ({ error: null }),
     }),
   };
 }
@@ -84,10 +87,11 @@ describe("PATCH /api/usuarios/[id]: activar y desactivar", () => {
     expect(actualizarPerfil).toHaveBeenCalledWith({ activo: true });
   });
 
-  it("contraseña y bloqueo viajan en una sola llamada a Auth", async () => {
-    await patch({ activo: false, password: "una-clave-larga-1" });
-    expect(updateUserById).toHaveBeenCalledTimes(1);
-    expect(updateUserById).toHaveBeenCalledWith(OBJETIVO_ID, { password: "una-clave-larga-1", ban_duration: "876000h" });
+  it("SEG 1: contraseña y bloqueo juntos se rechazan (400 clave_sola) sin tocar Auth", async () => {
+    const r = await patch({ activo: false, password: "una-clave-larga-1" });
+    expect(r.status).toBe(400);
+    expect(((await r.json()) as { codigo: string }).codigo).toBe("clave_sola");
+    expect(updateUserById).not.toHaveBeenCalled();
   });
 
   it("cambiar solo el nombre no toca Auth", async () => {

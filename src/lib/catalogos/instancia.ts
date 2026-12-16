@@ -85,7 +85,7 @@ const app = crearCatalogosApp({
 export const cacheCatalogos: CacheCatalogos = app.cache;
 
 /**
- * Olvida todos los catálogos guardados y descarta las lecturas en vuelo. La llaman `BotonSalir` (antes de `signOut`) y el
+ * Olvida todos los catálogos guardados y descarta las lecturas en vuelo. La llaman `BotonSalir` (antes de `signOut({ scope: "local" })`) y el
  * «Reintentar» de las pantallas de error (`error.tsx` y `global-error.tsx`), antes de `retry()`.
  */
 export function vaciarCatalogos(): void {
@@ -94,7 +94,7 @@ export function vaciarCatalogos(): void {
 
 /**
  * Salir (seguridad M1): vacía los catálogos y cierra la caché para quien sale, de modo que una lectura tardía con esa sesión no la vuelva
- * a llenar. La llama `BotonSalir` antes de `signOut()`; el próximo `SIGNED_IN` (o un dueño distinto) la abre.
+ * a llenar. La llama `BotonSalir` antes de `signOut({ scope: "local" })`; el próximo `SIGNED_IN` (o un dueño distinto) la abre.
  */
 export function cerrarCatalogos(): void {
   app.cerrar();

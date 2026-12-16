@@ -60,6 +60,14 @@ export const MENSAJE_CALCULO_EN_CURSO = "Hay otro cálculo de curvas en curso. E
 /** `codigo` solo viene en los errores que la pantalla debe distinguir sin leer el texto (`lectura_lenta`). */
 export type DescripcionErrorDb = { status: number; mensaje: string; codigo?: string };
 
+/**
+ * SEG 1 (D-11, decisión 509): el trigger `perfiles_conserva_admin` de la `0059` rechaza con `check_violation` y un mensaje que empieza por
+ * `perfiles_conserva_admin:` todo cambio o borrado que dejaría el sistema sin un admin activo (también en una carrera entre dos admins).
+ * Es una rama propia, antes del `23514` genérico (que daría 400): `409 ultimo_admin` con el mensaje de siempre.
+ */
+export const MARCA_ULTIMO_ADMIN = "perfiles_conserva_admin";
+export const MENSAJE_ULTIMO_ADMIN = "El sistema debe conservar al menos un administrador activo.";
+
 export const MENSAJE_DB_INESPERADO = "Error inesperado en la base de datos.";
 
 /** Qué dice cada índice único cuando se viola. Se busca por prefijo del nombre del índice. */
@@ -495,6 +503,10 @@ export function describirErrorDb(
   details?: string | null
 ): DescripcionErrorDb {
   const texto = `${nombreConstraint(message) ?? ""} ${message} ${details ?? ""}`;
+
+  if (message.includes(MARCA_ULTIMO_ADMIN)) {
+    return { status: 409, mensaje: MENSAJE_ULTIMO_ADMIN, codigo: "ultimo_admin" };
+  }
 
   if (code === CODIGO_BLOQUEO || /calculo_en_curso/.test(message)) {
     return { status: 409, mensaje: MENSAJE_CALCULO_EN_CURSO };

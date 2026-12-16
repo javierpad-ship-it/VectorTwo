@@ -186,11 +186,11 @@ describe("R-10 · los dos clientes con `fetch` propio también avisan", () => {
 });
 
 describe("R-10 · vaciado e importaciones del módulo de catálogos", () => {
-  it("`BotonSalir` llama a `cerrarCatalogos()` (vacía y cierra, seguridad M1) antes de `signOut()`", () => {
+  it("`BotonSalir` llama a `cerrarCatalogos()` (vacía y cierra, seguridad M1) antes de `signOut({ scope: \"local\" })` (SEG 1)", () => {
     const t = sinComentarios(fuente("src/components/layout/boton-salir.tsx"));
     expect(t).toMatch(/import \{ cerrarCatalogos \} from "@\/lib\/catalogos\/instancia";/);
     const vaciar = t.indexOf("cerrarCatalogos();");
-    const salir = t.indexOf(".auth.signOut()");
+    const salir = t.indexOf('.auth.signOut({ scope: "local" })');
     expect(vaciar).toBeGreaterThan(-1);
     expect(salir).toBeGreaterThan(vaciar);
   });

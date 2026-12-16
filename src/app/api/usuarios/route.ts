@@ -4,6 +4,8 @@ import { requireAdmin, requireVerUsuarios } from "@/lib/auth/guard";
 import { error, leerCuerpo, ok } from "@/lib/api/respuestas";
 import { traducirErrorDb } from "@/lib/api/errores-db";
 import { crearUsuarioSchema } from "@/lib/usuarios/esquemas";
+import { actorDeEvento } from "@/lib/usuarios/registro-eventos";
+import { leerResultadoGuardarPerfil } from "@/lib/usuarios/servicio";
 import { traducirErrorAuth } from "@/lib/usuarios/errores-auth";
 import { leerAsignaciones } from "@/lib/responsables/consultas";
 import { contarPorPerfil } from "@/lib/responsables/reglas";
@@ -33,9 +35,12 @@ export async function GET() {
   return ok(data.map((perfil) => ({ ...perfil, responsabilidades: conteo.get(perfil.id) ?? 0 })));
 }
 
-/** Crea el usuario en Auth y su perfil. Si el perfil falla, deshace el usuario de Auth. */
+/**
+ * Crea el usuario en Auth y su perfil. SEG 1 (D-06): el perfil y su evento `crear` se escriben juntos con `guardar_perfil_usuario` (una
+ * transacción). Si eso falla, deshace el usuario de Auth. Respuesta `201 { data: perfil }`.
+ */
 export async function POST(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { perfil: actor, rol, response } = await requireAdmin();
   if (response) return response;
 
   const { datos, respuesta } = await leerCuerpo(request, crearUsuarioSchema);
@@ -51,21 +56,21 @@ export async function POST(request: NextRequest) {
   if (errAuth) return traducirErrorAuth(errAuth, "crear usuario");
   if (!creado.user) return error("No se pudo crear el usuario.", 500);
 
-  const { data: perfil, error: errPerfil } = await db
-    .from("perfiles")
-    .insert({
-      id: creado.user.id,
-      email: datos.email,
-      nombre: datos.nombre || null,
-      rol: datos.rol,
-    })
-    .select("*")
-    .single();
+  const { data: guardado, error: errPerfil } = await db.rpc("guardar_perfil_usuario", {
+    p: {
+      modo: "crear",
+      objetivo_id: creado.user.id,
+      solicitud_id: crypto.randomUUID(),
+      actor: actorDeEvento(actor, rol),
+      cambios: { email: datos.email, nombre: datos.nombre || null, rol: datos.rol },
+    },
+  });
+  const perfil = errPerfil ? null : leerResultadoGuardarPerfil(guardado);
 
-  if (errPerfil) {
+  if (errPerfil || !perfil) {
     const { error: errDeshacer } = await db.auth.admin.deleteUser(creado.user.id);
     if (errDeshacer) console.error("[auth] crear usuario: no se pudo deshacer el usuario de Auth", creado.user.id, errDeshacer.message);
-    return traducirErrorDb(errPerfil, "crear usuario: crear perfil");
+    return errPerfil ? traducirErrorDb(errPerfil, "crear usuario: crear perfil") : error("No se pudo crear el usuario.", 500);
   }
 
   return ok(perfil, 201);
