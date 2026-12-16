@@ -60,7 +60,12 @@ export type ConfirmacionDiferida = {
 export function crearConfirmacionDiferida(
   externoInicial: string,
   espera = ESPERA_BUSQUEDA_MS,
-  reloj: { poner: typeof setTimeout; quitar: typeof clearTimeout } = { poner: setTimeout, quitar: clearTimeout },
+  // Envueltas en flechas: llamadas como `reloj.poner(...)` con las funciones del navegador tal cual, `this` sería `reloj` y Chromium
+  // lanza «TypeError: Illegal invocation» (en Node no falla, por eso las pruebas con reloj real no lo veían).
+  reloj: { poner: typeof setTimeout; quitar: typeof clearTimeout } = {
+    poner: ((fn: () => void, ms?: number) => setTimeout(fn, ms)) as typeof setTimeout,
+    quitar: ((id?: ReturnType<typeof setTimeout>) => clearTimeout(id)) as typeof clearTimeout,
+  },
 ): ConfirmacionDiferida {
   let pendiente: ReturnType<typeof setTimeout> | null = null;
   let externo = externoInicial;
