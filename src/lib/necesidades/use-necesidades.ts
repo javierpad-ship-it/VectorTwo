@@ -71,11 +71,16 @@ export function useAjustesNecesidades(perfilId: string, kPrima: Mes | null) {
     const leidos = leerAjustes(texto);
     return kPrima === null ? leidos : descartarAjustesVencidos(leidos, kPrima);
   }, [texto, kPrima]);
+  // Escriben sobre lo guardado EN ESE MOMENTO (no sobre el render anterior): dos ajustes seguidos no se pisan.
+  const vigentes = useCallback(() => {
+    const leidos = leerAjustes(almacenSesion.leer(clave));
+    return kPrima === null ? leidos : descartarAjustesVencidos(leidos, kPrima);
+  }, [clave, kPrima]);
   const fijar = useCallback(
-    (gmlam: string, mes: Mes, unidades: number) => almacenSesion.escribir(clave, JSON.stringify(conAjuste(ajustes, gmlam, mes, unidades))),
-    [clave, ajustes]
+    (gmlam: string, mes: Mes, unidades: number) => almacenSesion.escribir(clave, JSON.stringify(conAjuste(vigentes(), gmlam, mes, unidades))),
+    [clave, vigentes]
   );
-  const quitar = useCallback((gmlam?: string) => almacenSesion.escribir(clave, JSON.stringify(sinAjustes(ajustes, gmlam))), [clave, ajustes]);
+  const quitar = useCallback((gmlam?: string) => almacenSesion.escribir(clave, JSON.stringify(sinAjustes(vigentes(), gmlam))), [clave, vigentes]);
   return { ajustes, fijar, quitar };
 }
 

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { formatearNumero, instantePantalla } from "@/lib/formato";
@@ -31,16 +31,48 @@ import {
  * de cierre con su banda (glifo y nombre para el lector: el color nunca va solo) y, en los meses que reponen, «IMI base → cierre»; abajo la
  * sugerida en negrita. Presentacional.
  *
- * TODO E2 (ficha 08l §4.6): el nombre de la GMLam pasa a ser un botón que abre el panel del flujo (y un clic en la fila, su atajo). En E1 es
- * texto: no hay panel todavía.
+ * El nombre de la GMLam es un botón que abre el panel del flujo (§4.5 y §4.6); un clic con el mouse en cualquier parte de la fila es su atajo
+ * (`abrirDesdeClic`). La fila no es un botón entero: con teclado se usa el botón.
  */
+
+/** Lo que ya es interactivo: un clic ahí no abre el panel. */
+const INTERACTIVO = "a, button, input, select, textarea, summary, label, [role=button], [data-no-abrir]";
+
+/**
+ * Atajo de mouse (§4.5): un clic en la fila (o la tarjeta) que no cayó en un control busca el botón `data-abrir-nl` de ese renglón, le da el
+ * foco (así el panel lo devuelve al cerrar) y lo pulsa. Con texto seleccionado no hace nada (se estaba copiando).
+ */
+export function abrirDesdeClic(e: MouseEvent<HTMLElement>, contenedor: "tr" | "[data-tarjeta-gmlam]"): void {
+  const objetivo = e.target as HTMLElement;
+  if (objetivo.closest(INTERACTIVO)) return;
+  if ((window.getSelection?.()?.toString() ?? "") !== "") return;
+  const boton = objetivo.closest(contenedor)?.querySelector<HTMLButtonElement>("button[data-abrir-nl]");
+  if (!boton) return;
+  boton.focus();
+  boton.click();
+}
+
+/** El botón que abre el panel del flujo de una GMLam (lleva `data-abrir-nl` para el atajo y para devolverle el foco). */
+export function BotonAbrirPanel({ clave, onAbrir, children, className = "" }: { clave: string; onAbrir: (clave: string) => void; children: ReactNode; className?: string }) {
+  return (
+    <button
+      type="button"
+      data-abrir-nl={clave}
+      aria-haspopup="dialog"
+      onClick={() => onAbrir(clave)}
+      className={`rounded-sm text-left font-medium text-tinta underline decoration-borde underline-offset-2 hover:text-marca-oscura hover:decoration-marca focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11 ${className}`}
+    >
+      {children}
+    </button>
+  );
+}
 
 const unidades = (n: number): string => formatearNumero(Math.round(n) || 0);
 
 const CLASE_FILA = (f: FilaTabla): string | undefined => {
   if (f.tipo === "total") return "bg-neutro-suave font-semibold";
   if (f.tipo === "grupo") return f.nivel === 1 ? "bg-fondo font-semibold" : "bg-fondo/60 font-medium";
-  return undefined;
+  return "cursor-pointer hover:bg-fondo/60";
 };
 
 /** La pastilla del IMI: el número (o «base → cierre») con su banda y su glifo; el nombre de la banda va en `lectura` para el lector de pantalla. */
@@ -122,7 +154,7 @@ export function BadgeDecision({ d }: { d: DecisionAnioApi }) {
   );
 }
 
-function CeldaNombre({ fila, onAlternar }: { fila: FilaTabla; onAlternar: (clave: string, abierto: boolean) => void }) {
+function CeldaNombre({ fila, onAlternar, onAbrir }: { fila: FilaTabla; onAlternar: (clave: string, abierto: boolean) => void; onAbrir: (clave: string) => void }) {
   if (fila.tipo === "total") {
     return (
       <span>
@@ -149,15 +181,17 @@ function CeldaNombre({ fila, onAlternar }: { fila: FilaTabla; onAlternar: (clave
   const sangria = fila.nivel === 2 ? "pl-7" : fila.nivel === 1 ? "pl-4" : "";
   return (
     <div className={`space-y-0.5 ${sangria}`}>
-      <p className="font-medium text-tinta">
-        {n.linea} · {n.agrupacion}
+      <p>
+        <BotonAbrirPanel clave={fila.c.fila.clave} onAbrir={onAbrir}>
+          {n.linea} · {n.agrupacion}
+        </BotonAbrirPanel>
       </p>
       <p className="text-xs text-tinta-suave">
         {n.genero} · {n.mundo}
       </p>
       {n.equivalencias.length > 0 && <p className="text-xs text-tinta-suave">Suma {textoEquivalencias(n.equivalencias)}</p>}
       {fila.c.conAjustes && (
-        <p>
+        <p className="whitespace-nowrap">
           <Badge tono="aviso">con ajustes</Badge>
         </p>
       )}
@@ -184,6 +218,7 @@ export function TablaNecesidades({
   orden,
   onOrdenar,
   onAlternar,
+  onAbrir,
   vacio,
 }: {
   filas: FilaTabla[];
@@ -198,11 +233,13 @@ export function TablaNecesidades({
   orden: OrdenNecesidades;
   onOrdenar: (clave: ClaveOrden) => void;
   onAlternar: (clave: string, abierto: boolean) => void;
+  /** Abre el panel del flujo de la GMLam (botón del nombre y clic en la fila). */
+  onAbrir: (clave: string) => void;
   vacio: ReactNode;
 }) {
   const agregado = (f: FilaTabla): Agregado | null => (f.tipo === "gmlam" ? null : f.agg);
   const columnas: Columna<FilaTabla>[] = [
-    { clave: "gmlam", titulo: "Línea · agrupación", fija: true, ordenable: true, render: (f) => <CeldaNombre fila={f} onAlternar={onAlternar} /> },
+    { clave: "gmlam", titulo: "Línea · agrupación", fija: true, ordenable: true, render: (f) => <CeldaNombre fila={f} onAlternar={onAlternar} onAbrir={onAbrir} /> },
     {
       clave: "decision",
       titulo: `Decisión ${anio}`,
@@ -276,20 +313,23 @@ export function TablaNecesidades({
   const claveOrden: Record<string, ClaveOrden> = { gmlam: "gmlam", total: "total", "llegadas-n": "llegadas" };
   const columnaOrden = Object.entries(claveOrden).find(([, v]) => v === orden.clave)?.[0] ?? "total";
   return (
-    <DataTable
-      etiqueta="Necesidades de compra por línea y agrupación"
-      encabezadoFijo
-      columnas={columnas}
-      grupos={[{ clave: "meses", titulo: "IMI a 3 meses y llegada sugerida", ayuda: AYUDA_IMI_3 }]}
-      filas={filas}
-      claveFila={(f) => f.clave}
-      claseFila={CLASE_FILA}
-      ordenActual={{ clave: columnaOrden, dir: orden.dir }}
-      onOrdenar={(c) => {
-        const clave = claveOrden[c];
-        if (clave) onOrdenar(clave);
-      }}
-      vacio={vacio}
-    />
+    // Atajo de mouse: el clic en la fila abre el panel (el teclado usa el botón del nombre, que es el control real).
+    <div onClick={(e) => abrirDesdeClic(e, "tr")}>
+      <DataTable
+        etiqueta="Necesidades de compra por línea y agrupación"
+        encabezadoFijo
+        columnas={columnas}
+        grupos={[{ clave: "meses", titulo: "IMI a 3 meses y llegada sugerida", ayuda: AYUDA_IMI_3 }]}
+        filas={filas}
+        claveFila={(f) => f.clave}
+        claseFila={CLASE_FILA}
+        ordenActual={{ clave: columnaOrden, dir: orden.dir }}
+        onOrdenar={(c) => {
+          const clave = claveOrden[c];
+          if (clave) onOrdenar(clave);
+        }}
+        vacio={vacio}
+      />
+    </div>
   );
 }

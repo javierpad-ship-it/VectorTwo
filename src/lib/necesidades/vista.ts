@@ -147,6 +147,8 @@ export type UrlNecesidades = FiltrosCompartidos & {
   minLlegada: number | null;
   agrupar: NivelAgrupacion[];
   orden: OrdenNecesidades;
+  /** La GMLam cuyo panel del flujo está abierto (`nl=<gml_id>|<agrupacion_marca_id>`, §4.6); `null` = cerrado. */
+  nl: string | null;
 };
 
 export type LecturaUrlNecesidades = { valores: UrlNecesidades; invalidos: CampoCalculo[] };
@@ -171,6 +173,16 @@ export function leerMinimoLlegada(crudo: string | null): number | null {
   if (!/^\d+$/.test(t)) return null;
   const n = Number(t);
   return n > 0 && n <= MAX_MIN_LLEGADA ? n : null;
+}
+
+const UUID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+const CLAVE_GMLAM = new RegExp(`^${UUID}\\|${UUID}$`);
+
+/** La clave de una GMLam (`<gml_id>|<agrupacion_marca_id>`, dos UUID) o `null`: un `nl` con otra forma no abre nada. */
+export function leerClaveGmlam(crudo: string | null): string | null {
+  if (crudo === null) return null;
+  const t = crudo.trim().toLowerCase();
+  return CLAVE_GMLAM.test(t) ? t : null;
 }
 
 function leerAgrupar(crudo: string | null): NivelAgrupacion[] {
@@ -225,6 +237,7 @@ export function leerUrlNecesidades(get: (clave: string) => string | null): Lectu
       minLlegada: leerMinimoLlegada(get("min_llegada")),
       agrupar: leerAgrupar(get("agrupar")),
       orden: { clave: ordenClave, dir: dir === "asc" || dir === "desc" ? dir : DIR_INICIAL[ordenClave] },
+      nl: leerClaveGmlam(get("nl")),
     },
     invalidos,
   };
@@ -256,6 +269,7 @@ export function consultaNecesidades(v: UrlNecesidades, opciones: { ofreceAlcance
     q.set("orden", v.orden.clave);
     q.set("dir", v.orden.dir);
   }
+  if (v.nl !== null) q.set("nl", v.nl);
   return q.toString();
 }
 
@@ -436,7 +450,7 @@ export function calcularFilas(api: Pick<NecesidadesApi, "filas" | "meses">, p: P
 
 export type NombresFila = { genero: string; mundo: string; linea: string; agrupacion: string; ruta: string; equivalencias: string[] };
 
-export function nombresDeFila(f: FilaEntradaApi, c: CatalogoNecesidadesApi): NombresFila {
+export function nombresDeFila(f: Pick<FilaEntradaApi, "g" | "m" | "l" | "a" | "eqs">, c: CatalogoNecesidadesApi): NombresFila {
   const genero = c.generos[f.g]?.nombre ?? "—";
   const mundo = c.mundos[f.m]?.nombre ?? "—";
   const linea = c.lineas[f.l]?.nombre ?? "—";
@@ -489,7 +503,7 @@ export function opcionesFiltros(api: Pick<NecesidadesApi, "catalogo" | "filas">,
 // ─── Decisión (R16) ───
 
 /** La decisión de la fila en un año; sin registro del año, «Sin proyección». */
-export function decisionDe(f: FilaEntradaApi, anio: number): DecisionAnioApi {
+export function decisionDe(f: Pick<FilaEntradaApi, "decision">, anio: number): DecisionAnioApi {
   return f.decision[anio] ?? { estado: "sin_proyeccion", venta_anio: 0 };
 }
 
@@ -1052,3 +1066,63 @@ export function cuerpoPredeterminados(
 /** «del mes +1 al +7, primer mes +2» (cómo se guardan: relativos al mes actual, Q8). */
 export const textoOffsets = (p: { desde_offset: number; hasta_offset: number; lead_meses: number }): string =>
   `meses +${p.desde_offset} a +${p.hasta_offset} desde el actual; primer mes +${p.lead_meses}`;
+
+// ─── Panel del flujo y Excel (§4.6 y §4.7) ───
+
+/** Los parámetros con que se calculó la tabla, en la forma del panel del flujo y del Excel (índices de `meses`, 0 = `k'+1`). */
+export type ParametrosConIndices = Indices & { objetivo: number; reposicion: number; incluyeSinOc: boolean; base: BaseVenta };
+
+export const parametrosConIndices = (p: ParametrosCalculoVista, ix: Indices, base: BaseVenta): ParametrosConIndices => ({
+  objetivo: p.objetivo,
+  reposicion: p.reposicion,
+  iDesde: ix.iDesde,
+  iHasta: ix.iHasta,
+  iPrimer: ix.iPrimer,
+  incluyeSinOc: p.incluyeSinOc,
+  base,
+});
+
+/** La GMLam del panel abierto (`nl`), entre TODAS las calculadas (el panel sigue abierto aunque un filtro la oculte); `null` si no está. */
+export const calculadaDe = (cs: readonly Calculada[], nl: string | null): Calculada | null => (nl === null ? null : (cs.find((c) => c.fila.clave === nl) ?? null));
+
+/** Lo que exporta el Excel: cada GMLam filtrada con su resultado (ya con los ajustes de la sesión) y su ajuste por mes. */
+export function gmlamsExcel(cs: readonly Calculada[], ajustes: AjustesSesion, meses: readonly Mes[]): { fila: FilaEntradaApi; resultado: ResultadoNecesidad; ajuste?: number[] }[] {
+  return cs.map((c) => {
+    const ajuste = ajusteDeFila(ajustes, c.fila.clave, meses);
+    return ajuste ? { fila: c.fila, resultado: c.r, ajuste } : { fila: c.fila, resultado: c.r };
+  });
+}
+
+/**
+ * `GET /api/flujo/llegadas` UNA vez para el Excel, con los filtros compartidos (y «Mis líneas»): la regla del comprador (decisión 297) la
+ * aplica el servidor. El libro se queda con las llegadas de las GMLam exportadas.
+ */
+export function urlLlegadasExcel(f: Pick<FiltrosCompartidos, "genero" | "mundo" | "linea" | "agrupacion">, mias: boolean): string {
+  const q = new URLSearchParams();
+  if (f.genero) q.set("genero_id", f.genero);
+  if (f.mundo) q.set("mundo_id", f.mundo);
+  if (f.linea) q.set("linea_id", f.linea);
+  if (f.agrupacion) q.set("agrupacion_marca_id", f.agrupacion);
+  if (mias) q.set("mio", "1");
+  const s = q.toString();
+  return s === "" ? "/api/flujo/llegadas" : `/api/flujo/llegadas?${s}`;
+}
+
+/** Los filtros de la pantalla en palabras, para la hoja Resumen: «Género: HOMBRE · Grupo: Mujer, Otros · búsqueda: denim» o «Sin filtros». */
+export function textoFiltrosExcel(
+  f: Pick<UrlNecesidades, "genero" | "mundo" | "linea" | "agrupacion" | "grupos" | "decisiones" | "q">,
+  o: { catalogo: CatalogoNecesidadesApi; mias: boolean; anio: number },
+): string {
+  const nombre = (lista: readonly { id: string | null; nombre: string }[], id: string | null) => (id === null ? null : (lista.find((x) => x.id === id)?.nombre ?? null));
+  const partes = [
+    o.mias ? "Mis líneas" : null,
+    nombre(o.catalogo.generos, f.genero) ? `Género: ${nombre(o.catalogo.generos, f.genero)}` : null,
+    nombre(o.catalogo.mundos, f.mundo) ? `Mundo: ${nombre(o.catalogo.mundos, f.mundo)}` : null,
+    nombre(o.catalogo.lineas, f.linea) ? `Línea: ${nombre(o.catalogo.lineas, f.linea)}` : null,
+    nombre(o.catalogo.agrupaciones, f.agrupacion) ? `Agrupación: ${nombre(o.catalogo.agrupaciones, f.agrupacion)}` : null,
+    f.grupos.length > 0 ? `Grupo: ${f.grupos.map(etiquetaGrupo).join(", ")}` : null,
+    f.decisiones.length > 0 ? `Decisión ${o.anio}: ${f.decisiones.map((d) => ETIQUETA_DECISION[d]).join(", ")}` : null,
+    f.q.trim() !== "" ? `búsqueda: ${f.q.trim()}` : null,
+  ].filter((x): x is string => x !== null);
+  return partes.length > 0 ? partes.join(" · ") : "Sin filtros";
+}

@@ -18,12 +18,10 @@ import { useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion"
 import type { Rol } from "@/lib/auth/roles";
 import { ETIQUETA_ETAPA } from "@/lib/compras/etapas";
 import { ETIQUETA_ESTADO_LLEGADA, type LlegadaApi, type LlegadasApi } from "@/lib/flujo/tipos-api";
-import { fechaPantalla } from "@/lib/formato";
+import { instantePantalla } from "@/lib/formato";
 import type { ResultadoNecesidad } from "@/lib/necesidades/calculo";
 import type { BaseVenta, CatalogoNecesidadesApi, FilaEntradaApi, Mes } from "@/lib/necesidades/tipos-api";
 import {
-  CLASE_BANDA_PANEL,
-  ETIQUETA_ESTADO_DECISION,
   TEXTO_ANTES_VENTANA,
   TEXTO_DESPUES_VENTANA,
   TEXTO_LLEGADAS_ERROR,
@@ -31,20 +29,15 @@ import {
   TEXTO_QUITAR_AJUSTES,
   TEXTO_SIN_CUBRIR,
   TEXTO_SIN_DECIDIR,
-  TONO_ESTADO_DECISION,
   celdaImiPanel,
   cifra,
   columnasPanel,
-  decisionDelAnio,
   detalleDecision,
   detallePorMes,
   equivalenciasDeFila,
-  expandirDispersa,
   leerAjuste,
   mesCorto,
   notaDeCalculo,
-  rutaDeFila,
-  sinDecidirEnMes,
   textoEmbarquePaquete,
   textoOtrasLineas,
   textoUnidades,
@@ -53,7 +46,9 @@ import {
   urlLlegadasGmlam,
   type ColumnaPanel,
 } from "@/lib/necesidades/vista-panel";
+import { CLASE_BANDA_NECESIDAD, decisionDe, ETIQUETA_DECISION, expandir, nombresDeFila, sinDecidirEn, TONO_DECISION } from "@/lib/necesidades/vista";
 import { GraficoFlujo } from "./grafico-flujo";
+import { textoEquivalencias } from "./tabla-necesidades";
 
 /** Los parámetros con que se calculó `resultado` (los índices son de `meses`, 0 = `k'+1`). */
 export type ParametrosPanelFlujo = {
@@ -104,16 +99,17 @@ const CLASE_TRAMO: Record<ColumnaPanel["tramo"], string> = { antes: "bg-neutro-s
 export function PanelFlujo(props: PanelFlujoProps) {
   const { fila, catalogo, meses, extra, parametros: p, resultado: r, ajuste, onAjustar, onQuitarAjustes, rol, laminaId, filtrosFlujo, onCerrar, focoAlCerrar } = props;
   const n = meses.length;
-  const ruta = rutaDeFila(fila, catalogo);
+  const ruta = nombresDeFila(fila, catalogo).ruta;
   const equivalencias = equivalenciasDeFila(fila, catalogo);
   const cols = useMemo(() => columnasPanel(meses, extra, p), [meses, extra, p]);
   const tramos = tramosDe(cols);
   const anio = Number((meses[p.iDesde] ?? meses[0] ?? "0000").slice(0, 4));
-  const decision = decisionDelAnio(fila, anio);
-  const detalle = detalleDecision(decision, fechaPantalla);
-  const conOc = useMemo(() => expandirDispersa(fila.con_oc, n), [fila.con_oc, n]);
-  const posibles = useMemo(() => expandirDispersa(fila.posibles, n), [fila.posibles, n]);
-  const reposicionIc = useMemo(() => expandirDispersa(fila.reposicion_ic, n), [fila.reposicion_ic, n]);
+  const decision = decisionDe(fila, anio);
+  // `fecha` es el `decidido_at` (un instante con zona): el día de Lima, como la celda de la tabla.
+  const detalle = detalleDecision(decision, (iso) => instantePantalla(iso, false));
+  const conOc = useMemo(() => expandir(fila.con_oc, n), [fila.con_oc, n]);
+  const posibles = useMemo(() => expandir(fila.posibles, n), [fila.posibles, n]);
+  const reposicionIc = useMemo(() => expandir(fila.reposicion_ic, n), [fila.reposicion_ic, n]);
   const hayIc = reposicionIc.some((x) => x !== 0);
   const conAjustes = (ajuste ?? []).some((x) => x !== 0);
   const nota = notaDeCalculo(r, meses, p);
@@ -188,12 +184,12 @@ export function PanelFlujo(props: PanelFlujoProps) {
   const mesesGrafico = meses.slice(0, ultimaReal.length);
 
   return (
-    <Modal titulo={ruta} descripcion={equivalencias.length > 0 ? `GMLE con ${equivalencias.length} componentes: ${equivalencias.map((e) => e.nombre).join(", ")}` : undefined} onCerrar={onCerrar} lateral pie={pie} focoAlCerrar={focoAlCerrar}>
+    <Modal titulo={ruta} descripcion={equivalencias.length > 0 ? `Suma ${textoEquivalencias(equivalencias.map((e) => e.nombre))}` : undefined} onCerrar={onCerrar} lateral pie={pie} focoAlCerrar={focoAlCerrar}>
       <div className="space-y-4" data-panel-flujo>
         <section aria-label="Decisión y venta del año" className="space-y-1 text-sm">
           <p className="flex flex-wrap items-center gap-2">
             <span className="text-tinta-suave">Decisión {anio}:</span>
-            <Badge tono={TONO_ESTADO_DECISION[decision.estado]}>{ETIQUETA_ESTADO_DECISION[decision.estado]}</Badge>
+            <Badge tono={TONO_DECISION[decision.estado]}>{ETIQUETA_DECISION[decision.estado]}</Badge>
             {detalle && <span className="text-xs text-tinta-suave">{detalle}</span>}
           </p>
           <p className="text-tinta">{textoVentaAnio(decision, anio, p.base)}</p>
@@ -299,12 +295,12 @@ export function PanelFlujo(props: PanelFlujoProps) {
                 </th>
                 {cols.map((c) => {
                   if (c.extra) return celdaVacia(c);
-                  const celda = celdaImiPanel(r, c.j, p, sinDecidirEnMes(fila, r.venta3[c.j], c.j));
+                  const celda = celdaImiPanel(r, c.j, p, sinDecidirEn(fila, r, c.j));
                   const quiebre = r.quiebre.includes(c.j);
                   const sinCubrir = r.sin_cubrir.includes(c.j);
                   return (
                     <td key={c.j} className="px-1 py-1 text-right align-top text-xs">
-                      <span className={`num relative block whitespace-nowrap rounded px-1.5 py-0.5 ${celda.banda ? CLASE_BANDA_PANEL[celda.banda] : "text-tinta-suave"}`}>
+                      <span className={`num relative block whitespace-nowrap rounded px-1.5 py-0.5 ${celda.banda ? CLASE_BANDA_NECESIDAD[celda.banda] : "text-tinta-suave"}`}>
                         <span aria-hidden="true">{celda.texto}</span>
                         {celda.glifo && (
                           <span aria-hidden="true" className="ml-px select-none text-[0.6em] tracking-[-0.1em]">

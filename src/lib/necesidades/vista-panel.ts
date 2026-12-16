@@ -1,14 +1,17 @@
-import { bandaDe, etiquetaImi, type Banda } from "@/lib/cobertura/calculo";
-import type { BandaImi } from "@/lib/cobertura/tipos-api";
+import { etiquetaImi } from "@/lib/cobertura/calculo";
 import { ESTADOS_LLEGADA_POSIBLES, type LlegadaApi } from "@/lib/flujo/tipos-api";
 import { formatearDecimal, formatearNumero, MESES_CORTOS } from "@/lib/formato";
 import type { Imi, ResultadoNecesidad } from "./calculo";
-import type { BaseVenta, CatalogoNecesidadesApi, DecisionAnioApi, Dispersa, FilaEntradaApi, Mes } from "./tipos-api";
+import type { BaseVenta, CatalogoNecesidadesApi, DecisionAnioApi, FilaEntradaApi, Mes } from "./tipos-api";
+import { bandaNecesidad, expandir, GLIFO_BANDA_NECESIDAD, NOMBRE_BANDA_NECESIDAD, type BandaNecesidad } from "./vista";
 
 /**
  * Vista del panel del flujo de una GMLam (ficha 08l, §4.6). PURO: sin React, sin red y sin reloj; lo usan `panel-flujo.tsx`,
  * `grafico-flujo.tsx` y sus pruebas. El cálculo no vive aquí: el panel recibe el `ResultadoNecesidad` ya calculado (con los ajustes) por
  * `calcularNecesidad`.
+ *
+ * Lo que comparte con la tabla vive UNA vez en `vista.ts` y se importa de ahí: las bandas (`bandasDe`, `bandaNecesidad`, nombres, glifos y
+ * `CLASE_BANDA_NECESIDAD`), `expandir`, `nombresDeFila` (la ruta), `decisionDe`, `ETIQUETA_DECISION` / `TONO_DECISION` y `sinDecidirEn`.
  */
 
 // ─── Textos ───
@@ -75,29 +78,11 @@ export function tramosDe(cols: readonly ColumnaPanel[]): { tramo: TramoColumna; 
   return salida;
 }
 
-/** Una serie dispersa a un arreglo de `n` meses (los índices fuera de rango se ignoran). */
-export function expandirDispersa(d: Dispersa | undefined, n: number): number[] {
-  const x = Array.from({ length: n }, () => 0);
-  for (const [i, u] of d ?? []) if (i >= 0 && i < n && Number.isFinite(u)) x[i] += u;
-  return x;
-}
-
 // ─── Encabezado ───
-
-/** «género · mundo · línea · agrupación» de la fila, con los nombres del catálogo. */
-export function rutaDeFila(f: Pick<FilaEntradaApi, "g" | "m" | "l" | "a">, c: CatalogoNecesidadesApi): string {
-  return [c.generos[f.g]?.nombre, c.mundos[f.m]?.nombre, c.lineas[f.l]?.nombre, c.agrupaciones[f.a]?.nombre].map((x) => x ?? "—").join(" · ");
-}
 
 /** Los nombres de las equivalencias (componentes) de un GMLE, en el orden de la fila. */
 export const equivalenciasDeFila = (f: Pick<FilaEntradaApi, "eqs">, c: CatalogoNecesidadesApi): { id: string; nombre: string }[] =>
   (f.eqs ?? []).map((i) => c.equivalencias[i]).filter((e): e is { id: string; nombre: string } => e !== undefined);
-
-export const ETIQUETA_ESTADO_DECISION: Record<DecisionAnioApi["estado"], string> = { decidida: "Decidida", pendiente: "Pendiente", sin_proyeccion: "Sin proyección" };
-export const TONO_ESTADO_DECISION: Record<DecisionAnioApi["estado"], "exito" | "aviso" | "neutro"> = { decidida: "exito", pendiente: "aviso", sin_proyeccion: "neutro" };
-
-/** La decisión de un año (sin registro, «Sin proyección» con venta 0). */
-export const decisionDelAnio = (f: Pick<FilaEntradaApi, "decision">, anio: number): DecisionAnioApi => f.decision[anio] ?? { estado: "sin_proyeccion", venta_anio: 0 };
 
 /** Origen, autor y fecha («manual · Ana Planner · 02-dic-26»), solo con lo que llegó (al comprador no le llegan). `null` si no hay nada. */
 export function detalleDecision(d: DecisionAnioApi, fecha: (iso: string) => string): string | null {
@@ -117,43 +102,19 @@ export function textoVentaAnio(d: DecisionAnioApi, anio: number, base: BaseVenta
 
 // ─── Bandas del IMI a 3 meses (§4.5.1) ───
 
-/** R21: rojo bajo la reposición, ámbar hasta 4, verde hasta máx(8, objetivo), azul por encima. */
-export const bandasPanel = (p: { objetivo: number; reposicion: number }): Banda => ({ banda_quiebre: p.reposicion, banda_min: 4, banda_max: Math.max(8, p.objetivo) });
-
-/** No se usa «Quiebre» para la banda roja: aquí «quiebre sin solución» es otra cosa (§4.5.1). */
-export const NOMBRE_BANDA_PANEL: Record<BandaImi, string> = { quiebre: "Bajo el punto de reposición", bajo: "Bajo", sano: "Sano", exceso: "Exceso" };
-export const GLIFO_BANDA_PANEL: Record<BandaImi, "" | "▼" | "▼▼" | "▲"> = { quiebre: "▼▼", bajo: "▼", sano: "", exceso: "▲" };
-
-/**
- * Solo tokens del tema. El exceso va en AZUL índigo (`exceso-azul`), distinto del azul de la marca y del mes 4 de UX 12, con la franja a la
- * izquierda y el ▲: el color nunca va solo.
- */
-export const CLASE_BANDA_PANEL: Record<BandaImi, string> = {
-  quiebre: "bg-quiebre-suave text-quiebre",
-  bajo: "bg-aviso-suave text-aviso",
-  sano: "bg-exito-suave text-exito",
-  exceso: "bg-exceso-azul-suave text-exceso-azul shadow-[inset_3px_0_0_var(--color-exceso-azul)]",
-};
-
-/** R17: venta a 3 meses en 0 porque alguno de los tres meses siguientes tiene venta excluida por registros pendientes. */
-export function sinDecidirEnMes(f: Pick<FilaEntradaApi, "sin_decidir">, venta3: number | undefined, j: number): boolean {
-  if (!f.sin_decidir || f.sin_decidir.length === 0 || (venta3 ?? 0) > 0) return false;
-  return f.sin_decidir.some((k) => k > j && k <= j + 3);
-}
-
 /** La celda del IMI de un mes del panel: texto visible («2.9 → 6.0» si repone), banda y lectura para el lector de pantalla. */
-export type CeldaImiPanel = { texto: string; banda: BandaImi | null; glifo: string; lectura: string; sinDecidir: boolean };
+export type CeldaImiPanel = { texto: string; banda: BandaNecesidad | null; glifo: string; lectura: string; sinDecidir: boolean };
 
 export function celdaImiPanel(r: ResultadoNecesidad, j: number, p: { objetivo: number; reposicion: number }, sinDecidir: boolean): CeldaImiPanel {
   if (sinDecidir) return { texto: TEXTO_SIN_DECIDIR, banda: null, glifo: "", lectura: "sin decidir: la venta de los meses siguientes tiene registros pendientes", sinDecidir: true };
   const imi = r.imi[j] ?? null;
-  const banda = bandaDe(imi, bandasPanel(p));
+  const banda = bandaNecesidad(imi, p);
   const repone = (r.sugerida[j] ?? 0) > 0;
   const texto = repone ? `${etiquetaImi(r.imi_base[j] ?? null)} → ${etiquetaImi(imi)}` : etiquetaImi(imi);
   const partes = [repone ? `IMI base ${etiquetaImi(r.imi_base[j] ?? null)}, llegan ${textoUnidades(r.sugerida[j])}, cierra en ${etiquetaImi(imi)}` : imi === null ? "sin IMI" : `IMI ${etiquetaImi(imi)}`];
-  if (banda) partes.push(NOMBRE_BANDA_PANEL[banda]);
+  if (banda) partes.push(NOMBRE_BANDA_NECESIDAD[banda]);
   if (r.quiebre.includes(j)) partes.push("quiebre sin solución");
-  return { texto, banda, glifo: banda ? GLIFO_BANDA_PANEL[banda] : "", lectura: partes.join(", "), sinDecidir: false };
+  return { texto, banda, glifo: banda ? GLIFO_BANDA_NECESIDAD[banda] : "", lectura: partes.join(", "), sinDecidir: false };
 }
 
 // ─── Nota de cálculo ───
@@ -224,8 +185,8 @@ export function detallePorMes(llegadas: readonly LlegadaApi[], f: Pick<FilaEntra
     if (j === null) continue;
     (esSinOc(l) ? salida[j].sinOc : salida[j].conOc).push(l);
   }
-  const conOc = expandirDispersa(f.con_oc, n);
-  const posibles = expandirDispersa(f.posibles, n);
+  const conOc = expandir(f.con_oc, n);
+  const posibles = expandir(f.posibles, n);
   const suma = (xs: readonly LlegadaApi[]) => xs.reduce((s, l) => s + l.unidades, 0);
   salida.forEach((d, j) => {
     const otrasCon = conOc[j] - suma(d.conOc);

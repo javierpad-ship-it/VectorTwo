@@ -4,7 +4,8 @@ import { celdaSegura } from "@/lib/mesa/excel";
 import type { Imi, ResultadoNecesidad } from "./calculo";
 import { MARCADORES, parchearLibro, type CfbMinimo } from "./excel-estilos";
 import type { BaseVenta, CatalogoNecesidadesApi, FilaEntradaApi, GrupoNecesidades, Mes } from "./tipos-api";
-import { columnaDeLlegada, decisionDelAnio, ETIQUETA_ESTADO_DECISION, equivalenciasDeFila, esSinOc, expandirDispersa, mesCorto, textoEmbarquePaquete } from "./vista-panel";
+import { columnaDeLlegada, equivalenciasDeFila, esSinOc, mesCorto, textoEmbarquePaquete } from "./vista-panel";
+import { decisionDe, ETIQUETA_DECISION, expandir } from "./vista";
 import { ETIQUETA_ETAPA } from "@/lib/compras/etapas";
 
 /**
@@ -167,11 +168,11 @@ function hojaFlujo(e: EntradaLibroNecesidades, rutas: readonly string[]): { ws: 
   const bloques: BloqueFlujo[] = [];
   let fila = FILA_INDICE_FLUJO + 1;
   e.gmlams.forEach((g, ig) => {
-    const reposIc = expandirDispersa(g.fila.reposicion_ic, n);
+    const reposIc = expandir(g.fila.reposicion_ic, n);
     const b = bloqueDe(fila, reposIc.some((x) => x !== 0));
     bloques.push(b);
-    const conOc = expandirDispersa(g.fila.con_oc, n);
-    const sinOc = expandirDispersa(g.fila.posibles, n);
+    const conOc = expandir(g.fila.con_oc, n);
+    const sinOc = expandir(g.fila.posibles, n);
     const r = g.resultado;
     for (const [clave, rotulo] of Object.entries(ROTULOS_FLUJO) as [Exclude<keyof BloqueFlujo, "inicio">, string][]) {
       const rr = b[clave];
@@ -274,14 +275,14 @@ function hojaResumen(e: EntradaLibroNecesidades, bloques: readonly BloqueFlujo[]
     poner(h, r, 0, texto(ETIQUETA_GRUPO[f.grupo] ?? "Otros"));
     nombres.forEach((x, i) => poner(h, r, 1 + i, texto(x)));
     poner(h, r, 5, texto(equivalenciasDeFila(f, e.catalogo).map((x) => x.nombre).join(", ")));
-    poner(h, r, 6, texto(ETIQUETA_ESTADO_DECISION[decisionDelAnio(f, anio).estado]));
+    poner(h, r, 6, texto(ETIQUETA_DECISION[decisionDe(f, anio).estado]));
     poner(h, r, COL_CLAVE_RESUMEN, numero(f.a + 1, "0"));
     poner(h, r, 8, numero(f.stock_ini));
     const desde = fl(p.iDesde);
     const hasta = fl(p.iHasta);
     const sumaVentana = (xs: readonly number[]) => ventana.reduce((s, j) => s + (xs[j] ?? 0), 0);
-    const conOc = expandirDispersa(f.con_oc, e.meses.length);
-    const sinOc = expandirDispersa(f.posibles, e.meses.length);
+    const conOc = expandir(f.con_oc, e.meses.length);
+    const sinOc = expandir(f.posibles, e.meses.length);
     poner(h, r, 9, formula(`Flujo!${desde}${b.stockIni + 1}`, res.stock_ini[p.iDesde] ?? 0));
     poner(
       h,
@@ -338,8 +339,8 @@ function hojaLlegadas(e: EntradaLibroNecesidades, rutas: readonly string[]): Wor
   let r = 1;
   e.gmlams.forEach((g, ig) => {
     const propias = porClave.get(`${g.fila.gml_id}|${g.fila.agrupacion_marca_id}`) ?? [];
-    const conOc = expandirDispersa(g.fila.con_oc, n);
-    const sinOc = expandirDispersa(g.fila.posibles, n);
+    const conOc = expandir(g.fila.con_oc, n);
+    const sinOc = expandir(g.fila.posibles, n);
     const vistas = Array.from({ length: n }, () => ({ con: 0, sin: 0 }));
     const filas: { j: number; l: LlegadaApi }[] = [];
     for (const l of propias) {

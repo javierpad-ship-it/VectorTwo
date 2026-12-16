@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
-import { formatearNumero, plural } from "@/lib/formato";
+import { api as cliente } from "@/lib/api-client";
+import { formatearNumero, mensajeError, plural } from "@/lib/formato";
+import type { LlegadasApi } from "@/lib/flujo/tipos-api";
+import { fechaLima } from "@/lib/proyeccion/viva-vista";
 import { puedeVerRuta } from "@/lib/nav";
 import { useTextoDiferido } from "@/lib/use-texto-diferido";
 import { Alert } from "@/components/ui/alert";
@@ -16,12 +19,19 @@ import { Field, Select } from "@/components/ui/form";
 import { IntroPantalla } from "@/components/ui/intro-pantalla";
 import { Switch } from "@/components/ui/switch";
 import { AvisosFiltros, FiltroAlcance } from "@/components/compras/barra-filtros";
-import { alcanceInicial, normalizarCascada } from "@/components/compras/filtros-compartidos";
+import { aFlujo, alcanceInicial, normalizarCascada } from "@/components/compras/filtros-compartidos";
+import { AVISO_SIN_COLORES, descargarExcelNecesidades, nombreArchivoNecesidades } from "@/lib/necesidades/excel";
 import { useAjustesNecesidades, useCalculoNecesidades, useNecesidades, usePantallaAncha } from "@/lib/necesidades/use-necesidades";
 import type { VersionPredeterminadosApi } from "@/lib/necesidades/tipos-api";
 import {
   agruparFilas,
+  ajusteDeFila,
   anioDecision,
+  calculadaDe,
+  gmlamsExcel,
+  parametrosConIndices,
+  textoFiltrosExcel,
+  urlLlegadasExcel,
   AVISO_VENTANA_AJUSTADA,
   AVISO_VENTANA_PREDETERMINADA,
   catalogoFiltrosDe,
@@ -58,8 +68,12 @@ import { DialogoPredeterminados } from "./dialogo-predeterminados";
 import { FiltrosNecesidades, type CambiosFiltros } from "./filtros-necesidades";
 import { GraficoSugerido } from "./grafico-sugerido";
 import { KpisNecesidades } from "./kpis";
+import { PanelFlujo } from "./panel-flujo";
 import { TablaNecesidades } from "./tabla-necesidades";
 import { TarjetasNecesidades } from "./tarjetas-necesidades";
+
+/** El `nl` del enlace no es una línea del cálculo (§4.6): se avisa y el panel no se abre. */
+const AVISO_NL_PERDIDA = "La línea del enlace no está en el cálculo de hoy: el panel del flujo no se abrió.";
 
 /** Sin agrupación y con muchas líneas, la tabla pinta de a tantas filas («Mostrar más»). */
 const PAGINA = UMBRAL_PLEGAR;
@@ -70,7 +84,10 @@ const PAGINA = UMBRAL_PLEGAR;
  * venta vuelve al servidor (la tabla queda atenuada con «Recalculando…» y una respuesta vieja se descarta). Todo vive en la URL (`replace`
  * mientras se escribe, `push` al soltar). Los filtros compartidos y el interruptor viajan por el menú entre Huecos, Flujo y Necesidades.
  *
- * TODO E2 (ficha 08l §4.6 y §4.7): el panel del flujo de una GMLam (`nl=<clave>`, ajustes manuales) y la descarga del Excel.
+ * Lote E2: el panel del flujo de una GMLam (§4.6) se abre con el botón del nombre (o un clic en la fila / la tarjeta) y deja `nl=<clave>` en
+ * la URL con `push`: «atrás» lo cierra, y cerrar con la X o Esc vuelve atrás si lo abrió esta pantalla. Sus ajustes manuales van a
+ * `sessionStorage` (`useAjustesNecesidades`) y recalculan tabla, KPIs y gráfico. «Descargar Excel» (§4.7) arma el libro en el navegador con
+ * las líneas filtradas (sin «Solo las que piden») y una sola lectura de llegadas con los filtros compartidos.
  */
 export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
   const search = useSearchParams();
@@ -93,7 +110,7 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
   const [parametros, setParametros] = useState<ParametrosCalculoVista | null>(null);
   if (!mismosParametros(crudos, parametros)) setParametros(crudos);
 
-  const { ajustes } = useAjustesNecesidades(perfilId, api?.k_prima ?? null);
+  const { ajustes, fijar, quitar } = useAjustesNecesidades(perfilId, api?.k_prima ?? null);
   const calculo = useCalculoNecesidades(api, parametros, ajustes);
   const p = calculo.parametros;
 
@@ -121,13 +138,51 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
 
   // Avisos de la URL (parámetros inválidos, ventana ajustada, línea fuera de cascada): sobreviven a la reescritura de la URL.
   const claveUrl = search.toString();
+  const nlPerdida = api !== null && url.nl !== null && !api.filas.some((f) => f.clave === url.nl);
   const avisosUrl = [
     ...invalidos.map(textoCampoInvalido),
+    ...(nlPerdida ? [AVISO_NL_PERDIDA] : []),
     ...(res?.predeterminada ? [AVISO_VENTANA_PREDETERMINADA] : res?.ajustada ? [AVISO_VENTANA_AJUSTADA] : []),
     ...cascada.avisos,
   ];
   const [avisos, setAvisos] = useState<{ clave: string; textos: readonly string[] }>({ clave: "", textos: [] });
   if (avisosUrl.length > 0 && avisos.clave !== claveUrl) setAvisos({ clave: claveUrl, textos: avisosUrl });
+
+  // Un `nl` que no está en el cálculo (otra base, la línea ya no está) se quita de la URL; el aviso queda (arriba).
+  const consultaSinNl = nlPerdida ? consultaNecesidades(res ? sinLosPredeterminados({ ...url, nl: null }, res.porDefecto) : { ...url, nl: null }, { ofreceAlcance: ofrece }) : null;
+  useEffect(() => {
+    if (consultaSinNl === null) return;
+    window.history.replaceState(null, "", consultaSinNl === "" ? pathname : `${pathname}?${consultaSinNl}`);
+  }, [consultaSinNl, pathname]);
+
+  // Panel del flujo (§4.6). `empujado`: lo abrió esta pantalla con `push`, así cerrar es volver atrás (y «adelante» lo reabre).
+  const empujado = useRef(false);
+  const abrirPanel = (clave: string) => {
+    if (url.nl === clave) return;
+    empujado.current = url.nl === null;
+    cambiar({ nl: clave }, url.nl === null ? "push" : "replace");
+  };
+  const cerrarPanel = () => {
+    if (empujado.current) {
+      empujado.current = false;
+      window.history.back();
+    } else cambiar({ nl: null }, "replace");
+  };
+  // Al cerrar (con la X, Esc o «atrás»), el foco vuelve al botón de la fila; si la fila ya no se ve, queda donde lo deje el diálogo.
+  const ultimaNl = useRef<string | null>(null);
+  useEffect(() => {
+    if (url.nl !== null) {
+      ultimaNl.current = url.nl;
+      return;
+    }
+    const clave = ultimaNl.current;
+    ultimaNl.current = null;
+    if (clave) document.querySelector<HTMLElement>(`[data-abrir-nl="${CSS.escape(clave)}"]`)?.focus();
+  }, [url.nl]);
+
+  // Excel (§4.7).
+  const [armando, setArmando] = useState(false);
+  const [avisoExcel, setAvisoExcel] = useState<{ tono: "exito" | "aviso" | "alerta"; texto: string } | null>(null);
 
   const [barraAbierta, setBarraAbierta] = useState<boolean | null>(null);
   const [abiertos, setAbiertos] = useState<Record<string, boolean>>({});
@@ -160,6 +215,45 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
   );
   const opciones = useMemo(() => (api ? opcionesFiltros(api, { genero, mundo }) : { generos: [], mundos: [], lineas: [], agrupaciones: [] }), [api, genero, mundo]);
 
+  const parametrosIx = useMemo(() => (api && p && ix ? parametrosConIndices(p, ix, api.base) : null), [api, p, ix]);
+  const abierta = useMemo(() => calculadaDe(calculo.calculadas, url.nl), [calculo.calculadas, url.nl]);
+  const ajusteAbierta = useMemo(() => (api && abierta ? ajusteDeFila(ajustes, abierta.fila.clave, api.meses) : undefined), [api, abierta, ajustes]);
+  const filtrosFlujo = aFlujo({ mio: alcance === "mias" ? true : url.mio, genero, mundo, linea, agrupacion, senal: null, incluyeSinOc: url.incluyeSinOc });
+
+  async function descargarExcel() {
+    if (!api || !parametrosIx) return;
+    setArmando(true);
+    setAvisoExcel(null);
+    let llegadas: LlegadasApi | null = null;
+    let sinDetalle: string | null = null;
+    try {
+      llegadas = await cliente.get<LlegadasApi>(urlLlegadasExcel({ genero, mundo, linea, agrupacion }, alcance === "mias"));
+    } catch (e) {
+      sinDetalle = mensajeError(e);
+    }
+    try {
+      const fecha = fechaLima(new Date());
+      const { sinColores } = await descargarExcelNecesidades({
+        gmlams: gmlamsExcel(filtradas, ajustes, api.meses),
+        catalogo: api.catalogo,
+        meses: api.meses,
+        extra: api.extra,
+        parametros: parametrosIx,
+        fecha,
+        filtros: textoFiltrosExcel({ genero, mundo, linea, agrupacion, grupos, decisiones, q }, { catalogo: api.catalogo, mias: alcance === "mias", anio }),
+        llegadas,
+      });
+      const nombre = nombreArchivoNecesidades(parametrosIx.objetivo, parametrosIx.reposicion, fecha);
+      if (sinColores) setAvisoExcel({ tono: "aviso", texto: AVISO_SIN_COLORES });
+      else if (sinDetalle !== null) setAvisoExcel({ tono: "aviso", texto: `Excel descargado (${nombre}), sin el detalle de las compras: ${sinDetalle}` });
+      else setAvisoExcel({ tono: "exito", texto: `Excel descargado (${nombre}) con las líneas que pasan los filtros.` });
+    } catch (e) {
+      setAvisoExcel({ tono: "alerta", texto: `No se pudo armar el Excel: ${mensajeError(e)}` });
+    } finally {
+      setArmando(false);
+    }
+  }
+
   const alternar = (clave: string, abierto: boolean) => setAbiertos((a) => ({ ...a, [clave]: abierto }));
   const cambiarFiltros = (c: CambiosFiltros, modo: "push" | "replace") => cambiar(c, modo);
   const cambiarCalculo = (c: CambiosCalculo, modo: "push" | "replace") => {
@@ -189,6 +283,7 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
 
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="max-w-3xl">
         <h1 className="text-2xl font-semibold">{TITULO_NECESIDADES}</h1>
         <IntroPantalla pantalla="compras.necesidades" resumen="Qué hay que comprar para mantener cada línea entre el punto de reposición y el IMI objetivo.">
@@ -202,7 +297,27 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
           </p>
         )}
       </div>
+        {api && (
+          // Mientras arma, `aria-disabled` y no `disabled`: el botón conserva el foco (un botón deshabilitado lo tira a <body>).
+          <Button
+            variante="secundario"
+            onClick={() => {
+              if (!armando) void descargarExcel();
+            }}
+            disabled={filtradas.length === 0 || !parametrosIx}
+            aria-disabled={armando || undefined}
+            aria-busy={armando || undefined}
+          >
+            {armando ? "Armando el Excel…" : "Descargar Excel"}
+          </Button>
+        )}
+      </div>
 
+      {avisoExcel && (
+        <Alert tono={avisoExcel.tono} onCerrar={() => setAvisoExcel(null)}>
+          {avisoExcel.texto}
+        </Alert>
+      )}
       {mensaje && (
         <Alert tono="exito" onCerrar={() => setMensaje(null)}>
           {mensaje}
@@ -339,10 +454,11 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
                   orden={url.orden}
                   onOrdenar={(clave) => cambiar({ orden: siguienteOrden(url.orden, clave) }, "replace")}
                   onAlternar={alternar}
+                  onAbrir={abrirPanel}
                   vacio={vacio}
                 />
               ) : (
-                <TarjetasNecesidades filas={filasTabla} meses={api.meses} ix={ix} anio={anio} parametros={p} minLlegada={url.minLlegada} onAlternar={alternar} vacio={vacio} />
+                <TarjetasNecesidades filas={filasTabla} meses={api.meses} ix={ix} anio={anio} parametros={p} minLlegada={url.minLlegada} onAlternar={alternar} onAbrir={abrirPanel} vacio={vacio} />
               );
             })()}
             {!conAgrupar && visibles.length > n && (
@@ -367,6 +483,26 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
                   ))}
               </ul>
             </details>
+          )}
+
+          {abierta && parametrosIx && (
+            <PanelFlujo
+              key={abierta.fila.clave}
+              fila={abierta.fila}
+              catalogo={api.catalogo}
+              meses={api.meses}
+              extra={api.extra}
+              parametros={parametrosIx}
+              resultado={abierta.r}
+              ajuste={ajusteAbierta}
+              onAjustar={(mes, u) => fijar(abierta.fila.clave, mes, u)}
+              onQuitarAjustes={() => quitar(abierta.fila.clave)}
+              rol={rol}
+              laminaId={api.laminas?.[abierta.fila.gml_id] ?? null}
+              filtrosFlujo={filtrosFlujo}
+              onCerrar={cerrarPanel}
+              focoAlCerrar={() => document.querySelector<HTMLElement>(`[data-abrir-nl="${CSS.escape(abierta.fila.clave)}"]`)}
+            />
           )}
 
           {dialogo && res && (

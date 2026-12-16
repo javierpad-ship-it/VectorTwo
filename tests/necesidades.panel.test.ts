@@ -5,7 +5,6 @@ import { PanelFlujo, type PanelFlujoProps, type ParametrosPanelFlujo } from "@/a
 import { GraficoFlujo } from "@/app/(app)/compras/necesidades/grafico-flujo";
 import {
   celdaImiPanel,
-  CLASE_BANDA_PANEL,
   columnaDeLlegada,
   columnasPanel,
   detallePorMes,
@@ -15,13 +14,13 @@ import {
   leerAjuste,
   notaDeCalculo,
   resumenGraficoFlujo,
-  sinDecidirEnMes,
   textoEmbarquePaquete,
   textoOtrasLineas,
   textoVentaAnio,
   tramosDe,
   urlLlegadasGmlam,
 } from "@/lib/necesidades/vista-panel";
+import { CLASE_BANDA_NECESIDAD, sinDecidirEn } from "@/lib/necesidades/vista";
 import { llegadasQuerySchema } from "@/lib/flujo/esquemas";
 import { calcularNecesidad } from "@/lib/necesidades/calculo";
 import { F_A, F_C, F_D, F_L, parametrosCalc } from "./fixtures/necesidades";
@@ -97,8 +96,8 @@ describe("celda de IMI y bandas", () => {
     expect(c0.lectura).toBe("IMI base 2.0, llegan 1,200 u, cierra en 6.0, Sano");
     const d = celdaImiPanel(calcularNecesidad(F_D, parametrosCalc(N)), 0, p, false);
     expect(d).toMatchObject({ texto: "sin venta", banda: "exceso", glifo: "▲" });
-    expect(CLASE_BANDA_PANEL.exceso).toContain("exceso-azul");
-    expect(CLASE_BANDA_PANEL.exceso).not.toMatch(/marca|mes-4/);
+    expect(CLASE_BANDA_NECESIDAD.exceso).toContain("exceso-azul");
+    expect(CLASE_BANDA_NECESIDAD.exceso).not.toMatch(/marca|mes-4/);
   });
 
   it("bajo la reposición se llama así (no «Quiebre») y el quiebre sin solución se suma a la lectura", () => {
@@ -110,9 +109,9 @@ describe("celda de IMI y bandas", () => {
   });
 
   it("«sin decidir» (R17): sin banda, cuando la venta a 3 meses es 0 por registros pendientes", () => {
-    expect(sinDecidirEnMes({ sin_decidir: [5, 6, 7] }, 0, 3)).toBe(true);
-    expect(sinDecidirEnMes({ sin_decidir: [5, 6, 7] }, 10, 3)).toBe(false);
-    expect(sinDecidirEnMes({ sin_decidir: [5] }, 0, 1)).toBe(false);
+    expect(sinDecidirEn({ sin_decidir: [5, 6, 7] }, { venta3: [0, 0, 0, 0] }, 3)).toBe(true);
+    expect(sinDecidirEn({ sin_decidir: [5, 6, 7] }, { venta3: [0, 0, 0, 10] }, 3)).toBe(false);
+    expect(sinDecidirEn({ sin_decidir: [5] }, { venta3: [0, 0] }, 1)).toBe(false);
     expect(celdaImiPanel(calcularNecesidad(F_D, parametrosCalc(N)), 0, p, true)).toMatchObject({ texto: "sin decidir", banda: null });
   });
 });
@@ -213,7 +212,7 @@ const P: ParametrosPanelFlujo = { objetivo: 6, reposicion: 3, iDesde: 1, iHasta:
 const filaPanel = filaE2(7, { ...F_A, reposicion_ic: [0, 0, 12.5, 0, 0, 0, 0, 0, 0] }, {
   eqs: [0, 1],
   posibles: [0, 0, 0, 250, 0, 0, 0, 0, 0],
-  decision: { 2027: { estado: "decidida", origen: "manual", por: "Ana Planner", fecha: "2026-12-02", venta_anio: 2800 } },
+  decision: { 2027: { estado: "decidida", origen: "manual", por: "Ana Planner", fecha: "2026-12-02T15:00:00.000Z", venta_anio: 2800 } },
 });
 
 function props(op: Partial<PanelFlujoProps> = {}): PanelFlujoProps {
@@ -240,7 +239,8 @@ describe("el panel pintado", () => {
     const h = pinta();
     expect(h).toMatch(/<dialog [^>]*class="[^"]*lg:w-\[60%\]/);
     expect(h).toContain(">HOMBRE · URBANO · DENIM · RECONOCIDO</h2>");
-    expect(h).toContain("GMLE con 2 componentes: MANGA LARGA, -MANGA CORTA");
+    // Igual que la tabla: «Suma A y B» (sin la sigla interna).
+    expect(h).toContain("Suma MANGA LARGA y -MANGA CORTA");
   });
 
   it("decisión con origen, autor y fecha; venta del año", () => {

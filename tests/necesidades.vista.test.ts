@@ -7,6 +7,7 @@ import {
   agruparFilas,
   ajusteDeFila,
   bandaNecesidad,
+  calculadaDe,
   calcularFilas,
   celdaMes,
   conAjuste,
@@ -19,15 +20,18 @@ import {
   expandir,
   filtrarFilas,
   geometriaSugerido,
+  gmlamsExcel,
   gruposDelGrafico,
   indicesDe,
   kpisDe,
   leerAjustes,
   leerCampoDecimal,
+  leerClaveGmlam,
   leerUrlNecesidades,
   leyendaBandas,
   mesesConSugerida,
   opcionesFiltros,
+  parametrosConIndices,
   ORDEN_POR_DEFECTO,
   peorImi,
   pide,
@@ -38,8 +42,10 @@ import {
   sinLosPredeterminados,
   soloLasQuePiden,
   sugeridoPorGrupo,
+  textoFiltrosExcel,
   totalesPorGrupo,
   UMBRAL_PLEGAR,
+  urlLlegadasExcel,
   urlNecesidades,
   validarCalculo,
   type Calculada,
@@ -48,6 +54,9 @@ import {
   type UrlNecesidades,
 } from "@/lib/necesidades/vista";
 import { aNecesidades, PARAMETROS_QUE_NUNCA_VIAJAN, RUTA_DE_PANTALLA } from "@/components/compras/filtros-compartidos";
+import { llegadasQuerySchema } from "@/lib/flujo/esquemas";
+import { construirLibroNecesidades } from "@/lib/necesidades/excel";
+import { celdasConFormula, Evaluador, esError } from "./necesidades.excel.evaluador";
 import { constante } from "./fixtures/necesidades";
 
 /*
@@ -539,5 +548,101 @@ describe("V-8 · solo la base de venta va al servidor", () => {
     expect(expandir([[0, 5], [2, 7], [99, 1]], 4)).toEqual([5, 0, 7, 0]);
     const e = entradaDeFila(PIDE, true, N);
     expect(de("pide").r).toEqual(calcularNecesidad(e, { objetivo: 6, reposicion: 3, ...IX }));
+  });
+});
+
+// ─── Lote E2 enganchado: panel del flujo (§4.6) y Excel (§4.7) ───
+
+const CLAVE_PIDE = `${ID(601)}|${ID(31)}`;
+
+describe("V-9 · `nl`: el panel del flujo en la URL (§4.6)", () => {
+  it("solo acepta la clave de una GMLam (dos UUID); otra forma no abre nada", () => {
+    expect(leerClaveGmlam(CLAVE_PIDE)).toBe(CLAVE_PIDE);
+    expect(leerClaveGmlam(CLAVE_PIDE.toUpperCase())).toBe(CLAVE_PIDE);
+    for (const malo of ["", "pide", ID(1), `${ID(1)}|x`, `${ID(1)}|${ID(2)}|${ID(3)}`, `${ID(1)}%7C${ID(2)}`, `<b>|${ID(2)}`]) expect(leerClaveGmlam(malo), malo).toBeNull();
+    expect(leerClaveGmlam(null)).toBeNull();
+  });
+
+  it("ida y vuelta por la URL, al final de la consulta, y nunca viaja a otra pantalla", () => {
+    const q = consultaNecesidades({ ...URL_VACIA, objetivo: 7, nl: CLAVE_PIDE }, { ofreceAlcance: false });
+    expect(q.endsWith(`nl=${encodeURIComponent(CLAVE_PIDE)}`)).toBe(true);
+    expect(conUrl(q).valores.nl).toBe(CLAVE_PIDE);
+    expect(conUrl("nl=basura").valores.nl).toBeNull();
+    expect(conUrl("nl=basura").invalidos).toEqual([]);
+    expect(PARAMETROS_QUE_NUNCA_VIAJAN as readonly string[]).toContain("nl");
+    // Abrir el panel no cambia la lectura (V-8).
+    expect(urlNecesidades(conUrl(q).valores.base)).toBe("/api/necesidades");
+  });
+
+  it("el panel busca la GMLam entre TODAS las calculadas (aunque un filtro la oculte) y con sus ajustes", () => {
+    const ocultaPorFiltro = filtrarFilas(CS, { ...FILTROS_VACIOS, grupos: ["mujer"] }, CATALOGO);
+    expect(ocultaPorFiltro.some((c) => c.fila.clave === "pide")).toBe(false);
+    expect(calculadaDe(CS, "pide")?.fila.clave).toBe("pide");
+    expect(calculadaDe(CS, null)).toBeNull();
+    expect(calculadaDe(CS, CLAVE_PIDE)).toBeNull();
+    const j = de("pide").r.sugerida.findIndex((x) => x > 0);
+    const conAj = calcularFilas(API, P, conAjuste({}, "pide", MESES[j], 50));
+    expect(calculadaDe(conAj, "pide")?.r.sugerida[j]).toBe(de("pide").r.sugerida[j] - 50);
+  });
+
+  it("los parámetros del panel y del Excel son los de la tabla, con sus índices y la base", () => {
+    expect(parametrosConIndices(P, IX, "solo_decididas")).toEqual({ objetivo: 6, reposicion: 3, iDesde: 1, iHasta: 7, iPrimer: 2, incluyeSinOc: true, base: "solo_decididas" });
+  });
+});
+
+describe("X-5 · el Excel con lo que tiene la pantalla (§4.7)", () => {
+  it("exporta las filtradas SIN «Solo las que piden», con el resultado ya ajustado y el ajuste solo donde lo hay", () => {
+    const j = de("pide").r.sugerida.findIndex((x) => x > 0);
+    const ajustes = conAjuste({}, "pide", MESES[j], 100);
+    const cs = calcularFilas(API, P, ajustes);
+    const filtradas = filtrarFilas(cs, FILTROS_VACIOS, CATALOGO);
+    const g = gmlamsExcel(filtradas, ajustes, MESES);
+    expect(g.map((x) => x.fila.clave)).toEqual(filtradas.map((c) => c.fila.clave));
+    expect(g.length).toBeGreaterThan(soloLasQuePiden(filtradas, true, null).length);
+    const pide = g.find((x) => x.fila.clave === "pide");
+    expect(pide?.ajuste?.[j]).toBe(100);
+    expect(pide?.resultado.sugerida[j]).toBe(de("pide").r.sugerida[j] - 100);
+    expect(g.find((x) => x.fila.clave === "sana")).not.toHaveProperty("ajuste");
+  });
+
+  it("una sola lectura de llegadas con los filtros compartidos, que el servidor acepta", () => {
+    expect(urlLlegadasExcel({ genero: null, mundo: null, linea: null, agrupacion: null }, false)).toBe("/api/flujo/llegadas");
+    const u = urlLlegadasExcel({ genero: ID(1), mundo: ID(11), linea: ID(21), agrupacion: ID(31) }, true);
+    const q = new URLSearchParams(u.split("?")[1]);
+    expect(Object.fromEntries(q)).toEqual({ genero_id: ID(1), mundo_id: ID(11), linea_id: ID(21), agrupacion_marca_id: ID(31), mio: "1" });
+    expect(llegadasQuerySchema.safeParse(Object.fromEntries(q)).success).toBe(true);
+  });
+
+  it("los filtros en palabras para la hoja Resumen", () => {
+    expect(textoFiltrosExcel(URL_VACIA, { catalogo: CATALOGO, mias: false, anio: 2027 })).toBe("Sin filtros");
+    expect(textoFiltrosExcel({ ...URL_VACIA, genero: ID(2), grupos: ["mujer", "otros"], decisiones: ["pendiente"], q: " pantalón " }, { catalogo: CATALOGO, mias: true, anio: 2027 })).toBe(
+      "Mis líneas · Género: MUJER · Grupo: Mujer, Otros · Decisión 2027: Pendiente · búsqueda: pantalón",
+    );
+    // Un id que no está en el catálogo no se escribe.
+    expect(textoFiltrosExcel({ ...URL_VACIA, mundo: ID(99) }, { catalogo: CATALOGO, mias: false, anio: 2027 })).toBe("Sin filtros");
+  });
+
+  it("el libro armado desde la pantalla (con una línea sin venta y un ajuste) recalcula sin un solo error", () => {
+    const j = de("pide").r.sugerida.findIndex((x) => x > 0);
+    const ajustes = conAjuste({}, "pide", MESES[j], 100);
+    const cs = calcularFilas(API, P, ajustes);
+    const libro = construirLibroNecesidades({
+      gmlams: gmlamsExcel(cs, ajustes, MESES),
+      catalogo: CATALOGO,
+      meses: MESES,
+      extra: API.extra,
+      parametros: parametrosConIndices(P, IX, API.base),
+      fecha: "2026-12-16",
+      filtros: textoFiltrosExcel(URL_VACIA, { catalogo: CATALOGO, mias: false, anio: 2027 }),
+      llegadas: null,
+    });
+    const ev = new Evaluador(libro);
+    let formulas = 0;
+    for (const { hoja, a } of celdasConFormula(libro)) {
+      formulas += 1;
+      const v = ev.valor(hoja, a);
+      expect(esError(v), `${hoja}!${a}: ${JSON.stringify(v)}`).toBe(false);
+    }
+    expect(formulas).toBeGreaterThan(100);
   });
 });

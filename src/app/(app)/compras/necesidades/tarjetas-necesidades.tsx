@@ -15,14 +15,15 @@ import {
   type FilaTabla,
   type Indices,
 } from "@/lib/necesidades/vista";
-import { BadgeDecision, PastillaImi, textoEquivalencias } from "./tabla-necesidades";
+import { abrirDesdeClic, BadgeDecision, BotonAbrirPanel, PastillaImi, textoEquivalencias } from "./tabla-necesidades";
 
 /**
  * Necesidades de compra en el celular (ficha 08l, §4.8): una tarjeta por GMLam en vez de la tabla, con los grupos como `<details>` y el
  * subtotal en el `summary`. Las mismas filas de `agruparFilas` (y el mismo estado de plegado que la tabla): un grupo cerrado no pinta sus
  * tarjetas. Presentacional.
  *
- * TODO E2 (ficha 08l §4.6): la tarjeta abre el panel del flujo de la GMLam (a pantalla completa en el celular).
+ * El nombre de la tarjeta es el botón que abre el panel del flujo de la GMLam (a pantalla completa en el celular, §4.8); tocar el resto de la
+ * tarjeta es el mismo atajo que el clic en la fila de la tabla.
  */
 
 type Nodo = { fila: Extract<FilaTabla, { tipo: "grupo" }>; hijos: (Nodo | Extract<FilaTabla, { tipo: "gmlam" }>)[] };
@@ -47,17 +48,35 @@ export function arbolDeFilas(filas: readonly FilaTabla[]): Hijo[] {
   return raiz;
 }
 
-function Tarjeta({ fila, meses, ix, anio, parametros, minLlegada }: { fila: Extract<FilaTabla, { tipo: "gmlam" }>; meses: readonly Mes[]; ix: Pick<Indices, "iDesde" | "iHasta">; anio: number; parametros: { objetivo: number; reposicion: number }; minLlegada: number | null }) {
+function Tarjeta({
+  fila,
+  meses,
+  ix,
+  anio,
+  parametros,
+  minLlegada,
+  onAbrir,
+}: {
+  fila: Extract<FilaTabla, { tipo: "gmlam" }>;
+  meses: readonly Mes[];
+  ix: Pick<Indices, "iDesde" | "iHasta">;
+  anio: number;
+  parametros: { objetivo: number; reposicion: number };
+  minLlegada: number | null;
+  onAbrir: (clave: string) => void;
+}) {
   const { c, nombres } = fila;
   const conSugerida = mesesConSugerida(c, meses, ix, minLlegada);
   const peor = peorImi(c, ix);
   const banda = peor ? bandaNecesidad(peor.imi, parametros) : null;
   return (
-    <li className="space-y-2 rounded-lg border border-borde bg-superficie p-3">
+    <li data-tarjeta-gmlam className="cursor-pointer space-y-2 rounded-lg border border-borde bg-superficie p-3" onClick={(e) => abrirDesdeClic(e, "[data-tarjeta-gmlam]")}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-medium text-tinta">
-            {nombres.linea} · {nombres.agrupacion}
+          <p>
+            <BotonAbrirPanel clave={c.fila.clave} onAbrir={onAbrir}>
+              {nombres.linea} · {nombres.agrupacion}
+            </BotonAbrirPanel>
           </p>
           <p className="text-xs text-tinta-suave">
             {nombres.genero} · {nombres.mundo}
@@ -95,6 +114,7 @@ export function TarjetasNecesidades({
   parametros,
   minLlegada,
   onAlternar,
+  onAbrir,
   vacio,
 }: {
   filas: FilaTabla[];
@@ -105,6 +125,8 @@ export function TarjetasNecesidades({
   parametros: { objetivo: number; reposicion: number };
   minLlegada: number | null;
   onAlternar: (clave: string, abierto: boolean) => void;
+  /** Abre el panel del flujo de la GMLam. */
+  onAbrir: (clave: string) => void;
   vacio: ReactNode;
 }) {
   const total = filas.find((f) => f.tipo === "total");
@@ -126,7 +148,7 @@ export function TarjetasNecesidades({
             </details>
           </li>
         ) : (
-          <Tarjeta key={h.clave} fila={h} meses={meses} ix={ix} anio={anio} parametros={parametros} minLlegada={minLlegada} />
+          <Tarjeta key={h.clave} fila={h} meses={meses} ix={ix} anio={anio} parametros={parametros} minLlegada={minLlegada} onAbrir={onAbrir} />
         )
       )}
     </ul>
