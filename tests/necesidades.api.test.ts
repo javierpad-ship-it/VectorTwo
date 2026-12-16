@@ -60,9 +60,9 @@ const como = (rol: Rol) => {
 const LAMINA = "00000000-0000-4000-8000-00000000e301";
 const FECHA_DECISION = "2026-11-20T15:00:00.000Z";
 const decisiones = (): DecisionCadenaLigera[] => [
-  { gml_id: NODO_M8.camisa, equivalencia_id: EQ.larga, agrupacion_marca_id: AGR_M8.reconocido, anio: 2026, decidido: 100, origen: "propuesto", decidido_at: "2026-11-01T10:00:00.000Z", decidido_por_nombre: "Otra Persona" },
+  { gml_id: NODO_M8.camisa, equivalencia_id: EQ.larga, agrupacion_marca_id: AGR_M8.reconocido, anio: 2026, decidido: 100, origen: "propuesta", decidido_at: "2026-11-01T10:00:00.000Z", decidido_por_nombre: "Otra Persona" },
   { gml_id: NODO_M8.camisa, equivalencia_id: EQ.corta, agrupacion_marca_id: AGR_M8.reconocido, anio: 2026, decidido: 50, origen: "manual", decidido_at: FECHA_DECISION, decidido_por_nombre: "Planner P" },
-  { gml_id: NODO_M8.urbano, equivalencia_id: null, agrupacion_marca_id: AGR_M8.reconocido, anio: 2026, decidido: 200, origen: "propuesto", decidido_at: FECHA_DECISION, decidido_por_nombre: "Planner P" },
+  { gml_id: NODO_M8.urbano, equivalencia_id: null, agrupacion_marca_id: AGR_M8.reconocido, anio: 2026, decidido: 200, origen: "propuesta", decidido_at: FECHA_DECISION, decidido_por_nombre: "Planner P" },
 ];
 
 let flujo: FlujoCalculado;
@@ -129,7 +129,7 @@ describe("A-1 · GET /api/necesidades (planner)", () => {
     expect(camisa?.decision[2026]).toEqual({ estado: "decidida", origen: "mixto", por: "Planner P", fecha: FECHA_DECISION, venta_anio: expect.any(Number) });
     expect(camisa?.decision[2027]?.estado).toBe("pendiente");
     const denim = data.filas.find((f) => f.clave === GMLAM.denim);
-    expect(denim?.decision[2026]).toMatchObject({ estado: "decidida", origen: "propuesto", por: "Planner P", fecha: FECHA_DECISION });
+    expect(denim?.decision[2026]).toMatchObject({ estado: "decidida", origen: "propuesta", por: "Planner P", fecha: FECHA_DECISION });
     expect(data.filas.some((f) => f.clave === GMLAM.sandalia)).toBe(false);
 
     for (const f of data.filas) {
