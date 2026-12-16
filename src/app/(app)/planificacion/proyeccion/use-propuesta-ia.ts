@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, codigoDeError, ErrorApi } from "@/lib/api-client";
+import { api, codigoDeError, ErrorApi, esperaDeError } from "@/lib/api-client";
 import { mensajeError } from "@/lib/formato";
 import type { CorridaApi, GMIaDetalleApi, PasoGMApi } from "@/lib/ia/tipos-api";
 import { rutaProyeccion, useAccion, useLectura, type ErrorAccion, type ResultadoAccion } from "./use-proyeccion";
@@ -43,6 +43,15 @@ export const MAX_PASOS_POR_GM = 300;
 /** `409 gm_en_proceso`: otra petición tiene el paso (candado); se reintenta unas veces antes de rendirse. */
 export const REINTENTOS_CANDADO = 5;
 export const ESPERA_CANDADO_MS = 3000;
+/**
+ * SEG 1 (D-09): `429 demasiadas_solicitudes` del límite de frecuencia de los pasos (`ia_paso`). No es un fallo de la corrida: se espera lo que
+ * pide `Retry-After` (acotado) y se vuelve a llamar, unas pocas veces seguidas antes de rendirse y mostrar el mensaje del servidor.
+ */
+export const REINTENTOS_LIMITE = 3;
+export const ESPERA_LIMITE_DEFECTO_MS = 30_000;
+export const ESPERA_LIMITE_MAX_MS = 600_000;
+export const esperaPorLimite = (segundos: number | null): number =>
+  segundos === null || !Number.isFinite(segundos) ? ESPERA_LIMITE_DEFECTO_MS : Math.min(ESPERA_LIMITE_MAX_MS, Math.max(ESPERA_MIN_MS, segundos * 1000));
 
 /** Códigos con los que el servidor ya dejó la corrida en un estado terminal: no hay nada que cerrar. */
 const CODIGOS_CORRIDA_TERMINADA = ["tope_corrida", "tope_mensual", "tope_dia", "datos_cambiaron", "corrida_terminada", "evaluacion_terminada", "ia_no_disponible", "cerrada", "tope"];
@@ -74,7 +83,7 @@ export type ResultadoConducir = { fin: "completo" } | { fin: "detenido" } | { fi
 
 /**
  * Recorre los GM del plan haciendo `POST` de pasos hasta que cada uno termina. Nunca lanza: devuelve cómo terminó. Un error de la API
- * detiene todo y se devuelve tal cual para mostrarlo con `Alert` (el único que se reintenta solo es `gm_en_proceso`).
+ * detiene todo y se devuelve tal cual para mostrarlo con `Alert` (solo se reintentan `gm_en_proceso` y, desde SEG 1, el `429` del límite).
  */
 export async function conducirPasos(o: OpcionesConducir): Promise<ResultadoConducir> {
   for (const item of o.items) {
@@ -88,6 +97,7 @@ export async function conducirPasos(o: OpcionesConducir): Promise<ResultadoCondu
     }
     let pasos = 0;
     let candado = 0;
+    let limite = 0;
     for (;;) {
       if (o.detenida()) return { fin: "detenido" };
       if (++pasos > MAX_PASOS_POR_GM) return { fin: "error", error: { mensaje: "El GM no terminó tras demasiados pasos; se detuvo para no gastar de más.", codigo: "demasiados_pasos" }, item };
@@ -100,9 +110,15 @@ export async function conducirPasos(o: OpcionesConducir): Promise<ResultadoCondu
           await o.esperar(ESPERA_CANDADO_MS);
           continue;
         }
+        if (codigoDeError(e) === "demasiadas_solicitudes" && limite < REINTENTOS_LIMITE) {
+          limite += 1;
+          await o.esperar(esperaPorLimite(esperaDeError(e)));
+          continue;
+        }
         return { fin: "error", error: aErrorAccion(e), item };
       }
       candado = 0;
+      limite = 0;
       o.alPaso(item, paso);
       if (paso.siguiente === "esperar") {
         await o.esperar(esperaSegura(paso.esperar_ms));

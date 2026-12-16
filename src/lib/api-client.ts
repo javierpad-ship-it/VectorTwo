@@ -13,14 +13,43 @@ export class ErrorApi extends Error {
   readonly codigo: string | null;
   /** El cuerpo completo de la respuesta de error (algunos `409` traen listas, p. ej. `filas_sin_decidir` de M7). */
   readonly cuerpo: Record<string, unknown> | null;
+  /**
+   * SEG 1 (D-09): segundos que pide esperar la cabecera `Retry-After` (el `429 demasiadas_solicitudes` de los límites de frecuencia), o `null`
+   * si no vino. La pantalla lo usa para no dejar reintentar antes de tiempo.
+   */
+  readonly esperaSegundos: number | null;
 
-  constructor(mensaje: string, status: number, codigo: string | null = null, cuerpo: Record<string, unknown> | null = null) {
+  constructor(mensaje: string, status: number, codigo: string | null = null, cuerpo: Record<string, unknown> | null = null, esperaSegundos: number | null = null) {
     super(mensaje);
     this.name = "ErrorApi";
     this.status = status;
     this.codigo = codigo;
     this.cuerpo = cuerpo;
+    this.esperaSegundos = esperaSegundos;
   }
+}
+
+/** Tope de lo que se acepta de `Retry-After` (una hora): un valor absurdo no deja un botón deshabilitado para siempre. */
+export const MAX_ESPERA_SEGUNDOS = 3600;
+
+/**
+ * Los segundos de una cabecera `Retry-After` (RFC 9110: un número de segundos o una fecha HTTP), acotados a `MAX_ESPERA_SEGUNDOS`; `null` si
+ * falta o no se entiende. `ahora` se pasa en las pruebas.
+ */
+export function segundosDeRetryAfter(valor: string | null | undefined, ahora: number = Date.now()): number | null {
+  if (valor === null || valor === undefined) return null;
+  const t = valor.trim();
+  if (t === "") return null;
+  if (/^\d+$/.test(t)) return Math.min(MAX_ESPERA_SEGUNDOS, Number(t));
+  // Una fecha HTTP lleva el día y el mes en letras («Wed, 16 Dec 2026 10:00:00 GMT»): «-5» o «1.5» no son ni una cosa ni la otra.
+  const fecha = /[a-z]/i.test(t) ? Date.parse(t) : Number.NaN;
+  if (Number.isNaN(fecha)) return null;
+  return Math.min(MAX_ESPERA_SEGUNDOS, Math.max(0, Math.ceil((fecha - ahora) / 1000)));
+}
+
+/** Los segundos de espera de un `429` de la API (`Retry-After`), o `null` si el error no es un `429` o no trae la cabecera. */
+export function esperaDeError(e: unknown): number | null {
+  return e instanceof ErrorApi && e.status === 429 ? e.esperaSegundos : null;
 }
 
 /** El `codigo` de negocio de un error de la API; `null` si no es de la API o no trae. */
@@ -154,7 +183,9 @@ async function llamar<T>(url: string, init?: RequestInit, esJson = true): Promis
   if (!res.ok) {
     if (res.status === 401 || res.status === 403) notificarRechazo(res.status, metodo, url);
     const mensaje = typeof cuerpo.error === "string" && cuerpo.error.trim() !== "" ? cuerpo.error : mensajePorEstado(res.status);
-    throw new ErrorApi(mensaje, res.status, typeof cuerpo.codigo === "string" ? cuerpo.codigo : null, cuerpo);
+    // `headers` puede faltar en una respuesta simulada de las pruebas.
+    const espera = res.status === 429 ? segundosDeRetryAfter(res.headers?.get?.("retry-after")) : null;
+    throw new ErrorApi(mensaje, res.status, typeof cuerpo.codigo === "string" ? cuerpo.codigo : null, cuerpo, espera);
   }
   if (metodo !== "GET") notificarEscritura(metodo, url);
   return cuerpo.data as T;

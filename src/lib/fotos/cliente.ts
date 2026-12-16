@@ -1,6 +1,6 @@
 import { LADO_MAX_FOTO, LADO_MAX_MINIATURA, MAX_BYTES_FOTO, MAX_BYTES_MINIATURA, MAX_FOTOS_POR_LINEA } from "./constantes";
 import type { FichaLinea } from "./esquemas";
-import type { LineaFichaApi } from "./tipos-api";
+import { MENSAJE_ERROR_FOTO, type LineaFichaApi } from "./tipos-api";
 
 /**
  * Lógica pura de las pantallas de fotos (08c, §4.3): qué se acepta del teléfono, cuántas caben, cómo se reduce la foto en el navegador y
@@ -142,4 +142,15 @@ export function fichaActualDeConflicto(cuerpo: Record<string, unknown> | null): 
 export function textoFichaLinea(f: Pick<LineaFichaApi, "descripcion" | "modelo">): string {
   const partes = [f.descripcion, f.modelo ? `modelo ${f.modelo}` : null].filter((p): p is string => Boolean(p));
   return partes.length > 0 ? partes.join(" · ") : "Sin descripción ni modelo";
+}
+
+/**
+ * Rechazos por origen: el de la propia subida (`origen_invalido`, `validar.ts`) y, desde SEG 1 (§3.3, decisión 509), el de los guards
+ * (`origen_no_permitido`), que frena antes un `Origin` ajeno. Para quien sube una foto son lo mismo y se dicen con el mismo texto.
+ */
+export const CODIGOS_RECHAZO_ORIGEN: readonly string[] = ["origen_invalido", "origen_no_permitido"];
+
+/** El texto de una subida, un quitar o un traer que falló: el de la subida para los dos rechazos por origen; si no, el del servidor. */
+export function mensajeFallaFoto(codigo: string | null, mensaje: string): string {
+  return codigo !== null && CODIGOS_RECHAZO_ORIGEN.includes(codigo) ? MENSAJE_ERROR_FOTO.origen_invalido : mensaje;
 }

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, codigoDeError } from "@/lib/api-client";
 import { ErrorFoto, prepararFoto } from "@/components/fotos/comprimir";
-import { avisoSobrantes, cupoDeFotos, seleccionarArchivos } from "./cliente";
+import { avisoSobrantes, cupoDeFotos, mensajeFallaFoto, seleccionarArchivos } from "./cliente";
 import type { FotoLineaApi, RespuestaTraerFotosApi } from "./tipos-api";
 
 /**
@@ -34,7 +34,8 @@ const nuevaClave = () => `subida-${Date.now()}-${(contador += 1)}`;
 
 function mensajeDe(e: unknown): string {
   if (e instanceof ErrorFoto) return e.message;
-  if (e instanceof Error) return e.message;
+  // SEG 1: `origen_no_permitido` (los guards) se dice igual que `origen_invalido` (la subida).
+  if (e instanceof Error) return mensajeFallaFoto(codigoDeError(e), e.message);
   return "No pudimos subir la foto. Inténtalo de nuevo.";
 }
 
