@@ -1,489 +1,563 @@
 # 08l · Necesidades de compra por IMI
 
-> **Estado: especificación del `arquitecto` (opus) del 2026-12-16, sin construir.** Antes de construir pasa por el `arquitecto-revisor` y por las preguntas de §12.
+> **Estado: lista para construir.** Especificación del `arquitecto` (opus) del 2026-12-16, revisada el mismo día por el `arquitecto-revisor` (opus). Veredicto: «construible con ajustes», ya incorporados en esta versión. La revisión confirmó que la mecánica reproduce exacto el caso 8.4 del spec contra producción. Javier respondió la única pregunta bloqueante (P0, §12): **el objetivo puede ser igual al punto de reposición**. Las demás preguntas de §12 tienen valor por defecto y se construye con él salvo que Javier diga otra cosa.
 >
-> - **Pedido de Javier (2026-12-16):** «por otro lado dentro de compras construyamos este spec». El spec es `datos/specs/SPEC-necesidades-compra-imi.md`. Esa carpeta está ignorada por git y debe seguir así: el spec trae cifras reales de Lukers. **Esta ficha no repite ninguna cifra real ni nombra las líneas de sus casos de prueba.** Cuando hace falta, cita «el caso 8.x del spec en `datos/specs/`».
-> - **Alcance:** la fase 1 del spec (§1 a §8). La fase 2 (§10: alertas, guardar escenarios, convertir una sugerida en borrador, etc.) queda fuera (§7).
+> - **Pedido de Javier (2026-12-16):** «por otro lado dentro de compras construyamos este spec». El spec es `datos/specs/SPEC-necesidades-compra-imi.md`. Esa carpeta está ignorada por git y debe seguir así, porque el spec trae cifras reales de Lukers.
+>   - **Esta ficha no repite ninguna cifra real ni nombra las líneas de sus casos de prueba.** Cuando hace falta, cita «el caso 8.x del spec en `datos/specs/`».
+>   - Los conteos de producción de la revisión se describen solo en forma cualitativa.
+> - **Alcance:** la fase 1 del spec (§1 a §8). La fase 2 (§10) queda fuera (§7).
 > - **Numeración fija (dada por el coordinador):** ficha `08l`, **decisiones 512 a 525**, **hito BF** del checklist y commits `M8:`. No son de esta ficha:
->   - la 505 a 508 (UX 11, sin construir);
+>   - la 505 a 508 (UX 11);
 >   - la 509 y la BC (SEG 1, `0.36.0`);
 >   - la 510 y la BD (UX 12, `0.35.6`);
->   - la 511 y la BE (08k, contacto del proveedor, que propone la `0.37.0 · M8 k`).
-> - **Una migración** (§2.3), con marcador `08L1`. Su número sale de la regla de la decisión 48 (siguiente libre por orden de cierre). La 0059 y la 0060 están reservadas por SEG 1 y la 08k no lleva migración, así que **previsiblemente es la `0061`**. El `datos` confirma el número contra `supabase/migrations/` y el registro de PLAN §5 el día que cierra. Ese registro todavía dice «siguiente libre: 0059»; lo corrige el `documentador` (ver §10, riesgo 12).
-> - **Versión propuesta: la siguiente menor libre al cerrar**, por la regla de la 491 (que matiza la 298): módulo con migración, rutas y pantalla nuevas. Con el orden previsto (UX 12 `0.35.6`, SEG 1 `0.36.0`, 08k `0.37.0`) es la **`0.38.0 · M8 l`**. Si la 08k cierra después, esta toma la `0.37.0 · M8 l` y la 08k corre a la siguiente. Se construye en dos lotes que se publican juntos (§9).
+>   - la 511 y la BE (08k, contacto del proveedor, `0.37.0 · M8 k`).
+> - **Una migración** (§2.3), con marcador `08L1`. Su número es el siguiente libre por orden de cierre (decisión 48). La 0059 y la 0060 son de SEG 1 y la 08k no lleva migración, así que **previsiblemente es la `0061`**. El `datos` lo confirma contra `supabase/migrations/` el día que cierra.
+> - **Versión propuesta:** la siguiente menor libre al cerrar, por la regla de la 491. Con el orden previsto (UX 12, SEG 1, 08k) es la **`0.38.0 · M8 l`**; si la 08k cierra después, esta toma la `0.37.0 · M8 l`. Dos lotes que se publican juntos (§9).
 > - **Esta pantalla no escribe compras, proyecciones ni stock.** Lo único que escribe son los parámetros predeterminados, con su historial (§2.3).
 
 ## 1. Objetivo
 
 Javier compra con una política de mínimos y máximos medida en IMI (meses de inventario): cuando el IMI proyectado de una línea cae por debajo del **punto de reposición**, hay que pedir lo necesario para volver al **IMI objetivo**. Hoy esa cuenta se hace a mano en una planilla, GMLam por GMLam (GML × agrupación de marca), cruzando el stock, las compras en camino y la venta proyectada.
 
-Este módulo la automatiza sobre los mismos datos que usa el Flujo mensual. Para cada GMLam y cada mes de una ventana elegida dice cuánto conviene que llegue, en qué mes y con qué IMI queda. Lo muestra en una tabla agrupable con KPIs, un panel con el flujo de cada GMLam y un Excel con fórmulas, para que el planner, el gerente de compras y los compradores vean de un vistazo qué falta comprar en 2027 y dónde ya no llega a tiempo.
+Este módulo la automatiza sobre los mismos datos del Flujo mensual. Para cada GMLam y cada mes de una ventana elegida, dice cuánto conviene que llegue, en qué mes y con qué IMI queda. Lo muestra en tres formatos:
+
+- una tabla agrupable con KPIs;
+- un panel con el flujo de cada GMLam;
+- un Excel con fórmulas.
+
+Así, el planner, el gerente de compras y los compradores ven de un vistazo qué falta comprar en el año siguiente y dónde ya no llega a tiempo.
+
+**Convive con las sugerencias de Huecos y del Flujo.** Esas sugerencias apuntan a no bajar del IMI mínimo del Flujo: `imi_min` de 4, a 12 meses (`src/lib/flujo/imi.ts`). Esta pantalla aplica otra política, reposición y objetivo a 3 meses. Las cifras no tienen por qué coincidir, y lo dicen la intro y el panel (§4.9). No se toca Huecos (pregunta Q5).
 
 ## 2. Modelo de datos
 
-### 2.1 De dónde sale cada dato: el cálculo se monta sobre el Flujo
+### 2.1 De dónde sale cada dato: entradas del Flujo y cálculo en el navegador
 
-**La regla de oro del spec** («las entradas cuadran con `/api/flujo`») se cumple de la manera más directa: Necesidades no relee stock, compras ni proyección por su cuenta. Parte del mismo `FlujoCalculado` que arma `obtenerFlujo` (`src/lib/flujo/servicio.ts`), con la misma caché por huella (`huellaCalculoFlujo`, `VERSION_METODO_FLUJO`). Toma sus series por fila y las suma por GMLam. Así las tres entradas (stock inicial, llegadas y venta) salen idénticas por construcción, y cualquier corrección futura del Flujo llega sola a Necesidades.
+**Regla de oro del spec:** «las entradas cuadran con `/api/flujo`». Se cumple por construcción: Necesidades no relee stock, compras ni proyección por su cuenta.
 
-Al contrastar cada definición del §4 del spec con el código aparecen diferencias. En todos los casos manda lo que hace el Flujo, porque es lo que pide la regla de oro:
+- El servidor parte del mismo `FlujoCalculado` que arma `obtenerFlujo` (`src/lib/flujo/servicio.ts`), con la misma caché por huella y **en el modo por defecto** (`incluyeSinOc = true`). No hace falta el modo `sin_oc=0`: `ingresos` (solo con OC) y `posibles_por_mes` vienen separados en los dos modos (`modelo.ts`, 08j «Al construir» 9).
+- Suma por GMLam las series de las filas del Flujo y devuelve **solo entradas**, para todo el horizonte, una vez: stock inicial, venta, venta extra, llegadas con OC, posibles, reposición intercompany y decisión.
+- **El navegador corre `calcularNecesidad`** (§5). Objetivo, reposición, desde, hasta, primer mes e «Incluir compras sin OC» se recalculan ahí, sin pedir nada. Solo la base de venta («Solo decididas») pide datos nuevos al servidor.
+- El spec decía que el cálculo corre en el servidor, para no cargar el navegador. Esta ficha lo cambia (decisión 514) por tres razones:
+  - la respuesta queda mucho más chica;
+  - mover un parámetro es instantáneo;
+  - los KPIs del cliente y los del universo salen de la misma función.
+
+Al contrastar cada definición del §4 del spec con el código aparecen diferencias. En todas manda lo que hace el Flujo, porque es lo que pide la regla de oro:
 
 | # | El spec dice | El código (Flujo) hace | Qué hace Necesidades |
 |---|---|---|---|
-| 1 | Ruta `/planificacion/necesidades`, botón «Abrir en Flujo» a `/planificacion/flujo` | El Flujo vive en `/compras/flujo`, menú **Compras**, visible para los cuatro roles | **`/compras/necesidades`**, en Compras, justo después de «Flujo mensual». La ve quien ve el Flujo (§4.1) |
-| 2 | Predeterminados en `flujo_parametros`, clave `'necesidades'` | `flujo_parametros` no tiene historial, y `flujo_huella_base()` lee `max(updated_at)` de todas sus filas sin filtrar por clave (ver §2.3) | **Tabla propia `necesidades_parametros`**, versionada y de solo inserción (§2.3) |
-| 3 | Stock: `venta_stock_vigente` del último mes cerrado | `stock_k.total` de la fila: CD más tiendas activas del mes k′ (último cerrado), con el negativo truncado por fila | Igual que el Flujo: suma de `stock_k.total` de las filas de la GMLam |
-| 4 | Llegadas en el mes de `compra_lineas.llegada_periodo` | Cada **entrega** (`compra_linea_entregas.periodo`) en su mes, con el pendiente repartido en FIFO (`pendientesPorEntrega`). `llegada_periodo` solo guarda la primera entrega | Igual que el Flujo: por entrega. Una línea con tres entregas llega en tres meses, no en uno |
-| 5 | Si el mes de llegada ya pasó, cuenta en el primer mes del flujo | Igual (la entrega vencida, con periodo ≤ k′, cuenta en k′+1). Además, una recepción registrada con mes mayor que k′ cuenta en el mes de la recepción | Igual que el Flujo |
-| 6 | Agrupación: `coalesce(linea.agrupacion_marca_id, agrupación de la marca)` | `linea.agrupacion_marca_id ?? agrupacionDeMarca(unidadDeMarca(marca))`: si la marca es parte de un conjunto, la agrupación de la cabeza. Los lotes se reparten por su reparto guardado; lo que no encuentra fila va a `sin_fila` | Igual que el Flujo. Lo que va a `sin_fila` se informa en un aviso (§3.1) |
-| 7 | «Incluir borradores» (Sí por defecto) | «Posibles» = compras en estado `borrador`, en cualquier etapa previa a la OC (`ESTADOS_COMPRA_POSIBLES`). Suman según el interruptor «Incluir compras sin OC» (decisión 468), parámetro `sin_oc` en la URL | **El mismo interruptor del Flujo**, con el mismo rótulo, encendido por defecto y viajando por la URL igual (§4.2). No se inventa un segundo nombre para lo mismo |
-| 8 | Venta: proyección viva con `nivel_proyectado = 'GML'` más las filas por tienda | La demanda de cada fila del Flujo suma **todas** las filas de su clave en la viva, la base y las de tienda (R511 y R512 de 07k). Los nodos GMLE dan una fila del Flujo por equivalencia | La demanda del Flujo, sumada por GMLam. Con `'GML'` solo se perderían los nodos GMLE; aquí sus filas de equivalencia se suman a su GMLam (pregunta P5) |
-| 9 | Después del último mes, la venta repite ene–mar, como la Mesa | `extenderDemanda(demanda, true)` repite los últimos 12 meses: con 12 o más meses, el mismo mes calendario; con menos, cicla | `extenderDemanda`. Con el horizonte cerrando en diciembre da exactamente ene–mar. Con horizonte corto (menos de 12 meses) cicla y sale un aviso (§5.2) |
-| 10 | Stock final = `max(0, base + sugerida)` | El Flujo arrastra el stock negativo (lo vendido sin stock se descuenta de lo que llega después) | Necesidades corta en 0, como pide el spec. **Después de un mes en quiebre, su stock difiere del Flujo a propósito.** La regla de oro cubre las entradas (venta, llegadas, stock inicial), no el stock proyectado (R5, R22) |
-| 11 | IMI = stock final ÷ promedio de venta de los 3 meses siguientes | El IMI del Flujo es stock ÷ VPM a 12 meses | IMI a 3 meses, como pide el spec y como hace Inicio (`meses_promedio: 3` de M16). La pantalla lo rotula «IMI a 3 meses» en todos lados para que no se confunda con el del Flujo (§4.9) |
-| 12 | No menciona intercompany | La reposición directa de intercompany (`proyeccion.meses[i].reposicion`, M13) entra en el stock del Flujo | Entra en la base con el mismo signo que en `calcularFlujo`, como término propio. En el panel tiene su fila solo si algún mes es distinto de 0 |
-| 13 | Estado de decisión: `proyeccion_fila_anios` del año siguiente, fila de cadena | El Flujo no lee el estado de decisión | Lectura nueva y liviana sobre la misma proyección que alimenta al Flujo (§2.2) |
-| 14 | «Viaje» en el detalle de cada compra | `LlegadaApi` no tiene viaje: trae embarque y paquete | Se muestran **Embarque / paquete**, que es lo que existe |
+| 1 | Ruta `/planificacion/necesidades`; «Abrir en Flujo» a `/planificacion/flujo` | El Flujo vive en `/compras/flujo`, menú Compras, para los cuatro roles | **`/compras/necesidades`**, en Compras, después de «Flujo mensual» (§4.1) |
+| 2 | Predeterminados en `flujo_parametros`, clave `'necesidades'` | Sin historial; `flujo_huella_base()` lee `max(updated_at)` de todas sus filas sin filtrar por clave | **Tabla propia `necesidades_parametros`**, versionada y de solo inserción (§2.3) |
+| 3 | Stock: `venta_stock_vigente` del último mes cerrado | `stock_k.total`: CD más tiendas activas de k′, con el negativo truncado por fila | Igual que el Flujo, sumado por GMLam |
+| 4 | Llegadas en el mes de `compra_lineas.llegada_periodo` | Cada **entrega** (`compra_linea_entregas.periodo`) en su mes, con el pendiente en FIFO (`pendientesPorEntrega`). `llegada_periodo` es solo la primera entrega | Por entrega, como el Flujo |
+| 5 | Si el mes ya pasó, cuenta en el primer mes | Igual. Además, una recepción con mes posterior a k′ cuenta en su mes | Igual que el Flujo |
+| 6 | Agrupación: `coalesce(linea.agrupacion_marca_id, la de la marca)` | `linea.agrupacion_marca_id ?? agrupacionDeMarca(unidadDeMarca(marca))`, con la cabeza del conjunto; los lotes van por su reparto guardado; lo que no encuentra fila va a `sin_fila` | Igual que el Flujo; `sin_fila` sale como aviso |
+| 7 | «Incluir borradores», Sí por defecto | Posibles = `borrador` en cualquier etapa previa a la OC (`ESTADOS_COMPRA_POSIBLES`); interruptor «Incluir compras sin OC», `sin_oc` (decisiones 468 y 469) | **El mismo interruptor**, con el mismo rótulo y el mismo parámetro; siempre encendido al abrir (§4.2) |
+| 8 | Venta: viva con `nivel_proyectado = 'GML'` más filas por tienda | La demanda de cada fila suma todas las filas de su clave, base y tiendas; los GMLE dan una fila por equivalencia | Demanda del Flujo sumada por GMLam, GMLE incluidos (Q10). Con `'GML'` solo se perderían los GMLE |
+| 9 | Después del último mes, la venta repite ene–mar | `extenderDemanda(demanda, true)`: el mismo mes calendario con 12 meses o más; cicla con menos | `extenderDemanda`; con horizonte corto sale un aviso (R2) |
+| 10 | Stock final = `max(0, base + sugerida)` | El Flujo arrastra el stock negativo | Piso en 0, como el spec. Tras un mes en quiebre, el stock difiere del Flujo a propósito; la regla de oro cubre las entradas |
+| 11 | IMI = stock final ÷ promedio de los 3 meses siguientes | IMI = stock ÷ VPM a 12 meses | IMI a 3 meses, rotulado así en todos lados (§4.9) |
+| 12 | No menciona intercompany | La reposición directa (`meses[i].reposicion`, M13) entra en el stock | Entra en la base con el mismo signo que en `calcularFlujo` |
+| 13 | Decisión: `proyeccion_fila_anios` del año siguiente, fila de cadena | El Flujo marca «Sin decidir» con `filaBloqueaCierre` (sello `sin_decidir` de `cerrada.filas`) | El mismo predicado (R16), más una lectura liviana para origen, autor y fecha (§2.2) |
+| 14 | «Viaje» en el detalle de cada compra | `LlegadaApi` trae embarque y paquete | **Embarque / paquete** |
+| 15 | Cálculo en el servidor, con debounce | — | Cálculo en el navegador sobre entradas del servidor (decisión 514) |
 
-### 2.2 Lecturas nuevas, sin migración
+### 2.2 Lecturas, sin migración
 
-1. **Estado de decisión por GMLam.** Función nueva en `src/lib/proyeccion/servicio.ts`, con su conjunto de columnas en `consultas.ts`. Lee los registros de cadena (`proyeccion_filas.tienda_id is null`) del año de decisión y de la misma proyección que usó el Flujo (el id sale de `FlujoCalculado.cerrada`, nunca de una segunda búsqueda de «la viva»). Columnas: de la fila, `id, gml_id, equivalencia_id, agrupacion_marca_id, tienda_id, activo`; del año, `anio, decidido, origen, decidido_at, decidido_por_nombre`. Se cachea con la misma clave que `filasLigerasCacheadas` (id de la proyección, revisión, `updated_at`), así que no relee mientras la viva no cambie.
-   - `COLUMNAS_ANIO_LIGERA` no trae `decidido_at` ni `decidido_por_nombre`, y `FilaCerradaApi` no trae ninguno de los campos de decisión. Por eso es una lectura aparte, sin ensanchar la que usa el Flujo: ensancharla haría más pesada la respuesta de `/api/flujo`.
-   - **Año de decisión** = el año del mes «desde» de la ventana. Con los predeterminados de diciembre de 2026 es 2027, que es el «Decisión 2027» del spec. La columna se rotula con ese año («Decisión 2027», «Decisión 2028»).
-2. **«Solo decididas».** Recalcula la venta solo con los registros decididos, con las mismas funciones puras del Flujo (`filasFlujo` y `demandaDeFila` de `src/lib/flujo/filas.ts`) aplicadas a las filas de la `cerrada` filtradas. No toca stock ni llegadas, que no dependen de la decisión (R17).
-3. **Lámina de la GML.** `laminaDeGml(gmlId)` en `src/lib/mesa/consultas.ts`, sobre el único `lamina_gml` activo por GML (`lamina_gml_gml_activo_uniq`). Solo se pide para los roles que ven la Mesa.
-4. **Detalle de llegadas de una GMLam.** Se reutiliza lo que hace `leerFilaDetalle` en `src/lib/flujo/servicio-llegadas.ts` (`armarLlegadas`, `agrupadoresDe`, `nombresDe`, `filasVisiblesPorRol`). Se extrae a un ayudante compartido, sin cambiar lo que devuelve el Flujo (refactor con sus pruebas actuales en verde), y se llama para las filas de la GMLam.
-5. **Grupo.** Sale del código de género de la GML con `grupoPantallaDe` (`src/lib/mesa/laminas.ts`): `H` es Hombre, `M` es Mujer, `JOVENCITOS`, `JOVENCITAS`, `NINOS`, `NINAS` y `BEBE` son Infantil, y cualquier otro código cae en **«Otros»**. No hace falta columna nueva. El código de género sale del árbol que ya carga el Flujo (`catalogo`). El `backend` lo verifica al construir; si el árbol no lo trajera, se lee de `generos` por el `genero_id` de la GML.
+1. **Estado de decisión.**
+   - **Pendiente** sale de `cerrada.filas[].sin_decidir`, que ya calcula `armarFilasCerradas` (`src/lib/proyeccion/mensual.ts`). Es `filaBloqueaCierre` (`src/lib/proyeccion/reglas.ts`) sobre cada registro de cadena (`tienda_id` nulo) y año, el mismo sello «Sin decidir» del Flujo. No hace falta lectura nueva.
+   - **Origen, autor y fecha** salen de una lectura liviana nueva en `src/lib/proyeccion/servicio.ts`, con su conjunto de columnas en `consultas.ts`. Lee los registros de cadena de la misma proyección que usó el Flujo (el id sale de `FlujoCalculado.cerrada`, nunca de una segunda búsqueda de «la viva»). Columnas: `fila_id, anio, decidido, origen, decidido_at, decidido_por_nombre`. Se cachea por id, revisión y `updated_at`, como `filasLigerasCacheadas`.
+     - No se ensancha la lectura del Flujo: haría más pesada la respuesta de `/api/flujo`.
+     - **Solo se hace para admin, planner y gerente**: al comprador no le viajan autor ni fecha (§4.1).
+   - Si la `cerrada` es la foto de referencia y no trae `sin_decidir`, todo cuenta como resuelto: una foto se cierra sin filas que bloqueen.
+2. **«Solo decididas».**
+   - Se arma un mapa `(clave de fila, año) → resuelto`, donde resuelto significa `sin_decidir = false`, con los registros de cadena de `cerrada.filas`.
+   - Se filtran las filas de `cerrada.filas` (cadena y tienda) por ese mapa. **Las filas de tienda siguen a su cadena**: se miran con la clave de su fila base.
+   - Con esas filas filtradas se recalcula la demanda con las funciones puras del Flujo (`filasFlujo` y `demandaDeFila` de `src/lib/flujo/filas.ts`).
+   - Vale igual para todos los años del horizonte (R17). Stock y llegadas no cambian.
+3. **Láminas.** Un mapa `gml_id → lamina_id` desde los `lamina_gml` activos (único activo por GML, `lamina_gml_gml_activo_uniq`), en una sola lectura: `laminasDeGmls` en `src/lib/mesa/consultas.ts`. Solo para los roles que ven la Mesa.
+4. **Detalle de llegadas** (panel y hoja Llegadas del Excel): se reutiliza **`GET /api/flujo/llegadas`**, que ya aplica la regla del comprador (decisión 297).
+   - Para una GMLam se pide con `grupo=linea:<gml_id>&agrupacion_marca_id=<id>`, que trae todas las filas del nodo, equivalencias incluidas. El `backend` lo verifica; si no las trae, se pide una vez por componente con `gml_id`, `agrupacion_marca_id` y `equivalencia_id`.
+   - Para el Excel se pide una sola vez, con los mismos filtros compartidos de la barra.
+   - No hay ruta de detalle propia ni se toca `servicio-llegadas.ts`.
+5. **Grupo.** Sale del código de género de la GML con `grupoPantallaDe` (`src/lib/mesa/laminas.ts`): Hombre, Mujer, Infantil, y cualquier otro código cae en «Otros». El código sale del árbol que ya carga el Flujo; si no estuviera, se lee de `generos` por el `genero_id` de la GML. El `backend` lo verifica.
 
 ### 2.3 Tabla nueva `necesidades_parametros`
 
-**Por qué no `flujo_parametros`, aunque el spec lo pida:**
+**Por qué no `flujo_parametros`:**
 
-1. **Invalidaría las cachés de media aplicación.** `flujo_huella_base()` (0025 §10, reescrita en 0055 sin cambiar esa línea) incluye `'parametros', (select max(fp.updated_at) from public.flujo_parametros fp)`, sin filtrar por clave. Cada vez que alguien guardara sus predeterminados de Necesidades cambiaría la huella del Flujo. Eso tira las cachés de todo lo que la consume: Flujo, Huecos, el contexto de Compras, Inicio › Cobertura (`src/lib/cobertura/servicio.ts`) y Precios objetivo (`src/lib/precios-objetivo/consultas.ts`). Todos los usuarios pagarían un recálculo en frío (hasta 8 s) por un cambio que no afecta ninguno de esos números.
-2. **Mezclaría significados.** En `flujo_parametros`, `imi_min` e `imi_max` son el rango 4–8 del IMI a 12 meses del Flujo. Guardar ahí la reposición y el objetivo de un IMI a 3 meses invita a confundirlos.
+1. **Invalidaría cachés de media aplicación.** `flujo_huella_base()` (0025 §10, reescrita en 0055 sin cambiar esa línea) incluye `max(fp.updated_at)` de todas las filas de `flujo_parametros`, sin filtrar por clave. Cada guardado de Necesidades cambiaría la huella y tiraría las cachés de Flujo, Huecos, el contexto de Compras, Inicio › Cobertura y Precios objetivo: hasta 8 s de recálculo en frío para todos.
+2. **Mezclaría significados.** Allí, `imi_min` e `imi_max` son el rango del IMI a 12 meses del Flujo.
 3. **No tiene historial**, y el spec lo pide.
-4. No rompería las lecturas actuales, que filtran `clave = 'global'`, pero los puntos 1 a 3 alcanzan.
 
-**Patrón:** el de `parametros_teoricos` (0052) y el de los parámetros de cobertura de M16. Es una tabla versionada de solo inserción: cada guardado es una versión nueva, la vigente es la de mayor `version` y las anteriores son el historial. **No entra en `flujo_huella_base()` ni en la época de maestros de REND 1**: el cálculo de Necesidades no depende de los predeterminados, sino de los parámetros que lleguen en la consulta.
+**Patrón:** el de `parametros_teoricos` (0052). Tabla versionada de solo inserción; la vigente es la de mayor `version`. **No entra en ninguna huella ni en la época de maestros de REND 1.**
 
 | Columna | Tipo | Nulo | Notas |
 |---|---|---|---|
 | `id` | `uuid` | no | `default gen_random_uuid()`, PK |
-| `version` | `integer` | no | **único**, `check (version >= 1)`. La vigente es la de mayor versión |
+| `version` | `integer` | no | **único**, `check (version >= 1)` |
 | `objetivo` | `numeric(3,1)` | no | `check (objetivo between 4 and 12)` |
 | `reposicion` | `numeric(3,1)` | no | `check (reposicion between 1 and 6)` |
-| `desde_offset` | `smallint` | no | Meses desde el mes actual de Lima hasta el primer mes de la ventana. `check (desde_offset between 0 and 23)` |
-| `hasta_offset` | `smallint` | no | Ídem para el último mes. `check (hasta_offset between 0 and 23)` |
-| `lead_meses` | `smallint` | no | Meses desde el mes actual hasta el primer mes en que se puede sugerir. `check (lead_meses between 0 and 23)` |
-| `incluir_sin_oc` | `boolean` | no | `default true` (decisión 468) |
+| `desde_offset` | `smallint` | no | meses desde el mes actual de Lima al primer mes de la ventana, `check (desde_offset between 0 and 23)` |
+| `hasta_offset` | `smallint` | no | ídem para el último mes, `check (hasta_offset between 0 and 23)` |
+| `lead_meses` | `smallint` | no | meses desde el mes actual al primer mes en que se puede sugerir, `check (lead_meses between 0 and 23)` |
 | `base_venta` | `text` | no | `check (base_venta in ('decidido_o_propuesto','solo_decididas'))` |
 | `nota` | `text` | sí | `check (char_length(nota) <= 200)` |
 | `perfil_id` | `uuid` | sí | FK a `perfiles(id)` `on delete set null`, con índice |
-| `usuario_nombre` | `text` | no | Copia del nombre al guardar, `check (char_length(usuario_nombre) <= 120)` |
+| `usuario_nombre` | `text` | no | copia del nombre al guardar, `check (char_length(usuario_nombre) <= 120)` |
 | `created_at` | `timestamptz` | no | `default now()` |
 
-- **Checks de conjunto:** `objetivo >= reposicion`, `desde_offset <= hasta_offset`, `lead_meses <= hasta_offset`. **La igualdad se admite** porque el caso 8.4 del spec (el total general contra la hoja v3) se calcula con reposición igual al objetivo, y eso choca con la validación «mayor que» del §3 y el caso 8.5 del mismo spec. Es la pregunta P0; si Javier mantiene «mayor que», el check pasa a `>` y el caso 8.4 se valida con el Excel (§4.7), cambiando ahí las celdas amarillas. La regla «primer mes ≥ desde» no se exige: el primer mes efectivo es el mayor de los dos (R9), y un `lead_meses` menor que `desde_offset` es válido (sugerir desde que empieza la ventana).
-- **Sin `activo` ni `updated_at`.** Es la misma excepción documentada que `parametros_teoricos`: las filas no se editan ni se apagan; se agrega una versión. Se suma a la lista de tablas de solo inserción de PLAN §4 y del humo de 0035.
-- **Por qué offsets y no meses fijos.** Los predeterminados se guardan relativos al mes actual de Lima. Con 1, 7 y 2, en diciembre de 2026 dan ventana ene–jul 2027 y primer mes feb-27, que es exactamente lo que pide el spec («horizonte ene–jul del año siguiente; primer mes = mes actual + 2»). En enero de 2027 dan feb–ago 2027 y primer mes mar-27, así que nunca queda una ventana vencida guardada. En la URL viajan meses absolutos (§3.1). La alternativa, meses fijos del año siguiente, es la pregunta P4.
-- **Inmutabilidad:** un trigger `before update` rechaza cualquier cambio salvo poner `perfil_id` en nulo (lo que hace el `on delete set null`), y un trigger `before truncate` rechaza el truncado, igual que en 0052.
-- **Semilla:** la versión 1 con 6, 3, 1, 7, 2, `true`, `'decidido_o_propuesto'` y `usuario_nombre = 'Sistema'`, insertada con `where not exists`.
-- **Función** `guardar_parametros_necesidades(p_base_version integer, p_parametros jsonb, p_actor jsonb)`, igual que `guardar_parametros_teoricos`:
+- **Checks de conjunto:** `objetivo >= reposicion` (P0, igualdad permitida por Javier), `desde_offset <= hasta_offset` y `lead_meses <= hasta_offset`. Un `lead_meses` menor que `desde_offset` es válido: el primer mes efectivo es el mayor de los dos (R9).
+- **No guarda «Incluir compras sin OC».** La pantalla siempre abre con el interruptor encendido, como el Flujo:
+  - `incluyeSinOc` (`src/lib/flujo/esquemas.ts`) toma la ausencia como encendido;
+  - la decisión 469 escribe solo `sin_oc=0` cuando está apagado.
+
+  Un predeterminado «apagado» rompería esa convención.
+- **Sin `activo` ni `updated_at`.** Es la misma excepción documentada de `parametros_teoricos`. Se suma a la lista de tablas de solo inserción de PLAN §4 y del humo de 0035.
+- **Por qué offsets y no meses fijos:**
+  - con 1, 7 y 2, en diciembre dan ene–jul del año siguiente con primer mes febrero, que es lo que pide el spec;
+  - en enero dan feb–ago, así que nunca queda guardada una ventana vencida;
+  - en la URL viajan meses absolutos;
+  - la alternativa de meses fijos es la Q8.
+- **Inmutabilidad, igual que en 0052:**
+  - un trigger `before update` rechaza todo cambio salvo poner `perfil_id` en nulo;
+  - un trigger `before truncate` rechaza el truncado;
+  - los dos con **`create or replace trigger`**, nunca `drop trigger if exists` (regla del 2026-10-05 en `docs/DECISIONES.md`).
+- **Semilla:** la versión 1 con 6, 3, 1, 7, 2, `'decidido_o_propuesto'` y `usuario_nombre = 'Sistema'`, insertada con `where not exists`.
+- **Función** `guardar_parametros_necesidades(p_base_version integer, p_parametros jsonb, p_actor jsonb) returns jsonb`, igual que `guardar_parametros_teoricos`:
   - toma `pg_advisory_xact_lock` con una clave propia;
-  - si `p_base_version` no es la vigente, devuelve `parametros_cambiaron` con la versión vigente;
-  - si los valores son iguales a la vigente, devuelve `sin_cambios`, sin insertar;
-  - si no, inserta `version = vigente + 1` y devuelve `guardada` con la fila.
-- **Seguridad:** RLS activo sin políticas; `revoke all` a `public`, `anon` y `authenticated`; `grant select, insert` a `service_role`, sin `update` ni `delete`. Las funciones (la de guardar y las de los triggers) son `security invoker`, con `search_path = ''` y `execute` solo para `service_role`, como en 0052.
-- **Migración** `supabase/migrations/00NN_necesidades_parametros.sql` (previsiblemente 0061), idempotente (`create table if not exists`, `create or replace`, triggers con `drop … if exists`), con su `scripts/humo-00NN.sql` y el `insert` final en `migraciones_aplicadas`. Es **inocua**: no toca tablas existentes, no cambia `flujo_huella_base()` y no hace backfill. Se aplica con el MCP de Supabase solo al proyecto `vector-two`, nunca a `lukers-compras`.
+  - con una versión base vieja, devuelve `parametros_cambiaron` con la versión vigente;
+  - con los mismos valores que la vigente, devuelve `sin_cambios` sin insertar;
+  - si no, inserta `vigente + 1` y devuelve `guardada`.
+- **Seguridad:** RLS activo sin políticas. `revoke all` a `public`, `anon` y `authenticated`; `grant select, insert` a `service_role`. Las funciones (la de guardar y las de los triggers) son `security invoker`, con `search_path = ''` y `execute` solo para `service_role`, como en 0052.
+- **Migración** `supabase/migrations/0061_necesidades_parametros.sql` (número a confirmar), idempotente, con `scripts/humo-0061.sql` y el `insert` final en `migraciones_aplicadas`.
+  - Es **inocua**: no toca tablas existentes, no cambia `flujo_huella_base()` y no hace backfill.
+  - Se aplica con el MCP de Supabase solo a `vector-two`.
 
 ### 2.4 Diagrama
 
 ```
-        compras · entregas · recepciones      proyección viva (07k)      stock k′
-                       \                            |                      /
-                        +----------- obtenerFlujo (caché por huella) -----+
-                                             |
-                                   FlujoCalculado (filas gml|eq|agr)
-                                             |
-                  +--------------------------+---------------------------+
-                  |                          |                           |
-        insumos por GMLam            estado de decisión            catálogo y grupo
-   (suma de filas: stock, llegadas,  (cadena del año de decisión,  (árbol, grupoPantallaDe)
-    posibles, reposición, venta)      caché por revisión)
-                  |                          |
-                  +------------+-------------+
-                               |
-                 calcularNecesidad (pura, src/lib/necesidades/calculo.ts)
-                   + parámetros de la consulta (objetivo, reposición, ventana)
-                               |
-            GET /api/necesidades  ·  GET /api/necesidades/[gml]/[agr]
-                               |
-           pantalla /compras/necesidades (tabla, KPIs, panel, Excel)
+   compras · entregas · recepciones     proyección viva (07k)      stock k′
+                      \                         |                    /
+                       +------- obtenerFlujo (caché por huella, modo por defecto) --+
+                                                |
+                                 FlujoCalculado (filas gml|eq|agr, sin_decidir)
+                                                |
+          +-------------------------------------+-------------------------------+
+          |                                     |                               |
+  entradas por GMLam                  decisión por año                 catálogo, grupo, láminas
+  (stock, venta, venta extra,         (sin_decidir; origen/autor/       (árbol, grupoPantallaDe,
+   con OC, posibles, intercompany)     fecha solo para Planificación)    lamina_gml)
+          |                                     |
+          +----------------- GET /api/necesidades?base= --------------------+
+                                                |
+                     navegador: calcularNecesidad (pura, src/lib/necesidades/calculo.ts)
+                     con objetivo, reposición, ventana, primer mes, sin_oc y ajustes
+                                                |
+                  tabla · KPIs · gráfico · panel (+ GET /api/flujo/llegadas) · Excel
 
-   necesidades_parametros (versionada)  <-- PUT /api/necesidades/parametros
-   (solo predeterminados; no entra en ninguna huella)
+   necesidades_parametros (versionada)  <--  PUT /api/necesidades/parametros   (fuera de toda huella)
 ```
 
 ## 3. Contratos de API
 
-Todas las rutas siguen las reglas de la casa:
+Reglas de la casa para las tres rutas:
 
 - cada handler empieza con su guard;
 - los datos se leen solo con `supabaseAdmin()` desde el servicio;
 - la entrada se valida con zod v4 (`leerConsulta`, `leerCuerpo`);
-- la respuesta va en `{ data }` con `ok` de `src/lib/api/respuestas.ts`;
-- los errores van como `{ error, codigo }` con `errorConCodigo` o `errorConDetalle`;
-- `export const dynamic = "force-dynamic"` y `Cache-Control: no-store`, como `/api/flujo`;
-- las tres rutas se agregan a `tests/api.guards.analizador.ts`.
+- la respuesta va en `{ data }` con `ok` de `src/lib/api/respuestas.ts`, y los errores como `{ error, codigo }`;
+- `dynamic = "force-dynamic"` y `Cache-Control: no-store`, como `/api/flujo`.
 
-Los tipos viven en `src/lib/necesidades/tipos-api.ts` y los esquemas en `src/lib/necesidades/esquemas.ts`. Los errores que vienen del Flujo (`sin_proyeccion`, `sin_mes`, `fila_no_encontrada`) se propagan con su código, su estado y su mensaje de `MENSAJE_ERROR_FLUJO`, sin traducirlos de nuevo.
+**Guards y lista del comprador.** Las tres rutas van en `tests/api.guards.analizador.ts`. Los dos `GET` van además en `LECTURAS_ABIERTAS_A_COMPRADOR`, con el motivo «08l: Necesidades de compra la ven los cuatro roles, como el Flujo (decisión 99); el comprador recibe la decisión sin autor ni fecha».
 
-### 3.1 `GET /api/necesidades`, la lista (guard `requireUser`)
+**Archivos.** Tipos en `src/lib/necesidades/tipos-api.ts` y esquemas en `src/lib/necesidades/esquemas.ts`. Los errores que vienen del Flujo (`sin_proyeccion`, `sin_mes`) se propagan con el código, el estado y el mensaje de `MENSAJE_ERROR_FLUJO`.
 
-**Consulta** (`necesidadesQuerySchema`):
+### 3.1 `GET /api/necesidades`, las entradas (guard `requireUser`)
 
-| Parámetro | Esquema | Si falta |
-|---|---|---|
-| `objetivo` | `z.coerce.number().min(4).max(12)`, con refine de un decimal como máximo (`Math.abs(x*10 - Math.round(x*10)) < 1e-9`) | el predeterminado vigente |
-| `reposicion` | `z.coerce.number().min(1).max(6)`, ídem un decimal | el predeterminado vigente |
-| `desde`, `hasta`, `primer_mes` | `z.string().regex(/^\d{4}-(0[1-9]\|1[0-2])$/)` | el predeterminado vigente, convertido a mes absoluto con el mes actual de Lima |
-| `sin_oc` | `incluyeSinOc` de `src/lib/flujo/esquemas.ts` (solo `"0"` apaga) | el predeterminado vigente (`incluir_sin_oc`) |
-| `base` | `z.enum(["decidido_o_propuesto", "solo_decididas"])` | el predeterminado vigente |
-
-- **Refines con error 400**, código `parametros_invalidos`:
-  - `objetivo < reposicion`: «El objetivo no puede ser menor que el punto de reposición». La igualdad se admite (P0). Si Javier mantiene la regla estricta del spec, el refine pasa a `objetivo <= reposicion` con su texto original, «El objetivo tiene que ser mayor que el punto de reposición».
-  - `desde > hasta`: «El primer mes no puede ser posterior al último».
-  - `primer_mes > hasta`: «El primer mes en que se puede sugerir tiene que estar dentro del horizonte».
-- **Los filtros de árbol, de grupo y de decisión y la búsqueda no viajan al servidor.** Son vista, no cálculo, y se aplican en el cliente con funciones puras compartidas (§4.5). Así, cambiar un filtro no recalcula nada. Solo los cinco parámetros de la tabla de arriba piden datos nuevos.
-- **Meses fuera del horizonte del Flujo.** El horizonte va de k′+1 a H (`planHorizonte`, hasta 24 meses). Si `desde` es anterior a k′+1 se lleva a k′+1; si `hasta` es posterior a H se lleva a H. En los dos casos sale el aviso `ventana_ajustada` con los meses efectivos. Si la ventana queda vacía (por ejemplo, toda antes de k′+1), se usan los predeterminados y sale el aviso `ventana_vacia`. Esto no es un error 400: una URL guardada de hace meses debe seguir abriendo algo útil.
-- **Errores:** 400 `parametros_invalidos` (con `detalle.campo`); 404 `sin_proyeccion` y 404 `sin_mes`, que vienen del Flujo; 401 y 403 de los guards.
+**Consulta** (`necesidadesQuerySchema`): solo `base`, con `z.enum(["decidido_o_propuesto", "solo_decididas"]).optional()`. Si falta, se usa el predeterminado vigente. Los parámetros de cálculo, el interruptor `sin_oc` y los filtros no viajan al servidor: los resuelve el navegador.
 
 **Respuesta** `NecesidadesApi`:
 
 ```ts
 {
-  parametros: { objetivo, reposicion, desde, hasta, primer_mes, sin_oc, base },  // los EFECTIVOS, ya ajustados
-  predeterminados: { version, objetivo, reposicion, desde, hasta, primer_mes, sin_oc, base, usuario_nombre, created_at },
-  k_prima: Mes,                    // último mes cerrado (stock inicial)
-  meses: Mes[],                    // k′+1 … min(hasta+3, H): columnas del cálculo
-  extra: Mes[],                    // los meses posteriores a H que se rellenaron con extenderDemanda (0 a 3)
-  i_desde: number, i_hasta: number, i_primer: number,   // índices en `meses`
-  anio_decision: number,
-  proyeccion: { id, nombre, es_viva: boolean, revision: number },  // la misma que usó el Flujo
-  catalogo: { generos, mundos, lineas, agrupaciones, ... },        // el mismo formato indexado del Flujo
-  mis_combinaciones: string[],     // para «Mis líneas», igual que el Flujo
-  filas: FilaNecesidadApi[],
-  kpis: KpisNecesidades,           // del universo completo, sin filtros (el cliente recalcula los filtrados)
-  cuadre: CuadreFlujo,             // §5, R22
+  base: "decidido_o_propuesto" | "solo_decididas",
+  predeterminados: { version, objetivo, reposicion, desde_offset, hasta_offset, lead_meses, base_venta, created_at,
+                     usuario_nombre?: string },          // el autor no viaja al comprador
+  mes_actual: Mes,                  // mes de Lima, para convertir offsets
+  k_prima: Mes,                     // último mes cerrado (stock inicial)
+  meses: Mes[],                     // k′+1 … H: el horizonte completo del Flujo
+  extra: Mes[],                     // los 3 meses posteriores a H (venta extendida)
+  horizonte_corto: boolean,
+  proyeccion: { id, nombre, es_viva: boolean, revision: number },
+  catalogo: { generos, mundos, lineas, agrupaciones, equivalencias, ... },  // formato indexado del Flujo
+  mis_combinaciones: string[],      // para «Mis líneas»
+  laminas?: Record<string, string>, // gml_id → lamina_id; solo admin, planner y gerente
+  filas: FilaEntradaApi[],
   avisos: AvisoNecesidades[],
 }
 ```
 
-`FilaNecesidadApi` es compacta, para cuidar el tamaño:
+`FilaEntradaApi`, compacta:
 
 ```ts
 {
-  clave: string,                    // `${gml_id}|${agrupacion_marca_id ?? "-"}`
-  gml_id, agrupacion_marca_id: string | null,
-  g: number, m: number, l: number, a: number | null,   // índices en el catálogo
+  clave: string,                    // `${gml_id}|${agrupacion_marca_id}`
+  gml_id: string, agrupacion_marca_id: string,
+  g: number, m: number, l: number, a: number,   // índices en el catálogo
+  eqs?: number[],                   // equivalencias (componentes) si es GMLE
   grupo: "hombre" | "mujer" | "infantil" | "otros",
-  nodos: number,                    // filas del Flujo sumadas (más de 1 si es GMLE)
-  decision: { estado: "decidida" | "pendiente" | "sin_proyeccion", origen: "manual" | "propuesta" | "escalada" | "mixto" | null,
-              por: string | null, fecha: string | null, venta_anio: number },
+  decision: Record<number, {        // por año del horizonte
+    estado: "decidida" | "pendiente" | "sin_proyeccion",
+    origen?: "manual" | "propuesta" | "escalada" | "mixto", por?: string, fecha?: string,   // no viajan al comprador
+    venta_anio: number,             // venta vigente del año (base y tiendas)
+  }>,
   stock_ini: number,
-  venta: number[],                  // largo = meses.length; los extra van aparte
-  venta_extra: number[],            // 3 valores: los meses siguientes a la última columna
-  llegadas: Dispersa,               // firmes + posibles según sin_oc; [índice, unidades][] solo con valor distinto de 0
-  posibles: Dispersa,               // la parte de las llegadas que es sin OC (para el desglose); vacía si sin_oc=0
-  reposicion_ic: Dispersa,          // intercompany; casi siempre vacía
-  sugerida: Dispersa,
-  imi: (number | "inf" | null)[],   // IMI a 3 meses del stock final, sin redondear
-  imi_base: (number | "inf" | null)[],
-  quiebre: number[],                // índices de meses en quiebre sin solución
-  total_sugerido: number, n_llegadas: number,
-  llegadas_horizonte: number, venta_horizonte: number,
+  venta: number[],                  // largo = meses.length, según `base`
+  venta_extra: [number, number, number],
+  con_oc: Dispersa,                 // [índice, unidades][] solo con valor ≠ 0
+  posibles: Dispersa,
+  reposicion_ic: Dispersa,
+  sin_decidir?: number[],           // solo con base «Solo decididas»: índices de meses con venta excluida por pendiente
 }
 ```
 
-- **Qué se manda y qué no.** No se mandan `base` ni `stock_fin`: el cliente los reconstruye con la misma función pura cuando abre el panel. La tabla solo necesita `imi` y `sugerida`.
-- **Tope de tamaño:** 1.0 MB con 13 meses y 1.6 MB con 24, medidos con la base de producción (la de `/api/flujo` mide entre 1.38 y 1.49 MiB con 1,600 filas). Si se pasa, la primera palanca es mandar `imi` con dos decimales en vez de sin redondear (§10, riesgo 1).
-- **Tiempos:** con caché del Flujo caliente, ≤ 0.4 s; en frío, ≤ el frío del Flujo más 1.5 s.
 - **Avisos** (`{ codigo, mensaje, n? }`):
-  - `ventana_ajustada` y `ventana_vacia`;
-  - `sin_fila`: llegadas que el Flujo no pudo ubicar en ninguna fila, con las unidades;
-  - `fuera_de_horizonte`: llegadas posteriores a H, que no entran;
-  - `horizonte_corto`: la venta extra cicla menos de 12 meses;
-  - `sin_curva`: GMLam con filas del Flujo sin curva de proyección; su venta es 0 y salen «sin venta»;
-  - `gmlam_vacias`: GMLam con todo en 0, que se omiten, con la cantidad;
-  - `descuadre_flujo` (R22);
-  - `proyeccion_no_viva`: el Flujo está leyendo la foto de referencia y no la viva (lo dice `proyeccion.es_viva`).
+  - `sin_fila`: llegadas sin fila en el Flujo, con las unidades;
+  - `fuera_de_horizonte`;
+  - `horizonte_corto`: la venta extra cicla;
+  - `sin_curva`: GMLam con filas sin curva, con venta 0;
+  - `gmlam_vacias`: omitidas por estar todo en 0, con la cantidad;
+  - `proyeccion_no_viva`;
+  - `descuadre_flujo`: solo si el cuadre de R18 falla. El cuadre se calcula siempre y se registra en el log del servidor, pero no se muestra cuando cuadra (por construcción, cuadra).
+- **Tamaño:** ≤ 0.8 MB con 24 meses y la base de producción. Las series de llegadas van dispersas y la respuesta no trae nada calculado.
+- **Tiempos:** con la caché del Flujo caliente, ≤ 0.4 s; en frío, ≤ el frío del Flujo más 1 s. Con «Solo decididas», más el recálculo de la demanda.
+- **Errores:**
+  - 400 `parametros_invalidos` (`base` desconocida);
+  - 404 `sin_proyeccion` y 404 `sin_mes`, que vienen del Flujo;
+  - 401 y 403 de los guards.
 
-### 3.2 `GET /api/necesidades/[gmlId]/[agrupacionId]`, el panel de una GMLam (guard `requireUser`)
+### 3.2 Parámetros de cálculo (navegador, sin ruta)
 
-- **Ruta:** `gmlId` es `z.uuid()`; `agrupacionId` es `z.uuid()` o el literal `-` (GMLam sin agrupación). Los `params` son una `Promise` en Next 16. Se esperan y se validan antes de tocar datos.
-- **Consulta:** los mismos cinco parámetros de §3.1 con el mismo esquema, porque el panel muestra la misma cuenta que la tabla.
-- **Respuesta** `NecesidadDetalleApi`:
-  - la `FilaNecesidadApi` completa, con `base`, `stock_fin` y `venta3` explícitos, para que el cliente pueda comprobar su recálculo con ajustes;
-  - `componentes`: las filas del Flujo que forman la GMLam (equivalencias de un GMLE), con su nombre y su `enlaceFila` al Flujo;
-  - `llegadas`: `LlegadaApi[]` por mes, del ayudante compartido de §2.2 (número, número de OC, proveedor, etapa, marca, embarque, paquete, unidades, pendiente, firme, vencida, id de la compra);
-  - `llegadas_ocultas`: por mes, las unidades que el rol no puede ver en detalle (decisión 297; ver §4.1);
-  - `lamina_id`: solo para los roles que ven la Mesa (`PLANIFICACION`); para el comprador viaja siempre `null`, sin consultar.
-- **Errores:** 400 `parametros_invalidos`; 404 `fila_no_encontrada` si la GMLam no existe en el Flujo con esos parámetros; 404 `sin_proyeccion` y 404 `sin_mes`.
+`parametrosCalculoSchema`, en `esquemas.ts`, lo usan la barra y la lectura de la URL:
+
+| Parámetro | Esquema | Si falta o es inválido en la URL |
+|---|---|---|
+| `objetivo` | `z.coerce.number().min(4).max(12).optional()`, con un decimal como máximo | predeterminado, con aviso si era inválido |
+| `reposicion` | `z.coerce.number().min(1).max(6).optional()`, con un decimal como máximo | ídem |
+| `desde`, `hasta`, `primer_mes` | `aaaa-mm` (`/^\d{4}-(0[1-9]\|1[0-2])$/`), opcionales | predeterminados convertidos con `mes_actual` |
+| `sin_oc` | `incluyeSinOc` (solo `"0"` apaga) | encendido |
+
+- **Refines, con los textos que muestra la barra:**
+  - `objetivo < reposicion`: «El objetivo no puede ser menor que el punto de reposición». **La igualdad vale** (P0).
+  - `desde > hasta`: «El primer mes no puede ser posterior al último».
+  - `primer_mes > hasta`: «El primer mes en que se puede sugerir tiene que estar dentro del horizonte».
+- **Ventana fuera del horizonte** `[k′+1, H]`: se ajusta y sale el aviso «Ajustamos la ventana a los meses del Flujo». Si queda vacía, se usan los predeterminados ajustados, con aviso. Así, una URL guardada de hace meses sigue abriendo algo útil.
 
 ### 3.3 `GET /api/necesidades/parametros` (guard `requireUser`)
 
-Devuelve `{ vigente, historial }`. `vigente` es la versión mayor con sus valores y sus meses absolutos para el mes actual. `historial` son las últimas 20 versiones, de la más nueva a la más vieja, con `version`, los valores, `nota`, `usuario_nombre` y `created_at`. Lo ven todos los roles: es transparente quién cambió el punto de partida de todos.
+Devuelve `{ vigente, historial }`, donde el historial son las últimas 20 versiones, de la más nueva a la más vieja, con los valores, `nota` y `created_at`.
+
+- `usuario_nombre` viaja solo a admin, planner y gerente, con la lista de campos permitidos de la 310 (Q2).
+- El comprador ve qué cambió y cuándo, pero no quién.
 
 ### 3.4 `PUT /api/necesidades/parametros` (guard `requirePlanner`)
 
-`requirePlanner` deja pasar a `admin`, `planner` y `gerente_compras`, que es el mismo conjunto de `puedeEditarMaestros`. El gerente de compras puede guardar predeterminados, como pidió el coordinador.
+`requirePlanner` deja pasar a admin, planner y gerente de compras, el mismo conjunto de `puedeEditarMaestros`.
 
 **Cuerpo** (`guardarParametrosNecesidadesSchema`, `z.strictObject`):
 
 ```ts
 {
   base_version: z.number().int().min(1),
-  objetivo: z.number().min(4).max(12),        // + refine un decimal
-  reposicion: z.number().min(1).max(6),       // + refine un decimal
+  objetivo: z.number().min(4).max(12),        // + un decimal
+  reposicion: z.number().min(1).max(6),       // + un decimal
   desde_offset: z.number().int().min(0).max(23),
   hasta_offset: z.number().int().min(0).max(23),
   lead_meses: z.number().int().min(0).max(23),
-  incluir_sin_oc: z.boolean(),
   base_venta: z.enum(["decidido_o_propuesto", "solo_decididas"]),
   nota: z.string().trim().max(200).optional(),
 }
 ```
 
-- **Refines:** `objetivo >= reposicion` (P0), `desde_offset <= hasta_offset` y `lead_meses <= hasta_offset`, con los mismos textos de §3.1. La pantalla convierte los meses absolutos de la barra a offsets con el mes actual de Lima antes de mandar.
+- **Refines:** `objetivo >= reposicion`, `desde_offset <= hasta_offset` y `lead_meses <= hasta_offset`.
 - **Respuesta 200:** `{ data: { vigente, accion: "guardada" | "sin_cambios" } }`.
 - **Errores:**
   - 400 `parametros_invalidos`;
-  - 409 `parametros_cambiaron`, con `detalle.version` (otro usuario guardó antes; la pantalla recarga los predeterminados y avisa);
+  - 409 `parametros_cambiaron`, con `detalle.version`;
   - 413 y 415 de `leerCuerpo`;
   - 401 y 403.
-- **El actor** (`perfil_id`, `usuario_nombre`) sale de la sesión, nunca del cuerpo.
+- **El actor** sale de la sesión, nunca del cuerpo. Un cuerpo con `ajuste` o con `incluir_sin_oc` da 400 (`strictObject`).
 
 ## 4. Pantallas
 
 ### 4.1 Ubicación, rol por rol
 
-- **Menú:** bloque **Compras** (`src/lib/nav.ts`), ítem nuevo **«Necesidades de compra»** en `/compras/necesidades`, justo después de «Flujo mensual», con ancho amplio como el Flujo. El bloque ya es visible para los cuatro roles (`TODOS`); el ítem también.
-- **Por qué los cuatro roles.** La decisión 99 deja al comprador ver venta y stock en el Flujo. Necesidades no muestra nada que el Flujo no muestre ya, salvo el estado de decisión con su autor y su fecha, que el comprador ve hoy en Proyección (decisión 501).
-- **Atajos entre pantallas.** El interruptor «Incluir compras sin OC» y los filtros compartidos viajan por el menú entre Huecos, Flujo y Necesidades con `hrefConFiltros`, igual que entre Huecos y Flujo (08j «Al construir» 3). El `frontend` agrega la ruta a esa lista y deja fuera los parámetros propios de Necesidades (`objetivo`, `reposicion`, `desde`, `hasta`, `primer_mes`, `base`, `solo_piden`, `agrupar`, `nl`), que no significan nada en las otras pantallas.
+- **Menú:** bloque **Compras** (`src/lib/nav.ts`), ítem nuevo «Necesidades de compra» en `/compras/necesidades`, después de «Flujo mensual», con ancho amplio, para los cuatro roles (`TODOS`).
+- **Por qué el comprador la ve:**
+  - la decisión 99 le deja ver venta y stock en el Flujo, y Necesidades no muestra cifras que el Flujo no muestre ya;
+  - el estado de decisión le llega **sin autor ni fecha**. La 113 dice que la 99 no se extiende a la proyección, y por eso aquí se usa la lista de campos permitidos de la 310 (Q2).
+- **Filtros que viajan.** El interruptor «Incluir compras sin OC» y los cuatro filtros compartidos viajan por el menú entre Huecos, Flujo y Necesidades.
+  - Para eso hay que tocar `src/components/compras/filtros-compartidos.ts`:
+    - `PantallaCompras` suma `"necesidades"`;
+    - `RUTA_DE_PANTALLA` suma `/compras/necesidades`;
+    - nace una función `aNecesidades(f)`, como `aFlujo`.
+  - Los parámetros propios no viajan a otras pantallas (`objetivo`, `reposicion`, `desde`, `hasta`, `primer_mes`, `base`, `grupo`, `decision`, `q`, `solo_piden`, `min_llegada`, `agrupar`, `nl`): se suman a `PARAMETROS_QUE_NUNCA_VIAJAN`, o se excluyen en `aNecesidades` y en las demás.
 
 | Acción | admin | planner | gerente_compras | comprador |
 |---|---|---|---|---|
-| Ver la pantalla, cambiar parámetros, filtrar, ordenar y agrupar | sí | sí | sí | sí |
+| Ver la pantalla, cambiar parámetros, filtrar, ordenar, agrupar y descargar el Excel | sí | sí | sí | sí |
 | Abrir el panel de una GMLam y hacer ajustes manuales (solo en su sesión) | sí | sí | sí | sí |
-| Descargar el Excel | sí | sí | sí | sí |
-| Ver el detalle compra por compra de las llegadas | sí, todas | sí, todas | sí, todas | solo las de sus GM; las demás como un total «de otras líneas», sin detalle (decisión 297) |
-| «Abrir lámina en Mesa» | sí | sí | sí | no (no ve la Mesa) |
-| «Guardar como predeterminados» y ver el historial | guarda y ve | guarda y ve | guarda y ve | solo ve el historial; no tiene el botón |
+| Ver el estado de decisión | con origen, autor y fecha | ídem | ídem | solo el estado (Q2) |
+| Ver el detalle compra por compra | todas | todas | todas | solo las de sus GM; las demás como total «de otras líneas» (297) |
+| «Abrir lámina en Mesa» | sí | sí | sí | no |
+| «Guardar como predeterminados» | sí | sí | sí | no; ve el historial sin autores |
 
-El comprador entra con «Mis líneas» encendido, como en el Flujo (`alcanceInicial`), y puede apagarlo.
+El comprador entra con «Mis líneas» encendido, como en el Flujo (`alcanceInicial`).
 
 ### 4.2 Barra de parámetros
 
-Arriba, debajo de `IntroPantalla` («Qué hay que comprar para mantener cada línea entre el punto de reposición y el IMI objetivo»), una barra con los parámetros del spec §3. Todo se lee y se escribe en la URL con `useParametrosUrl`: `replace` mientras se escribe y `push` al soltar, igual que el Flujo.
+Arriba va `IntroPantalla` con dos frases:
 
-| Control | Componente del kit | Valores | URL |
+- «Qué hay que comprar para mantener cada línea entre el punto de reposición y el IMI objetivo».
+- «Huecos y el Flujo sugieren con otra regla (no bajar de IMI 4 a 12 meses): las cifras no tienen por qué coincidir».
+
+Todo se lee y se escribe en la URL con `useParametrosUrl`: `replace` mientras se escribe y `push` al soltar.
+
+| Control | Componente | Valores | URL |
 |---|---|---|---|
-| IMI objetivo | botones 6, 7 y 8 y un campo «Otro» (`Field`, numérico, paso 0.1, de 4 a 12) | predeterminado 6 | `objetivo` |
-| Punto de reposición | botones 3 y 4 y un campo «Otro» (paso 0.1, de 1 a 6) | predeterminado 3 | `reposicion` |
-| Horizonte | dos `select` de mes, «Desde» y «Hasta», con los meses k′+1 … H | predeterminado ene–jul del año siguiente | `desde`, `hasta` |
-| Primer mes en que se puede sugerir | `select` de mes, entre «Desde» y «Hasta» | predeterminado mes actual + 2 | `primer_mes` |
-| Base de venta | radio de dos opciones: «Decidido, o si no hay, propuesto» y «Solo decididas» | la primera | `base` (solo cuando no es la predeterminada) |
-| Incluir compras sin OC | `InterruptorSinOc` (`src/components/compras/interruptor-sin-oc.tsx`), con su rótulo y su ayuda | encendido | `sin_oc=0` solo cuando está apagado |
+| IMI objetivo | botones 6, 7 y 8 más un campo «Otro» (`Field`, paso 0.1, de 4 a 12) | predeterminado 6 | `objetivo` |
+| Punto de reposición | botones 3 y 4 más un campo «Otro» (paso 0.1, de 1 a 6) | predeterminado 3 | `reposicion` |
+| Horizonte | dos `select` de mes, «Desde» y «Hasta», con los meses k′+1 … H | ene–jul del año siguiente | `desde`, `hasta` |
+| Primer mes en que se puede sugerir | `select` de mes | mes actual + 2 | `primer_mes` |
+| Base de venta | radio: «Decidido, o si no hay, propuesto» y «Solo decididas» | la primera | `base` (solo si no es la predeterminada) |
+| Incluir compras sin OC | `InterruptorSinOc` (`src/components/compras/interruptor-sin-oc.tsx`) | encendido siempre al abrir | `sin_oc=0` solo apagado |
 
-- **Recálculo.** Cada cambio pide `GET /api/necesidades` con un **debounce de 300 ms**. Mientras llega, la tabla anterior queda visible y atenuada, con «Recalculando…» (`aria-live="polite"`). Si llega una respuesta vieja después de una nueva, se descarta: cada pedido lleva su número y solo se pinta el último, como hace `useLectura`.
-- **Error de validación (patrón A5 de UX 10).** Si el objetivo es menor que la reposición (o no es mayor, si Javier mantiene la regla estricta: P0), si «Desde» es posterior a «Hasta» o si el primer mes queda fuera del horizonte:
-  - el campo queda con `aria-invalid` y su mensaje debajo (`Field`);
-  - arriba sale `ResumenErrores` con enlace al campo, y `useFocoAlFallar` lleva el foco ahí;
-  - **no se pide nada al servidor**: la tabla se queda con el último cálculo válido y un aviso «Mostrando el último cálculo válido (objetivo X, reposición Y)». Los textos son los de §3.1. La validación vive en `esquemas.ts` y la usan la barra y el servidor, para que nunca digan cosas distintas.
+- **Recálculo en el navegador.** Los botones, los `select`, el interruptor y los ajustes recalculan al instante. Los campos numéricos esperan 300 ms (debounce). El cálculo corre sobre un `useDeferredValue` de los parámetros, para que escribir no se trabe. Solo «Base de venta» pide al servidor; mientras llega, la tabla queda atenuada con «Recalculando…» (`aria-live="polite"`) y una respuesta vieja se descarta.
+- **Errores de validación (patrón A5 de UX 10).** Aplican cuando el objetivo es menor que la reposición, cuando «Desde» es posterior a «Hasta» o cuando el primer mes queda fuera del horizonte:
+  - el campo queda con `aria-invalid` y su mensaje debajo;
+  - sale `ResumenErrores` arriba y `useFocoAlFallar` lleva el foco al campo;
+  - **no se recalcula**: la tabla queda con el último cálculo válido y el aviso «Mostrando el último cálculo válido (objetivo X, reposición Y)»;
+  - los textos son los de §3.2.
 - **Predeterminados.** A la derecha de la barra:
-  - «Volver a los predeterminados», que limpia de la URL los parámetros de cálculo;
-  - para admin, planner y gerente de compras, **«Guardar como predeterminados»**, que abre un `Modal` con los valores, el texto «Así abrirá la pantalla para todos», una nota opcional y el historial (§3.3).
-  - Si responde 409, el modal dice «Otra persona guardó predeterminados mientras tanto» y muestra los nuevos. Si responde `sin_cambios`, «Ya eran los predeterminados».
-  - Debajo de la barra, en gris: «Predeterminados: versión N, de {usuario}, el {fecha}».
-- **Filtros de vista**, en una segunda línea plegable («Filtros»), con los componentes y los ids de `filtros-compartidos.ts`:
-  - Grupo (Hombre, Mujer, Infantil, Otros), con `ChipsMultiples`;
-  - género, mundo, línea y agrupación, con `SelectMultiple`;
-  - «Decisión {año}» (Decidida, Pendiente, Sin proyección), con `ChipsMultiples`;
-  - «Mis líneas», como en el Flujo.
-  - Viajan en la URL con los nombres compartidos (`mio`, `genero`, `mundo`, `linea`, `agrupacion`) y los propios `grupo` y `decision`.
+  - «Volver a los predeterminados»;
+  - para admin, planner y gerente, **«Guardar como predeterminados»**. Abre un `Modal` con los valores, el texto «Así abrirá la pantalla para todos», una nota opcional y el historial (§3.3). El interruptor no se guarda: siempre abre encendido.
+  - Con 409, el modal dice «Otra persona guardó predeterminados mientras tanto» y muestra los nuevos. Con `sin_cambios`, «Ya eran los predeterminados».
+  - Debajo de la barra, en gris: «Predeterminados: versión N del {fecha}», más «de {usuario}» para quien ve autores.
+- **Filtros de vista**, en un `<details>` «Filtros»:
+  - género, mundo, línea y agrupación con **selección única**, como el Flujo: `leerFiltrosCompartidos` acepta un solo UUID por campo, y se usan sus ids y componentes;
+  - Grupo (Hombre, Mujer, Infantil, Otros) y «Decisión {año}» (Decidida, Pendiente, Sin proyección), con `ChipsMultiples`, que son parámetros propios (`grupo`, `decision`);
+  - «Mis líneas»;
+  - **«Mínimo por llegada»** (Q4): campo numérico opcional, vacío por defecto. Con un valor, las sugeridas menores se muestran en gris y no cuentan para «Solo las que piden». **No cambia el cálculo**: es solo vista. URL `min_llegada`.
 
 ### 4.3 KPIs
 
-Una franja de cinco tarjetas (`Card`), que **respetan la barra de filtros y la búsqueda**, pero no el interruptor «Solo las que piden», que es de visualización de la tabla:
+Cinco tarjetas (`Card`). Respetan los filtros y la búsqueda, pero no «Solo las que piden» ni «Mínimo por llegada»:
 
 | KPI | Definición |
 |---|---|
-| Total sugerido | Σ `total_sugerido` de las GMLam visibles, en unidades |
-| Llegadas sugeridas | Σ `n_llegadas`: cuántos pares (GMLam, mes) tienen sugerida mayor que 0 |
+| Total sugerido | Σ `total_sugerido`, en unidades |
+| Llegadas sugeridas | Σ `n_llegadas` |
 | GMLam que piden | cuántas tienen `total_sugerido > 0` |
-| En quiebre sin solución | cuántas tienen al menos un mes en `quiebre`. Debajo: «N meses en total» |
-| Sugerido en pendientes | Σ sugerido de las GMLam con decisión Pendiente o Sin proyección ÷ total sugerido, en %, con un decimal. «—» si el total es 0 |
+| En quiebre sin solución | cuántas tienen `meses_quiebre > 0` (R12), con «N meses en total» debajo |
+| Sugerido en pendientes | Σ sugerido de las GMLam con decisión Pendiente o Sin proyección (año de «desde») ÷ total, en % con un decimal; «—» si el total es 0 |
 
-- Si «Solo las que piden» está encendido y hay GMLam ocultas con quiebre sin solución, la tarjeta de quiebre lo dice: «incluye N que no piden». Puede pasar: una GMLam en quiebre antes del primer mes sin nada que sugerir dentro de la ventana.
-- Las cuentas salen de `kpisDe(filas, filtros)` en `src/lib/necesidades/vista.ts`. Es la misma función que usa el servidor para `kpis` del universo, así que no hay dos fórmulas.
+- Si hay GMLam ocultas por «Solo las que piden» que están en quiebre, la tarjeta lo dice: «incluye N que no piden».
+- Las cuentas salen de `kpisDe` en `src/lib/necesidades/vista.ts`, la única fórmula.
 
 ### 4.4 Gráfico de lo sugerido por mes
 
-Debajo de los KPIs, barras apiladas por mes de la ventana (desde … hasta), una por grupo: Hombre, Mujer, Infantil y, si hay, Otros.
+Barras apiladas por mes de la ventana (de «desde» a «hasta»), una capa por grupo: Hombre, Mujer, Infantil y Otros si tiene algo.
 
-- **SVG propio**, como `grafico-tiendas.tsx` de la Mesa: la app no tiene librería de gráficos y no se agrega una por esto. La geometría (escalas, alturas, marcas del eje) sale de funciones puras en `vista.ts`, probadas con vitest.
+- **SVG propio**, como `grafico-tiendas.tsx` de la Mesa: la app no tiene librería de gráficos y no se agrega una. La geometría (escalas, alturas, marcas) sale de funciones puras de `vista.ts`, probadas con vitest.
 - **Accesible:**
-  - `role="img"` con `aria-label` que resume («Sugerido por mes: ene 12,000 u, feb …»);
+  - `role="img"` con un `aria-label` que resume;
   - leyenda en texto con el total de cada grupo;
-  - cada grupo con su color y además su trama (lisa, rayada, punteada), para que el color no sea lo único que lo distingue;
-  - un `<details>` «Ver como tabla» con los mismos números.
-- Respeta los mismos filtros que los KPIs. Si el total es 0: «Con estos parámetros no hay nada que sugerir».
+  - cada grupo con color y trama, para que el color no sea lo único;
+  - un `<details>` «Ver como tabla».
+- Con total 0: «Con estos parámetros no hay nada que sugerir».
 
 ### 4.5 Tabla principal
 
-**Componente:** `TablaAgrupada` del kit, con subtotales **arriba** de cada grupo y el total general arriba de todo (convención de la casa, como la grilla de Inicio), grupos plegables y cabecera fija. Agrupación por defecto: **Grupo → Mundo**. Un selector «Agrupar por» permite Grupo, Género, Mundo, Línea, Agrupación o ninguna, en dos niveles como máximo (URL `agrupar`, por ejemplo `grupo,mundo`).
+**Componente.** `TablaAgrupada` del kit no sirve: es de un solo nivel, sin subtotales ni orden.
+
+- Se parte de la grilla de Inicio (`src/components/inicio/grilla-cobertura.tsx` y `vista-cobertura.ts`), que ya tiene subtotales arriba, grupos plegables y cabecera fija.
+- Se arma un componente propio de la pantalla, `tabla-necesidades.tsx`, sin tocar el de Inicio.
+- Es la pieza más grande de E1 (§9).
+
+**Agrupación.**
+
+- Por defecto, **Grupo → Mundo**, con subtotales arriba y el total general arriba de todo.
+- «Agrupar por» ofrece Grupo, Género, Mundo, Línea, Agrupación o ninguna, en dos niveles como máximo (URL `agrupar`).
 
 | Columna | Contenido |
 |---|---|
-| GMLam | género · mundo · línea · agrupación. «Sin agrupación» si es nula. Con un indicador «GMLE» si `nodos > 1` |
-| Decisión {año} | `Badge`: verde «Decidida», naranja «Pendiente», gris «Sin proyección», siempre con texto. Título con origen, quién y fecha («Decidida a mano por {nombre} el 07/12/2026») |
-| Stock hoy | `stock_ini`, en u. Título: «Stock al cierre de {k′}» |
-| Llegadas registradas | Σ de llegadas entre «desde» y «hasta» |
-| Venta | Σ de venta entre «desde» y «hasta» |
-| Un mes por columna (desde … hasta) | **celda doble:** arriba el IMI a 3 meses con su banda (§4.5.1); abajo la sugerida del mes, en negrita, solo si es mayor que 0. Un mes en quiebre sin solución lleva además el `Badge` «Quiebre» |
-| Total sugerido | ordenable; es el **orden por defecto, de mayor a menor** |
-| Nº de llegadas | cuántos meses tienen sugerida mayor que 0 |
+| GMLam | género · mundo · línea · agrupación. Es un **botón** que abre el panel; lleva un indicador «GMLE» si tiene componentes |
+| Decisión {año de «desde»} | `Badge` con texto: verde «Decidida», naranja «Pendiente», gris «Sin proyección». Origen, autor y fecha van en texto `sr-only` en la celda y en el panel; nada de `title` |
+| Stock hoy | stock al cierre de k′ |
+| Stock al inicio de la ventana | `stock_ini(iDesde)`, igual al stock de hoy si la ventana empieza en k′+1. Con él, la fila se lee sin los meses previos (M10) |
+| Llegadas registradas | Σ entre «desde» y «hasta» (con OC, más sin OC si el interruptor está encendido) |
+| Venta | Σ entre «desde» y «hasta» |
+| Un mes por columna (desde … hasta) | **celda doble.** Arriba, el IMI a 3 meses de cierre con su banda (§4.5.1). En los meses que reponen dice **«2.9 → 6.0»** (IMI base → cierre). Abajo, la sugerida en negrita, si es mayor que 0. Un mes en quiebre sin solución lleva el `Badge` «Quiebre». Todo con su texto `sr-only` («IMI base 2.9, llegan 1,200 u, cierra en 6.0») |
+| Total sugerido | ordenable; **orden por defecto, de mayor a menor** |
+| Nº de llegadas | meses con sugerida mayor que 0 |
 
-- **Subtotales:** stock, llegadas, venta, sugerida por mes, total y nº de llegadas se suman. El IMI del subtotal es Σ stock final ÷ Σ venta a 3 meses de sus GMLam, como `agregar` de cobertura (nunca el promedio de los IMI). En los subtotales no hay `Badge` de quiebre; va un contador «N en quiebre».
-- **Fila clicable:** toda la fila abre el panel (§4.6) con clic, Enter o Espacio. Es un `<button>` dentro de la primera celda que cubre la fila; no un `onClick` en el `<tr>`.
-- **Buscador** (`CampoBusqueda`): texto sobre línea, mundo, agrupación y género, sin tildes ni mayúsculas (como el Flujo). URL `q`.
-- **«Solo las que piden»** (`Switch`), encendido por defecto: oculta las GMLam con total sugerido 0. URL `solo_piden=0` solo cuando está apagado. Con todo oculto: `EmptyState` «Ninguna línea necesita compras con estos parámetros», con un botón para apagarlo.
-- **Números:** separador de miles con coma y decimal con punto, como el resto de la app (`src/lib/formato.ts`). IMI con un decimal (`etiquetaImi`).
-- **Rendimiento del DOM:** con «Solo las que piden» apagado puede haber más de 1,000 filas. Los grupos de segundo nivel arrancan plegados cuando hay más de 300 filas visibles, como la grilla de Inicio. Sin virtualización en esta fase.
+- **Subtotales:**
+  - suman stock, llegadas, venta, sugerida y nº de llegadas;
+  - el IMI del subtotal es Σ stock final ÷ Σ venta a 3 meses (R20), nunca un promedio;
+  - llevan «N en quiebre» en lugar del `Badge`.
+- **Abrir el panel:** el botón de la celda GMLam abre con teclado. Un clic con el mouse en cualquier parte de la fila también lo abre, como atajo. La fila no es un botón entero.
+- **Buscador** (`CampoBusqueda`): busca en línea, mundo, agrupación y género, sin tildes ni mayúsculas. URL `q`.
+- **«Solo las que piden»** (`Switch`), encendido por defecto. URL `solo_piden=0` solo cuando está apagado. Si oculta todo: `EmptyState` con un botón para apagarlo.
+- **Números:** coma de miles y punto decimal (`src/lib/formato.ts`). El IMI va con un decimal (`etiquetaImi`).
+- **DOM:** por encima de 300 filas visibles, los grupos de segundo nivel arrancan plegados, como en Inicio.
 
-#### 4.5.1 Bandas de color del IMI
+#### 4.5.1 Bandas de color del IMI (Q6)
 
-El spec pide rojo por debajo de 3, ámbar de 3 a 4, verde de 4 a 8 y azul por encima de 8. La casa tiene dos convenciones vivas:
-
-- **Compras (decisión 358, `tonoImi`):** rojo ▼ debajo del mínimo, azul ▲ encima del máximo, sin color en el rango.
-- **Inicio (decisiones 477, 480 y 497):** Quiebre < 2 ▼▼, Bajo 2–4 ▼, Sano 4–8 en verde, Exceso > 8 ▲. Además, la UX 11 reserva la 505 a 508 para llevar el exceso azul ▲ y los nombres de banda a toda la app.
-
-**Propuesta (pregunta P1):** las cuatro bandas del spec, con los glifos y los nombres de la casa y con el corte inferior atado al punto de reposición, que es lo que el usuario está mirando.
-
-| Banda | Condición (sobre el valor real, no el redondeado: decisión 480) | Color | Glifo | Nombre |
+| Banda | Condición (valor real, decisión 480) | Color | Glifo | Nombre |
 |---|---|---|---|---|
 | Bajo la reposición | IMI < reposición | rojo | ▼▼ | «Bajo el punto de reposición» |
 | Bajo | reposición ≤ IMI < 4 | ámbar | ▼ | «Bajo» |
 | Sano | 4 ≤ IMI ≤ máx(8, objetivo) | verde | sin glifo | «Sano» |
 | Exceso | IMI > máx(8, objetivo), o «sin venta» con stock | azul | ▲ | «Exceso» |
+| Sin decidir | solo con «Solo decididas»: venta a 3 meses en 0 porque hay registros pendientes (R17) | sin color | sin glifo | texto «sin decidir» |
 
-- Con la reposición predeterminada (3) coincide con el spec. Si la reposición es 4 o más, la banda «Bajo» queda vacía. Si el objetivo es mayor que 8, el techo de «Sano» sube al objetivo, para que no pinte de azul justo los meses que se repusieron al objetivo pedido.
-- Se usa `bandaDe` de `src/lib/cobertura/calculo.ts` con `{ banda_quiebre: reposicion, banda_min: 4, banda_max: max(8, objetivo) }`, que ya compara con tolerancia `1e-9`, sin reimplementarla.
-- No se usa el nombre «Quiebre» para la banda roja: en Inicio «Quiebre» es < 2, y en esta pantalla «quiebre sin solución» es otra cosa (R12).
-- Matiza la 358 (que no pinta el rango) solo en esta pantalla, porque el spec pide verde explícito. Se coordina con la UX 11 (505 y 506): si la UX 11 fija otra cosa para Compras, esta tabla la sigue.
-- **El color nunca va solo:** glifo, nombre de banda en el título de la celda y una leyenda arriba de la tabla con los cuatro nombres y sus rangos efectivos («Bajo la reposición: menos de 3.0»).
+- **Coincide con el spec** cuando la reposición es 3: rojo bajo 3, ámbar 3–4, verde 4–8 y azul sobre 8.
+- **Si la reposición es 4 o más**, la banda «Bajo» queda vacía.
+- **Si el objetivo supera 8**, el techo verde sube al objetivo, para que no pinte de azul justo los meses repuestos al objetivo pedido.
+- **Implementación:** `bandaDe` de `src/lib/cobertura/calculo.ts` con `{ banda_quiebre: reposicion, banda_min: 4, banda_max: max(8, objetivo) }`.
+- **Nombres:** no se usa «Quiebre» para la banda roja, porque en Inicio es < 2 y aquí «quiebre sin solución» es otra cosa.
+- **Relación con otras decisiones:** matiza la 358 solo en esta pantalla, porque el spec pide el verde, y se alinea con la UX 11 (505 y 506) si cambia.
+- **El color nunca va solo:** lleva glifo, nombre en texto `sr-only` y una leyenda visible arriba de la tabla con los rangos efectivos.
 
 ### 4.6 Panel del flujo de una GMLam
 
-Al hacer clic en una fila se abre un **panel lateral derecho** de aproximadamente 60 % del ancho en escritorio y pantalla completa en el celular. El kit no tiene panel lateral (07k lo dejó dicho: «no se inventa uno»), así que esta ficha agrega una **variante `lateral` al `Modal` del kit**. Es aditiva: el `<dialog>` nativo, el foco atrapado, Escape y el título no cambian, y solo cambian la posición y el tamaño. Ningún uso actual cambia. La URL lleva `nl=<clave>`, así que el panel se puede compartir y el «atrás» del navegador lo cierra.
+**Contenedor.** Es un panel lateral derecho, de unos 60 % del ancho en escritorio y a pantalla completa en el celular.
+
+- Esta ficha agrega al kit una **variante `lateral` del `Modal`**, aditiva: el `<dialog>` nativo, el foco atrapado, Escape y el título no cambian. Matiza lo dicho en 07k sobre no inventar un panel lateral.
+- La URL lleva `nl=<clave>`, y el «atrás» del navegador lo cierra.
+
+**Datos.** El panel no pide cálculo: usa las entradas que ya tiene y `calcularNecesidad`. Solo pide el detalle de llegadas a `GET /api/flujo/llegadas` (§2.2, punto 4).
 
 **Encabezado:**
 
 - la GMLam;
-- el `Badge` de decisión con su título;
-- «Venta {año}: N u ({decidida|propuesta})», que es `venta_anio`. Siempre es la venta vigente de V2, aunque la base sea «Solo decididas»; en ese caso agrega «(la cuenta usa solo lo decidido)».
+- la decisión (con origen, autor y fecha para quien los ve);
+- «Venta {año}: N u ({decidida|propuesta})», que es `venta_anio` vigente. Con «Solo decididas» agrega «(la cuenta usa solo lo decidido)».
 
-**Tabla del flujo:** meses en columnas desde k′+1 hasta min(hasta + 3, H); los que caen fuera de la ventana van en gris.
+**Tabla del flujo.** Meses en columnas desde k′+1 hasta min(hasta + 3, H) más los extra. Los meses anteriores a «desde» van bajo una cabecera gris **«antes de la ventana»**, y los posteriores a «hasta», bajo «después».
 
 | Fila | Contenido |
 |---|---|
-| Stock inicial | `stock_ini` del mes (el primero es el de k′; los siguientes, el stock final del anterior) |
-| Llegadas registradas | por mes. Con «Incluir compras sin OC» encendido se desglosa en «con OC» y «sin OC». Se expande (`<details>` por mes, o una subtabla) con cada compra: número (enlace a `/compras/registro?compra=<id>`, `hrefCompraLlegada`), marca, embarque / paquete, estado (confirmada / borrador con su etapa) y unidades pendientes. Para el comprador, las de otras GM salen como «N u de otras líneas», sin detalle |
+| Stock inicial | el de k′ en la primera columna; después, el stock final del mes anterior |
+| Llegadas registradas | por mes, desglosadas en «con OC» y «sin OC» (esta última solo con el interruptor). Se expanden con cada compra: número (enlace con `hrefCompraLlegada`), marca, embarque / paquete, estado y etapa, y unidades pendientes. La diferencia entre la entrada y el detalle visible sale como «N u de otras líneas» (comprador) |
 | Reposición intercompany | solo si algún mes es distinto de 0 |
 | Llegada sugerida | resaltada, en negrita |
-| Ajuste manual | un campo numérico por mes, en todas las columnas del panel (entero, puede ser negativo), en amarillo claro como las celdas editables del Excel |
-| Venta proyectada | por mes |
+| Ajuste manual | campo numérico entero (puede ser negativo), en todas las columnas, en amarillo claro, con `inputMode="numeric"` |
+| Venta proyectada | por mes; con «Solo decididas», los meses con registros pendientes llevan «sin decidir» |
 | Stock final | `max(0, base + sugerida)` |
-| IMI a 3 meses | con la banda de §4.5.1 |
+| IMI a 3 meses | con la banda de §4.5.1 y «base → cierre» en los meses que reponen |
 
-- **Ajustes manuales:** se guardan solo en `sessionStorage`, por perfil y por GMLam, y nunca viajan al servidor (spec §5). Al cambiar uno se recalcula **en el navegador** con la misma `calcularNecesidad`, sin pedir nada. La fila de la tabla principal y los KPIs usan el resultado con ajustes y la fila muestra «con ajustes». Un botón «Quitar ajustes» los borra. Al cambiar los parámetros de cálculo, los ajustes se conservan por mes calendario.
+- **Ajustes manuales.** Se guardan en `sessionStorage` (`necesidades:ajustes:<perfil_id>`, por GMLam y mes calendario) y nunca viajan al servidor.
+  - Recalculan al instante. La fila de la tabla y los KPIs usan el resultado con ajustes, y la fila muestra «con ajustes».
+  - «Quitar ajustes» los borra.
+  - Cuando corre el mes, se descartan los ajustes de meses ≤ k′.
 - **Gráfico** (SVG propio, geometría pura en `vista.ts`):
-  - barras del stock final por mes, en el eje izquierdo;
-  - línea del IMI a 3 meses en el eje derecho;
-  - banda sombreada entre la reposición y el objetivo;
-  - marcador ▲ sobre los meses con sugerida;
-  - `role="img"` con `aria-label` resumido y leyenda en texto. La tabla de arriba es la alternativa accesible.
-- **Nota de cálculo**, una línea por mes con sugerida, con el IMI base a **dos decimales** para que se vea por qué disparó aunque la celda muestre «3.0». Por ejemplo: «Feb: IMI 2.94 < 3.0 → se sugieren 1,840 u para volver a 6.0». Para un mes en quiebre sin solución: «Ene: IMI 1.40 < 3.0, antes del primer mes en que se puede sugerir (feb): quiebre sin solución».
+  - barras del stock final en el eje izquierdo;
+  - la línea del IMI a 3 meses en el eje derecho;
+  - una banda sombreada entre la reposición y el objetivo;
+  - un ▲ en los meses con sugerida;
+  - `role="img"` con `aria-label` y leyenda en texto; la tabla es la alternativa accesible.
+- **Nota de cálculo:** una línea por mes con sugerida, con el IMI base a **dos decimales**. Por ejemplo: «Feb: IMI 2.94 < 3.0 → se sugieren 1,840 u para volver a 6.0». En quiebre: «Ene: IMI 1.40 < 3.0, antes del primer mes en que se puede sugerir (feb): quiebre sin solución».
+- **Pie del panel:** una línea de ayuda, «Huecos y el Flujo sugieren con otra regla (IMI 4 a 12 meses); esta cuenta usa reposición y objetivo a 3 meses».
 - **Botones:**
-  - «Abrir en Flujo», a `/compras/flujo?gml=&agr=&eq=` con `enlaceFila`. Si la GMLam es GMLE, uno por componente o un menú;
-  - «Abrir lámina en Mesa», solo si `lamina_id` no es nulo, con `enlaceLaminaMesa(lamina_id, anio_decision)` y el título de `tituloAbreMesa(rol)`.
+  - «Abrir en Flujo», a `/compras/flujo?gml=&agr=&eq=` con `enlaceFila`, uno por componente si es GMLE;
+  - «Abrir lámina en Mesa», solo si `tituloAbreMesa(rol)` es verdadero (el rol ve la Mesa) y `laminas[gml_id]` existe, con `enlaceLaminaMesa(lamina_id, año de «desde»)`.
 
 ### 4.7 Excel
 
-Botón **«Descargar Excel»** en la cabecera. Lo arma el navegador, con la misma importación dinámica de `xlsx` que `descarga-libro.ts`, a partir de la respuesta que ya tiene, más los detalles de llegadas que pide en un solo lote. Exporta las GMLam que pasan la barra de filtros y la búsqueda (no aplica «Solo las que piden», para que el Excel tenga todo lo filtrado), con los ajustes de la sesión.
+Botón **«Descargar Excel»** en la cabecera. Lo arma el navegador con la importación dinámica de `xlsx`, como `src/app/(app)/planificacion/proyeccion/descarga-libro.ts`.
 
-- **Nombre:** `necesidades-imi-<objetivo>-<reposicion>-<AAAAMMDD>.xlsx`, con el objetivo y la reposición escritos con punto (`necesidades-imi-6.0-3.0-20261216.xlsx`).
-- **Hojas:**
+- **Qué exporta:** las GMLam que pasan los filtros y la búsqueda, sin aplicar «Solo las que piden» ni «Mínimo por llegada», con los ajustes de la sesión.
+- **Llegadas:** pide `GET /api/flujo/llegadas` una sola vez con los filtros compartidos (regla del comprador de la 297) y se queda con las de las GMLam exportadas.
+- **Nombre del archivo:** `necesidades-imi-<objetivo>-<reposicion>-<AAAAMMDD>.xlsx`, con punto decimal (por ejemplo `necesidades-imi-6.0-3.0-20261216.xlsx`).
 
 | Hoja | Contenido |
 |---|---|
-| Resumen | Celdas de parámetros (amarillas y editables): `Objetivo`, `Reposicion`. Además, como valores fijos: los índices de ventana `iDesde`, `iHasta` e `iPrimer`, la base, el interruptor, la fecha y los filtros aplicados. Todos como **nombres definidos** (`Workbook.Names`). Debajo, una fila por GMLam con grupo, género, mundo, línea, agrupación, decisión, stock, llegadas, venta, sugerida por mes y total, cada sugerida como **fórmula** que apunta a la hoja Flujo. Fila de totales **arriba** con `SUBTOTAL(9, …)` y autofiltro, para que los totales sigan al filtro |
-| Flujo | Un bloque por GMLam, en filas: Stock inicial, Llegadas, Reposición IC (si hay), **Ajuste** (amarilla), Venta (con tres columnas extra a la derecha), Base, Venta prom. 3 m, Sugerida, Stock final, IMI, Quiebre. Columnas = meses |
-| Llegadas | Una fila por compra y mes: GMLam, mes, número, marca, embarque / paquete, estado, etapa, unidades. Valores, no fórmulas. Para el comprador, las de otras GM como una fila «Otras líneas» por mes, con el total |
-| Por agrupación | Sugerida por mes y total por agrupación, con `SUMIFS` que apuntan a las celdas de Resumen. Totales arriba con `SUBTOTAL` |
+| Resumen | Celdas amarillas editables `Objetivo` y `Reposicion`, más los valores fijos `iDesde`, `iHasta`, `iPrimer`, base, interruptor, fecha y filtros, todos como **nombres definidos**. Debajo, una fila por GMLam con sus datos y una sugerida por mes como fórmula a la hoja Flujo. Totales **arriba** con `SUBTOTAL(9, …)` y autofiltro |
+| Flujo | Un bloque por GMLam, en filas: Stock inicial, Con OC, Sin OC, Reposición IC (si hay), **Ajuste** (amarilla), Venta (con 3 columnas extra), Base, Venta prom. 3 m, Sugerida, Stock final, IMI y Quiebre. Una fila oculta lleva el índice `i` de cada columna |
+| Llegadas | Una fila por compra y mes, como valores. Para el comprador, «Otras líneas» con el total por mes |
+| Por agrupación | Sugerida por mes y total por agrupación, con `SUMIFS` a las celdas de Resumen, y totales arriba con `SUBTOTAL` |
 
-- **Fórmulas de la hoja Flujo** (mes en la columna de índice `i`; los nombres son los definidos):
-  - Base: `=StockIni + Llegadas + ReposIC + Ajuste − Venta`.
-  - Venta prom. 3 m: `=AVERAGE(Venta[i+1]:Venta[i+3])`.
-  - Sugerida: `=IF(AND(i>=iPrimer, i>=iDesde, i<=iHasta, VP3>0, Base/VP3 < Reposicion-1E-9), MAX(0, ROUND(Objetivo*VP3-Base+1E-9, 0)), 0)`.
-  - Stock final: `=MAX(0, Base+Sugerida)`.
-  - Stock inicial del mes siguiente: `=StockFinal` del anterior.
-  - IMI: `=IF(VP3>0, StockFinal/VP3, IF(StockFinal>0, "sin venta", "—"))`.
-  - Quiebre: `=IF(AND(i<iPrimer, VP3>0, Base/VP3 < Reposicion-1E-9), "Quiebre", "")`.
-- **Cada celda con fórmula lleva también su valor (`v`) calculado por nosotros**, así el libro se ve bien aunque el programa no recalcule al abrir. El índice `i` de cada columna va escrito en una fila oculta del bloque, como número.
-- **Seguridad del libro:**
-  - todo texto que viene de datos (nombres de línea, marca, proveedor, notas) pasa por `celdaSegura` de `src/lib/mesa/excel.ts`, que antepone `'` a lo que empieza con `= + - @`, tabulador o retorno;
-  - las fórmulas propias son objetos `{ t, v, f }`, que `celdaSegura` no toca;
-  - **ningún texto de datos se interpola dentro de una `f`**: las fórmulas solo contienen referencias a celdas, nombres definidos y números. Por ejemplo, `SUMIFS` compara contra la celda que tiene el nombre de la agrupación, no contra el nombre escrito en la fórmula. La prueba `necesidades.excel` lo verifica recorriendo todas las `f`.
-- **Estilos (pregunta P3).** El SheetJS de la casa (`xlsx` = `@e965/xlsx` 0.20.3, edición comunitaria) escribe fórmulas, autofiltro y nombres definidos, pero **no escribe fuentes ni rellenos**. Su `styles.xml` es fijo, con Calibri. Tampoco escribe `calcPr`. Propuesta sin dependencia nueva:
-  1. las celdas a pintar llevan formatos numéricos «marcadores» (variantes de `#,##0` que SheetJS convierte en índices de estilo distintos);
-  2. después de `XLSX.write(..., { type: "array" })`, se abre el zip con el `CFB` que exporta el mismo paquete;
-  3. se reescribe `xl/styles.xml`: fuente por defecto Arial 10, negrita para cabeceras y totales y relleno amarillo `FFFF00` para los marcadores editables;
-  4. se agrega `<calcPr fullCalcOnLoad="1"/>` a `xl/workbook.xml`, para que el programa recalcule al abrir.
-  - Vive aislado en `src/lib/necesidades/excel-estilos.ts`, con una prueba que abre el libro resultante y comprueba la fuente, el relleno y `calcPr`.
-  - **Si el parche falla, el libro se descarga igual, sin estilos**, con un aviso «El Excel salió sin colores». Nunca se bloquea la descarga.
-- **Diferencias aceptadas:** el `ROUND` de Excel y el de JavaScript pueden diferir en ±1 u en los empates exactos .5 por coma flotante; la tolerancia `1E-9` de las fórmulas lo reduce. Lo dice una nota en la hoja Resumen.
+**Fórmulas de la hoja Flujo.** El `AND` de Excel y de LibreOffice **no corta la evaluación**: con `VP3 = 0`, una división dentro del `AND` da `#DIV/0!` y el error se arrastra a la sugerida, al stock final y a todos los meses siguientes. Por eso **ninguna condición divide**, y el `IF` externo, que sí evalúa solo la rama elegida, protege todo:
+
+- Base: `=StockIni + ConOC + SinOC*SinOcOn + ReposIC + Ajuste - Venta`.
+- Venta prom. 3 m: `=AVERAGE(Venta[i+1]:Venta[i+3])`.
+- Sugerida: `=IF(VP3>0, IF(AND(i>=iPrimer, i>=iDesde, i<=iHasta, Base<(Reposicion-1E-9)*VP3), MAX(0, ROUND(Objetivo*VP3-Base+1E-9, 0)), 0), 0)`.
+- Stock final: `=MAX(0, Base+Sugerida)`. El stock inicial del mes siguiente es el stock final del anterior.
+- IMI: `=IF(VP3>0, StockFinal/VP3, IF(StockFinal>0, "sin venta", "—"))`.
+- Quiebre: `=IF(VP3>0, IF(AND(i>=iDesde, i<iPrimer, Base<(Reposicion-1E-9)*VP3), "Quiebre", ""), "")`.
+
+**Valores en caché.** Cada fórmula lleva también su valor (`v`) calculado por `calcularNecesidad`, así el libro se ve bien aunque el programa no recalcule al abrir.
+
+**Seguridad del libro:**
+
+- todo texto de datos pasa por `celdaSegura` (`src/lib/mesa/excel.ts`);
+- las fórmulas propias son objetos `{ t, v, f }`, que `celdaSegura` no toca;
+- **ningún texto de datos va dentro de una `f`**: `SUMIFS` compara contra la celda con el nombre, no contra el nombre escrito.
+
+**Estilos (Q7).** El SheetJS de la casa (`@e965/xlsx` 0.20.3) escribe fórmulas, autofiltro y nombres definidos, pero no fuentes ni rellenos: su `styles.xml` es fijo, con **Calibri 12**, y tampoco escribe `calcPr`. Propuesta, sin dependencia nueva:
+
+1. Las celdas a pintar llevan formatos numéricos «marcadores», que SheetJS convierte en índices de estilo distintos.
+2. Tras `XLSX.write(…, { type: "array" })` se abre el zip con el `CFB` del mismo paquete.
+3. En `xl/styles.xml`:
+   - la fuente por defecto pasa a Arial 10;
+   - se agrega una fuente en negrita;
+   - **el amarillo `FFFF00` entra como relleno 2** (el 0 y el 1 están reservados);
+   - se actualizan los atributos `count` de `fonts`, `fills` y `cellXfs`;
+   - los `xf` marcadores apuntan a esa fuente o a ese relleno.
+4. En `xl/workbook.xml` se agrega `<calcPr fullCalcOnLoad="1"/>` **después de `<definedNames>`**, como pide el orden del esquema.
+
+El código vive aislado en `src/lib/necesidades/excel-estilos.ts`.
+
+- **Prueba de concepto antes de E2:** abrir el libro parchado en Excel y en LibreOffice, y comprobar que abre sin reparaciones y con la fuente, el relleno y el recálculo esperados.
+- **Si el parche falla en ejecución,** el libro se descarga igual, sin estilos, con el aviso «El Excel salió sin colores».
+
+**Diferencias aceptadas:** ±1 u entre el `ROUND` de Excel y el de JavaScript en empates exactos. Lo dice una nota en la hoja Resumen.
 
 ### 4.8 Celular (375 px)
 
-- La barra de parámetros se pliega en un `<details>` «Parámetros: objetivo 6.0 · reposición 3.0 · ene–jul 27», abierto la primera vez.
-- KPIs en dos por fila; el gráfico de lo sugerido con desplazamiento horizontal dentro de `ContenedorDesplazable`.
-- **La tabla pasa a tarjetas**, una por GMLam, con:
+- **Parámetros:** se pliegan en un `<details>` con un resumen («objetivo 6.0 · reposición 3.0 · ene–jul»).
+- **KPIs y gráfico:** KPIs de dos por fila; el gráfico se desplaza en horizontal (`ContenedorDesplazable`).
+- **Tarjetas por GMLam,** en vez de la tabla:
   - la ruta y el chip de decisión;
-  - el total sugerido en grande y el nº de llegadas;
-  - los meses con sugerida en una línea («feb 1,840 · may 1,200»);
-  - el peor IMI de la ventana con su banda y la marca «Quiebre» si la hay.
-- Los grupos son `<details>` con su subtotal en el `summary`. Tocar una tarjeta abre el panel a pantalla completa. En el panel, la tabla del flujo se desplaza en horizontal con la primera columna fija, y los campos de ajuste usan `inputMode="numeric"`.
-- Objetivos táctiles de 44 px como mínimo (UX 4).
+  - el total sugerido y el nº de llegadas;
+  - los meses con sugerida («feb 1,840 · may 1,200»);
+  - el peor IMI de la ventana con su banda, y «Quiebre» si lo hay.
+- **Grupos:** son `<details>` con el subtotal en el `summary`.
+- **Panel:** a pantalla completa, con la tabla desplazable y la primera columna fija.
+- **Objetivos táctiles:** de 44 px como mínimo (UX 4).
 
 ### 4.9 Textos y ayudas
 
-- «IMI a 3 meses» en la cabecera de la tabla, en el panel y en el Excel, con una `Ayuda`: «Stock al final del mes dividido por el promedio de venta de los tres meses siguientes. No es el IMI del Flujo, que usa 12 meses».
-- Ayuda del punto de reposición: «Si el IMI del mes queda por debajo de este valor (estrictamente menor), se sugiere una llegada en ese mes para volver al objetivo».
-- Ayuda del primer mes: «Antes de este mes ya no llega una compra nueva. Si una línea cae por debajo de la reposición antes, queda marcada como quiebre sin solución».
+- **«IMI a 3 meses»**, con una `Ayuda`: «Stock al final del mes dividido por el promedio de venta de los tres meses siguientes. No es el IMI del Flujo, que usa 12 meses. Inicio también usa 3 meses, pero por lámina y con su propia venta: las cifras no tienen por qué coincidir».
+- **Punto de reposición:** «Si el IMI del mes queda por debajo de este valor (estrictamente menor), se sugiere una llegada en ese mes para volver al objetivo. Puede ser igual al objetivo: entonces se repone cada vez que baja».
+- **Primer mes:** «Antes de este mes ya no llega una compra nueva. Si una línea cae por debajo de la reposición dentro de la ventana y antes de este mes, queda marcada como quiebre sin solución».
 
 ### 4.10 Estados
 
-- **Carga:** `loading.tsx` con `Esqueleto` de KPIs y tabla.
-- **Sin proyección** (404 `sin_proyeccion`): `EmptyState` con el mensaje del Flujo y un enlace a Proyección para los roles que la ven.
-- **Sin mes** (404 `sin_mes`): `EmptyState` «El último mes de Venta y stock no está publicado».
+- **Carga:** `loading.tsx` con `Esqueleto`.
+- **404 `sin_proyeccion`:** `EmptyState` con el mensaje del Flujo y un enlace a Proyección para quien la ve.
+- **404 `sin_mes`:** «El último mes de Venta y stock no está publicado».
 - **Error de red:** `Alert` con «Reintentar».
-- **Avisos** de §3.1: en un `AvisoPie` plegable debajo de la tabla, con su cantidad. El de `descuadre_flujo` va arriba, en ámbar.
-- **Pie de cuadre**, siempre visible debajo de la tabla, en gris: «Cuadra con el Flujo: stock N, llegadas N, venta N (meses de la ventana)». Si no cuadra, el aviso ámbar dice qué no cuadra y por cuánto.
+- **Avisos:** en un `AvisoPie` plegable debajo de la tabla. `descuadre_flujo`, si aparece, va arriba en ámbar.
 
 ## 5. Reglas de negocio
 
 ### 5.1 Notación y función pura
 
-El cálculo vive en `src/lib/necesidades/calculo.ts`, sin E/S ni fechas del sistema. Lo usan el servidor, el panel (para recalcular con ajustes) y el Excel (para los valores en caché de las fórmulas).
+El cálculo vive en `src/lib/necesidades/calculo.ts`, sin E/S ni fechas del sistema. Lo usan la tabla, el panel y el Excel (para los valores en caché), todos en el navegador, y las pruebas.
 
 ```ts
 calcularNecesidad(
@@ -495,394 +569,468 @@ calcularNecesidad(
 }
 ```
 
-- `j = 0 … n−1` son las columnas (`meses`, de k′+1 en adelante). `Imi` es el tipo de cobertura: `number | "inf" | null`.
-- `iPrimerEf = max(iPrimer, iDesde)` es el primer mes en que se puede sugerir.
-- `EPS = 1e-9`, la misma tolerancia de coma flotante de `bandaDe`. No es una tolerancia de redondeo.
-- Cada regla nombra la prueba vitest que la fija; `C-n` son pruebas de `tests/necesidades.calculo.test.ts`.
+- **`llegadas`** = con OC más, si el interruptor está encendido, sin OC. La suma la hace `entradaDeFila(fila, sin_oc)` en `vista.ts`.
+- **Notación:**
+  - `j = 0 … n−1` son las columnas, de k′+1 en adelante;
+  - `iPrimerEf = max(iPrimer, iDesde)`;
+  - `EPS = 1e-9` es la tolerancia de coma flotante de `bandaDe`, no una tolerancia de redondeo.
+- **Pruebas:** `C-n` son pruebas de `tests/necesidades.calculo.test.ts`.
 
 ### 5.2 Reglas
 
-**R1 · Venta a 3 meses.** `venta3(j) = (v[j+1] + v[j+2] + v[j+3]) / 3`, donde `v` es `venta` seguida de `venta_extra`. Siempre se divide por 3, aunque algún mes valga 0. *Prueba C-1.*
+**R1 · Venta a 3 meses.** `venta3(j) = (v[j+1] + v[j+2] + v[j+3]) / 3`, donde `v` es `venta` seguida de `venta_extra`. Siempre se divide por 3. *C-1.*
 
-**R2 · Venta después de la última columna.** `venta_extra` sale de `extenderDemanda(venta_completa, true)` de `src/lib/flujo/imi.ts`, igual que el Flujo:
+**R2 · Venta después del horizonte.** `venta_extra` sale de `extenderDemanda(venta, true)` (`src/lib/flujo/imi.ts`), igual que el Flujo.
 
-- con 12 o más meses de horizonte, cada mes extra repite el mismo mes calendario del año anterior. Si el horizonte termina en diciembre, son ene, feb y mar, como pide el spec;
-- con menos de 12, cicla lo que hay y la respuesta lleva el aviso `horizonte_corto`.
+- Con 12 meses o más, se repite el mismo mes calendario. Si H es diciembre, son ene, feb y mar, como pide el spec.
+- Con menos de 12, cicla y sale el aviso `horizonte_corto`.
+- Las columnas posteriores a «hasta» que caen dentro de H usan la venta real.
 
-Cuando la última columna (`hasta + 3`) cae dentro del horizonte del Flujo, los extra salen de la venta real del Flujo y no de la extensión. *Prueba C-2 (dos casos: H en diciembre con 13 meses, y horizonte corto de 9 meses).*
+*C-2: H en diciembre con 13 meses, y horizonte corto de 9 meses.*
 
-**R3 · Base.** `base(j) = stock_ini(j) + llegadas(j) + reposicion_ic(j) + ajuste(j) − venta(j)`, con `stock_ini(0) = stock inicial de la GMLam` y `stock_ini(j+1) = stock_fin(j)`. La base puede ser negativa: lo que llega en el mes sirve para vender ese mes (spec §5). *Prueba C-3, fixture F-B.*
+**R3 · Base.** `base(j) = stock_ini(j) + llegadas(j) + reposicion_ic(j) + ajuste(j) − venta(j)`, con `stock_ini(0)` = el stock de k′ y `stock_ini(j+1) = stock_fin(j)`. La base puede ser negativa: lo que llega en el mes sirve para vender ese mes. *C-3, F-B.*
 
-**R4 · Disparo con «menor que».** Se sugiere en `j` si y solo si:
+**R4 · Disparo con «menor que», sin dividir.** Hay sugerida en `j` si y solo si se cumplen las tres condiciones:
 
-- `iPrimerEf ≤ j ≤ iHasta`, y
-- `venta3(j) > 0`, y
-- `base(j) / venta3(j) < reposicion − EPS`.
+- `iPrimerEf ≤ j ≤ iHasta`;
+- `venta3(j) > 0`;
+- `base(j) < (reposicion − EPS) × venta3(j)`.
 
-Un IMI base de exactamente la reposición no dispara; uno apenas menor sí. `0.6 ÷ 0.2` (que en coma flotante da 2.9999999999999996) no dispara con reposición 3. *Prueba C-4, fixtures F-A y F-H.*
+Es la misma condición que la fórmula del Excel, así que no hay división ni `#DIV/0!` (§4.7). Un IMI base igual a la reposición no dispara; uno apenas menor sí. *C-4, F-A y F-H.*
 
-**R5 · Cuánto se sugiere.** Si dispara, `sugerida(j) = max(0, ⌊objetivo × venta3(j) − base(j) + 0.5 + EPS⌋)`: un entero redondeado hacia arriba en el .5 exacto, igual que el `ROUND` de Excel para positivos. Si no dispara, 0. Cuando dispara, el término siempre es positivo, porque la reposición no supera el objetivo; el `max` queda como defensa. *Prueba C-5, fixture F-G (empate .5).*
+**R5 · Cuánto.** `sugerida(j) = max(0, ⌊objetivo × venta3(j) − base(j) + 0.5 + EPS⌋)`: un entero, que en el .5 exacto redondea hacia arriba, como el `ROUND` de Excel para positivos. Si no dispara, 0. *C-5, F-G.*
 
-**R6 · Stock final y piso en 0.** `stock_fin(j) = max(0, base(j) + sugerida(j))`. A diferencia del Flujo, no se arrastra stock negativo (§2.1, fila 10). *Prueba C-6.*
+**R6 · Piso en 0.** `stock_fin(j) = max(0, base(j) + sugerida(j))`. No se arrastra stock negativo. *C-6.*
 
 **R7 · IMI a 3 meses.**
 
 - `imi(j) = stock_fin(j) / venta3(j)` si `venta3(j) > 0`.
-- Si `venta3(j) = 0`: `"inf"` cuando `stock_fin(j) > 0` (se muestra «sin venta») y `null` cuando es 0 (se muestra «—»).
-- `imi_base` sigue la misma regla con `base(j)`; si la base es ≤ 0 y no hay venta, es `null`.
-- Los valores no se redondean en el cálculo; solo al mostrarlos, con `etiquetaImi` (un decimal) o con dos decimales en la nota de cálculo.
+- Si no: `"inf"` cuando `stock_fin(j) > 0` (se muestra «sin venta») y `null` cuando es 0 (se muestra «—»).
+- `imi_base` sigue la misma regla con la base: con base ≤ 0 y sin venta, `null`.
+- Los valores no se redondean en el cálculo; se redondean al mostrarlos. *C-7.*
 
-*Prueba C-7.*
+**R8 · Invariante de reposición.** Si `sugerida(j) > 0`, entonces `|stock_fin(j) − objetivo × venta3(j)| ≤ 0.5 + EPS`. La base puede no ser entera, porque la reposición intercompany y la venta traen decimales. *I-1: propiedad con 1,000 casos aleatorios y semilla fija.*
 
-**R8 · Invariante de reposición.** Si `sugerida(j) > 0`, entonces `stock_fin(j) = round(objetivo × venta3(j))` (con el redondeo de R5) y `imi(j) ≥ objetivo − 0.5 / venta3(j)`. Es la forma comprobable de «vuelve al objetivo». *Prueba de propiedad I-1 (1,000 casos aleatorios con semilla fija).*
+**R9 · Ventana.** Nunca hay sugerida fuera de `[iPrimerEf, iHasta]`. Fuera de la ventana el flujo se sigue calculando (stock, IMI y bandas), pero sin reponer. *I-2.*
 
-**R9 · Ventana y primer mes efectivo.** Nunca hay sugerida fuera de `[iPrimerEf, iHasta]`. Fuera de la ventana el flujo se sigue calculando (stock, IMI y bandas), pero sin reponer. Los meses después de `hasta` se muestran en gris en el panel. *Prueba I-2.*
+**R10 · Enteros y no negativos.** `sugerida(j)` es un entero ≥ 0 y `stock_fin(j) ≥ 0`. Además, `total_sugerido = Σ sugerida` y `n_llegadas = #{ j : sugerida(j) > 0 }`. *I-3.*
 
-**R10 · Enteros y no negativos.** `sugerida(j)` es entero y ≥ 0; `stock_fin(j) ≥ 0`. `total_sugerido = Σ sugerida`; `n_llegadas = #{ j : sugerida(j) > 0 }`. *Prueba I-3.*
+**R11 · Sin venta y su punto ciego.**
 
-**R11 · Sin venta.**
+- Con `venta3(j) = 0` no hay sugerida en `j`. Si pasa en todos los meses de la ventana, `sin_venta = true`.
+- **Punto ciego, aceptado y documentado:** si `venta3(j) = 0` pero la base del mes es negativa (se vendió más de lo que había y después no hay venta), no se sugiere nada. El piso en 0 da por perdida esa venta del mes.
+  - El panel lo marca con «venta del mes sin cubrir».
+  - No genera KPI: la política del spec repone sobre la venta futura, y aquí no hay.
 
-- Una GMLam con `venta3 = 0` en un mes no sugiere en ese mes.
-- Si `venta3 = 0` en todos los meses de la ventana, `sin_venta = true`, `total_sugerido = 0`, y su IMI muestra «sin venta» si tiene stock (banda Exceso, ▲ azul) o «—» si no.
+*C-8, F-D y F-L.*
 
-*Prueba C-8, fixture F-D.*
+**R12 · Quiebre sin solución, solo dentro de la ventana.** El mes `j` está en quiebre sin solución si se cumplen las tres condiciones:
 
-**R12 · Quiebre sin solución.** El mes `j` está en quiebre sin solución si `j < iPrimer`, `venta3(j) > 0` y `imi_base(j) < reposicion − EPS`.
+- `iDesde ≤ j < iPrimerEf`;
+- `venta3(j) > 0`;
+- `base(j) < (reposicion − EPS) × venta3(j)`.
 
-- Son los meses en que hay que reponer y ya no llega nada (spec §5). Se cuenta en `meses_quiebre`, y la GMLam está «en quiebre sin solución» si `meses_quiebre > 0`.
-- Un mes bajo la reposición pero posterior a `hasta` no es «sin solución»: es fuera de la ventana. Tampoco lo es un mes posterior al primer mes pero anterior a «desde»; ese se resuelve corriendo «desde».
+Cuenta en `meses_quiebre`, y la GMLam está «en quiebre sin solución» si es mayor que 0.
 
-*Prueba C-9, fixture F-C.*
+- Los meses anteriores a «desde» muestran su banda en el panel («antes de la ventana»), pero no cuentan en el KPI ni en la marca (Q3).
+- Con el primer mes en o antes de «desde», no hay meses de quiebre posibles.
 
-**R13 · Ajuste manual.** Entero, positivo o negativo, por mes. Entra en la base (R3), así que la sugerida lo descuenta. Vive solo en `sessionStorage` (clave `necesidades:ajustes:<perfil_id>`, por GMLam y por mes calendario) y nunca viaja al servidor: ni el `GET` ni el `PUT` lo aceptan (`z.strictObject`, y la consulta lo ignora). *Pruebas C-10 (fixture F-I) y `necesidades.esquemas` (el `PUT` con `ajuste` da 400).*
+*C-9, F-C y su variante F-C′.*
+
+**R13 · Ajuste manual.** Es un entero por mes y entra en la base, así que la sugerida lo descuenta.
+
+- Vive solo en `sessionStorage`.
+- Cuando corre el mes, se descartan los ajustes de meses ≤ k′.
+- El `PUT` lo rechaza (`strictObject`), y el `GET` no tiene dónde recibirlo.
+
+*C-10 (F-I), `necesidades.esquemas` y `necesidades.vista` V-7 (descarte al correr el mes).*
 
 **R14 · GMLam = suma de filas del Flujo.**
 
-- La GMLam `(gml, agrupación)` suma todas las filas del Flujo con ese `gml_id` y esa `agrupacion_marca_id`, para cualquier `equivalencia_id` (nodos GMLE).
-- Se suman por mes `stock_k.total`, `ingresos` (firmes), `posibles_por_mes`, `reposicion` y `demanda`.
-- Las filas `sin_curva` entran con su stock y sus llegadas, y aportan 0 de venta; generan el aviso `sin_curva`.
-- El piso en 0 de R6 se aplica a la GMLam ya sumada, no a cada fila.
+- Se suman todas las filas con el mismo `gml_id` y la misma `agrupacion_marca_id`, cualquiera sea la equivalencia.
+- Por mes se suman `stock_k.total`, `ingresos` (con OC), `posibles_por_mes`, `reposicion` y `demanda`.
+- Las filas `sin_curva` aportan su stock y sus llegadas, y venta 0 (aviso `sin_curva`).
+- El piso de R6 se aplica a la GMLam ya sumada.
+- Si alguna vez llegara una fila sin agrupación, se agrupa como «Sin agrupación». Es solo defensa: el Flujo siempre la trae, y no lleva fixture.
 
-*Prueba `necesidades.insumos` N-1, con un `FlujoCalculado` sintético de un GMLE con dos equivalencias, una fila por tienda y una fila sin curva.*
+*`necesidades.insumos` N-1.*
 
-**R15 · Llegadas según el interruptor.** `llegadas(j) = ingresos firmes(j) + (sin_oc ? posibles(j) : 0)`. Los firmes son los de estados `confirmada` y `recibida`, por entrega, con lo vencido en la primera columna, exactamente como `calcularFlujo`. Los posibles son los `borrador` de `ESTADOS_COMPRA_POSIBLES`. *Prueba N-2, con F-J, que tiene una entrega vencida y un borrador.*
+**R15 · Llegadas y el interruptor.**
 
-**R16 · Estado de decisión.** Para el año de decisión (el de «desde»), sobre los registros de cadena de las filas de la proyección que forman la GMLam:
+- Con OC son las de `ingresos`: estados `confirmada` y `recibida`, por entrega, con lo vencido en la primera columna, como `calcularFlujo`.
+- Sin OC son las de `posibles_por_mes` (`borrador`).
+- Las dos vienen siempre y el interruptor solo decide si se suma la segunda.
 
-- **Decidida** si hay registros y todos tienen `decidido` no nulo;
-- **Pendiente** si hay registros y alguno no está decidido;
-- **Sin proyección** si no hay ninguno (la GML no está en la proyección, o la GMLam sale solo de stock o compras).
+*N-2 con F-J, y V-8: apagar el interruptor no pide nada al servidor.*
 
-`origen` es el común o `mixto`. `por` y `fecha` son los del registro decidido más reciente. `venta_anio` es la suma de la venta vigente del año de decisión de la GMLam, base y tiendas. *Prueba N-3.*
+**R16 · Estado de decisión, por año.** Se calcula sobre los registros de cadena del año, de las filas de la proyección que forman la GMLam:
 
-**R17 · «Solo decididas».** La venta se recalcula con las mismas funciones puras del Flujo (`filasFlujo`, `demandaDeFila`), pero con las filas de la proyección cuyo año está decidido:
+- **Pendiente** si alguno tiene `sin_decidir` (es decir, `filaBloqueaCierre` no nulo: el sello «Sin decidir» del Flujo).
+- **Sin proyección** si no hay registros.
+- **Decidida** en los demás casos. Los registros sin decidir que no bloquean el cierre (sin propuesta, o cola larga que se cierra sola) cuentan como resueltos, igual que en el cierre.
 
-- un registro (fila × año) aporta su venta a los meses de ese año solo si `decidido` no es nulo;
-- los meses de años anteriores al año de decisión (por ejemplo, diciembre del año en curso) usan siempre la venta vigente, porque ese año ya no se decide;
-- las filas por tienda siguen la decisión de su registro de cadena;
-- stock y llegadas no cambian.
+Además:
 
-Con «Decidido, o si no hay, propuesto», la venta es la del Flujo sin tocar. *Prueba N-4. Pregunta P2 por la alternativa de filtrar el universo.*
+- `origen` es el común o `mixto`, y `por` y `fecha` son los del decidido más reciente. Solo viajan a admin, planner y gerente.
+- `venta_anio` es la venta vigente del año, base y tiendas.
+- La columna y el KPI usan el año de «desde».
 
-**R18 · Cuadre con el Flujo (regla de oro).** Para los mismos `sin_oc` y la base «Decidido, o si no hay, propuesto», deben coincidir con tolerancia `1e-6`, sumando todas las filas del Flujo, incluidas las `sin_curva`, y todas las GMLam, incluidas las omitidas por vacías:
+*N-3, y A-2: al comprador no le llegan `origen`, `por` ni `fecha`.*
 
-- Σ `stock_ini` de las GMLam = Σ `stock_k.total`;
-- por mes, Σ llegadas firmes = Σ `ingresos`;
-- por mes, Σ posibles = Σ `posibles_por_mes`;
+**R17 · «Solo decididas», por registro y por año.**
+
+- Un registro (fila × año) aporta venta a los meses de su año solo si está resuelto según R16.
+- Vale igual para **todos los años del horizonte**. Con 24 meses, el año posterior al de «desde» suele estar todavía sin decidir y aporta 0: sus meses salen «sin decidir», no «sin venta».
+- Las filas de tienda siguen a su registro de cadena.
+- Stock y llegadas no cambian.
+- `sin_decidir` de la fila lista los meses con venta excluida. Si `venta3(j) = 0` y alguno de `j+1 … j+3` está en esa lista, la celda dice «sin decidir», sin banda y sin sugerida (§4.5.1).
+
+*N-4.*
+
+**R18 · Cuadre con el Flujo (regla de oro).** Con la base «Decidido, o si no hay, propuesto», el servidor comprueba, con tolerancia `1e-6`, sumando todas las filas del Flujo (también las `sin_curva`) y todas las GMLam (también las omitidas):
+
+- Σ stock inicial = Σ `stock_k.total`;
+- por mes, Σ con OC = Σ `ingresos`;
+- por mes, Σ sin OC = Σ `posibles_por_mes`;
 - por mes, Σ venta = Σ `demanda`;
 - por mes, Σ reposición intercompany = Σ `reposicion`.
 
-El servidor arma el objeto `cuadre` con las dos columnas. Si algo no cuadra, sale el aviso `descuadre_flujo` y se registra en el log del servidor. Con «Solo decididas», el cuadre de venta no aplica y se informa como «no aplica». *Prueba de propiedad I-4 (N-5): con varios `FlujoCalculado` sintéticos, siempre cuadra.*
+Siempre lo registra en el log del servidor. Si algo no cuadra, agrega el aviso `descuadre_flujo`. Con «Solo decididas», el renglón de venta no aplica. *I-4 (N-5): propiedad sobre varios `FlujoCalculado` sintéticos.*
 
-**R19 · GMLam vacía.** Una GMLam con stock 0, llegadas 0 en todos los meses y venta 0 en todos (incluidos los extra) se omite de `filas` y se cuenta en el aviso `gmlam_vacias`. Una GMLam con solo llegadas o solo stock no está vacía. *Prueba N-6.*
+**R19 · GMLam vacía.** Con stock 0 y llegadas y venta en 0 en todos los meses (los extra incluidos), la GMLam se omite y se cuenta en `gmlam_vacias`. *N-6.*
 
-**R20 · Subtotales.** Los subtotales suman stock, llegadas, venta, sugerida y nº de llegadas. El IMI del subtotal es `Σ stock_fin(j) / Σ venta3(j)` de sus GMLam (`"inf"` o `null` con las mismas reglas de R7), igual que `agregar` de cobertura. Nunca es un promedio de los IMI. *Prueba `necesidades.vista` V-1.*
+**R20 · Subtotales.** Suman las cantidades. El IMI del subtotal es `Σ stock_fin(j) / Σ venta3(j)`, con las reglas de R7, igual que `agregar` de cobertura. *V-1.*
 
-**R21 · Bandas.** `bandaDe(imi, { banda_quiebre: reposicion, banda_min: 4, banda_max: max(8, objetivo) })`, sobre el valor real (decisión 480). Si la reposición es ≥ 4, la banda «Bajo» queda vacía. `"inf"` es Exceso y `null` no tiene banda. *Prueba V-2 (bordes exactos 3.0, 4.0, 8.0 y el techo con objetivo 10).*
+**R21 · Bandas.** `bandaDe(imi, { banda_quiebre: reposicion, banda_min: 4, banda_max: max(8, objetivo) })`, sobre el valor real; con «Solo decididas» se suma el caso «sin decidir» de R17. *V-2: los bordes 3.0, 4.0 y 8.0, la reposición 4 y el objetivo 10.*
 
-**R22 · Filtros, búsqueda, KPIs y gráfico son vista.**
+**R22 · Vista en el navegador.**
 
-- Se calculan en el cliente con funciones puras de `vista.ts` (`filtrarFilas`, `kpisDe`, `sugeridoPorGrupo`, `agruparFilas`).
-- Los KPIs respetan la barra de filtros y la búsqueda, pero no «Solo las que piden».
-- Cambiar un filtro no pide nada al servidor.
-- `kpisDe` sobre el universo sin filtros da exactamente el `kpis` del servidor.
+- `filtrarFilas`, `kpisDe`, `sugeridoPorGrupo` y `agruparFilas` viven en `vista.ts`.
+- Los KPIs respetan los filtros y la búsqueda, no «Solo las que piden» ni «Mínimo por llegada».
+- «Mínimo por llegada» no cambia ninguna cifra calculada.
 
-*Pruebas V-3 a V-5.*
+*V-3 a V-5.*
 
-**R23 · Grupo.** `grupo = grupoPantallaDe(codigo_genero)`, y `null` se muestra como «Otros». El gráfico apila Hombre, Mujer, Infantil y Otros, este último solo si tiene algo. *Prueba V-6.*
+**R23 · Grupo.** `grupoPantallaDe(codigo_genero)`; `null` es «Otros». *V-6.*
 
 **R24 · Predeterminados.**
 
-- Los offsets se convierten a meses absolutos con el mes actual de Lima: `desde = mes + desde_offset`, `hasta = mes + hasta_offset`, `primer = mes + lead_meses`.
-- Después se ajustan al horizonte `[k′+1, H]` del Flujo, con el aviso `ventana_ajustada`. Si la ventana queda vacía, se usa la ventana predeterminada ajustada y sale `ventana_vacia`.
-- Con los valores semilla, en diciembre dan ene–jul del año siguiente y primer mes febrero.
+- Los offsets se convierten con `mes_actual`.
+- La ventana se ajusta a `[k′+1, H]`.
+- Con la semilla, en diciembre da ene–jul del año siguiente con primer mes febrero; en enero, feb–ago con marzo.
 
-*Prueba `necesidades.parametros` P-1 (diciembre, enero y un k′ atrasado dos meses).*
+*`necesidades.parametros` P-1: diciembre, enero y un k′ atrasado dos meses.*
 
 **R25 · Guardado versionado.**
 
-- `PUT` con la versión vigente inserta `vigente + 1`. Con una versión vieja da 409 `parametros_cambiaron`. Con valores iguales a la vigente da `sin_cambios` y no inserta.
-- La tabla rechaza `update` (salvo `perfil_id` a nulo), `delete` y `truncate`.
-- Solo `admin`, `planner` y `gerente_compras` pueden guardar.
+- Con la versión vigente inserta `vigente + 1`; con una vieja responde 409, y con valores iguales responde `sin_cambios`.
+- La tabla rechaza `update`, `delete` y `truncate`.
+- Solo admin, planner y gerente pueden guardar.
 
-*Pruebas `necesidades.api` A-4 a A-7 y `scripts/humo-00NN.sql`.*
+*`necesidades.api` A-4 a A-7 y `scripts/humo-0061.sql`.*
 
-**R26 · Solo lectura sobre lo demás.** Los `GET` de `/api/necesidades*` no escriben en ninguna tabla, y el `PUT` solo inserta en `necesidades_parametros`. Ninguna ruta del módulo llama a funciones que escriban compras, proyecciones, stock ni `flujo_parametros`. *Prueba `necesidades.estatico` E-1 (busca en `src/lib/necesidades/` y `src/app/api/necesidades/` cualquier `.insert(`, `.update(`, `.upsert(`, `.delete(` o `.rpc(` que no sea `guardar_parametros_necesidades`).*
+**R26 · Solo lectura sobre lo demás.**
+
+- Los `GET` no escriben nada.
+- El `PUT` solo inserta en `necesidades_parametros`, mediante `guardar_parametros_necesidades`.
+
+*`necesidades.estatico` E-1: busca `.insert(`, `.update(`, `.upsert(`, `.delete(` y `.rpc(` en `src/lib/necesidades/` y `src/app/api/necesidades/`.*
 
 **R27 · Visibilidad por rol.**
 
-- Para el comprador, el detalle de llegadas de GM que no son suyas viaja solo como total en `llegadas_ocultas` (decisión 297); `lamina_id` viaja siempre `null` y no se consulta la Mesa.
-- Las cifras (stock, llegadas, venta, sugerida) son las mismas para todos los roles.
+- Las cifras son las mismas para todos los roles.
+- Al comprador no le viajan el origen, el autor ni la fecha de la decisión, ni el autor de los predeterminados, ni `laminas`.
+- El detalle de llegadas sigue la 297, que ya aplica `/api/flujo/llegadas`.
 
-*Pruebas A-2 y A-3.*
+*A-2 y A-3.*
 
 **R28 · Excel fiel y seguro.**
 
-- Las fórmulas de la hoja Flujo, evaluadas con los valores del libro, dan lo mismo que `calcularNecesidad`, con ±1 u en empates (la prueba evalúa las fórmulas con un evaluador mínimo propio de los operadores usados).
-- Ninguna `f` contiene texto que venga de datos.
-- Todo texto de datos pasa por `celdaSegura`.
+- Las fórmulas, evaluadas, dan lo mismo que `calcularNecesidad`, con ±1 u en empates.
+- El evaluador de la prueba **imita a Excel**:
+  - `AND` y `OR` evalúan todos sus argumentos y propagan errores;
+  - `IF` evalúa solo la rama elegida;
+  - dividir por 0 da `#DIV/0!` y el error se propaga.
+- Ninguna `f` contiene texto de datos, y todo texto de datos pasa por `celdaSegura`.
 
-*Prueba `necesidades.excel` X-1 a X-4.*
+*`necesidades.excel` X-1 a X-4, con X-1 sobre un fixture que tiene un mes con `VP3 = 0` (F-D y F-L) y ningún error en el libro.*
 
-**R29 · Determinismo y tiempo.** Para las mismas entradas, `calcularNecesidad` da exactamente lo mismo (no lee la hora ni nada aleatorio). Con 2,000 GMLam × 24 meses corre en menos de 200 ms en la máquina de CI. *Pruebas I-5 e I-6.*
+**R29 · Determinismo y tiempo.** Para las mismas entradas, `calcularNecesidad` da el mismo resultado. Con 2,000 GMLam × 24 meses corre en menos de 200 ms en CI. *I-5 e I-6.*
 
 ### 5.3 Fixtures sintéticos
 
-Viven en `tests/fixtures/necesidades.ts`, con números redondos inventados que no son datos de Lukers. Salvo que se diga otra cosa, la reposición es 3, el objetivo 6, la ventana cubre todas las columnas, `iPrimer = 0` y no hay llegadas.
+Viven en `tests/fixtures/necesidades.ts`, con números redondos inventados: ninguno es un dato de Lukers. Salvo que se diga otra cosa, la reposición es 3, el objetivo 6, la ventana va de j0 a la última columna, `iPrimer = 0` y no hay llegadas.
 
-| Fixture | Entrada | Resultado esperado | Mecánica que fija |
+| Fixture | Entrada | Resultado esperado | Mecánica |
 |---|---|---|---|
-| F-A | stock 1,000; venta 400 en j0 y 300 desde j1; 9 columnas | j0: base 600, venta3 300, IMI base 2.0 → sugerida 1,200, stock final 1,800 (6.0). j1 5.0; j2 4.0; j3 base 900 = **3.0 exacto, no dispara**; j4 2.0 → 1,200. Se repite en j8. Total 3,600 en 3 llegadas | disparo «menor que», ciclo de reposición |
-| F-H | stock 1,175; venta 300 constante | j0: base 875, IMI base 2.92 → sugerida 925, stock final 1,800 | justo debajo del punto sí dispara |
-| F-B | stock 100; venta 500 en j0 y 200 después; 6 columnas | j0: base −400, IMI base −2.0 → sugerida 1,600, stock final 1,200 (6.0). j4: 400 → 800 | base negativa: la sugerida cubre la venta del mes |
-| F-C | stock 300; venta 100 constante; `iPrimer = 2` | j0 IMI base 2.0 y j1 1.0: **quiebre sin solución**, sugerida 0; j2 base 0 → 600. `meses_quiebre = 2` | quiebre sin solución y primera sugerida en el primer mes |
-| F-D | stock 50; venta 0 en todo, extras incluidos | IMI «sin venta» (`"inf"`), banda Exceso, sugerida 0, `sin_venta = true`; con stock 0, IMI `null` («—») | sin venta |
-| F-E | F-A con reposición 6 y objetivo 6 | j0 1,200 y después 300 en cada mes (j1 a j8), stock final 1,800 siempre. Total 3,600 en 9 llegadas: mismo total que F-A, llegadas más chicas y frecuentes | reposición igual al objetivo (la regla de la hoja v3; depende de P0) |
-| F-G | stock 0; venta 0 en j0 y 1 después; objetivo 6.5 | j0: base 0, venta3 1 → sugerida 7 (6.5 sube) | redondeo del .5 |
-| F-I | F-A con ajuste +600 en j0 | j0: base 1,200, IMI base 4.0 → no dispara; la primera sugerida se corre a un mes posterior | el ajuste se descuenta |
-| F-7 | 13 columnas de dic a dic; venta distinta por mes calendario | `venta_extra` = venta de ene, feb y mar de la serie; con 9 columnas cicla y avisa | extensión de la venta |
-| F-J | `FlujoCalculado` sintético: un GMLE con 2 equivalencias, una fila por tienda, una entrega vencida, un borrador y una fila sin curva | la GMLam suma las dos equivalencias; la vencida cae en j0; el borrador suma solo con `sin_oc`; el cuadre de R18 da 0 de diferencia | regla de oro, GMLE, posibles, vencidas |
-| F-K | objetivo 4 y reposición 5; ventana con «desde» posterior a «hasta»; primer mes fuera | 400 `parametros_invalidos` con `detalle.campo`; la barra no pide al servidor | validaciones |
-
-Las cifras exactas de F-I las fija la prueba al escribirla, con R1 a R6: lo que importa es que el ajuste corre la primera sugerida y la achica.
+| F-A | stock 1,000; venta 400 en j0 y 300 desde j1; 9 columnas | j0: base 600, venta3 300, IMI base 2.0 → sugerida 1,200, stock final 1,800 (6.0). j1 5.0; j2 4.0; j3 base 900 = **3.0 exacto, no dispara**; j4 → 1,200. Lo mismo en j8. Total 3,600 en 3 llegadas | «menor que», ciclo |
+| F-H | stock 1,175; venta 300 constante | j0: base 875, IMI base 2.92 → sugerida 925, stock final 1,800 | justo debajo sí dispara |
+| F-B | stock 100; venta 500 en j0 y 200 después; 6 columnas | j0: base −400 → sugerida 1,600, stock final 1,200 (6.0); j4: 400 → 800 | base negativa |
+| F-C | stock 300; venta 100 constante; `iPrimer = 2` | j0 (2.0) y j1 (1.0) en **quiebre sin solución**, sin sugerida; j2: base 0 → 600. `meses_quiebre = 2` | quiebre y primera sugerida |
+| F-C′ | F-C con `iDesde = 1` | solo j1 en quiebre (`meses_quiebre = 1`); j0 muestra su banda roja, pero no cuenta | quiebre solo dentro de la ventana |
+| F-D | stock 50; venta 0 en todo | IMI «sin venta» (`"inf"`), Exceso, sugerida 0, `sin_venta`; con stock 0, `null` | sin venta |
+| F-L | stock 100; venta 300 en j0 y 0 después | j0: base −200, venta3 0 → no dispara, stock final 0, marca «venta del mes sin cubrir»; ninguna fórmula del Excel da error | punto ciego de R11 y `VP3 = 0` |
+| F-E | F-A con reposición 6 y objetivo 6 | j0: 1,200; de j1 a j8, 300 cada mes; stock final siempre 1,800. Total 3,600 en 9 llegadas | reposición igual al objetivo (P0; la regla de la hoja v3) |
+| F-G | stock 0; venta 0 en j0 y 1 después; objetivo 6.5 | j0: sugerida 7 (el 6.5 sube) | redondeo del .5 |
+| F-I | F-A con ajuste +600 en j0 | j0: base 1,200, IMI base 4.0 → no dispara; la primera sugerida se corre a un mes posterior. La prueba fija las cifras exactas con R1 a R6 | ajuste |
+| F-7 | 13 columnas de dic a dic, con venta distinta por mes | `venta_extra` = ene, feb y mar; con 9 columnas, cicla y avisa | extensión |
+| F-J | `FlujoCalculado` sintético: un GMLE con 2 equivalencias, una fila por tienda, una entrega vencida, un borrador y una fila sin curva | suma las equivalencias, la vencida cae en j0, el borrador suma solo con el interruptor y el cuadre de R18 da 0 | regla de oro |
+| F-M | `cerrada` sintética con dos años: la cadena resuelta en el primero y `sin_decidir` en el segundo, con fila de tienda | con «Solo decididas», los meses del segundo año van en 0 y «sin decidir», también la tienda; estado del segundo año Pendiente | R16 y R17 |
+| F-K | objetivo 4 y reposición 5; «desde» posterior a «hasta»; primer mes fuera | errores de §3.2 sin recalcular; el `PUT` responde 400. Objetivo 6 con reposición 6 **es válido** | validaciones (P0) |
 
 ### 5.4 Casos borde
 
 | Caso | Qué pasa |
 |---|---|
-| GMLam sin stock ni venta, pero con llegadas | IMI «sin venta» (Exceso ▲) desde el mes de la llegada; sugerida 0. Si además no tiene llegadas, se omite (R19) |
-| Agrupación nula | La GMLam se muestra como «Sin agrupación»; clave `gml\|-` y segmento `-` en la ruta del panel. En el Excel, «Sin agrupación» |
-| GML con stock o compras pero sin proyección | El Flujo la arma como `fila_sin_proyeccion`: venta 0, decisión «Sin proyección», IMI «sin venta» y sugerida 0 (el caso 8.7 del spec en `datos/specs/`) |
-| No hay proyección viva | El Flujo lee la foto de referencia: se muestra igual, con el aviso `proyeccion_no_viva`. Si tampoco hay foto, 404 `sin_proyeccion` y `EmptyState` |
-| Ventana fuera del horizonte del Flujo (más allá de H o antes de k′+1) | Se ajusta con `ventana_ajustada`; si queda vacía, predeterminados y `ventana_vacia` (§3.1) |
-| `hasta + 3` más allá de H | Los meses que faltan se rellenan con `extenderDemanda` (R2) y se listan en `extra` |
-| Mes actual de diciembre | k′ = noviembre, H = diciembre del año siguiente (13 meses). Ventana semilla ene–jul, primer mes feb, decisión del año siguiente |
-| Mes actual de enero, con el stock de diciembre todavía sin cerrar | k′ queda en noviembre: la primera columna es diciembre, aunque ya pasó. La ventana semilla es feb–ago y el primer mes marzo; la decisión es del año en curso |
-| Año siguiente sin proyección todavía | `planHorizonte` corta en diciembre del año en curso (`horizonte_corto`): menos columnas, la venta extra cicla (R2) y sale el aviso |
-| Llegadas con mes ya pasado | Cuentan en la primera columna (vencidas), como en el Flujo |
-| Recepción registrada con mes posterior a k′ | Cuenta en el mes de la recepción, como en el Flujo |
-| Compras en borrador | Suman solo con «Incluir compras sin OC». En el panel se ven con su etapa |
-| Lote sin reparto vigente o compra sin fila en el Flujo | No entra en ninguna GMLam; aviso `sin_fila` con las unidades, igual que el Flujo |
-| Filas por tienda en la proyección | Su venta suma en la GMLam (es la demanda del Flujo). La decisión se lee del registro de cadena |
-| GMLE con varias equivalencias | Una GMLam; el panel lista los componentes, con un enlace al Flujo por cada uno |
-| Venta con decimales | `venta3` y la base pueden tener decimales; la sugerida siempre es entera (R5) y el stock final se muestra redondeado a la unidad |
-| Objetivo con decimal (por ejemplo 6.5) | Se admite un decimal; el nombre del archivo Excel lo lleva con punto |
-| Comprador que filtra «Mis líneas» | Ve solo sus combinaciones; los KPIs se recalculan sobre ellas |
-| La viva cambia mientras se mira la pantalla | La siguiente consulta trae la nueva huella; los ajustes de la sesión se conservan |
+| GMLam sin stock ni venta, con llegadas | «sin venta» (Exceso ▲) desde la llegada, sin sugerida. Sin llegadas, se omite (R19) |
+| GML con stock o compras pero sin proyección | `fila_sin_proyeccion` del Flujo: venta 0, «Sin proyección», «sin venta» y sin sugerida (caso 8.7 del spec en `datos/specs/`) |
+| No hay viva | El Flujo usa la foto de referencia: aviso `proyeccion_no_viva`. Sin foto, 404 `sin_proyeccion` |
+| Ventana fuera del horizonte | Se ajusta en el navegador, con aviso (§3.2) |
+| `hasta + 3` más allá de H | Se completa con `extenderDemanda` (R2) |
+| Mes actual de diciembre | k′ = noviembre y H = diciembre del año siguiente (13 meses); ventana ene–jul, primer mes febrero |
+| Enero, con diciembre sin cerrar | k′ = noviembre: la primera columna es diciembre (antes de la ventana). Ventana feb–ago, primer mes marzo |
+| Año siguiente sin proyección | `horizonte_corto`: menos columnas, la venta extra cicla y hay aviso |
+| Llegadas vencidas o recepciones posteriores a k′ | Igual que el Flujo (R15) |
+| Compras en borrador | Suman solo con el interruptor, y el panel muestra su etapa |
+| Lote sin reparto o compra sin fila | Aviso `sin_fila` |
+| Filas por tienda | Su venta suma en la GMLam; la decisión sale de su cadena |
+| GMLE | Una GMLam; el panel lista los componentes, con un enlace al Flujo por cada uno |
+| Venta o reposición intercompany con decimales | La sugerida es entera y el stock se muestra redondeado; R8 tolera 0.5 |
+| Sugeridas muy chicas | Se calculan igual. «Mínimo por llegada» las atenúa en la vista (Q4) |
+| La viva cambia mientras se mira | Al cambiar la base o al recargar llega la nueva; los ajustes se conservan |
+| Corre el mes con ajustes guardados | Se descartan los ajustes de meses ≤ k′ (R13) |
 
 ## 6. Criterios de aceptación / hito de prueba
 
 ### 6.1 Antes de pedir el hito (QA, seguridad y pruebas)
 
-- [ ] `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` en verde.
-- [ ] Pruebas nuevas en verde: `tests/necesidades.calculo.test.ts` (C-1 a C-10 e I-1 a I-6), `necesidades.insumos` (N-1 a N-6), `necesidades.esquemas`, `necesidades.parametros` (P-1), `necesidades.vista` (V-1 a V-6), `necesidades.excel` (X-1 a X-4), `necesidades.api` (A-1 a A-7) y `necesidades.estatico` (E-1). Las pruebas actuales de `servicio-llegadas` siguen en verde tras extraer el ayudante.
-- [ ] `tests/api.guards.analizador.ts` reconoce las tres rutas nuevas: `requireUser` en los `GET` y `requirePlanner` en el `PUT`.
-- [ ] Migración aplicada a `vector-two` (nunca a `lukers-compras`), con `scripts/humo-00NN.sql` en verde:
-  - la semilla v1 existe;
+- [ ] `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build`, en verde.
+- [ ] Pruebas nuevas en verde:
+  - `necesidades.calculo`: C-1 a C-10 e I-1 a I-6;
+  - `necesidades.insumos`: N-1 a N-6;
+  - `necesidades.esquemas`;
+  - `necesidades.parametros`: P-1;
+  - `necesidades.vista`: V-1 a V-8;
+  - `necesidades.excel`: X-1 a X-4, con el evaluador que imita a Excel;
+  - `necesidades.api`: A-1 a A-7;
+  - `necesidades.estatico`: E-1.
+- [ ] `tests/api.guards.analizador.ts` reconoce las tres rutas, y los dos `GET` están en `LECTURAS_ABIERTAS_A_COMPRADOR` con su motivo.
+- [ ] Migración aplicada a `vector-two` (nunca a `lukers-compras`), con `scripts/humo-0061.sql` en verde:
+  - la semilla existe;
   - `update`, `delete` y `truncate` fallan;
-  - `anon` y `authenticated` no leen la tabla;
-  - la función de guardado devuelve `guardada`, `sin_cambios` y `parametros_cambiaron`.
-- [ ] Guardar predeterminados **no** cambia `flujo_huella_base()`: se lee antes y después del `PUT` y es igual.
-- [ ] Medido en producción con la base real:
-  - respuesta de `/api/necesidades` ≤ 1.0 MB con 13 meses;
+  - `anon` y `authenticated` no leen;
+  - la función devuelve `guardada`, `sin_cambios` y `parametros_cambiaron`;
+  - los triggers se crean con `create or replace trigger`.
+- [ ] Guardar predeterminados no cambia `flujo_huella_base()`: se lee antes y después del `PUT`.
+- [ ] Prueba de concepto del parche de estilos del Excel aprobada antes de E2: abre sin reparaciones en Excel y en LibreOffice.
+- [ ] Medido en producción:
+  - respuesta ≤ 0.8 MB;
   - ≤ 0.4 s con la caché caliente;
-  - en frío, ≤ el frío del Flujo más 1.5 s.
-- [ ] Revisión de `seguridad` (sonnet) sin hallazgos altos: guards, zod estricto, actor de la sesión, fórmulas sin texto de datos, `celdaSegura`, nada sensible en el `sessionStorage`.
-- [ ] Informe del agente `pruebas` (haiku) en VERDE o ÁMBAR justificado.
+  - en frío, ≤ el frío del Flujo más 1 s;
+  - un cambio de objetivo recalcula la tabla en menos de 150 ms en la laptop de referencia.
+- [ ] `seguridad` (sonnet) sin hallazgos altos y `pruebas` (haiku) en VERDE o ÁMBAR justificado.
 
 ### 6.2 Hito con Javier: sección **BF** de `docs/pruebas/cowork-checklist.md`
 
-El `documentador` escribe la sección con el formato de BA y BB (Contexto, Prerrequisitos, pasos numerados y «Validación de negocio (Javier)»). Pasos mínimos:
+El `documentador` la escribe con el formato de BA y BB.
 
-1. **Menú y permisos.** Con cada rol, Compras muestra «Necesidades de compra» después de «Flujo mensual». Como comprador:
-   - no aparece «Guardar como predeterminados»;
-   - el historial se ve;
-   - en el panel no está «Abrir lámina en Mesa»;
-   - las llegadas de otras GM salen como «N u de otras líneas».
-2. **Predeterminados.** La pantalla abre con objetivo 6.0, reposición 3.0, ene–jul del año siguiente, primer mes feb, base «Decidido, o si no hay, propuesto» y «Incluir compras sin OC» encendido.
-3. **Validación (A5).** Con objetivo menor que la reposición (o igual, si en P0 se mantiene la regla estricta) se ve el error en el campo y en el resumen, el foco va al campo y la tabla no cambia.
-4. **Cuadre con el Flujo** (caso 8.1 del spec en `datos/specs/`). Para la GMLam de ese caso, el stock inicial, las llegadas por mes y la venta por mes del panel son los del spec y los del detalle de esa fila en `/compras/flujo`, con el mismo interruptor. El pie de cuadre no muestra el aviso ámbar.
-5. **Sugeridas de una GMLam** (casos 8.2 y 8.3 del spec). Con sus parámetros, las sugeridas por mes, el total, el nº de llegadas y los IMI de cierre son los del spec.
-6. **Total general** (caso 8.4 del spec, que necesita resuelta la P0). El KPI «Total sugerido» queda dentro de la tolerancia del spec. Si se sale, las diferencias de §2.1 (llegadas por entrega, recepciones, conjuntos, venta de los GMLE, stock con piso en 0, intercompany) son las primeras sospechosas, no defectos automáticos: se revisan con el `backend` una por una antes de dar el paso por bueno o malo.
-7. **Quiebre sin solución** (caso 8.6 del spec). Con primer mes en marzo, la GMLam del caso sale con «Quiebre» en ene y feb y su primera sugerida en marzo. El KPI de quiebre la cuenta.
-8. **Sin venta** (caso 8.7 del spec). La GMLam del caso sale con «Sin proyección», IMI «sin venta» en azul con ▲ y sin sugerida.
-9. **Tabla.** Agrupada Grupo → Mundo con subtotales arriba; orden por total sugerido de mayor a menor. Además:
-   - «Solo las que piden» encendido y apagado;
-   - la búsqueda por línea;
-   - los filtros de Grupo y Decisión;
-   - los KPIs cambian con los filtros y no con «Solo las que piden».
-10. **Colores.** Las cuatro bandas con su glifo y su nombre en el título de la celda, y la leyenda con los rangos efectivos. Probar con reposición 4 (sin banda «Bajo») y con objetivo 10 (el techo verde sube).
-11. **Panel.**
-    - Se abre con clic y con Enter, y cierra con Escape y con «atrás».
-    - Desglose de compras con enlace a la compra, gráfico con la banda y los ▲, y nota de cálculo con dos decimales.
-    - «Abrir en Flujo» lleva a la fila correcta.
-    - Un ajuste manual cambia la sugerida al instante y marca la fila «con ajustes»; al recargar la pestaña sigue, al abrir otra sesión no está, y «Quitar ajustes» lo borra.
-12. **Guardar predeterminados** (admin, planner o gerente). Guardar con una nota: aparece en el historial con su versión, su autor y su fecha. Guardar de nuevo sin cambios: «Ya eran los predeterminados». Con dos pestañas, guardar en una y después en la otra: «Otra persona guardó predeterminados mientras tanto». Después de guardar, el Flujo **no** se recalcula en frío (abre rápido).
-13. **Excel.**
-    - El archivo se llama `necesidades-imi-6.0-3.0-<fecha>.xlsx` y abre en Excel sin reparaciones.
-    - Las cuatro hojas, en Arial, con los totales arriba con `SUBTOTAL` y el autofiltro.
-    - Cambiar las celdas amarillas de objetivo y reposición recalcula las sugeridas y los totales; un ajuste en la hoja Flujo cambia esa GMLam.
-    - Las cifras sin tocar son las de la pantalla, con ±1 u en algún empate.
-14. **Celular (375 px).** Parámetros plegables, KPIs de a dos, tarjetas por GMLam y panel a pantalla completa con la tabla desplazable. Nada se corta.
-15. **Validación de negocio (Javier).** ¿Las sugeridas son las que habría pedido con su planilla? ¿El IMI a 3 meses se entiende sin confundirse con el del Flujo? ¿Las respuestas a las preguntas de §12 siguen valiendo?
+1. **Menú y permisos.**
+   - «Necesidades de compra» aparece después de «Flujo mensual» para los cuatro roles.
+   - Como comprador:
+     - no tiene «Guardar como predeterminados»;
+     - ve la decisión sin autor ni fecha y el historial sin autores;
+     - no tiene «Abrir lámina en Mesa»;
+     - las llegadas de otras GM salen como «N u de otras líneas».
+2. **Predeterminados.** Abre con objetivo 6.0, reposición 3.0, ene–jul del año siguiente, primer mes febrero, base «Decidido, o si no hay, propuesto» y el interruptor encendido.
+3. **Validación (A5, caso 8.5 del spec ajustado por P0).**
+   - Con objetivo 4 y reposición 5: error en el campo y en el resumen, foco en el campo, y la tabla no cambia.
+   - Con objetivo 6 y reposición 6 no hay error.
+4. **Cuadre con el Flujo** (caso 8.1 del spec en `datos/specs/`). Para la GMLam del caso, el stock inicial, las llegadas por mes y la venta por mes del panel son los del spec y los del detalle de esa fila en `/compras/flujo`, con el mismo interruptor. No aparece el aviso `descuadre_flujo`.
+5. **Sugeridas de una GMLam** (casos 8.2 y 8.3 del spec). Con sus parámetros:
+   - los importes, el total y el nº de llegadas son los del spec;
+   - **la segunda llegada cae en el mes en que el IMI base baja de la reposición: abril en 8.2 y mayo en 8.3**, no en el mes que rotula el spec (Q1);
+   - la celda de cada mes que repone muestra el IMI de cierre ya con la sugerida, y a su izquierda el IMI base («base → cierre»), que es el que se compara con la reposición.
+6. **Total general** (caso 8.4 del spec, con **reposición = objetivo = 6 y primer mes = enero**, ene–jul, base por defecto y el interruptor encendido).
+   - El KPI «Total sugerido» queda dentro de la tolerancia del spec. La revisión ya lo reprodujo exacto contra producción.
+   - Con primer mes febrero sale algo menor, y es lo esperado.
+7. **Quiebre sin solución** (caso 8.6 del spec). Con «desde» en enero y primer mes en marzo:
+   - la GMLam del caso marca «Quiebre» en enero y febrero, y su primera sugerida cae en marzo;
+   - el KPI la cuenta;
+   - si «desde» pasa a febrero, enero deja de contar (Q3).
+8. **Sin venta** (caso 8.7 del spec). «Sin proyección», IMI «sin venta» en azul con ▲ y sin sugerida.
+9. **Tabla.**
+   - Grupo → Mundo con subtotales arriba, y orden por total sugerido.
+   - «Solo las que piden», búsqueda y filtros (los compartidos, de selección única), probados.
+   - Los KPIs cambian con los filtros y no con «Solo las que piden».
+   - «Mínimo por llegada» atenúa sin cambiar cifras.
+   - Las columnas «Stock hoy» y «Stock al inicio de la ventana» se entienden.
+10. **Recálculo.**
+    - Cambiar el objetivo, la reposición, la ventana o el interruptor es instantáneo y sin «Recalculando…».
+    - Cambiar a «Solo decididas» pide datos y muestra «sin decidir» donde corresponde.
+11. **Colores.** Las bandas, con glifo, leyenda y texto para lector de pantalla. Probar con reposición 4 y con objetivo 10.
+12. **Panel.**
+    - Abre con el botón y con clic en la fila, y cierra con Escape y con «atrás».
+    - Muestra el desglose con enlace a la compra, el gráfico con la banda y los ▲, la nota de cálculo y la cabecera «antes de la ventana».
+    - Un ajuste recalcula al instante, sigue al recargar la pestaña, no está en otra sesión, y «Quitar ajustes» lo borra.
+13. **Guardar predeterminados** (admin, planner o gerente).
+    - Aparece la versión en el historial y sale «Ya eran los predeterminados» si no hay cambios.
+    - Con dos pestañas, la segunda en guardar ve el 409.
+    - El Flujo no se recalcula en frío después de guardar.
+14. **Excel.**
+    - El nombre es correcto, y abre en Excel y en LibreOffice sin reparaciones y sin `#DIV/0!`.
+    - Tiene cuatro hojas en Arial, con `SUBTOTAL` arriba.
+    - Cambiar objetivo o reposición en las celdas amarillas recalcula, y un ajuste en la hoja Flujo cambia esa GMLam.
+    - Las cifras sin tocar son las de la pantalla (±1 u en algún empate).
+15. **Celular (375 px):** parámetros plegables, tarjetas y panel a pantalla completa.
+16. **Validación de negocio (Javier).**
+    - ¿Las sugeridas son las que pediría con su planilla?
+    - ¿Se entiende la diferencia con el IMI del Flujo y con las sugerencias de Huecos?
+    - ¿Siguen valiendo los valores por defecto de §12?
 
 ## 7. Fuera de alcance
 
-- **Toda la fase 2 del spec (§10):**
-  - crear una compra borrador desde una sugerida;
-  - guardar escenarios con nombre y compararlos;
-  - lead time por agrupación de marca o por origen;
-  - alertas de quiebre sin solución en GMLam decididas.
-- Crear, editar o cancelar compras, cambiar la proyección o el stock desde esta pantalla (spec §9).
+- **Fase 2 del spec (§10):**
+  - crear un borrador desde una sugerida;
+  - escenarios con nombre;
+  - lead time por agrupación u origen;
+  - alertas de quiebre sin solución.
+- Crear o editar compras, ni cambiar la proyección o el stock, desde esta pantalla (spec §9).
 - Bajar la necesidad a tienda o talla (spec §9).
-- Guardar los ajustes manuales entre sesiones o compartirlos (spec §9): viven en `sessionStorage`.
-- Lead time distinto por proveedor u origen (spec §9): hay un solo «primer mes» global.
-- Cambiar el IMI del Flujo, su VPM a 12 meses, sus señales o su arrastre de stock negativo. Necesidades no toca el motor del Flujo, salvo extraer el ayudante de llegadas sin cambiar su comportamiento.
-- Unificar las bandas de color de toda la app: es de la UX 11 (505 a 508). Esta ficha solo fija las de esta pantalla y se alinea con lo que la UX 11 decida.
-- Un panel lateral genérico con más variantes que la `lateral` del `Modal`, o una librería de gráficos.
+- Guardar o compartir ajustes manuales entre sesiones (spec §9).
+- Lead time por proveedor u origen (spec §9): hay un solo primer mes global.
+- Tocar el motor del Flujo, su IMI a 12 meses, sus señales o las sugerencias de Huecos (Q5).
+- Unificar las bandas de toda la app, que le toca a la UX 11.
+- Un panel lateral genérico más allá de la variante `lateral`, o una librería de gráficos.
+- Una ruta de detalle propia (se reutiliza `/api/flujo/llegadas`) o una ruta de servidor para el Excel.
 - Exportar a CSV o PDF.
-- Una ruta de servidor para el Excel: se arma en el navegador, como los demás libros de la app.
 
 ## 8. Inventario de archivos
 
 **Nuevos**
 
-| Archivo | Contenido |
-|---|---|
-| `supabase/migrations/00NN_necesidades_parametros.sql` | §2.3 (marcador `08L1`; previsiblemente 0061) |
-| `scripts/humo-00NN.sql` | humo de la migración |
-| `src/lib/necesidades/tipos-api.ts` | `NecesidadesApi`, `FilaNecesidadApi`, `NecesidadDetalleApi`, `KpisNecesidades`, `CuadreFlujo`, avisos y códigos de error |
-| `src/lib/necesidades/esquemas.ts` | `necesidadesQuerySchema`, `guardarParametrosNecesidadesSchema` y refines compartidos con la barra |
-| `src/lib/necesidades/parametros.ts` | semilla, offsets a meses absolutos y ajuste al horizonte (R24) |
-| `src/lib/necesidades/calculo.ts` | `calcularNecesidad` y ayudantes (R1 a R13) |
-| `src/lib/necesidades/insumos.ts` | suma de filas del Flujo por GMLam, venta extra, «Solo decididas» y cuadre (R14 a R19) |
-| `src/lib/necesidades/servicio.ts` | orquesta `obtenerFlujo`, la decisión, el catálogo y el cálculo |
-| `src/lib/necesidades/consultas.ts` | lectura y guardado de `necesidades_parametros` (RPC) |
-| `src/lib/necesidades/vista.ts` | filtros, KPIs, agrupación, subtotales, bandas, geometría de los gráficos y notas de cálculo |
-| `src/lib/necesidades/excel.ts` | armado del libro (hojas, fórmulas, nombres definidos) |
-| `src/lib/necesidades/excel-estilos.ts` | parche de `styles.xml` y `calcPr` con el `CFB` de SheetJS |
-| `src/lib/necesidades/use-necesidades.ts` | hooks de lectura con debounce, ajustes en `sessionStorage` y guardado |
-| `src/app/api/necesidades/route.ts` | §3.1 |
-| `src/app/api/necesidades/[gmlId]/[agrupacionId]/route.ts` | §3.2 |
-| `src/app/api/necesidades/parametros/route.ts` | §3.3 y §3.4 |
-| `src/app/(app)/compras/necesidades/page.tsx` y `loading.tsx` | página y esqueleto |
-| `src/app/(app)/compras/necesidades/necesidades-panel.tsx` | pantalla |
-| `…/barra-parametros.tsx`, `kpis.tsx`, `grafico-sugerido.tsx`, `tabla-necesidades.tsx`, `tarjetas-necesidades.tsx`, `panel-flujo.tsx`, `grafico-flujo.tsx`, `dialogo-predeterminados.tsx` | componentes de §4 |
-| `tests/fixtures/necesidades.ts` y `tests/necesidades.*.test.ts` | §5 y §6.1 |
+| Archivo | Contenido | Agente |
+|---|---|---|
+| `supabase/migrations/0061_necesidades_parametros.sql` (marcador `08L1`) | §2.3 | datos |
+| `scripts/humo-0061.sql` | humo | datos |
+| `src/lib/necesidades/tipos-api.ts` | `NecesidadesApi`, `FilaEntradaApi`, avisos y errores | backend |
+| `src/lib/necesidades/esquemas.ts` | `necesidadesQuerySchema`, `parametrosCalculoSchema`, `guardarParametrosNecesidadesSchema` | backend |
+| `src/lib/necesidades/parametros.ts` | semilla, offsets y ajuste de la ventana (R24) | backend |
+| `src/lib/necesidades/calculo.ts` | `calcularNecesidad` (R1 a R13) | backend |
+| `src/lib/necesidades/insumos.ts` | suma por GMLam, venta extra, «Solo decididas», decisión por año y cuadre (R14 a R19) | backend |
+| `src/lib/necesidades/servicio.ts` | orquesta `obtenerFlujo`, la decisión, el catálogo, las láminas y el recorte por rol | backend |
+| `src/lib/necesidades/consultas.ts` | lectura y guardado de `necesidades_parametros` | backend |
+| `src/app/api/necesidades/route.ts` y `parametros/route.ts` | §3.1, §3.3 y §3.4 | backend |
+| `src/lib/necesidades/vista.ts` | `entradaDeFila`, filtros, KPIs, agrupación, subtotales, bandas, geometría y notas | frontend |
+| `src/lib/necesidades/use-necesidades.ts` | lectura por base, cálculo diferido, ajustes y guardado | frontend |
+| `src/lib/necesidades/excel.ts` y `excel-estilos.ts` | libro y parche de estilos | frontend |
+| `src/app/(app)/compras/necesidades/page.tsx`, `loading.tsx`, `necesidades-panel.tsx`, `barra-parametros.tsx`, `kpis.tsx`, `grafico-sugerido.tsx`, `tabla-necesidades.tsx`, `tarjetas-necesidades.tsx`, `panel-flujo.tsx`, `grafico-flujo.tsx`, `dialogo-predeterminados.tsx` | §4 | frontend |
+| `tests/fixtures/necesidades.ts` y `tests/necesidades.*.test.ts` | §5 y §6.1 | cada agente, las suyas |
 
 **Modificados**
 
-| Archivo | Cambio |
-|---|---|
-| `src/components/ui/modal.tsx` | variante `lateral`, aditiva |
-| `src/lib/nav.ts` | ítem «Necesidades de compra» y ruta en `hrefConFiltros` |
-| `src/components/compras/filtros-compartidos.ts` | parámetros propios de Necesidades que nunca viajan a otras pantallas |
-| `src/lib/proyeccion/servicio.ts` y `consultas.ts` | lectura liviana del estado de decisión, con caché por revisión |
-| `src/lib/mesa/consultas.ts` | `laminaDeGml` |
-| `src/lib/flujo/servicio-llegadas.ts` | se extrae el ayudante de llegadas por filas, sin cambiar su comportamiento |
-| `src/lib/supabase/database.types.ts` | tipos de la tabla y la función nuevas |
-| `tests/api.guards.analizador.ts` | rutas nuevas |
-| `src/lib/version.ts` | `APP_VERSION` (§9) |
-| `docs/DECISIONES.md`, `docs/PLAN.md` (§4 tablas de solo inserción y §5 registro de migraciones y versiones), `CHANGELOG`, `docs/pruebas/cowork-checklist.md` (BF) | lo hace el `documentador` |
+| Archivo | Cambio | Agente |
+|---|---|---|
+| `src/lib/proyeccion/servicio.ts` y `consultas.ts` | lectura liviana de origen, autor y fecha, con caché por revisión | backend |
+| `src/lib/mesa/consultas.ts` | `laminasDeGmls` | backend |
+| `src/lib/supabase/database.types.ts` | tabla y función nuevas | datos |
+| `tests/api.guards.analizador.ts` | rutas nuevas y `LECTURAS_ABIERTAS_A_COMPRADOR` | backend |
+| `src/components/ui/modal.tsx` | variante `lateral`, aditiva | frontend |
+| `src/lib/nav.ts` | ítem «Necesidades de compra» | frontend |
+| `src/components/compras/filtros-compartidos.ts` | `PantallaCompras` con `"necesidades"`, `RUTA_DE_PANTALLA`, `aNecesidades` y los parámetros que nunca viajan | frontend |
+| `src/lib/version.ts` | `APP_VERSION` | backend, en el último commit |
+| `docs/DECISIONES.md`, `docs/PLAN.md` (§4 y §5), `CHANGELOG`, `docs/pruebas/cowork-checklist.md` (BF) | registro | documentador |
 
 ## 9. Lotes y versión
 
-- **Lote E1 (cálculo, API y tabla):**
-  - migración y humo;
-  - `src/lib/necesidades/` (tipos, esquemas, parámetros, cálculo, insumos, servicio, consultas y vista);
-  - `GET /api/necesidades` y las dos rutas de parámetros;
-  - la pantalla con barra, KPIs, gráfico de lo sugerido, tabla, filtros, URL, tarjetas de celular y «Guardar como predeterminados»;
-  - las pruebas C, I, N, P, V, A (salvo las del detalle) y E.
-- **Lote E2 (panel y Excel):**
-  - la ruta del detalle y la extracción del ayudante de llegadas;
-  - la variante `lateral` del `Modal`;
-  - el panel con ajustes, gráfico y nota;
-  - `laminaDeGml`;
-  - el Excel con su parche de estilos;
-  - las pruebas X y las del detalle.
-- **Se publican juntos** como una sola versión menor, la siguiente libre al cerrar: previsiblemente **`0.38.0 · M8 l`**, o la `0.37.0 · M8 l` si la 08k cierra después. El hito BF se hace sobre esa versión.
-- Si Javier quiere ver E1 antes (pregunta P6), E1 sale como la menor siguiente y E2 como la menor que le sigue, cada una con su parte del hito. Es la regla de la 491: las dos son funciones nuevas visibles.
-- Commits con prefijo `M8:`. Al cerrar se le dice a Javier la versión vigente (`APP_VERSION`).
+- **E1, cálculo, entradas y tabla.** Es el lote más grande, por la tabla agrupada de dos niveles armada a partir de la grilla de Inicio.
+  - **datos:** la migración y el humo.
+  - **backend:** `src/lib/necesidades/` (tipos, esquemas, parámetros, cálculo, insumos, servicio y consultas), la lectura de decisión, `laminasDeGmls` y las tres rutas, con las pruebas C, I, N, P, A y E.
+  - **frontend:** `vista.ts`, el hook, la pantalla con barra, KPIs, gráfico, tabla, tarjetas, filtros compartidos, URL y «Guardar como predeterminados», con las pruebas V.
+  - **frontend, en paralelo:** la prueba de concepto del parche de estilos.
+- **E2, panel y Excel.**
+  - La variante `lateral` del `Modal`.
+  - El panel: llegadas desde `/api/flujo/llegadas`, ajustes, gráfico y nota.
+  - El Excel con fórmulas y estilos, con las pruebas X.
+- **Publicación.** Los dos lotes se publican juntos, como **`0.38.0 · M8 l`** (o la `0.37.0` si la 08k cierra después), con el hito BF.
+  - Si Javier quiere E1 antes (Q11), E1 toma la menor siguiente y E2 la que le sigue (regla de la 491).
+  - Commits con prefijo `M8:`.
 
 ## 10. Riesgos
 
-1. **Tamaño de la respuesta** con 24 meses y la tabla completa. Mitigación: filas compactas, series dispersas y sin `base` ni `stock_fin`. Si se pasa del tope, el IMI con dos decimales.
-2. **Confundir el IMI a 3 meses con el del Flujo** (12 meses, con stock negativo arrastrado). Mitigación: rótulo «IMI a 3 meses» en todos lados, la ayuda y la nota de §4.9.
-3. **Fragilidad del parche de estilos del Excel** si cambia la versión de SheetJS. Mitigación: aislado en un archivo, con prueba que abre el libro, y el libro se descarga sin colores si el parche falla.
-4. **Excel que no recalcula o redondea distinto.** Mitigación: valores en caché en cada fórmula, `fullCalcOnLoad`, tolerancia `1E-9` y la nota de ±1 u.
-5. **Tamaño y tiempo del Excel** (del orden de 10 a 20 mil filas en la hoja Flujo con todo filtrado). Mitigación: se arma con `aoa_to_sheet` en una pasada, con un indicador «Armando el Excel…»; si pasa de 15 s en la máquina de Javier, la hoja Flujo se limita a las GMLam que piden, con aviso.
-6. **El caso 8.4 del spec puede no cuadrar dentro de la tolerancia**, por las diferencias de modelo de §2.1 frente a la hoja v3, y porque necesita resuelta la P0. Mitigación: el paso 6 del hito y el cuadre en el producto.
-7. **Enero y el cambio de año**, con el horizonte corto, el k′ atrasado y el año de decisión. Mitigación: casos borde de §5.4 y la prueba P-1.
-8. **Cachés de instancia única** (decisión R9 de REND 1): con más de una instancia, la caché de decisión de una puede quedar vieja un rato. Mitigación: la clave lleva la revisión de la viva, así que una instancia vieja solo puede servir algo viejo hasta que relea la huella.
-9. **Coordinación con UX 11 y UX 12.** `nav.ts`, `globals.css` (los tokens `--mes-1..5` de UX 12 están sin commit) y los nombres de banda (505 y 506). Mitigación: E1 se construye sobre la rama con UX 12 ya publicada; las bandas siguen a la UX 11 si cambia.
-10. **El cambio al `Modal`** podría tocar sus usos actuales. Mitigación: variante opcional; sin la prop, el `className` es idéntico (prueba de instantánea del atributo).
-11. **DOM pesado** con «Solo las que piden» apagado. Mitigación: grupos plegados por encima de 300 filas. Si en el celular sigue lento, se pagina la lista de tarjetas.
-12. **Registro de migraciones desactualizado:** PLAN §5 dice «siguiente libre: 0059», pero la 0059 y la 0060 ya están reservadas por SEG 1. Mitigación: el `documentador` lo corrige al registrar esta ficha, y el `datos` confirma el número contra el árbol al cerrar.
-13. **El comprador ve quién decidió y cuándo.** Es información que ya ve en Proyección (501), pero conviene que Javier lo confirme en el hito (paso 15).
+1. **Carga del navegador.** El cálculo de toda la tabla corre en el cliente. Mitigación: es lineal (miles de GMLam por una o dos docenas de meses), usa `useDeferredValue`, tiene una prueba de tiempo (I-6) y una medición en el hito.
+2. **Confundir el IMI a 3 meses con el del Flujo, o las sugeridas con las de Huecos.** Mitigación: los rótulos, las ayudas y la intro de §4.9 y §4.2.
+3. **El parche de estilos del Excel.** Mitigación: prueba de concepto antes de E2, aislado en un archivo, y descarga sin colores si falla.
+4. **Excel que no recalcula o redondea distinto.** Mitigación: valores en caché, `fullCalcOnLoad`, condiciones sin división y una nota de ±1 u.
+5. **Tamaño y tiempo del Excel** (del orden de diez mil filas en la hoja Flujo). Mitigación: una sola pasada y el indicador «Armando el Excel…». Si pasa de 15 s, la hoja Flujo se limita a las GMLam que piden, con aviso.
+6. **El caso 8.4 del spec** depende de usar los parámetros exactos del paso 6 (reposición igual al objetivo y primer mes enero). La revisión lo reprodujo exacto; el riesgo es bajo.
+7. **Enero y el cambio de año.** Mitigación: los casos borde y la prueba P-1.
+8. **Cachés de instancia única** (REND 1). Mitigación: la clave lleva la revisión de la viva.
+9. **Coordinación con UX 11 y con UX 12** (`nav.ts`, `globals.css`, nombres de banda). Mitigación: E1 se construye sobre la versión publicada de UX 12, y las bandas siguen a UX 11.
+10. **Cambio en el `Modal`.** Mitigación: variante opcional; sin la prop, el marcado no cambia.
+11. **DOM pesado con «Solo las que piden» apagado.** Mitigación: grupos plegados por encima de 300 filas.
+12. **Registro de migraciones de PLAN §5 desactualizado** (todavía dice «siguiente libre: 0059»). Mitigación: el `documentador` lo corrige al registrar.
+13. **`/api/flujo/llegadas` con `grupo=linea:<gml_id>`** podría no traer todas las equivalencias de un GMLE. Mitigación: el `backend` lo verifica y, si no, se pide una vez por componente.
 
 ## 11. Decisiones propuestas (512 a 525)
 
-Las registra el `documentador` en `docs/DECISIONES.md` cuando Javier apruebe la ficha, con la fecha de la aprobación.
+Las registra el `documentador` cuando Javier apruebe la ficha.
 
 | N.º | Decisión |
 |---|---|
-| 512 | Necesidades vive en Compras (`/compras/necesidades`), después de «Flujo mensual», visible para los cuatro roles. Guardan predeterminados admin, planner y gerente de compras (`requirePlanner`). Cambia la ruta `/planificacion/necesidades` del spec |
-| 513 | Predeterminados en la tabla propia `necesidades_parametros`, versionada y de solo inserción, fuera de toda huella. No se usa `flujo_parametros`, porque su `max(updated_at)` entra sin filtro en `flujo_huella_base()` y no tiene historial |
-| 514 | El cálculo se monta sobre el `FlujoCalculado` (mismas entradas por construcción), suma las filas del Flujo por GMLam (GMLE incluidos), corre en el servidor y se repite en el cliente solo para los ajustes. La regla de oro se verifica en cada respuesta (`cuadre`) |
-| 515 | «Incluir borradores» es el mismo interruptor «Incluir compras sin OC» del Flujo (468), con el mismo parámetro `sin_oc` y los posibles de `ESTADOS_COMPRA_POSIBLES` |
-| 516 | IMI a 3 meses, rotulado así, con la venta después del horizonte extendida con `extenderDemanda` |
-| 517 | La política del cálculo (R1 a R13): disparo con «menor que» y `EPS`, sugerida entera redondeada hacia arriba en el .5, piso en 0, quiebre sin solución antes del primer mes y reposición igual al objetivo admitida (si Javier lo confirma en P0) |
-| 518 | Bandas de esta pantalla: Bajo la reposición ▼▼ rojo, Bajo ▼ ámbar, Sano verde, Exceso ▲ azul, con el corte inferior en la reposición y el techo en máx(8, objetivo). Matiza la 358 solo aquí y se alinea con la UX 11 |
-| 519 | Estado de decisión por GMLam, desde los registros de cadena del año de «desde» en la misma proyección del Flujo: Decidida (todos), Pendiente o Sin proyección |
-| 520 | «Solo decididas» filtra registros (fila × año) para la venta; no filtra el universo de GMLam |
-| 521 | El kit gana una variante `lateral` del `Modal` para el panel del flujo. Matiza lo dicho en 07k sobre no inventar un panel lateral |
-| 522 | Gráficos en SVG propio con geometría pura, sin librería |
-| 523 | Excel con el SheetJS de la casa: fórmulas con valores en caché, nombres definidos y `SUBTOTAL` arriba, y estilos (Arial, amarillo) con un parche de `styles.xml` y `calcPr` vía `CFB`, sin dependencia nueva. Nunca texto de datos dentro de una fórmula |
-| 524 | Los ajustes manuales viven en `sessionStorage` por perfil y nunca llegan al servidor |
-| 525 | Versión menor siguiente al cerrar (previsiblemente `0.38.0 · M8 l`), hito BF, migración con marcador `08L1` (previsiblemente 0061), dos lotes publicados juntos y commits `M8:` |
+| 512 | Necesidades vive en Compras (`/compras/necesidades`) para los cuatro roles. Guardan los predeterminados admin, planner y gerente. El comprador recibe la decisión sin autor ni fecha y el historial sin autores (lista de campos permitidos, como la 310; la 113 no extiende la 99 a la proyección). Cambia la ruta del spec |
+| 513 | Predeterminados en `necesidades_parametros`: versionada, de solo inserción, fuera de toda huella, sin el interruptor de compras sin OC. No en `flujo_parametros` |
+| 514 | **El servidor entrega entradas y el navegador calcula.** El servidor arma las entradas por GMLam desde el `FlujoCalculado` en modo por defecto. `calcularNecesidad` corre en el navegador, y solo la base de venta pide datos nuevos. Cambia «el cálculo corre en el servidor» del spec |
+| 515 | «Incluir borradores» es el interruptor «Incluir compras sin OC» del Flujo (468 y 469): siempre encendido al abrir, resuelto en el navegador porque las dos series vienen separadas |
+| 516 | IMI a 3 meses, rotulado así, con la venta posterior al horizonte extendida con `extenderDemanda` |
+| 517 | Política del cálculo, R1 a R13:<br>• disparo con «menor que», sin dividir y con `EPS`;<br>• sugerida entera, que en el .5 redondea hacia arriba;<br>• piso en 0, con el punto ciego documentado;<br>• quiebre sin solución solo en `[desde, primer mes)`;<br>• **objetivo ≥ reposición, con la igualdad permitida (Javier, 2026-12-16)** |
+| 518 | Bandas de esta pantalla:<br>• rojo ▼▼ bajo la reposición;<br>• ámbar ▼ hasta 4;<br>• verde hasta máx(8, objetivo);<br>• azul ▲ por encima;<br>• «sin decidir» sin color.<br>Matiza la 358 solo aquí y se alinea con la UX 11 |
+| 519 | Estado de decisión por año con el sello `sin_decidir` del Flujo (`filaBloqueaCierre`): Pendiente, Sin proyección o Decidida |
+| 520 | «Solo decididas» filtra registros (fila × año) con el mismo predicado, en todos los años del horizonte, con las filas de tienda detrás de su cadena. No filtra el universo |
+| 521 | El kit gana la variante `lateral` del `Modal`; matiza lo dicho en 07k |
+| 522 | Gráficos en SVG propio con geometría pura |
+| 523 | Excel con el SheetJS de la casa:<br>• fórmulas sin división dentro de `AND`, con valores en caché;<br>• nombres definidos y `SUBTOTAL` arriba;<br>• estilos con un parche de `styles.xml` y `calcPr`, validado con una prueba de concepto.<br>Nunca va texto de datos en una fórmula |
+| 524 | Los ajustes manuales viven en `sessionStorage` por perfil; se descartan los de meses ya cerrados y nunca llegan al servidor |
+| 525 | Versión menor siguiente al cerrar (previsiblemente `0.38.0 · M8 l`), hito BF, migración 0061 con marcador `08L1`, dos lotes publicados juntos y commits `M8:` |
 
-## 12. Preguntas abiertas para Javier
+## 12. Preguntas para Javier
 
-Cada una tiene un valor por defecto: si Javier no responde, se construye con él.
+**Respondida**
 
-- **P0 · Reposición igual al objetivo (bloquea el caso 8.4 del spec).** El spec pide que el objetivo sea **mayor** que la reposición, y el caso 8.5 da error con los dos iguales. Pero el caso 8.4, el total general contra la hoja v3, se calcula con reposición igual al objetivo. Las dos cosas no pueden valer a la vez.
-  - **Por defecto:** se admite la igualdad y solo da error si el objetivo es menor que la reposición. El caso 8.5 pasa a «objetivo 4 con reposición 5».
-  - **Alternativa:** mantener «mayor que» y validar el caso 8.4 en el Excel, cambiando las celdas amarillas.
-- **P1 · Bandas de color.**
-  - **Por defecto:** las de §4.5.1, con el rojo atado al punto de reposición (con reposición 3 es igual al spec) y el techo verde en máx(8, objetivo).
-  - **Alternativas:** cortes fijos 3/4/8 como dice el spec, o las bandas de Inicio (2/4/8).
-- **P2 · «Solo decididas».**
-  - **Por defecto:** la venta usa solo los registros decididos, y las GMLam con todo pendiente quedan «sin venta» y sin sugerida.
-  - **Alternativa:** dejar la venta vigente y solo ocultar las GMLam que no estén decididas, como un filtro.
-- **P3 · Estilos del Excel.**
-  - **Por defecto:** el parche sobre SheetJS (Arial, amarillo, negrita), sin dependencia nueva.
-  - **Alternativas:** el libro sin estilos, o agregar ExcelJS (otra dependencia de unos 1 MB en el navegador).
-- **P4 · Predeterminados que corren con el mes.**
-  - **Por defecto:** se guardan relativos al mes actual, así que en enero la ventana pasa a feb–ago.
-  - **Alternativa:** meses fijos («ene–jul del año siguiente»), que en enero saltarían al año siguiente.
-- **P5 · GMLE.**
-  - **Por defecto:** sus equivalencias se suman en una sola GMLam, como pide el spec al hablar de GML × agrupación.
-  - **Alternativa:** una fila por equivalencia, como el Flujo.
-- **P6 · Publicación.**
-  - **Por defecto:** E1 y E2 juntos, en una sola versión.
-  - **Alternativa:** E1 primero, para empezar a usar la tabla antes de tener el panel y el Excel.
+- **P0 · Reposición igual al objetivo.** Javier, 2026-12-16: «Permitir igualdad».
+  - Solo da error si el objetivo es menor que la reposición.
+  - El caso 8.5 pasa a «objetivo 4 con reposición 5».
+  - La revisión confirmó que el caso 8.4 solo cuadra con igualdad.
+
+**Abiertas.** Se construye con el valor por defecto salvo que Javier diga otra cosa.
+
+- **Q1 · Mes de la segunda llegada en los casos 8.2 y 8.3.** Con la fórmula del propio spec, la sugerida entra en el mes en que el IMI base cae bajo la reposición: abril en 8.2 y mayo en 8.3. El spec rotula otro mes, aunque los importes coinciden exactos.
+  - **Por defecto:** vale la fórmula, y el hito usa los meses calculados.
+- **Q2 · Qué ve el comprador.**
+  - **Por defecto:** ve el estado de decisión sin autor ni fecha, y el historial de predeterminados sin autores.
+  - **Alternativa:** que vea todo.
+- **Q3 · Quiebre antes de la ventana.**
+  - **Por defecto:** los meses anteriores a «desde» muestran su banda, pero no cuentan como quiebre sin solución ni en el KPI.
+- **Q4 · Sugeridas muy chicas.**
+  - **Por defecto:** el cálculo no cambia, y el filtro de vista «Mínimo por llegada» empieza apagado.
+  - **Alternativa:** un mínimo de compra en el cálculo, que sería otro parámetro.
+- **Q5 · Huecos y Necesidades.**
+  - **Por defecto:** conviven, con la diferencia explicada en la intro y en el panel, sin tocar Huecos.
+  - **Alternativa:** que Huecos use esta política.
+- **Q6 · Bandas.**
+  - **Por defecto:** las de §4.5.1, con el rojo en la reposición (con reposición 3, igual que el spec) y el techo verde en máx(8, objetivo).
+  - **Alternativas:** cortes fijos 3/4/8, o las bandas de Inicio.
+- **Q7 · Estilos del Excel.**
+  - **Por defecto:** el parche sobre SheetJS.
+  - **Alternativas:** el libro sin estilos, o agregar ExcelJS.
+- **Q8 · Predeterminados.**
+  - **Por defecto:** relativos al mes actual, así que en enero la ventana pasa a feb–ago.
+  - **Alternativa:** meses fijos del año siguiente.
+- **Q9 · «Solo decididas».**
+  - **Por defecto:** filtra registros, y lo pendiente sale «sin decidir».
+  - **Alternativa:** ocultar las GMLam no decididas, como un filtro.
+- **Q10 · GMLE.**
+  - **Por defecto:** una sola GMLam, que suma sus equivalencias.
+  - **Alternativa:** una fila por equivalencia.
+- **Q11 · Publicación.**
+  - **Por defecto:** E1 y E2 juntos.
+  - **Alternativa:** E1 primero.
