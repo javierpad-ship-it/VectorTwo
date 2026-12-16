@@ -3,12 +3,44 @@ import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { Badge } from "@/components/ui/badge";
 import type { EmbarqueApi, IngresoEmbarqueApi, SinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
 import { EstadoTarjetaBadge, ValidacionTexto } from "./insignias";
+import { Icono, type IconoTarjeta } from "./iconos-tarjeta";
 import { MiniLineaTiempo } from "./mini-linea-tiempo";
-import { cifraSinEmbarque, desgloseMarca, desgloseMes, mesEntraAlStock, puntosMiniLinea, subtituloTarjeta, textoBorrador, textoPorIngresar, textoSinEmbarque } from "./vista-tarjetas";
+import {
+  cifraSinEmbarque,
+  colorMesEmbarque,
+  desgloseMarca,
+  desgloseMes,
+  mesEntraAlStock,
+  puntosMiniLinea,
+  subtituloTarjeta,
+  TEXTO_LEYENDA_COLOR_MES,
+  textoBorrador,
+  textoPorIngresar,
+  textoSinEmbarque,
+} from "./vista-tarjetas";
 
-/** Las cifras grandes: «Entra al stock: mar-2027» y «Por ingresar: 12,400 u» (con «de 15,000» en gris si es parcial). */
-export function CifrasIngreso({ embarque: e }: { embarque: Pick<EmbarqueApi, "periodo_llegada" | "ingreso"> }) {
+/** Estilo de las cifras y el desglose: `tarjeta` (UX 12: recuadros tintados del color del mes, con íconos) o `simple` (el detalle). */
+type VarianteIngreso = "simple" | "tarjeta";
+
+/**
+ * Las cifras grandes: «Entra al stock: mar-2027» y «Por ingresar: 12,400 u» (con «de 15,000» en gris si es parcial). En la tarjeta (UX 12)
+ * cada una va en un recuadro con el tinte del mes y su ícono (calendario y cubos); el ícono y el tamaño de la cifra crecen con el ancho de la
+ * tarjeta (container queries: la tarjeta es `@container`) para que a 320 px las dos quepan lado a lado.
+ */
+export function CifrasIngreso({ embarque: e, variante = "simple" }: { embarque: Pick<EmbarqueApi, "periodo_llegada" | "ingreso">; variante?: VarianteIngreso }) {
   const p = textoPorIngresar(e.ingreso);
+  if (variante === "tarjeta")
+    return (
+      <dl className="grid grid-cols-2 gap-2 @sm:gap-3">
+        <CifraTarjeta icono="calendario" etiqueta="Entra al stock">
+          {mesEntraAlStock(e)}
+        </CifraTarjeta>
+        <CifraTarjeta icono="cubos" etiqueta="Por ingresar">
+          {p.cifra}
+          {p.de && <span className="block text-xs font-normal text-tinta-suave">{p.de}</span>}
+        </CifraTarjeta>
+      </dl>
+    );
   return (
     <dl className="grid grid-cols-2 gap-3">
       <div className="min-w-0">
@@ -26,12 +58,70 @@ export function CifrasIngreso({ embarque: e }: { embarque: Pick<EmbarqueApi, "pe
   );
 }
 
-/** El desglose de lo pendiente por mes y por marca o agrupación, y los borradores aparte («no cuentan»). */
-export function DesgloseIngreso({ ingreso, maxMarcas = 3 }: { ingreso: IngresoEmbarqueApi; maxMarcas?: number }) {
+/**
+ * Un recuadro de cifra de la tarjeta. El ícono va dentro del `<dt>` (un `<dl>` solo admite `dt`/`dd` en sus grupos) y se ubica a la izquierda.
+ * `pointer-events-none`: el recuadro es `relative` (para el ícono) y quedaría encima del `::after` del título, que hace de enlace de toda la
+ * tarjeta; sin esto, el clic en la cifra no abría el detalle (QA de UX 12). No tiene nada interactivo.
+ */
+function CifraTarjeta({ icono, etiqueta, children }: { icono: IconoTarjeta; etiqueta: string; children: ReactNode }) {
+  return (
+    <div className="pointer-events-none relative min-w-0 rounded-lg bg-mes-suave px-3 py-2.5 @min-[22rem]:pl-12">
+      <dt className="text-xs text-tinta-suave">
+        <span className="absolute left-3 top-1/2 hidden -translate-y-1/2 text-mes @min-[22rem]:block">
+          <Icono nombre={icono} className="h-6 w-6" />
+        </span>
+        {etiqueta}
+      </dt>
+      <dd className="break-words text-lg font-semibold leading-tight num text-tinta @sm:text-xl @md:text-2xl">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * El desglose de lo pendiente por mes y por marca o agrupación, y los borradores aparte («no cuentan»). En la tarjeta (UX 12) cada bloque
+ * lleva su ícono (calendario y etiqueta) y, si la tarjeta es ancha (≥ 460 px), van en dos columnas separadas por una raya; si no, apilados.
+ */
+export function DesgloseIngreso({ ingreso, maxMarcas = 3, variante = "simple" }: { ingreso: IngresoEmbarqueApi; maxMarcas?: number; variante?: VarianteIngreso }) {
   const meses = desgloseMes(ingreso);
   const marcas = desgloseMarca(ingreso, maxMarcas);
   const borrador = textoBorrador(ingreso);
   if (meses.length === 0 && marcas.length === 0 && !borrador) return null;
+  if (variante === "tarjeta") {
+    const dos = meses.length > 0 && marcas.length > 0;
+    return (
+      <div className="space-y-2 text-xs">
+        {(meses.length > 0 || marcas.length > 0) && (
+          <div className={`grid gap-2.5 ${dos ? "@min-[460px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @min-[460px]:gap-0 @min-[460px]:divide-x @min-[460px]:divide-borde" : ""}`} data-desglose="">
+            {meses.length > 0 && (
+              <div className={`flex min-w-0 gap-2 ${dos ? "@min-[460px]:pr-4" : ""}`}>
+                <Icono nombre="calendario" className="mt-0.5 h-4 w-4 shrink-0 text-mes" />
+                <div className="min-w-0">
+                  <p className="text-tinta-suave">Por mes</p>
+                  <ul className="num text-sm font-medium text-tinta">
+                    {meses.map((m) => (
+                      <li key={m} className="break-words">
+                        {m}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+            {marcas.length > 0 && (
+              <div className={`flex min-w-0 gap-2 ${dos ? "@min-[460px]:pl-4" : ""}`}>
+                <Icono nombre="etiqueta" className="mt-0.5 h-4 w-4 shrink-0 text-mes" />
+                <div className="min-w-0">
+                  <p className="text-tinta-suave">Por marca o agrupación</p>
+                  <p className="break-words num text-sm text-tinta">{marcas.join(" · ")}</p>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        {borrador && <p className="text-tinta-suave">{borrador}</p>}
+      </div>
+    );
+  }
   return (
     <div className="space-y-1.5 text-xs">
       {meses.length > 0 && (
@@ -58,11 +148,33 @@ export function DesgloseIngreso({ ingreso, maxMarcas = 3 }: { ingreso: IngresoEm
 }
 
 /**
- * Tarjeta de un embarque (ficha 08f §5.1): encabezado con código, nombre y la única insignia; subtítulo con OCs, proveedores y viaje; las
- * cifras grandes; el desglose por mes y por marca; la mini línea de tiempo y, al pie, el estado de la validación. Toda la tarjeta lleva al
- * detalle (`?embarque=id`): el título es el enlace y su `::after` cubre la tarjeta (no se anidan enlaces). Sin botones dentro: se valida y
- * se edita en el detalle. 08e: con `hrefVencido`, la insignia «Ingreso vencido» es un enlace propio a la pestaña «Por cerrar» (encima del
- * enlace de la tarjeta).
+ * UX 12: la línea sobre la rejilla de tarjetas. El color solo acompaña (el mes está escrito en «Entra al stock»); la muestra de los cinco
+ * colores es decorativa.
+ */
+export function LeyendaColorMes({ texto = TEXTO_LEYENDA_COLOR_MES }: { texto?: string }) {
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-tinta-suave" data-leyenda-color-mes="">
+      <span aria-hidden="true" className="inline-flex gap-0.5">
+        {MUESTRA_COLORES.map((c) => (
+          <span key={c} className={`h-2.5 w-2.5 rounded-sm ${c}`} />
+        ))}
+      </span>
+      {texto}
+    </p>
+  );
+}
+
+const MUESTRA_COLORES = ["bg-mes-1", "bg-mes-2", "bg-mes-3", "bg-mes-4", "bg-mes-5"] as const;
+
+/**
+ * Tarjeta de un embarque (ficha 08f §5.1; UX 12): arriba una banda del color del mes en que entra al stock (`colorMesEmbarque`, gris si está
+ * cancelado o no tiene mes) con el ícono de caja y el código y nombre en blanco; debajo, la única insignia, el subtítulo con OCs, proveedores
+ * y viaje, las cifras grandes en recuadros tintados, el desglose por mes y por marca, la mini línea de tiempo en el color del mes y, al pie,
+ * el estado de la validación en un recuadro gris. El color nunca va solo: el mes está escrito en «Entra al stock» (y la lista lo explica
+ * con `LeyendaColorMes`). Toda la tarjeta lleva al detalle (`?embarque=id`): el título es el enlace y su `::after` cubre la tarjeta (no se
+ * anidan enlaces). Sin botones dentro: se valida y se edita en el detalle. 08e: con `hrefVencido`, la insignia «Ingreso vencido» es un
+ * enlace propio a la pestaña «Por cerrar» (encima del enlace de la tarjeta). La tarjeta es `@container`: el desglose y las cifras se
+ * acomodan a su ancho, no al de la pantalla.
  */
 export function TarjetaEmbarque({
   embarque: e,
@@ -80,35 +192,46 @@ export function TarjetaEmbarque({
 }) {
   const cancelado = e.estado === "cancelado";
   const vencidoEnlazado = hrefVencido !== null && e.ingreso.estado === "ingreso_vencido";
+  const color = colorMesEmbarque(e);
   return (
     <div
-      className="group relative block h-full min-w-0 rounded-lg border border-borde bg-superficie p-4 shadow-sm transition-colors focus-within:border-marca hover:border-marca"
+      className="@container group relative block h-full min-w-0 rounded-lg border border-borde bg-superficie shadow-sm transition-[border-color,box-shadow] focus-within:border-mes focus-within:ring-2 focus-within:ring-mes focus-within:ring-offset-2 focus-within:ring-offset-fondo hover:border-mes hover:shadow-md"
       data-embarque={e.codigo}
+      data-color-mes={color}
     >
-      <article className="flex h-full min-w-0 flex-col gap-3">
-        <header className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-          <h3 className={`min-w-0 break-words text-sm font-semibold text-tinta group-hover:text-marca-oscura ${cancelado ? "line-through" : ""}`}>
-            <EnlaceFila href={href} className="rounded-sm after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca">
+      <article className="flex h-full min-w-0 flex-col">
+        <header className="-mx-px -mt-px flex min-w-0 items-center gap-2.5 rounded-t-lg bg-mes-banda px-4 py-2.5 text-mes-tinta" data-banda-mes="">
+          <Icono nombre="caja" className="h-5 w-5 shrink-0" />
+          <h3 className={`min-w-0 break-words text-sm font-semibold @sm:text-base ${cancelado ? "line-through" : ""}`}>
+            <EnlaceFila
+              href={href}
+              className="rounded-sm decoration-2 underline-offset-2 after:absolute after:inset-0 after:rounded-lg after:content-[''] group-hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mes-tinta"
+            >
               {e.codigo} · {e.nombre}
             </EnlaceFila>
           </h3>
-          {vencidoEnlazado && hrefVencido ? (
-            <EnlaceFila href={hrefVencido} className="relative z-10 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca" title="Ver en «Por cerrar»: cerrar o reprogramar lo vencido" data-enlace-por-cerrar="">
-              <EstadoTarjetaBadge ingreso={e.ingreso} />
-              <span className="sr-only"> · cerrar o reprogramar en «Por cerrar»</span>
-            </EnlaceFila>
-          ) : (
-            <EstadoTarjetaBadge ingreso={e.ingreso} />
-          )}
         </header>
-        <p className="-mt-2 break-words text-xs text-tinta-suave">{subtituloTarjeta(e).join(" · ")}</p>
-        <CifrasIngreso embarque={e} />
-        <DesgloseIngreso ingreso={e.ingreso} />
-        <MiniLineaTiempo puntos={puntosMiniLinea(e, hoy)} />
-        <footer className="mt-auto border-t border-borde pt-2">
-          <ValidacionTexto validacion={e.validacion} cancelado={cancelado} />
-        </footer>
-        {pie && <div className="relative z-10 -mx-4 -mb-4 rounded-b-lg border-t border-borde bg-fondo/60 px-4 py-3">{pie}</div>}
+        <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
+          <div className="-mb-1 flex min-w-0 flex-wrap items-center gap-2">
+            {vencidoEnlazado && hrefVencido ? (
+              <EnlaceFila href={hrefVencido} className="relative z-10 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca" title="Ver en «Por cerrar»: cerrar o reprogramar lo vencido" data-enlace-por-cerrar="">
+                <EstadoTarjetaBadge ingreso={e.ingreso} />
+                <span className="sr-only"> · cerrar o reprogramar en «Por cerrar»</span>
+              </EnlaceFila>
+            ) : (
+              <EstadoTarjetaBadge ingreso={e.ingreso} />
+            )}
+          </div>
+          <p className="break-words text-xs text-tinta-suave">{subtituloTarjeta(e).join(" · ")}</p>
+          <CifrasIngreso embarque={e} variante="tarjeta" />
+          <DesgloseIngreso ingreso={e.ingreso} variante="tarjeta" />
+          <MiniLineaTiempo puntos={puntosMiniLinea(e, hoy)} />
+          <footer className="mt-auto flex min-w-0 items-center gap-2 rounded-md bg-neutro-suave px-3 py-2">
+            <Icono nombre="info" className="h-4 w-4 shrink-0 text-tinta-suave" />
+            <ValidacionTexto validacion={e.validacion} cancelado={cancelado} />
+          </footer>
+          {pie && <div className="relative z-10 -mx-4 -mb-4 rounded-b-lg border-t border-borde bg-fondo/60 px-4 py-3">{pie}</div>}
+        </div>
       </article>
     </div>
   );
@@ -133,24 +256,28 @@ export function TarjetaSinEmbarque({
   porCerrar?: { texto: string; href: string } | null;
 }) {
   return (
-    <div className="group relative block min-w-0 rounded-lg border border-dashed border-borde bg-superficie p-4 transition-colors focus-within:border-marca hover:border-marca" data-sin-embarque="">
-      <article className="flex min-w-0 flex-col gap-2">
-        <header className="flex flex-wrap items-start justify-between gap-2">
-          <h3 className="text-sm font-semibold text-tinta group-hover:text-marca-oscura">
-            <EnlaceFila href={href} className="rounded-sm after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca">
+    <div className="group relative block min-w-0 rounded-lg border border-dashed border-borde bg-superficie transition-[border-color,box-shadow] hover:border-tinta-suave focus-within:border-tinta-suave focus-within:ring-2 focus-within:ring-tinta-suave focus-within:ring-offset-2 focus-within:ring-offset-fondo hover:shadow-md" data-sin-embarque="">
+      <article className="flex min-w-0 flex-col">
+        {/* UX 12: el mismo encabezado que las tarjetas de embarque, pero neutro: sin banda de color (no tiene mes propio) y con el borde punteado. */}
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-borde px-4 py-2.5">
+          <h3 className="flex min-w-0 items-center gap-2.5 text-sm font-semibold text-tinta">
+            <Icono nombre="caja" className="h-5 w-5 shrink-0 text-tinta-suave" />
+            <EnlaceFila href={href} className="rounded-sm decoration-2 underline-offset-2 after:absolute after:inset-0 after:rounded-lg after:content-[''] group-hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca">
               Sin embarque
             </EnlaceFila>
           </h3>
           <Badge tono="neutro">Sin agrupar</Badge>
         </header>
-        <p className="text-lg font-semibold leading-tight num text-tinta">{cifraSinEmbarque(sinEmbarque, mes)}</p>
-        <p className="break-words text-xs text-tinta-suave num">{textoSinEmbarque(sinEmbarque)}</p>
-        {porCerrar && (
-          <EnlaceFila href={porCerrar.href} className="relative z-10 self-start text-xs font-medium text-alerta underline underline-offset-2" data-enlace-por-cerrar="">
-            {porCerrar.texto}
-          </EnlaceFila>
-        )}
-        <p className="text-xs font-medium text-marca-oscura">Asignar en «Sin agrupador» →</p>
+        <div className="flex min-w-0 flex-col gap-2 p-4">
+          <p className="text-lg font-semibold leading-tight num text-tinta">{cifraSinEmbarque(sinEmbarque, mes)}</p>
+          <p className="break-words text-xs text-tinta-suave num">{textoSinEmbarque(sinEmbarque)}</p>
+          {porCerrar && (
+            <EnlaceFila href={porCerrar.href} className="relative z-10 self-start text-xs font-medium text-alerta underline underline-offset-2" data-enlace-por-cerrar="">
+              {porCerrar.texto}
+            </EnlaceFila>
+          )}
+          <p className="text-xs font-medium text-marca-oscura">Asignar en «Sin agrupador» →</p>
+        </div>
       </article>
     </div>
   );

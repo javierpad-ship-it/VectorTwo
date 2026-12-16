@@ -43,6 +43,36 @@
    * franja roja a la izquierda (como en la grilla) y el rótulo de su columna.
    */
   --exceso-suave: #fce7f3;
+  /*
+   * UX 12: color del mes en que el embarque entra al stock (tarjetas de Embarques y de «Por cerrar»). Es identidad del mes, no estado: cinco
+   * colores fijos en secuencia, índice = (año·12 + mes − 1) mod 5 + 1 (`colorDeMes`, vista-tarjetas.ts), así que dos meses seguidos nunca
+   * comparten color (tampoco dic → ene). Ni rojo (quiebre, error) ni amarillo o naranja (avisos como «Retrasado»). El orden del ciclo
+   * (ciruela → violeta → verde azulado → azul → verde → ciruela) pone juntos los más distintos también con daltonismo (ΔE en Lab con la
+   * simulación de Machado 2009, deuteranopía · protanopía, entre meses seguidos: 67·55, 72·79, 52·51, 96·100, 50·76). dic-2026 cae en el
+   * azul de la marca, como en la maqueta. El color nunca va solo: el mes está escrito en «Entra al stock».
+   * Contraste del blanco encima (título de la banda): mes-1 #953274 7,03:1 · mes-2 #6d28d9 7,10:1 · mes-3 #0f766e 5,47:1 ·
+   * mes-4 #0069c2 5,53:1 · mes-5 #3f7a1f 5,23:1. Los `-suave` son el color al 10 % sobre blanco (recuadros de cifras y pastilla de Stock):
+   * `tinta` encima 14,1–14,5:1, `tinta-suave` 5,09–5,25:1 y el propio color (íconos) 4,59–6,04:1.
+   * Neutro (cancelado o sin mes): banda gris clara #dde1e7 con el título en `tinta` (12,62:1), tintes en `neutro-suave` y acento en
+   * `tinta-suave` (5,98:1 con blanco). Clara a propósito: no se confunde con ningún color de mes, tampoco con daltonismo.
+   */
+  --mes-1: #953274;
+  --mes-1-suave: #f4ebf1;
+  --mes-2: #6d28d9;
+  --mes-2-suave: #f0eafb;
+  --mes-3: #0f766e;
+  --mes-3-suave: #e7f1f0;
+  --mes-4: #0069c2;
+  --mes-4-suave: #e6f0f9;
+  --mes-5: #3f7a1f;
+  --mes-5-suave: #ecf2e9;
+  --mes-neutro: #dde1e7;
+  --mes-neutro-suave: var(--neutro-suave);
+  /* El color vigente de una tarjeta: lo fija `data-color-mes` (abajo). Fuera de una tarjeta vale el de la marca. */
+  --mes: var(--marca);
+  --mes-suave: var(--marca-suave);
+  --mes-banda: var(--mes);
+  --mes-tinta: var(--superficie);
 }
 
 @theme inline {
@@ -65,6 +95,23 @@
   --color-quiebre: var(--quiebre);
   --color-quiebre-suave: var(--quiebre-suave);
   --color-exceso-suave: var(--exceso-suave);
+  --color-mes-1: var(--mes-1);
+  --color-mes-1-suave: var(--mes-1-suave);
+  --color-mes-2: var(--mes-2);
+  --color-mes-2-suave: var(--mes-2-suave);
+  --color-mes-3: var(--mes-3);
+  --color-mes-3-suave: var(--mes-3-suave);
+  --color-mes-4: var(--mes-4);
+  --color-mes-4-suave: var(--mes-4-suave);
+  --color-mes-5: var(--mes-5);
+  --color-mes-5-suave: var(--mes-5-suave);
+  --color-mes-neutro: var(--mes-neutro);
+  --color-mes-neutro-suave: var(--mes-neutro-suave);
+  /* El color vigente de la tarjeta (`bg-mes`, `bg-mes-suave`, `bg-mes-banda`, `text-mes-tinta`, `ring-mes/30`…). */
+  --color-mes: var(--mes);
+  --color-mes-suave: var(--mes-suave);
+  --color-mes-banda: var(--mes-banda);
+  --color-mes-tinta: var(--mes-tinta);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
@@ -104,6 +151,47 @@
 @utility num {
   font-family: var(--font-sans);
   @apply tabular-nums;
+}
+
+/*
+ * UX 12: cada tarjeta de embarque fija su color con `data-color-mes` y todo lo de dentro lo toma de `--mes` (acento: puntos, íconos, anillo),
+ * `--mes-suave` (tintes), `--mes-banda` (fondo del encabezado) y `--mes-tinta` (texto del encabezado). Ver la paleta en `:root`.
+ */
+[data-color-mes] {
+  --mes-banda: var(--mes);
+  --mes-tinta: var(--superficie);
+}
+
+[data-color-mes="1"] {
+  --mes: var(--mes-1);
+  --mes-suave: var(--mes-1-suave);
+}
+
+[data-color-mes="2"] {
+  --mes: var(--mes-2);
+  --mes-suave: var(--mes-2-suave);
+}
+
+[data-color-mes="3"] {
+  --mes: var(--mes-3);
+  --mes-suave: var(--mes-3-suave);
+}
+
+[data-color-mes="4"] {
+  --mes: var(--mes-4);
+  --mes-suave: var(--mes-4-suave);
+}
+
+[data-color-mes="5"] {
+  --mes: var(--mes-5);
+  --mes-suave: var(--mes-5-suave);
+}
+
+[data-color-mes="neutro"] {
+  --mes: var(--tinta-suave);
+  --mes-suave: var(--mes-neutro-suave);
+  --mes-banda: var(--mes-neutro);
+  --mes-tinta: var(--tinta);
 }
 
 html,

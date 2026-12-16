@@ -1,4 +1,4 @@
-import { puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
+import { esAdmin, puedeEditarMaestros, type Rol } from "@/lib/auth/roles";
 import type { ProveedorFichaCuerpo } from "./esquemas";
 import { ESTADO_HTTP_ERROR_PROVEEDOR, MENSAJE_ERROR_PROVEEDOR, type CodigoErrorProveedor, type PermisosProveedorApi } from "./tipos-api";
 
@@ -11,6 +11,9 @@ export const puedeCambiarIntercompany = (rol: Rol): boolean => puedeEditarMaestr
 
 /** Desactivar y eliminar son del planner, del gerente de compras y del admin (R16, decisión 275). */
 export const puedeDesactivarProveedor = (rol: Rol): boolean => puedeEditarMaestros(rol);
+
+/** Descargar en Excel el directorio de proveedores (RUC, contacto, teléfono, correo) es solo del admin (pedido de Javier, 0.35.6). */
+export const puedeExportarProveedores = (rol: Rol): boolean => esAdmin(rol);
 
 /** Lo que el servidor le dice a la pantalla que puede hacer este rol sobre un proveedor. */
 export function permisosProveedor(rol: Rol): PermisosProveedorApi {

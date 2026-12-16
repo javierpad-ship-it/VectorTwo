@@ -1,7 +1,12 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.35.5 · UX 10`** (desde el 16-dic-2026; antes `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Versión esperada:** al pie del menú se lee **`v0.35.6 · UX 12`** (desde el 16-dic-2026; antes `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Qué cambió en la 0.35.6 · UX 12** (tarjetas de embarque y un permiso de Proveedores; ninguna cifra cambia):
+  - **Viajes y embarques:** en «Embarques» y en «Por cerrar», cada tarjeta de embarque lleva arriba una banda del color del mes en que entra al stock (cinco colores en secuencia: dos meses seguidos nunca coinciden; cancelados y sin mes en gris), con una leyenda sobre la rejilla. Las cifras van en recuadros con íconos y la insignia de estado pasa debajo de la banda. El detalle del embarque no cambia.
+  - **Proveedores:** el botón «Excel» solo aparece con A. Con P, C y G ya no está; la lista y la ficha no cambian.
+  - **Cambiadas**: GEN-01/GEN-02 (versión), VYE-01 (banda de color y leyenda), VYE-03 (leyenda de «Por cerrar»), PRV-01 («Excel» solo con A), XLS-12 (solo A) y la versión de §7.
+  - **Ya no aplica** ninguna prueba. Si una corrida empezó en la `0.35.5`, repetir GEN-01, GEN-02, VYE-01, VYE-03, PRV-01 y XLS-12.
 - **Qué cambió en la 0.35.5 · UX 10** (accesibilidad y textos; ninguna cifra ni permiso cambia):
   - **Textos:** «Claudio» pasa a «motor por tienda» («Motor», «Recalcular el motor») y «Luis» a «Plan comercial» en la Mesa, Inicio, avisos y Excel; ya no salen códigos «M3»–«M8» fuera de «Acerca de»; «Carga de venta, costo y stock» pasa a «Carga de venta y stock»; «escrito por Javier» pasa a «escrito a mano». Las columnas del Excel de la Mesa «Cierre … Claudio con ajustes», «Cierre … Luis», «… tiendas Claudio con ajustes» y «… tiendas Luis» pasan a «motor con ajustes» y «plan comercial».
   - **Inicio:** cada celda de IMI lleva un glifo (▼▼ Quiebre, ▼ Bajo, nada en Sano, ▲ Exceso); «Nueva compra» va a la derecha del título «Pendientes» y, sin pendientes, se lee «Sin pendientes».
@@ -168,7 +173,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.35.5 · UX 10`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.35.6 · UX 12`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -176,7 +181,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.35.5 · UX 10. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.35.6 · UX 12. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -626,6 +631,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Resultado esperado:**
   - cada pestaña carga y aparece la barra «Viaje activo»;
   - en «Embarques» se lee «Cuánto falta entrar al stock en cada contenedor y en qué mes, según «Por recibir».», con «Excel» y «Nuevo embarque»;
+  - desde la 0.35.6, sobre las tarjetas de «Embarques» se lee «El color de cada tarjeta indica el mes en que entra al stock.» y cada tarjeta lleva arriba una banda de color con el código y nombre en blanco; dos tarjetas con el mismo «Entra al stock» tienen el mismo color, meses seguidos tienen colores distintos y las canceladas van en gris; pulsar cualquier parte de la tarjeta (cifras, mini línea, pie) abre su detalle;
   - en «Viajes» aparecen los chips «Mis viajes» / «Todos», «Buscar», «Excel» y «Nuevo viaje».
 - **Tipo:** SOLO LECTURA
 
@@ -642,6 +648,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pasos:** 1) Abrir la pestaña. 2) Leer «Qué hace cada acción». 3) Abrir «Ver paquetes» en una fila. 4) Mirar «Cerradas recientemente».
 - **Resultado esperado:**
   - aparecen los chips «Mis embarques» / «Todos» y el filtro «Tipo de llegada»;
+  - desde la 0.35.6, si hay tarjetas de embarque, sobre ellas se lee «El color de cada embarque indica el mes en que entra al stock.»; las tarjetas de compras sin embarque no llevan color;
   - **no se pulsan** «Cerrar», «Cerrar paquete», «Reprogramar» ni «Deshacer»;
   - con C, los botones de cerrar no deben aparecer.
 - **Tipo:** SOLO LECTURA
@@ -684,11 +691,11 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 ### PRV · Compras › Proveedores
 
 #### PRV-01 · Lista y ficha
-- **Rol:** P (repetir con C)
+- **Rol:** P (repetir con C y, si se dispone, con A)
 - **Pantalla:** `/compras/proveedores` · «Proveedores»
 - **Pasos:** 1) Usar «Buscar», «País», los chips «Activos» / «Inactivos» / «Todos» y la casilla «Solo intercompany». 2) Abrir un proveedor con «Ver más». 3) Recorrer las pestañas «Ficha» e «Historial». 4) Pulsar «Volver a la lista».
 - **Resultado esperado:**
-  - en la lista aparecen «Excel» y «Nuevo proveedor»;
+  - con P y C aparece «Nuevo proveedor» y **no** aparece «Excel» (desde la 0.35.6 es solo del admin); con A aparecen los dos;
   - la ficha muestra «Empresa», «Importación» y «Contactos»;
   - con P aparecen «Editar», «Desactivar» y quizá «Eliminar»; con C, solo «Editar».
   - **No se pulsa nada.**
@@ -1101,7 +1108,7 @@ Todas son **SOLO LECTURA**. En cada una: el botón pasa a «Preparando Excel…�
 | XLS-09 | P y A | Aprobación de dirección › «Descargar Excel» | `proyeccion-2026-2027-direccion.xlsx` | lo que se ve, con los filtros |
 | XLS-10 | P | Marcas al barrer › lista › «Excel» | `marcas-al-barrer.xlsx` | las marcas de la lista |
 | XLS-11 | P y C | Viajes y embarques › «Viajes» › «Excel» y «Embarques» › «Excel» | `viajes.xlsx` (con la hoja `AGRUPADORES`) y `embarques.xlsx` | listas filtradas |
-| XLS-12 | P y C | Proveedores › «Excel» | `proveedores-aaaa-mm-dd.xlsx` | sin datos bancarios |
+| XLS-12 | A | Proveedores › «Excel» (desde la 0.35.6, solo A; con P, C y G el botón no aparece) | `proveedores-aaaa-mm-dd.xlsx` | sin datos bancarios |
 | XLS-13 | P y C | Precios objetivo › «Descargar Excel» | `precios-objetivo.xlsx` | la hoja `PRECIOS` |
 | XLS-14 | P | Intercompany › Reglas › «Excel» | `intercompany-reglas.xlsx` | las reglas filtradas |
 | XLS-15 | P | Agrupaciones de estacionalidad › «Faltantes» › «Descargar faltantes (Excel)» | `faltantes-estacionalidad.xlsx` | la hoja de asignación |
@@ -1194,7 +1201,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.35.5 · UX 10?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.35.6 · UX 12?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1219,7 +1226,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.5 · UX 10`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.6 · UX 12`.
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 

@@ -31,7 +31,7 @@ import {
   type FiltrosProveedores,
   type PestanaProveedor,
 } from "@/components/proveedores/vista-proveedores";
-import { puedeCambiarIntercompany } from "@/lib/proveedores/reglas";
+import { puedeCambiarIntercompany, puedeExportarProveedores } from "@/lib/proveedores/reglas";
 import type { Rol } from "@/lib/auth/roles";
 import type { ProveedorFichaApi, ProveedorListadoApi } from "@/lib/proveedores/tipos-api";
 import { useColeccion } from "@/lib/use-coleccion";
@@ -44,7 +44,7 @@ type Mensaje = { tono: "exito" | "info"; texto: string };
 /**
  * Proveedores (`/compras/proveedores`, ficha 08c §4.2). Los tres roles ven y crean/editan (decisión 28); desactivar, reactivar y eliminar
  * son de admin y planner, y marcar «intercompany» también (la API lo exige: aquí solo se ocultan los botones). Lista con búsqueda y filtros
- * (activos / inactivos / todos, país, intercompany), «Ficha incompleta», Excel; detalle con historial; alta y edición en un diálogo.
+ * (activos / inactivos / todos, país, intercompany), «Ficha incompleta», Excel (solo admin, 0.35.6); detalle con historial; alta y edición en un diálogo.
  */
 export function ProveedoresPanel({ rol }: { rol: Rol }) {
   const lista = useColeccion<ProveedorListadoApi>("/api/compras/proveedores");
@@ -81,7 +81,9 @@ export function ProveedoresPanel({ rol }: { rol: Rol }) {
     setVista({ tipo: "detalle", id: ficha.id }, vista.tipo === "detalle" && vista.id === ficha.id ? "replace" : "push");
   }
 
+  const puedeExportar = puedeExportarProveedores(rol);
   async function exportar() {
+    if (!puedeExportar) return;
     setExportando(true);
     try {
       await descargarLibro({ PROVEEDORES: hojaProveedores(visibles) }, NOMBRE_ARCHIVO_PROVEEDORES(fechaLima()));
@@ -192,9 +194,11 @@ export function ProveedoresPanel({ rol }: { rol: Rol }) {
           </IntroPantalla>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variante="secundario" onClick={() => void exportar()} disabled={exportando || lista.cargando || visibles.length === 0} title="Descarga en Excel los proveedores de la lista, sin datos bancarios">
-            {exportando ? "Preparando Excel…" : "Excel"}
-          </Button>
+          {puedeExportar && (
+            <Button variante="secundario" onClick={() => void exportar()} disabled={exportando || lista.cargando || visibles.length === 0} title="Descarga en Excel los proveedores de la lista, sin datos bancarios">
+              {exportando ? "Preparando Excel…" : "Excel"}
+            </Button>
+          )}
           <Button onClick={() => setFormulario({ ficha: null })}>Nuevo proveedor</Button>
         </div>
       </div>

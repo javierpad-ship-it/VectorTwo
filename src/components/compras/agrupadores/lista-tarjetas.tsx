@@ -4,14 +4,15 @@ import { useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { EmbarqueApi, SinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
 import { fechaLima } from "../formato";
-import { TarjetaEmbarque, TarjetaSinEmbarque } from "./tarjeta-embarque";
+import { LeyendaColorMes, TarjetaEmbarque, TarjetaSinEmbarque } from "./tarjeta-embarque";
 import { posicionSinEmbarque } from "./vista-tarjetas";
 import { EsqueletoTarjetas } from "@/components/ui/esqueleto";
 
 /**
  * La pestaña Embarques en tarjetas (ficha 08f §5.1; sustituye la tabla de 18 columnas): una columna en el celular, dos en `md` y tres en `xl`,
  * sin scroll horizontal. El orden es el de la API (con pendiente por primer mes, después sin pendiente y los cancelados al final); la tarjeta
- * «Sin embarque», si se muestra, va al final de los que tienen pendiente.
+ * «Sin embarque», si se muestra, va al final de los que tienen pendiente. UX 12: cada tarjeta lleva el color del mes en que entra al stock y
+ * una línea sobre la rejilla lo explica (`LeyendaColorMes`).
  */
 export function ListaTarjetas({
   embarques,
@@ -62,8 +63,13 @@ export function ListaTarjetas({
       </li>,
     );
   return (
-    <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label="Embarques">
-      {items}
-    </ul>
+    <div className="space-y-2">
+      {/* Los títulos de las tarjetas son h3: este h2 (solo para lectores de pantalla) completa el orden de encabezados bajo el h1 de la página. */}
+      <h2 className="sr-only">Tarjetas de embarques</h2>
+      {embarques.length > 0 && <LeyendaColorMes />}
+      <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label="Embarques">
+        {items}
+      </ul>
+    </div>
   );
 }

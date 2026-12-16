@@ -2,6 +2,35 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.35.6 · UX 12 — 2026-12-16
+
+Dos pedidos de Javier del mismo día. Las tarjetas de embarque llevan el color del mes en que entran al stock, para distinguir de un vistazo qué entra cada mes (con maqueta de Javier), y el botón «Excel» de Proveedores pasa a ser solo del admin. Parche, solo frontend: sin migración, sin rutas y sin campos nuevos en ninguna respuesta. Ficha `docs/modulos/ux12-tarjetas-embarque-color-mes.md`, decisión 510. Hito: sección BD del checklist.
+
+### Cambios visibles
+
+- **Viajes y embarques › Embarques: cada tarjeta lleva arriba una banda de color** con un ícono de caja y el código y nombre del embarque en blanco. El color es el del mes de «Entra al stock» y sigue una secuencia fija de cinco: ciruela, violeta, verde azulado, azul y verde. Dos meses seguidos nunca comparten color y un mes tiene siempre el mismo (diciembre de 2026 es azul; enero de 2027, verde; febrero, ciruela). Los cancelados y los que no tienen mes van en gris claro. Sobre la rejilla se lee «El color de cada tarjeta indica el mes en que entra al stock.».
+- **El interior de la tarjeta se reordena.** La insignia de estado pasa debajo de la banda. «Entra al stock» y «Por ingresar» van en recuadros tintados del color del mes, con un ícono de calendario y otro de cubos. El desglose «Por mes» y «Por marca o agrupación» lleva sus íconos y, si la tarjeta es ancha (460 px o más), va en dos columnas. La mini línea de tiempo pinta en el color del mes los puntos y el tramo ya cumplido, y «Stock» va en una pastilla. La validación va al pie, en un recuadro gris con un ícono de información.
+- **Toda la tarjeta sigue abriendo el detalle**, también al pulsar las cifras, el desglose, la mini línea o el pie. Al pasar el mouse, el borde toma el color del mes y el título se subraya; con el teclado, el contorno también va en ese color.
+- **«Por cerrar» usa la misma tarjeta**, con su leyenda «El color de cada embarque indica el mes en que entra al stock.». Las tarjetas de compras sin embarque no llevan color.
+- **«Sin embarque»** conserva el borde punteado y suma el ícono de caja, en gris, sin color de mes.
+- **El detalle del embarque no cambia**: su bloque «Por ingresar» conserva el estilo de siempre.
+- **Proveedores: el botón «Excel» solo aparece para el admin.** El planner, el comprador y el gerente de compras ya no lo ven. La lista, la ficha y los contactos se ven igual que antes para todos. La plantilla de importar compras sigue trayendo la hoja `PROVEEDORES` con nombre y moneda.
+
+### Por dentro
+
+- **Paleta en `src/app/globals.css`**: `--mes-1` a `--mes-5` con sus `-suave` (el color al 10 % sobre blanco) y `--mes-neutro`. Cada tarjeta fija su color con `data-color-mes` y todo lo de dentro lo toma de `--mes`, `--mes-suave`, `--mes-banda` y `--mes-tinta` (utilidades `bg-mes`, `bg-mes-suave`, `text-mes-tinta`…). El comentario de la paleta trae el contraste y la distancia entre colores con daltonismo simulado.
+- **Funciones puras en `vista-tarjetas.ts`**: `colorDeMes`, `colorMesEmbarque`, `mesClaveEntraAlStock` y `TEXTO_LEYENDA_COLOR_MES`. `mesEntraAlStock` dice «—» si el embarque no tiene mes, en vez de fallar.
+- **Componentes**: `iconos-tarjeta.tsx` (nuevo, cinco íconos SVG en línea, decorativos); `LeyendaColorMes` y la variante `tarjeta` de `CifrasIngreso` y `DesgloseIngreso` en `tarjeta-embarque.tsx` (el detalle sigue con `simple`, el valor por defecto); la tarjeta es `@container`. `lista-tarjetas.tsx` y `panel-por-cerrar.tsx` ganan un `<h2>` oculto y la leyenda.
+- **Proveedores**: `puedeExportarProveedores(rol)` en `src/lib/proveedores/reglas.ts` (solo `admin`). `proveedores-panel.tsx` no pinta el botón sin el permiso y `exportar()` lo vuelve a comprobar. `GET /api/compras/proveedores` no cambia: sigue entregando los contactos a todos los roles, porque la pantalla los muestra, y el Excel se arma en el navegador. Es un control de pantalla; recortar campos por rol queda como decisión de producto pendiente.
+
+### Pruebas, QA y seguridad
+
+- **Checks.** `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` en verde: unas 12 164 pruebas en 570 archivos. Archivos nuevos `tests/ux12.color-mes.test.ts` (índice del color, paleta y contraste, banda, recuadros, mini línea, leyenda, «Por cerrar», detalle sin cambios y los arreglos de QA) y `tests/proveedores.exportar-admin.test.ts`. Se actualizaron las pruebas estáticas de versión.
+- **QA, primero NO APTO y después APTO.** Bloqueante: los recuadros de cifras, que son `relative` para ubicar su ícono, quedaban encima del enlace que cubre toda la tarjeta, y el clic en las cifras no abría el detalle. La mini línea ya tenía el mismo problema desde antes. Se corrigió con `pointer-events-none` en los dos, y se verificó en Chromium a 1440 y 375 px que las cifras, el desglose, la mini línea, el pie y el subtítulo abren el detalle. También se agregó el `<h2>` oculto de «Por cerrar» (axe `heading-order`) y se corrigió el comentario del panel de proveedores. Queda fuera de alcance, y venía de antes, `landmark-unique` en las tablas de paquetes del detalle del embarque a 375 px.
+- **Seguridad APTO.** No cambia ningún guard ni ruta. Anota que el Excel de Proveedores es un control de pantalla: los contactos siguen llegando a todos los roles por la API.
+
+**Despliegue.** Solo publicar. Sin migración ni variables nuevas. Avisar al planner, al comprador y al gerente de compras de que el Excel de Proveedores pasa a pedirse al admin.
+
 ## 0.35.5 · UX 10 — 2026-12-16
 
 Tanda 1 del diagnóstico de diseño del 15 de diciembre: accesibilidad y textos, sin decisiones de fondo. La grilla de Inicio ya no depende solo del color, los errores de los formularios de Compras llevan el foco y se anuncian, el teclado puede saltar el menú, los bordes de los campos se distinguen y las pantallas dejan de hablar en códigos de módulo y con nombres de personas. Parche, solo frontend: sin migración, sin rutas y sin campos nuevos en ninguna respuesta; en el servidor cambian solo textos de avisos, no sus códigos. Ficha `docs/modulos/ux10-tanda1-diagnostico-diseno.md` (arreglos tras QA en su §14), decisiones 497 a 504 (505 a 508 reservadas para UX 11). Hito: sección BB del checklist.

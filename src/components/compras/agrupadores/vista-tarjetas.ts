@@ -157,8 +157,39 @@ export function subtituloTarjeta(e: Pick<EmbarqueApi, "ingreso" | "proveedores" 
   return partes;
 }
 
+/** El mes (`aaaa-mm`) en que el embarque entra al stock: el primer mes con pendiente o, si no hay, el de la llegada; `null` si no tiene. */
+export const mesClaveEntraAlStock = (e: Pick<EmbarqueApi, "periodo_llegada" | "ingreso">): Mes | null => e.ingreso.primer_mes ?? (e.periodo_llegada ? e.periodo_llegada.slice(0, 7) : null);
+
 /** «Entra al stock: mar-2027»: el primer mes con pendiente o, si no hay, el de la llegada. */
-export const mesEntraAlStock = (e: Pick<EmbarqueApi, "periodo_llegada" | "ingreso">): string => mesLargo(e.ingreso.primer_mes ?? e.periodo_llegada.slice(0, 7));
+export const mesEntraAlStock = (e: Pick<EmbarqueApi, "periodo_llegada" | "ingreso">): string => {
+  const mes = mesClaveEntraAlStock(e);
+  return mes ? mesLargo(mes) : "—";
+};
+
+// ─── Color del mes de ingreso (UX 12) ───
+
+/** El color de una tarjeta: uno de los cinco del mes (`--mes-1` … `--mes-5` de globals.css) o `neutro` (cancelado o sin mes). */
+export type ColorMes = "1" | "2" | "3" | "4" | "5" | "neutro";
+
+/**
+ * El color de un mes `aaaa-mm`: (año·12 + mes − 1) mod 5, de 1 a 5. Cinco colores fijos en secuencia: dos meses seguidos nunca comparten
+ * color (dic → ene también, porque la cuenta sigue de un año al otro) y un mes tiene siempre el mismo, sea cual sea el filtro o el orden.
+ * Sin mes válido, `neutro`.
+ */
+export function colorDeMes(mes: string | null | undefined): ColorMes {
+  const m = /^(\d{4})-(\d{2})/.exec(mes ?? "");
+  if (!m) return "neutro";
+  const anio = Number(m[1]);
+  const numero = Number(m[2]);
+  if (numero < 1 || numero > 12) return "neutro";
+  return String(((anio * 12 + numero - 1) % 5) + 1) as ColorMes;
+}
+
+/** El color de la tarjeta de un embarque: el del mes en que entra al stock (el de «Entra al stock»); gris si está cancelado o no tiene mes. */
+export const colorMesEmbarque = (e: Pick<EmbarqueApi, "estado" | "periodo_llegada" | "ingreso">): ColorMes => (e.estado === "cancelado" ? "neutro" : colorDeMes(mesClaveEntraAlStock(e)));
+
+/** La línea sobre la rejilla: el color acompaña, el mes está escrito en «Entra al stock». */
+export const TEXTO_LEYENDA_COLOR_MES = "El color de cada tarjeta indica el mes en que entra al stock.";
 
 /** «12,400 u» y, si es parcial, «de 15,000» aparte (en gris). */
 export function textoPorIngresar(i: Pick<IngresoEmbarqueApi, "por_ingresar" | "asignadas">): { cifra: string; de: string | null } {

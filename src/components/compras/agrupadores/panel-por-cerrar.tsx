@@ -17,7 +17,7 @@ import type { ContextoAgrupadores } from "./contexto";
 import { DialogoCerrarLlegadas } from "./dialogo-cerrar-llegadas";
 import { DialogoDeshacerCierre } from "./dialogo-deshacer-cierre";
 import { DialogoReprogramarLlegada } from "./dialogo-reprogramar-llegada";
-import { TarjetaEmbarque } from "./tarjeta-embarque";
+import { LeyendaColorMes, TarjetaEmbarque } from "./tarjeta-embarque";
 import { textoErrorAccion } from "./vista-errores";
 import { FILTROS_LLEGADA, mioEfectivo, puedeCerrarLlegadas } from "./vista-agrupadores";
 import {
@@ -218,44 +218,50 @@ export function PanelPorCerrar({ ctx, onCambio, lectura: lecturaPanel }: { ctx: 
           detalle={grupos.length === 0 ? undefined : "Elige «Todos» en Responsable y «Todas» en Tipo de llegada para ver el resto."}
         />
       ) : (
-        <ul className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label="Llegadas por cerrar">
-          {visibles.map((g) => (
-            <li key={claveGrupo(g)} className="min-w-0">
-              {g.tipo === "embarque" ? (
-                <TarjetaEmbarque
-                  embarque={g.embarque}
-                  href={ctx.href({ pestana: "embarques", embarque: g.embarque.id, viaje: null })}
-                  hoy={hoy}
-                  pie={
-                    <PieEmbarque
-                      g={g}
-                      puedeCerrar={puedeCerrar}
-                      marcado={seleccion.has(claveGrupo(g))}
-                      onMarcar={(v) => setSeleccion((s) => alternar(s, claveGrupo(g), v))}
-                      abierto={abiertos.has(claveGrupo(g))}
-                      onAbrir={() => alternarAbierto(claveGrupo(g))}
-                      ocupado={accion.ocupado}
-                      pidiendo={pidiendo}
-                      onCerrar={(gs, clave) => void abrirCierre(gs, clave, "nada")}
-                      onReprogramar={(o) => setDialogo({ tipo: "reprogramar", objetivo: o })}
-                    />
-                  }
-                />
-              ) : (
-                <TarjetaCompraLlegada
-                  g={g}
-                  puedeCerrar={puedeCerrar}
-                  marcado={seleccion.has(claveGrupo(g))}
-                  onMarcar={(v) => setSeleccion((s) => alternar(s, claveGrupo(g), v))}
-                  ocupado={accion.ocupado}
-                  cerrando={pidiendo === claveGrupo(g)}
-                  onCerrar={() => void abrirCierre([grupoCerrarDe(g)], claveGrupo(g), "nada")}
-                  onReprogramar={() => setDialogo({ tipo: "reprogramar", objetivo: objetivoDeGrupo(g) })}
-                />
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="space-y-2">
+          {/* Los títulos de las tarjetas son h3: este h2 (solo para lectores de pantalla) completa el orden de encabezados bajo el h1. */}
+          <h2 className="sr-only">Llegadas por cerrar</h2>
+          {/* UX 12: las tarjetas de embarque llevan el color del mes en que entran al stock (las de compra sin embarque, no). */}
+          {visibles.some((g) => g.tipo === "embarque") && <LeyendaColorMes texto="El color de cada embarque indica el mes en que entra al stock." />}
+          <ul className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label="Llegadas por cerrar">
+            {visibles.map((g) => (
+              <li key={claveGrupo(g)} className="min-w-0">
+                {g.tipo === "embarque" ? (
+                  <TarjetaEmbarque
+                    embarque={g.embarque}
+                    href={ctx.href({ pestana: "embarques", embarque: g.embarque.id, viaje: null })}
+                    hoy={hoy}
+                    pie={
+                      <PieEmbarque
+                        g={g}
+                        puedeCerrar={puedeCerrar}
+                        marcado={seleccion.has(claveGrupo(g))}
+                        onMarcar={(v) => setSeleccion((s) => alternar(s, claveGrupo(g), v))}
+                        abierto={abiertos.has(claveGrupo(g))}
+                        onAbrir={() => alternarAbierto(claveGrupo(g))}
+                        ocupado={accion.ocupado}
+                        pidiendo={pidiendo}
+                        onCerrar={(gs, clave) => void abrirCierre(gs, clave, "nada")}
+                        onReprogramar={(o) => setDialogo({ tipo: "reprogramar", objetivo: o })}
+                      />
+                    }
+                  />
+                ) : (
+                  <TarjetaCompraLlegada
+                    g={g}
+                    puedeCerrar={puedeCerrar}
+                    marcado={seleccion.has(claveGrupo(g))}
+                    onMarcar={(v) => setSeleccion((s) => alternar(s, claveGrupo(g), v))}
+                    ocupado={accion.ocupado}
+                    cerrando={pidiendo === claveGrupo(g)}
+                    onCerrar={() => void abrirCierre([grupoCerrarDe(g)], claveGrupo(g), "nada")}
+                    onReprogramar={() => setDialogo({ tipo: "reprogramar", objetivo: objetivoDeGrupo(g) })}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {puedeCerrar && vacios.length > 0 && (

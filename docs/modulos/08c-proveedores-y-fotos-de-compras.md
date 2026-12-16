@@ -373,13 +373,13 @@ Se usa el kit de Vector2 (`Tabs`, `DataTable`, `Modal`, `Form`, `Chips`, `Badge`
 | 7 | **Galería** | `/compras/galeria` | todos | — | E2 (en E1 no se muestra en el menú) |
 | 8 | **Proformas** | `/compras/proformas` | todos (interna según §9 C1) | Guardar parámetros: admin y planner. Simular: todos | E2 (en E1 no se muestra en el menú) |
 | 9 | **Reporte Directorio** | `/compras/directorio` | todos | — | E3 (en E1 no se muestra en el menú) |
-| 10 | **Proveedores** | `/compras/proveedores` | todos | Crear y editar, todos. Desactivar y eliminar, admin y planner | E1 |
+| 10 | **Proveedores** | `/compras/proveedores` | todos | Crear y editar, todos. Desactivar y eliminar, admin y planner. Excel del directorio, solo admin (desde `0.35.6`) | E1 |
 
 **Ojo con el guard de rutas.** `puedeVerRuta` autoriza por prefijo y «Huecos» tiene `href: "/compras"`. Por eso **cualquier `/compras/*` queda abierta a todos los roles**, aunque el item tenga `roles`. Esta ficha evita poner roles a las entradas: todo lo restringido es una acción dentro de la página, que la API exige con su guard. Si §9 C1 deja la proforma interna solo para admin y planner, se resuelve con el interruptor Interna/Externa, que el comprador no ve, y con `403` en la API, **no** con un item restringido. La prueba estática de la pantalla lo comprueba.
 
 ### 4.2 Proveedores (`/compras/proveedores`)
 
-- **Lista** (`DataTable`, buscador): nombre, código, país · región, puerto habitual, incoterm, moneda, contacto principal (nombre y correo), compras, estado (Activo / Inactivo) y un `Badge` «Ficha incompleta» que nombra lo que falta. Filtros: Activos / Inactivos / Todos, país e intercompany. Se exporta a Excel (hoja `PROVEEDORES`; sin datos bancarios; los textos como celdas de texto, R26).
+- **Lista** (`DataTable`, buscador): nombre, código, país · región, puerto habitual, incoterm, moneda, contacto principal (nombre y correo), compras, estado (Activo / Inactivo) y un `Badge` «Ficha incompleta» que nombra lo que falta. Filtros: Activos / Inactivos / Todos, país e intercompany. Se exporta a Excel (hoja `PROVEEDORES`; sin datos bancarios; los textos como celdas de texto, R26). **Desde `0.35.6 · UX 12` el botón «Excel» solo lo ve el admin** (`puedeExportarProveedores`, pedido de Javier, decisión 510). Es un control de pantalla: la API sigue entregando los contactos a todos los roles, porque la lista y la ficha los muestran.
 - **Alta y edición** (`Modal`; pantalla completa en el celular), en tres bloques:
   - **Empresa**: nombre*, código, RUC / Tax ID, país* (lista), estado o provincia (lista si es EE. UU.; texto si no), ciudad y dirección.
   - **Importación**: puerto de embarque habitual (texto con sugerencias), incoterm, moneda, plazo de producción y de tránsito en días (con el texto de ayuda «llegada estimada ≈ fecha de compra + N días»), condiciones de pago e intercompany. **El comprador ve la casilla intercompany deshabilitada**, con la nota «la marca el planner».
