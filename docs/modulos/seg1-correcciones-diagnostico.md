@@ -1,8 +1,8 @@
 # SEG 1 · Correcciones del diagnóstico de seguridad del 2026-12-15
 
-> **Estado: especificación del `arquitecto` (opus) del 2026-12-15, ajustada el 2026-12-16 con la revisión independiente del `arquitecto-revisor` (§13) y las respuestas de Javier (§12). Lista para construir, sin construir.** Corrige lo que eligió Javier del diagnóstico `docs/diagnosticos/2026-12-15-seguridad.md` (hallazgos D-xx). Los S-xx de `docs/seguridad/auditoria-2026-10-total.md` se citan donde aplican.
+> **Estado: construida, publicada en `0.36.0 · SEG 1` (2026-12-16).** Especificación del `arquitecto` (opus) del 2026-12-15, ajustada el 2026-12-16 con la revisión independiente del `arquitecto-revisor` (§13) y las respuestas de Javier (§12). Esta ficha ya describe lo construido: lo que se apartó de la especificación está en §15, «Cambios respecto a la especificación», y en la decisión 509. Migraciones `0059` y `0060` aplicadas en Vector2 el 2026-12-16, antes del código. **Antes de publicar, Javier hace las dos tareas de panel de §10.1** («Secure password change» apagado y protección de contraseñas filtradas activada). Falta el hito BC con Javier. Corrige lo que eligió Javier del diagnóstico `docs/diagnosticos/2026-12-15-seguridad.md` (hallazgos D-xx). Los S-xx de `docs/seguridad/auditoria-2026-10-total.md` se citan donde aplican.
 >
-> - **Versión: `0.36.0 · SEG 1`.** Lleva versión menor por la regla de las decisiones 298 y 491: hay rutas, una pantalla y migraciones nuevas. La `0.35.6` es de **UX 12** (las tarjetas de embarque con un color por mes de ingreso y el Excel de Proveedores solo para admin), que se publica antes. Commits con el prefijo `SEG 1:`.
+> - **Versión: `0.36.0 · SEG 1`.** Lleva versión menor por la regla de las decisiones 298 y 491: hay rutas, una pantalla y migraciones nuevas. Antes se publicaron la `0.35.6 · UX 12` (las tarjetas de embarque con un color por mes de ingreso y el Excel de Proveedores solo para admin) y la `0.35.7 · Contactos` (08k, decisión 511), que entró como parche para no renumerar SEG 1 y llegó a la rama de SEG 1 por un merge. Commits con el prefijo `SEG 1:`.
 > - **Orden: SEG 1 se construye después de UX 12**, encima de lo que UX 12 deje en la rama principal.
 > - **Numeración: decisión 509, hito BC, migraciones `0059` y `0060`.** UX 10 tomó las decisiones 497 a 504 y reservó de la 505 a la 508 para UX 11. La 495 sigue reservada para la 16b, en pausa (sección AZ). La sección BB del checklist es de UX 10. UX 12 no toma la 509, la letra BC ni las migraciones `0059` y `0060`. Si otra entrega con migración cerrara antes, SEG 1 se corre un número y lo anota. Marcadores: `SEG1a` (auditoría y último admin) y `SEG1b` (borrar `prueba_conexion`).
 > - **Solapes (conflictos de mezcla, no de diseño).** UX 10, ya publicada, tocó `usuarios-panel.tsx` y `sidebar.tsx`. UX 12 toca la pantalla de embarques y el Excel de Proveedores. UX 11 hará el menú plegable (reserva 508): «Mi cuenta» entra con ícono y rótulo para cuando el menú se pliegue (§4.1).
@@ -303,6 +303,7 @@ Sería un cambio de arquitectura: login y logout por route handler, cookie solo 
   - en Railway, cambiar una variable redespliega el servicio. Si ese redespliegue reconstruye, el interruptor funciona sin commit y se vuelve atrás en minutos. **Javier lo confirma en el hito** (BC-B5). Si Railway no reconstruyera, el interruptor exige además disparar un build (por ejemplo, un commit vacío) y se anota en el checklist.
 
   Se documenta así en `.env.local.example` (§3.10) y se prueba con build y start en §6.3.
+- **Sin `'unsafe-eval'`: zod corre sin JIT en el navegador** (añadido al construir, §15). zod 4 probaba `new Function("")` al construir el primer `z.object` y, con la CSP aplicada, cada página con sesión dejaba una violación de `script-src`. `src/instrumentation-client.ts`, que Next ejecuta antes del código de la app y antes de hidratar, importa primero `src/lib/seguridad/zod-sin-eval.ts` (`z.config({ jitless: true })`). La política no gana `'unsafe-eval'`. Prueba: `tests/seg1.zod-sin-eval.test.ts`, en un proceso de Node aparte que cuenta los usos de `Function`.
 - **Report-Only en la etapa 1: no.** Duplicar la misma política en Report-Only solo repite cada aviso en la consola. La cabecera Report-Only vuelve en la **etapa 2**, para observar la política con nonce antes de aplicarla. `cabecerasDeSeguridad` queda preparada para eso, pero la etapa 2 está fuera (§7).
 - El comentario de cabecera de `cabeceras.ts` y el de `next.config.ts` se actualizan: «aplicada desde `0.36.0 · SEG 1`; el interruptor `CSP_SOLO_OBSERVAR=1` se lee al construir».
 
@@ -400,7 +401,7 @@ Igual que hoy hasta `createUser`. Después llama a `rpc("guardar_perfil_usuario"
 **Esquema** (`editarUsuarioSchema`):
 
 - `password` usa el esquema común (8 a 72). `MIN_PASSWORD` **no cambia**;
-- **la contraseña va sola** (hallazgo I4): un segundo `refine` rechaza `password` junto con `nombre`, `rol` o `activo`, con 400 `clave_sola` y el mensaje «La contraseña se cambia sola, sin otros cambios en la misma solicitud.». Así un fallo del `rpc` de los otros cambios no puede dejar la contraseña cambiada sin evento. `dialogo-clave.tsx` ya manda solo `{ password }` (`usuarios-panel.tsx:94`); una vista pura lo fija (§6.1);
+- **la contraseña va sola** (hallazgo I4): `password` junto con `nombre`, `rol` o `activo` se rechaza con 400 `clave_sola` y el mensaje «La contraseña se cambia sola, sin otros cambios en la misma solicitud.». **Construido:** el código `clave_sola` lo pone la ruta, no el esquema. Un `refine` de zod solo entrega el texto, así que la ruta valida con el esquema base y después llama a `claveMezclada(datos)` (`src/lib/usuarios/esquemas.ts`) para responder `errorConCodigo(MENSAJE_CLAVE_SOLA, 400, "clave_sola")` antes de tocar Auth (§15). Así un fallo del `rpc` de los otros cambios no puede dejar la contraseña cambiada sin evento. `dialogo-clave.tsx` ya manda solo `{ password }` (`usuarios-panel.tsx:94`); una vista pura lo fija (§6.1);
 - no hay `cerrar_sesiones`: el cierre es un efecto del cambio de contraseña (§3.5.3).
 
 **Regla nueva, antes de tocar Auth** (pura, junto a `motivoRechazo`):
@@ -530,7 +531,7 @@ Esta ruta se declara en el analizador de guards como lectura de admin.
 - opcional: `src/lib/proyeccion/limite-deshacer.ts` puede pasar a usar el ayudante sin cambiar su tope (30 por minuto).
 
 ```ts
-export type GrupoLimite = "recalculo" | "calculo_agrupacion" | "importacion" | "ia" | "ia_paso" | "clave_propia";
+export type GrupoLimite = "recalculo" | "calculo_agrupacion" | "calculo_curvas" | "importacion" | "ia" | "ia_paso" | "clave_propia";
 export const LIMITES: Record<GrupoLimite, { maximo: number; ventanaMs: number }>;
 /** null = pasa; si no, la respuesta 429 lista (errorConCodigo + Retry-After + console.warn con perfil_id y grupo). */
 export function frenoDeFrecuencia(grupo: GrupoLimite, perfilId: string): NextResponse | null;
@@ -539,13 +540,16 @@ export function frenoDeFrecuencia(grupo: GrupoLimite, perfilId: string): NextRes
 - Un limitador por grupo (`crearLimitadorFrecuencia`) con clave `perfil.id`.
 - **Los limitadores viven en `globalThis[Symbol.for("vector2.limites")]`** (hallazgo I3), un `Map<GrupoLimite, LimitadorFrecuencia>` que se crea la primera vez, con el mismo patrón que `src/lib/api/epoca-maestros.ts:9`. Así dos copias del módulo (recarga en caliente o *bundles* distintos de Next para cada ruta) comparten el mismo contador y el tope no se multiplica por el número de rutas del grupo.
 - Se llama **justo después del guard y antes de leer el cuerpo o la base**, como en el Deshacer.
-- **Mensaje:** «Hiciste muchas solicitudes de este tipo en poco tiempo. Espera N segundos y vuelve a intentarlo.» (`429`, `codigo: "demasiadas_solicitudes"`, `Retry-After`).
+- **Mensaje:** «Hiciste muchas solicitudes de este tipo en poco tiempo. Espera N segundos y vuelve a intentarlo.» (`429`, `codigo: "demasiadas_solicitudes"`, `Retry-After`). **Construido:** la espera se dice en segundos hasta 90 y, por encima, en minutos redondeados hacia arriba («Espera unos 13 minutos…»), con `textoEspera` de `src/lib/seguridad/espera.ts`, que comparten el servidor y el cliente. `Retry-After` sigue en segundos exactos (§15).
+
+La tabla refleja lo construido. Los topes de `importacion` y el grupo `calculo_curvas` se apartan de la especificación (§15).
 
 | Grupo | Rutas (todas `POST`) | Tope por perfil | Por qué no molesta |
 |---|---|---|---|
 | `recalculo` | `proyeccion/proyecciones/[id]/calcular`, `mesa/corridas`, `proyeccion/factores/sincronizar`, `proyeccion/cambio-de-anio` | 12 / 10 min | Un Recalcular dura minutos y ya hay `calculo_en_curso`. Doce en diez minutos es más de lo que alguien pulsa a mano |
-| `calculo_agrupacion` | `curvas/agrupaciones/[id]/calcular`, `proyeccion/proyecciones/[id]/aplicar-curva` | 60 / 10 min | Se recorren agrupaciones una tras otra; seis por minuto sostenidas |
-| `importacion` | `agrupaciones-estacionalidad/importar`, `arbol/importar`, `arbol/nodos/nivel/importar`, `compras/agrupadores/importar`, `compras/importar`, `estacionalidad/importar`, `marcas/conjuntos/importar`, `marcas/gml-especial/importar`, `marcas/importar`, `mesa/catalogo/previsualizar`, `mesa/importar`, `mesa/importar/previsualizar`, `precios-objetivo/importar`, `tiendas/importar`, `ventas/mapeos/importar`, `ventas/previsualizar` | 40 / 10 min (compartido) | Cada importación son dos llamadas (previsualizar y aplicar) de hasta 10 000 filas. Cuarenta son unas veinte importaciones en diez minutos |
+| `calculo_agrupacion` | `proyeccion/proyecciones/[id]/aplicar-curva` (solo esa) | 60 / 10 min | Escribe, y cada llamada sale de un clic con confirmación. Aplicar fila por fila en una línea larga son 15 a 20 llamadas en diez minutos |
+| `calculo_curvas` | `curvas/agrupaciones/[id]/calcular` | 600 / 10 min | Lectura con cuerpo, pero cara. La vista de trabajo de Curvas la llama al abrir, al navegar y en cada pausa de un ajuste de parámetro; un planner afinando llega a unas 200 en diez minutos |
+| `importacion` | `agrupaciones-estacionalidad/importar`, `arbol/importar`, `arbol/nodos/nivel/importar`, `compras/agrupadores/importar`, `compras/importar`, `estacionalidad/importar`, `marcas/conjuntos/importar`, `marcas/gml-especial/importar`, `marcas/importar`, `mesa/catalogo/previsualizar`, `mesa/importar`, `mesa/importar/previsualizar`, `precios-objetivo/importar`, `tiendas/importar`, `ventas/mapeos/importar`, `ventas/previsualizar` | 120 / 10 min (compartido) | El diálogo del catálogo de la Mesa pide una vista previa por cada GML de crecimiento que se marca o desmarca: una sesión normal pasa de 30 |
 | `ia` | `ia/evaluaciones`, `proyeccion/proyecciones/[id]/ia/corridas` | 10 / 10 min | Crear corridas o evaluaciones; la IA está oculta (decisión 173) |
 | `ia_paso` | `ia/evaluaciones/[id]/gm/[clave]/paso`, `…/pliegues/[pliegue]/preparar`, `…/ia/corridas/[corridaId]/gm/[clave]/paso`, `…/terminar` | 600 / 10 min | El cliente los llama en bucle por GM; ya hay semáforos de 3 por proceso |
 | `clave_propia` | `cuenta/clave` | 5 / 15 min | §3.6 |
@@ -592,7 +596,7 @@ export function frenoDeFrecuencia(grupo: GrupoLimite, perfilId: string): NextRes
 
 **Archivos:** `.github/workflows/ci.yml`, `.github/dependabot.yml` (nuevo), `package-lock.json`.
 
-**Acciones por SHA.** Los cuatro `uses:` (`actions/checkout@v4` y `actions/setup-node@v4`, en los dos trabajos) pasan a `actions/checkout@<sha de 40> # v4.x.y`. El SHA se resuelve con `gh api repos/actions/checkout/git/ref/tags/v4.x.y`; si la etiqueta es anotada, se sigue a `…/git/tags/<sha>` hasta el commit. **No se copia ningún SHA de memoria.**
+**Acciones por SHA.** Los cuatro `uses:` (`actions/checkout@v4` y `actions/setup-node@v4`, en los dos trabajos) pasan a `actions/checkout@<sha de 40> # v4.x.y`. El SHA se resuelve con `gh api repos/actions/checkout/git/ref/tags/v4.x.y`; si la etiqueta es anotada, se sigue a `…/git/tags/<sha>` hasta el commit. **No se copia ningún SHA de memoria.** **Construido:** las dos acciones quedaron en `v4.4.0` y los SHA se resolvieron con `git ls-remote` contra los repositorios de `actions/checkout` y `actions/setup-node` (la línea `^{}` da el commit de una etiqueta anotada), no con `gh api` (§15).
 
 **`.github/dependabot.yml`:**
 
@@ -619,6 +623,8 @@ updates:
 Dependabot actualiza las acciones fijadas por SHA y conserva el comentario de versión. Sus PR corren la CI (`pull_request`) sin secretos y **no se fusionan solas**. Railway despliega solo la rama principal.
 
 **`npm audit fix` sin `--force`.** Hoy hay 9 avisos, todos de desarrollo: `vite` alto y directo, `cross-spawn` crítico transitivo, y la familia `@typescript-eslint` y `minimatch` moderada. Se aceptan solo los cambios del lockfile que no tocan dependencias de producción. Después tienen que pasar las cuatro puertas: lint, `tsc`, `vitest` y `build`. Si algo pide `--force` o rompe una puerta, se deja para que lo proponga Dependabot y se anota. `npm audit --omit=dev` tiene que seguir en 0.
+
+**Construido:** `npm audit fix` sin `--force` actualizó `vite`, `cross-spawn`, la familia `@typescript-eslint`, `minimatch` y `semver`. Arrastró dos cambios del lockfile en dependencias de producción, los dos compatibles: `semver` 7.8.6 dentro de `sharp`, que además cierra un aviso nuevo de producción, y `source-map-js` 1.3.0, que pide `postcss`. Se aceptaron porque no cambian ninguna versión mayor y las cuatro puertas pasaron. `npm audit` y `npm audit --omit=dev` quedan en 0 (§15).
 
 **Opcional, si hay red:** cotejar `@e965/xlsx@0.20.3` contra los sha256 del tarball oficial que lista la auditoría (S-05, «Pendiente»), con `npm pack` y `sha256sum`. Es solo lectura y se anota el resultado.
 
@@ -683,8 +689,8 @@ CSP_SOLO_OBSERVAR=
 
 - **En la fila de otro usuario**, el diálogo actual (`dialogo-clave.tsx`) **no suma ninguna casilla**. Su descripción pasa a: «Usuario *correo*. La contraseña anterior deja de valer en cuanto se guarda. Se cerrarán sus sesiones abiertas.». La última frase es la constante `AVISO_SESIONES_OTRO` (§3.5.3).
 - El diálogo manda solo `{ password }`, nunca junto con nombre, rol o estado (§3.5.2).
-- **Tras guardar:** «Contraseña cambiada.», como hoy.
-- **En la fila propia** (la del admin que mira), **no aparece «Cambiar contraseña»**, ni en la tabla ni en las tarjetas del celular. En su lugar va un enlace «Mi cuenta» (`EnlaceBoton`) a `/cuenta`. El servidor rechaza el intento igual (409 `usar_mi_cuenta`, §3.5.2).
+- **Tras guardar:** el aviso sigue siendo el de antes, «Contraseña de *correo* actualizada.». La especificación lo citaba como «Contraseña cambiada.», pero ese no era el texto vigente y no se cambió (§15).
+- **En la fila propia** (la del admin que mira), **no aparece la acción «Clave»** («Cambiar contraseña»). En su lugar va un enlace «Mi cuenta» (`EnlaceBoton`) a `/cuenta`. La lista de Usuarios no tiene tarjetas en el celular (la especificación las suponía): es la misma tabla en todos los anchos (§15). El servidor rechaza el intento igual (409 `usar_mi_cuenta`, §3.5.2).
 
 ### 4.3 Usuarios › «Historial» (nueva pestaña, solo admin)
 
@@ -708,7 +714,8 @@ CSP_SOLO_OBSERVAR=
 
 ### 4.4 Errores comunes que puede ver cualquiera
 
-- **429** en Recalcular, en los importadores o en la IA: el mensaje del servidor en el `Alert` de la pantalla. El cliente `api` ya muestra `error`.
+- **429** en Recalcular o en los importadores: el mensaje del servidor en el `Alert` de la pantalla. El cliente `api` ya muestra `error` y, desde SEG 1, `ErrorApi` guarda la espera de `Retry-After`. En «Mi cuenta», tras un 429 el botón espera lo que pide `Retry-After` y el foco va al `Alert`.
+- **429 en los pasos de la IA** (propuesta y evaluación, construido además de lo especificado, §15): el bucle no corta la corrida. Espera lo que pide `Retry-After` y vuelve a llamar, hasta 3 veces seguidas (`REINTENTOS_LIMITE`). Mientras espera se ve «Esperando unos N minutos por el límite de solicitudes… se reintenta solo. «Detener» corta la espera.», y «Detener» la corta en el acto (`esperarMs` con `AbortSignal`, también al desmontar).
 - **403 `origen_no_permitido`**: no debería verse en el uso normal. Si se ve, sale el texto del servidor.
 
 ### 4.5 Qué ve cada rol
@@ -926,7 +933,7 @@ SEG 1 arranca cuando UX 12 (`0.35.6`) ya está en la rama principal.
 1. `0059` y `0060` aplicadas.
 2. Código con las cuatro puertas en verde.
 3. §6.3 sin violaciones.
-4. Javier confirma en el panel lo de §10.1, punto 3 («Secure password change» apagado).
+4. Javier confirma en el panel lo de §10.1, punto 3 («Secure password change» apagado), y activa la protección de contraseñas filtradas (punto 1).
 5. Despliegue.
 6. Hito BC.
 
@@ -964,6 +971,13 @@ La versión vigente al terminar es la que Javier verá al pie del menú: `0.36.0
 ## 10. Tareas de Javier en paneles (no tocan la duración de la sesión)
 
 ### 10.1 Supabase › Authentication
+
+**Antes de publicar la `0.36.0 · SEG 1`, dos tareas que no pueden esperar:**
+
+- **«Secure password change» en OFF** (Authentication › Providers › Email; punto 3). Con esa opción encendida, «Mi cuenta» respondería 409 `reautenticacion_requerida` a casi todos, porque las sesiones duran 400 días y GoTrue pide reautenticación por correo pasadas 24 horas.
+- **Activar la protección de contraseñas filtradas** (Attack Protection › Leaked password protection; punto 1). Desde esta versión cada persona fija su propia contraseña en «Mi cuenta», y esta protección rechaza las que aparecen en filtraciones conocidas.
+
+El resto de esta sección se puede hacer después de publicar.
 
 1. **Attack Protection › Leaked password protection:** activar. Cierra S-01 y el advisor `auth_leaked_password_protection`. Puede exigir plan Pro: verificar. Aplica al fijar una contraseña, tanto en «Mi cuenta» como en Usuarios.
 2. **Passwords › Minimum length: se queda en 8**, igual que `MIN_PASSWORD`. No se toca. Sin exigir mezcla de caracteres.
@@ -1030,6 +1044,8 @@ La versión vigente al terminar es la que Javier verá al pie del menú: `0.36.0
 Acotar el servidor MCP que usa Claude Code al proyecto `tzjsxzmsvvhxyiooihyq`, con el parámetro de proyecto de su URL o configuración. Así, aunque los permisos sigan en `allow`, una instrucción inyectada no alcanza `lukers-compras` ni otro proyecto de la organización. Es opcional y lo decide Javier.
 
 ## 11. Decisión propuesta (509, la registra el `documentador`)
+
+Registrada en `docs/DECISIONES.md` el 2026-12-16, con los desvíos de §15. Lo que sigue es la propuesta tal como se aprobó para construir.
 
 **509 · SEG 1: correcciones del diagnóstico de seguridad del 2026-12-15.**
 
@@ -1120,7 +1136,36 @@ Revisión independiente del `arquitecto-revisor` (opus) sobre la primera versió
 
 Ninguna bloquea la construcción: si no hay respuesta, se construye con el valor por defecto.
 
-1. **Topes de frecuencia** (§3.7: 12 recálculos, 60 cálculos por agrupación y 40 importaciones por cada diez minutos, por persona). ¿Algún flujo tuyo los supera? *Por defecto: esos valores.*
+1. **Topes de frecuencia** (§3.7: 12 recálculos, 60 cálculos por agrupación y 40 importaciones por cada diez minutos, por persona). ¿Algún flujo tuyo los supera? *Por defecto: esos valores.* **Al construir** se midieron los flujos y dos topes se movieron (§15): importación a 120 y el cálculo de Curvas en su propio grupo de 600. La pregunta sigue abierta para el hito: si un flujo real se frena, la constante se sube sin migración.
 2. **`robots.txt`.** ¿Basta la cabecera `noindex` o quieres además el archivo público? *Por defecto: solo la cabecera.*
 3. **MCP acotado al proyecto** (§10.6). ¿Lo haces? *Por defecto: queda como tarea opcional tuya.*
 4. **Si en el hito resulta que cambiar la contraseña de otra persona no cierra sus sesiones** (BC-E1), ¿te basta con que el aviso lo diga y que el corte inmediato sea «Desactivar»? *Por defecto: sí. Cambiamos el texto antes de cerrar el hito y no rediseñamos.*
+
+## 15. Cambios respecto a la especificación
+
+Lo construido está en los commits `SEG 1:` de la rama, de `891e635` a `a0b0424` (el merge `7ca775e` trae la `0.35.7 · Contactos`, que no es de SEG 1). Todo lo de §1.1 se construyó. Estos son los puntos en que el código se apartó de lo escrito arriba, y por qué. Van también en la decisión 509.
+
+| # | Especificación | Construido | Por qué |
+|---|---|---|---|
+| 1 | `importacion`: 40 por 10 minutos | **120** por 10 minutos | El diálogo del catálogo de la Mesa pide una vista previa (`mesa/catalogo/previsualizar`) por cada GML de crecimiento que se marca o desmarca. Una sesión normal pasa de 30, y la regla de §3.7 pide un tope de al menos el triple del uso normal |
+| 2 | `curvas/agrupaciones/[id]/calcular` en `calculo_agrupacion` (60) | Grupo propio **`calculo_curvas`, 600** por 10 minutos | Uso medido en QA: la vista de trabajo de Curvas la llama al abrir cada agrupación, al navegar y en cada pausa de un ajuste de parámetro (300 ms), más «Comparar con el sistema». Un planner afinando llega a unas 200 en diez minutos y con 60 se frenaba a los pocos minutos. Es una lectura: 600 sigue frenando un bucle o un script |
+| 3 | `calculo_agrupacion` con dos rutas | **Solo `aplicar-curva`** (60) | Esa ruta escribe y cada llamada sale de un clic con confirmación. Separarla evita que un rato largo en Curvas deje sin «Aplicar curva» en Proyección |
+| 4 | El 429 dice «Espera N segundos» | En segundos hasta 90 y **en minutos por encima** («Espera unos 13 minutos…») | Hallazgo 5 de QA: con ventanas de 10 minutos, «754 segundos» no le dice nada a nadie. `textoEspera` (`src/lib/seguridad/espera.ts`) es compartida por el servidor y el cliente. `Retry-After` sigue en segundos exactos |
+| 5 | `npm audit fix` solo de desarrollo | Tocó también **`semver`** (dentro de `sharp`, 7.8.6) y **`source-map-js`** (1.3.0, que pide `postcss`), dos dependencias de producción | Cambios compatibles, sin salto mayor, y el de `semver` cierra un aviso nuevo de producción. Las cuatro puertas pasaron y `npm audit` queda en 0, también con `--omit=dev` |
+| 6 | SHA de las acciones con `gh api` | Con **`git ls-remote`** (`v4.4.0` de `actions/checkout` y `actions/setup-node`) | Da el mismo commit, siguiendo la etiqueta anotada (`^{}`), sin depender de la API de GitHub. Ningún SHA se copió de memoria |
+| 7 | `clave_sola` desde un `refine` del esquema | **El código lo pone la ruta** (`claveMezclada` y `errorConCodigo(…, 400, "clave_sola")`) | Un `refine` de zod solo entrega el texto, no un código. El efecto es el mismo: se rechaza antes de tocar Auth |
+| 8 | Tras cambiar la contraseña de otro, «Contraseña cambiada.» | **Sigue «Contraseña de *correo* actualizada.»** | Es el texto que ya había. La especificación decía «como hoy» con un texto que no era el vigente, y no había motivo para cambiarlo |
+| 9 | La fila propia sin «Cambiar contraseña» en la tabla **y en las tarjetas del celular** | La lista de Usuarios **no tiene tarjetas en el celular** | Nunca las tuvo: es la misma tabla en todos los anchos. El enlace «Mi cuenta» de la fila propia no se parte en dos líneas (hallazgo 6 de QA). El Historial sí tiene tarjetas en el celular |
+| 10 | El 429 de los pasos de la IA se muestra como error | **El bucle reintenta**: espera lo que pide `Retry-After` y vuelve a llamar, hasta 3 veces seguidas, con un aviso visible y una espera que «Detener» corta en el acto | Un 429 en mitad de una corrida no es un fallo de la corrida: es el freno de `ia_paso` pidiendo esperar. Cortarla por eso obligaría a empezar de nuevo (hallazgo 7 de QA para el aviso y la cancelación) |
+| 11 | CSP aplicada (sin mención de zod) | **zod sin JIT** en el navegador desde `src/instrumentation-client.ts` | zod 4 probaba `new Function` y cada página con sesión dejaba una violación de `script-src`. Así la CSP sigue sin `'unsafe-eval'` (hallazgo 1 de QA; §3.2) |
+
+**Otros detalles de construcción, sin cambio de diseño:**
+
+- En «Mi cuenta», tras un error o un 429 el foco va al `Alert` en vez de caer en `<body>` (hallazgo 4 de QA). Tras un 429, el botón espera lo que pide `Retry-After`.
+- «Mi cuenta», «Cerrar sesión» y la versión del pie del menú no se parten en dos líneas: la fila se parte y la versión baja entera a la derecha (hallazgo 6 de QA). La ruta `/cuenta` va en `nav.ts` con `enMenu: false`: se llega por el pie del menú, no por un bloque.
+- Las pruebas vacían los limitadores antes de cada caso (`tests/setup-seg1.ts`), para que las solicitudes de una prueba no frenen a la siguiente.
+- El aviso de BC-E1 sigue como se especificó («Se cerrarán sus sesiones abiertas.»). Si el hito muestra que no se cierran, se cambia la constante `AVISO_SESIONES_OTRO` de `src/lib/usuarios/textos-clave.ts` antes de cerrarlo y se anota aquí y en la 509.
+
+**Pendiente de documentación:** la actualización de `docs/seguridad/auditoria-2026-10-total.md` §6 (S-01, S-03, S-04, S-06, S-09 y S-18) que pedía §8 no se hizo en este cierre. S-01 depende además de que Javier active la protección de contraseñas filtradas (§10.1).
+
+**Pruebas al cerrar:** `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` en verde, con 12 643 pruebas (4 omitidas). La integración de §6.2 (`tests/integracion/usuarios-auditoria.int.test.ts`) corre contra Postgres real e incluye el último admin con dos conexiones a la vez.

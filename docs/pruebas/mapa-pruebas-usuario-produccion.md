@@ -1,7 +1,15 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.35.7 · Contactos`** (desde el 16-dic-2026; antes `v0.35.6 · UX 12`, `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Versión esperada:** al pie del menú se lee **`v0.36.0 · SEG 1`** (desde el 16-dic-2026; antes `v0.35.7 · Contactos`, `v0.35.6 · UX 12`, `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Qué cambió en la 0.36.0 · SEG 1** (seguridad; ninguna cifra ni permiso de pantalla cambia, y publicar no cierra ninguna sesión):
+  - **Pie del menú:** junto a «Cerrar sesión» aparece «Mi cuenta» (con ícono), que abre `/cuenta` con los datos de la persona en solo lectura y el cambio de la propia contraseña. Este mapa no cambia contraseñas (escribiría en cuentas reales): eso va en la sección BC de `docs/pruebas/cowork-checklist.md`, con Javier y usuarios «PRUEBA SEG1».
+  - **«Cerrar sesión»** cierra solo el dispositivo donde se pulsa.
+  - **Usuarios (A):** pestañas «Usuarios» e «Historial»; el Historial dice quién creó, cambió o eliminó a quién y cuándo. En la fila propia, «Mi cuenta» en lugar de «Clave». El diálogo «Clave» de otra persona avisa «Se cerrarán sus sesiones abiertas.». Con G no aparece la pestaña «Historial».
+  - **Si se repite muy seguido** un Recalcular, una importación o un cálculo, puede salir «Hiciste muchas solicitudes de este tipo en poco tiempo. Espera … y vuelve a intentarlo.». En una corrida normal no debería verse; si se ve, es un hallazgo con la pantalla y la hora.
+  - **La CSP ahora frena:** cualquier «Refused» o «Content Security Policy» en la consola es un hallazgo importante.
+  - **Cambiadas**: GEN-01/GEN-02 (versión y «Mi cuenta»), GEN-05 (solo este dispositivo), ADM-01 (pestaña «Historial» y «Mi cuenta» en la fila propia), ADM-02 (sin «Historial»), ADM-03 (aviso de sesiones) y la versión de §7. **Nueva:** GEN-06 («Mi cuenta», solo lectura).
+  - **Ya no aplica** ninguna prueba. Si una corrida empezó en la `0.35.7`, repetir GEN-01, GEN-02, ADM-01 y ADM-02 y hacer GEN-06.
 - **Qué cambió en la 0.35.7 · Contactos** (contacto del proveedor obligatorio para cargar compras; ninguna cifra cambia):
   - **Regla nueva:** sin un contacto con nombre, teléfono (6 dígitos o más) y correo, no se emite la OC, no se importa y no se editan la cabecera ni las líneas de una compra con OC. Crear borradores sigue libre y las compras creadas antes de publicar quedan exentas. Este mapa no ejercita el bloqueo (escribiría en compras reales): eso va en la sección BE de `docs/pruebas/cowork-checklist.md`, con Javier y registros «PRUEBA 08K».
   - **Proveedores:** chip «Sin contacto para compras (N)», que ordena la lista por «Compras», y badge rojo «Sin contacto para compras»; «Ficha incompleta» pasa a ámbar y unos pocos proveedores que figuraban completos ahora la llevan.
@@ -179,7 +187,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.35.7 · Contactos`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.36.0 · SEG 1`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol, «Mi cuenta» (con ícono) y «Cerrar sesión», cada uno en una sola línea. Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -187,7 +195,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.35.7 · Contactos. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.36.0 · SEG 1. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -215,9 +223,20 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pasos:** 1) Pulsar «Cerrar sesión». 2) Escribir a mano `/compras`.
 - **Resultado esperado:**
   - el botón dice «Saliendo…» y lleva a la pantalla de ingreso;
-  - la URL `/compras` también lleva a la pantalla de ingreso, sin mostrar datos.
+  - la URL `/compras` también lleva a la pantalla de ingreso, sin mostrar datos;
+  - desde la 0.36.0 cierra **solo este dispositivo**: si el mismo usuario tiene otra sesión abierta (otro navegador o el teléfono), esa sigue dentro.
   - **Hacerla solo al final**, o si hay credenciales para volver a entrar.
 - **Tipo:** SOLO LECTURA
+
+#### GEN-06 · Mi cuenta (solo lectura)
+- **Rol:** cada rol disponible
+- **Pantalla:** pie del menú → `/cuenta` · «Mi cuenta»
+- **Pasos:** 1) Pulsar «Mi cuenta» en el pie del menú. 2) Leer «Tus datos» y el bloque «Cambiar contraseña». **No guardar.**
+- **Resultado esperado:**
+  - «Tus datos» muestra nombre, correo y rol, sin campos editables, y la línea «Para cambiar tu nombre o tu correo, pídeselo a un administrador.»;
+  - «Cambiar contraseña» tiene «Contraseña actual», «Contraseña nueva» (con la pista «Mínimo 8 caracteres.») y la repetición, y el aviso «Se cerrarán tus sesiones en otros dispositivos; este equipo sigue conectado.»;
+  - **no se copian correos** al informe.
+- **Tipo:** SOLO LECTURA (cambiar la contraseña se prueba en la sección BC del checklist, con Javier)
 
 ### ACC · Acceso por rol
 
@@ -1060,6 +1079,8 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Resultado esperado:**
   - la tabla tiene las columnas Usuario, Rol, Responsable de y Estado, y el propio usuario lleva «(tú)»;
   - el enlace abre la matriz de responsables;
+  - desde la 0.36.0 hay dos pestañas, «Usuarios» e «Historial»; en la fila propia no está «Clave», sino el enlace «Mi cuenta»;
+  - «Historial» muestra la tabla Cuándo, Quién, A quién y Qué, con los filtros «Usuario» y «Acción», sin ninguna contraseña (en el celular, en tarjetas);
   - **no se copian correos** al informe.
 - **Tipo:** SOLO LECTURA
 
@@ -1067,14 +1088,14 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** G
 - **Pantalla:** `/usuarios`
 - **Pasos:** abrir.
-- **Resultado esperado:** se lee «Vista de solo lectura: solo un administrador gestiona usuarios.», no está «Nuevo usuario» y no hay controles para cambiar el rol, desactivar ni eliminar.
+- **Resultado esperado:** se lee «Vista de solo lectura: solo un administrador gestiona usuarios.», no está «Nuevo usuario», no hay controles para cambiar el rol, desactivar ni eliminar, y no aparece la pestaña «Historial».
 - **Tipo:** SOLO LECTURA
 
 #### ADM-03 · Cambios sobre usuarios reales
 - **Rol:** A
 - **Pantalla:** Usuarios
 - **Pasos:** sobre usuarios reales, **no tocar el selector de la columna «Rol»** (el cambio se aplica al elegir otro valor, a veces tras un aviso «Cambiar el rol»), ni «Clave», «Desactivar» o «Eliminar».
-- **Resultado esperado:** cambiaría el acceso de una persona real. «Clave» abre «Cambiar contraseña», con «Contraseña nueva» y «Repite la contraseña».
+- **Resultado esperado:** cambiaría el acceso de una persona real. «Clave» abre «Cambiar contraseña», con «Contraseña nueva» y «Repite la contraseña» y, desde la 0.36.0, el aviso «Se cerrarán sus sesiones abiertas.». En la fila propia no hay «Clave»: está «Mi cuenta».
 - **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN** (se prueba con el usuario PRUEBA de ESC-03)
 
 #### ADM-04 · Aprobadores de compras
@@ -1210,7 +1231,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.35.7 · Contactos?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.36.0 · SEG 1?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1235,7 +1256,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.7 · Contactos`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.36.0 · SEG 1`.
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 

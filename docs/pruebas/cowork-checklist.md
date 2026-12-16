@@ -10,7 +10,7 @@ Objetivo: recorrer las pantallas nuevas con un navegador real, que es lo único 
 2. La base es la de producción (no hay otra). No pulses **Retirar**, **Aprobar esta curva**, **Aprobar** un crecimiento, **Reaprobar**, **Desactivar**, **Eliminar**, **Cerrar proyección**, **Cancelar** una compra, **Confirmar ingreso**, **Cambiar fechas** de un embarque, **Programar lo al barrer**, **Registrar OC** o **Cambiar OC**, **Quitar** una foto, **Eliminar** un proveedor, **Limpiar fotos huérfanas**, **Traer fotos**, **Aceptar sugerencia**, **Aplicar** una importación (de compras o de agrupadores), **Cancelar** o **Cerrar** un viaje, embarque o paquete, **Generar propuesta IA**, **Regenerar**, **Aceptar IA**, **Aprobar** o **Reaprobar** en la pestaña Aprobación, **Deshacer esta aprobación**, **Decidir** en Aprobación de dirección, **Guardar borrador** de una compra nueva, **Editar cabecera**, **Editar**, **Quitar** o **Agregar línea** en una compra, **Confirmar compra**, **Cerrar**, **Cerrar seleccionados**, **Cerrar paquete**, **Marcar como recibidos**, **Reprogramar** o **Deshacer** en «Por cerrar», **Definir**, **Editar**, **Quitar** o **Guardar nueva versión** en Precios objetivo ni **Nueva evaluación** (esta última cuesta dinero, como **Decidir**) en ningún sitio, salvo en un paso ✍️ que Javier haya autorizado. No edites maestros, tiendas, marcas ni agrupaciones fuera de lo que diga un paso ✍️.
 3. Los únicos pasos que escriben datos son los marcados con ✍️ (crear periodos atípicos, aprobar curvas, aprobar y reaprobar crecimientos, sincronizar y confirmar factores del Niño, importar, crear, editar, confirmar y mover compras, cerrar, reprogramar y deshacer llegadas vencidas, definir, editar, quitar e importar precios objetivo y guardar parámetros teóricos, subir fotos de líneas y completar fichas de proveedores y de líneas, cambiar un parámetro, y en dos pasos tocar un maestro y revertirlo). En la sección AD esos pasos van marcados **(escribe)** y también incluyen dar el rol de gerente de compras y escribir con él. Antes de cada ✍️, pide confirmación a Javier y espera su "sí" **en ese paso**; una autorización general no vale. Si Javier no lo autoriza, salta el paso, anótalo como "no ejecutado" y sigue.
 4. En cada paso: captura de pantalla, qué esperabas, qué viste, y si hubo errores en la consola del navegador. Si algo se ve lento (más de 3 s), anótalo con el tiempo.
-5. Anota la versión que aparece al pie del menú: debe ser la que Javier diga para la sección que vas a recorrer (**0.9.7 · M6** para la D, **0.12.1 · M6** o posterior para la I, **0.13.0 · M8** o posterior para la J, **0.14.0 · M6** o posterior para la K, **0.15.0 · M7** o posterior para la L, **0.15.0 · M7 c** o posterior para la N, **0.16.0 · M8 b** o posterior para la O, **0.16.1 · M7 d** o posterior para la P, **0.17.0 · M8 b** o posterior para la Q, **0.18.0 · M8 c** o posterior para la R, **0.19.0 · M14** o posterior para la S, **0.19.1 · M7 g** o posterior para la T, **0.20.0 · M7 i** o posterior para la U, **0.21.0 · M7 j** o posterior para la V, **0.22.0 · M7 k** o posterior para la W, **0.22.2 · M7 m** o posterior para la X, **0.22.3 · M7 n** o posterior para la Y, **0.22.4 · M8 f** o posterior para la Z, **0.23.0 · M8 g** o posterior para la AA, **0.24.0 · M8 e** o posterior para la AB, **0.25.0 · M15** o posterior para la AC, **0.26.0 · M0 b** o posterior para la AD, **0.26.1 · M8 h1** o posterior para la primera parte de la AE y **0.28.0 · M8 h** o posterior para la segunda, **0.28.1 · M8 i** o posterior para la AF, **0.26.2 · UX 1** o posterior para la AG, **0.27.0 · M7 p** o posterior para la AH, **0.29.0 · M7 q** o posterior para la AI, **0.30.0 · UX 3** o posterior para la AJ, **0.30.1 · UX 5** o posterior para la AL, **0.31.0 · M7 r** o posterior para la AK, **0.32.0 · M7 s** o posterior para la AM, **0.32.2 · UX 6** o posterior para la AN, **0.32.3 · UX 7** o posterior para la AO, **0.32.6 · UX 7c** o posterior para la AP, **0.32.7 · UX 8** o posterior para la AQ, **0.33.0 · M16** o posterior para la AR, **0.33.2 · M8 j** o posterior para la AS, **0.33.4 · M16** o posterior para la AT, **0.33.6 · M16** o posterior para la AU, **0.34.0 · M16** o posterior para la AV, **0.35.0 · M7** o posterior para la AW, **0.35.3 · REND 1** o posterior para la AX, **0.35.2 · UX 8** o posterior para la AY, **0.35.4 · UX 9** o posterior para la BA, **0.35.5 · UX 10** o posterior para la BB, **0.35.6 · UX 12** o posterior para la BD, **0.35.7 · Contactos** o posterior para la BE). Si es otra, detente y avisa.
+5. Anota la versión que aparece al pie del menú: debe ser la que Javier diga para la sección que vas a recorrer (**0.9.7 · M6** para la D, **0.12.1 · M6** o posterior para la I, **0.13.0 · M8** o posterior para la J, **0.14.0 · M6** o posterior para la K, **0.15.0 · M7** o posterior para la L, **0.15.0 · M7 c** o posterior para la N, **0.16.0 · M8 b** o posterior para la O, **0.16.1 · M7 d** o posterior para la P, **0.17.0 · M8 b** o posterior para la Q, **0.18.0 · M8 c** o posterior para la R, **0.19.0 · M14** o posterior para la S, **0.19.1 · M7 g** o posterior para la T, **0.20.0 · M7 i** o posterior para la U, **0.21.0 · M7 j** o posterior para la V, **0.22.0 · M7 k** o posterior para la W, **0.22.2 · M7 m** o posterior para la X, **0.22.3 · M7 n** o posterior para la Y, **0.22.4 · M8 f** o posterior para la Z, **0.23.0 · M8 g** o posterior para la AA, **0.24.0 · M8 e** o posterior para la AB, **0.25.0 · M15** o posterior para la AC, **0.26.0 · M0 b** o posterior para la AD, **0.26.1 · M8 h1** o posterior para la primera parte de la AE y **0.28.0 · M8 h** o posterior para la segunda, **0.28.1 · M8 i** o posterior para la AF, **0.26.2 · UX 1** o posterior para la AG, **0.27.0 · M7 p** o posterior para la AH, **0.29.0 · M7 q** o posterior para la AI, **0.30.0 · UX 3** o posterior para la AJ, **0.30.1 · UX 5** o posterior para la AL, **0.31.0 · M7 r** o posterior para la AK, **0.32.0 · M7 s** o posterior para la AM, **0.32.2 · UX 6** o posterior para la AN, **0.32.3 · UX 7** o posterior para la AO, **0.32.6 · UX 7c** o posterior para la AP, **0.32.7 · UX 8** o posterior para la AQ, **0.33.0 · M16** o posterior para la AR, **0.33.2 · M8 j** o posterior para la AS, **0.33.4 · M16** o posterior para la AT, **0.33.6 · M16** o posterior para la AU, **0.34.0 · M16** o posterior para la AV, **0.35.0 · M7** o posterior para la AW, **0.35.3 · REND 1** o posterior para la AX, **0.35.2 · UX 8** o posterior para la AY, **0.35.4 · UX 9** o posterior para la BA, **0.35.5 · UX 10** o posterior para la BB, **0.35.6 · UX 12** o posterior para la BD, **0.35.7 · Contactos** o posterior para la BE, **0.36.0 · SEG 1** o posterior para la BC). Si es otra, detente y avisa.
 6. Los números de este documento van con punto decimal (0.66), como los muestra la pantalla; si ves una coma como separador decimal en algún texto de la pantalla, anótalo como hallazgo.
 
 ## A. Roles y seguridad (comprador)
@@ -1704,6 +1704,84 @@ Además, en cada paso: no hay errores en la consola.
 - Avisaste a quien usa el Excel de la Mesa del cambio de nombre de las columnas.
 - «escrito a mano» y «confirmado a mano» describen bien los factores de Curvas que antes decían tu nombre.
 - Con un solo error el foco va al campo, y con varios al recuadro: ¿se entiende al usarlo?
+
+## BC. Correcciones del diagnóstico de seguridad: sesiones, CSP, origen, Mi cuenta, historial y límites (hito de `0.36.0 · SEG 1`, ficha `docs/modulos/seg1-correcciones-diagnostico.md`, §6.4 y §15; decisión 509)
+
+Contexto: esta versión no cambia cómo trabaja nadie y **publicarla no cierra ninguna sesión**. La cookie de sesión viaja solo por HTTPS, la CSP pasa de observar a frenar, la API rechaza lo que llega de otro sitio, cada persona cambia su propia contraseña en «Mi cuenta», «Cerrar sesión» cierra solo el dispositivo donde se pulsa, Usuarios suma la pestaña «Historial» (solo el admin) y las acciones costosas tienen un tope por persona. Migraciones `0059` y `0060`, ya aplicadas.
+
+**Esta sección la hace Javier, no Cowork.** Los pasos con usuarios de prueba escriben en producción (crear, cambiar contraseñas, degradar y eliminar usuarios de prueba). Todo usuario que se cree lleva **«PRUEBA SEG1»** en el nombre. **Nunca se degrada, desactiva ni elimina al segundo admin real.** Ninguna contraseña se pega en un chat ni sale en una captura.
+
+**Prerrequisitos.**
+- **Antes de publicar**, en Supabase › Authentication: «Secure password change» en **OFF** y la protección de contraseñas filtradas **activada** (ficha §10.1).
+- Antes de publicar, sesión abierta de Javier en la laptop y en el teléfono (BC-A).
+- Un usuario de prueba «PRUEBA SEG1» (planner o comprador) y, para BC-G, un admin de prueba «PRUEBA SEG1 admin», los dos creados por Javier.
+- Dos navegadores en la laptop (por ejemplo Chrome y una ventana de otro perfil, A y B) y una ventana privada.
+- Para contar sesiones, en el SQL Editor de Supabase y solo para leer: `select count(*) from auth.sessions where user_id = '<id del usuario de prueba>';`.
+
+1. **Versión.** El pie del menú dice `0.36.0 · SEG 1`, con «Mi cuenta» (con ícono) junto a «Cerrar sesión», cada rótulo en una sola línea.
+
+### BC-A. Sesiones (laptop y teléfono de Javier, pasos 2 a 4)
+
+2. **Nada se cerró al publicar.** Después de publicar, Javier sigue usando la laptop y el teléfono sin volver a entrar.
+3. **Cookie.** Pasada al menos una hora de uso, en la laptop, DevTools › Application › Cookies: `sb-…-auth-token` tiene **Secure** marcado, **HttpOnly** sin marcar y **SameSite** `Lax`. Las dos sesiones siguen abiertas.
+4. **Cerrar sesión en la laptop no te saca del teléfono.** «Cerrar sesión» en la laptop lleva a `/login`; en el teléfono, al navegar a otra pantalla, sigue dentro. Volver a entrar en la laptop funciona como antes.
+
+### BC-B. CSP en uso real (pasos 5 a 9)
+
+5. **Laptop, con DevTools › Console filtrada por «Content Security Policy» y «Refused»:** descargar el Excel desde la tarjeta de totales del Flujo, en Compras › Registro, en la Mesa y en Proyección; en Maestros › Marcas › Importar, elegir un archivo y llegar a la vista previa (**no aplicar**); abrir la vista previa del correo a SA de una compra en «Aprobación SA»; abrir y cerrar un diálogo, una confirmación, una ayuda «?» y el menú del celular. **Cero violaciones**, también al entrar a cualquier pantalla con sesión.
+6. **iPhone (Safari):** subir una foto desde la cámara a una línea de un borrador de prueba, verla en grande y quitarla; abrir la vista previa del correo a SA.
+7. **Android (Chrome):** lo mismo.
+8. Si algo falla en 5 a 7: poner `CSP_SOLO_OBSERVAR=1` en Railway y avisar.
+9. **Cambiar una variable en Railway dispara un build nuevo.** Crear una variable inocua (`SEG1_PRUEBA_BUILD=1`), mirar en Deployments que el despliegue que arranca tiene fase **Build** (no solo Deploy), y después borrarla. Si no hay build, anotarlo: el interruptor de la CSP exigiría además disparar un build.
+
+### BC-C. Origen (pasos 10 y 11)
+
+10. QA repite contra producción con `curl` (ficha §6.3, paso 8): un `POST` a `/api/usuarios` con `Origin: https://otro.example` da `403` con `origen_no_permitido`; lo mismo con `Sec-Fetch-Site: cross-site`, también en un `GET`; sin ninguna de las dos cabeceras, `401`.
+11. En todo el recorrido de esta sección, el uso normal no da ningún 403.
+
+### BC-D. Mi cuenta (usuario de prueba abierto en A y en B, pasos 12 a 18)
+
+12. Con el usuario de prueba abierto en A y en B, el conteo de `auth.sessions` da al menos 2.
+13. **(escribe)** En A, «Mi cuenta» muestra nombre, correo y rol en solo lectura y el aviso «Se cerrarán tus sesiones en otros dispositivos; este equipo sigue conectado.», sin casilla. Cambiar la contraseña: aparece «Listo: tu contraseña cambió. Este equipo sigue conectado; tus sesiones en otros dispositivos se cerraron.», los campos se vacían y A **sigue dentro** al navegar a otra pantalla.
+14. En B, la siguiente navegación lleva a `/login`.
+15. El conteo de `auth.sessions` da **1** (la de A). **Si da 0 y A también cae a `/login`**, detener el hito y avisar: es el riesgo de la ficha §9.
+16. En la ventana privada, entrar con la contraseña nueva funciona y con la vieja no.
+17. Con una contraseña actual errónea aparece «La contraseña actual no es correcta.» bajo ese campo. Al sexto intento seguido aparece el aviso de espera («Hiciste muchas solicitudes… Espera unos N minutos…»), el foco va al aviso y el botón espera ese tiempo.
+18. Solo si 13 a 15 salieron bien, y si Javier quiere: repetir con su propia cuenta desde la laptop. El teléfono pide volver a entrar; la laptop sigue.
+
+### BC-E. Cambiar la contraseña de otro (Javier como admin, pasos 19 a 21)
+
+19. **(escribe)** Con el usuario de prueba abierto en otro navegador, en Usuarios pulsar «Clave» en su fila: el diálogo dice «… Se cerrarán sus sesiones abiertas.» y solo pide la contraseña. Al guardar aparece «Contraseña de *correo* actualizada.». El conteo de `auth.sessions` del usuario de prueba da **0** y en su navegador la siguiente navegación lleva a `/login`; entra con la contraseña nueva. **Si sigue dentro**, el aviso es falso: se cambia el texto (ficha §3.5.3) antes de cerrar el hito.
+20. La sesión de Javier sigue abierta.
+21. En la fila propia no está «Clave»: está el enlace «Mi cuenta», que lleva a `/cuenta`.
+
+### BC-F. Historial (pasos 22 a 24)
+
+22. Usuarios › «Historial» muestra cada acción de BC-D, BC-E y BC-G con cuándo, quién, a quién y qué («Cambió su propia contraseña», «Cambió la contraseña», «Cambió el rol: administrador → planner», «Eliminó el usuario»…). Ninguna contraseña aparece.
+23. Los filtros «Usuario» y «Acción» y «Mostrar más» funcionan. El filtro «Usuario» incluye al usuario eliminado en BC-G, marcado «(eliminado)». En el celular, el historial se ve en tarjetas.
+24. Como gerente de compras, la pestaña «Historial» no aparece.
+
+### BC-G. Último admin (producción tiene 2 admins reales, pasos 25 a 27)
+
+25. Intentar quitarse a uno mismo el rol de admin da el mensaje de siempre, «No puedes quitarte el rol de administrador.», y no cambia nada.
+26. **(escribe)** Con el admin de prueba «PRUEBA SEG1 admin»: degradarlo a planner funciona y queda en el Historial. Después, eliminarlo. **Nunca se degrada, desactiva ni elimina al segundo admin real.**
+27. **(escribe)** Eliminar el usuario de prueba de BC-D funciona. Confirma que el trigger del último admin no estorba el borrado de Auth.
+
+### BC-H. Límites (paso 28)
+
+28. Un Recalcular normal, una importación normal (previsualizar y aplicar, con un archivo de prueba) y un rato de ajuste de parámetros en Curvas funcionan sin aviso de «demasiadas solicitudes». El 429 lo prueba QA con un bucle local, no Javier.
+
+### BC-I. Base (paso 29)
+
+29. En Supabase, el advisor `no_primary_key` ya no lista `prueba_conexion`, y `migraciones_aplicadas` tiene `0059_auditoria_usuarios` y `0060_borrar_prueba_conexion`.
+
+Además, en cada paso: no hay errores en la consola.
+
+**Validación de negocio (Javier).**
+- ¿Se entiende en «Mi cuenta» qué pasa con tus otras sesiones al cambiar la contraseña?
+- «Cerrar sesión» ya no te saca de los otros equipos. ¿Te sirve así, sabiendo que para cerrar todo hay que cambiar la contraseña?
+- ¿El Historial dice lo que necesitas para saber quién tocó qué usuario?
+- ¿Algún flujo real tuyo chocó con un aviso de «demasiadas solicitudes»? Si pasa, el tope se sube sin migración.
 
 ## BD. Tarjetas de embarque con color por mes de ingreso y Excel de Proveedores solo para el admin (hito de `0.35.6 · UX 12`, ficha `docs/modulos/ux12-tarjetas-embarque-color-mes.md`, §6.2; decisión 510)
 

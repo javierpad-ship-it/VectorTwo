@@ -2,6 +2,39 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.36.0 · SEG 1 — 2026-12-16
+
+Correcciones del diagnóstico de seguridad del 2026-12-15 que gobierna el código, sin cambiar cómo trabaja nadie y **sin cerrar ninguna sesión al publicar**. La cookie de sesión viaja solo por HTTPS, la CSP pasa a frenar de verdad, la API rechaza lo que llega de otro sitio, la administración de usuarios deja rastro, cada persona cambia su propia contraseña y un bucle ya no puede tumbar la única instancia. Migraciones `0059` y `0060`, aplicadas en Vector2 antes del código. Rutas nuevas `POST /api/cuenta/clave` y `GET /api/usuarios/eventos`. Ficha `docs/modulos/seg1-correcciones-diagnostico.md` (desvíos en su §15), decisión 509. Hito: sección BC del checklist.
+
+### Cambios visibles
+
+- **Mi cuenta** (`/cuenta`, los cuatro roles), con enlace e ícono en el pie del menú junto a «Cerrar sesión». Muestra nombre, correo y rol en solo lectura y deja cambiar la propia contraseña: pide la actual, la nueva dos veces (de 8 a 72 caracteres) y avisa antes de guardar: «Se cerrarán tus sesiones en otros dispositivos; este equipo sigue conectado.». Este equipo sigue conectado y las demás sesiones de esa persona se cierran. La pantalla no navega ni cierra la sesión.
+- **«Cerrar sesión» cierra solo este dispositivo.** Antes cerraba todos. Cerrar en la laptop ya no saca del teléfono.
+- **Usuarios › «Historial»** (pestaña nueva, solo el admin): quién creó, cambió el rol, el nombre o el estado, cambió la contraseña o eliminó a quién, y cuándo, en hora de Lima. Filtros por usuario (incluye a los eliminados, marcados «(eliminado)») y por acción, y «Mostrar más». Nunca muestra contraseñas. Empieza con esta versión: no hay historial hacia atrás.
+- **Cambiar la contraseña de otra persona** (admin): el diálogo manda solo la contraseña, sin otros cambios, y avisa «Se cerrarán sus sesiones abiertas.». El aviso al guardar sigue siendo «Contraseña de *correo* actualizada.». En la fila propia ya no está «Clave», sino un enlace «Mi cuenta»: el admin cambia su contraseña ahí, como todos.
+- **Último admin.** «El sistema debe conservar al menos un administrador activo.» ahora se cumple también si dos admins se degradan o desactivan a la vez.
+- **Avisos de «demasiadas solicitudes».** Si alguien repite muy seguido un Recalcular, un cálculo, una importación, un paso de la IA o el cambio de su contraseña, ve «Hiciste muchas solicitudes de este tipo en poco tiempo. Espera … y vuelve a intentarlo.». La espera va en segundos hasta 90 y en minutos por encima («unos 13 minutos»). En el uso normal no aparece.
+- **IA.** Si los pasos de la propuesta o de la evaluación chocan con ese límite, la corrida no se corta: espera, lo dice («Esperando unos N minutos por el límite de solicitudes… se reintenta solo.») y «Detener» corta la espera en el acto.
+
+### Por dentro
+
+- **Cookie `Secure`** en producción (`src/lib/supabase/cookies.ts`, `opcionesCookieSesion`), en el servidor, el navegador y el proxy. Sin `HttpOnly` (exigiría rehacer el login), `SameSite=Lax` y 400 días, como antes.
+- **CSP aplicada**, ya no Report-Only, y sin `'unsafe-eval'`. zod corre sin JIT en el navegador: `src/instrumentation-client.ts` importa `src/lib/seguridad/zod-sin-eval.ts` antes que la app. Interruptor `CSP_SOLO_OBSERVAR=1` (nuevo en `.env.local.example`): vuelve a solo observar, solo vale `1` y se lee **al construir**.
+- **Rechazo de origen ajeno en los guards** (`src/lib/seguridad/origen.ts`, `requireUser`): 403 `origen_no_permitido` cuando `Sec-Fetch-Site` u `Origin` dicen que la petición viene de otro sitio, con cualquier método y antes de tocar Supabase. El matcher del proxy no cambia: sigue sin correr sobre `/api`.
+- **`X-Robots-Tag: noindex, nofollow`** en toda respuesta.
+- **`0059`:** tabla `usuario_eventos` (solo inserción, sin FK, ocho acciones, solo correo, nombre, rol y estado en `antes`/`despues`), función `guardar_perfil_usuario` (perfil y eventos en una transacción) y trigger `perfiles_conserva_admin` con candado de aviso. **`0060`:** borra `prueba_conexion`, sin `cascade`.
+- **Rutas de usuarios.** La contraseña del PATCH va sola (400 `clave_sola`); sobre uno mismo, 409 `usar_mi_cuenta`; la carrera del último admin da 409 `ultimo_admin`. `POST /api/cuenta/clave` verifica la actual con un cliente desechable (`src/lib/auth/sesion-desechable.ts`) y cambia con `auth.updateUser` de la sesión; 5 intentos por 15 minutos. Errores de Auth nuevos con texto propio: reautenticación pedida, misma contraseña, demasiados intentos y sesión vencida.
+- **Límites de frecuencia** por perfil (`src/lib/seguridad/limites-rutas.ts`, limitadores en `globalThis`): `recalculo` 12, `calculo_agrupacion` 60 (solo `aplicar-curva`), `calculo_curvas` 600, `importacion` 120 (compartido), `ia` 10 e `ia_paso` 600, todos por 10 minutos, y `clave_propia` 5 por 15 minutos. 429 con `Retry-After`. El cliente lo entiende (`ErrorApi` guarda la espera).
+- **Logs sin valores de fila:** `sanearMensajeDb` y `datosParaLogDb` sin `details`; los `console.*` con mensajes de base pasan por ellas, salvo tres errores de Auth en lista cerrada.
+- **CI:** `actions/checkout` y `actions/setup-node` fijadas por SHA (`v4.4.0`), `.github/dependabot.yml` semanal para npm y GitHub Actions, y `npm audit fix` sin `--force`, que tocó también `semver` (de `sharp`) y `source-map-js`, compatibles. `npm audit` queda en 0.
+
+### Pruebas y QA
+
+- **Checks.** `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` en verde: 12 643 pruebas (4 omitidas). QA APTO tras corregir eval de zod bajo la CSP, el tope de Curvas y detalles de foco y textos (0 violaciones de CSP en 31 rutas × 4 roles); seguridad APTO (SHA de las acciones verificados contra GitHub; pendientes menores: saneo de otros formatos de error en logs, detección del último admin por texto y retención del historial). Archivos `tests/seg1.*` para cookies, origen y guards, rutas de usuarios, historial, Mi cuenta, límites, logs, CI, `.env.local.example`, cerrar sesión, zod sin `eval`, menú y pantallas. Integración con Postgres real (`tests/integracion/usuarios-auditoria.int.test.ts`): dos admins que se degradan a la vez, por dos conexiones, dejan siempre uno activo.
+- **Arreglos de QA incorporados.** zod sin JIT para que la CSP aplicada no registre `eval`; el cálculo de Curvas en su propio grupo de límite; la espera en minutos; el foco al `Alert` tras un error en Mi cuenta; los rótulos del pie del menú en una línea; y la espera cancelable de la IA.
+
+**Despliegue.** Antes de publicar, Javier deja en Supabase › Authentication **«Secure password change» en OFF** y **activa la protección de contraseñas filtradas** (ficha §10.1). Las migraciones `0059` y `0060` ya están aplicadas. Sin variables nuevas obligatorias: `CSP_SOLO_OBSERVAR` solo se pone si la CSP rompe algo, y exige un build nuevo. Publicar no cierra ninguna sesión.
+
 ## 0.35.7 · Contactos — 2026-12-16
 
 Pedido de Javier: no se carga una compra si el proveedor no tiene sus datos de contacto. Desde esta versión, emitir la OC, importar compras y editar la cabecera o las líneas de una compra con OC exigen que el proveedor tenga un contacto con nombre, teléfono (6 dígitos o más) y correo. Crear un borrador sigue libre y las compras que ya existían al publicar quedan exentas. Antes de llegar al bloqueo, cada pantalla avisa y deja completar el contacto ahí mismo. Sin migración ni rutas nuevas; contratos aditivos. Ficha `docs/modulos/08k-contacto-proveedor-obligatorio.md` (cambios de construcción en su §11), decisión 511. Hito: sección BE del checklist.
