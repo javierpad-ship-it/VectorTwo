@@ -1,7 +1,13 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.35.7 · Contactos`** (desde el 16-dic-2026; antes `v0.35.6 · UX 12`, `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Versión esperada:** al pie del menú se lee **`v0.37.0 · Necesidades`** (desde su publicación; antes `v0.35.8 · Búsqueda`, `v0.35.7 · Contactos`, `v0.35.6 · UX 12`, `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Qué cambió en la 0.37.0 · Necesidades** (pantalla nueva; ninguna cifra de las demás pantallas cambia):
+  - **Menú:** Compras suma «Necesidades de compra» después de «Flujo mensual», para los cuatro roles (§3.1: Compras pasa de 6 a 7 entradas).
+  - **Pantalla nueva `/compras/necesidades`:** qué conviene comprar por línea × agrupación de marca y mes para no bajar del punto de reposición y volver al IMI objetivo (IMI a 3 meses). Barra de parámetros, cinco KPIs, gráfico «Sugerido por mes», tabla agrupada, panel del flujo de cada línea con ajustes de sesión y «Descargar Excel». Sus sugeridas no tienen por qué coincidir con las de Huecos. Pruebas nuevas **NEC-01 a NEC-07** y **XLS-18**. «Guardar como predeterminados» escribe y no se deshace (NEC-06, **SALTAR EN PRODUCCIÓN**); el hito con Javier está en la sección BF de `docs/pruebas/cowork-checklist.md`.
+  - **Cambiadas**: GEN-01/GEN-02 (versión), GEN-03 (totales de §3.1) y la versión de §7.
+  - **Ya no aplica** ninguna prueba. Si una corrida empezó en una versión anterior, repetir GEN-01 a GEN-03, NEC-01 a NEC-07 y XLS-18.
+- **Qué cambió en la 0.35.8 · Búsqueda** (arreglo urgente): los buscadores que esperan a que se termine de escribir (Flujo, Inicio › Cobertura y la barra de filtros de Compras) volvieron a filtrar en Chrome, Edge y Android; desde el 8-dic no confirmaban nada. Si una corrida empezó en la `0.35.7`, repetir FLU-06, INI-06 y REG-01 en Chrome.
 - **Qué cambió en la 0.35.7 · Contactos** (contacto del proveedor obligatorio para cargar compras; ninguna cifra cambia):
   - **Regla nueva:** sin un contacto con nombre, teléfono (6 dígitos o más) y correo, no se emite la OC, no se importa y no se editan la cabecera ni las líneas de una compra con OC. Crear borradores sigue libre y las compras creadas antes de publicar quedan exentas. Este mapa no ejercita el bloqueo (escribiría en compras reales): eso va en la sección BE de `docs/pruebas/cowork-checklist.md`, con Javier y registros «PRUEBA 08K».
   - **Proveedores:** chip «Sin contacto para compras (N)», que ordena la lista por «Compras», y badge rojo «Sin contacto para compras»; «Ficha incompleta» pasa a ámbar y unos pocos proveedores que figuraban completos ahora la llevan.
@@ -98,6 +104,7 @@ Inicio va fijo arriba; debajo, los bloques plegables «Compras», «Planificaci�
 | (fijo) | Inicio | `/` | ✔ | ✔ | ✔ | ✔ |
 | Compras | Huecos | `/compras` | ✔ | ✔ | ✔ | ✔ |
 | Compras | Flujo mensual | `/compras/flujo` | ✔ | ✔ | ✔ | ✔ |
+| Compras | Necesidades de compra | `/compras/necesidades` | ✔ | ✔ | ✔ | ✔ |
 | Compras | Registro de compras | `/compras/registro` | ✔ | ✔ | ✔ | ✔ |
 | Compras | Viajes y embarques | `/compras/agrupadores` | ✔ | ✔ | ✔ | ✔ |
 | Compras | Fotos | `/compras/fotos` | ✔ | ✔ | ✔ | ✔ |
@@ -126,10 +133,10 @@ Inicio va fijo arriba; debajo, los bloques plegables «Compras», «Planificaci�
 
 | Rol | Bloques y entradas | Bloques del menú desplegados la primera vez (todos los roles entran en Inicio, `/`) |
 |---|---|---|
-| A | Compras 6, Planificación 8, Maestros 8 y Administración 3 | Compras y Planificación |
-| P | Compras 6, Planificación 8 y Maestros 8 | Planificación |
-| C | Compras 6 y Maestros 3 (sin subtítulo) | Compras |
-| G | Compras 6, Planificación 8, Maestros 8 y Administración 2 | Compras |
+| A | Compras 7, Planificación 8, Maestros 8 y Administración 3 | Compras y Planificación |
+| P | Compras 7, Planificación 8 y Maestros 8 | Planificación |
+| C | Compras 7 y Maestros 3 (sin subtítulo) | Compras |
+| G | Compras 7, Planificación 8, Maestros 8 y Administración 2 | Compras |
 
 **Rutas que no están en el menú pero se pueden abrir:**
 - `/acerca` (los cuatro roles, desde la versión del pie);
@@ -160,7 +167,7 @@ Solo con roles rechazados: con uno permitido trae datos reales y **no se abre**.
 
 1. **Preparación** (§2) y **GEN** (menú, versión y sesión).
 2. **ACC** con cada rol disponible.
-3. **Lectura por módulo**, en este orden: INI → HUE → FLU → REG → VYE → FOT → PRV → PRO → MES → SEG → DIR → CUR → MBA → VST → MAE → ADM.
+3. **Lectura por módulo**, en este orden: INI → HUE → FLU → NEC → REG → VYE → FOT → PRV → PRO → MES → SEG → DIR → CUR → MBA → VST → MAE → ADM.
 4. **XLS** (descargas; solo lectura).
 5. **SALTAR EN PRODUCCIÓN**: solo mirar si el botón está, sin pulsarlo.
 6. **ESC** (§6), de ESC-01 a ESC-04, deshaciendo cada una antes de la siguiente.
@@ -179,7 +186,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.35.7 · Contactos`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.37.0 · Necesidades`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -187,7 +194,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.35.7 · Contactos. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.37.0 · Necesidades. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -571,6 +578,85 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
   - **Paso 4:** el campo se vacía al instante, `q=` sale de la URL, la lista vuelve a mostrar todas las filas y el cursor queda en el campo, listo para escribir.
   - **Paso 5:** sin texto no hay «×», y el navegador no pinta una segunda «×» propia.
   - **Paso 6:** la «×» es fácil de tocar con el dedo (del alto del campo) y no tapa el texto.
+- **Tipo:** SOLO LECTURA
+
+### NEC · Compras › Necesidades de compra (nueva en 0.37.0)
+
+#### NEC-01 · Cabecera y valores por defecto
+- **Rol:** P (repetir con C)
+- **Pantalla:** `/compras/necesidades` · «Necesidades de compra»
+- **Pasos:** 1) Abrir desde el menú. 2) Leer la introducción y la línea de origen bajo el título. 3) Mirar la barra de parámetros y los cinco KPIs.
+- **Resultado esperado:**
+  - **Introducción:** «Qué hay que comprar para mantener cada línea entre el punto de reposición y el IMI objetivo.», y al desplegarla, que Huecos y el Flujo sugieren con otra regla.
+  - **Línea de origen:** nombra la proyección, el stock de qué mes y el horizonte.
+  - **Parámetros por defecto:** objetivo 6.0, reposición 3.0, «Desde» y «Hasta» de enero a julio del año siguiente (o la ventana que diga la versión vigente de los predeterminados), primer mes dos meses después del actual, base «Decidido, o si no hay, propuesto» e «Incluir compras sin OC» encendido. Debajo, en gris, «Predeterminados: versión N…».
+  - **KPIs:** «Total sugerido», «Llegadas sugeridas», «Líneas que piden», «En quiebre sin solución» y «Sugerido en pendientes *año*».
+  - **Botones:** «Descargar Excel» y «Volver a los predeterminados»; con P, A y G además «Guardar como predeterminados»; con C no.
+- **Tipo:** SOLO LECTURA
+
+#### NEC-02 · Recálculo y validación
+- **Rol:** P
+- **Pantalla:** Necesidades de compra
+- **Pasos:** 1) Pulsar objetivo «8». 2) Pulsar reposición «4». 3) Apagar «Incluir compras sin OC». 4) En «Otro» del objetivo escribir 4 y en el de reposición 5. 5) Pulsar «Volver a los predeterminados».
+- **Resultado esperado:**
+  - **Pasos 1 a 3:** la tabla y los KPIs cambian al instante, sin «Recalculando…»; la URL lleva los valores (`objetivo=`, `reposicion=`, `sin_oc=0`).
+  - **Paso 4:** el campo queda en rojo con «El objetivo no puede ser menor que el punto de reposición», aparece un resumen de errores arriba y la tabla no cambia, con «Mostrando el último cálculo válido (…)». Objetivo 6 con reposición 6 no da error.
+  - **Paso 5:** todo vuelve a los valores de NEC-01.
+- **Tipo:** SOLO LECTURA (no se guarda nada)
+
+#### NEC-03 · Tabla, filtros y agrupación
+- **Rol:** P
+- **Pantalla:** Necesidades de compra
+- **Pasos:** 1) Mirar la tabla con la agrupación por defecto. 2) Escribir parte del nombre de una línea en la búsqueda. 3) Apagar «Solo las que piden». 4) En «Filtros», poner un valor en «Mínimo por llegada». 5) En «Agrupar por», elegir ninguna. 6) Desplegar «Avisos del cálculo».
+- **Resultado esperado:**
+  - **Paso 1:** grupos Grupo › Mundo con subtotales arriba, ordenados por «Total sugerido»; la columna principal se llama «Línea · agrupación»; cada mes muestra el IMI con su glifo (▼▼, ▼, nada o ▲) y, si repone, «IMI base → cierre» y la sugerida en negrita.
+  - **Paso 2:** la lista y los KPIs se filtran.
+  - **Paso 3:** aparecen líneas sin sugerida; los KPIs **no** cambian.
+  - **Paso 4:** las sugeridas menores se ven en gris; ninguna cifra cambia.
+  - **Paso 5:** sin grupos, a lo sumo 300 líneas y «Mostrar más (N restantes)»; el total de arriba no cambia al pulsarlo.
+  - **Paso 6:** se despliega la lista de avisos, si los hay.
+- **Tipo:** SOLO LECTURA
+
+#### NEC-04 · Panel del flujo de una línea y ajustes
+- **Rol:** P
+- **Pantalla:** Necesidades de compra › nombre de una línea
+- **Pasos:** 1) Pulsar el nombre de una línea con sugerida. 2) Desplegar «Llegadas registradas». 3) Escribir un ajuste en un mes. 4) Recargar la página. 5) Pulsar «Quitar ajustes» y confirmar. 6) Pulsar «atrás» del navegador.
+- **Resultado esperado:**
+  - **Paso 1:** se abre un panel a la derecha con la decisión, «Venta *año*», la tabla del flujo con las cabeceras «antes de la ventana» y «después», el gráfico y la nota de cálculo; la URL lleva `nl=`. Hay «Abrir en Flujo» y, con P, «Abrir lámina en Mesa» si la línea tiene lámina.
+  - **Paso 2:** aparece «Compras que llegan» con las compras por mes y enlace a cada una.
+  - **Paso 3:** la fila, los KPIs y el gráfico recalculan al instante y la fila de la tabla dice «con ajustes».
+  - **Paso 4:** el ajuste sigue (vive en la pestaña, no en el servidor).
+  - **Paso 5:** el ajuste desaparece.
+  - **Paso 6:** el panel se cierra y la lista queda como estaba.
+- **Tipo:** SOLO LECTURA (los ajustes no salen del navegador)
+
+#### NEC-05 · Lo que ve el comprador
+- **Rol:** C
+- **Pantalla:** Necesidades de compra
+- **Pasos:** 1) Abrir la pantalla. 2) Abrir el panel de una línea de sus GM y de una ajena, y desplegar «Llegadas registradas» en las dos.
+- **Resultado esperado:**
+  - entra con «Mis…» encendido, como en el Flujo;
+  - no hay «Guardar como predeterminados»; bajo la barra se lee la versión de los predeterminados sin «de *nombre*»;
+  - la decisión dice solo «Decidida», «Pendiente» o «Sin proyección», sin autor ni fecha, en la tabla y en el panel;
+  - no hay «Abrir lámina en Mesa»;
+  - en la línea ajena, las compras se resumen como «N u de otras líneas».
+- **Tipo:** SOLO LECTURA
+
+#### NEC-06 · Guardar como predeterminados
+- **Rol:** P, A o G
+- **Pantalla:** Necesidades de compra › «Guardar como predeterminados»
+- **Pasos:** comprobar que el botón está y abrir el diálogo. **No pulsar el botón de guardar del diálogo.**
+- **Resultado esperado:** el diálogo dice «Así abrirá la pantalla para todos.», muestra los valores, una «Nota (opcional)» y el historial de versiones. Se cierra con su botón de cancelar o la ×.
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** cómo abre la pantalla para todos los usuarios.
+  - **Cómo se deshace:** no se deshace: cada guardado crea una versión permanente (la tabla es de solo inserción). Solo se corrige guardando otra versión con los valores de antes.
+  - **Riesgo:** medio. Se prueba solo en la sección BF del checklist, con Javier.
+
+#### NEC-07 · Celular
+- **Rol:** C (o P)
+- **Pantalla:** Necesidades de compra, a 375 px
+- **Pasos:** 1) Abrir. 2) Desplegar los parámetros. 3) Abrir el panel de una tarjeta.
+- **Resultado esperado:** los parámetros vienen plegados con un resumen («objetivo 6.0 · reposición 3.0 · …»); los KPIs van de dos en dos; cada línea es una tarjeta con su total y sus meses de llegada; el panel ocupa toda la pantalla y su tabla se desplaza sin desbordar la página.
 - **Tipo:** SOLO LECTURA
 
 ### REG · Compras › Registro de compras
@@ -1123,6 +1209,7 @@ Todas son **SOLO LECTURA**. En cada una: el botón pasa a «Preparando Excel…�
 | XLS-15 | P | Agrupaciones de estacionalidad › «Faltantes» › «Descargar faltantes (Excel)» | `faltantes-estacionalidad.xlsx` | la hoja de asignación |
 | XLS-16 | P | Revisión de estacionalidad por línea › «Detalle» › «Descargar CSV» y «Descargar Excel» | un `.csv` y un `.xlsx` | todas las filas filtradas |
 | XLS-17 | P | Viajes y embarques › «Importar» › el botón de plantilla | `plantilla-agrupadores.xlsx` | la cabecera de la plantilla |
+| XLS-18 | P y C | Necesidades de compra › «Descargar Excel» (nueva en 0.37.0) | `necesidades-imi-6.0-3.0-aaaammdd.xlsx` (con los valores de objetivo y reposición vigentes) | `Resumen` (celdas amarillas «Objetivo» y «Reposicion», totales arriba), `Flujo` (un bloque por línea con la fila amarilla «Ajuste»), `Llegadas` (con C, las de otras GM como «Otras líneas») y `Por agrupación`; ninguna celda con `#DIV/0!` y nada pide «reparar» al abrir |
 
 ---
 
@@ -1210,7 +1297,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.35.7 · Contactos?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.37.0 · Necesidades?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1235,7 +1322,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.7 · Contactos`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.37.0 · Necesidades`.
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 

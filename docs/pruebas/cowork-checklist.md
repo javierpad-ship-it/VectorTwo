@@ -1803,3 +1803,67 @@ Además, en cada paso: no hay errores en la consola.
 - ¿Se entiende en cada pantalla por qué no se puede emitir o editar, y cómo resolverlo sin salir?
 - En el importador, ¿los parecidos que ofrece «¿Quisiste decir…?» son los que esperabas?
 - ¿Avisaste al equipo de que el Excel de Proveedores ya es solo del admin y de que ahora se pide el contacto completo antes de emitir la OC o importar?
+
+## BF. Necesidades de compra por IMI (hito de `0.37.0 · Necesidades`, ficha `docs/modulos/08l-necesidades-de-compra-imi.md`, §6.2; decisiones 512 a 525)
+
+Contexto: pantalla nueva Compras › «Necesidades de compra». Para cada línea × agrupación de marca y cada mes de una ventana, dice cuánto conviene que llegue para no bajar del **punto de reposición** y volver al **IMI objetivo**, con el IMI a 3 meses (stock al cierre ÷ venta promedio de los tres meses siguientes). Usa las mismas entradas que el Flujo mensual y calcula en el navegador. Huecos y el Flujo sugieren con otra regla, así que las cifras no tienen por qué coincidir. Migración `0061` (`necesidades_parametros`). (La BC es de SEG 1.)
+
+**Casi todo es solo lectura.** Los ajustes manuales del panel viven en la pestaña del navegador y no se guardan en ningún lado. Lo único que escribe en producción es «Guardar como predeterminados» (paso 13), marcado **(escribe)**: antes, el «sí» de Javier en ese paso. Cada guardado crea una versión que **no se puede borrar** (la tabla es de solo inserción); para deshacerlo se guarda otra versión con los valores de antes. Las notas de prueba llevan «PRUEBA BF».
+
+**Los casos 8.1 a 8.7** son los del spec en `datos/specs/` (fuera de git, con cifras reales). Se tienen a mano para comparar; sus cifras no se copian en el informe.
+
+**Prerrequisitos.**
+- La `0.37.0 · Necesidades` publicada y la `0061` aplicada en Vector2.
+- Tu admin A, un planner P, el comprador C1 con combinaciones y, si lo hay, el gerente G.
+- Laptop con Chrome, **Microsoft Excel** (de escritorio o en la web) y LibreOffice, e iPhone (o Chrome con ventana de 375 px).
+- El spec con los casos 8.1 a 8.7.
+
+1. **Versión.** El pie del menú dice `0.37.0 · Necesidades`.
+2. **Menú y permisos.**
+   - Con A, P, C1 y G, «Necesidades de compra» aparece en Compras justo después de «Flujo mensual».
+   - Como C1: no hay «Guardar como predeterminados»; la decisión de cada línea dice solo Decidida, Pendiente o Sin proyección, sin autor ni fecha (también en el panel); el historial de predeterminados no muestra autores ni notas; el panel no tiene «Abrir lámina en Mesa»; y en «Compras que llegan» las compras de otras GM salen como «N u de otras líneas».
+3. **Predeterminados.** Abre con objetivo 6.0, reposición 3.0, enero a julio del año siguiente, primer mes febrero, base «Decidido, o si no hay, propuesto» y «Incluir compras sin OC» encendido. Bajo la barra se lee «Predeterminados: versión N del …» (con A, P y G, además «de …»).
+4. **Validación (caso 8.5 ajustado).**
+   - Objetivo 4 y reposición 5: el campo queda en rojo con su mensaje («El objetivo no puede ser menor que el punto de reposición»), aparece el resumen de errores arriba, el foco va al campo y la tabla no cambia, con «Mostrando el último cálculo válido (objetivo …, reposición …)».
+   - Objetivo 6 y reposición 6: no hay error.
+5. **Cuadre con el Flujo (caso 8.1).** En el panel de la línea del caso, el stock inicial, las llegadas por mes y la venta por mes coinciden con el spec y con el detalle de esa fila en «Flujo mensual», con el mismo interruptor. No aparece el aviso de descuadre con el Flujo.
+6. **Sugeridas de una línea (casos 8.2 y 8.3).** Con los parámetros de cada caso:
+   - los importes, el total y el número de llegadas son los del spec;
+   - la segunda llegada cae en el mes en que el IMI base baja de la reposición: **abril en 8.2 y mayo en 8.3**, no en el mes que rotula el spec (valor por defecto, pendiente de tu veto);
+   - en cada mes que repone, la celda dice «IMI base → cierre»: el de la izquierda es el que se compara con la reposición y el de la derecha ya incluye la sugerida.
+7. **Total general (caso 8.4).** Con **reposición = objetivo = 6**, primer mes **enero**, enero a julio, base por defecto e interruptor encendido, el KPI «Total sugerido» queda dentro de la tolerancia del spec. Con primer mes febrero sale algo menor, y es lo esperado.
+8. **Quiebre sin solución (caso 8.6).** Con «Desde» en enero y primer mes en marzo, la línea del caso marca «Quiebre» en enero y febrero, su primera sugerida cae en marzo y el KPI «En quiebre sin solución» la cuenta. Con «Desde» en febrero, enero deja de contar (valor por defecto).
+9. **Sin venta (caso 8.7).** La línea dice «Sin proyección», su IMI «sin venta» va en azul con ▲ y no tiene sugerida.
+10. **Tabla.**
+    - Agrupada por Grupo › Mundo, con subtotales arriba y ordenada por «Total sugerido» de mayor a menor.
+    - «Solo las que piden», la búsqueda y los filtros compartidos (selección única) funcionan; los KPIs cambian con los filtros y la búsqueda, pero no con «Solo las que piden».
+    - «Mínimo por llegada» con un valor atenúa las sugeridas menores sin cambiar ninguna cifra.
+    - En «Agrupar por», elige ninguna: salen 300 líneas con «Mostrar más», ordenadas, y el total de arriba no cambia al pulsarlo.
+    - Las columnas «Stock hoy» y «Stock al inicio de la ventana» se entienden.
+    - Debajo de la tabla, «Avisos del cálculo (N)» se despliega y se lee.
+11. **Recálculo.** Cambiar objetivo, reposición, ventana, primer mes o el interruptor es instantáneo y no muestra «Recalculando…». Pasar a «Solo decididas» sí lo muestra un momento, y donde hay decisiones pendientes las celdas dicen «sin decidir».
+12. **Colores.** Las bandas llevan glifo (▼▼, ▼, nada, ▲), la leyenda dice los rangos efectivos y el lector de pantalla lee el nombre de la banda. Con reposición 4, la banda ámbar desaparece; con objetivo 10, los meses repuestos se ven en verde, no en azul.
+13. **Panel del flujo.**
+    - Abre con el nombre de la línea y con un clic en la fila; cierra con Escape y con «atrás» del navegador (y «adelante» lo reabre).
+    - Muestra las cabeceras «antes de la ventana» y «después», el desglose de llegadas con OC y sin OC, «Compras que llegan» al desplegar las llegadas (con enlace a cada compra), el gráfico con la banda entre reposición y objetivo y los ▲, y la nota de cálculo por mes.
+    - Un ajuste manual recalcula al instante la fila, los KPIs y el gráfico, y la fila dice «con ajustes». Sigue ahí al recargar la pestaña, no está en otra ventana privada o en otra sesión, y «Quitar ajustes» lo borra.
+14. **(escribe) Guardar predeterminados (A, P o G).** Con el «sí» de Javier:
+    - cambia el objetivo a 7, pulsa «Guardar como predeterminados», escribe la nota «PRUEBA BF» y guarda: aparece la versión nueva en el historial;
+    - vuelve a guardar sin cambiar nada: «Ya eran los predeterminados» (no crea versión);
+    - abre la pantalla en dos pestañas, cambia algo en las dos y guarda primero en una y después en la otra: la segunda dice «Otra persona guardó predeterminados mientras tanto» y muestra los nuevos; cancélala;
+    - abre «Flujo mensual» enseguida: carga tan rápido como antes (no se recalcula en frío);
+    - **limpieza:** vuelve a objetivo 6.0 con la configuración de antes y guarda con la nota «PRUEBA BF: vuelta atrás». Comprueba que la pantalla abre otra vez como en el paso 3.
+15. **Excel.**
+    - «Descargar Excel» baja `necesidades-imi-6.0-3.0-aaaammdd.xlsx`.
+    - **Ábrelo en Microsoft Excel**, no solo en LibreOffice: abre sin «reparar», sin `#DIV/0!`, en Arial, con las celdas editables en amarillo y cuatro hojas (Resumen, Flujo, Llegadas y Por agrupación) con los totales `SUBTOTAL` arriba.
+    - Cambia «Objetivo» o «Reposicion» en Resumen: las sugeridas recalculan. Un ajuste en la fila amarilla «Ajuste» de la hoja Flujo cambia esa línea.
+    - Sin tocar nada, las cifras son las de la pantalla (puede haber ±1 u en algún empate).
+    - Repite la apertura en LibreOffice.
+16. **Celular (375 px).** Los parámetros se pliegan con un resumen («objetivo 6.0 · reposición 3.0 · …»), los KPIs van de dos en dos, cada línea es una tarjeta y el panel ocupa toda la pantalla, con la tabla desplazable.
+
+Además, en cada paso: no hay errores en la consola.
+
+**Validación de negocio (Javier).**
+- ¿Las sugeridas son las que pedirías con tu planilla?
+- ¿Se entiende la diferencia con el IMI a 12 meses del Flujo y con las sugerencias de Huecos?
+- ¿Siguen valiendo los valores por defecto de la §12 de la ficha? En particular: los meses de 8.2 y 8.3 según la fórmula; el comprador sin autor, fecha ni notas; el quiebre antes de la ventana que no cuenta; «Mínimo por llegada» apagado al abrir; y que Huecos y Necesidades convivan con reglas distintas.

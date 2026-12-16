@@ -370,6 +370,8 @@ Las cinco entradas de Configuración pierden su `roles: PLANIFICACION` por entra
 
 Entradas visibles al entrar por primera vez, sin contar títulos: admin 15, planner 9, gerente 7, comprador 7 (hoy: 27, 23, 25 y 10, todas a la vez). La única entrada que sale del menú es «Migración del prototipo (una vez)»; por eso el admin pasa de 27 a 26.
 
+> **Actualización de la `0.37.0 · Necesidades` (08l, decisión 512).** Compras suma «Necesidades de compra» después de «Flujo mensual» para los cuatro roles y pasa de 6 a 7 entradas. Los totales del menú quedan en admin 27, planner 24, gerente 26 y comprador 11, y las **entradas visibles al entrar por primera vez pasan a admin 16, planner 9, gerente 8 y comprador 8** (el planner no cambia porque entra con Compras plegado). Lo fija `tests/ux3.menu.test.ts`. La tabla de arriba se conserva como la construyó la `0.30.0`.
+
 **«Migración del prototipo»** sigue abriendo `/administracion/mesa-importar` para el admin (guard intacto). Se llega desde un enlace «Migración del prototipo (una vez)» en la Mesa de decisión anual, pestaña Láminas, junto a «Crear láminas desde Vector2» (pregunta 6):
 
 - visible solo para el admin (`esAdmin`);

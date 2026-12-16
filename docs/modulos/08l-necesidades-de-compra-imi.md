@@ -1,6 +1,8 @@
 # 08l · Necesidades de compra por IMI
 
-> **Estado: lista para construir.** Especificación del `arquitecto` (opus) del 2026-12-16, revisada el mismo día por el `arquitecto-revisor` (opus). Veredicto: «construible con ajustes», ya incorporados en esta versión. La revisión confirmó que la mecánica reproduce exacto el caso 8.4 del spec contra producción. Javier respondió la única pregunta bloqueante (P0, §12): **el objetivo puede ser igual al punto de reposición**. Las demás preguntas de §12 tienen valor por defecto y se construye con él salvo que Javier diga otra cosa.
+> **Estado: construida, pendiente de hito.** Lotes E1 y E2 construidos el 2026-12-16 en la rama `necesidades-e1`, para publicarse juntos como **`0.37.0 · Necesidades`**. Decisiones 512 a 525, migración `0061` (marcador `08L1`, validada en local y por aplicar en Vector2 antes del código). QA y seguridad con sus hallazgos corregidos. **Falta el hito BF con Javier**, que incluye abrir el Excel en un Excel real (hasta ahora solo se abrió en LibreOffice y con el evaluador de las pruebas) y confirmar los valores por defecto de §12. Lo que la construcción cambió respecto de esta especificación está en §13, y lo que hay que avisar al equipo, en §12.2.
+>
+> Especificación del `arquitecto` (opus) del 2026-12-16, revisada el mismo día por el `arquitecto-revisor` (opus). Veredicto: «construible con ajustes», ya incorporados en esta versión. La revisión confirmó que la mecánica reproduce exacto el caso 8.4 del spec contra producción. Javier respondió la única pregunta bloqueante (P0, §12): **el objetivo puede ser igual al punto de reposición**. Las demás preguntas de §12 se construyeron con su valor por defecto, pendientes de su veto.
 >
 > - **Pedido de Javier (2026-12-16):** «por otro lado dentro de compras construyamos este spec». El spec es `datos/specs/SPEC-necesidades-compra-imi.md`. Esa carpeta está ignorada por git y debe seguir así, porque el spec trae cifras reales de Lukers.
 >   - **Esta ficha no repite ninguna cifra real ni nombra las líneas de sus casos de prueba.** Cuando hace falta, cita «el caso 8.x del spec en `datos/specs/`».
@@ -11,8 +13,8 @@
 >   - la 509 y la BC (SEG 1, `0.36.0`);
 >   - la 510 y la BD (UX 12, `0.35.6`);
 >   - la 511 y la BE (08k, contacto del proveedor, `0.35.7 · Contactos`).
-> - **Una migración** (§2.3), con marcador `08L1`. Su número es el siguiente libre por orden de cierre (decisión 48). La 0059 y la 0060 son de SEG 1 y la 08k no lleva migración, así que **previsiblemente es la `0061`**. El `datos` lo confirma contra `supabase/migrations/` el día que cierra.
-> - **Versión propuesta:** la siguiente menor libre al cerrar, por la regla de la 491. Con el orden previsto (UX 12, SEG 1, 08k) es la **`0.38.0 · M8 l`**; si la 08k cierra después, esta toma la `0.37.0 · M8 l`. Dos lotes que se publican juntos (§9).
+> - **Una migración** (§2.3), con marcador `08L1`. Su número es el siguiente libre por orden de cierre (decisión 48). La 0059 y la 0060 son de SEG 1 y la 08k no lleva migración: **es la `0061`**, confirmada al construir.
+> - **Versión:** la siguiente menor libre al cerrar, por la regla de la 491. La 08k salió como parche (`0.35.7 · Contactos`) y SEG 1 conserva la `0.36.0`, así que esta es la **`0.37.0 · Necesidades`**. No se llama «M8 l», como proponía esta ficha, porque `tests/ux10.textos.test.ts` prohíbe «M8» en `src/` y la versión vive en `src/lib/version.ts` (§13). Dos lotes que se publican juntos (§9).
 > - **Esta pantalla no escribe compras, proyecciones ni stock.** Lo único que escribe son los parámetros predeterminados, con su historial (§2.3).
 
 ## 1. Objetivo
@@ -105,7 +107,7 @@ Al contrastar cada definición del §4 del spec con el código aparecen diferenc
 | `base_venta` | `text` | no | `check (base_venta in ('decidido_o_propuesto','solo_decididas'))` |
 | `nota` | `text` | sí | `check (char_length(nota) <= 200)` |
 | `perfil_id` | `uuid` | sí | FK a `perfiles(id)` `on delete set null`, con índice |
-| `usuario_nombre` | `text` | no | copia del nombre al guardar, `check (char_length(usuario_nombre) <= 120)` |
+| `usuario_nombre` | `text` | no | copia del nombre al guardar, `check (char_length(usuario_nombre) between 1 and 120)` (§13) |
 | `created_at` | `timestamptz` | no | `default now()` |
 
 - **Checks de conjunto:** `objetivo >= reposicion` (P0, igualdad permitida por Javier), `desde_offset <= hasta_offset` y `lead_meses <= hasta_offset`. Un `lead_meses` menor que `desde_offset` es válido: el primer mes efectivo es el mayor de los dos (R9).
@@ -121,8 +123,8 @@ Al contrastar cada definición del §4 del spec con el código aparecen diferenc
   - en la URL viajan meses absolutos;
   - la alternativa de meses fijos es la Q8.
 - **Inmutabilidad, igual que en 0052:**
-  - un trigger `before update` rechaza todo cambio salvo poner `perfil_id` en nulo;
-  - un trigger `before truncate` rechaza el truncado;
+  - un trigger por fila `before update or delete` rechaza `update` y `delete` para todos, `service_role` incluido, salvo el `update` que solo pone `perfil_id` en nulo (lo emite la FK al borrar un usuario);
+  - un trigger por sentencia `before truncate` rechaza el truncado (uno por fila no lo cubre). Entre los dos, la tabla rechaza `update`, `delete` y `truncate`;
   - los dos con **`create or replace trigger`**, nunca `drop trigger if exists` (regla del 2026-10-05 en `docs/DECISIONES.md`).
 - **Semilla:** la versión 1 con 6, 3, 1, 7, 2, `'decidido_o_propuesto'` y `usuario_nombre = 'Sistema'`, insertada con `where not exists`.
 - **Función** `guardar_parametros_necesidades(p_base_version integer, p_parametros jsonb, p_actor jsonb) returns jsonb`, igual que `guardar_parametros_teoricos`:
@@ -131,7 +133,7 @@ Al contrastar cada definición del §4 del spec con el código aparecen diferenc
   - con los mismos valores que la vigente, devuelve `sin_cambios` sin insertar;
   - si no, inserta `vigente + 1` y devuelve `guardada`.
 - **Seguridad:** RLS activo sin políticas. `revoke all` a `public`, `anon` y `authenticated`; `grant select, insert` a `service_role`. Las funciones (la de guardar y las de los triggers) son `security invoker`, con `search_path = ''` y `execute` solo para `service_role`, como en 0052.
-- **Migración** `supabase/migrations/0061_necesidades_parametros.sql` (número a confirmar), idempotente, con `scripts/humo-0061.sql` y el `insert` final en `migraciones_aplicadas`.
+- **Migración** `supabase/migrations/0061_necesidades_parametros.sql`, idempotente, con `scripts/humo-0061.sql` y el `insert` final en `migraciones_aplicadas`.
   - Es **inocua**: no toca tablas existentes, no cambia `flujo_huella_base()` y no hace backfill.
   - Se aplica con el MCP de Supabase solo a `vector-two`.
 
@@ -805,7 +807,7 @@ Viven en `tests/fixtures/necesidades.ts`, con números redondos inventados: ning
 ### 6.1 Antes de pedir el hito (QA, seguridad y pruebas)
 
 - [ ] `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build`, en verde.
-- [ ] Pruebas nuevas en verde:
+- [x] Pruebas nuevas en verde (12 archivos, 223 pruebas, más la integración contra Postgres):
   - `necesidades.calculo`: C-1 a C-10 e I-1 a I-6;
   - `necesidades.insumos`: N-1 a N-6;
   - `necesidades.esquemas`;
@@ -814,25 +816,25 @@ Viven en `tests/fixtures/necesidades.ts`, con números redondos inventados: ning
   - `necesidades.excel`: X-1 a X-4, con el evaluador que imita a Excel;
   - `necesidades.api`: A-1 a A-7;
   - `necesidades.estatico`: E-1.
-- [ ] `tests/api.guards.analizador.ts` reconoce las tres rutas, y los dos `GET` están en `LECTURAS_ABIERTAS_A_COMPRADOR` con su motivo.
-- [ ] Migración aplicada a `vector-two` (nunca a `lukers-compras`), con `scripts/humo-0061.sql` en verde:
+- [x] `tests/api.guards.analizador.ts` reconoce las tres rutas, y los dos `GET` están en `LECTURAS_ABIERTAS_A_COMPRADOR` con su motivo.
+- [ ] Migración aplicada a `vector-two` (nunca a `lukers-compras`), con `scripts/humo-0061.sql` en verde. *Al cerrar la rama: validada en local con el humo (45 comprobaciones) y la integración; falta aplicarla en Vector2 y regenerar los tipos.*
   - la semilla existe;
   - `update`, `delete` y `truncate` fallan;
   - `anon` y `authenticated` no leen;
   - la función devuelve `guardada`, `sin_cambios` y `parametros_cambiaron`;
   - los triggers se crean con `create or replace trigger`.
 - [ ] Guardar predeterminados no cambia `flujo_huella_base()`: se lee antes y después del `PUT`.
-- [ ] Prueba de concepto del parche de estilos del Excel aprobada antes de E2: abre sin reparaciones en Excel y en LibreOffice.
+- [ ] Prueba de concepto del parche de estilos del Excel aprobada antes de E2: abre sin reparaciones en Excel y en LibreOffice. *Hecha en LibreOffice y con el evaluador de las pruebas; **falta abrirlo en un Excel real**, y pasa al hito (§6.2, paso 14).*
 - [ ] Medido en producción:
   - respuesta ≤ 0.8 MB;
   - ≤ 0.4 s con la caché caliente;
   - en frío, ≤ el frío del Flujo más 1 s;
   - un cambio de objetivo recalcula la tabla en menos de 150 ms en la laptop de referencia.
-- [ ] `seguridad` (sonnet) sin hallazgos altos y `pruebas` (haiku) en VERDE o ÁMBAR justificado.
+- [ ] `seguridad` (sonnet) sin hallazgos altos y `pruebas` (haiku) en VERDE o ÁMBAR justificado. *Seguridad: el H2 (la nota de los predeterminados) quedó corregido. QA: hallazgos 3 a 8 corregidos.*
 
 ### 6.2 Hito con Javier: sección **BF** de `docs/pruebas/cowork-checklist.md`
 
-El `documentador` la escribe con el formato de BA y BB.
+Escrita en el checklist con el formato de BA y BB.
 
 1. **Menú y permisos.**
    - «Necesidades de compra» aparece después de «Flujo mensual» para los cuatro roles.
@@ -877,7 +879,7 @@ El `documentador` la escribe con el formato de BA y BB.
     - Con dos pestañas, la segunda en guardar ve el 409.
     - El Flujo no se recalcula en frío después de guardar.
 14. **Excel.**
-    - El nombre es correcto, y abre en Excel y en LibreOffice sin reparaciones y sin `#DIV/0!`.
+    - El nombre es correcto, y abre en Excel y en LibreOffice sin reparaciones y sin `#DIV/0!`. **Abrirlo en un Excel de verdad es obligatorio**: hasta el cierre solo se probó en LibreOffice.
     - Tiene cuatro hojas en Arial, con `SUBTOTAL` arriba.
     - Cambiar objetivo o reposición en las celdas amarillas recalcula, y un ajuste en la hoja Flujo cambia esa GMLam.
     - Las cifras sin tocar son las de la pantalla (±1 u en algún empate).
@@ -951,7 +953,7 @@ El `documentador` la escribe con el formato de BA y BB.
   - La variante `lateral` del `Modal`.
   - El panel: llegadas desde `/api/flujo/llegadas`, ajustes, gráfico y nota.
   - El Excel con fórmulas y estilos, con las pruebas X.
-- **Publicación.** Los dos lotes se publican juntos, como **`0.38.0 · M8 l`** (o la `0.37.0` si la 08k cierra después), con el hito BF.
+- **Publicación.** Los dos lotes se publican juntos, como **`0.37.0 · Necesidades`**, con el hito BF.
   - Si Javier quiere E1 antes (Q11), E1 toma la menor siguiente y E2 la que le sigue (regla de la 491).
   - Commits con prefijo `M8:`.
 
@@ -968,12 +970,12 @@ El `documentador` la escribe con el formato de BA y BB.
 9. **Coordinación con UX 11 y con UX 12** (`nav.ts`, `globals.css`, nombres de banda). Mitigación: E1 se construye sobre la versión publicada de UX 12, y las bandas siguen a UX 11.
 10. **Cambio en el `Modal`.** Mitigación: variante opcional; sin la prop, el marcado no cambia.
 11. **DOM pesado con «Solo las que piden» apagado.** Mitigación: grupos plegados por encima de 300 filas.
-12. **Registro de migraciones de PLAN §5 desactualizado** (todavía dice «siguiente libre: 0059»). Mitigación: el `documentador` lo corrige al registrar.
+12. **Registro de migraciones de PLAN §5 desactualizado** (decía «siguiente libre: 0059»). Corregido al cerrar: la `0061` es de esta ficha y la siguiente libre es la `0062`.
 13. **`/api/flujo/llegadas` con `grupo=linea:<gml_id>`** podría no traer todas las equivalencias de un GMLE. Mitigación: el `backend` lo verifica y, si no, se pide una vez por componente.
 
-## 11. Decisiones propuestas (512 a 525)
+## 11. Decisiones (512 a 525)
 
-Las registra el `documentador` cuando Javier apruebe la ficha.
+Registradas en `docs/DECISIONES.md` (2026-12-16), con los ajustes de la construcción de §13.
 
 | N.º | Decisión |
 |---|---|
@@ -990,9 +992,11 @@ Las registra el `documentador` cuando Javier apruebe la ficha.
 | 522 | Gráficos en SVG propio con geometría pura |
 | 523 | Excel con el SheetJS de la casa:<br>• fórmulas sin división dentro de `AND`, con valores en caché;<br>• nombres definidos y `SUBTOTAL` arriba;<br>• estilos con un parche de `styles.xml` y `calcPr`, validado con una prueba de concepto.<br>Nunca va texto de datos en una fórmula |
 | 524 | Los ajustes manuales viven en `sessionStorage` por perfil; se descartan los de meses ya cerrados y nunca llegan al servidor |
-| 525 | Versión menor siguiente al cerrar (previsiblemente `0.38.0 · M8 l`), hito BF, migración 0061 con marcador `08L1`, dos lotes publicados juntos y commits `M8:` |
+| 525 | Versión menor siguiente al cerrar, **`0.37.0 · Necesidades`** (sin «M8 l»: §13), hito BF, migración 0061 con marcador `08L1`, dos lotes publicados juntos y commits `M8:` |
 
-## 12. Preguntas para Javier
+## 12. Preguntas para Javier y avisos al equipo
+
+### 12.1 Preguntas para Javier
 
 **Respondida**
 
@@ -1001,12 +1005,12 @@ Las registra el `documentador` cuando Javier apruebe la ficha.
   - El caso 8.5 pasa a «objetivo 4 con reposición 5».
   - La revisión confirmó que el caso 8.4 solo cuadra con igualdad.
 
-**Abiertas.** Se construye con el valor por defecto salvo que Javier diga otra cosa.
+**Abiertas.** Se construyó con el valor por defecto; el hito BF le pide a Javier confirmarlas o vetarlas.
 
 - **Q1 · Mes de la segunda llegada en los casos 8.2 y 8.3.** Con la fórmula del propio spec, la sugerida entra en el mes en que el IMI base cae bajo la reposición: abril en 8.2 y mayo en 8.3. El spec rotula otro mes, aunque los importes coinciden exactos.
   - **Por defecto:** vale la fórmula, y el hito usa los meses calculados.
 - **Q2 · Qué ve el comprador.**
-  - **Por defecto:** ve el estado de decisión sin autor ni fecha, y el historial de predeterminados sin autores.
+  - **Por defecto:** ve el estado de decisión sin autor ni fecha, y el historial de predeterminados sin autores. Al construir se le quitó también la nota de los predeterminados (hallazgo H2 de seguridad, decidido por defecto).
   - **Alternativa:** que vea todo.
 - **Q3 · Quiebre antes de la ventana.**
   - **Por defecto:** los meses anteriores a «desde» muestran su banda, pero no cuentan como quiebre sin solución ni en el KPI.
@@ -1034,3 +1038,35 @@ Las registra el `documentador` cuando Javier apruebe la ficha.
 - **Q11 · Publicación.**
   - **Por defecto:** E1 y E2 juntos.
   - **Alternativa:** E1 primero.
+
+### 12.2 Para avisar al equipo
+
+Javier avisa al planner, al gerente de compras y a los compradores al publicar la `0.37.0 · Necesidades`:
+
+1. **Hay una pantalla nueva, Compras › «Necesidades de compra».** Dice qué conviene comprar, en qué mes y con qué IMI queda cada línea × agrupación de marca, con la política de punto de reposición e IMI objetivo. No compra nada ni cambia la proyección: es una ayuda para decidir.
+2. **Sus sugeridas no tienen por qué coincidir con las de Huecos ni con las del Flujo.** Huecos y el Flujo buscan no bajar de IMI 4 medido a 12 meses; esta pantalla repone cuando el IMI a 3 meses cae bajo la reposición y lleva al objetivo. Son dos reglas distintas sobre los mismos datos.
+3. **Los ajustes manuales del panel quedan solo en esa pestaña del navegador.** No los ve nadie más y se pierden al cerrar la pestaña. Para compartir un escenario, se comparte el enlace (lleva los parámetros), no los ajustes.
+4. **«Guardar como predeterminados» cambia cómo abre la pantalla para todos.** Lo pueden hacer admin, planner y gerente de compras; queda en el historial con la versión y la fecha.
+
+## 13. Cambios respecto a la especificación (construcción, 2026-12-16)
+
+Lo construido sigue la ficha salvo en estos puntos. Los de fondo están también en las decisiones 512 a 525.
+
+| Punto | Qué decía la ficha | Qué se construyó | Por qué |
+|---|---|---|---|
+| Nombre de la versión (§9, 525) | `0.38.0 · M8 l` o `0.37.0 · M8 l` | **`0.37.0 · Necesidades`** | `tests/ux10.textos.test.ts` prohíbe «M8» en `src/`, y la versión vive en `src/lib/version.ts`. La 08k salió como parche, así que la menor siguiente después de SEG 1 es la `0.37.0` |
+| Rótulos de la tabla y del KPI (§4.3, §4.5) | Columna «GMLam» y KPI «GMLam que piden» | Columna **«Línea · agrupación»** y KPI **«Líneas que piden»**. «GMLam» queda en el código y como encabezado de las hojas Flujo y Llegadas del Excel | En pantalla se lee mejor sin la sigla |
+| Avisos (§4.10) | En un `AvisoPie` plegable debajo de la tabla | En un `<details>` **«Avisos del cálculo (N)»** debajo de la tabla; `descuadre_flujo` sigue arriba en ámbar | Mismo comportamiento con el elemento nativo, que ya se abre y cierra con teclado |
+| Tabla sin agrupar (§4.5) | Solo decía que por encima de 300 filas los grupos arrancan plegados | Sin agrupación se pintan **300 filas con «Mostrar más»**. Se ordenan todas antes de cortar y el total suma todas las visibles | Sin grupos no hay nada que plegar, y pintar miles de filas traba el navegador. Ordenar después de cortar mostraba las 300 primeras sin orden real (hallazgo 4 de QA) |
+| Gráfico «Sugerido por mes» (§4.4) | Desplazable solo en el celular | Dentro de un `ContenedorDesplazable` siempre que no quepa | Con muchos meses no cabía en su recuadro; la región desplazable lleva nombre y solo toma el foco si desborda, como las tablas del kit (hallazgo 5 de QA) |
+| Columnas del panel (§4.6) | De k′+1 hasta min(hasta + 3, H), más los extra | De k′+1 hasta **hasta + 3**; las que pasan de H son los meses de venta extendida | Así siempre se ve la venta que usa el IMI del último mes de la ventana |
+| Detalle de llegadas del panel (§4.6) | Filas expandibles dentro de la tabla del flujo | Se pide a `/api/flujo/llegadas` **solo al desplegar** «Llegadas registradas» y se muestra en una tabla aparte, **«Compras que llegan»**, por mes, con «N u de otras líneas» para el comprador | El panel abre sin esperar una segunda lectura, que solo se hace si alguien quiere ver las compras, y la tabla del flujo queda en una fila por concepto |
+| `Modal` lateral (§4.6) | Unos 60 % del ancho en escritorio, pantalla completa en el celular | 100 % en el celular, **75 % en tableta** y 60 % desde 1024 px | Un escalón intermedio entre el celular y el escritorio; el `<dialog>`, el foco y Escape no cambian |
+| `SUMIFS` de «Por agrupación» (§4.7) | Compara contra la celda con el nombre | Cruza por un **número de agrupación** escrito en una columna de Resumen | Ningún texto de datos entra en la fórmula ni en la comparación, y dos agrupaciones de nombre parecido no se mezclan |
+| Trigger de inmutabilidad (§2.3) | `before update` más `before truncate` | El trigger por fila es **`before update or delete`**; el de `truncate` sigue aparte. La tabla rechaza `update`, `delete` y `truncate` | La ficha pedía rechazar `delete` en R25 y en el humo, pero el trigger de §2.3 no lo nombraba |
+| `check` de `usuario_nombre` (§2.3) | `char_length <= 120` | **`between 1 and 120`** | Un autor vacío no tiene sentido; la función ya exigía el nombre |
+| 400 del `PUT` (§3.4) | 400 `parametros_invalidos` | 400 `parametros_invalidos` con **«Los parámetros enviados no son válidos.»**, sin el texto de zod | El mensaje de zod salía en inglés (hallazgo 8 de QA) |
+| Nota de los predeterminados (§3.3) | Viajaba a todos los roles; solo `usuario_nombre` se recortaba | La nota, en la vigente y en el historial, **solo viaja a quien ve autores**, y el diálogo muestra «Nota» y «Por» solo si llegan | Una nota libre puede nombrar a quien guardó (hallazgo H2 de seguridad, decidido por defecto) |
+| Ventana del enlace (§3.2) | Fuera del horizonte se ajusta con aviso | Igual, y además: dentro del horizonte una ventana incoherente sigue siendo error, y los avisos de la URL se acumulan en vez de pisarse | Una URL vieja con varios parámetros malos perdía avisos (hallazgos 6 y 7 de QA) |
+
+**Aparte.** La puerta de calidad de esta entrega encontró que los buscadores con espera (`useTextoDiferido`) no filtraban en Chromium por llamar a `setTimeout` como método de un objeto. Como afectaba a producción, el arreglo salió solo como `0.35.8 · Búsqueda` y esta rama lo incorporó por fusión.
