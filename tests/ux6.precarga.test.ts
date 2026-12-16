@@ -76,9 +76,10 @@ describe("R-6 · precarga del menú por intención sostenida", () => {
   it("el menú usa `EnlaceMenu` (logo y entradas): ningún `<Link>` suelto; empieza sin precarga y decide con `prefetchDeEnlace`", () => {
     const sidebar = fuente("src/components/layout/sidebar.tsx");
     expect(sidebar).not.toMatch(/<Link\b(?![^>]*\{\.\.\.props\})/);
-    // Logo, entradas y (M16, ficha 16 §4.2) la versión al pie, que abre «Acerca de Vector2».
-    expect(sidebar.match(/<EnlaceMenu\b/g)).toHaveLength(3);
+    // Logo, entradas, (M16, ficha 16 §4.2) la versión al pie, que abre «Acerca de Vector2», y (SEG 1 §4.1) «Mi cuenta», también al pie.
+    expect(sidebar.match(/<EnlaceMenu\b/g)).toHaveLength(4);
     expect(sidebar).toMatch(/<EnlaceMenu\s+href="\/acerca"/);
+    expect(sidebar).toMatch(/<EnlaceMenu\s+href="\/cuenta"/);
     expect(sidebar).toMatch(/<EnlaceMenu ref=\{enlaceInicio\} href="\/"/);
     expect(sidebar).toMatch(/<EnlaceMenu\s+href=\{hrefConFiltros\(l, pathname, leerParametro\)\}/);
     expect(sidebar).toContain("useState<number | null>(null)");

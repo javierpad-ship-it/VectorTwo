@@ -5,6 +5,7 @@ import { pasoVacioSchema } from "@/lib/ia/esquemas";
 import { pasoGM } from "@/lib/ia/servicio-pasos";
 import { leerSegmentos } from "@/lib/proyeccion/rutas";
 import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 type Params = { params: Promise<{ id: string; corridaId: string; clave: string }> };
 
@@ -20,6 +21,8 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest, { params }: Params) {
   const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("ia_paso", perfil.id);
+  if (freno) return freno;
 
   const s = await leerSegmentos(params, ["id", "corridaId"], "Corrida no encontrada.");
   if (s.respuesta) return s.respuesta;

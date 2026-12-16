@@ -26,11 +26,24 @@ export type EstadoConduccionEvaluacion = {
   porGm: Record<string, AvanceGm>;
   costoUsd: number;
   esperando: boolean;
+  /** Milisegundos de la espera en curso por un `429` del límite de frecuencia (`null` si no se espera por eso). */
+  esperaLimiteMs: number | null;
   deteniendo: boolean;
   error: ErrorAccion | null;
 };
 
-export const CONDUCCION_INACTIVA: EstadoConduccionEvaluacion = { fase: "inactiva", evaluacion: null, plan: [], preparando: null, porGm: {}, costoUsd: 0, esperando: false, deteniendo: false, error: null };
+export const CONDUCCION_INACTIVA: EstadoConduccionEvaluacion = {
+  fase: "inactiva",
+  evaluacion: null,
+  plan: [],
+  preparando: null,
+  porGm: {},
+  costoUsd: 0,
+  esperando: false,
+  esperaLimiteMs: null,
+  deteniendo: false,
+  error: null,
+};
 
 export const claveAvance = (pliegue: string, gm: string) => `${pliegue}|${gm}`;
 
@@ -38,6 +51,8 @@ export function useConducirEvaluacion(alTerminar?: () => void) {
   const [estado, setEstado] = useState<EstadoConduccionEvaluacion>(CONDUCCION_INACTIVA);
   const inicio = useAccion();
   const detener = useRef(false);
+  /** Corta las esperas del bucle (`esperarMs`) al pulsar «Detener» o al desmontar. */
+  const corte = useRef<AbortController | null>(null);
   const montado = useRef(true);
   const alTerminarRef = useRef(alTerminar);
 
@@ -46,12 +61,15 @@ export function useConducirEvaluacion(alTerminar?: () => void) {
     alTerminarRef.current = alTerminar;
     return () => {
       montado.current = false;
+      corte.current?.abort();
     };
   }, [alTerminar]);
 
   const correr = useCallback(async (r: RespuestaIniciarEvaluacionApi) => {
     const id = r.evaluacion.id;
     detener.current = false;
+    const control = new AbortController();
+    corte.current = control;
     const poner = (f: (e: EstadoConduccionEvaluacion) => EstadoConduccionEvaluacion) => {
       if (montado.current) setEstado(f);
     };
@@ -63,8 +81,9 @@ export function useConducirEvaluacion(alTerminar?: () => void) {
       urlPaso: (i) => `${rutaEvaluaciones}/${id}/gm/${encodeURIComponent(i.gm_clave)}/paso`,
       cuerpoPaso: (i) => ({ pliegue: i.pliegue }),
       llamar: (url, cuerpo) => api.post(url, cuerpo),
-      esperar: esperarMs,
+      esperar: (ms) => esperarMs(ms, control.signal),
       detenida: () => detener.current || !montado.current,
+      alEsperarLimite: (ms) => poner((e) => ({ ...e, esperaLimiteMs: ms })),
       antesDeGm: async (i) => {
         const pliegue = i.pliegue;
         if (!pliegue || preparados.has(pliegue)) return;
@@ -89,7 +108,8 @@ export function useConducirEvaluacion(alTerminar?: () => void) {
       const extra = `No se pudo ${hayQueCancelar ? "cancelar" : "leer"} la evaluación: ${mensajeError(e)}`;
       error = error ? { ...error, mensaje: `${error.mensaje} ${extra}` } : { mensaje: extra, codigo: codigoDeError(e) };
     }
-    poner((e) => ({ ...e, fase: "terminada", evaluacion, preparando: null, esperando: false, deteniendo: false, error }));
+    if (corte.current === control) corte.current = null;
+    poner((e) => ({ ...e, fase: "terminada", evaluacion, preparando: null, esperando: false, esperaLimiteMs: null, deteniendo: false, error }));
     alTerminarRef.current?.();
   }, []);
 
@@ -104,6 +124,7 @@ export function useConducirEvaluacion(alTerminar?: () => void) {
 
   const pedirDetener = useCallback(() => {
     detener.current = true;
+    corte.current?.abort();
     setEstado((e) => ({ ...e, deteniendo: true }));
   }, []);
 

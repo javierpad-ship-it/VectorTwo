@@ -11,6 +11,7 @@ import { insertarMapeosSiNoExisten, leerMapeos, type MapeoInsert } from "@/lib/v
 import { nombreDeUsuario } from "@/lib/ventas/http";
 import { columnasDeOrigen, planificarImportacionMapeos } from "@/lib/ventas/mapeos";
 import type { ImportarMapeosRespuesta } from "@/lib/ventas/tipos-mapeo";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * Importador de mapeos (`requirePlanner`) con las cabeceras del CSV de
@@ -25,6 +26,8 @@ import type { ImportarMapeosRespuesta } from "@/lib/ventas/tipos-mapeo";
 export async function POST(request: NextRequest) {
   const { perfil, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, importarMapeosSchema);
   if (respuesta) return respuesta;

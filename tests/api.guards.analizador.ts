@@ -351,6 +351,8 @@ export const ESCRITURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
   "src/app/api/compras/[id]/lineas/route.ts#POST", // 08g, D-08g-1 y decisión 109 (agregar línea: el comprador, solo a sus borradores)
   "src/app/api/compras/[id]/lineas/[lineaId]/route.ts#PATCH", // 08g, D-08g-1 y decisión 109 (editar línea: el comprador, solo en sus borradores)
   "src/app/api/compras/[id]/lineas/[lineaId]/route.ts#DELETE", // 08g, D-08g-1 y decisión 109 (quitar línea: el comprador, solo de sus borradores)
+  // SEG 1, decisión 509: «Mi cuenta», cada persona cambia SU propia contraseña (los cuatro roles); pide la actual y frena a 5 por 15 minutos.
+  "src/app/api/cuenta/clave/route.ts#POST",
 ]);
 
 /**

@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import type { Database } from "./database.types";
 import { supabaseAnonKey, supabaseUrl } from "./env";
+import { opcionesCookieSesion } from "./cookies";
 
 /**
  * Cliente ligado a la sesión del usuario que hace la petición (lee las
@@ -13,6 +14,7 @@ export async function supabaseServer() {
   const cookieStore = await cookies();
 
   return createServerClient<Database>(supabaseUrl(), supabaseAnonKey(), {
+    cookieOptions: opcionesCookieSesion(),
     cookies: {
       getAll() {
         return cookieStore.getAll();

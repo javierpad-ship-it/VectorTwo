@@ -2278,11 +2278,52 @@ Pedido de Javier del 2026-12-16: «que no se pueda cargar una compra si es que l
   - **Versión `0.35.7 · Contactos`, parche.** La ficha proponía una menor por la regla de la 491 (función nueva visible). Se publica como parche, antes de SEG 1, para no renumerar esa entrega, que ya tenía la `0.36.0` anotada en sus migraciones aplicadas. Es una excepción a la 491, no un cambio de la regla. Commits `M8:`.
   - *Descartado:* bloquear al crear el borrador (no pedido); aplicar la regla a las compras existentes (Javier las exime); la columna `exenta_contacto`; que el importador siga creando proveedores o que solo rechace sin ofrecer resolver; un trigger o un chequeo dentro de las funciones plpgsql (reescribir cinco funciones recientes para cerrar una carrera inofensiva); exigir teléfono y correo en el esquema del contacto (el proveedor existe antes que su contacto); ocultar los botones en vez de apagarlos con explicación; poner teléfono y correo en la plantilla; abrir la ficha del proveedor en otra pestaña; y bloquear la logística.
 
+## 2026-12-16 · SEG 1 (`0.36.0 · SEG 1`): correcciones del diagnóstico de seguridad del 2026-12-15 (decisión 509)
+
+Ficha `docs/modulos/seg1-correcciones-diagnostico.md`, ajustada con la revisión independiente del `arquitecto-revisor` (§13) y las respuestas de Javier (§12); lo que se apartó al construir está en su §15. Migraciones `0059` (auditoría de usuarios y último admin) y `0060` (borrar `prueba_conexion`), aplicadas en Vector2 el 2026-12-16 antes del código. Rutas nuevas `POST /api/cuenta/clave` y `GET /api/usuarios/eventos`, pantalla nueva `/cuenta`. Hito: sección **BC** del checklist.
+
+**Números.** Toma la **509**, reservada desde UX 10. Siguen reservadas: de la **505** a la **508** para UX 11, de la **512** en adelante para 08l (Necesidades de compra por IMI, hito BF) y la **495** para la 16b, en pausa (sección AZ).
+
+- **509 · SEG 1: la app cierra los hallazgos del diagnóstico que gobierna el código, sin cerrar ninguna sesión vigente al publicar.**
+  - **Decisiones de Javier que enmarcan la entrega** (2026-12-15 y 2026-12-16):
+    - **no se cambia `.claude/settings.json`** (D-05). Palabras de Javier: «Mis agentes no necesitan autorización. Otros agentes no pueden escribir en la base de datos». Queda como **riesgo aceptado**: los agentes conservan `apply_migration` y `execute_sql` sin pedir permiso. La mitigación opcional, sin tocar permisos, es acotar el MCP de Supabase al proyecto de Vector2 (ficha §10.6);
+    - **no hay tope de sesiones, ni expiración por inactividad, ni MFA obligatorio** (D-01, D-03). «No quiero que mi sesión se cierre». `maxAge` sigue en 400 días y en el panel no se toca nada de «Sessions»;
+    - **se borra `prueba_conexion`** (D-16). Javier la verificó: 0 filas, una columna y sin dependencias;
+    - **«Cerrar sesión» es local**: cierra solo el dispositivo donde se pulsa;
+    - **el mínimo de la contraseña sigue en 8** (`MIN_PASSWORD` y el panel). Se descartó subirlo a 12;
+    - **el historial de usuarios es solo para el admin**. El gerente de compras no lo ve;
+    - **en «Mi cuenta», cambiar la clave cierra las otras sesiones** de esa persona y conserva la del equipo en uso. Javier lo aceptó porque la alternativa, `admin.updateUserById`, probablemente cierra todas, también la del equipo en uso, y eso no se puede confirmar sin probarlo. El hito BC-D lo mide.
+  - **Tres cierres de sesión, todos a propósito.** «Cerrar sesión» (`signOut({ scope: "local" })`, que revoca esa sesión en el servidor); cambiar la propia contraseña en «Mi cuenta»; y que el admin cambie la contraseña de otra persona, que cierra las sesiones de esa persona como efecto de Auth. El diálogo del admin lo avisa («Se cerrarán sus sesiones abiertas.») y el hito BC-E1 lo mide; si no se cerraran, se cambia el aviso y el corte garantizado sigue siendo «Desactivar». Para cerrar todo desde un equipo compartido, la persona cambia su contraseña.
+  - **Cookie (D-04):** `Secure` en producción (`opcionesCookieSesion`, en servidor, navegador y proxy), sin `HttpOnly`, con `SameSite=Lax` y 400 días. `HttpOnly` exige rehacer el login y el logout por servidor: queda fuera.
+  - **CSP (D-07):** la etapa 1 pasa de Report-Only a **aplicada**, sin `'unsafe-eval'`. Para eso zod corre sin JIT en el navegador: `src/instrumentation-client.ts`, que Next ejecuta antes que la app, fija `z.config({ jitless: true })`. Interruptor de emergencia `CSP_SOLO_OBSERVAR=1`: vuelve a solo observar, solo vale `1` y se lee al construir, así que cambiarlo exige un build nuevo. Report-Only vuelve con la etapa 2 (nonce), que tendrá su ficha.
+  - **Origen (D-08):** `requireUser`, y con él los cuatro guards, rechaza con **403 `origen_no_permitido`** cualquier petición a `/api` con `Sec-Fetch-Site` distinto de `same-origin` y `none`, o sin ella pero con un `Origin` ajeno, mal formado o `"null"`, antes de crear el cliente de Supabase. Sin las dos cabeceras, pasa. Va en los guards y no en el proxy: con `/api` en el matcher, Next clonaría en memoria el cuerpo de cada petición antes de autenticar, con corte silencioso a 10 MB.
+  - **`X-Robots-Tag: noindex, nofollow`** en toda respuesta (D-18), sin `robots.txt` público.
+  - **Historial de usuarios (D-06):** tabla `usuario_eventos` de solo inserción, sin FK en actor ni objetivo para sobrevivir al borrado, con ocho acciones y `antes`/`despues` limitados a correo, nombre, rol y estado por un trigger. Crear y editar pasan por `guardar_perfil_usuario` (perfil y eventos en una transacción); cambiar la contraseña y eliminar se registran apenas Auth responde. Pestaña «Historial» en Usuarios, solo para el admin.
+  - **Último admin atómico (D-11):** trigger `perfiles_conserva_admin` con candado de aviso, también contra la cascada desde Auth. Dos admins que se degradan a la vez no pueden dejar el sistema sin admin: uno recibe 409 `ultimo_admin`.
+  - **Contraseña (D-02, parte):** «Mi cuenta» (`/cuenta`, los cuatro roles) pide la actual, la verifica con un cliente desechable y cambia con `auth.updateUser` de la sesión, desde el servidor. El admin ya no cambia su propia contraseña desde Usuarios (409 `usar_mi_cuenta`); en el PATCH de admin la contraseña va sola (400 `clave_sola`). Largo entre 8 y 72.
+  - **Límites de frecuencia (D-09):** por perfil y grupo, en recálculos, cálculos, importadores, IA y el cambio de la propia contraseña, con **429 `demasiadas_solicitudes` y `Retry-After`**. Los limitadores viven en `globalThis` para que no se multipliquen por *bundle*. El texto dice la espera en minutos cuando pasa de 90 segundos. La carga de venta por tandas queda fuera.
+  - **Logs (D-12):** ningún `console.*` de `src/` lleva `details` ni valores de fila; los mensajes de base pasan por `sanearMensajeDb`, salvo una lista cerrada de errores de Auth.
+  - **CI (D-14):** acciones fijadas por SHA, `.github/dependabot.yml` semanal (sin saltos mayores, sin `xlsx`, sin fusión automática) y `npm audit fix` sin `--force`.
+  - **Segunda excepción a «Migraciones sin `DROP`»:** la `0060`, `drop table if exists public.prueba_conexion` sin `cascade`, sola en su archivo. Vale solo para una tabla residual sin dependencias verificada por Javier.
+  - **Panel, antes de publicar:** «Secure password change» en OFF y la protección de contraseñas filtradas activada (ficha §10.1). No activar el CAPTCHA ni «Single session per user» sin rediseñar: los dos romperían el login o la verificación de «Mi cuenta».
+  - **Desvíos al construir** (ficha §15):
+    - el tope de `importacion` es **120 por 10 minutos**, no 40: el catálogo de la Mesa pide una vista previa por cada GML que se marca y una sesión normal pasa de 30;
+    - el cálculo de Curvas tiene un grupo propio, **`calculo_curvas`, de 600 por 10 minutos**, por el uso medido: la vista de trabajo lo llama en cada pausa de un ajuste y con 60 se frenaba a los pocos minutos;
+    - **`calculo_agrupacion` (60) queda solo para `aplicar-curva`**, que escribe;
+    - `npm audit fix` tocó dos dependencias de producción, **`semver`** (dentro de `sharp`) y **`source-map-js`**, con cambios compatibles; `npm audit` queda en 0;
+    - los SHA de las acciones se resolvieron con **`git ls-remote`**, no con `gh api`;
+    - el código **`clave_sola` lo pone la ruta**, porque un `refine` de zod solo da el texto;
+    - el aviso del diálogo del admin sigue siendo **«Contraseña de X actualizada.»**, el que ya había;
+    - la lista de Usuarios **no tiene tarjetas en el celular**, así que la fila propia solo cambia en la tabla;
+    - el bucle de la IA **reintenta ante un 429** (hasta 3 veces, esperando `Retry-After`) en vez de cortar la corrida, con un aviso visible y una espera que «Detener» corta.
+  - **Versión `0.36.0 · SEG 1`, menor** por la regla de las 298 y 491: rutas, pantalla y migraciones nuevas. Va después de la `0.35.7 · Contactos`, que se publicó como parche para no renumerarla. Commits `SEG 1:`.
+  - *Descartado:* `HttpOnly` con el login de hoy; borrar `auth.sessions` con una función `security definer`; `admin.updateUserById` para el cambio propio (cerraría también la sesión en uso); las casillas «cerrar sus sesiones» y «cerrar mis otras sesiones»; el chequeo de origen en el proxy con `/api` en el matcher; subir el mínimo de la contraseña a 12; un receptor de informes de CSP; `robots.txt` público; FK `on delete set null` en el historial; y `'unsafe-eval'` en la CSP para zod.
+
 ## 2026-12-16 · 08l (`0.37.0 · Necesidades`): Necesidades de compra por IMI (decisiones 512 a 525)
 
 Pedido de Javier del 2026-12-16: «dentro de compras construyamos este spec». El spec vive en `datos/specs/` (ignorada por git, porque trae cifras reales) y aquí no se repite ninguna. Ficha `docs/modulos/08l-necesidades-de-compra-imi.md`, revisada por el `arquitecto-revisor` (opus) antes de construir; lo que la construcción cambió está en su §13 y lo que hay que avisar al equipo, en su §12. Dos lotes (E1: cálculo, entradas y tabla; E2: panel y Excel) que se publican juntos. Una migración, la `0061` (marcador `08L1`). Hito: sección **BF** del checklist.
 
-**Números.** Toma de la **512** a la **525**. Siguen reservadas de la **505** a la **508** para UX 11, la **509** para SEG 1 (`0.36.0`, hito BC) y la **495** para la 16b, en pausa (sección AZ).
+**Números.** Toma de la **512** a la **525**. Siguen reservadas de la **505** a la **508** para UX 11 y la **495** para la 16b, en pausa (sección AZ); la **509** es de SEG 1 (`0.36.0`, hito BC), que se publica antes.
 
 **Valores por defecto adoptados, pendientes de veto de Javier.** Javier respondió solo la pregunta bloqueante (P0: el objetivo puede ser igual al punto de reposición). Las demás de la §12 de la ficha se construyeron con su valor por defecto, y el hito BF le pide confirmarlas:
 

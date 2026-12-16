@@ -31,6 +31,7 @@ import { arbolDe, conflicto, db, fallaBase, fallaInterna, leerCtx, valoresDeCorr
 import { moverGml } from "./servicio-composicion";
 import { aperturasDeLamina, aperturasPorGml, vector2Lamina } from "./tiendas";
 import type { DecisionPreviaApi, PerfilAsignableApi, ResultadoDecisionesApi, TiendaImportadaApi, ValorTienda, VistaPreviaDecisionesApi } from "./tipos-api";
+import { sanearMensajeDb } from "@/lib/api/errores-db";
 
 /**
  * Importador «solo decisiones» del prototipo (ficha E1c «Láminas desde Vector2», §5.2). Las reglas son puras (`importar-decisiones.ts`:
@@ -394,7 +395,7 @@ export async function importarDecisiones(cuerpo: ImportarDecisionesCuerpo, actor
       if (Object.keys(x.doc.eqmix).length > 0) {
         const g = await crearGruposGmle(d, x.lamina_id, gruposDeEqmix(x.doc.eqmix));
         if (g.error) {
-          console.error("[mesa] importar decisiones: grupos de GMLE", x.lamina_id, g.error.message);
+          console.error("[mesa] importar decisiones: grupos de GMLE", x.lamina_id, sanearMensajeDb(g.error.message));
           resultado.omitidas.push({ id: x.doc.id, motivo: "error_base", texto: MENSAJES.importacion_error_base });
           continue;
         }
@@ -405,7 +406,7 @@ export async function importarDecisiones(cuerpo: ImportarDecisionesCuerpo, actor
       if (!autor) continue;
       const reg = await registrarDecision(d, registroDe(p.data, x, autor, eqmixImportado(x.doc.eqmix, ids), venta.data));
       if (reg.error) {
-        console.error("[mesa] importar decisiones: registrar", x.lamina_id, reg.error.message);
+        console.error("[mesa] importar decisiones: registrar", x.lamina_id, sanearMensajeDb(reg.error.message));
         resultado.omitidas.push({ id: x.doc.id, motivo: "error_base", texto: MENSAJES.importacion_error_base });
         continue;
       }

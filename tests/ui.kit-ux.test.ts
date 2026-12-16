@@ -12,7 +12,7 @@ import { Chips } from "../src/components/ui/chips";
 import { Checkbox } from "../src/components/ui/checkbox";
 import { DataTable } from "../src/components/ui/data-table";
 import { clasesControl } from "../src/components/ui/form";
-import { validarClaveNueva } from "../src/app/(app)/usuarios/clave-nueva";
+import { validarClaveNueva } from "../src/lib/usuarios/clave-nueva";
 
 /** Arreglos rápidos 10, 11, 13 y 14 del informe UX 2026-12-07 (M12, A7, B4, M11). */
 

@@ -1,7 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requirePlanner } from "@/lib/auth/guard";
 import { error, leerCuerpo, ok } from "@/lib/api/respuestas";
-import { traducirErrorDb } from "@/lib/api/errores-db";
+import { sanearMensajeDb, traducirErrorDb } from "@/lib/api/errores-db";
 import { leerUnidadesMensuales } from "@/lib/reportes/consultas";
 import { unidadesMensualesSchema } from "@/lib/reportes/esquemas";
 import { armarUnidadesMensuales, UNIDADES_MENSUALES_VACIAS } from "@/lib/reportes/unidades-mensuales";
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   try {
     return ok<UnidadesMensuales>(armarUnidadesMensuales(data, ids === null ? null : ids.length));
   } catch (e) {
-    console.error("[reportes] unidades mensuales: respuesta inesperada de la base", e);
+    console.error("[reportes] unidades mensuales: respuesta inesperada de la base", e instanceof Error ? sanearMensajeDb(e.message) : e);
     return error("No se pudieron leer las unidades por mes. Inténtalo de nuevo.", 500);
   }
 }

@@ -22,7 +22,9 @@ export function BotonSalir({
     // La caché de catálogos vive en la memoria de la pestaña y salir no recarga: se vacía y se cierra para quien sale antes de cerrar la
     // sesión (ficha UX 6, §3.3.2; seguridad M1: una lectura tardía con esta sesión ya no la vuelve a llenar).
     cerrarCatalogos();
-    await supabaseBrowser().auth.signOut();
+    // SEG 1 (§3.11, decisión 509): cierra SOLO este dispositivo. auth-js revoca esta sesión en el servidor y borra la cookie; las demás
+    // sesiones de la persona (otro navegador, el teléfono) siguen abiertas.
+    await supabaseBrowser().auth.signOut({ scope: "local" });
     router.replace("/login");
     router.refresh();
   }

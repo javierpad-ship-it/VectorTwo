@@ -46,3 +46,14 @@ export function motivoRechazo(
   }
   return null;
 }
+
+export const MENSAJE_USAR_MI_CUENTA = "Tu propia contraseña se cambia en Mi cuenta.";
+
+/**
+ * SEG 1 (§3.5.2, R6 a): el admin no cambia su propia contraseña desde Usuarios (`409 usar_mi_cuenta`). `admin.updateUserById` con
+ * contraseña cierra todas las sesiones de la cuenta, incluida la del equipo en uso, y el cambio propio tiene que pedir la contraseña actual
+ * («Mi cuenta», `POST /api/cuenta/clave`). Se mira ANTES de tocar Auth.
+ */
+export function motivoCambioClave(actorId: string, objetivoId: string): string | null {
+  return actorId === objetivoId ? MENSAJE_USAR_MI_CUENTA : null;
+}

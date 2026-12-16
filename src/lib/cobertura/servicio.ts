@@ -25,6 +25,7 @@ import { anioDeMesa, armarCobertura, horizonteCobertura, type AnioMesa, type Can
 import { acumularMeses, type AgrupacionMaestro } from "./reparto";
 import { COBERTURA_POR_DEFECTO, COMPRADOR_VE_CIFRAS_PLAN, VERSION_METODO_COBERTURA } from "./parametros";
 import type { CodigoAvisoCobertura, CodigoAvisoLinea, CoberturaApi, LineaCoberturaApi } from "./tipos-api";
+import { sanearMensajeDb } from "@/lib/api/errores-db";
 
 /**
  * Servicio de `GET /api/cobertura` (ficha 16 §3.4, M16). Lee con `supabaseAdmin()` (a través de los servicios de la mesa, del Flujo y de 07k), arma
@@ -259,13 +260,13 @@ async function maestroAgrupaciones(d: Db): Promise<AgrupacionMaestro[] | null> {
   try {
     const [nombres, todas] = await Promise.all([leerNombresAgrupacionesMarca(d), leerAgrupacionesMarcaTodas(d)]);
     if (nombres.error || todas.error) {
-      console.error("[cobertura] no se pudo leer el maestro de agrupaciones de marca", (nombres.error ?? todas.error)?.message);
+      console.error("[cobertura] no se pudo leer el maestro de agrupaciones de marca", sanearMensajeDb((nombres.error ?? todas.error)?.message));
       return null;
     }
     const orden = new Map(nombres.data.map((a) => [a.id, { orden: typeof a.orden === "number" ? a.orden : null }]));
     return todas.data.map((a) => ({ id: a.id, nombre: a.nombre, orden: orden.get(a.id)?.orden ?? null, activa: a.activo }));
   } catch (e) {
-    console.error("[cobertura] no se pudo leer el maestro de agrupaciones de marca", e instanceof Error ? e.message : e);
+    console.error("[cobertura] no se pudo leer el maestro de agrupaciones de marca", e instanceof Error ? sanearMensajeDb(e.message) : e);
     return null;
   }
 }
@@ -301,7 +302,7 @@ async function stockEstricto(ctx: Ctx): Promise<Salida<ContextoStock>> {
     }
     return listo(r.data);
   } catch (e) {
-    console.error("[cobertura] stock y llegadas no disponibles", e instanceof Error ? e.message : e);
+    console.error("[cobertura] stock y llegadas no disponibles", e instanceof Error ? sanearMensajeDb(e.message) : e);
     return stockCaido();
   }
 }
@@ -541,7 +542,7 @@ export async function obtenerCobertura(usuario: UsuarioCobertura): Promise<Salid
     t.anotar("total", performance.now() - inicio);
     return listo({ cobertura, serverTiming: t.texto(!esAdmin(usuario.rol)) });
   } catch (e) {
-    console.error("[cobertura] no se pudo calcular", e instanceof Error ? e.message : e);
+    console.error("[cobertura] no se pudo calcular", e instanceof Error ? sanearMensajeDb(e.message) : e);
     return falla(errorRespuesta(MENSAJE_FALLO, 500));
   }
 }

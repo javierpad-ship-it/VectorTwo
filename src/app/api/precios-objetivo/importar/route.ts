@@ -4,6 +4,7 @@ import { requirePlanner } from "@/lib/auth/guard";
 import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { importarPreciosObjetivoSchema } from "@/lib/precios-objetivo/esquemas";
 import { actorDe, importarPrecios } from "@/lib/precios-objetivo/servicio";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * Importa precios objetivo desde el Excel (`requirePlanner`). `previsualizar` clasifica cada fila (§4.2) y no escribe; `aplicar` vuelve a
@@ -13,6 +14,8 @@ import { actorDe, importarPrecios } from "@/lib/precios-objetivo/servicio";
 export async function POST(request: NextRequest) {
   const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, importarPreciosObjetivoSchema);
   if (respuesta) return respuesta;

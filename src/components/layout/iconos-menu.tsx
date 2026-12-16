@@ -45,6 +45,11 @@ export function IconoBloque({ bloque, className = "h-[18px] w-[18px] shrink-0" }
   return <Svg trazos={TRAZOS[bloque]} className={className} />;
 }
 
+/** SEG 1 (§4.1): «Mi cuenta», una persona (cabeza y hombros). Mismo tamaño y trazo que los iconos de los bloques; decorativo. */
+export function IconoCuenta({ className = "h-[18px] w-[18px] shrink-0" }: { className?: string }) {
+  return <Svg trazos={["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"]} className={className} />;
+}
+
 /** Chevrón de plegar y desplegar: apunta abajo abierto y gira a la derecha plegado. */
 export function IconoChevron({ abierto }: { abierto: boolean }) {
   return (

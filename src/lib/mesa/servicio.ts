@@ -139,6 +139,7 @@ import type {
   VersionDecision,
   VersionesLaminaApi,
 } from "./tipos-api";
+import { sanearMensajeDb } from "@/lib/api/errores-db";
 
 /**
  * Servicio de la mesa de decisión (ficha 07j, E1a). Los handlers validan y llaman aquí; aquí se abre `supabaseAdmin()` y se llaman las reglas puras
@@ -1411,7 +1412,7 @@ export async function contextoStockDe(ctx: Ctx): Promise<Salida<ContextoStock | 
     }
     return r;
   } catch (e) {
-    console.error("[mesa] stock y llegadas no disponibles: la lámina sale sin stock", e instanceof Error ? e.message : e);
+    console.error("[mesa] stock y llegadas no disponibles: la lámina sale sin stock", e instanceof Error ? sanearMensajeDb(e.message) : e);
     return listo(null);
   }
 }

@@ -6,6 +6,7 @@ import { importarComprasConAgrupadoresSchema } from "@/lib/compras/agrupadores/e
 import { ganchosAgrupadoresCompras, usuarioDe } from "@/lib/compras/agrupadores/servicio";
 import { importarCompras } from "@/lib/compras/servicio";
 import { excesoDeLineasNuevas } from "@/lib/flujo/servicio";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * `POST /api/compras/importar` (`requireUser`; el rol lo decide `puedeImportar` en el servicio: el importador normal, `carga_inicial = false`,
@@ -24,6 +25,8 @@ import { excesoDeLineasNuevas } from "@/lib/flujo/servicio";
 export async function POST(request: NextRequest) {
   const { perfil, rol, response } = await requireUser();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, importarComprasConAgrupadoresSchema);
   if (respuesta) return respuesta;

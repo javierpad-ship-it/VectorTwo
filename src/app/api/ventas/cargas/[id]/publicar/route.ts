@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requirePlanner } from "@/lib/auth/guard";
 import { error, idDeRuta, leerCuerpo, ok } from "@/lib/api/respuestas";
-import { traducirErrorDb } from "@/lib/api/errores-db";
+import { sanearMensajeDb, traducirErrorDb } from "@/lib/api/errores-db";
 import { diferenciasMedidas, mensajeNoConcilia } from "@/lib/ventas/cargas";
 import { SELECT_CARGA, aCargaApi, type CargaLeida } from "@/lib/ventas/consultas";
 import { publicarSchema } from "@/lib/ventas/esquemas";
@@ -54,7 +54,7 @@ export const POST = conEpocaMaestros(async function POST(request: NextRequest, {
       .update({ estado: "fallida" })
       .eq("id", id)
       .eq("estado", "en_curso");
-    if (errFallida) console.error("[db] marcar carga fallida", errFallida.message);
+    if (errFallida) console.error("[db] marcar carga fallida", sanearMensajeDb(errFallida.message));
     return errorConCodigo(mensajeNoConcilia(esperado, r.medido), 409, "no_concilia", {
       esperado,
       medido: r.medido,
@@ -68,7 +68,7 @@ export const POST = conEpocaMaestros(async function POST(request: NextRequest, {
     const foto = await asegurarFotoReferencia(db, { id: perfil.id, nombre: perfil.nombre, rol: rolDeEvento(rol) });
     if (foto.respuesta) console.error(`[proyeccion] foto de referencia al publicar: ${foto.respuesta.status}`);
   } catch (e) {
-    console.error(`[proyeccion] foto de referencia al publicar: ${e instanceof Error ? e.message : String(e)}`);
+    console.error(`[proyeccion] foto de referencia al publicar: ${e instanceof Error ? sanearMensajeDb(e.message) : String(e)}`);
   }
 
   const { data: carga, error: errCarga } = await db.from("cargas_venta_stock").select(SELECT_CARGA).eq("id", id).single();

@@ -3,6 +3,7 @@ import { requirePlanner } from "@/lib/auth/guard";
 import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { cambioDeAnioSchema } from "@/lib/proyeccion/esquemas";
 import { cambiarDeAnio } from "@/lib/proyeccion/servicio-cambio-de-anio";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * A lo sumo dos cálculos completos de la proyección del año nuevo (el del intento y el del único reintento) más la herencia y el pase: se pide el
@@ -24,6 +25,8 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
   const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("recalculo", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, cambioDeAnioSchema);
   if (respuesta) return respuesta;

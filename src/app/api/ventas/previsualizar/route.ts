@@ -27,6 +27,7 @@ import {
   crearResolutorTiendas,
 } from "@/lib/ventas/resolver";
 import type { PeriodoPrevisualizado, PrevisualizarRespuesta } from "@/lib/ventas/tipos-api";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * Previsualización de una carga de venta y stock (`requirePlanner`). No
@@ -52,8 +53,10 @@ import type { PeriodoPrevisualizado, PrevisualizarRespuesta } from "@/lib/ventas
  * (`resultado: "ignorada"`, con `id` y `nota`) → desconocida. La tienda manda.
  */
 export async function POST(request: NextRequest) {
-  const { response } = await requirePlanner();
+  const { perfil, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, previsualizarSchema);
   if (respuesta) return respuesta;

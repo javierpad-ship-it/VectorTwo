@@ -33,6 +33,8 @@ const API = path.join(RAIZ, "src", "app", "api");
 const RUTAS_MULTIPART: ReadonlySet<string> = new Set(["src/app/api/compras/[id]/lineas/[lineaId]/fotos/route.ts"]);
 
 const leerFuente = (rel: string) => limpiar(readFileSync(path.join(RAIZ, rel), "utf8"));
+/** SEG 1, decisión 509: la única escritura con `requireUser` fuera de compras. */
+const ESCRITURA_MI_CUENTA = "src/app/api/cuenta/clave/route.ts#POST";
 
 describe("rutas reales de la API", () => {
   it("hay rutas que revisar (el recorrido no está vacío)", () => {
@@ -87,8 +89,9 @@ describe("el comprador solo escribe lo decidido (requireUser en escrituras y lec
   });
 
   it("las 33 escrituras abiertas (decisiones 28, 88, 92, 100, 103, 104, 108, 109 y 121; 08g D-08g-1; 08e decisión 252; 08h decisiones 286 y 292) son exactamente las de compras: viajes, embarques, paquetes, agrupadores, viaje activo, importar, la OC, proveedores, fotos de línea, la captura manual (crear compra y editar sus borradores), reprogramar lo vencido y cambiar de etapa", () => {
-    expect(ESCRITURAS_ABIERTAS_A_COMPRADOR.size).toBe(33);
-    for (const clave of ESCRITURAS_ABIERTAS_A_COMPRADOR) {
+    // SEG 1 (decisión 509): la 34.ª, fuera de compras, es «Mi cuenta» (`POST /api/cuenta/clave`): cada persona cambia SU contraseña.
+    expect(ESCRITURAS_ABIERTAS_A_COMPRADOR.size).toBe(34);
+    for (const clave of [...ESCRITURAS_ABIERTAS_A_COMPRADOR].filter((c) => c !== ESCRITURA_MI_CUENTA)) {
       expect(clave, clave).toMatch(/^src\/app\/api\/compras\/(?:route\.ts#|\[id\]\/route\.ts#|llegadas\/reprogramar\/route\.ts#|(?:agrupadores|embarques|paquetes|viajes|viaje-activo|importar|proveedores|\[id\]\/(?:oc|lineas|etapa))(?:\/|\/route\.ts))/);
       expect(clave, clave).toMatch(/#(?:POST|PUT|PATCH|DELETE)$/);
     }
@@ -99,12 +102,21 @@ describe("el comprador solo escribe lo decidido (requireUser en escrituras y lec
     for (const clave of ESCRITURAS_ABIERTAS_A_COMPRADOR) expect(clave, clave).not.toMatch(/#(?:GET|HEAD|OPTIONS)$/);
   });
 
-  it("solo ESCRITURAS de compras llevan requireUser: el resto de escrituras exige planner o admin", () => {
+  it("SEG 1: POST /api/cuenta/clave está registrada (requireUser, los cuatro roles) y GET /api/usuarios/eventos abre con requireAdmin", () => {
+    expect(ESCRITURAS_ABIERTAS_A_COMPRADOR.has(ESCRITURA_MI_CUENTA)).toBe(true);
+    expect(metodosConRequireUser(leerFuente("src/app/api/cuenta/clave/route.ts"))).toEqual(["POST"]);
+    const eventos = cuerpoDeFuncion(leerFuente("src/app/api/usuarios/eventos/route.ts"), "GET");
+    expect(primeraSentencia(eventos ?? "")).toEqual({ tipo: "guard", guard: "requireAdmin" });
+  });
+
+  it("solo ESCRITURAS de compras (y «Mi cuenta», SEG 1) llevan requireUser: el resto de escrituras exige planner o admin", () => {
     const fueraDeLista: string[] = [];
     for (const archivo of rutasDeApi(API)) {
       const rel = path.relative(RAIZ, archivo).split(path.sep).join("/");
       for (const metodo of metodosConRequireUser(readFileSync(archivo, "utf8"))) {
-        if (["POST", "PUT", "PATCH", "DELETE"].includes(metodo) && !rel.startsWith("src/app/api/compras/")) fueraDeLista.push(`${rel}#${metodo}`);
+        if (["POST", "PUT", "PATCH", "DELETE"].includes(metodo) && !rel.startsWith("src/app/api/compras/") && `${rel}#${metodo}` !== ESCRITURA_MI_CUENTA) {
+          fueraDeLista.push(`${rel}#${metodo}`);
+        }
       }
     }
     expect(fueraDeLista).toEqual([]);

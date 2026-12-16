@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/auth/guard";
 import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { catalogoSchema } from "@/lib/mesa/esquemas";
 import { previsualizarCatalogo } from "@/lib/mesa/servicio-catalogo";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * Vista previa de «Crear láminas desde Vector2» (`requireAdmin`; ficha E1c §3.1). No escribe.
@@ -13,8 +14,10 @@ import { previsualizarCatalogo } from "@/lib/mesa/servicio-catalogo";
  * («Recalcula Claudio antes de crear las láminas…»), `409 anio_solo_lectura`, `409 calculo_en_curso`, `503 lectura_lenta`.
  */
 export async function POST(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { perfil, response } = await requireAdmin();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, catalogoSchema);
   if (respuesta) return respuesta;

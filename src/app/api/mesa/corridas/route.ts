@@ -4,6 +4,7 @@ import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { corridaSchema } from "@/lib/mesa/esquemas";
 import { crearCorrida } from "@/lib/mesa/servicio";
 import { actorDe } from "@/lib/mesa/rutas";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * Recalcula Claudio (`requirePlanner`) con el último mes publicado: con los parámetros vigentes cualquiera de los dos roles; con otros, solo admin
@@ -13,6 +14,8 @@ import { actorDe } from "@/lib/mesa/rutas";
 export async function POST(request: NextRequest) {
   const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("recalculo", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, corridaSchema);
   if (respuesta) return respuesta;

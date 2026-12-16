@@ -21,10 +21,10 @@ describe("ruta POST /api/agrupaciones-estacionalidad/importar", () => {
   const ruta = leer(RUTA);
   const codigo = sinComentarios(ruta);
 
-  it("exporta solo POST y su primera sentencia es el guard requirePlanner", () => {
+  it("exporta solo POST y su primera sentencia es el guard requirePlanner (y la segunda, el freno de importación de SEG 1)", () => {
     expect([...codigo.matchAll(/export (?:async|const \w+ = conEpocaMaestros\(async) function (\w+)\(/g)].map((m) => m[1])).toEqual(["POST"]);
     expect(codigo).toMatch(
-      /export (?:async|const \w+ = conEpocaMaestros\(async) function POST\(request: NextRequest\)\s*\{\s*const \{ response \} = await requirePlanner\(\);\s*if \(response\) return response;/
+      /export (?:async|const \w+ = conEpocaMaestros\(async) function POST\(request: NextRequest\)\s*\{\s*const \{ perfil, response \} = await requirePlanner\(\);\s*if \(response\) return response;\s*const freno = frenoDeFrecuencia\("importacion", perfil\.id\);\s*if \(freno\) return freno;/
     );
     expect(codigo).not.toMatch(/requireUser|requireAdmin/);
   });

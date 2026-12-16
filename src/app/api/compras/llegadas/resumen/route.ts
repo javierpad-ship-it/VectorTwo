@@ -3,6 +3,7 @@ import { requirePlanner } from "@/lib/auth/guard";
 import { ok } from "@/lib/api/respuestas";
 import { resumenLlegadas } from "@/lib/compras/agrupadores/servicio";
 import type { ResumenLlegadasApi } from "@/lib/compras/agrupadores/tipos-api";
+import { sanearMensajeDb } from "@/lib/api/errores-db";
 
 /**
  * `GET /api/compras/llegadas/resumen` (`requirePlanner`: la alerta es de admin y planner; ficha 08e §5.1): cuántas llegadas vencidas hay y
@@ -16,7 +17,7 @@ export async function GET() {
   try {
     resumen = await resumenLlegadas(supabaseAdmin());
   } catch (e) {
-    console.error("llegadas: el resumen de la alerta falló:", e instanceof Error ? e.message : e);
+    console.error("llegadas: el resumen de la alerta falló:", e instanceof Error ? sanearMensajeDb(e.message) : e);
     resumen = { estado: "no_disponible" };
   }
   return ok(resumen);

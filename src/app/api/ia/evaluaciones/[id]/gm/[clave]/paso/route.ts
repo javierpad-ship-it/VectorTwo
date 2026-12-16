@@ -4,6 +4,7 @@ import { error, leerCuerpo, ok } from "@/lib/api/respuestas";
 import { pasoEvaluacionSchema } from "@/lib/ia/esquemas";
 import { pasoEvaluacion } from "@/lib/ia/servicio-evaluacion";
 import { leerSegmentos } from "@/lib/proyeccion/rutas";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 type Params = { params: Promise<{ id: string; clave: string }> };
 
@@ -18,6 +19,8 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest, { params }: Params) {
   const { perfil, response } = await requireAdmin();
   if (response) return response;
+  const freno = frenoDeFrecuencia("ia_paso", perfil.id);
+  if (freno) return freno;
 
   const s = await leerSegmentos(params, ["id"], "Evaluación no encontrada.");
   if (s.respuesta) return s.respuesta;

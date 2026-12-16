@@ -4,6 +4,7 @@ import { error, leerCuerpo, ok } from "@/lib/api/respuestas";
 import { pasoVacioSchema, pliegueRutaSchema } from "@/lib/ia/esquemas";
 import { prepararPliegue } from "@/lib/ia/servicio-evaluacion";
 import { leerSegmentos } from "@/lib/proyeccion/rutas";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 type Params = { params: Promise<{ id: string; pliegue: string }> };
 
@@ -16,8 +17,10 @@ export const maxDuration = 300;
  * `sin_datos_pliegue`, `pliegue_sin_preparar` (E25 antes que D25).
  */
 export async function POST(request: NextRequest, { params }: Params) {
-  const { response } = await requireAdmin();
+  const { perfil, response } = await requireAdmin();
   if (response) return response;
+  const freno = frenoDeFrecuencia("ia_paso", perfil.id);
+  if (freno) return freno;
 
   const s = await leerSegmentos(params, ["id"], "Evaluación no encontrada.");
   if (s.respuesta) return s.respuesta;

@@ -2,6 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { IDS, bd, comoRol, fixtureBase, marca, reiniciar, type Fila } from "./precios-objetivo.fake-db";
 
+// SEG 1 (D-08): los guards REALES leen `headers()` para el chequeo de origen; fuera de una petición de Next se simula vacío (sin
+// `Sec-Fetch-Site` ni `Origin`, que pasa). El rechazo por origen lo prueba tests/seg1.guard-origen.test.ts.
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+
 vi.mock("@/lib/supabase/server", async () => {
   const { servidorFalso } = await import("./precios-objetivo.fake-db");
   return { supabaseServer: async () => servidorFalso() };

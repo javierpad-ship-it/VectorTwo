@@ -8,6 +8,7 @@ import { cargarEstadoImportacionAgrupaciones, crearAgrupacionesConGeneros } from
 import { mensajeFalloCrearAgrupaciones, planificarImportacionAgrupaciones } from "@/lib/estacionalidad/importar-agrupaciones";
 import type { ReporteImportacionAgrupaciones } from "@/lib/estacionalidad/tipos-api";
 import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
  * Carga masiva de agrupaciones de estacionalidad nuevas (`requirePlanner`).
@@ -20,8 +21,10 @@ import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
  * el resto sin duplicar.
  */
 export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
-  const { response } = await requirePlanner();
+  const { perfil, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("importacion", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, importarAgrupacionesSchema);
   if (respuesta) return respuesta;

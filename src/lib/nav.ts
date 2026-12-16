@@ -87,6 +87,10 @@ export const NAV_SECTIONS: NavSection[] = [
       // M16 (ficha 16 §4.2, decisión 299): el estado de los módulos, que antes ocupaba Inicio. Se abre desde la versión al pie del menú; con
       // `enMenu: false` cuenta para `puedeVerRuta` (los cuatro roles) sin pintarse en el menú (decisión 416).
       { href: "/acerca", label: "Acerca de Vector2", enMenu: false },
+      // SEG 1 (§4.1, decisión 509): «Mi cuenta», los datos propios y el cambio de la propia contraseña, para los cuatro roles. Con
+      // `enMenu: false` cuenta para `puedeVerRuta` sin pintarse en la lista: su entrada, con ícono y rótulo, va en el pie del menú, junto a
+      // «Cerrar sesión» (`sidebar.tsx`).
+      { href: "/cuenta", label: "Mi cuenta", enMenu: false },
     ],
   },
   {

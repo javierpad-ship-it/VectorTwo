@@ -7,6 +7,7 @@ import { leerEstadoLaminas, leerLaminas } from "./consultas";
 import { destinosDeEscritura } from "@/lib/proyeccion/viva-reglas";
 import { avisoLaminasSinEscribir, laminasSinEscribir, type LaminaPendienteEscribir } from "./escritura";
 import { estadosPorLamina, leerEscrituras } from "./servicio-escritura";
+import { sanearMensajeDb } from "@/lib/api/errores-db";
 
 /**
  * Láminas aprobadas en la mesa que faltan escribir en una proyección (07j E2, §4.8 y §5.7 «Efectos en M7»): el acceso de Inicio («Mesa de decisión:
@@ -51,7 +52,7 @@ export async function avisoMesaDeProyeccion(d: Db, p: Pick<ProyeccionDb, "id" | 
     const mensaje = avisoLaminasSinEscribir(r.data.length);
     return mensaje ? { laminas_sin_escribir: r.data.length, mensaje } : null;
   } catch (e) {
-    console.error(`[mesa] aviso de láminas sin escribir: ${e instanceof Error ? e.message : String(e)}`);
+    console.error(`[mesa] aviso de láminas sin escribir: ${e instanceof Error ? sanearMensajeDb(e.message) : String(e)}`);
     return null;
   }
 }

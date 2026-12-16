@@ -13,6 +13,10 @@ const estado = vi.hoisted(() => ({
   actores: [] as { id: string; nombre: string; rol: string }[],
 }));
 
+// SEG 1 (D-08): los guards REALES leen `headers()` para el chequeo de origen; fuera de una petición de Next se simula vacío (sin
+// `Sec-Fetch-Site` ni `Origin`, que pasa). El rechazo por origen lo prueba tests/seg1.guard-origen.test.ts.
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+
 vi.mock("@/lib/supabase/server", () => ({
   supabaseServer: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "g1", email: "g@ejemplo.pe" } } }) } }),
 }));

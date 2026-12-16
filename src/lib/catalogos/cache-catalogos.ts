@@ -333,6 +333,7 @@ export const RUTAS_SIN_CATALOGO: readonly { prefijo: string; motivo: string }[] 
     prefijo: "/api/compras",
     motivo: "Compras, entregas, embarques, viajes, paquetes, llegadas, aprobadores, fotos y proveedores: no escriben árbol, marcas ni tiendas (proveedores y viajes no están en la caché).",
   },
+  { prefijo: "/api/cuenta", motivo: "«Mi cuenta» (SEG 1): cambiar la propia contraseña no toca árbol, marcas ni tiendas." },
   { prefijo: "/api/curvas", motivo: "Curvas de estacionalidad por agrupación y por género y mundo: tablas propias, fuera de los catálogos." },
   { prefijo: "/api/direccion", motivo: "Aprobaciones de dirección de la proyección." },
   { prefijo: "/api/flujo", motivo: "Parámetros del flujo mensual." },

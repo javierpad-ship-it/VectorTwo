@@ -3,6 +3,7 @@ import { requirePlanner } from "@/lib/auth/guard";
 import { idDeRuta, ok } from "@/lib/api/respuestas";
 import { calcularServicio } from "@/lib/proyeccion/servicio";
 import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -17,6 +18,8 @@ type Params = { params: Promise<{ id: string }> };
 export async function POST(_request: NextRequest, { params }: Params) {
   const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("recalculo", perfil.id);
+  if (freno) return freno;
 
   const { id, respuesta } = await idDeRuta(params, "Proyección no encontrada.");
   if (respuesta) return respuesta;

@@ -8,7 +8,7 @@ export default defineConfig({
     exclude: ["**/node_modules/**", "tests/integracion/**"],
     environment: "node",
     // Ninguna prueba toca la red: un `fetch` a `openai.com` o a `anthropic.com` lanza (ficha 07e, §5.7).
-    setupFiles: ["tests/setup-sin-red.ts", "tests/setup-rend1.ts"],
+    setupFiles: ["tests/setup-sin-red.ts", "tests/setup-rend1.ts", "tests/setup-seg1.ts"],
   },
   resolve: {
     alias: {

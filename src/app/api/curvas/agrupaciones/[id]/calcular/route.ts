@@ -18,6 +18,7 @@ import {
   prepararTrabajo,
 } from "@/lib/curvas/trabajo";
 import { PARAMETROS_POR_DEFECTO, type ParametrosCurvas, type TrabajoAgrupacionApi } from "@/lib/curvas/tipos-api";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -40,8 +41,10 @@ type Params = { params: Promise<{ id: string }> };
  *           (el `hasta_periodo` pedido no está publicado) · 500 venta incompleta.
  */
 export async function POST(request: NextRequest, { params }: Params) {
-  const { response } = await requirePlanner();
+  const { perfil, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("calculo_curvas", perfil.id);
+  if (freno) return freno;
 
   const { id, respuesta: respuestaId } = await idDeRuta(params, MENSAJE_AGRUPACION_NO_ENCONTRADA);
   if (respuestaId) return respuestaId;

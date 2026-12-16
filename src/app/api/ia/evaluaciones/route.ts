@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/auth/guard";
 import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { evaluacionSchema } from "@/lib/ia/esquemas";
 import { iniciarEvaluacion, listarEvaluaciones } from "@/lib/ia/servicio-evaluacion";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /** Todas las evaluaciones, también las canceladas y fallidas, con su número de intento (`requireAdmin`). */
 export async function GET() {
@@ -21,6 +22,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const { perfil, response } = await requireAdmin();
   if (response) return response;
+  const freno = frenoDeFrecuencia("ia", perfil.id);
+  if (freno) return freno;
 
   const { datos, respuesta } = await leerCuerpo(request, evaluacionSchema);
   if (respuesta) return respuesta;

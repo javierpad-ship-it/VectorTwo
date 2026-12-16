@@ -4,6 +4,7 @@ import { idDeRuta, leerCuerpo, ok } from "@/lib/api/respuestas";
 import { aplicarCurvaSchema } from "@/lib/proyeccion/esquemas";
 import { aplicarCurva } from "@/lib/proyeccion/servicio-edicion";
 import { rechazoEnPreparacion } from "@/lib/proyeccion/en-preparacion";
+import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -15,6 +16,8 @@ type Params = { params: Promise<{ id: string }> };
 export async function POST(request: NextRequest, { params }: Params) {
   const { perfil, rol, response } = await requirePlanner();
   if (response) return response;
+  const freno = frenoDeFrecuencia("calculo_agrupacion", perfil.id);
+  if (freno) return freno;
 
   const { id, respuesta: respuestaId } = await idDeRuta(params, "Proyección no encontrada.");
   if (respuestaId) return respuestaId;
