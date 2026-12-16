@@ -331,7 +331,7 @@ export function DialogoProgramarBarrer({
 
         <section aria-label="Lotes al barrer del embarque" className="space-y-1">
           <h3 className="text-sm font-semibold">Lo que está al barrer</h3>
-          <DataTable columnas={columnasLotes} filas={lotes} claveFila={(l) => l.id} />
+          <DataTable etiqueta="Lotes al barrer del embarque" columnas={columnasLotes} filas={lotes} claveFila={(l) => l.id} />
         </section>
 
         <section aria-label="Tandas" className="space-y-3">

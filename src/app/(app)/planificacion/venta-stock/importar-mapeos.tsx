@@ -169,7 +169,7 @@ function Reporte({ titulo, reporte, aplicado }: { titulo: string; reporte: Impor
               </Alert>
             )}
             <Chips items={chips} activo={vigente} onCambiar={setFiltro} etiqueta="Filtrar omitidas por motivo" />
-            <DataTable columnas={columnas} filas={visibles} claveFila={(o) => `${o.fila}-${o.motivo}`} vacio="Ninguna fila con ese motivo." />
+            <DataTable etiqueta="Filas omitidas" columnas={columnas} filas={visibles} claveFila={(o) => `${o.fila}-${o.motivo}`} vacio="Ninguna fila con ese motivo." />
           </div>
         )}
       </div>

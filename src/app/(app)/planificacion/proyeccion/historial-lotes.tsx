@@ -204,7 +204,7 @@ export function HistorialLotes({
       {cargando && lotes === null ? (
         <Cargando texto="Leyendo el historial…" />
       ) : (
-        <DataTable columnas={columnas} filas={[...lista]} claveFila={(l) => l.id} vacio="Todavía no se aprobó nada en bloque en esta proyección." />
+        <DataTable etiqueta="Aprobaciones en bloque" columnas={columnas} filas={[...lista]} claveFila={(l) => l.id} vacio="Todavía no se aprobó nada en bloque en esta proyección." />
       )}
 
       {abierto !== null && (
@@ -355,7 +355,7 @@ function DetalleLoteModal({
       {detalle && (
         <div className="space-y-3">
           {detalle.nota && <p className="text-sm text-tinta">Nota: {detalle.nota}</p>}
-          <DataTable columnas={columnas} filas={detalle.filas} claveFila={(f) => f.id} vacio="El lote no tiene filas." />
+          <DataTable etiqueta="Filas del lote" columnas={columnas} filas={detalle.filas} claveFila={(f) => f.id} vacio="El lote no tiene filas." />
         </div>
       )}
     </Modal>

@@ -271,7 +271,7 @@ export function DialogoAsignar({
             </Button>
           </div>
         </div>
-        <DataTable columnas={columnas} filas={visibles} claveFila={(e) => e.entrega_id} cargando={fijo && lectura.cargando && candidatas.length === 0} vacio="No hay entregas sin embarque con estos filtros." />
+        <DataTable etiqueta="Entregas sin embarque" columnas={columnas} filas={visibles} claveFila={(e) => e.entrega_id} cargando={fijo && lectura.cargando && candidatas.length === 0} vacio="No hay entregas sin embarque con estos filtros." />
       </div>
     </DialogoMovimiento>
     {/* Hermano del diálogo, no hijo: su <form> no queda dentro del de la asignación, y el <dialog> nativo abierto después va encima. */}

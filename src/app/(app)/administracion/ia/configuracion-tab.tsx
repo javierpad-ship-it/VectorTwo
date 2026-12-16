@@ -94,7 +94,7 @@ export function VersionesConfiguracion({ vigente, versiones }: { vigente: Config
   ];
   return (
     <Card titulo="Configuración vigente" descripcion={vigente ? `Versión ${vigente.version}. Cada guardado crea una versión nueva; las anteriores quedan como historial.` : "Todavía no hay configuración: la IA está apagada hasta guardar una."}>
-      <DataTable columnas={columnas} filas={[...versiones]} claveFila={(c) => c.id} vacio="Sin versiones guardadas." />
+      <DataTable etiqueta="Versiones de la configuración de la IA" columnas={columnas} filas={[...versiones]} claveFila={(c) => c.id} vacio="Sin versiones guardadas." />
     </Card>
   );
 }

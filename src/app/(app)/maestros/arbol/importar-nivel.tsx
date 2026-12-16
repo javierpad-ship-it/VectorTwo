@@ -184,7 +184,7 @@ function Reporte({ titulo, reporte, nombreArchivo }: { titulo: string; reporte: 
         {reporte.cambios.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-sm font-semibold">{aplicado ? "Nodos que cambiaron" : "Nodos que cambiarán"} ({formatearNumero(reporte.cambios.length)})</h3>
-            <DataTable columnas={columnasCambios} filas={reporte.cambios} claveFila={(c) => `${c.fila}-${c.ruta}`} />
+            <DataTable etiqueta={aplicado ? "Nodos que cambiaron" : "Nodos que cambiarán"} columnas={columnasCambios} filas={reporte.cambios} claveFila={(c) => `${c.fila}-${c.ruta}`} />
           </div>
         )}
 

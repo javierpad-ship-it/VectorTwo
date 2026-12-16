@@ -47,7 +47,7 @@ export function BloquePeso({ analisis }: { analisis: AnalisisMarcaApi }) {
 
   const tablaAnios = (
     <div>
-      <DataTable columnas={columnas} filas={filasAnio} claveFila={(r) => String(r.anio)} vacio="Sin meses con venta." />
+      <DataTable etiqueta={`Peso de ${analisis.marca.nombre} por año`} columnas={columnas} filas={filasAnio} claveFila={(r) => String(r.anio)} vacio="Sin meses con venta." />
       {filasAnio.some((r) => !r.completo) && <p className="mt-1 text-xs text-tinta-suave">* año incompleto: solo los meses cargados.</p>}
     </div>
   );

@@ -156,6 +156,7 @@ function TablaMatriz({ matriz, variaciones }: { matriz: MatrizMensual; variacion
   return (
     <div className="space-y-2">
       <DataTable
+        etiqueta="Unidades vendidas por mes y año"
         columnas={columnas}
         filas={filas}
         claveFila={(f) => f.clave}

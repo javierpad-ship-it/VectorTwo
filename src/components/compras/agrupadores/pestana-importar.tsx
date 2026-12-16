@@ -227,7 +227,7 @@ export function ReporteImportacionAgrupadores({
         {nuevasFilas.length > 0 && !aplicado && (
           <div className="space-y-2">
             <h3 className="text-sm font-semibold">Filas nuevas ({formatearNumero(nuevasFilas.length)})</h3>
-            <DataTable columnas={columnasNuevas} filas={nuevasFilas} claveFila={(f) => `${f.fila}`} />
+            <DataTable etiqueta="Filas nuevas" columnas={columnasNuevas} filas={nuevasFilas} claveFila={(f) => `${f.fila}`} />
           </div>
         )}
 
@@ -235,7 +235,7 @@ export function ReporteImportacionAgrupadores({
           <div className="space-y-2">
             <h3 className="text-sm font-semibold">Ya existen con otros datos ({formatearNumero(cambiadas.length)})</h3>
             <p className="text-xs text-tinta-suave">Esta importación nunca edita lo que ya existe: estas filas no se tocan. Corrígelas en pantalla (Editar o Cambiar fechas).</p>
-            <DataTable columnas={columnasCambiadas} filas={cambiadas} claveFila={(f) => `${f.fila}`} />
+            <DataTable etiqueta="Filas que ya existen con otros datos" columnas={columnasCambiadas} filas={cambiadas} claveFila={(f) => `${f.fila}`} />
           </div>
         )}
 

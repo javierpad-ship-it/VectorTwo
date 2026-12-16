@@ -93,6 +93,7 @@ export const DetalleTab = memo(function DetalleTab({ detalle, filtros, colores }
         <BotonesDescarga vista="detalle" columnas={COLUMNAS_DETALLE} filas={visibles} />
       </div>
       <DataTable
+        etiqueta="Detalle por equivalencia"
         columnas={columnas}
         filas={pagina.mostradas}
         claveFila={(f) => f.id}

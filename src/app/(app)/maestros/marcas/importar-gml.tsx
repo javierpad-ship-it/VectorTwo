@@ -195,7 +195,7 @@ function Reporte({ titulo, reporte, nombreArchivo }: { titulo: string; reporte: 
               Hacer relevante a una marca la deja con tratamiento especial: las marcas sin casilla se marcan (Por GML) y las que estaban al barrer pasan a Por GML o a
               Mixta, según la columna MODALIDAD del archivo (sin ella, esas filas se omiten).
             </Alert>
-            <DataTable columnas={columnasCambios} filas={cambios} claveFila={(c) => c.marca_id} />
+            <DataTable etiqueta={aplicado ? "Marcas que cambiaron" : "Marcas que cambiarán"} columnas={columnasCambios} filas={cambios} claveFila={(c) => c.marca_id} />
           </div>
         )}
 
@@ -223,7 +223,7 @@ function Reporte({ titulo, reporte, nombreArchivo }: { titulo: string; reporte: 
           <div className="space-y-2">
             <h3 className="text-sm font-semibold">Diferencias de nota ({formatearNumero(diferencias.length)})</h3>
             <Alert tono="info">La asignación ya existe con otra nota; el importador no la modifica (se edita en Por marca).</Alert>
-            <DataTable columnas={columnasDif} filas={diferencias} claveFila={(d) => `${d.fila}-${d.marca}`} />
+            <DataTable etiqueta="Diferencias de nota" columnas={columnasDif} filas={diferencias} claveFila={(d) => `${d.fila}-${d.marca}`} />
           </div>
         )}
 

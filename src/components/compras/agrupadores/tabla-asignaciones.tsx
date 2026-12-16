@@ -90,5 +90,5 @@ export function TablaAsignaciones({
       ),
     },
   ];
-  return <DataTable columnas={columnas} filas={asignaciones as AsignacionApi[]} claveFila={(a) => a.id} vacio={vacio} claseFila={(a) => (a.historica ? "opacity-60" : undefined)} />;
+  return <DataTable etiqueta="Mercadería asignada" columnas={columnas} filas={asignaciones as AsignacionApi[]} claveFila={(a) => a.id} vacio={vacio} claseFila={(a) => (a.historica ? "opacity-60" : undefined)} />;
 }

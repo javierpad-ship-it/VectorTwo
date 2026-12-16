@@ -16,6 +16,14 @@ import { ContenedorDesplazable } from "./contenedor-desplazable";
 import { ContenedorFijo } from "./contenedor-fijo";
 import { Esqueleto } from "./esqueleto";
 
+/**
+ * Ancla del texto oculto (`sr-only`, que es `position: absolute`) de una celda: sin un ancestro posicionado dentro del contenedor que
+ * desplaza en horizontal, su caja se mide contra la página y la ensancha (scroll horizontal de toda la pantalla a 375 px en Usuarios y
+ * Tiendas). Va en el `<th>` de un título oculto y en la celda de «Cargando…»; una columna `fija` ya es `sticky` (posicionada) y no la lleva.
+ * Misma técnica que `CifraImi` (`compras/senal.tsx`) y la tabla mensual de Aprobación de dirección.
+ */
+export const ANCLA_SR_ONLY = "relative";
+
 /** Anchos de los bloques de los renglones de carga, en un patrón fijo (sin azar: el HTML del servidor y del cliente es el mismo). */
 const ANCHOS_CARGA = ["w-16", "w-24", "w-12", "w-20"] as const;
 
@@ -221,15 +229,16 @@ export function DataTable<T>({
               const clase = encabezadoFijo
                 ? `px-3 py-2 font-medium bg-neutro-suave ${c.fija ? CLASE_ESQUINA_ENCABEZADO : LINEA_BAJO_ENCABEZADO} ${c.className ?? ""}`
                 : `px-3 py-2 font-medium ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-neutro-suave` : ""} ${c.className ?? ""}`;
+              const oculto = c.tituloOculto || !c.titulo.trim();
               return (
                 <th
                   key={c.clave}
                   scope="col"
                   rowSpan={celda.filas}
-                  className={`${clase}${sep(c)}`}
+                  className={`${clase}${sep(c)}${oculto && !c.fija ? ` ${ANCLA_SR_ONLY}` : ""}`}
                   aria-sort={activa ? (ordenActual?.dir === "asc" ? "ascending" : "descending") : ordenable ? "none" : undefined}
                 >
-                  {c.tituloOculto || !c.titulo.trim() ? (
+                  {oculto ? (
                     // Red de seguridad: un `titulo` vacío se lee «Acciones».
                     <span className="sr-only">{c.titulo.trim() || "Acciones"}</span>
                   ) : contenidoFijo(
@@ -271,7 +280,10 @@ export function DataTable<T>({
           [0, 1, 2].map((r) => (
             <tr key={`cargando-${r}`} aria-hidden={r > 0 ? "true" : undefined}>
               {columnas.map((c, i) => (
-                <td key={c.clave} className={`px-3 py-3 align-middle ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-superficie` : ""} ${c.className ?? ""}${sep(c)}`}>
+                <td
+                  key={c.clave}
+                  className={`px-3 py-3 align-middle ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-superficie` : ""} ${c.className ?? ""}${sep(c)}${r === 0 && i === 0 && !c.fija ? ` ${ANCLA_SR_ONLY}` : ""}`}
+                >
                   {r === 0 && i === 0 && <span className="sr-only">Cargando…</span>}
                   <Esqueleto className={`inline-block h-3.5 align-middle ${ANCHOS_CARGA[(r + i) % ANCHOS_CARGA.length]}`} />
                 </td>
@@ -301,7 +313,9 @@ export function DataTable<T>({
           <tr>
             {columnas.map((c, i) => {
               // Una sola sombra por celda: la primera, si es fija, lleva la esquina (línea derecha y de arriba); el resto, la línea de arriba.
-              const clase = `px-3 py-2 align-middle bg-neutro-suave ${i === 0 && c.fija ? CLASE_ESQUINA_PIE : LINEA_SOBRE_PIE} ${c.className ?? ""}${sep(c)}`;
+              // Las celdas del pie que no son la esquina fija llevan el ancla: un texto sr-only del pie (p. ej. el IMI sin total de «Totales
+              // por grupo») se mediría contra la página y la ensancharía en el celular.
+              const clase = `px-3 py-2 align-middle bg-neutro-suave ${i === 0 && c.fija ? CLASE_ESQUINA_PIE : `${LINEA_SOBRE_PIE} ${ANCLA_SR_ONLY}`} ${c.className ?? ""}${sep(c)}`;
               if (i === 0) {
                 return (
                   <th key={c.clave} scope="row" className={`${/\btext-(right|center)\b/.test(c.className ?? "") ? "" : "text-left "}font-medium ${clase}`}>
