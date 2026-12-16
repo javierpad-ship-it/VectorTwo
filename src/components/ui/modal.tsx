@@ -18,7 +18,18 @@ import { createPortal } from "react-dom";
  * 08k: `pantallaCompleta` lo pone a pantalla completa en el celular (barra de botones fija abajo); `enPortal` lo monta en `<body>` (para
  * abrir un diálogo con su propio `<form>` desde dentro de otro formulario sin anidar formularios). Sin DOM (render de prueba en node) se pinta
  * en su sitio.
+ *
+ * 08l (decisión 521): `lateral` lo convierte en un panel pegado a la derecha, de alto completo, con el 60 % del ancho en escritorio y a
+ * pantalla completa en el celular. Es el mismo `<dialog>` nativo (foco atrapado, fondo inerte, Esc y título iguales); `ancho` y
+ * `pantallaCompleta` no aplican. Sin la prop, el marcado no cambia.
  */
+/**
+ * Clases del `<dialog>` lateral: pegado a la derecha (`ml-auto mr-0` sobre el `inset: 0` del diálogo modal), de alto completo y sin el
+ * máximo de alto del navegador; toda la pantalla por debajo de 768 px, 75 % en tableta y 60 % desde 1024 px.
+ */
+export const CLASE_LATERAL =
+  "my-0 ml-auto mr-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-superficie p-0 text-tinta shadow-xl backdrop:bg-black/40 md:w-[75%] md:border-l md:border-borde lg:w-[60%]";
+
 export function Modal({
   titulo,
   descripcion,
@@ -29,6 +40,7 @@ export function Modal({
   focoAlCerrar,
   pantallaCompleta = false,
   enPortal = false,
+  lateral = false,
   children,
 }: {
   titulo: string;
@@ -45,6 +57,8 @@ export function Modal({
   pantallaCompleta?: boolean;
   /** Se monta en `<body>` (fuera del formulario de quien lo abre). */
   enPortal?: boolean;
+  /** Panel lateral derecho de alto completo: 60 % del ancho en escritorio, toda la pantalla en el celular. */
+  lateral?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -98,11 +112,15 @@ export function Modal({
         pulsoEnFondo.current = false;
         if (cerrable && pulsoAhi && e.target === e.currentTarget) onCerrar();
       }}
-      className={`m-auto w-[calc(100%-2rem)] ${ancho} overflow-hidden rounded-xl border border-borde bg-superficie p-0 text-tinta shadow-xl backdrop:bg-black/40${
-        pantallaCompleta ? " max-sm:m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0" : ""
-      }`}
+      className={
+        lateral
+          ? CLASE_LATERAL
+          : `m-auto w-[calc(100%-2rem)] ${ancho} overflow-hidden rounded-xl border border-borde bg-superficie p-0 text-tinta shadow-xl backdrop:bg-black/40${
+              pantallaCompleta ? " max-sm:m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0" : ""
+            }`
+      }
     >
-      <div className={`flex max-h-[90vh] flex-col${pantallaCompleta ? " max-sm:h-full max-sm:max-h-none" : ""}`}>
+      <div className={lateral ? "flex h-full flex-col" : `flex max-h-[90vh] flex-col${pantallaCompleta ? " max-sm:h-full max-sm:max-h-none" : ""}`}>
         <header className="flex items-start justify-between gap-4 border-b border-borde px-5 py-4">
           <div>
             <h2 id={idTitulo} className="text-base font-semibold text-tinta">
