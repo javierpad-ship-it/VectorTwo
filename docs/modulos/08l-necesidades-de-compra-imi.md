@@ -10,7 +10,7 @@
 >   - la 505 a 508 (UX 11);
 >   - la 509 y la BC (SEG 1, `0.36.0`);
 >   - la 510 y la BD (UX 12, `0.35.6`);
->   - la 511 y la BE (08k, contacto del proveedor, `0.37.0 · M8 k`).
+>   - la 511 y la BE (08k, contacto del proveedor, `0.35.7 · Contactos`).
 > - **Una migración** (§2.3), con marcador `08L1`. Su número es el siguiente libre por orden de cierre (decisión 48). La 0059 y la 0060 son de SEG 1 y la 08k no lleva migración, así que **previsiblemente es la `0061`**. El `datos` lo confirma contra `supabase/migrations/` el día que cierra.
 > - **Versión propuesta:** la siguiente menor libre al cerrar, por la regla de la 491. Con el orden previsto (UX 12, SEG 1, 08k) es la **`0.38.0 · M8 l`**; si la 08k cierra después, esta toma la `0.37.0 · M8 l`. Dos lotes que se publican juntos (§9).
 > - **Esta pantalla no escribe compras, proyecciones ni stock.** Lo único que escribe son los parámetros predeterminados, con su historial (§2.3).

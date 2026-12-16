@@ -14,6 +14,12 @@ export const claveProveedor = (nombre: string): string => nombre.trim().toUpperC
 
 export type ProveedorRegistro = { id: string; nombre: string; codigo?: string | null; activo: boolean; es_intercompany?: boolean };
 
+/**
+ * 08k (§2.3): el proveedor tal como lo ven el importador y la captura, con `contacto_compras` OBLIGATORIO (si un mapeo lo olvida, falla el
+ * compilador). Lo arma un solo ayudante en `servicio.ts` (`proveedoresParaCompras`) con `tieneContactoParaCompras`.
+ */
+export type ProveedorParaCompras = ProveedorRegistro & { contacto_compras: boolean };
+
 export type MotivoRechazoProveedor = "nombre_repetido" | "codigo_repetido" | "nombre_vacio" | "nombre_largo" | "contactos_demasiados";
 
 export type RechazoProveedor = { motivo: MotivoRechazoProveedor; mensaje: string; conflicto?: { id: string; nombre: string } };
@@ -65,7 +71,7 @@ export function accionEliminarProveedor(comprasTotal: number): "borrar" | "desac
 export const puedeRecibirCompras = (p: Pick<ProveedorRegistro, "activo">): boolean => p.activo;
 
 /** El proveedor que corresponde a un nombre escrito a mano o importado (sin distinguir mayúsculas ni espacios de los bordes), o `null`. */
-export function buscarProveedor(nombre: string, existentes: readonly ProveedorRegistro[]): ProveedorRegistro | null {
+export function buscarProveedor<P extends ProveedorRegistro>(nombre: string, existentes: readonly P[]): P | null {
   const clave = claveProveedor(nombre);
   return clave === "" ? null : (existentes.find((p) => claveProveedor(p.nombre) === clave) ?? null);
 }

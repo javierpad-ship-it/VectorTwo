@@ -42,7 +42,7 @@ export function useCatalogoCaptura({ activo, esPlanner }: { activo: boolean; esP
     }),
     [arbol.datos, marcas.datos, agrupaciones.datos, tiendas.datos, repartos.datos],
   );
-  const listaProveedores = useMemo<ProveedorCaptura[]>(() => (proveedores.datos ?? []).map((p) => ({ id: p.id, nombre: p.nombre, moneda: p.moneda })), [proveedores.datos]);
+  const listaProveedores = useMemo<ProveedorCaptura[]>(() => (proveedores.datos ?? []).map((p) => ({ id: p.id, nombre: p.nombre, moneda: p.moneda, contacto_compras: p.contacto_compras })), [proveedores.datos]);
 
   // Un fallo de los repartos vigentes no impide capturar: solo se pierde el aviso previo (llega igual al guardar).
   const error = arbol.error ?? marcas.error ?? agrupaciones.error ?? tiendas.error ?? proveedores.error;

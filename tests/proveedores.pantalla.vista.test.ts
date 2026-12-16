@@ -152,14 +152,18 @@ describe("lista: búsqueda y filtros", () => {
 
 describe("textos", () => {
   it("«Ficha incompleta» nombra lo que falta", () => {
-    expect(textoFaltan(["pais", "contacto"])).toBe("Falta: país y contacto");
-    expect(textoFaltan(["pais", "identificacion", "contacto"])).toBe("Falta: país, RUC / Tax ID y contacto");
+    // 08k (§2.1): «contacto» = ningún contacto con teléfono y correo.
+    expect(textoFaltan(["pais", "contacto"])).toBe("Falta: país y contacto con teléfono y correo");
+    expect(textoFaltan(["pais", "identificacion", "contacto"])).toBe("Falta: país, RUC / Tax ID y contacto con teléfono y correo");
     expect(textoFaltan(["direccion"])).toBe("Falta: dirección");
     expect(textoFaltan([])).toBe("");
   });
   it("del listado se deduce lo que falta; si solo puede ser la dirección, se dice", () => {
     expect(faltanDeListado(listado({ nombre: "A", pais: null, identificacion: "X", contactos: [], completo: false }))).toEqual(["pais", "contacto"]);
-    expect(faltanDeListado(listado({ nombre: "A", pais: "China", identificacion: "X", contactos: [{ id: "c", nombre: "N", cargo: null, telefono: null, correo: null, es_principal: true }], completo: false }))).toEqual(["direccion"]);
+    // 08k: un contacto sin teléfono ni correo no cuenta (`contacto_compras` falso, como lo calcula la API); con contacto para compras, solo
+    // puede faltar la dirección.
+    expect(faltanDeListado(listado({ nombre: "A", pais: "China", identificacion: "X", contactos: [{ id: "c", nombre: "N", cargo: null, telefono: null, correo: null, es_principal: true }], completo: false }))).toEqual(["contacto"]);
+    expect(faltanDeListado(listado({ nombre: "A", pais: "China", identificacion: "X", contacto_compras: true, completo: false }))).toEqual(["direccion"]);
     expect(faltanDeListado(listado({ nombre: "A", completo: true }))).toEqual([]);
   });
   it("ubicación: país y región, o raya", () => {

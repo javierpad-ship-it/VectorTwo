@@ -85,7 +85,7 @@ export type CatalogoPlantilla = {
   marcas: readonly MarcaFila[] | null;
   agrupaciones: readonly AgrupacionMarcaFila[] | null;
   tiendas: readonly TiendaFila[] | null;
-  proveedores: readonly Pick<ProveedorListadoApi, "nombre" | "moneda" | "activo">[] | null;
+  proveedores: readonly Pick<ProveedorListadoApi, "nombre" | "moneda" | "activo" | "contacto_compras">[] | null;
   agrupadores: Pick<OpcionesAgrupadoresApi, "viajes" | "embarques" | "paquetes"> | null;
 };
 export type ClaveCatalogoPlantilla = keyof CatalogoPlantilla;
@@ -183,13 +183,17 @@ export function hojaAgrupaciones(agrupaciones: readonly AgrupacionMarcaFila[]): 
   return segura([["AGRUPACION_MARCA", "CODIGO", "MARCAS ACTIVAS"], ...filas]);
 }
 
-/** `PROVEEDORES`: los activos, con su moneda habitual. Un nombre que no está aquí crea un proveedor nuevo al aplicar. */
-export function hojaProveedores(proveedores: readonly Pick<ProveedorListadoApi, "nombre" | "moneda" | "activo">[]): Hoja {
+/**
+ * `PROVEEDORES`: todos los activos, por nombre, con su moneda habitual y (08k §4.7) si tienen un contacto para compras («Sí» o «No»), para
+ * que quien arma el archivo vea por qué un nombre no sirve. NUNCA el teléfono ni el correo (decisión 510: el directorio con contactos es del
+ * admin). Un nombre que no está aquí, o con «No», se resuelve al previsualizar: el importador ya no crea proveedores.
+ */
+export function hojaProveedores(proveedores: readonly Pick<ProveedorListadoApi, "nombre" | "moneda" | "activo" | "contacto_compras">[]): Hoja {
   const filas: Hoja = [...proveedores]
     .filter((p) => p.activo)
     .sort((a, b) => porNombre(a.nombre, b.nombre))
-    .map((p) => [p.nombre, p.moneda ?? ""]);
-  return segura([["PROVEEDOR", "MONEDA HABITUAL"], ...filas]);
+    .map((p) => [p.nombre, p.moneda ?? "", p.contacto_compras ? "Sí" : "No"]);
+  return segura([["PROVEEDOR", "MONEDA HABITUAL", "CONTACTO PARA COMPRAS"], ...filas]);
 }
 
 /** `DESTINOS`: CD, DIRECTO y el código de cada tienda activa (los centros de distribución van como CD). */
@@ -220,11 +224,19 @@ export function hojasAgrupadores(op: Pick<OpcionesAgrupadoresApi, "viajes" | "em
 
 // ─── INSTRUCCIONES ───
 
+/** 08k (§4.7): qué poner en PROVEEDOR. El importador ya no crea proveedores: el nombre tiene que existir y tener contacto para compras. */
+export const TEXTO_COLUMNA_PROVEEDOR =
+  "Nombre de un proveedor de la hoja PROVEEDORES. Para importar, el proveedor necesita un contacto con teléfono y correo (columna CONTACTO PARA COMPRAS = Sí). Si el nombre no está o le falta el contacto, al previsualizar podrás elegir el proveedor correcto, crearlo o completar su contacto sin salir del importador.";
+
+/** 08k (§4.7): la línea de «Cómo funciona» sobre el contacto obligatorio. */
+export const TEXTO_COMO_FUNCIONA_CONTACTO =
+  "Solo se importan compras de proveedores con un contacto con teléfono y correo. El importador ya no crea proveedores solo: un nombre que no existe se resuelve en la previsualización.";
+
 /** Lo que la hoja INSTRUCCIONES dice de cada columna, además de la etiqueta y el `hint` de `CAMPOS_COMPRAS`. */
 type DetalleColumna = { cuando?: string; que: string; formato: string; ejemplo?: string };
 
 const DETALLE_COLUMNA: Record<CampoCompra, DetalleColumna> = {
-  proveedor: { que: "Nombre del proveedor. Si no está en la hoja PROVEEDORES, se crea al aplicar.", formato: `Texto (hasta ${MAX_NOMBRE_PROVEEDOR} caracteres). Valores en la hoja PROVEEDORES` },
+  proveedor: { que: TEXTO_COLUMNA_PROVEEDOR, formato: `Texto (hasta ${MAX_NOMBRE_PROVEEDOR} caracteres). Valores en la hoja PROVEEDORES` },
   fecha_compra: { que: "Fecha de la compra; la misma en todas las filas de la compra.", formato: "aaaa-mm-dd (o una fecha de Excel)" },
   referencia: { que: "Tu referencia de la compra (p. ej. la PO). Con PROVEEDOR identifica la compra: las filas con el mismo par son la misma compra.", formato: `Texto (hasta ${MAX_REFERENCIA} caracteres)` },
   oc: { que: "Número de la orden de compra real; no identifica la compra.", formato: "Texto", ejemplo: "4500012345" },
@@ -281,6 +293,7 @@ export function comoFuncionaPlantilla(cargaInicial: boolean, hojasCatalogo: read
     hojasCatalogo.length > 0
       ? `6. Los valores válidos (solo los activos al descargar) están en las hojas ${unirHojas(hojasCatalogo)}. Un nombre que empieza por =, +, - o @ va con un apóstrofo delante para que Excel no lo lea como fórmula: quítalo al copiarlo. Sube el archivo en Compras › Registro › Importar compras: se previsualiza antes de aplicar.`
       : "6. Sube el archivo en Compras › Registro › Importar compras: se previsualiza antes de aplicar.",
+    `7. ${TEXTO_COMO_FUNCIONA_CONTACTO}`,
   ];
   return lineas;
 }

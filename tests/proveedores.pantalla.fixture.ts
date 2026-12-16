@@ -17,6 +17,7 @@ export const listado = (o: Partial<ProveedorListadoApi> & { nombre: string }): P
   incoterm: null,
   moneda: null,
   completo: false,
+  contacto_compras: false,
   contactos: [],
   ...o,
 });

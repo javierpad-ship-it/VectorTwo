@@ -79,9 +79,9 @@ describe("Compras: orden por columna", () => {
   });
 
   it("número, fecha, proveedor, origen, líneas, unidades y recibidas ordenan en los dos sentidos", () => {
-    const a = compra("C-000002", { fecha_compra: "2026-10-01", proveedor: { id: "p", nombre: "Álamo", es_intercompany: false }, origen: "comprador" }, { unidades: 300, recibidas: 0 });
-    const b = compra("C-000010", { fecha_compra: "2026-09-15", proveedor: { id: "q", nombre: "beta", es_intercompany: false }, origen: "carga_inicial" }, { unidades: 100, recibidas: 50 });
-    const c = compra("C-000001", { fecha_compra: "2026-11-20", proveedor: { id: "r", nombre: "Cóndor", es_intercompany: false }, origen: "intercompany_cd", lineas: [] }, { unidades: 200, recibidas: 10 });
+    const a = compra("C-000002", { fecha_compra: "2026-10-01", proveedor: { id: "p", nombre: "Álamo", es_intercompany: false, contacto_compras: true }, origen: "comprador" }, { unidades: 300, recibidas: 0 });
+    const b = compra("C-000010", { fecha_compra: "2026-09-15", proveedor: { id: "q", nombre: "beta", es_intercompany: false, contacto_compras: true }, origen: "carga_inicial" }, { unidades: 100, recibidas: 50 });
+    const c = compra("C-000001", { fecha_compra: "2026-11-20", proveedor: { id: "r", nombre: "Cóndor", es_intercompany: false, contacto_compras: true }, origen: "intercompany_cd", lineas: [] }, { unidades: 200, recibidas: 10 });
     const cs = [a, b, c];
     expect(numeros(ordenarCompras(cs, asc("numero")))).toEqual(["C-000001", "C-000002", "C-000010"]);
     expect(numeros(ordenarCompras(cs, desc("numero")))).toEqual(["C-000010", "C-000002", "C-000001"]);

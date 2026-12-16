@@ -9,6 +9,7 @@ import { useConfirmar } from "@/components/ui/use-confirmar";
 import { formatearNumero, mensajeError } from "@/lib/formato";
 import { detectarMapeo, filasMapeadas, firmaImportacion, mapeoCompleto, mapeoVacio } from "@/components/importador/mapeo";
 import type { ArchivoImportacion, CampoImportador, Mapeo, ModoImportacion } from "@/components/importador/tipos";
+import { conResolucion, cuerpoResoluciones, firmaResoluciones, sinResolucion, type ResolucionImportacion } from "./vista-importar";
 
 /** Mismo tope que la API (`MAX_FILAS_IMPORTACION` de compras). */
 const MAX_FILAS = 10_000;
@@ -57,6 +58,10 @@ export function textoErrorImportar(e: unknown): string {
  * importador normal, en borrador, de los tres roles) y devuelve el reporte en los dos modos. Aplicar solo se habilita con una
  * previsualización vigente (el archivo, la hoja y el mapeo no cambiaron desde que se previsualizó). Se aplica tras confirmar con el diálogo
  * del kit (`useConfirmar`): la pantalla pinta `dialogoConfirmar`.
+ *
+ * 08k (§3.4 y §4.6): las resoluciones de proveedor (`resolver`, `quitarResolucion`) viven aquí mientras dure la importación, viajan en
+ * `resoluciones_proveedor` y entran en la firma. Cada resolución vuelve a previsualizar sola con el archivo y el mapeo que ya están cargados
+ * (sin volver a elegir el archivo). Al aplicar se guarda lo previsto (`previsto`) para comparar con lo aplicado.
  */
 export function useImportarCompras({
   campos,
@@ -81,11 +86,15 @@ export function useImportarCompras({
   const [enviando, setEnviando] = useState<ModoImportacion | null>(null);
   const [previa, setPrevia] = useState<{ firma: string; reporte: ReporteImportacionComprasApi } | null>(null);
   const [final, setFinal] = useState<ReporteImportacionComprasApi | null>(null);
+  /** 08k: lo que mostraba la vista previa al aplicar (para decir si lo aplicado difiere). */
+  const [previsto, setPrevisto] = useState<ReporteImportacionComprasApi | null>(null);
+  const [resoluciones, setResoluciones] = useState<ResolucionImportacion[]>([]);
   const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const completo = mapeoCompleto(mapeo, campos);
-  // La casilla entra en la firma: cambiarla obliga a previsualizar de nuevo.
-  const firmaActual = `${firmaImportacion(archivo, mapeo)}|${cargaInicial ? "ci" : "no"}`;
+  // La casilla y (08k) las resoluciones entran en la firma: cambiarlas obliga a previsualizar de nuevo.
+  const firmaCon = (lista: readonly ResolucionImportacion[]) => `${firmaImportacion(archivo, mapeo)}|${cargaInicial ? "ci" : "no"}|${firmaResoluciones(lista)}`;
+  const firmaActual = firmaCon(resoluciones);
   const previaVigente = previa !== null && previa.firma === firmaActual ? previa : null;
 
   function elegirArchivo(e: React.ChangeEvent<HTMLInputElement>) {
@@ -104,6 +113,9 @@ export function useImportarCompras({
     setError(null);
     setPrevia(null);
     setFinal(null);
+    setPrevisto(null);
+    // Las resoluciones son de esta importación: otro archivo (u otra hoja) empieza sin ellas.
+    setResoluciones([]);
     setLeyendo(true);
     try {
       const tabla: TablaLeida = await leerArchivoTabular(f, hoja);
@@ -127,7 +139,7 @@ export function useImportarCompras({
     }
   }
 
-  async function enviar(modo: ModoImportacion) {
+  async function enviar(modo: ModoImportacion, lista: readonly ResolucionImportacion[] = resoluciones) {
     if (!archivo || !completo) return;
     const motivoCarga = motivo.trim();
     if (cargaInicial && motivoCarga === "") {
@@ -147,11 +159,14 @@ export function useImportarCompras({
         filas: filasMapeadas(archivo, mapeo, campos),
         archivo_nombre: archivo.nombre.slice(0, 120),
         ...(cargaInicial ? { motivo: motivoCarga } : {}),
+        ...(cuerpoResoluciones(lista) ? { resoluciones_proveedor: cuerpoResoluciones(lista) } : {}),
       });
       if (modo === "previsualizar") {
-        setPrevia({ firma: firmaActual, reporte });
+        setPrevia({ firma: firmaCon(lista), reporte });
         setFinal(null);
+        setPrevisto(null);
       } else {
+        setPrevisto(previaVigente?.reporte ?? null);
         setFinal(reporte);
         alAplicar?.();
       }
@@ -162,5 +177,43 @@ export function useImportarCompras({
     }
   }
 
-  return { archivo, leyendo, mapeo, setMapeo, error, setError, enviando, previa, previaVigente, final, mapeoCompleto: completo, elegirArchivo, cambiarHoja, enviar, dialogoConfirmar };
+  /** 08k: usar este proveedor para ese nombre del archivo y volver a previsualizar sola (mismo archivo y mapeo). */
+  function resolver(nombre: string, proveedor: { id: string; nombre: string }) {
+    const siguientes = conResolucion(resoluciones, nombre, proveedor);
+    setResoluciones(siguientes);
+    void enviar("previsualizar", siguientes);
+  }
+
+  /** 08k: «Cambiar» una resolución: se quita y se vuelve a previsualizar (la tarjeta vuelve a ofrecer elegir). */
+  function quitarResolucion(nombre: string) {
+    const siguientes = sinResolucion(resoluciones, nombre);
+    setResoluciones(siguientes);
+    void enviar("previsualizar", siguientes);
+  }
+
+  /** 08k: «Volver a previsualizar» (p. ej. tras completar un contacto): con el archivo ya cargado y las resoluciones vigentes. */
+  const reprevisualizar = () => void enviar("previsualizar");
+
+  return {
+    archivo,
+    leyendo,
+    mapeo,
+    setMapeo,
+    error,
+    setError,
+    enviando,
+    previa,
+    previaVigente,
+    final,
+    previsto,
+    resoluciones,
+    resolver,
+    quitarResolucion,
+    reprevisualizar,
+    mapeoCompleto: completo,
+    elegirArchivo,
+    cambiarHoja,
+    enviar,
+    dialogoConfirmar,
+  };
 }

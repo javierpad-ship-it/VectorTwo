@@ -107,7 +107,9 @@ export type CodigoErrorCompra =
   | "externo_repetido"
   | "externo_solo_sa"
   | "tope_aprobadores"
-  | "aprobador_no_encontrado";
+  | "aprobador_no_encontrado"
+  // 08k (decisión 511): el proveedor no tiene un contacto con teléfono y correo (emitir la OC, editar una compra con OC).
+  | "proveedor_sin_contacto";
 
 /** Los que una función de escritura devuelve como `motivo` coinciden con el código de la API. */
 export const ESTADO_HTTP_ERROR_COMPRA: Record<CodigoErrorCompra, number> = {
@@ -163,6 +165,7 @@ export const ESTADO_HTTP_ERROR_COMPRA: Record<CodigoErrorCompra, number> = {
   externo_solo_sa: 400,
   tope_aprobadores: 409,
   aprobador_no_encontrado: 404,
+  proveedor_sin_contacto: 409,
 };
 
 export const MENSAJE_ERROR_COMPRA: Record<CodigoErrorCompra, string> = {
@@ -218,6 +221,8 @@ export const MENSAJE_ERROR_COMPRA: Record<CodigoErrorCompra, string> = {
   externo_solo_sa: "Los aprobadores externos (sin usuario) solo se designan para SA.",
   tope_aprobadores: "Un paso admite hasta 10 aprobadores (usuarios y externos): quita alguno antes de agregar otro.",
   aprobador_no_encontrado: "No encontramos ese aprobador externo: recarga la pantalla.",
+  // Genérico: el texto con el nombre del proveedor lo arma `mensajeProveedorSinContacto` (contacto-proveedor.ts).
+  proveedor_sin_contacto: "El proveedor no tiene un contacto con teléfono y correo. Complétalo y vuelve a intentarlo.",
 };
 
 /** `motivo` de `editar_oc_compra` → código de la API (el mismo texto; `no_editable` ya existe). */
@@ -371,7 +376,10 @@ export type PersonaFechaApi = { nombre: string | null; at: string };
 export type CompraApi = {
   id: string;
   numero: string;
-  proveedor: { id: string; nombre: string; es_intercompany: boolean };
+  /** 08k: `contacto_compras` = el proveedor tiene un contacto con teléfono y correo (`tieneContactoParaCompras`), siempre presente. */
+  proveedor: { id: string; nombre: string; es_intercompany: boolean; contacto_compras: boolean };
+  /** 08k (§2.4): creada antes de `CORTE_CONTACTO_PROVEEDOR`: la regla del contacto obligatorio no la bloquea nunca. */
+  exenta_contacto: boolean;
   origen: OrigenCompra;
   estado: EstadoCompra;
   /** `estado = 'recibida'` con `cancelada_por`: compra cancelada con recepciones (§0.11). */
@@ -635,7 +643,9 @@ export type CodigoAvisoCaptura =
   | "directo_sin_regla"
   | "entrega_pasada"
   | "viaje_no_asignado"
-  | "exceso_no_evaluado";
+  | "exceso_no_evaluado"
+  // 08k: la compra quedó en borrador con un proveedor sin contacto para compras (no bloquea: el bloqueo llega al emitir la OC).
+  | "proveedor_sin_contacto";
 
 /** `linea`: índice (desde 0) de la línea en el cuerpo de `POST /api/compras`; en las rutas de una línea, 0; `null` si es de la compra. */
 export type AvisoCapturaApi = { aviso: CodigoAvisoCaptura; linea: number | null; detalle?: string };
@@ -663,6 +673,11 @@ export type VistaPreviaConfirmarApi = {
   oc_requerida?: boolean;
   /** 08h: la OC con la que se emitiría (la del cuerpo o la guardada; `null` si no hay). */
   numero_oc?: string | null;
+  /**
+   * 08k: el proveedor de la compra sin contacto para compras (emitir respondería `409 proveedor_sin_contacto`); `null` si lo tiene o si la
+   * compra está exenta. La vista previa no falla por esto: lo informa, como `sin_aprobacion` y `oc_requerida`.
+   */
+  proveedor_sin_contacto: { id: string; nombre: string } | null;
 };
 
 /** Avisos de una edición (08 §7 y 08g §3.2). `clave_otro_proveedor`: se cambió el proveedor de una compra con líneas importadas. */
@@ -757,6 +772,10 @@ export type MotivoOmisionCompra =
   // 08h (R-26 c): el importador solo agrega líneas a una compra en negociación.
   | "compra_con_oc"
   | "compra_en_aprobacion"
+  // 08k (decisión 511): el importador no crea proveedores y exige contacto para compras; un nombre se resuelve en la vista previa.
+  | "proveedor_sin_contacto"
+  | "proveedor_no_registrado"
+  | "resolucion_invalida"
   // Columnas VIAJE, EMBARQUE y PAQUETE (ficha 08b, §3.9): el importador no crea agrupadores.
   | MotivoOmisionCompraAgrupador;
 
@@ -845,6 +864,21 @@ export type OcImportacionApi = {
   avisos: AvisoOcApi[];
 };
 
+/**
+ * 08k (§3.3): un nombre de proveedor del archivo cuyas filas `nueva` no entran todavía. `no_registrado`: el nombre no existe (o la resolución
+ * elegida ya no vale) y `proveedor` va nulo; `sin_contacto`: el proveedor existe (o es el elegido) pero no tiene contacto para compras.
+ * `parecidos`: hasta 3 activos con un nombre parecido (`buscarParecidos`), cada uno con su `contacto_compras`.
+ */
+export type ProveedorPorResolverApi = {
+  /** Tal como viene en el archivo (la primera fila con ese nombre). */
+  nombre: string;
+  /** Filas `nueva` que esperan esta resolución. */
+  filas: number;
+  motivo: "no_registrado" | "sin_contacto";
+  proveedor: { id: string; nombre: string } | null;
+  parecidos: { id: string; nombre: string; similitud: number; motivo: "misma_razon_social" | "similar"; contacto_compras: boolean }[];
+};
+
 export type ReporteImportacionComprasApi = {
   modo: ModoImportacionCompras;
   carga_inicial: boolean;
@@ -852,7 +886,10 @@ export type ReporteImportacionComprasApi = {
   k_prima: Mes | null;
   totales: { recibidas: number; procesadas: number; omitidas: number; nuevas: number; iguales: number; cambiadas: number };
   compras_a_crear: CompraImportacionApi[];
+  /** 08k: el importador ya no crea proveedores; se conserva para no romper clientes y viene SIEMPRE vacío. */
   proveedores_a_crear: string[];
+  /** 08k: una entrada por nombre del archivo que no entra (no existe, o su proveedor no tiene contacto), para resolverlo en la pantalla. */
+  proveedores_por_resolver: ProveedorPorResolverApi[];
   lineas: LineaImportacionApi[];
   omitidas: FilaOmitidaCompra[];
   avisos: { fila: number; aviso: AvisoImportacionCompra; detalle?: string }[];

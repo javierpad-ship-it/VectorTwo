@@ -45,6 +45,21 @@ import {
 } from "./vista-agrupadores-compras";
 import { descripcionLinea, estadoEntrega, TEXTO_AVISO_LINEA, TEXTO_AVISO_RECEPCION, unidadesConfirmables } from "./vista-compras";
 import { razonNoQuitar } from "./vista-captura";
+import { AvisoContactoProveedor, irAlAvisoContacto } from "./aviso-contacto-proveedor";
+import { avisoContactoDetalle, bloqueosContacto, ID_AVISO_CONTACTO } from "./vista-contacto-proveedor";
+
+/** 08k: `id` de «+ Agregar línea» y de «Emitir OC» del detalle (adónde vuelve el foco tras «Completar contacto»). */
+export const ID_BOTON_AGREGAR_LINEA = "detalle-compra-agregar-linea";
+export const ID_BOTON_EMITIR_OC = "detalle-compra-emitir-oc";
+
+/**
+ * 08k (§4.3): un botón bloqueado por la falta de contacto sigue enfocable (`aria-disabled`, no `disabled`), cita el aviso con
+ * `aria-describedby`, lleva su texto en `title` (escritorio) y su clic lleva el foco al aviso en lugar de abrir el diálogo.
+ */
+export function propsBloqueoContacto(bloqueado: boolean, texto: string | null, accion: () => void) {
+  if (!bloqueado) return { onClick: accion };
+  return { "aria-disabled": true, "aria-describedby": ID_AVISO_CONTACTO, title: texto ?? undefined, onClick: () => irAlAvisoContacto(ID_AVISO_CONTACTO) } as const;
+}
 
 /**
  * Ficha 08g (captura manual, `0.13.1`): las acciones de edición del detalle. Se muestran solo si la compra lo admite (`puede.editar`): admin y
@@ -91,8 +106,13 @@ export function DetalleCompra({
   onEtapa,
   aprobadores = null,
   kPrima = null,
+  onCompletarContacto,
 }: {
   compra: CompraApi;
+  /**
+   * 08k (§4.3): abre «Completar contacto» (la ficha del proveedor en un diálogo) desde el aviso de arriba. Sin él, el aviso sale sin botón.
+   */
+  onCompletarContacto?: () => void;
   /**
    * Ficha 08e: el último mes cargado (`k'`). Una entrega pendiente de un mes `≤ k'` ya no ofrece «Confirmar ingreso» (se cierra por embarque
    * o por compra en «Por cerrar»). Sin él (fixtures) se comporta como antes.
@@ -147,8 +167,15 @@ export function DetalleCompra({
   const nota = notaEtapa(compra, aprobadores);
   // 08h §12.6: «Correo a SA: enviado hace N días…», «último envío fallido» o «sin enviar» (solo en «Aprobación JPA» con algún SA externo).
   const correoSa = textoCorreoSaDetalle(compra.correo_sa, hoy, compra.revision);
+  // 08k (§4.3): `puede` no cambia; la pantalla lo combina con `contacto_compras` y `exigeContactoProveedor` (vía `bloqueosContacto`).
+  const avisoContacto = avisoContactoDetalle(compra, { puedeEmitir: botones.some((b) => b.boton === "emitir_oc"), puedeEditar: compra.puede.editar });
+  const lineasBloqueadas = edita !== undefined && avisoContacto !== null && bloqueosContacto(compra).lineas;
+  // 08k (§4.3, QA): «Emitir OC» NO se bloquea en el detalle (abre su diálogo, donde está el bloqueo y se conserva la OC escrita), pero cita el
+  // aviso con `aria-describedby` mientras falte el contacto, para que el lector de pantalla lo diga antes de abrir.
+  const emitirCitaAviso = avisoContacto !== null && bloqueosContacto(compra).emitirOc;
   return (
     <div className="space-y-5">
+      {avisoContacto && <AvisoContactoProveedor id={ID_AVISO_CONTACTO} tono={avisoContacto.tono} texto={avisoContacto.texto} onCompletar={onCompletarContacto} />}
       <LineaDePasos compra={compra} />
       <section className="rounded-xl border border-borde bg-superficie p-4 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -183,6 +210,8 @@ export function DetalleCompra({
             {botones.map((b) => (
               <Button
                 key={b.boton}
+                id={b.boton === "emitir_oc" ? ID_BOTON_EMITIR_OC : undefined}
+                aria-describedby={b.boton === "emitir_oc" && emitirCitaAviso ? ID_AVISO_CONTACTO : undefined}
                 tamano="sm"
                 variante={b.variante}
                 onClick={() => (b.boton === "emitir_oc" ? onConfirmarCompra?.() : onEtapa?.(b.boton))}
@@ -250,13 +279,28 @@ export function DetalleCompra({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">Líneas ({compra.lineas.length})</h3>
           {edita && (
-            <Button variante="secundario" tamano="sm" onClick={edita.onAgregarLinea} disabled={ocupado}>
+            <Button id={ID_BOTON_AGREGAR_LINEA} variante="secundario" tamano="sm" disabled={ocupado} {...propsBloqueoContacto(lineasBloqueadas, avisoContacto?.texto ?? null, edita.onAgregarLinea)}>
               + Agregar línea
             </Button>
           )}
         </div>
         {compra.lineas.map((l, i) => (
-          <BloqueLinea key={l.id} linea={l} numero={i + 1} compra={compra} fotos={fotos} kPrima={kPrima} puedeRecibir={puedeRecibir} puedeQuitar={puedeQuitar} ocupado={ocupado} edita={edita} onConfirmarIngreso={onConfirmarIngreso} onQuitarIngreso={onQuitarIngreso} onAsignarEmbarque={onAsignarEmbarque} />
+          <BloqueLinea
+            key={l.id}
+            linea={l}
+            numero={i + 1}
+            compra={compra}
+            fotos={fotos}
+            kPrima={kPrima}
+            puedeRecibir={puedeRecibir}
+            puedeQuitar={puedeQuitar}
+            ocupado={ocupado}
+            edita={edita}
+            bloqueoContacto={lineasBloqueadas ? (avisoContacto?.texto ?? "") : null}
+            onConfirmarIngreso={onConfirmarIngreso}
+            onQuitarIngreso={onQuitarIngreso}
+            onAsignarEmbarque={onAsignarEmbarque}
+          />
         ))}
       </div>
 
@@ -348,10 +392,13 @@ function BloqueLinea({
   puedeQuitar,
   ocupado,
   edita,
+  bloqueoContacto = null,
   onConfirmarIngreso,
   onQuitarIngreso,
   onAsignarEmbarque,
 }: {
+  /** 08k: el texto del aviso si «Editar» y «Quitar» quedan bloqueados por la falta de contacto del proveedor; `null` si no. */
+  bloqueoContacto?: string | null;
   linea: LineaCompraApi;
   numero: number;
   compra: CompraApi;
@@ -510,11 +557,17 @@ function BloqueLinea({
               variante="secundario"
               disabled={ocupado || l.tipo === "barrer_mezcla"}
               title={l.tipo === "barrer_mezcla" ? "Los lotes de varias marcas se editan desde M9a." : undefined}
-              onClick={() => edita.onEditarLinea(l, numero)}
+              {...propsBloqueoContacto(bloqueoContacto !== null, bloqueoContacto, () => edita.onEditarLinea(l, numero))}
             >
               Editar
             </Button>
-            <Button tamano="sm" variante="peligro" disabled={ocupado || razonQuitar !== null} title={razonQuitar ?? undefined} onClick={() => edita.onQuitarLinea(l, numero)}>
+            <Button
+              tamano="sm"
+              variante="peligro"
+              disabled={ocupado || razonQuitar !== null}
+              title={razonQuitar ?? undefined}
+              {...propsBloqueoContacto(bloqueoContacto !== null && razonQuitar === null, bloqueoContacto, () => edita.onQuitarLinea(l, numero))}
+            >
               Quitar
             </Button>
           </div>

@@ -100,7 +100,11 @@ export function estadoImportacionBase(): EstadoImportacionCompras {
       { id: TIENDA_M8.cd, codigo: "CD01", nombre: "Centro de distribución", tipo: "Centro de Distribución", activo: true },
       { id: TIENDA_M8.cerrada, codigo: "T99", nombre: "Tienda cerrada", tipo: "Tienda", activo: false },
     ],
-    proveedores: [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", codigo: "PN", activo: true, es_intercompany: false }],
+    // 08k (§5.0): los dos proveedores de los casos, con contacto para compras (la regla del contacto obligatorio no frena lo de siempre).
+    proveedores: [
+      { id: PROVEEDOR.norte, nombre: "Proveedor Norte", codigo: "PN", activo: true, es_intercompany: false, contacto_compras: true },
+      { id: PROVEEDOR.feria, nombre: "Feria Sur", codigo: null, activo: true, es_intercompany: false, contacto_compras: true },
+    ],
     compras: [],
     lineas_existentes: [],
     repartos: [BETA_V2, GAMMA_V1],

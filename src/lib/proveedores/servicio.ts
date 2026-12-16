@@ -205,7 +205,8 @@ export async function crearProveedor(d: Db, usuario: UsuarioProveedores, cuerpo:
   if (cuerpo.modo === "rapido") {
     if (parecidos.length > 0 && cuerpo.confirmar_parecido !== true) return falloProveedor("nombre_parecido", { parecidos });
     ficha = { nombre: cuerpo.nombre, pais: cuerpo.pais };
-    contactos = [];
+    // 08k (§3.3): con `contacto`, nace como principal en la misma transacción que la ficha (y el proveedor ya sirve para compras).
+    contactos = cuerpo.contacto ? [{ nombre: cuerpo.contacto.nombre, cargo: null, telefono: cuerpo.contacto.telefono, correo: cuerpo.contacto.correo, es_principal: true }] : [];
   } else {
     if (cambiaIntercompanySinPermiso(usuario.rol, cuerpo.es_intercompany, false)) return falloProveedor("solo_planner_intercompany");
     ficha = fichaParaFuncion(cuerpo);

@@ -2,6 +2,42 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.35.7 · Contactos — 2026-12-16
+
+Pedido de Javier: no se carga una compra si el proveedor no tiene sus datos de contacto. Desde esta versión, emitir la OC, importar compras y editar la cabecera o las líneas de una compra con OC exigen que el proveedor tenga un contacto con nombre, teléfono (6 dígitos o más) y correo. Crear un borrador sigue libre y las compras que ya existían al publicar quedan exentas. Antes de llegar al bloqueo, cada pantalla avisa y deja completar el contacto ahí mismo. Sin migración ni rutas nuevas; contratos aditivos. Ficha `docs/modulos/08k-contacto-proveedor-obligatorio.md` (cambios de construcción en su §11), decisión 511. Hito: sección BE del checklist.
+
+### Cambios visibles
+
+- **Emitir OC.** Si el proveedor no tiene contacto completo, el diálogo «Emitir OC» lo dice arriba, con el nombre del proveedor, y su botón no emite. El número de OC y la justificación se pueden escribir igual. «Completar contacto» abre encima la ficha del proveedor; al guardar, el diálogo se recalcula sin cerrarse y lo escrito sigue ahí. En el detalle, «Emitir OC» sigue abriendo el diálogo.
+- **Compras con OC.** En una compra confirmada o recibida de un proveedor sin contacto, «Editar», «Quitar» y «+ Agregar línea» se ven apagados y, al pulsarlos, llevan al aviso que explica por qué. «Editar cabecera» abre, pero su «Guardar» se apaga mientras el proveedor elegido no tenga contacto: elegir otro proveedor que sí lo tenga es la forma de corregir una compra cargada con el equivocado. Llegadas, ingresos, embarques, fechas, reprogramaciones, la OC, las fotos y la cancelación siguen funcionando.
+- **Compras de antes.** Las compras creadas antes de publicar esta versión no se bloquean nunca. Si su proveedor no tiene contacto, muestran un aviso informativo: «Esta compra es anterior a la regla del contacto obligatorio y no se bloquea. Igual conviene completar el contacto de …».
+- **Nueva compra.** Al elegir un proveedor sin contacto aparece un aviso bajo el selector, pero «Guardar compra» sigue habilitado. En la lista del selector, esos proveedores llevan «sin contacto completo». «Crear «X»» abre ahora un alta corta con el nombre (editable), el país opcional y un contacto opcional: si se llena, el proveedor nace listo para comprar.
+- **Importar compras.** El importador ya no crea proveedores solo. En la vista previa aparece «Proveedores por resolver», con una tarjeta por cada nombre cuyas filas no entran:
+  - si el nombre no existe, «¿Quisiste decir…?» ofrece los parecidos, «Elegir otro proveedor…» abre el buscador y «Crear «X»» abre el alta corta con el contacto obligatorio;
+  - si el proveedor existe sin contacto, «Completar contacto» abre su ficha y «Usar otro proveedor…» permite cambiarlo;
+  - después de cada paso la vista previa se rehace sola, sin volver a elegir el archivo, y la tarjeta dice «Se usará …» con «Cambiar»;
+  - «Aplicar» sigue disponible y dice cuántas filas quedan fuera. Si entre la vista previa y «Aplicar» alguien completó o borró un contacto, el resultado lo explica;
+  - reimportar después el archivo con el nombre corregido da líneas «iguales», no duplicadas;
+  - vale igual para la carga inicial y para las planillas que vengan de COTV.
+- **Proveedores.** Badge nuevo «Sin contacto para compras» (rojo) y chip «Sin contacto para compras (N)», que cuenta los del estado elegido y ordena la lista por «Compras», de más a menos: primero los que más compras desbloquean. El badge «Ficha incompleta» pasa de rojo a ámbar. El detalle lo explica con «Para cargar compras falta un contacto con teléfono y correo.», y el formulario avisa (sin impedir guardar) si se deja sin contacto completo a un proveedor con compras vivas.
+- **Unos pocos proveedores pasan a «Ficha incompleta».** Los que tienen contactos sin teléfono o sin correo figuraban como completos; ahora no, porque «contacto» significa un contacto que sirve para comprar. No es un error.
+- **Plantilla de compras.** La hoja `PROVEEDORES` suma la columna `CONTACTO PARA COMPRAS` (Sí o No), sin teléfonos ni correos. INSTRUCCIONES explica que solo se importan proveedores con contacto y que un nombre que no existe se resuelve en la vista previa.
+
+### Por dentro
+
+- **Una sola definición.** `contactoSirveParaCompras`, `tieneContactoParaCompras` y `MIN_DIGITOS_TELEFONO` (6) en `src/lib/proveedores/completitud.ts`; `camposFaltantes` usa la misma regla para `contacto`.
+- **Regla pura** en `src/lib/compras/contacto-proveedor.ts` (en `PUROS`): `CORTE_CONTACTO_PROVEEDOR` y `compraExentaDeContacto`, `exigeContactoProveedor`, `exigirContactoProveedor` (devuelve un descriptor; `servicio.ts` arma el 409) y `FRONTERA_CONTACTO`, que clasifica cada ruta de escritura de `src/app/api/compras/**` con su motivo. El corte se fija al instante del push en el commit de publicación.
+- **Servicio.** Guardas en `planConfirmar` (antes de guardar la OC del cuerpo), `editarCompra`, `guardarLinea`, `quitarLinea` y el importador. Código nuevo `proveedor_sin_contacto` (409, con `{ proveedor: { id, nombre } }`). Un solo ayudante arma los proveedores del catálogo de captura y del importador con `contacto_compras` obligatorio en el tipo. Las guardas leen siempre en fresco, sin la caché de REND 1.
+- **Contratos aditivos.** `contacto_compras` en `ProveedorListadoApi`, `ProveedorFichaApi` y `CompraApi.proveedor`; `CompraApi.exenta_contacto`; `VistaPreviaConfirmarApi.proveedor_sin_contacto`; aviso de captura y motivos de omisión `proveedor_sin_contacto`, `proveedor_no_registrado` y `resolucion_invalida`; `proveedores_por_resolver` en el reporte del importador; `resoluciones_proveedor` en el cuerpo de `POST /api/compras/importar`; `contacto` opcional en el alta rápida de `POST /api/compras/proveedores`, que lo guarda como principal en la misma transacción.
+- **Pantallas.** Nuevos `AvisoContactoProveedor` y `vista-contacto-proveedor.ts`, `DialogoContactoProveedor` (monta el `FormularioProveedor` de siempre con `exigirContactoCompras`), `DialogoAltaProveedor` (el alta corta, que reemplaza al «Crear «X»» directo del selector), `resolver-proveedores-importacion.tsx` y `useRecomprobarContacto` (una sola lectura al volver a la pestaña). El `Modal` del kit gana `pantallaCompleta` y `enPortal`; `Button` se ve deshabilitado también con `aria-disabled`.
+
+### Pruebas y QA
+
+- **Checks.** `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` en verde: 578 archivos, 12 371 pruebas (4 omitidas). QA APTO tras corregir un nombre accesible y el foco del importador; seguridad APTO (revisión de código: la regla no se salta, sin teléfonos ni correos en respuestas ni plantilla). Corte fijado en `2026-12-16T06:30:00Z`. Archivos nuevos para las puras, la frontera, los handlers, el importador por la ruta, las resoluciones, el alta con contacto, las estáticas y las pantallas. Los fixtures que ya existían ganan contactos válidos para que sus pruebas sigan probando lo mismo; las que esperaban que el importador creara proveedores pasan a esperar la omisión y su resolución.
+- **Arreglos de QA incorporados.** «Emitir OC» abre su diálogo y bloquea dentro, en vez de apagarse en el detalle. Una resolución del importador que dejó de valer ya no omite la fila directamente: se ignora y se busca el proveedor por nombre. Al resolver un proveedor en el importador el foco ya no se pierde.
+
+**Despliegue.** Solo publicar: sin migración ni variables nuevas. En el commit de publicación se fija `CORTE_CONTACTO_PROVEEDOR` al instante del push, y después del despliegue se anota en `docs/PLAN.md` cuántas compras quedaron antes y después del corte. Avisar al equipo de que el Excel de Proveedores ya es solo del admin (desde la `0.35.6`) y de que ahora se pide el contacto completo antes de emitir la OC o importar.
+
 ## 0.35.6 · UX 12 — 2026-12-16
 
 Dos pedidos de Javier del mismo día. Las tarjetas de embarque llevan el color del mes en que entran al stock, para distinguir de un vistazo qué entra cada mes (con maqueta de Javier), y el botón «Excel» de Proveedores pasa a ser solo del admin. Parche, solo frontend: sin migración, sin rutas y sin campos nuevos en ninguna respuesta. Ficha `docs/modulos/ux12-tarjetas-embarque-color-mes.md`, decisión 510. Hito: sección BD del checklist.

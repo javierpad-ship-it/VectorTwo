@@ -1,6 +1,6 @@
 import type { Rol } from "@/lib/auth/roles";
 import { MONEDAS } from "@/lib/compras/tipos";
-import { camposFaltantes } from "./completitud";
+import { camposFaltantes, tieneContactoParaCompras } from "./completitud";
 import { INCOTERMS, type Incoterm } from "./constantes";
 import { permisosProveedor } from "./reglas";
 import type { ContactoProveedorApi, ProveedorFichaApi, ProveedorListadoApi, ResumenProveedorApi } from "./tipos-api";
@@ -45,6 +45,8 @@ export type ContactoFila = {
   es_principal: boolean;
   orden: number;
   created_at: string;
+  /** 08k: un contacto inactivo no cuenta para compras. Ausente = activo (filas anteriores a la lectura con `activo`). */
+  activo?: boolean | null;
 };
 
 const esIncoterm = (v: string | null): v is Incoterm => v !== null && (INCOTERMS as readonly string[]).includes(v);
@@ -74,7 +76,9 @@ export function armarListado(p: ProveedorFila, contactos: readonly ContactoFila[
     incoterm: esIncoterm(p.incoterm) ? p.incoterm : null,
     moneda: esMoneda(p.moneda) ? p.moneda : null,
     compras,
-    completo: camposFaltantes({ pais: p.pais, identificacion: p.identificacion, direccion: p.direccion, contactos: lista }).length === 0,
+    // 08k: la completitud y `contacto_compras` se calculan sobre las filas (con `activo`), con la misma definición que la guarda.
+    completo: camposFaltantes({ pais: p.pais, identificacion: p.identificacion, direccion: p.direccion, contactos }).length === 0,
+    contacto_compras: tieneContactoParaCompras(contactos),
     contactos: lista,
   };
 }
@@ -87,7 +91,7 @@ export function armarFicha(p: ProveedorFila, contactos: readonly ContactoFila[],
     plazo_produccion_dias: p.plazo_produccion_dias,
     plazo_transito_dias: p.plazo_transito_dias,
     condiciones_pago: p.condiciones_pago,
-    faltan: camposFaltantes({ pais: p.pais, identificacion: p.identificacion, direccion: p.direccion, contactos: base.contactos }),
+    faltan: camposFaltantes({ pais: p.pais, identificacion: p.identificacion, direccion: p.direccion, contactos }),
     creado_por: { nombre: p.usuario_nombre, at: p.created_at },
     modificado_por: p.revision > 0 ? { nombre: p.updated_by_nombre, at: p.updated_at } : null,
     revision: p.revision,

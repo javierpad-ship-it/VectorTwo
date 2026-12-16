@@ -10,7 +10,7 @@ Objetivo: recorrer las pantallas nuevas con un navegador real, que es lo único 
 2. La base es la de producción (no hay otra). No pulses **Retirar**, **Aprobar esta curva**, **Aprobar** un crecimiento, **Reaprobar**, **Desactivar**, **Eliminar**, **Cerrar proyección**, **Cancelar** una compra, **Confirmar ingreso**, **Cambiar fechas** de un embarque, **Programar lo al barrer**, **Registrar OC** o **Cambiar OC**, **Quitar** una foto, **Eliminar** un proveedor, **Limpiar fotos huérfanas**, **Traer fotos**, **Aceptar sugerencia**, **Aplicar** una importación (de compras o de agrupadores), **Cancelar** o **Cerrar** un viaje, embarque o paquete, **Generar propuesta IA**, **Regenerar**, **Aceptar IA**, **Aprobar** o **Reaprobar** en la pestaña Aprobación, **Deshacer esta aprobación**, **Decidir** en Aprobación de dirección, **Guardar borrador** de una compra nueva, **Editar cabecera**, **Editar**, **Quitar** o **Agregar línea** en una compra, **Confirmar compra**, **Cerrar**, **Cerrar seleccionados**, **Cerrar paquete**, **Marcar como recibidos**, **Reprogramar** o **Deshacer** en «Por cerrar», **Definir**, **Editar**, **Quitar** o **Guardar nueva versión** en Precios objetivo ni **Nueva evaluación** (esta última cuesta dinero, como **Decidir**) en ningún sitio, salvo en un paso ✍️ que Javier haya autorizado. No edites maestros, tiendas, marcas ni agrupaciones fuera de lo que diga un paso ✍️.
 3. Los únicos pasos que escriben datos son los marcados con ✍️ (crear periodos atípicos, aprobar curvas, aprobar y reaprobar crecimientos, sincronizar y confirmar factores del Niño, importar, crear, editar, confirmar y mover compras, cerrar, reprogramar y deshacer llegadas vencidas, definir, editar, quitar e importar precios objetivo y guardar parámetros teóricos, subir fotos de líneas y completar fichas de proveedores y de líneas, cambiar un parámetro, y en dos pasos tocar un maestro y revertirlo). En la sección AD esos pasos van marcados **(escribe)** y también incluyen dar el rol de gerente de compras y escribir con él. Antes de cada ✍️, pide confirmación a Javier y espera su "sí" **en ese paso**; una autorización general no vale. Si Javier no lo autoriza, salta el paso, anótalo como "no ejecutado" y sigue.
 4. En cada paso: captura de pantalla, qué esperabas, qué viste, y si hubo errores en la consola del navegador. Si algo se ve lento (más de 3 s), anótalo con el tiempo.
-5. Anota la versión que aparece al pie del menú: debe ser la que Javier diga para la sección que vas a recorrer (**0.9.7 · M6** para la D, **0.12.1 · M6** o posterior para la I, **0.13.0 · M8** o posterior para la J, **0.14.0 · M6** o posterior para la K, **0.15.0 · M7** o posterior para la L, **0.15.0 · M7 c** o posterior para la N, **0.16.0 · M8 b** o posterior para la O, **0.16.1 · M7 d** o posterior para la P, **0.17.0 · M8 b** o posterior para la Q, **0.18.0 · M8 c** o posterior para la R, **0.19.0 · M14** o posterior para la S, **0.19.1 · M7 g** o posterior para la T, **0.20.0 · M7 i** o posterior para la U, **0.21.0 · M7 j** o posterior para la V, **0.22.0 · M7 k** o posterior para la W, **0.22.2 · M7 m** o posterior para la X, **0.22.3 · M7 n** o posterior para la Y, **0.22.4 · M8 f** o posterior para la Z, **0.23.0 · M8 g** o posterior para la AA, **0.24.0 · M8 e** o posterior para la AB, **0.25.0 · M15** o posterior para la AC, **0.26.0 · M0 b** o posterior para la AD, **0.26.1 · M8 h1** o posterior para la primera parte de la AE y **0.28.0 · M8 h** o posterior para la segunda, **0.28.1 · M8 i** o posterior para la AF, **0.26.2 · UX 1** o posterior para la AG, **0.27.0 · M7 p** o posterior para la AH, **0.29.0 · M7 q** o posterior para la AI, **0.30.0 · UX 3** o posterior para la AJ, **0.30.1 · UX 5** o posterior para la AL, **0.31.0 · M7 r** o posterior para la AK, **0.32.0 · M7 s** o posterior para la AM, **0.32.2 · UX 6** o posterior para la AN, **0.32.3 · UX 7** o posterior para la AO, **0.32.6 · UX 7c** o posterior para la AP, **0.32.7 · UX 8** o posterior para la AQ, **0.33.0 · M16** o posterior para la AR, **0.33.2 · M8 j** o posterior para la AS, **0.33.4 · M16** o posterior para la AT, **0.33.6 · M16** o posterior para la AU, **0.34.0 · M16** o posterior para la AV, **0.35.0 · M7** o posterior para la AW, **0.35.3 · REND 1** o posterior para la AX, **0.35.2 · UX 8** o posterior para la AY, **0.35.4 · UX 9** o posterior para la BA, **0.35.5 · UX 10** o posterior para la BB, **0.35.6 · UX 12** o posterior para la BD). Si es otra, detente y avisa.
+5. Anota la versión que aparece al pie del menú: debe ser la que Javier diga para la sección que vas a recorrer (**0.9.7 · M6** para la D, **0.12.1 · M6** o posterior para la I, **0.13.0 · M8** o posterior para la J, **0.14.0 · M6** o posterior para la K, **0.15.0 · M7** o posterior para la L, **0.15.0 · M7 c** o posterior para la N, **0.16.0 · M8 b** o posterior para la O, **0.16.1 · M7 d** o posterior para la P, **0.17.0 · M8 b** o posterior para la Q, **0.18.0 · M8 c** o posterior para la R, **0.19.0 · M14** o posterior para la S, **0.19.1 · M7 g** o posterior para la T, **0.20.0 · M7 i** o posterior para la U, **0.21.0 · M7 j** o posterior para la V, **0.22.0 · M7 k** o posterior para la W, **0.22.2 · M7 m** o posterior para la X, **0.22.3 · M7 n** o posterior para la Y, **0.22.4 · M8 f** o posterior para la Z, **0.23.0 · M8 g** o posterior para la AA, **0.24.0 · M8 e** o posterior para la AB, **0.25.0 · M15** o posterior para la AC, **0.26.0 · M0 b** o posterior para la AD, **0.26.1 · M8 h1** o posterior para la primera parte de la AE y **0.28.0 · M8 h** o posterior para la segunda, **0.28.1 · M8 i** o posterior para la AF, **0.26.2 · UX 1** o posterior para la AG, **0.27.0 · M7 p** o posterior para la AH, **0.29.0 · M7 q** o posterior para la AI, **0.30.0 · UX 3** o posterior para la AJ, **0.30.1 · UX 5** o posterior para la AL, **0.31.0 · M7 r** o posterior para la AK, **0.32.0 · M7 s** o posterior para la AM, **0.32.2 · UX 6** o posterior para la AN, **0.32.3 · UX 7** o posterior para la AO, **0.32.6 · UX 7c** o posterior para la AP, **0.32.7 · UX 8** o posterior para la AQ, **0.33.0 · M16** o posterior para la AR, **0.33.2 · M8 j** o posterior para la AS, **0.33.4 · M16** o posterior para la AT, **0.33.6 · M16** o posterior para la AU, **0.34.0 · M16** o posterior para la AV, **0.35.0 · M7** o posterior para la AW, **0.35.3 · REND 1** o posterior para la AX, **0.35.2 · UX 8** o posterior para la AY, **0.35.4 · UX 9** o posterior para la BA, **0.35.5 · UX 10** o posterior para la BB, **0.35.6 · UX 12** o posterior para la BD, **0.35.7 · Contactos** o posterior para la BE). Si es otra, detente y avisa.
 6. Los números de este documento van con punto decimal (0.66), como los muestra la pantalla; si ves una coma como separador decimal en algún texto de la pantalla, anótalo como hallazgo.
 
 ## A. Roles y seguridad (comprador)
@@ -1736,3 +1736,70 @@ Además, en cada paso: no hay errores en la consola.
 - ¿Los cinco colores se distinguen bien entre sí en tu pantalla y se parecen a la maqueta?
 - ¿Se entiende que el color es del mes y no un estado (nada rojo ni amarillo)?
 - El botón «Excel» ya no está para planner, comprador ni gerente, pero ellos siguen viendo teléfonos y correos en la lista y la ficha. ¿Basta con eso o quieres que dejen de ver los contactos? (Sería otra entrega: cambia lo que ven tres roles.)
+
+## BE. Contacto del proveedor obligatorio para cargar compras (hito de `0.35.7 · Contactos`, ficha `docs/modulos/08k-contacto-proveedor-obligatorio.md`, §6.2; decisión 511)
+
+Contexto: desde esta versión, emitir la OC, importar compras y editar la cabecera o las líneas de una compra con OC exigen que el proveedor tenga un contacto con nombre, teléfono (6 dígitos o más) y correo. Crear un borrador sigue libre, la logística no se bloquea y las compras creadas antes de publicar quedan exentas. El importador ya no crea proveedores: los resuelve en la vista previa. Sin migración. (La BC es de SEG 1, en `0.36.0`.)
+
+**Esta sección escribe en producción.** Todo lo que se crea lleva **«PRUEBA 08K»** en la referencia (o en la nota de la compra, si no tiene referencia) y, el proveedor nuevo del paso 9, en su nombre. Los pasos que escriben van marcados **(escribe)**: antes de cada uno, el «sí» de Javier en ese paso. La limpieza está en el paso 14. Los contactos reales que se toquen quedan completos al terminar.
+
+**Prerrequisitos.**
+- La `0.35.7 · Contactos` publicada. Tu admin A y el comprador C1. Laptop con Chrome e iPhone con Vector2 instalado como app.
+- Un proveedor real sin contacto completo (el chip del paso 2 sirve para encontrarlo).
+- Una compra confirmada **anterior** a la publicación, de un proveedor sin contacto (para el paso 6b).
+- **Aprobación SA:** hoy no hay borradores en esa etapa. El paso 5 lleva hasta ahí el borrador de prueba del paso 4. Los borradores reales en Aprobación JPA son anteriores a la publicación y están exentos: sirven para ver la exención, no el bloqueo.
+
+1. **Versión.** El pie del menú dice `0.35.7 · Contactos`.
+2. **Proveedores.** En Compras › Proveedores, el chip «Sin contacto para compras (N)» cuenta los activos sin un contacto con teléfono y correo. Con el chip activo, la lista se ordena por «Compras», de más a menos, y cada uno lleva el badge rojo «Sin contacto para compras». Uno con contacto pero sin correo también aparece. Los que tenían contactos incompletos y figuraban completos ahora dicen «Ficha incompleta» (badge ámbar).
+3. **Plantilla.** En Nueva compra › «Descargar plantilla», la hoja `PROVEEDORES` trae la columna `CONTACTO PARA COMPRAS` con Sí y No, sin teléfonos ni correos. `INSTRUCCIONES` dice que solo se importan proveedores con contacto y que el importador ya no crea proveedores.
+4. **(escribe) Nueva compra (C1).** Creo una compra «PRUEBA 08K» y elijo un proveedor sin contacto:
+   - en la lista del selector ya se ve «sin contacto completo»;
+   - al elegirlo aparece el aviso bajo el selector;
+   - guardo el borrador sin problema;
+   - el detalle repite el aviso, en tono de aviso (ámbar).
+5. **(escribe) Emitir OC (A).** Llevo ese borrador hasta «Aprobación SA» (proponer y aprobar solo avisan) y pulso «Emitir OC»:
+   - el diálogo se abre, con el aviso y el nombre del proveedor arriba, y su botón «Emitir OC» no emite;
+   - escribo el número de OC;
+   - pulso «Completar contacto»: se abre encima la ficha del proveedor, con el foco en Contactos; agrego un contacto real con teléfono y correo (y el país, si me lo pide) y guardo;
+   - el aviso desaparece, **la OC que escribí sigue ahí** y emito.
+6. **(escribe) Editar con OC (A).** Le quito el teléfono a ese contacto (en Proveedores). En la compra que acabo de emitir:
+   - «Editar», «Quitar» y «+ Agregar línea» se ven apagados y, al tocarlos, me llevan al aviso, que explica por qué;
+   - «Editar cabecera» abre, pero su «Guardar» está apagado mientras el proveedor siga sin contacto;
+   - completo el contacto desde el aviso (vuelvo a poner el teléfono) y edito una línea con motivo.
+
+   6b. **(escribe) Compras de antes (A).** En la compra anterior a la publicación, de un proveedor sin contacto: veo un aviso informativo («anterior a la regla»), edito la cabecera con motivo y una línea sin que nada me frene. Deshago el cambio después.
+7. **(escribe) Cambiar el proveedor (A).** En la compra «PRUEBA 08K», con su proveedor otra vez sin teléfono, abro «Editar cabecera»: con el proveedor actual no puedo guardar; elijo uno que sí tiene contacto y guardo con motivo. Al revés, hacia uno sin contacto, «Guardar» se apaga y me dice por qué. Al final restauro el teléfono del contacto.
+8. **(escribe) La operación sigue (A y C1).** En la compra «PRUEBA 08K», con su proveedor sin contacto otra vez, puedo:
+   - registrar un ingreso (y lo quito al final del paso);
+   - asignarla a un embarque y cambiar la fecha de ese embarque;
+   - reprogramar su llegada en Viajes y embarques;
+   - cambiar su OC;
+   - subirle una foto.
+9. **(escribe) Importar (C1 y A), en modo normal.** Importo un archivo con cuatro compras, con referencias «PRUEBA-08K-1» a «PRUEBA-08K-4»: una de un proveedor con contacto, una de un proveedor sin contacto, una con el nombre de un proveedor existente **mal escrito** y una con un proveedor que de verdad no existe («PRUEBA 08K Proveedor»):
+   - la vista previa muestra «Proveedores por resolver» con tres tarjetas;
+   - en el mal escrito, «¿Quisiste decir…?» me ofrece el correcto; lo elijo;
+   - en el que no existe, «Crear» me pide nombre y un contacto con teléfono y correo; lo creo;
+   - en el que no tiene contacto, «Completar contacto» me abre su ficha; completo un contacto real;
+   - después de cada paso la vista previa se rehace sola **sin volver a elegir el archivo**, hasta que dice «Todos los proveedores están resueltos»;
+   - aplico: entran las cuatro compras enteras **como borradores**, y en Proveedores solo aparece el que creé, con su contacto.
+
+   9b. **Sin duplicados.** Corrijo en el Excel el nombre mal escrito y lo **previsualizo**: esas líneas salen «iguales», no nuevas. **No aplico.**
+10. **Carga inicial (A), solo previsualizar.** El mismo archivo con la casilla de carga inicial y un proveedor sin contacto: en la vista previa, sus filas salen omitidas por falta de contacto. **No aplico** (la carga inicial crea compras confirmadas).
+11. **(escribe) Formulario de proveedor.** Al dejar sin teléfono el único contacto válido de un proveedor con compras, el formulario me avisa antes de guardar, pero me deja guardar. Después, sus compras con OC creadas desde la publicación aparecen bloqueadas para editar. Restauro el teléfono.
+12. **Lo de antes sigue igual.** Las compras con OC de proveedores sin contacto siguen en Compras › Flujo y en Huecos con las mismas cifras que antes de publicar.
+13. **(escribe) Celular, con la app instalada en el iPhone.** Repito los pasos 4, 5 y 9 (sobre registros «PRUEBA 08K»):
+    - los avisos, las tarjetas del importador y los diálogos caben y se tocan bien;
+    - «Completar contacto» abre la ficha **dentro de la app**, a pantalla completa, sin saltar a Safari; al guardar, vuelvo a la misma pantalla y el aviso se recalcula solo.
+14. **(escribe) Limpieza (A).**
+    - Cancelo la compra «PRUEBA 08K» de los pasos 4 a 8 (y las que haya creado en el paso 13).
+    - Desestimo los cuatro borradores «PRUEBA-08K-1» a «PRUEBA-08K-4» del paso 9.
+    - Desactivo el proveedor «PRUEBA 08K Proveedor».
+    - Compruebo que los contactos reales tocados en los pasos 5, 6, 7, 9 y 11 quedaron completos.
+
+Además, en cada paso: no hay errores en la consola.
+
+**Validación de negocio (Javier).**
+- ¿El mínimo de 6 dígitos del teléfono te sirve, o hay proveedores con teléfonos más cortos?
+- ¿Se entiende en cada pantalla por qué no se puede emitir o editar, y cómo resolverlo sin salir?
+- En el importador, ¿los parecidos que ofrece «¿Quisiste decir…?» son los que esperabas?
+- ¿Avisaste al equipo de que el Excel de Proveedores ya es solo del admin y de que ahora se pide el contacto completo antes de emitir la OC o importar?

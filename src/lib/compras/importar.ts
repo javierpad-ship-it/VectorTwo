@@ -10,7 +10,9 @@ import type { FilaImportacionCompra, FilaMezclaImportacion } from "./esquemas";
 import { resumenCambios } from "./eventos";
 import { ETIQUETA_ETAPA, estaEnAprobacion, etapaDeCompra } from "./etapas";
 import { pendientesPorEntrega, esEntregaVencida } from "./pendientes";
-import { buscarProveedor, claveProveedor, type ProveedorRegistro } from "./proveedores";
+import { buscarParecidos } from "@/lib/proveedores/parecidos";
+import { compraExentaDeContacto, mensajeProveedorSinContacto } from "./contacto-proveedor";
+import { buscarProveedor, claveProveedor, type ProveedorParaCompras } from "./proveedores";
 import {
   repartirLinea,
   type AlcanceLinea,
@@ -60,6 +62,7 @@ import type {
   NoAplicadaImportacionApi,
   MotivoOcImportacion,
   OcImportacionApi,
+  ProveedorPorResolverApi,
   ReporteImportacionComprasApi,
 } from "./tipos-api";
 import { mensajeOcDeOtroProveedor, mensajeOcRepetida } from "./tipos-api";
@@ -137,6 +140,11 @@ export type CompraExistente = {
   etapa?: string | null;
   confirmada_at?: string | null;
   origen?: string | null;
+  /**
+   * 08k (§2.4): alta de la compra. Si es anterior a `CORTE_CONTACTO_PROVEEDOR`, la compra está exenta y una fila que le agrega una línea entra
+   * aunque su proveedor no tenga contacto. Ausente = no exenta (se aplica la regla).
+   */
+  created_at?: string;
 };
 
 /** Una compra viva (no cancelada) que tiene una OC igual a alguna del archivo: para `oc_repetida` (mismo proveedor) y `oc_de_otro_proveedor`. */
@@ -154,7 +162,8 @@ export type EstadoImportacionCompras = {
   marcas: MarcaCompra[];
   agrupaciones: AgrupacionMarcaEstado[];
   tiendas: TiendaCompra[];
-  proveedores: ProveedorRegistro[];
+  /** 08k: con `contacto_compras` obligatorio (lo arma `proveedoresParaCompras` en el servicio). */
+  proveedores: ProveedorParaCompras[];
   /** Compras existentes; las canceladas se ignoran. */
   compras: CompraExistente[];
   /** Líneas con `clave_importacion`; las de compras canceladas se ignoran (liberan su clave). */
@@ -185,7 +194,15 @@ export type OpcionesImportacion = {
   archivo_nombre?: string;
   /** 08h (decisión 293): el motivo de la carga inicial; viaja en `p_compra.motivo` de cada compra (solo con `carga_inicial`). */
   motivo?: string | null;
+  /**
+   * 08k (§3.4): lo que la persona eligió o creó para cada nombre del archivo (`resoluciones_proveedor` del cuerpo). Con resolución, el proveedor
+   * de la fila es el elegido (tiene que existir y estar activo: si no, `resolucion_invalida`) y las claves se arman con SU nombre.
+   */
+  resoluciones?: readonly ResolucionProveedor[];
 };
+
+/** 08k: `nombre` del archivo → proveedor elegido. */
+export type ResolucionProveedor = { nombre: string; proveedor_id: string };
 
 /** Una línea de `p_compra.lineas` de `importar_compra`. */
 export type PayloadLineaImportar = {
@@ -235,7 +252,9 @@ export type PlanCompraImportar = {
   referencia: string;
   fecha_compra: string;
   moneda: Moneda;
-  proveedor_id: string | null;
+  /** 08k: siempre un proveedor que ya existe (el importador ya no crea proveedores). */
+  proveedor_id: string;
+  /** 08k: siempre `false` (se conserva por compatibilidad del tipo). */
   proveedor_es_nuevo: boolean;
   origen: PayloadImportarCompra["origen"];
   estado: PayloadImportarCompra["estado"];
@@ -456,7 +475,12 @@ type DatosFila = {
   recepcion: { periodo: Mes; unidades: number; fecha: string } | null;
   repartos: FilaRepartoGuardar[];
   avisos: { aviso: AvisoImportacionCompra; detalle?: string }[];
-  proveedor: ProveedorRegistro | null;
+  proveedor: ProveedorParaCompras | null;
+  /**
+   * 08k: el nombre traía una resolución que ya no vale y no hay un proveedor con ese nombre. Si la fila es `nueva`, se omite con
+   * `resolucion_invalida` (y el nombre vuelve a «por resolver»); si es `igual` o `cambiada`, sigue su camino de siempre.
+   */
+  resolucion_invalida: boolean;
   nota: string | null;
   /** Columna `OC` de la fila, sin espacios al borde; `""` si no viene (no entra en la huella ni en la clave). */
   oc: string;
@@ -535,6 +559,48 @@ export function cambiosEntre(
   return cambios;
 }
 
+// ─── Proveedor de cada fila (08k, §3.4) ───
+
+/** `claveProveedor(nombre)` → `proveedor_id` de las resoluciones (el esquema ya garantiza que no se repiten). */
+export const indiceResoluciones = (resoluciones: readonly ResolucionProveedor[] = []): ReadonlyMap<string, string> =>
+  new Map(resoluciones.map((r) => [claveProveedor(r.nombre), r.proveedor_id]));
+
+export type ProveedorDeFila =
+  | { tipo: "resuelto"; proveedor: ProveedorParaCompras }
+  /** La resolución ya no vale (el elegido no existe o está inactivo): se ignora y `proveedor` es el que se llama así, o `null`. */
+  | { tipo: "resolucion_invalida"; proveedor: ProveedorParaCompras | null }
+  | { tipo: "por_nombre"; proveedor: ProveedorParaCompras | null };
+
+/**
+ * El proveedor de un nombre del archivo: si hay resolución para ese nombre (sin distinguir mayúsculas ni espacios de los bordes), el elegido,
+ * que tiene que existir y estar activo; si no, el que se llama así (como siempre), o `null`. El importador nunca crea un proveedor.
+ *
+ * Una resolución que ya no vale no decide nada por sí sola (QA 08k): se busca por nombre como si no la hubiera. Si el nombre existe, la fila
+ * sigue con ese proveedor (y, si no tiene contacto, sale `sin_contacto`); si no, la omisión `resolucion_invalida` se decide DESPUÉS de
+ * clasificar la fila, y solo si es `nueva` (§3.4: una fila `igual` no escribe y no se omite).
+ */
+export function proveedorDeFila(nombre: string, proveedores: readonly ProveedorParaCompras[], resoluciones: ReadonlyMap<string, string>): ProveedorDeFila {
+  const elegido = resoluciones.get(claveProveedor(nombre));
+  if (elegido !== undefined) {
+    const p = proveedores.find((x) => x.id === elegido);
+    return p && p.activo ? { tipo: "resuelto", proveedor: p } : { tipo: "resolucion_invalida", proveedor: buscarProveedor(nombre, proveedores) };
+  }
+  return { tipo: "por_nombre", proveedor: buscarProveedor(nombre, proveedores) };
+}
+
+/** Texto de la omisión `proveedor_no_registrado`. */
+export const detalleProveedorNoRegistrado = (nombre: string): string =>
+  `«${nombre}» no está en Proveedores: elige el proveedor correcto o créalo con su contacto (nombre, teléfono y correo).`;
+
+/** Texto de la omisión `resolucion_invalida`. */
+export const detalleResolucionInvalida = (nombre: string): string => `El proveedor elegido para «${nombre}» ya no existe o está inactivo: vuelve a elegirlo.`;
+
+/** Hasta tres proveedores ACTIVOS parecidos al nombre del archivo (sin el propio, si existe), cada uno con su `contacto_compras`. */
+function parecidosParaResolver(nombre: string, proveedores: readonly ProveedorParaCompras[], propioId: string | undefined): ProveedorPorResolverApi["parecidos"] {
+  const porId = new Map(proveedores.map((p) => [p.id, p]));
+  return buscarParecidos(nombre, proveedores, propioId).map((x) => ({ ...x, contacto_compras: porId.get(x.id)?.contacto_compras ?? false }));
+}
+
 // ─── Previsualización ───
 
 const TEXTOS = {
@@ -548,7 +614,7 @@ type GrupoCompra = {
   referencia_txt: string;
   fecha_compra: string;
   moneda: Moneda;
-  proveedor: ProveedorRegistro | null;
+  proveedor: ProveedorParaCompras | null;
   existente: CompraExistente | null;
   validas: number;
   nuevas: LineaPlanImportar[];
@@ -576,6 +642,15 @@ export function previsualizarImportacionCompras(
   const cabeceras = new Map<string, { fila: number; fecha: string; moneda: Moneda }>();
   /** Columna `OC` por compra: las filas `nueva` o `igual` que la traen (vacía = «no dice nada»). Una `cambiada` se omite y no cuenta. */
   const ocsDelArchivo = new Map<string, { valores: { fila: number; oc: string }[] }>();
+  /** 08k: nombre del archivo (`claveProveedor`) → lo que hace falta para resolverlo, en el orden de su primera fila. */
+  const porResolver = new Map<string, { nombre: string; filas: number; motivo: ProveedorPorResolverApi["motivo"]; proveedor: ProveedorParaCompras | null }>();
+  const anotarPorResolver = (nombre: string, motivo: ProveedorPorResolverApi["motivo"], proveedor: ProveedorParaCompras | null) => {
+    const clave = claveProveedor(nombre);
+    const previo = porResolver.get(clave);
+    if (previo) previo.filas += 1;
+    else porResolver.set(clave, { nombre, filas: 1, motivo, proveedor });
+  };
+  const resoluciones = indiceResoluciones(opciones.resoluciones);
   let nuevas = 0;
   let iguales = 0;
   let cambiadas = 0;
@@ -622,6 +697,7 @@ export function previsualizarImportacionCompras(
       rutaDe,
       nombreAgrupacion,
       nombreMarca,
+      resoluciones,
     });
     if (!r.ok) return omitir(r.omision);
     const d = r.datos;
@@ -694,6 +770,30 @@ export function previsualizarImportacionCompras(
       }
     }
 
+    // 08k (§3.4, paso 2): solo las filas `nueva`, después de los motivos de cabecera y etapa y antes de agregar la fila al grupo. El importador
+    // nunca crea un proveedor: un nombre sin proveedor espera su resolución; un proveedor sin contacto para compras, también, salvo que la fila
+    // agregue a una compra exenta (§2.4). Así una compra entra entera o no entra (todas sus filas comparten nombre y resolución).
+    if (clasificacion === "nueva") {
+      if (d.proveedor === null) {
+        vistos.delete(d.clave);
+        if (!cab) cabeceras.delete(d.compra_clave);
+        // Una resolución que ya no vale vuelve a «por resolver» (como un nombre sin proveedor) para que la pantalla la pida de nuevo.
+        anotarPorResolver(d.proveedor_txt, "no_registrado", null);
+        return omitir(
+          d.resolucion_invalida
+            ? { motivo: "resolucion_invalida", detalle: detalleResolucionInvalida(d.proveedor_txt) }
+            : { motivo: "proveedor_no_registrado", detalle: detalleProveedorNoRegistrado(d.proveedor_txt) },
+        );
+      }
+      const exenta = compraExistente?.created_at !== undefined && compraExentaDeContacto({ created_at: compraExistente.created_at });
+      if (!d.proveedor.contacto_compras && !exenta) {
+        vistos.delete(d.clave);
+        if (!cab) cabeceras.delete(d.compra_clave);
+        anotarPorResolver(d.proveedor_txt, "sin_contacto", d.proveedor);
+        return omitir({ motivo: "proveedor_sin_contacto", detalle: mensajeProveedorSinContacto(d.proveedor.nombre, "importar") });
+      }
+    }
+
     let grupo = grupos.get(d.compra_clave);
     if (!grupo) {
       grupo = {
@@ -756,23 +856,17 @@ export function previsualizarImportacionCompras(
 
   const compras: PlanCompraImportar[] = [];
   const comprasApi: CompraImportacionApi[] = [];
-  const proveedoresACrear: string[] = [];
-  const yaNuevos = new Set<string>();
   for (const g of grupos.values()) {
-    if (g.nuevas.length === 0) continue;
-    const esNuevo = g.proveedor === null;
-    if (esNuevo && !yaNuevos.has(claveProveedor(g.proveedor_txt))) {
-      yaNuevos.add(claveProveedor(g.proveedor_txt));
-      proveedoresACrear.push(g.proveedor_txt);
-    }
+    // 08k: una fila `nueva` sin proveedor ya se omitió (`proveedor_no_registrado`): toda compra con líneas nuevas tiene proveedor.
+    if (g.nuevas.length === 0 || g.proveedor === null) continue;
     compras.push({
       clave: g.clave,
       proveedor: g.proveedor_txt,
       referencia: g.referencia_txt,
       fecha_compra: g.fecha_compra,
       moneda: g.moneda,
-      proveedor_id: g.proveedor?.id ?? null,
-      proveedor_es_nuevo: esNuevo,
+      proveedor_id: g.proveedor.id,
+      proveedor_es_nuevo: false,
       origen: opciones.carga_inicial ? "carga_inicial" : "comprador",
       estado: opciones.carga_inicial ? "confirmada" : "borrador",
       motivo: opciones.carga_inicial ? (opciones.motivo ?? null) : null,
@@ -793,6 +887,14 @@ export function previsualizarImportacionCompras(
   // Número de OC por compra (08b-1b §3.7): no entra en la huella ni cambia la clasificación de las líneas.
   const { ocsApi, ocsPlan } = evaluarOcs(ocsDelArchivo, [...grupos.values()], estado, opciones);
 
+  const proveedoresPorResolver: ProveedorPorResolverApi[] = [...porResolver.values()].map((x) => ({
+    nombre: x.nombre,
+    filas: x.filas,
+    motivo: x.motivo,
+    proveedor: x.proveedor ? { id: x.proveedor.id, nombre: x.proveedor.nombre } : null,
+    parecidos: parecidosParaResolver(x.nombre, estado.proveedores, x.proveedor?.id),
+  }));
+
   return {
     compras,
     ocs: ocsPlan,
@@ -802,7 +904,9 @@ export function previsualizarImportacionCompras(
       k_prima: opciones.k_prima,
       totales: { recibidas: filas.length, procesadas: nuevas + iguales + cambiadas, omitidas: omitidas.length, nuevas, iguales, cambiadas },
       compras_a_crear: comprasApi,
-      proveedores_a_crear: proveedoresACrear,
+      // 08k: el importador ya no crea proveedores; el campo se conserva vacío para no romper clientes.
+      proveedores_a_crear: [],
+      proveedores_por_resolver: proveedoresPorResolver,
       lineas: lineasApi,
       omitidas,
       avisos: avisosPlanos,
@@ -899,6 +1003,8 @@ type Ayudas = {
   rutaDe: (nodoId: string | null, equivalenciaId: string | null) => string | null;
   nombreAgrupacion: (id: string | null) => string | null;
   nombreMarca: (id: string | null) => string | null;
+  /** 08k: `indiceResoluciones(opciones.resoluciones)`, armado una vez por archivo. */
+  resoluciones: ReadonlyMap<string, string>;
 };
 
 function procesarFila(
@@ -1140,15 +1246,20 @@ function procesarFila(
     fecha_compra: fecha,
   });
 
-  const proveedor = buscarProveedor(proveedorTxt, estado.proveedores);
+  // (14) Proveedor (08k, §3.4, paso 1): la resolución manda; si no, el nombre exacto. Con resolución, las claves se arman con el nombre del
+  // proveedor ELEGIDO (claves canónicas, R22): reimportar después el archivo corregido da `igual`, no líneas duplicadas. Una resolución que
+  // ya no vale se ignora aquí: la omisión `resolucion_invalida` se decide después de clasificar, solo para filas `nueva` sin proveedor.
+  const deFila = proveedorDeFila(proveedorTxt, estado.proveedores, ayudas.resoluciones);
+  const proveedor = deFila.proveedor;
+  const nombreClave = deFila.tipo === "resuelto" ? deFila.proveedor.nombre : proveedorTxt;
   const agrupacionVisible = agrupacionId ?? unidadMarca?.agrupacion_marca_id ?? null;
 
   return {
     ok: true,
     datos: {
       fila,
-      compra_clave: claveCompraImportacion({ proveedor: proveedorTxt, referencia: referenciaTxt }),
-      clave: claveImportacion({ proveedor: proveedorTxt, referencia: referenciaTxt, linea_ordinal: ordinal }),
+      compra_clave: claveCompraImportacion({ proveedor: nombreClave, referencia: referenciaTxt }),
+      clave: claveImportacion({ proveedor: nombreClave, referencia: referenciaTxt, linea_ordinal: ordinal }),
       proveedor_txt: proveedorTxt,
       referencia_txt: referenciaTxt,
       ordinal,
@@ -1163,6 +1274,7 @@ function procesarFila(
       repartos,
       avisos,
       proveedor,
+      resolucion_invalida: deFila.tipo === "resolucion_invalida" && proveedor === null,
       nota,
       oc: (cruda.oc ?? "").trim(),
     },
@@ -1251,7 +1363,8 @@ function payloadLinea(d: DatosFila): PayloadLineaImportar {
 /** `p_compra` de `importar_compra` para una compra del plan. */
 export function payloadImportarCompra(plan: PlanCompraImportar): PayloadImportarCompra {
   return {
-    ...(plan.proveedor_id ? { proveedor_id: plan.proveedor_id } : { proveedor_nombre: plan.proveedor, proveedor_es_intercompany: false }),
+    // 08k: nunca `proveedor_nombre` (la función conserva su capacidad de crear, pero el servicio ya no la usa).
+    proveedor_id: plan.proveedor_id,
     referencia: plan.referencia,
     fecha_compra: plan.fecha_compra,
     moneda: plan.moneda,
@@ -1336,14 +1449,6 @@ export function omitirFilasDelPlan(resultado: ResultadoPrevisualizacion, omision
       const menos = menosPorCompra.get(c.clave) ?? 0;
       return menos === 0 ? c : { ...c, lineas: c.lineas - menos, lineas_nuevas: c.lineas_nuevas - menos };
     });
-  const proveedoresNuevos: string[] = [];
-  const vistos = new Set<string>();
-  for (const c of compras) {
-    if (c.proveedor_es_nuevo && !vistos.has(claveProveedor(c.proveedor))) {
-      vistos.add(claveProveedor(c.proveedor));
-      proveedoresNuevos.push(c.proveedor);
-    }
-  }
 
   const n = quitadasNuevas.size;
   // Una compra que este archivo iba a crear y que se quedó sin líneas nuevas no existe: su OC tampoco se aplica ni se reporta.
@@ -1356,7 +1461,8 @@ export function omitirFilasDelPlan(resultado: ResultadoPrevisualizacion, omision
       ...(rep.oc === undefined ? {} : { oc: rep.oc.filter(existeLaCompra) }),
       totales: { ...rep.totales, omitidas: rep.totales.omitidas + omitidas.length, nuevas: rep.totales.nuevas - n, procesadas: rep.totales.procesadas - n },
       compras_a_crear: comprasApi,
-      proveedores_a_crear: proveedoresNuevos,
+      // 08k: siempre vacío (el importador ya no crea proveedores); `proveedores_por_resolver` no cambia (sus filas ya estaban omitidas).
+      proveedores_a_crear: [],
       lineas: rep.lineas.filter((l) => !quitadasNuevas.has(l.fila)),
       omitidas: [...rep.omitidas, ...omitidas].sort((a, b) => a.fila - b.fila),
       avisos: rep.avisos.filter((a) => !quitadasNuevas.has(a.fila)),

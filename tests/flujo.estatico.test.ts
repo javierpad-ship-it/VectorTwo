@@ -224,7 +224,7 @@ describe("datos: solo en consultas.ts, solo por los servicios de M7, M12 y M13",
 // ─── La API nunca escribe tablas de compras ───
 
 describe("la API nunca escribe las tablas de compras: solo .rpc( de las funciones de 0025", () => {
-  const TABLAS = ["compras", "compra_lineas", "compra_linea_entregas", "compra_linea_repartos", "compra_linea_recepciones", "compra_eventos", "proveedores"];
+  const TABLAS = ["compras", "compra_lineas", "compra_linea_entregas", "compra_linea_repartos", "compra_linea_recepciones", "compra_eventos", "proveedores", "proveedor_contactos"];
   const DESDE_TABLA = new RegExp(`\\.from\\(\\s*["'\`](${TABLAS.join("|")})["'\`]\\s*\\)`, "g");
 
   it("ningún archivo de src llama .insert(, .update(, .upsert( ni .delete( sobre esas tablas", () => {

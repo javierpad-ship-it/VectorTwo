@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useId, useMemo, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { idCampo, type CampoFormulario } from "@/components/ui/errores-formulario";
 import { Field, Input, LeyendaObligatorios, Select, Textarea } from "@/components/ui/form";
@@ -13,7 +13,11 @@ import { MAX_MOTIVO_EVENTO, MAX_NOTA_COMPRA, MAX_NUMERO_OC, MAX_REFERENCIA, type
 import type { CompraApi, RespuestaEdicionApi } from "@/lib/compras/tipos-api";
 import { editarCabecera, useAccion } from "@/lib/compras/use-compras";
 import type { ProveedorFichaApi, ProveedorListadoApi } from "@/lib/proveedores/tipos-api";
+import { DialogoContactoProveedor } from "@/components/proveedores/dialogo-contacto-proveedor";
 import { AlertaErrorCompra } from "./alerta-error-compra";
+import { AvisoContactoProveedor, irAlAvisoContacto } from "./aviso-contacto-proveedor";
+import { useRecomprobarContacto } from "./use-recomprobar-contacto";
+import { avisoCabecera, proveedorDelRechazo, textoAvisoCabeceraConOc } from "./vista-contacto-proveedor";
 import { CampoViajeConAlta, useAltaViaje } from "./agrupadores/use-alta-viaje";
 import { conViajesCreados, etiquetaViaje, viajesParaSelector } from "./agrupadores/vista-agrupadores";
 import { cabeceraDeCompra, validarEdicionCabecera, type BorradorCabecera, type ErroresCabecera } from "./vista-captura";
@@ -26,8 +30,8 @@ const ALTO = "h-11 sm:h-10";
  */
 export type AltaViajeCaptura = { asignables: readonly AsignableApi[]; perfilId: string; onRecargar?: () => void | Promise<void> };
 
-/** Lo que el selector necesita del proveedor: su id, su nombre y la moneda habitual (08c). */
-export type ProveedorCaptura = Pick<ProveedorListadoApi, "id" | "nombre" | "moneda">;
+/** Lo que el selector necesita del proveedor: su id, su nombre, la moneda habitual (08c) y si tiene contacto para compras (08k). */
+export type ProveedorCaptura = Pick<ProveedorListadoApi, "id" | "nombre" | "moneda" | "contacto_compras">;
 
 /**
  * UX 10 · A5 (decisión 498): los campos de la cabecera para el resumen de errores, en el orden en que se ven, con el `id` de cada control
@@ -61,6 +65,7 @@ export function CamposCabecera({
   altaViaje = null,
   errores,
   base: baseRecibida,
+  bajoProveedor = null,
 }: {
   /**
    * UX 10 · A5: el `useId` del formulario (para armar los mismos `id` en `camposCabecera`); cada control lleva `id={idCampo(base, clave)}`,
@@ -77,6 +82,8 @@ export function CamposCabecera({
   /** Con viajes, ofrece «Nuevo viaje» al lado del campo; `null` no lo muestra. */
   altaViaje?: AltaViajeCaptura | null;
   errores: ErroresCabecera;
+  /** 08k (§4.2 y §4.5): el aviso de «sin contacto para compras» del proveedor elegido, justo debajo del selector. */
+  bajoProveedor?: ReactNode;
 }) {
   const basePropia = useId();
   const base = baseRecibida ?? basePropia;
@@ -118,6 +125,7 @@ export function CamposCabecera({
           // El alta al vuelo no trae moneda habitual; el selector llama después a `onElegir` con el proveedor creado.
           onCreado={onProveedorCreado}
         />
+        {bajoProveedor}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Fecha de compra" obligatorio id={idCampo(base, "fecha")} error={errores.fecha}>
@@ -161,11 +169,17 @@ export function CamposCabecera({
  * «Editar cabecera» de una compra guardada (ficha 08g §4.2): proveedor, fecha, moneda, referencia y nota (la OC sigue con `EditorOc` y el
  * viaje con su diálogo). Solo viajan los campos que cambian, con la revisión vista; si la compra no es borrador pide **Motivo** (obligatorio).
  * Con `409 compra_cambio` ofrece «Recargar». UX 10 · A5: al fallar la validación, el resumen de errores arriba del cuerpo y el foco (decisión 498).
+ *
+ * 08k (§4.5): se abre siempre (es el camino para corregir una compra cargada con el proveedor equivocado). Mientras el proveedor ELEGIDO no
+ * tenga contacto para compras, el aviso va bajo el selector con [Completar contacto]; en una compra con OC (no exenta), «Guardar cabecera» va
+ * con `aria-disabled` y `aria-describedby` al aviso (el clic lleva al aviso). Elegir otro con contacto lo habilita. Si el `409
+ * proveedor_sin_contacto` llega igual (carrera), el diálogo no se cierra: el aviso sale encima de los botones y lo escrito se conserva.
  */
 export function DialogoCabecera({
   compra,
   proveedores,
   onProveedorCreado,
+  onProveedorActualizado,
   onHecho,
   onRecargar,
   onCerrar,
@@ -173,6 +187,8 @@ export function DialogoCabecera({
   compra: CompraApi;
   proveedores: readonly ProveedorCaptura[];
   onProveedorCreado?: (ficha: ProveedorFichaApi) => void | Promise<void>;
+  /** 08k: tras completar el contacto de un proveedor, para que quien lo usa relea su lista. */
+  onProveedorActualizado?: () => void | Promise<void>;
   onHecho: (respuesta: RespuestaEdicionApi) => void | Promise<void>;
   onRecargar: () => void | Promise<void>;
   onCerrar: () => void;
@@ -184,17 +200,54 @@ export function DialogoCabecera({
   const [cabecera, setCabecera] = useState(() => cabeceraDeCompra(compra));
   const [motivo, setMotivo] = useState("");
   const [intento, setIntento] = useState(false);
+  /** 08k: proveedores cuyo contacto se completó con el diálogo abierto (no esperan a que la lista se relea). */
+  const [completados, setCompletados] = useState<ReadonlySet<string>>(() => new Set());
+  const [contacto, setContacto] = useState<{ id: string; nombre: string } | null>(null);
   // El proveedor actual siempre está en la lista (aunque ya no esté activo), para que el selector lo muestre.
-  const [lista] = useState<ProveedorCaptura[]>(() =>
-    proveedores.some((p) => p.id === compra.proveedor.id) ? [...proveedores] : [{ id: compra.proveedor.id, nombre: compra.proveedor.nombre, moneda: null }, ...proveedores],
-  );
+  const lista = useMemo<ProveedorCaptura[]>(() => {
+    const todos = proveedores.some((p) => p.id === compra.proveedor.id)
+      ? [...proveedores]
+      : [{ id: compra.proveedor.id, nombre: compra.proveedor.nombre, moneda: null, contacto_compras: compra.proveedor.contacto_compras }, ...proveedores];
+    return todos.map((p) => (completados.has(p.id) ? { ...p, contacto_compras: true } : p));
+  }, [proveedores, compra.proveedor, completados]);
   const pideMotivo = compra.estado !== "borrador";
   const validacion = validarEdicionCabecera(compra, cabecera, motivo);
   const campos = camposCabecera(base, { conOc: false, conMotivo: pideMotivo });
+  const elegido = lista.find((p) => p.id === cabecera.proveedorId) ?? null;
+  const aviso = avisoCabecera(compra, elegido);
+  const bloqueado = aviso?.bloquea === true;
+  const idAviso = idCampo(base, "aviso-contacto");
+  const idGuardar = idCampo(base, "guardar");
+  // Carrera (§4.5): el servidor rechazó por el proveedor que queda aunque la pantalla lo veía con contacto.
+  const rechazo = accion.error ? proveedorDelRechazo(accion.error.codigo, accion.error.detalle) : null;
+  const avisoBajoProveedor =
+    aviso && elegido && !rechazo ? (
+      <AvisoContactoProveedor id={idAviso} tono={aviso.tono} texto={aviso.texto} onCompletar={() => setContacto({ id: elegido.id, nombre: elegido.nombre })} />
+    ) : null;
+
+  async function contactoCompletado(id: string) {
+    setCompletados((s) => new Set([...s, id]));
+    accion.limpiar();
+    await onProveedorActualizado?.();
+  }
+
+  useRecomprobarContacto(elegido && !elegido.contacto_compras && contacto === null ? [elegido.id] : [], async (ids) => {
+    for (const id of ids) await contactoCompletado(id);
+  });
+
+  function alPulsarGuardar(e: MouseEvent<HTMLButtonElement>) {
+    if (!bloqueado) return;
+    e.preventDefault();
+    irAlAvisoContacto(idAviso);
+  }
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
     if (accion.ocupado) return;
+    if (bloqueado) {
+      irAlAvisoContacto(idAviso);
+      return;
+    }
     setIntento(true);
     if (!validacion.cuerpo) {
       fallo(validacion.errores, campos);
@@ -216,7 +269,17 @@ export function DialogoCabecera({
           <Button variante="secundario" className="h-11! sm:h-10!" onClick={onCerrar} disabled={accion.ocupado}>
             Cancelar
           </Button>
-          <Button type="submit" form={idForm} className="h-11! sm:h-10!" disabled={accion.ocupado}>
+          <Button
+            id={idGuardar}
+            type="submit"
+            form={idForm}
+            className="h-11! sm:h-10!"
+            disabled={accion.ocupado}
+            aria-disabled={bloqueado || undefined}
+            aria-describedby={bloqueado ? idAviso : undefined}
+            title={bloqueado && elegido ? textoAvisoCabeceraConOc(elegido.nombre) : undefined}
+            onClick={alPulsarGuardar}
+          >
             {accion.ocupado ? "Guardando…" : "Guardar cabecera"}
           </Button>
         </>
@@ -226,7 +289,7 @@ export function DialogoCabecera({
         {/* UX 10 · A5: arriba del cuerpo del `Modal`; enfocarlo desplaza ese cuerpo. `general` entra en el resumen. */}
         <ResumenErrores ref={refResumen} items={visibles(validacion.errores, campos)} />
         <LeyendaObligatorios />
-        {accion.error && (
+        {accion.error && !rechazo && (
           <AlertaErrorCompra
             error={accion.error}
             onCerrar={accion.limpiar}
@@ -236,7 +299,7 @@ export function DialogoCabecera({
             }}
           />
         )}
-        <CamposCabecera base={base} valor={cabecera} onCambiar={setCabecera} proveedores={lista} onProveedorCreado={onProveedorCreado} conOc={false} viajes={null} errores={intento ? validacion.errores : {}} />
+        <CamposCabecera base={base} valor={cabecera} onCambiar={setCabecera} proveedores={lista} onProveedorCreado={onProveedorCreado} conOc={false} viajes={null} errores={intento ? validacion.errores : {}} bajoProveedor={avisoBajoProveedor} />
         {pideMotivo && (
           <Field
             label="Motivo"
@@ -248,7 +311,20 @@ export function DialogoCabecera({
             <Input className={ALTO} value={motivo} maxLength={MAX_MOTIVO_EVENTO} onChange={(e) => setMotivo(e.target.value)} />
           </Field>
         )}
+        {/* 08k (§4.5): el `409 proveedor_sin_contacto` que llega igual, encima de los botones; lo escrito (también el motivo) se conserva. */}
+        {rechazo && <AvisoContactoProveedor id={idAviso} tono="alerta" texto={accion.error?.mensaje ?? ""} onCompletar={() => setContacto(rechazo)} />}
       </form>
+      {contacto && (
+        <DialogoContactoProveedor
+          proveedor={contacto}
+          focoAlCerrar={() => document.getElementById(idGuardar)}
+          onCerrar={() => setContacto(null)}
+          onGuardado={async (ficha) => {
+            await contactoCompletado(ficha.id);
+            setContacto(null);
+          }}
+        />
+      )}
     </Modal>
   );
 }

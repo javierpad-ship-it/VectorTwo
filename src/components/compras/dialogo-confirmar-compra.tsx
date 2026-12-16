@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form";
@@ -8,7 +8,11 @@ import { Modal } from "@/components/ui/modal";
 import { MAX_JUSTIFICACION_EXCESO, MAX_NUMERO_OC } from "@/lib/compras/tipos";
 import type { CompraApi, VistaPreviaConfirmarApi } from "@/lib/compras/tipos-api";
 import { confirmarCompra, useAccion, useVistaPreviaConfirmar } from "@/lib/compras/use-compras";
+import { DialogoContactoProveedor } from "@/components/proveedores/dialogo-contacto-proveedor";
 import { AlertaErrorCompra } from "./alerta-error-compra";
+import { AvisoContactoProveedor, irAlAvisoContacto } from "./aviso-contacto-proveedor";
+import { useRecomprobarContacto } from "./use-recomprobar-contacto";
+import { proveedorDelRechazo, textoAvisoEmitir } from "./vista-contacto-proveedor";
 import { estadoConfirmar, textoAvisoCaptura, textoEntraAlFlujo, textoExcesoFila, textoRepartoActualizado, textoSinReparto } from "./vista-captura";
 import { errorOcEmitir, ocParaEmitir } from "./vista-oc";
 
@@ -22,6 +26,11 @@ import { errorOcEmitir, ocParaEmitir } from "./vista-oc";
  * pudo evaluar el exceso (se confirma igual), los lotes sin reparto aprobado (botón deshabilitado) y los repartos que cambian de versión. El
  * servidor vuelve a calcular todo al confirmar: si entretanto aparece exceso (`409 exceso_sin_justificar`), la vista se actualiza con lo que
  * mandó la API.
+ *
+ * 08k (§4.4): si la vista previa trae `proveedor_sin_contacto`, arriba va el aviso (tono `alerta`) con [Completar contacto] y «Emitir OC» queda
+ * con `aria-disabled` y `aria-describedby` al aviso; la OC y la justificación siguen editables. «Completar contacto» abre la ficha encima y, al
+ * guardar, se vuelve a pedir la vista previa SIN cerrar este diálogo: lo escrito se conserva. Un `409 proveedor_sin_contacto` al emitir (carrera)
+ * deja el diálogo en ese mismo estado.
  */
 export function DialogoConfirmarCompra({
   compra,
@@ -39,13 +48,29 @@ export function DialogoConfirmarCompra({
   const [justificacion, setJustificacion] = useState("");
   const [oc, setOc] = useState(compra.numero_oc ?? "");
   const [intento, setIntento] = useState(false);
+  const [completando, setCompletando] = useState(false);
+  const idAviso = useId();
+  const idEmitir = useId();
   const vista = vistaConRechazo(previa.datos, accion.error?.codigo ?? null, accion.error?.detalle ?? null);
   const estado = estadoConfirmar(vista, justificacion);
   const errorOc = errorOcEmitir(oc);
   const sinAprobacion = vista?.sin_aprobacion === true;
-  const habilitado = estado.habilitado && errorOc === null && !sinAprobacion;
+  const sinContacto = vista?.proveedor_sin_contacto ?? null;
+  const habilitado = estado.habilitado && errorOc === null && !sinAprobacion && sinContacto === null;
+  const rechazoContacto = accion.error ? proveedorDelRechazo(accion.error.codigo, accion.error.detalle) : null;
+
+  /** Tras completar el contacto (aquí o desde otro dispositivo): una sola lectura de la vista previa; lo escrito sigue. */
+  async function contactoCompletado() {
+    accion.limpiar();
+    await previa.recargar();
+  }
+  useRecomprobarContacto(sinContacto && !completando ? [sinContacto.id] : [], contactoCompletado);
 
   async function confirmar() {
+    if (sinContacto) {
+      irAlAvisoContacto(idAviso);
+      return;
+    }
     setIntento(true);
     if (!habilitado || accion.ocupado) return;
     const t = justificacion.trim();
@@ -70,12 +95,26 @@ export function DialogoConfirmarCompra({
           <Button variante="secundario" className="h-11! sm:h-10!" onClick={onCerrar} disabled={accion.ocupado}>
             Cancelar
           </Button>
-          <Button className="h-11! sm:h-10!" onClick={() => void confirmar()} disabled={accion.ocupado || !estado.habilitado || sinAprobacion}>
-            {accion.ocupado ? "Emitiendo…" : "Emitir OC"}
-          </Button>
+          <BotonEmitirOc
+            id={idEmitir}
+            idAviso={idAviso}
+            sinContacto={sinContacto}
+            ocupado={accion.ocupado}
+            deshabilitado={!estado.habilitado || sinAprobacion}
+            onEmitir={() => void confirmar()}
+          />
         </>
       }
     >
+      {sinContacto && (
+        <AvisoContactoProveedor
+          id={idAviso}
+          className="mb-3"
+          tono="alerta"
+          texto={rechazoContacto && accion.error ? accion.error.mensaje : textoAvisoEmitir(sinContacto.nombre)}
+          onCompletar={() => setCompletando(true)}
+        />
+      )}
       <CuerpoConfirmar compra={compra} vista={vista} cargando={previa.cargando}>
         {sinAprobacion && <Alert>La compra todavía no tiene la aprobación de SA: la OC se emite solo desde «Aprobación SA». Recarga para ver su etapa.</Alert>}
         <Field
@@ -91,25 +130,74 @@ export function DialogoConfirmarCompra({
             Reintentar
           </Button>
         )}
-        {accion.error && <AlertaErrorCompra error={accion.error} onCerrar={accion.limpiar} onRecargar={recargar} />}
+        {accion.error && !rechazoContacto && <AlertaErrorCompra error={accion.error} onCerrar={accion.limpiar} onRecargar={recargar} />}
         {vista && estado.pideJustificacion && (
           <Field label="Justificación*" hint={`Por qué se compra igual sobre el tope (1 a ${MAX_JUSTIFICACION_EXCESO} caracteres). Queda registrada en la compra.`} error={estado.error ?? undefined}>
             <Textarea rows={3} value={justificacion} maxLength={MAX_JUSTIFICACION_EXCESO} onChange={(e) => setJustificacion(e.target.value)} />
           </Field>
         )}
       </CuerpoConfirmar>
+      {completando && sinContacto && (
+        <DialogoContactoProveedor
+          proveedor={sinContacto}
+          focoAlCerrar={() => document.getElementById(idEmitir)}
+          onCerrar={() => setCompletando(false)}
+          onGuardado={async () => {
+            await contactoCompletado();
+            setCompletando(false);
+          }}
+        />
+      )}
     </Modal>
   );
 }
 
 /**
- * Si confirmar respondió `409 exceso_sin_justificar` (el flujo cambió desde la vista previa) o `409 sin_reparto`, la vista toma las listas que
- * trajo el error: la pantalla nunca decide sola si hay exceso.
+ * «Emitir OC» del pie (08k §4.4): con el proveedor sin contacto va con `aria-disabled` (no `disabled`: sigue enfocable), `aria-describedby`
+ * al aviso y su texto en `title`; el clic lo maneja `onEmitir` (que lleva al aviso). Los demás bloqueos (exceso sin justificar, sin aprobación,
+ * enviando) siguen con `disabled`.
+ */
+export function BotonEmitirOc({
+  id,
+  idAviso,
+  sinContacto,
+  ocupado,
+  deshabilitado,
+  onEmitir,
+}: {
+  id?: string;
+  idAviso: string;
+  sinContacto: { id: string; nombre: string } | null;
+  ocupado: boolean;
+  deshabilitado: boolean;
+  onEmitir: () => void;
+}) {
+  return (
+    <Button
+      id={id}
+      className="h-11! sm:h-10!"
+      onClick={onEmitir}
+      disabled={ocupado || (deshabilitado && sinContacto === null)}
+      aria-disabled={sinContacto ? true : undefined}
+      aria-describedby={sinContacto ? idAviso : undefined}
+      title={sinContacto ? textoAvisoEmitir(sinContacto.nombre) : undefined}
+    >
+      {ocupado ? "Emitiendo…" : "Emitir OC"}
+    </Button>
+  );
+}
+
+/**
+ * Si confirmar respondió `409 exceso_sin_justificar` (el flujo cambió desde la vista previa), `409 sin_reparto` o (08k) `409
+ * proveedor_sin_contacto`, la vista toma lo que trajo el error: la pantalla nunca decide sola si hay exceso ni si falta el contacto.
  */
 export function vistaConRechazo(v: VistaPreviaConfirmarApi | null, codigo: string | null, detalle: Record<string, unknown> | null): VistaPreviaConfirmarApi | null {
   if (v === null || detalle === null) return v;
   if (codigo === "exceso_sin_justificar" && Array.isArray(detalle.excede_tope)) return { ...v, excede_tope: detalle.excede_tope as VistaPreviaConfirmarApi["excede_tope"], exceso_evaluado: true };
   if (codigo === "sin_reparto" && Array.isArray(detalle.sin_reparto)) return { ...v, sin_reparto: detalle.sin_reparto as VistaPreviaConfirmarApi["sin_reparto"] };
+  // 08k (§4.4): la carrera (el contacto se borró después de la vista previa) deja el diálogo como si la vista previa lo hubiera dicho.
+  const sinContacto = proveedorDelRechazo(codigo, detalle);
+  if (sinContacto) return { ...v, proveedor_sin_contacto: sinContacto };
   return v;
 }
 

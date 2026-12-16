@@ -7,10 +7,11 @@ export type Tamano = "xs" | "sm" | "md";
  * `tactil:min-h-11 tactil:min-w-11`: en el celular y en pantallas táctiles el botón mide al menos 44 px (objetivo de toque, informe UX · M11);
  * con ratón en escritorio se queda en su alto (`xs` 24 px, `sm` 32 px, `md` 40 px). Es `min-h`, no `h`: también sube los botones a los que quien
  * los usa les pone un alto menor. `xs` (24 px, el mínimo de WCAG 2.5.8) es para acciones secundarias en una línea de texto pequeño, como «Más
- * columnas» en el pie de la barra de filtros del Registro (UX 3 §4.3).
+ * columnas» en el pie de la barra de filtros del Registro (UX 3 §4.3). 08k: con `aria-disabled="true"` (un botón bloqueado que sigue enfocable y
+ * explica por qué con `aria-describedby`) se ve igual que deshabilitado.
  */
 const base =
-  "inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11 tactil:min-w-11";
+  "inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11 tactil:min-w-11";
 
 const variantes: Record<Variante, string> = {
   primario: "bg-marca text-white hover:bg-marca-oscura",

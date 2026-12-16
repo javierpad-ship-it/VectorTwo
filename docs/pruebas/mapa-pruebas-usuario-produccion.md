@@ -1,7 +1,13 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.35.6 · UX 12`** (desde el 16-dic-2026; antes `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Versión esperada:** al pie del menú se lee **`v0.35.7 · Contactos`** (desde el 16-dic-2026; antes `v0.35.6 · UX 12`, `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Qué cambió en la 0.35.7 · Contactos** (contacto del proveedor obligatorio para cargar compras; ninguna cifra cambia):
+  - **Regla nueva:** sin un contacto con nombre, teléfono (6 dígitos o más) y correo, no se emite la OC, no se importa y no se editan la cabecera ni las líneas de una compra con OC. Crear borradores sigue libre y las compras creadas antes de publicar quedan exentas. Este mapa no ejercita el bloqueo (escribiría en compras reales): eso va en la sección BE de `docs/pruebas/cowork-checklist.md`, con Javier y registros «PRUEBA 08K».
+  - **Proveedores:** chip «Sin contacto para compras (N)», que ordena la lista por «Compras», y badge rojo «Sin contacto para compras»; «Ficha incompleta» pasa a ámbar y unos pocos proveedores que figuraban completos ahora la llevan.
+  - **Registro:** el detalle de una compra cuyo proveedor no tiene contacto muestra un aviso con «Completar contacto» (informativo en las compras anteriores a la publicación); en Nueva compra, el selector marca «sin contacto completo» y «Crear «X»» abre un alta corta con contacto opcional. La plantilla suma la columna `CONTACTO PARA COMPRAS` en la hoja `PROVEEDORES`.
+  - **Cambiadas**: GEN-01/GEN-02 (versión), REG-02 (aviso de contacto), REG-03 (marca en el selector), PRV-01 (chip y badges), XLS-04 (columna nueva) y la versión de §7.
+  - **Ya no aplica** ninguna prueba. Si una corrida empezó en la `0.35.6`, repetir GEN-01, GEN-02, REG-02, REG-03, PRV-01 y XLS-04.
 - **Qué cambió en la 0.35.6 · UX 12** (tarjetas de embarque y un permiso de Proveedores; ninguna cifra cambia):
   - **Viajes y embarques:** en «Embarques» y en «Por cerrar», cada tarjeta de embarque lleva arriba una banda del color del mes en que entra al stock (cinco colores en secuencia: dos meses seguidos nunca coinciden; cancelados y sin mes en gris), con una leyenda sobre la rejilla. Las cifras van en recuadros con íconos y la insignia de estado pasa debajo de la banda. El detalle del embarque no cambia.
   - **Proveedores:** el botón «Excel» solo aparece con A. Con P, C y G ya no está; la lista y la ficha no cambian.
@@ -173,7 +179,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.35.6 · UX 12`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.35.7 · Contactos`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -181,7 +187,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.35.6 · UX 12. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.35.7 · Contactos. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -586,6 +592,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pasos:** 1) Abrir una compra cualquiera. 2) Mirar sus secciones: línea de tiempo, etapas, líneas, entregas, «Ingresos confirmados» e historial. 3) Volver.
 - **Resultado esperado:**
   - la compra carga sin error, con etapa, viaje y embarques;
+  - desde la 0.35.7, si el proveedor no tiene un contacto con teléfono y correo, arriba del detalle hay un aviso con su nombre y el botón «Completar contacto»; en una compra creada antes de la publicación, el aviso es informativo («Esta compra es anterior a la regla del contacto obligatorio y no se bloquea…»). Si el proveedor tiene contacto, no hay aviso. **No se pulsa** «Completar contacto»;
   - **no se pulsa** ningún botón del detalle (etapa, OC, ingreso, cancelar, editar).
 - **Tipo:** SOLO LECTURA
 
@@ -600,6 +607,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Resultado esperado:**
   - bajo el título se lee «¿Tienes la compra en Excel?», con «Subir desde Excel» y «Descargar plantilla»;
   - «Subir desde Excel» pide confirmación porque se pierde lo escrito;
+  - desde la 0.35.7, al escribir en «Proveedor», los proveedores sin contacto completo llevan «sin contacto completo» en letra pequeña; si se elige uno, aparece un aviso bajo el selector y «Guardar compra» sigue habilitado (no se pulsa). No se pulsa «Crear «…»»;
   - al salir aparece «¿Salir sin guardar?» y no se crea nada.
 - **Tipo:** SOLO LECTURA
 
@@ -696,6 +704,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pasos:** 1) Usar «Buscar», «País», los chips «Activos» / «Inactivos» / «Todos» y la casilla «Solo intercompany». 2) Abrir un proveedor con «Ver más». 3) Recorrer las pestañas «Ficha» e «Historial». 4) Pulsar «Volver a la lista».
 - **Resultado esperado:**
   - con P y C aparece «Nuevo proveedor» y **no** aparece «Excel» (desde la 0.35.6 es solo del admin); con A aparecen los dos;
+  - desde la 0.35.7, junto a «Solo intercompany» está el chip «Sin contacto para compras (N)»: al activarlo, la lista muestra solo esos proveedores, ordenados por «Compras» de más a menos, cada uno con el badge rojo «Sin contacto para compras»; «Ficha incompleta» se ve en ámbar. En la ficha de uno de ellos se lee «Para cargar compras falta un contacto con teléfono y correo.» (no se pulsa «Editar»);
   - la ficha muestra «Empresa», «Importación» y «Contactos»;
   - con P aparecen «Editar», «Desactivar» y quizá «Eliminar»; con C, solo «Editar».
   - **No se pulsa nada.**
@@ -1100,7 +1109,7 @@ Todas son **SOLO LECTURA**. En cada una: el botón pasa a «Preparando Excel…�
 | XLS-01 | P y C | Inicio › «Descargar Excel» | `Cobertura aaaa-mm-dd.xlsx` | `cobertura` (todas las líneas, aunque haya filtros, bandas marcadas o «Mis GM»), `indicador` (el mes elegido, con filas «Comprador · *nombre*» entre Total y Hombre y, desde la 0.34.0, filas «Agrupación · …», «Agrupación × género · …» y «Agrupación × comprador · …»), **`por_agrupacion`** (nueva en 0.34.0, entre `indicador` y `parametros`: una fila por línea × agrupación de marca, con la columna «Compradores» y la venta «Venta dic-26 a dic-27»; ninguna celda empieza con `=`, `+`, `-` o `@`) y `parametros` (fila «Bandas del IMI (meses)»: «quiebre < 2 · bajo 2 a < 4 · sano 4 a 8 · exceso > 8 o sin venta») |
 | XLS-02 | P | Flujo mensual › «Excel» de la cabecera; repetir con el «Excel» de la tarjeta «Total de las filas mostradas», con el interruptor encendido y apagado | `flujo-mensual.xlsx` | `FLUJO` («Ingresos (con OC)» y «Posibles (sin OC)») y `FILTROS` (`compras_sin_oc` dice «suman…» o «no suman…» según el interruptor) |
 | XLS-03 | P y C | Registro de compras › «Excel» | `compras.xlsx` | las compras de la lista con sus líneas y entregas |
-| XLS-04 | P | Registro › «Nueva compra» › «Descargar plantilla» (y «Descargar plantilla (Excel)» en Importar) | `plantilla-compras.xlsx` | `COMPRAS`, `INSTRUCCIONES`, `GML`, `MARCAS`, `AGRUPACIONES`, `PROVEEDORES`, `DESTINOS`, `VIAJES`, `EMBARQUES` y `PAQUETES` |
+| XLS-04 | P | Registro › «Nueva compra» › «Descargar plantilla» (y «Descargar plantilla (Excel)» en Importar) | `plantilla-compras.xlsx` | `COMPRAS`, `INSTRUCCIONES`, `GML`, `MARCAS`, `AGRUPACIONES`, `PROVEEDORES` (desde la 0.35.7 con la columna `CONTACTO PARA COMPRAS`, Sí o No, sin teléfonos ni correos), `DESTINOS`, `VIAJES`, `EMBARQUES` y `PAQUETES` |
 | XLS-05 | P | Proyección › Crecimientos › «Ver por tienda» › «Descargar Excel» | un `.xlsx` | la venta por tienda del conjunto |
 | XLS-06 | P | Proyección › «Matriz» › «Exportar a Excel» y «Mensual» › «Exportar a Excel» | `proyeccion-2026-2027-matriz.xlsx` y su equivalente de la vista mensual | la vista con los filtros aplicados |
 | XLS-07 | P | Fotos › Comparar › «Descargar Excel» | `comparar-<año>-<nivel>.xlsx` | A, B y B − A |
@@ -1201,7 +1210,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.35.6 · UX 12?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.35.7 · Contactos?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1226,7 +1235,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.6 · UX 12`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.7 · Contactos`.
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 

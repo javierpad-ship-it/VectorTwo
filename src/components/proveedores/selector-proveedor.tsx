@@ -2,31 +2,23 @@
 
 import { useId, useState } from "react";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { Input, MarcaObligatorio } from "@/components/ui/form";
-import { Modal } from "@/components/ui/modal";
-import { api, codigoDeError, ErrorApi } from "@/lib/api-client";
-import type { ParecidoProveedorApi, ProveedorFichaApi } from "@/lib/proveedores/tipos-api";
-import { hayNombreIgual, normalizarTexto, textoParecido } from "./vista-proveedores";
+import { TEXTO_SIN_CONTACTO_COMPLETO } from "@/components/compras/vista-contacto-proveedor";
+import type { ProveedorFichaApi } from "@/lib/proveedores/tipos-api";
+import { DialogoAltaProveedor } from "./dialogo-alta-proveedor";
+import { hayNombreIgual, normalizarTexto } from "./vista-proveedores";
 
-export type OpcionProveedor = { id: string; nombre: string };
+/** 08k: `contacto_compras === false` marca la opción con «sin contacto completo» (avisa antes de elegirlo, sin ocultarlo). */
+export type OpcionProveedor = { id: string; nombre: string; contacto_compras?: boolean };
 
 const MAX_OPCIONES = 8;
 
-function listaDe(cuerpo: Record<string, unknown> | null, clave: string): unknown {
-  return cuerpo ? cuerpo[clave] : undefined;
-}
-
-function parecidosDe(e: unknown): ParecidoProveedorApi[] {
-  const l = e instanceof ErrorApi ? listaDe(e.cuerpo, "parecidos") : undefined;
-  return Array.isArray(l) ? (l as ParecidoProveedorApi[]) : [];
-}
-
 /**
  * Autocompletado de proveedores activos con la opción «Crear «X»» (alta al vuelo, 08c, §4.2). Lo usan la captura de compras (`0.13.1`) y los
- * filtros. Al crear, la API (`modo: "rapido"`) frena dos casos: un nombre repetido («usar el existente», o «está inactivo: pide a un admin o
- * planner que lo reactive») y un nombre parecido (pregunta «¿es alguno de estos?» con [Usar este] y [No, crear «X»]). Lo creado al vuelo sale
- * con «Ficha incompleta» y se completa después en Proveedores. Es un combobox accesible: flechas, Enter y Esc.
+ * filtros. 08k (§4.2): «Crear «X»» abre el alta corta (`DialogoAltaProveedor`: nombre, país y un contacto opcional); la API (`modo: "rapido"`)
+ * frena dos casos: un nombre repetido («usar el existente») y un nombre parecido («¿es alguno de estos?»). Lo creado al vuelo sale con «Ficha
+ * incompleta» y se completa después en Proveedores. Las opciones sin contacto para compras llevan «sin contacto completo». Es un combobox
+ * accesible: flechas, Enter y Esc.
  */
 export function SelectorProveedor({
   etiqueta = "Proveedor",
@@ -65,11 +57,9 @@ export function SelectorProveedor({
   const [texto, setTexto] = useState(() => proveedores.find((p) => p.id === valor)?.nombre ?? "");
   const [abierto, setAbierto] = useState(false);
   const [resaltado, setResaltado] = useState(0);
-  const [creando, setCreando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [usarExistente, setUsarExistente] = useState<OpcionProveedor | null>(null);
+  /** El nombre con el que se abrió el alta corta (`null`: cerrada). */
+  const [alta, setAlta] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
-  const [parecidos, setParecidos] = useState<ParecidoProveedorApi[] | null>(null);
 
   const q = normalizarTexto(texto);
   const coincidencias = proveedores.filter((p) => q === "" || normalizarTexto(p.nombre).includes(q)).slice(0, MAX_OPCIONES);
@@ -81,41 +71,27 @@ export function SelectorProveedor({
   function elegir(p: OpcionProveedor) {
     setTexto(p.nombre);
     setAbierto(false);
-    setError(null);
-    setUsarExistente(null);
-    setParecidos(null);
+    setAlta(null);
     onElegir(p);
   }
 
-  async function crear(confirmarParecido: boolean) {
-    if (creando) return;
-    setCreando(true);
-    setError(null);
-    setUsarExistente(null);
+  /** «Crear «X»»: abre el alta corta con el nombre escrito (editable). */
+  function crear() {
+    setAbierto(false);
     setAviso(null);
-    try {
-      const ficha = await api.post<ProveedorFichaApi>("/api/compras/proveedores", { modo: "rapido", nombre: nombreNuevo, ...(confirmarParecido ? { confirmar_parecido: true } : {}) });
-      setParecidos(null);
-      setAbierto(false);
-      setTexto(ficha.nombre);
-      setAviso(`«${ficha.nombre}» se creó con la ficha incompleta: complétala en Compras → Proveedores.`);
-      await onCreado?.(ficha);
-      onElegir({ id: ficha.id, nombre: ficha.nombre });
-    } catch (e) {
-      const codigo = codigoDeError(e);
-      if (codigo === "nombre_parecido") {
-        setParecidos(parecidosDe(e));
-      } else {
-        setParecidos(null);
-        setError(e instanceof Error ? e.message : "No pudimos crear el proveedor.");
-        if (codigo === "nombre_repetido" && e instanceof ErrorApi) {
-          const c = listaDe(e.cuerpo, "conflicto") as { id?: unknown; nombre?: unknown; activo?: unknown } | undefined;
-          if (c && typeof c.id === "string" && typeof c.nombre === "string" && c.activo !== false) setUsarExistente({ id: c.id, nombre: c.nombre });
-        }
-      }
-    } finally {
-      setCreando(false);
-    }
+    setAlta(nombreNuevo);
+  }
+
+  async function creado(ficha: ProveedorFichaApi) {
+    setAlta(null);
+    setTexto(ficha.nombre);
+    setAviso(
+      ficha.contacto_compras
+        ? `«${ficha.nombre}» se creó con su contacto para compras; el resto de la ficha se completa en Compras → Proveedores.`
+        : `«${ficha.nombre}» se creó con la ficha incompleta: complétala en Compras → Proveedores.`,
+    );
+    await onCreado?.(ficha);
+    onElegir({ id: ficha.id, nombre: ficha.nombre, contacto_compras: ficha.contacto_compras });
   }
 
   function alPulsar(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -129,7 +105,7 @@ export function SelectorProveedor({
     } else if (e.key === "Enter" && abierto && total > 0) {
       e.preventDefault();
       if (resaltado < coincidencias.length) elegir(coincidencias[resaltado]);
-      else void crear(false);
+      else crear();
     } else if (e.key === "Escape") {
       setAbierto(false);
     }
@@ -156,15 +132,13 @@ export function SelectorProveedor({
             aria-activedescendant={abierto && total > 0 ? `${id}-op-${resaltado}` : undefined}
             autoComplete="off"
             value={texto}
-            disabled={deshabilitado || creando}
+            disabled={deshabilitado}
             placeholder="Escribe para buscar o crear…"
             onChange={(e) => {
               setTexto(e.target.value);
               setAbierto(true);
               setResaltado(0);
-              setError(null);
               setAviso(null);
-              setUsarExistente(null);
             }}
             onFocus={() => setAbierto(true)}
             onBlur={() => setTimeout(() => setAbierto(false), 150)}
@@ -184,6 +158,12 @@ export function SelectorProveedor({
                 className={`cursor-pointer px-3 py-2 text-sm ${i === resaltado ? "bg-marca-suave text-marca-oscura" : "text-tinta hover:bg-neutro-suave"}`}
               >
                 {p.nombre}
+                {p.contacto_compras === false && (
+                  <>
+                    <span className="sr-only">, </span>
+                    <span className="block text-xs text-tinta-suave">{TEXTO_SIN_CONTACTO_COMPLETO}</span>
+                  </>
+                )}
               </li>
             ))}
             {puedeCrear && (
@@ -192,7 +172,7 @@ export function SelectorProveedor({
                 role="option"
                 aria-selected={false}
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => void crear(false)}
+                onClick={crear}
                 className={`cursor-pointer border-t border-borde px-3 py-2 text-sm font-medium ${coincidencias.length === resaltado ? "bg-marca-suave text-marca-oscura" : "text-marca-oscura hover:bg-neutro-suave"}`}
               >
                 Crear «{nombreNuevo}»
@@ -206,54 +186,19 @@ export function SelectorProveedor({
           {errorCampo}
         </p>
       )}
-      {creando && <p className="text-xs text-tinta-suave">Creando el proveedor…</p>}
-      {error && (
-        <Alert onCerrar={() => setError(null)}>
-          {error}
-          {usarExistente && (
-            <>
-              {" "}
-              <button type="button" className="font-semibold underline underline-offset-2" onClick={() => elegir(usarExistente)}>
-                Usar «{usarExistente.nombre}»
-              </button>
-            </>
-          )}
-        </Alert>
-      )}
       {aviso && (
         <Alert tono="info" onCerrar={() => setAviso(null)}>
           {aviso}
         </Alert>
       )}
-      {parecidos && (
-        <Modal
-          titulo="¿Es alguno de estos?"
-          descripcion={`Ya hay proveedores con un nombre parecido a «${nombreNuevo}».`}
-          onCerrar={() => setParecidos(null)}
-          cerrable={!creando}
-          ancho="max-w-lg"
-          pie={
-            <>
-              <Button variante="secundario" onClick={() => setParecidos(null)} disabled={creando}>
-                Cancelar
-              </Button>
-              <Button onClick={() => void crear(true)} disabled={creando}>
-                No, crear «{nombreNuevo}»
-              </Button>
-            </>
-          }
-        >
-          <ul className="space-y-2">
-            {parecidos.map((p) => (
-              <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-borde px-3 py-2 text-sm">
-                <span className="min-w-0 break-words">{textoParecido(p)}</span>
-                <Button variante="secundario" tamano="sm" onClick={() => elegir({ id: p.id, nombre: p.nombre })} disabled={creando}>
-                  Usar este
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </Modal>
+      {alta !== null && (
+        <DialogoAltaProveedor
+          nombreInicial={alta}
+          contactoObligatorio={false}
+          onCreado={creado}
+          onUsarExistente={(p) => elegir({ id: p.id, nombre: p.nombre, contacto_compras: proveedores.find((x) => x.id === p.id)?.contacto_compras })}
+          onCerrar={() => setAlta(null)}
+        />
       )}
     </div>
   );

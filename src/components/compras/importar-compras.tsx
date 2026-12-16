@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { Field, Textarea } from "@/components/ui/form";
 import { MAX_MOTIVO_EVENTO } from "@/lib/compras/tipos";
 import { PasoArchivo } from "@/components/importador/paso-archivo";
 import { BotonesImportar, PasoMapeo } from "@/components/importador/paso-mapeo";
-import { Muestra, TablaErrores, Tarjeta, descripcionTotales } from "@/components/importador/reporte";
+import { TablaErrores, Tarjeta, descripcionTotales } from "@/components/importador/reporte";
 import type { ColumnaOmitida } from "@/components/importador/tipos";
 import {
   ETIQUETA_TIPO_LINEA,
@@ -26,6 +26,9 @@ import {
   type ReporteImportacionComprasApi,
 } from "@/lib/compras/tipos-api";
 import { formatearNumero, plural } from "@/lib/formato";
+import { useProveedoresActivos } from "@/lib/compras/use-compras";
+import { ATRIBUTO_FOCO_BLOQUE, ATRIBUTO_FOCO_TARJETA, ID_BLOQUE_POR_RESOLVER, ID_VISTA_PREVIA_IMPORTAR, ResolverProveedoresImportacion } from "./resolver-proveedores-importacion";
+import { useRecomprobarContacto } from "./use-recomprobar-contacto";
 import { mesCorto, unidades } from "./formato";
 import { ReporteAgrupadoresCompras } from "./reporte-agrupadores-compras";
 import { CAMPOS_COMPRAS, plantillaCompras } from "./plantilla-compras";
@@ -33,7 +36,17 @@ import { useImportarCompras } from "./use-importar-compras";
 import { usePlantillaCompras } from "./use-plantilla-compras";
 import { textoCuandoCuentanEnFrase } from "./vista-captura";
 import { totalesAgrupadores } from "./vista-agrupadores-compras";
-import { ETIQUETA_ACCION_OC, ETIQUETA_MOTIVO_OC, ETIQUETA_MOTIVO_OMISION_COMPRA, totalesOc } from "./vista-importar";
+import {
+  accionFocoImportador,
+  compararAplicadoConPrevisto,
+  ETIQUETA_ACCION_OC,
+  ETIQUETA_MOTIVO_OC,
+  ETIQUETA_MOTIVO_OMISION_COMPRA,
+  filasPorResolver,
+  siguientePorResolver,
+  textoAplicar,
+  totalesOc,
+} from "./vista-importar";
 
 /** Los campos y la hoja COMPRAS de la plantilla viven en `plantilla-compras.ts` (puro); se re-exportan para las pruebas del mapeo automático. */
 const CAMPOS = CAMPOS_COMPRAS;
@@ -62,10 +75,24 @@ const ETIQUETA_AVISO: Record<AvisoImportacionCompra, string> = {
   miembro_resuelto: "miembro de agrupación resuelto",
 };
 
+/** `id` del resumen de la vista previa: adonde va el foco tras una resolución si ya no queda el bloque «Proveedores por resolver». */
+export const ID_RESUMEN_VISTA_PREVIA = "importar-resumen-vista-previa";
+
+/**
+ * QA 08k (§4.1): el elemento adonde va el foco al volver la vista previa tras resolver la tarjeta `resuelto`: la tarjeta siguiente por
+ * resolver, si no el encabezado del bloque y, si el bloque ya no está, el resumen de la vista previa.
+ */
+function destinoFocoTrasResolver(resuelto: string | null, antes: readonly string[], ahora: readonly string[]): HTMLElement | null {
+  const nombre = siguientePorResolver(antes, resuelto, ahora);
+  const tarjeta = nombre === null ? undefined : [...document.querySelectorAll<HTMLElement>(`[${ATRIBUTO_FOCO_TARJETA}]`)].find((el) => el.getAttribute(ATRIBUTO_FOCO_TARJETA) === nombre);
+  return tarjeta ?? document.getElementById(ID_BLOQUE_POR_RESOLVER)?.querySelector<HTMLElement>(`[${ATRIBUTO_FOCO_BLOQUE}]`) ?? document.getElementById(ID_RESUMEN_VISTA_PREVIA);
+}
+
+/** 08k: el importador ya no crea proveedores, así que el resumen deja de decir «y N proveedores». */
 function resumen(r: ReporteImportacionComprasApi): string {
   const verbo = r.modo === "aplicar" ? "Se crearon" : "Se crearán";
   const lineasNuevas = r.compras_a_crear.reduce((a, c) => a + c.lineas_nuevas, 0);
-  return `${verbo} ${plural(r.compras_a_crear.length, "compra", "compras")} con ${plural(lineasNuevas, "línea nueva", "líneas nuevas")} y ${plural(r.proveedores_a_crear.length, "proveedor", "proveedores")}.`;
+  return `${verbo} ${plural(r.compras_a_crear.length, "compra", "compras")} con ${plural(lineasNuevas, "línea nueva", "líneas nuevas")}.`;
 }
 
 function mensajeConfirmarAplicar(nombre: string, r: ReporteImportacionComprasApi, cargaInicial: boolean, esComprador: boolean): string {
@@ -87,6 +114,8 @@ function mensajeConfirmarAplicar(nombre: string, r: ReporteImportacionComprasApi
   if (oc.aplicables > 0) partes.push(`Se pondrá o cambiará la OC de ${plural(oc.aplicables, "compra", "compras")}${oc.cambiadas > 0 ? ` (${oc.cambiadas} ya tenían otra OC: queda en el historial como «Importado de ${nombre}»)` : ""}.`);
   if (oc.omitidas > 0) partes.push(`La OC de ${plural(oc.omitidas, "compra", "compras")} no se aplicará (el reporte dice por qué); sus líneas siguen su regla.`);
   if (r.omitidas.length > 0) partes.push(`Quedarán fuera ${plural(r.omitidas.length, "fila omitida", "filas omitidas")}: no se cargarán.`);
+  const porResolver = filasPorResolver(r.proveedores_por_resolver ?? []);
+  if (porResolver > 0) partes.push(`De ellas, ${plural(porResolver, "fila espera", "filas esperan")} a que resuelvas su proveedor: puedes resolverlo antes de aplicar.`);
   return partes.join("\n");
 }
 
@@ -99,8 +128,13 @@ function mensajeConfirmarAplicar(nombre: string, r: ReporteImportacionComprasApi
  *  - **Importador normal** (sin la casilla; lo usan todos los roles): compras en Negociación a nombre de quien importa, sin `RECIBIDAS`.
  *    Solo agrega líneas a una compra en negociación (R-26 c).
  * Idempotente por la clave proveedor + referencia + línea: reimportar el mismo archivo no duplica nada, insertar o corregir filas solo
- * afecta a esas filas, y las líneas cambiadas se omiten (para corregirlas se cancela la compra y se reimporta). Crea proveedores nuevos;
- * nunca marcas, árbol de producto ni agrupadores: las columnas VIAJE, EMBARQUE y PAQUETE solo asignan los que ya existen.
+ * afecta a esas filas, y las líneas cambiadas se omiten (para corregirlas se cancela la compra y se reimporta). Nunca crea marcas, árbol de
+ * producto ni agrupadores: las columnas VIAJE, EMBARQUE y PAQUETE solo asignan los que ya existen.
+ *
+ * 08k (§4.6, decisión 511): tampoco crea proveedores por su cuenta. Un nombre que no existe o un proveedor sin contacto para compras deja
+ * sus filas fuera y aparece en «Proveedores por resolver», donde se elige un parecido u otro activo, se crea ahí mismo con su contacto o se
+ * completa su contacto; la previsualización se rehace sola. «Aplicar» sigue habilitado (esas filas no entran) y, al aplicar, se dice si lo
+ * aplicado difiere de lo previsto.
  */
 export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = true }: { onAplicado: () => void; onImportado?: () => void; puedeCargaInicial?: boolean }) {
   // 08h: la casilla arranca desmarcada (la carga inicial se salta JPA y SA); quien no puede nunca manda `carga_inicial`.
@@ -110,6 +144,65 @@ export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = t
   const imp = useImportarCompras({ campos: CAMPOS, cargaInicial, motivo, confirmarAplicar: (nombre, r) => mensajeConfirmarAplicar(nombre, r, cargaInicial, !puedeCargaInicial), alAplicar: onImportado });
   const { archivo, previa, previaVigente, final } = imp;
   const plantilla = usePlantillaCompras();
+  const porResolver = useMemo(() => previaVigente?.reporte.proveedores_por_resolver ?? [], [previaVigente]);
+  // Los activos para «Elegir otro proveedor…», solo si hay algo por resolver.
+  const activos = useProveedoresActivos(porResolver.length > 0 && !final);
+  const opcionesActivos = useMemo(() => (activos.datos ? activos.datos.map((p) => ({ id: p.id, nombre: p.nombre, contacto_compras: p.contacto_compras })) : null), [activos.datos]);
+  // §4.1: al volver a la pestaña, una lectura de los proveedores sin contacto de la tarjeta; si alguno lo completó, se ofrece volver a
+  // previsualizar (nunca se reenvía el archivo solo). Se guarda la firma de la previsualización en la que se vio el cambio.
+  const [cambioEn, setCambioEn] = useState<string | null>(null);
+  const idsSinContacto = porResolver.flatMap((p) => (p.motivo === "sin_contacto" && p.proveedor ? [p.proveedor.id] : []));
+  useRecomprobarContacto(final ? [] : idsSinContacto, () => setCambioEn(previaVigente?.firma ?? null));
+  const ocupado = imp.enviando !== null;
+  const diferencias = final && imp.previsto ? compararAplicadoConPrevisto(imp.previsto, final) : [];
+
+  // QA 08k (§4.1): cada resolución cambia la firma y desmonta el bloque (o deshabilita el botón que tenía el foco). El foco no se pierde: mientras
+  // se rehace la vista previa espera en el contenedor estable (`tabIndex=-1`, `aria-busy`) y, al volver, va a la tarjeta siguiente por resolver,
+  // al encabezado del bloque o al resumen. Se anota la tarjeta resuelta y el orden de la lista en ese momento; el efecto corre tras cada
+  // pintada (después de que el diálogo que se cerró intentara devolver el foco) y solo mueve el foco si se perdió o sigue en el contenedor.
+  const focoPendiente = useRef<{ nombre: string | null; antes: string[] } | null>(null);
+  const anotarFoco = (nombre: string | null) => {
+    focoPendiente.current = { nombre, antes: porResolver.map((p) => p.nombre) };
+  };
+  useEffect(() => {
+    const pendiente = focoPendiente.current;
+    if (!pendiente) return;
+    const contenedor = document.getElementById(ID_VISTA_PREVIA_IMPORTAR);
+    const activo = document.activeElement;
+    const focoPerdido = !activo || activo === document.body || !activo.isConnected || (activo instanceof HTMLButtonElement && activo.disabled);
+    const accion = accionFocoImportador({ pendiente: true, ocupado, hayVistaPrevia: previaVigente !== null, focoPerdido, focoEnContenedor: activo !== null && activo === contenedor });
+    if (!ocupado) focoPendiente.current = null;
+    if (accion === "contenedor") contenedor?.focus();
+    else if (accion === "destino") (destinoFocoTrasResolver(pendiente.nombre, pendiente.antes, porResolver.map((p) => p.nombre)) ?? contenedor)?.focus();
+  });
+  // Recalcula tras una resolución: la vista previa anterior ya no vale y la nueva no llegó.
+  const recalculando = imp.enviando === "previsualizar" && previa !== null && previaVigente === null;
+
+  const bloquePorResolver: ReactNode = previaVigente ? (
+    <ResolverProveedoresImportacion
+      porResolver={porResolver}
+      resoluciones={imp.resoluciones}
+      proveedores={opcionesActivos}
+      ocupado={ocupado}
+      cambioExterno={cambioEn !== null && cambioEn === previaVigente.firma}
+      onResolver={(nombre, proveedor) => {
+        anotarFoco(nombre);
+        imp.resolver(nombre, proveedor);
+      }}
+      onQuitarResolucion={(nombre) => {
+        anotarFoco(nombre);
+        imp.quitarResolucion(nombre);
+      }}
+      onContactoCompletado={(nombre) => {
+        anotarFoco(nombre);
+        imp.reprevisualizar();
+      }}
+      onReprevisualizar={() => {
+        anotarFoco(null);
+        imp.reprevisualizar();
+      }}
+    />
+  ) : null;
 
   return (
     <div className="space-y-6">
@@ -180,33 +273,63 @@ export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = t
             previaVigente={previaVigente !== null}
             previaDesactualizada={previa !== null && previaVigente === null}
             aplicado={final !== null}
-            onEnviar={imp.enviar}
+            onEnviar={(modo) => void imp.enviar(modo)}
+            textoAplicar={previaVigente ? textoAplicar(porResolver) : "Aplicar"}
           />
         </PasoMapeo>
       )}
 
-      {previaVigente && !final && archivo && <ReporteImportacionCompras key={previaVigente.firma} titulo="3. Previsualización" reporte={previaVigente.reporte} nombreArchivo={archivo.nombre} />}
+      {archivo && (
+        // Contenedor estable de la vista previa y del resultado (QA 08k, §4.1): no se desmonta al resolver un proveedor; el foco espera aquí.
+        <div id={ID_VISTA_PREVIA_IMPORTAR} tabIndex={-1} role="region" aria-label="Previsualización de la importación" aria-busy={ocupado} className="space-y-6 outline-none">
+          {recalculando && <p className="text-sm text-tinta-suave">Rehaciendo la previsualización…</p>}
 
-      {final && archivo && (
-        <>
-          <Alert tono={final.no_aplicadas.length === 0 && totalesAgrupadores(final.agrupadores ?? []).no_asignado === 0 ? "exito" : "alerta"}>
-            {final.no_aplicadas.length === 0 ? "Importación aplicada. " : `Importación aplicada con ${plural(final.no_aplicadas.length, "compra sin aplicar", "compras sin aplicar")}: pulsa Previsualizar otra vez y aplica de nuevo; se completará lo que falte. `}
-            {resumen(final)}
-            <span className="ml-3">
-              <Button tamano="sm" onClick={onAplicado}>
-                Ver las compras
-              </Button>
-            </span>
-          </Alert>
-          <ReporteImportacionCompras titulo="4. Resultado" reporte={final} nombreArchivo={archivo.nombre} />
-        </>
+          {previaVigente && !final && (
+            <ReporteImportacionCompras key={previaVigente.firma} titulo="3. Previsualización" reporte={previaVigente.reporte} nombreArchivo={archivo.nombre} porResolver={bloquePorResolver} />
+          )}
+
+          {final && (
+            <>
+              <Alert tono={final.no_aplicadas.length === 0 && totalesAgrupadores(final.agrupadores ?? []).no_asignado === 0 ? "exito" : "alerta"}>
+                {final.no_aplicadas.length === 0 ? "Importación aplicada. " : `Importación aplicada con ${plural(final.no_aplicadas.length, "compra sin aplicar", "compras sin aplicar")}: pulsa Previsualizar otra vez y aplica de nuevo; se completará lo que falte. `}
+                {resumen(final)}
+                <span className="ml-3">
+                  <Button tamano="sm" onClick={onAplicado}>
+                    Ver las compras
+                  </Button>
+                </span>
+              </Alert>
+              {diferencias.length > 0 && (
+                <Alert tono="aviso">
+                  {diferencias.map((t) => (
+                    <span key={t} className="block">
+                      {t}
+                    </span>
+                  ))}
+                </Alert>
+              )}
+              <ReporteImportacionCompras titulo="4. Resultado" reporte={final} nombreArchivo={archivo.nombre} />
+            </>
+          )}
+        </div>
       )}
       {imp.dialogoConfirmar}
     </div>
   );
 }
 
-export function ReporteImportacionCompras({ titulo, reporte, nombreArchivo }: { titulo: string; reporte: ReporteImportacionComprasApi; nombreArchivo: string }) {
+export function ReporteImportacionCompras({
+  titulo,
+  reporte,
+  nombreArchivo,
+  porResolver = null,
+}: {
+  titulo: string;
+  reporte: ReporteImportacionComprasApi;
+  nombreArchivo: string;
+  /** 08k: el bloque «Proveedores por resolver» (solo en la previsualización), antes de las tablas. */
+  porResolver?: ReactNode;
+}) {
   const aplicado = reporte.modo === "aplicar";
   const lineasNuevas = reporte.compras_a_crear.reduce((a, c) => a + c.lineas_nuevas, 0);
 
@@ -269,6 +392,12 @@ export function ReporteImportacionCompras({ titulo, reporte, nombreArchivo }: { 
   return (
     <Card titulo={titulo} descripcion={descripcionTotales(reporte.totales)}>
       <div className="space-y-5">
+        {/* QA 08k (§4.1): el resumen de la vista previa, adonde va el foco tras resolver el último proveedor si ya no queda el bloque. */}
+        {!aplicado && porResolver !== null && (
+          <p id={ID_RESUMEN_VISTA_PREVIA} tabIndex={-1} className="text-sm font-medium text-tinta outline-none">
+            {resumen(reporte)}
+          </p>
+        )}
         {reporte.totales.nuevas === 0 && reporte.omitidas.length === 0 && <Alert tono="info">Nada que cargar: todas las líneas del archivo ya existen con el mismo contenido.</Alert>}
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -278,7 +407,6 @@ export function ReporteImportacionCompras({ titulo, reporte, nombreArchivo }: { 
             filas={[
               ["Compras", reporte.compras_a_crear.filter((c) => !c.existente).length],
               ["Líneas nuevas", lineasNuevas],
-              ["Proveedores", reporte.proveedores_a_crear.length],
             ]}
           />
           <Tarjeta
@@ -293,19 +421,19 @@ export function ReporteImportacionCompras({ titulo, reporte, nombreArchivo }: { 
         </div>
         {reporte.k_prima && <p className="-mt-3 text-xs text-tinta-suave">Último mes publicado: {mesCorto(reporte.k_prima)}. Las entregas hasta ese mes sin unidades recibidas quedarán vencidas y la conciliación las mostrará.</p>}
 
-        {reporte.proveedores_a_crear.length > 0 && <Muestra titulo={aplicado ? "Proveedores creados" : "Proveedores que se crearán"} items={reporte.proveedores_a_crear} />}
+        {porResolver}
 
         {reporte.compras_a_crear.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-sm font-semibold">Compras ({formatearNumero(reporte.compras_a_crear.length)})</h3>
-            <DataTable columnas={columnasCompras} filas={reporte.compras_a_crear} claveFila={(c) => c.clave} />
+            <DataTable etiqueta="Compras del archivo" columnas={columnasCompras} filas={reporte.compras_a_crear} claveFila={(c) => c.clave} />
           </div>
         )}
 
         {reporte.lineas.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-sm font-semibold">Líneas ({formatearNumero(reporte.lineas.length)})</h3>
-            <DataTable columnas={columnasLineas} filas={reporte.lineas} claveFila={(l) => l.clave} />
+            <DataTable etiqueta="Líneas del archivo" columnas={columnasLineas} filas={reporte.lineas} claveFila={(l) => l.clave} />
           </div>
         )}
 
@@ -330,13 +458,13 @@ export function ReporteImportacionCompras({ titulo, reporte, nombreArchivo }: { 
         {aplicado && reporte.aplicadas.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-sm font-semibold">Compras aplicadas ({reporte.aplicadas.length})</h3>
-            <DataTable columnas={columnasAplicadas} filas={reporte.aplicadas} claveFila={(a) => a.compra_id} />
+            <DataTable etiqueta="Compras aplicadas" columnas={columnasAplicadas} filas={reporte.aplicadas} claveFila={(a) => a.compra_id} />
           </div>
         )}
         {aplicado && reporte.no_aplicadas.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-sm font-semibold">Compras que no se aplicaron ({reporte.no_aplicadas.length})</h3>
-            <DataTable columnas={columnasNoAplicadas} filas={reporte.no_aplicadas} claveFila={(n) => n.clave} />
+            <DataTable etiqueta="Compras que no se aplicaron" columnas={columnasNoAplicadas} filas={reporte.no_aplicadas} claveFila={(n) => n.clave} />
           </div>
         )}
 
@@ -418,7 +546,7 @@ export function ReporteOcCompras({ filas, aplicado }: { filas: readonly OcImport
         {aplicado ? "Registradas" : "Se registrarán"}: {t.registradas} · {aplicado ? "cambiadas" : "se cambiarán"}: {t.cambiadas} · sin cambio: {t.sinCambio} · {aplicado ? "no se aplicaron" : "no se aplicarán"}: {t.omitidas}. Una OC que no se
         aplica no frena la compra ni sus líneas.
       </p>
-      <DataTable columnas={columnas} filas={[...filas]} claveFila={(f) => f.compra_clave} />
+      <DataTable etiqueta="Números de OC" columnas={columnas} filas={[...filas]} claveFila={(f) => f.compra_clave} />
     </div>
   );
 }

@@ -113,7 +113,7 @@ describe("F42: dos compras (X + Z en una, Y aparte)", () => {
 });
 
 describe("F42: el ensayo contra el importador real de compras (0 `cabecera_inconsistente`; las informativas se ignoran)", () => {
-  const proveedores = [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", codigo: "PN", activo: true, es_intercompany: false }, { id: PROVEEDOR.feria, nombre: "Feria Sur", activo: true, es_intercompany: false }];
+  const proveedores = [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", codigo: "PN", activo: true, es_intercompany: false, contacto_compras: true }, { id: PROVEEDOR.feria, nombre: "Feria Sur", activo: true, es_intercompany: false, contacto_compras: true }];
   const importar = (filas: FilaPlanillaC2[]) => {
     const parseadas = filas.map((f) =>
       filaImportacionCompraConAgrupadoresSchema.parse({

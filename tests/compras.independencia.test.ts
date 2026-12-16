@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
  */
 
 const DIR = path.resolve(__dirname, "../src/lib/compras");
-const PUROS = ["reparto", "recepciones", "cancelar", "eventos", "reglas", "permisos", "importar", "proveedores", "pendientes"];
+const PUROS = ["reparto", "recepciones", "cancelar", "eventos", "reglas", "permisos", "importar", "proveedores", "pendientes", "contacto-proveedor"];
 
 const leer = (nombre: string) => readFileSync(path.join(DIR, `${nombre}.ts`), "utf8");
 const sinComentarios = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");

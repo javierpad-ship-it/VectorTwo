@@ -223,15 +223,16 @@ describe("compras: objetos de API desde registros", () => {
 });
 
 describe("importador (caso 13)", () => {
-  it("las filas de ejemplo pasan el esquema y el reporte cuadra: 3 nuevas, 3 omitidas, proveedor nuevo", () => {
+  it("las filas de ejemplo pasan el esquema y el reporte cuadra: 2 nuevas, 4 omitidas, «Feria Surr» por resolver y ningún proveedor a crear (08k)", () => {
     expect(importarComprasSchema.safeParse({ modo: "previsualizar", carga_inicial: true, filas: filasImportacionEjemplo() }).success).toBe(true);
     const r = reporteImportacionEjemplo();
-    expect(r.totales).toMatchObject({ recibidas: 6, procesadas: 3, omitidas: 3, nuevas: 3 });
-    expect(r.omitidas.map((o) => o.motivo)).toEqual(["marca_y_agrupacion", "entregas_invalidas", "tipo_no_disponible"]);
-    expect(r.proveedores_a_crear).toEqual(["Feria Sur"]);
+    expect(r.totales).toMatchObject({ recibidas: 6, procesadas: 2, omitidas: 4, nuevas: 2 });
+    expect(r.omitidas.map((o) => o.motivo)).toEqual(["proveedor_no_registrado", "marca_y_agrupacion", "entregas_invalidas", "tipo_no_disponible"]);
+    expect(r.proveedores_a_crear).toEqual([]);
+    expect(r.proveedores_por_resolver.map((p) => [p.nombre, p.filas, p.motivo, p.proveedor])).toEqual([["Feria Surr", 1, "no_registrado", null]]);
     expect(r.lineas).toHaveLength(r.totales.procesadas);
     expect(r.compras_a_crear.reduce((a, c) => a + c.lineas_nuevas, 0)).toBe(r.totales.nuevas);
-    expect(reporteImportacionEjemplo("aplicar").aplicadas).toHaveLength(2);
+    expect(reporteImportacionEjemplo("aplicar").aplicadas).toHaveLength(1);
   });
 
   it("una recepción de la plantilla coincide con el esquema de recibir", () => {

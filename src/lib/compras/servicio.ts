@@ -86,6 +86,7 @@ import {
   rpcQuitarRecepcion,
   rpcRegistrarRecepciones,
   leerCatalogo,
+  leerContactosParaCompras,
   leerDatosCompras,
   leerDatosDeCompra,
   leerEventosDeCompra,
@@ -94,6 +95,7 @@ import {
   leerTemporadasConfiguradas,
   type CatalogoLeido,
   type CompraDb,
+  type ContactoParaComprasDb,
   type DatosAgrupadoresCompras,
   type DatosCompras,
   type DatosDeCompra,
@@ -170,6 +172,16 @@ import {
 } from "./etapas";
 import { argsEditarOc, avisosDeOc, ERROR_MOTIVO_OC, errorDeOc, exigeMotivoOc, interpretarResultadoOc, mensajeOcGuardadaSinEmitir, normalizarOc, ocAlEmitir } from "./oc";
 import { historial as ordenarHistorial } from "./eventos";
+import {
+  compraExentaDeContacto,
+  exigeContactoProveedor,
+  exigirContactoProveedor,
+  mensajeProveedorSinContacto,
+  tieneContactoParaCompras,
+  type OperacionContacto,
+  type RechazoContactoProveedor,
+} from "./contacto-proveedor";
+import type { ProveedorParaCompras } from "./proveedores";
 import { embarquesDeEntregas, indexarLineaTiempo, tiempoDeCompra, type IndiceLineaTiempo } from "./linea-tiempo";
 import { leerResumenHitos } from "./agrupadores/consultas";
 import { tramosConHitoVencido, type ResumenHito } from "./agrupadores/hitos";
@@ -684,6 +696,8 @@ export const aEtapaCambioApi = (e: EtapaCambioDb): EtapaCambioApi => ({
 type PartesCompra = {
   compra: CompraDb;
   proveedor: Pick<ProveedorDb, "id" | "nombre" | "es_intercompany"> | null;
+  /** 08k: el proveedor tiene un contacto con teléfono y correo (leído fresco, con `tieneContactoParaCompras`). */
+  contacto_compras: boolean;
   lineas: LineaDb[];
   entregas: ReadonlyMap<string, EntregaDb[]>;
   recepciones: ReadonlyMap<string, RecepcionDb[]>;
@@ -722,7 +736,8 @@ export function armarCompraApi(p: PartesCompra, ctx: ContextoLectura): CompraApi
   return {
     id: compra.id,
     numero: compra.numero,
-    proveedor: { id: compra.proveedor_id, nombre: p.proveedor?.nombre ?? "—", es_intercompany: p.proveedor?.es_intercompany ?? false },
+    proveedor: { id: compra.proveedor_id, nombre: p.proveedor?.nombre ?? "—", es_intercompany: p.proveedor?.es_intercompany ?? false, contacto_compras: p.contacto_compras },
+    exenta_contacto: compraExentaDeContacto(compra),
     origen: elegir(ORIGENES_COMPRA, compra.origen, "comprador"),
     estado,
     saldo_cerrado: tieneSaldoCerrado({ estado, cancelada_at: compra.cancelada_at }),
@@ -777,14 +792,53 @@ function agrupar<T>(items: readonly T[], clave: (t: T) => string): Map<string, T
   return m;
 }
 
+// ─── Contacto del proveedor (08k, decisión 511) ───
+
+/** `proveedor_id → tiene contacto para compras`, con la definición única de `completitud.ts`. */
+function contactoComprasPorProveedor(contactos: readonly ContactoParaComprasDb[]): (proveedorId: string) => boolean {
+  const porProveedor = agrupar(contactos, (c) => c.proveedor_id);
+  return (id) => tieneContactoParaCompras(porProveedor.get(id) ?? []);
+}
+
+/**
+ * 08k (§2.3): el ÚNICO ayudante que arma los proveedores del catálogo de la captura y del importador (`catalogoCaptura`, del que hereda
+ * `estadoImportacion`), con `contacto_compras` obligatorio en el tipo. Nadie arma proveedores del catálogo a mano.
+ */
+export function proveedoresParaCompras(proveedores: readonly ProveedorDb[], contactos: readonly ContactoParaComprasDb[]): ProveedorParaCompras[] {
+  const tiene = contactoComprasPorProveedor(contactos);
+  return proveedores.map((p) => ({ id: p.id, nombre: p.nombre, codigo: p.codigo, activo: p.activo, es_intercompany: p.es_intercompany, contacto_compras: tiene(p.id) }));
+}
+
+/**
+ * La guarda de los servicios «dentro» de `FRONTERA_CONTACTO` (emitir, cabecera, alta/edición y quita de línea): si la operación exige el
+ * contacto sobre esta compra (`exigeContactoProveedor`: exención primero, después el estado), lee los contactos del proveedor FRESCOS (sin
+ * caché, R12) y pasa por `exigirContactoProveedor`; el descriptor se convierte aquí en el `409 proveedor_sin_contacto` (sin datos de contacto).
+ */
+async function exigirContactoProveedorFresco(d: Db, operacion: OperacionContacto, compra: CompraDb, proveedor: { id: string; nombre: string }): Promise<Salida<RechazoContactoProveedor | null>> {
+  const datosCompra = { estado: estadoDe(compra), created_at: compra.created_at };
+  if (!exigeContactoProveedor(operacion, datosCompra)) return listo(null);
+  const contactos = await leerContactosParaCompras(d, [proveedor.id]);
+  if (contactos.error) return fallaDb(contactos.error, "compras: leer los contactos del proveedor");
+  return listo(exigirContactoProveedor({ operacion, compra: datosCompra, proveedor: { ...proveedor, contacto_compras: tieneContactoParaCompras(contactos.data) } }));
+}
+
+/** El descriptor puro → `409 proveedor_sin_contacto` con `{ proveedor: { id, nombre } }` (sin teléfonos ni correos). */
+const fallaContacto = (r: RechazoContactoProveedor): Salida<never> => falla(errorConDetalle(r.mensaje, r.status, r.codigo, r.detalle));
+
+/** El proveedor de una compra leída (nombre de respaldo si la fila no vino, que no debería pasar: la FK es `restrict`). */
+const proveedorDeDatos = (datos: Pick<DatosDeCompra, "compra" | "proveedor">): { id: string; nombre: string } => ({ id: datos.compra.proveedor_id, nombre: datos.proveedor?.nombre ?? "El proveedor" });
+
 // ─── Lecturas ───
 
 const sinFiltros = (q: ComprasQuery) => q.q === undefined || q.q === "";
 
 /** `GET /api/compras`: la lista con líneas y entregas (el historial va vacío). Los filtros se aplican aquí; el texto libre, también. */
 export async function listarCompras(d: Db, usuario: UsuarioCompras, q: ComprasQuery, flujo?: ProveedorDeFlujo): Promise<Salida<CompraApi[]>> {
-  const datos = await leerDatosCompras(d);
+  // 08k: los contactos se leen UNA vez para toda la lista (nunca uno por compra).
+  const [datos, contactos] = await Promise.all([leerDatosCompras(d), leerContactosParaCompras(d, null)]);
   if (datos.error) return fallaDb(datos.error, "compras: leer la lista");
+  if (contactos.error) return fallaDb(contactos.error, "compras: leer los contactos de los proveedores");
+  const contactoCompras = contactoComprasPorProveedor(contactos.data);
   const flujoListo = await resolverFlujo(flujo);
   const marcasLote = datos.data.lineas.filter((l) => l.tipo !== "especifica" && l.marca_id !== null).map((l) => l.marca_id as string);
   const enJpa = datos.data.compras.filter((c) => etapaDeCompra({ estado: estadoDe(c), etapa: c.etapa }) === "aprobacion_jpa").map((c) => c.id);
@@ -809,7 +863,10 @@ export async function listarCompras(d: Db, usuario: UsuarioCompras, q: ComprasQu
     if (q.estado !== undefined && compra.estado !== q.estado) continue;
     if (q.proveedor_id !== undefined && compra.proveedor_id !== q.proveedor_id) continue;
     if (q.origen !== undefined && compra.origen !== q.origen) continue;
-    const api = armarCompraApi({ compra, proveedor: proveedores.get(compra.proveedor_id) ?? null, lineas: lineasDe.get(compra.id) ?? [], entregas, recepciones, repartos, eventos: null, etapas: etapasDe.get(compra.id) ?? null }, ctx.data);
+    const api = armarCompraApi(
+      { compra, proveedor: proveedores.get(compra.proveedor_id) ?? null, contacto_compras: contactoCompras(compra.proveedor_id), lineas: lineasDe.get(compra.id) ?? [], entregas, recepciones, repartos, eventos: null, etapas: etapasDe.get(compra.id) ?? null },
+      ctx.data
+    );
     if (!cumpleFiltros(api, datos.data, q, ctx.data)) continue;
     salida.push(api);
   }
@@ -875,8 +932,9 @@ export async function leerCompra(d: Db, usuario: UsuarioCompras, id: string, flu
 
 async function armarDeDatos(d: Db, usuario: UsuarioCompras, datos: DatosDeCompra, eventos: EventoDb[] | null, etapas: EtapaCambioDb[], flujo?: ProveedorDeFlujo): Promise<Salida<CompraApi>> {
   const marcasLote = datos.lineas.filter((l) => l.tipo !== "especifica" && l.marca_id !== null).map((l) => l.marca_id as string);
-  const ctx = await armarContexto(d, usuario, await resolverFlujo(flujo), marcasLote);
+  const [ctx, contactos] = await Promise.all([armarContexto(d, usuario, await resolverFlujo(flujo), marcasLote), leerContactosParaCompras(d, [datos.compra.proveedor_id])]);
   if (ctx.respuesta) return falla(ctx.respuesta);
+  if (contactos.error) return fallaDb(contactos.error, "compras: leer los contactos del proveedor");
   // El detalle trae su historial de etapas entero: de ahí sale quién aprobó JPA la ronda vigente (sin otra lectura).
   ctx.data.ultimasJpa = ultimasAprobacionesJpa(etapas.filter((e) => e.accion === "aprobar_jpa"));
   // Y sus envíos del correo a SA, del historial ya leído (08h §12).
@@ -898,7 +956,7 @@ async function armarDeDatos(d: Db, usuario: UsuarioCompras, datos: DatosDeCompra
   }
   return listo(
     armarCompraApi(
-      { compra: datos.compra, proveedor: datos.proveedor, lineas: datos.lineas, entregas: agrupar(datos.entregas, (e) => e.linea_id), recepciones: agrupar(datos.recepciones, (r) => r.linea_id), repartos: agrupar(datos.repartos, (r) => r.linea_id), eventos, fotos: agrupar(datos.fotos, (f) => f.linea_id), fotos_en_cancelada: datos.fotos_en_cancelada, etapas },
+      { compra: datos.compra, proveedor: datos.proveedor, contacto_compras: tieneContactoParaCompras(contactos.data), lineas: datos.lineas, entregas: agrupar(datos.entregas, (e) => e.linea_id), recepciones: agrupar(datos.recepciones, (r) => r.linea_id), repartos: agrupar(datos.repartos, (r) => r.linea_id), eventos, fotos: agrupar(datos.fotos, (f) => f.linea_id), fotos_en_cancelada: datos.fotos_en_cancelada, etapas },
       ctx.data
     )
   );
@@ -1121,9 +1179,10 @@ function contenidoDeLinea(l: LineaDb, compra: CompraDb, datos: DatosCompras): Co
  * agrupaciones, tiendas, proveedores, repartos vigentes de las marcas con lote y reglas intercompany. Leído FRESCO (nada de caché).
  */
 async function catalogoCaptura(d: Db): Promise<Salida<CatalogoCaptura>> {
-  const [catalogo, reglas, proveedores] = await Promise.all([leerCatalogo(d), leerVigentes(d, undefined, undefined), leerProveedoresDb(d)]);
+  const [catalogo, reglas, proveedores, contactos] = await Promise.all([leerCatalogo(d), leerVigentes(d, undefined, undefined), leerProveedoresDb(d), leerContactosParaCompras(d, null)]);
   if (catalogo.error || !catalogo.data) return fallaDb(catalogo.error as NonNullable<typeof catalogo.error>, "compras: leer el catálogo");
   if (proveedores.error) return fallaDb(proveedores.error, "compras: leer los proveedores");
+  if (contactos.error) return fallaDb(contactos.error, "compras: leer los contactos de los proveedores");
   if (reglas.respuesta) return falla(reglas.respuesta);
   const cat = catalogo.data;
   const marcas = cat.gml.marcas.map((m) => ({
@@ -1155,7 +1214,7 @@ async function catalogoCaptura(d: Db): Promise<Salida<CatalogoCaptura>> {
     marcas,
     agrupaciones: cat.gml.estado.agrupaciones.map((a) => ({ id: a.id, codigo: "codigo" in a && typeof a.codigo === "string" ? a.codigo : a.nombre, nombre: a.nombre, activo: a.activo })),
     tiendas: cat.tiendas.map((t) => ({ id: t.id, codigo: t.codigo, nombre: t.nombre, tipo: t.tipo, activo: t.activo })),
-    proveedores: proveedores.data.map((p) => ({ id: p.id, nombre: p.nombre, codigo: p.codigo, activo: p.activo, es_intercompany: p.es_intercompany })),
+    proveedores: proveedoresParaCompras(proveedores.data, contactos.data),
     repartos: vigentes.data.repartos.map((r) => ({
       marca_id: r.marca_id,
       reparto_id: r.reparto_id,
@@ -1204,15 +1263,18 @@ async function estadoImportacion(d: Db): Promise<Salida<EstadoImportacionCompras
     etapa: c.etapa,
     confirmada_at: c.confirmada_at,
     origen: c.origen,
+    // 08k (§2.4): una fila que agrega a una compra exenta entra aunque su proveedor no tenga contacto.
+    created_at: c.created_at,
   }));
   const nombreProveedor = new Map(datos.data.proveedores.map((p) => [p.id, p.nombre]));
   const ocsVivas: OcViva[] = conOc.data.flatMap((c) =>
     c.numero_oc === null ? [] : [{ compra_id: c.id, compra_numero: c.numero, proveedor_id: c.proveedor_id, proveedor_nombre: nombreProveedor.get(c.proveedor_id) ?? "otro proveedor", numero_oc: c.numero_oc }]
   );
 
+  // 08k (I2 de la revisión): los proveedores son los del catálogo, armados por `proveedoresParaCompras` con su `contacto_compras` (antes se
+  // reescribían con los de `leerDatosCompras`, sin contactos, y el dato nunca llegaba al importador).
   return listo({
     ...catalogo.data,
-    proveedores: datos.data.proveedores.map((p) => ({ id: p.id, nombre: p.nombre, codigo: p.codigo, activo: p.activo, es_intercompany: p.es_intercompany })),
     compras: comprasExistentes,
     lineas_existentes: lineasExistentes,
     ocs_vivas: ocsVivas,
@@ -1279,6 +1341,8 @@ export async function importarCompras(
     comprador,
     archivo_nombre: cuerpo.archivo_nombre,
     motivo: cuerpo.carga_inicial ? motivoCarga : undefined,
+    // 08k (§3.4): lo que la persona eligió o creó para cada nombre del archivo. Al aplicar se vuelve a evaluar con el estado fresco.
+    resoluciones: cuerpo.resoluciones_proveedor ?? [],
   });
   // Columnas VIAJE, EMBARQUE y PAQUETE: la fila se clasifica primero como en M8 (con la huella de lo que dice el archivo) y después se
   // evalúan; las que se omiten salen del plan antes de calcular el exceso y de aplicar nada.
@@ -1490,6 +1554,8 @@ export async function crearCompra(
     const asignado = opciones.asignarViaje ? await opciones.asignarViaje({ id: r.data.compra_id, revision: r.data.revision }, cuerpo.viaje_id) : false;
     if (!asignado) avisos.push({ aviso: "viaje_no_asignado", linea: null, detalle: "La compra quedó guardada, pero no se pudo asignar al viaje: asígnalo desde el detalle." });
   }
+  // 08k: crear el borrador no se frena (fuera de la frontera); se avisa para que el bloqueo no sea la primera noticia al emitir la OC.
+  if (!proveedor.contacto_compras) avisos.push({ aviso: "proveedor_sin_contacto", linea: null, detalle: mensajeProveedorSinContacto(proveedor.nombre, "crear") });
   const compra = await releer(d, usuario, r.data.compra_id, opciones.flujo);
   if (compra.respuesta) return falla(compra.respuesta);
   return listo({ compra: compra.data, avisos });
@@ -1514,6 +1580,18 @@ export async function editarCompra(d: Db, usuario: UsuarioCompras, id: string, c
     if (p.error) return fallaDb(p.error, "compras: leer los proveedores");
     proveedores = p.data;
   }
+  // 08k (§3.5): el proveedor que QUEDA tras la edición (R4). Primero inexistente o inactivo (como en `cambiosDeCabecera`), después el contacto.
+  const destinoId = cuerpo.proveedor_id ?? c.proveedor_id;
+  let destino = destinoId === c.proveedor_id ? proveedorDeDatos(previa.data) : null;
+  if (destino === null) {
+    const p = proveedores.find((x) => x.id === destinoId);
+    if (!p) return fallaCaptura("proveedor_inexistente");
+    if (!p.activo) return fallaCaptura("proveedor_inactivo");
+    destino = { id: p.id, nombre: p.nombre };
+  }
+  const contacto = await exigirContactoProveedorFresco(d, "editar_cabecera", c, destino);
+  if (contacto.respuesta) return falla(contacto.respuesta);
+  if (contacto.data) return fallaContacto(contacto.data);
   const activas = new Set(previa.data.lineas.filter((l) => l.activo).map((l) => l.id));
   const cambio = cambiosDeCabecera(
     {
@@ -1571,6 +1649,10 @@ export async function guardarLinea(
     actual = lineaActualDe(l, previa.data);
     if (!actual.activo) return fallaCaptura("linea_inactiva");
   }
+  // 08k (§3.5): después del acceso y la pertenencia, antes de validar la línea.
+  const contacto = await exigirContactoProveedorFresco(d, "guardar_linea", c, proveedorDeDatos(previa.data));
+  if (contacto.respuesta) return falla(contacto.respuesta);
+  if (contacto.data) return fallaContacto(contacto.data);
   const saldoCerrado = tieneSaldoCerrado({ estado, cancelada_at: c.cancelada_at });
   if (actual === null && saldoCerrado) return fallaCaptura("saldo_cerrado");
 
@@ -1638,6 +1720,10 @@ export async function quitarLinea(d: Db, usuario: UsuarioCompras, id: string, li
   if (acceso) return respuestaDeError(errorDeAcceso(acceso));
   const l = previa.data.lineas.find((x) => x.id === lineaId);
   if (!l) return respuestaDeError(errorDeMotivo("no_pertenece"));
+  // 08k (§3.5): después del acceso y la pertenencia, antes de validar la quita.
+  const contacto = await exigirContactoProveedorFresco(d, "quitar_linea", c, proveedorDeDatos(previa.data));
+  if (contacto.respuesta) return falla(contacto.respuesta);
+  if (contacto.data) return fallaContacto(contacto.data);
   const actual = lineaActualDe(l, previa.data);
   const rechazo = validarQuitarLinea(actual, { estado, lineas_activas: previa.data.lineas.filter((x) => x.activo).length });
   if (rechazo) return fallaCaptura(rechazo);
@@ -1692,6 +1778,15 @@ async function planConfirmar(
   if (modo === "emitir" && oc.falta) return fallaCaptura("oc_requerida");
   const activas = previa.data.lineas.filter((l) => l.activo).sort((a, b) => ordinalDe(a) - ordinalDe(b) || comparar(a.created_at, b.created_at) || comparar(a.id, b.id));
   if (activas.length === 0) return fallaCaptura("sin_lineas");
+  // 08k (§3.5): después de `sin_lineas` y antes de `sin_reparto`, y ANTES de guardar la OC del diálogo (si no, quedaría una OC guardada sin
+  // emitir). La vista previa no falla: lo informa en `proveedor_sin_contacto`.
+  let proveedorSinContacto: VistaPreviaConfirmarApi["proveedor_sin_contacto"] = null;
+  const contacto = await exigirContactoProveedorFresco(d, "emitir_oc", c, proveedorDeDatos(previa.data));
+  if (contacto.respuesta) return falla(contacto.respuesta);
+  if (contacto.data) {
+    if (modo === "emitir") return fallaContacto(contacto.data);
+    proveedorSinContacto = contacto.data.detalle.proveedor;
+  }
 
   const cat = await catalogoCaptura(d);
   if (cat.respuesta) return falla(cat.respuesta);
@@ -1738,6 +1833,7 @@ async function planConfirmar(
     vista: {
       sin_aprobacion: sinAprobacion,
       oc_requerida: oc.falta,
+      proveedor_sin_contacto: proveedorSinContacto,
       numero_oc: oc.guardar?.numero_oc ?? normalizarOc(c.numero_oc),
       excede_tope: exceso.filas,
       exceso_evaluado: exceso.evaluado,

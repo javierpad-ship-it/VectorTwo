@@ -14,6 +14,7 @@ import type { Rol } from "@/lib/auth/roles";
 import {
   AGR_M8,
   COMPRA,
+  CONTACTO_EJEMPLO,
   K_PRIMA,
   LINEA,
   MARCA_M8,
@@ -278,6 +279,11 @@ export function reiniciarEscenario(opciones: { sembrar?: boolean } = {}): void {
   tabla("proveedores").push(
     { id: PROVEEDOR.norte, codigo: "PN", nombre: "Proveedor Norte", pais: "Perú", ciudad: "Lima", identificacion: null, es_intercompany: false, nota: null, activo: true, perfil_id: null, usuario_nombre: null, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z" },
     { id: PROVEEDOR.feria, codigo: null, nombre: "Feria Sur", pais: null, ciudad: null, identificacion: null, es_intercompany: false, nota: null, activo: true, perfil_id: null, usuario_nombre: null, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z" }
+  );
+  // 08k (§5.0): los dos proveedores de siempre con un contacto que sirve para compras (nombre, teléfono con 6 dígitos o más y correo).
+  tabla("proveedor_contactos").push(
+    { id: CONTACTO_EJEMPLO.norte.id, proveedor_id: PROVEEDOR.norte, nombre: CONTACTO_EJEMPLO.norte.nombre, cargo: CONTACTO_EJEMPLO.norte.cargo, telefono: CONTACTO_EJEMPLO.norte.telefono, correo: CONTACTO_EJEMPLO.norte.correo, es_principal: true, orden: 0, activo: true, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z" },
+    { id: CONTACTO_EJEMPLO.feria.id, proveedor_id: PROVEEDOR.feria, nombre: CONTACTO_EJEMPLO.feria.nombre, cargo: CONTACTO_EJEMPLO.feria.cargo, telefono: CONTACTO_EJEMPLO.feria.telefono, correo: CONTACTO_EJEMPLO.feria.correo, es_principal: true, orden: 0, activo: true, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z" }
   );
   if (opciones.sembrar !== false) sembrar(registrosC12(), registrosC09(), registrosC08(), registrosC20Lote());
 }

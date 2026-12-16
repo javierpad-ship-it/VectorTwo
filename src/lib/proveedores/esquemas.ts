@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_NOMBRE_PROVEEDOR, MAX_NOTA_PROVEEDOR, MONEDAS } from "@/lib/compras/tipos";
+import { digitosDeTelefono, MIN_DIGITOS_TELEFONO } from "./completitud";
 import { INCOTERMS, MAX_CONTACTOS_POR_PROVEEDOR } from "./constantes";
 import { PAIS_EEUU, PAISES } from "./paises";
 import { ESTADOS_EEUU } from "./regiones";
@@ -112,13 +113,41 @@ export const proveedorEdicionSchema = z
   .superRefine(exigirRegionDeEeuu);
 export type ProveedorEdicionCuerpo = z.infer<typeof proveedorEdicionSchema>;
 
-/** Alta al vuelo: solo el nombre (y el país si se sabe). Con un parecido pregunta antes de crear (`409 nombre_parecido`). */
+/**
+ * 08k (§3.3): el contacto opcional del alta al vuelo. Si viene, los tres campos son obligatorios y el teléfono trae `MIN_DIGITOS_TELEFONO`
+ * dígitos o más: un contacto creado por este camino siempre sirve para compras.
+ */
+export const contactoRapidoSchema = z.strictObject(
+  {
+    nombre: z.string("El nombre del contacto debe ser texto.").trim().min(1, "Escribe el nombre del contacto.").max(120, "El nombre del contacto no puede superar 120 caracteres."),
+    telefono: z
+      .string("El teléfono debe ser texto.")
+      .trim()
+      .min(1, "Escribe el teléfono del contacto.")
+      .max(40, "El teléfono no puede superar 40 caracteres.")
+      .refine((v) => digitosDeTelefono(v) >= MIN_DIGITOS_TELEFONO, `El teléfono necesita al menos ${MIN_DIGITOS_TELEFONO} dígitos.`),
+    correo: z
+      .string("El correo debe ser texto.")
+      .trim()
+      .min(1, "Escribe el correo del contacto.")
+      .max(120, "El correo no puede superar 120 caracteres.")
+      .refine((v) => z.email().safeParse(v).success, "El correo no tiene un formato válido."),
+  },
+  opcionesEstrictas,
+);
+export type ContactoRapidoCuerpo = z.infer<typeof contactoRapidoSchema>;
+
+/**
+ * Alta al vuelo: solo el nombre (y el país si se sabe). Con un parecido pregunta antes de crear (`409 nombre_parecido`). 08k: `contacto`
+ * opcional (obligatorio solo cuando la pantalla crea desde el importador); se guarda como principal en la misma transacción.
+ */
 export const proveedorRapidoSchema = z.strictObject(
   {
     modo: z.literal("rapido"),
     nombre,
     pais: pais.nullish().transform((v) => v ?? null),
     confirmar_parecido: z.boolean("confirmar_parecido debe ser verdadero o falso.").optional(),
+    contacto: contactoRapidoSchema.optional(),
   },
   opcionesEstrictas,
 );

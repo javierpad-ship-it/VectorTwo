@@ -25,6 +25,8 @@ export type ProveedorListadoApi = Omit<ProveedorApi, "contactos"> & {
   moneda: "USD" | "PEN" | null;
   /** `faltan` vacío. */
   completo: boolean;
+  /** 08k: tiene un contacto con teléfono y correo (`tieneContactoParaCompras`): sin él no se emite la OC, ni se importa, ni se edita una compra con OC. */
+  contacto_compras: boolean;
   contactos: ContactoProveedorApi[];
 };
 
