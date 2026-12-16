@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import nextConfig from "../next.config";
-import { PERMISSIONS_POLICY, cabecerasDeSeguridad, construirCsp, origenDeSupabase } from "@/lib/seguridad/cabeceras";
+import { PERMISSIONS_POLICY, cabecerasDeSeguridad, construirCsp, cspSoloObservar, origenDeSupabase } from "@/lib/seguridad/cabeceras";
 
 const SUPABASE = "https://tzjsxzmsvvhxyiooihyq.supabase.co";
 const prod = { isDev: false, supabaseUrl: SUPABASE };
@@ -11,7 +11,7 @@ const dev = { isDev: true, supabaseUrl: SUPABASE };
 const directivas = (csp: string) => new Map(csp.split("; ").map((d) => [d.split(" ")[0], d.split(" ").slice(1)] as const));
 const cabecera = (lista: { key: string; value: string }[], nombre: string) => lista.find((c) => c.key === nombre)?.value;
 
-describe("construirCsp (etapa 1: sin nonce, Report-Only)", () => {
+describe("construirCsp (etapa 1: sin nonce)", () => {
   it("producción: directivas esperadas y sin unsafe-eval", () => {
     const d = directivas(construirCsp(prod));
     expect(d.get("default-src")).toEqual(["'self'"]);
@@ -120,29 +120,73 @@ describe("cabecerasDeSeguridad", () => {
     }
   });
 
-  it("la CSP aplicada sigue siendo solo frame-ancestors; la completa va en Report-Only y es la de construirCsp", () => {
-    expect(cabecera(lista, "Content-Security-Policy")).toBe("frame-ancestors 'none'");
-    expect(cabecera(lista, "Content-Security-Policy-Report-Only")).toBe(construirCsp(prod));
+  it("SEG 1 (R2): por defecto la CSP completa va APLICADA, incluye frame-ancestors 'none' y no hay Report-Only", () => {
+    expect(cabecera(lista, "Content-Security-Policy")).toBe(construirCsp(prod));
+    expect(cabecera(lista, "Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    expect(cabecera(lista, "Content-Security-Policy-Report-Only")).toBeUndefined();
+    expect(cabecerasDeSeguridad({ ...prod, soloObservar: false })).toEqual(lista);
+  });
+
+  it("SEG 1 (R2): con soloObservar vuelve exactamente lo de antes (frame-ancestors aplicada y la completa en Report-Only)", () => {
+    const observar = cabecerasDeSeguridad({ ...prod, soloObservar: true });
+    expect(cabecera(observar, "Content-Security-Policy")).toBe("frame-ancestors 'none'");
+    expect(cabecera(observar, "Content-Security-Policy-Report-Only")).toBe(construirCsp(prod));
+    // El resto de las cabeceras no cambia con el interruptor.
+    const sinCsp = (l: { key: string }[]) => l.filter((c) => !c.key.startsWith("Content-Security-Policy"));
+    expect(sinCsp(observar)).toEqual(sinCsp(lista));
+  });
+
+  it("SEG 1 (R2): el interruptor solo se enciende con el valor exacto \"1\"", () => {
+    expect(cspSoloObservar("1")).toBe(true);
+    for (const v of [undefined, "", "0", "true", "si", "SI", " 1", "1 ", "yes"]) expect(cspSoloObservar(v), String(v)).toBe(false);
+  });
+
+  it("SEG 1 (R13): X-Robots-Tag noindex, nofollow en toda respuesta, con y sin el interruptor", () => {
+    expect(cabecera(lista, "X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(cabecera(cabecerasDeSeguridad({ ...prod, soloObservar: true }), "X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(cabecera(cabecerasDeSeguridad(dev), "X-Robots-Tag")).toBe("noindex, nofollow");
   });
 
   it("ninguna clave se repite (Next se queda con la última y se perdería una en silencio)", () => {
-    const claves = lista.map((c) => c.key.toLowerCase());
-    expect(new Set(claves).size).toBe(claves.length);
+    for (const l of [lista, cabecerasDeSeguridad({ ...prod, soloObservar: true })]) {
+      const claves = l.map((c) => c.key.toLowerCase());
+      expect(new Set(claves).size).toBe(claves.length);
+    }
   });
 });
 
 describe("next.config.ts", () => {
+  const original = process.env.CSP_SOLO_OBSERVAR;
+  const reglasCon = async (valor: string | undefined) => {
+    if (valor === undefined) delete process.env.CSP_SOLO_OBSERVAR;
+    else process.env.CSP_SOLO_OBSERVAR = valor;
+    try {
+      return await nextConfig.headers!();
+    } finally {
+      if (original === undefined) delete process.env.CSP_SOLO_OBSERVAR;
+      else process.env.CSP_SOLO_OBSERVAR = original;
+    }
+  };
+
   it("aplica las cabeceras a /:path*, apaga x-powered-by y las toma de cabecerasDeSeguridad", async () => {
     expect(nextConfig.poweredByHeader).toBe(false);
-    const reglas = await nextConfig.headers!();
+    const reglas = await reglasCon(undefined);
     expect(reglas).toHaveLength(1);
     expect(reglas[0].source).toBe("/:path*");
     const claves = reglas[0].headers.map((h) => h.key);
-    expect(claves).toEqual(expect.arrayContaining(["Content-Security-Policy-Report-Only", "Cross-Origin-Opener-Policy", "Permissions-Policy"]));
+    expect(claves).toEqual(expect.arrayContaining(["Content-Security-Policy", "Cross-Origin-Opener-Policy", "Permissions-Policy", "X-Robots-Tag"]));
+    expect(claves).not.toContain("Content-Security-Policy-Report-Only");
   });
 
-  it("la CSP completa no se aplica en modo enforced (eso es la etapa 2, con nonce)", () => {
-    const fuente = readFileSync(path.resolve(__dirname, "..", "src", "lib", "seguridad", "cabeceras.ts"), "utf8");
-    expect(fuente).not.toMatch(/key:\s*"Content-Security-Policy",\s*value:\s*construirCsp/);
+  it("SEG 1 (R2): solo CSP_SOLO_OBSERVAR=1 vuelve a Report-Only; true, si o vacío dejan la CSP aplicada", async () => {
+    const tieneReportOnly = async (v: string | undefined) => (await reglasCon(v))[0].headers.some((h) => h.key === "Content-Security-Policy-Report-Only");
+    expect(await tieneReportOnly("1")).toBe(true);
+    for (const v of [undefined, "", "true", "si", "0"]) expect(await tieneReportOnly(v), String(v)).toBe(false);
+  });
+
+  it("SEG 1 (R2): next.config lee el interruptor con cspSoloObservar(process.env.CSP_SOLO_OBSERVAR) (no NEXT_PUBLIC_)", () => {
+    const fuente = readFileSync(path.resolve(__dirname, "..", "next.config.ts"), "utf8");
+    expect(fuente).toMatch(/soloObservar:\s*cspSoloObservar\(process\.env\.CSP_SOLO_OBSERVAR\)/);
+    expect(fuente).not.toContain("NEXT_PUBLIC_CSP");
   });
 });

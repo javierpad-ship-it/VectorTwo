@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { opcionesCookieSesion } from "@/lib/supabase/cookies";
 
 const PUBLICAS = new Set(["/login"]);
 
@@ -15,6 +16,7 @@ export async function proxy(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      cookieOptions: opcionesCookieSesion(),
       cookies: {
         getAll() {
           return request.cookies.getAll();

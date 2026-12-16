@@ -1,11 +1,13 @@
 import "server-only";
 import { cache } from "react";
+import { headers } from "next/headers";
 import type { NextResponse } from "next/server";
 import type { User } from "@supabase/supabase-js";
 import { supabaseServer } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { Tables } from "@/lib/supabase/database.types";
-import { error } from "@/lib/api/respuestas";
+import { error, errorConCodigo } from "@/lib/api/respuestas";
+import { hostDeOrigen, rechazoPorOrigen } from "@/lib/seguridad/origen";
 import { esAdmin, normalizarRol, puedeEditarMaestros, puedeVerUsuarios, type Rol, type RolPlanificacion } from "./roles";
 
 /**
@@ -27,8 +29,28 @@ function rechazo(mensaje: string, status: number): { user: null; perfil: null; r
   return { user: null, perfil: null, rol: null, response: error(mensaje, status) };
 }
 
-/** Sesión válida + perfil activo. Base de todos los demás guards. */
+export const MENSAJE_ORIGEN_NO_PERMITIDO = "La petición llega desde otro sitio y no se acepta.";
+
+/**
+ * SEG 1 (D-08, decisión 509): rechaza la petición que llega desde otro sitio (`Sec-Fetch-Site` distinto de `same-origin`/`none`, o sin ella
+ * un `Origin` ajeno, mal formado o `"null"`), con cualquier método. Lee `headers()` (sin I/O y sin copiar el cuerpo) ANTES de crear el
+ * cliente de Supabase. El log no lleva cookies, correo ni la ruta.
+ */
+async function rechazoDeOrigen(): Promise<{ user: null; perfil: null; rol: null; response: NextResponse } | null> {
+  const h = await headers();
+  const secFetchSite = h.get("sec-fetch-site");
+  const origin = h.get("origin");
+  const motivo = rechazoPorOrigen({ secFetchSite, origin, host: h.get("host"), forwardedHost: h.get("x-forwarded-host") });
+  if (!motivo) return null;
+  console.warn("[origen] 403", { sec_fetch_site: secFetchSite, origen_host: hostDeOrigen(origin) });
+  return { user: null, perfil: null, rol: null, response: errorConCodigo(MENSAJE_ORIGEN_NO_PERMITIDO, 403, motivo) };
+}
+
+/** Origen propio + sesión válida + perfil activo. Base de todos los demás guards (que heredan el chequeo de origen). */
 export async function requireUser(): Promise<Resultado> {
+  const ajeno = await rechazoDeOrigen();
+  if (ajeno) return ajeno;
+
   const supabase = await supabaseServer();
   const {
     data: { user },

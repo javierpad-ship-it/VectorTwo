@@ -1,10 +1,13 @@
 import { datosDeImagenValidos, dimensionesJpeg, quitarMetadatos, terminaEnEoi, tieneFirmaJpeg } from "./jpeg";
 import { LADO_MAX_FOTO, LADO_MAX_MINIATURA, MAX_BYTES_FOTO, MAX_BYTES_MINIATURA, MAX_BYTES_SUBIDA } from "./constantes";
 import type { CodigoErrorFoto } from "./tipos-api";
+import { origenPermitido } from "@/lib/seguridad/origen";
 
 /**
  * Validación de la subida de una foto (08c, §3.1 y §3.3, R2 y R3). Sin Supabase: lo prueban las pruebas unitarias con JPEG sintéticos.
- * `leerSubida` lee la petición COMPLETA con tope (nunca `request.formData()` directo: `src/proxy.ts` excluye `/api` y no hay otro límite).
+ * `leerSubida` lee la petición COMPLETA con tope (nunca `request.formData()` directo). `src/proxy.ts` no corre sobre `/api`, a propósito
+ * (SEG 1, decisión 509: así Next no clona el cuerpo antes del handler), y no hay otro límite de cuerpo. El chequeo de origen general está en
+ * los guards; el de aquí es la segunda barrera.
  */
 
 export type MotivoFoto = Extract<CodigoErrorFoto, "formato_invalido" | "dimensiones_invalidas" | "foto_grande">;
@@ -40,21 +43,8 @@ export type FotoSubida = {
 
 export type ResultadoSubida = { ok: true; subida: FotoSubida } | { ok: false; codigo: CodigoErrorFoto };
 
-/** Datos de la petición para decidir el `Origin` (las cabeceras que pone el proxy de Railway y la URL). */
-export type CabecerasOrigen = { origin: string | null; host: string | null; forwardedHost: string | null; urlHost: string };
-
-/** Sin `Origin` (clientes que no son navegador) pasa; con `Origin`, su host debe ser el del propio sitio. */
-export function origenPermitido(c: CabecerasOrigen): boolean {
-  if (c.origin === null || c.origin === "") return true;
-  let host: string;
-  try {
-    host = new URL(c.origin).host;
-  } catch {
-    return false;
-  }
-  const propios = [c.forwardedHost?.split(",")[0]?.trim(), c.host, c.urlHost].filter((h): h is string => !!h);
-  return propios.includes(host);
-}
+// SEG 1: `origenPermitido` y `CabecerasOrigen` viven en `src/lib/seguridad/origen.ts`; se reexportan para no romper a quien los importa de aquí.
+export { origenPermitido, type CabecerasOrigen } from "@/lib/seguridad/origen";
 
 /** Lee el cuerpo hasta `tope` bytes; si llegan más, corta y devuelve `null`. */
 export async function leerCuerpoConTope(cuerpo: ReadableStream<Uint8Array> | null, tope: number): Promise<Uint8Array | null> {
