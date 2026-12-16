@@ -148,6 +148,24 @@ export function leerVinculos(db: Db, laminaIds?: readonly string[]): Promise<Res
   });
 }
 
+/**
+ * 08l (Necesidades de compra, §2.2): `gml_id → lamina_id` de los vínculos ACTIVOS, en una sola lectura paginada (un GML tiene a lo sumo un
+ * vínculo activo: `lamina_gml_gml_activo_uniq`). Con `gmlIds`, solo esos (en el servidor se filtra después: la lista puede ser larga para la URL).
+ * Solo lectura; lo pide el servicio de Necesidades únicamente para los roles que ven la Mesa.
+ */
+export async function laminasDeGmls(db: Db, gmlIds?: ReadonlySet<string>): Promise<Resultado<Map<string, string>>> {
+  const r = await leerTodo<Pick<Tables<"lamina_gml">, "id" | "lamina_id" | "gml_id">>((d, h) =>
+    db.from("lamina_gml").select("id, lamina_id, gml_id").eq("activo", true).order("id").range(d, h)
+  );
+  const salida = new Map<string, string>();
+  if (r.error) return { data: salida, error: r.error };
+  for (const v of r.data) {
+    if (gmlIds && !gmlIds.has(v.gml_id)) continue;
+    if (!salida.has(v.gml_id)) salida.set(v.gml_id, v.lamina_id);
+  }
+  return { data: salida, error: null };
+}
+
 export type GrupoGmleDb = Pick<Tables<"lamina_grupos_gmle">, "id" | "lamina_id" | "grupo" | "es_resto" | "descripcion" | "orden">;
 
 /** Grupos de GMLE activos de unas láminas, con cuántas equivalencias activas tiene cada uno (0 = «por definir»). */

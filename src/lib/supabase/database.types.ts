@@ -15,6 +15,12 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
+ * PROVISIONAL HASTA REGENERAR CON LA 0061 (M8 08l, Necesidades de compra; marcador `08L1`). Escritos A MANO el 2026-12-16 por el
+ * `backend` desde la ficha 08l §2.3, ANTES de aplicar la 0061 en `Vector2`: la tabla `necesidades_parametros` (versionada y de solo
+ * insercion, con FK `perfil_id` a `perfiles` en `Relationships`) y la funcion `guardar_parametros_necesidades(p_base_version, p_parametros,
+ * p_actor) -> Json`. Las funciones de los triggers no aparecen en los tipos. Al aplicarla, regenerar con `generate_typescript_types` y
+ * reconciliar (los bloques marcados «provisional hasta regenerar con la 0061»).
+ *
  * Actualizados el 2026-12-16 con la 0059 y la 0060 (SEG 1, `0.36.0 · SEG 1`), APLICADAS en `Vector2` (vector-two) el 2026-12-16 con
  * `execute_sql`, a partir de `generate_typescript_types` de `Vector2` (bloques del generador pasados al estilo del archivo). La 0059 agrega
  * 1 tabla, `usuario_eventos` (de solo insercion, SIN FK a proposito: `Relationships: []`), y 1 funcion `(p) -> Json`,
@@ -4126,6 +4132,60 @@ export type Database = {
         };
         Relationships: [];
       };
+      // Provisional hasta regenerar con la 0061 (ficha 08l §2.3).
+      necesidades_parametros: {
+        Row: {
+          base_venta: string;
+          created_at: string;
+          desde_offset: number;
+          hasta_offset: number;
+          id: string;
+          lead_meses: number;
+          nota: string | null;
+          objetivo: number;
+          perfil_id: string | null;
+          reposicion: number;
+          usuario_nombre: string;
+          version: number;
+        };
+        Insert: {
+          base_venta: string;
+          created_at?: string;
+          desde_offset: number;
+          hasta_offset: number;
+          id?: string;
+          lead_meses: number;
+          nota?: string | null;
+          objetivo: number;
+          perfil_id?: string | null;
+          reposicion: number;
+          usuario_nombre: string;
+          version: number;
+        };
+        Update: {
+          base_venta?: string;
+          created_at?: string;
+          desde_offset?: number;
+          hasta_offset?: number;
+          id?: string;
+          lead_meses?: number;
+          nota?: string | null;
+          objetivo?: number;
+          perfil_id?: string | null;
+          reposicion?: number;
+          usuario_nombre?: string;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "necesidades_parametros_perfil_id_fkey";
+            columns: ["perfil_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       parametros_teoricos: {
         Row: {
           created_at: string;
@@ -7169,6 +7229,15 @@ export type Database = {
           p_actor: Json;
           p_archivo: string;
           p_filas: Json;
+        };
+        Returns: Json;
+      };
+      // Provisional hasta regenerar con la 0061 (ficha 08l §2.3).
+      guardar_parametros_necesidades: {
+        Args: {
+          p_actor: Json;
+          p_base_version: number;
+          p_parametros: Json;
         };
         Returns: Json;
       };

@@ -340,6 +340,7 @@ export const RUTAS_SIN_CATALOGO: readonly { prefijo: string; motivo: string }[] 
   { prefijo: "/api/intercompany", motivo: "Reglas intercompany: referencian marcas y nodos, no los cambian." },
   { prefijo: "/api/marcas-barrer", motivo: "Repartos de las marcas al barrer: tablas propias; la marca no cambia." },
   { prefijo: "/api/mesa", motivo: "Mesa de láminas: corridas, láminas, lotes e importación." },
+  { prefijo: "/api/necesidades", motivo: "Predeterminados de Necesidades de compra (08l): tabla propia, fuera de los catálogos." },
   { prefijo: "/api/periodos-atipicos", motivo: "Periodos atípicos de la venta." },
   { prefijo: "/api/precios-objetivo", motivo: "Precios objetivo y sus parámetros." },
   { prefijo: "/api/proyeccion", motivo: "Proyecciones, factores, eventos, fotos y cambio de año." },

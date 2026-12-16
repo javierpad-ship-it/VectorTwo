@@ -527,6 +527,36 @@ export function leerParticipacionesBase(db: Db, proyeccionId: string): Promise<R
   );
 }
 
+/**
+ * 08l (Necesidades de compra, §2.2): lo mínimo para decir quién decidió cada registro de CADENA: la identidad de la fila (para la clave del
+ * Flujo) y, de cada registro, `fila_id, anio, decidido, origen, decidido_at, decidido_por_nombre`. Sin `meses`, `historico` ni filas de tienda.
+ */
+export const COLUMNAS_DECISION_CADENA =
+  "id, gml_id, equivalencia_id, agrupacion_marca_id, proyeccion_fila_anios(fila_id, anio, decidido, origen, decidido_at, decidido_por_nombre, activo)";
+
+export type FilaDecisionCadenaDb = Pick<Tables<"proyeccion_filas">, "id" | "gml_id" | "equivalencia_id" | "agrupacion_marca_id"> & {
+  proyeccion_fila_anios: Pick<Tables<"proyeccion_fila_anios">, "fila_id" | "anio" | "decidido" | "origen" | "decidido_at" | "decidido_por_nombre" | "activo">[];
+};
+
+/**
+ * 08l: las filas de cadena (`tienda_id` nulo) activas de una proyección con sus registros de los años pedidos (filtro del recurso embebido), en
+ * `COLUMNAS_DECISION_CADENA`, paginadas de a 1 000 con orden estable (`clave, id`). Solo lectura.
+ */
+export function leerDecisionesCadenaDb(db: Db, proyeccionId: string, anios: readonly number[]): Promise<Resultado<FilaDecisionCadenaDb[]>> {
+  return leerTodo<FilaDecisionCadenaDb>((d, h) =>
+    db
+      .from("proyeccion_filas")
+      .select(COLUMNAS_DECISION_CADENA)
+      .eq("proyeccion_id", proyeccionId)
+      .is("tienda_id", null)
+      .eq("activo", true)
+      .in("proyeccion_fila_anios.anio", [...anios])
+      .order("clave")
+      .order("id")
+      .range(d, h) as unknown as PromiseLike<{ data: FilaDecisionCadenaDb[] | null; error: PostgrestError | null }>
+  );
+}
+
 /** Una fila con todo (incluido `historico`); `data` es `null` si no existe en esa proyección. */
 export async function leerFilaCompleta(db: Db, proyeccionId: string, filaId: string): Promise<Resultado<FilaConAnios | null>> {
   const { data, error } = await db

@@ -12,6 +12,8 @@ import { faltantesDeCierre, gmExigidos, matrizDeVigentes, restoEfectivo, type Gm
 import type { Tables, TablesInsert } from "@/lib/supabase/database.types";
 import { aPeriodo } from "@/lib/ventas/periodo";
 import { hoyLima } from "@/lib/tiendas/estado";
+import { anotarCacheRend1 } from "@/lib/api/epoca-maestros";
+import { CacheDireccion } from "@/lib/direccion/cache";
 import { bloquesDeAnio, clavesPertenencia, idsDe } from "./bloques";
 import { indiceMes } from "./calendario";
 import { calcularProyeccion, ninoPorGM } from "./calculo";
@@ -36,6 +38,7 @@ import {
   leerFactoresDb,
   leerFilasConAnios,
   leerColaLargaDeFilas,
+  leerDecisionesCadenaDb,
   leerNivelesProyectados,
   leerNombresDeAnio,
   leerParticipacionesBase,
@@ -1903,6 +1906,58 @@ export async function leerCerradaParaFlujo(anio: number): Promise<Salida<Cerrada
     revision_at: c.data.revision_at,
     foto_referencia: foto && c.data.k_prima ? { id: foto.id, nombre: foto.nombre, periodo: c.data.k_prima } : null,
   });
+}
+
+/** 08l: origen, autor y fecha de un registro de CADENA activo de la proyección que usa el Flujo (la clave es la de la fila del Flujo y el año). */
+export type DecisionCadenaLigera = {
+  gml_id: string;
+  equivalencia_id: string | null;
+  agrupacion_marca_id: string;
+  anio: number;
+  decidido: number | null;
+  origen: string | null;
+  decidido_at: string | null;
+  decidido_por_nombre: string | null;
+};
+
+/** 08l: una lectura por (proyección, revisión, `updated_at`, años); 5 min de vida y dos entradas (pesan poco: seis columnas por registro). */
+const cacheDecisionesCadena = new CacheDireccion<DecisionCadenaLigera[]>(300_000, 2);
+
+/** Solo para pruebas (también lo hace `vaciarCachesRend1`). */
+export const vaciarCacheDecisionesCadena = (): void => cacheDecisionesCadena.vaciar();
+anotarCacheRend1("proyeccion/decisiones-cadena", vaciarCacheDecisionesCadena);
+
+/**
+ * 08l (Necesidades de compra, §2.2): origen, autor y fecha de los registros de cadena activos de UNA proyección (la que usó el Flujo: su id sale de
+ * `FlujoCalculado.cerrada`, nunca de una segunda búsqueda de la viva), para los años pedidos. No ensancha la lectura del Flujo. Se cachea por id,
+ * revisión y `updated_at`, como `filasLigerasCacheadas`; la revisión es la que ya leyó el Flujo (`null` sin viva: una cerrada o una foto no cambian
+ * por revisión). Solo lectura; quien la llama decide para qué roles (al comprador no le viaja).
+ */
+export async function leerDecisionesCadena(p: { id: string; revision: number | null; updated_at: string }, anios: readonly number[]): Promise<Salida<DecisionCadenaLigera[]>> {
+  const lista = [...new Set(anios)].sort((a, b) => a - b);
+  const leida = await cacheDecisionesCadena.obtener(`decisiones|${p.id}|r${p.revision ?? "-"}|${p.updated_at}|${lista.join(",")}`, async () => {
+    const r = await leerDecisionesCadenaDb(db(), p.id, lista);
+    if (r.error) return { data: null, error: r.error };
+    const salida: DecisionCadenaLigera[] = [];
+    for (const f of r.data) {
+      for (const a of f.proyeccion_fila_anios ?? []) {
+        if (!a.activo || !lista.includes(a.anio)) continue;
+        salida.push({
+          gml_id: f.gml_id,
+          equivalencia_id: f.equivalencia_id,
+          agrupacion_marca_id: f.agrupacion_marca_id,
+          anio: a.anio,
+          decidido: a.decidido,
+          origen: a.origen,
+          decidido_at: a.decidido_at,
+          decidido_por_nombre: a.decidido_por_nombre,
+        });
+      }
+    }
+    return { data: salida, error: null };
+  });
+  if (leida.error) return fallaDb(leida.error, "proyección: leer quién decidió los registros de cadena");
+  return listo(leida.data as DecisionCadenaLigera[]);
 }
 
 /** Las participaciones de una fila base de la cerrada (lectura ligera de M13, sin armar la respuesta completa de M8). */
