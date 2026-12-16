@@ -17,24 +17,46 @@ const enlaceCompra = (id: string, numero: string) => (
   </Link>
 );
 
+/**
+ * Casilla del encabezado: marca o desmarca de una vez todas las filas que se ven (las que dejan los filtros). Marcada si todas lo están,
+ * a medias si solo algunas. Sin filas no se muestra.
+ */
+function CasillaTodas({ ids, seleccion, onMarcarTodas, que }: { ids: readonly string[]; seleccion: ReadonlySet<string>; onMarcarTodas: (ids: string[], marcar: boolean) => void; que: string }) {
+  if (ids.length === 0) return <span className="sr-only">Seleccionar</span>;
+  const marcadas = ids.filter((id) => seleccion.has(id)).length;
+  return (
+    <Checkbox
+      checked={marcadas === ids.length}
+      indeterminado={marcadas > 0}
+      onChange={(v) => onMarcarTodas([...ids], v)}
+      label={marcadas === ids.length ? `Desmarcar ${que} filtradas (${ids.length})` : `Marcar ${que} filtradas (${ids.length})`}
+    />
+  );
+}
+
 /** «Entregas sin embarque»: una fila por entrega con unidades sin asignar a ningún embarque, con casilla para «Asignar a embarque…». */
 export function TablaEntregasSinEmbarque({
   entregas,
   seleccion,
   onAlternar,
+  onMarcarTodas,
   cargando = false,
   vacio = "No hay entregas sin embarque.",
 }: {
   entregas: readonly EntregaSinEmbarqueApi[];
   seleccion: ReadonlySet<string>;
   onAlternar: (entregaId: string, marcada: boolean) => void;
+  /** Con ella, el encabezado lleva una casilla que marca o desmarca todas las filas que se ven. */
+  onMarcarTodas?: (entregaIds: string[], marcar: boolean) => void;
   cargando?: boolean;
   vacio?: string;
 }) {
   const columnas: Columna<EntregaSinEmbarqueApi>[] = [
     {
       clave: "marca",
-      titulo: "Seleccionar", tituloOculto: true,
+      titulo: "Seleccionar",
+      tituloOculto: !onMarcarTodas,
+      ...(onMarcarTodas ? { encabezado: <CasillaTodas ids={entregas.map((e) => e.entrega_id)} seleccion={seleccion} onMarcarTodas={onMarcarTodas} que="todas las entregas" /> } : {}),
       render: (e) => <Checkbox checked={seleccion.has(e.entrega_id)} onChange={(v) => onAlternar(e.entrega_id, v)} label={`Marcar ${e.compra.numero}, ${textoLinea(e.linea)}, ${mesCorto(e.periodo)}`} />,
     },
     { clave: "compra", titulo: "Compra", render: (e) => enlaceCompra(e.compra.id, e.compra.numero) },
@@ -55,6 +77,7 @@ export function TablaCompras({
   compras,
   seleccion,
   onAlternar,
+  onMarcarTodas,
   cargando = false,
   vacio = "No hay compras.",
   conOrigen = false,
@@ -62,12 +85,20 @@ export function TablaCompras({
   compras: readonly (CompraDeViajeApi | CompraSinViajeApi)[];
   seleccion: ReadonlySet<string>;
   onAlternar: (compraId: string, marcada: boolean) => void;
+  /** Con ella, el encabezado lleva una casilla que marca o desmarca todas las filas que se ven. */
+  onMarcarTodas?: (compraIds: string[], marcar: boolean) => void;
   cargando?: boolean;
   vacio?: string;
   conOrigen?: boolean;
 }) {
   const columnas: Columna<CompraFila>[] = [
-    { clave: "marca", titulo: "Seleccionar", tituloOculto: true, render: (c) => <Checkbox checked={seleccion.has(c.id)} onChange={(v) => onAlternar(c.id, v)} label={`Marcar la compra ${c.numero}`} /> },
+    {
+      clave: "marca",
+      titulo: "Seleccionar",
+      tituloOculto: !onMarcarTodas,
+      ...(onMarcarTodas ? { encabezado: <CasillaTodas ids={compras.map((c) => c.id)} seleccion={seleccion} onMarcarTodas={onMarcarTodas} que="todas las compras" /> } : {}),
+      render: (c) => <Checkbox checked={seleccion.has(c.id)} onChange={(v) => onAlternar(c.id, v)} label={`Marcar la compra ${c.numero}`} />,
+    },
     { clave: "compra", titulo: "Compra", render: (c) => enlaceCompra(c.id, c.numero) },
     { clave: "proveedor", titulo: "Proveedor", render: (c) => <span className="text-xs">{c.proveedor.nombre}</span> },
     { clave: "fecha", titulo: "Fecha", render: (c) => <span className="whitespace-nowrap text-xs">{fechaPantalla(c.fecha_compra)}</span> },

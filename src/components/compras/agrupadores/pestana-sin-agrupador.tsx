@@ -70,6 +70,14 @@ export function PestanaSinAgrupador({
     else n.delete(id);
     poner(n);
   };
+  const marcarVarias = (set: ReadonlySet<string>, poner: (s: ReadonlySet<string>) => void) => (ids: string[], marcar: boolean) => {
+    const n = new Set(set);
+    for (const id of ids) {
+      if (marcar) n.add(id);
+      else n.delete(id);
+    }
+    poner(n);
+  };
   const marcadasE = entregasVisibles.filter((e) => entregasMarcadas.has(e.entrega_id));
   const marcadasC = comprasVisibles.filter((c) => comprasMarcadas.has(c.id));
   const totalSinAsignar = entregasVisibles.reduce((a, e) => a + e.sin_asignar, 0);
@@ -126,6 +134,7 @@ export function PestanaSinAgrupador({
           entregas={entregasVisibles}
           seleccion={entregasMarcadas}
           onAlternar={alternar(entregasMarcadas, setEntregasMarcadas)}
+          onMarcarTodas={marcarVarias(entregasMarcadas, setEntregasMarcadas)}
           cargando={lectura.cargando && !lectura.datos}
           vacio="No hay entregas sin embarque con estos filtros."
         />
@@ -144,6 +153,7 @@ export function PestanaSinAgrupador({
           compras={comprasVisibles}
           seleccion={comprasMarcadas}
           onAlternar={alternar(comprasMarcadas, setComprasMarcadas)}
+          onMarcarTodas={marcarVarias(comprasMarcadas, setComprasMarcadas)}
           cargando={lectura.cargando && !lectura.datos}
           conOrigen
           vacio="Todas las compras tienen viaje."

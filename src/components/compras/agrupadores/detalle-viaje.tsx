@@ -93,6 +93,14 @@ export function DetalleViaje({
     else n.delete(id);
     poner(n);
   };
+  const marcarVarias = (set: ReadonlySet<string>, poner: (s: ReadonlySet<string>) => void) => (ids: string[], marcar: boolean) => {
+    const n = new Set(set);
+    for (const id of ids) {
+      if (marcar) n.add(id);
+      else n.delete(id);
+    }
+    poner(n);
+  };
 
   const cerrar = () => setDialogo(null);
   async function tras(texto: string, avisos: AvisoDetalleApi[] = []) {
@@ -207,7 +215,13 @@ export function DetalleViaje({
           ) : undefined
         }
       >
-        <TablaCompras compras={compras} seleccion={marcadasCompras} onAlternar={alternar(marcadasCompras, setMarcadasCompras)} vacio="Este viaje todavía no tiene compras." />
+        <TablaCompras
+          compras={compras}
+          seleccion={marcadasCompras}
+          onAlternar={alternar(marcadasCompras, setMarcadasCompras)}
+          onMarcarTodas={marcarVarias(marcadasCompras, setMarcadasCompras)}
+          vacio="Este viaje todavía no tiene compras."
+        />
       </Card>
 
       <Card titulo="Embarques del viaje" descripcion={plural(embarques.length, "embarque", "embarques")}>
@@ -250,6 +264,7 @@ export function DetalleViaje({
           entregas={entregas}
           seleccion={marcadasEntregas}
           onAlternar={alternar(marcadasEntregas, setMarcadasEntregas)}
+          onMarcarTodas={marcarVarias(marcadasEntregas, setMarcadasEntregas)}
           cargando={sinEmbarque.cargando && !sinEmbarque.datos}
           vacio="Todo lo de este viaje ya tiene embarque."
         />

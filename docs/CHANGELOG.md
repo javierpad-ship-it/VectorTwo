@@ -2,6 +2,18 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.37.1 · Selección — 2026-12-16
+
+Pedido de Javier (con captura de «Viajes y embarques › Sin agrupador»): poder marcar de una vez todo lo filtrado para asignarlo a un embarque, en vez de marcar fila por fila.
+
+### Cambios visibles
+
+- **Casilla «marcar todo» en el encabezado** de «Entregas sin embarque» y de «Compras sin viaje» (pestaña Sin agrupador) y de las dos tablas del detalle de un viaje. Marca o desmarca todas las filas que dejan los filtros (buscar, proveedor y meses); queda a medias si solo hay algunas marcadas. El botón «Asignar a embarque… (n)» cuenta solo lo marcado que se ve. Una sola asignación admite hasta 2 000 entregas o 500 compras.
+
+### Técnico
+
+- `TablaEntregasSinEmbarque` y `TablaCompras` (`src/components/compras/agrupadores/tablas-sin-agrupador.tsx`) aceptan `onMarcarTodas`; sin ella siguen igual. Prueba nueva `tests/ux.marcar-filtradas.test.ts`. Sin migración ni rutas.
+
 ## 0.37.0 · Necesidades — 2026-12-16
 
 Pedido de Javier: llevar a Vector2 la planilla con que calcula qué comprar por IMI. La pantalla nueva **Compras › Necesidades de compra** dice, para cada línea × agrupación de marca y cada mes de una ventana, cuánto conviene que llegue para no bajar del **punto de reposición** y volver al **IMI objetivo**, en qué mes y con qué IMI queda. Usa las mismas entradas que el Flujo mensual (stock, compras en camino y venta proyectada) y calcula en el navegador, así que mover un parámetro es instantáneo. No escribe compras, proyección ni stock: lo único que guarda son los predeterminados, con historial. Migración `0061` (`necesidades_parametros`). Ficha `docs/modulos/08l-necesidades-de-compra-imi.md` (cambios de construcción en su §13, avisos al equipo en su §12), decisiones 512 a 525. Hito: sección BF del checklist.
