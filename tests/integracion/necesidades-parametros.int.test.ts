@@ -181,12 +181,10 @@ describe.skipIf(!HAY_BASE)(
         "comprador",
       );
       expect(igual.data?.accion).toBe("sin_cambios");
-      expect(igual.data?.vigente).toMatchObject({
-        version: v + 1,
-        objetivo: 5,
-        nota: "IT igual vale",
-      });
+      expect(igual.data?.vigente).toMatchObject({ version: v + 1, objetivo: 5 });
+      // El comprador no ve autores: ni el nombre ni la nota de quien guardó (H2 de seguridad).
       expect(igual.data?.vigente).not.toHaveProperty("usuario_nombre");
+      expect(igual.data?.vigente).not.toHaveProperty("nota");
       expect(await vigente(c)).toBe(v + 1);
 
       expect(
