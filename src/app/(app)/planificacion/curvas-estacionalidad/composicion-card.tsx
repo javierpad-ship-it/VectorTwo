@@ -72,7 +72,7 @@ function FilaGml({ g, c, anioUltimo, curvaAgrupacion, abierta, onAlternar, marca
                   <span aria-hidden>⚠ </span>
                   <strong>Se aparta</strong>: {motivo}.{" "}
                   <Link href={ENLACE_REASIGNAR} className="font-medium underline underline-offset-2">
-                    Reasignar en M3
+                    Reasignar en Agrupaciones
                   </Link>
                 </p>
               )}
@@ -440,7 +440,7 @@ export function ComposicionCard({
                   {apartan.length} {apartan.length === 1 ? "GML se aparta" : "GML se apartan"} del resto de la agrupación en todos sus años de ajuste válidos: revisa si sus equivalencias van en otra
                   agrupación.{" "}
                   <Link href={ENLACE_REASIGNAR} className="font-medium underline underline-offset-2">
-                    Reasignar en M3
+                    Reasignar en Agrupaciones
                   </Link>
                 </p>
               )}
@@ -457,7 +457,7 @@ export function ComposicionCard({
               <p className="text-xs text-tinta-suave">
                 Es un diagnóstico: no cambia la curva. Para mover una equivalencia a otra agrupación usa{" "}
                 <Link href={ENLACE_REASIGNAR} className="font-medium underline underline-offset-2">
-                  Reasignar en M3
+                  Reasignar en Agrupaciones
                 </Link>
                 .
               </p>

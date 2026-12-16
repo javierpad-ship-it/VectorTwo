@@ -63,7 +63,7 @@ function BloqueFactor({ f, bandas, k, detalle }: { f: FactorYApi; bandas: Detall
       )}
       {f.ratio_calculado === null && f.efectivo !== null && f.meses_periodo_con_dato < 2 && (
         <p className="text-xs text-tinta-suave">
-          Con menos de 2 meses del periodo con dato ({f.meses_periodo_con_dato} de {f.meses_periodo}) el sistema no calcula el factor: lo escribió Javier con este diagnóstico a la vista.
+          Con menos de 2 meses del periodo con dato ({f.meses_periodo_con_dato} de {f.meses_periodo}) el sistema no calcula el factor: se escribe a mano con este diagnóstico a la vista.
         </p>
       )}
       {diag && (

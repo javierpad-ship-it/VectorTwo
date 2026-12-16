@@ -1,13 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { BotonVolver } from "@/components/ui/boton-volver";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DialogoConfirmar } from "@/components/ui/dialogo-confirmar";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Field, Select } from "@/components/ui/form";
+import { idCampo, type CampoFormulario } from "@/components/ui/errores-formulario";
+import { Field, LeyendaObligatorios, Select } from "@/components/ui/form";
+import { ResumenErrores } from "@/components/ui/resumen-errores";
+import { useFocoAlFallar } from "@/components/ui/use-foco-al-fallar";
 import { useConfirmar } from "@/components/ui/use-confirmar";
 import type { OpcionViajeApi } from "@/lib/compras/agrupadores/tipos-api";
 import type { LineaCapturaCuerpo } from "@/lib/compras/esquemas";
@@ -20,7 +23,7 @@ import { dinero, mesLargo, unidades } from "./formato";
 import { AlertaErrorCompra } from "./alerta-error-compra";
 import { useGuardiaSalida } from "./use-guardia-salida";
 import { usePlantillaCompras } from "./use-plantilla-compras";
-import { CamposCabecera, type AltaViajeCaptura, type ProveedorCaptura } from "./formulario-cabecera";
+import { CamposCabecera, camposCabecera, type AltaViajeCaptura, type ProveedorCaptura } from "./formulario-cabecera";
 import { DialogoLinea, type ReferenciaLinea } from "./formulario-linea";
 import { RecuadroHueco } from "./recuadro-hueco";
 import {
@@ -107,6 +110,9 @@ export function NuevaCompra({
   const accion = useAccion();
   const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const plantilla = usePlantillaCompras();
+  // UX 10 · A5 (decisión 498): ids de los controles para el resumen de errores y el foco al fallar.
+  const base = useId();
+  const { ref: refResumen, fallo, visibles } = useFocoAlFallar();
   const [cabecera, setCabecera] = useState<BorradorCabecera>(() => cabeceraVacia(hoy, viajeInicial));
   const [lineas, setLineas] = useState<LineaLista[]>([]);
   /**
@@ -127,6 +133,11 @@ export function NuevaCompra({
     lineas.map((l) => l.cuerpo),
   );
   const totales = totalesCaptura(lineas.map((l) => l.borrador));
+  const idLineas = idCampo(base, "lineas");
+  const idMensajeLineas = `${idLineas}-mensaje`;
+  const errorLineas = intento ? validacion.errores.lineas : undefined;
+  /** Los campos en el orden en que se ven; el destino de «Líneas» es el botón principal del vacío («+ Agregar línea» o «Completar la línea»). */
+  const campos: CampoFormulario[] = [...camposCabecera(base, { conOc: true }), { clave: "lineas", etiqueta: "Líneas", destino: idLineas }];
 
   // ── 08i: contexto del hueco (la referencia se lee SIEMPRE del servidor; el contexto no viaja en el cuerpo) ──
   const ctx = hueco ? normalizarContexto(hueco.contexto, catalogo) : null;
@@ -184,7 +195,10 @@ export function NuevaCompra({
   async function guardar() {
     if (accion.ocupado) return;
     setIntento(true);
-    if (!validacion.cuerpo) return;
+    if (!validacion.cuerpo) {
+      fallo(validacion.errores, campos);
+      return;
+    }
     const cuerpo = validacion.cuerpo;
     const r = await accion.ejecutar(() => crearCompra(cuerpo));
     if (r.ok) {
@@ -220,6 +234,7 @@ export function NuevaCompra({
           Nace en Negociación. {TEXTO_CUANDO_CUENTA}. Mientras esté en negociación podrás corregirla; en cualquier etapa, asignarla a un embarque y agregar fotos desde su
           detalle.
         </p>
+        <LeyendaObligatorios className="mt-1" />
       </div>
       {subirExcel && (
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -254,11 +269,8 @@ export function NuevaCompra({
         />
       )}
 
-      {accion.error && !errorEnDialogo && <AlertaErrorCompra error={accion.error} onCerrar={accion.limpiar} />}
-      {intento && validacion.errores.general && <Alert>{validacion.errores.general}</Alert>}
-
       <Card titulo="Cabecera">
-        <CamposCabecera valor={cabecera} onCambiar={setCabecera} proveedores={proveedores} onProveedorCreado={onProveedorCreado} conOc viajes={viajes} altaViaje={altaViaje} errores={intento ? validacion.errores : {}} />
+        <CamposCabecera base={base} valor={cabecera} onCambiar={setCabecera} proveedores={proveedores} onProveedorCreado={onProveedorCreado} conOc viajes={viajes} altaViaje={altaViaje} errores={intento ? validacion.errores : {}} />
         <div className="mt-4 max-w-xs">
           <Field label="Llegada esperada (todas las líneas)" hint="Opcional: prellena el mes de cada línea nueva. Cada línea guarda el suyo y se puede cambiar.">
             <Select value={llegadaComun} onChange={(e) => setLlegadaComun(e.target.value)}>
@@ -290,7 +302,13 @@ export function NuevaCompra({
               <p className="text-sm font-medium text-tinta">Línea propuesta desde el hueco</p>
               <p className="mt-0.5 break-words text-xs text-tinta-suave">{resumenPropuesta(propuesta.borrador, catalogo, agrHueco)}</p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Button className="w-full sm:w-auto" onClick={() => setDialogo({ indice: null, propuesta: true })} disabled={accion.ocupado}>
+                <Button
+                  id={idLineas}
+                  aria-describedby={errorLineas ? idMensajeLineas : undefined}
+                  className="w-full sm:w-auto"
+                  onClick={() => setDialogo({ indice: null, propuesta: true })}
+                  disabled={accion.ocupado}
+                >
                   Completar la línea
                 </Button>
                 <Button variante="fantasma" tamano="sm" className="w-full sm:w-auto" onClick={() => setDialogo({ indice: null })} disabled={accion.ocupado}>
@@ -300,7 +318,9 @@ export function NuevaCompra({
             </div>
           ) : lineas.length === 0 ? (
             <EmptyState titulo="Todavía no hay líneas" detalle="Cada línea es un producto con sus unidades y su llegada esperada.">
-              <Button onClick={() => setDialogo({ indice: null })}>+ Agregar línea</Button>
+              <Button id={idLineas} aria-describedby={errorLineas ? idMensajeLineas : undefined} onClick={() => setDialogo({ indice: null })}>
+                + Agregar línea
+              </Button>
             </EmptyState>
           ) : (
             <ul className="space-y-2">
@@ -332,9 +352,18 @@ export function NuevaCompra({
               + Agregar línea
             </Button>
           )}
-          {intento && validacion.errores.lineas && <p className="text-xs font-medium text-alerta">{validacion.errores.lineas}</p>}
+          {errorLineas && (
+            <p id={idMensajeLineas} className="text-xs font-medium text-alerta">
+              {errorLineas}
+            </p>
+          )}
         </div>
       </Card>
+
+      {/* UX 10 · A5 (decisión 498): un solo lugar de errores, justo encima de «Guardar compra», que se ve sin desplazar desde el botón. El
+          rechazo de la API que no apunta a una línea conserva su `role="alert"` (se anuncia solo) y no recibe el foco. */}
+      <ResumenErrores ref={refResumen} items={visibles(validacion.errores, campos)} />
+      {accion.error && !errorEnDialogo && <AlertaErrorCompra error={accion.error} onCerrar={accion.limpiar} />}
 
       <div className="flex flex-col gap-3 rounded-xl border border-borde bg-superficie p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-tinta">

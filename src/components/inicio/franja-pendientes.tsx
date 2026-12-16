@@ -12,16 +12,25 @@ export const ENLACE_NUEVA_COMPRA = "/compras/registro?nueva=1";
 
 /**
  * Franja «Pendientes» de Inicio (M16, ficha 16 §4.2 punto 3; informe de UX, M1). Componente de SERVIDOR: se pinta sin esperar al tablero de
- * cobertura. Los cuatro avisos que Inicio ya tenía van con sus MISMAS condiciones de rol y sin tocar sus componentes (cada uno lee lo suyo y, sin
- * nada pendiente o si su lectura falla, no ocupa lugar), en una columna compacta; al final, «Nueva compra» para los cuatro roles. Sin pendientes,
- * solo queda «Nueva compra». La salud de la viva no va aquí: es estado, no un pendiente, y va arriba en `page.tsx`.
+ * cobertura. Los cuatro avisos que Inicio ya tenía van con sus MISMAS condiciones de rol (cada uno lee lo suyo y, sin nada pendiente, no ocupa
+ * lugar), en una columna compacta. La salud de la viva no va aquí: es estado, no un pendiente, y va arriba en `page.tsx`.
+ *
+ * UX 10 · M10 (decisión 502): «Nueva compra» es una acción de la sección, no un pendiente: va a la derecha del título, para los cuatro roles. Al
+ * final, «Sin pendientes», que se ve **solo** cuando las lecturas terminaron bien y todas dieron cero: se oculta con CSS (`:has()`) si algún
+ * aviso muestra algo (`data-pendiente`) o sigue cargando o falló sin decirlo (`data-pendiente-estado`). El grupo lleva nombre
+ * (`group/pendientes`): un `group` sin nombre miraría cualquier ancestro con esa clase.
  */
 export function FranjaPendientes({ rol }: { rol: Rol }) {
   return (
-    <section aria-labelledby="titulo-pendientes" className="space-y-2">
-      <h2 id="titulo-pendientes" className="text-sm font-semibold text-tinta">
-        Pendientes
-      </h2>
+    <section aria-labelledby="titulo-pendientes" className="group/pendientes space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="titulo-pendientes" className="text-sm font-semibold text-tinta">
+          Pendientes
+        </h2>
+        <EnlaceBoton href={ENLACE_NUEVA_COMPRA} variante="secundario" tamano="sm">
+          Nueva compra
+        </EnlaceBoton>
+      </div>
       {/* 08h (§4.3): compras que esperan mi aprobación como JPA o SA y, para quien emite, las que esperan su OC. Todos los roles. */}
       <AvisoAprobaciones />
 
@@ -34,11 +43,7 @@ export function FranjaPendientes({ rol }: { rol: Rol }) {
       {/* 08e (§5.1): paquetes con fecha de llegada previa al periodo actual sin confirmar, solo para quien puede cerrarlos y sin ruido con 0. */}
       {puedeCerrarLlegadas(rol) && <AvisoLlegadasVencidas />}
 
-      <div>
-        <EnlaceBoton href={ENLACE_NUEVA_COMPRA} variante="secundario" tamano="sm">
-          Nueva compra
-        </EnlaceBoton>
-      </div>
+      <p className="text-sm text-tinta-suave group-has-[[data-pendiente]]/pendientes:hidden group-has-[[data-pendiente-estado]]/pendientes:hidden">Sin pendientes</p>
     </section>
   );
 }

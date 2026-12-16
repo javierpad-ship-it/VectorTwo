@@ -142,7 +142,7 @@ export function ConjuntoDetalle({
   const columnasMiembros: Columna<ConjuntoFila["miembros"][number]>[] = [
     {
       clave: "sel",
-      titulo: "",
+      titulo: "Seleccionar", tituloOculto: true,
       render: (m) => (
         <Checkbox
           checked={seleccionMiembros.has(m.id)}
@@ -202,7 +202,7 @@ export function ConjuntoDetalle({
     },
     {
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "text-right",
       render: (m) => (
         <Button

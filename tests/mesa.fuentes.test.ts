@@ -108,11 +108,11 @@ describe("total vigente, fuente y lo visto (R14)", () => {
   it("rótulo con ajustes sin aprobar: no repite «con ajustes» (hallazgo 4 de QA)", () => {
     const ap = (fuente: "claudio" | "vector2" | "luis" | "manual") => ({ version: 1, d_cierre: { fuente, valor: 2577 }, d_siguiente: { fuente, tiendas: 2300, aperturas: 360, valor: 2660 } });
     const rotulo = (f: "claudio" | "vector2" | "luis" | "manual") => totalVigenteSiguiente({ aprobacion: ap(f), fuenteMarcada: f, cifras, manual: null, ajustesPosteriores: true }).rotulo;
-    expect(rotulo("claudio")).toBe("Claudio con ajustes sin aprobar + aperturas");
+    expect(rotulo("claudio")).toBe("Motor con ajustes sin aprobar + aperturas");
     expect(rotulo("vector2")).toBe("Vector2 con ajustes sin aprobar + aperturas");
-    expect(rotulo("luis")).toBe("Luis con ajustes sin aprobar + aperturas");
+    expect(rotulo("luis")).toBe("Plan comercial con ajustes sin aprobar + aperturas");
     expect(rotulo("manual")).toBe("Otra cifra con ajustes sin aprobar + aperturas");
-    expect(totalVigenteSiguiente({ aprobacion: null, fuenteMarcada: "claudio", cifras, manual: null }).rotulo).toBe("Claudio con ajustes + aperturas");
+    expect(totalVigenteSiguiente({ aprobacion: null, fuenteMarcada: "claudio", cifras, manual: null }).rotulo).toBe("Motor con ajustes + aperturas");
   });
 
   it("cifraDeFuente", () => {

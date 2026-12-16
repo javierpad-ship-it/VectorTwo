@@ -2171,3 +2171,67 @@ Pedido de Javier tras ver la `0.35.2 · UX 8`: poder mirar solo las líneas de u
   - **Preguntas de la ficha, construidas con su defecto** a la espera del hito: subtotales abiertos con banda marcada, el filtro sigue al interruptor de la grilla sin llevarlo a la URL (si alguien lo movió, el Total puede no cuadrar con el saludo, que usa siempre el defecto) y conteo visible junto a cada casilla.
   - **Versión `0.35.4 · UX 9`**, parche (regla de las 467 y 491: un filtro más sobre datos que la grilla ya tiene). Commits `UX 9:`. Hito: sección BA del checklist.
   - *Descartado:* que el filtro siga el mes del selector del indicador (Javier eligió `meses[0]`, el del saludo); una casilla «sin IMI»; filtrar el Excel o las tarjetas del indicador; que «Ver cobertura» reinicie el interruptor (obligaría a llevarlo a la URL o al contexto); `router.push` para «Ver cobertura» (viaje al servidor, decisión 459).
+
+## 2026-12-16 · UX 10 (`0.35.5 · UX 10`): tanda 1 del diagnóstico de diseño, accesibilidad y textos (decisiones 497 a 504)
+
+Tanda 1 de `docs/diagnosticos/2026-12-15-diseno.md`: lo que el diagnóstico encontró y no pedía una decisión de fondo. Ficha `docs/modulos/ux10-tanda1-diagnostico-diseno.md`, ajustada con la revisión del `arquitecto-revisor` (§12) y las respuestas de Javier del 2026-12-16 (§13); arreglos tras QA en su §14. Solo frontend: sin migración, sin rutas y sin campos nuevos en ninguna respuesta; en el servidor cambian solo textos de avisos, nunca sus códigos.
+
+**Números.** Toma de la **497** a la **504**. La **495** sigue reservada para la 16b, en pausa (sección **AZ**). Quedan reservadas de la **505** a la **508** para las cuatro decisiones de producto que Javier tomó el 2026-12-15 y se construyen en UX 11 (ficha §11): exceso en azul con ▲ en toda la app, nombres de banda de Inicio en toda la app, Mesa a todo el ancho y menú plegable con `IntroPantalla`. Se registrarán con esa ficha. Siguiente número libre: **509**.
+
+- **497 · La grilla de Inicio no depende solo del color.**
+  - Cada celda de IMI lleva un glifo según su banda: `▼▼` en Quiebre, `▼` en Bajo, nada en Sano y `▲` en Exceso, también en «sin venta» y «99+». Caracteres U+25BC y U+25B2 sin selector de variación, que no se pintan como emoji.
+  - El nombre de la banda va en un `sr-only` por celda, solo para el lector de pantalla; «—» se lee «sin IMI». El glifo va `aria-hidden`. Glifo y `sr-only` llevan `select-none`: copiar una columna y pegarla en Excel da solo la cifra, que Excel reconoce como número.
+  - El glifo sale de `bandaDe` (valor real sin redondear, 480), así que desempata un «2.0» de Quiebre (1,99) de un «2.0» de Bajo.
+  - La leyenda y las casillas de banda de UX 9 muestran el mismo glifo. Los colores no cambian.
+  - Son los glifos definitivos por banda del semáforo unificado (reserva 505): UX 11 cambia el color del exceso, no el glifo. Cómo asigna Compras la banda a cada fila lo decide UX 11.
+  - Matiza la 358 (suma el `▼▼`), la 477 (el nombre de la banda también por celda) y la 480. El detalle de stock y venta sigue en `title` hasta UX 11.
+  - *Ajuste tras QA:* el glifo pasó a `text-[0.6em]` con interletrado apretado, porque a `0.7em` la tabla se ensanchaba 154 px a 1366 px.
+  - *Descartado:* un glifo también en Sano (ruido en más de 200 celdas), símbolos distintos como ✕ o ⚠ (se pintan como emoji, el problema B7 del diagnóstico) y cambiar ya el color (lo decide A1 en UX 11).
+- **498 · Patrón de errores de formulario del kit.**
+  - `Field` gana `obligatorio` (pinta un «*» `aria-hidden` y pone `aria-required` en el control) e `id` (destino del foco y de los enlaces). Con error, el control lleva `aria-invalid`, `aria-describedby` al mensaje y borde rojo (`aria-invalid:border-alerta` en `COLOR_Y_FORMA`). `LeyendaObligatorios` dice «Los campos con * son obligatorios.» arriba de cada formulario que lo adopta.
+  - El `<label>` de `Field` envuelve solo el rótulo y el control; el mensaje y la ayuda quedan fuera y se enlazan por `aria-describedby` (ajuste tras QA: dentro del `<label>` entraban también en el nombre accesible y se leían dos veces; venía de antes).
+  - `ResumenErrores` es un `role="group"` con `aria-labelledby` («Hay 1 dato por corregir», «Hay n datos por corregir») y un enlace por campo que lleva el foco sin escribir `#` en la URL. Los destinos que no existen o están deshabilitados van como texto sin enlace.
+  - **Al fallar, con un solo error el foco va directo a su campo; con dos o más, o si el único no tiene un destino enfocable, va al resumen** (respuesta de Javier del 2026-12-16). Nunca se combinan `role="alert"` y foco sobre el mismo elemento.
+  - El resumen guarda las claves del intento y muestra solo las que siguen fallando, con su mensaje vivo: al corregir un dato, su ítem desaparece y el campo pierde el rojo a la vez. No suma claves nuevas hasta el siguiente intento.
+  - El error compuesto «Género, mundo y línea» apunta al primer `Select` vacío y habilitado de la cascada (`destinoNodo`): Género, después Mundo, después Línea. Un control deshabilitado no recibe el foco.
+  - Los rechazos de la API que no apuntan a una línea conservan su `role="alert"`, no reciben el foco y se pintan junto al resumen, encima de la barra de «Guardar compra», donde se ven sin desplazar.
+  - Lo adoptan Nueva compra, Editar cabecera, Agregar o editar línea, Proveedor y Embarque. Los demás formularios quedan para después (lista en §4.11.3 de la ficha).
+  - *Descartado:* `role="alert"` más foco en el mismo elemento (se anuncia dos veces en el primer intento y una en el segundo); foco siempre al resumen, también con un error (Javier prefirió ir directo al campo); un resumen congelado que sigue listando datos ya corregidos (dos mensajes que se contradicen).
+- **499 · «Saltar al contenido» como primer elemento del shell.**
+  - Enlace nativo `<a href="#contenido">`, visible solo al enfocarlo, antes del menú. Lleva el foco a `<main id="contenido" tabIndex={-1}>` sin escribir `#` en la URL (las pantallas guardan su estado en la URL, 459, y el `#` se arrastraría a «Atrás»).
+  - Con el menú del celular abierto queda `inert`, porque el foco ya está atrapado en el menú. Matiza la 447.
+  - Como admin hacían falta 23 tabulaciones para llegar al contenido; ahora, una.
+- **500 · Token `--borde-control` (`#8a8478`) para el contorno de los controles.**
+  - Contraste de 3,72:1 sobre blanco, 3,38:1 sobre el fondo y 3,25:1 sobre un campo deshabilitado (WCAG 1.4.11 pide 3:1). Lo usan los campos del kit (`Input`, `Select`, `Textarea`, búsqueda y el campo de `SelectorProveedor`), el interruptor apagado, la mini-casilla dibujada de `ChipsMultiples` y tres controles hechos a mano de Curvas y Marcas al barrer.
+  - `--borde` (`#e3dfd6`, 1,33:1) no cambia: sigue en tarjetas, tablas, separadores y listas. Extiende la familia de tokens de la 360 sin cambiar sus valores.
+  - Las casillas nativas no se tocan: el navegador dibuja su propio borde y la clase no tiene efecto.
+  - *Descartado:* oscurecer `--borde` (endurece todas las tarjetas y tablas) y cambiar la clase de las casillas nativas (no cambia nada en pantalla).
+- **501 · En pantalla, en el Excel y en los avisos no van códigos de módulo ni nombres de personas.**
+  - En lugar de «M3» a «M8» se dice el nombre de la pantalla del menú o el método («Venta y stock», «Curvas de estacionalidad», «la proyección», «Compras»…).
+  - Lo que era «Claudio» es el **motor por tienda**: «Motor» en rótulos, columnas y fuentes, «Recalcular el motor» en el botón. Lo que era «Luis» es el **Plan comercial**. Nombres elegidos por Javier el 2026-12-16.
+  - «Escrito por Javier» y «confirmado por Javier» pasan a «escrito a mano» y «confirmado a mano»: cualquier planner o admin escribe ese factor, así que el texto podía ser falso. Javier lo confirma en el hito.
+  - Las columnas del Excel de la Mesa también se renombran (confirmado por Javier, que avisa a quien use esos archivos). En el repositorio nada lee esos encabezados. Va como cambio visible en el CHANGELOG.
+  - La pestaña «Sin agrupador» de Viajes y embarques se queda (decisión de Javier), y también la frase de la tarjeta que la nombra; la intro de la pantalla explica la palabra. Las frases sueltas con «agrupador» pasan a «viaje o embarque».
+  - Una sola denominación: «Carga de venta y stock» en el menú, la pestaña del navegador y el título.
+  - Excepciones: «Acerca de Vector2» conserva los códigos M0 a M16; los textos de registro de errores, que no se ven; las claves internas (`con_luis` de `?estado=`, `sin-agrupador` de `?pestana=`, los `claudio` y `luis` de `Fuente`, los códigos de aviso, la hoja `AGRUPADORES`), así que ningún enlace guardado se rompe; y los nombres que llegan como dato (quien validó un embarque, el nombre de una tienda que abre).
+  - Una prueba estática (R14) busca `Claudio`, `Luis`, `Javier` y `M3`–`M8` en los literales y el texto JSX de `src/`.
+  - *Descartado:* «proyección por tienda» para el motor, porque chocaba con «la proyección», con su pestaña Tiendas y con la tarjeta «Por tienda» de la lámina.
+- **502 · «Pendientes» dice «Sin pendientes» solo cuando las cuatro lecturas terminaron y todas dieron cero.**
+  - Se resuelve con CSS `:has()`: cada aviso (aprobaciones, seguimiento, Mesa, llegadas vencidas) pone `data-pendiente` cuando muestra algo y `data-pendiente-estado` mientras carga o si su lectura falló sin decirlo. «Sin pendientes» se oculta si hay cualquiera de las dos marcas. El grupo lleva nombre (`group/pendientes`) para no reaccionar a otro `group` del shell.
+  - «Nueva compra» pasa a la fila del título «Pendientes», para los cuatro roles (respuesta de Javier): es una acción de la sección, no un pendiente.
+  - Matiza la 299 y la ficha 16 §4.2 punto 3 («sin tocar sus componentes», «solo queda «Nueva compra»»).
+  - *Descartado:* un contexto en el que cada aviso informe su estado (más código y no se puede probar con el marcado) y «Sin pendientes» con todo vacío aunque esté cargando (afirma algo que todavía no se sabe).
+- **503 · Accesibilidad menor del kit.**
+  - El medidor de IMI sin dato es `role="img"` con «…: sin IMI»; con dato, `aria-valuenow` queda acotado entre 0 y la escala (en el Flujo el IMI puede ser negativo) y `aria-valuetext` dice el valor real.
+  - El conteo del chip activo va blanco sobre `marca-oscura` (más de 7:1; antes 3,81:1).
+  - El enlace «N sin agrupación» de Árbol, dentro de un texto, va siempre subrayado.
+  - `DataTable` gana `tituloOculto`: las 41 columnas que tenían `titulo: ""` llevan un título solo para el lector («Acciones», «Seleccionar» o lo que muestran), y un título vacío cae en «Acciones». Los cinco `<th>` vacíos de Curvas ganan su `sr-only`.
+  - `<h2>` ocultos en Huecos y en la Mesa, para que los `<h3>` no salten de nivel.
+  - `ContenedorDesplazable`: la tabla sin encabezado fijo de `DataTable` es una región enfocable (`role="region"`, `tabIndex={0}`, «*etiqueta* (desplazable)») **solo si desborda**, midiendo el contenedor y su tabla con `ResizeObserver`. Una tabla que cabe no añade una parada al tabulador, y el marcado del servidor es el de siempre. Matiza la 440 (con encabezado fijo, la región es enfocable siempre). *Ajuste tras QA:* las tablas visibles de las pantallas principales pasan una etiqueta propia («Tiendas (desplazable)» en vez de «Tabla (desplazable)»).
+  - Objetivos de 24 px (WCAG 2.5.8) en Inicio: «Llegadas», el título de cada línea, «Ver cobertura» y la versión al pie del menú llevan `min-h-6`.
+  - Movimiento reducido: regla global `prefers-reduced-motion: reduce` en `globals.css` (animaciones y transiciones a 0,01 ms, desplazamiento sin suavizado) y `comportamientoDesplazamiento()` en `traer-a-la-vista.ts`, que usan los siete sitios que tenían `behavior: "smooth"` fijo. Generaliza lo que la 451 hacía con los esqueletos.
+- **504 · Versión `0.35.5 · UX 10`, parche, hito BB, y herramientas de medición en `scripts/diag-a11y/`.**
+  - Parche por la regla de las 467 y 491: arreglos de accesibilidad y textos, sin función nueva visible. Se construyó en dos lotes (kit y accesibilidad; formularios y textos) que se publican juntos. Commits `UX 10:`. Hito: sección BB del checklist.
+  - Las herramientas del diagnóstico (axe-core y Playwright sobre la app levantada contra un Supabase simulado, con usuarios ficticios y las respuestas de `/api` sacadas de los fixtures sintéticos de `tests/`) se copiaron del scratchpad a `scripts/diag-a11y/` tras comprobar que no llevan datos reales de Lukers. Sirvieron para la medición de cierre de QA y quedan para repetirla en UX 11.
+  - **Fuera de la build, de la suite y del chequeo de tipos:** la suite de vitest solo mira `tests/` y `src/` (el volcado de fixtures tiene su propia configuración, `vitest.volcar.config.mjs`), `tsconfig.json` excluye la carpeta y ninguna dependencia nueva entra en `package.json` (Playwright se instala aparte; `axe-core` ya llega como dependencia indirecta). El lint sí las revisa. Escriben sus resultados fuera del repositorio (`DIAG_DIR` o la carpeta temporal del sistema).
+  - *Descartado:* copiarlas sin revisar (regla de `CLAUDE.md`: nada de datos reales en el repo) y meterlas en CI (necesitan un navegador y la app levantada; son una medición puntual, no una prueba que deba correr en cada commit).

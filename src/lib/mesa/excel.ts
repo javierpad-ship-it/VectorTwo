@@ -17,7 +17,7 @@ import type { EstadoLamina, Fuente, LaminaExportarApi, MesaExportarApi, Temporad
 
 export const nombreArchivoMesa = (anio: number): string => `mesa-decision-${anio + 1}.xlsx`;
 
-const ETIQUETA_FUENTE: Record<Fuente, string> = { claudio: "Claudio", vector2: "Vector2", luis: "Luis", manual: "Otra cifra" };
+const ETIQUETA_FUENTE: Record<Fuente, string> = { claudio: "Motor", vector2: "Vector2", luis: "Plan comercial", manual: "Otra cifra" };
 const ETIQUETA_ESTADO: Record<EstadoLamina, string> = {
   pendiente: "Pendiente",
   con_ajustes: "Pendiente · con ajustes",
@@ -68,14 +68,14 @@ function hojaPlan(e: MesaExportarApi, apertura: string): Hoja {
     "Temporada",
     `${Y - 1} real`,
     `${Y} al corte`,
-    `Cierre ${Y} Claudio con ajustes`,
+    `Cierre ${Y} motor con ajustes`,
     `Cierre ${Y} Vector2`,
-    `Cierre ${Y} Luis`,
+    `Cierre ${Y} plan comercial`,
     `Cierre ${Y} aprobado`,
     `Fuente cierre ${Y}`,
-    `${Y + 1} tiendas Claudio con ajustes`,
+    `${Y + 1} tiendas motor con ajustes`,
     `${Y + 1} tiendas Vector2 (sin aperturas)`,
-    `${Y + 1} tiendas Luis`,
+    `${Y + 1} tiendas plan comercial`,
     `${apertura} ${Y + 1} Vector2`,
     `${apertura} ${Y + 1} final`,
     `Aprobado ${Y + 1} tiendas`,
@@ -235,14 +235,14 @@ function hojaNotas(e: MesaExportarApi, apertura: string): Hoja {
   filas.push(["Año de la mesa", e.anio]);
   filas.push(["Grupo", e.grupo ? (ETIQUETA_GRUPO[e.grupo] ?? e.grupo) : "Todos"]);
   filas.push(["Láminas", e.laminas.length]);
-  filas.push(["Fuentes", "Claudio (motor por tienda con los ajustes guardados), Vector2 (proyección en trabajo), Luis (plan del planner) u otra cifra con nota."]);
+  filas.push(["Fuentes", "Motor (motor por tienda con los ajustes guardados), Vector2 (proyección en trabajo), Plan comercial (plan del planner) u otra cifra con nota."]);
   if (e.corrida) {
-    filas.push(["Corrida de Claudio", `venta hasta ${e.corrida.k_prima}`]);
-    if (e.corrida.parametros) filas.push(["Parámetros de Claudio", Object.entries(e.corrida.parametros).map(([k, v]) => `${k} = ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join("; ")]);
-  } else filas.push(["Corrida de Claudio", "sin corrida"]);
+    filas.push(["Corrida del motor", `venta hasta ${e.corrida.k_prima}`]);
+    if (e.corrida.parametros) filas.push(["Parámetros del motor", Object.entries(e.corrida.parametros).map(([k, v]) => `${k} = ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join("; ")]);
+  } else filas.push(["Corrida del motor", "sin corrida"]);
   filas.push(["Proyección de Vector2", e.proyeccion ? `${e.proyeccion.nombre}${e.proyeccion.calculado_at ? ` (calculada el ${e.proyeccion.calculado_at})` : ""}` : "sin proyección en trabajo del año"]);
   const archivos = [...new Set(e.laminas.map((l) => l.luis?.archivo).filter((a): a is string => Boolean(a)))];
-  filas.push(["Plan de Luis", archivos.length > 0 ? archivos.join(", ") : "sin plan de Luis"]);
+  filas.push(["Plan comercial", archivos.length > 0 ? archivos.join(", ") : "sin plan comercial"]);
   if (e.stock) {
     filas.push(["Stock publicado", `cierre de ${e.stock.k_prima}; hoy ${e.stock.hoy}`]);
     filas.push(["Stock hoy (est.)", e.stock.rotulo]);

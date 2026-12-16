@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
+import { MarcaPendiente } from "@/components/inicio/marca-pendiente";
 import { enlaceMesa, textoAvisoPrevioMesa, TEXTO_NO_BLOQUEA, urlPendientesMesa, vistaAccesoMesa, type PendientesMesaApi } from "./vista-pendientes";
 
 /** El acceso de Inicio ya resuelto: «Mesa de decisión: n pendientes» con «Abrir la mesa»; nada con 0 pendientes. */
@@ -25,11 +26,18 @@ export function AccesoMesaVista({ pendientes }: { pendientes: PendientesMesaApi 
 /**
  * Inicio (ficha 07j E2, §4.8): lee `GET /api/mesa/pendientes` (la proyección en trabajo más reciente) y pinta el acceso. Solo se monta para admin y
  * planner (la ruta va con `requirePlanner`). Mientras carga, con 0 pendientes o si la lectura falla no ocupa lugar: es un atajo y no debe tapar Inicio.
+ * UX 10 · M10: cargando o con error deja su marca (oculta), y lo que muestra lleva `data-pendiente`.
  */
 export function AccesoMesa() {
   const lectura = useLectura<PendientesMesaApi>(urlPendientesMesa());
-  if (lectura.error || !lectura.datos) return null;
-  return <AccesoMesaVista pendientes={lectura.datos} />;
+  if (lectura.error) return <MarcaPendiente estado="error" />;
+  if (!lectura.datos) return <MarcaPendiente estado="cargando" />;
+  if (vistaAccesoMesa(lectura.datos).tipo === "nada") return null;
+  return (
+    <div data-pendiente="">
+      <AccesoMesaVista pendientes={lectura.datos} />
+    </div>
+  );
 }
 
 /** El aviso previo ya resuelto (presentacional). `error`: la lectura falló; se dice sin bloquear. */

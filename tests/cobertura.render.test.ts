@@ -98,7 +98,7 @@ describe("estados de la lectura (§4.2 punto 4)", () => {
 
   it("sin corrida: el aviso de la Mesa sin corrida de Claudio y la grilla sigue", () => {
     const h = pinta("planner", apiPantalla({ extra: { estado: "sin_corrida" } }));
-    expect(h).toContain("La mesa de 2026 no tiene corrida de Claudio: las láminas sin decisión no tienen venta.");
+    expect(h).toContain("La mesa de 2026 no tiene corrida del motor por tienda: las láminas sin decisión no tienen venta.");
     expect(h).toContain("Cobertura de líneas por mes");
   });
 
@@ -213,11 +213,11 @@ describe("el tablero con datos (§4.3 y §4.4)", () => {
 
   it("celdas de la grilla con la escala nueva: A (1,8 en dic-26) en quiebre, D (5,5) sano, E (99+) y B («sin venta») en exceso rayado", () => {
     const h = pinta("admin", apiPantalla());
-    expect(h).toMatch(new RegExp(`class="num block rounded px-1.5 py-0.5 text-center bg-quiebre-suave text-quiebre"[^>]*>1.8<`));
-    expect(h).toMatch(new RegExp(`class="num block rounded px-1.5 py-0.5 text-center bg-exito-suave text-exito"[^>]*>5.5<`));
+    expect(h).toMatch(new RegExp(`class="num relative block rounded px-1.5 py-0.5 text-center bg-quiebre-suave text-quiebre"[^>]*>1.8<`));
+    expect(h).toMatch(new RegExp(`class="num relative block rounded px-1.5 py-0.5 text-center bg-exito-suave text-exito"[^>]*>5.5<`));
     const exceso = CLASE_BANDA.exceso.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
-    expect(h).toMatch(new RegExp(`class="num block rounded px-1.5 py-0.5 text-center ${exceso}"[^>]*>99\\+<`));
-    expect(h).toMatch(new RegExp(`class="num block rounded px-1.5 py-0.5 text-center ${exceso}"[^>]*>sin venta<`));
+    expect(h).toMatch(new RegExp(`class="num relative block rounded px-1.5 py-0.5 text-center ${exceso}"[^>]*>99\\+<`));
+    expect(h).toMatch(new RegExp(`class="num relative block rounded px-1.5 py-0.5 text-center ${exceso}"[^>]*>sin venta<`));
     // En la grilla, ninguna celda en el azul de la escala vieja (el chip de conteo del indicador sí es `marca`).
     expect(h.slice(h.indexOf("Cobertura de líneas por mes"))).not.toContain("bg-marca-suave text-marca-oscura");
   });
@@ -337,7 +337,7 @@ describe("qué ve cada rol (§4.1)", () => {
 describe("franja «Pendientes» (§4.2 punto 3)", () => {
   const franja = (rol: Rol) => renderToStaticMarkup(createElement(FranjaPendientes, { rol }));
 
-  it("los cuatro roles: título y «Nueva compra»; cada aviso pide lo suyo solo para quien puede verlo (mismas condiciones de antes)", () => {
+  it("los cuatro roles: título con «Nueva compra» en su fila (UX 10 · M10); cada aviso pide lo suyo solo para quien puede verlo (mismas condiciones de antes)", () => {
     const pide: Record<Rol, string[]> = {
       admin: [URL_RESUMEN_APROBACIONES, URL_RESUMEN_SEGUIMIENTO, urlPendientesMesa(), URL_RESUMEN_LLEGADAS],
       planner: [URL_RESUMEN_APROBACIONES, URL_RESUMEN_SEGUIMIENTO, urlPendientesMesa(), URL_RESUMEN_LLEGADAS],

@@ -127,8 +127,8 @@ export function requisitosImportar(o: Pick<OpcionesMesaApi, "avisos" | "corrida_
       ? { clave: "catalogo", ok: true, texto: "Catálogo de láminas creado desde Vector2.", enlace: null }
       : { clave: "catalogo", ok: false, texto: "Crea las láminas desde Vector2 primero.", enlace: { href: URL_PESTANA_LAMINAS, texto: "Ir a la pestaña Láminas" } },
     corrida && o.corrida_vigente
-      ? { clave: "corrida", ok: true, texto: `Corrida de Claudio vigente: venta hasta ${mesCorto(o.corrida_vigente.k_prima)}.`, enlace: null }
-      : { clave: "corrida", ok: false, texto: "Recalcula Claudio en la mesa antes de importar.", enlace: { href: URL_MESA, texto: "Ir a la mesa" } },
+      ? { clave: "corrida", ok: true, texto: `Corrida del motor vigente: venta hasta ${mesCorto(o.corrida_vigente.k_prima)}.`, enlace: null }
+      : { clave: "corrida", ok: false, texto: "Recalcula el motor en la mesa antes de importar.", enlace: { href: URL_MESA, texto: "Ir a la mesa" } },
   ];
   const soloLectura = o.solo_lectura ? `La mesa de ${o.anio} es de solo lectura: ya no se importan decisiones del prototipo.` : null;
   return { requisitos, soloLectura, puedeSeguir: catalogo && corrida && !o.solo_lectura };
@@ -346,14 +346,14 @@ const AVISO_ATENCION: ReadonlySet<CodigoAvisoImportacion> = new Set([
 ]);
 
 export const AVISO_IMPORTACION: Readonly<Record<CodigoAvisoImportacion, string>> = {
-  lejos_de_claudio: "Lo aprobado se aleja más de un 50 % del Claudio de hoy.",
+  lejos_de_claudio: "Lo aprobado se aleja más de un 50 % del motor de hoy.",
   ajustes_exceden_total: "Los ajustes por tienda suman más que lo aprobado: al escribir se escala todo a lo aprobado.",
-  reparto_sin_claudio: "Sin Claudio en sus tiendas: se repartió por la venta de los últimos 12 meses o en partes iguales.",
+  reparto_sin_claudio: "Sin cifra del motor en sus tiendas: se repartió por la venta de los últimos 12 meses o en partes iguales.",
   cierre_menor_que_vendido: "Lo aprobado del cierre es menor que lo ya vendido: cada tienda queda en su vendido.",
   ajuste_menor_que_vendido: "Una tienda ajustada del cierre queda por debajo de lo ya vendido: se conserva el ajuste.",
   repartidas_en_cero: "Las tiendas ajustadas ya suman lo aprobado: las demás quedan en 0.",
   vector2_distinto: "Fuente Vector2 y Vector2 de hoy distinto: se respetará lo aprobado.",
-  fuente_luis: "Fuente Luis: se conserva la cifra aprobada (Luis sale «sin plan» hasta una entrega posterior).",
+  fuente_luis: "Fuente plan comercial: se conserva la cifra aprobada (el plan comercial sale «sin plan» hasta una entrega posterior).",
   mix_normalizado: "Las agrupaciones fijadas sumaban más de 100 %: se normalizan.",
   eqmix_por_definir: "Trae grupos de GMLE: se crean «por definir».",
   ajuste_tienda_fuera: "Ajusta una tienda cerrada: ese ajuste se ignora.",
@@ -386,7 +386,7 @@ export function avisosAgregados(p: Pick<VistaPreviaDecisionesApi, "decisiones">)
 }
 
 export const ETIQUETA_METODO: Readonly<Record<MetodoRepartoApi, string>> = {
-  claudio: "repartidas con Claudio",
+  claudio: "repartidas con el motor por tienda",
   venta_12_meses: "repartidas por la venta de los últimos 12 meses",
   partes_iguales: "repartidas en partes iguales",
 };
@@ -436,7 +436,7 @@ export function textoResumenVista(p: VistaPreviaDecisionesApi): string {
     plural(p.ya_importadas.length, "ya importada", "ya importadas"),
     plural(p.con_versiones_posteriores.length, "con versiones de la mesa", "con versiones de la mesa"),
   ];
-  return `Año ${p.anio} · Claudio con venta hasta ${mesCorto(p.corrida.k_prima)} · ${partes.join(" · ")}`;
+  return `Año ${p.anio} · motor con venta hasta ${mesCorto(p.corrida.k_prima)} · ${partes.join(" · ")}`;
 }
 
 export const TEXTO_REPETIDA = "No había nada nuevo que importar.";

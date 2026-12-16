@@ -130,8 +130,8 @@ function CifraBase({ f }: { f: FilaGMApi }) {
       {correccion && <p className={conNino ? "text-tinta" : "text-tinta-suave"}>{correccion}</p>}
       <p className="text-tinta-suave">{textoOrigenBase(b)}</p>
       {f.fuera_base && f.fuera_base.unidades > 0 && (
-        <p className="max-w-44 text-alerta" title={`${f.fuera_base.filas} filas de la proyección no tienen base: su venta no entra en la base de M7`}>
-          {formatearUds(f.fuera_base.unidades)} u de venta fuera de la base de M7
+        <p className="max-w-44 text-alerta" title={`${f.fuera_base.filas} filas de la proyección no tienen base: su venta no entra en la base de la proyección`}>
+          {formatearUds(f.fuera_base.unidades)} u de venta fuera de la base de la proyección
         </p>
       )}
     </div>
@@ -333,7 +333,7 @@ export function ListaGM({
     },
     {
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "text-right",
       render: (x) =>
         x.tipo === "total" ? null : (

@@ -174,7 +174,7 @@ export function Sidebar({
             <EnlaceMenu
               href="/acerca"
               onClick={() => onCerrar(false)}
-              className="inline-flex items-center rounded-sm font-mono text-[10px] text-[var(--menu-secundario)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11"
+              className="inline-flex min-h-6 items-center rounded-sm px-1 font-mono text-[10px] text-[var(--menu-secundario)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11"
             >
               <span className="sr-only">Acerca de Vector2, </span>v{APP_VERSION}
             </EnlaceMenu>

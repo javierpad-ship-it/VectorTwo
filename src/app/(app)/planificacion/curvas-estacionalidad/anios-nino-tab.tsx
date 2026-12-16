@@ -82,7 +82,9 @@ function BloqueVolumen({ filas }: { filas: EfectoTemporadaAnio[] }) {
               </th>
               <th scope="col" className="px-3 py-2 text-right font-medium">Unidades / referencia</th>
               <th scope="col" className="px-3 py-2 font-medium">Base de comparación</th>
-              <th scope="col" className="px-3 py-2 font-medium" />
+              <th scope="col" className="px-3 py-2 font-medium">
+                <span className="sr-only">Acciones</span>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-borde">
@@ -255,7 +257,7 @@ export function AniosNinoTab({ onVer }: { onVer: (agrupacionId: string) => void 
           </Card>
 
           <Card
-            titulo="Lo que recibirá M7"
+            titulo="Lo que recibirá la proyección"
             descripcion="El factor de volumen por temporada y año, calculado a demanda, y el crecimiento entre años normales."
             acciones={
               <Button variante="secundario" tamano="sm" onClick={descargar}>
@@ -324,7 +326,7 @@ export function AniosNinoTab({ onVer }: { onVer: (agrupacionId: string) => void 
                 </table>
               </div>
               <p className="text-xs text-tinta-suave">
-                Calculado a demanda con los parámetros por defecto: M7 guarda el valor que use y puede editarlo; lo que edite vivirá en M7, no aquí.
+                Calculado a demanda con los parámetros por defecto: la proyección guarda el valor que use y puede editarlo; lo que se edite vivirá en la proyección, no aquí.
                 {veranoUnaAgrupacion && " El factor de verano sale hoy de una sola agrupación."}
               </p>
             </div>

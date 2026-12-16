@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import type { ResumenAprobacionesApi } from "@/lib/compras/tipos-api";
 import { useResumenAprobaciones } from "@/lib/compras/use-compras";
+import { MarcaPendiente } from "@/components/inicio/marca-pendiente";
 import { avisosAprobacion } from "./vista-etapas";
 
 /**
@@ -31,16 +32,25 @@ export function AvisoAprobacionesVista({ resumen }: { resumen: ResumenAprobacion
 
 /**
  * Lee `GET /api/compras/aprobaciones/resumen` (todos los roles: la API responde 0 a quien no aprueba ni emite) y pinta los avisos en Inicio.
- * Si la lectura falla, lo dice con un `Alert` y «Reintentar» (nunca rompe la pantalla).
+ * Si la lectura falla, lo dice con un `Alert` y «Reintentar» (nunca rompe la pantalla). UX 10 · M10: mientras carga deja la marca `cargando`, y
+ * lo que muestra (también el error) lleva `data-pendiente`, para que «Pendientes» de Inicio sepa si decir «Sin pendientes».
  */
 export function AvisoAprobaciones() {
   const lectura = useResumenAprobaciones(true);
   if (lectura.error) {
     return (
-      <Alert tono="aviso" onCerrar={() => lectura.setError(null)} onReintentar={() => void lectura.recargar()}>
-        No pudimos revisar si tienes compras por aprobar: {lectura.error}
-      </Alert>
+      <div data-pendiente="">
+        <Alert tono="aviso" onCerrar={() => lectura.setError(null)} onReintentar={() => void lectura.recargar()}>
+          No pudimos revisar si tienes compras por aprobar: {lectura.error}
+        </Alert>
+      </div>
     );
   }
-  return <AvisoAprobacionesVista resumen={lectura.datos} />;
+  if (!lectura.datos) return <MarcaPendiente estado="cargando" />;
+  if (avisosAprobacion(lectura.datos).length === 0) return null;
+  return (
+    <div data-pendiente="">
+      <AvisoAprobacionesVista resumen={lectura.datos} />
+    </div>
+  );
 }

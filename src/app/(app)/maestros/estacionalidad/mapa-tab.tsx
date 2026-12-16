@@ -97,7 +97,7 @@ export function MapaTab({
           tono={resumen.sinAgrupacion.total === 0 ? "exito" : "alerta"}
           descripcion={
             resumen.sinAgrupacion.total === 0
-              ? "Toda equivalencia tiene agrupación. Listo para M6."
+              ? "Toda equivalencia tiene agrupación. Lista para las curvas."
               : "Equivalencias activas sin agrupación o con una agrupación inactiva: no se pueden proyectar."
           }
           total={resumen.sinAgrupacion.total}

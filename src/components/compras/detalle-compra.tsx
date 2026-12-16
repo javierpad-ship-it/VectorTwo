@@ -425,7 +425,7 @@ function BloqueLinea({
       ? [
           {
             clave: "accion",
-            titulo: "",
+            titulo: "Acciones", tituloOculto: true,
             render: (e: EntregaLineaApi) =>
               e.pendiente <= 0 ? null : kPrima !== null && e.periodo <= kPrima ? (
                 // 08e: un mes ya cargado no se confirma por línea: se cierra con su embarque o su compra en «Por cerrar».
@@ -467,7 +467,7 @@ function BloqueLinea({
       ? [
           {
             clave: "accion",
-            titulo: "",
+            titulo: "Acciones", tituloOculto: true,
             render: (r: RecepcionLineaApi) =>
               r.origen === "cierre" ? (
                 // 08e: una recepción de cierre no se quita suelta (`409 recepcion_de_cierre`): se deshace el cierre entero.
@@ -555,7 +555,7 @@ function BloqueLinea({
         ) : (
           <>
             <div className="hidden md:block">
-              <DataTable columnas={columnasEntregas} filas={l.entregas} claveFila={(e) => e.id} vacio="Sin cronograma de entregas." />
+              <DataTable etiqueta={`Entregas de la línea ${numero}`} columnas={columnasEntregas} filas={l.entregas} claveFila={(e) => e.id} vacio="Sin cronograma de entregas." />
             </div>
             <TarjetasDeColumnas
               className="space-y-2 md:hidden"
@@ -576,7 +576,7 @@ function BloqueLinea({
         ) : (
           <>
             <div className="hidden md:block">
-              <DataTable columnas={columnasIngresos} filas={l.recepciones} claveFila={(r) => r.id} vacio="Todavía no se confirmó ningún ingreso de esta línea." />
+              <DataTable etiqueta={`Ingresos confirmados de la línea ${numero}`} columnas={columnasIngresos} filas={l.recepciones} claveFila={(r) => r.id} vacio="Todavía no se confirmó ningún ingreso de esta línea." />
             </div>
             <TarjetasDeColumnas
               className="space-y-2 md:hidden"

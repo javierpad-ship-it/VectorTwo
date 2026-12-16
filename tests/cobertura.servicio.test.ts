@@ -336,7 +336,7 @@ describe("C-12 · la proyección es la del Flujo", () => {
     // Sin corrida de dic-26 (la de referencia es la de nov-26) la mesa sigue en 2026, con 12 columnas (ene-27 … dic-27) y el aviso de recalcular.
     expect([r.j.data.anio, r.j.data.meses.length, r.j.data.corrida.vigente]).toEqual([2026, 12, false]);
     const aviso = (r.j.data.avisos as Json[]).find((a) => a.codigo === "corrida_desactualizada");
-    expect(aviso?.texto).toContain("recalcula Claudio");
+    expect(aviso?.texto).toContain("recalcula el motor");
     expect(aviso?.texto).not.toContain("venta de seguimiento");
   });
 

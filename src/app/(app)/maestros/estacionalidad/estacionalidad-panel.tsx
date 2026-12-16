@@ -82,7 +82,7 @@ export function EstacionalidadPanel({ rol }: { rol: Rol }) {
       <div>
         <h1 className="text-2xl font-semibold">Agrupaciones de estacionalidad</h1>
         <p className="mt-1 text-sm text-tinta-suave">
-          Cada equivalencia del árbol pertenece a una agrupación, y cada agrupación tendrá su curva de estacionalidad (M6). Una equivalencia sin
+          Cada equivalencia del árbol pertenece a una agrupación, y cada agrupación tendrá su curva de estacionalidad. Una equivalencia sin
           agrupación no se puede proyectar.
         </p>
       </div>

@@ -24,7 +24,7 @@ export const URL_CATALOGO = "/api/mesa/catalogo";
 export const URL_CATALOGO_PREVIA = "/api/mesa/catalogo/previsualizar";
 export const URL_CATALOGO_DESHACER = "/api/mesa/catalogo/deshacer";
 
-export const TEXTO_RECALCULA_PRIMERO = "Recalcula Claudio primero";
+export const TEXTO_RECALCULA_PRIMERO = "Recalcula el motor primero";
 export const TEXTO_UMBRAL_INVALIDO = "Escribe un número entero de 100 en adelante.";
 export const TEXTO_CATALOGO_REPETIDO = "No había láminas nuevas que crear.";
 export const TEXTO_INCOMPLETA = "incompleta: repite la acción";
@@ -33,7 +33,7 @@ export const TEXTO_INCOMPLETA = "incompleta: repite la acción";
 
 /**
  * Por qué los botones del catálogo están deshabilitados (o `null` si se pueden usar). Solo el admin los ve (`puede_cambiar_parametros`); sin
- * corrida vigente o en un año de solo lectura, se deshabilitan con «Recalcula Claudio primero».
+ * corrida vigente o en un año de solo lectura, se deshabilitan con «Recalcula el motor primero».
  */
 export function bloqueoCatalogo(o: Pick<OpcionesMesaApi, "corrida_vigente" | "solo_lectura" | "mes_nuevo">): string | null {
   if (o.solo_lectura) return "El año es de solo lectura.";
@@ -291,7 +291,7 @@ export function textoParteDesglose(d: Pick<LaminaDetalleApi, "aprobacion_vigente
   const primera = d.desglose_gml?.[0];
   if (!primera) return null;
   if (primera.parte_origen === "foto" && d.aprobacion_vigente) return `Parte según lo aprobado el ${fechaCorta(d.aprobacion_vigente.fecha_origen ?? d.aprobacion_vigente.at)}.`;
-  return "Parte según Claudio con los ajustes de hoy.";
+  return "Parte según el motor por tienda con los ajustes de hoy.";
 }
 
 export const textoVentaAnio = (anio: number, kPrima: string | null): string => `${anio} ene–${kPrima ? mesCorto(kPrima).split("-")[0] : "corte"}`;

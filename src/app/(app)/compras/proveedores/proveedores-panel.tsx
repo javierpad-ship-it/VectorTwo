@@ -255,6 +255,7 @@ export function ProveedoresPanel({ rol }: { rol: Rol }) {
         <>
           <div className="hidden md:block">
             <DataTable
+              etiqueta="Proveedores"
               columnas={columnas}
               filas={visibles}
               claveFila={(p) => p.id}

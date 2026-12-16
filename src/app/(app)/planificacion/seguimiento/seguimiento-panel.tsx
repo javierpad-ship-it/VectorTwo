@@ -51,6 +51,7 @@ import {
   type VistaTabla,
 } from "./vista";
 import { IntroPantalla } from "@/components/ui/intro-pantalla";
+import { comportamientoDesplazamiento } from "@/components/ui/traer-a-la-vista";
 
 type Mensaje = { tono: "exito" | "info"; texto: string };
 
@@ -212,7 +213,7 @@ export function SeguimientoPanel() {
 
   // Al abrir el detalle de una línea, se lleva a la vista (va debajo de la tabla).
   useEffect(() => {
-    if (filtros.gml) refDetalle.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (filtros.gml) refDetalle.current?.scrollIntoView({ behavior: comportamientoDesplazamiento(), block: "start" });
   }, [filtros.gml]);
 
   // Con error, lo último leído es de otra consulta: no se muestra debajo del error.

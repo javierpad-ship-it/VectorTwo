@@ -258,9 +258,22 @@ export function DialogoRegla({
           </div>
         </fieldset>
 
-        <Field label="% directo" hint="Parte de la demanda de la marca que llega directo del intercompany por compras regulares (0 a 100).">
+        {/* UX 10 · QA H1: el `Input` va dentro de un `div` (no es hijo directo del `Field`): enlaza a mano la ayuda, que ya no está en el rótulo. */}
+        <Field label="% directo" idMensaje={`${idForm}-pct-ayuda`} hint="Parte de la demanda de la marca que llega directo del intercompany por compras regulares (0 a 100).">
           <div className="flex items-center gap-3">
-            <div className="w-32">{campoError("pct", <Input inputMode="decimal" value={valores.pct} onChange={(e) => poner({ pct: e.target.value })} placeholder="80" {...invalido("pct")} />)}</div>
+            <div className="w-32">
+              {campoError(
+                "pct",
+                <Input
+                  inputMode="decimal"
+                  value={valores.pct}
+                  onChange={(e) => poner({ pct: e.target.value })}
+                  placeholder="80"
+                  {...invalido("pct")}
+                  aria-describedby={[invalido("pct")["aria-describedby"], `${idForm}-pct-ayuda`].filter(Boolean).join(" ")}
+                />
+              )}
+            </div>
             <span className="text-sm text-tinta-suave" aria-live="polite">
               {pct !== null && pct >= 0 && pct <= 100 ? `% del CD: ${formatearPct(pctCd(pct))}` : "% del CD: —"}
             </span>

@@ -38,9 +38,9 @@ export function PestanaCorridas({
 
   return (
     <div className="space-y-4">
-      <Card titulo="Corridas de Claudio" descripcion={`Motor v${opciones.version_motor}. Una corrida nueva pasa a ser la vigente para todos; las láminas aprobadas conservan su foto.`} nivel={3}>
+      <Card titulo="Corridas del motor" descripcion={`Motor v${opciones.version_motor}. Una corrida nueva pasa a ser la vigente para todos; las láminas aprobadas conservan su foto.`} nivel={3}>
         <DataTable
-          etiqueta="Corridas de Claudio"
+          etiqueta="Corridas del motor"
           columnas={[
             {
               clave: "corte",
@@ -89,7 +89,7 @@ export function PestanaCorridas({
               {cambios && Object.keys(cambios).length === 0 && <Alert tono="neutro">Son los parámetros vigentes: recalcular con ellos da la misma corrida si nada cambió en la venta.</Alert>}
               <div className="flex flex-wrap gap-2">
                 <Button className="h-11! px-5!" disabled={ocupado || cambios === null} onClick={() => cambios && onRecalcular(Object.keys(cambios).length === 0 ? null : (cambios as Partial<ParametrosMotorMesa>))}>
-                  {ocupado ? "Recalculando…" : "Recalcular Claudio"}
+                  {ocupado ? "Recalculando…" : "Recalcular el motor"}
                 </Button>
                 <Button
                   variante="fantasma"
@@ -106,7 +106,7 @@ export function PestanaCorridas({
           )}
         </Card>
       ) : (
-        <p className="text-xs text-tinta-suave">Solo un admin puede recalcular Claudio con otros parámetros. Puedes recalcular con los vigentes desde la barra superior.</p>
+        <p className="text-xs text-tinta-suave">Solo un admin puede recalcular el motor con otros parámetros. Puedes recalcular con los vigentes desde la barra superior.</p>
       )}
     </div>
   );

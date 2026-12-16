@@ -34,7 +34,7 @@ export function ErrorLamina({ error, onRecargar, onRecalcular, onCerrar }: { err
       )}
       {accion === "recalcular" && onRecalcular && (
         <Button variante="secundario" className="mt-2 h-11! px-5!" onClick={onRecalcular}>
-          Recalcular Claudio
+          Recalcular el motor
         </Button>
       )}
     </Alert>
@@ -42,7 +42,7 @@ export function ErrorLamina({ error, onRecargar, onRecalcular, onCerrar }: { err
 }
 
 /**
- * La lámina abierta (§4.4): cabecera, bloque de decisión, tabla por tienda, gráfico, agrupaciones, grupos de GMLE y «Cómo proyecta Claudio».
+ * La lámina abierta (§4.4): cabecera, bloque de decisión, tabla por tienda, gráfico, agrupaciones, grupos de GMLE y «Cómo proyecta el motor por tienda».
  * Presentacional: el estado de edición y las acciones viven en el panel. En el teléfono ocupa la pantalla y trae «Volver» a la lista.
  */
 export function Lamina({
@@ -197,7 +197,7 @@ export function Lamina({
           {mensaje}
         </Alert>
       )}
-      {d.corrida === null && <Alert tono="aviso">No hay corrida de Claudio para esta lámina: pulsa «Recalcular Claudio» para poder ajustarla y aprobarla.</Alert>}
+      {d.corrida === null && <Alert tono="aviso">No hay corrida del motor por tienda para esta lámina: pulsa «Recalcular el motor» para poder ajustarla y aprobarla.</Alert>}
 
       <Card titulo="Decisión" nivel={3}>
         <BloqueDecision
@@ -271,7 +271,7 @@ export function Lamina({
 
       {d.como_se_proyecta.length > 0 && (
         <details className="rounded-xl border border-borde bg-superficie px-5 py-3 text-sm">
-          <summary className="min-h-11 cursor-pointer py-2 font-medium text-tinta">Cómo proyecta Claudio</summary>
+          <summary className="min-h-11 cursor-pointer py-2 font-medium text-tinta">Cómo proyecta el motor por tienda</summary>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-tinta-suave">
             {d.como_se_proyecta.map((t, i) => (
               <li key={i}>{t}</li>

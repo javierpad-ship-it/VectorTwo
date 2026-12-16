@@ -54,7 +54,7 @@ export function VentaStockPanel() {
     <ProveedorMapeos irAMapeos={irAMapeos}>
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-semibold">Carga de venta, costo y stock</h1>
+          <h1 className="text-2xl font-semibold">Carga de venta y stock</h1>
           <p className="mt-1 text-sm text-tinta-suave">
             Histórico mensual exportado de QlikView. Cada carga es un mes completo que reemplaza a ese mes; un corte a medias nunca deja un mes
             parcial a la vista.

@@ -272,7 +272,7 @@ export function VistaPreviaDecisiones({
               ),
             },
             { clave: "aprobado", titulo: "Aprobado", className: `${NUM} text-xs`, render: (d) => textoAprobado(d, Y, apertura) },
-            { clave: "claudio", titulo: "Claudio hoy", className: `${NUM} text-xs text-tinta-suave`, render: (d) => textoClaudioHoy(d, Y) },
+            { clave: "claudio", titulo: "Motor hoy", className: `${NUM} text-xs text-tinta-suave`, render: (d) => textoClaudioHoy(d, Y) },
             { clave: "tiendas", titulo: "Tiendas ajustadas / repartidas", className: `${NUM} text-xs`, render: (d) => textoTiendas(d, Y) },
             {
               clave: "avisos",
@@ -531,7 +531,7 @@ export function Importador() {
         </Alert>
       )}
 
-      <Card titulo="1 · Requisitos" descripcion="En este orden: primero el catálogo de láminas, después la corrida de Claudio vigente." nivel={2}>
+      <Card titulo="1 · Requisitos" descripcion="En este orden: primero el catálogo de láminas, después la corrida vigente del motor." nivel={2}>
         {opciones.error && (
           <Alert tono="alerta">
             <span className="block">No se pudieron leer los requisitos: {opciones.error}</span>

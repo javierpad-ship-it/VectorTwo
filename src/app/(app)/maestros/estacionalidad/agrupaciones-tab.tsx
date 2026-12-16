@@ -28,7 +28,7 @@ const TEMPORADA: SelectorCatalogo<FilaAgrupacion> = {
   obtener: (a) => a.temporada,
   sugerida: (a) => (a.temporada_sugerida_distinta ?? a.temporada_sugerida !== a.temporada ? a.temporada_sugerida : null),
   etiquetaSugerida: "Sugerida por sus líneas",
-  hint: "Las agrupaciones de invierno son las que afecta El Niño (M6). Toda temporada no se ajusta por periodos atípicos de invierno.",
+  hint: "Las agrupaciones de invierno son las que afecta El Niño. Toda temporada no se ajusta por periodos atípicos de invierno.",
   tonos: { invierno: "marca", verano: "alerta", todo_el_ano: "neutro" },
 };
 

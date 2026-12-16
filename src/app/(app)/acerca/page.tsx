@@ -54,7 +54,7 @@ const MODULOS: Modulo[] = [
 const MODULOS_FASE_2: Modulo[] = [
   {
     id: "M5",
-    nombre: "Carga de venta, costo y stock",
+    nombre: "Carga de venta y stock",
     detalle: "Histórico mensual de QlikView con reporte previo, conciliación y reemplazo mes a mes.",
     estado: "listo",
     href: "/planificacion/venta-stock",

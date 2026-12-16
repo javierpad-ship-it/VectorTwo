@@ -28,6 +28,7 @@ import {
   type FilaDesglose,
   type OrdenDesglose,
 } from "./vista-composicion";
+import { comportamientoDesplazamiento } from "@/components/ui/traer-a-la-vista";
 
 const NUM = "text-right font-mono tabular-nums";
 const pct = (x: number | null): string => (x === null ? "—" : `${formatearDecimal(x * 100, 1)} %`);
@@ -65,7 +66,7 @@ export function DesgloseGml({
   const claveResaltados = [...resaltados].sort().join(",");
   useEffect(() => {
     if (claveResaltados === "") return;
-    caja.current?.querySelector('tr[aria-current="true"]')?.scrollIntoView({ block: "center", behavior: "smooth" });
+    caja.current?.querySelector('tr[aria-current="true"]')?.scrollIntoView({ block: "center", behavior: comportamientoDesplazamiento() });
   }, [claveResaltados, d.id]);
 
   const ventaAnio = textoVentaAnio(anio, kPrima);
@@ -98,7 +99,7 @@ export function DesgloseGml({
           },
           { clave: "venta_anterior", titulo: String(anio - 1), ordenable: true, className: NUM, render: (f) => u(f.venta[0]) },
           { clave: "venta_anio", titulo: ventaAnio, ordenable: true, className: NUM, render: (f) => u(f.venta[1]) },
-          { clave: "claudio", titulo: `Claudio ${anio + 1}`, ordenable: true, className: NUM, render: (f) => u(f.claudio_siguiente) },
+          { clave: "claudio", titulo: `Motor ${anio + 1}`, ordenable: true, className: NUM, render: (f) => u(f.claudio_siguiente) },
           { clave: "vector2", titulo: `Vector2 ${anio + 1}`, ordenable: true, className: NUM, render: (f) => u(f.vector2_siguiente) },
           { clave: "parte", titulo: "Parte del total", ordenable: true, className: NUM, render: (f) => pct(f.parte) },
           { clave: "unidades", titulo: `${anio + 1} u`, ordenable: true, className: NUM, render: (f) => u(f.unidades_siguiente) },
@@ -125,7 +126,7 @@ export function DesgloseGml({
       />
       <p className="font-mono text-xs tabular-nums text-tinta">
         Total ({todas.length} GML): {anio - 1} {u(total.venta[0])} · {ventaAnio} {u(total.venta[1])}
-        {` · Claudio ${u(total.claudio_siguiente)} · Vector2 ${u(total.vector2_siguiente)} · ${anio + 1} u ${u(total.unidades_siguiente)}`}
+        {` · Motor ${u(total.claudio_siguiente)} · Vector2 ${u(total.vector2_siguiente)} · ${anio + 1} u ${u(total.unidades_siguiente)}`}
       </p>
       {rotuloParte && <p className="text-xs text-tinta-suave">{rotuloParte}</p>}
     </div>

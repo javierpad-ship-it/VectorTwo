@@ -159,7 +159,7 @@ export function CargasTab({ cargas, onCambio }: { cargas: ReturnType<typeof useC
     { clave: "fecha", titulo: "Fecha", render: (m) => <span className="whitespace-nowrap text-xs">{formatearFechaHora(m.carga?.publicada_at)}</span> },
     {
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       render: (m) => (
         <span className="flex gap-1">
           {m.estado === "cargado" && m.carga && (
@@ -242,6 +242,7 @@ export function CargasTab({ cargas, onCambio }: { cargas: ReturnType<typeof useC
         <div className="space-y-3">
           <Chips items={chips} activo={filtro} onCambiar={setFiltro} etiqueta="Filtrar meses" />
           <DataTable
+            etiqueta="Cargas por mes"
             columnas={columnas}
             filas={visibles}
             claveFila={(m) => m.periodo}

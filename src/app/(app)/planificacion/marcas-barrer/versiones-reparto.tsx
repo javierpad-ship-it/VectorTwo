@@ -58,7 +58,7 @@ export function VersionesReparto({
     { clave: "nota", titulo: "Nota", className: "min-w-40", render: (r) => r.nota ?? <span className="text-tinta-suave">—</span> },
     {
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       render: (r) => (
         <Button tamano="sm" variante="secundario" onClick={() => setVerVersion(r)} aria-label={`Ver las filas de la versión ${r.version}`}>
           Ver filas
@@ -70,7 +70,7 @@ export function VersionesReparto({
   return (
     <Card
       titulo="Versiones del reparto"
-      descripcion="Cada aprobación crea una versión nueva; la anterior queda guardada. M8 usa la vigente y no la recalcula."
+      descripcion="Cada aprobación crea una versión nueva; la anterior queda guardada. Compras usa la vigente y no la recalcula."
       acciones={
         analisis.vigente ? (
           <Button variante="secundario" onClick={() => setComparando(true)}>

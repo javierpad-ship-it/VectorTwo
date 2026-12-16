@@ -236,10 +236,10 @@ describe("avisos, foto y cabecera", () => {
     const anterior = textoCerradaMetodoAnterior(4) ?? "";
     expect(anterior).toContain("no están corregidos");
     expect(anterior).toContain("método 4 (antes de 0.14.0)");
-    expect(anterior).toContain("M8 la sigue usando con un aviso");
+    expect(anterior).toContain("Compras la sigue usando con un aviso");
     expect(anterior).toContain("la reemplazará");
     const cinco = textoCerradaMetodoAnterior(VERSION_METODO_MIN_NINO) ?? "";
-    expect(cinco).toBe("Se calculó con el método 5: la corrección de cola larga no tenía mínimo y corregía el año entero. Sigue sirviendo a M8 tal cual.");
+    expect(cinco).toBe("Se calculó con el método 5: la corrección de cola larga no tenía mínimo y corregía el año entero. Compras la sigue usando tal cual.");
     expect(cinco).not.toContain("antes de 0.14.0");
     expect(textoMetodoAnterior(true, 5)).toBe("Se calculó con el método 5: la corrección de cola larga no tenía mínimo y corregía el año entero. Recalcula una proyección en trabajo para aplicar el método nuevo.");
     expect(textoMetodoAnterior(true, 4)).toContain("antes de 0.14.0");

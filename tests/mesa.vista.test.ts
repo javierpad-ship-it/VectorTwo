@@ -146,15 +146,15 @@ describe("barra superior (§4.2)", () => {
     const k = kpisMesa(mesa(), Y, nombreApertura(opciones().aperturas));
     expect(k.map((x) => [x.titulo, x.valor])).toEqual([
       ["Aprobadas", "1 / 4"],
-      ["2027 Claudio · tiendas + Tienda Cinco", "12,000 + 1,200"],
+      ["2027 motor · tiendas + Tienda Cinco", "12,000 + 1,200"],
       ["2027 Vector2 · tiendas + Tienda Cinco", "11,500 + 1,100"],
       ["2027 aprobado · tiendas + Tienda Cinco", "1,800 + 150"],
     ]);
     expect(nombreApertura([])).toBe("aperturas");
   });
   it("línea de contexto: corte, fecha de la corrida, motor y la proyección de Vector2", () => {
-    expect(textoContexto(opciones(), mesa())).toBe("Claudio con venta hasta nov-26 (corrida del 02 dic 2026, motor v1) · Vector2: Proyección 2026 en trabajo (calculada el 30 nov 2026, 10:00)");
-    expect(textoContexto(opciones(), mesa({ proyeccion: null, corrida: null }))).toBe("Sin corrida de Claudio · Vector2: sin proyección en trabajo del año");
+    expect(textoContexto(opciones(), mesa())).toBe("Motor con venta hasta nov-26 (corrida del 02 dic 2026, motor v1) · Vector2: Proyección 2026 en trabajo (calculada el 30 nov 2026, 10:00)");
+    expect(textoContexto(opciones(), mesa({ proyeccion: null, corrida: null }))).toBe("Sin corrida del motor · Vector2: sin proyección en trabajo del año");
     expect(mesCorto("2026-11")).toBe("nov-26");
   });
   it("avisos: mes nuevo con «Recalcular» (no en solo lectura), GML sin lámina con enlace y sin proyección en trabajo", () => {
@@ -401,7 +401,7 @@ describe("cuerpos de ajustar, aprobar y retirar (§3.3): los acepta el esquema r
     expect(cuerpoAjustes(d, c.viva, e, eleccionInicial(d), { anio: Y, proyeccionId: null }, "borrador").corrida_id).toBe(ID.CORRIDA);
     expect(cuerpoAprobar(d, c.viva, e, eleccionInicial(d), { anio: Y, proyeccionId: null }).corrida_id).toBe(ID.CORRIDA);
     expect(c).toMatchObject({ editable: true, guardable: true });
-    expect(c.avisoGuardado).toBe("Esta lámina se ve con Claudio de la corrida de oct-26. Al guardar o aprobar se usa la corrida vigente de Claudio (nov-26); las cifras pueden cambiar.");
+    expect(c.avisoGuardado).toBe("Esta lámina se ve con el motor de la corrida de oct-26. Al guardar o aprobar se usa la corrida vigente del motor (nov-26); las cifras pueden cambiar.");
     expect(c.motivos).not.toContain(TEXTO_SIN_CORRIDA_GUARDADO);
     // Sin corrida de guardado: corrida_id nulo, no se puede guardar ni aprobar y el motivo lo dice.
     const sin = detalleAprobada({ corrida: d.corrida, corrida_guardado: null });
@@ -417,7 +417,7 @@ describe("cuerpos de ajustar, aprobar y retirar (§3.3): los acepta el esquema r
     expect(textoCorridaGuardado(detalle())).toBeNull();
     expect(textoCorridaGuardado(detalle({ corrida_guardado: null }))).toBeNull();
     expect(textoCorridaGuardado(detalle({ corrida: { ...detalle().corrida!, k_prima: "2026-10", vigente: false, de_la_foto: true }, corrida_guardado: { id: ID.CORRIDA, k_prima: "2026-11", es_la_mostrada: false } }))).toBe(
-      "Esta lámina se ve con Claudio de la corrida de oct-26. Al guardar o aprobar se usa la corrida vigente de Claudio (nov-26); las cifras pueden cambiar."
+      "Esta lámina se ve con el motor de la corrida de oct-26. Al guardar o aprobar se usa la corrida vigente del motor (nov-26); las cifras pueden cambiar."
     );
   });
   it("retirar con nota ≥ 10 es válido; con menos, el esquema lo rechaza", () => {
@@ -452,10 +452,10 @@ describe("textos, errores y concurrencia (§3.5, §4.5)", () => {
     expect(textoAprobacion(detalleAprobada({ aprobacion_vigente: { ...av, origen: "mesa", importada: false, fecha_origen: null } }))).toBe("Aprobada por Planner A (planner) el 01 dic 2026, 10:00.");
   });
   it("cabecera de la tabla: corrida vigente o la de la foto (sin «Claudio del prototipo», E1c)", () => {
-    expect(textoCorridaTabla(detalle().corrida)).toBe("Claudio con venta hasta nov-26");
-    expect(textoCorridaTabla({ ...detalle().corrida!, k_prima: "2026-10", vigente: false, de_la_foto: true })).toBe("Claudio de la corrida de oct-26 (la de la aprobación)");
+    expect(textoCorridaTabla(detalle().corrida)).toBe("Motor con venta hasta nov-26");
+    expect(textoCorridaTabla({ ...detalle().corrida!, k_prima: "2026-10", vigente: false, de_la_foto: true })).toBe("Motor de la corrida de oct-26 (la de la aprobación)");
     expect(textoCorridaTabla({ ...detalle().corrida!, origen: "prototipo" })).not.toMatch(/prototipo/);
-    expect(textoCorridaTabla(null)).toBe("Sin corrida de Claudio");
+    expect(textoCorridaTabla(null)).toBe("Sin corrida del motor");
   });
   it("acción por código: lamina_cambio y fuentes_cambiaron recargan; sin_corrida recalcula; los de regla no ofrecen reintentar", () => {
     expect(accionDeError("lamina_cambio")).toBe("recargar_lamina");
@@ -611,15 +611,15 @@ describe("Excel de la mesa (§8)", () => {
     expect(plan).toHaveLength(3);
     const cab = plan[0] as string[];
     expect(cab).toContain(`Tienda Cinco ${Y + 1} Vector2`);
-    expect(cab).toContain(`Cierre ${Y} Claudio con ajustes`);
+    expect(cab).toContain(`Cierre ${Y} motor con ajustes`);
     const col = (t: string) => cab.indexOf(t);
     const [pend, aprob] = [plan[1], plan[2]];
     expect(pend[col("Lámina")]).toBe("Polos urbanos");
-    expect(pend[col(`${Y + 1} tiendas Claudio con ajustes`)]).toBe(2497);
+    expect(pend[col(`${Y + 1} tiendas motor con ajustes`)]).toBe(2497);
     expect(pend[col(`Aprobado ${Y + 1} total`)]).toBeNull();
     expect(pend[col("Estado")]).toBe("Pendiente");
     expect(aprob[col(`Aprobado ${Y + 1} total`)]).toBe(2797);
-    expect(aprob[col(`Fuente ${Y + 1}`)]).toBe("Claudio");
+    expect(aprob[col(`Fuente ${Y + 1}`)]).toBe("Motor");
     expect(aprob[col("Mix fijado")]).toBe("Valor 20 %");
     expect(aprob[col("Nota")]).toBe("Se sigue a Claudio.");
     expect(aprob[col("Quién")]).toBe("Planner A");

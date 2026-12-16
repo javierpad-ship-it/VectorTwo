@@ -159,12 +159,12 @@ export function cifraDeFuente(c: CifrasAnioApi, fuente: Fuente, manual: number |
   return manual;
 }
 
-export const ROTULOS_FUENTE: Record<Fuente, string> = { claudio: "Claudio con ajustes", vector2: "Vector2", luis: "Luis", manual: "otra cifra" };
+export const ROTULOS_FUENTE: Record<Fuente, string> = { claudio: "Motor con ajustes", vector2: "Vector2", luis: "Plan comercial", manual: "otra cifra" };
 /** Rótulo de la fuente aprobada cuando hay ajustes guardados después de la aprobación (sin repetir «con ajustes» en Claudio). */
 export const ROTULOS_SIN_APROBAR: Record<Fuente, string> = {
-  claudio: "Claudio con ajustes sin aprobar",
+  claudio: "Motor con ajustes sin aprobar",
   vector2: "Vector2 con ajustes sin aprobar",
-  luis: "Luis con ajustes sin aprobar",
+  luis: "Plan comercial con ajustes sin aprobar",
   manual: "Otra cifra con ajustes sin aprobar",
 };
 

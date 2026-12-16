@@ -119,7 +119,7 @@ export function motivoRechazoArchivarCerrada(args: { estado: EstadoProyeccion; a
   return {
     status: 409,
     codigo: "ultima_cerrada",
-    mensaje: `Esta es la proyección cerrada de ${args.anio}: si la archivas, Presupuesto (M8) se queda sin proyección para ese año hasta que cierres otra. Confírmalo para archivarla.`,
+    mensaje: `Esta es la proyección cerrada de ${args.anio}: si la archivas, Compras se queda sin proyección para ese año hasta que cierres otra. Confírmalo para archivarla.`,
   };
 }
 

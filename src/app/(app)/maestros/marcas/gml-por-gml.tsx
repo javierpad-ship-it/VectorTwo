@@ -130,7 +130,7 @@ export function GmlPorGml({
   const columnas: Columna<FilaNodo>[] = [
     {
       clave: "sel",
-      titulo: "",
+      titulo: "Seleccionar", tituloOculto: true,
       render: (f) => (
         <Checkbox
           checked={nodosSel.has(f.id)}
@@ -197,7 +197,7 @@ export function GmlPorGml({
           <span className="flex flex-wrap items-center gap-1">
             <span className="font-mono">{f.estado.relevantes_vigentes}</span>
             {exceso.length > 0 && (
-              <span title={`Más de 4 en ${exceso.map((a) => a.nombre).join(", ")}: Javier habló de 3 o 4; es un aviso, no un tope.`}>
+              <span title={`Más de 4 en ${exceso.map((a) => a.nombre).join(", ")}: lo habitual son 3 o 4; es un aviso, no un tope.`}>
                 <Badge tono="alerta">Más de 4</Badge>
               </span>
             )}
@@ -207,7 +207,7 @@ export function GmlPorGml({
     },
     {
       clave: "abrir",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "text-right",
       render: (f) => (
         <Button variante={f.id === abiertoId ? "primario" : "fantasma"} tamano="sm" onClick={() => setAbiertoId(f.id === abiertoId ? null : f.id)} aria-pressed={f.id === abiertoId}>

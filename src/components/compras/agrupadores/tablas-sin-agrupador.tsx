@@ -34,7 +34,7 @@ export function TablaEntregasSinEmbarque({
   const columnas: Columna<EntregaSinEmbarqueApi>[] = [
     {
       clave: "marca",
-      titulo: "",
+      titulo: "Seleccionar", tituloOculto: true,
       render: (e) => <Checkbox checked={seleccion.has(e.entrega_id)} onChange={(v) => onAlternar(e.entrega_id, v)} label={`Marcar ${e.compra.numero}, ${textoLinea(e.linea)}, ${mesCorto(e.periodo)}`} />,
     },
     { clave: "compra", titulo: "Compra", render: (e) => enlaceCompra(e.compra.id, e.compra.numero) },
@@ -67,7 +67,7 @@ export function TablaCompras({
   conOrigen?: boolean;
 }) {
   const columnas: Columna<CompraFila>[] = [
-    { clave: "marca", titulo: "", render: (c) => <Checkbox checked={seleccion.has(c.id)} onChange={(v) => onAlternar(c.id, v)} label={`Marcar la compra ${c.numero}`} /> },
+    { clave: "marca", titulo: "Seleccionar", tituloOculto: true, render: (c) => <Checkbox checked={seleccion.has(c.id)} onChange={(v) => onAlternar(c.id, v)} label={`Marcar la compra ${c.numero}`} /> },
     { clave: "compra", titulo: "Compra", render: (c) => enlaceCompra(c.id, c.numero) },
     { clave: "proveedor", titulo: "Proveedor", render: (c) => <span className="text-xs">{c.proveedor.nombre}</span> },
     { clave: "fecha", titulo: "Fecha", render: (c) => <span className="whitespace-nowrap text-xs">{fechaPantalla(c.fecha_compra)}</span> },

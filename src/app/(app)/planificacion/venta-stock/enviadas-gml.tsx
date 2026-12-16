@@ -74,7 +74,7 @@ export function EnviadasGml({
       ? [
           {
             clave: "asignar",
-            titulo: "",
+            titulo: "Acciones", tituloOculto: true,
             render: (d: EnviadaGmlInforme) => {
               const origenes = origenesDe(d);
               if (origenes.length === 0) return null;

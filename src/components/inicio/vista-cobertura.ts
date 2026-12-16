@@ -111,6 +111,25 @@ export const textoFactor = (k: number): string => `×${formatearDecimal(k, 2)}`;
 /** Nombre de cada banda, siempre visible junto a su color (las dos rojas, quiebre y exceso, no se distinguen solo por el color). */
 export const NOMBRE_BANDA: Record<BandaImi, string> = { quiebre: "Quiebre", bajo: "Bajo", sano: "Sano", exceso: "Exceso" };
 
+/**
+ * UX 10 · A2 (decisión 497): glifo de cada banda junto a la cifra, para que la banda no dependa solo del color. Quiebre `▼▼` (lo más urgente, la
+ * marca más fuerte), bajo `▼` y exceso `▲` (el vocabulario de la 358), sano sin glifo (el hueco es la señal). U+25BC y U+25B2, sin selector de
+ * variación: no tienen presentación de emoji por defecto.
+ */
+export const GLIFO_BANDA: Record<BandaImi, "" | "▼" | "▼▼" | "▲"> = { quiebre: "▼▼", bajo: "▼", sano: "", exceso: "▲" };
+
+/** Glifo de la celda de IMI: sale de `bandaDe` (valor real, sin redondear: decisión 480). `""` sin banda o en sano. */
+export function glifoCeldaImi(imi: Imi, p: Banda): string {
+  const b = bandaDe(imi, p);
+  return b === null ? "" : GLIFO_BANDA[b];
+}
+
+/** Lectura de la celda para el lector de pantalla: el nombre de la banda o «sin IMI». */
+export function lecturaCeldaImi(imi: Imi, p: Banda): string {
+  const b = bandaDe(imi, p);
+  return b === null ? "sin IMI" : NOMBRE_BANDA[b];
+}
+
 /** Rango corto de la banda con los parámetros: «< 2», «2–4», «4–8», «> 8». */
 export function rangoBanda(b: BandaImi, p: Banda): string {
   switch (b) {
@@ -210,13 +229,13 @@ export function detalleLlegadas(l: SumaLlegadas): string {
 export function textoAvisoLinea(codigo: CodigoAvisoLinea, anio: number): string {
   switch (codigo) {
     case "sin_plan":
-      return "Sin plan: la mesa no tiene decisión ni propuesta de Claudio para esta línea; su venta es 0.";
+      return "Sin plan: la mesa no tiene decisión ni propuesta del motor por tienda para esta línea; su venta es 0.";
     case "cierre_menor_que_vendido":
       return `El cierre de ${anio} es menor que lo ya vendido: el resto del año va en 0.`;
     case "apertura_sin_valor":
       return "Una tienda que abre (apertura) no tiene cifra: suma 0.";
     case "aprobacion_desactualizada":
-      return "Tiene aprobación, pero su composición cambió después: se usa la propuesta de Claudio.";
+      return "Tiene aprobación, pero su composición cambió después: se usa la propuesta del motor por tienda.";
     case "curva_de_grupo":
       return `Sus GML no tienen venta proyectada en ${anio + 1}: la venta se reparte con la curva de su mundo.`;
     case "curva_plana":

@@ -120,11 +120,13 @@ function BarraSuperior({
             </Button>
             {!o.solo_lectura && (
               <Button variante="secundario" className="h-11!" onClick={onRecalcular} disabled={ocupado}>
-                {ocupado ? "Recalculando…" : "Recalcular Claudio"}
+                {ocupado ? "Recalculando…" : "Recalcular el motor"}
               </Button>
             )}
           </span>
         </div>
+        {/* UX 10 · B4: los `<h3>` de los indicadores quedan bajo un `<h2>` (sin saltos de nivel de título). */}
+        {m && <h2 className="sr-only">Resumen de la mesa</h2>}
         {m && (
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
             {kpisMesa(m, anio, apertura).map((k) => (
@@ -157,7 +159,7 @@ function BarraSuperior({
                   <span className="block">{a.texto}</span>
                   {a.accion === "recalcular" && (
                     <Button variante="secundario" className="mt-2 h-11! px-5!" onClick={onRecalcular} disabled={ocupado}>
-                      Recalcular Claudio
+                      Recalcular el motor
                     </Button>
                   )}
                   {a.accion === "ver_laminas" && (
@@ -422,7 +424,7 @@ export function MesaPanel({ esAdmin = false }: { esAdmin?: boolean } = {}) {
     setMensajeBarra(
       (r.valor.repetida
         ? "La corrida vigente ya tenía estos datos y parámetros: no se creó otra."
-        : `Claudio recalculado con venta hasta ${mesCorto(r.valor.k_prima)}. Las láminas aprobadas conservan su foto; las pendientes muestran la corrida nueva.`) +
+        : `Motor por tienda recalculado con venta hasta ${mesCorto(r.valor.k_prima)}. Las láminas aprobadas conservan su foto; las pendientes muestran la corrida nueva.`) +
         textoGmlAOtras(r.valor.gml_a_otras)
     );
     await recargarTodo();
@@ -460,7 +462,7 @@ export function MesaPanel({ esAdmin = false }: { esAdmin?: boolean } = {}) {
       <div className="max-w-3xl">
         <h1 className="text-2xl font-semibold">Mesa de decisión anual</h1>
         <p className="mt-1 text-sm text-tinta-suave">
-          Lámina por lámina, compara la proyección por tienda de Claudio con Vector2 y con el plan de Luis, corrige tiendas, reparte por agrupación de marca y aprueba el cierre de {anio} y el
+          Lámina por lámina, compara el motor por tienda con Vector2 y con el plan comercial, corrige tiendas, reparte por agrupación de marca y aprueba el cierre de {anio} y el
           objetivo de {anio + 1}. Cada aprobación queda como versión con la foto de lo que se vio.
         </p>
       </div>
@@ -515,12 +517,12 @@ export function MesaPanel({ esAdmin = false }: { esAdmin?: boolean } = {}) {
 
       {o && vacio && (
         <EmptyState
-          titulo="Todavía no hay una corrida de Claudio con la venta de Vector2"
-          detalle="Recalcula Claudio para trabajar la mesa: las láminas pendientes muestran Claudio «—» hasta entonces, y el catálogo de láminas se crea con la corrida vigente."
+          titulo="Todavía no hay una corrida del motor por tienda con la venta de Vector2"
+          detalle="Recalcula el motor para trabajar la mesa: las láminas pendientes muestran «—» en «Motor» hasta entonces, y el catálogo de láminas se crea con la corrida vigente."
         >
           {puedeRecalcular && (
             <Button className="h-11! px-5!" onClick={() => void recalcular()} disabled={accionCorrida.ocupado}>
-              {accionCorrida.ocupado ? "Recalculando…" : "Recalcular Claudio"}
+              {accionCorrida.ocupado ? "Recalculando…" : "Recalcular el motor"}
             </Button>
           )}
         </EmptyState>

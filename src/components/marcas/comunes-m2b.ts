@@ -194,6 +194,6 @@ export function textoConfirmarModalidad(o: { nombre: string; de: ModalidadEfecti
   }
   if (o.tieneReparto === true) partes.push("El reparto vigente quedará obsoleto (configuración cambiada): no se recalcula solo y habrá que aprobarlo de nuevo.");
   else if (o.tieneReparto === null) partes.push("Si tiene un reparto aprobado en Marcas al barrer, quedará obsoleto (configuración cambiada).");
-  partes.push("Las proyecciones de M7 en trabajo quedarán marcadas como desactualizadas.");
+  partes.push("Las proyecciones en trabajo quedarán marcadas como desactualizadas.");
   return partes.join("\n\n");
 }

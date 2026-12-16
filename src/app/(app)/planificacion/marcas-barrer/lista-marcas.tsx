@@ -165,7 +165,7 @@ export function ListaMarcas({
     },
     {
       clave: "abrir",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       render: (m) => (
         <Button tamano="sm" variante="secundario" onClick={() => onAbrir(m.id)} aria-label={`Abrir ${m.nombre}`}>
           Abrir
@@ -288,6 +288,7 @@ export function ListaMarcas({
             />
           ) : (
             <DataTable
+              etiqueta="Marcas al barrer y mixtas"
               columnas={columnas}
               filas={visibles}
               claveFila={(m) => m.id}

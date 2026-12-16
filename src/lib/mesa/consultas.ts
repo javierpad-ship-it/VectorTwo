@@ -33,7 +33,7 @@ const enteroONulo = (v: unknown): number | null => {
 };
 
 export const MENSAJE_MESA_LENTA = "La mesa tardó demasiado en leerse. Vuelve a intentarlo en un minuto (la segunda vez suele salir de la caché).";
-export const MENSAJE_MOTOR_LENTO = "Leer la venta para Claudio tardó demasiado y se canceló. No se guardó ninguna corrida: vuelve a intentarlo en un minuto.";
+export const MENSAJE_MOTOR_LENTO = "Leer la venta para el motor por tienda tardó demasiado y se canceló. No se guardó ninguna corrida: vuelve a intentarlo en un minuto.";
 
 // ─── Tablas ───
 

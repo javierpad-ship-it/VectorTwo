@@ -149,7 +149,7 @@ export function EfectoNinoDetalle({ resultado }: { resultado: AgrupacionResultad
               ))}
             </div>
             <p className="text-xs text-tinta-suave">
-              Diagnóstico por agrupación. El factor que recibe M7 es el de la temporada: ver la pestaña Años Niño.
+              Diagnóstico por agrupación. El factor que recibe la proyección es el de la temporada: ver la pestaña Años Niño.
             </p>
           </section>
         )}

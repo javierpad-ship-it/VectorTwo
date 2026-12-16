@@ -11,6 +11,8 @@ import {
   detalleLlegadas,
   enlaceFlujo,
   enlaceMesa,
+  glifoCeldaImi,
+  lecturaCeldaImi,
   mesPantalla,
   textoAvisoLinea,
   textoFactor,
@@ -40,7 +42,7 @@ const CLASE_FILA: Record<FilaGrilla["nivel"], string | undefined> = {
  */
 export const CLASE_PUNTO_AVISO = "-my-0.5 min-h-6 min-w-6 shrink-0 justify-center rounded-full hover:bg-neutro-suave";
 
-const CLASE_ENLACE = "font-medium text-marca-oscura underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
+const CLASE_ENLACE = "inline-flex min-h-6 items-center font-medium text-marca-oscura underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca";
 
 export function GrillaCobertura({
   filas,
@@ -97,7 +99,7 @@ export function GrillaCobertura({
       clave: "venta",
       titulo: "Venta Mesa",
       unidad: rango ? `u · ${rango}` : "u",
-      ayuda: `Venta de la grilla según la Mesa de decisión ${api.anio}: lo aprobado o, sin decisión vigente, la propuesta de Claudio con sus ajustes y las tiendas que abren.`,
+      ayuda: `Venta de la grilla según la Mesa de decisión ${api.anio}: lo aprobado o, sin decisión vigente, la propuesta del motor por tienda con sus ajustes y las tiendas que abren.`,
       className: "text-right whitespace-nowrap",
       render: (f) => <span className="num">{unidades(f.venta)}</span>,
     });
@@ -111,9 +113,21 @@ export function GrillaCobertura({
       className: "text-right whitespace-nowrap",
       render: (f) => {
         const imi = f.imi[i] ?? null;
+        const glifo = glifoCeldaImi(imi, p);
+        const lectura = lecturaCeldaImi(imi, p);
+        // UX 10 · A2 (decisión 497): la banda no depende solo del color. El glifo se ve (`aria-hidden`) y el nombre de la banda se lee (`sr-only`,
+        // anclado por `relative` dentro del contenedor que desplaza, como `CifraImi`). Los dos con `select-none`: copiar la columna da solo la cifra.
+        // QA H2: glifo a 0,6 em, interletrado −0,1 em (los dos «▼» de quiebre quedan juntos) y `-mr-1` sobre el `px-1.5` de la celda. Con 0,7 em
+        // la columna de mes pasó de 94 a 106 px a 1366 px («sin venta ▲», la celda más ancha); así crece unos 4,5 px en vez de 12.
         return (
-          <span className={`num block rounded px-1.5 py-0.5 text-center ${claseCeldaImi(imi, p)}`} title={tituloCeldaImi(m, f.end[i] ?? 0, f.avg[i] ?? 0, p.meses_promedio)}>
-            {textoImi(imi)}
+          <span className={`num relative block rounded px-1.5 py-0.5 text-center ${claseCeldaImi(imi, p)}`} title={tituloCeldaImi(m, f.end[i] ?? 0, f.avg[i] ?? 0, p.meses_promedio)}>
+            {imi === null ? <span aria-hidden="true">{textoImi(imi)}</span> : textoImi(imi)}
+            {glifo && (
+              <span aria-hidden="true" className="-mr-1 ml-px select-none text-[0.6em] tracking-[-0.1em]">
+                {glifo}
+              </span>
+            )}
+            <span className="sr-only select-none">{imi === null ? lectura : `, ${lectura}`}</span>
           </span>
         );
       },
@@ -230,11 +244,11 @@ function CeldaLinea({
           {cifrasPlan && l.aprobada && <Badge tono="exito">Aprobada</Badge>}
           {escalada && k !== null && (
             <Ayuda titulo="Escalada al objetivo de Infantil" forma="linea" disparador={<Badge tono="aviso">{textoFactor(k)}</Badge>}>
-              Sin decisión vigente: la propuesta de Claudio (con sus ajustes y aperturas) se multiplica por {textoFactor(k)} para que Infantil llegue a su objetivo.
+              Sin decisión vigente: la propuesta del motor por tienda (con sus ajustes y aperturas) se multiplica por {textoFactor(k)} para que Infantil llegue a su objetivo.
             </Ayuda>
           )}
           {abreMesa && (
-            <EnlaceFila href={flujo.href} className={`inline-flex items-center text-xs tactil:min-h-11 ${CLASE_ENLACE}`}>
+            <EnlaceFila href={flujo.href} className={`inline-flex items-center text-xs tactil:min-h-11 min-h-6 ${CLASE_ENLACE}`}>
               Llegadas<span className="sr-only">: {flujo.rotulo}</span>
             </EnlaceFila>
           )}

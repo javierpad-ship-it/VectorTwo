@@ -209,7 +209,7 @@ export function MapeosTab({ mapeos: m }: { mapeos: ReturnType<typeof useMapeos> 
     },
     {
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       render: (x) => {
         const quieto = ocupado !== null;
         const nombre = textoOrigen(x.origen);
@@ -282,6 +282,7 @@ export function MapeosTab({ mapeos: m }: { mapeos: ReturnType<typeof useMapeos> 
             <Input type="search" value={consulta} onChange={(e) => setConsulta(e.target.value)} placeholder="Origen, destino o nota (sin tildes está bien)" />
           </Field>
           <DataTable
+            etiqueta="Mapeos"
             columnas={columnas}
             filas={visibles}
             claveFila={(x) => x.id}

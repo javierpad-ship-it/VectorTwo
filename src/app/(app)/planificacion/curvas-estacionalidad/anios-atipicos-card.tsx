@@ -27,7 +27,7 @@ export function AniosAtipicosCard({ porTemporada }: { porTemporada: AniosDeTempo
           <FilaTemporada key={t.temporada} {...t} />
         ))}
         <p className="text-xs text-tinta-suave">
-          M7 lee esta lista por temporada al proyectar.
+          La proyección lee esta lista por temporada.
         </p>
       </div>
     </Card>

@@ -298,8 +298,11 @@ describe("pulidos de QA", () => {
 
   it("Field sin error no agrega atributos de más", () => {
     const h = html(campo({ label: "Nombre", hint: "Ayuda" }, createElement(Input)));
-    expect(h).not.toContain("aria-describedby");
-    expect(h).not.toContain("aria-invalid");
+    // UX 10 · QA H1: la ayuda va fuera del `<label>` y el control la enlaza (antes entraba en el nombre accesible); solo eso.
+    const describe = /aria-describedby="([^"]+)"/.exec(h)?.[1] ?? "";
+    expect(h).toContain(`<span id="${describe}" class="mt-1 block text-xs text-tinta-suave">Ayuda</span>`);
+    expect(html(campo({ label: "Nombre" }, createElement(Input)))).not.toContain("aria-describedby");
+    expect(h).not.toContain('aria-invalid="'); // UX 10: la clase `aria-invalid:border-alerta` del kit sí va siempre
     expect(h).toContain("Ayuda");
   });
 

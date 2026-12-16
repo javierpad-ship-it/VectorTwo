@@ -49,7 +49,7 @@ export function ChipsMultiples({
                 : "border-borde bg-superficie text-tinta-suave hover:bg-neutro-suave hover:text-tinta"
             }`}
           >
-            <span aria-hidden className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded-sm border text-[10px] leading-none ${marcado ? "border-marca bg-marca text-white" : "border-borde"}`}>
+            <span aria-hidden className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded-sm border text-[10px] leading-none ${marcado ? "border-marca bg-marca text-white" : "border-borde-control"}`}>
               {marcado ? "✓" : ""}
             </span>
             {c.label}

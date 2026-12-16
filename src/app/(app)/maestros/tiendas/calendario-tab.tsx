@@ -88,7 +88,7 @@ export function CalendarioTab({
         <TarjetaResumen titulo="Sin fecha de apertura" valor={resumen?.sin_fecha_apertura} tono={sinFechaApertura.length > 0 ? "alerta" : "neutro"}>
           {sinFechaApertura.length > 0 && (
             <div className="mt-2 space-y-2 text-xs">
-              <p className="text-tinta-suave">Quedan Planificadas y la proyección (M7) no sabrá desde cuándo venden. Completa la fecha en la pestaña Tiendas.</p>
+              <p className="text-tinta-suave">Quedan Planificadas y la proyección no sabrá desde cuándo venden. Completa la fecha en la pestaña Tiendas.</p>
               <ul className="flex flex-wrap gap-1">
                 {sinFechaApertura.map((t) => (
                   <li key={t.id} className="rounded-md border border-borde bg-superficie px-1.5 py-0.5 font-mono text-tinta" title={t.nombre}>

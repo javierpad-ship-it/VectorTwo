@@ -121,7 +121,7 @@ export function UbicacionesTab({
     },
     {
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "text-right",
       render: (u) => (
         <div className="flex justify-end gap-1">
@@ -169,6 +169,7 @@ export function UbicacionesTab({
 
       <Card titulo={`Ubicaciones ignoradas (${ubicaciones.length})`}>
         <DataTable
+          etiqueta="Ubicaciones ignoradas"
           columnas={columnas}
           filas={ubicaciones}
           claveFila={(u) => u.id}

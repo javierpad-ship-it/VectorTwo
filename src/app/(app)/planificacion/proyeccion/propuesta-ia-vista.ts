@@ -284,9 +284,9 @@ export function textoMetaDetalle(g: GMIaResumenApi): string | null {
 
 /** Las dos cifras de la meta (rev. M13): la de M7 y la vista previa de Curvas. */
 export function textoDosCifrasMeta(metaGm: number, vistaPrevia: number | null): string {
-  const base = `en filas de M7: ${unidades(metaGm)} u`;
+  const base = `en filas de la proyección: ${unidades(metaGm)} u`;
   if (vistaPrevia === null) return `${base} · vista previa de Curvas: no disponible`;
-  return `${base} · vista previa de Curvas: ${unidades(vistaPrevia)} u (Curvas la calcula por curva y agrupación; M7, por fila con su propia base: difieren por la cola larga, filas sin curva y redondeos)`;
+  return `${base} · vista previa de Curvas: ${unidades(vistaPrevia)} u (Curvas la calcula por curva y agrupación; la proyección, por fila con su propia base: difieren por la cola larga, filas sin curva y redondeos)`;
 }
 
 /** «Fuera de la meta: aperturas 2027 1 240 u · cierres 0 · líneas nuevas de 2027: se planifican aparte». */

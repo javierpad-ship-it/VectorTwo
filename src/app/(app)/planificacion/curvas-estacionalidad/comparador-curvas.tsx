@@ -26,7 +26,9 @@ export function ComparadorCurvas({
           <caption className="sr-only">Participación mensual de la curva propuesta y de la aprobada, y su diferencia en puntos porcentuales.</caption>
           <thead className="bg-neutro-suave text-xs text-tinta-suave">
             <tr>
-              <th scope="col" className="px-3 py-2 text-left font-medium" />
+              <th scope="col" className="px-3 py-2 text-left font-medium">
+                <span className="sr-only">Curva</span>
+              </th>
               {MESES_CORTOS.map((m) => (
                 <th key={m} scope="col" className="px-2 py-2 text-right font-medium uppercase">
                   {m}

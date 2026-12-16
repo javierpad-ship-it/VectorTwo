@@ -19,7 +19,7 @@ export const COLUMNAS_REGLAS = [
   { clave: "max", titulo: "IMI máx" },
   { clave: "directo", titulo: "% directo" },
   { clave: "del_cd", titulo: "% del CD" },
-  { clave: "observado", titulo: "% observado (M8)" },
+  { clave: "observado", titulo: "% observado (Compras)" },
   { clave: "aplicable", titulo: "Aplicable" },
   { clave: "nota", titulo: "Nota" },
 ] as const;

@@ -290,7 +290,7 @@ describe("T4: importador de compras con VIAJE, EMBARQUE y PAQUETE", () => {
   it("el reporte de agrupadores cuenta lo asignado, lo que no cambia y lo omitido, y dice el motivo y los avisos", () => {
     expect(totalesAgrupadores(filasAgrupador())).toEqual({ asignado: 1, sin_cambio: 1, omitido: 1, no_asignado: 0 });
     const h = html(createElement(ReporteAgrupadoresCompras, { filas: filasAgrupador(), aplicado: false }));
-    for (const t of ["Viaje, embarque y paquete (3)", "Se asignarán", "Sin cambio", "Omitidas por su agrupador", "Viaje 261001", "Embarque 261101", "P 261101", "El embarque no existe", "El viaje está cerrado", "Ya está asignada a otro embarque"]) expect(h, t).toContain(t);
+    for (const t of ["Viaje, embarque y paquete (3)", "Se asignarán", "Sin cambio", "Omitidas por su viaje o embarque", "Viaje 261001", "Embarque 261101", "P 261101", "El embarque no existe", "El viaje está cerrado", "Ya está asignada a otro embarque"]) expect(h, t).toContain(t);
   });
 
   it("al aplicar, una asignación que falló se avisa y se explica que reimportar la completa", () => {

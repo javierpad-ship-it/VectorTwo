@@ -1,13 +1,25 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import type { PerfilCliente } from "@/lib/auth/roles";
 import { ProveedorCatalogos } from "@/lib/catalogos/contexto";
+import { traerALaVista } from "@/components/ui/traer-a-la-vista";
 import { anchoDeRuta, puedeVerRuta } from "@/lib/nav";
 import { BotonMenu } from "./boton-menu";
 import { Sidebar } from "./sidebar";
+
+/** UX 10 · M1: el destino de «Saltar al contenido». Es el único `id="contenido"` de `src/`. */
+export const ID_CONTENIDO = "contenido";
+
+/** Enfoca `<main>` sin desplazar dos veces ni escribir `#contenido` en la URL, y después lo trae a la vista. */
+function saltarAlContenido(e: MouseEvent<HTMLAnchorElement>) {
+  e.preventDefault();
+  const main = document.getElementById(ID_CONTENIDO);
+  main?.focus({ preventScroll: true });
+  traerALaVista(main, { bloque: "start" });
+}
 
 /** Desde este ancho el menú es la columna fija del escritorio (`lg:`): si la ventana llega a él con el menú del celular abierto, se cierra. */
 const CONSULTA_ESCRITORIO = "(min-width: 1024px)";
@@ -54,6 +66,18 @@ export function AppShell({ perfil, children }: { perfil: PerfilCliente; children
     // UX 6 (§3.3.2): el dueño (perfil y rol del layout) de los catálogos que guarda la caché de la pestaña, para el menú y la página.
     <ProveedorCatalogos perfil={perfil}>
       <div className="flex min-h-full flex-1">
+        {/* UX 10 · M1 (decisión 499): el primer elemento enfocable de la app, antes del menú. Es un `<a>` nativo (un ancla de la misma página, no
+            una navegación): el clic enfoca `<main>` sin escribir `#contenido` en la URL (las pantallas guardan su estado en ella, decisión 459).
+            Con el menú del celular abierto queda inerte, como la columna a la que apunta (447). El relleno va con `focus:`: `not-sr-only`
+            pone `padding: 0` después de `px-4`/`py-2`. */}
+        <a
+          href={`#${ID_CONTENIDO}`}
+          inert={menuAbierto}
+          onClick={saltarAlContenido}
+          className="sr-only rounded-md bg-superficie text-sm font-medium text-marca-oscura shadow-lg focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:px-4 focus:py-2 focus-visible:outline-2 focus-visible:outline-marca tactil:min-h-11"
+        >
+          Saltar al contenido
+        </a>
         <Suspense fallback={null}>
           <Sidebar perfil={perfil} abierto={menuAbierto} onCerrar={cerrarMenu} />
         </Suspense>
@@ -64,7 +88,7 @@ export function AppShell({ perfil, children }: { perfil: PerfilCliente; children
             <BotonMenu ref={botonMenu} abierto={menuAbierto} onAbrir={() => setMenuAbierto(true)} />
             <Image src="/marca/logo-horizontal.png" alt="Vector Two" width={1200} height={340} className="h-7 w-auto" />
           </header>
-          <main className="min-w-0 flex-1 px-4 py-6 lg:px-8">
+          <main id={ID_CONTENIDO} tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 outline-none lg:px-8">
             {/* Informe de UX (A1): las pantallas de tablas (`ancho: "amplio"` en nav.ts) usan todo el ancho con tope de 1800 px; el resto, la columna de 1152 px. */}
             <div className={`mx-auto w-full ${anchoDeRuta(pathname) === "amplio" ? "max-w-[1800px]" : "max-w-6xl"}`}>
               {/* UX 6 (§3.2.2): en una ruta que el rol no ve, un aviso breve hasta que el efecto de arriba lleva a Inicio (antes, la columna en

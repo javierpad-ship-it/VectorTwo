@@ -97,7 +97,7 @@ export function TiendasDesconocidas({
     { clave: "stock", titulo: "Stock a costo", className: "text-right font-mono", render: (t) => formatearSoles(t.stock_valorizado) },
     {
       clave: "ignorar",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       render: (t) =>
         t.valor === "" ? null : (
           <Button

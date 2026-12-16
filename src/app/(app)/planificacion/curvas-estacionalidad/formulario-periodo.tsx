@@ -187,7 +187,7 @@ export function CamposPeriodo({
         ) : null}
         {sinCargar.length > 0 && (
           <p className="text-alerta">
-            {resumirMeses(sinCargar)} todavía {sinCargar.length === 1 ? "no está cargado" : "no están cargados"} en M5: el periodo aplicará cuando{" "}
+            {resumirMeses(sinCargar)} todavía {sinCargar.length === 1 ? "no está cargado" : "no están cargados"} en Venta y stock: el periodo aplicará cuando{" "}
             {sinCargar.length === 1 ? "lo esté" : "lo estén"}.
           </p>
         )}

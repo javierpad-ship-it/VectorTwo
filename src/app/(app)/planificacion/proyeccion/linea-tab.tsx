@@ -60,6 +60,7 @@ import {
   vecinas,
   type FiltroVista,
 } from "./vista";
+import { comportamientoDesplazamiento } from "@/components/ui/traer-a-la-vista";
 
 /**
  * Parte 1: análisis por línea (ficha 07, pasos 3 y 4). Tres filtros (género, mundo, línea) y un índice lateral con el
@@ -137,7 +138,7 @@ export function LineaTab({
   const secciones = useMemo(() => (datos ? seccionesApertura(datos, [y, y + 1], nombresTiendas) : []), [datos, y, nombresTiendas]);
 
   useEffect(() => {
-    if (filaId) refDetalle.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (filaId) refDetalle.current?.scrollIntoView({ behavior: comportamientoDesplazamiento(), block: "start" });
   }, [filaId]);
 
   async function recargarTodo() {

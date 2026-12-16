@@ -47,22 +47,35 @@ export function MedidorImi({ valor, min, max, etiqueta, pequeno = false }: { val
   const pct = (n: number) => `${Math.max(0, Math.min(100, (n / escala) * 100))}%`;
   const color = valor === null ? "" : valor < min ? "bg-alerta" : valor > max ? "bg-marca" : "bg-exito";
   const alto = pequeno ? "h-1.5" : "h-2.5";
-  return (
-    <div
-      role="meter"
-      aria-label={etiqueta}
-      aria-valuemin={0}
-      aria-valuemax={escala}
-      aria-valuenow={valor ?? undefined}
-      aria-valuetext={valor === null ? "sin IMI" : `${textoImi(valor)} meses; rango ${min} a ${max}`}
-      className="relative min-w-0 flex-1 py-1"
-    >
+  const pista = (
+    <>
       <div className={`relative ${alto} overflow-hidden rounded-full bg-neutro-suave`}>
         <div className="absolute inset-y-0 bg-exito-suave" style={{ left: pct(min), width: `calc(${pct(max)} - ${pct(min)})` }} />
         {valor !== null && <div className={`absolute inset-y-0 left-0 rounded-full ${color}`} style={{ width: pct(valor) }} />}
       </div>
       <span aria-hidden className="absolute top-0 h-full w-px bg-tinta/60" style={{ left: pct(min) }} />
       <span aria-hidden className="absolute top-0 h-full w-px bg-tinta/60" style={{ left: pct(max) }} />
+    </>
+  );
+  // UX 10 · B1 (decisión 503): un `meter` sin `aria-valuenow` no es válido (axe, crítico). Sin IMI es una imagen con su texto; con IMI, el
+  // valor va acotado entre 0 y la escala (en el Flujo el IMI puede ser negativo) y `aria-valuetext` sigue diciendo el real.
+  if (valor === null)
+    return (
+      <div role="img" aria-label={`${etiqueta}: sin IMI`} className="relative min-w-0 flex-1 py-1">
+        {pista}
+      </div>
+    );
+  return (
+    <div
+      role="meter"
+      aria-label={etiqueta}
+      aria-valuemin={0}
+      aria-valuemax={escala}
+      aria-valuenow={Math.max(0, Math.min(valor, escala))}
+      aria-valuetext={`${textoImi(valor)} meses; rango ${min} a ${max}`}
+      className="relative min-w-0 flex-1 py-1"
+    >
+      {pista}
     </div>
   );
 }

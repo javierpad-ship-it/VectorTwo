@@ -260,7 +260,7 @@ describe("archivar la única cerrada del año", () => {
     expect(sin.status).toBe(409);
     const c = await leer(sin);
     expect(c.codigo).toBe("ultima_cerrada");
-    expect(c.error).toMatch(/Presupuesto/);
+    expect(c.error).toMatch(/Compras se queda sin proyección/);
     expect(proyeccionDe(id as string).estado).toBe("cerrada");
     // Sin contenido (content-length: 0), igual que con `{}`.
     expect((await archivar(new NextRequest(`${URL_BASE}/x`, { method: "POST", headers: { "content-length": "0" } }), ctx(id as string))).status).toBe(409);

@@ -115,7 +115,7 @@ export function FaltantesTab({
           </Alert>
         )}
         {asignacion.advertencia && <Alert onCerrar={() => asignacion.setAdvertencia(null)}>{asignacion.advertencia}</Alert>}
-        <EmptyState titulo="Toda equivalencia activa tiene agrupación." detalle="Listo para M6: cada equivalencia vigente tiene una curva de estacionalidad asignada." />
+        <EmptyState titulo="Toda equivalencia activa tiene agrupación." detalle="Listo para las curvas: cada equivalencia vigente tiene una curva de estacionalidad asignada." />
         {asignacion.dialogoConfirmar}
       </div>
     );

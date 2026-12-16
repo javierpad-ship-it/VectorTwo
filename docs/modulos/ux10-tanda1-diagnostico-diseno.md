@@ -1,6 +1,8 @@
 # UX 10 · Tanda 1 del diagnóstico de diseño (accesibilidad y arreglos de un día)
 
-> **Estado: especificación del `arquitecto` (opus) del 2026-12-15, sobre `0.35.4 · UX 9` (`0b4d0c0`). Sin construir.** Fuente: `docs/diagnosticos/2026-12-15-diseno.md`, §5 «Tanda 1», con las capturas y mediciones de `diag-diseno/` (`axe.json`, `recon.json`, `cap/`).
+> **Estado: construida, QA APTO y seguridad APTO (2026-12-16), como `0.35.5 · UX 10`. Falta el hito BB con Javier.** Los arreglos tras QA (H1 a H7) están en §14; el paso 11 del checklist se corrigió a tres enlaces. Decisiones 497 a 504 registradas en `docs/DECISIONES.md`.
+>
+> Especificación del `arquitecto` (opus) del 2026-12-15, sobre `0.35.4 · UX 9` (`0b4d0c0`). Fuente: `docs/diagnosticos/2026-12-15-diseno.md`, §5 «Tanda 1», con las capturas y mediciones de `diag-diseno/` (`axe.json`, `recon.json`, `cap/`).
 >
 > **Ajustada el 2026-12-16** con la revisión independiente del `arquitecto-revisor` (9 hallazgos importantes y 13 menores, sin bloqueantes) y con las respuestas de Javier a las preguntas abiertas. Qué se incorporó y qué se descartó: §12. Respuestas: §13.
 >
@@ -704,7 +706,7 @@ Varias pruebas comparan textos literales. Al construir hay que **cambiar el text
     - Sale sin guardar.
 11. **Un solo error, línea y cabecera.**
     - En Nueva compra, elige un proveedor y pulsa «Guardar compra» sin líneas: aparece «Hay 1 dato por corregir» y el foco va **directo** al botón «+ Agregar línea» (no al recuadro).
-    - «+ Agregar línea» › «Agregar línea» vacío: el recuadro aparece arriba del diálogo con el foco y dos enlaces, «Género, mundo y línea» y «Unidades». Pulsa «Género, mundo y línea»: el foco va a «Género». Elige género y vuelve a pulsar «Agregar línea»: el enlace lleva a «Mundo», que ya está habilitado.
+    - «+ Agregar línea» › «Agregar línea» vacío: el recuadro «Hay 3 datos por corregir» aparece arriba del diálogo con el foco y tres enlaces, «Género, mundo y línea», «Marca» y «Unidades» (la línea vacía también exige la marca; corregido tras QA, §14, H3). Pulsa «Género, mundo y línea»: el foco va a «Género». Elige género y vuelve a pulsar «Agregar línea»: el enlace lleva a «Mundo», que ya está habilitado.
     - «Editar cabecera» de un borrador propio: vacía solo la fecha y guarda; el foco va directo al campo de la fecha, en rojo.
     - Lo mismo en «Nuevo proveedor» (con «Nombre» y «País» vacíos, recuadro con dos enlaces) y en «Nuevo embarque».
     - Cancela todo.
@@ -763,7 +765,7 @@ Además, en cada paso: no hay errores en la consola.
 - Cambiar claves internas (`con_luis`, `sin-agrupador`, `claudio` y `luis` de `Fuente`, `claudio_sin_decision`, la hoja `AGRUPADORES`).
 - Renombrar la pestaña «Sin agrupador» (decisión de Javier, respuesta 3).
 
-## 8. Decisiones (a registrar en `docs/DECISIONES.md` al construir; siguiente libre: 497)
+## 8. Decisiones (registradas en `docs/DECISIONES.md` el 2026-12-16; siguiente libre tras las reservas: 509)
 
 - **497 · La grilla de Inicio no depende solo del color.**
   - Glifo por banda junto a la cifra: `▼▼` quiebre, `▼` bajo, nada en sano y `▲` exceso, también «sin venta» y «99+».
@@ -916,3 +918,22 @@ Revisión independiente del `arquitecto-revisor` (opus): sin bloqueantes, 9 hall
 5. **Foco tras un error de formulario.** Con **un solo** error, foco **directo al campo**; con varios, al resumen; y nunca `role="alert"` con foco a la vez (§4.11.1, 498).
 
 **Preguntas abiertas:** ninguna bloquea la construcción. Los textos neutros de los factores de Curvas («escrito a mano», «confirmado a mano») se construyen así, y Javier los confirma en la validación de negocio del hito BB.
+
+## 14. Arreglos tras QA (2026-12-16)
+
+QA dio **APTO** sin bloqueantes, con un hallazgo importante, cuatro menores y dos informativos. La medición de cierre con `scripts/diag-a11y/` (axe en 26 pantallas, escritorio y celular, `0.35.4` frente al árbol de trabajo) dejó en cero las siete reglas que el diagnóstico marcaba (`aria-required-attr` 2→0, `color-contrast` 2→0, `empty-table-header` 6→0, `heading-order` 4→0, `link-in-text-block` 2→0, `scrollable-region-focusable` 2→0, `target-size` 6→0), sin faltas nuevas. Seguridad, APTO sin hallazgos (no hay superficie nueva). H1 a H5 los corrigió `frontend`; H6 y H7 eran de documentación.
+
+| Hallazgo | Qué pasaba | Qué se hizo |
+|---|---|---|
+| **H1** · importante, viene de antes | En todo campo con `Field`, el mensaje de error (y la ayuda) estaba dentro del `<label>` que envuelve al control: entraba en el nombre accesible y además en `aria-describedby`, y el lector lo decía dos veces (nombre «Nombre Escribe el nombre del proveedor.» y, como descripción, otra vez el mensaje). No lo introdujo UX 10, pero con el foco directo al campo (§4.11.1) era lo primero que se oía, y rompía la promesa de leer el mensaje una sola vez. | El `<label>` envuelve solo el rótulo, el «*» y el control (clic en el rótulo sigue enfocando el control); el mensaje y la ayuda van fuera, enlazados por `aria-describedby`. Sin cambio visual. Prueba de que el texto del error no queda dentro del `<label>`. |
+| **H2** · menor | Con el glifo a `0.7em`, la grilla de Inicio pasaba de 1788 a 1942 px a 1366 px (columna de mes de 94 a 106 px). La página no desbordaba; la tabla ya desplazaba dentro de su recuadro. Es la salida prevista en §4.1 y en el paso 2. | El glifo baja a `text-[0.6em]` con interletrado apretado en «▼▼», sin perder `select-none` ni `aria-hidden`. |
+| **H3** · menor | El `Select` de Marca de una línea específica (`formulario-linea.tsx`) es obligatorio pero no llevaba `aria-required`: el «*» estaba solo en el encabezado del grupo. | Lleva `aria-required` y, cuando falta, `aria-invalid` y `aria-describedby`, como los demás campos del patrón. |
+| **H3a** · checklist | El paso 11 esperaba dos enlaces («Género, mundo y línea» y «Unidades») al pulsar «Agregar línea» con todo vacío. Salen **tres**, porque la línea vacía también exige la marca (`validarLinea` en `vista-captura.ts`). | Paso 11 corregido aquí (§6.2) y en la sección BB del checklist: «Hay 3 datos por corregir», con «Género, mundo y línea», «Marca» y «Unidades». |
+| **H4** · menor | En el embarque, «Viaje» e «Ingreso al stock» recibían `aria-invalid` sin `aria-describedby`, y el error de Viaje solo salía en el recuadro, no bajo el campo. Camino raro: solo con un error de zod en `viaje_id` o `fecha_ingreso_estimada`. | El error de Viaje se pinta bajo el campo y los dos se enlazan por `aria-describedby`. |
+| **H5** · menor | Las regiones desplazables de `DataTable` sin `etiqueta` se anunciaban como «Tabla (desplazable)», por ejemplo en Tiendas. La ficha lo admitía (R9). | Las tablas visibles de las pantallas principales pasan su `etiqueta`: «Tiendas (desplazable)» y similares. Las que quedan sin ella siguen con el nombre genérico. |
+| **H6** · informativo | La `nota` de `COBERTURA_POR_DEFECTO` en `src/lib/cobertura/parametros.ts` pasó de «Valores de la spec de Javier…» a «Valores por defecto acordados…», aunque §7 dejaba ese archivo fuera de alcance. Lo exige R14 (`\bJavier\b` en literales de `src/`). | Se acepta y queda anotado: es solo texto, viaja en `parametros.nota` de `/api/cobertura` y no se pinta en pantalla. No cambia ningún parámetro, umbral ni color, que es lo que §7 protegía. |
+| **H7** · informativo | Faltaban el CHANGELOG (con «Cambios visibles» y la lista antes → después de las columnas del Excel de la Mesa), las decisiones 497 a 504 y la sección BB del checklist. | Hecho por `documentador`: `docs/CHANGELOG.md`, `docs/DECISIONES.md`, `docs/pruebas/cowork-checklist.md` (BB), `docs/PLAN.md`, `README.md` y el mapa de pruebas de usuario. |
+
+**Quedan abiertos (para una tanda siguiente).** (1) En `src/app/(app)/maestros/intercompany/dialogo-regla.tsx` los errores de `campoError` siguen dentro del `<label>` y se leen dos veces (lo mismo que H1); ese formulario está entre los que §4.11.3 deja para después y su prueba exige `role="alert"`. (2) La ayuda «N marcadas» del `SelectorLineas` (`src/app/(app)/maestros/estacionalidad/comunes.tsx`) ya no entra en el nombre accesible y no queda enlazada, porque el control es propio; es un filtro y el efecto es menor. (3) Unas 75 tablas secundarias (importadores, IA, detalles de venta y stock, diálogos) siguen sin `etiqueta` en `DataTable`.
+
+**Cambios respecto a la especificación.** Además de H6, dos cosas se apartan de lo escrito arriba. Las herramientas del diagnóstico sí se copiaron a `scripts/diag-a11y/` (no llevaban datos reales: Supabase simulado con usuarios ficticios y respuestas de `/api` volcadas desde los fixtures sintéticos de `tests/`), y quedan fuera de la build, de la suite de vitest y del chequeo de tipos (`tsconfig.json` excluye la carpeta); lo recoge la decisión 504. Y el `<label>` de `Field` ya no envuelve el mensaje ni la ayuda (H1), lo que completa el contrato de §4.11.1 y queda en la 498.

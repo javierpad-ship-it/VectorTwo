@@ -33,7 +33,7 @@ export function TablaAsignaciones({
       ? [
           {
             clave: "marca",
-            titulo: "",
+            titulo: "Seleccionar", tituloOculto: true,
             render: (a: AsignacionApi) => (
               <Checkbox
                 checked={seleccion.has(a.id)}

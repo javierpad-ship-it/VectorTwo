@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { Children, cloneElement, isValidElement, useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/form";
 import type { AsignableApi, ViajeApi } from "@/lib/compras/agrupadores/tipos-api";
@@ -72,12 +72,15 @@ export function useAltaViaje({
 
 /**
  * El campo de viaje con «Nuevo viaje» al lado: `children` es el `<Select>`. La pista va debajo de la fila (no dentro del `Field`, para que el
- * botón quede alineado con el selector) y, tras crear uno, la reemplaza el aviso «Viaje … creado y elegido.».
+ * botón quede alineado con el selector) y, tras crear uno, la reemplaza el aviso «Viaje … creado y elegido.». Con `error` (UX 10 · QA H4), el
+ * mensaje en rojo ocupa ese mismo lugar y el `<Select>` gana `aria-invalid`; sea cual sea el texto del pie, el `<Select>` lo enlaza por
+ * `aria-describedby`.
  */
 export function CampoViajeConAlta({
   label,
   hint,
   aviso,
+  error,
   onNuevo,
   deshabilitarNuevo = false,
   claseBoton = "",
@@ -87,6 +90,8 @@ export function CampoViajeConAlta({
   label: string;
   hint?: string;
   aviso: string | null;
+  /** Mensaje de validación del viaje: se pinta bajo la fila, en lugar del aviso y la pista. */
+  error?: string;
   onNuevo: () => void;
   deshabilitarNuevo?: boolean;
   /** Clases extra del botón (p. ej. el alto de los controles del formulario). */
@@ -94,22 +99,41 @@ export function CampoViajeConAlta({
   className?: string;
   children: ReactNode;
 }) {
+  const idPie = useId();
+  const hayPie = Boolean(error || aviso || hint);
+  const control = hayPie
+    ? Children.map(children, (h) => {
+        if (!isValidElement<{ "aria-describedby"?: string; "aria-invalid"?: boolean | "true" | "false" }>(h)) return h;
+        return cloneElement(h, {
+          "aria-describedby": [h.props["aria-describedby"], idPie].filter(Boolean).join(" "),
+          ...(error ? { "aria-invalid": h.props["aria-invalid"] ?? true } : {}),
+        });
+      })
+    : children;
   return (
     <div className={className}>
       <div className="flex items-end gap-2">
         <Field label={label} className="min-w-0 flex-1">
-          {children}
+          {control}
         </Field>
         <Button variante="secundario" onClick={onNuevo} disabled={deshabilitarNuevo} className={`shrink-0 ${claseBoton}`} title={TITULO_NUEVO_VIAJE}>
           Nuevo viaje
         </Button>
       </div>
-      {aviso ? (
-        <p role="status" className="mt-1 text-xs text-exito">
+      {error ? (
+        <p id={idPie} className="mt-1 text-xs font-medium text-alerta">
+          {error}
+        </p>
+      ) : aviso ? (
+        <p id={idPie} role="status" className="mt-1 text-xs text-exito">
           {aviso}
         </p>
       ) : (
-        hint && <p className="mt-1 text-xs text-tinta-suave">{hint}</p>
+        hint && (
+          <p id={idPie} className="mt-1 text-xs text-tinta-suave">
+            {hint}
+          </p>
+        )
       )}
     </div>
   );

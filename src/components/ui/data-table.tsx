@@ -12,6 +12,7 @@ import {
   SCROLL_COLUMNA_FIJA_TABLA,
 } from "./tabla-fija";
 import { Ayuda, CLASE_ENCABEZADO_AYUDA } from "./ayuda";
+import { ContenedorDesplazable } from "./contenedor-desplazable";
 import { ContenedorFijo } from "./contenedor-fijo";
 import { Esqueleto } from "./esqueleto";
 
@@ -31,6 +32,11 @@ type ColumnaBase<T> = {
    * 176 px (`ANCHO_COLUMNA_FIJA_TABLA`) y el contenedor reserva ese ancho más el `px-3` de la celda al llevar el foco (`scroll-pl-52`, 208 px).
    */
   fija?: boolean;
+  /**
+   * UX 10 · B4 (decisión 503): el título no se ve (columna de botones o de casillas) pero sí se lee: el `<th>` lleva `titulo` en `sr-only`.
+   * Nunca `titulo: ""`: un encabezado vacío no tiene nombre accesible.
+   */
+  tituloOculto?: boolean;
   /** Unidad de la columna («u», «meses», «filas»…): va en un segundo renglón gris bajo el título, sin mayúsculas. */
   unidad?: string;
   /**
@@ -223,7 +229,10 @@ export function DataTable<T>({
                   className={`${clase}${sep(c)}`}
                   aria-sort={activa ? (ordenActual?.dir === "asc" ? "ascending" : "descending") : ordenable ? "none" : undefined}
                 >
-                  {contenidoFijo(
+                  {c.tituloOculto || !c.titulo.trim() ? (
+                    // Red de seguridad: un `titulo` vacío se lee «Acciones».
+                    <span className="sr-only">{c.titulo.trim() || "Acciones"}</span>
+                  ) : contenidoFijo(
                     c,
                     <>
                       {ordenable ? (
@@ -324,5 +333,6 @@ export function DataTable<T>({
       </ContenedorFijo>
     );
   }
-  return <div className="overflow-x-auto rounded-lg border border-borde">{tabla}</div>;
+  // UX 10 · B5: sin encabezado fijo, el contenedor de siempre, que se vuelve enfocable solo si desborda (`ContenedorDesplazable`).
+  return <ContenedorDesplazable etiqueta={etiqueta}>{tabla}</ContenedorDesplazable>;
 }

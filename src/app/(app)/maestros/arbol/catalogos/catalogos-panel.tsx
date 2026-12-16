@@ -247,7 +247,7 @@ function Lineas({ puedeEditar, onCambio }: { puedeEditar: boolean; onCambio: () 
   if (puedeEditar) {
     columnas.push({
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "text-right",
       render: (l) =>
         edicion?.id === l.id ? (
@@ -340,7 +340,7 @@ function Lineas({ puedeEditar, onCambio }: { puedeEditar: boolean; onCambio: () 
           />
         }
       >
-        <DataTable columnas={columnas} filas={filas} claveFila={(l) => l.id} cargando={cargando} vacio={consulta ? "Ninguna línea coincide." : "Sin líneas. Importa el CSV o crea la primera."} />
+        <DataTable etiqueta="Líneas" columnas={columnas} filas={filas} claveFila={(l) => l.id} cargando={cargando} vacio={consulta ? "Ninguna línea coincide." : "Sin líneas. Importa el CSV o crea la primera."} />
         <p className="mt-3 text-xs text-tinta-suave">
           Cambiar la temporada se guarda al instante y se refleja en el badge del árbol.
         </p>
@@ -369,7 +369,7 @@ function AgrupacionesTalla() {
         Un cambio acá sería una migración con su entrada en DECISIONES.
       </Alert>
       <Card titulo="Agrupaciones de talla">
-        <DataTable columnas={columnas} filas={datos} claveFila={(f) => f.id} cargando={cargando} />
+        <DataTable etiqueta="Agrupaciones de talla" columnas={columnas} filas={datos} claveFila={(f) => f.id} cargando={cargando} />
       </Card>
     </div>
   );

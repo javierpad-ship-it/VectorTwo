@@ -383,7 +383,7 @@ export function CatalogoPlano<F extends FilaCatalogoPlano>({
   if (puedeEditar) {
     columnas.push({
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "text-right",
       render: (f) => {
         const tieneHijos = contarHijos(f) > 0;
@@ -518,6 +518,7 @@ export function CatalogoPlano<F extends FilaCatalogoPlano>({
 
       <Card titulo={capitalizar(plural)}>
         <DataTable
+          etiqueta={capitalizar(plural)}
           columnas={columnas}
           filas={filas}
           claveFila={(f) => f.id}

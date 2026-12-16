@@ -179,7 +179,7 @@ export function DetalleFila({
                     </ul>
                   </div>
                 ) : (
-                  <Alert tono="alerta">Sin curva vigente en M6 para esta fila.</Alert>
+                  <Alert tono="alerta">Sin curva de estacionalidad vigente para esta fila.</Alert>
                 )}
                 {pa && (
                   <div className="space-y-1 rounded-md border border-borde bg-fondo px-3 py-2">

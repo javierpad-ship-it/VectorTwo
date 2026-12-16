@@ -113,7 +113,7 @@ export function AgrupacionDetalle({
                   </button>
                   <Badge tono={n.nivel === "GMLE" ? "marca" : "neutro"}>{n.nivel}</Badge>
                   {n.agrupacion_nodo === "mixta" && (
-                    <span title="El nodo es GML y tiene equivalencias en dos o más agrupaciones: M7 lo leerá con una curva mezclada.">
+                    <span title="El nodo es GML y tiene equivalencias en dos o más agrupaciones: la proyección lo leerá con una curva mezclada.">
                       <Badge tono="alerta">Mixto</Badge>
                     </span>
                   )}

@@ -68,7 +68,7 @@ export function LineaDescuadreVista({ datos, error, rol }: { datos: CoberturaApi
           href={enlaceVerCobertura(rol)}
           prefetch={false}
           onClick={(e) => verCobertura(e, rol)}
-          className="relative inline-block whitespace-nowrap font-medium text-marca-oscura underline underline-offset-2 hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:after:absolute tactil:after:inset-x-0 tactil:after:-inset-y-3.5 tactil:after:content-['']"
+          className="relative inline-block whitespace-nowrap min-h-6 leading-6 font-medium text-marca-oscura underline underline-offset-2 hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:after:absolute tactil:after:inset-x-0 tactil:after:-inset-y-3.5 tactil:after:content-['']"
         >
           Ver cobertura
         </Link>

@@ -125,7 +125,7 @@ describe("composición de la agrupación", () => {
     expect(h).toContain("Se aparta");
     expect(h).toContain("su forma se aparta del resto de la agrupación: 56.0 pp en 2024 y 60.0 pp en 2025; umbral 3.5 pp");
     expect(h).toContain("/maestros/estacionalidad?pestana=asignacion");
-    expect(h).toContain("Reasignar en M3");
+    expect(h).toContain("Reasignar en Agrupaciones");
     expect(h).toContain("también en otra agrupación (23 % de su venta en 2025)");
     expect(h).toContain("Otros 1 GML (0.5 %)");
     expect(h).not.toContain("HOMBRE · URBANO · GORRO");
@@ -387,12 +387,12 @@ describe("lista y versiones con curvas del usuario", () => {
 });
 
 describe("M7: sin backtesting con cobertura y curvas del usuario", () => {
-  it("«sin backtesting de M6 (cubre 70 %…)» solo con cobertura parcial; sin dato o con cero, el texto de siempre; con EAT, el EAT", () => {
-    expect(textoEatM6(null, 0.7, 2025)).toContain("sin backtesting de M6 (cubre 70 %");
+  it("«sin backtesting de las curvas (cubre 70 %…)» solo con cobertura parcial; sin dato o con cero, el texto de siempre; con EAT, el EAT", () => {
+    expect(textoEatM6(null, 0.7, 2025)).toContain("sin backtesting de las curvas (cubre 70 %");
     expect(textoEatM6(null, 0.7, 2025)).toContain("curva del usuario");
-    expect(textoEatM6(null, undefined, 2025)).toBe("sin backtesting de M6");
-    expect(textoEatM6(null, 0, 2025)).toBe("sin backtesting de M6");
-    expect(textoEatM6(9.8, 1, 2025)).toBe("M6 dejando 2025 fuera: EAT 9.8 pp");
+    expect(textoEatM6(null, undefined, 2025)).toBe("sin backtesting de las curvas");
+    expect(textoEatM6(null, 0, 2025)).toBe("sin backtesting de las curvas");
+    expect(textoEatM6(9.8, 1, 2025)).toBe("Curvas dejando 2025 fuera: EAT 9.8 pp");
     expect(textoPruebaAnterior({ anio: 2025, propuesto: 100, real: 120, desvio_pct: -16.7, eat_m6: null, eat_m6_cobertura: 0.7 }, "2026-09-01")).toContain("cubre 70 %");
   });
 

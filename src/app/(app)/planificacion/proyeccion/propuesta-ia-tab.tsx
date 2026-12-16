@@ -214,7 +214,7 @@ export function TablaGmIa({
     { clave: "generada", titulo: "Generada", render: (g) => <span className="block max-w-56 text-xs text-tinta-suave">{textoGenerada(g.propuesta)}</span> },
     {
       clave: "ver",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "whitespace-nowrap",
       render: (g) => {
         const destino = aprobar ? destinoAprobarGm(g, aprobar.proyeccionId, aprobar.anioEnCurso) : null;

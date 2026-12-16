@@ -122,7 +122,7 @@ export function ReportePrevio({ c, informe, prev }: Props) {
     ),
     {
       clave: "detalle",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       render: (m) => (
         <Button variante="fantasma" tamano="sm" onClick={() => setMesElegido(m.periodo)} aria-label={`Ver el detalle de ${nombrePeriodo(m.periodo)}`}>
           Ver detalle

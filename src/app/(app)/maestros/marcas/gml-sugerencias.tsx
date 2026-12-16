@@ -190,7 +190,7 @@ export function GmlSugerencias({
   const columnas: Columna<SugerenciaGml>[] = [
     {
       clave: "sel",
-      titulo: "",
+      titulo: "Seleccionar", tituloOculto: true,
       render: (s) => (
         <Checkbox
           checked={seleccion.has(clavePar(s))}
@@ -376,7 +376,7 @@ export function GmlSugerencias({
         </Card>
       )}
 
-      <p className="text-xs text-tinta-suave">Las sugerencias salen de la venta de M5 y nunca se aplican solas: tú decides cuáles son relevantes.</p>
+      <p className="text-xs text-tinta-suave">Las sugerencias salen de la venta cargada y nunca se aplican solas: tú decides cuáles son relevantes.</p>
     </div>
   );
 }

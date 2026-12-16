@@ -107,7 +107,7 @@ describe("lista", () => {
     expect(h).toContain("corrección del Niño +6.8 %");
     expect(h).toContain("corrección del Niño +0.1 % (no material)");
     expect(h).toContain("de la proyección de referencia");
-    expect(h).toContain("412 u de venta fuera de la base de M7");
+    expect(h).toContain("412 u de venta fuera de la base de la proyección");
     expect(h).toContain("avance bajo");
     expect(h).toContain("sin curva 4 %");
     expect(h).toContain("factor parcial");
@@ -246,7 +246,7 @@ describe("cómo se cierra 2026", () => {
     expect(h).toContain("59,925");
     expect(h).toContain("Género × mundo");
     expect(h).toContain("Factor del Niño · invierno 2026");
-    expect(h).toContain("factor parcial · confirmado por Javier");
+    expect(h).toContain("factor parcial · confirmado a mano");
     expect(h).toContain("Factor 0.80 = 0.76 ÷ 0.95.");
     expect(h).toContain("<strong class=\"text-tinta\">0.76</strong>");
     expect(h).toContain("(9 de 12 meses del periodo)");
@@ -261,7 +261,7 @@ describe("cómo se cierra 2026", () => {
     const h = html(createElement(CierreGM, { detalle: detalleConVerano() }));
     expect(h).toContain("Factor del Niño · verano 2026");
     expect(h).toContain("Cómo crece el verano atípicamente");
-    expect(h).toContain("Factor 1.50 escrito por Javier · oct–dic de 2026 se proyecta ×1.50 (supone que el Niño sigue hasta diciembre)");
+    expect(h).toContain("Factor 1.50 escrito a mano · oct–dic de 2026 se proyecta ×1.50 (supone que el Niño sigue hasta diciembre)");
     expect(h).toContain("Setiembre: ×1.90 frente a 2025; su tendencia ene–ago ×1.20; la red ×0.95 → crece ×1.58 sobre su tendencia y ×2.00 sobre la red.");
     expect(h).toContain("1 solo mes del periodo, y es el de inicio de temporada: dato frágil.");
     expect(h).toContain("Solo las agrupaciones de verano de este género × mundo (informativo)");
@@ -478,7 +478,7 @@ describe("versiones", () => {
     expect(h).toContain("Cifras que se vieron al aprobar");
     expect(h).toContain("Cierre · ABRIGOS HO");
     expect(h).toContain("Factor · invierno 2026");
-    expect(h).toContain("escrito por Javier");
+    expect(h).toContain("escrito a mano");
     expect(h).toContain("T07");
     expect(html(createElement(FotoVersionGM, { version: version(), onCerrar: nada }))).toContain("no trae el detalle");
   });

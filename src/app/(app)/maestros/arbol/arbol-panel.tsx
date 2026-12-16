@@ -259,7 +259,7 @@ export function ArbolPanel({ rol }: { rol: Rol }) {
                 {puedeEditar ? (
                   <Link
                     href="/maestros/estacionalidad?pestana=faltantes"
-                    className={`underline-offset-2 hover:underline ${r.equivalencias_sin_agrupacion > 0 ? "text-alerta" : "text-exito"}`}
+                    className={`underline underline-offset-2 ${r.equivalencias_sin_agrupacion > 0 ? "text-alerta" : "text-exito"}`}
                     title="Ver las faltantes en Agrupaciones de estacionalidad"
                   >
                     {formatearNumero(r.equivalencias_sin_agrupacion)} sin agrupación
@@ -290,7 +290,7 @@ export function ArbolPanel({ rol }: { rol: Rol }) {
                 </Alert>
                 {avisoNivel.sinAgrupacion > 0 && (
                   <Alert tono="info">
-                    {avisoNivel.sinAgrupacion} equivalencia{avisoNivel.sinAgrupacion === 1 ? "" : "s"} sin agrupación de estacionalidad: M7 no podrá proyectarla
+                    {avisoNivel.sinAgrupacion} equivalencia{avisoNivel.sinAgrupacion === 1 ? "" : "s"} sin agrupación de estacionalidad: la proyección no podrá incluirla
                     {avisoNivel.sinAgrupacion === 1 ? "" : "s"}.{" "}
                     <Link href="/maestros/estacionalidad?pestana=faltantes" className="font-medium underline underline-offset-2">
                       Ver las faltantes

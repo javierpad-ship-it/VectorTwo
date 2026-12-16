@@ -112,7 +112,7 @@ describe("roles (§4.1)", () => {
     expect(admin).toContain("Recalcular con otros parámetros");
     const planner = html(createElement(PestanaCorridas, { opciones: opciones(), ocupado: false, onRecalcular: noop }));
     expect(planner).not.toContain(">Recalcular con otros parámetros<");
-    expect(planner).toContain("Solo un admin puede recalcular Claudio con otros parámetros.");
+    expect(planner).toContain("Solo un admin puede recalcular el motor con otros parámetros.");
     // La corrida vigente se repite; una del prototipo que quedara de antes ni se lista (E1c).
     expect(planner.match(/Repetir con los mismos parámetros/g)).toHaveLength(1);
     expect(planner).not.toMatch(/[Pp]rototipo/);
@@ -174,8 +174,8 @@ describe("la lámina: botones según el estado (§4.4)", () => {
       corrida_guardado: { id: ID.CORRIDA, k_prima: "2026-11", es_la_mostrada: false },
     });
     const s = renderLamina(d, { ...SIN_EDICIONES, siguiente: { [ID.T1]: "1100" } });
-    expect(s).toContain("Esta lámina se ve con Claudio de la corrida de oct-26. Al guardar o aprobar se usa la corrida vigente de Claudio (nov-26); las cifras pueden cambiar.");
-    expect(s).toMatch(/<span class="block min-w-0 break-words">Esta lámina se ve con Claudio de la corrida de oct-26/);
+    expect(s).toContain("Esta lámina se ve con el motor de la corrida de oct-26. Al guardar o aprobar se usa la corrida vigente del motor (nov-26); las cifras pueden cambiar.");
+    expect(s).toMatch(/<span class="block min-w-0 break-words">Esta lámina se ve con el motor de la corrida de oct-26/);
     expect(s).toContain(">Ver la comparación<");
     expect(s).toMatch(/<button(?![^>]*disabled="")[^>]*>Guardar ajustes<\/button>/);
     expect(s).not.toContain(TEXTO_SIN_CORRIDA_GUARDADO);
@@ -203,16 +203,16 @@ describe("409 lamina_cambio y otros errores (§3.5, §4.5)", () => {
     expect(s).toContain("Planner B guardó esta lámina a las 10:42.");
     expect(s).toContain("Recargar la lámina");
   });
-  it("sin_corrida ofrece «Recalcular Claudio»; anio_solo_lectura no ofrece nada", () => {
-    expect(html(createElement(ErrorLamina, { error: { mensaje: "No hay corrida", codigo: "sin_corrida" }, onRecargar: noop, onRecalcular: noop, onCerrar: noop }))).toContain("Recalcular Claudio");
+  it("sin_corrida ofrece «Recalcular el motor»; anio_solo_lectura no ofrece nada", () => {
+    expect(html(createElement(ErrorLamina, { error: { mensaje: "No hay corrida", codigo: "sin_corrida" }, onRecargar: noop, onRecalcular: noop, onCerrar: noop }))).toContain("Recalcular el motor");
     const s = html(createElement(ErrorLamina, { error: { mensaje: "La mesa de 2025 quedó cerrada", codigo: "anio_solo_lectura" }, onRecargar: noop, onRecalcular: noop, onCerrar: noop }));
     expect(s).not.toContain("Recargar");
     expect(s).not.toContain("Recalcular");
   });
-  it("sin_corrida con corrida_id (hay vigente; se recarga la lámina): el mensaje del servidor, sin «Recalcular Claudio»", () => {
-    const s = html(createElement(ErrorLamina, { error: { mensaje: "No hay corrida de Claudio", codigo: "sin_corrida", detalle: { corrida_id: ID.CORRIDA } }, onRecargar: noop, onRecalcular: noop, onCerrar: noop }));
-    expect(s).toContain("No hay corrida de Claudio");
-    expect(s).not.toContain("Recalcular Claudio");
+  it("sin_corrida con corrida_id (hay vigente; se recarga la lámina): el mensaje del servidor, sin «Recalcular el motor»", () => {
+    const s = html(createElement(ErrorLamina, { error: { mensaje: "No hay corrida del motor por tienda", codigo: "sin_corrida", detalle: { corrida_id: ID.CORRIDA } }, onRecargar: noop, onRecalcular: noop, onCerrar: noop }));
+    expect(s).toContain("No hay corrida del motor por tienda");
+    expect(s).not.toContain("Recalcular el motor");
   });
   it("el aviso de §4.5 (otra persona guardó y aquí hay cambios) se ve en la lámina con «Recargar la lámina»", () => {
     const s = renderLamina(detalle(), SIN_EDICIONES, { aviso: "Otra persona guardó esta lámina mientras la mirabas." });
@@ -233,10 +233,10 @@ describe("diálogos (§5.3)", () => {
     const bloqueado = html(createElement(DialogoGuardar, { titulo: "Polos urbanos", ocupado: false, bloqueo: TEXTO_SIN_CORRIDA_GUARDADO, onReaprobar: noop, onSinAprobar: noop, onCancelar: noop }));
     expect(bloqueado).toMatch(/<button[^>]*disabled=""[^>]*>Guardar sin aprobar<\/button>/);
     expect(bloqueado).toMatch(/<button[^>]*disabled=""[^>]*>Guardar y volver a aprobar<\/button>/);
-    expect(bloqueado).toContain("pulsa «Recalcular Claudio».");
-    const aviso = html(createElement(DialogoGuardar, { titulo: "Polos urbanos", ocupado: false, aviso: "Esta lámina se ve con Claudio del prototipo.", onReaprobar: noop, onSinAprobar: noop, onCancelar: noop }));
+    expect(bloqueado).toContain("pulsa «Recalcular el motor».");
+    const aviso = html(createElement(DialogoGuardar, { titulo: "Polos urbanos", ocupado: false, aviso: "Esta lámina se ve con el motor del prototipo.", onReaprobar: noop, onSinAprobar: noop, onCancelar: noop }));
     expect(aviso).toMatch(/<button(?![^>]*disabled="")[^>]*>Guardar sin aprobar<\/button>/);
-    expect(aviso).toContain("Esta lámina se ve con Claudio del prototipo.");
+    expect(aviso).toContain("Esta lámina se ve con el motor del prototipo.");
   });
   it("retirar pide la nota y deshabilita el botón hasta tener 10 caracteres; dice que los ajustes se conservan", () => {
     const s = html(createElement(DialogoRetirar, { titulo: "Polos urbanos", ocupado: false, error: null, onRetirar: noop, onCancelar: noop }));
@@ -310,24 +310,24 @@ describe("teléfono de 390 px (§4.3, §4.4.3)", () => {
 });
 
 describe("barra y estados de la página", () => {
-  it("sin corrida motor: estado vacío con «Recalcular Claudio»; mes nuevo con su aviso", () => {
+  it("sin corrida motor: estado vacío con «Recalcular el motor»; mes nuevo con su aviso", () => {
     lecturas.porRuta.set(
       "/api/mesa/opciones",
-      listo(opciones({ corridas: opciones().corridas.filter((c) => c.origen === "prototipo"), avisos: [{ codigo: "mes_nuevo", texto: "Hay un mes nuevo publicado (dic-26): recalcular Claudio", nivel: "atencion" }] }))
+      listo(opciones({ corridas: opciones().corridas.filter((c) => c.origen === "prototipo"), avisos: [{ codigo: "mes_nuevo", texto: "Hay un mes nuevo publicado (dic-26): recalcular el motor", nivel: "atencion" }] }))
     );
     lecturas.porRuta.set("/api/mesa", listo(mesa()));
     const s = html(createElement(MesaPanel));
-    expect(s).toContain("Todavía no hay una corrida de Claudio con la venta de Vector2");
-    expect(s).toContain("Hay un mes nuevo publicado (dic-26): recalcular Claudio");
+    expect(s).toContain("Todavía no hay una corrida del motor por tienda con la venta de Vector2");
+    expect(s).toContain("Hay un mes nuevo publicado (dic-26): recalcular el motor");
     expect(s).toContain(">Descargar Excel<");
   });
-  it("año anterior: badge «solo lectura», sin «Recalcular Claudio» y el texto de §3.5", () => {
+  it("año anterior: badge «solo lectura», sin «Recalcular el motor» y el texto de §3.5", () => {
     url.query = "anio=2025";
     lecturas.porRuta.set("/api/mesa/opciones", listo(opciones({ anio: 2025, anios: [2025, 2026], solo_lectura: true })));
     lecturas.porRuta.set("/api/mesa", listo(mesa({ anio: 2025, solo_lectura: true })));
     const s = html(createElement(MesaPanel));
     expect(s).toContain("solo lectura");
-    expect(s).not.toContain("Recalcular Claudio");
+    expect(s).not.toContain("Recalcular el motor");
     expect(s).toContain("La mesa de 2025 quedó cerrada al publicarse enero de 2026");
     expect(lecturas.pedidas).toContain("/api/mesa/opciones?anio=2025");
     expect(lecturas.pedidas).toContain("/api/mesa?anio=2025&grupo=hombre");

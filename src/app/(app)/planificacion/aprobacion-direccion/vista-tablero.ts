@@ -549,7 +549,7 @@ export const textoVerInformativas = (n: number): string => `Ver ${plural(n, "inf
 export const AYUDA_PUENTE: Record<ClavePuente, string> = {
   cierre_en_curso: "El cierre vigente del año en curso de todas las tiendas: lo vendido hasta el mes de los datos más lo proyectado para el resto del año.",
   fuera_base: "Lo del año en curso de tiendas que no forman la base del año siguiente: aperturas del año en curso que siguen fuera y cierres del año en curso.",
-  ajuste_base: "Incluye lo del año en curso que M7 resta de la base por las tiendas que cierran el año siguiente y cualquier diferencia entre la base y el cierre de esas tiendas (por ejemplo, decisiones sobre el año en curso tomadas después de calcular la base).",
+  ajuste_base: "Incluye lo del año en curso que la proyección resta de la base por las tiendas que cierran el año siguiente y cualquier diferencia entre la base y el cierre de esas tiendas (por ejemplo, decisiones sobre el año en curso tomadas después de calcular la base).",
   base: "La base del año siguiente (B): lo del año en curso de las mismas tiendas del año siguiente.",
   nino: "Corrección del Niño: la base corregida menos la base (B′ − B).",
   crecimiento: "El crecimiento declarado aplicado: la propuesta de hoy menos la base corregida.",

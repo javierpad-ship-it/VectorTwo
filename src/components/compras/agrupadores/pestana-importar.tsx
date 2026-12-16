@@ -90,7 +90,7 @@ export function PestanaImportar({
         archivo={archivo}
         leyendo={imp.leyendo}
         descripcion="CSV (UTF-8, coma o punto y coma) o Excel (.xlsx) con la cabecera de la plantilla. Hasta 1 000 filas. Se lee en tu navegador; solo se envían las columnas mapeadas."
-        hintHoja="El libro tiene varias hojas; elige la que contiene los agrupadores (la hoja AGRUPADORES del Excel de Viajes y embarques)."
+        hintHoja="El libro tiene varias hojas; elige la que contiene los viajes y embarques (la hoja AGRUPADORES del Excel de Viajes y embarques)."
         onElegir={imp.elegirArchivo}
         onCambiarHoja={imp.cambiarHoja}
       />

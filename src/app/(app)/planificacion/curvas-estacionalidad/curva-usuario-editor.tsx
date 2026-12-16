@@ -185,7 +185,7 @@ export function CurvaUsuarioEditor({
                 value={pegado}
                 onChange={(e) => setPegado(e.target.value)}
                 rows={3}
-                className="w-full rounded-md border border-borde bg-superficie px-3 py-2 font-mono text-sm focus:border-marca focus:outline-none focus:ring-2 focus:ring-marca/20"
+                className="w-full rounded-md border border-borde-control bg-superficie px-3 py-2 font-mono text-sm focus:border-marca focus:outline-none focus:ring-2 focus:ring-marca/20"
                 placeholder="5	5	6	8	11	14	13	12	10	7	5	4"
               />
               <div className="flex gap-2">
@@ -215,7 +215,9 @@ export function CurvaUsuarioEditor({
               <caption className="sr-only">Mi curva: participación de cada mes en porcentaje, la candidata dibujada y su diferencia en puntos.</caption>
               <thead className="bg-neutro-suave text-xs text-tinta-suave">
                 <tr>
-                  <th scope="col" className="px-3 py-2 text-left font-medium" />
+                  <th scope="col" className="px-3 py-2 text-left font-medium">
+                    <span className="sr-only">Curva</span>
+                  </th>
                   {MESES_CORTOS.map((m) => (
                     <th key={m} scope="col" className="min-w-16 px-1 py-2 text-right font-medium uppercase">
                       {m}

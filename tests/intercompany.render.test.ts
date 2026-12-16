@@ -52,7 +52,7 @@ describe("pestaña Reglas", () => {
 
   it("tabla con las columnas de la ficha, el resumen del pie, las acciones por fila y el botón de Excel", () => {
     const h = html(createElement(PestanaReglas, { ...props, reglas: vigentes }));
-    for (const t of ["Marca", "GML / unidad", "Vigente desde", "IMI mín", "IMI máx", "% directo", "% observado (M8)", "Aplicable", "Nota", "Acciones"]) expect(h).toContain(t);
+    for (const t of ["Marca", "GML / unidad", "Vigente desde", "IMI mín", "IMI máx", "% directo", "% observado (Compras)", "Aplicable", "Nota", "Acciones"]) expect(h).toContain(t);
     expect(h).toContain("HOMBRE · FORMAL · TERNO");
     expect(h).toContain("DONATELLI");
     expect(h).toContain("Nueva vigencia");

@@ -1,7 +1,14 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.35.4 · UX 9`** (desde el 13-dic-2026; antes `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Versión esperada:** al pie del menú se lee **`v0.35.5 · UX 10`** (desde el 16-dic-2026; antes `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Qué cambió en la 0.35.5 · UX 10** (accesibilidad y textos; ninguna cifra ni permiso cambia):
+  - **Textos:** «Claudio» pasa a «motor por tienda» («Motor», «Recalcular el motor») y «Luis» a «Plan comercial» en la Mesa, Inicio, avisos y Excel; ya no salen códigos «M3»–«M8» fuera de «Acerca de»; «Carga de venta, costo y stock» pasa a «Carga de venta y stock»; «escrito por Javier» pasa a «escrito a mano». Las columnas del Excel de la Mesa «Cierre … Claudio con ajustes», «Cierre … Luis», «… tiendas Claudio con ajustes» y «… tiendas Luis» pasan a «motor con ajustes» y «plan comercial».
+  - **Inicio:** cada celda de IMI lleva un glifo (▼▼ Quiebre, ▼ Bajo, nada en Sano, ▲ Exceso); «Nueva compra» va a la derecha del título «Pendientes» y, sin pendientes, se lee «Sin pendientes».
+  - **Formularios de Compras:** al guardar con datos que faltan aparece «Hay *n* datos por corregir» junto al botón y los campos se marcan en rojo; los rótulos obligatorios llevan un «*» aparte y la leyenda «Los campos con * son obligatorios.».
+  - **Todas las pantallas:** el primer Tab muestra «Saltar al contenido»; los bordes de los campos son más oscuros.
+  - **Cambiadas**: GEN-01/GEN-02 (versión), INI-10 («Nueva compra» junto al título y «Sin pendientes»), MES-01, MES-02, MES-03 y MES-05 (nombres nuevos), VST-01 (título), ESC-04 (rótulos sin «*» pegado) y la versión de §7.
+  - **Ya no aplica** ninguna prueba. Si una corrida empezó en la `0.35.4`, repetir GEN-01, GEN-02, INI-10, MES-01 a MES-03 y VST-01.
 - **Qué cambió en la 0.35.4 · UX 9** (solo Inicio; el resto de la app no cambia):
   - **Inicio › «Cobertura por línea»**: en la fila de filtros aparece «Banda al cierre de *mes*» con cuatro casillas (Quiebre, Bajo, Sano y Exceso), cada una con su conteo; se pueden marcar varias y van en la URL (`banda=`). La banda es la del primer mes de la grilla, no la del mes del indicador. Con alguna marcada, todos los subtotales abren y sale una nota bajo los filtros. «Quitar filtros» también las limpia. El Excel no cambia. Prueba nueva **INI-16**.
   - **«Ver cobertura»** (bajo el saludo) ya no solo baja a la sección: abre la grilla con Quiebre y Exceso marcadas; «Atrás» vuelve sin filtro.
@@ -161,7 +168,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.35.4 · UX 9`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.35.5 · UX 10`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol y «Cerrar sesión». Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -169,7 +176,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.35.4 · UX 9. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.35.5 · UX 10. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -368,7 +375,8 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pasos:** 1) Leer los avisos. 2) Pulsar «Nueva compra». 3) Salir sin guardar con «Volver a Compras».
 - **Resultado esperado:**
   - aparecen solo los avisos del rol (con C, sin el aviso del Seguimiento, sin el de la Mesa y sin el de llegadas vencidas);
-  - «Nueva compra» abre el formulario en Registro de compras;
+  - «Nueva compra» está a la derecha del título «Pendientes» (desde la 0.35.5) y abre el formulario en Registro de compras;
+  - sin ningún aviso se lee «Sin pendientes», pero nunca mientras los avisos cargan;
   - al salir no se crea nada.
 - **Tipo:** SOLO LECTURA
 
@@ -800,7 +808,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** `/planificacion/mesa` · «Mesa de decisión anual»
 - **Pasos:** 1) Abrir. 2) Cambiar el chip «Grupo» (Hombre, Mujer, Infantil). 3) Recorrer las pestañas «Mesa», «Láminas» y «Corridas».
 - **Resultado esperado:**
-  - aparecen los botones «Descargar Excel» y «Recalcular Claudio» (este último no se pulsa) y las cifras clave del grupo;
+  - aparecen los botones «Descargar Excel» y «Recalcular el motor» (este último no se pulsa) y las cifras clave del grupo;
   - si hay más de una proyección, el selector «Proyección de Vector2»;
   - cada pestaña carga.
 - **Tipo:** SOLO LECTURA
@@ -809,12 +817,12 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** P
 - **Pantalla:** Mesa › «Mesa»
 - **Pasos:**
-  1. Filtrar por estado (Todas, Pendientes, Aprobadas, Con Luis), «Mundo» y «Buscar».
+  1. Filtrar por estado (Todas, Pendientes, Aprobadas, Con plan comercial), «Mundo» y «Buscar».
   2. Abrir una lámina.
   3. Mirar «Decisión», «Por tienda», «Desglose por GML», «Por agrupación de marca» y «Por grupo de GMLE».
   4. Abrir «Versiones» si está.
 - **Resultado esperado:**
-  - la lámina carga con los radios Claudio · Vector2 · Luis · Otra cifra, la «Nota» y «Aprobar lámina»;
+  - la lámina carga con los radios Motor · Vector2 · Plan comercial · Otra cifra (la tarjeta «Por tienda» dice «Motor con venta hasta …» y su columna «Motor vigente»), la «Nota» y «Aprobar lámina»;
   - **no se cambia** ningún radio, ajuste ni nota;
   - si se tocó algo por error, al salir aparece «Hay cambios sin guardar»: elegir «Salir sin guardar».
 - **Tipo:** SOLO LECTURA
@@ -822,10 +830,10 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 #### MES-03 · Láminas y Corridas
 - **Rol:** P y A
 - **Pantalla:** «Láminas» y «Corridas»
-- **Pasos:** 1) Mirar el «Catálogo de láminas» y «GML con venta sin lámina». 2) Mirar «Corridas de Claudio».
+- **Pasos:** 1) Mirar el «Catálogo de láminas» y «GML con venta sin lámina». 2) Mirar «Corridas del motor».
 - **Resultado esperado:**
   - con A aparece el enlace «Migración del prototipo (una vez)»; con P y G, no;
-  - en «Corridas», con P se lee «Solo un admin puede recalcular Claudio con otros parámetros…».
+  - en «Corridas», con P se lee «Solo un admin puede recalcular el motor con otros parámetros…».
 - **Tipo:** SOLO LECTURA
 
 #### MES-04 · Escritura en Vector2 (solo mirar)
@@ -842,7 +850,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
   - «Guardar ajustes», «Aprobar lámina», «Guardar y volver a aprobar»;
   - «Retirar aprobación», que pide «Nota (obligatoria)»;
   - «Escribir todas las aprobadas pendientes», «Adoptar» y «Deshacer» una escritura;
-  - «Recalcular Claudio».
+  - «Recalcular el motor».
 - **Resultado esperado:**
   - aprobar mostraría «Lámina aprobada.»;
   - retirar mostraría «Aprobación retirada. Los ajustes guardados se conservan.»;
@@ -954,7 +962,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 
 #### VST-01 · Pestañas
 - **Rol:** P
-- **Pantalla:** `/planificacion/venta-stock` · «Carga de venta, costo y stock»
+- **Pantalla:** `/planificacion/venta-stock` · «Carga de venta y stock»
 - **Pasos:** recorrer «Cargar», «Cargas por mes» y «Mapeos». En «Cargas por mes», abrir el detalle de un mes y volver.
 - **Resultado esperado:** carga sin error.
 - **Tipo:** SOLO LECTURA
@@ -1167,7 +1175,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 - **Pantalla:** Registro de compras › «Nueva compra»
 - **Pasos:**
   1. Crear antes un proveedor PRUEBA, como en ESC-01 pasos 1 a 3.
-  2. En «Nueva compra», poner «Proveedor*» = el PRUEBA, «Fecha de compra*» = hoy, «Moneda*» = USD y «Referencia» = `PRUEBA-2026-12-12`.
+  2. En «Nueva compra», poner «Proveedor *» = el PRUEBA, «Fecha de compra *» = hoy, «Moneda *» = USD y «Referencia» = `PRUEBA-2026-12-12`.
   3. Pulsar «+ Agregar línea»: una línea de **1 unidad** de cualquier GML y marca, y pulsar «Guardar línea».
   4. Pulsar «Guardar compra».
   5. En el detalle, pulsar «Desestimar», escribir el motivo `PRUEBA, se desestima al terminar` y confirmar «Desestimar».
@@ -1186,7 +1194,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.35.4 · UX 9?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.35.5 · UX 10?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1211,7 +1219,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.4 · UX 9`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.35.5 · UX 10`.
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 

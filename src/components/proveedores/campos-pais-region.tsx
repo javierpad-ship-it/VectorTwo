@@ -15,7 +15,12 @@ export function CamposPaisRegion({
   errorRegion,
   deshabilitado = false,
   onCambiar,
+  idPais,
+  idRegion,
 }: {
+  /** UX 10 · A5: `id` de cada control (destino del resumen de errores y del foco). */
+  idPais?: string;
+  idRegion?: string;
   pais: string;
   region: string;
   errorPais?: string;
@@ -26,7 +31,7 @@ export function CamposPaisRegion({
   const esEeuu = pais === PAIS_EEUU;
   return (
     <>
-      <Field label="País *" error={errorPais}>
+      <Field label="País" obligatorio id={idPais} error={errorPais}>
         <Select
           value={pais}
           disabled={deshabilitado}
@@ -46,7 +51,7 @@ export function CamposPaisRegion({
           ))}
         </Select>
       </Field>
-      <Field label={esEeuu ? "Estado *" : "Estado o provincia"} error={errorRegion}>
+      <Field label={esEeuu ? "Estado" : "Estado o provincia"} obligatorio={esEeuu} id={idRegion} error={errorRegion}>
         {esEeuu ? (
           <Select value={region} disabled={deshabilitado} aria-invalid={Boolean(errorRegion)} onChange={(e) => onCambiar({ pais, region: e.target.value })}>
             <option value="">Elige un estado…</option>

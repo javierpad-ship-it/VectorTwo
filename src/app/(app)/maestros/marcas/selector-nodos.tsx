@@ -131,7 +131,7 @@ export function SelectorNodos({
   const columnas: Columna<NodoPlano>[] = [
     {
       clave: "sel",
-      titulo: "",
+      titulo: "Seleccionar", tituloOculto: true,
       render: (n) => (
         <Checkbox
           checked={seleccion.has(n.id)}
@@ -156,7 +156,7 @@ export function SelectorNodos({
     },
     {
       clave: "estado",
-      titulo: "",
+      titulo: "Estado", tituloOculto: true,
       render: (n) => (yaRelevante(n.id) ? <Badge tono="neutro">Ya relevante</Badge> : null),
     },
   ];

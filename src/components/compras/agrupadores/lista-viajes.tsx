@@ -77,7 +77,7 @@ export function ListaViajes({
     { clave: "avisos", titulo: "Avisos", render: (v) => <AvisosBadges avisos={v.avisos} omitir={["sin_responsable"]} /> },
     {
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       render: (v) => (
         <div className="flex flex-wrap justify-end gap-1">
           {v.estado !== "cancelado" && viajeActivo !== v.id && (
@@ -104,7 +104,7 @@ export function ListaViajes({
       ),
     },
   ];
-  return <DataTable columnas={columnas} filas={viajes as ViajeApi[]} claveFila={(v) => v.id} cargando={cargando} vacio="Ningún viaje con estos filtros." claseFila={(v) => (v.estado === "cancelado" ? "opacity-60" : undefined)} />;
+  return <DataTable etiqueta="Viajes" columnas={columnas} filas={viajes as ViajeApi[]} claveFila={(v) => v.id} cargando={cargando} vacio="Ningún viaje con estos filtros." claseFila={(v) => (v.estado === "cancelado" ? "opacity-60" : undefined)} />;
 }
 
 /** Cuenta corta para el pie de la lista. */

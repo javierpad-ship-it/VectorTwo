@@ -258,7 +258,7 @@ function TablaGrupos({
       ? [
           {
             clave: "asignar",
-            titulo: "",
+            titulo: "Acciones", tituloOculto: true,
             render: (e: Exclusion) => {
               const origenes = origenesDe(e);
               if (origenes.length === 0) return null;
@@ -392,7 +392,7 @@ function BloqueExclusiones({
     { clave: "ps", titulo: "% stock", className: "text-right font-mono", render: (r) => formatearPorcentaje(r.pct_stock) },
     {
       clave: "nota",
-      titulo: "",
+      titulo: "Nota", tituloOculto: true,
       render: (r) => (r.resaltada ? <Badge tono="alerta">Pesa más del 2 %</Badge> : null),
     },
   ];

@@ -11,6 +11,7 @@ import { AlertaError, Cargando } from "./comunes";
 import { TarjetaTienda } from "./tarjeta-tienda";
 import { rutaProyeccion, useLectura } from "./use-proyeccion";
 import { ordenarTiendas } from "./vista";
+import { comportamientoDesplazamiento } from "@/components/ui/traer-a-la-vista";
 
 /**
  * Pestaña Tiendas nuevas y cierres (ficha 07, paso 2). Va ANTES de «Por línea» en el orden de trabajo: la base del año
@@ -44,7 +45,7 @@ export function TiendasTab({
   // Al llegar desde la matriz con `&tienda=`, la tarjeta se desplaza a la vista.
   useEffect(() => {
     if (!tiendaId || !datos) return;
-    document.getElementById(`tienda-${tiendaId}-${y}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById(`tienda-${tiendaId}-${y}`)?.scrollIntoView({ behavior: comportamientoDesplazamiento(), block: "start" });
   }, [tiendaId, datos, y]);
 
   async function cambio() {
@@ -78,10 +79,10 @@ export function TiendasTab({
     <div className="space-y-4">
       <p className="text-sm text-tinta-suave">
         Una tarjeta por tienda nueva y año: cómo se calculó su cifra, las referencias al lado y tu decisión del total de la tienda. Las fechas, la venta mensual promedio esperada (S/, sin IGV) y la tienda de referencia
-        son de Tiendas (M4): se corrigen con «Cambiar en Tiendas» y se recalcula la proyección.
+        son de Tiendas y aperturas: se corrigen con «Cambiar en Tiendas» y se recalcula la proyección.
       </p>
       {lectura.error && <AlertaError error={lectura.error} onCerrar={() => lectura.setError(null)} onRecargar={() => void lectura.recargar()} />}
-      {m4.error && <Alert onCerrar={() => m4.setError(null)}>No se pudieron leer las tiendas de M4 para el atajo: {m4.error}</Alert>}
+      {m4.error && <Alert onCerrar={() => m4.setError(null)}>No se pudieron leer las tiendas para el atajo: {m4.error}</Alert>}
       {lectura.cargando && !datos && <Cargando />}
 
       {datos && sinDecidir.length > 0 && !bloqueada && (

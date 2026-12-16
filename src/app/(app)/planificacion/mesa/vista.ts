@@ -47,7 +47,7 @@ export const GRUPOS: readonly { id: GrupoPantalla; label: string }[] = [
 
 export const ESTADOS_FILTRO = ["todas", "pendientes", "aprobadas", "con_luis"] as const;
 export type EstadoFiltro = (typeof ESTADOS_FILTRO)[number];
-export const ETIQUETA_ESTADO_FILTRO: Record<EstadoFiltro, string> = { todas: "Todas", pendientes: "Pendientes", aprobadas: "Aprobadas", con_luis: "Con Luis" };
+export const ETIQUETA_ESTADO_FILTRO: Record<EstadoFiltro, string> = { todas: "Todas", pendientes: "Pendientes", aprobadas: "Aprobadas", con_luis: "Con plan comercial" };
 
 export const PESTANAS = ["mesa", "laminas", "corridas"] as const;
 export type PestanaMesa = (typeof PESTANAS)[number];
@@ -317,7 +317,7 @@ export function kpisMesa(m: Pick<MesaApi, "kpis">, anio: number, apertura: strin
   const par = (p: [number, number]) => `${u(p[0])} + ${u(p[1])}`;
   return [
     { clave: "aprobadas", titulo: "Aprobadas", valor: `${m.kpis.aprobadas} / ${m.kpis.total}` },
-    { clave: "claudio", titulo: `${anio + 1} Claudio · tiendas + ${apertura}`, valor: par(m.kpis.siguiente.claudio) },
+    { clave: "claudio", titulo: `${anio + 1} motor · tiendas + ${apertura}`, valor: par(m.kpis.siguiente.claudio) },
     { clave: "vector2", titulo: `${anio + 1} Vector2 · tiendas + ${apertura}`, valor: par(m.kpis.siguiente.vector2) },
     { clave: "aprobado", titulo: `${anio + 1} aprobado · tiendas + ${apertura}`, valor: par(m.kpis.siguiente.aprobado) },
   ];
@@ -325,7 +325,7 @@ export function kpisMesa(m: Pick<MesaApi, "kpis">, anio: number, apertura: strin
 
 // ─── Fuentes ───
 
-export const ETIQUETA_FUENTE: Record<Fuente, string> = { claudio: "Claudio", vector2: "Vector2", luis: "Luis", manual: "Otra cifra" };
+export const ETIQUETA_FUENTE: Record<Fuente, string> = { claudio: "Motor", vector2: "Vector2", luis: "Plan comercial", manual: "Otra cifra" };
 
 // ─── La lámina: ediciones en vivo ───
 
@@ -642,7 +642,7 @@ export function opcionesFuente(
   const base = clave === "cierre" ? cifras.base_pct : viva.claudio.cierre;
   const anterior = clave === "siguiente" ? cifras.base_pct_anterior : null;
   const crudas: Omit<OpcionFuente, "pct" | "pct2" | "barra">[] = [
-    { fuente: "claudio", etiqueta: "Claudio", valor: claudio, habilitada: claudio !== null, nota: claudio === null ? "sin corrida" : "suma de tiendas con ajustes" },
+    { fuente: "claudio", etiqueta: "Motor", valor: claudio, habilitada: claudio !== null, nota: claudio === null ? "sin corrida" : "suma de tiendas con ajustes" },
     {
       fuente: "vector2",
       etiqueta: "Vector2",
@@ -650,7 +650,7 @@ export function opcionesFuente(
       habilitada: cifras.vector2 !== null,
       nota: cifras.vector2 === null ? "sin proyección en trabajo" : clave === "siguiente" ? `sin ${ctx.apertura}` : null,
     },
-    { fuente: "luis", etiqueta: "Luis", valor: luis.habilitada || d.luis !== null ? cifras.luis : null, habilitada: luis.habilitada, nota: luis.nota },
+    { fuente: "luis", etiqueta: "Plan comercial", valor: luis.habilitada || d.luis !== null ? cifras.luis : null, habilitada: luis.habilitada, nota: luis.nota },
     { fuente: "manual", etiqueta: "Otra cifra", valor: manual, habilitada: true, nota: null },
   ];
   const mayor = Math.max(1, ...crudas.map((o) => o.valor ?? 0));
@@ -822,9 +822,9 @@ export function textoAprobacion(d: Pick<LaminaDetalleApi, "aprobacion_vigente">)
 
 /** Cabecera de la tabla por tienda: de qué corrida sale «propuesto» (§4.4.3, I8). */
 export function textoCorridaTabla(c: LaminaDetalleApi["corrida"]): string {
-  if (c === null) return "Sin corrida de Claudio";
-  if (c.de_la_foto && !c.vigente) return `Claudio de la corrida de ${mesCorto(c.k_prima)} (la de la aprobación)`;
-  return `Claudio con venta hasta ${mesCorto(c.k_prima)}`;
+  if (c === null) return "Sin corrida del motor";
+  if (c.de_la_foto && !c.vigente) return `Motor de la corrida de ${mesCorto(c.k_prima)} (la de la aprobación)`;
+  return `Motor con venta hasta ${mesCorto(c.k_prima)}`;
 }
 
 /** Lo que llega en 0.22.3 (E3) se nombra igual que el aviso del servidor (`grupo_gmle_por_definir`: «una entrega posterior»), con la versión entre paréntesis (QA #12). */
@@ -832,7 +832,7 @@ export const ENTREGA_POSTERIOR = "una entrega posterior (0.22.3)";
 export const TEXTO_GRUPOS_GMLE = `Los grupos de GMLE se definen y se editan en ${ENTREGA_POSTERIOR}.`;
 
 /** Sin corrida motor con la que guardar (`corrida_guardado = null`): «Guardar ajustes», «Aprobar» y los botones del diálogo se deshabilitan. */
-export const TEXTO_SIN_CORRIDA_GUARDADO = "Para ajustar o aprobar esta lámina hace falta una corrida de Claudio del último mes publicado: pulsa «Recalcular Claudio».";
+export const TEXTO_SIN_CORRIDA_GUARDADO = "Para ajustar o aprobar esta lámina hace falta una corrida del motor por tienda del último mes publicado: pulsa «Recalcular el motor».";
 
 /**
  * Aviso informativo cuando la lámina se ve con una corrida distinta de la que se usará al guardar (`corrida_guardado.es_la_mostrada = false`): típicamente
@@ -841,8 +841,8 @@ export const TEXTO_SIN_CORRIDA_GUARDADO = "Para ajustar o aprobar esta lámina h
 export function textoCorridaGuardado(d: Pick<LaminaDetalleApi, "corrida" | "corrida_guardado">): string | null {
   const g = d.corrida_guardado;
   if (g === null || g.es_la_mostrada) return null;
-  const vista = d.corrida === null ? "otra corrida de Claudio" : `Claudio de la corrida de ${mesCorto(d.corrida.k_prima)}`;
-  return `Esta lámina se ve con ${vista}. Al guardar o aprobar se usa la corrida vigente de Claudio (${mesCorto(g.k_prima)}); las cifras pueden cambiar.`;
+  const vista = d.corrida === null ? "otra corrida del motor" : `el motor de la corrida de ${mesCorto(d.corrida.k_prima)}`;
+  return `Esta lámina se ve con ${vista}. Al guardar o aprobar se usa la corrida vigente del motor (${mesCorto(g.k_prima)}); las cifras pueden cambiar.`;
 }
 
 export const tonoAviso = (a: Pick<AvisoMesa, "nivel">): "aviso" | "neutro" => (a.nivel === "atencion" ? "aviso" : "neutro");
@@ -997,8 +997,8 @@ export function textoContexto(o: Pick<OpcionesMesaApi, "corridas" | "version_mot
   const c = m.corrida;
   const detalle = c ? o.corridas.find((x) => x.id === c.id) : undefined;
   let claudio: string;
-  if (c === null) claudio = "Sin corrida de Claudio";
-  else claudio = `Claudio con venta hasta ${mesCorto(c.k_prima)}${detalle ? ` (corrida del ${fechaCorta(detalle.created_at)}, motor v${detalle.version_motor})` : ""}`;
+  if (c === null) claudio = "Sin corrida del motor";
+  else claudio = `Motor con venta hasta ${mesCorto(c.k_prima)}${detalle ? ` (corrida del ${fechaCorta(detalle.created_at)}, motor v${detalle.version_motor})` : ""}`;
   const v2 = m.proyeccion ? `Vector2: ${m.proyeccion.nombre}${m.proyeccion.calculado_at ? ` (calculada el ${fechaHora(m.proyeccion.calculado_at)})` : ""}` : "Vector2: sin proyección en trabajo del año";
   return `${claudio} · ${v2}`;
 }

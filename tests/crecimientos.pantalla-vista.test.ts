@@ -369,9 +369,9 @@ describe("curva de venta", () => {
     expect(bandasDelNino({ ...d, bandas_nino: [{ ...d.bandas_nino[0], factor: null }] })[0].texto).toContain("sin factor");
   });
 
-  it("la leyenda del corregido nombra cada factor: invierno relativo y verano escrito por Javier", () => {
+  it("la leyenda del corregido nombra cada factor: invierno relativo y verano escrito a mano", () => {
     const ambos = detalleConVerano();
-    expect(textoLeyendaCorregido(ambos.factores_y!, ambos.bandas_nino, 2026)).toBe("invierno ÷ 0.80 (relativo) · verano set–dic ÷ 1.50 (escrito por Javier)");
+    expect(textoLeyendaCorregido(ambos.factores_y!, ambos.bandas_nino, 2026)).toBe("invierno ÷ 0.80 (relativo) · verano set–dic ÷ 1.50 (escrito a mano)");
     expect(textoLeyendaCorregido([factorVerano({ efectivo: null, origen: null })], [BANDA_VERANO_2026], 2026)).toBe("verano set–dic sin factor");
     expect(textoLeyendaCorregido([], [], 2026)).toBeNull();
     expect(textoLeyendaCorregido([factorInvierno()], [BANDA_INVIERNO_2026], 2025)).toBeNull();
@@ -512,7 +512,7 @@ describe("cómo se cierra 2026", () => {
   });
 
   it("estados del factor (ejemplo H): al día, por confirmar, desfasado y sin factor", () => {
-    expect(textoEstadoFactor(factorInvierno())).toEqual({ texto: "factor parcial · confirmado por Javier", tono: "exito" });
+    expect(textoEstadoFactor(factorInvierno())).toEqual({ texto: "factor parcial · confirmado a mano", tono: "exito" });
     expect(textoEstadoFactor(factorInvierno({ estado: "sin_confirmar" })).texto).toBe("factor parcial · por confirmar en Factores del Niño");
     expect(textoEstadoFactor(factorInvierno({ estado: "desfasado" })).texto).toBe("factor parcial · desfasado: sincroniza en Factores del Niño");
     expect(textoEstadoFactor(factorInvierno({ estado: "faltante", efectivo: null, parcial: false }))).toEqual({ texto: "sin factor", tono: "alerta" });
@@ -520,7 +520,7 @@ describe("cómo se cierra 2026", () => {
   });
 
   it("el factor de verano lo escribe Javier: rótulo con oct–dic proyectado ×1.50, y sin factor el aviso de la ficha", () => {
-    expect(textoFactorVerano(factorVerano(), [BANDA_VERANO_2026], 9)).toBe("Factor 1.50 escrito por Javier · oct–dic de 2026 se proyecta ×1.50 (supone que el Niño sigue hasta diciembre)");
+    expect(textoFactorVerano(factorVerano(), [BANDA_VERANO_2026], 9)).toBe("Factor 1.50 escrito a mano · oct–dic de 2026 se proyecta ×1.50 (supone que el Niño sigue hasta diciembre)");
     expect(textoFactorVerano(factorVerano({ efectivo: null, origen: null, ratio_aplicado: null }), [BANDA_VERANO_2026], 9)).toBe("Sin factor: 2026 de verano no se corrigió y no podrás cerrar.");
     expect(textoFactorVerano(factorVerano(), [BANDA_VERANO_2026], 12)).not.toContain("se proyecta");
   });
@@ -795,7 +795,7 @@ describe("versiones y foto", () => {
     expect(por("Cierre · ABRIGOS HO")).toContain("curva v3");
     expect(por("Cierre · ABRIGOS HO")).toContain("avance 80 %");
     expect(por("Cierre · ABRIGOS HO")).toContain("cierre 15,000 → corregido 18,750 u");
-    expect(por("Factor · invierno 2026")).toBe("0.80 (escrito por Javier) · fórmula relativo_periodo · parcial");
+    expect(por("Factor · invierno 2026")).toBe("0.80 (escrito a mano) · fórmula relativo_periodo · parcial");
     expect(por("Tiendas del %")).toBe("2");
     expect(por("Tiendas de la base")).toBe("3");
     expect(por("Cierre del año en curso (mismas tiendas)")).toContain("corregido 58,750 u");

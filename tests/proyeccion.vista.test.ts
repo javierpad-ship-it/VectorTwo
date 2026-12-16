@@ -425,8 +425,8 @@ describe("Parte 1: línea, filas y totales", () => {
 describe("detalle de una fila", () => {
   it("la prueba con el año anterior se rotula «dentro de muestra» y lleva la EAT de M6 al lado", () => {
     const texto = textoPruebaAnterior({ anio: 2025, propuesto: 16210, real: 16480, desvio_pct: -1.6, eat_m6: 9.8 }, "2026-09-01");
-    expect(texto).toBe("A set-2025 el método habría dado 16,210; el real fue 16,480 (-1.6 %) · dentro de muestra · M6 dejando 2025 fuera: EAT 9.8 pp");
-    expect(textoPruebaAnterior({ anio: 2025, propuesto: 1, real: 2, desvio_pct: null, eat_m6: null }, "2026-09-01")).toContain("sin backtesting de M6");
+    expect(texto).toBe("A set-2025 el método habría dado 16,210; el real fue 16,480 (-1.6 %) · dentro de muestra · Curvas dejando 2025 fuera: EAT 9.8 pp");
+    expect(textoPruebaAnterior({ anio: 2025, propuesto: 1, real: 2, desvio_pct: null, eat_m6: null }, "2026-09-01")).toContain("sin backtesting de las curvas");
   });
 
   it("muestra el factor del Niño por mes solo donde no es 1", () => {

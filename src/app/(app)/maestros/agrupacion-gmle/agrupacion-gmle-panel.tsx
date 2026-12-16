@@ -77,7 +77,7 @@ export function AgrupacionGmlePanel() {
         <div>
           <h1 className="text-2xl font-semibold">Revisión de estacionalidad por línea</h1>
           <p className="mt-1 max-w-3xl text-sm text-tinta-suave">
-            Cómo quedó la agrupación de estacionalidad de cada equivalencia y qué nivel de planificación tiene su nodo: en un nodo GML, M7 lee
+            Cómo quedó la agrupación de estacionalidad de cada equivalencia y qué nivel de planificación tiene su nodo: en un nodo GML, la proyección lee
             todas las equivalencias como una unidad; en un GMLE, cada una por separado. Solo lectura: lo que encuentres se corrige en
             Agrupaciones de estacionalidad o en el Árbol.
           </p>

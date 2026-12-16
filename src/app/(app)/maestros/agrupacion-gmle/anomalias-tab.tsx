@@ -149,7 +149,7 @@ export const AnomaliasTab = memo(function AnomaliasTab({
       <Bloque<LineaPartidaGmle>
         titulo="Líneas partidas"
         descripcion="Género · línea con equivalencias en dos o más agrupaciones (todos sus mundos). Puede ser deliberado: el detalle muestra los mundos para juzgarlo."
-        enlaces={<EnlaceCorreccion href={RUTAS_CORRECCION.asignacion}>Corregir en Asignación (M3)</EnlaceCorreccion>}
+        enlaces={<EnlaceCorreccion href={RUTAS_CORRECCION.asignacion}>Corregir en Asignación</EnlaceCorreccion>}
         vista="anomalias-lineas-partidas"
         columnas={COLUMNAS_LINEAS_PARTIDAS}
         columnasPantalla={columnasDeTabla(
@@ -178,10 +178,10 @@ export const AnomaliasTab = memo(function AnomaliasTab({
 
       <Bloque<FilaNodoMixtoGmle>
         titulo="Nodos GML mixtos"
-        descripcion="Nodos de nivel GML con equivalencias en dos o más agrupaciones: M7 los lee como una unidad con curva mezclada. Corrige la asignación o pásalos a GMLE."
+        descripcion="Nodos de nivel GML con equivalencias en dos o más agrupaciones: la proyección los lee como una unidad con curva mezclada. Corrige la asignación o pásalos a GMLE."
         enlaces={
           <>
-            <EnlaceCorreccion href={RUTAS_CORRECCION.asignacion}>Corregir en Asignación (M3)</EnlaceCorreccion>
+            <EnlaceCorreccion href={RUTAS_CORRECCION.asignacion}>Corregir en Asignación</EnlaceCorreccion>
             <EnlaceCorreccion href={RUTAS_CORRECCION.arbol}>Cambiar el nivel en el Árbol</EnlaceCorreccion>
           </>
         }
@@ -205,8 +205,8 @@ export const AnomaliasTab = memo(function AnomaliasTab({
         descripcion="Sin agrupación (o con agrupación inactiva), género que su agrupación no incluye y genéricas con agrupación distinta de la mayoría de las reales de su nodo."
         enlaces={
           <>
-            <EnlaceCorreccion href={RUTAS_CORRECCION.faltantes}>Ir a Faltantes (M3)</EnlaceCorreccion>
-            <EnlaceCorreccion href={RUTAS_CORRECCION.asignacion}>Corregir en Asignación (M3)</EnlaceCorreccion>
+            <EnlaceCorreccion href={RUTAS_CORRECCION.faltantes}>Ir a Faltantes</EnlaceCorreccion>
+            <EnlaceCorreccion href={RUTAS_CORRECCION.asignacion}>Corregir en Asignación</EnlaceCorreccion>
           </>
         }
         vista="anomalias-equivalencias"
@@ -222,7 +222,7 @@ export const AnomaliasTab = memo(function AnomaliasTab({
       <Bloque<AgrupacionGmle>
         titulo="Agrupaciones vacías"
         descripcion="Agrupaciones activas sin ninguna equivalencia vigente: si ya no se usan, desactívalas; si faltan equivalencias, asígnalas."
-        enlaces={<EnlaceCorreccion href={RUTAS_CORRECCION.agrupaciones}>Ir a Agrupaciones (M3)</EnlaceCorreccion>}
+        enlaces={<EnlaceCorreccion href={RUTAS_CORRECCION.agrupaciones}>Ir a Agrupaciones</EnlaceCorreccion>}
         vista="anomalias-agrupaciones-vacias"
         columnas={COLUMNAS_AGRUPACIONES_VACIAS}
         columnasPantalla={columnasDeTabla(COLUMNAS_AGRUPACIONES_VACIAS, {

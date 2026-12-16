@@ -67,6 +67,7 @@ import {
   modeloConNombre,
   type Vecinos,
 } from "./vista";
+import { comportamientoDesplazamiento } from "@/components/ui/traer-a-la-vista";
 
 const ID_TABLA = "tabla-anio-mes";
 
@@ -219,7 +220,7 @@ export function DetalleAgrupacion({
   function accion(a: AccionSugerida) {
     if (a.tipo === "recargar") t.recalcular();
     else if (a.tipo === "pestana") onIrAPeriodos();
-    else if (a.tipo === "candidata") document.getElementById("candidatas")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    else if (a.tipo === "candidata") document.getElementById("candidatas")?.scrollIntoView({ behavior: comportamientoDesplazamiento(), block: "start" });
   }
 
   async function aprobar() {
@@ -445,7 +446,7 @@ export function DetalleAgrupacion({
             type="button"
             onClick={() => {
               setComposicionAbierta(true);
-              requestAnimationFrame(() => document.getElementById("composicion")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+              requestAnimationFrame(() => document.getElementById("composicion")?.scrollIntoView({ behavior: comportamientoDesplazamiento(), block: "start" }));
             }}
             className="font-medium text-marca-oscura underline underline-offset-2"
           >

@@ -110,7 +110,7 @@ export function PestanaHistorial({
       ) : (
         grupos.map((g) => (
           <Card key={g.clave} titulo={`${g.marca} · ${g.ruta}`} descripcion={`${g.reglas.length === 1 ? "1 regla" : `${g.reglas.length} reglas`}, de la más antigua a la más reciente.`}>
-            <DataTable columnas={columnas(g.reglas[g.reglas.length - 1])} filas={g.reglas} claveFila={(r) => r.id} claseFila={(r) => (rigeEn(r, mes) ? "bg-marca-suave/40" : undefined)} />
+            <DataTable etiqueta={`Historial de ${g.marca} · ${g.ruta}`} columnas={columnas(g.reglas[g.reglas.length - 1])} filas={g.reglas} claveFila={(r) => r.id} claseFila={(r) => (rigeEn(r, mes) ? "bg-marca-suave/40" : undefined)} />
           </Card>
         ))
       )}

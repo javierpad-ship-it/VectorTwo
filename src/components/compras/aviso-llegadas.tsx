@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import type { ResumenLlegadasApi } from "@/lib/compras/agrupadores/tipos-api";
 import { useResumenLlegadas } from "@/lib/compras/agrupadores/use-llegadas";
+import { MarcaPendiente } from "@/components/inicio/marca-pendiente";
 import { vistaAvisoLlegadas } from "./agrupadores/vista-por-cerrar";
 
 /**
@@ -38,10 +39,17 @@ export function AvisoLlegadasVencidasVista({ resumen, onRevisar }: { resumen: Re
 /**
  * Lee `GET /api/compras/llegadas/resumen` y pinta la alerta «Tienes paquetes con fecha de llegada previa al periodo actual sin confirmar».
  * Solo se monta para admin y planner (la ruta va con `requirePlanner`): en Inicio y en las cabeceras de Huecos, Flujo mensual y Compras.
- * Mientras carga no ocupa lugar; con 0 llegadas, con `no_disponible` o si la lectura falla no pinta nada (nunca rompe la pantalla).
+ * Mientras carga no ocupa lugar; con 0 llegadas, con `no_disponible` o si la lectura falla no pinta nada (nunca rompe la pantalla). UX 10 · M10:
+ * cargando o con error deja su marca (oculta), y lo que muestra lleva `data-pendiente`.
  */
 export function AvisoLlegadasVencidas() {
   const lectura = useResumenLlegadas(true);
-  if (lectura.error || !lectura.datos) return null;
-  return <AvisoLlegadasVencidasVista resumen={lectura.datos} />;
+  if (lectura.error) return <MarcaPendiente estado="error" />;
+  if (!lectura.datos) return <MarcaPendiente estado="cargando" />;
+  if (vistaAvisoLlegadas(lectura.datos).tipo === "nada") return null;
+  return (
+    <div data-pendiente="">
+      <AvisoLlegadasVencidasVista resumen={lectura.datos} />
+    </div>
+  );
 }

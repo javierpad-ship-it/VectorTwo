@@ -118,8 +118,8 @@ describe("catálogo desde Vector2 (§4.1)", () => {
   it("botones deshabilitados sin corrida vigente, con mes nuevo o en solo lectura", () => {
     const o = opciones();
     expect(bloqueoCatalogo(o)).toBeNull();
-    expect(bloqueoCatalogo({ ...o, corrida_vigente: null })).toBe("Recalcula Claudio primero");
-    expect(bloqueoCatalogo({ ...o, mes_nuevo: true })).toBe("Recalcula Claudio primero");
+    expect(bloqueoCatalogo({ ...o, corrida_vigente: null })).toBe("Recalcula el motor primero");
+    expect(bloqueoCatalogo({ ...o, mes_nuevo: true })).toBe("Recalcula el motor primero");
     expect(bloqueoCatalogo({ ...o, solo_lectura: true })).toMatch(/solo lectura/);
   });
   it("cuerpos: las exclusiones van ordenadas (la huella del servidor las cuenta) y crear lleva huella y confirmo", () => {
@@ -332,9 +332,9 @@ describe("pestaña Láminas: botones de admin (§4.1, R52)", () => {
     expect(pagina).toContain("<MesaPanel esAdmin={esAdmin(r.rol)} />");
     expect(readFileSync(path.join(process.cwd(), "src/app/(app)/planificacion/mesa/mesa-panel.tsx"), "utf8")).toContain("verMigracion={esAdmin}");
   });
-  it("sin corrida vigente, deshabilitados con «Recalcula Claudio primero»", () => {
+  it("sin corrida vigente, deshabilitados con «Recalcula el motor primero»", () => {
     const s = html(createElement(PestanaLaminas, props({ puede_cambiar_parametros: true, corrida_vigente: null })));
-    expect(s).toContain("Recalcula Claudio primero");
+    expect(s).toContain("Recalcula el motor primero");
     expect(s).toMatch(/<button[^>]*disabled=""[^>]*>Crear láminas desde Vector2<\/button>/);
   });
 });

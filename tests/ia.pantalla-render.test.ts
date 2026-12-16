@@ -218,7 +218,7 @@ describe("detalle de un GM", () => {
     expect(h).toContain("HOMBRE · URBANO");
     expect(h).toContain("El GM crece parejo; la meta pide más a DENIM que a POLO.");
     expect(h).toContain("Σ propuesta del método con +8.00 % sobre corregido");
-    expect(h).toContain("en filas de M7:");
+    expect(h).toContain("en filas de la proyección:");
     expect(h).toContain("vista previa de Curvas:");
     expect(h).toContain("Fuera de la meta: aperturas 2027");
     expect(h).toContain("líneas nuevas de 2027: se planifican aparte");

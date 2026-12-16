@@ -561,7 +561,7 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
   if (e.corridaDesactualizada) {
     const de = e.corrida ? ` (${mesCorto(e.corrida.k_prima)})` : "";
     const vendido = e.vendidoDeSeguimiento ? " Mientras, lo vendido del año sale de la venta de seguimiento." : "";
-    avisos.push({ codigo: "corrida_desactualizada", texto: `La corrida de Claudio${de} es anterior al último mes publicado (${mesCorto(e.kPrima)}): recalcula Claudio en la Mesa.${vendido}` });
+    avisos.push({ codigo: "corrida_desactualizada", texto: `La corrida del motor${de} es anterior al último mes publicado (${mesCorto(e.kPrima)}): recalcula el motor en la Mesa.${vendido}` });
   }
   if (vencidasFirmes > 0) avisos.push({ codigo: "vencidas_firmes_al_primer_mes", texto: `${u(vencidasFirmes)} de compras con OC tenían que llegar en meses ya cerrados y se cuentan en ${primerMes}: ciérralas o reprográmalas.`, unidades: vencidasFirmes, enlace: ENLACE_POR_CERRAR });
   if (vencidasPosibles > 0) avisos.push({ codigo: "vencidas_posibles_al_primer_mes", texto: `${u(vencidasPosibles)} de compras sin OC tenían su llegada esperada en meses ya cerrados y se cuentan en ${primerMes}: mueve la fecha esperada de la compra.`, unidades: vencidasPosibles, enlace: ENLACE_REGISTRO });
@@ -581,7 +581,7 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
       texto:
         aj.k === 0
           ? `Lo aprobado en Infantil (${u(aj.aprobado)}) ya alcanza el objetivo de ${u(aj.objetivo)}: las líneas sin decisión quedan con venta 0 (factor ×0).`
-          : `El factor de Infantil es ×${k}: objetivo ${u(aj.objetivo)}, aprobado ${u(aj.aprobado)}, Claudio sin decisión ${u(aj.claudio_sin_decision)}.`,
+          : `El factor de Infantil es ×${k}: objetivo ${u(aj.objetivo)}, aprobado ${u(aj.aprobado)}, motor sin decisión ${u(aj.claudio_sin_decision)}.`,
     });
   }
 

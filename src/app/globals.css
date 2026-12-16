@@ -13,6 +13,8 @@
  * - `exito` #157a41 sobre `exito-suave`: 4,82:1 (antes #1f9d55, 3,12:1);
  *   blanco encima 5,40:1.
  * - `alerta` #b93c0a sobre `alerta-suave`: 4,89:1 (antes #c2410c, 4,48:1).
+ * - `borde-control` #8a8478 (UX 10, decisión 500; WCAG 1.4.11 pide 3:1 al contorno de un control): sobre `superficie` 3,72:1, sobre `fondo`
+ *   3,38:1 y sobre `neutro-suave` (campo deshabilitado) 3,25:1. `borde` #e3dfd6 (1,33:1) sigue para tarjetas, tablas y separadores.
  * Los colores de gráficos (`lib/reportes/histograma.ts`, `lib/estacionalidad/colores.ts`) son paletas propias y no pasan por aquí.
  */
 :root {
@@ -21,6 +23,7 @@
   --tinta: #1b1f24;
   --tinta-suave: #5c6470;
   --borde: #e3dfd6;
+  --borde-control: #8a8478;
   --marca: #0069c2;
   --marca-oscura: #00539b;
   --marca-suave: #e5f3ff;
@@ -48,6 +51,7 @@
   --color-tinta: var(--tinta);
   --color-tinta-suave: var(--tinta-suave);
   --color-borde: var(--borde);
+  --color-borde-control: var(--borde-control);
   --color-marca: var(--marca);
   --color-marca-oscura: var(--marca-oscura);
   --color-marca-suave: var(--marca-suave);
@@ -111,6 +115,24 @@ body {
   background: var(--fondo);
   color: var(--tinta);
   font-family: var(--font-sans);
+}
+
+@layer base {
+  /*
+   * UX 10 · B10 (decisión 503): con «reducir movimiento», ninguna transición ni animación se nota (generaliza lo que la 451 hacía con los
+   * esqueletos). 0,01 ms y no 0 para que los eventos de fin de transición sigan llegando. El desplazamiento por programa lo cubre
+   * `comportamientoDesplazamiento()` (`traer-a-la-vista.ts`).
+   */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
 /*

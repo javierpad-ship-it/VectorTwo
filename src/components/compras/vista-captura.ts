@@ -28,6 +28,7 @@ import type {
 import type { AgrupacionMarcaFila, MarcaFila } from "@/lib/marcas/tipos-api";
 import type { TiendaFila } from "@/lib/tiendas/tipos-api";
 import { MAX_DESCRIPCION_LINEA, MAX_MODELO_LINEA } from "@/lib/fotos/esquemas";
+import { idCampo, type CampoFormulario } from "@/components/ui/errores-formulario";
 import { dinero, imi, mesLargo, nombreMes, sumarMes, unidades } from "./formato";
 import { MENSAJE_OC_INVALIDA } from "./vista-oc";
 
@@ -236,6 +237,40 @@ export function cuadreEntregas(b: BorradorLinea): { asignadas: number; total: nu
 export type LimitesLinea = { recibidas: number; saldoCerrado: boolean };
 
 export type ErroresLinea = Partial<Record<"nodo" | "equivalencia" | "marca" | "agrupacion" | "unidades" | "costo" | "mes" | "entregas" | "tienda" | "nota" | "descripcion" | "modelo" | "general", string>>;
+
+/**
+ * UX 10 · A5 (decisión 498): destino del error `nodo` («Elige el género, el mundo y la línea.»), el primer `Select` vacío **y habilitado** de la
+ * cascada: Género; con género, Mundo; con mundo, Línea. Nunca el de un `Select` deshabilitado (Mundo sin género, Línea sin mundo): `focus()`
+ * sobre él no hace nada. `base` es el `useId` del formulario.
+ */
+export function destinoNodo(b: Pick<BorradorLinea, "genero" | "mundo">, base: string): string {
+  if (b.genero === "") return idCampo(base, "genero");
+  if (b.mundo === "") return idCampo(base, "mundo");
+  return idCampo(base, "linea");
+}
+
+/**
+ * Los campos de la línea para el resumen de errores, en el orden de `ErroresLinea` en pantalla, con el `id` de cada control. `marca` apunta al
+ * campo visible según el tipo de línea (los dos llevan el mismo `id`, y solo uno se pinta); `entregas`, al mes de la primera entrega.
+ */
+export function camposLinea(b: Pick<BorradorLinea, "genero" | "mundo">, base: string, { conMotivo = false }: { conMotivo?: boolean } = {}): CampoFormulario[] {
+  const c = (clave: string, etiqueta: string, destino: string = idCampo(base, clave)): CampoFormulario => ({ clave, etiqueta, destino });
+  return [
+    c("nodo", "Género, mundo y línea", destinoNodo(b, base)),
+    c("equivalencia", "Equivalencia"),
+    c("marca", "Marca"),
+    c("agrupacion", "Agrupación de marcas"),
+    c("unidades", "Unidades"),
+    c("costo", "Costo unitario"),
+    c("mes", "Llegada esperada"),
+    c("entregas", "Entregas"),
+    c("tienda", "Tienda"),
+    c("nota", "Nota de la línea"),
+    c("descripcion", "Descripción"),
+    c("modelo", "Modelo"),
+    ...(conMotivo ? [c("motivo", "Motivo")] : []),
+  ];
+}
 
 /**
  * Valida el formulario y arma el cuerpo de la línea (`LineaCapturaCuerpo`). `nueva`: la línea todavía no existe (lleva descripción y modelo,

@@ -55,7 +55,7 @@ const CAMPOS: CampoImportador<Campo>[] = [
     etiqueta: "Tienda de referencia",
     alias: ["TIENDA_REFERENCIA", "REFERENCIA", "TIENDA_REF"],
     opcional: true,
-    hint: `Código de otra tienda cuya composición de venta debe imitar una tienda nueva (M7). ${NOTA_OPCIONAL}`,
+    hint: `Código de otra tienda cuya composición de venta debe imitar una tienda nueva en la proyección. ${NOTA_OPCIONAL}`,
   },
 ];
 
@@ -220,7 +220,7 @@ function Reporte({ titulo, reporte, nombreArchivo }: { titulo: string; reporte: 
         {c.sin_fecha_apertura > 0 && (
           <Alert>
             <strong>{plural(c.sin_fecha_apertura, "tienda sin fecha de apertura", "tiendas sin fecha de apertura")}</strong>
-            {aplicado ? " quedaron" : " quedarán"} Planificadas hasta que la registres en la pestaña Tiendas; la proyección (M7) no sabrá desde cuándo
+            {aplicado ? " quedaron" : " quedarán"} Planificadas hasta que la registres en la pestaña Tiendas; la proyección no sabrá desde cuándo
             venden.
           </Alert>
         )}

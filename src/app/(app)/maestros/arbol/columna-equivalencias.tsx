@@ -202,7 +202,7 @@ export function ColumnaEquivalencias({
   if (puedeEditar) {
     columnas.push({
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "text-right",
       render: (eq) =>
         edicion?.id === eq.id ? (

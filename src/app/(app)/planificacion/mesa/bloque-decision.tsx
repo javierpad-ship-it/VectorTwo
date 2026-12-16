@@ -149,7 +149,7 @@ export function BloqueDecision({
           elegida={eleccion.siguiente}
           manual={eleccion.manualSiguiente}
           editable={editable}
-          rotuloPct={`vs cierre ${anio} Claudio`}
+          rotuloPct={`vs cierre ${anio} del motor`}
           rotuloPct2={`vs ${anio - 1} real`}
           onElegir={(f) => onEleccion({ siguiente: f })}
           onManual={(t) => onEleccion({ manualSiguiente: t })}

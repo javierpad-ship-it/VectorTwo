@@ -107,7 +107,7 @@ export function DialogoAsignar({
   const columnas: Columna<EntregaSinEmbarqueApi>[] = [
     {
       clave: "marca",
-      titulo: "",
+      titulo: "Seleccionar", tituloOculto: true,
       render: (e) => <Checkbox checked={estaMarcada(e)} onChange={(v) => marcar(e, v)} label={`Asignar ${e.compra.numero}, ${textoLinea(e.linea)}, ${mesCorto(e.periodo)}`} />,
     },
     { clave: "compra", titulo: "Compra", render: (e) => <span className="whitespace-nowrap font-medium">{e.compra.numero}</span> },

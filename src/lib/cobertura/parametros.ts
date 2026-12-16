@@ -38,7 +38,7 @@ export const COBERTURA_POR_DEFECTO: ParametrosCoberturaApi = {
   objetivo_infantil_anio: 2027,
   anio_mesa: null,
   llegadas: "firmes_y_posibles",
-  nota: "Valores de la spec de Javier (2026-12-07; quiebre < 2 del 2026-12-11)",
+  nota: "Valores por defecto acordados (2026-12-07; quiebre < 2 del 2026-12-11)",
   usuario_nombre: null,
   created_at: null,
 };

@@ -141,7 +141,7 @@ export function ListaEvaluaciones({ evaluaciones, elegida, onVer }: { evaluacion
     { clave: "quien", titulo: "Quién", render: (e) => e.usuario_nombre ?? "—" },
     {
       clave: "ver",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       render: (e) => (
         <Button variante={elegida === e.id ? "primario" : "secundario"} tamano="sm" aria-label={`Ver informe del intento ${e.intento}`} onClick={() => onVer(e.id)}>
           Ver informe

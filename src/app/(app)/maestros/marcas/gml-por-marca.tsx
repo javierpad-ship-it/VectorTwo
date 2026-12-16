@@ -251,7 +251,7 @@ export function GmlPorMarca({
   const columnasGml: Columna<AsignacionGml>[] = [
     {
       clave: "sel",
-      titulo: "",
+      titulo: "Seleccionar", tituloOculto: true,
       render: (g) => (
         <Checkbox
           checked={seleccionGml.has(g.id)}
@@ -298,7 +298,7 @@ export function GmlPorMarca({
     },
     {
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "text-right",
       render: (g) => (
         <Button variante="fantasma" tamano="sm" disabled={ops.ocupado} onClick={() => void quitarUna(g)}>

@@ -45,6 +45,7 @@ import {
   lineasDelAlcance,
   mesPantalla,
   mundoVigente,
+  GLIFO_BANDA,
   NOMBRE_BANDA,
   opcionesCruce,
   opcionesMundo,
@@ -269,10 +270,10 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
           color se decide con el valor real, aunque se muestre redondeado a un decimal (8.01 se ve «8.0» y ya es exceso). El stock de partida es el real de tiendas y CD al cierre del último mes
           publicado. Llegan las compras con OC y lo recibido después del corte; con «Incluir compras sin OC», también las compras en negociación, propuesta
           o aprobación, y lo que tenía que llegar en meses ya cerrados se cuenta en el primer mes. La venta es la de la Mesa de decisión: lo aprobado o, sin
-          decisión vigente, la propuesta de Claudio con sus ajustes (en Infantil, escalada a su objetivo si lo hay), repartida por mes con la curva de la
+          decisión vigente, la propuesta del motor por tienda con sus ajustes (en Infantil, escalada a su objetivo si lo hay), repartida por mes con la curva de la
           proyección del Flujo; para el promedio de los últimos meses se repite la venta de los mismos meses del último año de la grilla. Las tiendas que
-          abren (como Benavides) suman venta y no stock. Una lámina cuya composición cambió después de aprobarse no cuenta como aprobada y usa la propuesta
-          de Claudio, aunque el contador «aprobadas» de la Mesa sí la cuente.
+          abren suman venta y no stock. Una lámina cuya composición cambió después de aprobarse no cuenta como aprobada y usa la propuesta
+          del motor por tienda, aunque el contador «aprobadas» de la Mesa sí la cuente.
         </IntroPantalla>
         <DatosCalculo api={api} />
       </div>
@@ -283,7 +284,7 @@ export function CoberturaVista({ api, rol }: { api: CoberturaApi; rol: Rol }) {
         <Alert tono="aviso">
           {api.meses.length === 0
             ? `No quedan meses por cubrir hasta diciembre de ${api.anio + 1} desde el último mes publicado (${mesPantalla(api.k_prima)}).`
-            : `La mesa de ${api.anio} no tiene corrida de Claudio: las láminas sin decisión no tienen venta.`}
+            : `La mesa de ${api.anio} no tiene corrida del motor por tienda: las láminas sin decisión no tienen venta.`}
         </Alert>
       )}
 
@@ -422,6 +423,11 @@ function FiltroBandas({
               {/* El `<label>` (44 px de alto en táctil) es el objetivo de toque: la casilla va sin su área propia, que sobresalía hacia la vecina. */}
               <Checkbox checked={bandas.includes(b)} onChange={() => onAlternar(b)} label={texto} areaTactil={false} />
               <span aria-hidden="true" className={`inline-block h-3 w-5 shrink-0 rounded-sm ${CLASE_BANDA[b]}`} />
+              {GLIFO_BANDA[b] && (
+                <span aria-hidden="true" className="text-[0.7em]">
+                  {GLIFO_BANDA[b]}
+                </span>
+              )}
               <span>{texto}</span>
               <span className="num text-tinta-suave">· {conteo[b]}</span>
             </label>
@@ -472,6 +478,12 @@ function LeyendaSemaforo({ p }: { p: CoberturaApi["parametros"] }) {
                 <span>
                   {NOMBRE_BANDA[b]} ({rangoLeyenda(b, p)})
                 </span>
+                {/* UX 10 · A2: el glifo de la celda junto al nombre, para que la leyenda enseñe la clave. */}
+                {GLIFO_BANDA[b] && (
+                  <span aria-hidden="true" className="ml-1">
+                    {GLIFO_BANDA[b]}
+                  </span>
+                )}
               </>
             }
           >
@@ -500,10 +512,10 @@ function DatosCalculo({ api }: { api: CoberturaApi }) {
   ];
   if (inf?.aplicado && inf.k !== null)
     partes.push(
-      `Infantil: objetivo ${unidadesU(inf.objetivo)} para ${inf.anio}, aprobado ${unidadesU(inf.aprobado)}, Claudio sin decisión ${unidadesU(inf.claudio_sin_decision)} ${textoFactor(inf.k)}`
+      `Infantil: objetivo ${unidadesU(inf.objetivo)} para ${inf.anio}, aprobado ${unidadesU(inf.aprobado)}, motor sin decisión ${unidadesU(inf.claudio_sin_decision)} ${textoFactor(inf.k)}`
     );
   else if (inf?.motivo === "otro_anio") partes.push(`Infantil: el objetivo es de ${inf.anio}, no de ${api.anio + 1}; no se aplica`);
-  else if (inf?.motivo === "sin_claudio") partes.push("Infantil: sin propuesta de Claudio en las líneas sin decisión; no se ajusta");
+  else if (inf?.motivo === "sin_claudio") partes.push("Infantil: sin propuesta del motor en las líneas sin decisión; no se ajusta");
   return <p className="mt-1 text-xs text-tinta-suave">{partes.join(" · ")}.</p>;
 }
 

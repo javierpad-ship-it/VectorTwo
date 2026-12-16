@@ -85,7 +85,7 @@ export function ReporteAgrupadoresCompras({ filas, aplicado }: { filas: readonly
       <div className="grid gap-3 sm:grid-cols-3">
         <Tarjeta titulo={aplicado ? "Asignadas" : "Se asignarán"} tono="exito" filas={[["Filas", t.asignado]]} />
         <Tarjeta titulo="Sin cambio" tono="neutro" filas={[["Filas", t.sin_cambio]]} />
-        <Tarjeta titulo="Omitidas por su agrupador" tono={t.omitido > 0 ? "alerta" : "neutro"} filas={[["Filas", t.omitido]]} />
+        <Tarjeta titulo="Omitidas por su viaje o embarque" tono={t.omitido > 0 ? "alerta" : "neutro"} filas={[["Filas", t.omitido]]} />
       </div>
       <DataTable columnas={columnas} filas={[...filas]} claveFila={(f) => String(f.fila)} />
     </div>

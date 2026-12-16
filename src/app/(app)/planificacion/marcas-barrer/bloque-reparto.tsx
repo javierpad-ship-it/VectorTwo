@@ -384,7 +384,7 @@ export function BloqueReparto({
                 rows={2}
                 disabled={accion.ocupado}
                 aria-describedby="nota-reparto-ayuda"
-                className="w-full rounded-md border border-borde bg-superficie px-3 py-2 text-sm text-tinta placeholder:text-tinta-suave/70 focus:border-marca focus:outline-none focus:ring-2 focus:ring-marca/20 disabled:bg-neutro-suave"
+                className="w-full rounded-md border border-borde-control bg-superficie px-3 py-2 text-sm text-tinta placeholder:text-tinta-suave/70 focus:border-marca focus:outline-none focus:ring-2 focus:ring-marca/20 disabled:bg-neutro-suave"
                 placeholder="Por qué se aprueba así (queda en la versión)"
               />
               <span id="nota-reparto-ayuda" className="mt-1 block text-xs text-tinta-suave">

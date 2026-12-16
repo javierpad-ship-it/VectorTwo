@@ -95,7 +95,7 @@ export function AgrupadoresPanel({ rol, perfilId, viajeActivoInicial }: { rol: R
       <div className="max-w-3xl">
         <h1 className="text-2xl font-semibold">Viajes y embarques</h1>
         <p className="mt-1 text-sm text-tinta-suave">
-          Los agrupadores de las compras: el viaje (dónde y cuándo se compró), el embarque (qué llega junto y cuándo) y el paquete (una parte del embarque), cada uno con su comprador responsable.
+          Las compras se agrupan en viajes, embarques y paquetes: el viaje (dónde y cuándo se compró), el embarque (qué llega junto y cuándo) y el paquete (una parte del embarque), cada uno con su comprador responsable. Las compras que no están en ninguno salen en «Sin agrupador».
         </p>
       </div>
 

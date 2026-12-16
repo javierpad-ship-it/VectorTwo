@@ -160,7 +160,7 @@ export function CurvasPanel() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">Curvas de estacionalidad</h1>
-        <IntroPantalla pantalla="planificacion.curvas" resumen="La curva mensual de cada agrupación sale de la venta real cargada en M5, sobre las mismas tiendas dentro de cada año.">
+        <IntroPantalla pantalla="planificacion.curvas" resumen="La curva mensual de cada agrupación sale de la venta real cargada en Venta y stock, sobre las mismas tiendas dentro de cada año.">
           Trabaja las agrupaciones una por una: el modelo propone y compara, y tú apruebas una curva por agrupación después de revisar su detalle. Las curvas son un artefacto vivo: se marcan obsoletas cuando cambian la red de tiendas, la composición o los datos.
         </IntroPantalla>
       </div>

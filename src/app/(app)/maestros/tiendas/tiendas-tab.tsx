@@ -234,7 +234,7 @@ export function TiendasTab({
   if (puedeEditar) {
     columnas.push({
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "text-right",
       render: (t) => (
         <div className="flex justify-end gap-1">
@@ -319,7 +319,7 @@ export function TiendasTab({
             <option value={ZONA_SIN}>Sin zona</option>
           </Select>
         </div>
-        <DataTable columnas={columnas} filas={filas} claveFila={(t) => t.id} cargando={cargando} vacio={vacio} />
+        <DataTable etiqueta="Tiendas" columnas={columnas} filas={filas} claveFila={(t) => t.id} cargando={cargando} vacio={vacio} />
         {puedeEditar && (
           <p className="mt-3 text-xs text-tinta-suave">
             Todo se edita con Editar (abre un diálogo con todos los campos); el estado previsto se ve antes de confirmar. Una tienda que cerró no se desactiva: lleva

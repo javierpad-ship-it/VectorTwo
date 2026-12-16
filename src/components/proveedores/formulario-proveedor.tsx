@@ -3,7 +3,10 @@
 import { useId, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Select, Textarea } from "@/components/ui/form";
+import { idCampo, type CampoFormulario } from "@/components/ui/errores-formulario";
+import { Field, Input, Select, Textarea, TEXTO_OBLIGATORIOS } from "@/components/ui/form";
+import { ResumenErrores } from "@/components/ui/resumen-errores";
+import { useFocoAlFallar } from "@/components/ui/use-foco-al-fallar";
 import { Modal } from "@/components/ui/modal";
 import { useConfirmar } from "@/components/ui/use-confirmar";
 import { api, codigoDeError, ErrorApi } from "@/lib/api-client";
@@ -12,6 +15,38 @@ import type { ProveedorFichaApi } from "@/lib/proveedores/tipos-api";
 import { CamposPaisRegion } from "./campos-pais-region";
 import { Contactos } from "./contactos";
 import { ayudaPlazos, borradorDeFicha, borradorVacio, cuerpoProveedor, validarBorrador, type BorradorProveedor } from "./vista-proveedores";
+
+/**
+ * UX 10 · A5 (decisión 498): los campos de la ficha para el resumen de errores, en el orden en que se ven, con el `id` de cada control. Los de
+ * cada contacto («Contacto 2 · Correo») apuntan a su control.
+ */
+export function camposProveedor(base: string, contactos: number): CampoFormulario[] {
+  const c = (clave: string, etiqueta: string): CampoFormulario => ({ clave, etiqueta, destino: idCampo(base, clave) });
+  const porContacto = Array.from({ length: contactos }, (_, i) => [
+    c(`contactos.${i}.nombre`, `Contacto ${i + 1} · Nombre`),
+    c(`contactos.${i}.cargo`, `Contacto ${i + 1} · Cargo`),
+    c(`contactos.${i}.telefono`, `Contacto ${i + 1} · Teléfono`),
+    c(`contactos.${i}.correo`, `Contacto ${i + 1} · Correo`),
+  ]).flat();
+  return [
+    c("nombre", "Nombre"),
+    c("codigo", "Código"),
+    c("identificacion", "RUC / Tax ID"),
+    c("pais", "País"),
+    c("region", "Estado o provincia"),
+    c("ciudad", "Ciudad"),
+    c("direccion", "Dirección"),
+    c("puerto_embarque", "Puerto de embarque habitual"),
+    c("incoterm", "Incoterm habitual"),
+    c("moneda", "Moneda habitual"),
+    c("condiciones_pago", "Condiciones de pago"),
+    c("plazo_produccion_dias", "Plazo de producción"),
+    c("plazo_transito_dias", "Plazo de tránsito"),
+    c("nota", "Nota"),
+    { clave: "contactos", etiqueta: "Contactos", destino: null },
+    ...porContacto,
+  ];
+}
 
 const URL_PROVEEDORES = "/api/compras/proveedores";
 
@@ -49,9 +84,14 @@ export function FormularioProveedor({
 }) {
   const idFormulario = useId();
   const idPuertos = useId();
+  const base = useId();
+  const { ref: refResumen, fallo, visibles, reiniciar } = useFocoAlFallar();
   const [borrador, setBorrador] = useState<BorradorProveedor>(() => (ficha ? borradorDeFicha(ficha) : borradorVacio()));
   const [revision, setRevision] = useState<number | null>(ficha ? ficha.revision : null);
-  const [errores, setErrores] = useState<Record<string, string>>({});
+  // UX 10 · A5: tras el primer intento, los errores de validación son los vivos (al corregir, el campo pierde su rojo y sale del resumen); los
+  // de la API (nombre o código repetido) se guardan aparte y siguen en su `Alert` con sus botones.
+  const [intento, setIntento] = useState(false);
+  const [erroresApi, setErroresApi] = useState<Record<string, string>>({});
   const [errorApi, setErrorApi] = useState<string | null>(null);
   const [conflicto, setConflicto] = useState<Conflicto | null>(null);
   const [desactualizada, setDesactualizada] = useState(false);
@@ -65,10 +105,11 @@ export function FormularioProveedor({
     setErrorApi(null);
     setConflicto(null);
     setDesactualizada(false);
+    setErroresApi({});
+    setIntento(true);
     const problemas = validarBorrador(borrador);
-    setErrores(problemas);
     if (Object.keys(problemas).length > 0) {
-      setErrorApi("Revisa los campos marcados en rojo.");
+      fallo(problemas, campos);
       return;
     }
     setEnviando(true);
@@ -80,10 +121,10 @@ export function FormularioProveedor({
       const codigo = codigoDeError(err);
       const mensaje = err instanceof Error ? err.message : "No pudimos guardar el proveedor.";
       if (codigo === "nombre_repetido") {
-        setErrores({ nombre: mensaje });
+        setErroresApi({ nombre: mensaje });
         setConflicto(conflictoDe(err));
       } else if (codigo === "codigo_repetido") {
-        setErrores({ codigo: mensaje });
+        setErroresApi({ codigo: mensaje });
         setConflicto(conflictoDe(err));
       } else if (codigo === "proveedor_cambio") {
         setDesactualizada(true);
@@ -110,7 +151,9 @@ export function FormularioProveedor({
       const nueva = await api.get<ProveedorFichaApi>(`${URL_PROVEEDORES}/${ficha.id}`);
       setBorrador(borradorDeFicha(nueva));
       setRevision(nueva.revision);
-      setErrores({});
+      setErroresApi({});
+      setIntento(false);
+      reiniciar();
       setErrorApi(null);
       setDesactualizada(false);
     } catch (err) {
@@ -120,12 +163,15 @@ export function FormularioProveedor({
     }
   }
 
+  const vivos = intento ? validarBorrador(borrador) : {};
+  const errores: Record<string, string> = { ...vivos, ...erroresApi };
+  const campos = camposProveedor(base, borrador.contactos.length);
   const err = (k: string) => errores[k];
 
   return (
     <Modal
       titulo={ficha ? `Editar «${ficha.nombre}»` : "Nuevo proveedor"}
-      descripcion="Los campos con * son obligatorios. La ficha y los contactos se guardan juntos."
+      descripcion={`${TEXTO_OBLIGATORIOS} La ficha y los contactos se guardan juntos.`}
       onCerrar={onCerrar}
       cerrable={!enviando}
       pie={
@@ -140,6 +186,7 @@ export function FormularioProveedor({
       }
     >
       <form id={idFormulario} onSubmit={enviar} noValidate className="space-y-6">
+        <ResumenErrores ref={refResumen} items={visibles(vivos, campos)} />
         {errorApi && (
           <Alert onCerrar={() => setErrorApi(null)}>
             <span>{errorApi}</span>
@@ -167,13 +214,13 @@ export function FormularioProveedor({
             Empresa
           </h3>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Nombre *" error={err("nombre")}>
+            <Field label="Nombre" obligatorio id={idCampo(base, "nombre")} error={err("nombre")}>
               <Input value={borrador.nombre} maxLength={120} aria-invalid={Boolean(err("nombre"))} onChange={(e) => campo("nombre", e.target.value)} />
             </Field>
-            <Field label="Código" error={err("codigo")}>
+            <Field label="Código" id={idCampo(base, "codigo")} error={err("codigo")}>
               <Input value={borrador.codigo} maxLength={30} aria-invalid={Boolean(err("codigo"))} onChange={(e) => campo("codigo", e.target.value)} />
             </Field>
-            <Field label="RUC / Tax ID" error={err("identificacion")}>
+            <Field label="RUC / Tax ID" id={idCampo(base, "identificacion")} error={err("identificacion")}>
               <Input value={borrador.identificacion} maxLength={40} onChange={(e) => campo("identificacion", e.target.value)} />
             </Field>
             <div className="hidden sm:block" aria-hidden />
@@ -182,12 +229,14 @@ export function FormularioProveedor({
               region={borrador.region}
               errorPais={err("pais")}
               errorRegion={err("region")}
+              idPais={idCampo(base, "pais")}
+              idRegion={idCampo(base, "region")}
               onCambiar={({ pais, region }) => setBorrador((b) => ({ ...b, pais, region }))}
             />
-            <Field label="Ciudad" error={err("ciudad")}>
+            <Field label="Ciudad" id={idCampo(base, "ciudad")} error={err("ciudad")}>
               <Input value={borrador.ciudad} maxLength={80} onChange={(e) => campo("ciudad", e.target.value)} />
             </Field>
-            <Field label="Dirección" error={err("direccion")}>
+            <Field label="Dirección" id={idCampo(base, "direccion")} error={err("direccion")}>
               <Input value={borrador.direccion} maxLength={300} onChange={(e) => campo("direccion", e.target.value)} />
             </Field>
           </div>
@@ -198,7 +247,7 @@ export function FormularioProveedor({
             Importación
           </h3>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Puerto de embarque habitual" hint="Ningbo, Shenzhen, Miami… El de cada envío se define en su embarque." error={err("puerto_embarque")}>
+            <Field label="Puerto de embarque habitual" hint="Ningbo, Shenzhen, Miami… El de cada envío se define en su embarque." id={idCampo(base, "puerto_embarque")} error={err("puerto_embarque")}>
               <Input list={idPuertos} value={borrador.puerto_embarque} maxLength={80} onChange={(e) => campo("puerto_embarque", e.target.value)} />
               <datalist id={idPuertos}>
                 {puertosSugeridos.map((p) => (
@@ -206,7 +255,7 @@ export function FormularioProveedor({
                 ))}
               </datalist>
             </Field>
-            <Field label="Incoterm habitual" hint="Solo informativo: el costo se toma siempre como FOB." error={err("incoterm")}>
+            <Field label="Incoterm habitual" hint="Solo informativo: el costo se toma siempre como FOB." id={idCampo(base, "incoterm")} error={err("incoterm")}>
               <Select value={borrador.incoterm} onChange={(e) => campo("incoterm", e.target.value)}>
                 <option value="">Sin definir</option>
                 {INCOTERMS.map((i) => (
@@ -216,20 +265,20 @@ export function FormularioProveedor({
                 ))}
               </Select>
             </Field>
-            <Field label="Moneda habitual" error={err("moneda")}>
+            <Field label="Moneda habitual" id={idCampo(base, "moneda")} error={err("moneda")}>
               <Select value={borrador.moneda} onChange={(e) => campo("moneda", e.target.value)}>
                 <option value="">Sin definir</option>
                 <option value="USD">USD · dólares</option>
                 <option value="PEN">PEN · soles</option>
               </Select>
             </Field>
-            <Field label="Condiciones de pago" error={err("condiciones_pago")}>
+            <Field label="Condiciones de pago" id={idCampo(base, "condiciones_pago")} error={err("condiciones_pago")}>
               <Input value={borrador.condiciones_pago} maxLength={200} placeholder="30 % adelanto, 70 % contra BL" onChange={(e) => campo("condiciones_pago", e.target.value)} />
             </Field>
-            <Field label="Plazo de producción (días)" hint="De la orden al embarque (0 a 365)." error={err("plazo_produccion_dias")}>
+            <Field label="Plazo de producción (días)" hint="De la orden al embarque (0 a 365)." id={idCampo(base, "plazo_produccion_dias")} error={err("plazo_produccion_dias")}>
               <Input inputMode="numeric" value={borrador.plazo_produccion_dias} onChange={(e) => campo("plazo_produccion_dias", e.target.value)} aria-invalid={Boolean(err("plazo_produccion_dias"))} />
             </Field>
-            <Field label="Plazo de tránsito (días)" hint="Del embarque a la llegada al CD (0 a 180)." error={err("plazo_transito_dias")}>
+            <Field label="Plazo de tránsito (días)" hint="Del embarque a la llegada al CD (0 a 180)." id={idCampo(base, "plazo_transito_dias")} error={err("plazo_transito_dias")}>
               <Input inputMode="numeric" value={borrador.plazo_transito_dias} onChange={(e) => campo("plazo_transito_dias", e.target.value)} aria-invalid={Boolean(err("plazo_transito_dias"))} />
             </Field>
           </div>
@@ -252,7 +301,7 @@ export function FormularioProveedor({
               </p>
             )}
           </div>
-          <Field label="Nota" error={err("nota")}>
+          <Field label="Nota" id={idCampo(base, "nota")} error={err("nota")}>
             <Textarea value={borrador.nota} maxLength={300} rows={2} onChange={(e) => campo("nota", e.target.value)} />
           </Field>
         </section>
@@ -261,7 +310,7 @@ export function FormularioProveedor({
           <h3 id={`${idFormulario}-contactos`} className="text-sm font-semibold">
             Contactos
           </h3>
-          <Contactos contactos={borrador.contactos} errores={errores} deshabilitado={enviando} onCambiar={(contactos) => campo("contactos", contactos)} />
+          <Contactos base={base} contactos={borrador.contactos} errores={errores} deshabilitado={enviando} onCambiar={(contactos) => campo("contactos", contactos)} />
           <p className="text-xs text-tinta-suave">Si no marcas un contacto principal, el primero lo será.</p>
         </section>
       </form>

@@ -206,12 +206,12 @@ describe("requisitos (§4.2 punto 1)", () => {
       ["catalogo", true],
       ["corrida", true],
     ]);
-    expect(ok.requisitos[1].texto).toBe("Corrida de Claudio vigente: venta hasta nov-26.");
+    expect(ok.requisitos[1].texto).toBe("Corrida del motor vigente: venta hasta nov-26.");
     const sinCat = requisitosImportar(opciones({ avisos: [{ codigo: "mesa_sin_laminas", texto: "x", nivel: "atencion" }] }));
     expect(sinCat.puedeSeguir).toBe(false);
     expect(sinCat.requisitos[0]).toMatchObject({ ok: false, texto: "Crea las láminas desde Vector2 primero.", enlace: { href: "/planificacion/mesa?pestana=laminas" } });
     const sinCorrida = requisitosImportar(opciones({ mes_nuevo: true }));
-    expect(sinCorrida.requisitos[1]).toMatchObject({ ok: false, texto: "Recalcula Claudio en la mesa antes de importar.", enlace: { href: "/planificacion/mesa" } });
+    expect(sinCorrida.requisitos[1]).toMatchObject({ ok: false, texto: "Recalcula el motor en la mesa antes de importar.", enlace: { href: "/planificacion/mesa" } });
     expect(requisitosImportar(opciones({ solo_lectura: true })).puedeSeguir).toBe(false);
   });
   it("render: badges «listo»/«falta» y el enlace a la pestaña Láminas, de 44 px", () => {
@@ -342,7 +342,7 @@ describe("render de la vista previa (390 px, teclado)", () => {
     expect(s).toMatch(/<input type="checkbox" aria-label="Urbano · Pijamas como mal clasificado de m-ri-pijamas"[^>]*checked=""\/>/);
     expect(s).toContain("+ Urbano · Pijamas como mal clasificado");
     expect(s).toContain('<summary class="min-h-11 cursor-pointer py-2.5 text-xs font-medium text-marca">Ver tiendas</summary>');
-    expect(s).toContain("Las no ajustadas, repartidas con Claudio.");
+    expect(s).toContain("Las no ajustadas, repartidas con el motor por tienda.");
     // Primera columna fija y todo dentro del scroll horizontal de DataTable.
     expect(s).toContain("sticky left-0");
     expect(s).toContain("overflow-x-auto");
@@ -428,7 +428,7 @@ describe("estático (E1c, retiro del prototipo en pantalla)", () => {
     const archivos = readdirSync(path.join(process.cwd(), mesa)).filter((f) => /\.(ts|tsx)$/.test(f));
     for (const f of archivos) {
       const s = leer(`${mesa}/${f}`);
-      expect(s, f).not.toMatch(/Claudio del prototipo|archivo_prototipo|textoOrigenCorrida/);
+      expect(s, f).not.toMatch(/(Claudio|[Mm]otor) del prototipo|archivo_prototipo|textoOrigenCorrida/);
       expect(s, f).not.toMatch(/TEXTO_AVISO_INFANTIL|TEXTO_CELDA_INFANTIL|aviso_infantil|sin subgénero/);
       expect(s, f).not.toMatch(/TEXTO_DESGLOSE_REDUCIDO/);
     }

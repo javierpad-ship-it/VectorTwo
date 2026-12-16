@@ -289,7 +289,7 @@ function DetalleLoteModal({
       ? [
           {
             clave: "marca",
-            titulo: "",
+            titulo: "Seleccionar", tituloOculto: true,
             render: (f: FilaLoteApi) =>
               f.resultado === "aplicada" && f.fila_id !== null ? (
                 <Checkbox checked={marcadas.has(f.fila_id)} onChange={(v) => alternar(f, v)} label={`Marcar ${f.fila_clave} para ${verbo.toLowerCase()}`} />

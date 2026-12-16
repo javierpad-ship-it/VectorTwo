@@ -261,7 +261,7 @@ export function FactoresTab({ puedeEditar, onCambio }: { puedeEditar: boolean; o
     setAviso(null);
     const r = await accion.ejecutar(() => api.post<FactorApi[]>("/api/proyeccion/factores/sincronizar", {}));
     if (!r.ok) return;
-    setAviso("Factores sincronizados con M6. Revisa los valores y confirma los parciales escribiéndolos.");
+    setAviso("Factores sincronizados con Curvas de estacionalidad. Revisa los valores y confirma los parciales escribiéndolos.");
     await Promise.all([lectura.recargar(), onCambio()]);
   }
 
@@ -272,7 +272,7 @@ export function FactoresTab({ puedeEditar, onCambio }: { puedeEditar: boolean; o
       acciones={
         puedeEditar ? (
           <Button variante="secundario" tamano="sm" disabled={accion.ocupado} onClick={() => void sincronizar()}>
-            {accion.ocupado ? "Trabajando…" : "Sincronizar con M6"}
+            {accion.ocupado ? "Trabajando…" : "Sincronizar con Curvas"}
           </Button>
         ) : undefined
       }

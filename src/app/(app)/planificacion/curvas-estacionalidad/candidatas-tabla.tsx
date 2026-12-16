@@ -290,7 +290,9 @@ function DetalleDeF({ c }: { c: CandidataApi }) {
           <caption className="sr-only">Curva base de F y curva contraída hacia la temporada, en porcentaje.</caption>
           <thead>
             <tr>
-              <th scope="col" className="px-1 py-1 text-left font-medium" />
+              <th scope="col" className="px-1 py-1 text-left font-medium">
+                <span className="sr-only">Curva</span>
+              </th>
               {MESES.map((m) => (
                 <th key={m} scope="col" className="px-1 py-1 text-right font-medium">
                   {m}

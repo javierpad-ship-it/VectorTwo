@@ -51,6 +51,8 @@ import { destinoInterceptable, type ClicEnlace } from "../src/components/compras
 
 /** Captura manual, edición y confirmación de compras (ficha 08g §4): lógica pura de la pantalla, render de sus piezas y su estructura. */
 
+/** UX 10 · A5: un rótulo obligatorio lleva el «*» aparte, en un `<span aria-hidden>` (antes iba escrito en el rótulo). */
+const obligatorio = (rotulo: string) => `${rotulo}<span aria-hidden="true" class="ml-0.5 text-alerta">*</span>`;
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
 const noop = () => {};
 const cat = catalogoCaptura();
@@ -364,17 +366,24 @@ describe("render", () => {
 
   it("Nueva compra: cabecera con «Llegada esperada», líneas vacías con «+ Agregar línea», total y «Guardar compra»", () => {
     const h = html(createElement(NuevaCompra, { catalogo: cat, proveedores: [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", moneda: "USD" }], viajes: [{ id: "v-1", codigo: "261101", nombre: "Feria Sur", estado: "abierto", fecha_inicio: "2026-11-01" }], viajeInicial: "v-1", hoy: "2026-12-04", onCreada: noop, onSalir: noop }));
-    for (const t of ["Nueva compra", '<span aria-hidden="true">←</span>Volver a Compras', "Proveedor*", "Fecha de compra*", "Moneda*", "OC", "Referencia", "Viaje", "Sin viaje", "261101 · Feria Sur", "Todavía no hay líneas", "+ Agregar línea", "Total:", "0 u", "Guardar compra", "Llegada esperada (todas las líneas)", 'value="2026-12-04"'])
+    for (const t of ["Nueva compra", '<span aria-hidden="true">←</span>Volver a Compras', obligatorio("Proveedor"), obligatorio("Fecha de compra"), obligatorio("Moneda"), "OC", "Referencia", "Viaje", "Sin viaje", "261101 · Feria Sur", "Todavía no hay líneas", "+ Agregar línea", "Total:", "0 u", "Guardar compra", "Llegada esperada (todas las líneas)", 'value="2026-12-04"'])
       expect(h, t).toContain(t);
+    // UX 10 · A5: sin «*» escrito en los rótulos; los controles obligatorios lo dicen con `aria-required`.
+    expect(h).not.toMatch(/(Proveedor|Fecha de compra|Moneda)\*/);
+    expect(h).toMatch(/<input[^>]*role="combobox"[^>]*aria-required="true"/);
+    expect(h).toMatch(/<input[^>]*type="date"[^>]*aria-required="true"|<input[^>]*aria-required="true"[^>]*type="date"/);
+    expect(h).toContain("Los campos con * son obligatorios.");
   });
 
   it("formulario de línea: tipo, cascada, marca o agrupación, tallas, llegada esperada y «Partir en varias entregas»; descripción y modelo solo si es nueva", () => {
     const props = { valor: lineaAlfa(), onCambiar: noop, catalogo: cat, moneda: "PEN" as const, fechaCompra: "2026-10-14", errores: {} };
     const h = html(createElement(FormularioLinea, { ...props, nueva: true }));
-    for (const t of ["Específica", "Lote al barrer de una marca", "Género*", "Mundo*", "Línea*", "Marca o agrupación*", "Agrupación de marcas", "Centrales", "Extremas", "Ambas", "Unidades*", "Costo unitario (S/)", "Llegada esperada*", "nov-2026", "Partir en varias entregas", "Destino", "Intercompany directo", "Descripción", "Modelo", "Guarda la compra para agregar fotos."])
+    for (const t of ["Específica", "Lote al barrer de una marca", obligatorio("Género"), obligatorio("Mundo"), obligatorio("Línea"), obligatorio("Marca o agrupación"), "Agrupación de marcas", "Centrales", "Extremas", "Ambas", obligatorio("Unidades"), "Costo unitario (S/)", obligatorio("Llegada esperada"), "nov-2026", "Partir en varias entregas", "Destino", "Intercompany directo", "Descripción", "Modelo", "Guarda la compra para agregar fotos."])
       expect(h, t).toContain(t);
     expect(h).toContain('inputMode="numeric"');
     expect(h).toContain('inputMode="decimal"');
+    expect(h).not.toMatch(/(Género|Mundo|Línea|Marca o agrupación|Unidades|Llegada esperada)\*/);
+    expect(h.match(/aria-required="true"/g)?.length ?? 0).toBeGreaterThanOrEqual(5);
     expect(html(createElement(FormularioLinea, { ...props, nueva: false }))).not.toContain("Guarda la compra para agregar fotos.");
   });
 
@@ -436,7 +445,9 @@ describe("render", () => {
     expect(html(createElement(DialogoQuitarLinea, { compra: borr, linea: borr.lineas[0], numero: 1, onHecho: noop, onRecargar: noop, onCerrar: noop }))).not.toContain("Motivo*");
     const cab = html(createElement(DialogoCabecera, { compra: conf, proveedores: [], onHecho: noop, onRecargar: noop, onCerrar: noop }));
     expect(cab).toContain("Editar cabecera de C-000012");
-    expect(cab).toContain("Motivo*");
+    // UX 10 · A5: «Motivo» con el «*» aparte (`aria-hidden`) y `aria-required` en su campo.
+    expect(cab).toContain(obligatorio("Motivo"));
+    expect(cab).not.toContain("Motivo*");
     expect(cab).toContain('value="Proveedor Norte"');
   });
 });

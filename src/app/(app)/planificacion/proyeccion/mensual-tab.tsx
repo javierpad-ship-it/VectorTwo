@@ -233,7 +233,7 @@ export function MensualTab({
           <ComposicionBloques bloques={proyeccion.bloques} anios={[y, y + 1]} />
           <Card
             titulo={`Mensual · ${proyeccion.nombre}`}
-            descripcion={`Datos hasta ${mesAaaaMm(proyeccion.hasta_periodo)}. Solo lectura: es el reparto de los totales vigentes con las curvas de M6, y lo que consume el flujo de mercadería (M8).`}
+            descripcion={`Datos hasta ${mesAaaaMm(proyeccion.hasta_periodo)}. Solo lectura: es el reparto de los totales vigentes con las curvas de estacionalidad, y lo que consume el Flujo de Compras.`}
             acciones={
               <Button variante="secundario" tamano="sm" onClick={() => void exportar()} disabled={descargando || lectura.cargando || datos.filas.length === 0}>
                 {descargando ? "Generando…" : "Exportar a Excel"}

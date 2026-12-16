@@ -21,7 +21,7 @@ export function Switch({
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={`relative h-5 w-9 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca disabled:cursor-not-allowed disabled:opacity-50 ${
-          checked ? "bg-marca" : "bg-borde"
+          checked ? "bg-marca" : "bg-borde-control"
         }`}
       >
         <span

@@ -12,6 +12,8 @@ import { fichaDeEjemplo } from "./proveedores.pantalla.fixture";
 
 /** Humo de render de las piezas de Proveedores (08c, §4.2): textos clave, permisos por rol y accesibilidad básica. */
 
+/** UX 10 · A5: un rótulo obligatorio lleva el «*» aparte, en un `<span aria-hidden>` (antes iba escrito en el rótulo). */
+const obligatorio = (rotulo: string) => `${rotulo}<span aria-hidden="true" class="ml-0.5 text-alerta">*</span>`;
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
 const noop = () => {};
 const props = { puertosSugeridos: ["Ningbo", "Shenzhen"], onCerrar: noop, onGuardado: noop, onAbrirExistente: noop };
@@ -19,11 +21,15 @@ const props = { puertosSugeridos: ["Ningbo", "Shenzhen"], onCerrar: noop, onGuar
 describe("formulario de proveedor", () => {
   it("alta: título, tres bloques, «+ Agregar contacto» y el botón «Crear proveedor» asociado al formulario", () => {
     const h = html(createElement(FormularioProveedor, { ...props, ficha: null, puedeIntercompany: true }));
-    for (const t of ["Nuevo proveedor", "Empresa", "Importación", "Contactos", "Nombre *", "País *", "RUC / Tax ID", "Puerto de embarque habitual", "Incoterm habitual", "Moneda habitual", "Plazo de producción (días)", "Plazo de tránsito (días)", "Condiciones de pago", "+ Agregar contacto", "Crear proveedor", "Cancelar"]) expect(h, t).toContain(t);
+    for (const t of ["Nuevo proveedor", "Empresa", "Importación", "Contactos", obligatorio("Nombre"), obligatorio("País"), "RUC / Tax ID", "Puerto de embarque habitual", "Incoterm habitual", "Moneda habitual", "Plazo de producción (días)", "Plazo de tránsito (días)", "Condiciones de pago", "+ Agregar contacto", "Crear proveedor", "Cancelar"]) expect(h, t).toContain(t);
     expect(h).toMatch(/<button[^>]*type="submit"[^>]*form="/);
     expect(h).toContain("<datalist");
     expect(h).toContain('value="Ningbo"');
     expect(h).toContain("Solo informativo");
+    // UX 10 · A5: sin «*» escrito en los rótulos; la leyenda sale de la constante del kit.
+    expect(h).not.toMatch(/(Nombre|País) \*/);
+    expect(h).toContain("Los campos con * son obligatorios. La ficha y los contactos se guardan juntos.");
+    expect(h.match(/aria-required="true"/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
   });
 
   it("el comprador ve la casilla intercompany deshabilitada con la nota «La marca el planner»; el planner la puede usar", () => {
@@ -56,7 +62,10 @@ describe("país y región", () => {
 
   it("con Estados Unidos la región es una lista de estados obligatoria", () => {
     const h = html(createElement(CamposPaisRegion, { ...base, pais: "Estados Unidos" }));
-    expect(h).toContain("Estado *");
+    // UX 10 · A5: el «*» aparte (`aria-hidden`) y `aria-required` en la lista de estados.
+    expect(h).toContain(obligatorio("Estado"));
+    expect(h).not.toContain("Estado *");
+    expect(h).toMatch(/<select[^>]*aria-required="true"[^>]*>(?:(?!<\/select>)[\s\S])*>Florida<\/option>/);
     expect(h).toContain(">Florida</option>");
     expect((h.match(/<option/g) ?? []).length).toBe(PAISES.length + 1 + ESTADOS_EEUU.length + 1);
   });
@@ -78,7 +87,7 @@ describe("contactos", () => {
   it("cada contacto lleva nombre*, cargo, teléfono, correo, «Principal» y «Quitar»; los errores caen en su fila", () => {
     const c = { ...contactoVacio(), nombre: "Ana", correo: "mal" };
     const h = html(createElement(Contactos, { contactos: [c], errores: { "contactos.0.correo": "El correo no tiene un formato válido." }, onCambiar: noop }));
-    for (const t of ["Contacto 1", "Nombre *", "Cargo", "Teléfono", "Correo", "Principal", "Quitar contacto 1", "El correo no tiene un formato válido."]) expect(h, t).toContain(t);
+    for (const t of ["Contacto 1", obligatorio("Nombre"), "Cargo", "Teléfono", "Correo", "Principal", "Quitar contacto 1", "El correo no tiene un formato válido."]) expect(h, t).toContain(t);
   });
 
   it("con 20 contactos no deja agregar más", () => {

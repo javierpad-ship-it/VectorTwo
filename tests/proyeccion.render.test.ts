@@ -728,7 +728,7 @@ describe("línea, filtros, formulario y cierre", () => {
   it("sin meses publicados no deja crear", () => {
     const estado = respuestaProyeccion({ datos: { ...respuestaProyeccion().datos, ultimo_mes_cerrado: null, hasta: null, desde: null, meses_publicados: [] } });
     const s = html(createElement(FormularioProyeccion, { estado, bloques: estado.bloques_hoy, perfiles: [], onCerrar: noop, onGuardada: noop }));
-    expect(s).toContain("No hay meses publicados en M5");
+    expect(s).toContain("No hay meses publicados en Venta y stock");
   });
 
   it("parámetros de una proyección existente", () => {
@@ -755,7 +755,7 @@ describe("línea, filtros, formulario y cierre", () => {
     expect(s).toContain("Archivar Proyección 2026–2027");
     expect(s).toContain("Esta es la proyección cerrada de 2026.");
     expect(s).toContain("quedará sin proyección cerrada");
-    expect(s).toContain("M8 (flujo de mercadería) no tendrá datos");
+    expect(s).toContain("el Flujo de Compras no tendrá datos");
     expect(s).toContain("Archivar y dejar 2026 sin proyección cerrada");
   });
 
@@ -776,7 +776,7 @@ describe("línea, filtros, formulario y cierre", () => {
     expect(s).toContain('value="2027-03-15"');
     expect(s).toContain("Venta mensual promedio esperada (S/, sin IGV)");
     expect(s).toContain('placeholder="850000"');
-    expect(s).toContain("Soles que la tienda venderá en un mes promedio, ya en régimen y sin IGV. M7 la multiplica por 12");
+    expect(s).toContain("Soles que la tienda venderá en un mes promedio, ya en régimen y sin IGV. La proyección la multiplica por 12");
     expect(s).not.toContain("año de apertura");
     expect(s).not.toContain("S/ por mes");
     expect(s).toContain("Tienda de referencia");
@@ -806,7 +806,7 @@ describe("Tiendas (M4): tienda de referencia y ayuda de la venta esperada", () =
   it("el formulario trae el selector de referente y la ayuda «venta mensual promedio, sin IGV»", () => {
     const s = html(createElement(CamposTienda, { valor: FORM_VACIO, onCambio: noop, idLista: "x", tiendasReferencia: [m4, { ...m4, id: "t2", codigo: "T02", nombre: "TIENDA 2" }], idActual: "t1" }));
     expect(s).toContain("Venta mensual promedio esperada (S/, sin IGV)");
-    expect(s).toContain("Soles que la tienda venderá en un mes promedio, ya en régimen y sin IGV. M7 la multiplica por 12 y la reparte con la estacionalidad en los meses en que la tienda esté abierta: si abre en marzo, en ese año solo cuentan de marzo a diciembre.");
+    expect(s).toContain("Soles que la tienda venderá en un mes promedio, ya en régimen y sin IGV. La proyección la multiplica por 12 y la reparte con la estacionalidad en los meses en que la tienda esté abierta: si abre en marzo, en ese año solo cuentan de marzo a diciembre.");
     expect(s).not.toContain("año de apertura");
     expect(s).toContain("Tienda de referencia");
     expect(s).toContain("Sin referente (promedio de la red)");

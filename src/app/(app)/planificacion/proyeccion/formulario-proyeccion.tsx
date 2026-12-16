@@ -177,7 +177,7 @@ export function FormularioProyeccion({
       }
     >
       <form id={ID_FORM} onSubmit={(e) => void enviar(e)} className="space-y-4">
-        {sinMeses && <Alert tono="alerta">No hay meses publicados en M5: carga venta y stock antes de proyectar.</Alert>}
+        {sinMeses && <Alert tono="alerta">No hay meses publicados en Venta y stock: carga venta y stock antes de proyectar.</Alert>}
         {accion.error && <AlertaError error={accion.error} onCerrar={accion.limpiar} onRecalcular={() => void enviar()} />}
         {motivo && <Alert tono="alerta">{motivo}</Alert>}
 

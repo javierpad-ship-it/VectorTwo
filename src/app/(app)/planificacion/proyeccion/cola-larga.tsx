@@ -43,7 +43,7 @@ export function ColaLargaDetalle({ cola, minima = DISPONIBILIDAD_MINIMA }: { col
         </p>
       )}
       {(revision || cola.veredicto === "cierra_con_quiebres") && <Alert tono="info">{ADVERTENCIA_SURTIDO_PARCIAL}</Alert>}
-      <p className="text-xs text-tinta-suave">Disponibilidad = tienda-meses con stock al cierre del mes ÷ tienda-meses totales (proxy mensual: M5 no trae días con stock). Bajo la disponibilidad mínima ({formatearAvance(minima)}) no se corrige.</p>
+      <p className="text-xs text-tinta-suave">Disponibilidad = tienda-meses con stock al cierre del mes ÷ tienda-meses totales (proxy mensual: la carga de venta y stock no trae días con stock). Bajo la disponibilidad mínima ({formatearAvance(minima)}) no se corrige.</p>
     </section>
   );
 }

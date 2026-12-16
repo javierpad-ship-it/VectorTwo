@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/form";
+import { Input, MarcaObligatorio } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { api, codigoDeError, ErrorApi } from "@/lib/api-client";
 import type { ParecidoProveedorApi, ProveedorFichaApi } from "@/lib/proveedores/tipos-api";
@@ -36,6 +36,9 @@ export function SelectorProveedor({
   onCreado,
   permitirCrear = true,
   deshabilitado = false,
+  error: errorCampo,
+  id: idControl,
+  obligatorio = false,
 }: {
   etiqueta?: string;
   /** Solo los activos (el listado con `?activos=1`). */
@@ -47,8 +50,18 @@ export function SelectorProveedor({
   onCreado?: (ficha: ProveedorFichaApi) => void | Promise<void>;
   permitirCrear?: boolean;
   deshabilitado?: boolean;
+  /**
+   * UX 10 · A5 (decisión 498): mensaje de validación, pintado debajo del campo (con su `id`); el `<input>` lleva `aria-invalid` (borde rojo del
+   * kit) y `aria-describedby` al mensaje, como hace `Field` con los controles del kit.
+   */
+  error?: string;
+  /** `id` del `<input>`: el destino del enlace del resumen de errores y del foco. */
+  id?: string;
+  /** Pinta el «*» (`aria-hidden`) después del rótulo y pone `aria-required` en el `<input>`. */
+  obligatorio?: boolean;
 }) {
   const id = useId();
+  const idMensaje = `${id}-error`;
   const [texto, setTexto] = useState(() => proveedores.find((p) => p.id === valor)?.nombre ?? "");
   const [abierto, setAbierto] = useState(false);
   const [resaltado, setResaltado] = useState(0);
@@ -127,9 +140,16 @@ export function SelectorProveedor({
     <div className="space-y-2">
       <div className="relative">
         <label className="block">
-          <span className="mb-1 block text-sm font-medium text-tinta">{etiqueta}</span>
+          <span className="mb-1 block text-sm font-medium text-tinta">
+            {etiqueta}
+            {obligatorio && <MarcaObligatorio />}
+          </span>
           <Input
+            id={idControl}
             role="combobox"
+            aria-invalid={errorCampo ? true : undefined}
+            aria-describedby={errorCampo ? idMensaje : undefined}
+            aria-required={obligatorio || undefined}
             aria-expanded={abierto}
             aria-controls={idLista}
             aria-autocomplete="list"
@@ -181,6 +201,11 @@ export function SelectorProveedor({
           </ul>
         )}
       </div>
+      {errorCampo && (
+        <p id={idMensaje} className="text-xs font-medium text-alerta">
+          {errorCampo}
+        </p>
+      )}
       {creando && <p className="text-xs text-tinta-suave">Creando el proveedor…</p>}
       {error && (
         <Alert onCerrar={() => setError(null)}>

@@ -2,6 +2,61 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.35.5 · UX 10 — 2026-12-16
+
+Tanda 1 del diagnóstico de diseño del 15 de diciembre: accesibilidad y textos, sin decisiones de fondo. La grilla de Inicio ya no depende solo del color, los errores de los formularios de Compras llevan el foco y se anuncian, el teclado puede saltar el menú, los bordes de los campos se distinguen y las pantallas dejan de hablar en códigos de módulo y con nombres de personas. Parche, solo frontend: sin migración, sin rutas y sin campos nuevos en ninguna respuesta; en el servidor cambian solo textos de avisos, no sus códigos. Ficha `docs/modulos/ux10-tanda1-diagnostico-diseno.md` (arreglos tras QA en su §14), decisiones 497 a 504 (505 a 508 reservadas para UX 11). Hito: sección BB del checklist.
+
+### Cambios visibles
+
+- **«Claudio» pasa a «motor por tienda» y «Luis» a «Plan comercial»** en la Mesa, en Inicio, en la migración del prototipo, en los avisos y en los Excel. En rótulos cortos se dice «Motor». Algunos ejemplos:
+  - el botón «Recalcular Claudio» pasa a **«Recalcular el motor»**;
+  - las fuentes de la lámina, «Claudio · Vector2 · Luis · Otra cifra», pasan a **«Motor · Vector2 · Plan comercial · Otra cifra»**;
+  - la columna «Claudio vigente» de la tabla de tiendas pasa a **«Motor vigente»**, y la tarjeta «Por tienda» dice «Motor con venta hasta …»;
+  - el filtro de estado «Con Luis» pasa a **«Con plan comercial»**;
+  - la pestaña «Corridas de Claudio» pasa a **«Corridas del motor»**, y «Cómo proyecta Claudio», a «Cómo proyecta el motor por tienda»;
+  - en la hoja `parametros` del Excel de Cobertura, «Corrida de Claudio» pasa a «Corrida del motor».
+- **Los encabezados de columna del Excel de la Mesa cambian de nombre** (hoja `plan` de `mesa-decision-<año>.xlsx`). Quien tenga fórmulas, tablas dinámicas o macros que busquen estas columnas por su nombre debe actualizarlas. *Y* es el año que cierra; *Y+1*, el que se planifica.
+
+  | Antes | Después |
+  |---|---|
+  | `Cierre Y Claudio con ajustes` | `Cierre Y motor con ajustes` |
+  | `Cierre Y Luis` | `Cierre Y plan comercial` |
+  | `Y+1 tiendas Claudio con ajustes` | `Y+1 tiendas motor con ajustes` |
+  | `Y+1 tiendas Luis` | `Y+1 tiendas plan comercial` |
+
+  Las demás columnas no cambian. En la columna `Fuente cierre Y`, los valores «Claudio» y «Luis» pasan a «Motor» y «Plan comercial». En la hoja `notas`, «Corrida de Claudio» y «Parámetros de Claudio» pasan a «Corrida del motor» y «Parámetros del motor», y «Plan de Luis» (o «sin plan de Luis») pasa a «Plan comercial» (o «sin plan comercial»). Ningún proceso de Vector2 lee estos encabezados.
+- **«escrito por Javier» pasa a «escrito a mano»** (y «confirmado por Javier», a «confirmado a mano») en Curvas › Género y mundo: cualquier planner o admin escribe ese factor.
+- **Sin códigos de módulo.** Unos 64 textos de Proyección, Curvas, Estacionalidad, Agrupación GMLE, Marcas, Tiendas, Intercompany y Dirección decían «M3» a «M8». Ahora nombran la pantalla del menú o el método: «Meses publicados en Venta y stock», «Sincronizar con Curvas», «Corregir en Asignación», «Compras la sigue usando tal cual»… La columna «% observado (M8)» del Excel de Intercompany pasa a «% observado (Compras)». «Acerca de Vector2» conserva los códigos M0 a M16.
+- **Un solo nombre para «Carga de venta y stock»**: el título de la pantalla y su entrada en «Acerca de» decían «Carga de venta, costo y stock».
+- **Viajes y embarques.** La pestaña «Sin agrupador» se queda con ese nombre (decisión de Javier). La intro de la pantalla ahora dice «Las compras se agrupan en viajes, embarques y paquetes… Las compras que no están en ninguno salen en «Sin agrupador».». «Omitidas por su agrupador» pasa a «Omitidas por su viaje o embarque».
+- **Inicio › Cobertura por línea.** Cada celda de IMI lleva un glifo según su banda: `▼▼` en Quiebre, `▼` en Bajo, nada en Sano y `▲` en Exceso (también en «sin venta» y «99+»). La leyenda y las casillas de banda muestran los mismos glifos. Los colores no cambian. El lector de pantalla dice la banda de cada celda («6.9, Sano»), pero al copiar una columna y pegarla en Excel se pega solo la cifra.
+- **Inicio › Pendientes.** «Nueva compra» pasa a la derecha del título «Pendientes». Sin ningún pendiente se lee «Sin pendientes», pero solo cuando las cuatro lecturas terminaron: mientras cargan, o si alguna falló, no se afirma nada.
+- **Formularios de Compras** (Nueva compra, Editar cabecera, Agregar o editar línea, Proveedor y Embarque). Al pulsar «Guardar» con datos que faltan aparece, junto al botón, un recuadro «Hay *n* datos por corregir» con un enlace a cada campo, y los campos con error se ponen con borde rojo. Con un solo error, el foco va directo a ese campo; con varios, al recuadro. Al corregir un dato, su enlace desaparece del recuadro. El error «Género, mundo y línea» lleva al primer desplegable vacío que se puede usar. Arriba de cada formulario se lee «Los campos con * son obligatorios.». En Nueva compra, el rechazo de la API que no apunta a una línea se pinta junto al recuadro, encima de «Guardar compra», y no 900 px más arriba.
+- **«Saltar al contenido».** Al pulsar Tab por primera vez en cualquier pantalla aparece arriba a la izquierda; con Enter, el siguiente Tab cae en la pantalla y no en el menú.
+- **Bordes de los campos** más visibles (gris medio, `--borde-control`); las tarjetas y tablas siguen con su borde suave. El interruptor apagado también se distingue del fondo.
+- **Detalles menores:** el número del chip activo se lee blanco sobre azul oscuro; «N sin agrupación» de Árbol va siempre subrayado; en el celular, las tablas que se salen de su recuadro se alcanzan con Tab y se desplazan con las flechas; «Llegadas», el nombre de cada línea, «Ver cobertura» y la versión del pie miden al menos 24 px de alto; con «reducir movimiento» activado en el sistema, la app no anima ni desplaza con suavidad.
+
+### Por dentro
+
+- **Kit nuevo:** `src/components/ui/errores-formulario.ts` (funciones puras del resumen y del destino del foco), `resumen-errores.tsx`, `use-foco-al-fallar.ts`, `contenedor-desplazable.tsx` y `src/components/inicio/marca-pendiente.tsx`. `Field` gana `obligatorio` e `id`; `DataTable` gana `tituloOculto`; `propsDesplazable` va en `tabla-fija.ts`; `comportamientoDesplazamiento()` en `traer-a-la-vista.ts`.
+- **Claves internas sin cambios:** `con_luis` de `?estado=`, `sin-agrupador` de `?pestana=`, los valores `claudio` y `luis` de las fuentes, los códigos de aviso y la hoja `AGRUPADORES`. Ningún enlace guardado se rompe.
+- **Medición de accesibilidad** en `scripts/diag-a11y/` (axe-core y Playwright contra un Supabase simulado y los fixtures sintéticos de `tests/`; sin datos reales). Fuera de la build, de la suite de vitest y del chequeo de tipos (`tsconfig.json` excluye la carpeta); sin dependencias nuevas.
+- **Fuera del inventario de la ficha:** la `nota` de los parámetros por defecto de la cobertura (`src/lib/cobertura/parametros.ts`) cambió de texto para cumplir la prueba de textos (R14). Solo viaja en `/api/cobertura` y no se pinta.
+
+### Pruebas, QA y seguridad
+
+- **Checks.** `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` en verde: 12 140 pruebas en verde y 4 omitidas, en 568 archivos (corrida tras los arreglos de QA). Archivos nuevos `tests/ux10.banda-glifo.test.ts`, `ux10.banda-glifo.render.test.ts`, `ux10.shell.test.ts`, `ux10.tokens.test.ts`, `ux10.kit-a11y.test.ts`, `ux10.movimiento.test.ts`, `ux10.errores-formulario.test.ts`, `ux10.adopcion-errores.test.ts`, `ux10.pendientes.test.ts` y `ux10.textos.test.ts`. Se ajustaron las pruebas que fijaban textos renombrados (Mesa, Cobertura, Curvas, Proyección, Crecimientos, Marcas, Intercompany, IA, Proveedores, Compras y Viajes y embarques), las negativas para que sigan probando algo (`mesa.importar.pantalla.test.ts` busca ahora `(Claudio|[Mm]otor) del prototipo`), los 7 campos `texto` de `cobertura.igualdad-mesa.golden.json` (reemplazo mecánico, sin regenerar la referencia) y las pruebas estáticas de versión.
+- **QA APTO.** axe en 26 pantallas, en escritorio y en celular, antes (`0.35.4`) y después: `aria-required-attr` 2→0, `color-contrast` 2→0, `empty-table-header` 6→0, `heading-order` 4→0, `link-in-text-block` 2→0, `scrollable-region-focusable` 2→0 y `target-size` 6→0, sin faltas nuevas en ninguna pantalla. También cero faltas con los errores pintados en Nueva compra (375 px), Editar cabecera, Nuevo proveedor y Nuevo embarque. Las 15 reglas de negocio de la ficha (más R11b) tienen su prueba.
+- **Seguridad APTO.** Sin superficie nueva: no cambia ningún guard, ruta ni dato que llegue al navegador.
+- **Arreglos tras QA** (detalle en §14 de la ficha):
+  - **H1, el mensaje de error se leía dos veces** en todo campo con `Field`: estaba dentro del `<label>`, así que entraba en el nombre del campo y además en su descripción. Venía de antes de UX 10, pero con el foco directo al campo era lo primero que se oía. Ahora el `<label>` envuelve solo el rótulo y el control, y el mensaje y la ayuda van fuera, enlazados por `aria-describedby`. No cambia cómo se ve.
+  - **H2, la grilla de Inicio se ensanchaba 154 px** a 1366 px por los glifos. El glifo baja a `0.6em` con el interletrado apretado.
+  - **H3, Marca de una línea específica** sin `aria-required`: ahora lo lleva, con `aria-invalid` y `aria-describedby` cuando falta.
+  - **H4, Viaje e Ingreso al stock del embarque** se marcaban como inválidos sin enlazar su mensaje, y el error de Viaje no se pintaba bajo el campo. Ahora se pinta y se enlaza como en los demás campos.
+  - **H5, regiones desplazables con nombre genérico** («Tabla (desplazable)»): las tablas de las pantallas principales pasan su propia etiqueta, por ejemplo «Tiendas (desplazable)».
+
+**Despliegue.** Solo publicar. Sin migración ni variables nuevas. Avisar a quien use el Excel de la Mesa del cambio de nombre de las columnas.
+
 ## 0.35.4 · UX 9 — 2026-12-13
 
 En Inicio › Cobertura, la grilla «Cobertura por línea» se puede filtrar por banda de IMI, y «Ver cobertura», bajo el saludo, abre la grilla ya filtrada en las líneas que forman el porcentaje «fuera de rangos aceptables». Parche de pantalla, solo frontend: sin migración, sin rutas y sin campos nuevos en `/api/cobertura`. Ficha `docs/modulos/ux9-filtro-banda-cobertura.md` (desvíos al construir en su §10), decisión 496. Hito: sección BA del checklist.

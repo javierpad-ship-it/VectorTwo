@@ -202,7 +202,7 @@ export function CurvasTab({
           <BadgeTemporada temporada={a.temporada} />
           {a.temporada_sugerida !== null && a.temporada_sugerida !== a.temporada && (
             <p className="max-w-40 text-xs text-alerta">
-              Las líneas sugieren <BadgeTemporada temporada={a.temporada_sugerida} />. Se cambia al trabajarla o en M3.
+              Las líneas sugieren <BadgeTemporada temporada={a.temporada_sugerida} />. Se cambia al trabajarla o en Agrupaciones de estacionalidad.
             </p>
           )}
         </div>
@@ -350,7 +350,7 @@ export function CurvasTab({
     },
     {
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "text-right",
       render: (a) => (
         <div className="flex min-w-28 flex-col items-end gap-1">
@@ -421,7 +421,7 @@ export function CurvasTab({
         <Alert tono="info">
           {plural(estado.resumen.equivalencias_sin_agrupacion, "equivalencia activa no tiene", "equivalencias activas no tienen")} agrupación de estacionalidad: su venta no entra en ninguna curva.{" "}
           <Link href="/maestros/estacionalidad" className="font-medium underline underline-offset-2">
-            → Faltantes de estacionalidad (M3)
+            → Faltantes de estacionalidad
           </Link>
         </Alert>
       )}

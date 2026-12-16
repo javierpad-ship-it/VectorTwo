@@ -293,12 +293,12 @@ describe("Cabecera y modal de cierre: crecimientos sin aprobar (06d §4.3)", () 
       return cabecera({ ...p, resumen: { ...p.resumen!, version_metodo: version } });
     };
     // 0.20.0 (07h §8.1 d): la de método 5 dice lo de la cola larga; la de método 4, que el Niño no está corregido.
-    expect(vieja(VERSION_METODO_MIN_NINO)).toContain("Sigue sirviendo a M8 tal cual");
+    expect(vieja(VERSION_METODO_MIN_NINO)).toContain("Compras la sigue usando tal cual");
     expect(vieja(VERSION_METODO_MIN_NINO)).toContain("la corrección de cola larga no tenía mínimo");
     expect(vieja(VERSION_METODO_MIN_NINO - 1)).toContain("no están corregidos");
     expect(vieja(VERSION_METODO)).not.toContain("no están corregidos");
     expect(vieja(VERSION_METODO)).not.toContain("método 5");
-    expect(vieja(VERSION_METODO - 1, "en_trabajo")).not.toContain("M8");
+    expect(vieja(VERSION_METODO - 1, "en_trabajo")).not.toMatch(/M8|Compras la (sigue usando|usa)/);
   });
 
   it("también con el motivo en la lista de desactualizada: no se puede forzar", () => {

@@ -448,7 +448,7 @@ export function TablaResumenCrecimientos({
     { clave: "fijadas", titulo: "Filas fijadas", render: (f) => <Insignias items={f.insignias} /> },
     {
       clave: "enlace",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "whitespace-nowrap",
       render: (f) => (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">

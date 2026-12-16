@@ -127,7 +127,7 @@ describe("hojas `indicador` y `parametros`", () => {
     expect(valor("Corte (último mes publicado)")).toBe("nov-26");
     expect(valor("Año de la mesa")).toBe(2026);
     expect(valor("Origen del año")).toBe("derivado del último mes publicado");
-    expect(valor("Corrida de Claudio")).toBe("nov-26 (vigente)");
+    expect(valor("Corrida del motor")).toBe("nov-26 (vigente)");
     expect(valor("Proyección del Flujo")).toBe(api.proyeccion!.nombre);
     expect(valor("Calculado")).toBe(api.calculado_at);
   });

@@ -1,12 +1,13 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { idCampo } from "@/components/ui/errores-formulario";
 import { Field, Input } from "@/components/ui/form";
 import { MAX_CONTACTOS_POR_PROVEEDOR } from "@/lib/proveedores/constantes";
 import { contactoVacio, marcarPrincipal, type BorradorContacto } from "./vista-proveedores";
 
 /**
- * Los contactos de un proveedor (08c, §4.2): una tarjeta por contacto con nombre*, cargo, teléfono, correo y la radio «Principal», y
+ * Los contactos de un proveedor (08c, §4.2): una tarjeta por contacto con nombre (obligatorio), cargo, teléfono, correo y la radio «Principal», y
  * «+ Agregar contacto» hasta 20. Se guardan junto con la ficha, en una sola transacción. `errores` trae los mensajes por
  * `contactos.<fila>.<campo>`.
  */
@@ -15,12 +16,16 @@ export function Contactos({
   errores,
   deshabilitado = false,
   onCambiar,
+  base,
 }: {
+  /** UX 10 · A5: con él, cada control lleva `id={idCampo(base, "contactos.<fila>.<campo>")}` (destino del resumen de errores). */
+  base?: string;
   contactos: readonly BorradorContacto[];
   errores: Record<string, string>;
   deshabilitado?: boolean;
   onCambiar: (contactos: BorradorContacto[]) => void;
 }) {
+  const id = (clave: string) => (base ? idCampo(base, clave) : undefined);
   const cambiar = (clave: string, cambio: Partial<BorradorContacto>) => onCambiar(contactos.map((c) => (c.clave === clave ? { ...c, ...cambio } : c)));
   return (
     <div className="space-y-3">
@@ -30,16 +35,16 @@ export function Contactos({
         <fieldset key={c.clave} className="space-y-3 rounded-lg border border-borde p-3" disabled={deshabilitado}>
           <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-tinta-suave">Contacto {i + 1}</legend>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Nombre *" error={errores[`contactos.${i}.nombre`]}>
+            <Field label="Nombre" obligatorio id={id(`contactos.${i}.nombre`)} error={errores[`contactos.${i}.nombre`]}>
               <Input value={c.nombre} maxLength={120} aria-invalid={Boolean(errores[`contactos.${i}.nombre`])} onChange={(e) => cambiar(c.clave, { nombre: e.target.value })} />
             </Field>
-            <Field label="Cargo" error={errores[`contactos.${i}.cargo`]}>
+            <Field label="Cargo" id={id(`contactos.${i}.cargo`)} error={errores[`contactos.${i}.cargo`]}>
               <Input value={c.cargo} maxLength={80} onChange={(e) => cambiar(c.clave, { cargo: e.target.value })} />
             </Field>
-            <Field label="Teléfono" error={errores[`contactos.${i}.telefono`]}>
+            <Field label="Teléfono" id={id(`contactos.${i}.telefono`)} error={errores[`contactos.${i}.telefono`]}>
               <Input type="tel" value={c.telefono} maxLength={40} onChange={(e) => cambiar(c.clave, { telefono: e.target.value })} />
             </Field>
-            <Field label="Correo" error={errores[`contactos.${i}.correo`]}>
+            <Field label="Correo" id={id(`contactos.${i}.correo`)} error={errores[`contactos.${i}.correo`]}>
               <Input type="email" value={c.correo} maxLength={120} aria-invalid={Boolean(errores[`contactos.${i}.correo`])} onChange={(e) => cambiar(c.clave, { correo: e.target.value })} />
             </Field>
           </div>

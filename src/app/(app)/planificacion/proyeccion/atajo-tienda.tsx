@@ -54,7 +54,7 @@ export function AtajoTienda({
   return (
     <Modal
       titulo={`${tienda.codigo} · ${tienda.nombre}`}
-      descripcion="Estos datos son de Tiendas (M4). Al guardar, la proyección queda desactualizada: recalcúlala para que las cifras los usen. Tus decisiones se conservan."
+      descripcion="Estos datos son de Tiendas y aperturas. Al guardar, la proyección queda desactualizada: recalcúlala para que las cifras los usen. Tus decisiones se conservan."
       onCerrar={onCerrar}
       cerrable={!accion.ocupado}
       ancho="max-w-2xl"

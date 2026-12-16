@@ -187,7 +187,7 @@ function columnas(d: GMIaDetalleApi, anioEnCurso: number, indice: readonly Indic
     },
     {
       clave: "ir",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "whitespace-nowrap",
       render: (f) => {
         const destino = destinoLinea(d.gm_clave, f.linea, indice);

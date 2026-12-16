@@ -196,7 +196,7 @@ export function hojaParametros(api: CoberturaApi, o: OpcionesExcelCobertura): Ho
     ["Corte (último mes publicado)", mesCorto(api.k_prima)],
     ["Año de la mesa", api.anio],
     ["Origen del año", ORIGEN_ANIO[api.anio_origen]],
-    ["Corrida de Claudio", api.corrida ? `${mesCorto(api.corrida.k_prima)}${api.corrida.vigente ? " (vigente)" : " (no vigente)"}` : "sin corrida"],
+    ["Corrida del motor", api.corrida ? `${mesCorto(api.corrida.k_prima)}${api.corrida.vigente ? " (vigente)" : " (no vigente)"}` : "sin corrida"],
     ["Proyección del Flujo", api.proyeccion ? api.proyeccion.nombre : "sin proyección"],
   ];
   if (api.infantil?.aplicado && api.infantil.k !== null) filas.push(["Factor de Infantil (líneas sin decisión)", Math.round(api.infantil.k * 100) / 100]);

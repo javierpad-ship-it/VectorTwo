@@ -47,7 +47,7 @@ const DIFERENCIA_METODO_5 = "Se calculó con el método 5: la corrección de col
  */
 export function textoMetodoAnterior(enTrabajo: boolean, version?: number | null): string {
   if (version === VERSION_METODO_MIN_NINO && version < VERSION_METODO) {
-    return enTrabajo ? `${DIFERENCIA_METODO_5} Recalcula una proyección en trabajo para aplicar el método nuevo.` : `${DIFERENCIA_METODO_5} Sigue sirviendo a M8 tal cual.`;
+    return enTrabajo ? `${DIFERENCIA_METODO_5} Recalcula una proyección en trabajo para aplicar el método nuevo.` : `${DIFERENCIA_METODO_5} Compras la sigue usando tal cual.`;
   }
   return enTrabajo
     ? "Esta proyección se calculó con un método anterior (antes de 0.14.0): recalcúlala para ver sus crecimientos sobre la base corregida del Niño."
@@ -66,9 +66,9 @@ export function textoCerradaMetodoAnterior(version: number | null | undefined): 
   if (version === null || version === undefined || version >= VERSION_METODO) return null;
   if (version === VERSION_METODO_MIN_NINO) return textoMetodoAnterior(false, version);
   if (version === 4) {
-    return "Se calculó con el método 4 (antes de 0.14.0): los meses del año siguiente de las líneas con Niño no están corregidos. Sirve para trabajar y M8 la sigue usando con un aviso; cuando cierres una proyección con 0.14.0, la reemplazará.";
+    return "Se calculó con el método 4 (antes de 0.14.0): los meses del año siguiente de las líneas con Niño no están corregidos. Sirve para trabajar y Compras la sigue usando con un aviso; cuando cierres una proyección con 0.14.0, la reemplazará.";
   }
-  return `Se calculó con el método ${version}, anterior al vigente (${VERSION_METODO}): los meses del año siguiente de las líneas con Niño no están corregidos. M8 la usa con un aviso hasta que cierres una proyección nueva.`;
+  return `Se calculó con el método ${version}, anterior al vigente (${VERSION_METODO}): los meses del año siguiente de las líneas con Niño no están corregidos. Compras la usa con un aviso hasta que cierres una proyección nueva.`;
 }
 
 /** La frase de la cabecera de la pestaña. */
@@ -248,7 +248,7 @@ function deFila(f: FilaResumenCrecimientoApi, tipo: "gm" | "resto", desglose: st
     });
   }
   if (fueraBase && fueraBase.unidades > 0) {
-    avisos.push({ clave: "fuera_base", texto: textoFueraDeLaBase(fueraBase), tono: "neutro", titulo: "Filas con venta sin propuesta de M7 (sin curva o sin propuesta): no entran a la base ni al % de este grupo" });
+    avisos.push({ clave: "fuera_base", texto: textoFueraDeLaBase(fueraBase), tono: "neutro", titulo: "Filas con venta sin propuesta de la proyección (sin curva o sin propuesta): no entran a la base ni al % de este grupo" });
   }
   return {
     clave: f.clave,

@@ -553,7 +553,7 @@ export function MarcasTabla({
   if (puedeEditar) {
     columnas.push({
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "text-right",
       render: (m) => (
         <div className="flex justify-end gap-1">
@@ -662,6 +662,7 @@ export function MarcasTabla({
       >
         <Chips items={chips} activo={chipVigente} onCambiar={setFiltroChip} etiqueta="Filtrar marcas" className="mb-4" />
         <DataTable
+          etiqueta="Marcas"
           columnas={columnas}
           filas={filas}
           claveFila={(m) => m.id}

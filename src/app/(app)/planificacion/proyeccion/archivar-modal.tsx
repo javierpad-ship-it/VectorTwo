@@ -74,7 +74,7 @@ export function ArchivarModal({
         <Alert tono="alerta">
           <span className="block font-medium">Esta es la proyección cerrada de {y}.</span>
           <span className="mt-1 block">
-            Si la archivas, el año {y} quedará sin proyección cerrada y M8 (flujo de mercadería) no tendrá datos de volumen para ese año ni, hasta que cierres otra, para {y + 1}.
+            Si la archivas, el año {y} quedará sin proyección cerrada y el Flujo de Compras no tendrá datos de volumen para ese año ni, hasta que cierres otra, para {y + 1}.
           </span>
         </Alert>
         <p className="text-sm text-tinta-suave">

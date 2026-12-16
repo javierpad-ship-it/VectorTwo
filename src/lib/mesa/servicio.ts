@@ -1440,11 +1440,11 @@ function aprobacionApi(v: VersionDecision, f: DecisionDb): AprobacionVigenteApi 
 const NOMBRES_MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 
 function comoSeProyecta(ctx: Ctx, corrida: CorridaDb | null, p: ParametrosMotorMesa | null, deLaFoto: boolean): string[] {
-  if (!corrida) return ["Todavía no hay una corrida de Claudio: pulsa «Recalcular Claudio»."];
+  if (!corrida) return ["Todavía no hay una corrida del motor: pulsa «Recalcular el motor»."];
   const k = kDe(corrida);
   const y = Number(k.slice(0, 4));
   const m = Number(k.slice(5, 7));
-  if (corrida.origen === "prototipo" || !p) return [`Claudio del prototipo, corte ${mesCorto(k)}: sus valores se importaron tal cual (no los calcula Vector2).`];
+  if (corrida.origen === "prototipo" || !p) return [`Motor del prototipo, corte ${mesCorto(k)}: sus valores se importaron tal cual (no los calcula Vector2).`];
   const mes = (n: number) => NOMBRES_MES[n - 1] ?? String(n);
   const textos = [
     `Ritmo de cada tienda: venta de ${mes(p.mes_inicio_ritmo)} a ${mes(m)} de ${y} frente a ${mes(p.mes_inicio_ritmo)} a ${mes(m)} de ${y - 1}, encogido hacia el ritmo de la línea (K = ${p.K}) y el de la línea hacia el de su temporada en la red (k = ${p.k}); acotado entre ${p.ritmo_min} y ${p.ritmo_max}.`,

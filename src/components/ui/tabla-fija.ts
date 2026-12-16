@@ -90,3 +90,17 @@ export type PropsContenedorFijo = { role: "region"; "aria-label": string; tabInd
 export function propsContenedorFijo(etiqueta: string): PropsContenedorFijo {
   return { role: "region", "aria-label": `${etiqueta} (desplazable)`, tabIndex: 0 };
 }
+
+/** UX 10 · B5: props de la región que desplaza de `DataTable` sin encabezado fijo, cuando desborda. Sin desborde, ninguna. */
+export type PropsDesplazable = { role: "region"; "aria-label": string; tabIndex: 0 } | Record<string, never>;
+
+/**
+ * UX 10 · B5 (decisión 503, matiza la 440): el contenedor de `DataTable` sin encabezado fijo es enfocable (región con nombre) **solo si
+ * desborda**: así el teclado puede desplazarlo (WCAG 2.1.1) y una tabla que cabe no añade una parada al tabulador. Sin etiqueta, «Tabla».
+ */
+export function propsDesplazable(desborda: boolean, etiqueta?: string): PropsDesplazable {
+  return desborda ? { role: "region", "aria-label": `${etiqueta || "Tabla"} (desplazable)`, tabIndex: 0 } : {};
+}
+
+/** Clase de foco del contenedor desplazable: solo con desborde (sin él, el marcado del servidor queda idéntico al de antes). */
+export const CLASE_FOCO_DESPLAZABLE = "focus-visible:outline-2 focus-visible:outline-marca";

@@ -235,7 +235,7 @@ export function formatearMomento(iso: string | null | undefined): string {
 export type TonoAviso = "alerta" | "info";
 
 export const TEXTO_AVISO: Record<AvisoFila, { texto: string; tono: TonoAviso }> = {
-  sin_curva: { texto: "Sin curva vigente en M6: no hay propuesta ni reparto mensual. Escribe el total si lo conoces.", tono: "alerta" },
+  sin_curva: { texto: "Sin curva de estacionalidad vigente: no hay propuesta ni reparto mensual. Escribe el total si lo conoces.", tono: "alerta" },
   curva_incompleta: { texto: "La curva de la agrupación está incompleta.", tono: "alerta" },
   curva_cambio: { texto: "La curva cambió: el reparto guardado usó otra versión. Revisa y aplica la curva nueva si corresponde.", tono: "alerta" },
   propuesta_cambio: { texto: "La propuesta cambió desde que decidiste; tu cifra se conservó.", tono: "alerta" },
@@ -1540,13 +1540,13 @@ export function textoFactoresMes(phi: readonly number[] | undefined | null): str
 
 /**
  * La EAT de M6 de la prueba, o por qué no hay (06c): `eat_m6 = null` con cobertura parcial (0 a 1: el peso de la unidad
- * cuyas agrupaciones traen backtesting) dice «sin backtesting de M6 (cubre 70 %: una agrupación tiene curva del usuario
- * o F sin backtesting honesto)»; sin cobertura o sin el dato (filas anteriores a la 06c), «sin backtesting de M6».
+ * cuyas agrupaciones traen backtesting) dice «sin backtesting de las curvas (cubre 70 %: una agrupación tiene curva del usuario
+ * o F sin backtesting honesto)»; sin cobertura o sin el dato (filas anteriores a la 06c), «sin backtesting de las curvas».
  */
 export function textoEatM6(eat: number | null, cobertura: number | undefined, anio: number): string {
-  if (eat !== null) return `M6 dejando ${anio} fuera: EAT ${formatearDecimal(eat, 1)} pp`;
-  if (cobertura === undefined || !(cobertura > 0)) return "sin backtesting de M6";
-  return `sin backtesting de M6 (cubre ${formatearDecimal(Math.round(cobertura * 100), 0)} %: una agrupación tiene curva del usuario o una candidata sin backtesting)`;
+  if (eat !== null) return `Curvas dejando ${anio} fuera: EAT ${formatearDecimal(eat, 1)} pp`;
+  if (cobertura === undefined || !(cobertura > 0)) return "sin backtesting de las curvas";
+  return `sin backtesting de las curvas (cubre ${formatearDecimal(Math.round(cobertura * 100), 0)} %: una agrupación tiene curva del usuario o una candidata sin backtesting)`;
 }
 
 /** La prueba con el año anterior, rotulada «dentro de muestra» y con la EAT de M6 al lado. */

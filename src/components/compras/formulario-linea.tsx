@@ -6,14 +6,19 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Chips } from "@/components/ui/chips";
 import { ChipsMultiples } from "@/components/ui/chips-multiples";
-import { Field, Input, Select } from "@/components/ui/form";
+import { idCampo } from "@/components/ui/errores-formulario";
+import { Field, Input, LeyendaObligatorios, MarcaObligatorio, Select } from "@/components/ui/form";
+import { ResumenErrores } from "@/components/ui/resumen-errores";
+import { useFocoAlFallar } from "@/components/ui/use-foco-al-fallar";
 import { Modal } from "@/components/ui/modal";
 import type { LineaCapturaCuerpo } from "@/lib/compras/esquemas";
 import { MAX_ENTREGAS, MAX_MOTIVO_EVENTO, type Moneda, type TallasCompra } from "@/lib/compras/tipos";
 import { mesLargo, unidades } from "./formato";
 import {
+  camposLinea,
   cascadaNodos,
   cuadreEntregas,
+  destinoNodo,
   equivalenciasOfrecidas,
   errorMotivo,
   marcaAdmiteLote,
@@ -82,7 +87,13 @@ export function FormularioLinea({
   errores,
   original,
   referencia,
+  base: baseRecibida,
 }: {
+  /**
+   * UX 10 · A5: el `useId` del formulario (para armar los mismos `id` en `camposLinea`); cada control lleva `id={idCampo(base, clave)}`. Sin él,
+   * uno propio.
+   */
+  base?: string;
   /** Ficha 08i: la referencia del hueco (solo en la compra nueva desde «Comprar»). */
   referencia?: ReferenciaLinea;
   /** El producto que ya tiene la línea guardada: se ofrece aunque ya no esté vigente («(no vigente)»), para no obligar a cambiarlo. */
@@ -97,8 +108,16 @@ export function FormularioLinea({
   /** Solo se muestran tras el primer intento de guardar. */
   errores: ErroresLinea;
 }) {
+  const basePropia = useId();
+  const base = baseRecibida ?? basePropia;
+  const id = (clave: string) => idCampo(base, clave);
   const b = valor;
   const set = (c: Partial<BorradorLinea>) => onCambiar({ ...b, ...c });
+  // UX 10 · A5: el error de la cascada se dice una vez, debajo de los tres `Select`, y lo lleva el primero vacío y habilitado (`destinoNodo`).
+  const idMensajeNodo = `${id("nodo")}-mensaje`;
+  const destinoDelNodo = errores.nodo ? destinoNodo(b, base) : null;
+  const ariaNodo = (clave: string) =>
+    destinoDelNodo === id(clave) ? { "aria-invalid": true as const, "aria-describedby": idMensajeNodo } : {};
   const cascada = cascadaNodos(catalogo.nodos, b.genero, b.mundo, original?.nodo);
   const nodo = catalogo.nodos.find((n) => n.nodoId === b.nodo) ?? null;
   const equivalencias = nodo ? equivalenciasOfrecidas(nodo, original?.equivalencia) : [];
@@ -157,8 +176,8 @@ export function FormularioLinea({
       {b.tipo === "especifica" ? (
         <>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Género*">
-              <Select className={ALTO} value={b.genero} onChange={(e) => set({ genero: e.target.value, mundo: "", nodo: "", equivalencia: "" })}>
+            <Field label="Género" obligatorio id={id("genero")}>
+              <Select className={ALTO} {...ariaNodo("genero")} value={b.genero} onChange={(e) => set({ genero: e.target.value, mundo: "", nodo: "", equivalencia: "" })}>
                 <option value="">Elige…</option>
                 {cascada.generos.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -167,8 +186,8 @@ export function FormularioLinea({
                 ))}
               </Select>
             </Field>
-            <Field label="Mundo*">
-              <Select className={ALTO} value={b.mundo} disabled={b.genero === ""} onChange={(e) => set({ mundo: e.target.value, nodo: "", equivalencia: "" })}>
+            <Field label="Mundo" obligatorio id={id("mundo")}>
+              <Select className={ALTO} {...ariaNodo("mundo")} value={b.mundo} disabled={b.genero === ""} onChange={(e) => set({ mundo: e.target.value, nodo: "", equivalencia: "" })}>
                 <option value="">Elige…</option>
                 {cascada.mundos.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -177,8 +196,8 @@ export function FormularioLinea({
                 ))}
               </Select>
             </Field>
-            <Field label="Línea*" hint={nodo && !nodo.vigente ? "Ya no está vigente: puedes dejarla así o elegir otra." : undefined} error={errores.nodo}>
-              <Select className={ALTO} value={b.nodo} disabled={b.mundo === ""} onChange={(e) => set({ nodo: e.target.value, equivalencia: "" })}>
+            <Field label="Línea" obligatorio id={id("linea")} hint={nodo && !nodo.vigente ? "Ya no está vigente: puedes dejarla así o elegir otra." : undefined}>
+              <Select className={ALTO} {...ariaNodo("linea")} value={b.nodo} disabled={b.mundo === ""} onChange={(e) => set({ nodo: e.target.value, equivalencia: "" })}>
                 <option value="">Elige…</option>
                 {cascada.lineas.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -187,9 +206,14 @@ export function FormularioLinea({
                 ))}
               </Select>
             </Field>
+            {errores.nodo && (
+              <p id={idMensajeNodo} className="text-xs font-medium text-alerta sm:col-span-3">
+                {errores.nodo}
+              </p>
+            )}
           </div>
           {nodo?.gmle && equivalencias.length > 0 && (
-            <Field label="Equivalencia*" hint="Este nodo se planifica por equivalencia." error={errores.equivalencia}>
+            <Field label="Equivalencia" obligatorio id={id("equivalencia")} hint="Este nodo se planifica por equivalencia." error={errores.equivalencia}>
               <Select className={ALTO} value={b.equivalencia} onChange={(e) => set({ equivalencia: e.target.value })}>
                 <option value="">Elige…</option>
                 {equivalencias.map((o) => (
@@ -201,11 +225,16 @@ export function FormularioLinea({
             </Field>
           )}
           <div className="space-y-1.5">
-            <span className="block text-sm font-medium text-tinta">Marca o agrupación*</span>
+            <span className="block text-sm font-medium text-tinta">
+              Marca o agrupación
+              <MarcaObligatorio />
+            </span>
             <Chips etiqueta="Marca o agrupación de marcas" items={QUIEN} activo={b.quien} onCambiar={(quien) => set({ quien })} />
             {b.quien === "marca" ? (
-              <Field label="Marca" error={errores.marca}>
-                <Select className={ALTO} value={b.marca} onChange={(e) => set({ marca: e.target.value })}>
+              // QA H3: obligatorio sin `obligatorio` en el `Field` (el «*» ya va en «Marca o agrupación»): `aria-required` a mano. `aria-invalid`
+              // y `aria-describedby` al mensaje los pone `Field` cuando hay `error`.
+              <Field label="Marca" id={id("marca")} error={errores.marca}>
+                <Select className={ALTO} aria-required value={b.marca} onChange={(e) => set({ marca: e.target.value })}>
                   <option value="">Elige…</option>
                   {agrupacionHueco && gruposMarca.destacadas.length > 0 ? (
                     <>
@@ -218,8 +247,8 @@ export function FormularioLinea({
                 </Select>
               </Field>
             ) : (
-              <Field label="Agrupación de marcas" error={errores.agrupacion}>
-                <Select className={ALTO} value={b.agrupacion} onChange={(e) => set({ agrupacion: e.target.value })}>
+              <Field label="Agrupación de marcas" id={id("agrupacion")} error={errores.agrupacion}>
+                <Select className={ALTO} aria-required value={b.agrupacion} onChange={(e) => set({ agrupacion: e.target.value })}>
                   <option value="">Elige…</option>
                   {agrupaciones.map((a) => (
                     <option key={a.id} value={a.id}>
@@ -234,7 +263,7 @@ export function FormularioLinea({
         </>
       ) : (
         <>
-          <Field label="Marca*" hint="Solo las marcas que se trabajan al barrer o mixtas." error={errores.marca}>
+          <Field label="Marca" obligatorio id={id("marca")} hint="Solo las marcas que se trabajan al barrer o mixtas." error={errores.marca}>
             <Select className={ALTO} value={b.marca} onChange={(e) => set({ marca: e.target.value })}>
               <option value="">Elige…</option>
               {marcasLote.map((m) => (
@@ -276,13 +305,15 @@ export function FormularioLinea({
 
       <div className="grid gap-3 sm:grid-cols-2">
         <Field
-          label="Unidades*"
+          label="Unidades"
+          obligatorio
+          id={id("unidades")}
           hint={limites && limites.recibidas > 0 ? `${unidades(limites.recibidas)} u ya recibidas: no puede quedar por debajo.` : saldoCerrado ? "Saldo cerrado: las unidades no cambian." : undefined}
           error={errores.unidades}
         >
           <Input className={ALTO} inputMode="numeric" autoComplete="off" value={b.unidades} disabled={saldoCerrado} onChange={(e) => set({ unidades: e.target.value })} />
         </Field>
-        <Field label={`Costo unitario (${moneda === "PEN" ? "S/" : "US$"})`} hint="Opcional, en la moneda de la compra." error={errores.costo}>
+        <Field label={`Costo unitario (${moneda === "PEN" ? "S/" : "US$"})`} id={id("costo")} hint="Opcional, en la moneda de la compra." error={errores.costo}>
           <Input className={ALTO} inputMode="decimal" autoComplete="off" value={b.costo} onChange={(e) => set({ costo: e.target.value })} />
         </Field>
       </div>
@@ -303,7 +334,7 @@ export function FormularioLinea({
 
       {!b.partir ? (
         <div className="space-y-1.5">
-          <Field label="Llegada esperada*" hint={AYUDA_LLEGADA_ESPERADA} error={errores.mes}>
+          <Field label="Llegada esperada" obligatorio id={id("mes")} hint={AYUDA_LLEGADA_ESPERADA} error={errores.mes}>
             <Select className={ALTO} value={b.mes} disabled={saldoCerrado} onChange={(e) => set({ mes: e.target.value })}>
               <option value="">Elige…</option>
               {meses.map((m) => (
@@ -330,7 +361,15 @@ export function FormularioLinea({
                   <div className="flex items-end gap-2">
                     <label className="min-w-0 flex-1">
                       <span className="sr-only">Mes de la entrega {i + 1}</span>
-                      <Select className={ALTO} value={e.mes} disabled={fija || saldoCerrado} onChange={(ev) => cambiarEntrega(i, { mes: ev.target.value })}>
+                      <Select
+                        id={i === 0 ? id("entregas") : undefined}
+                        aria-invalid={i === 0 && errores.entregas ? true : undefined}
+                        aria-describedby={i === 0 && errores.entregas ? `${id("entregas")}-mensaje` : undefined}
+                        className={ALTO}
+                        value={e.mes}
+                        disabled={fija || saldoCerrado}
+                        onChange={(ev) => cambiarEntrega(i, { mes: ev.target.value })}
+                      >
                         <option value="">Mes…</option>
                         {meses.map((m) => (
                           <option key={m} value={m}>
@@ -385,7 +424,11 @@ export function FormularioLinea({
               )}
             </div>
           </div>
-          {errores.entregas && <p className="text-xs font-medium text-alerta">{errores.entregas}</p>}
+          {errores.entregas && (
+            <p id={`${id("entregas")}-mensaje`} className="text-xs font-medium text-alerta">
+              {errores.entregas}
+            </p>
+          )}
         </fieldset>
       )}
 
@@ -398,7 +441,7 @@ export function FormularioLinea({
           </Select>
         </Field>
         {b.destino === "tienda" && (
-          <Field label="Tienda*" error={errores.tienda}>
+          <Field label="Tienda" obligatorio id={id("tienda")} error={errores.tienda}>
             <Select className={ALTO} value={b.tienda} onChange={(e) => set({ tienda: e.target.value })}>
               <option value="">Elige…</option>
               {catalogo.tiendas
@@ -413,17 +456,17 @@ export function FormularioLinea({
         )}
       </div>
 
-      <Field label="Nota de la línea" hint="Opcional (hasta 200 caracteres)." error={errores.nota}>
+      <Field label="Nota de la línea" id={id("nota")} hint="Opcional (hasta 200 caracteres)." error={errores.nota}>
         <Input className={ALTO} value={b.nota} maxLength={200} onChange={(e) => set({ nota: e.target.value })} />
       </Field>
 
       {nueva && (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Descripción" hint="Qué es el producto (opcional)." error={errores.descripcion}>
+            <Field label="Descripción" id={id("descripcion")} hint="Qué es el producto (opcional)." error={errores.descripcion}>
               <Input className={ALTO} value={b.descripcion} maxLength={200} onChange={(e) => set({ descripcion: e.target.value })} />
             </Field>
-            <Field label="Modelo" hint="Código del proveedor (opcional)." error={errores.modelo}>
+            <Field label="Modelo" id={id("modelo")} hint="Código del proveedor (opcional)." error={errores.modelo}>
               <Input className={ALTO} value={b.modelo} maxLength={60} onChange={(e) => set({ modelo: e.target.value })} />
             </Field>
           </div>
@@ -437,7 +480,7 @@ export function FormularioLinea({
 /**
  * El formulario de línea dentro de un `Modal` (agregar o editar), con Cancelar y Guardar fijos al pie. Guardar se deshabilita mientras se
  * envía y mientras las entregas partidas no suman las unidades («Faltan 100 u»). Con `pideMotivo` (compra confirmada o recibida) pide el
- * **Motivo*** antes de guardar. La llamada a la API (o el alta local en la compra nueva) es de quien lo usa: `onGuardar` recibe el cuerpo ya
+ * **Motivo** (obligatorio) antes de guardar. UX 10 · A5: al fallar, el resumen de errores arriba del cuerpo y el foco (decisión 498). La llamada a la API (o el alta local en la compra nueva) es de quien lo usa: `onGuardar` recibe el cuerpo ya
  * validado; `error` es el aviso de la API.
  */
 export function DialogoLinea({
@@ -474,6 +517,8 @@ export function DialogoLinea({
   onCerrar: () => void;
 }) {
   const idForm = useId();
+  const base = useId();
+  const { ref: refResumen, fallo, visibles } = useFocoAlFallar();
   const [borrador, setBorrador] = useState(inicial);
   const [motivo, setMotivo] = useState("");
   const [intento, setIntento] = useState(false);
@@ -481,12 +526,17 @@ export function DialogoLinea({
   const errorDeMotivo = pideMotivo ? errorMotivo("confirmada", motivo) : null;
   const cuadre = cuadreEntregas(borrador);
   const bloqueado = borrador.partir && !cuadre.cuadra;
+  const campos = camposLinea(borrador, base, { conMotivo: pideMotivo });
+  const erroresTodos = errorDeMotivo ? { ...validacion.errores, motivo: errorDeMotivo } : validacion.errores;
 
   function enviar(e: FormEvent) {
     e.preventDefault();
     if (ocupado) return;
     setIntento(true);
-    if (!validacion.cuerpo || errorDeMotivo) return;
+    if (!validacion.cuerpo || errorDeMotivo) {
+      fallo(erroresTodos, campos);
+      return;
+    }
     onGuardar(validacion.cuerpo, borrador, motivo.trim() === "" ? null : motivo.trim());
   }
 
@@ -509,11 +559,19 @@ export function DialogoLinea({
       }
     >
       <form id={idForm} onSubmit={enviar} className="space-y-4" noValidate>
+        {/* UX 10 · A5: arriba del cuerpo del `Modal` (enfocarlo desplaza ese cuerpo); `general` entra en el resumen. */}
+        <ResumenErrores ref={refResumen} items={visibles(erroresTodos, campos)} />
+        <LeyendaObligatorios />
         {error}
-        {intento && validacion.errores.general && <Alert>{validacion.errores.general}</Alert>}
-        <FormularioLinea original={{ nodo: inicial.nodo, equivalencia: inicial.equivalencia }} valor={borrador} onCambiar={setBorrador} catalogo={catalogo} moneda={moneda} fechaCompra={fechaCompra} nueva={nueva} limites={limites} errores={intento ? validacion.errores : {}} referencia={referencia} />
+        <FormularioLinea base={base} original={{ nodo: inicial.nodo, equivalencia: inicial.equivalencia }} valor={borrador} onCambiar={setBorrador} catalogo={catalogo} moneda={moneda} fechaCompra={fechaCompra} nueva={nueva} limites={limites} errores={intento ? validacion.errores : {}} referencia={referencia} />
         {pideMotivo && (
-          <Field label="Motivo*" hint={`La compra ya está confirmada: queda en el historial (hasta ${MAX_MOTIVO_EVENTO} caracteres).`} error={intento ? (errorDeMotivo ?? undefined) : undefined}>
+          <Field
+            label="Motivo"
+            obligatorio
+            id={idCampo(base, "motivo")}
+            hint={`La compra ya está confirmada: queda en el historial (hasta ${MAX_MOTIVO_EVENTO} caracteres).`}
+            error={intento ? (errorDeMotivo ?? undefined) : undefined}
+          >
             <Input className={ALTO} value={motivo} maxLength={MAX_MOTIVO_EVENTO} onChange={(e) => setMotivo(e.target.value)} />
           </Field>
         )}

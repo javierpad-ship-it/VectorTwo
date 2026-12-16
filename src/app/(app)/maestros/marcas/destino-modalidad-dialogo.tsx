@@ -46,7 +46,7 @@ export function DestinoModalidadDialogo({ marcas, onElegir }: { marcas: readonly
           estadístico de Marcas al barrer por línea.
         </p>
         <p className="text-xs text-tinta-suave">
-          Se aplica a {marcas.length === 1 ? "esta marca" : "todas las marcas de la lista"}. Su reparto vigente, si lo tiene, quedará obsoleto (configuración cambiada) y las proyecciones de M7 en trabajo quedarán
+          Se aplica a {marcas.length === 1 ? "esta marca" : "todas las marcas de la lista"}. Su reparto vigente, si lo tiene, quedará obsoleto (configuración cambiada) y las proyecciones en trabajo quedarán
           desactualizadas.
         </p>
       </div>

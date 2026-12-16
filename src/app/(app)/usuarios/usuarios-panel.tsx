@@ -176,7 +176,7 @@ export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: strin
   if (!soloLectura) {
     columnas.push({
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "text-right",
       render: (p) => (
         <div className="flex justify-end gap-1">
@@ -250,7 +250,7 @@ export function UsuariosPanel({ actorId, soloLectura = false }: { actorId: strin
       )}
 
       <Card titulo="Usuarios registrados">
-        <DataTable columnas={columnas} filas={datos} claveFila={(p) => p.id} cargando={cargando} />
+        <DataTable etiqueta="Usuarios registrados" columnas={columnas} filas={datos} claveFila={(p) => p.id} cargando={cargando} />
         <p className="mt-3 text-xs text-tinta-suave">
           El sistema conserva siempre al menos un administrador activo y nadie puede desactivarse o eliminarse a sí mismo.
         </p>

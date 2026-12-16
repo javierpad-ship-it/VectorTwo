@@ -26,6 +26,7 @@ import { contarMeses, mesCorto, textoRango } from "./meses";
 import type { AgrupacionConTemporada, CrearPeriodoAtipicoCuerpo, PeriodoAtipicoLista } from "./tipos";
 import { useRecurso } from "./use-recurso";
 import { useAniosAtipicosPorTemporada } from "./use-anios-atipicos";
+import { comportamientoDesplazamiento } from "@/components/ui/traer-a-la-vista";
 
 const ID_FORM_NUEVO = "form-periodo-nuevo";
 const ID_MOTIVO_NUEVO = "periodo-motivo-nuevo";
@@ -103,7 +104,7 @@ export function PeriodosTab({
     setForm(valoresDeAlta(a));
     setAviso(null);
     // Evento de usuario, no efecto: se lleva la vista y el foco al formulario.
-    document.getElementById(ID_FORM_NUEVO)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    document.getElementById(ID_FORM_NUEVO)?.scrollIntoView({ behavior: comportamientoDesplazamiento(), block: "center" });
     document.getElementById(ID_MOTIVO_NUEVO)?.focus({ preventScroll: true });
   }
 
@@ -213,7 +214,7 @@ export function PeriodosTab({
     },
     {
       clave: "acciones",
-      titulo: "",
+      titulo: "Acciones", tituloOculto: true,
       className: "text-right",
       render: (p) => (
         <div className="flex justify-end gap-1">
@@ -239,7 +240,7 @@ export function PeriodosTab({
       {periodosApi.error && !edicion && <Alert onCerrar={() => periodosApi.setError(null)}>{periodosApi.error}</Alert>}
       {cargasApi.error && (
         <Alert onCerrar={() => cargasApi.setError(null)}>
-          No se pudo leer el último mes cargado en M5, así que no se avisará de los meses sin cargar: {cargasApi.error}
+          No se pudo leer el último mes cargado en Venta y stock, así que no se avisará de los meses sin cargar: {cargasApi.error}
         </Alert>
       )}
       {aviso && (
@@ -263,7 +264,7 @@ export function PeriodosTab({
       {sinPeriodos && (
         <EmptyState
           titulo="Todavía no hay periodos atípicos"
-          detalle="Crea los cuatro que Javier confirmó para El Niño costero: invierno, año completo (2023 y 2026); verano, setiembre a diciembre (2023 y 2026). Los botones solo rellenan el formulario; nada se guarda hasta pulsar Crear."
+          detalle="Crea los cuatro periodos acordados para El Niño costero: invierno, año completo (2023 y 2026); verano, setiembre a diciembre (2023 y 2026). Los botones solo rellenan el formulario; nada se guarda hasta pulsar Crear."
         >
           {ALTAS_PRELLENADAS.map((a) => (
             <Button key={a.clave} variante="secundario" onClick={() => prellenar(a)}>
@@ -306,6 +307,7 @@ export function PeriodosTab({
 
       <Card titulo="Periodos atípicos">
         <DataTable
+          etiqueta="Periodos atípicos"
           columnas={columnas}
           filas={periodos}
           claveFila={(p) => p.id}

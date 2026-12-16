@@ -82,7 +82,7 @@ function mensajeConfirmarAplicar(nombre: string, r: ReporteImportacionComprasApi
     );
   }
   const ag = totalesAgrupadores(r.agrupadores ?? []);
-  if (ag.asignado > 0) partes.push(`Se asignará viaje o embarque a ${plural(ag.asignado, "fila", "filas")} del archivo (dos pasos más por compra: si uno falla, la compra queda sin ese agrupador y reimportar lo completa).`);
+  if (ag.asignado > 0) partes.push(`Se asignará viaje o embarque a ${plural(ag.asignado, "fila", "filas")} del archivo (dos pasos más por compra: si uno falla, la compra queda sin ese viaje o embarque y reimportar lo completa).`);
   const oc = totalesOc(r.oc ?? []);
   if (oc.aplicables > 0) partes.push(`Se pondrá o cambiará la OC de ${plural(oc.aplicables, "compra", "compras")}${oc.cambiadas > 0 ? ` (${oc.cambiadas} ya tenían otra OC: queda en el historial como «Importado de ${nombre}»)` : ""}.`);
   if (oc.omitidas > 0) partes.push(`La OC de ${plural(oc.omitidas, "compra", "compras")} no se aplicará (el reporte dice por qué); sus líneas siguen su regla.`);

@@ -57,10 +57,15 @@ export function TarjetasDeColumnas<T>({
             <dl className="grid grid-cols-3 gap-x-3 gap-y-2">
               {campos.map((c) => (
                 <div key={c.clave} className={`min-w-0 ${SPAN[ancho?.[c.clave] ?? 1]}`.trim()}>
-                  <dt className="text-[11px] leading-tight text-tinta-suave">
-                    {c.titulo}
-                    {c.unidad && <span> · {c.unidad}</span>}
-                  </dt>
+                  {c.tituloOculto ? (
+                    // UX 10 · B4: la tarjeta se ve como antes (sin rótulo) y el dato conserva su nombre para el lector.
+                    <dt className="sr-only">{c.titulo}</dt>
+                  ) : (
+                    <dt className="text-[11px] leading-tight text-tinta-suave">
+                      {c.titulo}
+                      {c.unidad && <span> · {c.unidad}</span>}
+                    </dt>
+                  )}
                   <dd className="mt-0.5 break-words text-sm text-tinta">{c.render(fila)}</dd>
                 </div>
               ))}

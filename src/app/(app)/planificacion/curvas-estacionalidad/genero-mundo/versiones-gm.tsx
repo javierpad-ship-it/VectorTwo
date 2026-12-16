@@ -46,7 +46,9 @@ export function VersionesGM({ versiones, anio }: { versiones: readonly VersionCo
                 <th scope="col" className="px-3 py-2 font-medium">
                   Quién y cuándo
                 </th>
-                <th scope="col" className="px-3 py-2" />
+                <th scope="col" className="px-3 py-2">
+                  <span className="sr-only">Acciones</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-borde">

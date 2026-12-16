@@ -964,7 +964,7 @@ export function armarDetalle(ctx: ContextoGM, clave: ClaveGeneroMundo): DetalleG
   if (cierre?.avance_bajo) avisos.push(aviso("avance_bajo", `El avance de la curva es bajo: el cierre por curva es frágil y la base por defecto es el año completo ${ctx.y - 1}.`, cierre.agrupaciones_avance_bajo));
   const mesesAtipicoGM = mesesAtipicosDelAnio(ctx.anio, ctx.periodos, temporadasConVenta(c));
   if (mesesAtipicoGM.length > 0) avisos.push(aviso("anio_siguiente_atipico", mensajeAnioSiguienteAtipico(ctx.anio), mesesAtipicoGM));
-  if (!ctx.referencia) avisos.push(aviso("sin_proyeccion_referencia", `No hay proyección de ${ctx.y} calculada con el método actual: recalcula la proyección para ver «Aplicado hoy» y la base de ${ctx.anio} que usa M7.`));
+  if (!ctx.referencia) avisos.push(aviso("sin_proyeccion_referencia", `No hay proyección de ${ctx.y} calculada con el método actual: recalcula la proyección para ver «Aplicado hoy» y la base de ${ctx.anio} que usa la proyección.`));
   else if (datos?.estado === "metodo_anterior") avisos.push(aviso("metodo_anterior", "La proyección de referencia se calculó con un método anterior: recálculala para ver lo aplicado hoy y la base."));
   else if (datos?.estado === "sin_base") avisos.push(aviso("sin_base", "La proyección de referencia no tiene base para el año siguiente: recálculala."));
 

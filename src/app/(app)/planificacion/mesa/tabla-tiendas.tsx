@@ -200,7 +200,7 @@ export function TablaTiendas({
       ? [
           {
             clave: "vigente",
-            titulo: "Claudio vigente",
+            titulo: "Motor vigente",
             className: `${NUM} text-tinta-suave`,
             render: (f: Fila) => {
               if (f.tipo !== "tienda") return "";
@@ -238,9 +238,9 @@ export function TablaTiendas({
         </ul>
       )}
       <p className="text-xs text-tinta-suave">
-        * «vs {Y - 1}» del total compara el mismo periodo sin la tienda nueva. Una celda vacía vuelve a la propuesta de Claudio. Las aperturas no suman en tiendas actuales: total = tiendas actuales +
+        * «vs {Y - 1}» del total compara el mismo periodo sin la tienda nueva. Una celda vacía vuelve a la propuesta del motor por tienda. Las aperturas no suman en tiendas actuales: total = tiendas actuales +
         aperturas.
-        {hayRepartidas ? ` En gris, «${TEXTO_REPARTIDA}»: tiendas que el prototipo no ajustó y se repartieron con Claudio para cuadrar con lo aprobado; «Volver a la propuesta» las devuelve al Claudio de hoy.` : ""}
+        {hayRepartidas ? ` En gris, «${TEXTO_REPARTIDA}»: tiendas que el prototipo no ajustó y se repartieron con el motor por tienda para cuadrar con lo aprobado; «Volver a la propuesta» las devuelve al motor de hoy.` : ""}
       </p>
     </div>
   );

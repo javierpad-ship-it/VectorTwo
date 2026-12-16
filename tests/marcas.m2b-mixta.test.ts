@@ -127,7 +127,7 @@ describe("cambiar la modalidad", () => {
     expect(t).toContain("Sus 2 GML asignados (hoy ignorados) pasarán a ser sus GML específicos");
     expect(t).toContain("· HOMBRE · URBANO · DENIM");
     expect(t).toContain("El reparto vigente quedará obsoleto (configuración cambiada)");
-    expect(t).toContain("proyecciones de M7 en trabajo quedarán marcadas como desactualizadas");
+    expect(t).toContain("proyecciones en trabajo quedarán marcadas como desactualizadas");
   });
 
   it("barrido → mixta sin GML asignados: queda pendiente y se comporta como al barrer", () => {
@@ -183,10 +183,11 @@ describe("confirmación al cambiar la modalidad desde la tabla de Marcas", () =>
     for (const m of ["por_gml", "barrido", "mixta"] as const) expect(confirmacionCambioModalidad(con, m, m)).toEqual({ pide: false, gml: 0 });
   });
 
-  it("el texto de Por GML → Al barrer enumera los GML ignorados y el aviso de M7", () => {
+  it("el texto de Por GML → Al barrer enumera los GML ignorados y el aviso de la proyección", () => {
     const t = textoConfirmarModalidad({ nombre: "ALFA", de: "por_gml", a: "barrido", gml: ["A · B · C", "D · E · F"], tieneReparto: null });
     expect(t).toContain("Sus 2 GML quedarán ignorados");
     expect(t).toContain("· A · B · C");
-    expect(t).toContain("proyecciones de M7");
+    expect(t).toContain("Las proyecciones en trabajo quedarán marcadas como desactualizadas.");
+    expect(t).not.toMatch(/\bM7\b/);
   });
 });

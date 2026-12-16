@@ -423,7 +423,7 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
         <div className="max-w-3xl">
           <h1 className="text-2xl font-semibold">Proyección de unidades</h1>
           <IntroPantalla pantalla="planificacion.proyeccion" resumen="Las unidades del año en curso y del año siguiente completos, por género · mundo · línea · agrupación de marca.">
-            El sistema propone con la curva vigente de M6; tú decides cada cifra, una por una en «Por línea» o, para lo que bloquea el cierre, en bloque desde «Aprobación». Las tiendas nuevas van antes que las líneas porque alimentan la base del año siguiente.
+            El sistema propone con la curva de estacionalidad vigente; tú decides cada cifra, una por una en «Por línea» o, para lo que bloquea el cierre, en bloque desde «Aprobación». Las tiendas nuevas van antes que las líneas porque alimentan la base del año siguiente.
           </IntroPantalla>
         </div>
         {/* 07k: con la proyección viva no se crea otra (la API responde `409 una_sola_viva`): un momento se conserva con «Guardar foto». */}
@@ -678,7 +678,7 @@ export function ProyeccionPanel({ esAdmin = false }: { esAdmin?: boolean } = {})
           onCerrar={() => setDialogo(null)}
           onFalloTrasCerrar={falloTrasCerrar}
           onCerrada={async (p) => {
-            setAviso(`«${p.nombre}» quedó cerrada. Es solo lectura: M8 la leerá como único insumo de volumen.`);
+            setAviso(`«${p.nombre}» quedó cerrada. Es solo lectura: Compras la leerá como único insumo de volumen.`);
             setAvisoMesa(avisoMesaDe(p)?.mensaje ?? null);
             await recargarTodo();
           }}

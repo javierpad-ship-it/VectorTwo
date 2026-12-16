@@ -119,7 +119,7 @@ export function TablaSeleccion({
   if (puedeEditar) {
     columnas.push({
       clave: "sel",
-      titulo: "",
+      titulo: "Seleccionar", tituloOculto: true,
       className: "w-8",
       render: (e) => <Checkbox checked={seleccion.has(e.id)} disabled={ocupado} onChange={(v) => alternar(e.id, v)} label={`Seleccionar ${e.nombre} de ${e.ruta}`} />,
     });

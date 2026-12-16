@@ -30,7 +30,7 @@ export function CeldaPorcentaje({
 }) {
   const [borrador, setBorrador] = useState<string | null>(null);
   const cancelado = useRef(false);
-  const estilo = editada ? "border-marca bg-marca-suave font-semibold text-marca-oscura" : escalada ? "border-borde bg-neutro-suave italic" : "border-borde bg-superficie";
+  const estilo = editada ? "border-marca bg-marca-suave font-semibold text-marca-oscura" : escalada ? "border-borde-control bg-neutro-suave italic" : "border-borde-control bg-superficie";
   return (
     <input
       type="text"

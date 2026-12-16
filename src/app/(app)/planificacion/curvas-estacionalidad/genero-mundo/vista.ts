@@ -687,7 +687,7 @@ export function mesesDeBandas(bandas: readonly Pick<BandaNinoApi, "meses">[]): n
 }
 
 /**
- * Leyenda de «2026 corregido (sin Niño)»: «invierno ÷ 0.70 (relativo) · verano set–dic ÷ 1.50 (escrito por Javier)». Solo las
+ * Leyenda de «2026 corregido (sin Niño)»: «invierno ÷ 0.70 (relativo) · verano set–dic ÷ 1.50 (escrito a mano)». Solo las
  * temporadas del año en curso `anioY` que tocan al GM (`factores_y`); una sin factor dice «sin factor».
  */
 export function textoLeyendaCorregido(factores: readonly Pick<FactorYApi, "anio" | "temporada" | "efectivo" | "origen">[], bandas: readonly Pick<BandaNinoApi, "anio" | "temporada" | "meses">[], anioY: number): string | null {
@@ -699,7 +699,7 @@ export function textoLeyendaCorregido(factores: readonly Pick<FactorYApi, "anio"
       partes.push(`${f.temporada}${rango} sin factor`);
       continue;
     }
-    const quien = f.temporada === "invierno" ? "relativo" : f.origen === "aplicado" ? "escrito por Javier" : "relativo";
+    const quien = f.temporada === "invierno" ? "relativo" : f.origen === "aplicado" ? "escrito a mano" : "relativo";
     partes.push(`${f.temporada}${rango} ÷ ${formatearFactorNino(f.efectivo)} (${quien})`);
   }
   return partes.length === 0 ? null : partes.join(" · ");
@@ -939,10 +939,10 @@ const ESTADO_FACTOR_TEXTO: Record<FactorYApi["estado"], string> = {
   sin_confirmar: "por confirmar en Factores del Niño",
 };
 
-/** Estado del factor para la insignia: «factor parcial · confirmado por Javier», «por confirmar», «desfasado: sincroniza»… */
+/** Estado del factor para la insignia: «factor parcial · confirmado a mano», «por confirmar», «desfasado: sincroniza»… */
 export function textoEstadoFactor(f: Pick<FactorYApi, "estado" | "parcial" | "origen">): { texto: string; tono: "exito" | "alerta" | "neutro" } {
   if (f.estado === "ok") {
-    const base = f.parcial ? "factor parcial · confirmado por Javier" : f.origen === "aplicado" ? "escrito por Javier" : "al día";
+    const base = f.parcial ? "factor parcial · confirmado a mano" : f.origen === "aplicado" ? "escrito a mano" : "al día";
     return { texto: base, tono: "exito" };
   }
   const prefijo = f.parcial && f.estado !== "faltante" ? "factor parcial · " : "";
@@ -989,18 +989,18 @@ export function partesFactorInvierno(f: FactorYApi): ParteTexto[] {
     partes.push({ t: `El invierno corregido es lo que habría vendido si hubiera seguido la tendencia de la red (${formatearPctSigno(tendencia, 0)} frente a ${ref}), no ${ref} repetido.` });
     return partes;
   }
-  partes.push({ t: `Factor ${formatearFactorNino(f.efectivo)} ${f.origen === "aplicado" ? "escrito por Javier" : "calculado"}${calc !== null && !mismoFactor(f.efectivo, calc) ? ` (calculado hoy ${formatearFactorNino(calc)})` : ""}. ` });
+  partes.push({ t: `Factor ${formatearFactorNino(f.efectivo)} ${f.origen === "aplicado" ? "escrito a mano" : "calculado"}${calc !== null && !mismoFactor(f.efectivo, calc) ? ` (calculado hoy ${formatearFactorNino(calc)})` : ""}. ` });
   partes.push({ t: "El invierno corregido conserva la tendencia de la red: solo se le quita el efecto propio del Niño." });
   return partes;
 }
 
 /**
- * El rótulo del factor de verano: «Factor 1.50 escrito por Javier · oct–dic de 2026 se proyecta ×1.50 (supone que el Niño sigue hasta
+ * El rótulo del factor de verano: «Factor 1.50 escrito a mano · oct–dic de 2026 se proyecta ×1.50 (supone que el Niño sigue hasta
  * diciembre)». Sin factor: «Sin factor: 2026 de verano no se corrigió y no podrás cerrar.»
  */
 export function textoFactorVerano(f: FactorYApi, bandas: readonly Pick<BandaNinoApi, "anio" | "temporada" | "meses">[], k: number | null): string {
   if (f.efectivo === null) return `Sin factor: ${f.anio} de verano no se corrigió y no podrás cerrar.`;
-  const quien = f.origen === "aplicado" ? "escrito por Javier" : "calculado (relativo)";
+  const quien = f.origen === "aplicado" ? "escrito a mano" : "calculado (relativo)";
   const calc = f.origen === "aplicado" && f.ratio_calculado !== null && !mismoFactor(f.efectivo, f.ratio_calculado) ? ` · calculado hoy ${formatearFactorNino(f.ratio_calculado)}` : "";
   const banda = bandas.find((b) => b.anio === f.anio && b.temporada === f.temporada);
   const futuros = banda && k !== null ? banda.meses.filter((m) => m > k) : [];
@@ -1533,7 +1533,7 @@ export function lineasDeFoto(referencia: unknown): { clave: string; valor: strin
     for (const item of r.factores) {
       if (!item || typeof item !== "object") continue;
       const f = item as Record<string, unknown>;
-      const origen = f.origen === "aplicado" ? "escrito por Javier" : f.origen === "calculado" ? "calculado" : "sin origen";
+      const origen = f.origen === "aplicado" ? "escrito a mano" : f.origen === "calculado" ? "calculado" : "sin origen";
       const partes = [`${num(f, "efectivo") === null ? "sin factor" : formatearFactorNino(num(f, "efectivo"))} (${origen})`, f.formula ? `fórmula ${String(f.formula)}` : "fórmula anterior", f.parcial ? "parcial" : null].filter(Boolean);
       salida.push({ clave: `Factor · ${String(f.temporada ?? "?")} ${String(f.anio ?? "")}`.trim(), valor: partes.join(" · ") });
     }

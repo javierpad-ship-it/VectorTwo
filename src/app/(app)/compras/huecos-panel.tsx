@@ -247,6 +247,8 @@ export function HuecosPanel({ rol }: { rol: Rol }) {
             </EmptyState>
           ) : (
             <>
+              {/* UX 10 · B4: el `<h3>` de cada tarjeta queda bajo un `<h2>` (sin saltos de nivel de título). */}
+              <h2 className="sr-only">Filas del flujo</h2>
               <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {mostradas.map((t) => (
                   <li key={t.clave}>

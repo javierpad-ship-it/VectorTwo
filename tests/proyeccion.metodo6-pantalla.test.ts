@@ -122,7 +122,7 @@ describe("textos por versión de método (07h §8.1 d)", () => {
   it("método 5: la cola larga sin mínimo; anterior a 5, como siempre; el vigente, nada", () => {
     expect(VERSION_METODO).toBe(6);
     expect(textoMetodoAnterior(true, 5)).toContain("Recalcula una proyección en trabajo para aplicar el método nuevo.");
-    expect(textoMetodoAnterior(false, 5)).toContain("Sigue sirviendo a M8 tal cual.");
+    expect(textoMetodoAnterior(false, 5)).toContain("Compras la sigue usando tal cual.");
     expect(textoMetodoAnterior(false, 5)).not.toContain("antes de 0.14.0");
     expect(textoMetodoAnterior(false, 3)).toContain("antes de 0.14.0");
     expect(textoCerradaMetodoAnterior(5)).toContain("la corrección de cola larga no tenía mínimo y corregía el año entero");

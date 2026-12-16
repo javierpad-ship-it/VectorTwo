@@ -117,6 +117,7 @@ export function PestanaReglas({
       </div>
       {errorDescarga && <Alert onCerrar={() => setErrorDescarga(null)}>{errorDescarga}</Alert>}
       <DataTable
+        etiqueta="Reglas de intercompany"
         columnas={columnas}
         filas={filas}
         claveFila={(r) => r.id}

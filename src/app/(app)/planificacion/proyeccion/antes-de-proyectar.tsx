@@ -73,7 +73,7 @@ export function AntesDeProyectar({
       <div className="space-y-4 border-t border-borde px-5 py-4">
         <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
           <div>
-            <dt className="text-xs text-tinta-suave">Meses publicados (M5)</dt>
+            <dt className="text-xs text-tinta-suave">Meses publicados en Venta y stock</dt>
             <dd>
               {datos.desde && datos.hasta ? `${mesAaaaMm(datos.desde)} a ${mesAaaaMm(datos.hasta)} (${formatearNumero(datos.meses_publicados.length)})` : "ninguno"}
             </dd>
@@ -83,7 +83,7 @@ export function AntesDeProyectar({
             <dd>{datos.ultimo_mes_cerrado ? mesAaaaMm(datos.ultimo_mes_cerrado) : "—"}</dd>
           </div>
           <div>
-            <dt className="text-xs text-tinta-suave">Curvas vigentes (M6)</dt>
+            <dt className="text-xs text-tinta-suave">Curvas de estacionalidad vigentes</dt>
             <dd>
               {formatearNumero(datos.curvas_vigentes)}
               {datos.curvas_obsoletas > 0 && <span className="text-alerta"> · {datos.curvas_obsoletas} obsoletas</span>}

@@ -71,9 +71,9 @@ function textoBase(codigo: CodigoAvisoMesa, c: ContextoTexto, extra: string | un
     case "gml_inactivo":
       return `Un GML de la lámina está desactivado en el árbol: no suma${extra ? ` (${extra})` : ""}.`;
     case "luis_grupo":
-      return `Luis planifica ${extra ?? "esta lámina junto con otras"}: su cifra es referencia del grupo.`;
+      return `El plan comercial agrupa ${extra ?? "esta lámina junto con otras"}: su cifra es referencia del grupo.`;
     case "luis_no_consta_aperturas":
-      return `No consta si el ${y1} de Luis trae ${ap(c)}: se compara tal cual.`;
+      return `No consta si el ${y1} del plan comercial trae ${ap(c)}: se compara tal cual.`;
     case "corrida_anterior":
       return `Esta lámina se aprobó con la corrida de ${extra ?? "otro mes"}.`;
     case "ajustes_de_otra_corrida":
@@ -91,7 +91,7 @@ function textoBase(codigo: CodigoAvisoMesa, c: ContextoTexto, extra: string | un
     case "mix_normalizado":
       return `Las fijadas sumaban ${extra ?? "más de 100"} %: se normalizaron como en el prototipo.`;
     case "cargas_cambiaron":
-      return `Se volvió a publicar ${extra ?? "un mes"}: recalcular Claudio.`;
+      return `Se volvió a publicar ${extra ?? "un mes"}: recalcular el motor.`;
     case "pesos_de_vector2":
       return "Aprobación importada de varios GML: el reparto entre GML sale de Vector2 al importar.";
     case "tienda_cierra":
@@ -105,7 +105,7 @@ function textoBase(codigo: CodigoAvisoMesa, c: ContextoTexto, extra: string | un
     case "cambios_sin_aprobar":
       return "Hay ajustes guardados después de la aprobación: se escribe la aprobación vigente.";
     case "sin_corrida_motor":
-      return `Todavía no hay una corrida de Claudio con la venta de Vector2 para ${y}.`;
+      return `Todavía no hay una corrida del motor por tienda con la venta de Vector2 para ${y}.`;
     case "gml_sin_lamina":
       return `${extra ?? "Algunos"} GML con venta no están en ninguna lámina y no deberían: su «Otras líneas menores» está aprobada o siguen atados a una lámina retirada. Agrégalos a mano a una lámina activa.`;
     case "gml_agregados_a_otras":
@@ -113,11 +113,11 @@ function textoBase(codigo: CodigoAvisoMesa, c: ContextoTexto, extra: string | un
     case "mesa_sin_laminas":
       return "La mesa todavía no tiene láminas: el admin debe crearlas o importarlas.";
     case "mes_nuevo":
-      return `Hay un mes nuevo publicado${extra ? ` (${extra})` : ""}: recalcular Claudio.`;
+      return `Hay un mes nuevo publicado${extra ? ` (${extra})` : ""}: recalcular el motor.`;
     case "ajustes_otra_composicion":
       return `Los ajustes${extra ? ` ${extra}` : ""} se guardaron con otros GML: revísalos antes de aprobar.`;
     case "importada_claudio_prototipo":
-      return `Se aprobó con el Claudio del prototipo; las tiendas que no se ajustaron se repartieron con el Claudio de Vector2${extra ? ` de ${extra}` : ""} para cuadrar con lo aprobado.`;
+      return `Se aprobó con el motor del prototipo; las tiendas que no se ajustaron se repartieron con el de Vector2${extra ? ` de ${extra}` : ""} para cuadrar con lo aprobado.`;
   }
 }
 
@@ -144,17 +144,17 @@ export const MENSAJES = {
   fuente_requerida: (c: ContextoTexto) => `Elige de dónde sale la cifra de ${c.anio} y la de ${c.anio + 1}.`,
   apertura_requerida: (c: ContextoTexto) => `Escribe la cifra de ${ap(c)} ${c.anio + 1}: no hay Vector2 de donde tomarla.`,
   anio_solo_lectura: (c: ContextoTexto) => `La mesa de ${c.anio} quedó cerrada al publicarse enero de ${c.anio + 1}: solo se puede consultar y escribir lo aprobado.`,
-  parametros_solo_admin: "Solo un admin puede recalcular Claudio con otros parámetros. Puedes recalcular con los vigentes.",
+  parametros_solo_admin: "Solo un admin puede recalcular el motor con otros parámetros. Puedes recalcular con los vigentes.",
   valor_manual_requerido: "Escribe la otra cifra.",
   nota_requerida: "Con otra cifra (o al retirar) la nota es obligatoria: al menos 10 caracteres.",
   mix_invalido: (suma: number, fijadas: number) =>
     `El mix suma ${suma.toLocaleString("es-PE", { maximumFractionDigits: 1 })} %: debe sumar 100 %. Las agrupaciones que fijaste suman ${fijadas.toLocaleString("es-PE", { maximumFractionDigits: 1 })} %.`,
   lamina_cambio: (nombre: string | null, hora: string | null) =>
     `${nombre ?? "Otra persona"} guardó esta lámina${hora ? ` a las ${hora}` : ""}. Recarga para ver sus cambios (perderás los tuyos).`,
-  fuentes_cambiaron: "Las cifras cambiaron mientras mirabas (otra corrida de Claudio o un cambio en Vector2). Revisa y vuelve a aprobar.",
-  luis_no_elegible: (otras: string) => `Luis planifica esta lámina junto con ${otras}: su cifra es referencia del grupo, no se puede elegir.`,
-  sin_corrida: "No hay corrida de Claudio para el último mes publicado: pulsa “Recalcular Claudio”.",
-  corrida_distinta: "Claudio cambió de corrida mientras mirabas: se recargó la lámina con la corrida vigente. Revisa las cifras y vuelve a guardar.",
+  fuentes_cambiaron: "Las cifras cambiaron mientras mirabas (otra corrida del motor o un cambio en Vector2). Revisa y vuelve a aprobar.",
+  luis_no_elegible: (otras: string) => `El plan comercial agrupa esta lámina con ${otras}: su cifra es referencia del grupo, no se puede elegir.`,
+  sin_corrida: "No hay corrida del motor por tienda para el último mes publicado: pulsa “Recalcular el motor”.",
+  corrida_distinta: "El motor cambió de corrida mientras mirabas: se recargó la lámina con la corrida vigente. Revisa las cifras y vuelve a guardar.",
   sin_aprobacion: "Esta lámina no tiene una aprobación vigente que retirar.",
   tienda_no_editable: "Esa tienda no se puede ajustar en esta lámina (el cierre de una apertura o una tienda fuera de los bloques).",
   valor_invalido: "Algún valor no es válido para esta lámina.",
@@ -162,10 +162,10 @@ export const MENSAJES = {
   proyeccion_no_encontrada: "La proyección elegida no existe.",
   proyeccion_no_editable: "Solo se mira el Vector2 de una proyección en trabajo; el de una cerrada se consulta en Proyección.",
   sin_mes: "Todavía no hay meses publicados en Venta y stock.",
-  mes_faltante: (meses: string) => `Faltan meses publicados en Venta y stock (${meses}): publícalos antes de recalcular Claudio.`,
+  mes_faltante: (meses: string) => `Faltan meses publicados en Venta y stock (${meses}): publícalos antes de recalcular el motor.`,
   ventana_incompleta: "Todavía no hay meses suficientes en el año para las ventanas del motor: espera a que se publique el mes que falta.",
   sin_venta: "No hay venta publicada de tiendas para correr el motor.",
-  calculo_en_curso: "Hay otro cálculo de la mesa en marcha (Claudio, catálogo, importación, una lámina propia o la aprobación de una «Otras»): espera unos segundos y vuelve a intentarlo.",
+  calculo_en_curso: "Hay otro cálculo de la mesa en marcha (motor, catálogo, importación, una lámina propia o la aprobación de una «Otras»): espera unos segundos y vuelve a intentarlo.",
   vista_previa_distinta: "Los datos cambiaron desde la vista previa: vuelve a revisarla antes de importar.",
   usuarios_sin_perfil: "Asigna un perfil a cada usuario del prototipo antes de importar.",
   destino_invalido: (gml: string) => `El destino del GML mal clasificado «${gml}» debe ser otro GML de la misma lámina.`,
@@ -175,8 +175,8 @@ export const MENSAJES = {
   perfil_no_valido: "Tu usuario no puede decidir en la mesa (perfil inactivo o sin rol admin o planner). Pide a un admin que lo revise.",
   composicion_cambio: "Los GML de la lámina cambiaron mientras la mirabas. Recarga para ver su composición actual.",
   // ─── E1c · catálogo, «Darle lámina propia» e importación de decisiones ───
-  sin_corrida_catalogo: "Recalcula Claudio antes de crear las láminas: el catálogo usa la venta de la corrida vigente.",
-  sin_corrida_importar: "Recalcula Claudio antes de importar: las tiendas no ajustadas se reparten con la corrida vigente.",
+  sin_corrida_catalogo: "Recalcula el motor antes de crear las láminas: el catálogo usa la venta de la corrida vigente.",
+  sin_corrida_importar: "Recalcula el motor antes de importar: las tiendas no ajustadas se reparten con la corrida vigente.",
   vista_previa_distinta_catalogo: "La venta, el árbol o las láminas cambiaron desde la vista previa: vuelve a revisarla.",
   conflicto_reintentar: "Otra persona cambió las láminas a la vez: vuelve a intentarlo.",
   demasiado_grande_catalogo: (n: number) => `El catálogo crearía ${n} láminas propias de una vez (máximo 2 000): sube el umbral para crear menos.`,
@@ -186,7 +186,7 @@ export const MENSAJES = {
   archivo_datos_json: "Este archivo es el datos.json del prototipo: ya no se importa. Sube el archivo de decisiones.",
   archivo_sin_anio: "El archivo no dice de qué año son las decisiones.",
   archivo_anios_mezclados: "Las decisiones del archivo son de años distintos: sube un archivo de un solo año.",
-  corrida_cambio_importar: "Claudio se recalculó desde la vista previa: vuelve a previsualizar antes de importar (las tiendas no ajustadas se reparten con la corrida vigente).",
+  corrida_cambio_importar: "El motor se recalculó desde la vista previa: vuelve a previsualizar antes de importar (las tiendas no ajustadas se reparten con la corrida vigente).",
   mal_clasificado_no_movible: (gml: string) =>
     `«${gml}» no se puede mover como mal clasificado: está en una lámina con versiones (o es el GML de otra decisión). Quítalo de la asignación o resuélvelo en la mesa.`,
   perfil_importado_no_valido: "El perfil asignado a ese usuario del prototipo no puede decidir en la mesa (inactivo o sin rol admin o planner).",

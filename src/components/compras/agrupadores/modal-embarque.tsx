@@ -1,8 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Alert } from "@/components/ui/alert";
-import { Field, Input, Select, Textarea } from "@/components/ui/form";
+import { idCampo, type CampoFormulario } from "@/components/ui/errores-formulario";
+import { Field, Input, LeyendaObligatorios, Select, Textarea } from "@/components/ui/form";
+import { ResumenErrores } from "@/components/ui/resumen-errores";
+import { useFocoAlFallar } from "@/components/ui/use-foco-al-fallar";
 import { Button } from "@/components/ui/button";
 import { editarEmbarqueSchema, guardarEmbarqueSchema } from "@/lib/compras/agrupadores/esquemas";
 import { esMomentoFuturo, ordenDeFechasRoto } from "@/lib/compras/agrupadores/fechas";
@@ -36,6 +39,55 @@ const OPCIONES_OCURRIDO: { valor: "" | HitoConfirmable; texto: string }[] = [
   { valor: "ingreso_cd", texto: "Ya llegó al CD" },
   { valor: "inicio_operativo", texto: "Ya empezó la operación en el CD" },
 ];
+
+/** UX 10 · A5: la clave del campo del formulario para cada campo del cuerpo (`issue.path[0]` de zod); lo que no está, a `general`. */
+const CAMPO_DE_CUERPO: Readonly<Record<string, string>> = {
+  codigo: "codigo",
+  nombre: "nombre",
+  tipo: "tipo",
+  viaje_id: "viaje",
+  responsable_id: "responsable",
+  origen: "origen",
+  puerto_embarque: "puerto",
+  referencia_logistica: "referencia",
+  fecha_salida_estimada: "zarpe",
+  fecha_puerto_estimada: "arribo",
+  fecha_llegada_estimada: "llegada",
+  fecha_inicio_operativo_estimada: "inicioFecha",
+  hora_inicio_operativo: "inicioHora",
+  fecha_ingreso_estimada: "ingreso",
+  nota: "nota",
+};
+
+/**
+ * UX 10 · A5 (decisión 498): los campos del embarque para el resumen de errores, en el orden en que se ven, con el `id` de cada control.
+ * `edita`: sin código ni fechas (van con «Cambiar fechas»).
+ */
+export function camposEmbarque(base: string, { edita, esLocal }: { edita: boolean; esLocal: boolean }): CampoFormulario[] {
+  const c = (clave: string, etiqueta: string): CampoFormulario => ({ clave, etiqueta, destino: idCampo(base, clave) });
+  return [
+    ...(edita ? [] : [c("codigo", "Código")]),
+    c("nombre", "Nombre"),
+    c("tipo", "Tipo"),
+    c("viaje", "Viaje"),
+    c("responsable", "Responsable"),
+    c("origen", "Origen"),
+    c("puerto", "Puerto de embarque"),
+    c("referencia", "Referencia logística"),
+    ...(edita
+      ? []
+      : [
+          c("zarpe", "Zarpe (salida)"),
+          ...(esLocal ? [] : [c("arribo", "Arribo (puerto)")]),
+          c("llegada", "Ingreso CD"),
+          c("inicioFecha", "Inicio operativo"),
+          c("inicioHora", "Hora"),
+          c("ingreso", "Ingreso al stock"),
+          c("ocurrido", "¿Ya ocurrió?"),
+        ]),
+    c("nota", "Nota"),
+  ];
+}
 
 /**
  * Crear o editar un embarque (ficha 08b §4.1 y §4.2; 08b-1b §4.3). Al crear, el código se propone `aamm##` (el mes del Ingreso CD) y se
@@ -83,7 +135,11 @@ export function ModalEmbarque({
 }) {
   const edita = embarque !== null;
   const accion = useAccion();
-  const [aviso, setAviso] = useState<string | null>(null);
+  const base = useId();
+  const id = (clave: string) => idCampo(base, clave);
+  const { ref: refResumen, fallo, visibles } = useFocoAlFallar();
+  // UX 10 · A5: tras el primer intento, los errores por campo son los de la validación viva (al corregir, el campo pierde su rojo).
+  const [intento, setIntento] = useState(false);
   const [ahora] = useState(() => ahoraEnLima());
   const [form, setForm] = useState(() => ({
     codigo: null as string | null,
@@ -104,7 +160,6 @@ export function ModalEmbarque({
     nota: embarque?.nota ?? "",
   }));
   const poner = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => {
-    setAviso(null);
     setForm((f) => ({ ...f, [k]: v }));
   };
 
@@ -143,22 +198,20 @@ export function ModalEmbarque({
     return null;
   }
 
-  async function guardar() {
-    setAviso(null);
+  /**
+   * UX 10 · A5: valida el formulario con las mismas reglas de antes (orden de zarpe e Ingreso CD, hora sin fecha, «ya ocurrió» y el esquema de
+   * la API), pero errores por campo (`issue.path[0]` → clave del campo) en vez de solo el primero como aviso del `Modal`. Pura sobre `form`.
+   */
+  function validar(): { errores: Record<string, string>; cuerpo: GuardarEmbarqueCuerpo | null } {
+    const errores: Record<string, string> = {};
+    const anotar = (clave: string, mensaje: string) => {
+      if (!(clave in errores)) errores[clave] = mensaje;
+    };
     if (!edita) {
-      if (salidaDespuesDeLlegada(form.zarpe, form.llegada)) {
-        setAviso("El zarpe no puede ser posterior al Ingreso CD.");
-        return;
-      }
-      if (form.inicioHora !== "" && form.inicioFecha === "") {
-        setAviso("Pon la fecha del inicio operativo antes que la hora.");
-        return;
-      }
+      if (salidaDespuesDeLlegada(form.zarpe, form.llegada)) anotar("zarpe", "El zarpe no puede ser posterior al Ingreso CD.");
+      if (form.inicioHora !== "" && form.inicioFecha === "") anotar("inicioFecha", "Pon la fecha del inicio operativo antes que la hora.");
       const p = problemaOcurrido();
-      if (p) {
-        setAviso(p);
-        return;
-      }
+      if (p) anotar("ocurrido", p);
     }
     const cuerpo: GuardarEmbarqueCuerpo = {
       nombre: form.nombre,
@@ -182,8 +235,19 @@ export function ModalEmbarque({
       if (form.codigo !== null && form.codigo.trim() !== "") cuerpo.codigo = form.codigo;
     }
     const valida = (edita ? editarEmbarqueSchema : guardarEmbarqueSchema).safeParse(cuerpo);
-    if (!valida.success) {
-      setAviso(valida.error.issues[0]?.message ?? "Revisa los datos del embarque.");
+    if (!valida.success) for (const issue of valida.error.issues) anotar(CAMPO_DE_CUERPO[String(issue.path[0] ?? "")] ?? "general", issue.message);
+    return { errores, cuerpo: Object.keys(errores).length === 0 ? cuerpo : null };
+  }
+
+  const campos = camposEmbarque(base, { edita, esLocal });
+  const validacion = validar();
+  const err = (clave: string): string | undefined => (intento ? validacion.errores[clave] : undefined);
+
+  async function guardar() {
+    setIntento(true);
+    const cuerpo = validacion.cuerpo;
+    if (!cuerpo) {
+      fallo(validacion.errores, campos);
       return;
     }
     const r = await accion.ejecutar(() => (edita ? editarEmbarque(embarque.id, cuerpo) : crearEmbarque(cuerpo)));
@@ -210,27 +274,25 @@ export function ModalEmbarque({
       onEnviar={() => void guardar()}
       ocupado={accion.ocupado}
       textoGuardar={edita ? "Guardar cambios" : "Crear embarque"}
-      error={aviso ?? (accion.error ? textoErrorAccion(accion.error) : null)}
-      onCerrarError={() => {
-        setAviso(null);
-        accion.limpiar();
-      }}
+      error={accion.error ? textoErrorAccion(accion.error) : null}
+      onCerrarError={() => accion.limpiar()}
     >
+      <ResumenErrores ref={refResumen} items={visibles(validacion.errores, campos)} />
+      <LeyendaObligatorios />
       <div className="grid gap-4 sm:grid-cols-2">
         {!edita && (
-          <Field label="Código" hint={sugerido ? "Propuesto con el mes del Ingreso CD. Cámbialo si quieres; vacío = el sistema lo numera." : "Escribe el código a mano (letras, números y guiones)."}>
+          <Field label="Código" id={id("codigo")} error={err("codigo")} hint={sugerido ? "Propuesto con el mes del Ingreso CD. Cámbialo si quieres; vacío = el sistema lo numera." : "Escribe el código a mano (letras, números y guiones)."}>
             <Input value={codigoVisible} onChange={(e) => poner("codigo", e.target.value)} maxLength={30} className="font-mono uppercase" autoComplete="off" />
           </Field>
         )}
-        <Field label="Nombre" className={edita ? "sm:col-span-2" : undefined}>
-          <Input value={form.nombre} onChange={(e) => poner("nombre", e.target.value)} maxLength={MAX_NOMBRE_AGRUPADOR} placeholder="Ej. Nov-26 · Feria Sur" required aria-required />
+        <Field label="Nombre" obligatorio id={id("nombre")} error={err("nombre")} className={edita ? "sm:col-span-2" : undefined}>
+          <Input value={form.nombre} onChange={(e) => poner("nombre", e.target.value)} maxLength={MAX_NOMBRE_AGRUPADOR} placeholder="Ej. Nov-26 · Feria Sur" />
         </Field>
-        <Field label="Tipo">
+        <Field label="Tipo" id={id("tipo")} error={err("tipo")}>
           <Select
             value={form.tipo}
             onChange={(e) => {
               const tipo = e.target.value as TipoEmbarque;
-              setAviso(null);
               setForm((f) => ({ ...f, tipo, viaje: tipo === "local" ? "" : f.viaje, arribo: tipo === "local" ? "" : f.arribo }));
             }}
           >
@@ -245,10 +307,16 @@ export function ModalEmbarque({
           label="Viaje"
           hint={esLocal ? "Un embarque local no lleva viaje." : "Los viajes cerrados aparecen al final."}
           aviso={esLocal ? null : altaViaje.aviso}
+          error={err("viaje")}
           onNuevo={altaViaje.abrir}
           deshabilitarNuevo={esLocal || accion.ocupado}
         >
-          <Select value={esLocal ? "" : form.viaje} onChange={(e) => poner("viaje", e.target.value)} disabled={esLocal}>
+          <Select
+            id={id("viaje")}
+            value={esLocal ? "" : form.viaje}
+            onChange={(e) => poner("viaje", e.target.value)}
+            disabled={esLocal}
+          >
             <option value="">Sin viaje</option>
             {viajeActualFuera && <option value={viajeActualFuera.id}>{etiquetaViaje(viajeActualFuera)} (cancelado)</option>}
             {opcionesViaje.map((v) => (
@@ -258,7 +326,7 @@ export function ModalEmbarque({
             ))}
           </Select>
         </CampoViajeConAlta>
-        <Field label="Responsable" hint="Vacío = hereda el del viaje. Pueden serlo compradores, gerentes de compras y administradores activos.">
+        <Field label="Responsable" id={id("responsable")} error={err("responsable")} hint="Vacío = hereda el del viaje. Pueden serlo compradores, gerentes de compras y administradores activos.">
           <Select value={form.responsable} onChange={(e) => poner("responsable", e.target.value)}>
             <option value="">Hereda del viaje</option>
             {asignables.map((a) => (
@@ -268,7 +336,7 @@ export function ModalEmbarque({
             ))}
           </Select>
         </Field>
-        <Field label="Origen" hint="Almacén o ciudad de donde sale (California, Nueva York…). Es texto libre.">
+        <Field label="Origen" id={id("origen")} error={err("origen")} hint="Almacén o ciudad de donde sale (California, Nueva York…). Es texto libre.">
           <Input value={form.origen} onChange={(e) => poner("origen", e.target.value)} maxLength={MAX_ORIGEN_EMBARQUE} list="origenes-embarque" autoComplete="off" />
           <datalist id="origenes-embarque">
             {sugerenciasOrigen.map((o) => (
@@ -276,7 +344,7 @@ export function ModalEmbarque({
             ))}
           </datalist>
         </Field>
-        <Field label="Puerto de embarque" hint={habituales.length > 0 ? `Habitual de sus proveedores: ${habituales.join(", ")}.` : "El puerto real de este envío."}>
+        <Field label="Puerto de embarque" id={id("puerto")} error={err("puerto")} hint={habituales.length > 0 ? `Habitual de sus proveedores: ${habituales.join(", ")}.` : "El puerto real de este envío."}>
           <Input value={form.puerto} onChange={(e) => poner("puerto", e.target.value)} maxLength={MAX_PUERTO_EMBARQUE} list="puertos-embarque" autoComplete="off" />
           <datalist id="puertos-embarque">
             {sugerenciasPuerto.map((p) => (
@@ -284,7 +352,7 @@ export function ModalEmbarque({
             ))}
           </datalist>
         </Field>
-        <Field label="Referencia logística" hint="BL, contenedor o guía.">
+        <Field label="Referencia logística" id={id("referencia")} error={err("referencia")} hint="BL, contenedor o guía.">
           <Input value={form.referencia} onChange={(e) => poner("referencia", e.target.value)} maxLength={MAX_REFERENCIA_LOGISTICA} autoComplete="off" />
         </Field>
 
@@ -310,36 +378,45 @@ export function ModalEmbarque({
             <legend className="px-1 text-sm font-semibold">Fechas por hito</legend>
             <p className="text-xs text-tinta-suave">ⓘ El Ingreso al stock decide el mes en que la mercadería cuenta en el flujo.</p>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Zarpe (salida)" hint="Editarla no mueve entregas.">
+              <Field label="Zarpe (salida)" id={id("zarpe")} error={err("zarpe")} hint="Editarla no mueve entregas.">
                 <Input type="date" value={form.zarpe} max={form.llegada || undefined} onChange={(e) => poner("zarpe", e.target.value)} />
               </Field>
               {!esLocal && (
-                <Field label="Arribo (puerto)">
+                <Field label="Arribo (puerto)" id={id("arribo")} error={err("arribo")}>
                   <Input type="date" value={form.arribo} onChange={(e) => poner("arribo", e.target.value)} />
                 </Field>
               )}
-              <Field label="Ingreso CD" hint="Llegada al centro de distribución. Obligatoria. Si solo sabes el mes, pon el 15.">
-                <Input type="date" value={form.llegada} min={form.zarpe || undefined} onChange={(e) => poner("llegada", e.target.value)} required aria-required />
+              <Field label="Ingreso CD" obligatorio id={id("llegada")} error={err("llegada")} hint="Llegada al centro de distribución. Obligatoria. Si solo sabes el mes, pon el 15.">
+                <Input type="date" value={form.llegada} min={form.zarpe || undefined} onChange={(e) => poner("llegada", e.target.value)} />
               </Field>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Inicio operativo">
+                <Field label="Inicio operativo" id={id("inicioFecha")} error={err("inicioFecha")}>
                   <Input type="date" value={form.inicioFecha} onChange={(e) => setForm((f) => ({ ...f, inicioFecha: e.target.value, inicioHora: e.target.value === "" ? "" : f.inicioHora }))} />
                 </Field>
-                <Field label="Hora (opcional)">
+                <Field label="Hora (opcional)" id={id("inicioHora")} error={err("inicioHora")}>
                   <Input type="time" value={form.inicioHora} onChange={(e) => poner("inicioHora", e.target.value)} disabled={form.inicioFecha === ""} />
                 </Field>
               </div>
               <div className="sm:col-span-2">
-                <Field label="Ingreso al stock" hint="Vacío = el mismo día del Ingreso CD.">
+                {/* QA H4: el `Input` no es hijo directo del `Field` (va con «Igualar al Ingreso CD» al lado): enlaza a mano el mensaje del pie. */}
+                <Field label="Ingreso al stock" error={err("ingreso")} idMensaje={id("ingreso-mensaje")} hint="Vacío = el mismo día del Ingreso CD.">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Input type="date" value={form.ingreso} onChange={(e) => poner("ingreso", e.target.value)} className="w-44" />
+                    <Input
+                      id={id("ingreso")}
+                      aria-invalid={err("ingreso") ? true : undefined}
+                      aria-describedby={id("ingreso-mensaje")}
+                      type="date"
+                      value={form.ingreso}
+                      onChange={(e) => poner("ingreso", e.target.value)}
+                      className="w-44"
+                    />
                     <Button variante="secundario" tamano="sm" onClick={() => poner("ingreso", "")} disabled={form.ingreso === ""}>
                       Igualar al Ingreso CD
                     </Button>
                   </div>
                 </Field>
               </div>
-              <Field label="¿Ya ocurrió?" hint="Hasta dónde llegó este embarque. Pide la fecha de ese hito, que no sea futura.">
+              <Field label="¿Ya ocurrió?" id={id("ocurrido")} error={err("ocurrido")} hint="Hasta dónde llegó este embarque. Pide la fecha de ese hito, que no sea futura.">
                 <Select value={form.ocurrido} onChange={(e) => poner("ocurrido", e.target.value as "" | HitoConfirmable)}>
                   {OPCIONES_OCURRIDO.filter((o) => !(esLocal && o.valor === "arribo")).map((o) => (
                     <option key={o.valor} value={o.valor}>
@@ -365,7 +442,7 @@ export function ModalEmbarque({
             )}
           </fieldset>
         )}
-        <Field label="Nota" className="sm:col-span-2">
+        <Field label="Nota" id={id("nota")} error={err("nota")} className="sm:col-span-2">
           <Textarea value={form.nota} onChange={(e) => poner("nota", e.target.value)} maxLength={MAX_NOTA_EMBARQUE} rows={2} />
         </Field>
       </div>
