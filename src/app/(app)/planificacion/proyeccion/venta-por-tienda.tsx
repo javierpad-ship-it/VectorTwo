@@ -331,7 +331,7 @@ export function TablaVentaPorTienda({ datos }: { datos: VentaPorTiendaApi }) {
   return (
     <div className="min-w-0 space-y-2">
       <section aria-label={`Venta por tienda y año de ${datos.conjunto.nombre}`}>
-        <DataTable columnas={t.columnas.map(columnaDe)} filas={t.filas} claveFila={(f) => f.clave} claseFila={claseFilaPorTienda} vacio="Sin venta por tienda en este conjunto." />
+        <DataTable etiqueta={`Venta por tienda y año de ${datos.conjunto.nombre}`} columnas={t.columnas.map(columnaDe)} filas={t.filas} claveFila={(f) => f.clave} claseFila={claseFilaPorTienda} vacio="Sin venta por tienda en este conjunto." />
       </section>
       <div className="space-y-1 text-xs text-tinta-suave">
         {t.conVigente && (

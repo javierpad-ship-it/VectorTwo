@@ -65,7 +65,7 @@ export function VistaPreviaPlan({ plan, extra }: { plan: PlanMovimientoApi; extr
             ))}
           </ul>
           <div className="hidden md:block">
-            <DataTable columnas={columnas} filas={mostradas} claveFila={claveMovimiento} />
+            <DataTable etiqueta="Movimientos" columnas={columnas} filas={mostradas} claveFila={claveMovimiento} />
           </div>
           {plan.movimientos.length > MAX_FILAS_VISTA && <p className="text-xs text-tinta-suave">Se muestran {MAX_FILAS_VISTA} de {plural(plan.movimientos.length, "movimiento", "movimientos")}.</p>}
         </div>

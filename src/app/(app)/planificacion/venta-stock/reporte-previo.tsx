@@ -156,6 +156,7 @@ export function ReportePrevio({ c, informe, prev }: Props) {
           <div className="space-y-2">
             <h3 className="text-sm font-semibold">Un mes por fila</h3>
             <DataTable
+              etiqueta="Meses del archivo"
               columnas={columnas}
               filas={informe.meses}
               claveFila={(m) => m.periodo}

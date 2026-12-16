@@ -104,7 +104,7 @@ export function EnviadasGml({
       <Alert tono="info">
         Datos antiguos cuya equivalencia ya no existe; se cargan en la equivalencia de nivel GML. Si quieres otro destino, asígnalo y recarga el mes. No son errores: no bloquean el mes.
       </Alert>
-      <DataTable columnas={columnas} filas={visibles} claveFila={(d) => `${d.motivo}|${d.valor}`} vacio="Ninguna." />
+      <DataTable etiqueta="Equivalencias enviadas a la GML sin equivalencia" columnas={columnas} filas={visibles} claveFila={(d) => `${d.motivo}|${d.valor}`} vacio="Ninguna." />
       {detalle.length > limite && (
         <Button variante="secundario" tamano="sm" onClick={() => setLimite((l) => l + LIMITE_FILAS)}>
           Mostrar más ({formatearNumero(detalle.length - limite)} restantes)

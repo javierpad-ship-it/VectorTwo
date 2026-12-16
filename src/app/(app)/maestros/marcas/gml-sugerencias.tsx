@@ -359,6 +359,7 @@ export function GmlSugerencias({
             </div>
 
             <DataTable
+              etiqueta="Sugerencias"
               columnas={columnas}
               filas={visibles}
               claveFila={clavePar}

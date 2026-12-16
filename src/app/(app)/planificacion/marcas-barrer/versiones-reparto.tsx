@@ -81,7 +81,7 @@ export function VersionesReparto({
     >
       <div className="space-y-3">
         {error && <Alert>No se pudieron leer las versiones: {error}</Alert>}
-        <DataTable columnas={columnas} filas={orden} claveFila={(r) => r.id} cargando={cargando && repartos === null} vacio="Todavía no se aprobó ningún reparto de esta marca." />
+        <DataTable etiqueta="Versiones del reparto" columnas={columnas} filas={orden} claveFila={(r) => r.id} cargando={cargando && repartos === null} vacio="Todavía no se aprobó ningún reparto de esta marca." />
       </div>
       {verVersion && <FilasVersionModal reparto={verVersion} onCerrar={() => setVerVersion(null)} />}
       {comparando && analisis.vigente && <CompararModal analisis={analisis} onCerrar={() => setComparando(false)} />}
@@ -106,7 +106,7 @@ function FilasVersionModal({ reparto, onCerrar }: { reparto: RepartoApi; onCerra
       onCerrar={onCerrar}
       pie={<Button variante="secundario" onClick={onCerrar}>Cerrar</Button>}
     >
-      <DataTable columnas={columnas} filas={reparto.filas} claveFila={(f) => `${f.gml_id}|${f.equivalencia_id ?? ""}|${f.temporada ?? ""}`} vacio="La versión no guardó filas." />
+      <DataTable etiqueta={`Versión ${reparto.version} del reparto`} columnas={columnas} filas={reparto.filas} claveFila={(f) => `${f.gml_id}|${f.equivalencia_id ?? ""}|${f.temporada ?? ""}`} vacio="La versión no guardó filas." />
     </Modal>
   );
 }
@@ -132,7 +132,7 @@ function CompararModal({ analisis, onCerrar }: { analisis: AnalisisMarcaApi; onC
       onCerrar={onCerrar}
       pie={<Button variante="secundario" onClick={onCerrar}>Cerrar</Button>}
     >
-      <DataTable columnas={columnas} filas={filas} claveFila={(f) => `${f.clave}|${f.temporada}`} vacio="La versión vigente no tiene filas para comparar." />
+      <DataTable etiqueta="Versión vigente comparada con lo calculado hoy" columnas={columnas} filas={filas} claveFila={(f) => `${f.clave}|${f.temporada}`} vacio="La versión vigente no tiene filas para comparar." />
     </Modal>
   );
 }

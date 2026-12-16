@@ -330,7 +330,7 @@ export function BloqueReparto({
             }
           />
         ) : (
-          <DataTable columnas={columnas} filas={tabla} claveFila={claveTabla} claseFila={(r) => (r.tipo === "suma" ? "bg-neutro-suave/60" : r.tipo === "miembro" ? "bg-fondo/40" : undefined)} />
+          <DataTable etiqueta={`Dónde vende ${analisis.marca.nombre}`} columnas={columnas} filas={tabla} claveFila={claveTabla} claseFila={(r) => (r.tipo === "suma" ? "bg-neutro-suave/60" : r.tipo === "miembro" ? "bg-fondo/40" : undefined)} />
         )}
 
         {analisis.fuera_de_alcance.length > 0 && (

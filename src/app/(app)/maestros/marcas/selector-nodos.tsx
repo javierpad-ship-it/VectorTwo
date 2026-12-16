@@ -189,7 +189,7 @@ export function SelectorNodos({
         </Button>
       </div>
 
-      <DataTable columnas={columnas} filas={visibles} claveFila={(n) => n.id} vacio="Ningún GML coincide con el filtro." claseFila={(n) => (yaRelevante(n.id) ? "opacity-60" : undefined)} />
+      <DataTable etiqueta="GML para elegir" columnas={columnas} filas={visibles} claveFila={(n) => n.id} vacio="Ningún GML coincide con el filtro." claseFila={(n) => (yaRelevante(n.id) ? "opacity-60" : undefined)} />
       {filtrados.length > visibles.length && (
         <p className="text-xs text-tinta-suave">
           Mostrando {visibles.length} de {formatearNumero(filtrados.length)}: afina los filtros o usa los atajos de arriba.

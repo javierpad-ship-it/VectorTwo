@@ -35,6 +35,25 @@ Correcciones del diagnóstico de seguridad del 2026-12-15 que gobierna el códig
 
 **Despliegue.** Antes de publicar, Javier deja en Supabase › Authentication **«Secure password change» en OFF** y **activa la protección de contraseñas filtradas** (ficha §10.1). Las migraciones `0059` y `0060` ya están aplicadas. Sin variables nuevas obligatorias: `CSP_SOLO_OBSERVAR` solo se pone si la CSP rompe algo, y exige un build nuevo. Publicar no cierra ninguna sesión.
 
+## 0.35.9 · Arreglos — 2026-12-16
+
+Arreglos menores de interfaz que estaban prometidos, más dos que encontró la puerta de calidad. Solo frontend: sin migración, rutas ni cambios de permisos.
+
+### Cambios visibles
+
+- **Celular sin scroll de lado** en Usuarios, Maestros › Tiendas, el Flujo mensual y Estacionalidad › Faltantes: el texto para lector de pantalla de las tablas ya no ensancha la página, y los botones de Faltantes bajan de renglón.
+- **Intercompany, diálogo de reglas:** cada error sale debajo de su campo, con el resumen «Hay N datos por corregir» arriba y el foco en él.
+- **Estacionalidad, selector de líneas:** tiene su propio rótulo y una ayuda que el lector de pantalla lee («Marca una o varias; sin ninguna, se ven todas.», «N marcadas.»).
+- **Tablas:** las 69 que no tenían nombre para el lector de pantalla lo tienen ahora, en castellano.
+
+### Técnico
+
+- `DataTable` ancla con `relative` (`ANCLA_SR_ONLY`) el `<th>` de un título oculto, la celda de «Cargando…» y las celdas del pie que no son la esquina fija; las columnas fijas siguen en `sticky`.
+- `dialogo-regla.tsx` usa `Field` con `error`, `ResumenErrores` y `useFocoAlFallar`, sin `role="alert"` dentro del `<label>`.
+- `SelectorLineas` sale de `Field`: `aria-labelledby` con el rótulo y el resumen, `aria-describedby` con `ayudaLineas(n)`, y menú como grupo rotulado (hallazgo abierto de UX 10, §14).
+- Pruebas nuevas: `ux.datatable-sr-only`, `ux.intercompany-errores`, `ux.selector-lineas` y `ux.tablas-etiqueta` (toda `DataTable` de `src/` con `etiqueta`).
+- QA APTO: axe sin violaciones a 375 px y en escritorio en las pantallas tocadas.
+
 ## 0.35.8 · Búsqueda — 2026-12-16
 
 Arreglo urgente. Desde el 8 de diciembre (commit 93cdaef), los buscadores que esperan a que se termine de escribir no confirmaban nada en Chromium (Chrome, Edge y el navegador de Android): cada tecla lanzaba «TypeError: Illegal invocation» y lo escrito nunca llegaba a la URL ni filtraba.

@@ -460,6 +460,7 @@ export function CurvasTab({
               <Chips<FiltroEstado> items={itemsEstado} activo={filtroEstado} onCambiar={onFiltroEstado} etiqueta="Filtrar por estado" />
             </div>
             <DataTable
+              etiqueta="Curvas por agrupación"
               columnas={columnas}
               filas={filas}
               claveFila={(a) => a.id}

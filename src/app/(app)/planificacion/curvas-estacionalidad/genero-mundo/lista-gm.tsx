@@ -400,6 +400,7 @@ export function ListaGM({
           </div>
 
           <DataTable
+            etiqueta="Crecimiento por género y mundo"
             columnas={columnas}
             filas={filas}
             claveFila={(x) => (x.tipo === "total" ? "total" : x.fila.clave)}

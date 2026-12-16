@@ -229,7 +229,7 @@ export function TablaSeleccion({
         </div>
       )}
 
-      <DataTable columnas={columnas} filas={filas} claveFila={(e) => e.id} cargando={cargando && filas.length === 0} vacio={vacio} />
+      <DataTable etiqueta="Equivalencias y su agrupación" columnas={columnas} filas={filas} claveFila={(e) => e.id} cargando={cargando && filas.length === 0} vacio={vacio} />
     </div>
   );
 }

@@ -118,7 +118,7 @@ export function AvanceCarga({ c }: { c: ReturnType<typeof useCargaVentas> }) {
           </Alert>
         )}
 
-        <DataTable columnas={columnas} filas={avance.meses} claveFila={(m) => m.periodo} claseFila={(m) => (m.estado === "error" ? "bg-alerta-suave/40" : undefined)} />
+        <DataTable etiqueta="Avance de la carga por mes" columnas={columnas} filas={avance.meses} claveFila={(m) => m.periodo} claseFila={(m) => (m.estado === "error" ? "bg-alerta-suave/40" : undefined)} />
       </div>
     </Card>
   );

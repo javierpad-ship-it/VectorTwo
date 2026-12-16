@@ -463,7 +463,7 @@ export function TablaResumenCrecimientos({
   ];
   return (
     <section aria-label={`Crecimiento ${s} sobre ${y} corregido, por género y mundo, Resto y Total`}>
-      <DataTable columnas={columnas} filas={filas} claveFila={(f) => f.clave} claseFila={(f) => (f.tipo === "total" ? "bg-neutro-suave/60" : f.cambio || f.reaprobar ? "bg-alerta-suave/30" : undefined)} vacio="Ningún género · mundo con filas base en el año siguiente." />
+      <DataTable etiqueta="Crecimiento por género y mundo" columnas={columnas} filas={filas} claveFila={(f) => f.clave} claseFila={(f) => (f.tipo === "total" ? "bg-neutro-suave/60" : f.cambio || f.reaprobar ? "bg-alerta-suave/30" : undefined)} vacio="Ningún género · mundo con filas base en el año siguiente." />
     </section>
   );
 }

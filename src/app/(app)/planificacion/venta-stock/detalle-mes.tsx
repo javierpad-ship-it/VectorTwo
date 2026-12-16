@@ -131,7 +131,7 @@ export function Conciliacion({
 
   return (
     <div className="space-y-2">
-      <DataTable columnas={columnas} filas={mes.conciliacion} claveFila={(f) => f.medida} />
+      <DataTable etiqueta="Conciliación del mes" columnas={columnas} filas={mes.conciliacion} claveFila={(f) => f.medida} />
       <PieConciliacion />
       <p className="text-xs text-tinta-suave">Escribir los totales no vuelve a leer el archivo.</p>
       {!mes.identidad_ok && (
@@ -281,6 +281,7 @@ function TablaGrupos({
   return (
     <div className="space-y-2">
       <DataTable
+        etiqueta={tipo === "error" ? "Errores del mes" : "Excluidas por decisión"}
         columnas={columnas}
         filas={visibles}
         claveFila={(e) => `${e.motivo}|${e.valor}|${e.combinacion?.equivalencia ?? ""}|${e.primera_fila}`}
@@ -308,7 +309,7 @@ export function TablaResumenExclusiones({ resumen }: { resumen: ResumenExclusion
     { clave: "pv", titulo: "% venta", className: "text-right font-mono", render: (r) => formatearPorcentaje(r.pct_venta) },
     { clave: "ps", titulo: "% stock", className: "text-right font-mono", render: (r) => formatearPorcentaje(r.pct_stock) },
   ];
-  return <DataTable columnas={columnas} filas={resumen} claveFila={(r) => `${r.tipo}-${r.motivo}`} vacio="No se excluyó ninguna fila." />;
+  return <DataTable etiqueta="Resumen de filas excluidas" columnas={columnas} filas={resumen} claveFila={(r) => `${r.tipo}-${r.motivo}`} vacio="No se excluyó ninguna fila." />;
 }
 
 /**
@@ -331,7 +332,7 @@ export function ConciliacionGuardada({ filas, base }: { filas: FilaConciliacion[
           {NOTA_CONCILIACION_080} En esta tabla el comparable es igual al archivo y la columna «{TITULO_COMPARACION}» es la comparación que se hizo entonces.
         </Alert>
       )}
-      <DataTable columnas={columnas} filas={filas} claveFila={(f) => f.medida} />
+      <DataTable etiqueta="Conciliación guardada" columnas={columnas} filas={filas} claveFila={(f) => f.medida} />
       {!antigua && <PieConciliacion />}
     </div>
   );
@@ -403,7 +404,7 @@ function BloqueExclusiones({
         {titulo} ({plural(filas, "fila", "filas")})
       </h4>
       <div className="text-xs text-tinta-suave">{ayuda}</div>
-      <DataTable columnas={columnasResumen} filas={resumen} claveFila={(r) => r.motivo} claseFila={(r) => (r.resaltada ? "bg-alerta-suave/40" : undefined)} />
+      <DataTable etiqueta={`${titulo} por motivo`} columnas={columnasResumen} filas={resumen} claveFila={(r) => r.motivo} claseFila={(r) => (r.resaltada ? "bg-alerta-suave/40" : undefined)} />
       <Chips items={chips} activo={vigente} onCambiar={setFiltro} etiqueta={`Filtrar ${titulo.toLowerCase()} por motivo`} />
       {asignacion && mapeables.length > 0 && (
         <div className="space-y-2">
@@ -439,7 +440,7 @@ function DetalleDeAviso({ detalle }: { detalle: DetalleAviso[] }) {
     { clave: "venta", titulo: "Venta", className: "text-right font-mono", render: (d) => formatearSoles(d.venta_soles) },
     { clave: "stock", titulo: "Stock a costo", className: "text-right font-mono", render: (d) => formatearSoles(d.stock_valorizado) },
   ];
-  return <DataTable columnas={columnas} filas={detalle.slice(0, 50)} claveFila={(d) => d.valor} />;
+  return <DataTable etiqueta="Valores del aviso" columnas={columnas} filas={detalle.slice(0, 50)} claveFila={(d) => d.valor} />;
 }
 
 function ItemAviso({ aviso }: { aviso: Aviso }) {

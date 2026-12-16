@@ -240,6 +240,7 @@ export function GmlPorGml({
             </Button>
           </div>
           <DataTable
+            etiqueta="GML"
             columnas={columnas}
             filas={visibles}
             claveFila={(f) => f.id}

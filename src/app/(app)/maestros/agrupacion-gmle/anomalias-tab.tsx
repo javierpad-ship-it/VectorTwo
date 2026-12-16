@@ -79,6 +79,7 @@ function Bloque<T>({
         <div className="flex flex-wrap gap-x-4 gap-y-1">{enlaces}</div>
         {extra}
         <DataTable
+          etiqueta={titulo}
           columnas={columnasPantalla}
           filas={pagina.mostradas}
           claveFila={claveFila}

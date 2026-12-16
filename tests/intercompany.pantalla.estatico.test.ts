@@ -95,9 +95,11 @@ describe("estructura de la pantalla /maestros/intercompany", () => {
     }
   });
 
-  it("los controles son accesibles: el formulario tiene etiquetas, los errores usan role=alert y los chips son grupos rotulados", () => {
+  it("los controles son accesibles: el formulario tiene etiquetas, los errores siguen el patrón del kit y los chips son grupos rotulados", () => {
     const d = fuente(`${DIR}dialogo-regla.tsx`);
-    expect(d).toContain('role="alert"');
+    // UX 10 §14 (abierto 1): el mensaje lo pinta `Field` (fuera del `<label>`) y el resumen lo anuncia al fallar; ya no hay `role="alert"`.
+    expect(d).not.toContain('role="alert"');
+    expect(d).toContain("<ResumenErrores");
     expect(d).toContain("aria-invalid");
     expect(d).toContain("<Field");
     const b = fuente(`${DIR}barra-filtros.tsx`);

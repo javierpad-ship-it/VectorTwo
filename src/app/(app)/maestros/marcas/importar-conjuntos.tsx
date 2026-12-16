@@ -174,7 +174,7 @@ function Reporte({ titulo, reporte, nombreArchivo }: { titulo: string; reporte: 
           <div className="space-y-2">
             <h3 className="text-sm font-semibold">Conjuntos a crear ({formatearNumero(aCrear.length)})</h3>
             <p className="text-xs text-tinta-suave">El conjunto no existe como marca: se crea como cabeza con la agrupación de la primera fila que lo nombra.</p>
-            <DataTable columnas={columnasCrear} filas={aCrear} claveFila={(c) => c.conjunto} />
+            <DataTable etiqueta="Conjuntos a crear" columnas={columnasCrear} filas={aCrear} claveFila={(c) => c.conjunto} />
           </div>
         )}
 
@@ -182,7 +182,7 @@ function Reporte({ titulo, reporte, nombreArchivo }: { titulo: string; reporte: 
           <div className="space-y-2">
             <h3 className="text-sm font-semibold">Cambian de conjunto ({formatearNumero(cambios.length)})</h3>
             <Alert tono="info">En este importador el archivo manda: estas marcas ya estaban en otro conjunto y pasarán al del archivo.</Alert>
-            <DataTable columnas={columnasCambios} filas={cambios} claveFila={(c) => `${c.fila}-${c.marca}`} />
+            <DataTable etiqueta="Marcas que cambian de conjunto" columnas={columnasCambios} filas={cambios} claveFila={(c) => `${c.fila}-${c.marca}`} />
           </div>
         )}
 

@@ -125,6 +125,7 @@ export const ResumenTab = memo(function ResumenTab({
       </div>
 
       <DataTable
+        etiqueta="Resumen por agrupación"
         columnas={columnas}
         filas={visibles}
         claveFila={(f) => f.clave}

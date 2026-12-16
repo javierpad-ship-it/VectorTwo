@@ -127,7 +127,7 @@ export function DetalleCarga({ id, periodo, onCerrar }: { id: string; periodo: s
 
           <div className="space-y-2">
             <h4 className="text-sm font-semibold">Otras cargas de este mes</h4>
-            <DataTable columnas={columnasHistorial} filas={detalle.historial} claveFila={(h) => h.id} vacio="No hay otras cargas de este mes." />
+            <DataTable etiqueta="Otras cargas de este mes" columnas={columnasHistorial} filas={detalle.historial} claveFila={(h) => h.id} vacio="No hay otras cargas de este mes." />
           </div>
         </>
       )}

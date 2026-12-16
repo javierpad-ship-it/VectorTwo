@@ -53,10 +53,10 @@ export function UsoVista({ datos }: { datos: RespuestaUsoApi }) {
         </p>
       </Card>
       <Card titulo="Por día">
-        <DataTable columnas={dias} filas={datos.por_dia} claveFila={(d) => d.dia} vacio="Sin llamadas en este mes." />
+        <DataTable etiqueta="Uso de la IA por día" columnas={dias} filas={datos.por_dia} claveFila={(d) => d.dia} vacio="Sin llamadas en este mes." />
       </Card>
       <Card titulo="Corridas" descripcion="Cada pedido de propuesta o evaluación del mes.">
-        <DataTable columnas={corridas} filas={datos.corridas} claveFila={(c) => c.id} vacio="Sin corridas en este mes." />
+        <DataTable etiqueta="Corridas de la IA del mes" columnas={corridas} filas={datos.corridas} claveFila={(c) => c.id} vacio="Sin corridas en este mes." />
       </Card>
     </div>
   );

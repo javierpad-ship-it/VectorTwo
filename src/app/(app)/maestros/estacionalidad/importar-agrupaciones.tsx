@@ -266,7 +266,7 @@ function TablaNuevas({ agrupaciones, aplicado }: { agrupaciones: AgrupacionNueva
           equivalencias: asígnalas después.
         </p>
       )}
-      <DataTable columnas={columnas} filas={agrupaciones} claveFila={(g) => `${g.fila}-${g.codigo}`} />
+      <DataTable etiqueta={aplicado ? "Agrupaciones creadas" : "Agrupaciones que se crearán"} columnas={columnas} filas={agrupaciones} claveFila={(g) => `${g.fila}-${g.codigo}`} />
     </div>
   );
 }
@@ -287,7 +287,7 @@ function TablaInformativas({ informativas }: { informativas: FilaOmitidaAgrupaci
         Informativas: no son errores y no hay que corregirlas. Una agrupación que ya existe no se modifica por archivo (se edita en la pestaña
         Agrupaciones); una fila idéntica a otra anterior se procesa una sola vez.
       </p>
-      <DataTable columnas={columnas} filas={informativas} claveFila={(f) => `${f.fila}-${f.motivo}`} />
+      <DataTable etiqueta="Agrupaciones que ya existen o están repetidas" columnas={columnas} filas={informativas} claveFila={(f) => `${f.fila}-${f.motivo}`} />
     </div>
   );
 }

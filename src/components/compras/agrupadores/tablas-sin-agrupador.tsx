@@ -45,7 +45,7 @@ export function TablaEntregasSinEmbarque({
     { clave: "unidades", titulo: "Unidades", className: "text-right", render: (e) => <span className="num">{unidades(e.unidades)}</span> },
     { clave: "sin", titulo: "Sin asignar", className: "text-right", render: (e) => <span className="font-medium num">{unidades(e.sin_asignar)}</span> },
   ];
-  return <DataTable columnas={columnas} filas={entregas as EntregaSinEmbarqueApi[]} claveFila={(e) => e.entrega_id} cargando={cargando} vacio={vacio} />;
+  return <DataTable etiqueta="Entregas sin embarque" columnas={columnas} filas={entregas as EntregaSinEmbarqueApi[]} claveFila={(e) => e.entrega_id} cargando={cargando} vacio={vacio} />;
 }
 
 type CompraFila = CompraDeViajeApi & { origen?: string };
@@ -85,5 +85,5 @@ export function TablaCompras({
     { clave: "costo", titulo: "Costo", className: "text-right", render: (c) => <span className="whitespace-nowrap text-xs num">{textoCostoMonedas(c.costo)}</span> },
     { clave: "sin", titulo: "Sin embarque", className: "text-right", render: (c) => <span className="num">{unidades(c.unidades_sin_embarque)}</span> },
   ];
-  return <DataTable columnas={columnas} filas={compras as CompraFila[]} claveFila={(c) => c.id} cargando={cargando} vacio={vacio} />;
+  return <DataTable etiqueta="Compras" columnas={columnas} filas={compras as CompraFila[]} claveFila={(c) => c.id} cargando={cargando} vacio={vacio} />;
 }

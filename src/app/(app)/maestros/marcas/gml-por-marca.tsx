@@ -490,6 +490,7 @@ export function GmlPorMarca({
                   </label>
                 )}
                 <DataTable
+                  etiqueta="GML de la marca"
                   columnas={columnasGml}
                   filas={sel.gml}
                   claveFila={(g) => g.id}

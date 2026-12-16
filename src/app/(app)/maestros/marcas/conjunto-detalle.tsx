@@ -409,7 +409,7 @@ export function ConjuntoDetalle({
             Seleccionar todos
           </label>
         )}
-        <DataTable columnas={columnasMiembros} filas={miembros} claveFila={(m) => m.id} vacio="Sin miembros. Agrégalos desde el buscador de abajo." />
+        <DataTable etiqueta="Miembros del conjunto" columnas={columnasMiembros} filas={miembros} claveFila={(m) => m.id} vacio="Sin miembros. Agrégalos desde el buscador de abajo." />
       </Card>
 
       <Card titulo="Agregar marcas" descripcion={`Marcas activas que no son cabeza ni VARIOS, OTROS o SIN MARCA. Las que ya están en otro conjunto cambiarán a ${cabeza.nombre}.`}>

@@ -129,7 +129,7 @@ export function TiendasDesconocidas({
           Recalculando el reporte…
         </p>
       )}
-      <DataTable columnas={columnas} filas={tiendas} claveFila={(t) => t.valor} />
+      <DataTable etiqueta="Tiendas desconocidas" columnas={columnas} filas={tiendas} claveFila={(t) => t.valor} />
     </div>
   );
 }
@@ -198,7 +198,7 @@ export function UbicacionesIgnoradas({ ubicaciones, notas }: { ubicaciones: Grup
         </Link>
         ; para quitar una hay que volver a leer el archivo.
       </p>
-      <DataTable columnas={columnas} filas={ubicaciones} claveFila={(u) => u.valor} />
+      <DataTable etiqueta="Ubicaciones ignoradas del archivo" columnas={columnas} filas={ubicaciones} claveFila={(u) => u.valor} />
     </div>
   );
 }
