@@ -88,7 +88,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { ConciliacionApi, FilaFlujoDetalleApi, FlujoApi, HuecosApi, LlegadasApi, ParametrosFlujoApi } from "@/lib/flujo/tipos-api";
 import { MENSAJES_VIVA } from "@/lib/proyeccion/viva-reglas";
 import type { CompraApi, EventoCompraApi, ProveedorApi, ReporteImportacionComprasApi } from "@/lib/compras/tipos-api";
-import { AGR_M8, COMPRA, EQ, GEN, LIN, LINEA, MARCA_M8, MUN, NODO_M8, PROVEEDOR, filasImportacionEjemplo } from "./compras.fixture";
+import { AGR_M8, COMPRA, EQ, GEN, LIN, LINEA, MARCA_M8, MUN, NODO_M8, PROVEEDOR, RESOLUCION_FERIA_SURR, filasImportacionEjemplo, reporteImportacionEjemplo } from "./compras.fixture";
 import { estadoImportacionBase } from "./compras.estado.fixture";
 import { REGLA_JH, cerradaDeFila, entrada, mapaDeStock, participaciones, stockMes } from "./flujo.soporte";
 import { resolverTarjeta } from "./flujo.fixture";
@@ -884,11 +884,11 @@ describe("GET /api/compras y detalle", () => {
     expect(lista.every((c) => c.lineas.every((x) => x.fotos_en_cancelada === 0))).toBe(true);
   });
 
-  it("los proveedores traen sus compras no canceladas y sus contactos (ninguno en este escenario)", async () => {
+  it("los proveedores traen sus compras no canceladas y sus contactos (08k: uno válido para compras cada uno)", async () => {
     const { data } = await leer<ProveedorApi[]>(await proveedores(get("/compras/proveedores")));
     expect(data.map((p) => [p.nombre, p.compras, p.contactos.length])).toEqual([
-      ["Feria Sur", 2, 0],
-      ["Proveedor Norte", 2, 0],
+      ["Feria Sur", 2, 1],
+      ["Proveedor Norte", 2, 1],
     ]);
   });
 });
@@ -1275,9 +1275,8 @@ describe("caché del flujo por huella (regla 24)", () => {
 
 describe("POST /api/compras/importar", () => {
   const sinFeria = () => {
-    // «Feria Sur» es un proveedor nuevo en el caso 13
+    // Sin compras sembradas. 08k: el importador ya no crea proveedores; «Feria Surr» del caso 13 se resuelve a Feria Sur.
     reiniciarEscenario({ sembrar: false });
-    escenario.tablas.proveedores = tablaDe("proveedores").filter((p) => p.id === PROVEEDOR.norte);
     // 08h (R-26): la carga inicial es solo del admin, con motivo.
     escenario.usuario = { rol: "admin", perfil: PERFILES.planner };
   };
@@ -1285,7 +1284,7 @@ describe("POST /api/compras/importar", () => {
     escenario.usuario = { rol: "admin", perfil: PERFILES.planner };
   });
   const importarCon = async (modo: "previsualizar" | "aplicar", filas = filasImportacionEjemplo(), extra: Record<string, unknown> = {}) => {
-    const r = await importar(enviar("POST", "/compras/importar", { modo, carga_inicial: true, motivo: "Carga inicial de prueba", filas, ...extra }));
+    const r = await importar(enviar("POST", "/compras/importar", { modo, carga_inicial: true, motivo: "Carga inicial de prueba", filas, resoluciones_proveedor: [RESOLUCION_FERIA_SURR], ...extra }));
     return { r, cuerpo: await leer<ReporteImportacionComprasApi>(r) };
   };
 
@@ -1343,12 +1342,25 @@ describe("POST /api/compras/importar", () => {
     expect(escrituras()).toEqual([]);
   });
 
-  it("previsualizar (caso 13): 3 líneas nuevas en 2 compras, proveedor nuevo y 3 omitidas con su motivo; no escribe nada", async () => {
+  it("previsualizar (caso 13) sin resolver: «Feria Surr» queda por resolver y sus filas se omiten; no escribe nada (08k)", async () => {
+    sinFeria();
+    const { r, cuerpo } = await importarCon("previsualizar", filasImportacionEjemplo(), { resoluciones_proveedor: undefined });
+    expect(r.status, JSON.stringify(cuerpo)).toBe(200);
+    const rep = cuerpo.data;
+    const ejemplo = reporteImportacionEjemplo();
+    expect(rep).toMatchObject({ modo: "previsualizar", proveedores_a_crear: [], aplicadas: [], no_aplicadas: [] });
+    expect(rep.totales).toEqual(ejemplo.totales);
+    expect(rep.proveedores_por_resolver).toEqual(ejemplo.proveedores_por_resolver);
+    expect(rep.omitidas.map((o) => [o.fila, o.motivo])).toEqual(ejemplo.omitidas.map((o) => [o.fila, o.motivo]));
+    expect(escrituras()).toEqual([]);
+  });
+
+  it("previsualizar (caso 13) con «Feria Surr» resuelta a Feria Sur: 3 líneas nuevas en 2 compras, ningún proveedor a crear y 3 omitidas con su motivo; no escribe nada", async () => {
     sinFeria();
     const { r, cuerpo } = await importarCon("previsualizar");
     expect(r.status, JSON.stringify(cuerpo)).toBe(200);
     const rep = cuerpo.data;
-    expect(rep).toMatchObject({ modo: "previsualizar", carga_inicial: true, k_prima: "2026-09", proveedores_a_crear: ["Feria Sur"], aplicadas: [], no_aplicadas: [] });
+    expect(rep).toMatchObject({ modo: "previsualizar", carga_inicial: true, k_prima: "2026-09", proveedores_a_crear: [], proveedores_por_resolver: [], aplicadas: [], no_aplicadas: [] });
     expect(rep.totales).toEqual({ recibidas: 6, procesadas: 3, omitidas: 3, nuevas: 3, iguales: 0, cambiadas: 0 });
     expect(rep.compras_a_crear.map((c) => [c.proveedor, c.referencia, c.lineas_nuevas])).toEqual([
       ["Proveedor Norte", "PO-2211", 2],
@@ -1357,7 +1369,7 @@ describe("POST /api/compras/importar", () => {
     expect(rep.omitidas.map((o) => o.motivo).sort()).toEqual(["entregas_invalidas", "marca_y_agrupacion", "tipo_no_disponible"]);
     expect(escrituras()).toEqual([]);
     expect(tablaDe("compras")).toEqual([]);
-    expect(tablaDe("proveedores")).toHaveLength(1);
+    expect(tablaDe("proveedores")).toHaveLength(2);
   });
 
   it("el aviso `exceso` lo calcula el flujo con las líneas nuevas como compras confirmadas (informativo)", async () => {
@@ -1372,14 +1384,16 @@ describe("POST /api/compras/importar", () => {
     expect(cuerpo.data.omitidas.find((o) => o.fila === 1)?.motivo).toBe("compra_con_oc");
   });
 
-  it("aplicar: una función por compra, todo o nada por compra; crea el proveedor, deja el evento importar y confirma la compra", async () => {
+  it("aplicar: una función por compra, todo o nada por compra; no crea proveedores (08k), deja el evento importar y confirma la compra", async () => {
     sinFeria();
+    const proveedoresAntes = tablaDe("proveedores").length;
     const { r, cuerpo } = await importarCon("aplicar");
     expect(r.status, JSON.stringify(cuerpo)).toBe(200);
     expect(cuerpo.data.aplicadas.map((a) => [a.numero, a.lineas])).toEqual([["C-000100", 2], ["C-000101", 1]]);
     expect(cuerpo.data.no_aplicadas).toEqual([]);
     expect(llamadasA("importar_compra")).toHaveLength(2);
-    expect(tablaDe("proveedores").map((p) => p.nombre)).toContain("Feria Sur");
+    expect(tablaDe("proveedores")).toHaveLength(proveedoresAntes);
+    expect(tablaDe("compras").map((c) => c.proveedor_id)).toEqual([PROVEEDOR.norte, PROVEEDOR.feria]);
     const compras = tablaDe("compras");
     expect(compras.map((c) => [c.numero, c.origen, c.estado])).toEqual([["C-000100", "carga_inicial", "confirmada"], ["C-000101", "carga_inicial", "confirmada"]]);
     expect(tablaDe("compra_eventos").map((e) => e.accion)).toEqual(["importar", "importar"]);

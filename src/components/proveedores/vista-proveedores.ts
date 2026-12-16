@@ -1,8 +1,9 @@
 import { dinero } from "@/components/compras/formato";
 import type { PersonaFechaApi } from "@/lib/compras/tipos-api";
 import { formatearDecimal } from "@/lib/formato";
+import { faltantesParaCompras, tieneContactoParaCompras, type FaltanteContacto } from "@/lib/proveedores/completitud";
 import { ACCIONES_PROVEEDOR, MAX_CONTACTOS_POR_PROVEEDOR, type AccionProveedor, type CampoFaltante } from "@/lib/proveedores/constantes";
-import { proveedorFichaSchema } from "@/lib/proveedores/esquemas";
+import { proveedorFichaSchema, proveedorRapidoSchema } from "@/lib/proveedores/esquemas";
 import { PAIS_EEUU } from "@/lib/proveedores/paises";
 import type { ParecidoProveedorApi, ProveedorFichaApi, ProveedorListadoApi, ResumenProveedorApi } from "@/lib/proveedores/tipos-api";
 
@@ -155,6 +156,71 @@ export function validarBorrador(b: BorradorProveedor): Record<string, string> {
 
 export const puedeAgregarContacto = (b: BorradorProveedor): boolean => b.contactos.length < MAX_CONTACTOS_POR_PROVEEDOR;
 
+// ─── Contacto para compras (08k, §4.1 y §4.8) ───
+
+const ETIQUETA_FALTANTE_CONTACTO: Record<FaltanteContacto, string> = { nombre: "nombre", telefono: "teléfono", correo: "correo" };
+
+const unirY = (xs: readonly string[]): string => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} y ${xs[xs.length - 1]}`);
+
+/** «falta teléfono», «falta teléfono y correo»… para un contacto del formulario que no sirve para compras; `null` si sirve. */
+export function textoFaltantesContacto(c: Pick<BorradorContacto, "nombre" | "telefono" | "correo">): string | null {
+  const faltan = faltantesParaCompras(c);
+  return faltan.length === 0 ? null : `falta ${unirY(faltan.map((f) => ETIQUETA_FALTANTE_CONTACTO[f]))}`;
+}
+
+/** ¿Algún contacto del formulario sirve para compras? (la misma regla que el servidor). */
+export const borradorSirveParaCompras = (b: Pick<BorradorProveedor, "contactos">): boolean => tieneContactoParaCompras(b.contactos);
+
+/** El primer campo por completar del primer contacto que no sirve (adónde va el foco en «Completar contacto»), o `null`. */
+export function primerFaltanteContacto(contactos: readonly Pick<BorradorContacto, "nombre" | "telefono" | "correo">[]): { indice: number; campo: FaltanteContacto } | null {
+  for (const [indice, c] of contactos.entries()) {
+    const faltan = faltantesParaCompras(c);
+    if (faltan.length > 0) return { indice, campo: faltan[0] };
+  }
+  return null;
+}
+
+/** §4.8: el aviso (no bloquea) cuando al guardar no quedaría ningún contacto que sirva y el proveedor tiene compras vivas. */
+export const textoComprasSinContacto = (compras: number): string =>
+  `Este proveedor tiene ${compras} ${compras === 1 ? "compra viva" : "compras vivas"}: sin un contacto con teléfono y correo, las creadas desde la regla no se podrán editar si tienen OC ni emitir si no la tienen.`;
+
+// ─── Alta corta con contacto (08k §4.2 y §4.6) ───
+
+export type BorradorAltaProveedor = { nombre: string; pais: string; contacto: { nombre: string; telefono: string; correo: string } };
+
+export const altaVacia = (nombre: string): BorradorAltaProveedor => ({ nombre, pais: "", contacto: { nombre: "", telefono: "", correo: "" } });
+
+/**
+ * Valida el alta corta (`POST /api/compras/proveedores` en modo `rapido`) con el MISMO esquema que la API, y arma el cuerpo. El contacto va si
+ * es obligatorio (desde el importador) o si se escribió algo en él (en Nueva compra es opcional); entonces los tres datos son obligatorios.
+ * Errores por `nombre`, `pais`, `contacto.nombre`, `contacto.telefono` y `contacto.correo`.
+ */
+export function validarAltaProveedor(b: BorradorAltaProveedor, contactoObligatorio: boolean): { errores: Record<string, string>; cuerpo: Record<string, unknown> | null } {
+  const c = b.contacto;
+  const escritoAlgo = [c.nombre, c.telefono, c.correo].some((v) => v.trim() !== "");
+  const conContacto = contactoObligatorio ? true : escritoAlgo;
+  const cuerpo: Record<string, unknown> = {
+    modo: "rapido",
+    nombre: b.nombre.trim(),
+    pais: b.pais === "" ? null : b.pais,
+    ...(conContacto ? { contacto: { nombre: c.nombre.trim(), telefono: c.telefono.trim(), correo: c.correo.trim() } } : {}),
+  };
+  const r = proveedorRapidoSchema.safeParse(cuerpo);
+  if (r.success) return { errores: {}, cuerpo };
+  const errores: Record<string, string> = {};
+  for (const issue of r.error.issues) {
+    const clave = issue.path.map(String).join(".") || "general";
+    if (!(clave in errores)) errores[clave] = issue.message;
+  }
+  return { errores, cuerpo: null };
+}
+
+/** El badge y el chip de la lista (§4.8). */
+export const TEXTO_SIN_CONTACTO_COMPRAS = "Sin contacto para compras";
+
+/** La línea del detalle del proveedor (§4.8). */
+export const TEXTO_FALTA_CONTACTO_COMPRAS = "Para cargar compras falta un contacto con teléfono y correo.";
+
 /** Marca a UN contacto como principal (la radio): los demás quedan sin marca. */
 export function marcarPrincipal(contactos: readonly BorradorContacto[], clave: string): BorradorContacto[] {
   return contactos.map((c) => ({ ...c, es_principal: c.clave === clave }));
@@ -163,8 +229,9 @@ export function marcarPrincipal(contactos: readonly BorradorContacto[], clave: s
 // ─── Lista ───
 
 export type EstadoFiltro = "activos" | "inactivos" | "todos";
-export type FiltrosProveedores = { q: string; estado: EstadoFiltro; pais: string; intercompany: boolean };
-export const FILTROS_INICIALES: FiltrosProveedores = { q: "", estado: "activos", pais: "", intercompany: false };
+/** 08k: `sinContacto` deja los que no tienen contacto para compras y ordena por «Compras» de mayor a menor. */
+export type FiltrosProveedores = { q: string; estado: EstadoFiltro; pais: string; intercompany: boolean; sinContacto: boolean };
+export const FILTROS_INICIALES: FiltrosProveedores = { q: "", estado: "activos", pais: "", intercompany: false, sinContacto: false };
 
 /** Minúsculas y sin tildes, para buscar sin distinguir. */
 export const normalizarTexto = (s: string): string => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
@@ -178,20 +245,32 @@ export function textoUbicacion(p: Pick<ProveedorListadoApi, "pais" | "region">):
   return [p.pais, p.region].filter((x): x is string => Boolean(x)).join(" · ") || "—";
 }
 
+/** Pasa el filtro de estado (activos, inactivos o todos). */
+const enEstado = (p: Pick<ProveedorListadoApi, "activo">, estado: EstadoFiltro): boolean => (estado === "activos" ? p.activo : estado === "inactivos" ? !p.activo : true);
+
+/**
+ * La lista filtrada. Con «Sin contacto para compras» (08k §4.8) se ordena por «Compras» de mayor a menor (a igual número, por nombre): primero
+ * los que más compras desbloquean. Sin él, conserva el orden de la API.
+ */
 export function filtrarProveedores(lista: readonly ProveedorListadoApi[], f: FiltrosProveedores): ProveedorListadoApi[] {
   const q = normalizarTexto(f.q);
-  return lista.filter((p) => {
-    if (f.estado === "activos" && !p.activo) return false;
-    if (f.estado === "inactivos" && p.activo) return false;
+  const filtrados = lista.filter((p) => {
+    if (!enEstado(p, f.estado)) return false;
     if (f.pais && p.pais !== f.pais) return false;
     if (f.intercompany && !p.es_intercompany) return false;
+    if (f.sinContacto && p.contacto_compras) return false;
     if (q === "") return true;
     const pajar = normalizarTexto(
       [p.nombre, p.codigo, p.pais, p.region, p.ciudad, p.identificacion, p.puerto_embarque, ...p.contactos.flatMap((c) => [c.nombre, c.correo])].filter(Boolean).join(" "),
     );
     return pajar.includes(q);
   });
+  return f.sinContacto ? filtrados.sort((a, b) => b.compras - a.compras || a.nombre.localeCompare(b.nombre, "es")) : filtrados;
 }
+
+/** El conteo del chip «Sin contacto para compras (N)»: los del estado elegido (activos por defecto) sin contacto para compras. */
+export const contarSinContacto = (lista: readonly Pick<ProveedorListadoApi, "activo" | "contacto_compras">[], estado: EstadoFiltro): number =>
+  lista.filter((p) => enEstado(p, estado) && !p.contacto_compras).length;
 
 /** Los países que aparecen en la lista, ordenados, para el filtro. */
 export function paisesDe(lista: readonly ProveedorListadoApi[]): string[] {
@@ -204,7 +283,8 @@ export const ETIQUETA_FALTANTE: Record<CampoFaltante, string> = {
   pais: "país",
   identificacion: "RUC / Tax ID",
   direccion: "dirección",
-  contacto: "contacto",
+  // 08k (§2.1): «contacto» = ningún contacto sirve para compras.
+  contacto: "contacto con teléfono y correo",
 };
 
 /** `Falta: país y contacto`. */
@@ -220,12 +300,13 @@ export function textoFaltan(faltan: readonly CampoFaltante[]): string {
  * nombran; si no falta ninguno de esos y la ficha está incompleta, solo puede faltar la dirección. Con otros faltantes, la dirección
  * puede faltar también: la ficha abierta (`faltan`) lo dice con exactitud.
  */
-export function faltanDeListado(p: Pick<ProveedorListadoApi, "pais" | "identificacion" | "contactos" | "completo">): CampoFaltante[] {
+export function faltanDeListado(p: Pick<ProveedorListadoApi, "pais" | "identificacion" | "contacto_compras" | "completo">): CampoFaltante[] {
   if (p.completo) return [];
   const faltan: CampoFaltante[] = [];
   if (!p.pais) faltan.push("pais");
   if (!p.identificacion) faltan.push("identificacion");
-  if (p.contactos.length === 0) faltan.push("contacto");
+  // 08k: el listado ya trae `contacto_compras` (la misma regla que la ficha): no se recalcula aquí.
+  if (!p.contacto_compras) faltan.push("contacto");
   if (faltan.length === 0) faltan.push("direccion");
   return faltan;
 }

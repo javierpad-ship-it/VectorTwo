@@ -19,7 +19,7 @@ export type RespuestaRpc = { data: unknown; error: PostgrestError | null };
 
 export type ProveedorDb = Tables<"proveedores">;
 
-const COLUMNAS_CONTACTO = "id, proveedor_id, nombre, cargo, telefono, correo, es_principal, orden, created_at";
+const COLUMNAS_CONTACTO = "id, proveedor_id, nombre, cargo, telefono, correo, es_principal, orden, created_at, activo";
 
 export const leerProveedores = (db: Db): Promise<Resultado<ProveedorDb[]>> =>
   leerTodo<ProveedorDb>((d, h) => db.from("proveedores").select("*").order("nombre").order("id").range(d, h));

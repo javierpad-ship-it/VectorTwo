@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState, type MouseEvent } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { idCampo, type CampoFormulario } from "@/components/ui/errores-formulario";
@@ -14,7 +14,20 @@ import { INCOTERMS } from "@/lib/proveedores/constantes";
 import type { ProveedorFichaApi } from "@/lib/proveedores/tipos-api";
 import { CamposPaisRegion } from "./campos-pais-region";
 import { Contactos } from "./contactos";
-import { ayudaPlazos, borradorDeFicha, borradorVacio, cuerpoProveedor, validarBorrador, type BorradorProveedor } from "./vista-proveedores";
+import { traerALaVista } from "@/components/ui/traer-a-la-vista";
+import { AYUDA_CONTACTO_COMPRAS, AYUDA_CONTACTO_FORMULARIO } from "@/components/compras/vista-contacto-proveedor";
+import {
+  ayudaPlazos,
+  borradorDeFicha,
+  borradorSirveParaCompras,
+  borradorVacio,
+  contactoVacio,
+  cuerpoProveedor,
+  primerFaltanteContacto,
+  textoComprasSinContacto,
+  validarBorrador,
+  type BorradorProveedor,
+} from "./vista-proveedores";
 
 /**
  * UX 10 · A5 (decisión 498): los campos de la ficha para el resumen de errores, en el orden en que se ven, con el `id` de cada control. Los de
@@ -65,6 +78,11 @@ function conflictoDe(e: unknown): Conflicto | null {
  * (una transacción en la base). Valida con el mismo esquema que la API, estado controlado, botón deshabilitado mientras envía. Con
  * `409 nombre_repetido` ofrece abrir el existente; con `409 proveedor_cambio` ofrece recargar la ficha. El comprador ve la casilla
  * «intercompany» deshabilitada: la marca el planner.
+ *
+ * 08k (§4.1 y §4.8): el bloque Contactos dice qué necesita un contacto para servir para compras y, si al guardar no quedaría ninguno y el
+ * proveedor tiene compras vivas, avisa antes (sin bloquear). Con `exigirContactoCompras` (el diálogo «Completar contacto»): abre con el foco
+ * en Contactos (con una fila vacía si no hay), cada contacto que no sirve dice qué le falta y «Guardar» va con `aria-disabled` (sigue
+ * enfocable, con `aria-describedby` a la ayuda) hasta que alguno sirva; el clic lleva el foco al primer dato que falta.
  */
 export function FormularioProveedor({
   ficha,
@@ -73,6 +91,9 @@ export function FormularioProveedor({
   onCerrar,
   onGuardado,
   onAbrirExistente,
+  exigirContactoCompras = false,
+  focoAlCerrar,
+  enPortal = false,
 }: {
   /** `null` = proveedor nuevo. */
   ficha: ProveedorFichaApi | null;
@@ -80,13 +101,24 @@ export function FormularioProveedor({
   puertosSugeridos: readonly string[];
   onCerrar: () => void;
   onGuardado: (ficha: ProveedorFichaApi) => void | Promise<void>;
-  onAbrirExistente: (id: string) => void;
+  /** Con `409 nombre_repetido` ofrece abrir el existente; sin él (p. ej. dentro de «Completar contacto»), no se ofrece. */
+  onAbrirExistente?: (id: string) => void;
+  /** 08k: «Completar contacto»: «Guardar» queda bloqueado hasta que algún contacto sirva para compras. */
+  exigirContactoCompras?: boolean;
+  /** Adónde va el foco al cerrar si el botón que lo abrió ya no está (ver `Modal`). */
+  focoAlCerrar?: () => HTMLElement | null | undefined;
+  /** Se monta en `<body>` (cuando se abre desde dentro de otro formulario). */
+  enPortal?: boolean;
 }) {
   const idFormulario = useId();
   const idPuertos = useId();
   const base = useId();
   const { ref: refResumen, fallo, visibles, reiniciar } = useFocoAlFallar();
-  const [borrador, setBorrador] = useState<BorradorProveedor>(() => (ficha ? borradorDeFicha(ficha) : borradorVacio()));
+  const [borrador, setBorrador] = useState<BorradorProveedor>(() => {
+    const b = ficha ? borradorDeFicha(ficha) : borradorVacio();
+    // 08k: «Completar contacto» sin contactos abre con una fila vacía.
+    return exigirContactoCompras && b.contactos.length === 0 ? { ...b, contactos: [contactoVacio()] } : b;
+  });
   const [revision, setRevision] = useState<number | null>(ficha ? ficha.revision : null);
   // UX 10 · A5: tras el primer intento, los errores de validación son los vivos (al corregir, el campo pierde su rojo y sale del resumen); los
   // de la API (nombre o código repetido) se guardan aparte y siguen en su `Alert` con sus botones.
@@ -98,10 +130,50 @@ export function FormularioProveedor({
   const [enviando, setEnviando] = useState(false);
   const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const campo = <K extends keyof BorradorProveedor>(k: K, v: BorradorProveedor[K]) => setBorrador((b) => ({ ...b, [k]: v }));
+  const idAyudaContactos = `${idFormulario}-ayuda-contactos`;
+  const sirve = borradorSirveParaCompras(borrador);
+  const bloqueado = exigirContactoCompras && !sirve;
+
+  /** El `id` del primer dato que falta para que algún contacto sirva (o el título de Contactos, si no hay contactos). */
+  const destinoIncompleto = (contactos: BorradorProveedor["contactos"]): string => {
+    const f = primerFaltanteContacto(contactos);
+    return f ? idCampo(base, `contactos.${f.indice}.${f.campo}`) : `${idFormulario}-contactos`;
+  };
+  const enfocar = (id: string) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    traerALaVista(el, { bloque: "center" });
+  };
+  const irAlContactoIncompleto = () => enfocar(destinoIncompleto(borrador.contactos));
+
+  // 08k: «Completar contacto» abre con el foco y la vista en Contactos. El `Modal` (hijo) ya enfocó el primer campo en su efecto; este corre
+  // después. El destino se fija al montar, con el borrador inicial.
+  const [focoInicial] = useState<string | null>(() => (exigirContactoCompras ? destinoIncompleto(borrador.contactos) : null));
+  useEffect(() => {
+    if (focoInicial === null) return;
+    const el = document.getElementById(focoInicial);
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    traerALaVista(el, { bloque: "center" });
+  }, [focoInicial]);
+
+  /** El clic en «Guardar» bloqueado no envía: lleva al contacto incompleto. */
+  function alPulsarGuardar(e: MouseEvent<HTMLButtonElement>) {
+    if (!bloqueado) return;
+    e.preventDefault();
+    irAlContactoIncompleto();
+  }
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
+    // El diálogo puede montarse en un portal desde dentro de otro formulario: el envío no debe llegar al de afuera.
+    e.stopPropagation();
     if (enviando) return;
+    if (bloqueado) {
+      irAlContactoIncompleto();
+      return;
+    }
     setErrorApi(null);
     setConflicto(null);
     setDesactualizada(false);
@@ -168,18 +240,31 @@ export function FormularioProveedor({
   const campos = camposProveedor(base, borrador.contactos.length);
   const err = (k: string) => errores[k];
 
+  // §4.8: sin ningún contacto que sirva y con compras vivas, se avisa antes de guardar (no bloquea; dentro de «Completar contacto» ya bloquea).
+  const avisoCompras = !exigirContactoCompras && ficha !== null && ficha.compras > 0 && !sirve ? textoComprasSinContacto(ficha.compras) : null;
+
   return (
     <Modal
-      titulo={ficha ? `Editar «${ficha.nombre}»` : "Nuevo proveedor"}
+      titulo={ficha ? (exigirContactoCompras ? `${ficha.nombre} · contacto para compras` : `Editar «${ficha.nombre}»`) : "Nuevo proveedor"}
       descripcion={`${TEXTO_OBLIGATORIOS} La ficha y los contactos se guardan juntos.`}
       onCerrar={onCerrar}
       cerrable={!enviando}
+      focoAlCerrar={focoAlCerrar}
+      pantallaCompleta={exigirContactoCompras}
+      enPortal={enPortal}
       pie={
         <>
           <Button variante="secundario" onClick={onCerrar} disabled={enviando}>
             Cancelar
           </Button>
-          <Button type="submit" form={idFormulario} disabled={enviando}>
+          <Button
+            type="submit"
+            form={idFormulario}
+            disabled={enviando}
+            aria-disabled={bloqueado || undefined}
+            aria-describedby={bloqueado ? idAyudaContactos : undefined}
+            onClick={alPulsarGuardar}
+          >
             {enviando ? "Guardando…" : ficha ? "Guardar cambios" : "Crear proveedor"}
           </Button>
         </>
@@ -190,7 +275,7 @@ export function FormularioProveedor({
         {errorApi && (
           <Alert onCerrar={() => setErrorApi(null)}>
             <span>{errorApi}</span>
-            {conflicto && (
+            {conflicto && onAbrirExistente && (
               <>
                 {" "}
                 <button type="button" className="font-semibold underline underline-offset-2" onClick={() => onAbrirExistente(conflicto.id)}>
@@ -307,11 +392,25 @@ export function FormularioProveedor({
         </section>
 
         <section aria-labelledby={`${idFormulario}-contactos`} className="space-y-3">
-          <h3 id={`${idFormulario}-contactos`} className="text-sm font-semibold">
+          <h3 id={`${idFormulario}-contactos`} tabIndex={-1} className="text-sm font-semibold outline-none">
             Contactos
           </h3>
-          <Contactos base={base} contactos={borrador.contactos} errores={errores} deshabilitado={enviando} onCambiar={(contactos) => campo("contactos", contactos)} />
+          <p id={idAyudaContactos} className={`text-xs ${bloqueado ? "font-medium text-alerta" : "text-tinta-suave"}`}>
+            {exigirContactoCompras ? AYUDA_CONTACTO_COMPRAS : AYUDA_CONTACTO_FORMULARIO}
+          </p>
+          {exigirContactoCompras && ficha !== null && !ficha.pais && borrador.pais === "" && (
+            <Alert tono="aviso">Esta ficha todavía no tiene país: elígelo en Empresa para poder guardarla.</Alert>
+          )}
+          <Contactos
+            base={base}
+            contactos={borrador.contactos}
+            errores={errores}
+            deshabilitado={enviando}
+            marcarFaltantes={exigirContactoCompras}
+            onCambiar={(contactos) => campo("contactos", contactos)}
+          />
           <p className="text-xs text-tinta-suave">Si no marcas un contacto principal, el primero lo será.</p>
+          {avisoCompras && <Alert tono="aviso">{avisoCompras}</Alert>}
         </section>
       </form>
       {dialogoConfirmar}

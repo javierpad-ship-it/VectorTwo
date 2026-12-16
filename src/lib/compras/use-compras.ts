@@ -130,9 +130,21 @@ export const editarOc = (compraId: string, cuerpo: EditarOcCuerpo) => api.put<Re
 
 export const leerHistorial = (compraId: string) => api.get<EventoCompraApi[]>(`${urlCompra(compraId)}/historial`);
 
-/** `POST /api/compras/importar` (`archivo_nombre` da el motivo «Importado de <archivo>» al cambio de OC, 08b-1b §3.7): en `0.13.0` solo con `carga_inicial` (sin ella, `400 carga_inicial_requerida`). */
-export const importarCompras = (cuerpo: { modo: "previsualizar" | "aplicar"; carga_inicial: boolean; filas: Record<string, string>[]; archivo_nombre?: string; motivo?: string }) =>
-  api.post<ReporteImportacionComprasApi>(URL_IMPORTAR_COMPRAS, cuerpo);
+/** 08k (§3.4): el proveedor elegido (o creado) para un nombre del archivo que no entraba. Hasta 200, sin repetir nombre. */
+export type ResolucionProveedorCuerpo = { nombre: string; proveedor_id: string };
+
+/**
+ * `POST /api/compras/importar` (`archivo_nombre` da el motivo «Importado de <archivo>» al cambio de OC, 08b-1b §3.7). 08k:
+ * `resoluciones_proveedor` dice qué proveedor usar para cada nombre del archivo que no existe o no tiene contacto para compras.
+ */
+export const importarCompras = (cuerpo: {
+  modo: "previsualizar" | "aplicar";
+  carga_inicial: boolean;
+  filas: Record<string, string>[];
+  archivo_nombre?: string;
+  motivo?: string;
+  resoluciones_proveedor?: ResolucionProveedorCuerpo[];
+}) => api.post<ReporteImportacionComprasApi>(URL_IMPORTAR_COMPRAS, cuerpo);
 
 // ─── Captura manual, edición y confirmación (ficha 08g, `0.13.1`) ───
 

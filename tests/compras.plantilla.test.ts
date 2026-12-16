@@ -75,9 +75,9 @@ const catalogoCompleto = (): CatalogoPlantilla => ({
   agrupaciones: agrupacionesCaptura(),
   tiendas: tiendasCaptura(),
   proveedores: [
-    { nombre: "Proveedor Norte", moneda: "USD", activo: true },
-    { nombre: "Proveedor Sur", moneda: null, activo: true },
-    { nombre: "Proveedor Dormido", moneda: "PEN", activo: false },
+    { nombre: "Proveedor Norte", moneda: "USD", activo: true, contacto_compras: true },
+    { nombre: "Proveedor Sur", moneda: null, activo: true, contacto_compras: false },
+    { nombre: "Proveedor Dormido", moneda: "PEN", activo: false, contacto_compras: true },
   ],
   agrupadores: AGRUPADORES,
 });
@@ -263,7 +263,7 @@ describe("entradas a la plantilla en pantalla", () => {
   });
 
   const nueva = (extra: Partial<Parameters<typeof NuevaCompra>[0]> = {}) =>
-    html(createElement(NuevaCompra, { catalogo: catalogoCaptura(), proveedores: [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", moneda: "USD" }], viajes: [], viajeInicial: "", hoy: "2026-12-04", onCreada: noop, onSalir: noop, ...extra }));
+    html(createElement(NuevaCompra, { catalogo: catalogoCaptura(), proveedores: [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", moneda: "USD", contacto_compras: true }], viajes: [], viajeInicial: "", hoy: "2026-12-04", onCreada: noop, onSalir: noop, ...extra }));
 
   it("Nueva compra ofrece «Subir desde Excel» y «Descargar plantilla» solo si se le pasa la vía del importador", () => {
     const con = nueva({ subirExcel: { onSubir: noop } });

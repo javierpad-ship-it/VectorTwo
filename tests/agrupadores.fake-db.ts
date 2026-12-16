@@ -89,6 +89,8 @@ export function iniciarAgrupadores(opciones: { caso1?: boolean } = {}): void {
   reiniciarEscenario({ sembrar: false });
   sembrar(registrosC101(), registrosC102(), registrosC103());
   tabla("proveedores").push({ id: PROVEEDOR_AGR.taller, codigo: null, nombre: "Taller Lima Centro", activo: true, es_intercompany: false });
+  // 08k (§5.0): Taller Lima Centro se importa en las pruebas: gana un contacto que sirve para compras.
+  tabla("proveedor_contactos").push({ id: "a2000000-0000-4000-8000-0000000000c3", proveedor_id: PROVEEDOR_AGR.taller, nombre: "Tania Taller", telefono: "01 444 5566", correo: "tania@taller.ejemplo.pe", activo: true, es_principal: true, orden: 0 });
   for (const c of tabla("compras")) c.viaje_id = null;
   tabla("compras").find((c) => c.numero === "C-000101")!.viaje_id = viaje261001().id;
   tabla("perfiles").push(...Object.values(PERFILES_AGR).map((p) => ({ ...p, activo: true })), { id: PERFIL_AGR.c3, email: CORREO_PERFIL_AGR.c3, nombre: "Comprador C3", rol: "comprador", activo: false });

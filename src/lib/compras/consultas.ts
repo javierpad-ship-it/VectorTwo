@@ -157,6 +157,29 @@ export function leerProveedoresDb(db: Db): Promise<Resultado<ProveedorDb[]>> {
   return leerTodo<ProveedorDb>((d, h) => db.from("proveedores").select("*").order("nombre").order("id").range(d, h));
 }
 
+/** Lo que la regla del contacto obligatorio (08k) mira de cada contacto: nunca se devuelve a la pantalla desde Compras. */
+export type ContactoParaComprasDb = Pick<Tables<"proveedor_contactos">, "id" | "proveedor_id" | "nombre" | "telefono" | "correo" | "activo">;
+
+const COLUMNAS_CONTACTO_COMPRAS = "id, proveedor_id, nombre, telefono, correo, activo";
+
+/**
+ * Los contactos de los proveedores (08k, §2.3), siempre FRESCOS (sin caché: completar un contacto y reintentar funciona al instante, R12).
+ * `null` = de todos (catálogo del importador y de la captura, lista de compras: unas decenas de filas, paginadas con orden estable); con
+ * ids, solo los de esos proveedores (en tandas: viajan en la URL).
+ */
+export async function leerContactosParaCompras(db: Db, proveedorIds: readonly string[] | null): Promise<Resultado<ContactoParaComprasDb[]>> {
+  if (proveedorIds === null) {
+    return leerTodo<ContactoParaComprasDb>((d, h) => db.from("proveedor_contactos").select(COLUMNAS_CONTACTO_COMPRAS).order("id").range(d, h));
+  }
+  const salida: ContactoParaComprasDb[] = [];
+  for (const tanda of enTandas([...new Set(proveedorIds)], TANDA_IN)) {
+    const r = await leerTodo<ContactoParaComprasDb>((d, h) => db.from("proveedor_contactos").select(COLUMNAS_CONTACTO_COMPRAS).in("proveedor_id", tanda).order("id").range(d, h));
+    if (r.error) return { data: [], error: r.error };
+    salida.push(...r.data);
+  }
+  return { data: salida, error: null };
+}
+
 /** Los meses con carga publicada (`aaaa-mm`): de ahí sale el último mes publicado `k'` (con `hastaPorDefecto`). */
 export async function leerMesesPublicados(db: Db): Promise<Resultado<string[]>> {
   const r = await leerTodo<{ id: string; periodo: string }>((d, h) =>

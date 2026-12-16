@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 /**
  * Diálogo modal sobre el elemento nativo `<dialog>`: el navegador atrapa el
@@ -13,6 +14,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
  * el elemento que lo abrió ya no existe al cerrarse (p. ej. el botón de una
  * fila que desapareció al releer la lista), `focoAlCerrar` dice adónde va el
  * foco en su lugar, para que no caiga en `<body>`.
+ *
+ * 08k: `pantallaCompleta` lo pone a pantalla completa en el celular (barra de botones fija abajo); `enPortal` lo monta en `<body>` (para
+ * abrir un diálogo con su propio `<form>` desde dentro de otro formulario sin anidar formularios). Sin DOM (render de prueba en node) se pinta
+ * en su sitio.
  */
 export function Modal({
   titulo,
@@ -22,6 +27,8 @@ export function Modal({
   ancho = "max-w-4xl",
   pie,
   focoAlCerrar,
+  pantallaCompleta = false,
+  enPortal = false,
   children,
 }: {
   titulo: string;
@@ -34,6 +41,10 @@ export function Modal({
   pie?: ReactNode;
   /** Adónde va el foco al cerrar si el elemento que lo abrió ya no está en la página; se llama al cerrar (lee el DOM de ese momento). */
   focoAlCerrar?: () => HTMLElement | null | undefined;
+  /** En el celular (< 640 px) ocupa toda la pantalla, sin bordes redondeados. */
+  pantallaCompleta?: boolean;
+  /** Se monta en `<body>` (fuera del formulario de quien lo abre). */
+  enPortal?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -65,7 +76,7 @@ export function Modal({
     };
   }, [abridor]);
 
-  return (
+  const dialogo = (
     <dialog
       ref={ref}
       aria-labelledby={idTitulo}
@@ -87,9 +98,11 @@ export function Modal({
         pulsoEnFondo.current = false;
         if (cerrable && pulsoAhi && e.target === e.currentTarget) onCerrar();
       }}
-      className={`m-auto w-[calc(100%-2rem)] ${ancho} overflow-hidden rounded-xl border border-borde bg-superficie p-0 text-tinta shadow-xl backdrop:bg-black/40`}
+      className={`m-auto w-[calc(100%-2rem)] ${ancho} overflow-hidden rounded-xl border border-borde bg-superficie p-0 text-tinta shadow-xl backdrop:bg-black/40${
+        pantallaCompleta ? " max-sm:m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0" : ""
+      }`}
     >
-      <div className="flex max-h-[90vh] flex-col">
+      <div className={`flex max-h-[90vh] flex-col${pantallaCompleta ? " max-sm:h-full max-sm:max-h-none" : ""}`}>
         <header className="flex items-start justify-between gap-4 border-b border-borde px-5 py-4">
           <div>
             <h2 id={idTitulo} className="text-base font-semibold text-tinta">
@@ -116,4 +129,5 @@ export function Modal({
       </div>
     </dialog>
   );
+  return enPortal && typeof document !== "undefined" ? createPortal(dialogo, document.body) : dialogo;
 }

@@ -1,4 +1,6 @@
-import type { AccionOcImportacion, MotivoOcImportacion, MotivoOmisionCompra } from "@/lib/compras/tipos-api";
+import { claveProveedor } from "@/lib/compras/proveedores";
+import type { AccionOcImportacion, MotivoOcImportacion, MotivoOmisionCompra, ProveedorPorResolverApi, ReporteImportacionComprasApi } from "@/lib/compras/tipos-api";
+import { textoParecido } from "@/components/proveedores/vista-proveedores";
 
 /**
  * Motivos por los que el importador de compras omite una fila (ficha 08 §4.7 y §0.13), en castellano llano. El tipo `Record` obliga a
@@ -53,6 +55,9 @@ export const ETIQUETA_MOTIVO_OMISION_COMPRA: Record<MotivoOmisionCompra, string>
   compra_no_borrador: "La compra ya está confirmada o es de otra persona",
   compra_con_oc: "La compra ya tiene la OC emitida: agrégala desde el detalle de la compra, con motivo",
   compra_en_aprobacion: "La compra está en aprobación: devuélvela a negociación para agregarle líneas",
+  proveedor_sin_contacto: "El proveedor no tiene un contacto con teléfono y correo",
+  proveedor_no_registrado: "El proveedor no está en Proveedores",
+  resolucion_invalida: "El proveedor elegido ya no existe o está inactivo",
   sin_reparto: "Lote sin reparto vigente",
   mezcla_sin_filas: "Lote de varias marcas sin filas",
   mezcla_no_suma_100: "La mezcla no suma 100 %",
@@ -92,4 +97,123 @@ export const ETIQUETA_ACCION_OC: Record<AccionOcImportacion, { previsto: string;
 export function totalesOc(filas: readonly { accion: AccionOcImportacion }[]): { registradas: number; cambiadas: number; sinCambio: number; omitidas: number; aplicables: number } {
   const n = (a: AccionOcImportacion) => filas.filter((f) => f.accion === a).length;
   return { registradas: n("registrada"), cambiadas: n("cambiada"), sinCambio: n("sin_cambio"), omitidas: n("omitida"), aplicables: n("registrada") + n("cambiada") };
+}
+
+// ─── 08k (§3.4 y §4.6): proveedores por resolver ───
+
+/** Una resolución de la pantalla: para este nombre del archivo, usar este proveedor (elegido entre los parecidos, otro activo o creado ahí). */
+export type ResolucionImportacion = { nombre: string; proveedor: { id: string; nombre: string } };
+
+/** Motivos de omisión que se resuelven en el bloque «Proveedores por resolver». */
+export const MOTIVOS_PROVEEDOR_POR_RESOLVER: ReadonlySet<MotivoOmisionCompra> = new Set(["proveedor_no_registrado", "proveedor_sin_contacto", "resolucion_invalida"]);
+
+/** La lista con la resolución de `nombre` puesta (o reemplazada), comparando como la API (`claveProveedor`). */
+export function conResolucion(lista: readonly ResolucionImportacion[], nombre: string, proveedor: { id: string; nombre: string }): ResolucionImportacion[] {
+  const clave = claveProveedor(nombre);
+  return [...lista.filter((r) => claveProveedor(r.nombre) !== clave), { nombre, proveedor: { id: proveedor.id, nombre: proveedor.nombre } }];
+}
+
+/** La lista sin la resolución de `nombre` («Cambiar»). */
+export const sinResolucion = (lista: readonly ResolucionImportacion[], nombre: string): ResolucionImportacion[] => lista.filter((r) => claveProveedor(r.nombre) !== claveProveedor(nombre));
+
+/** Lo que viaja en el cuerpo (`resoluciones_proveedor`); sin resoluciones no viaja. */
+export const cuerpoResoluciones = (lista: readonly ResolucionImportacion[]): { nombre: string; proveedor_id: string }[] | undefined =>
+  lista.length === 0 ? undefined : lista.map((r) => ({ nombre: r.nombre, proveedor_id: r.proveedor.id }));
+
+/** Las resoluciones entran en la firma de la previsualización: cambiarlas obliga a previsualizar de nuevo antes de aplicar. */
+export const firmaResoluciones = (lista: readonly ResolucionImportacion[]): string =>
+  lista
+    .map((r) => `${claveProveedor(r.nombre)}=${r.proveedor.id}`)
+    .sort()
+    .join(";");
+
+/** Las resoluciones cuyo nombre ya no está por resolver: «Se usará Proveedor Norte», con [Cambiar]. */
+export function resolucionesHechas(lista: readonly ResolucionImportacion[], porResolver: readonly Pick<ProveedorPorResolverApi, "nombre">[]): ResolucionImportacion[] {
+  const pendientes = new Set(porResolver.map((p) => claveProveedor(p.nombre)));
+  return lista.filter((r) => !pendientes.has(claveProveedor(r.nombre)));
+}
+
+/** Filas que quedan fuera por proveedores sin resolver. */
+export const filasPorResolver = (porResolver: readonly Pick<ProveedorPorResolverApi, "filas">[]): number => porResolver.reduce((a, p) => a + p.filas, 0);
+
+/** «Hay 3 proveedores por resolver: sus 18 filas no se importan todavía.» (o en singular). */
+export function textoPorResolver(porResolver: readonly Pick<ProveedorPorResolverApi, "filas">[]): string {
+  const n = porResolver.length;
+  const filas = filasPorResolver(porResolver);
+  const sujeto = n === 1 ? "Hay 1 proveedor por resolver" : `Hay ${n} proveedores por resolver`;
+  const filasTxt = filas === 1 ? "su fila no se importa todavía" : `sus ${filas} filas no se importan todavía`;
+  return `${sujeto}: ${filasTxt}.`;
+}
+
+export const TEXTO_TODOS_RESUELTOS = "Todos los proveedores están resueltos.";
+
+/** El rótulo de «Aplicar» con filas pendientes por proveedor: «Aplicar · 18 filas quedan fuera por proveedores sin resolver». */
+export function textoAplicar(porResolver: readonly Pick<ProveedorPorResolverApi, "filas">[]): string {
+  const filas = filasPorResolver(porResolver);
+  if (filas === 0) return "Aplicar";
+  return `Aplicar · ${filas === 1 ? "1 fila queda fuera" : `${filas} filas quedan fuera`} por proveedores sin resolver`;
+}
+
+/** El título de cada tarjeta. */
+export function tituloPorResolver(p: Pick<ProveedorPorResolverApi, "nombre" | "filas" | "motivo" | "proveedor">): string {
+  const filas = p.filas === 1 ? "1 fila" : `${p.filas} filas`;
+  if (p.motivo === "no_registrado") return `«${p.nombre}» no existe en Proveedores · ${filas}`;
+  const nombre = p.proveedor?.nombre ?? p.nombre;
+  const desde = p.proveedor && claveProveedor(p.proveedor.nombre) !== claveProveedor(p.nombre) ? `«${p.nombre}» → ` : "";
+  return `${desde}${nombre} no tiene un contacto con teléfono y correo · ${filas}`;
+}
+
+/** Una opción de «¿Quisiste decir…?»: el texto del parecido y «sin contacto» si no sirve para compras. */
+export const textoOpcionParecido = (p: ProveedorPorResolverApi["parecidos"][number]): string => `${textoParecido(p)}${p.contacto_compras ? "" : " · sin contacto"}`;
+
+// ─── Foco tras una resolución (§4.1, QA 08k) ───
+
+/**
+ * La tarjeta adonde va el foco cuando vuelve la vista previa tras resolver `resuelto` (`null`: «Volver a previsualizar», sin tarjeta). Es la
+ * siguiente por resolver en el orden que tenía la lista antes (`antes`): la primera de `ahora` cuya posición anterior es igual o posterior a
+ * la de la resuelta (si la misma tarjeta sigue, p. ej. tras «Cambiar», es ella); si no hay ninguna después, la primera de `ahora`. Compara
+ * como la API (`claveProveedor`). Devuelve el nombre tal como viene en `ahora`, o `null` si no queda nada por resolver.
+ */
+export function siguientePorResolver(antes: readonly string[], resuelto: string | null, ahora: readonly string[]): string | null {
+  if (ahora.length === 0) return null;
+  const posicionAntes = new Map(antes.map((n, i) => [claveProveedor(n), i]));
+  const desde = resuelto === null ? -1 : (posicionAntes.get(claveProveedor(resuelto)) ?? -1);
+  return ahora.find((n) => (posicionAntes.get(claveProveedor(n)) ?? Number.POSITIVE_INFINITY) >= desde) ?? ahora[0];
+}
+
+/**
+ * Qué hacer con el foco tras una resolución, en cada pintada (`ImportarCompras`):
+ *  - `contenedor`: mientras recalcula (o si falló y no hay vista previa), si el foco se perdió (cayó a `<body>`, a un nodo desmontado o a un
+ *    botón deshabilitado), va al contenedor estable de la vista previa (`tabIndex=-1`, `aria-busy`);
+ *  - `destino`: volvió la vista previa y el foco sigue en el contenedor o perdido: va a la tarjeta siguiente, al encabezado del bloque o al
+ *    resumen de la vista previa (lo elige `siguientePorResolver` y lo que haya en pantalla);
+ *  - `nada`: no hay una resolución pendiente o la persona ya movió el foco a otra parte.
+ */
+export function accionFocoImportador(e: { pendiente: boolean; ocupado: boolean; hayVistaPrevia: boolean; focoPerdido: boolean; focoEnContenedor: boolean }): "contenedor" | "destino" | "nada" {
+  if (!e.pendiente) return "nada";
+  if (e.ocupado || !e.hayVistaPrevia) return e.focoPerdido ? "contenedor" : "nada";
+  return e.focoPerdido || e.focoEnContenedor ? "destino" : "nada";
+}
+
+/**
+ * R9 (pantalla): compara lo aplicado con lo que mostraba la vista previa. Aplicar vuelve a evaluar con el estado fresco, en los dos sentidos:
+ *  - filas que la vista previa dejaba fuera por el proveedor y que entraron (alguien completó el contacto entretanto): «Se importaron 4 filas
+ *    más de las que mostraba la vista previa: el proveedor completó su contacto entretanto.»;
+ *  - filas que la vista previa dejaba entrar y quedaron fuera: «Quedaron fuera 2 filas que la vista previa dejaba entrar: <motivo> (2).»
+ * Vacío si coinciden.
+ */
+export function compararAplicadoConPrevisto(previsto: Pick<ReporteImportacionComprasApi, "omitidas">, aplicado: Pick<ReporteImportacionComprasApi, "omitidas">): string[] {
+  const antes = new Map(previsto.omitidas.map((o) => [o.fila, o.motivo]));
+  const despues = new Map(aplicado.omitidas.map((o) => [o.fila, o.motivo]));
+  const mas = [...antes].filter(([fila, motivo]) => MOTIVOS_PROVEEDOR_POR_RESOLVER.has(motivo) && !despues.has(fila)).length;
+  const menos = [...despues].filter(([fila]) => !antes.has(fila));
+  const textos: string[] = [];
+  if (mas > 0) textos.push(`Se importaron ${mas === 1 ? "1 fila más" : `${mas} filas más`} de las que mostraba la vista previa: el proveedor completó su contacto entretanto.`);
+  if (menos.length > 0) {
+    const porMotivo = new Map<MotivoOmisionCompra, number>();
+    for (const [, motivo] of menos) porMotivo.set(motivo, (porMotivo.get(motivo) ?? 0) + 1);
+    const detalle = [...porMotivo].map(([m, n]) => `${ETIQUETA_MOTIVO_OMISION_COMPRA[m]} (${n})`).join("; ");
+    textos.push(`Quedaron fuera ${menos.length === 1 ? "1 fila" : `${menos.length} filas`} que la vista previa dejaba entrar: ${detalle}.`);
+  }
+  return textos;
 }

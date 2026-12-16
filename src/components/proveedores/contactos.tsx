@@ -4,12 +4,12 @@ import { Button } from "@/components/ui/button";
 import { idCampo } from "@/components/ui/errores-formulario";
 import { Field, Input } from "@/components/ui/form";
 import { MAX_CONTACTOS_POR_PROVEEDOR } from "@/lib/proveedores/constantes";
-import { contactoVacio, marcarPrincipal, type BorradorContacto } from "./vista-proveedores";
+import { contactoVacio, marcarPrincipal, textoFaltantesContacto, type BorradorContacto } from "./vista-proveedores";
 
 /**
  * Los contactos de un proveedor (08c, §4.2): una tarjeta por contacto con nombre (obligatorio), cargo, teléfono, correo y la radio «Principal», y
  * «+ Agregar contacto» hasta 20. Se guardan junto con la ficha, en una sola transacción. `errores` trae los mensajes por
- * `contactos.<fila>.<campo>`.
+ * `contactos.<fila>.<campo>`. 08k (§4.1): con `marcarFaltantes`, cada contacto que no sirve para compras dice qué le falta («falta teléfono»).
  */
 export function Contactos({
   contactos,
@@ -17,6 +17,7 @@ export function Contactos({
   deshabilitado = false,
   onCambiar,
   base,
+  marcarFaltantes = false,
 }: {
   /** UX 10 · A5: con él, cada control lleva `id={idCampo(base, "contactos.<fila>.<campo>")}` (destino del resumen de errores). */
   base?: string;
@@ -24,16 +25,25 @@ export function Contactos({
   errores: Record<string, string>;
   deshabilitado?: boolean;
   onCambiar: (contactos: BorradorContacto[]) => void;
+  /** 08k: junto al rótulo de cada contacto que no sirve para compras, «falta teléfono», «falta correo»… */
+  marcarFaltantes?: boolean;
 }) {
   const id = (clave: string) => (base ? idCampo(base, clave) : undefined);
   const cambiar = (clave: string, cambio: Partial<BorradorContacto>) => onCambiar(contactos.map((c) => (c.clave === clave ? { ...c, ...cambio } : c)));
   return (
     <div className="space-y-3">
       {errores.contactos && <p className="text-xs font-medium text-alerta">{errores.contactos}</p>}
-      {contactos.length === 0 && <p className="text-sm text-tinta-suave">Sin contactos todavía. Un proveedor con al menos un contacto cuenta como ficha completa.</p>}
-      {contactos.map((c, i) => (
+      {contactos.length === 0 && (
+        <p className="text-sm text-tinta-suave">Sin contactos todavía. La ficha está completa (y sirve para cargar compras) con al menos un contacto con teléfono y correo.</p>
+      )}
+      {contactos.map((c, i) => {
+        const faltan = marcarFaltantes ? textoFaltantesContacto(c) : null;
+        return (
         <fieldset key={c.clave} className="space-y-3 rounded-lg border border-borde p-3" disabled={deshabilitado}>
-          <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-tinta-suave">Contacto {i + 1}</legend>
+          <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-tinta-suave">
+            Contacto {i + 1}
+            {faltan && <span className="ml-2 font-medium normal-case tracking-normal text-alerta">· {faltan}</span>}
+          </legend>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Nombre" obligatorio id={id(`contactos.${i}.nombre`)} error={errores[`contactos.${i}.nombre`]}>
               <Input value={c.nombre} maxLength={120} aria-invalid={Boolean(errores[`contactos.${i}.nombre`])} onChange={(e) => cambiar(c.clave, { nombre: e.target.value })} />
@@ -58,7 +68,8 @@ export function Contactos({
             </Button>
           </div>
         </fieldset>
-      ))}
+        );
+      })}
       <Button variante="secundario" onClick={() => onCambiar([...contactos, contactoVacio()])} disabled={deshabilitado || contactos.length >= MAX_CONTACTOS_POR_PROVEEDOR}>
         + Agregar contacto
       </Button>

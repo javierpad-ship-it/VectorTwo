@@ -148,6 +148,7 @@ export function borradorC20(): CompraApi {
 }
 
 export const vistaPreviaConExceso = (): VistaPreviaConfirmarApi => ({
+  proveedor_sin_contacto: null,
   excede_tope: [{ linea_id: LINEA.c12, fila: "HOMBRE · URBANO · DENIM × RECONOCIDO", periodo: "2026-11", imi: 15.1, exceso: 1127 }],
   exceso_evaluado: true,
   sin_reparto: [],

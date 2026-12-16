@@ -5,6 +5,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Chips } from "@/components/ui/chips";
+import { ChipFiltro } from "@/components/ui/chip-filtro";
 import { DataTable, type Columna } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Select } from "@/components/ui/form";
@@ -15,6 +16,7 @@ import { DetalleProveedor } from "@/components/proveedores/detalle-proveedor";
 import { FormularioProveedor } from "@/components/proveedores/formulario-proveedor";
 import {
   contactoPrincipal,
+  contarSinContacto,
   faltanDeListado,
   FILTROS_INICIALES,
   filtrarProveedores,
@@ -30,6 +32,7 @@ import {
   type EstadoFiltro,
   type FiltrosProveedores,
   type PestanaProveedor,
+  TEXTO_SIN_CONTACTO_COMPRAS,
 } from "@/components/proveedores/vista-proveedores";
 import { puedeCambiarIntercompany, puedeExportarProveedores } from "@/lib/proveedores/reglas";
 import type { Rol } from "@/lib/auth/roles";
@@ -45,6 +48,8 @@ type Mensaje = { tono: "exito" | "info"; texto: string };
  * Proveedores (`/compras/proveedores`, ficha 08c §4.2). Los tres roles ven y crean/editan (decisión 28); desactivar, reactivar y eliminar
  * son de admin y planner, y marcar «intercompany» también (la API lo exige: aquí solo se ocultan los botones). Lista con búsqueda y filtros
  * (activos / inactivos / todos, país, intercompany), «Ficha incompleta», Excel (solo admin, 0.35.6); detalle con historial; alta y edición en un diálogo.
+ * 08k (§4.8): badge «Sin contacto para compras» y el chip «Sin contacto para compras (N)» (cuenta los del estado elegido; con él activo, la
+ * lista va por «Compras» de mayor a menor: primero los que más compras desbloquean). Lo ven los cuatro roles.
  */
 export function ProveedoresPanel({ rol }: { rol: Rol }) {
   const lista = useColeccion<ProveedorListadoApi>("/api/compras/proveedores");
@@ -65,7 +70,8 @@ export function ProveedoresPanel({ rol }: { rol: Rol }) {
   const paises = useMemo(() => paisesDe(lista.datos), [lista.datos]);
   const puertos = useMemo(() => [...new Set(lista.datos.map((p) => p.puerto_embarque).filter((x): x is string => Boolean(x)))].sort((a, b) => a.localeCompare(b, "es")), [lista.datos]);
   const conteo = useMemo(() => ({ activos: lista.datos.filter((p) => p.activo).length, inactivos: lista.datos.filter((p) => !p.activo).length, todos: lista.datos.length }), [lista.datos]);
-  const hayFiltros = filtros.q !== "" || filtros.pais !== "" || filtros.intercompany || filtros.estado !== "activos";
+  const sinContacto = useMemo(() => contarSinContacto(lista.datos, filtros.estado), [lista.datos, filtros.estado]);
+  const hayFiltros = filtros.q !== "" || filtros.pais !== "" || filtros.intercompany || filtros.sinContacto || filtros.estado !== "activos";
 
   async function guardado(ficha: ProveedorFichaApi) {
     const eraNuevo = formulario?.ficha === null;
@@ -106,9 +112,10 @@ export function ProveedoresPanel({ rol }: { rol: Rol }) {
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
             {p.codigo && <span className="text-xs text-tinta-suave">{p.codigo}</span>}
             {p.es_intercompany && <Badge tono="marca">Intercompany</Badge>}
+            {!p.contacto_compras && <Badge tono="alerta">{TEXTO_SIN_CONTACTO_COMPRAS}</Badge>}
             {!p.completo && (
               <span title={textoFaltan(faltanDeListado(p))}>
-                <Badge tono="alerta">Ficha incompleta</Badge>
+                <Badge tono="aviso">Ficha incompleta</Badge>
               </span>
             )}
           </div>
@@ -242,8 +249,14 @@ export function ProveedoresPanel({ rol }: { rol: Rol }) {
               { id: "todos", label: "Todos", conteo: conteo.todos },
             ]}
           />
-          <Switch checked={filtros.intercompany} onChange={(intercompany) => setFiltros({ ...filtros, intercompany })} label="Solo intercompany" />
+          <div className="flex flex-wrap items-center gap-3">
+            <ChipFiltro activo={filtros.sinContacto} onCambiar={(sinContacto) => setFiltros({ ...filtros, sinContacto })}>
+              {TEXTO_SIN_CONTACTO_COMPRAS} ({sinContacto})
+            </ChipFiltro>
+            <Switch checked={filtros.intercompany} onChange={(intercompany) => setFiltros({ ...filtros, intercompany })} label="Solo intercompany" />
+          </div>
         </div>
+        {filtros.sinContacto && <p className="text-xs text-tinta-suave">Ordenados por compras, de más a menos: primero los que más compras desbloquean al completar su contacto.</p>}
       </section>
 
       <p className="text-sm text-tinta-suave" aria-live="polite">
@@ -283,7 +296,8 @@ export function ProveedoresPanel({ rol }: { rol: Rol }) {
                   <p className="mt-1 text-sm text-tinta-suave">{textoUbicacion(p)}</p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {p.es_intercompany && <Badge tono="marca">Intercompany</Badge>}
-                    {!p.completo && <Badge tono="alerta">Ficha incompleta</Badge>}
+                    {!p.contacto_compras && <Badge tono="alerta">{TEXTO_SIN_CONTACTO_COMPRAS}</Badge>}
+                    {!p.completo && <Badge tono="aviso">Ficha incompleta</Badge>}
                   </div>
                   <details className="mt-2 text-sm">
                     <summary className="cursor-pointer py-1 text-tinta-suave">Ver más</summary>

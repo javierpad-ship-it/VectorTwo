@@ -17,12 +17,14 @@ import {
   type OpcionesImportacion,
   type ResultadoPrevisualizacion,
 } from "@/lib/compras/importar";
-import { COMPRA, MARCA_M8, NODO_M8, PROVEEDOR, filasImportacionEjemplo, filasMezclaEjemplo, reporteImportacionEjemplo } from "./compras.fixture";
+import { COMPRA, MARCA_M8, NODO_M8, PROVEEDOR, RESOLUCION_FERIA_SURR, filasImportacionEjemplo, filasMezclaEjemplo, reporteImportacionEjemplo } from "./compras.fixture";
 import { ACTOR, BETA_V2, EQ_M8, estadoImportacionBase } from "./compras.estado.fixture";
 
 /** Regla 18 de la ficha 08 (importador de carga inicial por clave natural) y casos 13 y 28. */
 
-const OPC: OpcionesImportacion = { carga_inicial: true, k_prima: "2026-09" };
+/** 08k: «Feria Surr» (fila 3 y 6 del ejemplo) no está en Proveedores; la persona la resuelve a Feria Sur. */
+const OPC: OpcionesImportacion = { carga_inicial: true, k_prima: "2026-09", resoluciones: [RESOLUCION_FERIA_SURR] };
+const SIN_RESOLVER: OpcionesImportacion = { carga_inicial: true, k_prima: "2026-09" };
 
 const fila = (p: Partial<FilaImportacionCompra> = {}): FilaImportacionCompra => ({
   proveedor: "Proveedor Norte",
@@ -66,8 +68,9 @@ const comoExistentes = (r: ResultadoPrevisualizacion, estadoCompra: LineaExisten
 
 describe("el caso 13: la plantilla de seis filas", () => {
   const r = previsualizar(filasImportacionEjemplo());
+  const sinResolver = previsualizar(filasImportacionEjemplo(), estadoImportacionBase(), SIN_RESOLVER);
 
-  it("deja tres líneas nuevas en dos compras y tres omitidas", () => {
+  it("con «Feria Surr» resuelta a Feria Sur deja tres líneas nuevas en dos compras y tres omitidas, sin proveedores a crear ni por resolver", () => {
     expect(r.reporte.totales).toEqual({ recibidas: 6, procesadas: 3, omitidas: 3, nuevas: 3, iguales: 0, cambiadas: 0 });
     expect(r.reporte.omitidas.map((o) => [o.fila, o.motivo])).toEqual([
       [4, "marca_y_agrupacion"],
@@ -78,12 +81,16 @@ describe("el caso 13: la plantilla de seis filas", () => {
       ["Proveedor Norte", "PO-2211", 2, 2],
       ["Feria Sur", "FS-001", 1, 1],
     ]);
-    expect(r.reporte.proveedores_a_crear).toEqual(["Feria Sur"]);
+    expect(r.reporte.proveedores_a_crear).toEqual([]);
+    expect(r.reporte.proveedores_por_resolver).toEqual([]);
+    expect(r.compras.map((c) => c.proveedor_id)).toEqual([PROVEEDOR.norte, PROVEEDOR.feria]);
   });
 
-  it("coincide con el reporte de ejemplo de T0 en totales, omitidas y compras", () => {
+  it("sin resolver, coincide con el reporte de ejemplo de T0 en totales, omitidas, compras y proveedores por resolver (08k)", () => {
+    const r = sinResolver;
     const ejemplo = reporteImportacionEjemplo();
     expect(r.reporte.totales).toEqual(ejemplo.totales);
+    expect(r.reporte.proveedores_por_resolver).toEqual(ejemplo.proveedores_por_resolver);
     expect(r.reporte.omitidas.map((o) => [o.fila, o.motivo, o.detalle])).toEqual(ejemplo.omitidas.map((o) => [o.fila, o.motivo, o.detalle]));
     expect(r.reporte.compras_a_crear).toEqual(ejemplo.compras_a_crear);
     expect(r.reporte.proveedores_a_crear).toEqual(ejemplo.proveedores_a_crear);
@@ -454,7 +461,9 @@ describe("omisiones de la fila", () => {
   it("PROVEEDOR de más de 120 caracteres y REFERENCIA de más de 80 se omiten; en el tope exacto pasan", () => {
     expect(motivos(previsualizar([fila({ proveedor: "P".repeat(121) })]))).toEqual(["proveedor_largo"]);
     expect(motivos(previsualizar([fila({ referencia: "R".repeat(81) })]))).toEqual(["referencia_larga"]);
-    expect(motivos(previsualizar([fila({ proveedor: "P".repeat(120), referencia: "R".repeat(80) })]))).toEqual([]);
+    // 08k: un nombre que no está en Proveedores se omite; aquí se resuelve para probar solo el tope de largo.
+    const tope = { ...OPC, resoluciones: [{ nombre: "P".repeat(120), proveedor_id: PROVEEDOR.norte }] };
+    expect(motivos(previsualizar([fila({ proveedor: "P".repeat(120), referencia: "R".repeat(80) })], estadoImportacionBase(), tope))).toEqual([]);
   });
 
   it("la misma clave dos veces → linea_repetida con la fila original; manda la primera válida", () => {
@@ -479,7 +488,7 @@ describe("omisiones de la fila", () => {
 
   it("un proveedor desactivado no recibe compras", () => {
     const estado = estadoImportacionBase();
-    estado.proveedores = [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", activo: false }];
+    estado.proveedores = [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", activo: false, contacto_compras: true }];
     expect(motivos(previsualizar([fila()], estado))).toEqual(["proveedor_inactivo"]);
   });
 
@@ -623,12 +632,14 @@ describe("marcas: miembros y avisos de destino directo", () => {
 describe("plan y argumentos de importar_compra", () => {
   const r = previsualizar(filasImportacionEjemplo());
 
-  it("proveedor existente va por id y uno nuevo por nombre; los meses van como aaaa-mm-01", () => {
+  it("todo proveedor va por id (08k: el importador ya no crea proveedores, tampoco el resuelto); los meses van como aaaa-mm-01", () => {
     const [norte, feria] = r.compras;
     expect(payloadImportarCompra(norte)).toMatchObject({ proveedor_id: PROVEEDOR.norte, referencia: "PO-2211", fecha_compra: "2026-10-14", moneda: "PEN", origen: "carga_inicial", estado: "confirmada" });
-    expect(payloadImportarCompra(norte)).not.toHaveProperty("proveedor_nombre");
-    expect(payloadImportarCompra(feria)).toMatchObject({ proveedor_nombre: "Feria Sur", proveedor_es_intercompany: false });
-    expect(payloadImportarCompra(feria)).not.toHaveProperty("proveedor_id");
+    expect(payloadImportarCompra(feria)).toMatchObject({ proveedor_id: PROVEEDOR.feria, referencia: "FS-001" });
+    for (const c of [norte, feria]) {
+      expect(payloadImportarCompra(c)).not.toHaveProperty("proveedor_nombre");
+      expect(payloadImportarCompra(c)).not.toHaveProperty("proveedor_es_intercompany");
+    }
     expect(payloadImportarCompra(norte).lineas[0].entregas).toEqual([
       { periodo: "2026-11-01", unidades: 300, origen: "importada" },
       { periodo: "2026-12-01", unidades: 200, origen: "importada" },
@@ -669,16 +680,20 @@ describe("plan y argumentos de importar_compra", () => {
     expect(previsualizar(filasImportacionEjemplo())).toEqual(r);
   });
 
-  it("una compra con solo líneas omitidas o iguales no genera plan ni proveedor nuevo", () => {
+  it("una compra con solo líneas omitidas por otro motivo no genera plan ni proveedor por resolver", () => {
     const solo = previsualizar([fila({ proveedor: "Taller Nuevo", unidades: "0" })]);
     expect(solo.compras).toEqual([]);
     expect(solo.reporte.proveedores_a_crear).toEqual([]);
+    expect(solo.reporte.proveedores_por_resolver).toEqual([]);
   });
 
-  it("el mismo proveedor nuevo en dos compras se informa una sola vez", () => {
+  it("08k: el mismo proveedor no registrado en dos compras se informa una sola vez por resolver, con sus filas, y no se crea", () => {
     const dos = previsualizar([fila({ proveedor: "Taller Nuevo" }), fila({ proveedor: "taller nuevo", referencia: "PO-2" })]);
-    expect(dos.reporte.proveedores_a_crear).toEqual(["Taller Nuevo"]);
-    expect(dos.compras).toHaveLength(2);
+    expect(dos.reporte.proveedores_a_crear).toEqual([]);
+    expect(dos.compras).toEqual([]);
+    expect(motivos(dos)).toEqual(["proveedor_no_registrado", "proveedor_no_registrado"]);
+    expect(dos.reporte.proveedores_por_resolver).toHaveLength(1);
+    expect(dos.reporte.proveedores_por_resolver[0]).toMatchObject({ nombre: "Taller Nuevo", filas: 2, motivo: "no_registrado", proveedor: null });
   });
 });
 
@@ -736,7 +751,7 @@ describe("08b-1b · F14 y F16: una compra por proveedor y viaje, llegada en dici
   const cotv = (p: Partial<FilaImportacionCompra>): FilaImportacionCompra => fila({ moneda: "USD", llegada: "2026-12", tallas: "", destino: "", ...p });
   const norte = (ordinal: string, unidades: string, extra: Partial<FilaImportacionCompra> = {}) => cotv({ referencia: "COTV-261001-1", fecha_compra: "2026-07-06", linea_ordinal: ordinal, unidades, ...extra });
   const feria = cotv({ proveedor: "Feria Sur", referencia: "COTV-261001-2", fecha_compra: "2026-07-10", linea_ordinal: "1", unidades: "500" });
-  const estadoDosProveedores = (): EstadoImportacionCompras => ({ ...estadoImportacionBase(), proveedores: [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", codigo: "PN", activo: true, es_intercompany: false }, { id: PROVEEDOR.feria, nombre: "Feria Sur", activo: true, es_intercompany: false }] });
+  const estadoDosProveedores = (): EstadoImportacionCompras => ({ ...estadoImportacionBase(), proveedores: [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", codigo: "PN", activo: true, es_intercompany: false, contacto_compras: true }, { id: PROVEEDOR.feria, nombre: "Feria Sur", activo: true, es_intercompany: false, contacto_compras: true }] });
 
   it("F14: dos filas de Proveedor Norte con la misma REFERENCIA y una de Feria Sur dan DOS compras, con entregas dic-26 sin embarque", () => {
     const r = previsualizar([norte("1", "300"), norte("2", "200"), feria], estadoDosProveedores());
@@ -778,7 +793,7 @@ describe("08b-1b · F31 y F32: la columna OC del importador de compras", () => {
   const n1 = (ordinal: string, oc?: string) => cotv({ referencia: "COTV-261001-1", fecha_compra: "2026-07-06", linea_ordinal: ordinal, unidades: "100", ...(oc === undefined ? {} : { oc }) });
   const n2 = (ordinal: string, oc?: string) => cotv({ referencia: "COTV-261001-1-2", fecha_compra: "2026-07-06", linea_ordinal: ordinal, unidades: "100", ...(oc === undefined ? {} : { oc }) });
   const fs = (ordinal: string, oc?: string) => cotv({ proveedor: "Feria Sur", referencia: "COTV-261001-2", fecha_compra: "2026-07-10", linea_ordinal: ordinal, unidades: "100", ...(oc === undefined ? {} : { oc }) });
-  const proveedores = [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", codigo: "PN", activo: true, es_intercompany: false }, { id: PROVEEDOR.feria, nombre: "Feria Sur", activo: true, es_intercompany: false }];
+  const proveedores = [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", codigo: "PN", activo: true, es_intercompany: false, contacto_compras: true }, { id: PROVEEDOR.feria, nombre: "Feria Sur", activo: true, es_intercompany: false, contacto_compras: true }];
 
   /** El estado después de haber importado `filas` una vez: sus compras ya existen (con el número de OC que se diga). */
   function existente(filas: FilaImportacionCompra[], compras: { clave: string; id: string; numero: string; proveedor_id: string; referencia: string; numero_oc?: string | null; estado?: "borrador" | "confirmada"; perfil_id?: string | null }[]): EstadoImportacionCompras {

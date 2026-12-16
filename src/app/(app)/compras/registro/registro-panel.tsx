@@ -31,7 +31,9 @@ import { AvisosFiltros, BotonQuitarFiltros, ConteoFiltros } from "@/components/c
 import { BarraFiltrosCompras, ID_BARRA_COMPRAS } from "@/components/compras/barra-filtros-compras";
 import { alcanceInicial, alcanceTrasCerrarDetalle, catalogoDeArbol, necesitaCombinaciones, normalizarCascada } from "@/components/compras/filtros-compartidos";
 import { descargarCompras } from "@/components/compras/descarga";
-import { DetalleCompra } from "@/components/compras/detalle-compra";
+import { DetalleCompra, ID_BOTON_AGREGAR_LINEA, ID_BOTON_EMITIR_OC } from "@/components/compras/detalle-compra";
+import { useRecomprobarContacto } from "@/components/compras/use-recomprobar-contacto";
+import { DialogoContactoProveedor } from "@/components/proveedores/dialogo-contacto-proveedor";
 import { DialogoConfirmarCompra } from "@/components/compras/dialogo-confirmar-compra";
 import { DialogoEtapa } from "@/components/compras/dialogo-etapa";
 import { DialogoMoverLlegada } from "@/components/compras/dialogo-mover-llegada";
@@ -88,6 +90,8 @@ type Dialogo =
   // 08h §12.6: el correo a SA (`respaldo` = directo a «envíalo desde tu correo») y la respuesta de SA anotada por correo.
   | { tipo: "correoSa"; modo: "normal" | "respaldo" }
   | { tipo: "respuestaSa"; modo: RespuestaSa }
+  // 08k §4.3: «Completar contacto» desde el aviso del detalle (la ficha del proveedor en un diálogo).
+  | { tipo: "contactoProveedor" }
   | null;
 /** `acciones`: botones dentro del aviso (08h §12.6: «Reenviar a SA…» o «Enviar a SA por correo…» tras aprobar como JPA). */
 /** `volver`: 08i §4.5, el enlace «Volver al hueco» dentro del aviso de la compra creada desde un hueco. */
@@ -288,6 +292,10 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
   }
 
   const compraAbierta = detalle.datos;
+  // 08k §4.1: con el aviso de «sin contacto» a la vista y ningún diálogo abierto (los diálogos recomprueban lo suyo), al volver a la pestaña se
+  // lee una vez el proveedor; si ya tiene contacto, se recarga la compra.
+  const conAvisoContacto = parametros.compra !== null && compraAbierta !== null && !compraAbierta.proveedor.contacto_compras && compraAbierta.estado !== "cancelada" && dialogo === null;
+  useRecomprobarContacto(conAvisoContacto && compraAbierta ? [compraAbierta.proveedor.id] : [], recargarTodo);
   // UX 3 (§3.2.2 punto 7, M-10): al cerrar el detalle de una compra que no es mía, sin `mio` en la URL y con «Mis compras» efectivo, la
   // lista pasa a «Todas» para que se vea esa compra. Mientras «Mis…» todavía responde se supone «mias»: un `mio=0` de más no cambia nada a
   // quien no tiene el alcance. Sin la compra cargada no se sabe si es mía, y no se toca.
@@ -335,6 +343,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             catalogo={captura.catalogo}
             proveedores={captura.proveedores}
             onProveedorCreado={proveedorCreado}
+            onProveedorActualizado={proveedorCreado}
             viajes={opcionesAgrupadores.datos?.viajes ?? null}
             altaViaje={{ asignables: opcionesAgrupadores.datos?.asignables ?? viajes.datos?.asignables ?? [], perfilId, onRecargar: recargarViajes }}
             viajeInicial={activo.valor === VIAJE_TODOS || activo.valor === VIAJE_SIN_VIAJE ? "" : activo.valor}
@@ -437,6 +446,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
                 : undefined
             }
             onConfirmarCompra={puedeEscribir ? () => setDialogo({ tipo: "confirmar" }) : undefined}
+            onCompletarContacto={() => setDialogo({ tipo: "contactoProveedor" })}
             aprobadores={aprobadores.datos}
             onEtapa={(boton) => {
               setMensaje(null);
@@ -445,6 +455,19 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
               if (boton === "registrar_sa_aprobar" || boton === "registrar_sa_devolver") return setDialogo({ tipo: "respuestaSa", modo: boton === "registrar_sa_aprobar" ? "aprobar" : "devolver" });
               const a = accionDeBoton(boton, compraAbierta.paso_pendiente ?? pasoPendiente(etapaDeCompraApi(compraAbierta)));
               if (a) setDialogo({ tipo: "etapa", ...a });
+            }}
+          />
+        )}
+        {compraAbierta && dialogo?.tipo === "contactoProveedor" && (
+          <DialogoContactoProveedor
+            proveedor={{ id: compraAbierta.proveedor.id, nombre: compraAbierta.proveedor.nombre }}
+            focoAlCerrar={() => document.getElementById(ID_BOTON_AGREGAR_LINEA) ?? document.getElementById(ID_BOTON_EMITIR_OC)}
+            onCerrar={() => setDialogo(null)}
+            onGuardado={async (ficha) => {
+              // Una sola recarga: la compra trae el `contacto_compras` nuevo y el aviso se va (o se queda, si no alcanzó).
+              await recargarTodo();
+              setDialogo(null);
+              setMensaje({ tono: "exito", texto: `Contacto de ${ficha.nombre} guardado.` });
             }}
           />
         )}
@@ -516,6 +539,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             compra={compraAbierta}
             proveedores={captura.proveedores}
             onProveedorCreado={proveedorCreado}
+            onProveedorActualizado={proveedorCreado}
             onRecargar={recargarTodo}
             onCerrar={() => setDialogo(null)}
             onHecho={(r) => edicionHecha(`Cabecera de ${compraAbierta.numero} guardada. Queda en el historial.`, r)}

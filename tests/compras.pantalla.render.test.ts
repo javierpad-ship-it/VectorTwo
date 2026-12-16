@@ -412,15 +412,16 @@ describe("Importar compras", () => {
     expect(h).not.toMatch(/type="checkbox"[^>]*checked/);
   });
 
-  it("la previsualización muestra proveedores a crear, compras, líneas con su clasificación, avisos y las omitidas con su motivo", () => {
+  it("la previsualización muestra compras, líneas con su clasificación y las omitidas con su motivo (08k: el proveedor no registrado se omite, no se crea)", () => {
     const h = html(createElement(ReporteImportacionCompras, { titulo: "3. Previsualización", reporte: reporteImportacionEjemplo("previsualizar"), nombreArchivo: "compras.xlsx" }));
-    for (const t of ["Se crearán", "Proveedores que se crearán", "Feria Sur", "Compras (2)", "Líneas (3)", "Nueva", "exceso", "Filas con errores (3)", "Marca y agrupación a la vez", "Entregas inválidas", "Tipo no disponible todavía", "NO se cargarán"]) expect(h, t).toContain(t);
+    for (const t of ["Se crearán", "Feria Surr", "Compras (1)", "Líneas (2)", "Nueva", "Filas con errores (4)", "Marca y agrupación a la vez", "Entregas inválidas", "Tipo no disponible todavía", "El proveedor no está en Proveedores", "NO se cargarán"]) expect(h, t).toContain(t);
+    expect(h).not.toContain("Proveedores que se crearán");
   });
 
   it("el resultado lista las compras aplicadas con su número", () => {
     const h = html(createElement(ReporteImportacionCompras, { titulo: "4. Resultado", reporte: reporteImportacionEjemplo("aplicar"), nombreArchivo: "compras.xlsx" }));
     expect(h).toContain("Se crearon");
-    expect(h).toContain("Compras aplicadas (2)");
+    expect(h).toContain("Compras aplicadas (1)");
     expect(h).toContain("C-000012");
     expect(h).toContain("NO se cargaron");
   });
@@ -596,7 +597,7 @@ describe("08i · «Comprar» desde el hueco", () => {
 
   describe("«Nueva compra» con contexto de hueco", () => {
     const cat = catalogoHueco();
-    const base = { catalogo: cat, proveedores: [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", moneda: "USD" as const }], viajes: [], viajeInicial: "", hoy: FECHA_COMPRA, onCreada: noop, onSalir: noop };
+    const base = { catalogo: cat, proveedores: [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", moneda: "USD" as const, contacto_compras: true }], viajes: [], viajeInicial: "", hoy: FECHA_COMPRA, onCreada: noop, onSalir: noop };
 
     it("«← Volver al hueco», la referencia calculándose (la captura ya se usa), la línea propuesta sin agregar y «Guardar compra» habilitado", () => {
       const h = html(createElement(NuevaCompra, { ...base, hueco: { contexto: contextoDenim(), mesesTarjeta: 6, rolLimitado: false } })).replace(/<!-- -->/g, "");

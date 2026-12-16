@@ -97,8 +97,11 @@ describe("R11 · mensajes de repetido", () => {
 describe("completitud de la ficha", () => {
   it("nombra lo que falta: país, RUC, dirección y contacto", () => {
     expect(camposFaltantes({ pais: null, identificacion: null, direccion: null, contactos: [] })).toEqual(["pais", "identificacion", "direccion", "contacto"]);
-    expect(camposFaltantes({ pais: "China", identificacion: " ", direccion: "Calle 1", contactos: [{}] })).toEqual(["identificacion"]);
-    expect(camposFaltantes({ pais: "China", identificacion: "X", direccion: "Calle 1", contactos: [{}] })).toEqual([]);
+    // 08k (§2.1): «contacto» = ningún contacto sirve para compras (nombre, teléfono con 6 dígitos o más y correo).
+    const sirve = { nombre: "Ana", telefono: "999 111 222", correo: "ana@ejemplo.pe" };
+    expect(camposFaltantes({ pais: "China", identificacion: " ", direccion: "Calle 1", contactos: [sirve] })).toEqual(["identificacion"]);
+    expect(camposFaltantes({ pais: "China", identificacion: "X", direccion: "Calle 1", contactos: [sirve] })).toEqual([]);
+    expect(camposFaltantes({ pais: "China", identificacion: "X", direccion: "Calle 1", contactos: [{ ...sirve, correo: null }] })).toEqual(["contacto"]);
   });
 });
 

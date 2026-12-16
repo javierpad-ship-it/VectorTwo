@@ -1,6 +1,6 @@
 # 08k · Contacto del proveedor obligatorio para cargar compras
 
-> **Estado: especificación del `arquitecto` (opus) del 2026-12-16, ajustada el mismo día con las respuestas de Javier y cerrada con la revisión independiente del `arquitecto-revisor` (opus). Lista para construir.** La revisión dio «construible con ajustes, sin bloqueantes»; sus siete puntos importantes y diez menores están incorporados (trazabilidad en la sección «Revisión independiente (2026-12-16)»). Las preguntas que quedan (§9) traen su propuesta y no bloquean.
+> **Estado: construida, publicada en `0.35.7 · Contactos` (2026-12-16). Decisión 511. Falta el hito BE con Javier.** Especificación del `arquitecto` (opus) del 2026-12-16, ajustada el mismo día con las respuestas de Javier y cerrada con la revisión independiente del `arquitecto-revisor` (opus), que dio «construible con ajustes, sin bloqueantes» (trazabilidad en «Revisión independiente (2026-12-16)»). Las preguntas de §9 se construyeron con su propuesta. Lo que la construcción cambió respecto de esta especificación está en §11, y lo que hay que avisar al equipo, en §12.
 >
 > - **Pedido de Javier (2026-12-16):** «Quiero que le pongas una regla, para que no se pueda cargar una compra si es que los datos de contacto de ese proveedor no están creados.»
 > - **Sus respuestas del mismo día:**
@@ -9,11 +9,7 @@
 >   - **Qué cuenta como contacto creado:** un contacto del proveedor con teléfono y correo.
 > - **Numeración fija (dada por el coordinador):** ficha `08k`, **decisión 511**, **hito BE** del checklist. No son de esta ficha: la 510 y la BD (UX 12, `0.35.6`), la 509 y la BC (SEG 1, `0.36.0`), ni la 512 en adelante, la BF y la ficha `08l` (Necesidades de compra por IMI).
 > - **Sin migración y sin rutas nuevas.** Solo servicio, contratos aditivos (un campo opcional en el alta rápida de proveedores y otro en el cuerpo del importador) y pantallas (§2 y §3). La excepción de las compras ya creadas es una fecha de corte en el código, no una columna (§2.4).
-> - **Versión propuesta: la siguiente menor libre al cerrar.** Se publica después de la `0.35.6 · UX 12`:
->   - si cierra después de SEG 1, toma la **`0.37.0 · M8 k`**;
->   - si cierra antes, toma la `0.36.0 · M8 k` y SEG 1 pasa a la `0.37.0` y lo anota en su cabecera.
->
->   Es menor y no parche por la regla de la decisión 491 (que matiza la 298): es una función nueva visible, con un bloqueo, avisos, un filtro y una columna nueva en la plantilla, aunque no lleve migración ni rutas. Commits `M8:`.
+> - **Versión: `0.35.7 · Contactos`**, publicada después de la `0.35.6 · UX 12` y antes de SEG 1, que conserva la `0.36.0`. La especificación proponía una menor (`0.36.0` o `0.37.0`, por la regla de la 491); al cerrar se publicó como parche para no renumerar SEG 1, cuyas migraciones `0059` y `0060` ya estaban aplicadas con su versión anotada (§11). Commits `M8:`.
 > - **Producción a la fecha** (lectura de solo lectura del 2026-12-16; cifras aproximadas, sin nombres):
 >   - unos 54 proveedores activos: unos 21 tienen un contacto que sirve para compras y unos 33 no;
 >   - 3 proveedores tienen contactos incompletos y **hoy figuran como «completos»**; con esta entrega pasan a «Ficha incompleta» (§2.1);
@@ -285,7 +281,7 @@ type ProveedorPorResolverApi = {
 **Paso 1 · Resolver el proveedor de cada fila** (en `procesarFila`, hoy `buscarProveedor` en la línea 1143):
 
 1. Si el cuerpo trae una resolución para ese nombre (`resoluciones_proveedor`, comparando con `claveProveedor`), el proveedor de la fila es el elegido.
-   - El elegido tiene que existir y estar activo. Si no, la fila se omite con `resolucion_invalida` («El proveedor elegido para "Proveedor Nrte" ya no existe o está inactivo: vuelve a elegirlo.»).
+   - El elegido tiene que existir y estar activo. **Si no, la resolución se ignora y el proveedor se busca por nombre, como en el punto 2** (corregido tras QA, §11). Si el nombre del archivo existe, la fila sigue con ese proveedor (y, si no tiene contacto, sale `proveedor_sin_contacto`). Si no existe, la omisión `resolucion_invalida` («El proveedor elegido para «Proveedor Nrte» ya no existe o está inactivo: vuelve a elegirlo.») se decide en el paso 2, después de clasificar la fila y solo si es `nueva`: una fila `igual` o `cambiada` sigue su camino de siempre. El nombre vuelve a «Proveedores por resolver».
 2. Si no hay resolución, se busca como hoy por nombre exacto (sin distinguir mayúsculas ni espacios en los bordes).
 3. **Claves canónicas.** Cuando el proveedor sale de una resolución, la clave de la compra y la de la línea (`claveCompraImportacion` y `claveImportacion`, líneas 1150 y 1151) se arman con el **nombre del proveedor elegido**, no con el texto del archivo.
    - Así, «Proveedor Nrte» resuelto a «Proveedor Norte» produce las mismas claves que el archivo corregido.
@@ -294,7 +290,7 @@ type ProveedorPorResolverApi = {
 
 **Paso 2 · Decidir si la fila entra** (después de clasificarla, hoy línea 648, y solo si es `nueva`):
 
-1. **Nombre sin proveedor** (no existe y no hay resolución) → se omite con `proveedor_no_registrado`. El nombre entra en `proveedores_por_resolver` con `motivo: "no_registrado"` y hasta tres parecidos (`buscarParecidos(nombre, activos)` de `parecidos.ts`, umbral 0,7, cada uno con su `contacto_compras`).
+1. **Nombre sin proveedor** (no existe y no hay resolución válida) → se omite con `proveedor_no_registrado`, o con `resolucion_invalida` si traía una resolución que dejó de valer. El nombre entra en `proveedores_por_resolver` con `motivo: "no_registrado"` y hasta tres parecidos (`buscarParecidos(nombre, activos)` de `parecidos.ts`, umbral 0,7, cada uno con su `contacto_compras`).
 2. **Proveedor sin contacto para compras**, existente o elegido, cuando la fila crea una compra o agrega a una compra **no exenta** → se omite con `proveedor_sin_contacto`. El nombre entra en `proveedores_por_resolver` con `motivo: "sin_contacto"` y `proveedor` lleno. Los parecidos se llenan igual, por si fue un error de tipeo hacia el proveedor equivocado.
 3. Si no, la fila sigue como hoy.
 
@@ -402,7 +398,7 @@ No cambian. `confirmar` sigue con `requirePlanner`; las otras cuatro, con `requi
 **Botones bloqueados** (solo para quien los vería según `compra.puede`; el comprador sin permiso sigue sin verlos):
 
 - En una compra con OC: «Editar» y «Quitar» de cada línea, y «+ Agregar línea».
-- En Aprobación SA: «Emitir OC».
+- **«Emitir OC» (Aprobación SA) no se bloquea en el detalle**: abre su diálogo, y el bloqueo está **dentro del diálogo** (§4.4): el aviso arriba y el botón «Emitir OC» del diálogo con `aria-disabled` y `aria-describedby` al aviso. Así se puede escribir la OC, completar el contacto ahí mismo y emitir sin perder la OC escrita (R18 y paso 5 de §6.2). En el detalle, mientras falte el contacto, el botón «Emitir OC» solo cita el aviso con `aria-describedby` (sin `aria-disabled`), para que el lector de pantalla lo diga antes de abrir. (Corregido el 2026-12-16 tras QA: la versión anterior lo listaba entre los bloqueados del detalle.)
 - **«Editar cabecera» no se bloquea**: abre su diálogo y la regla se aplica dentro (§4.5). Es el camino para corregir una compra cargada con el proveedor equivocado.
 - Cómo se bloquean:
   - van con `aria-disabled="true"` (no con `disabled`, para que sigan enfocables), con el aspecto de deshabilitado del kit y con `aria-describedby` al texto del aviso;
@@ -595,7 +591,7 @@ Archivos de prueba previstos: `tests/proveedores.contacto-compras.test.ts` (pura
     - Ningún componente de esta entrega lleva `target="_blank"` ni enlaza a `/compras/proveedores?proveedor=` para resolver el bloqueo.
     - Detalle de compra confirmada sin contacto: «Editar», «Quitar» y «+ Agregar línea» llevan `aria-disabled="true"` y `aria-describedby` al aviso, no llevan `disabled`, y el clic no abre el diálogo. «Editar cabecera» sí abre.
     - Editar cabecera: con el proveedor actual sin contacto, «Guardar» va con `aria-disabled`; al elegir «Proveedor Norte», se habilita.
-    - Emitir OC: el botón lleva `aria-disabled`; tras «Completar contacto», la OC escrita se conserva.
+    - Emitir OC: en el detalle el botón abre el diálogo (sin `aria-disabled`, con `aria-describedby` al aviso); dentro del diálogo, «Emitir OC» lleva `aria-disabled`; tras «Completar contacto», la OC escrita se conserva.
     - Nueva compra: con proveedor sin contacto, «Guardar compra» sigue habilitado.
     - Tono del aviso: `alerta` para el admin sobre una compra con OC; `aviso` para el comprador sobre la misma compra; `info` en una exenta, sin ningún `aria-disabled` por esta regla.
     - Al volver a la pestaña con un aviso visible, se hace una sola lectura del proveedor; si `contacto_compras` no cambió, no hay otra petición, y en el importador nunca se reenvía el archivo solo.
@@ -646,7 +642,7 @@ Archivos de prueba previstos: `tests/proveedores.contacto-compras.test.ts` (pura
 - **Aprobación SA:** a la fecha no hay ningún borrador en esa etapa. El paso 5 lleva el borrador **de prueba** del paso 4 hasta ahí. Los 4 borradores reales en Aprobación JPA son anteriores al corte y están exentos: sirven para ver la exención, no el bloqueo.
 - Todo lo que se cree lleva **«PRUEBA 08K»** en la referencia (o en la nota de la compra, si no tiene referencia) y, el proveedor nuevo del paso 9, en su nombre.
 
-1. **Versión.** El pie del menú dice la versión de esta entrega (`0.37.0 · M8 k` o la que tome al cerrar).
+1. **Versión.** El pie del menú dice `0.35.7 · Contactos`.
 2. **Proveedores.** En Compras › Proveedores, el chip «Sin contacto para compras» cuenta los activos sin un contacto con teléfono y correo (unos 33 a la fecha). Con el chip activo, la lista se ordena por «Compras», de más a menos. Cada uno lleva el badge «Sin contacto para compras». Uno con contacto pero sin correo también aparece. Los que tenían contactos incompletos y figuraban «completos» ahora dicen «Ficha incompleta» (unos 3).
 3. **Plantilla.** En Nueva compra › «Descargar plantilla», la hoja PROVEEDORES trae la columna CONTACTO PARA COMPRAS con Sí y No, sin teléfonos ni correos. INSTRUCCIONES dice que solo se importan proveedores con contacto y que el importador ya no crea proveedores.
 4. **Nueva compra (C1).** Creo una compra «PRUEBA 08K» y elijo un proveedor sin contacto:
@@ -801,7 +797,7 @@ Ninguna bloquea: si no hay respuesta, se construye con la propuesta. Lo ya respo
 - **Avisos antes del bloqueo:** en Nueva compra, en el detalle, en Emitir OC, en el importador y en Proveedores (badge y filtro «Sin contacto para compras», ordenado por compras). Cada aviso tiene «Completar contacto», que abre el formulario completo del proveedor **en un diálogo sobre la misma pantalla**, en todos los anchos, sin perder lo escrito y sin salir de la app instalada. No hay enlace a otra pestaña.
 - El alta rápida de proveedores (`POST /api/compras/proveedores`, modo `rapido`) acepta un `contacto` opcional; es obligatorio solo cuando se crea desde el importador.
 - La hoja `PROVEEDORES` de la plantilla dice «CONTACTO PARA COMPRAS: Sí/No», sin teléfonos ni correos (respeta la 510).
-- **Versión menor** por la regla de la 491: la siguiente libre al cerrar (`0.37.0 · M8 k` si cierra después de SEG 1), con el hito BE.
+- **Versión `0.35.7 · Contactos`**, con el hito BE. La ficha proponía una menor por la regla de la 491; se publicó como parche antes de SEG 1 (`0.36.0`), ver §11.
 - *Descartado:*
   - bloquear al crear el borrador (no pedido);
   - aplicar la regla a las compras existentes (Javier las exime);
@@ -813,3 +809,27 @@ Ninguna bloquea: si no hay respuesta, se construye con la propuesta. Lo ya respo
   - poner teléfono y correo en la plantilla (choca con la 510);
   - abrir la ficha del proveedor en otra pestaña (saca de la app instalada en el iPhone);
   - bloquear la logística que cambia el mes de llegada.
+
+## 11. Cambios respecto a la especificación (construcción, 2026-12-16)
+
+Lo construido sigue la ficha salvo en estos puntos. Los de fondo están también en la decisión 511.
+
+| Punto | Qué decía la ficha | Qué se construyó | Por qué |
+|---|---|---|---|
+| Versión | La siguiente menor libre (`0.36.0` o `0.37.0 · M8 k`) | **`0.35.7 · Contactos`**, parche, antes de SEG 1 | SEG 1 ya tenía la `0.36.0` anotada en sus migraciones `0059` y `0060`, aplicadas en producción. Publicar antes sin renumerarla obliga a un parche. Es una excepción consciente a la regla de la 491 |
+| «Emitir OC» en el detalle (§4.3) | Bloqueado en el detalle, con `aria-disabled` | **Abre su diálogo y el bloqueo está dentro** (§4.4): aviso arriba y «Emitir OC» del diálogo con `aria-disabled`. En el detalle el botón solo cita el aviso con `aria-describedby` | Con el botón bloqueado afuera no se podía escribir la OC, completar el contacto y emitir sin perder lo escrito, que es justo el paso 5 del hito. Corregido tras QA |
+| Resolución inválida en el importador (§3.4, paso 1) | La fila se omitía directamente con `resolucion_invalida` | La resolución se ignora y se busca el proveedor por nombre; `resolucion_invalida` solo si el nombre tampoco existe y la fila es `nueva` | Omitir de entrada dejaba fuera filas `igual` (que no escriben) y filas cuyo nombre ya existía con contacto. Corregido tras QA |
+| `Modal` del kit (`src/components/ui/modal.tsx`) | «Un `Modal` (pantalla completa en el celular)», sin decir cómo | El `Modal` gana dos props: **`pantallaCompleta`** (pantalla completa en el celular, barra de botones fija abajo) y **`enPortal`** (se monta en `<body>`) | `enPortal` permite abrir la ficha del proveedor, que tiene su propio `<form>`, desde dentro de otro formulario (Emitir OC, Editar cabecera, el importador) sin anidar formularios. Los dos son opcionales y apagados por defecto: los demás diálogos no cambian |
+| Badge «Ficha incompleta» (§4.8) | «Tono `aviso` o el actual» | Pasa de `alerta` a **`aviso`** en la lista, en la tarjeta del celular y en el detalle | El rojo queda para «Sin contacto para compras», que es lo que bloquea. Los demás faltantes (país, RUC, dirección) son informativos |
+| Alta al vuelo en `SelectorProveedor` (§4.2) | «Crear «X»» abre un diálogo corto con contacto opcional | **El alta corta (`DialogoAltaProveedor`) reemplaza del todo al «Crear «X»» directo**: el selector ya no llama a la API; abre el diálogo con el nombre escrito (editable), el país opcional y el contacto. Los avisos de nombre repetido y de nombres parecidos («¿Es alguno de estos?») viven ahora en ese diálogo | Un solo camino de alta para Nueva compra, Editar cabecera y el importador (en este, con el contacto obligatorio) |
+| Foco en el importador (§4.6) | No lo detallaba | Tras cada resolución el foco espera en un contenedor estable de la vista previa y pasa a la tarjeta siguiente o al resumen | Cada resolución rehace la vista previa y desmontaba el botón que tenía el foco. Corregido tras QA |
+| Detalles menores | — | `Button` del kit se ve deshabilitado también con `aria-disabled="true"`. `BotonesImportar` acepta un rótulo para «Aplicar» («Aplicar · N filas quedan fuera por proveedores sin resolver»). La lectura al volver a la pestaña vive en `useRecomprobarContacto` | Piezas de apoyo, sin cambio de comportamiento fuera de esta entrega |
+
+**Corte de la excepción (§2.4).** En el árbol construido, `CORTE_CONTACTO_PROVEEDOR` lleva un valor provisional. El valor definitivo es el instante del push de la `0.35.7`, en hora de Lima, y lo fija el agente principal en el commit de publicación junto con `APP_VERSION`. Después del despliegue, el conteo de compras anteriores y posteriores al corte se anota en `docs/PLAN.md` (§2.4, paso 3).
+
+## 12. Para avisar al equipo
+
+Javier avisa al planner, al comprador y al gerente de compras, y a quien prepare cargas desde COTV:
+
+1. **El Excel de la pantalla Proveedores ya es solo del admin** (desde la `0.35.6 · UX 12`, decisión 510). Quien lo necesite se lo pide al admin. La lista y la ficha siguen mostrando los contactos a todos, y la plantilla de importar compras sigue trayendo la hoja `PROVEEDORES` (que ahora suma la columna `CONTACTO PARA COMPRAS`, sin teléfonos ni correos).
+2. **Desde la `0.35.7 · Contactos`, el proveedor necesita un contacto completo (nombre, teléfono de 6 dígitos o más y correo) antes de emitir la OC, importar compras o editar la cabecera y las líneas de una compra con OC.** Crear un borrador sigue libre, y las compras que ya existían al publicar quedan exentas. Si falta, la pantalla lo avisa y «Completar contacto» abre la ficha del proveedor ahí mismo, sin perder lo escrito. Para ver a quién le falta: Compras › Proveedores › chip «Sin contacto para compras», ordenado por compras. Además, unos pocos proveedores que figuraban completos pasan a «Ficha incompleta»: no es un error, les falta teléfono o correo en sus contactos.

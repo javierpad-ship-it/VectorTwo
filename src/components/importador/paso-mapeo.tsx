@@ -56,7 +56,10 @@ export function BotonesImportar({
   previaDesactualizada,
   aplicado,
   onEnviar,
+  textoAplicar = "Aplicar",
 }: {
+  /** El rótulo de «Aplicar» (p. ej. 08k: «Aplicar · 18 filas quedan fuera por proveedores sin resolver»). */
+  textoAplicar?: string;
   mapeoCompleto: boolean;
   enviando: ModoImportacion | null;
   previaVigente: boolean;
@@ -77,7 +80,7 @@ export function BotonesImportar({
         disabled={!previaVigente || enviando !== null || aplicado}
         title={previaVigente ? undefined : "Primero previsualiza este archivo con este mapeo."}
       >
-        {enviando === "aplicar" ? "Aplicando…" : "Aplicar"}
+        {enviando === "aplicar" ? "Aplicando…" : textoAplicar}
       </Button>
       {previaDesactualizada && (
         <span className="text-xs text-tinta-suave">Cambiaste el archivo o el mapeo: vuelve a previsualizar antes de aplicar.</span>

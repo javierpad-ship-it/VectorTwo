@@ -587,6 +587,7 @@ const ETIQUETA_AVISO_CAPTURA: Record<CodigoAvisoCaptura, string> = {
   entrega_pasada: "Alguna entrega es de un mes ya cerrado: quedará vencida hasta confirmar su ingreso.",
   viaje_no_asignado: "La compra se guardó, pero no se pudo asignar al viaje: asígnalo desde el detalle.",
   exceso_no_evaluado: "No pudimos calcular el exceso: no hay proyección cerrada para el flujo. Se confirma igual.",
+  proveedor_sin_contacto: "La compra quedó en borrador. El proveedor no tiene un contacto con teléfono y correo: complétalo antes de emitir la OC.",
 };
 
 /** «Línea 2: BETA no tiene reparto aprobado…» (el detalle de la API si lo trae; si no, el texto del aviso). */

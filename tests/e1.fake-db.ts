@@ -100,7 +100,7 @@ export function reiniciarEscenario(): void {
     proveedor(IDS.provSur, "Feria Sur", { pais: null }),
     proveedor(IDS.provDelta, "Textiles Delta Ltd.", { codigo: "DELTA", activo: false }),
   );
-  tabla("proveedor_contactos").push({ id: nuevoId(), proveedor_id: IDS.provNorte, nombre: "Ana Prueba", cargo: "Ventas", telefono: "111", correo: "ana@ejemplo.com", es_principal: true, orden: 0, created_at: sello() });
+  tabla("proveedor_contactos").push({ id: nuevoId(), proveedor_id: IDS.provNorte, nombre: "Ana Prueba", cargo: "Ventas", telefono: "999 111 222", correo: "ana@ejemplo.com", es_principal: true, orden: 0, created_at: sello() });
   tabla("compras").push(
     compra(IDS.compraA, "C-000101", IDS.provNorte, "confirmada"),
     compra(IDS.compraCancelada, "C-000090", IDS.provNorte, "cancelada"),

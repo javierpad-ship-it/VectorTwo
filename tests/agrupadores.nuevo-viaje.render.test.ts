@@ -93,7 +93,7 @@ describe("«Nuevo viaje» junto a los selectores de viaje", () => {
     const h = html(
       createElement(NuevaCompra, {
         catalogo: catalogoCaptura(),
-        proveedores: [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", moneda: "USD" }],
+        proveedores: [{ id: PROVEEDOR.norte, nombre: "Proveedor Norte", moneda: "USD", contacto_compras: true }],
         viajes,
         altaViaje: { asignables, perfilId: PERFIL_AGR.c1 },
         viajeInicial: VIAJE_AGR.v261001,

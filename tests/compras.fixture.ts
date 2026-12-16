@@ -71,9 +71,16 @@ const sello = (dia: string, hora = "10:02") => `${dia}T${hora}:00.000Z`;
 
 // ─── Proveedores ───
 
+/** 08k (§5.0): contactos válidos para compras (nombre, teléfono con 6 dígitos o más y correo). Inventados. */
+export const CONTACTO_EJEMPLO = {
+  norte: { id: uuid("8", 1), nombre: "Nora Norte", cargo: "Ventas", telefono: "999 111 222", correo: "nora@norte.ejemplo.pe" },
+  feria: { id: uuid("8", 2), nombre: "Fabio Feria", cargo: null, telefono: "+51 (1) 234-5678", correo: "fabio@feria.ejemplo.pe" },
+};
+
 export const proveedoresEjemplo = (): ProveedorApi[] => [
-  { id: PROVEEDOR.norte, codigo: "PN", nombre: "Proveedor Norte", pais: "Perú", ciudad: "Lima", identificacion: null, es_intercompany: false, nota: null, activo: true, compras: 3, contactos: [] },
-  { id: PROVEEDOR.feria, codigo: null, nombre: "Feria Sur", pais: null, ciudad: null, identificacion: null, es_intercompany: false, nota: null, activo: true, compras: 2, contactos: [] },
+  // 08k (§5.0): Norte y Feria Sur con un contacto que sirve para compras; el CD intercompany, sin contactos (R14).
+  { id: PROVEEDOR.norte, codigo: "PN", nombre: "Proveedor Norte", pais: "Perú", ciudad: "Lima", identificacion: null, es_intercompany: false, nota: null, activo: true, compras: 3, contactos: [CONTACTO_EJEMPLO.norte] },
+  { id: PROVEEDOR.feria, codigo: null, nombre: "Feria Sur", pais: null, ciudad: null, identificacion: null, es_intercompany: false, nota: null, activo: true, compras: 2, contactos: [CONTACTO_EJEMPLO.feria] },
   { id: PROVEEDOR.cdJh, codigo: "CDJH", nombre: "CD Intercompany JH", pais: "Perú", ciudad: "Lima", identificacion: null, es_intercompany: true, nota: "CD de las marcas intercompany", activo: true, compras: 0, contactos: [] },
 ];
 
@@ -410,7 +417,8 @@ export function compraApiDesdeRegistros(
   return {
     id: c.id,
     numero: c.numero,
-    proveedor: { id: c.proveedor_id, nombre: c.proveedor_nombre, es_intercompany: op.es_intercompany ?? false },
+    proveedor: { id: c.proveedor_id, nombre: c.proveedor_nombre, es_intercompany: op.es_intercompany ?? false, contacto_compras: true },
+    exenta_contacto: true,
     origen: c.origen,
     estado: c.estado,
     saldo_cerrado: saldoCerrado,
@@ -547,15 +555,22 @@ const filaImp = (p: Partial<FilaImportacionCompra>): FilaImportacionCompra => ({
   ...p,
 });
 
-/** Las seis filas del caso 13 (con `REFERENCIA` y `LINEA` en todas): tres válidas y tres que se omiten en `0.13.0`. */
+/**
+ * Las seis filas del caso 13 (con `REFERENCIA` y `LINEA` en todas): tres válidas y tres que se omiten en `0.13.0`. 08k (§5.0): la compra FS-001
+ * viene con el nombre MAL ESCRITO («Feria Surr»): sin resolución se omite con `proveedor_no_registrado` (el importador ya no crea proveedores);
+ * con `RESOLUCION_FERIA_SURR` entra a «Feria Sur», con las claves de «Feria Sur».
+ */
 export const filasImportacionEjemplo = (): FilaImportacionCompra[] => [
   filaImp({ linea_ordinal: "1", entregas: "2026-11:300;2026-12:200" }),
   filaImp({ linea_ordinal: "2", genero: "HOMBRE", mundo: "FORMAL", linea: "CAMISA", equivalencia: "MANGA CORTA", marca: "GAMMA", unidades: "200", costo_unitario: "41", llegada: "2026-08", recibidas: "200" }),
-  filaImp({ proveedor: "Feria Sur", referencia: "FS-001", linea_ordinal: "1", tipo: "UNA_MARCA", genero: "", mundo: "", linea: "", marca: "BETA", unidades: "1000", costo_unitario: "22.5", alcance: "HOMBRE", entregas: "2026-12:400;2027-01:350;2027-02:250" }),
+  filaImp({ proveedor: "Feria Surr", referencia: "FS-001", linea_ordinal: "1", tipo: "UNA_MARCA", genero: "", mundo: "", linea: "", marca: "BETA", unidades: "1000", costo_unitario: "22.5", alcance: "HOMBRE", entregas: "2026-12:400;2027-01:350;2027-02:250" }),
   filaImp({ linea_ordinal: "3", marca: "ALFA", agrupacion_marca: "RECONOCIDO", llegada: "2026-11" }),
   filaImp({ linea_ordinal: "4", entregas: "2026-11:300;2026-12:300" }),
-  filaImp({ proveedor: "Feria Sur", referencia: "FS-001", linea_ordinal: "2", tipo: "VARIAS_MARCAS", genero: "", mundo: "", linea: "", marca: "", unidades: "1000", llegada: "2026-12" }),
+  filaImp({ proveedor: "Feria Surr", referencia: "FS-001", linea_ordinal: "2", tipo: "VARIAS_MARCAS", genero: "", mundo: "", linea: "", marca: "", unidades: "1000", llegada: "2026-12" }),
 ];
+
+/** 08k: la resolución que lleva «Feria Surr» (el nombre mal escrito del caso 13) a «Feria Sur». */
+export const RESOLUCION_FERIA_SURR = { nombre: "Feria Surr", proveedor_id: PROVEEDOR.feria };
 
 export const filasMezclaEjemplo = (): FilaMezclaImportacion[] => [
   { referencia: "FS-001", linea_ordinal: "2", marca: "BETA", genero: "HOMBRE", mundo: "URBANO", linea: "DENIM", equivalencia: "", pct: "40" },
@@ -564,36 +579,49 @@ export const filasMezclaEjemplo = (): FilaMezclaImportacion[] => [
   { referencia: "FS-001", linea_ordinal: "2", marca: "DELTA", genero: "MUJER", mundo: "CASUAL", linea: "SANDALIA", equivalencia: "", pct: "15" },
 ];
 
-/** Previsualización del caso 13 en `0.13.0`: 3 líneas nuevas en 2 compras, proveedor nuevo «Feria Sur» y 3 omitidas. */
+/**
+ * Previsualización del caso 13 (08k, §5.0): 2 líneas nuevas en 1 compra y 4 omitidas. La FS-001 trae el nombre mal escrito («Feria Surr»): se
+ * omite con `proveedor_no_registrado` y queda en `proveedores_por_resolver` con «Feria Sur» entre sus parecidos; ningún proveedor se crea.
+ */
 export function reporteImportacionEjemplo(modo: "previsualizar" | "aplicar" = "previsualizar"): ReporteImportacionComprasApi {
   const aplicar = modo === "aplicar";
   return {
     modo,
     carga_inicial: true,
     k_prima: K_PRIMA,
-    totales: { recibidas: 6, procesadas: 3, omitidas: 3, nuevas: 3, iguales: 0, cambiadas: 0 },
+    totales: { recibidas: 6, procesadas: 2, omitidas: 4, nuevas: 2, iguales: 0, cambiadas: 0 },
     compras_a_crear: [
       { clave: "PROVEEDOR NORTE|PO-2211", proveedor: "Proveedor Norte", referencia: "PO-2211", fecha_compra: "2026-10-14", moneda: "PEN", lineas: 2, lineas_nuevas: 2, existente: null },
-      { clave: "FERIA SUR|FS-001", proveedor: "Feria Sur", referencia: "FS-001", fecha_compra: "2026-10-14", moneda: "PEN", lineas: 1, lineas_nuevas: 1, existente: null },
     ],
-    proveedores_a_crear: ["Feria Sur"],
+    proveedores_a_crear: [],
+    proveedores_por_resolver: [
+      {
+        nombre: "Feria Surr",
+        filas: 1,
+        motivo: "no_registrado",
+        proveedor: null,
+        parecidos: [{ id: PROVEEDOR.feria, nombre: "Feria Sur", similitud: 0.94, motivo: "similar", contacto_compras: true }],
+      },
+    ],
     lineas: [
       { fila: 1, clave: "PROVEEDOR NORTE|PO-2211|1", compra_clave: "PROVEEDOR NORTE|PO-2211", linea_ordinal: 1, clasificacion: "nueva", tipo: "especifica", ruta: RUTA.denim, marca: "ALFA", agrupacion_marca: "RECONOCIDO", unidades: 500, recibidas: 0, entregas: [{ periodo: "2026-11", unidades: 300 }, { periodo: "2026-12", unidades: 200 }], avisos: [], cambios: [] },
       { fila: 2, clave: "PROVEEDOR NORTE|PO-2211|2", compra_clave: "PROVEEDOR NORTE|PO-2211", linea_ordinal: 2, clasificacion: "nueva", tipo: "especifica", ruta: RUTA.camisaCorta, marca: "GAMMA", agrupacion_marca: "RECONOCIDO", unidades: 200, recibidas: 200, entregas: [{ periodo: "2026-08", unidades: 200 }], avisos: [], cambios: [] },
-      { fila: 3, clave: "FERIA SUR|FS-001|1", compra_clave: "FERIA SUR|FS-001", linea_ordinal: 1, clasificacion: "nueva", tipo: "barrer_marca", ruta: null, marca: "BETA", agrupacion_marca: "PREMIUM", unidades: 1000, recibidas: 0, entregas: [{ periodo: "2026-12", unidades: 400 }, { periodo: "2027-01", unidades: 350 }, { periodo: "2027-02", unidades: 250 }], avisos: ["exceso"], cambios: [] },
     ],
     omitidas: [
+      {
+        fila: 3,
+        motivo: "proveedor_no_registrado",
+        proveedor: "Feria Surr",
+        referencia: "FS-001",
+        linea_ordinal: "1",
+        detalle: "«Feria Surr» no está en Proveedores: elige el proveedor correcto o créalo con su contacto (nombre, teléfono y correo).",
+      },
       { fila: 4, motivo: "marca_y_agrupacion", proveedor: "Proveedor Norte", referencia: "PO-2211", linea_ordinal: "3", detalle: "Elige la marca o la agrupación, no las dos." },
       { fila: 5, motivo: "entregas_invalidas", proveedor: "Proveedor Norte", referencia: "PO-2211", linea_ordinal: "4", detalle: "Las entregas suman 600 y la línea es de 500." },
-      { fila: 6, motivo: "tipo_no_disponible", proveedor: "Feria Sur", referencia: "FS-001", linea_ordinal: "2", detalle: "Los lotes de varias marcas se activan con M9a." },
+      { fila: 6, motivo: "tipo_no_disponible", proveedor: "Feria Surr", referencia: "FS-001", linea_ordinal: "2", detalle: "Los lotes de varias marcas se activan con M9a." },
     ],
-    avisos: [{ fila: 3, aviso: "exceso", detalle: "nov-2026: IMI 9,1 (exceso 310 u)" }],
-    aplicadas: aplicar
-      ? [
-          { clave: "PROVEEDOR NORTE|PO-2211", compra_id: COMPRA.c12, numero: "C-000012", lineas: 2 },
-          { clave: "FERIA SUR|FS-001", compra_id: COMPRA.c20, numero: "C-000020", lineas: 1 },
-        ]
-      : [],
+    avisos: [],
+    aplicadas: aplicar ? [{ clave: "PROVEEDOR NORTE|PO-2211", compra_id: COMPRA.c12, numero: "C-000012", lineas: 2 }] : [],
     no_aplicadas: [],
   };
 }

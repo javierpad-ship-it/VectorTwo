@@ -471,6 +471,31 @@ export const filaMezclaImportacionSchema = z.object({
 export type FilaMezclaImportacion = z.infer<typeof filaMezclaImportacionSchema>;
 
 /** `POST /api/compras/importar`. Sin `carga_inicial` (o en `false`) es el importador normal (borrador, origen comprador; los tres roles); con `true`, la carga inicial (solo admin y planner). */
+/** 08k (§3.3): tope de resoluciones de proveedor por importación. */
+export const MAX_RESOLUCIONES_PROVEEDOR = 200;
+
+/**
+ * 08k (§3.4): lo que la persona eligió o creó en la vista previa para un nombre de proveedor del archivo (`nombre → proveedor_id`). Los nombres
+ * no se repiten (sin distinguir mayúsculas ni espacios de los bordes, como `claveProveedor`): dos resoluciones para el mismo nombre dan `400`.
+ */
+export const resolucionesProveedorSchema = z
+  .array(
+    z.object({
+      nombre: z.string("El nombre del proveedor del archivo debe ser texto.").trim().min(1, "Falta el nombre del proveedor del archivo.").max(120, "El nombre del proveedor del archivo no puede superar 120 caracteres."),
+      proveedor_id: uuid("El proveedor elegido"),
+    }),
+    "Las resoluciones de proveedor deben ser una lista.",
+  )
+  .max(MAX_RESOLUCIONES_PROVEEDOR, `Se admiten hasta ${MAX_RESOLUCIONES_PROVEEDOR} resoluciones de proveedor.`)
+  .superRefine((lista, ctx) => {
+    const vistos = new Set<string>();
+    for (const [i, r] of lista.entries()) {
+      const clave = r.nombre.trim().toUpperCase();
+      if (vistos.has(clave)) ctx.addIssue({ code: "custom", path: [i, "nombre"], message: `«${r.nombre}» tiene dos proveedores elegidos: deja uno solo.` });
+      vistos.add(clave);
+    }
+  });
+
 export const importarComprasSchema = z.object({
   modo: z.enum(["previsualizar", "aplicar"], "El modo debe ser previsualizar o aplicar."),
   carga_inicial: z.boolean("carga_inicial debe ser verdadero o falso.").default(false),
@@ -489,6 +514,8 @@ export const importarComprasSchema = z.object({
    * exige el servicio DESPUÉS del rol (un planner recibe `403`, no `400`) y otra vez `importar_compra`. Sin carga inicial se ignora.
    */
   motivo: textoOpcional("El motivo", MAX_MOTIVO_EVENTO),
+  /** 08k: el proveedor elegido o creado para cada nombre del archivo que no entraba (opcional; vacío = ninguno). */
+  resoluciones_proveedor: resolucionesProveedorSchema.optional(),
 });
 export type ImportarCompras = z.infer<typeof importarComprasSchema>;
 

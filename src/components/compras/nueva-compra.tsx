@@ -20,7 +20,11 @@ import { crearCompra, useAccion } from "@/lib/compras/use-compras";
 import { useFilaFlujo } from "@/lib/flujo/use-flujo";
 import type { ProveedorFichaApi } from "@/lib/proveedores/tipos-api";
 import { dinero, mesLargo, unidades } from "./formato";
+import { DialogoContactoProveedor } from "@/components/proveedores/dialogo-contacto-proveedor";
 import { AlertaErrorCompra } from "./alerta-error-compra";
+import { AvisoContactoProveedor } from "./aviso-contacto-proveedor";
+import { useRecomprobarContacto } from "./use-recomprobar-contacto";
+import { textoAvisoNuevaCompra } from "./vista-contacto-proveedor";
 import { useGuardiaSalida } from "./use-guardia-salida";
 import { usePlantillaCompras } from "./use-plantilla-compras";
 import { CamposCabecera, camposCabecera, type AltaViajeCaptura, type ProveedorCaptura } from "./formulario-cabecera";
@@ -71,11 +75,15 @@ type LineaLista = { borrador: BorradorLinea; cuerpo: LineaCapturaCuerpo };
  * crear dos con un doble toque. Un rechazo de una línea (`detalle.linea`) marca su tarjeta y abre su formulario con el texto de la API. Salir
  * con cambios sin guardar pide confirmación por cualquier camino: «Volver», Atrás del navegador, un enlace del menú o cerrar la pestaña
  * (`useGuardiaSalida`).
+ *
+ * 08k (§4.2): al elegir (o crear al vuelo) un proveedor sin contacto para compras, el aviso bajo el selector (tono `aviso`) con [Completar
+ * contacto]; «Guardar compra» sigue habilitado (crear el borrador no se bloquea: el bloqueo llega al emitir la OC).
  */
 export function NuevaCompra({
   catalogo,
   proveedores,
   onProveedorCreado,
+  onProveedorActualizado,
   viajes,
   altaViaje = null,
   viajeInicial,
@@ -98,6 +106,8 @@ export function NuevaCompra({
   catalogo: CatalogoCaptura;
   proveedores: readonly ProveedorCaptura[];
   onProveedorCreado?: (ficha: ProveedorFichaApi) => void | Promise<void>;
+  /** 08k: tras completar el contacto de un proveedor (en el diálogo o desde otro dispositivo): relee la lista de proveedores. */
+  onProveedorActualizado?: () => void | Promise<void>;
   viajes: readonly OpcionViajeApi[] | null;
   /** «Nuevo viaje» junto al campo Viaje de la cabecera (crea el viaje sin salir de la compra); `null` no lo ofrece. */
   altaViaje?: AltaViajeCaptura | null;
@@ -125,6 +135,12 @@ export function NuevaCompra({
   const [lineaConError, setLineaConError] = useState<number | null>(null);
   const [intento, setIntento] = useState(false);
   const [saliendo, setSaliendo] = useState(false);
+  /** 08k: el proveedor cuyo contacto se completa en el diálogo. */
+  const [contacto, setContacto] = useState<{ id: string; nombre: string } | null>(null);
+  const elegido = proveedores.find((p) => p.id === cabecera.proveedorId) ?? null;
+  const sinContacto = elegido !== null && !elegido.contacto_compras ? elegido : null;
+  const idAvisoContacto = idCampo(base, "aviso-contacto");
+  useRecomprobarContacto(sinContacto && contacto === null ? [sinContacto.id] : [], () => onProveedorActualizado?.());
 
   const vacia = cabeceraVacia(hoy, viajeInicial);
   const hayCambios = lineas.length > 0 || (Object.keys(vacia) as (keyof BorradorCabecera)[]).some((k) => vacia[k] !== cabecera[k]);
@@ -270,7 +286,22 @@ export function NuevaCompra({
       )}
 
       <Card titulo="Cabecera">
-        <CamposCabecera base={base} valor={cabecera} onCambiar={setCabecera} proveedores={proveedores} onProveedorCreado={onProveedorCreado} conOc viajes={viajes} altaViaje={altaViaje} errores={intento ? validacion.errores : {}} />
+        <CamposCabecera
+          base={base}
+          valor={cabecera}
+          onCambiar={setCabecera}
+          proveedores={proveedores}
+          onProveedorCreado={onProveedorCreado}
+          conOc
+          viajes={viajes}
+          altaViaje={altaViaje}
+          errores={intento ? validacion.errores : {}}
+          bajoProveedor={
+            sinContacto ? (
+              <AvisoContactoProveedor id={idAvisoContacto} tono="aviso" texto={textoAvisoNuevaCompra(sinContacto.nombre)} onCompletar={() => setContacto({ id: sinContacto.id, nombre: sinContacto.nombre })} />
+            ) : null
+          }
+        />
         <div className="mt-4 max-w-xs">
           <Field label="Llegada esperada (todas las líneas)" hint="Opcional: prellena el mes de cada línea nueva. Cada línea guarda el suyo y se puede cambiar.">
             <Select value={llegadaComun} onChange={(e) => setLlegadaComun(e.target.value)}>
@@ -408,6 +439,17 @@ export function NuevaCompra({
           onCancelar={() => {
             setSaliendo(false);
             if (guardia.pedido) guardia.seguir();
+          }}
+        />
+      )}
+      {contacto && (
+        <DialogoContactoProveedor
+          proveedor={contacto}
+          focoAlCerrar={() => document.getElementById(idCampo(base, "proveedor"))}
+          onCerrar={() => setContacto(null)}
+          onGuardado={async () => {
+            await onProveedorActualizado?.();
+            setContacto(null);
           }}
         />
       )}

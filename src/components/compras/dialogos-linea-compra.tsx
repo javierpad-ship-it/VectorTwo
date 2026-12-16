@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
@@ -8,9 +8,47 @@ import { Modal } from "@/components/ui/modal";
 import { MAX_MOTIVO_EVENTO } from "@/lib/compras/tipos";
 import type { CompraApi, LineaCompraApi, RespuestaEdicionApi } from "@/lib/compras/tipos-api";
 import { agregarLinea, editarLinea, quitarLinea, useAccion } from "@/lib/compras/use-compras";
+import { DialogoContactoProveedor } from "@/components/proveedores/dialogo-contacto-proveedor";
 import { AlertaErrorCompra } from "./alerta-error-compra";
+import { AvisoContactoProveedor } from "./aviso-contacto-proveedor";
+import { proveedorDelRechazo } from "./vista-contacto-proveedor";
 import { DialogoLinea } from "./formulario-linea";
 import { borradorDeLinea, errorMotivo, limitesDeLinea, lineaVacia, mesPorDefecto, razonNoQuitar, textoConfirmarQuitarLinea, type CatalogoCaptura } from "./vista-captura";
+
+/**
+ * 08k (§4.5): el error de una escritura de línea. Un `409 proveedor_sin_contacto` (carrera: el contacto se borró con el diálogo abierto) NO
+ * cierra el diálogo: sale el aviso con [Completar contacto], lo escrito (también el motivo) se conserva y «Guardar» se reintenta después. Los
+ * demás errores, con `AlertaErrorCompra` (y «Recargar» si hace falta).
+ */
+function ErrorEscrituraLinea({
+  error,
+  onLimpiar,
+  onRecargar,
+}: {
+  error: NonNullable<ReturnType<typeof useAccion>["error"]>;
+  onLimpiar: () => void;
+  onRecargar: () => void | Promise<void>;
+}): ReactNode {
+  const idAviso = useId();
+  const [completando, setCompletando] = useState(false);
+  const rechazo = proveedorDelRechazo(error.codigo, error.detalle);
+  if (!rechazo) return <AlertaErrorCompra error={error} onCerrar={onLimpiar} onRecargar={onRecargar} />;
+  return (
+    <>
+      <AvisoContactoProveedor id={idAviso} tono="alerta" texto={error.mensaje} onCompletar={() => setCompletando(true)} />
+      {completando && (
+        <DialogoContactoProveedor
+          proveedor={rechazo}
+          onCerrar={() => setCompletando(false)}
+          onGuardado={() => {
+            setCompletando(false);
+            onLimpiar();
+          }}
+        />
+      )}
+    </>
+  );
+}
 
 /**
  * «+ Agregar línea» y «Editar» una línea desde el detalle de una compra guardada (ficha 08g §4.2): el formulario de §4.3 en un `Modal`, con
@@ -52,9 +90,9 @@ export function DialogoLineaCompra({
       ocupado={accion.ocupado}
       error={
         accion.error && (
-          <AlertaErrorCompra
+          <ErrorEscrituraLinea
             error={accion.error}
-            onCerrar={accion.limpiar}
+            onLimpiar={accion.limpiar}
             onRecargar={async () => {
               await onRecargar();
               onCerrar();
@@ -127,22 +165,23 @@ export function DialogoQuitarLinea({
       }
     >
       <form id={idForm} onSubmit={(e) => void quitar(e)} className="space-y-4" noValidate>
-        {accion.error && (
-          <AlertaErrorCompra
-            error={accion.error}
-            onCerrar={accion.limpiar}
-            onRecargar={async () => {
-              await onRecargar();
-              onCerrar();
-            }}
-          />
-        )}
         <p className="text-sm text-tinta">{textoConfirmarQuitarLinea(numero, linea)}</p>
         {razon && <Alert>{razon}</Alert>}
         {pideMotivo && (
           <Field label="Motivo*" hint={`La compra ya está confirmada: queda en el historial (hasta ${MAX_MOTIVO_EVENTO} caracteres).`} error={intento ? (error ?? undefined) : undefined}>
             <Input className="h-11 sm:h-10" value={motivo} maxLength={MAX_MOTIVO_EVENTO} onChange={(e) => setMotivo(e.target.value)} />
           </Field>
+        )}
+        {/* UX 10: un solo lugar de errores, encima de los botones; el motivo escrito se conserva. */}
+        {accion.error && (
+          <ErrorEscrituraLinea
+            error={accion.error}
+            onLimpiar={accion.limpiar}
+            onRecargar={async () => {
+              await onRecargar();
+              onCerrar();
+            }}
+          />
         )}
       </form>
     </Modal>

@@ -12,7 +12,17 @@ import { useAccion, useLectura } from "@/app/(app)/planificacion/proyeccion/use-
 import { api } from "@/lib/api-client";
 import type { ProveedorDetalleApi, ProveedorFichaApi, RespuestaEliminarProveedorApi } from "@/lib/proveedores/tipos-api";
 import { HistorialProveedor } from "./historial-proveedor";
-import { hrefComprasDeProveedor, textoFaltan, textoPersona, textoResumen, textoRespuestaEliminar, textoUbicacion, type PestanaProveedor } from "./vista-proveedores";
+import {
+  hrefComprasDeProveedor,
+  TEXTO_FALTA_CONTACTO_COMPRAS,
+  TEXTO_SIN_CONTACTO_COMPRAS,
+  textoFaltan,
+  textoPersona,
+  textoResumen,
+  textoRespuestaEliminar,
+  textoUbicacion,
+  type PestanaProveedor,
+} from "./vista-proveedores";
 
 
 /**
@@ -89,7 +99,8 @@ export function DetalleProveedor({
                   {p.codigo && <span>Código {p.codigo}</span>}
                   <Badge tono={p.activo ? "exito" : "alerta"}>{p.activo ? "Activo" : "Inactivo"}</Badge>
                   {p.es_intercompany && <Badge tono="marca">CD intercompany</Badge>}
-                  {p.faltan.length > 0 && <Badge tono="alerta">Ficha incompleta</Badge>}
+                  {!p.contacto_compras && <Badge tono="alerta">{TEXTO_SIN_CONTACTO_COMPRAS}</Badge>}
+                  {p.faltan.length > 0 && <Badge tono="aviso">Ficha incompleta</Badge>}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -110,6 +121,21 @@ export function DetalleProveedor({
                 )}
               </div>
             </div>
+            {!p.contacto_compras && (
+              <div className="mt-3">
+                <Alert tono="aviso">
+                  {TEXTO_FALTA_CONTACTO_COMPRAS}
+                  {p.puede.editar && (
+                    <>
+                      {" "}
+                      <button type="button" className="font-semibold underline underline-offset-2" onClick={() => onEditar(p)} disabled={accion.ocupado}>
+                        Editar
+                      </button>
+                    </>
+                  )}
+                </Alert>
+              </div>
+            )}
             {p.faltan.length > 0 && (
               <div className="mt-3">
                 <Alert tono="info">
