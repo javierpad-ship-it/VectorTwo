@@ -55,3 +55,26 @@ describe("DataTable · el texto oculto queda anclado dentro de la tabla", () => 
     expect(h).toMatch(/<td class="[^"]*\brelative\b[^"]*"><span class="sr-only">Cargando…<\/span>/);
   });
 });
+
+describe("DataTable · el texto oculto del pie también queda anclado", () => {
+  it("las celdas del pie que no son la esquina fija llevan el ancla", () => {
+    const columnas: Columna<Fila>[] = [
+      { clave: "nombre", titulo: "Nombre", render: (f) => f.nombre, pie: "Total" },
+      { clave: "imi", titulo: "IMI", render: () => "—", pie: createElement("span", { className: "sr-only" }, "sin total") },
+    ];
+    const h = renderToStaticMarkup(createElement(DataTable<Fila>, { columnas, filas, claveFila: (f) => f.id, etiqueta: "Prueba" }));
+    const pie = h.slice(h.indexOf("<tfoot"));
+    expect(/<td[^>]*class="([^"]*)"[^>]*><span class="sr-only">/.exec(pie)?.[1] ?? "").toMatch(/\brelative\b/);
+  });
+
+  it("la esquina fija del pie sigue en sticky, sin el ancla", () => {
+    const columnas: Columna<Fila>[] = [
+      { clave: "nombre", titulo: "Nombre", render: (f) => f.nombre, pie: "Total", fija: true },
+      { clave: "imi", titulo: "IMI", render: () => "—", pie: "x" },
+    ];
+    const h = renderToStaticMarkup(createElement(DataTable<Fila>, { columnas, filas, claveFila: (f) => f.id, etiqueta: "Prueba" }));
+    const th = /<tfoot[\s\S]*?<th[^>]*class="([^"]*)"/.exec(h)?.[1] ?? "";
+    expect(th).toMatch(/\bsticky\b/);
+    expect(th).not.toMatch(/\brelative\b/);
+  });
+});

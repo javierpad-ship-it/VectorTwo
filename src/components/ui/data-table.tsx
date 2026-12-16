@@ -313,7 +313,9 @@ export function DataTable<T>({
           <tr>
             {columnas.map((c, i) => {
               // Una sola sombra por celda: la primera, si es fija, lleva la esquina (línea derecha y de arriba); el resto, la línea de arriba.
-              const clase = `px-3 py-2 align-middle bg-neutro-suave ${i === 0 && c.fija ? CLASE_ESQUINA_PIE : LINEA_SOBRE_PIE} ${c.className ?? ""}${sep(c)}`;
+              // Las celdas del pie que no son la esquina fija llevan el ancla: un texto sr-only del pie (p. ej. el IMI sin total de «Totales
+              // por grupo») se mediría contra la página y la ensancharía en el celular.
+              const clase = `px-3 py-2 align-middle bg-neutro-suave ${i === 0 && c.fija ? CLASE_ESQUINA_PIE : `${LINEA_SOBRE_PIE} ${ANCLA_SR_ONLY}`} ${c.className ?? ""}${sep(c)}`;
               if (i === 0) {
                 return (
                   <th key={c.clave} scope="row" className={`${/\btext-(right|center)\b/.test(c.className ?? "") ? "" : "text-left "}font-medium ${clase}`}>
