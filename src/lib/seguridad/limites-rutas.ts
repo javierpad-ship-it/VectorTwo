@@ -1,5 +1,6 @@
 import type { NextResponse } from "next/server";
 import { errorConCodigo } from "@/lib/api/respuestas";
+import { textoEspera } from "./espera";
 import { crearLimitadorFrecuencia, segundosDeEspera, type LimitadorFrecuencia } from "./frecuencia";
 
 /**
@@ -19,17 +20,35 @@ import { crearLimitadorFrecuencia, segundosDeEspera, type LimitadorFrecuencia } 
  *   if (freno) return freno;
  */
 
-export type GrupoLimite = "recalculo" | "calculo_agrupacion" | "importacion" | "ia" | "ia_paso" | "clave_propia";
+export type GrupoLimite = "recalculo" | "calculo_agrupacion" | "calculo_curvas" | "importacion" | "ia" | "ia_paso" | "clave_propia";
 
 const MINUTO = 60_000;
 
 /**
  * Topes por perfil y grupo (§3.7). Cada uno es al menos el triple del máximo de llamadas del flujo normal de su pantalla; si un tope estorba
  * un flujo real, se sube aquí sin migración.
+ *
+ * DESVÍOS DE LA FICHA §3.7 (que la documentación de SEG 1 tiene que recoger en «Desvíos»):
+ *   1. `importacion` en 120 y no en 40 (ver el comentario del grupo).
+ *   2. Grupo nuevo `calculo_curvas` (600 / 10 min) solo para `curvas/agrupaciones/[id]/calcular`, que la ficha ponía en `calculo_agrupacion`
+ *      (60 / 10 min) junto con `aplicar-curva`. `calculo_agrupacion` se queda solo con `proyeccion/proyecciones/[id]/aplicar-curva`.
  */
 export const LIMITES: Readonly<Record<GrupoLimite, { maximo: number; ventanaMs: number }>> = {
   recalculo: { maximo: 12, ventanaMs: 10 * MINUTO },
+  // Solo `aplicar-curva` de Proyección («La curva cambió»): ESCRIBE, y cada llamada sale de un clic con confirmación (la línea entera, `gml_id`)
+  // o del detalle de una fila (`fila_anio_ids`, un registro). Uso medido: aplicar fila por fila en una línea larga son unas 15 a 20 llamadas en
+  // diez minutos; 60 es el triple y sigue siendo un freno para una escritura. No se mezcla con `calculo_curvas`: un rato largo en Curvas no
+  // debe dejar sin «Aplicar curva» en Proyección.
   calculo_agrupacion: { maximo: 60, ventanaMs: 10 * MINUTO },
+  // Solo `curvas/agrupaciones/[id]/calcular`: una LECTURA con cuerpo (nunca escribe), pero cara (corre el modelo de la agrupación). Desvío de la
+  // ficha §3.7 (QA de SEG 1, hallazgo 2), que la ponía en `calculo_agrupacion` con 60 / 10 min. Uso medido en el cliente:
+  //   * la vista de trabajo (`curvas-estacionalidad/use-trabajo.ts`) la llama al abrir cada agrupación, al navegar a otra, en cada cambio de
+  //     parámetro con 300 ms de espera (un deslizador o un número que se ajusta deja una llamada por pausa: el `abort` del cliente no descuenta,
+  //     la petición ya llegó), al cambiar «Calcular hasta», al restablecer y al recalcular tras `datos_cambiados`;
+  //   * «Comparar con el sistema» y «Volver a comparar» de la lista (`curvas-tab.tsx`): una llamada por clic y por agrupación.
+  //   Un planner afinando parámetros llega a una llamada cada 2 o 3 segundos sostenida: unas 200 en diez minutos (con 60 se frenaba a los
+  //   pocos minutos). 600 / 10 min es el triple de ese uso intenso y sigue frenando un bucle o un script (una por segundo como mucho).
+  calculo_curvas: { maximo: 600, ventanaMs: 10 * MINUTO },
   // 120 y no 40 (desvío de la ficha §3.7): el diálogo del catálogo de la Mesa pide una vista previa (`mesa/catalogo/previsualizar`) por
   // cada GML de crecimiento que se marca o desmarca; una sesión normal puede pasar de 30, y el tope tiene que ser al menos el triple.
   importacion: { maximo: 120, ventanaMs: 10 * MINUTO },
@@ -57,10 +76,12 @@ function limitador(grupo: GrupoLimite): LimitadorFrecuencia {
   return l;
 }
 
-/** La frase del `429 demasiadas_solicitudes`, con la espera en segundos. */
+/**
+ * La frase del `429 demasiadas_solicitudes`. La espera va en segundos hasta 90 y, por encima, en minutos redondeados hacia arriba («Espera
+ * unos 13 minutos…», `textoEspera`; QA de SEG 1, hallazgo 5). `Retry-After` sigue en segundos exactos.
+ */
 export function mensajeDemasiadasSolicitudes(reintentarEnMs: number): string {
-  const s = segundosDeEspera(reintentarEnMs);
-  return `Hiciste muchas solicitudes de este tipo en poco tiempo. Espera ${s} ${s === 1 ? "segundo" : "segundos"} y vuelve a intentarlo.`;
+  return `Hiciste muchas solicitudes de este tipo en poco tiempo. Espera ${textoEspera(segundosDeEspera(reintentarEnMs))} y vuelve a intentarlo.`;
 }
 
 /**

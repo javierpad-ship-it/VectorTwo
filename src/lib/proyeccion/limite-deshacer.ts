@@ -1,3 +1,4 @@
+import { textoEspera } from "@/lib/seguridad/espera";
 import { crearLimitadorFrecuencia, segundosDeEspera } from "@/lib/seguridad/frecuencia";
 
 /**
@@ -14,8 +15,7 @@ export const VENTANA_DESHACER_MS = 60_000;
 /** Una sola instancia por proceso: la comparten todas las peticiones de la ruta. */
 export const limitadorDeshacer = crearLimitadorFrecuencia({ maximo: TOPE_DESHACER_POR_MINUTO, ventanaMs: VENTANA_DESHACER_MS });
 
-/** La frase del `429 demasiadas_solicitudes`, con la espera en segundos. */
+/** La frase del `429 demasiadas_solicitudes`, con la espera dicha como en los demás límites (`textoEspera`: aquí siempre en segundos, ≤ 60). */
 export function mensajeDemasiadasSolicitudesDeshacer(reintentarEnMs: number): string {
-  const s = segundosDeEspera(reintentarEnMs);
-  return `Has hecho demasiadas solicitudes de deshacer en poco tiempo. Espera ${s} ${s === 1 ? "segundo" : "segundos"} y vuelve a intentarlo.`;
+  return `Has hecho demasiadas solicitudes de deshacer en poco tiempo. Espera ${textoEspera(segundosDeEspera(reintentarEnMs))} y vuelve a intentarlo.`;
 }

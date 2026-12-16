@@ -43,7 +43,7 @@ type Params = { params: Promise<{ id: string }> };
 export async function POST(request: NextRequest, { params }: Params) {
   const { perfil, response } = await requirePlanner();
   if (response) return response;
-  const freno = frenoDeFrecuencia("calculo_agrupacion", perfil.id);
+  const freno = frenoDeFrecuencia("calculo_curvas", perfil.id);
   if (freno) return freno;
 
   const { id, respuesta: respuestaId } = await idDeRuta(params, MENSAJE_AGRUPACION_NO_ENCONTRADA);
