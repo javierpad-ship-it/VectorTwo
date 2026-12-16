@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import {
   FILTRO_ARBOL_VACIO,
   filtrarPorArbol,
@@ -95,13 +95,11 @@ export function FiltrosArbol({
           ))}
         </Select>
       </Field>
-      <Field label="Líneas" hint={filtro.lineaIds.length > 1 ? `${filtro.lineaIds.length} marcadas` : undefined}>
-        <SelectorLineas
-          lineas={lineasDisponibles}
-          valor={filtro.lineaIds}
-          onCambiar={(lineaIds) => onCambiar({ ...filtro, lineaIds })}
-        />
-      </Field>
+      <SelectorLineas
+        lineas={lineasDisponibles}
+        valor={filtro.lineaIds}
+        onCambiar={(lineaIds) => onCambiar({ ...filtro, lineaIds })}
+      />
       <Field label="Buscar">
         <Input
           type="search"
@@ -116,8 +114,21 @@ export function FiltrosArbol({
 }
 
 /**
+ * Ayuda bajo el selector de líneas: dice que se pueden marcar varias y qué pasa sin ninguna, y cuántas van marcadas (el resumen del botón
+ * solo nombra hasta dos). UX 10 §14, «Quedan abiertos» 2: la ayuda «N marcadas» había quedado fuera del nombre accesible y sin enlazar.
+ */
+export function ayudaLineas(marcadas: number): string {
+  if (marcadas === 0) return "Marca una o varias; sin ninguna, se ven todas.";
+  if (marcadas === 1) return "1 marcada. Puedes marcar más.";
+  return `${marcadas} marcadas.`;
+}
+
+/**
  * Selector de varias líneas a la vez (p. ej. ABRIGOS y CASACAS) para asignar
  * más rápido. Menú con casillas, búsqueda y atajos "Todas" / "Limpiar".
+ *
+ * Lleva su propio rótulo, como `SelectMultiple` (no va dentro de `Field`: un `<label>` que envuelve el menú tomaba como control el buscador
+ * de adentro). El botón se nombra con el rótulo y el resumen («Líneas, Todas») y se describe con la ayuda (`aria-describedby`).
  */
 function SelectorLineas({
   lineas,
@@ -128,52 +139,71 @@ function SelectorLineas({
   valor: string[];
   onCambiar: (ids: string[]) => void;
 }) {
+  const id = useId();
   const [texto, setTexto] = useState("");
   const consulta = texto.trim().toLowerCase();
   const visibles = consulta === "" ? lineas : lineas.filter((l) => l.nombre.toLowerCase().includes(consulta));
   const elegidas = lineasVigentes(valor, lineas);
-  const alternar = (id: string) => onCambiar(elegidas.includes(id) ? elegidas.filter((v) => v !== id) : [...elegidas, id]);
+  const alternar = (linea: string) => onCambiar(elegidas.includes(linea) ? elegidas.filter((v) => v !== linea) : [...elegidas, linea]);
+  const idEtiqueta = `${id}-etiqueta`;
+  const idResumen = `${id}-resumen`;
+  const idAyuda = `${id}-ayuda`;
   return (
-    <details className="group relative">
-      <summary className="flex h-9 cursor-pointer list-none items-center justify-between gap-2 rounded-md border border-borde bg-superficie px-3 text-sm text-tinta [&::-webkit-details-marker]:hidden">
-        <span className="truncate">{resumenLineas(elegidas, lineas)}</span>
-        <span aria-hidden className="text-xs text-tinta-suave group-open:rotate-180">
-          ▾
-        </span>
-      </summary>
-      <div className="absolute z-20 mt-1 w-full min-w-64 rounded-md border border-borde bg-superficie p-2 shadow-lg">
-        <Input
-          type="search"
-          value={texto}
-          onChange={(e) => setTexto(e.target.value)}
-          placeholder="Buscar línea…"
-          className="mb-2 h-8"
-          aria-label="Buscar línea"
-        />
-        <div className="mb-1 flex gap-3 text-xs">
-          <button type="button" className="text-marca hover:underline" onClick={() => onCambiar(visibles.map((l) => l.id))}>
-            Marcar {consulta === "" ? "todas" : "las visibles"}
-          </button>
-          <button type="button" className="text-tinta-suave hover:underline" onClick={() => onCambiar([])}>
-            Limpiar
-          </button>
+    <div className="block">
+      <span id={idEtiqueta} className="mb-1 block text-sm font-medium text-tinta">
+        Líneas
+      </span>
+      <details className="group relative">
+        <summary
+          aria-labelledby={`${idEtiqueta} ${idResumen}`}
+          aria-describedby={idAyuda}
+          className="flex h-9 cursor-pointer list-none items-center justify-between gap-2 rounded-md border border-borde bg-superficie px-3 text-sm text-tinta [&::-webkit-details-marker]:hidden"
+        >
+          <span id={idResumen} className="truncate">
+            {resumenLineas(elegidas, lineas)}
+          </span>
+          <span aria-hidden className="text-xs text-tinta-suave group-open:rotate-180">
+            ▾
+          </span>
+        </summary>
+        <div role="group" aria-labelledby={idEtiqueta} className="absolute z-20 mt-1 w-full min-w-64 rounded-md border border-borde bg-superficie p-2 shadow-lg">
+          <Input
+            type="search"
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
+            placeholder="Buscar línea…"
+            className="mb-2 h-8"
+            aria-label="Buscar línea"
+          />
+          <div className="mb-1 flex gap-3 text-xs">
+            <button type="button" className="text-marca hover:underline" onClick={() => onCambiar(visibles.map((l) => l.id))}>
+              Marcar {consulta === "" ? "todas" : "las visibles"}
+            </button>
+            <button type="button" className="text-tinta-suave hover:underline" onClick={() => onCambiar([])}>
+              Limpiar
+            </button>
+          </div>
+          <ul className="max-h-64 overflow-y-auto">
+            {visibles.length === 0 && <li className="px-1 py-2 text-xs text-tinta-suave">Ninguna línea coincide.</li>}
+            {visibles.map((l) => (
+              <li key={l.id}>
+                <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-neutro-suave">
+                  {/* El nombre accesible empieza con el texto visible; «Líneas» lo da el grupo. */}
+                  <Checkbox checked={elegidas.includes(l.id)} onChange={() => alternar(l.id)} label={`${l.nombre}${l.activo ? "" : " (inactiva)"}`} />
+                  <span className="truncate">
+                    {l.nombre}
+                    {l.activo ? "" : " (inactiva)"}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
         </div>
-        <ul className="max-h-64 overflow-y-auto">
-          {visibles.length === 0 && <li className="px-1 py-2 text-xs text-tinta-suave">Ninguna línea coincide.</li>}
-          {visibles.map((l) => (
-            <li key={l.id}>
-              <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-neutro-suave">
-                <Checkbox checked={elegidas.includes(l.id)} onChange={() => alternar(l.id)} label={`Línea ${l.nombre}`} />
-                <span className="truncate">
-                  {l.nombre}
-                  {l.activo ? "" : " (inactiva)"}
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </details>
+      </details>
+      <span id={idAyuda} className="mt-1 block text-xs text-tinta-suave">
+        {ayudaLineas(elegidas.length)}
+      </span>
+    </div>
   );
 }
 
