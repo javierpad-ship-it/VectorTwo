@@ -3,12 +3,13 @@ import type { CellObject, WorkBook } from "xlsx";
 /**
  * Evaluador de fórmulas que IMITA A EXCEL para la prueba del libro de Necesidades (ficha 08l, R28). Lo justo para las fórmulas del libro:
  * números, textos, referencias (`A1`, `$A$1`, `Hoja!A1`, `'Hoja con espacio'!A1`), rangos, nombres definidos, `+ - * / & = <> < > <= >=`
- * y las funciones IF, AND, MAX, ROUND, AVERAGE, SUM, SUBTOTAL(9), COUNTIF y SUMIFS.
+ * y las funciones IF, AND, OR, MAX, MIN, MOD, ROUND, AVERAGE, SUM, SUBTOTAL(9), COUNTIF y SUMIFS (MIN y MOD desde la 08l2, §4.7).
  *
  * Como Excel y LibreOffice:
  *   - `AND` (y `OR`) evalúan TODOS sus argumentos y propagan el primer error;
  *   - `IF` evalúa solo la rama elegida;
- *   - dividir por 0 da `#DIV/0!` y el error se propaga por toda operación que lo toque.
+ *   - dividir por 0 da `#DIV/0!` y el error se propaga por toda operación que lo toque;
+ *   - `MOD` toma el signo del divisor (`MOD(-3,12) = 9`; JavaScript da `-3 % 12 = -3`) y con divisor 0 da `#DIV/0!`.
  * Sin esto, la prueba de que el libro no tiene `#DIV/0!` no probaría nada.
  */
 
@@ -338,7 +339,16 @@ export class Evaluador {
         if (errB) return errB;
         return nombre === "AND" ? bs.every(Boolean) : bs.some(Boolean);
       }
+      case "MOD": {
+        const x = aNumero(this.escalar(ev(0)));
+        const d = aNumero(this.escalar(ev(1)));
+        if (esError(x)) return x;
+        if (esError(d)) return d;
+        if (d === 0) return DIV0;
+        return x - d * Math.floor(x / d);
+      }
       case "MAX":
+      case "MIN":
       case "SUM":
       case "AVERAGE": {
         const nums: number[] = [];
@@ -358,6 +368,7 @@ export class Evaluador {
         }
         if (nombre === "SUM") return nums.reduce((s, x) => s + x, 0);
         if (nombre === "MAX") return nums.length === 0 ? 0 : Math.max(...nums);
+        if (nombre === "MIN") return nums.length === 0 ? 0 : Math.min(...nums);
         return nums.length === 0 ? DIV0 : nums.reduce((s, x) => s + x, 0) / nums.length;
       }
       case "ROUND": {

@@ -1,6 +1,7 @@
 import { bandaDe, etiquetaImi, type Banda } from "@/lib/cobertura/calculo";
 import type { BandaImi } from "@/lib/cobertura/tipos-api";
-import { diferenciaMeses } from "@/lib/flujo/filas";
+import { diferenciaMeses, sumarMes } from "@/lib/flujo/filas";
+import { extenderDemanda } from "@/lib/flujo/imi";
 import { formatearDecimal, formatearNumero } from "@/lib/formato";
 import {
   escribirFiltrosCompartidos,
@@ -10,9 +11,10 @@ import {
   type CatalogoFiltros,
   type FiltrosCompartidos,
 } from "@/components/compras/filtros-compartidos";
-import { calcularNecesidad, imiDe, type EntradaNecesidad, type Imi, type ResultadoNecesidad } from "./calculo";
+import { calcularNecesidad, EPS, imiDe, type EntradaNecesidad, type Imi, type ResultadoNecesidad } from "./calculo";
 import { camposCalculoSchema, LIMITES_NECESIDADES, parametrosCalculoSchema } from "./esquemas";
-import { indicesDeVentana, resolverVentana, type Ventana } from "./parametros";
+import { indicesDeVentana, resolverVentana, SEMILLA_PREDETERMINADOS, type Ventana } from "./parametros";
+import { mesesFuera, rangoNecesidades, TEMPORADAS_NECESIDADES, type MezclaTemporada, type RangoTemporadaNecesidad, type TemporadaNecesidades } from "./temporada";
 import {
   BASES_VENTA,
   ESTADOS_DECISION,
@@ -27,6 +29,7 @@ import {
   type Mes,
   type NecesidadesApi,
   type OrigenDecisionNecesidades,
+  type TemporadasConfig,
 } from "./tipos-api";
 
 /**
@@ -43,7 +46,14 @@ export const TITULO_NECESIDADES = "Necesidades de compra";
 export const AYUDA_IMI_3 =
   "Stock al final del mes dividido por el promedio de venta de los tres meses siguientes. No es el IMI del Flujo, que usa 12 meses. Inicio también usa 3 meses, pero por lámina y con su propia venta: las cifras no tienen por qué coincidir.";
 export const AYUDA_REPOSICION =
-  "Si el IMI del mes queda por debajo de este valor (estrictamente menor), se sugiere una llegada en ese mes para volver al objetivo. Puede ser igual al objetivo: entonces se repone cada vez que baja.";
+  "Si el IMI del mes queda por debajo de este valor (estrictamente menor), se sugiere una llegada en ese mes para volver al objetivo. Entre una llegada y la siguiente no se pide nada: el IMI baja desde el objetivo hasta este punto y recién ahí se vuelve a comprar. Puede ser igual al objetivo: entonces se repone cada vez que baja.";
+/** 08l2 (§4.2): lo que la ayuda de la reposición agrega para las líneas de temporada. */
+export const AYUDA_REPOSICION_TEMPORADA =
+  "Las líneas de temporada siguen la misma regla: en temporada, en el último tramo solo se pide lo que falta hasta el fin; fuera de temporada, con el IMI objetivo fuera de temporada y su venta baja.";
+/** 08l2 (R31): con horizonte corto la venta extendida cicla y no corresponde a su mes calendario. */
+export const AVISO_HORIZONTE_CORTO_TEMPORADA = "Con menos de 12 meses de horizonte, las líneas de temporada se calculan como de todo el año.";
+/** 08l2 (§4.1): con «Agotar» apagado. */
+export const TEXTO_SIN_AGOTAR = "Las líneas de temporada se calculan como las de todo el año.";
 export const AYUDA_PRIMER_MES =
   "Antes de este mes ya no llega una compra nueva. Si una línea cae por debajo de la reposición dentro de la ventana y antes de este mes, queda marcada como quiebre sin solución.";
 export const AYUDA_OBJETIVO = "Cuando una línea repone, la llegada sugerida la deja con este IMI a 3 meses al cierre del mes.";
@@ -70,6 +80,10 @@ export const GRUPOS_VISTA: readonly { id: GrupoNecesidades; label: string }[] = 
 ];
 export const etiquetaGrupo = (g: GrupoNecesidades): string => GRUPOS_VISTA.find((x) => x.id === g)?.label ?? "Otros";
 
+/** 08l2: las temporadas en el orden de la pantalla (filtro, agrupación y chip). */
+export const ETIQUETA_TEMPORADA: Record<TemporadaNecesidades, string> = { verano: "Verano", invierno: "Invierno", todo: "Todo el año" };
+export const TEMPORADAS_VISTA: readonly { id: TemporadaNecesidades; label: string }[] = TEMPORADAS_NECESIDADES.map((id) => ({ id, label: ETIQUETA_TEMPORADA[id] }));
+
 // ─── Formato ───
 
 const unidades = (n: number): string => formatearNumero(Math.round(n) || 0);
@@ -81,6 +95,10 @@ export const decimal1 = (n: number): string => formatearDecimal(n, 1);
 export const textoImi = (imi: Imi): string => etiquetaImi(imi);
 
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "set", "oct", "nov", "dic"] as const;
+/** Un mes del año (1–12) → `abr`. */
+export const nombreMesNumero = (m: number): string => MESES[m - 1] ?? String(m);
+/** Los doce meses para los selectores de fin de temporada. */
+export const OPCIONES_MES_ANIO: readonly { valor: number; nombre: string }[] = MESES.map((nombre, i) => ({ valor: i + 1, nombre }));
 /** `2027-02` → `feb`. */
 export const nombreMesCorto = (m: Mes): string => MESES[Number(m.slice(5, 7)) - 1] ?? m;
 /** `2027-02` → `feb-27`. */
@@ -103,9 +121,9 @@ export const normalizarBusqueda = (t: string): string =>
 
 // ─── Estado en la URL (§4.2) ───
 
-export const NIVELES_AGRUPACION = ["grupo", "genero", "mundo", "linea", "agrupacion"] as const;
+export const NIVELES_AGRUPACION = ["grupo", "genero", "mundo", "linea", "agrupacion", "temporada"] as const;
 export type NivelAgrupacion = (typeof NIVELES_AGRUPACION)[number];
-export const ETIQUETA_NIVEL: Record<NivelAgrupacion, string> = { grupo: "Grupo", genero: "Género", mundo: "Mundo", linea: "Línea", agrupacion: "Agrupación" };
+export const ETIQUETA_NIVEL: Record<NivelAgrupacion, string> = { grupo: "Grupo", genero: "Género", mundo: "Mundo", linea: "Línea", agrupacion: "Agrupación", temporada: "Temporada" };
 /** Por defecto, Grupo → Mundo (§4.5). */
 export const AGRUPAR_POR_DEFECTO: readonly NivelAgrupacion[] = ["grupo", "mundo"];
 
@@ -118,13 +136,16 @@ const CLAVES_ORDEN: readonly ClaveOrden[] = ["total", "llegadas", "gmlam"];
 const DIR_INICIAL: Record<ClaveOrden, "asc" | "desc"> = { total: "desc", llegadas: "desc", gmlam: "asc" };
 
 /** Los campos de cálculo de la barra. */
-export type CampoCalculo = "objetivo" | "reposicion" | "desde" | "hasta" | "primer_mes";
+export type CampoCalculo = "objetivo" | "reposicion" | "desde" | "hasta" | "primer_mes" | "fin_ver" | "fin_inv" | "obj_fuera";
 export const ETIQUETA_CAMPO: Record<CampoCalculo, string> = {
   objetivo: "IMI objetivo",
   reposicion: "Punto de reposición",
   desde: "Desde",
   hasta: "Hasta",
   primer_mes: "Primer mes en que se puede sugerir",
+  fin_ver: "El verano se agota en",
+  fin_inv: "El invierno se agota en",
+  obj_fuera: "IMI objetivo fuera de temporada",
 };
 
 /** Lo que la pantalla guarda en la URL. `null` en un parámetro de cálculo = el predeterminado. */
@@ -136,10 +157,18 @@ export type UrlNecesidades = FiltrosCompartidos & {
   primer_mes: Mes | null;
   /** «Incluir compras sin OC»: solo `sin_oc=0` lo apaga (decisión 469). */
   incluyeSinOc: boolean;
+  /** 08l2: «Agotar las líneas de temporada»: solo `agotar=0` lo apaga; no se guarda. */
+  agotar: boolean;
+  /** 08l2: los fines de temporada y el IMI objetivo fuera de temporada (`null` = el predeterminado). */
+  fin_ver: number | null;
+  fin_inv: number | null;
+  obj_fuera: number | null;
   /** `null` = la base de los predeterminados. */
   base: BaseVenta | null;
   grupos: GrupoNecesidades[];
   decisiones: EstadoDecisionNecesidades[];
+  /** 08l2: filtro de vista por temporada (`temp`); respeta la corrección de sesión. */
+  temporadas: TemporadaNecesidades[];
   q: string;
   /** «Solo las que piden», encendido por defecto (`solo_piden=0` lo apaga). */
   soloPiden: boolean;
@@ -211,6 +240,9 @@ export function leerUrlNecesidades(get: (clave: string) => string | null): Lectu
   const desde = campo<string>("desde", camposCalculoSchema.desde);
   const hasta = campo<string>("hasta", camposCalculoSchema.hasta);
   const primer_mes = campo<string>("primer_mes", camposCalculoSchema.primer_mes);
+  const fin_ver = campo<number>("fin_ver", camposCalculoSchema.fin_ver);
+  const fin_inv = campo<number>("fin_inv", camposCalculoSchema.fin_inv);
+  const obj_fuera = campo<number>("obj_fuera", camposCalculoSchema.obj_fuera);
   const compartidos = leerFiltrosCompartidos(get, "necesidades");
   const base = get("base");
   const clave = get("orden") as ClaveOrden | null;
@@ -229,9 +261,14 @@ export function leerUrlNecesidades(get: (clave: string) => string | null): Lectu
       hasta,
       primer_mes,
       incluyeSinOc: leerIncluyeSinOc(get),
+      agotar: get("agotar") !== "0",
+      fin_ver,
+      fin_inv,
+      obj_fuera,
       base: base !== null && (BASES_VENTA as readonly string[]).includes(base) ? (base as BaseVenta) : null,
       grupos: lista(get("grupo"), GRUPOS_NECESIDADES),
       decisiones: lista(get("decision"), ESTADOS_DECISION),
+      temporadas: lista(get("temp"), TEMPORADAS_NECESIDADES),
       q: (get("q") ?? "").slice(0, MAX_Q),
       soloPiden: get("solo_piden") !== "0",
       minLlegada: leerMinimoLlegada(get("min_llegada")),
@@ -258,9 +295,14 @@ export function consultaNecesidades(v: UrlNecesidades, opciones: { ofreceAlcance
   if (v.desde !== null) q.set("desde", v.desde);
   if (v.hasta !== null) q.set("hasta", v.hasta);
   if (v.primer_mes !== null) q.set("primer_mes", v.primer_mes);
+  if (!v.agotar) q.set("agotar", "0");
+  if (v.fin_ver !== null) q.set("fin_ver", String(v.fin_ver));
+  if (v.fin_inv !== null) q.set("fin_inv", String(v.fin_inv));
+  if (v.obj_fuera !== null) q.set("obj_fuera", String(v.obj_fuera));
   if (v.base !== null) q.set("base", v.base);
   if (v.grupos.length > 0) q.set("grupo", v.grupos.join(","));
   if (v.decisiones.length > 0) q.set("decision", v.decisiones.join(","));
+  if (v.temporadas.length > 0) q.set("temp", v.temporadas.join(","));
   if (v.q.trim() !== "") q.set("q", v.q.trim());
   if (!v.soloPiden) q.set("solo_piden", "0");
   if (v.minLlegada !== null) q.set("min_llegada", String(v.minLlegada));
@@ -281,7 +323,12 @@ export function siguienteOrden(actual: OrdenNecesidades, clave: ClaveOrden): Ord
 
 // ─── Parámetros de cálculo: predeterminados, validación y último cálculo válido (§3.2, §4.2 y R24) ───
 
-export type ParametrosCalculoVista = { objetivo: number; reposicion: number; ventana: Ventana; incluyeSinOc: boolean };
+/** 08l2: los valores de las líneas de temporada que se guardan como predeterminados (§3.4). */
+export type ValoresTemporada = { fin_verano: number; fin_invierno: number; objetivo_fuera: number };
+/** 08l2: lo que la barra aplica a las líneas de temporada (el interruptor no se guarda). */
+export type ParametrosTemporadaVista = ValoresTemporada & { agotar: boolean };
+/** `temporada` ausente = sin temporada (como «Agotar» apagado): así el resto de la 08l no cambia. */
+export type ParametrosCalculoVista = { objetivo: number; reposicion: number; ventana: Ventana; incluyeSinOc: boolean; temporada?: ParametrosTemporadaVista };
 export type ValoresCalculo = { objetivo: number; reposicion: number; ventana: Ventana; base: BaseVenta };
 export type ErroresCalculo = Partial<Record<CampoCalculo, string>>;
 
@@ -297,9 +344,20 @@ export function predeterminadosResueltos(api: Pick<NecesidadesApi, "predetermina
   return { objetivo: p.objetivo, reposicion: p.reposicion, ventana: resolverVentana(null, api.mes_actual, p, horizonteDe(api)).ventana, base: p.base_venta };
 }
 
+/** 08l2: los predeterminados de las líneas de temporada (con la semilla si la respuesta no los trae). */
+export function temporadaPredeterminada(api: Pick<NecesidadesApi, "predeterminados">): ValoresTemporada {
+  const p = api.predeterminados;
+  return {
+    fin_verano: p.fin_verano ?? SEMILLA_PREDETERMINADOS.fin_verano,
+    fin_invierno: p.fin_invierno ?? SEMILLA_PREDETERMINADOS.fin_invierno,
+    objetivo_fuera: p.objetivo_fuera ?? SEMILLA_PREDETERMINADOS.objetivo_fuera,
+  };
+}
+
 /** Errores de la barra con los textos de §3.2 (`parametrosCalculoSchema`; P0: la igualdad vale). Uno por campo, el primero. */
-export function validarCalculo(v: { objetivo: number; reposicion: number; ventana: Ventana }): ErroresCalculo {
-  const r = parametrosCalculoSchema.safeParse({ objetivo: v.objetivo, reposicion: v.reposicion, desde: v.ventana.desde, hasta: v.ventana.hasta, primer_mes: v.ventana.primer_mes });
+export function validarCalculo(v: { objetivo: number; reposicion: number; ventana: Ventana; temporada?: ValoresTemporada }): ErroresCalculo {
+  const t = v.temporada ? { fin_ver: v.temporada.fin_verano, fin_inv: v.temporada.fin_invierno, obj_fuera: v.temporada.objetivo_fuera } : {};
+  const r = parametrosCalculoSchema.safeParse({ objetivo: v.objetivo, reposicion: v.reposicion, desde: v.ventana.desde, hasta: v.ventana.hasta, primer_mes: v.ventana.primer_mes, ...t });
   const errores: ErroresCalculo = {};
   if (r.success) return errores;
   for (const issue of r.error.issues) {
@@ -316,6 +374,9 @@ export type ResolucionParametros = {
   /** `null` si hay errores: la pantalla sigue con el último cálculo válido. */
   vigentes: ParametrosCalculoVista | null;
   porDefecto: ValoresCalculo;
+  /** 08l2: lo que muestra el bloque «Líneas de temporada» (lo pedido, con lo que falta del predeterminado). */
+  temporada: ParametrosTemporadaVista;
+  temporadaPorDefecto: ValoresTemporada;
   /** La URL traía una ventana que se recortó al horizonte (o quedó vacía y se usaron los predeterminados). */
   ajustada: boolean;
   predeterminada: boolean;
@@ -323,8 +384,15 @@ export type ResolucionParametros = {
 
 export function resolverParametros(v: UrlNecesidades, api: Pick<NecesidadesApi, "predeterminados" | "mes_actual" | "meses" | "k_prima">): ResolucionParametros {
   const porDefecto = predeterminadosResueltos(api);
+  const temporadaPorDefecto = temporadaPredeterminada(api);
   const objetivo = v.objetivo ?? porDefecto.objetivo;
   const reposicion = v.reposicion ?? porDefecto.reposicion;
+  const temporada: ParametrosTemporadaVista = {
+    agotar: v.agotar,
+    fin_verano: v.fin_ver ?? temporadaPorDefecto.fin_verano,
+    fin_invierno: v.fin_inv ?? temporadaPorDefecto.fin_invierno,
+    objetivo_fuera: v.obj_fuera ?? temporadaPorDefecto.objetivo_fuera,
+  };
   const hayVentana = v.desde !== null || v.hasta !== null || v.primer_mes !== null;
   const pedida: Ventana = hayVentana
     ? { desde: v.desde ?? porDefecto.ventana.desde, hasta: v.hasta ?? porDefecto.ventana.hasta, primer_mes: v.primer_mes ?? porDefecto.ventana.primer_mes }
@@ -334,17 +402,28 @@ export function resolverParametros(v: UrlNecesidades, api: Pick<NecesidadesApi, 
   const h = horizonteDe(api);
   const fuera = hayVentana && [pedida.desde, pedida.hasta, pedida.primer_mes].some((m) => m < h.desde || m > h.hasta);
   const ajuste = fuera ? resolverVentana(pedida, api.mes_actual, api.predeterminados, h) : null;
-  const errores = validarCalculo({ objetivo, reposicion, ventana: ajuste ? ajuste.ventana : pedida });
+  const errores = validarCalculo({ objetivo, reposicion, ventana: ajuste ? ajuste.ventana : pedida, temporada });
   if (Object.keys(errores).length > 0) {
     const ventana = ajuste ? ajuste.ventana : pedida;
-    return { pedidos: { objetivo, reposicion, ventana }, errores, vigentes: null, porDefecto, ajustada: ajuste?.ajustada ?? false, predeterminada: ajuste?.predeterminada ?? false };
+    return {
+      pedidos: { objetivo, reposicion, ventana },
+      errores,
+      vigentes: null,
+      porDefecto,
+      temporada,
+      temporadaPorDefecto,
+      ajustada: ajuste?.ajustada ?? false,
+      predeterminada: ajuste?.predeterminada ?? false,
+    };
   }
   const r = ajuste ?? resolverVentana(hayVentana ? pedida : null, api.mes_actual, api.predeterminados, h);
   return {
     pedidos: { objetivo, reposicion, ventana: r.ventana },
     errores,
-    vigentes: { objetivo, reposicion, ventana: r.ventana, incluyeSinOc: v.incluyeSinOc },
+    vigentes: { objetivo, reposicion, ventana: r.ventana, incluyeSinOc: v.incluyeSinOc, temporada },
     porDefecto,
+    temporada,
+    temporadaPorDefecto,
     ajustada: hayVentana && r.ajustada,
     predeterminada: hayVentana && r.predeterminada,
   };
@@ -385,10 +464,17 @@ export function acumularAvisos(a: AvisosAcumulados, ahora: readonly string[]): A
   return { textos: [...a.textos.filter((t) => !nuevos.includes(t)), ...nuevos], vigentes: [...siguen, ...nuevos] };
 }
 
-/** Los parámetros de cálculo que coinciden con el predeterminado van en `null` (no se escriben en la URL). */
-export function sinLosPredeterminados(v: UrlNecesidades, d: ValoresCalculo): UrlNecesidades {
+/** Los parámetros de cálculo que coinciden con el predeterminado van en `null` (no se escriben en la URL). 08l2: también los de temporada. */
+export function sinLosPredeterminados(v: UrlNecesidades, d: ValoresCalculo, dt?: ValoresTemporada): UrlNecesidades {
   return {
     ...v,
+    ...(dt
+      ? {
+          fin_ver: v.fin_ver === dt.fin_verano ? null : v.fin_ver,
+          fin_inv: v.fin_inv === dt.fin_invierno ? null : v.fin_inv,
+          obj_fuera: v.obj_fuera === dt.objetivo_fuera ? null : v.obj_fuera,
+        }
+      : {}),
     objetivo: v.objetivo === d.objetivo ? null : v.objetivo,
     reposicion: v.reposicion === d.reposicion ? null : v.reposicion,
     desde: v.desde === d.ventana.desde ? null : v.desde,
@@ -398,9 +484,15 @@ export function sinLosPredeterminados(v: UrlNecesidades, d: ValoresCalculo): Url
   };
 }
 
-/** ¿Lo vigente se aparta de los predeterminados? (habilita «Volver a los predeterminados»). */
-export function difiereDePredeterminados(p: { objetivo: number; reposicion: number; ventana: Ventana; base: BaseVenta }, d: ValoresCalculo): boolean {
+/** ¿Lo vigente se aparta de los predeterminados? (habilita «Volver a los predeterminados»). 08l2: con `dt`, también los de temporada. */
+export function difiereDePredeterminados(
+  p: { objetivo: number; reposicion: number; ventana: Ventana; base: BaseVenta; temporada?: ValoresTemporada },
+  d: ValoresCalculo,
+  dt?: ValoresTemporada,
+): boolean {
+  const t = p.temporada;
   return (
+    (t !== undefined && dt !== undefined && (t.fin_verano !== dt.fin_verano || t.fin_invierno !== dt.fin_invierno || t.objetivo_fuera !== dt.objetivo_fuera)) ||
     p.objetivo !== d.objetivo ||
     p.reposicion !== d.reposicion ||
     p.ventana.desde !== d.ventana.desde ||
@@ -419,7 +511,17 @@ export const mismosParametros = (a: ParametrosCalculoVista | null, b: Parametros
     a.incluyeSinOc === b.incluyeSinOc &&
     a.ventana.desde === b.ventana.desde &&
     a.ventana.hasta === b.ventana.hasta &&
-    a.ventana.primer_mes === b.ventana.primer_mes);
+    a.ventana.primer_mes === b.ventana.primer_mes &&
+    mismaTemporada(a.temporada, b.temporada));
+
+const mismaTemporada = (a: ParametrosTemporadaVista | undefined, b: ParametrosTemporadaVista | undefined): boolean =>
+  a === b ||
+  (a !== undefined &&
+    b !== undefined &&
+    a.agotar === b.agotar &&
+    a.fin_verano === b.fin_verano &&
+    a.fin_invierno === b.fin_invierno &&
+    a.objetivo_fuera === b.objetivo_fuera);
 
 /** «Mostrando el último cálculo válido (objetivo 6.0, reposición 3.0)» (§4.2). */
 export const textoUltimoValido = (p: Pick<ParametrosCalculoVista, "objetivo" | "reposicion">): string =>
@@ -433,12 +535,56 @@ export const resumenParametros = (p: { objetivo: number; reposicion: number; ven
   `objetivo ${decimal1(p.objetivo)} · reposición ${decimal1(p.reposicion)} · ${textoRangoMeses(p.ventana.desde, p.ventana.hasta)}`;
 
 /**
+ * R40 (§4.2): el diente de sierra con venta pareja. Período `p = ⌊objetivo − reposición + EPS⌋ + 1`; la cadena muestra `objetivo − k` para
+ * `k = 0 … p − 1`, con un decimal si el objetivo no es entero. «… pide cada 4 meses: 6 → 5 → 4 → 3 → se pide → 6».
+ */
+export function textoCiclo(objetivo: number, reposicion: number): string {
+  const p = Math.floor(objetivo - reposicion + EPS) + 1;
+  if (p <= 1) return "Con venta pareja, una línea pide todos los meses";
+  const entero = Math.abs(objetivo - Math.round(objetivo)) < EPS;
+  const f = (x: number) => (entero ? formatearNumero(Math.round(x)) : decimal1(x));
+  const cadena = Array.from({ length: p }, (_, k) => f(objetivo - k));
+  return `Con venta pareja, una línea pide cada ${p} meses: ${cadena.join(" → ")} → se pide → ${f(objetivo)}`;
+}
+
+/** 08l2 (§4.1): el `summary` del bloque «Líneas de temporada». */
+export function resumenTemporada(t: ParametrosTemporadaVista): string {
+  if (!t.agotar) return "Líneas de temporada: sin agotar";
+  return `Líneas de temporada: se agotan (verano en ${nombreMesNumero(t.fin_verano)}, invierno en ${nombreMesNumero(t.fin_invierno)}); fuera de temporada, IMI ${decimal1(t.objetivo_fuera)}`;
+}
+
+/** 08l2: «may a set», los meses fuera de temporada de un rango; `null` si no hay (fin = inicio − 1). */
+export function textoMesesFuera(r: RangoTemporadaNecesidad): string | null {
+  const m = mesesFuera(r);
+  if (m.length === 0) return null;
+  return m.length === 1 ? nombreMesNumero(m[0]) : `${nombreMesNumero(m[0])} a ${nombreMesNumero(m[m.length - 1])}`;
+}
+
+/** 08l2: el punto de reposición fuera de temporada (R36): `min(reposición, objetivo fuera)`. */
+export const reposicionFuera = (reposicion: number, objetivoFuera: number): number => Math.min(reposicion, objetivoFuera);
+
+/** 08l2 (§4.1): el texto gris fijo del bloque «Líneas de temporada». Los meses de inicio salen de las temporadas del Flujo. */
+export function textoAyudaTemporada(t: ValoresTemporada, reposicion: number, temporadas: TemporadasConfig): string {
+  return (
+    "La temporada de cada línea es la marca de su agrupación de estacionalidad (Maestros). En temporada se pide solo lo que falta hasta el fin. " +
+    `Fuera de temporada se repone al bajar de ${decimal1(reposicionFuera(reposicion, t.objetivo_fuera))} hasta ${decimal1(t.objetivo_fuera)} meses de su venta baja. ` +
+    `Vuelven a la regla de temporada desde su inicio: verano en ${nombreMesNumero(temporadas.verano.desde_mes)}, invierno en ${nombreMesNumero(temporadas.invierno.desde_mes)} (Parámetros del Flujo).`
+  );
+}
+
+/**
  * Un valor del campo «Otro» (objetivo o reposición): número con punto o coma, un decimal como máximo y en rango. Devuelve el número o el
  * mensaje de §3.2 / `esquemas.ts`.
  */
-export function leerCampoDecimal(texto: string, campo: "objetivo" | "reposicion"): { valor: number } | { error: string } {
+const VACIO_DECIMAL: Record<"objetivo" | "reposicion" | "obj_fuera", string> = {
+  objetivo: "Escribe el IMI objetivo.",
+  reposicion: "Escribe el punto de reposición.",
+  obj_fuera: "Escribe el IMI objetivo fuera de temporada.",
+};
+
+export function leerCampoDecimal(texto: string, campo: "objetivo" | "reposicion" | "obj_fuera"): { valor: number } | { error: string } {
   const t = texto.trim().replace(",", ".");
-  if (t === "") return { error: campo === "objetivo" ? "Escribe el IMI objetivo." : "Escribe el punto de reposición." };
+  if (t === "") return { error: VACIO_DECIMAL[campo] };
   const r = camposCalculoSchema[campo].safeParse(t);
   if (r.success) return { valor: r.data };
   return { error: r.error.issues[0]?.message ?? "El valor no es válido." };
@@ -456,8 +602,26 @@ export function expandir(d: Dispersa | undefined, n: number): number[] {
   return x;
 }
 
-/** Las entradas de `calcularNecesidad` para una fila: con OC más, si el interruptor está encendido, sin OC (R15). */
-export function entradaDeFila(f: FilaEntradaApi, incluyeSinOc: boolean, n: number, ajuste?: readonly number[]): EntradaNecesidad {
+/** Los meses de venta extendida que usa el navegador (R2 de la 08l2): hasta 11 meses después de H llega el fin de una temporada. */
+export const MESES_VENTA_EXTENDIDA = 12;
+
+/**
+ * 08l2 (R2, §5.1): la venta de los 12 meses posteriores a H. Los primeros son EXACTAMENTE los de la API (`venta_extra`, la misma
+ * `extenderDemanda` que usó el servidor); el resto se completa con `extenderDemanda(venta, true)` (V-9).
+ */
+export function ventaExtendida(f: Pick<FilaEntradaApi, "venta" | "venta_extra">): number[] {
+  const n = f.venta.length;
+  const ext = extenderDemanda(f.venta, true);
+  const salida = f.venta_extra.slice(0, MESES_VENTA_EXTENDIDA);
+  for (let k = salida.length; k < MESES_VENTA_EXTENDIDA; k++) salida.push(ext[n + k] ?? 0);
+  return salida;
+}
+
+/**
+ * Las entradas de `calcularNecesidad` para una fila: con OC más, si el interruptor está encendido, sin OC (R15). 08l2: la venta extendida a 12
+ * meses y, si corresponde (R31), el rango de su temporada.
+ */
+export function entradaDeFila(f: FilaEntradaApi, incluyeSinOc: boolean, n: number, ajuste?: readonly number[], temporada?: RangoTemporadaNecesidad | null): EntradaNecesidad {
   const conOc = expandir(f.con_oc, n);
   const llegadas = incluyeSinOc ? expandir(f.posibles, n).map((x, i) => x + conOc[i]) : conOc;
   return {
@@ -465,26 +629,109 @@ export function entradaDeFila(f: FilaEntradaApi, incluyeSinOc: boolean, n: numbe
     llegadas,
     reposicion_ic: expandir(f.reposicion_ic, n),
     venta: f.venta,
-    venta_extra: f.venta_extra,
+    venta_extra: ventaExtendida(f),
     ...(ajuste ? { ajuste } : {}),
+    ...(temporada ? { temporada } : {}),
   };
 }
 
 /** Una GMLam calculada. `llegadas` es lo que entró al cálculo (con o sin las compras sin OC). */
-export type Calculada = { fila: FilaEntradaApi; r: ResultadoNecesidad; llegadas: readonly number[]; conAjustes: boolean };
+export type Calculada = {
+  fila: FilaEntradaApi;
+  r: ResultadoNecesidad;
+  llegadas: readonly number[];
+  conAjustes: boolean;
+  /** 08l2: la temporada de la línea (la corrección de sesión o, si no, la marca), aunque «Agotar» esté apagado. Filtra y agrupa. */
+  temporada: TemporadaNecesidades;
+  /** 08l2: tiene corrección de sesión (R41): la fila muestra «cambiada». */
+  cambiada: boolean;
+  /** 08l2: el rango con que se calculó (R31); `null` = se calculó como de todo el año. */
+  rango: RangoTemporadaNecesidad | null;
+};
+
+/** 08l2 (R41): `clave GMLam → temporada` elegida en el panel («Tratar como»). Vive en `sessionStorage`; nunca viaja al servidor. */
+export type CorreccionesTemporada = Readonly<Record<string, TemporadaNecesidades>>;
+
+/** Lo que R31 necesita de la respuesta. `temporadas` ausente = las de la semilla del Flujo no aplican: sin temporada. */
+export type ApiTemporada = Pick<NecesidadesApi, "meses"> & Partial<Pick<NecesidadesApi, "temporadas" | "horizonte_corto">>;
+
+/** ¿Se pueden agotar las líneas de temporada? (R31: con «Agotar» encendido y 12 meses o más de horizonte). */
+export const seAgotan = (api: ApiTemporada, t: ParametrosTemporadaVista | undefined): boolean =>
+  t !== undefined && t.agotar && api.temporadas !== undefined && !api.horizonte_corto && api.meses.length >= MESES_VENTA_EXTENDIDA;
+
+/** El aviso de R31 si «Agotar» está encendido pero el horizonte es corto (si no, `null`). */
+export const avisoTemporada = (api: ApiTemporada, t: ParametrosTemporadaVista | undefined): string | null =>
+  t !== undefined && t.agotar && (api.horizonte_corto === true || api.meses.length < MESES_VENTA_EXTENDIDA) ? AVISO_HORIZONTE_CORTO_TEMPORADA : null;
+
+/**
+ * R31: la temporada efectiva de una GMLam. La de la línea es la corrección de sesión (R41) o la marca (R30); se calcula con ella solo si
+ * «Agotar» está encendido y el horizonte tiene 12 meses o más.
+ */
+export function temporadaDeFila(
+  fila: Pick<FilaEntradaApi, "clave" | "temporada">,
+  api: ApiTemporada,
+  t: ParametrosTemporadaVista | undefined,
+  correcciones: CorreccionesTemporada = {},
+): { temporada: TemporadaNecesidades; cambiada: boolean; rango: RangoTemporadaNecesidad | null } {
+  const corregida = correcciones[fila.clave];
+  const temporada: TemporadaNecesidades = corregida ?? fila.temporada ?? "todo";
+  const rango = temporada !== "todo" && seAgotan(api, t) && api.temporadas && t ? rangoNecesidades(temporada, api.temporadas, t) : null;
+  return { temporada, cambiada: corregida !== undefined, rango };
+}
+
+/** El mes calendario (1–12) de la columna 0 (`k'+1`). */
+export const mesCeroDe = (meses: readonly Mes[]): number => Number((meses[0] ?? "").slice(5, 7)) || 1;
 
 export type Indices = { iDesde: number; iHasta: number; iPrimer: number };
 export const indicesDe = (p: Pick<ParametrosCalculoVista, "ventana">, meses: readonly Mes[]): Indices => indicesDeVentana(p.ventana, meses);
 
-/** Corre `calcularNecesidad` sobre todas las filas (decisión 514), con los ajustes de la sesión (R13). */
-export function calcularFilas(api: Pick<NecesidadesApi, "filas" | "meses">, p: ParametrosCalculoVista, ajustes: AjustesSesion = {}): Calculada[] {
+/**
+ * Corre `calcularNecesidad` sobre todas las filas (decisión 514), con los ajustes de la sesión (R13). 08l2: con la temporada efectiva de cada
+ * fila (R31) y sus correcciones de sesión (R41).
+ */
+export function calcularFilas(
+  api: Pick<NecesidadesApi, "filas" | "meses"> & Partial<Pick<NecesidadesApi, "temporadas" | "horizonte_corto">>,
+  p: ParametrosCalculoVista,
+  ajustes: AjustesSesion = {},
+  correcciones: CorreccionesTemporada = {},
+): Calculada[] {
   const n = api.meses.length;
   const ix = indicesDe(p, api.meses);
+  const mes0 = mesCeroDe(api.meses);
+  const objetivoFuera = p.temporada?.objetivo_fuera;
   return api.filas.map((fila) => {
     const ajuste = ajusteDeFila(ajustes, fila.clave, api.meses);
-    const e = entradaDeFila(fila, p.incluyeSinOc, n, ajuste);
-    return { fila, r: calcularNecesidad(e, { objetivo: p.objetivo, reposicion: p.reposicion, ...ix }), llegadas: e.llegadas, conAjustes: ajuste !== undefined };
+    const t = temporadaDeFila(fila, api, p.temporada, correcciones);
+    const e = entradaDeFila(fila, p.incluyeSinOc, n, ajuste, t.rango);
+    const parametros = t.rango && objetivoFuera !== undefined ? { objetivo: p.objetivo, reposicion: p.reposicion, ...ix, mes0, objetivo_fuera: objetivoFuera } : { objetivo: p.objetivo, reposicion: p.reposicion, ...ix };
+    return { fila, r: calcularNecesidad(e, parametros), llegadas: e.llegadas, conAjustes: ajuste !== undefined, temporada: t.temporada, cambiada: t.cambiada, rango: t.rango };
   });
+}
+
+/**
+ * R44: el total sugerido de las mismas filas con «Agotar» apagado. Solo se recalculan las que se calcularon con temporada; las demás dan lo
+ * mismo (R39).
+ */
+export function totalSinAgotar(cs: readonly Calculada[], meses: readonly Mes[], p: ParametrosCalculoVista, ajustes: AjustesSesion = {}): number {
+  const n = meses.length;
+  const ix = indicesDe(p, meses);
+  let total = 0;
+  for (const c of cs) {
+    if (c.rango === null) {
+      total += c.r.total_sugerido;
+      continue;
+    }
+    const e = entradaDeFila(c.fila, p.incluyeSinOc, n, ajusteDeFila(ajustes, c.fila.clave, meses));
+    total += calcularNecesidad(e, { objetivo: p.objetivo, reposicion: p.reposicion, ...ix }).total_sugerido;
+  }
+  return total;
+}
+
+/** R44 (§4.3): «Sin agotar las líneas de temporada serían 1,350 u más» / «… 200 u menos»; `null` si la diferencia es 0. */
+export function textoContrafactual(diferencia: number): string | null {
+  const d = Math.round(diferencia);
+  if (d === 0) return null;
+  return d > 0 ? `Sin agotar las líneas de temporada serían ${unidadesU(d)} más` : `Sin agotar las líneas de temporada serían ${unidadesU(-d)} menos`;
 }
 
 // ─── Nombres de la fila ───
@@ -557,13 +804,17 @@ export type FiltrosVista = Pick<UrlNecesidades, "genero" | "mundo" | "linea" | "
   /** Las combinaciones `${genero_id}|${mundo_id}` de «Mis líneas», o `null` con «Todas». */
   mias: ReadonlySet<string> | null;
   anio: number;
+  /** 08l2: filtro por temporada de la línea (con la corrección de sesión); vacío o ausente = todas. */
+  temporadas?: readonly TemporadaNecesidades[];
 };
 
 /** Filtros compartidos, grupo, decisión del año de «desde», «Mis líneas» y búsqueda (línea, mundo, agrupación y género, sin tildes). */
 export function filtrarFilas(cs: readonly Calculada[], f: FiltrosVista, catalogo: CatalogoNecesidadesApi): Calculada[] {
   const q = normalizarBusqueda(f.q);
   const id = (lista: readonly { id: string | null }[], i: number) => lista[i]?.id ?? null;
-  return cs.filter(({ fila }) => {
+  const temporadas = f.temporadas ?? [];
+  return cs.filter(({ fila, temporada }) => {
+    if (temporadas.length > 0 && !temporadas.includes(temporada)) return false;
     if (f.genero !== null && id(catalogo.generos, fila.g) !== f.genero) return false;
     if (f.mundo !== null && id(catalogo.mundos, fila.m) !== f.mundo) return false;
     if (f.linea !== null && id(catalogo.lineas, fila.l) !== f.linea) return false;
@@ -602,11 +853,16 @@ export type KpisNecesidades = {
   sugeridoPendientes: number;
   /** % del total en GMLam con decisión Pendiente o Sin proyección (año de «desde»); `null` si el total es 0. */
   pctPendientes: number | null;
+  /** 08l2 (R44): total con «Agotar» apagado menos el total actual; 0 sin líneas de temporada visibles o sin el total contrafactual. */
+  sinAgotar: number;
 };
 
-export function kpisDe(cs: readonly Calculada[], o: { anio: number; soloPiden: boolean; minLlegada: number | null }): KpisNecesidades {
-  const k: KpisNecesidades = { total: 0, llegadas: 0, piden: 0, enQuiebre: 0, mesesQuiebre: 0, quiebreNoPiden: 0, sugeridoPendientes: 0, pctPendientes: null };
+/** `o.totalSinAgotar` (R44): el total de las MISMAS filas con «Agotar» apagado (`totalSinAgotar`); sin él, la diferencia es 0. */
+export function kpisDe(cs: readonly Calculada[], o: { anio: number; soloPiden: boolean; minLlegada: number | null; totalSinAgotar?: number }): KpisNecesidades {
+  const k: KpisNecesidades = { total: 0, llegadas: 0, piden: 0, enQuiebre: 0, mesesQuiebre: 0, quiebreNoPiden: 0, sugeridoPendientes: 0, pctPendientes: null, sinAgotar: 0 };
+  let conTemporada = false;
   for (const c of cs) {
+    if (c.rango !== null) conTemporada = true;
     k.total += c.r.total_sugerido;
     k.llegadas += c.r.n_llegadas;
     if (c.r.total_sugerido > 0) k.piden += 1;
@@ -618,6 +874,7 @@ export function kpisDe(cs: readonly Calculada[], o: { anio: number; soloPiden: b
     if (decisionDe(c.fila, o.anio).estado !== "decidida") k.sugeridoPendientes += c.r.total_sugerido;
   }
   k.pctPendientes = k.total > 0 ? (k.sugeridoPendientes / k.total) * 100 : null;
+  k.sinAgotar = conTemporada && o.totalSinAgotar !== undefined ? o.totalSinAgotar - k.total : 0;
   return k;
 }
 
@@ -728,16 +985,54 @@ export function resumenGrafico(cols: readonly ColumnaSugerido[]): string {
 
 // ─── Bandas del IMI a 3 meses (§4.5.1, R21) ───
 
-export type BandaNecesidad = BandaImi | "sin_decidir";
+/** 08l2 (R38): `cubre` = en temporada, bajo la reposición, pero el stock y las llegadas alcanzan hasta el fin (sin color de alerta, con ◆). */
+export type BandaNecesidad = BandaImi | "sin_decidir" | "cubre";
+
+/** 08l2 (R38): el estado de un mes de una línea calculada con temporada; `null` en las demás (manda la banda de la 08l). */
+export type EstadoTemporadaMes = "fuera" | "cubre" | "recortada";
 
 /** R21: rojo bajo la reposición, ámbar hasta 4, verde hasta máx(8, objetivo), azul por encima. */
 export const bandasDe = (p: { objetivo: number; reposicion: number }): Banda => ({ banda_quiebre: p.reposicion, banda_min: 4, banda_max: Math.max(8, p.objetivo) });
 
-/** La banda de un IMI (valor real, decisión 480) o «sin decidir» (R17); `null` sin dato. */
-export function bandaNecesidad(imi: Imi, p: { objetivo: number; reposicion: number }, sinDecidir = false): BandaNecesidad | null {
+/**
+ * La banda de un IMI (valor real, decisión 480) o «sin decidir» (R17); `null` sin dato. 08l2 (R38): con `estado = "cubre"`, la variante
+ * «cubre hasta el fin»; para un mes fuera de temporada, quien llama pasa el par de fuera de temporada (`parDelMes`).
+ */
+export function bandaNecesidad(imi: Imi, p: { objetivo: number; reposicion: number }, sinDecidir = false, estado: EstadoTemporadaMes | null = null): BandaNecesidad | null {
   if (sinDecidir) return "sin_decidir";
+  if (estado === "cubre") return "cubre";
   return bandaDe(imi, bandasDe(p));
 }
+
+/** R38: el estado de temporada del mes `j`: fuera de temporada, «cubre hasta el fin», sugerida recortada o nada. */
+export function estadoTemporadaMes(r: Pick<ResultadoNecesidad, "en_temporada" | "cubre_fin" | "recortada">, j: number): EstadoTemporadaMes | null {
+  if (r.en_temporada[j] === false) return "fuera";
+  if (r.cubre_fin[j] === true) return "cubre";
+  if (r.recortada.includes(j)) return "recortada";
+  return null;
+}
+
+/** El par `{ objetivo, reposicion }` del mes: fuera de temporada, el objetivo fuera de temporada y `min(reposición, objetivo fuera)` (R36). */
+export function parDelMes(
+  r: Pick<ResultadoNecesidad, "en_temporada">,
+  j: number,
+  p: { objetivo: number; reposicion: number; temporada?: Pick<ValoresTemporada, "objetivo_fuera"> },
+): { objetivo: number; reposicion: number } {
+  const of = p.temporada?.objetivo_fuera;
+  if (r.en_temporada[j] === false && of !== undefined) return { objetivo: of, reposicion: reposicionFuera(p.reposicion, of) };
+  return { objetivo: p.objetivo, reposicion: p.reposicion };
+}
+
+/** El mes de fin del tramo de temporada de `j` (`F(j)`, puede caer después de H), o `null` fuera de temporada o sin temporada. */
+export function mesDeFin(r: Pick<ResultadoNecesidad, "fin">, j: number, meses: readonly Mes[]): Mes | null {
+  const f = r.fin[j];
+  if (f === null || f === undefined || meses.length === 0) return null;
+  return sumarMes(meses[0], f);
+}
+
+/** La cantidad de R5 (la que devolvería al objetivo, sin tope): para explicar un recorte (R35). */
+export const cantidadR5 = (r: Pick<ResultadoNecesidad, "venta3" | "base">, j: number, objetivo: number): number =>
+  Math.max(0, Math.floor(objetivo * (r.venta3[j] ?? 0) - (r.base[j] ?? 0) + 0.5 + EPS));
 
 /** No se usa «Quiebre» para la banda roja: aquí «quiebre sin solución» es otra cosa (§4.5.1). */
 export const NOMBRE_BANDA_NECESIDAD: Record<BandaNecesidad, string> = {
@@ -746,8 +1041,9 @@ export const NOMBRE_BANDA_NECESIDAD: Record<BandaNecesidad, string> = {
   sano: "Sano",
   exceso: "Exceso",
   sin_decidir: "sin decidir",
+  cubre: "Cubre hasta el fin",
 };
-export const GLIFO_BANDA_NECESIDAD: Record<BandaNecesidad, "" | "▼" | "▼▼" | "▲"> = { quiebre: "▼▼", bajo: "▼", sano: "", exceso: "▲", sin_decidir: "" };
+export const GLIFO_BANDA_NECESIDAD: Record<BandaNecesidad, "" | "▼" | "▼▼" | "▲" | "◆"> = { quiebre: "▼▼", bajo: "▼", sano: "", exceso: "▲", sin_decidir: "", cubre: "◆" };
 
 /**
  * Celda de cada banda, solo con tokens del tema. El exceso va en AZUL (`exceso-azul`, índigo #283593 sobre #e8eaf6, 8,7:1), distinto del azul
@@ -759,7 +1055,14 @@ export const CLASE_BANDA_NECESIDAD: Record<BandaNecesidad, string> = {
   sano: "bg-exito-suave text-exito",
   exceso: "bg-exceso-azul-suave text-exceso-azul shadow-[inset_3px_0_0_var(--color-exceso-azul)]",
   sin_decidir: "text-tinta-suave",
+  cubre: "text-tinta",
 };
+
+/** 08l2 (§4.4): lo que la leyenda suma si hay alguna línea de temporada visible. */
+export const LEYENDA_TEMPORADA: readonly { clave: "fuera" | "cubre"; nombre: string; nota: string }[] = [
+  { clave: "fuera", nombre: "fuera de temp.", nota: "IMI sobre la venta baja, con el objetivo fuera de temporada" },
+  { clave: "cubre", nombre: "◆ cubre hasta el fin", nota: "bajo la reposición, pero el stock y las llegadas alcanzan hasta el fin de la temporada" },
+];
 
 /** La leyenda con los rangos efectivos; la banda «Bajo» se omite si queda vacía (reposición ≥ 4). */
 export function leyendaBandas(p: { objetivo: number; reposicion: number }): { banda: BandaImi; nombre: string; rango: string }[] {
@@ -791,29 +1094,73 @@ export type CeldaMes = {
   sinDecidir: boolean;
   sinCubrir: boolean;
   banda: BandaNecesidad | null;
+  /** 08l2 (R38): el estado de temporada del mes (`null` en las líneas de todo el año y en los meses sin nada que decir). */
+  estado: EstadoTemporadaMes | null;
+  /** 08l2: el texto chico de debajo: «fuera de temp.», «cubre hasta abr» o «hasta abr»; `null` si no hay. */
+  nota: string | null;
   /** Lo que se ve arriba: «4.5», «2.9 → 6.0» o «sin decidir». */
   texto: string;
   /** El texto para el lector de pantalla («IMI base 2.9, llegan 1,200 u, cierra en 6.0, Sano»). */
   lectura: string;
 };
 
-export function celdaMes(c: Calculada, j: number, mes: Mes, p: { objetivo: number; reposicion: number }, min: number | null): CeldaMes {
+/**
+ * Una celda de mes de la tabla. 08l2 (R38): en las líneas calculadas con temporada, el estado del mes manda sobre la banda: fuera de temporada
+ * (banda con el par de fuera de temporada), «cubre hasta el fin» (sin color de alerta, ◆) y sugerida recortada («hasta abr»).
+ */
+export function celdaMes(
+  c: Calculada,
+  j: number,
+  mes: Mes,
+  p: { objetivo: number; reposicion: number; temporada?: Pick<ValoresTemporada, "objetivo_fuera"> },
+  min: number | null,
+): CeldaMes {
   const imi = c.r.imi[j] ?? null;
   const imiBase = c.r.imi_base[j] ?? null;
   const sugerida = c.r.sugerida[j] ?? 0;
   const repone = sugerida > 0;
   const quiebre = c.r.quiebre.includes(j);
   const sinDecidir = sinDecidirEn(c.fila, c.r, j);
-  const banda = bandaNecesidad(imi, p, sinDecidir);
+  const estado = c.rango ? estadoTemporadaMes(c.r, j) : null;
+  const par = parDelMes(c.r, j, p);
+  const banda = bandaNecesidad(imi, par, sinDecidir, estado);
   const texto = sinDecidir ? "sin decidir" : repone ? `${textoImi(imiBase)} → ${textoImi(imi)}` : textoImi(imi);
+  const indiceFin = c.r.fin[j];
+  const fin = (estado === "cubre" || estado === "recortada") && typeof indiceFin === "number" ? sumarMes(mes, indiceFin - j) : null;
+  const nota = estado === "fuera" ? "fuera de temp." : estado === "cubre" && fin ? `cubre hasta ${nombreMesCorto(fin)}` : estado === "recortada" && fin ? `hasta ${nombreMesCorto(fin)}` : null;
   const partes: string[] = [];
   if (sinDecidir) partes.push("sin decidir: la venta de los meses siguientes tiene registros pendientes");
+  else if (estado === "fuera")
+    partes.push(
+      repone
+        ? `Fuera de temporada: IMI base ${textoImi(imiBase)} sobre su venta baja, llegan ${unidadesU(sugerida)}, cierra en ${textoImi(imi)} (objetivo ${decimal1(par.objetivo)})`
+        : `Fuera de temporada: IMI ${textoImi(imi)} sobre su venta baja (objetivo ${decimal1(par.objetivo)})`,
+    );
+  else if (estado === "cubre" && fin) partes.push(`IMI ${textoImi(imi)}, pero el stock alcanza hasta ${nombreMesCorto(fin)}: no se pide`);
+  else if (estado === "recortada" && fin)
+    partes.push(`Llegan ${unidadesU(sugerida)}, lo que falta hasta ${nombreMesCorto(fin)} (para volver a ${decimal1(p.objetivo)} harían falta ${unidadesU(cantidadR5(c.r, j, p.objetivo))})`);
   else if (repone) partes.push(`IMI base ${textoImi(imiBase)}, llegan ${unidadesU(sugerida)}, cierra en ${textoImi(imi)}`);
   else partes.push(imi === null ? "sin IMI" : `IMI ${textoImi(imi)}`);
-  if (banda !== null && banda !== "sin_decidir") partes.push(NOMBRE_BANDA_NECESIDAD[banda]);
+  if (banda !== null && banda !== "sin_decidir" && banda !== "cubre") partes.push(NOMBRE_BANDA_NECESIDAD[banda]);
   if (quiebre) partes.push("quiebre sin solución");
   if (repone && atenuada(sugerida, min)) partes.push("bajo el mínimo por llegada");
-  return { j, mes, imi, imiBase, sugerida, repone, atenuada: atenuada(sugerida, min), quiebre, sinDecidir, sinCubrir: c.r.sin_cubrir.includes(j), banda, texto, lectura: partes.join(", ") };
+  return {
+    j,
+    mes,
+    imi,
+    imiBase,
+    sugerida,
+    repone,
+    atenuada: atenuada(sugerida, min),
+    quiebre,
+    sinDecidir,
+    sinCubrir: c.r.sin_cubrir.includes(j),
+    banda,
+    estado,
+    nota,
+    texto,
+    lectura: partes.join(", "),
+  };
 }
 
 // ─── Resumen de una fila, subtotales y agrupación (§4.5, R20) ───
@@ -892,6 +1239,8 @@ function valorDeNivel(nivel: NivelAgrupacion, c: Calculada, catalogo: CatalogoNe
       return { clave: `l${f.l}`, titulo: catalogo.lineas[f.l]?.nombre ?? "—", orden: 0 };
     case "agrupacion":
       return { clave: `a${f.a}`, titulo: catalogo.agrupaciones[f.a]?.nombre ?? "—", orden: 0 };
+    case "temporada":
+      return { clave: `t${c.temporada}`, titulo: ETIQUETA_TEMPORADA[c.temporada], orden: TEMPORADAS_NECESIDADES.indexOf(c.temporada) };
   }
 }
 
@@ -955,7 +1304,7 @@ export function agruparFilas(cs: readonly Calculada[], o: OpcionesAgrupar): Fila
     const conSuma = [...grupos.entries()].map(([clave, g]) => ({ clave, ...g, agg: agregarCalculadas(g.cs, o.ix) }));
     const s = signo(o.orden.dir);
     conSuma.sort((a, b) => {
-      if (nivel === "grupo") return a.orden - b.orden;
+      if (nivel === "grupo" || nivel === "temporada") return a.orden - b.orden;
       const d = o.orden.clave === "gmlam" ? 0 : o.orden.clave === "total" ? s * (a.agg.total - b.agg.total) : s * (a.agg.nLlegadas - b.agg.nLlegadas);
       return d || (o.orden.clave === "gmlam" ? s : 1) * a.titulo.localeCompare(b.titulo, "es") || (a.clave < b.clave ? -1 : 1);
     });
@@ -1067,6 +1416,77 @@ export function conAjuste(a: AjustesSesion, clave: string, mes: Mes, unidadesAju
 /** «Quitar ajustes»: los de una GMLam, o todos. */
 export const sinAjustes = (a: AjustesSesion, clave?: string): AjustesSesion => (clave === undefined ? {} : Object.fromEntries(Object.entries(a).filter(([k]) => k !== clave)));
 
+// ─── Corrección de temporada de la sesión (08l2, R41, decisión 555) ───
+
+export const claveCorrecciones = (perfilId: string): string => `necesidades:temporadas:${perfilId}`;
+
+const MAX_CLAVE_CORRECCION = 120;
+
+/** Lectura tolerante: solo `clave → "verano" | "invierno" | "todo"`; lo demás se ignora. Nunca lanza. */
+export function leerCorrecciones(texto: string | null | undefined): CorreccionesTemporada {
+  if (!texto) return {};
+  let crudo: unknown;
+  try {
+    crudo = JSON.parse(texto);
+  } catch {
+    return {};
+  }
+  if (typeof crudo !== "object" || crudo === null || Array.isArray(crudo)) return {};
+  const salida: Record<string, TemporadaNecesidades> = {};
+  for (const [clave, t] of Object.entries(crudo as Record<string, unknown>)) {
+    if (clave.length > 0 && clave.length <= MAX_CLAVE_CORRECCION && typeof t === "string" && (TEMPORADAS_NECESIDADES as readonly string[]).includes(t)) salida[clave] = t as TemporadaNecesidades;
+  }
+  return salida;
+}
+
+/** «Tratar como»: pone la corrección de una GMLam, o con `null` («Según la marca») la quita. */
+export function conCorreccion(c: CorreccionesTemporada, clave: string, t: TemporadaNecesidades | null): CorreccionesTemporada {
+  const resto = Object.fromEntries(Object.entries(c).filter(([k]) => k !== clave));
+  return t === null ? resto : { ...resto, [clave]: t };
+}
+
+/** «Quitar ajustes» borra también la corrección de esa GMLam (o todas, sin clave). */
+export const sinCorreccion = (c: CorreccionesTemporada, clave?: string): CorreccionesTemporada =>
+  clave === undefined ? {} : Object.fromEntries(Object.entries(c).filter(([k]) => k !== clave));
+
+// ─── Textos de la temporada de una fila (§4.4 y §4.6) ───
+
+const DE_TEMPORADA: Record<TemporadaNecesidades, string> = { verano: "de verano", invierno: "de invierno", todo: "de todo el año" };
+
+/** El motivo de la temporada que vino de la API (R30), reconstruido de la fila: marca única, mayoría o sin mayoría. */
+export function motivoDeFila(f: Pick<FilaEntradaApi, "temporada" | "temporada_mezcla">): "marca" | "mayoria" | "sin_mayoria" {
+  const m = f.temporada_mezcla;
+  if (!m) return "marca";
+  const marca: TemporadaNecesidades = f.temporada ?? "todo";
+  return 2 * m[marca] > 100 ? "mayoria" : "sin_mayoria";
+}
+
+/** «el 80 % de su venta proyectada es de agrupaciones de verano y el 20 %, de todo el año». */
+export function textoMezcla(m: MezclaTemporada, ganadora: TemporadaNecesidades): string {
+  const otras = TEMPORADAS_NECESIDADES.filter((t) => t !== ganadora && m[t] > 0).map((t) => `el ${m[t]} %, ${DE_TEMPORADA[t]}`);
+  const cola = otras.length === 0 ? "" : otras.length === 1 ? ` y ${otras[0]}` : `, ${otras.slice(0, -1).join(", ")} y ${otras[otras.length - 1]}`;
+  return `el ${m[ganadora]} % de su venta proyectada es de agrupaciones ${DE_TEMPORADA[ganadora]}${cola}`;
+}
+
+/** «(verano 45 %, invierno 40 %, todo el año 15 %)». */
+export const textoPorcentajesMezcla = (m: MezclaTemporada): string => `(verano ${m.verano} %, invierno ${m.invierno} %, todo el año ${m.todo} %)`;
+
+/**
+ * El `sr-only` del chip de temporada (§4.4): por qué tiene esa temporada y, si es de temporada, cuándo se agota. `fines` ausente = sin el
+ * mes de fin (p. ej. con «Agotar» apagado).
+ */
+export function lecturaTemporada(c: Pick<Calculada, "fila" | "temporada" | "cambiada">, fines?: Pick<ValoresTemporada, "fin_verano" | "fin_invierno">): string {
+  const t = c.temporada;
+  const etq = ETIQUETA_TEMPORADA[t];
+  const seAgota = t !== "todo" && fines ? `; se agota en ${nombreMesNumero(t === "verano" ? fines.fin_verano : fines.fin_invierno)}` : "";
+  if (c.cambiada) return `${etq} por la corrección de esta sesión${seAgota}`;
+  const m = c.fila.temporada_mezcla;
+  const motivo = motivoDeFila(c.fila);
+  if (m && motivo === "sin_mayoria") return `${etq}: ninguna marca llega a la mitad de su venta ${textoPorcentajesMezcla(m)}`;
+  if (m) return `${etq}: ${textoMezcla(m, t)}${seAgota}`;
+  return `${etq} por la marca de su agrupación de estacionalidad${seAgota}`;
+}
+
 // ─── Lectura (V-8: solo la base viaja al servidor) ───
 
 export const URL_NECESIDADES = "/api/necesidades";
@@ -1085,6 +1505,10 @@ export type CuerpoPredeterminados = {
   hasta_offset: number;
   lead_meses: number;
   base_venta: BaseVenta;
+  /** 08l2: los de temporada (opcionales en el `PUT`: sin ellos se conservan los vigentes). */
+  fin_verano?: number;
+  fin_invierno?: number;
+  objetivo_fuera?: number;
   nota?: string;
 };
 
@@ -1097,12 +1521,23 @@ export function cuerpoPredeterminados(
   baseVersion: number,
   v: ValoresCalculo,
   nota: string,
+  temporada?: ValoresTemporada,
 ): { cuerpo: CuerpoPredeterminados; error: string | null } {
   const desde_offset = diferenciaMeses(mesActual, v.ventana.desde);
   const hasta_offset = diferenciaMeses(mesActual, v.ventana.hasta);
   const lead_meses = diferenciaMeses(mesActual, v.ventana.primer_mes);
   const t = nota.trim();
-  const cuerpo: CuerpoPredeterminados = { base_version: baseVersion, objetivo: v.objetivo, reposicion: v.reposicion, desde_offset, hasta_offset, lead_meses, base_venta: v.base, ...(t ? { nota: t } : {}) };
+  const cuerpo: CuerpoPredeterminados = {
+    base_version: baseVersion,
+    objetivo: v.objetivo,
+    reposicion: v.reposicion,
+    desde_offset,
+    hasta_offset,
+    lead_meses,
+    base_venta: v.base,
+    ...(temporada ? { fin_verano: temporada.fin_verano, fin_invierno: temporada.fin_invierno, objetivo_fuera: temporada.objetivo_fuera } : {}),
+    ...(t ? { nota: t } : {}),
+  };
   const max = LIMITES_NECESIDADES.offsetMax;
   let error: string | null = null;
   if (desde_offset < 0 || lead_meses < 0) error = "La ventana o el primer mes en que se puede sugerir empiezan antes del mes actual: así no se pueden guardar como predeterminados.";
@@ -1133,11 +1568,19 @@ export const parametrosConIndices = (p: ParametrosCalculoVista, ix: Indices, bas
 /** La GMLam del panel abierto (`nl`), entre TODAS las calculadas (el panel sigue abierto aunque un filtro la oculte); `null` si no está. */
 export const calculadaDe = (cs: readonly Calculada[], nl: string | null): Calculada | null => (nl === null ? null : (cs.find((c) => c.fila.clave === nl) ?? null));
 
-/** Lo que exporta el Excel: cada GMLam filtrada con su resultado (ya con los ajustes de la sesión) y su ajuste por mes. */
-export function gmlamsExcel(cs: readonly Calculada[], ajustes: AjustesSesion, meses: readonly Mes[]): { fila: FilaEntradaApi; resultado: ResultadoNecesidad; ajuste?: number[] }[] {
+/**
+ * Lo que exporta el Excel: cada GMLam filtrada con su resultado (ya con los ajustes de la sesión) y su ajuste por mes. 08l2: `temporada` es
+ * la de la línea con la corrección de sesión incluida (el código `T` del bloque, R41); ausente = todo el año.
+ */
+export function gmlamsExcel(
+  cs: readonly Calculada[],
+  ajustes: AjustesSesion,
+  meses: readonly Mes[],
+): { fila: FilaEntradaApi; resultado: ResultadoNecesidad; ajuste?: number[]; temporada?: "verano" | "invierno" }[] {
   return cs.map((c) => {
     const ajuste = ajusteDeFila(ajustes, c.fila.clave, meses);
-    return ajuste ? { fila: c.fila, resultado: c.r, ajuste } : { fila: c.fila, resultado: c.r };
+    const t = c.temporada !== "todo" ? { temporada: c.temporada } : {};
+    return ajuste ? { fila: c.fila, resultado: c.r, ajuste, ...t } : { fila: c.fila, resultado: c.r, ...t };
   });
 }
 
@@ -1158,7 +1601,7 @@ export function urlLlegadasExcel(f: Pick<FiltrosCompartidos, "genero" | "mundo" 
 
 /** Los filtros de la pantalla en palabras, para la hoja Resumen: «Género: HOMBRE · Grupo: Mujer, Otros · búsqueda: denim» o «Sin filtros». */
 export function textoFiltrosExcel(
-  f: Pick<UrlNecesidades, "genero" | "mundo" | "linea" | "agrupacion" | "grupos" | "decisiones" | "q">,
+  f: Pick<UrlNecesidades, "genero" | "mundo" | "linea" | "agrupacion" | "grupos" | "decisiones" | "q"> & { temporadas?: readonly TemporadaNecesidades[] },
   o: { catalogo: CatalogoNecesidadesApi; mias: boolean; anio: number },
 ): string {
   const nombre = (lista: readonly { id: string | null; nombre: string }[], id: string | null) => (id === null ? null : (lista.find((x) => x.id === id)?.nombre ?? null));
@@ -1170,6 +1613,7 @@ export function textoFiltrosExcel(
     nombre(o.catalogo.agrupaciones, f.agrupacion) ? `Agrupación: ${nombre(o.catalogo.agrupaciones, f.agrupacion)}` : null,
     f.grupos.length > 0 ? `Grupo: ${f.grupos.map(etiquetaGrupo).join(", ")}` : null,
     f.decisiones.length > 0 ? `Decisión ${o.anio}: ${f.decisiones.map((d) => ETIQUETA_DECISION[d]).join(", ")}` : null,
+    f.temporadas && f.temporadas.length > 0 ? `Temporada: ${f.temporadas.map((t) => ETIQUETA_TEMPORADA[t]).join(", ")}` : null,
     f.q.trim() !== "" ? `búsqueda: ${f.q.trim()}` : null,
   ].filter((x): x is string => x !== null);
   return partes.length > 0 ? partes.join(" · ") : "Sin filtros";

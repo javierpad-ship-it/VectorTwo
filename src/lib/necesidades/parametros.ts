@@ -15,10 +15,14 @@ export type ValoresPredeterminados = {
   hasta_offset: number;
   lead_meses: number;
   base_venta: BaseVenta;
+  /** 08l2: fines de temporada (meses 1–12) e IMI objetivo fuera de temporada. */
+  fin_verano: number;
+  fin_invierno: number;
+  objetivo_fuera: number;
 };
 
 /**
- * La semilla de la 0061 (versión 1, «Sistema»): objetivo 6, reposición 3 y offsets 1, 7 y 2. En diciembre da enero a julio del año siguiente
+ * La semilla de la 0061 (versión 1, «Sistema»): objetivo 6, reposición 3 y offsets 1, 7 y 2; con la 0063, fines 4 y 9 y objetivo fuera 5. En diciembre da enero a julio del año siguiente
  * con primer mes febrero; en enero, febrero a agosto con marzo (Q8). El servidor la usa solo si la tabla todavía no tiene filas.
  */
 export const SEMILLA_PREDETERMINADOS: ValoresPredeterminados = {
@@ -28,6 +32,10 @@ export const SEMILLA_PREDETERMINADOS: ValoresPredeterminados = {
   hasta_offset: 7,
   lead_meses: 2,
   base_venta: "decidido_o_propuesto",
+  // 08l2 (0063): el default de las columnas nuevas, que toman también las versiones ya guardadas.
+  fin_verano: 4,
+  fin_invierno: 9,
+  objetivo_fuera: 5,
 };
 
 /** La ventana en meses absolutos: primer y último mes, y el primer mes en que se puede sugerir. */

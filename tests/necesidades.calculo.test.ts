@@ -6,6 +6,9 @@ import { bajoReposicion, calcularNecesidad, EPS, imiDe, type EntradaNecesidad, t
 import { armarInsumos, ventaExtraDe } from "@/lib/necesidades/insumos";
 import { AGR_M8, NODO_M8, cerradaDeFila, entrada, mapaDeStock, stockMes } from "./flujo.soporte";
 import { F_7_VENTA, F_A, F_B, F_C, F_D, F_G, F_H, F_I, F_L, aleatorio, constante, entradaCalc, parametrosCalc } from "./fixtures/necesidades";
+import { F_S, F_T1, F_T2, F_T3, F_T4, F_T5, F_T7, INVIERNO, VERANO, entradaTemp, parametrosTemp } from "./fixtures/necesidades";
+import { enRango, mesDeColumna } from "@/lib/necesidades/temporada";
+import { extenderDemanda } from "@/lib/flujo/imi";
 
 /**
  * Ficha 08l, R1 a R13 y R29 sobre `calcularNecesidad` (`src/lib/necesidades/calculo.ts`), con los fixtures sintéticos de §5.3 (C-1 a C-10) y
@@ -348,6 +351,380 @@ describe("I-6 · R29: tiempo", () => {
       }),
     );
     const p = parametrosCalc(24, { iDesde: 2, iHasta: 9, iPrimer: 3 });
+    calcularNecesidad(entradas[0], p);
+    const t0 = performance.now();
+    let total = 0;
+    for (const e of entradas) total += calcularNecesidad(e, p).total_sugerido;
+    const ms = performance.now() - t0;
+    expect(total).toBeGreaterThan(0);
+    expect(ms).toBeLessThan(200);
+  });
+});
+
+// ─── Ficha 08l2: líneas de temporada (R32 a R40), C-11 a C-20 e I-7 a I-9 ───
+
+const calcT = (e: EntradaNecesidad, mes0: number, op: Partial<ParametrosNecesidad> = {}) => calcularNecesidad(e, parametrosTemp(e.venta.length, mes0, op));
+
+describe("C-11 · R40: diente de sierra 6 → 3 (F-S, todo el año)", () => {
+  it("pide 1,200 u en j3, j7 y j11; el IMI de cierre va 5, 4, 3, 6, …; j2 cierra en 3.0 exacto y no pide", () => {
+    const r = calc(F_S);
+    expect(r.sugerida).toEqual([0, 0, 0, 1200, 0, 0, 0, 1200, 0, 0, 0, 1200]);
+    expect(r.imi).toEqual([5, 4, 3, 6, 5, 4, 3, 6, 5, 4, 3, 6]);
+    expect(r.imi_base[2]).toBe(3);
+    expect(r.total_sugerido).toBe(3600);
+    expect(r.n_llegadas).toBe(3);
+  });
+});
+
+describe("C-12 · R32 a R35: F-T1 en temporada (recorte, «cubre» y vuelta en oct)", () => {
+  const r = calcT(F_T1, 1);
+  it("meses de temporada: ene a abr y oct a dic; fuera, de may a sep", () => {
+    expect(r.en_temporada).toEqual([true, true, true, true, false, false, false, false, false, true, true, true]);
+    expect(r.fin.slice(0, 4)).toEqual([3, 3, 3, 3]);
+    expect(r.fin[9]).toBe(15);
+    expect(r.fin[4]).toBeNull();
+  });
+  it("ene: IMI base 2.0 → R5 1,800, tope 450 → 450 (recortada), cierra 1,350", () => {
+    expect(r.base[0]).toBe(900);
+    expect(r.imi_base[0]).toBe(2);
+    expect(r.tope[0]).toBe(450);
+    expect(r.sugerida[0]).toBe(450);
+    expect(r.stock_fin[0]).toBe(1350);
+    expect(r.recortada).toContain(0);
+  });
+  it("feb a abr: IMI bajo 3 pero «cubre hasta abr», sin sugerida; cierres 750, 300 y 0 en abr", () => {
+    expect(r.sugerida.slice(1, 4)).toEqual([0, 0, 0]);
+    expect(r.stock_fin.slice(1, 4)).toEqual([750, 300, 0]);
+    expect(r.cubre_fin.slice(0, 4)).toEqual([false, true, true, true]);
+    expect(r.tope.slice(1, 4)).toEqual([0, 0, 0]);
+    expect(r.quiebre).toEqual([]);
+  });
+  it("oct: base −300 → R5 3,600, tope 3,300 (oct a abr) → 3,300 (recortada), cierra 3,000; total 3,960 en 3 llegadas", () => {
+    expect(r.base[9]).toBe(-300);
+    expect(r.tope[9]).toBe(3300);
+    expect(r.sugerida[9]).toBe(3300);
+    expect(r.stock_fin[9]).toBe(3000);
+    expect(r.recortada).toEqual([0, 9]);
+    expect(r.total_sugerido).toBe(3960);
+    expect(r.n_llegadas).toBe(3);
+  });
+  it("el mes calendario y el rango de R32 (con mod12 de Excel)", () => {
+    expect(mesDeColumna(12, 0)).toBe(12);
+    expect(mesDeColumna(12, 1)).toBe(1);
+    expect(mesDeColumna(1, 15)).toBe(4);
+    expect([1, 4, 5, 9, 10, 12].map((m) => enRango(m, VERANO))).toEqual([true, true, false, false, true, true]);
+    expect([3, 4, 9, 10].map((m) => enRango(m, INVIERNO))).toEqual([false, true, true, false]);
+    // fin = inicio − 1: todos los meses en temporada
+    expect(Array.from({ length: 12 }, (_, k) => enRango(k + 1, { inicio: 10, fin: 9 })).every(Boolean)).toBe(true);
+  });
+});
+
+describe("C-13 · R33: F-T2, mínimo acumulado con una llegada tardía", () => {
+  const r = calcT(F_T2, 1);
+  it("ene: R5 2,900 y tope 400 (puente hasta la llegada) → 400, cierra 500; feb cierra 0 y «cubre»; abr cierra 500", () => {
+    expect(r.tope[0]).toBe(400);
+    expect(r.sugerida[0]).toBe(400);
+    expect(r.stock_fin[0]).toBe(500);
+    expect(r.stock_fin[1]).toBe(0);
+    expect(r.sugerida[1]).toBe(0);
+    expect(r.cubre_fin[1]).toBe(true);
+    expect(r.quiebre).toEqual([]);
+    expect(r.stock_fin[3]).toBe(500);
+  });
+  it("may a sep (fuera): IMI sobre la venta baja 9.0, 8.0, 10.5, 18 y «sin venta»; no pide y el stock baja de 450 a 250", () => {
+    expect(r.imi.slice(4, 8)).toEqual([9, 8, 10.5, 18]);
+    expect(r.imi[8]).toBe("inf");
+    expect(r.sugerida.slice(4, 9)).toEqual([0, 0, 0, 0, 0]);
+    expect(r.stock_fin[4]).toBe(450);
+    expect(r.stock_fin[8]).toBe(250);
+  });
+  it("oct: R5 2,350 menor que el tope 2,650 → 2,350, sin recorte", () => {
+    expect(r.tope[9]).toBe(2650);
+    expect(r.sugerida[9]).toBe(2350);
+    expect(r.recortada).toEqual([0]);
+  });
+});
+
+describe("C-14 · R33: F-T3, el fin cae después de H y usa la venta extendida", () => {
+  it("ene: R5 1,200 y tope 200 (mar 300 y abr 400 de la venta extendida) → 200, cierra 1,000; feb, IMI 3.0 exacto, no pide", () => {
+    const r = calcT(F_T3, 3, { iPrimer: 1 });
+    expect(r.base[10]).toBe(800);
+    expect(r.fin[10]).toBe(13);
+    expect(r.tope[10]).toBe(200);
+    expect(r.sugerida[10]).toBe(200);
+    expect(r.stock_fin[10]).toBe(1000);
+    expect(r.imi_base[11]).toBeCloseTo(3, 9);
+    expect(r.sugerida[11]).toBe(0);
+  });
+});
+
+describe("C-15 · R34 y R37: F-T3, quiebre que no alcanza y el punto ciego del mes de fin", () => {
+  const r = calcT(F_T3, 3, { iPrimer: 1 });
+  it("mar: IMI base 1.5 y tope 200 → quiebre (antes del primer mes y no alcanza hasta abr)", () => {
+    expect(r.imi_base[0]).toBeCloseTo(1.5, 9);
+    expect(r.tope[0]).toBe(200);
+    expect(r.quiebre).toEqual([0]);
+    expect(r.meses_quiebre).toBe(1);
+  });
+  it("abr: venta a 3 meses 0 y base −200 → 200 (punto ciego cerrado), cierra 0; no queda «sin cubrir»", () => {
+    expect(r.venta3[1]).toBe(0);
+    expect(r.base[1]).toBe(-200);
+    expect(r.sugerida[1]).toBe(200);
+    expect(r.stock_fin[1]).toBe(0);
+    expect(r.sin_cubrir).not.toContain(1);
+  });
+  it("may a sep: fuera, venta baja 0, no pide; oct: R5 1,700 < tope 1,900 → 1,700, cierra 1,600 (6.0)", () => {
+    expect(r.sugerida.slice(2, 7)).toEqual([0, 0, 0, 0, 0]);
+    expect(r.venta3_baja.slice(2, 7)).toEqual([0, 0, 0, 0, 0]);
+    expect(r.tope[7]).toBe(1900);
+    expect(r.sugerida[7]).toBe(1700);
+    expect(r.imi[7]).toBe(6);
+  });
+  it("una línea de temporada bajo la reposición que alcanza hasta el fin no está en quiebre", () => {
+    // F-T1 con primer mes mar: ni ene ni feb alcanzan hasta abr sin la llegada de ene → los dos en quiebre.
+    expect(calcT(F_T1, 1, { iPrimer: 2 }).quiebre).toEqual([0, 1]);
+    // Desde feb con stock 1,350 (= feb + mar + abr): IMI base 2.78 < 3, pero alcanza hasta abr → «cubre», sin quiebre.
+    const y = calcT(entradaTemp({ stock: 1350, venta: [600, 450, 300, 60, 30, 30, 30, 60, 300, 450, 600, 600], temporada: VERANO }), 2, { iPrimer: 2 });
+    expect(y.imi_base[0]).toBeCloseTo(750 / 270, 9);
+    expect(y.tope[0]).toBe(0);
+    expect(y.cubre_fin[0]).toBe(true);
+    expect(y.quiebre).toEqual([]);
+  });
+});
+
+describe("C-16 · R33 y R39: ajuste e intercompany en el tope (F-T5); identidad sin temporada (F-T6)", () => {
+  it("F-T5: ene tope 550 (450 + 300 − 200) → 550", () => {
+    const r = calcT(F_T5, 1);
+    expect(r.tope[0]).toBe(550);
+    expect(r.sugerida[0]).toBe(550);
+  });
+  it("F-T6: con temporada null o sin mes0, F-T1 da lo de la 0.37 (5,310 en 3 llegadas)", () => {
+    const sin = calcularNecesidad({ ...F_T1, temporada: null }, parametrosTemp(12, 1));
+    expect(sin.total_sugerido).toBe(5310);
+    expect(sin.n_llegadas).toBe(3);
+    expect(sin.sugerida.filter((s) => s > 0)).toEqual([1800, 1560, 1950]);
+    const base = calcularNecesidad({ ...F_T1, temporada: undefined }, parametrosCalc(12));
+    expect(sin).toEqual(base);
+    const sinMes0 = calcularNecesidad(F_T1, parametrosCalc(12, { objetivo_fuera: 5 }));
+    expect(sinMes0).toEqual(base);
+  });
+});
+
+describe("C-17 · R36: F-T1 fuera de temporada, la venta baja que se apaga", () => {
+  const r = calcT(F_T1, 1);
+  it("may: base −60, venta baja 30 → 210, cierra 150 (IMI 5.0)", () => {
+    expect(r.base[4]).toBe(-60);
+    expect(r.venta3_baja[4]).toBe(30);
+    expect(r.sugerida[4]).toBe(210);
+    expect(r.stock_fin[4]).toBe(150);
+    expect(r.imi[4]).toBe(5);
+    expect(r.tope[4]).toBeNull();
+  });
+  it("jun a ago: IMI 3.0 exacto sobre la venta baja (40, 30, 20): no pide; sep: venta baja 0 (oct ya es temporada), no pide y cierra 0", () => {
+    expect(r.venta3_baja.slice(5, 9)).toEqual([40, 30, 20, 0]);
+    expect(r.imi_base.slice(5, 8)).toEqual([3, 3, 3]);
+    expect(r.sugerida.slice(5, 9)).toEqual([0, 0, 0, 0]);
+    expect(r.stock_fin[8]).toBe(0);
+    // la venta a 3 meses de R1 no cambia (R39)
+    expect(r.venta3[5]).toBe((30 + 30 + 60) / 3);
+  });
+});
+
+describe("C-18 · R36: F-T7 (verano agotado en mar), dos compras fuera de temporada", () => {
+  it("ene tope 150; mar cierra 0; abr 500; jun 90; oct 2,920; total 3,660 en 4 llegadas", () => {
+    const r = calcT(F_T7, 1);
+    expect(r.tope[0]).toBe(150);
+    expect(r.sugerida[0]).toBe(150);
+    expect(r.cubre_fin.slice(1, 3)).toEqual([true, true]);
+    expect(r.stock_fin[2]).toBe(0);
+    expect(r.en_temporada[3]).toBe(false);
+    expect(r.venta3_baja[3]).toBe(40);
+    expect(r.sugerida[3]).toBe(500);
+    expect(r.stock_fin[3]).toBe(200);
+    expect(r.sugerida[4]).toBe(0);
+    expect(r.sugerida[5]).toBe(90);
+    expect(r.stock_fin[5]).toBe(200);
+    expect(r.stock_fin[8]).toBe(80);
+    expect(r.tope[9]).toBe(2920);
+    expect(r.sugerida[9]).toBe(2920);
+    expect(r.total_sugerido).toBe(3660);
+    expect(r.n_llegadas).toBe(4);
+  });
+});
+
+describe("C-19 · R36: F-T8, objetivo fuera de temporada 2 (repf = min(3, 2) = 2)", () => {
+  it("may 120, jun 50, jul 10, ago 10, sep 20 (punto ciego cerrado); oct 3,300; total 3,960 en 7 llegadas", () => {
+    const r = calcT(F_T1, 1, { objetivo_fuera: 2 });
+    expect(r.sugerida.slice(0, 4)).toEqual([450, 0, 0, 0]);
+    expect(r.sugerida.slice(4, 9)).toEqual([120, 50, 10, 10, 20]);
+    expect(r.stock_fin.slice(4, 9)).toEqual([60, 80, 60, 40, 0]);
+    expect(r.sugerida[9]).toBe(3300);
+    expect(r.total_sugerido).toBe(3960);
+    expect(r.n_llegadas).toBe(7);
+    expect(r.sin_cubrir).toEqual([]);
+  });
+});
+
+describe("C-20 · R37: F-T4 (invierno, mes0 = dic, la ventana abarca dos temporadas), quiebre fuera de temporada", () => {
+  const r = calcT(F_T4, 12, { iDesde: 1, iHasta: 7, iPrimer: 2 });
+  it("dic cierra 60 (antes de la ventana, sin quiebre); ene: venta baja 33.3, IMI 0.6 → quiebre; feb: 120, cierra 100 (5.0)", () => {
+    expect(r.stock_fin[0]).toBe(60);
+    expect(r.venta3_baja[1]).toBeCloseTo(100 / 3, 9);
+    expect(r.imi_base[1]).toBeCloseTo(0.6, 9);
+    expect(r.quiebre).toEqual([1]);
+    expect(r.meses_quiebre).toBe(1);
+    expect(r.sugerida[2]).toBe(120);
+    expect(r.stock_fin[2]).toBe(100);
+    expect(r.imi[2]).toBe(5);
+  });
+  it("mar: venta baja 0, no pide; abr: R5 3,660, tope 2,610 → 2,610 (recortada), cierra 2,350; jun 3.0 exacto; jul «cubre hasta sep»; sep cierra 0", () => {
+    expect(r.sugerida[3]).toBe(0);
+    expect(r.base[4]).toBe(-260);
+    expect(r.tope[4]).toBe(2610);
+    expect(r.sugerida[4]).toBe(2610);
+    expect(r.recortada).toEqual([4]);
+    expect(r.stock_fin[4]).toBe(2350);
+    expect(r.imi_base[6]).toBeCloseTo(3, 9);
+    expect(r.sugerida[6]).toBe(0);
+    expect(r.imi[7]).toBeCloseTo(2.75, 2); // 650 / 236.7 = 2.746 (la ficha lo redondea a 2.75)
+    expect(r.cubre_fin[7]).toBe(true);
+    expect(r.fin[7]).toBe(9);
+    expect(r.stock_fin[9]).toBe(0);
+    expect(r.total_sugerido).toBe(2730);
+    expect(r.n_llegadas).toBe(2);
+  });
+});
+
+// ─── Propiedades de temporada ───
+
+describe("I-7 · R40: el diente de sierra es periódico (objetivos y reposiciones al azar de un decimal)", () => {
+  it("cada p = ⌊objetivo − reposición + EPS⌋ + 1 meses, sin pedir en el medio y sin bajar de la reposición", () => {
+    const rnd = aleatorio(20261217);
+    for (let caso = 0; caso < 300; caso++) {
+      const reposicion = 1 + Math.round(rnd() * 50) / 10;
+      const objetivo = Math.max(reposicion, 4) + Math.round(rnd() * (12 - Math.max(reposicion, 4)) * 10) / 10;
+      const V = 10 * (1 + Math.floor(rnd() * 80));
+      const n = 24;
+      const r = calcularNecesidad(entradaCalc({ stock: Math.round(objetivo * V), venta: constante(n, V) }), parametrosCalc(n, { objetivo, reposicion }));
+      const p = Math.floor(objetivo - reposicion + EPS) + 1;
+      const esperadas = Array.from({ length: n }, (_, j) => ((j + 1) % p === 0 ? 1 : 0));
+      expect(r.sugerida.map((s) => (s > 0 ? 1 : 0)), `${objetivo}/${reposicion}/${V}`).toEqual(esperadas);
+      for (const x of r.imi) expect(x as number).toBeGreaterThanOrEqual(reposicion - 1e-9);
+    }
+  });
+});
+
+type CasoTemp = { e: EntradaNecesidad; p: ParametrosNecesidad; ext: number[] };
+
+function casoTemporada(rnd: () => number): CasoTemp {
+  const n = 12 + Math.floor(rnd() * 13);
+  const venta = Array.from({ length: n }, () => (rnd() < 0.15 ? 0 : Math.round(rnd() * 500 * 1000) / 1000));
+  const reposicion = 1 + Math.round(rnd() * 50) / 10;
+  const objetivo = Math.max(reposicion, 4) + Math.round(rnd() * (12 - Math.max(reposicion, 4)) * 10) / 10;
+  const iDesde = Math.floor(rnd() * n);
+  const iHasta = iDesde + Math.floor(rnd() * (n - iDesde));
+  const ext = extenderDemanda(venta, true);
+  const temporada = { inicio: 1 + Math.floor(rnd() * 12), fin: 1 + Math.floor(rnd() * 12) };
+  return {
+    e: {
+      stock_ini: rnd() < 0.2 ? 0 : Math.round(rnd() * 3000),
+      llegadas: Array.from({ length: n }, () => (rnd() < 0.8 ? 0 : Math.round(rnd() * 800))),
+      reposicion_ic: Array.from({ length: n }, () => (rnd() < 0.85 ? 0 : Math.round(rnd() * 100 * 1000) / 1000)),
+      venta,
+      venta_extra: ext.slice(n),
+      ajuste: Array.from({ length: n }, () => (rnd() < 0.9 ? 0 : Math.round((rnd() - 0.5) * 400))),
+      temporada,
+    },
+    p: { objetivo, reposicion, iDesde, iHasta, iPrimer: Math.floor(rnd() * (n + 2)) - 1, mes0: 1 + Math.floor(rnd() * 12), objetivo_fuera: 1 + Math.round(rnd() * 110) / 10 },
+    ext,
+  };
+}
+
+const CASOS_TEMP = Array.from({ length: 1000 }, ((rnd) => () => casoTemporada(rnd))(aleatorio(20261218)));
+
+describe("I-8 · R33 a R38: propiedades de temporada (1,000 casos, semilla fija)", () => {
+  it("fuera: la sugerida de R36 y venta baja ≤ venta a 3 meses; en temporada: ≤ R5 y 0 con tope 0; recortada exacta; el camino tras un recorte termina en ±0.5; nada recortado y «cubre» a la vez", () => {
+    let fuera = 0;
+    let recortes = 0;
+    let cubre = 0;
+    for (const { e, p, ext } of CASOS_TEMP) {
+      const r = calcularNecesidad(e, p);
+      const n = e.venta.length;
+      const t = e.temporada as { inicio: number; fin: number };
+      const mes0 = p.mes0 as number;
+      const of = p.objetivo_fuera as number;
+      const iPrimerEf = Math.max(p.iPrimer, p.iDesde);
+      const enT = (k: number) => enRango(mesDeColumna(mes0, k), t);
+      const v = (k: number) => ext[k] ?? 0;
+      const recortadas: number[] = [];
+      for (let j = 0; j < n; j++) {
+        const enVentana = j >= iPrimerEf && j <= p.iHasta;
+        expect(r.en_temporada[j]).toBe(enT(j));
+        if (!enT(j)) {
+          fuera++;
+          const vb3 = ((enT(j + 1) ? 0 : v(j + 1)) + (enT(j + 2) ? 0 : v(j + 2)) + (enT(j + 3) ? 0 : v(j + 3))) / 3;
+          expect(r.venta3_baja[j]).toBeCloseTo(vb3, 9);
+          expect(vb3).toBeLessThanOrEqual(r.venta3[j] + 1e-9);
+          const repf = Math.min(p.reposicion, of);
+          const dispara = vb3 > 0 ? r.base[j] < (repf - EPS) * vb3 : r.base[j] < 0;
+          expect(r.sugerida[j]).toBe(enVentana && dispara ? Math.max(0, Math.floor(of * vb3 - r.base[j] + 0.5 + EPS)) : 0);
+          expect(r.cubre_fin[j]).toBe(false);
+          continue;
+        }
+        const tope = r.tope[j] as number;
+        const cantidad = Math.max(0, Math.floor(p.objetivo * r.venta3[j] - r.base[j] + 0.5 + EPS));
+        const dispara = bajoReposicion(r.base[j], r.venta3[j], p.reposicion) || (!(r.venta3[j] > 0) && r.base[j] < 0);
+        expect(r.sugerida[j]).toBeLessThanOrEqual(cantidad);
+        if (tope === 0) expect(r.sugerida[j]).toBe(0);
+        if (enVentana && dispara && tope > 0 && tope < cantidad) recortadas.push(j);
+        if (r.recortada.includes(j)) {
+          recortes++;
+          // El camino sin piso desde j hasta F(j), sin más sugeridas, no baja de −0.5 ni pasa de +0.5 en su mínimo.
+          const F = r.fin[j] as number;
+          let s = r.base[j] + r.sugerida[j];
+          let min = s;
+          for (let k = j + 1; k <= F; k++) {
+            s += (k < n ? (e.llegadas[k] ?? 0) + (e.reposicion_ic[k] ?? 0) + (e.ajuste?.[k] ?? 0) : 0) - v(k);
+            min = Math.min(min, s);
+          }
+          expect(min).toBeGreaterThanOrEqual(-0.5 - EPS);
+          expect(min).toBeLessThanOrEqual(0.5 + EPS);
+          expect(r.cubre_fin[j]).toBe(false);
+        }
+        if (r.cubre_fin[j]) cubre++;
+      }
+      expect(r.recortada).toEqual(recortadas);
+    }
+    expect(fuera).toBeGreaterThan(1000);
+    expect(recortes).toBeGreaterThan(100);
+    expect(cubre).toBeGreaterThan(100);
+  });
+});
+
+describe("I-9 · R39: sin temporada, mes0 y objetivo fuera de temporada no cambian nada (1,000 casos)", () => {
+  it("temporada null con mes0 y objetivo_fuera cualesquiera da lo mismo que sin esos campos", () => {
+    const rnd = aleatorio(99);
+    for (const { e, p } of CASOS) {
+      const con = calcularNecesidad({ ...e, temporada: null }, { ...p, mes0: 1 + Math.floor(rnd() * 12), objetivo_fuera: 1 + Math.round(rnd() * 110) / 10 });
+      expect(con).toEqual(calcularNecesidad(e, p));
+      expect(con.en_temporada.every(Boolean)).toBe(true);
+      expect(con.recortada).toEqual([]);
+    }
+  });
+});
+
+describe("I-6 · R29: tiempo con todas las líneas de temporada", () => {
+  it("2,000 GMLam × 24 meses, todas de temporada, en menos de 200 ms", () => {
+    const rnd = aleatorio(8);
+    const entradas = Array.from({ length: 2000 }, (_, k) =>
+      entradaTemp({
+        stock: Math.round(rnd() * 2000),
+        venta: Array.from({ length: 24 }, () => Math.round(rnd() * 400 * 1000) / 1000),
+        llegadas: Array.from({ length: 24 }, () => (rnd() < 0.85 ? 0 : 300)),
+        temporada: k % 2 ? VERANO : INVIERNO,
+      }),
+    );
+    const p = parametrosTemp(24, 1, { iDesde: 2, iHasta: 9, iPrimer: 3 });
     calcularNecesidad(entradas[0], p);
     const t0 = performance.now();
     let total = 0;

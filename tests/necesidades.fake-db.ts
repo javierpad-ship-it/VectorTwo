@@ -5,7 +5,8 @@
  *   - `from("necesidades_parametros").select(...).order("version", { ascending: false }).limit(n)`;
  *   - las escrituras directas (`insert`, `update`, `upsert`, `delete`) LANZAN: la tabla es de solo inserción y solo escribe la función;
  *   - `rpc("guardar_parametros_necesidades", …)` con un ESPEJO de la función de la 0061 (§2.3): versión base vieja → `parametros_cambiaron` con la
- *     vigente; mismos valores → `sin_cambios`; si no, inserta `vigente + 1` con el actor recibido.
+ *     vigente; mismos valores → `sin_cambios`; si no, inserta `vigente + 1` con el actor recibido. Con la 0063 (08l2): `fin_verano`,
+ *     `fin_invierno` y `objetivo_fuera` ausentes se toman de la vigente (`coalesce`) y entran en la comparación.
  *
  * Anota las tablas leídas y las llamadas a funciones. Cualquier otra tabla o función lanza (Necesidades no lee nada más directo).
  */
@@ -29,6 +30,9 @@ export const SEMILLA: Fila = {
   hasta_offset: 7,
   lead_meses: 2,
   base_venta: "decidido_o_propuesto",
+  fin_verano: 4,
+  fin_invierno: 9,
+  objetivo_fuera: 5,
   nota: null,
   perfil_id: null,
   usuario_nombre: "Sistema",
@@ -61,7 +65,13 @@ function guardar(args: Record<string, unknown>): { data: unknown; error: null } 
   if (!vig || args.p_base_version !== vig.version) return { data: { ok: false, motivo: "parametros_cambiaron", version: vig?.version ?? null }, error: null };
   const p = args.p_parametros as Fila;
   const actor = args.p_actor as Fila;
+  const finVerano = p.fin_verano ?? vig.fin_verano;
+  const finInvierno = p.fin_invierno ?? vig.fin_invierno;
+  const objetivoFuera = r1(p.objetivo_fuera ?? vig.objetivo_fuera);
   const iguales =
+    finVerano === vig.fin_verano &&
+    finInvierno === vig.fin_invierno &&
+    objetivoFuera === Number(vig.objetivo_fuera) &&
     r1(p.objetivo) === Number(vig.objetivo) &&
     r1(p.reposicion) === Number(vig.reposicion) &&
     p.desde_offset === vig.desde_offset &&
@@ -78,6 +88,9 @@ function guardar(args: Record<string, unknown>): { data: unknown; error: null } 
     hasta_offset: p.hasta_offset,
     lead_meses: p.lead_meses,
     base_venta: p.base_venta,
+    fin_verano: finVerano,
+    fin_invierno: finInvierno,
+    objetivo_fuera: objetivoFuera,
     nota: typeof p.nota === "string" && p.nota.trim() !== "" ? p.nota.trim() : null,
     perfil_id: actor.perfil_id ?? null,
     usuario_nombre: actor.usuario_nombre,

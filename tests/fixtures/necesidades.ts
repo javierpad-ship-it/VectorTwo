@@ -3,6 +3,8 @@ import { claveDeFila } from "@/lib/flujo/filas";
 import { calcularFlujo, type EntradaCalculoFlujo, type NombresFlujo, type RegistrosCompras } from "@/lib/flujo/modelo";
 import type { FlujoCalculado } from "@/lib/flujo/servicio";
 import type { EntradaNecesidad, ParametrosNecesidad } from "@/lib/necesidades/calculo";
+import { extenderDemanda } from "@/lib/flujo/imi";
+import { TEMPORADAS_DEFECTO } from "@/lib/marcas-barrer/tipos-api";
 import type { RegistroProyeccion } from "@/lib/necesidades/insumos";
 import type { FuenteCompras } from "@/lib/proyeccion/viva-reglas";
 import { AGR_M8, EQ, NODO_M8, cerradaDeFila, entrada, mapaDeStock, stockMes } from "../flujo.soporte";
@@ -54,6 +56,58 @@ export const F_G = entradaCalc({ stock: 0, venta: [0, ...constante(8, 1)] });
 export const F_I = { ...F_A, ajuste: [600] };
 /** F-7: 13 columnas de dic a dic, con venta distinta por mes (diciembre 1, enero 2, …). */
 export const F_7_VENTA = Array.from({ length: 13 }, (_, i) => (i + 1) * 10);
+
+// ─── Temporada (ficha 08l2, §5.4: F-S, F-T1 … F-T8) ───
+
+/** Verano con los valores por defecto: inicio oct (Parámetros del Flujo) y fin abr (fuera, de may a sep). */
+export const VERANO = { inicio: 10, fin: 4 } as const;
+/** Invierno con los valores por defecto: inicio abr y fin sep (fuera, de oct a mar). */
+export const INVIERNO = { inicio: 4, fin: 9 } as const;
+
+/**
+ * Una entrada de `calcularNecesidad` con la venta extendida a 12 meses (`extenderDemanda`, como la vista) y, si se pasa, el rango de temporada.
+ */
+export function entradaTemp(p: {
+  stock: number;
+  venta: readonly number[];
+  temporada?: { inicio: number; fin: number } | null;
+  llegadas?: number[];
+  reposicion_ic?: number[];
+  ajuste?: number[];
+}): EntradaNecesidad {
+  return {
+    stock_ini: p.stock,
+    llegadas: p.llegadas ?? [],
+    reposicion_ic: p.reposicion_ic ?? [],
+    venta: p.venta,
+    venta_extra: extenderDemanda(p.venta, true).slice(p.venta.length),
+    ...(p.ajuste ? { ajuste: p.ajuste } : {}),
+    ...(p.temporada !== undefined ? { temporada: p.temporada } : {}),
+  };
+}
+
+/** Los supuestos de §5.4: objetivo 6, reposición 3, objetivo fuera de temporada 5, toda la ventana con `iPrimer = 0`. */
+export const parametrosTemp = (n: number, mes0: number, op: Partial<ParametrosNecesidad> = {}): ParametrosNecesidad => ({ ...parametrosCalc(n), mes0, objetivo_fuera: 5, ...op });
+
+/** F-S: todo el año; stock 1,800; venta 300 constante; 12 columnas (diente de sierra 6 → 3, R40). */
+export const F_S = entradaTemp({ stock: 1800, venta: constante(12, 300) });
+/** Venta de F-T1 de ene a dic (una línea de verano). */
+export const VENTA_T1 = [600, 600, 450, 300, 60, 30, 30, 30, 60, 300, 450, 600];
+/** F-T1: verano, `mes0 = 1`, stock 1,500. */
+export const F_T1 = entradaTemp({ stock: 1500, venta: VENTA_T1, temporada: VERANO });
+/** F-T2: verano, `mes0 = 1`, stock 600, llegada con OC de 1,500 en mar. */
+export const F_T2 = entradaTemp({ stock: 600, venta: [500, 500, 500, 500, 50, 50, 50, 50, 50, 200, 300, 400], temporada: VERANO, llegadas: [0, 0, 1500] });
+/** F-T3: verano, `mes0 = 3` (mar), stock 500 (con `iPrimer = 1`). */
+export const F_T3 = entradaTemp({ stock: 500, venta: [300, 400, 0, 0, 0, 0, 0, 100, 200, 300, 300, 300], temporada: VERANO });
+/** F-T4: invierno, `mes0 = 12` (dic), 14 columnas, stock 100 (ventana ene–jul, `iDesde = 1`, `iHasta = 7`, `iPrimer = 2`). */
+export const F_T4 = entradaTemp({ stock: 100, venta: [40, 40, 40, 60, 300, 500, 600, 600, 450, 200, 60, 40, 40, 40], temporada: INVIERNO });
+/** F-T5: F-T1 con ajuste −300 en feb y reposición intercompany +200 en mar. */
+export const F_T5 = entradaTemp({ stock: 1500, venta: VENTA_T1, temporada: VERANO, ajuste: [0, -300], reposicion_ic: [0, 0, 200] });
+/** F-T7: F-T1 con el verano agotado en marzo. */
+export const F_T7 = entradaTemp({ stock: 1500, venta: VENTA_T1, temporada: { inicio: 10, fin: 3 } });
+
+/** Las temporadas globales por defecto (decisión 31), para los `FlujoCalculado` sintéticos. */
+export const TEMPORADAS_FLUJO = TEMPORADAS_DEFECTO;
 
 /** Generador congruencial con semilla fija (las propiedades I-1 a I-4 son reproducibles). */
 export function aleatorio(semilla: number): () => number {
@@ -216,7 +270,7 @@ export function flujoSintetico(
       fuente: op.fuente ?? "viva",
       revision: op.revision === undefined ? 7 : op.revision,
     },
-    parametros: { meses_tarjeta: 6 },
+    parametros: { meses_tarjeta: 6, temporadas: TEMPORADAS_DEFECTO },
     configuracion: {
       nodos: e.nodos,
       nombres: NOMBRES,

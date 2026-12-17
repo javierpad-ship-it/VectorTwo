@@ -102,7 +102,7 @@ describe("A-1 · GET /api/necesidades (planner)", () => {
     const { data } = await leer<{ data: NecesidadesApi }>(r);
 
     expect(Object.keys(data).sort()).toEqual(
-      ["avisos", "base", "catalogo", "extra", "filas", "horizonte_corto", "k_prima", "laminas", "mes_actual", "meses", "mis_combinaciones", "predeterminados", "proyeccion"].sort(),
+      ["avisos", "base", "catalogo", "extra", "filas", "horizonte_corto", "k_prima", "laminas", "mes_actual", "meses", "mis_combinaciones", "predeterminados", "proyeccion", "temporadas"].sort(),
     );
     expect(data.base).toBe("decidido_o_propuesto");
     expect(data.k_prima).toBe(flujo.k_prima);
@@ -117,6 +117,9 @@ describe("A-1 · GET /api/necesidades (planner)", () => {
       hasta_offset: 7,
       lead_meses: 2,
       base_venta: "decidido_o_propuesto",
+      fin_verano: 4,
+      fin_invierno: 9,
+      objetivo_fuera: 5,
       created_at: SEMILLA.created_at,
       usuario_nombre: "Sistema",
     });
@@ -358,5 +361,95 @@ describe("A-7 · PUT rechazado", () => {
     expect(r.status).toBe(415);
     expect(await leer(r)).not.toHaveProperty("codigo");
     expect(bd.rpcs).toEqual([]);
+  });
+});
+
+describe("A-8 · 08l2 (R42): PUT con y sin los parámetros de temporada", () => {
+  it("sin las claves nuevas conserva las de la vigente; con ellas las guarda", async () => {
+    bd.parametros = [{ ...SEMILLA, fin_verano: 3, fin_invierno: 8, objetivo_fuera: 4.5 }];
+    const r = await putParametros(put(CUERPO));
+    expect(r.status).toBe(200);
+    const { data } = await leer<{ data: { vigente: Record<string, unknown>; accion: string } }>(r);
+    expect(data.vigente).toMatchObject({ version: 2, fin_verano: 3, fin_invierno: 8, objetivo_fuera: 4.5 });
+    expect(bd.rpcs[0].args.p_parametros).not.toHaveProperty("fin_verano");
+
+    const r2 = await putParametros(put({ ...CUERPO, base_version: 2, fin_verano: 5, objetivo_fuera: 6 }));
+    expect(r2.status).toBe(200);
+    const d2 = (await leer<{ data: { vigente: Record<string, unknown>; accion: string } }>(r2)).data;
+    expect(d2).toMatchObject({ accion: "guardada", vigente: { version: 3, fin_verano: 5, fin_invierno: 8, objetivo_fuera: 6 } });
+    expect(bd.rpcs[1].args.p_parametros).toMatchObject({ fin_verano: 5, objetivo_fuera: 6 });
+  });
+
+  it("con los nueve valores iguales a la vigente: sin_cambios; si solo cambia objetivo_fuera, guardada", async () => {
+    const { base_venta, objetivo, reposicion, desde_offset, hasta_offset, lead_meses } = SEMILLA;
+    const iguales = { base_version: 1, objetivo, reposicion, desde_offset, hasta_offset, lead_meses, base_venta, fin_verano: 4, fin_invierno: 9, objetivo_fuera: 5 };
+    const r = await putParametros(put(iguales));
+    expect((await leer<{ data: { accion: string } }>(r)).data.accion).toBe("sin_cambios");
+    const r2 = await putParametros(put({ ...iguales, objetivo_fuera: 5.5 }));
+    expect((await leer<{ data: { accion: string; vigente: Record<string, unknown> } }>(r2)).data).toMatchObject({ accion: "guardada", vigente: { version: 2, objetivo_fuera: 5.5 } });
+  });
+
+  it("GET /parametros entrega los tres campos en la vigente y en el historial", async () => {
+    const r = await getParametros();
+    const { data } = await leer<{ data: { vigente: Record<string, unknown>; historial: Record<string, unknown>[] } }>(r);
+    expect(data.vigente).toMatchObject({ fin_verano: 4, fin_invierno: 9, objetivo_fuera: 5 });
+    expect(data.historial[0]).toMatchObject({ fin_verano: 4, fin_invierno: 9, objetivo_fuera: 5 });
+  });
+});
+
+describe("A-9 · 08l2: PUT rechazado por los parámetros de temporada", () => {
+  it.each([
+    ["agotar", { agotar: false }],
+    ["temp", { temp: "verano" }],
+  ])("%s en el cuerpo: 400 parametros_invalidos y no llama a la función", async (_c, extra) => {
+    const r = await putParametros(put({ ...CUERPO, ...extra }));
+    expect(r.status).toBe(400);
+    expect(await leer(r)).toEqual({ error: "Los parámetros enviados no son válidos.", codigo: "parametros_invalidos" });
+    expect(bd.rpcs).toEqual([]);
+  });
+
+  it.each([0.5, 12.1, 4.55])("objetivo_fuera %s: 400 con el mensaje del campo", async (valor) => {
+    const r = await putParametros(put({ ...CUERPO, objetivo_fuera: valor }));
+    expect(r.status).toBe(400);
+    const cuerpo = await leer<{ error: string; codigo: string }>(r);
+    expect(cuerpo.codigo).toBe("parametros_invalidos");
+    expect(cuerpo.error).toMatch(/IMI objetivo fuera de temporada|un decimal/);
+    expect(bd.rpcs).toEqual([]);
+  });
+
+  it("un fin fuera de 1–12: 400 con el mensaje del campo", async () => {
+    const r = await putParametros(put({ ...CUERPO, fin_verano: 13 }));
+    expect(r.status).toBe(400);
+    expect((await leer<{ error: string }>(r)).error).toContain("El verano se agota en");
+  });
+});
+
+describe("N-7 · 08l2 (R30) por la ruta: la temporada de cada GMLam no depende de la base", () => {
+  /** Marca las filas de F-J: la MANGA LARGA de verano (la fila de tienda, invierno), la CORTA de todo el año y el DENIM de invierno. */
+  function marcar(f: FlujoCalculado): void {
+    const filas = f.cerrada.filas as unknown as { gml_id: string; equivalencia_id: string | null; tienda_id: string | null; temporada?: string | null }[];
+    for (const r of filas) {
+      if (r.gml_id === NODO_M8.camisa && r.equivalencia_id === EQ.larga) r.temporada = r.tienda_id ? "invierno" : "verano";
+      else if (r.gml_id === NODO_M8.camisa) r.temporada = "todo_el_ano";
+      else if (r.gml_id === NODO_M8.urbano) r.temporada = "invierno";
+    }
+  }
+
+  it("las temporadas globales del Flujo y, por fila, la temporada y la mezcla: iguales con «Solo decididas»", async () => {
+    marcar(flujo);
+    const leerBase = async (q: string) => (await leer<{ data: NecesidadesApi }>(await getNecesidades(url(q)))).data;
+    const a = await leerBase("");
+    const b = await leerBase("?base=solo_decididas");
+    expect(a.temporadas).toEqual({ verano: { desde_mes: 10, hasta_mes: 3 }, invierno: { desde_mes: 4, hasta_mes: 9 } });
+    const camisa = a.filas.find((f) => f.clave === GMLAM.camisa);
+    expect(camisa?.temporada).toBe("verano");
+    // La LARGA pesa 100 + 10 de su fila de tienda (misma fila del Flujo, con la marca de la cadena: verano) frente a 50 de la CORTA.
+    expect(camisa?.temporada_mezcla).toEqual({ verano: 69, invierno: 0, todo: 31 });
+    expect(a.filas.find((f) => f.clave === GMLAM.denim)).toMatchObject({ temporada: "invierno" });
+    expect(a.filas.find((f) => f.clave === GMLAM.denim)).not.toHaveProperty("temporada_mezcla");
+    // Las de todo el año no llevan los campos (respuesta liviana).
+    expect(a.filas.filter((f) => f.clave !== GMLAM.camisa && f.clave !== GMLAM.denim).every((f) => !("temporada" in f) && !("temporada_mezcla" in f))).toBe(true);
+    const resumen = (d: NecesidadesApi) => d.filas.map((f) => [f.clave, f.temporada ?? null, f.temporada_mezcla ?? null]);
+    expect(resumen(b)).toEqual(resumen(a));
   });
 });

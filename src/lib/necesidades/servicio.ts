@@ -17,6 +17,7 @@ import { leerVersionesParametrosNecesidades, rpcGuardarParametrosNecesidades, ty
 import type { GuardarParametrosNecesidadesCuerpo, NecesidadesQuery } from "./esquemas";
 import { aniosDe, armarInsumos, dispersa, origenesPorGmlam, type AvisoInsumos, type GmlamEntradas, type ResultadoInsumos } from "./insumos";
 import { SEMILLA_PREDETERMINADOS } from "./parametros";
+import { temporadasPorGmlam, type TemporadaGmlam } from "./temporada";
 import {
   BASES_VENTA,
   MENSAJE_ERROR_NECESIDADES,
@@ -51,6 +52,12 @@ const NOMBRE_VACIO = "—";
 
 // ─── Predeterminados ───
 
+/** Un número finito, o el valor de reserva. */
+const numeroO = (v: unknown, reserva: number): number => {
+  const x = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(x) ? x : reserva;
+};
+
 const esBase = (v: unknown): v is BaseVenta => typeof v === "string" && (BASES_VENTA as readonly string[]).includes(v);
 
 /** Quién ve autores (de la decisión y de los predeterminados): admin, planner y gerente de compras (Q2). */
@@ -66,6 +73,10 @@ export function aVersionApi(f: ParametrosNecesidadesLeidos, conAutor: boolean): 
     hasta_offset: Number(f.hasta_offset),
     lead_meses: Number(f.lead_meses),
     base_venta: esBase(f.base_venta) ? f.base_venta : "decidido_o_propuesto",
+    // 08l2 (0063): las columnas nuevas; si una lectura no las trae (no debería pasar), los defaults de la migración.
+    fin_verano: numeroO(f.fin_verano, SEMILLA_PREDETERMINADOS.fin_verano),
+    fin_invierno: numeroO(f.fin_invierno, SEMILLA_PREDETERMINADOS.fin_invierno),
+    objetivo_fuera: numeroO(f.objetivo_fuera, SEMILLA_PREDETERMINADOS.objetivo_fuera),
     created_at: f.created_at,
     ...(conAutor ? { nota: f.nota ?? null, usuario_nombre: f.usuario_nombre } : {}),
   };
@@ -117,7 +128,21 @@ export function filaDeJson(j: Json | undefined): ParametrosNecesidadesLeidos | n
   const base = textoO(j.base_venta);
   const creada = textoO(j.created_at);
   if (version === null || objetivo === null || reposicion === null || desde === null || hasta === null || lead === null || base === null || creada === null) return null;
-  return { version, objetivo, reposicion, desde_offset: desde, hasta_offset: hasta, lead_meses: lead, base_venta: base, nota: textoO(j.nota), usuario_nombre: textoO(j.usuario_nombre) ?? "", created_at: creada };
+  return {
+    version,
+    objetivo,
+    reposicion,
+    desde_offset: desde,
+    hasta_offset: hasta,
+    lead_meses: lead,
+    base_venta: base,
+    fin_verano: numero(j.fin_verano) ?? SEMILLA_PREDETERMINADOS.fin_verano,
+    fin_invierno: numero(j.fin_invierno) ?? SEMILLA_PREDETERMINADOS.fin_invierno,
+    objetivo_fuera: numero(j.objetivo_fuera) ?? SEMILLA_PREDETERMINADOS.objetivo_fuera,
+    nota: textoO(j.nota),
+    usuario_nombre: textoO(j.usuario_nombre) ?? "",
+    created_at: creada,
+  };
 }
 
 export type RespuestaGuardarNecesidades =
@@ -171,6 +196,18 @@ export async function conCodigoInvalido(respuesta: NextResponse): Promise<NextRe
 
 /** Las entradas de cada base, guardadas junto al `FlujoCalculado` que las originó (se liberan con él). */
 const insumosPorFlujo = new WeakMap<FlujoCalculado, Map<BaseVenta, ResultadoInsumos>>();
+
+/** 08l2 (R30): la temporada de cada GMLam, una vez por `FlujoCalculado` (no depende de la base: pesa con la demanda por defecto del Flujo). */
+const temporadasPorFlujo = new WeakMap<FlujoCalculado, Map<string, TemporadaGmlam>>();
+
+/** R30: la temporada por GMLam de un Flujo (cacheada junto a él). La marca sale de `FilaCerradaApi.temporada`; sin lecturas nuevas. */
+export function temporadasDe(f: FlujoCalculado): Map<string, TemporadaGmlam> {
+  const previo = temporadasPorFlujo.get(f);
+  if (previo) return previo;
+  const t = temporadasPorGmlam(f.resultado.filas, f.cerrada.filas);
+  temporadasPorFlujo.set(f, t);
+  return t;
+}
 
 /** R23: el grupo de pantalla de cada GML, con el código de género del árbol que ya cargó el Flujo. */
 function grupoDeFlujo(f: FlujoCalculado): (gmlId: string) => GrupoNecesidades {
@@ -310,6 +347,7 @@ export async function leerNecesidades(d: Db, usuario: UsuarioNecesidades, q: Nec
   const origenPorGmlam = origenes ? origenesPorGmlam(origenes.data) : null;
 
   const { catalogo, indice } = armarCatalogo(f, filas);
+  const temporadas = temporadasDe(f);
   const salidaFilas: FilaEntradaApi[] = filas.map((g) => {
     const { eqs, ...pos } = indice(g);
     const decision: Record<number, DecisionAnioApi> = {};
@@ -334,6 +372,7 @@ export async function leerNecesidades(d: Db, usuario: UsuarioNecesidades, q: Nec
       posibles: dispersa(g.posibles, u3),
       reposicion_ic: dispersa(g.reposicion_ic, u3),
       ...(base === "solo_decididas" && g.sin_decidir.length > 0 ? { sin_decidir: g.sin_decidir } : {}),
+      ...temporadaApi(temporadas.get(g.clave)),
     };
   });
 
@@ -352,5 +391,12 @@ export async function leerNecesidades(d: Db, usuario: UsuarioNecesidades, q: Nec
     ...(laminas ? { laminas: Object.fromEntries(laminas.data) } : {}),
     filas: salidaFilas,
     avisos: insumos.avisos.map(aAvisoApi),
+    temporadas: f.parametros.temporadas,
   });
+}
+
+/** Los campos de temporada de una fila (R30): `temporada` solo si es verano o invierno; `temporada_mezcla` solo si sus filas mezclan marcas. */
+function temporadaApi(t: TemporadaGmlam | undefined): Pick<FilaEntradaApi, "temporada" | "temporada_mezcla"> {
+  if (!t) return {};
+  return { ...(t.temporada !== "todo" ? { temporada: t.temporada } : {}), ...(t.mezcla ? { temporada_mezcla: t.mezcla } : {}) };
 }

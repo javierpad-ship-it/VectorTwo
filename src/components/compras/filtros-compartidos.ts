@@ -94,6 +94,12 @@ export const PARAMETROS_QUE_NUNCA_VIAJAN = [
   "min_llegada",
   "agrupar",
   "nl",
+  // 08l2 (§3.2): las líneas de temporada (interruptor, fines, objetivo fuera de temporada y el filtro de vista) tampoco viajan.
+  "agotar",
+  "fin_ver",
+  "fin_inv",
+  "obj_fuera",
+  "temp",
 ] as const;
 
 /** La misma expresión que usaban `vista-flujo.ts` y `vista-compras.ts` (§3.1.1, notas): vive aquí para no duplicarla. */

@@ -160,6 +160,10 @@ describe.skipIf(!HAY_BASE)(
           hasta_offset: 6,
           lead_meses: 1,
           base_venta: "solo_decididas",
+          // 08l2 (0063): sin las claves nuevas en el cuerpo, la función conserva las de la vigente.
+          fin_verano: 4,
+          fin_invierno: 9,
+          objetivo_fuera: 5,
           nota: "IT igual vale",
           usuario_nombre: "IT Planner 61",
           created_at: expect.any(String),
@@ -202,6 +206,31 @@ describe.skipIf(!HAY_BASE)(
         detalle: { version: v + 1 },
       });
       expect(await vigente(c)).toBe(v + 1);
+    });
+
+    it("08l2 · R42 por el servicio: con las claves de temporada las guarda (redondeo a un decimal), sin ellas las conserva y con las nueve iguales da sin_cambios", async () => {
+      const v = await vigente(c);
+      const g = await guardarParametrosNecesidades(
+        db(),
+        { base_version: v, ...VALORES, fin_verano: 3, fin_invierno: 8, objetivo_fuera: 4.5 },
+        actor(),
+        "planner",
+      );
+      expect(g.data).toMatchObject({ accion: "guardada", vigente: { version: v + 1, fin_verano: 3, fin_invierno: 8, objetivo_fuera: 4.5 } });
+      const sinClaves = await guardarParametrosNecesidades(db(), { base_version: v + 1, ...VALORES, objetivo: 7 }, actor(), "planner");
+      expect(sinClaves.data).toMatchObject({ accion: "guardada", vigente: { version: v + 2, objetivo: 7, fin_verano: 3, fin_invierno: 8, objetivo_fuera: 4.5 } });
+      const nueveIguales = await guardarParametrosNecesidades(
+        db(),
+        { base_version: v + 2, ...VALORES, objetivo: 7, fin_verano: 3, fin_invierno: 8, objetivo_fuera: 4.5 },
+        actor(),
+        "planner",
+      );
+      expect(nueveIguales.data?.accion).toBe("sin_cambios");
+      const soloFuera = await guardarParametrosNecesidades(db(), { base_version: v + 2, ...VALORES, objetivo: 7, objetivo_fuera: 5 }, actor(), "planner");
+      expect(soloFuera.data).toMatchObject({ accion: "guardada", vigente: { version: v + 3, objetivo_fuera: 5, fin_verano: 3 } });
+      const leidos = await leerParametrosNecesidades(db(), "planner");
+      expect(leidos.data?.vigente).toMatchObject({ version: v + 3, fin_verano: 3, fin_invierno: 8, objetivo_fuera: 5 });
+      expect(leidos.data?.historial.at(-1)).toMatchObject({ version: 1, fin_verano: 4, fin_invierno: 9, objetivo_fuera: 5 });
     });
 
     it("la tabla rechaza objetivo < reposicion (23514) y acepta la igualdad; los demás check de conjunto; ningún rechazo escribe", async () => {

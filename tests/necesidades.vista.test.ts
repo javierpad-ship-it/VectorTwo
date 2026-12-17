@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { calcularNecesidad, imiDe } from "@/lib/necesidades/calculo";
 import type { FilaEntradaApi, NecesidadesApi } from "@/lib/necesidades/tipos-api";
 import { SEMILLA_PREDETERMINADOS } from "@/lib/necesidades/parametros";
+import { TEMPORADAS_DEFECTO } from "@/lib/marcas-barrer/tipos-api";
 import {
   acumularAvisos,
   agregarCalculadas,
@@ -146,6 +147,7 @@ function api(filas: FilaEntradaApi[], op: Partial<NecesidadesApi> = {}): Necesid
     mis_combinaciones: [],
     filas,
     avisos: [],
+    temporadas: TEMPORADAS_DEFECTO,
     ...op,
   };
 }

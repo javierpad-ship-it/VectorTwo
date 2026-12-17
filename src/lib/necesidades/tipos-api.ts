@@ -1,4 +1,6 @@
 import type { Mes } from "@/lib/compras/tipos";
+import type { TemporadasConfig } from "@/lib/marcas-barrer/tipos-api";
+import type { MezclaTemporada } from "./temporada";
 
 /**
  * Contratos de la API de M8 · Necesidades de compra por IMI (ficha 08l, §3). Los usan el servidor y el navegador: aquí no hay lógica.
@@ -9,7 +11,7 @@ import type { Mes } from "@/lib/compras/tipos";
  * Errores: `{ error, codigo }` (`CodigoErrorNecesidades` o los del Flujo: `sin_proyeccion`, `sin_mes`).
  */
 
-export type { Mes };
+export type { Mes, TemporadasConfig };
 
 // ─── Valores fijos ───
 
@@ -48,6 +50,12 @@ export type PredeterminadosApi = {
   hasta_offset: number;
   lead_meses: number;
   base_venta: BaseVenta;
+  /** 08l2: mes (1–12) en que se agotan las líneas de verano (abril por defecto). */
+  fin_verano: number;
+  /** 08l2: mes (1–12) en que se agotan las líneas de invierno (septiembre por defecto). */
+  fin_invierno: number;
+  /** 08l2: IMI objetivo fuera de temporada, medido con la venta baja (R36; 5.0 por defecto). */
+  objetivo_fuera: number;
   created_at: string;
   usuario_nombre?: string;
 };
@@ -120,6 +128,13 @@ export type FilaEntradaApi = {
    * `meses.length + 1` y `meses.length + 2` son los de `extra`.
    */
   sin_decidir?: number[];
+  /** 08l2 (R30): temporada de la GMLam por la marca de sus agrupaciones de estacionalidad. Ausente = todo el año. */
+  temporada?: "verano" | "invierno";
+  /**
+   * 08l2 (R30): solo si sus filas del Flujo con venta tienen marcas distintas: el porcentaje entero (0–100) de su venta proyectada del
+   * horizonte que corresponde a cada marca. Suma 100 (el redondeo lo absorbe la mayor). Explica la mayoría en pantalla.
+   */
+  temporada_mezcla?: MezclaTemporada;
 };
 
 /** Un nombre del catálogo con su id. `id` es `null` en el nombre de reemplazo «—» de un nodo que no está en el árbol. */
@@ -171,6 +186,8 @@ export type NecesidadesApi = {
   laminas?: Record<string, string>;
   filas: FilaEntradaApi[];
   avisos: AvisoNecesidades[];
+  /** 08l2: temporadas globales del Flujo (`f.parametros.temporadas`): el mes de inicio de cada temporada (R32). */
+  temporadas: TemporadasConfig;
 };
 
 // ─── Errores ───

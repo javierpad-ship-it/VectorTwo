@@ -15,11 +15,24 @@ type Resultado<T> = { data: T; error: PostgrestError | null };
 export type FilaParametrosNecesidadesDb = Tables<"necesidades_parametros">;
 
 /** Sin `id` ni `perfil_id`: no viajan a ninguna respuesta. */
-export const COLUMNAS_PARAMETROS_NECESIDADES = "version, objetivo, reposicion, desde_offset, hasta_offset, lead_meses, base_venta, nota, usuario_nombre, created_at";
+export const COLUMNAS_PARAMETROS_NECESIDADES =
+  "version, objetivo, reposicion, desde_offset, hasta_offset, lead_meses, base_venta, fin_verano, fin_invierno, objetivo_fuera, nota, usuario_nombre, created_at";
 
 export type ParametrosNecesidadesLeidos = Pick<
   FilaParametrosNecesidadesDb,
-  "version" | "objetivo" | "reposicion" | "desde_offset" | "hasta_offset" | "lead_meses" | "base_venta" | "nota" | "usuario_nombre" | "created_at"
+  | "version"
+  | "objetivo"
+  | "reposicion"
+  | "desde_offset"
+  | "hasta_offset"
+  | "lead_meses"
+  | "base_venta"
+  | "fin_verano"
+  | "fin_invierno"
+  | "objetivo_fuera"
+  | "nota"
+  | "usuario_nombre"
+  | "created_at"
 >;
 
 /**
@@ -40,6 +53,10 @@ export type ParametrosNecesidadesGuardar = {
   lead_meses: number;
   base_venta: string;
   nota: string | null;
+  /** 08l2 (0063): opcionales; si faltan, la función conserva los de la vigente. */
+  fin_verano?: number;
+  fin_invierno?: number;
+  objetivo_fuera?: number;
 };
 
 /** Quién guarda, desde la sesión (nunca del cuerpo). */

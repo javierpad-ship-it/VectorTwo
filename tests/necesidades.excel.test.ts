@@ -1,7 +1,9 @@
 import * as XLSX from "xlsx";
 import { describe, expect, it } from "vitest";
 import type { CellObject, WorkBook } from "xlsx";
-import type { ParametrosNecesidad } from "@/lib/necesidades/calculo";
+import { calcularNecesidad, type EntradaNecesidad, type ParametrosNecesidad, type ResultadoNecesidad } from "@/lib/necesidades/calculo";
+import type { FilaEntradaApi } from "@/lib/necesidades/tipos-api";
+import { entradaDeFila } from "@/lib/necesidades/vista";
 import {
   AVISO_SIN_COLORES,
   bytesLibroNecesidades,
@@ -11,13 +13,15 @@ import {
   HOJAS_NECESIDADES,
   NOMBRES_DEFINIDOS,
   nombreArchivoNecesidades,
+  ROTULOS_FLUJO,
   type EntradaLibroNecesidades,
   type GmlamExcel,
   type ParametrosExcel,
+  type TemporadaExcel,
   type XlsxMinimo,
 } from "@/lib/necesidades/excel";
 import { MARCADORES } from "@/lib/necesidades/excel-estilos";
-import { aleatorio, constante, entradaCalc, F_A, F_B, F_C, F_D, F_H, F_L } from "./fixtures/necesidades";
+import { aleatorio, constante, entradaCalc, F_A, F_B, F_C, F_D, F_H, F_L, F_T1, F_T2, F_T3, F_T4 } from "./fixtures/necesidades";
 import { calcularFilaE2, CATALOGO_E2, EXTRA_E2, filaE2, llegadaE2, MESES_E2 } from "./fixtures/necesidades-e2";
 import { celdasConFormula, Evaluador, esError, identificadores, type Valor } from "./necesidades.excel.evaluador";
 
@@ -261,7 +265,8 @@ describe("X-3 · ningún texto de datos va en una fórmula, y todo texto de dato
       id.textos.forEach((x) => textos.add(x));
     }
     expect([...nombres].every((x) => (NOMBRES_DEFINIDOS as readonly string[]).includes(x))).toBe(true);
-    expect([...textos].sort()).toEqual(["", ">0", "Quiebre", "sin venta", "—"].sort());
+    // 08l2 (§4.7): suma los textos constantes de la temporada (Estado y columna Temporada de Resumen).
+    expect([...textos].sort()).toEqual(["", ">0", "Quiebre", "sin venta", "—", "fuera de temporada", "cubre hasta el fin", "Verano", "Invierno", "Todo el año"].sort());
   });
 
   it("ninguna fórmula contiene un nombre del catálogo, un número de compra o un proveedor", () => {
@@ -354,7 +359,8 @@ describe("X-4 · estructura del libro, nombre del archivo y parche de estilos", 
     const releido = XLSX.read(bytes, { type: "array" });
     expect(releido.SheetNames).toEqual([...HOJAS_NECESIDADES]);
     const b = bloquesFlujo(construirLibroNecesidades(entrada(px, gmlams)))[0];
-    expect(releido.Sheets.Flujo[dir(b.get("Sugerida") as number, 2)].f).toMatch(/^IF\(C\d+>0,IF\(AND\(C\$2>=iPrimer,/);
+    // 08l2 (§4.7): la Sugerida empieza por la ventana; con temporada, la rama de temporada o la de fuera.
+    expect(releido.Sheets.Flujo[dir(b.get("Sugerida") as number, 2)].f).toMatch(/^IF\(AND\(C\$2>=iPrimer,/);
   });
 
   it("si el parche falla, el libro sale igual, sin colores, y la pantalla lo avisa", () => {
@@ -386,5 +392,175 @@ describe("X-4 · estructura del libro, nombre del archivo y parche de estilos", 
     const ev = new Evaluador(libro);
     for (const { hoja, a } of celdasConFormula(libro)) expect(esError(ev.valor(hoja, a)), `${hoja}!${a}`).toBe(false);
     expect(gm[0].resultado.sugerida[0]).toBe(1600);
+  });
+});
+
+// ─── 08l2 · líneas de temporada (R43) ───
+
+const mesesDesde = (primero: string, n: number): string[] =>
+  Array.from({ length: n }, (_, i) => {
+    const t = Number(primero.slice(0, 4)) * 12 + Number(primero.slice(5, 7)) - 1 + i;
+    return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
+  });
+
+const TEMP_EXCEL: TemporadaExcel = { agotar: true, fin_verano: 4, fin_invierno: 9, objetivo_fuera: 5, inicio_verano: 10, inicio_invierno: 4 };
+
+type CasoTemp = { nombre: string; primero: string; e: EntradaNecesidad; temporada?: "verano" | "invierno"; ix?: { iDesde: number; iHasta: number; iPrimer: number }; temp?: Partial<TemporadaExcel> };
+
+/** El rango de una línea con los parámetros del libro (lo que hace `rangoNecesidades` en la vista). */
+const rangoDe = (t: "verano" | "invierno" | undefined, tx: TemporadaExcel) =>
+  !tx.agotar || !t ? null : t === "verano" ? { inicio: tx.inicio_verano, fin: tx.fin_verano } : { inicio: tx.inicio_invierno, fin: tx.fin_invierno };
+
+/** Un libro con una GMLam de temporada (más una de todo el año), calculada como la pantalla: `entradaDeFila` con el rango de R31. */
+function libroTemp(c: CasoTemp) {
+  const n = c.e.venta.length;
+  const meses = mesesDesde(c.primero, n);
+  const extra = mesesDesde(meses[n - 1], 4).slice(1) as [string, string, string];
+  const tx = { ...TEMP_EXCEL, ...c.temp };
+  const ix = c.ix ?? { iDesde: 0, iHasta: n - 1, iPrimer: 0 };
+  const px: ParametrosExcel = { objetivo: 6, reposicion: 3, ...ix, incluyeSinOc: true, base: "decidido_o_propuesto", temporada: tx };
+  const mes0 = Number(c.primero.slice(5, 7));
+  const calc = (f: FilaEntradaApi, t: "verano" | "invierno" | undefined, cambios: Partial<TemporadaExcel> = {}, pc: Partial<ParametrosNecesidad> = {}) => {
+    const txx = { ...tx, ...cambios };
+    const rango = rangoDe(t, txx);
+    const p: ParametrosNecesidad = { objetivo: 6, reposicion: 3, ...ix, ...(rango ? { mes0, objetivo_fuera: txx.objetivo_fuera } : {}), ...pc };
+    return calcularNecesidad(entradaDeFila(f, true, n, undefined, rango), p);
+  };
+  const conTres = (f: FilaEntradaApi): FilaEntradaApi => ({ ...f, venta_extra: f.venta_extra.slice(0, 3) as [number, number, number] });
+  const fT = conTres(filaE2(1, c.e));
+  const fTodo = conTres(filaE2(2, { ...c.e, temporada: null }, { a: 1 }));
+  const gmlams: GmlamExcel[] = [
+    { fila: fT, resultado: calc(fT, c.temporada), ...(c.temporada ? { temporada: c.temporada } : {}) },
+    { fila: fTodo, resultado: calc(fTodo, undefined) },
+  ];
+  const libro = construirLibroNecesidades({ gmlams, catalogo: CATALOGO_E2, meses, extra, parametros: px, fecha: "2026-12-17", filtros: "Sin filtros", llegadas: null });
+  return { libro, gmlams, n, calc, fT, fTodo };
+}
+
+const estadoEsperado = (r: ResultadoNecesidad, j: number, conTemporada: boolean): string =>
+  !conTemporada ? "" : !r.en_temporada[j] ? "fuera de temporada" : r.cubre_fin[j] ? "cubre hasta el fin" : "";
+
+/** Evalúa el libro y compara cada bloque con su resultado (sugerida, stock final, IMI, quiebre y estado), sin un solo error. */
+function cuadra(libro: WorkBook, gmlams: readonly GmlamExcel[], n: number, conTemporada: readonly boolean[], ev = new Evaluador(libro), conCache = true) {
+  for (const { hoja, a, celda } of celdasConFormula(libro)) {
+    const v = ev.valor(hoja, a);
+    expect(esError(v), `${hoja}!${a} = ${celda.f}`).toBe(false);
+    if (!conCache) continue;
+    if (typeof celda.v === "number") expect(num(v), `${hoja}!${a} = ${celda.f}`).toBeCloseTo(celda.v, 6);
+    else expect(v, `${hoja}!${a} = ${celda.f}`).toBe(celda.v);
+  }
+  const bloques = bloquesFlujo(libro);
+  gmlams.forEach((g, k) => {
+    const b = bloques[k];
+    const r = g.resultado;
+    expect(serieEvaluada(ev, b.get("Sugerida") as number, n), `bloque ${k}`).toEqual(r.sugerida);
+    serieEvaluada(ev, b.get("Stock final") as number, n).forEach((v, j) => expect(num(v)).toBeCloseTo(r.stock_fin[j], 6));
+    serieEvaluada(ev, b.get("IMI") as number, n).forEach((v, j) => {
+      const esperado = imiComoExcel(r.imi[j]);
+      if (typeof esperado === "number") expect(num(v), `IMI j${j}`).toBeCloseTo(esperado, 6);
+      else expect(v).toBe(esperado);
+    });
+    expect(serieEvaluada(ev, b.get("Quiebre") as number, n).flatMap((v, j) => (v === "Quiebre" ? [j] : []))).toEqual(r.quiebre);
+    expect(serieEvaluada(ev, b.get("Estado") as number, n)).toEqual(Array.from({ length: n }, (_, j) => estadoEsperado(r, j, conTemporada[k])));
+  });
+}
+
+const CASOS_TEMP: CasoTemp[] = [
+  { nombre: "F-T1 (verano: recorte, cubre, fuera de temporada y vuelta en oct)", primero: "2027-01", e: F_T1, temporada: "verano" },
+  { nombre: "F-T2 (llegada tardía: el puente hasta la llegada)", primero: "2027-01", e: F_T2, temporada: "verano" },
+  { nombre: "F-T3 (quiebre de temporada, punto ciego del fin y fin más allá de H)", primero: "2027-03", e: F_T3, temporada: "verano", ix: { iDesde: 0, iHasta: 11, iPrimer: 1 } },
+  { nombre: "F-T4 (invierno, mes0 = dic, ventana en dos temporadas, quiebre fuera de temporada)", primero: "2026-12", e: F_T4, temporada: "invierno", ix: { iDesde: 1, iHasta: 7, iPrimer: 2 } },
+  { nombre: "F-T8 (objetivo fuera de temporada 2)", primero: "2027-01", e: F_T1, temporada: "verano", temp: { objetivo_fuera: 2 } },
+];
+
+describe("X-5 · 08l2 (R43): con líneas de temporada, las fórmulas dan lo mismo que calcularNecesidad", () => {
+  for (const c of CASOS_TEMP) {
+    it(c.nombre, () => {
+      const { libro, gmlams, n } = libroTemp(c);
+      cuadra(libro, gmlams, n, [true, false]);
+    });
+  }
+
+  it("las cifras de F-T1 en el libro: 450 en ene, 210 en may, 3,300 en oct; Resumen dice «Verano» y «Todo el año»", () => {
+    const { libro, n } = libroTemp(CASOS_TEMP[0]);
+    const ev = new Evaluador(libro);
+    const b = bloquesFlujo(libro)[0];
+    expect(serieEvaluada(ev, b.get("Sugerida") as number, n)).toEqual([450, 0, 0, 0, 210, 0, 0, 0, 0, 3300, 0, 0]);
+    const r = libro.Sheets.Resumen;
+    const col = Object.keys(r).find((a) => !a.startsWith("!") && a.endsWith(String(FILAS_RESUMEN.cabecera + 1)) && r[a].v === "Temporada") as string;
+    const L = col.replace(/\d+$/, "");
+    expect(ev.valor("Resumen", `${L}${FILAS_RESUMEN.datos + 1}`)).toBe("Verano");
+    expect(ev.valor("Resumen", `${L}${FILAS_RESUMEN.datos + 2}`)).toBe("Todo el año");
+    // Los nombres nuevos en la columna B de Resumen, y el código T amarillo en la hoja Flujo.
+    expect(r[`B${FILAS_RESUMEN.agotar + 1}`]).toMatchObject({ v: 1, z: MARCADORES.amarilloEntero });
+    expect(r[`B${FILAS_RESUMEN.objetivoFuera + 1}`]).toMatchObject({ v: 5, z: MARCADORES.amarilloDecimal });
+    expect(libro.Sheets.Flujo[dir(b.get(ROTULOS_FLUJO.temporada) as number, 2)]).toMatchObject({ v: 1, z: MARCADORES.amarilloEntero });
+    // Las filas intermedias van ocultas y la venta llega a 12 meses después de H.
+    const filasOcultas = libro.Sheets.Flujo["!rows"] ?? [];
+    for (const rot of ["En temporada", "Meses al fin", "Neto acumulado", "Mín. neto al fin", "Venta baja prom. 3 m"]) expect(filasOcultas[b.get(rot) as number]).toEqual({ hidden: true });
+    expect(filasOcultas[2]).toEqual({ hidden: true });
+    expect(libro.Sheets.Flujo[dir(b.get("Venta") as number, 2 + n + 11)]).toMatchObject({ t: "n" });
+    expect(libro.Sheets.Flujo[dir(0, 2 + n + 11)].v).toBe("dic-28 (venta extendida)");
+  });
+});
+
+describe("X-6 · 08l2 (R43): cambiar FinVerano, ObjetivoFuera o el código T en el libro da lo mismo que la pantalla", () => {
+  it("FinVerano = 3 da F-T7 (3,660 u en 4 llegadas)", () => {
+    const { libro, n, calc, fT } = libroTemp(CASOS_TEMP[0]);
+    const ev = new Evaluador(libro);
+    ev.escribir("Resumen", `B${FILAS_RESUMEN.finVerano + 1}`, 3);
+    const esperado = calc(fT, "verano", { fin_verano: 3 });
+    expect(esperado.total_sugerido).toBe(3660);
+    expect(serieEvaluada(ev, bloquesFlujo(libro)[0].get("Sugerida") as number, n)).toEqual(esperado.sugerida);
+  });
+
+  it("ObjetivoFuera = 2 da F-T8 (3,960 u en 7 llegadas)", () => {
+    const { libro, n, calc, fT } = libroTemp(CASOS_TEMP[0]);
+    const ev = new Evaluador(libro);
+    ev.escribir("Resumen", `B${FILAS_RESUMEN.objetivoFuera + 1}`, 2);
+    const esperado = calc(fT, "verano", { objetivo_fuera: 2 });
+    expect(esperado.n_llegadas).toBe(7);
+    expect(serieEvaluada(ev, bloquesFlujo(libro)[0].get("Sugerida") as number, n)).toEqual(esperado.sugerida);
+  });
+
+  it("T = 0 en el bloque de verano: se calcula como de todo el año (5,310 u)", () => {
+    const { libro, n, calc, fT } = libroTemp(CASOS_TEMP[0]);
+    const ev = new Evaluador(libro);
+    const b = bloquesFlujo(libro)[0];
+    ev.escribir("Flujo", dir(b.get(ROTULOS_FLUJO.temporada) as number, 2), 0);
+    const esperado = calc(fT, undefined);
+    expect(esperado.total_sugerido).toBe(5310);
+    expect(serieEvaluada(ev, b.get("Sugerida") as number, n)).toEqual(esperado.sugerida);
+    expect(serieEvaluada(ev, b.get("Estado") as number, n).every((x) => x === "")).toBe(true);
+  });
+
+  it("T = 1 en el bloque de todo el año: pasa a verano", () => {
+    const { libro, n, calc, fTodo } = libroTemp(CASOS_TEMP[0]);
+    const ev = new Evaluador(libro);
+    const b = bloquesFlujo(libro)[1];
+    ev.escribir("Flujo", dir(b.get(ROTULOS_FLUJO.temporada) as number, 2), 1);
+    expect(serieEvaluada(ev, b.get("Sugerida") as number, n)).toEqual(calc(fTodo, "verano").sugerida);
+  });
+});
+
+describe("X-7 · 08l2 (R39 y R43): con AgotarOn = 0 el libro es el de la 08l", () => {
+  for (const c of CASOS_TEMP.slice(0, 4)) {
+    it(c.nombre, () => {
+      const { libro, gmlams, n, calc } = libroTemp(c);
+      const ev = new Evaluador(libro);
+      ev.escribir("Resumen", `B${FILAS_RESUMEN.agotar + 1}`, 0);
+      const sinTemporada = gmlams.map((g) => ({ ...g, resultado: calc(g.fila, undefined) }));
+      cuadra(libro, sinTemporada, n, [false, false], ev, false);
+    });
+  }
+
+  it("un libro armado con «Agotar» apagado trae AgotarOn = 0 y el código T de la línea (para encenderlo en el libro)", () => {
+    const c = { ...CASOS_TEMP[0], temp: { agotar: false } };
+    const { libro, gmlams, n } = libroTemp(c);
+    expect(libro.Sheets.Resumen[`B${FILAS_RESUMEN.agotar + 1}`].v).toBe(0);
+    cuadra(libro, gmlams, n, [false, false]);
+    const ev = new Evaluador(libro);
+    ev.escribir("Resumen", `B${FILAS_RESUMEN.agotar + 1}`, 1);
+    expect(serieEvaluada(ev, bloquesFlujo(libro)[0].get("Sugerida") as number, n)).toEqual([450, 0, 0, 0, 210, 0, 0, 0, 0, 3300, 0, 0]);
   });
 });

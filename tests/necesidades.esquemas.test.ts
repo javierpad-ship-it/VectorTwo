@@ -68,3 +68,42 @@ describe("PUT /api/necesidades/parametros: cuerpo estricto", () => {
     }
   });
 });
+
+describe("08l2 · parámetros de las líneas de temporada (§3.2 y §3.4)", () => {
+  it("URL: agotar solo se apaga con 0; los fines son meses 1–12; obj_fuera de 1 a 12 con un decimal", () => {
+    expect(parametrosCalculoSchema.parse({}).agotar).toBe(true);
+    expect(parametrosCalculoSchema.parse({ agotar: "0" }).agotar).toBe(false);
+    expect(parametrosCalculoSchema.parse({ agotar: "1" }).agotar).toBe(true);
+    expect(parametrosCalculoSchema.safeParse({ agotar: "no" }).success).toBe(false);
+    expect(parametrosCalculoSchema.parse({ fin_ver: "3", fin_inv: "12", obj_fuera: "4.5" })).toMatchObject({ fin_ver: 3, fin_inv: 12, obj_fuera: 4.5 });
+    for (const malo of [{ fin_ver: "0" }, { fin_ver: "13" }, { fin_inv: "2.5" }, { obj_fuera: "0.9" }, { obj_fuera: "12.1" }, { obj_fuera: "4.55" }, { obj_fuera: "abc" }]) {
+      expect(parametrosCalculoSchema.safeParse(malo).success, JSON.stringify(malo)).toBe(false);
+    }
+    const r = parametrosCalculoSchema.safeParse({ fin_ver: "13", obj_fuera: "12.1" });
+    expect(r.success).toBe(false);
+    if (!r.success) {
+      const mensajes = r.error.issues.map((i) => i.message);
+      expect(mensajes).toContain(MENSAJES_NECESIDADES.finVeranoRango);
+      expect(mensajes).toContain(MENSAJES_NECESIDADES.objetivoFueraRango);
+    }
+  });
+
+  it("sin refine cruzado nuevo: obj_fuera menor que la reposición es válido", () => {
+    expect(parametrosCalculoSchema.safeParse({ objetivo: "6", reposicion: "3", obj_fuera: "2" }).success).toBe(true);
+  });
+
+  it("PUT: las tres claves son opcionales (un cuerpo de la 0.37 sigue siendo válido) y no se agregan si faltan", () => {
+    const sin = guardarParametrosNecesidadesSchema.parse(CUERPO);
+    expect("fin_verano" in sin || "fin_invierno" in sin || "objetivo_fuera" in sin).toBe(false);
+    expect(guardarParametrosNecesidadesSchema.parse({ ...CUERPO, fin_verano: 3, fin_invierno: 8, objetivo_fuera: 4.5 })).toMatchObject({ fin_verano: 3, fin_invierno: 8, objetivo_fuera: 4.5 });
+  });
+
+  it("PUT: rangos, enteros y un decimal; agotar, temp o una corrección de temporada en el cuerpo dan 400", () => {
+    for (const cambio of [{ fin_verano: 0 }, { fin_verano: 13 }, { fin_invierno: 4.5 }, { objetivo_fuera: 0.5 }, { objetivo_fuera: 12.1 }, { objetivo_fuera: 4.55 }, { objetivo_fuera: "5" }]) {
+      expect(guardarParametrosNecesidadesSchema.safeParse({ ...CUERPO, ...cambio }).success, JSON.stringify(cambio)).toBe(false);
+    }
+    for (const extra of [{ agotar: false }, { agotar: "0" }, { temp: "verano" }, { temporadas: { x: "verano" } }]) {
+      expect(guardarParametrosNecesidadesSchema.safeParse({ ...CUERPO, ...extra }).success, JSON.stringify(extra)).toBe(false);
+    }
+  });
+});

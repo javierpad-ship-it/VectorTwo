@@ -38,6 +38,9 @@ export const ID_CAMPO: Record<CampoCalculo, string> = {
   desde: "necesidades-desde",
   hasta: "necesidades-hasta",
   primer_mes: "necesidades-primer-mes",
+  fin_ver: "necesidades-fin-verano",
+  fin_inv: "necesidades-fin-invierno",
+  obj_fuera: "necesidades-objetivo-fuera",
 };
 const CAMPOS: CampoFormulario[] = (Object.keys(ID_CAMPO) as CampoCalculo[]).map((c) => ({ clave: c, etiqueta: ETIQUETA_CAMPO[c], destino: ID_CAMPO[c] }));
 

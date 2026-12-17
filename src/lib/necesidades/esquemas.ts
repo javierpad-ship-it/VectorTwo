@@ -17,6 +17,12 @@ export const LIMITES_NECESIDADES = {
   reposicionMax: 6,
   offsetMax: 23,
   notaMax: 200,
+  /** 08l2: los fines de temporada son meses del año. */
+  mesMin: 1,
+  mesMax: 12,
+  /** 08l2: IMI objetivo fuera de temporada (R36), con un decimal. */
+  objetivoFueraMin: 1,
+  objetivoFueraMax: 12,
 } as const;
 
 export const MENSAJES_NECESIDADES = {
@@ -35,6 +41,11 @@ export const MENSAJES_NECESIDADES = {
   notaLarga: "La nota no puede superar 200 caracteres.",
   versionBase: "La versión base debe ser un entero mayor o igual que 1.",
   cuerpoInvalido: "Los parámetros enviados no son válidos.",
+  finVeranoRango: "«El verano se agota en» debe estar entre 1 y 12.",
+  finInviernoRango: "«El invierno se agota en» debe estar entre 1 y 12.",
+  objetivoFueraNumero: "El IMI objetivo fuera de temporada debe ser un número.",
+  objetivoFueraRango: "El IMI objetivo fuera de temporada debe estar entre 1 y 12.",
+  agotar: "agotar debe ser 1 o 0.",
 } as const;
 
 /** `true` si `v` tiene como máximo un decimal (tolerando la coma flotante: 6.1 * 10 = 61.00000000000001). */
@@ -66,6 +77,22 @@ const reposicionUrl = z.coerce
   .max(LIMITES_NECESIDADES.reposicionMax, MENSAJES_NECESIDADES.reposicionRango)
   .refine(tieneUnDecimal, MENSAJES_NECESIDADES.unDecimal);
 
+/** 08l2: un fin de temporada en la URL (`fin_ver`, `fin_inv`): mes entero 1–12. */
+const finUrl = (mensaje: string) => z.coerce.number(mensaje).int(mensaje).min(LIMITES_NECESIDADES.mesMin, mensaje).max(LIMITES_NECESIDADES.mesMax, mensaje);
+
+/** 08l2: el IMI objetivo fuera de temporada en la URL (`obj_fuera`): 1–12 con un decimal. */
+const objetivoFueraUrl = z.coerce
+  .number(MENSAJES_NECESIDADES.objetivoFueraNumero)
+  .min(LIMITES_NECESIDADES.objetivoFueraMin, MENSAJES_NECESIDADES.objetivoFueraRango)
+  .max(LIMITES_NECESIDADES.objetivoFueraMax, MENSAJES_NECESIDADES.objetivoFueraRango)
+  .refine(tieneUnDecimal, MENSAJES_NECESIDADES.unDecimal);
+
+/** 08l2: «Agotar las líneas de temporada»: solo `agotar=0` lo apaga (como `sin_oc`); ausente o «1», encendido. */
+export const agotarTemporadas = z
+  .enum(["0", "1"], MENSAJES_NECESIDADES.agotar)
+  .optional()
+  .transform((v) => v !== "0");
+
 /** Los campos sueltos, para leer la URL campo a campo (uno inválido cae al predeterminado con aviso, sin tirar los demás). */
 export const camposCalculoSchema = {
   objetivo: objetivoUrl,
@@ -74,6 +101,10 @@ export const camposCalculoSchema = {
   hasta: mes,
   primer_mes: mes,
   sin_oc: incluyeSinOc,
+  fin_ver: finUrl(MENSAJES_NECESIDADES.finVeranoRango),
+  fin_inv: finUrl(MENSAJES_NECESIDADES.finInviernoRango),
+  obj_fuera: objetivoFueraUrl,
+  agotar: agotarTemporadas,
 } as const;
 
 /**
@@ -88,6 +119,11 @@ export const parametrosCalculoSchema = z
     hasta: mes.optional(),
     primer_mes: mes.optional(),
     sin_oc: incluyeSinOc,
+    // 08l2 (§3.2): sin refines cruzados nuevos; cualquier combinación de fines y objetivo fuera de temporada tiene un comportamiento definido.
+    fin_ver: finUrl(MENSAJES_NECESIDADES.finVeranoRango).optional(),
+    fin_inv: finUrl(MENSAJES_NECESIDADES.finInviernoRango).optional(),
+    obj_fuera: objetivoFueraUrl.optional(),
+    agotar: agotarTemporadas,
   })
   .superRefine((p, ctx) => {
     if (p.objetivo !== undefined && p.reposicion !== undefined && p.objetivo < p.reposicion) {
@@ -110,8 +146,11 @@ const offset = z
   .min(0, MENSAJES_NECESIDADES.offsetEntero)
   .max(LIMITES_NECESIDADES.offsetMax, MENSAJES_NECESIDADES.offsetEntero);
 
+/** 08l2: un fin de temporada del `PUT`: entero 1–12. */
+const finCuerpo = (mensaje: string) => z.number(mensaje).int(mensaje).min(LIMITES_NECESIDADES.mesMin, mensaje).max(LIMITES_NECESIDADES.mesMax, mensaje);
+
 /**
- * Cuerpo estricto: una clave desconocida (`ajuste`, `incluir_sin_oc`, `perfil_id`, …) da `400`. El actor sale de la sesión. El interruptor
+ * Cuerpo estricto: una clave desconocida (`ajuste`, `incluir_sin_oc`, `perfil_id`, `agotar`, `temp`, …) da `400`. El actor sale de la sesión. El interruptor
  * «Incluir compras sin OC» no se guarda: la pantalla siempre abre encendida (§2.3).
  */
 export const guardarParametrosNecesidadesSchema = z
@@ -138,6 +177,15 @@ export const guardarParametrosNecesidadesSchema = z
         .max(LIMITES_NECESIDADES.notaMax, MENSAJES_NECESIDADES.notaLarga)
         .optional()
         .transform((v) => (v === undefined || v === "" ? null : v)),
+      // 08l2 (§3.4): opcionales; si faltan, la función conserva los de la vigente (un cuerpo de la 0.37 sigue siendo válido).
+      fin_verano: finCuerpo(MENSAJES_NECESIDADES.finVeranoRango).optional(),
+      fin_invierno: finCuerpo(MENSAJES_NECESIDADES.finInviernoRango).optional(),
+      objetivo_fuera: z
+        .number(MENSAJES_NECESIDADES.objetivoFueraNumero)
+        .min(LIMITES_NECESIDADES.objetivoFueraMin, MENSAJES_NECESIDADES.objetivoFueraRango)
+        .max(LIMITES_NECESIDADES.objetivoFueraMax, MENSAJES_NECESIDADES.objetivoFueraRango)
+        .refine(tieneUnDecimal, MENSAJES_NECESIDADES.unDecimal)
+        .optional(),
     },
     // Una clave desconocida o un cuerpo que no es un objeto: en castellano, sin el texto en inglés de zod ni eco de lo recibido (QA 8).
     {

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { planHorizonte, sumarMes } from "@/lib/flujo/filas";
 import { ajustarVentana, indicesDeVentana, resolverVentana, SEMILLA_PREDETERMINADOS, ventanaDeOffsets } from "@/lib/necesidades/parametros";
 import { mesesEntre } from "@/lib/flujo/filas";
+import type { PredeterminadosApi } from "@/lib/necesidades/tipos-api";
+import { temporadaPredeterminada } from "@/lib/necesidades/vista";
 
 /**
  * Ficha 08l, R24 y §3.2 (`src/lib/necesidades/parametros.ts`). P-1: con la semilla (1, 7 y 2), en diciembre la ventana es ene–jul del año
@@ -65,5 +67,18 @@ describe("§3.2: ventana fuera del horizonte", () => {
   it("una ventana dentro del horizonte no cambia", () => {
     const v = { desde: "2031-03", hasta: "2031-05", primer_mes: "2031-01" };
     expect(resolverVentana(v, "2030-12", SEMILLA_PREDETERMINADOS, h)).toEqual({ ventana: v, ajustada: false, predeterminada: false });
+  });
+});
+
+describe("P-2 · R42: los predeterminados suman los fines de temporada y el IMI objetivo fuera de temporada (08l2)", () => {
+  it("la semilla trae fin de verano en abril, de invierno en septiembre y objetivo fuera de temporada 5.0 (los default de la 0063)", () => {
+    expect(SEMILLA_PREDETERMINADOS).toMatchObject({ fin_verano: 4, fin_invierno: 9, objetivo_fuera: 5 });
+  });
+
+  it("la vista los toma de la versión vigente y, si una respuesta vieja no los trae, de la semilla", () => {
+    const vigente = { version: 3, ...SEMILLA_PREDETERMINADOS, fin_verano: 3, objetivo_fuera: 4.5, created_at: "2026-12-01T00:00:00.000Z" };
+    expect(temporadaPredeterminada({ predeterminados: vigente })).toEqual({ fin_verano: 3, fin_invierno: 9, objetivo_fuera: 4.5 });
+    const vieja = { version: 1, objetivo: 6, reposicion: 3, desde_offset: 1, hasta_offset: 7, lead_meses: 2, base_venta: "decidido_o_propuesto", created_at: "2026-11-01T00:00:00.000Z" };
+    expect(temporadaPredeterminada({ predeterminados: vieja as unknown as PredeterminadosApi })).toEqual({ fin_verano: 4, fin_invierno: 9, objetivo_fuera: 5 });
   });
 });

@@ -2,8 +2,32 @@ import { etiquetaImi } from "@/lib/cobertura/calculo";
 import { ESTADOS_LLEGADA_POSIBLES, type LlegadaApi } from "@/lib/flujo/tipos-api";
 import { formatearDecimal, formatearNumero, MESES_CORTOS } from "@/lib/formato";
 import type { Imi, ResultadoNecesidad } from "./calculo";
-import type { BaseVenta, CatalogoNecesidadesApi, DecisionAnioApi, FilaEntradaApi, Mes } from "./tipos-api";
-import { bandaNecesidad, expandir, GLIFO_BANDA_NECESIDAD, NOMBRE_BANDA_NECESIDAD, type BandaNecesidad } from "./vista";
+import { enRango, mesDeColumna, type RangoTemporadaNecesidad } from "./temporada";
+import type { BaseVenta, CatalogoNecesidadesApi, DecisionAnioApi, FilaEntradaApi, Mes, TemporadasConfig } from "./tipos-api";
+import {
+  AVISO_HORIZONTE_CORTO_TEMPORADA,
+  bandaNecesidad,
+  cantidadR5,
+  decimal1,
+  estadoTemporadaMes,
+  ETIQUETA_TEMPORADA,
+  expandir,
+  GLIFO_BANDA_NECESIDAD,
+  motivoDeFila,
+  NOMBRE_BANDA_NECESIDAD,
+  nombreMesCorto,
+  nombreMesNumero,
+  parDelMes,
+  textoMesesFuera,
+  textoMezcla,
+  textoPorcentajesMezcla,
+  TEXTO_SIN_AGOTAR,
+  type BandaNecesidad,
+  type Calculada,
+  type EstadoTemporadaMes,
+  type ParametrosTemporadaVista,
+  type ValoresTemporada,
+} from "./vista";
 
 /**
  * Vista del panel del flujo de una GMLam (ficha 08l, §4.6). PURO: sin React, sin red y sin reloj; lo usan `panel-flujo.tsx`,
@@ -24,6 +48,14 @@ export const TEXTO_SIN_DECIDIR = "sin decidir";
 export const TEXTO_SIN_CUBRIR = "venta del mes sin cubrir";
 export const TEXTO_QUITAR_AJUSTES = "Quitar ajustes";
 export const TEXTO_LLEGADAS_ERROR = "No se pudo leer el detalle de las compras.";
+/** 08l2 (§4.6): cabecera gris de las columnas fuera de temporada, la marca del mes de fin y las filas nuevas. */
+export const TEXTO_FUERA_TEMPORADA = "fuera de temporada";
+export const TEXTO_FIN_TEMPORADA = "fin de temporada";
+export const ROTULO_FALTA_FIN = "Falta hasta el fin";
+export const ROTULO_VENTA_BAJA = "Venta baja prom. 3 m";
+export const TEXTO_MARCA_EN_MAESTROS = "La marca se cambia en Maestros › Agrupaciones de estacionalidad y se ve aquí cuando la proyección se recalcula.";
+/** «Tratar como» (decisión 555): la opción vacía es «Según la marca». */
+export const TEXTO_SEGUN_LA_MARCA = "Según la marca";
 
 // ─── Números y meses ───
 
@@ -67,6 +99,12 @@ export function columnasPanel(meses: readonly Mes[], extra: readonly Mes[], ix: 
   return salida;
 }
 
+/** 08l2 (§4.6): ¿la columna `j` está fuera de temporada? (también en los meses extra). Sin rango (todo el año o sin agotar), nunca. */
+export const columnaFueraDeTemporada = (rango: RangoTemporadaNecesidad | null, mes0: number, j: number): boolean => rango !== null && !enRango(mesDeColumna(mes0, j), rango);
+
+/** 08l2 (§4.6): ¿la columna `j` es el mes de fin de su temporada? (la fila «Stock final» lleva «fin de temporada»). */
+export const columnaFinDeTemporada = (rango: RangoTemporadaNecesidad | null, mes0: number, j: number): boolean => rango !== null && mesDeColumna(mes0, j) === rango.fin;
+
 /** Los tramos seguidos de las columnas, para la fila de cabecera agrupada («antes de la ventana», la ventana, «después»). */
 export function tramosDe(cols: readonly ColumnaPanel[]): { tramo: TramoColumna; desde: number; span: number }[] {
   const salida: { tramo: TramoColumna; desde: number; span: number }[] = [];
@@ -100,21 +138,83 @@ export function textoVentaAnio(d: DecisionAnioApi, anio: number, base: BaseVenta
   return base === "solo_decididas" ? `${texto} ${TEXTO_SOLO_DECIDIDAS}` : texto;
 }
 
+// ─── Temporada de la GMLam (08l2, §4.6) ───
+
+/**
+ * Las líneas del encabezado sobre la temporada: por qué la tiene, cuándo se agota y qué hace fuera de temporada, y dónde se cambia la marca.
+ * `t` = los parámetros de la barra; `horizonteCorto` = el aviso de R31.
+ */
+export function textoTemporadaPanel(
+  c: Pick<Calculada, "fila" | "temporada" | "cambiada" | "rango">,
+  t: ParametrosTemporadaVista | undefined,
+  temporadas: TemporadasConfig | undefined,
+  horizonteCorto = false,
+): string[] {
+  const etq = ETIQUETA_TEMPORADA[c.temporada];
+  const m = c.fila.temporada_mezcla;
+  const marca = c.fila.temporada ?? "todo";
+  const motivo = motivoDeFila(c.fila);
+  let primera: string;
+  if (c.cambiada) primera = `Temporada: ${etq} (corrección de esta sesión; la marca dice ${ETIQUETA_TEMPORADA[marca]}).`;
+  else if (m && motivo === "sin_mayoria") primera = `Temporada: Todo el año: ninguna marca llega a la mitad de su venta ${textoPorcentajesMezcla(m)}.`;
+  else if (m) primera = `Temporada: ${etq} por mayoría: ${textoMezcla(m, c.temporada)}.`;
+  else primera = c.temporada === "todo" ? "Temporada: Todo el año (marca de su agrupación)." : `Temporada: ${etq} (marca de su agrupación de estacionalidad).`;
+  const lineas = [primera];
+  if (c.temporada !== "todo") {
+    if (c.rango && t) {
+      const fuera = textoMesesFuera(c.rango);
+      const inicio = temporadas ? nombreMesNumero(temporadas[c.temporada].desde_mes) : nombreMesNumero(c.rango.inicio);
+      lineas.push(
+        fuera
+          ? `Se agota en ${nombreMesNumero(c.rango.fin)}; fuera de temporada (${fuera}) se repone hasta IMI ${decimal1(t.objetivo_fuera)} de su venta baja; vuelve a la regla de temporada en ${inicio}.`
+          : `Se agota en ${nombreMesNumero(c.rango.fin)}; no tiene meses fuera de temporada.`,
+      );
+    } else lineas.push(horizonteCorto && t?.agotar ? AVISO_HORIZONTE_CORTO_TEMPORADA : TEXTO_SIN_AGOTAR);
+  }
+  lineas.push(TEXTO_MARCA_EN_MAESTROS);
+  return lineas;
+}
+
 // ─── Bandas del IMI a 3 meses (§4.5.1) ───
 
-/** La celda del IMI de un mes del panel: texto visible («2.9 → 6.0» si repone), banda y lectura para el lector de pantalla. */
-export type CeldaImiPanel = { texto: string; banda: BandaNecesidad | null; glifo: string; lectura: string; sinDecidir: boolean };
+/**
+ * La celda del IMI de un mes del panel: texto visible («2.9 → 6.0» si repone), banda y lectura para el lector de pantalla. 08l2: con
+ * `meses` (línea calculada con temporada), el estado de R38 manda como en la tabla y `nota` trae el texto chico.
+ */
+export type CeldaImiPanel = { texto: string; banda: BandaNecesidad | null; glifo: string; lectura: string; sinDecidir: boolean; estado?: EstadoTemporadaMes; nota?: string };
 
-export function celdaImiPanel(r: ResultadoNecesidad, j: number, p: { objetivo: number; reposicion: number }, sinDecidir: boolean): CeldaImiPanel {
+export function celdaImiPanel(
+  r: ResultadoNecesidad,
+  j: number,
+  p: { objetivo: number; reposicion: number; temporada?: Pick<ValoresTemporada, "objetivo_fuera"> },
+  sinDecidir: boolean,
+  meses?: readonly Mes[],
+): CeldaImiPanel {
   if (sinDecidir) return { texto: TEXTO_SIN_DECIDIR, banda: null, glifo: "", lectura: "sin decidir: la venta de los meses siguientes tiene registros pendientes", sinDecidir: true };
   const imi = r.imi[j] ?? null;
-  const banda = bandaNecesidad(imi, p);
+  const estado = meses ? estadoTemporadaMes(r, j) : null;
+  const par = meses ? parDelMes(r, j, p) : p;
+  const banda = bandaNecesidad(imi, par, false, estado);
   const repone = (r.sugerida[j] ?? 0) > 0;
   const texto = repone ? `${etiquetaImi(r.imi_base[j] ?? null)} → ${etiquetaImi(imi)}` : etiquetaImi(imi);
-  const partes = [repone ? `IMI base ${etiquetaImi(r.imi_base[j] ?? null)}, llegan ${textoUnidades(r.sugerida[j])}, cierra en ${etiquetaImi(imi)}` : imi === null ? "sin IMI" : `IMI ${etiquetaImi(imi)}`];
-  if (banda) partes.push(NOMBRE_BANDA_NECESIDAD[banda]);
+  const indiceFin = r.fin?.[j];
+  const fin = meses && typeof indiceFin === "number" && meses.length > 0 ? nombreMesCorto(sumarMesPanel(meses[0], indiceFin)) : null;
+  let lectura0: string;
+  if (estado === "fuera") lectura0 = `Fuera de temporada: IMI ${etiquetaImi(imi)} sobre su venta baja (objetivo ${decimal1(par.objetivo)})${repone ? `, llegan ${textoUnidades(r.sugerida[j])}` : ""}`;
+  else if (estado === "cubre" && fin) lectura0 = `IMI ${etiquetaImi(imi)}, pero el stock alcanza hasta ${fin}: no se pide`;
+  else if (estado === "recortada" && fin) lectura0 = `Llegan ${textoUnidades(r.sugerida[j])}, lo que falta hasta ${fin} (para volver a ${decimal1(p.objetivo)} harían falta ${textoUnidades(cantidadR5(r, j, p.objetivo))})`;
+  else lectura0 = repone ? `IMI base ${etiquetaImi(r.imi_base[j] ?? null)}, llegan ${textoUnidades(r.sugerida[j])}, cierra en ${etiquetaImi(imi)}` : imi === null ? "sin IMI" : `IMI ${etiquetaImi(imi)}`;
+  const partes = [lectura0];
+  if (banda && banda !== "cubre") partes.push(NOMBRE_BANDA_NECESIDAD[banda]);
   if (r.quiebre.includes(j)) partes.push("quiebre sin solución");
-  return { texto, banda, glifo: banda ? GLIFO_BANDA_NECESIDAD[banda] : "", lectura: partes.join(", "), sinDecidir: false };
+  const nota = estado === "fuera" ? "fuera de temp." : estado === "cubre" && fin ? `cubre hasta ${fin}` : estado === "recortada" && fin ? `hasta ${fin}` : null;
+  return { texto, banda, glifo: banda ? GLIFO_BANDA_NECESIDAD[banda] : "", lectura: partes.join(", "), sinDecidir: false, ...(estado ? { estado } : {}), ...(nota ? { nota } : {}) };
+}
+
+/** `2027-01` + 3 → `2027-04` (local: evita importar el Flujo aquí). */
+function sumarMesPanel(m: Mes, k: number): Mes {
+  const total = Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1 + k;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
 }
 
 // ─── Nota de cálculo ───
@@ -125,9 +225,10 @@ export function celdaImiPanel(r: ResultadoNecesidad, j: number, p: { objetivo: n
  * «Ene-27: IMI 1.40 < 3.0, antes del primer mes en que se puede sugerir (feb-27): quiebre sin solución».
  */
 export function notaDeCalculo(
-  r: Pick<ResultadoNecesidad, "sugerida" | "imi_base" | "quiebre" | "sin_cubrir">,
+  r: Pick<ResultadoNecesidad, "sugerida" | "imi_base" | "quiebre" | "sin_cubrir"> & Partial<ResultadoNecesidad>,
   meses: readonly Mes[],
   p: { objetivo: number; reposicion: number; iDesde: number; iPrimer: number },
+  t?: NotaTemporada,
 ): string[] {
   const rep = formatearDecimal(p.reposicion, 1);
   const primerMes = meses[Math.max(p.iPrimer, p.iDesde)];
@@ -135,12 +236,58 @@ export function notaDeCalculo(
   for (let j = 0; j < meses.length; j++) {
     const mes = MAYUSCULA(mesCorto(meses[j]));
     const imi = imiDosDecimales(r.imi_base[j] ?? null);
+    const deTemporada = t ? notaTemporadaMes(r, j, meses, p, t) : null;
+    if (deTemporada !== null) {
+      if (deTemporada !== "") salida.push(deTemporada);
+      continue;
+    }
     if ((r.sugerida[j] ?? 0) > 0) salida.push(`${mes}: IMI ${imi} < ${rep} → se sugieren ${textoUnidades(r.sugerida[j])} para volver a ${formatearDecimal(p.objetivo, 1)}`);
     else if (r.quiebre.includes(j))
       salida.push(`${mes}: IMI ${imi} < ${rep}, antes del primer mes en que se puede sugerir${primerMes ? ` (${mesCorto(primerMes)})` : ""}: quiebre sin solución`);
     else if (r.sin_cubrir.includes(j)) salida.push(`${mes}: ${TEXTO_SIN_CUBRIR} (no hay venta en los tres meses siguientes y no se sugiere nada)`);
   }
   return salida;
+}
+
+/** 08l2: lo que la nota de cálculo necesita de una línea calculada con temporada. */
+export type NotaTemporada = { temporada: "verano" | "invierno"; objetivo_fuera: number; /** La última columna del panel (índice); por defecto, H. */ ultimaColumna?: number };
+
+/**
+ * 08l2 (§4.6): la nota de un mes de una línea con temporada. `null` = el mes sigue con la nota de la 08l (sugerida sin recorte con venta,
+ * quiebre de temporada o nada); `""` = el mes no tiene nada que decir.
+ */
+function notaTemporadaMes(
+  r: Pick<ResultadoNecesidad, "sugerida" | "imi_base" | "quiebre" | "sin_cubrir"> & Partial<ResultadoNecesidad>,
+  j: number,
+  meses: readonly Mes[],
+  p: { objetivo: number; reposicion: number },
+  t: NotaTemporada,
+): string | null {
+  if (!r.en_temporada || !r.venta3 || !r.base) return null;
+  const mes = MAYUSCULA(mesCorto(meses[j]));
+  const nombreMes = nombreMesCorto(meses[j]);
+  const imi = imiDosDecimales(r.imi_base[j] ?? null);
+  const sugerida = r.sugerida[j] ?? 0;
+  if (r.en_temporada[j] === false) {
+    const vb3 = r.venta3_baja?.[j] ?? 0;
+    const repf = formatearDecimal(Math.min(p.reposicion, t.objetivo_fuera), 1);
+    if (sugerida > 0 && vb3 > 0)
+      return `${mes}: fuera de temporada. IMI ${imi} sobre su venta baja (${textoUnidades(vb3).replace(/ u$/, " u por mes")}) < ${repf} → se repone hasta ${formatearDecimal(t.objetivo_fuera, 1)}: ${textoUnidades(sugerida)}.`;
+    if (sugerida > 0) return `${mes}: fuera de temporada y no queda venta baja por delante, pero la venta de ${nombreMes} no estaba cubierta: se sugieren ${textoUnidades(sugerida)}.`;
+    if (r.quiebre.includes(j)) return `${mes}: fuera de temporada. IMI ${imi} sobre su venta baja < ${repf}, antes del primer mes en que se puede sugerir: quiebre sin solución.`;
+    if (j + 1 < meses.length && r.en_temporada[j + 1] === true) return `${mes}: fuera de temporada y los meses siguientes ya son de temporada: no se pide por IMI.`;
+    return "";
+  }
+  const indiceFin = r.fin?.[j];
+  const fin = typeof indiceFin === "number" && meses.length > 0 ? sumarMesPanel(meses[0], indiceFin) : null;
+  const ultima = t.ultimaColumna ?? meses.length - 1;
+  const finFuera = fin !== null && typeof indiceFin === "number" && indiceFin > ultima ? ` (el fin, ${mesCorto(fin)}, queda fuera de las columnas del panel; la cuenta usa la venta extendida)` : "";
+  const rep = formatearDecimal(p.reposicion, 1);
+  if (sugerida > 0 && (r.recortada ?? []).includes(j) && fin)
+    return `${mes}: IMI ${imi} < ${rep} → para volver a ${formatearDecimal(p.objetivo, 1)} harían falta ${textoUnidades(cantidadR5(r as Pick<ResultadoNecesidad, "venta3" | "base">, j, p.objetivo))}, pero la línea es de ${t.temporada} y se agota en ${nombreMesCorto(fin)}: se sugieren ${textoUnidades(sugerida)}, lo que falta hasta el fin.${finFuera}`;
+  if (sugerida > 0 && (r.venta3[j] ?? 0) <= 0) return `${mes}: no queda venta después del fin, pero la venta de ${nombreMes} no estaba cubierta: se sugieren ${textoUnidades(sugerida)}.`;
+  if (sugerida === 0 && r.cubre_fin?.[j] && fin) return `${mes}: IMI ${imi} < ${rep}, pero el stock y las llegadas alcanzan hasta ${nombreMesCorto(fin)}: no se pide.${finFuera}`;
+  return null;
 }
 
 // ─── Detalle de llegadas (GET /api/flujo/llegadas) ───
