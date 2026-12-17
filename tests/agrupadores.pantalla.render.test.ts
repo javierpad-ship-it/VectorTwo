@@ -105,6 +105,19 @@ describe("detalle del embarque", () => {
     for (const t of ["Embarque 261101 · Nov-26 · Feria Sur", "Puerto Sur", "Viaje 261001", "Comprador C1", "Heredado del viaje", "nov-2026", "Paquete 261101 · Paquete denim", "Paquete 261102 · Paquete resto", "Sin paquete", "C-000101", "DENIM", "300", "Editar", "Cambiar fechas", "Línea de tiempo", "Fijar ingreso…", "Ingreso al stock: ", "hereda del embarque", "Marcar en tránsito", "Nuevo paquete", "Agregar compras", "Pasar pendientes a…", "Historial del embarque y sus paquetes"]) expect(h, t).toContain(t);
   });
 
+  it("la segunda tarjeta, justo debajo de la cabecera, es «Programación de fechas» (0.37.2)", () => {
+    const h = html(createElement(DetalleEmbarque, { ...props, embarque: embarqueDetalleApi261101(), rol: "comprador" }));
+    const cabecera = h.indexOf("Embarque 261101 · Nov-26 · Feria Sur");
+    const fechas = h.indexOf("Programación de fechas");
+    expect(cabecera).toBeGreaterThanOrEqual(0);
+    expect(fechas).toBeGreaterThan(cabecera);
+    for (const despues of ["Por ingresar", "Nuevo paquete", "Paquete 261101 · Paquete denim", "Sin paquete"]) {
+      const j = h.indexOf(despues);
+      if (j >= 0) expect(j, despues).toBeGreaterThan(fechas);
+    }
+    expect(h.slice(fechas, h.indexOf("Línea de tiempo del embarque"))).not.toMatch(/Por ingresar/);
+  });
+
   it("el comprador NO ve cancelar el embarque ni los paquetes; admin y planner sí (la API responde 403 al comprador)", () => {
     const detalle = embarqueDetalleApi261101();
     expect(html(createElement(DetalleEmbarque, { ...props, embarque: detalle, rol: "comprador" }))).not.toMatch(/Cancelar embarque|Cancelar paquete/);

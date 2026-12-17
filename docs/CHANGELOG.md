@@ -2,6 +2,18 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.37.2 · Fechas — 2026-12-17
+
+Pedido de Javier: en el detalle de cada embarque, lo segundo que se ve tiene que ser la programación de fechas.
+
+### Cambios visibles
+
+- **Detalle del embarque.** La tarjeta de los cinco hitos (Zarpe, Arribo, Ingreso CD, Inicio operativo e Ingreso al stock) pasa a llamarse «Programación de fechas» y queda justo debajo de la cabecera, antes de «Por ingresar» y de la validación. Conserva su botón «Cambiar fechas».
+
+### Técnico
+
+- `src/components/compras/agrupadores/detalle-embarque.tsx`: solo cambia el orden y el título de la tarjeta. Prueba nueva en `tests/agrupadores.pantalla.render.test.ts`. Sin migración ni rutas.
+
 ## 0.37.1 · Selección — 2026-12-16
 
 Pedido de Javier (con captura de «Viajes y embarques › Sin agrupador»): poder marcar de una vez todo lo filtrado para asignarlo a un embarque, en vez de marcar fila por fila.

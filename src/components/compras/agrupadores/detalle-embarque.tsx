@@ -248,13 +248,9 @@ export function DetalleEmbarque({
         )}
       </Card>
 
-      <PorIngresar embarque={embarque} />
-
-      <BarraValidacion embarque={embarque} rol={rol} onRecargar={onRecargar} onMensaje={onMensaje} />
-
       <Card
-        titulo="Línea de tiempo"
-        descripcion="Los cinco hitos del embarque, con su estado, el retraso contra lo planeado al crear y cuántas veces se reprogramó."
+        titulo="Programación de fechas"
+        descripcion="Línea de tiempo con los cinco hitos del embarque, con su estado, el retraso contra lo planeado al crear y cuántas veces se reprogramó."
         acciones={
           enCurso ? (
             <Button tamano="sm" variante="secundario" onClick={() => setDialogo({ tipo: "fecha" })}>
@@ -265,6 +261,10 @@ export function DetalleEmbarque({
       >
         <LineaTiempoEmbarque embarque={embarque} hoy={hoy} />
       </Card>
+
+      <PorIngresar embarque={embarque} />
+
+      <BarraValidacion embarque={embarque} rol={rol} onRecargar={onRecargar} onMensaje={onMensaje} />
 
       <div className="flex flex-wrap gap-2">
         {enCurso && <Button onClick={() => setDialogo({ tipo: "editar" })}>Editar</Button>}
