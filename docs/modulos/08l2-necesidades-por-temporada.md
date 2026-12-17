@@ -800,7 +800,42 @@ Revisión del `arquitecto-revisor` (opus) sobre la primera versión, más la seg
 
 ## 13. Cambios respecto a la especificación
 
-Se completa al construir.
+Construida el 2026-12-17 en tres commits (datos; cálculo y API; pantalla). Lo que se apartó de la ficha o la completó:
+
+**T0 y valores por defecto (quedan para vetar en el hito BI).**
+
+- **T0 (§14):** 1 635 GMLam en la proyección viva y **0** con agrupaciones de marcas distintas (0 % de la venta). No hizo falta la pregunta 1 antes de construir; la regla de mayoría (R30) quedó implementada igual y probada con datos sintéticos (N-7).
+- Quedan como valores por defecto, sin cambios: la mezcla por mayoría (550); la venta baja cuenta 0 los meses que ya son de la temporada siguiente (553); `repf = min(reposición, objetivo fuera de temporada)` (553); un cambio de marca en M3 se ve al renovar la caché del Flujo (no se tocó `flujo_huella_base()`).
+
+**Datos (0063).**
+
+- El humo de la 0061 contaba las columnas de `parametros_necesidades`; ahora compara solo las 12 primeras (`ordinal_position <= 12`), así sigue sirviendo con las 3 nuevas.
+- `database.types.ts` se editó a mano con las tres columnas y los tres argumentos nuevos de la función (el coordinador aplica la migración).
+
+**Cálculo.**
+
+- `promedio3` vive en `src/lib/necesidades/temporada.ts` y no en `calculo.ts`, para que C-4 de la 08l no cambie.
+- F-T4: el IMI de jul da 2.7465 y la ficha dice 2.75; la prueba (C-20) usa `toBeCloseTo`.
+- C-15 suma un caso además del de la ficha.
+- La venta extendida (12 meses) conserva los 3 de `venta_extra` de la API y completa con `extenderDemanda` (V-9): así una línea de todo el año da exactamente lo de la 0.37 (R39).
+
+**Pruebas existentes que se ajustaron.** A-1 (la lista exacta de claves suma `temporadas` y los tres predeterminados); el ayudante de fixtures de la vista (`temporadas: TEMPORADAS_DEFECTO`); la integración de parámetros (los tres campos y una prueba de R42); X-3 (lista de textos) y X-4 (la sugerida empieza por `IF(AND(C$2>=iPrimer,`); el evaluador de fórmulas de las pruebas suma `MIN` y `MOD`. N-7 espera 69/0/31 y no 67/33: la fila de tienda también suma peso en la mezcla. Las pruebas V de temporada están en `tests/necesidades.vista-temporada.test.ts` (no en `necesidades.vista.test.ts`); N-7 está en `temporada.test` y en `api.test`.
+
+**Pantalla.**
+
+- Los meses usan «set» para septiembre, como el resto de la app (la ficha dice «sep»).
+- El chip de temporada usa los tonos del kit: Verano en ámbar (`aviso`), Invierno en azul (`marca`), Todo el año en gris. El `Badge` no tiene un tono informativo con otra trama; el texto siempre dice cuál es.
+- El KPI contrafactual sale de `kpisDe` como `sinAgotar` (total sin agotar menos el actual).
+- «Volver a los predeterminados» también vuelve a encender «Agotar» y limpia los fines y el objetivo fuera de temporada de la URL.
+- Con una corrección de sesión, el encabezado del panel dice «Temporada: X (corrección de esta sesión; la marca dice Y).». El `select` «Tratar como» también la quita («Según la marca»), aunque la línea no tenga ajustes.
+- El diálogo de predeterminados muestra los fines y el objetivo fuera de temporada que se guardan, y el historial suma la columna «Temporada».
+- La banda «cubre» se agregó a `BandaNecesidad` (glifo ◆, sin color de alerta).
+
+**Excel.**
+
+- Los 6 nombres nuevos van en `B8:B13` de Resumen. Para hacerles lugar, la base, la fecha, los filtros y las notas pasaron a las columnas J/K, y el rótulo de totales, a `G13`.
+- Con horizonte corto, `AgotarOn` sale en 0 (lo mismo que la pantalla).
+- La fila oculta «Mes» del Flujo deja la columna B vacía.
 
 ## 14. Preguntas abiertas
 
