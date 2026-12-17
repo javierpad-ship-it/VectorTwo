@@ -12,6 +12,7 @@ import {
   celdaMes,
   claveCorrecciones,
   conCorreccion,
+  correccionDe,
   consultaNecesidades,
   cuerpoPredeterminados,
   difiereDePredeterminados,
@@ -27,6 +28,7 @@ import {
   mismosParametros,
   resolverParametros,
   resumenTemporada,
+  RESUMEN_TEMPORADA_HORIZONTE_CORTO,
   sinCorreccion,
   sinLosPredeterminados,
   temporadaDeFila,
@@ -41,15 +43,17 @@ import {
   type ParametrosCalculoVista,
   type UrlNecesidades,
 } from "@/lib/necesidades/vista";
-import { celdaImiPanel, columnaFinDeTemporada, columnaFueraDeTemporada, notaDeCalculo, textoTemporadaPanel } from "@/lib/necesidades/vista-panel";
+import { celdaImiPanel, columnaFinDeTemporada, columnaFueraDeTemporada, geometriaFlujo, notaDeCalculo, textoBandaFlujo, textoTemporadaPanel } from "@/lib/necesidades/vista-panel";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BarraParametros, ID_CAMPO } from "@/app/(app)/compras/necesidades/barra-parametros";
 import { filtrosAplicados, SIN_FILTROS } from "@/app/(app)/compras/necesidades/filtros-necesidades";
 import { KpisNecesidades } from "@/app/(app)/compras/necesidades/kpis";
+import { GraficoFlujo } from "@/app/(app)/compras/necesidades/grafico-flujo";
 import { PanelFlujo } from "@/app/(app)/compras/necesidades/panel-flujo";
 import { ChipTemporada, TablaNecesidades } from "@/app/(app)/compras/necesidades/tabla-necesidades";
-import { mesesConSugerida, notaMesTarjeta, parametrosConIndices, textoMesesConSugerida, textoSeAgota, TEXTO_SIN_AGOTAR } from "@/lib/necesidades/vista";
+import { TarjetasNecesidades } from "@/app/(app)/compras/necesidades/tarjetas-necesidades";
+import { mesesConSugerida, notaMesTarjeta, parametrosConIndices, peorImi, textoMesesConSugerida, textoSeAgota, TEXTO_SIN_AGOTAR } from "@/lib/necesidades/vista";
 import { ROTULO_FALTA_FIN, ROTULO_VENTA_BAJA, TEXTO_FIN_TEMPORADA, TEXTO_FUERA_TEMPORADA } from "@/lib/necesidades/vista-panel";
 import { VENTA_T1 } from "./fixtures/necesidades";
 
@@ -199,6 +203,16 @@ describe("V-12 · R31 y R41: temporada efectiva y corrección de sesión", () =>
     expect(leerCorrecciones(JSON.stringify({ a: "verano", b: "otoño", c: 3, d: "todo" }))).toEqual({ a: "verano", d: "todo" });
     expect(leerCorrecciones("{no es json")).toEqual({});
     expect(leerCorrecciones("[1]")).toEqual({});
+    // `__proto__` y `constructor` de sessionStorage quedan como datos propios: nada toca ni lee Object.prototype.
+    const raro = leerCorrecciones('{"__proto__":"verano","constructor":"invierno","x":"todo"}');
+    expect(Object.getPrototypeOf(raro)).toBeNull();
+    expect(Object.keys(raro).sort()).toEqual(["__proto__", "constructor", "x"]);
+    expect(({} as Record<string, unknown>).verano).toBeUndefined();
+    expect(correccionDe(raro, "constructor")).toBe("invierno");
+    expect(correccionDe({}, "constructor")).toBeUndefined();
+    expect(temporadaDeFila({ clave: "constructor" }, API, P.temporada, {})).toMatchObject({ temporada: "todo", cambiada: false });
+    expect(Object.getPrototypeOf(conCorreccion(raro, "x", null))).toBeNull();
+    expect(Object.getPrototypeOf(sinCorreccion(raro, "x"))).toBeNull();
     const c = conCorreccion(conCorreccion({}, "a", "verano"), "b", "invierno");
     expect(conCorreccion(c, "a", null)).toEqual({ b: "invierno" });
     expect(sinCorreccion(c, "b")).toEqual({ a: "verano" });
@@ -313,6 +327,9 @@ describe("V-11 · R40: el diente de sierra en palabras", () => {
   it("el resumen y la ayuda del bloque «Líneas de temporada»", () => {
     expect(resumenTemporada(P.temporada!)).toBe("Líneas de temporada: se agotan (verano en abr, invierno en set); fuera de temporada, IMI 5.0");
     expect(resumenTemporada({ ...P.temporada!, agotar: false })).toBe("Líneas de temporada: sin agotar");
+    // Horizonte corto (R31): encendido, pero no se agotan; el resumen lo dice sin abrir el bloque.
+    expect(resumenTemporada(P.temporada!, true)).toBe("Líneas de temporada: no se agotan (horizonte de menos de 12 meses)");
+    expect(resumenTemporada({ ...P.temporada!, agotar: false }, true)).toBe("Líneas de temporada: sin agotar");
     expect(textoAyudaTemporada(P.temporada!, 3, TEMPORADAS_DEFECTO)).toMatch(/al bajar de 3\.0 hasta 5\.0 meses de su venta baja\. Vuelven a la regla de temporada desde su inicio: verano en oct, invierno en abr/);
     expect(textoAyudaTemporada({ ...P.temporada!, objetivo_fuera: 2 }, 3, TEMPORADAS_DEFECTO)).toMatch(/al bajar de 2\.0 hasta 2\.0/);
   });
@@ -415,6 +432,56 @@ describe("§4 · la pantalla de las líneas de temporada", () => {
     expect(mesesConSugerida(t, MESES, ix, null).every((x) => !("nota" in x))).toBe(true);
   });
 
+  it("§4.8 · el peor IMI de la tarjeta no toma los meses «cubre hasta el fin» y fuera de temporada usa su par", () => {
+    // F-T1: feb, mar y abr «cubre» (abr cierra en 0 a propósito); ene cierra en 3.0 (= reposición: «Bajo»).
+    expect(v.r.imi[3]).toBe(0);
+    expect(peorImi(v, ix, P)).toEqual({ j: 0, imi: 3, banda: "bajo" });
+    // Solo meses «cubre»: sale el primero, con la banda «cubre» (sin color de alerta).
+    expect(peorImi(v, { iDesde: 1, iHasta: 3 }, P)).toEqual({ j: 1, imi: v.r.imi[1], banda: "cubre" });
+    // Fuera de temporada (may a sep): jun cierra en 3.0 sobre la venta baja, con la reposición de fuera de temporada (3.0) → «Bajo».
+    expect(peorImi(v, { iDesde: 4, iHasta: 8 }, P)).toEqual({ j: 5, imi: 3, banda: "bajo" });
+    // Las de todo el año, como en la 08l: el menor número.
+    const pt = peorImi(t, ix, P);
+    expect(pt?.imi).toBe(Math.min(...(t.r.imi.slice(ix.iDesde, ix.iHasta + 1) as number[])));
+  });
+
+  it("§4.8 · la tarjeta pintada: «Peor IMI» en ene («Bajo»), nunca abr en rojo", () => {
+    const filas = agruparFilas([v], { niveles: [], catalogo: CATALOGO, orden: { clave: "total", dir: "desc" }, ix });
+    const h = renderToStaticMarkup(
+      createElement(TarjetasNecesidades, { filas, meses: MESES, ix, anio: 2027, parametros: P, minLlegada: null, onAlternar: () => {}, onAbrir: () => {}, vacio: null }),
+    );
+    expect(h).toContain("Peor IMI");
+    expect(h).toContain('<span class="sr-only">Bajo, en ene</span>');
+    expect(h).not.toContain("Bajo el punto de reposición, en abr");
+    expect(h).not.toContain(", en abr</span>");
+  });
+
+  it("§4.6 · el gráfico: fuera de temporada la banda va entre la reposición y el objetivo de fuera de temporada, y la leyenda lo dice", () => {
+    const pf = { objetivo: 6, reposicion: 3, temporada: { objetivo_fuera: 2 } };
+    const g = geometriaFlujo(v.r, MESES, pf);
+    // ene–abr en temporada, may–sep fuera, oct–dic en temporada: tres tramos.
+    expect(g.bandas.map((b) => [b.fuera, Math.round(b.ancho / (g.area.ancho / N))])).toEqual([
+      [false, 4],
+      [true, 5],
+      [false, 3],
+    ]);
+    expect(g.hayFuera).toBe(true);
+    // El tramo fuera va de 2.0 (min(3.0, 2.0)) a 2.0: alto 0 (la reposición fuera no pasa del objetivo fuera); el de temporada, de 3.0 a 6.0.
+    expect(g.bandas[1].alto).toBeCloseTo(0, 9);
+    expect(g.bandas[0]).toMatchObject({ y: g.banda.y, alto: g.banda.alto });
+    const g5 = geometriaFlujo(v.r, MESES, { ...pf, temporada: { objetivo_fuera: 5 } });
+    expect(g5.bandas[1].alto).toBeCloseTo((2 / 3) * g5.banda.alto, 9);
+    // Sin objetivo fuera de temporada (o una línea de todo el año), un solo tramo como en la 08l.
+    expect(geometriaFlujo(v.r, MESES, { objetivo: 6, reposicion: 3 }).bandas).toHaveLength(1);
+    expect(geometriaFlujo(t.r, MESES, pf).bandas).toHaveLength(1);
+    expect(textoBandaFlujo(6, 3, 5)).toBe("Banda: entre el punto de reposición (3.0) y el objetivo (6.0); fuera de temporada, entre 3.0 y 5.0 sobre la venta baja");
+    const h = renderToStaticMarkup(createElement(GraficoFlujo, { resultado: v.r, meses: MESES, objetivo: 6, reposicion: 3, objetivoFuera: 5 }));
+    expect(h).toContain("fuera de temporada, entre 3.0 y 5.0 sobre la venta baja");
+    expect(h.match(/fill="url\(#necesidades-banda\)"/g)).toHaveLength(3);
+    const ht = renderToStaticMarkup(createElement(GraficoFlujo, { resultado: t.r, meses: MESES, objetivo: 6, reposicion: 3, objetivoFuera: 5 }));
+    expect(ht).not.toContain("fuera de temporada, entre");
+  });
+
   it("§4.4 · el filtro «Temporada» cuenta como filtro aplicado y «Quitar filtros» lo vacía", () => {
     const base = { genero: null, mundo: null, linea: null, agrupacion: null, grupos: [], decisiones: [], minLlegada: null };
     expect(filtrosAplicados(base)).toBe(0);
@@ -464,7 +531,7 @@ describe("§4 · la pantalla de las líneas de temporada", () => {
 
   it("§4.1 · la barra: el bloque «Líneas de temporada» con sus controles; apagado, deshabilitados y con el porqué", () => {
     const res = resolverParametros({ ...URL_VACIA, ...TODA }, API);
-    const pinta = (agotar: boolean) =>
+    const pinta = (agotar: boolean, aviso: string | null = null) =>
       renderToStaticMarkup(
         createElement(BarraParametros, {
           pedidos: res.pedidos,
@@ -482,7 +549,7 @@ describe("§4 · la pantalla de las líneas de temporada", () => {
           onRestablecer: () => {},
           puedeGuardar: true,
           onGuardar: () => {},
-          temporada: { valores: { ...res.temporada, agotar }, temporadas: TEMPORADAS_DEFECTO, aviso: null },
+          temporada: { valores: { ...res.temporada, agotar }, temporadas: TEMPORADAS_DEFECTO, aviso },
         }),
       );
     const h = pinta(true);
@@ -496,6 +563,11 @@ describe("§4 · la pantalla de las líneas de temporada", () => {
     expect(apagada).toContain(TEXTO_SIN_AGOTAR);
     expect(apagada).toMatch(new RegExp(`<select[^>]*id="${ID_CAMPO.fin_ver}"[^>]*disabled=""`));
     expect(apagada).toMatch(new RegExp(`<input[^>]*id="${ID_CAMPO.obj_fuera}"[^>]*disabled=""`));
+    // Horizonte corto: el `summary` (lo que se ve plegado) no dice «se agotan».
+    const corta = pinta(true, AVISO_HORIZONTE_CORTO_TEMPORADA);
+    expect(corta).toContain(`>${RESUMEN_TEMPORADA_HORIZONTE_CORTO}</summary>`);
+    expect(corta).not.toContain("se agotan (verano");
+    expect(corta).toContain(AVISO_HORIZONTE_CORTO_TEMPORADA);
   });
 
   it("§4.6 · el panel: temporada, «Tratar como», columnas fuera, «Falta hasta el fin», venta baja, fin y diente de sierra", () => {
@@ -523,5 +595,6 @@ describe("§4 · la pantalla de las líneas de temporada", () => {
     expect(h).toContain(`>${TEXTO_FIN_TEMPORADA}<`);
     expect(h).toContain("Con venta pareja, una línea pide cada 4 meses");
     expect(h).toContain("pero la línea es de verano y se agota en abr: se sugieren 450 u, lo que falta hasta el fin.");
+    expect(h).toContain("fuera de temporada, entre 3.0 y 5.0 sobre la venta baja");
   });
 });

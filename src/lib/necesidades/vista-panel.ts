@@ -18,6 +18,7 @@ import {
   nombreMesCorto,
   nombreMesNumero,
   parDelMes,
+  reposicionFuera,
   textoMesesFuera,
   textoMezcla,
   textoPorcentajesMezcla,
@@ -397,8 +398,15 @@ export type GeometriaFlujo = {
   barras: BarraFlujo[];
   /** Tramos de la línea del IMI: se corta en los meses sin IMI numérico (sin venta). */
   lineas: PuntoImi[][];
-  /** Banda sombreada entre la reposición y el objetivo (eje derecho). */
+  /** Banda sombreada entre la reposición y el objetivo (eje derecho), la de temporada (o la de todo el año). */
   banda: { y: number; alto: number };
+  /**
+   * 08l2 (R36): la banda por tramos de meses seguidos con el mismo par. Fuera de temporada, entre la reposición y el objetivo de fuera de
+   * temporada (sobre la venta baja, la misma base que el IMI de esos meses). Sin temporada, un solo tramo igual a `banda`.
+   */
+  bandas: { x: number; ancho: number; y: number; alto: number; fuera: boolean }[];
+  /** 08l2: hay meses fuera de temporada en el gráfico (la leyenda explica su banda). */
+  hayFuera: boolean;
   sugeridas: MarcaSugerida[];
   marcasIzq: { valor: number; y: number }[];
   marcasDer: { valor: number; y: number }[];
@@ -411,9 +419,9 @@ export type GeometriaFlujo = {
  * la banda entre la reposición y el objetivo y un ▲ arriba de cada mes con sugerida. Solo los meses del Flujo (no los extra).
  */
 export function geometriaFlujo(
-  r: Pick<ResultadoNecesidad, "stock_fin" | "imi" | "sugerida">,
+  r: Pick<ResultadoNecesidad, "stock_fin" | "imi" | "sugerida"> & Partial<Pick<ResultadoNecesidad, "en_temporada">>,
   meses: readonly Mes[],
-  p: { objetivo: number; reposicion: number },
+  p: { objetivo: number; reposicion: number; temporada?: Pick<ValoresTemporada, "objetivo_fuera"> },
   o: OpcionesGraficoFlujo = GRAFICO_FLUJO_POR_DEFECTO,
 ): GeometriaFlujo {
   const n = meses.length;
@@ -422,7 +430,11 @@ export function geometriaFlujo(
   const izq = escalaRedondaFlujo(Math.max(0, ...r.stock_fin.slice(0, n)));
   const imisNumericos = r.imi.slice(0, n).filter((x): x is number => typeof x === "number");
   // Tope del IMI: el objetivo con holgura, o el IMI más alto si es menor que 2 × objetivo; más allá se recorta (y se marca).
-  const topeImi = escalaRedondaFlujo(Math.min(Math.max(p.objetivo * 1.25, ...imisNumericos, 1), p.objetivo * 2)).tope;
+  // 08l2: el par de cada mes (fuera de temporada, el de R36); el tope mira el objetivo mayor de los que se dibujan.
+  const enTemporada = r.en_temporada ?? [];
+  const pares = Array.from({ length: n }, (_, j) => parDelMes({ en_temporada: enTemporada }, j, p));
+  const objetivoMax = Math.max(p.objetivo, ...pares.map((x) => x.objetivo));
+  const topeImi = escalaRedondaFlujo(Math.min(Math.max(objetivoMax * 1.25, ...imisNumericos, 1), objetivoMax * 2)).tope;
   const yIzq = (v: number) => area.y + area.alto - (v / izq.tope) * area.alto;
   const yDer = (v: number) => area.y + area.alto - (Math.min(Math.max(v, 0), topeImi) / topeImi) * area.alto;
   const xCentro = (j: number) => area.x + j * o.anchoColumna + o.anchoColumna / 2;
@@ -452,7 +464,33 @@ export function geometriaFlujo(
   const der = escalaRedondaFlujo(topeImi);
   const marcasDer: { valor: number; y: number }[] = [];
   for (let v = 0; v <= topeImi + 1e-9; v += der.paso) marcasDer.push({ valor: v, y: yDer(v) });
-  return { ancho, alto: o.alto, area, barras, lineas, banda: { y: Math.min(yObj, yRep), alto: Math.abs(yRep - yObj) }, sugeridas, marcasIzq, marcasDer, topeImi };
+  const banda = { y: Math.min(yObj, yRep), alto: Math.abs(yRep - yObj) };
+  const bandas: GeometriaFlujo["bandas"] = [];
+  for (let j = 0; j < n; j++) {
+    const par = pares[j];
+    const fuera = enTemporada[j] === false && p.temporada !== undefined;
+    const previa = bandas[bandas.length - 1];
+    if (previa && previa.fuera === fuera) {
+      previa.ancho += o.anchoColumna;
+      continue;
+    }
+    const y1 = yDer(par.objetivo);
+    const y2 = yDer(par.reposicion);
+    bandas.push({ x: area.x + j * o.anchoColumna, ancho: o.anchoColumna, y: Math.min(y1, y2), alto: Math.abs(y2 - y1), fuera });
+  }
+  if (bandas.length === 0) bandas.push({ x: area.x, ancho: area.ancho, ...banda, fuera: false });
+  return { ancho, alto: o.alto, area, barras, lineas, banda, bandas, hayFuera: bandas.some((b) => b.fuera), sugeridas, marcasIzq, marcasDer, topeImi };
+}
+
+/**
+ * La leyenda de la banda del gráfico: «Banda: entre el punto de reposición (3.0) y el objetivo (6.0)». 08l2 (R36): si hay meses fuera de
+ * temporada en el gráfico, suma su par: «; fuera de temporada, entre 3.0 y 5.0 sobre la venta baja».
+ */
+export function textoBandaFlujo(objetivo: number, reposicion: number, objetivoFuera?: number): string {
+  const base = `Banda: entre el punto de reposición (${formatearDecimal(reposicion, 1)}) y el objetivo (${formatearDecimal(objetivo, 1)})`;
+  if (objetivoFuera === undefined) return base;
+  const rf = reposicionFuera(reposicion, objetivoFuera);
+  return `${base}; fuera de temporada, entre ${formatearDecimal(rf, 1)} y ${formatearDecimal(objetivoFuera, 1)} sobre la venta baja`;
 }
 
 /** Eje izquierdo: «1.2k» desde mil, el número tal cual por debajo. */

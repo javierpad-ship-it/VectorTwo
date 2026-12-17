@@ -32,7 +32,8 @@ import { mod12, promedio3 } from "./temporada";
  *                  dispara ⇔ iPrimerEf ≤ j ≤ iHasta ∧ ((vb3 > 0 ∧ base < (repf − EPS) × vb3) ∨ (vb3 ≤ 0 ∧ base < 0))
  *                  sugerida = max(0, ⌊objetivo_fuera × vb3 − base + 0.5 + EPS⌋);  IMI con vb3                         R36
  *   quiebre (R37): en temporada, el disparo de R34 con tope > 0; fuera, el de R36; sin temporada, R12
- *   cubre_fin (R38): en temporada, sugerida = 0, IMI de cierre bajo la reposición y N(j) − M(j) − stock_fin(j) < 0.5
+ *   cubre_fin (R38): en temporada, sugerida = 0, IMI de cierre bajo la reposición, base(j) ≥ 0 y tope(j) = 0 (N(j) − M(j) − base(j) < 0.5);
+ *                 nunca a la vez que el quiebre de R37 (que exige tope > 0)
  *
  * Sin `temporada` (todo el año, «Agotar» apagado u horizonte corto) el resultado es EXACTAMENTE el de la 08l (R39).
  */
@@ -214,8 +215,10 @@ export function calcularNecesidad(e: EntradaNecesidad, p: ParametrosNecesidad): 
     if (j >= p.iDesde && j < iPrimerEf && dispara) r.quiebre.push(j);
     if (!(decide > 0) && base < 0 && sugerida === 0) r.sin_cubrir.push(j);
     if (t && deTemporada && neto && minNeto) {
+      // R38: con la base (no con el stock final, que tiene piso en 0): si la base es negativa, al mes le falta venta y no «cubre» nada.
+      // `tope = 0` es `N − M − base < 0.5` (menos la tolerancia), la misma condición que apaga el quiebre de R37: nunca los dos a la vez.
       const bajoCierre = venta3 > 0 ? fin < (p.reposicion - EPS) * venta3 : fin <= 0;
-      r.cubre_fin[j] = sugerida === 0 && bajoCierre && neto[j] - minNeto[j] - fin < 0.5;
+      r.cubre_fin[j] = sugerida === 0 && bajoCierre && base >= 0 && r.tope[j] === 0;
     }
     if (sugerida > 0) {
       r.total_sugerido += sugerida;

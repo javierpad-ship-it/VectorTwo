@@ -21,7 +21,7 @@ import {
   type XlsxMinimo,
 } from "@/lib/necesidades/excel";
 import { MARCADORES } from "@/lib/necesidades/excel-estilos";
-import { aleatorio, constante, entradaCalc, F_A, F_B, F_C, F_D, F_H, F_L, F_T1, F_T2, F_T3, F_T4 } from "./fixtures/necesidades";
+import { aleatorio, constante, entradaCalc, F_A, F_B, F_C, F_D, F_H, F_L, F_T1, F_T2, F_T3, F_T4, F_T9 } from "./fixtures/necesidades";
 import { calcularFilaE2, CATALOGO_E2, EXTRA_E2, filaE2, llegadaE2, MESES_E2 } from "./fixtures/necesidades-e2";
 import { celdasConFormula, Evaluador, esError, identificadores, type Valor } from "./necesidades.excel.evaluador";
 
@@ -461,7 +461,11 @@ function cuadra(libro: WorkBook, gmlams: readonly GmlamExcel[], n: number, conTe
       else expect(v).toBe(esperado);
     });
     expect(serieEvaluada(ev, b.get("Quiebre") as number, n).flatMap((v, j) => (v === "Quiebre" ? [j] : []))).toEqual(r.quiebre);
-    expect(serieEvaluada(ev, b.get("Estado") as number, n)).toEqual(Array.from({ length: n }, (_, j) => estadoEsperado(r, j, conTemporada[k])));
+    const estado = serieEvaluada(ev, b.get("Estado") as number, n);
+    expect(estado).toEqual(Array.from({ length: n }, (_, j) => estadoEsperado(r, j, conTemporada[k])));
+    // R38: quiebre ∩ cubre_fin = ∅, también en el libro.
+    const quiebreLibro = serieEvaluada(ev, b.get("Quiebre") as number, n);
+    estado.forEach((x, j) => expect(x === "cubre hasta el fin" && quiebreLibro[j] === "Quiebre", `bloque ${k}, j${j}`).toBe(false));
   });
 }
 
@@ -471,6 +475,7 @@ const CASOS_TEMP: CasoTemp[] = [
   { nombre: "F-T3 (quiebre de temporada, punto ciego del fin y fin más allá de H)", primero: "2027-03", e: F_T3, temporada: "verano", ix: { iDesde: 0, iHasta: 11, iPrimer: 1 } },
   { nombre: "F-T4 (invierno, mes0 = dic, ventana en dos temporadas, quiebre fuera de temporada)", primero: "2026-12", e: F_T4, temporada: "invierno", ix: { iDesde: 1, iHasta: 7, iPrimer: 2 } },
   { nombre: "F-T8 (objetivo fuera de temporada 2)", primero: "2027-01", e: F_T1, temporada: "verano", temp: { objetivo_fuera: 2 } },
+  { nombre: "F-T9 (mes de fin con base negativa antes de la ventana: quiebre sin «cubre»)", primero: "2027-04", e: F_T9, temporada: "verano", ix: { iDesde: 0, iHasta: 11, iPrimer: 1 } },
 ];
 
 describe("X-5 · 08l2 (R43): con líneas de temporada, las fórmulas dan lo mismo que calcularNecesidad", () => {
@@ -501,6 +506,20 @@ describe("X-5 · 08l2 (R43): con líneas de temporada, las fórmulas dan lo mism
     expect(filasOcultas[2]).toEqual({ hidden: true });
     expect(libro.Sheets.Flujo[dir(b.get("Venta") as number, 2 + n + 11)]).toMatchObject({ t: "n" });
     expect(libro.Sheets.Flujo[dir(0, 2 + n + 11)].v).toBe("dic-28 (venta extendida)");
+  });
+});
+
+describe("X-4b · 08l2: la fila de totales de Resumen no comparte fila con ningún nombre definido", () => {
+  it("los 12 nombres en B1:B12, uno por fila; la fila 13 lleva el rótulo en A y los SUBTOTAL, nada más", () => {
+    const { libro } = libroTemp(CASOS_TEMP[0]);
+    const refs = libro.Workbook?.Names?.map((x) => x.Ref) ?? [];
+    expect(refs).toEqual(Array.from({ length: 12 }, (_, k) => `Resumen!$B$${k + 1}`));
+    const r = libro.Sheets.Resumen;
+    const filaTotales = String(FILAS_RESUMEN.totales + 1);
+    const celdas = Object.keys(r).filter((a) => !a.startsWith("!") && a.replace(/^[A-Z]+/, "") === filaTotales);
+    expect(r[`A${filaTotales}`].v).toBe("Total de las filas visibles");
+    for (const a of celdas.filter((x) => x !== `A${filaTotales}`)) expect(r[a].f, a).toMatch(/^SUBTOTAL\(9,/);
+    expect(celdas.some((a) => /^[B-H]\d+$/.test(a))).toBe(false);
   });
 });
 

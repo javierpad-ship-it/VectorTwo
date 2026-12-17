@@ -106,6 +106,12 @@ export const F_T5 = entradaTemp({ stock: 1500, venta: VENTA_T1, temporada: VERAN
 /** F-T7: F-T1 con el verano agotado en marzo. */
 export const F_T7 = entradaTemp({ stock: 1500, venta: VENTA_T1, temporada: { inicio: 10, fin: 3 } });
 
+/**
+ * F-T9: verano, `mes0 = 4` (abr, el mes de fin), stock 100, venta abr 300 y may 30 (con `iPrimer = 1`). Abr empieza en la columna 0 con base
+ * −200: quiebre (R37) y NO «cubre hasta el fin» (R38 mira la base, no el stock final con piso en 0).
+ */
+export const F_T9 = entradaTemp({ stock: 100, venta: [300, 30, 30, 30, 30, 30, 300, 450, 600, 600, 600, 450], temporada: VERANO });
+
 /** Las temporadas globales por defecto (decisión 31), para los `FlujoCalculado` sintéticos. */
 export const TEMPORADAS_FLUJO = TEMPORADAS_DEFECTO;
 

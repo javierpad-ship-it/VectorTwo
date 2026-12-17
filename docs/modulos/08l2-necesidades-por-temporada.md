@@ -308,7 +308,7 @@ Cada bloque suma **ocho filas** (Temporada, En temporada, Meses al fin, Neto acu
 | Sugerida | 0 … n−1 | ver abajo |
 | Stock final | como en la 08l | sin cambios |
 | IMI | 0 … n−1 | `IF(EnTemp=1, <la de la 08l con VP3>, IF(VB3>0,StockFin/VB3,IF(StockFin>0,"sin venta","—")))` |
-| **Estado** | 0 … n−1 | `IF($D=0,"",IF(EnTemp=0,"fuera de temporada",IF(AND(Sugerida=0,Neto−MinNeto−StockFin<0.5,OR(AND(VP3>0,StockFin<(Reposicion-1E-9)*VP3),AND(VP3<=0,StockFin<=0))),"cubre hasta el fin","")))` |
+| **Estado** | 0 … n−1 | `IF($D=0,"",IF(EnTemp=0,"fuera de temporada",IF(AND(Sugerida=0,Base>=0,ROUND(Falta+1E-9,0)=0,OR(AND(VP3>0,StockFin<(Reposicion-1E-9)*VP3),AND(VP3<=0,StockFin<=0))),"cubre hasta el fin","")))` |
 | Quiebre | 0 … n−1 | ver abajo |
 
 **Sugerida.** Para una línea de todo el año (`$D = 0`, `EnTemp = 1`) da exactamente lo mismo que la fórmula de la 08l (R39: equivalencia de resultados, no de texto):
@@ -487,11 +487,14 @@ Una línea de temporada bajo la reposición cuyo stock alcanza hasta el fin no e
 **R38 · Estados de celda y banda.** Para una fila con temporada, en este orden:
 
 1. Si `en_temporada(j) = false`: **«fuera de temp.»**, con la banda de la 08l sobre el IMI de R36, calculada con `objetivo_fuera` y `repf`.
-2. Si `cubre_fin(j)`: **«cubre hasta {mes de F(j)}»**, sin color de alerta y con glifo `◆`. Se cumple si se cumplen las cuatro condiciones:
+2. Si `cubre_fin(j)`: **«cubre hasta {mes de F(j)}»**, sin color de alerta y con glifo `◆`. Se cumple si se cumplen las cinco condiciones:
    - la fila está en temporada;
    - **`sugerida(j) = 0`** (I1: un mes con sugerida recortada no «cubre»);
    - el IMI de cierre está bajo la reposición (`stock_fin < (reposicion − EPS) × venta3`, o `venta3 ≤ 0` con `stock_fin ≤ 0`);
-   - `N(j) − M(j) − stock_fin(j) < 0.5`.
+   - **`base(j) ≥ 0`**;
+   - **`N(j) − M(j) − base(j) < 0.5`** (menos la tolerancia: es `tope(j) = 0`, la misma condición que apaga el quiebre de R37).
+
+   Se mide con la **base**, no con `stock_fin` (que tiene piso en 0): en el mes de fin `N − M = 0`, y con una base negativa `stock_fin = 0` cumplía la condición y el mes salía a la vez «Quiebre» y «cubre hasta el fin». Por eso **`quiebre ∩ cubre_fin = ∅`** (I-8 y X-5; caso F-T9 en C-21).
 3. Si no: la banda de la 08l (R21).
 
 `bandaNecesidad` recibe el estado y el par `{ objetivo, reposicion }` que corresponde al mes, y devuelve las variantes nuevas. **El color nunca va solo:** lleva glifo, texto visible y `sr-only` (UX 4). *V-10.*
@@ -637,7 +640,8 @@ Las cifras de F-T1 a F-T8 están comprobadas a mano con R1 a R7 y R32 a R36. Las
   - en temporada, `sugerida(j) ≤ cantidad de R5`, y si `tope(j) = 0`, `sugerida(j) = 0`;
   - `recortada` contiene exactamente los meses con `0 < tope(j) < cantidad de R5`;
   - tras cada sugerida recortada, el mínimo del camino sin piso desde `j` hasta `F(j)`, sin más sugeridas, está en `[−0.5 − EPS, 0.5 + EPS]`;
-  - ningún mes está a la vez en `recortada` y en `cubre_fin`.
+  - ningún mes está a la vez en `recortada` y en `cubre_fin`;
+  - ningún mes está a la vez en `quiebre` y en `cubre_fin`, y todo mes «cubre» tiene `base(j) ≥ 0`.
 - [ ] I-6 (tiempo) sigue por debajo de 200 ms con 2,000 GMLam × 24 meses, **todas de temporada**.
 - [ ] Migración `0063` aplicada a `vector-two` (nunca a `lukers-compras`), con su humo en verde:
   - las tres columnas existen y las filas viejas quedan con 4, 9 y 5.0;
@@ -833,9 +837,18 @@ Construida el 2026-12-17 en tres commits (datos; cálculo y API; pantalla). Lo q
 
 **Excel.**
 
-- Los 6 nombres nuevos van en `B8:B13` de Resumen. Para hacerles lugar, la base, la fecha, los filtros y las notas pasaron a las columnas J/K, y el rótulo de totales, a `G13`.
+- Los 6 nombres nuevos van en `B7:B12` de Resumen (y los de la 08l, en `B1:B6`; ver H4 abajo). Para hacerles lugar, el título, la base, la fecha, los filtros y las notas pasaron a las columnas J/K.
 - Con horizonte corto, `AgotarOn` sale en 0 (lo mismo que la pantalla).
 - La fila oculta «Mes» del Flujo deja la columna B vacía.
+
+**Correcciones de QA y seguridad (2026-12-17, segunda tanda).**
+
+- **H1 · «cubre hasta el fin» con «Quiebre» y stock negativo.** R38 medía `N − M − stock_fin < 0.5`; en el mes de fin `N − M = 0` y, con base negativa, `stock_fin = 0` cumplía. Ahora exige `base(j) ≥ 0` y `tope(j) = 0` (`N − M − base < 0.5`, menos la tolerancia), en `calcularNecesidad` y en la fórmula «Estado» del Excel (`Base>=0,ROUND(Falta+1E-9,0)=0`, la misma condición que apaga el quiebre). Texto de R38 corregido. Fixture nuevo F-T9 (verano, `mes0 = 4`, `iPrimer = 1`, stock 100, venta abr 300 y may 30): abr con quiebre y sin «cubre» (C-21 y un caso más en X-5). I-8 y X-5 comprueban `quiebre ∩ cubre_fin = ∅`; con el código anterior fallan las tres (I-8 también con los casos al azar).
+- **H2 · «Peor IMI» de la tarjeta.** `peorImi` recibe los parámetros: no cuenta los meses «cubre hasta el fin» (se agotan a propósito), mide cada mes contra su propio par (`parDelMes`: fuera de temporada, el objetivo y la reposición de R36 sobre la venta baja), ordena por `IMI / reposición` del mes y devuelve también la banda. Si todos los meses de la ventana son «cubre», sale el primero con la banda «cubre», sin color de alerta. Sin temporada, el mismo orden de la 08l. Con F-T1, el peor pasa de abr (0.0, rojo) a ene (3.0, «Bajo»).
+- **H3 · Horizonte corto.** El `summary` del bloque «Líneas de temporada» dice «Líneas de temporada: no se agotan (horizonte de menos de 12 meses)» cuando hay aviso de R31, en vez de «se agotan (…)». El aviso sigue dentro del bloque.
+- **H4 · Fila 13 de Resumen.** Los 12 nombres definidos suben una fila: `B1:B12` (Objetivo en `B1` … InicioInvierno en `B12`). La fila 13 queda solo para los totales, con el rótulo de nuevo en `A13` (como en la 08l); el título del libro pasa a `J1`, encima de la base, la fecha, los filtros y las notas. La cabecera (fila 14) y la tabla (desde la fila 15) no se mueven, ni las letras de las fórmulas (`I15`, `$M$15`, `$H$15`): las fórmulas leen los nombres, no las direcciones. Prueba X-4b.
+- **H5 · Gráfico del panel.** La banda se dibuja por tramos: en los meses fuera de temporada va entre `repf` y `objetivo_fuera` (sobre la venta baja, la misma base que el IMI de esos meses); el tope del eje mira el objetivo mayor. La leyenda suma «; fuera de temporada, entre 3.0 y 5.0 sobre la venta baja» cuando hay meses fuera de temporada en el gráfico.
+- **Seguridad · correcciones de sesión.** `leerCorrecciones`, `conCorreccion` y `sinCorreccion` devuelven mapas sin prototipo (`Object.create(null)`), y la lectura de una corrección pasa por `correccionDe` (`Object.hasOwn`): una clave `__proto__` o `constructor` de `sessionStorage` queda como dato propio y nunca toca ni lee `Object.prototype`.
 
 ## 14. Preguntas abiertas
 

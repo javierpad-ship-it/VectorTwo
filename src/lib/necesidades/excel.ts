@@ -353,14 +353,15 @@ function hojaFlujo(e: EntradaLibroNecesidades, rutas: readonly string[]): { ws: 
       poner(h, b.imi, c, formula(`IF(${enT}=1,${imi08l},IF(${vb3}>0,${sf}/${vb3},IF(${sf}>0,"sin venta","—")))`, imiExcel(r.imi[j]), FMT_IMI));
       const v3 = r.venta3[j];
       const bajoCierre = v3 > 0 ? r.stock_fin[j] < (e.parametros.reposicion - 1e-9) * v3 : r.stock_fin[j] <= 0;
-      const estadoV =
-        est === 0 ? "" : enTemp[j] === 0 ? TEXTO_TEMPORADA_EXCEL.fuera : r.sugerida[j] === 0 && neto[j] - minNeto[j] - r.stock_fin[j] < 0.5 && bajoCierre ? TEXTO_TEMPORADA_EXCEL.cubre : "";
+      // R38: con la base, no con el stock final (piso en 0); `ROUND(falta) = 0` es la condición que apaga el quiebre (nunca los dos a la vez).
+      const cubreV = r.sugerida[j] === 0 && r.base[j] >= 0 && Math.floor(faltaV + 0.5 + 1e-9) === 0 && bajoCierre;
+      const estadoV = est === 0 ? "" : enTemp[j] === 0 ? TEXTO_TEMPORADA_EXCEL.fuera : cubreV ? TEXTO_TEMPORADA_EXCEL.cubre : "";
       poner(
         h,
         b.estado,
         c,
         formula(
-          `IF(${D}=0,"",IF(${enT}=0,"${TEXTO_TEMPORADA_EXCEL.fuera}",IF(AND(${ref(b.sugerida)}=0,${ref(b.neto)}-${ref(b.minNeto)}-${sf}<0.5,OR(AND(${vp3}>0,${sf}<(Reposicion-1E-9)*${vp3}),AND(${vp3}<=0,${sf}<=0))),"${TEXTO_TEMPORADA_EXCEL.cubre}","")))`,
+          `IF(${D}=0,"",IF(${enT}=0,"${TEXTO_TEMPORADA_EXCEL.fuera}",IF(AND(${ref(b.sugerida)}=0,${base}>=0,ROUND(${falta}+1E-9,0)=0,OR(AND(${vp3}>0,${sf}<(Reposicion-1E-9)*${vp3}),AND(${vp3}<=0,${sf}<=0))),"${TEXTO_TEMPORADA_EXCEL.cubre}","")))`,
           estadoV,
         ),
       );
@@ -389,23 +390,25 @@ function hojaFlujo(e: EntradaLibroNecesidades, rutas: readonly string[]): { ws: 
 // ─── Hoja Resumen ───
 
 /**
- * Filas (desde 0) de la hoja Resumen. Los nombres definidos van en la columna B de las filas 1 a 12; la base, la fecha, los filtros y las
- * notas, a la derecha (columna `COL_INFO_RESUMEN`), para que la tabla siga empezando en la fila 15 (08l2: las letras y filas de la 08l no se
- * mueven).
+ * Filas (desde 0) de la hoja Resumen. Los 12 nombres definidos van en la columna B de las filas 0 a 11 (B1:B12), uno por fila; la fila 12
+ * queda solo para los totales, la 13 para la cabecera y la tabla sigue empezando en la fila 15 (las letras y filas que leen las fórmulas de
+ * la 08l no se mueven: las fórmulas usan los nombres, no las direcciones). El título, la base, la fecha, los filtros y las notas van a la
+ * derecha (columna `COL_INFO_RESUMEN`).
  */
 export const FILAS_RESUMEN = {
-  objetivo: 1,
-  reposicion: 2,
-  iDesde: 3,
-  iHasta: 4,
-  iPrimer: 5,
-  sinOc: 6,
-  agotar: 7,
-  finVerano: 8,
-  finInvierno: 9,
-  objetivoFuera: 10,
-  inicioVerano: 11,
-  inicioInvierno: 12,
+  objetivo: 0,
+  reposicion: 1,
+  iDesde: 2,
+  iHasta: 3,
+  iPrimer: 4,
+  sinOc: 5,
+  agotar: 6,
+  finVerano: 7,
+  finInvierno: 8,
+  objetivoFuera: 9,
+  inicioVerano: 10,
+  inicioInvierno: 11,
+  titulo: 0,
   base: 1,
   fecha: 2,
   filtros: 3,
@@ -428,7 +431,7 @@ function hojaResumen(e: EntradaLibroNecesidades, bloques: readonly BloqueFlujo[]
   const p = e.parametros;
   const F = FILAS_RESUMEN;
   const mesDe = (j: number) => (e.meses[j] ? mesCorto(e.meses[j]) : "—");
-  poner(h, 0, 0, texto("Necesidades de compra por IMI", MARCADORES.negrita));
+  poner(h, F.titulo, COL_INFO_RESUMEN, texto("Necesidades de compra por IMI", MARCADORES.negrita));
   const parametro = (r: number, nombre: string, valor: CellObject, explicacion: string) => {
     poner(h, r, 0, texto(nombre, MARCADORES.negrita));
     poner(h, r, 1, valor);
@@ -514,8 +517,8 @@ function hojaResumen(e: EntradaLibroNecesidades, bloques: readonly BloqueFlujo[]
   });
 
   const ultimaFila = F.datos + Math.max(e.gmlams.length, 1) - 1;
-  // La columna A de la fila de totales es la de InicioInvierno: el rótulo va junto a las cifras.
-  poner(h, F.totales, 6, texto("Total de las filas visibles", MARCADORES.negrita));
+  // La fila de totales es solo de los totales (ningún nombre definido la comparte): el rótulo vuelve a la columna A, como en la 08l.
+  poner(h, F.totales, 0, texto("Total de las filas visibles", MARCADORES.negrita));
   const columnasCifra = [8, 9, 10, 11, ...colMeses, colTotal, colLlegadas, colQuiebre];
   for (const c of columnasCifra) {
     const valor = e.gmlams.reduce((s, _, k) => {

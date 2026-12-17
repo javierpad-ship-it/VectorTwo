@@ -296,7 +296,7 @@ function BloqueTemporada({
   return (
     <details className="rounded-md border border-borde">
       <summary className="cursor-pointer rounded-md px-3 py-2 text-sm text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11">
-        {resumenTemporada(v)}
+        {resumenTemporada(v, t.aviso !== null)}
       </summary>
       <div className="space-y-3 border-t border-borde px-3 py-3">
         {t.aviso && <Alert tono="info">{t.aviso}</Alert>}

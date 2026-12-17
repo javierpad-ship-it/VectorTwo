@@ -425,7 +425,7 @@ export function PanelFlujo(props: PanelFlujoProps) {
           />
         )}
 
-        <GraficoFlujo resultado={r} meses={mesesGrafico} objetivo={p.objetivo} reposicion={p.reposicion} />
+        <GraficoFlujo resultado={r} meses={mesesGrafico} objetivo={p.objetivo} reposicion={p.reposicion} objetivoFuera={rango ? temporada?.valores.objetivo_fuera : undefined} />
 
         <section aria-label="Nota de cálculo" className="space-y-1">
           <h3 className="text-sm font-semibold text-tinta">Nota de cálculo</h3>

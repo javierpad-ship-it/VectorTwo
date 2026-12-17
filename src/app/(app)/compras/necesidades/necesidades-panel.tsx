@@ -40,6 +40,7 @@ import {
   AVISO_VENTANA_PREDETERMINADA,
   catalogoFiltrosDe,
   consultaNecesidades,
+  correccionDe,
   difiereDePredeterminados,
   ETIQUETA_NIVEL,
   filtrarFilas,
@@ -553,7 +554,7 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
                       valores: p.temporada,
                       temporadas: api.temporadas,
                       horizonteCorto: avisoTemporada(api, p.temporada) !== null,
-                      correccion: correcciones[abierta.fila.clave] ?? null,
+                      correccion: correccionDe(correcciones, abierta.fila.clave) ?? null,
                       onCorregir: (t) => fijarCorreccion(abierta.fila.clave, t),
                     }
                   : undefined

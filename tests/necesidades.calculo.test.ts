@@ -6,7 +6,7 @@ import { bajoReposicion, calcularNecesidad, EPS, imiDe, type EntradaNecesidad, t
 import { armarInsumos, ventaExtraDe } from "@/lib/necesidades/insumos";
 import { AGR_M8, NODO_M8, cerradaDeFila, entrada, mapaDeStock, stockMes } from "./flujo.soporte";
 import { F_7_VENTA, F_A, F_B, F_C, F_D, F_G, F_H, F_I, F_L, aleatorio, constante, entradaCalc, parametrosCalc } from "./fixtures/necesidades";
-import { F_S, F_T1, F_T2, F_T3, F_T4, F_T5, F_T7, INVIERNO, VERANO, entradaTemp, parametrosTemp } from "./fixtures/necesidades";
+import { F_S, F_T1, F_T2, F_T3, F_T4, F_T5, F_T7, F_T9, INVIERNO, VERANO, entradaTemp, parametrosTemp } from "./fixtures/necesidades";
 import { enRango, mesDeColumna } from "@/lib/necesidades/temporada";
 import { extenderDemanda } from "@/lib/flujo/imi";
 
@@ -595,6 +595,23 @@ describe("C-20 · R37: F-T4 (invierno, mes0 = dic, la ventana abarca dos tempora
   });
 });
 
+describe("C-21 · R37 y R38: F-T9 (verano, mes0 = abr, el mes de fin con base negativa antes de la ventana)", () => {
+  const r = calcT(F_T9, 4, { iPrimer: 1 });
+  it("abr: base −200, quiebre y SIN «cubre hasta el fin» (el stock final tiene piso en 0, la base no)", () => {
+    expect(r.en_temporada[0]).toBe(true);
+    expect(r.fin[0]).toBe(0);
+    expect(r.base[0]).toBe(-200);
+    expect(r.stock_fin[0]).toBe(0);
+    expect(r.tope[0]).toBe(200);
+    expect(r.quiebre).toEqual([0]);
+    expect(r.cubre_fin[0]).toBe(false);
+  });
+  it("may queda fuera de temporada (ni quiebre ni «cubre»)", () => {
+    expect(r.en_temporada[1]).toBe(false);
+    expect(r.cubre_fin[1]).toBe(false);
+  });
+});
+
 // ─── Propiedades de temporada ───
 
 describe("I-7 · R40: el diente de sierra es periódico (objetivos y reposiciones al azar de un decimal)", () => {
@@ -643,7 +660,7 @@ function casoTemporada(rnd: () => number): CasoTemp {
 const CASOS_TEMP = Array.from({ length: 1000 }, ((rnd) => () => casoTemporada(rnd))(aleatorio(20261218)));
 
 describe("I-8 · R33 a R38: propiedades de temporada (1,000 casos, semilla fija)", () => {
-  it("fuera: la sugerida de R36 y venta baja ≤ venta a 3 meses; en temporada: ≤ R5 y 0 con tope 0; recortada exacta; el camino tras un recorte termina en ±0.5; nada recortado y «cubre» a la vez", () => {
+  it("fuera: la sugerida de R36 y venta baja ≤ venta a 3 meses; en temporada: ≤ R5 y 0 con tope 0; recortada exacta; el camino tras un recorte termina en ±0.5; nada recortado y «cubre» a la vez; quiebre ∩ cubre_fin = ∅", () => {
     let fuera = 0;
     let recortes = 0;
     let cubre = 0;
@@ -691,8 +708,14 @@ describe("I-8 · R33 a R38: propiedades de temporada (1,000 casos, semilla fija)
           expect(min).toBeLessThanOrEqual(0.5 + EPS);
           expect(r.cubre_fin[j]).toBe(false);
         }
-        if (r.cubre_fin[j]) cubre++;
+        if (r.cubre_fin[j]) {
+          cubre++;
+          // R38: «cubre» mira la base (nunca negativa) y nunca sale a la vez que el quiebre de R37.
+          expect(r.base[j]).toBeGreaterThanOrEqual(0);
+          expect(r.quiebre.includes(j)).toBe(false);
+        }
       }
+      for (const j of r.quiebre) expect(r.cubre_fin[j], `quiebre ∩ cubre_fin en j${j}`).toBe(false);
       expect(r.recortada).toEqual(recortadas);
     }
     expect(fuera).toBeGreaterThan(1000);

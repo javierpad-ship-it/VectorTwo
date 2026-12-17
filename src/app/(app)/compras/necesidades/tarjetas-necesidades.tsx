@@ -3,7 +3,6 @@ import { Badge } from "@/components/ui/badge";
 import { formatearNumero, plural } from "@/lib/formato";
 import type { Mes } from "@/lib/necesidades/tipos-api";
 import {
-  bandaNecesidad,
   decisionDe,
   mesesConSugerida,
   nombreMesCorto,
@@ -70,8 +69,9 @@ function Tarjeta({
 }) {
   const { c, nombres } = fila;
   const conSugerida = mesesConSugerida(c, meses, ix, minLlegada);
-  const peor = peorImi(c, ix);
-  const banda = peor ? bandaNecesidad(peor.imi, parametros) : null;
+  // 08l2 (R36 y R38): sin los meses «cubre hasta el fin» y, fuera de temporada, con el par de fuera de temporada.
+  const peor = peorImi(c, ix, parametros);
+  const banda = peor?.banda ?? null;
   const seAgota = textoSeAgota(c, parametros.temporada);
   return (
     <li data-tarjeta-gmlam className="cursor-pointer space-y-2 rounded-lg border border-borde bg-superficie p-3" onClick={(e) => abrirDesdeClic(e, "[data-tarjeta-gmlam]")}>

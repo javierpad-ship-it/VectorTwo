@@ -52,6 +52,8 @@ export const AYUDA_REPOSICION_TEMPORADA =
   "Las líneas de temporada siguen la misma regla: en temporada, en el último tramo solo se pide lo que falta hasta el fin; fuera de temporada, con el IMI objetivo fuera de temporada y su venta baja.";
 /** 08l2 (R31): con horizonte corto la venta extendida cicla y no corresponde a su mes calendario. */
 export const AVISO_HORIZONTE_CORTO_TEMPORADA = "Con menos de 12 meses de horizonte, las líneas de temporada se calculan como de todo el año.";
+/** 08l2 (§4.1): el resumen del bloque con «Agotar» encendido y el horizonte corto de R31. */
+export const RESUMEN_TEMPORADA_HORIZONTE_CORTO = "Líneas de temporada: no se agotan (horizonte de menos de 12 meses)";
 /** 08l2 (§4.1): con «Agotar» apagado. */
 export const TEXTO_SIN_AGOTAR = "Las líneas de temporada se calculan como las de todo el año.";
 export const AYUDA_PRIMER_MES =
@@ -549,9 +551,13 @@ export function textoCiclo(objetivo: number, reposicion: number): string {
   return `Con venta pareja, una línea pide cada ${p} meses: ${cadena.join(" → ")} → se pide → ${f(objetivo)}`;
 }
 
-/** 08l2 (§4.1): el `summary` del bloque «Líneas de temporada». */
-export function resumenTemporada(t: ParametrosTemporadaVista): string {
+/**
+ * 08l2 (§4.1): el `summary` del bloque «Líneas de temporada». Con el horizonte corto de R31 (`avisoTemporada` no nulo) las líneas se
+ * calculan como de todo el año aunque «Agotar» esté encendido: el resumen lo dice, para que se lea sin abrir el bloque.
+ */
+export function resumenTemporada(t: ParametrosTemporadaVista, horizonteCorto = false): string {
   if (!t.agotar) return "Líneas de temporada: sin agotar";
+  if (horizonteCorto) return RESUMEN_TEMPORADA_HORIZONTE_CORTO;
   return `Líneas de temporada: se agotan (verano en ${nombreMesNumero(t.fin_verano)}, invierno en ${nombreMesNumero(t.fin_invierno)}); fuera de temporada, IMI ${decimal1(t.objetivo_fuera)}`;
 }
 
@@ -675,7 +681,7 @@ export function temporadaDeFila(
   t: ParametrosTemporadaVista | undefined,
   correcciones: CorreccionesTemporada = {},
 ): { temporada: TemporadaNecesidades; cambiada: boolean; rango: RangoTemporadaNecesidad | null } {
-  const corregida = correcciones[fila.clave];
+  const corregida = correccionDe(correcciones, fila.clave);
   const temporada: TemporadaNecesidades = corregida ?? fila.temporada ?? "todo";
   const rango = temporada !== "todo" && seAgotan(api, t) && api.temporadas && t ? rangoNecesidades(temporada, api.temporadas, t) : null;
   return { temporada, cambiada: corregida !== undefined, rango };
@@ -1355,19 +1361,39 @@ export function textoSeAgota(c: Pick<Calculada, "temporada" | "rango">, fines: P
   return `se agota en ${nombreMesNumero(c.temporada === "verano" ? fines.fin_verano : fines.fin_invierno)}`;
 }
 
-/** El peor IMI de cierre de la ventana: el menor número; sin números, «sin venta» antes que «—». `null` si la ventana está vacía. */
-export function peorImi(c: Calculada, ix: Pick<Indices, "iDesde" | "iHasta">): { j: number; imi: Imi } | null {
-  let numero: { j: number; imi: number } | null = null;
+/**
+ * El peor IMI de cierre de la ventana (la tarjeta del celular): el menor número; sin números, «sin venta» antes que «—». `null` si la ventana
+ * está vacía. 08l2 (R36 y R38): con `p`, cada mes se mide contra su propio par (`parDelMes`: fuera de temporada, el objetivo y la reposición
+ * de fuera de temporada sobre la venta baja), el orden es por `IMI / reposición` del mes y los meses «cubre hasta el fin» no cuentan (se agotan
+ * a propósito); si todos los meses de la ventana son «cubre», sale el primero con la banda «cubre» (sin color de alerta). `banda` es la del
+ * mes elegido con su par; `null` sin `p`. Sin temporada (el mismo par en todos los meses) el orden es el de la 08l.
+ */
+export function peorImi(
+  c: Pick<Calculada, "r" | "rango">,
+  ix: Pick<Indices, "iDesde" | "iHasta">,
+  p?: { objetivo: number; reposicion: number; temporada?: Pick<ValoresTemporada, "objetivo_fuera"> },
+): { j: number; imi: Imi; banda: BandaNecesidad | null } | null {
+  let numero: { j: number; imi: number; clave: number } | null = null;
   let infinito: { j: number; imi: Imi } | null = null;
   let nulo: { j: number; imi: Imi } | null = null;
+  let cubre: { j: number; imi: Imi } | null = null;
   for (let j = ix.iDesde; j <= ix.iHasta; j++) {
     const imi = c.r.imi[j] ?? null;
+    if (c.rango && estadoTemporadaMes(c.r, j) === "cubre") {
+      cubre ??= { j, imi };
+      continue;
+    }
     if (typeof imi === "number") {
-      if (numero === null || imi < numero.imi) numero = { j, imi };
+      const reposicion = p ? parDelMes(c.r, j, p).reposicion : 0;
+      const clave = reposicion > 0 ? imi / reposicion : imi;
+      if (numero === null || clave < numero.clave) numero = { j, imi, clave };
     } else if (imi === "inf") infinito ??= { j, imi };
     else nulo ??= { j, imi };
   }
-  return numero ?? infinito ?? nulo;
+  const peor = numero ?? infinito ?? nulo ?? cubre;
+  if (!peor) return null;
+  const estado = c.rango ? estadoTemporadaMes(c.r, peor.j) : null;
+  return { j: peor.j, imi: peor.imi, banda: p ? bandaNecesidad(peor.imi, parDelMes(c.r, peor.j, p), false, estado === "cubre" ? "cubre" : null) : null };
 }
 
 // ─── Ajustes manuales de la sesión (R13, decisión 524) ───
@@ -1443,17 +1469,30 @@ export const claveCorrecciones = (perfilId: string): string => `necesidades:temp
 
 const MAX_CLAVE_CORRECCION = 120;
 
-/** Lectura tolerante: solo `clave → "verano" | "invierno" | "todo"`; lo demás se ignora. Nunca lanza. */
+/**
+ * Un mapa de correcciones sin prototipo: una clave como `__proto__` o `constructor` (lo que venga de `sessionStorage` es del navegador y
+ * puede estar manipulado) queda como dato propio y nunca toca ni lee `Object.prototype`.
+ */
+function mapaCorrecciones(entradas: Iterable<readonly [string, TemporadaNecesidades]> = []): Record<string, TemporadaNecesidades> {
+  const salida = Object.create(null) as Record<string, TemporadaNecesidades>;
+  for (const [clave, t] of entradas) salida[clave] = t;
+  return salida;
+}
+
+/** La corrección de una GMLam, solo si es propia del mapa (nunca algo heredado como `constructor`). */
+export const correccionDe = (c: CorreccionesTemporada, clave: string): TemporadaNecesidades | undefined => (Object.hasOwn(c, clave) ? c[clave] : undefined);
+
+/** Lectura tolerante: solo `clave → "verano" | "invierno" | "todo"`; lo demás se ignora. Nunca lanza. Devuelve un mapa sin prototipo. */
 export function leerCorrecciones(texto: string | null | undefined): CorreccionesTemporada {
-  if (!texto) return {};
+  if (!texto) return mapaCorrecciones();
   let crudo: unknown;
   try {
     crudo = JSON.parse(texto);
   } catch {
-    return {};
+    return mapaCorrecciones();
   }
-  if (typeof crudo !== "object" || crudo === null || Array.isArray(crudo)) return {};
-  const salida: Record<string, TemporadaNecesidades> = {};
+  if (typeof crudo !== "object" || crudo === null || Array.isArray(crudo)) return mapaCorrecciones();
+  const salida = mapaCorrecciones();
   for (const [clave, t] of Object.entries(crudo as Record<string, unknown>)) {
     if (clave.length > 0 && clave.length <= MAX_CLAVE_CORRECCION && typeof t === "string" && (TEMPORADAS_NECESIDADES as readonly string[]).includes(t)) salida[clave] = t as TemporadaNecesidades;
   }
@@ -1462,13 +1501,13 @@ export function leerCorrecciones(texto: string | null | undefined): Correcciones
 
 /** «Tratar como»: pone la corrección de una GMLam, o con `null` («Según la marca») la quita. */
 export function conCorreccion(c: CorreccionesTemporada, clave: string, t: TemporadaNecesidades | null): CorreccionesTemporada {
-  const resto = Object.fromEntries(Object.entries(c).filter(([k]) => k !== clave));
-  return t === null ? resto : { ...resto, [clave]: t };
+  const resto = Object.entries(c).filter(([k]) => k !== clave);
+  return mapaCorrecciones(t === null ? resto : [...resto, [clave, t] as const]);
 }
 
 /** «Quitar ajustes» borra también la corrección de esa GMLam (o todas, sin clave). */
 export const sinCorreccion = (c: CorreccionesTemporada, clave?: string): CorreccionesTemporada =>
-  clave === undefined ? {} : Object.fromEntries(Object.entries(c).filter(([k]) => k !== clave));
+  mapaCorrecciones(clave === undefined ? [] : Object.entries(c).filter(([k]) => k !== clave));
 
 // ─── Textos de la temporada de una fila (§4.4 y §4.6) ───
 
