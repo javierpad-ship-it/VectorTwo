@@ -155,6 +155,8 @@ export const FRONTERA_CONTACTO: readonly FilaFronteraContacto[] = [
   { metodo: "POST", ruta: "/api/compras/embarques/[id]/paquete", lado: "fuera", motivo: MES_DE_LLEGADA },
   { metodo: "POST", ruta: "/api/compras/embarques/[id]/paquetes", lado: "fuera", motivo: LOGISTICA },
   { metodo: "POST", ruta: "/api/compras/embarques/[id]/pasar-pendientes", lado: "fuera", motivo: MES_DE_LLEGADA },
+  { metodo: "POST", ruta: "/api/compras/embarques/[id]/mover-oc", lado: "fuera", motivo: MES_DE_LLEGADA },
+  { metodo: "POST", ruta: "/api/compras/embarques/[id]/partir", lado: "fuera", motivo: MES_DE_LLEGADA },
   { metodo: "POST", ruta: "/api/compras/embarques/[id]/validacion", lado: "fuera", motivo: LOGISTICA },
   { metodo: "DELETE", ruta: "/api/compras/embarques/[id]/validacion", lado: "fuera", motivo: LOGISTICA },
   { metodo: "PATCH", ruta: "/api/compras/paquetes/[id]", lado: "fuera", motivo: LOGISTICA },

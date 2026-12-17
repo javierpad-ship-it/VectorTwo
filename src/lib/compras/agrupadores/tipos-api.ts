@@ -15,7 +15,7 @@
  *   POST   /api/compras/viajes/[id]/compras                 → RespuestaAsignarViajeApi
  *   GET    /api/compras/embarques                           → RespuestaEmbarquesApi (08f: `{ embarques, k_prima, sin_embarque }`)
  *   POST   /api/compras/embarques                           → { embarque: EmbarqueApi }
- *   GET·PATCH /api/compras/embarques/[id]                   → { embarque: EmbarqueDetalleApi }
+ *   GET·PATCH /api/compras/embarques/[id]                   → { embarque: EmbarqueDetalleApi } (GET suma `k_prima`, 08m)
  *   POST   /api/compras/embarques/[id]/estado               → { embarque: EmbarqueDetalleApi }
  *   POST   /api/compras/embarques/[id]/paquetes · /api/compras/paquetes/[id] (POST·PATCH) → { embarque: EmbarqueDetalleApi }
  *   POST   /api/compras/paquetes/[id]/estado                → { embarque: EmbarqueDetalleApi }
@@ -38,6 +38,8 @@
  *   POST   /api/compras/llegadas/cierres/[id]/deshacer      → RespuestaDeshacerCierreApi (08e; `requirePlanner`)
  *   POST   /api/compras/llegadas/reprogramar                → RespuestaReprogramarLlegadaApi, o con `?previsualizar=1` PlanFechasApi
  *                                                            (embarque, paquete) o VistaReprogramarCompraApi (compra) (08e; `requireUser`)
+ *   POST   /api/compras/embarques/[id]/mover-oc             → RespuestaMovimientoApi, o VistaMoverOcApi con `?previsualizar=1` (08m; `requireUser`)
+ *   POST   /api/compras/embarques/[id]/partir               → RespuestaPartirApi, o VistaPartirApi con `?previsualizar=1` (08m; `requireUser`)
  * Errores: `{ error, codigo }` con `CodigoErrorAgrupador`, su estado en `ESTADO_HTTP_ERROR_AGRUPADOR` y su texto en
  * `MENSAJE_ERROR_AGRUPADOR`.
  */
@@ -45,6 +47,7 @@ import type { RolResponsableViaje } from "@/lib/auth/roles";
 import type {
   AccionAgrupadorEvento,
   AvisoAgrupador,
+  ModoPartir,
   AvisoImportacionAgrupador,
   AvisoImportacionCompraAgrupador,
   CausaFecha,
@@ -75,6 +78,7 @@ import type { EstadoCompra, Mes, Moneda, TallasCompra, TipoLinea } from "@/lib/c
 export type {
   AccionAgrupadorEvento,
   AvisoAgrupador,
+  ModoPartir,
   AvisoImportacionAgrupador,
   AvisoImportacionCompraAgrupador,
   CausaFecha,
@@ -173,6 +177,7 @@ export const ESTADO_HTTP_ERROR_AGRUPADOR: Record<CodigoErrorAgrupador, number> =
   no_previa_oc: 409,
   sin_suelto: 409,
   solo_compra_propia: 403,
+  demasiadas_asignaciones: 409,
   conflicto_reintentar: 409,
   plan_cambio: 409,
   vuelve_a_previsualizar: 409,
@@ -236,6 +241,7 @@ export const MENSAJE_ERROR_AGRUPADOR: Record<CodigoErrorAgrupador, string> = {
   no_previa_oc: "La compra ya tiene la OC emitida (o se desestimó): su llegada se mueve desde el embarque o, si está vencida, con «Reprogramar».",
   sin_suelto: "Esa llegada está entera en un embarque: se mueve desde el embarque, no desde aquí.",
   solo_compra_propia: "Solo puedes mover la llegada de tus propias compras. Para esta, pide el cambio al planner, al gerente de compras o a quien la creó.",
+  demasiadas_asignaciones: "Son más de 2000 líneas por mover: hazlo en dos tandas.",
   conflicto_reintentar: "Otra persona estaba cambiando lo mismo. Vuelve a intentarlo.",
   plan_cambio: "Cambió lo que ibas a mover: revisa la vista previa.",
   vuelve_a_previsualizar: "Alguien creó alguno de estos registros mientras revisabas: vuelve a previsualizar.",
@@ -262,7 +268,15 @@ export type ResponsableEfectivoApi = { perfil_id: string; nombre: string | null;
 export type AsignableApi = { perfil_id: string; nombre: string | null; email: string; rol: RolResponsableViaje };
 
 /** Aviso con texto («El viaje 261001 está cerrado: igual se registra»). */
-export type AvisoDetalleApi = { aviso: AvisoAgrupador; detalle?: string };
+export type AvisoDetalleApi = {
+  aviso: AvisoAgrupador;
+  detalle?: string;
+  /**
+   * 08m, solo en `origen_sin_pendiente`: quien mira puede cancelar el embarque que quedó vacío (admin, planner y gerente de compras). El
+   * texto del `detalle` ya lo tiene en cuenta («cancélalo» o «pídele al planner que lo cancele»).
+   */
+  puede_cancelar?: boolean;
+};
 
 /** El viaje de un embarque o de una compra, resumido. */
 export type ViajeResumenApi = { id: string; codigo: string; nombre: string; estado: EstadoViaje };
@@ -544,6 +558,9 @@ export type SinEmbarqueApi = { por_ingresar: number; compras: number; por_mes: {
 /** `GET /api/compras/embarques` (08f): la lista en el orden de las tarjetas, `k'` (último mes publicado) y el resumen «Sin embarque». */
 export type RespuestaEmbarquesApi = { embarques: EmbarqueApi[]; k_prima: Mes | null; sin_embarque: SinEmbarqueApi };
 
+/** `GET /api/compras/embarques/[id]`: el detalle y `k'` (08m: el aviso «Elige un mes posterior a …» de Partir, también entrando directo al detalle). */
+export type RespuestaEmbarqueApi = { embarque: EmbarqueDetalleApi; k_prima: Mes | null };
+
 /** Cuerpo de `POST /api/compras/embarques/[id]/validacion` (el esquema es `validarEmbarqueSchema`). `huella` = `ingreso.huella` que se vio. */
 export type ValidarEmbarqueCuerpo = { revision: number; huella: string; nota?: string };
 
@@ -701,6 +718,124 @@ export type RespuestaMovimientoApi = {
   compras: { id: string; revision: number }[];
   avisos: AvisoDetalleApi[];
 };
+
+// ─── 08m · Mover OCs a otro embarque y partir el ingreso (ficha 08m, §3.2) ───
+
+/**
+ * Una OC en la vista previa de «Mover OC» o «Partir ingreso». `rotulo` = «OC 4501», o el número interno («C-000204») si la compra no tiene
+ * OC (`rotuloOc`, M-11). `unidades_mueven` = lo que pasa al destino (o al agrupador nuevo); `unidades_quedan` = lo que la OC conserva en el
+ * embarque de origen después (lo ya ingresado y, en Partir, lo pendiente que no se parte); `quedan_estimadas` = algo de lo ingresado sale
+ * del FIFO de M8 (recepciones heredadas: «est.»). `meses_antes`: meses de las entregas de donde salen las unidades; `mes_despues`: el de
+ * destino. `paquetes_antes`: códigos de los paquetes del origen de donde salen (vacío = sin paquete).
+ */
+export type OcMovidaApi = {
+  compra_id: string;
+  numero: string;
+  numero_oc: string | null;
+  rotulo: string;
+  proveedor: string;
+  estado: EstadoCompra;
+  /** Líneas de la OC con unidades que se mueven. */
+  lineas: number;
+  unidades_mueven: number;
+  unidades_quedan: number;
+  quedan_estimadas: boolean;
+  meses_antes: Mes[];
+  mes_despues: Mes;
+  paquetes_antes: string[];
+};
+
+/**
+ * Cómo cambia una tarjeta de embarque (08f) con la operación. Se calcula con la MISMA regla de la tarjeta (`ingresoDeEmbarque` sobre el
+ * contexto simulado, R-20), así que coincide con lo que se verá después de aplicar. `embarque_id = null` y `codigo = null` = el embarque
+ * nuevo de «Partir» en otro contenedor («se numera al aplicar»).
+ */
+export type EfectoTarjetaApi = {
+  embarque_id: string | null;
+  codigo: string | null;
+  por_ingresar_antes: number;
+  por_ingresar_despues: number;
+  por_mes_despues: { mes: Mes; unidades: number }[];
+  /** El embarque tiene una validación abierta contra «Por recibir»: quedará desactualizada (su revisión sube). */
+  validacion_caduca: boolean;
+};
+
+/** Vista previa de `POST /api/compras/embarques/[id]/mover-oc?previsualizar=1`: el plan, el destino, las OCs y el efecto en las tarjetas (origen y destino). */
+export type VistaMoverOcApi = PlanMovimientoApi & {
+  destino: { id: string; codigo: string; nombre: string; tipo: TipoEmbarque; viaje: string | null; paquete: string | null; mes: Mes };
+  ocs: OcMovidaApi[];
+  efecto: EfectoTarjetaApi[];
+};
+
+/**
+ * Vista previa de `POST /api/compras/embarques/[id]/partir?previsualizar=1`. `nuevo` es el agrupador que se creará: en modo `paquete`, un
+ * paquete del mismo embarque con su ingreso al stock (`fecha_ingreso`, ya subida al piso si hacía falta: `ingreso_ajustado_desde` es la fecha
+ * pedida); en modo `embarque`, un embarque planificado con el tipo y el viaje del origen (`ingreso_cd`, `tipo_embarque`, `viaje`). `codigo`
+ * nulo = «se numera al aplicar». `efecto`: el origen y, en modo `embarque`, el nuevo (`embarque_id: null`).
+ */
+export type VistaPartirApi = PlanMovimientoApi & {
+  modo: ModoPartir;
+  nuevo: {
+    tipo: "paquete" | "embarque";
+    codigo: string | null;
+    nombre: string;
+    fecha_ingreso: string;
+    ingreso_ajustado_desde: string | null;
+    mes: Mes;
+    ingreso_cd?: string;
+    tipo_embarque?: TipoEmbarque;
+    viaje?: string | null;
+  };
+  ocs: OcMovidaApi[];
+  efecto: EfectoTarjetaApi[];
+};
+
+/** Respuesta de aplicar «Partir ingreso»: la de cualquier movimiento más el agrupador creado, con su id y su código reales (R-21). */
+export type RespuestaPartirApi = RespuestaMovimientoApi & { creado: { tipo: "paquete" | "embarque"; id: string; codigo: string } };
+
+/** Cuerpo de `POST /api/compras/embarques/[id]/mover-oc` tal como lo arma la pantalla (el esquema es `moverOcSchemaPara(id)`). */
+export type MoverOcCuerpo = {
+  revision: number;
+  compras: string[];
+  embarque_destino_id: string;
+  revision_destino: number;
+  paquete_destino_id: string | null;
+  causa: CausaFecha;
+  motivo: string;
+  /** Obligatoria al aplicar (sin ella, `409 plan_cambio`): la de la vista previa. */
+  huella_plan?: string;
+};
+
+/** Datos del paquete nuevo de «Partir» en el mismo contenedor. Código vacío = se numera al aplicar; responsable nulo = hereda del embarque. */
+export type PaqueteNuevoCuerpo = { codigo?: string; nombre: string; responsable_id: string | null; nota?: string | null; fecha_ingreso_stock: string };
+
+/** Datos del embarque nuevo de «Partir» en otro contenedor: los campos de `ModalEmbarque`, sin tipo ni viaje (se heredan del origen). */
+export type EmbarqueNuevoCuerpo = {
+  codigo?: string;
+  nombre: string;
+  responsable_id: string | null;
+  referencia_logistica?: string | null;
+  puerto_embarque?: string | null;
+  origen?: string | null;
+  nota?: string | null;
+  fecha_salida_estimada?: string | null;
+  fecha_puerto_estimada?: string | null;
+  /** Ingreso CD, obligatoria. */
+  fecha_llegada_estimada: string;
+  fecha_inicio_operativo_estimada?: string | null;
+  hora_inicio_operativo?: string | null;
+  /** Ingreso al stock; vacío = el día del Ingreso CD. */
+  fecha_ingreso_estimada?: string | null;
+};
+
+/** Cuerpo de `POST /api/compras/embarques/[id]/partir` (el esquema es `partirSchema`). `items`: unidades a partir por asignación (> 0). */
+export type PartirCuerpo = {
+  revision: number;
+  items: { asignacion_id: string; unidades: number }[];
+  causa: CausaFecha;
+  motivo: string;
+  huella_plan?: string;
+} & ({ modo: "paquete"; paquete: PaqueteNuevoCuerpo } | { modo: "embarque"; embarque: EmbarqueNuevoCuerpo });
 
 // ─── 08e · «Por cerrar»: llegadas vencidas, cierres sin mover stock y reprogramar (ficha 08e, §4.2) ───
 
@@ -949,7 +1084,15 @@ export type OpcionEmbarqueApi = {
   /** Origen del embarque, para el selector («Embarque 261201 · California»; 08b-1b §4.6). */
   origen?: string | null;
 };
-export type OpcionPaqueteApi = { id: string; embarque_id: string; codigo: string; nombre: string; estado: EstadoPaquete };
+export type OpcionPaqueteApi = {
+  id: string;
+  embarque_id: string;
+  codigo: string;
+  nombre: string;
+  estado: EstadoPaquete;
+  /** 08m (M-5): mes del ingreso propio del paquete; `null` = entra con su embarque (el mes es el `periodo_llegada` del embarque). */
+  periodo_ingreso: Mes | null;
+};
 
 /** `GET /api/compras/agrupadores/opciones`: para los selectores (los viajes cerrados van al final, marcados «(cerrado)»: lo hace la pantalla). */
 export type OpcionesAgrupadoresApi = {
@@ -1099,6 +1242,8 @@ export const ETIQUETA_RECEPCION_EMBARQUE: Record<RecepcionEmbarque, string> = {
 };
 
 export const ETIQUETA_ACCION_AGRUPADOR_EVENTO: Record<AccionAgrupadorEvento, string> = {
+  mover_oc: "OC movida a otro embarque",
+  partir_ingreso: "Ingreso partido",
   crear: "Creó",
   editar: "Editó",
   cambiar_estado: "Cambió el estado",
@@ -1146,6 +1291,11 @@ export const ETIQUETA_AVISO_AGRUPADOR: Record<AvisoAgrupador, string> = {
   orden_de_fechas: "Hay fechas fuera de orden",
   hito_vencido: "Un hito debía ocurrir y todavía no figura como ocurrido",
   pasa_a_en_transito: "El embarque pasa a En tránsito",
+  validacion_caduca: "La validación contra Por recibir quedará desactualizada",
+  queda_lo_ingresado: "Lo que ya ingresó se queda en el embarque",
+  origen_sin_pendiente: "El embarque queda sin nada por ingresar",
+  parte_todo: "Se parte todo lo pendiente",
+  sin_cambio_de_mes: "Lo partido entra en el mismo mes: el flujo no cambia",
 };
 
 /** Nombre de cada hito en pantalla (los de Javier; §4). */

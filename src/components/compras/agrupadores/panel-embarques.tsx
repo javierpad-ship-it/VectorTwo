@@ -4,16 +4,20 @@ import { useMemo, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { BotonVolver } from "@/components/ui/boton-volver";
 import { Button } from "@/components/ui/button";
+import { permisosAgrupadores } from "@/lib/compras/agrupadores/permisos";
+import type { EmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
 import { useAccion } from "@/lib/compras/agrupadores/use-agrupadores";
 import { useEmbarque, useEmbarques, type FiltrosEmbarques as FiltrosApi } from "@/lib/compras/agrupadores/use-agrupadores";
 import { plural } from "@/lib/formato";
 import type { ContextoAgrupadores } from "./contexto";
-import { DetalleEmbarque } from "./detalle-embarque";
+import { DetalleEmbarque, mensajeDeMovimiento } from "./detalle-embarque";
+import { MoverOPartirDesdeTarjeta } from "./dialogo-mover-o-partir";
 import { descargarEmbarques } from "./descarga";
 import { FiltrosEmbarques } from "./filtros-embarques";
 import { ListaTarjetas } from "./lista-tarjetas";
 import { ModalEmbarque } from "./modal-embarque";
 import { textoErrorAccion } from "./vista-errores";
+import { kPrimaParaPartir } from "./vista-mover-partir";
 import { mioEfectivo, esMio, filtrarEmbarques, viajeParaApi } from "./vista-agrupadores";
 import { textoVencidoSinEmbarque } from "./vista-por-cerrar";
 import { conteosPendiente, filtrarTarjetas, muestraSinEmbarque, opcionesMesIngreso, partesCabecera, resumenTarjetas } from "./vista-tarjetas";
@@ -40,6 +44,9 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
   const detalle = useEmbarque(parametros.embarque);
   const accion = useAccion();
   const [creando, setCreando] = useState(false);
+  // 08m: el embarque cuya tarjeta abrió «Mover o partir…» (el selector y, al elegir, su diálogo, sin salir de la lista).
+  const [moverOPartir, setMoverOPartir] = useState<EmbarqueApi | null>(null);
+  const puedeMover = permisosAgrupadores(rol).asignar;
   const [exportando, setExportando] = useState(false);
 
   const embarques = useMemo(() => lista.datos?.embarques ?? [], [lista.datos]);
@@ -101,6 +108,7 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
             codigosEmbarque={(ctx.opciones?.embarques ?? []).map((e) => e.codigo)}
             codigosPaquete={(ctx.opciones?.paquetes ?? []).map((p) => p.codigo)}
             hrefViaje={(id) => ctx.href({ pestana: "viajes", viaje: id, embarque: null })}
+            kPrima={kPrimaParaPartir(detalle.datos, lista.datos)}
             onRecargar={recargarTodo}
             onMensaje={ctx.setMensaje}
           />
@@ -161,7 +169,24 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
         vacio={VACIO_POR_FILTRO[parametros.pendiente]}
         hrefVencido={hrefPorCerrar}
         porCerrarSinEmbarque={vencidoSinEmbarque === null ? null : { texto: vencidoSinEmbarque, href: hrefPorCerrar }}
+        onMoverOPartir={puedeMover ? setMoverOPartir : null}
       />
+
+      {moverOPartir && (
+        <MoverOPartirDesdeTarjeta
+          embarque={moverOPartir}
+          hrefDetalle={ctx.href({ embarque: moverOPartir.id })}
+          asignables={asignables}
+          kPrima={lista.datos?.k_prima ?? null}
+          onCerrar={() => setMoverOPartir(null)}
+          onRecargar={recargarTodo}
+          onAplicado={async (r, texto) => {
+            setMoverOPartir(null);
+            ctx.setMensaje(mensajeDeMovimiento(texto, r));
+            await recargarTodo();
+          }}
+        />
+      )}
 
       {creando && (
         <ModalEmbarque

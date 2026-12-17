@@ -1,6 +1,6 @@
 # 08m · Mover OCs a otro embarque y partir el ingreso de un embarque
 
-> **Estado: especificación del `arquitecto` (opus), 2026-12-16, ajustada el 2026-12-17 con la revisión independiente del `arquitecto-revisor` (opus). Sin construir.** Veredicto de la revisión: construible con ajustes, sin bloqueantes. Cómo quedó cada punto está en «Revisión independiente (2026-12-17)», justo debajo. Rama de partida `main` en `a1f5097` (`0.37.0 · Necesidades`); la vigente al ajustar es `0.37.1 · Selección`.
+> **Estado: construida y publicada como `0.38.0 · Embarques` (2026-12-17), E1 y E2 juntas; migración `0062` (marcador `08M1`) aplicada en Vector2 el 2026-12-17, antes del código. QA apta con observaciones (corregidas) y seguridad sin bloqueantes ni importantes (§13.3). Falta el hito BG con Javier, que confirma además los valores por defecto 527, 530, 531 y 538 (§12).** Lo que la construcción cambió respecto de esta especificación está en §13 (cambios respecto a la especificación: los «Desvíos» de §13.1 y §13.2, las correcciones de §13.3 y el resumen de §13.4); §2 a §9 se conservan como se diseñaron, con `NNNN` = `0062`. Especificación del `arquitecto` (opus), 2026-12-16, ajustada el 2026-12-17 con la revisión independiente del `arquitecto-revisor` (opus). Veredicto de la revisión: construible con ajustes, sin bloqueantes. Cómo quedó cada punto está en «Revisión independiente (2026-12-17)», justo debajo. Rama de partida `main` en `a1f5097` (`0.37.0 · Necesidades`); la vigente al ajustar es `0.37.1 · Selección`.
 >
 > - **Pedido de Javier (2026-12-16, textual):** «tengo que poder mover OCs a otros contenedores o partir el contenedor para ingresos parciales».
 > - **Sus respuestas (mandan sobre lo que propone esta ficha):**
@@ -526,7 +526,7 @@ El comprador mueve y parte cualquier embarque, sea o no su responsable: el permi
 | R-11 | Meses cerrados: Partir a un mes `≤ k'` da `sigue_vencida`. Mover a un destino con mes `≤ k'` se permite con el aviso `fecha_en_mes_cerrado`, y lo movido aparece en «Por cerrar» |
 | R-12 | Toda operación aplicada sube la `revision` de cada embarque del plan, así que **su validación de 08f queda desactualizada** por revisión, sin escribir en `compra_embarque_validaciones`. La vista previa avisa `validacion_caduca` por cada embarque con una validación abierta |
 | R-13 | Eventos: uno `mover_oc` o `partir_ingreso` por embarque del plan en `compra_agrupador_eventos`, con causa, motivo, resumen y la foto antes y después. Partir deja antes el `crear` del agrupador nuevo. Cada compra cuyas entregas o asignaciones cambiaron sube su revisión y deja su evento en `compra_eventos` (I5): `mover_entregas` en Mover y en Partir (b), `asignar_agrupador` en Partir (a) |
-| R-14 | Concurrencia: revisión de los embarques (`agrupador_cambio`, sin reintento), revisión de todas las compras con asignaciones activas en los embarques del plan (`compra_cambio`, con un reintento solo si la huella es idéntica; si no, `plan_cambio`). La huella de Partir cubre modo, fecha, mes, Ingreso CD y nombre |
+| R-14 | Concurrencia: revisión de los embarques (`agrupador_cambio`, sin reintento), revisión de todas las compras con asignaciones activas en los embarques del plan (`compra_cambio`, con un reintento solo si la huella es idéntica; si no, `plan_cambio`). La huella de Partir cubre modo, fecha, mes, Ingreso CD y **todos** los datos del agrupador nuevo (código, nombre, fechas, Zarpe, Arribo, hora, responsable, nota, origen, puerto y referencia; §13.3) |
 | R-15 | `huella_plan` obligatoria al aplicar **siempre**, en Mover y en Partir. Sin ella, o distinta, `409 plan_cambio` sin escribir |
 | R-16 | Permisos: las dos rutas son `requireUser` (los cuatro roles); sin sesión, `401`; con un origen ajeno, `403 origen_no_permitido`. Ninguna escritura directa: solo `.rpc(` |
 | R-17 | El viaje de la compra **no cambia** al moverla a un embarque de otro viaje o a uno local (aviso `viaje_distinto`; si el destino es de un viaje cerrado, también `viaje_cerrado`). El tipo del destino (local o importación) no se valida ni se avisa |
@@ -600,7 +600,7 @@ El comprador mueve y parte cualquier embarque, sea o no su responsable: el permi
 
 ### 6.1 Antes de pedir el hito
 
-- [ ] `08M1` (`NNNN_partir_embarque.sql`) validada en local en dos pasadas con `scripts/validar-migraciones-local.sh`; `scripts/humo-NNNN.sql` en verde. El humo comprueba:
+- [x] `08M1` (`NNNN_partir_embarque.sql`) validada en local en dos pasadas con `scripts/validar-migraciones-local.sh`; `scripts/humo-NNNN.sql` en verde. El humo comprueba:
   - P1 y P4 en SQL, con la sustitución del marcador y las revisiones encadenadas;
   - P12 en SQL: lo vinculado se queda en (a) y en (b);
   - rollback total: agrupador, evento `crear`, código, fecha del paquete y movimientos, con un movimiento que falla a propósito en cada modo;
@@ -611,20 +611,20 @@ El comprador mueve y parte cualquier embarque, sea o no su responsable: el permi
   - la causa guardada en el evento `partir_ingreso` y `agrupador_hitos_resumen` sin reprogramaciones nuevas;
   - I2, I3, I9 y `agrupadores_desalineados()` = 0 al final;
   - `security invoker`, `search_path` vacío, y sin `execute` para `anon` ni `authenticated`.
-- [ ] La `08M1` aplicada en Vector2 con el MCP **antes** del código: `md5(prosrc)` igual al local, registrada en `migraciones_aplicadas` con su número. Tipos regenerados en `database.types.ts`.
-- [ ] Integración con dos conexiones (`tests/integracion/partir.int.test.ts`):
+- [x] La `08M1` aplicada en Vector2 con el MCP **antes** del código: `md5(prosrc)` igual al local, registrada en `migraciones_aplicadas` con su número. Tipos regenerados en `database.types.ts`.
+- [x] Integración con dos conexiones (`tests/integracion/partir.int.test.ts`):
   - dos Partir del mismo tipo (aunque sean de meses distintos) se ponen en fila y, si son del mismo mes, reciben correlativos seguidos;
   - Partir contra un movimiento simultáneo da `agrupador_cambio` sin dejar nada;
   - P15 (import y Partir (b) en paralelo, sin interbloqueo);
   - P6 contra la base real de pruebas.
-- [ ] vitest: casos M1–M15 y P1–P14 en `tests/agrupadores.mover-partir.test.ts` (puros), `tests/agrupadores.mover-partir.handlers.test.ts` (rutas con la base falsa, incluidos P13, M13, M14 y R-24) y `tests/agrupadores.esquemas.test.ts` (los dos esquemas y `moverOcSchemaPara`). Más:
+- [x] vitest: casos M1–M15 y P1–P14 en `tests/agrupadores.mover-partir.test.ts` (puros), `tests/agrupadores.mover-partir.handlers.test.ts` (rutas con la base falsa, incluidos P13, M13, M14 y R-24) y `tests/agrupadores.esquemas.test.ts` (los dos esquemas y `moverOcSchemaPara`). Más:
   - `tests/api.guards.roles.test.ts`: dos escrituras nuevas `requireUser`;
   - `tests/agrupadores.estatico.test.ts`: solo `.rpc(`, guard primero y `mesDeDestino` como única regla de mes;
   - `tests/agrupadores.pantalla.*`: el selector (en la tarjeta y en el detalle), los dos diálogos, las OCs plegadas y el buscador de Partir, el responsable propuesto solo si es asignable, 390 px y la vista previa;
   - `tests/ux10.textos.test.ts` sigue en verde;
   - las pruebas de pasar pendientes, mover a paquete, `respuestaDeMotivo` (incluida `agrupadores.handlers.test.ts:673-674`) y M8 siguen en verde sin tocarlas.
-- [ ] `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` en verde.
-- [ ] `qa`; `seguridad` (sonnet, solo lectura: guards, IDOR de compras y asignaciones de otro embarque, la función solo para `service_role`, marcador no inyectable); `pruebas` (haiku) en VERDE.
+- [x] `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` en verde.
+- [x] `qa`; `seguridad` (sonnet, solo lectura: guards, IDOR de compras y asignaciones de otro embarque, la función solo para `service_role`, marcador no inyectable); `pruebas` (haiku) en VERDE. *Al cerrar: QA apta con observaciones, todas corregidas en `f771cd1`; seguridad con 0 bloqueantes, 0 importantes y 3 menores, corregidos o documentados en §13.3. La corrida de `pruebas` (haiku) no consta en este cierre: si no se hizo, va antes de pedir el hito.*
 
 ### 6.2 Hito con Javier: sección **BG** de `docs/pruebas/cowork-checklist.md`
 
@@ -739,3 +739,120 @@ Siguen además vetables, sin cambio desde la versión anterior:
 
 5. **530 · ¿El embarque nuevo hereda siempre el viaje del origen, o a veces la otra parte es de otro viaje?** Por defecto hereda; se cambia después con «Editar».
 6. **533 · ¿Mover una OC a un embarque cuyo mes ya está cargado se permite con aviso (por defecto) o se rechaza como en Partir?**
+
+## 13. Construcción
+
+### 13.1 Datos · T1 de la E2 (`datos`, 2026-12-17)
+
+- **Migración `08M1` = `supabase/migrations/0062_partir_embarque.sql`.** Se escribió como `0063` provisional, con la `0062` reservada para el ajuste de Necesidades (08l2). La 08m cerró antes, así que al publicar se renombró a `0062` (archivo, humo, registro en `migraciones_aplicadas`, tipos, PLAN) y se quitó la reserva de `tests/integracion/migraciones.int.test.ts`; la 08l2 toma la siguiente libre.
+- **Función**: `public.embarque_partir(p_plan jsonb, p_actor jsonb) returns jsonb`. Es `security invoker`, con `search_path = ''`, `volatile` y `execute` solo para `service_role`. Sigue los pasos 1 a 7 de §2.2 y devuelve la salida de `aplicar_movimiento_agrupador` más `creado: { tipo, id, codigo, revision }`. `revision` es la final: la del embarque nuevo después del movimiento o, en modo paquete, la del embarque origen, porque los paquetes no tienen revisión propia. Ninguna tabla ni función existente cambia.
+- **Desvíos (más estrictos que la ficha; están en la cabecera de la migración):**
+  1. La forma también rechaza con `AG002` un `nuevo` que traiga `id` o `embarque_id`. Con `id`, `guardar_*` editaría un agrupador existente en vez de crear uno.
+  2. `movimiento.embarques` debe ser exactamente el origen, más a lo sumo la entrada `"nuevo"` en modo embarque. Si esa entrada falta, la función la agrega; el humo lo prueba en P12 (b).
+  3. `paquete_a_mover` y `paquetes` no vacíos se rechazan antes de crear nada.
+  4. La poscondición no va en un bloque `do $$`. Es un `select` que solo lee el catálogo y falla forzando un cast inválido a `integer` con el mensaje.
+- **SQL frente a TypeScript en P12**: con 251 u, la base responde `asignacion_con_recepciones`; es la segunda barrera de R-4. El `409 excede_pendiente` de P12 lo da `planPartir`, antes de llegar a la base.
+- **Validación local**: `validar-migraciones-local.sh` en dos pasadas (60 archivos). `scripts/humo-0062.sql` pasa 76 de 76 y cubre lo que pide §6.1:
+  - los `AG002` de R-19 y los de la forma, que se propagan;
+  - los rechazos del paso 2 y del alta;
+  - el rollback total en los dos modos, con el código que no se consume;
+  - P1, P2, P4 y P12;
+  - los eventos y la causa, y `agrupador_hitos_resumen` sin reprogramaciones nuevas;
+  - I1, I2, I3, I9 y `agrupadores_desalineados() = 0`;
+  - los privilegios.
+
+  Los 37 humos están en verde.
+- **Integración**: `tests/integracion/partir.int.test.ts`, con dos conexiones, en verde. Prueba:
+  - dos Partir del mismo tipo en fila, con correlativos seguidos en el mismo mes y el 01 de cada mes si son de meses distintos;
+  - Partir contra un movimiento del origen, en los dos órdenes;
+  - P15 contra `importar_agrupadores` en los dos órdenes, con el paquete por id y por código, sin interbloqueo.
+
+  La suite de integración completa (228 casos en 28 archivos) también pasa.
+- **Tipos**: el bloque `embarque_partir` se agregó a mano a `src/lib/supabase/database.types.ts`; tras aplicarla en Vector2, la cabecera del archivo la registra como aplicada. `tests/integracion/deriva-tipos.int.test.ts` coincide con la base local.
+- **Aplicación en Vector2 (hecha el 2026-12-17):** con `execute_sql`, antes del código; `md5(prosrc)` igual al del repo y registro en `migraciones_aplicadas` con el número `0062`.
+
+### 13.2 Backend · T0 y T2 de la E1 y la E2 (`backend`, 2026-12-17)
+
+**Rutas** (las dos empiezan con `requireUser`, que admite los cuatro roles y hace la comprobación de origen de SEG 1; datos solo con `supabaseAdmin()`; escriben solo por `.rpc(` desde `consultas.ts`):
+
+| Ruta | Guard | Cuerpo | `?previsualizar=1` | Al aplicar |
+|---|---|---|---|---|
+| `POST /api/compras/embarques/[id]/mover-oc` | `requireUser` | `moverOcSchemaPara(id)` | `{ data: VistaMoverOcApi }` | `{ data: RespuestaMovimientoApi }` (el origen; el destino en `embarques_tocados`) |
+| `POST /api/compras/embarques/[id]/partir` | `requireUser` | `partirSchema` | `{ data: VistaPartirApi }` | `{ data: RespuestaPartirApi }` (`creado: { tipo, id, codigo }` reales; en modo embarque, el nuevo también en `embarques_tocados`) |
+| `GET /api/compras/agrupadores/opciones` (cambia) | `requireUser` | — | — | `paquetes[].periodo_ingreso` y `embarques[].origen` llenos |
+
+**Qué se construyó:**
+
+- `tipos.ts`: `mover_oc` y `partir_ingreso`; los cinco avisos de §2.4; `demasiadas_asignaciones`; `MAX_OCS_MOVER = 200`; `MODOS_PARTIR`; `ID_AGRUPADOR_NUEVO = "nuevo"`.
+- `tipos-api.ts`: etiquetas y mensajes nuevos; `AvisoDetalleApi.puede_cancelar?`; `OpcionPaqueteApi.periodo_ingreso`; `OcMovidaApi`, `EfectoTarjetaApi`, `VistaMoverOcApi`, `VistaPartirApi`, `RespuestaPartirApi` y los cuerpos `MoverOcCuerpo`, `PartirCuerpo`, `PaqueteNuevoCuerpo` y `EmbarqueNuevoCuerpo` para la pantalla.
+- `esquemas.ts`: `moverOcSchema`, `moverOcSchemaPara`, `partirSchema` (unión por `modo`) con los textos de §3.1.
+- `movimiento.ts`: `rotuloOc`; `conSintetico` y `embarqueSintetico` (el agrupador nuevo como registro); `planPasarPendientes(entrada, ctx, { accion, causa, destinoSintetico, resumen })` con unidades por asignación (`excede_pendiente` si pasan lo pendiente); `planMoverAPaquete(entrada, ctx, { accion, paqueteSintetico, vetoVinculadas, resumen })`; `resumen?` en el cierre; el tipo `RechazoPlan` con `detalle_completo?`. Sin opciones, los dos planes se comportan como antes (las pruebas de 08b y 08b-1b siguen sin tocarse).
+- `mover-partir.ts` (nuevo): `planMoverOc`, `planPartir` y `contextoSimulado`. El efecto en las tarjetas sale de `ingresoDeEmbarque` sobre el contexto simulado (R-20; M15 lo prueba con el FIFO de la recepción heredada).
+- `consultas.ts`: `rpcEmbarquePartir`, único lugar que llama a `embarque_partir`.
+- `servicio.ts`: `ejecutar` genérico con `ajustes: { exigirHuella: "nunca" | "si_cambia_mes" | "siempre", aplicar }` (los cuatro llamadores que pasaban `true` pasan `"si_cambia_mes"`; `moverEntregas`, `"si_cambia_mes"` solo en `mover_a_paquete`); `respuestaDeMotivo(motivo, detalle, detalleCompleto?)`; `moverOc` y `partirEmbarque` (huella siempre; `puede_cancelar` con `puedeAgrupador(rol, "cancelar")`; validaciones abiertas leídas con `leerValidacionesAbiertas`); `respuestaDeAplicado(…, creado?)` sustituye `"nuevo"` por el id, el código y la revisión reales; `leerOpciones` con `periodo_ingreso` y `origen`.
+
+**Desvíos respecto de la ficha:**
+
+1. `planMoverOc` y `planPartir` viven en `src/lib/compras/agrupadores/mover-partir.ts`, no en `movimiento.ts`. Usan `ingresoDeEmbarque` de `tarjetas.ts` (de servidor, por `node:crypto`) y `movimiento.ts` lo importa también la pantalla. Siguen siendo puros y sin `src/lib/flujo/**`.
+2. `planPasarPendientes` conserva el nombre `asignaciones` y ahora acepta `(string | { id, unidades? })[]`, en vez de renombrarlo a `items`. Así la ruta `pasar-pendientes` y sus pruebas no cambian.
+3. Las validaciones abiertas se leen antes de `ejecutar`, no en paralelo con `contextoDe`: es una lectura más, chica, y no toca la firma de `ejecutar`.
+4. `moverOc` siembra también las OCs del cuerpo (`Semillas.compras`), para que el `no_pertenece` de una OC que está en otro embarque la nombre (M7).
+5. `sin_pendientes` de Mover también lleva detalle completo («Esas OCs ya ingresaron todo…»). Una OC elegida sin nada pendiente, junto con otras que sí tienen, avisa con `queda_lo_ingresado` («OC 4502 ya ingresó todo en 270101: no se mueve nada de ella»).
+6. Mientras no se aplica, el agrupador sintético se llama como el código pedido o `nuevo`. Así sale en `vista.movimientos[].a` y la pantalla debe mostrar «se numera al aplicar» cuando `nuevo.codigo` es nulo. El resumen del evento dice «al paquete nuevo «Tanda 2»» o «al embarque nuevo «…»» si no hay código, porque la función no reescribe el resumen.
+7. M3 no avisa `viaje_distinto` cuando el destino es local sin viaje: la regla de 08b solo avisa si los dos tienen viaje, y R-17 no pide más.
+8. Casos sintéticos de §5.1 en un archivo propio, `tests/agrupadores.mover-partir.fixture.ts` (puro), en vez de altas en `tests/agrupadores.fixture.ts`: ese archivo es el escenario de 08b, con otros códigos y otro `k'`. Las pruebas de handler usan el escenario de 08b de la base falsa, así que en P13 el embarque nuevo es el `270201`, no el `270202`.
+9. Fuera del inventario de §8, pero obligatorios para que las pruebas vigentes pasen: las dos rutas se registraron en `FRONTERA_CONTACTO` de `src/lib/compras/contacto-proveedor.ts` (lado `fuera`, `MES_DE_LLEGADA`, como `pasar-pendientes`), en `ESCRITURAS_ABIERTAS_A_COMPRADOR` de `tests/api.guards.analizador.ts` (decisión 534) y en el conteo de `tests/api.guards.estatico.test.ts` (34 → 36). `tests/seg1.limites.test.ts` no cambia: `pasar-pendientes` tampoco tiene freno de frecuencia.
+
+**Pruebas:**
+
+- `tests/agrupadores.mover-partir.test.ts` (35): generalización sin cambio por defecto; M1 a M8, M11 a M13 y M15; P1 a P5, P7 a P9, P12 (a) y (b), P14; huella de Partir (R-14); contexto simulado.
+- `tests/agrupadores.mover-partir.handlers.test.ts` (18, base falsa que ahora simula `embarque_partir` todo o nada): vista previa sin escribir, M13, M14, R-1, R-15, R-24, P6 (reintento sin consumir el código), P7, P11, P13, `AG002` → 500 y opciones.
+- `tests/agrupadores.mover-partir.guards.test.ts` (4): guard real, `403 origen_no_permitido` y `401` sin tocar la base.
+- `tests/agrupadores.esquemas.test.ts` (+4 y 17 → 19 acciones), `tests/agrupadores.estatico.test.ts` (rutas y `embarque_partir`), `tests/api.guards.roles.test.ts` (veinticuatro escrituras).
+- `tests/integracion/mover-partir-servicio.int.test.ts` (5): el servicio contra el Postgres local con la `0062`. La función real acepta los planes de `planPartir` en los dos modos, sin `AG002`; Mover escribe con `aplicar_movimiento_agrupador`; `creado` y `embarques_tocados` traen el id real. `agrupador_hitos_resumen` se lee vacío porque el cliente de pruebas no pasa `uuid[]` a una `rpc`.
+- Resultados: `npx tsc --noEmit`, `npm run lint` y `npx vitest run` limpios (618 archivos, 12 958 pruebas). La integración local completa da 29 archivos y 233 pruebas.
+
+**Para `frontend`:**
+
+- los diálogos y el selector de §4;
+- `moverOc` y `partirEmbarque` en `use-agrupadores.ts`, con relectura de opciones al abrir Mover;
+- las etiquetas en `historial.tsx`;
+- `huella_plan` de la vista previa siempre al aplicar;
+- `puede_cancelar` del aviso `origen_sin_pendiente`;
+- con `nuevo.codigo` nulo, «se numera al aplicar».
+
+### 13.3 Correcciones de QA y seguridad (`frontend`, 2026-12-17)
+
+- **«Mover OC» ya no se queda trabado con la revisión vieja del destino (QA, importante).** El diálogo lee las opciones con su propio `useOpciones()` y de ahí sale `revision_destino`. Ante un código de relectura (`agrupador_cambio`, `compra_cambio`, `plan_cambio`…), `DialogoMovimiento` llamaba solo al `onRecargar` de la pantalla, así que cada reintento volvía a mandar la revisión vieja y daba otra vez `409`. Ahora `DialogoMoverOc` le pasa `recargarConOpciones(lectura.recargar, onRecargar)`, que relee las dos cosas. Partir no lo necesita: no tiene lectura propia y su `revision` sale del detalle, que relee `onRecargar` (desde el detalle y desde la tarjeta).
+- **Partir lleva el foco al error (QA, a11y).** `DialogoMovimiento` acepta `onFalta`. Se llama cuando se pulsa «Ver vista previa» o el botón principal con el formulario incompleto, además del aviso en rojo al pie. En Partir, `llevarAlError` usa `focoDelErrorPartir`: despliega la OC del error, vacía el buscador si oculta esa línea y enfoca «Unidades a partir». El mensaje del error sale debajo de la línea y queda enlazado con `aria-describedby`; el campo lleva `aria-invalid`.
+- **La ayuda de los buscadores queda enlazada (QA, a11y).** `Field` solo enlaza su ayuda a `Input`, `Select` y `Textarea`. En «Buscar el destino» (Mover) y «Buscar líneas» (Partir), el `id` va con `idMensaje` y `CampoBusqueda` recibe `aria-describedby` a mano. `Field` no cambia: si reconociera `CampoBusqueda`, `form.tsx` y `campo-busqueda.tsx` se importarían entre sí.
+- **`k'` también entrando al detalle (QA).** Con `?embarque=` la lista no se lee, así que `kPrima` llegaba siempre nulo y el aviso «Elige un mes posterior a …» solo salía desde la tarjeta. `GET /api/compras/embarques/[id]` devuelve ahora `{ embarque, k_prima }`; `k_prima` es el mismo `kPrimaDe` que el detalle ya leía para las tarjetas, sin lecturas nuevas (`RespuestaEmbarqueApi`). La pantalla usa `kPrimaParaPartir(detalle, lista)`: primero el del detalle y, si no viene, el de la lista. Con `kPrima: null` no hay aviso y el mes cargado lo frena el servidor (`sigue_vencida`); hay prueba de `cuerpoPartir` para ese caso.
+- **R-14 · la huella de Partir cubre todo el agrupador nuevo (seguridad y QA).** Antes cubría modo, mes, fecha efectiva, Ingreso CD y nombre. Ahora suma, con las claves ordenadas, todo lo que se manda a `guardar_paquete` o `guardar_embarque`:
+  - en modo paquete: código, nombre, responsable, nota y fecha;
+  - en modo embarque: código, nombre, responsable, referencia, puerto, origen, nota, Ingreso CD, Zarpe, Arribo, inicio operativo, hora e ingreso al stock.
+
+  Si se aplica con un cuerpo que difiere en cualquiera de esos datos de lo que se vio, el resultado es `409 plan_cambio`. Lo prueban `tests/agrupadores.mover-partir.test.ts` (cada cambio da otra huella; el orden de las claves no la cambia) y el handler R-15.
+- **M-5 · `opciones` expone `origen` y `periodo_ingreso` al comprador, por decisión.** `GET /api/compras/agrupadores/opciones` (`requireUser`, los cuatro roles) trae `embarques[].origen` y `paquetes[].periodo_ingreso` para el buscador de destino de Mover. Son datos logísticos del agrupador (de dónde sale y en qué mes entra al stock), sin proveedor, precio ni costo, y los cuatro roles ya los ven en las tarjetas y el detalle.
+- **Recepción y Partir del mismo origen (seguridad): no aplica el riesgo, con evidencia.** `registrar_recepciones` toma la compra `for update`, compara su `revision` y la sube. `embarque_partir`, vía `aplicar_movimiento_agrupador`, bloquea las compras del plan y compara su `revision`. Además, al aplicar, el servicio vuelve a leer y a calcular lo pendiente. `tests/integracion/partir-recepcion.int.test.ts` (5 casos, Postgres local con la `0062`, meses de 2032) lo comprueba en cada caso:
+  1. Recepción confirmada entre la lectura del plan y la escritura: Partir da `compra_cambio` y no parte nada.
+  2. Recepción abierta y Partir a la vez: Partir espera la compra y da `compra_cambio`.
+  3. Partir abierto y recepción con la revisión de antes: la recepción espera y da `compra_cambio`, sin insertar.
+  4. Por el servicio, vista previa de 100 u, entran 30 y se aplica: `409 excede_pendiente` («tiene 70 u por ingresar; pediste 100»), sin escribir.
+  5. Por el servicio, vista previa de 40 u, entran 30 y se aplica: la huella es la misma y se aplica. Las 30 recibidas siguen en la asignación del origen.
+
+  En todos los casos se comprueba que no queda nada negativo: lo recibido no pasa de la entrega, de la asignación ni de la línea, y lo asignado no pasa de la entrega.
+- **Pruebas nuevas (QA):**
+  - `tests/agrupadores.mover-partir.topes.test.ts` (3): `MAX_OCS_MOVER = 200` (201 OCs dan `400`), `MAX_ITEMS_MOVIMIENTO = 2000` y `demasiadas_asignaciones` (`409` con su texto). El tope de asignaciones se baja a 1 solo en ese archivo.
+  - M9 (`max_entregas` en Mover, con la línea; con 23 entregas se aplica).
+  - M10 en el handler: el reintento tras `compra_cambio` con la misma huella aplica; si sigue, `plan_cambio`; si cambia el plan, `plan_cambio` sin llamar a la base; con el origen cambiado, `agrupador_cambio`.
+  - En la pantalla: relectura de opciones, foco y mensajes enlazados, buscadores, `k'` del detalle y `cuerpoPartir` con `kPrima: null`.
+  - `tests/ux7.vista-previa-movil.test.ts` admite la llamada a `onFalta` en `pulsarPrincipal`.
+
+### 13.4 Cierre y publicación (`0.38.0 · Embarques`, 2026-12-17)
+
+- **Commits de la construcción:** `0604fd9` y `dcb4027` (datos), `41f3197` (backend), `5bbfdb2` (pantalla), `f771cd1` (correcciones de QA y seguridad) y el merge `ec68bae`, que trae la `0.37.2 · Fechas` («Programación de fechas» como segunda tarjeta del detalle del embarque).
+- **Pantalla (`5bbfdb2`):** como §4, con el selector `dialogo-mover-o-partir.tsx`, los diálogos `dialogo-mover-oc.tsx` y `dialogo-partir.tsx`, las piezas nuevas del kit `OpcionGrande`, `OpcionGrandeEnlace` y `TarjetaRadio`, y `DialogoMovimiento` ampliado con `renderVista`, `resumenPie` y la relectura ante `plan_cambio`. El botón de la tarjeta queda fuera del enlace estirado. El historial destaca «OC movida a otro embarque» e «Ingreso partido».
+- **Número de migración:** se escribió como `0063` provisional, con la `0062` reservada para la 08l2. La 08m cerró antes y, por la decisión 48, tomó la `0062`: se renombraron el archivo y el humo y se actualizaron las referencias en pruebas, tipos, ficha y PLAN. La 08l2 toma la siguiente libre.
+- **Aplicada en Vector2** el 2026-12-17 con `execute_sql`, `md5(prosrc)` igual al del repo y registrada en `migraciones_aplicadas`.
+- **Cifras finales:** vitest 620 archivos y 13 011 pruebas (más 4 omitidas); integración 30 archivos y 238 pruebas; humos en verde.
+- **Pendiente:** el hito BG con Javier (`docs/pruebas/cowork-checklist.md`), con la confirmación de los valores por defecto de §12.

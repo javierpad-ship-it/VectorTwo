@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { EnlaceFila } from "@/components/ui/enlace-fila";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import type { EmbarqueApi, IngresoEmbarqueApi, SinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
 import { EstadoTarjetaBadge, ValidacionTexto } from "./insignias";
 import { Icono, type IconoTarjeta } from "./iconos-tarjeta";
@@ -18,6 +19,7 @@ import {
   textoPorIngresar,
   textoSinEmbarque,
 } from "./vista-tarjetas";
+import { puedeMoverOPartir } from "./vista-mover-partir";
 
 /** Estilo de las cifras y el desglose: `tarjeta` (UX 12: recuadros tintados del color del mes, con íconos) o `simple` (el detalle). */
 type VarianteIngreso = "simple" | "tarjeta";
@@ -172,7 +174,8 @@ const MUESTRA_COLORES = ["bg-mes-1", "bg-mes-2", "bg-mes-3", "bg-mes-4", "bg-mes
  * y viaje, las cifras grandes en recuadros tintados, el desglose por mes y por marca, la mini línea de tiempo en el color del mes y, al pie,
  * el estado de la validación en un recuadro gris. El color nunca va solo: el mes está escrito en «Entra al stock» (y la lista lo explica
  * con `LeyendaColorMes`). Toda la tarjeta lleva al detalle (`?embarque=id`): el título es el enlace y su `::after` cubre la tarjeta (no se
- * anidan enlaces). Sin botones dentro: se valida y se edita en el detalle. 08e: con `hrefVencido`, la insignia «Ingreso vencido» es un
+ * anidan enlaces). Se valida y se edita en el detalle; el único botón es «Mover o partir…» (08m §4.1, con `onMoverOPartir`), encima del enlace
+ * de la tarjeta (`relative z-10`), fuera del `<a>`. 08e: con `hrefVencido`, la insignia «Ingreso vencido» es un
  * enlace propio a la pestaña «Por cerrar» (encima del enlace de la tarjeta). La tarjeta es `@container`: el desglose y las cifras se
  * acomodan a su ancho, no al de la pantalla.
  */
@@ -182,6 +185,7 @@ export function TarjetaEmbarque({
   hoy,
   hrefVencido = null,
   pie = null,
+  onMoverOPartir = null,
 }: {
   embarque: EmbarqueApi;
   href: string;
@@ -189,10 +193,16 @@ export function TarjetaEmbarque({
   hrefVencido?: string | null;
   /** 08e («Por cerrar»): un pie propio con acciones, debajo de la validación y por encima del enlace de la tarjeta. */
   pie?: ReactNode;
+  /**
+   * 08m: abre el selector «Mover o partir…». El botón sale solo si el embarque tiene algo por ingresar o en borrador y su estado lo permite
+   * (`puedeMoverOPartir`); `null` = sin botón (quien no puede, o «Por cerrar»).
+   */
+  onMoverOPartir?: (() => void) | null;
 }) {
   const cancelado = e.estado === "cancelado";
   const vencidoEnlazado = hrefVencido !== null && e.ingreso.estado === "ingreso_vencido";
   const color = colorMesEmbarque(e);
+  const conMover = onMoverOPartir !== null && puedeMoverOPartir(e);
   return (
     <div
       className="@container group relative block h-full min-w-0 rounded-lg border border-borde bg-superficie shadow-sm transition-[border-color,box-shadow] focus-within:border-mes focus-within:ring-2 focus-within:ring-mes focus-within:ring-offset-2 focus-within:ring-offset-fondo hover:border-mes hover:shadow-md"
@@ -226,9 +236,16 @@ export function TarjetaEmbarque({
           <CifrasIngreso embarque={e} variante="tarjeta" />
           <DesgloseIngreso ingreso={e.ingreso} variante="tarjeta" />
           <MiniLineaTiempo puntos={puntosMiniLinea(e, hoy)} />
-          <footer className="mt-auto flex min-w-0 items-center gap-2 rounded-md bg-neutro-suave px-3 py-2">
-            <Icono nombre="info" className="h-4 w-4 shrink-0 text-tinta-suave" />
-            <ValidacionTexto validacion={e.validacion} cancelado={cancelado} />
+          <footer className="mt-auto flex min-w-0 flex-wrap items-center gap-2 rounded-md bg-neutro-suave px-3 py-2">
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              <Icono nombre="info" className="h-4 w-4 shrink-0 text-tinta-suave" />
+              <ValidacionTexto validacion={e.validacion} cancelado={cancelado} />
+            </span>
+            {conMover && (
+              <Button tamano="sm" variante="secundario" className="relative z-10 ml-auto shrink-0" onClick={() => onMoverOPartir?.()} aria-label={`Mover o partir el embarque ${e.codigo}`} data-mover-o-partir="">
+                Mover o partir…
+              </Button>
+            )}
           </footer>
           {pie && <div className="relative z-10 -mx-4 -mb-4 rounded-b-lg border-t border-borde bg-fondo/60 px-4 py-3">{pie}</div>}
         </div>

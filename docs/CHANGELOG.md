@@ -2,6 +2,32 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.38.0 · Embarques — 2026-12-17
+
+Ficha 08m (M8). Pedido de Javier del 2026-12-16: «tengo que poder mover OCs a otros contenedores o partir el contenedor para ingresos parciales». Versión menor porque trae funcionalidad nueva (regla de la decisión 491). Decisiones 526 a 539; hito BG del checklist, pendiente.
+
+### Cambios visibles
+
+- **Botón «Mover o partir…»** en Compras › Viajes y embarques › Embarques: en cada tarjeta de embarque, en la cabecera del detalle y en la barra que aparece al marcar filas de la tabla de asignaciones. Sale solo si el embarque tiene algo por ingresar (o en borrador) y está planificado o en tránsito; en uno recibido solo se puede mover. No sale en cancelados ni en la tarjeta «Sin embarque». Abre un diálogo chico con las opciones; desde la tarjeta, además, «Abrir el detalle». Todo se hace sin salir de la lista.
+- **Mover OC a otro embarque.** Se eligen una o varias OCs y se mueven enteras, con todas sus líneas y de todos sus paquetes en ese embarque, a otro embarque planificado o en tránsito (y, si se quiere, a uno de sus paquetes). El destino se busca por código, nombre, origen, viaje o mes y la lista va del mes más cercano al más lejano. Lo que ya ingresó se queda en el embarque de origen. El viaje de la compra no cambia: si el destino es de otro viaje, la vista previa lo avisa.
+- **Partir ingreso**, con la pregunta de cómo partir:
+  - *Mismo contenedor, una parte entra al stock más tarde*: se crea otra tanda (un paquete) del mismo embarque con su propia fecha de ingreso al stock; el contenedor y sus fechas no cambian.
+  - *Una parte viaja en otro contenedor*: se crea un embarque nuevo, que hereda el tipo y el viaje del original y nace planificado.
+  - Las OCs empiezan plegadas: «Toda la OC» parte todo lo pendiente; «Elegir líneas…» permite poner unidades línea por línea, con buscador por GML o marca. Un total fijo al pie dice cuánto se parte y cuánto queda.
+  - No se puede partir hacia un mes que ya está cargado en Venta y stock.
+- **Vista previa obligatoria.** Mover y Partir piden causa y motivo y no se aplican sin ver antes la vista previa: cuántas unidades pasan, de qué mes a qué mes, qué queda y cómo cambian las tarjetas, con avisos (viaje distinto, cambio de temporada, validación que caduca, embarque que queda vacío…). Si algo cambió mientras tanto, la pantalla vuelve a pedir la vista previa.
+- **Quién lo ve:** admin, planner, gerente de compras y comprador, igual que «Agregar compras». Si el comprador deja un embarque vacío, el aviso le dice que le pida al planner que lo cancele: cancelar sigue siendo de admin, planner y gerente de compras.
+- **Historial.** Los embarques tocados registran «OC movida a otro embarque» o «Ingreso partido», con causa, motivo, quién y cuándo. Mover o partir no cuenta como reprogramación del embarque.
+
+### Técnico
+
+- Rutas nuevas, las dos con `requireUser` y `?previsualizar=1`: `POST /api/compras/embarques/[id]/mover-oc` y `POST /api/compras/embarques/[id]/partir`. Al aplicar exigen siempre la `huella_plan` de la vista previa (`409 plan_cambio` si difiere). En Partir la huella cubre todos los datos del paquete o embarque nuevo.
+- Migración `0062_partir_embarque.sql` (marcador `08M1`), aplicada en Vector2 el 2026-12-17 con `execute_sql`, con `md5(prosrc)` igual al del repo y registrada en `migraciones_aplicadas`. Trae solo la función `embarque_partir(p_plan, p_actor)`: crea el paquete o el embarque y mueve las unidades en una sola transacción, todo o nada; `security invoker`, `search_path` vacío, `execute` solo para `service_role`. Humo `scripts/humo-0062.sql`. Se escribió como `0063` provisional y se renombró al cerrar porque la 08m cerró antes que la 08l2.
+- Mover no necesita migración: reutiliza `aplicar_movimiento_agrupador` con la acción `mover_oc`. Eventos nuevos `mover_oc` y `partir_ingreso`.
+- `GET /api/compras/embarques/[id]` devuelve ahora `{ embarque, k_prima }`, para que el aviso de mes cargado funcione también al entrar directo al detalle. `GET /api/compras/agrupadores/opciones` suma `embarques[].origen` y `paquetes[].periodo_ingreso`.
+- Lógica pura en `src/lib/compras/agrupadores/mover-partir.ts` (`planMoverOc`, `planPartir`); diálogos `dialogo-mover-o-partir.tsx`, `dialogo-mover-oc.tsx` y `dialogo-partir.tsx`.
+- Pruebas: vitest 620 archivos y 13 011 pruebas (más 4 omitidas); integración 30 archivos y 238 pruebas (incluidas `partir`, `partir-recepcion` y `mover-partir-servicio`); humos en verde. QA apta con observaciones (corregidas); seguridad sin bloqueantes ni importantes, tres menores corregidos o documentados en la ficha §13.3.
+
 ## 0.37.2 · Fechas — 2026-12-17
 
 Pedido de Javier: en el detalle de cada embarque, lo segundo que se ve tiene que ser la programación de fechas.

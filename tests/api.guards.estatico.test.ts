@@ -88,9 +88,10 @@ describe("el comprador solo escribe lo decidido (requireUser en escrituras y lec
     expect(violaciones, `Aperturas al comprador sin registrar o listas obsoletas:\n${describirViolaciones(violaciones)}\n`).toEqual([]);
   });
 
-  it("las 33 escrituras abiertas (decisiones 28, 88, 92, 100, 103, 104, 108, 109 y 121; 08g D-08g-1; 08e decisión 252; 08h decisiones 286 y 292) son exactamente las de compras: viajes, embarques, paquetes, agrupadores, viaje activo, importar, la OC, proveedores, fotos de línea, la captura manual (crear compra y editar sus borradores), reprogramar lo vencido y cambiar de etapa", () => {
-    // SEG 1 (decisión 509): la 34.ª, fuera de compras, es «Mi cuenta» (`POST /api/cuenta/clave`): cada persona cambia SU contraseña.
-    expect(ESCRITURAS_ABIERTAS_A_COMPRADOR.size).toBe(34);
+  it("las 35 escrituras abiertas (decisiones 28, 88, 92, 100, 103, 104, 108, 109 y 121; 08g D-08g-1; 08e decisión 252; 08h decisiones 286 y 292; 08m decisión 534) son exactamente las de compras: viajes, embarques, paquetes, agrupadores, viaje activo, importar, la OC, proveedores, fotos de línea, la captura manual (crear compra y editar sus borradores), reprogramar lo vencido y cambiar de etapa", () => {
+    // SEG 1 (decisión 509): la 36.ª, fuera de compras, es «Mi cuenta» (`POST /api/cuenta/clave`): cada persona cambia SU contraseña.
+    // 08m (decisión 534): «Mover OC» y «Partir ingreso» suman dos a las de embarques.
+    expect(ESCRITURAS_ABIERTAS_A_COMPRADOR.size).toBe(36);
     for (const clave of [...ESCRITURAS_ABIERTAS_A_COMPRADOR].filter((c) => c !== ESCRITURA_MI_CUENTA)) {
       expect(clave, clave).toMatch(/^src\/app\/api\/compras\/(?:route\.ts#|\[id\]\/route\.ts#|llegadas\/reprogramar\/route\.ts#|(?:agrupadores|embarques|paquetes|viajes|viaje-activo|importar|proveedores|\[id\]\/(?:oc|lineas|etapa))(?:\/|\/route\.ts))/);
       expect(clave, clave).toMatch(/#(?:POST|PUT|PATCH|DELETE)$/);

@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { Rol } from "@/lib/auth/roles";
+import { permisosAgrupadores } from "@/lib/compras/agrupadores/permisos";
 import {
   ETIQUETA_AVISO_AGRUPADOR,
   type AsignableApi,
@@ -26,6 +27,9 @@ import { DialogoCancelarAgrupador } from "./dialogo-cancelar";
 import { DialogoFechas } from "./dialogo-fechas";
 import { DialogoIngresoPaquete } from "./dialogo-ingreso-paquete";
 import { DialogoMoverPaquete } from "./dialogo-mover-paquete";
+import { SelectorMoverOPartir } from "./dialogo-mover-o-partir";
+import { DialogoMoverOc } from "./dialogo-mover-oc";
+import { DialogoPartir } from "./dialogo-partir";
 import { DialogoProgramarBarrer } from "./dialogo-programar-barrer";
 import { DialogoPasarPendientes } from "./dialogo-pasar-pendientes";
 import { DialogoQuitar } from "./dialogo-quitar";
@@ -42,6 +46,7 @@ import { lotesAlBarrer } from "./vista-barrer";
 import { fechaCorta } from "./vista-fechas";
 import { pideRelectura, textoErrorAccion } from "./vista-errores";
 import { TEXTO_PAQUETE_CERRADO, textoEmbarqueCerrado } from "./vista-por-cerrar";
+import { comprasDe, puedeMoverOPartir } from "./vista-mover-partir";
 
 type Dialogo =
   | { tipo: "editar" }
@@ -57,6 +62,9 @@ type Dialogo =
   | { tipo: "mover-paquete"; paquete: PaqueteApi }
   | { tipo: "cancelar-embarque" }
   | { tipo: "cancelar-paquete"; paquete: PaqueteApi }
+  | { tipo: "mover-o-partir"; asignaciones: AsignacionApi[] }
+  | { tipo: "mover-oc"; compras: string[] }
+  | { tipo: "partir"; asignaciones: string[] }
   | null;
 
 export type MensajeAgrupador = { tono: "exito" | "info" | "alerta"; texto: string; avisos?: string[] };
@@ -95,6 +103,7 @@ export function DetalleEmbarque({
   codigosEmbarque,
   codigosPaquete,
   hrefViaje,
+  kPrima = null,
   onRecargar,
   onMensaje,
 }: {
@@ -108,6 +117,8 @@ export function DetalleEmbarque({
   codigosEmbarque: readonly string[];
   codigosPaquete: readonly string[];
   hrefViaje: (id: string) => string;
+  /** 08m: último mes cargado (`k'`), para avisar en «Partir ingreso» antes de enviar; `null` = lo frena el servidor. */
+  kPrima?: string | null;
   /** Relee el detalle, la lista y las opciones tras una escritura. */
   onRecargar: () => void | Promise<void>;
   onMensaje: (m: MensajeAgrupador | null) => void;
@@ -118,6 +129,8 @@ export function DetalleEmbarque({
   const [seleccion, setSeleccion] = useState<ReadonlySet<string>>(new Set());
   const puedeCancelar = puedeCerrarOCancelar(rol);
   const enCurso = embarque.estado === "planificado" || embarque.estado === "en_transito";
+  // 08m: «Mover o partir…» para los cuatro roles (como agregar y quitar compras), si hay algo por ingresar y el estado lo permite.
+  const conMoverOPartir = permisosAgrupadores(rol).asignar && puedeMoverOPartir(embarque);
 
   const activas = embarque.asignaciones.filter((a) => !a.historica);
   const marcadas = activas.filter((a) => seleccion.has(a.id));
@@ -290,6 +303,11 @@ export function DetalleEmbarque({
             Pasar pendientes a…
           </Button>
         )}
+        {conMoverOPartir && (
+          <Button variante="secundario" onClick={() => setDialogo({ tipo: "mover-o-partir", asignaciones: [] })} data-mover-o-partir="">
+            Mover o partir…
+          </Button>
+        )}
         {puedeCancelar && embarque.estado !== "cancelado" && embarque.estado !== "recibido" && (
           <Button variante="peligro" onClick={() => setDialogo({ tipo: "cancelar-embarque" })}>
             Cancelar embarque
@@ -313,6 +331,11 @@ export function DetalleEmbarque({
           {enCurso && (
             <Button tamano="sm" variante="secundario" onClick={() => setDialogo({ tipo: "pendientes", asignaciones: marcadas })}>
               Pasar pendientes a…
+            </Button>
+          )}
+          {conMoverOPartir && (
+            <Button tamano="sm" variante="secundario" onClick={() => setDialogo({ tipo: "mover-o-partir", asignaciones: marcadas })}>
+              Mover o partir…
             </Button>
           )}
           <Button tamano="sm" variante="fantasma" onClick={() => setSeleccion(new Set())}>
@@ -442,6 +465,26 @@ export function DetalleEmbarque({
       )}
       {dialogo?.tipo === "mover-paquete" && (
         <DialogoMoverPaquete embarque={embarque} paquete={dialogo.paquete} opciones={opciones} onCerrar={cerrar} onRecargar={onRecargar} onAplicado={movimiento(`Paquete ${dialogo.paquete.codigo} pasado a otro embarque.`)} />
+      )}
+      {dialogo?.tipo === "mover-o-partir" && (
+        <SelectorMoverOPartir
+          embarque={embarque}
+          marcadas={dialogo.asignaciones.length}
+          onCerrar={cerrar}
+          onElegir={(o) => setDialogo(o === "mover" ? { tipo: "mover-oc", compras: comprasDe(dialogo.asignaciones) } : { tipo: "partir", asignaciones: dialogo.asignaciones.map((a) => a.id) })}
+        />
+      )}
+      {dialogo?.tipo === "mover-oc" && <DialogoMoverOc embarque={embarque} comprasIniciales={dialogo.compras} onCerrar={cerrar} onRecargar={onRecargar} onAplicado={(r, texto) => tras(mensajeDeMovimiento(texto, r))} />}
+      {dialogo?.tipo === "partir" && (
+        <DialogoPartir
+          embarque={embarque}
+          asignacionesIniciales={dialogo.asignaciones}
+          asignables={asignables}
+          kPrima={kPrima}
+          onCerrar={cerrar}
+          onRecargar={onRecargar}
+          onAplicado={(r, texto) => tras(mensajeDeMovimiento(texto, r))}
+        />
       )}
       {dialogo?.tipo === "cancelar-embarque" && (
         <DialogoCancelarAgrupador

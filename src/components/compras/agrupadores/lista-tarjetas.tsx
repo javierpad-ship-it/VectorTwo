@@ -25,6 +25,7 @@ export function ListaTarjetas({
   hoy: hoyDado,
   hrefVencido = null,
   porCerrarSinEmbarque = null,
+  onMoverOPartir = null,
 }: {
   embarques: readonly EmbarqueApi[];
   enlace: (e: EmbarqueApi) => string;
@@ -42,6 +43,8 @@ export function ListaTarjetas({
   hrefVencido?: string | null;
   /** 08e: la línea «… con ingreso vencido · Por cerrar» de la tarjeta «Sin embarque». */
   porCerrarSinEmbarque?: { texto: string; href: string } | null;
+  /** 08m: «Mover o partir…» en cada tarjeta que lo admite (`null` = sin botón). La tarjeta «Sin embarque» nunca lo lleva. */
+  onMoverOPartir?: ((e: EmbarqueApi) => void) | null;
 }) {
   const [hoyPropio] = useState(() => fechaLima());
   const hoy = hoyDado ?? hoyPropio;
@@ -51,7 +54,7 @@ export function ListaTarjetas({
   const corte = sinEmbarque ? posicionSinEmbarque(embarques) : embarques.length;
   const items: ReactNode[] = embarques.map((e) => (
     <li key={e.id} className="min-w-0">
-      <TarjetaEmbarque embarque={e} href={enlace(e)} hoy={hoy} hrefVencido={hrefVencido} />
+      <TarjetaEmbarque embarque={e} href={enlace(e)} hoy={hoy} hrefVencido={hrefVencido} onMoverOPartir={onMoverOPartir ? () => onMoverOPartir(e) : null} />
     </li>
   ));
   if (sinEmbarque)

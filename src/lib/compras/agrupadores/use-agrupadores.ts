@@ -22,20 +22,26 @@ import type {
   GuardarEmbarqueCuerpo,
   IngresoPaqueteCuerpo,
   GuardarPaqueteCuerpo,
+  MoverOcCuerpo,
+  PartirCuerpo,
   GuardarViajeCuerpo,
   OpcionesAgrupadoresApi,
   PlanFechasApi,
   PlanMovimientoApi,
   ReporteImportacionAgrupadoresApi,
   RespuestaAsignarViajeApi,
+  RespuestaEmbarqueApi,
   RespuestaEmbarquesApi,
   RespuestaMovimientoApi,
+  RespuestaPartirApi,
   RespuestaViajesApi,
   SinAgrupadorApi,
   TipoEmbarque,
   ValidarEmbarqueCuerpo,
   ViajeApi,
   ViajeDetalleApi,
+  VistaMoverOcApi,
+  VistaPartirApi,
 } from "./tipos-api";
 
 /**
@@ -115,12 +121,15 @@ export function useEmbarques(filtros: FiltrosEmbarques | null) {
   return useLectura<RespuestaEmbarquesApi>(filtros === null ? null : urlEmbarques(filtros), true);
 }
 
-/** Un embarque con sus paquetes y asignaciones; sin id no lee nada. */
+/** Un embarque con sus paquetes y asignaciones, y `k_prima`; sin id no lee nada. */
 export function useEmbarque(id: string | null) {
-  return useLectura<{ embarque: EmbarqueDetalleApi }>(id === null ? null : urlEmbarque(id));
+  return useLectura<RespuestaEmbarqueApi>(id === null ? null : urlEmbarque(id));
 }
 
-/** Selectores: viajes, embarques, paquetes, asignables y puertos ya usados. */
+/**
+ * Selectores: viajes, embarques, paquetes, asignables y puertos ya usados. Cada llamada lee al montarse: «Mover OC» (08m M-5) monta la suya al
+ * abrirse para tener la `revision` vigente del destino (una vieja daría `agrupador_cambio`, que no se reintenta).
+ */
 export function useOpciones(activo = true) {
   return useLectura<OpcionesAgrupadoresApi>(activo ? URL_OPCIONES : null);
 }
@@ -185,6 +194,20 @@ export const pasarPendientes = (embarqueId: string, cuerpo: PasarPendientes, pre
   api.post<ResultadoMovimiento>(ruta(`${urlEmbarque(embarqueId)}/pasar-pendientes`, previsualizar), cuerpo);
 export const moverPaquete = (paqueteId: string, cuerpo: MoverPaquete, previsualizar = false) =>
   api.post<ResultadoMovimiento>(ruta(`${urlPaquete(paqueteId)}/mover`, previsualizar), cuerpo);
+
+/**
+ * 08m: lleva una o varias OCs ENTERAS (todo lo que les falta ingresar en este embarque) a otro embarque. Con `previsualizar`, la
+ * `VistaMoverOcApi`; al aplicar, el servidor exige SIEMPRE la `huella_plan` de esa vista previa (sin ella o distinta, `409 plan_cambio`).
+ */
+export const moverOc = (embarqueId: string, cuerpo: MoverOcCuerpo, previsualizar = false) =>
+  api.post<VistaMoverOcApi | RespuestaMovimientoApi>(ruta(`${urlEmbarque(embarqueId)}/mover-oc`, previsualizar), cuerpo);
+/**
+ * 08m: parte lo que falta ingresar hacia un paquete nuevo del mismo embarque (`modo: "paquete"`) o un embarque nuevo (`modo: "embarque"`),
+ * todo o nada. Con `previsualizar`, la `VistaPartirApi` (no consume códigos); al aplicar, `huella_plan` obligatoria y `creado` con el id y el
+ * código reales.
+ */
+export const partirEmbarque = (embarqueId: string, cuerpo: PartirCuerpo, previsualizar = false) =>
+  api.post<VistaPartirApi | RespuestaPartirApi>(ruta(`${urlEmbarque(embarqueId)}/partir`, previsualizar), cuerpo);
 
 /** `true` si la respuesta de un movimiento es una vista previa (trae `huella_plan`) y no el resultado de escribir. */
 export const esPlan = (r: ResultadoMovimiento): r is PlanMovimientoApi | PlanFechasApi => "huella_plan" in r && "movimientos" in r;
