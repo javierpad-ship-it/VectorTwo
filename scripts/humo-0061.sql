@@ -133,9 +133,10 @@ insert into r (caso, ok) values
     exists (select 1 from public.necesidades_parametros where version = 1 and objetivo = 6.0 and reposicion = 3.0 and desde_offset = 1
               and hasta_offset = 7 and lead_meses = 2 and base_venta = 'decidido_o_propuesto' and usuario_nombre = 'Sistema'
               and perfil_id is null and nota is null)),
-  ('columnas y tipos de la ficha §2.3 (12, sin activo ni updated_at)',
+  -- Las 12 de la 0061 en su orden; la 0063 (08l2) suma tres al final (`fin_verano`, `fin_invierno`, `objetivo_fuera`): las comprueba humo-0063.
+  ('columnas y tipos de la ficha §2.3 (las 12 primeras, sin activo ni updated_at)',
     (select array_agg(column_name || ':' || udt_name || ':' || is_nullable || coalesce(':' || numeric_precision || ',' || numeric_scale, '') order by ordinal_position)
-       from information_schema.columns where table_schema = 'public' and table_name = 'necesidades_parametros')
+       from information_schema.columns where table_schema = 'public' and table_name = 'necesidades_parametros' and ordinal_position <= 12)
     = array['id:uuid:NO', 'version:int4:NO:32,0', 'objetivo:numeric:NO:3,1', 'reposicion:numeric:NO:3,1', 'desde_offset:int2:NO:16,0',
             'hasta_offset:int2:NO:16,0', 'lead_meses:int2:NO:16,0', 'base_venta:text:NO', 'nota:text:YES', 'perfil_id:uuid:YES',
             'usuario_nombre:text:NO', 'created_at:timestamptz:NO']),

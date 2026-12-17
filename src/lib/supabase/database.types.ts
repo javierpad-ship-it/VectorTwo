@@ -15,6 +15,12 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
+ * Actualizados A MANO el 2026-12-17 con la 0063 (M8 08l2, Necesidades por temporada; marcador `08L2`), PROVISIONALES: validada solo en la
+ * base local, todavia NO aplicada en `Vector2` (vector-two); al aplicarla se regeneran con `generate_typescript_types` y se quita esta
+ * marca. Agrega 3 columnas a `necesidades_parametros`: `fin_verano` y `fin_invierno` (smallint not null, default 4 y 9) y `objetivo_fuera`
+ * (numeric(3,1) not null, default 5.0): `number` en Row, opcionales en Insert y Update. `guardar_parametros_necesidades` mantiene firma y
+ * retorno. Lo comprueba `tests/integracion/deriva-tipos.int.test.ts` contra la base local migrada con la 0063.
+ *
  * Actualizados el 2026-12-17 con la 0062 (M8 08m E2, Partir ingreso; marcador `08M1`; escrita como 0063 provisional), APLICADA en
  * `Vector2` (vector-two) el 2026-12-17 con `execute_sql` (md5 de `prosrc` igual al del repo). El bloque lo escribio a mano `datos` antes
  * de aplicarla; regenerado despues con `generate_typescript_types`, el generador da la misma firma: `embarque_partir(p_plan, p_actor) ->
@@ -4143,11 +4149,14 @@ export type Database = {
           base_venta: string;
           created_at: string;
           desde_offset: number;
+          fin_invierno: number;
+          fin_verano: number;
           hasta_offset: number;
           id: string;
           lead_meses: number;
           nota: string | null;
           objetivo: number;
+          objetivo_fuera: number;
           perfil_id: string | null;
           reposicion: number;
           usuario_nombre: string;
@@ -4157,11 +4166,14 @@ export type Database = {
           base_venta: string;
           created_at?: string;
           desde_offset: number;
+          fin_invierno?: number;
+          fin_verano?: number;
           hasta_offset: number;
           id?: string;
           lead_meses: number;
           nota?: string | null;
           objetivo: number;
+          objetivo_fuera?: number;
           perfil_id?: string | null;
           reposicion: number;
           usuario_nombre: string;
@@ -4171,11 +4183,14 @@ export type Database = {
           base_venta?: string;
           created_at?: string;
           desde_offset?: number;
+          fin_invierno?: number;
+          fin_verano?: number;
           hasta_offset?: number;
           id?: string;
           lead_meses?: number;
           nota?: string | null;
           objetivo?: number;
+          objetivo_fuera?: number;
           perfil_id?: string | null;
           reposicion?: number;
           usuario_nombre?: string;
