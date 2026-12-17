@@ -15,7 +15,8 @@ const css = readFileSync("src/app/globals.css", "utf8");
 describe("botón principal: siempre se puede pulsar y dice qué falta", () => {
   it("DialogoMovimiento: solo se desactiva mientras trabaja; con datos que faltan marca la falta; sin plan, calcula la vista previa", () => {
     expect(dialogo).toContain("<Button onClick={pulsarPrincipal} disabled={accion.ocupado}>");
-    expect(dialogo).toMatch(/function pulsarPrincipal\(\) \{\s+if \(cuerpo === null\) \{\s+setPidioConFalta\(true\);\s+return;/);
+    // 08m: además de marcar la falta, avisa al formulario (`onFalta`) para que lleve el foco al campo con el problema.
+    expect(dialogo).toMatch(/function pulsarPrincipal\(\) \{\s+if \(cuerpo === null\) \{\s+setPidioConFalta\(true\);\s+onFalta\?\.\(\);\s+return;/);
     expect(dialogo).toContain("void (pidePrevia ? previsualizar() : aplicar());");
     // aplicar sigue exigiendo el plan vigente (huella) cuando la previa es obligatoria
     expect(dialogo).toContain("if (cuerpo === null || (planVigente === null && !previaOpcional)) return;");

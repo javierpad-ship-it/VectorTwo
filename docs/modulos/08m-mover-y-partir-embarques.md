@@ -526,7 +526,7 @@ El comprador mueve y parte cualquier embarque, sea o no su responsable: el permi
 | R-11 | Meses cerrados: Partir a un mes `≤ k'` da `sigue_vencida`. Mover a un destino con mes `≤ k'` se permite con el aviso `fecha_en_mes_cerrado`, y lo movido aparece en «Por cerrar» |
 | R-12 | Toda operación aplicada sube la `revision` de cada embarque del plan, así que **su validación de 08f queda desactualizada** por revisión, sin escribir en `compra_embarque_validaciones`. La vista previa avisa `validacion_caduca` por cada embarque con una validación abierta |
 | R-13 | Eventos: uno `mover_oc` o `partir_ingreso` por embarque del plan en `compra_agrupador_eventos`, con causa, motivo, resumen y la foto antes y después. Partir deja antes el `crear` del agrupador nuevo. Cada compra cuyas entregas o asignaciones cambiaron sube su revisión y deja su evento en `compra_eventos` (I5): `mover_entregas` en Mover y en Partir (b), `asignar_agrupador` en Partir (a) |
-| R-14 | Concurrencia: revisión de los embarques (`agrupador_cambio`, sin reintento), revisión de todas las compras con asignaciones activas en los embarques del plan (`compra_cambio`, con un reintento solo si la huella es idéntica; si no, `plan_cambio`). La huella de Partir cubre modo, fecha, mes, Ingreso CD y nombre |
+| R-14 | Concurrencia: revisión de los embarques (`agrupador_cambio`, sin reintento), revisión de todas las compras con asignaciones activas en los embarques del plan (`compra_cambio`, con un reintento solo si la huella es idéntica; si no, `plan_cambio`). La huella de Partir cubre modo, fecha, mes, Ingreso CD y **todos** los datos del agrupador nuevo (código, nombre, fechas, Zarpe, Arribo, hora, responsable, nota, origen, puerto y referencia; §13.3) |
 | R-15 | `huella_plan` obligatoria al aplicar **siempre**, en Mover y en Partir. Sin ella, o distinta, `409 plan_cambio` sin escribir |
 | R-16 | Permisos: las dos rutas son `requireUser` (los cuatro roles); sin sesión, `401`; con un origen ajeno, `403 origen_no_permitido`. Ninguna escritura directa: solo `.rpc(` |
 | R-17 | El viaje de la compra **no cambia** al moverla a un embarque de otro viaje o a uno local (aviso `viaje_distinto`; si el destino es de un viaje cerrado, también `viaje_cerrado`). El tipo del destino (local o importación) no se valida ni se avisa |
@@ -824,4 +824,31 @@ Siguen además vetables, sin cambio desde la versión anterior:
 - `huella_plan` de la vista previa siempre al aplicar;
 - `puede_cancelar` del aviso `origen_sin_pendiente`;
 - con `nuevo.codigo` nulo, «se numera al aplicar».
+
+### 13.3 Correcciones de QA y seguridad (`frontend`, 2026-12-17)
+
+- **«Mover OC» ya no se queda trabado con la revisión vieja del destino (QA, importante).** El diálogo lee las opciones con su propio `useOpciones()` y de ahí sale `revision_destino`. Ante un código de relectura (`agrupador_cambio`, `compra_cambio`, `plan_cambio`…), `DialogoMovimiento` llamaba solo al `onRecargar` de la pantalla, así que cada reintento volvía a mandar la revisión vieja y daba otra vez `409`. Ahora `DialogoMoverOc` le pasa `recargarConOpciones(lectura.recargar, onRecargar)`, que relee las dos cosas. Partir no lo necesita: no tiene lectura propia y su `revision` sale del detalle, que relee `onRecargar` (desde el detalle y desde la tarjeta).
+- **Partir lleva el foco al error (QA, a11y).** `DialogoMovimiento` acepta `onFalta`. Se llama cuando se pulsa «Ver vista previa» o el botón principal con el formulario incompleto, además del aviso en rojo al pie. En Partir, `llevarAlError` usa `focoDelErrorPartir`: despliega la OC del error, vacía el buscador si oculta esa línea y enfoca «Unidades a partir». El mensaje del error sale debajo de la línea y queda enlazado con `aria-describedby`; el campo lleva `aria-invalid`.
+- **La ayuda de los buscadores queda enlazada (QA, a11y).** `Field` solo enlaza su ayuda a `Input`, `Select` y `Textarea`. En «Buscar el destino» (Mover) y «Buscar líneas» (Partir), el `id` va con `idMensaje` y `CampoBusqueda` recibe `aria-describedby` a mano. `Field` no cambia: si reconociera `CampoBusqueda`, `form.tsx` y `campo-busqueda.tsx` se importarían entre sí.
+- **`k'` también entrando al detalle (QA).** Con `?embarque=` la lista no se lee, así que `kPrima` llegaba siempre nulo y el aviso «Elige un mes posterior a …» solo salía desde la tarjeta. `GET /api/compras/embarques/[id]` devuelve ahora `{ embarque, k_prima }`; `k_prima` es el mismo `kPrimaDe` que el detalle ya leía para las tarjetas, sin lecturas nuevas (`RespuestaEmbarqueApi`). La pantalla usa `kPrimaParaPartir(detalle, lista)`: primero el del detalle y, si no viene, el de la lista. Con `kPrima: null` no hay aviso y el mes cargado lo frena el servidor (`sigue_vencida`); hay prueba de `cuerpoPartir` para ese caso.
+- **R-14 · la huella de Partir cubre todo el agrupador nuevo (seguridad y QA).** Antes cubría modo, mes, fecha efectiva, Ingreso CD y nombre. Ahora suma, con las claves ordenadas, todo lo que se manda a `guardar_paquete` o `guardar_embarque`:
+  - en modo paquete: código, nombre, responsable, nota y fecha;
+  - en modo embarque: código, nombre, responsable, referencia, puerto, origen, nota, Ingreso CD, Zarpe, Arribo, inicio operativo, hora e ingreso al stock.
+
+  Si se aplica con un cuerpo que difiere en cualquiera de esos datos de lo que se vio, el resultado es `409 plan_cambio`. Lo prueban `tests/agrupadores.mover-partir.test.ts` (cada cambio da otra huella; el orden de las claves no la cambia) y el handler R-15.
+- **M-5 · `opciones` expone `origen` y `periodo_ingreso` al comprador, por decisión.** `GET /api/compras/agrupadores/opciones` (`requireUser`, los cuatro roles) trae `embarques[].origen` y `paquetes[].periodo_ingreso` para el buscador de destino de Mover. Son datos logísticos del agrupador (de dónde sale y en qué mes entra al stock), sin proveedor, precio ni costo, y los cuatro roles ya los ven en las tarjetas y el detalle.
+- **Recepción y Partir del mismo origen (seguridad): no aplica el riesgo, con evidencia.** `registrar_recepciones` toma la compra `for update`, compara su `revision` y la sube. `embarque_partir`, vía `aplicar_movimiento_agrupador`, bloquea las compras del plan y compara su `revision`. Además, al aplicar, el servicio vuelve a leer y a calcular lo pendiente. `tests/integracion/partir-recepcion.int.test.ts` (5 casos, Postgres local con la `0063`, meses de 2032) lo comprueba en cada caso:
+  1. Recepción confirmada entre la lectura del plan y la escritura: Partir da `compra_cambio` y no parte nada.
+  2. Recepción abierta y Partir a la vez: Partir espera la compra y da `compra_cambio`.
+  3. Partir abierto y recepción con la revisión de antes: la recepción espera y da `compra_cambio`, sin insertar.
+  4. Por el servicio, vista previa de 100 u, entran 30 y se aplica: `409 excede_pendiente` («tiene 70 u por ingresar; pediste 100»), sin escribir.
+  5. Por el servicio, vista previa de 40 u, entran 30 y se aplica: la huella es la misma y se aplica. Las 30 recibidas siguen en la asignación del origen.
+
+  En todos los casos se comprueba que no queda nada negativo: lo recibido no pasa de la entrega, de la asignación ni de la línea, y lo asignado no pasa de la entrega.
+- **Pruebas nuevas (QA):**
+  - `tests/agrupadores.mover-partir.topes.test.ts` (3): `MAX_OCS_MOVER = 200` (201 OCs dan `400`), `MAX_ITEMS_MOVIMIENTO = 2000` y `demasiadas_asignaciones` (`409` con su texto). El tope de asignaciones se baja a 1 solo en ese archivo.
+  - M9 (`max_entregas` en Mover, con la línea; con 23 entregas se aplica).
+  - M10 en el handler: el reintento tras `compra_cambio` con la misma huella aplica; si sigue, `plan_cambio`; si cambia el plan, `plan_cambio` sin llamar a la base; con el origen cambiado, `agrupador_cambio`.
+  - En la pantalla: relectura de opciones, foco y mensajes enlazados, buscadores, `k'` del detalle y `cuerpoPartir` con `kPrima: null`.
+  - `tests/ux7.vista-previa-movil.test.ts` admite la llamada a `onFalta` en `pulsarPrincipal`.
 

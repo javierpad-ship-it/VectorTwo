@@ -145,6 +145,52 @@ describe("POST /api/compras/embarques/[id]/mover-oc", () => {
     expect(escriturasAgr()).toEqual([]);
   });
 
+  it("M10 · la compra cambia después de la vista previa SIN cambiar el plan: reintenta UNA vez con la huella idéntica y aplica", async () => {
+    const vista = (await leer<VistaMoverOcApi>(await mover(CUERPO_MOVER, "?previsualizar=1"))).data;
+    let primera = true;
+    reemplazos.aplicar_movimiento_agrupador = () => {
+      if (!primera) return null;
+      primera = false;
+      // Otra pestaña tocó C-000101 entre la lectura y la escritura (otro dato, no lo que se mueve): la función dice `compra_cambio`.
+      const c = fila("compras", COMPRA_AGR.c101)!;
+      c.revision = Number(c.revision) + 1;
+      return { data: { ok: false, motivo: "compra_cambio" }, error: null };
+    };
+    const r = await mover({ ...CUERPO_MOVER, huella_plan: vista.huella_plan });
+    expect(r.status).toBe(200);
+    expect(llamadasRpc("aplicar_movimiento_agrupador")).toHaveLength(2);
+    expect(tablaDe("compra_agrupador_eventos").filter((e) => e.accion === "mover_oc")).toHaveLength(2);
+  });
+
+  it("M10 · si la función sigue diciendo `compra_cambio`, un solo reintento y 409 `plan_cambio`; sin escribir", async () => {
+    const vista = (await leer<VistaMoverOcApi>(await mover(CUERPO_MOVER, "?previsualizar=1"))).data;
+    reemplazos.aplicar_movimiento_agrupador = () => ({ data: { ok: false, motivo: "compra_cambio" }, error: null });
+    const r = await mover({ ...CUERPO_MOVER, huella_plan: vista.huella_plan });
+    expect([r.status, (await leer(r)).codigo]).toEqual([409, "plan_cambio"]);
+    expect(llamadasRpc("aplicar_movimiento_agrupador")).toHaveLength(2);
+    expect(tablaDe("compra_agrupador_eventos").filter((e) => e.accion === "mover_oc")).toEqual([]);
+  });
+
+  it("M10 · la compra cambia CAMBIANDO el plan (menos unidades por mover): 409 `plan_cambio` sin llamar a la base", async () => {
+    const vista = (await leer<VistaMoverOcApi>(await mover(CUERPO_MOVER, "?previsualizar=1"))).data;
+    expect(vista.unidades_movidas).toBe(300);
+    const c = fila("compras", COMPRA_AGR.c101)!;
+    c.revision = Number(c.revision) + 1;
+    fila("compra_entrega_asignaciones", ASIGNACION_AGR.l1NovP261101)!.unidades = 250;
+    const r = await mover({ ...CUERPO_MOVER, huella_plan: vista.huella_plan });
+    expect([r.status, (await leer(r)).codigo]).toEqual([409, "plan_cambio"]);
+    expect(llamadasRpc("aplicar_movimiento_agrupador")).toEqual([]);
+  });
+
+  it("M10 · si cambió el embarque de origen (revisión vieja): 409 `agrupador_cambio` sin escribir", async () => {
+    const vista = (await leer<VistaMoverOcApi>(await mover(CUERPO_MOVER, "?previsualizar=1"))).data;
+    const e = fila("compra_embarques", E.e261101)!;
+    e.revision = Number(e.revision) + 1;
+    const r = await mover({ ...CUERPO_MOVER, huella_plan: vista.huella_plan });
+    expect([r.status, (await leer(r)).codigo]).toEqual([409, "agrupador_cambio"]);
+    expect(llamadasRpc("aplicar_movimiento_agrupador")).toEqual([]);
+  });
+
   it("M13 · destino = origen: 400 de zod con el texto de la ficha", async () => {
     const r = await mover({ ...CUERPO_MOVER, embarque_destino_id: E.e261101 });
     expect(r.status).toBe(400);

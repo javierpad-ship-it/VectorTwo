@@ -130,6 +130,7 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
   renderVista,
   resumenPie,
   reprevisualizarSiCambia = false,
+  onFalta,
   children,
 }: {
   titulo: string;
@@ -168,6 +169,11 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
    * vista previa con el mismo formulario y avisa que hay que revisarla antes de aplicar otra vez.
    */
   reprevisualizarSiCambia?: boolean;
+  /**
+   * 08m: se llama cuando la persona pulsa «Ver vista previa» o el botón principal con el formulario incompleto (`cuerpo` nulo), además del
+   * aviso en rojo al pie: el formulario lleva el foco al campo con el problema (en Partir, despliega la OC y enfoca la línea).
+   */
+  onFalta?: () => void;
   children: ReactNode;
 }) {
   const accion = useAccion();
@@ -195,6 +201,7 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
   async function previsualizar() {
     if (cuerpo === null || firma === null) {
       setPidioConFalta(true);
+      onFalta?.();
       return;
     }
     setFase("previa");
@@ -243,6 +250,7 @@ export function DialogoMovimiento<C extends { huella_plan?: string }>({
   function pulsarPrincipal() {
     if (cuerpo === null) {
       setPidioConFalta(true);
+      onFalta?.();
       return;
     }
     void (pidePrevia ? previsualizar() : aplicar());

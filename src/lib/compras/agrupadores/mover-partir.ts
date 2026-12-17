@@ -641,8 +641,11 @@ export function planPartir(entrada: EntradaPartir, ctx: ContextoMovimiento): Res
   const efecto = [efectoDe(sim, origen, validaciones, null)];
   if (sinteticoEmbarque) efecto.push(efectoDe(sim, sinteticoEmbarque, validaciones, { codigo: entrada.modo === "embarque" ? (entrada.embarque.codigo ?? null) : null }));
 
-  // 6. Huella: la del movimiento más lo que define el agrupador nuevo (modo, mes, fecha, Ingreso CD y nombre; R-14).
-  const definicion = { modo: entrada.modo, mes, fecha_ingreso: nuevoVista.fecha_ingreso, ingreso_cd: nuevoVista.ingreso_cd ?? null, nombre: nuevoVista.nombre };
+  // 6. Huella: la del movimiento más TODO lo que define el agrupador nuevo (R-14): modo, mes, fecha de ingreso efectiva, Ingreso CD y cada
+  //    dato que se manda a `guardar_paquete` / `guardar_embarque` (código, nombre, fechas, Zarpe y Arribo, hora, responsable, nota, origen,
+  //    puerto y referencia), con las claves ordenadas. Aplicar con un cuerpo que difiere en cualquiera de ellos de lo que se vio da `plan_cambio`.
+  const datosNuevo = Object.fromEntries(Object.entries(nuevoFuncion).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  const definicion = { modo: entrada.modo, mes, fecha_ingreso: nuevoVista.fecha_ingreso, ingreso_cd: nuevoVista.ingreso_cd ?? null, nombre: nuevoVista.nombre, nuevo: datosNuevo };
   const huella = sha256Hex(`${plan.vista.huella_plan}|${JSON.stringify(definicion)}`);
 
   return {

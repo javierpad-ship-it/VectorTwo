@@ -10,7 +10,7 @@ import { useEmbarque } from "@/lib/compras/agrupadores/use-agrupadores";
 import { plural } from "@/lib/formato";
 import { DialogoMoverOc } from "./dialogo-mover-oc";
 import { DialogoPartir } from "./dialogo-partir";
-import { puedePartir, RAZON_NO_PARTIR } from "./vista-mover-partir";
+import { kPrimaParaPartir, puedePartir, RAZON_NO_PARTIR } from "./vista-mover-partir";
 
 export type OpcionMoverOPartir = "mover" | "partir";
 
@@ -106,5 +106,5 @@ export function MoverOPartirDesdeTarjeta({
     await Promise.all([detalle.recargar(), onRecargar()]);
   };
   if (paso === "mover") return <DialogoMoverOc embarque={datos} onAplicado={onAplicado} onCerrar={onCerrar} onRecargar={recargar} />;
-  return <DialogoPartir embarque={datos} asignables={asignables} kPrima={kPrima} onAplicado={onAplicado} onCerrar={onCerrar} onRecargar={recargar} />;
+  return <DialogoPartir embarque={datos} asignables={asignables} kPrima={kPrimaParaPartir(detalle.datos, { k_prima: kPrima })} onAplicado={onAplicado} onCerrar={onCerrar} onRecargar={recargar} />;
 }

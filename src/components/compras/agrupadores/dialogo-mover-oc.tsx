@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -51,7 +51,30 @@ export function DialogoMoverOc({
   onRecargar?: () => void | Promise<void>;
 }) {
   const lectura = useOpciones();
-  return <FormularioMoverOc embarque={embarque} comprasIniciales={comprasIniciales} opciones={lectura.datos} cargandoOpciones={lectura.cargando} errorOpciones={lectura.error} onReintentarOpciones={() => void lectura.recargar()} onAplicado={onAplicado} onCerrar={onCerrar} onRecargar={onRecargar} />;
+  return (
+    <FormularioMoverOc
+      embarque={embarque}
+      comprasIniciales={comprasIniciales}
+      opciones={lectura.datos}
+      cargandoOpciones={lectura.cargando}
+      errorOpciones={lectura.error}
+      onReintentarOpciones={() => void lectura.recargar()}
+      onAplicado={onAplicado}
+      onCerrar={onCerrar}
+      onRecargar={recargarConOpciones(lectura.recargar, onRecargar)}
+    />
+  );
+}
+
+/**
+ * Lo que hace el diálogo ante un código de relectura (`agrupador_cambio`, `compra_cambio`, `plan_cambio`…): relee la pantalla (`onRecargar`) Y
+ * sus propias opciones. El destino y su `revision` salen de la lectura del diálogo, no de la pantalla: si solo se releía la pantalla, cada
+ * reintento volvía a mandar la revisión vieja del destino y daba otra vez `409 agrupador_cambio` (QA de 08m).
+ */
+export function recargarConOpciones(recargarOpciones: () => unknown, onRecargar?: () => void | Promise<void>): () => Promise<void> {
+  return async () => {
+    await Promise.all([recargarOpciones(), onRecargar?.()]);
+  };
 }
 
 /** El formulario de «Mover OC» con las opciones ya leídas (separado para poder probarlo sin red). */
@@ -84,6 +107,8 @@ export function FormularioMoverOc({
   const [paqueteId, setPaqueteId] = useState("");
   const [causa, setCausa] = useState<CausaFecha | "">("");
   const [motivo, setMotivo] = useState("");
+  // `Field` solo enlaza su ayuda a `Input`, `Select` y `Textarea`: el buscador (`CampoBusqueda`) la enlaza a mano.
+  const idAyudaBusqueda = useId();
 
   const viajes = opciones?.viajes ?? [];
   const todos = destinosMover(opciones?.embarques ?? [], viajes, embarque.id, "");
@@ -196,8 +221,8 @@ export function FormularioMoverOc({
         <section aria-label="Embarque de destino" className="space-y-3">
           <h3 className="text-sm font-semibold">2. Embarque de destino</h3>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Buscar el destino" hint="Por código, nombre, origen, viaje o mes. Solo embarques planificados o en tránsito.">
-              <CampoBusqueda valor={busqueda} onCambiar={setBusqueda} onBorrar={() => setBusqueda("")} placeholder="Ej. 270201 o feb-2027" autoComplete="off" />
+            <Field label="Buscar el destino" hint="Por código, nombre, origen, viaje o mes. Solo embarques planificados o en tránsito." idMensaje={idAyudaBusqueda}>
+              <CampoBusqueda valor={busqueda} onCambiar={setBusqueda} onBorrar={() => setBusqueda("")} placeholder="Ej. 270201 o feb-2027" autoComplete="off" aria-describedby={idAyudaBusqueda} />
             </Field>
             <Field label="Embarque de destino" obligatorio hint={cargandoOpciones && !opciones ? "Leyendo los embarques…" : `${plural(filtrados.length, "embarque", "embarques")}, del que entra antes al que entra después.`}>
               <Select

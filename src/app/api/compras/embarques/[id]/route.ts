@@ -7,7 +7,10 @@ import { guardarEmbarque, leerEmbarque, usuarioDe } from "@/lib/compras/agrupado
 
 const NO_ENCONTRADO = "No encontramos ese embarque.";
 
-/** `GET /api/compras/embarques/[id]` (`requireUser`): el embarque con sus paquetes y todas sus asignaciones. `404 no_encontrado`. `{ embarque }`. */
+/**
+ * `GET /api/compras/embarques/[id]` (`requireUser`): el embarque con sus paquetes y todas sus asignaciones, y `k_prima` (último mes cargado
+ * en Venta y stock, o `null`). `404 no_encontrado`. `{ embarque, k_prima }`.
+ */
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { response } = await requireUser();
   if (response) return response;
@@ -16,7 +19,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   if (t.respuesta) return t.respuesta;
   const r = await leerEmbarque(supabaseAdmin(), t.id);
   if (r.respuesta) return r.respuesta;
-  return ok({ embarque: r.data });
+  return ok(r.data);
 }
 
 /**

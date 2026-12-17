@@ -1095,7 +1095,7 @@ export async function listarEmbarques(d: Db, usuario: UsuarioAgrupadores, q: Emb
 }
 
 /** El detalle de un embarque ya leído: sus paquetes y todas sus asignaciones (las históricas, marcadas). */
-async function detalleDe(d: Db, id: string): Promise<Salida<EmbarqueDetalleApi>> {
+async function detalleConK(d: Db, id: string): Promise<Salida<{ embarque: EmbarqueDetalleApi; k_prima: Mes | null }>> {
   const [w, nombres, k, abiertas, historial, cierres] = await Promise.all([
     mundoAlcanzado(d, { embarques: [id] }),
     nombresDeCatalogo(d),
@@ -1115,11 +1115,19 @@ async function detalleDe(d: Db, id: string): Promise<Salida<EmbarqueDetalleApi>>
   const resumenes = await cargarResumenes(d, w.data, [id]);
   if (resumenes.respuesta) return falla(resumenes.respuesta);
   conTarjetas(w.data, nombres.data, k.data, abiertas.data);
-  return listo(embarqueDetalleApi(w.data, e, nombres.data, historial.data, cierres.data));
+  return listo({ embarque: embarqueDetalleApi(w.data, e, nombres.data, historial.data, cierres.data), k_prima: k.data });
 }
 
-/** `GET /api/compras/embarques/[id]`. */
-export const leerEmbarque = detalleDe;
+async function detalleDe(d: Db, id: string): Promise<Salida<EmbarqueDetalleApi>> {
+  const r = await detalleConK(d, id);
+  return r.respuesta ? falla(r.respuesta) : listo(r.data.embarque);
+}
+
+/**
+ * `GET /api/compras/embarques/[id]`: el detalle y `k'` (el último mes cargado en Venta y stock, que el detalle ya lee para las tarjetas). La
+ * pantalla lo usa para avisar en «Partir ingreso» que no se puede partir a ese mes ni antes, también cuando se entra directo al detalle.
+ */
+export const leerEmbarque = detalleConK;
 
 /** `GET /api/compras/agrupadores/opciones`: los selectores (viajes, embarques y paquetes vigentes, asignables y puertos ya usados). */
 export async function leerOpciones(d: Db): Promise<Salida<OpcionesAgrupadoresApi>> {

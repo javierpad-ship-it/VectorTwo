@@ -293,6 +293,18 @@ export function resumenPartir(ocs: readonly OcPartir[], escritas: Readonly<Recor
   return { items, error, errorEn, total: items.reduce((t, i) => t + i.unidades, 0), ocs: comprasPartidas.size, quedan, mesesQuedan: [...mesesQuedan].sort() };
 }
 
+/**
+ * A dónde llevar el foco cuando la persona pulsa con un error en las unidades (`errorEn`): la OC que hay que desplegar y si el buscador oculta
+ * esa línea (entonces se vacía). `null` si no hay error de línea.
+ */
+export function focoDelErrorPartir(ocs: readonly OcPartir[], errorEn: string | null, busqueda: string): { compra_id: string; asignacion_id: string; limpiarBusqueda: boolean } | null {
+  if (errorEn === null) return null;
+  const oc = ocs.find((o) => o.lineas.some((l) => l.asignacion.id === errorEn));
+  if (!oc) return null;
+  const visible = filtrarPartir(ocs, busqueda).some((o) => o.lineas.some((l) => l.asignacion.id === errorEn));
+  return { compra_id: oc.compra_id, asignacion_id: errorEn, limpiarBusqueda: !visible };
+}
+
 /** El total fijo al pie: «Partes 650 u de 2 OCs; quedan 1,150 u en ene-2027». */
 export function textoTotalPartir(r: Pick<ResumenPartir, "total" | "ocs" | "quedan" | "mesesQuedan">): string {
   if (r.total === 0) return "Todavía no eliges qué partir: marca «Toda la OC» o usa «Elegir líneas…».";
@@ -310,6 +322,14 @@ export function filtrarPartir(ocs: readonly OcPartir[], texto: string): OcPartir
   return ocs
     .map((o) => ({ ...o, lineas: o.lineas.filter((l) => [l.asignacion.linea.gml, l.asignacion.linea.marca, l.asignacion.linea.agrupacion_marca].some((x) => x !== null && normalizar(x).includes(q))) }))
     .filter((o) => o.lineas.length > 0);
+}
+
+/**
+ * `k'` para Partir: el que trae el detalle del embarque (`GET …/embarques/[id]`) y, si no viene (un servidor de antes), el de la lista de
+ * tarjetas. Con `?embarque=` la lista no se lee: sin el del detalle, el aviso «Elige un mes posterior a …» solo salía desde la tarjeta.
+ */
+export function kPrimaParaPartir(detalle: { k_prima?: string | null } | null | undefined, lista: { k_prima?: string | null } | null | undefined): string | null {
+  return detalle?.k_prima ?? lista?.k_prima ?? null;
 }
 
 // ─── Partir: el agrupador nuevo ───

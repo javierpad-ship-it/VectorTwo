@@ -15,7 +15,7 @@
  *   POST   /api/compras/viajes/[id]/compras                 → RespuestaAsignarViajeApi
  *   GET    /api/compras/embarques                           → RespuestaEmbarquesApi (08f: `{ embarques, k_prima, sin_embarque }`)
  *   POST   /api/compras/embarques                           → { embarque: EmbarqueApi }
- *   GET·PATCH /api/compras/embarques/[id]                   → { embarque: EmbarqueDetalleApi }
+ *   GET·PATCH /api/compras/embarques/[id]                   → { embarque: EmbarqueDetalleApi } (GET suma `k_prima`, 08m)
  *   POST   /api/compras/embarques/[id]/estado               → { embarque: EmbarqueDetalleApi }
  *   POST   /api/compras/embarques/[id]/paquetes · /api/compras/paquetes/[id] (POST·PATCH) → { embarque: EmbarqueDetalleApi }
  *   POST   /api/compras/paquetes/[id]/estado                → { embarque: EmbarqueDetalleApi }
@@ -557,6 +557,9 @@ export type SinEmbarqueApi = { por_ingresar: number; compras: number; por_mes: {
 
 /** `GET /api/compras/embarques` (08f): la lista en el orden de las tarjetas, `k'` (último mes publicado) y el resumen «Sin embarque». */
 export type RespuestaEmbarquesApi = { embarques: EmbarqueApi[]; k_prima: Mes | null; sin_embarque: SinEmbarqueApi };
+
+/** `GET /api/compras/embarques/[id]`: el detalle y `k'` (08m: el aviso «Elige un mes posterior a …» de Partir, también entrando directo al detalle). */
+export type RespuestaEmbarqueApi = { embarque: EmbarqueDetalleApi; k_prima: Mes | null };
 
 /** Cuerpo de `POST /api/compras/embarques/[id]/validacion` (el esquema es `validarEmbarqueSchema`). `huella` = `ingreso.huella` que se vio. */
 export type ValidarEmbarqueCuerpo = { revision: number; huella: string; nota?: string };

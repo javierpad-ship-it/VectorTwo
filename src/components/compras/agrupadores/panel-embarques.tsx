@@ -17,6 +17,7 @@ import { FiltrosEmbarques } from "./filtros-embarques";
 import { ListaTarjetas } from "./lista-tarjetas";
 import { ModalEmbarque } from "./modal-embarque";
 import { textoErrorAccion } from "./vista-errores";
+import { kPrimaParaPartir } from "./vista-mover-partir";
 import { mioEfectivo, esMio, filtrarEmbarques, viajeParaApi } from "./vista-agrupadores";
 import { textoVencidoSinEmbarque } from "./vista-por-cerrar";
 import { conteosPendiente, filtrarTarjetas, muestraSinEmbarque, opcionesMesIngreso, partesCabecera, resumenTarjetas } from "./vista-tarjetas";
@@ -107,7 +108,7 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
             codigosEmbarque={(ctx.opciones?.embarques ?? []).map((e) => e.codigo)}
             codigosPaquete={(ctx.opciones?.paquetes ?? []).map((p) => p.codigo)}
             hrefViaje={(id) => ctx.href({ pestana: "viajes", viaje: id, embarque: null })}
-            kPrima={lista.datos?.k_prima ?? null}
+            kPrima={kPrimaParaPartir(detalle.datos, lista.datos)}
             onRecargar={recargarTodo}
             onMensaje={ctx.setMensaje}
           />

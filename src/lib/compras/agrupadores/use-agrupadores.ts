@@ -30,6 +30,7 @@ import type {
   PlanMovimientoApi,
   ReporteImportacionAgrupadoresApi,
   RespuestaAsignarViajeApi,
+  RespuestaEmbarqueApi,
   RespuestaEmbarquesApi,
   RespuestaMovimientoApi,
   RespuestaPartirApi,
@@ -120,9 +121,9 @@ export function useEmbarques(filtros: FiltrosEmbarques | null) {
   return useLectura<RespuestaEmbarquesApi>(filtros === null ? null : urlEmbarques(filtros), true);
 }
 
-/** Un embarque con sus paquetes y asignaciones; sin id no lee nada. */
+/** Un embarque con sus paquetes y asignaciones, y `k_prima`; sin id no lee nada. */
 export function useEmbarque(id: string | null) {
-  return useLectura<{ embarque: EmbarqueDetalleApi }>(id === null ? null : urlEmbarque(id));
+  return useLectura<RespuestaEmbarqueApi>(id === null ? null : urlEmbarque(id));
 }
 
 /**

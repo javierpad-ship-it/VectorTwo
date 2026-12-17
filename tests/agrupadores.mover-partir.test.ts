@@ -209,6 +209,29 @@ describe("planMoverOc (§3.5; casos M de §5.1)", () => {
     expect(detalleDe(r, "queda_lo_ingresado")).toContain("OC 4502 ya ingresó todo en 270101: no se mueve nada de ella.");
   });
 
+  it("M9 · una línea con 24 entregas y un destino en un mes nuevo: `max_entregas` con la línea; con 23, se aplica", () => {
+    // l1 de la OC 4501: ene (600 en 270101 + 10 sin embarque, que se quedan), feb (100 en 270201) y `extra` entregas de 10 u sin embarque en
+    // meses lejanos. Mover la OC a 261201 (dic-26, mes nuevo para l1) deja la de ene con 10 y crea la de dic. l2 queda fuera (histórica).
+    const conEntregas = (extra: number): ContextoMovimiento => {
+      const base = ctxM();
+      const meses = Array.from({ length: extra }, (_, i) => `${2028 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`);
+      return {
+        ...base,
+        lineas: base.lineas.map((l) => (l.id === LINEA_M.l1 ? { ...l, unidades: 710 + extra * 10 } : l.id === LINEA_M.l2 ? { ...l, activo: false } : l)),
+        entregas: [
+          ...base.entregas.map((e) => (e.linea_id === LINEA_M.l1 && e.periodo === "2027-01" ? { ...e, unidades: 610 } : e)),
+          ...meses.map((periodo, i) => ({ id: `m9-${i}`, linea_id: LINEA_M.l1, periodo, unidades: 10, origen: "manual" as const })),
+        ],
+      };
+    };
+    const destino = { embarque_destino_id: E.e261201, validaciones_abiertas: [] };
+    const r = rechazo(moverOc(destino, conEntregas(22)));
+    expect(r?.motivo).toBe("max_entregas");
+    expect((r as { detalle?: string }).detalle).toBe("La línea llegaría a 25 entregas: el máximo es 24.");
+    const bien = ok(moverOc(destino, conEntregas(21)));
+    expect(bien.vista.unidades_movidas).toBe(600);
+  });
+
   it("M11 · a un destino de un mes ya cargado se permite con `fecha_en_mes_cerrado`", () => {
     const r = ok(moverOc({ embarque_destino_id: E.e261102 }));
     expect(avisos(r)).toContain("fecha_en_mes_cerrado");
@@ -351,6 +374,41 @@ describe("planPartir · mismo contenedor (modo paquete)", () => {
     expect(ok(partirPaquete({}, { fecha_ingreso_stock: "2027-03-12" })).vista.huella_plan).not.toBe(a);
     expect(ok(partirPaquete({}, { nombre: "Tanda B" })).vista.huella_plan).not.toBe(a);
     expect(ok(partirEmbarque({}, { fecha_llegada_estimada: "2027-03-10" })).vista.huella_plan).not.toBe(a);
+  });
+
+  it("R-14 · la huella cubre TODOS los datos del agrupador nuevo: cambiar cualquiera (código, fechas, Zarpe, Arribo, hora, responsable, nota, origen, puerto, referencia) la cambia", () => {
+    const responsable = "c0000000-0000-4000-8000-000000000001";
+    const paquete = ok(partirPaquete()).vista.huella_plan;
+    const cambiosPaquete: Record<string, string>[] = [{ codigo: "TANDA-2" }, { nota: "Segunda tanda" }, { responsable_id: responsable }];
+    for (const c of cambiosPaquete) expect(ok(partirPaquete({}, c)).vista.huella_plan, JSON.stringify(c)).not.toBe(paquete);
+
+    const embarque = ok(partirEmbarque()).vista.huella_plan;
+    expect(ok(partirEmbarque()).vista.huella_plan).toBe(embarque);
+    const cambiosEmbarque: Record<string, string>[] = [
+      { codigo: "PARTE-2" },
+      { nombre: "Otro nombre" },
+      { fecha_salida_estimada: "2027-01-10" },
+      { fecha_puerto_estimada: "2027-01-30" },
+      { fecha_inicio_operativo_estimada: "2027-02-06" },
+      { fecha_inicio_operativo_estimada: "2027-02-06", hora_inicio_operativo: "09:30" },
+      { fecha_ingreso_estimada: "2027-02-07" },
+      { responsable_id: responsable },
+      { nota: "Va en el buque siguiente" },
+      { origen: "Almacén Callao" },
+      { puerto_embarque: "Ningbo" },
+      { referencia_logistica: "BL-0002" },
+    ];
+    const vistas = new Set([embarque]);
+    for (const c of cambiosEmbarque) {
+      const h = ok(partirEmbarque({}, c)).vista.huella_plan;
+      expect(h, JSON.stringify(c)).not.toBe(embarque);
+      vistas.add(h);
+    }
+    // Cada cambio da una huella distinta (la hora suma a la fecha del inicio operativo).
+    expect(vistas.size).toBe(cambiosEmbarque.length + 1);
+    // El orden de las claves del cuerpo no cambia la huella.
+    const conOrden = ok(partirEmbarque({}, { referencia_logistica: "BL-0002", origen: "Almacén Callao" })).vista.huella_plan;
+    expect(ok(partirEmbarque({}, { origen: "Almacén Callao", referencia_logistica: "BL-0002" })).vista.huella_plan).toBe(conOrden);
   });
 
   it("el código pedido viaja en el plan de la función y se muestra en la vista", () => {

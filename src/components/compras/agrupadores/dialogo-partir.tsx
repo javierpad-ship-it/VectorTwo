@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CampoBusqueda } from "@/components/ui/campo-busqueda";
@@ -30,6 +30,7 @@ import {
   cuerpoPartir,
   estadoOcPartir,
   filtrarPartir,
+  focoDelErrorPartir,
   formEmbarqueInicial,
   formPaqueteInicial,
   marcarOcPartir,
@@ -105,6 +106,34 @@ export function DialogoPartir({
   const esLocal = embarque.tipo === "local";
   const ponerPaquete = <K extends keyof FormPaqueteNuevo>(k: K, v: FormPaqueteNuevo[K]) => setPaquete((f) => ({ ...f, [k]: v }));
   const ponerNuevo = <K extends keyof FormEmbarqueNuevo>(k: K, v: FormEmbarqueNuevo[K]) => setNuevo((f) => ({ ...f, [k]: v }));
+  // A11y (QA de 08m): pulsar con un error en las unidades despliega la OC, enfoca esa línea y su mensaje queda enlazado con `aria-describedby`.
+  const idBase = useId();
+  const idCampoLinea = (asignacionId: string) => `${idBase}-u-${asignacionId}`;
+  const idErrorLinea = (asignacionId: string) => `${idBase}-e-${asignacionId}`;
+  const idAyudaBusqueda = `${idBase}-ayuda-busqueda`;
+  const focoPendiente = useRef<string | null>(null);
+  // Después de cada render: si se pidió el foco a una línea que aún no estaba desplegada, se le da en cuanto existe (sin `setState`).
+  useEffect(() => {
+    const id = focoPendiente.current;
+    if (id === null) return;
+    const campo = document.getElementById(idCampoLinea(id));
+    if (campo) {
+      focoPendiente.current = null;
+      campo.focus();
+    }
+  });
+  function llevarAlError() {
+    const foco = focoDelErrorPartir(ocs, resumen.errorEn, busqueda);
+    if (foco === null) return;
+    const campo = document.getElementById(idCampoLinea(foco.asignacion_id));
+    if (campo && !foco.limpiarBusqueda) {
+      campo.focus();
+      return;
+    }
+    focoPendiente.current = foco.asignacion_id;
+    if (foco.limpiarBusqueda) setBusqueda("");
+    setDesplegadas((x) => new Set(x).add(foco.compra_id));
+  }
   const alternarDespliegue = (id: string) =>
     setDesplegadas((s) => {
       const x = new Set(s);
@@ -125,6 +154,7 @@ export function DialogoPartir({
       textoAplicar={resumen.total > 0 ? `Partir ${unidades(resumen.total)} u` : "Partir"}
       pista={pista}
       reprevisualizarSiCambia
+      onFalta={llevarAlError}
       resumenPie={
         <p className="font-medium text-tinta" aria-live="polite" data-total-partir="">
           {textoTotalPartir(resumen)}
@@ -163,8 +193,8 @@ export function DialogoPartir({
         <section aria-label="Qué se parte" className="space-y-2">
           <h3 className="text-sm font-semibold">2. Qué se parte</h3>
           <p className="text-xs text-tinta-suave">Marca «Toda la OC» para partir todo lo que le falta ingresar, o usa «Elegir líneas…» para poner unidades por línea.</p>
-          <Field label="Buscar líneas" hint="Por GML o marca: despliega las OCs que tienen coincidencias.">
-            <CampoBusqueda valor={busqueda} onCambiar={setBusqueda} onBorrar={() => setBusqueda("")} placeholder="Ej. DENIM o ALFA" autoComplete="off" />
+          <Field label="Buscar líneas" hint="Por GML o marca: despliega las OCs que tienen coincidencias." idMensaje={idAyudaBusqueda}>
+            <CampoBusqueda valor={busqueda} onCambiar={setBusqueda} onBorrar={() => setBusqueda("")} placeholder="Ej. DENIM o ALFA" autoComplete="off" aria-describedby={idAyudaBusqueda} />
           </Field>
           {ocs.length === 0 ? (
             <p className="text-sm text-tinta-suave">Este embarque no tiene nada por ingresar que se pueda partir.</p>
@@ -183,6 +213,9 @@ export function DialogoPartir({
                   onMarcar={(marcar) => setEscritas((x) => marcarOcPartir(ocs.find((y) => y.compra_id === o.compra_id) ?? o, x, marcar))}
                   onEscribir={(id, v) => setEscritas((x) => ({ ...x, [id]: v }))}
                   errorEn={resumen.errorEn}
+                  error={resumen.error}
+                  idCampo={idCampoLinea}
+                  idError={idErrorLinea}
                 />
               ))}
             </ul>
@@ -304,7 +337,7 @@ export function DialogoPartir({
  * sus líneas con «Unidades a partir». `oc` trae las líneas visibles (con el buscador, solo las que coinciden); `completa`, todas (marcar la OC
  * entera marca también las que la búsqueda oculta).
  */
-function FilaOcPartir({
+export function FilaOcPartir({
   oc,
   completa,
   escritas,
@@ -313,6 +346,9 @@ function FilaOcPartir({
   onMarcar,
   onEscribir,
   errorEn,
+  error = null,
+  idCampo,
+  idError,
 }: {
   oc: OcPartir;
   completa: OcPartir;
@@ -322,6 +358,11 @@ function FilaOcPartir({
   onMarcar: (marcar: boolean) => void;
   onEscribir: (asignacionId: string, valor: string) => void;
   errorEn: string | null;
+  /** El mensaje del error de `errorEn` (va debajo de esa línea, enlazado con `aria-describedby`). */
+  error?: string | null;
+  /** `id` del campo «Unidades a partir» de una línea (el destino del foco) y del mensaje de su error. */
+  idCampo: (asignacionId: string) => string;
+  idError: (asignacionId: string) => string;
 }) {
   const estado = estadoOcPartir(completa, escritas);
   return (
@@ -368,11 +409,13 @@ function FilaOcPartir({
                 </span>
                 <span className="flex items-center gap-1.5">
                   <Input
+                    id={idCampo(id)}
                     inputMode="numeric"
                     value={escritas[id] ?? ""}
                     onChange={(e) => onEscribir(id, e.target.value)}
                     aria-label={`Unidades a partir de ${l.texto}, ${oc.rotulo}`}
                     aria-invalid={conError || undefined}
+                    aria-describedby={conError && error ? idError(id) : undefined}
                     placeholder="0"
                     className="w-24 text-right num"
                     autoComplete="off"
@@ -382,6 +425,11 @@ function FilaOcPartir({
                     Todo
                   </Button>
                 </span>
+                {conError && error && (
+                  <span id={idError(id)} className="block w-full text-xs font-medium text-alerta">
+                    {error}
+                  </span>
+                )}
               </li>
             );
           })}

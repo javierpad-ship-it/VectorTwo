@@ -5,8 +5,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DetalleEmbarque } from "../src/components/compras/agrupadores/detalle-embarque";
 import { SelectorMoverOPartir } from "../src/components/compras/agrupadores/dialogo-mover-o-partir";
-import { FormularioMoverOc } from "../src/components/compras/agrupadores/dialogo-mover-oc";
-import { DialogoPartir } from "../src/components/compras/agrupadores/dialogo-partir";
+import { FormularioMoverOc, recargarConOpciones } from "../src/components/compras/agrupadores/dialogo-mover-oc";
+import { DialogoPartir, FilaOcPartir } from "../src/components/compras/agrupadores/dialogo-partir";
+import { pideRelectura } from "../src/components/compras/agrupadores/vista-errores";
 import { EventoAgrupador } from "../src/components/compras/agrupadores/historial";
 import { ListaTarjetas } from "../src/components/compras/agrupadores/lista-tarjetas";
 import { TarjetaEmbarque } from "../src/components/compras/agrupadores/tarjeta-embarque";
@@ -20,8 +21,10 @@ import {
   estadoOcPartir,
   etiquetaDestino,
   filtrarPartir,
+  focoDelErrorPartir,
   formEmbarqueInicial,
   formPaqueteInicial,
+  kPrimaParaPartir,
   marcarOcPartir,
   nombreParteDos,
   nombreTandaPropuesto,
@@ -344,6 +347,39 @@ describe("Partir: qué se parte, por unidades por línea (§4.4, decisión 527)"
     });
   });
 
+  it("sin `k'` (`kPrima: null`) no hay aviso de mes cargado: la fecha de nov-2026 arma el cuerpo y lo frena el servidor", () => {
+    const e = detalle();
+    const l = ocs();
+    const resumen = resumenPartir(l, marcarOcPartir(l[1], {}, true));
+    const base = { embarque: e, resumen, paquete: { ...formPaqueteInicial(e), fecha: "2026-11-05" }, nuevo: { ...formEmbarqueInicial(e, asignables), llegada: "2026-11-25" }, causa: "cola_conteo" as const, motivo: "Una parte entra después", kPrima: null };
+    const paquete = cuerpoPartir({ ...base, modo: "paquete" });
+    expect(paquete.errores).toEqual({});
+    expect(paquete.pista).toBeUndefined();
+    expect(paquete.cuerpo?.modo).toBe("paquete");
+    const embarque = cuerpoPartir({ ...base, modo: "embarque", nuevo: { ...base.nuevo, zarpe: "" } });
+    expect(embarque.errores).toEqual({});
+    expect(embarque.cuerpo?.modo).toBe("embarque");
+    // Con `k'`, las mismas fechas sí avisan.
+    expect(cuerpoPartir({ ...base, modo: "paquete", kPrima: "2026-11" }).errores.fecha).toBe("Elige un mes posterior a nov-2026: ese ya está cargado.");
+  });
+
+  it("`k'` para Partir: el del detalle del embarque (entrando con ?embarque=) y, si no viene, el de la lista", () => {
+    expect(kPrimaParaPartir({ k_prima: "2026-11" }, null)).toBe("2026-11");
+    expect(kPrimaParaPartir({ k_prima: "2026-11" }, { k_prima: "2026-10" })).toBe("2026-11");
+    expect(kPrimaParaPartir({}, { k_prima: "2026-10" })).toBe("2026-10");
+    expect(kPrimaParaPartir({ k_prima: null }, { k_prima: "2026-10" })).toBe("2026-10");
+    expect(kPrimaParaPartir(null, null)).toBeNull();
+  });
+
+  it("foco del error: la OC a desplegar y si el buscador oculta la línea; sin error de línea, nada", () => {
+    const l = ocs();
+    expect(focoDelErrorPartir(l, null, "")).toBeNull();
+    expect(focoDelErrorPartir(l, a2().id, "")).toEqual({ compra_id: COMPRA_AGR.c101, asignacion_id: a2().id, limpiarBusqueda: false });
+    expect(focoDelErrorPartir(l, a2().id, "beta")).toEqual({ compra_id: COMPRA_AGR.c101, asignacion_id: a2().id, limpiarBusqueda: false });
+    expect(focoDelErrorPartir(l, a2().id, "casaca")).toEqual({ compra_id: COMPRA_AGR.c101, asignacion_id: a2().id, limpiarBusqueda: true });
+    expect(focoDelErrorPartir(l, "no-existe", "")).toBeNull();
+  });
+
   it("el cuerpo del embarque nuevo: hereda las fechas del origen, el zarpe no pasa del Ingreso CD y el código vacío no se manda", () => {
     const e = detalle();
     const l = ocs();
@@ -495,6 +531,28 @@ describe("render: «Mover OC a otro embarque»", () => {
     expect(h).toContain("Elige al menos una OC.");
   });
 
+  it("a11y: la ayuda del buscador de destino queda enlazada con `aria-describedby`", () => {
+    const h = html(createElement(FormularioMoverOc, props));
+    const id = h.match(/<input type="search"[^>]*aria-describedby="([^"]+)"/)?.[1];
+    expect(id).toBeTruthy();
+    expect(h).toContain(`<span id="${id}" class="mt-1 block text-xs text-tinta-suave">Por código, nombre, origen, viaje o mes.`);
+  });
+
+  it("ante un código de relectura relee la pantalla Y sus opciones (la revisión del destino sale de su propia lectura)", async () => {
+    const llamadas: string[] = [];
+    const recargar = recargarConOpciones(
+      async () => void llamadas.push("opciones"),
+      async () => void llamadas.push("pantalla"),
+    );
+    await recargar();
+    expect(llamadas.sort()).toEqual(["opciones", "pantalla"]);
+    // Sin `onRecargar` (no debería pasar), igual relee las opciones.
+    const solo: string[] = [];
+    await recargarConOpciones(() => solo.push("opciones"))();
+    expect(solo).toEqual(["opciones"]);
+    for (const c of ["agrupador_cambio", "compra_cambio", "plan_cambio"]) expect(pideRelectura(c), c).toBe(true);
+  });
+
   it("desde las filas marcadas llegan elegidas sus OCs y lo dice", () => {
     const h = html(createElement(FormularioMoverOc, { ...props, comprasIniciales: [COMPRA_AGR.c101, COMPRA_AGR.c103] }));
     expect(h).toContain("Llegan elegidas las OCs de las filas marcadas");
@@ -591,6 +649,45 @@ describe("render: «Partir ingreso»", () => {
   });
 });
 
+describe("render: a11y de «Partir ingreso» (foco y mensajes enlazados)", () => {
+  it("la ayuda del buscador de líneas queda enlazada con `aria-describedby`", () => {
+    const h = html(createElement(DialogoPartir, { embarque: detalle(), asignables, onAplicado: noop, onCerrar: noop }));
+    const id = h.match(/<input type="search"[^>]*aria-describedby="([^"]+)"/)?.[1];
+    expect(id).toBeTruthy();
+    expect(h).toContain(`<span id="${id}" class="mt-1 block text-xs text-tinta-suave">Por GML o marca`);
+  });
+
+  it("la línea con error lleva `id` (destino del foco), `aria-invalid` y `aria-describedby` al mensaje, que se ve debajo", () => {
+    const oc = ocsParaPartir(detalle()).find((o) => o.rotulo === "OC 4501")!;
+    const escritas = { [a2().id]: "450" };
+    const r = resumenPartir([oc], escritas);
+    const fila = (errorEn: string | null) =>
+      html(
+        createElement(FilaOcPartir, {
+          oc,
+          completa: oc,
+          escritas,
+          desplegada: true,
+          onDesplegar: noop,
+          onMarcar: noop,
+          onEscribir: noop,
+          errorEn,
+          error: r.error,
+          idCampo: (id: string) => `u-${id}`,
+          idError: (id: string) => `e-${id}`,
+        }),
+      );
+    const h = fila(r.errorEn);
+    expect(h).toMatch(new RegExp(`<input [^>]*id="u-${a2().id}"[^>]*aria-invalid="true"[^>]*aria-describedby="e-${a2().id}"`));
+    expect(h).toContain(`<span id="e-${a2().id}" class="block w-full text-xs font-medium text-alerta">La línea MUJER · URBANO · POLO · BETA de la OC 4501 tiene 400 u por ingresar.</span>`);
+    // La otra línea tiene su `id` pero no se marca ni se enlaza.
+    expect(h).toMatch(new RegExp(`<input [^>]*id="u-${a1().id}"`));
+    expect(h).not.toContain(`aria-describedby="e-${a1().id}"`);
+    // Sin error, ningún mensaje.
+    expect(fila(null)).not.toContain('id="e-');
+  });
+});
+
 describe("render: la vista previa y el historial", () => {
   it("Partir a otro contenedor: avisos destacados, efecto con el embarque nuevo y el detalle por línea plegado", () => {
     const v = vistaPartirEmbarque();
@@ -652,7 +749,14 @@ describe("estático: hooks, relectura de opciones y huella", () => {
       expect(c, f).toContain("reprevisualizarSiCambia");
       expect(c, f).not.toContain("previaOpcional");
     }
+    // QA de 08m: ante un código de relectura, el diálogo relee también SUS opciones (si no, cada reintento daba otra vez agrupador_cambio).
+    expect(mover).toContain("onRecargar={recargarConOpciones(lectura.recargar, onRecargar)}");
+    // Partir lleva el foco a la línea con error al pulsar con el formulario incompleto.
+    expect(fuente("src/components/compras/agrupadores/dialogo-partir.tsx")).toContain("onFalta={llevarAlError}");
     const mov = fuente("src/components/compras/agrupadores/dialogo-movimiento.tsx");
+    expect(mov.match(/setPidioConFalta\(true\);\n\s+onFalta\?\.\(\);/g)).toHaveLength(2);
+    // El detalle (?embarque=) toma `k'` de su propia lectura.
+    expect(fuente("src/components/compras/agrupadores/panel-embarques.tsx")).toContain("kPrima={kPrimaParaPartir(detalle.datos, lista.datos)}");
     expect(mov).toContain('reprevisualizarSiCambia && r.error.codigo === "plan_cambio"');
     expect(mov).toMatch(/llamar\(planVigente === null \? cuerpo : \{ \.\.\.cuerpo, huella_plan: planVigente\.huella_plan \}, false\)/);
   });
