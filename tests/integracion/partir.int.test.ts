@@ -24,8 +24,8 @@ import {
 } from "./ayudas";
 
 /**
- * 08m E2 (0063, marcador `08M1`; número provisional) · `embarque_partir` con DOS conexiones contra Postgres (lo que el humo
- * `scripts/humo-0063.sql`, de una sola transacción, no puede probar; ficha §6.1 y R-22). Patrón de `concurrencia.int.test.ts`: A toma
+ * 08m E2 (0062, marcador `08M1`) · `embarque_partir` con DOS conexiones contra Postgres (lo que el humo
+ * `scripts/humo-0062.sql`, de una sola transacción, no puede probar; ficha §6.1 y R-22). Patrón de `concurrencia.int.test.ts`: A toma
  * sus candados y deja la transacción ABIERTA; B arranca y se comprueba en `pg_stat_activity` que espera un candado; se confirma A y se
  * mira qué recibe B y que nada quedó a medias.
  *

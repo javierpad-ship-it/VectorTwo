@@ -85,7 +85,7 @@ export const ACCIONES_AGRUPADOR_EVENTO = [
   // 08e (§3.3): cerrar sin mover stock un embarque o un paquete vencido, y deshacer ese cierre.
   "cerrar_llegada",
   "deshacer_cierre",
-  // 08m (§2.4): mover OCs enteras a otro embarque (`pasar_pendientes` acotado) y partir el ingreso (`embarque_partir`, 0063).
+  // 08m (§2.4): mover OCs enteras a otro embarque (`pasar_pendientes` acotado) y partir el ingreso (`embarque_partir`, 0062).
   "mover_oc",
   "partir_ingreso",
 ] as const;
@@ -148,7 +148,7 @@ export type ModoPartir = (typeof MODOS_PARTIR)[number];
 
 /**
  * Marcador del agrupador que crea «Partir ingreso» y que todavía no existe (08m §3.5): va como id en los destinos del plan y lo sustituye
- * `embarque_partir` (0063) por el id real; `respuestaDeAplicado` hace lo mismo en la respuesta. Nunca sale de la API.
+ * `embarque_partir` (0062) por el id real; `respuestaDeAplicado` hace lo mismo en la respuesta. Nunca sale de la API.
  */
 export const ID_AGRUPADOR_NUEVO = "nuevo" as const;
 

@@ -4,7 +4,7 @@ import { HAY_BASE, abrirConTransaccion, asignarEntrega, cerrarConRollback, escal
 import { conexion } from "./cliente-pg";
 
 /**
- * 08m (§3.6) por el SERVICIO contra el Postgres real con la 0063: `moverOc` y `partirEmbarque` leen con el cliente con forma de Supabase
+ * 08m (§3.6) por el SERVICIO contra el Postgres real con la 0062: `moverOc` y `partirEmbarque` leen con el cliente con forma de Supabase
  * (`cliente-pg.ts`), planifican con `mover-partir.ts` y escriben con `aplicar_movimiento_agrupador` y `embarque_partir` DE VERDAD (no los
  * espejos de la base falsa). Comprueba que el plan que arma TypeScript cumple el contrato de la función (forma, marcador `"nuevo"`, acción y
  * operación por modo: sin `AG002`) y que la respuesta trae el id y el código reales del agrupador creado (R-21). El catálogo y `k'` se fijan a

@@ -1,9 +1,8 @@
--- 0063 · Partir el ingreso de un embarque, todo o nada (M8 · 08m, entrega E2, marcador `08M1`; versión: la siguiente menor libre al
+-- 0062 · Partir el ingreso de un embarque, todo o nada (M8 · 08m, entrega E2, marcador `08M1`; versión: la siguiente menor libre al
 -- cerrar, `· Embarques`; decisiones 528, 529 y 530).
 --
--- NÚMERO PROVISIONAL. La ficha dice «el siguiente libre al cerrar» (decisión 48): la `0062` la tomará probablemente el ajuste de
--- Necesidades (08l2), así que esta se escribe como `0063`. Si al cerrar el libre es otro, se renombran el archivo, el humo
--- (`scripts/humo-0063.sql`), el registro de abajo y las menciones en la ficha y en `database.types.ts`.
+-- Número: el siguiente libre al cerrar (decisión 48). Se escribió como `0063` provisional; la 08m cerró antes que el ajuste de
+-- Necesidades (08l2), así que quedó como `0062` y la 08l2 toma la siguiente.
 --
 -- Ficha: docs/modulos/08m-mover-y-partir-embarques.md (§2.2 contrato y pasos, §2.3 diagrama, R-4, R-9, R-10, R-19, R-22, R-23; revisión
 -- independiente I-2, I-4, M-2 y M-3). Depende de 0032 (embarques, paquetes, asignaciones, `compra_agrupador_eventos`), 0035
@@ -299,15 +298,15 @@ revoke execute on function public.embarque_partir(jsonb, jsonb) from public, ano
 grant execute on function public.embarque_partir(jsonb, jsonb) to service_role;
 
 comment on function public.embarque_partir(jsonb, jsonb) is
-  'M8 08m (0063, 08M1): parte el ingreso de un embarque, todo o nada. modo paquete: guardar_paquete en el mismo embarque, fija su fecha_ingreso_estimada y aplicar_movimiento_agrupador(mover_a_paquete, accion partir_ingreso). modo embarque: guardar_embarque con tipo y viaje_id del origen (nace planificado) y aplicar_movimiento_agrupador(pasar_pendientes, accion partir_ingreso). El plan trae el marcador "nuevo" en los destinos; se sustituye por el id creado (jsonb_set). Candados: viaje del origen (modo embarque) -> origen (for no key update, revision comparada bajo candado) -> consultivo del correlativo -> compras. Forma invalida: AG002 (se propaga). Cualquier ok:false de los pasos: AG001 y el bloque propio deshace todo (agrupador, evento crear, codigo, fecha) -> { ok: false, motivo }. Devuelve la salida de aplicar_movimiento_agrupador mas creado { tipo, id, codigo, revision final }. No suma reprogramaciones. Solo service_role.';
+  'M8 08m (0062, 08M1): parte el ingreso de un embarque, todo o nada. modo paquete: guardar_paquete en el mismo embarque, fija su fecha_ingreso_estimada y aplicar_movimiento_agrupador(mover_a_paquete, accion partir_ingreso). modo embarque: guardar_embarque con tipo y viaje_id del origen (nace planificado) y aplicar_movimiento_agrupador(pasar_pendientes, accion partir_ingreso). El plan trae el marcador "nuevo" en los destinos; se sustituye por el id creado (jsonb_set). Candados: viaje del origen (modo embarque) -> origen (for no key update, revision comparada bajo candado) -> consultivo del correlativo -> compras. Forma invalida: AG002 (se propaga). Cualquier ok:false de los pasos: AG001 y el bloque propio deshace todo (agrupador, evento crear, codigo, fecha) -> { ok: false, motivo }. Devuelve la salida de aplicar_movimiento_agrupador mas creado { tipo, id, codigo, revision final }. No suma reprogramaciones. Solo service_role.';
 
 -- ===========================================================================================================================================
 -- 2. Poscondición (solo lee; falla en voz alta). Sin `do $$`: ver el desvío (4) de la cabecera.
 -- ===========================================================================================================================================
 -- Si la función no existe, el cast a `regprocedure` ya falla. Si existe pero no es `security invoker` con `search_path` vacío, o la
 -- ejecutan PUBLIC, anon o authenticated, o no la ejecuta service_role, el `select` devuelve una fila y el cast del mensaje a `integer`
--- aborta con «invalid input syntax for type integer: "0063 poscondicion: …"».
-select ('0063 poscondicion: ' || p.oid::regprocedure::text
+-- aborta con «invalid input syntax for type integer: "0062 poscondicion: …"».
+select ('0062 poscondicion: ' || p.oid::regprocedure::text
         || ' debe ser security invoker con search_path vacio, ejecutable solo por service_role (no PUBLIC, anon ni authenticated)')::integer
   from pg_catalog.pg_proc p
  where p.oid = 'public.embarque_partir(jsonb, jsonb)'::regprocedure
@@ -326,5 +325,5 @@ select ('0063 poscondicion: ' || p.oid::regprocedure::text
 -- 3. Registro de esta migración (convención de la 0035: la última sentencia)
 -- ===========================================================================================================================================
 insert into public.migraciones_aplicadas (nombre, nota)
-values ('0063_partir_embarque', 'M8 08m E2 (08M1): embarque_partir, todo o nada: guardar_paquete (fija el ingreso) o guardar_embarque (tipo y viaje del origen, planificado) y aplicar_movimiento_agrupador con accion partir_ingreso; marcador "nuevo" sustituido con jsonb_set; candados viaje -> origen -> consultivo -> compras; AG001 deshace todo, AG002 se propaga')
+values ('0062_partir_embarque', 'M8 08m E2 (08M1): embarque_partir, todo o nada: guardar_paquete (fija el ingreso) o guardar_embarque (tipo y viaje del origen, planificado) y aplicar_movimiento_agrupador con accion partir_ingreso; marcador "nuevo" sustituido con jsonb_set; candados viaje -> origen -> consultivo -> compras; AG001 deshace todo, AG002 se propaga')
 on conflict (nombre) do nothing;

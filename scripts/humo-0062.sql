@@ -1,5 +1,5 @@
--- Humo SQL de la migración 0063 (M8 · 08m, marcador `08M1`: `embarque_partir`, partir el ingreso de un embarque todo o nada). NÚMERO
--- PROVISIONAL: si la migración cambia de número al cerrar, este archivo se renombra con ella.
+-- Humo SQL de la migración 0062 (M8 · 08m, marcador `08M1`: `embarque_partir`, partir el ingreso de un embarque todo o nada). Escrita
+-- como 0063 provisional; quedó como 0062 al cerrar.
 -- Ficha docs/modulos/08m-mover-y-partir-embarques.md (§2.2, §6.1 «El humo comprueba», R-4, R-9, R-10, R-19, R-22, R-23). Cubre:
 --   * la migración se aplica DOS veces seguidas dentro del humo (idempotencia) y queda registrada una sola vez;
 --   * estructura: `security invoker`, `search_path` vacío, `volatile`, devuelve jsonb, cuerpo sin `--`, comentario, `execute` solo para
@@ -25,10 +25,10 @@
 -- tests/integracion/partir.int.test.ts.
 --
 -- CÓMO CORRERLO (solo en la base LOCAL de pruebas, nunca contra un proyecto Supabase), DESDE LA RAÍZ DEL REPO (el humo incluye la
--- migración con `\i supabase/migrations/0063_partir_embarque.sql`):
+-- migración con `\i supabase/migrations/0062_partir_embarque.sql`):
 --   1. pg_ctlcluster 16 main start
 --   2. VT_DB=vector_two_m8m bash scripts/validar-migraciones-local.sh
---   3. VT_DB=vector_two_m8m bash scripts/correr-humos.sh scripts/humo-0063.sql
+--   3. VT_DB=vector_two_m8m bash scripts/correr-humos.sh scripts/humo-0062.sql
 -- Al final imprime la lista de comprobaciones (`ok = t`) y el resumen `comprobaciones | fallos | sin_resultado` (esperado: fallos = 0).
 -- Todo va dentro de UNA transacción que termina en `rollback`. Datos inventados (Proveedor Norte, Feria Sur; perfiles A, P, C1). Fechas
 -- relativas a hoy en Lima (`pg_temp.m(0)` = el mes anterior al actual), como el humo 0050.
@@ -39,8 +39,8 @@ begin;
 alter role service_role bypassrls;
 
 \o /dev/null
-\i supabase/migrations/0063_partir_embarque.sql
-\i supabase/migrations/0063_partir_embarque.sql
+\i supabase/migrations/0062_partir_embarque.sql
+\i supabase/migrations/0062_partir_embarque.sql
 \o
 
 create temp table r (n serial, caso text, ok boolean);
@@ -290,8 +290,8 @@ insert into r (caso, ok) values
 -- 1. Estructura y privilegios
 -- ---------------------------------------------------------------------------------------------------------------------
 insert into r (caso, ok) values
-  ('registro: 0063_partir_embarque queda una sola vez tras aplicar dos veces',
-    (select count(*) from public.migraciones_aplicadas where nombre = '0063_partir_embarque') = 1),
+  ('registro: 0062_partir_embarque queda una sola vez tras aplicar dos veces',
+    (select count(*) from public.migraciones_aplicadas where nombre = '0062_partir_embarque') = 1),
   ('embarque_partir(jsonb, jsonb): existe, security invoker, volatile, devuelve jsonb y search_path vacio',
     exists (select 1 from pg_proc p
              where p.oid = to_regprocedure('public.embarque_partir(jsonb, jsonb)')
@@ -299,7 +299,7 @@ insert into r (caso, ok) values
                and p.proconfig = array['search_path=""'])),
   ('embarque_partir: cuerpo sin comentarios -- y con comentario de funcion',
     (select prosrc not like '%--%' from pg_proc where oid = to_regprocedure('public.embarque_partir(jsonb, jsonb)'))
-    and obj_description(to_regprocedure('public.embarque_partir(jsonb, jsonb)'), 'pg_proc') like 'M8 08m (0063, 08M1)%'),
+    and obj_description(to_regprocedure('public.embarque_partir(jsonb, jsonb)'), 'pg_proc') like 'M8 08m (0062, 08M1)%'),
   ('embarque_partir: execute solo para service_role (ni PUBLIC, ni anon, ni authenticated)',
     has_function_privilege('service_role', 'public.embarque_partir(jsonb, jsonb)', 'execute')
     and not has_function_privilege('anon', 'public.embarque_partir(jsonb, jsonb)', 'execute')

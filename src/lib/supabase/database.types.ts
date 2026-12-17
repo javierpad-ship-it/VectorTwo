@@ -15,11 +15,10 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
- * PROVISIONAL (2026-12-17): actualizados A MANO con la 0063 (M8 08m E2, Partir ingreso; marcador `08M1`; numero provisional, el
- * siguiente libre al cerrar), sin el generador: validada solo en la base local (dos pasadas y `scripts/humo-0063.sql`), NO aplicada en
- * `Vector2`, cuyo generador aun no la ve. Solo agrega 1 funcion `(p_plan, p_actor) -> Json`: `embarque_partir` (execute para
- * service_role). Ninguna tabla ni columna cambia. Al aplicarla en `Vector2` se regenera con `generate_typescript_types` y se quita esta
- * marca de provisional (si cambia de numero, tambien se corrige aqui).
+ * Actualizados el 2026-12-17 con la 0062 (M8 08m E2, Partir ingreso; marcador `08M1`; escrita como 0063 provisional), APLICADA en
+ * `Vector2` (vector-two) el 2026-12-17 con `execute_sql` (md5 de `prosrc` igual al del repo). El bloque lo escribio a mano `datos` antes
+ * de aplicarla; regenerado despues con `generate_typescript_types`, el generador da la misma firma: `embarque_partir(p_plan, p_actor) ->
+ * Json` (execute solo para service_role). Ninguna tabla ni columna cambia.
  *
  * Actualizados el 2026-12-16 con la 0061 (M8 08l, Necesidades de compra; marcador `08L1`), APLICADA en `Vector2` (vector-two) el
  * 2026-12-16 con `execute_sql`. Los bloques los escribio a mano el `backend` desde la ficha 08l §2.3 antes de aplicarla; tras aplicarla se

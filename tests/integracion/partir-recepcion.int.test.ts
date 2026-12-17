@@ -29,7 +29,7 @@ import {
 import { conexion } from "./cliente-pg";
 
 /**
- * 08m · seguridad: registrar una recepción y partir el MISMO origen (Postgres real con la 0063). Lo que se quiere ver: que nunca se parte
+ * 08m · seguridad: registrar una recepción y partir el MISMO origen (Postgres real con la 0062). Lo que se quiere ver: que nunca se parte
  * más de lo pendiente ni queda stock negativo (recibido > entrega o > línea, asignado > entrega), y que el que pierde la carrera recibe un
  * rechazo (409) sin dejar nada a medias.
  *

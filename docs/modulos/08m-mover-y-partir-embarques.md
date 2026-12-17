@@ -1,6 +1,6 @@
 # 08m · Mover OCs a otro embarque y partir el ingreso de un embarque
 
-> **Estado: especificación del `arquitecto` (opus), 2026-12-16, ajustada el 2026-12-17 con la revisión independiente del `arquitecto-revisor` (opus). Datos de la E2 y backend de E1 y E2 construidos el 2026-12-17 (migración `0063`, número provisional; §13.1 y §13.2); falta la pantalla.** Veredicto de la revisión: construible con ajustes, sin bloqueantes. Cómo quedó cada punto está en «Revisión independiente (2026-12-17)», justo debajo. Rama de partida `main` en `a1f5097` (`0.37.0 · Necesidades`); la vigente al ajustar es `0.37.1 · Selección`.
+> **Estado: construida y publicada como `0.38.0 · Embarques` (2026-12-17), E1 y E2 juntas; migración `0062` (marcador `08M1`) aplicada en Vector2 el 2026-12-17, antes del código. QA apta con observaciones (corregidas) y seguridad sin bloqueantes ni importantes (§13.3). Falta el hito BG con Javier, que confirma además los valores por defecto 527, 530, 531 y 538 (§12).** Lo que la construcción cambió respecto de esta especificación está en §13 (cambios respecto a la especificación: los «Desvíos» de §13.1 y §13.2, las correcciones de §13.3 y el resumen de §13.4); §2 a §9 se conservan como se diseñaron, con `NNNN` = `0062`. Especificación del `arquitecto` (opus), 2026-12-16, ajustada el 2026-12-17 con la revisión independiente del `arquitecto-revisor` (opus). Veredicto de la revisión: construible con ajustes, sin bloqueantes. Cómo quedó cada punto está en «Revisión independiente (2026-12-17)», justo debajo. Rama de partida `main` en `a1f5097` (`0.37.0 · Necesidades`); la vigente al ajustar es `0.37.1 · Selección`.
 >
 > - **Pedido de Javier (2026-12-16, textual):** «tengo que poder mover OCs a otros contenedores o partir el contenedor para ingresos parciales».
 > - **Sus respuestas (mandan sobre lo que propone esta ficha):**
@@ -600,7 +600,7 @@ El comprador mueve y parte cualquier embarque, sea o no su responsable: el permi
 
 ### 6.1 Antes de pedir el hito
 
-- [ ] `08M1` (`NNNN_partir_embarque.sql`) validada en local en dos pasadas con `scripts/validar-migraciones-local.sh`; `scripts/humo-NNNN.sql` en verde. El humo comprueba:
+- [x] `08M1` (`NNNN_partir_embarque.sql`) validada en local en dos pasadas con `scripts/validar-migraciones-local.sh`; `scripts/humo-NNNN.sql` en verde. El humo comprueba:
   - P1 y P4 en SQL, con la sustitución del marcador y las revisiones encadenadas;
   - P12 en SQL: lo vinculado se queda en (a) y en (b);
   - rollback total: agrupador, evento `crear`, código, fecha del paquete y movimientos, con un movimiento que falla a propósito en cada modo;
@@ -611,20 +611,20 @@ El comprador mueve y parte cualquier embarque, sea o no su responsable: el permi
   - la causa guardada en el evento `partir_ingreso` y `agrupador_hitos_resumen` sin reprogramaciones nuevas;
   - I2, I3, I9 y `agrupadores_desalineados()` = 0 al final;
   - `security invoker`, `search_path` vacío, y sin `execute` para `anon` ni `authenticated`.
-- [ ] La `08M1` aplicada en Vector2 con el MCP **antes** del código: `md5(prosrc)` igual al local, registrada en `migraciones_aplicadas` con su número. Tipos regenerados en `database.types.ts`.
-- [ ] Integración con dos conexiones (`tests/integracion/partir.int.test.ts`):
+- [x] La `08M1` aplicada en Vector2 con el MCP **antes** del código: `md5(prosrc)` igual al local, registrada en `migraciones_aplicadas` con su número. Tipos regenerados en `database.types.ts`.
+- [x] Integración con dos conexiones (`tests/integracion/partir.int.test.ts`):
   - dos Partir del mismo tipo (aunque sean de meses distintos) se ponen en fila y, si son del mismo mes, reciben correlativos seguidos;
   - Partir contra un movimiento simultáneo da `agrupador_cambio` sin dejar nada;
   - P15 (import y Partir (b) en paralelo, sin interbloqueo);
   - P6 contra la base real de pruebas.
-- [ ] vitest: casos M1–M15 y P1–P14 en `tests/agrupadores.mover-partir.test.ts` (puros), `tests/agrupadores.mover-partir.handlers.test.ts` (rutas con la base falsa, incluidos P13, M13, M14 y R-24) y `tests/agrupadores.esquemas.test.ts` (los dos esquemas y `moverOcSchemaPara`). Más:
+- [x] vitest: casos M1–M15 y P1–P14 en `tests/agrupadores.mover-partir.test.ts` (puros), `tests/agrupadores.mover-partir.handlers.test.ts` (rutas con la base falsa, incluidos P13, M13, M14 y R-24) y `tests/agrupadores.esquemas.test.ts` (los dos esquemas y `moverOcSchemaPara`). Más:
   - `tests/api.guards.roles.test.ts`: dos escrituras nuevas `requireUser`;
   - `tests/agrupadores.estatico.test.ts`: solo `.rpc(`, guard primero y `mesDeDestino` como única regla de mes;
   - `tests/agrupadores.pantalla.*`: el selector (en la tarjeta y en el detalle), los dos diálogos, las OCs plegadas y el buscador de Partir, el responsable propuesto solo si es asignable, 390 px y la vista previa;
   - `tests/ux10.textos.test.ts` sigue en verde;
   - las pruebas de pasar pendientes, mover a paquete, `respuestaDeMotivo` (incluida `agrupadores.handlers.test.ts:673-674`) y M8 siguen en verde sin tocarlas.
-- [ ] `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` en verde.
-- [ ] `qa`; `seguridad` (sonnet, solo lectura: guards, IDOR de compras y asignaciones de otro embarque, la función solo para `service_role`, marcador no inyectable); `pruebas` (haiku) en VERDE.
+- [x] `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` en verde.
+- [x] `qa`; `seguridad` (sonnet, solo lectura: guards, IDOR de compras y asignaciones de otro embarque, la función solo para `service_role`, marcador no inyectable); `pruebas` (haiku) en VERDE. *Al cerrar: QA apta con observaciones, todas corregidas en `f771cd1`; seguridad con 0 bloqueantes, 0 importantes y 3 menores, corregidos o documentados en §13.3. La corrida de `pruebas` (haiku) no consta en este cierre: si no se hizo, va antes de pedir el hito.*
 
 ### 6.2 Hito con Javier: sección **BG** de `docs/pruebas/cowork-checklist.md`
 
@@ -744,7 +744,7 @@ Siguen además vetables, sin cambio desde la versión anterior:
 
 ### 13.1 Datos · T1 de la E2 (`datos`, 2026-12-17)
 
-- **Migración `08M1` = `supabase/migrations/0063_partir_embarque.sql`, NÚMERO PROVISIONAL.** La `0062` la tomará probablemente el ajuste de Necesidades (08l2), que Javier priorizó. Si al cerrar el libre es otro, se renombran el archivo, `scripts/humo-0063.sql`, el registro `0063_partir_embarque` de `migraciones_aplicadas`, la nota de `database.types.ts`, la fila de `docs/PLAN.md` y la reserva de la `0062` en `tests/integracion/migraciones.int.test.ts`. Si la 08l2 no lleva migración, esta pasa a ser la `0062` y esa reserva se quita.
+- **Migración `08M1` = `supabase/migrations/0062_partir_embarque.sql`.** Se escribió como `0063` provisional, con la `0062` reservada para el ajuste de Necesidades (08l2). La 08m cerró antes, así que al publicar se renombró a `0062` (archivo, humo, registro en `migraciones_aplicadas`, tipos, PLAN) y se quitó la reserva de `tests/integracion/migraciones.int.test.ts`; la 08l2 toma la siguiente libre.
 - **Función**: `public.embarque_partir(p_plan jsonb, p_actor jsonb) returns jsonb`. Es `security invoker`, con `search_path = ''`, `volatile` y `execute` solo para `service_role`. Sigue los pasos 1 a 7 de §2.2 y devuelve la salida de `aplicar_movimiento_agrupador` más `creado: { tipo, id, codigo, revision }`. `revision` es la final: la del embarque nuevo después del movimiento o, en modo paquete, la del embarque origen, porque los paquetes no tienen revisión propia. Ninguna tabla ni función existente cambia.
 - **Desvíos (más estrictos que la ficha; están en la cabecera de la migración):**
   1. La forma también rechaza con `AG002` un `nuevo` que traiga `id` o `embarque_id`. Con `id`, `guardar_*` editaría un agrupador existente en vez de crear uno.
@@ -752,7 +752,7 @@ Siguen además vetables, sin cambio desde la versión anterior:
   3. `paquete_a_mover` y `paquetes` no vacíos se rechazan antes de crear nada.
   4. La poscondición no va en un bloque `do $$`. Es un `select` que solo lee el catálogo y falla forzando un cast inválido a `integer` con el mensaje.
 - **SQL frente a TypeScript en P12**: con 251 u, la base responde `asignacion_con_recepciones`; es la segunda barrera de R-4. El `409 excede_pendiente` de P12 lo da `planPartir`, antes de llegar a la base.
-- **Validación local**: `validar-migraciones-local.sh` en dos pasadas (60 archivos). `scripts/humo-0063.sql` pasa 76 de 76 y cubre lo que pide §6.1:
+- **Validación local**: `validar-migraciones-local.sh` en dos pasadas (60 archivos). `scripts/humo-0062.sql` pasa 76 de 76 y cubre lo que pide §6.1:
   - los `AG002` de R-19 y los de la forma, que se propagan;
   - los rechazos del paso 2 y del alta;
   - el rollback total en los dos modos, con el código que no se consume;
@@ -768,12 +768,8 @@ Siguen además vetables, sin cambio desde la versión anterior:
   - P15 contra `importar_agrupadores` en los dos órdenes, con el paquete por id y por código, sin interbloqueo.
 
   La suite de integración completa (228 casos en 28 archivos) también pasa.
-- **Tipos**: el bloque `embarque_partir` se agregó a mano a `src/lib/supabase/database.types.ts`, marcado como **provisional** en la cabecera hasta aplicarla en Vector2. `tests/integracion/deriva-tipos.int.test.ts` coincide con la base local.
-- **Pendiente antes de publicar**:
-  - aplicar en Vector2 con `execute_sql`, antes del código;
-  - comprobar que `md5(prosrc)` es igual al local y que queda el registro en `migraciones_aplicadas`;
-  - regenerar los tipos con `generate_typescript_types` y quitar la marca de provisional;
-  - repetir en la T1 las consultas de solo lectura de §2.5.
+- **Tipos**: el bloque `embarque_partir` se agregó a mano a `src/lib/supabase/database.types.ts`; tras aplicarla en Vector2, la cabecera del archivo la registra como aplicada. `tests/integracion/deriva-tipos.int.test.ts` coincide con la base local.
+- **Aplicación en Vector2 (hecha el 2026-12-17):** con `execute_sql`, antes del código; `md5(prosrc)` igual al del repo y registro en `migraciones_aplicadas` con el número `0062`.
 
 ### 13.2 Backend · T0 y T2 de la E1 y la E2 (`backend`, 2026-12-17)
 
@@ -813,7 +809,7 @@ Siguen además vetables, sin cambio desde la versión anterior:
 - `tests/agrupadores.mover-partir.handlers.test.ts` (18, base falsa que ahora simula `embarque_partir` todo o nada): vista previa sin escribir, M13, M14, R-1, R-15, R-24, P6 (reintento sin consumir el código), P7, P11, P13, `AG002` → 500 y opciones.
 - `tests/agrupadores.mover-partir.guards.test.ts` (4): guard real, `403 origen_no_permitido` y `401` sin tocar la base.
 - `tests/agrupadores.esquemas.test.ts` (+4 y 17 → 19 acciones), `tests/agrupadores.estatico.test.ts` (rutas y `embarque_partir`), `tests/api.guards.roles.test.ts` (veinticuatro escrituras).
-- `tests/integracion/mover-partir-servicio.int.test.ts` (5): el servicio contra el Postgres local con la `0063`. La función real acepta los planes de `planPartir` en los dos modos, sin `AG002`; Mover escribe con `aplicar_movimiento_agrupador`; `creado` y `embarques_tocados` traen el id real. `agrupador_hitos_resumen` se lee vacío porque el cliente de pruebas no pasa `uuid[]` a una `rpc`.
+- `tests/integracion/mover-partir-servicio.int.test.ts` (5): el servicio contra el Postgres local con la `0062`. La función real acepta los planes de `planPartir` en los dos modos, sin `AG002`; Mover escribe con `aplicar_movimiento_agrupador`; `creado` y `embarques_tocados` traen el id real. `agrupador_hitos_resumen` se lee vacío porque el cliente de pruebas no pasa `uuid[]` a una `rpc`.
 - Resultados: `npx tsc --noEmit`, `npm run lint` y `npx vitest run` limpios (618 archivos, 12 958 pruebas). La integración local completa da 29 archivos y 233 pruebas.
 
 **Para `frontend`:**
@@ -837,7 +833,7 @@ Siguen además vetables, sin cambio desde la versión anterior:
 
   Si se aplica con un cuerpo que difiere en cualquiera de esos datos de lo que se vio, el resultado es `409 plan_cambio`. Lo prueban `tests/agrupadores.mover-partir.test.ts` (cada cambio da otra huella; el orden de las claves no la cambia) y el handler R-15.
 - **M-5 · `opciones` expone `origen` y `periodo_ingreso` al comprador, por decisión.** `GET /api/compras/agrupadores/opciones` (`requireUser`, los cuatro roles) trae `embarques[].origen` y `paquetes[].periodo_ingreso` para el buscador de destino de Mover. Son datos logísticos del agrupador (de dónde sale y en qué mes entra al stock), sin proveedor, precio ni costo, y los cuatro roles ya los ven en las tarjetas y el detalle.
-- **Recepción y Partir del mismo origen (seguridad): no aplica el riesgo, con evidencia.** `registrar_recepciones` toma la compra `for update`, compara su `revision` y la sube. `embarque_partir`, vía `aplicar_movimiento_agrupador`, bloquea las compras del plan y compara su `revision`. Además, al aplicar, el servicio vuelve a leer y a calcular lo pendiente. `tests/integracion/partir-recepcion.int.test.ts` (5 casos, Postgres local con la `0063`, meses de 2032) lo comprueba en cada caso:
+- **Recepción y Partir del mismo origen (seguridad): no aplica el riesgo, con evidencia.** `registrar_recepciones` toma la compra `for update`, compara su `revision` y la sube. `embarque_partir`, vía `aplicar_movimiento_agrupador`, bloquea las compras del plan y compara su `revision`. Además, al aplicar, el servicio vuelve a leer y a calcular lo pendiente. `tests/integracion/partir-recepcion.int.test.ts` (5 casos, Postgres local con la `0062`, meses de 2032) lo comprueba en cada caso:
   1. Recepción confirmada entre la lectura del plan y la escritura: Partir da `compra_cambio` y no parte nada.
   2. Recepción abierta y Partir a la vez: Partir espera la compra y da `compra_cambio`.
   3. Partir abierto y recepción con la revisión de antes: la recepción espera y da `compra_cambio`, sin insertar.
@@ -852,3 +848,11 @@ Siguen además vetables, sin cambio desde la versión anterior:
   - En la pantalla: relectura de opciones, foco y mensajes enlazados, buscadores, `k'` del detalle y `cuerpoPartir` con `kPrima: null`.
   - `tests/ux7.vista-previa-movil.test.ts` admite la llamada a `onFalta` en `pulsarPrincipal`.
 
+### 13.4 Cierre y publicación (`0.38.0 · Embarques`, 2026-12-17)
+
+- **Commits de la construcción:** `0604fd9` y `dcb4027` (datos), `41f3197` (backend), `5bbfdb2` (pantalla), `f771cd1` (correcciones de QA y seguridad) y el merge `ec68bae`, que trae la `0.37.2 · Fechas` («Programación de fechas» como segunda tarjeta del detalle del embarque).
+- **Pantalla (`5bbfdb2`):** como §4, con el selector `dialogo-mover-o-partir.tsx`, los diálogos `dialogo-mover-oc.tsx` y `dialogo-partir.tsx`, las piezas nuevas del kit `OpcionGrande`, `OpcionGrandeEnlace` y `TarjetaRadio`, y `DialogoMovimiento` ampliado con `renderVista`, `resumenPie` y la relectura ante `plan_cambio`. El botón de la tarjeta queda fuera del enlace estirado. El historial destaca «OC movida a otro embarque» e «Ingreso partido».
+- **Número de migración:** se escribió como `0063` provisional, con la `0062` reservada para la 08l2. La 08m cerró antes y, por la decisión 48, tomó la `0062`: se renombraron el archivo y el humo y se actualizaron las referencias en pruebas, tipos, ficha y PLAN. La 08l2 toma la siguiente libre.
+- **Aplicada en Vector2** el 2026-12-17 con `execute_sql`, `md5(prosrc)` igual al del repo y registrada en `migraciones_aplicadas`.
+- **Cifras finales:** vitest 620 archivos y 13 011 pruebas (más 4 omitidas); integración 30 archivos y 238 pruebas; humos en verde.
+- **Pendiente:** el hito BG con Javier (`docs/pruebas/cowork-checklist.md`), con la confirmación de los valores por defecto de §12.

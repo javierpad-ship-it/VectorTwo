@@ -146,7 +146,7 @@ export const ESCRITURAS_AGR = [
   "cerrar_llegadas",
   "deshacer_cierre_llegada",
   "reprogramar_compra_suelta",
-  // 08m (0063, número provisional)
+  // 08m (0062)
   "embarque_partir",
 ];
 export const escriturasAgr = () => escenario.llamadas.filter((l) => ESCRITURAS_AGR.includes(l.nombre));
@@ -732,7 +732,7 @@ function reprogramarSueltaFalso(plan: PlanSueltaFalso, actor: { perfil_id: strin
   return ok({ compra_id: plan.compra_id, revision: compra.revision, desde, hacia: plan.periodo, unidades: plan.movimientos.reduce((s, m) => s + m.unidades, 0) });
 }
 
-// ─── 08m (0063): embarque_partir ───
+// ─── 08m (0062): embarque_partir ───
 // Espejo de la orquestación: forma (AG002), origen bajo «candado» (revisión y estado), alta con `guardar_paquete` o `guardar_embarque`,
 // sustitución del marcador `"nuevo"` y `aplicar_movimiento_agrupador`. TODO O NADA: ante cualquier `ok: false` restaura la copia de las tablas
 // (también el agrupador creado, su evento `crear` y su código). La base repite todo; aquí se prueba la orquestación del handler.

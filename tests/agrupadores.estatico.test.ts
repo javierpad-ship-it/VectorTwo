@@ -144,7 +144,7 @@ describe("datos: solo `.rpc(` para escribir (R16) y solo en consultas.ts", () =>
     "cerrar_llegadas",
     "deshacer_cierre_llegada",
     "reprogramar_compra_suelta",
-    // 08m (0063, número provisional): partir el ingreso de un embarque, todo o nada.
+    // 08m (0062): partir el ingreso de un embarque, todo o nada.
     "embarque_partir",
   ];
 
