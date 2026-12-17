@@ -1,6 +1,6 @@
 # 08m · Mover OCs a otro embarque y partir el ingreso de un embarque
 
-> **Estado: especificación del `arquitecto` (opus), 2026-12-16, ajustada el 2026-12-17 con la revisión independiente del `arquitecto-revisor` (opus). Sin construir.** Veredicto de la revisión: construible con ajustes, sin bloqueantes. Cómo quedó cada punto está en «Revisión independiente (2026-12-17)», justo debajo. Rama de partida `main` en `a1f5097` (`0.37.0 · Necesidades`); la vigente al ajustar es `0.37.1 · Selección`.
+> **Estado: especificación del `arquitecto` (opus), 2026-12-16, ajustada el 2026-12-17 con la revisión independiente del `arquitecto-revisor` (opus). Datos de la E2 construidos el 2026-12-17 (migración `0063`, número provisional; §13); falta el resto.** Veredicto de la revisión: construible con ajustes, sin bloqueantes. Cómo quedó cada punto está en «Revisión independiente (2026-12-17)», justo debajo. Rama de partida `main` en `a1f5097` (`0.37.0 · Necesidades`); la vigente al ajustar es `0.37.1 · Selección`.
 >
 > - **Pedido de Javier (2026-12-16, textual):** «tengo que poder mover OCs a otros contenedores o partir el contenedor para ingresos parciales».
 > - **Sus respuestas (mandan sobre lo que propone esta ficha):**
@@ -739,3 +739,38 @@ Siguen además vetables, sin cambio desde la versión anterior:
 
 5. **530 · ¿El embarque nuevo hereda siempre el viaje del origen, o a veces la otra parte es de otro viaje?** Por defecto hereda; se cambia después con «Editar».
 6. **533 · ¿Mover una OC a un embarque cuyo mes ya está cargado se permite con aviso (por defecto) o se rechaza como en Partir?**
+
+## 13. Construcción
+
+### 13.1 Datos · T1 de la E2 (`datos`, 2026-12-17)
+
+- **Migración `08M1` = `supabase/migrations/0063_partir_embarque.sql`, NÚMERO PROVISIONAL.** La `0062` la tomará probablemente el ajuste de Necesidades (08l2), que Javier priorizó. Si al cerrar el libre es otro, se renombran el archivo, `scripts/humo-0063.sql`, el registro `0063_partir_embarque` de `migraciones_aplicadas`, la nota de `database.types.ts`, la fila de `docs/PLAN.md` y la reserva de la `0062` en `tests/integracion/migraciones.int.test.ts`. Si la 08l2 no lleva migración, esta pasa a ser la `0062` y esa reserva se quita.
+- **Función**: `public.embarque_partir(p_plan jsonb, p_actor jsonb) returns jsonb`. Es `security invoker`, con `search_path = ''`, `volatile` y `execute` solo para `service_role`. Sigue los pasos 1 a 7 de §2.2 y devuelve la salida de `aplicar_movimiento_agrupador` más `creado: { tipo, id, codigo, revision }`. `revision` es la final: la del embarque nuevo después del movimiento o, en modo paquete, la del embarque origen, porque los paquetes no tienen revisión propia. Ninguna tabla ni función existente cambia.
+- **Desvíos (más estrictos que la ficha; están en la cabecera de la migración):**
+  1. La forma también rechaza con `AG002` un `nuevo` que traiga `id` o `embarque_id`. Con `id`, `guardar_*` editaría un agrupador existente en vez de crear uno.
+  2. `movimiento.embarques` debe ser exactamente el origen, más a lo sumo la entrada `"nuevo"` en modo embarque. Si esa entrada falta, la función la agrega; el humo lo prueba en P12 (b).
+  3. `paquete_a_mover` y `paquetes` no vacíos se rechazan antes de crear nada.
+  4. La poscondición no va en un bloque `do $$`. Es un `select` que solo lee el catálogo y falla forzando un cast inválido a `integer` con el mensaje.
+- **SQL frente a TypeScript en P12**: con 251 u, la base responde `asignacion_con_recepciones`; es la segunda barrera de R-4. El `409 excede_pendiente` de P12 lo da `planPartir`, antes de llegar a la base.
+- **Validación local**: `validar-migraciones-local.sh` en dos pasadas (60 archivos). `scripts/humo-0063.sql` pasa 76 de 76 y cubre lo que pide §6.1:
+  - los `AG002` de R-19 y los de la forma, que se propagan;
+  - los rechazos del paso 2 y del alta;
+  - el rollback total en los dos modos, con el código que no se consume;
+  - P1, P2, P4 y P12;
+  - los eventos y la causa, y `agrupador_hitos_resumen` sin reprogramaciones nuevas;
+  - I1, I2, I3, I9 y `agrupadores_desalineados() = 0`;
+  - los privilegios.
+
+  Los 37 humos están en verde.
+- **Integración**: `tests/integracion/partir.int.test.ts`, con dos conexiones, en verde. Prueba:
+  - dos Partir del mismo tipo en fila, con correlativos seguidos en el mismo mes y el 01 de cada mes si son de meses distintos;
+  - Partir contra un movimiento del origen, en los dos órdenes;
+  - P15 contra `importar_agrupadores` en los dos órdenes, con el paquete por id y por código, sin interbloqueo.
+
+  La suite de integración completa (228 casos en 28 archivos) también pasa.
+- **Tipos**: el bloque `embarque_partir` se agregó a mano a `src/lib/supabase/database.types.ts`, marcado como **provisional** en la cabecera hasta aplicarla en Vector2. `tests/integracion/deriva-tipos.int.test.ts` coincide con la base local.
+- **Pendiente antes de publicar**:
+  - aplicar en Vector2 con `execute_sql`, antes del código;
+  - comprobar que `md5(prosrc)` es igual al local y que queda el registro en `migraciones_aplicadas`;
+  - regenerar los tipos con `generate_typescript_types` y quitar la marca de provisional;
+  - repetir en la T1 las consultas de solo lectura de §2.5.
