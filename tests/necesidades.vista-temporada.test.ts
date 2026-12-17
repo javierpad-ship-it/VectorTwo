@@ -42,6 +42,15 @@ import {
   type UrlNecesidades,
 } from "@/lib/necesidades/vista";
 import { celdaImiPanel, columnaFinDeTemporada, columnaFueraDeTemporada, notaDeCalculo, textoTemporadaPanel } from "@/lib/necesidades/vista-panel";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BarraParametros, ID_CAMPO } from "@/app/(app)/compras/necesidades/barra-parametros";
+import { filtrosAplicados, SIN_FILTROS } from "@/app/(app)/compras/necesidades/filtros-necesidades";
+import { KpisNecesidades } from "@/app/(app)/compras/necesidades/kpis";
+import { PanelFlujo } from "@/app/(app)/compras/necesidades/panel-flujo";
+import { ChipTemporada, TablaNecesidades } from "@/app/(app)/compras/necesidades/tabla-necesidades";
+import { mesesConSugerida, notaMesTarjeta, parametrosConIndices, textoMesesConSugerida, textoSeAgota, TEXTO_SIN_AGOTAR } from "@/lib/necesidades/vista";
+import { ROTULO_FALTA_FIN, ROTULO_VENTA_BAJA, TEXTO_FIN_TEMPORADA, TEXTO_FUERA_TEMPORADA } from "@/lib/necesidades/vista-panel";
 import { VENTA_T1 } from "./fixtures/necesidades";
 
 /*
@@ -385,5 +394,134 @@ describe("§4.6 · el panel de una línea de temporada", () => {
     expect(textoTemporadaPanel(mixta, P.temporada, TEMPORADAS_DEFECTO)[0]).toBe("Temporada: Verano por mayoría: el 80 % de su venta proyectada es de agrupaciones de verano y el 20 %, de todo el año.");
     const apagada = de(calcularFilas(API, vigentes(API, { agotar: false })), "verano");
     expect(textoTemporadaPanel(apagada, { ...P.temporada!, agotar: false }, TEMPORADAS_DEFECTO)[1]).toBe("Las líneas de temporada se calculan como las de todo el año.");
+  });
+});
+
+// ─── §4 · la pantalla pintada (bloque 3) ───
+
+describe("§4 · la pantalla de las líneas de temporada", () => {
+  const v = de(CS, "verano");
+  const t = de(CS, "todo");
+  const ix = indicesDe(P, MESES);
+
+  it("§4.5 · la tarjeta: «se agota en abr» y los meses con «(hasta abr)» y «(fuera de temp.)»", () => {
+    expect(textoSeAgota(v, P.temporada)).toBe("se agota en abr");
+    expect(textoSeAgota(t, P.temporada)).toBeNull();
+    expect(notaMesTarjeta(v, 0, MESES)).toBe("hasta abr");
+    expect(notaMesTarjeta(v, 4, MESES)).toBe("fuera de temp.");
+    expect(notaMesTarjeta(t, 0, MESES)).toBeNull();
+    expect(textoMesesConSugerida(mesesConSugerida(v, MESES, ix, null))).toBe("ene 450 (hasta abr) · may 210 (fuera de temp.) · oct 3,300 (hasta abr)");
+    // Las de todo el año, como en la 08l (sin la clave `nota`).
+    expect(mesesConSugerida(t, MESES, ix, null).every((x) => !("nota" in x))).toBe(true);
+  });
+
+  it("§4.4 · el filtro «Temporada» cuenta como filtro aplicado y «Quitar filtros» lo vacía", () => {
+    const base = { genero: null, mundo: null, linea: null, agrupacion: null, grupos: [], decisiones: [], minLlegada: null };
+    expect(filtrosAplicados(base)).toBe(0);
+    expect(filtrosAplicados({ ...base, temporadas: ["verano"] })).toBe(1);
+    expect(SIN_FILTROS.temporadas).toEqual([]);
+  });
+
+  it("§4.3 · el KPI dice cuánto sería sin agotar (y nada si la diferencia es 0)", () => {
+    const k = kpisDe(CS, { anio: 2027, soloPiden: false, minLlegada: null, totalSinAgotar: totalSinAgotar(CS, MESES, P) });
+    expect(renderToStaticMarkup(createElement(KpisNecesidades, { kpis: k, anio: 2027 }))).toContain("Sin agotar las líneas de temporada serían 1,350 u más.");
+    const cero = kpisDe([t], { anio: 2027, soloPiden: false, minLlegada: null, totalSinAgotar: totalSinAgotar([t], MESES, P) });
+    expect(renderToStaticMarkup(createElement(KpisNecesidades, { kpis: cero, anio: 2027 }))).not.toContain("Sin agotar");
+  });
+
+  it("§4.4 · el chip: texto, «cambiada» o «mixta», y el motivo para el lector", () => {
+    const h = renderToStaticMarkup(createElement(ChipTemporada, { c: v, fines: P.temporada }));
+    expect(h).toContain(">Verano<");
+    expect(h).toContain('<span class="sr-only">Verano por la marca de su agrupación de estacionalidad; se agota en abr</span>');
+    expect(renderToStaticMarkup(createElement(ChipTemporada, { c: { ...v, cambiada: true }, fines: P.temporada }))).toContain(">cambiada<");
+    const mixta = { ...v, fila: { ...v.fila, temporada_mezcla: { verano: 80, invierno: 0, todo: 20 } } };
+    expect(renderToStaticMarkup(createElement(ChipTemporada, { c: mixta, fines: P.temporada }))).toContain(">mixta<");
+  });
+
+  it("§4.4 · la tabla suma la columna «Temporada» y las notas de los meses", () => {
+    const filas = agruparFilas(CS, { niveles: [], catalogo: CATALOGO, orden: { clave: "total", dir: "desc" }, ix });
+    const h = renderToStaticMarkup(
+      createElement(TablaNecesidades, {
+        filas,
+        meses: MESES,
+        iDesde: 0,
+        kPrima: "2026-12",
+        anio: 2027,
+        parametros: P,
+        minLlegada: null,
+        orden: { clave: "total", dir: "desc" },
+        onOrdenar: () => {},
+        onAlternar: () => {},
+        onAbrir: () => {},
+        vacio: null,
+      }),
+    );
+    expect(h).toContain(">Temporada<");
+    expect(h).toContain(">fuera de temp.<");
+    expect(h).toContain(">hasta abr<");
+    expect(h).toContain(">Todo el año<");
+  });
+
+  it("§4.1 · la barra: el bloque «Líneas de temporada» con sus controles; apagado, deshabilitados y con el porqué", () => {
+    const res = resolverParametros({ ...URL_VACIA, ...TODA }, API);
+    const pinta = (agotar: boolean) =>
+      renderToStaticMarkup(
+        createElement(BarraParametros, {
+          pedidos: res.pedidos,
+          base: "decidido_o_propuesto",
+          incluyeSinOc: true,
+          meses: API.meses,
+          errores: {},
+          validar: () => ({}),
+          onCambiar: () => {},
+          ultimoValido: null,
+          abierto: true,
+          onAlternar: () => {},
+          predeterminados: API.predeterminados,
+          difiere: false,
+          onRestablecer: () => {},
+          puedeGuardar: true,
+          onGuardar: () => {},
+          temporada: { valores: { ...res.temporada, agotar }, temporadas: TEMPORADAS_DEFECTO, aviso: null },
+        }),
+      );
+    const h = pinta(true);
+    expect(h).toContain(resumenTemporada(res.temporada));
+    expect(h).toContain("Agotar las líneas de temporada");
+    expect(h).toMatch(new RegExp(`<select[^>]*id="${ID_CAMPO.fin_ver}"`));
+    expect(h).toMatch(new RegExp(`<select[^>]*id="${ID_CAMPO.fin_inv}"`));
+    expect(h).toMatch(new RegExp(`<input[^>]*id="${ID_CAMPO.obj_fuera}"[^>]*value="5.0"`));
+    expect(h).toContain("Con venta pareja, una línea pide cada 4 meses: 6 → 5 → 4 → 3 → se pide → 6");
+    const apagada = pinta(false);
+    expect(apagada).toContain(TEXTO_SIN_AGOTAR);
+    expect(apagada).toMatch(new RegExp(`<select[^>]*id="${ID_CAMPO.fin_ver}"[^>]*disabled=""`));
+    expect(apagada).toMatch(new RegExp(`<input[^>]*id="${ID_CAMPO.obj_fuera}"[^>]*disabled=""`));
+  });
+
+  it("§4.6 · el panel: temporada, «Tratar como», columnas fuera, «Falta hasta el fin», venta baja, fin y diente de sierra", () => {
+    const h = renderToStaticMarkup(
+      createElement(PanelFlujo, {
+        fila: v.fila,
+        catalogo: CATALOGO,
+        meses: MESES,
+        extra: API.extra,
+        parametros: parametrosConIndices(P, ix, "decidido_o_propuesto"),
+        resultado: v.r,
+        onAjustar: () => {},
+        onQuitarAjustes: () => {},
+        rol: "planner",
+        onCerrar: () => {},
+        temporada: { calculada: v, valores: P.temporada!, temporadas: TEMPORADAS_DEFECTO, correccion: null, onCorregir: () => {} },
+      }),
+    );
+    expect(h).toContain("Temporada: Verano (marca de su agrupación de estacionalidad).");
+    expect(h).toContain(">Tratar como<");
+    expect(h).toContain(">Según la marca<");
+    expect(h).toContain(`>${TEXTO_FUERA_TEMPORADA}<`);
+    expect(h).toContain(`>${ROTULO_FALTA_FIN}<`);
+    expect(h).toContain(`>${ROTULO_VENTA_BAJA}<`);
+    expect(h).toContain(`>${TEXTO_FIN_TEMPORADA}<`);
+    expect(h).toContain("Con venta pareja, una línea pide cada 4 meses");
+    expect(h).toContain("pero la línea es de verano y se agota en abr: se sugieren 450 u, lo que falta hasta el fin.");
   });
 });

@@ -12,24 +12,30 @@ import {
   decisionDe,
   ETIQUETA_DECISION,
   ETIQUETA_ORIGEN,
+  ETIQUETA_TEMPORADA,
   GLIFO_BANDA_NECESIDAD,
+  lecturaTemporada,
   mesCortoAnio,
   NOMBRE_BANDA_NECESIDAD,
   textoImi,
   TONO_DECISION,
+  TONO_TEMPORADA,
   type Agregado,
+  type Calculada,
   type BandaNecesidad,
   type CeldaMes,
   type ClaveOrden,
   type FilaTabla,
   type OrdenNecesidades,
+  type ValoresTemporada,
 } from "@/lib/necesidades/vista";
 
 /**
  * Tabla principal de Necesidades de compra (ficha 08l, §4.5): una sola `DataTable` con encabezado y primera columna fijos, el total general y
  * los subtotales ARRIBA de lo que suman (filas ya armadas por `agruparFilas`), y una celda doble por mes de la ventana: arriba el IMI a 3 meses
  * de cierre con su banda (glifo y nombre para el lector: el color nunca va solo) y, en los meses que reponen, «IMI base → cierre»; abajo la
- * sugerida en negrita. Presentacional.
+ * sugerida en negrita. Presentacional. 08l2: columna «Temporada» (chip con el porqué para el lector) y, en las líneas que se agotan, el estado del
+ * mes debajo de la cifra: «fuera de temp.», «cubre hasta abr» (◆, sin color de alerta) o «hasta abr» (sugerida recortada).
  *
  * El nombre de la GMLam es un botón que abre el panel del flujo (§4.5 y §4.6); un clic con el mouse en cualquier parte de la fila es su atajo
  * (`abrirDesdeClic`). La fila no es un botón entero: con teclado se usa el botón.
@@ -98,12 +104,38 @@ function CeldaGmlam({ celda }: { celda: CeldaMes }) {
           {unidades(celda.sugerida)}
         </span>
       )}
+      {celda.nota && (
+        <span aria-hidden="true" className="whitespace-nowrap text-[0.7rem] text-tinta-suave">
+          {celda.nota}
+        </span>
+      )}
       {celda.quiebre && (
         <span aria-hidden="true">
           <Badge tono="alerta">Quiebre</Badge>
         </span>
       )}
     </div>
+  );
+}
+
+/**
+ * 08l2 (§4.4): el chip de la temporada de una línea, con «mixta» (sus agrupaciones tienen marcas distintas) o «cambiada» (corrección de esta
+ * sesión) y el porqué en `sr-only`. `fines`: solo si la línea se calcula con temporada (dice cuándo se agota).
+ */
+export function ChipTemporada({ c, fines }: { c: Pick<Calculada, "fila" | "temporada" | "cambiada" | "rango">; fines?: Pick<ValoresTemporada, "fin_verano" | "fin_invierno"> }) {
+  const extra = c.cambiada ? "cambiada" : c.fila.temporada_mezcla ? "mixta" : null;
+  return (
+    <span className="relative inline-flex flex-col items-start gap-0.5">
+      <span aria-hidden="true" className="whitespace-nowrap">
+        <Badge tono={TONO_TEMPORADA[c.temporada]}>{ETIQUETA_TEMPORADA[c.temporada]}</Badge>
+      </span>
+      {extra && (
+        <span aria-hidden="true" className="text-[0.7rem] text-tinta-suave">
+          {extra}
+        </span>
+      )}
+      <span className="sr-only">{lecturaTemporada(c, c.rango ? fines : undefined)}</span>
+    </span>
   );
 }
 
@@ -228,7 +260,7 @@ export function TablaNecesidades({
   iDesde: number;
   kPrima: Mes;
   anio: number;
-  parametros: { objetivo: number; reposicion: number };
+  parametros: { objetivo: number; reposicion: number; temporada?: ValoresTemporada };
   minLlegada: number | null;
   orden: OrdenNecesidades;
   onOrdenar: (clave: ClaveOrden) => void;
@@ -245,6 +277,13 @@ export function TablaNecesidades({
       titulo: `Decisión ${anio}`,
       ayuda: `Estado de la proyección del ${anio} de la línea: decidida, pendiente (con registros sin decidir que bloquean el cierre) o sin proyección.`,
       render: (f) => (f.tipo === "gmlam" ? <BadgeDecision d={decisionDe(f.c.fila, anio)} /> : f.agg.enQuiebre > 0 ? <span className="text-xs font-medium text-quiebre">{formatearNumero(f.agg.enQuiebre)} en quiebre</span> : null),
+    },
+    {
+      clave: "temporada",
+      titulo: "Temporada",
+      ayuda:
+        "La temporada de la línea: la marca de sus agrupaciones de estacionalidad (Maestros); si mezcla marcas, la que tiene más de la mitad de su venta proyectada. «cambiada»: la cambiaste en el panel en esta sesión.",
+      render: (f) => (f.tipo === "gmlam" ? <ChipTemporada c={f.c} fines={parametros.temporada} /> : null),
     },
     {
       clave: "stock",

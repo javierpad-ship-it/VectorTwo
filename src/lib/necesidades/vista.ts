@@ -82,6 +82,8 @@ export const etiquetaGrupo = (g: GrupoNecesidades): string => GRUPOS_VISTA.find(
 
 /** 08l2: las temporadas en el orden de la pantalla (filtro, agrupación y chip). */
 export const ETIQUETA_TEMPORADA: Record<TemporadaNecesidades, string> = { verano: "Verano", invierno: "Invierno", todo: "Todo el año" };
+/** 08l2: el tono del chip de temporada (el texto siempre dice cuál es: el color nunca va solo). */
+export const TONO_TEMPORADA: Record<TemporadaNecesidades, "aviso" | "marca" | "neutro"> = { verano: "aviso", invierno: "marca", todo: "neutro" };
 export const TEMPORADAS_VISTA: readonly { id: TemporadaNecesidades; label: string }[] = TEMPORADAS_NECESIDADES.map((id) => ({ id, label: ETIQUETA_TEMPORADA[id] }));
 
 // ─── Formato ───
@@ -1323,16 +1325,35 @@ export function agruparFilas(cs: readonly Calculada[], o: OpcionesAgrupar): Fila
 // ─── Tarjetas del celular (§4.8) ───
 
 /** Los meses con sugerida: «feb 1,840 · may 1,200». */
-export function mesesConSugerida(c: Calculada, meses: readonly Mes[], ix: Pick<Indices, "iDesde" | "iHasta">, min: number | null): { mes: Mes; u: number; atenuada: boolean }[] {
-  const salida: { mes: Mes; u: number; atenuada: boolean }[] = [];
+/** 08l2 (§4.5): «fuera de temp.» o «hasta abr» (sugerida recortada) para un mes de una línea calculada con temporada; `null` si nada. */
+export function notaMesTarjeta(c: Pick<Calculada, "r" | "rango">, j: number, meses: readonly Mes[]): string | null {
+  if (!c.rango) return null;
+  const e = estadoTemporadaMes(c.r, j);
+  if (e === "fuera") return "fuera de temp.";
+  const fin = e === "recortada" ? mesDeFin(c.r, j, meses) : null;
+  return fin ? `hasta ${nombreMesCorto(fin)}` : null;
+}
+
+export function mesesConSugerida(c: Calculada, meses: readonly Mes[], ix: Pick<Indices, "iDesde" | "iHasta">, min: number | null): { mes: Mes; u: number; atenuada: boolean; nota?: string }[] {
+  const salida: { mes: Mes; u: number; atenuada: boolean; nota?: string }[] = [];
   for (let j = ix.iDesde; j <= ix.iHasta; j++) {
     const u = c.r.sugerida[j] ?? 0;
-    if (u > 0) salida.push({ mes: meses[j] ?? "", u, atenuada: atenuada(u, min) });
+    if (u <= 0) continue;
+    const nota = notaMesTarjeta(c, j, meses);
+    salida.push(nota ? { mes: meses[j] ?? "", u, atenuada: atenuada(u, min), nota } : { mes: meses[j] ?? "", u, atenuada: atenuada(u, min) });
   }
   return salida;
 }
 
-export const textoMesesConSugerida = (xs: readonly { mes: Mes; u: number }[]): string => xs.map((x) => `${nombreMesCorto(x.mes)} ${unidades(x.u)}`).join(" · ");
+/** «ene 450 (hasta abr) · may 210 (fuera de temp.)». */
+export const textoMesesConSugerida = (xs: readonly { mes: Mes; u: number; nota?: string }[]): string =>
+  xs.map((x) => `${nombreMesCorto(x.mes)} ${unidades(x.u)}${x.nota ? ` (${x.nota})` : ""}`).join(" · ");
+
+/** 08l2 (§4.5): «se agota en abr» de una línea calculada con temporada; `null` en las demás. */
+export function textoSeAgota(c: Pick<Calculada, "temporada" | "rango">, fines: Pick<ValoresTemporada, "fin_verano" | "fin_invierno"> | undefined): string | null {
+  if (!c.rango || !fines || c.temporada === "todo") return null;
+  return `se agota en ${nombreMesNumero(c.temporada === "verano" ? fines.fin_verano : fines.fin_invierno)}`;
+}
 
 /** El peor IMI de cierre de la ventana: el menor número; sin números, «sin venta» antes que «—». `null` si la ventana está vacía. */
 export function peorImi(c: Calculada, ix: Pick<Indices, "iDesde" | "iHasta">): { j: number; imi: Imi } | null {

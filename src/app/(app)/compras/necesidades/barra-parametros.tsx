@@ -7,17 +7,20 @@ import { Button } from "@/components/ui/button";
 import { Chips } from "@/components/ui/chips";
 import { itemsResumen, type CampoFormulario } from "@/components/ui/errores-formulario";
 import { Input, Select } from "@/components/ui/form";
+import { Switch } from "@/components/ui/switch";
 import { ResumenErrores } from "@/components/ui/resumen-errores";
 import { useFocoAlFallar } from "@/components/ui/use-foco-al-fallar";
 import { InterruptorSinOc } from "@/components/compras/interruptor-sin-oc";
 import { instantePantalla } from "@/lib/formato";
 import { useTextoDiferido } from "@/lib/use-texto-diferido";
-import { BASES_VENTA, type BaseVenta, type Mes, type PredeterminadosApi } from "@/lib/necesidades/tipos-api";
+import { BASES_VENTA, type BaseVenta, type Mes, type PredeterminadosApi, type TemporadasConfig } from "@/lib/necesidades/tipos-api";
 import type { Ventana } from "@/lib/necesidades/parametros";
 import {
   AYUDA_OBJETIVO,
   AYUDA_PRIMER_MES,
   AYUDA_REPOSICION,
+  AYUDA_REPOSICION_TEMPORADA,
+  decimal1,
   ETIQUETA_BASE,
   ETIQUETA_CAMPO,
   combinarErrores,
@@ -25,9 +28,15 @@ import {
   leerCampoDecimal,
   sinError,
   mesCortoAnio,
+  OPCIONES_MES_ANIO,
   resumenParametros,
+  resumenTemporada,
+  textoAyudaTemporada,
+  textoCiclo,
+  TEXTO_SIN_AGOTAR,
   type CampoCalculo,
   type ErroresCalculo,
+  type ParametrosTemporadaVista,
   type UrlNecesidades,
 } from "@/lib/necesidades/vista";
 
@@ -50,9 +59,20 @@ const ESPERA_NUMERO_MS = 300;
 /** Los botones rápidos de cada campo (§4.2). */
 const RAPIDOS: Record<"objetivo" | "reposicion", readonly number[]> = { objetivo: [6, 7, 8], reposicion: [3, 4] };
 
-export type CambiosCalculo = Partial<Pick<UrlNecesidades, "objetivo" | "reposicion" | "desde" | "hasta" | "primer_mes" | "base" | "incluyeSinOc">>;
+export type CambiosCalculo = Partial<Pick<UrlNecesidades, "objetivo" | "reposicion" | "desde" | "hasta" | "primer_mes" | "base" | "incluyeSinOc" | "agotar" | "fin_ver" | "fin_inv" | "obj_fuera">>;
 
-type Locales = Partial<Record<"objetivo" | "reposicion", string>>;
+type CampoDecimal = "objetivo" | "reposicion" | "obj_fuera";
+type Locales = Partial<Record<CampoDecimal, string>>;
+
+/** 08l2 (§4.1): lo que necesita el bloque «Líneas de temporada». Sin él, la barra es la de la 08l. */
+export type TemporadaBarra = {
+  /** Lo pedido (con lo que falta del predeterminado). */
+  valores: ParametrosTemporadaVista;
+  /** Las temporadas del Flujo: los meses de inicio del texto de ayuda. */
+  temporadas: TemporadasConfig;
+  /** El aviso de R31 (horizonte corto) o `null`. */
+  aviso: string | null;
+};
 
 /**
  * Barra de parámetros de Necesidades de compra (ficha 08l, §4.2 y §4.8). Controlada desde fuera: el panel guarda todo en la URL. Los botones,
@@ -76,6 +96,7 @@ export function BarraParametros({
   onRestablecer,
   puedeGuardar,
   onGuardar,
+  temporada,
 }: {
   pedidos: { objetivo: number; reposicion: number; ventana: Ventana };
   base: BaseVenta;
@@ -96,6 +117,7 @@ export function BarraParametros({
   onRestablecer: () => void;
   puedeGuardar: boolean;
   onGuardar: () => void;
+  temporada?: TemporadaBarra;
 }) {
   const { ref: refResumen, fallo } = useFocoAlFallar();
   const [locales, setLocales] = useState<Locales>({});
@@ -108,8 +130,8 @@ export function BarraParametros({
     onCambiar(c, modo);
   };
   // Borra la clave: dejarla en `undefined` pisaba el error de la URL y dejaba «Guardar» deshabilitado para siempre (QA 3).
-  const soltarLocal = (campo: "objetivo" | "reposicion") => setLocales((l) => sinError(l, campo));
-  const confirmarDecimal = (campo: "objetivo" | "reposicion", texto: string) => {
+  const soltarLocal = (campo: CampoDecimal) => setLocales((l) => sinError(l, campo));
+  const confirmarDecimal = (campo: CampoDecimal, texto: string) => {
     const r = leerCampoDecimal(texto, campo);
     if ("error" in r) {
       setLocales((l) => ({ ...l, [campo]: r.error }));
@@ -117,7 +139,8 @@ export function BarraParametros({
       return;
     }
     soltarLocal(campo);
-    if (r.valor !== pedidos[campo]) cambiar({ [campo]: r.valor }, "replace");
+    const actual = campo === "obj_fuera" ? temporada?.valores.objetivo_fuera : pedidos[campo];
+    if (r.valor !== actual) cambiar({ [campo]: r.valor }, "replace");
   };
   const elegirRapido = (campo: "objetivo" | "reposicion", valor: number) => {
     soltarLocal(campo);
@@ -147,7 +170,7 @@ export function BarraParametros({
           <CampoImi
             campo="reposicion"
             titulo={ETIQUETA_CAMPO.reposicion}
-            ayuda={AYUDA_REPOSICION}
+            ayuda={temporada ? `${AYUDA_REPOSICION} ${AYUDA_REPOSICION_TEMPORADA}` : AYUDA_REPOSICION}
             valor={pedidos.reposicion}
             error={todos.reposicion}
             onRapido={(v) => elegirRapido("reposicion", v)}
@@ -196,6 +219,18 @@ export function BarraParametros({
           </div>
         </div>
 
+        {temporada && (
+          <BloqueTemporada
+            t={temporada}
+            reposicion={pedidos.reposicion}
+            error={todos.obj_fuera}
+            onCambiar={(c) => cambiar(c, "push")}
+            onConfirmarObjetivo={(texto) => confirmarDecimal("obj_fuera", texto)}
+          />
+        )}
+
+        <p className="num text-xs text-tinta-suave">{textoCiclo(pedidos.objetivo, pedidos.reposicion)}</p>
+
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-borde pt-3">
           <p className="text-xs text-tinta-suave">{textoPredeterminados(predeterminados)}</p>
           <div className="flex flex-wrap gap-2">
@@ -218,6 +253,80 @@ export function BarraParametros({
             )}
           </div>
         </div>
+      </div>
+    </details>
+  );
+}
+
+/**
+ * 08l2 (§4.1): el bloque «Líneas de temporada», cerrado por defecto. El interruptor y los dos fines cambian al instante (`push`); el IMI objetivo
+ * fuera de temporada espera 300 ms. Con el interruptor apagado, los tres controles quedan deshabilitados y lo dice.
+ */
+function BloqueTemporada({
+  t,
+  reposicion,
+  error,
+  onCambiar,
+  onConfirmarObjetivo,
+}: {
+  t: TemporadaBarra;
+  reposicion: number;
+  error?: string;
+  onCambiar: (c: CambiosCalculo) => void;
+  onConfirmarObjetivo: (texto: string) => void;
+}) {
+  const v = t.valores;
+  const apagado = !v.agotar;
+  const idError = `${ID_CAMPO.obj_fuera}-error`;
+  const [texto, escribir] = useTextoDiferido(decimal1(v.objetivo_fuera), onConfirmarObjetivo, ESPERA_NUMERO_MS);
+  const selectFin = (campo: "fin_ver" | "fin_inv", valor: number) => (
+    <div className="min-w-0">
+      <label htmlFor={ID_CAMPO[campo]} className="mb-1 block text-sm font-medium text-tinta">
+        {ETIQUETA_CAMPO[campo]}
+      </label>
+      <Select id={ID_CAMPO[campo]} value={String(valor)} disabled={apagado} onChange={(e) => onCambiar({ [campo]: Number(e.target.value) })} className="h-8 w-24">
+        {OPCIONES_MES_ANIO.map((m) => (
+          <option key={m.valor} value={m.valor}>
+            {m.nombre}
+          </option>
+        ))}
+      </Select>
+    </div>
+  );
+  return (
+    <details className="rounded-md border border-borde">
+      <summary className="cursor-pointer rounded-md px-3 py-2 text-sm text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca tactil:min-h-11">
+        {resumenTemporada(v)}
+      </summary>
+      <div className="space-y-3 border-t border-borde px-3 py-3">
+        {t.aviso && <Alert tono="info">{t.aviso}</Alert>}
+        <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+          <Switch checked={v.agotar} onChange={(agotar) => onCambiar({ agotar })} label="Agotar las líneas de temporada" className="tactil:min-h-11" />
+          {selectFin("fin_ver", v.fin_verano)}
+          {selectFin("fin_inv", v.fin_invierno)}
+          <div className="min-w-0">
+            <label htmlFor={ID_CAMPO.obj_fuera} className="mb-1 block text-sm font-medium text-tinta">
+              {ETIQUETA_CAMPO.obj_fuera}
+            </label>
+            <Input
+              id={ID_CAMPO.obj_fuera}
+              value={texto}
+              onChange={(e) => escribir(e.target.value)}
+              disabled={apagado}
+              inputMode="decimal"
+              autoComplete="off"
+              className="num h-8 w-20"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? idError : undefined}
+            />
+            {error && (
+              <span id={idError} className="mt-1 block max-w-xs text-xs font-medium text-alerta">
+                {error}
+              </span>
+            )}
+          </div>
+        </div>
+        <p className="text-xs text-tinta-suave">{apagado ? TEXTO_SIN_AGOTAR : textoAyudaTemporada(v, reposicion, t.temporadas)}</p>
       </div>
     </details>
   );

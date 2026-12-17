@@ -11,11 +11,13 @@ import {
   peorImi,
   textoImi,
   textoMesesConSugerida,
+  textoSeAgota,
   unidadesU,
   type FilaTabla,
   type Indices,
+  type ValoresTemporada,
 } from "@/lib/necesidades/vista";
-import { abrirDesdeClic, BadgeDecision, BotonAbrirPanel, PastillaImi, textoEquivalencias } from "./tabla-necesidades";
+import { abrirDesdeClic, BadgeDecision, BotonAbrirPanel, ChipTemporada, PastillaImi, textoEquivalencias } from "./tabla-necesidades";
 
 /**
  * Necesidades de compra en el celular (ficha 08l, §4.8): una tarjeta por GMLam en vez de la tabla, con los grupos como `<details>` y el
@@ -23,7 +25,8 @@ import { abrirDesdeClic, BadgeDecision, BotonAbrirPanel, PastillaImi, textoEquiv
  * tarjetas. Presentacional.
  *
  * El nombre de la tarjeta es el botón que abre el panel del flujo de la GMLam (a pantalla completa en el celular, §4.8); tocar el resto de la
- * tarjeta es el mismo atajo que el clic en la fila de la tabla.
+ * tarjeta es el mismo atajo que el clic en la fila de la tabla. 08l2 (§4.5): el chip de temporada, «se agota en abr» y, en los meses con
+ * sugerida, «(hasta abr)» o «(fuera de temp.)».
  */
 
 type Nodo = { fila: Extract<FilaTabla, { tipo: "grupo" }>; hijos: (Nodo | Extract<FilaTabla, { tipo: "gmlam" }>)[] };
@@ -61,7 +64,7 @@ function Tarjeta({
   meses: readonly Mes[];
   ix: Pick<Indices, "iDesde" | "iHasta">;
   anio: number;
-  parametros: { objetivo: number; reposicion: number };
+  parametros: { objetivo: number; reposicion: number; temporada?: ValoresTemporada };
   minLlegada: number | null;
   onAbrir: (clave: string) => void;
 }) {
@@ -69,6 +72,7 @@ function Tarjeta({
   const conSugerida = mesesConSugerida(c, meses, ix, minLlegada);
   const peor = peorImi(c, ix);
   const banda = peor ? bandaNecesidad(peor.imi, parametros) : null;
+  const seAgota = textoSeAgota(c, parametros.temporada);
   return (
     <li data-tarjeta-gmlam className="cursor-pointer space-y-2 rounded-lg border border-borde bg-superficie p-3" onClick={(e) => abrirDesdeClic(e, "[data-tarjeta-gmlam]")}>
       <div className="flex items-start justify-between gap-2">
@@ -83,7 +87,11 @@ function Tarjeta({
           </p>
           {nombres.equivalencias.length > 0 && <p className="text-xs text-tinta-suave">Suma {textoEquivalencias(nombres.equivalencias)}</p>}
         </div>
-        <BadgeDecision d={decisionDe(c.fila, anio)} />
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <BadgeDecision d={decisionDe(c.fila, anio)} />
+          <ChipTemporada c={c} fines={parametros.temporada} />
+          {seAgota && <span className="text-xs text-tinta-suave">{seAgota}</span>}
+        </div>
       </div>
       <p className="text-sm text-tinta">
         <span className="num font-semibold">{unidadesU(c.r.total_sugerido)}</span> sugeridas · {plural(c.r.n_llegadas, "llegada", "llegadas")}
@@ -122,7 +130,7 @@ export function TarjetasNecesidades({
   meses: readonly Mes[];
   ix: Pick<Indices, "iDesde" | "iHasta">;
   anio: number;
-  parametros: { objetivo: number; reposicion: number };
+  parametros: { objetivo: number; reposicion: number; temporada?: ValoresTemporada };
   minLlegada: number | null;
   onAlternar: (clave: string, abierto: boolean) => void;
   /** Abre el panel del flujo de la GMLam. */

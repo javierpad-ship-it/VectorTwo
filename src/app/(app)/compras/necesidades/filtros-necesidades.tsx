@@ -6,23 +6,32 @@ import { Field, Input } from "@/components/ui/form";
 import { BotonQuitarFiltros, FiltrosArbol, SelectFiltroId } from "@/components/compras/barra-filtros";
 import { useTextoDiferido } from "@/lib/use-texto-diferido";
 import { ESTADOS_DECISION, type EstadoDecisionNecesidades, type GrupoNecesidades } from "@/lib/necesidades/tipos-api";
-import { ETIQUETA_DECISION, GRUPOS_VISTA, leerMinimoLlegada, type OpcionId, type UrlNecesidades } from "@/lib/necesidades/vista";
+import type { TemporadaNecesidades } from "@/lib/necesidades/temporada";
+import { ETIQUETA_DECISION, GRUPOS_VISTA, leerMinimoLlegada, TEMPORADAS_VISTA, type OpcionId, type UrlNecesidades } from "@/lib/necesidades/vista";
 
 /** El id de la rejilla de filtros: «Quitar filtros» devuelve el foco a su primer control. */
 export const ID_FILTROS_NECESIDADES = "filtros-necesidades";
 
-export type CambiosFiltros = Partial<Pick<UrlNecesidades, "genero" | "mundo" | "linea" | "agrupacion" | "grupos" | "decisiones" | "minLlegada">>;
+export type CambiosFiltros = Partial<Pick<UrlNecesidades, "genero" | "mundo" | "linea" | "agrupacion" | "grupos" | "decisiones" | "minLlegada" | "temporadas">>;
 
-/** Cuántos filtros de vista están aplicados (el alcance, la búsqueda y «Solo las que piden» no cuentan). */
-export function filtrosAplicados(v: Pick<UrlNecesidades, "genero" | "mundo" | "linea" | "agrupacion" | "grupos" | "decisiones" | "minLlegada">): number {
-  return [v.genero, v.mundo, v.linea, v.agrupacion].filter((x) => x !== null).length + (v.grupos.length > 0 ? 1 : 0) + (v.decisiones.length > 0 ? 1 : 0) + (v.minLlegada !== null ? 1 : 0);
+/** Cuántos filtros de vista están aplicados (el alcance, la búsqueda y «Solo las que piden» no cuentan). 08l2: la temporada cuenta. */
+export function filtrosAplicados(
+  v: Pick<UrlNecesidades, "genero" | "mundo" | "linea" | "agrupacion" | "grupos" | "decisiones" | "minLlegada"> & { temporadas?: readonly TemporadaNecesidades[] },
+): number {
+  return (
+    [v.genero, v.mundo, v.linea, v.agrupacion].filter((x) => x !== null).length +
+    (v.grupos.length > 0 ? 1 : 0) +
+    (v.decisiones.length > 0 ? 1 : 0) +
+    (v.minLlegada !== null ? 1 : 0) +
+    ((v.temporadas?.length ?? 0) > 0 ? 1 : 0)
+  );
 }
 
-export const SIN_FILTROS: CambiosFiltros = { genero: null, mundo: null, linea: null, agrupacion: null, grupos: [], decisiones: [], minLlegada: null };
+export const SIN_FILTROS: CambiosFiltros = { genero: null, mundo: null, linea: null, agrupacion: null, grupos: [], decisiones: [], minLlegada: null, temporadas: [] };
 
 /**
  * Filtros de vista de Necesidades de compra (ficha 08l, §4.2), en un `<details>` «Filtros»: género, mundo, línea y agrupación con selección
- * única (los compartidos de Compras, por id), Grupo y «Decisión {año}» (propios), y «Mínimo por llegada» (Q4: solo atenúa, no cambia ninguna
+ * única (los compartidos de Compras, por id), Grupo y «Decisión {año}» (propios), «Temporada» (08l2, la de la línea con la corrección de sesión) y «Mínimo por llegada» (Q4: solo atenúa, no cambia ninguna
  * cifra). Controlado desde fuera: el panel guarda todo en la URL.
  */
 export function FiltrosNecesidades({
@@ -84,6 +93,15 @@ export function FiltrosNecesidades({
               items={ESTADOS_DECISION.map((d) => ({ id: d, label: ETIQUETA_DECISION[d] }))}
               valor={valores.decisiones}
               onCambiar={(ids) => onCambiar({ decisiones: ids as EstadoDecisionNecesidades[] }, "push")}
+            />
+          </div>
+          <div>
+            <p className="mb-1 text-sm font-medium text-tinta">Temporada</p>
+            <ChipsMultiples
+              etiqueta="Temporada"
+              items={TEMPORADAS_VISTA.map((t) => ({ id: t.id, label: t.label }))}
+              valor={valores.temporadas}
+              onCambiar={(ids) => onCambiar({ temporadas: ids as TemporadaNecesidades[] }, "push")}
             />
           </div>
         </div>

@@ -1,9 +1,10 @@
 import { formatearNumero, plural } from "@/lib/formato";
-import { textoPorcentaje, unidadesU, type KpisNecesidades } from "@/lib/necesidades/vista";
+import { textoContrafactual, textoPorcentaje, unidadesU, type KpisNecesidades } from "@/lib/necesidades/vista";
 
 /**
  * Los cinco KPIs de Necesidades de compra (ficha 08l, §4.3). Salen de `kpisDe` (la única fórmula): respetan los filtros y la búsqueda, pero no
- * «Solo las que piden» ni «Mínimo por llegada». En el celular, dos por fila (§4.8). Presentacional.
+ * «Solo las que piden» ni «Mínimo por llegada». En el celular, dos por fila (§4.8). Presentacional. 08l2 (R44): debajo, cuánto sería el total sin
+ * agotar las líneas de temporada (solo si hay alguna visible y la diferencia no es 0).
  */
 export function KpisNecesidades({ kpis, anio, atenuado = false }: { kpis: KpisNecesidades; anio: number; atenuado?: boolean }) {
   const tarjetas: { titulo: string; cifra: string; nota?: string }[] = [
@@ -19,7 +20,8 @@ export function KpisNecesidades({ kpis, anio, atenuado = false }: { kpis: KpisNe
     },
     { titulo: `Sugerido en pendientes ${anio}`, cifra: textoPorcentaje(kpis.pctPendientes), nota: "decisión pendiente o sin proyección" },
   ];
-  return (
+  const contrafactual = textoContrafactual(kpis.sinAgotar);
+  const lista = (
     <ul aria-label="Resumen de lo sugerido" className={`grid grid-cols-2 gap-3 md:grid-cols-5${atenuado ? " opacity-60" : ""}`}>
       {tarjetas.map((t) => (
         <li key={t.titulo} className="rounded-xl border border-borde bg-superficie px-4 py-3 shadow-sm">
@@ -29,5 +31,12 @@ export function KpisNecesidades({ kpis, anio, atenuado = false }: { kpis: KpisNe
         </li>
       ))}
     </ul>
+  );
+  if (!contrafactual) return lista;
+  return (
+    <div className="space-y-1.5">
+      {lista}
+      <p className={`num text-xs text-tinta-suave${atenuado ? " opacity-60" : ""}`}>{contrafactual}.</p>
+    </div>
   );
 }

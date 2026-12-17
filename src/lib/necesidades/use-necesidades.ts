@@ -5,17 +5,23 @@ import { api } from "@/lib/api-client";
 import { crearAlmacenLocal } from "@/lib/almacen-local";
 import { useLectura } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
 import type { BaseVenta, GuardarParametrosNecesidadesApi, Mes, NecesidadesApi, ParametrosNecesidadesApi } from "./tipos-api";
+import type { TemporadaNecesidades } from "./temporada";
 import {
   calcularFilas,
   claveAjustes,
+  claveCorrecciones,
   conAjuste,
+  conCorreccion,
   descartarAjustesVencidos,
   leerAjustes,
+  leerCorrecciones,
   sinAjustes,
+  sinCorreccion,
   URL_PARAMETROS_NECESIDADES,
   urlNecesidades,
   type AjustesSesion,
   type Calculada,
+  type CorreccionesTemporada,
   type CuerpoPredeterminados,
   type ParametrosCalculoVista,
 } from "./vista";
@@ -43,14 +49,18 @@ export const guardarPredeterminados = (cuerpo: CuerpoPredeterminados) => api.put
 
 /**
  * El cálculo de toda la tabla, sobre un valor DIFERIDO de los parámetros y los ajustes (§4.2): escribir en un campo no se traba aunque haya
- * miles de GMLam. Devuelve también los parámetros con que se calculó, para que la tabla use los índices de ESE cálculo.
+ * miles de GMLam. Devuelve también los parámetros con que se calculó, para que la tabla use los índices de ESE cálculo. 08l2: con las
+ * correcciones de temporada de la sesión (R41).
  */
-export function useCalculoNecesidades(datos: NecesidadesApi | null, parametros: ParametrosCalculoVista | null, ajustes: AjustesSesion) {
+export function useCalculoNecesidades(datos: NecesidadesApi | null, parametros: ParametrosCalculoVista | null, ajustes: AjustesSesion, correcciones: CorreccionesTemporada = SIN_CORRECCIONES) {
   const p = useDeferredValue(parametros);
   const a = useDeferredValue(ajustes);
-  const calculadas = useMemo<Calculada[]>(() => (datos && p ? calcularFilas(datos, p, a) : []), [datos, p, a]);
-  return { calculadas, parametros: p };
+  const c = useDeferredValue(correcciones);
+  const calculadas = useMemo<Calculada[]>(() => (datos && p ? calcularFilas(datos, p, a, c) : []), [datos, p, a, c]);
+  return { calculadas, parametros: p, ajustes: a };
 }
+
+const SIN_CORRECCIONES: CorreccionesTemporada = {};
 
 // ─── Ajustes manuales de la sesión (R13, decisión 524) ───
 
@@ -82,6 +92,28 @@ export function useAjustesNecesidades(perfilId: string, kPrima: Mes | null) {
   );
   const quitar = useCallback((gmlam?: string) => almacenSesion.escribir(clave, JSON.stringify(sinAjustes(vigentes(), gmlam))), [clave, vigentes]);
   return { ajustes, fijar, quitar };
+}
+
+// ─── Corrección de temporada de la sesión (08l2, R41, decisión 555) ───
+
+/**
+ * «Tratar como» del panel: la temporada elegida para una GMLam, en `sessionStorage` (`necesidades:temporadas:<perfil_id>`), como los ajustes:
+ * sigue al recargar la pestaña, no pasa a otra sesión y nunca viaja al servidor. «Quitar ajustes» la borra.
+ */
+export function useCorreccionesTemporada(perfilId: string) {
+  const clave = claveCorrecciones(perfilId);
+  const texto = useSyncExternalStore(
+    almacenSesion.suscribir,
+    () => almacenSesion.leer(clave),
+    () => ""
+  );
+  const correcciones = useMemo(() => leerCorrecciones(texto), [texto]);
+  const fijar = useCallback(
+    (gmlam: string, t: TemporadaNecesidades | null) => almacenSesion.escribir(clave, JSON.stringify(conCorreccion(leerCorrecciones(almacenSesion.leer(clave)), gmlam, t))),
+    [clave]
+  );
+  const quitar = useCallback((gmlam?: string) => almacenSesion.escribir(clave, JSON.stringify(sinCorreccion(leerCorrecciones(almacenSesion.leer(clave)), gmlam))), [clave]);
+  return { correcciones, fijar, quitar };
 }
 
 // ─── Ancho de pantalla: tabla en escritorio, tarjetas en el celular (§4.8) ───

@@ -11,29 +11,39 @@ import { instantePantalla } from "@/lib/formato";
 import { LIMITES_NECESIDADES } from "@/lib/necesidades/esquemas";
 import type { Mes, VersionPredeterminadosApi } from "@/lib/necesidades/tipos-api";
 import { guardarPredeterminados, useParametrosNecesidades } from "@/lib/necesidades/use-necesidades";
-import { cuerpoPredeterminados, decimal1, ETIQUETA_BASE, mesCortoAnio, textoOffsets, type ValoresCalculo } from "@/lib/necesidades/vista";
+import { cuerpoPredeterminados, decimal1, ETIQUETA_BASE, mesCortoAnio, nombreMesNumero, textoOffsets, type ValoresCalculo, type ValoresTemporada } from "@/lib/necesidades/vista";
 
 const ID_FORMULARIO = "form-predeterminados-necesidades";
 
 /** Lo que dice el 409: que otra persona guardó, y los valores nuevos. */
-function textoVersion(v: Pick<VersionPredeterminadosApi, "version" | "objetivo" | "reposicion" | "desde_offset" | "hasta_offset" | "lead_meses" | "base_venta">): string {
-  return `versión ${v.version}: objetivo ${decimal1(v.objetivo)}, reposición ${decimal1(v.reposicion)}, ${textoOffsets(v)}, ${ETIQUETA_BASE[v.base_venta].toLowerCase()}`;
+function textoVersion(
+  v: Pick<VersionPredeterminadosApi, "version" | "objetivo" | "reposicion" | "desde_offset" | "hasta_offset" | "lead_meses" | "base_venta"> &
+    Partial<Pick<VersionPredeterminadosApi, "fin_verano" | "fin_invierno" | "objetivo_fuera">>,
+): string {
+  const temporada =
+    v.fin_verano !== undefined && v.fin_invierno !== undefined && v.objetivo_fuera !== undefined
+      ? `, verano hasta ${nombreMesNumero(v.fin_verano)}, invierno hasta ${nombreMesNumero(v.fin_invierno)}, fuera de temporada ${decimal1(v.objetivo_fuera)}`
+      : "";
+  return `versión ${v.version}: objetivo ${decimal1(v.objetivo)}, reposición ${decimal1(v.reposicion)}, ${textoOffsets(v)}, ${ETIQUETA_BASE[v.base_venta].toLowerCase()}${temporada}`;
 }
 
 /**
  * «Guardar como predeterminados» (ficha 08l, §4.2 y §3.4; admin, planner y gerente de compras). Muestra los valores que se guardan (la ventana
  * como meses relativos al actual, Q8), «Así abrirá la pantalla para todos», una nota opcional y el historial. El interruptor de las compras
  * sin OC no se guarda. Con 409, «Otra persona guardó predeterminados mientras tanto» y los nuevos; con `sin_cambios`, «Ya eran los
- * predeterminados».
+ * predeterminados». 08l2: también los fines de temporada y el IMI objetivo fuera de temporada (el interruptor «Agotar» no se guarda).
  */
 export function DialogoPredeterminados({
   valores,
+  temporada,
   mesActual,
   version,
   onGuardado,
   onCerrar,
 }: {
   valores: ValoresCalculo;
+  /** 08l2: los de temporada que se guardan; sin ellos el `PUT` conserva los vigentes. */
+  temporada?: ValoresTemporada;
   mesActual: Mes;
   /** La versión de los predeterminados con que se abrió la pantalla (la base del control de concurrencia). */
   version: number;
@@ -46,7 +56,7 @@ export function DialogoPredeterminados({
   const [baseVersion, setBaseVersion] = useState(version);
   const [conflicto, setConflicto] = useState(false);
   const [sinCambios, setSinCambios] = useState(false);
-  const { cuerpo, error } = cuerpoPredeterminados(mesActual, baseVersion, valores, nota);
+  const { cuerpo, error } = cuerpoPredeterminados(mesActual, baseVersion, valores, nota, temporada);
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -89,6 +99,19 @@ export function DialogoPredeterminados({
       ),
     },
     { clave: "base", titulo: "Base de venta", render: (v) => ETIQUETA_BASE[v.base_venta] },
+    {
+      clave: "temporada",
+      titulo: "Temporada",
+      ayuda: "Mes en que se agotan las líneas de verano y de invierno, y el IMI objetivo fuera de temporada.",
+      render: (v) =>
+        v.fin_verano === undefined ? (
+          "—"
+        ) : (
+          <span className="num whitespace-nowrap">
+            ver. {nombreMesNumero(v.fin_verano)} · inv. {nombreMesNumero(v.fin_invierno)} · fuera {decimal1(v.objetivo_fuera)}
+          </span>
+        ),
+    },
     ...(conAutores
       ? [
           { clave: "nota", titulo: "Nota", render: (v: VersionPredeterminadosApi) => v.nota ?? "—" },
@@ -149,13 +172,29 @@ export function DialogoPredeterminados({
             <dt className="text-tinta-suave">Base de venta</dt>
             <dd className="font-medium text-tinta">{ETIQUETA_BASE[valores.base]}</dd>
           </div>
+          {temporada && (
+            <>
+              <div>
+                <dt className="text-tinta-suave">Se agotan las líneas de verano en</dt>
+                <dd className="font-medium text-tinta">{nombreMesNumero(temporada.fin_verano)}</dd>
+              </div>
+              <div>
+                <dt className="text-tinta-suave">Se agotan las líneas de invierno en</dt>
+                <dd className="font-medium text-tinta">{nombreMesNumero(temporada.fin_invierno)}</dd>
+              </div>
+              <div>
+                <dt className="text-tinta-suave">IMI objetivo fuera de temporada</dt>
+                <dd className="num font-medium text-tinta">{decimal1(temporada.objetivo_fuera)}</dd>
+              </div>
+            </>
+          )}
           <div>
             <dt className="text-tinta-suave">Cómo se guardan los meses</dt>
             <dd className="num text-tinta">{textoOffsets(cuerpo)}</dd>
           </div>
         </dl>
         <p className="text-xs text-tinta-suave">
-          Los meses se guardan relativos al mes actual: el mes que viene la ventana se corre sola. «Incluir compras sin OC» no se guarda: la pantalla siempre abre con él encendido.
+          Los meses se guardan relativos al mes actual: el mes que viene la ventana se corre sola. «Incluir compras sin OC» no se guarda: la pantalla siempre abre con él encendido.{temporada ? " «Agotar las líneas de temporada» tampoco: siempre abre encendido." : ""}
         </p>
 
         <Field label="Nota (opcional)" hint={`Hasta ${LIMITES_NECESIDADES.notaMax} caracteres.`}>

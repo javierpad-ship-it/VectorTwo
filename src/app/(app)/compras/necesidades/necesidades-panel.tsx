@@ -21,11 +21,12 @@ import { Switch } from "@/components/ui/switch";
 import { AvisosFiltros, FiltroAlcance } from "@/components/compras/barra-filtros";
 import { aFlujo, alcanceInicial, normalizarCascada } from "@/components/compras/filtros-compartidos";
 import { AVISO_SIN_COLORES, descargarExcelNecesidades, nombreArchivoNecesidades } from "@/lib/necesidades/excel";
-import { useAjustesNecesidades, useCalculoNecesidades, useNecesidades, usePantallaAncha } from "@/lib/necesidades/use-necesidades";
+import { useAjustesNecesidades, useCalculoNecesidades, useCorreccionesTemporada, useNecesidades, usePantallaAncha } from "@/lib/necesidades/use-necesidades";
 import type { VersionPredeterminadosApi } from "@/lib/necesidades/tipos-api";
 import {
   acumularAvisos,
   agruparFilas,
+  avisoTemporada,
   ajusteDeFila,
   SIN_AVISOS,
   type AvisosAcumulados,
@@ -46,17 +47,20 @@ import {
   kpisDe,
   leerUrlNecesidades,
   leyendaBandas,
+  LEYENDA_TEMPORADA,
   mesLargoAnio,
   mismosParametros,
   NIVELES_AGRUPACION,
   opcionesFiltros,
   resolverParametros,
+  seAgotan,
   siguienteOrden,
   sinLosPredeterminados,
   soloLasQuePiden,
   sugeridoPorGrupo,
   TEXTO_RECALCULANDO,
   textoCampoInvalido,
+  totalSinAgotar,
   textoUltimoValido,
   TITULO_NECESIDADES,
   UMBRAL_PLEGAR,
@@ -114,7 +118,9 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
   if (!mismosParametros(crudos, parametros)) setParametros(crudos);
 
   const { ajustes, fijar, quitar } = useAjustesNecesidades(perfilId, api?.k_prima ?? null);
-  const calculo = useCalculoNecesidades(api, parametros, ajustes);
+  // 08l2 (R41): «Tratar como» del panel, en `sessionStorage`; recalcula la línea con la temporada elegida.
+  const { correcciones, fijar: fijarCorreccion, quitar: quitarCorreccion } = useCorreccionesTemporada(perfilId);
+  const calculo = useCalculoNecesidades(api, parametros, ajustes, correcciones);
   const p = calculo.parametros;
 
   // Normalización de los compartidos con el catálogo leído (405): solo se quita la línea que no cuelga del género y el mundo elegidos.
@@ -122,7 +128,7 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
   const cascada = normalizarCascada({ mio: url.mio, genero: url.genero, mundo: url.mundo, linea: url.linea, agrupacion: url.agrupacion, porNombre: {}, alcanceViejo: false }, catalogo, { cascada: true });
 
   const escribir = (siguiente: UrlNecesidades, modo: "push" | "replace") => {
-    const limpio = res ? sinLosPredeterminados(siguiente, res.porDefecto) : siguiente;
+    const limpio = res ? sinLosPredeterminados(siguiente, res.porDefecto, res.temporadaPorDefecto) : siguiente;
     const q = consultaNecesidades(limpio, { ofreceAlcance: ofrece });
     const destino = q === "" ? pathname : `${pathname}?${q}`;
     if (modo === "push") window.history.pushState(null, "", destino);
@@ -133,7 +139,7 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
     res?.vigentes && res.ajustada ? { ...url, desde: res.vigentes.ventana.desde, hasta: res.vigentes.ventana.hasta, primer_mes: res.vigentes.ventana.primer_mes } : url;
   const cambiar = (c: Partial<UrlNecesidades>, modo: "push" | "replace") => escribir({ ...urlAjustada(), ...c }, modo);
 
-  const consultaCascada = cascada.cambio ? consultaNecesidades(res ? sinLosPredeterminados({ ...url, linea: cascada.f.linea }, res.porDefecto) : { ...url, linea: cascada.f.linea }, { ofreceAlcance: ofrece }) : null;
+  const consultaCascada = cascada.cambio ? consultaNecesidades(res ? sinLosPredeterminados({ ...url, linea: cascada.f.linea }, res.porDefecto, res.temporadaPorDefecto) : { ...url, linea: cascada.f.linea }, { ofreceAlcance: ofrece }) : null;
   useEffect(() => {
     if (consultaCascada === null) return;
     window.history.replaceState(null, "", consultaCascada === "" ? pathname : `${pathname}?${consultaCascada}`);
@@ -154,7 +160,7 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
   if (siguientesAvisos !== avisos) setAvisos(siguientesAvisos);
 
   // Un `nl` que no está en el cálculo (otra base, la línea ya no está) se quita de la URL; el aviso queda (arriba).
-  const consultaSinNl = nlPerdida ? consultaNecesidades(res ? sinLosPredeterminados({ ...url, nl: null }, res.porDefecto) : { ...url, nl: null }, { ofreceAlcance: ofrece }) : null;
+  const consultaSinNl = nlPerdida ? consultaNecesidades(res ? sinLosPredeterminados({ ...url, nl: null }, res.porDefecto, res.temporadaPorDefecto) : { ...url, nl: null }, { ofreceAlcance: ofrece }) : null;
   useEffect(() => {
     if (consultaSinNl === null) return;
     window.history.replaceState(null, "", consultaSinNl === "" ? pathname : `${pathname}?${consultaSinNl}`);
@@ -200,13 +206,21 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
   const ix = useMemo(() => (api && p ? indicesDe(p, api.meses) : null), [api, p]);
   const anio = p ? anioDecision(p.ventana) : 0;
   const mias = useMemo(() => (alcance === "mias" && api ? new Set(api.mis_combinaciones) : null), [alcance, api]);
-  const { genero, mundo, agrupacion, grupos, decisiones, q } = url;
+  const { genero, mundo, agrupacion, grupos, decisiones, q, temporadas } = url;
   const linea = cascada.f.linea;
   const filtradas = useMemo(
-    () => (api ? filtrarFilas(calculo.calculadas, { genero, mundo, linea, agrupacion, grupos, decisiones, q, mias, anio }, api.catalogo) : []),
-    [api, calculo.calculadas, genero, mundo, linea, agrupacion, grupos, decisiones, q, mias, anio]
+    () => (api ? filtrarFilas(calculo.calculadas, { genero, mundo, linea, agrupacion, grupos, decisiones, q, mias, anio, temporadas }, api.catalogo) : []),
+    [api, calculo.calculadas, genero, mundo, linea, agrupacion, grupos, decisiones, q, mias, anio, temporadas]
   );
-  const kpis = useMemo(() => kpisDe(filtradas, { anio, soloPiden: url.soloPiden, minLlegada: url.minLlegada }), [filtradas, anio, url.soloPiden, url.minLlegada]);
+  // R44: el total de las mismas filas con «Agotar» apagado (solo se recalculan las que se calcularon con temporada).
+  const pCalculo = calculo.parametros;
+  const ajustesCalculo = calculo.ajustes;
+  const sinAgotar = useMemo(() => (api && pCalculo ? totalSinAgotar(filtradas, api.meses, pCalculo, ajustesCalculo) : undefined), [api, pCalculo, ajustesCalculo, filtradas]);
+  const kpis = useMemo(
+    () => kpisDe(filtradas, { anio, soloPiden: url.soloPiden, minLlegada: url.minLlegada, totalSinAgotar: sinAgotar }),
+    [filtradas, anio, url.soloPiden, url.minLlegada, sinAgotar]
+  );
+  const hayTemporadaVisible = useMemo(() => filtradas.some((c) => c.rango !== null), [filtradas]);
   const visibles = useMemo(() => soloLasQuePiden(filtradas, url.soloPiden, url.minLlegada), [filtradas, url.soloPiden, url.minLlegada]);
   const columnasGrafico = useMemo(() => (api && ix ? sugeridoPorGrupo(filtradas, api.meses, ix) : []), [api, ix, filtradas]);
   const claveVista = `${claveUrl}|${api?.base ?? ""}`;
@@ -224,12 +238,30 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
   const opciones = useMemo(() => (api ? opcionesFiltros(api, { genero, mundo }) : { generos: [], mundos: [], lineas: [], agrupaciones: [] }), [api, genero, mundo]);
 
   const parametrosIx = useMemo(() => (api && p && ix ? parametrosConIndices(p, ix, api.base) : null), [api, p, ix]);
+  // 08l2: el bloque de temporada del Excel (R43): «Agotar» efectivo (apagado con horizonte corto), los fines, el objetivo y los inicios del Flujo.
+  const parametrosExcel = useMemo(
+    () =>
+      parametrosIx && api && p?.temporada
+        ? {
+            ...parametrosIx,
+            temporada: {
+              agotar: seAgotan(api, p.temporada),
+              fin_verano: p.temporada.fin_verano,
+              fin_invierno: p.temporada.fin_invierno,
+              objetivo_fuera: p.temporada.objetivo_fuera,
+              inicio_verano: api.temporadas.verano.desde_mes,
+              inicio_invierno: api.temporadas.invierno.desde_mes,
+            },
+          }
+        : parametrosIx,
+    [parametrosIx, api, p]
+  );
   const abierta = useMemo(() => calculadaDe(calculo.calculadas, url.nl), [calculo.calculadas, url.nl]);
   const ajusteAbierta = useMemo(() => (api && abierta ? ajusteDeFila(ajustes, abierta.fila.clave, api.meses) : undefined), [api, abierta, ajustes]);
   const filtrosFlujo = aFlujo({ mio: alcance === "mias" ? true : url.mio, genero, mundo, linea, agrupacion, senal: null, incluyeSinOc: url.incluyeSinOc });
 
   async function descargarExcel() {
-    if (!api || !parametrosIx) return;
+    if (!api || !parametrosExcel) return;
     setArmando(true);
     setAvisoExcel(null);
     let llegadas: LlegadasApi | null = null;
@@ -246,12 +278,12 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
         catalogo: api.catalogo,
         meses: api.meses,
         extra: api.extra,
-        parametros: parametrosIx,
+        parametros: parametrosExcel,
         fecha,
-        filtros: textoFiltrosExcel({ genero, mundo, linea, agrupacion, grupos, decisiones, q }, { catalogo: api.catalogo, mias: alcance === "mias", anio }),
+        filtros: textoFiltrosExcel({ genero, mundo, linea, agrupacion, grupos, decisiones, q, temporadas }, { catalogo: api.catalogo, mias: alcance === "mias", anio }),
         llegadas,
       });
-      const nombre = nombreArchivoNecesidades(parametrosIx.objetivo, parametrosIx.reposicion, fecha);
+      const nombre = nombreArchivoNecesidades(parametrosExcel.objetivo, parametrosExcel.reposicion, fecha);
       if (sinColores) setAvisoExcel({ tono: "aviso", texto: AVISO_SIN_COLORES });
       else if (sinDetalle !== null) setAvisoExcel({ tono: "aviso", texto: `Excel descargado (${nombre}), sin el detalle de las compras: ${sinDetalle}` });
       else setAvisoExcel({ tono: "exito", texto: `Excel descargado (${nombre}) con las líneas que pasan los filtros.` });
@@ -269,7 +301,7 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
     cambiar(c, modo);
   };
   const validar = (c: CambiosCalculo) => (api ? resolverParametros({ ...urlAjustada(), ...c }, api).errores : {});
-  const restablecer = () => cambiar({ objetivo: null, reposicion: null, desde: null, hasta: null, primer_mes: null, base: null }, "push");
+  const restablecer = () => cambiar({ objetivo: null, reposicion: null, desde: null, hasta: null, primer_mes: null, base: null, agotar: true, fin_ver: null, fin_inv: null, obj_fuera: null }, "push");
   const elegirNivel = (k: 0 | 1, v: string) => {
     const nivel = v === "" ? null : (v as NivelAgrupacion);
     const primero = k === 0 ? nivel : (url.agrupar[0] ?? null);
@@ -371,10 +403,11 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
             abierto={barraAbierta ?? ancha}
             onAlternar={(a) => setBarraAbierta(a)}
             predeterminados={api.predeterminados}
-            difiere={difiereDePredeterminados({ ...res.pedidos, base: vigentesBase }, res.porDefecto)}
+            difiere={difiereDePredeterminados({ ...res.pedidos, base: vigentesBase, temporada: res.temporada }, res.porDefecto, res.temporadaPorDefecto)}
             onRestablecer={restablecer}
             puedeGuardar={puedeGuardar}
             onGuardar={() => setDialogo(true)}
+            temporada={{ valores: res.temporada, temporadas: api.temporadas, aviso: avisoTemporada(api, res.temporada) }}
           />
 
           <div aria-live="polite" className="-my-2.5 text-sm text-tinta-suave">
@@ -427,7 +460,7 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
               </p>
             </div>
 
-            <LeyendaBandas parametros={p} />
+            <LeyendaBandas parametros={p} conTemporada={hayTemporadaVisible} />
 
             {(() => {
               const vacio =
@@ -504,18 +537,34 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
               resultado={abierta.r}
               ajuste={ajusteAbierta}
               onAjustar={(mes, u) => fijar(abierta.fila.clave, mes, u)}
-              onQuitarAjustes={() => quitar(abierta.fila.clave)}
+              onQuitarAjustes={() => {
+                quitar(abierta.fila.clave);
+                quitarCorreccion(abierta.fila.clave);
+              }}
               rol={rol}
               laminaId={api.laminas?.[abierta.fila.gml_id] ?? null}
               filtrosFlujo={filtrosFlujo}
               onCerrar={cerrarPanel}
               focoAlCerrar={() => document.querySelector<HTMLElement>(`[data-abrir-nl="${CSS.escape(abierta.fila.clave)}"]`)}
+              temporada={
+                p.temporada
+                  ? {
+                      calculada: abierta,
+                      valores: p.temporada,
+                      temporadas: api.temporadas,
+                      horizonteCorto: avisoTemporada(api, p.temporada) !== null,
+                      correccion: correcciones[abierta.fila.clave] ?? null,
+                      onCorregir: (t) => fijarCorreccion(abierta.fila.clave, t),
+                    }
+                  : undefined
+              }
             />
           )}
 
           {dialogo && res && (
             <DialogoPredeterminados
               valores={{ ...res.pedidos, base: vigentesBase }}
+              temporada={res.temporada}
               mesActual={api.mes_actual}
               version={api.predeterminados.version}
               onGuardado={(v) => void guardado(v)}
@@ -529,7 +578,7 @@ export function NecesidadesPanel({ rol, perfilId }: { rol: Rol; perfilId: string
 }
 
 /** La leyenda visible de las bandas con los rangos efectivos (§4.5.1): el color nunca va solo. */
-function LeyendaBandas({ parametros }: { parametros: { objetivo: number; reposicion: number } }) {
+function LeyendaBandas({ parametros, conTemporada = false }: { parametros: { objetivo: number; reposicion: number }; conTemporada?: boolean }) {
   return (
     <div className="space-y-1">
       <p className="text-xs font-medium text-tinta-suave">IMI a 3 meses de cierre</p>
@@ -544,6 +593,13 @@ function LeyendaBandas({ parametros }: { parametros: { objetivo: number; reposic
             </span>
           </li>
         ))}
+        {conTemporada &&
+          LEYENDA_TEMPORADA.map((l) => (
+            <li key={l.clave} className="inline-flex items-center gap-1.5">
+              <span className="text-tinta-suave">{l.nombre}:</span>
+              <span>{l.nota}</span>
+            </li>
+          ))}
         <li className="inline-flex items-center gap-1.5 text-tinta-suave">«2.9 → 6.0»: IMI antes y después de la llegada sugerida</li>
       </ul>
     </div>

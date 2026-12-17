@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ContenedorDesplazable } from "@/components/ui/contenedor-desplazable";
 import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { EnlaceFila } from "@/components/ui/enlace-fila";
-import { Input } from "@/components/ui/form";
+import { Input, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { useConfirmar } from "@/components/ui/use-confirmar";
 import { hrefCompraLlegada } from "@/components/compras/vista-llegadas";
@@ -20,17 +20,25 @@ import { ETIQUETA_ETAPA } from "@/lib/compras/etapas";
 import { ETIQUETA_ESTADO_LLEGADA, type LlegadaApi, type LlegadasApi } from "@/lib/flujo/tipos-api";
 import { instantePantalla } from "@/lib/formato";
 import type { ResultadoNecesidad } from "@/lib/necesidades/calculo";
-import type { BaseVenta, CatalogoNecesidadesApi, FilaEntradaApi, Mes } from "@/lib/necesidades/tipos-api";
+import type { TemporadaNecesidades } from "@/lib/necesidades/temporada";
+import type { BaseVenta, CatalogoNecesidadesApi, FilaEntradaApi, Mes, TemporadasConfig } from "@/lib/necesidades/tipos-api";
 import {
+  ROTULO_FALTA_FIN,
+  ROTULO_VENTA_BAJA,
   TEXTO_ANTES_VENTANA,
   TEXTO_DESPUES_VENTANA,
+  TEXTO_FIN_TEMPORADA,
+  TEXTO_FUERA_TEMPORADA,
   TEXTO_LLEGADAS_ERROR,
   TEXTO_PIE_PANEL,
   TEXTO_QUITAR_AJUSTES,
+  TEXTO_SEGUN_LA_MARCA,
   TEXTO_SIN_CUBRIR,
   TEXTO_SIN_DECIDIR,
   celdaImiPanel,
   cifra,
+  columnaFinDeTemporada,
+  columnaFueraDeTemporada,
   columnasPanel,
   detalleDecision,
   detallePorMes,
@@ -40,13 +48,27 @@ import {
   notaDeCalculo,
   textoEmbarquePaquete,
   textoOtrasLineas,
+  textoTemporadaPanel,
   textoUnidades,
   textoVentaAnio,
   tramosDe,
   urlLlegadasGmlam,
   type ColumnaPanel,
 } from "@/lib/necesidades/vista-panel";
-import { CLASE_BANDA_NECESIDAD, decisionDe, ETIQUETA_DECISION, expandir, nombresDeFila, sinDecidirEn, TONO_DECISION } from "@/lib/necesidades/vista";
+import {
+  CLASE_BANDA_NECESIDAD,
+  decisionDe,
+  ETIQUETA_DECISION,
+  expandir,
+  mesCeroDe,
+  nombresDeFila,
+  sinDecidirEn,
+  TEMPORADAS_VISTA,
+  textoCiclo,
+  TONO_DECISION,
+  type Calculada,
+  type ParametrosTemporadaVista,
+} from "@/lib/necesidades/vista";
 import { GraficoFlujo } from "./grafico-flujo";
 import { textoEquivalencias } from "./tabla-necesidades";
 
@@ -60,6 +82,20 @@ export type ParametrosPanelFlujo = {
   /** «Incluir compras sin OC»: decide si se muestra la fila «sin OC» (las dos series vienen siempre). */
   incluyeSinOc: boolean;
   base: BaseVenta;
+};
+
+/**
+ * 08l2 (§4.6): la temporada de la GMLam abierta. `calculada` trae la temporada efectiva y el rango con que se calculó `resultado`; la
+ * corrección de sesión («Tratar como») la guarda quien abre el panel.
+ */
+export type TemporadaPanelFlujo = {
+  calculada: Pick<Calculada, "fila" | "temporada" | "cambiada" | "rango">;
+  valores: ParametrosTemporadaVista;
+  temporadas?: TemporadasConfig;
+  horizonteCorto?: boolean;
+  /** La corrección de sesión de esta GMLam, o `null` («Según la marca»). */
+  correccion: TemporadaNecesidades | null;
+  onCorregir: (t: TemporadaNecesidades | null) => void;
 };
 
 /**
@@ -90,6 +126,8 @@ export type PanelFlujoProps = {
   onCerrar: () => void;
   /** Adónde va el foco al cerrar si el botón que lo abrió ya no está (ver `Modal`). */
   focoAlCerrar?: () => HTMLElement | null | undefined;
+  /** 08l2: sin ella, el panel es el de la 08l (todas las líneas como de todo el año). */
+  temporada?: TemporadaPanelFlujo;
 };
 
 const CLASE_TH_FILA = "sticky left-0 z-10 whitespace-nowrap border-r border-borde bg-superficie px-2 py-1.5 text-left text-xs font-medium text-tinta";
@@ -97,7 +135,7 @@ const CLASE_TD = "num whitespace-nowrap px-2 py-1.5 text-right text-xs";
 const CLASE_TRAMO: Record<ColumnaPanel["tramo"], string> = { antes: "bg-neutro-suave text-tinta-suave", ventana: "text-tinta", despues: "bg-neutro-suave text-tinta-suave" };
 
 export function PanelFlujo(props: PanelFlujoProps) {
-  const { fila, catalogo, meses, extra, parametros: p, resultado: r, ajuste, onAjustar, onQuitarAjustes, rol, laminaId, filtrosFlujo, onCerrar, focoAlCerrar } = props;
+  const { fila, catalogo, meses, extra, parametros: p, resultado: r, ajuste, onAjustar, onQuitarAjustes, rol, laminaId, filtrosFlujo, onCerrar, focoAlCerrar, temporada } = props;
   const n = meses.length;
   const ruta = nombresDeFila(fila, catalogo).ruta;
   const equivalencias = equivalenciasDeFila(fila, catalogo);
@@ -112,8 +150,11 @@ export function PanelFlujo(props: PanelFlujoProps) {
   const reposicionIc = useMemo(() => expandir(fila.reposicion_ic, n), [fila.reposicion_ic, n]);
   const hayIc = reposicionIc.some((x) => x !== 0);
   const conAjustes = (ajuste ?? []).some((x) => x !== 0);
-  const nota = notaDeCalculo(r, meses, p);
   const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
+  // 08l2: el rango con que se calculó (`null` = como de todo el año) y el mes calendario de la columna 0.
+  const rango = temporada?.calculada.rango ?? null;
+  const mes0 = mesCeroDe(meses);
+  const pImi = temporada ? { ...p, temporada: { objetivo_fuera: temporada.valores.objetivo_fuera } } : p;
 
   // Detalle de llegadas: se lee al desplegar la fila (una vez por GMLam).
   const [verLlegadas, setVerLlegadas] = useState(false);
@@ -182,6 +223,14 @@ export function PanelFlujo(props: PanelFlujoProps) {
 
   const ultimaReal = cols.filter((c) => !c.extra);
   const mesesGrafico = meses.slice(0, ultimaReal.length);
+  const tc = temporada?.calculada.temporada;
+  const nota = notaDeCalculo(
+    r,
+    meses,
+    p,
+    rango && temporada && tc && tc !== "todo" ? { temporada: tc, objetivo_fuera: temporada.valores.objetivo_fuera, ultimaColumna: ultimaReal[ultimaReal.length - 1]?.j } : undefined,
+  );
+  const fuera = (c: ColumnaPanel) => !c.extra && columnaFueraDeTemporada(rango, mes0, c.j);
 
   return (
     <Modal titulo={ruta} descripcion={equivalencias.length > 0 ? `Suma ${textoEquivalencias(equivalencias.map((e) => e.nombre))}` : undefined} onCerrar={onCerrar} lateral pie={pie} focoAlCerrar={focoAlCerrar}>
@@ -193,6 +242,7 @@ export function PanelFlujo(props: PanelFlujoProps) {
             {detalle && <span className="text-xs text-tinta-suave">{detalle}</span>}
           </p>
           <p className="text-tinta">{textoVentaAnio(decision, anio, p.base)}</p>
+          {temporada && <TemporadaDelPanel t={temporada} />}
           {conAjustes && (
             <p className="flex flex-wrap items-center gap-2">
               <Badge tono="aviso">con ajustes</Badge>
@@ -223,6 +273,7 @@ export function PanelFlujo(props: PanelFlujoProps) {
                   <th key={c.j} scope="col" className={`px-2 py-1 text-right text-xs font-medium ${CLASE_TRAMO[c.tramo]}`}>
                     {mesCorto(c.mes)}
                     {c.j === Math.max(p.iPrimer, p.iDesde) && <span className="block text-[10px] font-normal text-tinta-suave">primer mes</span>}
+                    {fuera(c) && <span className="block bg-neutro-suave text-[10px] font-normal text-tinta-suave">{TEXTO_FUERA_TEMPORADA}</span>}
                   </th>
                 ))}
               </tr>
@@ -288,14 +339,48 @@ export function PanelFlujo(props: PanelFlujoProps) {
                   );
                 })}
               </tr>
-              {filaNumeros("Stock final", (j) => r.stock_fin[j] ?? 0)}
+              {rango ? (
+                <tr>
+                  <th scope="row" className={CLASE_TH_FILA}>
+                    Stock final
+                  </th>
+                  {cols.map((c) =>
+                    c.extra ? (
+                      celdaVacia(c)
+                    ) : (
+                      <td key={c.j} className={CLASE_TD}>
+                        {cifra(r.stock_fin[c.j] ?? 0)}
+                        {columnaFinDeTemporada(rango, mes0, c.j) && <span className="block text-[10px] font-normal text-tinta-suave">{TEXTO_FIN_TEMPORADA}</span>}
+                      </td>
+                    )
+                  )}
+                </tr>
+              ) : (
+                filaNumeros("Stock final", (j) => r.stock_fin[j] ?? 0)
+              )}
+              {rango && (
+                <tr>
+                  <th scope="row" className={CLASE_TH_FILA}>
+                    {ROTULO_FALTA_FIN}
+                  </th>
+                  {cols.map((c) => (c.extra || fuera(c) ? celdaVacia(c) : <td key={c.j} className={CLASE_TD}>{cifra(r.tope?.[c.j] ?? 0)}</td>))}
+                </tr>
+              )}
+              {rango && (
+                <tr>
+                  <th scope="row" className={CLASE_TH_FILA}>
+                    {ROTULO_VENTA_BAJA}
+                  </th>
+                  {cols.map((c) => (fuera(c) ? <td key={c.j} className={CLASE_TD}>{cifra(Math.round(r.venta3_baja?.[c.j] ?? 0))}</td> : celdaVacia(c)))}
+                </tr>
+              )}
               <tr>
                 <th scope="row" className={CLASE_TH_FILA}>
                   IMI a 3 meses
                 </th>
                 {cols.map((c) => {
                   if (c.extra) return celdaVacia(c);
-                  const celda = celdaImiPanel(r, c.j, p, sinDecidirEn(fila, r, c.j));
+                  const celda = celdaImiPanel(r, c.j, pImi, sinDecidirEn(fila, r, c.j), rango ? meses : undefined);
                   const quiebre = r.quiebre.includes(c.j);
                   const sinCubrir = r.sin_cubrir.includes(c.j);
                   return (
@@ -309,6 +394,11 @@ export function PanelFlujo(props: PanelFlujoProps) {
                         )}
                         <span className="sr-only select-none">{celda.lectura}</span>
                       </span>
+                      {celda.nota && (
+                        <span aria-hidden="true" className="mt-0.5 block whitespace-nowrap text-[10px] text-tinta-suave">
+                          {celda.nota}
+                        </span>
+                      )}
                       {quiebre && (
                         <span className="mt-0.5 block">
                           <Badge tono="alerta">Quiebre</Badge>
@@ -350,10 +440,42 @@ export function PanelFlujo(props: PanelFlujoProps) {
           )}
         </section>
 
-        <p className="border-t border-borde pt-3 text-xs text-tinta-suave">{TEXTO_PIE_PANEL}</p>
+        <div className="space-y-1 border-t border-borde pt-3 text-xs text-tinta-suave">
+          <p>{TEXTO_PIE_PANEL}</p>
+          <p className="num">{textoCiclo(p.objetivo, p.reposicion)}</p>
+        </div>
       </div>
       {dialogoConfirmar}
     </Modal>
+  );
+}
+
+/** 08l2 (§4.6): la temporada de la línea (por qué, cuándo se agota) y la corrección de sesión «Tratar como». */
+function TemporadaDelPanel({ t }: { t: TemporadaPanelFlujo }) {
+  const lineas = textoTemporadaPanel(t.calculada, t.valores, t.temporadas, t.horizonteCorto ?? false);
+  const id = `tratar-como-${t.calculada.fila.clave}`;
+  return (
+    <div className="space-y-1.5 rounded-md border border-borde px-3 py-2">
+      {lineas.map((l) => (
+        <p key={l} className={l === lineas[0] ? "text-tinta" : "text-xs text-tinta-suave"}>
+          {l}
+        </p>
+      ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor={id} className="text-xs font-medium text-tinta">
+          Tratar como
+        </label>
+        <Select id={id} value={t.correccion ?? ""} onChange={(e) => t.onCorregir(e.target.value === "" ? null : (e.target.value as TemporadaNecesidades))} className="h-8 w-40 text-xs">
+          <option value="">{TEXTO_SEGUN_LA_MARCA}</option>
+          {TEMPORADAS_VISTA.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.label}
+            </option>
+          ))}
+        </Select>
+        {t.correccion !== null && <span className="text-xs text-tinta-suave">Solo en esta sesión del navegador.</span>}
+      </div>
+    </div>
   );
 }
 
