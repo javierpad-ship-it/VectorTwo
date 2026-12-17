@@ -209,12 +209,71 @@ export type PlanEmbarque = {
 /** Ingreso propio de un paquete dentro de un plan (`ajustado`: lo subió al piso el propio plan, §2.5). */
 export type PlanPaquete = { id: string; embarque_id: string; fecha_ingreso_estimada: string | null; ajustado?: boolean };
 
-export type ResultadoPlanMovimiento =
-  | { ok: true; vista: PlanMovimientoApi; aplicable: PlanAplicable }
-  | { ok: false; motivo: MotivoFuncionAgrupador; detalle?: string };
+/**
+ * Rechazo de un plan puro. `detalle_completo` (08m, M-4 ajustado): el `detalle` ya es el mensaje entero para la pantalla (nombra la OC y dice
+ * qué hacer) y `respuestaDeMotivo` lo usa en vez del texto general. Solo lo marcan los planes de 08m; los rechazos de antes no lo llevan.
+ */
+export type RechazoPlan = { ok: false; motivo: MotivoFuncionAgrupador; detalle?: string; detalle_completo?: true };
 
-const rechazo = (motivo: MotivoFuncionAgrupador, detalle?: string): { ok: false; motivo: MotivoFuncionAgrupador; detalle?: string } =>
-  detalle === undefined ? { ok: false, motivo } : { ok: false, motivo, detalle };
+export type ResultadoPlanMovimiento = { ok: true; vista: PlanMovimientoApi; aplicable: PlanAplicable } | RechazoPlan;
+
+const rechazo = (motivo: MotivoFuncionAgrupador, detalle?: string): RechazoPlan => (detalle === undefined ? { ok: false, motivo } : { ok: false, motivo, detalle });
+
+/**
+ * Cómo se nombra una compra en los textos de 08m (M-11): «OC 4501» si tiene número de OC; si no, su número interno («C-000204»). El 65 % de
+ * las compras no tiene OC, así que ningún texto la supone.
+ */
+export const rotuloOc = (c: Pick<CompraRegistro, "numero" | "numero_oc">): string => (c.numero_oc ? `OC ${c.numero_oc}` : c.numero);
+
+/**
+ * El contexto con un agrupador que todavía no existe (el `ID_AGRUPADOR_NUEVO` de «Partir», 08m §3.5): los planes lo ven como cualquier otro
+ * embarque o paquete (destino, mes, I2) y la función `embarque_partir` sustituye su id por el real.
+ */
+export function conSintetico(ctx: ContextoMovimiento, s: { embarque?: EmbarqueRegistro; paquete?: PaqueteRegistro }): ContextoMovimiento {
+  if (!s.embarque && !s.paquete) return ctx;
+  return {
+    ...ctx,
+    embarques: s.embarque ? [...ctx.embarques.filter((e) => e.id !== s.embarque?.id), s.embarque] : ctx.embarques,
+    paquetes: s.paquete ? [...ctx.paquetes.filter((p) => p.id !== s.paquete?.id), s.paquete] : ctx.paquetes,
+  };
+}
+
+/**
+ * El embarque nuevo de «Partir» en otro contenedor (08m §3.5 paso 2), como lo dejará `guardar_embarque`: `planificado`, revisión 0, el tipo y
+ * el viaje del origen (decisión 530), las fechas pedidas y su `periodo_llegada` con la regla de la columna generada (`periodoLlegada`).
+ */
+export function embarqueSintetico(
+  id: string,
+  codigo: string,
+  origen: Pick<EmbarqueRegistro, "tipo" | "viaje_id">,
+  campos: {
+    nombre: string;
+    responsable_id: string | null;
+    referencia_logistica: string | null;
+    puerto_embarque: string | null;
+    origen: string | null;
+    nota: string | null;
+    fecha_salida_estimada: string | null;
+    fecha_puerto_estimada: string | null;
+    fecha_llegada_estimada: string;
+    fecha_inicio_operativo_estimada: string | null;
+    hora_inicio_operativo: string | null;
+    fecha_ingreso_estimada: string | null;
+  },
+): EmbarqueRegistro {
+  return {
+    id,
+    codigo,
+    tipo: origen.tipo,
+    viaje_id: origen.viaje_id,
+    ...campos,
+    fecha_llegada_real: null,
+    periodo_llegada: periodoLlegada(null, campos.fecha_ingreso_estimada, campos.fecha_llegada_estimada),
+    hito_confirmado: null,
+    estado: "planificado",
+    revision: 0,
+  };
+}
 
 // ─── Índices ───
 
@@ -695,14 +754,32 @@ export type EntradaCambiarFechas = {
 };
 export type EntradaIngresoPaquete = { paquete_id: string; revision_embarque: number; fecha_ingreso_stock: string | null; motivo?: string; causa?: CausaFecha; ahora?: AhoraLima };
 export type EntradaMoverPaquete = { paquete_id: string; revision: number; embarque_destino_id: string; revision_destino: number; motivo: string; causa?: CausaFecha };
+/**
+ * `asignaciones`: ids (todo lo pendiente de la asignación) o, desde 08m, `{ id, unidades }` (solo esas unidades, `≤ pendiente`:
+ * `excede_pendiente` si no; «Partir» en otro contenedor). Sin `asignaciones`, todas las del embarque.
+ */
 export type EntradaPasarPendientes = {
   embarque_id: string;
   revision: number;
   embarque_destino_id: string;
   revision_destino: number;
   paquete_destino_id: string | null;
-  asignaciones?: string[];
+  asignaciones?: (string | { id: string; unidades?: number })[];
   motivo: string;
+};
+
+/**
+ * Lo que 08m agrega a `planPasarPendientes` y `planMoverAPaquete` sin cambiar su comportamiento por defecto (§3.5, I-1): la `accion` del evento
+ * (`mover_oc`, `partir_ingreso`), la `causa` (`pasar_pendientes` no la tenía), el agrupador sintético del «Partir» y el resumen del evento.
+ */
+export type OpcionesPlanPasar = { accion?: AccionAgrupadorEvento; causa?: CausaFecha; destinoSintetico?: EmbarqueRegistro; resumen?: string };
+export type OpcionesPlanAPaquete = {
+  /** Por defecto `mover_a_paquete`. Con una acción explícita, la `causa` de la entrada se conserva aunque ningún movimiento cambie de mes. */
+  accion?: AccionAgrupadorEvento;
+  paqueteSintetico?: PaqueteRegistro;
+  /** Por defecto `true` (lo de siempre): rechaza `asignacion_con_recepciones` si cambia el mes. Con `false`, quien llama garantiza que solo mueve lo pendiente. */
+  vetoVinculadas?: boolean;
+  resumen?: string;
 };
 
 export type SolicitudMovimiento =
@@ -816,8 +893,9 @@ export function planQuitar(entrada: EntradaQuitar, ctx: ContextoMovimiento): Res
  * ese mes (y los lotes se reparten de nuevo con la temporada del mes nuevo), y el plan exige motivo y causa; sin recepciones vinculadas.
  * Un movimiento que no cambia de mes se permite con recepciones vinculadas. `paquete_id` nulo = sacarlas del paquete.
  */
-export function planMoverAPaquete(entrada: EntradaMoverAPaquete, ctx: ContextoMovimiento): ResultadoPlanMovimiento {
-  const ix = new Indice(ctx);
+export function planMoverAPaquete(entrada: EntradaMoverAPaquete, ctx: ContextoMovimiento, opciones: OpcionesPlanAPaquete = {}): ResultadoPlanMovimiento {
+  const ix = new Indice(conSintetico(ctx, { paquete: opciones.paqueteSintetico }));
+  const veto = opciones.vetoVinculadas ?? true;
   const e = embarqueVigente(ix, entrada.embarque_id, entrada.revision);
   if (esRechazo(e)) return e;
   if (!embarqueAdmiteOperacion(e.estado, "mover_a_paquete")) return rechazo("embarque_no_editable");
@@ -841,7 +919,7 @@ export function planMoverAPaquete(entrada: EntradaMoverAPaquete, ctx: ContextoMo
     if (unidades <= 0 || a.paquete_id === entrada.paquete_id) continue;
     const mesEntrega = mesDe(entrega.periodo);
     if (mesEntrega !== mesDestino) {
-      if (ix.vinculadas(a.id) > 0) return rechazo("asignacion_con_recepciones");
+      if (veto && ix.vinculadas(a.id) > 0) return rechazo("asignacion_con_recepciones");
       cambiaMes = true;
     }
     movimientos.push({ asignacion_id: a.id, entrega_id: entrega.id, linea_id: linea.id, compra_id: compra.id, unidades, destino: { periodo: mesDestino, embarque_id: e.id, paquete_id: entrada.paquete_id } });
@@ -850,15 +928,18 @@ export function planMoverAPaquete(entrada: EntradaMoverAPaquete, ctx: ContextoMo
     if (sinTexto(entrada.motivo)) return rechazo("motivo_requerido");
     if (entrada.causa === undefined) return rechazo("causa_requerida");
   }
+  // Sin acción explícita, la causa solo viaja si algún movimiento cambia de mes (lo de siempre); con ella (08m), se conserva siempre (R-23).
+  const conservaCausa = cambiaMes || opciones.accion !== undefined;
   return cerrarPlan(ix, {
     operacion: "mover_a_paquete",
-    accion: "mover_a_paquete",
+    accion: opciones.accion ?? "mover_a_paquete",
     motivo: sinTexto(entrada.motivo) ? null : (entrada.motivo as string).trim(),
-    ...(entrada.causa === undefined || !cambiaMes ? {} : { causa: entrada.causa }),
+    ...(entrada.causa === undefined || !conservaCausa ? {} : { causa: entrada.causa }),
     embarques: [e],
     destinoPeriodo: null,
     movimientos,
     paqueteCodigo: p?.codigo ?? null,
+    ...(opciones.resumen === undefined ? {} : { resumen: opciones.resumen }),
   });
 }
 
@@ -1188,8 +1269,8 @@ export function planMoverPaquete(entrada: EntradaMoverPaquete, ctx: ContextoMovi
  * entrega pasa al mes de destino (`mesDeDestino(destino, paquete destino)`: con un paquete de ingreso propio, el mes de la tanda; si no,
  * el del destino). El origen conserva lo recibido. Sin `asignaciones`, todas las del embarque.
  */
-export function planPasarPendientes(entrada: EntradaPasarPendientes, ctx: ContextoMovimiento): ResultadoPlanMovimiento {
-  const ix = new Indice(ctx);
+export function planPasarPendientes(entrada: EntradaPasarPendientes, ctx: ContextoMovimiento, opciones: OpcionesPlanPasar = {}): ResultadoPlanMovimiento {
+  const ix = new Indice(conSintetico(ctx, { embarque: opciones.destinoSintetico }));
   const origen = embarqueVigente(ix, entrada.embarque_id, entrada.revision);
   if (esRechazo(origen)) return origen;
   const destino = embarqueVigente(ix, entrada.embarque_destino_id, entrada.revision_destino);
@@ -1203,29 +1284,35 @@ export function planPasarPendientes(entrada: EntradaPasarPendientes, ctx: Contex
 
   const propias = ix.asigDeEmbarque.get(origen.id) ?? [];
   let elegidas = propias;
+  // Unidades pedidas por asignación (08m); ausente = todo lo pendiente.
+  const pedidas = new Map<string, number | undefined>();
   if (entrada.asignaciones !== undefined) {
-    const ids = new Set(entrada.asignaciones);
-    for (const id of ids) if (!propias.some((a) => a.id === id)) return rechazo("no_pertenece", "Esa asignación no es de este embarque.");
-    elegidas = propias.filter((a) => ids.has(a.id));
+    for (const item of entrada.asignaciones) pedidas.set(typeof item === "string" ? item : item.id, typeof item === "string" ? undefined : item.unidades);
+    for (const id of pedidas.keys()) if (!propias.some((a) => a.id === id)) return rechazo("no_pertenece", "Esa asignación no es de este embarque.");
+    elegidas = propias.filter((a) => pedidas.has(a.id));
   }
 
   const pendientes = pendientesPorAsignacion(ctx);
   const movimientos: MovimientoPlan[] = [];
   for (const a of elegidas) {
     const pend = pendientes.get(a.id)?.pendiente ?? 0;
-    if (pend <= 0) continue;
+    const unidades = pedidas.get(a.id) ?? pend;
+    if (unidades > pend) return rechazo("excede_pendiente", `La asignación tiene ${pend} u por ingresar; se pidieron ${unidades}.`);
+    if (pend <= 0 || unidades <= 0) continue;
     const { entrega, linea, compra } = ix.deAsignacion(a);
-    movimientos.push({ asignacion_id: a.id, entrega_id: entrega.id, linea_id: linea.id, compra_id: compra.id, unidades: pend, destino: { periodo: mesDestino, embarque_id: destino.id, paquete_id: entrada.paquete_destino_id } });
+    movimientos.push({ asignacion_id: a.id, entrega_id: entrega.id, linea_id: linea.id, compra_id: compra.id, unidades, destino: { periodo: mesDestino, embarque_id: destino.id, paquete_id: entrada.paquete_destino_id } });
   }
   if (movimientos.length === 0) return rechazo("sin_pendientes");
   return cerrarPlan(ix, {
     operacion: "pasar_pendientes",
-    accion: "pasar_pendientes",
+    accion: opciones.accion ?? "pasar_pendientes",
     motivo: entrada.motivo.trim(),
+    ...(opciones.causa === undefined ? {} : { causa: opciones.causa }),
     embarques: [origen, destino],
     destinoPeriodo: mesDestino,
     movimientos,
     paqueteCodigo: pd?.codigo ?? null,
+    ...(opciones.resumen === undefined ? {} : { resumen: opciones.resumen }),
   });
 }
 
@@ -1319,6 +1406,8 @@ type ParametrosCierre = {
   avisosExtra?: AvisoDetalleApi[];
   /** «Ingreso CD 2026-11-15 → 2026-12-03; …» para el resumen del evento de un `cambiar_fecha`. */
   resumenCambios?: string;
+  /** 08m: el resumen del evento ya armado por quien llama (Mover OC, Partir); reemplaza al de `resumenDeEvento`. */
+  resumen?: string;
 };
 
 function cerrarPlan(ix: Indice, p: ParametrosCierre): ResultadoPlanMovimiento {
@@ -1351,7 +1440,7 @@ function cerrarPlan(ix: Indice, p: ParametrosCierre): ResultadoPlanMovimiento {
     accion: p.accion,
     motivo: p.motivo,
     ...(p.causa === undefined ? {} : { causa: p.causa }),
-    resumen: recortarTexto(resumenDeEvento(ix, p, vista), MAX_RESUMEN_EVENTO),
+    resumen: recortarTexto(p.resumen ?? resumenDeEvento(ix, p, vista), MAX_RESUMEN_EVENTO),
     embarques: eventoEmbarques,
     paquete_a_mover: p.paqueteAMover ?? null,
     compras,

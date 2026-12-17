@@ -400,7 +400,7 @@ describe("08c: proveedores y fotos de línea: los tres roles escriben; desactiva
 describe("08b: agrupadores de compras (decisiones 92 y 95): el comprador escribe; solo cerrar, reabrir y cancelar son de admin y planner", () => {
   const agr = CASOS.filter((c) => esDeAgrupadores(c.ruta));
 
-  it("están las veintidós escrituras de 08b-1, 08b-1b y 08f", () => {
+  it("están las veinticuatro escrituras de 08b-1, 08b-1b, 08f y 08m", () => {
     expect(agr.map(nombreDe).sort()).toEqual(
       [
         "POST compras/viajes",
@@ -417,6 +417,8 @@ describe("08b: agrupadores de compras (decisiones 92 y 95): el comprador escribe
         "POST compras/embarques/[id]/fecha",
         "POST compras/embarques/[id]/fechas",
         "POST compras/embarques/[id]/pasar-pendientes",
+        "POST compras/embarques/[id]/mover-oc",
+        "POST compras/embarques/[id]/partir",
         "POST compras/embarques/[id]/validacion",
         "DELETE compras/embarques/[id]/validacion",
         "PATCH compras/paquetes/[id]",

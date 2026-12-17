@@ -5,6 +5,7 @@ import { leerTodo } from "@/lib/arbol/consultas";
 import { enTandas, TANDA_IN } from "@/lib/arbol/importar";
 import type { LoteImportarAgrupadores } from "./importar";
 import type { PlanAplicable } from "./movimiento";
+import type { PlanFuncionPartir } from "./mover-partir";
 import type { ActorAgrupador } from "./tipos";
 
 /**
@@ -412,6 +413,15 @@ export function rpcAsignarViajeCompras(db: Db, a: { viaje_id: string | null; com
 /** `aplicar_movimiento_agrupador`: recibe exactamente el `PlanAplicable` que arma `movimiento.ts`. */
 export function rpcAplicarMovimientoAgrupador(db: Db, a: { plan: PlanAplicable; actor: ActorAgrupador }): Promise<RespuestaRpc> {
   return Promise.resolve(db.rpc("aplicar_movimiento_agrupador", { p_plan: a.plan as unknown as Json, p_actor: a.actor }));
+}
+
+/**
+ * `embarque_partir` (08m §2.2): crea el paquete o el embarque nuevo y le mueve lo partido, todo o nada. Recibe el `PlanFuncionPartir` que arma
+ * `mover-partir.ts` (con el marcador `"nuevo"` en los destinos) y devuelve la salida de `aplicar_movimiento_agrupador` más `creado`. Único
+ * lugar que la llama.
+ */
+export function rpcEmbarquePartir(db: Db, a: { plan: PlanFuncionPartir; actor: ActorAgrupador }): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("embarque_partir", { p_plan: a.plan as unknown as Json, p_actor: a.actor }));
 }
 
 /**

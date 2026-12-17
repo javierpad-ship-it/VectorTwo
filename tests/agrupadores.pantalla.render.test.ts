@@ -62,7 +62,7 @@ const opciones = (): OpcionesAgrupadoresApi => ({
     { id: EMBARQUE_AGR.e261201, codigo: "261201", nombre: "Dic-26 · Feria Sur", tipo: "importacion", estado: "planificado", periodo_llegada: "2026-12", viaje_id: VIAJE_AGR.v261001, revision: 0 },
     { id: EMBARQUE_AGR.l261102, codigo: "261102", nombre: "Local nov-26", tipo: "local", estado: "cancelado", periodo_llegada: "2026-11", viaje_id: null, revision: 2 },
   ],
-  paquetes: [{ id: PAQUETE_AGR.p261101, embarque_id: EMBARQUE_AGR.e261101, codigo: "261101", nombre: "Paquete denim", estado: "abierto" }],
+  paquetes: [{ id: PAQUETE_AGR.p261101, embarque_id: EMBARQUE_AGR.e261101, codigo: "261101", nombre: "Paquete denim", estado: "abierto", periodo_ingreso: null }],
   asignables,
   puertos: ["Puerto Sur", "Puerto Norte"],
 });

@@ -54,6 +54,9 @@ const ESPERADAS: Esperada[] = [
   { ruta: "compras/embarques/[id]/fecha/route.ts", metodo: "POST", guard: "requireUser" },
   { ruta: "compras/embarques/[id]/fechas/route.ts", metodo: "POST", guard: "requireUser" },
   { ruta: "compras/embarques/[id]/pasar-pendientes/route.ts", metodo: "POST", guard: "requireUser" },
+  // 08m §3.3 (decisión 534): mover OCs enteras a otro embarque y partir el ingreso, los cuatro roles.
+  { ruta: "compras/embarques/[id]/mover-oc/route.ts", metodo: "POST", guard: "requireUser" },
+  { ruta: "compras/embarques/[id]/partir/route.ts", metodo: "POST", guard: "requireUser" },
   // 08f §4.3: validar y quitar la validación de un embarque, solo admin y planner.
   { ruta: "compras/embarques/[id]/validacion/route.ts", metodo: "POST", guard: "requirePlanner" },
   { ruta: "compras/embarques/[id]/validacion/route.ts", metodo: "DELETE", guard: "requirePlanner" },
@@ -69,7 +72,7 @@ const ESPERADAS: Esperada[] = [
 ];
 
 describe("rutas de los agrupadores: guards de la ficha (§3, R15)", () => {
-  it("son exactamente las de 08b-1 y 08f (sin `recibir` ni `revertir-recepcion`, que son de 08b-2; el único DELETE es quitar una validación de 08f, que la cierra y no borra nada)", () => {
+  it("son exactamente las de 08b-1, 08f y 08m (sin `recibir` ni `revertir-recepcion`, que son de 08b-2; el único DELETE es quitar una validación de 08f, que la cierra y no borra nada)", () => {
     const encontradas: string[] = [];
     for (const r of rutasAgrupadores) {
       const limpio = limpiar(readFileSync(r, "utf8"));
@@ -141,6 +144,8 @@ describe("datos: solo `.rpc(` para escribir (R16) y solo en consultas.ts", () =>
     "cerrar_llegadas",
     "deshacer_cierre_llegada",
     "reprogramar_compra_suelta",
+    // 08m (0063, número provisional): partir el ingreso de un embarque, todo o nada.
+    "embarque_partir",
   ];
 
   it("ningún archivo de acceso a datos de src/lib/compras ni de src/app/api/compras escribe una tabla con .insert, .update, .upsert o .delete", () => {
@@ -154,7 +159,7 @@ describe("datos: solo `.rpc(` para escribir (R16) y solo en consultas.ts", () =>
     expect(ofensores).toEqual([]);
   });
 
-  it("las únicas funciones `rpc` de agrupadores son las siete de `0032`, la lectura `agrupador_hitos_resumen` (0038), las dos de validación (0048) y las tres de 08e (0050), y se llaman solo desde consultas.ts", () => {
+  it("las únicas funciones `rpc` de agrupadores son las siete de `0032`, la lectura `agrupador_hitos_resumen` (0038), las dos de validación (0048), las tres de 08e (0050) y `embarque_partir` (08m), y se llaman solo desde consultas.ts", () => {
     const usadas = [...sinComentarios(archivo("src/lib/compras/agrupadores/consultas.ts").texto).matchAll(/\.rpc\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
     expect(usadas.sort()).toEqual([...FUNCIONES].sort());
     const fuera = enDir("src/lib/compras/agrupadores/").filter((f) => f.ruta !== "src/lib/compras/agrupadores/consultas.ts" && /\.(rpc|from)\s*\(/.test(sinComentarios(f.texto)));

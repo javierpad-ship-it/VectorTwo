@@ -146,6 +146,8 @@ export const ESCRITURAS_AGR = [
   "cerrar_llegadas",
   "deshacer_cierre_llegada",
   "reprogramar_compra_suelta",
+  // 08m (0063, número provisional)
+  "embarque_partir",
 ];
 export const escriturasAgr = () => escenario.llamadas.filter((l) => ESCRITURAS_AGR.includes(l.nombre));
 
@@ -215,6 +217,8 @@ function simular(nombre: string, a: Record<string, unknown>): Respuesta {
       return deshacerCierreFalso(String(a.p_cierre), String(a.p_motivo), actorDe(a.p_actor));
     case "reprogramar_compra_suelta":
       return reprogramarSueltaFalso(a.p_plan as PlanSueltaFalso, actorDe(a.p_actor));
+    case "embarque_partir":
+      return partirFalso(a.p_plan as PlanPartirFalso, actorDe(a.p_actor));
     default:
       return { data: null, error: { code: "42883", message: `función desconocida: ${nombre}`, details: null, hint: null } };
   }
@@ -726,4 +730,70 @@ function reprogramarSueltaFalso(plan: PlanSueltaFalso, actor: { perfil_id: strin
   compra.revision = (compra.revision as number) + 1;
   evento({ accion: "reprogramar_suelta", resumen: `${compra.numero} → ${plan.periodo}`, compras: [plan.compra_id] }, actor);
   return ok({ compra_id: plan.compra_id, revision: compra.revision, desde, hacia: plan.periodo, unidades: plan.movimientos.reduce((s, m) => s + m.unidades, 0) });
+}
+
+// ─── 08m (0063): embarque_partir ───
+// Espejo de la orquestación: forma (AG002), origen bajo «candado» (revisión y estado), alta con `guardar_paquete` o `guardar_embarque`,
+// sustitución del marcador `"nuevo"` y `aplicar_movimiento_agrupador`. TODO O NADA: ante cualquier `ok: false` restaura la copia de las tablas
+// (también el agrupador creado, su evento `crear` y su código). La base repite todo; aquí se prueba la orquestación del handler.
+
+type PlanPartirFalso = {
+  modo: "paquete" | "embarque";
+  embarque_origen: { id: string; revision: number };
+  nuevo: Record<string, string | null>;
+  movimiento: PlanAplicable;
+};
+
+const TABLAS_PARTIR = ["compra_embarques", "compra_paquetes", "compra_linea_entregas", "compra_entrega_asignaciones", "compra_linea_repartos", "compras", "compra_agrupador_eventos"];
+const errorAG002 = (mensaje: string): Respuesta => ({ data: null, error: { code: "AG002", message: mensaje, details: null, hint: null } });
+
+function partirFalso(plan: PlanPartirFalso, actor: { perfil_id: string | null; nombre: string }): Respuesta {
+  const mov = plan.movimiento;
+  const operacion = plan.modo === "paquete" ? "mover_a_paquete" : "pasar_pendientes";
+  if (mov.operacion !== operacion || mov.accion !== "partir_ingreso" || mov.movimientos.length === 0) return errorAG002("embarque_partir: plan mal formado");
+  if ("tipo" in plan.nuevo || "viaje_id" in plan.nuevo || "id" in plan.nuevo || "embarque_id" in plan.nuevo) return errorAG002("embarque_partir: nuevo mal formado");
+  const marcadorEn = (m: MovimientoPlan) => (plan.modo === "paquete" ? m.destino.paquete_id === "nuevo" && m.destino.embarque_id === plan.embarque_origen.id : m.destino.embarque_id === "nuevo" && m.destino.paquete_id === null);
+  if (!mov.movimientos.every(marcadorEn)) return errorAG002("embarque_partir: destino sin el marcador");
+  const origen = get("compra_embarques", plan.embarque_origen.id);
+  if (!origen) return no("no_encontrado");
+  if (origen.revision !== plan.embarque_origen.revision) return no("agrupador_cambio");
+  if (origen.estado !== "planificado" && origen.estado !== "en_transito") return no("embarque_no_editable");
+
+  const copia = TABLAS_PARTIR.map((t) => [t, tabla(t).map((f) => ({ ...f }))] as const);
+  const deshacer = (r: Respuesta): Respuesta => {
+    for (const [t, filas] of copia) tabla(t).splice(0, tabla(t).length, ...filas);
+    return r;
+  };
+  const datos = (r: Respuesta) => r.data as Record<string, unknown>;
+
+  let creado: { tipo: "paquete" | "embarque"; id: string; codigo: string };
+  let movimiento: PlanAplicable;
+  if (plan.modo === "paquete") {
+    const { fecha_ingreso_estimada: fecha, ...resto } = plan.nuevo;
+    const r = guardarPaquete({ ...resto, embarque_id: origen.id }, plan.embarque_origen.revision, actor);
+    if (!datos(r).ok) return deshacer(r);
+    const id = String(datos(r).paquete_id);
+    const fila = get("compra_paquetes", id)!;
+    Object.assign(fila, { fecha_ingreso_estimada: fecha, periodo_ingreso: fecha ? `${String(fecha).slice(0, 7)}-01` : null });
+    creado = { tipo: "paquete", id, codigo: String(datos(r).codigo) };
+    movimiento = {
+      ...mov,
+      embarques: mov.embarques.map((e) => (e.id === origen.id ? { ...e, revision: Number(datos(r).embarque_revision) } : e)),
+      movimientos: mov.movimientos.map((m) => ({ ...m, destino: { ...m.destino, paquete_id: id } })),
+    };
+  } else {
+    const r = guardarEmbarque({ ...plan.nuevo, tipo: origen.tipo, viaje_id: origen.viaje_id ?? null }, null, actor);
+    if (!datos(r).ok) return deshacer(r);
+    const id = String(datos(r).embarque_id);
+    creado = { tipo: "embarque", id, codigo: String(datos(r).codigo) };
+    const sinNuevo = mov.embarques.filter((e) => e.id !== "nuevo");
+    movimiento = { ...mov, embarques: [...sinNuevo, { id, revision: 0 }], movimientos: mov.movimientos.map((m) => ({ ...m, destino: { ...m.destino, embarque_id: id } })) };
+  }
+  if (JSON.stringify(movimiento).includes('"nuevo"')) return deshacer(errorAG002("embarque_partir: quedó un marcador"));
+  const aplicado = aplicarMovimiento(movimiento, actor);
+  if (!datos(aplicado).ok) return deshacer(aplicado);
+  const { ok: _ok, ...salida } = datos(aplicado);
+  void _ok;
+  const revision = plan.modo === "embarque" ? Number(get("compra_embarques", creado.id)?.revision) : Number(origen.revision);
+  return ok({ ...salida, creado: { ...creado, revision } });
 }

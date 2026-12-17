@@ -62,8 +62,8 @@ const AGRUPADORES: OpcionesAgrupadoresApi = {
     { id: "e3", codigo: "L-2701", nombre: "Local Enero", tipo: "local", estado: "en_transito", periodo_llegada: "2027-01", viaje_id: null, revision: 1 },
   ],
   paquetes: [
-    { id: "p1", embarque_id: "e1", codigo: "P1", nombre: "Paquete Uno", estado: "abierto" },
-    { id: "p2", embarque_id: "e2", codigo: "P9", nombre: "Paquete del recibido", estado: "abierto" },
+    { id: "p1", embarque_id: "e1", codigo: "P1", nombre: "Paquete Uno", estado: "abierto", periodo_ingreso: null },
+    { id: "p2", embarque_id: "e2", codigo: "P9", nombre: "Paquete del recibido", estado: "abierto", periodo_ingreso: null },
   ],
   asignables: [],
   puertos: [],

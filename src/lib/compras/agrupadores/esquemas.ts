@@ -24,6 +24,7 @@ import {
   MAX_NOTA_RECEPCION_EMBARQUE,
   MAX_NOTA_VALIDACION,
   MAX_NOTA_VIAJE,
+  MAX_OCS_MOVER,
   MAX_ORIGEN_EMBARQUE,
   MAX_PUERTO_EMBARQUE,
   MAX_REFERENCIA_LOGISTICA,
@@ -419,6 +420,105 @@ export const pasarPendientesSchema = z.strictObject(
   estricto,
 );
 export type PasarPendientes = z.infer<typeof pasarPendientesSchema>;
+
+// ─── 08m: mover OCs enteras a otro embarque y partir el ingreso (§3.1) ───
+
+/** Causa de «Mover OC» y «Partir ingreso»: obligatoria (decisión 531; queda en el evento aunque no cambie el mes). */
+const causaObligatoria = z.enum(CAUSAS_FECHA, "Elige la causa.");
+
+/**
+ * `POST /api/compras/embarques/[id]/mover-oc` (08m §3.1, R-1): la OC ENTERA, es decir, todas sus asignaciones activas en el embarque de la
+ * ruta. El cuerpo no admite asignaciones ni unidades (`strictObject`): las deriva el servidor. `revision` es la del origen; `revision_destino`,
+ * la del destino. `huella_plan` la exige el servidor SIEMPRE al aplicar (M-6, R-15). El destino igual al origen lo frena `moverOcSchemaPara`.
+ */
+export const moverOcSchema = z.strictObject(
+  {
+    revision: revision("La revisión del embarque de origen"),
+    compras: z
+      .array(uuid("La OC"), "Elige al menos una OC.")
+      .min(1, "Elige al menos una OC.")
+      .max(MAX_OCS_MOVER, `Se admiten hasta ${MAX_OCS_MOVER} OC por vez.`)
+      .refine((v) => new Set(v).size === v.length, "Hay una OC repetida."),
+    embarque_destino_id: uuid("El embarque de destino"),
+    revision_destino: revision("La revisión del embarque de destino"),
+    paquete_destino_id: uuid("El paquete de destino").nullable(),
+    causa: causaObligatoria,
+    motivo: motivoObligatorio,
+    huella_plan: huellaPlan,
+  },
+  estricto,
+);
+export type MoverOc = z.infer<typeof moverOcSchema>;
+
+/** El esquema de `mover-oc` con el id de la ruta: el destino igual al origen es un cuerpo inválido (`400`), no un `404`. */
+export const moverOcSchemaPara = (idRuta: string) =>
+  moverOcSchema.refine((c) => c.embarque_destino_id !== idRuta, { message: "Elige otro embarque: el destino es el mismo.", path: ["embarque_destino_id"] });
+
+const itemPartir = z.strictObject(
+  { asignacion_id: uuid("La asignación"), unidades: unidadesTope().positive("Las unidades deben ser mayores que cero.") },
+  estricto,
+);
+const itemsPartir = z
+  .array(itemPartir, "Elige qué partir.")
+  .min(1, "Elige qué partir.")
+  .max(MAX_ITEMS_MOVIMIENTO, itemsMax("líneas"))
+  .refine((v) => new Set(v.map((i) => i.asignacion_id)).size === v.length, "Hay una línea repetida.");
+
+/** El paquete nuevo de «Partir» en el mismo contenedor (los campos de `guardarPaqueteSchema` más la fecha de ingreso al stock, obligatoria). */
+const paqueteNuevoSchema = z.strictObject(
+  {
+    codigo: codigoSchema,
+    nombre,
+    responsable_id: uuid("El responsable").nullable(),
+    nota: textoOpcional("La nota", MAX_NOTA_PAQUETE),
+    fecha_ingreso_stock: fechaIso,
+  },
+  estricto,
+);
+
+/**
+ * El embarque nuevo de «Partir» en otro contenedor: los campos de `embarqueBase` (mismos nombres, para que el diálogo reutilice
+ * `ModalEmbarque`) SIN `tipo` ni `viaje_id`, que se heredan del origen (decisión 530). El Ingreso CD es obligatorio.
+ */
+const embarqueNuevoSchema = z.strictObject(
+  {
+    codigo: codigoSchema,
+    nombre,
+    responsable_id: uuid("El responsable").nullable(),
+    referencia_logistica: textoOpcional("La referencia logística", MAX_REFERENCIA_LOGISTICA),
+    puerto_embarque: textoOpcional("El puerto", MAX_PUERTO_EMBARQUE),
+    origen: textoOpcional("El origen", MAX_ORIGEN_EMBARQUE),
+    nota: textoOpcional("La nota", MAX_NOTA_EMBARQUE),
+    fecha_salida_estimada: fechaOpcional(),
+    fecha_puerto_estimada: fechaOpcional(),
+    fecha_llegada_estimada: fechaIso,
+    fecha_inicio_operativo_estimada: fechaOpcional(),
+    hora_inicio_operativo: horaSchema.nullable().optional(),
+    fecha_ingreso_estimada: fechaOpcional(),
+  },
+  estricto,
+);
+
+/**
+ * `POST /api/compras/embarques/[id]/partir` (08m §3.1, decisión 527): unidades por asignación del embarque de la ruta (`0 < u ≤ pendiente`,
+ * lo comprueba el servidor: `409 excede_pendiente`) hacia un agrupador NUEVO: un paquete del mismo embarque (`modo: "paquete"`) o un embarque
+ * nuevo (`modo: "embarque"`). Causa y motivo obligatorios; `huella_plan` obligatoria al aplicar (la exige el servidor).
+ */
+export const partirSchema = z.discriminatedUnion(
+  "modo",
+  [
+    z.strictObject(
+      { modo: z.literal("paquete"), revision: revision("La revisión del embarque"), items: itemsPartir, paquete: paqueteNuevoSchema, causa: causaObligatoria, motivo: motivoObligatorio, huella_plan: huellaPlan },
+      estricto,
+    ),
+    z.strictObject(
+      { modo: z.literal("embarque"), revision: revision("La revisión del embarque"), items: itemsPartir, embarque: embarqueNuevoSchema, causa: causaObligatoria, motivo: motivoObligatorio, huella_plan: huellaPlan },
+      estricto,
+    ),
+  ],
+  "Elige cómo partir: en el mismo contenedor o en otro.",
+);
+export type Partir = z.infer<typeof partirSchema>;
 
 // ─── 08b-2: recibir ───
 

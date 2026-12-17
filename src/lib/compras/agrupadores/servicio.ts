@@ -48,6 +48,7 @@ import {
   rpcAsignarViajeCompras,
   rpcCambiarEstadoAgrupador,
   rpcCerrarLlegadas,
+  rpcEmbarquePartir,
   rpcDeshacerCierreLlegada,
   rpcReprogramarCompraSuelta,
   rpcEmbarqueQuitarValidacion,
@@ -93,6 +94,8 @@ import type {
   HistorialQuery,
   ImportarAgrupadores,
   IngresoPaquete,
+  MoverOc,
+  Partir,
   SinAsignarQuery,
   ValidarEmbarque,
   ViajeActivoCuerpo,
@@ -160,8 +163,11 @@ import {
   type PendienteAsignacion,
   type PendienteSuelta,
   type PendientesPorParte,
+  type PlanAplicable,
   type SolicitudMovimiento,
 } from "./movimiento";
+import { planMoverOc, planPartir, type ResultadoPartir } from "./mover-partir";
+import { puedeAgrupador } from "./permisos";
 import { esAsignable, esMio, responsableEfectivo, type ResponsableCalculado } from "./responsable";
 import {
   ESTADO_HTTP_ERROR_AGRUPADOR,
@@ -198,6 +204,9 @@ import {
   type ResumenLlegadasApi,
   type RespuestaEmbarquesApi,
   type RespuestaMovimientoApi,
+  type RespuestaPartirApi,
+  type VistaMoverOcApi,
+  type VistaPartirApi,
   type RespuestaViajesApi,
   type SinAgrupadorApi,
   type ValidacionHistorialApi,
@@ -215,12 +224,14 @@ import {
   ESTADOS_VIAJE,
   FINES_VALIDACION,
   HITOS_CONFIRMABLES,
+  ID_AGRUPADOR_NUEVO,
   MAX_CIERRES_RECIENTES,
   MAX_VALIDACIONES_HISTORIAL,
   TIPOS_CIERRE,
   TIPOS_EMBARQUE,
   type ActorAgrupador,
   type CausaFecha,
+  type MotivoFuncionAgrupador,
   type EmbarqueRegistro,
   type EstadoEmbarque,
   type PaqueteRegistro,
@@ -266,13 +277,17 @@ const MOTIVOS_DETALLE_COMPLETO: ReadonlySet<string> = new Set(["fecha_compra_pos
 
 const esCodigoConocido = (m: string): m is CodigoErrorAgrupador => Object.hasOwn(ESTADO_HTTP_ERROR_AGRUPADOR, m);
 
-/** El motivo de una función de escritura (o de un plan puro) como respuesta HTTP: `404` o `409` con el mismo código y texto en castellano. */
-export function respuestaDeMotivo(motivo: unknown, detalle?: string): NextResponse {
+/**
+ * El motivo de una función de escritura (o de un plan puro) como respuesta HTTP: `404` o `409` con el mismo código y texto en castellano.
+ * `detalleCompleto` (08m, R-24): el rechazo del plan puro marcó su `detalle` como el mensaje entero (nombra la OC y dice qué hacer); se usa
+ * en vez del texto general, sea cual sea el motivo. Los rechazos de antes no lo marcan y sus mensajes no cambian.
+ */
+export function respuestaDeMotivo(motivo: unknown, detalle?: string, detalleCompleto?: boolean): NextResponse {
   const m = typeof motivo === "string" ? motivo : "";
   const codigo = m === "clave_existente" ? "vuelve_a_previsualizar" : m;
   if (esCodigoConocido(codigo)) {
     const base = MENSAJE_ERROR_AGRUPADOR[codigo];
-    const mensaje = detalle && MOTIVOS_DETALLE_COMPLETO.has(codigo) ? detalle : detalle && MOTIVOS_CON_DETALLE.has(codigo) ? `${base} ${detalle}` : base;
+    const mensaje = detalle && (detalleCompleto === true || MOTIVOS_DETALLE_COMPLETO.has(codigo)) ? detalle : detalle && MOTIVOS_CON_DETALLE.has(codigo) ? `${base} ${detalle}` : base;
     return errorConCodigo(mensaje, ESTADO_HTTP_ERROR_AGRUPADOR[codigo], codigo);
   }
   if (Object.hasOwn(MOTIVOS_DE_VALIDACION, m)) return errorConCodigo(MOTIVOS_DE_VALIDACION[m], 400, m);
@@ -280,7 +295,7 @@ export function respuestaDeMotivo(motivo: unknown, detalle?: string): NextRespon
   return errorConCodigo("No se pudo completar la operación. Inténtalo de nuevo.", 500, "error_interno");
 }
 
-const fallaMotivo = (motivo: unknown, detalle?: string): Salida<never> => falla(respuestaDeMotivo(motivo, detalle));
+const fallaMotivo = (motivo: unknown, detalle?: string, detalleCompleto?: boolean): Salida<never> => falla(respuestaDeMotivo(motivo, detalle, detalleCompleto));
 
 const esRegistro = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
@@ -1119,11 +1134,13 @@ export async function leerOpciones(d: Db): Promise<Salida<OpcionesAgrupadoresApi
       .map((v) => ({ id: v.id, codigo: v.codigo, nombre: v.nombre, estado: v.estado, fecha_inicio: v.fecha_inicio }))
       .sort((a, b) => comparar(b.fecha_inicio, a.fecha_inicio) || comparar(b.codigo, a.codigo)),
     embarques: embarquesVigentes
-      .map((e) => ({ id: e.id, codigo: e.codigo, nombre: e.nombre, tipo: e.tipo, estado: e.estado, periodo_llegada: e.periodo_llegada, viaje_id: e.viaje_id, revision: e.revision }))
+      // 08m (M-5): el origen, para que el diálogo de «Mover OC» busque el destino también por él.
+      .map((e) => ({ id: e.id, codigo: e.codigo, nombre: e.nombre, tipo: e.tipo, estado: e.estado, periodo_llegada: e.periodo_llegada, viaje_id: e.viaje_id, revision: e.revision, origen: e.origen }))
       .sort((a, b) => comparar(b.periodo_llegada, a.periodo_llegada) || comparar(b.codigo, a.codigo)),
     paquetes: ix.paquetes
       .filter((p) => p.estado === "abierto" && vigentes.has(p.embarque_id))
-      .map((p) => ({ id: p.id, embarque_id: p.embarque_id, codigo: p.codigo, nombre: p.nombre, estado: p.estado }))
+      // 08m (M-5): el mes del ingreso propio (nulo = entra con su embarque).
+      .map((p) => ({ id: p.id, embarque_id: p.embarque_id, codigo: p.codigo, nombre: p.nombre, estado: p.estado, periodo_ingreso: p.periodo_ingreso }))
       .sort((a, b) => comparar(a.codigo, b.codigo) || comparar(a.id, b.id)),
     asignables: asignables(ix.perfiles),
     puertos: [...new Set(ix.embarques.map((e) => e.puerto_embarque).filter((p): p is string => p !== null && p.trim() !== ""))].sort((a, b) => comparar(sinAcentos(a), sinAcentos(b))),
@@ -1535,45 +1552,78 @@ type PlanListo = Extract<ResultadoPlanMovimiento | ResultadoPlanFechas, { ok: tr
 
 export type OpcionesMovimiento = { previsualizar: boolean; huella_plan?: string };
 
-type ResultadoMovimiento = { tipo: "vista"; vista: PlanMovimientoApi } | { tipo: "aplicado"; plan: PlanListo; ctx: ContextoLeido; resultado: Record<string, unknown> };
+/** Lo mínimo de un plan listo para `ejecutar`: su vista (con la huella) y lo que se manda a la base. Mover OC y Partir agregan campos. */
+type PlanBase = { ok: true; vista: { huella_plan: string; avisos: AvisoDetalleApi[] }; aplicable: PlanAplicable };
+/** Rechazo de un plan puro; `detalle_completo` (08m): el detalle es el mensaje entero (`respuestaDeMotivo`). */
+type RechazoDePlan = { ok: false; motivo: MotivoFuncionAgrupador; detalle?: string; detalle_completo?: true };
+
+type ResultadoMovimiento<P extends PlanBase = PlanListo> =
+  | { tipo: "vista"; vista: P["vista"] }
+  | { tipo: "aplicado"; plan: P; ctx: ContextoLeido; resultado: Record<string, unknown> };
 
 /** Arma el plan sobre lo leído; `vigentes` pide rehacerlo con las revisiones vigentes de las compras (el reintento tras `compra_cambio`). */
-type Planificar = (c: ContextoLeido, vigentes: boolean) => ResultadoPlanMovimiento | ResultadoPlanFechas;
+type Planificar<P extends PlanBase = PlanListo> = (c: ContextoLeido, vigentes: boolean) => P | RechazoDePlan;
+
+/**
+ * Cuándo exige `ejecutar` la `huella_plan` de la vista previa al aplicar: `nunca` (lo de 08b), `si_cambia_mes` (08b-1b §2.10, F44: solo si
+ * el plan mueve entregas de mes) o `siempre` (08m, R-15: Mover OC y Partir). Sin ella, o distinta de la recalculada, `409 plan_cambio`.
+ */
+export type ExigirHuella = "nunca" | "si_cambia_mes" | "siempre";
+
+type AjustesEjecutar<P extends PlanBase> = {
+  exigirHuella?: ExigirHuella;
+  /** Cómo se escribe el plan; por defecto `aplicar_movimiento_agrupador`. Partir usa `embarque_partir` (08m §3.6). */
+  aplicar?: (d: Db, plan: P, actor: ActorAgrupador) => Promise<RespuestaRpc>;
+};
+
+const fallaDeRechazo = (r: RechazoDePlan): Salida<never> => fallaMotivo(r.motivo, r.detalle, r.detalle_completo === true);
 
 /**
  * El núcleo de todo movimiento (§3, R19). Lee, arma el plan con la regla pura y, si no es una vista previa, lo aplica con
  * `aplicar_movimiento_agrupador`. Si la compra cambió (la regla pura o la función dicen `compra_cambio`): sin `huella_plan` no hay
  * reintento (`409 compra_cambio`); con ella, se relee, se rehace el plan con las revisiones vigentes y SOLO SI LA HUELLA NUEVA ES IDÉNTICA
  * se reintenta una vez; si no, `409 plan_cambio`. La revisión del EMBARQUE nunca se refresca (`agrupador_cambio`: recarga la pantalla).
- * `huellaSiCambiaMes` (08b-1b §2.10, F44): el plan mueve entregas de mes, así que exige la `huella_plan` de la vista previa y que coincida
- * con la del plan recalculado ahora (`409 plan_cambio`); si ningún mes cambia no se pide.
+ * `exigirHuella` (`ExigirHuella`): con `si_cambia_mes` (08b-1b §2.10, F44) el plan que mueve entregas de mes exige la `huella_plan` de la vista
+ * previa y que coincida con la del plan recalculado ahora (`409 plan_cambio`); si ningún mes cambia no se pide. Con `siempre` (08m) se
+ * exige en todo caso. `aplicar` (08m): la función que escribe; por defecto `aplicar_movimiento_agrupador`.
  */
-async function ejecutar(d: Db, usuario: UsuarioAgrupadores, planificar: Planificar, semillas: Semillas, opciones: OpcionesMovimiento, huellaSiCambiaMes = false): Promise<Salida<ResultadoMovimiento>> {
+async function ejecutar<P extends PlanBase = PlanListo>(
+  d: Db,
+  usuario: UsuarioAgrupadores,
+  planificar: Planificar<P>,
+  semillas: Semillas,
+  opciones: OpcionesMovimiento,
+  ajustes: AjustesEjecutar<P> = {},
+): Promise<Salida<ResultadoMovimiento<P>>> {
+  const exigir = ajustes.exigirHuella ?? "nunca";
+  const aplicar = ajustes.aplicar ?? ((db: Db, plan: P, actor: ActorAgrupador) => rpcAplicarMovimientoAgrupador(db, { plan: plan.aplicable, actor }));
   const c1 = await contextoDe(d, semillas);
   if (c1.respuesta) return falla(c1.respuesta);
   const plan1 = planificar(c1.data, false);
-  if (opciones.previsualizar) return plan1.ok ? listo({ tipo: "vista" as const, vista: plan1.vista }) : fallaMotivo(plan1.motivo, plan1.detalle);
-  if (plan1.ok && huellaSiCambiaMes && cambiaAlgunMes(plan1.aplicable, c1.data.ctx.entregas) && !puedeReintentar(opciones.huella_plan, plan1.vista.huella_plan)) return fallaMotivo("plan_cambio");
+  if (opciones.previsualizar) return plan1.ok ? listo({ tipo: "vista" as const, vista: plan1.vista }) : fallaDeRechazo(plan1);
+  if (plan1.ok && exigir !== "nunca" && (exigir === "siempre" || cambiaAlgunMes(plan1.aplicable, c1.data.ctx.entregas)) && !puedeReintentar(opciones.huella_plan, plan1.vista.huella_plan)) {
+    return fallaMotivo("plan_cambio");
+  }
 
   let obsoleto = !plan1.ok && plan1.motivo === "compra_cambio";
   if (plan1.ok) {
-    const r1 = await rpcAplicarMovimientoAgrupador(d, { plan: plan1.aplicable, actor: actorDe(usuario) });
+    const r1 = await aplicar(d, plan1, actorDe(usuario));
     if (r1.error || !esRegistro(r1.data) || r1.data.ok === true || r1.data.motivo !== "compra_cambio") {
       const leido = leerRpc(r1, "agrupadores: aplicar el movimiento");
       return leido.respuesta ? falla(leido.respuesta) : listo({ tipo: "aplicado" as const, plan: plan1, ctx: c1.data, resultado: leido.data });
     }
     obsoleto = true;
   }
-  if (!obsoleto) return plan1.ok ? fallaMensaje("No se pudo completar la operación.", 500, "error_interno") : fallaMotivo(plan1.motivo, plan1.detalle);
+  if (!obsoleto) return plan1.ok ? fallaMensaje("No se pudo completar la operación.", 500, "error_interno") : fallaDeRechazo(plan1);
 
   // La compra cambió: sin huella no hay reintento.
   if (opciones.huella_plan === undefined) return fallaMotivo("compra_cambio");
   const c2 = await contextoDe(d, semillas);
   if (c2.respuesta) return falla(c2.respuesta);
   const plan2 = planificar(c2.data, true);
-  if (!plan2.ok) return fallaMotivo(plan2.motivo, plan2.detalle);
+  if (!plan2.ok) return fallaDeRechazo(plan2);
   if (!puedeReintentar(opciones.huella_plan, plan2.vista.huella_plan)) return fallaMotivo("plan_cambio");
-  const r2 = await rpcAplicarMovimientoAgrupador(d, { plan: plan2.aplicable, actor: actorDe(usuario) });
+  const r2 = await aplicar(d, plan2, actorDe(usuario));
   const leido = leerRpc(r2, "agrupadores: aplicar el movimiento");
   if (leido.respuesta) {
     // Cambió otra vez entre la relectura y escribir: la vista previa ya no vale.
@@ -1593,7 +1643,9 @@ export async function moverEntregas(
   solicitud: SolicitudMovimiento,
   opciones: OpcionesMovimiento,
 ): Promise<Salida<PlanMovimientoApi | RespuestaMovimientoApi>> {
-  const r = await ejecutar(d, usuario, (c, vigentes) => planificarMovimiento(vigentes ? conRevisionesVigentes(solicitud, c.ix) : solicitud, c.ctx), semillasDe(solicitud), opciones, solicitud.operacion === "mover_a_paquete");
+  const r = await ejecutar(d, usuario, (c, vigentes) => planificarMovimiento(vigentes ? conRevisionesVigentes(solicitud, c.ix) : solicitud, c.ctx), semillasDe(solicitud), opciones, {
+    exigirHuella: solicitud.operacion === "mover_a_paquete" ? "si_cambia_mes" : "nunca",
+  });
   if (r.respuesta) return falla(r.respuesta);
   if (r.data.tipo === "vista") return listo(r.data.vista);
 
@@ -1601,18 +1653,122 @@ export async function moverEntregas(
   return respuestaDeAplicado(d, r.data, embarqueRespuesta);
 }
 
-/** La respuesta de un movimiento aplicado: el detalle del embarque pedido, los otros embarques tocados (con su revisión nueva) y las compras tocadas. */
-async function respuestaDeAplicado(d: Db, aplicado: Extract<ResultadoMovimiento, { tipo: "aplicado" }>, embarqueRespuesta: string): Promise<Salida<RespuestaMovimientoApi>> {
+/** El agrupador que creó `embarque_partir` (08m §2.2 paso 7). */
+type CreadoPartir = { tipo: "paquete" | "embarque"; id: string; codigo: string; revision: number };
+
+/** `creado` de la salida de `embarque_partir`, si viene bien formado. */
+function creadoDe(resultado: Record<string, unknown>): CreadoPartir | null {
+  const c = resultado.creado;
+  if (!esRegistro(c) || (c.tipo !== "paquete" && c.tipo !== "embarque") || typeof c.id !== "string" || typeof c.codigo !== "string") return null;
+  return { tipo: c.tipo, id: c.id, codigo: c.codigo, revision: Number(c.revision) };
+}
+
+/**
+ * La respuesta de un movimiento aplicado: el detalle del embarque pedido, los otros embarques tocados (con su revisión nueva) y las compras
+ * tocadas. `creado` (08m, I-3, R-21): el agrupador que creó `embarque_partir`; el marcador `"nuevo"` del plan se sustituye por su id real, su
+ * código y su revisión antes de responder (nunca sale `"nuevo"` ni «—»).
+ */
+async function respuestaDeAplicado<P extends PlanBase>(
+  d: Db,
+  aplicado: Extract<ResultadoMovimiento<P>, { tipo: "aplicado" }>,
+  embarqueRespuesta: string,
+  creado: CreadoPartir | null = null,
+): Promise<Salida<RespuestaMovimientoApi>> {
   const { plan, ctx, resultado } = aplicado;
   const detalle = await detalleDe(d, embarqueRespuesta);
   if (detalle.respuesta) return falla(detalle.respuesta);
   const revisiones = new Map((Array.isArray(resultado.embarques) ? resultado.embarques.filter(esRegistro) : []).map((e) => [String(e.id), Number(e.revision)]));
   const tocados = plan.aplicable.embarques
-    .filter((e) => e.id !== embarqueRespuesta)
-    .map((e) => ({ id: e.id, codigo: ctx.ix.embarque.get(e.id)?.codigo ?? "—", revision: revisiones.get(e.id) ?? e.revision + 1 }));
+    .map((e) => (e.id === ID_AGRUPADOR_NUEVO && creado?.tipo === "embarque" ? { ...e, id: creado.id, codigo: creado.codigo, creadoRevision: creado.revision } : { ...e, codigo: ctx.ix.embarque.get(e.id)?.codigo ?? "—", creadoRevision: null }))
+    .filter((e) => e.id !== embarqueRespuesta && e.id !== ID_AGRUPADOR_NUEVO)
+    .map((e) => ({ id: e.id, codigo: e.codigo, revision: revisiones.get(e.id) ?? e.creadoRevision ?? e.revision + 1 }));
   // Solo las compras TOCADAS (0034): puede ser `[]`. Las demás del plan conservan su revisión, así que no se inventa ninguna.
   const compras = Array.isArray(resultado.compras) ? resultado.compras.filter(esRegistro).map((c) => ({ id: String(c.id), revision: Number(c.revision) })) : [];
   return listo({ embarque: detalle.data, embarques_tocados: tocados, compras, avisos: plan.vista.avisos });
+}
+
+// ─── 08m · Mover OC a otro embarque y partir el ingreso (ficha 08m, §3.6) ───
+
+/** Ids de los embarques (de `ids`) con una validación abierta contra «Por recibir» (08f), para el aviso `validacion_caduca`. */
+async function validacionesAbiertasDe(d: Db, ids: readonly string[]): Promise<Salida<string[]>> {
+  const r = await leerValidacionesAbiertas(d, ids);
+  if (r.error) return fallaDb(r.error, "agrupadores: leer las validaciones abiertas");
+  return listo([...new Set(r.data.map((v) => v.embarque_id))]);
+}
+
+/**
+ * `POST /api/compras/embarques/[id]/mover-oc` (08m §3.6, R-1, R-15): lleva las OCs elegidas, enteras, del embarque de la ruta a otro. Con
+ * `previsualizar` devuelve la `VistaMoverOcApi` sin escribir; al aplicar exige SIEMPRE la `huella_plan` de la vista previa (M-6).
+ * Escribe con `aplicar_movimiento_agrupador` (operación `pasar_pendientes`, acción `mover_oc`).
+ */
+export async function moverOc(
+  d: Db,
+  usuario: UsuarioAgrupadores,
+  id: string,
+  cuerpo: MoverOc,
+  opciones: { previsualizar: boolean },
+): Promise<Salida<VistaMoverOcApi | RespuestaMovimientoApi>> {
+  const abiertas = await validacionesAbiertasDe(d, [id, cuerpo.embarque_destino_id]);
+  if (abiertas.respuesta) return falla(abiertas.respuesta);
+  const entrada = {
+    embarque_id: id,
+    revision: cuerpo.revision,
+    compras: cuerpo.compras,
+    embarque_destino_id: cuerpo.embarque_destino_id,
+    revision_destino: cuerpo.revision_destino,
+    paquete_destino_id: cuerpo.paquete_destino_id,
+    causa: cuerpo.causa,
+    motivo: cuerpo.motivo,
+    validaciones_abiertas: abiertas.data,
+    puede_cancelar: puedeAgrupador(usuario.rol, "cancelar"),
+  };
+  // Semillas: el origen, el destino (con su paquete) y las OCs elegidas (para nombrar en el error una OC que no está en el origen, M7).
+  const semillas: Semillas = { embarques: [id, cuerpo.embarque_destino_id], paquetes: cuerpo.paquete_destino_id ? [cuerpo.paquete_destino_id] : [], compras: cuerpo.compras };
+  const r = await ejecutar(d, usuario, (c) => planMoverOc(entrada, c.ctx), semillas, { previsualizar: opciones.previsualizar, huella_plan: cuerpo.huella_plan }, { exigirHuella: "siempre" });
+  if (r.respuesta) return falla(r.respuesta);
+  if (r.data.tipo === "vista") return listo(r.data.vista);
+  return respuestaDeAplicado(d, r.data, id);
+}
+
+/**
+ * `POST /api/compras/embarques/[id]/partir` (08m §3.6, R-3 a R-10, R-14, R-15, R-21): parte lo pendiente elegido del embarque de la ruta hacia
+ * un paquete nuevo del mismo embarque o un embarque nuevo, todo o nada con `embarque_partir`. Con `previsualizar` devuelve la `VistaPartirApi`
+ * sin escribir ni consumir códigos; al aplicar exige SIEMPRE la `huella_plan`. La respuesta trae el id y el código reales del agrupador creado.
+ */
+export async function partirEmbarque(
+  d: Db,
+  usuario: UsuarioAgrupadores,
+  id: string,
+  cuerpo: Partir,
+  opciones: { previsualizar: boolean },
+): Promise<Salida<VistaPartirApi | RespuestaPartirApi>> {
+  const abiertas = await validacionesAbiertasDe(d, [id]);
+  if (abiertas.respuesta) return falla(abiertas.respuesta);
+  const comun = {
+    embarque_id: id,
+    revision: cuerpo.revision,
+    items: cuerpo.items,
+    causa: cuerpo.causa,
+    motivo: cuerpo.motivo,
+    validaciones_abiertas: abiertas.data,
+    puede_cancelar: puedeAgrupador(usuario.rol, "cancelar"),
+  };
+  const entrada = cuerpo.modo === "paquete" ? { ...comun, modo: "paquete" as const, paquete: cuerpo.paquete } : { ...comun, modo: "embarque" as const, embarque: cuerpo.embarque };
+  type PlanPartir = Extract<ResultadoPartir, { ok: true }>;
+  const r = await ejecutar<PlanPartir>(d, usuario, (c) => planPartir(entrada, c.ctx), { embarques: [id] }, { previsualizar: opciones.previsualizar, huella_plan: cuerpo.huella_plan }, {
+    exigirHuella: "siempre",
+    aplicar: (db, plan, actor) => rpcEmbarquePartir(db, { plan: plan.planFuncion, actor }),
+  });
+  if (r.respuesta) return falla(r.respuesta);
+  if (r.data.tipo === "vista") return listo(r.data.vista);
+  const creado = creadoDe(r.data.resultado);
+  if (creado === null) {
+    console.error("agrupadores: embarque_partir respondió sin el agrupador creado");
+    return fallaMensaje("No se pudo completar la operación. Inténtalo de nuevo.", 500, "error_interno");
+  }
+  const respuesta = await respuestaDeAplicado(d, r.data, id, creado);
+  if (respuesta.respuesta) return falla(respuesta.respuesta);
+  return listo({ ...respuesta.data, creado: { tipo: creado.tipo, id: creado.id, codigo: creado.codigo } });
 }
 
 /** Ahora mismo en Lima (`aaaa-mm-dd` y `hh:mm`), para la integridad de los hitos que ya ocurrieron (I7). */
@@ -1645,7 +1801,7 @@ function entradaDeFechas(embarqueId: string, c: CambiarFechas, ahora: AhoraLima)
  */
 export async function cambiarFechasEmbarque(d: Db, usuario: UsuarioAgrupadores, id: string, cuerpo: CambiarFechas, opciones: { previsualizar: boolean }): Promise<Salida<PlanFechasApi | RespuestaMovimientoApi>> {
   const ahora = ahoraEnLima();
-  const r = await ejecutar(d, usuario, (c) => planCambiarFechas(entradaDeFechas(id, cuerpo, ahora), c.ctx), { embarques: [id] }, { previsualizar: opciones.previsualizar, huella_plan: cuerpo.huella_plan }, true);
+  const r = await ejecutar(d, usuario, (c) => planCambiarFechas(entradaDeFechas(id, cuerpo, ahora), c.ctx), { embarques: [id] }, { previsualizar: opciones.previsualizar, huella_plan: cuerpo.huella_plan }, { exigirHuella: "si_cambia_mes" });
   if (r.respuesta) return falla(r.respuesta);
   if (r.data.tipo === "vista") return listo(r.data.vista as PlanFechasApi);
   return respuestaDeAplicado(d, r.data, id);
@@ -1668,7 +1824,7 @@ export async function ingresoDePaquete(d: Db, usuario: UsuarioAgrupadores, paque
     if (vigente && vigente.embarque_id !== embarqueId) return { ok: false, motivo: "agrupador_cambio", detalle: `El paquete ${vigente.codigo} ya no es de este embarque.` };
     return planIngresoPaquete({ paquete_id: paqueteId, revision_embarque: cuerpo.revision_embarque, fecha_ingreso_stock: cuerpo.fecha_ingreso_stock, ...(cuerpo.motivo === undefined ? {} : { motivo: cuerpo.motivo }), ...(cuerpo.causa === undefined ? {} : { causa: cuerpo.causa }), ahora }, c.ctx);
   };
-  const r = await ejecutar(d, usuario, planificar, { embarques: [embarqueId], paquetes: [paqueteId] }, { previsualizar: opciones.previsualizar, huella_plan: cuerpo.huella_plan }, true);
+  const r = await ejecutar(d, usuario, planificar, { embarques: [embarqueId], paquetes: [paqueteId] }, { previsualizar: opciones.previsualizar, huella_plan: cuerpo.huella_plan }, { exigirHuella: "si_cambia_mes" });
   if (r.respuesta) return falla(r.respuesta);
   if (r.data.tipo === "vista") return listo(r.data.vista as PlanFechasApi);
   return respuestaDeAplicado(d, r.data, embarqueId);
@@ -1996,7 +2152,7 @@ export async function reprogramarLlegada(d: Db, usuario: UsuarioAgrupadores, cue
       resumen = { desde: g.meses, unidades: g.vencido };
       return plan;
     };
-    const r = await ejecutar(d, usuario, planificar, { embarques: [id] }, { previsualizar: opciones.previsualizar, huella_plan: cuerpo.huella_plan }, true);
+    const r = await ejecutar(d, usuario, planificar, { embarques: [id] }, { previsualizar: opciones.previsualizar, huella_plan: cuerpo.huella_plan }, { exigirHuella: "si_cambia_mes" });
     if (r.respuesta) return falla(r.respuesta);
     if (r.data.tipo === "vista") return listo(r.data.vista as PlanFechasApi);
     return listo({ tipo: "embarque" as const, objeto_id: id, desde: resumen.desde, hacia: mesDe(fecha), unidades: resumen.unidades });
@@ -2027,7 +2183,7 @@ export async function reprogramarLlegada(d: Db, usuario: UsuarioAgrupadores, cue
     resumen = { desde: parte.meses, unidades: parte.vencido };
     return plan;
   };
-  const r = await ejecutar(d, usuario, planificar, { embarques: [embarqueId], paquetes: [paqueteId] }, { previsualizar: opciones.previsualizar, huella_plan: cuerpo.huella_plan }, true);
+  const r = await ejecutar(d, usuario, planificar, { embarques: [embarqueId], paquetes: [paqueteId] }, { previsualizar: opciones.previsualizar, huella_plan: cuerpo.huella_plan }, { exigirHuella: "si_cambia_mes" });
   if (r.respuesta) return falla(r.respuesta);
   if (r.data.tipo === "vista") return listo(r.data.vista as PlanFechasApi);
   return listo({ tipo: "paquete" as const, objeto_id: paqueteId, desde: resumen.desde, hacia: mesDe(fecha), unidades: resumen.unidades });

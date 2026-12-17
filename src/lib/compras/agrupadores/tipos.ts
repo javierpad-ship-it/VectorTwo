@@ -85,6 +85,9 @@ export const ACCIONES_AGRUPADOR_EVENTO = [
   // 08e (§3.3): cerrar sin mover stock un embarque o un paquete vencido, y deshacer ese cierre.
   "cerrar_llegada",
   "deshacer_cierre",
+  // 08m (§2.4): mover OCs enteras a otro embarque (`pasar_pendientes` acotado) y partir el ingreso (`embarque_partir`, 0063).
+  "mover_oc",
+  "partir_ingreso",
 ] as const;
 export type AccionAgrupadorEvento = (typeof ACCIONES_AGRUPADOR_EVENTO)[number];
 
@@ -136,6 +139,19 @@ export const OPERACIONES_MOVIMIENTO = [
 ] as const;
 export type OperacionMovimiento = (typeof OPERACIONES_MOVIMIENTO)[number];
 
+/**
+ * «Partir ingreso» (08m §2.4, decisión 528): `paquete` = mismo contenedor, una parte entra al stock más tarde (paquete nuevo del mismo embarque
+ * con su ingreso propio); `embarque` = una parte viaja en otro contenedor (embarque nuevo con el tipo y el viaje del origen).
+ */
+export const MODOS_PARTIR = ["paquete", "embarque"] as const;
+export type ModoPartir = (typeof MODOS_PARTIR)[number];
+
+/**
+ * Marcador del agrupador que crea «Partir ingreso» y que todavía no existe (08m §3.5): va como id en los destinos del plan y lo sustituye
+ * `embarque_partir` (0063) por el id real; `respuestaDeAplicado` hace lo mismo en la respuesta. Nunca sale de la API.
+ */
+export const ID_AGRUPADOR_NUEVO = "nuevo" as const;
+
 /** Cuánto de un embarque se ha recibido (`EmbarqueApi.recepcion`). */
 export const ESTADOS_RECEPCION_EMBARQUE = ["sin_recibir", "parcial", "completa", "vacio"] as const;
 export type RecepcionEmbarque = (typeof ESTADOS_RECEPCION_EMBARQUE)[number];
@@ -165,6 +181,12 @@ export const AVISOS_AGRUPADOR = [
   "orden_de_fechas",
   "hito_vencido",
   "pasa_a_en_transito",
+  // 08m (§2.4): mover OC y partir ingreso.
+  "validacion_caduca",
+  "queda_lo_ingresado",
+  "origen_sin_pendiente",
+  "parte_todo",
+  "sin_cambio_de_mes",
 ] as const;
 export type AvisoAgrupador = (typeof AVISOS_AGRUPADOR)[number];
 
@@ -237,6 +259,8 @@ export const MOTIVOS_FUNCION_AGRUPADOR = [
   "no_previa_oc",
   "sin_suelto",
   "solo_compra_propia",
+  // 08m (§2.4): lo detecta TS (`planMoverOc`) antes de llamar a la base: las OCs elegidas suman más de `MAX_ITEMS_MOVIMIENTO` asignaciones.
+  "demasiadas_asignaciones",
 ] as const;
 export type MotivoFuncionAgrupador = (typeof MOTIVOS_FUNCION_AGRUPADOR)[number];
 
@@ -302,6 +326,8 @@ export const MAX_NOTA_RECEPCION_EMBARQUE = 200;
 export const MAX_COMPRAS_ASIGNAR_VIAJE = 500;
 /** Ítems por llamada de asignar, quitar, mover a paquete o pasar pendientes. */
 export const MAX_ITEMS_MOVIMIENTO = 2000;
+/** OCs por llamada de «Mover OC a otro embarque» (08m §2.4). Sus asignaciones caben en `MAX_ITEMS_MOVIMIENTO` (si no, `demasiadas_asignaciones`). */
+export const MAX_OCS_MOVER = 200;
 /** Tope propio de una llegada (08b-2). NO es `MAX_RECEPCIONES_POR_LLAMADA = 50` de M8 (§3.1). */
 export const MAX_ASIGNACIONES_RECIBIR = 2000;
 /** Filas del importador de agrupadores (§3.11). */

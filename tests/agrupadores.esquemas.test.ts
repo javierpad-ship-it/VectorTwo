@@ -22,7 +22,10 @@ import {
   importarComprasConAgrupadoresSchema,
   ingresoPaqueteSchema,
   moverAPaqueteSchema,
+  moverOcSchema,
+  moverOcSchemaPara,
   moverPaqueteSchema,
+  partirSchema,
   pasarPendientesSchema,
   previsualizarQuerySchema,
   quitarAsignacionesSchema,
@@ -500,8 +503,8 @@ describe("catálogos y contrato de errores", () => {
   it("etiquetas completas de acciones de evento y avisos", () => {
     for (const a of ACCIONES_AGRUPADOR_EVENTO) expect(ETIQUETA_ACCION_AGRUPADOR_EVENTO[a]).toBeTruthy();
     for (const a of AVISOS_AGRUPADOR) expect(ETIQUETA_AVISO_AGRUPADOR[a]).toBeTruthy();
-    // 13 de 08b-1/08b-2 más `validar` y `quitar_validacion` de 08f.
-    expect(ACCIONES_AGRUPADOR_EVENTO).toHaveLength(17);
+    // 13 de 08b-1/08b-2 más `validar` y `quitar_validacion` de 08f, y `mover_oc` y `partir_ingreso` de 08m.
+    expect(ACCIONES_AGRUPADOR_EVENTO).toHaveLength(19);
   });
   it("las 24 omisiones de §3.11 y las 2 de 08b-1b (`hora_invalida`, `fechas_en_conflicto`)", () => {
     expect(MOTIVOS_OMISION_AGRUPADOR).toHaveLength(26);
@@ -848,5 +851,65 @@ describe("08b-1b · catálogos, códigos de error y avisos nuevos", () => {
   it("el evento de agrupador puede traer la causa y la opción de embarque el origen", () => {
     const evento: EventoAgrupadorApi = { id: "e", viaje_id: null, embarque_id: "x", paquete_id: null, accion: "cambiar_fecha", antes: null, despues: null, motivo: "m", causa: "aduana", resumen: null, compras: [], usuario_nombre: null, created_at: "2026-11-12T10:00:00Z" };
     expect(evento.causa).toBe("aduana");
+  });
+});
+
+describe("08m · esquemas de «Mover OC» y «Partir ingreso» (§3.1)", () => {
+  const ORIGEN = "c8020000-0000-4000-8000-000000000001";
+  const DESTINO = "c8020000-0000-4000-8000-000000000002";
+  const OC1 = "c8040000-0000-4000-8000-000000000201";
+  const OC2 = "c8040000-0000-4000-8000-000000000202";
+  const ASIG = "c8070000-0000-4000-8000-000000000001";
+  const mover = { revision: 3, compras: [OC1], embarque_destino_id: DESTINO, revision_destino: 1, paquete_destino_id: null, causa: "naviera", motivo: "Cambió el buque" };
+  const mensajes = (r: { success: boolean; error?: { issues: { message: string }[] } }) => (r.success ? [] : (r.error?.issues ?? []).map((i) => i.message));
+
+  it("mover-oc: OCs enteras (sin asignaciones ni unidades), causa y motivo obligatorios, huella de 64", () => {
+    expect(moverOcSchema.safeParse(mover).success).toBe(true);
+    expect(moverOcSchema.safeParse({ ...mover, huella_plan: "a".repeat(64) }).success).toBe(true);
+    expect(mensajes(moverOcSchema.safeParse({ ...mover, compras: [] }))).toContain("Elige al menos una OC.");
+    expect(mensajes(moverOcSchema.safeParse({ ...mover, compras: [OC1, OC1] }))).toContain("Hay una OC repetida.");
+    expect(moverOcSchema.safeParse({ ...mover, compras: Array.from({ length: 201 }, (_, i) => `c8040000-0000-4000-8000-${String(i).padStart(12, "0")}`) }).success).toBe(false);
+    expect(mensajes(moverOcSchema.safeParse({ ...mover, causa: undefined }))).toContain("Elige la causa.");
+    expect(moverOcSchema.safeParse({ ...mover, motivo: "" }).success).toBe(false);
+    expect(moverOcSchema.safeParse({ ...mover, asignaciones: [ASIG] }).success).toBe(false);
+    expect(moverOcSchema.safeParse({ ...mover, compras: [OC1, OC2], unidades: 10 }).success).toBe(false);
+  });
+
+  it("mover-oc con el id de la ruta: el destino igual al origen es 400 con el texto de la ficha (M13)", () => {
+    expect(moverOcSchemaPara(ORIGEN).safeParse(mover).success).toBe(true);
+    expect(mensajes(moverOcSchemaPara(ORIGEN).safeParse({ ...mover, embarque_destino_id: ORIGEN }))).toEqual(["Elige otro embarque: el destino es el mismo."]);
+  });
+
+  const paquete = { modo: "paquete", revision: 3, items: [{ asignacion_id: ASIG, unidades: 250 }], paquete: { nombre: "Tanda 2", responsable_id: null, fecha_ingreso_stock: "2027-03-10" }, causa: "cola_conteo", motivo: "Dos tandas" };
+  const embarque = {
+    modo: "embarque",
+    revision: 3,
+    items: [{ asignacion_id: ASIG, unidades: 250 }],
+    embarque: { nombre: "Contenedor Norte · parte 2", responsable_id: null, fecha_llegada_estimada: "2027-02-05" },
+    causa: "aduana",
+    motivo: "Aduana liberó una parte",
+  };
+
+  it("partir: los dos modos, con su agrupador nuevo; el código vacío se numera al aplicar", () => {
+    expect(partirSchema.safeParse(paquete).success).toBe(true);
+    expect(partirSchema.safeParse(embarque).success).toBe(true);
+    const conCodigo = partirSchema.parse({ ...paquete, paquete: { ...paquete.paquete, codigo: " tanda-2 " } });
+    expect(conCodigo.modo === "paquete" && conCodigo.paquete.codigo).toBe("TANDA-2");
+    const sinCodigo = partirSchema.parse({ ...embarque, embarque: { ...embarque.embarque, codigo: "" } });
+    expect(sinCodigo.modo === "embarque" && sinCodigo.embarque.codigo).toBeUndefined();
+  });
+
+  it("partir: sin modo, con 0 u, sin ítems, con ítems repetidos, sin fecha o con tipo/viaje en el embarque nuevo es 400", () => {
+    expect(mensajes(partirSchema.safeParse({ ...paquete, modo: "otro" }))).toContain("Elige cómo partir: en el mismo contenedor o en otro.");
+    expect(mensajes(partirSchema.safeParse({ ...paquete, items: [{ asignacion_id: ASIG, unidades: 0 }] }))).toContain("Las unidades deben ser mayores que cero.");
+    expect(mensajes(partirSchema.safeParse({ ...paquete, items: [] }))).toContain("Elige qué partir.");
+    expect(mensajes(partirSchema.safeParse({ ...paquete, items: [{ asignacion_id: ASIG, unidades: 1 }, { asignacion_id: ASIG, unidades: 2 }] }))).toContain("Hay una línea repetida.");
+    expect(partirSchema.safeParse({ ...paquete, paquete: { nombre: "Tanda 2", responsable_id: null } }).success).toBe(false);
+    expect(partirSchema.safeParse({ ...embarque, embarque: { nombre: "x", responsable_id: null } }).success).toBe(false);
+    expect(partirSchema.safeParse({ ...embarque, embarque: { ...embarque.embarque, tipo: "local" } }).success).toBe(false);
+    expect(partirSchema.safeParse({ ...embarque, embarque: { ...embarque.embarque, viaje_id: null } }).success).toBe(false);
+    // Un modo con el agrupador del otro modo tampoco pasa (strictObject).
+    expect(partirSchema.safeParse({ ...paquete, embarque: embarque.embarque }).success).toBe(false);
+    expect(partirSchema.safeParse({ ...paquete, causa: undefined }).success).toBe(false);
   });
 });

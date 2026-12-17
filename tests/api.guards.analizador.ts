@@ -328,6 +328,8 @@ export const ESCRITURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
   "src/app/api/compras/embarques/[id]/paquete/route.ts#POST", // decisión 92
   "src/app/api/compras/embarques/[id]/paquetes/route.ts#POST", // decisión 92
   "src/app/api/compras/embarques/[id]/pasar-pendientes/route.ts#POST", // decisión 92
+  "src/app/api/compras/embarques/[id]/mover-oc/route.ts#POST", // 08m, decisión 534 (los cuatro roles mueven OCs enteras, como agregar y quitar compras)
+  "src/app/api/compras/embarques/[id]/partir/route.ts#POST", // 08m, decisión 534 (los cuatro roles parten el ingreso; permiso por rol, no por responsable)
   "src/app/api/compras/embarques/[id]/quitar/route.ts#POST", // decisión 92
   "src/app/api/compras/[id]/lineas/[lineaId]/ficha/route.ts#PATCH", // 08c, decisión 88 (los tres roles editan descripción y modelo de la línea, con `antes`)
   "src/app/api/compras/[id]/lineas/[lineaId]/fotos/route.ts#POST", // 08c, decisión 100 (los tres roles suben fotos; compra cancelada 409)

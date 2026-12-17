@@ -1,6 +1,6 @@
 # 08m · Mover OCs a otro embarque y partir el ingreso de un embarque
 
-> **Estado: especificación del `arquitecto` (opus), 2026-12-16, ajustada el 2026-12-17 con la revisión independiente del `arquitecto-revisor` (opus). Datos de la E2 construidos el 2026-12-17 (migración `0063`, número provisional; §13); falta el resto.** Veredicto de la revisión: construible con ajustes, sin bloqueantes. Cómo quedó cada punto está en «Revisión independiente (2026-12-17)», justo debajo. Rama de partida `main` en `a1f5097` (`0.37.0 · Necesidades`); la vigente al ajustar es `0.37.1 · Selección`.
+> **Estado: especificación del `arquitecto` (opus), 2026-12-16, ajustada el 2026-12-17 con la revisión independiente del `arquitecto-revisor` (opus). Datos de la E2 y backend de E1 y E2 construidos el 2026-12-17 (migración `0063`, número provisional; §13.1 y §13.2); falta la pantalla.** Veredicto de la revisión: construible con ajustes, sin bloqueantes. Cómo quedó cada punto está en «Revisión independiente (2026-12-17)», justo debajo. Rama de partida `main` en `a1f5097` (`0.37.0 · Necesidades`); la vigente al ajustar es `0.37.1 · Selección`.
 >
 > - **Pedido de Javier (2026-12-16, textual):** «tengo que poder mover OCs a otros contenedores o partir el contenedor para ingresos parciales».
 > - **Sus respuestas (mandan sobre lo que propone esta ficha):**
@@ -774,3 +774,54 @@ Siguen además vetables, sin cambio desde la versión anterior:
   - comprobar que `md5(prosrc)` es igual al local y que queda el registro en `migraciones_aplicadas`;
   - regenerar los tipos con `generate_typescript_types` y quitar la marca de provisional;
   - repetir en la T1 las consultas de solo lectura de §2.5.
+
+### 13.2 Backend · T0 y T2 de la E1 y la E2 (`backend`, 2026-12-17)
+
+**Rutas** (las dos empiezan con `requireUser`, que admite los cuatro roles y hace la comprobación de origen de SEG 1; datos solo con `supabaseAdmin()`; escriben solo por `.rpc(` desde `consultas.ts`):
+
+| Ruta | Guard | Cuerpo | `?previsualizar=1` | Al aplicar |
+|---|---|---|---|---|
+| `POST /api/compras/embarques/[id]/mover-oc` | `requireUser` | `moverOcSchemaPara(id)` | `{ data: VistaMoverOcApi }` | `{ data: RespuestaMovimientoApi }` (el origen; el destino en `embarques_tocados`) |
+| `POST /api/compras/embarques/[id]/partir` | `requireUser` | `partirSchema` | `{ data: VistaPartirApi }` | `{ data: RespuestaPartirApi }` (`creado: { tipo, id, codigo }` reales; en modo embarque, el nuevo también en `embarques_tocados`) |
+| `GET /api/compras/agrupadores/opciones` (cambia) | `requireUser` | — | — | `paquetes[].periodo_ingreso` y `embarques[].origen` llenos |
+
+**Qué se construyó:**
+
+- `tipos.ts`: `mover_oc` y `partir_ingreso`; los cinco avisos de §2.4; `demasiadas_asignaciones`; `MAX_OCS_MOVER = 200`; `MODOS_PARTIR`; `ID_AGRUPADOR_NUEVO = "nuevo"`.
+- `tipos-api.ts`: etiquetas y mensajes nuevos; `AvisoDetalleApi.puede_cancelar?`; `OpcionPaqueteApi.periodo_ingreso`; `OcMovidaApi`, `EfectoTarjetaApi`, `VistaMoverOcApi`, `VistaPartirApi`, `RespuestaPartirApi` y los cuerpos `MoverOcCuerpo`, `PartirCuerpo`, `PaqueteNuevoCuerpo` y `EmbarqueNuevoCuerpo` para la pantalla.
+- `esquemas.ts`: `moverOcSchema`, `moverOcSchemaPara`, `partirSchema` (unión por `modo`) con los textos de §3.1.
+- `movimiento.ts`: `rotuloOc`; `conSintetico` y `embarqueSintetico` (el agrupador nuevo como registro); `planPasarPendientes(entrada, ctx, { accion, causa, destinoSintetico, resumen })` con unidades por asignación (`excede_pendiente` si pasan lo pendiente); `planMoverAPaquete(entrada, ctx, { accion, paqueteSintetico, vetoVinculadas, resumen })`; `resumen?` en el cierre; el tipo `RechazoPlan` con `detalle_completo?`. Sin opciones, los dos planes se comportan como antes (las pruebas de 08b y 08b-1b siguen sin tocarse).
+- `mover-partir.ts` (nuevo): `planMoverOc`, `planPartir` y `contextoSimulado`. El efecto en las tarjetas sale de `ingresoDeEmbarque` sobre el contexto simulado (R-20; M15 lo prueba con el FIFO de la recepción heredada).
+- `consultas.ts`: `rpcEmbarquePartir`, único lugar que llama a `embarque_partir`.
+- `servicio.ts`: `ejecutar` genérico con `ajustes: { exigirHuella: "nunca" | "si_cambia_mes" | "siempre", aplicar }` (los cuatro llamadores que pasaban `true` pasan `"si_cambia_mes"`; `moverEntregas`, `"si_cambia_mes"` solo en `mover_a_paquete`); `respuestaDeMotivo(motivo, detalle, detalleCompleto?)`; `moverOc` y `partirEmbarque` (huella siempre; `puede_cancelar` con `puedeAgrupador(rol, "cancelar")`; validaciones abiertas leídas con `leerValidacionesAbiertas`); `respuestaDeAplicado(…, creado?)` sustituye `"nuevo"` por el id, el código y la revisión reales; `leerOpciones` con `periodo_ingreso` y `origen`.
+
+**Desvíos respecto de la ficha:**
+
+1. `planMoverOc` y `planPartir` viven en `src/lib/compras/agrupadores/mover-partir.ts`, no en `movimiento.ts`. Usan `ingresoDeEmbarque` de `tarjetas.ts` (de servidor, por `node:crypto`) y `movimiento.ts` lo importa también la pantalla. Siguen siendo puros y sin `src/lib/flujo/**`.
+2. `planPasarPendientes` conserva el nombre `asignaciones` y ahora acepta `(string | { id, unidades? })[]`, en vez de renombrarlo a `items`. Así la ruta `pasar-pendientes` y sus pruebas no cambian.
+3. Las validaciones abiertas se leen antes de `ejecutar`, no en paralelo con `contextoDe`: es una lectura más, chica, y no toca la firma de `ejecutar`.
+4. `moverOc` siembra también las OCs del cuerpo (`Semillas.compras`), para que el `no_pertenece` de una OC que está en otro embarque la nombre (M7).
+5. `sin_pendientes` de Mover también lleva detalle completo («Esas OCs ya ingresaron todo…»). Una OC elegida sin nada pendiente, junto con otras que sí tienen, avisa con `queda_lo_ingresado` («OC 4502 ya ingresó todo en 270101: no se mueve nada de ella»).
+6. Mientras no se aplica, el agrupador sintético se llama como el código pedido o `nuevo`. Así sale en `vista.movimientos[].a` y la pantalla debe mostrar «se numera al aplicar» cuando `nuevo.codigo` es nulo. El resumen del evento dice «al paquete nuevo «Tanda 2»» o «al embarque nuevo «…»» si no hay código, porque la función no reescribe el resumen.
+7. M3 no avisa `viaje_distinto` cuando el destino es local sin viaje: la regla de 08b solo avisa si los dos tienen viaje, y R-17 no pide más.
+8. Casos sintéticos de §5.1 en un archivo propio, `tests/agrupadores.mover-partir.fixture.ts` (puro), en vez de altas en `tests/agrupadores.fixture.ts`: ese archivo es el escenario de 08b, con otros códigos y otro `k'`. Las pruebas de handler usan el escenario de 08b de la base falsa, así que en P13 el embarque nuevo es el `270201`, no el `270202`.
+9. Fuera del inventario de §8, pero obligatorios para que las pruebas vigentes pasen: las dos rutas se registraron en `FRONTERA_CONTACTO` de `src/lib/compras/contacto-proveedor.ts` (lado `fuera`, `MES_DE_LLEGADA`, como `pasar-pendientes`), en `ESCRITURAS_ABIERTAS_A_COMPRADOR` de `tests/api.guards.analizador.ts` (decisión 534) y en el conteo de `tests/api.guards.estatico.test.ts` (34 → 36). `tests/seg1.limites.test.ts` no cambia: `pasar-pendientes` tampoco tiene freno de frecuencia.
+
+**Pruebas:**
+
+- `tests/agrupadores.mover-partir.test.ts` (35): generalización sin cambio por defecto; M1 a M8, M11 a M13 y M15; P1 a P5, P7 a P9, P12 (a) y (b), P14; huella de Partir (R-14); contexto simulado.
+- `tests/agrupadores.mover-partir.handlers.test.ts` (18, base falsa que ahora simula `embarque_partir` todo o nada): vista previa sin escribir, M13, M14, R-1, R-15, R-24, P6 (reintento sin consumir el código), P7, P11, P13, `AG002` → 500 y opciones.
+- `tests/agrupadores.mover-partir.guards.test.ts` (4): guard real, `403 origen_no_permitido` y `401` sin tocar la base.
+- `tests/agrupadores.esquemas.test.ts` (+4 y 17 → 19 acciones), `tests/agrupadores.estatico.test.ts` (rutas y `embarque_partir`), `tests/api.guards.roles.test.ts` (veinticuatro escrituras).
+- `tests/integracion/mover-partir-servicio.int.test.ts` (5): el servicio contra el Postgres local con la `0063`. La función real acepta los planes de `planPartir` en los dos modos, sin `AG002`; Mover escribe con `aplicar_movimiento_agrupador`; `creado` y `embarques_tocados` traen el id real. `agrupador_hitos_resumen` se lee vacío porque el cliente de pruebas no pasa `uuid[]` a una `rpc`.
+- Resultados: `npx tsc --noEmit`, `npm run lint` y `npx vitest run` limpios (618 archivos, 12 958 pruebas). La integración local completa da 29 archivos y 233 pruebas.
+
+**Para `frontend`:**
+
+- los diálogos y el selector de §4;
+- `moverOc` y `partirEmbarque` en `use-agrupadores.ts`, con relectura de opciones al abrir Mover;
+- las etiquetas en `historial.tsx`;
+- `huella_plan` de la vista previa siempre al aplicar;
+- `puede_cancelar` del aviso `origen_sin_pendiente`;
+- con `nuevo.codigo` nulo, «se numera al aplicar».
+
