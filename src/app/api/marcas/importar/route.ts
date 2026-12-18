@@ -10,6 +10,7 @@ import { cargarEstadoMarcas, escribirConjuntos } from "@/lib/marcas/consultas";
 import { enTandas, planificarImportacionMarcas } from "@/lib/marcas/importar";
 import type { ConteosCrearMarcas, ReporteImportacionMarcas } from "@/lib/marcas/tipos";
 import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
+import { autoriaDeMarca } from "@/lib/marcas/reglas";
 import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
 
 /**
@@ -41,6 +42,7 @@ export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
     return ok(reporte);
   }
 
+  const autoria = autoriaDeMarca("maestros", perfil);
   const creados: ConteosCrearMarcas = { marcas: 0, con_tratamiento_especial: 0, con_conjunto: 0 };
 
   const fallo = (err: PostgrestError) => {
@@ -64,6 +66,8 @@ export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
       modalidad_tratamiento: m.modalidad_tratamiento,
       // M12: `MIXTA` = `por_gml` + `resto_al_barrer`.
       resto_al_barrer: m.resto_al_barrer ?? false,
+      // 08n: autoría (`ignoreDuplicates` no la pisa en las que ya existían).
+      ...autoria,
     }));
     const { data, error: err } = await db
       .from("marcas")

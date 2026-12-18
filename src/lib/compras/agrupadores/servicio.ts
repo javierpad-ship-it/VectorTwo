@@ -1152,6 +1152,10 @@ export async function leerOpciones(d: Db): Promise<Salida<OpcionesAgrupadoresApi
       .sort((a, b) => comparar(a.codigo, b.codigo) || comparar(a.id, b.id)),
     asignables: asignables(ix.perfiles),
     puertos: [...new Set(ix.embarques.map((e) => e.puerto_embarque).filter((p): p is string => p !== null && p.trim() !== ""))].sort((a, b) => comparar(sinAcentos(a), sinAcentos(b))),
+    // 08n (I8, aditivo): lo que piden los formularios de alta del corrector del importador: los orígenes ya usados y TODOS los códigos (también
+    // los cancelados: un código no se reutiliza), para proponer el siguiente.
+    origenes: [...new Set(ix.embarques.map((e) => e.origen).filter((o): o is string => o !== null && o.trim() !== ""))].sort((a, b) => comparar(sinAcentos(a), sinAcentos(b))),
+    codigos: { viajes: ix.viajes.map((v) => v.codigo).sort(comparar), embarques: ix.embarques.map((e) => e.codigo).sort(comparar) },
   });
 }
 
@@ -2407,18 +2411,31 @@ async function detalleDeFallo(r: Salida<unknown>): Promise<{ motivo: string; men
  *    por embarque y paquete, cada uno en su transacción. Un corte deja la compra sin agrupador y el reporte lo dice; reimportar completa.
  */
 export function ganchosAgrupadoresCompras(d: Db, usuario: UsuarioAgrupadores): GanchosAgrupadoresCompras {
+  /** 08n (I1): viajes, embarques y paquetes leídos FRESCOS (también los cancelados y recibidos: el diagnóstico los distingue). */
+  const leerCatalogo = async (): Promise<Salida<CatalogoAgrupadoresCompra>> => {
+    const ag = await leerAgrupadores(d);
+    if (ag.error) return fallaDb(ag.error, "agrupadores: leer los agrupadores");
+    const estado = estadoDeImportacion(ag.data);
+    return listo({ viajes: estado.viajes, embarques: estado.embarques, paquetes: estado.paquetes });
+  };
   return {
-    async evaluar({ filas, resultado }) {
+    catalogo: leerCatalogo,
+
+    async evaluar({ filas, resultado, catalogo: yaLeido }) {
       const conColumnas = filas
         .map((f, i) => ({ f, fila: i + 1 }))
         .filter(({ f }) => [f.viaje, f.embarque, f.paquete].some((c) => (c ?? "").trim() !== ""));
       const vacio = listo<EvaluacionAgrupadoresCompras>({ omisiones: [], filas: [], pendiente: { items: [] } satisfies PendienteCompras });
       if (conColumnas.length === 0) return vacio;
 
-      const ag = await leerAgrupadores(d);
-      if (ag.error) return fallaDb(ag.error, "agrupadores: leer los agrupadores");
-      const estado = estadoDeImportacion(ag.data);
-      const catalogo: CatalogoAgrupadoresCompra = { viajes: estado.viajes, embarques: estado.embarques, paquetes: estado.paquetes };
+      // 08n: el catálogo que ya leyó el servicio para corregir y diagnosticar (una sola lectura por importación); si no vino, se lee aquí.
+      let catalogo: CatalogoAgrupadoresCompra;
+      if (yaLeido) catalogo = yaLeido;
+      else {
+        const leido = await leerCatalogo();
+        if (leido.respuesta) return falla(leido.respuesta);
+        catalogo = leido.data;
+      }
 
       const lineaPorFila = new Map(resultado.reporte.lineas.map((l) => [l.fila, l]));
       // Las líneas que ya existen (`igual`, `cambiada`): su compra, su viaje y a qué embarques están asignadas.

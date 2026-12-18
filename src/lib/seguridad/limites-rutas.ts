@@ -20,7 +20,7 @@ import { crearLimitadorFrecuencia, segundosDeEspera, type LimitadorFrecuencia } 
  *   if (freno) return freno;
  */
 
-export type GrupoLimite = "recalculo" | "calculo_agrupacion" | "calculo_curvas" | "importacion" | "ia" | "ia_paso" | "clave_propia";
+export type GrupoLimite = "recalculo" | "calculo_agrupacion" | "calculo_curvas" | "importacion" | "ia" | "ia_paso" | "clave_propia" | "alta_rapida";
 
 const MINUTO = 60_000;
 
@@ -55,6 +55,9 @@ export const LIMITES: Readonly<Record<GrupoLimite, { maximo: number; ventanaMs: 
   ia: { maximo: 10, ventanaMs: 10 * MINUTO },
   ia_paso: { maximo: 600, ventanaMs: 10 * MINUTO },
   clave_propia: { maximo: 5, ventanaMs: 15 * MINUTO },
+  // 08n (§3.3, M2): el alta rápida de marcas desde el importador de compras (los cuatro roles). Un archivo con diez marcas nuevas son diez
+  // llamadas: 30 por perfil cada 10 minutos es el triple de una sesión cargada.
+  alta_rapida: { maximo: 30, ventanaMs: 10 * MINUTO },
 };
 
 const CLAVE = Symbol.for("vector2.limites");

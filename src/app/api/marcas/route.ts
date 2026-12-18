@@ -12,7 +12,7 @@ import { SELECT_MARCA_CON_AGRUPACION } from "@/lib/marcas/consultas";
 import { cargarEstadoGml, filasDeMarcas } from "@/lib/marcas/gml/estado";
 import { estadoGmlCacheado } from "@/lib/proyeccion/cache-contexto";
 import { sinConfiguracionDePlanificacion } from "@/lib/marcas/filas";
-import { AGRUPACION_NO_ENCONTRADA, motivoRechazoAgrupacionDestino } from "@/lib/marcas/reglas";
+import { AGRUPACION_NO_ENCONTRADA, autoriaDeMarca, motivoRechazoAgrupacionDestino } from "@/lib/marcas/reglas";
 import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
 
 const agrupacionIdSchema = z.uuid();
@@ -60,9 +60,10 @@ export async function GET(request: NextRequest) {
  * existe (`404`) → está activa (`409`) → escribe y traduce únicos (`409`
  * nombre o código repetido). La nota o la modalidad sin bandera las rechaza el
  * esquema (`400`); con bandera y sin modalidad se guarda `barrido` (02b); `modalidad_tratamiento: "mixta"` (M12) se guarda como `por_gml` con `resto_al_barrer`.
+ * 08n: guarda la autoría (`origen = 'maestros'`, `perfil_id`, `usuario_nombre`).
  */
 export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
-  const { response } = await requirePlanner();
+  const { perfil, response } = await requirePlanner();
   if (response) return response;
 
   const { datos, respuesta } = await leerCuerpo(request, crearMarcaSchema);
@@ -87,6 +88,8 @@ export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
     modalidad_tratamiento: datos.modalidad_tratamiento,
     // M12: `mixta` = `por_gml` + `resto_al_barrer` (el esquema ya normalizó el par).
     resto_al_barrer: datos.resto_al_barrer,
+    // 08n: autoría (solo al crear).
+    ...autoriaDeMarca("maestros", perfil),
   };
   const { data, error: err } = await db.from("marcas").insert(nueva).select(SELECT_MARCA_CON_AGRUPACION).single();
   if (err) return traducirErrorDb(err, "crear marca");

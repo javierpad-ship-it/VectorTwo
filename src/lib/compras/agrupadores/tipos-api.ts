@@ -1104,6 +1104,8 @@ export type OpcionesAgrupadoresApi = {
   puertos: string[];
   /** Orígenes ya usados en embarques, para la sugerencia del campo Origen (08b-1b). */
   origenes?: string[];
+  /** 08n (I8): todos los códigos de viajes y embarques, también los cancelados (un código no se reutiliza), para proponer el siguiente. */
+  codigos?: { viajes: string[]; embarques: string[] };
 };
 
 export type EventoAgrupadorApi = {

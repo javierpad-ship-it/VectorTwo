@@ -1,7 +1,7 @@
 import { aCodigo, normalizarNombre } from "@/lib/arbol/normalizar";
 import { similitud } from "@/lib/ventas/sugerir-mapeo";
-import { unidadDeMarca } from "./conjuntos/reglas";
-import type { MarcaParecidaApi, ModalidadEfectiva } from "./tipos-api";
+import { esMarcaGenerica, unidadDeMarca } from "./conjuntos/reglas";
+import type { MarcaExistenteApi, MarcaParecidaApi, ModalidadEfectiva } from "./tipos-api";
 
 /**
  * 08n (§3.3, R12): marcas parecidas a un nombre, para el alta rápida (`POST /api/marcas/alta-rapida`) y para el corrector del importador de
@@ -119,4 +119,78 @@ export function buscarMarcasParecidas(
         comparar(a.id, b.id),
     )
     .slice(0, MAX_MARCAS_PARECIDAS);
+}
+
+// ─── Alta rápida (§3.3): la decisión, pura; la ruta solo lee, decide y escribe ───
+
+/** La marca en la forma de `409 marca_existente` y `409 codigo_en_uso`. */
+export function marcaExistenteApi(m: MarcaParaParecidas, agrupaciones: readonly AgrupacionParaParecidas[]): MarcaExistenteApi {
+  return {
+    id: m.id,
+    nombre: m.nombre,
+    agrupacion: { id: m.agrupacion_marca_id, nombre: agrupaciones.find((a) => a.id === m.agrupacion_marca_id)?.nombre ?? "" },
+    activo: m.activo,
+  };
+}
+
+export const MENSAJE_MARCA_PARECIDA = "Hay marcas parecidas. ¿Es alguna de estas?";
+export const MENSAJE_MARCA_CAMBIO = "Otra persona estaba creando marcas. Vuelve a intentarlo.";
+export const MENSAJE_SIN_CODIGO = "El nombre de la marca necesita al menos una letra o un número.";
+
+/** «BRISSA ya existe (VALOR): se usará esa.» o, desactivada, que elija otra o pida a un planner que la reactive. */
+export function mensajeMarcaExistente(m: MarcaExistenteApi): string {
+  return m.activo
+    ? `${m.nombre} ya existe (${m.agrupacion.nombre}): se usará esa.`
+    : `${m.nombre} existe pero está desactivada. Elige otra marca o pide a un planner que la reactive.`;
+}
+
+export function mensajeMarcaGenerica(nombre: string): string {
+  return `"${normalizarNombre(nombre)}" no es una marca: elige la marca real. Si de verdad hace falta, la crea un planner en Maestros.`;
+}
+
+export function mensajeCodigoEnUso(codigo: string, duena: MarcaExistenteApi | null): string {
+  const de = duena ? ` ya es de la marca ${duena.nombre}` : " ya es de otra marca";
+  return (
+    `El código ${codigo}${de}. Si es la misma, elígela; si es otra marca, cambia el nombre o pide a un planner que la cree en Maestros ` +
+    "con otro código."
+  );
+}
+
+/** La marca dueña de un código (sin distinguir mayúsculas), o `null`. */
+export function duenaDelCodigo(codigo: string, marcas: readonly MarcaParaParecidas[]): MarcaParaParecidas | null {
+  const c = codigo.toUpperCase();
+  return marcas.find((m) => m.codigo !== null && m.codigo.toUpperCase() === c) ?? null;
+}
+
+export type DecisionAltaRapida =
+  | { tipo: "existente"; marca: MarcaExistenteApi }
+  | { tipo: "generica" }
+  | { tipo: "sin_codigo" }
+  | { tipo: "codigo_en_uso"; marca: MarcaExistenteApi }
+  | { tipo: "parecidas"; parecidas: MarcaParecidaApi[] }
+  | { tipo: "crear" };
+
+/**
+ * Pasos 2 a 5 de §3.3 sobre el estado FRESCO de las marcas (la agrupación ya se comprobó): la misma marca por nombre (normalizado o sin tildes ni
+ * signos) → `existente`; un nombre genérico que no existe → `generica`; sin letras ni números → `sin_codigo`; el código derivado es de otra marca
+ * → con `confirmar_parecida`, `codigo_en_uso`, y sin él va primera en las parecidas (I6); parecidas sin confirmar → `parecidas`; si no, `crear`.
+ */
+export function decidirAltaRapida(
+  pedido: { nombre: string; codigo: string; confirmar_parecida: boolean },
+  marcas: readonly MarcaParaParecidas[],
+  agrupaciones: readonly AgrupacionParaParecidas[],
+): DecisionAltaRapida {
+  const misma =
+    marcas.find((m) => normalizarNombre(m.nombre) === normalizarNombre(pedido.nombre)) ??
+    marcas.find((m) => mismoNombreDeMarca(m.nombre, pedido.nombre));
+  if (misma) return { tipo: "existente", marca: marcaExistenteApi(misma, agrupaciones) };
+  if (esMarcaGenerica(pedido.nombre)) return { tipo: "generica" };
+  if (pedido.codigo === "") return { tipo: "sin_codigo" };
+  const duena = duenaDelCodigo(pedido.codigo, marcas);
+  if (duena && pedido.confirmar_parecida) return { tipo: "codigo_en_uso", marca: marcaExistenteApi(duena, agrupaciones) };
+  if (!pedido.confirmar_parecida) {
+    const parecidas = buscarMarcasParecidas(pedido.nombre, marcas, agrupaciones);
+    if (parecidas.length > 0) return { tipo: "parecidas", parecidas };
+  }
+  return { tipo: "crear" };
 }

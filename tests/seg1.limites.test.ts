@@ -44,6 +44,8 @@ const TABLA: Record<string, string[]> = {
     "proyeccion/proyecciones/[id]/ia/corridas/[corridaId]/terminar",
   ],
   clave_propia: ["cuenta/clave"],
+  // 08n (§3.3, M2): el alta rápida de marcas del importador de compras.
+  alta_rapida: ["marcas/alta-rapida"],
 };
 
 const CLAVE = Symbol.for("vector2.limites");
@@ -64,6 +66,7 @@ describe("frenoDeFrecuencia (pura)", () => {
       ia: { maximo: 10, ventanaMs: 600_000 },
       ia_paso: { maximo: 600, ventanaMs: 600_000 },
       clave_propia: { maximo: 5, ventanaMs: 900_000 },
+      alta_rapida: { maximo: 30, ventanaMs: 600_000 },
     });
     expect(Object.keys(LIMITES).sort()).toEqual(Object.keys(TABLA).sort());
   });

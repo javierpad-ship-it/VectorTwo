@@ -1,7 +1,8 @@
 import { aCodigo, normalizarNombre } from "@/lib/arbol/normalizar";
 import { MAX_NOTA, MENSAJE_NOTA_LARGA } from "./esquemas";
 import { MODALIDADES, esModalidad, modalidadEfectiva, normalizarModalidad, type ParModalidad } from "./modalidad";
-import type { Modalidad, ModalidadEntrada } from "./tipos-api";
+import type { Modalidad, ModalidadEntrada, OrigenMarca } from "./tipos-api";
+import type { MarcaParaParecidas } from "./parecidas";
 
 /**
  * Reglas de negocio de marcas (docs/modulos/02-marcas.md, reglas 1–4 y 6).
@@ -168,3 +169,47 @@ export function normalizarTratamiento(
   const par = normalizarModalidad(destino);
   return { motivo: null, valor: { tratamiento_especial: true, nota_tratamiento: nota, ...par } };
 }
+
+// ─── Autoría (08n, `0064`) ───
+
+/** Tope de `marcas_usuario_nombre` (check de la `0064`). */
+export const MAX_USUARIO_NOMBRE_MARCA = 120;
+
+/**
+ * 08n §2.2: las tres columnas de autoría de una marca nueva. Solo se escriben al crearla (los tres caminos de alta y el alta rápida); la edición
+ * no las toca. El nombre es el del perfil o, si no tiene, su correo (como firma una carga de ventas), recortado al tope del `check`.
+ */
+export function autoriaDeMarca(
+  origen: OrigenMarca,
+  perfil: { id: string; nombre: string | null; email: string },
+): { origen: OrigenMarca; perfil_id: string; usuario_nombre: string } {
+  const nombre = perfil.nombre?.trim() || perfil.email.trim() || "Usuario";
+  return { origen, perfil_id: perfil.id, usuario_nombre: nombre.slice(0, MAX_USUARIO_NOMBRE_MARCA) };
+}
+
+/** 08n: lo que trae una fila de `marcas` leída (`MarcaEstado` o la fila completa). */
+export type MarcaLeidaParaParecidas = {
+  id: string;
+  nombre: string;
+  codigo: string;
+  activo: boolean;
+  agrupacion_marca_id: string;
+  conjunto_marca_id?: string | null;
+  tratamiento_especial: boolean;
+  modalidad_tratamiento?: string | null;
+  resto_al_barrer?: boolean;
+};
+
+/** 08n: las marcas leídas en la forma de las parecidas (`parecidas.ts`), con su modalidad efectiva (02b, M12). Vive aquí porque lee la columna cruda. */
+export function marcasParaParecidas(marcas: readonly MarcaLeidaParaParecidas[]): MarcaParaParecidas[] {
+  return marcas.map((m) => ({
+    id: m.id,
+    nombre: m.nombre,
+    codigo: m.codigo,
+    activo: m.activo,
+    agrupacion_marca_id: m.agrupacion_marca_id,
+    conjunto_marca_id: m.conjunto_marca_id ?? null,
+    modalidad_efectiva: modalidadEfectiva({ ...m, modalidad_tratamiento: m.modalidad_tratamiento ?? null }),
+  }));
+}
+

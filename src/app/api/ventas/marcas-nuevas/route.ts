@@ -13,6 +13,7 @@ import { planificarAltaMarcas } from "@/lib/ventas/resolver";
 import { TANDA_MARCAS } from "@/lib/ventas/tipos";
 import type { MarcasNuevasRespuesta } from "@/lib/ventas/tipos-api";
 import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
+import { autoriaDeMarca } from "@/lib/marcas/reglas";
 
 /**
  * Alta de marcas desconocidas (`requirePlanner`). Se llama una vez por
@@ -24,16 +25,17 @@ import { conEpocaMaestros } from "@/lib/api/epoca-maestros";
  * siempre a MID VALUE (`planificarAltaMarcas`). `upsert … onConflict:
  * "nombre", ignoreDuplicates` en tandas de 500: seguro ante una carrera con
  * otro usuario e idempotente. Devuelve los ids leyendo `marcas` completa (sin
- * ningún `.in` de nombres).
+ * ningún `.in` de nombres). 08n: guarda la autoría (`origen = 'carga_venta'`).
  */
 export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
-  const { response } = await requirePlanner();
+  const { perfil, response } = await requirePlanner();
   if (response) return response;
 
   const { datos, respuesta } = await leerCuerpo(request, marcasNuevasSchema);
   if (respuesta) return respuesta;
 
   const db = supabaseAdmin();
+  const autoria = autoriaDeMarca("carga_venta", perfil);
 
   let creadas = 0;
   const comodines: string[] = [];
@@ -60,6 +62,8 @@ export const POST = conEpocaMaestros(async function POST(request: NextRequest) {
         codigo: m.codigo,
         agrupacion_marca_id: m.agrupacion_marca_id,
         tratamiento_especial: false,
+        // 08n: autoría (`ignoreDuplicates` no la pisa en las que ya existían).
+        ...autoria,
       }));
       const { data, error: err } = await db
         .from("marcas")

@@ -35,6 +35,9 @@ const RUTAS_MULTIPART: ReadonlySet<string> = new Set(["src/app/api/compras/[id]/
 const leerFuente = (rel: string) => limpiar(readFileSync(path.join(RAIZ, rel), "utf8"));
 /** SEG 1, decisión 509: la única escritura con `requireUser` fuera de compras. */
 const ESCRITURA_MI_CUENTA = "src/app/api/cuenta/clave/route.ts#POST";
+/** 08n §3.3, decisión 541: el alta rápida de marcas, los cuatro roles (solo nombre y agrupación, con freno). */
+const ESCRITURA_ALTA_RAPIDA = "src/app/api/marcas/alta-rapida/route.ts#POST";
+const FUERA_DE_COMPRAS = new Set([ESCRITURA_MI_CUENTA, ESCRITURA_ALTA_RAPIDA]);
 
 describe("rutas reales de la API", () => {
   it("hay rutas que revisar (el recorrido no está vacío)", () => {
@@ -88,11 +91,13 @@ describe("el comprador solo escribe lo decidido (requireUser en escrituras y lec
     expect(violaciones, `Aperturas al comprador sin registrar o listas obsoletas:\n${describirViolaciones(violaciones)}\n`).toEqual([]);
   });
 
-  it("las 35 escrituras abiertas (decisiones 28, 88, 92, 100, 103, 104, 108, 109 y 121; 08g D-08g-1; 08e decisión 252; 08h decisiones 286 y 292; 08m decisión 534) son exactamente las de compras: viajes, embarques, paquetes, agrupadores, viaje activo, importar, la OC, proveedores, fotos de línea, la captura manual (crear compra y editar sus borradores), reprogramar lo vencido y cambiar de etapa", () => {
+  it("las 35 escrituras abiertas (decisiones 28, 88, 92, 100, 103, 104, 108, 109 y 121; 08g D-08g-1; 08e decisión 252; 08h decisiones 286 y 292; 08m decisión 534; 08n decisión 541) son exactamente las de compras (más «Mi cuenta» y el alta rápida de marcas): viajes, embarques, paquetes, agrupadores, viaje activo, importar, la OC, proveedores, fotos de línea, la captura manual (crear compra y editar sus borradores), reprogramar lo vencido y cambiar de etapa", () => {
     // SEG 1 (decisión 509): la 36.ª, fuera de compras, es «Mi cuenta» (`POST /api/cuenta/clave`): cada persona cambia SU contraseña.
     // 08m (decisión 534): «Mover OC» y «Partir ingreso» suman dos a las de embarques.
-    expect(ESCRITURAS_ABIERTAS_A_COMPRADOR.size).toBe(36);
-    for (const clave of [...ESCRITURAS_ABIERTAS_A_COMPRADOR].filter((c) => c !== ESCRITURA_MI_CUENTA)) {
+    // 08n (decisión 541): la 37.ª, fuera de compras, es el alta rápida de marcas (`POST /api/marcas/alta-rapida`).
+    expect(ESCRITURAS_ABIERTAS_A_COMPRADOR.size).toBe(37);
+    expect(ESCRITURAS_ABIERTAS_A_COMPRADOR.has(ESCRITURA_ALTA_RAPIDA)).toBe(true);
+    for (const clave of [...ESCRITURAS_ABIERTAS_A_COMPRADOR].filter((c) => !FUERA_DE_COMPRAS.has(c))) {
       expect(clave, clave).toMatch(/^src\/app\/api\/compras\/(?:route\.ts#|\[id\]\/route\.ts#|llegadas\/reprogramar\/route\.ts#|(?:agrupadores|embarques|paquetes|viajes|viaje-activo|importar|proveedores|\[id\]\/(?:oc|lineas|etapa))(?:\/|\/route\.ts))/);
       expect(clave, clave).toMatch(/#(?:POST|PUT|PATCH|DELETE)$/);
     }
@@ -110,12 +115,12 @@ describe("el comprador solo escribe lo decidido (requireUser en escrituras y lec
     expect(primeraSentencia(eventos ?? "")).toEqual({ tipo: "guard", guard: "requireAdmin" });
   });
 
-  it("solo ESCRITURAS de compras (y «Mi cuenta», SEG 1) llevan requireUser: el resto de escrituras exige planner o admin", () => {
+  it("solo ESCRITURAS de compras (y «Mi cuenta», SEG 1, y el alta rápida de marcas, 08n) llevan requireUser: el resto de escrituras exige planner o admin", () => {
     const fueraDeLista: string[] = [];
     for (const archivo of rutasDeApi(API)) {
       const rel = path.relative(RAIZ, archivo).split(path.sep).join("/");
       for (const metodo of metodosConRequireUser(readFileSync(archivo, "utf8"))) {
-        if (["POST", "PUT", "PATCH", "DELETE"].includes(metodo) && !rel.startsWith("src/app/api/compras/") && `${rel}#${metodo}` !== ESCRITURA_MI_CUENTA) {
+        if (["POST", "PUT", "PATCH", "DELETE"].includes(metodo) && !rel.startsWith("src/app/api/compras/") && !FUERA_DE_COMPRAS.has(`${rel}#${metodo}`)) {
           fueraDeLista.push(`${rel}#${metodo}`);
         }
       }

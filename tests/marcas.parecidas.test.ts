@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { MAX_MARCAS_PARECIDAS, UMBRAL_MARCA_PARECIDA, buscarMarcasParecidas, mismoNombreDeMarca, nombreSinSignos, type MarcaParaParecidas } from "@/lib/marcas/parecidas";
+import { MAX_MARCAS_PARECIDAS, UMBRAL_MARCA_PARECIDA, buscarMarcasParecidas, decidirAltaRapida, mismoNombreDeMarca, nombreSinSignos, type MarcaParaParecidas } from "@/lib/marcas/parecidas";
+import { aCodigo } from "@/lib/arbol/normalizar";
+import { autoriaDeMarca, marcasParaParecidas } from "@/lib/marcas/reglas";
 import { MARCA_M8 } from "./compras.fixture";
 import { AGR_08N, MARCA_08N, estado08n } from "./fixtures/compras-08n";
 
@@ -74,5 +76,40 @@ describe("R24 · parecidas.ts es puro", () => {
     expect(src).not.toMatch(/\.from\(|\.rpc\(|supabaseAdmin|new Date\(\)|Date\.now\(|Math\.random\(/);
     expect(src).toMatch(/import \{ similitud \} from "@\/lib\/ventas\/sugerir-mapeo"/);
     expect(src).not.toMatch(/function similitud|const similitud/);
+  });
+});
+
+describe("R13 (pura) · decidirAltaRapida: el orden de §3.3 sin la base", () => {
+  const pedir = (nombre: string, confirmar_parecida = false) => decidirAltaRapida({ nombre, codigo: aCodigo(nombre), confirmar_parecida }, marcas, agrupaciones);
+
+  it("la misma marca gana a todo lo demás, también desactivada y aunque se confirme", () => {
+    expect(pedir("BRÍSSA.", true)).toMatchObject({ tipo: "existente", marca: { id: MARCA_08N.brissa, activo: true } });
+    expect(pedir("brisol")).toMatchObject({ tipo: "existente", marca: { id: MARCA_08N.brisol, activo: false } });
+  });
+
+  it("genérica → sin código → código de otra (con confirmación) → parecidas (sin confirmación) → crear", () => {
+    expect(pedir("SIN MARCA", true)).toEqual({ tipo: "generica" });
+    expect(pedir("¡¡!!", true)).toEqual({ tipo: "sin_codigo" });
+    expect(pedir("CORAL", true)).toMatchObject({ tipo: "codigo_en_uso", marca: { id: MARCA_08N.coralModa, nombre: "CORAL MODA" } });
+    const parecidas = pedir("CORAL");
+    expect(parecidas.tipo).toBe("parecidas");
+    if (parecidas.tipo === "parecidas") expect(parecidas.parecidas[0]).toMatchObject({ id: MARCA_08N.coralModa, motivo: "mismo_codigo" });
+    expect(pedir("BRISA", true)).toEqual({ tipo: "crear" });
+    expect(pedir("ZETA NUEVA")).toEqual({ tipo: "crear" });
+  });
+
+  it("marcasParaParecidas calcula la modalidad efectiva de la fila leída (sin campos opcionales: sin tratamiento)", () => {
+    const [m] = marcasParaParecidas([{ id: "x", nombre: "X", codigo: "X", activo: true, agrupacion_marca_id: AGR_08N.valor, tratamiento_especial: true, modalidad_tratamiento: "por_gml", resto_al_barrer: true }]);
+    expect(m).toMatchObject({ conjunto_marca_id: null, modalidad_efectiva: "mixta" });
+    const [n] = marcasParaParecidas([{ id: "y", nombre: "Y", codigo: "Y", activo: true, agrupacion_marca_id: AGR_08N.valor, tratamiento_especial: false }]);
+    expect(n.modalidad_efectiva).toBeNull();
+  });
+});
+
+describe("R14 (pura) · autoriaDeMarca", () => {
+  it("el nombre del perfil o, si no tiene, su correo; recortado a 120", () => {
+    expect(autoriaDeMarca("maestros", { id: "p", nombre: " Ana ", email: "ana@x.pe" })).toEqual({ origen: "maestros", perfil_id: "p", usuario_nombre: "Ana" });
+    expect(autoriaDeMarca("carga_venta", { id: "p", nombre: null, email: "ana@x.pe" }).usuario_nombre).toBe("ana@x.pe");
+    expect(autoriaDeMarca("importador_compras", { id: "p", nombre: "N".repeat(200), email: "a@x.pe" }).usuario_nombre).toHaveLength(120);
   });
 });

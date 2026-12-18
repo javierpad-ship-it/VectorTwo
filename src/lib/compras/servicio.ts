@@ -111,6 +111,8 @@ import {
 import type { AgrupadorImportacionCompraApi, ViajeResumenApi } from "./agrupadores/tipos-api";
 import { CAUSAS_FECHA, type MotivoOmisionCompraAgrupador } from "./agrupadores/tipos";
 import type { ImportarComprasConAgrupadores } from "./agrupadores/esquemas";
+import type { CatalogoAgrupadoresCompra } from "./agrupadores/importar";
+import { completarReporteCorrecciones, corregirFilas, type FilaCorregible } from "./correcciones-importar";
 import type {
   CambiarEtapa,
   Cancelar,
@@ -1303,7 +1305,13 @@ export type EvaluacionAgrupadoresCompras = {
  * (`asignar_viaje_compras` y `aplicar_movimiento_agrupador`). `comprasImportadas` mapea la clave de cada compra recién creada a su id.
  */
 export type GanchosAgrupadoresCompras = {
-  evaluar(entrada: { filas: readonly FilaConColumnasAgrupador[]; resultado: ResultadoPrevisualizacion }): Promise<Salida<EvaluacionAgrupadoresCompras>>;
+  /**
+   * 08n (I1): el catálogo de viajes, embarques y paquetes, leído FRESCO. El servicio lo pide UNA vez, solo si alguna fila trae VIAJE, EMBARQUE o
+   * PAQUETE (o alguna corrección es de viaje o de embarque), para diagnosticar, corregir y evaluar con el mismo catálogo.
+   */
+  catalogo(): Promise<Salida<CatalogoAgrupadoresCompra>>;
+  /** `catalogo`: el ya leído por el servicio (08n); si no viene, `evaluar` lo lee. `filas` son las YA CORREGIDAS (R22). */
+  evaluar(entrada: { filas: readonly FilaConColumnasAgrupador[]; resultado: ResultadoPrevisualizacion; catalogo?: CatalogoAgrupadoresCompra | null }): Promise<Salida<EvaluacionAgrupadoresCompras>>;
   aplicar(evaluacion: EvaluacionAgrupadoresCompras, comprasImportadas: ReadonlyMap<string, string>): Promise<AgrupadorImportacionCompraApi[]>;
 };
 
@@ -1335,7 +1343,24 @@ export async function importarCompras(
   // El comprador solo agrega líneas a su propio borrador (A1/A2): la previsualización omite las filas hacia otra compra existente y
   // `importar_compra` lo vuelve a comprobar bajo candado (`restringido` en `p_actor`).
   const comprador = esRestringidoEnCompras(usuario.rol) ? { perfil_id: usuario.id } : null;
-  let resultado = previsualizarImportacionCompras(cuerpo.filas, cuerpo.mezcla, estado.data, {
+
+  // 08n (§3.4, I1): las correcciones hechas en pantalla reescriben las celdas ANTES de la lógica de siempre (y antes del gancho de agrupadores,
+  // que recibe las filas corregidas). El catálogo de agrupadores se lee una sola vez y solo si hace falta. Al aplicar se repite todo con el
+  // estado fresco: una corrección que dejó de valer no se aplica (`correccion_invalida`).
+  const filasOriginales = cuerpo.filas as readonly FilaCorregible[];
+  const correcciones = cuerpo.correcciones ?? [];
+  const conColumnasAgrupador = filasOriginales.some((f) => [f.viaje, f.embarque, f.paquete].some((c) => (c ?? "").trim() !== ""));
+  const necesitaAgrupadores = agrupadores !== undefined && (conColumnasAgrupador || correcciones.some((c) => c.campo === "viaje" || c.campo === "embarque"));
+  let catalogoAgrupadores: CatalogoAgrupadoresCompra | null = null;
+  if (agrupadores && necesitaAgrupadores) {
+    const cat = await agrupadores.catalogo();
+    if (cat.respuesta) return falla(cat.respuesta);
+    catalogoAgrupadores = cat.data;
+  }
+  const catalogoCorrecciones = { estado: estado.data, agrupadores: catalogoAgrupadores };
+  const correccion = corregirFilas(filasOriginales, correcciones, catalogoCorrecciones);
+
+  let resultado = previsualizarImportacionCompras(correccion.filas, cuerpo.mezcla, estado.data, {
     carga_inicial: cuerpo.carga_inicial,
     k_prima: k.data,
     comprador,
@@ -1348,7 +1373,7 @@ export async function importarCompras(
   // evalúan; las que se omiten salen del plan antes de calcular el exceso y de aplicar nada.
   let evaluacion: EvaluacionAgrupadoresCompras | null = null;
   if (agrupadores) {
-    const ev = await agrupadores.evaluar({ filas: cuerpo.filas as readonly FilaConColumnasAgrupador[], resultado });
+    const ev = await agrupadores.evaluar({ filas: correccion.filas, resultado, catalogo: catalogoAgrupadores });
     if (ev.respuesta) return falla(ev.respuesta);
     evaluacion = ev.data;
     resultado = omitirFilasDelPlan(resultado, evaluacion.omisiones);
@@ -1360,6 +1385,11 @@ export async function importarCompras(
       for (const [fila, detalle] of excesos) resultado = agregarAviso(resultado, fila, "exceso", detalle);
     }
   }
+  // 08n: `tambien`, `correccion_invalida`, `corregida`, `por_corregir`, `correcciones`, `celdas_corregidas` y `resumen`, con el reporte ya final.
+  resultado = {
+    ...resultado,
+    reporte: completarReporteCorrecciones(resultado.reporte, { originales: filasOriginales, correccion, resoluciones: cuerpo.resoluciones_proveedor ?? [] }, catalogoCorrecciones),
+  };
   if (cuerpo.modo === "previsualizar") return listo({ ...resultado.reporte, agrupadores: evaluacion?.filas ?? [] });
 
   const respuestas: ResultadoAplicacionCompra[] = [];
