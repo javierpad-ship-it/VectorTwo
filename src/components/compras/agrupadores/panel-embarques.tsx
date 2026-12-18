@@ -126,6 +126,7 @@ export function PanelEmbarques({ ctx }: { ctx: ContextoAgrupadores }) {
           {lista.datos ? (
             <p className="break-words text-sm text-tinta" aria-live="polite">
               <strong>{cabecera.destacado}</strong>
+              {cabecera.aclaracion && <span data-cabecera-sin-oc=""> {cabecera.aclaracion}</span>}
               {cabecera.resto.map((t) => (
                 <span key={t} className="text-tinta-suave">
                   {" · "}

@@ -45,7 +45,7 @@ import { textoAvisoDetalle, puedeCerrarOCancelar, textoCostoMonedas, textoFecha,
 import { lotesAlBarrer } from "./vista-barrer";
 import { fechaCorta } from "./vista-fechas";
 import { pideRelectura, textoErrorAccion } from "./vista-errores";
-import { TEXTO_PAQUETE_CERRADO, textoEmbarqueCerrado } from "./vista-por-cerrar";
+import { textoEmbarqueCerrado, textoPaqueteCerrado } from "./vista-por-cerrar";
 import { comprasDe, puedeMoverOPartir } from "./vista-mover-partir";
 
 type Dialogo =
@@ -353,7 +353,7 @@ export function DetalleEmbarque({
               <EstadoPaqueteBadge estado={p.estado} />
               {p.cierre && (
                 <span data-paquete-cerrado="">
-                  <Badge tono="exito">{TEXTO_PAQUETE_CERRADO}</Badge>
+                  <Badge tono="exito">{textoPaqueteCerrado(p.cierre)}</Badge>
                 </span>
               )}
               {enCurso && p.estado === "abierto" && (

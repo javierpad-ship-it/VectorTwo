@@ -13,14 +13,15 @@ import type { ErrorAccion } from "@/app/(app)/planificacion/proyeccion/use-proye
 import type { MensajeAgrupador } from "./detalle-embarque";
 import { DialogoValidar } from "./dialogo-validar";
 import { ValidacionTexto } from "./insignias";
-import { CODIGOS_RELEER_VALIDACION, textoErrorValidacion, textoHistorialValidacion, textoValidacion } from "./vista-tarjetas";
+import { CODIGOS_RELEER_VALIDACION, puedeValidar, TEXTO_NADA_QUE_VALIDAR, textoErrorValidacion, textoHistorialValidacion, textoValidacion } from "./vista-tarjetas";
 
 /**
  * Barra de validación del detalle (ficha 08f §5.2.2): «Sin validar» + [Validar contra Por recibir]; o «Validado por X el d/m · nota» +
  * [Volver a validar] (en ámbar si está desactualizada) + [Quitar validación]. Validar, volver a validar y quitar son de admin y planner
  * (`permisosAgrupadores(rol).validar`; la API exige `requirePlanner`): el comprador ve el texto, sin botones. Un embarque cancelado no se
  * valida, pero su validación abierta se puede quitar. Ante un `409` se muestra qué pasó, se relee el detalle y queda un botón «Recargar».
- * Debajo, el historial de las últimas validaciones.
+ * Debajo, el historial de las últimas validaciones. 08o (decisión 564): si el firme es 0 y hay algo sin OC emitida no se ofrece [Validar]
+ * ni [Volver a validar] (`puedeValidar`): la barra dice «Nada con OC emitida que validar contra Por recibir.». Quitar sigue disponible.
  */
 export function BarraValidacion({
   embarque,
@@ -41,6 +42,7 @@ export function BarraValidacion({
   const puede = permisosAgrupadores(rol).validar;
   const v = embarque.validacion;
   const cancelado = embarque.estado === "cancelado";
+  const validable = puedeValidar(embarque);
 
   async function trasConflicto(operacion: "validar" | "quitar", error: ErrorAccion) {
     setValidando(false);
@@ -87,11 +89,16 @@ export function BarraValidacion({
               <ValidacionTexto validacion={v} cancelado={cancelado} />
             </p>
             {v?.nota && <p className="break-words text-xs text-tinta-suave">Nota: “{v.nota}”</p>}
-            {v && !v.vigente && <p className="text-xs text-tinta">{textoValidacion(v).motivo}{cancelado ? "" : " Revisa las cifras y vuelve a validar."}</p>}
+            {v && !v.vigente && <p className="text-xs text-tinta">{textoValidacion(v).motivo}{cancelado || !validable ? "" : " Revisa las cifras y vuelve a validar."}</p>}
+            {!cancelado && !validable && (
+              <p className="text-xs text-tinta-suave" data-nada-que-validar="">
+                {TEXTO_NADA_QUE_VALIDAR}
+              </p>
+            )}
           </div>
           {puede && (
             <div className="flex flex-wrap gap-2">
-              {!cancelado && (
+              {!cancelado && validable && (
                 <Button
                   variante={v ? "secundario" : "primario"}
                   disabled={accion.ocupado}

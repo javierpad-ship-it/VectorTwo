@@ -519,12 +519,20 @@ function DatosCalculo({ api }: { api: CoberturaApi }) {
   return <p className="mt-1 text-xs text-tinta-suave">{partes.join(" · ")}.</p>;
 }
 
-/** Rótulo del enlace de un aviso general. */
-function rotuloEnlace(a: AvisoCoberturaApi): string {
+/** Rótulo del enlace de un aviso general. 08o: lo sin OC emitida vencido en embarques se reprograma en «Por cerrar». */
+export function rotuloEnlace(a: Pick<AvisoCoberturaApi, "codigo">): string {
   if (a.codigo === "vencidas_firmes_al_primer_mes") return "Revisar en «Por cerrar»";
+  if (a.codigo === "vencidas_posibles_en_embarques") return "Reprogramar en «Por cerrar»";
   if (a.codigo === "vencidas_posibles_al_primer_mes") return "Ir a Registro de compras";
   return "Abrir";
 }
+
+/**
+ * ¿Lleva enlace el aviso? El de las vencidas con OC enlaza a «Por cerrar» solo para quien puede cerrar (cerrar es de admin y planner). 08o:
+ * el de las sin OC emitida en embarques, para todos: lo que se hace ahí es reprogramar, que pueden los cuatro roles.
+ */
+export const avisoConEnlace = (a: Pick<AvisoCoberturaApi, "codigo" | "enlace">, puedeCerrar: boolean): boolean =>
+  a.enlace !== undefined && (a.codigo !== "vencidas_firmes_al_primer_mes" || puedeCerrar);
 
 /**
  * Avisos generales, plegados bajo el título (§4.4), con unidades, el reparto por mes si lo hay y su enlace. «Por cerrar» solo para quien puede
@@ -540,7 +548,7 @@ export function AvisosCobertura({ avisos, meses, rol }: { avisos: AvisoCobertura
       </summary>
       <ul className="mt-2 space-y-2">
         {avisos.map((a) => {
-          const conEnlace = a.enlace !== undefined && (a.codigo !== "vencidas_firmes_al_primer_mes" || puedeCerrar);
+          const conEnlace = avisoConEnlace(a, puedeCerrar);
           const porMes = (a.por_mes ?? []).map((x, i) => ({ mes: meses[i], x })).filter((m) => m.mes !== undefined && m.x > 0);
           return (
             <li key={a.codigo} className="break-words">

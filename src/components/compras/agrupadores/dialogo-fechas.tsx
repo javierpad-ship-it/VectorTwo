@@ -22,6 +22,7 @@ import { cambiarFechasEmbarque } from "@/lib/compras/agrupadores/use-agrupadores
 import { DialogoMovimiento } from "./dialogo-movimiento";
 import { MarcadorHito, EstadoHitoBadge } from "./linea-tiempo";
 import {
+  AYUDA_INGRESO_CD_Y_STOCK,
   ahoraEnLima,
   cuerpoDeFechas,
   estaMarcado,
@@ -60,6 +61,7 @@ function Bloque({ hito, ahora, hoy, hitoApi, children, extra }: { hito: HitoApi[
  * marca hasta dónde «ya ocurrió». Solo viajan las fechas que cambian. La vista previa dice qué hitos se mueven, cuántos meses y compras (y
  * cuáles paquetes quedan quietos o suben a la llegada); reprogramar pide motivo y causa. Cada hito cambiado puede volver a su fecha anterior
  * con «Usar la fecha anterior». El Ingreso al stock sin fijar sigue al Ingreso CD; fijado, se vuelve a igualar con «Igualar al Ingreso CD».
+ * 08o: el bloque del Ingreso al stock explica las dos variantes (retrasar solo el Ingreso CD, o que el ingreso al stock lo siga).
  */
 export function DialogoFechas({
   embarque,
@@ -201,6 +203,11 @@ export function DialogoFechas({
           )}
           {anterior(form.ingresoFijo !== inicial.ingresoFijo || form.ingresoStock !== inicial.ingresoStock, { ingresoFijo: inicial.ingresoFijo, ingresoStock: inicial.ingresoStock })}
           <p className="text-xs text-tinta-suave">Mes del flujo hoy: {etiquetaMes(embarque.periodo_llegada)}.</p>
+          <ul className="list-disc space-y-0.5 pl-4 text-xs text-tinta-suave" aria-label="Cómo mueve el flujo un cambio del Ingreso CD" data-ayuda-ingreso-cd="">
+            {AYUDA_INGRESO_CD_Y_STOCK.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
         </Bloque>
 
         <fieldset className="min-w-0 space-y-3 rounded-lg border border-borde p-3">

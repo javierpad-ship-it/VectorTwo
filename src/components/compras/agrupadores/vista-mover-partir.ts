@@ -489,10 +489,19 @@ export function planParaPantalla<P extends Pick<PlanMovimientoApi, "movimientos"
   return { ...plan, movimientos: plan.movimientos.map((m) => ({ ...m, de: u(m.de), a: u(m.a) })) };
 }
 
-/** «270101: por ingresar 1,800 → 200 u · 270201: 300 → 1,900 u»; el embarque nuevo sin código, «Embarque nuevo (se numera al aplicar)». */
+/**
+ * «270101: por ingresar 1,800 → 200 u · 270201: 300 → 1,900 u»; el embarque nuevo sin código, «Embarque nuevo (se numera al aplicar)». 08o
+ * (§4.3): «por ingresar» es firme + sin OC emitida y, si algo lo es antes o después, «261101: por ingresar 400 → 300 u (de ellas 100 → 0
+ * sin OC emitida)». Mover una compra sin OC emitida ya no se ve como «0 → 0».
+ */
 export function textoEfecto(efecto: readonly EfectoTarjetaApi[]): string {
   return efecto
-    .map((e, i) => `${e.codigo ?? `Embarque nuevo (${TEXTO_SE_NUMERA})`}: ${i === 0 ? "por ingresar " : ""}${unidades(e.por_ingresar_antes)} → ${unidades(e.por_ingresar_despues)} u`)
+    .map((e, i) => {
+      const antes = e.posibles_antes ?? 0;
+      const despues = e.posibles_despues ?? 0;
+      const sinOc = antes > 0 || despues > 0 ? ` (de ellas ${unidades(antes)} → ${unidades(despues)} sin OC emitida)` : "";
+      return `${e.codigo ?? `Embarque nuevo (${TEXTO_SE_NUMERA})`}: ${i === 0 ? "por ingresar " : ""}${unidades(e.por_ingresar_antes + antes)} → ${unidades(e.por_ingresar_despues + despues)} u${sinOc}`;
+    })
     .join(" · ");
 }
 

@@ -1,6 +1,7 @@
 import type {
   BloqueoCierreApi,
   CausaFecha,
+  CierrePaqueteApi,
   CerrarLlegadasCuerpo,
   CierreApi,
   EmbarqueVacioApi,
@@ -22,7 +23,7 @@ import type {
 } from "@/lib/compras/agrupadores/tipos-api";
 import { ETIQUETA_ESTADO_EMBARQUE } from "@/lib/compras/agrupadores/tipos-api";
 import { MAX_CIERRES_RECIENTES, MAX_GRUPOS_CIERRE, MAX_MOTIVO_CIERRE } from "@/lib/compras/agrupadores/tipos";
-import type { Mes } from "@/lib/compras/tipos";
+import type { EtapaCompra, Mes } from "@/lib/compras/tipos";
 import { fechaPantalla, instantePantalla, plural } from "@/lib/formato";
 import { mesLargo, sumarMes, unidades } from "../formato";
 import { esMio, type FiltroLlegada } from "./vista-agrupadores";
@@ -31,7 +32,23 @@ import { esMio, type FiltroLlegada } from "./vista-agrupadores";
  * Lógica pura de «Por cerrar» y de la alerta al entrar (ficha 08e, §5): textos, filtros, selección, cuerpos de las peticiones y qué hacer
  * con cada error de la API. Sin React y sin I/O, para probarla y para que la usen los componentes. Los permisos de aquí solo ocultan
  * botones: la API decide (cerrar y deshacer con `requirePlanner`, reprogramar con `requireUser`).
+ *
+ * 08o (decisiones 561 a 563): lo vencido es lo firme (`vencido`, `unidades`) más lo sin OC emitida (`vencido_posibles`,
+ * `unidades_posibles`). Las cifras dan el total y «de ellas N sin OC emitida». Lo sin OC emitida no se cierra: la API trae el bloqueo
+ * `sin_oc_vencido` con su texto; se reprograma (todos los roles) y eso mueve sus posibles en el flujo.
  */
+
+// ─── Lo sin OC emitida (08o) ───
+
+/** «850 u» y, con algo sin OC emitida, «850 u (de ellas 300 sin OC emitida)» o «7,000 u sin OC emitida» si todo lo es. */
+export function unidadesConSinOc(firme: number, posibles: number): string {
+  const total = firme + posibles;
+  if (posibles <= 0) return `${unidades(total)} u`;
+  return firme > 0 ? `${unidades(total)} u (de ellas ${unidades(posibles)} sin OC emitida)` : `${unidades(total)} u sin OC emitida`;
+}
+
+/** El pie de una tarjeta de embarque: «Vencido: 400 u (de ellas 100 sin OC emitida)», «Vencido: 7,000 u sin OC emitida». */
+export const textoVencido = (g: { vencido: number; vencido_posibles?: number }): string => `Vencido: ${unidadesConSinOc(g.vencido, g.vencido_posibles ?? 0)}`;
 
 /** A dónde lleva «Revisar» de la alerta: la pestaña «Por cerrar» de Viajes y embarques. */
 export const RUTA_POR_CERRAR = "/compras/agrupadores?pestana=por-cerrar";
@@ -76,8 +93,19 @@ export function desgloseLlegadas(t: Pick<TotalesLlegadasApi, "embarques" | "comp
 export function vistaAvisoLlegadas(r: ResumenLlegadasApi | null | undefined): VistaAvisoLlegadas {
   if (!r || r.estado !== "ok" || !(r.llegadas > 0)) return { tipo: "nada" };
   const desglose = desgloseLlegadas(r);
-  const cifras = [desglose, `${unidades(r.unidades)} u`].filter((x) => x !== "").join(" · ");
-  const accion = r.llegadas === 1 ? "ciérrala si ya llegó (no mueve stock) o reprográmala si no." : "ciérralas si ya llegaron (no mueve stock) o reprográmalas si no.";
+  // 08o: «850 u, de ellas 300 sin OC emitida» (el total y lo sin OC emitida); «7,000 u sin OC emitida» si todo lo es.
+  const posibles = r.unidades_posibles ?? 0;
+  const total = r.unidades + posibles;
+  const cifraUnidades = posibles <= 0 ? `${unidades(total)} u` : r.unidades > 0 ? `${unidades(total)} u, de ellas ${unidades(posibles)} sin OC emitida` : `${unidades(total)} u sin OC emitida`;
+  const cifras = [desglose, cifraUnidades].filter((x) => x !== "").join(" · ");
+  const una = r.llegadas === 1;
+  // Todo sin OC emitida: no se cierra, solo se reprograma (decisión 563).
+  const accion =
+    r.unidades === 0 && posibles > 0
+      ? `${una ? "reprográmala" : "reprográmalas"}: lo que no tiene la OC emitida no se cierra.`
+      : una
+        ? "ciérrala si ya llegó (no mueve stock) o reprográmala si no."
+        : "ciérralas si ya llegaron (no mueve stock) o reprográmalas si no.";
   return {
     tipo: "aviso",
     titulo: TITULO_ALERTA_LLEGADAS,
@@ -102,16 +130,19 @@ export const ETIQUETA_FILTRO_LLEGADA: Record<FiltroLlegada, string> = { todas: "
 export function totalesDe(grupos: readonly GrupoLlegadaApi[]): TotalesLlegadasApi {
   const embarques = grupos.filter((g) => g.tipo === "embarque").length;
   const compras = grupos.length - embarques;
-  // 08o (cambio mínimo de backend para compilar; el texto de «de ellas N sin OC emitida» lo hace frontend): lo sin OC emitida va aparte.
+  // 08o: lo sin OC emitida va aparte (solo los embarques lo tienen; las compras sin embarque en borrador no entran en «Por cerrar», §7).
   return { llegadas: grupos.length, embarques, compras, unidades: grupos.reduce((t, g) => t + g.vencido, 0), unidades_posibles: grupos.reduce((t, g) => t + (g.tipo === "embarque" ? g.vencido_posibles : 0), 0) };
 }
 
-/** «Stock cargado hasta nov-2026 · periodo actual dic-2026 · 3 llegadas · 850 u por cerrar o reprogramar. Todo esto el flujo lo sigue esperando en dic-2026.» */
+/**
+ * «Stock cargado hasta nov-2026 · periodo actual dic-2026 · 3 llegadas · 850 u por cerrar o reprogramar. Todo esto el flujo lo sigue esperando
+ * en dic-2026.» 08o: «3 llegadas · 850 u (de ellas 300 sin OC emitida)».
+ */
 export function cabeceraPorCerrar(kPrima: Mes, periodoActual: Mes, t: TotalesLlegadasApi): { stock: string; actual: string; cifra: string | null; espera: string | null } {
   return {
     stock: mesLargo(kPrima),
     actual: mesLargo(periodoActual),
-    cifra: t.llegadas > 0 ? `${plural(t.llegadas, "llegada", "llegadas")} · ${unidades(t.unidades)} u` : null,
+    cifra: t.llegadas > 0 ? `${plural(t.llegadas, "llegada", "llegadas")} · ${unidadesConSinOc(t.unidades, t.unidades_posibles ?? 0)}` : null,
     espera: t.llegadas > 0 ? `Todo esto el flujo lo sigue esperando en ${mesLargo(periodoActual)}.` : null,
   };
 }
@@ -161,34 +192,43 @@ export const textoCierresTruncados = (max: number = MAX_CIERRES_RECIENTES): stri
 /** ¿La API recortó la lista de cerradas? (`cierres_truncado`). */
 export const cierresTruncados = (l: Pick<Extract<LlegadasApi, { estado: "ok" }>, "cierres_truncado"> | null | undefined): boolean => l?.cierres_truncado === true;
 
-/** «T2 llega ene-2027: no se cierra» / «200 u llegan en ene-2027: no se cierran». */
+/** «T2 llega ene-2027: no se cierra» / «200 u llegan en ene-2027: no se cierran» (08o: «300 u (de ellas 100 sin OC emitida) llegan …»). */
 export function textoNoVencido(nv: NoVencidoApi): string {
   if (nv.paquetes.length === 1) return `${nv.paquetes[0]} llega ${mesLargo(nv.mes)}: no se cierra`;
   if (nv.paquetes.length > 1) return `${nv.paquetes.join(", ")} llegan ${mesLargo(nv.mes)}: no se cierran`;
-  return `${unidades(nv.unidades)} u llegan ${mesLargo(nv.mes)}: no se cierran`;
+  return `${unidadesConSinOc(nv.unidades, nv.posibles ?? 0)} llegan ${mesLargo(nv.mes)}: no se cierran`;
 }
 
 /** «Sin paquete» o «Paquete T1 · Bolsos sur». */
 export const tituloPaquete = (p: PaqueteLlegadaApi): string => (p.paquete ? `Paquete ${p.paquete.codigo}${p.paquete.nombre ? ` · ${p.paquete.nombre}` : ""}` : "Sin paquete");
 
-/** El detalle de un paquete en el despliegue: «nov-2026 · 100 u · ingreso propio 10-ene-2027». */
+/** El detalle de un paquete en el despliegue: «nov-2026 · 100 u · ingreso propio 10-ene-2027» (08o: con lo sin OC emitida). */
 export function detallePaquete(p: PaqueteLlegadaApi): string {
-  const partes = [listaMeses(p.meses), `${unidades(p.vencido)} u`];
+  const partes = [listaMeses(p.meses), unidadesConSinOc(p.vencido, p.vencido_posibles ?? 0)];
   if (p.paquete?.ingreso_propio && p.paquete.fecha_ingreso) partes.push(`ingreso propio ${fechaPantalla(p.paquete.fecha_ingreso)}`);
   else if (p.paquete) partes.push("sigue al embarque");
   return partes.join(" · ");
 }
 
-/** «C-000031 · OC 4512 · Proveedor Norte · 300 u». */
-export const textoCompraLlegada = (c: { numero: string; numero_oc: string | null; proveedor: string; unidades: number }): string =>
-  [c.numero, c.numero_oc ? `OC ${c.numero_oc}` : null, c.proveedor, `${unidades(c.unidades)} u`].filter(Boolean).join(" · ");
+/** La etapa de una compra sin OC emitida, en minúscula: «en negociación», «en propuesta», «por aprobar» (JPA y SA). */
+const ETAPA_EN_TEXTO: Partial<Record<EtapaCompra, string>> = { negociacion: "en negociación", propuesta: "en propuesta", aprobacion_jpa: "por aprobar", aprobacion_sa: "por aprobar" };
 
-/** Los avisos de un embarque o de un paquete (estimado, desalineadas, borradores): nunca solo color. */
-export function avisosLlegada(g: { estimado: boolean; desalineadas: number; borradores_excluidos?: number }): string[] {
+/** «C-000031 · OC 4512 · Proveedor Norte · 300 u»; 08o: «C-000140 · Proveedor Norte · 100 u · sin OC emitida (en negociación)». */
+export const textoCompraLlegada = (c: { numero: string; numero_oc: string | null; proveedor: string; unidades: number; sin_oc?: boolean; etapa?: EtapaCompra }): string => {
+  const etapa = c.etapa ? ETAPA_EN_TEXTO[c.etapa] : undefined;
+  const sinOc = c.sin_oc ? `sin OC emitida${etapa ? ` (${etapa})` : ""}` : null;
+  return [c.numero, c.numero_oc ? `OC ${c.numero_oc}` : null, c.proveedor, `${unidades(c.unidades)} u`, sinOc].filter(Boolean).join(" · ");
+};
+
+/**
+ * Los avisos de un embarque o de un paquete (estimado, desalineadas, borradores): nunca solo color. 08o: con el bloqueo `sin_oc_vencido`
+ * no sale el de los borradores (el bloqueo ya lo dice, con su texto por etapa).
+ */
+export function avisosLlegada(g: { estimado: boolean; desalineadas: number; borradores_excluidos?: number; bloqueo_cierre?: BloqueoCierreApi | null }): string[] {
   const xs: string[] = [];
   if (g.estimado) xs.push("Estimado: parte de lo recibido viene de ingresos registrados por línea, repartidos en orden de llegada.");
   if (g.desalineadas > 0) xs.push(`${plural(g.desalineadas, "asignación desalineada", "asignaciones desalineadas")} con su entrega: realinéala en el detalle del embarque antes de cerrarla.`);
-  const borradores = g.borradores_excluidos ?? 0;
+  const borradores = g.bloqueo_cierre?.motivo === "sin_oc_vencido" ? 0 : (g.borradores_excluidos ?? 0);
   if (borradores > 0) {
     const n = borradores === 1 ? "" : "n";
     xs.push(`${plural(borradores, "compra sin OC emitida", "compras sin OC emitida")}: no se cierra${n} y, mientras siga${n} en el embarque, este no pasa a Recibido (${borradores === 1 ? "desestimarla la libera" : "desestimarlas las libera"}).`);
@@ -197,8 +237,9 @@ export function avisosLlegada(g: { estimado: boolean; desalineadas: number; borr
 }
 
 /**
- * 08e (B1): ¿se puede cerrar? No si la API trae `bloqueo_cierre` (una compra con fecha posterior al mes en que llegó): la tarjeta muestra
- * el aviso con el enlace a la compra en vez de [Cerrar] y la casilla de bloque. Reprogramar sigue disponible.
+ * 08e (B1): ¿se puede cerrar? No si la API trae `bloqueo_cierre` (una compra con fecha posterior al mes en que llegó; 08o: o algo sin OC
+ * emitida vencido, `sin_oc_vencido`): la tarjeta muestra el aviso con su texto y el enlace a cada compra en vez de [Cerrar] y la casilla de
+ * bloque, y «Cerrar seleccionados» lo ignora. Reprogramar sigue disponible.
  */
 export const sePuedeCerrar = (g: { bloqueo_cierre?: BloqueoCierreApi | null }): boolean => !g.bloqueo_cierre;
 
@@ -230,6 +271,10 @@ export type CierreRotuloApi = { at: string; por: { nombre: string | null } };
 
 /** El rótulo de un paquete cuyo vencido se cerró: «Cerrado sin mover stock». */
 export const TEXTO_PAQUETE_CERRADO = "Cerrado sin mover stock";
+
+/** 08o (R-7): «Cerrado sin mover stock (quedan 100 u sin OC emitida)»; sin nada sin OC emitida pendiente, el rótulo de siempre. */
+export const textoPaqueteCerrado = (c: Pick<CierrePaqueteApi, "quedan_posibles">): string =>
+  (c.quedan_posibles ?? 0) > 0 ? `${TEXTO_PAQUETE_CERRADO} (quedan ${unidades(c.quedan_posibles)} u sin OC emitida)` : TEXTO_PAQUETE_CERRADO;
 
 /** «Cerrado sin mover stock el 04-dic-26 (P)»: el día en Lima (siempre con año, UX 7) y quién cerró. `hoy` queda sin uso; se conserva la firma. */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- `hoy` queda sin uso desde UX 7 (siempre con año); se conserva la firma.
@@ -321,20 +366,26 @@ export const textoFijaPaquete = (g: GrupoVistaCerrarApi): string | null =>
 
 // ─── Reprogramar (§5.3) ───
 
+/** `unidades` = lo vencido que se mueve (08o: firme + sin OC emitida); `posibles` = de ellas, lo sin OC emitida. */
 export type ObjetivoReprogramar =
-  | { tipo: "embarque"; id: string; revision: number; rotulo: string; unidades: number; meses: Mes[]; noCambia: string[] }
-  | { tipo: "paquete"; id: string; revision: number; rotulo: string; unidades: number; meses: Mes[]; noCambia: string[] }
-  | { tipo: "compra"; id: string; revision: number; rotulo: string; unidades: number; meses: Mes[]; noCambia: string[]; mesCompra: Mes };
+  | { tipo: "embarque"; id: string; revision: number; rotulo: string; unidades: number; posibles: number; meses: Mes[]; noCambia: string[] }
+  | { tipo: "paquete"; id: string; revision: number; rotulo: string; unidades: number; posibles: number; meses: Mes[]; noCambia: string[] }
+  | { tipo: "compra"; id: string; revision: number; rotulo: string; unidades: number; posibles: number; meses: Mes[]; noCambia: string[]; mesCompra: Mes };
 
 export function objetivoDeGrupo(g: GrupoLlegadaApi): ObjetivoReprogramar {
-  if (g.tipo === "compra") return { tipo: "compra", id: g.compra.id, revision: g.compra.revision, rotulo: g.rotulo, unidades: g.vencido, meses: g.meses, noCambia: [], mesCompra: g.compra.fecha_compra.slice(0, 7) };
+  if (g.tipo === "compra") return { tipo: "compra", id: g.compra.id, revision: g.compra.revision, rotulo: g.rotulo, unidades: g.vencido, posibles: 0, meses: g.meses, noCambia: [], mesCompra: g.compra.fecha_compra.slice(0, 7) };
   const noCambia = g.no_vencido.map((nv) => (nv.paquetes.length > 0 ? `${nv.paquetes.join(", ")} no cambia${nv.paquetes.length > 1 ? "n" : ""}.` : `Lo de ${mesLargo(nv.mes)} no cambia.`));
-  return { tipo: "embarque", id: g.embarque.id, revision: g.embarque.revision, rotulo: g.rotulo, unidades: g.vencido, meses: g.meses, noCambia };
+  const posibles = g.vencido_posibles ?? 0;
+  return { tipo: "embarque", id: g.embarque.id, revision: g.embarque.revision, rotulo: g.rotulo, unidades: g.vencido + posibles, posibles, meses: g.meses, noCambia };
 }
 
 export function objetivoDePaquete(g: GrupoEmbarqueLlegadaApi, p: PaqueteLlegadaApi & { paquete: NonNullable<PaqueteLlegadaApi["paquete"]> }): ObjetivoReprogramar {
-  return { tipo: "paquete", id: p.paquete.id, revision: g.embarque.revision, rotulo: `Paquete ${p.paquete.codigo} de ${g.embarque.codigo}`, unidades: p.vencido, meses: p.meses, noCambia: ["El resto del embarque no cambia."] };
+  const posibles = p.vencido_posibles ?? 0;
+  return { tipo: "paquete", id: p.paquete.id, revision: g.embarque.revision, rotulo: `Paquete ${p.paquete.codigo} de ${g.embarque.codigo}`, unidades: p.vencido + posibles, posibles, meses: p.meses, noCambia: ["El resto del embarque no cambia."] };
 }
+
+/** ¿Hay algo vencido en el paquete (firme o sin OC emitida)? Es lo que se puede reprogramar desde el despliegue. */
+export const paqueteConVencido = (p: Pick<PaqueteLlegadaApi, "vencido" | "vencido_posibles">): boolean => p.vencido + (p.vencido_posibles ?? 0) > 0;
 
 /** El primer día que ofrece el selector de fecha: el 1 del periodo actual (`k'+1`). */
 export const primerDiaPeriodo = (periodoActual: Mes): string => `${periodoActual}-01`;
@@ -370,12 +421,16 @@ export function cuerpoReprogramar(o: ObjetivoReprogramar, v: ValoresReprogramar,
 /** ¿La vista previa es la de una compra sin embarque? (la de embarque y paquete es un `PlanFechasApi`). */
 export const esVistaCompra = (v: PlanFechasApi | VistaReprogramarCompraApi): v is VistaReprogramarCompraApi => !("movimientos" in v);
 
-/** «Embarque 261101 · 300 u de nov-2026 → dic-2026. T2 no cambia.» / el texto del servidor para una compra. */
+/**
+ * «Embarque 261101 · 300 u de nov-2026 → dic-2026. T2 no cambia.» / el texto del servidor para una compra. 08o: las unidades del plan ya
+ * incluyen lo sin OC emitida; se dice cuánto lo es: «Embarque 270901 · 7,000 u sin OC emitida de nov-2026 → ene-2027».
+ */
 export function textoVistaReprogramar(o: ObjetivoReprogramar, v: PlanFechasApi | VistaReprogramarCompraApi): string {
   if (esVistaCompra(v)) return v.texto || `${o.rotulo} · ${listaMeses(v.desde)} → ${mesLargo(v.hacia)} · ${unidades(v.unidades)} u`;
   if (v.meses.length === 0) return "Esta fecha no cambia el mes de nada vencido: el flujo no se mueve.";
   const u = v.meses.reduce((t, m) => t + m.unidades, 0);
-  const frase = `${o.rotulo} · ${unidades(u)} u de ${listaMeses(v.meses.map((m) => m.de))} → ${listaMeses(v.meses.map((m) => m.a))}.`;
+  const posibles = Math.min(o.posibles, u);
+  const frase = `${o.rotulo} · ${unidadesConSinOc(u - posibles, posibles)} de ${listaMeses(v.meses.map((m) => m.de))} → ${listaMeses(v.meses.map((m) => m.a))}.`;
   return [frase, ...o.noCambia].join(" ");
 }
 
@@ -426,6 +481,8 @@ export const CODIGOS_OFRECEN_RECARGA: readonly string[] = [
   "mes_cerrado_usar_cierre",
   // B1: tras corregir la fecha de la compra (en Registro), recargar muestra la llegada ya cerrable.
   "fecha_compra_posterior",
+  // 08o: tras emitir la OC (o reprogramar la compra sin OC emitida), recargar muestra la llegada ya cerrable o fuera de la lista.
+  "sin_oc_vencido",
   "recepcion_antes_de_compra",
 ];
 

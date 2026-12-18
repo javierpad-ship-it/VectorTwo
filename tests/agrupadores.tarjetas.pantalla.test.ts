@@ -23,7 +23,6 @@ import {
   puntosMiniLinea,
   resumenTarjetas,
   subtituloTarjeta,
-  textoBorrador,
   textoConfirmarValidacion,
   textoErrorValidacion,
   textoEstadoTarjeta,
@@ -114,7 +113,7 @@ describe("cabecera y textos de la tarjeta", () => {
   it("la cabecera suma lo de la lista filtrada: con pendiente, por ingresar, retrasados, vencidos, validados (desactualizados) y k'", () => {
     const conValidacion = [{ ...e1, validacion: validacion() }, { ...e2, validacion: validacion({ vigente: false, desactualizada_por: "contenido" }) }, vacio, cancelado];
     const r = resumenTarjetas(conValidacion);
-    expect(r).toEqual({ total: 4, conPendiente: 2, porIngresar: 12700, retrasados: 1, vencidos: 0, validados: 2, desactualizados: 1 });
+    expect(r).toEqual({ total: 4, conPendiente: 2, porIngresar: 12700, sinOc: 0, retrasados: 1, vencidos: 0, validados: 2, desactualizados: 1 });
     const c = partesCabecera(r, "2026-11");
     expect(c.destacado).toBe("2 embarques con pendiente · 12,700 u por ingresar");
     expect(c.resto).toEqual(["1 retrasado", "0 con ingreso vencido", "2 validados (1 desactualizado)", "Stock cargado hasta nov-2026"]);
@@ -138,14 +137,15 @@ describe("cabecera y textos de la tarjeta", () => {
     expect(subtituloTarjeta(e1)).toEqual(["OC C-000101", "Feria Sur", "Viaje 261001"]);
   });
 
-  it("cifras y desglose: parcial «de 15,000», meses con su paquete, 3 marcas y «otras», borradores aparte", () => {
-    expect(textoPorIngresar(e2.ingreso)).toEqual({ cifra: "12,400 u", de: "de 15,000" });
-    expect(textoPorIngresar(e1.ingreso)).toEqual({ cifra: "300 u", de: null });
+  it("cifras y desglose: parcial «de 15,000», meses con su paquete, 3 marcas y «otras»; lo sin OC emitida suma (08o)", () => {
+    expect(textoPorIngresar(e2.ingreso)).toEqual({ cifra: "12,400 u", de: "de 15,000", sinOc: null });
+    expect(textoPorIngresar(e1.ingreso)).toEqual({ cifra: "300 u", de: null, sinOc: null });
     expect(desgloseMes(e2.ingreso)).toEqual(["mar-2027 · 10,000 u", "abr-2027 · 2,400 u (paquete T2)"]);
     const marcas = ingreso({ por_marca: [{ etiqueta: "ALFA", unidades: 500, posibles: 0 }, { etiqueta: "BETA", unidades: 400, posibles: 0 }, { etiqueta: "GAMA", unidades: 300, posibles: 0 }, { etiqueta: "DELTA", unidades: 200, posibles: 0 }, { etiqueta: "Otras", unidades: 100, posibles: 0 }] });
     expect(desgloseMarca(marcas)).toEqual(["ALFA · 500 u", "BETA · 400 u", "GAMA · 300 u", "otras 300 u"]);
-    expect(textoBorrador(ingreso({ borrador: 2000 }))).toBe("+ 2,000 u sin OC emitida (no cuentan)");
-    expect(textoBorrador(ingreso())).toBeNull();
+    // 08o: desaparece «+ 2,000 u sin OC emitida (no cuentan)»: lo sin OC emitida suma a la cifra grande y se dice debajo.
+    expect(textoPorIngresar(ingreso({ borrador: 2000 }))).toEqual({ cifra: "2,300 u", de: null, sinOc: "de ellas 2,000 sin OC emitida" });
+    expect(textoPorIngresar(ingreso()).sinOc).toBeNull();
   });
 
   it("mini línea de tiempo: lleno si ya pasó, hueco si es futuro, «—» en el arribo de un local; Stock resaltado", () => {
@@ -252,7 +252,7 @@ const detalleConVarias = (): EmbarqueDetalleApi => {
       asig({}),
       asig({ id: "a-2", paquete_id: null, pendiente: 120, compra: { id: "c-2", numero: "C-000202", numero_oc: "OC-202", proveedor: { id: "pn", nombre: "Proveedor Norte" } }, linea: { id: "l-2", gml: "MUJER · URBANO · BLUSA", marca: "BETA", agrupacion_marca: "GRUPO B" } }),
       asig({ id: "a-3", paquete_id: null, pendiente: 30, compra: { id: "c-2", numero: "C-000202", numero_oc: "OC-202", proveedor: { id: "pn", nombre: "Proveedor Norte" } }, linea: { id: "l-2", gml: "MUJER · URBANO · BLUSA", marca: "BETA", agrupacion_marca: "GRUPO B" } }),
-      // No suman: borrador, histórica y sin pendiente.
+      // No suman: histórica y sin pendiente. El borrador suma desde 08o (sin OC emitida).
       asig({ id: "a-4", paquete_id: null, pendiente: 999, compra: { id: "c-3", numero: "C-000303", estado: "borrador" } }),
       asig({ id: "a-5", paquete_id: null, pendiente: 999, historica: true }),
       asig({ id: "a-6", paquete_id: null, pendiente: 0 }),
@@ -264,10 +264,18 @@ describe("bloque «Por ingresar» del detalle (§5.2.1)", () => {
   it("agrupa por paquete («Sin paquete» primero) y por OC; una fila por línea y mes; el mes es el del paquete con ingreso propio", () => {
     const g = porIngresarDetalle(detalleConVarias());
     expect(g.map((x) => x.titulo)).toEqual(["Sin paquete", "Paquete 261101 · Paquete denim"]);
-    expect(g[0]).toMatchObject({ unidades: 150, ocs: [{ oc: "OC-202", proveedor: "Proveedor Norte", unidades: 150, filas: [{ gml: "MUJER · URBANO · BLUSA", marca: "GRUPO B", unidades: 150, mes: "2026-11" }] }] });
+    // 08o (decisión 560): el borrador C-000303 entra, después de las firmes y marcado sin OC emitida (sin etapa: la API no la trajo).
+    expect(g[0]).toMatchObject({
+      unidades: 1149,
+      posibles: 999,
+      ocs: [
+        { oc: "OC-202", proveedor: "Proveedor Norte", unidades: 150, sinOc: null, filas: [{ gml: "MUJER · URBANO · BLUSA", marca: "GRUPO B", unidades: 150, mes: "2026-11" }] },
+        { oc: "C-000303", unidades: 999, sinOc: { etapa: null } },
+      ],
+    });
     expect(g[1].ocs[0]).toMatchObject({ oc: "C-000101", filas: [{ marca: "ALFA", unidades: 300, mes: "2026-12" }] });
-    // Excluye borradores, históricas y lo ya recibido.
-    expect(g.reduce((s, x) => s + x.unidades, 0)).toBe(450);
+    // Excluye históricas y lo ya recibido (los borradores, desde 08o, suman).
+    expect(g.reduce((s, x) => s + x.unidades, 0)).toBe(1449);
   });
 
   it("el bloque muestra cifras, desglose y las filas con GML, marca, unidades y mes", () => {

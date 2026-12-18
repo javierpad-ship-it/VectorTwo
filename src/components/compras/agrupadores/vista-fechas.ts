@@ -432,3 +432,12 @@ export function textoCambiosDeEvento(cambios: readonly CambioDeEvento[], hoy: st
     })
     .join(" · ");
 }
+
+/**
+ * 08o (§5.2, hito BJ, variantes A y B): la ayuda del diálogo de fechas sobre cómo un retraso del Ingreso CD mueve (o no) el mes de ingreso y
+ * el flujo, también para lo que no tiene OC emitida (sus unidades se mueven como posibles).
+ */
+export const AYUDA_INGRESO_CD_Y_STOCK = [
+  "Si cambias solo el Ingreso CD y el Ingreso al stock está fijado, el mes de ingreso no cambia, ni tampoco el flujo.",
+  "Si el Ingreso al stock está sin fijar (o lo igualas al Ingreso CD), sigue al CD: el mes cambia y las unidades, con OC emitida o sin ella, se mueven en el flujo.",
+] as const;

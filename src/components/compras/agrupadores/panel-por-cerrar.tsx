@@ -42,6 +42,7 @@ import {
   notaCerrar,
   objetivoDeGrupo,
   objetivoDePaquete,
+  paqueteConVencido,
   reaccionError,
   resumenSeleccion,
   sePuedeCerrar,
@@ -54,6 +55,7 @@ import {
   textoExcedeSeleccion,
   textoNoVencido,
   textoReprogramado,
+  unidadesConSinOc,
   tituloCierres,
   tituloPaquete,
   tituloVacios,
@@ -347,7 +349,11 @@ export function PanelPorCerrar({ ctx, onCambio, lectura: lecturaPanel }: { ctx: 
   );
 }
 
-/** El pie de la tarjeta de un embarque vencido: lo vencido, lo que no se cierra, las acciones y el despliegue por paquete. */
+/**
+ * El pie de la tarjeta de un embarque vencido: lo vencido, lo que no se cierra, las acciones y el despliegue por paquete. 08o: lo vencido
+ * suma lo sin OC emitida («Vencido: 400 u (de ellas 100 sin OC emitida)»); con algo sin OC emitida vencido la API trae el bloqueo
+ * `sin_oc_vencido` (sin [Cerrar] ni casilla, con su texto por etapa) y cada compra sin OC emitida dice su etapa en el despliegue.
+ */
 export function PieEmbarque({
   g,
   puedeCerrar,
@@ -378,8 +384,8 @@ export function PieEmbarque({
     <div className="space-y-2 text-sm" data-pie-por-cerrar="">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {cerrable && <Checkbox checked={marcado} onChange={onMarcar} label={`Marcar ${g.rotulo} para cerrar en bloque`} />}
-        <p className="font-semibold text-tinta">
-          Vencido: <span className="num">{unidades(g.vencido)} u</span>
+        <p className="font-semibold text-tinta" data-vencido="">
+          Vencido: <span className="num">{unidadesConSinOc(g.vencido, g.vencido_posibles)}</span>
           {g.estimado && <span className="ml-1 text-xs font-normal text-tinta-suave">(estimado)</span>}
         </p>
       </div>
@@ -417,7 +423,7 @@ export function PieEmbarque({
             return (
               <li key={claveP} className="space-y-1 rounded-md border border-borde bg-superficie p-2">
                 <p className="break-words font-medium text-tinta">
-                  {tituloPaquete(p)}: <span className="num">{unidades(p.vencido)} u</span>
+                  {tituloPaquete(p)}: <span className="num">{unidadesConSinOc(p.vencido, p.vencido_posibles)}</span>
                 </p>
                 <p className="break-words text-xs text-tinta-suave">{detallePaquete(p)}</p>
                 {p.compras.length > 0 && (
@@ -435,9 +441,9 @@ export function PieEmbarque({
                   </p>
                 ))}
                 {p.bloqueo_cierre && <AvisoBloqueoCierre bloqueo={p.bloqueo_cierre} />}
-                {tienePaquete(p) && p.vencido > 0 && (
+                {tienePaquete(p) && paqueteConVencido(p) && (
                   <div className="flex flex-wrap gap-2 pt-1">
-                    {puedeCerrar && sePuedeCerrar(p) && (
+                    {puedeCerrar && sePuedeCerrar(p) && p.vencido > 0 && (
                       <Button tamano="sm" variante="secundario" onClick={() => onCerrar([grupoCerrarPaquete(g, p.paquete.id)], claveP)} disabled={ocupado}>
                         {pidiendo === claveP ? "Calculando…" : "Cerrar paquete"}
                       </Button>
@@ -513,8 +519,9 @@ export function TarjetaCompraLlegada({
 }
 
 /**
- * B1: la llegada no se puede cerrar porque una compra tiene fecha posterior al mes en que llegó. El aviso de la API (qué corregir y dónde) y
- * el enlace a cada compra, en vez de [Cerrar]. Reprogramar sigue al lado (por si de verdad llegó después).
+ * B1: la llegada no se puede cerrar porque una compra tiene fecha posterior al mes en que llegó; 08o: o porque tiene algo sin OC emitida
+ * vencido (`sin_oc_vencido`: «La compra C-000141 está por aprobar: si llegó, …»). El aviso de la API (qué hacer y dónde) y el enlace a cada
+ * compra, en vez de [Cerrar]. Reprogramar sigue al lado.
  */
 export function AvisoBloqueoCierre({ bloqueo }: { bloqueo: BloqueoCierreApi }) {
   return (

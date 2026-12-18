@@ -12,10 +12,10 @@ import { ETIQUETA_AVISO_AGRUPADOR, ETIQUETA_CAUSA_FECHA, LISTA_CAUSAS_FECHA, typ
 import type { Mes } from "@/lib/compras/tipos";
 import { useAccion } from "@/lib/compras/agrupadores/use-agrupadores";
 import { previsualizarReprogramacion, reprogramarLlegada } from "@/lib/compras/agrupadores/use-llegadas";
-import { mesLargo, sumarMes, unidades } from "../formato";
+import { mesLargo, sumarMes } from "../formato";
 import { textoErrorAccion } from "./vista-errores";
 import { textoAvisoDetalle } from "./vista-agrupadores";
-import { cuerpoReprogramar, listaMeses, mesesParaReprogramar, primerDiaPeriodo, reaccionError, textoVistaReprogramar, type ObjetivoReprogramar } from "./vista-por-cerrar";
+import { cuerpoReprogramar, listaMeses, mesesParaReprogramar, primerDiaPeriodo, reaccionError, textoVistaReprogramar, unidadesConSinOc, type ObjetivoReprogramar } from "./vista-por-cerrar";
 
 /**
  * «Reprogramar» de «Por cerrar» (ficha 08e §5.3), uno solo para los tres tipos y simple (no es el diálogo de los seis hitos): un embarque o
@@ -95,7 +95,7 @@ export function DialogoReprogramarLlegada({
   return (
     <Modal
       titulo={`Reprogramar · ${objetivo.rotulo}`}
-      descripcion={`${unidades(objetivo.unidades)} u vencidas de ${listaMeses(objetivo.meses)}. Reprogramar mueve lo pendiente al mes que elijas.`}
+      descripcion={`${unidadesConSinOc(objetivo.unidades - objetivo.posibles, objetivo.posibles)} vencidas de ${listaMeses(objetivo.meses)}. Reprogramar mueve lo pendiente al mes que elijas.`}
       onCerrar={onCerrar}
       cerrable={!accion.ocupado}
       ancho="max-w-xl"

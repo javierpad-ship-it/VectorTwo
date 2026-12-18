@@ -226,8 +226,10 @@ export function filtrarEmbarques(lista: readonly EmbarqueApi[], p: ParametrosAgr
   return lista.filter((e) => {
     if (mio && !esMio(e.responsable_efectivo, perfilId)) return false;
     if (q === "") return true;
-    // 08f: también las OCs con pendiente (`ingreso.ocs`), como la búsqueda de la API.
-    const texto = [e.codigo, e.nombre, e.viaje?.codigo ?? "", e.viaje?.nombre ?? "", e.puerto_embarque ?? "", e.origen ?? "", e.referencia_logistica ?? "", ...e.proveedores.map((x) => x.nombre), ...(e.ingreso?.ocs ?? [])].join(" ");
+    // 08f: también las OCs con pendiente (`ingreso.ocs`), como la búsqueda de la API. 08o: y las compras sin OC emitida (número y, si ya
+    // tiene, su número de OC: «C-000141», «4530»).
+    const sinOc = (e.ingreso?.compras_sin_oc ?? []).flatMap((c) => [c.numero, c.numero_oc ?? ""]);
+    const texto = [e.codigo, e.nombre, e.viaje?.codigo ?? "", e.viaje?.nombre ?? "", e.puerto_embarque ?? "", e.origen ?? "", e.referencia_logistica ?? "", ...e.proveedores.map((x) => x.nombre), ...(e.ingreso?.ocs ?? []), ...sinOc].join(" ");
     return sinAcentos(texto).includes(q);
   });
 }

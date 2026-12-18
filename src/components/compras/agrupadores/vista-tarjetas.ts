@@ -1,9 +1,10 @@
-import { ESTADOS_QUE_CUENTAN } from "@/lib/compras/tipos";
+import { ESTADOS_QUE_CUENTAN, ESTADOS_SIN_OC_EMITIDA, type EtapaCompra } from "@/lib/compras/tipos";
 import {
   ETIQUETA_ESTADO_TARJETA,
   MENSAJE_ERROR_AGRUPADOR,
   type AsignacionApi,
   type CausaValidacionDesactualizada,
+  type CompraSinOcApi,
   type EmbarqueApi,
   type EmbarqueDetalleApi,
   type EstadoTarjetaEmbarque,
@@ -24,7 +25,39 @@ import { hitosDelEmbarque } from "./vista-fechas";
  * los textos de cada tarjeta (insignia, subtítulo, cifras grandes, desglose, mini línea de tiempo y validación), el bloque «Por ingresar» del
  * detalle y los textos de la validación. Sin React ni reloj: «hoy» entra como parámetro. Todo lo calculado (por ingresar, estado, huella,
  * vigencia) viene de la API en `ingreso` y `validacion`; aquí solo se presenta (`tarjetas.ts` es del servidor: usa `node:crypto`).
+ *
+ * 08o (decisiones 560 y 561): lo que se espera de un embarque es lo FIRME (`por_ingresar`, `por_mes[].unidades`: compras con OC emitida) más
+ * lo SIN OC EMITIDA (`borrador`, `por_mes[].posibles`, `compras_sin_oc`). Los chips, el mes de ingreso, la cabecera, la cifra grande y el
+ * desglose usan el total; debajo se dice siempre cuánto es sin OC emitida. La validación contra «Por recibir» sigue siendo solo de lo firme.
  */
+
+// ─── Lo que se espera (08o) ───
+
+/** Lo que se espera que entre: firme + sin OC emitida (decisión 560). */
+export const totalEsperado = (i: Pick<IngresoEmbarqueApi, "por_ingresar" | "borrador">): number => i.por_ingresar + i.borrador;
+
+/** ¿Todo lo pendiente es sin OC emitida? (la tarjeta va en el tono claro y lleva la insignia «Sin OC emitida»). */
+export const todoSinOc = (i: Pick<IngresoEmbarqueApi, "por_ingresar" | "borrador">): boolean => i.por_ingresar === 0 && i.borrador > 0;
+
+/** Cómo va la tarjeta según lo sin OC emitida: `todo` (tono claro), `parte` (color normal y la parte sin OC en claro) o `nada`. */
+export type SinOcTarjeta = "todo" | "parte" | "nada";
+export const sinOcTarjeta = (i: Pick<IngresoEmbarqueApi, "por_ingresar" | "borrador">): SinOcTarjeta => (i.borrador <= 0 ? "nada" : i.por_ingresar === 0 ? "todo" : "parte");
+
+/** La insignia de una tarjeta toda sin OC emitida (junto a la del estado). */
+export const TEXTO_INSIGNIA_SIN_OC = "Sin OC emitida";
+
+/** La etapa de una compra sin OC emitida en minúscula, para los textos: «en negociación», «en propuesta», «por aprobar» (JPA y SA). */
+export const ETAPA_SIN_OC_EN_TEXTO: Record<EtapaCompra, string> = {
+  negociacion: "en negociación",
+  propuesta: "en propuesta",
+  aprobacion_jpa: "por aprobar",
+  aprobacion_sa: "por aprobar",
+  oc_emitida: "con la OC emitida",
+  desestimada: "desestimada",
+};
+
+/** «C-000140 (en negociación)», «C-000141 (OC 4530, por aprobar)». */
+export const textoCompraSinOc = (c: CompraSinOcApi): string => `${c.numero} (${c.numero_oc ? `OC ${c.numero_oc}, ` : ""}${ETAPA_SIN_OC_EN_TEXTO[c.etapa]})`;
 
 // ─── Filtro de pendiente (§5.1) ───
 
@@ -45,22 +78,23 @@ export function pasaPendiente(e: Pick<EmbarqueApi, "estado" | "ingreso">, filtro
   if (filtro === "todos") return true;
   if (filtro === "cancelados") return e.estado === "cancelado";
   if (e.estado === "cancelado") return false;
-  return filtro === "con" ? e.ingreso.por_ingresar > 0 : e.ingreso.por_ingresar === 0;
+  // 08o: firme + sin OC emitida, como `pendiente=con|sin` de la API.
+  return filtro === "con" ? totalEsperado(e.ingreso) > 0 : totalEsperado(e.ingreso) === 0;
 }
 
-/** Los meses de ingreso de un embarque: los de `por_mes` si tiene pendiente; si no, el de su llegada (`periodo_llegada`). */
+/** Los meses de ingreso de un embarque: los de `por_mes` si tiene pendiente (firme o sin OC emitida); si no, el de su llegada (`periodo_llegada`). */
 export function mesesDeIngreso(e: Pick<EmbarqueApi, "periodo_llegada" | "ingreso">): Mes[] {
-  return e.ingreso.por_ingresar > 0 ? e.ingreso.por_mes.map((m) => m.mes) : [e.periodo_llegada.slice(0, 7)];
+  return totalEsperado(e.ingreso) > 0 ? e.ingreso.por_mes.filter((m) => m.unidades + m.posibles > 0).map((m) => m.mes) : [e.periodo_llegada.slice(0, 7)];
 }
 
 export const pasaMesIngreso = (e: Pick<EmbarqueApi, "periodo_llegada" | "ingreso">, mes: Mes | null): boolean => mes === null || mesesDeIngreso(e).includes(mes);
 
 /**
- * Opciones del selector «Mes de ingreso»: solo los meses con unidades por ingresar de la lista (sin repetir y en orden; los cancelados no
- * cuentan), más el elegido si ya no está (para no perder lo que dice la URL).
+ * Opciones del selector «Mes de ingreso»: solo los meses con unidades por ingresar de la lista, firmes o sin OC emitida (sin repetir y en
+ * orden; los cancelados no cuentan), más el elegido si ya no está (para no perder lo que dice la URL).
  */
 export function opcionesMesIngreso(lista: readonly Pick<EmbarqueApi, "estado" | "ingreso">[], elegido: Mes | null): Mes[] {
-  const meses = new Set(lista.filter((e) => e.estado !== "cancelado").flatMap((e) => e.ingreso.por_mes.filter((m) => m.unidades > 0).map((m) => m.mes)));
+  const meses = new Set(lista.filter((e) => e.estado !== "cancelado").flatMap((e) => e.ingreso.por_mes.filter((m) => m.unidades + m.posibles > 0).map((m) => m.mes)));
   if (elegido) meses.add(elegido);
   return [...meses].sort();
 }
@@ -85,7 +119,10 @@ export type ResumenTarjetas = {
   /** Tarjetas de la lista filtrada. */
   total: number;
   conPendiente: number;
+  /** Firme + sin OC emitida de los que tienen pendiente. */
   porIngresar: number;
+  /** 08o: de `porIngresar`, lo sin OC emitida. */
+  sinOc: number;
   retrasados: number;
   vencidos: number;
   validados: number;
@@ -94,11 +131,12 @@ export type ResumenTarjetas = {
 
 /** Las cifras de la lista filtrada. «Validados» cuenta toda validación abierta; «desactualizados», las que ya no son vigentes. */
 export function resumenTarjetas(lista: readonly Pick<EmbarqueApi, "estado" | "ingreso" | "validacion">[]): ResumenTarjetas {
-  const r: ResumenTarjetas = { total: lista.length, conPendiente: 0, porIngresar: 0, retrasados: 0, vencidos: 0, validados: 0, desactualizados: 0 };
+  const r: ResumenTarjetas = { total: lista.length, conPendiente: 0, porIngresar: 0, sinOc: 0, retrasados: 0, vencidos: 0, validados: 0, desactualizados: 0 };
   for (const e of lista) {
-    if (e.estado !== "cancelado" && e.ingreso.por_ingresar > 0) {
+    if (e.estado !== "cancelado" && totalEsperado(e.ingreso) > 0) {
       r.conPendiente += 1;
-      r.porIngresar += e.ingreso.por_ingresar;
+      r.porIngresar += totalEsperado(e.ingreso);
+      r.sinOc += e.ingreso.borrador;
     }
     if (e.ingreso.estado === "retrasado") r.retrasados += 1;
     if (e.ingreso.estado === "ingreso_vencido") r.vencidos += 1;
@@ -112,14 +150,16 @@ export function resumenTarjetas(lista: readonly Pick<EmbarqueApi, "estado" | "in
 
 /**
  * Las partes de la cabecera: «12 embarques con pendiente · 48,000 u por ingresar · 3 retrasados · …». La primera va en negrita. Con los
- * chips «Sin pendiente» o «Cancelados» no hay nada por ingresar que sumar: «N embarques» a secas, con los validados y el stock.
+ * chips «Sin pendiente» o «Cancelados» no hay nada por ingresar que sumar: «N embarques» a secas, con los validados y el stock. 08o: si
+ * algo es sin OC emitida, `aclaracion` = «(de ellas 120,924 sin OC emitida)», que va justo después del destacado, sin negrita.
  */
-export function partesCabecera(r: ResumenTarjetas, kPrima: Mes | null, filtro: FiltroPendientePantalla = "con"): { destacado: string; resto: string[] } {
+export function partesCabecera(r: ResumenTarjetas, kPrima: Mes | null, filtro: FiltroPendientePantalla = "con"): { destacado: string; aclaracion?: string; resto: string[] } {
   const validados = `${plural(r.validados, "validado", "validados")}${r.desactualizados > 0 ? ` (${plural(r.desactualizados, "desactualizado", "desactualizados")})` : ""}`;
   const stock = kPrima ? `Stock cargado hasta ${mesLargo(kPrima)}` : "Sin stock cargado";
   if (filtro === "sin" || filtro === "cancelados") return { destacado: plural(r.total, "embarque", "embarques"), resto: [validados, stock] };
   return {
     destacado: `${plural(r.conPendiente, "embarque con pendiente", "embarques con pendiente")} · ${unidades(r.porIngresar)} u por ingresar`,
+    ...(r.sinOc > 0 ? { aclaracion: `(de ellas ${unidades(r.sinOc)} sin OC emitida)` } : {}),
     resto: [plural(r.retrasados, "retrasado", "retrasados"), `${unidades(r.vencidos)} con ingreso vencido`, validados, stock],
   };
 }
@@ -148,10 +188,15 @@ export function listaCorta(items: readonly string[], max: number): string {
   return `${items.slice(0, max).join(", ")} +${items.length - max}`;
 }
 
-/** El subtítulo gris: OCs (hasta 3), proveedores (hasta 2) y «Local», el viaje o «Sin viaje». Las partes vacías no salen. */
+/**
+ * El subtítulo gris: OCs (hasta 3), las compras sin OC emitida con su etapa (hasta 3; 08o: «Sin OC emitida: C-000140 (en negociación),
+ * C-000141 (OC 4530, por aprobar)»), proveedores (hasta 2) y «Local», el viaje o «Sin viaje». Las partes vacías no salen.
+ */
 export function subtituloTarjeta(e: Pick<EmbarqueApi, "ingreso" | "proveedores" | "tipo" | "viaje">): string[] {
   const partes: string[] = [];
   if (e.ingreso.ocs.length > 0) partes.push(`${e.ingreso.ocs.length === 1 ? "OC" : "OCs"} ${listaCorta(e.ingreso.ocs, 3)}`);
+  const sinOc = e.ingreso.compras_sin_oc ?? [];
+  if (sinOc.length > 0) partes.push(`Sin OC emitida: ${listaCorta(sinOc.map(textoCompraSinOc), 3)}`);
   if (e.proveedores.length > 0) partes.push(listaCorta(e.proveedores.map((p) => p.nombre), 2));
   partes.push(e.viaje ? `Viaje ${e.viaje.codigo}` : e.tipo === "local" ? "Local" : "Sin viaje");
   return partes;
@@ -191,30 +236,64 @@ export const colorMesEmbarque = (e: Pick<EmbarqueApi, "estado" | "periodo_llegad
 /** La línea sobre la rejilla: el color acompaña, el mes está escrito en «Entra al stock». */
 export const TEXTO_LEYENDA_COLOR_MES = "El color de cada tarjeta indica el mes en que entra al stock.";
 
-/** «12,400 u» y, si es parcial, «de 15,000» aparte (en gris). */
-export function textoPorIngresar(i: Pick<IngresoEmbarqueApi, "por_ingresar" | "asignadas">): { cifra: string; de: string | null } {
-  return { cifra: `${unidades(i.por_ingresar)} u`, de: i.por_ingresar > 0 && i.por_ingresar < i.asignadas ? `de ${unidades(i.asignadas)}` : null };
+/** 08o (pedido de Javier): la segunda parte de la leyenda, junto a la muestra de los cinco tonos claros. */
+export const TEXTO_LEYENDA_SIN_OC = "Tono claro = sin OC emitida.";
+
+/**
+ * «Por ingresar» (08o): la cifra grande es firme + sin OC emitida («7,100 u»); «de 15,000» aparte si es parcial (sobre `asignadas + borrador`:
+ * lo sin OC emitida no tiene recepciones, su pendiente es lo asignado); y, debajo, «de ellas 7,000 sin OC emitida» o, si el firme es 0,
+ * «todas sin OC emitida». Desaparece «+ N u sin OC emitida (no cuentan)».
+ */
+export function textoPorIngresar(i: Pick<IngresoEmbarqueApi, "por_ingresar" | "asignadas" | "borrador">): { cifra: string; de: string | null; sinOc: string | null } {
+  const total = totalEsperado(i);
+  const asignado = i.asignadas + i.borrador;
+  return {
+    cifra: `${unidades(total)} u`,
+    de: total > 0 && total < asignado ? `de ${unidades(asignado)}` : null,
+    sinOc: i.borrador > 0 ? (i.por_ingresar === 0 ? "todas sin OC emitida" : `de ellas ${unidades(i.borrador)} sin OC emitida`) : null,
+  };
 }
 
-/** Por mes: «mar-2027 · 10,000 u», «abr-2027 · 2,400 u (paquete T2)». */
-export function desgloseMes(i: Pick<IngresoEmbarqueApi, "por_mes">): string[] {
+/**
+ * Una fila del desglose por mes o por marca, en partes para pintar la de sin OC emitida en el tono claro: `base` («mar-2027 · 10,000 u», el
+ * total), `sinOc` («2,000 sin OC emitida», entre paréntesis; o «sin OC emitida» a secas si toda la fila lo es) y `resto` («(paquete T2)»).
+ */
+export type FilaDesglose = { clave: string; base: string; sinOc: { texto: string; entre: boolean } | null; resto: string };
+
+/** La fila como texto: «mar-2027 · 10,000 u (2,000 sin OC emitida)», «abr-2027 · 7,000 u sin OC emitida (paquete T2)». */
+export const textoFilaDesglose = (f: FilaDesglose): string => `${f.base}${f.sinOc ? (f.sinOc.entre ? ` (${f.sinOc.texto})` : ` ${f.sinOc.texto}`) : ""}${f.resto}`;
+
+const parteSinOc = (firme: number, posibles: number): FilaDesglose["sinOc"] =>
+  posibles > 0 ? (firme > 0 ? { texto: `${unidades(posibles)} sin OC emitida`, entre: true } : { texto: "sin OC emitida", entre: false }) : null;
+
+/** Por mes, en partes (08o: el total del mes y su parte sin OC emitida; un mes puede ser solo sin OC emitida). */
+export function filasDesgloseMes(i: Pick<IngresoEmbarqueApi, "por_mes">): FilaDesglose[] {
   return i.por_mes
-    .filter((m) => m.unidades > 0)
-    .map((m) => `${mesLargo(m.mes)} · ${unidades(m.unidades)} u${m.paquetes.length > 0 ? ` (${m.paquetes.length === 1 ? "paquete" : "paquetes"} ${m.paquetes.join(", ")})` : ""}`);
+    .filter((m) => m.unidades + m.posibles > 0)
+    .map((m) => ({
+      clave: m.mes,
+      base: `${mesLargo(m.mes)} · ${unidades(m.unidades + m.posibles)} u`,
+      sinOc: parteSinOc(m.unidades, m.posibles),
+      resto: m.paquetes.length > 0 ? ` (${m.paquetes.length === 1 ? "paquete" : "paquetes"} ${m.paquetes.join(", ")})` : "",
+    }));
 }
 
-/** Por marca o agrupación: las `max` mayores y «otras N u» con el resto (incluida la «Otras» que ya trae la API). */
-export function desgloseMarca(i: Pick<IngresoEmbarqueApi, "por_marca">, max = 3): string[] {
-  const conUnidades = i.por_marca.filter((m) => m.unidades > 0);
+/** Por mes: «mar-2027 · 10,000 u», «abr-2027 · 2,400 u (paquete T2)», «mar-2027 · 12,000 u (2,000 sin OC emitida)», «abr-2027 · 7,000 u sin OC emitida». */
+export const desgloseMes = (i: Pick<IngresoEmbarqueApi, "por_mes">): string[] => filasDesgloseMes(i).map(textoFilaDesglose);
+
+/** Por marca, en partes: las `max` mayores (por el total) y «otras» con el resto (incluida la «Otras» que ya trae la API). */
+export function filasDesgloseMarca(i: Pick<IngresoEmbarqueApi, "por_marca">, max = 3): FilaDesglose[] {
+  const conUnidades = i.por_marca.filter((m) => m.unidades + m.posibles > 0);
   const nombradas = conUnidades.filter((m) => m.etiqueta !== "Otras");
-  const otrasApi = conUnidades.filter((m) => m.etiqueta === "Otras").reduce((s, m) => s + m.unidades, 0);
-  const visibles = nombradas.slice(0, max);
-  const resto = nombradas.slice(max).reduce((s, m) => s + m.unidades, 0) + otrasApi;
-  return [...visibles.map((m) => `${m.etiqueta} · ${unidades(m.unidades)} u`), ...(resto > 0 ? [`otras ${unidades(resto)} u`] : [])];
+  const sumar = (xs: readonly { unidades: number; posibles: number }[]) => xs.reduce((s, m) => ({ unidades: s.unidades + m.unidades, posibles: s.posibles + m.posibles }), { unidades: 0, posibles: 0 });
+  const resto = sumar([...nombradas.slice(max), ...conUnidades.filter((m) => m.etiqueta === "Otras")]);
+  const filas: FilaDesglose[] = nombradas.slice(0, max).map((m) => ({ clave: m.etiqueta, base: `${m.etiqueta} · ${unidades(m.unidades + m.posibles)} u`, sinOc: parteSinOc(m.unidades, m.posibles), resto: "" }));
+  if (resto.unidades + resto.posibles > 0) filas.push({ clave: "otras", base: `otras ${unidades(resto.unidades + resto.posibles)} u`, sinOc: parteSinOc(resto.unidades, resto.posibles), resto: "" });
+  return filas;
 }
 
-/** «+ 2,000 u sin OC emitida (no cuentan)» (08h §4.3: compras antes de la OC, en cualquier etapa); `null` si no hay. */
-export const textoBorrador = (i: Pick<IngresoEmbarqueApi, "borrador">): string | null => (i.borrador > 0 ? `+ ${unidades(i.borrador)} u sin OC emitida (no cuentan)` : null);
+/** Por marca o agrupación: «ALFA · 500 u», «BETA · 400 u (100 sin OC emitida)», «otras 300 u». */
+export const desgloseMarca = (i: Pick<IngresoEmbarqueApi, "por_marca">, max = 3): string[] => filasDesgloseMarca(i, max).map(textoFilaDesglose);
 
 // ─── Mini línea de tiempo (§5.1): sin etiquetas de vencido ───
 
@@ -280,12 +359,26 @@ export function textoValidacion(v: ValidacionEmbarqueApi | null, cancelado = fal
   return { texto: `${base} · cambió después`, tono: "aviso", tachado: cancelado, motivo };
 }
 
-/** «12,400 u por ingresar (mar-2027 10,000 · abr-2027 2,400)» o, sin pendiente, que no trae nada. */
+/**
+ * «12,400 u por ingresar (mar-2027 10,000 · abr-2027 2,400)» o, sin pendiente, que no trae nada. Solo lo firme (decisión 564): con algo sin
+ * OC emitida se agrega «Las 7,000 u sin OC emitida no están en Por recibir y no se validan.».
+ */
 export function textoConfirmarValidacion(e: Pick<EmbarqueApi, "codigo" | "ingreso">): string {
-  if (e.ingreso.por_ingresar === 0) return `Confirmas que el embarque ${e.codigo} no trae nada por ingresar.`;
+  const borrador = e.ingreso.borrador ?? 0;
+  const nota = borrador > 0 ? ` Las ${unidades(borrador)} u sin OC emitida no están en Por recibir y no se validan.` : "";
+  if (e.ingreso.por_ingresar === 0) return `Confirmas que el embarque ${e.codigo} no trae nada ${borrador > 0 ? "con OC emitida " : ""}por ingresar.${nota}`;
   const meses = e.ingreso.por_mes.filter((m) => m.unidades > 0).map((m) => `${mesLargo(m.mes)} ${unidades(m.unidades)}`);
-  return `Confirmas que el embarque ${e.codigo} coincide con Por recibir: ${unidades(e.ingreso.por_ingresar)} u por ingresar${meses.length > 0 ? ` (${meses.join(" · ")})` : ""}.`;
+  return `Confirmas que el embarque ${e.codigo} coincide con Por recibir: ${unidades(e.ingreso.por_ingresar)} u por ingresar${meses.length > 0 ? ` (${meses.join(" · ")})` : ""}.${nota}`;
 }
+
+/**
+ * 08o (decisión 564, respuesta de Javier): ¿se ofrece [Validar]? No si el firme es 0 y hay algo sin OC emitida (no hay nada de «Por recibir»
+ * que validar); el embarque vacío (sin nada) sí, como en 08f §7. Solo oculta el botón: la API no lo frena (validar 0 u es inocuo).
+ */
+export const puedeValidar = (e: Pick<EmbarqueApi, "ingreso">): boolean => !todoSinOc(e.ingreso);
+
+/** Lo que dice la barra en lugar de [Validar] cuando no se ofrece. */
+export const TEXTO_NADA_QUE_VALIDAR = "Nada con OC emitida que validar contra Por recibir.";
 
 /** Una fila del historial de validaciones: quién, cuándo, cuánto y cómo terminó. */
 export function textoHistorialValidacion(h: ValidacionHistorialApi): { titulo: string; detalle: string; fin: string } {
@@ -335,11 +428,11 @@ export function muestraSinEmbarque(s: SinEmbarqueApi | null | undefined, p: Para
   return p.mesIngreso === null || s.por_mes.some((m) => m.mes === p.mesIngreso && m.unidades > 0);
 }
 
-/** Dónde va: al final de los que tienen pendiente (antes de los sin pendiente y de los cancelados). */
+/** Dónde va: al final de los que tienen pendiente, firme o sin OC emitida (antes de los sin pendiente y de los cancelados). */
 export function posicionSinEmbarque(lista: readonly Pick<EmbarqueApi, "estado" | "ingreso">[]): number {
   let ultimo = -1;
   lista.forEach((e, i) => {
-    if (e.estado !== "cancelado" && e.ingreso.por_ingresar > 0) ultimo = i;
+    if (e.estado !== "cancelado" && totalEsperado(e.ingreso) > 0) ultimo = i;
   });
   return ultimo + 1;
 }
@@ -360,17 +453,39 @@ export function textoSinEmbarque(s: SinEmbarqueApi): string {
 // ─── Bloque «Por ingresar» del detalle (§5.2.1) ───
 
 export type FilaPorIngresar = { clave: string; gml: string; marca: string; unidades: number; mes: Mes };
-export type OcPorIngresar = { clave: string; oc: string; proveedor: string; unidades: number; filas: FilaPorIngresar[] };
-export type PaquetePorIngresar = { clave: string; titulo: string; unidades: number; ocs: OcPorIngresar[] };
+/**
+ * Una compra del bloque. `oc` = su OC («4512», que se pinta «OC 4512»; sin número de OC, el de la compra) o, sin OC emitida, el número de
+ * la compra («C-000141 (OC 4530)» si ya tiene número de OC reservado), que se pinta tal cual. 08o: `sinOc` = la compra no tiene la OC emitida, con su etapa si la API la trae en `compras_sin_oc` (`null` = firme).
+ */
+export type OcPorIngresar = { clave: string; oc: string; proveedor: string; unidades: number; sinOc: { etapa: EtapaCompra | null } | null; filas: FilaPorIngresar[] };
+/** `posibles` (08o): de `unidades`, lo sin OC emitida («400 u (de ellas 100 sin OC emitida)»). */
+export type PaquetePorIngresar = { clave: string; titulo: string; unidades: number; posibles: number; ocs: OcPorIngresar[] };
 
-/** ¿La asignación suma a «Por ingresar»? No histórica, de compra que cuenta (`confirmada`/`recibida`) y con pendiente. */
-export const sumaPorIngresar = (a: Pick<AsignacionApi, "historica" | "pendiente" | "compra">): boolean => !a.historica && a.pendiente > 0 && ESTADOS_QUE_CUENTAN.includes(a.compra.estado);
+const esSinOc = (a: Pick<AsignacionApi, "compra">): boolean => ESTADOS_SIN_OC_EMITIDA.includes(a.compra.estado);
+
+/**
+ * ¿La asignación suma a «Por ingresar»? No histórica, con pendiente y de compra que se espera (08o, `seEspera` del servidor): con OC emitida
+ * (`confirmada`/`recibida`) o sin ella (borrador, en cualquier etapa previa a la OC).
+ */
+export const sumaPorIngresar = (a: Pick<AsignacionApi, "historica" | "pendiente" | "compra">): boolean => !a.historica && a.pendiente > 0 && (ESTADOS_QUE_CUENTAN.includes(a.compra.estado) || esSinOc(a));
+
+/** El badge de una compra sin OC emitida del bloque: «Sin OC emitida · por aprobar»; sin etapa conocida, «Sin OC emitida». */
+export const textoBadgeSinOc = (etapa: EtapaCompra | null): string => (etapa ? `${TEXTO_INSIGNIA_SIN_OC} · ${ETAPA_SIN_OC_EN_TEXTO[etapa]}` : TEXTO_INSIGNIA_SIN_OC);
+
+/** «400 u» y, con algo sin OC emitida, «(de ellas 100 sin OC emitida)» o «(todas sin OC emitida)». */
+export function textoTotalConSinOc(total: number, posibles: number): string {
+  if (posibles <= 0) return `${unidades(total)} u`;
+  return `${unidades(total)} u (${posibles >= total ? "todas" : `de ellas ${unidades(posibles)}`} sin OC emitida)`;
+}
 
 /**
  * Lo que falta ingresar agrupado por paquete («Sin paquete» primero, después los paquetes en su orden) y dentro por OC; en cada OC, una fila
  * por línea y mes (GML, marca o agrupación, unidades pendientes y mes de ingreso = el del paquete con ingreso propio o el del embarque).
+ * 08o: también las compras sin OC emitida (después de las firmes), marcadas con su etapa (de `ingreso.compras_sin_oc`), y el paquete dice
+ * cuánto es sin OC emitida.
  */
-export function porIngresarDetalle(e: Pick<EmbarqueDetalleApi, "asignaciones" | "paquetes" | "periodo_llegada">): PaquetePorIngresar[] {
+export function porIngresarDetalle(e: Pick<EmbarqueDetalleApi, "asignaciones" | "paquetes" | "periodo_llegada"> & { ingreso?: Pick<IngresoEmbarqueApi, "compras_sin_oc"> }): PaquetePorIngresar[] {
+  const etapas = new Map((e.ingreso?.compras_sin_oc ?? []).map((c) => [c.numero, c.etapa]));
   const mesPaquete = new Map(e.paquetes.map((p) => [p.id, (p.periodo_ingreso ?? e.periodo_llegada).slice(0, 7)]));
   const grupos = new Map<string, PaquetePorIngresar>();
   const orden = ["", ...e.paquetes.map((p) => p.id)];
@@ -385,13 +500,14 @@ export function porIngresarDetalle(e: Pick<EmbarqueDetalleApi, "asignaciones" | 
     const mes = (a.paquete_id ? mesPaquete.get(a.paquete_id) : undefined) ?? e.periodo_llegada.slice(0, 7);
     let g = grupos.get(idPaquete);
     if (!g) {
-      g = { clave: idPaquete || "sin-paquete", titulo: titulo(idPaquete), unidades: 0, ocs: [] };
+      g = { clave: idPaquete || "sin-paquete", titulo: titulo(idPaquete), unidades: 0, posibles: 0, ocs: [] };
       grupos.set(idPaquete, g);
     }
-    const oc = a.compra.numero_oc ?? a.compra.numero;
+    const sinOc = esSinOc(a);
+    const oc = sinOc ? `${a.compra.numero}${a.compra.numero_oc ? ` (OC ${a.compra.numero_oc})` : ""}` : (a.compra.numero_oc ?? a.compra.numero);
     let o = g.ocs.find((x) => x.clave === a.compra.id);
     if (!o) {
-      o = { clave: a.compra.id, oc, proveedor: a.compra.proveedor.nombre, unidades: 0, filas: [] };
+      o = { clave: a.compra.id, oc, proveedor: a.compra.proveedor.nombre, unidades: 0, sinOc: sinOc ? { etapa: etapas.get(a.compra.numero) ?? null } : null, filas: [] };
       g.ocs.push(o);
     }
     const claveFila = `${a.linea.id}|${mes}`;
@@ -400,11 +516,12 @@ export function porIngresarDetalle(e: Pick<EmbarqueDetalleApi, "asignaciones" | 
     else o.filas.push({ clave: claveFila, gml: a.linea.gml ?? (a.linea.tipo === "especifica" ? "—" : "Lote al barrer"), marca: a.linea.agrupacion_marca ?? a.linea.marca ?? "Sin marca", unidades: a.pendiente, mes });
     o.unidades += a.pendiente;
     g.unidades += a.pendiente;
+    if (sinOc) g.posibles += a.pendiente;
   }
   const comparar = (x: string, y: string) => x.localeCompare(y, "es", { numeric: true });
   return orden
     .map((id) => grupos.get(id))
     .filter((g): g is PaquetePorIngresar => g !== undefined)
-    .map((g) => ({ ...g, ocs: [...g.ocs].sort((x, y) => comparar(x.oc, y.oc)).map((o) => ({ ...o, filas: [...o.filas].sort((x, y) => comparar(x.mes, y.mes) || comparar(x.gml, y.gml)) })) }));
+    .map((g) => ({ ...g, ocs: [...g.ocs].sort((x, y) => Number(x.sinOc !== null) - Number(y.sinOc !== null) || comparar(x.oc, y.oc)).map((o) => ({ ...o, filas: [...o.filas].sort((x, y) => comparar(x.mes, y.mes) || comparar(x.gml, y.gml)) })) }));
 }
 

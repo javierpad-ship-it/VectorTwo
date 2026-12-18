@@ -74,9 +74,24 @@
   --mes-5-suave: #ecf2e9;
   --mes-neutro: #dde1e7;
   --mes-neutro-suave: var(--neutro-suave);
+  /*
+   * 08o (pedido de Javier, 2026-12-18): lo SIN OC EMITIDA va en un tono más claro del MISMO color del mes (no es un sexto color: sale de la
+   * paleta de 5, así dos meses seguidos siguen distinguiéndose). Cada `-claro` es el color al 25 % sobre blanco: más que el `-suave` (10 %)
+   * de los recuadros firmes (1,24–1,30:1 entre los dos) y muy lejos de la banda oscura. Encima va siempre el texto oscuro (`tinta`):
+   * mes-1 #e5ccdc 11,04:1 · mes-2 #dbc9f6 10,80:1 · mes-3 #c3dddb 11,58:1 · mes-4 #bfdaf0 11,44:1 · mes-5 #cfdec7 11,77:1. La `tinta-suave`
+   * NO llega a 4,5:1 sobre el claro (3,9–4,25:1): sobre él los rótulos van en `tinta`. El propio color del mes (íconos) 3,72–4,69:1 (≥ 3:1
+   * de un gráfico). Lo usan la banda y los recuadros de una tarjeta toda sin OC emitida (`data-sin-oc="todo"`), la parte sin OC emitida de
+   * «Por mes» y «Por marca», la insignia «Sin OC emitida» y la leyenda. Neutro: la banda gris de siempre.
+   */
+  --mes-1-claro: #e5ccdc;
+  --mes-2-claro: #dbc9f6;
+  --mes-3-claro: #c3dddb;
+  --mes-4-claro: #bfdaf0;
+  --mes-5-claro: #cfdec7;
   /* El color vigente de una tarjeta: lo fija `data-color-mes` (abajo). Fuera de una tarjeta vale el de la marca. */
   --mes: var(--marca);
   --mes-suave: var(--marca-suave);
+  --mes-claro: var(--mes-4-claro);
   --mes-banda: var(--mes);
   --mes-tinta: var(--superficie);
 }
@@ -115,9 +130,15 @@
   --color-mes-5-suave: var(--mes-5-suave);
   --color-mes-neutro: var(--mes-neutro);
   --color-mes-neutro-suave: var(--mes-neutro-suave);
+  --color-mes-1-claro: var(--mes-1-claro);
+  --color-mes-2-claro: var(--mes-2-claro);
+  --color-mes-3-claro: var(--mes-3-claro);
+  --color-mes-4-claro: var(--mes-4-claro);
+  --color-mes-5-claro: var(--mes-5-claro);
   /* El color vigente de la tarjeta (`bg-mes`, `bg-mes-suave`, `bg-mes-banda`, `text-mes-tinta`, `ring-mes/30`…). */
   --color-mes: var(--mes);
   --color-mes-suave: var(--mes-suave);
+  --color-mes-claro: var(--mes-claro);
   --color-mes-banda: var(--mes-banda);
   --color-mes-tinta: var(--mes-tinta);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
@@ -173,32 +194,50 @@
 [data-color-mes="1"] {
   --mes: var(--mes-1);
   --mes-suave: var(--mes-1-suave);
+  --mes-claro: var(--mes-1-claro);
 }
 
 [data-color-mes="2"] {
   --mes: var(--mes-2);
   --mes-suave: var(--mes-2-suave);
+  --mes-claro: var(--mes-2-claro);
 }
 
 [data-color-mes="3"] {
   --mes: var(--mes-3);
   --mes-suave: var(--mes-3-suave);
+  --mes-claro: var(--mes-3-claro);
 }
 
 [data-color-mes="4"] {
   --mes: var(--mes-4);
   --mes-suave: var(--mes-4-suave);
+  --mes-claro: var(--mes-4-claro);
 }
 
 [data-color-mes="5"] {
   --mes: var(--mes-5);
   --mes-suave: var(--mes-5-suave);
+  --mes-claro: var(--mes-5-claro);
 }
 
 [data-color-mes="neutro"] {
   --mes: var(--tinta-suave);
   --mes-suave: var(--mes-neutro-suave);
+  --mes-claro: var(--mes-neutro);
   --mes-banda: var(--mes-neutro);
+  --mes-tinta: var(--tinta);
+}
+
+/*
+ * 08o: una tarjeta cuyo pendiente es TODO sin OC emitida lleva la banda, los recuadros «Entra al stock»/«Por ingresar» y la pastilla de
+ * Stock en el tono claro de su mes, con el título en `tinta` (contraste en `:root`; los rótulos de los recuadros pasan a `tinta` con
+ * `group-data-[sin-oc=todo]:text-tinta`). Va después de `[data-color-mes]` (misma especificidad): gana. Con algo firme, la tarjeta
+ * conserva el color normal del mes.
+ */
+[data-sin-oc="todo"] {
+  --mes-suave: var(--mes-claro);
+  --mes-banda: var(--mes-claro);
   --mes-tinta: var(--tinta);
 }
 
