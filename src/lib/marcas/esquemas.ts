@@ -45,10 +45,15 @@ const tratamientoEspecial = z.boolean("tratamiento_especial debe ser verdadero o
  */
 export const modalidadTratamiento = z.enum(["por_gml", "barrido", "mixta"], MENSAJE_MODALIDAD_INVALIDA);
 
+export const MENSAJE_NOMBRE_FORMULA = "El nombre de la marca no puede empezar con =, + o @.";
+/** Seguridad H1 de la 08n: un nombre que empieza como una fórmula de Excel no se crea desde el importador (solo en el alta rápida). */
+const INICIO_FORMULA = /^[=+@\t\r]/;
+
 /**
  * 08n (§3.3): `POST /api/marcas/alta-rapida`, el alta acotada de una marca para quien importa (los cuatro roles). Solo nombre (normalizado,
  * como en M1/M2) y agrupación; `confirmar_parecida` = «No, es una marca nueva». ESTRICTO: código, tratamiento especial, nota, modalidad y
- * conjunto son configuración de planificación (del planner, en Maestros) y dan `400`. El código se deriva del nombre (`derivarCodigo`).
+ * conjunto son configuración de planificación (del planner, en Maestros) y dan `400`. El código se deriva del nombre (`derivarCodigo`). Un
+ * nombre que, ya normalizado, empieza por `=`, `+`, `@`, tabulador o retorno da `400` (no pasa a los Excel que lo descargan como fórmula).
  */
 export const altaRapidaMarcaSchema = z
   .strictObject(
@@ -59,6 +64,8 @@ export const altaRapidaMarcaSchema = z
     },
     { error: "Aquí solo se elige el nombre y la agrupación de la marca: lo demás lo configura un planner en Maestros." },
   )
+  // Sobre el objeto (sin ruta) para que `leerCuerpo` devuelva el mensaje tal cual, sin el prefijo «nombre: ».
+  .refine((v) => !INICIO_FORMULA.test(v.nombre), { message: MENSAJE_NOMBRE_FORMULA })
   .transform(derivarCodigo);
 export type AltaRapidaMarca = z.output<typeof altaRapidaMarcaSchema>;
 

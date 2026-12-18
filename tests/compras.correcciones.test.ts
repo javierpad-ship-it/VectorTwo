@@ -522,3 +522,79 @@ describe("R15 · contrato del cuerpo", () => {
     expect(importarComprasSchema.safeParse({ modo: "previsualizar", filas }).success).toBe(true);
   });
 });
+
+describe("QA H1 · todo grupo de «por corregir» que ofrece el servidor es corregible", () => {
+  const largo = (letra: string, n: number) => letra.repeat(n);
+  /** La corrección que armaría la pantalla para un grupo: su `donde` tal cual, con una marca elegida. */
+  const correccionDeGrupo = (g: PorCorregirApi): CorreccionImportar => ({ campo: "marca", donde: g.donde as Extract<CorreccionImportar, { campo: "marca" }>["donde"], marca_id: MARCA_08N.brissa });
+
+  it("MARCA de 130 letras y REFERENCIA de 90: los grupos salen, sus correcciones pasan el esquema y se aplican", () => {
+    const marcaLarga = largo("Q", 130);
+    const filas = [fila08n({ marca: marcaLarga }), fila08n({ referencia: largo("R", 90), marca: "" })];
+    const { reporte } = importarPuro(filas);
+    const lote = grupo(reporte, `marca|${marcaLarga}`);
+    const porLaFila = grupo(reporte, "marca|fila:2");
+    expect(lote?.donde).toEqual({ valor: marcaLarga });
+    expect(porLaFila?.donde).toEqual({ fila: 2, referencia: largo("R", 90), linea_ordinal: "1" });
+
+    const correcciones = [correccionDeGrupo(lote as PorCorregirApi), correccionDeGrupo(porLaFila as PorCorregirApi)];
+    const cuerpo = importarComprasSchema.safeParse({ modo: "previsualizar", filas, correcciones });
+    expect(cuerpo.success, JSON.stringify(cuerpo.error?.issues)).toBe(true);
+
+    const corregido = importarPuro(filas, cuerpo.data?.correcciones ?? []).reporte;
+    expect(corregido.correcciones?.descartadas).toEqual([]);
+    expect(corregido.correcciones?.aplicadas.map((a) => [a.clave, a.filas])).toEqual([
+      ["marca|fila:2", 1],
+      [`marca|${marcaLarga}`, 1],
+    ]);
+    expect(linea(corregido, 1)?.marca).toBe("BRISSA");
+    // La fila 2 sigue fuera por su REFERENCIA (no se corrige en pantalla), pero ya no por la marca.
+    expect(omitida(corregido, 2)?.motivo).toBe("referencia_larga");
+    expect(corregido.por_corregir?.some((g) => g.campo === "marca")).toBe(false);
+  });
+
+  it("textos de GML, código de embarque y LINEA_ORDINAL al tope de la celda (300) pasan; uno más, no", () => {
+    const t = largo("G", 300);
+    const gml = { campo: "gml", donde: { valor: { genero: t, mundo: t, linea: t, equivalencia: t } }, genero_mundo_linea_id: NODO_M8.urbano, equivalencia_id: null };
+    const emb = { campo: "embarque", donde: { valor: t, mes: "2026-12" }, embarque_id: null };
+    const fila = { campo: "marca", donde: { fila: 1, referencia: t, linea_ordinal: t }, marca_id: MARCA_08N.brissa };
+    expect(correccionesSchema.safeParse([gml, emb, fila]).success).toBe(true);
+    const pasado = largo("G", 301);
+    expect(correccionesSchema.safeParse([{ ...emb, donde: { valor: pasado, mes: "2026-12" } }]).success).toBe(false);
+    expect(correccionesSchema.safeParse([{ ...fila, donde: { fila: 1, referencia: pasado, linea_ordinal: "1" } }]).success).toBe(false);
+  });
+
+  it("el cuerpo sigue acotado: 2 000 correcciones de GML con los cuatro textos al tope pesan menos que el tope del cuerpo", () => {
+    const t = largo("G", 300);
+    const muchas = Array.from({ length: MAX_CORRECCIONES }, (_, i) => ({
+      campo: "gml",
+      donde: { valor: { genero: `${i}${t}`.slice(0, 300), mundo: t, linea: t, equivalencia: t } },
+      genero_mundo_linea_id: NODO_M8.urbano,
+      equivalencia_id: null,
+    }));
+    expect(correccionesSchema.safeParse(muchas).success).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(muchas), "utf8")).toBeLessThan(3 * 1024 * 1024);
+  });
+});
+
+describe("QA H2 · una corrección por fila es la elección de la persona para esa fila", () => {
+  it("se aplica aunque con el estado fresco la fila ya no falle, y el valor elegido se vuelve a validar", () => {
+    const filas = filas08n();
+    expect(linea(importarPuro(filas).reporte, 2)?.marca).toBe("ALFA"); // la fila 2 entra sin corregir
+    const elegida = importarPuro(filas, [{ campo: "marca", donde: porFila(2), marca_id: MARCA_08N.brissa }]).reporte;
+    expect(linea(elegida, 2)).toMatchObject({ marca: "BRISSA", corregida: ["marca"] });
+    expect(elegida.correcciones?.aplicadas).toEqual([{ clave: "marca|fila:2", campo: "marca", antes: "ALFA", despues: "BRISSA", filas: 1 }]);
+
+    // Si lo elegido ya no vale, no se aplica: la fila entra con lo del archivo y la corrección se descarta.
+    const desactivada = importarPuro(filas, [{ campo: "marca", donde: porFila(2), marca_id: MARCA_08N.brisol }]).reporte;
+    expect(linea(desactivada, 2)?.marca).toBe("ALFA");
+    expect(desactivada.correcciones?.aplicadas).toEqual([]);
+    expect(desactivada.correcciones?.descartadas).toEqual([expect.objectContaining({ clave: "marca|fila:2", campo: "marca" })]);
+  });
+
+  it("en cambio, una por valor no toca la fila que ya no falla", () => {
+    const { reporte } = importarPuro(filas08n(), [{ campo: "marca", donde: { valor: "ALFA" }, marca_id: MARCA_08N.brissa }]);
+    expect(linea(reporte, 2)?.marca).toBe("ALFA");
+    expect(reporte.correcciones?.aplicadas).toEqual([]);
+  });
+});

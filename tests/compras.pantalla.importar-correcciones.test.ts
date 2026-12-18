@@ -7,10 +7,10 @@ import { avisoMesRequerido } from "../src/components/compras/agrupadores/modal-e
 import { textoUsarLlegada } from "../src/components/compras/corrector-llegada";
 import { otrosEmbarques, quinceDelMes, textoCandidatoEmbarque } from "../src/components/compras/corrector-embarque";
 import { valorInicialGml } from "../src/components/compras/corrector-gml";
-import { COLUMNA_CORRECCIONES, libroCorregido, nombreArchivoCorregido } from "../src/components/compras/descarga-corregido";
+import { COLUMNA_CORRECCIONES, libroCorregido, nombreArchivoCorregido, valorCeldaCorregida } from "../src/components/compras/descarga-corregido";
 import { EditorEntregas } from "../src/components/compras/editor-entregas";
 import { lineasGuiaImportar, PUNTOS_GUIA_IMPORTAR, SECCION_GUIA_PLANTILLA } from "../src/components/compras/guia-importar";
-import { GuiaImportar, ordenFocoGrupos, ReporteImportacionCompras } from "../src/components/compras/importar-compras";
+import { AvisoPreviaRehaciendo, GuiaImportar, ordenFocoGrupos, ReporteImportacionCompras } from "../src/components/compras/importar-compras";
 import { CeldaCorregir, PorCorregirImportacion, TEXTO_CORRIGELO_EN_ARCHIVO, TEXTO_NADA_POR_CORREGIR, textoJuntoCon } from "../src/components/compras/por-corregir-importacion";
 import { CAMPOS_COMPRAS, hojaInstrucciones } from "../src/components/compras/plantilla-compras";
 import { compararAplicadoConPrevisto, textoAplicar } from "../src/components/compras/vista-importar";
@@ -33,6 +33,7 @@ import {
   inicialEditorEntregas,
   pendientesDeRevisar,
   previaAutomatica,
+  previaNoSeRehizo,
   repartirIguales,
   sinCorreccion,
   textoAplicarImportacion,
@@ -40,6 +41,7 @@ import {
   textoAvisoSalida,
   textoCorreccionesAplicadas,
   textoEntregas,
+  textoPreviaRehaciendo,
   textoResumenErrores,
   textoRevisarDeNuevo,
   todoEnUnMes,
@@ -55,7 +57,7 @@ import { armarPorCorregir, diagnosticarCorregibles } from "../src/lib/compras/co
 import type { FilaOmitidaCompra, MotivoOmisionCompra, PorCorregirApi, ReporteImportacionComprasApi } from "../src/lib/compras/tipos-api";
 import type { MarcaParecidaApi } from "../src/lib/marcas/tipos-api";
 import { reporteImportacionEjemplo } from "./compras.fixture";
-import { catalogoAgrupadores08n, estado08n, filas08n, MARCA_08N } from "./fixtures/compras-08n";
+import { catalogoAgrupadores08n, estado08n, fila08n, filas08n, MARCA_08N } from "./fixtures/compras-08n";
 
 /**
  * 08n · R23 (pantalla del importador que corrige) y R16 (una sola guía). Funciones puras de `vista-correcciones.ts`, `descarga-corregido.ts` y
@@ -289,6 +291,31 @@ describe("R23 · más de 2 000 filas: [Revisar de nuevo (n)]", () => {
     expect(textoRevisarDeNuevo(3)).toBe("Revisar de nuevo (3)");
   });
 
+  it("QA H5: si la vista previa automática falla, deja de decir «Rehaciendo…» y Aplicar sigue deshabilitado", () => {
+    const firma = "archivo|mapeo|no|marca:BRISA|e0";
+    expect(previaNoSeRehizo(null, firma)).toBe(false);
+    expect(previaNoSeRehizo(firma, firma)).toBe(true);
+    // Otra corrección cambia la firma: se vuelve a pedir y otra vez dice «Rehaciendo…».
+    expect(previaNoSeRehizo(firma, `${firma}|marca:BRISOL`)).toBe(false);
+
+    expect(html(createElement(AvisoPreviaRehaciendo, { fallo: false }))).toContain("Rehaciendo la previsualización con tus correcciones…");
+    const fallo = html(createElement(AvisoPreviaRehaciendo, { fallo: true }));
+    expect(fallo).not.toContain("Rehaciendo");
+    expect(fallo).toContain(textoPreviaRehaciendo(true));
+    expect(textoPreviaRehaciendo(true)).toBe("No se pudo rehacer la previsualización con tus correcciones (el motivo está arriba). Lo que ves no las incluye: pulsa «Previsualizar» para intentarlo de nuevo.");
+    expect(fallo).toContain('aria-live="polite"');
+
+    // El hook anota la firma que falló solo al previsualizar, la limpia al volver a pedir y la pantalla pinta el aviso con ella.
+    const hook = leer("src/components/compras/use-importar-compras.ts");
+    expect(hook).toMatch(/if \(turnos\.vigente\(turno\)\) \{\s*setError\(textoErrorImportar\(e\)\);\s*if \(modo === "previsualizar"\) setFirmaFallida\(firmaCon\(lista, ep\)\);/);
+    expect(hook).toContain('if (modo === "previsualizar") setFirmaFallida(null);');
+    expect(hook).toContain("const noSeRehizo = previaNoSeRehizo(firmaFallida, firmaActual);");
+    expect(leer("src/components/compras/importar-compras.tsx")).toContain("{desactualizada && imp.automatica && <AvisoPreviaRehaciendo fallo={imp.noSeRehizo} />}");
+    // La vista previa sigue sin ser la vigente (la firma no cambió al fallar): Aplicar deshabilitado.
+    const botones = html(createElement(BotonesImportar, { mapeoCompleto: true, enviando: null, previaVigente: false, previaDesactualizada: true, aplicado: false, onEnviar: noop, textoAplicar: "Aplicar" }));
+    expect(botones).toMatch(/<button[^>]*disabled=""[^>]*>Aplicar<\/button>/);
+  });
+
   it("«Aplicar» queda deshabilitado sin una vista previa vigente (la firma ya cambió)", () => {
     const h = html(createElement(BotonesImportar, { mapeoCompleto: true, enviando: null, previaVigente: false, previaDesactualizada: true, aplicado: false, onEnviar: noop, textoAplicar: "Aplicar" }));
     expect(h).toMatch(/<button[^>]*disabled=""[^>]*>Aplicar<\/button>/);
@@ -347,6 +374,35 @@ describe("R23 · «Descargar archivo corregido» (libroCorregido)", () => {
     const col = h[0].indexOf("MARCA");
     expect(h[1][col]).toBe("'=HIPERVINCULO(1)");
     expect(String(h[1][h[0].indexOf(COLUMNA_CORRECCIONES)])).not.toMatch(/^[=+\-@]/);
+  });
+
+  it("QA H6: un código de VIAJE, EMBARQUE o PAQUETE que empieza por `-` va tal cual y se reconoce al reimportar (R9); lo demás sigue con celdaSegura", () => {
+    const h = libroCorregido({
+      archivo,
+      mapeo,
+      campos: CAMPOS_COMPRAS,
+      celdas: [
+        { fila: 1, campo: "embarque", valor: "-261201" },
+        { fila: 1, campo: "marca", valor: "-MARCA" },
+        { fila: 2, campo: "embarque", valor: "=1+1" },
+        { fila: 3, campo: "paquete", valor: "-PQ-1" },
+      ],
+    });
+    const col = (n: string) => h[0].indexOf(n);
+    expect(h[1][col("EMBARQUE")]).toBe("-261201");
+    expect(h[1][col("MARCA")]).toBe("'-MARCA");
+    expect(h[2][col("EMBARQUE")]).toBe("'=1+1"); // no es un código válido: sigue neutralizado
+    expect(h[3][col("PAQUETE")]).toBe("-PQ-1");
+    expect(valorCeldaCorregida("viaje", "-2612")).toBe("-2612");
+    expect(valorCeldaCorregida("viaje", "-26 12")).toBe("'-26 12");
+    expect(valorCeldaCorregida("proveedor", "-X")).toBe("'-X");
+
+    // Reimportar: con la celda tal cual, el embarque «-261201» se reconoce; con el apóstrofo, no.
+    const base = catalogoAgrupadores08n();
+    const cat = { ...base, embarques: [...base.embarques, { id: "e0000000-0000-4000-8000-000000000777", codigo: "-261201", estado: "planificado" as const, viaje_id: null, periodo_llegada: "2026-12", nombre: "Con guion" }] };
+    const fallaEmbarque = (embarque: string) => diagnosticarCorregibles(fila08n({ embarque, llegada: "2026-12" }), estado08n(), cat).fallas.some((f) => f.campo === "embarque");
+    expect(fallaEmbarque(String(h[1][col("EMBARQUE")]))).toBe(false);
+    expect(fallaEmbarque("'-261201")).toBe(true);
   });
 
   it("una columna que no existe y cuyo valor nuevo es vacío no se agrega; el nombre es <archivo>-corregido.xlsx", () => {
@@ -536,7 +592,9 @@ describe("R23 · «Por corregir» y la columna «Corregir»", () => {
     expect(h).toContain(">Corregir<");
     expect(h).toContain("Se corrigen aquí");
     expect(h).toContain(">corregida<");
-    expect(h).toContain("2 fechas se leyeron como su mes");
+    expect(h).toContain("2 fechas se leyeron como su mes: revisa que sea el correcto (la fecha venía en otra forma, como 15/12/2026 o dic-26).");
+    // QA H4: el aviso no culpa a Excel (sale también con formas como 15/12/2026 o dic-26 escritas a mano).
+    expect(h).not.toContain("Excel había cambiado");
     expect(h).not.toMatch(/Fila 7: una fecha se leyó como su mes/);
     // Sin `correccion` (el resultado), la tabla es la de siempre.
     const final = html(createElement(ReporteImportacionCompras, { titulo: "4. Resultado", reporte: { ...reporte, modo: "aplicar" }, nombreArchivo: "a.xlsx" }));

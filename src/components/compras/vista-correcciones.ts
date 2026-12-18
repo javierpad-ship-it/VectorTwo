@@ -114,6 +114,15 @@ export const previaAutomatica = (filas: number): boolean => filas <= UMBRAL_PREV
 
 export const textoRevisarDeNuevo = (n: number): string => `Revisar de nuevo (${formatearNumero(n)})`;
 
+/** QA H5 de la 08n: la vista previa automática con estas correcciones falló (429, 413, 400…): su firma es la de ahora. */
+export const previaNoSeRehizo = (firmaFallida: string | null, firmaActual: string): boolean => firmaFallida !== null && firmaFallida === firmaActual;
+
+/** El texto sobre la vista previa desactualizada (hasta 2 000 filas): se está rehaciendo o, si falló, que no se pudo (el motivo sale arriba). */
+export const textoPreviaRehaciendo = (fallo: boolean): string =>
+  fallo
+    ? "No se pudo rehacer la previsualización con tus correcciones (el motivo está arriba). Lo que ves no las incluye: pulsa «Previsualizar» para intentarlo de nuevo."
+    : "Rehaciendo la previsualización con tus correcciones…";
+
 /** §4.5: «Tienes 4 correcciones sin aplicar. Si sales, se pierden.» */
 export const textoAvisoSalida = (n: number): string => `Tienes ${plural(n, "corrección sin aplicar", "correcciones sin aplicar")}. Si sales, se pierden.`;
 

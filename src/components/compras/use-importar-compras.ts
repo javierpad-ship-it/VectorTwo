@@ -21,6 +21,7 @@ import {
   firmasPorClave,
   pendientesDeRevisar,
   previaAutomatica,
+  previaNoSeRehizo,
   resolucionesDe,
   sinCorreccion,
   type CorreccionImportacion,
@@ -115,6 +116,8 @@ export function useImportarCompras({
   const [correcciones, setCorrecciones] = useState<CorreccionImportacion[]>([]);
   /** 08n: sube cada vez que se crea un maestro desde un corrector (la vista previa anterior deja de valer). */
   const [epoca, setEpoca] = useState(0);
+  /** QA H5 de la 08n: la firma de la última vista previa que falló (429, 413, 400…); la pantalla deja de decir «Rehaciendo…». */
+  const [firmaFallida, setFirmaFallida] = useState<string | null>(null);
   const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
   const completo = mapeoCompleto(mapeo, campos);
@@ -123,6 +126,8 @@ export function useImportarCompras({
   const firmaCon = (lista: readonly CorreccionImportacion[], ep: number) => `${baseFirma}${firmaCorrecciones(lista)}|e${ep}`;
   const firmaActual = firmaCon(correcciones, epoca);
   const previaVigente = previa !== null && previa.firma === firmaActual ? previa : null;
+  // La vista previa con las correcciones de ahora se pidió y falló: la anterior sigue desactualizada (Aplicar deshabilitado) y se dice.
+  const noSeRehizo = previaNoSeRehizo(firmaFallida, firmaActual);
   // 08n: mientras se rehace tras una corrección (o con más de 2 000 filas, hasta [Revisar de nuevo]), se sigue viendo la vista previa anterior,
   // marcada como desactualizada, si es del mismo archivo, hoja, mapeo y modo. Aplicar y la descarga siguen exigiendo la vigente.
   const previaMostrada = previaVigente ?? (previa !== null && final === null && previa.firma.startsWith(baseFirma) ? previa : null);
@@ -161,6 +166,7 @@ export function useImportarCompras({
     // Las correcciones son de esta importación: otro archivo (u otra hoja) empieza sin ellas, y no se pinta una vista previa que iba en camino.
     setCorrecciones([]);
     setEpoca(0);
+    setFirmaFallida(null);
     programador.cancelar();
     turnos.invalidar();
     setEnviando(null);
@@ -202,6 +208,7 @@ export function useImportarCompras({
     const turno = turnos.nuevo();
     setEnviando(modo);
     setError(null);
+    if (modo === "previsualizar") setFirmaFallida(null);
     try {
       const reporte = await importarCompras({
         modo,
@@ -223,7 +230,10 @@ export function useImportarCompras({
         alAplicar?.();
       }
     } catch (e) {
-      if (turnos.vigente(turno)) setError(textoErrorImportar(e));
+      if (turnos.vigente(turno)) {
+        setError(textoErrorImportar(e));
+        if (modo === "previsualizar") setFirmaFallida(firmaCon(lista, ep));
+      }
     } finally {
       if (turnos.vigente(turno)) setEnviando(null);
     }
@@ -304,6 +314,7 @@ export function useImportarCompras({
     maestroCreado,
     reprevisualizar,
     automatica,
+    noSeRehizo,
     pendientes,
     sinAplicar,
     mapeoCompleto: completo,

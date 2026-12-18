@@ -44,6 +44,7 @@ import {
   textoAvisoSalida,
   textoCorreccionesAplicadas,
   textoFechasLeidas,
+  textoPreviaRehaciendo,
   textoResumenErrores,
   textoRevisarDeNuevo,
   UMBRAL_PREVIA_AUTOMATICA,
@@ -374,11 +375,7 @@ export function ImportarCompras({
       {archivo && (
         // Contenedor estable de la vista previa y del resultado (QA 08k, §4.1): no se desmonta al resolver un proveedor; el foco espera aquí.
         <div id={ID_VISTA_PREVIA_IMPORTAR} tabIndex={-1} role="region" aria-label="Previsualización de la importación" aria-busy={ocupado} className="space-y-6 outline-none">
-          {desactualizada && imp.automatica && (
-            <p className="text-sm text-tinta-suave" aria-live="polite">
-              Rehaciendo la previsualización con tus correcciones…
-            </p>
-          )}
+          {desactualizada && imp.automatica && <AvisoPreviaRehaciendo fallo={imp.noSeRehizo} />}
           {desactualizada && !imp.automatica && (
             <Alert tono="aviso">
               La previsualización no incluye tus últimas correcciones: con más de {formatearNumero(UMBRAL_PREVIA_AUTOMATICA)} filas no se rehace sola.{" "}
@@ -456,6 +453,18 @@ export function ImportarCompras({
       )}
       {imp.dialogoConfirmar}
     </div>
+  );
+}
+
+/**
+ * Sobre la vista previa desactualizada (hasta 2 000 filas): «Rehaciendo…» mientras va la petición y, si falló (QA H5 de la 08n: 429, 413,
+ * 400…), que no se pudo rehacer; el motivo sale en el recuadro de error de arriba y «Aplicar» sigue deshabilitado (la firma no cambió).
+ */
+export function AvisoPreviaRehaciendo({ fallo }: { fallo: boolean }) {
+  return (
+    <p className={fallo ? "text-sm text-aviso" : "text-sm text-tinta-suave"} aria-live="polite">
+      {textoPreviaRehaciendo(fallo)}
+    </p>
   );
 }
 
@@ -686,7 +695,7 @@ export function ReporteImportacionCompras({
         {nFechasLeidas > 0 && (
           <details className="text-xs text-tinta-suave">
             <summary className="cursor-pointer">
-              {textoFechasLeidas(nFechasLeidas)} (Excel había cambiado el texto por una fecha): revisa que el mes sea el que querías.
+              {textoFechasLeidas(nFechasLeidas)}: revisa que sea el correcto (la fecha venía en otra forma, como 15/12/2026 o dic-26).
             </summary>
             {fechasLeidas.length > 0 && <p className="mt-1">Filas: {fechasLeidas.map((a) => a.fila).join(", ")}.</p>}
           </details>

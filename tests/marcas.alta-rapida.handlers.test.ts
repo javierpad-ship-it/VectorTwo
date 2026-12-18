@@ -15,7 +15,7 @@ import { POST as crearMarca } from "@/app/api/marcas/route";
 import { POST as importarMarcas } from "@/app/api/marcas/importar/route";
 import { POST as marcasNuevas } from "@/app/api/ventas/marcas-nuevas/route";
 import { epocaMaestros, tieneEpoca } from "@/lib/api/epoca-maestros";
-import { editarMarcaSchema } from "@/lib/marcas/esquemas";
+import { crearMarcaSchema, editarMarcaSchema, MENSAJE_NOMBRE_FORMULA } from "@/lib/marcas/esquemas";
 import { reiniciarLimites } from "@/lib/seguridad/limites-rutas";
 import type { MarcaFila, MarcaParecidaApi } from "@/lib/marcas/tipos-api";
 import { estadoRol } from "./direccion.fake-db";
@@ -192,6 +192,22 @@ describe("R13 · alta rápida de marca", () => {
     const r = await alta({ nombre: "...", agrupacion_marca_id: AGR_08N.valor, confirmar_parecida: true });
     expect(r.status).toBe(400);
     expect((await cuerpo(r)).error).toBe("El nombre de la marca necesita al menos una letra o un número.");
+  });
+
+  it.each(["=SUMA(A1)", "+ALFA", "@marca", "  =hiperv", "\t+X", "\r\n@X", "\t\t=1+1"])("«%s» empieza como una fórmula → 400 y no se crea (seguridad H1)", async (nombre) => {
+    const antes = marcas().length;
+    const r = await alta({ nombre, agrupacion_marca_id: AGR_08N.valor, confirmar_parecida: true });
+    expect(r.status).toBe(400);
+    expect((await cuerpo(r)).error).toBe(MENSAJE_NOMBRE_FORMULA);
+    expect(MENSAJE_NOMBRE_FORMULA).toBe("El nombre de la marca no puede empezar con =, + o @.");
+    expect(marcas().length).toBe(antes);
+  });
+
+  it("con =, + o @ en medio se crea; el esquema compartido de Maestros no cambia", async () => {
+    const r = await alta({ nombre: "A+B @ C=D", agrupacion_marca_id: AGR_08N.valor, confirmar_parecida: true });
+    expect(r.status, JSON.stringify(await r.clone().json())).toBe(201);
+    expect(marcaLlamada("A+B @ C=D")).toBeDefined();
+    expect(crearMarcaSchema.safeParse({ nombre: "=OTRA", agrupacion_marca_id: AGR_08N.valor }).success).toBe(true);
   });
 
   it("agrupación inexistente → 404; desactivada → 409 agrupacion_inactiva", async () => {

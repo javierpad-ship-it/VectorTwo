@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { celdaTexto, MAX_CELDA_NOTA } from "@/lib/api/celdas";
+import { celdaTexto, MAX_CELDA, MAX_CELDA_NOTA } from "@/lib/api/celdas";
 import { mesSchema } from "@/lib/intercompany/esquemas";
 import { normalizarNombre } from "@/lib/arbol/normalizar";
 import { MAX_DESCRIPCION_LINEA, MAX_MODELO_LINEA } from "@/lib/fotos/esquemas";
@@ -510,23 +510,31 @@ const textoCorreccion = (campo: string, min: number, max: number) =>
     .min(min, `Falta ${campo.toLowerCase()}.`)
     .max(max, `${campo} no puede superar ${max} caracteres.`);
 
+/**
+ * Los textos que IDENTIFICAN la celda o la fila del archivo (el valor del lote, la REFERENCIA y la LINEA_ORDINAL, los textos de GML y el código
+ * del embarque tal como vinieron) admiten lo mismo que la celda en `filaImportacionCompraSchema` (`MAX_CELDA`): así todo grupo de «por corregir»
+ * que arma el servidor (con el texto completo de la celda) es corregible (QA H1 de la 08n). Lo que se escribe son ids, meses y unidades, con sus
+ * propios topes. El cuerpo sigue acotado por `MAX_CORRECCIONES` y por `MAX_BYTES_CUERPO`.
+ */
+const MAX_TEXTO_CELDA_CORRECCION = MAX_CELDA;
+
 /** Por valor: el texto de la celda tal como vino (se compara normalizado, §3.4). */
-const correccionPorValor = z.strictObject({ valor: textoCorreccion("El texto corregido", 1, 120) }, { error: MENSAJE_CLAVE_CORRECCION });
+const correccionPorValor = z.strictObject({ valor: textoCorreccion("El texto corregido", 1, MAX_TEXTO_CELDA_CORRECCION) }, { error: MENSAJE_CLAVE_CORRECCION });
 /** Por fila: el número de fila del reporte, con su REFERENCIA y su LINEA_ORDINAL tal como vinieron (si no coinciden, se descarta). */
 const correccionPorFila = z.strictObject(
   {
     fila: z.number("La fila debe ser un número.").int("La fila debe ser un entero.").min(1, "La fila empieza en 1.").max(MAX_FILAS_IMPORTACION, "La fila no existe."),
-    referencia: textoCorreccion("La referencia", 0, MAX_REFERENCIA),
-    linea_ordinal: textoCorreccion("La línea", 0, 20),
+    referencia: textoCorreccion("La referencia", 0, MAX_TEXTO_CELDA_CORRECCION),
+    linea_ordinal: textoCorreccion("La línea", 0, MAX_TEXTO_CELDA_CORRECCION),
   },
   { error: MENSAJE_CLAVE_CORRECCION },
 );
 const textosGml = z.strictObject(
   {
-    genero: textoCorreccion("El género", 0, 120),
-    mundo: textoCorreccion("El mundo", 0, 120),
-    linea: textoCorreccion("La línea", 0, 120),
-    equivalencia: textoCorreccion("La equivalencia", 0, 120),
+    genero: textoCorreccion("El género", 0, MAX_TEXTO_CELDA_CORRECCION),
+    mundo: textoCorreccion("El mundo", 0, MAX_TEXTO_CELDA_CORRECCION),
+    linea: textoCorreccion("La línea", 0, MAX_TEXTO_CELDA_CORRECCION),
+    equivalencia: textoCorreccion("La equivalencia", 0, MAX_TEXTO_CELDA_CORRECCION),
   },
   { error: MENSAJE_CLAVE_CORRECCION },
 );
@@ -576,7 +584,7 @@ export const correccionSchema = z.discriminatedUnion(
       .strictObject(
         {
           campo: z.literal("embarque"),
-          donde: z.strictObject({ valor: textoCorreccion("El código del embarque", 1, 120), mes: mesSchema.nullable() }, { error: MENSAJE_CLAVE_CORRECCION }),
+          donde: z.strictObject({ valor: textoCorreccion("El código del embarque", 1, MAX_TEXTO_CELDA_CORRECCION), mes: mesSchema.nullable() }, { error: MENSAJE_CLAVE_CORRECCION }),
           embarque_id: uuid("El embarque elegido").nullable(),
           paquete_id: uuid("El paquete elegido").nullable().default(null),
         },

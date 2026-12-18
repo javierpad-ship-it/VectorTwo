@@ -1,6 +1,7 @@
 import { descargarLibro } from "@/app/(app)/planificacion/proyeccion/descarga-libro";
 import { nombreBase } from "@/lib/arbol/leer-archivo";
-import type { CeldaCorregidaApi } from "@/lib/compras/tipos-api";
+import { PATRON_CODIGO_AGRUPADOR } from "@/lib/compras/agrupadores/tipos";
+import type { CampoArchivoCompra, CeldaCorregidaApi } from "@/lib/compras/tipos-api";
 import { celdaSegura } from "@/lib/mesa/excel";
 import type { Hoja } from "@/lib/proyeccion/excel";
 import type { ArchivoImportacion, CampoImportador, Mapeo } from "@/components/importador/tipos";
@@ -16,10 +17,19 @@ import type { CampoCompra } from "./use-importar-compras";
  *    la ignora (no está en `CAMPOS_COMPRAS`). Si el archivo ya la traía (un archivo corregido que se vuelve a corregir), una fila con cambios
  *    nuevos la reemplaza y las demás la conservan.
  *  - Lo que viene de la base (los valores nuevos y el texto de CORRECCIONES) va con `celdaSegura` (B4): un nombre que empieza por `=`, `+`, `-`
- *    o `@` no se lee como fórmula.
+ *    o `@` no se lee como fórmula. Salvo los códigos de VIAJE, EMBARQUE y PAQUETE que cumplen `^[A-Z0-9-]{1,30}$` (QA H6): un código que
+ *    empieza por `-` no es una fórmula y, con el apóstrofo, no se reconocería al reimportar el archivo (R9).
  */
 
 export const COLUMNA_CORRECCIONES = "CORRECCIONES";
+
+const CAMPOS_CODIGO: readonly CampoArchivoCompra[] = ["viaje", "embarque", "paquete"];
+
+/** El valor nuevo de una celda: con `celdaSegura`, salvo un código de agrupador válido (va tal cual: `-` no abre una fórmula sin `=`). */
+export function valorCeldaCorregida(campo: CampoArchivoCompra, valor: string): string {
+  if (CAMPOS_CODIGO.includes(campo) && PATRON_CODIGO_AGRUPADOR.test(valor)) return valor;
+  return String(celdaSegura(valor));
+}
 
 /** `<archivo>-corregido.xlsx`. */
 export const nombreArchivoCorregido = (nombre: string): string => `${nombreBase(nombre)}-corregido.xlsx`;
@@ -61,7 +71,7 @@ export function libroCorregido({
       if (!col) continue;
       const antes = original[col] ?? "";
       if (antes === c.valor) continue;
-      fila[col] = String(celdaSegura(c.valor));
+      fila[col] = valorCeldaCorregida(c.campo, c.valor);
       notas.push(`${col}: ${antes === "" ? "(vacía)" : antes} → ${c.valor === "" ? "(vacía)" : c.valor}`);
     }
     if (notas.length > 0) fila[COLUMNA_CORRECCIONES] = String(celdaSegura(notas.join("; ")));

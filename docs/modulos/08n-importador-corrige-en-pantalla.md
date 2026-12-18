@@ -141,11 +141,11 @@ Lo resuelve una sola función pura, `leerMesTolerante(texto, { admiteSerie }): {
 export const MAX_CORRECCIONES = 2_000;
 
 /** Dónde aplica: a las filas con ese texto que fallan por ese campo (lote, §3.4) o a una fila concreta. */
-const porValor = z.strictObject({ valor: texto(1, 120) });                     // texto de la celda tal como vino (se compara normalizado)
+const porValor = z.strictObject({ valor: texto(1, MAX_CELDA) });               // texto de la celda tal como vino (se compara normalizado)
 const porFila = z.strictObject({
   fila: z.number().int().min(1).max(MAX_FILAS_IMPORTACION),                   // número de fila del reporte (1 = primera fila de datos)
-  referencia: texto(0, MAX_REFERENCIA),                                       // REFERENCIA y LINEA_ORDINAL de esa fila, tal como vinieron:
-  linea_ordinal: texto(0, 20),                                                //   si no coinciden, la corrección se descarta (§3.4)
+  referencia: texto(0, MAX_CELDA),                                            // REFERENCIA y LINEA_ORDINAL de esa fila, tal como vinieron:
+  linea_ordinal: texto(0, MAX_CELDA),                                         //   si no coinciden, la corrección se descarta (§3.4)
 });
 
 export const correccionSchema = z.discriminatedUnion("campo", [
@@ -155,7 +155,7 @@ export const correccionSchema = z.discriminatedUnion("campo", [
   z.strictObject({
     campo: z.literal("gml"),
     donde: z.union([
-      z.strictObject({ valor: z.strictObject({ genero: texto(0, 120), mundo: texto(0, 120), linea: texto(0, 120), equivalencia: texto(0, 120) }) }),
+      z.strictObject({ valor: z.strictObject({ genero: texto(0, MAX_CELDA), mundo: texto(0, MAX_CELDA), linea: texto(0, MAX_CELDA), equivalencia: texto(0, MAX_CELDA) }) }),
       porFila,
     ]),
     genero_mundo_linea_id: uuid,
@@ -176,7 +176,7 @@ export const correccionSchema = z.discriminatedUnion("campo", [
   // un paquete abierto de ese embarque, para las filas que entran por el mes de su ingreso propio (I8).
   z.strictObject({
     campo: z.literal("embarque"),
-    donde: z.strictObject({ valor: texto(1, 120), mes: mesSchema.nullable() }),   // mes de la única entrega de la fila; null si no se pudo leer
+    donde: z.strictObject({ valor: texto(1, MAX_CELDA), mes: mesSchema.nullable() }),   // mes de la única entrega de la fila; null si no se pudo leer
     embarque_id: uuid.nullable(),
     paquete_id: uuid.nullable().default(null),                                  // con embarque_id null, tiene que ser null (400)
   }),
@@ -190,6 +190,7 @@ correcciones: z.array(correccionSchema).max(MAX_CORRECCIONES, "Son demasiadas co
 - **`400`** si una corrección está mal formada, si hay dos para el mismo campo y el mismo lugar («Hay dos correcciones de marca para "BRISA": deja una sola.») o si son más de 2 000. Una corrección **por fila** y otra **por valor** del mismo campo pueden convivir: **la de la fila manda** sobre esa fila. Dos de embarque con el mismo código y meses distintos son válidas. `paquete_id` con `embarque_id: null` → `400`.
 - **Por qué `fila` lleva `referencia` y `linea_ordinal`:** el número de fila es estable mientras no cambien el archivo, la hoja ni el mapeo (la firma de la vista previa los incluye), pero si alguien vuelve a mapear columnas, la misma fila podría ser otra. Con esos dos textos el servidor comprueba que corrige la fila que la persona vio.
 - **Topes:** 2 000 cubre de sobra un archivo con muchos errores repetidos (las correcciones en lote valen por todas sus filas). Un archivo con más de 2 000 errores distintos se corrige mejor en Excel.
+- **Los textos que identifican la celda o la fila admiten lo mismo que la celda** (corrección de QA H1, 2026-12-18). El `valor` del lote, la `referencia` y la `linea_ordinal` de una corrección por fila, los cuatro textos de GML y el código del embarque tal como vinieron en el archivo admiten hasta `MAX_CELDA` (300, `src/lib/api/celdas.ts`), el mismo tope con que `filaImportacionCompraSchema` acepta esas celdas. Antes eran 120 (80 la referencia y 20 la línea), y el servidor ofrecía grupos de «Por corregir» con el texto completo de la celda que su propio esquema rechazaba (`400` en bucle: por ejemplo, una MARCA de 130 letras o una REFERENCIA de 90, que igual sale con `referencia_larga`). Lo que se escribe (ids, meses y unidades) conserva sus topes. El cuerpo sigue acotado: la peor corrección (GML con cuatro textos de 300) pesa unos 1,4 kB y 2 000 suman unos 2,8 MB, y todo cuerpo sigue sujeto a `MAX_BYTES_CUERPO` (6 MB → `413`, §4.5).
 
 ### 3.3 Ruta nueva: `POST /api/marcas/alta-rapida`
 
@@ -198,7 +199,7 @@ El alta acotada de una marca para quien importa. Vive bajo `/api/marcas` para he
 | | |
 |---|---|
 | Guard | `requireUser` (los cuatro roles: respuesta 1 de Javier). Después, `frenoDeFrecuencia("alta_rapida", perfil.id)`: grupo nuevo en `LIMITES` con **30 por perfil cada 10 minutos** (el triple de una sesión cargada; un archivo con diez marcas nuevas son diez llamadas). En la misma tanda se actualiza `tests/seg1.limites.test.ts` (M2, §3.10) |
-| Cuerpo | `altaRapidaMarcaSchema = z.strictObject({ nombre, agrupacion_marca_id: uuid, confirmar_parecida: z.boolean().default(false) })`. `nombre` es el de M1/M2 (normalizado: mayúsculas, sin espacios repetidos, 1 a 120). **No admite** código, tratamiento especial, nota, modalidad ni conjunto: son configuración de planificación y siguen siendo del planner en Maestros |
+| Cuerpo | `altaRapidaMarcaSchema = z.strictObject({ nombre, agrupacion_marca_id: uuid, confirmar_parecida: z.boolean().default(false) })`. `nombre` es el de M1/M2 (normalizado: mayúsculas, sin espacios repetidos, 1 a 120). Un nombre que, ya normalizado, empieza por `=`, `+`, `@`, tabulador o retorno da `400` «El nombre de la marca no puede empezar con =, + o @.» (seguridad H1, 2026-12-18; solo en esta ruta, el esquema compartido de Maestros no cambia). **No admite** código, tratamiento especial, nota, modalidad ni conjunto: son configuración de planificación y siguen siendo del planner en Maestros |
 | Qué guarda | `nombre`, `codigo` derivado como en M2 (`derivarCodigo`), `agrupacion_marca_id`, `tratamiento_especial = false`, modalidad nula, sin conjunto, `origen = 'importador_compras'`, `perfil_id` y `usuario_nombre` de quien la crea |
 | `201` | `{ data: MarcaFila }`, la misma forma de `POST /api/marcas`. Para quien no edita maestros, con `sinConfiguracionDePlanificacion` (como el `GET`) |
 
@@ -252,7 +253,7 @@ export type MarcaParecidaApi = {
   - **Por fila:** a esa fila, si coinciden `referencia` y `linea_ordinal`.
   - **Por valor: solo a las filas con ese texto que fallan por ese campo**, como motivo principal o en `tambien` (§3.7). Una fila con el mismo texto que entra bien no se toca. Ejemplo: el embarque EMB-261201 es de diciembre; tiene 10 filas de diciembre que entran y 2 de noviembre que fallan. La corrección `{ valor: "EMB-261201", mes: "2026-11" }` reescribe solo esas 2. La regla vale para todos los campos y limita el alcance de un lote a las filas que ya fallaban.
   - **Embarque:** además del código, la fila tiene que ser del mes de `donde.mes` (el de su única entrega; `null` si no se pudo leer).
-  - **Orden:** (1) se aplican las correcciones por fila; (2) `diagnosticarCorregibles` revisa las filas así corregidas y anota qué campos fallan en cada una; (3) se aplican las correcciones por valor a las filas cuyo campo falla y no tiene corrección por fila (la de la fila manda). Las correcciones por valor de campos distintos no dependen entre sí, porque el diagnóstico revisa cada campo por separado (R11). Si al aplicar, con el estado fresco, una fila ya no falla por ese campo (alguien creó el código entretanto), la corrección no la toca y la fila entra con lo del archivo; `compararAplicadoConPrevisto` lo dice.
+  - **Orden:** (1) se aplican las correcciones por fila; (2) `diagnosticarCorregibles` revisa las filas así corregidas y anota qué campos fallan en cada una; (3) se aplican las correcciones por valor a las filas cuyo campo falla y no tiene corrección por fila (la de la fila manda). Las correcciones por valor de campos distintos no dependen entre sí, porque el diagnóstico revisa cada campo por separado (R11). Si al aplicar, con el estado fresco, una fila ya no falla por ese campo (alguien creó el código entretanto), **una corrección por valor** no la toca y la fila entra con lo del archivo; `compararAplicadoConPrevisto` lo dice. **Una corrección por fila sí se aplica aunque la fila ya no falle** (QA H2, decisión de la ronda de correcciones del 2026-12-18): es la elección explícita de la persona para esa fila, y el valor elegido se vuelve a validar con el estado fresco (si ya no vale, se descarta y la fila entra con lo del archivo).
 - **Por qué reescribir y no inyectar ids:** el resto del importador (clave, huella, clasificación, motivos, columnas de agrupador, avisos, exceso) no cambia ni una línea, y el archivo corregido que se descarga produce exactamente lo mismo al reimportarlo (R9). Funciona porque los nombres de marca son únicos (`marcas_nombre_uniq`), los de género, mundo y línea son únicos en su catálogo, los de equivalencia son únicos en su nodo y los códigos de viaje y embarque son únicos por tipo. R10 lo prueba.
 - **Claves de comparación por valor** (las mismas que el importador usa para buscar): marca, `normalizarNombre`; GML, la cuarteta de `normalizarNombre`; LLEGADA, el texto recortado en mayúsculas; viaje, `normalizarCodigo`; embarque, `normalizarCodigo` y el mes de la fila. **Un texto vacío nunca es lote:** treinta filas sin marca son, casi seguro, treinta productos distintos. Las celdas vacías se corrigen por fila.
 - **Validez, con el estado fresco** (en cada vista previa y otra vez al aplicar):
@@ -320,7 +321,7 @@ corregida?: CampoCorregible[];        // la línea entra gracias a estas correcc
 | Campo | Ayudas | De dónde |
 |---|---|---|
 | `marca` | Hasta 5 `parecidas` (activas primero; una desactivada aparece marcada, porque es la señal más fuerte de duplicado); `existente_inactiva` si el texto es una marca desactivada; `agrupacion_del_archivo` si un archivo viejo trae `AGRUPACION_MARCA` (prellena la agrupación de la marca nueva); `tipo_linea` para avisar que una marca nueva no sirve en `UNA_MARCA`. Cada parecida trae `admite_lote` y `cuenta_como`, calculados en el servidor para todos los roles (I5) | `buscarMarcasParecidas` (§5, R12) |
-| `gml` | Lo que sí se reconoció (prellena la cascada) y hasta 5 nodos sugeridos | El núcleo de puntuación de `src/lib/ventas/sugerir-mapeo.ts` (`similitud`, `crearSugeridor`). Si su tipo de estado no calza con el de compras, se extrae la puntuación a una función común sin cambiar lo que devuelve M5 (sus pruebas quedan intactas) |
+| `gml` | Lo que sí se reconoció (prellena la cascada) y hasta 3 nodos sugeridos (*desvío aceptado en QA*: el tope de 3 es el de M5, `crearSugeridor`, y el respaldo `nodosParecidos` usa el mismo, `MAX_SUGERENCIAS_GML`) | El núcleo de puntuación de `src/lib/ventas/sugerir-mapeo.ts` (`similitud`, `crearSugeridor`). Si su tipo de estado no calza con el de compras, se extrae la puntuación a una función común sin cambiar lo que devuelve M5 (sus pruebas quedan intactas) |
 | `llegada` | `sugerencia`: lo que `leerMesTolerante` alcanzó a entender, si algo (nunca se aplica sola) | §3.1 |
 | `entregas` | Los textos originales de LLEGADA y ENTREGAS, las UNIDADES de la fila y una propuesta: los meses que se pudieron leer, con las unidades que se pudieron leer o vacías | §3.1 |
 | `viaje` | Códigos parecidos (`similitud` sobre el código, hasta 5, sin cancelados) y la propuesta de alta: el código del archivo si cumple `^[A-Z0-9-]{1,30}$` (si no, vacío y se numera solo) y la fecha de inicio (el primer día del mes del código si tiene forma `aamm##`; si no, la menor `FECHA_COMPRA` de esas filas) | `agrupadores` del estado |
@@ -521,7 +522,7 @@ Todos se abren en un `Modal` (pantalla completa en el celular, `pantallaCompleta
   - arma un `.xlsx` con las mismas columnas del archivo subido y **las celdas que el servidor dice que reescribió** (`celdas_corregidas` de la vista previa vigente, §3.5), no con una corrección calculada en el cliente (I7). Los proveedores resueltos van con el nombre elegido (también vienen ahí). Solo se ofrece con una vista previa vigente;
   - si una celda reescrita no tiene columna en el archivo (unas entregas en varias partes en un archivo sin ENTREGAS, un PAQUETE elegido, la MARCA de una línea vieja por agrupación), se agrega la columna con el encabezado de la plantilla;
   - suma una columna final `CORRECCIONES` que dice qué cambió en cada fila («MARCA: BRISA → BRISSA; ENTREGAS: 2026-12-01 → 2026-12:500»). El importador la ignora: no está en `CAMPOS_COMPRAS`;
-  - los textos que vienen de la base van con `celdaSegura` (B4);
+  - los textos que vienen de la base van con `celdaSegura` (B4), salvo los códigos de VIAJE, EMBARQUE y PAQUETE que cumplen `^[A-Z0-9-]{1,30}$`, que van tal cual (QA H6: un código que empieza por `-` no es fórmula y, con el apóstrofo, no se reconocería al reimportar, R9);
   - nombre `<archivo>-corregido.xlsx`, con SheetJS cargado bajo demanda como la plantilla.
 
   Sirve para guardar el trabajo y para que la próxima importación del mismo archivo no repita los errores.
@@ -631,7 +632,7 @@ Archivos de prueba previstos: `tests/compras.correcciones.test.ts` (puras: `leer
     - con más de 2 000 filas, una corrección no pide vista previa, [Revisar de nuevo (n)] cuenta las pendientes y «Aplicar» queda deshabilitado hasta revisar;
     - crear una marca con el mismo texto del archivo no agrega corrección y sí pide una vista previa nueva (M7);
     - el atajo de la compra genera una corrección por fila solo para las filas de esa compra con MARCA vacía que fallan por la marca (filas 51 a 53) (M3).
-24. **R24 · Sin escrituras fuera de lugar** (estáticas). `correcciones-importar.ts` y `parecidas.ts` están en `PUROS`. Fuera de `src/app/api/marcas/**` y de `ventas/marcas-nuevas`, nadie escribe en `marcas`. La ruta nueva figura en `tests/api.guards.*` con `requireUser`.
+24. **R24 · Sin escrituras fuera de lugar** (estáticas). `correcciones-importar.ts` y `parecidas.ts` están en `PUROS`. Fuera de `src/app/api/marcas/**` y de `ventas/marcas-nuevas`, nadie escribe en `marcas` (`tests/marcas.escrituras.estatico.test.ts`; los ayudantes de escritura de `src/lib/marcas/consultas.ts` solo los importan rutas de `src/app/api/marcas/**`). La ruta nueva figura en `tests/api.guards.*` con `requireUser`.
 25. **R25 · El lote solo toca las filas que fallan** (B1, por la ruta).
     - Con `{ campo: "embarque", donde: { valor: "EMB-261201", mes: "2026-11" }, embarque_id: <EMB-261101> }`, cambian solo las filas 48 y 49, que entran con EMB-261101. Las 38 a 47 siguen con EMB-261201, entran igual y no aparecen en `celdas_corregidas`.
     - La fila 50 con `{ valor: "EMB-261201", mes: "2027-01" }`, `embarque_id: <EMB-261201>` y `paquete_id: <PQ-2701>` entra con ese paquete; su grupo trae el candidato (EMB-261201, PQ-2701).
@@ -758,7 +759,7 @@ Se construye con estas si nadie dice otra cosa. Ninguna contradice sus respuesta
 | c | **Una sola fecha en ENTREGAS, sin unidades, es «todo en ese mes»**; varias fechas sin unidades son un error con el editor abierto | Tratar también la primera como error |
 | d | **Si un archivo viejo trae MARCA y AGRUPACION_MARCA, manda MARCA**, con aviso si no coinciden (§3.6) | Rechazar la fila como hoy |
 | e | **La agrupación de la marca nueva se elige siempre, sin opción por defecto** (salvo que el archivo viejo la traiga) | Proponer MID VALUE, como la carga de venta con los comodines |
-| f | **Antes de crear una marca se muestran las parecidas** (umbral 0,75, contiene, o el mismo código con otro nombre) y hay que decir «No, es una marca nueva». El mismo nombre (sin contar tildes ni signos) se usa directamente | Crear sin preguntar |
+| f | **Antes de crear una marca se muestran las parecidas** (umbral 0,75, contiene, o el mismo código con otro nombre) y hay que decir «No, es una marca nueva». El mismo nombre (sin contar tildes ni signos) se usa directamente. *Desvío aceptado en QA:* una señal más, el mismo prefijo de 4 letras con similitud ≥ 0,6 (`UMBRAL_PREFIJO` y `MIN_PREFIJO` en `src/lib/marcas/parecidas.ts`), para que «BRISA» encuentre «BRISSA» aunque la similitud quede bajo 0,75 | Crear sin preguntar |
 | g | **Las marcas que crean los compradores cuentan desde ya**; el planner las revisa después con el chip «Creadas al importar» | Que queden pendientes de aprobación |
 | h | **Corrección en lote por texto igual** (sin distinguir mayúsculas ni espacios), **solo sobre las filas que fallan por ese campo**; el embarque, por código y mes; nunca para celdas vacías; cada fila puede tener su excepción | Solo correcciones por fila |
 | i | **Embarque nuevo con el Ingreso CD propuesto el día 15** del mes de las filas, editable | El primer o el último día del mes |
