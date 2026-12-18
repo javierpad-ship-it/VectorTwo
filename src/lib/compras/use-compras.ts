@@ -7,7 +7,7 @@ import { useColeccion } from "@/lib/use-coleccion";
 import { useCatalogo } from "@/lib/catalogos/use-catalogo";
 import { useAccion, useLectura, type ErrorAccion } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
 import type { ProveedorListadoApi } from "@/lib/proveedores/tipos-api";
-import type { ConfirmarCuerpo, CrearCompraCuerpo, EditarCompraCuerpo, GuardarLineaCuerpo } from "./esquemas";
+import type { ConfirmarCuerpo, CorreccionImportar, CrearCompraCuerpo, EditarCompraCuerpo, GuardarLineaCuerpo } from "./esquemas";
 import type {
   AprobadoresApi,
   CambiarEtapaCuerpo,
@@ -144,6 +144,8 @@ export const importarCompras = (cuerpo: {
   archivo_nombre?: string;
   motivo?: string;
   resoluciones_proveedor?: ResolucionProveedorCuerpo[];
+  /** 08n (§3.2): las correcciones hechas en pantalla (marca, GML, llegada, entregas, viaje y embarque). Hasta 2 000. */
+  correcciones?: CorreccionImportar[];
 }) => api.post<ReporteImportacionComprasApi>(URL_IMPORTAR_COMPRAS, cuerpo);
 
 // ─── Captura manual, edición y confirmación (ficha 08g, `0.13.1`) ───

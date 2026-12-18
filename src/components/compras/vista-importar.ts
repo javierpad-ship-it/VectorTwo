@@ -197,19 +197,25 @@ export function accionFocoImportador(e: { pendiente: boolean; ocupado: boolean; 
 }
 
 /**
- * R9 (pantalla): compara lo aplicado con lo que mostraba la vista previa. Aplicar vuelve a evaluar con el estado fresco, en los dos sentidos:
- *  - filas que la vista previa dejaba fuera por el proveedor y que entraron (alguien completó el contacto entretanto): «Se importaron 4 filas
- *    más de las que mostraba la vista previa: el proveedor completó su contacto entretanto.»;
+ * R9 (pantalla) y R18 de la 08n: compara lo aplicado con lo que mostraba la vista previa. Aplicar vuelve a evaluar con el estado fresco, en
+ * los dos sentidos:
+ *  - filas que la vista previa dejaba fuera y que entraron. Si su motivo era de proveedor (alguien completó el contacto entretanto), «Se
+ *    importaron 4 filas más de las que mostraba la vista previa: el proveedor completó su contacto entretanto.»; si era cualquier otro (08n:
+ *    alguien creó la marca, el viaje o el embarque, o activó lo que faltaba), «Se importaron 2 filas más de las que mostraba la vista previa:
+ *    lo que les faltaba se creó o se corrigió entretanto.»;
  *  - filas que la vista previa dejaba entrar y quedaron fuera: «Quedaron fuera 2 filas que la vista previa dejaba entrar: <motivo> (2).»
  * Vacío si coinciden.
  */
 export function compararAplicadoConPrevisto(previsto: Pick<ReporteImportacionComprasApi, "omitidas">, aplicado: Pick<ReporteImportacionComprasApi, "omitidas">): string[] {
   const antes = new Map(previsto.omitidas.map((o) => [o.fila, o.motivo]));
   const despues = new Map(aplicado.omitidas.map((o) => [o.fila, o.motivo]));
-  const mas = [...antes].filter(([fila, motivo]) => MOTIVOS_PROVEEDOR_POR_RESOLVER.has(motivo) && !despues.has(fila)).length;
+  const entraron = [...antes].filter(([fila]) => !despues.has(fila));
+  const mas = entraron.filter(([, motivo]) => MOTIVOS_PROVEEDOR_POR_RESOLVER.has(motivo)).length;
+  const masOtras = entraron.length - mas;
   const menos = [...despues].filter(([fila]) => !antes.has(fila));
   const textos: string[] = [];
   if (mas > 0) textos.push(`Se importaron ${mas === 1 ? "1 fila más" : `${mas} filas más`} de las que mostraba la vista previa: el proveedor completó su contacto entretanto.`);
+  if (masOtras > 0) textos.push(`Se importaron ${masOtras === 1 ? "1 fila más" : `${masOtras} filas más`} de las que mostraba la vista previa: lo que les faltaba se creó o se corrigió entretanto.`);
   if (menos.length > 0) {
     const porMotivo = new Map<MotivoOmisionCompra, number>();
     for (const [, motivo] of menos) porMotivo.set(motivo, (porMotivo.get(motivo) ?? 0) + 1);

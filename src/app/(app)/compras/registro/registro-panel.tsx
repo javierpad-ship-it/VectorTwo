@@ -387,6 +387,8 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
         </div>
         <ImportarCompras
           puedeCargaInicial={puedeImportar(rol, true)}
+          perfilId={perfilId}
+          veModalidadMarcas={puedeEscribir}
           onImportado={() => void recargarTodo()}
           onAplicado={() => irA({ ...parametros, importar: false, hueco: null }, "push")}
         />

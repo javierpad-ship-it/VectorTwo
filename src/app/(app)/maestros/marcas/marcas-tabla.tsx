@@ -36,6 +36,7 @@ import {
   type MarcaConGml,
   type ModalidadEfectiva,
 } from "@/components/marcas/tipos-m2b";
+import { creadasAlImportarPrimeroNuevas, esCreadaAlImportar, ETIQUETA_CREADAS_AL_IMPORTAR, FILTRO_CREADAS_AL_IMPORTAR, textoAutoriaMarca } from "@/components/marcas/autoria-marca";
 import { EditarMarcaDialogo, MAX_NOTA } from "./editar-marca-dialogo";
 import { CrearConjuntoDialogo } from "./crear-conjunto-dialogo";
 
@@ -158,7 +159,7 @@ export function MarcasTabla({
   // ─── Filtros en memoria ───
   const base = mostrarInactivos ? marcas : marcas.filter((m) => m.activo);
   const porAgrupacion = new Map<string, number>();
-  const conteo = { tratamiento: 0, porGml: 0, barrido: 0, mixta: 0, pendientes: 0, enConjunto: 0, cabezas: 0 };
+  const conteo = { tratamiento: 0, porGml: 0, barrido: 0, mixta: 0, pendientes: 0, enConjunto: 0, cabezas: 0, alImportar: 0 };
   for (const m of base) {
     porAgrupacion.set(m.agrupacion_marca_id, (porAgrupacion.get(m.agrupacion_marca_id) ?? 0) + 1);
     if (m.tratamiento_especial) conteo.tratamiento++;
@@ -168,6 +169,7 @@ export function MarcasTabla({
     if (estaPendiente(m)) conteo.pendientes++;
     if (m.conjunto_marca_id) conteo.enConjunto++;
     if (m.miembros > 0) conteo.cabezas++;
+    if (esCreadaAlImportar(m)) conteo.alImportar++;
   }
   const chips: ChipItem<string>[] = [
     { id: FILTRO_TODAS, label: "Todas", conteo: base.length },
@@ -179,6 +181,8 @@ export function MarcasTabla({
     { id: FILTRO_PENDIENTES, label: "Pendientes", conteo: conteo.pendientes },
     { id: FILTRO_EN_CONJUNTO, label: "En conjunto", conteo: conteo.enConjunto },
     { id: FILTRO_CABEZAS, label: "Cabezas", conteo: conteo.cabezas },
+    // 08n (§4.6): las que dio de alta el importador de compras, de la más nueva a la más vieja.
+    { id: FILTRO_CREADAS_AL_IMPORTAR, label: ETIQUETA_CREADAS_AL_IMPORTAR, conteo: conteo.alImportar },
   ];
   // Si la agrupación filtrada dejó de ser visible (se apagó "Mostrar inactivos"), se vuelve a "todas" sin efectos.
   const chipVigente = chips.some((c) => c.id === filtroChip) ? filtroChip : FILTRO_TODAS;
@@ -203,15 +207,15 @@ export function MarcasTabla({
         return Boolean(m.conjunto_marca_id);
       case FILTRO_CABEZAS:
         return m.miembros > 0;
+      case FILTRO_CREADAS_AL_IMPORTAR:
+        return esCreadaAlImportar(m);
       default:
         return m.agrupacion_marca_id === chipVigente;
     }
   }
 
-  const filas = ordenarMarcas(
-    base.filter(pasaChip).filter((m) => (consulta ? m.nombre.includes(consulta) || (consultaCodigo !== "" && m.codigo.includes(consultaCodigo)) : true)),
-    orden
-  ) as MarcaConGml[];
+  const filtradas = base.filter(pasaChip).filter((m) => (consulta ? m.nombre.includes(consulta) || (consultaCodigo !== "" && m.codigo.includes(consultaCodigo)) : true));
+  const filas = (chipVigente === FILTRO_CREADAS_AL_IMPORTAR ? creadasAlImportarPrimeroNuevas(filtradas) : ordenarMarcas(filtradas, orden)) as MarcaConGml[];
 
   async function ejecutar(accion: () => Promise<unknown>) {
     setOcupado(true);
@@ -350,7 +354,15 @@ export function MarcasTabla({
       clave: "nombre",
       titulo: "Nombre",
       ordenable: true,
-      render: (m) => <span className={`font-medium ${m.vigente ? "" : "opacity-60"}`}>{m.nombre}</span>,
+      render: (m) => {
+        const autoria = textoAutoriaMarca(m);
+        return (
+          <span className="flex flex-col">
+            <span className={`font-medium ${m.vigente ? "" : "opacity-60"}`}>{m.nombre}</span>
+            {autoria && <span className="text-[11px] text-tinta-suave">{autoria}</span>}
+          </span>
+        );
+      },
     },
     {
       clave: "agrupacion",

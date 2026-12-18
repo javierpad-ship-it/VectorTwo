@@ -10,16 +10,23 @@ import { ModalFormulario } from "./modal-formulario";
 import { pideRelectura, textoErrorAccion } from "./vista-errores";
 import { etiquetaAsignable, sugerirCodigo } from "./vista-agrupadores";
 
+/** 08n: con qué se abre el formulario al crear (desde el corrector del importador): todo editable. */
+export type InicialViaje = { codigo?: string | null; nombre?: string; inicio?: string | null; nota?: string };
+
 /**
  * Crear o editar un viaje de compras (ficha 08b §4.3). Al crear, el código se propone `aamm##` con el mes de inicio y se puede editar; el
  * responsable es obligatorio (comprador o administrador activos; el planner no). Los tres roles lo usan, también con el viaje cerrado; un
  * viaje cancelado no se edita. Cerrar, reabrir y cancelar van aparte (solo admin y planner).
+ *
+ * 08n (§4.3): `inicial` prellena el alta desde el corrector del importador (el código del archivo, el nombre, la fecha de inicio y la nota
+ * «Creado al importar …»). Sin la prop, el formulario no cambia.
  */
 export function ModalViaje({
   viaje,
   asignables,
   perfilId,
   codigosExistentes,
+  inicial,
   onCerrar,
   onGuardado,
   onRecargar,
@@ -30,6 +37,8 @@ export function ModalViaje({
   /** Quien abre el formulario: si es asignable, es el responsable propuesto al crear. */
   perfilId: string;
   codigosExistentes: readonly string[];
+  /** 08n: prellenado del alta (solo al crear). */
+  inicial?: InicialViaje;
   onCerrar: () => void;
   onGuardado: (v: ViajeApi, creado: boolean) => void | Promise<void>;
   onRecargar?: () => void | Promise<void>;
@@ -37,14 +46,15 @@ export function ModalViaje({
   const edita = viaje !== null;
   const accion = useAccion();
   const [aviso, setAviso] = useState<string | null>(null);
+  const desde = viaje === null ? inicial : undefined;
   const [form, setForm] = useState(() => ({
-    codigo: null as string | null,
-    nombre: viaje?.nombre ?? "",
+    codigo: (desde?.codigo ?? null) as string | null,
+    nombre: viaje?.nombre ?? desde?.nombre ?? "",
     destino: viaje?.destino ?? "",
-    inicio: viaje?.fecha_inicio ?? "",
+    inicio: viaje?.fecha_inicio ?? desde?.inicio ?? "",
     fin: viaje?.fecha_fin ?? "",
     responsable: viaje?.responsable?.perfil_id ?? (asignables.some((a) => a.perfil_id === perfilId) ? perfilId : ""),
-    nota: viaje?.nota ?? "",
+    nota: viaje?.nota ?? desde?.nota ?? "",
   }));
   const poner = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => {
     setAviso(null);

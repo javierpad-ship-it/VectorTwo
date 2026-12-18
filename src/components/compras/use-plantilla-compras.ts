@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { descargarLibro } from "@/app/(app)/planificacion/proyeccion/descarga-libro";
+import { construirHojaLibro, nombreHojaValido } from "@/app/(app)/planificacion/proyeccion/descarga-libro";
 import { api } from "@/lib/api-client";
 import { CATALOGOS, type ClaveCatalogo, type DatosCatalogo } from "@/lib/catalogos/cache-catalogos";
 import { useDuenoCatalogos } from "@/lib/catalogos/contexto";
@@ -11,13 +11,35 @@ import type { OpcionesAgrupadoresApi } from "@/lib/compras/agrupadores/tipos-api
 import { URL_PROVEEDORES_ACTIVOS } from "@/lib/compras/use-compras";
 import { mensajeError } from "@/lib/formato";
 import type { ProveedorListadoApi } from "@/lib/proveedores/tipos-api";
-import { leerCatalogoPlantilla, libroPlantillaCompras, NOMBRE_PLANTILLA_COMPRAS, textoPlantillaIncompleta } from "./plantilla-compras";
+import type { Hoja } from "@/lib/proyeccion/excel";
+import { celdasTextoPlantilla, leerCatalogoPlantilla, libroPlantillaCompras, NOMBRE_PLANTILLA_COMPRAS, textoPlantillaIncompleta } from "./plantilla-compras";
+
+/**
+ * Escribe y descarga el libro de la plantilla. Como `descargarLibro`, pero la hoja COMPRAS lleva LLEGADA y ENTREGAS en formato Texto, con
+ * celdas vacías de texto creadas de antemano (08n §4.7, I4: `celdasTextoPlantilla`).
+ */
+async function descargarPlantilla(hojas: Record<string, Hoja>): Promise<void> {
+  const XLSX = await import("xlsx");
+  const libro = XLSX.utils.book_new();
+  for (const [nombre, filas] of Object.entries(hojas)) {
+    const hoja = construirHojaLibro(XLSX, filas);
+    if (nombre === "COMPRAS") celdasTextoPlantilla(XLSX.utils, hoja, (filas[0] ?? []).map((c) => String(c ?? "")));
+    XLSX.utils.book_append_sheet(libro, hoja, nombreHojaValido(nombre));
+  }
+  const bytes = XLSX.write(libro, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  const enlace = document.createElement("a");
+  enlace.href = url;
+  enlace.download = NOMBRE_PLANTILLA_COMPRAS;
+  enlace.click();
+  URL.revokeObjectURL(url);
+}
 
 export type AvisoPlantilla = { tono: "aviso" | "alerta"; texto: string };
 
 /**
- * «Descargar plantilla (Excel)» de compras: lee los catálogos de quien descarga (los mismos de la captura manual: árbol, marcas,
- * agrupaciones y tiendas desde la caché de catálogos de la pestaña; proveedores activos y viajes/embarques de sus rutas, todas de lectura
+ * «Descargar plantilla (Excel)» de compras: lee los catálogos de quien descarga (los mismos de la captura manual: árbol, marcas
+ * y tiendas desde la caché de catálogos de la pestaña; proveedores activos y viajes/embarques de sus rutas, todas de lectura
  * para los tres roles), arma el libro (`libroPlantillaCompras`) y lo descarga con SheetJS en el navegador. Un catálogo que no carga no
  * bloquea la descarga: sale sin su hoja, con la nota en INSTRUCCIONES y un aviso en pantalla. Un fallo al generar el archivo se muestra.
  */
@@ -39,13 +61,12 @@ export function usePlantillaCompras() {
       const catalogo = await leerCatalogoPlantilla({
         arbol: desdeCatalogos("arbol_inactivos"),
         marcas: desdeCatalogos("marcas"),
-        agrupaciones: desdeCatalogos("agrupaciones_marca"),
         tiendas: desdeCatalogos("tiendas_destino"),
         proveedores: () => api.get<ProveedorListadoApi[]>(URL_PROVEEDORES_ACTIVOS),
         agrupadores: () => api.get<OpcionesAgrupadoresApi>(URL_OPCIONES),
       });
       const { hojas, faltan } = libroPlantillaCompras({ cargaInicial, catalogo });
-      await descargarLibro(hojas, NOMBRE_PLANTILLA_COMPRAS);
+      await descargarPlantilla(hojas);
       if (faltan.length > 0) setAviso({ tono: "aviso", texto: textoPlantillaIncompleta(faltan) });
     } catch (e) {
       setAviso({ tono: "alerta", texto: `No se pudo generar la plantilla: ${mensajeError(e)}` });

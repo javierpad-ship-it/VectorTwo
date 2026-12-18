@@ -588,7 +588,7 @@ describe("R16 · plantilla", () => {
       expect(texto).not.toContain("se crea al aplicar");
     }
     expect(TEXTO_COLUMNA_PROVEEDOR).toContain("columna CONTACTO PARA COMPRAS = Sí");
-    const { hojas } = libroPlantillaCompras({ cargaInicial: false, catalogo: { arbol: null, marcas: null, agrupaciones: null, tiendas: null, proveedores, agrupadores: null } });
+    const { hojas } = libroPlantillaCompras({ cargaInicial: false, catalogo: { arbol: null, marcas: null, tiendas: null, proveedores, agrupadores: null } });
     expect(hojas.PROVEEDORES[0]).toContain("CONTACTO PARA COMPRAS");
   });
 });

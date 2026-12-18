@@ -89,6 +89,21 @@ export function camposEmbarque(base: string, { edita, esLocal }: { edita: boolea
   ];
 }
 
+/** 08n: con qué se abre el formulario al crear (desde el corrector del importador): todo editable. */
+export type InicialEmbarque = { codigo?: string | null; nombre?: string; llegada?: string | null; tipo?: TipoEmbarque; nota?: string };
+
+/**
+ * 08n (§4.3): el aviso de `mesRequerido` si las fechas dejan el ingreso al stock fuera del mes de las filas (vacío = el día del Ingreso CD).
+ * Avisa, no impide: el embarque puede ser de verdad de otro mes. `null` si cae en ese mes o aún no hay Ingreso CD.
+ */
+export function avisoMesRequerido(requerido: { mes: string; filas: number } | null | undefined, fechas: { llegada: string; ingreso: string }): string | null {
+  if (!requerido) return null;
+  const ingreso = fechas.ingreso || fechas.llegada;
+  if (ingreso === "" || ingreso.slice(0, 7) === requerido.mes) return null;
+  const filas = requerido.filas === 1 ? "La fila llega" : `Las ${requerido.filas} filas llegan`;
+  return `${filas} en ${requerido.mes}: el ingreso al stock tiene que caer en ese mes o no ${requerido.filas === 1 ? "entrará" : "entrarán"}.`;
+}
+
 /**
  * Crear o editar un embarque (ficha 08b §4.1 y §4.2; 08b-1b §4.3). Al crear, el código se propone `aamm##` (el mes del Ingreso CD) y se
  * puede editar; si no se toca, se manda vacío y el servidor lo numera. Al crear se escriben las fechas por hito (Zarpe, Arribo, Ingreso CD
@@ -98,6 +113,9 @@ export function camposEmbarque(base: string, { edita, esLocal }: { edita: boolea
  *
  * Si el viaje todavía no existe, «Nuevo viaje» junto al selector abre el formulario de viaje encima (hermano de este, no dentro: los dos son
  * `<form>`); al guardarlo queda elegido sin perder lo escrito aquí (pedido de Javier del 2026-12-11).
+ *
+ * 08n (§4.3): `inicial` prellena el alta desde el corrector del importador (código, nombre, Ingreso CD, tipo y nota) y `mesRequerido` avisa si
+ * el ingreso al stock queda fuera del mes de las filas. Sin las props, el formulario no cambia.
  */
 export function ModalEmbarque({
   embarque,
@@ -108,6 +126,8 @@ export function ModalEmbarque({
   origenes = [],
   codigosExistentes,
   viajeInicial = null,
+  inicial,
+  mesRequerido,
   onCerrar,
   onGuardado,
   onRecargar,
@@ -126,6 +146,10 @@ export function ModalEmbarque({
   codigosExistentes: readonly string[];
   /** Viaje con que se abre el formulario al crear (el viaje activo o el viaje desde el que se crea). */
   viajeInicial?: string | null;
+  /** 08n: prellenado del alta (solo al crear). */
+  inicial?: InicialEmbarque;
+  /** 08n: el mes en que llegan las filas del importador y cuántas son (aviso si el ingreso al stock cae en otro mes). */
+  mesRequerido?: { mes: string; filas: number } | null;
   onCerrar: () => void;
   /** `aviso` es un problema que no impidió crear (p. ej. no se pudo marcar «ya ocurrió»). */
   onGuardado: (e: EmbarqueApi | EmbarqueDetalleApi, creado: boolean, aviso?: string | null) => void | Promise<void>;
@@ -141,10 +165,11 @@ export function ModalEmbarque({
   // UX 10 · A5: tras el primer intento, los errores por campo son los de la validación viva (al corregir, el campo pierde su rojo).
   const [intento, setIntento] = useState(false);
   const [ahora] = useState(() => ahoraEnLima());
+  const desde = embarque === null ? inicial : undefined;
   const [form, setForm] = useState(() => ({
-    codigo: null as string | null,
-    nombre: embarque?.nombre ?? "",
-    tipo: (embarque?.tipo ?? "importacion") as TipoEmbarque,
+    codigo: (desde?.codigo ?? null) as string | null,
+    nombre: embarque?.nombre ?? desde?.nombre ?? "",
+    tipo: (embarque?.tipo ?? desde?.tipo ?? "importacion") as TipoEmbarque,
     viaje: embarque ? (embarque.viaje?.id ?? "") : (viajeInicial ?? ""),
     responsable: embarque?.responsable_efectivo?.origen === "propio" ? embarque.responsable_efectivo.perfil_id : "",
     referencia: embarque?.referencia_logistica ?? "",
@@ -152,12 +177,12 @@ export function ModalEmbarque({
     origen: embarque?.origen ?? "",
     zarpe: "",
     arribo: "",
-    llegada: "",
+    llegada: desde?.llegada ?? "",
     inicioFecha: "",
     inicioHora: "",
     ingreso: "",
     ocurrido: "" as "" | HitoConfirmable,
-    nota: embarque?.nota ?? "",
+    nota: embarque?.nota ?? desde?.nota ?? "",
   }));
   const poner = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => {
     setForm((f) => ({ ...f, [k]: v }));
@@ -177,6 +202,7 @@ export function ModalEmbarque({
   const sugerenciasOrigen = [...new Set([...origenes, ...ORIGENES_HABITUALES])];
 
   // Avisos de orden (no bloquean; la salida posterior al Ingreso CD sí, y se dice al guardar).
+  const avisoMes = edita ? null : avisoMesRequerido(mesRequerido, { llegada: form.llegada, ingreso: form.ingreso });
   const ordenAviso = edita ? [] : ordenDeFechasRoto({ zarpe: form.zarpe || null, arribo: esLocal ? null : form.arribo || null, ingreso_cd: form.llegada || null, inicio_operativo: form.inicioFecha || null, ingreso_stock: form.ingreso || null });
 
   /** Lo que impide marcar «ya ocurrió» (falta la fecha de ese hito o es futura), o `null`. */
@@ -433,6 +459,11 @@ export function ModalEmbarque({
                 </div>
               )}
             </div>
+            {avisoMes && (
+              <p className="text-xs font-medium text-alerta" aria-live="polite">
+                ⚠ {avisoMes} Se guarda igual.
+              </p>
+            )}
             {ordenAviso.length > 0 && (
               <ul className="space-y-1 text-xs text-alerta" aria-live="polite">
                 {ordenAviso.map((t) => (

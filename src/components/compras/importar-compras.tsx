@@ -23,11 +23,32 @@ import {
   type LineaImportacionApi,
   type NoAplicadaImportacionApi,
   type OcImportacionApi,
+  type PorCorregirApi,
   type ReporteImportacionComprasApi,
 } from "@/lib/compras/tipos-api";
-import { formatearNumero, plural } from "@/lib/formato";
+import { formatearNumero, mensajeError, plural } from "@/lib/formato";
+import { DialogoConfirmar } from "@/components/ui/dialogo-confirmar";
 import { useProveedoresActivos } from "@/lib/compras/use-compras";
 import { ATRIBUTO_FOCO_BLOQUE, ATRIBUTO_FOCO_TARJETA, ID_BLOQUE_POR_RESOLVER, ID_VISTA_PREVIA_IMPORTAR, ResolverProveedoresImportacion } from "./resolver-proveedores-importacion";
+import type { ContextoCorrector } from "./corrector-comun";
+import { descargarArchivoCorregido } from "./descarga-corregido";
+import { PUNTOS_GUIA_IMPORTAR, TITULO_GUIA_IMPORTAR } from "./guia-importar";
+import { ATRIBUTO_FOCO_GRUPO, CeldaCorregir, claveFocoFila, CorrectorDeGrupo, PorCorregirImportacion, type Apertura } from "./por-corregir-importacion";
+import { useGuardiaSalida } from "./use-guardia-salida";
+import {
+  correccionesPorFila,
+  filasCorregiblesAqui,
+  gruposEnTarjeta,
+  gruposPorFila,
+  textoAplicarImportacion,
+  textoAvisoSalida,
+  textoCorreccionesAplicadas,
+  textoFechasLeidas,
+  textoResumenErrores,
+  textoRevisarDeNuevo,
+  UMBRAL_PREVIA_AUTOMATICA,
+  type CorreccionPantalla,
+} from "./vista-correcciones";
 import { useRecomprobarContacto } from "./use-recomprobar-contacto";
 import { mesCorto, unidades } from "./formato";
 import { ReporteAgrupadoresCompras } from "./reporte-agrupadores-compras";
@@ -44,7 +65,6 @@ import {
   ETIQUETA_MOTIVO_OMISION_COMPRA,
   filasPorResolver,
   siguientePorResolver,
-  textoAplicar,
   totalesOc,
 } from "./vista-importar";
 
@@ -139,15 +159,30 @@ function mensajeConfirmarAplicar(nombre: string, r: ReporteImportacionComprasApi
  * completa su contacto; la previsualización se rehace sola. «Aplicar» sigue habilitado (esas filas no entran) y, al aplicar, se dice si lo
  * aplicado difiere de lo previsto.
  */
-export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = true }: { onAplicado: () => void; onImportado?: () => void; puedeCargaInicial?: boolean }) {
+export function ImportarCompras({
+  onAplicado,
+  onImportado,
+  puedeCargaInicial = true,
+  perfilId = "",
+  veModalidadMarcas = false,
+}: {
+  onAplicado: () => void;
+  onImportado?: () => void;
+  puedeCargaInicial?: boolean;
+  /** 08n: quien importa (el responsable propuesto al crear un viaje desde un corrector). */
+  perfilId?: string;
+  /** 08n: admin, planner y gerente (el buscador de marcas puede decir «no admite UNA_MARCA»). */
+  veModalidadMarcas?: boolean;
+}) {
   // 08h: la casilla arranca desmarcada (la carga inicial se salta JPA y SA); quien no puede nunca manda `carga_inicial`.
   const [marcada, setMarcada] = useState(false);
   const [motivo, setMotivo] = useState("");
   const cargaInicial = puedeCargaInicial && marcada;
   const imp = useImportarCompras({ campos: CAMPOS, cargaInicial, motivo, confirmarAplicar: (nombre, r) => mensajeConfirmarAplicar(nombre, r, cargaInicial, !puedeCargaInicial), alAplicar: onImportado });
-  const { archivo, previa, previaVigente, final } = imp;
+  const { archivo, previaVigente, previaMostrada, final } = imp;
   const plantilla = usePlantillaCompras();
-  const porResolver = useMemo(() => previaVigente?.reporte.proveedores_por_resolver ?? [], [previaVigente]);
+  // 08n: mientras se rehace tras una corrección se sigue viendo la vista previa anterior (desactualizada), con sus proveedores por resolver.
+  const porResolver = useMemo(() => previaMostrada?.reporte.proveedores_por_resolver ?? [], [previaMostrada]);
   // Los activos para «Elegir otro proveedor…», solo si hay algo por resolver.
   const activos = useProveedoresActivos(porResolver.length > 0 && !final);
   const opcionesActivos = useMemo(() => (activos.datos ? activos.datos.map((p) => ({ id: p.id, nombre: p.nombre, contacto_compras: p.contacto_compras })) : null), [activos.datos]);
@@ -158,14 +193,27 @@ export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = t
   useRecomprobarContacto(final ? [] : idsSinContacto, () => setCambioEn(previaVigente?.firma ?? null));
   const ocupado = imp.enviando !== null;
   const diferencias = final && imp.previsto ? compararAplicadoConPrevisto(imp.previsto, final) : [];
+  // 08n (§4.5): con correcciones hechas y sin aplicar, salir de la pantalla pregunta antes.
+  const guardia = useGuardiaSalida(imp.sinAplicar > 0);
+  const [descargando, setDescargando] = useState(false);
+  const [abierto, setAbierto] = useState<Apertura | null>(null);
+
+  const reporteMostrado = previaMostrada?.reporte ?? null;
+  const porCorregir = useMemo(() => reporteMostrado?.por_corregir ?? [], [reporteMostrado]);
+  // El orden de lo enfocable tras una corrección: las tarjetas de «Por corregir» y luego las filas de la tabla con algo que corregir aquí.
+  const ordenFoco = useMemo(() => ordenFocoGrupos(porCorregir, reporteMostrado?.omitidas ?? []), [porCorregir, reporteMostrado]);
 
   // QA 08k (§4.1): cada resolución cambia la firma y desmonta el bloque (o deshabilita el botón que tenía el foco). El foco no se pierde: mientras
   // se rehace la vista previa espera en el contenedor estable (`tabIndex=-1`, `aria-busy`) y, al volver, va a la tarjeta siguiente por resolver,
   // al encabezado del bloque o al resumen. Se anota la tarjeta resuelta y el orden de la lista en ese momento; el efecto corre tras cada
   // pintada (después de que el diálogo que se cerró intentara devolver el foco) y solo mueve el foco si se perdió o sigue en el contenedor.
-  const focoPendiente = useRef<{ nombre: string | null; antes: string[] } | null>(null);
+  // 08n (§4.5): lo mismo tras cada corrección, con las claves de grupo (`anotarFocoGrupo`): va a la tarjeta o a la fila siguiente.
+  const focoPendiente = useRef<{ nombre: string | null; antes: string[]; grupo?: boolean } | null>(null);
   const anotarFoco = (nombre: string | null) => {
     focoPendiente.current = { nombre, antes: porResolver.map((p) => p.nombre) };
+  };
+  const anotarFocoGrupo = (clave: string | null) => {
+    focoPendiente.current = { nombre: clave, antes: ordenFoco, grupo: true };
   };
   useEffect(() => {
     const pendiente = focoPendiente.current;
@@ -174,20 +222,23 @@ export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = t
     const activo = document.activeElement;
     const focoPerdido = !activo || activo === document.body || !activo.isConnected || (activo instanceof HTMLButtonElement && activo.disabled);
     const accion = accionFocoImportador({ pendiente: true, ocupado, hayVistaPrevia: previaVigente !== null, focoPerdido, focoEnContenedor: activo !== null && activo === contenedor });
-    if (!ocupado) focoPendiente.current = null;
+    if (!ocupado && previaVigente !== null) focoPendiente.current = null;
     if (accion === "contenedor") contenedor?.focus();
-    else if (accion === "destino") (destinoFocoTrasResolver(pendiente.nombre, pendiente.antes, porResolver.map((p) => p.nombre)) ?? contenedor)?.focus();
+    else if (accion === "destino") {
+      const destino = pendiente.grupo ? destinoFocoGrupo(pendiente.nombre, pendiente.antes, ordenFoco) : destinoFocoTrasResolver(pendiente.nombre, pendiente.antes, porResolver.map((p) => p.nombre));
+      (destino ?? contenedor)?.focus();
+    }
   });
-  // Recalcula tras una resolución: la vista previa anterior ya no vale y la nueva no llegó.
-  const recalculando = imp.enviando === "previsualizar" && previa !== null && previaVigente === null;
+  // La vista previa que se ve ya no incluye lo último que se corrigió (se está rehaciendo o, con más de 2 000 filas, espera [Revisar de nuevo]).
+  const desactualizada = previaMostrada !== null && previaVigente === null;
 
-  const bloquePorResolver: ReactNode = previaVigente ? (
+  const bloquePorResolver: ReactNode = previaMostrada ? (
     <ResolverProveedoresImportacion
       porResolver={porResolver}
       resoluciones={imp.resoluciones}
       proveedores={opcionesActivos}
       ocupado={ocupado}
-      cambioExterno={cambioEn !== null && cambioEn === previaVigente.firma}
+      cambioExterno={cambioEn !== null && cambioEn === previaMostrada.firma}
       onResolver={(nombre, proveedor) => {
         anotarFoco(nombre);
         imp.resolver(nombre, proveedor);
@@ -207,15 +258,53 @@ export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = t
     />
   ) : null;
 
+  const columnaMapeada = imp.mapeo.unidades;
+  const ctx: ContextoCorrector = {
+    archivoNombre: archivo?.nombre ?? "",
+    perfilId,
+    veModalidadMarcas,
+    omitidas: reporteMostrado?.omitidas ?? [],
+    porCorregir,
+    unidadesDeFila: (fila) => {
+      const v = columnaMapeada ? archivo?.filas[fila - 1]?.[columnaMapeada] : undefined;
+      return v !== undefined && /^\d+$/.test(v.trim()) ? Number(v.trim()) : null;
+    },
+    ocupado,
+    onCorregir: (l) => {
+      anotarFocoGrupo(abierto?.foco ?? null);
+      imp.corregir(l);
+    },
+    onMaestroCreado: (l) => {
+      anotarFocoGrupo(abierto?.foco ?? null);
+      imp.maestroCreado(l);
+    },
+  };
+
+  async function descargarCorregido(r: ReporteImportacionComprasApi) {
+    if (!archivo) return;
+    setDescargando(true);
+    try {
+      await descargarArchivoCorregido({ archivo, mapeo: imp.mapeo, campos: CAMPOS, celdas: r.celdas_corregidas ?? [] });
+    } catch (e) {
+      imp.setError(`No se pudo armar el archivo corregido: ${mensajeError(e)}`);
+    } finally {
+      setDescargando(false);
+    }
+  }
+  const reporteDescarga = final ?? previaVigente?.reporte ?? null;
+  const puedeDescargar = reporteDescarga !== null && (reporteDescarga.celdas_corregidas ?? []).length > 0;
+  const aplicadasTexto = final ? textoCorreccionesAplicadas(final.correcciones?.aplicadas ?? []) : null;
+
   return (
     <div className="space-y-6">
       {imp.error && <Alert onCerrar={() => imp.setError(null)}>{imp.error}</Alert>}
 
       <Card
         titulo="Plantilla y modo"
-        descripcion="Descarga la plantilla, llénala con las compras y súbela. Trae la hoja COMPRAS para llenar, una hoja INSTRUCCIONES con qué poner en cada columna y hojas con los valores válidos (géneros, mundos y líneas, marcas, agrupaciones, proveedores, destinos, viajes y embarques). Cada línea necesita proveedor, fecha, referencia y número de línea: con eso, reimportar el mismo archivo no duplica nada. VIAJE, EMBARQUE y PAQUETE son opcionales: ponen el viaje y el embarque de compras nuevas con códigos que ya existen en Viajes y embarques."
+        descripcion="Descarga la plantilla, llénala con las compras y súbela. Trae la hoja COMPRAS para llenar, una hoja INSTRUCCIONES con qué poner en cada columna y hojas con los valores válidos (géneros, mundos y líneas, marcas, proveedores, destinos, viajes y embarques). Cada línea necesita proveedor, fecha, referencia y número de línea: con eso, reimportar el mismo archivo no duplica nada. VIAJE, EMBARQUE y PAQUETE son opcionales: si un código no existe, al previsualizar lo eliges o lo creas."
       >
         <div className="space-y-3">
+          <GuiaImportar />
           <div className="flex flex-wrap items-center gap-3">
             <Button variante="secundario" className="w-full sm:w-auto" onClick={() => void plantilla.descargar(cargaInicial)} disabled={plantilla.descargando}>
               {plantilla.descargando ? "Preparando plantilla…" : "Descargar plantilla (Excel)"}
@@ -274,10 +363,10 @@ export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = t
             mapeoCompleto={imp.mapeoCompleto}
             enviando={imp.enviando}
             previaVigente={previaVigente !== null}
-            previaDesactualizada={previa !== null && previaVigente === null}
+            previaDesactualizada={imp.previa !== null && previaVigente === null}
             aplicado={final !== null}
             onEnviar={(modo) => void imp.enviar(modo)}
-            textoAplicar={previaVigente ? textoAplicar(porResolver) : "Aplicar"}
+            textoAplicar={previaVigente ? textoAplicarImportacion(previaVigente.reporte) : "Aplicar"}
           />
         </PasoMapeo>
       )}
@@ -285,10 +374,47 @@ export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = t
       {archivo && (
         // Contenedor estable de la vista previa y del resultado (QA 08k, §4.1): no se desmonta al resolver un proveedor; el foco espera aquí.
         <div id={ID_VISTA_PREVIA_IMPORTAR} tabIndex={-1} role="region" aria-label="Previsualización de la importación" aria-busy={ocupado} className="space-y-6 outline-none">
-          {recalculando && <p className="text-sm text-tinta-suave">Rehaciendo la previsualización…</p>}
+          {desactualizada && imp.automatica && (
+            <p className="text-sm text-tinta-suave" aria-live="polite">
+              Rehaciendo la previsualización con tus correcciones…
+            </p>
+          )}
+          {desactualizada && !imp.automatica && (
+            <Alert tono="aviso">
+              La previsualización no incluye tus últimas correcciones: con más de {formatearNumero(UMBRAL_PREVIA_AUTOMATICA)} filas no se rehace sola.{" "}
+              {imp.pendientes > 0 && (
+                <Button tamano="sm" className="mt-2 w-full tactil:min-h-11 sm:ml-2 sm:mt-0 sm:w-auto" disabled={ocupado} onClick={imp.reprevisualizar}>
+                  {textoRevisarDeNuevo(imp.pendientes)}
+                </Button>
+              )}
+            </Alert>
+          )}
+          {puedeDescargar && (
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+              <Button variante="secundario" className="w-full tactil:min-h-11 sm:w-auto" disabled={descargando} onClick={() => reporteDescarga && void descargarCorregido(reporteDescarga)}>
+                {descargando ? "Preparando el archivo…" : "Descargar archivo corregido"}
+              </Button>
+              <span className="text-xs text-tinta-suave">Tu archivo con las celdas corregidas y una columna CORRECCIONES que dice qué cambió.</span>
+            </div>
+          )}
 
-          {previaVigente && !final && (
-            <ReporteImportacionCompras key={previaVigente.firma} titulo="3. Previsualización" reporte={previaVigente.reporte} nombreArchivo={archivo.nombre} porResolver={bloquePorResolver} />
+          {previaMostrada && !final && (
+            <ReporteImportacionCompras
+              key={imp.clavePrevia}
+              titulo="3. Previsualización"
+              reporte={previaMostrada.reporte}
+              nombreArchivo={archivo.nombre}
+              porResolver={bloquePorResolver}
+              correccion={{
+                correcciones: imp.correccionesPantalla,
+                ocupado,
+                onAbrir: setAbierto,
+                onQuitar: (clave, foco) => {
+                  anotarFocoGrupo(foco);
+                  imp.quitarCorreccion(clave);
+                },
+              }}
+            />
           )}
 
           {final && (
@@ -302,6 +428,7 @@ export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = t
                   </Button>
                 </span>
               </Alert>
+              {aplicadasTexto && <Alert tono="info">{aplicadasTexto}</Alert>}
               {diferencias.length > 0 && (
                 <Alert tono="aviso">
                   {diferencias.map((t) => (
@@ -316,9 +443,112 @@ export function ImportarCompras({ onAplicado, onImportado, puedeCargaInicial = t
           )}
         </div>
       )}
+      {abierto && reporteMostrado && !final && <CorrectorDeGrupo key={abierto.grupo.clave} grupo={abierto.grupo} ctx={ctx} onCerrar={() => setAbierto(null)} />}
+      {guardia.pedido && (
+        <DialogoConfirmar
+          titulo="¿Salir sin aplicar?"
+          mensaje={textoAvisoSalida(imp.sinAplicar)}
+          confirmar="Salir sin aplicar"
+          cancelar="Seguir corrigiendo"
+          onConfirmar={() => void guardia.salir()}
+          onCancelar={guardia.seguir}
+        />
+      )}
       {imp.dialogoConfirmar}
     </div>
   );
+}
+
+/** «¿Cómo lleno el archivo?» (ficha 08n §4.1): el mismo texto de la hoja INSTRUCCIONES, plegado bajo el título. */
+export function GuiaImportar() {
+  return (
+    <details className="rounded-lg border border-borde bg-superficie">
+      <summary className="cursor-pointer px-4 py-2 text-sm font-medium tactil:min-h-11">¿Cómo lleno el archivo?</summary>
+      <div className="space-y-2 px-4 pb-4 text-sm">
+        <p className="font-semibold">{TITULO_GUIA_IMPORTAR}</p>
+        <ol className="list-decimal space-y-1.5 pl-5">
+          {PUNTOS_GUIA_IMPORTAR.map((p) => (
+            <li key={p.texto}>
+              {p.texto}
+              {p.sub && (
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  {p.sub.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </details>
+  );
+}
+
+/** QA 08k generalizado (08n §4.5): las claves de foco en el orden de la pantalla, las tarjetas y luego las filas con algo que corregir aquí. */
+export function ordenFocoGrupos(porCorregir: readonly PorCorregirApi[], omitidas: readonly FilaOmitidaCompra[]): string[] {
+  const conGrupo = gruposPorFila(porCorregir);
+  return [...gruposEnTarjeta(porCorregir).map((g) => g.clave), ...omitidas.filter((o) => conGrupo.has(o.fila)).map((o) => claveFocoFila(o.fila))];
+}
+
+/** Adónde va el foco al volver la vista previa tras una corrección: la tarjeta o fila siguiente, el encabezado de «Por corregir» o el resumen. */
+function destinoFocoGrupo(resuelto: string | null, antes: readonly string[], ahora: readonly string[]): HTMLElement | null {
+  const clave = siguientePorResolver(antes, resuelto, ahora);
+  const todos = [...document.querySelectorAll<HTMLElement>(`[${ATRIBUTO_FOCO_GRUPO}]`)];
+  const el = clave === null ? undefined : todos.find((x) => x.getAttribute(ATRIBUTO_FOCO_GRUPO) === clave);
+  return el ?? todos.find((x) => x.getAttribute(ATRIBUTO_FOCO_GRUPO) === "bloque") ?? document.getElementById(ID_RESUMEN_VISTA_PREVIA);
+}
+
+/** Lo que la vista previa suma con las correcciones de la 08n: el bloque «Por corregir» y la columna «Corregir» de la tabla. */
+export type CorreccionReporte = {
+  bloque: ReactNode;
+  columnaAccion: { titulo: string; render: (o: FilaOmitidaCompra) => ReactNode };
+  filtroExtra: { id: string; label: string; pasa: (o: FilaOmitidaCompra) => boolean };
+  aviso: ReactNode;
+};
+
+export const AVISO_FILAS_CORREGIBLES: ReactNode = (
+  <>
+    <strong>Estas filas NO se cargarán todavía.</strong> Las que tienen un botón en «Corregir» se arreglan aquí mismo; las demás, en el archivo. También puedes aplicar ahora para cargar
+    solo las válidas.
+  </>
+);
+
+/** Lo que la pantalla le pasa al reporte para las correcciones (las hechas, si hay algo en vuelo y qué hacer al abrir o quitar). */
+export type EntradaCorreccionReporte = {
+  correcciones: readonly CorreccionPantalla[];
+  ocupado: boolean;
+  onAbrir: (a: Apertura) => void;
+  onQuitar: (clave: string, foco: string) => void;
+};
+
+/** Arma el bloque «Por corregir», la columna «Corregir», el chip «Se corrigen aquí (n)» y el aviso de la tabla (puro salvo los callbacks). */
+export function armarCorreccionReporte({
+  reporte,
+  correcciones,
+  ocupado,
+  onAbrir,
+  onQuitar,
+}: {
+  reporte: ReporteImportacionComprasApi;
+  correcciones: readonly CorreccionPantalla[];
+  ocupado: boolean;
+  onAbrir: (a: Apertura) => void;
+  onQuitar: (clave: string, foco: string) => void;
+}): CorreccionReporte {
+  const porCorregir = reporte.por_corregir ?? [];
+  const porFila = gruposPorFila(porCorregir);
+  const hechasPorFila = correccionesPorFila(correcciones);
+  const aqui = filasCorregiblesAqui(reporte);
+  return {
+    bloque: <PorCorregirImportacion porCorregir={porCorregir} correcciones={correcciones} descartadas={reporte.correcciones?.descartadas ?? []} ocupado={ocupado} onAbrir={onAbrir} onQuitar={onQuitar} />,
+    columnaAccion: {
+      titulo: "Corregir",
+      render: (o) => <CeldaCorregir fila={o} grupos={porFila.get(o.fila) ?? []} hechas={hechasPorFila.get(o.fila) ?? []} ocupado={ocupado} onAbrir={onAbrir} />,
+    },
+    filtroExtra: { id: "se_corrigen_aqui", label: "Se corrigen aquí", pasa: (o) => aqui.has(o.fila) },
+    aviso: AVISO_FILAS_CORREGIBLES,
+  };
 }
 
 export function ReporteImportacionCompras({
@@ -326,14 +556,23 @@ export function ReporteImportacionCompras({
   reporte,
   nombreArchivo,
   porResolver = null,
+  correccion,
 }: {
   titulo: string;
   reporte: ReporteImportacionComprasApi;
   nombreArchivo: string;
   /** 08k: el bloque «Proveedores por resolver» (solo en la previsualización), antes de las tablas. */
   porResolver?: ReactNode;
+  /** 08n: las correcciones hechas y qué hacer al abrir o quitar una: «Por corregir», la columna «Corregir» y su chip (solo en la previsualización). */
+  correccion?: EntradaCorreccionReporte;
 }) {
   const aplicado = reporte.modo === "aplicar";
+  const acciones = correccion ? armarCorreccionReporte({ reporte, ...correccion }) : undefined;
+  const resumenErrores = aplicado ? null : textoResumenErrores(reporte);
+  // §3.1 (I2): los avisos «una fecha se leyó como su mes» van en una sola línea plegable, no uno por fila.
+  const fechasLeidas = reporte.avisos.filter((a) => a.aviso === "fecha_leida_como_mes");
+  const nFechasLeidas = reporte.resumen?.fechas_leidas_como_mes ?? fechasLeidas.length;
+  const otrosAvisos = reporte.avisos.filter((a) => a.aviso !== "fecha_leida_como_mes");
   const lineasNuevas = reporte.compras_a_crear.reduce((a, c) => a + c.lineas_nuevas, 0);
 
   const columnasCompras: Columna<CompraImportacionApi>[] = [
@@ -356,8 +595,9 @@ export function ReporteImportacionCompras({
         const c = ETIQUETA_CLASIFICACION[l.clasificacion];
         return (
           <span className="flex flex-col gap-0.5">
-            <span>
+            <span className="flex flex-wrap gap-1">
               <Badge tono={c.tono}>{c.texto}</Badge>
+              {l.corregida && l.corregida.length > 0 && <Badge tono="marca">corregida</Badge>}
             </span>
             {l.cambios.length > 0 && <span className="text-[11px] text-tinta-suave">{l.cambios.join("; ")}</span>}
           </span>
@@ -401,6 +641,7 @@ export function ReporteImportacionCompras({
             {resumen(reporte)}
           </p>
         )}
+        {resumenErrores && <p className="-mt-3 text-sm text-tinta">{resumenErrores}</p>}
         {reporte.totales.nuevas === 0 && reporte.omitidas.length === 0 && <Alert tono="info">Nada que cargar: todas las líneas del archivo ya existen con el mismo contenido.</Alert>}
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -426,6 +667,8 @@ export function ReporteImportacionCompras({
 
         {porResolver}
 
+        {acciones?.bloque}
+
         {reporte.compras_a_crear.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-sm font-semibold">Compras ({formatearNumero(reporte.compras_a_crear.length)})</h3>
@@ -440,11 +683,20 @@ export function ReporteImportacionCompras({
           </div>
         )}
 
-        {reporte.avisos.length > 0 && (
+        {nFechasLeidas > 0 && (
+          <details className="text-xs text-tinta-suave">
+            <summary className="cursor-pointer">
+              {textoFechasLeidas(nFechasLeidas)} (Excel había cambiado el texto por una fecha): revisa que el mes sea el que querías.
+            </summary>
+            {fechasLeidas.length > 0 && <p className="mt-1">Filas: {fechasLeidas.map((a) => a.fila).join(", ")}.</p>}
+          </details>
+        )}
+
+        {otrosAvisos.length > 0 && (
           <div className="space-y-2">
-            <h3 className="text-sm font-semibold">Avisos ({reporte.avisos.length})</h3>
+            <h3 className="text-sm font-semibold">Avisos ({otrosAvisos.length})</h3>
             <ul className="space-y-1 text-xs text-alerta">
-              {reporte.avisos.map((a, i) => (
+              {otrosAvisos.map((a, i) => (
                 <li key={`${a.fila}-${a.aviso}-${i}`}>
                   ⚠ Fila {a.fila}: {ETIQUETA_AVISO[a.aviso]}
                   {a.detalle ? ` (${a.detalle})` : ""}
@@ -480,6 +732,9 @@ export function ReporteImportacionCompras({
             columnasFila={COLUMNAS_FILA}
             etiquetas={ETIQUETA_MOTIVO_OMISION_COMPRA}
             motivosCorregibles={MOTIVOS_CORREGIBLES}
+            columnaAccion={acciones?.columnaAccion}
+            filtroExtra={acciones?.filtroExtra}
+            aviso={acciones?.aviso}
           />
         )}
       </div>

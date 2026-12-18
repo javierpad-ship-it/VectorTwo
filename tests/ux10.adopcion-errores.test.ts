@@ -45,7 +45,8 @@ describe("R12 · los cinco formularios adoptan el resumen de errores", () => {
   it("los obligatorios de cada formulario llevan `obligatorio`", () => {
     const cuenta = (r: string) => fuente(r).match(/\bobligatorio\b(?!=\{false\})/g)?.length ?? 0;
     expect(cuenta("src/components/compras/formulario-cabecera.tsx")).toBeGreaterThanOrEqual(4); // Proveedor, Fecha, Moneda y Motivo
-    expect(cuenta("src/components/compras/formulario-linea.tsx")).toBeGreaterThanOrEqual(9);
+    // 08n: Género, Mundo, Línea y Equivalencia viven en `SelectorGml` (extraído de `formulario-linea.tsx` sin cambiar su comportamiento).
+    expect(cuenta("src/components/compras/formulario-linea.tsx") + cuenta("src/components/compras/selector-gml.tsx")).toBeGreaterThanOrEqual(9);
     expect(cuenta("src/components/compras/agrupadores/modal-embarque.tsx")).toBeGreaterThanOrEqual(2); // Nombre e Ingreso CD
     expect(fuente("src/components/proveedores/formulario-proveedor.tsx")).toContain('<Field label="Nombre" obligatorio');
     expect(fuente("src/components/proveedores/campos-pais-region.tsx")).toContain('<Field label="País" obligatorio');

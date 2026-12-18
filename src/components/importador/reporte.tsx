@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { generarCsv } from "./csv";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -60,7 +60,12 @@ function columnasDeFila<O extends FilaOmitidaBase>(columnasFila: ColumnaOmitida<
   ];
 }
 
-/** Omitidas con error: filtro por motivo, aviso de corrección y descarga de todas las omitidas en CSV. */
+/**
+ * Omitidas con error: filtro por motivo, aviso de corrección y descarga de todas las omitidas en CSV. 08n (§4.2): tres props opcionales,
+ * apagadas por defecto (los demás importadores no cambian): `columnaAccion` (una columna más al final, con su título y su render, p. ej.
+ * «Corregir»), `filtroExtra` (un chip más después de «Todas», p. ej. «Se corrigen aquí (10)») y `aviso` (reemplaza el texto del aviso «NO se
+ * cargarán» cuando las filas se pueden corregir en pantalla).
+ */
 export function TablaErrores<O extends FilaOmitidaBase>({
   errores,
   todas,
@@ -69,6 +74,9 @@ export function TablaErrores<O extends FilaOmitidaBase>({
   columnasFila,
   etiquetas,
   motivosCorregibles,
+  columnaAccion,
+  filtroExtra,
+  aviso,
 }: {
   errores: O[];
   /** Todas las omitidas (errores y repetidas), para la descarga. */
@@ -80,20 +88,29 @@ export function TablaErrores<O extends FilaOmitidaBase>({
   etiquetas: Record<string, string>;
   /** Motivos que se arreglan en el archivo: con alguno presente se muestra el aviso "NO se cargarán". */
   motivosCorregibles: ReadonlySet<string>;
+  /** 08n: una columna de acción al final (título y render). */
+  columnaAccion?: { titulo: string; render: (o: O) => ReactNode };
+  /** 08n: un chip de filtro más, después de «Todas» (solo se muestra si alguna fila pasa). */
+  filtroExtra?: { id: string; label: string; pasa: (o: O) => boolean };
+  /** 08n: el texto del aviso «NO se cargarán» (en lugar del de siempre). */
+  aviso?: ReactNode;
 }) {
   const [filtro, setFiltro] = useState<string>("todas");
 
   const porMotivo = new Map<string, number>();
   for (const o of errores) porMotivo.set(o.motivo, (porMotivo.get(o.motivo) ?? 0) + 1);
+  const extra = filtroExtra ? errores.filter(filtroExtra.pasa).length : 0;
   const chips: ChipItem<string>[] = [
     { id: "todas", label: "Todas", conteo: errores.length },
+    ...(filtroExtra && extra > 0 ? [{ id: filtroExtra.id, label: filtroExtra.label, conteo: extra }] : []),
     ...Object.keys(etiquetas)
       .filter((m) => porMotivo.has(m))
       .map((m): ChipItem<string> => ({ id: m, label: etiquetas[m], conteo: porMotivo.get(m) })),
   ];
   // Si el motivo filtrado dejó de existir (otro reporte), se vuelve a "todas" sin efectos.
-  const filtroVigente = filtro !== "todas" && !porMotivo.has(filtro) ? "todas" : filtro;
-  const visibles = filtroVigente === "todas" ? errores : errores.filter((o) => o.motivo === filtroVigente);
+  const esExtra = filtroExtra !== undefined && filtro === filtroExtra.id && extra > 0;
+  const filtroVigente = filtro !== "todas" && !porMotivo.has(filtro) && !esExtra ? "todas" : filtro;
+  const visibles = filtroVigente === "todas" ? errores : esExtra && filtroExtra ? errores.filter(filtroExtra.pasa) : errores.filter((o) => o.motivo === filtroVigente);
 
   const hayCorregibles = errores.some((o) => motivosCorregibles.has(o.motivo));
 
@@ -105,6 +122,7 @@ export function TablaErrores<O extends FilaOmitidaBase>({
       render: (f) => <Badge tono="alerta">{etiquetas[f.motivo] ?? f.motivo}</Badge>,
     },
     { clave: "detalle", titulo: "Detalle", render: (f) => <Celda valor={detalleOmitida(f)} /> },
+    ...(columnaAccion ? [{ clave: "accion", titulo: columnaAccion.titulo, render: columnaAccion.render } satisfies Columna<O>] : []),
   ];
 
   const nombreCsv = `omitidas-${nombreBase(nombreArchivo)}.csv`;
@@ -120,7 +138,7 @@ export function TablaErrores<O extends FilaOmitidaBase>({
 
       {hayCorregibles && (
         <Alert>
-          {aplicado ? (
+          {aviso ?? (aplicado ? (
             <>
               <strong>Estas filas NO se cargaron.</strong> Corrige el archivo y vuelve a importarlo: lo que ya entró se reconocerá
               como existente.
@@ -130,7 +148,7 @@ export function TablaErrores<O extends FilaOmitidaBase>({
               <strong>Estas filas NO se cargarán.</strong> Corrige el archivo y vuelve a previsualizar, o aplica para cargar solo
               las válidas.
             </>
-          )}
+          ))}
         </Alert>
       )}
 

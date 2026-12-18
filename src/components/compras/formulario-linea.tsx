@@ -16,10 +16,7 @@ import { MAX_ENTREGAS, MAX_MOTIVO_EVENTO, type Moneda, type TallasCompra } from 
 import { mesLargo, unidades } from "./formato";
 import {
   camposLinea,
-  cascadaNodos,
   cuadreEntregas,
-  destinoNodo,
-  equivalenciasOfrecidas,
   errorMotivo,
   marcaAdmiteLote,
   AYUDA_LLEGADA_ESPERADA,
@@ -35,6 +32,7 @@ import {
   type LimitesLinea,
   type TipoCaptura,
 } from "./vista-captura";
+import { SelectorGml } from "./selector-gml";
 import { avisoMarcaFueraDelHueco, opcionesMarcaHueco, repartirComoSaldo, usarSaldo } from "./vista-hueco-compra";
 
 /** Controles de 44 px en el celular (ficha §4.3) y de 40 px desde `sm`. */
@@ -113,14 +111,8 @@ export function FormularioLinea({
   const id = (clave: string) => idCampo(base, clave);
   const b = valor;
   const set = (c: Partial<BorradorLinea>) => onCambiar({ ...b, ...c });
-  // UX 10 · A5: el error de la cascada se dice una vez, debajo de los tres `Select`, y lo lleva el primero vacío y habilitado (`destinoNodo`).
-  const idMensajeNodo = `${id("nodo")}-mensaje`;
-  const destinoDelNodo = errores.nodo ? destinoNodo(b, base) : null;
-  const ariaNodo = (clave: string) =>
-    destinoDelNodo === id(clave) ? { "aria-invalid": true as const, "aria-describedby": idMensajeNodo } : {};
-  const cascada = cascadaNodos(catalogo.nodos, b.genero, b.mundo, original?.nodo);
-  const nodo = catalogo.nodos.find((n) => n.nodoId === b.nodo) ?? null;
-  const equivalencias = nodo ? equivalenciasOfrecidas(nodo, original?.equivalencia) : [];
+  // UX 10 · A5: el error de la cascada se dice una vez, debajo de los tres `Select`, y lo lleva el primero vacío y habilitado (`destinoNodo`):
+  // lo hace `SelectorGml` (08n: extraído para el corrector del importador, sin cambiar nada aquí).
   const marcasActivas = useMemo(() => catalogo.marcas.filter((m) => m.activo).sort((a, z) => a.nombre.localeCompare(z.nombre, "es")), [catalogo.marcas]);
   const marcasLote = marcasActivas.filter((m) => marcaAdmiteLote(m.id, catalogo.marcas) || m.id === b.marca);
   const agrupaciones = catalogo.agrupaciones.filter((a) => a.activo || a.id === b.agrupacion);
@@ -175,55 +167,7 @@ export function FormularioLinea({
 
       {b.tipo === "especifica" ? (
         <>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Género" obligatorio id={id("genero")}>
-              <Select className={ALTO} {...ariaNodo("genero")} value={b.genero} onChange={(e) => set({ genero: e.target.value, mundo: "", nodo: "", equivalencia: "" })}>
-                <option value="">Elige…</option>
-                {cascada.generos.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.nombre}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Mundo" obligatorio id={id("mundo")}>
-              <Select className={ALTO} {...ariaNodo("mundo")} value={b.mundo} disabled={b.genero === ""} onChange={(e) => set({ mundo: e.target.value, nodo: "", equivalencia: "" })}>
-                <option value="">Elige…</option>
-                {cascada.mundos.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.nombre}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Línea" obligatorio id={id("linea")} hint={nodo && !nodo.vigente ? "Ya no está vigente: puedes dejarla así o elegir otra." : undefined}>
-              <Select className={ALTO} {...ariaNodo("linea")} value={b.nodo} disabled={b.mundo === ""} onChange={(e) => set({ nodo: e.target.value, equivalencia: "" })}>
-                <option value="">Elige…</option>
-                {cascada.lineas.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.nombre}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            {errores.nodo && (
-              <p id={idMensajeNodo} className="text-xs font-medium text-alerta sm:col-span-3">
-                {errores.nodo}
-              </p>
-            )}
-          </div>
-          {nodo?.gmle && equivalencias.length > 0 && (
-            <Field label="Equivalencia" obligatorio id={id("equivalencia")} hint="Este nodo se planifica por equivalencia." error={errores.equivalencia}>
-              <Select className={ALTO} value={b.equivalencia} onChange={(e) => set({ equivalencia: e.target.value })}>
-                <option value="">Elige…</option>
-                {equivalencias.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.nombre}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          )}
+          <SelectorGml base={base} obligatorio valor={b} onCambiar={set} nodos={catalogo.nodos} original={original} errores={{ nodo: errores.nodo, equivalencia: errores.equivalencia }} claseControl={ALTO} />
           <div className="space-y-1.5">
             <span className="block text-sm font-medium text-tinta">
               Marca o agrupación

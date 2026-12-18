@@ -1,0 +1,83 @@
+import { descargarLibro } from "@/app/(app)/planificacion/proyeccion/descarga-libro";
+import { nombreBase } from "@/lib/arbol/leer-archivo";
+import type { CeldaCorregidaApi } from "@/lib/compras/tipos-api";
+import { celdaSegura } from "@/lib/mesa/excel";
+import type { Hoja } from "@/lib/proyeccion/excel";
+import type { ArchivoImportacion, CampoImportador, Mapeo } from "@/components/importador/tipos";
+import type { CampoCompra } from "./use-importar-compras";
+
+/**
+ * «Descargar archivo corregido» (ficha 08n §4.5, I7): el archivo subido con las celdas que el servidor dice que reescribió en la vista previa
+ * vigente (`celdas_corregidas`), nunca con una corrección calculada en el cliente. Puro (`libroCorregido`) más la descarga con SheetJS bajo
+ * demanda (`descargarArchivoCorregido`).
+ *  - Mismas columnas del archivo; si una celda reescrita no tiene columna (unas entregas en varias partes sin ENTREGAS, un PAQUETE elegido, la
+ *    MARCA de una línea vieja por agrupación), se agrega con el encabezado de la plantilla (salvo que el valor nuevo sea vacío: no hace falta).
+ *  - Una columna final `CORRECCIONES` dice qué cambió en cada fila («MARCA: BRISA → BRISSA; ENTREGAS: 2026-12-01 → 2026-12:500»). El importador
+ *    la ignora (no está en `CAMPOS_COMPRAS`). Si el archivo ya la traía (un archivo corregido que se vuelve a corregir), una fila con cambios
+ *    nuevos la reemplaza y las demás la conservan.
+ *  - Lo que viene de la base (los valores nuevos y el texto de CORRECCIONES) va con `celdaSegura` (B4): un nombre que empieza por `=`, `+`, `-`
+ *    o `@` no se lee como fórmula.
+ */
+
+export const COLUMNA_CORRECCIONES = "CORRECCIONES";
+
+/** `<archivo>-corregido.xlsx`. */
+export const nombreArchivoCorregido = (nombre: string): string => `${nombreBase(nombre)}-corregido.xlsx`;
+
+export function libroCorregido({
+  archivo,
+  mapeo,
+  campos,
+  celdas,
+}: {
+  archivo: Pick<ArchivoImportacion, "columnas" | "filas">;
+  mapeo: Mapeo<CampoCompra>;
+  campos: readonly CampoImportador<CampoCompra>[];
+  celdas: readonly CeldaCorregidaApi[];
+}): Hoja {
+  const columnas = [...archivo.columnas];
+  /** Campo → columna del archivo (la mapeada o la que se agrega). */
+  const columnaDe = new Map<string, string>();
+  for (const c of campos) if (mapeo[c.campo]) columnaDe.set(c.campo, mapeo[c.campo]);
+  const porFila = new Map<number, CeldaCorregidaApi[]>();
+  for (const c of celdas) {
+    if (!columnaDe.has(c.campo)) {
+      if (c.valor === "") continue;
+      const encabezado = campos.find((x) => x.campo === c.campo)?.alias[0] ?? c.campo.toUpperCase();
+      columnaDe.set(c.campo, encabezado);
+      if (!columnas.includes(encabezado)) columnas.push(encabezado);
+    }
+    porFila.set(c.fila, [...(porFila.get(c.fila) ?? []), c]);
+  }
+  const traiaCorrecciones = columnas.includes(COLUMNA_CORRECCIONES);
+  if (!traiaCorrecciones) columnas.push(COLUMNA_CORRECCIONES);
+
+  const filas: Hoja = archivo.filas.map((original, i) => {
+    const cambios = porFila.get(i + 1) ?? [];
+    const fila: Record<string, string> = { ...original };
+    const notas: string[] = [];
+    for (const c of cambios) {
+      const col = columnaDe.get(c.campo);
+      if (!col) continue;
+      const antes = original[col] ?? "";
+      if (antes === c.valor) continue;
+      fila[col] = String(celdaSegura(c.valor));
+      notas.push(`${col}: ${antes === "" ? "(vacía)" : antes} → ${c.valor === "" ? "(vacía)" : c.valor}`);
+    }
+    if (notas.length > 0) fila[COLUMNA_CORRECCIONES] = String(celdaSegura(notas.join("; ")));
+    else if (!traiaCorrecciones) fila[COLUMNA_CORRECCIONES] = "";
+    return columnas.map((col) => fila[col] ?? "");
+  });
+  return [columnas, ...filas];
+}
+
+/** Arma el libro corregido y lo descarga (SheetJS se carga bajo demanda, como la plantilla). La hoja conserva el nombre de la del archivo. */
+export async function descargarArchivoCorregido(args: {
+  archivo: Pick<ArchivoImportacion, "nombre" | "columnas" | "filas" | "hoja">;
+  mapeo: Mapeo<CampoCompra>;
+  campos: readonly CampoImportador<CampoCompra>[];
+  celdas: readonly CeldaCorregidaApi[];
+}): Promise<void> {
+  const hoja = libroCorregido(args);
+  await descargarLibro({ [args.archivo.hoja ?? "COMPRAS"]: hoja }, nombreArchivoCorregido(args.archivo.nombre));
+}
