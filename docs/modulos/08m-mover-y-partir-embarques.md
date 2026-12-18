@@ -21,6 +21,7 @@
 > - **Base real.** El arquitecto no tuvo acceso a `vector-two`; el revisor sí corrió consultas de solo lectura (cifras agregadas en §2.5). `datos` las repite en la T1. **Nunca contra `lukers-compras`.**
 > - **Sin datos reales.** Proveedores «Proveedor Norte», «Feria Sur» y «Taller Lima Centro»; compradores C1 y C2; planner P; admin A; cifras inventadas.
 > - **Vector-One** no tiene embarques ni paquetes: no aporta referencia aquí.
+> - **Nota posterior (08o, `0.39.1 · Sin OC`, 2026-12-18; decisión 561):** la vista previa de Mover o partir cuenta lo sin OC emitida (`posibles_antes`, `posibles_despues`): «por ingresar 400 → 300 u (de ellas 100 → 0 sin OC emitida)». Mover una compra en borrador ya no se ve como «0 → 0». Detalle en `08o-tarjetas-cuentan-borradores.md`.
 
 ## Revisión independiente (2026-12-17)
 

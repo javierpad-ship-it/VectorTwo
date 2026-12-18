@@ -1,7 +1,12 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.39.0 · Importador`** (desde su publicación; antes `v0.38.1 · Temporada`, `v0.38.0 · Embarques`, `v0.37.2 · Fechas`, `v0.37.1 · Selección`, `v0.37.0 · Necesidades`, `v0.36.0 · SEG 1`, `v0.35.9 · Arreglos`, `v0.35.8 · Búsqueda`, `v0.35.7 · Contactos`, `v0.35.6 · UX 12`, `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Versión esperada:** al pie del menú se lee **`v0.39.1 · Sin OC`** (desde su publicación; antes `v0.39.0 · Importador`, `v0.38.1 · Temporada`, `v0.38.0 · Embarques`, `v0.37.2 · Fechas`, `v0.37.1 · Selección`, `v0.37.0 · Necesidades`, `v0.36.0 · SEG 1`, `v0.35.9 · Arreglos`, `v0.35.8 · Búsqueda`, `v0.35.7 · Contactos`, `v0.35.6 · UX 12`, `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Qué cambió en la 0.39.1 · Sin OC** (Viajes y embarques e Inicio; el Flujo, la Mesa y el Excel de embarques no cambian ninguna cifra):
+  - **Embarques:** los embarques con compras sin OC emitida (en borrador) entran en «Con pendiente» con su cifra y su mes: el chip pasa de 23 a 42 y 3 embarques locales pasan a «Retrasado». Lo sin OC emitida va en un tono más claro del color del mes; una tarjeta con todo sin OC emitida lleva la insignia «Sin OC emitida» y dice «Ingreso pendiente» a secas, y la leyenda suma «Tono claro = sin OC emitida.». Las cifras dicen «de ellas N sin OC emitida» y el desglose, «mar-2027 · 400 u (100 sin OC emitida)». En el detalle de un embarque sin nada con OC emitida no aparece [Validar].
+  - **Por cerrar e Inicio:** un embarque con algo sin OC emitida vencido entraría en «Por cerrar» sin [Cerrar] (se reprograma) y en Inicio en un aviso propio con «Reprogramar en «Por cerrar»». Hoy no hay ninguno: este mapa no lo ve; lo probaron QA con datos inventados y el hito BJ del checklist.
+  - **Pruebas automáticas nuevas** (vitest, no las corre este mapa): `tests/agrupadores.sin-oc.test.ts` (reglas: qué cuenta, retrasos, «Por cerrar», bloqueo del cierre, reprogramar, fechas, Flujo, validación, Inicio y Mover o partir) y `tests/agrupadores.sin-oc.pantalla.test.ts` (textos y vista de las tarjetas, el detalle, «Por cerrar» e Inicio).
+  - **Cambiadas:** GEN-01, GEN-02, VYE-01 y la versión de §7. **Ya no aplica** ninguna prueba. Si una corrida empezó en la `0.39.0`, repetir GEN-01, GEN-02 y VYE-01.
 - **Qué cambió en la 0.39.0 · Importador** (el importador de compras y Maestros › Marcas; ninguna cifra cambia):
   - **Importar compras:** la vista previa corrige en pantalla, sin volver a subir el archivo, la marca, el género, mundo y línea, la llegada, las entregas, el viaje y el embarque («Por corregir», columna «Corregir» y chip «Se corrigen aquí» en «Filas con errores»), y crea ahí mismo la marca, el viaje o el embarque que no existen. Plegable «¿Cómo lleno el archivo?» bajo el título y «Descargar archivo corregido». Este mapa no sube archivos ni crea maestros (escribiría en producción): el recorrido completo es la sección BH del checklist, con registros «PRUEBA 08N».
   - **Plantilla:** sin la columna `AGRUPACION_MARCA` ni la hoja `AGRUPACIONES`; INSTRUCCIONES empieza con «CÓMO LLENAR EL ARCHIVO»; LLEGADA y ENTREGAS en formato Texto.
@@ -206,7 +211,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.39.0 · Importador`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol, «Mi cuenta» (con ícono) y «Cerrar sesión», cada uno en una sola línea. Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.39.1 · Sin OC`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol, «Mi cuenta» (con ícono) y «Cerrar sesión», cada uno en una sola línea. Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -214,7 +219,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.39.0 · Importador. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.39.1 · Sin OC. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -809,6 +814,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
   - cada pestaña carga y aparece la barra «Viaje activo»;
   - en «Embarques» se lee «Cuánto falta entrar al stock en cada contenedor y en qué mes, según «Por recibir».», con «Excel» y «Nuevo embarque»;
   - desde la 0.35.6, sobre las tarjetas de «Embarques» se lee «El color de cada tarjeta indica el mes en que entra al stock.» y cada tarjeta lleva arriba una banda de color con el código y nombre en blanco; dos tarjetas con el mismo «Entra al stock» tienen el mismo color, meses seguidos tienen colores distintos y las canceladas van en gris; pulsar cualquier parte de la tarjeta (cifras, mini línea, pie) abre su detalle;
+  - desde la 0.39.1, «Con pendiente» incluye los embarques con solo compras sin OC emitida: van en un tono más claro del color de su mes, con la insignia «Sin OC emitida», «Ingreso pendiente» a secas (o «Retrasado») y «todas sin OC emitida» bajo «Por ingresar»; la leyenda suma «Tono claro = sin OC emitida.» y la cabecera, «(de ellas N sin OC emitida)»; ya no aparece «+ N u sin OC emitida (no cuentan)»;
   - en «Viajes» aparecen los chips «Mis viajes» / «Todos», «Buscar», «Excel» y «Nuevo viaje».
 - **Tipo:** SOLO LECTURA
 
@@ -1382,7 +1388,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.39.0 · Importador?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.39.1 · Sin OC?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1407,7 +1413,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.39.0 · Importador`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.39.1 · Sin OC`.
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 

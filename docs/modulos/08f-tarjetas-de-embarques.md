@@ -5,6 +5,7 @@
 > - **Migración: `0048_validacion_embarques.sql`** (la `0047` sigue reservada para E3a de 07j). La 08e, que marcaba «`00E8`, propuesta `0048`», pasa a la siguiente libre al construir (previsiblemente la `0050`: la `0049` la tomó la ficha 08g, captura manual de compras, el 2026-12-04). Humo: `scripts/humo-0048.sql`.
 > - **Versión: `0.22.4 · M8 f`** (decisión 236, antes D-08f-6). **E3a de 07j pasa a la `0.22.5 · M7 o`**; 08e sigue siendo la `0.23.0 · M8 e` (nota del 2026-12-04: si 08g, captura manual, cierra antes como `0.23.0 · M8 g`, 08e toma la siguiente versión menor libre al cerrar).
 > - Commits `M8:`. Sin datos reales en pruebas ni en el humo: proveedores «Proveedor Norte» y «Taller Lima Centro», embarques `261101`, `261102`; planner P, comprador C1, admin A.
+> - **Nota posterior (08o, `0.39.1 · Sin OC`, 2026-12-18; decisiones 560 a 564):** las compras sin OC emitida (borradores) ya cuentan en las tarjetas. «Por ingresar», la insignia, el orden, el mes y «Con pendiente» usan lo firme más lo sin OC emitida, y las cifras dicen cuánto es sin OC emitida; un embarque solo con borradores ya no es «Sin pendientes» (revisa la 232 y el caso «solo borradores» de §2 y §7). `por_ingresar` y la validación contra «Por recibir» siguen siendo solo de lo firme; [Validar] no se ofrece si el firme es 0. Detalle en `08o-tarjetas-cuentan-borradores.md`.
 
 ## 0. Punto de partida
 

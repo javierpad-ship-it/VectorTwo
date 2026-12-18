@@ -9,6 +9,7 @@
 > - **Decisiones: 246 a 256** (§10). Se numeraron de forma provisional desde la 231 y después desde la 237; 08f tomó la 231 a la 236 y 08g la 237 a la 245, así que 08e queda en la 246 a la 256.
 > - **Manda sobre**: la ficha 08 en §0.5 (lo vencido se espera en `k'+1` hasta que una persona actúe: sigue valiendo, cambia el camino), regla 4 (pendientes: §3.6), regla 13 y decisión 55 («Aceptar sugerencia»: se retira); la 08b-2 §3.7 (vínculo recepción–asignación y `VERSION_METODO_FLUJO = 4`: se construyen aquí); la 08f §2 (la insignia «Ingreso vencido» enlaza a la pestaña «Por cerrar» de esta ficha).
 > - Commits `M8:`. Sin datos reales: proveedores «Proveedor Norte» y «Taller Lima Centro», embarques `261101` y `261102`; planner P, comprador C1, admin A.
+> - **Nota posterior (08o, `0.39.1 · Sin OC`, 2026-12-18; decisiones 562 y 563):** lo sin OC emitida vencido de un embarque ya entra en «Por cerrar», la alerta e «Ingreso vencido», y se reprograma; no se cierra (`409 sin_oc_vencido`, texto por etapa) ni pasa a Recibido, y las recepciones de cierre siguen siendo solo firmes (§2 y §3.4 g). Las compras sin OC emitida sin embarque siguen fuera. Detalle en `08o-tarjetas-cuentan-borradores.md`.
 
 ## 0. Punto de partida
 

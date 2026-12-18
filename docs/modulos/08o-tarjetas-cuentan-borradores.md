@@ -1,10 +1,10 @@
 # 08o · Las compras sin OC emitida cuentan en los embarques: tarjetas, retrasos, «Por cerrar» y reprogramación
 
-> **Estado: especificación del `arquitecto` (opus), 2026-12-18, ajustada el mismo día con la revisión independiente del `arquitecto-revisor` (opus), que la aprobó con ajustes (§12). Sin construir.** Ficha corta. Se construye **encima de la `0.39.0 · Importador`** (08n, rama `importador-08n`, `60d7239`). Se revisó que no choca con ella: la 08n tocó `leerOpciones`, `ganchosAgrupadoresCompras` y `detalleDeFallo` en `servicio.ts`, y `OpcionesAgrupadoresApi` en `tipos-api.ts`. Ninguna de esas piezas la toca esta ficha. Las líneas de `servicio.ts` citadas aquí son anteriores a la línea 1152 y no se mueven. **Sin migración y sin rutas nuevas.**
+> **Estado: construida como `0.39.1 · Sin OC` (2026-12-18), sin migración ni rutas nuevas, en tres commits (backend, pantalla y correcciones de QA, con H1, H2 y H4 corregidos). Falta el hito BJ con Javier, que confirma además los valores por defecto vetables de la §11.** Lo que la construcción cambió respecto a esta especificación está en «Cambios respecto a la especificación», al final. Especificación del `arquitecto` (opus), 2026-12-18, ajustada el mismo día con la revisión independiente del `arquitecto-revisor` (opus), que la aprobó con ajustes (§12). Ficha corta. Se construye **encima de la `0.39.0 · Importador`** (08n, rama `importador-08n`, `60d7239`). Se revisó que no choca con ella: la 08n tocó `leerOpciones`, `ganchosAgrupadoresCompras` y `detalleDeFallo` en `servicio.ts`, y `OpcionesAgrupadoresApi` en `tipos-api.ts`. Ninguna de esas piezas la toca esta ficha. Las líneas de `servicio.ts` citadas aquí son anteriores a la línea 1152 y no se mueven. **Sin migración y sin rutas nuevas.**
 >
 > - **Pedido de Javier (2026-12-18, textual):** «tienen que aparecer como embarques en el cuadro por más que no estén confirmadas porque asumen llegada de producto para el flujo». Y después: «una demora de esa supuesta compra mueve fechas de llegada e ingresos al CD que terminan moviendo los flujos».
 > - **Cifras de `vector-two` (medidas por el revisor, en solo lectura):** **19 embarques con 120,924 u, todos solo con compras en borrador.** Hoy salen con «Por ingresar: 0 u» en «Sin pendiente», que no es el chip por defecto. Con esta ficha, «Con pendiente» pasa de **23 a 42** embarques. **3 pasan a «Retrasado»**: son locales, con 4,936 u en dic-2026. **0 embarques recibidos con borradores** y **0 asignaciones de borradores vencidas** hoy. **4 borradores en aprobación JPA ya tienen número de OC.**
-> - **Versión propuesta:** `0.39.1 · Sin OC` (parche: cambia una regla de cálculo de pantallas existentes, sin migración ni rutas; mismo criterio que en las 474 y 559). **Decisiones:** de la **560** a la **566** (la 08n usa la 540 a la 549 y la 08l2 la 550 a la 559). **Hito:** sección **BJ** del checklist. Commits `M8:`.
+> - **Versión:** `0.39.1 · Sin OC` (parche: cambia una regla de cálculo de pantallas existentes, sin migración ni rutas; mismo criterio que en las 474 y 559). **Decisiones:** de la **560** a la **566** (la 08n usa la 540 a la 549 y la 08l2 la 550 a la 559). **Hito:** sección **BJ** del checklist. Commits `M8:`.
 > - **Vocabulario:** en pantalla, «**sin OC emitida**» (decisión 290). No basta «sin OC», porque hay borradores en aprobación que ya tienen número de OC. En el código y la API, `posibles` (como `MesProyectado.posibles` del Flujo). Una compra sin OC emitida es una compra en `borrador`, en cualquiera de las cuatro etapas previas (`ESTADOS_COMPRA_POSIBLES`, `ETAPAS_PREVIAS_A_OC`).
 > - Sin datos reales en la ficha: embarques `261101` (mixto) y `270901` (solo sin OC emitida); compras `C-000031` (OC 4512, confirmada), `C-000140` (en negociación) y `C-000141` (OC 4530, en aprobación JPA); proveedor «Proveedor Norte»; planner P, comprador C1, admin A. Los códigos reales del hito no van al repo (§8).
 
@@ -109,7 +109,7 @@ huella: string;         // fórmula ajustada (§3)
 
 ### 4.3 Mover o partir (08m): `EfectoTarjetaApi`
 
-Suma `posibles_antes: number`, `posibles_despues: number` y `posibles` en cada fila de `por_mes_despues`. `por_ingresar_antes` y `por_ingresar_despues` siguen siendo firmes. La vista previa dice «261101: por ingresar 300 → 0 u (de ellas 100 → 0 sin OC emitida)». Mover una compra en borrador deja de verse como «0 → 0».
+Suma `posibles_antes: number`, `posibles_despues: number` y `posibles` en cada fila de `por_mes_despues`. `por_ingresar_antes` y `por_ingresar_despues` siguen siendo firmes. La vista previa dice el total y, de él, lo sin OC emitida: al sacar C-000140 de 261101, «261101: por ingresar 400 → 300 u (de ellas 100 → 0 sin OC emitida)». Mover una compra en borrador deja de verse como «0 → 0».
 
 Ninguna ruta cambia de guard ni de esquema zod. `tests/api.guards.roles.test.ts` no cambia.
 
@@ -124,7 +124,7 @@ Ninguna ruta cambia de guard ni de esquema zod. `tests/api.guards.roles.test.ts`
 | **Orden, color, «Entra al stock»** | Por `primer_mes` sobre el total |
 | **Mes de ingreso** | Ofrece y filtra los meses con firme o sin OC emitida |
 | **«Por ingresar»** | Cifra grande = firme + sin OC emitida. Debajo, en gris: «de ellas 7,000 sin OC emitida», o «todas sin OC emitida» si el firme es 0. «de 15,000» sobre `asignadas + borrador`. Desaparece «+ N u sin OC emitida (no cuentan)» |
-| **Por mes / por marca** | «mar-2027 · 10,000 u (2,000 sin OC emitida)»; un mes solo sin OC emitida: «abr-2027 · 7,000 u sin OC emitida». En la marca, «(N sin OC emitida)» solo si tiene |
+| **Por mes / por marca** | El total del mes y, entre paréntesis dentro de la misma pastilla, lo sin OC emitida: «mar-2027 · 400 u (100 sin OC emitida)», o «mar-2027 · 10,000 u (2,000 sin OC emitida)»; un mes solo sin OC emitida: «abr-2027 · 7,000 u sin OC emitida». En la marca, «(N sin OC emitida)» solo si tiene |
 | **Subtítulo** | «OC 4512 · Sin OC emitida: C-000140 (en negociación), C-000141 (OC 4530, por aprobar) · Proveedor Norte · Local». Etapa con `ETIQUETA_ETAPA` en minúscula; «por aprobar» para JPA y SA. Hasta 3 por lista, con «+N» |
 | **Insignia** | La misma única insignia, sobre el total |
 | **Búsqueda** | Encuentra el embarque por el número de su compra sin OC emitida o por su OC |
@@ -139,7 +139,7 @@ Ninguna ruta cambia de guard ni de esquema zod. `tests/api.guards.roles.test.ts`
 
 ### 5.3 «Por cerrar»
 
-- **Tarjeta de embarque:** el pie dice «Vencido: 300 u (de ellas 100 sin OC emitida)» o «Vencido: 7,000 u sin OC emitida». En el despliegue, cada compra sin OC emitida lleva su etapa.
+- **Tarjeta de embarque:** el pie dice el total y, de él, lo sin OC emitida: «Vencido: 400 u (de ellas 100 sin OC emitida)» para 261101 (300 firmes y 100 sin OC emitida), o «Vencido: 7,000 u sin OC emitida» si todo lo es. En el despliegue, cada compra sin OC emitida lleva su etapa.
 - **[Cerrar] y casilla:** no aparecen si el embarque (o el paquete) tiene algo sin OC emitida vencido. En su lugar va el aviso `sin_oc_vencido`, con enlace a cada compra. El texto depende de la etapa:
   - en negociación o propuesta: «La compra C-000140 está en negociación: no puede haber llegado. Reprográmala.»;
   - en aprobación JPA o SA: «La compra C-000141 está por aprobar: si llegó, completa la aprobación, emite la OC y vuelve a cerrar; si no llegó, reprográmala.»;
@@ -309,3 +309,16 @@ Dictamen: **aprobada con ajustes**. Los 12 hallazgos se incorporaron así:
 | 12 | El hito debía probar las dos formas de retrasar | Variantes A y B en el hito, ayuda del diálogo y R-9 (§5.2, §8) |
 
 **Choque con la 08n:** se revisó el árbol de `importador-08n` (`60d7239`). Sus cambios en `servicio.ts` (`leerOpciones`, `ganchosAgrupadoresCompras`, `detalleDeFallo`) y en `tipos-api.ts` (`OpcionesAgrupadoresApi.codigos`) no se cruzan con nada de esta ficha. Los modales de viaje y embarque y `importar.ts` no se tocan aquí.
+
+## Cambios respecto a la especificación
+
+Construida en `6cd1224` (backend), `932b93b` (pantalla) y `f805f73` (correcciones de QA), sobre la `0.39.0 · Importador`. Las reglas R-1 a R-15 quedaron con sus pruebas en `tests/agrupadores.sin-oc.test.ts` (servidor) y `tests/agrupadores.sin-oc.pantalla.test.ts` (pantalla, con la R-13; la §6 la ubicaba en `agrupadores.tarjetas.pantalla`, que solo ajustó sus expectativas de 08f), más bloques 08o en `llegadas.reglas`, `llegadas.handlers`, `agrupadores.tarjetas.*`, `cobertura.llegadas` y `mesa.stock-servicio`.
+
+- **Cómo se escribe lo sin OC emitida (decisión 561).** En los totales, «de ellas» va sobre el total, no sobre lo firme: «Vencido: 400 u (de ellas 100 sin OC emitida)», «por ingresar 400 → 300 u (de ellas 100 → 0 sin OC emitida)», «850 u, de ellas 300 sin OC emitida» en la alerta. En las pastillas del desglose por mes y por marca, sin «de ellas» y con el paréntesis dentro de la pastilla, que no se parte en el celular: «mar-2027 · 400 u (100 sin OC emitida)» (QA H2). Los ejemplos de §4.3 y §5.3 se corrigieron para que digan lo que muestra la pantalla.
+- **«Ingreso pendiente» a secas (QA H1, decisión 564).** Una tarjeta con todo sin OC emitida dice «Ingreso pendiente» sin «(Por recibir)», en la tarjeta y en el bloque «Por ingresar» del detalle, porque nada de eso está en «Por recibir». La mixta lo conserva.
+- **Reparto entero en Inicio (QA H4, decisión 562).** La parte en embarque de las posibles vencidas es proporcional y puede traer decimales; los dos avisos se reparten en enteros por el resto mayor (`repartirEnteros` en `src/lib/cobertura/insumos.ts`), para que sumen exactamente el total. El aviso nuevo se llama `vencidas_posibles_en_embarques` y su enlace, «Reprogramar en «Por cerrar»», sale para los cuatro roles (reprogramar es de todos). `VERSION_METODO_COBERTURA` pasa a 5.
+- **`ESTADOS_SIN_OC_EMITIDA` (decisión 560).** Los estados se fijan en `src/lib/compras/tipos.ts` y no se importan de `@/lib/flujo/tipos`, porque `src/lib/compras/**` no importa el flujo; una prueba fija que vale lo mismo que `ESTADOS_COMPRA_POSIBLES`.
+- **Color.** Los cinco tonos claros son `--mes-1-claro` a `--mes-5-claro` en `globals.css`: el color del mes al 25 % sobre blanco, con el texto oscuro encima (10,8:1 o más). Sobre el claro, los rótulos van en tinta y no en tinta suave, que no llega a 4,5:1.
+- **Cifra de cierre de paquete.** El rótulo «(quedan N u sin OC emitida)» lee el campo nuevo `quedan_posibles` del cierre de paquete, que la §4.2 no listaba.
+- Las notas en 08f, 08e y 08m que pedía la T6 van como una línea en la cabecera de cada ficha, sin reescribirlas.
+
